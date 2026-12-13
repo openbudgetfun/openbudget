@@ -13,8 +13,8 @@
 
 use leptoskit::native::KeyPress;
 use leptoskit_router::Routable;
-use leptoskit::reactive::traits::GetUntracked;
-use leptoskit::reactive::traits::Set;
+use leptoskit::reactive::GetUntracked;
+use leptoskit::reactive::Set;
 
 use crate::components::budget_navigation::books_available;
 use crate::navigation;
@@ -290,7 +290,7 @@ pub(crate) fn refresh() {
 	let Some(navigation) = NAVIGATION.with_borrow(Clone::clone) else {
 		return;
 	};
-	leptoskit::reactive::graph::untrack(|| report(&navigation));
+	leptoskit::reactive::untrack(|| report(&navigation));
 }
 
 /// Tells the runner what applies now, when that has changed since it was

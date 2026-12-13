@@ -7,11 +7,7 @@ placeholder formatting. The generator and runtime use the same LeptosKit
 revision.
 
 Use `Messages` through `L10n`, or use `AppTranslations` with LeptosKit's
-`Translations` trait. `transaction_date_full_label` accepts a `chrono::NaiveDate`
-and applies Flutter intl's English `yMMMd` pattern. The generated method of the
-same name accepts an already formatted string: LeptosKit's generator does not
-support ARB `DateTime` placeholders yet. Pass the local calendar date, as
-Flutter formats the supplied `DateTime` without converting its time zone.
+`Translations` trait.
 
 For a CLI consistency check after a build, find this crate's build output
 (the directory containing `leptoskit.toml` under the Cargo build directory),

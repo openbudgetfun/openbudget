@@ -328,7 +328,6 @@ impl Shell<'_> {
 		}
 		let current = self.selected(section, mode == NavMode::Tab);
 		let selected = current.is_some();
-		let ink = if selected { INK } else { INK_2 };
 		// Every section wears its own colour, so the navigation reads at a
 		// glance and each page has an identity.
 		let hue = section.hue();
@@ -340,8 +339,8 @@ impl Shell<'_> {
 		};
 		let mut link = navigation_link(self.navigation, route, label)
 			.class(mode.classes())
-			.class(tone_class("text", ink))
-			.class(tone_class("hover:bg", MIST_2));
+			.class(if selected { TEXT_INK } else { TEXT_INK_2 })
+			.class(HOVER_BG_MIST_2);
 
 		let key = (mode, label);
 		if let Some(current) = current {
@@ -382,16 +381,16 @@ impl Shell<'_> {
 		} else {
 			"jot-rail"
 		};
-		let has_draft = self.session.register_memory.has_draft(self.entity_id);
+		let has_draft = self.session.register_memory().has_draft(self.entity_id);
 		let session = self.session.clone();
 		let navigation = self.navigation.clone();
 		let item = Pressable(En.jot_name())
 			.test_id(id)
 			.focus_on(opener)
-			.aria_expanded(self.session.jot.is_open())
+			.aria_expanded(self.session.jot().is_open())
 			.class(mode.classes())
-			.class(tone_class("text", INK))
-			.class(tone_class("hover:bg", MIST_2))
+			.class(TEXT_INK)
+			.class(HOVER_BG_MIST_2)
 			// The primary action keeps its neighbours' icon box, so it shares
 			// their centre line and label baseline. A drawn brand-blue disc,
 			// inked like the app's other primary buttons, spills a little
@@ -438,7 +437,7 @@ impl Shell<'_> {
 						View()
 							.class("absolute -right-1 -top-1 size-2.5 rounded-[5px] border-2")
 							.aria_hidden(true)
-							.class(tone_class("bg", BALLPOINT))
+							.class(BG_BALLPOINT)
 							.class(tone_class("border", PAPER))
 					})),
 			)
@@ -477,7 +476,7 @@ impl Shell<'_> {
 			NavMode::Sidebar => {
 				framed_link(
 					link.class("relative min-h-12 flex-row items-center gap-2 px-3 py-2")
-						.class(tone_class("bg", PAPER)),
+						.class(BG_PAPER),
 					CONTROL,
 					None,
 					15,
@@ -490,7 +489,7 @@ impl Shell<'_> {
 						.children(detail.map(|detail| {
 							Text(detail)
 								.class("text-[0.8125rem]")
-								.class(tone_class("text", INK_3))
+								.class(TEXT_INK_3)
 						})),
 				)
 				.child(Icon::Down.draw("size-4", INK_2))
@@ -521,7 +520,7 @@ impl Shell<'_> {
 				.child(calm::one_line(
 					name.to_owned(),
 					calm::Line::Body,
-					&format!("font-bold {}", tone_class("text", INK)),
+					&format!("font-bold {TEXT_INK}"),
 				))
 				.child(Icon::Down.draw("size-4 shrink-0", INK_2))
 			}
@@ -635,7 +634,7 @@ impl Shell<'_> {
 			.class(SIDE)
 			.class(if collapsed { "" } else { self.rail_classes() })
 			.class("h-full w-[84px] shrink-0 gap-2 px-1.5 pt-2")
-			.class(tone_class("bg", SIDEBAR))
+			.class(BG_SIDEBAR)
 			.child(calm::column_rule(calm::Rule::Light))
 			.child(self.switcher(NavMode::Rail))
 			.child(self.jot_item(NavMode::Rail, FocusRequest::new()))
@@ -658,7 +657,7 @@ impl Shell<'_> {
 			.test_id("budget-sidebar")
 			.class("h-full w-[256px] shrink-0 gap-2 pt-2 min-[1600px]:w-[272px]")
 			.class(self.sidebar_classes())
-			.class(tone_class("bg", SIDEBAR))
+			.class(BG_SIDEBAR)
 			.child(calm::column_rule(calm::Rule::Light))
 			.child(
 				View()
@@ -690,7 +689,7 @@ impl Shell<'_> {
 	fn account_balances(&self) -> Element {
 		let header = Text("ACCOUNTS")
 			.class("px-2 text-[0.8125rem] font-bold tracking-wider")
-			.class(tone_class("text", INK_3));
+			.class(TEXT_INK_3);
 		let list = View()
 			.test_id("budget-sidebar-accounts")
 			.class("gap-2")
@@ -730,7 +729,7 @@ impl Shell<'_> {
 						.child(
 							Text("OUTSIDE BUDGET")
 								.class("px-2 text-[0.8125rem] font-bold tracking-wider")
-								.class(tone_class("text", INK_3)),
+								.class(TEXT_INK_3),
 						)
 						.children(
 							outside
@@ -748,7 +747,7 @@ impl Shell<'_> {
 						.child(
 							Text(currency.to_owned())
 								.class("px-2 text-[0.8125rem] font-bold")
-								.class(tone_class("text", INK_3)),
+								.class(TEXT_INK_3),
 						)
 						.children(
 							accounts
@@ -765,7 +764,7 @@ impl Shell<'_> {
 								.child(
 									Text(format!("{currency} subtotal"))
 										.class("text-[0.8125rem]")
-										.class(tone_class("text", INK_2)),
+										.class(TEXT_INK_2),
 								)
 								.child(
 									Text(format_minor_total_for_code(subtotal, currency))
@@ -802,12 +801,12 @@ impl Shell<'_> {
 					.child(
 						Text("WALLETS")
 							.class("text-[0.8125rem] font-bold tracking-wider")
-							.class(tone_class("text", INK_3)),
+							.class(TEXT_INK_3),
 					)
 					.child(
 						Text("Outside budget")
 							.class("text-[0.8125rem]")
-							.class(tone_class("text", INK_2)),
+							.class(TEXT_INK_2),
 					),
 			)
 			.children(wallets.map(|account| self.wallet_link(account)))
@@ -816,12 +815,12 @@ impl Shell<'_> {
 					.test_id("budget-watch-wallet")
 					.focus_on(opener)
 					.class("relative min-h-9 flex-row items-center gap-1.5 rounded-lg px-2 py-1")
-					.class(tone_class("hover:bg", MIST_2))
+					.class(HOVER_BG_MIST_2)
 					.child(Icon::Add.draw("size-4", BALLPOINT))
 					.child(
 						Text("Watch a wallet")
 							.class("text-sm")
-							.class(tone_class("text", BALLPOINT)),
+							.class(TEXT_BALLPOINT),
 					)
 					.on_press(move || intake::watch_wallet(&session, &navigation, Some(opener))),
 				29,
@@ -843,12 +842,12 @@ impl Shell<'_> {
 			route,
 			&format!("{}, watched wallet, {value}", account.name),
 		)
-		.class(tone_class("hover:bg", MIST_2))
+		.class(HOVER_BG_MIST_2)
 		.class("relative min-h-9 flex-row items-center justify-between gap-1.5 pl-2 pr-3 py-1");
 		if current {
 			item = framed_link(
 				item.aria_current(Current::Page)
-					.class(tone_class("bg", SELECT)),
+					.class(BG_SELECT),
 				BALLPOINT,
 				None,
 				28,
@@ -867,7 +866,7 @@ impl Shell<'_> {
 			Text(value)
 				.class(FIGURES)
 				.class("shrink-0 text-sm")
-				.class(tone_class("text", INK_2)),
+				.class(TEXT_INK_2),
 		)
 	}
 
@@ -896,7 +895,7 @@ impl Shell<'_> {
 					crate::components::calm::spoken_amount(&spoken_balance)
 				),
 			)
-			.class(tone_class("hover:bg", MIST_2))
+			.class(HOVER_BG_MIST_2)
 		} else {
 			View()
 		}
@@ -906,7 +905,7 @@ impl Shell<'_> {
 		if current {
 			item = item
 				.aria_current(Current::Page)
-				.class(tone_class("bg", SELECT));
+				.class(BG_SELECT);
 			item = framed_link(item, BALLPOINT, None, 28, ("account", &account.id));
 		} else if link {
 			item = focus_framed(item, 28, ("account", &account.id));
@@ -940,7 +939,7 @@ impl Shell<'_> {
 			settings = framed_link(
 				settings
 					.aria_current(current)
-					.class(tone_class("bg", SELECT))
+					.class(BG_SELECT)
 					.class("rounded-lg"),
 				BALLPOINT,
 				None,
@@ -1104,11 +1103,11 @@ fn focus_framed(control: Element, seed: i64, key: impl Hash) -> Element {
 
 /// A balance below zero is written in the overspent pen as well as with its
 /// minus sign.
-pub(crate) fn balance_ink(minor: i128) -> String {
+pub(crate) fn balance_ink(minor: i128) -> &'static str {
 	if minor < 0 {
-		tone_class("text", OVERSPENT_PEN)
+		TEXT_OVERSPENT_PEN
 	} else {
-		String::new()
+		""
 	}
 }
 
@@ -1125,10 +1124,11 @@ fn fit_page(mut page: Element) -> Element {
 		.any(|class| class == "h-screen")
 	{
 		for child in &mut page.children {
-			*child = if child.kind == NativeKind::ScrollView {
-				fit_scroll(child.clone())
+			let owned = std::mem::replace(child, View());
+			*child = if owned.kind == NativeKind::ScrollView {
+				fit_scroll(owned)
 			} else {
-				with_page_gutters(child.clone()).class("max-w-full!")
+				with_page_gutters(owned).class("max-w-full!")
 			};
 		}
 		return page.class("h-full! min-h-0");
@@ -1234,12 +1234,13 @@ fn watch_scroll(mut page: Element, scrolled: RwSignal<bool>, own_header: &mut bo
 	else {
 		return page;
 	};
-	page.children[scroll] = watch(page.children[scroll].clone());
+	let scroll_el = std::mem::replace(&mut page.children[scroll], View());
+	page.children[scroll] = watch(scroll_el);
 	if let Some(header) = scroll.checked_sub(1) {
 		*own_header = true;
 		if scrolled.get() {
-			page.children[header] = page.children[header]
-				.clone()
+			let header_el = std::mem::replace(&mut page.children[header], View());
+			page.children[header] = header_el
 				.class("relative")
 				.child(calm::row_rule(calm::Rule::Light).test_id("page-header-rule"));
 		}
@@ -1249,7 +1250,8 @@ fn watch_scroll(mut page: Element, scrolled: RwSignal<bool>, own_header: &mut bo
 
 fn fit_scroll(mut page: Element) -> Element {
 	for child in &mut page.children {
-		*child = with_page_gutters(child.clone()).class("max-w-full!");
+		let owned = std::mem::replace(child, View());
+		*child = with_page_gutters(owned).class("max-w-full!");
 	}
 	page
 }

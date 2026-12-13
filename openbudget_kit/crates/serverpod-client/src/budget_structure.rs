@@ -89,17 +89,6 @@ impl Client {
 		.await
 	}
 
-	/// Loads one Plan group by its server category ID.
-	pub async fn get_category(&self, token: &str, category_id: &str) -> Result<Category, Error> {
-		self.call(
-			"category",
-			"get",
-			&serde_json::json!({"categoryId": category_id}),
-			Some(token),
-		)
-		.await
-	}
-
 	/// Renames, hides or shows a Plan group. `None` keeps the current value.
 	pub async fn update_category(
 		&self,
@@ -117,34 +106,6 @@ impl Client {
 		.await
 	}
 
-	/// Sets the Plan group order. Supply every group ID exactly once, including
-	/// hidden groups.
-	pub async fn reorder_categories(
-		&self,
-		token: &str,
-		entity_id: &str,
-		category_ids: &[&str],
-	) -> Result<Vec<Category>, Error> {
-		self.call(
-			"category",
-			"reorder",
-			&serde_json::json!({"entityId": entity_id, "categoryIds": category_ids}),
-			Some(token),
-		)
-		.await
-	}
-
-	/// Deletes a Plan group. It must contain zero envelopes, including hidden ones.
-	pub async fn delete_category(&self, token: &str, category_id: &str) -> Result<(), Error> {
-		self.call(
-			"category",
-			"delete",
-			&serde_json::json!({"categoryId": category_id}),
-			Some(token),
-		)
-		.await
-	}
-
 	/// Appends a Plan category (server envelope) to its group.
 	pub async fn create_envelope(
 		&self,
@@ -152,17 +113,6 @@ impl Client {
 		input: &CreateEnvelope<'_>,
 	) -> Result<Envelope, Error> {
 		self.call("envelope", "create", input, Some(token)).await
-	}
-
-	/// Loads one Plan category by its server envelope ID.
-	pub async fn get_envelope(&self, token: &str, envelope_id: &str) -> Result<Envelope, Error> {
-		self.call(
-			"envelope",
-			"get",
-			&serde_json::json!({"envelopeId": envelope_id}),
-			Some(token),
-		)
-		.await
 	}
 
 	/// Renames, moves, hides, shows or recodes a Plan category.
@@ -227,21 +177,6 @@ impl Client {
 				"envelopeId": envelope_id, "kind": kind,
 				"amountMinor": amount_minor, "targetDate": target_date,
 			}),
-			Some(token),
-		)
-		.await
-	}
-
-	/// Lists the goals for an entity.
-	pub async fn list_envelope_goals(
-		&self,
-		token: &str,
-		entity_id: &str,
-	) -> Result<Vec<EnvelopeGoal>, Error> {
-		self.call(
-			"envelopeGoal",
-			"list",
-			&serde_json::json!({"entityId": entity_id}),
 			Some(token),
 		)
 		.await

@@ -62,9 +62,9 @@ type Shared = Arc<Mutex<Script>>;
 
 fn now_iso(minutes_ago: i64) -> String {
 	let now = crate::services::current_unix_ms().unwrap();
-	jiff::Timestamp::from_millisecond(now - minutes_ago * 60_000)
+	chrono::DateTime::from_timestamp_millis(now - minutes_ago * 60_000)
 		.unwrap()
-		.to_string()
+		.to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
 }
 
 fn entity() -> Value {
@@ -368,7 +368,7 @@ async fn a_pasted_address_is_looked_up_watched_and_opened_as_an_account() {
 				navigation.current(),
 				Route::Accounts(Accounts::for_account("home", Some("wallet-account".into())))
 			);
-			assert!(fixture.session.door.offer().is_none());
+			assert!(fixture.session.door().offer().is_none());
 			wait_for(&mut tester, "Cold storage").await;
 			wait_for(&mut tester, "Read again").await;
 		})

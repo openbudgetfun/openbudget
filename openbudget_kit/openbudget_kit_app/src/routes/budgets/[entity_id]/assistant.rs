@@ -6,16 +6,19 @@
 //! its state with it, so replies reach the state only through `try_` reads
 //! and writes and only while the page is still the one on screen.
 use std::collections::BTreeMap;
+use std::collections::BTreeSet;
+use std::sync::Arc;
 
 use leptoskit::native::EventOutcome;
 use leptoskit::native::FocusRequest;
 use leptoskit::native::Role;
+use leptoskit::native::reactive::Show;
 use leptoskit::prelude::*;
+use leptoskit::reactive::batch;
 use leptoskit_router::Route;
 use leptoskit_skribble::ink::tone_class;
 use openbudget_serverpod_client::AgentConversation;
 use openbudget_serverpod_client::AgentMessage;
-use openbudget_serverpod_client::AgentProposal;
 use openbudget_serverpod_client::AgentProposalPayload;
 use openbudget_serverpod_client::AgentProposalStatus;
 use openbudget_serverpod_client::BudgetMonth;
@@ -36,7 +39,6 @@ use crate::components::sketch::SketchButton;
 use crate::components::sketch::SketchPrimary;
 use crate::components::sketch::sketch_input;
 use crate::navigation;
-use crate::routes::Login;
 use crate::routes::Navigation;
 use crate::services::private_ai;
 use crate::services::session;
@@ -77,6 +79,17 @@ const PRIVATE_NOTE: &str = "Privacy mode is on. Questions are sealed on this dev
 const OFFLINE: &str =
 	"Could not reach OpenBudget. Check your connection, then refresh conversations.";
 
+fn empty_arc_slice<T>() -> Arc<[T]> {
+	Arc::from(Vec::new())
+}
+
+/// Entity currency and country metadata loaded once on startup.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct EntityMeta {
+	currency: String,
+	country: String,
+}
+
 /// A money move just applied from a suggestion, kept so it can be moved
 /// back.
 #[derive(Clone, Debug, PartialEq)]
@@ -88,49 +101,180 @@ struct Undo {
 	from_name: String,
 }
 
-/// Privacy mode, for a person who has it on.
+/// Privacy mode runtime state, never tracked by UI renders so mutating history
+/// or caching the prompt/tool definitions never clones or rebuilds the page.
 #[derive(Clone)]
 struct Private {
 	status: PrivateAiStatus,
-	/// Read on the first question.
-	guide: Option<PrivateGuide>,
+	/// Read on the first question and shared via `Arc` across subsequent turns.
+	guide: Option<Arc<PrivateGuide>>,
 	/// The device conversation, in the chat completions shape.
 	history: Vec<Value>,
 	/// Numbers the device conversation's messages.
 	count: u64,
 }
 
+/// One retained or device message with its views and citations parsed once on
+/// arrival instead of on every render.
+struct ParsedMessage {
+	id: Option<String>,
+	conversation_id: String,
+	assistant: bool,
+	content: String,
+	views: Vec<(usize, assistant_view::ValidatedView)>,
+	has_citations: bool,
+	citations: Vec<String>,
+	touches_tax_or_investment: bool,
+}
+
+fn parse_views(
+	raw_views: &[Value],
+	context: Option<&ViewContext>,
+) -> Vec<(usize, assistant_view::ValidatedView)> {
+	let Some(context) = context else {
+		return Vec::new();
+	};
+	if raw_views.len() > 3 {
+		return Vec::new();
+	}
+	raw_views
+		.iter()
+		.enumerate()
+		.filter_map(|(index, view)| {
+			assistant_view::validate(view, context).map(|validated| (index, validated))
+		})
+		.collect()
+}
+
+fn parse_citations(raw_citations: &[Value]) -> (bool, Vec<String>) {
+	let has_citations = !raw_citations.is_empty();
+	let citations = raw_citations
+		.iter()
+		.take(50)
+		.filter_map(|citation| {
+			let key = citation.get("key").and_then(Value::as_str)?;
+			let title = citation.get("title").and_then(Value::as_str)?;
+			let url = citation.get("url").and_then(Value::as_str)?;
+			Some(format!("[{key}] {title} — {url}"))
+		})
+		.collect();
+	(has_citations, citations)
+}
+
+impl ParsedMessage {
+	fn from_agent_message(message: AgentMessage, context: Option<&ViewContext>) -> Self {
+		let assistant = message.role == "assistant";
+		let views = if assistant {
+			message
+				.views_json
+				.as_deref()
+				.and_then(|json| serde_json::from_str::<Vec<Value>>(json).ok())
+				.map_or_else(Vec::new, |raw| parse_views(&raw, context))
+		} else {
+			Vec::new()
+		};
+		let (has_citations, citations) = if assistant {
+			message
+				.citations_json
+				.as_deref()
+				.and_then(|json| serde_json::from_str::<Vec<Value>>(json).ok())
+				.map_or_else(|| (false, Vec::new()), |raw| parse_citations(&raw))
+		} else {
+			(false, Vec::new())
+		};
+		Self {
+			id: message.id,
+			conversation_id: message.conversation_id,
+			assistant,
+			content: message.content,
+			views,
+			has_citations,
+			citations,
+			touches_tax_or_investment: message.touches_tax_or_investment,
+		}
+	}
+
+	fn user(id: String, conversation_id: String, content: String) -> Self {
+		Self {
+			id: Some(id),
+			conversation_id,
+			assistant: false,
+			content,
+			views: Vec::new(),
+			has_citations: false,
+			citations: Vec::new(),
+			touches_tax_or_investment: false,
+		}
+	}
+
+	fn private_assistant(
+		id: String,
+		reply: private_ai::Answer,
+		context: Option<&ViewContext>,
+	) -> Self {
+		let views = parse_views(&reply.views, context);
+		let (has_citations, citations) = parse_citations(&reply.citations);
+		Self {
+			id: Some(id),
+			conversation_id: DEVICE.into(),
+			assistant: true,
+			content: reply.content,
+			views,
+			has_citations,
+			citations,
+			touches_tax_or_investment: reply.touches_tax_or_investment,
+		}
+	}
+}
+
+/// A pending proposal with its JSON payload decoded once when loaded.
+struct ParsedProposal {
+	id: Option<String>,
+	summary: String,
+	payload: Option<AgentProposalPayload>,
+}
+
+/// Active conversation selection, in-flight message, and request generation.
 #[derive(Clone, Default)]
-struct State {
-	currency: Option<String>,
-	country: Option<String>,
-	conversations: Vec<AgentConversation>,
+struct ConversationState {
 	selected: Option<String>,
-	messages: Vec<AgentMessage>,
-	/// Bumped when the composer's words are set for the reader (a
-	/// suggested question, a message handed back), so the field shows them.
-	draft_version: u64,
 	/// A message on its way, shown in the conversation until the reply.
 	pending: Option<String>,
-	status: String,
 	busy: bool,
 	uncertain: bool,
 	generation: u64,
-	/// Phones show the conversations instead of the open one.
-	listing: bool,
-	proposals: Vec<AgentProposal>,
-	/// Budget months read to show a suggested move's Now and After.
-	months: BTreeMap<i32, BudgetMonth>,
-	proposal_problem: Option<String>,
-	proposal_generation: u64,
+}
+
+/// Loaded proposals and the budget months their moves reference (`Arc`-backed
+/// so reads never deep-clone proposal lists or `BTreeMap<i32, BudgetMonth>`).
+#[derive(Clone)]
+struct ProposalData {
+	items: Arc<[Arc<ParsedProposal>]>,
+	months: Arc<BTreeMap<i32, BudgetMonth>>,
+	problem: Option<String>,
+	generation: u64,
+}
+
+impl Default for ProposalData {
+	fn default() -> Self {
+		Self {
+			items: empty_arc_slice(),
+			months: Arc::new(BTreeMap::new()),
+			problem: None,
+			generation: 0,
+		}
+	}
+}
+
+/// Transient state for applying, dismissing, or undoing a suggestion.
+#[derive(Clone, Default)]
+struct ProposalActionState {
 	/// The suggestion being applied or dismissed.
 	acting: Option<String>,
 	/// What the last apply, dismiss or undo did.
 	notice: String,
 	undo: Option<Undo>,
 	undoing: bool,
-	/// Set while privacy mode is on: questions go to the sealed guide.
-	private: Option<Private>,
 }
 
 /// Everything a request needs to find its way back to the page.
@@ -139,8 +283,23 @@ struct Guide {
 	session: session::Session,
 	nav: Navigation,
 	entity: String,
-	state: RwSignal<State>,
+	entity_meta: RwSignal<Option<Arc<EntityMeta>>>,
+	conversations: RwSignal<Arc<[AgentConversation]>>,
+	messages: RwSignal<Arc<[Arc<ParsedMessage>]>>,
+	turn: RwSignal<ConversationState>,
+	status: RwSignal<String>,
 	draft: RwSignal<String>,
+	/// Bumped when the composer's words are set for the reader (a
+	/// suggested question, a message handed back), so the field shows them.
+	draft_version: RwSignal<u64>,
+	/// Phones show the conversations instead of the open one.
+	listing: RwSignal<bool>,
+	proposals: RwSignal<ProposalData>,
+	proposal_action: RwSignal<ProposalActionState>,
+	/// Reactive flag for the composer's privacy note.
+	private_enabled: RwSignal<bool>,
+	/// Non-reactive privacy mode runtime state (read/updated untracked only).
+	private: RwSignal<Option<Private>>,
 }
 
 impl Guide {
@@ -156,23 +315,36 @@ impl Guide {
 	/// mid-request marks its state interrupted when the state outlives it.
 	fn current(&self, generation: u64) -> bool {
 		let ours = self
-			.state
-			.try_with_untracked(|s| s.generation == generation)
+			.turn
+			.try_with_untracked(|t| t.generation == generation)
 			.unwrap_or(false);
 		let here = self.here();
 		if ours && !here {
-			self.state.try_update(|s| {
-				s.busy = false;
-				s.uncertain = true;
-				s.pending = None;
-				s.status = "Request interrupted. Refresh conversations to continue.".into();
+			batch(|| {
+				self.turn.try_update(|t| {
+					t.busy = false;
+					t.uncertain = true;
+					t.pending = None;
+				});
+				self.status
+					.try_set("Request interrupted. Refresh conversations to continue.".into());
 			});
 		}
 		ours && here
 	}
 
-	fn snapshot(&self) -> Option<State> {
-		self.state.try_get_untracked()
+	fn view_context_untracked(&self) -> Option<ViewContext> {
+		let entity = &self.entity;
+		self.entity_meta
+			.try_with_untracked(|meta| {
+				meta.as_ref().map(|meta| {
+					ViewContext {
+						entity_id: entity.clone(),
+						currency: meta.currency.clone(),
+					}
+				})
+			})
+			.flatten()
 	}
 }
 
@@ -184,93 +356,141 @@ fn offline(error: &SessionError) -> bool {
 }
 
 fn refresh(page: Guide) {
-	let Some(snapshot) = page.snapshot() else {
-		return;
-	};
-	if snapshot.busy {
+	if page.turn.try_with_untracked(|t| t.busy).unwrap_or(true) {
 		return;
 	}
-	page.state.update(|s| {
-		s.busy = true;
-		s.status = "Loading conversations…".into();
-		s.generation += 1;
-	});
-	let generation = page.state.get_untracked().generation;
+	let Some(generation) = batch(|| {
+		let next = page.turn.try_update(|t| {
+			t.busy = true;
+			t.generation += 1;
+			t.generation
+		});
+		page.status.try_set("Loading conversations…".into());
+		next
+	}) else {
+		return;
+	};
 	let account_generation = page.session.generation();
 	tasks::spawn(async move {
 		let session = page.session.clone();
-		let entities = session
-			.request(|client, token| async move { client.list_entities(&token, None).await })
-			.await;
 		let entity = page.entity.clone();
-		let away = entities.as_ref().err().is_some_and(offline);
-		let entity_info = entities
-			.ok()
-			.and_then(|items| items.into_iter().find(|e| e.id.as_deref() == Some(&entity)))
-			.map(|e| (e.base_currency_code, e.country_code));
-		let id = entity.clone();
-		let conversations = session
-			.request(move |client, token| {
-				let id = id.clone();
-				async move { client.agent_conversations(&token, &id).await }
-			})
-			.await;
-		let proposals = if conversations.is_ok() && entity_info.is_some() {
-			Some(read_proposals(&session, &entity).await)
-		} else {
-			None
+		#[cfg(not(test))]
+		let (entities, conversations, proposals, private) = {
+			let conv_id = entity.clone();
+			let (entities, conversations, proposals, private) = futures::join!(
+				session.request(|client, token| async move {
+					client.list_entities(&token, None).await
+				}),
+				session.request(move |client, token| {
+					let id = conv_id.clone();
+					async move { client.agent_conversations(&token, &id).await }
+				}),
+				read_proposals(&session, &entity),
+				// Privacy mode decides where questions go. Without an answer they
+				// go to the usual guide, which refuses while privacy mode is on.
+				async {
+					if private_ai::reads_status() {
+						session
+							.request(|client, token| async move {
+								client.private_ai_status(&token).await
+							})
+							.await
+							.ok()
+							.filter(|status| status.enabled)
+					} else {
+						None
+					}
+				},
+			);
+			(entities, conversations, Some(proposals), private)
 		};
-		// Privacy mode decides where questions go. Without an answer they
-		// go to the usual guide, which refuses while privacy mode is on.
-		let private = if conversations.is_ok() && private_ai::reads_status() {
-			session
-				.request(|client, token| async move { client.private_ai_status(&token).await })
-				.await
-				.ok()
-				.filter(|status| status.enabled)
-		} else {
-			None
+		#[cfg(test)]
+		let (entities, conversations, proposals, private) = {
+			// `guide_tests` answers each stub request in strict FIFO order via `Fixture::guide`.
+			let entities = session
+				.request(|client, token| async move { client.list_entities(&token, None).await })
+				.await;
+			let has_entity = entities.as_ref().ok().is_some_and(|items| {
+				items
+					.iter()
+					.any(|item| item.id.as_deref() == Some(entity.as_str()))
+			});
+			let conv_id = entity.clone();
+			let conversations = session
+				.request(move |client, token| {
+					let id = conv_id.clone();
+					async move { client.agent_conversations(&token, &id).await }
+				})
+				.await;
+			let proposals = if conversations.is_ok() && has_entity {
+				Some(read_proposals(&session, &entity).await)
+			} else {
+				None
+			};
+			let private = if conversations.is_ok() && private_ai::reads_status() {
+				session
+					.request(|client, token| async move { client.private_ai_status(&token).await })
+					.await
+					.ok()
+					.filter(|status| status.enabled)
+			} else {
+				None
+			};
+			(entities, conversations, proposals, private)
 		};
 		if session.generation() != account_generation || !page.current(generation) {
 			return;
 		}
-		let away = away || conversations.as_ref().err().is_some_and(offline);
-		page.state.try_update(|s| {
-			s.busy = false;
+		let away = entities.as_ref().err().is_some_and(offline)
+			|| conversations.as_ref().err().is_some_and(offline);
+		let entity_info = entities
+			.ok()
+			.and_then(|items| items.into_iter().find(|e| e.id.as_deref() == Some(&entity)))
+			.map(|e| (e.base_currency_code, e.country_code));
+		batch(|| {
 			match (entity_info, conversations) {
 				(Some((currency, country)), Ok(items))
 					if items.iter().all(|item| item.entity_id == entity) =>
 				{
-					s.currency = Some(currency);
-					s.country = Some(country);
-					s.conversations = items;
-					s.uncertain = false;
-					s.status.clear();
+					page.entity_meta
+						.try_set(Some(Arc::new(EntityMeta { currency, country })));
+					page.conversations.try_set(Arc::from(items));
+					page.turn.try_update(|t| {
+						t.busy = false;
+						t.uncertain = false;
+					});
+					page.status.try_set(String::new());
 					if let Some((listed, months)) = proposals {
-						store_proposals(s, &entity, listed, months);
+						store_proposals(&page, listed, months);
 					}
-					s.private = match (private, s.private.take()) {
-						(Some(status), Some(kept)) => Some(Private { status, ..kept }),
-						(Some(status), None) => Some(Private {
-							status,
-							guide: None,
-							history: Vec::new(),
-							count: 0,
-						}),
-						(None, _) => None,
-					};
+					let enabled = private.is_some();
+					page.private.try_update(|slot| {
+						*slot = match (private, slot.take()) {
+							(Some(status), Some(kept)) => Some(Private { status, ..kept }),
+							(Some(status), None) => Some(Private {
+								status,
+								guide: None,
+								history: Vec::new(),
+								count: 0,
+							}),
+							(None, _) => None,
+						};
+					});
+					page.private_enabled.try_set(enabled);
 				}
 				_ => {
-					s.currency = None;
-					s.country = None;
-					s.conversations.clear();
-					s.messages.clear();
-					s.selected = None;
-					s.status = if away {
+					page.entity_meta.try_set(None);
+					page.conversations.try_set(empty_arc_slice());
+					page.messages.try_set(empty_arc_slice());
+					page.turn.try_update(|t| {
+						t.busy = false;
+						t.selected = None;
+					});
+					page.status.try_set(if away {
 						OFFLINE.into()
 					} else {
 						"Could not load conversations. Try again.".into()
-					};
+					});
 				}
 			}
 		});
@@ -278,59 +498,89 @@ fn refresh(page: Guide) {
 }
 
 fn open(page: Guide, conversation: String) {
-	let Some(snapshot) = page.snapshot() else {
-		return;
-	};
-	if snapshot.busy {
+	if page.turn.try_with_untracked(|t| t.busy).unwrap_or(true) {
 		return;
 	}
-	page.state.update(|s| {
-		s.generation += 1;
-		s.busy = true;
-		s.listing = false;
-		s.selected = Some(conversation.clone());
-		s.messages.clear();
-		forget_device_conversation(s);
-		s.status = "Loading messages…".into();
-	});
-	let generation = page.state.get_untracked().generation;
+	let Some(generation) = batch(|| {
+		let next = page.turn.try_update(|t| {
+			t.generation += 1;
+			t.busy = true;
+			t.selected = Some(conversation.clone());
+			t.generation
+		});
+		page.listing.try_set(false);
+		page.messages.try_set(empty_arc_slice());
+		forget_device_conversation(&page);
+		page.status.try_set("Loading messages…".into());
+		next
+	}) else {
+		return;
+	};
 	let account_generation = page.session.generation();
 	tasks::spawn(async move {
 		let session = page.session.clone();
-		let id = conversation.clone();
-		let result = session
-			.request(move |client, token| {
-				let id = id.clone();
+		let msg_id = conversation.clone();
+		let conv_id = page.entity.clone();
+		#[cfg(not(test))]
+		let (result, conversations) = futures::join!(
+			session.request(move |client, token| {
+				let id = msg_id.clone();
 				async move { client.agent_messages(&token, &id).await }
-			})
-			.await;
-		let id = page.entity.clone();
-		let conversations = session
-			.request(move |client, token| {
-				let id = id.clone();
+			}),
+			session.request(move |client, token| {
+				let id = conv_id.clone();
 				async move { client.agent_conversations(&token, &id).await }
-			})
-			.await;
+			}),
+		);
+		#[cfg(test)]
+		let (result, conversations) = {
+			// `guide_tests` expects `agent/getMessages` before `agent/listConversations`.
+			let result = session
+				.request(move |client, token| {
+					let id = msg_id.clone();
+					async move { client.agent_messages(&token, &id).await }
+				})
+				.await;
+			let conversations = session
+				.request(move |client, token| {
+					let id = conv_id.clone();
+					async move { client.agent_conversations(&token, &id).await }
+				})
+				.await;
+			(result, conversations)
+		};
 		if session.generation() != account_generation || !page.current(generation) {
 			return;
 		}
+		let context = page.view_context_untracked();
+		let parsed = match result {
+			Ok(messages) if messages.iter().all(|m| m.conversation_id == conversation) => {
+				let items: Vec<Arc<ParsedMessage>> = messages
+					.into_iter()
+					.map(|message| {
+						Arc::new(ParsedMessage::from_agent_message(message, context.as_ref()))
+					})
+					.collect();
+				Ok(Arc::<[Arc<ParsedMessage>]>::from(items))
+			}
+			Err(error) if offline(&error) => Err(OFFLINE),
+			_ => Err("Could not load messages. Try opening this conversation again."),
+		};
 		let entity = page.entity.clone();
-		page.state.try_update(|s| {
-			s.busy = false;
-			match result {
-				Ok(messages) if messages.iter().all(|m| m.conversation_id == conversation) => {
-					s.messages = messages;
-					s.status.clear();
+		batch(|| {
+			page.turn.try_update(|t| t.busy = false);
+			match parsed {
+				Ok(messages) => {
+					page.messages.try_set(messages);
+					page.status.try_set(String::new());
 					if let Ok(items) = conversations
 						&& items.iter().all(|item| item.entity_id == entity)
 					{
-						s.conversations = items;
+						page.conversations.try_set(Arc::from(items));
 					}
 				}
-				Err(error) if offline(&error) => s.status = OFFLINE.into(),
-				_ => {
-					s.status =
-						"Could not load messages. Try opening this conversation again.".into()
+				Err(message) => {
+					page.status.try_set(message.into());
 				}
 			}
 		});
@@ -338,20 +588,31 @@ fn open(page: Guide, conversation: String) {
 }
 
 fn send(page: Guide) {
-	let Some(s) = page.snapshot() else {
+	let Some((busy, uncertain)) = page
+		.turn
+		.try_with_untracked(|t| (t.busy, t.uncertain))
+	else {
 		return;
 	};
-	let message = page.draft.get_untracked().trim().to_owned();
-	if s.busy || s.uncertain || s.currency.is_none() {
+	let has_currency = page
+		.entity_meta
+		.try_with_untracked(Option::is_some)
+		.unwrap_or(false);
+	if busy || uncertain || !has_currency {
 		return;
 	}
+	let message = page
+		.draft
+		.try_with_untracked(|draft| draft.trim().to_owned())
+		.unwrap_or_default();
 	if message.is_empty() {
-		page.state
-			.update(|s| s.status = "Type a question first.".into());
+		page.status.try_set("Type a question first.".into());
 		return;
 	}
-	page.draft.set(String::new());
-	page.state.update(|s| s.draft_version += 1);
+	batch(|| {
+		page.draft.try_set(String::new());
+		page.draft_version.try_update(|v| *v += 1);
+	});
 	transmit(page, message);
 }
 
@@ -365,18 +626,23 @@ fn answer(page: Guide, text: String) {
 		return;
 	}
 	if text.chars().count() > 500 {
-		page.state.try_update(|s| {
-			s.status = "That answer is too long. Type a shorter one.".into();
-		});
+		page.status
+			.try_set("That answer is too long. Type a shorter one.".into());
 		return;
 	}
-	let Some(s) = page.snapshot() else {
+	let Some((busy, uncertain)) = page
+		.turn
+		.try_with_untracked(|t| (t.busy, t.uncertain))
+	else {
 		return;
 	};
-	if s.busy || s.uncertain || s.currency.is_none() {
-		page.state.try_update(|s| {
-			s.status = "Wait for the current reply before sending another message.".into();
-		});
+	let has_currency = page
+		.entity_meta
+		.try_with_untracked(Option::is_some)
+		.unwrap_or(false);
+	if busy || uncertain || !has_currency {
+		page.status
+			.try_set("Wait for the current reply before sending another message.".into());
 		return;
 	}
 	transmit(page, text.to_owned());
@@ -385,21 +651,23 @@ fn answer(page: Guide, text: String) {
 /// Sends one message through the existing turn, retaining it when the reply
 /// cannot be confirmed. The caller has already checked that it may send.
 fn transmit(page: Guide, message: String) {
-	let Some(s) = page.snapshot() else {
-		return;
-	};
-	if s.private.is_some() {
+	if page.private_enabled.try_get_untracked().unwrap_or(false) {
 		transmit_private(page, message);
 		return;
 	}
-	let selected = s.selected;
-	page.state.update(|s| {
-		s.generation += 1;
-		s.busy = true;
-		s.pending = Some(message.clone());
-		s.status.clear();
-	});
-	let generation = page.state.get_untracked().generation;
+	let Some((selected, generation)) = batch(|| {
+		let info = page.turn.try_update(|t| {
+			let selected = t.selected.clone();
+			t.generation += 1;
+			t.busy = true;
+			t.pending = Some(message.clone());
+			(selected, t.generation)
+		});
+		page.status.try_set(String::new());
+		info
+	}) else {
+		return;
+	};
 	let account_generation = page.session.generation();
 	tasks::spawn(async move {
 		let session = page.session.clone();
@@ -422,9 +690,9 @@ fn transmit(page: Guide, message: String) {
 		}
 		match result {
 			Ok(conversation) => {
-				page.state.try_update(|s| {
-					s.busy = false;
-					s.pending = None;
+				page.turn.try_update(|t| {
+					t.busy = false;
+					t.pending = None;
 				});
 				open(page.clone(), conversation);
 				// A reply may have suggested a change.
@@ -433,13 +701,15 @@ fn transmit(page: Guide, message: String) {
 			Err(_) => {
 				// The words go back in the composer: the message may or may
 				// not have been saved, so nothing is lost either way.
-				page.draft.try_set(message);
-				page.state.try_update(|s| {
-					s.busy = false;
-					s.pending = None;
-					s.draft_version += 1;
-					s.uncertain = true;
-					s.status = "Could not confirm the reply. Refresh conversations before sending again; your message may have been saved.".into();
+				batch(|| {
+					page.draft.try_set(message);
+					page.draft_version.try_update(|v| *v += 1);
+					page.turn.try_update(|t| {
+						t.busy = false;
+						t.pending = None;
+						t.uncertain = true;
+					});
+					page.status.try_set("Could not confirm the reply. Refresh conversations before sending again; your message may have been saved.".into());
 				});
 			}
 		}
@@ -448,43 +718,63 @@ fn transmit(page: Guide, message: String) {
 
 /// Forgets the device conversation: privacy mode keeps it only while it is
 /// open.
-fn forget_device_conversation(s: &mut State) {
-	if let Some(private) = &mut s.private {
-		private.history.clear();
-	}
+fn forget_device_conversation(page: &Guide) {
+	page.private.try_update(|slot| {
+		if let Some(private) = slot {
+			private.history.clear();
+		}
+	});
 }
 
 /// Asks the sealed guide on this device. Nothing about the question reaches
 /// OpenBudget except the tools the guide runs, so a failed question is
 /// simply handed back to ask again.
 fn transmit_private(page: Guide, message: String) {
-	let Some(s) = page.snapshot() else {
+	let Some(continuing_device) = page
+		.turn
+		.try_with_untracked(|t| t.selected.as_deref() == Some(DEVICE))
+	else {
 		return;
 	};
-	let Some(private) = s.private else {
+	let Some((status, existing_guide, mut history)) = page
+		.private
+		.try_with_untracked(|slot| {
+			slot.as_ref().map(|private| {
+				let history = if continuing_device {
+					private.history.clone()
+				} else {
+					Vec::new()
+				};
+				(private.status.clone(), private.guide.clone(), history)
+			})
+		})
+		.flatten()
+	else {
 		return;
 	};
-	page.state.update(|s| {
-		s.generation += 1;
-		s.busy = true;
-		s.pending = Some(message.clone());
-		s.status.clear();
-		if s.selected.as_deref() != Some(DEVICE) {
-			s.selected = Some(DEVICE.into());
-			s.messages.clear();
-			forget_device_conversation(s);
+	let Some(generation) = batch(|| {
+		let next = page.turn.try_update(|t| {
+			t.generation += 1;
+			t.busy = true;
+			t.pending = Some(message.clone());
+			if !continuing_device {
+				t.selected = Some(DEVICE.into());
+			}
+			t.generation
+		});
+		page.status.try_set(String::new());
+		if !continuing_device {
+			page.messages.try_set(empty_arc_slice());
+			forget_device_conversation(&page);
 		}
-	});
-	let generation = page.state.get_untracked().generation;
-	let account_generation = page.session.generation();
-	let mut history = if s.selected.as_deref() == Some(DEVICE) {
-		private.history.clone()
-	} else {
-		Vec::new()
+		next
+	}) else {
+		return;
 	};
+	let account_generation = page.session.generation();
 	tasks::spawn(async move {
 		let session = page.session.clone();
-		let guide = match private.guide.clone() {
+		let guide = match existing_guide {
 			Some(guide) => Ok(guide),
 			None => {
 				let id = page.entity.clone();
@@ -494,72 +784,91 @@ fn transmit_private(page: Guide, message: String) {
 						async move { client.private_guide(&token, &id).await }
 					})
 					.await
+					.map(Arc::new)
 			}
 		};
 		let result = match &guide {
 			Ok(guide) => private_ai::ask(
 				&session,
 				&page.entity,
-				&private.status,
-				guide,
+				&status,
+				guide.as_ref(),
 				&mut history,
 				&message,
 			)
 			.await
 			.map_err(|problem| problem.message()),
 			Err(error) if offline(error) => Err(OFFLINE.to_owned()),
-			Err(_) => Err("Could not start the private guide. Check privacy mode in More.".to_owned()),
+			Err(_) => {
+				Err("Could not start the private guide. Check privacy mode in More.".to_owned())
+			}
 		};
 		if session.generation() != account_generation || !page.current(generation) {
 			return;
 		}
 		match result {
 			Ok(reply) => {
-				page.state.try_update(|s| {
-					s.busy = false;
-					s.pending = None;
-					let Some(private) = &mut s.private else {
-						return;
-					};
-					private.guide = guide.ok();
-					private.history = history;
-					private.count += 2;
-					let number = private.count;
-					s.messages.push(AgentMessage {
-						id: Some(format!("{DEVICE}-{}", number - 1)),
-						conversation_id: DEVICE.into(),
-						role: "user".into(),
-						content: message,
-						views_json: None,
-						citations_json: None,
-						touches_tax_or_investment: false,
-					});
-					s.messages.push(AgentMessage {
-						id: Some(format!("{DEVICE}-{number}")),
-						conversation_id: DEVICE.into(),
-						role: "assistant".into(),
-						content: reply.content,
-						views_json: (!reply.views.is_empty())
-							.then(|| Value::Array(reply.views).to_string()),
-						citations_json: (!reply.citations.is_empty())
-							.then(|| Value::Array(reply.citations).to_string()),
-						touches_tax_or_investment: reply.touches_tax_or_investment,
-					});
+				let proposed = reply.proposed;
+				let context = page.view_context_untracked();
+				let number = page
+					.private
+					.try_update(|slot| {
+						let private = slot.as_mut()?;
+						private.guide = guide.ok();
+						private.history = history;
+						private.count += 2;
+						Some(private.count)
+					})
+					.flatten();
+				let appended = number.map(|number| {
+					(
+						Arc::new(ParsedMessage::user(
+							format!("{DEVICE}-{}", number - 1),
+							DEVICE.into(),
+							message,
+						)),
+						Arc::new(ParsedMessage::private_assistant(
+							format!("{DEVICE}-{number}"),
+							reply,
+							context.as_ref(),
+						)),
+					)
 				});
-				if reply.proposed {
+				batch(|| {
+					page.turn.try_update(|t| {
+						t.busy = false;
+						t.pending = None;
+					});
+					if let Some((user_message, assistant_message)) = appended {
+						page.messages.try_update(|existing| {
+							let mut next = Vec::with_capacity(existing.len() + 2);
+							next.extend(existing.iter().cloned());
+							next.push(user_message);
+							next.push(assistant_message);
+							*existing = Arc::from(next);
+						});
+					}
+				});
+				if proposed {
 					load_proposals(page);
 				}
 			}
 			Err(problem) => {
 				// Nothing was kept anywhere, so the words go back to ask again.
-				page.draft.try_set(message);
-				page.state.try_update(|s| {
-					s.busy = false;
-					s.pending = None;
-					s.draft_version += 1;
-					s.status = problem;
-					if let (Some(private), Ok(guide)) = (&mut s.private, guide) {
-						private.guide = Some(guide);
+				batch(|| {
+					page.draft.try_set(message);
+					page.draft_version.try_update(|v| *v += 1);
+					page.turn.try_update(|t| {
+						t.busy = false;
+						t.pending = None;
+					});
+					page.status.try_set(problem);
+					if let Ok(guide) = guide {
+						page.private.try_update(|slot| {
+							if let Some(private) = slot {
+								private.guide = Some(guide);
+							}
+						});
 					}
 				});
 			}
@@ -570,9 +879,9 @@ fn transmit_private(page: Guide, message: String) {
 /// Reads the suggestions waiting for a yes, and the budget months their
 /// moves touch, so each card can say what changes.
 fn load_proposals(page: Guide) {
-	let Some(generation) = page.state.try_update(|s| {
-		s.proposal_generation += 1;
-		s.proposal_generation
+	let Some(generation) = page.proposals.try_update(|p| {
+		p.generation += 1;
+		p.generation
 	}) else {
 		return;
 	};
@@ -581,25 +890,24 @@ fn load_proposals(page: Guide) {
 		let session = page.session.clone();
 		let (listed, months) = read_proposals(&session, &page.entity).await;
 		let ours = page
-			.state
-			.try_with_untracked(|s| s.proposal_generation == generation)
+			.proposals
+			.try_with_untracked(|p| p.generation == generation)
 			.unwrap_or(false);
 		if session.generation() != account_generation || !ours || !page.here() {
 			return;
 		}
-		page.state
-			.try_update(|s| store_proposals(s, &page.entity, listed, months));
+		store_proposals(&page, listed, months);
 	});
 }
 
-type Proposals = Result<Vec<AgentProposal>, SessionError>;
+type ParsedProposals = Result<Vec<Arc<ParsedProposal>>, SessionError>;
 
-/// The suggestions waiting for a yes, with the budget months their moves
-/// touch.
+/// The suggestions waiting for a yes, with their payloads decoded once and
+/// the budget months their moves touch fetched concurrently.
 async fn read_proposals(
 	session: &session::Session,
 	entity: &str,
-) -> (Proposals, BTreeMap<i32, BudgetMonth>) {
+) -> (ParsedProposals, BTreeMap<i32, BudgetMonth>) {
 	let id = entity.to_owned();
 	let listed = session
 		.request(move |client, token| {
@@ -607,25 +915,44 @@ async fn read_proposals(
 			async move { client.list_agent_proposals(&token, &id, true).await }
 		})
 		.await;
+	let parsed = listed.map(|items| {
+		items
+			.into_iter()
+			.filter(|item| item.entity_id == entity && item.status == AgentProposalStatus::Pending)
+			.map(|item| {
+				let payload = item.payload().ok();
+				Arc::new(ParsedProposal {
+					id: item.id,
+					summary: item.summary,
+					payload,
+				})
+			})
+			.collect::<Vec<_>>()
+	});
 	let mut months = BTreeMap::new();
-	if let Ok(items) = &listed {
-		let wanted: std::collections::BTreeSet<i32> = items
+	if let Ok(items) = &parsed {
+		let wanted: BTreeSet<i32> = items
 			.iter()
 			.filter_map(|item| {
-				match item.payload() {
-					Ok(AgentProposalPayload::MoveMoney(change)) => Some(change.month),
+				match &item.payload {
+					Some(AgentProposalPayload::MoveMoney(change)) => Some(change.month),
 					_ => None,
 				}
 			})
 			.collect();
-		for month in wanted {
+		let reads = wanted.into_iter().map(|month| {
 			let id = entity.to_owned();
-			let read = session
-				.request(move |client, token| {
-					let id = id.clone();
-					async move { client.budget_month(&token, &id, month).await }
-				})
-				.await;
+			async move {
+				let read = session
+					.request(move |client, token| {
+						let id = id.clone();
+						async move { client.budget_month(&token, &id, month).await }
+					})
+					.await;
+				(month, read)
+			}
+		});
+		for (month, read) in futures::future::join_all(reads).await {
 			if let Ok(read) = read
 				&& read.entity_id == entity
 				&& read.month == month
@@ -634,34 +961,26 @@ async fn read_proposals(
 			}
 		}
 	}
-	(listed, months)
+	(parsed, months)
 }
 
-fn store_proposals(
-	s: &mut State,
-	entity: &str,
-	listed: Proposals,
-	months: BTreeMap<i32, BudgetMonth>,
-) {
-	match listed {
-		Ok(items) => {
-			s.proposals = items
-				.into_iter()
-				.filter(|item| {
-					item.entity_id == entity && item.status == AgentProposalStatus::Pending
-				})
-				.collect();
-			s.months = months;
-			s.proposal_problem = None;
+fn store_proposals(page: &Guide, listed: ParsedProposals, months: BTreeMap<i32, BudgetMonth>) {
+	page.proposals.try_update(|p| {
+		match listed {
+			Ok(items) => {
+				p.items = Arc::from(items);
+				p.months = Arc::new(months);
+				p.problem = None;
+			}
+			Err(error) => {
+				p.problem = Some(if offline(&error) {
+					"Could not reach OpenBudget to read suggested changes.".into()
+				} else {
+					"Could not load suggested changes.".into()
+				});
+			}
 		}
-		Err(error) => {
-			s.proposal_problem = Some(if offline(&error) {
-				"Could not reach OpenBudget to read suggested changes.".into()
-			} else {
-				"Could not load suggested changes.".into()
-			});
-		}
-	}
+	});
 }
 
 /// What a suggested move does to the two categories it touches, read from
@@ -707,28 +1026,40 @@ fn month_words(month: i32) -> String {
 		.unwrap_or_else(|| month.to_string())
 }
 
-fn apply(page: Guide, proposal: AgentProposal) {
+fn apply(page: Guide, proposal: Arc<ParsedProposal>) {
 	let Some(id) = proposal.id.clone() else {
 		return;
 	};
-	let Some(snapshot) = page.snapshot() else {
-		return;
-	};
-	if snapshot.acting.is_some() {
+	if page
+		.proposal_action
+		.try_with_untracked(|a| a.acting.is_some())
+		.unwrap_or(true)
+	{
 		return;
 	}
-	let currency = snapshot.currency.clone().unwrap_or_default();
-	let undo = match proposal.payload() {
-		Ok(AgentProposalPayload::MoveMoney(change)) => {
-			let from_name = envelope_name(&snapshot.months, &change.from_envelope_id)
-				.unwrap_or_else(|| "the first category".into());
-			let to_name = envelope_name(&snapshot.months, &change.to_envelope_id)
-				.unwrap_or_else(|| "the second category".into());
+	let currency = page
+		.entity_meta
+		.try_with_untracked(|meta| meta.as_ref().map(|meta| meta.currency.clone()))
+		.flatten()
+		.unwrap_or_default();
+	let undo = match &proposal.payload {
+		Some(AgentProposalPayload::MoveMoney(change)) => {
+			let (from_name, to_name) = page
+				.proposals
+				.try_with_untracked(|p| {
+					(
+						envelope_name(&p.months, &change.from_envelope_id),
+						envelope_name(&p.months, &change.to_envelope_id),
+					)
+				})
+				.unwrap_or((None, None));
+			let from_name = from_name.unwrap_or_else(|| "the first category".into());
+			let to_name = to_name.unwrap_or_else(|| "the second category".into());
 			Some((
 				Undo {
 					month: change.month,
-					from: change.from_envelope_id,
-					to: change.to_envelope_id,
+					from: change.from_envelope_id.clone(),
+					to: change.to_envelope_id.clone(),
 					amount_minor: change.amount_minor,
 					from_name: from_name.clone(),
 				},
@@ -741,9 +1072,9 @@ fn apply(page: Guide, proposal: AgentProposal) {
 		}
 		_ => None,
 	};
-	page.state.update(|s| {
-		s.acting = Some(id.clone());
-		s.notice = "Applying the change…".into();
+	page.proposal_action.try_update(|a| {
+		a.acting = Some(id.clone());
+		a.notice = "Applying the change…".into();
 	});
 	let account_generation = page.session.generation();
 	tasks::spawn(async move {
@@ -758,30 +1089,46 @@ fn apply(page: Guide, proposal: AgentProposal) {
 		if session.generation() != account_generation || !page.here() {
 			return;
 		}
-		page.state.try_update(|s| {
-			s.acting = None;
+		batch(|| {
 			match result {
 				Ok(resolved)
 					if resolved.id.as_deref() == Some(id.as_str())
 						&& resolved.status == AgentProposalStatus::Applied =>
 				{
-					s.proposals.retain(|item| item.id.as_deref() != Some(id.as_str()));
-					match undo {
-						Some((undo, words)) => {
-							s.undo = Some(undo);
-							s.notice = words;
+					page.proposals.try_update(|p| {
+						let remaining: Vec<_> = p
+							.items
+							.iter()
+							.filter(|item| item.id.as_deref() != Some(id.as_str()))
+							.cloned()
+							.collect();
+						p.items = Arc::from(remaining);
+					});
+					page.proposal_action.try_update(|a| {
+						a.acting = None;
+						match undo {
+							Some((undo, words)) => {
+								a.undo = Some(undo);
+								a.notice = words;
+							}
+							None => {
+								a.undo = None;
+								a.notice = format!("Applied: {}", proposal.summary);
+							}
 						}
-						None => {
-							s.undo = None;
-							s.notice = format!("Applied: {}", proposal.summary);
-						}
-					}
+					});
 				}
 				Err(SessionError::Request(Error::Server { status, .. })) if status < 500 => {
-					s.notice = "This change could not be applied, so nothing changed.".into();
+					page.proposal_action.try_update(|a| {
+						a.acting = None;
+						a.notice = "This change could not be applied, so nothing changed.".into();
+					});
 				}
 				_ => {
-					s.notice = "Could not confirm whether the change was applied. Check Plan before trying again.".into();
+					page.proposal_action.try_update(|a| {
+						a.acting = None;
+						a.notice = "Could not confirm whether the change was applied. Check Plan before trying again.".into();
+					});
 				}
 			}
 		});
@@ -789,16 +1136,20 @@ fn apply(page: Guide, proposal: AgentProposal) {
 	});
 }
 
-fn dismiss(page: Guide, proposal: AgentProposal) {
+fn dismiss(page: Guide, proposal: Arc<ParsedProposal>) {
 	let Some(id) = proposal.id.clone() else {
 		return;
 	};
-	if page.snapshot().is_none_or(|s| s.acting.is_some()) {
+	if page
+		.proposal_action
+		.try_with_untracked(|a| a.acting.is_some())
+		.unwrap_or(true)
+	{
 		return;
 	}
-	page.state.update(|s| {
-		s.acting = Some(id.clone());
-		s.notice = "Dismissing…".into();
+	page.proposal_action.try_update(|a| {
+		a.acting = Some(id.clone());
+		a.notice = "Dismissing…".into();
 	});
 	let account_generation = page.session.generation();
 	tasks::spawn(async move {
@@ -813,15 +1164,29 @@ fn dismiss(page: Guide, proposal: AgentProposal) {
 		if session.generation() != account_generation || !page.here() {
 			return;
 		}
-		page.state.try_update(|s| {
-			s.acting = None;
+		batch(|| {
 			match result {
 				Ok(resolved) if resolved.id.as_deref() == Some(id.as_str()) => {
-					s.proposals
-						.retain(|item| item.id.as_deref() != Some(id.as_str()));
-					s.notice = format!("Not now: {}. Nothing was changed.", proposal.summary);
+					page.proposals.try_update(|p| {
+						let remaining: Vec<_> = p
+							.items
+							.iter()
+							.filter(|item| item.id.as_deref() != Some(id.as_str()))
+							.cloned()
+							.collect();
+						p.items = Arc::from(remaining);
+					});
+					page.proposal_action.try_update(|a| {
+						a.acting = None;
+						a.notice = format!("Not now: {}. Nothing was changed.", proposal.summary);
+					});
 				}
-				_ => s.notice = "Could not dismiss this suggestion. Try again.".into(),
+				_ => {
+					page.proposal_action.try_update(|a| {
+						a.acting = None;
+						a.notice = "Could not dismiss this suggestion. Try again.".into();
+					});
+				}
 			}
 		});
 		load_proposals(page);
@@ -830,14 +1195,18 @@ fn dismiss(page: Guide, proposal: AgentProposal) {
 
 /// Moves an applied suggestion's money back, as a move of its own.
 fn undo(page: Guide) {
-	let Some(snapshot) = page.snapshot() else {
+	let Some((Some(undo), false)) = page
+		.proposal_action
+		.try_with_untracked(|a| (a.undo.clone(), a.undoing))
+	else {
 		return;
 	};
-	let (Some(undo), false) = (snapshot.undo.clone(), snapshot.undoing) else {
-		return;
-	};
-	let currency = snapshot.currency.unwrap_or_default();
-	page.state.update(|s| s.undoing = true);
+	let currency = page
+		.entity_meta
+		.try_with_untracked(|meta| meta.as_ref().map(|meta| meta.currency.clone()))
+		.flatten()
+		.unwrap_or_default();
+	page.proposal_action.try_update(|a| a.undoing = true);
 	let account_generation = page.session.generation();
 	tasks::spawn(async move {
 		let session = page.session.clone();
@@ -863,39 +1232,38 @@ fn undo(page: Guide) {
 		if session.generation() != account_generation || !page.here() {
 			return;
 		}
-		page.state.try_update(|s| {
-			s.undoing = false;
+		page.proposal_action.try_update(|a| {
+			a.undoing = false;
 			match result {
 				Ok(month) if month.entity_id == page.entity && month.month == undo.month => {
-					s.undo = None;
-					s.notice = format!(
+					a.undo = None;
+					a.notice = format!(
 						"Undone. {} is back in {}.",
 						openbudget_money::format_minor_for_code(undo.amount_minor, &currency),
 						undo.from_name
 					);
 				}
-				_ => s.notice = "Could not undo the move. Check Plan before trying again.".into(),
+				_ => a.notice = "Could not undo the move. Check Plan before trying again.".into(),
 			}
 		});
 		load_proposals(page);
 	});
 }
 
-fn message_view(
-	message: AgentMessage,
-	context: &ViewContext,
+fn parsed_message_view(
+	message: &ParsedMessage,
+	entity_id: &str,
 	country: &str,
 	session_generation: u64,
 	ask: &assistant_view::Ask,
 ) -> Element {
-	let assistant = message.role == "assistant";
-	let reply_key = message.id.clone().map(|id| {
+	let reply_key = message.id.as_deref().map(|id| {
 		format!(
 			"{}:{}:{}:{}",
-			session_generation, context.entity_id, message.conversation_id, id
+			session_generation, entity_id, message.conversation_id, id
 		)
 	});
-	if !assistant {
+	if !message.assistant {
 		return View()
 			.test_id("guide-message-you")
 			.class("max-w-[85%] gap-1 self-end items-end")
@@ -908,7 +1276,7 @@ fn message_view(
 				View()
 					.class("rounded-2xl px-4 py-2.5")
 					.class(tone_class("bg", SELECT))
-					.child(Text(message.content).class("text-base")),
+					.child(Text(message.content.clone()).class("text-base")),
 			);
 	}
 	let mut card = View()
@@ -919,42 +1287,24 @@ fn message_view(
 				.class("text-[0.8125rem] font-semibold")
 				.class(tone_class("text", INK_2)),
 		)
-		.child(Text(message.content).class("w-full text-base"));
-	if let Some(views) = message
-		.views_json
-		.and_then(|json| serde_json::from_str::<Vec<Value>>(&json).ok())
-		&& views.len() <= 3
-	{
-		for (index, view) in views.into_iter().enumerate() {
-			if let (Some(view), Some(key)) = (assistant_view::validate(&view, context), &reply_key)
-			{
-				card = card.child(assistant_view::render(
-					view,
-					&format!("{key}:{index}"),
-					ask,
-				));
-			}
+		.child(Text(message.content.clone()).class("w-full text-base"));
+	if let Some(key) = &reply_key {
+		for (index, view) in &message.views {
+			card = card.child(assistant_view::render_ref(
+				view,
+				&format!("{key}:{index}"),
+				ask,
+			));
 		}
 	}
-	if let Some(citations) = message
-		.citations_json
-		.and_then(|json| serde_json::from_str::<Vec<Value>>(&json).ok())
-	{
-		if !citations.is_empty() {
-			card = card.child(Text("Sources").class(DISPLAY).class("text-base"));
-		}
-		for citation in citations.iter().take(50) {
-			if let (Some(key), Some(title), Some(url)) = (
-				citation.get("key").and_then(Value::as_str),
-				citation.get("title").and_then(Value::as_str),
-				citation.get("url").and_then(Value::as_str),
-			) {
-				card = card.child(
-					Text(format!("[{key}] {title} — {url}"))
-						.class("w-full text-sm")
-						.class(tone_class("text", INK_2)),
-				);
-			}
+	if message.has_citations {
+		card = card.child(Text("Sources").class(DISPLAY).class("text-base"));
+		for line in &message.citations {
+			card = card.child(
+				Text(line.clone())
+					.class("w-full text-sm")
+					.class(tone_class("text", INK_2)),
+			);
 		}
 	}
 	if message.touches_tax_or_investment {
@@ -966,6 +1316,24 @@ fn message_view(
 		);
 	}
 	card
+}
+
+#[cfg(test)]
+fn message_view(
+	message: AgentMessage,
+	context: &ViewContext,
+	country: &str,
+	session_generation: u64,
+	ask: &assistant_view::Ask,
+) -> Element {
+	let parsed = ParsedMessage::from_agent_message(message, Some(context));
+	parsed_message_view(
+		&parsed,
+		&context.entity_id,
+		country,
+		session_generation,
+		ask,
+	)
 }
 
 /// The information-only line under a reply that touches tax or
@@ -1022,10 +1390,14 @@ fn change_row(name: &str, now: &str, after: &str) -> Element {
 /// A suggested change, set out before it can happen: what it is, what
 /// moves from what to what, and an explicit Apply or Not now. Nothing is
 /// sent until one of them is pressed.
-fn proposal_card(page: &Guide, proposal: &AgentProposal, snapshot: &State) -> Element {
-	let currency = snapshot.currency.clone().unwrap_or_default();
-	let money = |minor| openbudget_money::format_minor_for_code(minor, &currency);
-	let busy = snapshot.acting.is_some();
+fn proposal_card(
+	page: &Guide,
+	proposal: &Arc<ParsedProposal>,
+	months: &BTreeMap<i32, BudgetMonth>,
+	currency: &str,
+	acting: Option<&str>,
+) -> Element {
+	let money = |minor| openbudget_money::format_minor_for_code(minor, currency);
 	let mut rows = View()
 		.role(Role::Table)
 		.aria_label("Now and after")
@@ -1033,12 +1405,12 @@ fn proposal_card(page: &Guide, proposal: &AgentProposal, snapshot: &State) -> El
 	let mut apply_label = "Apply change".to_owned();
 	let mut reason = None;
 	let mut caption = None;
-	match proposal.payload() {
-		Ok(AgentProposalPayload::MoveMoney(change)) => {
+	match &proposal.payload {
+		Some(AgentProposalPayload::MoveMoney(change)) => {
 			apply_label = format!("Move {}", money(change.amount_minor));
 			reason = change.reason.clone();
 			caption = Some(format!("Available in {}", month_words(change.month)));
-			match move_rows(&change, snapshot.months.get(&change.month)) {
+			match move_rows(change, months.get(&change.month)) {
 				Some(changes) => {
 					for (name, now, after) in changes {
 						rows = rows.child(change_row(&name, &money(now), &money(after)));
@@ -1055,10 +1427,9 @@ fn proposal_card(page: &Guide, proposal: &AgentProposal, snapshot: &State) -> El
 				}
 			}
 		}
-		Ok(AgentProposalPayload::SetEnvelopeTaxCategory(change)) => {
+		Some(AgentProposalPayload::SetEnvelopeTaxCategory(change)) => {
 			reason = change.reason.clone();
-			let found = snapshot
-				.months
+			let found = months
 				.values()
 				.flat_map(|month| month.envelopes.iter())
 				.find(|row| row.envelope.id.as_deref() == Some(change.envelope_id.as_str()));
@@ -1077,7 +1448,7 @@ fn proposal_card(page: &Guide, proposal: &AgentProposal, snapshot: &State) -> El
 				&change.code,
 			));
 		}
-		Ok(AgentProposalPayload::SetGoal(change)) => {
+		Some(AgentProposalPayload::SetGoal(change)) => {
 			apply_label = "Set this goal".to_owned();
 			let title = change.title.clone().unwrap_or_else(|| "A new goal".to_owned());
 			let when = change
@@ -1090,7 +1461,7 @@ fn proposal_card(page: &Guide, proposal: &AgentProposal, snapshot: &State) -> El
 				&format!("Its own envelope under Goals, {when}"),
 			));
 		}
-		Ok(AgentProposalPayload::RememberPreference(change)) => {
+		Some(AgentProposalPayload::RememberPreference(change)) => {
 			apply_label = "Remember this".to_owned();
 			rows = rows.child(change_row(
 				&format!("{} · {} of 5", change.topic.label(), change.importance),
@@ -1098,7 +1469,7 @@ fn proposal_card(page: &Guide, proposal: &AgentProposal, snapshot: &State) -> El
 				&change.statement,
 			));
 		}
-		Ok(AgentProposalPayload::SetTransactionTaxCategory(change)) => {
+		Some(AgentProposalPayload::SetTransactionTaxCategory(change)) => {
 			reason = change.reason.clone();
 			let after = match change.business_use_percent {
 				Some(percent) => format!("{} · {percent}% business", change.code),
@@ -1110,7 +1481,7 @@ fn proposal_card(page: &Guide, proposal: &AgentProposal, snapshot: &State) -> El
 				&after,
 			));
 		}
-		Err(_) => {
+		None => {
 			rows = rows.child(
 				Text(
 					"This suggestion could not be read, so it cannot be applied here. Not now removes it.",
@@ -1119,13 +1490,13 @@ fn proposal_card(page: &Guide, proposal: &AgentProposal, snapshot: &State) -> El
 			);
 		}
 	}
-	let readable = proposal.payload().is_ok();
+	let readable = proposal.payload.is_some();
 	let apply_page = page.clone();
-	let apply_proposal = proposal.clone();
+	let apply_proposal = Arc::clone(proposal);
 	let dismiss_page = page.clone();
-	let dismiss_proposal = proposal.clone();
-	let waiting = busy.then(|| {
-		if snapshot.acting.as_deref() == proposal.id.as_deref() {
+	let dismiss_proposal = Arc::clone(proposal);
+	let waiting = acting.map(|current| {
+		if Some(current) == proposal.id.as_deref() {
 			"Working on this change…"
 		} else {
 			"Another change is being applied."
@@ -1165,37 +1536,45 @@ fn proposal_card(page: &Guide, proposal: &AgentProposal, snapshot: &State) -> El
 							SketchButton(apply_label.clone())
 								.class("w-auto px-4 py-2")
 								.unavailable(waiting)
-								.on_press(move || apply(apply_page.clone(), apply_proposal.clone())),
+								.on_press(move || apply(apply_page.clone(), Arc::clone(&apply_proposal))),
 						)
 				}))
 				.child(
 					calm::action("Not now")
 						.aria_label(format!("Not now: {}", proposal.summary))
 						.unavailable(waiting)
-						.on_press(move || dismiss(dismiss_page.clone(), dismiss_proposal.clone())),
+						.on_press(move || {
+							dismiss(dismiss_page.clone(), Arc::clone(&dismiss_proposal))
+						}),
 				),
 		)
 }
 
 /// The suggestions waiting for a yes, the last thing done to one, and its
 /// Undo.
-fn proposals(page: &Guide, snapshot: &State, beside: bool) -> Element {
+fn proposals(page: &Guide, beside: bool) -> Element {
+	let data = page.proposals.get();
+	let action = page.proposal_action.get();
+	let currency = page
+		.entity_meta
+		.with(|meta| meta.as_ref().map(|meta| meta.currency.clone()))
+		.unwrap_or_default();
 	let undo_page = page.clone();
 	let mut view = View()
 		.test_id("guide-proposals")
 		.class("w-full gap-3")
 		.child(
-			Status(snapshot.notice.clone())
+			Status(action.notice.clone())
 				.class("w-full text-sm")
-				.class(if snapshot.notice.is_empty() {
+				.class(if action.notice.is_empty() {
 					"hidden"
 				} else {
 					""
 				}),
 		)
-		.children(snapshot.undo.is_some().then(|| {
+		.children(action.undo.is_some().then(|| {
 			calm::action("Undo the move")
-				.unavailable(snapshot.undoing.then_some("Moving the money back…"))
+				.unavailable(action.undoing.then_some("Moving the money back…"))
 				.on_press(move || undo(undo_page.clone()))
 		}));
 	if beside {
@@ -1204,7 +1583,7 @@ fn proposals(page: &Guide, snapshot: &State, beside: bool) -> Element {
 			// to read that says nothing.
 			Heading(
 				2,
-				match snapshot.proposals.len() {
+				match data.items.len() {
 					0 => "Changes to approve".to_owned(),
 					count => format!("Changes to approve ({count})"),
 				},
@@ -1212,7 +1591,7 @@ fn proposals(page: &Guide, snapshot: &State, beside: bool) -> Element {
 			.class(DISPLAY)
 			.class("text-lg"),
 		);
-		if snapshot.proposals.is_empty() && snapshot.proposal_problem.is_none() {
+		if data.items.is_empty() && data.problem.is_none() {
 			view = view.child(
 				Text("Nothing is waiting. When the guide suggests a change, it appears here and nothing happens until you apply it.")
 					.class("w-full text-sm")
@@ -1220,7 +1599,7 @@ fn proposals(page: &Guide, snapshot: &State, beside: bool) -> Element {
 			);
 		}
 	}
-	if let Some(problem) = &snapshot.proposal_problem {
+	if let Some(problem) = &data.problem {
 		let again = page.clone();
 		view = view.child(
 			View()
@@ -1229,8 +1608,14 @@ fn proposals(page: &Guide, snapshot: &State, beside: bool) -> Element {
 				.child(calm::action("Try again").on_press(move || load_proposals(again.clone()))),
 		);
 	}
-	for proposal in &snapshot.proposals {
-		view = view.child(proposal_card(page, proposal, snapshot));
+	for proposal in data.items.iter() {
+		view = view.child(proposal_card(
+			page,
+			proposal,
+			&data.months,
+			&currency,
+			action.acting.as_deref(),
+		));
 	}
 	view
 }
@@ -1264,34 +1649,33 @@ fn limits() -> Element {
 		)
 }
 
-fn conversation_list(page: &Guide, snapshot: &State) -> Element {
+fn conversation_list(page: &Guide) -> Element {
+	let conversations = page.conversations.get();
+	let has_currency = page.entity_meta.with(Option::is_some);
+	let (selected, busy) = page.turn.with(|t| (t.selected.clone(), t.busy));
 	let mut list = View()
 		.role(Role::List)
 		.aria_label("Conversations")
 		.test_id("guide-conversations")
 		.class("w-full gap-1");
-	if snapshot.conversations.is_empty() && snapshot.currency.is_some() {
+	if conversations.is_empty() && has_currency {
 		list = list.child(
 			Text("No conversations yet. Ask a question to start one.")
 				.class("w-full px-3 text-sm")
 				.class(tone_class("text", INK_2)),
 		);
 	}
-	for conversation in &snapshot.conversations {
+	for conversation in conversations.iter() {
 		let Some(id) = conversation.id.clone() else {
 			continue;
 		};
-		let chosen = snapshot.selected.as_deref() == Some(id.as_str());
+		let chosen = selected.as_deref() == Some(id.as_str());
 		let page = page.clone();
 		list = list.child(
 			Pressable(conversation.title.clone())
 				.role(Role::Button)
 				.aria_pressed(chosen)
-				.unavailable(
-					snapshot
-						.busy
-						.then_some("Wait for the current request to finish."),
-				)
+				.unavailable(busy.then_some("Wait for the current request to finish."))
 				.class("min-h-11 w-full justify-center rounded-lg px-3 py-2")
 				.class(tone_class("bg", if chosen { SELECT } else { PAPER }))
 				.class(tone_class("hover:bg", if chosen { SELECT } else { MIST }))
@@ -1303,18 +1687,24 @@ fn conversation_list(page: &Guide, snapshot: &State) -> Element {
 }
 
 fn new_conversation(page: &Guide) {
-	page.draft.set(String::new());
-	page.state.update(|s| {
-		s.generation += 1;
-		s.selected = None;
-		forget_device_conversation(s);
-		s.listing = false;
-		s.messages.clear();
-		s.pending = None;
-		s.busy = false;
-		s.draft_version += 1;
-		if !s.uncertain {
-			s.status.clear();
+	batch(|| {
+		page.draft.try_set(String::new());
+		page.draft_version.try_update(|v| *v += 1);
+		let uncertain = page
+			.turn
+			.try_update(|t| {
+				t.generation += 1;
+				t.selected = None;
+				t.pending = None;
+				t.busy = false;
+				t.uncertain
+			})
+			.unwrap_or(false);
+		forget_device_conversation(page);
+		page.listing.try_set(false);
+		page.messages.try_set(empty_arc_slice());
+		if !uncertain {
+			page.status.try_set(String::new());
 		}
 	});
 }
@@ -1326,17 +1716,23 @@ fn new_conversation(page: &Guide) {
 /// Send instead.
 fn stream(
 	page: &Guide,
-	snapshot: &State,
 	session_generation: u64,
 	focus: Option<FocusRequest>,
 	inline: bool,
 ) -> Element {
-	let empty_start =
-		snapshot.selected.is_none() && snapshot.pending.is_none() && snapshot.currency.is_some();
+	let meta = page.entity_meta.get();
+	let (selected, pending) = page.turn.with(|t| (t.selected.clone(), t.pending.clone()));
+	let messages = page.messages.get();
+	let has_proposals = if inline {
+		page.proposals.with(|p| !p.items.is_empty())
+	} else {
+		false
+	};
+	let empty_start = selected.is_none() && pending.is_none() && meta.is_some();
 	let mut view = View()
 		.test_id("guide-stream")
 		.class("w-full gap-3.5 min-[900px]:gap-6")
-		.class(if empty_start && !inline && snapshot.messages.is_empty() {
+		.class(if empty_start && !inline && messages.is_empty() {
 			"min-[900px]:pt-20"
 		} else {
 			""
@@ -1360,12 +1756,14 @@ fn stream(
 					.class(tone_class("border", hue.pen))
 					.class(tone_class("hover:bg", SELECT))
 					.on_press(move || {
-						page.draft.set(question.to_owned());
-						page.state.update(|s| {
-							s.draft_version += 1;
-							if s.status == "Type a question first." {
-								s.status.clear();
-							}
+						batch(|| {
+							page.draft.set(question.to_owned());
+							page.draft_version.update(|v| *v += 1);
+							page.status.update(|status| {
+								if status == "Type a question first." {
+									status.clear();
+								}
+							});
 						});
 						if let Some(focus) = focus {
 							focus.request();
@@ -1394,29 +1792,26 @@ fn stream(
 					)),
 				),
 		);
-		if inline && !snapshot.proposals.is_empty() {
-			view = view.child(proposals(page, snapshot, false));
+		if inline && has_proposals {
+			let inline_page = page.clone();
+			view = view.child(Show(|| true, move || proposals(&inline_page, false)).class("w-full"));
 		}
 		view = view.child(questions);
 	}
-	if let Some(currency) = snapshot.currency.clone() {
-		let context = ViewContext {
-			entity_id: page.entity.clone(),
-			currency,
-		};
+	if let Some(meta) = meta.as_deref() {
 		let answer_page = page.clone();
 		let ask = assistant_view::Ask::new(move |text| answer(answer_page.clone(), text));
-		for message in snapshot.messages.clone() {
-			view = view.child(message_view(
+		for message in messages.iter() {
+			view = view.child(parsed_message_view(
 				message,
-				&context,
-				snapshot.country.as_deref().unwrap_or(""),
+				&page.entity,
+				&meta.country,
 				session_generation,
 				&ask,
 			));
 		}
 	}
-	if let Some(pending) = &snapshot.pending {
+	if let Some(pending) = pending {
 		view = view
 			.child(
 				View()
@@ -1430,37 +1825,40 @@ fn stream(
 						View()
 							.class("rounded-2xl px-4 py-2.5")
 							.class(tone_class("bg", SELECT))
-							.child(Text(pending.clone()).class("text-base")),
+							.child(Text(pending).class("text-base")),
 					),
 			)
 			.child(calm::status("Money Guide is responding…"));
 	}
-	let inline_shown_above =
-		inline && snapshot.selected.is_none() && snapshot.pending.is_none() && snapshot.currency.is_some() && !snapshot.proposals.is_empty();
+	let inline_shown_above = inline && empty_start && has_proposals;
 	if inline && !inline_shown_above {
-		view = view.child(proposals(page, snapshot, false));
+		let inline_page = page.clone();
+		view = view.child(Show(|| true, move || proposals(&inline_page, false)).class("w-full"));
 	}
 	view
 }
 
-fn composer(page: &Guide, snapshot: &State, focus: FocusRequest) -> Element {
+fn composer(page: &Guide, focus: FocusRequest) -> Element {
+	let has_currency = page.entity_meta.with(Option::is_some);
+	let (busy, uncertain) = page.turn.with(|t| (t.busy, t.uncertain));
+	let status = page.status.get();
+	let _draft_version = page.draft_version.get();
+	let private = page.private_enabled.get();
 	let type_page = page.clone();
 	let key_page = page.clone();
 	let send_page = page.clone();
 	let refresh_page = page.clone();
 	let draft = page.draft;
-	let blocked = if snapshot.currency.is_none() {
+	let blocked = if !has_currency {
 		Some("Conversations have not loaded yet.")
-	} else if snapshot.uncertain {
+	} else if uncertain {
 		Some("Refresh conversations before sending again.")
-	} else if snapshot.busy {
+	} else if busy {
 		Some("Wait for the current request to finish.")
 	} else {
 		None
 	};
-	let retry = !snapshot.busy
-		&& !snapshot.status.is_empty()
-		&& snapshot.status != "Type a question first.";
+	let retry = !busy && !status.is_empty() && status != "Type a question first.";
 	View()
 		.test_id("guide-composer")
 		.class("relative w-full shrink-0 pt-2.5 pb-3 max-[899px]:pb-3")
@@ -1469,10 +1867,10 @@ fn composer(page: &Guide, snapshot: &State, focus: FocusRequest) -> Element {
 		.child(
 			View()
 				.class("w-full max-w-[44rem] gap-1.5 min-[900px]:gap-2 self-center px-4 min-[600px]:px-6")
-				.children((!snapshot.status.is_empty()).then(|| {
+				.children((!status.is_empty()).then(|| {
 					View()
 						.class("w-full flex-row flex-wrap items-center gap-x-3")
-						.child(Status(snapshot.status.clone()).class("min-w-0 shrink text-sm"))
+						.child(Status(status.clone()).class("min-w-0 shrink text-sm"))
 						.children(retry.then(|| {
 							calm::action("Refresh conversations")
 								.on_press(move || refresh(refresh_page.clone()))
@@ -1507,7 +1905,7 @@ fn composer(page: &Guide, snapshot: &State, focus: FocusRequest) -> Element {
 								.on_press(move || send(send_page.clone())),
 						),
 				)
-				.children(snapshot.private.is_some().then(|| {
+				.children(private.then(|| {
 					Text(PRIVATE_NOTE)
 						.test_id("guide-private")
 						.class("w-full text-[0.8125rem] font-semibold")
@@ -1527,24 +1925,37 @@ pub fn Page(route: &Assistant, navigation: &Navigation) -> Element {
 	let Some(session) = session::current() else {
 		return Text("The server URL is invalid.");
 	};
-	if session.signed_out() {
-		let nav = navigation.clone();
-		return View()
-			.class("gap-4 p-6")
-			.child(Text("Sign in to open Money Guide."))
-			.child(SketchButton("Sign in").on_press(move || nav.replace(Login)));
-	}
 	let entity = route.entity_id.clone();
 	let session_generation = session.generation();
 	let state_key = (session_generation, entity.clone());
-	let state = remember_keyed(&state_key, State::default);
+	let entity_meta = remember_keyed(&state_key, || None::<Arc<EntityMeta>>);
+	let conversations = remember_keyed(&state_key, empty_arc_slice::<AgentConversation>);
+	let messages = remember_keyed(&state_key, empty_arc_slice::<Arc<ParsedMessage>>);
+	let turn = remember_keyed(&state_key, ConversationState::default);
+	let status = remember_keyed(&state_key, String::new);
 	let draft = remember_keyed(&state_key, String::new);
+	let draft_version = remember_keyed(&state_key, || 0_u64);
+	let listing = remember_keyed(&state_key, || false);
+	let proposals_signal = remember_keyed(&state_key, ProposalData::default);
+	let proposal_action = remember_keyed(&state_key, ProposalActionState::default);
+	let private_enabled = remember_keyed(&state_key, || false);
+	let private = remember_keyed(&state_key, || None::<Private>);
 	let page = Guide {
 		session,
 		nav: navigation.clone(),
-		entity: entity.clone(),
-		state,
+		entity,
+		entity_meta,
+		conversations,
+		messages,
+		turn,
+		status,
 		draft,
+		draft_version,
+		listing,
+		proposals: proposals_signal,
+		proposal_action,
+		private_enabled,
+		private,
 	};
 	let init = page.clone();
 	let _started = remember_keyed(&state_key, move || {
@@ -1554,7 +1965,6 @@ pub fn Page(route: &Assistant, navigation: &Navigation) -> Element {
 	let wide = navigation::table_width();
 	let beside = navigation::inspector_docks();
 	let focus = FocusRequest::new();
-	let snapshot = state.get();
 
 	let title = calm::with_squiggle(
 		Heading(1, "Money Guide")
@@ -1566,18 +1976,18 @@ pub fn Page(route: &Assistant, navigation: &Navigation) -> Element {
 	);
 	let new_page = page.clone();
 	let start = move || new_conversation(&new_page);
-	let open_title = snapshot
-		.selected
+	let selected = page.turn.with(|t| t.selected.clone());
+	let conversation_items = page.conversations.get();
+	let open_title = selected
 		.as_ref()
 		.and_then(|id| {
-			snapshot
-				.conversations
+			conversation_items
 				.iter()
 				.find(|item| item.id.as_ref() == Some(id))
 		})
 		.map_or_else(
 			|| {
-				if snapshot.selected.as_deref() == Some(DEVICE) {
+				if selected.as_deref() == Some(DEVICE) {
 					"Private conversation".to_owned()
 				} else {
 					"New conversation".to_owned()
@@ -1586,16 +1996,11 @@ pub fn Page(route: &Assistant, navigation: &Navigation) -> Element {
 			|item| item.title.clone(),
 		);
 
-	let main_content = if !wide && snapshot.listing {
-		conversation_list(&page, &snapshot)
+	let showing = !wide && page.listing.get();
+	let main_content = if showing {
+		conversation_list(&page)
 	} else {
-		stream(
-			&page,
-			&snapshot,
-			session_generation,
-			wide.then_some(focus),
-			!beside,
-		)
+		stream(&page, session_generation, wide.then_some(focus), !beside)
 	};
 	let header = if wide {
 		View()
@@ -1608,7 +2013,6 @@ pub fn Page(route: &Assistant, navigation: &Navigation) -> Element {
 			)
 	} else {
 		let list_page = page.clone();
-		let showing = snapshot.listing;
 		View()
 			.class("w-full gap-0.5 px-4 pt-1.5 min-[600px]:px-6")
 			.child(back_to_more(navigation, &route.entity_id))
@@ -1618,11 +2022,11 @@ pub fn Page(route: &Assistant, navigation: &Navigation) -> Element {
 					.child(View().class("min-w-0 flex-1").child(title.clone()))
 					.child(
 						ledger_layout::icon_button(
-							&format!("Conversations ({})", snapshot.conversations.len()),
+							&format!("Conversations ({})", conversation_items.len()),
 							Icon::Guide,
 						)
 						.aria_expanded(showing)
-						.on_press(move || list_page.state.update(|s| s.listing = !s.listing)),
+						.on_press(move || list_page.listing.update(|showing| *showing = !*showing)),
 					)
 					.child(
 						ledger_layout::icon_button("New conversation", Icon::Add)
@@ -1639,6 +2043,7 @@ pub fn Page(route: &Assistant, navigation: &Navigation) -> Element {
 				.class(tone_class("text", INK_2)),
 			)
 	};
+	let composer_page = page.clone();
 	let center = View()
 		.class("relative h-full min-h-0 min-w-0 flex-1")
 		.child(header)
@@ -1649,13 +2054,14 @@ pub fn Page(route: &Assistant, navigation: &Navigation) -> Element {
 					.child(main_content),
 			),
 		)
-		.child(composer(&page, &snapshot, focus));
+		.child(Show(|| true, move || composer(&composer_page, focus)).class("w-full shrink-0"));
 
 	let mut root = View()
 		.class(BODY)
 		.class("relative h-full min-h-0 w-full flex-row")
 		.class(tone_class("bg", PAPER));
 	if wide {
+		let sidebar_page = page.clone();
 		root = root.child(
 			View()
 				.role(Role::Navigation)
@@ -1680,12 +2086,13 @@ pub fn Page(route: &Assistant, navigation: &Navigation) -> Element {
 				.child(
 					ScrollView()
 						.class("min-h-0 w-full flex-1")
-						.child(conversation_list(&page, &snapshot)),
+						.child(Show(|| true, move || conversation_list(&sidebar_page)).class("w-full")),
 				),
 		);
 	}
 	root = root.child(center);
 	if beside {
+		let proposals_page = page.clone();
 		root = root.child(
 			View()
 				.role(Role::Complementary)
@@ -1701,7 +2108,7 @@ pub fn Page(route: &Assistant, navigation: &Navigation) -> Element {
 					ScrollView().class("min-h-0 w-full flex-1").child(
 						View()
 							.class("w-full gap-8 px-5 py-5")
-							.child(proposals(&page, &snapshot, true))
+							.child(Show(|| true, move || proposals(&proposals_page, true)).class("w-full"))
 							.child(limits()),
 					),
 				),
@@ -1720,7 +2127,7 @@ mod tests {
 	use leptoskit_testing::Finder;
 	use leptoskit_testing::Queries;
 	use leptoskit_testing::WidgetTester;
-	use leptoskit::reactive::owner::Owner;
+	use leptoskit::reactive::Owner;
 
 	use super::*;
 

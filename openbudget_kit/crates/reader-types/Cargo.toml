@@ -4,8 +4,11 @@ version = "0.1.0"
 edition = "2024"
 publish = false
 
+[features]
+server = []
+
 [dependencies]
-base64 = "0.22"
+base64 = { version = "0.22", default-features = false, features = ["alloc"] }
 openbudget-intake = { path = "../intake" }
 serde = { version = "1", features = ["derive"] }
-uuid = { version = "1", features = ["serde"] }
+uuid = { version = "1", default-features = false, features = ["serde"] }

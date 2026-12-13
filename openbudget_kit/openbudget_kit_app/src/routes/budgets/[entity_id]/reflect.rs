@@ -11,7 +11,10 @@
 //! wide screen, or in a sheet on a narrower one, with the same query the
 //! register uses.
 
-use std::collections::BTreeMap;
+use std::collections::HashMap;
+use std::sync::Arc;
+use std::sync::atomic::AtomicU64;
+use std::sync::atomic::Ordering;
 
 use chrono::Datelike;
 use chrono::Months;
@@ -22,12 +25,9 @@ use leptoskit_router::Route;
 use leptoskit_skribble::FillStyle;
 use leptoskit_skribble::InkDrawing;
 use leptoskit_skribble::Shape;
-use leptoskit_skribble::Tone;
 use leptoskit_skribble::ink::layer;
 use leptoskit_skribble::ink::tone_class;
-use leptoskit_skribble::skribble_core::InkPath;
 use leptoskit_skribble::skribble_core::InkScaling;
-use leptoskit_skribble::skribble_core::Scribble;
 use openbudget_money::convert_minor_units;
 use openbudget_money::currency_decimals_for_code;
 use openbudget_money::currency_symbol_for_code;
@@ -41,10 +41,11 @@ use openbudget_serverpod_client::ReportGrouping;
 use openbudget_serverpod_client::TransactionQuery;
 use openbudget_serverpod_client::TransactionView;
 
+use crate::components::calendar;
 use crate::components::calm::Rule;
-use crate::components::charts;
 use crate::components::calm::Unavailable;
 use crate::components::calm::{self};
+use crate::components::charts;
 use crate::components::ledger_icons::Icon;
 use crate::components::ledger_layout::chip;
 use crate::components::ledger_layout::icon_button;
@@ -185,8 +186,8 @@ impl Period {
 				route
 					.from
 					.as_deref()
-					.and_then(parse_month)
-					.zip(route.to.as_deref().and_then(parse_month))
+					.and_then(calendar::parse_year_month)
+					.zip(route.to.as_deref().and_then(calendar::parse_year_month))
 					.and_then(|(first, last)| Self::new(first, last))
 					.unwrap_or_else(|| Self::ending(current, 6))
 			}
@@ -201,19 +202,19 @@ impl Period {
 
 	fn label(self) -> String {
 		if self.first == self.last {
-			return self.last.format("%B %Y").to_string();
+			return calendar::month_year(self.last);
 		}
 		if self.first.year() == self.last.year() {
 			return format!(
 				"{} – {}",
-				self.first.format("%b"),
-				self.last.format("%b %Y")
+				calendar::short_month(self.first),
+				calendar::short_month_year(self.last)
 			);
 		}
 		format!(
 			"{} – {}",
-			self.first.format("%b %Y"),
-			self.last.format("%b %Y")
+			calendar::short_month_year(self.first),
+			calendar::short_month_year(self.last)
 		)
 	}
 
@@ -231,20 +232,14 @@ impl Period {
 			.checked_add_months(Months::new(1))
 			.and_then(|date| date.pred_opt())
 			.unwrap_or(self.last);
-		(wire_day(self.first), wire_day(end))
+		(calendar::wire_day(self.first), calendar::wire_day(end))
 	}
 }
 
-fn wire_day(day: NaiveDate) -> String {
-	format!("{day}T00:00:00.000Z")
-}
+static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 
-fn parse_month(text: &str) -> Option<NaiveDate> {
-	let (year, month) = text.trim().split_once('-')?;
-	if year.len() != 4 || month.len() != 2 {
-		return None;
-	}
-	NaiveDate::from_ymd_opt(year.parse().ok()?, month.parse().ok()?, 1)
+fn next_id() -> u64 {
+	NEXT_ID.fetch_add(1, Ordering::Relaxed)
 }
 
 fn month_key(date: NaiveDate) -> i32 {
@@ -288,6 +283,8 @@ struct CategorySpend {
 	id: Option<String>,
 	name: String,
 	spent: i128,
+	/// Dealt once over every budget category in name order, matching Plan.
+	hue: Hue,
 }
 
 impl CategorySpend {
@@ -309,12 +306,10 @@ struct Worth {
 
 #[derive(Clone, Debug)]
 struct Report {
+	id: u64,
 	period: Period,
 	months: Vec<MonthFigures>,
 	categories: Vec<CategorySpend>,
-	/// Every category the period read, spent in or not, so colours are
-	/// dealt over the whole budget as Plan deals them.
-	names: Vec<String>,
 	worth: Worth,
 }
 
@@ -355,15 +350,31 @@ async fn read(
 	client: Client,
 	token: String,
 	route: Reflect,
-	budget: Budget,
+	budget: Arc<Budget>,
 ) -> Result<Report, Error> {
 	let entity_id = route.entity_id.as_str();
 	let period = Period::resolve(&route, budget.current);
 	let (first, last) = (month_key(period.first), month_key(period.last));
+	// The native hosts have no browser clock, so the day comes from the host's
+	// time in the budget's zone, or the budget's own month before it has one.
+	let today = crate::services::entity_today(&budget.time_zone).unwrap_or(budget.current);
 	// Every category's name, so colours are dealt over the same set Plan
 	// deals them over; without it a category keeps its own hue.
-	let envelopes = async { Ok::<_, Error>(client.list_envelopes(&token, entity_id).await.unwrap_or_default()) };
-	let (rows, mut summaries, accounts, envelopes) = futures::try_join!(
+	let envelopes = async {
+		Ok::<_, Error>(
+			client
+				.list_envelopes(&token, entity_id)
+				.await
+				.unwrap_or_default(),
+		)
+	};
+	// Start FX quotes as soon as accounts arrive, overlapping with the heavier
+	// report queries instead of waiting for all four endpoints first.
+	let worth_task = async {
+		let accounts = client.list_accounts(&token, entity_id).await?;
+		Ok::<_, Error>(worth(&client, &token, &budget.currency, today, accounts).await)
+	};
+	let (rows, mut summaries, worth, envelopes) = futures::try_join!(
 		client.report_spending(
 			&token,
 			entity_id,
@@ -373,7 +384,7 @@ async fn read(
 			true
 		),
 		client.report_month_summaries(&token, entity_id, first, last),
-		client.list_accounts(&token, entity_id),
+		worth_task,
 		envelopes,
 	)?;
 
@@ -388,56 +399,73 @@ async fn read(
 	}
 
 	let spent = |outflow: i64| -i128::from(outflow.min(0));
+	let mut spent_by_month_key: HashMap<i32, i128> = HashMap::with_capacity(summaries.len());
+	let mut categories: HashMap<Option<String>, CategorySpend> = HashMap::new();
+	for row in rows {
+		let amount = spent(row.outflow_minor);
+		if let Some(month) = row.month {
+			*spent_by_month_key.entry(month).or_insert(0) += amount;
+		}
+		let entry = categories.entry(row.group_id.clone()).or_insert_with(|| {
+			let name = if row.group_id.is_some() {
+				row.name
+			} else {
+				"Uncategorised".into()
+			};
+			CategorySpend {
+				id: row.group_id,
+				name,
+				spent: 0,
+				hue: GRAPE,
+			}
+		});
+		entry.spent += amount;
+	}
+
 	let months = period
 		.months()
 		.zip(summaries)
-		.map(|(date, summary)| {
-			MonthFigures {
-				date,
-				income: summary.income_minor.into(),
-				spent: rows
-					.iter()
-					.filter(|row| row.month == Some(month_key(date)))
-					.map(|row| spent(row.outflow_minor))
-					.sum(),
-				assigned: summary.allocated_minor,
-				ready: summary.ready_to_assign_minor,
-			}
+		.map(|(date, summary)| MonthFigures {
+			date,
+			income: summary.income_minor.into(),
+			spent: spent_by_month_key
+				.get(&month_key(date))
+				.copied()
+				.unwrap_or(0),
+			assigned: summary.allocated_minor,
+			ready: summary.ready_to_assign_minor,
 		})
 		.collect();
 
-	let mut categories = BTreeMap::<Option<String>, CategorySpend>::new();
-	for row in &rows {
-		let entry = categories.entry(row.group_id.clone()).or_insert_with(|| {
-			CategorySpend {
-				id: row.group_id.clone(),
-				name: if row.group_id.is_some() {
-					row.name.clone()
-				} else {
-					"Uncategorised".into()
-				},
-				spent: 0,
-			}
-		});
-		entry.spent += spent(row.outflow_minor);
-	}
-	let mut names: Vec<String> = categories.values().filter(|category| category.id.is_some()).map(|category| category.name.clone()).collect();
-	names.extend(envelopes.into_iter().map(|envelope| envelope.name));
+	// Hues are dealt once per report in name order, not rank, so a category
+	// keeps its colour when the period changes how it ranks.
+	let dealt = {
+		let mut names: Vec<&str> = categories
+			.values()
+			.filter(|category| category.id.is_some())
+			.map(|category| category.name.as_str())
+			.collect();
+		names.extend(envelopes.iter().map(|envelope| envelope.name.as_str()));
+		crate::theme::category_hues(names)
+	};
 	let mut categories: Vec<_> = categories
 		.into_values()
 		.filter(|category| category.spent > 0)
+		.map(|mut category| {
+			category.hue = dealt
+				.get(&category.name)
+				.copied()
+				.unwrap_or_else(|| hue_for(&category.name));
+			category
+		})
 		.collect();
 	categories.sort_by(|a, b| b.spent.cmp(&a.spent).then_with(|| a.name.cmp(&b.name)));
 
-	// The native hosts have no browser clock, so the day comes from the host's
-	// time in the budget's zone, or the budget's own month before it has one.
-	let today = crate::services::entity_today(&budget.time_zone).unwrap_or(budget.current);
-	let worth = worth(&client, &token, &budget.currency, today, accounts).await;
 	Ok(Report {
+		id: next_id(),
 		period,
 		months,
 		categories,
-		names,
 		worth,
 	})
 }
@@ -466,7 +494,7 @@ async fn worth(
 		accounts: open.len(),
 		..Worth::default()
 	};
-	let today = wire_day(today);
+	let today = calendar::wire_day(today);
 	for (code, minor) in totals {
 		if code == base {
 			worth.total += i128::from(minor);
@@ -499,12 +527,12 @@ async fn worth(
 enum Load {
 	Loading,
 	Failed,
-	Ready(Report),
+	Ready(Arc<Report>),
 }
 
 #[derive(Clone, Copy)]
 struct Screen {
-	budget: RwSignal<Option<Budget>>,
+	budget: RwSignal<Option<Arc<Budget>>>,
 	report: RwSignal<Load>,
 	request: RwSignal<u64>,
 	generation: u64,
@@ -526,18 +554,19 @@ impl Screen {
 					session
 						.request(move |client, token| read_budget(client, token, entity_id.clone()))
 						.await
+						.map(Arc::new)
 				}
 			};
 			let result = match budget {
 				Ok(budget) => {
 					// Kept even if the reports fail, so a retry reads only them.
 					if current() && session.generation() == self.generation {
-						self.budget.set(Some(budget.clone()));
+						self.budget.set(Some(Arc::clone(&budget)));
 						session.remember_entities([budget.entity.clone()]);
 					}
 					session
 						.request(move |client, token| {
-							read(client, token, route.clone(), budget.clone())
+							read(client, token, route.clone(), Arc::clone(&budget))
 						})
 						.await
 				}
@@ -558,7 +587,7 @@ impl Screen {
 				return;
 			}
 			match result {
-				Ok(report) => self.report.set(Load::Ready(report)),
+				Ok(report) => self.report.set(Load::Ready(Arc::new(report))),
 				Err(_) => self.report.set(Load::Failed),
 			}
 		});
@@ -609,13 +638,13 @@ fn chart_words(report: &Report, budget: &Budget) -> String {
 		amount(report.spent(), currency),
 	);
 	let months = report.months.len();
-	let over: Vec<_> = report
+	let over: Vec<&'static str> = report
 		.months
 		.iter()
 		// The running month is still waiting on its income, so it is not
 		// called out for spending more than came in.
 		.filter(|month| month.spent > month.income && month.date != budget.current)
-		.map(|month| month.date.format("%B").to_string())
+		.map(|month| calendar::full_month(month.date))
 		.collect();
 	let span = if months == 1 {
 		let so_far = if report.period.last == budget.current {
@@ -639,7 +668,7 @@ fn chart_words(report: &Report, budget: &Budget) -> String {
 			match running {
 				Some(month) => words.push_str(&format!(
 					" Every full month, less went out than came in. {} is still under way, with more out than in so far.",
-					month.date.format("%B")
+					calendar::full_month(month.date)
 				)),
 				None => words.push_str(" Every month, less went out than came in."),
 			}
@@ -651,7 +680,7 @@ fn chart_words(report: &Report, budget: &Budget) -> String {
 				format!("{} and {} more", names[..3].join(", "), names.len() - 3)
 			} else if let [rest @ .., last] = names {
 				if rest.is_empty() {
-					last.clone()
+					(*last).to_owned()
 				} else {
 					format!("{} and {last}", rest.join(", "))
 				}
@@ -664,39 +693,11 @@ fn chart_words(report: &Report, budget: &Budget) -> String {
 	words
 }
 
-/// Paths for `shapes` drawn with the hand's wobble.
-fn scribble(
-	size: (f64, f64),
-	shapes: Vec<Shape>,
-	stroke: Tone,
-	fill: Option<(FillStyle, Tone)>,
-	stroke_width: f32,
-	seed: i64,
-) -> Vec<InkPath> {
-	if shapes.is_empty() {
-		return Vec::new();
-	}
-	let mut sketch = Scribble::new(size.0 as f32, size.1 as f32, shapes);
-	sketch.seed = seed;
-	sketch.stroke = stroke;
-	sketch.theme = leptoskit_skribble::Theme {
-		stroke_width,
-		..OPENBUDGET
-	};
-	if let Some((style, tone)) = fill {
-		sketch.fill_style = style;
-		sketch.fill = tone;
-	}
-	sketch
-		.drawing()
-		.map(|drawing| drawing.paths)
-		.unwrap_or_default()
-}
-
 /// Spending added up day by day: this month so far against the whole of last
 /// month, for the month still running.
 #[derive(Clone, Debug, PartialEq)]
 struct Pace {
+	id: u64,
 	/// Running totals for this month, one per day so far.
 	this: Vec<i64>,
 	/// Running totals for every day of last month.
@@ -737,12 +738,7 @@ fn pace_from(items: &[TransactionView], currency: &str, current: NaiveDate, toda
 	let mut this = vec![0_i64; length(current) as usize];
 	let mut last = vec![0_i64; length(previous) as usize];
 	for view in items {
-		let Some(day) = view
-			.transaction
-			.date
-			.get(..10)
-			.and_then(|day| NaiveDate::parse_from_str(day, "%Y-%m-%d").ok())
-		else {
+		let Some(day) = calendar::parse_iso_date(&view.transaction.date) else {
 			continue;
 		};
 		let spent = spent_by(view, currency);
@@ -774,6 +770,7 @@ fn pace_from(items: &[TransactionView], currency: &str, current: NaiveDate, toda
 	};
 	this.truncate(so_far);
 	Pace {
+		id: next_id(),
 		this,
 		last: running(last),
 		days,
@@ -783,10 +780,10 @@ fn pace_from(items: &[TransactionView], currency: &str, current: NaiveDate, toda
 /// The running month's pace, read once from the register: this month's and
 /// last month's transactions. `None` until they arrive, or when they could
 /// not be read or run past one page.
-fn pace(session: &session::Session, entity_id: &str, budget: &Budget) -> Option<Pace> {
+fn pace(session: &session::Session, entity_id: &str, budget: &Budget) -> Option<Arc<Pace>> {
 	let current = budget.current;
 	let scope = (session.generation(), entity_id.to_owned(), month_key(current));
-	let result = remember_keyed(&scope, || None::<Option<Pace>>);
+	let result = remember_keyed(&scope, || None::<Option<Arc<Pace>>>);
 	let _started = remember_keyed(&scope, {
 		let session = session.clone();
 		let entity_id = entity_id.to_owned();
@@ -799,8 +796,8 @@ fn pace(session: &session::Session, entity_id: &str, budget: &Budget) -> Option<
 				.and_then(|next| next.pred_opt())
 				.unwrap_or(current);
 			let mut query = TransactionQuery::new(entity_id.clone());
-			query.from_date = Some(wire_day(previous));
-			query.to_date = Some(wire_day(end));
+			query.from_date = Some(calendar::wire_day(previous));
+			query.to_date = Some(calendar::wire_day(end));
 			query.limit = 200;
 			tasks::spawn(async move {
 				// Two months rarely run past a few pages; past five, the pace
@@ -828,7 +825,7 @@ fn pace(session: &session::Session, entity_id: &str, budget: &Budget) -> Option<
 					}
 				}
 				let today = crate::services::entity_today(&zone).unwrap_or(current);
-				let value = complete.then(|| pace_from(&items, &currency, current, today));
+				let value = complete.then(|| Arc::new(pace_from(&items, &currency, current, today)));
 				result.try_update(|state| *state = Some(value));
 			});
 			true
@@ -841,11 +838,11 @@ fn pace(session: &session::Session, entity_id: &str, budget: &Budget) -> Option<
 /// shows before the month ends.
 fn pace_chart(pace: &Pace, budget: &Budget) -> Element {
 	let currency = &budget.currency;
-	let month = budget.current.format("%B").to_string();
+	let month = calendar::full_month(budget.current);
 	let previous = budget
 		.current
 		.checked_sub_months(Months::new(1))
-		.map(|date| date.format("%B").to_string())
+		.map(calendar::full_month)
 		.unwrap_or_default();
 	let so_far = pace.this.last().copied().unwrap_or(0);
 	let day = pace.this.len();
@@ -866,7 +863,7 @@ fn pace_chart(pace: &Pace, budget: &Budget) -> Element {
 	let mut last: Vec<Option<i64>> = pace.last.iter().copied().map(Some).collect();
 	last.resize(length, None);
 	let mut chart = charts::LineChart::new("reflect-pace", words, currency.clone(), labels)
-		.series(charts::Series::sparse(previous.clone(), last, GRAPE).stroke(charts::Stroke::Dashed))
+		.series(charts::Series::sparse(previous, last, GRAPE).stroke(charts::Stroke::Dashed))
 		.series(charts::Series::sparse(format!("{month} so far"), this, CORAL).stroke(charts::Stroke::Area));
 	if day > 0 {
 		// Today, with how far ahead of or behind last month the spending is.
@@ -893,125 +890,131 @@ fn chart(
 	session: &session::Session,
 	entity_id: &str,
 ) -> Element {
-	let currency = &budget.currency;
-	let words = chart_words(report, budget);
 	let tabular = as_table.get();
-	let toggle = quiet_action(
-		if tabular {
-			"Show as chart"
-		} else {
-			"Show as table"
-		},
-		if tabular { Icon::Reflect } else { Icon::Books },
-	)
-	.class("shrink-0 px-1.5")
-	.on_press(move || as_table.set(!tabular));
+	let wide = navigation::table_width();
+	let full_sidebar = navigation::full_sidebar_width();
 	// The month still running reads best as a pace: how fast the money is
 	// going against last month. Wide windows read it from the register.
 	let running = report.months.len() == 1 && report.period.last == budget.current;
-	let paced = (running && !tabular && navigation::table_width())
+	let paced = (running && !tabular && wide)
 		.then(|| pace(session, entity_id, budget))
 		.flatten();
-	let header = View()
-		.class("flex-row items-center justify-between gap-2")
-		.child(
-			Heading(
-				2,
-				if paced.is_some() {
-					"Spending pace"
-				} else {
-					"Income and spending"
-				},
-			)
-			.class(DISPLAY)
-			.class("min-w-0 shrink text-lg min-[600px]:text-xl")
-			.class(LEADING),
+	let paced_id = paced.as_ref().map(|pace| pace.id);
+	Element::memo((report.id, tabular, paced_id, full_sidebar, wide), || {
+		let currency = &budget.currency;
+		let words = chart_words(report, budget);
+		let toggle = quiet_action(
+			if tabular {
+				"Show as chart"
+			} else {
+				"Show as table"
+			},
+			if tabular { Icon::Reflect } else { Icon::Books },
 		)
-		.child(toggle);
-	if let Some(pace) = paced {
-		return View()
-			.class("min-w-0 gap-3")
-			.child(header)
-			.child(pace_chart(&pace, budget));
-	}
-
-	if tabular {
-		return View()
-			.class("min-w-0 gap-3")
-			.child(header)
-			.child(month_table(report, budget, false))
+		.class("shrink-0 px-1.5")
+		.on_press(move || as_table.set(!tabular));
+		let header = View()
+			.class("flex-row items-center justify-between gap-2")
 			.child(
-				Text(words)
-					.class("text-sm")
-					.class(tone_class("text", INK_2)),
-			);
-	}
-	let current = budget.current;
-	let labels = report
-		.months
-		.iter()
-		.enumerate()
-		.map(|(index, month)| {
-			let first_of_year = month.date.month() == 1 || index == 0;
-			let name = if report.period.first.year() != report.period.last.year() && first_of_year {
-				month.date.format("%b %y").to_string()
-			} else {
-				month.date.format("%b").to_string()
-			};
-			// The month still running is not a full bar yet; say so where room allows
-			// (on narrow phones the dashed outline and "Still under way" key carry it).
-			if month.date == current && report.months.len() > 1 && navigation::table_width() {
-				format!("{name} so far")
-			} else {
-				name
-			}
-		})
-		.collect();
-	let clamp = |value: i128| i64::try_from(value).unwrap_or(i64::MAX);
-	// Income in mint hachure, spending in coral cross-hatch: the hue and the
-	// pattern both tell them apart, and a red-pink flag marks every month
-	// that spent more than came in.
-	let mut bars = charts::BarChart::new(
-		"reflect-chart",
-		words,
-		currency.clone(),
-		labels,
-	)
-	.bars(charts::Bars::new(
-		"Income",
-		report.months.iter().map(|month| clamp(month.income)).collect(),
-		MINT,
-		FillStyle::Hachure,
-	))
-	.bars(charts::Bars::new(
-		"Spending",
-		report.months.iter().map(|month| clamp(month.spent)).collect(),
-		CORAL,
-		FillStyle::CrossHatch,
-	))
-	.flag(
-		report
+				Heading(
+					2,
+					if paced.is_some() {
+						"Spending pace"
+					} else {
+						"Income and spending"
+					},
+				)
+				.class(DISPLAY)
+				.class("min-w-0 shrink text-lg min-[600px]:text-xl")
+				.class(LEADING),
+			)
+			.child(toggle);
+		if let Some(pace) = &paced {
+			return View()
+				.class("min-w-0 gap-3")
+				.child(header)
+				.child(pace_chart(pace, budget));
+		}
+
+		if tabular {
+			return View()
+				.class("min-w-0 gap-3")
+				.child(header)
+				.child(months_view(report, budget, MonthsView::Table { full: false }, wide))
+				.child(
+					Text(words)
+						.class("text-sm")
+						.class(tone_class("text", INK_2)),
+				);
+		}
+		let current = budget.current;
+		let labels = report
 			.months
 			.iter()
 			.enumerate()
-			// The running month waits on its income, so it carries no flag.
-			.filter(|(_, month)| month.spent > month.income && month.date != current)
-			.map(|(index, _)| index)
-			.collect(),
-		"More out than in",
-	);
-	if let Some(index) = report.months.iter().position(|month| month.date == current) {
-		bars = bars.now(index);
-		// Beside full months, the one under way is an outline still being
-		// filled in, not a bar to compare like for like.
-		if report.months.len() > 1 {
-			bars = bars.unfinished(index);
+			.map(|(index, month)| {
+				let first_of_year = month.date.month() == 1 || index == 0;
+				let name =
+					if report.period.first.year() != report.period.last.year() && first_of_year {
+						calendar::short_month_short_year(month.date)
+					} else {
+						calendar::short_month(month.date).to_owned()
+					};
+				// The month still running is not a full bar yet; say so where room allows
+				// (on narrow phones the dashed outline and "Still under way" key carry it).
+				if month.date == current && report.months.len() > 1 && wide {
+					format!("{name} so far")
+				} else {
+					name
+				}
+			})
+			.collect();
+		let clamp = |value: i128| i64::try_from(value).unwrap_or(i64::MAX);
+		// Income in mint hachure, spending in coral cross-hatch: the hue and the
+		// pattern both tell them apart, and a red-pink flag marks every month
+		// that spent more than came in.
+		let mut bars = charts::BarChart::new(
+			"reflect-chart",
+			words,
+			currency.clone(),
+			labels,
+		)
+		.bars(charts::Bars::new(
+			"Income",
+			report.months.iter().map(|month| clamp(month.income)).collect(),
+			MINT,
+			FillStyle::Hachure,
+		))
+		.bars(charts::Bars::new(
+			"Spending",
+			report.months.iter().map(|month| clamp(month.spent)).collect(),
+			CORAL,
+			FillStyle::CrossHatch,
+		))
+		.flag(
+			report
+				.months
+				.iter()
+				.enumerate()
+				// The running month waits on its income, so it carries no flag.
+				.filter(|(_, month)| month.spent > month.income && month.date != current)
+				.map(|(index, _)| index)
+				.collect(),
+			"More out than in",
+		);
+		if let Some(index) = report.months.iter().position(|month| month.date == current) {
+			bars = bars.now(index);
+			// Beside full months, the one under way is an outline still being
+			// filled in, not a bar to compare like for like.
+			if report.months.len() > 1 {
+				bars = bars.unfinished(index);
+			}
 		}
-	}
-	View()
-		.class("min-w-0 gap-3")
-		.child(header)
-		.child(bars.render())
+		View()
+			.class("min-w-0 gap-3")
+			.child(header)
+			.child(bars.render())
+	})
 }
 
 /// One of the four figures at the top.
@@ -1069,7 +1072,7 @@ fn plain_figure(text: String) -> Element {
 		.class(LARGE_LEADING)
 }
 
-fn figures(report: &Report, budget: &Budget) -> Element {
+fn figures(report: &Report, budget: &Budget, wide: bool) -> Element {
 	let currency = &budget.currency;
 	let months = report.months.len() as i128;
 	let (income, spent) = (report.income(), report.spent());
@@ -1112,13 +1115,8 @@ fn figures(report: &Report, budget: &Budget) -> Element {
 		));
 	}
 	for quote in &worth.rates {
-		let date = quote
-			.rate_date
-			.get(..10)
-			.and_then(|day| NaiveDate::parse_from_str(day, "%Y-%m-%d").ok())
-			.map_or_else(String::new, |day| {
-				day.format(" · rate from %-d %b").to_string()
-			});
+		let date = calendar::parse_iso_date(&quote.rate_date)
+			.map_or_else(String::new, |day| format!(" · rate from {}", calendar::day_month(day)));
 		worth_note.push(format!(
 			"{}1 = {}{}{date}{}",
 			currency_symbol_for_code(&quote.from_currency_code),
@@ -1219,7 +1217,6 @@ fn figures(report: &Report, budget: &Budget) -> Element {
 			false,
 		),
 	];
-	let wide = navigation::table_width();
 	let grid = if wide {
 		View()
 			.class("w-full flex-row items-stretch gap-3")
@@ -1265,7 +1262,7 @@ fn share_bar(share: f64, hue: Hue, seed: i64) -> Element {
 	let (width, height) = (240.0, 12.0);
 	let mut drawing = InkDrawing::new(width, height, InkScaling::Stretch);
 	let filled = (share.clamp(0.0, 1.0) * (width - 2.0)).max(2.0);
-	drawing.paths.extend(scribble(
+	drawing.paths.extend(charts::scribble(
 		(width, height),
 		vec![Shape::rectangle(1.0, 2.0, filled, height - 4.0)],
 		hue.pen,
@@ -1273,7 +1270,7 @@ fn share_bar(share: f64, hue: Hue, seed: i64) -> Element {
 		1.0,
 		seed,
 	));
-	drawing.paths.extend(scribble(
+	drawing.paths.extend(charts::scribble(
 		(width, height),
 		vec![Shape::rectangle(1.0, 1.0, width - 2.0, height - 2.0)],
 		CONTROL,
@@ -1294,284 +1291,180 @@ fn categories(
 	navigation: &Navigation,
 	show_all: RwSignal<bool>,
 ) -> Element {
-	let currency = &budget.currency;
-	let total = report.spent();
-	let title = if report.months.len() == 1 {
-		format!("Where {} went", report.period.first.format("%B"))
-	} else {
-		"Where the money went".to_owned()
-	};
 	let wide = navigation::table_width();
-	let header = View()
-		.class("min-h-11 flex-row flex-wrap items-center justify-between gap-x-4")
-		.child(calm::section_heading(&title))
-		.child(
-			Text(if report.period.last == budget.current {
-				format!("{} so far", amount(total, currency))
+	let show_all_val = show_all.get();
+	Element::memo(
+		(
+			report.id,
+			wide,
+			show_all_val,
+			&route.period,
+			&route.from,
+			&route.to,
+			&route.cat,
+		),
+		|| {
+			let currency = &budget.currency;
+			let total = report.spent();
+			let title = if report.months.len() == 1 {
+				format!("Where {} went", calendar::full_month(report.period.first))
 			} else {
-				amount(total, currency)
-			})
-			.class("text-sm")
-			.class(tone_class("text", INK_2)),
-		);
-	if report.categories.is_empty() {
-		return View().class("min-w-0 gap-3").child(header).child(
-			Text(
-				if report.period.last == budget.current && report.months.len() == 1 {
-					format!("Nothing spent yet in {}.", report.period.first.format("%B"))
-				} else {
-					format!("Nothing spent in {}.", report.period.label())
-				},
-			)
-			.class("text-base"),
-		);
-	}
-
-	let listed = if wide { LISTED } else { 5 };
-	let everything = show_all.get() || report.categories.len() <= listed + 1;
-	let (shown, rest) = if everything {
-		(&report.categories[..], &[][..])
-	} else {
-		report.categories.split_at(listed)
-	};
-	// Hues are dealt in name order, not rank, so a category keeps its colour
-	// when the period changes how it ranks.
-	let hues = {
-		let dealt = crate::theme::category_hues(report.names.iter().map(String::as_str));
-		report
-			.categories
-			.iter()
-			.map(|category| dealt.get(&category.name).copied().unwrap_or_else(|| hue_for(&category.name)))
-			.collect::<Vec<_>>()
-	};
-	let row = |category: &CategorySpend, index: usize| {
-		let open = route.cat.as_deref() == Some(category.key());
-		let figure = amount(category.spent, currency);
-		let share = percent(category.spent, total);
-		let spoken = format!(
-			"{}, {}, {share} of spending{}",
-			category.name,
-			calm::spoken_amount(&figure),
-			if open { ", open" } else { "" }
-		);
-		let target = Reflect {
-			cat: Some(category.key().to_owned()),
-			..route.clone()
-		};
-		// Bars are measured directly against total spending, so each bar's
-		// filled share matches the percentage written beside it on the 0-100% track.
-		let bar = share_bar(
-			category.spent as f64 / total.max(1) as f64,
-			hues.get(index).copied().unwrap_or_else(|| hue_for(&category.name)),
-			70 + 2 * index as i64,
-		);
-		let name = calm::one_line(
-			category.name.clone(),
-			calm::Line::Body,
-			if index == 0 { "font-semibold" } else { "" },
-		)
-		.class(if wide { "w-44 shrink-0" } else { "flex-1" });
-		let figures = [
-			right("w-[6.5rem]", Text(figure).class(FIGURES).class("text-sm")),
-			right(
-				"w-9",
-				Text(share)
-					.class("text-[0.8125rem]")
-					.class(tone_class("text", INK_3)),
-			),
-		];
-		let row = navigation
-			.link_replace(target, spoken)
-			.role(Role::Link)
-			.test_id("reflect-category")
-			.class("relative min-h-11 rounded-lg px-2 py-1.5")
-			.class(tone_class("hover:bg", MIST))
-			.child(calm::row_rule(Rule::Light));
-		// A phone sets the bar under the name, where it has the row's width.
-		let mut row = if wide {
-			row.class("flex-row items-center gap-3")
-				.child(name)
+				"Where the money went".to_owned()
+			};
+			let header = View()
+				.class("min-h-11 flex-row flex-wrap items-center justify-between gap-x-4")
+				.child(calm::section_heading(&title))
 				.child(
-					View()
-						.class("min-w-[8rem] flex-1 justify-center")
-						.child(bar),
-				)
-				.children(figures)
-		} else {
-			row.class("gap-1.5")
-				.child(
-					View()
-						.class("flex-row items-center gap-3")
-						.child(name)
-						.children(figures),
-				)
-				.child(bar)
-		};
-		if open {
-			row = row.class(tone_class("bg", SELECT));
-		}
-		View().role(Role::ListItem).child(row)
-	};
-	let mut list = View().role(Role::List).aria_label(title.clone()).children(
-		shown
-			.iter()
-			.enumerate()
-			.map(|(index, category)| row(category, index)),
-	);
-	if !rest.is_empty() {
-		let others: i128 = rest.iter().map(|category| category.spent).sum();
-		list = list.child(
-			View().role(Role::ListItem).child(
-				Pressable(format!(
-					"Show {} more categories, {}",
-					rest.len(),
-					calm::spoken_amount(&amount(others, currency))
-				))
-				.class("relative min-h-11 flex-row items-center gap-3 rounded-lg px-2 py-1.5")
-				.class(tone_class("hover:bg", MIST))
-				.on_press(move || show_all.set(true))
-				.child(calm::row_rule(Rule::Light))
-				.child(
-					Text(format!("{} others", rest.len()))
-						.class(if wide { "w-44 shrink-0 text-sm font-semibold" } else { "min-w-0 flex-1 text-sm font-semibold" })
-						.class(tone_class("text", BALLPOINT)),
-				)
-				.children(wide.then(|| View().class("min-w-[8rem] flex-1")))
-				.child(right(
-					"w-[6.5rem]",
-					Text(amount(others, currency))
-						.class(FIGURES)
-						.class("text-sm"),
-				))
-				.child(right(
-					"w-9",
-					Text(percent(others, total))
-						.class("text-[0.8125rem]")
-						.class(tone_class("text", INK_3)),
-				)),
-			),
-		);
-	}
-	View().class("min-w-0 gap-2").child(header).child(list)
-}
-
-/// The months as a table, newest first. `full` adds the budget's own
-/// columns (assigned, ready to assign); the chart's table alternative shows
-/// only what the chart draws.
-fn month_table(report: &Report, budget: &Budget, full: bool) -> Element {
-	let currency = &budget.currency;
-	let wide = navigation::table_width();
-	// A phone names the month short, so four columns fit at 320 points.
-	let month_width = if wide { "w-44" } else { "w-20" };
-	let header = |label: &str, right: bool| {
-		ledger_layout::column(
-			label,
-			if right { "min-w-0 flex-1" } else { month_width },
-			right,
-		)
-	};
-	let mut head = View()
-		.role(Role::Row)
-		.class("relative min-h-9 flex-row items-center gap-3 px-2")
-		.class(tone_class("bg", MIST))
-		.child(header("Month", false))
-		.child(header("Income", true));
-	if full {
-		head = head.child(header("Assigned", true));
-	}
-	head = head
-		.child(header("Spending", true))
-		.child(header("Kept", true));
-	if full {
-		head = head.child(header("Left to assign", true).class("pr-1"));
-	}
-
-	let rows = report.months.iter().rev().map(|month| {
-		let now = month.date == budget.current;
-		let kept = month.kept();
-		let cell = |text: String| {
-			View()
-				.role(Role::Cell)
-				.class("min-w-0 flex-1 items-end")
-				.child(Text(text).class(FIGURES).class("text-sm"))
-		};
-		let kept_cell = View()
-			.role(Role::Cell)
-			.class("min-w-0 flex-1 flex-row items-center justify-end gap-1")
-			.children(kept_alert(kept, now).then(|| Icon::Alert.draw("size-3.5", OVERSPENT_PEN)))
-			.child(
-				Text(kept_words(kept, currency))
-					.class(FIGURES)
+					Text(if report.period.last == budget.current {
+						format!("{} so far", amount(total, currency))
+					} else {
+						amount(total, currency)
+					})
 					.class("text-sm")
-					.class(tone_class("text", kept_ink(kept, now))),
-			);
-		let mut row = View()
-			.role(Role::Row)
-			.class("relative min-h-11 flex-row items-center gap-3 px-2")
-			.child(calm::row_rule(Rule::Light))
-			.child(
-				View()
-					.role(Role::Cell)
-					.class(month_width)
-					.class("flex-row flex-wrap items-end gap-x-1")
-					.child(
-						Text(
-							month
-								.date
-								.format(if wide { "%B %Y" } else { "%b %Y" })
-								.to_string(),
-						)
-						.class("text-sm")
-						.class(if now { "font-bold" } else { "" }),
+					.class(tone_class("text", INK_2)),
+				);
+			if report.categories.is_empty() {
+				return View().class("min-w-0 gap-3").child(header).child(
+					Text(
+						if report.period.last == budget.current && report.months.len() == 1 {
+							format!(
+								"Nothing spent yet in {}.",
+								calendar::full_month(report.period.first)
+							)
+						} else {
+							format!("Nothing spent in {}.", report.period.label())
+						},
 					)
-					.children(now.then(|| {
-						Text("so far")
-							.class("text-[0.8125rem]")
-							.class(tone_class("text", INK_3))
-					})),
-			)
-			.child(cell(amount(month.income, currency)));
-		if full {
-			row = row.child(cell(amount(month.assigned.into(), currency)));
-		}
-		row = row
-			.child(cell(amount(month.spent, currency)))
-			.child(kept_cell);
-		if full {
-			let ready = View().role(Role::Cell).class("min-w-0 flex-1 items-end");
-			row = row.child(if month.ready == 0 {
-				ready.class("pr-1").child(
-					Text(amount(0, currency))
-						.class(FIGURES)
-						.class("text-sm")
-						.class(tone_class("text", INK_3)),
-				)
+					.class("text-base"),
+				);
+			}
+
+			let listed = if wide { LISTED } else { 5 };
+			let everything = show_all_val || report.categories.len() <= listed + 1;
+			let (shown, rest) = if everything {
+				(&report.categories[..], &[][..])
 			} else {
-				ready.child(
-					View()
-						.class("-mr-1 flex-row justify-end")
-						.child(calm::money_marker_unticked(
-							MoneyState::of(month.ready),
-							&amount(month.ready.into(), currency),
-							"text-sm",
-							"size-3",
-							88,
-						)),
+				report.categories.split_at(listed)
+			};
+			let row = |category: &CategorySpend, index: usize| {
+				let open = route.cat.as_deref() == Some(category.key());
+				let figure = amount(category.spent, currency);
+				let share = percent(category.spent, total);
+				let spoken = format!(
+					"{}, {}, {share} of spending{}",
+					category.name,
+					calm::spoken_amount(&figure),
+					if open { ", open" } else { "" }
+				);
+				let target = Reflect {
+					cat: Some(category.key().to_owned()),
+					..route.clone()
+				};
+				// Bars are measured directly against total spending, so each bar's
+				// filled share matches the percentage written beside it on the 0-100% track.
+				let bar = Element::memo((report.id, index), || {
+					share_bar(
+						category.spent as f64 / total.max(1) as f64,
+						category.hue,
+						70 + 2 * index as i64,
+					)
+				});
+				let name = calm::one_line(
+					category.name.clone(),
+					calm::Line::Body,
+					if index == 0 { "font-semibold" } else { "" },
 				)
-			});
-		}
-		row
-	});
-	View()
-		.role(Role::Table)
-		.aria_label(if full {
-			"Month by month"
-		} else {
-			"Income and spending by month"
-		})
-		.class("w-full")
-		.child(head)
-		.children(rows)
+				.class(if wide { "w-44 shrink-0" } else { "flex-1" });
+				let figures = [
+					right("w-[6.5rem]", Text(figure).class(FIGURES).class("text-sm")),
+					right(
+						"w-9",
+						Text(share)
+							.class("text-[0.8125rem]")
+							.class(tone_class("text", INK_3)),
+					),
+				];
+				let row = navigation
+					.link_replace(target, spoken)
+					.role(Role::Link)
+					.test_id("reflect-category")
+					.class("relative min-h-11 rounded-lg px-2 py-1.5")
+					.class(tone_class("hover:bg", MIST))
+					.child(calm::row_rule(Rule::Light));
+				// A phone sets the bar under the name, where it has the row's width.
+				let mut row = if wide {
+					row.class("flex-row items-center gap-3")
+						.child(name)
+						.child(
+							View()
+								.class("min-w-[8rem] flex-1 justify-center")
+								.child(bar),
+						)
+						.children(figures)
+				} else {
+					row.class("gap-1.5")
+						.child(
+							View()
+								.class("flex-row items-center gap-3")
+								.child(name)
+								.children(figures),
+						)
+						.child(bar)
+				};
+				if open {
+					row = row.class(tone_class("bg", SELECT));
+				}
+				View().role(Role::ListItem).child(row)
+			};
+			let mut list = View().role(Role::List).aria_label(title.clone()).children(
+				shown
+					.iter()
+					.enumerate()
+					.map(|(index, category)| row(category, index)),
+			);
+			if !rest.is_empty() {
+				let others: i128 = rest.iter().map(|category| category.spent).sum();
+				list = list.child(
+					View().role(Role::ListItem).child(
+						Pressable(format!(
+							"Show {} more categories, {}",
+							rest.len(),
+							calm::spoken_amount(&amount(others, currency))
+						))
+						.class(
+							"relative min-h-11 flex-row items-center gap-3 rounded-lg px-2 py-1.5",
+						)
+						.class(tone_class("hover:bg", MIST))
+						.on_press(move || show_all.set(true))
+						.child(calm::row_rule(Rule::Light))
+						.child(
+							Text(format!("{} others", rest.len()))
+								.class(if wide {
+									"w-44 shrink-0 text-sm font-semibold"
+								} else {
+									"min-w-0 flex-1 text-sm font-semibold"
+								})
+								.class(tone_class("text", BALLPOINT)),
+						)
+						.children(wide.then(|| View().class("min-w-[8rem] flex-1")))
+						.child(right(
+							"w-[6.5rem]",
+							Text(amount(others, currency))
+								.class(FIGURES)
+								.class("text-sm"),
+						))
+						.child(right(
+							"w-9",
+							Text(percent(others, total))
+								.class("text-[0.8125rem]")
+								.class(tone_class("text", INK_3)),
+						)),
+					),
+				);
+			}
+			View().class("min-w-0 gap-2").child(header).child(list)
+		},
+	)
 }
 
 /// Whether a month's kept figure is a warning: only once the month is over,
@@ -1591,66 +1484,197 @@ fn kept_ink(kept: i128, running: bool) -> leptoskit_skribble::Tone {
 	}
 }
 
-/// The months on a phone: each one a ruled row, kept figure on the right.
-fn month_list(report: &Report, budget: &Budget) -> Element {
-	let currency = &budget.currency;
+fn kept_badge(
+	kept: i128,
+	now: bool,
+	text: String,
+	text_class: &str,
+	container_class: &str,
+) -> Element {
 	View()
-		.role(Role::List)
-		.aria_label("Month by month")
-		.children(report.months.iter().rev().map(|month| {
-			let now = month.date == budget.current;
-			let kept = month.kept();
-			let name = format!(
-				"{}{}",
-				month.date.format("%B %Y"),
-				if now { " so far" } else { "" }
-			);
-			let line = format!(
-				"In {} · Out {}",
-				amount(month.income, currency),
-				amount(month.spent, currency)
-			);
-			let kept_text = kept_words(kept, currency);
-			calm::spoken(
-				View()
-					.role(Role::ListItem)
-					.class("relative min-h-14 flex-row items-center gap-3 py-2")
+		.class(container_class)
+		.children(kept_alert(kept, now).then(|| Icon::Alert.draw("size-3.5", OVERSPENT_PEN)))
+		.child(
+			Text(text)
+				.class(FIGURES)
+				.class(text_class)
+				.class(tone_class("text", kept_ink(kept, now))),
+		)
+}
+
+#[derive(Clone, Copy)]
+enum MonthsView {
+	Table { full: bool },
+	List,
+}
+
+/// The months newest first, either as a table (`full` adds Assigned and Left to
+/// assign; the chart's table alternative omits them) or as a compact phone list.
+fn months_view(report: &Report, budget: &Budget, mode: MonthsView, wide: bool) -> Element {
+	let currency = &budget.currency;
+	let month_width = if wide { "w-44" } else { "w-20" };
+	let rows = report.months.iter().rev().map(|month| {
+		let now = month.date == budget.current;
+		let kept = month.kept();
+		let income_text = amount(month.income, currency);
+		let spent_text = amount(month.spent, currency);
+		let kept_text = kept_words(kept, currency);
+		match mode {
+			MonthsView::List => {
+				let name = format!(
+					"{}{}",
+					calendar::month_year(month.date),
+					if now { " so far" } else { "" }
+				);
+				let line = format!("In {income_text} · Out {spent_text}");
+				calm::spoken(
+					View()
+						.role(Role::ListItem)
+						.class("relative min-h-14 flex-row items-center gap-3 py-2")
+						.child(calm::row_rule(Rule::Light))
+						.child(
+							View()
+								.class("min-w-0 flex-1 gap-0.5")
+								.child(Text(name.clone()).class("text-base").class(if now {
+									"font-bold"
+								} else {
+									""
+								}))
+								.child(
+									Text(line.clone())
+										.class("text-sm")
+										.class(tone_class("text", INK_2)),
+								),
+						)
+						.child(kept_badge(
+							kept,
+							now,
+							kept_text.clone(),
+							"text-base",
+							"shrink-0 flex-row items-center gap-1",
+						)),
+					format!(
+						"{name}: {}, kept {}",
+						calm::spoken_amount(&line),
+						calm::spoken_amount(&kept_text)
+					),
+				)
+			}
+			MonthsView::Table { full } => {
+				let cell = |text: String| {
+					View()
+						.role(Role::Cell)
+						.class("min-w-0 flex-1 items-end")
+						.child(Text(text).class(FIGURES).class("text-sm"))
+				};
+				let month_label = if wide {
+					calendar::month_year(month.date)
+				} else {
+					calendar::short_month_year(month.date)
+				};
+				let mut row = View()
+					.role(Role::Row)
+					.class("relative min-h-11 flex-row items-center gap-3 px-2")
 					.child(calm::row_rule(Rule::Light))
 					.child(
 						View()
-							.class("min-w-0 flex-1 gap-0.5")
-							.child(Text(name.clone()).class("text-base").class(if now {
-								"font-bold"
-							} else {
-								""
-							}))
+							.role(Role::Cell)
+							.class(month_width)
+							.class("flex-row flex-wrap items-end gap-x-1")
 							.child(
-								Text(line.clone())
+								Text(month_label)
 									.class("text-sm")
-									.class(tone_class("text", INK_2)),
-							),
-					)
-					.child(
-						View()
-							.class("shrink-0 flex-row items-center gap-1")
-							.children(
-								kept_alert(kept, now)
-									.then(|| Icon::Alert.draw("size-3.5", OVERSPENT_PEN)),
+									.class(if now { "font-bold" } else { "" }),
 							)
-							.child(
-								Text(kept_text.clone())
-									.class(FIGURES)
-									.class("text-base")
-									.class(tone_class("text", kept_ink(kept, now))),
-							),
-					),
-				format!(
-					"{name}: {}, kept {}",
-					calm::spoken_amount(&line),
-					calm::spoken_amount(&kept_text)
-				),
-			)
-		}))
+							.children(now.then(|| {
+								Text("so far")
+									.class("text-[0.8125rem]")
+									.class(tone_class("text", INK_3))
+							})),
+					)
+					.child(cell(income_text));
+				if full {
+					row = row.child(cell(amount(month.assigned.into(), currency)));
+				}
+				row = row.child(cell(spent_text)).child(
+					kept_badge(
+						kept,
+						now,
+						kept_text,
+						"text-sm",
+						"min-w-0 flex-1 flex-row items-center justify-end gap-1",
+					)
+					.role(Role::Cell),
+				);
+				if full {
+					let ready = View().role(Role::Cell).class("min-w-0 flex-1 items-end");
+					row = row.child(if month.ready == 0 {
+						ready.class("pr-1").child(
+							Text(amount(0, currency))
+								.class(FIGURES)
+								.class("text-sm")
+								.class(tone_class("text", INK_3)),
+						)
+					} else {
+						ready.child(
+							View()
+								.class("-mr-1 flex-row justify-end")
+								.child(calm::money_marker_unticked(
+									MoneyState::of(month.ready),
+									&amount(month.ready.into(), currency),
+									"text-sm",
+									"size-3",
+									88,
+								)),
+						)
+					});
+				}
+				row
+			}
+		}
+	});
+	match mode {
+		MonthsView::List => {
+			View()
+				.role(Role::List)
+				.aria_label("Month by month")
+				.children(rows)
+		}
+		MonthsView::Table { full } => {
+			let header = |label: &str, right: bool| {
+				ledger_layout::column(
+					label,
+					if right { "min-w-0 flex-1" } else { month_width },
+					right,
+				)
+			};
+			let mut head = View()
+				.role(Role::Row)
+				.class("relative min-h-9 flex-row items-center gap-3 px-2")
+				.class(tone_class("bg", MIST))
+				.child(header("Month", false))
+				.child(header("Income", true));
+			if full {
+				head = head.child(header("Assigned", true));
+			}
+			head = head
+				.child(header("Spending", true))
+				.child(header("Kept", true));
+			if full {
+				head = head.child(header("Left to assign", true).class("pr-1"));
+			}
+			View()
+				.role(Role::Table)
+				.aria_label(if full {
+					"Month by month"
+				} else {
+					"Income and spending by month"
+				})
+				.class("w-full")
+				.child(head)
+				.children(rows)
+		}
+	}
 }
 
 /// The period chips. On a phone they sit at the foot of the screen, under
@@ -1691,43 +1715,57 @@ fn period_chips(
 		}))
 }
 
+fn shift_month(date: NaiveDate, by: i32) -> Option<NaiveDate> {
+	if by < 0 {
+		date.checked_sub_months(Months::new(by.unsigned_abs()))
+	} else {
+		date.checked_add_months(Months::new(by.unsigned_abs()))
+	}
+}
+
 /// A month with buttons either side to step it.
 fn month_stepper(
 	label: &str,
 	month: NaiveDate,
 	earlier: Option<&str>,
 	later: Option<&str>,
-	step: impl Fn(i32) + Send + Sync + Clone + 'static,
+	draft: RwSignal<Option<Period>>,
+	is_first: bool,
 ) -> Element {
-	let back = step.clone();
+	let month_label = calendar::month_year(month);
+	let lower = label.to_lowercase();
+	let step = move |by: i32| {
+		draft.update(|draft| {
+			if let Some(draft) = draft {
+				let target = if is_first { &mut draft.first } else { &mut draft.last };
+				if let Some(shifted) = shift_month(*target, by) {
+					*target = shifted;
+				}
+			}
+		});
+	};
 	View()
 		.role(Role::Group)
-		.aria_label(format!("{label}: {}", month.format("%B %Y")))
+		.aria_label(format!("{label}: {month_label}"))
 		.class("gap-1")
 		.child(Text(label.to_owned()).class("text-sm font-semibold"))
 		.child(
 			View()
 				.class("flex-row items-center gap-1")
 				.child(
-					icon_button(
-						&format!("Earlier {} month", label.to_lowercase()),
-						Icon::Left,
-					)
-					.unavailable(earlier)
-					.on_press(move || back(-1)),
+					icon_button(&format!("Earlier {lower} month"), Icon::Left)
+						.unavailable(earlier)
+						.on_press(move || step(-1)),
 				)
 				.child(
-					Text(month.format("%B %Y").to_string())
+					Text(month_label)
 						.class("min-w-[9rem] text-center text-base")
 						.class(FIGURES),
 				)
 				.child(
-					icon_button(
-						&format!("Later {} month", label.to_lowercase()),
-						Icon::Right,
-					)
-					.unavailable(later)
-					.on_press(move || step(1)),
+					icon_button(&format!("Later {lower} month"), Icon::Right)
+						.unavailable(later)
+						.on_press(move || step(1)),
 				),
 		)
 }
@@ -1739,15 +1777,8 @@ fn custom_sheet(
 	navigation: &Navigation,
 ) -> Option<Element> {
 	let period = draft.get()?;
-	let shift = |date: NaiveDate, by: i32| {
-		if by < 0 {
-			date.checked_sub_months(Months::new(by.unsigned_abs()))
-		} else {
-			date.checked_add_months(Months::new(by.unsigned_abs()))
-		}
-	};
 	let too_long = format!("Up to {MAX_MONTHS} months at a time.");
-	let from_earlier = Period::new(shift(period.first, -1)?, period.last)
+	let from_earlier = Period::new(shift_month(period.first, -1)?, period.last)
 		.is_none()
 		.then_some(if period.first.year() <= 1900 {
 			"That is as early as a budget goes."
@@ -1760,35 +1791,13 @@ fn custom_sheet(
 		(period.last <= period.first).then_some("The last month cannot be before the first.");
 	let to_later = if period.last >= current {
 		Some("Reflect looks back from this month.")
-	} else if Period::new(period.first, shift(period.last, 1)?).is_none() {
+	} else if Period::new(period.first, shift_month(period.last, 1)?).is_none() {
 		Some(too_long.as_str())
 	} else {
 		None
 	};
-	let from = month_stepper(
-		"From",
-		period.first,
-		from_earlier,
-		from_later,
-		move |by: i32| {
-			draft.update(|draft| {
-				if let Some(draft) = draft
-					&& let Some(first) = shift(draft.first, by)
-				{
-					draft.first = first;
-				}
-			})
-		},
-	);
-	let to = month_stepper("To", period.last, to_earlier, to_later, move |by: i32| {
-		draft.update(|draft| {
-			if let Some(draft) = draft
-				&& let Some(last) = shift(draft.last, by)
-			{
-				draft.last = last;
-			}
-		})
-	});
+	let from = month_stepper("From", period.first, from_earlier, from_later, draft, true);
+	let to = month_stepper("To", period.last, to_earlier, to_later, draft, false);
 	let close = move || draft.set(None);
 	let show = {
 		let navigation = navigation.clone();
@@ -1802,8 +1811,8 @@ fn custom_sheet(
 				draft.set(None);
 				navigation.replace(Reflect {
 					period: Choice::Custom.query(),
-					from: Some(period.first.format("%Y-%m").to_string()),
-					to: Some(period.last.format("%Y-%m").to_string()),
+					from: Some(calendar::year_month(period.first)),
+					to: Some(calendar::year_month(period.last)),
 					cat: None,
 					..route.clone()
 				});
@@ -1853,69 +1862,91 @@ fn moved(view: &TransactionView, category: Option<&str>, currency: &str) -> Opti
 		.or(view.transaction.base_amount_minor)
 }
 
-/// The three payees that took the most from the open category, largest
-/// first, with what each took.
-fn top_places(items: &[TransactionView], category: Option<&str>, currency: &str) -> Vec<(String, i64)> {
-	let mut totals: Vec<(String, i64)> = Vec::new();
-	for view in items {
-		let Some(minor) = moved(view, category, currency).filter(|minor| *minor < 0) else {
-			continue;
-		};
-		let name = view
-			.payee_name
-			.clone()
-			.or_else(|| view.transaction.description.clone())
-			.unwrap_or_else(|| "No payee".into());
-		match totals.iter_mut().find(|(seen, _)| *seen == name) {
-			Some((_, total)) => *total = total.saturating_add(minor.saturating_abs()),
-			None => totals.push((name, minor.saturating_abs())),
-		}
-	}
-	totals.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
-	totals.truncate(3);
-	totals
+/// A transaction in the open category with its date and base-currency movement
+/// parsed once when fetched rather than re-parsed on every render.
+struct CategoryItem {
+	view: TransactionView,
+	date: Option<NaiveDate>,
+	moved: Option<i64>,
 }
 
-/// What the open category spent in each of `months`, from its
-/// transactions: money out less money back, never below nothing.
-fn spent_by_month(
-	items: &[TransactionView],
-	category: Option<&str>,
-	currency: &str,
+/// The three payees that took the most from the open category, largest
+/// first, with what each took.
+fn top_places(items: &[CategoryItem]) -> Vec<(String, i64)> {
+	let mut totals: HashMap<&str, i64> = HashMap::new();
+	for item in items {
+		let Some(minor) = item.moved.filter(|minor| *minor < 0) else {
+			continue;
+		};
+		let name = item
+			.view
+			.payee_name
+			.as_deref()
+			.or(item.view.transaction.description.as_deref())
+			.unwrap_or("No payee");
+		let total = totals.entry(name).or_insert(0);
+		*total = total.saturating_add(minor.saturating_abs());
+	}
+	let mut places: Vec<(String, i64)> = totals
+		.into_iter()
+		.map(|(name, total)| (name.to_owned(), total))
+		.collect();
+	places.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+	places.truncate(3);
+	places
+}
+
+/// Sums `(date, moved)` pairs into `months` using an O(1) month-key index:
+/// money out less money back, never below nothing.
+fn spent_by_month_entries(
+	entries: impl IntoIterator<Item = (Option<NaiveDate>, Option<i64>)>,
 	months: &[NaiveDate],
 ) -> Vec<i64> {
+	let index_by_month: HashMap<i32, usize> = months
+		.iter()
+		.enumerate()
+		.map(|(index, &month)| (month_key(month), index))
+		.collect();
 	let mut totals = vec![0_i64; months.len()];
-	for view in items {
-		let Some(day) = view
-			.transaction
-			.date
-			.get(..10)
-			.and_then(|day| NaiveDate::parse_from_str(day, "%Y-%m-%d").ok())
-		else {
+	for (day, minor) in entries {
+		let (Some(day), Some(minor)) = (day, minor) else {
 			continue;
 		};
-		let Some(index) = months
-			.iter()
-			.position(|month| month.year() == day.year() && month.month() == day.month())
-		else {
-			continue;
-		};
-		if let Some(minor) = moved(view, category, currency) {
+		if let Some(&index) = index_by_month.get(&month_key(day)) {
 			totals[index] = totals[index].saturating_sub(minor);
 		}
 	}
 	totals.into_iter().map(|total| total.max(0)).collect()
 }
 
+/// What the open category spent in each of `months`, from its
+/// transactions: money out less money back, never below nothing.
+#[cfg(test)]
+fn spent_by_month(
+	items: &[TransactionView],
+	category: Option<&str>,
+	currency: &str,
+	months: &[NaiveDate],
+) -> Vec<i64> {
+	spent_by_month_entries(
+		items.iter().map(|view| {
+			(
+				calendar::parse_iso_date(&view.transaction.date),
+				moved(view, category, currency),
+			)
+		}),
+		months,
+	)
+}
+
 /// The open category month by month over the period, as small bars in its
 /// hue with the monthly average in words, so a panel answers "is this
 /// usual?" before the list.
 fn category_months(
-	items: &[TransactionView],
+	items: &[CategoryItem],
 	category: &CategorySpend,
 	report: &Report,
 	budget: &Budget,
-	hue: Hue,
 ) -> Option<Element> {
 	let months: Vec<NaiveDate> = report.months.iter().map(|month| month.date).collect();
 	// A capped list would draw the oldest months short.
@@ -1923,7 +1954,10 @@ fn category_months(
 		return None;
 	}
 	let currency = &budget.currency;
-	let values = spent_by_month(items, category.id.as_deref(), currency, &months);
+	let values = spent_by_month_entries(
+		items.iter().map(|item| (item.date, item.moved)),
+		&months,
+	);
 	let running = months.iter().position(|month| *month == budget.current);
 	let full: Vec<i64> = values
 		.iter()
@@ -1932,7 +1966,10 @@ fn category_months(
 		.map(|(_, value)| *value)
 		.collect();
 	let average = (!full.is_empty()).then(|| {
-		rounded_average(full.iter().map(|value| i128::from(*value)).sum(), full.len() as i128) as i64
+		rounded_average(
+			full.iter().map(|value| i128::from(*value)).sum(),
+			full.len() as i128,
+		) as i64
 	});
 	let (most, most_value) = values
 		.iter()
@@ -1942,27 +1979,31 @@ fn category_months(
 	if most_value == 0 {
 		return None;
 	}
-	let labels: Vec<String> = months.iter().map(|month| month.format("%b").to_string()).collect();
+	let labels: Vec<String> = months
+		.iter()
+		.map(|&month| calendar::short_month(month).to_owned())
+		.collect();
 	let average_words = average.map(|average| {
 		format!("{} a month on average", amount(average.into(), currency))
 	});
 	let words = format!(
 		"{} by month. {}Most in {}, {}.",
 		category.name,
-		average_words
-			.as_ref()
-			.map_or_else(String::new, |words| format!("{}, over full months. ", capitalise(words))),
-		months[most].format("%B"),
+		average_words.as_ref().map_or_else(String::new, |words| {
+			format!("{}, over full months. ", capitalise(words))
+		}),
+		calendar::full_month(months[most]),
 		amount(most_value.into(), currency)
 	);
-	let mut chart = charts::BarChart::new("reflect-category-months", words, currency.clone(), labels)
-		.bars(charts::Bars::new(
-			category.name.clone(),
-			values,
-			hue,
-			FillStyle::Hachure,
-		))
-		.height(140.0);
+	let mut chart =
+		charts::BarChart::new("reflect-category-months", words, currency.clone(), labels)
+			.bars(charts::Bars::new(
+				category.name.clone(),
+				values,
+				category.hue,
+				FillStyle::Hachure,
+			))
+			.height(140.0);
 	if let Some(index) = running {
 		chart = chart.now(index).unfinished(index);
 	}
@@ -2040,7 +2081,8 @@ fn transactions(
 		.child(
 			Heading(2, category.name.clone())
 				.class(DISPLAY)
-				.class("min-w-0 shrink").class(crate::theme::SHEET_TITLE),
+				.class("min-w-0 shrink")
+				.class(crate::theme::SHEET_TITLE),
 		)
 		.child(icon_button(&format!("Close {}", category.name), Icon::Close).on_press(close));
 
@@ -2051,7 +2093,7 @@ fn transactions(
 		category.key().to_owned(),
 		report.period,
 	);
-	let result = remember_keyed(&scope, || None::<Result<Vec<TransactionView>, ()>>);
+	let result = remember_keyed(&scope, || None::<Result<Arc<Vec<CategoryItem>>, ()>>);
 	let mut query = TransactionQuery::new(route.entity_id.clone());
 	match &id {
 		Some(id) => query.envelope_id = Some(id.clone()),
@@ -2061,11 +2103,16 @@ fn transactions(
 	query.from_date = Some(from);
 	query.to_date = Some(to);
 	query.limit = 100;
+	let currency = &budget.currency;
 	let fetch = {
 		let session = session.clone();
+		let category_id = id.clone();
+		let currency = currency.clone();
 		move || {
 			let session = session.clone();
 			let query = query.clone();
+			let category_id = category_id.clone();
+			let currency = currency.clone();
 			result.set(None);
 			tasks::spawn(async move {
 				let value = session
@@ -2074,7 +2121,18 @@ fn transactions(
 						async move { client.list_transactions(&token, &query).await }
 					})
 					.await
-					.map(|page| page.items)
+					.map(|page| {
+						let parsed = page
+							.items
+							.into_iter()
+							.map(|view| {
+								let date = calendar::parse_iso_date(&view.transaction.date);
+								let moved = moved(&view, category_id.as_deref(), &currency);
+								CategoryItem { view, date, moved }
+							})
+							.collect();
+						Arc::new(parsed)
+					})
 					.map_err(|_| ());
 				result.try_update(|state| *state = Some(value));
 			});
@@ -2086,11 +2144,7 @@ fn transactions(
 		true
 	});
 
-	let currency = &budget.currency;
-	let hue = crate::theme::category_hues(report.names.iter().map(String::as_str))
-		.get(&category.name)
-		.copied()
-		.unwrap_or_else(|| hue_for(&category.name));
+	let hue = category.hue;
 	// The period's figure leads, on a sticker in the category's own hue.
 	let summary = crate::components::sketch::sticker(
 		hue,
@@ -2129,13 +2183,13 @@ fn transactions(
 			Text("No transactions in this period.").class("text-base")
 		}
 		Some(Ok(items)) => {
-			let places = top_places(&items, id.as_deref(), currency);
+			let places = top_places(&items);
 			let more = (items.len() >= 100).then(|| {
 				Text("Showing the latest 100. The rest are in Accounts.")
 					.class("text-sm")
 					.class(tone_class("text", INK_2))
 			});
-			let months = category_months(&items, category, report, budget, hue);
+			let months = category_months(&items, category, report, budget);
 			View()
 				.class("gap-1")
 				.children(months.map(|months| View().class("pb-3").child(months)))
@@ -2170,19 +2224,15 @@ fn transactions(
 					View()
 						.role(Role::List)
 						.aria_label(format!("{} transactions", category.name))
-						.children(items.into_iter().map(|view| {
-							let day =
-								view.transaction.date.get(..10).and_then(|day| {
-									NaiveDate::parse_from_str(day, "%Y-%m-%d").ok()
-								});
-							let day = day
-								.map_or_else(String::new, |day| day.format("%-d %b").to_string());
+						.children(items.iter().map(|item| {
+							let view = &item.view;
+							let day = item.date.map_or_else(String::new, calendar::day_month);
 							let name = view
 								.payee_name
 								.clone()
 								.or_else(|| view.transaction.description.clone())
 								.unwrap_or_else(|| "No payee".into());
-							let minor = moved(&view, id.as_deref(), currency);
+							let minor = item.moved;
 							let figure = minor
 								.map(|minor| amount(minor.into(), currency))
 								.unwrap_or_default();
@@ -2196,7 +2246,7 @@ fn transactions(
 								}
 							});
 							let back = minor.is_some_and(|minor| minor > 0);
-							let original = moved_in_account(&view, id.as_deref(), currency);
+							let original = moved_in_account(view, id.as_deref(), currency);
 							let target = Accounts {
 								initial_account_id: Some(view.transaction.account_id.clone()),
 								txn: view.transaction.id.clone(),
@@ -2317,7 +2367,7 @@ pub fn Page(route: &Reflect, navigation: &Navigation) -> Element {
 	let generation = session.generation();
 	let key = (route.entity_id.clone(), generation);
 	let screen = Screen {
-		budget: remember_keyed(&key, || None::<Budget>),
+		budget: remember_keyed(&key, || None::<Arc<Budget>>),
 		report: remember_keyed(&key, || Load::Loading),
 		request: remember_keyed(&key, || 0_u64),
 		generation,
@@ -2421,7 +2471,10 @@ pub fn Page(route: &Reflect, navigation: &Navigation) -> Element {
 					Icon::Reflect,
 					GRAPE,
 					if report.period.last == budget.current && report.months.len() == 1 {
-						format!("Nothing spent yet in {}.", report.period.first.format("%B"))
+						format!(
+							"Nothing spent yet in {}.",
+							calendar::full_month(report.period.first)
+						)
 					} else {
 						format!(
 							"Nothing came in or went out in {}. Spending you add in Accounts shows here.",
@@ -2450,16 +2503,24 @@ pub fn Page(route: &Reflect, navigation: &Navigation) -> Element {
 			} else {
 				"min-[1440px]:flex-1"
 			};
+			let figures = Element::memo((report.id, wide), || figures(report, budget, wide));
 			let chart = chart(report, budget, as_table, &session, &route.entity_id);
 			let spending = categories(report, budget, route, navigation, show_all);
-			let months: Element = if wide {
-				month_table(report, budget, true)
-			} else {
-				month_list(report, budget)
-			};
+			let months = Element::memo((report.id, wide), || {
+				months_view(
+					report,
+					budget,
+					if wide {
+						MonthsView::Table { full: true }
+					} else {
+						MonthsView::List
+					},
+					wide,
+				)
+			});
 			View()
 				.class("w-full gap-8")
-				.child(figures(report, budget))
+				.child(figures)
 				.child(
 					View()
 						// Side by side once each column has room for its rows: later

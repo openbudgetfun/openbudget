@@ -8,6 +8,7 @@ use wasm_bindgen::JsCast;
 use wasm_bindgen::closure::Closure;
 
 use super::table::Ledger;
+use crate::navigation::WindowListener;
 
 struct Contact {
 	row: String,
@@ -21,19 +22,8 @@ thread_local! {
 	static REGISTER: RefCell<Option<Ledger>> = const { RefCell::new(None) };
 	static CONTACT: RefCell<Option<Contact>> = const { RefCell::new(None) };
 	static CONSUMED: RefCell<Option<i32>> = const { RefCell::new(None) };
-	static LISTENERS: OnceCell<[Closure<dyn FnMut(web_sys::Event)>; 4]> = const { OnceCell::new() };
+	static LISTENERS: OnceCell<[WindowListener; 4]> = const { OnceCell::new() };
 	static CLICK: OnceCell<Closure<dyn FnMut(web_sys::Event)>> = const { OnceCell::new() };
-}
-
-fn listen_window(
-	name: &'static str,
-	cb: impl FnMut(web_sys::Event) + 'static,
-) -> Closure<dyn FnMut(web_sys::Event)> {
-	let listener = Closure::<dyn FnMut(web_sys::Event)>::new(cb);
-	if let Some(window) = web_sys::window() {
-		let _ = window.add_event_listener_with_callback(name, listener.as_ref().unchecked_ref());
-	}
-	listener
 }
 
 pub(super) fn install(ledger: &Ledger) {
@@ -54,10 +44,10 @@ pub(super) fn install(ledger: &Ledger) {
 	LISTENERS.with(|listeners| {
 		listeners.get_or_init(|| {
 			[
-				listen_window("pointerdown", begin),
-				listen_window("pointermove", moved),
-				listen_window("pointerup", end),
-				listen_window("pointercancel", |_| {
+				WindowListener::new("pointerdown", begin),
+				WindowListener::new("pointermove", moved),
+				WindowListener::new("pointerup", end),
+				WindowListener::new("pointercancel", |_| {
 					CONTACT.take();
 				}),
 			]

@@ -13,6 +13,10 @@
 // line charts, share bars, sparklines and stage strips as they land.
 #![allow(dead_code)]
 
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::mem::Discriminant;
+
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
 use leptoskit_skribble::FillStyle;
@@ -270,27 +274,72 @@ fn slot_centre(index: f64, count: usize, width: f64) -> f64 {
 	slot * (index + 0.5)
 }
 
+type GridKey = (i128, i128, i128, u64, u64, i64);
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum KeyMarkKey {
+	Line,
+	Dashed,
+	Fill(Discriminant<FillStyle>),
+	Marker,
+}
+
+impl From<KeyMark> for KeyMarkKey {
+	fn from(mark: KeyMark) -> Self {
+		match mark {
+			KeyMark::Line => Self::Line,
+			KeyMark::Dashed => Self::Dashed,
+			KeyMark::Fill(style) => Self::Fill(std::mem::discriminant(&style)),
+			KeyMark::Marker => Self::Marker,
+		}
+	}
+}
+
+thread_local! {
+	static GRID_CACHE: RefCell<HashMap<GridKey, Vec<InkPath>>> = RefCell::new(HashMap::new());
+	static KEY_SWATCHES: RefCell<HashMap<(Tone, KeyMarkKey), InkDrawing>> =
+		RefCell::new(HashMap::new());
+}
+
 /// Gridlines and the zero line, drawn lightly so the data leads.
 fn grid(scale: &Scale, (width, height): (f64, f64), seed: i64) -> Vec<InkPath> {
-	let mut lines = Vec::new();
-	for tick in scale.ticks() {
-		if tick == 0 {
-			continue;
+	let key = (
+		scale.low,
+		scale.high,
+		scale.step,
+		width.to_bits(),
+		height.to_bits(),
+		seed,
+	);
+	GRID_CACHE.with(|cache| {
+		let mut cache = cache.borrow_mut();
+		if let Some(paths) = cache.get(&key) {
+			return paths.clone();
 		}
-		let y = scale.y(tick, height);
-		lines.push(Shape::line((0.0, y), (width, y)));
-	}
-	let mut paths = scribble((width, height), lines, RULE, None, 1.0, seed);
-	let zero = scale.y(0, height);
-	paths.extend(scribble(
-		(width, height),
-		vec![Shape::line((0.0, zero), (width, zero))],
-		CONTROL,
-		None,
-		1.3,
-		seed + 1,
-	));
-	paths
+		if cache.len() >= 64 {
+			cache.clear();
+		}
+		let mut lines = Vec::new();
+		for tick in scale.ticks() {
+			if tick == 0 {
+				continue;
+			}
+			let y = scale.y(tick, height);
+			lines.push(Shape::line((0.0, y), (width, y)));
+		}
+		let mut paths = scribble((width, height), lines, RULE, None, 1.0, seed);
+		let zero = scale.y(0, height);
+		paths.extend(scribble(
+			(width, height),
+			vec![Shape::line((0.0, zero), (width, zero))],
+			CONTROL,
+			None,
+			1.3,
+			seed + 1,
+		));
+		cache.insert(key, paths.clone());
+		paths
+	})
 }
 
 /// Dashes short enough to show on a sparkline's last step.
@@ -405,53 +454,64 @@ fn x_axis(labels: &[String], strong: Option<usize>, most: usize) -> Element {
 /// A key entry: a small drawn swatch in the series' hue and pattern, then
 /// its label.
 pub(crate) fn key(label: &str, hue: Hue, mark: KeyMark) -> Element {
-	let mut drawing = InkDrawing::new(18.0, 14.0, InkScaling::Fit);
-	let size = (18.0, 14.0);
-	let paths = match mark {
-		KeyMark::Line => scribble(
-			size,
-			vec![Shape::line((1.0, 7.0), (17.0, 7.0))],
-			hue.pen,
-			None,
-			2.4,
-			91,
-		),
-		KeyMark::Dashed => scribble(
-			size,
-			vec![
-				Shape::line((1.0, 7.0), (7.0, 7.0)),
-				Shape::line((11.0, 7.0), (17.0, 7.0)),
-			],
-			hue.pen,
-			None,
-			2.4,
-			92,
-		),
-		KeyMark::Fill(style) => scribble(
-			size,
-			vec![Shape::rectangle(2.0, 1.5, 14.0, 11.0)],
-			hue.pen,
-			Some((style, hue.pen)),
-			1.4,
-			93,
-		),
-		KeyMark::Marker => scribble(
-			size,
-			vec![Shape::line((9.0, 0.5), (9.0, 13.5))],
-			hue.pen,
-			None,
-			2.0,
-			94,
-		),
-	};
-	drawing.paths.extend(paths);
+	let cache_key = (hue.pen, KeyMarkKey::from(mark));
+	let swatch = KEY_SWATCHES.with(|cache| {
+		let mut cache = cache.borrow_mut();
+		if cache.len() >= 128 && !cache.contains_key(&cache_key) {
+			cache.clear();
+		}
+		let drawing = cache.entry(cache_key).or_insert_with(|| {
+			let mut drawing = InkDrawing::new(18.0, 14.0, InkScaling::Fit);
+			let size = (18.0, 14.0);
+			let paths = match mark {
+				KeyMark::Line => scribble(
+					size,
+					vec![Shape::line((1.0, 7.0), (17.0, 7.0))],
+					hue.pen,
+					None,
+					2.4,
+					91,
+				),
+				KeyMark::Dashed => scribble(
+					size,
+					vec![
+						Shape::line((1.0, 7.0), (7.0, 7.0)),
+						Shape::line((11.0, 7.0), (17.0, 7.0)),
+					],
+					hue.pen,
+					None,
+					2.4,
+					92,
+				),
+				KeyMark::Fill(style) => scribble(
+					size,
+					vec![Shape::rectangle(2.0, 1.5, 14.0, 11.0)],
+					hue.pen,
+					Some((style, hue.pen)),
+					1.4,
+					93,
+				),
+				KeyMark::Marker => scribble(
+					size,
+					vec![Shape::line((9.0, 0.5), (9.0, 13.5))],
+					hue.pen,
+					None,
+					2.0,
+					94,
+				),
+			};
+			drawing.paths.extend(paths);
+			drawing
+		});
+		layer(drawing)
+	});
 	View()
 		.class("flex-row items-center gap-1.5")
 		.child(
 			View()
 				.class("relative h-3.5 w-[18px] shrink-0")
 				.aria_hidden(true)
-				.child(layer(&drawing)),
+				.child(swatch),
 		)
 		.child(Text(label.to_owned()).class("text-sm").class(tone_class("text", INK_2)))
 }
@@ -578,11 +638,14 @@ impl LineChart {
 
 	/// The drawing alone, at `size`.
 	pub(crate) fn drawing(&self, size: (f64, f64)) -> InkDrawing {
+		self.drawing_with_scale(size, &self.scale())
+	}
+
+	fn drawing_with_scale(&self, size: (f64, f64), scale: &Scale) -> InkDrawing {
 		let (width, height) = size;
 		let count = self.x_labels.len().max(1);
-		let scale = self.scale();
 		let mut drawing = InkDrawing::new(width, height, InkScaling::Stretch);
-		drawing.paths.extend(grid(&scale, size, 101));
+		drawing.paths.extend(grid(scale, size, 101));
 		for (index, band) in self.bands.iter().enumerate() {
 			let upper = band
 				.high
@@ -639,7 +702,7 @@ impl LineChart {
 		}
 		for (index, series) in self.series.iter().enumerate() {
 			let seed = 141 + index as i64 * 3;
-			for run in runs(&series.values, &scale, size) {
+			for run in runs(&series.values, scale, size) {
 				if series.stroke == Stroke::Area && run.len() >= 2 {
 					let floor = scale.y(0, height);
 					let mut outline = run.clone();
@@ -727,7 +790,7 @@ impl LineChart {
 							.class("relative min-w-0 flex-1")
 							.class(height)
 							.aria_hidden(true)
-							.child(layer(&self.drawing(size))),
+							.child(layer(&self.drawing_with_scale(size, &scale))),
 					),
 			)
 			.child(x_axis(
@@ -766,6 +829,7 @@ pub(crate) enum Arrangement {
 	Grouped,
 	/// One on top of another: the parts of a whole, such as spending by
 	/// group.
+	#[cfg(test)]
 	Stacked,
 }
 
@@ -827,6 +891,7 @@ impl BarChart {
 		self
 	}
 
+	#[cfg(test)]
 	pub(crate) fn stacked(mut self) -> Self {
 		self.arrangement = Arrangement::Stacked;
 		self
@@ -856,7 +921,6 @@ impl BarChart {
 	}
 
 	pub(crate) fn scale(&self) -> Scale {
-		let count = self.x_labels.len();
 		let (low, high) = match self.arrangement {
 			Arrangement::Grouped => {
 				self.bars
@@ -865,7 +929,9 @@ impl BarChart {
 					.map(i128::from)
 					.fold((0, 0), |(low, high), value| (low.min(value), high.max(value)))
 			}
+			#[cfg(test)]
 			Arrangement::Stacked => {
+				let count = self.x_labels.len();
 				(0..count).fold((0, 0), |(low, high), at| {
 					let (down, up) = self.bars.iter().fold((0_i128, 0_i128), |(down, up), bars| {
 						let value = i128::from(bars.values.get(at).copied().unwrap_or(0));
@@ -883,23 +949,28 @@ impl BarChart {
 	}
 
 	pub(crate) fn drawing(&self, size: (f64, f64)) -> InkDrawing {
+		self.drawing_with_scale(size, &self.scale())
+	}
+
+	fn drawing_with_scale(&self, size: (f64, f64), scale: &Scale) -> InkDrawing {
 		let (width, height) = size;
 		let count = self.x_labels.len().max(1);
-		let scale = self.scale();
 		let pad_x = 6.0;
 		let plot_w = (width - pad_x * 2.0).max(1.0);
 		let slot = plot_w / count as f64;
 		let sets = self.bars.len().max(1);
 		let zero = scale.y(0, height);
 		let mut drawing = InkDrawing::new(width, height, InkScaling::Stretch);
-		drawing.paths.extend(grid(&scale, size, 201));
+		drawing.paths.extend(grid(scale, size, 201));
 		let (bar, gap) = match self.arrangement {
 			Arrangement::Grouped => {
 				let bar = (slot * 0.72 / sets as f64).clamp(3.0, 48.0);
 				(bar, (slot * 0.05).clamp(1.0, 6.0))
 			}
+			#[cfg(test)]
 			Arrangement::Stacked => ((slot * 0.56).clamp(4.0, 48.0), 0.0),
 		};
+		#[cfg(test)]
 		let mut tops = vec![(zero, zero); count];
 		for (set, bars) in self.bars.iter().enumerate() {
 			let mut shapes = Vec::new();
@@ -916,6 +987,7 @@ impl BarChart {
 						let x = centre - total / 2.0 + set as f64 * (bar + gap);
 						(x, zero, scale.y(value, height))
 					}
+					#[cfg(test)]
 					Arrangement::Stacked => {
 						let (up, down) = tops[at];
 						let base = if value > 0 { up } else { down };
@@ -979,6 +1051,7 @@ impl BarChart {
 			}
 			let x = pad_x + slot_centre(at as f64, count, plot_w);
 			let top = match self.arrangement {
+				#[cfg(test)]
 				Arrangement::Stacked => tops[at].0,
 				Arrangement::Grouped => {
 					self.bars
@@ -1039,7 +1112,7 @@ impl BarChart {
 							.class("relative min-w-0 flex-1")
 							.class(height)
 							.aria_hidden(true)
-							.child(layer(&self.drawing(size))),
+							.child(layer(&self.drawing_with_scale(size, &scale))),
 					),
 			)
 			.child(x_axis(

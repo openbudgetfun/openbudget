@@ -9,7 +9,7 @@ use leptoskit::prelude::*;
 use leptoskit_router::Route;
 use leptoskit_skribble::ink::tone_class;
 use openbudget_serverpod_client::ledger::Journal;
-use leptoskit::reactive::signal::ArcRwSignal;
+use leptoskit::reactive::ArcRwSignal;
 
 use crate::components::books_chrome;
 use crate::components::books_chrome::Segment;
@@ -578,7 +578,7 @@ pub fn Page(route: &Journals, navigation: &Navigation) -> Element {
 			);
 	}
 	let key = (&route.entity_id, session.generation());
-	let state = session.books_memory.for_budget(&route.entity_id);
+	let state = session.books_memory().for_budget(&route.entity_id);
 	let request = remember_keyed(&key, || Request::Idle);
 	let reload = {
 		let (session, navigation, entity, state) = (
@@ -657,7 +657,7 @@ mod tests {
 	use leptoskit_testing::Finder;
 	use leptoskit_testing::Queries;
 	use leptoskit_testing::WidgetTester;
-	use leptoskit::reactive::signal::ArcRwSignal;
+	use leptoskit::reactive::ArcRwSignal;
 
 	use super::tools;
 	use crate::services::books::BooksState;

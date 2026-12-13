@@ -22,21 +22,6 @@ pub(crate) fn display_kind(value: &str) -> &str {
 	}
 }
 
-pub(crate) fn navigation_description(label: &str, description: &str) -> Element {
-	Pressable(label.to_owned())
-		.class("min-h-11 flex-row items-center justify-between gap-2 py-2")
-		.child(crate::components::calm::row_rule(
-			crate::components::calm::Rule::Light,
-		))
-		.child(
-			View()
-				.class("min-w-0 flex-1 gap-1")
-				.child(Text(label.to_owned()))
-				.child(Text(description.to_owned()).class("text-sm")),
-		)
-		.child(crate::components::calm::chevron())
-}
-
 pub(crate) fn report_row(label: &str, secondary: Option<&str>, value: &str) -> Element {
 	let phrase = [
 		Some(label),

@@ -12,35 +12,19 @@ use leptoskit::native::Keyboard;
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
 use leptoskit_router::Route;
-use leptoskit_skribble::ink::tone_class;
-use openbudget_money::currency_decimals_for_code;
 use openbudget_money::format_minor_for_code;
 use openbudget_money::parse_minor_units;
-use openbudget_serverpod_client::GoalInputView;
-use openbudget_serverpod_client::GoalPlanRequest;
-use openbudget_serverpod_client::GoalPlanView;
-use openbudget_serverpod_client::GoalSourceView;
-use openbudget_serverpod_client::GoalStartView;
-use openbudget_serverpod_client::GoalTemplateView;
-use openbudget_serverpod_client::IncomeIdeaView;
-use openbudget_serverpod_client::IncomeIdeasView;
-use openbudget_serverpod_client::LifeGoalKind;
-use openbudget_serverpod_client::LifeGoalView;
-use openbudget_serverpod_client::PayBenchmarkView;
+use openbudget_serverpod_client::{
+	GoalInputView, GoalPlanRequest, GoalPlanView, GoalStartView, GoalTemplateView, IncomeIdeaView,
+	IncomeIdeasView, LifeGoalKind, LifeGoalView, PayBenchmarkView,
+};
 
-use super::index::More;
-use crate::components::calm;
-use crate::components::calm::Rule;
+use crate::components::calm::{self, Rule};
 use crate::components::calm_forms;
 use crate::components::entry_form;
-use crate::receipt_entry::open_link;
-use crate::routes::Login;
-use crate::routes::Navigation;
-use crate::routes::Plan;
-use crate::routes::Route as AppRoute;
-use crate::services::session;
-use crate::services::tasks;
-use crate::theme::*;
+use crate::components::planning::{self, Run, ScreenBase, hint, months_words, percent_text};
+use crate::routes::{Navigation, Plan, Route as AppRoute};
+use crate::services::{session, tasks};
 
 #[derive(Route, Clone, Debug, PartialEq, Default)]
 pub struct Goals {
@@ -53,32 +37,19 @@ pub struct Goals {
 
 impl Goals {
 	pub fn new(entity_id: impl Into<String>) -> Self {
-		Self {
-			entity_id: entity_id.into(),
-			kind: None,
-			welcome: None,
-		}
+		Self { entity_id: entity_id.into(), kind: None, welcome: None }
 	}
 
 	/// "Set a new goal" as the last step of setting up a budget.
 	pub fn welcome(entity_id: impl Into<String>) -> Self {
-		Self {
-			welcome: Some("1".into()),
-			..Self::new(entity_id)
-		}
+		Self { welcome: Some("1".into()), ..Self::new(entity_id) }
 	}
 }
 
 /// The words every plan and idea carries: general information, not advice.
 pub(crate) const GUIDANCE: &str = "Guidance, not advice. These figures come from your own spending and published sources. They are not a recommendation of any investment, product or job.";
 
-#[derive(Clone, Debug, Default, PartialEq)]
-enum Run {
-	#[default]
-	Idle,
-	Pending,
-	Failed,
-}
+const SECONDARY_NOTE: Option<&str> = Some("read through a summary");
 
 #[derive(Clone, Debug, Default, PartialEq)]
 struct GoalForm {
@@ -90,15 +61,19 @@ struct GoalForm {
 	growth: String,
 }
 
+#[derive(Clone, Debug, Default, PartialEq)]
+struct FormState {
+	picked: Option<LifeGoalKind>,
+	form: GoalForm,
+	problem: Option<String>,
+}
+
 #[derive(Clone, Default)]
-struct State {
+struct DataState {
 	start: Option<GoalStartView>,
 	start_failed: bool,
 	goals: Vec<LifeGoalView>,
 	goals_loaded: bool,
-	picked: Option<LifeGoalKind>,
-	form: GoalForm,
-	problem: Option<String>,
 	run: Run,
 	plan: Option<GoalPlanView>,
 	saving: bool,
@@ -113,204 +88,172 @@ struct State {
 #[derive(Clone)]
 struct Screen {
 	route: Goals,
-	navigation: Navigation,
-	session: session::Session,
-	generation: u64,
-	state: RwSignal<State>,
-	currency: String,
+	base: ScreenBase,
+	form: RwSignal<FormState>,
+	data: RwSignal<DataState>,
 }
 
 impl Screen {
 	fn active(&self) -> bool {
-		self.session.generation() == self.generation
-			&& matches!(
-				self.navigation.current(),
-				AppRoute::Goals(route) if route.entity_id == self.route.entity_id
-			) && self.state.try_with_untracked(|_| ()).is_some()
+		let matches = matches!(
+			self.base.navigation.current(),
+			AppRoute::Goals(route) if route.entity_id == self.route.entity_id
+		);
+		self.base.is_current(matches) && self.form.try_with_untracked(|_| ()).is_some()
 	}
 
-	fn decimals(&self) -> u8 {
-		currency_decimals_for_code(&self.currency)
-	}
-
-	fn money(&self, minor: i64) -> String {
-		format_minor_for_code(minor, &self.currency)
+	fn pick(&self, template: &GoalTemplateView) {
+		self.form.update(|form| pick_form(form, template));
+		self.data.update(|data| {
+			data.plan = None;
+			data.saved = None;
+			data.run = Run::Idle;
+		});
 	}
 
 	fn load(&self) {
 		if !self.active() {
 			return;
 		}
-		self.state.update(|state| {
-			state.start_failed = false;
-			state.ideas_failed = false;
+		self.data.update(|d| {
+			d.start_failed = false;
+			d.ideas_failed = false;
 		});
 		let screen = self.clone();
 		tasks::spawn(async move {
-			let entity_id = screen.route.entity_id.clone();
-			let start = screen
-				.session
-				.request(|client, token| {
-					let entity_id = entity_id.clone();
-					async move { client.goal_start(&token, &entity_id).await }
-				})
-				.await;
-			let goals = screen
-				.session
-				.request(|client, token| {
-					let entity_id = entity_id.clone();
-					async move { client.list_goals(&token, &entity_id).await }
-				})
-				.await;
-			let ideas = screen
-				.session
-				.request(|client, token| {
-					let entity_id = entity_id.clone();
-					async move { client.income_ideas(&token, &entity_id).await }
-				})
-				.await;
+			let (start, goals, ideas) = futures::join!(
+				screen.base.call(|c, t, e| async move { c.goal_start(&t, &e).await }),
+				screen.base.call(|c, t, e| async move { c.list_goals(&t, &e).await }),
+				screen.base.call(|c, t, e| async move { c.income_ideas(&t, &e).await }),
+			);
 			if !screen.active() {
 				return;
 			}
-			screen.state.update(|state| {
+			let initial_template = match &start {
+				Ok(start) if screen.form.with_untracked(|f| f.picked.is_none()) => screen
+					.route
+					.kind
+					.as_deref()
+					.and_then(LifeGoalKind::from_key)
+					.and_then(|kind| start.templates.iter().find(|t| t.kind == kind))
+					.cloned(),
+				_ => None,
+			};
+			if let Some(template) = &initial_template {
+				screen.form.update(|f| pick_form(f, template));
+			}
+			screen.data.update(|d| {
 				match start {
 					Ok(start) => {
-						if state.picked.is_none() {
-							let wanted = screen
-								.route
-								.kind
-								.as_deref()
-								.and_then(LifeGoalKind::from_key);
-							if let Some(template) = wanted
-								.and_then(|kind| start.templates.iter().find(|t| t.kind == kind))
-							{
-								pick(state, template);
-							}
+						if initial_template.is_some() {
+							d.plan = None;
+							d.saved = None;
+							d.run = Run::Idle;
 						}
-						state.start = Some(start);
+						d.start = Some(start);
 					}
-					Err(_) => state.start_failed = true,
+					Err(_) => d.start_failed = true,
 				}
 				if let Ok(goals) = goals {
-					state.goals = goals;
-					state.goals_loaded = true;
+					d.goals = goals;
+					d.goals_loaded = true;
 				}
 				match ideas {
-					Ok(ideas) => state.ideas = Some(ideas),
-					Err(_) => state.ideas_failed = true,
+					Ok(ideas) => d.ideas = Some(ideas),
+					Err(_) => d.ideas_failed = true,
 				}
 			});
 		});
 	}
 
 	fn plan(&self) {
-		if !self.active() {
+		if !self.active() || self.data.with_untracked(|d| d.run == Run::Pending) {
 			return;
 		}
-		let (request, pending) = self.state.with_untracked(|state| {
-			(
-				state
-					.picked
-					.map(|kind| goal_request(kind, &state.form, self.decimals())),
-				state.run == Run::Pending,
-			)
-		});
-		if pending {
-			return;
-		}
+		let decimals = self.base.decimals();
+		let request = self
+			.form
+			.with_untracked(|f| f.picked.map(|kind| goal_request(kind, &f.form, decimals)));
 		let request = match request {
 			Some(Ok(request)) => request,
 			Some(Err(problem)) => {
-				self.state.update(|state| state.problem = Some(problem));
+				self.form.update(|f| f.problem = Some(problem));
 				return;
 			}
 			None => return,
 		};
-		self.state.update(|state| {
-			state.problem = None;
-			state.saved = None;
-			state.run = Run::Pending;
+		self.form.update(|f| f.problem = None);
+		self.data.update(|d| {
+			d.saved = None;
+			d.run = Run::Pending;
 		});
 		let screen = self.clone();
 		tasks::spawn(async move {
 			let result = screen
-				.session
-				.request(|client, token| {
-					let (entity_id, request) = (screen.route.entity_id.clone(), request.clone());
-					async move { client.plan_goal(&token, &entity_id, &request).await }
+				.base
+				.call(|c, t, e| {
+					let request = request.clone();
+					async move { c.plan_goal(&t, &e, &request).await }
 				})
 				.await;
 			if !screen.active() {
 				return;
 			}
-			screen.state.update(|state| match result {
+			screen.data.update(|d| match result {
 				Ok(plan) => {
-					state.plan = Some(plan);
-					state.run = Run::Idle;
+					d.plan = Some(plan);
+					d.run = Run::Idle;
 				}
-				Err(_) => state.run = Run::Failed,
+				Err(_) => d.run = Run::Failed,
 			});
 		});
 	}
 
 	fn save(&self) {
-		if !self.active() {
+		if !self.active() || self.data.with_untracked(|d| d.saving) {
 			return;
 		}
-		let (request, saving) = self.state.with_untracked(|state| {
-			(
-				state
-					.picked
-					.map(|kind| goal_request(kind, &state.form, self.decimals())),
-				state.saving,
-			)
-		});
-		if saving {
-			return;
-		}
-		let Some(Ok(request)) = request else {
+		let decimals = self.base.decimals();
+		let Some(Ok(request)) = self
+			.form
+			.with_untracked(|f| f.picked.map(|kind| goal_request(kind, &f.form, decimals)))
+		else {
 			return;
 		};
-		self.state.update(|state| {
-			state.saving = true;
-			state.problem = None;
-		});
+		self.form.update(|f| f.problem = None);
+		self.data.update(|d| d.saving = true);
 		let screen = self.clone();
 		tasks::spawn(async move {
 			let result = screen
-				.session
-				.request(|client, token| {
-					let (entity_id, request) = (screen.route.entity_id.clone(), request.clone());
-					async move { client.save_goal(&token, &entity_id, &request, None).await }
+				.base
+				.call(|c, t, e| {
+					let request = request.clone();
+					async move { c.save_goal(&t, &e, &request, None).await }
 				})
 				.await;
 			if !screen.active() {
 				return;
 			}
-			screen.state.update(|state| {
-				state.saving = false;
-				match result {
-					Ok(saved) => {
-						let name = saved
-							.envelope_name
-							.clone()
-							.unwrap_or_else(|| saved.goal.title.clone());
-						state.saved = Some(format!(
-							"Saved. “{name}” has its own envelope under Goals on your plan, aiming for {} by {}.",
-							format_minor_for_code(
-								saved.goal.target_minor,
-								&saved.goal.currency_code
-							),
-							calm_forms::display_date(&saved.goal.target_date),
-						));
-						state.goals.retain(|row| row.goal.id != saved.goal.id);
-						state.goals.push(saved);
-					}
-					Err(_) => {
-						state.problem = Some("The goal wasn’t saved. Try again.".into());
-					}
+			let failed = result.is_err();
+			screen.data.update(|d| {
+				d.saving = false;
+				if let Ok(saved) = result {
+					let name = saved
+						.envelope_name
+						.clone()
+						.unwrap_or_else(|| saved.goal.title.clone());
+					d.saved = Some(format!(
+						"Saved. “{name}” has its own envelope under Goals on your plan, aiming for {} by {}.",
+						format_minor_for_code(saved.goal.target_minor, &saved.goal.currency_code),
+						calm_forms::display_date(&saved.goal.target_date),
+					));
+					d.goals.retain(|row| row.goal.id != saved.goal.id);
+					d.goals.push(saved);
 				}
 			});
+			if failed {
+				screen.form.update(|f| f.problem = Some("The goal wasn’t saved. Try again.".into()));
+			}
 		});
 	}
 
@@ -321,70 +264,59 @@ impl Screen {
 		let screen = self.clone();
 		tasks::spawn(async move {
 			let result = screen
-				.session
-				.request(|client, token| {
-					let (entity_id, id) = (screen.route.entity_id.clone(), id.clone());
-					async move { client.delete_goal(&token, &entity_id, &id).await }
+				.base
+				.call(|c, t, e| {
+					let id = id.clone();
+					async move { c.delete_goal(&t, &e, &id).await }
 				})
 				.await;
 			if !screen.active() {
 				return;
 			}
-			screen.state.update(|state| match result {
+			screen.data.update(|d| match result {
 				Ok(()) => {
-					state
-						.goals
-						.retain(|row| row.goal.id.as_deref() != Some(id.as_str()));
-					state.note = Some(
+					d.goals.retain(|row| row.goal.id.as_deref() != Some(id.as_str()));
+					d.note = Some(
 						"Goal forgotten. Its envelope and any money in it are still on your plan."
 							.into(),
 					);
 				}
-				Err(_) => state.note = Some("That goal wasn’t forgotten. Try again.".into()),
+				Err(_) => d.note = Some("That goal wasn’t forgotten. Try again.".into()),
 			});
 		});
 	}
 
-	/// Keeps a yes or no, then reads the plan or ideas again so the answer
-	/// shows in them.
+	/// Keeps a yes or no, then reads the plan or ideas again so the answer shows in them.
 	fn answer(&self, key: String, yes: bool) {
-		if !self.active()
-			|| self
-				.state
-				.with_untracked(|state| state.answering.contains(&key))
-		{
+		if !self.active() || self.data.with_untracked(|d| d.answering.contains(&key)) {
 			return;
 		}
-		self.state.update(|state| state.answering.push(key.clone()));
+		self.data.update(|d| d.answering.push(key.clone()));
 		let screen = self.clone();
 		tasks::spawn(async move {
 			let result = screen
-				.session
-				.request(|client, token| {
-					let (entity_id, key) = (screen.route.entity_id.clone(), key.clone());
-					async move {
-						client
-							.answer_goal_question(&token, &entity_id, &key, yes)
-							.await
-					}
+				.base
+				.call(|c, t, e| {
+					let key = key.clone();
+					async move { c.answer_goal_question(&t, &e, &key, yes).await }
 				})
 				.await;
 			if !screen.active() {
 				return;
 			}
-			let replan = screen.state.with_untracked(|state| state.plan.is_some());
-			screen.state.update(|state| {
-				state.answering.retain(|pending| pending != &key);
+			let replan = screen.data.with_untracked(|d| d.plan.is_some());
+			screen.data.update(|d| {
+				d.answering.retain(|pending| pending != &key);
 				match result {
 					Ok(_) => {
-						if let Some(plan) = state.plan.as_mut() {
-							for question in &mut plan.spending_questions {
-								if question.question_key == key {
-									question.enjoys = Some(yes);
+						if let Some(plan) = d.plan.as_mut() {
+							for q in &mut plan.spending_questions {
+								if q.question_key == key {
+									q.enjoys = Some(yes);
 								}
 							}
 						}
-						if let Some(ideas) = state.ideas.as_mut() {
+						if let Some(ideas) = d.ideas.as_mut() {
 							for idea in &mut ideas.ideas {
 								if idea.question_key == key {
 									idea.enjoys = Some(yes);
@@ -393,7 +325,7 @@ impl Screen {
 							ideas.ideas.sort_by_key(|idea| rank(idea.enjoys));
 						}
 					}
-					Err(_) => state.note = Some("That answer wasn’t kept. Try again.".into()),
+					Err(_) => d.note = Some("That answer wasn’t kept. Try again.".into()),
 				}
 			});
 			if replan && key.starts_with("spending.") {
@@ -406,35 +338,25 @@ impl Screen {
 		if !self.active() {
 			return;
 		}
-		self.state.update(|state| {
-			if let Some(ideas) = state.ideas.as_mut() {
+		self.data.update(|d| {
+			if let Some(ideas) = d.ideas.as_mut() {
 				ideas.sector_id = id.clone();
 			}
 		});
 		let screen = self.clone();
 		tasks::spawn(async move {
 			let result = screen
-				.session
-				.request(|client, token| {
-					let (entity_id, id) = (screen.route.entity_id.clone(), id.clone());
-					async move {
-						client
-							.set_goal_sector(&token, &entity_id, id.as_deref())
-							.await
-					}
+				.base
+				.call(|c, t, e| {
+					let id = id.clone();
+					async move { c.set_goal_sector(&t, &e, id.as_deref()).await }
 				})
 				.await;
 			if result.is_err() && screen.active() {
-				screen.state.update(|state| {
-					state.note = Some("Your kind of work wasn’t kept. Try again.".into())
-				});
+				screen
+					.data
+					.update(|d| d.note = Some("Your kind of work wasn’t kept. Try again.".into()));
 			}
-		});
-	}
-
-	fn open(&self, url: String) {
-		tasks::spawn(async move {
-			let _ = open_link(&url).await;
 		});
 	}
 }
@@ -449,12 +371,9 @@ fn rank(enjoys: Option<bool>) -> u8 {
 }
 
 /// Opens a template's form with its defaults filled in.
-fn pick(state: &mut State, template: &GoalTemplateView) {
+fn pick_form(state: &mut FormState, template: &GoalTemplateView) {
 	state.picked = Some(template.kind);
-	state.plan = None;
 	state.problem = None;
-	state.saved = None;
-	state.run = Run::Idle;
 	state.form = GoalForm {
 		title: if template.kind == LifeGoalKind::Custom {
 			String::new()
@@ -464,10 +383,7 @@ fn pick(state: &mut State, template: &GoalTemplateView) {
 		answers: template
 			.inputs
 			.iter()
-			.filter_map(|input| {
-				let value = input.default_value?;
-				Some((input.id.clone(), default_text(input, value)))
-			})
+			.filter_map(|input| Some((input.id.clone(), default_text(input, input.default_value?))))
 			.collect(),
 		months: template.default_months.to_string(),
 		saved: String::new(),
@@ -477,7 +393,7 @@ fn pick(state: &mut State, template: &GoalTemplateView) {
 
 fn default_text(input: &GoalInputView, value: i64) -> String {
 	match input.kind.as_str() {
-		"percent" => percent(value),
+		"percent" => percent_text(value),
 		_ => value.to_string(),
 	}
 	.trim_end_matches('%')
@@ -485,11 +401,7 @@ fn default_text(input: &GoalInputView, value: i64) -> String {
 }
 
 /// The request a filled form makes, or what is missing.
-fn goal_request(
-	kind: LifeGoalKind,
-	form: &GoalForm,
-	decimals: u8,
-) -> Result<GoalPlanRequest, String> {
+fn goal_request(kind: LifeGoalKind, form: &GoalForm, decimals: u8) -> Result<GoalPlanRequest, String> {
 	let mut request = GoalPlanRequest::new(kind);
 	let title = form.title.trim();
 	if title.is_empty() {
@@ -506,8 +418,7 @@ fn goal_request(
 		}
 		let value = match id.as_str() {
 			"trips" | "months" => text.parse::<i64>().ok().filter(|v| *v >= 0),
-			"depositPercent" => parse_minor_units(text.trim_end_matches('%'), 2)
-				.filter(|v| (0..=10_000).contains(v)),
+			"depositPercent" => planning::parse_percent(text).filter(|v| (0..=10_000).contains(v)),
 			_ => parse_minor_units(text, decimals).filter(|v| *v >= 0),
 		};
 		let Some(value) = value else {
@@ -519,24 +430,12 @@ fn goal_request(
 		};
 		request.answers.insert(id.clone(), value);
 	}
-	let months = form
-		.months
-		.trim()
-		.parse::<i32>()
-		.ok()
-		.filter(|months| (1..=600).contains(months))
-		.ok_or_else(|| "Pick 1 to 600 months.".to_owned())?;
-	request.months = Some(months);
-	if !form.saved.trim().is_empty() {
-		request.saved_minor = Some(
-			parse_minor_units(&form.saved, decimals)
-				.filter(|v| *v >= 0)
-				.ok_or_else(|| "What you’ve saved needs an amount, such as 500.".to_owned())?,
-		);
-	}
+	request.months = Some(planning::parse_whole_i32(&form.months, 1..=600, "Pick 1 to 600 months.")?);
+	request.saved_minor =
+		planning::optional_money_example(&form.saved, decimals, "What you’ve saved", "500")?;
 	if !form.growth.trim().is_empty() {
 		request.growth_bps = Some(
-			parse_minor_units(form.growth.trim().trim_end_matches('%'), 2)
+			planning::parse_percent(&form.growth)
 				.filter(|bps| (0..=2_000).contains(bps))
 				.map(|bps| bps as i32)
 				.ok_or_else(|| "Growth needs a percentage from 0 to 20.".to_owned())?,
@@ -545,216 +444,163 @@ fn goal_request(
 	Ok(request)
 }
 
-fn percent(bps: i64) -> String {
-	let text = format!("{:.1}", bps as f64 / 100.0);
-	format!("{}%", text.trim_end_matches(".0"))
-}
-
-fn months_words(months: i32) -> String {
-	let unit = |count: i32, one: &str| {
-		if count == 1 {
-			format!("1 {one}")
-		} else {
-			format!("{count} {one}s")
-		}
-	};
-	match (months / 12, months % 12) {
-		(0, rest) => unit(rest, "month"),
-		(years, 0) => unit(years, "year"),
-		(years, rest) => format!("{} {}", unit(years, "year"), unit(rest, "month")),
-	}
-}
-
 #[component]
 pub fn Page(route: &Goals, navigation: &Navigation) -> Element {
 	let Some(session) = session::current() else {
-		return Alert(session::unavailable_message()).class(GUTTER);
+		return planning::unavailable();
 	};
-	if !session.is_signed_in() && !session.credentials_expired() {
-		navigation.replace(Login);
-		return View();
-	}
 	let generation = session.generation();
-	let currency = session
-		.budget_entity(&route.entity_id)
-		.map(|entity| entity.base_currency_code.clone())
-		.unwrap_or_else(|| "GBP".into());
+	let currency = ScreenBase::entity_currency(&session, &route.entity_id);
 	let key = (&route.entity_id, generation);
 	let screen = Screen {
 		route: route.clone(),
-		navigation: navigation.clone(),
-		session: session.clone(),
-		generation,
-		state: remember_keyed(&key, State::default),
-		currency,
+		base: ScreenBase::new(&route.entity_id, navigation, &session, currency),
+		form: remember_keyed(&key, FormState::default),
+		data: remember_keyed(&key, DataState::default),
 	};
 	let initial = screen.clone();
 	remember_keyed(&key, move || initial.load());
-	let state = screen.state.get();
 
 	let welcome = route.welcome.is_some().then(|| {
-		let navigation = navigation.clone();
-		let entity_id = route.entity_id.clone();
+		let (navigation, entity_id) = (navigation.clone(), route.entity_id.clone());
 		View()
 			.class("gap-2")
-			.child(
-				Text("Your budget is ready. What would you like your money to do? Set a goal, or go straight to your plan.")
-					.class("text-base"),
-			)
+			.child(Text("Your budget is ready. What would you like your money to do? Set a goal, or go straight to your plan.").class("text-base"))
 			.child(
 				calm::action("Not now, open my plan")
 					.class("self-start")
 					.on_press(move || navigation.replace(Plan::new(entity_id.clone()))),
 			)
 	});
-	let back = route.welcome.is_none().then(|| {
-		calm::back(
-			navigation,
-			"More",
-			More {
-				entity_id: route.entity_id.clone(),
-			},
-		)
-		.class("self-start")
-	});
+	let back = route
+		.welcome
+		.is_none()
+		.then(|| planning::back_to_more(navigation, &route.entity_id).class("self-start"));
 
-	let start = if state.start_failed {
-		let screen = screen.clone();
-		Some(calm::error_retry(
-			"Couldn’t read your budget for goals.",
-			move || screen.load(),
-		))
-	} else if state.start.is_none() {
-		Some(calm::status("Reading your spending…"))
-	} else {
-		None
-	};
-
-	ScrollView().class("h-full w-full shrink-0").child(
-		calm::column("max-w-[48rem]")
-			.class(GUTTER)
-			.class("gap-6 pb-12")
-			.child(calm::page_head(back, calm::title("Goals")))
-			.children(welcome)
-			.child(
-				Text("Pick something you want your money to do. OpenBudget works out what it takes each month from your own spending, and where the money could come from.")
-					.class("text-base")
-					.class(tone_class("text", INK_2)),
-			)
-			.children(state.note.clone().map(|note| Status(note).class("text-base")))
-			.children(saved_goals(&screen, &state))
-			.children(start)
-			.children(state.start.as_ref().map(|start| new_goal(&screen, &state, start)))
-			.children(state.picked.and_then(|kind| {
-				state
-					.start
+	let picked = screen.form.with(|form| form.picked);
+	let (note, saved, start_notice, choose, picked_template, run, plan_el, earn) =
+		screen.data.with(|data| {
+			let start_notice = planning::load_notice(
+				data.start.is_some(),
+				data.start_failed,
+				"Reading your spending…",
+				"Couldn’t read your budget for goals.",
+				{
+					let screen = screen.clone();
+					move || screen.load()
+				},
+			);
+			let picked_template = picked.and_then(|kind| {
+				data.start
 					.as_ref()
 					.and_then(|start| start.templates.iter().find(|t| t.kind == kind))
-					.map(|template| goal_form(&screen, &state, template))
-			}))
-			.children(state.plan.as_ref().map(|plan| plan_results(&screen, &state, plan)))
-			.child(earn_more(&screen, &state)),
+					.cloned()
+			});
+			(
+				data.note.as_deref().map(planning::status_line),
+				saved_goals(&screen, data),
+				start_notice,
+				data.start.as_ref().map(|s| new_goal(&screen, picked, s)),
+				picked_template,
+				data.run,
+				data.plan.as_ref().map(|p| plan_results(&screen, data, p)),
+				earn_more(&screen, data),
+			)
+		});
+	let form_el = picked_template
+		.as_ref()
+		.map(|template| screen.form.with(|form| goal_form(&screen, form, run, template)));
+	let sections = [note, saved, start_notice, choose, form_el, plan_el, Some(earn)]
+		.into_iter()
+		.flatten()
+		.collect();
+
+	planning::scroll_page(
+		"max-w-[48rem]",
+		back,
+		"Goals",
+		welcome,
+		"Pick something you want your money to do. OpenBudget works out what it takes each month from your own spending, and where the money could come from.",
+		sections,
 	)
 }
 
-fn hint(text: &str) -> Element {
-	Text(text.to_owned())
-		.class("text-sm")
-		.class(tone_class("text", INK_2))
-}
-
-fn labelled(label: &str, body: Element) -> Element {
-	View()
-		.class("w-full gap-1")
-		.child(Text(label.to_owned()).class("w-full text-base font-semibold"))
-		.child(body)
-}
-
-fn pace_sentence(screen: &Screen, pace: &str, needed: i64, trimmed: bool) -> String {
+fn pace_sentence(base: &ScreenBase, pace: &str, needed: i64, trimmed: bool) -> String {
 	match pace {
 		"reached" => "Already saved.".into(),
 		"onTrack" => "Your spare money each month covers it.".into(),
 		"needsTrims" => format!(
 			"{} a month is more than you have spare now. Trimming some spending would cover it.",
-			screen.money(needed)
+			base.money(needed)
 		),
 		_ if trimmed => format!(
 			"{} a month is more than you have spare, even after trims. It needs more income too.",
-			screen.money(needed)
+			base.money(needed)
 		),
 		_ => format!(
 			"{} a month is more than you have spare. It needs more income too.",
-			screen.money(needed)
+			base.money(needed)
 		),
 	}
 }
 
-fn saved_goals(screen: &Screen, state: &State) -> Option<Element> {
-	(state.goals_loaded && !state.goals.is_empty()).then(|| {
-		View()
-			.class("gap-1")
-			.test_id("your-goals")
-			.child(calm::section_heading("Your goals"))
-			.child(
-				View()
-					.role(Role::List)
-					.aria_label("Your goals")
-					.children(state.goals.iter().map(|row| {
-						let goal = &row.goal;
-						let money = |minor| format_minor_for_code(minor, &goal.currency_code);
-						let detail = if row.pace == "reached" {
-							format!("{} saved. Reached.", money(row.saved_minor))
-						} else {
-							format!(
-								"{} of {} saved. {} a month for {}.",
-								money(row.saved_minor),
-								money(goal.target_minor),
-								money(row.monthly_needed_minor),
-								months_words(row.months_left),
-							)
-						};
-						let forget = goal.id.clone().map(|id| {
-							let screen = screen.clone();
-							calm::action("Forget")
-								.aria_label(format!("Forget {}", goal.title))
-								.on_press(move || screen.forget(id.clone()))
-						});
-						calm::spoken(
-							View()
-								.role(Role::ListItem)
-								.class("relative flex-row items-center gap-3 py-2")
-								.child(calm::row_rule(Rule::Light))
-								.child(
-									View()
-										.class("min-w-0 flex-1 gap-0.5")
-										.child(Text(goal.title.clone()).class("text-base"))
-										.child(hint(&detail)),
-								)
-								.children(forget),
-							format!("{}: {detail}", goal.title),
-						)
-					})),
-			)
-			.child(hint(&format!(
-				"Each goal is an envelope under Goals on your plan. Assign money to it there; what’s in it counts as saved. {} a month in all.",
-				screen.money(state.goals.iter().map(|row| row.monthly_needed_minor).sum())
-			)))
+fn saved_goals(screen: &Screen, data: &DataState) -> Option<Element> {
+	(data.goals_loaded && !data.goals.is_empty()).then(|| {
+		let rows: Vec<_> = data
+			.goals
+			.iter()
+			.map(|row| {
+				let goal = &row.goal;
+				let money = |minor| format_minor_for_code(minor, &goal.currency_code);
+				let detail = if row.pace == "reached" {
+					format!("{} saved. Reached.", money(row.saved_minor))
+				} else {
+					format!(
+						"{} of {} saved. {} a month for {}.",
+						money(row.saved_minor),
+						money(goal.target_minor),
+						money(row.monthly_needed_minor),
+						months_words(row.months_left),
+					)
+				};
+				let actions = goal
+					.id
+					.clone()
+					.map(|id| {
+						let screen = screen.clone();
+						planning::forget_action(&goal.title, move || screen.forget(id.clone()))
+					})
+					.into_iter()
+					.collect();
+				planning::saved_item_row(&goal.title, &detail, false, true, actions)
+			})
+			.collect();
+		let total_hint = format!(
+			"Each goal is an envelope under Goals on your plan. Assign money to it there; what’s in it counts as saved. {} a month in all.",
+			screen
+				.base
+				.money(data.goals.iter().map(|row| row.monthly_needed_minor).sum())
+		);
+		planning::titled_list(
+			Some("your-goals"),
+			"Your goals",
+			"Your goals",
+			None,
+			rows,
+			Some(&total_hint),
+		)
 	})
 }
 
-fn new_goal(screen: &Screen, state: &State, start: &GoalStartView) -> Element {
-	let signal = screen.state;
+fn new_goal(screen: &Screen, picked: Option<LifeGoalKind>, start: &GoalStartView) -> Element {
 	let suggestions = (!start.suggestions.is_empty()).then(|| {
 		View()
 			.class("gap-1")
 			.child(Text("From your spending").class("text-base font-semibold"))
 			.children(start.suggestions.iter().filter_map(|suggestion| {
-				let template = start
-					.templates
-					.iter()
-					.find(|t| t.kind == suggestion.kind)?
-					.clone();
+				let template = start.templates.iter().find(|t| t.kind == suggestion.kind)?.clone();
 				let label = template.title.clone();
+				let screen = screen.clone();
 				Some(
 					View()
 						.class("gap-0.5 pb-2")
@@ -762,148 +608,121 @@ fn new_goal(screen: &Screen, state: &State, start: &GoalStartView) -> Element {
 							calm::forward_action(label.clone())
 								.aria_label(format!("{label}: {}", suggestion.sentence))
 								.class("self-start")
-								.on_press(move || signal.update(|state| pick(state, &template))),
+								.on_press(move || screen.pick(&template)),
 						)
 						.child(hint(&suggestion.sentence)),
 				)
 			}))
 	});
 	let templates = start.templates.iter().map(|template| {
-		let template = template.clone();
-		let selected = state.picked == Some(template.kind);
-		calm_forms::choice_detail(&template.title, &template.example, selected)
-			.on_press(move || signal.update(|state| pick(state, &template)))
+		let (template, screen) = (template.clone(), screen.clone());
+		calm_forms::choice_detail(&template.title, &template.example, picked == Some(template.kind))
+			.on_press(move || screen.pick(&template))
 	});
 	View()
 		.class("gap-3")
 		.test_id("set-a-new-goal")
 		.child(calm::section_heading("Set a new goal"))
 		.children(suggestions)
-		.child(labelled(
+		.child(planning::labelled(
 			"Or choose one",
-			calm_forms::radio_group("Goals to choose from", "gap-0", templates),
+			planning::radio_list("Goals to choose from", "gap-0", templates),
 		))
 }
 
-/// A text field whose every change lands in the form.
-fn input(
-	screen: &Screen,
+#[inline(never)]
+fn form_field(
+	state: RwSignal<FormState>,
 	label: &str,
 	value: &str,
 	keyboard: Keyboard,
 	seed: i64,
-	set: impl Fn(&mut GoalForm, String) + Send + Sync + 'static,
+	set: fn(&mut GoalForm, String),
 ) -> Element {
-	let state = screen.state;
-	let field = TextInput()
-		.keyboard(keyboard)
-		.value(value.to_owned())
-		.on_change(move |text| {
-			let text = text.to_owned();
-			state.update(|state| {
-				set(&mut state.form, text);
-				state.problem = None;
-			});
+	planning::input(label, value, keyboard, seed, move |text| {
+		state.update(|s| {
+			set(&mut s.form, text);
+			s.problem = None;
 		});
-	entry_form::field(label, field, None, seed)
+	})
 }
 
-fn goal_form(screen: &Screen, state: &State, template: &GoalTemplateView) -> Element {
+fn goal_form(
+	screen: &Screen,
+	state: &FormState,
+	run_state: Run,
+	template: &GoalTemplateView,
+) -> Element {
 	let form = &state.form;
+	let sig = screen.form;
+	let f = |label: &str, val: &str, kb: Keyboard, seed: i64, set: fn(&mut GoalForm, String)| {
+		form_field(sig, label, val, kb, seed, set)
+	};
 	let mut view = View()
 		.class("w-full gap-4")
 		.test_id("goal-form")
 		.child(calm::section_heading(&template.title))
-		.child(input(
-			screen,
-			"Name it",
-			&form.title,
-			Keyboard::Text,
-			31,
-			|form, value| form.title = value,
-		));
+		.child(f("Name it", &form.title, Keyboard::Text, 31, |f, v| f.title = v));
 	for (index, goal_input) in template.inputs.iter().enumerate() {
 		let id = goal_input.id.clone();
-		let keyboard = match goal_input.kind.as_str() {
-			"money" => calm_forms::amount_keyboard(&screen.currency),
-			"percent" => Keyboard::Decimal,
-			_ => Keyboard::Number,
-		};
+		let keyboard = planning::kind_keyboard(&goal_input.kind, &screen.base.currency);
 		let label = match goal_input.kind.as_str() {
 			"percent" => format!("{} %", goal_input.label),
 			_ if goal_input.optional => format!("{} (optional)", goal_input.label),
 			_ => goal_input.label.clone(),
 		};
-		let value = form.answers.get(&id).cloned().unwrap_or_default();
-		view = view.child(
-			View()
-				.class("gap-1")
-				.child(input(
-					screen,
-					&label,
-					&value,
-					keyboard,
-					32 + index as i64,
-					move |form, value| {
-						form.answers.insert(id.clone(), value);
-					},
-				))
-				.children(goal_input.help.as_deref().map(hint)),
-		);
+		let value = form.answers.get(&id).map(String::as_str).unwrap_or("");
+		let field = planning::input(&label, value, keyboard, 32 + index as i64, move |text| {
+			sig.update(|s| {
+				s.form.answers.insert(id.clone(), text);
+				s.problem = None;
+			});
+		});
+		view = view.child(planning::with_hint(field, goal_input.help.as_deref()));
 	}
 	view = view
-		.child(input(
-			screen,
-			"How many months from now",
-			&form.months,
-			Keyboard::Number,
-			41,
-			|form, value| form.months = value,
-		))
-		.child(input(
-			screen,
+		.child(f("How many months from now", &form.months, Keyboard::Number, 41, |f, v| {
+			f.months = v
+		}))
+		.child(f(
 			"Already saved for it (optional)",
 			&form.saved,
-			calm_forms::amount_keyboard(&screen.currency),
+			screen.base.amount_keyboard(),
 			42,
-			|form, value| form.saved = value,
+			|f, v| f.saved = v,
 		));
 	if matches!(
 		template.kind,
 		LifeGoalKind::Invest | LifeGoalKind::SavingsTarget | LifeGoalKind::Custom
 	) {
-		view = view.child(
-			View()
-				.class("gap-1")
-				.child(input(
-					screen,
-					"Growth to assume, % a year (optional)",
-					&form.growth,
-					Keyboard::Decimal,
-					43,
-					|form, value| form.growth = value,
-				))
-				.child(hint(
-					"Leave it blank to plan as if savings don’t grow. Any rate is an assumption, not a promise.",
-				)),
-		);
+		view = view.child(planning::with_hint(
+			f(
+				"Growth to assume, % a year (optional)",
+				&form.growth,
+				Keyboard::Decimal,
+				43,
+				|f, v| f.growth = v,
+			),
+			Some("Leave it blank to plan as if savings don’t grow. Any rate is an assumption, not a promise."),
+		));
 	}
 	let run = {
 		let screen = screen.clone();
-		entry_form::primary(
+		planning::primary(
 			"Show what it takes",
 			"Working it out…",
-			state.run == Run::Pending,
+			run_state == Run::Pending,
 			move || screen.plan(),
 		)
 	};
-	let failed = (state.run == Run::Failed).then(|| {
+	let failed = {
 		let screen = screen.clone();
-		calm::error_retry(
+		planning::run_failed(
+			run_state,
 			"Couldn’t work this out. Check the figures and try again.",
 			move || screen.plan(),
 		)
-	});
+	};
 	view.children(state.problem.clone().map(entry_form::error_text))
 		.child(run)
 		.children(failed)
@@ -911,55 +730,50 @@ fn goal_form(screen: &Screen, state: &State, template: &GoalTemplateView) -> Ele
 
 fn yes_no(
 	screen: &Screen,
-	state: &State,
+	answering: &[String],
 	key: &str,
 	question: &str,
 	enjoys: Option<bool>,
 ) -> Element {
-	let busy = state.answering.iter().any(|pending| pending == key);
+	let busy = answering.iter().any(|pending| pending == key);
 	let options = [(true, "Yes"), (false, "No")].map(|(value, label)| {
 		let (screen, key) = (screen.clone(), key.to_owned());
 		calm_forms::choice_disabled(label, enjoys == Some(value), busy)
 			.aria_label(format!("{question} {label}"))
 			.on_press(move || screen.answer(key.clone(), value))
 	});
-	calm_forms::radio_group(question, "flex-row flex-wrap gap-x-4", options)
+	planning::radio_list(question, "flex-row flex-wrap gap-x-4", options)
 }
 
-fn plan_results(screen: &Screen, state: &State, plan: &GoalPlanView) -> Element {
+fn plan_results(screen: &Screen, data: &DataState, plan: &GoalPlanView) -> Element {
+	let base = &screen.base;
 	let headline = if plan.pace == "reached" {
-		calm::headline("Already saved", &screen.money(plan.saved_minor))
+		calm::headline("Already saved", &base.money(plan.saved_minor))
 	} else {
 		calm::headline(
 			&format!("Each month for {}", months_words(plan.months)),
-			&screen.money(plan.monthly_needed_minor),
+			&base.money(plan.monthly_needed_minor),
 		)
 	};
 	let mut sentences = vec![format!(
 		"{} is the target, by {}.",
-		screen.money(plan.target_minor),
+		base.money(plan.target_minor),
 		calm_forms::display_date(&plan.target_date)
 	)];
 	if plan.saved_minor > 0 {
-		sentences.push(format!(
-			"{} is already saved.",
-			screen.money(plan.saved_minor)
-		));
+		sentences.push(format!("{} is already saved.", base.money(plan.saved_minor)));
 	}
 	sentences.push(format!(
 		"You have {} spare each month now, on average.",
-		screen.money(plan.surplus_now_minor.max(0))
+		base.money(plan.surplus_now_minor.max(0))
 	));
 	sentences.push(pace_sentence(
-		screen,
+		base,
 		&plan.pace,
 		plan.monthly_needed_minor,
 		!plan.adjustments.is_empty(),
 	));
-	if let Some(months) = plan
-		.months_at_current_pace
-		.filter(|_| plan.pace != "reached")
-	{
+	if let Some(months) = plan.months_at_current_pace.filter(|_| plan.pace != "reached") {
 		sentences.push(format!(
 			"If all your spare money went to it, it would take {}.",
 			months_words(months)
@@ -967,30 +781,30 @@ fn plan_results(screen: &Screen, state: &State, plan: &GoalPlanView) -> Element 
 	}
 
 	let trims = (!plan.adjustments.is_empty()).then(|| {
-		View()
-			.class("gap-1")
-			.test_id("goal-trims")
-			.child(calm::section_heading("Where it could come from"))
-			.child(hint(
-				"Your own flexible spending, largest first. What you enjoy is asked last and least. Your choice what, if anything, changes.",
-			))
-			.child(
-				View()
-					.role(Role::List)
-					.aria_label("Spending that could give")
-					.children(plan.adjustments.iter().map(|row| {
-						let secondary = if row.enjoyed {
-							format!("now {} a month · you enjoy this", screen.money(row.monthly_minor))
-						} else {
-							format!("now {} a month", screen.money(row.monthly_minor))
-						};
-						calm::data_row(
-							&row.name,
-							Some(hint(&secondary)),
-							&format!("−{}", screen.money(row.trim_minor)),
-						)
-					})),
-			)
+		let rows: Vec<_> = plan
+			.adjustments
+			.iter()
+			.map(|row| {
+				let secondary = if row.enjoyed {
+					format!("now {} a month · you enjoy this", base.money(row.monthly_minor))
+				} else {
+					format!("now {} a month", base.money(row.monthly_minor))
+				};
+				calm::data_row(
+					&row.name,
+					Some(hint(&secondary)),
+					&format!("−{}", base.money(row.trim_minor)),
+				)
+			})
+			.collect();
+		planning::titled_list(
+			Some("goal-trims"),
+			"Where it could come from",
+			"Spending that could give",
+			Some("Your own flexible spending, largest first. What you enjoy is asked last and least. Your choice what, if anything, changes."),
+			rows,
+			None,
+		)
 	});
 	let income = (plan.income_needed_minor > 0).then(|| {
 		let lead = if plan.adjustments.is_empty() {
@@ -1000,37 +814,23 @@ fn plan_results(screen: &Screen, state: &State, plan: &GoalPlanView) -> Element 
 		};
 		Text(format!(
 			"{lead} {} more coming in each month. Ways to earn more are below.",
-			screen.money(plan.income_needed_minor)
+			base.money(plan.income_needed_minor)
 		))
 		.class("text-base")
 	});
-
 	let questions = (!plan.spending_questions.is_empty()).then(|| {
 		View()
 			.class("gap-2")
 			.test_id("goal-enjoy")
 			.child(calm::section_heading("Do you enjoy these?"))
-			.child(hint(
-				"Say yes to what makes your life better, and the plan trims it last. Your answers are kept for the Money Guide too.",
-			))
-			.children(plan.spending_questions.iter().map(|question| {
+			.child(hint("Say yes to what makes your life better, and the plan trims it last. Your answers are kept for the Money Guide too."))
+			.children(plan.spending_questions.iter().map(|q| {
 				View()
 					.class("gap-1 py-1")
-					.child(Text(format!(
-						"{} · {} a month",
-						question.name,
-						screen.money(question.monthly_minor)
-					)))
-					.child(yes_no(
-						screen,
-						state,
-						&question.question_key,
-						&question.question,
-						question.enjoys,
-					))
+					.child(Text(format!("{} · {} a month", q.name, base.money(q.monthly_minor))))
+					.child(yes_no(screen, &data.answering, &q.question_key, &q.question, q.enjoys))
 			}))
 	});
-
 	let illustrations = (!plan.illustrations.is_empty()).then(|| {
 		let rows = plan
 			.illustrations
@@ -1038,8 +838,8 @@ fn plan_results(screen: &Screen, state: &State, plan: &GoalPlanView) -> Element 
 			.map(|row| {
 				format!(
 					"at {} a year, {}",
-					percent(row.rate_bps as i64),
-					screen.money(row.value_minor)
+					percent_text(i64::from(row.rate_bps)),
+					base.money(row.value_minor)
 				)
 			})
 			.collect::<Vec<_>>()
@@ -1049,88 +849,36 @@ fn plan_results(screen: &Screen, state: &State, plan: &GoalPlanView) -> Element 
 			.child(calm::section_heading("If it were invested"))
 			.child(Text(format!(
 				"Putting in {} a month for {} might come to {rows}.",
-				screen.money(plan.monthly_needed_minor),
+				base.money(plan.monthly_needed_minor),
 				months_words(plan.months)
 			)))
-			.child(hint(
-				"Illustrations at the rates the FCA sets for projections, not a forecast. Investments can fall as well as rise, and you may get back less than you put in.",
-			))
+			.child(hint("Illustrations at the rates the FCA sets for projections, not a forecast. Investments can fall as well as rise, and you may get back less than you put in."))
 	});
-
 	let save = {
 		let screen = screen.clone();
-		entry_form::primary("Save this goal", "Saving…", state.saving, move || {
-			screen.save()
-		})
+		planning::primary("Save this goal", "Saving…", data.saving, move || screen.save())
 	};
 
 	View()
 		.class("gap-4")
 		.test_id("goal-plan")
 		.child(headline)
-		.children(
-			sentences
-				.into_iter()
-				.map(|line| Text(line).class("text-base")),
-		)
+		.children(planning::body_lines(sentences))
 		.children(plan.workings.iter().map(|line| hint(line)))
 		.children(trims)
 		.children(income)
 		.children(questions)
 		.children(illustrations)
 		.child(save)
-		.children(
-			state
-				.saved
-				.clone()
-				.map(|text| Status(text).class("text-base")),
-		)
+		.children(data.saved.as_deref().map(planning::status_line))
 		.children(plan.baseline_notes.iter().map(|note| hint(note)))
-		.child(footer(
-			screen,
+		.child(planning::footer(
 			&plan.assumptions,
 			&plan.sources,
 			&plan.signposts,
+			SECONDARY_NOTE,
+			GUIDANCE,
 		))
-}
-
-fn links(screen: &Screen, heading: &str, rows: &[GoalSourceView]) -> Option<Element> {
-	(!rows.is_empty()).then(|| {
-		View()
-			.class("gap-1")
-			.child(calm::section_heading(heading))
-			.children(rows.iter().map(|row| {
-				let (screen, url) = (screen.clone(), row.url.clone());
-				let title = if row.grade == "secondary" {
-					format!("{} (read through a summary)", row.title)
-				} else {
-					row.title.clone()
-				};
-				calm::forward_action(title)
-					.role(Role::Link)
-					.class("self-start")
-					.on_press(move || screen.open(url.clone()))
-			}))
-	})
-}
-
-fn footer(
-	screen: &Screen,
-	assumptions: &[String],
-	sources: &[GoalSourceView],
-	signposts: &[GoalSourceView],
-) -> Element {
-	View()
-		.class("gap-4")
-		.children(links(screen, "Free, impartial help", signposts))
-		.child(
-			View()
-				.class("gap-1")
-				.child(calm::section_heading("How this was worked out"))
-				.children(assumptions.iter().map(|line| hint(line))),
-		)
-		.children(links(screen, "Sources", sources))
-		.child(hint(GUIDANCE))
 }
 
 fn pay_row(benchmark: &PayBenchmarkView) -> String {
@@ -1139,29 +887,26 @@ fn pay_row(benchmark: &PayBenchmarkView) -> String {
 }
 
 fn sector(screen: &Screen, ideas: &IncomeIdeasView) -> Option<Element> {
-	if ideas.pay_benchmarks.is_empty() {
-		return None;
-	}
+	let first = ideas.pay_benchmarks.first()?;
 	let chosen = ideas
 		.sector_id
 		.as_deref()
 		.and_then(|id| ideas.pay_benchmarks.iter().find(|row| row.id == id));
-	let first = ideas.pay_benchmarks.first()?;
 	let group = |name: &str, heading: &str| {
-		let options = ideas
+		let options: Vec<_> = ideas
 			.pay_benchmarks
 			.iter()
 			.filter(|row| row.group == name)
 			.map(|row| {
 				let (screen, id) = (screen.clone(), row.id.clone());
 				let selected = chosen.is_some_and(|chosen| chosen.id == row.id);
-				calm_forms::choice(&pay_row(row), selected)
-					.aria_label(format!("I work in {}", pay_row(row)))
+				let label = pay_row(row);
+				calm_forms::choice(&label, selected)
+					.aria_label(format!("I work in {label}"))
 					.on_press(move || screen.set_sector(Some(id.clone())))
 			})
-			.collect::<Vec<_>>();
-		(!options.is_empty())
-			.then(|| labelled(heading, calm_forms::radio_group(heading, "gap-0", options)))
+			.collect();
+		(!options.is_empty()).then(|| planning::labelled_radios(heading, options))
 	};
 	let summary = chosen.map(|row| {
 		Text(format!(
@@ -1195,53 +940,34 @@ fn sector(screen: &Screen, ideas: &IncomeIdeasView) -> Option<Element> {
 	)
 }
 
-fn idea(screen: &Screen, state: &State, idea: &IncomeIdeaView) -> Element {
-	let answer = yes_no(
-		screen,
-		state,
-		&idea.question_key,
-		&idea.question,
-		idea.enjoys,
-	);
+fn idea(screen: &Screen, answering: &[String], idea: &IncomeIdeaView) -> Element {
+	let answer = yes_no(screen, answering, &idea.question_key, &idea.question, idea.enjoys);
+	let row = View()
+		.role(Role::ListItem)
+		.class("relative gap-1 py-2")
+		.child(calm::row_rule(Rule::Light));
 	if idea.enjoys == Some(false) {
-		return View()
-			.role(Role::ListItem)
-			.class("relative gap-1 py-2")
-			.child(calm::row_rule(Rule::Light))
-			.child(hint(&format!("Not for you: {}", idea.title)))
-			.child(answer);
+		return row.child(hint(&format!("Not for you: {}", idea.title))).child(answer);
 	}
 	let steps = (idea.enjoys == Some(true)).then(|| {
 		View()
 			.class("gap-0.5")
 			.child(Text("First steps").class("text-sm font-semibold"))
-			.children(
-				idea.first_steps
-					.iter()
-					.map(|step| hint(&format!("• {step}"))),
-			)
+			.children(idea.first_steps.iter().map(|step| hint(&format!("• {step}"))))
 	});
-	View()
-		.role(Role::ListItem)
-		.class("relative gap-1 py-2")
-		.child(calm::row_rule(Rule::Light))
-		.child(Text(idea.title.clone()).class("text-base font-semibold"))
+	row.child(Text(idea.title.clone()).class("text-base font-semibold"))
 		.child(answer)
 		.child(Text(idea.earnings.clone()).class("text-base"))
 		.children(steps)
 		.child(hint(&format!("The catch: {}", idea.watch_out)))
-		.children(
-			idea.tax_note
-				.as_deref()
-				.map(|note| hint(&format!("Tax: {note}"))),
-		)
+		.children(idea.tax_note.as_deref().map(|note| hint(&format!("Tax: {note}"))))
 }
 
-fn earn_more(screen: &Screen, state: &State) -> Element {
-	let body = if state.ideas_failed {
+fn earn_more(screen: &Screen, data: &DataState) -> Element {
+	let body = if data.ideas_failed {
 		let screen = screen.clone();
-		calm::error_retry("Couldn’t read ways to earn more.", move || screen.load())
-	} else if let Some(ideas) = state.ideas.as_ref() {
+		planning::error_retry("Couldn’t read ways to earn more.", move || screen.load())
+	} else if let Some(ideas) = data.ideas.as_ref() {
 		View()
 			.class("gap-4")
 			.children(sector(screen, ideas))
@@ -1249,9 +975,9 @@ fn earn_more(screen: &Screen, state: &State) -> Element {
 				View()
 					.role(Role::List)
 					.aria_label("Ways to earn more")
-					.children(ideas.ideas.iter().map(|row| idea(screen, state, row))),
+					.children(ideas.ideas.iter().map(|row| idea(screen, &data.answering, row))),
 			)
-			.children(links(screen, "Sources", &ideas.sources))
+			.children(planning::source_links("Sources", &ideas.sources, SECONDARY_NOTE))
 			.child(hint(GUIDANCE))
 	} else {
 		calm::status("Reading ways to earn more…")
@@ -1260,9 +986,7 @@ fn earn_more(screen: &Screen, state: &State) -> Element {
 		.class("gap-3 pt-4")
 		.test_id("earn-more")
 		.child(calm::section_heading("Ways to earn more"))
-		.child(hint(
-			"Answer what you would enjoy, and those come first. Ask the Money Guide to talk any of them through.",
-		))
+		.child(hint("Answer what you would enjoy, and those come first. Ask the Money Guide to talk any of them through."))
 		.child(body)
 }
 
@@ -1311,10 +1035,7 @@ mod tests {
 	#[test]
 	fn a_request_explains_what_is_wrong() {
 		let mut form = GoalForm::default();
-		assert_eq!(
-			goal_request(LifeGoalKind::Custom, &form, 2).unwrap_err(),
-			"Give the goal a name."
-		);
+		assert_eq!(goal_request(LifeGoalKind::Custom, &form, 2).unwrap_err(), "Give the goal a name.");
 		form.title = "A sabbatical".into();
 		assert_eq!(
 			goal_request(LifeGoalKind::Custom, &form, 2).unwrap_err(),
@@ -1341,7 +1062,7 @@ mod tests {
 		assert_eq!(months_words(120), "10 years");
 		assert_eq!(months_words(18), "1 year 6 months");
 		assert_eq!(months_words(26), "2 years 2 months");
-		assert_eq!(percent(2_500), "25%");
+		assert_eq!(percent_text(2_500), "25%");
 		assert_eq!(rank(Some(true)), 0);
 		assert_eq!(rank(Some(false)), 2);
 	}

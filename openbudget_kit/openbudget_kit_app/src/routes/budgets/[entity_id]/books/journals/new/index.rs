@@ -157,7 +157,7 @@ fn read_waiting(
 	report: RwSignal<Option<TrialBalance>>,
 ) {
 	BudgetAccounts::for_budget(session, entity_id).ensure(session, navigation, entity_id);
-	let state_signal = session.books_memory.for_budget(entity_id);
+	let state_signal = session.books_memory().for_budget(entity_id);
 	let snapshot = state_signal.get_untracked();
 	let read_entries = !snapshot.loaded;
 	let has_unchecked_receipts = snapshot.journals.iter().any(|j| {
@@ -202,11 +202,11 @@ fn read_waiting(
 			if let Some(page) = entries
 				&& page.iter().all(|journal| journal.entity_id == entity)
 			{
-				session.books_memory.offer(&entity, &page);
+				session.books_memory().offer(&entity, &page);
 			}
 			// Check receipts for posted entries that haven't been scanned yet so the
 			// "Add a receipt" card immediately shows how many posted entries lack one.
-			let state_signal = session.books_memory.for_budget(&entity);
+			let state_signal = session.books_memory().for_budget(&entity);
 			let to_check: Vec<String> = state_signal.with_untracked(|state| {
 				state
 					.journals
@@ -335,7 +335,7 @@ pub fn Page(route: &JournalNew, navigation: &Navigation) -> Element {
 				})
 			};
 			let bank = BudgetAccounts::for_budget(session, &route.entity_id).state();
-			let state = session.books_memory.for_budget(&route.entity_id).get();
+			let state = session.books_memory().for_budget(&route.entity_id).get();
 			waiting(&bank, report.get().as_ref(), &state.journals, &state.receipts)
 		}
 		_ => Waiting::default(),

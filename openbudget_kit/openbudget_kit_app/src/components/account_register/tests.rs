@@ -11,7 +11,7 @@ use leptoskit_testing::Queries;
 use leptoskit_testing::WidgetTester;
 use openbudget_serverpod_client::Client;
 use openbudget_serverpod_client::Environment;
-use leptoskit::reactive::owner::Owner;
+use leptoskit::reactive::Owner;
 use serde_json::Value;
 use serde_json::json;
 use tokio::io::AsyncBufReadExt;
@@ -1450,7 +1450,7 @@ async fn closing_the_door_leaves_no_trace_of_the_file() {
 			tap(&mut tester, "Close");
 			tester.pump();
 			assert!(tester.query(&Finder::test_id("intake")).unwrap().is_none());
-			assert!(session.door.offer().is_none());
+			assert!(session.door().offer().is_none());
 			assert_eq!(nav.current(), Route::Accounts(path()));
 			tap(&mut tester, "Import");
 			appeared(&mut tester, &Finder::label("Paste CSV")).await;
@@ -1478,7 +1478,7 @@ async fn the_open_import_takes_a_dropped_csv_straight_to_its_review() {
 			tap(&mut tester, "Import");
 			appeared(&mut tester, &Finder::label("Paste CSV")).await;
 			// While files are held over the window, the overlay says where they go.
-			session.door.set_drag(intake::Drag::Over);
+			session.door().set_drag(intake::Drag::Over);
 			appeared(&mut tester, &Finder::text("Drop to import into Everyday")).await;
 			intake::arrive(
 				&session,
@@ -1494,7 +1494,7 @@ async fn the_open_import_takes_a_dropped_csv_straight_to_its_review() {
 					.unwrap()
 					.is_none()
 			);
-			assert!(session.door.offer().is_none(), "no door over the import");
+			assert!(session.door().offer().is_none(), "no door over the import");
 		})
 		.await;
 }
@@ -1506,7 +1506,7 @@ async fn with_no_register_open_the_door_asks_which_account_or_a_new_one() {
 		session.remember_entities([serde_json::from_value(entity("budget", "Household")).unwrap()]);
 		let (nav, mut tester) = mount(Accounts::new("budget"), session.clone(), 390.0, 844.0);
 		appeared(&mut tester, &Finder::text("Everyday")).await;
-		session.door.set_drag(intake::Drag::Over);
+		session.door().set_drag(intake::Drag::Over);
 		appeared(&mut tester, &Finder::test_id(intake::OVERLAY)).await;
 		assert!(tester.query(&Finder::text("Drop to add it to Household")).unwrap().is_some(), "{}", tester.describe());
 		intake::arrive(&session, &nav, dropped_csv("Everyday.csv", DROPPED), 0, None);
@@ -1624,7 +1624,7 @@ async fn a_receipt_in_a_personal_budget_is_added_by_hand() {
 			.await;
 			tap(&mut tester, "Add it by hand");
 			assert_eq!(nav.current(), Route::Accounts(path().with_sheet("add")));
-			assert!(session.door.offer().is_none());
+			assert!(session.door().offer().is_none());
 			assert!(requests_for(&requests, "/receipt/beginInboxUpload").is_empty());
 		})
 		.await;

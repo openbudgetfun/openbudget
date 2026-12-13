@@ -6,23 +6,27 @@ mod lifecycle;
 mod persistence_tests;
 mod store;
 
+use std::any::Any;
+use std::any::TypeId;
 use std::collections::HashMap;
 use std::collections::HashSet;
 use std::future::Future;
 use std::sync::Arc;
 use std::sync::Mutex;
+use std::sync::MutexGuard;
+use std::sync::PoisonError;
 
 use openbudget_serverpod_client::AuthSuccess;
 use openbudget_serverpod_client::Client;
 use openbudget_serverpod_client::Entity;
 use openbudget_serverpod_client::Error;
 use openbudget_serverpod_client::ServerException;
-use leptoskit::reactive::signal::ArcRwSignal;
-use leptoskit::reactive::traits::Get;
-use leptoskit::reactive::traits::Set;
-use leptoskit::reactive::traits::Update;
-use leptoskit::reactive::traits::With;
-use leptoskit::reactive::traits::WithUntracked;
+use leptoskit::reactive::ArcRwSignal;
+use leptoskit::reactive::Get;
+use leptoskit::reactive::Set;
+use leptoskit::reactive::Update;
+use leptoskit::reactive::With;
+use leptoskit::reactive::WithUntracked;
 
 use self::lifecycle::Credentials;
 #[cfg(all(target_arch = "wasm32", any(feature = "web", feature = "native")))]
@@ -35,9 +39,37 @@ use self::store::Secret;
 use self::store::Store;
 use self::store::StoreError;
 
+/// Feature-scoped session state stored lazily inside [`Session`].
+///
+/// Keeping post-sign-in state behind a type-erased slot table keeps
+/// [`Session`] free of static references to those subsystems so code
+/// splitting leaves them out of the initial entry chunk.
+pub(crate) trait SessionSlot: Default + Clone + Send + Sync + 'static {
+	/// Clears the slot when the session signs out.
+	fn on_sign_out(&self);
+
+	/// Updates the slot when credentials are accepted.
+	///
+	/// `switched` is true when a different account signed in;
+	/// `reauthenticated` is true when the same account signed in again
+	/// after credentials expired.
+	fn on_accept(&self, switched: bool, reauthenticated: bool) {
+		if switched {
+			self.on_sign_out();
+		}
+		let _ = reauthenticated;
+	}
+}
+
+struct SlotEntry {
+	value: Box<dyn Any + Send + Sync>,
+	on_sign_out: fn(&dyn Any),
+	on_accept: fn(&dyn Any, bool, bool),
+}
+
 /// Gets the session installed for this application tree.
 pub fn current() -> Option<Session> {
-	leptoskit::reactive::owner::use_context::<SessionContext>().and_then(|context| context.0.ok())
+	leptoskit::reactive::use_context::<SessionContext>().and_then(|context| context.0.ok())
 }
 
 #[derive(Clone)]
@@ -68,7 +100,7 @@ pub(crate) fn create(restoring: bool) -> Result<Session, SetupError> {
 
 /// Describes why the session cannot be used without exposing configuration details.
 pub fn unavailable_message() -> &'static str {
-	match leptoskit::reactive::owner::use_context::<SessionContext>() {
+	match leptoskit::reactive::use_context::<SessionContext>() {
 		Some(SessionContext(Err(SetupError::InvalidUrl))) => "The server configuration is invalid.",
 		Some(SessionContext(Err(SetupError::Unavailable))) => "The network service is unavailable.",
 		_ => "The application session is unavailable.",
@@ -76,7 +108,7 @@ pub fn unavailable_message() -> &'static str {
 }
 
 pub(crate) fn install(session: Result<Session, SetupError>) {
-	leptoskit::reactive::owner::provide_context(SessionContext(session));
+	leptoskit::reactive::provide_context(SessionContext(session));
 }
 
 #[derive(Clone)]
@@ -97,15 +129,7 @@ pub struct Session {
 	/// moving between them keeps it.
 	pub(crate) entry_email: ArcRwSignal<String>,
 	pub(crate) sidebar_collapsed: ArcRwSignal<bool>,
-	pub(crate) register_memory: crate::components::account_register::RegisterMemory,
-	pub(crate) books_memory: crate::services::books::BooksMemory,
-	pub(crate) plan_history: crate::components::plan_money::SessionHistory,
-	/// The answers to an unfinished budget setup, and the welcome sketch.
-	pub(crate) setup: crate::services::setup::SetupMemory,
-	/// The file door: a file held over the window, and what it offers.
-	pub(crate) door: crate::components::intake::Door,
-	/// Jot: what is written on its line, and what it last did.
-	pub(crate) jot: crate::components::jot::Jot,
+	vault: Arc<Mutex<HashMap<TypeId, Arc<SlotEntry>>>>,
 }
 
 #[derive(Default)]
@@ -148,12 +172,57 @@ impl Session {
 			expired: ArcRwSignal::new(false),
 			entry_email: ArcRwSignal::new(String::new()),
 			sidebar_collapsed: ArcRwSignal::new(false),
-			plan_history: crate::components::plan_money::SessionHistory::default(),
-			register_memory: crate::components::account_register::RegisterMemory::default(),
-			books_memory: crate::services::books::BooksMemory::default(),
-			setup: crate::services::setup::SetupMemory::default(),
-			door: crate::components::intake::Door::default(),
-			jot: crate::components::jot::Jot::default(),
+			vault: Arc::new(Mutex::new(HashMap::new())),
+		}
+	}
+
+	fn lock_state(&self) -> MutexGuard<'_, State> {
+		self.state.lock().unwrap_or_else(PoisonError::into_inner)
+	}
+
+	/// Returns the lazily initialized state slot of type `T` for this session.
+	pub(crate) fn slot<T: SessionSlot>(&self) -> T {
+		let mut vault = self.vault.lock().unwrap_or_else(PoisonError::into_inner);
+		let entry = vault.entry(TypeId::of::<T>()).or_insert_with(|| {
+			Arc::new(SlotEntry {
+				value: Box::new(T::default()),
+				on_sign_out: |any| {
+					if let Some(slot) = any.downcast_ref::<T>() {
+						slot.on_sign_out();
+					}
+				},
+				on_accept: |any, switched, reauthenticated| {
+					if let Some(slot) = any.downcast_ref::<T>() {
+						slot.on_accept(switched, reauthenticated);
+					}
+				},
+			})
+		});
+		entry
+			.value
+			.downcast_ref::<T>()
+			.cloned()
+			.unwrap_or_default()
+	}
+
+	fn snapshot_slots(&self) -> Vec<Arc<SlotEntry>> {
+		self.vault
+			.lock()
+			.unwrap_or_else(PoisonError::into_inner)
+			.values()
+			.cloned()
+			.collect()
+	}
+
+	pub(super) fn clear_slots(&self) {
+		for entry in self.snapshot_slots() {
+			(entry.on_sign_out)(&*entry.value);
+		}
+	}
+
+	fn accept_slots(&self, switched: bool, reauthenticated: bool) {
+		for entry in self.snapshot_slots() {
+			(entry.on_accept)(&*entry.value, switched, reauthenticated);
 		}
 	}
 
@@ -185,22 +254,18 @@ impl Session {
 	}
 
 	pub fn is_signed_in(&self) -> bool {
-		self.state
-			.lock()
-			.expect("session lock poisoned")
-			.credentials
-			.is_some()
+		self.lock_state().credentials.is_some()
 	}
 
 	pub(crate) fn credentials_expired(&self) -> bool {
-		let state = self.state.lock().expect("session lock poisoned");
+		let state = self.lock_state();
 		state.credentials.is_none() && state.identity.is_some()
 	}
 
 	/// Whether nobody is signed in at all. An expired session is not signed
 	/// out: its screen stays, under the sign-in sheet.
 	pub(crate) fn signed_out(&self) -> bool {
-		let state = self.state.lock().expect("session lock poisoned");
+		let state = self.lock_state();
 		state.credentials.is_none() && state.identity.is_none()
 	}
 
@@ -213,17 +278,12 @@ impl Session {
 	/// Whether `user` is the account this session last belonged to, so an
 	/// expired session resumes only for the same person.
 	pub(crate) fn is_account(&self, user: &str) -> bool {
-		self.state
-			.lock()
-			.expect("session lock poisoned")
-			.identity
-			.as_deref()
-			== Some(user)
+		self.lock_state().identity.as_deref() == Some(user)
 	}
 
 	/// Keeps the address the signed-in account used, for Settings to show.
 	pub(crate) fn remember_email(&self, email: &str) {
-		let mut state = self.state.lock().expect("session lock poisoned");
+		let mut state = self.lock_state();
 		if state.credentials.is_some() {
 			state.email = Some(email.trim().to_owned());
 		}
@@ -231,13 +291,13 @@ impl Session {
 
 	/// The address the signed-in account used, when this session saw it.
 	pub(crate) fn email(&self) -> Option<String> {
-		let state = self.state.lock().expect("session lock poisoned");
+		let state = self.lock_state();
 		state.credentials.as_ref().and(state.email.clone())
 	}
 
 	/// Changes whenever the signed-in account is replaced or removed.
 	pub fn generation(&self) -> u64 {
-		self.state.lock().expect("session lock poisoned").generation
+		self.lock_state().generation
 	}
 
 	/// Replaces the session and invalidates all requests made under the old one.
@@ -248,7 +308,7 @@ impl Session {
 	fn accept(&self, credentials: Credentials, binding: Option<SavedLogin>) {
 		SavedLogin::note(binding.as_ref());
 		let (switched, reauthenticated) = {
-			let mut state = self.state.lock().expect("session lock poisoned");
+			let mut state = self.lock_state();
 			let switched = state
 				.identity
 				.as_ref()
@@ -266,41 +326,83 @@ impl Session {
 			(switched, reauthenticated)
 		};
 		if switched {
-			self.books_memory.clear();
-			self.register_memory.clear();
-			self.setup.clear();
 			self.entry_email.set(String::new());
-		} else if reauthenticated {
-			self.register_memory.keep_drafts_after_expiry();
 		}
 		self.entities.set(HashMap::new());
-		self.door.clear();
-		self.jot.clear();
 		self.sidebar_collapsed.set(false);
-		self.plan_history.clear();
+		self.accept_slots(switched, reauthenticated);
 		self.expired.set(false);
 		self.logout_notice.set(None);
+		#[cfg(all(target_arch = "wasm32", feature = "hydrate"))]
+		crate::navigation::load_screens();
 	}
 
 	/// Reserves the create slot through both an in-flight request and an
 	/// unknown outcome. The API supplies the ID only after it creates the draft.
 	pub(crate) fn begin_journal_create(&self, generation: u64, entity_id: &str) -> bool {
-		let mut state = self.state.lock().expect("session lock poisoned");
+		let mut state = self.lock_state();
 		state.generation == generation
 			&& state.credentials.is_some()
 			&& state.journal_creates.insert(entity_id.to_owned())
 	}
 
 	pub(crate) fn journal_create_blocked(&self, generation: u64, entity_id: &str) -> bool {
-		let state = self.state.lock().expect("session lock poisoned");
+		let state = self.lock_state();
 		state.generation == generation && state.journal_creates.contains(entity_id)
 	}
 
 	pub(crate) fn finish_journal_create(&self, generation: u64, entity_id: &str) {
-		let mut state = self.state.lock().expect("session lock poisoned");
+		let mut state = self.lock_state();
 		if state.generation == generation {
 			state.journal_creates.remove(entity_id);
 		}
+	}
+
+	#[inline(never)]
+	fn begin_request(&self) -> Result<(u64, Secret, String), SessionError> {
+		let state = self.lock_state();
+		let credentials = state.credentials.as_ref().ok_or(SessionError::SignedOut)?;
+		let token = credentials.token.clone();
+		let wire = token.clone().into_wire();
+		Ok((state.generation, token, wire))
+	}
+
+	#[inline(never)]
+	fn begin_request_for(&self, generation: u64) -> Result<String, SessionError> {
+		let state = self.lock_state();
+		if state.generation != generation {
+			return Err(SessionError::Changed);
+		}
+		let credentials = state.credentials.as_ref().ok_or(SessionError::SignedOut)?;
+		Ok(credentials.token.clone().into_wire())
+	}
+
+	#[inline(never)]
+	fn finish_request(&self, generation: u64) -> Result<(), SessionError> {
+		self.ensure_current(generation)
+	}
+
+	#[inline(never)]
+	async fn retry_after_unauthorized<'a>(
+		&'a self,
+		generation: u64,
+		initial_token: &Secret,
+		retry_state: Option<(futures::lock::MutexGuard<'a, ()>, Option<SavedLogin>)>,
+	) -> Result<(futures::lock::MutexGuard<'a, ()>, Option<SavedLogin>, String), SessionError> {
+		if let Some((guard, binding)) = retry_state {
+			let _ = self.clear_saved(binding).await;
+			self.expire(generation);
+			drop(guard);
+			return Err(SessionError::SignedOut);
+		}
+		let guard = self.refresh.lock().await;
+		let (current, binding) = self.authenticated(generation)?;
+		let current = if current.token == *initial_token {
+			self.renew(generation, current, binding.clone()).await?
+		} else {
+			current
+		};
+		Ok((guard, binding, current.token.into_wire()))
 	}
 
 	/// Sends an operation once for the given session. A later read can refresh
@@ -314,16 +416,9 @@ impl Session {
 		F: FnOnce(Client, String) -> Fut,
 		Fut: Future<Output = Result<T, Error>>,
 	{
-		let token = {
-			let state = self.state.lock().expect("session lock poisoned");
-			if state.generation != generation {
-				return Err(SessionError::Changed);
-			}
-			let credentials = state.credentials.as_ref().ok_or(SessionError::SignedOut)?;
-			credentials.token.clone()
-		};
-		let result = operation(self.client.clone(), token.into_wire()).await;
-		self.ensure_current(generation)?;
+		let token = self.begin_request_for(generation)?;
+		let result = operation(self.client.clone(), token).await;
+		self.finish_request(generation)?;
 		result.map_err(Into::into)
 	}
 
@@ -334,38 +429,25 @@ impl Session {
 		F: Fn(Client, String) -> Fut,
 		Fut: Future<Output = Result<T, Error>>,
 	{
-		let (generation, credentials) = {
-			let state = self.state.lock().expect("session lock poisoned");
-			(
-				state.generation,
-				state.credentials.clone().ok_or(SessionError::SignedOut)?,
-			)
-		};
-		let result = operation(self.client.clone(), credentials.token.clone().into_wire()).await;
-		self.ensure_current(generation)?;
-		if !matches!(result, Err(Error::Server { status: 401, .. })) {
-			return result.map_err(Into::into);
-		}
+		let (generation, initial_token, mut token) = self.begin_request()?;
+		let mut retry_state = None;
 
-		let _refresh = self.refresh.lock().await;
-		let (current, binding) = self.authenticated(generation)?;
-		let current = if current.token == credentials.token {
-			self.renew(generation, current, binding.clone()).await?
-		} else {
-			current
-		};
-		let result = operation(self.client.clone(), current.token.into_wire()).await;
-		self.ensure_current(generation)?;
-		if matches!(result, Err(Error::Server { status: 401, .. })) {
-			let _ = self.clear_saved(binding).await;
-			self.expire(generation);
-			return Err(SessionError::SignedOut);
+		loop {
+			let result = operation(self.client.clone(), token).await;
+			self.finish_request(generation)?;
+			if !matches!(result, Err(Error::Server { status: 401, .. })) {
+				return result.map_err(Into::into);
+			}
+			let (guard, binding, next_token) = self
+				.retry_after_unauthorized(generation, &initial_token, retry_state.take())
+				.await?;
+			retry_state = Some((guard, binding));
+			token = next_token;
 		}
-		result.map_err(Into::into)
 	}
 
 	fn ensure_current(&self, generation: u64) -> Result<(), SessionError> {
-		let state = self.state.lock().expect("session lock poisoned");
+		let state = self.lock_state();
 		if state.generation == generation && state.credentials.is_some() {
 			Ok(())
 		} else {
@@ -375,7 +457,7 @@ impl Session {
 
 	fn expire(&self, generation: u64) {
 		let expired = {
-			let mut state = self.state.lock().expect("session lock poisoned");
+			let mut state = self.lock_state();
 			let expired = state.generation == generation;
 			if expired {
 				state.generation = state.generation.wrapping_add(1);
@@ -393,7 +475,7 @@ impl Session {
 #[cfg(test)]
 mod tests {
 	use openbudget_serverpod_client::Environment;
-	use leptoskit::reactive::traits::GetUntracked;
+	use leptoskit::reactive::GetUntracked;
 
 	use super::*;
 

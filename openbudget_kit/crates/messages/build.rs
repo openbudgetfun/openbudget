@@ -6,7 +6,7 @@ fn main() {
 	let manifest = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").expect("manifest directory"));
 	let canonical = manifest.join("catalog/app_en.arb");
 	println!("cargo:rerun-if-changed={}", canonical.display());
-	let mut arb: serde_json::Value =
+	let arb: serde_json::Value =
 		serde_json::from_slice(&fs::read(canonical).expect("read English message catalog"))
 			.expect("parse English message catalog");
 	for (key, metadata) in arb.as_object().expect("catalog object") {
@@ -18,20 +18,12 @@ fn main() {
 					"unsupported formatting options for {key}.{name}"
 				);
 				assert!(
-					!spec.contains_key("format")
-						|| (key == "@transactionDateFullLabel" && name == "date"),
+					!spec.contains_key("format"),
 					"unsupported placeholder format for {key}.{name}"
 				);
 			}
 		}
 	}
-	let date = arb["@transactionDateFullLabel"]["placeholders"]["date"]
-		.as_object_mut()
-		.expect("date placeholder metadata");
-	assert_eq!(date.get("type").and_then(|v| v.as_str()), Some("DateTime"));
-	assert_eq!(date.get("format").and_then(|v| v.as_str()), Some("yMMMd"));
-	date.insert("type".into(), "String".into());
-	date.remove("format");
 
 	let out = PathBuf::from(env::var_os("OUT_DIR").expect("output directory"));
 	let locales = out.join("locales");

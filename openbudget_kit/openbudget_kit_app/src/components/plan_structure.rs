@@ -361,6 +361,7 @@ impl Structure {
 		})
 	}
 
+	#[inline]
 	fn name(
 		&self,
 		key: &str,
@@ -369,6 +370,19 @@ impl Structure {
 		button: &str,
 		taken: &[String],
 		command: impl Fn(String) -> Command + Send + Sync + 'static,
+	) -> Element {
+		self.name_inner(key, initial, label, button, taken, Box::new(command))
+	}
+
+	#[inline(never)]
+	fn name_inner(
+		&self,
+		key: &str,
+		initial: &str,
+		label: &str,
+		button: &str,
+		taken: &[String],
+		command: Box<dyn Fn(String) -> Command + Send + Sync>,
 	) -> Element {
 		let draft = remember_keyed(&(key, &self.selection.route.sheet), || initial.to_owned());
 		let name = draft.get().trim().to_owned();
@@ -476,7 +490,7 @@ fn groups_so_far(month: &BudgetMonth) -> Option<Element> {
 							.child(
 								Text(detail)
 									.class("text-sm")
-									.class(leptoskit_skribble::ink::tone_class("text", crate::theme::INK_2)),
+									.class(crate::theme::TEXT_INK_2),
 							),
 					)
 					.child(
@@ -494,7 +508,7 @@ fn groups_so_far(month: &BudgetMonth) -> Option<Element> {
 			.child(
 				Text("Your groups this month")
 					.class("text-sm font-semibold")
-					.class(leptoskit_skribble::ink::tone_class("text", crate::theme::INK_2)),
+					.class(crate::theme::TEXT_INK_2),
 			)
 			.child(View().role(Role::List).aria_label("Your groups").children(rows))
 	})

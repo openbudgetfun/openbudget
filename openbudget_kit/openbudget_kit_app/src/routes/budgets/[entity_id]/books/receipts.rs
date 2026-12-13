@@ -12,7 +12,7 @@ use leptoskit_router::Route;
 use leptoskit_skribble::ink::tone_class;
 use openbudget_serverpod_client::ledger::Journal;
 use openbudget_serverpod_client::receipt::ReceiptSummary;
-use leptoskit::reactive::signal::ArcRwSignal;
+use leptoskit::reactive::ArcRwSignal;
 
 use crate::components::books_chrome;
 use crate::components::books_chrome::Segment;
@@ -516,7 +516,7 @@ pub fn Page(route: &Receipts, navigation: &Navigation) -> Element {
 	}
 	let entity_id = route.entity_id.clone();
 	let key = (&entity_id, session.generation());
-	let state = session.books_memory.for_budget(&entity_id);
+	let state = session.books_memory().for_budget(&entity_id);
 	let request = remember_keyed(&key, || journals::Request::Idle);
 	let scanning = remember_keyed(&key, || Scan::Idle);
 	let opening = remember_keyed(&key, String::new);
@@ -660,7 +660,7 @@ pub fn Page(route: &Receipts, navigation: &Navigation) -> Element {
 
 fn state_loaded(session: &session::Session, entity_id: &str) -> bool {
 	session
-		.books_memory
+		.books_memory()
 		.for_budget(entity_id)
 		.with_untracked(|state| state.loaded)
 }

@@ -1,9 +1,17 @@
 //! The welcome for people who are signed out, and their default personal budget.
 use std::sync::LazyLock;
 
+use leptoskit::native::Color;
 use leptoskit::native::FocusRequest;
 use leptoskit::native::Role;
+use leptoskit::native::vector::Affine;
 use leptoskit::native::vector::Drawing;
+use leptoskit::native::vector::LineJoin;
+use leptoskit::native::vector::PathData;
+use leptoskit::native::vector::Stroke;
+use leptoskit::native::vector::StrokeScaling;
+use leptoskit::native::vector::VectorPath;
+use leptoskit::native::vector::ViewBox;
 use leptoskit::prelude::*;
 use leptoskit_router::Route;
 use leptoskit_skribble::ButtonVariant;
@@ -33,14 +41,98 @@ mod tests;
 #[derive(Route, Clone, Debug, PartialEq)]
 pub struct Home;
 
-static MARK: LazyLock<Drawing> = LazyLock::new(|| {
-	Drawing::parse_svg(include_str!("../../../../brand/mark.svg"))
-		.expect("the OpenBudget mark is a supported SVG")
-});
+/// Builds the OpenBudget mark directly so the SVG XML parser (`roxmltree` via
+/// `leptoskit/svg`) is not linked into the client bundle. Matches
+/// `brand/mark.svg` and `brand/mark-night.svg` path-for-path.
+fn build_mark(ink: Color, halo: Option<Color>) -> Drawing {
+	const TEAL: Color = Color::rgba(0, 194, 168, 255);
+	const LINING: Color = Color::rgba(255, 209, 228, 255);
+	const COIN_GOLD: Color = Color::rgba(255, 196, 0, 255);
+	const POCKET_PINK: Color = Color::rgba(255, 61, 139, 255);
+
+	let view_box = ViewBox::new(0.0, 0.0, 128.0, 128.0).expect("valid mark viewBox");
+	let pocket = PathData::parse(
+		"M12.5 60.5C36 59 86 60.5 111.5 59.2Q115.6 59.1 115.4 63.3C114.8 77 115.6 95 115 109.2Q114.8 114.3 109.7 114.2C84 114.9 40 113.6 14.4 114.6Q9.4 114.7 9.5 109.6C9.9 95 8.9 77 9.3 64.4Q9.4 60.6 12.5 60.5Z",
+	)
+	.expect("valid mark pocket path");
+	let pocket_shadow = pocket.transform(Affine::translate(4.5, 5.0));
+	let flap = PathData::parse(
+		"M10.2 60.4C26 47 45 27 61.2 8.6Q62.6 7.4 64 8.6C80 26 97 46 114.4 59.4Z",
+	)
+	.expect("valid mark flap path");
+	let coin = PathData::parse(
+		"M62.6 21.4C77 21.6 87.4 32.8 87 47C86.6 60.6 75.6 71.8 61.6 71.6C47.6 71.4 36.8 60.4 37.1 46.4C37.4 32.4 48.4 21.2 62.6 21.4Z",
+	)
+	.expect("valid mark coin path");
+	let coin_ring = PathData::parse(
+		"M62.3 30.2C71.6 30.4 78.4 37.6 78.2 46.8C78 55.8 70.8 63 61.8 62.8C52.8 62.6 45.8 55.4 46 46.4C46.2 37.4 53.2 30 62.3 30.2Z",
+	)
+	.expect("valid mark coin ring path");
+	let fold = PathData::parse(
+		"M11.8 112.6C28 103 45 92.5 62.3 82.8C79 92 96 102.6 113 112.4",
+	)
+	.expect("valid mark fold path");
+
+	let round_stroke = |color: Color, width: f32| {
+		Stroke::new(color, width)
+			.expect("valid stroke width")
+			.join(LineJoin::Round)
+			.scaling(StrokeScaling::Drawing)
+	};
+	let miter_stroke = |color: Color, width: f32| {
+		Stroke::new(color, width)
+			.expect("valid stroke width")
+			.scaling(StrokeScaling::Drawing)
+	};
+
+	let mut drawing = Drawing::new(view_box);
+	if let Some(chalk) = halo {
+		let halo_stroke = round_stroke(chalk, 12.0);
+		for data in [&pocket_shadow, &flap, &coin, &pocket] {
+			drawing.push(
+				VectorPath::new(data.clone())
+					.fill(chalk)
+					.stroke(halo_stroke.clone()),
+			);
+		}
+	}
+
+	drawing
+		.path(VectorPath::new(pocket_shadow).fill(TEAL))
+		.path(
+			VectorPath::new(flap)
+				.fill(LINING)
+				.stroke(round_stroke(ink, 5.0)),
+		)
+		.path(
+			VectorPath::new(coin)
+				.fill(COIN_GOLD)
+				.stroke(miter_stroke(ink, 5.0)),
+		)
+		.path(VectorPath::new(coin_ring).stroke(miter_stroke(ink, 3.2)))
+		.path(
+			VectorPath::new(pocket)
+				.fill(POCKET_PINK)
+				.stroke(round_stroke(ink, 5.0)),
+		)
+		.path(
+			VectorPath::new(fold).stroke(
+				Stroke::new(ink, 4.5)
+					.expect("valid stroke width")
+					.round()
+					.scaling(StrokeScaling::Drawing),
+			),
+		)
+}
+
+static MARK: LazyLock<Drawing> =
+	LazyLock::new(|| build_mark(Color::rgba(21, 19, 29, 255), None));
 
 static MARK_NIGHT: LazyLock<Drawing> = LazyLock::new(|| {
-	Drawing::parse_svg(include_str!("../../../../brand/mark-night.svg"))
-		.expect("the OpenBudget night mark is a supported SVG")
+	build_mark(
+		Color::rgba(26, 18, 51, 255),
+		Some(Color::rgba(255, 246, 229, 255)),
+	)
 });
 
 /// The OpenBudget mark, decorative beside the name or title it sits with.
@@ -265,16 +357,16 @@ fn masthead() -> Element {
 		)
 }
 
-#[component]
-pub fn Page(navigation: &Navigation) -> Element {
-	let Some(session) = session::current() else {
+/// The welcome screen for people who are signed out, or the session error
+/// banner when no session could be initialized.
+///
+/// Kept separate from [`Page`] so Wasm code splitting can render signed-out `/`
+/// in the initial entry chunk without linking `budget_picker`.
+pub(crate) fn signed_out_page(navigation: &Navigation) -> Element {
+	if session::current().is_none() {
 		return calm::disabled_reason(session::unavailable_message())
 			.role(Role::Alert)
 			.class("p-6");
-	};
-
-	if session.is_signed_in() {
-		return budget_picker::page(session, navigation, true);
 	}
 
 	let to_login = navigation.clone();
@@ -316,4 +408,13 @@ pub fn Page(navigation: &Navigation) -> Element {
 		);
 
 	entry_page(intro, envelope_demo(), Some(actions))
+}
+
+#[component]
+pub fn Page(navigation: &Navigation) -> Element {
+	if let Some(session) = session::current().filter(session::Session::is_signed_in) {
+		return budget_picker::page(session, navigation, true);
+	}
+
+	signed_out_page(navigation)
 }

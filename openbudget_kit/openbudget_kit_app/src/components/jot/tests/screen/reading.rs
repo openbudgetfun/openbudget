@@ -959,7 +959,7 @@ async fn scanner_rejects_a_malformed_reply_and_drops_a_reply_from_an_obsolete_se
 			pending.send(scanner_reply(&["obsolete"])).unwrap();
 			tokio::task::yield_now().await;
 			tester.pump();
-			assert!(session.door.offer().is_none());
+			assert!(session.door().offer().is_none());
 			assert!(submissions(&requests).is_empty());
 		})
 		.await;

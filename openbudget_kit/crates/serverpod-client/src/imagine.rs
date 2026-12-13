@@ -139,14 +139,7 @@ pub struct ImagineIdeaView {
 }
 
 /// A page an imagined future's figures come from.
-#[derive(Clone, Debug, PartialEq, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ImagineSourceView {
-	pub id: String,
-	pub title: String,
-	pub url: String,
-	pub grade: String,
-}
+pub type ImagineSourceView = crate::SourceView;
 
 /// Everything the imagine screen opens with.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -159,8 +152,6 @@ pub struct ImagineStartView {
 	pub monthly_spending_minor: i64,
 	pub cash_minor: i64,
 	pub ideas: Vec<ImagineIdeaView>,
-	pub sources: Vec<ImagineSourceView>,
-	pub disclaimer_key: String,
 }
 
 /// One deduction from pay, for a year.
@@ -179,18 +170,14 @@ pub struct TakeHomeLineView {
 pub struct TakeHomeView {
 	pub country_code: String,
 	pub work: ImagineWorkKind,
-	pub tax_year_label: String,
 	pub gross_annual_minor: i64,
 	pub lines: Vec<TakeHomeLineView>,
 	pub tax_minor: i64,
 	pub contributions_minor: i64,
-	pub net_annual_minor: i64,
-	pub net_monthly_minor: i64,
 	pub effective_rate_bps: i64,
 	pub marginal_rate_bps: i64,
 	pub supported: bool,
 	pub notes: Vec<String>,
-	pub source_urls: Vec<String>,
 }
 
 /// One line of the month's budget, today and imagined.
@@ -210,8 +197,6 @@ pub struct ImaginedBudgetLineView {
 #[serde(rename_all = "camelCase")]
 pub struct ImaginedYearView {
 	pub year: i32,
-	pub today_cash_minor: i64,
-	pub imagined_cash_minor: i64,
 	pub today_net_worth_minor: i64,
 	pub imagined_net_worth_minor: i64,
 }
@@ -246,11 +231,9 @@ pub struct ImaginedFutureView {
 	pub budget: Vec<ImaginedBudgetLineView>,
 	pub years: Vec<ImaginedYearView>,
 	pub big_costs: Vec<BigCostOutcomeView>,
-	pub buffer_minor: i64,
 	pub first_month_cash_below_zero: Option<i32>,
 	pub notes: Vec<String>,
 	pub sources: Vec<ImagineSourceView>,
-	pub disclaimer_key: String,
 }
 
 impl ImaginedFutureView {

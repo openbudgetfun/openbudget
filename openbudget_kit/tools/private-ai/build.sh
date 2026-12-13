@@ -7,7 +7,7 @@ set -euo pipefail
 
 VERSION=1.4.0
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-out="$here/../../assets/private-ai/tinfoil-bridge-$VERSION.js"
+out="$here/../../public/private-ai/tinfoil-bridge-$VERSION.js"
 
 cd "$here"
 npm ci --ignore-scripts --no-audit --no-fund

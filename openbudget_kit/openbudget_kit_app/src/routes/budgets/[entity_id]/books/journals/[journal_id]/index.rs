@@ -273,7 +273,7 @@ fn load(session: session::Session, navigation: Navigation, route: JournalDetail,
 	receipts.set(ReceiptLoad::Loading);
 	status.set("Loading book entry…".into());
 	let generation = session.generation();
-	let memory = session.books_memory.clone();
+	let memory = session.books_memory();
 	tasks::spawn(async move {
 		let expected = route.clone();
 		let result = session
@@ -376,7 +376,7 @@ fn load(session: session::Session, navigation: Navigation, route: JournalDetail,
 			busy.set(false);
 			if let Ok(list) = &result {
 				session
-					.books_memory
+					.books_memory()
 					.for_budget(&expected.entity_id)
 					.update(|state| {
 						state
@@ -449,7 +449,7 @@ fn post(
 		match result {
 			Ok(journal) => {
 				session
-					.books_memory
+					.books_memory()
 					.for_budget(&route.entity_id)
 					.update(|state| {
 						for kept in &mut state.journals {
@@ -509,7 +509,7 @@ fn reverse(
 			Ok(journal) => {
 				let reversal = journal.id.clone().unwrap_or_default();
 				session
-					.books_memory
+					.books_memory()
 					.for_budget(&route.entity_id)
 					.update(|state| state.journals.insert(0, journal));
 				navigation.replace(JournalDetail {
@@ -525,7 +525,7 @@ fn reverse(
 /// The reversal of `id` among the entries read, if there is one.
 fn reversed_by(session: &session::Session, entity_id: &str, id: &str) -> Option<Journal> {
 	session
-		.books_memory
+		.books_memory()
 		.for_budget(entity_id)
 		.with_untracked(|state| {
 			state
@@ -991,7 +991,7 @@ pub fn Page(route: &JournalDetail, navigation: &Navigation) -> Element {
 
 	// Wide: the register stays, and the entry sits beside it, or over it in
 	// a sheet where the window cannot spare the inspector's width.
-	let state = session.books_memory.for_budget(&route.entity_id);
+	let state = session.books_memory().for_budget(&route.entity_id);
 	let current = state.get();
 	let register_view = if current.loaded {
 		register(

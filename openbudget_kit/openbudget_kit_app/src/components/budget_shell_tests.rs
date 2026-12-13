@@ -74,7 +74,7 @@ fn screen(
 fn mount(width: f32) -> (WidgetTester, Navigation) {
 	let (session, navigation, entity, accounts) = fixture();
 	let nav = navigation.clone();
-	let owner = leptoskit::reactive::owner::Owner::new();
+	let owner = leptoskit::reactive::Owner::new();
 	let state = owner.with(leptoskit::remember::ScreenState::new);
 	let tester = WidgetTester::new(
 		move || {
@@ -94,7 +94,7 @@ fn mount_at(route: impl Into<Route>, width: f32) -> (WidgetTester, Navigation) {
 	let (session, navigation, entity, accounts) = fixture();
 	navigation.replace(route);
 	let nav = navigation.clone();
-	let owner = leptoskit::reactive::owner::Owner::new();
+	let owner = leptoskit::reactive::Owner::new();
 	let state = owner.with(leptoskit::remember::ScreenState::new);
 	let tester = WidgetTester::new(
 		move || {
@@ -309,7 +309,7 @@ fn sidebar_uses_account_balances_and_subtotals_in_their_own_currencies() {
 #[test]
 fn the_system_appearance_changes_the_sidebar_and_primary_fill() {
 	let (session, navigation, entity, accounts) = fixture();
-	let owner = leptoskit::reactive::owner::Owner::new();
+	let owner = leptoskit::reactive::Owner::new();
 	for dark in [false, true] {
 		let tree = owner.with(|| screen(&session, &navigation, &entity, accounts.clone()));
 		let resolved = tree.resolved(&StyleContext {
@@ -489,7 +489,7 @@ fn the_switcher_names_the_budget_in_the_room_it_has() {
 #[test]
 fn a_page_header_takes_the_hairline_over_its_own_scroll_region() {
 	let (session, navigation, entity, accounts) = fixture();
-	let owner = leptoskit::reactive::owner::Owner::new();
+	let owner = leptoskit::reactive::Owner::new();
 	let state = owner.with(leptoskit::remember::ScreenState::new);
 	let mut tester = WidgetTester::new(
 		move || {

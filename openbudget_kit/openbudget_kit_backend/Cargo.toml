@@ -15,15 +15,15 @@ chrono = { version = "0.4", default-features = false, features = ["clock", "serd
 hmac = "0.12"
 http-body-util = "0.1"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
-leptoskit_agent_ui = "0.5.0"
-leptoskit_email = "0.5.0"
-leptoskit_mcp = { version = "0.5.0", features = ["agent-ui", "server"] }
+leptoskit_agent_ui = { workspace = true }
+leptoskit_email = { workspace = true }
+leptoskit_mcp = { workspace = true, features = ["agent-ui", "server"] }
 lettre = { version = "0.11", default-features = false, features = ["builder", "hostname", "pool", "smtp-transport", "tokio1-rustls-tls"] }
 lopdf = { version = "0.47", default-features = false }
-openbudget-intake = { path = "../crates/intake" }
+openbudget-intake = { path = "../crates/intake", features = ["schema", "backend"] }
 openbudget-money = { path = "../crates/money" }
-openbudget-reader-types = { path = "../crates/reader-types" }
-reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
+openbudget-reader-types = { path = "../crates/reader-types", features = ["server"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "gzip", "brotli"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"

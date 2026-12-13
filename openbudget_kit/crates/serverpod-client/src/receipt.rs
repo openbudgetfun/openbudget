@@ -229,10 +229,10 @@ impl Client {
 		{
 			return Err(Error::InvalidPayload);
 		}
-		let url = self.receipt_capability_url(&details.url, "upload")?;
+		let upload_url = self.base_url.capability_url(&details.url, "upload")?;
 		Ok(ReceiptStaging {
 			receipt_id: upload.receipt_id,
-			upload_url: url.to_string(),
+			upload_url,
 		})
 	}
 
@@ -319,94 +319,9 @@ impl Client {
 			.await
 	}
 
-	/// Reads the stored original, after keeping it, through its short-lived
-	/// private capability. Used to hand the compact kept scan to the reader
-	/// without uploading the original a second time.
-	pub async fn inbox_receipt_bytes(
-		&self,
-		token: &str,
-		entity_id: &str,
-		receipt_id: &str,
-		limit: usize,
-	) -> Result<Vec<u8>, Error> {
-		let raw: String = self
-			.call(
-				"receipt",
-				"getInboxDownload",
-				&json!({"entityId": entity_id, "receiptId": receipt_id}),
-				Some(token),
-			)
-			.await?;
-		let url = self.receipt_capability_url(&raw, "temporaryFile")?;
-		self.get_receipt_bytes(&url, limit).await
-	}
-
-	async fn get_receipt_bytes(&self, url: &url::Url, limit: usize) -> Result<Vec<u8>, Error> {
-		#[cfg(not(target_arch = "wasm32"))]
-		let body = {
-			let response = self
-				.http
-				.get(url.clone())
-				.send()
-				.await
-				.map_err(|_| Error::Transport)?;
-			if response.status() != reqwest::StatusCode::OK {
-				return Err(Error::Transport);
-			}
-			if response
-				.content_length()
-				.is_some_and(|size| size > limit as u64)
-			{
-				return Err(Error::InvalidPayload);
-			}
-			response
-				.bytes()
-				.await
-				.map_err(|_| Error::Transport)?
-				.to_vec()
-		};
-
-		#[cfg(target_arch = "wasm32")]
-		let body = {
-			use leptoskit_plugin_http::Method;
-			use leptoskit_plugin_http::Request;
-			let request = Request {
-				method: Method::Get,
-				url: url.to_string(),
-				headers: Vec::new(),
-				body: Vec::new(),
-			};
-			#[cfg(feature = "leptoskit-guest")]
-			let response = match &self.guest {
-				Some(guest) => guest.execute(request).await.map_err(|_| Error::Transport)?,
-				None => {
-					self.http
-						.execute(request)
-						.await
-						.map_err(|_| Error::Transport)?
-				}
-			};
-			#[cfg(not(feature = "leptoskit-guest"))]
-			let response = self
-				.http
-				.execute(request)
-				.await
-				.map_err(|_| Error::Transport)?;
-			if response.status != 200 {
-				return Err(Error::Transport);
-			}
-			response.body
-		};
-
-		if body.is_empty() || body.len() > limit {
-			return Err(Error::InvalidPayload);
-		}
-		Ok(body)
-	}
-
 	/// The configured API origin, without a path, query or credentials.
 	pub fn api_origin(&self) -> String {
-		self.base_url.origin().ascii_serialization()
+		self.base_url.origin().to_owned()
 	}
 
 	/// Cleans up a verified stage before asking the server to keep it.
@@ -421,57 +336,19 @@ impl Client {
 	}
 
 	async fn transfer_receipt_url(&self, url: &str, bytes: &[u8]) -> Result<(), Error> {
-		let url = url::Url::parse(url).map_err(|_| Error::InvalidPayload)?;
-		if url.scheme() != "https"
-			&& !(url.scheme() == "http"
-				&& matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]")))
-		{
+		let parsed = crate::url_parse::ParsedUrl::parse(url).map_err(|()| Error::InvalidPayload)?;
+		if !parsed.is_https_or_local_http() {
 			return Err(Error::InvalidPayload);
 		}
-		#[cfg(not(target_arch = "wasm32"))]
-		let status = self
-			.http
-			.post(url)
-			.header("content-type", "application/octet-stream")
-			.body(bytes.to_vec())
-			.send()
-			.await
-			.map_err(|_| Error::Transport)?
-			.status()
-			.as_u16();
-
-		#[cfg(target_arch = "wasm32")]
-		let status = {
-			use leptoskit_plugin_http::Header;
-			use leptoskit_plugin_http::Method;
-			use leptoskit_plugin_http::Request;
-			let request = Request {
-				method: Method::Post,
-				url: url.to_string(),
-				headers: vec![Header {
-					name: "content-type".into(),
-					value: b"application/octet-stream".to_vec(),
-				}],
-				body: bytes.to_vec(),
-			};
-			#[cfg(feature = "leptoskit-guest")]
-			let response = match &self.guest {
-				Some(guest) => guest.execute(request).await.map_err(|_| Error::Transport)?,
-				None => {
-					self.http
-						.execute(request)
-						.await
-						.map_err(|_| Error::Transport)?
-				}
-			};
-			#[cfg(not(feature = "leptoskit-guest"))]
-			let response = self
-				.http
-				.execute(request)
-				.await
-				.map_err(|_| Error::Transport)?;
-			response.status
-		};
+		let (status, _) = self
+			.send_post(
+				url.to_owned(),
+				"application/octet-stream",
+				bytes.to_vec(),
+				None,
+				0,
+			)
+			.await?;
 
 		if !matches!(status, 200 | 204) {
 			// A storage capability's authorization is independent of the login
@@ -595,28 +472,6 @@ impl Client {
 				Some(token),
 			)
 			.await?;
-		Ok(self
-			.receipt_capability_url(&raw, "temporaryFile")?
-			.to_string())
-	}
-
-	fn receipt_capability_url(&self, raw: &str, method: &str) -> Result<url::Url, Error> {
-		let capability = url::Url::parse(raw).map_err(|_| Error::InvalidPayload)?;
-		if capability.path() != "/serverpod_cloud_storage"
-			|| !capability
-				.query_pairs()
-				.any(|(key, value)| key == "method" && value == method)
-			|| !capability
-				.query_pairs()
-				.any(|(key, value)| key == "storage" && value == "private")
-		{
-			return Err(Error::InvalidPayload);
-		}
-		// The configured API may be behind a reverse proxy or a local forward.
-		// Transfer only to that origin and retain the server's capability query.
-		let mut destination = self.base_url.clone();
-		destination.set_path(capability.path());
-		destination.set_query(capability.query());
-		Ok(destination)
+		self.base_url.capability_url(&raw, "temporaryFile")
 	}
 }

@@ -26,8 +26,8 @@ use leptoskit_skribble::skribble_core::InkShape;
 use openbudget_messages::En;
 use openbudget_messages::Messages;
 use openbudget_serverpod_client::Entity;
-use leptoskit::reactive::signal::ArcRwSignal;
-use leptoskit::reactive::traits::UpdateUntracked;
+use leptoskit::reactive::ArcRwSignal;
+use leptoskit::reactive::UpdateUntracked;
 
 use crate::components::budget_navigation::books_available;
 use crate::components::calm;
@@ -152,6 +152,23 @@ impl Door {
 	#[cfg(test)]
 	pub(crate) fn offer(&self) -> Option<Offer> {
 		self.offer.get_untracked()
+	}
+}
+
+impl crate::services::session::SessionSlot for Door {
+	fn on_sign_out(&self) {
+		self.clear();
+	}
+
+	fn on_accept(&self, _switched: bool, _reauthenticated: bool) {
+		self.clear();
+	}
+}
+
+impl Session {
+	/// The file door: a file held over the window, and what it offers.
+	pub(crate) fn door(&self) -> Door {
+		self.slot()
 	}
 }
 
@@ -595,7 +612,7 @@ pub(crate) fn arrive(
 	left_out: usize,
 	opener: Option<FocusRequest>,
 ) {
-	let door = &session.door;
+	let door = session.door();
 	door.set_drag(Drag::Away);
 	let Some(entity_id) = budget_here(session, navigation) else {
 		return;
@@ -633,7 +650,7 @@ pub(crate) fn arrive(
 		material,
 		..Offer::new(title, Found::Ready(recognition))
 	}));
-	wallet::look_up(door, session, navigation);
+	wallet::look_up(&door, session, navigation);
 }
 
 /// A statement read by Jot needs an account in its ledger currency, even
@@ -652,7 +669,7 @@ pub(crate) fn review_statement(
 	else {
 		return;
 	};
-	session.door.offer.set(Some(Offer {
+	session.door().offer.set(Some(Offer {
 		generation: session.generation(),
 		entity_id,
 		statement_currency: Some(currency),
@@ -667,7 +684,7 @@ pub(crate) fn review_statement(
 	allow(dead_code)
 )]
 pub(crate) fn reading(session: &Session, name: &str) {
-	session.door.set_drag(Drag::Reading(name.to_owned()));
+	session.door().set_drag(Drag::Reading(name.to_owned()));
 }
 
 /// Opens the door from the Add control. On a phone it offers the camera
@@ -680,7 +697,7 @@ pub(crate) fn add_from_file(session: &Session, navigation: &Navigation, opener: 
 	let Some(entity_id) = budget_here(session, navigation) else {
 		return;
 	};
-	session.door.offer.set(Some(Offer {
+	session.door().offer.set(Some(Offer {
 		generation: session.generation(),
 		entity_id,
 		opener: Some(opener),
@@ -728,7 +745,7 @@ pub(crate) fn pick(
 			// Cancelling leaves the door as it was.
 			Ok(None) => {}
 			Err(message) => {
-				session.door.offer.set(Some(Offer {
+				session.door().offer.set(Some(Offer {
 					generation,
 					entity_id,
 					opener,
@@ -922,7 +939,7 @@ fn drop_line(session: &Session, navigation: &Navigation) -> String {
 /// held over it. It appears and goes once per drag, however many elements
 /// the files cross.
 pub(crate) fn overlay(session: &Session, navigation: &Navigation) -> Option<Element> {
-	let line = match session.door.drag.get() {
+	let line = match session.door().drag.get() {
 		Drag::Away => return None,
 		Drag::Reading(name) => format!("Reading {name}…"),
 		Drag::Over => drop_line(session, navigation),
@@ -972,7 +989,7 @@ pub(crate) fn panel(
 	entity_id: &str,
 	mut place: Place,
 ) -> Option<Element> {
-	let door = session.door.clone();
+	let door = session.door();
 	let offer = door.offer.get()?;
 	if offer.generation != session.generation() || offer.entity_id != entity_id {
 		// A door left open in another budget or session closes quietly.
@@ -1206,7 +1223,7 @@ fn run(
 				return;
 			};
 			session
-				.register_memory
+				.register_memory()
 				.hand_over_csv(entity_id, statement.csv.to_string(), review);
 			door.offer.set(None);
 			navigation.navigate(match target {

@@ -547,7 +547,7 @@ impl Screen {
 								screen
 									.accounts
 									.refresh(&screen.session, &screen.route.entity_id);
-								screen.session.jot.money_changed();
+								screen.session.jot().money_changed();
 								screen.state.update(|state| state.step = Step::Done);
 								screen.finish(None);
 								screen.load_history();

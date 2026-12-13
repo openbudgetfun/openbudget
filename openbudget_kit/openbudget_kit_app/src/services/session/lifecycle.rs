@@ -1,4 +1,4 @@
-use leptoskit::reactive::traits::GetUntracked;
+use leptoskit::reactive::GetUntracked;
 
 use super::*;
 
@@ -350,7 +350,7 @@ impl Session {
 
 	fn clear_local(&self) -> (Option<Credentials>, Option<SavedLogin>) {
 		let previous = {
-			let mut state = self.state.lock().expect("session lock poisoned");
+			let mut state = self.lock_state();
 			let generation = state.generation.wrapping_add(1);
 			let previous = std::mem::replace(
 				&mut *state,
@@ -364,12 +364,7 @@ impl Session {
 		SavedLogin::note(None);
 		self.entities.set(HashMap::new());
 		self.sidebar_collapsed.set(false);
-		self.plan_history.clear();
-		self.register_memory.clear();
-		self.books_memory.clear();
-		self.setup.clear();
-		self.door.clear();
-		self.jot.clear();
+		self.clear_slots();
 		self.expired.set(false);
 		self.entry_email.set(String::new());
 		previous
@@ -390,11 +385,7 @@ impl Session {
 	}
 
 	pub(super) fn saved_login(&self) -> Option<SavedLogin> {
-		self.state
-			.lock()
-			.expect("session lock poisoned")
-			.binding
-			.clone()
+		self.lock_state().binding.clone()
 	}
 
 	#[cfg(all(target_arch = "wasm32", feature = "web", not(feature = "extension")))]
@@ -440,7 +431,7 @@ impl Session {
 		&self,
 		generation: u64,
 	) -> Result<(Credentials, Option<SavedLogin>), SessionError> {
-		let state = self.state.lock().expect("session lock poisoned");
+		let state = self.lock_state();
 		if state.generation != generation {
 			return Err(SessionError::Changed);
 		}
@@ -490,7 +481,7 @@ impl Session {
 			}
 			Err(error) => return Err(error),
 		};
-		let mut state = self.state.lock().expect("session lock poisoned");
+		let mut state = self.lock_state();
 		if state.generation != generation || state.credentials.is_none() {
 			return Err(SessionError::Changed);
 		}

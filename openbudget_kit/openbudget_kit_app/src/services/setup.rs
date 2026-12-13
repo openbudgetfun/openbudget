@@ -18,10 +18,10 @@ use openbudget_serverpod_client::CreateEnvelope;
 use openbudget_serverpod_client::EntityKind;
 use openbudget_serverpod_client::EnvelopeGoalKind;
 use openbudget_serverpod_client::Error;
-use leptoskit::reactive::signal::ArcRwSignal;
-use leptoskit::reactive::traits::GetUntracked;
-use leptoskit::reactive::traits::Set;
-use leptoskit::reactive::traits::Update;
+use leptoskit::reactive::ArcRwSignal;
+use leptoskit::reactive::GetUntracked;
+use leptoskit::reactive::Set;
+use leptoskit::reactive::Update;
 
 use crate::services::session::Session;
 use crate::services::session::SessionError;
@@ -308,7 +308,7 @@ pub(crate) fn host_region() -> Option<String> {
 /// browser's region, or pounds; its time zone, or London.
 pub(crate) fn suggested(sketch: Option<&SketchPlay>) -> SetupDraft {
 	let region = host_region();
-	let zone = host_zone().filter(|zone| jiff::tz::TimeZone::get(zone).is_ok());
+	let zone = host_zone().filter(|zone| crate::services::is_valid_iana_zone(zone));
 	SetupDraft::new(
 		crate::components::envelope_demo::currency_for_region(region.as_deref()),
 		region.as_deref().filter(|region| region.len() == 2),
@@ -392,7 +392,7 @@ impl SetupDraft {
 				"Type the country as two letters, for example GB.",
 			));
 		}
-		if jiff::tz::TimeZone::get(self.zone.trim()).is_err() {
+		if !crate::services::is_valid_iana_zone(self.zone.trim()) {
 			return Some((Field::Zone, "Type a time zone such as Europe/London."));
 		}
 		None
@@ -620,7 +620,7 @@ pub(crate) struct SetupMemory {
 
 impl SetupMemory {
 	pub(crate) fn draft(&self) -> Option<SetupDraft> {
-		leptoskit::reactive::traits::Get::get(&self.draft)
+		leptoskit::reactive::Get::get(&self.draft)
 	}
 
 	pub(crate) fn draft_untracked(&self) -> Option<SetupDraft> {
@@ -660,6 +660,19 @@ impl SetupMemory {
 	pub(crate) fn finish(&self) {
 		self.draft.set(None);
 		self.running.set(false);
+	}
+}
+
+impl crate::services::session::SessionSlot for SetupMemory {
+	fn on_sign_out(&self) {
+		self.clear();
+	}
+}
+
+impl Session {
+	/// The answers to an unfinished budget setup, and the welcome sketch.
+	pub(crate) fn setup(&self) -> SetupMemory {
+		self.slot()
 	}
 }
 

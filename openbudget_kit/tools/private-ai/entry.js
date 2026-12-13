@@ -1,7 +1,7 @@
 // OpenBudget's bridge to Tinfoil's browser SDK, for privacy mode.
 //
 // `build.sh` bundles this file and the pinned `tinfoil` package into
-// `openbudget_kit/assets/private-ai/tinfoil-bridge-<version>.js`. Do not edit
+// `openbudget_kit/public/private-ai/tinfoil-bridge-<version>.js`. Do not edit
 // the bundled file by hand.
 //
 // The app passes its own origin's relay URLs, so the browser only ever talks

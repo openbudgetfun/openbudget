@@ -6,10 +6,9 @@ use serde::Serialize;
 use crate::Client;
 use crate::Error;
 
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Account {
-	#[serde(skip_serializing_if = "Option::is_none")]
 	pub id: Option<String>,
 	pub entity_id: String,
 	pub name: String,
@@ -18,11 +17,10 @@ pub struct Account {
 	pub balance_source: String,
 	pub balance_minor: i64,
 	pub on_budget: bool,
-	#[serde(skip_serializing_if = "Option::is_none")]
 	pub closed_at: Option<String>,
 	/// The Books account this bank account posts to, on a budget that keeps
 	/// books.
-	#[serde(default, skip_serializing_if = "Option::is_none")]
+	#[serde(default)]
 	pub ledger_account_id: Option<String>,
 }
 
@@ -83,7 +81,6 @@ pub struct TransactionLine {
 	pub business_use_percent: Option<i32>,
 	pub sales_tax_minor: Option<i64>,
 	pub memo: Option<String>,
-	pub sort_order: Option<i32>,
 }
 
 /// The linked transfer leg, including its amount in the other account's currency.
@@ -134,7 +131,7 @@ pub enum TransactionFlag {
 	Purple,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum TransactionKind {
 	Standard,
@@ -144,7 +141,7 @@ pub enum TransactionKind {
 }
 
 /// Provenance of the exact decimal rate on a transaction.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum FxRateSource {
 	Identity,
@@ -203,14 +200,13 @@ impl TransactionQuery {
 }
 
 /// Statement comparison and the writes performed by reconciliation.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", tag = "__className__")]
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ReconcileResult {
 	/// Cleared and reconciled balance through the statement date, before adjustment.
 	pub cleared_balance_minor: i64,
 	/// Statement balance minus the cleared balance.
 	pub difference_minor: i64,
-	#[serde(skip_serializing_if = "Option::is_none")]
 	pub adjustment_transaction_id: Option<String>,
 	pub reconciled_count: usize,
 }
@@ -485,37 +481,6 @@ impl Client {
 		.await
 	}
 
-	pub async fn create_on_budget_account(
-		&self,
-		token: &str,
-		entity_id: &str,
-		name: &str,
-		kind: &str,
-		currency_code: &str,
-	) -> Result<Account, Error> {
-		self.call("account", "create", &serde_json::json!({"entityId": entity_id, "name": name, "kind": kind, "currencyCode": currency_code, "balanceSource": "transactions", "onBudget": true, "openingBalanceMinor": null, "openingDate": null, "institutionId": null, "note": null}), Some(token)).await
-	}
-
-	pub async fn transaction_page(
-		&self,
-		token: &str,
-		entity_id: &str,
-		account_id: &str,
-		cursor: Option<&str>,
-	) -> Result<TransactionPage, Error> {
-		let mut query = serde_json::json!({"__className__": "TransactionQuery", "entityId": entity_id, "accountId": account_id, "uncategorizedOnly": false, "limit": 50});
-		if let Some(cursor) = cursor {
-			query["cursor"] = cursor.into();
-		}
-		self.call(
-			"transaction",
-			"list",
-			&serde_json::json!({"query": query}),
-			Some(token),
-		)
-		.await
-	}
-
 	pub async fn find_duplicates(
 		&self,
 		token: &str,
@@ -617,23 +582,6 @@ impl Client {
 			"transaction",
 			"setStatus",
 			&serde_json::json!({"transactionIds": transaction_ids, "status": status}),
-			Some(token),
-		)
-		.await
-	}
-
-	/// Atomically sets or clears the flag on the selected rows and returns the
-	/// changed count. Pass `None` to clear the flag.
-	pub async fn set_transaction_flag(
-		&self,
-		token: &str,
-		transaction_ids: &[&str],
-		flag: Option<TransactionFlag>,
-	) -> Result<usize, Error> {
-		self.call(
-			"transaction",
-			"setFlag",
-			&serde_json::json!({"transactionIds": transaction_ids, "flag": flag}),
 			Some(token),
 		)
 		.await

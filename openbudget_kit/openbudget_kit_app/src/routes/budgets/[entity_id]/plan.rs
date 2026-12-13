@@ -35,15 +35,18 @@ use crate::routes::Login;
 use crate::routes::Navigation;
 use crate::services::session;
 use crate::services::tasks;
+use crate::theme::BG_PAPER;
 use crate::theme::BODY;
-use crate::theme::SUN;
-use crate::theme::CONTROL;
+use crate::theme::BORDER_CONTROL;
 use crate::theme::DISPLAY;
 use crate::theme::FIGURES;
+use crate::theme::HOVER_BG_MIST_2;
 use crate::theme::INK_3;
-use crate::theme::MIST_2;
 use crate::theme::MoneyState;
 use crate::theme::OPENBUDGET;
+use crate::theme::SUN;
+use crate::theme::TEXT_INK;
+use crate::theme::TEXT_OVERSPENT_PEN;
 
 #[derive(Route, Clone, Debug, PartialEq)]
 pub struct Plan {
@@ -356,12 +359,9 @@ fn banner_action(label: impl Into<String>, on_press: impl Fn() + Send + Sync + '
 
 /// The line under Ready to assign: what the figure means for this month and
 /// what to do next.
-fn banner_explanation(month: &BudgetMonth, current: Option<i32>) -> String {
+fn banner_explanation(month: &BudgetMonth, current: Option<i32>, needed: i64) -> String {
 	let ready = month.summary.ready_to_assign_minor;
 	let currency = &month.currency_code;
-	let needed = plan_table::rows(month)
-		.map(|row| row.goal_underfunded_minor.max(0))
-		.fold(0_i64, i64::saturating_add);
 	match ready.cmp(&0) {
 		std::cmp::Ordering::Less => {
 			format!(
@@ -400,16 +400,17 @@ fn banner(
 	current: Option<i32>,
 	money: &Money,
 	selection: &Selection,
+	can_fill: bool,
 ) -> Element {
 	let ready = month.summary.ready_to_assign_minor;
 	let currency = &month.currency_code;
 	let needed = plan_table::rows(month)
 		.map(|row| row.goal_underfunded_minor.max(0))
 		.fold(0_i64, i64::saturating_add);
-	let explanation = banner_explanation(month, current);
+	let explanation = banner_explanation(month, current, needed);
 	let action = if money.blocked() {
 		None
-	} else if ready > 0 && !plan_money::fill_plan(month).is_empty() {
+	} else if can_fill {
 		let fill = selection.clone();
 		let opener = FocusRequest::new();
 		Some(
@@ -645,7 +646,7 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 	}
 	// Jot added or took back a transaction: the month is read again in
 	// place, without the pencil.
-	let revision = session.jot.revision();
+	let revision = session.jot().revision();
 	let seen = remember_keyed(&scope, || revision);
 	if seen.get_untracked() != revision {
 		seen.set(revision);
@@ -689,7 +690,7 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 		};
 		Pressable(label)
 			.class("size-[44px] shrink-0 items-center justify-center rounded-md")
-			.class(tone_class("hover:bg", MIST_2))
+			.class(HOVER_BG_MIST_2)
 			.child(icon.draw("size-4", INK_3).test_id("plan-button-icon"))
 			.unavailable(reason)
 			.on_press(move || {
@@ -818,7 +819,7 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 								.child(
 									View()
 										.class("rounded-[0.6875rem] border px-3 py-1")
-										.class(tone_class("border", CONTROL))
+										.class(BORDER_CONTROL)
 										.child(
 											Text("This month")
 												.class("text-[0.8125rem] font-semibold"),
@@ -844,13 +845,15 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 		if !money.blocked()
 			&& let Some(change) =
 				session
-					.jot
+					.jot()
 					.take_request(session.generation(), &month.entity_id, month.month)
 		{
 			money.apply(change);
 		}
 		let marks = crate::components::jot::marks(&session, &month);
 		let month = money.display(month);
+		let can_fill = month.summary.ready_to_assign_minor > 0
+			&& !plan_money::fill_plan(&month).is_empty();
 		#[cfg(all(target_arch = "wasm32", feature = "web", not(feature = "extension")))]
 		crate::components::plan_drag::configure(&month, &money);
 		action_sheet = match route.sheet.as_deref() {
@@ -897,7 +900,10 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 			);
 		} else {
 			content = content
-				.child(banner(&month, this_month, &money, &selection).test_id("plan-banner"))
+				.child(
+					banner(&month, this_month, &money, &selection, can_fill)
+						.test_id("plan-banner"),
+				)
 				.children(plan_coach::first_payday(&month, &selection))
 				.children((month.summary.uncategorized_minor < 0).then(|| {
 					// Something to sort, so it wears the sun wash of things to
@@ -926,7 +932,7 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 						.child(
 							Text(format!("{figure} spent without a category"))
 								.class("text-sm font-semibold")
-								.class(tone_class("text", crate::theme::INK)),
+								.class(TEXT_INK),
 						)
 						.child(
 							Text("Sort it →")
@@ -963,12 +969,12 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 							.child(
 								Text(summary)
 									.class("text-sm font-semibold")
-									.class(tone_class("text", crate::theme::INK)),
+									.class(TEXT_INK),
 							)
 							.child(
 								Text("Cover →")
 									.class("text-sm font-semibold")
-									.class(tone_class("text", crate::theme::OVERSPENT_PEN)),
+									.class(TEXT_OVERSPENT_PEN),
 							)
 							.on_press(move || select.cover(&id, &name)),
 					)
@@ -1037,7 +1043,7 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 		}
 		content = content.children(structure.notice());
 		content = content.child(money.toast());
-		money_controls = Some((money, !plan_money::fill_plan(&month).is_empty()));
+		money_controls = Some((money, can_fill));
 	} else {
 		let status = state.output.get();
 		if busy || status.is_empty() {
@@ -1127,7 +1133,7 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 	View()
 		.class(crate::theme::BODY)
 		.class("relative h-full min-h-0 w-full")
-		.class(tone_class("bg", crate::theme::PAPER))
+		.class(BG_PAPER)
 		.on_key(move |key| {
 			use leptoskit::native::EventOutcome;
 			if web_text_input_focused() {
@@ -1225,7 +1231,7 @@ mod tests {
 	use leptoskit_testing::WidgetTester;
 	use openbudget_serverpod_client::Client;
 	use openbudget_serverpod_client::Environment;
-	use leptoskit::reactive::owner::Owner;
+	use leptoskit::reactive::Owner;
 
 	use super::*;
 	use crate::routes::More;
@@ -2330,11 +2336,11 @@ mod tests {
 	#[test]
 	fn an_empty_budget_is_not_told_its_targets_are_funded() {
 		assert_eq!(
-			super::banner_explanation(&month_with_ready(0), Some(202612)),
+			super::banner_explanation(&month_with_ready(0), Some(202612), 0),
 			"Nothing has come in yet. Record your pay to give it jobs."
 		);
 		assert_eq!(
-			super::banner_explanation(&month_with_ready(5_000), Some(202612)),
+			super::banner_explanation(&month_with_ready(5_000), Some(202612), 0),
 			"Ready to assign. Give every pound a job."
 		);
 	}
