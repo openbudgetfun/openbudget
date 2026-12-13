@@ -12,6 +12,7 @@ from psycopg import sql
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
+EVIDENCE = ROOT / "migrations/20261213T133420_kept_files"
 BOOK = "20000000-0000-4000-8000-000000000001"
 CASH = "40000000-0000-4000-8000-000000000001"
 FOOD = "80000000-0000-4000-8000-000000000001"
@@ -40,7 +41,7 @@ def setup(db, migrated=False):
         for line in (ROOT / "migrations/registry.txt").read_text().splitlines():
             if line and not line.startswith("#"):
                 db.execute((ROOT / "migrations" / line / "migration.sql").read_text())
-    for name in ("inventory", "projection", "fixture_tables"):
+    for name in ("inventory", "projection", "history", "fixture_tables"):
         db.execute(script(name))
 
 
@@ -101,11 +102,34 @@ def restore_copy(db):
                     CROSS JOIN LATERAL jsonb_populate_record(NULL::recovery_copy.{0},s.data) r
                     WHERE s.kind=%s""").format(sql.Identifier(kind)), [kind])
     db.execute(script("fixture_constraints"))
+    db.execute("INSERT INTO retained_objects TABLE source_files; SELECT pg_temp.restore_spelling()")
+
+
+def history_id(number):
+    return f"ee000000-0000-4000-8000-{number:012}"
+
+
+def original(number):
+    """Produce two distinct, single-page synthetic PDFs without storing binaries in Git."""
+    data = bytearray(f"%PDF-1.4\n% synthetic {number}\n".encode())
+    offsets = []
+    for n, body in enumerate(["/Type /Catalog /Pages 2 0 R", "/Type /Pages /Kids [3 0 R] /Count 1",
+                              "/Type /Page /Parent 2 0 R /Resources << >> /MediaBox [0 0 300 400]"], 1):
+        offsets.append(len(data))
+        data.extend(f"{n} 0 obj\n<< {body} >>\nendobj\n".encode())
+    start = len(data)
+    data.extend(b"xref\n0 4\n0000000000 65535 f \n")
+    for offset in offsets:
+        data.extend(f"{offset:010} 00000 n \n".encode())
+    data.extend(f"trailer\n<< /Size 4 /Root 1 0 R >>\nstartxref\n{start}\n%%EOF\n".encode())
+    return bytes(data)
 
 
 def audit_source(port, directory):
     with database(port) as (db, _):
         setup(db)
+        db.execute((EVIDENCE / "down.sql").read_text())
+        db.execute((EVIDENCE / "migration.sql").read_text())
         # Independent fingerprints from 707c4b5, migration 20261213102931669-project-drafts,
         # definition_project.json. Sort the entire table list and converted
         # (table, column, isNullable, PostgreSQL type) tuples, using UTF-8.
@@ -114,7 +138,10 @@ def audit_source(port, directory):
             "7cb07ce02367edd2259ce4c31b2bf86c794c99419a8ca27baf09f06e607d4d7b")
         fields = sorted(db.execute("SELECT kind,field,optional,datatype FROM field_spec"))
         assert hashlib.sha256(json.dumps(fields, separators=(",", ":")).encode()).hexdigest() == (
-            "846af600e8879705d2214eea429410f3b166532287c21dbadf3b1f74d794b6de")
+            "386359eb3763f51e990cd724c49077308b80e089d74f7572dc022ec848ba0d16")
+        for number in (10, 11):
+            db.execute("INSERT INTO retained_objects VALUES (%s,%s)",
+                       [f"receipts/{BOOK}/{history_id(number)}", original(number)])
         db.execute(script("synthetic"))
         db.execute(script("fixture_constraints"))
         # Compare the actual enforced keys, including delete actions and
@@ -131,21 +158,28 @@ def audit_source(port, directory):
             FROM pg_constraint k JOIN pg_class c ON k.conrelid=c.oid
             WHERE c.relnamespace='recovery_copy'::regnamespace AND k.contype='u'"""))
         assert hashlib.sha256(json.dumps([refs, unique], separators=(",", ":")).encode()).hexdigest() == (
-            "ec1aa6decfe3dd4665ff090d676b2cc25e4abc9b8c1bacf9b179642f9a588e4a")
+            "5d57a7545bb938fefa4a3e55e96ef4965579ec44084122fbaf05e02be0ddf1d1")
         for change, undo, reason in [
             ("ALTER TABLE recovery_copy.payee RENAME TO lost", "ALTER TABLE recovery_copy.lost RENAME TO payee",
              "source table inventory"),
             ("ALTER TABLE recovery_copy.account ADD COLUMN unknown text",
              "ALTER TABLE recovery_copy.account DROP COLUMN unknown", "source column inventory"),
-            ("INSERT INTO recovery_copy.receipt_attachment VALUES (gen_random_uuid())",
-             "DELETE FROM recovery_copy.receipt_attachment", "blocked table receipt_attachment"),
         ]:
             db.execute(change)
             expect_failure(db, script("extract"), reason)
             db.execute(undo)
+        denied = db.execute("SELECT kind FROM inventory WHERE target IS NULL").fetchall()
+        assert len(denied) == 22
+        for (kind,) in denied:
+            table = sql.Identifier("recovery_copy", kind)
+            db.execute(sql.SQL("INSERT INTO {} VALUES (gen_random_uuid())").format(table))
+            expect_failure(db, script("extract"), "blocked table " + kind)
+            db.execute(sql.SQL("DELETE FROM {}").format(table))
         db.execute(script("extract"))
         return save(db, directory, {
             "source_rows": "SELECT * FROM source_rows ORDER BY kind,data->>'id'",
+            "source_files": "SELECT * FROM source_files ORDER BY path",
+            "source_json": "SELECT * FROM source_json ORDER BY kind,id,field",
             "source_manifest": "SELECT * FROM source_manifest ORDER BY kind",
             "identity_map": "SELECT * FROM identity_map ORDER BY legacy",
         })
@@ -162,12 +196,47 @@ def check_failures(db):
     sealed = copy_out(db, "TABLE source_manifest")
     # Some fixtures are bad *before* extraction. Supply a matching manifest
     # for those, so they must fail semantic checks independently of hashing.
+    originals = {name: copy_out(db, "TABLE " + name) for name in ("source_files", "source_json")}
     for change, reason, reseal in [
+        ("""UPDATE source_rows SET data=data||'{"valueMinor":1}' WHERE kind='account_valuation'""", "latest balance mismatch", True),
+        ("""UPDATE source_rows SET data=data||'{"source":"wallet"}' WHERE kind='account_valuation'""", "valuation source", True),
+        ("""UPDATE source_rows SET data=data||'{"reportingCurrencyCode":"XXX"}' WHERE kind='user_settings'""", "unmapped Kit records", True),
+        ("""UPDATE source_rows SET data=data||'{"actorId":"00000000-0000-4000-8000-000000000002"}'
+            WHERE kind='audit_event'""", "cross-book audit", True),
+        ("DELETE FROM source_files", "digest mismatch", False),
+        ("DELETE FROM source_files", "invalid original", True),
+        ("INSERT INTO source_files VALUES ('unclaimed','bytes')", "invalid original", True),
+        ("UPDATE source_files SET content=content||'x'::bytea", "invalid original", True),
+        ("UPDATE source_json SET raw=raw||' '", "digest mismatch", False),
+        ("DELETE FROM source_json", "missing JSON original", True),
+        ("""UPDATE source_rows SET data=data||'{"paidMinor":0}' WHERE kind='invoice'""", "invoice totals", True),
+        ("""UPDATE source_rows SET data=data||'{"grossMinor":3}' WHERE kind='invoice_line'""", "invoice totals", True),
+        ("""UPDATE source_rows SET data=data||'{"transactionId":"50000000-0000-4000-8000-000000000003"}'
+            WHERE kind='invoice_payment'""", "payment mismatch", True),
+        ("""UPDATE source_rows SET data=data||'{"publicToken":"fixture"}' WHERE kind='invoice'""", "issuance", True),
+        ("""UPDATE source_rows SET data=data||'{"remindersEnabled":true}' WHERE kind='invoice_profile'""", "delivery policy", True),
+        ("""UPDATE source_rows SET data=data||'{"remindByEmail":true}' WHERE kind='notice'""", "unsupported profile", True),
+        ("""UPDATE source_rows SET data=data||'{"expiresAt":"2025-01-01T00:00:00Z"}'
+            WHERE kind='receipt_attachment'""", "invalid original", True),
+        ("""UPDATE source_rows SET data=data||'{"mimeType":"image/jpeg"}'
+            WHERE kind='receipt_attachment'""", "invalid original", True),
+        ("""UPDATE source_rows SET data=data||'{"entityId":"20000000-0000-4000-8000-000000000002"}'
+            WHERE kind='audit_event'""", "cross-book audit", True),
+        ("""UPDATE source_rows SET data=data||'{"entityId":"20000000-0000-4000-8000-000000000002"}'
+            WHERE kind='document_link'""", "cross-book history", True),
+        ("""UPDATE source_rows SET data=data||'{"entityId":"20000000-0000-4000-8000-000000000002"}'
+            WHERE kind='contact'""", "cross-book history", True),
+        ("""UPDATE source_rows SET data=data||'{"status":"applying"}' WHERE kind='data_import'""", "unresolved import", True),
+        ("""UPDATE source_rows SET data=data||'{"targetId":"20000000-0000-4000-8000-000000000002"}'
+            WHERE kind='data_import_link'""", "invalid provenance", True),
+        ("""UPDATE source_rows SET data=data||'{"status":"pending"}' WHERE kind='agent_proposal'""", "invalid private proposal", True),
+        ("""UPDATE source_rows SET data=data||'{"userId":"00000000-0000-4000-8000-000000000002"}'
+            WHERE kind='agent_proposal'""", "invalid private proposal", True),
         ("DELETE FROM source_manifest WHERE kind='invoice'", "digest mismatch", False),
         ("DELETE FROM source_rows WHERE kind='payee'", "digest mismatch", False),
         ("""UPDATE source_rows SET data=data||'{"name":"Different"}' WHERE kind='payee'""", "digest mismatch", False),
         ("INSERT INTO source_rows VALUES ('unmapped', '{}')", "unsupported table", False),
-        ("""UPDATE source_rows SET data=data||'{"balanceMinor":21}' WHERE kind='account'""", "register does not reconcile", True),
+        ("""UPDATE source_rows SET data=data||'{"balanceMinor":21}' WHERE kind='account' AND data->>'balanceSource'='transactions'""", "register does not reconcile", True),
         ("""UPDATE source_rows SET data=data||'{"allocatedMinor":9007199254740992}' WHERE kind='budget_template_line'""", "unsafe minor units", True),
         ("""UPDATE source_rows SET data=data||'{"entityId":"20000000-0000-4000-8000-000000000002"}' WHERE kind='budget_template'""", "cross-book template", True),
         ("""UPDATE source_rows SET data=data||'{"targetMinor":14999}' WHERE kind='life_goal'""", "invalid goal", True),
@@ -185,8 +254,10 @@ def check_failures(db):
         if reseal:
             db.execute("TRUNCATE source_manifest; INSERT INTO source_manifest TABLE received_manifest")
         expect_failure(db, script("forward"), reason)
-        assert db.execute("SELECT (SELECT count(*) FROM books)+(SELECT count(*) FROM entries)+(SELECT count(*) FROM memberships)").fetchone() == (0,)
-        db.execute("TRUNCATE source_rows,source_manifest")
+        assert db.execute("SELECT (SELECT count(*) FROM books)+(SELECT count(*) FROM entries)+(SELECT count(*) FROM memberships)+(SELECT count(*) FROM book_files)").fetchone() == (0,)
+        db.execute("TRUNCATE source_rows,source_manifest,source_json,source_files")
+        for name, contents in originals.items():
+            copy_in(db, name, contents)
         copy_in(db, "source_rows", original)
         copy_in(db, "source_manifest", sealed)
 
@@ -211,6 +282,9 @@ def restore(db, directory, receipt):
     db.execute(script("check"))
     expect_failure(db, script("forward"), "target is not empty")
     db.execute(script("check"))
+    expect_failure(db, "UPDATE entries SET payload='{}' WHERE kind='audit'", "append-only")
+    expect_failure(db, "DELETE FROM entries WHERE kind='audit'", "append-only")
+    expect_failure(db, (EVIDENCE / "down.sql").read_text(), "preserve evidence")
     print("Verified complete inventory, archive restore, row equality and refusal cases")
 
 
@@ -234,11 +308,12 @@ def verified_candidate(db, port):
     """A second independent import must reconstruct the proposed end state."""
     with database(port) as (check, _):
         setup(check)
-        copy_in(check, "identity_map", copy_out(db, "TABLE identity_map"))
+        for table in ("identity_map", "source_files", "source_json"):
+            copy_in(check, table, copy_out(db, "TABLE " + table))
         copy_in(check, "source_rows", copy_out(db, "TABLE candidate"))
         provision(check)
         restore_copy(check)
-        check.execute("TRUNCATE source_rows")
+        check.execute("TRUNCATE source_rows,source_files,source_json")
         check.execute(script("extract"))
         check.execute(script("forward"))
         return copy_out(check, "TABLE reconstructed")
@@ -248,6 +323,11 @@ def freeze(db, directory):
     db.execute("""UPDATE entries SET payload=(payload::jsonb||'{"yes":false}')::text WHERE kind='preference'""")
     expect_failure(db, script("plan_replay"), "inconsistent derived fields")
     db.execute("""UPDATE entries SET payload=(payload::jsonb||'{"yes":true}')::text WHERE kind='preference'""")
+    db.execute("""UPDATE personal_records SET payload=(payload::jsonb||'{"privateGuide":false}')::text
+                  WHERE kind='settings' AND payload::jsonb->>'privateGuide'='true'""")
+    expect_failure(db, script("plan_replay"), "unsupported changes")
+    db.execute("""UPDATE personal_records SET payload=(payload::jsonb||'{"privateGuide":true}')::text
+                  WHERE kind='settings' AND account_id::text LIKE '%2'""")
     db.execute("UPDATE memberships SET role='admin'")
     expect_failure(db, script("plan_replay"), "unsupported changes")
     db.execute("UPDATE memberships SET role='viewer'")
@@ -256,12 +336,21 @@ def freeze(db, directory):
     db.execute("""UPDATE entries SET payload=(payload::jsonb||'{"date":"2025-12-01"}')::text WHERE id=%s""", [tx])
     expect_failure(db, script("plan_replay"), "locked, posted")
     db.execute("UPDATE entries SET payload=%s WHERE id=%s", [original, tx])
+    file_id, content = db.execute("SELECT id,content FROM book_files LIMIT 1").fetchone()
+    db.execute("""UPDATE book_files SET content='changed',digest=encode(sha256('changed'::bytea),'hex')
+                  WHERE id=%s""", [file_id])
+    expect_failure(db, script("plan_replay"), "invalid original")
+    db.execute("""UPDATE book_files SET content=%s,digest=encode(sha256(%s),'hex')
+                  WHERE id=%s""", [content, content, file_id])
     db.execute(script("plan_replay"))
     changes = dict(db.execute("""SELECT kind,count(*) FROM changes GROUP BY kind""").fetchall())
-    assert changes["transaction"] == changes["account"] == changes["category"] == changes["monthly_allocation"] == 1
+    assert changes["transaction"] == changes["category"] == changes["monthly_allocation"] == 1
     assert changes["transaction_line"] in (1, 2)
+    assert changes["account"] == changes["transaction_line"]
     if changes["transaction_line"] == 2:
-        assert changes["project_draft"] == 1
+        assert changes["account_valuation"] == changes["user_settings"] == 1
+        assert changes["project_draft"] == changes["ledger_period_lock"] == changes["audit_event"] == 1
+        assert changes["document_link"] == changes["receipt_attachment"] == 1
     print("Net record changes", changes)
     return save(db, directory, {"archive": "SELECT * FROM frozen_kit ORDER BY relation,id"})
 
@@ -276,7 +365,7 @@ def replay(port, directory, receipt, frozen, release):
         restore_copy(db)
         db.execute("CREATE TEMP TABLE archive(relation text,id uuid,record jsonb,PRIMARY KEY(relation,id))")
         load(db, directory, frozen)
-        for table in ("books", "entries", "memberships"):
+        for table in ("books", "entries", "memberships", "book_files", "personal_records"):
             db.execute(sql.SQL("""INSERT INTO {0} SELECT r.* FROM archive a CROSS JOIN LATERAL
                        jsonb_populate_record(NULL::{0},a.record) r WHERE a.relation=%s""").format(sql.Identifier(table)), [table])
         db.execute(script("plan_replay"))
@@ -293,6 +382,12 @@ def replay(port, directory, receipt, frozen, release):
         expect_failure(db, script("apply_replay"), "restored copy diverged")
         db.execute("UPDATE recovery_copy.account SET name='Cash' WHERE id=%s", [CASH])
 
+        db.execute("UPDATE retained_objects SET content=content||'x'::bytea")
+        expect_failure(db, script("apply_replay"), "restored originals diverged")
+        db.execute("TRUNCATE retained_objects; INSERT INTO retained_objects TABLE source_files")
+        db.execute("UPDATE recovery_copy.notice SET steps=steps::jsonb::json")
+        expect_failure(db, script("apply_replay"), "restored originals diverged")
+        db.execute("SELECT pg_temp.restore_spelling()")
         # A late write failure rolls back *all* changes, including deletes.
         db.execute("""ALTER TABLE recovery_copy.monthly_allocation ADD CONSTRAINT refuse
                       CHECK ("allocatedMinor" <> 6000)""")
@@ -305,19 +400,22 @@ def replay(port, directory, receipt, frozen, release):
         assert db.execute("SELECT count(*) FROM recovery_copy.category WHERE id=%s", [UNUSED]).fetchone() == (1,)
         db.execute("ALTER TABLE recovery_copy.monthly_allocation DROP CONSTRAINT refuse")
         db.execute(script("apply_replay"))
-        assert db.execute('SELECT sum("balanceMinor") FROM recovery_copy.account').fetchone() == (11445,)
+        assert db.execute('SELECT sum("balanceMinor") FROM recovery_copy.account WHERE "onBudget"').fetchone() == (11445,)
         assert db.execute('SELECT "allocatedMinor" FROM recovery_copy.monthly_allocation').fetchone() == (6000,)
         assert db.execute("SELECT count(*) FROM recovery_copy.category WHERE id=%s", [UNUSED]).fetchone() == (0,)
         assert db.execute('SELECT count(*) FROM recovery_copy."transaction"').fetchone() == (4,)
         expect_failure(db, script("apply_replay"), "restored copy diverged")
         print("Verified cold logical restore, independent second conversion and guarded reverse replay")
         if release:
+            assert db.execute("""SELECT "actorId" FROM recovery_copy.audit_event
+                            WHERE action='lockSet'""").fetchone() == (uuid.UUID("00000000-0000-4000-8000-000000000001"),)
+            assert db.execute("SELECT count(*) FROM recovery_copy.document_link").fetchone() == (2,)
             from release_check import application, verify_replayed
-            db.execute("TRUNCATE source_rows,source_manifest")
+            db.execute("TRUNCATE source_rows,source_manifest,source_files,source_json")
             db.execute(script("extract"))
             with database(port) as (check, url), application(url) as client:
                 setup(check, migrated=True)
-                for table in ("identity_map", "source_rows", "source_manifest"):
+                for table in ("identity_map", "source_rows", "source_manifest", "source_files", "source_json"):
                     copy_in(check, table, copy_out(db, "TABLE " + table))
                 provision(check)
                 check.execute(script("forward"))
@@ -334,7 +432,7 @@ def run(port, release=False):
                 with application(url) as client:
                     setup(db, migrated=True)
                     restore(db, directory, receipt)
-                    exercise(client)
+                    exercise(client, db)
             else:
                 setup(db)
                 restore(db, directory, receipt)

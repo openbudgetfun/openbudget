@@ -105,6 +105,17 @@ impl Book {
 			));
 		}
 		records.sort_unstable();
+		// Values are snapshots, unlike additive register movements.
+		let mut values = vec![];
+		for v in self.list("valuation") {
+			values.push((
+				date(&v["valuationDate"])?,
+				id(&v["accountId"])?,
+				amount(&v["valueMinor"])?,
+			));
+		}
+		values.sort_unstable();
+		let mut valuations = values.into_iter().peekable();
 		let mut stream = records.into_iter().peekable();
 		let mut balances = BTreeMap::new();
 		let mut points = vec![];
@@ -129,6 +140,10 @@ impl Book {
 			while stream.peek().is_some_and(|(d, _, _)| *d <= at) {
 				let (_, key, n) = stream.next().ok_or(INTERNAL)?;
 				*balances.entry(key).or_insert(0i128) += n as i128;
+			}
+			while valuations.peek().is_some_and(|(d, _, _)| *d <= at) {
+				let (_, key, n) = valuations.next().ok_or(INTERNAL)?;
+				balances.insert(key, n as i128);
 			}
 			let (mut assets, mut debts) = (0i128, 0i128);
 			let mut accounts = vec![];

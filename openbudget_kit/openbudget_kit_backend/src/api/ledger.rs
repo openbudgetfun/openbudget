@@ -128,10 +128,7 @@ impl Book {
 		let value = json!({"date":t["date"],"status":"posted","source":"transaction","sourceTransactionId":t["id"],"sourceRevision":t["revision"],"reference":"","narration":t["description"],"baseTotalMinor":total,"lines":lines,"postedAt":now(),"postedBy":self.user});
 		let saved = self.put("journal", value)?;
 		let saved = self.number_lines(saved)?;
-		self.put(
-			"audit",
-			json!({"action":"bankJournal","userId":self.user,"recordId":saved["id"]}),
-		)?;
+		self.record_event("journalPosted","journal",&saved["id"],json!({"source":"transaction","sourceTransactionId":saved["sourceTransactionId"],"revision":saved["sourceRevision"]}))?;
 		Ok(saved)
 	}
 
@@ -248,7 +245,7 @@ impl Book {
 			"listBankTransactions" => return self.bank_page(a),
 			"getLockDate" => return Ok(self.list("lock").next().cloned().unwrap_or_default()),
 			"trialBalance" => return self.trial(a),
-			"listAuditEvents" => return Ok(self.list("audit").cloned().collect()),
+			"listAuditEvents" => return self.audit_history(a),
 			_ => {
 				if !matches!(self.role.as_str(), "owner" | "admin" | "accountant") {
 					return Err(DENIED);
@@ -281,6 +278,12 @@ impl Book {
 			for acc in accounts {
 				self.link(acc)?;
 			}
+			self.record_event(
+				"ledgerEnabled",
+				"entity",
+				&json!(self.key),
+				json!({"mode":"ledger"}),
+			)?;
 			return Ok(self.details.clone());
 		}
 		if self.details["accountingMode"] != "ledger" {
@@ -440,9 +443,24 @@ impl Book {
 			}
 			_ => return Err(UNSUPPORTED),
 		};
-		self.put(
-			"audit",
-			json!({"action":m,"userId":self.user,"recordId":result["id"]}),
+		let (action, subject) = match m {
+			"createAccount" => ("ledgerAccountCreated", "ledgerAccount"),
+			"archiveAccount" => ("ledgerAccountArchived", "ledgerAccount"),
+			"postJournal" | "postReviewedJournal" => ("journalPosted", "journal"),
+			"reverseJournal" => ("journalReversed", "journal"),
+			"setLockDate" => ("lockSet", "periodLock"),
+			_ => (m, "journal"),
+		};
+		let target = if result["id"].is_null() {
+			key
+		} else {
+			&result["id"]
+		};
+		self.record_event(
+			action,
+			subject,
+			target,
+			json!({"operation":m,"lockDate":result["lockDate"],"baseTotalMinor":result["baseTotalMinor"]}),
 		)?;
 		Ok(result)
 	}

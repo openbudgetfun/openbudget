@@ -4,14 +4,14 @@
 BEGIN;
 SET LOCAL TIME ZONE 'UTC';
 SET LOCAL datestyle='ISO, YMD';
-LOCK TABLE books, entries, memberships, personal_records IN ACCESS EXCLUSIVE MODE;
+LOCK TABLE books, entries, memberships, personal_records, book_files, file_grants IN ACCESS EXCLUSIVE MODE;
 LOCK TABLE auth.accounts, auth.emails IN SHARE MODE;
 
 DO $$
 BEGIN
  IF current_database() !~ '^synthetic_cutover_[0-9a-f]{32}$' OR current_user<>'synthetic'
  THEN RAISE EXCEPTION 'use a new synthetic database'; END IF;
- IF EXISTS (SELECT 1 FROM books UNION ALL SELECT 1 FROM entries UNION ALL SELECT 1 FROM memberships)
+ IF EXISTS (SELECT 1 FROM books UNION ALL SELECT 1 FROM entries UNION ALL SELECT 1 FROM memberships UNION ALL SELECT 1 FROM book_files UNION ALL SELECT 1 FROM personal_records UNION ALL SELECT 1 FROM file_grants)
  THEN RAISE EXCEPTION 'target is not empty'; END IF;
  PERFORM pg_temp.verify_manifest();
  IF NOT EXISTS (SELECT FROM pg_temp.source_rows WHERE kind='entity')
@@ -26,7 +26,7 @@ BEGIN
  IF EXISTS (SELECT FROM pg_temp.source_rows WHERE data IS DISTINCT FROM pg_temp.canonical(kind,data))
  THEN RAISE EXCEPTION 'noncanonical source row'; END IF;
  IF EXISTS (SELECT FROM pg_temp.source_rows s CROSS JOIN LATERAL
-   (VALUES(data->>'userId'),(data->>'ownerId'),(data->>'postedBy'),(data->>'setBy'),(data->>'invitedById')) actor(ref)
+   (VALUES(data->>'userId'),(data->>'ownerId'),(data->>'postedBy'),(data->>'setBy'),(data->>'invitedById'),(data->>'actorId')) actor(ref)
    WHERE ref IS NOT NULL AND NOT EXISTS (SELECT FROM pg_temp.identity_map WHERE legacy=ref::uuid))
  THEN RAISE EXCEPTION 'unmapped identity'; END IF;
  IF EXISTS (SELECT FROM pg_temp.source_rows s WHERE
@@ -62,7 +62,8 @@ BEGIN
     AND (a.locked_until IS NULL OR a.locked_until<=now())))
  THEN RAISE EXCEPTION 'mapping lacks verified active account'; END IF;
  IF EXISTS (SELECT 1 FROM pg_temp.source_rows WHERE kind='account' AND (
- data->>'balanceSource' IS DISTINCT FROM 'transactions' OR data->>'institutionId' IS NOT NULL OR data->>'plaidConnectionId' IS NOT NULL OR data->>'plaidAccountId' IS NOT NULL))
+ data->>'balanceSource' NOT IN ('transactions','valuations') OR (data->>'balanceSource'='valuations'
+ AND ((data->>'onBudget')::boolean OR data->>'ledgerAccountId' IS NOT NULL OR data->>'reconciledThroughDate' IS NOT NULL)) OR data->>'institutionId' IS NOT NULL OR data->>'plaidConnectionId' IS NOT NULL OR data->>'plaidAccountId' IS NOT NULL))
  THEN RAISE EXCEPTION 'valuation or linked bank needs separate migration'; END IF;
 END $$;
 
@@ -81,6 +82,16 @@ INSERT INTO entries(id,book_id,kind,payload)
  SELECT (data->>'id')::uuid,(data->>'entityId')::uuid,
  (SELECT target FROM pg_temp.inventory WHERE kind=s.kind),
  (CASE kind
+ WHEN 'audit_event' THEN data||jsonb_build_object('actorId',(SELECT kit FROM identity_map WHERE legacy=(data->>'actorId')::uuid))
+ WHEN 'data_import' THEN data||jsonb_build_object('userId',(SELECT kit FROM identity_map WHERE legacy=(data->>'userId')::uuid))
+ WHEN 'agent_proposal' THEN data||jsonb_build_object('userId',(SELECT kit FROM identity_map WHERE legacy=(data->>'userId')::uuid))
+ WHEN 'invoice' THEN data||jsonb_build_object(
+ 'lines',coalesce((SELECT jsonb_agg(l.data ORDER BY (l.data->>'position')::bigint)
+  FROM source_rows l WHERE l.kind='invoice_line' AND l.data->>'invoiceId'=s.data->>'id'),'[]'),
+ 'payments',coalesce((SELECT jsonb_agg(l.data ORDER BY (l.data->>'paidOn')::date,l.data->>'id')
+  FROM source_rows l WHERE l.kind='invoice_payment' AND l.data->>'invoiceId'=s.data->>'id'),'[]'),
+ 'deliveries',coalesce((SELECT jsonb_agg(l.data ORDER BY (l.data->>'createdAt')::timestamptz,l.data->>'id')
+  FROM source_rows l WHERE l.kind='invoice_delivery' AND l.data->>'invoiceId'=s.data->>'id'),'[]'))
  WHEN 'agent_conversation' THEN data||jsonb_build_object(
  'userId',(SELECT kit FROM pg_temp.identity_map WHERE legacy=(data->>'userId')::uuid),
  'messages',coalesce((SELECT jsonb_agg(l.data ORDER BY (l.data->>'createdAt')::timestamptz,l.data->>'id')
@@ -105,7 +116,19 @@ INSERT INTO entries(id,book_id,kind,payload)
  'lines',(SELECT jsonb_agg(l.data ORDER BY (l.data->>'sortOrder')::int)
  FROM pg_temp.source_rows l WHERE l.kind='transaction_line' AND l.data->>'transactionId'=s.data->>'id'))
  ELSE data END)::text
- FROM pg_temp.source_rows s WHERE kind NOT IN ('entity','entity_member','agent_message','budget_template_line','journal_line','transaction_line','transfer');
+ FROM pg_temp.source_rows s WHERE kind NOT IN ('entity','entity_member','agent_message','budget_template_line','journal_line','transaction_line','transfer',
+ 'invoice_line','invoice_payment','invoice_delivery','user_settings','account_valuation');
+
+INSERT INTO personal_records(id,account_id,kind,payload)
+ SELECT (data->>'id')::uuid,i.kit,'settings',(data||jsonb_build_object('userId',i.kit))::text
+ FROM source_rows s JOIN identity_map i ON i.legacy=(data->>'userId')::uuid WHERE s.kind='user_settings';
+INSERT INTO entries(id,book_id,kind,payload)
+ SELECT (s.data->>'id')::uuid,a.book_id,'valuation',(s.data||jsonb_build_object('entityId',a.book_id))::text
+ FROM source_rows s JOIN entries a ON a.kind='account' AND a.id=(s.data->>'accountId')::uuid
+ WHERE s.kind='account_valuation';
+
+INSERT INTO book_files(id,book_id,digest,content)
+ SELECT id,book_id,encode(sha256(content),'hex'),content FROM receipt_paths JOIN source_files USING(path);
 
 CREATE TEMP VIEW staged AS SELECT id,book_id,kind,payload::jsonb v FROM entries;
 DO $$
@@ -121,7 +144,7 @@ BEGIN
  WHERE ref IS NOT NULL AND NOT EXISTS(SELECT 1 FROM staged p WHERE p.id=ref::uuid AND p.book_id=e.book_id AND p.kind=f.kind))
  THEN RAISE EXCEPTION 'missing or cross-book parent'; END IF;
  IF EXISTS (SELECT FROM staged e JOIN books b ON b.id=e.book_id
-   WHERE e.kind IN ('conversation','view','project') AND b.owner_id<>(e.v->>'userId')::uuid AND NOT EXISTS(
+   WHERE e.kind IN ('conversation','view','project','import','proposal') AND b.owner_id<>(e.v->>'userId')::uuid AND NOT EXISTS(
    SELECT FROM memberships m WHERE m.book_id=b.id AND m.account_id=(e.v->>'userId')::uuid))
  THEN RAISE EXCEPTION 'private record outside owner membership'; END IF;
  IF EXISTS (SELECT FROM staged e JOIN books b ON b.id=e.book_id WHERE e.kind='project'
@@ -178,7 +201,7 @@ BEGIN
    WHERE j.kind='journal' AND (l->>'currencyCode'<>b.details::jsonb->>'baseCurrencyCode'
     OR (l->>'fxRate')::numeric<>1 OR l->>'debitMinor'<>l->>'baseDebitMinor' OR l->>'creditMinor'<>l->>'baseCreditMinor'))
  THEN RAISE EXCEPTION 'FX reconciliation required'; END IF;
- IF EXISTS (SELECT 1 FROM staged a WHERE kind='account' AND
+ IF EXISTS (SELECT 1 FROM staged a WHERE kind='account' AND v->>'balanceSource'='transactions' AND
  (v->>'balanceMinor')::bigint IS DISTINCT FROM (SELECT coalesce(sum((t.v->>'amountMinor')::bigint),0)
  FROM staged t WHERE t.kind='transaction' AND t.v->>'accountId'=a.id::text))
  THEN RAISE EXCEPTION 'register does not reconcile'; END IF;

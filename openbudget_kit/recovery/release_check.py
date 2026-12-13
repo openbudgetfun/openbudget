@@ -15,8 +15,9 @@ from urllib.request import ProxyHandler, Request, build_opener
 
 from aiosmtpd.controller import Controller
 
-from rehearse import BOOK, CASH, FOOD, ROOT, UNUSED
+from rehearse import BOOK, CASH, FOOD, ROOT, UNUSED, history_id, original
 
+PAYEE = "f0000000-0000-4000-8000-000000000001"
 HOST = "127.0.0.1"
 CONVERSATION = "f0000000-0000-4000-8000-000000000010"
 VIEW = "f0000000-0000-4000-8000-000000000013"
@@ -87,13 +88,17 @@ class Client:
         if expect == 200:
             return json.loads(raw)
 
-    def login(self, index):
+    def enroll(self, index):
         address = f"10000000-0000-4000-8000-00000000000{index}@example.com"
         reset = self.post("emailIdp/startPasswordReset", {"email": address})
         proof = self.post("emailIdp/verifyPasswordResetCode", {
             "passwordResetRequestId": reset, "verificationCode": self.mailbox.codes.get(timeout=10)})
         password = secrets.token_urlsafe(28)
         self.post("emailIdp/finishPasswordReset", {"finishPasswordResetToken": proof, "newPassword": password})
+        return address, password
+
+    def login(self, index):
+        address, password = self.enroll(index)
         return self.post("emailIdp/login", {"email": address, "password": password})["token"]
 
 
@@ -139,10 +144,114 @@ def application(url):
         smtp.stop()
 
 
-def exercise(client):
+def historical_reads(client, owner, viewer, replayed=False):
+    post = client.post
+    scope = dict(entityId=BOOK)
+    journal = "f0000000-0000-4000-8000-000000000008"
+    invoice = dict(invoiceId=history_id(2))
+    inbox = dict(**scope, receiptId=history_id(10))
+    doc = dict(**scope, documentId=history_id(10))
+    actor = "10000000-0000-4000-8000-000000000001"
+    other = dict(entityId=BOOK[:-1] + "2")
+    bike = dict(accountId=history_id(21))
+    post("account/listValuations", bike, owner, 404)
+    values = post("account/listValuations", bike, viewer)
+    assert [v["valueMinor"] for v in values] == ([75000] if replayed else []) + [80000, 90000]
+    for when, expected in [("2026-01-31", 90000), ("2026-02-01", 80000),
+                           ("2026-03-31", 75000 if replayed else 80000)]:
+        assert post("report/netWorth", dict(**other, asOf=when), viewer)["netWorthMinor"] == expected
+    points = post("report/netWorthHistory", dict(**other, fromDate="2026-01-01",
+                  toDate="2026-03-31", granularity="month"), viewer)["points"]
+    assert [p["netWorthMinor"] for p in points] == [90000, 80000, 75000 if replayed else 80000]
+    assert post("settings/get", {}, owner)["reportingCurrencyCode"] == ("USD" if replayed else "GBP")
+    private = post("settings/get", {"userId": actor}, viewer)
+    assert private["reportingCurrencyCode"] == "EUR" and private["privateGuide"] is True
+    post("agent/chatComplete", dict(**scope, message="Private turn"), viewer, 501)
+    assert client.model.calls.empty()
+    events = post("ledger/listAuditEvents", scope, viewer)
+    assert [e["action"] for e in events] == (["lockSet"] if replayed else []) + ["journalPosted"]
+    assert all(e["actorId"] == actor for e in events)
+    assert events[-1]["payloadJson"] == '{ "reference": "Opening" }'
+    assert post("ledger/listAuditEvents", dict(**scope, before=events[-1]["createdAt"]), viewer) == []
+    assert post("invoice/list", scope, viewer)["totals"] == [
+        dict(currencyCode="GBP", outstandingMinor=9000, overdueMinor=9000, draftMinor=0)]
+    assert post("invoice/expectedIncome", scope, viewer)[0]["amountMinor"] == 9000
+    assert post("invoice/profile", scope, owner)["nextNumberPreview"] == "INV-0043"
+    assert post("invoice/contacts", scope, owner)[0]["name"] == "Fixture Bakery Ltd"
+    post("invoice/get", invoice, viewer, 403)
+    detail = post("invoice/get", invoice, owner)
+    assert detail["amountDueMinor"] == 9000 and detail["payments"][0]["amountMinor"] == 3000
+    assert detail["taxSummary"][0]["taxMinor"] == 2000 and detail["lines"][0]["grossMinor"] == 12000
+    assert detail["deliveries"][0]["kind"] == "markedSent" and "pdfPath" not in detail["invoice"]
+    assert post("dataImport/list", scope, owner)[0]["userId"] == actor
+    assert post("dataImport/get", dict(importId=history_id(8)), owner)["fileNames"] == ["cash.csv"]
+    post("dataImport/list", scope, viewer, 403)
+    assert post("notice/list", dict(**scope, includeClosed=True), owner)[0]["paidMinor"] == 500
+    assert post("imagine/list", scope, owner)[0]["leftOverMonthlyMinor"] == 45000
+    assert json.loads(post("tax/getProfile", scope, owner)["profileJson"])["jurisdiction"] == "GB"
+    assert post("agent/listProposals", dict(**scope, pendingOnly=False), owner)[0]["status"] == "dismissed"
+    assert post("agent/listProposals", dict(**scope, pendingOnly=False), viewer) == []
+    assert post("transactionRule/findMatchingEnvelope", dict(payeeId=PAYEE), owner) == FOOD
+    post("document/listLinks", doc, viewer, 403)
+    links = post("document/listLinks", doc, owner)
+    assert len(links) == (2 if replayed else 1) and any(l["amountMinor"] == 12345 for l in links if "amountMinor" in l)
+    item, = post("receipt/listInbox", scope, viewer)
+    assert item["linkCount"] == len(links) and item["title"] == ("Statement" if replayed else "Archive")
+    assert post("receipt/listForJournal", dict(**scope, journalId=journal), owner)[0]["id"] == history_id(11)
+    assert not set(item).intersection({"storagePath", "digest", "review"})
+    post("receipt/getDownload", inbox, viewer, 404)
+    post("receipt/getInboxDownload", dict(entityId=BOOK[:-1]+"2", receiptId=history_id(10)), viewer, 404)
+    for number, method in [(11, "getDownload"), (10, "getInboxDownload")]:
+        url = post("receipt/" + method, dict(**scope, receiptId=history_id(number)), viewer)
+        assert url.startswith(client.origin + "/private_files?") and history_id(number) not in url
+        with client.local.open(url, timeout=5) as response:
+            assert response.read() == original(number)
+            assert response.headers["Cache-Control"] == "private, no-store"
+            assert response.headers["Content-Type"] == "application/pdf"
+    print("Verified audit actors, invoices, imports, proposal privacy, document links and exact original bytes")
+    return url
+
+
+def historical_writes(client, db, owner, viewer):
+    url = historical_reads(client, owner, viewer)
+
+    def refused():
+        try:
+            client.local.open(url, timeout=5)
+        except HTTPError as error:
+            assert error.code == 404
+        else:
+            raise AssertionError("download grant remained usable")
+
+    db.execute("CREATE TEMP TABLE prior_members AS TABLE memberships; DELETE FROM memberships")
+    refused()
+    db.execute("INSERT INTO memberships TABLE prior_members")
+    db.execute("UPDATE file_grants SET expires_unix=0")
+    refused()
+    post = client.post
+    bike = dict(accountId=history_id(21))
+    value = dict(**bike, valuationDate="2026-03-01", valueMinor=75000, note="Estimate")
+    post("account/setValuation", value, owner, 404)
+    post("account/setValuation", dict(**bike, valuationDate="2026-01-01", valueMinor=1), viewer, 409)
+    post("transaction/create", dict(input=dict(**bike, date="2026-02-10", amountMinor=10)), viewer, 409)
+    assert post("account/setValuation", value, viewer)["valueMinor"] == 75000
+    assert post("account/get", bike, viewer)["balanceMinor"] == 75000
+    assert post("settings/setReportingCurrency", dict(currencyCode="USD"), owner)["reportingCurrencyCode"] == "USD"
+    doc = dict(entityId=BOOK, documentId=history_id(10))
+    post("document/rename", dict(**doc, title="Forbidden"), viewer, 403)
+    assert post("document/rename", dict(**doc, title="Statement"), owner)["title"] == "Statement"
+    link = post("document/link", dict(**doc, accountId=CASH), owner)
+    assert link["label"] == "Cash" and post("document/link", dict(**doc, accountId=CASH), owner) == link
+    post("ledger/setLockDate", dict(entityId=BOOK, lockDate="2026-01-05"), viewer, 403)
+    post("ledger/setLockDate", dict(entityId=BOOK, lockDate="2026-01-05"), owner)
+    assert post("ledger/listAuditEvents", dict(entityId=BOOK, limit=1), owner)[0]["action"] == "lockSet"
+
+
+def exercise(client, db):
     post = client.post
     owner, viewer = client.login(1), client.login(2)
     scope = dict(entityId=BOOK)
+    historical_writes(client, db, owner, viewer)
     month = dict(**scope, month=202601)
     for actor, role in [(owner, "owner"), (viewer, "viewer")]:
         books = post("entity/listSummaries", {}, actor)
@@ -198,8 +307,9 @@ def exercise(client):
     # Introduce an actual insert, edit, deletion and changed allocation after
     # migration. Surviving lines get new IDs on transaction revision.
     movement = dict(accountId=CASH, date="2026-01-12", amountMinor=-800,
-                    description="Fixture food", envelopeId=FOOD)
+                    description="Fixture food", payeeId=PAYEE)
     created = post("transaction/create", dict(input=movement), owner)["transaction"]
+    assert created["lines"][0]["envelopeId"] == FOOD
     movement.update(amountMinor=-900, lines=[
         dict(amountMinor=-375, envelopeId=FOOD), dict(amountMinor=-525, envelopeId=FOOD)])
     updated = post("transaction/update", dict(transactionId=created["id"], input=movement), owner)
@@ -215,6 +325,7 @@ def verify_replayed(client):
     post = client.post
     owner, viewer = client.login(1), client.login(2)
     scope = dict(entityId=BOOK)
+    historical_reads(client, owner, viewer, replayed=True)
     for actor in (owner, viewer):
         summary = post("budget/getMonth", dict(**scope, month=202601), actor)["summary"]
         assert (summary["readyToAssignMinor"], summary["availableMinor"]) == (6345, 5100)

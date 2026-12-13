@@ -3,6 +3,8 @@ mod recurring;
 static FISCAL: std::sync::LazyLock<V> = std::sync::LazyLock::new(|| {
 	serde_json::from_str(include_str!("fiscal.json")).expect("fiscal defaults")
 });
+mod business;
+mod evidence;
 mod forecast;
 mod goals;
 mod projects;
@@ -124,7 +126,7 @@ pub async fn router() -> std::result::Result<Router, Box<dyn std::error::Error>>
 	db.migrate_startup(
 		openbudget_kit_db::MIGRATIONS,
 		Some(include_str!(
-			"../../../migrations/20261213T111120_openbudget/schema.json"
+			"../../../migrations/20261213T133420_kept_files/schema.json"
 		)),
 	)
 	.await?;
@@ -153,6 +155,13 @@ pub async fn router() -> std::result::Result<Router, Box<dyn std::error::Error>>
 		"member",
 		"recurringTransaction",
 		"project",
+		"settings",
+		"receipt",
+		"document",
+		"invoice",
+		"tax",
+		"transactionRule",
+		"imagine",
 		"wallet",
 		"notice",
 		"purchase",
@@ -173,7 +182,8 @@ pub async fn router() -> std::result::Result<Router, Box<dyn std::error::Error>>
 		);
 	}
 	Ok(api
-		.with_state(store)
+		.with_state(store.clone())
+		.merge(evidence::downloads(store))
 		.merge(identity::routes(auth.clone()))
 		.merge(auth.router())
 		.layer(auth.layer())
@@ -198,6 +208,23 @@ impl Store {
 		Ok(result)
 	}
 	async fn command(&self, tx: &Tx, user: Uuid, s: &str, m: &str, a: &V) -> Result<V> {
+		if s == "settings" {
+			return business::settings(tx, user, m, a).await;
+		}
+		if s == "agent" && m == "chatComplete" {
+			let personal = rows(
+				tx,
+				"SELECT payload FROM personal_records WHERE account_id=$1 AND kind='settings' FOR SHARE",
+				vec![Sql::Uuid(user)],
+			)
+			.await?;
+			for row in personal {
+				// The private relay is unavailable. Never forward a private turn.
+				if decode(&row[0])?["privateGuide"] != false {
+					return Err(UNSUPPORTED);
+				}
+			}
+		}
 		if s == "privateAi" {
 			// This deployment has no attested relay. Never downgrade a private request to chat.
 			return if m == "status" {
@@ -299,6 +326,9 @@ impl Store {
 			id(k)?
 		} else {
 			let child = [
+				"valuationId",
+				"invoiceId",
+				"ruleId",
 				"templateId",
 				"noticeId",
 				"recurringTransactionId",
@@ -373,6 +403,18 @@ impl Store {
 		let details = book.details.clone();
 		let reply = match s {
 			"project" if m == "forecast" => book.project_endpoint(a)?,
+			"receipt" => book.receipts(tx, m, a).await?,
+			"document" => book.documents(m, a)?,
+			"invoice" => book.invoices(m, a)?,
+			"transactionRule" => book.rule(m, a)?,
+			"tax" if m == "getProfile" => {
+				book.list("taxProfile").next().cloned().unwrap_or_default()
+			}
+			"imagine" if m == "list" => {
+				let mut views = book.list("scenario").collect::<Vec<_>>();
+				views.sort_by_key(|v| std::cmp::Reverse(v["updatedAt"].as_str()));
+				json!(views)
+			}
 			"member" => book.members(tx, m, a).await?,
 			"agent" | "agentView" => book.agent(s, m, a).await?,
 			"goal" => book.goals(m, a)?,
@@ -393,6 +435,13 @@ impl Store {
 		for (key, (kind, t)) in &prev {
 			if kind == "transaction" && prev.get(key) != book.records.get(key) {
 				book.unlocked(date(&t["date"])?)?;
+				if book.list("invoice").any(|i| {
+					i["payments"]
+						.as_array()
+						.is_some_and(|p| p.iter().any(|v| v["transactionId"] == t["id"]))
+				}) {
+					return Err(CONFLICT);
+				}
 				if book
 					.list("journal")
 					.any(|j| j["status"] == "posted" && j["sourceTransactionId"] == t["id"])
@@ -490,6 +539,24 @@ impl Book {
 	}
 	fn remove(&mut self, kind: &str, key: &V) -> Result<V> {
 		self.get(kind, key)?;
+		// Referenced evidence and imported source identities must remain resolvable.
+		if self
+			.list("documentLink")
+			.any(|v| v["accountId"] == *key || v["transactionId"] == *key)
+			|| self.list("valuation").any(|v| v["accountId"] == *key)
+			|| self.list("receipt").any(|v| v["journalId"] == *key)
+			|| self.list("invoice").any(|v| {
+				v["payments"]
+					.as_array()
+					.is_some_and(|rows| rows.iter().any(|p| p["transactionId"] == *key))
+			}) || self
+			.list("rule")
+			.any(|v| v["envelopeId"] == *key || v["payeeId"] == *key)
+			|| self.list("importLink").any(|v| v["targetId"] == *key)
+			|| self.list("proposal").any(|v| v["conversationId"] == *key)
+		{
+			return Err(CONFLICT);
+		}
 		self.records.remove(&id(key)?);
 		Ok(V::Null)
 	}

@@ -10,8 +10,6 @@ pub(crate) mod draft;
 mod view;
 
 use leptoskit::prelude::*;
-use openbudget_messages::En;
-use openbudget_messages::Messages;
 use openbudget_api_client::Error;
 use openbudget_api_client::ServerException;
 use openbudget_api_client::invoice::Contact;
@@ -19,6 +17,8 @@ use openbudget_api_client::invoice::InvoiceDetail;
 use openbudget_api_client::invoice::InvoiceList;
 use openbudget_api_client::invoice::InvoiceProfileView;
 use openbudget_api_client::invoice::InvoiceStatus;
+use openbudget_messages::En;
+use openbudget_messages::Messages;
 pub(crate) use view::page;
 
 use self::draft::DetailsForm;
@@ -180,6 +180,13 @@ impl Screen {
 				screen.change(|state| state.load = Load::Failed);
 				return;
 			};
+			if profile.historical_only
+				&& (screen.route.invoice.as_deref() == Some("new")
+					|| screen.route.view.as_deref() == Some("details"))
+			{
+				screen.change(|state| state.load = Load::Missing);
+				return;
+			}
 			let business = screen.business_name();
 			if screen.route.view.as_deref() == Some("details") {
 				screen.change(|state| {
@@ -239,7 +246,8 @@ impl Screen {
 				state.contacts = contacts;
 				match detail {
 					Ok(detail) => {
-						state.draft = (detail.invoice.status == InvoiceStatus::Draft)
+						state.draft = (detail.form != "historical"
+							&& detail.invoice.status == InvoiceStatus::Draft)
 							.then(|| DraftForm::from_detail(&detail));
 						state.detail = Some(detail);
 						state.load = Load::Ready;

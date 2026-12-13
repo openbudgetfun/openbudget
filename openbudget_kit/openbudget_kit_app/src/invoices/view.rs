@@ -144,7 +144,8 @@ pub(crate) fn page(route: &Invoices, navigation: &Navigation) -> Element {
 	let on_list = route.invoice.is_none() && route.view.is_none();
 	let saved = state.profile.as_ref().is_some_and(|profile| profile.saved);
 	let wide = navigation::table_width();
-	let show_actions = on_list && state.load == Load::Ready && saved;
+	let show_actions = on_list && state.load == Load::Ready && saved
+		&& state.profile.as_ref().is_some_and(|p| !p.historical_only);
 	let new_button = || {
 		let new = screen.clone();
 		SketchPrimary(En.invoices_new())
@@ -403,7 +404,7 @@ fn kpi_card(
 fn list(screen: &Screen, state: &State) -> Element {
 	let saved = state.profile.as_ref().is_some_and(|profile| profile.saved);
 	let mut body = View().class("w-full gap-4 min-[600px]:gap-5");
-	if !saved {
+	if !saved && !state.profile.as_ref().is_some_and(|p| p.historical_only) {
 		let open = screen.clone();
 		return body.child(calm::empty_card(
 			crate::components::ledger_icons::Icon::Books,
@@ -1384,6 +1385,7 @@ fn issued(screen: &Screen, state: &State, detail: &InvoiceDetail) -> Element {
 	let code = invoice.currency_code.clone();
 	let busy = state.busy.is_some();
 	let void = detail.state == InvoiceState::Voided;
+	let editable = !void && detail.form != "historical";
 	let mut body = View().class("gap-4");
 
 	body = body.child(
@@ -1489,7 +1491,7 @@ fn issued(screen: &Screen, state: &State, detail: &InvoiceDetail) -> Element {
 				.child(SketchButton(En.invoices_open_pdf()).on_press(move || pdf.open_pdf())),
 		);
 	}
-	if !void {
+	if editable {
 		let send = screen.clone();
 		let to = invoice.customer_email.clone().unwrap_or_default();
 		actions = actions.child(
@@ -1512,7 +1514,7 @@ fn issued(screen: &Screen, state: &State, detail: &InvoiceDetail) -> Element {
 	body = body.child(actions);
 	body = body.child(panel(screen, state, detail));
 
-	if !void && detail.amount_due_minor > 0 {
+	if editable && detail.amount_due_minor > 0 {
 		let mark = screen.clone();
 		let pay = screen.clone();
 		let due = format_minor_units(detail.amount_due_minor, decimals);
@@ -1561,7 +1563,7 @@ fn issued(screen: &Screen, state: &State, detail: &InvoiceDetail) -> Element {
 						payment.note.clone().map(|note| Text(note).class("text-sm")),
 						&paid,
 					)))
-					.children((!void).then(|| {
+					.children(editable.then(|| {
 						calm::action(En.invoices_remove_payment(&paid, &on))
 							.enabled(!busy)
 							.on_press(move || remove.remove_payment(id.clone()))
@@ -1595,7 +1597,7 @@ fn issued(screen: &Screen, state: &State, detail: &InvoiceDetail) -> Element {
 			})
 			.class("text-sm"),
 		);
-	} else if detail.payments.is_empty() {
+	} else if editable && detail.payments.is_empty() {
 		let open = screen.clone();
 		body = body.child(
 			calm::action(En.invoices_void())

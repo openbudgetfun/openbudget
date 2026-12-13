@@ -3,7 +3,7 @@
 BEGIN;
 SET LOCAL TIME ZONE 'UTC';
 SET LOCAL datestyle='ISO, YMD';
-LOCK TABLE books,memberships,entries,personal_records IN SHARE MODE;
+LOCK TABLE books,memberships,entries,personal_records,book_files IN SHARE MODE;
 DO $$
 DECLARE r record; assignments text; changed boolean;
 BEGIN
@@ -11,6 +11,7 @@ BEGIN
  THEN RAISE EXCEPTION 'use a new synthetic database'; END IF;
  PERFORM pg_temp.verify_manifest();
  PERFORM pg_temp.check_target();
+ PERFORM pg_temp.check_originals();
  IF EXISTS ((TABLE pg_temp.frozen_kit EXCEPT ALL TABLE pg_temp.current_kit)
     UNION ALL (TABLE pg_temp.current_kit EXCEPT ALL TABLE pg_temp.frozen_kit))
  THEN RAISE EXCEPTION 'Kit changed since freeze'; END IF;
@@ -43,13 +44,13 @@ BEGIN
 
  -- Children first for deletes. Parents first for inserts and updates.
  FOR r IN SELECT kind FROM pg_temp.inventory WHERE target IS NOT NULL
-    ORDER BY array_position(ARRAY['transaction_line','transaction','monthly_allocation','envelope','category','account'],kind)
+    ORDER BY array_position(ARRAY['document_link','transaction_line','transaction','monthly_allocation','envelope','category','account'],kind)
  LOOP
    EXECUTE format('DELETE FROM recovery_copy.%I t USING pg_temp.changes c
      WHERE c.kind=$1 AND c.after_row IS NULL AND t.id=c.id::uuid',r.kind) USING r.kind;
  END LOOP;
  FOR r IN SELECT kind FROM pg_temp.inventory WHERE kind IN (SELECT kind FROM pg_temp.changes WHERE after_row IS NOT NULL)
-    ORDER BY array_position(ARRAY['account','category','envelope','monthly_allocation','transaction','transaction_line'],kind)
+    ORDER BY array_position(ARRAY['account','category','envelope','monthly_allocation','transaction','transaction_line','document_link'],kind)
  LOOP
    SELECT string_agg(format('%I=excluded.%I',field,field),', ') INTO assignments
      FROM pg_temp.field_spec WHERE kind=r.kind AND field<>'id';
@@ -61,6 +62,7 @@ BEGIN
    $q$,r.kind,r.kind,assignments) USING r.kind;
  END LOOP;
 
+ PERFORM pg_temp.restore_spelling();
  -- Read the resulting physical tables back before allowing commit.
  CREATE TEMP TABLE replayed(kind text,data jsonb) ON COMMIT DROP;
  FOR r IN SELECT * FROM pg_temp.inventory WHERE target IS NOT NULL LOOP

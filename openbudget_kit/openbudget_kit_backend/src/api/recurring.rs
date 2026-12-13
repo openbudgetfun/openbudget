@@ -96,7 +96,10 @@ impl Book {
 					("envelope", "envelopeId"),
 				] {
 					if field == "accountId" || !v[field].is_null() {
-						self.get(kind, &v[field])?;
+						let parent = self.get(kind, &v[field])?;
+						if field == "accountId" && parent["balanceSource"] == "valuations" {
+							return Err(CONFLICT);
+						}
 					}
 				}
 				name(&v["description"])?;

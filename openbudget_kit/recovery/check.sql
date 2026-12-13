@@ -1,8 +1,12 @@
 -- Independently expected fixture results after the first import.
 DO $$
 BEGIN
- IF (SELECT count(*) FROM books)<>2 OR (SELECT count(*) FROM entries)<>22
- OR (SELECT count(*) FROM inventory)<>64 OR (SELECT count(*) FROM source_rows)<>34
+ IF (SELECT count(*) FROM books)<>2 OR (SELECT count(*) FROM entries)<>40
+ OR (SELECT count(*) FROM inventory)<>64 OR (SELECT count(*) FROM source_rows)<>57
+ OR (SELECT count(*) FROM personal_records WHERE kind='settings')<>2
+ OR (SELECT count(*) FROM book_files)<>2 OR (SELECT count(*) FROM source_json)<>4
+ OR (SELECT payload::jsonb->>'actorId' FROM entries WHERE kind='audit') IS DISTINCT FROM '10000000-0000-4000-8000-000000000001'
+ OR (SELECT payload::jsonb->'payments'->0->>'amountMinor' FROM entries WHERE kind='invoice') IS DISTINCT FROM '3000'
  OR EXISTS (SELECT FROM inventory i JOIN source_manifest m USING(kind)
             WHERE (i.target IS NULL)<>(m.quantity=0))
  OR (SELECT (payload::jsonb->>'targetMinor')::integer FROM entries WHERE kind='lifeGoal') IS DISTINCT FROM 15000
@@ -12,7 +16,7 @@ BEGIN
  OR NOT EXISTS(SELECT 1 FROM memberships WHERE role='viewer' AND account_id='10000000-0000-4000-8000-000000000002')
  OR (SELECT (payload::jsonb->'lines'->0->>'amountMinor')::integer FROM entries
      WHERE kind='transaction' AND payload::jsonb->>'kind'='openingBalance') IS DISTINCT FROM 12345
- OR (SELECT sum((payload::jsonb->>'balanceMinor')::bigint) FROM entries WHERE kind='account') IS DISTINCT FROM 12345
+ OR (SELECT sum((payload::jsonb->>'balanceMinor')::bigint) FROM entries WHERE kind='account') IS DISTINCT FROM 92345
  OR (SELECT (payload::jsonb->>'allocatedMinor')::integer FROM entries WHERE kind='allocation') IS DISTINCT FROM 5000
  OR (SELECT payload::jsonb->>'postedBy' FROM entries WHERE kind='journal') IS DISTINCT FROM '10000000-0000-4000-8000-000000000001'
  OR (SELECT payload::jsonb->>'setBy' FROM entries WHERE kind='lock') IS DISTINCT FROM '10000000-0000-4000-8000-000000000001'

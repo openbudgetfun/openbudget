@@ -3,14 +3,16 @@
 BEGIN ISOLATION LEVEL REPEATABLE READ;
 SET LOCAL TIME ZONE 'UTC';
 SET LOCAL datestyle='ISO, YMD';
-LOCK TABLE books,memberships,entries,personal_records IN SHARE MODE;
+LOCK TABLE books,memberships,entries,personal_records,book_files IN SHARE MODE;
 SELECT pg_temp.verify_manifest();
 SELECT pg_temp.check_target();
 
 CREATE TEMP VIEW current_kit AS
  SELECT 'books' AS relation,id,to_jsonb(b) AS record FROM books b
  UNION ALL SELECT 'memberships',id,to_jsonb(m) FROM memberships m
- UNION ALL SELECT 'entries',id,to_jsonb(e) FROM entries e;
+ UNION ALL SELECT 'entries',id,to_jsonb(e) FROM entries e
+ UNION ALL SELECT 'personal_records',id,to_jsonb(p) FROM personal_records p
+ UNION ALL SELECT 'book_files',id,to_jsonb(f) FROM book_files f;
 CREATE TEMP TABLE frozen_kit AS TABLE pg_temp.current_kit;
 CREATE TEMP TABLE candidate AS
  SELECT kind,pg_temp.canonical(kind,data) AS data FROM pg_temp.reconstructed;
@@ -25,7 +27,20 @@ CREATE TEMP VIEW changes AS
 DO $$
 BEGIN
  IF EXISTS (SELECT FROM pg_temp.changes WHERE kind NOT IN
-     ('account','category','envelope','monthly_allocation','transaction','transaction_line','project_draft')
+     ('account','category','envelope','monthly_allocation','transaction','transaction_line','project_draft',
+      'receipt_attachment','document_link','ledger_period_lock','audit_event','account_valuation','user_settings')
+   OR (kind='account_valuation' AND (before_row IS NOT NULL OR after_row->>'source'<>'manual'))
+   OR (kind='user_settings' AND (before_row-ARRAY['reportingCurrencyCode','updatedAt'])
+                   IS DISTINCT FROM (after_row-ARRAY['reportingCurrencyCode','updatedAt']))
+   OR (kind='receipt_attachment' AND (before_row-'title') IS DISTINCT FROM (after_row-'title'))
+   OR (kind='document_link' AND before_row IS NOT NULL AND after_row IS NOT NULL)
+   OR (kind='audit_event' AND (before_row IS NOT NULL OR after_row->>'action'<>'lockSet'
+       OR NOT EXISTS (SELECT FROM changes l WHERE l.kind='ledger_period_lock'
+           AND l.id=changes.after_row->>'subjectId' AND l.after_row->>'setBy'=changes.after_row->>'actorId'
+           AND (l.after_row->>'lockDate')::date=((changes.after_row->>'payloadJson')::jsonb->>'lockDate')::date)))
+   OR (kind='ledger_period_lock' AND (after_row IS NULL OR before_row IS NULL
+       OR (after_row->>'lockDate')::date <= (before_row->>'lockDate')::date
+       OR (SELECT count(*) FROM changes a WHERE a.kind='audit_event' AND a.after_row->>'subjectId'=changes.id)<>1))
    OR (kind='project_draft' AND (after_row IS NULL OR (before_row IS NOT NULL AND (
        before_row->>'userId' IS DISTINCT FROM after_row->>'userId'
        OR (before_row->>'revision')::bigint >= (after_row->>'revision')::bigint))))
@@ -47,7 +62,7 @@ BEGIN
    WHERE c.kind IN ('transaction','transaction_line') AND (
      (c.kind='transaction_line' AND NOT EXISTS (SELECT FROM pg_temp.changes d
          WHERE d.kind='transaction' AND d.id=t.data->>'id'))
-     OR EXISTS(SELECT FROM pg_temp.source_rows r WHERE
+     OR EXISTS(SELECT FROM (TABLE pg_temp.source_rows UNION ALL TABLE pg_temp.candidate) r WHERE
        (r.kind='transfer' AND t.data->>'id' IN (r.data->>'fromTransactionId',r.data->>'toTransactionId'))
        OR (r.kind='journal' AND r.data->>'sourceTransactionId'=t.data->>'id')
        OR (r.kind='ledger_period_lock' AND r.data->>'entityId'=t.data->>'entityId'

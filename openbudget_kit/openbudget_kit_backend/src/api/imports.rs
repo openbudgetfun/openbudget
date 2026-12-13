@@ -58,6 +58,11 @@ impl Book {
 			.list("transaction")
 			.filter_map(|t| t["importKey"].as_str().map(str::to_owned))
 			.collect();
+		for t in self.list("transaction").filter(|v| v["accountId"] == *key) {
+			if let Some(external) = t["externalId"].as_str().filter(|v| !v.is_empty()) {
+				existing.insert(hash(&json!([key, external]).to_string()));
+			}
+		}
 		for row in rows {
 			let fingerprint =
 				if let Some(external) = row["externalId"].as_str().filter(|s| !s.is_empty()) {
@@ -93,11 +98,15 @@ impl Book {
 		Ok(json!({"insertedCount":count,"skippedDuplicateCount":rows.len()-count,"errors":[]}))
 	}
 	pub(super) fn import(&mut self, m: &str, a: &V) -> Result<V> {
-		if self.role != "owner" {
+		if matches!(m, "list" | "get") {
+			self.editor()?;
+		} else if self.role != "owner" {
 			return Err(DENIED);
 		}
 		if m == "list" {
-			return Ok(self.list("import").cloned().map(public).collect());
+			let mut imports = self.list("import").collect::<Vec<_>>();
+			imports.sort_by_key(|v| std::cmp::Reverse((v["createdAt"].as_str(), v["id"].as_str())));
+			return Ok(imports.into_iter().take(50).cloned().map(public).collect());
 		}
 		if m == "start" {
 			if a["source"] != "otherCsv" {

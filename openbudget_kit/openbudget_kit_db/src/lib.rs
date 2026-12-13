@@ -34,6 +34,28 @@ pub struct PersonalRecord {
 	pub payload: String,
 }
 
+// Kept private originals are separate from book JSON. Never load the
+// contents into a budget snapshot or a model request.
+#[table(name = "book_files", index(book_id))]
+pub struct BookFile {
+	pub id: Id<BookFile>,
+	pub book_id: Id<Book>,
+	pub digest: String,
+	pub content: Vec<u8>,
+}
+
+// These capabilities are ephemeral and excluded from migration and backup replay.
+#[table(name = "file_grants", unique(digest), index(expires_unix))]
+pub struct FileGrant {
+	pub id: Id<FileGrant>,
+	pub account_id: Id<Account>,
+	pub book_id: Id<Book>,
+	pub file_id: Id<BookFile>,
+	pub digest: String,
+	pub file_digest: String,
+	pub expires_unix: i64,
+}
+
 leptoskit_db::export_schema!();
 
 #[cfg(feature = "server")]

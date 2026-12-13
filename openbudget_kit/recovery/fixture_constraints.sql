@@ -1,4 +1,4 @@
--- Synthetic tables only. Validate the 15 uniqueness rules and 44 references
+-- Synthetic tables only. Validate the 26 uniqueness rules and 70 references
 -- between application tables in the converted schemas after bulk loading.
 -- Historical identity references are checked against the separate mapping.
 DO $$
@@ -7,6 +7,17 @@ BEGIN
  IF current_database() !~ '^synthetic_cutover_[0-9a-f]{32}$' OR current_user<>'synthetic'
  THEN RAISE EXCEPTION 'use a new synthetic database'; END IF;
  FOR r IN SELECT * FROM (VALUES
+  ('user_settings','userId'),
+  ('account_valuation','accountId valuationDate'),
+  ('contact','entityId sourceId'),
+  ('data_import_link','entityId scope kind sourceId'),
+  ('invoice','entityId number'),
+  ('invoice','entityId sourceId'),
+  ('invoice','publicToken'),
+  ('invoice_profile','entityId'),
+  ('invoice_profile','logoToken'),
+  ('tax_profile','entityId'),
+  ('transaction_rule','payeeId'),
   ('account','plaidConnectionId plaidAccountId'),('account','ledgerAccountId'),
   ('budget_template_line','templateId envelopeId'),('entity_member','entityId userId'),
   ('envelope_goal','envelopeId'),('journal','sourceTransactionId sourceRevision'),
@@ -21,6 +32,19 @@ BEGIN
  FOR r IN SELECT kind,field,'entity' AS parent,'CASCADE' AS action
    FROM pg_temp.field_spec WHERE field='entityId'
    UNION ALL SELECT * FROM (VALUES
+     ('account_valuation','accountId','account','CASCADE'),
+     ('agent_proposal','conversationId','agent_conversation','SET NULL'),
+     ('document_link','accountId','account','CASCADE'),
+     ('document_link','documentId','receipt_attachment','CASCADE'),
+     ('document_link','transactionId','transaction','CASCADE'),
+     ('invoice','contactId','contact','SET NULL'),
+     ('invoice_delivery','invoiceId','invoice','CASCADE'),
+     ('invoice_line','invoiceId','invoice','CASCADE'),
+     ('invoice_payment','invoiceId','invoice','CASCADE'),
+     ('invoice_payment','transactionId','transaction','SET NULL'),
+     ('receipt_attachment','journalId','journal','SET NULL'),
+     ('transaction_rule','envelopeId','envelope','CASCADE'),
+     ('transaction_rule','payeeId','payee','CASCADE'),
      ('account','institutionId','institution','SET NULL'),
      ('account','plaidConnectionId','plaid_connection','SET NULL'),
      ('account','ledgerAccountId','ledger_account','NO ACTION'),

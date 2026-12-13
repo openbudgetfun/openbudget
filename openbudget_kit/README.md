@@ -29,7 +29,11 @@ For the browser check, use the same disposable database and a local Chromium ins
 ```sh
 python -m pip install playwright==1.62.0 aiosmtpd==1.4.6
 python recovery/browser.py
+# Also install the rehearsal dependencies above. This uses separate fresh databases.
+python recovery/history_browser.py --port 56493
 ```
+
+The history browser test signs in to a restored synthetic book, opens an overdue invoice, checks VAT, payments and the delivery log, and requests an original from Documents. The release rehearsal checks the downloaded bytes, revoked access, both users’ permissions, account valuations and a cold restore after writes. See [supported rows and operator decisions](../docs/cutover.md#records-that-need-special-handling) before interpreting these results.
 
 To open the release locally, start a mail catcher first, then use a new development-only key. Retain that key securely for the lifetime of this disposable database.
 

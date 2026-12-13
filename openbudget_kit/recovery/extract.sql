@@ -40,7 +40,9 @@ BEGIN
                      FROM recovery_copy.%I v',r.kind) USING r.kind;
    END IF;
  END LOOP;
- INSERT INTO source_manifest SELECT * FROM received_manifest WHERE kind='@identity';
+ INSERT INTO source_files TABLE retained_objects;
+ INSERT INTO source_json SELECT * FROM pg_temp.spellings();
+ INSERT INTO source_manifest SELECT * FROM received_manifest WHERE kind IN ('@identity','@files','@json');
  PERFORM pg_temp.verify_manifest();
 END $$;
 COMMIT;

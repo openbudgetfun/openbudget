@@ -95,6 +95,7 @@ pub struct InvoiceProfile {
 #[derive(Clone, Debug, Default, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct InvoiceProfileView {
+	pub historical_only: bool,
 	pub profile: InvoiceProfile,
 	/// False until the owner saves details for the first time.
 	pub saved: bool,

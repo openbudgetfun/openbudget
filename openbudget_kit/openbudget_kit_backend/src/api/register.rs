@@ -7,6 +7,9 @@ use openbudget_money::{
 impl Book {
 	fn change_balance(&mut self, key: &V, n: i64) -> Result<V> {
 		let mut account = self.get("account", key)?.clone();
+		if account["balanceSource"] == "valuations" {
+			return Err(CONFLICT);
+		}
 		account["balanceMinor"] =
 			safe(amount(&account["balanceMinor"])? as i128 + n as i128)?.into();
 		self.put("account", account)
@@ -71,7 +74,7 @@ impl Book {
 	pub(super) fn post(&mut self, a: &V, kind: &str, old: Option<&V>) -> Result<V> {
 		let key = &a["accountId"];
 		let acc = self.get("account", key)?.clone();
-		if !acc["closedAt"].is_null() {
+		if !acc["closedAt"].is_null() || acc["balanceSource"] == "valuations" {
 			return Err(CONFLICT);
 		}
 		let n = amount(&a["amountMinor"])?;
@@ -139,6 +142,20 @@ impl Book {
 			t["payeeId"] = self.get("payee", &a["payeeId"])?["id"].clone()
 		} else if !a["payeeName"].is_null() {
 			t["payeeId"] = self.payee(&a["payeeName"])?["id"].clone()
+		}
+		if kind == "standard"
+			&& old.is_none()
+			&& a["lines"].as_array().is_none_or(Vec::is_empty)
+			&& a["envelopeId"].is_null()
+			&& !t["payeeId"].is_null()
+		{
+			let found = self
+				.list("rule")
+				.find(|r| r["enabled"] == true && r["payeeId"] == t["payeeId"]);
+			if let Some(rule) = found {
+				self.get("envelope", &rule["envelopeId"])?;
+				t["lines"][0]["envelopeId"] = rule["envelopeId"].clone();
+			}
 		}
 		self.change_balance(key, n)?;
 		self.records
@@ -214,6 +231,9 @@ impl Book {
 		let tid = &a["transactionId"];
 		let input = &a["input"];
 		match (s, m) {
+			("account", "listValuations" | "setValuation" | "deleteValuation") => {
+				return self.valuations(m, a);
+			}
 			("account" | "payee", "list") => {
 				let mut v: Vec<_> = self.list(s).collect();
 				v.sort_by_key(|v| v["sortOrder"].as_i64());
@@ -238,6 +258,9 @@ impl Book {
 			}
 			("account", "getBalances") => {
 				let acc = self.get(s, key)?;
+				if acc["balanceSource"] == "valuations" {
+					return Err(UNSUPPORTED);
+				}
 				let mut cleared = 0i128;
 				for t in self
 					.list("transaction")
@@ -257,6 +280,9 @@ impl Book {
 			("account", "reorder") => self.plan(s, m, a),
 			("account", "update" | "close" | "reopen") => {
 				let mut acc = self.get(s, key)?.clone();
+				if acc["balanceSource"] == "valuations" && m == "update" {
+					return Err(UNSUPPORTED);
+				}
 				if m == "update" {
 					if !a["name"].is_null() {
 						acc["name"] = name(&a["name"])?.into()
@@ -355,6 +381,9 @@ impl Book {
 			}
 			("transaction", "reconcile") => {
 				let mut account = self.get("account", key)?.clone();
+				if account["balanceSource"] == "valuations" {
+					return Err(CONFLICT);
+				}
 				let through = date(&a["statementDate"])?;
 				if !account["reconciledThroughDate"].is_null()
 					&& through < date(&account["reconciledThroughDate"])?
