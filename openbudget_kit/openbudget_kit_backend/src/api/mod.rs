@@ -11,6 +11,7 @@ pub mod books;
 pub mod budget;
 pub mod codec;
 pub mod planning;
+pub mod project;
 pub mod spending_cuts;
 pub mod state;
 
@@ -51,6 +52,7 @@ const RPC_ENDPOINTS: &[&str] = &[
 	"fxRate",
 	"goal",
 	"purchase",
+	"project",
 	"imagine",
 	"notice",
 	"tax",
@@ -161,6 +163,9 @@ async fn dispatch_rpc(
 				.await?
 				.ok_or_else(|| ApiError::not_found(format!("Unknown endpoint: /{endpoint}/{method}")))
 		}
+
+		// Private dated project forecasts
+		("project", "forecast") => project::handle_forecast(&state, &headers, &body).await,
 
 		// Double-entry ledger, invoicing, receipts, documents, and data imports
 		("ledger", _) => books::handle_ledger(&state, &method, &headers, &body).await,

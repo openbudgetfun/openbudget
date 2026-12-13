@@ -236,7 +236,9 @@ fn guide() -> Guide {
 		.description("How OpenBudget's Money guide reads and changes envelope budgets.")
 		.static_rules(format!(
 			"{}\n- To show charts, figures or a what-if, read `get_view_guide` once, then call \
-			 `show_view`, `review_spending_cuts`, or `forecast_what_if`. \
+			 `show_view`, `review_spending_cuts`, or `forecast_what_if` for money coming in, going out or invested. \
+			 For dated cash or a staged purchase, use `project_baseline` and `forecast_project`. \
+			 Reopen by projectId. Only call `save_project` on request. \
 			 `imagine_future` draws its own view. Always give the person the view's link.\n\
 			 - OpenBudget never connects to email or reads inboxes; when reviewing spending cuts \
 			 (`review_spending_cuts` or prompt `cut_spending`), cross-check returned `emailSearchTerms` \

@@ -15,7 +15,6 @@ use leptoskit_skribble::skribble_core::components;
 
 use crate::theme::BALLPOINT;
 use crate::theme::BODY;
-use crate::theme::CONTROL;
 use crate::theme::FIGURES;
 use crate::theme::MIST_2;
 use crate::theme::OPENBUDGET;
@@ -418,8 +417,8 @@ fn choice_control(label: &str, detail: Option<&str>, selected: bool, disabled: b
 	let row = if let Some(detail) = detail {
 		control
 			.aria_description(detail.to_owned())
-			.class("min-h-11 flex-row items-start gap-2 rounded-xl border-2 px-3 py-2.5")
-			.class(tone_class("border", if selected { BALLPOINT } else { CONTROL }))
+			.class("min-h-11 flex-row items-start gap-2 rounded-xl border px-3 py-2.5")
+			.class(tone_class("border", if selected { BALLPOINT } else { crate::theme::RULE }))
 			.class(tone_class("bg", if selected { SELECT } else { TRANSPARENT }))
 			.child(
 				View()
@@ -433,10 +432,8 @@ fn choice_control(label: &str, detail: Option<&str>, selected: bool, disabled: b
 			)
 	} else {
 		control
-			// The chosen chip is tinted inside a ballpoint outline, which
-			// shows on a tinted card as well as on the page.
-			.class("min-h-11 flex-row items-center gap-2 rounded-lg border-2 pl-1 pr-3")
-			.class(tone_class("border", if selected { BALLPOINT } else { CONTROL }))
+			// The radio mark carries the state and the keyboard focus ring.
+			.class("min-h-11 flex-row items-center gap-2 rounded-lg px-3")
 			.class(tone_class("bg", if selected { SELECT } else { TRANSPARENT }))
 			.child(Text(label.to_owned()).class(if selected { "font-semibold" } else { "" }))
 	};

@@ -68,6 +68,8 @@ use crate::api::agent::apply_proposal_record;
 use crate::api::agent::create_proposal;
 use crate::api::agent::proposal_json;
 use crate::api::agent::save_agent_view;
+use crate::api::project::ProjectRunError;
+use crate::api::project::run_project;
 use crate::api::spending_cuts::compute_review_for_entity;
 use crate::api::spending_cuts::set_target_for_entity;
 use crate::api::state::BackendState;
@@ -397,8 +399,258 @@ OpenBudget never connects to your email or reads your inbox. An email-enabled AI
 	(document, data)
 }
 
-/// Runs any of OpenBudget's 65 native MCP tools directly against `BackendState`.
+fn project_err(err: ProjectRunError) -> String {
+	match err {
+		ProjectRunError::NotFound(m) => m.to_owned(),
+		ProjectRunError::Forbidden(m)
+		| ProjectRunError::Validation(m)
+		| ProjectRunError::Internal(m) => m,
+	}
+}
+
+/// Builds the interactive `leptoskit_agent_ui` view for `forecast_project`.
+/// Only fixed identifiers enter the document; labels, currency and figures live in `data`.
+fn build_project_report_view(plan: &Value, report: &Value) -> Result<(String, String, Value), String> {
+	let title = plan["title"]
+		.as_str()
+		.ok_or_else(|| "Missing project title.".to_owned())?
+		.to_owned();
+	let currency = plan["currency"]
+		.as_str()
+		.ok_or_else(|| "Missing project currency.".to_owned())?;
+	let unit = openbudget_money::currency_for_code(currency)
+		.ok_or_else(|| "Unsupported project currency.".to_owned())?;
+	let scale = 10_f64.powi(i32::from(unit.decimals));
+	let major = |v: &Value| -> f64 { (v.as_i64().unwrap_or_default() as f64) / scale };
+
+	let mut paths = vec!["baseline", "staged"];
+	let mut names = vec![
+		json!("Baseline"),
+		plan["scenario"].clone(),
+	];
+	if report.get("cash").is_some_and(Value::is_object) {
+		paths.push("cash");
+		names.push(json!("Cash now"));
+	}
+	if report.get("deferred").is_some_and(Value::is_object) {
+		paths.push("deferred");
+		names.push(json!("Deferred"));
+	}
+
+	let mut data = serde_json::Map::new();
+	data.insert("title".to_owned(), json!(title));
+	data.insert("currency".to_owned(), json!(currency));
+	data.insert("symbol".to_owned(), json!(unit.symbol));
+	data.insert("options".to_owned(), json!(paths));
+	data.insert("names".to_owned(), Value::Array(names));
+	data.insert("buffer".to_owned(), json!(major(&plan["bufferMinor"])));
+	data.insert(
+		"warning".to_owned(),
+		json!(report.get("warning").and_then(Value::as_str).unwrap_or("")),
+	);
+
+	if let Some(payoff) = report.get("deferred").and_then(Value::as_object) {
+		data.insert("due".to_owned(), plan["deferred"]["due"].clone());
+		data.insert("clear".to_owned(), plan["deferred"]["clear"].clone());
+		data.insert(
+			"fee".to_owned(),
+			json!(major(&plan["deferred"]["feeMinor"])),
+		);
+		data.insert("interest".to_owned(), json!(major(&payoff["interestMinor"])));
+		data.insert("payoff".to_owned(), json!(major(&payoff["payoffMinor"])));
+	}
+
+	let mut doc = String::from(
+		"# {title}\n\n<Var name=\"path\" value=\"staged\" />\n\n<Choice bind=\"path\" options={options} labels={names} label=\"Compare assumptions\" />\n\n",
+	);
+
+	for key in &paths {
+		let path = &report[*key];
+		let rows = path["rows"].as_array().map(Vec::as_slice).unwrap_or_default();
+		let mut dates = Vec::with_capacity(rows.len() + 1);
+		dates.push(plan["start"].clone());
+		let mut cash = Vec::with_capacity(rows.len() + 1);
+		cash.push(json!(major(&plan["openingMinor"])));
+		for r in rows {
+			dates.push(r["date"].clone());
+			cash.push(json!(major(&r["cashMinor"])));
+		}
+		let deadline = path
+			.get("firstBreach")
+			.filter(|v| !v.is_null())
+			.unwrap_or(&path["lowDate"])
+			.clone();
+		data.insert(
+			(*key).to_owned(),
+			json!({
+				"low": major(&path["lowMinor"]),
+				"date": path["lowDate"],
+				"gap": major(&path["gapMinor"]),
+				"end": major(&path["endMinor"]),
+				"deadline": deadline,
+				"dates": dates,
+				"cash": cash,
+			}),
+		);
+		doc.push_str(&format!(
+			"<Show when={{path == \"{key}\"}}>\n\n\
+			 <Row equal>\n\n\
+			 <Stat label=\"Lowest cash\" value={{{key}.low}} format=\"money\" symbol={{symbol}} />\n\n\
+			 <Stat label=\"Buffer shortfall\" value={{{key}.gap}} format=\"money\" symbol={{symbol}} />\n\n\
+			 <Stat label=\"Closing cash\" value={{{key}.end}} format=\"money\" symbol={{symbol}} />\n\n\
+			 </Row>\n\n\
+			 Low on {{{key}.date}} · Buffer {{money(buffer, symbol)}} · {{currency}}\n\n\
+			 <Show when={{{key}.gap > 0}}>\n\n\
+			 <Callout kind=\"warning\">\n\n\
+			 Bring in {{money({key}.gap, symbol)}} more or reduce costs by that amount before the first gap on {{{key}.deadline}}.\n\n\
+			 </Callout>\n\n\
+			 </Show>\n\n\
+			 <Chart type=\"line\" title=\"Cash after each payment\" labels={{{key}.dates}} format=\"money\" symbol={{symbol}}>\n  \
+			 <Series name=\"Running cash\" values={{{key}.cash}} />\n\
+			 </Chart>\n\n\
+			 </Show>\n\n"
+		));
+	}
+
+	if report.get("deferred").is_some_and(Value::is_object) {
+		doc.push_str(
+			"Deferred payment due {due}, clearing {clear}. Payoff {money(payoff, symbol)} includes {money(fee, symbol)} fees and {money(interest, symbol)} late interest.\n\n",
+		);
+	}
+	doc.push_str(
+		"{warning}\n\nGuidance only. Costs clear before same-day income. Switching here leaves the project and budget unchanged.\n",
+	);
+
+	Ok((title, doc, Value::Object(data)))
+}
+
+/// Runs any of OpenBudget's native MCP tools directly against `BackendState`.
+/// Heap-pins the large tool-dispatch future so debug-mode Tokio test threads
+/// (2 MiB stack) never overflow when invoking MCP tools through Axum.
 pub async fn run_native_tool(
+	state: &BackendState,
+	user_id: Id<AuthAccount>,
+	level: AccessLevel,
+	name: &str,
+	args: Value,
+) -> Result<Value, String> {
+	Box::pin(run_native_tool_inner(state, user_id, level, name, args)).await
+}
+
+async fn run_project_tool(
+	state: &BackendState,
+	user_id: Id<AuthAccount>,
+	level: AccessLevel,
+	name: &str,
+	args: Value,
+) -> Result<Value, String> {
+	match name {
+		"project_baseline" => {
+			let eid = parse_id::<Entity>(s_opt(&args, "entityId").unwrap_or_default(), "entityId")
+				.map_err(|e| e.message)?;
+			let mut out = run_project(state, user_id, eid, "baseline", json!({}))
+				.await
+				.map_err(project_err)?;
+			let cc = out["currency"].as_str().unwrap_or("GBP").to_owned();
+			let opening = out["openingMinor"].as_i64().unwrap_or(0);
+			let start = out["start"].as_str().unwrap_or("").to_owned();
+			let count = out["projects"].as_array().map_or(0, Vec::len);
+			if let Some(obj) = out.as_object_mut() {
+				obj.insert(
+					"summaryText".to_owned(),
+					json!(format!(
+						"Starting cash: {} on {start}. {count} private draft(s).",
+						format_minor(opening, &cc)
+					)),
+				);
+			}
+			Ok(out)
+		}
+		"forecast_project" => {
+			let mut request = args
+				.as_object()
+				.cloned()
+				.ok_or_else(|| "Expected an arguments object.".to_owned())?;
+			let raw_eid = request
+				.remove("entityId")
+				.and_then(|v| v.as_str().map(str::to_owned))
+				.unwrap_or_default();
+			let eid = parse_id::<Entity>(&raw_eid, "entityId").map_err(|e| e.message)?;
+			let op = if request.contains_key("projectId") {
+				"open"
+			} else {
+				"simulate"
+			};
+			let mut out = run_project(state, user_id, eid, op, Value::Object(request))
+				.await
+				.map_err(project_err)?;
+			let (title, doc, data) = build_project_report_view(&out["plan"], &out["report"])?;
+			let (vid, url) = save_agent_view(
+				state,
+				user_id,
+				Some(eid),
+				&title,
+				&doc,
+				&data,
+				Some("MCP"),
+			)
+			.await
+			.map_err(|e| e.message)?;
+			let expires_at = (Utc::now() + chrono::Duration::days(30)).to_rfc3339();
+			let cc = out["plan"]["currency"].as_str().unwrap_or("GBP").to_owned();
+			let staged_low = out["report"]["staged"]["lowMinor"].as_i64().unwrap_or(0);
+			let staged_gap = out["report"]["staged"]["gapMinor"].as_i64().unwrap_or(0);
+			if let Some(obj) = out.as_object_mut() {
+				obj.insert(
+					"view".to_owned(),
+					json!({ "title": title, "document": doc, "data": data }),
+				);
+				obj.insert("viewId".to_owned(), json!(vid.to_string()));
+				obj.insert("url".to_owned(), json!(url));
+				obj.insert("expiresAt".to_owned(), json!(expires_at));
+				obj.insert(
+					"summaryText".to_owned(),
+					json!(format!(
+						"Project forecast '{title}': lowest cash {}, buffer shortfall {}. View: {url}",
+						format_minor(staged_low, &cc),
+						format_minor(staged_gap, &cc)
+					)),
+				);
+			}
+			Ok(out)
+		}
+		"save_project" => {
+			if matches!(level, AccessLevel::Read) {
+				return Err("This tool requires Propose or Write access.".to_owned());
+			}
+			let mut request = args
+				.as_object()
+				.cloned()
+				.ok_or_else(|| "Expected an arguments object.".to_owned())?;
+			let raw_eid = request
+				.remove("entityId")
+				.and_then(|v| v.as_str().map(str::to_owned))
+				.unwrap_or_default();
+			let eid = parse_id::<Entity>(&raw_eid, "entityId").map_err(|e| e.message)?;
+			let mut out = run_project(state, user_id, eid, "save", Value::Object(request))
+				.await
+				.map_err(project_err)?;
+			let pid = out["projectId"].as_str().unwrap_or("").to_owned();
+			let rev = out["revision"].as_i64().unwrap_or(1);
+			let title = out["plan"]["title"].as_str().unwrap_or("Project").to_owned();
+			if let Some(obj) = out.as_object_mut() {
+				obj.insert(
+					"summaryText".to_owned(),
+					json!(format!("Saved private project '{title}' (id {pid}, revision {rev}).")),
+				);
+			}
+			Ok(out)
+		}
+		other => Err(format!("Unknown project tool: {other}")),
+	}
+}
+
+async fn run_native_tool_inner(
 	state: &BackendState,
 	user_id: Id<AuthAccount>,
 	level: AccessLevel,
@@ -1291,9 +1543,14 @@ pub async fn run_native_tool(
 				"viewId": vid.to_string(),
 				"url": url,
 				"view": { "document": doc, "data": data },
+				"notes": ["Month ends can hide a shortfall before payday. Use forecast_project for dated payments."],
 				"disclaimer": GUIDANCE_DISCLAIMER,
 				"summaryText": format!("Projected balance after {months} months: {}. View: {url}", format_minor(ending, cc)),
 			}))
+		}
+
+		"project_baseline" | "forecast_project" | "save_project" => {
+			Box::pin(run_project_tool(state, user_id, level, name, args)).await
 		}
 
 		"show_view" | "imagine_future" => {

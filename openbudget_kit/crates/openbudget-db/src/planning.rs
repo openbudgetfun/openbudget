@@ -1,6 +1,7 @@
 //! Spending-cut targets, life goals, preferences, imagined scenarios, fines &
 //! penalty notices, and tax profile tables.
 
+use leptoskit_auth::Account as AuthAccount;
 use leptoskit_db::Id;
 use leptoskit_db::Json;
 use leptoskit_db::Timestamp;
@@ -136,6 +137,27 @@ pub struct TaxProfile {
 	#[db(unique, on_delete = cascade)]
 	pub entity_id: Id<Entity>,
 	pub profile_json: String,
+	#[db(created_at)]
+	pub created_at: Timestamp,
+	#[db(updated_at)]
+	pub updated_at: Timestamp,
+}
+
+/// Owner-private dated project forecast draft. Views expire independently.
+#[table(
+	name = "project_draft",
+	index(user_id, entity_id, updated_at)
+)]
+#[derive(Clone)]
+pub struct ProjectDraft {
+	pub id: Id<Self>,
+	#[db(on_delete = cascade)]
+	pub user_id: Id<AuthAccount>,
+	#[db(on_delete = cascade)]
+	pub entity_id: Id<Entity>,
+	pub title: String,
+	pub plan_json: String,
+	pub revision: i32,
 	#[db(created_at)]
 	pub created_at: Timestamp,
 	#[db(updated_at)]

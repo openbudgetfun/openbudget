@@ -69,7 +69,7 @@ async fn ready(api: &mut Fixture, width: f32, entity: Value) -> (WidgetTester, N
 			entity_id: "home".into(),
 		},
 	);
-	resize(&mut tester, width, 2000.0);
+	resize(&mut tester, width, 2200.0);
 	api.entity("get", json!({"entityId": "home"}))
 		.await
 		.reply(entity);

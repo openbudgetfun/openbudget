@@ -17,6 +17,7 @@ Every tool carries MCP annotations (`readOnlyHint`, `destructiveHint`,
 | Tool | Title | Needs | Class |
 | --- | --- | --- | --- |
 | `estimate_take_home` | estimate_take_home | Read only | read |
+| `forecast_project` | Compare dated project costs | Read only | read |
 | `forecast_what_if` | Forecast a what-if | Read only | read |
 | `get_account` | Read an account | Read only | read |
 | `get_house_price_trend` | get_house_price_trend | Read only | read |
@@ -45,6 +46,7 @@ Every tool carries MCP annotations (`readOnlyHint`, `destructiveHint`,
 | `plan_car_purchase` | plan_car_purchase | Read only | read |
 | `plan_goal` | plan_goal | Read only | read |
 | `plan_home_purchase` | plan_home_purchase | Read only | read |
+| `project_baseline` | Read project starting cash | Read only | read |
 | `review_fines_and_fees` | Review what fines and fees cost | Read only | read |
 | `review_spending_cuts` | Review monthly spending cuts | Read only | read |
 | `search_knowledge` | Search OpenBudget knowledge | Read only | read |
@@ -57,6 +59,7 @@ Every tool carries MCP annotations (`readOnlyHint`, `destructiveHint`,
 | `propose_set_goal` | propose_set_goal | Suggest changes | write |
 | `propose_set_spending_cut_target` | Propose a monthly spending-cut target | Suggest changes | write |
 | `propose_transaction_tax_category` | Suggest a tax category | Suggest changes | write |
+| `save_project` | Save private project | Suggest changes | write |
 | `apply_proposal` | Apply a suggested change | Full control | write |
 | `assign_money` | Assign money to envelopes | Full control | write |
 | `close_account` | Close an account | Full control | write |

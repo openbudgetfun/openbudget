@@ -16,5 +16,6 @@ pub mod ledger;
 pub mod migration;
 pub mod notices;
 pub mod planning;
+pub mod project;
 pub mod spending_cuts;
 pub mod tax;

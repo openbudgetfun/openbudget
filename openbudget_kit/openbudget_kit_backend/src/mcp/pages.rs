@@ -92,7 +92,11 @@ impl Pages {
 			inner: Arc::new(Inner {
 				widget,
 				state: Some(state),
-				frame: render_widget_html("OpenBudget view", DEFAULT_RENDER_TOOL),
+				frame: render_widget_html("OpenBudget view", DEFAULT_RENDER_TOOL).replacen(
+					"</body>",
+					concat!(include_str!("view_focus.html"), "</body>"),
+					1,
+				),
 			}),
 		}
 	}
@@ -103,7 +107,11 @@ impl Pages {
 			inner: Arc::new(Inner {
 				widget,
 				state: None,
-				frame: render_widget_html("OpenBudget view", DEFAULT_RENDER_TOOL),
+				frame: render_widget_html("OpenBudget view", DEFAULT_RENDER_TOOL).replacen(
+					"</body>",
+					concat!(include_str!("view_focus.html"), "</body>"),
+					1,
+				),
 			}),
 		}
 	}

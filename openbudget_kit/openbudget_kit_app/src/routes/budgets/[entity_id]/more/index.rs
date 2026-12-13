@@ -343,16 +343,15 @@ fn destinations(navigation: &Navigation, entity_id: &str, books: bool, receipts:
 			.link(route, label.to_owned())
 			.role(Role::Link)
 			.test_id("budget-nav-link")
-			.class("min-h-[4.5rem] flex-row items-center gap-3.5 rounded-lg border-2 px-4 py-3")
-			.class(tone_class("border", crate::theme::CONTROL))
+			.class("min-h-[4.5rem] flex-row items-center gap-3.5 rounded-lg px-4 py-3")
+			.child(calm::row_rule(Rule::Light))
 			.class(tone_class("bg", PAPER))
 			.class(tone_class("hover:bg", MIST))
 			.child(
 				View()
 					.aria_hidden(true)
-					.class("size-10 shrink-0 items-center justify-center rounded-lg border-2")
-					.class(tone_class("bg", PAPER))
-					.class(tone_class("border", hue.pen))
+					.class("size-10 shrink-0 items-center justify-center rounded-lg")
+					.class(tone_class("bg", hue.wash))
 					.child(icon.draw("size-5", hue.pen)),
 			)
 			.child(
@@ -400,6 +399,13 @@ fn destinations(navigation: &Navigation, entity_id: &str, books: bool, receipts:
 						.into(),
 						Icon::Help,
 						ORANGE,
+					))
+					.child(tile(
+						"Project forecast",
+						"Plan dated payments",
+						WhatIf { entity_id: id(), kind: Some("project".into()) }.into(),
+						Icon::Recurring,
+						SKY,
 					))
 					.children(books.then(|| {
 						tile(
@@ -456,6 +462,11 @@ fn destinations(navigation: &Navigation, entity_id: &str, books: bool, receipts:
 						entity_id: id(),
 						kind: None,
 					},
+				))
+				.child(navigation_row(
+					navigation,
+					"Project forecast",
+					WhatIf { entity_id: id(), kind: Some("project".into()) },
 				))
 				.children(books.then(|| {
 					navigation_row(
