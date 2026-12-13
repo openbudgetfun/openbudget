@@ -9,6 +9,8 @@
 //! also saves every view, which the app shows at `/views/<id>` through
 //! [`super::pages`].
 
+use std::sync::LazyLock;
+
 use leptoskit_agent_ui::AgentUi;
 use leptoskit_mcp::AgentUiViews;
 use leptoskit_mcp::CallToolResult;
@@ -62,6 +64,13 @@ specific investment, lender or product, and say when a figure is an \
 assumption, such as an investment return.
 ";
 
+static GUIDE_TEXT: LazyLock<String> = LazyLock::new(|| {
+	let mut text = agent_ui().reference();
+	text.push_str("\n\n");
+	text.push_str(RULES);
+	text
+});
+
 /// The agent UI every view is rendered with. Problems go back to the model
 /// to fix rather than into the person's view.
 fn agent_ui() -> AgentUi {
@@ -77,11 +86,8 @@ pub(super) fn widget() -> AgentUiViews {
 }
 
 /// The language reference with OpenBudget's rules.
-pub(super) fn guide_text() -> String {
-	let mut text = agent_ui().reference();
-	text.push_str("\n\n");
-	text.push_str(RULES);
-	text
+pub(super) fn guide_text() -> &'static str {
+	&GUIDE_TEXT
 }
 
 /// `get_view_guide`.

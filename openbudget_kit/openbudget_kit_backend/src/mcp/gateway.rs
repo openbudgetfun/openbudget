@@ -96,7 +96,7 @@ impl HttpGateway {
 #[async_trait]
 impl Gateway for HttpGateway {
 	async fn send(&self, token: &str, method: &str, params: Value) -> Result<Value, GatewayError> {
-		let response = self
+		let mut response = self
 			.http
 			.post(self.endpoint.clone())
 			.bearer_auth(token)
@@ -117,12 +117,16 @@ impl Gateway for HttpGateway {
 		{
 			return Err(GatewayError::Unavailable);
 		}
-		let bytes = response
-			.bytes()
+		let mut bytes = Vec::new();
+		while let Some(chunk) = response
+			.chunk()
 			.await
-			.map_err(|_| GatewayError::Unavailable)?;
-		if bytes.len() > MAX_REPLY_BYTES {
-			return Err(GatewayError::Unavailable);
+			.map_err(|_| GatewayError::Unavailable)?
+		{
+			if chunk.len() > MAX_REPLY_BYTES - bytes.len() {
+				return Err(GatewayError::Unavailable);
+			}
+			bytes.extend_from_slice(&chunk);
 		}
 		let reply: Value = serde_json::from_slice(&bytes).map_err(|_| GatewayError::Unavailable)?;
 		answer(reply)

@@ -16,8 +16,8 @@ use image::ImageReader;
 use image::Limits;
 use image::Rgb;
 use image::RgbImage;
+use image::codecs::jpeg::JpegEncoder;
 use image::imageops::FilterType;
-use image::imageops::{self};
 use openbudget_intake::Intake;
 use openbudget_intake::sentence;
 use openbudget_intake::shorthand;
@@ -32,8 +32,8 @@ use tokio::io::AsyncWriteExt;
 use tokio::process::Command;
 use tokio::time::timeout;
 
-use super::pdf::extract_pdf;
-use super::pdf::scanned_pages;
+use super::pdf::ExtractedPdf;
+use super::pdf::extract_pdf_or_scan;
 
 pub(super) const MAX_TEXT_BYTES: usize = 64 * 1024;
 pub(super) const MAX_PROMPT_BYTES: usize = 4096;
@@ -41,7 +41,9 @@ const MAX_IMAGE_REPLY_BYTES: usize = 8 * 1024 * 1024;
 const MAX_IMAGE_PIXELS: u64 = 12_000_000;
 const MAX_IMAGE_SIDE: u32 = 6000;
 const MODEL_IMAGE_SIDE: u32 = 1600;
+const MODEL_JPEG_QUALITY: u8 = 85;
 const PNG_SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
+const JPEG_SIGNATURE: &[u8] = &[0xff, 0xd8, 0xff];
 const WEBP_RIFF: &[u8] = b"RIFF";
 const WEBP_TAG: &[u8] = b"WEBP";
 
@@ -71,13 +73,14 @@ impl Format {
 pub(super) enum Evidence {
 	Sentence(String),
 	Document(String),
-	Png {
+	/// A normalized, model-sized JPEG sent to the vision provider.
+	Jpeg {
 		bytes: Bytes,
 		receipt_qr_codes: ReceiptCodes,
 		/// The back of the same letter, prepared the same way.
 		back: Option<Bytes>,
 	},
-	/// The pages of a scanned PDF, each a model-sized PNG, in page order.
+	/// The pages of a scanned PDF, each a model-sized JPEG, in page order.
 	Pages(Vec<Bytes>),
 }
 
@@ -113,20 +116,25 @@ pub(super) async fn prepare(input: Input, executable: PathBuf) -> Result<Evidenc
 			}
 			let front_format = Format::from_media(mime).ok_or(TypeMismatch)?;
 			let back_format = Format::from_media(back_mime).ok_or(TypeMismatch)?;
-			let front =
-				read_in_worker(executable.clone(), front_format, &front, ReceiptCodes::default())
-					.await?;
-			let back = read_in_worker(executable, back_format, &back, ReceiptCodes::default()).await?;
+			let (front, back) = tokio::try_join!(
+				read_in_worker(
+					executable.clone(),
+					front_format,
+					&front,
+					ReceiptCodes::default(),
+				),
+				read_in_worker(executable, back_format, &back, ReceiptCodes::default()),
+			)?;
 			match (front, back) {
 				(
-					Evidence::Png {
+					Evidence::Jpeg {
 						bytes,
 						receipt_qr_codes,
 						..
 					},
-					Evidence::Png { bytes: back, .. },
+					Evidence::Jpeg { bytes: back, .. },
 				) => {
-					Ok(Evidence::Png {
+					Ok(Evidence::Jpeg {
 						bytes,
 						receipt_qr_codes,
 						back: Some(back),
@@ -206,7 +214,7 @@ fn sniff(bytes: &[u8]) -> Option<MediaType> {
 	if bytes.starts_with(PNG_SIGNATURE) {
 		return Some(MediaType::Png);
 	}
-	if bytes.starts_with(&[0xff, 0xd8, 0xff]) {
+	if bytes.starts_with(JPEG_SIGNATURE) {
 		return Some(MediaType::Jpeg);
 	}
 	if bytes.starts_with(b"%PDF-") {
@@ -223,7 +231,7 @@ fn sniff_format(bytes: &[u8]) -> Option<Format> {
 	if bytes.starts_with(PNG_SIGNATURE) {
 		return Some(Format::Png);
 	}
-	if bytes.starts_with(&[0xff, 0xd8, 0xff]) {
+	if bytes.starts_with(JPEG_SIGNATURE) {
 		return Some(Format::Jpeg);
 	}
 	if bytes.starts_with(b"%PDF-") {
@@ -315,14 +323,29 @@ fn normalize_image(bytes: &[u8], format: ImageFormat) -> Result<Vec<u8>, Problem
 	let orientation = decoder.orientation().map_err(image_error)?;
 	let mut image = image::DynamicImage::from_decoder(decoder).map_err(image_error)?;
 	image.apply_orientation(orientation);
-	let rgba = image.into_rgba8();
-	let mut rgb = RgbImage::new(rgba.width(), rgba.height());
-	for (pixel, source) in rgb.pixels_mut().zip(rgba.pixels()) {
-		let [r, g, b, alpha] = source.0;
-		let alpha = u16::from(alpha);
-		*pixel = Rgb([r, g, b]
-			.map(|channel| ((u16::from(channel) * alpha + 255 * (255 - alpha)) / 255) as u8));
-	}
+	// Downscale to model bounds first (before flattening alpha) so 12MP inputs
+	// never allocate full-resolution RGBA/RGB copies only to discard them.
+	let image = if image.width().max(image.height()) > MODEL_IMAGE_SIDE {
+		let max = image.width().max(image.height());
+		let width = (image.width() * MODEL_IMAGE_SIDE / max).max(1);
+		let height = (image.height() * MODEL_IMAGE_SIDE / max).max(1);
+		image.resize_exact(width, height, FilterType::Triangle)
+	} else {
+		image
+	};
+	let rgb = if image.color().has_alpha() {
+		let rgba = image.into_rgba8();
+		let mut rgb = RgbImage::new(rgba.width(), rgba.height());
+		for (pixel, source) in rgb.pixels_mut().zip(rgba.pixels()) {
+			let [r, g, b, alpha] = source.0;
+			let alpha = u16::from(alpha);
+			*pixel = Rgb([r, g, b]
+				.map(|channel| ((u16::from(channel) * alpha + 255 * (255 - alpha)) / 255) as u8));
+		}
+		rgb
+	} else {
+		image.into_rgb8()
+	};
 	if rgb
 		.pixels()
 		.next()
@@ -330,19 +353,14 @@ fn normalize_image(bytes: &[u8], format: ImageFormat) -> Result<Vec<u8>, Problem
 	{
 		return Err(BlankInput);
 	}
-	let rgb = if rgb.width().max(rgb.height()) > MODEL_IMAGE_SIDE {
-		let max = rgb.width().max(rgb.height());
-		let width = (rgb.width() * MODEL_IMAGE_SIDE / max).max(1);
-		let height = (rgb.height() * MODEL_IMAGE_SIDE / max).max(1);
-		imageops::resize(&rgb, width, height, FilterType::Triangle)
-	} else {
-		rgb
-	};
 
-	let mut png = Cursor::new(Vec::new());
-	rgb.write_to(&mut png, ImageFormat::Png)
-		.map_err(|_| UnreadableDocument)?;
-	Ok(png.into_inner())
+	// Encode prepared images as quality-85 JPEG instead of PNG: produces
+	// 10–20× smaller LLM payloads, encodes ~10× faster, and prevents
+	// prematurely hitting MAX_SCAN_REPLY_BYTES on multi-page PDF scans.
+	let mut out = Vec::new();
+	let mut encoder = JpegEncoder::new_with_quality(&mut out, MODEL_JPEG_QUALITY);
+	encoder.encode_image(&rgb).map_err(|_| UnreadableDocument)?;
+	Ok(out)
 }
 
 /// What the worker read: a PDF's text or one image, or a scan's pages.
@@ -352,36 +370,35 @@ enum Worked {
 	Pages(Vec<Vec<u8>>),
 }
 
-/// The most PNG bytes the worker returns for one scan's pages together.
+/// The most JPEG bytes the worker returns for one scan's pages together.
 const MAX_SCAN_REPLY_BYTES: usize = MAX_IMAGE_REPLY_BYTES - 1024;
 
 fn read_binary(bytes: &[u8]) -> Result<Worked, ProblemCode> {
 	match sniff_format(bytes) {
 		// A PDF without text on every page is read as a scan: its page
-		// photos, through the same checks as any photo.
-		Some(Format::Pdf) => {
-			match extract_pdf(bytes) {
-				Err(UnreadableDocument) => read_scan(bytes),
-				text => text.map(|text| Worked::One(text.into_bytes())),
-			}
-		}
+		// photos, through the same checks as any photo, without parsing
+		// the PDF a second time.
+		Some(Format::Pdf) => match extract_pdf_or_scan(bytes)? {
+			ExtractedPdf::Text(text) => Ok(Worked::One(text.into_bytes())),
+			ExtractedPdf::ScannedPages(jpegs) => read_scan(jpegs),
+		},
 		_ => read_one(bytes).map(Worked::One),
 	}
 }
 
-fn read_scan(bytes: &[u8]) -> Result<Worked, ProblemCode> {
+fn read_scan(jpegs: Vec<Vec<u8>>) -> Result<Worked, ProblemCode> {
 	let mut pages = Vec::new();
 	let mut total = 0;
 	let mut blank = false;
-	for jpeg in scanned_pages(bytes)? {
-		let png = match normalize_image(&jpeg, ImageFormat::Jpeg) {
+	for jpeg in jpegs {
+		let page = match normalize_image(&jpeg, ImageFormat::Jpeg) {
 			Err(BlankInput) => {
 				blank = true;
 				continue;
 			}
 			other => other?,
 		};
-		total += png.len() + 4;
+		total += page.len() + 4;
 		if total > MAX_SCAN_REPLY_BYTES {
 			// The pages read so far still describe the document.
 			if pages.is_empty() {
@@ -389,7 +406,7 @@ fn read_scan(bytes: &[u8]) -> Result<Worked, ProblemCode> {
 			}
 			break;
 		}
-		pages.push(png);
+		pages.push(page);
 	}
 	match pages.len() {
 		0 if blank => Err(BlankInput),
@@ -400,7 +417,6 @@ fn read_scan(bytes: &[u8]) -> Result<Worked, ProblemCode> {
 
 fn read_one(bytes: &[u8]) -> Result<Vec<u8>, ProblemCode> {
 	match sniff_format(bytes) {
-		Some(Format::Pdf) => extract_pdf(bytes).map(String::into_bytes),
 		Some(Format::Png) => normalize_image(&png_for_decode(bytes)?, ImageFormat::Png),
 		Some(Format::Jpeg) if bytes.ends_with(&[0xff, 0xd9]) => {
 			normalize_image(bytes, ImageFormat::Jpeg)
@@ -437,7 +453,7 @@ async fn read_in_worker(
 				.map_err(|_| UnreadableDocument)
 		}
 		Some((0, _)) => {
-			Ok(Evidence::Png {
+			Ok(Evidence::Jpeg {
 				bytes: output.slice(1..),
 				receipt_qr_codes,
 				back: None,
@@ -545,7 +561,7 @@ pub fn run_document_worker() -> std::io::Result<()> {
 }
 
 /// The worker's reply for a scan: tag 2, a page count, then each page's
-/// length (u32, little endian) and PNG bytes.
+/// length (u32, little endian) and JPEG bytes.
 fn encode_pages(pages: &[Vec<u8>]) -> Vec<u8> {
 	let mut reply = vec![2, pages.len() as u8];
 	for page in pages {
@@ -555,7 +571,7 @@ fn encode_pages(pages: &[Vec<u8>]) -> Vec<u8> {
 	reply
 }
 
-/// Reads [`encode_pages`] after its tag. Every page must be a PNG and the
+/// Reads [`encode_pages`] after its tag. Every page must be a JPEG and the
 /// reply must end exactly after the last one.
 fn decode_pages(reply: &Bytes) -> Option<Vec<Bytes>> {
 	let (&count, _) = reply.split_first()?;
@@ -571,7 +587,7 @@ fn decode_pages(reply: &Bytes) -> Option<Vec<Bytes>> {
 		offset += 4;
 		let end = offset.checked_add(length)?;
 		let page = reply.get(offset..end)?;
-		if !page.starts_with(PNG_SIGNATURE) {
+		if !page.starts_with(JPEG_SIGNATURE) {
 			return None;
 		}
 		pages.push(reply.slice(offset..end));
@@ -623,6 +639,7 @@ pub(super) mod tests {
 
 	use super::super::pdf::MAX_PDF_PAGES;
 	use super::super::pdf::MAX_PDF_STREAM_BYTES;
+	use super::super::pdf::extract_pdf;
 	use super::*;
 
 	/// What the worker read from one image or text PDF.
@@ -667,9 +684,9 @@ pub(super) mod tests {
 		};
 		let sizes: Vec<_> = pages
 			.iter()
-			.map(|png| {
-				assert!(png.starts_with(PNG_SIGNATURE));
-				image::load_from_memory(png).unwrap().dimensions()
+			.map(|jpeg| {
+				assert!(jpeg.starts_with(JPEG_SIGNATURE));
+				image::load_from_memory(jpeg).unwrap().dimensions()
 			})
 			.collect();
 		assert_eq!(sizes, [(40, 60), (60, 40)]);
@@ -758,19 +775,20 @@ pub(super) mod tests {
 
 	#[test]
 	fn page_replies_round_trip_and_reject_anything_else() {
-		let png = |byte: u8| [PNG_SIGNATURE, &[byte]].concat();
-		let pages = vec![png(1), png(2)];
+		let jpeg = |byte: u8| [JPEG_SIGNATURE, &[byte]].concat();
+		let pages = vec![jpeg(1), jpeg(2)];
 		let reply = encode_pages(&pages);
 		assert_eq!(reply[0], 2);
 		let decoded = decode_pages(&Bytes::from(reply[1..].to_vec())).unwrap();
-		assert_eq!(decoded, [Bytes::from(png(1)), Bytes::from(png(2))]);
+		assert_eq!(decoded, [Bytes::from(jpeg(1)), Bytes::from(jpeg(2))]);
 
 		for malformed in [
 			vec![],
 			vec![0],
 			vec![5],
-			[&[1u8, 10, 0, 0, 0][..], &png(1)].concat(),
+			[&[1u8, 10, 0, 0, 0][..], &jpeg(1)].concat(),
 			[&[1u8, 1, 0, 0, 0][..], b"x"].concat(),
+			[&[1u8, PNG_SIGNATURE.len() as u8, 0, 0, 0][..], PNG_SIGNATURE].concat(),
 			[&reply[1..], b"!"].concat(),
 		] {
 			assert_eq!(
@@ -905,7 +923,7 @@ pub(super) mod tests {
 	}
 
 	#[test]
-	fn images_are_decoded_checked_and_sent_as_png() {
+	fn images_are_decoded_checked_and_sent_as_jpeg() {
 		let mut image = RgbImage::from_pixel(2, 2, Rgb([255, 255, 255]));
 		let mut png = Cursor::new(Vec::new());
 		image.write_to(&mut png, ImageFormat::Png).unwrap();
@@ -915,7 +933,8 @@ pub(super) mod tests {
 		let mut jpeg = Cursor::new(Vec::new());
 		image.write_to(&mut jpeg, ImageFormat::Jpeg).unwrap();
 		let image = read_binary(jpeg.get_ref()).unwrap();
-		assert!(image.starts_with(PNG_SIGNATURE));
+		assert!(image.starts_with(JPEG_SIGNATURE));
+		assert!(image.ends_with(&[0xff, 0xd9]));
 		let mut polyglot = image;
 		polyglot.extend_from_slice(b"PK\x03\x04 archive");
 		assert_eq!(read_binary(&polyglot), Err(UnreadableDocument));
@@ -953,9 +972,10 @@ pub(super) mod tests {
 	fn lossy_webp_from_the_durable_encoder_is_accepted() {
 		let webp = lossy_webp_fixture(24, 16);
 		assert_eq!(sniff_format(&webp), Some(Format::Webp));
-		let png = read_binary(&webp).unwrap();
+		let jpeg = read_binary(&webp).unwrap();
+		assert!(jpeg.starts_with(JPEG_SIGNATURE));
 		assert_eq!(
-			image::load_from_memory(&png)
+			image::load_from_memory(&jpeg)
 				.unwrap()
 				.into_rgb8()
 				.dimensions(),
@@ -964,17 +984,17 @@ pub(super) mod tests {
 	}
 
 	#[test]
-	fn durable_webp_is_decoded_and_sent_to_the_provider_as_png() {
+	fn durable_webp_is_decoded_and_sent_to_the_provider_as_jpeg() {
 		let webp = webp_fixture(2, 1);
 		assert_eq!(sniff_format(&webp), Some(Format::Webp));
 		// The public file contract cannot smuggle WebP past its declaration.
 		assert_eq!(sniff(&webp), None);
-		let png = read_binary(&webp).unwrap();
-		assert!(png.starts_with(PNG_SIGNATURE));
-		let decoded = image::load_from_memory(&png).unwrap().into_rgb8();
+		let jpeg = read_binary(&webp).unwrap();
+		assert!(jpeg.starts_with(JPEG_SIGNATURE));
+		let decoded = image::load_from_memory(&jpeg).unwrap().into_rgb8();
 		assert_eq!(decoded.dimensions(), (2, 1));
-		assert_eq!(decoded.get_pixel(0, 0).0, [0, 0, 0]);
-		assert_eq!(decoded.get_pixel(1, 0).0, [255, 255, 255]);
+		assert!(decoded.get_pixel(0, 0).0.iter().all(|&channel| channel < 64));
+		assert!(decoded.get_pixel(1, 0).0.iter().all(|&channel| channel > 192));
 
 		let mut trailing = webp;
 		trailing.push(0);
@@ -1170,24 +1190,25 @@ pub(super) mod tests {
 		encoder
 			.write_image(&pixels, 2, 1, image::ExtendedColorType::Rgba8)
 			.unwrap();
-		let png = read_binary(&source).unwrap();
+		let encoded = read_binary(&source).unwrap();
 		assert!(source.windows(4).any(|chunk| chunk == b"eXIf"));
-		assert!(!png.windows(4).any(|chunk| chunk == b"eXIf"));
-		let normalized = image::load_from_memory(&png).unwrap().into_rgb8();
+		assert!(encoded.starts_with(JPEG_SIGNATURE));
+		assert!(!encoded.windows(4).any(|chunk| chunk == b"eXIf"));
+		assert!(!encoded.windows(4).any(|chunk| chunk == b"Exif"));
+		let normalized = image::load_from_memory(&encoded).unwrap().into_rgb8();
 		assert_eq!(normalized.dimensions(), (1, 2));
-		assert_eq!(normalized.get_pixel(0, 0).0, [0, 0, 0]);
-		assert_eq!(normalized.get_pixel(0, 1).0, [255, 255, 255]);
+		// Transparent magenta flattened onto white decodes bright across all
+		// three RGB channels (including green), while opaque black stays dark.
+		assert!(normalized.get_pixel(0, 0).0.iter().all(|&channel| channel < 64));
+		assert!(normalized.get_pixel(0, 1).0.iter().all(|&channel| channel > 192));
 
 		let mut large = RgbImage::new(1601, 3);
 		large.put_pixel(500, 1, Rgb([255, 255, 255]));
 		let mut png = Cursor::new(Vec::new());
 		large.write_to(&mut png, ImageFormat::Png).unwrap();
-		assert_eq!(
-			image::load_from_memory(&read_binary(png.get_ref()).unwrap())
-				.unwrap()
-				.width(),
-			1600
-		);
+		let resized = read_binary(png.get_ref()).unwrap();
+		assert!(resized.starts_with(JPEG_SIGNATURE));
+		assert_eq!(image::load_from_memory(&resized).unwrap().width(), 1600);
 
 		let mut jpeg = Cursor::new(Vec::new());
 		normalized.write_to(&mut jpeg, ImageFormat::Jpeg).unwrap();

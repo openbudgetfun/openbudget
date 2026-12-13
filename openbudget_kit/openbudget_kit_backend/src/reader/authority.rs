@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+use std::sync::Mutex;
 use std::time::Duration;
 
 use openbudget_reader_types::CurrencyCode;
@@ -8,11 +10,21 @@ use reqwest::StatusCode;
 use reqwest::Url;
 use serde::Deserialize;
 use serde_json::json;
+use sha2::Digest;
+use sha2::Sha256;
+use tokio::time::Instant;
 use uuid::Uuid;
 
 use super::read_body;
 
 pub(super) const AUTH_REPLY_BYTES: usize = 16 * 1024;
+/// How long a verified `(token, entity)` pair is trusted before re-checking
+/// with Serverpod. Polling a running reader job hits `check` frequently, so
+/// this short TTL avoids an upstream round-trip per poll while keeping
+/// revocation windows tightly bounded.
+const TRUST_FOR: Duration = Duration::from_secs(20);
+/// The most verified `(token_hash, entity_id)` entries remembered at once.
+const MAX_REMEMBERED: usize = 1024;
 const SCAN_TIMEOUT: Duration = Duration::from_secs(10);
 /// A durable scan is at most 6 MiB, but a small original kept exactly as
 /// uploaded can reach the 12 MiB receipt limit. The fetch stays server-side,
@@ -25,9 +37,11 @@ pub(super) struct Authority {
 	origin: Url,
 	entity_get: Url,
 	receipt_get: Url,
+	remembered: Mutex<HashMap<([u8; 32], Uuid), (Instant, OwnedBudget)>>,
+	trust_for: Duration,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct OwnedBudget {
 	id: Uuid,
@@ -61,7 +75,15 @@ impl Authority {
 			origin,
 			entity_get,
 			receipt_get,
+			remembered: Mutex::new(HashMap::new()),
+			trust_for: TRUST_FOR,
 		})
+	}
+
+	#[cfg(test)]
+	pub(super) fn with_cache_ttl(mut self, ttl: Duration) -> Self {
+		self.trust_for = ttl;
+		self
 	}
 
 	pub(super) async fn check(
@@ -71,6 +93,18 @@ impl Authority {
 	) -> Result<OwnedBudget, ProblemCode> {
 		use ProblemCode::*;
 
+		let key: ([u8; 32], Uuid) = (Sha256::digest(token.as_bytes()).into(), entity);
+		if !self.trust_for.is_zero() {
+			let now = Instant::now();
+			let remembered = self.remembered.lock().map_err(|_| ServiceUnavailable)?;
+			if let Some((at, owned)) = remembered.get(&key)
+				&& now.duration_since(*at) < self.trust_for
+			{
+				return Ok(owned.clone());
+			}
+		}
+
+		let checked_at = Instant::now();
 		let response = self
 			.http
 			.post(self.entity_get.clone())
@@ -81,8 +115,18 @@ impl Authority {
 			.map_err(|_| ServiceUnavailable)?;
 		let status = response.status();
 		match status {
-			StatusCode::UNAUTHORIZED => return Err(AuthenticationRequired),
-			StatusCode::FORBIDDEN => return Err(BudgetUnavailable),
+			StatusCode::UNAUTHORIZED => {
+				if let Ok(mut remembered) = self.remembered.lock() {
+					remembered.remove(&key);
+				}
+				return Err(AuthenticationRequired);
+			}
+			StatusCode::FORBIDDEN => {
+				if let Ok(mut remembered) = self.remembered.lock() {
+					remembered.remove(&key);
+				}
+				return Err(BudgetUnavailable);
+			}
 			StatusCode::OK | StatusCode::BAD_REQUEST => {}
 			_ => return Err(ServiceUnavailable),
 		}
@@ -93,17 +137,37 @@ impl Authority {
 		if status == StatusCode::BAD_REQUEST {
 			let error: ServerpodError =
 				serde_json::from_slice(&body).map_err(|_| ServiceUnavailable)?;
-			return Err(match error.class_name.as_str() {
+			let code = match error.class_name.as_str() {
 				"NotFoundException" | "ForbiddenException" => BudgetUnavailable,
 				"AuthenticationRequiredException" => AuthenticationRequired,
 				_ => ServiceUnavailable,
-			});
+			};
+			if matches!(code, AuthenticationRequired | BudgetUnavailable)
+				&& let Ok(mut remembered) = self.remembered.lock()
+			{
+				remembered.remove(&key);
+			}
+			return Err(code);
 		}
 
 		let owned: OwnedBudget = serde_json::from_slice(&body).map_err(|_| ServiceUnavailable)?;
 		if owned.id != entity {
 			return Err(ServiceUnavailable);
 		}
+
+		if !self.trust_for.is_zero()
+			&& let Ok(mut remembered) = self.remembered.lock()
+		{
+			let now = Instant::now();
+			if remembered.len() >= MAX_REMEMBERED && !remembered.contains_key(&key) {
+				remembered.retain(|_, (at, _)| now.duration_since(*at) < self.trust_for);
+				if remembered.len() >= MAX_REMEMBERED {
+					remembered.clear();
+				}
+			}
+			remembered.insert(key, (checked_at, owned.clone()));
+		}
+
 		Ok(owned)
 	}
 

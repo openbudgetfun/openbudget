@@ -185,9 +185,17 @@ pub(super) fn tools(gateway: &Arc<dyn Gateway>, widget: &AgentUiViews) -> Vec<Dy
 							Ok(result) => {
 								let result = serde_json::from_value::<CallToolResult>(result)
 									.map_err(|_| McpError::internal("the tool answered oddly"))?;
-								Ok(match &shows {
-									Some(widget) => super::views::with_view(widget, result),
-									None => result,
+								Ok(match shows {
+									Some(widget) if !result.is_error => {
+										tokio::task::spawn_blocking(move || {
+											super::views::with_view(&widget, result)
+										})
+										.await
+										.map_err(|_| {
+											McpError::internal("the view could not be rendered")
+										})?
+									}
+									_ => result,
 								})
 							}
 							// A tool that could not run is a tool error the
