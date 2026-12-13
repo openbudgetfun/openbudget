@@ -31,26 +31,12 @@ changelog = false
 # [package.*] — every workspace package
 # =============================================================================
 
-[package.openbudget_app]
-path = "archived_flutter/openbudget_app"
-
-[package.openbudget_server]
-path = "openbudget_server"
-
-[package.openbudget_client]
-path = "openbudget_client"
-
-[package.openbudget_core]
-path = "openbudget_core"
-
-[package.openbudget_ui]
-path = "archived_flutter/openbudget_ui"
+[package.openbudget_kit]
+path = "openbudget_kit"
+type = "cargo"
 
 [package.openbudget_lints]
 path = "openbudget_lints"
-
-[package.openbudget_test_utils]
-path = "archived_flutter/openbudget_test_utils"
 
 [package.openbudget_scripts]
 path = "openbudget_scripts"
@@ -64,13 +50,8 @@ path = "openbudget_site"
 
 [group.openbudget]
 packages = [
-  "openbudget_app",
-  "openbudget_server",
-  "openbudget_client",
-  "openbudget_core",
-  "openbudget_ui",
+  "openbudget_kit",
   "openbudget_lints",
-  "openbudget_test_utils",
   "openbudget_scripts",
   "openbudget_site",
 ]

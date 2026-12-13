@@ -31,16 +31,19 @@ disconnect at any time under **Settings → AI apps** in OpenBudget.
 | `skills/openbudget-money-guide/SKILL.md`  | The Money guide rules as an agent skill    |
 | `TOOLS.md`                                | Every tool, its level and its review class |
 
-`SKILL.md`, `GEMINI.md` and `TOOLS.md` are generated from the server by
-`openbudget_server/tool/generate_integrations.dart`, so the plugin always
-says what the server does. Do not edit them by hand.
+`SKILL.md`, `GEMINI.md` and `TOOLS.md` are generated from the Rust MCP catalog
+(`openbudget_kit/openbudget_kit_backend/src/mcp/catalog.json`) by
+`scripts/generate-integrations.py`, so the plugin always matches the server.
 
 ## Privacy and safety
 
-Signing in uses OAuth 2.1 with PKCE. The AI app never sees your password, and
-OpenBudget stores only hashes of the tokens it issues. Answers are guidance,
-not regulated financial, tax or investment advice. See the
-[privacy policy](https://openbudget.app/privacy) and
+Signing in uses OAuth 2.1 with PKCE via LeptosKit IDP (`leptoskit_idp`). The AI
+app never sees your password, and OpenBudget stores only hashes of the tokens it
+issues. OpenBudget **never** connects to your email or reads your inbox; when
+you run `cut_spending` / `review_spending_cuts`, OpenBudget provides structured
+merchant search hints so your email-enabled AI app can cross-check your inbox on
+your side. Answers are guidance, not regulated financial, tax or investment
+advice. See the [privacy policy](https://openbudget.app/privacy) and
 [terms](https://openbudget.app/terms).
 
 Setup for each AI app is in [../README.md](../README.md).

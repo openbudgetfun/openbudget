@@ -1,0 +1,516 @@
+//! Core budgeting, accounts, envelopes, transactions, recurring schedules,
+//! institutions, Plaid connections, FX rates, and audit tables.
+
+use leptoskit_auth::Account as AuthAccount;
+use leptoskit_db::Id;
+use leptoskit_db::Json;
+use leptoskit_db::Timestamp;
+use leptoskit_db::table;
+
+/// A personal or business budget / legal entity.
+#[table(
+	name = "entity",
+	index(owner_id, sort_order),
+	index(linked_personal_entity_id)
+)]
+#[derive(Clone)]
+pub struct Entity {
+	pub id: Id<Self>,
+	#[db(on_delete = cascade)]
+	pub owner_id: Id<AuthAccount>,
+	pub name: String,
+	pub kind: String,
+	pub country_code: String,
+	pub base_currency_code: String,
+	pub time_zone: String,
+	#[db(default = "envelope")]
+	pub accounting_mode: String,
+	pub fiscal_year_end_month: i32,
+	pub fiscal_year_end_day: i32,
+	#[db(default = true)]
+	pub include_in_net_worth: bool,
+	#[db(no_foreign_key)]
+	pub linked_personal_entity_id: Option<Id<Entity>>,
+	#[db(default = 0)]
+	pub sort_order: i32,
+	pub archived_at: Option<Timestamp>,
+	#[db(created_at)]
+	pub created_at: Timestamp,
+	#[db(updated_at)]
+	pub updated_at: Timestamp,
+}
+
+/// Shared membership on a budget entity.
+#[table(
+	name = "entity_member",
+	unique(entity_id, user_id),
+	index(user_id)
+)]
+#[derive(Clone)]
+pub struct EntityMember {
+	pub id: Id<Self>,
+	#[db(on_delete = cascade)]
+	pub entity_id: Id<Entity>,
+	#[db(on_delete = cascade)]
+	pub user_id: Id<AuthAccount>,
+	pub role: String,
+	#[db(no_foreign_key)]
+	pub invited_by_id: Option<Id<AuthAccount>>,
+	#[db(created_at)]
+	pub created_at: Timestamp,
+	#[db(updated_at)]
+	pub updated_at: Timestamp,
+}
+
+/// Invitation link or email invite to join a shared entity.
+#[table(
+	name = "entity_invite",
+	index(entity_id, created_at)
+)]
+#[derive(Clone)]
+pub struct EntityInvite {
+	pub id: Id<Self>,
+	#[db(on_delete = cascade)]
+	pub entity_id: Id<Entity>,
+	pub email: Option<String>,
+	pub role: String,
+	#[db(unique)]
+	pub token_hash: String,
+	#[db(no_foreign_key)]
+	pub invited_by_id: Option<Id<AuthAccount>>,
+	pub expires_at: Timestamp,
+	pub accepted_at: Option<Timestamp>,
+	#[db(no_foreign_key)]
+	pub accepted_by_id: Option<Id<AuthAccount>>,
+	pub revoked_at: Option<Timestamp>,
+	#[db(created_at)]
+	pub created_at: Timestamp,
+}
+
+/// Per-user display & privacy preferences.
+#[table(name = "user_settings")]
+#[derive(Clone)]
+pub struct UserSettings {
+	pub id: Id<Self>,
+	#[db(unique, on_delete = cascade)]
+	pub user_id: Id<AuthAccount>,
+	pub reporting_currency_code: String,
+	#[db(default = false)]
+	pub private_guide: bool,
+	#[db(updated_at)]
+	pub updated_at: Timestamp,
+}
+
+/// A financial institution directory entry.
+#[table(name = "institution", index(name))]
+#[derive(Clone)]
+pub struct Institution {
+	pub id: Id<Self>,
+	#[db(unique)]
+	pub slug: String,
+	pub name: String,
+	pub website: Option<String>,
+	pub plaid_institution_id: Option<String>,
+	#[db(default = false)]
+	pub is_digital_bank: bool,
+	#[db(created_at)]
+	pub created_at: Timestamp,
+}
+
+/// Geographic presence and popularity rank of an institution.
+#[table(
+	name = "institution_location",
+	unique(institution_id, location_code),
+	index(institution_id),
+	index(location_code, is_popular, popularity_rank)
+)]
+#[derive(Clone)]
+pub struct InstitutionLocation {
+	pub id: Id<Self>,
+	#[db(on_delete = cascade)]
+	pub institution_id: Id<Institution>,
+	pub location_code: String,
+	#[db(default = false)]
+	pub is_popular: bool,
+	pub popularity_rank: Option<i32>,
+	#[db(created_at)]
+	pub created_at: Timestamp,
+}
+
+/// Plaid bank feed connection for an entity.
+#[table(name = "plaid_connection", index(entity_id))]
+#[derive(Clone)]
+pub struct PlaidConnection {
+	pub id: Id<Self>,
+	#[db(on_delete = cascade)]
+	pub entity_id: Id<Entity>,
+	#[db(unique)]
+	pub plaid_item_id: String,
+	pub access_token_ciphertext: Option<String>,
+	pub access_token_nonce: Option<String>,
+	pub plaid_institution_id: Option<String>,
+	pub institution_name: Option<String>,
+	pub transactions_cursor: Option<String>,
+	#[db(default = "pending")]
+	pub sync_status: String,
+	pub last_synced_at: Option<Timestamp>,
+	pub last_sync_error: Option<String>,
+	#[db(created_at)]
+	pub created_at: Timestamp,
+	#[db(updated_at)]
+	pub updated_at: Timestamp,
+}
+
+/// Bank, card, cash, loan, investment, or asset account belonging to an entity.
+#[table(
+	name = "account",
+	index(entity_id, sort_order),
+	index(plaid_connection_id, plaid_account_id)
+)]
+#[derive(Clone)]
+pub struct Account {
+	pub id: Id<Self>,
+	#[db(on_delete = cascade)]
+	pub entity_id: Id<Entity>,
+	pub name: String,
+	pub kind: String,
+	pub currency_code: String,
+	pub balance_source: String,
+	#[db(default = 0)]
+	pub balance_minor: i64,
+	#[db(default = false)]
+	pub on_budget: bool,
+	#[db(no_foreign_key)]
+	pub institution_id: Option<Id<Institution>>,
+	#[db(no_foreign_key)]
+	pub plaid_connection_id: Option<Id<PlaidConnection>>,
+	pub plaid_account_id: Option<String>,
+	pub reported_balance_minor: Option<i64>,
+	pub reported_balance_at: Option<Timestamp>,
+	#[db(no_foreign_key)]
+	pub ledger_account_id: Option<uuid::Uuid>,
+	pub reconciled_through_date: Option<Timestamp>,
+	pub note: Option<String>,
+	#[db(default = 0)]
+	pub sort_order: i32,
+	pub closed_at: Option<Timestamp>,
+	#[db(created_at)]
+	pub created_at: Timestamp,
+	#[db(updated_at)]
+	pub updated_at: Timestamp,
+}
+
+/// Point-in-time valuation snapshot for a tracking / asset account.
+#[table(
+	name = "account_valuation",
+	unique(account_id, valuation_date)
+)]
+#[derive(Clone)]
+pub struct AccountValuation {
+	pub id: Id<Self>,
+	#[db(on_delete = cascade)]
+	pub account_id: Id<Account>,
+	pub valuation_date: Timestamp,
+	pub value_minor: i64,
+	pub source: String,
+	pub note: Option<String>,
+	#[db(created_at)]
+	pub created_at: Timestamp,
+	#[db(updated_at)]
+	pub updated_at: Timestamp,
+}
+
+/// Top-level plan category grouping envelopes.
+#[table(name = "category", index(entity_id, sort_order))]
+#[derive(Clone)]
+pub struct Category {
+	pub id: Id<Self>,
+	#[db(on_delete = cascade)]
+	pub entity_id: Id<Entity>,
+	pub name: String,
+	#[db(default = 0)]
+	pub sort_order: i32,
+	#[db(default = false)]
+	pub is_hidden: bool,
+	#[db(created_at)]
+	pub created_at: Timestamp,
+	#[db(updated_at)]
+	pub updated_at: Timestamp,
+}
+
+/// Budget envelope inside a category.
+#[table(
+	name = "envelope",
+	index(entity_id),
+	index(category_id, sort_order)
+)]
+#[derive(Clone)]
+pub struct Envelope {
+	pub id: Id<Self>,
+	#[db(on_delete = cascade)]
+	pub entity_id: Id<Entity>,
+	#[db(on_delete = cascade)]
+	pub category_id: Id<Category>,
+	pub name: String,
+	#[db(default = 0)]
+	pub sort_order: i32,
+	pub note: Option<String>,
+	pub tax_category_code: Option<String>,
+	#[db(no_foreign_key)]
+	pub default_ledger_account_id: Option<uuid::Uuid>,
+	#[db(default = false)]
+	pub is_hidden: bool,
+	#[db(created_at)]
+	pub created_at: Timestamp,
+	#[db(updated_at)]
+	pub updated_at: Timestamp,
+}
+
+/// Funding target attached to an envelope.
+#[table(name = "envelope_goal", index(entity_id))]
+#[derive(Clone)]
+pub struct EnvelopeGoal {
+	pub id: Id<Self>,
+	#[db(on_delete = cascade)]
+	pub entity_id: Id<Entity>,
+	#[db(unique, on_delete = cascade)]
+	pub envelope_id: Id<Envelope>,
+	pub kind: String,
+	pub amount_minor: i64,
+	pub target_date: Option<Timestamp>,
+	#[db(created_at)]
+	pub created_at: Timestamp,
+	#[db(updated_at)]
+	pub updated_at: Timestamp,
+}
+
+/// Monthly budget allocation for an envelope (`month` = `YYYYMM`).
+#[table(
+	name = "monthly_allocation",
+	unique(envelope_id, month),
+	index(entity_id, month)
+)]
+#[derive(Clone)]
+pub struct MonthlyAllocation {
+	pub id: Id<Self>,
+	#[db(on_delete = cascade)]
+	pub entity_id: Id<Entity>,
+	#[db(on_delete = cascade)]
+	pub envelope_id: Id<Envelope>,
+	pub month: i32,
+	pub allocated_minor: i64,
+	#[db(created_at)]
+	pub created_at: Timestamp,
+	#[db(updated_at)]
+	pub updated_at: Timestamp,
+}
+
+/// Reusable monthly allocation template.
+#[table(name = "budget_template", index(entity_id))]
+#[derive(Clone)]
+pub struct BudgetTemplate {
+	pub id: Id<Self>,
+	#[db(on_delete = cascade)]
+	pub entity_id: Id<Entity>,
+	pub name: String,
+	#[db(created_at)]
+	pub created_at: Timestamp,
+	#[db(updated_at)]
+	pub updated_at: Timestamp,
+}
+
+/// Single envelope line inside a budget template.
+#[table(
+	name = "budget_template_line",
+	unique(template_id, envelope_id)
+)]
+#[derive(Clone)]
+pub struct BudgetTemplateLine {
+	pub id: Id<Self>,
+	#[db(on_delete = cascade)]
+	pub template_id: Id<BudgetTemplate>,
+	#[db(on_delete = cascade)]
+	pub envelope_id: Id<Envelope>,
+	pub allocated_minor: i64,
+}
+
+/// Merchant / payee directory per entity.
+#[table(name = "payee", unique(entity_id, name))]
+#[derive(Clone)]
+pub struct Payee {
+	pub id: Id<Self>,
+	#[db(on_delete = cascade)]
+	pub entity_id: Id<Entity>,
+	pub name: String,
+	#[db(created_at)]
+	pub created_at: Timestamp,
+}
+
+/// Auto-categorization rule mapping a payee to a default envelope.
+#[table(name = "transaction_rule", index(entity_id))]
+#[derive(Clone)]
+pub struct TransactionRule {
+	pub id: Id<Self>,
+	#[db(on_delete = cascade)]
+	pub entity_id: Id<Entity>,
+	#[db(unique, on_delete = cascade)]
+	pub payee_id: Id<Payee>,
+	#[db(on_delete = cascade)]
+	pub envelope_id: Id<Envelope>,
+	#[db(default = true)]
+	pub enabled: bool,
+	#[db(created_at)]
+	pub created_at: Timestamp,
+}
+
+/// Scheduled recurring bill, subscription, or paycheck.
+#[table(
+	name = "recurring_transaction",
+	index(entity_id, is_active),
+	index(is_active, next_date)
+)]
+#[derive(Clone)]
+pub struct RecurringTransaction {
+	pub id: Id<Self>,
+	#[db(on_delete = cascade)]
+	pub entity_id: Id<Entity>,
+	#[db(on_delete = cascade)]
+	pub account_id: Id<Account>,
+	#[db(no_foreign_key)]
+	pub payee_id: Option<Id<Payee>>,
+	#[db(no_foreign_key)]
+	pub envelope_id: Option<Id<Envelope>>,
+	pub description: String,
+	pub memo: Option<String>,
+	pub amount_minor: i64,
+	pub frequency: String,
+	pub next_date: Timestamp,
+	pub end_date: Option<Timestamp>,
+	#[db(default = true)]
+	pub is_active: bool,
+	#[db(created_at)]
+	pub created_at: Timestamp,
+	#[db(updated_at)]
+	pub updated_at: Timestamp,
+}
+
+/// Single-entry register transaction (also projected from posted ledger bank lines).
+#[table(
+	name = "transaction",
+	index(entity_id, date),
+	index(account_id, date),
+	index(payee_id),
+	index(recurring_transaction_id),
+	index(account_id, external_id)
+)]
+#[derive(Clone)]
+pub struct Transaction {
+	pub id: Id<Self>,
+	#[db(on_delete = cascade)]
+	pub entity_id: Id<Entity>,
+	#[db(on_delete = cascade)]
+	pub account_id: Id<Account>,
+	pub date: Timestamp,
+	pub amount_minor: i64,
+	pub base_amount_minor: i64,
+	#[db(default = "1")]
+	pub fx_rate: String,
+	pub fx_rate_date: Timestamp,
+	#[db(default = "identity")]
+	pub fx_rate_source: String,
+	#[db(default = "standard")]
+	pub kind: String,
+	#[db(default = "uncleared")]
+	pub status: String,
+	pub flag: Option<String>,
+	#[db(no_foreign_key)]
+	pub payee_id: Option<Id<Payee>>,
+	#[db(default = "")]
+	pub description: String,
+	pub memo: Option<String>,
+	pub external_id: Option<String>,
+	#[db(no_foreign_key)]
+	pub recurring_transaction_id: Option<Id<RecurringTransaction>>,
+	#[db(default = 0)]
+	pub revision: i64,
+	#[db(created_at)]
+	pub created_at: Timestamp,
+	#[db(updated_at)]
+	pub updated_at: Timestamp,
+}
+
+/// Envelope / ledger split line belonging to a transaction.
+#[table(
+	name = "transaction_line",
+	index(transaction_id),
+	index(envelope_id),
+	index(ledger_account_id)
+)]
+#[derive(Clone)]
+pub struct TransactionLine {
+	pub id: Id<Self>,
+	#[db(on_delete = cascade)]
+	pub transaction_id: Id<Transaction>,
+	pub amount_minor: i64,
+	pub base_amount_minor: i64,
+	#[db(no_foreign_key)]
+	pub envelope_id: Option<Id<Envelope>>,
+	#[db(no_foreign_key)]
+	pub ledger_account_id: Option<uuid::Uuid>,
+	pub tax_category_code: Option<String>,
+	pub business_use_percent: Option<i32>,
+	pub sales_tax_minor: Option<i64>,
+	pub memo: Option<String>,
+	#[db(default = 0)]
+	pub sort_order: i32,
+}
+
+/// Pair linking the outgoing and incoming legs of an account-to-account transfer.
+#[table(name = "transfer")]
+#[derive(Clone)]
+pub struct Transfer {
+	pub id: Id<Self>,
+	#[db(unique, on_delete = cascade)]
+	pub from_transaction_id: Id<Transaction>,
+	#[db(unique, on_delete = cascade)]
+	pub to_transaction_id: Id<Transaction>,
+	#[db(created_at)]
+	pub created_at: Timestamp,
+}
+
+/// Cached daily FX exchange rate (exact decimal string).
+#[table(
+	name = "fx_rate",
+	unique(currency_code, rate_date),
+	index(rate_date)
+)]
+#[derive(Clone)]
+pub struct FxRate {
+	pub id: Id<Self>,
+	pub rate_date: Timestamp,
+	pub currency_code: String,
+	pub rate: String,
+	pub provider: String,
+	pub fetched_at: Timestamp,
+}
+
+/// Immutable audit event log for entity actions.
+#[table(name = "audit_event", index(entity_id, created_at))]
+#[derive(Clone)]
+pub struct AuditEvent {
+	pub id: Id<Self>,
+	#[db(on_delete = cascade)]
+	pub entity_id: Id<Entity>,
+	#[db(no_foreign_key)]
+	pub actor_id: Id<AuthAccount>,
+	pub action: String,
+	pub subject_type: Option<String>,
+	pub subject_id: Option<uuid::Uuid>,
+	#[db(default = "{}")]
+	pub payload_json: String,
+	#[db(created_at)]
+	pub created_at: Timestamp,
+}
+
+/// Type alias helper for JSON string arrays stored in DB columns.
+pub type StringListJson = Json<Vec<String>>;

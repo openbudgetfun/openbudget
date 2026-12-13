@@ -80,7 +80,6 @@ fn message(id: &str, conversation: &str, role: &str, content: &str, views: Optio
 
 fn proposal(status: &str) -> Value {
 	json!({
-		"__className__": "AgentProposal",
 		"id": "p1", "userId": "test-user", "entityId": "studio", "conversationId": "c1",
 		"kind": "moveMoney",
 		"payloadJson": json!({
@@ -646,7 +645,6 @@ async fn ready_private(api: &mut Fixture) -> (WidgetTester, Navigation) {
 	api.guide("privateAi/status", json!({}))
 		.await
 		.reply(json!({
-			"__className__": "PrivateAiStatus",
 			"available": true, "entitled": true, "enabled": true,
 			"defaultModel": "deepseek-v4-1-flash", "models": ["deepseek-v4-1-flash"],
 			"transcriptionModel": "whisper-large-v3-turbo", "maxOutputTokens": 8192,
@@ -658,7 +656,6 @@ async fn ready_private(api: &mut Fixture) -> (WidgetTester, Navigation) {
 
 fn private_guide() -> Value {
 	json!({
-		"__className__": "PrivateGuide",
 		"systemMessagesJson": json!([{"role": "system", "content": "You are the Money guide."}]).to_string(),
 		"toolsJson": json!([{"type": "function", "function": {"name": "get_budget_month"}}]).to_string(),
 		"canPropose": true,

@@ -13,8 +13,8 @@ use leptoskit_router::Routable;
 use leptoskit_testing::Finder;
 use leptoskit_testing::Queries;
 use leptoskit_testing::WidgetTester;
-use openbudget_serverpod_client::Client;
-use openbudget_serverpod_client::Environment;
+use openbudget_api::Client;
+use openbudget_api::Environment;
 use leptoskit::reactive::Owner;
 use serde_json::Value;
 use serde_json::json;
@@ -57,7 +57,7 @@ fn fixture_requests(
 	let listener = TcpListener::bind("127.0.0.1:0").unwrap();
 	listener.set_nonblocking(!ordered).unwrap();
 	let url = format!("http://{}/api", listener.local_addr().unwrap());
-	let session = session::Session::new(Client::new(Environment::Dev, Some(&url)).unwrap());
+	let session = session::Session::new(Client::new_json(Environment::Dev, Some(&url)).unwrap());
 	let server = std::thread::spawn(move || {
 		while !exchanges.is_empty() {
 			let deadline = std::time::Instant::now() + Duration::from_secs(8);
@@ -477,7 +477,7 @@ async fn resting_routes_keep_actions_quiet() {
 				),
 				ok(
 					"transaction/list",
-					json!({"query":{"__className__":"TransactionQuery","entityId":"company","accountId":"bank","uncategorizedOnly":false,"limit":50}}),
+					json!({"query":{"entityId":"company","accountId":"bank","uncategorizedOnly":false,"limit":50}}),
 					json!({"items":[],"nextCursor":null}),
 				),
 				register_balance("bank", "GBP"),
@@ -795,7 +795,7 @@ fn posted(account_id: &str, name: &str, code: &str, amount: i64, description: &s
 
 fn transaction_request(account: &str, amount: i64, description: &str, lines: Value) -> Value {
 	json!({"input": {
-		"__className__": "TransactionInput", "accountId": account, "date": wire_date(),
+		"accountId": account, "date": wire_date(),
 		"amountMinor": amount, "description": description, "status": "uncleared", "lines": lines
 	}})
 }
@@ -811,7 +811,7 @@ fn register_balance(id: &str, currency: &str) -> (&'static str, Value, &'static 
 fn register_list(entity: &str, id: &str) -> (&'static str, Value, &'static str, Value) {
 	ok(
 		"transaction/list",
-		json!({"query":{"__className__":"TransactionQuery","entityId":entity,
+		json!({"query":{"entityId":entity,
 		"accountId":id,"uncategorizedOnly":false,"limit":50}}),
 		json!({"items":[],"nextCursor":null}),
 	)
@@ -1285,7 +1285,7 @@ async fn mixed_budgets_keep_their_names_and_record_exact_yen_spending() {
 		"travel",
 		-1200,
 		"Market",
-		json!([{"__className__":"TransactionLineInput", "amountMinor":-1200, "envelopeId":"groceries"}]),
+		json!([{"amountMinor":-1200, "envelopeId":"groceries"}]),
 	);
 	purchase["input"]["date"] = json!(older_wire);
 	purchase["input"]["payeeName"] = json!("Market");
@@ -1357,7 +1357,7 @@ async fn mixed_budgets_keep_their_names_and_record_exact_yen_spending() {
 			),
 			ok("entity/get", json!({"entityId":"company"}), company),
 			ok(
-				"serverpod_auth_core.status/signOutDevice",
+				"auth/signOut",
 				json!({}),
 				json!(null),
 			),
@@ -1868,7 +1868,7 @@ async fn plan_phone_types_the_assigned_amount_on_the_keypad() {
 			ok(
 				"transaction/list",
 				json!({"query":{
-					"__className__":"TransactionQuery","entityId":"home","envelopeId":"groceries",
+					"entityId":"home","envelopeId":"groceries",
 					"fromDate":first,"toDate":format!("{last}T00:00:00.000Z"),
 					"uncategorizedOnly":false,"limit":5
 				}}),
@@ -1945,7 +1945,7 @@ async fn back_closes_the_sheet_then_the_selection_then_the_screen() {
 	let list = ok(
 		"transaction/list",
 		json!({"query":{
-			"__className__":"TransactionQuery","entityId":"home","envelopeId":"groceries",
+			"entityId":"home","envelopeId":"groceries",
 			"fromDate":first,"toDate":format!("{last}T00:00:00.000Z"),
 			"uncategorizedOnly":false,"limit":5
 		}}),
@@ -2047,7 +2047,7 @@ async fn back_puts_the_keypad_away_before_the_sheet() {
 		[ok(
 			"transaction/list",
 			json!({"query":{
-				"__className__":"TransactionQuery","entityId":"home","envelopeId":"groceries",
+				"entityId":"home","envelopeId":"groceries",
 				"fromDate":first,"toDate":format!("{last}T00:00:00.000Z"),
 				"uncategorizedOnly":false,"limit":5
 			}}),
@@ -2246,7 +2246,7 @@ async fn plan_undo_stays_above_the_open_category_sheet() {
 				ok(
 					"transaction/list",
 					json!({"query":{
-						"__className__":"TransactionQuery","entityId":"home","envelopeId":"groceries",
+						"entityId":"home","envelopeId":"groceries",
 						"fromDate":first,"toDate":format!("{last}T00:00:00.000Z"),
 						"uncategorizedOnly":false,"limit":5
 					}}),
@@ -2583,7 +2583,7 @@ async fn plan_category_address_closes_before_leaving_and_docks_when_resized() {
 		ok(
 			"transaction/list",
 			json!({"query":{
-				"__className__":"TransactionQuery","entityId":"home","envelopeId":"groceries",
+				"entityId":"home","envelopeId":"groceries",
 				"fromDate":first,"toDate":format!("{last}T00:00:00.000Z"),
 				"uncategorizedOnly":false,"limit":5
 			}}),

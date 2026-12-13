@@ -12,7 +12,7 @@ use leptoskit_skribble::WiredBox;
 use leptoskit_skribble::ink::tone_class;
 use openbudget_messages::En;
 use openbudget_messages::Messages;
-use openbudget_serverpod_client::BudgetMonth;
+use openbudget_api::BudgetMonth;
 
 use crate::components::balances::budget_amount;
 use crate::components::calm;
@@ -1229,8 +1229,8 @@ mod tests {
 	use leptoskit_testing::Finder;
 	use leptoskit_testing::Queries;
 	use leptoskit_testing::WidgetTester;
-	use openbudget_serverpod_client::Client;
-	use openbudget_serverpod_client::Environment;
+	use openbudget_api::Client;
+	use openbudget_api::Environment;
 	use leptoskit::reactive::Owner;
 
 	use super::*;
@@ -1364,7 +1364,7 @@ mod tests {
 		tokio::task::LocalSet::new()
 			.run_until(async move {
 				let session =
-					session::Session::new(Client::new(Environment::Dev, Some(&url)).unwrap());
+					session::Session::new(Client::new_json(Environment::Dev, Some(&url)).unwrap());
 				session.sign_in(
 					serde_json::from_value(
 						serde_json::json!({"authStrategy":"jwt","token":"token","authUserId":"user","scopeNames":[]}),
@@ -1688,7 +1688,7 @@ mod tests {
 		tokio::task::LocalSet::new()
 			.run_until(async move {
 				let session =
-					session::Session::new(Client::new(Environment::Dev, Some(&url)).unwrap());
+					session::Session::new(Client::new_json(Environment::Dev, Some(&url)).unwrap());
 				session.sign_in(
 					serde_json::from_value(
 						serde_json::json!({"authStrategy":"jwt","token":"token","authUserId":"user","scopeNames":[]}),
@@ -1747,7 +1747,7 @@ mod tests {
 		tokio::task::LocalSet::new()
 			.run_until(async move {
 				let session =
-					session::Session::new(Client::new(Environment::Dev, Some(&url)).unwrap());
+					session::Session::new(Client::new_json(Environment::Dev, Some(&url)).unwrap());
 				session.sign_in(
 					serde_json::from_value(
 						serde_json::json!({"authStrategy":"jwt","token":"token","authUserId":"user","scopeNames":[]}),
@@ -1811,7 +1811,7 @@ mod tests {
 		tokio::task::LocalSet::new()
 			.run_until(async move {
 				let session =
-					session::Session::new(Client::new(Environment::Dev, Some(&url)).unwrap());
+					session::Session::new(Client::new_json(Environment::Dev, Some(&url)).unwrap());
 				session.sign_in(
 					serde_json::from_value(
 						serde_json::json!({"authStrategy":"jwt","token":"token","authUserId":"user","scopeNames":[]}),
@@ -1868,7 +1868,7 @@ mod tests {
 		tokio::task::LocalSet::new()
 			.run_until(async move {
 				let session =
-					session::Session::new(Client::new(Environment::Dev, Some(&url)).unwrap());
+					session::Session::new(Client::new_json(Environment::Dev, Some(&url)).unwrap());
 				session.sign_in(
 					serde_json::from_value(
 						serde_json::json!({"authStrategy":"jwt","token":"token","authUserId":"user","scopeNames":[]}),
@@ -2023,7 +2023,7 @@ mod tests {
 		tokio::task::LocalSet::new()
 			.run_until(async move {
 				let session =
-					session::Session::new(Client::new(Environment::Dev, Some(&url)).unwrap());
+					session::Session::new(Client::new_json(Environment::Dev, Some(&url)).unwrap());
 				session.sign_in(
 					serde_json::from_value(
 						serde_json::json!({"authStrategy":"jwt","token":"token","authUserId":"user","scopeNames":[]}),
@@ -2171,7 +2171,7 @@ mod tests {
 			tokio::task::LocalSet::new()
 				.run_until(async move {
 					let session =
-						session::Session::new(Client::new(Environment::Dev, Some(&url)).unwrap());
+						session::Session::new(Client::new_json(Environment::Dev, Some(&url)).unwrap());
 					session.sign_in(
 						serde_json::from_value(
 							serde_json::json!({"authStrategy":"jwt","token":"token","authUserId":"user","scopeNames":[]}),

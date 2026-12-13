@@ -58,7 +58,6 @@
     "**/*.t.md",
     "**/Flutter/GeneratedPluginRegistrant.swift",
     "**/Pods/",
-    "**/test_tools/serverpod_test_tools.dart",
     "pubspec.lock",
     "**/pubspec.lock",
     ".monochange/local/**",

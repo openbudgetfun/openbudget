@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use openbudget_reader_client::ReceiptCodes;
-use openbudget_serverpod_client::receipt::MAX_RECEIPT_BYTES;
+use openbudget_api::receipt::MAX_RECEIPT_BYTES;
 
 use crate::services::intake::Receipt;
 use crate::services::intake::StagedFile;

@@ -1,9 +1,8 @@
-//! The tools, prompts and resources Dart serves, as `leptoskit_mcp`
-//! registrations that forward to the gateway.
+//! The tools, prompts, and resources served by OpenBudget's native LeptosKit
+//! MCP server, registered with `leptoskit_mcp`.
 //!
-//! `catalog.json` is written by `openbudget_server/tool/generate_integrations.dart`
-//! from the gateway's own lists, and CI fails when it is stale, so what this
-//! server lists is exactly what Dart runs.
+//! `catalog.json` is the single source of truth; `scripts/generate-integrations.py`
+//! keeps `integrations/openbudget/` synced to it and CI checks `--check`.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;

@@ -1,9 +1,0 @@
-### The managed feature that owns an attempt UUID.
-enum: AgentUsagePurpose
-serverOnly: true
-serialized: byName
-values:
-  - reader
-  - chat
-  ### A sealed request relayed to the privacy enclave.
-  - privateAi

@@ -10,110 +10,93 @@ in [ai-integrations.md](ai-integrations.md).
 
 > The agent's answers are guidance, not regulated financial or tax advice.
 
-## How it is served
+### How it is served
 
-The app server speaks MCP with LeptosKit's
-[`leptoskit_mcp`](https://github.com/leptoskit/leptoskit/tree/main/crates/leptoskit_mcp)
-(`openbudget_kit/openbudget_kit_backend/src/mcp/`): protocol versions,
-`server/discover`, tool lists filtered by level, step-up challenges, browser
-origin checks, body limits and the audit trail. The Serverpod web server keeps
-everything that needs the database:
+The single unified `openbudget_kit` binary serves **everything natively in Rust**
+using LeptosKit (`leptoskit_mcp`, `leptoskit_idp`, `leptoskit_auth`,
+`leptoskit_db`, and `leptoskit_agent_ui`) with **zero external proxy hops**:
 
-- the OAuth authorization server (`/oauth/*`, `/.well-known/oauth-*`), the
-  personal access tokens and the connect screen's endpoints;
-- every tool, prompt and resource, run through a token-authenticated gateway
-  at `POST /agent/v1/mcp-gateway`
-  (`openbudget_server/lib/src/agent/mcp/agent_mcp_gateway.dart`).
+- `POST /mcp` and `/.well-known/mcp-connect.json` run via `leptoskit_mcp` backed
+  directly in-process by `openbudget_kit_backend::mcp::NativeGateway`;
+- `/oauth/*` and `/.well-known/oauth-*` run directly via `leptoskit_idp`
+  (including PKCE S256, dynamic client registration, client metadata documents,
+  and Google Gemini non-rotating refresh compatibility);
+- Personal access tokens (`obk_...`) and OAuth access tokens verify directly
+  against `openbudget-db` with 60-second debounced `last_used_at` updates;
+- Saved interactive views (`/views/<id>` and `/api/views/v1/{id}/render`) read
+  `agent_view` straight from `openbudget-db`.
 
-The app server sends each call's bearer token on to the gateway, which checks
-the token and its level again before it runs anything, so the gateway is safe
-to reach from outside. The tool, prompt and resource list is
-`openbudget_kit_backend/src/mcp/catalog.json`, which
-`dart run tool/generate_integrations.dart` writes from the server and CI checks
-with `--check`.
+The tool, prompt, and resource list lives in
+`openbudget_kit/openbudget_kit_backend/src/mcp/catalog.json`, and
+`python3 scripts/generate-integrations.py` keeps `integrations/openbudget/` in
+sync (verified with `--check` in CI).
 
-In production the load balancer sends `/mcp` and
-`/.well-known/mcp-connect.json` to the app server, and `/oauth/*`,
-`/.well-known/oauth-*` and `/agent/v1/mcp-gateway` to the Serverpod web server.
-
-| App server variable              | Default                          | Purpose                                                                                       |
-| -------------------------------- | -------------------------------- | --------------------------------------------------------------------------------------------- |
-| `OPENBUDGET_MCP_PUBLIC_URL`      | `https://app.openbudget.app/mcp` | The exact MCP URL people paste into an app. Must equal Serverpod's `mcpPublicUrl`.            |
-| `OPENBUDGET_MCP_GATEWAY_URL`     | `https://app.openbudget.app`     | Where the app server reaches the Serverpod web server; a private address works as well.       |
-| `OPENBUDGET_MCP_ALLOWED_ORIGINS` | none                             | Comma-separated browser origins allowed to call `/mcp`.                                       |
-| `OPENBUDGET_API_URL`             | `https://api.openbudget.app`     | The Serverpod API, where the `/views/<id>` page reads a saved view with the person's sign-in. |
-| `OPENBUDGET_PRIVATE_AI_URL`      | the gateway URL                  | Where `/private-ai/*` (privacy mode's relay) is forwarded; see `docs/privacy-mode.md`.        |
+| Server variable                  | Default                          | Purpose                                                                      |
+| -------------------------------- | -------------------------------- | ---------------------------------------------------------------------------- |
+| `DATABASE_URL`                   | `sqlite://openbudget.db`         | Postgres (`postgres://...`) or SQLite (`sqlite://...`) connection string.    |
+| `OPENBUDGET_PUBLIC_ORIGIN`       | `http://<site_addr>`             | Public origin for OAuth issuer, `/mcp`, and saved `/views/<id>` links.       |
+| `OPENBUDGET_SIGNING_KEY`         | dev default                      | Secret key used by `leptoskit_auth`, `leptoskit_idp`, and blob capabilities. |
+| `OPENBUDGET_MCP_PUBLIC_URL`      | `<origin>/mcp`                   | The exact `/mcp` URL people paste into an AI app.                            |
+| `OPENBUDGET_MCP_ALLOWED_ORIGINS` | none                             | Comma-separated browser origins allowed to call `/mcp`.                      |
+| `OPENBUDGET_PRIVATE_AI_URL`      | `https://api.tinfoil.sh`         | Upstream origin for `/private-ai/*` sealed enclave relay.                    |
 
 ## Access levels
 
 Every connection has one of three levels, and each includes the ones before:
 
-| Level     | Scope                | What it allows                                                       |
-| --------- | -------------------- | -------------------------------------------------------------------- |
-| `read`    | `openbudget.read`    | Read budgets, accounts, transactions, goals, schedules and reports.  |
-| `propose` | `openbudget.propose` | Also create proposals the person applies or dismisses in OpenBudget. |
-| `write`   | `openbudget.write`   | Also change data directly: transactions, accounts, envelopes, money. |
+| Level     | Scope                | What it allows                                                                     |
+| --------- | -------------------- | ---------------------------------------------------------------------------------- |
+| `read`    | `openbudget.read`    | Read budgets, accounts, transactions, spending cuts, goals, schedules and reports. |
+| `propose` | `openbudget.propose` | Also create proposals (including spending-cut targets) reviewed in OpenBudget.     |
+| `write`   | `openbudget.write`   | Also change data directly: transactions, accounts, envelopes, money, targets.      |
 
 A connection only lists the tools its level allows, so a model never plans a
 change it cannot make. Calling a known tool above the level returns a tool
 error; for an OAuth connection the error carries
 `_meta["mcp/www_authenticate"]` with `insufficient_scope`, so ChatGPT can ask
 the person to connect again at a higher level. Every tool is listed with its
-level in [integrations/openbudget/TOOLS.md](../integrations/openbudget/TOOLS.md),
-which `openbudget_server/tool/generate_integrations.dart` writes from the
-server.
+level in [integrations/openbudget/TOOLS.md](../integrations/openbudget/TOOLS.md).
 
-## Sign in with OAuth
+## Monthly spending cuts & tandem email cross-check
+
+OpenBudget **never** connects to Gmail or reads your email. Instead, connecting
+an email-enabled AI app (**Claude**, **ChatGPT**, or **Gemini**) over MCP lets
+the two work in tandem:
+
+1. Run the `cut_spending` prompt or call `review_spending_cuts`.
+2. OpenBudget returns your "Saved from spending" progress vs baseline,
+   already-reduced envelopes and merchants, recurring charges (with
+   price-increase flags), possible duplicate or overlapping charges, frequent
+   habit spending, enjoy-aware trims, and clean `emailSearchTerms` +
+   `suggestedEmailQueries`, plus an interactive MCP Apps chart view.
+3. Your AI app searches your email on your side using those merchant terms and
+   dates to surface renewal reminders, price hikes, and duplicate billing.
+4. Save a target with `propose_set_spending_cut_target` (`propose` level) or
+   `set_spending_cut_target` (`write` level).
+
+See [spending-cuts.md](spending-cuts.md) for full details.
+
+## Sign in with OAuth 2.1 (`leptoskit_idp`)
 
 AI apps that host connectors (claude.ai, ChatGPT, Gemini, Grok, Muse) and
 clients such as Claude Code sign in with OAuth 2.1:
 
 1. The first unauthenticated request gets `401` with
    `WWW-Authenticate: Bearer resource_metadata=".../.well-known/oauth-protected-resource/mcp"`.
-2. The client reads the protected resource metadata (RFC 9728) and the
-   authorization server metadata at
-   `/.well-known/oauth-authorization-server` (RFC 8414).
-3. It identifies itself with a client ID metadata document (an HTTPS URL, as
-   Claude and ChatGPT do) or registers at `POST /oauth/register` (RFC 7591,
-   as Gemini does). Clients are public unless they register with a client
-   secret method. Redirect URIs must be HTTPS or loopback HTTP, as the MCP
-   spec requires, or use the scheme of a known desktop app: `cursor`,
-   `vscode`, `vscode-insiders` or `windsurf`. The `agentOAuthAppSchemes`
-   password adds more, such as `zed`. Every other scheme is refused, and a
-   stored redirect that no longer qualifies gets an error page at sign-in.
-4. `GET /oauth/authorize` needs PKCE `S256` and `resource` equal to the MCP
-   URL (RFC 8707). It sends the browser to the app's connect screen
-   (`/connect?request=<handle>`), where the person signs in if needed, sees
-   the app's name and where it returns to, and picks a level. The level
-   starts at what the app asked for, capped at `propose`.
-5. The redirect back carries `code`, `state` and `iss` (RFC 9207). The client
-   exchanges the code at `POST /oauth/token` for a one-hour access token and
-   a 90-day refresh token. A public client's refresh token rotates on every
-   use, as the MCP spec requires, and a rotated-out token that comes back
-   ends the connection. A client that registered with `client_secret_post` or
-   `client_secret_basic` must present its secret at the token endpoint; if
-   every redirect it registered is Google's
-   `oauth-redirect*.googleusercontent.com`, it keeps one refresh token, which
-   Google's connected apps require. A reused authorization code revokes the
-   grant.
-6. `POST /oauth/revoke` (RFC 7009) revokes a refresh token.
+2. The client discovers protected resource metadata (RFC 9728) and
+   authorization server metadata at `/.well-known/oauth-authorization-server`
+   (RFC 8414).
+3. It identifies itself with a client ID metadata document (Claude, ChatGPT) or
+   registers dynamically at `POST /oauth/register` (RFC 7591, Gemini).
+4. `GET /oauth/authorize` enforces PKCE `S256` and RFC 8707 `resource`, sends
+   the browser to `/connect?request=<handle>`, and lets the person pick an
+   access level.
+5. `POST /oauth/token` issues access and refresh tokens (supporting both
+   rotating public-client refresh tokens and Google's non-rotating refresh
+   tokens). `POST /oauth/revoke` revokes grants cleanly.
 
-Access tokens are `oba_` strings signed with HMAC-SHA256 and bound to the MCP
-URL; the server stores only hashes of refresh tokens and codes. People see
-and disconnect their apps under **Settings → AI apps**, which calls
-`AgentOAuthEndpoint.listConnections` and `disconnect`.
-
-### Server passwords
-
-| Password                | Default                            | Purpose                                     |
-| ----------------------- | ---------------------------------- | ------------------------------------------- |
-| `mcpPublicUrl`          | `<web server public URL>/mcp`      | The exact MCP URL people paste into an app. |
-| `agentOAuthConsentUrl`  | `<origin of mcpPublicUrl>/connect` | The app's connect screen.                   |
-| `agentOAuthSigningKey`  | derived from `serviceSecret`       | HMAC key for access tokens.                 |
-| `agentOAuthAppSchemes`  | none                               | Extra desktop app redirect schemes.         |
-| `oauthTrustedProxyHops` | `0`                                | Proxies appending to `X-Forwarded-For`.     |
-
-OAuth turns off (its routes answer `404`) when no signing key can be found.
+People see and disconnect connected AI apps under **Settings → AI apps**
+(`POST /agentOAuth/listConnections` and `POST /agentOAuth/disconnect`).
 
 ## Protocol versions
 
@@ -126,41 +109,20 @@ The server is stateless and speaks two eras of MCP on the same URL:
 - `2025-11-25`, `2025-06-18`, `2025-03-26` and `2024-11-05`: `initialize`
   negotiates the version as before.
 
-It offers tools, prompts (`money_guide`, `monthly_check_in`,
-`record_spending`, `tidy_transactions`, `debt_overview`, `tax_year_check`)
-and resources: the Money guide rules (`openbudget://guide/rules`), the
-never-suggest list, every knowledge card (`openbudget://knowledge/{id}`) and
-a per-budget brief (`openbudget://budgets/{entityId}/brief`). The server
-instructions and the rules are the in-app Money guide's, with a Changes
-section for the connection's level, so every model answers the same way.
+It offers 65 tools, 7 prompts (`money_guide`, `monthly_check_in`,
+`cut_spending`, `record_spending`, `tidy_transactions`, `debt_overview`,
+`tax_year_check`) and 22 compile-time embedded resources: the Money guide rules
+(`openbudget://guide/rules`), the never-suggest list, every knowledge card
+(`openbudget://knowledge/{id}`) and a per-budget brief
+(`openbudget://budgets/{entityId}/brief`).
 
 ## Create a personal access token
 
-1. Open OpenBudget and go to the assistant's **External agents** settings.
-2. Create a token, give it a name such as `Claude Code`, and choose its level.
-3. Copy the token immediately. It is shown once and cannot be recovered; the
-   server stores only its SHA-256 hash.
-
-Token creation and revocation go through `AgentTokenEndpoint`, which the app
-calls with your signed-in session. When the External agents screen is not in
-your build, the same call is available from any signed-in `Client`:
-
-```dart
-final created = await client.agentToken.createAccessToken(
-  'Claude Code',
-  true, // allow propose tools; false makes the token read-only
-);
-print(created.token);
-
-// Or with a level: read, propose or write.
-final full = await client.agentToken.createAccessTokenWithLevel(
-  'Home server',
-  AgentAccessLevel.write,
-);
-
-final tokens = await client.agentToken.listAccessTokens();
-await client.agentToken.revokeAccessToken(created.view.id);
-```
+1. Open OpenBudget and go to **Settings → AI apps**.
+2. Create a token (`POST /agentToken/create`), give it a name such as
+   `Claude Code`, and choose its access level.
+3. Copy the `obk_...` token immediately. It is shown once and cannot be
+   recovered; the server stores only its SHA-256 hash.
 
 A user may hold ten unrevoked tokens at once. Revoking is immediate and
 idempotent; a revoked token is rejected on its next request. The token list
@@ -263,12 +225,12 @@ How they are shown:
   per person) and the result's `url` opens it at `/views/<id>`. The page hosts
   the same widget in a frame sandboxed to scripts only and asks the app server
   to draw it (`POST /api/views/v1/<id>/render`) with the person's own sign-in,
-  which Serverpod checks (`agentView.get`), so a view only ever opens for its
+  which the native LeptosKit backend checks (`agentView.get`), so a view only ever opens for its
   owner. The widget page is `GET /api/views/v1/frame`.
 
 Problems in a document come back to the model in the tool's text and in
 `structuredContent.viewProblems`, and are not shown to the person. The what-if
-maths lives in `openbudget_core/lib/src/forecast/`: the baseline is the
+maths lives in `openbudget_kit/crates/openbudget-core/src/planning.rs`: the baseline is the
 purchase planner's (today's cash and the average income and spending of the
 last three complete months), cash earns nothing, inflation is left out, and
 investment returns are the model's stated assumptions.

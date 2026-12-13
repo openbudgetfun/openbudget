@@ -33,13 +33,13 @@ use openbudget_money::currency_decimals_for_code;
 use openbudget_money::currency_symbol_for_code;
 use openbudget_money::format_minor_total_for_code;
 use openbudget_money::normalize_currency_code;
-use openbudget_serverpod_client::Account;
-use openbudget_serverpod_client::Client;
-use openbudget_serverpod_client::Error;
-use openbudget_serverpod_client::FxQuoteView;
-use openbudget_serverpod_client::ReportGrouping;
-use openbudget_serverpod_client::TransactionQuery;
-use openbudget_serverpod_client::TransactionView;
+use openbudget_api::Account;
+use openbudget_api::Client;
+use openbudget_api::Error;
+use openbudget_api::FxQuoteView;
+use openbudget_api::ReportGrouping;
+use openbudget_api::TransactionQuery;
+use openbudget_api::TransactionView;
 
 use crate::components::calendar;
 use crate::components::calm::Rule;
@@ -54,8 +54,12 @@ use crate::components::ledger_layout::quiet_action;
 use crate::components::ledger_layout::{self};
 use crate::components::sketch::HandButton;
 use crate::components::widths;
+use openbudget_messages::En;
+use openbudget_messages::Messages;
+
 use crate::navigation;
 use crate::routes::Accounts;
+use crate::routes::CutSpending;
 use crate::routes::Login;
 use crate::routes::Navigation;
 use crate::services::session;
@@ -155,7 +159,7 @@ struct Period {
 impl Period {
 	fn new(first: NaiveDate, last: NaiveDate) -> Option<Self> {
 		let period = Self { first, last };
-		// Match Serverpod's MonthKey range, and keep the chart readable.
+		// Match the API's MonthKey range, and keep the chart readable.
 		(first <= last
 			&& first.year() >= 1900
 			&& last.year() <= 9999
@@ -259,7 +263,7 @@ struct Budget {
 	/// The budget's time zone, which says what day it is for its rates.
 	time_zone: String,
 	/// The budget itself, which the header names.
-	entity: openbudget_serverpod_client::Entity,
+	entity: openbudget_api::Entity,
 }
 
 #[derive(Clone, Debug)]
@@ -2430,6 +2434,13 @@ pub fn Page(route: &Reflect, navigation: &Navigation) -> Element {
 			None => note,
 		}
 	});
+	let cut_spending_link = {
+		let nav = navigation.clone();
+		let entity_id = route.entity_id.clone();
+		quiet_action(En.spending_cuts_title(), Icon::Reflect).on_press(move || {
+			nav.navigate(CutSpending::new(entity_id.clone()));
+		})
+	};
 	let header =
 		if wide {
 			View()
@@ -2439,6 +2450,7 @@ pub fn Page(route: &Reflect, navigation: &Navigation) -> Element {
 					View()
 						.class("flex-row flex-wrap items-center gap-x-4 gap-y-2")
 						.child(period_chips(route, navigation, false, open_custom.clone()))
+						.child(cut_spending_link)
 						.children(in_currency),
 				)
 		} else {
@@ -2446,18 +2458,23 @@ pub fn Page(route: &Reflect, navigation: &Navigation) -> Element {
 				.class("w-full gap-2.5")
 				.child(
 					View()
-						.class("w-full gap-0.5")
-						.child(heading)
-						.children(
-							period_label
-								.as_ref()
-								.zip(budget.as_ref())
-								.map(|(label, budget)| {
-									Text(format!("{label} · in {}", budget.currency))
-										.class("text-sm")
-										.class(tone_class("text", INK_2))
-								}),
-						),
+						.class("w-full flex-row flex-wrap items-start justify-between gap-2")
+						.child(
+							View()
+								.class("min-w-0 flex-1 gap-0.5")
+								.child(heading)
+								.children(
+									period_label
+										.as_ref()
+										.zip(budget.as_ref())
+										.map(|(label, budget)| {
+											Text(format!("{label} · in {}", budget.currency))
+												.class("text-sm")
+												.class(tone_class("text", INK_2))
+										}),
+								),
+						)
+						.child(cut_spending_link),
 				)
 				.child(period_chips(route, navigation, true, open_custom.clone()))
 		};

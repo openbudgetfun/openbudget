@@ -2,8 +2,8 @@
 use leptoskit::prelude::*;
 use leptoskit_router::Route;
 use leptoskit_skribble::ink::tone_class;
-use openbudget_serverpod_client::ledger::Journal;
-use openbudget_serverpod_client::ledger::TrialBalance;
+use openbudget_api::ledger::Journal;
+use openbudget_api::ledger::TrialBalance;
 
 use crate::components::calm;
 use crate::components::ledger_icons::Icon;
@@ -110,7 +110,7 @@ fn waiting(
 	journals: &[Journal],
 	receipts: &std::collections::BTreeMap<
 		String,
-		Vec<openbudget_serverpod_client::receipt::ReceiptSummary>,
+		Vec<openbudget_api::receipt::ReceiptSummary>,
 	>,
 ) -> Waiting {
 	let bank = match (bank, report) {

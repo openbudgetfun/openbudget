@@ -14,13 +14,13 @@ OpenBudget helps people stop paying more than they have to for fines, penalties 
 
 | Where                                                                       | What                                                                                                                                                            |
 | --------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `openbudget_core/lib/src/models/notice_*.yaml`                              | `NoticeKind`, `NoticeStatus`, `NoticeAction`, `NoticeStage`, `NoticeDeadline`, shared by the server and clients                                                 |
-| `openbudget_core/lib/src/notices/`                                          | The schedule, the outlook (owed now, until when, cost of missing it), reminder days and the fines and fees review                                               |
-| `openbudget_server/lib/src/notices/`                                        | Table `notice`, `NoticeDraft`, `NoticeEndpoint` (`list`, `create`, `update`, `delete`, `review`), the reminder email and its hourly future call. One migration. |
-| `openbudget_server/lib/src/agent/`                                          | Tools `list_notices` and `review_fines_and_fees`, also on MCP                                                                                                   |
+| `openbudget_kit/crates/openbudget-core/src/notices.rs`                      | `NoticeKind`, `NoticeStatus`, schedules, outlooks, reminder days, and the fines and fees review                                                                 |
+| `openbudget_kit/crates/openbudget-db/src/planning.rs`                       | Native `leptoskit_db` `notice` table                                                                                                                            |
+| `openbudget_kit/openbudget_kit_backend/src/api/planning.rs`                 | Notice endpoints (`list`, `create`, `update`, `delete`, `review`)                                                                                               |
+| `openbudget_kit/openbudget_kit_backend/src/mcp/native.rs`                   | Tools `list_notices` and `review_fines_and_fees` served in-process over MCP                                                                                     |
 | `openbudget_kit/crates/intake/`                                             | Intake kind `penalty_notice`, the `notice` facts and the `track_notice` change                                                                                  |
 | `openbudget_kit/crates/reader-types/`, `openbudget_kit_backend/src/reader/` | A letter's optional `back` page: two photos of one letter, under one file's limit, sent to the model front then back                                            |
-| `openbudget_kit/crates/serverpod-client/src/notices.rs`                     | The notice wire types and calls                                                                                                                                 |
+| `openbudget_kit/crates/openbudget-api/src/notices.rs`                       | The notice wire types and calls (LKW v1 + JSON)                                                                                                                 |
 | `openbudget_kit/openbudget_kit_app/`                                        | Jot's notice note (Track and remind me, Add the back), `services/notices.rs` (the outlook on the device) and the Fines and fees screen under More               |
 
 ## Limits

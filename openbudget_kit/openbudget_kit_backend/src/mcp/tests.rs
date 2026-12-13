@@ -122,8 +122,6 @@ impl Gateway for FakeGateway {
 fn settings(allowed_origins: &[&str]) -> McpSettings {
 	McpSettings {
 		public_url: Url::parse("https://app.openbudget.app/mcp").unwrap(),
-		gateway_origin: Url::parse("http://127.0.0.1:8082").unwrap(),
-		api_origin: Url::parse("http://127.0.0.1:8080").unwrap(),
 		allowed_origins: allowed_origins
 			.iter()
 			.map(|origin| (*origin).to_owned())
@@ -789,4 +787,356 @@ async fn the_views_page_frame_is_served_for_the_app_only() {
 		.await
 		.unwrap();
 	assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn native_leptoskit_api_lkw_wire_and_mcp_spending_cuts_end_to_end() {
+	use chrono::Duration;
+	use chrono::Utc;
+	use openbudget_db::NewAccount;
+	use openbudget_db::NewCategory;
+	use openbudget_db::NewEntity;
+	use openbudget_db::NewEnvelope;
+	use openbudget_db::NewPayee;
+	use openbudget_db::NewTransaction;
+	use openbudget_db::NewTransactionLine;
+
+	let db = openbudget_db::open_in_memory().await.unwrap();
+	let state = crate::BackendState::new(
+		db.clone(),
+		"https://app.openbudget.app",
+		b"test-signing-key-for-native-e2e",
+		None,
+	)
+	.unwrap();
+
+	let auth = crate::api::auth::register_email_password(
+		&state,
+		"cuts@openbudget.test",
+		"CorrectHorseBatteryStaple1!",
+		&leptoskit_auth::RequestInfo::default(),
+	)
+	.await
+	.unwrap();
+	let owner_id =
+		openbudget_db::Id::from_uuid(uuid::Uuid::parse_str(&auth.auth_user_id).unwrap());
+
+	let entity = NewEntity {
+		owner_id,
+		name: "Personal Budget".into(),
+		kind: "individual".into(),
+		country_code: "GB".into(),
+		base_currency_code: "GBP".into(),
+		time_zone: "Europe/London".into(),
+		accounting_mode: "envelope".into(),
+		fiscal_year_end_month: 4,
+		fiscal_year_end_day: 5,
+		include_in_net_worth: true,
+		linked_personal_entity_id: None,
+		sort_order: 0,
+		archived_at: None,
+	}
+	.insert(&db)
+	.await
+	.unwrap();
+
+	let acc = NewAccount {
+		entity_id: entity.id,
+		name: "Monzo Current".into(),
+		kind: "checking".into(),
+		currency_code: "GBP".into(),
+		balance_source: "transactions".into(),
+		balance_minor: 0,
+		on_budget: true,
+		institution_id: None,
+		plaid_connection_id: None,
+		plaid_account_id: None,
+		reported_balance_minor: None,
+		reported_balance_at: None,
+		ledger_account_id: None,
+		reconciled_through_date: None,
+		note: None,
+		sort_order: 0,
+		closed_at: None,
+	}
+	.insert(&db)
+	.await
+	.unwrap();
+
+	let cat = NewCategory {
+		entity_id: entity.id,
+		name: "Fun".into(),
+		sort_order: 0,
+		is_hidden: false,
+	}
+	.insert(&db)
+	.await
+	.unwrap();
+	let env_subs = NewEnvelope {
+		entity_id: entity.id,
+		category_id: cat.id,
+		name: "Subscriptions".into(),
+		sort_order: 0,
+		note: None,
+		tax_category_code: None,
+		default_ledger_account_id: None,
+		is_hidden: false,
+	}
+	.insert(&db)
+	.await
+	.unwrap();
+
+	let netflix = NewPayee {
+		entity_id: entity.id,
+		name: "Netflix".into(),
+	}
+	.insert(&db)
+	.await
+	.unwrap();
+	let disney = NewPayee {
+		entity_id: entity.id,
+		name: "Disney+".into(),
+	}
+	.insert(&db)
+	.await
+	.unwrap();
+
+	let now = Utc::now();
+	for (days_ago, payee, amt, desc) in [
+		(70, netflix.id, -1_099, "Netflix"),
+		(40, netflix.id, -1_099, "Netflix"),
+		(10, netflix.id, -1_299, "Netflix"),
+		(68, disney.id, -899, "Disney+"),
+		(38, disney.id, -899, "Disney+"),
+		(8, disney.id, -899, "Disney+"),
+	] {
+		let dt = now - Duration::days(days_ago);
+		let tx = NewTransaction {
+			entity_id: entity.id,
+			account_id: acc.id,
+			date: dt,
+			amount_minor: amt,
+			base_amount_minor: amt,
+			fx_rate: "1".into(),
+			fx_rate_date: dt,
+			fx_rate_source: "identity".into(),
+			kind: "standard".into(),
+			status: "cleared".into(),
+			flag: None,
+			payee_id: Some(payee),
+			description: desc.into(),
+			memo: None,
+			external_id: None,
+			recurring_transaction_id: None,
+			revision: 0,
+		}
+		.insert(&db)
+		.await
+		.unwrap();
+		NewTransactionLine {
+			transaction_id: tx.id,
+			amount_minor: amt,
+			base_amount_minor: amt,
+			envelope_id: Some(env_subs.id),
+			ledger_account_id: None,
+			tax_category_code: None,
+			business_use_percent: None,
+			sales_tax_minor: None,
+			memo: None,
+			sort_order: 0,
+		}
+		.insert(&db)
+		.await
+		.unwrap();
+	}
+
+	let api_router: Router = crate::api::router(state.clone());
+	let mcp = Mcp::from_state(state.clone()).unwrap();
+	let mcp_router: Router = mcp.router();
+
+	// 1. Call POST /spendingCut/setTarget over LKW v1 binary AND verify compressed payload!
+	let req_body = leptoskit_wire::to_bytes_with(
+		&json!({
+			"entityId": entity.id.to_string(),
+			"monthlyTargetMinor": 10_000,
+			"note": "Trim overlapping streaming"
+		}),
+		leptoskit_wire::Options::lz4().human_readable(true),
+	)
+	.unwrap();
+	let lkw_resp = api_router
+		.clone()
+		.oneshot(
+			Request::post("/spendingCut/setTarget")
+				.header(header::AUTHORIZATION, format!("Bearer {}", auth.token))
+				.header(header::CONTENT_TYPE, leptoskit_wire::CONTENT_TYPE)
+				.header(header::ACCEPT, leptoskit_wire::CONTENT_TYPE)
+				.body(Body::from(req_body))
+				.unwrap(),
+		)
+		.await
+		.unwrap();
+	assert_eq!(lkw_resp.status(), StatusCode::OK);
+	assert_eq!(
+		lkw_resp.headers()[header::CONTENT_TYPE],
+		leptoskit_wire::CONTENT_TYPE
+	);
+	let lkw_bytes = to_bytes(lkw_resp.into_body(), usize::MAX).await.unwrap();
+	let review_lkw: openbudget_core::spending_cuts::SpendingCutsReview =
+		leptoskit_wire::from_bytes(&lkw_bytes).unwrap();
+	assert_eq!(
+		review_lkw.progress.target.as_ref().unwrap().monthly_target_minor,
+		10_000
+	);
+
+	// Compare against JSON size on the exact same review response
+	let json_resp = api_router
+		.clone()
+		.oneshot(
+			Request::post("/spendingCut/review")
+				.header(header::AUTHORIZATION, format!("Bearer {}", auth.token))
+				.header(header::CONTENT_TYPE, "application/json")
+				.header(header::ACCEPT, "application/json")
+				.body(Body::from(
+					json!({ "entityId": entity.id.to_string() }).to_string(),
+				))
+				.unwrap(),
+		)
+		.await
+		.unwrap();
+	assert_eq!(json_resp.status(), StatusCode::OK);
+	let json_bytes = to_bytes(json_resp.into_body(), usize::MAX).await.unwrap();
+	assert!(
+		lkw_bytes.len() < json_bytes.len(),
+		"LKW v1 ({} B) should be smaller than JSON ({} B)",
+		lkw_bytes.len(),
+		json_bytes.len()
+	);
+
+	// 2. Mint an `obk_` PAT and exercise native MCP end-to-end!
+	let pat_resp = api_router
+		.clone()
+		.oneshot(
+			Request::post("/agentToken/create")
+				.header(header::AUTHORIZATION, format!("Bearer {}", auth.token))
+				.header(header::CONTENT_TYPE, "application/json")
+				.body(Body::from(
+					json!({ "name": "Claude Desktop", "canPropose": true, "canWrite": false })
+						.to_string(),
+				))
+				.unwrap(),
+		)
+		.await
+		.unwrap();
+	assert_eq!(pat_resp.status(), StatusCode::OK);
+	let pat_json: Value =
+		serde_json::from_slice(&to_bytes(pat_resp.into_body(), usize::MAX).await.unwrap()).unwrap();
+	let pat = pat_json["token"].as_str().unwrap().to_owned();
+	assert!(pat.starts_with("obk_"));
+
+	// 3. Call MCP `review_spending_cuts` — renders valid SVG AgentUi view + privacy note!
+	let (st, _, shown) = post(
+		&mcp_router,
+		Some(&pat),
+		rpc(
+			"tools/call",
+			json!({ "name": "review_spending_cuts", "arguments": { "entityId": entity.id.to_string() } }),
+		),
+		&[],
+	)
+	.await;
+	assert_eq!(st, StatusCode::OK);
+	let res = &shown["result"];
+	assert_ne!(res["isError"], json!(true));
+	assert!(
+		res["structuredContent"]["viewProblems"].is_null(),
+		"unexpected viewProblems: {}",
+		res["structuredContent"]["viewProblems"]
+	);
+	let html = res["_meta"]["leptoskit/agentUi"]["html"].as_str().unwrap();
+	assert!(
+		html.contains("role=\"img\"") && html.contains("Baseline vs recent 30-day spending"),
+		"bar chart rendered cleanly in AgentUi HTML"
+	);
+	assert!(html.contains("£"), "GBP symbol rendered");
+	assert!(
+		res["structuredContent"]["emailPrivacyNote"]
+			.as_str()
+			.unwrap()
+			.contains("does not connect to Gmail")
+	);
+
+	// 4. Saved view renders directly from native DB via `/api/views/v1/{id}/render`!
+	let view_id = res["structuredContent"]["viewId"].as_str().unwrap();
+	let render_resp = mcp_router
+		.clone()
+		.oneshot(
+			Request::post(format!("/api/views/v1/{view_id}/render"))
+				.header(header::AUTHORIZATION, format!("Bearer {}", auth.token))
+				.body(Body::from("{}"))
+				.unwrap(),
+		)
+		.await
+		.unwrap();
+	assert_eq!(render_resp.status(), StatusCode::OK);
+
+	// 5. Call MCP `prompts/get` `cut_spending` and verify email cross-check instructions!
+	let (_, _, prompt_res) = post(
+		&mcp_router,
+		Some(&pat),
+		rpc(
+			"prompts/get",
+			json!({ "name": "cut_spending", "arguments": { "entityId": entity.id.to_string(), "monthlyTarget": "100 GBP" } }),
+		),
+		&[],
+	)
+	.await;
+	let prompt_text = prompt_res["result"]["messages"][0]["content"]["text"]
+		.as_str()
+		.unwrap();
+	assert!(prompt_text.contains("review_spending_cuts"));
+	assert!(prompt_text.contains("email"));
+
+	// 6. Propose a new spending cut target over MCP, then apply it via native API!
+	let (_, _, prop_res) = post(
+		&mcp_router,
+		Some(&pat),
+		rpc(
+			"tools/call",
+			json!({
+				"name": "propose_set_spending_cut_target",
+				"arguments": {
+					"entityId": entity.id.to_string(),
+					"monthlyTargetMinor": 15_000,
+					"note": "Save £150/mo"
+				}
+			}),
+		),
+		&[],
+	)
+	.await;
+	let proposal_id = prop_res["result"]["structuredContent"]["proposal"]["id"]
+		.as_str()
+		.unwrap()
+		.to_owned();
+	let apply_resp = api_router
+		.clone()
+		.oneshot(
+			Request::post("/agent/applyProposal")
+				.header(header::AUTHORIZATION, format!("Bearer {}", auth.token))
+				.header(header::CONTENT_TYPE, "application/json")
+				.body(Body::from(json!({ "proposalId": proposal_id }).to_string()))
+				.unwrap(),
+		)
+		.await
+		.unwrap();
+	assert_eq!(apply_resp.status(), StatusCode::OK);
+	let applied_review =
+		crate::api::spending_cuts::compute_review_for_entity(&state, &entity, Some(90))
+			.await
+			.unwrap();
+	assert_eq!(
+		applied_review.progress.target.as_ref().unwrap().monthly_target_minor,
+		15_000
+	);
 }

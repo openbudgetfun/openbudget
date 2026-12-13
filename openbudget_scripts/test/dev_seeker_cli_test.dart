@@ -217,7 +217,7 @@ void main() {
       final output = results.map(_combined).join('\n');
       expect(output, contains('Seeker dev environment is starting.'));
       expect(output, contains('already running'));
-      expect(output, isNot(contains('Waiting for Serverpod')));
+      expect(output, isNot(contains('Waiting for OpenBudget API')));
       expect(fixture.launchCount, 1);
 
       final runner = SeekerProcessRecord.read(fixture.paths.flutterPid);

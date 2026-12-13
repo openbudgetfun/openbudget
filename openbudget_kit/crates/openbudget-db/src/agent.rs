@@ -1,0 +1,197 @@
+//! Money Guide conversations, messages, proposals, MCP access tokens,
+//! interactive views, provider settings, and AI usage metering tables.
+//!
+//! OAuth 2.1 clients, grants, authorization codes, and refresh tokens are
+//! owned natively by `leptoskit_idp`'s schema pack (`packs!(leptoskit_idp)`).
+
+use leptoskit_auth::Account as AuthAccount;
+use leptoskit_db::Id;
+use leptoskit_db::Timestamp;
+use leptoskit_db::table;
+
+use crate::budgeting::Entity;
+
+/// OpenBudget personal access token (`obk_...`) for MCP clients alongside
+/// `leptoskit_idp` OAuth 2.1 tokens and `leptoskit_mcp` PATs.
+#[table(
+	name = "agent_access_token",
+	index(user_id, created_at)
+)]
+#[derive(Clone)]
+pub struct AgentAccessToken {
+	pub id: Id<Self>,
+	#[db(on_delete = cascade)]
+	pub user_id: Id<AuthAccount>,
+	pub name: String,
+	#[db(unique)]
+	pub token_hash: String,
+	pub token_prefix: String,
+	pub can_propose: bool,
+	#[db(default = false)]
+	pub can_write: bool,
+	#[db(created_at)]
+	pub created_at: Timestamp,
+	pub last_used_at: Option<Timestamp>,
+	pub revoked_at: Option<Timestamp>,
+}
+
+/// In-app Money Guide conversation thread.
+#[table(
+	name = "agent_conversation",
+	index(entity_id, updated_at),
+	index(user_id)
+)]
+#[derive(Clone)]
+pub struct AgentConversation {
+	pub id: Id<Self>,
+	#[db(on_delete = cascade)]
+	pub user_id: Id<AuthAccount>,
+	#[db(on_delete = cascade)]
+	pub entity_id: Id<Entity>,
+	pub title: String,
+	#[db(created_at)]
+	pub created_at: Timestamp,
+	#[db(updated_at)]
+	pub updated_at: Timestamp,
+}
+
+/// Message turn in a Money Guide conversation.
+#[table(
+	name = "agent_message",
+	index(conversation_id, created_at)
+)]
+#[derive(Clone)]
+pub struct AgentMessage {
+	pub id: Id<Self>,
+	#[db(on_delete = cascade)]
+	pub conversation_id: Id<AgentConversation>,
+	pub role: String,
+	pub content: String,
+	pub tool_calls_json: Option<String>,
+	pub tool_call_id: Option<String>,
+	pub citations_json: Option<String>,
+	#[db(default = false)]
+	pub touches_tax_or_investment: bool,
+	#[db(created_at)]
+	pub created_at: Timestamp,
+}
+
+/// Pending, applied, or dismissed change proposal created by the Money Guide
+/// or an MCP client (`Propose` access level).
+#[table(
+	name = "agent_proposal",
+	index(entity_id, status),
+	index(user_id, created_at)
+)]
+#[derive(Clone)]
+pub struct AgentProposal {
+	pub id: Id<Self>,
+	#[db(on_delete = cascade)]
+	pub user_id: Id<AuthAccount>,
+	#[db(on_delete = cascade)]
+	pub entity_id: Id<Entity>,
+	#[db(no_foreign_key)]
+	pub conversation_id: Option<Id<AgentConversation>>,
+	pub kind: String,
+	pub payload_json: String,
+	pub summary: String,
+	#[db(default = "pending")]
+	pub status: String,
+	pub rules_version: Option<String>,
+	#[db(created_at)]
+	pub created_at: Timestamp,
+	pub resolved_at: Option<Timestamp>,
+}
+
+/// Encrypted BYOK LLM provider settings per user.
+#[table(name = "agent_provider_settings")]
+#[derive(Clone)]
+pub struct AgentProviderSettings {
+	pub id: Id<Self>,
+	#[db(unique, on_delete = cascade)]
+	pub user_id: Id<AuthAccount>,
+	pub base_url: String,
+	pub model: String,
+	#[db(secret)]
+	pub encrypted_api_key: String,
+	pub nonce: String,
+	pub key_hint: String,
+	#[db(updated_at)]
+	pub updated_at: Timestamp,
+}
+
+/// Metered AI token & micro-USD cost record.
+#[table(
+	name = "agent_usage_record",
+	index(user_id, created_at),
+	index(conversation_id),
+	index(user_id, allowance_period_end)
+)]
+#[derive(Clone)]
+pub struct AgentUsageRecord {
+	pub id: Id<Self>,
+	#[db(on_delete = cascade)]
+	pub user_id: Id<AuthAccount>,
+	#[db(no_foreign_key)]
+	pub conversation_id: Option<Id<AgentConversation>>,
+	pub provider: String,
+	pub model: String,
+	pub prompt_tokens: i64,
+	pub cached_tokens: i64,
+	pub completion_tokens: i64,
+	pub cost_micro_usd: i64,
+	#[db(created_at)]
+	pub created_at: Timestamp,
+	pub allowance_period_start: Option<Timestamp>,
+	pub allowance_period_end: Option<Timestamp>,
+}
+
+/// Pre-flight micro-USD allowance reservation for reader & Private AI metering.
+#[table(
+	name = "agent_usage_reservation",
+	index(user_id, state, expires_at),
+	index(expires_at),
+	index(usage_record_id)
+)]
+#[derive(Clone)]
+pub struct AgentUsageReservation {
+	pub id: Id<Self>,
+	#[db(unique)]
+	pub attempt_id: uuid::Uuid,
+	#[db(on_delete = cascade)]
+	pub user_id: Id<AuthAccount>,
+	pub purpose: String,
+	pub period_start: Timestamp,
+	pub period_end: Timestamp,
+	pub reserved_micro_usd: i64,
+	pub state: String,
+	pub reserved_at: Timestamp,
+	pub expires_at: Timestamp,
+	#[db(updated_at)]
+	pub updated_at: Timestamp,
+	#[db(no_foreign_key)]
+	pub usage_record_id: Option<Id<AgentUsageRecord>>,
+}
+
+/// Interactive `leptoskit_agent_ui` view rendered for a user and accessible at
+/// `/views/<id>` or inside MCP Apps hosts.
+#[table(
+	name = "agent_view",
+	index(user_id, created_at),
+	index(expires_at)
+)]
+#[derive(Clone)]
+pub struct AgentView {
+	pub id: Id<Self>,
+	#[db(on_delete = cascade)]
+	pub user_id: Id<AuthAccount>,
+	#[db(no_foreign_key)]
+	pub entity_id: Option<Id<Entity>>,
+	pub title: String,
+	pub source: String,
+	pub data_json: String,
+	pub app_name: Option<String>,
+	#[db(created_at)]
+	pub created_at: Timestamp,
+	pub expires_at: Timestamp,
+}

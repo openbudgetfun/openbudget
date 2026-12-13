@@ -2,8 +2,8 @@
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
 use leptoskit_skribble::ButtonVariant;
-use openbudget_serverpod_client::Entity;
-use openbudget_serverpod_client::EntityKind;
+use openbudget_api::Entity;
+use openbudget_api::EntityKind;
 
 use crate::components::calm;
 use crate::components::ledger_icons::Icon;
@@ -106,6 +106,7 @@ fn navigation_row_inner(navigation: &Navigation, label: String, route: Route) ->
 		Route::WhatIf(_) => Some((Icon::Help, crate::theme::ORANGE)),
 		Route::Imagine(_) => Some((Icon::ArrowRight, crate::theme::GRAPE)),
 		Route::Invoices(_) => Some((Icon::Books, crate::theme::INDIGO)),
+		Route::CutSpending(_) => Some((Icon::Reflect, crate::theme::MINT)),
 		Route::FinesAndFees(_) => Some((Icon::Alert, crate::theme::SLATE)),
 		_ => None,
 	};

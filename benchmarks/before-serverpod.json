@@ -1,0 +1,18 @@
+{
+  "captured_at": "2026-12-11T08:35:00Z",
+  "architecture": "Serverpod 4 (Dart VM 3.14) + Rust SSR/MCP HTTP proxy",
+  "server_runtimes": 2,
+  "network_hops_per_mcp_call": 2,
+  "serverpod_dart_files": 2008,
+  "serverpod_dart_loc": 281096,
+  "wire_protocol": "Serverpod JSON (UTF-8 with __className__ tags)",
+  "metrics": {
+    "budget_month_wire_bytes": 29642,
+    "transactions_500_wire_bytes": 284849,
+    "budget_month_serde_roundtrip_us": 1997.774,
+    "transactions_500_serde_roundtrip_us": 22878.625,
+    "budget_fold_500tx_us": 99.871,
+    "wasm_bundle_raw_bytes": 15965701,
+    "wasm_bundle_gzip_bytes": 4159044
+  }
+}

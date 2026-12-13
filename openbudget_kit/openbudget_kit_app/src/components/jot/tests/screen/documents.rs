@@ -14,7 +14,7 @@ use crate::documents::capture::TEST_PAGES;
 use crate::documents::capture::TEST_SOURCES;
 use crate::documents::tests::photo;
 
-const UPLOAD: &str = "/serverpod_cloud_storage?method=upload&storage=private&key=upload-capability";
+const UPLOAD: &str = "/api/storage/v1/blob?method=upload&storage=private&key=upload-capability";
 
 async fn documents(
 	receipts: ReceiptMock,

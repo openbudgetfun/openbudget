@@ -1,13 +1,21 @@
-//! Services the Kit web binary mounts beside the app: the read-only intake
-//! reader, the invoice mail route, the MCP server for outside AI apps and
-//! privacy mode's relay.
+//! OpenBudget's native LeptosKit backend services:
+//! - Full RPC & LKW v1 API (`api`) backed by `openbudget-db`, `openbudget-core`,
+//!   `leptoskit_auth`, and `leptoskit_idp`
+//! - Native in-process MCP server (`mcp`) for Claude, ChatGPT, Gemini, and Grok
+//! - Read-only document intake reader (`reader`)
+//! - Branded invoice mail delivery (`mail`)
+//! - Privacy mode sealed enclave relay (`private_ai`)
 
 #![forbid(unsafe_code)]
+#![recursion_limit = "256"]
 
+pub mod api;
 mod mail;
 pub mod mcp;
 mod private_ai;
 mod reader;
+
+pub use api::state::BackendState;
 
 pub use mail::INVOICE_MAIL_PATH;
 pub use mail::InvoiceMail;

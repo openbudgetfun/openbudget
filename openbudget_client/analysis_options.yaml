@@ -1,5 +1,0 @@
-include: package:openbudget_lints/analysis_options.yaml
-
-analyzer:
-  exclude:
-    - lib/src/protocol/**

@@ -2,9 +2,9 @@ use leptoskit_testing::Finder;
 use leptoskit_testing::Queries;
 use leptoskit_testing::WidgetTester;
 use openbudget_kit_app::routes::budgets::entity_id::books::index::Overview;
-use openbudget_serverpod_client::ledger::LedgerAccount;
-use openbudget_serverpod_client::ledger::TrialBalance;
-use openbudget_serverpod_client::ledger::TrialBalanceRow;
+use openbudget_api::ledger::LedgerAccount;
+use openbudget_api::ledger::TrialBalance;
+use openbudget_api::ledger::TrialBalanceRow;
 
 #[test]
 fn overview_displays_totals_and_only_foreign_account_currency()

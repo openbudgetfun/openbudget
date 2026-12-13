@@ -92,7 +92,7 @@ Future<void> _start(SeekerPaths paths) async {
   writeStateFile(paths.activeFlag, '$pid');
 
   try {
-    stdout.writeln('Starting Postgres, Redis, and Serverpod...');
+    stdout.writeln('Starting Postgres and OpenBudget LeptosKit API...');
     await _runInherited(
       'start:up',
       const [],
@@ -107,7 +107,7 @@ Future<void> _start(SeekerPaths paths) async {
         : portForUri(generated);
 
     if (explicit == null || isLoopbackApiHost(explicit.host)) {
-      stdout.writeln('Waiting for Serverpod on port $apiPort...');
+      stdout.writeln('Waiting for OpenBudget API on port $apiPort...');
       await waitForApiPort(apiPort);
     }
 
@@ -234,8 +234,8 @@ Future<void> _stop(SeekerPaths paths) async {
   );
 
   stdout.writeln(
-    'Seeker runner and USB forwards are stopped. Postgres, Redis, and '
-    'Serverpod were left running.',
+    'Seeker runner and USB forwards are stopped. Postgres and '
+    'OpenBudget API were left running.',
   );
 }
 

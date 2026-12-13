@@ -6,16 +6,9 @@ This document describes how to run OpenBudget with the new Solana wallet integra
 
 Do not commit API keys.
 
-Use Serverpod passwords (preferred) or process environment variables:
+Use `openbudget_kit/monosecret.toml` or process environment variables:
 
-- `heliusApiKey` in `openbudget_server/config/passwords.yaml` (local only, gitignored)
-- `HELIUS_API_KEY` environment variable as fallback
-
-Example local `passwords.yaml` entry:
-
-```yaml
-heliusApiKey: "<your-helius-key>"
-```
+- `HELIUS_API_KEY` environment variable (or `heliusApiKey` in `openbudget_kit/monosecret.local.toml`, gitignored)
 
 ## 2) Running the Server
 

@@ -8,8 +8,8 @@
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
 use leptoskit_skribble::ink::tone_class;
-use openbudget_serverpod_client::Entity;
-use openbudget_serverpod_client::EntityKind;
+use openbudget_api::Entity;
+use openbudget_api::EntityKind;
 
 use crate::components::budget_navigation::books_available;
 use crate::components::budget_navigation::sign_out;
@@ -78,13 +78,17 @@ pub(crate) fn section_of(route: &Route) -> Option<&'static str> {
 		| Route::JournalBank(_)
 		| Route::JournalReceipt(_)
 		| Route::Receipts(_) => "books",
-		Route::More(_) | Route::InboxReceipts(_) | Route::FinesAndFees(_) | Route::AppImport(_) => "more",
+		Route::More(_)
+		| Route::InboxReceipts(_)
+		| Route::CutSpending(_)
+		| Route::FinesAndFees(_)
+		| Route::AppImport(_) => "more",
 		_ => return None,
 	})
 }
 
 /// Each budget's last six months, oldest first, for its card on a desk.
-type Figures = std::collections::HashMap<String, Vec<openbudget_serverpod_client::BudgetSummary>>;
+type Figures = std::collections::HashMap<String, Vec<openbudget_api::BudgetSummary>>;
 
 #[cfg(test)]
 thread_local! {

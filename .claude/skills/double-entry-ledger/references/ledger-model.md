@@ -37,7 +37,7 @@ Each table is scoped to a ledger organisation, which maps one-to-one to a `Budge
 - `period_lock(budget_id, scope {org, adviser}, locked_through, set_by, set_at)`: itself append-only; the effective lock is the latest row per scope.
 - Optional hash chain over journals (`hash = H(hash_prev || canonical journal)`) makes tampering evident, supporting the German unchangeable-or-traceable test. [I]
 
-Serverpod note: `.spy.yaml` does not express triggers. Append-only enforcement needs SQL in the migration or a restricted database role; check what `serverpod create-migration` allows before committing to the design (open question).
+`leptoskit_db` note: append-only enforcement on posted journals is enforced in the posting service and via `leptoskit_db` table hooks / SQL triggers in `openbudget-db`.
 
 ## 4. Posting invariants (enforce in the database) [I]
 

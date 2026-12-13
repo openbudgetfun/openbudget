@@ -118,7 +118,7 @@ async fn a_refused_restore_clears_storage_and_shows_one_sign_in() {
 			check_refresh(&request, 1);
 			request.fail(
 				400,
-				json!({"__className": "serverpod_auth_core.RefreshTokenExpiredException"}),
+				json!({"__className": "RefreshTokenExpiredException"}),
 			);
 			restoring.await.unwrap();
 			tester.pump();
@@ -192,7 +192,7 @@ async fn sign_out_clears_before_the_network_and_survives_its_failure() {
 	let session = signed_in(&api, &store).await;
 	let logout = tokio::spawn(async move { session.logout().await });
 	let request = api.next().await;
-	assert_eq!(request.path, "serverpod_auth_core.status/signOutDevice");
+	assert_eq!(request.path, "auth/signOut");
 	assert!(store.read().await.unwrap().is_none());
 	request.hang_up();
 	assert!(logout.await.unwrap().is_err());
@@ -314,7 +314,7 @@ async fn expired_access_sign_out_uses_the_latest_refresh_after_deleting_storage(
 	request.reply(serde_json::to_value(login(3, "first")).unwrap());
 
 	let request = api.next().await;
-	assert_eq!(request.path, "serverpod_auth_core.status/signOutDevice");
+	assert_eq!(request.path, "auth/signOut");
 	assert!(
 		request.token.as_deref() == Some(format!("Bearer {}", test_secret(3, "access")).as_str())
 	);
@@ -334,7 +334,7 @@ async fn failed_storage_delete_leaves_a_tombstone_until_next_launch() {
 	let logging_out = session.clone();
 	let logout = tokio::spawn(async move { logging_out.logout().await });
 	let request = api.next().await;
-	assert_eq!(request.path, "serverpod_auth_core.status/signOutDevice");
+	assert_eq!(request.path, "auth/signOut");
 	let raw = store.test_contents().unwrap();
 	assert!(!raw.expose().contains(&test_secret(1, "refresh")));
 	assert!(!raw.expose().contains(&test_secret(1, "access")));
@@ -382,7 +382,7 @@ async fn sign_out_clears_during_a_pending_refresh_and_never_installs_its_result(
 	let first_logout = api.next().await;
 	assert_eq!(
 		first_logout.path,
-		"serverpod_auth_core.status/signOutDevice"
+		"auth/signOut"
 	);
 	assert!(!session.is_signed_in());
 	assert!(store.test_contents().is_none());
@@ -391,7 +391,7 @@ async fn sign_out_clears_during_a_pending_refresh_and_never_installs_its_result(
 
 	rotation.reply(serde_json::to_value(login(2, "first")).unwrap());
 	let late_logout = api.next().await;
-	assert_eq!(late_logout.path, "serverpod_auth_core.status/signOutDevice");
+	assert_eq!(late_logout.path, "auth/signOut");
 	late_logout.reply(json!(null));
 
 	assert!(inflight.await.unwrap().is_err());
@@ -479,7 +479,7 @@ async fn native_cleanup_marker_blocks_restore_when_the_secure_store_refuses_writ
 	let logging_out = session.clone();
 	let logout = tokio::spawn(async move { logging_out.logout().await });
 	let request = api.next().await;
-	assert_eq!(request.path, "serverpod_auth_core.status/signOutDevice");
+	assert_eq!(request.path, "auth/signOut");
 	assert!(
 		store
 			.read()

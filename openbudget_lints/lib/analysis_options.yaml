@@ -22,7 +22,7 @@ analyzer:
 
 linter:
   rules:
-    # Relax rules that conflict with Serverpod generated code
+    # Relax rules that conflict with generated code
     public_member_api_docs: false
     lines_longer_than_80_chars: false
 

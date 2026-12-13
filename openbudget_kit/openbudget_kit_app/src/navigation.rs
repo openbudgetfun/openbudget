@@ -354,6 +354,7 @@ mod later {
 				| Route::Goals(_)
 				| Route::Imagine(_)
 				| Route::WhatIf(_)
+				| Route::CutSpending(_)
 				| Route::FinesAndFees(_)
 				| Route::AppImport(_)
 				| Route::InboxReceipts(_) => Some(Self::More),
@@ -581,6 +582,11 @@ mod later {
 				&route,
 				&navigation,
 				budgets::entity_id::more::what_if::Page(inner, &navigation),
+			),
+			Route::CutSpending(inner) => budget_frame(
+				&route,
+				&navigation,
+				budgets::entity_id::more::cut_spending::Page(inner, &navigation),
 			),
 			Route::FinesAndFees(inner) => budget_frame(
 				&route,

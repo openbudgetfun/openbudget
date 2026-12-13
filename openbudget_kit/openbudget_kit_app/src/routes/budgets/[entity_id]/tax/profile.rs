@@ -3,8 +3,8 @@ use leptoskit::native::Keyboard;
 use leptoskit::prelude::*;
 use leptoskit_router::Route;
 use leptoskit_skribble::ink::tone_class;
-use openbudget_serverpod_client::Entity;
-use openbudget_serverpod_client::EntityKind;
+use openbudget_api::Entity;
+use openbudget_api::EntityKind;
 use serde_json::Map;
 use serde_json::Value;
 use serde_json::json;
@@ -644,8 +644,8 @@ mod route_tests {
 	use leptoskit_testing::Finder;
 	use leptoskit_testing::Queries;
 	use leptoskit_testing::WidgetTester;
-	use openbudget_serverpod_client::Client;
-	use openbudget_serverpod_client::Environment;
+	use openbudget_api::Client;
+	use openbudget_api::Environment;
 	use leptoskit::reactive::Owner;
 	use serde_json::Value;
 	use serde_json::json;
@@ -726,7 +726,7 @@ mod route_tests {
 			tokio::task::LocalSet::new()
 				.run_until(async {
 					let session =
-						session::Session::new(Client::new(Environment::Dev, Some(&url)).unwrap());
+						session::Session::new(Client::new_json(Environment::Dev, Some(&url)).unwrap());
 					session.sign_in(
 						serde_json::from_value(
 							json!({"authStrategy":"jwt","token":"token","authUserId":"user","scopeNames":[]}),

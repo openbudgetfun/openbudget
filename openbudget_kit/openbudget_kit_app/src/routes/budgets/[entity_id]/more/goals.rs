@@ -14,7 +14,7 @@ use leptoskit::prelude::*;
 use leptoskit_router::Route;
 use openbudget_money::format_minor_for_code;
 use openbudget_money::parse_minor_units;
-use openbudget_serverpod_client::{
+use openbudget_api::{
 	GoalInputView, GoalPlanRequest, GoalPlanView, GoalStartView, GoalTemplateView, IncomeIdeaView,
 	IncomeIdeasView, LifeGoalKind, LifeGoalView, PayBenchmarkView,
 };

@@ -1,23 +1,19 @@
 # OpenBudget Kit
 
-OpenBudget Kit is the shared LeptosKit app. The Dart Serverpod API remains the system of record for budgets.
+OpenBudget Kit is the unified Rust + LeptosKit web, native, API, and MCP application. All data models, authentication (`leptoskit_auth`), OAuth 2.1 (`leptoskit_idp`), LKW v1 wire transport (`leptoskit_wire`), MCP tools (`leptoskit_mcp`), and database access (`openbudget-db` on `leptoskit_db`) run natively in Rust.
 
-Use the LeptosKit CLI `0.5.0` from its published release (`v0.5.0`), matching the Cargo dependencies. From this directory:
+Use the pinned Rust toolchain and LeptosKit CLI. From this directory:
 
 ```sh
-lk targets
-lk build --platform web
-lk dev --platform web
-cargo test -p openbudget_kit_app
+cargo run --bin openbudget_kit
+cargo test --locked -p openbudget-core -p openbudget-db -p openbudget-api -p openbudget_kit_backend -p openbudget_kit_app -p openbudget_kit
 ```
 
-CI tests the portable Rust crates with their locked dependencies and checks the
-shared app for both browser and native guest WebAssembly. Platform shell builds
-still require their respective SDKs.
+CI tests the portable and backend Rust crates with their locked dependencies, checks both browser and native guest WebAssembly, and enforces performance, wire-size, and bundle-size budgets via `openbudget-bench`.
 
-The router regenerates `openbudget_kit_app/src/routes.rs` from `src/routes/`. Add shared screens there. Native builds target iOS, Android, macOS, Windows and Linux; each needs its platform SDK and native preparation. The Android Gradle wrapper JAR is intentionally not committed; follow the verified wrapper setup below before building Android. Debug APKs use `com.openbudget.app.kitdebug` so they can be installed alongside the existing app; release builds retain `com.openbudget.app`.
+The router generates `openbudget_kit_app/src/routes.rs` from `src/routes/`. Add shared screens there. Native builds target iOS, Android, macOS, Windows and Linux; each needs its platform SDK and native preparation. The Android Gradle wrapper JAR is intentionally not committed; follow the verified wrapper setup below before building Android.
 
-`services::configured_serverpod_api_url` sets the client's Serverpod origin at compile time. `OPENBUDGET_API_URL` overrides `API_URL`, which overrides `https://api.openbudget.app/`. The web process reads `OPENBUDGET_API_URL` at startup for the reader's Serverpod authorization calls and defaults to production. Set it consistently for staging builds and deployments. Monosecret injects `opencodeZenApiKey` into the web process. [Reader configuration and API](openbudget_kit_backend/README.md)
+`services::configured_api_url` sets the API origin at compile time. `OPENBUDGET_API_URL` overrides `API_URL`, which overrides `https://api.openbudget.app/`. The unified web server reads `DATABASE_URL` (defaulting to `sqlite://openbudget.db`) and `OPENBUDGET_PUBLIC_ORIGIN` at startup. [Backend configuration and API](openbudget_kit_backend/README.md)
 
 To prepare the Android wrapper from a clean checkout, use the pinned CLI to create a temporary scaffold and verify its bundled JAR before copying it. The wrapper scripts and distribution checksum are tracked; the JAR remains local:
 

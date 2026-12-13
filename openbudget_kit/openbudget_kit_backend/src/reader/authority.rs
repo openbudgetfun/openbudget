@@ -1,7 +1,15 @@
+//! Native LeptosKit reader authority: verifies the caller's session token,
+//! confirms entity access, and loads kept receipt blobs directly from
+//! `openbudget_db` (`ObjectBlob` + `ReceiptAttachment`) with zero HTTP hops.
+
 use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::Duration;
 
+use openbudget_db::Entity;
+use openbudget_db::Id;
+use openbudget_db::ObjectBlob;
+use openbudget_db::ReceiptAttachment;
 use openbudget_reader_types::CurrencyCode;
 use openbudget_reader_types::MAX_FILE_BYTES;
 use openbudget_reader_types::ProblemCode;
@@ -16,10 +24,12 @@ use tokio::time::Instant;
 use uuid::Uuid;
 
 use super::read_body;
+use crate::api::state::BackendState;
+use crate::api::state::RoleLevel;
 
 pub(super) const AUTH_REPLY_BYTES: usize = 16 * 1024;
 /// How long a verified `(token, entity)` pair is trusted before re-checking
-/// with Serverpod. Polling a running reader job hits `check` frequently, so
+/// in HTTP mode. Polling a running reader job hits `check` frequently, so
 /// this short TTL avoids an upstream round-trip per poll while keeping
 /// revocation windows tightly bounded.
 const TRUST_FOR: Duration = Duration::from_secs(20);
@@ -30,9 +40,15 @@ const SCAN_TIMEOUT: Duration = Duration::from_secs(10);
 /// uploaded can reach the 12 MiB receipt limit. The fetch stays server-side,
 /// so this bound is about memory and abuse, not the native bridge.
 const MAX_KEPT_SCAN_BYTES: usize = MAX_FILE_BYTES;
-const CAPABILITY_PATH: &str = "/serverpod_cloud_storage";
+const CAPABILITY_PATH: &str = "/api/storage/v1/blob";
 
-pub(super) struct Authority {
+pub(super) enum Authority {
+	Native(BackendState),
+	/// Loopback / HTTPS HTTP authority used by isolated HTTP-contract tests.
+	Http(HttpAuthority),
+}
+
+pub(super) struct HttpAuthority {
 	http: Client,
 	origin: Url,
 	entity_get: Url,
@@ -50,6 +66,14 @@ pub(super) struct OwnedBudget {
 }
 
 impl Authority {
+	/// Direct in-process authority backed by native LeptosKit `BackendState`.
+	#[must_use]
+	pub(super) fn native(state: BackendState) -> Self {
+		Self::Native(state)
+	}
+
+	/// HTTP authority targeting an OpenBudget API origin (primarily for tests).
+	#[must_use]
 	pub(super) fn new(http: Client, origin: &str) -> Option<Self> {
 		let origin = Url::parse(origin).ok()?;
 		let loopback = match origin.host()? {
@@ -70,19 +94,21 @@ impl Authority {
 		entity_get.set_path("/entity/get");
 		let mut receipt_get = origin.clone();
 		receipt_get.set_path("/receipt/getInboxDownload");
-		Some(Self {
+		Some(Self::Http(HttpAuthority {
 			http,
 			origin,
 			entity_get,
 			receipt_get,
 			remembered: Mutex::new(HashMap::new()),
 			trust_for: TRUST_FOR,
-		})
+		}))
 	}
 
 	#[cfg(test)]
 	pub(super) fn with_cache_ttl(mut self, ttl: Duration) -> Self {
-		self.trust_for = ttl;
+		if let Self::Http(ref mut h) = self {
+			h.trust_for = ttl;
+		}
 		self
 	}
 
@@ -91,6 +117,90 @@ impl Authority {
 		token: &str,
 		entity: Uuid,
 	) -> Result<OwnedBudget, ProblemCode> {
+		match self {
+			Self::Native(state) => {
+				let user_id = state
+					.resolve_user_token(token)
+					.await
+					.map_err(|_| ProblemCode::AuthenticationRequired)?;
+				let eid: Id<Entity> = Id::from_uuid(entity);
+				let (ent, _) = state
+					.require_entity(user_id, eid, RoleLevel::Viewer)
+					.await
+					.map_err(|_| ProblemCode::BudgetUnavailable)?;
+				let base_currency_code: CurrencyCode =
+					serde_json::from_value(json!(ent.base_currency_code))
+						.map_err(|_| ProblemCode::ServiceUnavailable)?;
+				Ok(OwnedBudget {
+					id: ent.id.uuid(),
+					owner_id: ent.owner_id.uuid(),
+					base_currency_code,
+				})
+			}
+			Self::Http(h) => h.check(token, entity).await,
+		}
+	}
+
+	/// Resolves a kept receipt either as a native storage reference or a
+	/// signed `/api/storage/v1/blob` capability URL.
+	pub(super) async fn kept_scan_url(
+		&self,
+		token: &str,
+		entity: Uuid,
+		receipt_id: Uuid,
+	) -> Result<Url, ProblemCode> {
+		match self {
+			Self::Native(state) => {
+				let user_id = state
+					.resolve_user_token(token)
+					.await
+					.map_err(|_| ProblemCode::AuthenticationRequired)?;
+				let eid: Id<Entity> = Id::from_uuid(entity);
+				let _ = state
+					.require_entity(user_id, eid, RoleLevel::Viewer)
+					.await
+					.map_err(|_| ProblemCode::BudgetUnavailable)?;
+				let rid: Id<ReceiptAttachment> = Id::from_uuid(receipt_id);
+				let row = ReceiptAttachment::query()
+					.filter(|r| r.id.eq(rid) & r.entity_id.eq(eid))
+					.first(&state.db)
+					.await
+					.map_err(|_| ProblemCode::ServiceUnavailable)?
+					.ok_or(ProblemCode::UnreadableDocument)?;
+				let path = row.storage_path.ok_or(ProblemCode::UnreadableDocument)?;
+				Url::parse(&format!("https://blob.internal/{path}"))
+					.map_err(|_| ProblemCode::ServiceUnavailable)
+			}
+			Self::Http(h) => h.kept_scan_url(token, entity, receipt_id).await,
+		}
+	}
+
+	/// Loads kept scan bytes directly from `ObjectBlob` (native) or via signed capability URL (HTTP).
+	pub(super) async fn kept_scan(&self, url: &Url) -> Result<Vec<u8>, ProblemCode> {
+		match self {
+			Self::Native(state) => {
+				let path = url.path().trim_start_matches('/').to_owned();
+				let blob = ObjectBlob::query()
+					.filter(|b| b.storage_path.eq(path))
+					.first(&state.db)
+					.await
+					.map_err(|_| ProblemCode::ServiceUnavailable)?
+					.ok_or(ProblemCode::UnreadableDocument)?;
+				if blob.bytes.len() > MAX_KEPT_SCAN_BYTES {
+					return Err(ProblemCode::InputTooLarge);
+				}
+				if blob.bytes.is_empty() {
+					return Err(ProblemCode::BlankInput);
+				}
+				Ok(blob.bytes)
+			}
+			Self::Http(h) => h.kept_scan(url).await,
+		}
+	}
+}
+
+impl HttpAuthority {
+	async fn check(&self, token: &str, entity: Uuid) -> Result<OwnedBudget, ProblemCode> {
 		use ProblemCode::*;
 
 		let key: ([u8; 32], Uuid) = (Sha256::digest(token.as_bytes()).into(), entity);
@@ -135,7 +245,7 @@ impl Authority {
 			.await
 			.ok_or(ServiceUnavailable)?;
 		if status == StatusCode::BAD_REQUEST {
-			let error: ServerpodError =
+			let error: ApiErrorBody =
 				serde_json::from_slice(&body).map_err(|_| ServiceUnavailable)?;
 			let code = match error.class_name.as_str() {
 				"NotFoundException" | "ForbiddenException" => BudgetUnavailable,
@@ -171,9 +281,7 @@ impl Authority {
 		Ok(owned)
 	}
 
-	/// Asks Serverpod for one short-lived private download capability for a
-	/// kept inbox receipt, scoped by the caller's token to the entity.
-	pub(super) async fn kept_scan_url(
+	async fn kept_scan_url(
 		&self,
 		token: &str,
 		entity: Uuid,
@@ -202,7 +310,7 @@ impl Authority {
 			.await
 			.ok_or(ServiceUnavailable)?;
 		if status != StatusCode::OK {
-			let error: ServerpodError =
+			let error: ApiErrorBody =
 				serde_json::from_slice(&body).map_err(|_| ServiceUnavailable)?;
 			return Err(match error.class_name.as_str() {
 				"AuthenticationRequiredException" => AuthenticationRequired,
@@ -215,10 +323,7 @@ impl Authority {
 		self.capability_url(&raw)
 	}
 
-	/// Fetches the kept scan from the capability. The capability query is the
-	/// only credential: no bearer is forwarded to the storage route, and the
-	/// origin is the configured Serverpod origin regardless of the URL text.
-	pub(super) async fn kept_scan(&self, url: &Url) -> Result<Vec<u8>, ProblemCode> {
+	async fn kept_scan(&self, url: &Url) -> Result<Vec<u8>, ProblemCode> {
 		use ProblemCode::*;
 
 		let mut response = self
@@ -270,8 +375,6 @@ impl Authority {
 			return Err(ServiceUnavailable);
 		}
 
-		// The configured API may be behind a reverse proxy or a local
-		// forward. Transfer only to that origin and retain the capability.
 		let mut destination = self.origin.clone();
 		destination.set_path(capability.path());
 		destination.set_query(capability.query());
@@ -281,7 +384,7 @@ impl Authority {
 }
 
 #[derive(Deserialize)]
-struct ServerpodError {
-	#[serde(rename = "__className__", alias = "className")]
+struct ApiErrorBody {
+	#[serde(rename = "className", alias = "code")]
 	class_name: String,
 }

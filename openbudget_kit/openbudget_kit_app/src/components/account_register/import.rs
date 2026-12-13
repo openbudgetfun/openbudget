@@ -8,10 +8,10 @@ use leptoskit::native::FocusRequest;
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
 use leptoskit_skribble::ink::tone_class;
-use openbudget_serverpod_client::ImportRow;
-use openbudget_serverpod_client::TransactionInput;
-use openbudget_serverpod_client::TransactionLineInput;
-use openbudget_serverpod_client::TransactionView;
+use openbudget_api::ImportRow;
+use openbudget_api::TransactionInput;
+use openbudget_api::TransactionLineInput;
+use openbudget_api::TransactionView;
 use leptoskit::reactive::UpdateUntracked;
 
 use super::table::Ledger;
@@ -269,7 +269,7 @@ async fn rows_between(
 	from: &str,
 	to: &str,
 ) -> Result<Vec<TransactionView>, crate::services::session::SessionError> {
-	let mut query = openbudget_serverpod_client::TransactionQuery::new(&ledger.ctx.route.entity_id);
+	let mut query = openbudget_api::TransactionQuery::new(&ledger.ctx.route.entity_id);
 	query.account_id = Some(account_id.to_owned());
 	query.from_date = Some(from.to_owned());
 	query.to_date = Some(to.to_owned());
@@ -450,7 +450,7 @@ fn import(ledger: &Ledger, review: Review, phase: RwSignal<Phase>, done: FocusRe
 				}
 			}
 			Err(crate::services::session::SessionError::Request(
-				openbudget_serverpod_client::Error::Server {
+				openbudget_api::Error::Server {
 					status: 400 | 403 | 404 | 409 | 422,
 					..
 				},
@@ -492,7 +492,7 @@ fn remove(ledger: &Ledger, mut report: Report, phase: RwSignal<Phase>) {
 				result,
 				Ok(())
 					| Err(crate::services::session::SessionError::Request(
-						openbudget_serverpod_client::Error::Server { status: 404, .. }
+						openbudget_api::Error::Server { status: 404, .. }
 					))
 			) {
 				remaining.push(id.clone());

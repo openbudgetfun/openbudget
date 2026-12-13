@@ -448,7 +448,7 @@ async fn connected_ai_apps_are_listed_and_disconnect_one_at_a_time() {
 			assert_eq!(read.token.as_deref(), Some("Bearer test-token"));
 			read.reply(json!([
 				{
-					"__className__": "AgentConnectionView", "id": "grant-1", "kind": "oauth",
+					"id": "grant-1", "kind": "oauth",
 					"name": "Claude", "accessLevel": "propose",
 					"createdAt": "2026-12-04T10:00:00.000Z",
 					"lastUsedAt": "2026-12-04T11:00:00.000Z"
@@ -493,7 +493,7 @@ async fn connected_ai_apps_are_listed_and_disconnect_one_at_a_time() {
 fn owner_and_viewer() -> Value {
 	json!([
 		{
-			"__className__": "EntityMemberView", "userId": "test-user", "role": "owner",
+			"userId": "test-user", "role": "owner",
 			"label": "Ada", "isYou": true
 		},
 		{
@@ -618,7 +618,6 @@ async fn a_viewer_sees_people_and_can_leave() {
 
 fn private_status(entitled: bool, enabled: bool) -> Value {
 	json!({
-		"__className__": "PrivateAiStatus",
 		"available": true, "entitled": entitled, "enabled": enabled,
 		"defaultModel": "deepseek-v4-1-flash", "models": ["deepseek-v4-1-flash"],
 		"transcriptionModel": "whisper-large-v3-turbo", "maxOutputTokens": 8192,

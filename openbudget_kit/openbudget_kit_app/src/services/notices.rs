@@ -9,10 +9,10 @@ use chrono::Datelike;
 use chrono::NaiveDate;
 use openbudget_messages::En;
 use openbudget_messages::Messages;
-use openbudget_serverpod_client::Notice;
-use openbudget_serverpod_client::NoticeAction;
-use openbudget_serverpod_client::NoticeDeadline;
-use openbudget_serverpod_client::NoticeKind;
+use openbudget_api::Notice;
+use openbudget_api::NoticeAction;
+use openbudget_api::NoticeDeadline;
+use openbudget_api::NoticeKind;
 
 /// What a notice costs today and next.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -40,7 +40,7 @@ impl Outlook {
 	}
 }
 
-/// A civil date as Serverpod sends it (`YYYY-MM-DDT00:00:00.000Z`).
+/// A civil date as the API sends it (`YYYY-MM-DDT00:00:00.000Z`).
 pub(crate) fn civil(wire: &str) -> Option<NaiveDate> {
 	NaiveDate::parse_from_str(wire.get(..10)?, "%Y-%m-%d").ok()
 }
@@ -201,17 +201,17 @@ pub(crate) fn due_name(day: NaiveDate, today: NaiveDate) -> String {
 	}
 }
 
-/// A civil date as Serverpod takes it: UTC midnight.
+/// A civil date as the API takes it: UTC midnight.
 pub(crate) fn wire_date(day: NaiveDate) -> String {
 	format!("{}T00:00:00.000Z", day.format("%Y-%m-%d"))
 }
 
 #[cfg(test)]
 mod tests {
-	use openbudget_serverpod_client::NoticeAction;
-	use openbudget_serverpod_client::NoticeKind;
-	use openbudget_serverpod_client::NoticeStage;
-	use openbudget_serverpod_client::NoticeStatus;
+	use openbudget_api::NoticeAction;
+	use openbudget_api::NoticeKind;
+	use openbudget_api::NoticeStage;
+	use openbudget_api::NoticeStatus;
 
 	use super::*;
 

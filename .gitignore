@@ -58,12 +58,8 @@ build/
 # Web
 **/web/favicon.png
 
-# Serverpod passwords
-**/config/passwords.yaml
-
-# Local OAuth client ids for the Flutter app
-archived_flutter/openbudget_app/config/dart_defines.local.json
-archived_flutter/openbudget_app/ios/Flutter/Secrets.xcconfig
+# Local LeptosKit / dev secrets
+openbudget_kit/monosecret.local.toml
 
 # Docker Compose env
 .env

@@ -9,8 +9,8 @@ use leptoskit_router::Routable;
 use leptoskit_testing::Finder;
 use leptoskit_testing::Queries;
 use leptoskit_testing::WidgetTester;
-use openbudget_serverpod_client::Client;
-use openbudget_serverpod_client::Environment;
+use openbudget_api::Client;
+use openbudget_api::Environment;
 use leptoskit::reactive::Owner;
 use serde_json::Value;
 use serde_json::json;
@@ -65,7 +65,7 @@ async fn transfer_uses_market_receipt_until_the_amount_is_overridden() {
 			tap(&mut tester, "Transfer £20.00 to Dollars");
 		notice(&mut tester, "Transferred £20.00 to Dollars. Everyday has £100.00.").await;
 		assert_eq!(requests_for(&requests, "/transaction/createTransfer"), [json!({"input":{
-			"__className__":"TransferInput","fromAccountId":"bank","toAccountId":"usd","date":TRANSACTION_DATE,
+			"fromAccountId":"bank","toAccountId":"usd","date":TRANSACTION_DATE,
 			"fromAmountMinor":2000,"useMarketRate":true,"status":"uncleared"
 		}})]);
 	}).await;
@@ -164,7 +164,6 @@ async fn fixture(reject_first_create: bool) -> (session::Session, Requests) {
 				}
 				"/account/update" => {
 					let mut result = account("bank", body["name"].as_str().unwrap(), "GBP");
-					result["__className__"] = json!("Account");
 					result["sortOrder"] = json!(0);
 					result["createdAt"] = json!(TRANSACTION_DATE);
 					result["updatedAt"] = json!(TRANSACTION_DATE);
@@ -172,7 +171,6 @@ async fn fixture(reject_first_create: bool) -> (session::Session, Requests) {
 				}
 				"/account/create" => {
 					let mut result = account("new", body["name"].as_str().unwrap(), "GBP");
-					result["__className__"] = json!("Account");
 					result["sortOrder"] = json!(1);
 					result["createdAt"] = json!(TRANSACTION_DATE);
 					result["updatedAt"] = json!(TRANSACTION_DATE);
@@ -180,7 +178,7 @@ async fn fixture(reject_first_create: bool) -> (session::Session, Requests) {
 				}
 				"/fxRate/quote" => {
 					json!({
-						"__className__":"FxQuoteView", "fromCurrencyCode":"GBP", "toCurrencyCode":"USD",
+						"fromCurrencyCode":"GBP", "toCurrencyCode":"USD",
 						"rate":"1.25","rateDate":"2026-11-27T00:00:00.000Z","source":"market","isStale":true,
 					})
 				}
@@ -223,7 +221,7 @@ async fn fixture(reject_first_create: bool) -> (session::Session, Requests) {
 						saved["lines"] = json!([]);
 						imported.push(saved);
 					}
-					json!({"__className__":"ImportResult","insertedCount":rows.len(),
+					json!({"insertedCount":rows.len(),
 						"skippedDuplicateCount":0,"errors":[]})
 				}
 				"/transaction/get" => row("first", "Corner Fresh", -400),
@@ -238,7 +236,7 @@ async fn fixture(reject_first_create: bool) -> (session::Session, Requests) {
 				"/budget/getMonth" => month(),
 				// Nothing held in the first month, then two months of money.
 				"/report/netWorthHistory" => json!({
-					"__className__": "NetWorthHistoryView", "currencyCode": "GBP", "granularity": "month",
+					"currencyCode": "GBP", "granularity": "month",
 					"points": [
 						{"date": "2025-12-31T00:00:00.000Z", "assetsMinor": 0, "liabilitiesMinor": 0,
 							"netWorthMinor": 0, "isComplete": true},
@@ -320,7 +318,7 @@ async fn fixture(reject_first_create: bool) -> (session::Session, Requests) {
 			socket.write_all(header.as_bytes()).await.unwrap();
 		}
 	});
-	let session = session::Session::new(Client::new(Environment::Dev, Some(&url)).unwrap());
+	let session = session::Session::new(Client::new_json(Environment::Dev, Some(&url)).unwrap());
 	session.sign_in(
 		serde_json::from_value(
 			json!({"authStrategy":"jwt","token":"fixture","authUserId":"user","scopeNames":[]}),
@@ -412,9 +410,9 @@ fn enter(tester: &mut WidgetTester, label: &str, value: &str) {
 
 fn expected_create(date: &str, value: i64, payee_id: Option<&str>) -> Value {
 	let mut body = json!({
-		"input":{"__className__":"TransactionInput","accountId":"bank","date":date,
+		"input":{"accountId":"bank","date":date,
 			"amountMinor":-value,"description":"Corner Fresh","status":"uncleared",
-			"lines":[{"__className__":"TransactionLineInput","amountMinor":-value,"envelopeId":"food"}]}
+			"lines":[{"amountMinor":-value,"envelopeId":"food"}]}
 	});
 	if let Some(id) = payee_id {
 		body["input"]["payeeId"] = json!(id);
@@ -916,7 +914,7 @@ async fn transfer_posts_both_amounts_and_reconcile_checks_the_statement() {
 		notice(&mut tester, "Transferred £12.00 to Dollars. Everyday has £108.00.").await;
 		appeared(&mut tester, &button("Undo")).await;
 		assert_eq!(requests_for(&requests, "/transaction/createTransfer"), [json!({"input":{
-			"__className__":"TransferInput","fromAccountId":"bank","toAccountId":"usd","date":TRANSACTION_DATE,
+			"fromAccountId":"bank","toAccountId":"usd","date":TRANSACTION_DATE,
 			"fromAmountMinor":1200,"toAmountMinor":1400,"useMarketRate":false,"status":"uncleared","envelopeId":"food"
 		}})]);
 		tap(&mut tester, "Reconcile");
@@ -1000,7 +998,7 @@ async fn import_can_set_one_payees_category_and_bulk_change_the_posted_rows() {
 				assert_eq!(
 					update["input"]["lines"],
 					json!([
-						{"__className__":"TransactionLineInput","amountMinor":minor,"envelopeId":"food"}
+						{"amountMinor":minor,"envelopeId":"food"}
 					])
 				);
 			}
@@ -1026,7 +1024,7 @@ async fn import_can_set_one_payees_category_and_bulk_change_the_posted_rows() {
 				assert_eq!(
 					update["input"]["lines"],
 					json!([
-						{"__className__":"TransactionLineInput","amountMinor":minor,"envelopeId":"transport"}
+						{"amountMinor":minor,"envelopeId":"transport"}
 					])
 				);
 			}
@@ -1055,7 +1053,7 @@ async fn import_skips_duplicate_and_deselected_rows_then_removes_only_its_create
 		appeared(&mut tester, &button("Remove these 1 transactions")).await;
 		assert!(requests_for(&requests, "/transaction/create").is_empty());
 		assert_eq!(requests_for(&requests, "/transaction/importRows"), [json!({"accountId":"bank","rows":[{
-			"__className__":"ImportRow","date":TRANSACTION_DATE,"amountMinor":-750,
+			"date":TRANSACTION_DATE,"amountMinor":-750,
 			"description":"Café","payeeName":"Café"
 		}]})]);
 		tap(&mut tester, "Remove these 1 transactions");
@@ -1076,7 +1074,7 @@ async fn register_restores_address_and_fits_supported_frame_widths() {
 			let found = tester.get_by_label("Search transactions").unwrap();
 			assert_eq!(found.props.value.as_deref(), Some("corner"));
 			assert_eq!(requests_for(&requests, "/transaction/list")[0]["query"], json!({
-				"__className__":"TransactionQuery","entityId":"budget","accountId":"bank","status":"uncleared",
+				"entityId":"budget","accountId":"bank","status":"uncleared",
 				"search":"corner","uncategorizedOnly":false,"limit":50
 			}));
 			// The table's columns and data row use the same width, including
@@ -1368,7 +1366,7 @@ async fn failed_account_load_does_not_present_an_empty_register() {
 			let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
 			let url = format!("http://{}", listener.local_addr().unwrap());
 			drop(listener);
-			let session = session::Session::new(Client::new(Environment::Dev, Some(&url)).unwrap());
+			let session = session::Session::new(Client::new_json(Environment::Dev, Some(&url)).unwrap());
 			session.sign_in(
 				serde_json::from_value(json!({
 					"authStrategy":"jwt","token":"fixture","authUserId":"user","scopeNames":[]
@@ -1423,7 +1421,7 @@ async fn a_csv_dropped_on_the_register_is_reviewed_and_imported_with_its_externa
 		tap(&mut tester, "Import 1");
 		appeared(&mut tester, &button("Done")).await;
 		assert_eq!(requests_for(&requests, "/transaction/importRows"), [json!({"accountId":"bank","rows":[{
-			"__className__":"ImportRow","date":TRANSACTION_DATE,"amountMinor":-700,
+			"date":TRANSACTION_DATE,"amountMinor":-700,
 			"description":"Station","payeeName":"Station","externalId":"FX-9"
 		}]})]);
 		// Done lands on the register, where the row is.

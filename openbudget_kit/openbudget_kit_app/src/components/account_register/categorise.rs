@@ -2,9 +2,9 @@
 
 use leptoskit::native::EventOutcome;
 use leptoskit::prelude::*;
-use openbudget_serverpod_client::TransactionInput;
-use openbudget_serverpod_client::TransactionLineInput;
-use openbudget_serverpod_client::TransactionView;
+use openbudget_api::TransactionInput;
+use openbudget_api::TransactionLineInput;
+use openbudget_api::TransactionView;
 
 use super::changes::Mutation;
 use super::entry::field;
@@ -271,7 +271,7 @@ fn run(ledger: &Ledger, batch: Batch) {
 					}
 					ledger.apply(&Mutation::Update { id, input }, vec![saved]);
 				}
-				Err(SessionError::Request(openbudget_serverpod_client::Error::Server {
+				Err(SessionError::Request(openbudget_api::Error::Server {
 					status: 400..=499,
 					..
 				})) => rejected += 1,

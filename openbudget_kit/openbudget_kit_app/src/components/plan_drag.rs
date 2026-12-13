@@ -7,7 +7,7 @@ use js_sys::Array;
 use leptoskit::prelude::*;
 use leptoskit_skribble::ink::tone_class;
 use openbudget_money::currency_decimals_for_code;
-use openbudget_serverpod_client::BudgetMonth;
+use openbudget_api::BudgetMonth;
 use wasm_bindgen::closure::Closure;
 use wasm_bindgen::prelude::*;
 

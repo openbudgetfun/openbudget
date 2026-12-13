@@ -11,8 +11,8 @@ use leptoskit::prelude::*;
 use leptoskit_router::Route;
 use leptoskit_skribble::ButtonVariant;
 use leptoskit_skribble::ink::tone_class;
-use openbudget_serverpod_client::AgentAccessLevel;
-use openbudget_serverpod_client::AgentOAuthConsent;
+use openbudget_api::AgentAccessLevel;
+use openbudget_api::AgentOAuthConsent;
 
 use crate::components::calm;
 use crate::components::calm_forms;
@@ -317,7 +317,7 @@ fn decide(
 fn refused(error: &session::SessionError) -> bool {
 	matches!(
 		error,
-		session::SessionError::Request(openbudget_serverpod_client::Error::Server { status, .. })
+		session::SessionError::Request(openbudget_api::Error::Server { status, .. })
 			if *status < 500 && *status != 401
 	)
 }

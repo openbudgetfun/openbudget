@@ -6,8 +6,8 @@ use leptoskit_router::Routable;
 use leptoskit_testing::Finder;
 use leptoskit_testing::Queries;
 use leptoskit_testing::WidgetTester;
-use openbudget_serverpod_client::Client;
-use openbudget_serverpod_client::Environment;
+use openbudget_api::Client;
+use openbudget_api::Environment;
 use leptoskit::reactive::Owner;
 use serde_json::Value;
 use serde_json::json;
@@ -52,7 +52,7 @@ impl Fixture {
 	async fn new() -> Self {
 		let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
 		let url = format!("http://{}/api", listener.local_addr().unwrap());
-		let session = Session::new(Client::new(Environment::Dev, Some(&url)).unwrap());
+		let session = Session::new(Client::new_json(Environment::Dev, Some(&url)).unwrap());
 		let (sender, requests) = mpsc::unbounded_channel();
 		let server = tokio::spawn(async move {
 			while let Ok((stream, _)) = listener.accept().await {
@@ -224,7 +224,7 @@ fn entity(id: &str, name: &str, currency: &str) -> Value {
 
 fn summary(month: i32, income: i64) -> Value {
 	json!({
-		"__className__": "BudgetMonthSummary", "month": month, "incomeMinor": income,
+		"month": month, "incomeMinor": income,
 		"uncategorizedMinor": 0, "fxDifferenceMinor": 0, "allocatedMinor": 50000, "activityMinor": -20,
 		"overspentLastMonthMinor": 0, "assignedInFutureMinor": 0, "readyToAssignMinor": 0, "availableMinor": 40
 	})
@@ -232,7 +232,7 @@ fn summary(month: i32, income: i64) -> Value {
 
 fn spending(group: Option<&str>, name: &str, month: i32, spent: i64, received: i64) -> Value {
 	json!({
-		"__className__": "SpendingRow", "groupId": group, "name": name, "month": month,
+		"groupId": group, "name": name, "month": month,
 		"outflowMinor": spent, "inflowMinor": received, "transactionCount": 1
 	})
 }
@@ -556,7 +556,7 @@ async fn reflect_opens_a_category_with_the_register_query() {
 			assert_eq!(
 				request.body,
 				json!({"query": {
-					"__className__": "TransactionQuery", "entityId": "home", "envelopeId": "rent",
+					"entityId": "home", "envelopeId": "rent",
 					"fromDate": "2026-07-01T00:00:00.000Z", "toDate": "2026-12-31T00:00:00.000Z",
 					"uncategorizedOnly": false, "limit": 100
 				}})
@@ -619,7 +619,7 @@ async fn reflect_opens_a_category_with_the_register_query() {
 			assert_eq!(
 				request.body,
 				json!({"query": {
-					"__className__": "TransactionQuery", "entityId": "home",
+					"entityId": "home",
 					"fromDate": "2026-07-01T00:00:00.000Z", "toDate": "2026-12-31T00:00:00.000Z",
 					"uncategorizedOnly": true, "limit": 100
 				}})

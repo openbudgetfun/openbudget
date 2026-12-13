@@ -7,9 +7,9 @@ use std::sync::Mutex;
 
 use base64::Engine;
 use chrono::NaiveDate;
-use openbudget_serverpod_client::Client;
-use openbudget_serverpod_client::Error;
-use openbudget_serverpod_client::ledger::Journal;
+use openbudget_api::Client;
+use openbudget_api::Error;
+use openbudget_api::ledger::Journal;
 use leptoskit::reactive::ArcRwSignal;
 use leptoskit::reactive::Update;
 
@@ -80,7 +80,7 @@ pub(crate) struct BooksState {
 	/// built from these.
 	pub(crate) receipts: std::collections::BTreeMap<
 		String,
-		Vec<openbudget_serverpod_client::receipt::ReceiptSummary>,
+		Vec<openbudget_api::receipt::ReceiptSummary>,
 	>,
 }
 

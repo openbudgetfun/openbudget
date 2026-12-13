@@ -339,7 +339,7 @@ async fn a_refused_password_says_to_try_a_longer_one() {
 
 fn reset_refused(reason: &str) -> Value {
 	json!({
-		"className": "serverpod_auth_idp.EmailAccountPasswordResetException",
+		"className": "PasswordResetException",
 		"data": {"reason": reason}
 	})
 }

@@ -1,4 +1,4 @@
-//! A stub Serverpod for screen tests: each request waits for the test to
+//! A stub API server for screen tests: each request waits for the test to
 //! answer it, so a test sees exactly what a screen sends and when.
 
 use std::time::Duration;
@@ -8,9 +8,9 @@ use leptoskit::remember::ScreenState;
 use leptoskit_testing::Finder;
 use leptoskit_testing::Queries;
 use leptoskit_testing::WidgetTester;
-use openbudget_serverpod_client::AuthSuccess;
-use openbudget_serverpod_client::Client;
-use openbudget_serverpod_client::Environment;
+use openbudget_api::AuthSuccess;
+use openbudget_api::Client;
+use openbudget_api::Environment;
 use leptoskit::reactive::Owner;
 use serde_json::Value;
 use serde_json::json;
@@ -80,7 +80,7 @@ impl Fixture {
 		let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
 		let origin = format!("http://{}/", listener.local_addr().unwrap());
 		let url = format!("{origin}api");
-		let session = Session::new(Client::new(Environment::Dev, Some(&url)).unwrap());
+		let session = Session::new(Client::new_json(Environment::Dev, Some(&url)).unwrap());
 		let (sender, requests) = mpsc::unbounded_channel();
 		let server = tokio::spawn(async move {
 			while let Ok((stream, _)) = listener.accept().await {

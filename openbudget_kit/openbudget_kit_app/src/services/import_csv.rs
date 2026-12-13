@@ -7,7 +7,7 @@ use chrono::NaiveDateTime;
 use chrono::Utc;
 use openbudget_money::Currency;
 use openbudget_money::parse_money_input;
-use openbudget_serverpod_client::ImportRow;
+use openbudget_api::ImportRow;
 
 pub(crate) const MAX_ROWS: usize = 1_000;
 /// The largest CSV file the import reads.

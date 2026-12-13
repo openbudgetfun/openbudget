@@ -9,10 +9,10 @@ use leptoskit::prelude::*;
 use openbudget_money::currency_decimals_for_code;
 use openbudget_money::format_minor_units;
 use openbudget_money::parse_money_input;
-use openbudget_serverpod_client::BudgetMonth;
-use openbudget_serverpod_client::EnvelopeGoalKind;
-use openbudget_serverpod_client::EnvelopeMonth;
-use openbudget_serverpod_client::Error;
+use openbudget_api::BudgetMonth;
+use openbudget_api::EnvelopeGoalKind;
+use openbudget_api::EnvelopeMonth;
+use openbudget_api::Error;
 use leptoskit::reactive::ArcRwSignal;
 
 use crate::components::amount_pad;

@@ -1,0 +1,34 @@
+{
+  "version": 1,
+  "captured_at": "2026-12-13T13:21:40.545533105+00:00",
+  "notes": "Locked native LeptosKit (Rust + LKW v1 + LZ4) performance & size baseline.",
+  "thresholds": {
+    "max_size_regression_ratio": 0.05,
+    "warn_size_regression_ratio": 0.02,
+    "max_latency_regression_ratio": 0.45,
+    "warn_latency_regression_ratio": 0.15,
+    "max_e2e_latency_regression_ratio": 0.85,
+    "warn_e2e_latency_regression_ratio": 0.3
+  },
+  "metrics": {
+    "budget_month_json_bytes": 12572,
+    "budget_month_lkw_bytes": 627,
+    "transactions_500_json_bytes": 251260,
+    "transactions_500_lkw_bytes": 1641,
+    "spending_cuts_json_bytes": 7606,
+    "spending_cuts_lkw_bytes": 2995,
+    "trial_balance_80_json_bytes": 10717,
+    "trial_balance_80_lkw_bytes": 1102,
+    "budget_month_lkw_roundtrip_us": 62.587,
+    "transactions_500_lkw_roundtrip_us": 1015.401,
+    "budget_fold_500tx_us": 16.255,
+    "spending_cuts_500tx_us": 1719.72,
+    "db_single_insert_500_us": 110608.812,
+    "db_batch_insert_500_us": 5452.92,
+    "api_budget_month_e2e_us": 1951.721,
+    "mcp_spending_cuts_e2e_us": 5448.037,
+    "wasm_raw_bytes": 9617483,
+    "wasm_gzip_bytes": 2744468,
+    "server_bin_bytes": 44240008
+  }
+}

@@ -10,11 +10,11 @@ use openbudget_messages::Messages;
 use openbudget_money::currency_decimals_for_code;
 use openbudget_money::format_minor_for_code;
 use openbudget_money::format_minor_units;
-use openbudget_serverpod_client::invoice::InvoiceDeliveryKind;
-use openbudget_serverpod_client::invoice::InvoiceDetail;
-use openbudget_serverpod_client::invoice::InvoiceLineTaxKind;
-use openbudget_serverpod_client::invoice::InvoiceListItem;
-use openbudget_serverpod_client::invoice::InvoiceState;
+use openbudget_api::invoice::InvoiceDeliveryKind;
+use openbudget_api::invoice::InvoiceDetail;
+use openbudget_api::invoice::InvoiceLineTaxKind;
+use openbudget_api::invoice::InvoiceListItem;
+use openbudget_api::invoice::InvoiceState;
 
 use super::Load;
 use super::Panel;

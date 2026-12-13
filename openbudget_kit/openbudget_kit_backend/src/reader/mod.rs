@@ -44,7 +44,7 @@ use axum::response::Response;
 use axum::routing::get;
 use axum::routing::post;
 use meter::Attempt;
-use meter::HttpMeter;
+use meter::DbMeter;
 use meter::Meter;
 use meter::NoAllowanceSource;
 use meter::Reservation;
@@ -66,12 +66,12 @@ use prepare::parse_sentence;
 use prepare::prepare;
 use prepare::prepare_kept;
 pub use prepare::run_document_worker;
-use reqwest::Url;
 use provider::CallFailure;
 use provider::Prompt;
 use provider::Provider;
 use provider::Zen;
 use provider::validated;
+use reqwest::Url;
 use tokio::sync::Semaphore;
 use tokio::time::Instant;
 use tokio::time::sleep_until;
@@ -79,9 +79,11 @@ use tokio::time::timeout;
 use tokio::time::timeout_at;
 use uuid::Uuid;
 
+use crate::api::state::BackendState;
+
 const OPENCODE_KEY: &str = "opencodeZenApiKey";
-const SERVERPOD_ORIGIN: &str = "OPENBUDGET_API_URL";
-const DEFAULT_SERVERPOD_ORIGIN: &str = "https://api.openbudget.app";
+const API_ORIGIN: &str = "OPENBUDGET_API_URL";
+const DEFAULT_API_ORIGIN: &str = "https://api.openbudget.app";
 const JOB_TTL: Duration = Duration::from_secs(10 * 60);
 const JOB_DEADLINE: Duration = Duration::from_secs(8 * 60);
 const METER_TIMEOUT: Duration = Duration::from_secs(5);
@@ -146,8 +148,7 @@ struct Job {
 }
 
 /// What one job prepares. A wire input carries its own bytes; a kept receipt
-/// carries only the private capability resolved while the caller's token was
-/// available.
+/// carries only the resolved storage reference.
 enum Source {
 	Wire(Input),
 	Kept {
@@ -169,9 +170,9 @@ impl Drop for JobLease {
 }
 
 impl Reader {
-	/// Load the Kit reader's deployment configuration. Only Monosecret's injected
-	/// environment supplies service credentials. Missing metering config fails closed.
-	pub fn from_env() -> Result<Self, StartupError> {
+	/// Validates the required `opencodeZenApiKey` environment secret before
+	/// opening databases or binding ports.
+	pub fn validate_env() -> Result<String, StartupError> {
 		let key = match std::env::var(OPENCODE_KEY) {
 			Ok(key) => key,
 			Err(std::env::VarError::NotPresent) => {
@@ -179,21 +180,40 @@ impl Reader {
 			}
 			Err(_) => return Err(StartupError::InvalidConfiguration(OPENCODE_KEY)),
 		};
-		let key = checked_zen_key(&key)?;
+		Ok(checked_zen_key(&key)?.to_owned())
+	}
 
-		let origin = match std::env::var(SERVERPOD_ORIGIN) {
+	/// Builds the reader natively on top of `BackendState` (zero external auth
+	/// or metering HTTP hops).
+	pub fn from_state(state: BackendState) -> Result<Self, StartupError> {
+		let key = Self::validate_env()?;
+		let zen = Zen::new(http(COMPLETION_TIMEOUT)?, key);
+		let executable = std::env::current_exe().map_err(|_| StartupError::DocumentWorker)?;
+		let meter: Arc<dyn Meter> = Arc::new(DbMeter::new(state.db.clone()));
+		let auth = Authority::native(state);
+		Ok(Self::new(
+			auth,
+			Arc::new(zen),
+			meter,
+			executable,
+			JobLimits::default(),
+		))
+	}
+
+	/// Load the Kit reader's standalone HTTP configuration.
+	pub fn from_env() -> Result<Self, StartupError> {
+		let key = Self::validate_env()?;
+
+		let origin = match std::env::var(API_ORIGIN) {
 			Ok(origin) => origin,
-			Err(std::env::VarError::NotPresent) => DEFAULT_SERVERPOD_ORIGIN.into(),
-			Err(_) => return Err(StartupError::InvalidConfiguration(SERVERPOD_ORIGIN)),
+			Err(std::env::VarError::NotPresent) => DEFAULT_API_ORIGIN.into(),
+			Err(_) => return Err(StartupError::InvalidConfiguration(API_ORIGIN)),
 		};
 		let auth = Authority::new(http(AUTH_TIMEOUT)?, &origin)
-			.ok_or(StartupError::InvalidConfiguration(SERVERPOD_ORIGIN))?;
-		let zen = Zen::new(http(COMPLETION_TIMEOUT)?, key.to_owned());
+			.ok_or(StartupError::InvalidConfiguration(API_ORIGIN))?;
+		let zen = Zen::new(http(COMPLETION_TIMEOUT)?, key);
 		let executable = std::env::current_exe().map_err(|_| StartupError::DocumentWorker)?;
-		let meter: Arc<dyn Meter> = match HttpMeter::from_env() {
-			Some(meter) => Arc::new(meter),
-			None => Arc::new(NoAllowanceSource),
-		};
+		let meter: Arc<dyn Meter> = Arc::new(NoAllowanceSource);
 		Ok(Self::new(
 			auth,
 			Arc::new(zen),

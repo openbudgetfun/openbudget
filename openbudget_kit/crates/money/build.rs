@@ -14,7 +14,7 @@ fn required_str<'a>(currency: &'a Value, key: &str) -> &'a str {
 
 fn main() {
 	let source = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").expect("manifest directory"))
-		.join("../../../openbudget_core/data/iso4217.json");
+		.join("data/iso4217.json");
 	println!("cargo:rerun-if-changed={}", source.display());
 	let json: Value = serde_json::from_slice(&fs::read(source).expect("read currency data"))
 		.expect("parse currency data");

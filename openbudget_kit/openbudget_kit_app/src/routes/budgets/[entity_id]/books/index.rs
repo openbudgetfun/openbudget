@@ -18,12 +18,12 @@ use leptoskit::native::Role;
 use leptoskit::prelude::*;
 use leptoskit_router::Route;
 use leptoskit_skribble::ink::tone_class;
-use openbudget_serverpod_client::Account;
-use openbudget_serverpod_client::Client;
-use openbudget_serverpod_client::Error;
-use openbudget_serverpod_client::ledger::LedgerAccount;
-use openbudget_serverpod_client::ledger::TrialBalance;
-use openbudget_serverpod_client::ledger::TrialBalanceRow;
+use openbudget_api::Account;
+use openbudget_api::Client;
+use openbudget_api::Error;
+use openbudget_api::ledger::LedgerAccount;
+use openbudget_api::ledger::TrialBalance;
+use openbudget_api::ledger::TrialBalanceRow;
 
 use crate::components::books_chrome;
 use crate::components::books_chrome::Segment;

@@ -1,4 +1,4 @@
-//! Exercise the real Kit route and Serverpod request bodies together.
+//! Exercise the real Kit route and the API request bodies together.
 
 use std::time::Duration;
 
@@ -11,8 +11,8 @@ use leptoskit_router::Routable;
 use leptoskit_testing::Finder;
 use leptoskit_testing::Queries;
 use leptoskit_testing::WidgetTester;
-use openbudget_serverpod_client::AuthSuccess;
-use openbudget_serverpod_client::Environment;
+use openbudget_api::AuthSuccess;
+use openbudget_api::Environment;
 use leptoskit::reactive::Owner;
 use serde_json::Value;
 use serde_json::json;
@@ -50,7 +50,7 @@ impl Fixture {
 	async fn new() -> Self {
 		let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
 		let url = format!("http://{}", listener.local_addr().unwrap());
-		let session = Session::new(Client::new(Environment::Dev, Some(&url)).unwrap());
+		let session = Session::new(Client::new_json(Environment::Dev, Some(&url)).unwrap());
 		session.sign_in(credentials("test-token"));
 		Self { session, listener }
 	}
@@ -236,7 +236,7 @@ fn journal(status: &str, source: &str, date: &str, reference: &str) -> Value {
 
 fn input(account: &str, dr: i64, cr: i64) -> Value {
 	json!({
-		"__className__":"JournalLineInput", "ledgerAccountId":account, "currencyCode":"GBP",
+		"ledgerAccountId":account, "currencyCode":"GBP",
 		"debitMinor":dr, "creditMinor":cr, "baseDebitMinor":dr, "baseCreditMinor":cr,
 		"fxRate":"1", "fxRateSource":"identity",
 	})
@@ -251,7 +251,7 @@ fn loaded_input(account: &str, dr: i64, cr: i64) -> Value {
 fn post_args(reference: &str, lines: Value) -> Value {
 	json!({
 		"journalId":"saved", "confirmation":{
-			"__className__":"JournalDraftConfirmation", "date":DATE, "reference":reference,
+			"date":DATE, "reference":reference,
 			"narration":"First payment", "source":"manual", "lines":lines,
 		},
 	})
@@ -266,7 +266,7 @@ fn header(id: Option<&str>, source: &str, date: &str, reference: &str, lines: Va
 
 fn stored(input: &Value, position: u32) -> Value {
 	let mut line = input.as_object().unwrap().clone();
-	line.remove("__className__");
+	
 	line.entry("fxRateDate").or_insert(json!(DATE));
 	line.insert("journalId".into(), json!("saved"));
 	line.insert("lineNumber".into(), json!(position));
@@ -1448,7 +1448,7 @@ async fn editing_an_imported_draft_preserves_fx_and_existing_line_metadata() {
 			let fixture = Fixture::new().await;
 			let (mut tester, _) = mount(fixture.session.clone(), EDIT);
 			let foreign = json!({
-				"__className__":"JournalLineInput", "ledgerAccountId":"cash",
+				"ledgerAccountId":"cash",
 				"currencyCode":"JPY", "debitMinor":123, "creditMinor":0,
 				"baseDebitMinor":80, "baseCreditMinor":0, "fxRate":"0.0065",
 				"fxRateSource":"market", "fxRateDate":LOCK, "description":"Yen deposit", "taxCode":"ZERO"

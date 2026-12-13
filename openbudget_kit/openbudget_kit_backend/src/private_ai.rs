@@ -2,16 +2,14 @@
 //!
 //! In privacy mode the browser seals each Money guide request to an attested
 //! Tinfoil enclave before it leaves the device, and opens the reply itself.
-//! Serverpod's web server holds the provider key, meters the call and passes
-//! the sealed bytes on (`openbudget_server/lib/src/private_ai/`). This route
-//! only forwards those sealed bytes there, so the browser talks to its own
-//! origin and the page's content security policy stays `'self'`. It never
-//! sees a key that opens them.
+//! This route forwards those sealed bytes directly to the configured enclave
+//! upstream so the browser talks to its own origin and the page's content
+//! security policy stays `'self'`. It never sees a key that opens them.
 //!
 //! Configuration, optional:
 //!
-//! - `OPENBUDGET_PRIVATE_AI_URL`: the Serverpod web server's origin. Falls
-//!   back to `OPENBUDGET_MCP_GATEWAY_URL`, then `https://app.openbudget.app`.
+//! - `OPENBUDGET_PRIVATE_AI_URL`: the enclave upstream origin (defaults to
+//!   `https://api.tinfoil.sh`).
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -40,18 +38,17 @@ pub const TRANSCRIPTION_PATH: &str = "/private-ai/v1/audio/transcriptions";
 pub const ATTESTATION_PATH: &str = "/private-ai/attestation";
 
 const URL: &str = "OPENBUDGET_PRIVATE_AI_URL";
-const GATEWAY_URL: &str = "OPENBUDGET_MCP_GATEWAY_URL";
-const DEFAULT_URL: &str = "https://app.openbudget.app";
+const DEFAULT_URL: &str = "https://api.tinfoil.sh";
 
 /// Marks a request this route sent, so a deployment that points the relay
 /// back at this server answers once instead of forwarding forever.
 const RELAYED: &str = "x-openbudget-relayed";
 
-/// Matches Serverpod's `PrivateAiConfig.maxChatRequestBytes`.
+/// Maximum sealed chat payload size (512 KiB).
 const MAX_CHAT_BYTES: usize = 512 * 1024;
-/// Matches Serverpod's `PrivateAiConfig.maxAudioRequestBytes`.
+/// Maximum sealed audio transcription payload size (8 MiB).
 const MAX_AUDIO_BYTES: usize = 8 * 1024 * 1024;
-/// Matches Serverpod's `PrivateAiConfig.maxResponseBytes`.
+/// Maximum sealed response payload size (4 MiB).
 const MAX_REPLY_BYTES: usize = 4 * 1024 * 1024;
 /// A long answer with several thousand tokens can take a while.
 const CALL_TIMEOUT: Duration = Duration::from_secs(180);
@@ -81,7 +78,7 @@ pub enum PrivateAiStartupError {
 	InvalidConfiguration(&'static str),
 }
 
-/// Forwards privacy mode's sealed requests to Serverpod's web server.
+/// Forwards privacy mode's sealed requests to the configured enclave upstream.
 #[derive(Clone)]
 pub struct PrivateAiRelay(Arc<Relay>);
 
@@ -106,17 +103,11 @@ impl PrivateAiRelay {
 				Err(PrivateAiStartupError::InvalidConfiguration(name))
 			}
 		};
-		let (name, origin) = match read(URL)? {
-			Some(origin) => (URL, origin),
-			None => match read(GATEWAY_URL)? {
-				Some(origin) => (GATEWAY_URL, origin),
-				None => (URL, DEFAULT_URL.to_owned()),
-			},
-		};
-		Self::new(&origin).ok_or(PrivateAiStartupError::InvalidConfiguration(name))
+		let origin = read(URL)?.unwrap_or_else(|| DEFAULT_URL.to_owned());
+		Self::new(&origin).ok_or(PrivateAiStartupError::InvalidConfiguration(URL))
 	}
 
-	/// A relay to the Serverpod web server at `origin`, or `None` when the
+	/// A relay to the enclave upstream at `origin`, or `None` when the
 	/// origin is not `https://`, or `http://` to a loopback address, with
 	/// nothing after the host.
 	#[must_use]

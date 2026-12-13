@@ -7,7 +7,7 @@ use leptoskit::prelude::*;
 use leptoskit_router::Route;
 use openbudget_messages::En;
 use openbudget_messages::Messages;
-use openbudget_serverpod_client::ServerException;
+use openbudget_api::ServerException;
 
 use crate::components::entry_form::EmailCodeConfig;
 use crate::components::entry_form::EmailCodeFlow;

@@ -1,6 +1,6 @@
 //! Taxes for an entity, laid out as a report: the year, the one figure that
 //! matters (Balance due), the notes that travel with every figure, and the
-//! ruled calculation behind it. All calculations are supplied by Serverpod;
+//! ruled calculation behind it. All calculations are supplied by the API;
 //! this screen only sets them out.
 use chrono::Datelike;
 use chrono::NaiveDate;
@@ -8,9 +8,9 @@ use leptoskit::native::Role;
 use leptoskit::prelude::*;
 use leptoskit_router::Route;
 use leptoskit_skribble::ink::tone_class;
-use openbudget_serverpod_client::Entity;
-use openbudget_serverpod_client::tax::Caveat;
-use openbudget_serverpod_client::tax::Report;
+use openbudget_api::Entity;
+use openbudget_api::tax::Caveat;
+use openbudget_api::tax::Report;
 
 use crate::components::budget_navigation::back_to_more;
 use crate::components::calm;
@@ -93,7 +93,7 @@ fn last_year_end(today: NaiveDate, month: i32, day: i32) -> Option<NaiveDate> {
 /// Income less costs between two trial balances: what was earned after the
 /// first date up to the second. A year-end close inside the span moves
 /// both balances alike, so the difference holds either way.
-fn earned(report: &openbudget_serverpod_client::ledger::TrialBalance) -> i64 {
+fn earned(report: &openbudget_api::ledger::TrialBalance) -> i64 {
 	report
 		.rows
 		.iter()
@@ -105,7 +105,7 @@ fn earned(report: &openbudget_serverpod_client::ledger::TrialBalance) -> i64 {
 }
 
 async fn profit_so_far(
-	client: &openbudget_serverpod_client::Client,
+	client: &openbudget_api::Client,
 	token: &str,
 	entity: &Entity,
 ) -> Option<SoFar> {
@@ -612,15 +612,15 @@ fn load(
 					if entity.country_code != "GB"
 						|| !matches!(
 							entity.kind,
-							openbudget_serverpod_client::EntityKind::Individual
-								| openbudget_serverpod_client::EntityKind::Company
+							openbudget_api::EntityKind::Individual
+								| openbudget_api::EntityKind::Company
 						) {
 						return Ok(State::Unsupported(entity));
 					}
 					if client.tax_profile(&token, &entity_id).await?.is_none() {
 						// A company's books already know this year's profit,
 						// so the page can say so before any setup.
-						let so_far = if matches!(entity.kind, openbudget_serverpod_client::EntityKind::Company)
+						let so_far = if matches!(entity.kind, openbudget_api::EntityKind::Company)
 							&& reads_profit()
 						{
 							profit_so_far(&client, &token, &entity).await
@@ -936,7 +936,7 @@ pub fn Page(route: &Tax, navigation: &Navigation) -> Element {
 							Icon::Taxes,
 							crate::theme::ORANGE,
 							"Set up taxes",
-							if matches!(entity.kind, openbudget_serverpod_client::EntityKind::Company) {
+							if matches!(entity.kind, openbudget_api::EntityKind::Company) {
 								"Answer a few questions about the company, such as VAT, so OpenBudget can work out its tax from the books."
 							} else {
 								"Answer a few questions about how you file, then tag envelopes and transactions so OpenBudget can work out your tax position."
@@ -961,7 +961,7 @@ pub fn Page(route: &Tax, navigation: &Navigation) -> Element {
 								.then(|| crate::services::entity_today(&entity.time_zone))
 								.flatten()
 								.map(|today| {
-									if matches!(entity.kind, openbudget_serverpod_client::EntityKind::Company) {
+									if matches!(entity.kind, openbudget_api::EntityKind::Company) {
 										key_dates(
 											today,
 											company_dates(today, entity.fiscal_year_end_month, entity.fiscal_year_end_day),
@@ -982,7 +982,7 @@ pub fn Page(route: &Tax, navigation: &Navigation) -> Element {
 				State::Ready(entity, report) => {
 					let company = matches!(
 						entity.kind,
-						openbudget_serverpod_client::EntityKind::Company
+						openbudget_api::EntityKind::Company
 					);
 					let money = openbudget_money::format_minor_for_code(
 						report.balance_due_minor,
@@ -1164,7 +1164,7 @@ mod tests {
 
 	#[test]
 	fn profit_is_income_less_costs_in_the_trial_balance() {
-		let report: openbudget_serverpod_client::ledger::TrialBalance = serde_json::from_value(serde_json::json!({
+		let report: openbudget_api::ledger::TrialBalance = serde_json::from_value(serde_json::json!({
 			"entityId":"co", "currencyCode":"GBP", "asOf":"2026-12-09T00:00:00.000Z",
 			"totalDebitMinor":0, "totalCreditMinor":0, "rows":[
 				{"ledgerAccountId":"bank", "accountCode":"1", "accountName":"Bank", "accountType":"asset", "debitMinor":900000, "creditMinor":0, "netMinor":900000},

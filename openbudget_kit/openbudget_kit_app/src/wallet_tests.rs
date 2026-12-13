@@ -85,7 +85,7 @@ fn wallet_account(name: &str) -> Value {
 }
 
 fn wallet(address: &str, network: &str) -> Value {
-	json!({"__className__":"Wallet","id":"wallet-1","entityId":"home","accountId":"wallet-account",
+	json!({"id":"wallet-1","entityId":"home","accountId":"wallet-account",
 		"network":network,"address":address,"syncStatus":"synced","lastSyncedAt":now_iso(5),
 		"createdAt":now_iso(6)})
 }
@@ -149,7 +149,7 @@ fn sync(read: &[&str], failed: &[&str]) -> Value {
 }
 
 fn exception(name: &str) -> Value {
-	json!({"className": name, "data": {"__className__": name, "message": "Provider text"}})
+	json!({"code": name, "message": "Provider text"})
 }
 
 impl Script {
@@ -751,8 +751,7 @@ async fn the_wallet_figure_converts_when_there_is_a_rate() {
 	LocalSet::new()
 		.run_until(async {
 			let (_fixture, script, mut tester, _navigation) = wallet_screen().await;
-			script.lock().unwrap().fx = Reply::Json(json!({"__className__":"FxQuoteView",
-				"fromCurrencyCode":"USD","toCurrencyCode":"GBP","rate":"0.8",
+			script.lock().unwrap().fx = Reply::Json(json!({"fromCurrencyCode":"USD","toCurrencyCode":"GBP","rate":"0.8",
 				"rateDate":"2026-12-02T00:00:00.000Z","source":"market","isStale":true}));
 			wait_for(&mut tester, "£992.00").await;
 			wait_for(
