@@ -22,14 +22,14 @@ concurrency:
 
 jobs:
   release:
-    if: github.repository == 'openbudgetfun/openbudget'
+    if: github.repository == 'openbudgetfun/openbudget' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
       contents: write
-      pull-requests: write
-      # Dispatches CI for the release pull request; see the last step.
-      actions: write
+      pull-requests: read
+      # The hosted release service verifies the repository and ref with Actions OIDC.
+      id-token: write
     steps:
       - uses: actions/checkout@v5
         with:
@@ -41,18 +41,13 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           install-dependencies: "false"
 
-      - name: configure release identity
+      - name: configure release git authentication
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           gh auth setup-git
           git fetch --force --tags origin
-          # A release branch left by an earlier run must be known locally, or
-          # the force-with-lease push that refreshes it is rejected as stale.
-          git fetch --force origin '+refs/heads/chore/release/*:refs/remotes/origin/chore/release/*' || true
         shell: bash
 
       - name: detect a merged release commit
@@ -93,12 +88,25 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          MONOCHANGE_RELEASE_BACKEND: hosted
         run: |
           set -euo pipefail
           if ! find .changeset -type f -name '*.md' -print -quit | grep -q .; then
             echo "No pending changesets."
             exit 0
           fi
+          # Use the same checksum-pinned hosted-capable binary as Pina. The
+          # devenv pin stays in place for the existing publish path.
+          monochange_dir="$(mktemp -d)"
+          trap 'rm -rf "$monochange_dir"' EXIT
+          archive="$monochange_dir/monochange.tar.gz"
+          curl --fail --silent --show-error --location --retry 3 \
+            https://github.com/monochange/monochange/releases/download/v0.26.0/monochange-x86_64-unknown-linux-musl-v0.26.0.tar.gz \
+            --output "$archive"
+          printf '%s  %s\n' c58ffc059d3a3b2fd2dae306b25263098df0be134f12f3d18511dde04823a56c "$archive" | sha256sum --check
+          tar -xzf "$archive" -C "$monochange_dir" monochange
+          export PATH="$monochange_dir:$PATH"
+
           # Changesets that only bump `none` have nothing to release.
           if ! output="$(monochange run release-pr 2>&1)"; then
             if grep -q 'no releaseable packages were found' <<<"$output"; then
@@ -110,17 +118,5 @@ jobs:
           fi
           printf '%s\n' "$output"
 
-          # A push made with GITHUB_TOKEN starts no workflows, so the release
-          # pull request would never report the checks the `main` ruleset
-          # requires. Dispatching CI on its branch attaches them to its head.
-          release_branch="$(
-            gh pr list --state open --base main --json headRefName \
-              --jq '[.[] | select(.headRefName | startswith("chore/release/"))][0].headRefName // empty'
-          )"
-          if [ -z "$release_branch" ]; then
-            echo "::error::monochange reported a release PR, but none is open on chore/release/*."
-            exit 1
-          fi
-          gh workflow run ci.yml --ref "$release_branch"
-          echo "Dispatched CI for $release_branch."
+          # The GitHub App's PR events trigger CI without a manual dispatch.
         shell: devenv shell -- bash -e {0}
