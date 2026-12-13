@@ -12,6 +12,7 @@ import 'package:openbudget_server/src/money_guide/agent_ui_reference.dart';
 import 'package:openbudget_server/src/money_guide/guidance_block.dart';
 import 'package:openbudget_server/src/money_guide/search_knowledge.dart';
 import 'package:openbudget_server/src/notices/notice_service.dart';
+import 'package:openbudget_server/src/projects/project_tools.dart';
 import 'package:openbudget_server/src/purchase/purchase_agent_tools.dart';
 import 'package:openbudget_server/src/reports/net_worth_service.dart';
 import 'package:openbudget_server/src/reports/report_service.dart';
@@ -78,6 +79,14 @@ class AgentToolRegistry {
     bool scopedViews = false,
   }) => [
     if (scopedViews) ...[
+      for (final spec in ProjectTools.specs)
+        if (canPropose || spec.name != ProjectTools.save)
+          _tool(
+            name: spec.name,
+            description: spec.description,
+            properties: spec.properties,
+            required: spec.required,
+          ),
       _tool(
         name: 'compose_budget_view',
         description: 'Build a server-resolved envelope funding dataset and attach an optional untrusted Agent UI Markdown document. Bind the rows as envelopes.',
@@ -503,6 +512,8 @@ class AgentToolRegistry {
         context,
         args,
       ),
+      _ when context.entityId != null && ProjectTools.handles(name) =>
+        ProjectTools.call(context, name, args),
       _ when PurchaseAgentTools.handles(name) => PurchaseAgentTools.call(
         context.session,
         userId: context.userId,

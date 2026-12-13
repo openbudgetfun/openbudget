@@ -457,6 +457,8 @@ class TestEndpoints {
 
   late final _PrivateAiEndpoint privateAi;
 
+  late final _ProjectEndpoint project;
+
   late final _PurchaseEndpoint purchase;
 
   late final _DocumentEndpoint document;
@@ -594,6 +596,10 @@ class _InternalTestEndpoints extends TestEndpoints
       serializationManager,
     );
     privateAi = _PrivateAiEndpoint(
+      endpoints,
+      serializationManager,
+    );
+    project = _ProjectEndpoint(
       endpoints,
       serializationManager,
     );
@@ -6819,6 +6825,52 @@ class _PrivateAiEndpoint {
             'entityId': entityId,
             'name': name,
             'argumentsJson': argumentsJson,
+          }),
+          serializationManager: _serializationManager,
+        );
+        var _localReturnValue = await (_localCallContext.method.call(
+          _localUniqueSession,
+          _localCallContext.arguments,
+        ) as _ida.Future<String>);
+        return _localReturnValue;
+      } finally {
+        await _localUniqueSession.close();
+      }
+    });
+  }
+}
+
+class _ProjectEndpoint {
+  _ProjectEndpoint(
+    this._endpointDispatch,
+    this._serializationManager,
+  );
+
+  final _is.EndpointDispatch _endpointDispatch;
+
+  final _is.SerializationManager _serializationManager;
+
+  _ida.Future<String> forecast(
+    _ist.TestSessionBuilder sessionBuilder,
+    _is.UuidValue entityId,
+    String operation,
+    String request,
+  ) async {
+    return _ist.callAwaitableFunctionAndHandleExceptions(() async {
+      var _localUniqueSession =
+          (sessionBuilder as _ist.InternalTestSessionBuilder).internalBuild(
+            endpoint: 'project',
+            method: 'forecast',
+          );
+      try {
+        var _localCallContext = await _endpointDispatch.getMethodCallContext(
+          createSessionCallback: (_) => _localUniqueSession,
+          endpointPath: 'project',
+          methodName: 'forecast',
+          parameters: _ist.testObjectToJson({
+            'entityId': entityId,
+            'operation': operation,
+            'request': request,
           }),
           serializationManager: _serializationManager,
         );

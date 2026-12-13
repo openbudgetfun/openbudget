@@ -7,4 +7,5 @@
 /// the Money guide, MCP and the app show the same results.
 library;
 
+export 'project.dart';
 export 'what_if_events.dart';

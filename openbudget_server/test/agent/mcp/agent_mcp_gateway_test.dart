@@ -193,7 +193,7 @@ void main() {
         final names = [
           for (final tool in tools) tool['name']! as String,
         ];
-        expect(names, hasLength(33));
+        expect(names, hasLength(35));
         expect(names.toSet(), hasLength(names.length));
         expect(names, containsAll(['show_view', 'forecast_what_if']));
         expect(names, contains('list_accounts'));
@@ -234,7 +234,7 @@ void main() {
         final names = [
           for (final tool in tools) tool['name']! as String,
         ];
-        expect(names, hasLength(39));
+        expect(names, hasLength(42));
         expect(names.toSet(), hasLength(names.length));
         expect(names, contains('dismiss_proposal'));
         expect(names, contains('propose_remember_preference'));
@@ -900,7 +900,12 @@ void main() {
         ];
         expect(
           views,
-          unorderedEquals(['show_view', 'forecast_what_if', 'imagine_future']),
+          unorderedEquals([
+            'show_view',
+            'forecast_what_if',
+            'imagine_future',
+            'forecast_project',
+          ]),
         );
         final show = catalog.firstWhere((t) => t['name'] == 'show_view');
         expect(show['level'], 'read');
@@ -926,6 +931,137 @@ void main() {
     });
 
     group('when an AI app shows the person a view', () {
+      test('private project roundtrips between MCP and another app session without posting', () async {
+        final entity = await createEntity('Moving test');
+        final scope = {'entityId': entity.id.toString()};
+        final token = await createWriteToken();
+        await callTool(token, 'create_account', {
+          ...scope,
+          'name': 'Checking',
+          'kind': 'checking',
+          'currencyCode': 'GBP',
+          'openingBalanceMinor': 230000,
+          'onBudget': true,
+        });
+        final cash = await callTool(secret, 'project_baseline', scope);
+        expect(cash['openingMinor'], 230000);
+        final before = await Transaction.db.count(rawSession);
+        final balances = await callTool(secret, 'list_accounts', scope);
+        final plan = {
+          'title': 'Move',
+          'start': '2027-01-01',
+          'currency': 'GBP',
+          'openingMinor': cash['openingMinor'],
+          'bufferMinor': 0,
+          'scenario': 'Old rent',
+          'flows': [
+            for (final (day, kind, amount, optional) in [
+              ('01-08', 'cost', 85000, false),
+              ('01-08', 'deposit', 98000, false),
+              ('01-12', 'cost', 60000, true),
+              ('01-28', 'income', 200000, false),
+              ('02-05', 'refund', 50000, false),
+            ])
+              {
+                'date': '2027-$day',
+                'kind': kind,
+                'amountMinor': amount,
+                'optional': optional,
+                'months': 1,
+                'phase': 'Move',
+                'label': kind,
+              },
+          ],
+        };
+        final read = await createToken(canPropose: false);
+        final denied = await send(
+          _request(
+            'tools/call',
+            params: {
+              'name': 'save_project',
+              'arguments': {...scope, 'plan': plan},
+            },
+          ),
+          token: read,
+        );
+        expect(_result(denied)['isError'], isTrue);
+        expect(
+          (await callTool(read, 'project_baseline', scope))['projects'],
+          isEmpty,
+        );
+        final saved = await callTool(secret, 'save_project', {
+          ...scope,
+          'plan': plan,
+        });
+        final key = {'projectId': saved['projectId']};
+        final reopened = await callTool(read, 'forecast_project', {
+          ...scope,
+          ...key,
+        });
+        final report = reopened['report']! as ProjectJson;
+        expect((report['staged']! as ProjectJson)['lowMinor'], -13000);
+        expect((report['baseline']! as ProjectJson)['lowMinor'], 47000);
+        final next = createAuthenticatedSession(
+          sessionBuilder,
+          userIdentifier: userId.toString(),
+        );
+        Future<ProjectJson> app(
+          TestSessionBuilder session,
+          String operation,
+          ProjectJson body,
+        ) async => jsonDecode(
+          await endpoints.project.forecast(
+            session,
+            entity.id!,
+            operation,
+            jsonEncode(body),
+          ),
+        ) as ProjectJson;
+        expect((await app(next, 'open', key))['report'], report);
+        final viewId = UuidValue.fromString(reopened['viewId']! as String);
+        expect(
+          (await endpoints.agentView.get(next, viewId)).source,
+          contains('<Choice'),
+        );
+        final other = _newUser(sessionBuilder);
+        await _ensureAuthUser(sessionBuilder, other.userId);
+        // Even a member who can edit this same budget cannot open the draft.
+        await EntityMember.db.insertRow(
+          rawSession,
+          EntityMember(
+            entityId: entity.id!,
+            userId: other.userId,
+            role: EntityRole.editor,
+          ),
+        );
+        expect((await app(other.session, 'baseline', {}))['projects'], isEmpty);
+        await expectLater(
+          app(other.session, 'open', key),
+          throwsA(isA<NotFoundException>()),
+        );
+        await expectLater(
+          endpoints.agentView.get(other.session, viewId),
+          throwsA(isA<NotFoundException>()),
+        );
+        final update = {
+          ...key,
+          'revision': 1,
+          'plan': {...plan, 'bufferMinor': 10000},
+        };
+        expect((await app(other.session, 'save', update))['error'], isNotNull);
+        expect((await app(next, 'save', update))['revision'], 2);
+        expect((await app(next, 'save', update))['error'], isNotNull);
+        await endpoints.agentView.delete(next, viewId);
+        expect(
+          (await callTool(secret, 'forecast_project', {
+            ...scope,
+            ...key,
+          }))['revision'],
+          2,
+        );
+        expect(await Transaction.db.count(rawSession), before);
+        expect(await callTool(secret, 'list_accounts', scope), balances);
+      });
       test('then it is saved for its owner only', () async {
         final shown = await callTool(secret, 'show_view', {
           'title': 'Groceries this year',

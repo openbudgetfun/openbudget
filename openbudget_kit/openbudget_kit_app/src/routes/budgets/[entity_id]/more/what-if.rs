@@ -29,7 +29,7 @@ use crate::theme::{CORAL, GRAPE, MINT, PINK, SKY, SUN};
 #[derive(Route, Clone, Debug, PartialEq, Default)]
 pub struct WhatIf {
 	pub entity_id: String,
-	/// `home` or `car`. A home when absent.
+	/// `home`, `car` or `project`. A home when absent.
 	pub kind: Option<String>,
 }
 
@@ -43,6 +43,7 @@ enum Tab {
 	#[default]
 	Home,
 	Car,
+	Project,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -219,10 +220,15 @@ impl Screen {
 			return;
 		}
 		let decimals = self.base.decimals();
-		let request = self.form.with_untracked(|f| match f.tab {
-			Tab::Home => home_request(&f.home, decimals).map(Request::Home),
-			Tab::Car => car_request(&f.car, decimals).map(Request::Car),
-		});
+		let Some(request) = self.form.with_untracked(|f| {
+			Some(match f.tab {
+				Tab::Project => return None,
+				Tab::Home => home_request(&f.home, decimals).map(Request::Home),
+				Tab::Car => car_request(&f.car, decimals).map(Request::Car),
+			})
+		}) else {
+			return;
+		};
 		let request = match request {
 			Ok(request) => request,
 			Err(problem) => {
@@ -470,12 +476,19 @@ pub fn Page(route: &WhatIf, navigation: &Navigation) -> Element {
 		.unwrap_or_else(|| "GBP".into());
 	let uk = entity.as_ref().is_none_or(|e| e.country_code == "GB");
 	let key = (&route.entity_id, generation);
-	let initial_tab = if route.kind.as_deref() == Some("car") { Tab::Car } else { Tab::Home };
+	let initial_tab = match route.kind.as_deref() {
+		Some("project") => Tab::Project,
+		Some("car") => Tab::Car,
+		_ => Tab::Home,
+	};
 	let screen = Screen {
 		base: ScreenBase::new(&route.entity_id, navigation, &session, currency),
 		form: remember_keyed(&key, move || FormState {
 			tab: initial_tab,
-			home: HomeForm { tax_region: uk.then_some("GB-ENG-NI"), ..HomeForm::default() },
+			home: HomeForm {
+				tax_region: uk.then_some("GB-ENG-NI"),
+				..HomeForm::default()
+			},
 			..FormState::default()
 		}),
 		plans: remember_keyed(&key, PlanState::default),
@@ -484,10 +497,16 @@ pub fn Page(route: &WhatIf, navigation: &Navigation) -> Element {
 	let initial = screen.clone();
 	remember_keyed(&key, move || initial.load_preferences());
 
+	let projects = crate::projects::Editor::new(&session, &route.entity_id);
 	let (tab, tabs, form_view, problem) = screen.form.with(|form| {
 		let tab = form.tab;
 		let sig = screen.form;
-		let options = [(Tab::Home, "A home"), (Tab::Car, "A car")].map(|(value, label)| {
+		let options = [
+			(Tab::Home, "A home"),
+			(Tab::Car, "A car"),
+			(Tab::Project, "Projects"),
+		]
+		.map(|(value, label)| {
 			calm_forms::choice(label, tab == value)
 				.aria_label(format!("Plan for {label}"))
 				.on_press(move || {
@@ -500,15 +519,26 @@ pub fn Page(route: &WhatIf, navigation: &Navigation) -> Element {
 		let form_view = match tab {
 			Tab::Home => home_form(&screen, &form.home, uk),
 			Tab::Car => car_form(&screen, &form.car),
+			Tab::Project => projects.render(),
 		};
 		(
 			tab,
-			planning::labelled_choices("What are you thinking of buying?", options),
+			planning::labelled_choices("What are you planning?", options),
 			form_view,
 			form.problem.clone().map(entry_form::error_text),
 		)
 	});
 
+	if tab == Tab::Project {
+		return planning::scroll_page(
+			"max-w-[52rem]",
+			Some(planning::back_to_more(navigation, &route.entity_id)),
+			"Project forecast",
+			None,
+			"Check the cash you’ll have on each payment date. Monthly totals can hide a gap before payday.",
+			vec![tabs, form_view],
+		);
+	}
 	let width_band = planning::chart_width_band();
 	let (run_btn, failed, results) = screen.plans.with(|plans| {
 		let run_btn = {
@@ -529,15 +559,18 @@ pub fn Page(route: &WhatIf, navigation: &Navigation) -> Element {
 			)
 		};
 		let results = match tab {
+			Tab::Project => None,
 			Tab::Home => plans.home_plan.as_ref().map(|plan| {
-				Element::memo((0u8, plans.home_rev, width_band, &screen.base.currency), || {
-					home_results(&screen.base, plan)
-				})
+				Element::memo(
+					(0u8, plans.home_rev, width_band, &screen.base.currency),
+					|| home_results(&screen.base, plan),
+				)
 			}),
 			Tab::Car => plans.car_plan.as_ref().map(|plan| {
-				Element::memo((1u8, plans.car_rev, width_band, &screen.base.currency), || {
-					car_results(&screen.base, plan)
-				})
+				Element::memo(
+					(1u8, plans.car_rev, width_band, &screen.base.currency),
+					|| car_results(&screen.base, plan),
+				)
 			}),
 		};
 		(run_btn, failed, results)
@@ -562,7 +595,7 @@ pub fn Page(route: &WhatIf, navigation: &Navigation) -> Element {
 		Some(planning::back_to_more(navigation, &route.entity_id)),
 		"What if I bought…",
 		None,
-		"See what a home or a car would do to your month and the years ahead, worked out from your own accounts and spending.",
+		"Compare a home or car purchase, or plan a project by payment date. Monthly totals can hide a gap before payday.",
 		sections,
 	)
 }

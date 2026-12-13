@@ -2840,6 +2840,28 @@ class EndpointPrivateAi extends _isc.EndpointRef {
   );
 }
 
+/// {@category Endpoint}
+class EndpointProject extends _isc.EndpointRef {
+  EndpointProject(_isc.EndpointCaller caller) : super(caller);
+
+  @override
+  String get name => 'project';
+
+  _ida.Future<String> forecast(
+    _isc.UuidValue entityId,
+    String operation,
+    String request,
+  ) => caller.callServerEndpoint<String>(
+    'project',
+    'forecast',
+    {
+      'entityId': entityId,
+      'operation': operation,
+      'request': request,
+    },
+  );
+}
+
 /// Plans for big purchases and the preferences that weigh them.
 ///
 /// Every plan is an illustration from the entity's own figures: it compares
@@ -4160,6 +4182,7 @@ class Client extends _isc.ServerpodClientShared {
     payee = EndpointPayee(this);
     plaid = EndpointPlaid(this);
     privateAi = EndpointPrivateAi(this);
+    project = EndpointProject(this);
     purchase = EndpointPurchase(this);
     document = EndpointDocument(this);
     receipt = EndpointReceipt(this);
@@ -4229,6 +4252,8 @@ class Client extends _isc.ServerpodClientShared {
 
   late final EndpointPrivateAi privateAi;
 
+  late final EndpointProject project;
+
   late final EndpointPurchase purchase;
 
   late final EndpointDocument document;
@@ -4281,6 +4306,7 @@ class Client extends _isc.ServerpodClientShared {
     'payee': payee,
     'plaid': plaid,
     'privateAi': privateAi,
+    'project': project,
     'purchase': purchase,
     'document': document,
     'receipt': receipt,

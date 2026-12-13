@@ -354,3 +354,42 @@ async fn more_leads_to_what_if_at_every_width() {
 		})
 		.await;
 }
+
+#[tokio::test]
+async fn project_draft_switches_cash_paths_locally() {
+	LocalSet::new().run_until(async {
+		let mut api = Fixture::new().await;
+		let (mut tester, _) = mount(api.session.clone(), WhatIf {
+			entity_id: "home".into(), kind: Some("project".into()),
+		});
+		opened(&mut api,json!([])).await;
+		resize(&mut tester,390.0,6000.0);
+		wait_for(&mut tester,"Project forecast").await;
+		press(&mut tester,&button("Open saved drafts")).await;
+		api.plan("project/forecast",json!({"entityId":"home","operation":"baseline","request":"{}"}))
+			.await.reply(json!(json!({"projects":[{"projectId":"draft","revision":1,"title":"Move"}]}).to_string()));
+		wait_for(&mut tester,"Open Move · v1").await;
+		press(&mut tester,&button("Open Move · v1")).await;
+		let request=api.plan("project/forecast",json!({
+			"entityId":"home","operation":"open","request":json!({"projectId":"draft"}).to_string()
+		})).await;
+		let draft=json!({
+			"projectId":"draft","revision":1,
+			"plan":{"title":"Move","currency":"GBP","scenario":"Overlap","start":"2027-01-01",
+				"openingMinor":47000,"bufferMinor":0,"flows":[{"label":"Old rent","phase":"Move","date":"2027-01-12","amountMinor":60000,"kind":"cost","months":1,"optional":true}]},
+			"report":{
+				"baseline":{"lowMinor":47000,"gapMinor":0,"lowDate":"2027-01-01","endMinor":47000,"rows":[]},
+				"staged":{"lowMinor":-13000,"gapMinor":13000,"lowDate":"2027-01-12","firstBreach":"2027-01-12",
+					"endMinor":-13000,"rows":[{"phase":"Move","label":"Old rent","date":"2027-01-12","deltaMinor":-60000,"cashMinor":-13000}]}
+			}
+		});
+		request.reply(json!(draft.to_string()));
+		wait_for(&mut tester,"Low · 2027-01-12").await;
+		tester.find(&Finder::text("£130.00")).unwrap();
+		press(&mut tester,&Finder::aria_role(Role::Radio,"Baseline")).await;
+		wait_for(&mut tester,"Low · 2027-01-01").await;
+		press(&mut tester,&Finder::aria_role(Role::Radio,"Overlap")).await;
+		wait_for(&mut tester,"Low · 2027-01-12").await;
+		api.quiet().await;
+	}).await;
+}

@@ -131,6 +131,14 @@ Budgeting
   order "underfundedDescending", and document
   "<DataTable rows={envelopes} />". Omit month for the entity's current month.
 
+Dated project decisions
+- For a move or staged expense, read project_baseline and use forecast_project
+  with dated costs and receipts. A positive month end can hide an earlier gap.
+  Show the first breach, low and shortfall. Treat credit terms as unverified.
+- Reopen with projectId. Refresh only on request by reading project_baseline
+  again and reviewing earlier items. Save with save_project only when asked.
+  A private report expires after 90 days. A draft persists independently.
+
 Big purchases: homes, mortgages and cars
 - Before laying out a home or car decision, call list_preferences. Weigh the
   options by what the person said matters to them, in their words.
