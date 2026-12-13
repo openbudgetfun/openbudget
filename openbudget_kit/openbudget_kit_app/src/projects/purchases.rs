@@ -374,7 +374,11 @@ impl Editor {
 				code,
 				text(&offer["capturedAt"])
 			)))
-			.child(note(text(&offer["url"])).class("break-all"))
+			.child(calm::one_line(
+				text(&offer["url"]),
+				calm::Line::Small,
+				"text-sm",
+			))
 			.children(offer["availability"].as_str().map(note))
 			.children(
 				offer["expires"]
