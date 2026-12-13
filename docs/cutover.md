@@ -2,6 +2,16 @@
 
 **Keep this branch in draft. Do not switch traffic.** A fresh, isolated Kit environment can exercise core flows. Existing users and data cannot all move yet. The deletion of the old tree makes a merge operationally significant. Keep the previous build and its source at a recorded commit available for recovery.
 
+## Integration with current main
+
+**This is a branch-only rehearsal.** [2563726](https://github.com/openbudgetfun/openbudget/commit/2563726a9fce2bbbc0166383c048eada6d9535af) introduced an independent Rust backend after this work started. The branches conflict across the API, persistence, clients, tools and CI. A push check on this draft tests the exact branch commit in isolation. It cannot establish compatibility with current main.
+
+Preserve the current main features, including Monthly Spending Cuts, native identity provider, typed database models and benchmark checks. Do not resolve the conflicts by selecting this tree wholesale. Before another cutover review, agree on one persistence and client contract. A conservative integration path is to carry the verified history rules, read guards and recovery tests onto main's typed model in a separate integration step:
+
+1. Map the four history tables to [wallet and holding models](https://github.com/openbudgetfun/openbudget/blob/2563726/openbudget_kit/crates/openbudget-db/src/billing_wallets.rs) and [usage models](https://github.com/openbudgetfun/openbudget/blob/2563726/openbudget_kit/crates/openbudget-db/src/agent.rs). Keep original identifiers and dates. Require a distinct archive state that cannot be scanned or charged. Main's wallet address field is required. Use a separate archive representation or an explicit nullable field and a guard, never a fabricated live address.
+2. Reconcile role checks, wire formats, scanner boundaries and allowance logic with the native handlers. Ensure the reader and private AI meter exclude historical usage from current allowances. Retain the reservation and entitlement blocks.
+3. Rebuild both directions of the SQL projection against the chosen schema. Test replay, archived views and permission denial through the integrated app, then run the full current main checks as well as this rehearsal. No result on this branch verifies that combined build.
+
 ## Architecture
 
 The [inventory](port-inventory.md) was taken at 40ee232 before removing the previous projects. This branch incorporates the subsequent reader, mail, MCP and client performance work through 84b6960 (#472 and #474) and the project forecasts merged in 707c4b5 (#471). The original history stays intact.

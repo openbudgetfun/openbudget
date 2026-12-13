@@ -2,7 +2,8 @@ name: Rust and LeptosKit
 on:
   pull_request:
   push:
-    branches: [main]
+    # Check the draft itself even while its merge with main is conflicted.
+    branches: [main, feat/rust-kit-050-cloud]
 permissions:
   contents: read
 jobs:
