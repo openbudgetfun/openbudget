@@ -56,7 +56,7 @@ jobs:
         run: |
           lk db check
           python3 -m venv "$RUNNER_TEMP/rehearsal"
-          "$RUNNER_TEMP/rehearsal/bin/pip" install 'psycopg[binary]>=3.2,<4'
+          "$RUNNER_TEMP/rehearsal/bin/pip" install 'psycopg[binary]>=3.2,<4' aiosmtpd==1.4.6
           "$RUNNER_TEMP/rehearsal/bin/python" recovery/rehearse.py --port 5432
       - name: Exercise app, backend, clients and Cloud archive
         run: |
@@ -72,3 +72,5 @@ jobs:
           cargo test --locked -p openbudget_kit_backend --test cutover -- --ignored --nocapture
           export OPENBUDGET_TEST_READER_WORKER="$OPENBUDGET_TEST_BINARY"
           cargo test --locked -p openbudget_kit_backend --lib -- --ignored
+      - name: Recover the release and replay synthetic writes
+        run: '"$RUNNER_TEMP/rehearsal/bin/python" recovery/rehearse.py --port 5432 --release'

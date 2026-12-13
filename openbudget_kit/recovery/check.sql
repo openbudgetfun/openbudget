@@ -1,11 +1,23 @@
+-- Independently expected fixture results after the first import.
 DO $$
 BEGIN
- IF (SELECT count(*) FROM books)<>1 OR (SELECT count(*) FROM entries)<>8
+ IF (SELECT count(*) FROM books)<>2 OR (SELECT count(*) FROM entries)<>21
+ OR (SELECT count(*) FROM inventory)<>63 OR (SELECT count(*) FROM source_rows)<>33
+ OR EXISTS (SELECT FROM inventory i JOIN source_manifest m USING(kind)
+            WHERE (i.target IS NULL)<>(m.quantity=0))
  OR (SELECT (payload::jsonb->>'targetMinor')::integer FROM entries WHERE kind='lifeGoal') IS DISTINCT FROM 15000
  OR (SELECT (payload::jsonb->'lines'->0->>'allocatedMinor')::integer FROM entries WHERE kind='template') IS DISTINCT FROM 5000
- OR (SELECT owner_id FROM books)<>'10000000-0000-4000-8000-000000000001'
+ OR (SELECT owner_id FROM books WHERE details::jsonb->>'name'='Synthetic')
+       IS DISTINCT FROM '10000000-0000-4000-8000-000000000001'
  OR NOT EXISTS(SELECT 1 FROM memberships WHERE role='viewer' AND account_id='10000000-0000-4000-8000-000000000002')
- OR (SELECT (payload::jsonb->'lines'->0->>'amountMinor')::integer FROM entries WHERE kind='transaction') IS DISTINCT FROM 12345
+ OR (SELECT (payload::jsonb->'lines'->0->>'amountMinor')::integer FROM entries
+     WHERE kind='transaction' AND payload::jsonb->>'kind'='openingBalance') IS DISTINCT FROM 12345
+ OR (SELECT sum((payload::jsonb->>'balanceMinor')::bigint) FROM entries WHERE kind='account') IS DISTINCT FROM 12345
  OR (SELECT (payload::jsonb->>'allocatedMinor')::integer FROM entries WHERE kind='allocation') IS DISTINCT FROM 5000
+ OR (SELECT payload::jsonb->>'postedBy' FROM entries WHERE kind='journal') IS DISTINCT FROM '10000000-0000-4000-8000-000000000001'
+ OR (SELECT payload::jsonb->>'setBy' FROM entries WHERE kind='lock') IS DISTINCT FROM '10000000-0000-4000-8000-000000000001'
+ OR (SELECT (payload::jsonb->>'baseTotalMinor')::integer FROM entries WHERE kind='journal') IS DISTINCT FROM 12345
+ OR (SELECT payload::jsonb->'messages'->1->>'content' FROM entries WHERE kind='conversation') IS DISTINCT FROM 'Check the plan.'
+ OR (SELECT payload::jsonb->>'yes' FROM entries WHERE kind='preference') IS DISTINCT FROM 'true'
  THEN RAISE EXCEPTION 'fixture did not survive'; END IF;
 END $$;

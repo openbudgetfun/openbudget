@@ -16,8 +16,10 @@ export OPENBUDGET_TEST_BINARY="$PWD/target/release/openbudget_kit"
 cargo test --locked -p openbudget_kit_backend --test cutover -- --ignored --nocapture
 export OPENBUDGET_TEST_READER_WORKER="$OPENBUDGET_TEST_BINARY"
 cargo test --locked -p openbudget_kit_backend --lib -- --ignored
-# From a Python virtual environment with psycopg[binary] 3.x
+# Test tools only, in a virtual environment outside the checkout
+python -m pip install 'psycopg[binary]>=3.2,<4' aiosmtpd==1.4.6
 python recovery/rehearse.py --port 56493
+python recovery/rehearse.py --port 56493 --release
 ```
 
 Keep the web host tests in their own Cargo invocation. The host enables SSR on the shared app crate. Its default UI suite expects the client renderer.

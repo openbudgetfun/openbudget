@@ -1,0 +1,54 @@
+-- Freeze the domain after writes stop. Keep the original sidecar and the
+-- exact Kit rows, including precision not representable by legacy timestamps.
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+SET LOCAL TIME ZONE 'UTC';
+SET LOCAL datestyle='ISO, YMD';
+LOCK TABLE books,memberships,entries,personal_records IN SHARE MODE;
+SELECT pg_temp.verify_manifest();
+SELECT pg_temp.check_target();
+
+CREATE TEMP VIEW current_kit AS
+ SELECT 'books' AS relation,id,to_jsonb(b) AS record FROM books b
+ UNION ALL SELECT 'memberships',id,to_jsonb(m) FROM memberships m
+ UNION ALL SELECT 'entries',id,to_jsonb(e) FROM entries e;
+CREATE TEMP TABLE frozen_kit AS TABLE pg_temp.current_kit;
+CREATE TEMP TABLE candidate AS
+ SELECT kind,pg_temp.canonical(kind,data) AS data FROM pg_temp.reconstructed;
+CREATE UNIQUE INDEX ON candidate(kind,(data->>'id'));
+CREATE TEMP VIEW changes AS
+ SELECT coalesce(a.kind,b.kind) AS kind,coalesce(a.data,b.data)->>'id' AS id,
+        a.data AS before_row,b.data AS after_row
+ FROM pg_temp.source_rows a FULL JOIN pg_temp.candidate b
+ ON a.kind=b.kind AND a.data->>'id'=b.data->>'id'
+ WHERE a.data IS DISTINCT FROM b.data;
+
+DO $$
+BEGIN
+ IF EXISTS (SELECT FROM pg_temp.changes WHERE kind NOT IN
+     ('account','category','envelope','monthly_allocation','transaction','transaction_line')
+   OR (kind='account' AND (before_row-ARRAY['balanceMinor','updatedAt'])
+                  IS DISTINCT FROM (after_row-ARRAY['balanceMinor','updatedAt']))
+   OR (before_row IS NOT NULL AND after_row IS NOT NULL AND
+       before_row->>'entityId' IS DISTINCT FROM after_row->>'entityId')
+   OR (kind='transaction' AND (
+       coalesce(before_row->>'kind','standard')<>'standard' OR coalesce(after_row->>'kind','standard')<>'standard'
+       OR before_row->>'status'='reconciled' OR after_row->>'status'='reconciled'
+       OR before_row->>'externalId' IS NOT NULL OR after_row->>'externalId' IS NOT NULL
+       OR (before_row IS NOT NULL AND after_row IS NOT NULL
+           AND (before_row->>'revision')::bigint >= (after_row->>'revision')::bigint))))
+ THEN RAISE EXCEPTION 'replay contains unsupported changes'; END IF;
+ IF EXISTS (
+   SELECT FROM pg_temp.changes c JOIN
+     (SELECT * FROM pg_temp.candidate UNION ALL SELECT * FROM pg_temp.source_rows) t
+   ON t.kind='transaction' AND t.data->>'id' IN (c.id,c.before_row->>'transactionId',c.after_row->>'transactionId')
+   WHERE c.kind IN ('transaction','transaction_line') AND (
+     (c.kind='transaction_line' AND NOT EXISTS (SELECT FROM pg_temp.changes d
+         WHERE d.kind='transaction' AND d.id=t.data->>'id'))
+     OR EXISTS(SELECT FROM pg_temp.source_rows r WHERE
+       (r.kind='transfer' AND t.data->>'id' IN (r.data->>'fromTransactionId',r.data->>'toTransactionId'))
+       OR (r.kind='journal' AND r.data->>'sourceTransactionId'=t.data->>'id')
+       OR (r.kind='ledger_period_lock' AND r.data->>'entityId'=t.data->>'entityId'
+           AND (t.data->>'date')::date <= (r.data->>'lockDate')::date))))
+ THEN RAISE EXCEPTION 'locked, posted, transferred or unversioned replay'; END IF;
+END $$;
+COMMIT;
