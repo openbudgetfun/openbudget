@@ -19,4 +19,6 @@ INSERT INTO source_rows VALUES
 ('transaction_line','{"id":"60000000-0000-4000-8000-000000000001","transactionId":"50000000-0000-4000-8000-000000000001","amountMinor":12345,"baseAmountMinor":12345,"sortOrder":0}'),
 ('category','{"id":"70000000-0000-4000-8000-000000000001","entityId":"20000000-0000-4000-8000-000000000001","name":"Everyday","sortOrder":0,"isHidden":false,"createdAt":"2026-01-01","updatedAt":"2026-01-01"}'),
 ('envelope','{"id":"80000000-0000-4000-8000-000000000001","entityId":"20000000-0000-4000-8000-000000000001","categoryId":"70000000-0000-4000-8000-000000000001","name":"Food","sortOrder":0,"isHidden":false,"createdAt":"2026-01-01","updatedAt":"2026-01-01"}'),
-('monthly_allocation','{"id":"90000000-0000-4000-8000-000000000001","entityId":"20000000-0000-4000-8000-000000000001","envelopeId":"80000000-0000-4000-8000-000000000001","month":202601,"allocatedMinor":5000}');
+('monthly_allocation','{"id":"90000000-0000-4000-8000-000000000001","entityId":"20000000-0000-4000-8000-000000000001","envelopeId":"80000000-0000-4000-8000-000000000001","month":202601,"allocatedMinor":5000}'),
+('budget_template','{"id":"a0000000-0000-4000-8000-000000000001","entityId":"20000000-0000-4000-8000-000000000001","name":"Regular"}'),
+('budget_template_line','{"id":"b0000000-0000-4000-8000-000000000001","templateId":"a0000000-0000-4000-8000-000000000001","envelopeId":"80000000-0000-4000-8000-000000000001","allocatedMinor":5000}');

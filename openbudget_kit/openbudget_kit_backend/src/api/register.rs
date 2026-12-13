@@ -132,6 +132,8 @@ impl Book {
 			self.change_balance(&v["accountId"], -amount(&v["amountMinor"])?)?;
 			t["revision"] = (amount(&v["revision"])? + 1).into();
 			t["createdAt"] = v["createdAt"].clone();
+			t["importKey"] = v["importKey"].clone();
+			t["externalId"] = v["externalId"].clone();
 		}
 		if !a["payeeId"].is_null() {
 			t["payeeId"] = self.get("payee", &a["payeeId"])?["id"].clone()
@@ -151,6 +153,9 @@ impl Book {
 		let search = q["search"].as_str().unwrap_or("").to_lowercase();
 		let mut items = vec![];
 		for t in self.list("transaction") {
+			if q["importedOnly"] == true && t["importKey"].is_null() && t["externalId"].is_null() {
+				continue;
+			}
 			if ["accountId", "payeeId", "status"]
 				.iter()
 				.any(|k| !q[*k].is_null() && q[*k] != t[*k])

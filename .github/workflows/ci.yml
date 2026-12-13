@@ -16,6 +16,8 @@ jobs:
       SYNTHETIC_DATABASE_URL: postgres://synthetic@127.0.0.1:5432/postgres?sslmode=disable
       CARGO_PROFILE_DEV_DEBUG: 0
       CARGO_BUILD_JOBS: 3
+      CARGO_INCREMENTAL: 0
+      BINARYEN_CORES: 3
     services:
       postgres:
         image: postgres:17
@@ -42,7 +44,12 @@ jobs:
           curl -fsSL --retry 3 "https://github.com/leptoskit/leptoskit/releases/download/v0.5.0/$file" -o "$RUNNER_TEMP/$file"
           echo "df94466aae1d152ccefee97aff285e577f48298e5145a531d5d8d3b426beb3ab  $RUNNER_TEMP/$file" | sha256sum -c -
           tar -xzf "$RUNNER_TEMP/$file" -C "$HOME/.cargo/bin" lk
-          npm install --prefix "$RUNNER_TEMP/tools" binaryen@132.0.0 esbuild@0.28.2
+          optimizer=binaryen-version_132-x86_64-linux.tar.gz
+          curl -fsSL --retry 3 "https://github.com/WebAssembly/binaryen/releases/download/version_132/$optimizer" -o "$RUNNER_TEMP/$optimizer"
+          echo "195ddc94f9bc89f45abdabb0b9eea86023d727ba90eac8b35b80f2544fc30572  $RUNNER_TEMP/$optimizer" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/$optimizer" -C "$HOME/.cargo/bin" --strip-components=2 binaryen-version_132/bin/wasm-opt
+          wasm-opt --version
+          npm install --prefix "$RUNNER_TEMP/tools" esbuild@0.28.2
           echo "$RUNNER_TEMP/tools/node_modules/.bin" >> "$GITHUB_PATH"
           lk --version
       - name: Check schema and rehearse recovery

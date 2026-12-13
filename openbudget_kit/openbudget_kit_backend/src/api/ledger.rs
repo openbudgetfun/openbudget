@@ -5,7 +5,137 @@ use openbudget_money::{
 };
 
 impl Book {
-	fn unlocked(&self, d: NaiveDate) -> Result<()> {
+	fn bank_account(&self, a: &V) -> Result<&V> {
+		let acc = self.get("account", &a["accountId"])?;
+		if !matches!(
+			acc["kind"].as_str(),
+			Some("checking" | "savings" | "creditCard")
+		) || acc["balanceSource"] != "transactions"
+			|| self.details["accountingMode"] != "ledger"
+		{
+			return Err(INVALID);
+		}
+		Ok(acc)
+	}
+	fn bank_page(&self, a: &V) -> Result<V> {
+		let acc = self.bank_account(a)?;
+		let mut q = a.clone();
+		q["importedOnly"] = true.into();
+		let mut page = self.page(&q)?;
+		let mut used = std::collections::BTreeSet::new();
+		let mut candidates = vec![];
+		let mut booked = BTreeMap::new();
+		for j in self
+			.list("journal")
+			.filter(|j| j["status"] == "posted" && j["reversalOfJournalId"].is_null())
+		{
+			if !j["sourceTransactionId"].is_null() {
+				booked.insert(id(&j["sourceTransactionId"])?, &j["id"]);
+				continue;
+			}
+			let mut n = 0i128;
+			for line in budget::lines(j).filter(|v| v["ledgerAccountId"] == acc["ledgerAccountId"])
+			{
+				n += amount(&line["baseDebitMinor"])? as i128
+					- amount(&line["baseCreditMinor"])? as i128;
+			}
+			if n != 0 {
+				candidates.push((id(&j["id"])?, date(&j["date"])?, safe(n)?, &j["reference"]))
+			}
+		}
+		for item in page["items"].as_array_mut().ok_or(INTERNAL)? {
+			let t = &item["transaction"];
+			if let Some(j) = booked.get(&id(&t["id"])?) {
+				item["bookedJournalId"] = (*j).clone();
+				continue;
+			}
+			let d = date(&t["date"])?;
+			let n = amount(&t["baseAmountMinor"])?;
+			if let Some((key, _, _, reference)) = candidates
+				.iter()
+				.filter(|(key, when, v, _)| {
+					*v == n && !used.contains(key) && (*when - d).num_days().abs() <= 7
+				})
+				.min_by_key(|(_, when, _, _)| (*when - d).num_days().abs())
+			{
+				used.insert(*key);
+				item["suggestedJournalId"] = json!(key);
+				item["suggestedJournalReference"] = (*reference).clone();
+			}
+		}
+		Ok(page)
+	}
+	fn bank_journal(&mut self, a: &V) -> Result<V> {
+		let bank = self.bank_account(a)?;
+		let t = self.get("transaction", &a["transactionId"])?;
+		if t["accountId"] != bank["id"] {
+			return Err(MISSING);
+		}
+		if amount(&t["revision"])? != amount(&a["revision"])? {
+			return Err(CONFLICT);
+		}
+		if let Some(j) = self.list("journal").find(|j| {
+			j["source"] == "transaction"
+				&& j["sourceTransactionId"] == t["id"]
+				&& j["status"] == "posted"
+		}) {
+			return if j["sourceRevision"] == t["revision"] {
+				Ok(j.clone())
+			} else {
+				Err(CONFLICT)
+			};
+		}
+		self.unlocked(date(&t["date"])?)?;
+		let n = amount(&t["amountMinor"])?;
+		let line = &t["lines"][0];
+		if n == 0
+			|| t["kind"] != "standard"
+			|| (t["importKey"].is_null() && t["externalId"].is_null())
+			|| !t["transferId"].is_null()
+			|| bank["currencyCode"] != self.details["baseCurrencyCode"]
+			|| t["amountMinor"] != t["baseAmountMinor"]
+			|| t["fxRateSource"] != "identity"
+			|| budget::lines(t).count() != 1
+			|| line["amountMinor"] != t["amountMinor"]
+			|| line["baseAmountMinor"] != t["baseAmountMinor"]
+			|| ["taxCategoryCode", "businessUsePercent", "salesTaxMinor"]
+				.iter()
+				.any(|k| !line[*k].is_null())
+		{
+			return Err(INVALID);
+		}
+		let bank_id = &bank["ledgerAccountId"];
+		self.get("chart", bank_id)?;
+		let category = &a["categoryId"];
+		if category.is_null() {
+			return Ok(V::Null);
+		}
+		let c = self.get("chart", category)?;
+		if !c["systemRole"].is_null()
+			|| !matches!(c["type"].as_str(), Some("income" | "expense"))
+			|| !line["ledgerAccountId"].is_null() && line["ledgerAccountId"] != *category
+		{
+			return Err(INVALID);
+		}
+		let mut lines = vec![];
+		for (account, debit) in [(bank_id, n > 0), (category, n < 0)] {
+			let d = if debit { n.abs() } else { 0 };
+			let c = if debit { 0 } else { n.abs() };
+			lines.push(json!({"ledgerAccountId":account,"debitMinor":d,"baseDebitMinor":d,"creditMinor":c,"baseCreditMinor":c,"currencyCode":bank["currencyCode"],"fxRate":"1","fxRateDate":t["date"],"fxRateSource":"identity"}));
+		}
+		let lines = V::Array(lines);
+		let total = self.check_lines(&lines)?;
+		let value = json!({"date":t["date"],"status":"posted","source":"transaction","sourceTransactionId":t["id"],"sourceRevision":t["revision"],"reference":"","narration":t["description"],"baseTotalMinor":total,"lines":lines,"postedAt":now(),"postedBy":self.user});
+		let saved = self.put("journal", value)?;
+		let saved = self.number_lines(saved)?;
+		self.put(
+			"audit",
+			json!({"action":"bankJournal","userId":self.user,"recordId":saved["id"]}),
+		)?;
+		Ok(saved)
+	}
+
+	pub(super) fn unlocked(&self, d: NaiveDate) -> Result<()> {
 		if let Some(lock) = self.list("lock").next()
 			&& d <= date(&lock["lockDate"])?
 		{
@@ -115,7 +245,7 @@ impl Book {
 						.collect::<Vec<_>>()
 				));
 			}
-			"listBankTransactions" => return self.page(a),
+			"listBankTransactions" => return self.bank_page(a),
 			"getLockDate" => return Ok(self.list("lock").next().cloned().unwrap_or_default()),
 			"trialBalance" => return self.trial(a),
 			"listAuditEvents" => return Ok(self.list("audit").cloned().collect()),
@@ -157,6 +287,7 @@ impl Book {
 			return Err(CONFLICT);
 		}
 		let result = match m {
+			"bankJournal" => return self.bank_journal(a),
 			"createAccount" => {
 				let code = name(&a["code"])?;
 				if !matches!(
@@ -195,6 +326,9 @@ impl Book {
 				};
 				if j["status"] != "draft" {
 					return Err(CONFLICT);
+				}
+				if !j["date"].is_null() {
+					self.unlocked(date(&j["date"])?)?;
 				}
 				let total = self.check_lines(&a["lines"])?;
 				j["baseTotalMinor"] = total.into();
@@ -255,6 +389,8 @@ impl Book {
 						}
 					}
 					j["status"] = "posted".into();
+					j["postedBy"] = json!(self.user);
+					j["postedAt"] = now().into();
 					self.put("journal", j)?
 				}
 			}
@@ -272,6 +408,10 @@ impl Book {
 				orig["status"] = "reversed".into();
 				self.put("journal", orig)?;
 				reversed["id"] = V::Null;
+				reversed["postedBy"] = json!(self.user);
+				reversed["postedAt"] = now().into();
+				reversed["sourceTransactionId"] = V::Null;
+				reversed["sourceRevision"] = V::Null;
 				reversed["createdAt"] = V::Null;
 				reversed["date"] = a["date"].clone();
 				reversed["reversalOfJournalId"] = key.clone();
@@ -293,7 +433,10 @@ impl Book {
 				let d = date(&a["lockDate"])?;
 				self.unlocked(d)?;
 				let old = self.list("lock").next().cloned().unwrap_or_default();
-				self.put("lock", json!({"id":old["id"],"lockDate":a["lockDate"]}))?
+				self.put(
+					"lock",
+					json!({"id":old["id"],"lockDate":a["lockDate"],"setBy":self.user,"setAt":now()}),
+				)?
 			}
 			_ => return Err(UNSUPPORTED),
 		};

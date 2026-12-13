@@ -358,6 +358,60 @@ async fn synthetic_release() {
 	.await;
 	assert_eq!(trial["totalDebitMinor"], 300);
 	assert_eq!(trial["totalCreditMinor"], 300);
+	let bank_page = call(
+		"ledger/listBankTransactions",
+		json!({"entityId":b,"accountId":bank}),
+	)
+	.await;
+	assert_eq!(bank_page["items"].as_array().unwrap().len(), 2);
+	let imported_record = &bank_page["items"][0]["transaction"];
+	let expense = accounts
+		.as_array()
+		.unwrap()
+		.iter()
+		.find(|v| v["type"] == "expense" && v["systemRole"].is_null())
+		.unwrap();
+	let mut selection = json!({"entityId":b,"accountId":bank,"transactionId":imported_record["id"],"revision":999,"categoryId":expense["id"]});
+	app.call(t, "ledger/bankJournal", selection.clone(), 409)
+		.await;
+	selection["revision"] = imported_record["revision"].clone();
+	app.call(u, "ledger/bankJournal", selection.clone(), 403)
+		.await;
+	let bank_entry = call("ledger/bankJournal", selection.clone()).await;
+	assert_eq!(
+		bank_entry["id"],
+		call("ledger/bankJournal", selection).await["id"]
+	);
+	assert_eq!(bank_entry["baseTotalMinor"], 500);
+	assert_eq!(
+		call("account/get", json!({"accountId":bank})).await["balanceMinor"],
+		93411
+	);
+	app.call(
+		t,
+		"transaction/delete",
+		json!({"transactionId":imported_record["id"]}),
+		409,
+	)
+	.await;
+	call(
+		"ledger/setLockDate",
+		json!({"entityId":b,"lockDate":"2026-01-31"}),
+	)
+	.await;
+	app.call(
+		t,
+		"transaction/delete",
+		json!({"transactionId":entry["transaction"]["id"]}),
+		409,
+	)
+	.await;
+	app.call(t,"transaction/update",json!({"transactionId":entry["transaction"]["id"],"input":{"accountId":bank,"date":"2026-02-01","amountMinor":-10}}),409).await;
+	app.call(t,"transaction/importRows",json!({"accountId":bank,"rows":[{"date":"2026-02-03","amountMinor":12},{"date":"2026-01-12","amountMinor":12}]}),409).await;
+	assert_eq!(
+		call("account/get", json!({"accountId":bank})).await["balanceMinor"],
+		93411
+	);
 	let grant = call(
 		"agentToken/createAccessTokenWithLevel",
 		json!({"name":"Local reader","accessLevel":"read"}),

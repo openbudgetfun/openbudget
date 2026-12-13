@@ -140,6 +140,7 @@ pub async fn router() -> std::result::Result<Router, Box<dyn std::error::Error>>
 		"envelopeGoal",
 		"payee",
 		"agent",
+		"privateAi",
 		"agentToken",
 		"agentOAuth",
 		"agentView",
@@ -193,6 +194,16 @@ impl Store {
 		Ok(result)
 	}
 	async fn command(&self, tx: &Tx, user: Uuid, s: &str, m: &str, a: &V) -> Result<V> {
+		if s == "privateAi" {
+			// This deployment has no attested relay. Never downgrade a private request to chat.
+			return if m == "status" {
+				Ok(
+					json!({"available":false,"entitled":false,"enabled":false,"models":[],"maxOutputTokens":0,"relayPath":"/private-ai"}),
+				)
+			} else {
+				Err(UNSUPPORTED)
+			};
+		}
 		if matches!(s, "agentToken" | "agentOAuth") {
 			return guide::connections(tx, user, m, a).await;
 		}
@@ -365,6 +376,30 @@ impl Store {
 			"dataImport" => book.import(m, a)?,
 			_ => book.plan(s, m, a)?,
 		};
+		if !details["archivedAt"].is_null()
+			&& (book.records != prev || book.details != details)
+			&& !(s == "entity" && m == "unarchive")
+		{
+			return Err(CONFLICT);
+		}
+		// Check the persisted date as well as the proposed one. Import, transfers,
+		// recurring jobs, deletes and reconciliations all share this commit path.
+		for (key, (kind, t)) in &prev {
+			if kind == "transaction" && prev.get(key) != book.records.get(key) {
+				book.unlocked(date(&t["date"])?)?;
+				if book
+					.list("journal")
+					.any(|j| j["status"] == "posted" && j["sourceTransactionId"] == t["id"])
+				{
+					return Err(CONFLICT);
+				}
+			}
+		}
+		for (key, (kind, t)) in &book.records {
+			if kind == "transaction" && prev.get(key) != book.records.get(key) {
+				book.unlocked(date(&t["date"])?)?;
+			}
+		}
 		if book.details != details {
 			write(
 				tx,
