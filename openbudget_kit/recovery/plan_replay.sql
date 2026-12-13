@@ -3,7 +3,7 @@
 BEGIN ISOLATION LEVEL REPEATABLE READ;
 SET LOCAL TIME ZONE 'UTC';
 SET LOCAL datestyle='ISO, YMD';
-LOCK TABLE books,memberships,entries,personal_records,book_files IN SHARE MODE;
+LOCK TABLE books,memberships,entries,personal_records,book_files,daily_rates,institutions,institution_locations IN SHARE MODE;
 SELECT pg_temp.verify_manifest();
 SELECT pg_temp.check_target();
 
@@ -12,6 +12,9 @@ CREATE TEMP VIEW current_kit AS
  UNION ALL SELECT 'memberships',id,to_jsonb(m) FROM memberships m
  UNION ALL SELECT 'entries',id,to_jsonb(e) FROM entries e
  UNION ALL SELECT 'personal_records',id,to_jsonb(p) FROM personal_records p
+ UNION ALL SELECT 'daily_rates',id,to_jsonb(r) FROM daily_rates r
+ UNION ALL SELECT 'institutions',id,to_jsonb(b) FROM institutions b
+ UNION ALL SELECT 'institution_locations',id,to_jsonb(l) FROM institution_locations l
  UNION ALL SELECT 'book_files',id,to_jsonb(f) FROM book_files f;
 CREATE TEMP TABLE frozen_kit AS TABLE pg_temp.current_kit;
 CREATE TEMP TABLE candidate AS

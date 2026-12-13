@@ -37,11 +37,39 @@ impl Book {
 			) {
 			return Err(INVALID);
 		}
-		if a["balanceSource"] == "valuations" || !a["institutionId"].is_null() {
+		let kind = text(&a["kind"])?;
+		let budgetable = matches!(kind, "cash" | "checking" | "savings" | "creditCard");
+		let default_value = matches!(
+			kind,
+			"crypto" | "investment" | "vehicle" | "property" | "otherAsset"
+		);
+		let source = if a["balanceSource"].is_null() {
+			if default_value {
+				"valuations"
+			} else {
+				"transactions"
+			}
+		} else {
+			text(&a["balanceSource"])?
+		};
+		let on_budget = a["onBudget"].as_bool().unwrap_or(budgetable);
+		if !matches!(source, "transactions" | "valuations")
+			|| (!budgetable && on_budget)
+			|| (source == "valuations" && budgetable)
+			|| (source == "transactions" && matches!(kind, "crypto" | "vehicle" | "property"))
+		{
+			return Err(INVALID);
+		}
+		if !a["plaidConnectionId"].is_null() || !a["plaidAccountId"].is_null() {
 			return Err(UNSUPPORTED);
 		}
-		let acc=self.put("account",json!({"__className__":"Account","name":name(&a["name"])?,"kind":a["kind"],"currencyCode":cur,"balanceSource":"transactions","onBudget":a["onBudget"].as_bool().unwrap_or(true),"balanceMinor":0,"note":a["note"],"sortOrder":self.list("account").count()}))?;
-		if !a["openingBalanceMinor"].is_null() && amount(&a["openingBalanceMinor"])? != 0 {
+		let acc=self.put("account",json!({"__className__":"Account","name":name(&a["name"])?,"kind":a["kind"],"currencyCode":cur,"balanceSource":source,"institutionId":a["institutionId"],"onBudget":on_budget,"balanceMinor":0,"note":a["note"],"sortOrder":self.list("account").count()}))?;
+		let opening = if a["openingBalanceMinor"].is_null() {
+			0
+		} else {
+			amount(&a["openingBalanceMinor"])?
+		};
+		if opening != 0 || source == "valuations" {
 			let when = if a["openingDate"].is_null() {
 				let tz: chrono_tz::Tz = text(&self.details["timeZone"])?
 					.parse()
@@ -50,6 +78,13 @@ impl Book {
 			} else {
 				date(&a["openingDate"])?
 			};
+			if source == "valuations" {
+				self.valuations(
+					"setValuation",
+					&json!({"accountId":acc["id"],"valuationDate":when,"valueMinor":opening}),
+				)?;
+				return self.get("account", &acc["id"]).cloned();
+			}
 			self.post(&json!({"accountId":acc["id"],"date":when,"amountMinor":a["openingBalanceMinor"],"description":"Opening balance","status":"cleared","fxRate":a["fxRate"]}),"openingBalance",None)?;
 		}
 		self.link(self.get("account", &acc["id"])?.clone())
@@ -72,6 +107,15 @@ impl Book {
 		)
 	}
 	pub(super) fn post(&mut self, a: &V, kind: &str, old: Option<&V>) -> Result<V> {
+		self.post_at(a, kind, old, None)
+	}
+	fn post_at(
+		&mut self,
+		a: &V,
+		kind: &str,
+		old: Option<&V>,
+		transfer_base: Option<i64>,
+	) -> Result<V> {
 		let key = &a["accountId"];
 		let acc = self.get("account", key)?.clone();
 		if !acc["closedAt"].is_null() || acc["balanceSource"] == "valuations" {
@@ -81,21 +125,31 @@ impl Book {
 		let d = date(&a["date"])?;
 		let cur = text(&acc["currencyCode"])?;
 		let base = text(&self.details["baseCurrencyCode"])?;
-		let rate = if cur == base {
-			"1"
+		let (rate, rate_day, source) = if cur == base {
+			("1".to_string(), d, "identity")
+		} else if let Some(target) = transfer_base {
+			(rates::implied(n, target, cur, base)?, d, "implied")
+		} else if !a["fxRate"].is_null() && a["fxRate"].as_str() != Some("") {
+			let manual = text(&a["fxRate"])?.trim();
+			rates::valid(manual, false)?;
+			(manual.to_string(), d, "manual")
 		} else {
-			text(&a["fxRate"])?
+			let q = self.rates.quote(cur, base, d)?.ok_or(MISSING)?;
+			(q.rate, q.day, q.source)
 		};
 		let convert =
-			|n| convert_minor_units(n, rate, decimals(cur), decimals(base)).ok_or(INVALID);
-		let total = convert(n)?;
+			|n| convert_minor_units(n, &rate, decimals(cur), decimals(base)).ok_or(INVALID);
+		let total = match transfer_base {
+			Some(target) => target,
+			None => convert(n)?,
+		};
 		let mut splits = a["lines"].as_array().cloned().unwrap_or_default();
 		if splits.is_empty() {
 			splits.push(json!({"amountMinor":n,"envelopeId":a["envelopeId"]}))
 		}
 		let mut sum = 0i128;
 		let mut converted = 0i128;
-		let last = splits.len() - 1;
+		let (mut largest, mut magnitude) = (0, 0);
 		let tx_id = old
 			.map(|t| t["id"].clone())
 			.unwrap_or_else(|| json!(Uuid::new_v4()));
@@ -108,15 +162,26 @@ impl Book {
 			}
 			let part = amount(&l["amountMinor"])?;
 			sum += part as i128;
-			let b = if idx == last {
-				safe(total as i128 - converted)?
-			} else {
-				convert(part)?
-			};
+			if part.unsigned_abs() > magnitude {
+				largest = idx;
+				magnitude = part.unsigned_abs();
+			}
+			let b = convert(part)?;
 			converted += b as i128;
 			*l = json!({"id":Uuid::new_v4(),"transactionId":tx_id,"amountMinor":part,"baseAmountMinor":b,"envelopeId":l["envelopeId"],"ledgerAccountId":l["ledgerAccountId"],"memo":l["memo"],"sortOrder":idx,"taxCategoryCode":l["taxCategoryCode"],"businessUsePercent":l["businessUsePercent"],"salesTaxMinor":l["salesTaxMinor"]});
 		}
 		if sum != n as i128 {
+			return Err(INVALID);
+		}
+		// Match the original split rule. Correct the first largest magnitude
+		// after rounding each line, including negative and equal-sized lines.
+		let corrected =
+			safe(amount(&splits[largest]["baseAmountMinor"])? as i128 + total as i128 - converted)?;
+		splits[largest]["baseAmountMinor"] = json!(corrected);
+		if splits
+			.iter()
+			.any(|v| v["amountMinor"] == 0 && v["baseAmountMinor"] == 0)
+		{
 			return Err(INVALID);
 		}
 		let status = a["status"].as_str().unwrap_or("uncleared");
@@ -127,7 +192,7 @@ impl Book {
 			) {
 			return Err(INVALID);
 		}
-		let mut t = json!({"id":tx_id,"entityId":self.key,"accountId":key,"date":format!("{d}T00:00:00.000Z"),"amountMinor":n,"baseAmountMinor":total,"kind":kind,"status":status,"fxRate":rate,"fxRateDate":d,"fxRateSource":if cur==base{"identity"}else{"manual"},"lines":splits,"description":a["description"],"flag":a["flag"],"memo":a["memo"],"revision":1,"createdAt":now(),"updatedAt":now()});
+		let mut t = json!({"id":tx_id,"entityId":self.key,"accountId":key,"date":format!("{d}T00:00:00.000Z"),"amountMinor":n,"baseAmountMinor":total,"kind":kind,"status":status,"fxRate":rate,"fxRateDate":rate_day,"fxRateSource":source,"lines":splits,"description":a["description"],"flag":a["flag"],"memo":a["memo"],"revision":1,"createdAt":now(),"updatedAt":now()});
 		if let Some(v) = old {
 			if v["status"] == "reconciled" || !v["transferId"].is_null() {
 				return Err(CONFLICT);
@@ -284,6 +349,11 @@ impl Book {
 					return Err(UNSUPPORTED);
 				}
 				if m == "update" {
+					if a["clearInstitution"] == true {
+						acc["institutionId"] = V::Null;
+					} else if !a["institutionId"].is_null() {
+						acc["institutionId"] = a["institutionId"].clone();
+					}
 					if !a["name"].is_null() {
 						acc["name"] = name(&a["name"])?.into()
 					}
@@ -319,22 +389,40 @@ impl Book {
 				if n <= 0 || from["id"] == to["id"] {
 					return Err(INVALID);
 				}
-				if from["currencyCode"] != self.details["baseCurrencyCode"]
-					|| from["currencyCode"] != to["currencyCode"]
-					|| !input["toAmountMinor"].is_null() && input["toAmountMinor"] != n
+				let target = if input["toAmountMinor"].is_null()
+					&& from["currencyCode"] == to["currencyCode"]
 				{
-					return Err(UNSUPPORTED);
+					n
+				} else {
+					amount(&input["toAmountMinor"])?
+				};
+				if target <= 0 || (from["currencyCode"] == to["currencyCode"] && n != target) {
+					return Err(INVALID);
 				}
+				let from_base = from["currencyCode"] == self.details["baseCurrencyCode"];
+				let to_base = to["currencyCode"] == self.details["baseCurrencyCode"];
+				let first = if !from_base && to_base {
+					Some(-target)
+				} else {
+					None
+				};
 				let crossing = from["onBudget"] != to["onBudget"];
 				let transfer = Uuid::new_v4();
-				let mut ts = vec![];
-				for (k, signed) in [("fromAccountId", -n), ("toAccountId", n)] {
+				let mut ts: Vec<V> = vec![];
+				for (k, signed) in [("fromAccountId", -n), ("toAccountId", target)] {
 					let env = if crossing && self.get("account", &input[k])?["onBudget"] == true {
 						input["envelopeId"].clone()
 					} else {
 						V::Null
 					};
-					let mut t=self.post(&json!({"accountId":input[k],"date":input["date"],"memo":input["memo"],"status":input["status"],"amountMinor":signed,"envelopeId":env}),"standard",None)?;
+					let implied = if k == "fromAccountId" {
+						first
+					} else if !to_base {
+						Some(-amount(&ts[0]["baseAmountMinor"])?)
+					} else {
+						None
+					};
+					let mut t=self.post_at(&json!({"accountId":input[k],"date":input["date"],"memo":input["memo"],"status":input["status"],"amountMinor":signed,"envelopeId":env}),"standard",None,implied)?;
 					t["transferId"] = json!(transfer);
 					ts.push(self.put(s, t)?);
 				}

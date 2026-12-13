@@ -149,6 +149,7 @@ impl Book {
 			let mut accounts = vec![];
 			let mut missing = BTreeSet::new();
 			let mut totals = BTreeMap::new();
+			let mut stale = false;
 			for acc in self.list("account") {
 				let code = text(&acc["currencyCode"])?;
 				let liability = matches!(
@@ -156,36 +157,46 @@ impl Book {
 					"creditCard" | "loan" | "mortgage" | "otherLiability"
 				);
 				let n = *balances.get(&id(&acc["id"])?).unwrap_or(&0);
-				let converted = if code == currency {
+				let q = self.rates.quote(code, currency, at)?;
+				let converted = if let Some(q) = &q {
+					let value = openbudget_money::convert_minor_units(
+						safe(n)?,
+						&q.rate,
+						openbudget_money::currency_decimals_for_code(code),
+						openbudget_money::currency_decimals_for_code(currency),
+					)
+					.ok_or(INVALID)?;
 					if liability {
-						debts += n
+						debts += value as i128
 					} else {
-						assets += n
+						assets += value as i128
 					}
-					Some(safe(n)?)
+					stale |= q.stale;
+					Some(value)
 				} else {
 					missing.insert(code);
 					None
 				};
-				let subtotal = totals.entry(code).or_insert((0i128, 0));
+				let subtotal = totals.entry(code).or_insert((0i128, 0, 0i128, q));
 				subtotal.0 += n;
 				subtotal.1 += 1;
+				subtotal.2 += converted.unwrap_or(0) as i128;
 				if !history {
 					accounts.push(json!({"accountId":acc["id"],"entityId":self.key,"name":acc["name"],"kind":acc["kind"],"currencyCode":code,"isLiability":liability,"balanceMinor":safe(n)?,"convertedMinor":converted}));
 				}
 			}
-			let mut point = json!({"date":format!("{at}T00:00:00.000Z"),"assetsMinor":safe(assets)?,"liabilitiesMinor":safe(debts)?,"netWorthMinor":safe(assets+debts)?,"isComplete":missing.is_empty()});
+			let mut point = json!({"date":format!("{at}T00:00:00.000Z"),"assetsMinor":safe(assets)?,"liabilitiesMinor":safe(debts)?,"netWorthMinor":safe(assets+debts)?,"isComplete":missing.is_empty(),"hasStaleRates":stale,"missingCurrencyCodes":missing});
 			if !history {
 				let mut currencies = vec![];
-				for (code, (n, count)) in totals {
-					currencies.push(json!({"currencyCode":code,"nativeMinor":safe(n)?,"accountCount":count,"convertedMinor":(code==currency).then_some(safe(n)?),"fxRate":(code==currency).then_some("1"),"isStale":false}));
+				for (code, (n, count, converted, q)) in totals {
+					currencies.push(json!({"currencyCode":code,"nativeMinor":safe(n)?,"accountCount":count,"convertedMinor":q.is_some().then_some(safe(converted)?),"fxRate":q.as_ref().map(|v|&v.rate),"fxRateDate":q.as_ref().map(|v|format!("{}T00:00:00Z",v.day)),"fxRateSource":q.as_ref().map(|v|v.source),"isStale":q.is_some_and(|v|v.stale)}));
 				}
 				point["entities"] = json!([{"entityId":self.key,"name":self.details["name"],"kind":self.details["kind"],"assetsMinor":point["assetsMinor"],"liabilitiesMinor":point["liabilitiesMinor"],"netWorthMinor":point["netWorthMinor"],"isComplete":point["isComplete"]}]);
 				point["asOf"] = point["date"].clone();
 				point["accounts"] = accounts.into();
 				point["currencies"] = currencies.into();
 				point["missingCurrencyCodes"] = json!(missing);
-				point["hasStaleRates"] = false.into();
+				point["hasStaleRates"] = stale.into();
 				point["currencyCode"] = currency.into();
 				return Ok(point);
 			}

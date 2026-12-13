@@ -124,7 +124,7 @@ impl Book {
 			lines.push(json!({"ledgerAccountId":account,"debitMinor":d,"baseDebitMinor":d,"creditMinor":c,"baseCreditMinor":c,"currencyCode":bank["currencyCode"],"fxRate":"1","fxRateDate":t["date"],"fxRateSource":"identity"}));
 		}
 		let lines = V::Array(lines);
-		let total = self.check_lines(&lines)?;
+		let total = self.check_lines(&lines, date(&t["date"])?)?;
 		let value = json!({"date":t["date"],"status":"posted","source":"transaction","sourceTransactionId":t["id"],"sourceRevision":t["revision"],"reference":"","narration":t["description"],"baseTotalMinor":total,"lines":lines,"postedAt":now(),"postedBy":self.user});
 		let saved = self.put("journal", value)?;
 		let saved = self.number_lines(saved)?;
@@ -140,7 +140,7 @@ impl Book {
 		}
 		Ok(())
 	}
-	fn check_lines(&self, lines: &V) -> Result<i64> {
+	fn check_lines(&self, lines: &V, posted: NaiveDate) -> Result<i64> {
 		let base = text(&self.details["baseCurrencyCode"])?;
 		let entries = lines.as_array().ok_or(INVALID)?;
 		if !(2..=500).contains(&entries.len()) {
@@ -161,6 +161,19 @@ impl Book {
 				return Err(INVALID);
 			}
 			let fx = text(&l["fxRate"])?;
+			let source = text(&l["fxRateSource"])?;
+			let day = if l["fxRateDate"].is_null() {
+				posted
+			} else {
+				date(&l["fxRateDate"])?
+			};
+			if (cur == base) != (source == "identity")
+				|| !matches!(source, "identity" | "manual" | "market" | "implied")
+				|| day > posted
+			{
+				return Err(INVALID);
+			}
+			rates::valid(fx, cur == base)?;
 			for (n, field) in [(d, "baseDebitMinor"), (c, "baseCreditMinor")] {
 				let expected = if cur == base {
 					n
@@ -333,7 +346,7 @@ impl Book {
 				if !j["date"].is_null() {
 					self.unlocked(date(&j["date"])?)?;
 				}
-				let total = self.check_lines(&a["lines"])?;
+				let total = self.check_lines(&a["lines"], d)?;
 				j["baseTotalMinor"] = total.into();
 				j["date"] = a["date"].clone();
 				j["source"] = source.into();
@@ -352,7 +365,7 @@ impl Book {
 				if m == "deleteDraftJournal" {
 					self.remove("journal", key)?
 				} else {
-					self.check_lines(&j["lines"])?;
+					self.check_lines(&j["lines"], date(&j["date"])?)?;
 					if m == "postReviewedJournal" {
 						let c = &a["confirmation"];
 						if ["reference", "source", "narration"]
@@ -465,7 +478,10 @@ impl Book {
 		Ok(result)
 	}
 	pub(super) fn link(&mut self, mut account: V) -> Result<V> {
-		if self.details["accountingMode"] == "ledger" && account["ledgerAccountId"].is_null() {
+		if self.details["accountingMode"] == "ledger"
+			&& account["balanceSource"] != "valuations"
+			&& account["ledgerAccountId"].is_null()
+		{
 			let v=self.put("chart",json!({"name":account["name"],"type":if matches!(account["kind"].as_str(),Some("creditCard"|"loan"|"mortgage"|"otherLiability")){"liability"}else{"asset"},"code":format!("B-{}",id(&account["id"])?),"currencyCode":account["currencyCode"]}))?;
 			account["ledgerAccountId"] = v["id"].clone();
 			self.put("account", account)

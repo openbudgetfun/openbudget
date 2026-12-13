@@ -144,6 +144,98 @@ def application(url):
         smtp.stop()
 
 
+def fx_id(n):
+    return f"aa000000-0000-4000-8000-{n:012}"
+
+
+def financial_history(client, outsider, holder, replayed=False):
+    """Only the viewer of the shared book owns this separate ledger."""
+    post = client.post
+    scope = dict(entityId=fx_id(1))
+    account = dict(accountId=fx_id(10))
+    post("account/get", account, outsider, 404)
+    post("report/netWorth", dict(**scope, asOf="2026-01-03"), outsider, 404)
+    post("transaction/get", dict(transactionId=fx_id(12)), outsider, 404)
+    banks = post("institution/list", dict(locationCode="gb"), outsider)
+    assert [b["id"] for b in banks] == [fx_id(6), fx_id(7)]
+    assert post("institution/list", dict(locationCode="US"), holder)[0]["id"] == fx_id(7)
+    assert not any(k in json.dumps(banks) for k in ("accountId", "entityId", fx_id(10)))
+    current = post("account/get", account, holder)
+    assert current["balanceMinor"] == (150 if replayed else 152)
+    assert current["institutionId"] == fx_id(6)
+    quote = dict(fromCurrencyCode="JPY", toCurrencyCode="GBP")
+    result = post("fxRate/quote", dict(**quote, date="2026-01-03"), holder)
+    assert result["rate"] == "0.005" and result["source"] == "market"
+    assert result["rateDate"].startswith("2026-01-01") and not result["isStale"]
+    assert post("fxRate/quote", dict(**quote, date="2026-01-07"), holder)["isStale"]
+    post("fxRate/quote", dict(**quote, date="2026-01-08"), holder, 404)
+    post("fxRate/refresh", {}, holder, 501)
+    assert post("fxRate/latest", {}, holder)["rates"] == [dict(currencyCode="GBP", rate="0.80")]
+    assert post("fxRate/quote", dict(fromCurrencyCode="GBP", toCurrencyCode="GBP",
+                                  date="2026-03-01"), holder)["rate"] == "1"
+    worth = post("report/netWorth", dict(**scope, asOf="2026-01-03"), holder)
+    assert worth["isComplete"] and not worth["hasStaleRates"]
+    assert worth["netWorthMinor"] == (150 if replayed else 151)
+    yen = next(c for c in worth["currencies"] if c["currencyCode"] == "JPY")
+    assert yen["fxRate"] == "0.005" and yen["convertedMinor"] == (75 if replayed else 76)
+    late = post("report/netWorth", dict(**scope, asOf="2026-01-07"), holder)
+    assert late["hasStaleRates"] and late["isComplete"]
+    missing = post("report/netWorth", dict(**scope, asOf="2026-01-08"), holder)
+    assert not missing["isComplete"] and missing["missingCurrencyCodes"] == ["JPY"]
+    assert next(c for c in missing["currencies"] if c["currencyCode"] == "JPY")["convertedMinor"] is None
+    trial = post("ledger/trialBalance", dict(**scope, asOf="2026-01-03"), holder)
+    assert trial["totalDebitMinor"] == trial["totalCreditMinor"] == 75
+    transfer = post("transaction/get", dict(transactionId=fx_id(13)), holder)["transaction"]
+    assert transfer["fxRateSource"] == "implied" and transfer["baseAmountMinor"] == -75
+    restored = post("transaction/get", dict(transactionId=fx_id(12)), holder)
+    assert [l["baseAmountMinor"] for l in restored["lines"]] == [150, 1]
+    print("Verified catalog isolation, exchange rates, historical transfer, foreign splits, trial and net worth")
+
+
+def post_foreign_split(client, outsider, holder):
+    movement = dict(accountId=fx_id(10), date="2026-01-03", amountMinor=-2,
+                    description="Two yen", lines=[dict(amountMinor=-1), dict(amountMinor=-1)])
+    post = client.post
+    post("transaction/create", dict(input=movement), outsider, 404)
+    post("transaction/create", dict(input=dict(movement, date="2026-01-08")), holder, 404)
+    post("transaction/create", dict(input=dict(movement, fxRate="1e-2")), holder, 400)
+    saved = post("transaction/create", dict(input=movement), holder)
+    assert saved["transaction"]["baseAmountMinor"] == -1
+    assert saved["transaction"]["fxRateSource"] == "market"
+    assert [l["baseAmountMinor"] for l in saved["lines"]] == [0, -1]
+
+
+def additional_writes(client, outsider, holder):
+    # A separate exercise after the replay checks. These operations are not
+    # in the rollback allowlist and this database is discarded afterwards.
+    post = client.post
+    scope = dict(entityId=fx_id(1))
+    transfer = dict(fromAccountId=fx_id(11), toAccountId=fx_id(10), date="2026-01-08",
+                    fromAmountMinor=100, toAmountMinor=200, status="cleared")
+    post("transaction/createTransfer", dict(input=transfer), outsider, 404)
+    legs = post("transaction/createTransfer", dict(input=transfer), holder)
+    assert [r["transaction"]["baseAmountMinor"] for r in legs] == [-100, 100]
+    assert legs[1]["transaction"]["fxRateSource"] == "implied"
+    assert legs[1]["transaction"]["fxRate"] == "0.005"
+    account = dict(**scope, name="Test vehicle", kind="vehicle", currencyCode="GBP", onBudget=False,
+                   openingBalanceMinor=45000, openingDate="2026-01-03")
+    post("account/create", dict(account, institutionId=fx_id(1)), holder, 404)
+    post("account/create", dict(account, onBudget=True), holder, 400)
+    value = post("account/create", dict(account, institutionId=fx_id(7)), holder)
+    assert value["balanceSource"] == "valuations" and value["balanceMinor"] == 45000
+    assert post("account/listValuations", dict(accountId=value["id"]), holder)[0]["valueMinor"] == 45000
+    post("transaction/create", dict(input=dict(accountId=value["id"], date="2026-01-04",
+                                                amountMinor=1)), holder, 409)
+    lines = post("ledger/listJournalLines", dict(journalId=fx_id(22)), holder)
+    draft = dict(**scope, date="2026-01-03", lines=lines, source="manual")
+    post("ledger/saveDraftJournal", dict(draft, lines=[dict(lines[0], fxRateDate="2026-01-05"),
+                                                       lines[1]]), holder, 400)
+    post("ledger/saveDraftJournal", dict(draft, lines=[dict(lines[0], fxRateSource="identity"),
+                                                       lines[1]]), holder, 400)
+    assert post("ledger/saveDraftJournal", draft, holder)["baseTotalMinor"] == 75
+    print("Verified new implied transfer, institution and valuation account, and foreign ledger draft")
+
+
 def historical_reads(client, owner, viewer, replayed=False):
     post = client.post
     scope = dict(entityId=BOOK)
@@ -152,6 +244,7 @@ def historical_reads(client, owner, viewer, replayed=False):
     inbox = dict(**scope, receiptId=history_id(10))
     doc = dict(**scope, documentId=history_id(10))
     actor = "10000000-0000-4000-8000-000000000001"
+    financial_history(client, owner, viewer, replayed)
     other = dict(entityId=BOOK[:-1] + "2")
     bike = dict(accountId=history_id(21))
     post("account/listValuations", bike, owner, 404)
@@ -214,6 +307,7 @@ def historical_reads(client, owner, viewer, replayed=False):
 
 def historical_writes(client, db, owner, viewer):
     url = historical_reads(client, owner, viewer)
+    post_foreign_split(client, owner, viewer)
 
     def refused():
         try:
@@ -342,4 +436,5 @@ def verify_replayed(client):
     assert saved["plan"]["openingMinor"] == 230000
     assert client.project(owner, "baseline", {})["openingMinor"] == 11445
     client.project(viewer, "open", dict(projectId=PROJECT), 404)
+    additional_writes(client, owner, viewer)
     print("Verified balances, ledger, private project revision and isolation after re-importing the replayed physical tables")

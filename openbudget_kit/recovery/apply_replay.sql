@@ -3,7 +3,7 @@
 BEGIN;
 SET LOCAL TIME ZONE 'UTC';
 SET LOCAL datestyle='ISO, YMD';
-LOCK TABLE books,memberships,entries,personal_records,book_files IN SHARE MODE;
+LOCK TABLE books,memberships,entries,personal_records,book_files,daily_rates,institutions,institution_locations IN SHARE MODE;
 DO $$
 DECLARE r record; assignments text; changed boolean;
 BEGIN

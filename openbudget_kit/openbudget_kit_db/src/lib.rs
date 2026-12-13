@@ -56,6 +56,31 @@ pub struct FileGrant {
 	pub expires_unix: i64,
 }
 
+// Only public reference data lives here. Bank connections and account
+// histories are never catalog records. Preserve original decimal strings.
+#[table(name = "daily_rates", unique(code, day), index(day))]
+pub struct DailyRate {
+	pub id: Id<DailyRate>,
+	pub code: String,
+	pub day: String,
+	pub payload: String,
+}
+
+#[table(name = "institutions", unique(slug))]
+pub struct Institution {
+	pub id: Id<Institution>,
+	pub slug: String,
+	pub payload: String,
+}
+
+#[table(name = "institution_locations", unique(institution_id, code))]
+pub struct InstitutionLocation {
+	pub id: Id<InstitutionLocation>,
+	pub institution_id: Id<Institution>,
+	pub code: String,
+	pub payload: String,
+}
+
 leptoskit_db::export_schema!();
 
 #[cfg(feature = "server")]

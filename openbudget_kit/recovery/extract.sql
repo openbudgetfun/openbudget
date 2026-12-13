@@ -22,6 +22,9 @@ BEGIN
     USING(kind,field)
     WHERE (actual.datatype,actual.optional) IS DISTINCT FROM (f.datatype,f.optional))
  THEN RAISE EXCEPTION 'source column inventory mismatch'; END IF;
+ FOR r IN SELECT * FROM pg_temp.retention_counts() WHERE quantity>0 LOOP
+   RAISE EXCEPTION 'blocked table % needs %',r.kind,r.decision;
+ END LOOP;
  FOR r IN SELECT * FROM inventory ORDER BY kind LOOP
    EXECUTE format('SELECT count(*) FROM recovery_copy.%I',r.kind) INTO n;
    IF r.target IS NULL AND n>0 THEN

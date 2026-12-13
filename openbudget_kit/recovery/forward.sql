@@ -4,14 +4,15 @@
 BEGIN;
 SET LOCAL TIME ZONE 'UTC';
 SET LOCAL datestyle='ISO, YMD';
-LOCK TABLE books, entries, memberships, personal_records, book_files, file_grants IN ACCESS EXCLUSIVE MODE;
+LOCK TABLE books, entries, memberships, personal_records, book_files, file_grants, daily_rates, institutions, institution_locations IN ACCESS EXCLUSIVE MODE;
 LOCK TABLE auth.accounts, auth.emails IN SHARE MODE;
 
 DO $$
 BEGIN
  IF current_database() !~ '^synthetic_cutover_[0-9a-f]{32}$' OR current_user<>'synthetic'
  THEN RAISE EXCEPTION 'use a new synthetic database'; END IF;
- IF EXISTS (SELECT 1 FROM books UNION ALL SELECT 1 FROM entries UNION ALL SELECT 1 FROM memberships UNION ALL SELECT 1 FROM book_files UNION ALL SELECT 1 FROM personal_records UNION ALL SELECT 1 FROM file_grants)
+ IF EXISTS (SELECT 1 FROM books UNION ALL SELECT 1 FROM entries UNION ALL SELECT 1 FROM memberships UNION ALL SELECT 1 FROM book_files UNION ALL SELECT 1 FROM personal_records UNION ALL SELECT 1 FROM file_grants
+    UNION ALL SELECT 1 FROM daily_rates UNION ALL SELECT 1 FROM institutions UNION ALL SELECT 1 FROM institution_locations)
  THEN RAISE EXCEPTION 'target is not empty'; END IF;
  PERFORM pg_temp.verify_manifest();
  IF NOT EXISTS (SELECT FROM pg_temp.source_rows WHERE kind='entity')
@@ -63,7 +64,7 @@ BEGIN
  THEN RAISE EXCEPTION 'mapping lacks verified active account'; END IF;
  IF EXISTS (SELECT 1 FROM pg_temp.source_rows WHERE kind='account' AND (
  data->>'balanceSource' NOT IN ('transactions','valuations') OR (data->>'balanceSource'='valuations'
- AND ((data->>'onBudget')::boolean OR data->>'ledgerAccountId' IS NOT NULL OR data->>'reconciledThroughDate' IS NOT NULL)) OR data->>'institutionId' IS NOT NULL OR data->>'plaidConnectionId' IS NOT NULL OR data->>'plaidAccountId' IS NOT NULL))
+ AND ((data->>'onBudget')::boolean OR data->>'ledgerAccountId' IS NOT NULL OR data->>'reconciledThroughDate' IS NOT NULL)) OR data->>'plaidConnectionId' IS NOT NULL OR data->>'plaidAccountId' IS NOT NULL))
  THEN RAISE EXCEPTION 'valuation or linked bank needs separate migration'; END IF;
 END $$;
 
@@ -117,7 +118,15 @@ INSERT INTO entries(id,book_id,kind,payload)
  FROM pg_temp.source_rows l WHERE l.kind='transaction_line' AND l.data->>'transactionId'=s.data->>'id'))
  ELSE data END)::text
  FROM pg_temp.source_rows s WHERE kind NOT IN ('entity','entity_member','agent_message','budget_template_line','journal_line','transaction_line','transfer',
- 'invoice_line','invoice_payment','invoice_delivery','user_settings','account_valuation');
+ 'invoice_line','invoice_payment','invoice_delivery','user_settings','account_valuation','fx_rate','institution','institution_location');
+
+INSERT INTO daily_rates(id,code,day,payload)
+ SELECT (data->>'id')::uuid,data->>'currencyCode',left(data->>'rateDate',10),data::text FROM source_rows WHERE kind='fx_rate';
+INSERT INTO institutions(id,slug,payload)
+ SELECT (data->>'id')::uuid,data->>'slug',data::text FROM source_rows WHERE kind='institution';
+INSERT INTO institution_locations(id,institution_id,code,payload)
+ SELECT (data->>'id')::uuid,(data->>'institutionId')::uuid,data->>'locationCode',data::text
+ FROM source_rows WHERE kind='institution_location';
 
 INSERT INTO personal_records(id,account_id,kind,payload)
  SELECT (data->>'id')::uuid,i.kit,'settings',(data||jsonb_build_object('userId',i.kit))::text
@@ -192,15 +201,6 @@ BEGIN
  (v->>'amountMinor')::bigint IS DISTINCT FROM (SELECT sum((l->>'amountMinor')::bigint) FROM jsonb_array_elements(v->'lines') l) OR
  (v->>'baseAmountMinor')::bigint IS DISTINCT FROM (SELECT sum((l->>'baseAmountMinor')::bigint) FROM jsonb_array_elements(v->'lines') l)))
  THEN RAISE EXCEPTION 'split totals differ'; END IF;
- IF EXISTS (SELECT FROM staged t JOIN staged a ON a.kind='account' AND a.id=(t.v->>'accountId')::uuid
-   JOIN books b ON b.id=t.book_id WHERE t.kind='transaction' AND (
-     a.v->>'currencyCode'<>b.details::jsonb->>'baseCurrencyCode'
-     OR t.v->>'amountMinor'<>t.v->>'baseAmountMinor' OR (t.v->>'fxRate')::numeric<>1
-     OR EXISTS (SELECT FROM jsonb_array_elements(t.v->'lines') l WHERE l->>'amountMinor'<>l->>'baseAmountMinor')))
- OR EXISTS (SELECT FROM staged j JOIN books b ON b.id=j.book_id CROSS JOIN LATERAL jsonb_array_elements(j.v->'lines') l
-   WHERE j.kind='journal' AND (l->>'currencyCode'<>b.details::jsonb->>'baseCurrencyCode'
-    OR (l->>'fxRate')::numeric<>1 OR l->>'debitMinor'<>l->>'baseDebitMinor' OR l->>'creditMinor'<>l->>'baseCreditMinor'))
- THEN RAISE EXCEPTION 'FX reconciliation required'; END IF;
  IF EXISTS (SELECT 1 FROM staged a WHERE kind='account' AND v->>'balanceSource'='transactions' AND
  (v->>'balanceMinor')::bigint IS DISTINCT FROM (SELECT coalesce(sum((t.v->>'amountMinor')::bigint),0)
  FROM staged t WHERE t.kind='transaction' AND t.v->>'accountId'=a.id::text))

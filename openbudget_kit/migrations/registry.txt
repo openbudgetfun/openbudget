@@ -1,3 +1,4 @@
 # The migrations, in the order they apply. `leptoskit db migration create` adds to it.
 20261213T111120_openbudget
 20261213T133420_kept_files
+20261213T141704_financial_reference

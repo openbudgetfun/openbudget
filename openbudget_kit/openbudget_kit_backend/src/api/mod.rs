@@ -17,6 +17,7 @@ mod guide;
 mod identity;
 mod imports;
 mod ledger;
+mod rates;
 mod register;
 mod reports;
 mod sharing;
@@ -126,7 +127,7 @@ pub async fn router() -> std::result::Result<Router, Box<dyn std::error::Error>>
 	db.migrate_startup(
 		openbudget_kit_db::MIGRATIONS,
 		Some(include_str!(
-			"../../../migrations/20261213T133420_kept_files/schema.json"
+			"../../../migrations/20261213T141704_financial_reference/schema.json"
 		)),
 	)
 	.await?;
@@ -156,6 +157,8 @@ pub async fn router() -> std::result::Result<Router, Box<dyn std::error::Error>>
 		"recurringTransaction",
 		"project",
 		"settings",
+		"fxRate",
+		"institution",
 		"receipt",
 		"document",
 		"invoice",
@@ -208,6 +211,12 @@ impl Store {
 		Ok(result)
 	}
 	async fn command(&self, tx: &Tx, user: Uuid, s: &str, m: &str, a: &V) -> Result<V> {
+		if s == "fxRate" {
+			return rates::exchange(tx, m, a).await;
+		}
+		if s == "institution" && m == "list" {
+			return rates::institutions(tx, a).await;
+		}
 		if s == "settings" {
 			return business::settings(tx, user, m, a).await;
 		}
@@ -384,6 +393,7 @@ impl Store {
 			user,
 			role: string(&row[2])?.into(),
 			details: decode(&row[1])?,
+			rates: rates::Rates::default(),
 			records: BTreeMap::new(),
 		};
 		for r in rows(
@@ -399,6 +409,7 @@ impl Store {
 			book.records
 				.insert(k, (string(&r[1])?.to_owned(), decode(&r[2])?));
 		}
+		book.rates = book.load_rates(tx, s, m, a).await?;
 		let prev = book.records.clone();
 		let details = book.details.clone();
 		let reply = match s {
@@ -454,6 +465,19 @@ impl Store {
 			if kind == "transaction" && prev.get(key) != book.records.get(key) {
 				book.unlocked(date(&t["date"])?)?;
 			}
+			if kind == "account"
+				&& !t["institutionId"].is_null()
+				&& prev.get(key) != book.records.get(key)
+				&& rows(
+					tx,
+					"SELECT id FROM institutions WHERE id=$1 FOR SHARE",
+					vec![Sql::Uuid(id(&t["institutionId"])?)],
+				)
+				.await?
+				.is_empty()
+			{
+				return Err(MISSING);
+			}
 		}
 		if book.details != details {
 			write(
@@ -498,6 +522,7 @@ struct Book {
 	user: Uuid,
 	role: String,
 	details: V,
+	rates: rates::Rates,
 	records: BTreeMap<Uuid, (String, V)>,
 }
 impl Book {

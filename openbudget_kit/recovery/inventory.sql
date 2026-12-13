@@ -24,6 +24,9 @@ FROM (VALUES
  ('transaction_rule','rule','entityId:u payeeId:u envelopeId:u enabled:b createdAt:d'),
  ('account_valuation','valuation','accountId:u valuationDate:d valueMinor:i source:t note:t? createdAt:d updatedAt:d'),
  ('user_settings','settings','userId:u reportingCurrencyCode:t privateGuide:b updatedAt:d'),
+ ('fx_rate','catalog.rate','rateDate:d currencyCode:t rate:t provider:t fetchedAt:d'),
+ ('institution','catalog.bank','slug:t name:t website:t? plaidInstitutionId:t? isDigitalBank:b createdAt:d'),
+ ('institution_location','catalog.region','institutionId:u locationCode:t isPopular:b popularityRank:i? createdAt:d'),
  ('entity','book','ownerId:u name:t kind:t countryCode:t baseCurrencyCode:t timeZone:t accountingMode:t fiscalYearEndMonth:i fiscalYearEndDay:i includeInNetWorth:b linkedPersonalEntityId:u? sortOrder:i archivedAt:d? createdAt:d updatedAt:d'),
  ('entity_member','membership','entityId:u userId:u role:t invitedById:u? createdAt:d updatedAt:d'),
  ('category','category','entityId:u name:t sortOrder:i isHidden:b createdAt:d updatedAt:d'),
@@ -49,16 +52,39 @@ FROM (VALUES
  ('agent_conversation','conversation','userId:u entityId:u title:t createdAt:d updatedAt:d'),
  ('agent_message','conversation.message','conversationId:u role:t content:t toolCallsJson:t? toolCallId:t? citationsJson:t? touchesTaxOrInvestment:b createdAt:d')
 ) AS r(k,t,cols);
-INSERT INTO inventory(kind,disposition)
-SELECT unnest(string_to_array(names,' ')),reason FROM (VALUES
- ('agent_access_token agent_oauth_client agent_oauth_grant agent_oauth_request agent_provider_settings entity_invite plaid_connection','revoke and re-enrol separately'),
- ('agent_usage_record agent_usage_reservation','settlement, retention and allowance reconciliation'),
- ('data_import_blob','unfinished source file or retention decision'),
- ('institution institution_location wallet wallet_holding wallet_network_state wallet_transaction','market or institution records'),
- ('entitlement stripe_customer','billing and entitlement policy'),
- ('asset_price fx_rate','prove rebuild and historical price coverage before retiring cache'),
- ('solana_billing_challenge wallet_preview_rate_window','prove expiry and authorize retirement')
-) AS r(names,reason);
+INSERT INTO inventory(kind,disposition) VALUES
+ ('agent_access_token','revoke personal grants and re-authorize scopes'),
+ ('agent_oauth_client','review clients and redirect registrations before re-registration'),
+ ('agent_oauth_grant','revoke grants and refresh families and require consent'),
+ ('agent_oauth_request','cancel or prove expiry of requests and codes'),
+ ('agent_provider_settings','retire keys and require explicit provider opt-in'),
+ ('entity_invite','reconcile accepted memberships, revoke pending invitations and reissue'),
+ ('plaid_connection','reconcile accounts and cursor before disconnect and re-link'),
+ ('agent_usage_record','reconcile token counts, periods, cost and retention'),
+ ('agent_usage_reservation','resolve each outstanding attempt against usage'),
+ ('data_import_blob','finish or archive ordered parts and verify import outcome'),
+ ('wallet','retain private mapping and re-enroll after descriptor review'),
+ ('wallet_holding','reconcile original units, cost basis and valuations'),
+ ('wallet_network_state','verify network cursors and replay boundaries'),
+ ('wallet_transaction','preserve transaction history, tax lots and annotations'),
+ ('entitlement','reconcile billing rights and periods by provider'),
+ ('stripe_customer','verify customer mapping without creating duplicates'),
+ ('asset_price','prove historical coverage and rebuild before retirement'),
+ ('solana_billing_challenge','reconcile settled challenges and prove expiry'),
+ ('wallet_preview_rate_window','preserve counters or prove window expiry');
+
+-- Inventory every blocker in one snapshot before any application row is
+-- copied. Never select a denied payload, hash, token, cursor or ciphertext.
+CREATE FUNCTION pg_temp.retention_counts() RETURNS TABLE(kind text,quantity bigint,decision text)
+ LANGUAGE plpgsql AS $$
+BEGIN
+ IF current_database() !~ '^synthetic_cutover_[0-9a-f]{32}$' OR current_user<>'synthetic'
+ THEN RAISE EXCEPTION 'use a new synthetic database'; END IF;
+ FOR kind,decision IN SELECT i.kind,i.disposition FROM inventory i WHERE i.target IS NULL ORDER BY i.kind LOOP
+   EXECUTE format('SELECT count(*) FROM recovery_copy.%I',kind) INTO quantity;
+   RETURN NEXT;
+ END LOOP;
+END $$;
 
 CREATE TEMP VIEW field_spec AS
  SELECT kind,split_part(f,':',1) AS field, right(f,1)='?' AS optional,

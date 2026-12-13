@@ -7,11 +7,11 @@ import tempfile
 from playwright.sync_api import sync_playwright
 
 from rehearse import BOOK, audit_source, database, load, provision, script, setup
-from release_check import application
+from release_check import application, fx_id
 
 
-def browse(client):
-    address, password = client.enroll(1)
+def browse(client, index):
+    address, password = client.enroll(index)
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(
             executable_path=shutil.which("chromium") or shutil.which("google-chrome"),
@@ -34,6 +34,24 @@ def browse(client):
         page.locator("input[type=email]:visible").fill(address)
         page.locator("input[type=password]:visible").fill(password)
         page.locator("input[type=password]:visible").press("Enter")
+        if index == 2:
+            # This member owns both a personal and a business book. Start
+            # from the default personal plan and switch through the app.
+            label("Bike").wait_for()
+            label("Second book").click()
+            label("International").click()
+            label("JPY register").click()
+            for refresh in (False, True):
+                if refresh:
+                    page.reload(wait_until="networkidle")
+                for text in ("Foreign 12", "Foreign 13", "¥302", "¥150", "¥152", "Split · 2 categories"):
+                    label(text).wait_for()
+                assert fx_id(1) in page.url
+                assert not label("Bike").is_visible()
+            assert not errors, errors
+            browser.close()
+            print("Chromium verified the budget switcher and restored JPY split, transfer and balance across reload")
+            return
         label("Synthetic").wait_for()
         base = f"{client.origin}/budgets/{BOOK}/more/"
         page.goto(base + "invoices", wait_until="networkidle")
@@ -64,7 +82,8 @@ def run(port):
             load(db, Path(folder), receipt)
             provision(db)
             db.execute(script("forward"))
-            browse(client)
+            browse(client, 1)
+            browse(client, 2)
 
 
 if __name__ == "__main__":

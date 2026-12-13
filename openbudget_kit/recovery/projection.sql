@@ -6,7 +6,10 @@ CREATE TEMP VIEW domain_rows AS
  UNION ALL SELECT kind,id,book_id,payload::jsonb FROM entries;
 
 CREATE TEMP VIEW reconstructed AS
- SELECT 'entity' AS kind, b.details::jsonb||jsonb_build_object('ownerId',i.legacy) AS data
+ SELECT 'fx_rate' AS kind,payload::jsonb AS data FROM daily_rates
+ UNION ALL SELECT 'institution',payload::jsonb FROM institutions
+ UNION ALL SELECT 'institution_location',payload::jsonb FROM institution_locations
+ UNION ALL SELECT 'entity' AS kind, b.details::jsonb||jsonb_build_object('ownerId',i.legacy) AS data
  FROM books b LEFT JOIN identity_map i ON i.kit=b.owner_id
  UNION ALL
  SELECT 'user_settings',p.payload::jsonb||jsonb_build_object('userId',i.legacy)
@@ -90,4 +93,5 @@ BEGIN
      OR min((v->>'amountMinor')::bigint)>=0 OR max((v->>'amountMinor')::bigint)<=0)
  THEN RAISE EXCEPTION 'invalid transfer pair'; END IF;
  PERFORM pg_temp.verify_history();
+ PERFORM pg_temp.verify_financial();
 END $$;

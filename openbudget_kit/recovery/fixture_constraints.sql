@@ -1,4 +1,4 @@
--- Synthetic tables only. Validate the 26 uniqueness rules and 70 references
+-- Synthetic tables only. Validate the 29 uniqueness rules and 71 references
 -- between application tables in the converted schemas after bulk loading.
 -- Historical identity references are checked against the separate mapping.
 DO $$
@@ -7,6 +7,9 @@ BEGIN
  IF current_database() !~ '^synthetic_cutover_[0-9a-f]{32}$' OR current_user<>'synthetic'
  THEN RAISE EXCEPTION 'use a new synthetic database'; END IF;
  FOR r IN SELECT * FROM (VALUES
+  ('institution','slug'),
+  ('institution_location','institutionId locationCode'),
+  ('fx_rate','currencyCode rateDate'),
   ('user_settings','userId'),
   ('account_valuation','accountId valuationDate'),
   ('contact','entityId sourceId'),
@@ -32,6 +35,7 @@ BEGIN
  FOR r IN SELECT kind,field,'entity' AS parent,'CASCADE' AS action
    FROM pg_temp.field_spec WHERE field='entityId'
    UNION ALL SELECT * FROM (VALUES
+     ('institution_location','institutionId','institution','CASCADE'),
      ('account_valuation','accountId','account','CASCADE'),
      ('agent_proposal','conversationId','agent_conversation','SET NULL'),
      ('document_link','accountId','account','CASCADE'),

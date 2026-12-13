@@ -33,7 +33,7 @@ python recovery/browser.py
 python recovery/history_browser.py --port 56493
 ```
 
-The history browser test signs in to a restored synthetic book, opens an overdue invoice, checks VAT, payments and the delivery log, and requests an original from Documents. The release rehearsal checks the downloaded bytes, revoked access, both users’ permissions, account valuations and a cold restore after writes. See [supported rows and operator decisions](../docs/cutover.md#records-that-need-special-handling) before interpreting these results.
+The history browser test signs in to a restored synthetic book, opens an overdue invoice, checks VAT, payments and the delivery log, and requests an original from Documents. It then signs in as the second user, switches books and checks a restored JPY split, transfer and balance through a reload. The release rehearsal checks the downloaded bytes, revoked access, both users’ permissions, account valuations, historical FX, foreign transfers and a cold restore after writes. See [supported rows and operator decisions](../docs/cutover.md#records-that-need-special-handling) and [remaining recovery decisions](../docs/recovery-decisions.md) before interpreting these results. Run from a checkout that includes the decision table.
 
 To open the release locally, start a mail catcher first, then use a new development-only key. Retain that key securely for the lifetime of this disposable database.
 

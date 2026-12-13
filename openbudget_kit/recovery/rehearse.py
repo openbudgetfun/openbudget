@@ -36,13 +36,23 @@ def database(port):
             admin.execute("DROP DATABASE " + name)
 
 
-def setup(db, migrated=False):
+def setup(db, migrated=False, exercise_down=False):
     if not migrated:
         for line in (ROOT / "migrations/registry.txt").read_text().splitlines():
             if line and not line.startswith("#"):
                 db.execute((ROOT / "migrations" / line / "migration.sql").read_text())
-    for name in ("inventory", "projection", "history", "fixture_tables"):
+    if exercise_down:
+        reference = ROOT / "migrations/20261213T141704_financial_reference"
+        db.execute((reference / "down.sql").read_text())
+        db.execute((EVIDENCE / "down.sql").read_text())
+        db.execute((EVIDENCE / "migration.sql").read_text())
+        db.execute((reference / "migration.sql").read_text())
+    for name in ("inventory", "projection", "history", "financial", "fixture_tables"):
         db.execute(script(name))
+    currencies = json.loads((ROOT / "crates/money/iso4217.json").read_text())["currencies"]
+    with db.cursor().copy("COPY minor_units(code,exponent) FROM STDIN") as copy:
+        for currency in currencies:
+            copy.write_row((currency["code"], currency["exponent"]))
 
 
 def expect_failure(db, query, reason):
@@ -127,9 +137,7 @@ def original(number):
 
 def audit_source(port, directory):
     with database(port) as (db, _):
-        setup(db)
-        db.execute((EVIDENCE / "down.sql").read_text())
-        db.execute((EVIDENCE / "migration.sql").read_text())
+        setup(db, exercise_down=True)
         # Independent fingerprints from 707c4b5, migration 20261213102931669-project-drafts,
         # definition_project.json. Sort the entire table list and converted
         # (table, column, isNullable, PostgreSQL type) tuples, using UTF-8.
@@ -138,7 +146,7 @@ def audit_source(port, directory):
             "7cb07ce02367edd2259ce4c31b2bf86c794c99419a8ca27baf09f06e607d4d7b")
         fields = sorted(db.execute("SELECT kind,field,optional,datatype FROM field_spec"))
         assert hashlib.sha256(json.dumps(fields, separators=(",", ":")).encode()).hexdigest() == (
-            "386359eb3763f51e990cd724c49077308b80e089d74f7572dc022ec848ba0d16")
+            "27b4daec5100acf058aa04a36393e9de1c62ff3cad31fb5607a1a431537a7cc7")
         for number in (10, 11):
             db.execute("INSERT INTO retained_objects VALUES (%s,%s)",
                        [f"receipts/{BOOK}/{history_id(number)}", original(number)])
@@ -158,7 +166,7 @@ def audit_source(port, directory):
             FROM pg_constraint k JOIN pg_class c ON k.conrelid=c.oid
             WHERE c.relnamespace='recovery_copy'::regnamespace AND k.contype='u'"""))
         assert hashlib.sha256(json.dumps([refs, unique], separators=(",", ":")).encode()).hexdigest() == (
-            "5d57a7545bb938fefa4a3e55e96ef4965579ec44084122fbaf05e02be0ddf1d1")
+            "5a475b4d32954d357720c1ff5be9b33c1054224be5e8fb5e754cc3c7cd9fa5d7")
         for change, undo, reason in [
             ("ALTER TABLE recovery_copy.payee RENAME TO lost", "ALTER TABLE recovery_copy.lost RENAME TO payee",
              "source table inventory"),
@@ -169,7 +177,20 @@ def audit_source(port, directory):
             expect_failure(db, script("extract"), reason)
             db.execute(undo)
         denied = db.execute("SELECT kind FROM inventory WHERE target IS NULL").fetchall()
-        assert len(denied) == 22
+        assert len(denied) == 19
+        decisions = (ROOT.parent / "docs/recovery-decisions.md").read_text()
+        # Simulate simultaneous blockers. Counts and dispositions are the
+        # entire operator report. Unsupported values never enter the archive.
+        with db.transaction(force_rollback=True):
+            for index, (kind,) in enumerate(denied):
+                assert f"| `{kind}` |" in decisions
+                db.execute(sql.SQL("INSERT INTO {} SELECT gen_random_uuid() FROM generate_series(1,%s)").format(
+                    sql.Identifier("recovery_copy", kind)), [index+1])
+            report = db.execute("SELECT * FROM pg_temp.retention_counts()").fetchall()
+            assert {k: n for k, n, _ in report} == {k: i+1 for i, (k,) in enumerate(denied)}
+            assert len(set(reason for _, _, reason in report)) == len(denied)
+            assert db.execute("SELECT count(*) FROM source_rows").fetchone() == (0,)
+        print("Verified 19 distinct retention decisions without reading denied payloads")
         for (kind,) in denied:
             table = sql.Identifier("recovery_copy", kind)
             db.execute(sql.SQL("INSERT INTO {} VALUES (gen_random_uuid())").format(table))
@@ -203,6 +224,23 @@ def check_failures(db):
         ("""UPDATE source_rows SET data=data||'{"reportingCurrencyCode":"XXX"}' WHERE kind='user_settings'""", "unmapped Kit records", True),
         ("""UPDATE source_rows SET data=data||'{"actorId":"00000000-0000-4000-8000-000000000002"}'
             WHERE kind='audit_event'""", "cross-book audit", True),
+        ("DELETE FROM source_rows WHERE kind='fx_rate' AND data->>'currencyCode'='JPY'", "matching daily quotes", True),
+        ("""UPDATE source_rows SET data=data||'{"rate":"2"}' WHERE kind='fx_rate' AND data->>'currencyCode'='USD'""",
+         "invalid daily rate", True),
+        ("""UPDATE source_rows SET data=data||'{"fxRate":"0.006"}' WHERE kind='transaction' AND data->>'fxRateSource'='market'""",
+         "matching daily quotes", True),
+        ("""UPDATE source_rows SET data=data||'{"fxRate":"0.006"}' WHERE kind='transaction' AND data->>'fxRateSource'='implied'""",
+         "implied rate mismatch", True),
+        ("""UPDATE source_rows SET data=data||'{"fxRate":"0.008"}' WHERE kind='journal_line' AND data->>'currencyCode'='JPY'""",
+         "journal amount mismatch", True),
+        ("""UPDATE source_rows SET data=data||jsonb_build_object('baseAmountMinor',
+            CASE WHEN data->>'sortOrder'='0' THEN 151 ELSE 0 END)
+            WHERE kind='transaction_line' AND data->>'transactionId'='aa000000-0000-4000-8000-000000000012'""",
+         "split residue mismatch", True),
+        ("""UPDATE source_rows SET data=data||jsonb_build_object('institutionId',gen_random_uuid()) WHERE kind='account'""",
+         "invalid institution reference", True),
+        ("""UPDATE source_rows SET data=data||'{"plaidAccountId":"synthetic"}' WHERE kind='account'""",
+         "linked bank", True),
         ("DELETE FROM source_files", "digest mismatch", False),
         ("DELETE FROM source_files", "invalid original", True),
         ("INSERT INTO source_files VALUES ('unclaimed','bytes')", "invalid original", True),
@@ -244,7 +282,7 @@ def check_failures(db):
         ("""UPDATE source_rows SET data=data||'{"entityId":"20000000-0000-4000-8000-000000000002"}' WHERE kind='agent_conversation'""", "outside owner membership", True),
         ("""UPDATE source_rows SET data=data||'{"entityId":"20000000-0000-4000-8000-000000000002"}' WHERE kind='recurring_transaction'""", "cross-book parent", True),
         ("""UPDATE source_rows SET data=data||'{"creditMinor":9,"baseCreditMinor":9}' WHERE kind='journal_line' AND data->>'lineNumber'='2'""", "journal does not balance", True),
-        ("""UPDATE source_rows SET data=data||'{"toTransactionId":"50000000-0000-4000-8000-000000000002"}' WHERE kind='transfer'""", "transfer leg", True),
+        ("""UPDATE source_rows SET data=data||'{"toTransactionId":"50000000-0000-4000-8000-000000000002"}' WHERE kind='transfer' AND data->>'id' LIKE 'e%'""", "transfer leg", True),
         ("""UPDATE source_rows SET data=data||'{"currencyCode":"EUR"}' WHERE kind='account'""", "FX reconciliation", True),
         ("""UPDATE source_rows SET data=data||'{"revision":0}' WHERE kind='project_draft'""", "invalid project snapshot", True),
         ("DELETE FROM source_rows WHERE kind='agent_conversation'", "orphan message", True),
@@ -284,6 +322,8 @@ def restore(db, directory, receipt):
     db.execute(script("check"))
     expect_failure(db, "UPDATE entries SET payload='{}' WHERE kind='audit'", "append-only")
     expect_failure(db, "DELETE FROM entries WHERE kind='audit'", "append-only")
+    expect_failure(db, (ROOT / "migrations/20261213T141704_financial_reference/down.sql").read_text(),
+                   "archive financial references")
     expect_failure(db, (EVIDENCE / "down.sql").read_text(), "preserve evidence")
     print("Verified complete inventory, archive restore, row equality and refusal cases")
 
@@ -328,12 +368,20 @@ def freeze(db, directory):
     expect_failure(db, script("plan_replay"), "unsupported changes")
     db.execute("""UPDATE personal_records SET payload=(payload::jsonb||'{"privateGuide":true}')::text
                   WHERE kind='settings' AND account_id::text LIKE '%2'""")
+    db.execute("UPDATE daily_rates SET day='2026-01-20' WHERE day='2026-01-10'")
+    expect_failure(db, script("plan_replay"), "invalid daily rate")
+    db.execute("UPDATE daily_rates SET day='2026-01-10' WHERE day='2026-01-20'")
+    db.execute("""UPDATE institutions SET payload=(payload::jsonb||'{"name":"Changed"}')::text
+                  WHERE slug='local-mutual'""")
+    expect_failure(db, script("plan_replay"), "unsupported changes")
+    db.execute("""UPDATE institutions SET payload=(payload::jsonb||'{"name":"Local Mutual"}')::text
+                  WHERE slug='local-mutual'""")
     db.execute("UPDATE memberships SET role='admin'")
     expect_failure(db, script("plan_replay"), "unsupported changes")
     db.execute("UPDATE memberships SET role='viewer'")
     tx, original = db.execute("""SELECT id,payload FROM entries WHERE kind='transaction'
                                   AND payload::jsonb->>'description'='Fixture food'""").fetchone()
-    db.execute("""UPDATE entries SET payload=(payload::jsonb||'{"date":"2025-12-01"}')::text WHERE id=%s""", [tx])
+    db.execute("""UPDATE entries SET payload=(payload::jsonb||'{"date":"2025-12-01","fxRateDate":"2025-12-01"}')::text WHERE id=%s""", [tx])
     expect_failure(db, script("plan_replay"), "locked, posted")
     db.execute("UPDATE entries SET payload=%s WHERE id=%s", [original, tx])
     file_id, content = db.execute("SELECT id,content FROM book_files LIMIT 1").fetchone()
@@ -344,10 +392,10 @@ def freeze(db, directory):
                   WHERE id=%s""", [content, content, file_id])
     db.execute(script("plan_replay"))
     changes = dict(db.execute("""SELECT kind,count(*) FROM changes GROUP BY kind""").fetchall())
-    assert changes["transaction"] == changes["category"] == changes["monthly_allocation"] == 1
-    assert changes["transaction_line"] in (1, 2)
-    assert changes["account"] == changes["transaction_line"]
-    if changes["transaction_line"] == 2:
+    assert changes["category"] == changes["monthly_allocation"] == 1
+    assert changes["transaction_line"] in (1, 4)
+    assert (changes["transaction"],changes["account"]) == ((2, 3) if changes["transaction_line"] == 4 else (1, 1))
+    if changes["transaction_line"] == 4:
         assert changes["account_valuation"] == changes["user_settings"] == 1
         assert changes["project_draft"] == changes["ledger_period_lock"] == changes["audit_event"] == 1
         assert changes["document_link"] == changes["receipt_attachment"] == 1
@@ -365,7 +413,7 @@ def replay(port, directory, receipt, frozen, release):
         restore_copy(db)
         db.execute("CREATE TEMP TABLE archive(relation text,id uuid,record jsonb,PRIMARY KEY(relation,id))")
         load(db, directory, frozen)
-        for table in ("books", "entries", "memberships", "book_files", "personal_records"):
+        for table in ("books", "entries", "memberships", "book_files", "personal_records", "daily_rates", "institutions", "institution_locations"):
             db.execute(sql.SQL("""INSERT INTO {0} SELECT r.* FROM archive a CROSS JOIN LATERAL
                        jsonb_populate_record(NULL::{0},a.record) r WHERE a.relation=%s""").format(sql.Identifier(table)), [table])
         db.execute(script("plan_replay"))
@@ -401,9 +449,13 @@ def replay(port, directory, receipt, frozen, release):
         db.execute("ALTER TABLE recovery_copy.monthly_allocation DROP CONSTRAINT refuse")
         db.execute(script("apply_replay"))
         assert db.execute('SELECT sum("balanceMinor") FROM recovery_copy.account WHERE "onBudget"').fetchone() == (11445,)
+        assert db.execute("""SELECT "balanceMinor" FROM recovery_copy.account WHERE "currencyCode"='JPY'""").fetchone() == (
+            150 if release else 152,)
+        assert db.execute("""SELECT rate FROM recovery_copy.fx_rate WHERE "currencyCode"='GBP'
+                             ORDER BY "rateDate" LIMIT 1""").fetchone() == ("0.7500",)
         assert db.execute('SELECT "allocatedMinor" FROM recovery_copy.monthly_allocation').fetchone() == (6000,)
         assert db.execute("SELECT count(*) FROM recovery_copy.category WHERE id=%s", [UNUSED]).fetchone() == (0,)
-        assert db.execute('SELECT count(*) FROM recovery_copy."transaction"').fetchone() == (4,)
+        assert db.execute('SELECT count(*) FROM recovery_copy."transaction"').fetchone() == (8 if release else 7,)
         expect_failure(db, script("apply_replay"), "restored copy diverged")
         print("Verified cold logical restore, independent second conversion and guarded reverse replay")
         if release:
