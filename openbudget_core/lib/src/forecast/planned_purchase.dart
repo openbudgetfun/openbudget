@@ -20,8 +20,9 @@ abstract final class PurchaseForecast {
     if (value is String &&
         value.trim().isNotEmpty &&
         value.length <= limit &&
-        !value.contains(RegExp(r'[<>\x00-\x1f]')))
+        !value.contains(RegExp(r'[<>\x00-\x1f]'))) {
       return value;
+    }
     throw FormatException('Enter plain text up to $limit characters.');
   }
 
@@ -198,8 +199,9 @@ abstract final class PurchaseForecast {
           );
         }
         final order = _date(plan['purchaseDate']);
-        if (order.compareTo(_date(base['start'])) < 0)
+        if (order.compareTo(_date(base['start'])) < 0) {
           throw const FormatException('Purchase before opening.');
+        }
         final expiry = offer['expires'] as String?;
         final expired = expiry != null && expiry.compareTo(order) < 0;
         final upfront = kind == 'upfront';
@@ -265,10 +267,11 @@ abstract final class PurchaseForecast {
             'months': 1,
           });
         }
-        if (paid != principal)
+        if (paid != principal) {
           throw const FormatException(
             'Principal must equal item price plus shipping.',
           );
+        }
         options.add({
           'planId': id,
           'offerId': offer['offerId'],

@@ -102,7 +102,7 @@ abstract final class ProjectTools {
       },
     },
   };
-  static const specs = [
+  static const List<AgentToolSpec> specs = [
     ...PurchaseTools.specs,
     AgentToolSpec(
       name: baseline,
@@ -143,8 +143,9 @@ abstract final class ProjectTools {
     ProjectJson args, {
     String? appName,
   }) async {
-    if ((name == save || name == PurchaseTools.save) && !context.canPropose)
+    if ((name == save || name == PurchaseTools.save) && !context.canPropose) {
       throw ForbiddenException();
+    }
     final request = {...args};
     final raw = request.remove('entityId');
     if (raw is! String) throw const FormatException('A budget is required.');
@@ -171,7 +172,8 @@ abstract final class ProjectTools {
       operation,
       request,
     );
-    if (name == simulate || name == PurchaseTools.compare) {
+    if ((name == simulate || name == PurchaseTools.compare) &&
+        result['report'] != null) {
       final view = purchase
           ? PurchaseTools.view(
               result['decision']! as ProjectJson,

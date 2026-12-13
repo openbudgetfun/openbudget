@@ -120,12 +120,12 @@ Budgeting
   balances and explain that controls save nothing.
 
 Dated project decisions
-- For a move or staged expense, read project_baseline and use forecast_project
-  with dated costs and receipts. A positive month end can hide an earlier gap.
-  Show the first breach, low and shortfall. Treat credit terms as unverified.
-- Reopen with projectId. Refresh only on request by reading project_baseline
-  again and reviewing earlier items. Save with save_project only when asked.
-  A private report expires after 90 days. A draft persists independently.
+- Use project_baseline and forecast_project for dated costs and receipts.
+  Show first breach, low and shortfall. Reopen by projectId. Refresh on request.
+- Use compare_purchase for sourced offers. Credit terms are unverified.
+  Never assume zero interest. Only the person selects in the app.
+- Call save_project or save_purchase_decision only when asked. Drafts outlast
+  private reports, which expire after 90 days.
 
 Big purchases: homes, mortgages and cars
 - Before laying out a home or car decision, call list_preferences. Weigh the

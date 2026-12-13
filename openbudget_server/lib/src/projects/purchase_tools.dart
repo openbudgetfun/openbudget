@@ -5,10 +5,10 @@ abstract final class PurchaseTools {
   static const compare = 'compare_purchase';
   static const save = 'save_purchase_decision';
   static const _id = {'type': 'string', 'pattern': r'^[a-zA-Z0-9_-]{1,48}$'};
-  static const _text = ProjectTools._text;
-  static const _date = ProjectTools._date;
-  static const _money = ProjectTools._money;
-  static const _payment = {
+  static const ProjectJson _text = ProjectTools._text;
+  static const ProjectJson _date = ProjectTools._date;
+  static const ProjectJson _money = ProjectTools._money;
+  static const ProjectJson _payment = {
     'type': 'object',
     'additionalProperties': false,
     'required': ['kind', 'due', 'date', 'principalMinor'],
@@ -21,7 +21,7 @@ abstract final class PurchaseTools {
       'feeMinor': _money,
     },
   };
-  static const _plan = {
+  static const ProjectJson _plan = {
     'type': 'object',
     'additionalProperties': false,
     'required': ['planId', 'kind', 'purchaseDate', 'payments'],
@@ -38,7 +38,7 @@ abstract final class PurchaseTools {
       },
     },
   };
-  static const _offer = {
+  static const ProjectJson _offer = {
     'type': 'object',
     'additionalProperties': false,
     'required': [
@@ -87,7 +87,7 @@ abstract final class PurchaseTools {
       },
     },
   };
-  static const _args = {
+  static const ProjectJson _args = {
     'entityId': ProjectTools._uuid,
     'decisionId': ProjectTools._uuid,
     'revision': {'type': 'integer', 'minimum': 1},

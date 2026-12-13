@@ -32,10 +32,14 @@ fn plan(date: &Value) -> Value {
 	json!({"planId":"","kind":"upfront","purchaseDate":date,"payments":[payment(date)]})
 }
 fn offer(base: &Value) -> Value {
-	let stamp = chrono::Utc::now();
-	let id = stamp.timestamp_millis().to_string();
+	let now = crate::services::current_unix_ms();
+	let id = now.map(|n| n.to_string()).unwrap_or_default();
+	let captured = now
+		.and_then(chrono::DateTime::from_timestamp_millis)
+		.map(|stamp| stamp.to_rfc3339_opts(chrono::SecondsFormat::Secs, true))
+		.unwrap_or_default();
 	json!({"productId":id,"variantId":id,"offerId":id,"currency":base["currency"],
-        "capturedAt":stamp.to_rfc3339_opts(chrono::SecondsFormat::Secs,true),"plans":[plan(&base["start"])]})
+        "capturedAt":captured,"plans":[plan(&base["start"])]})
 }
 
 // Convert every monetary field at the wire boundary. In particular, a
@@ -117,7 +121,7 @@ impl State {
 						dirty: true,
 						..Self::default()
 					};
-					amounts(&mut self.decision, text(&data["currency"]), false);
+					let _ = amounts(&mut self.decision, text(&data["currency"]), false);
 				}
 				self.baseline = data;
 				self.editing = true;
@@ -126,7 +130,7 @@ impl State {
 				self.list.clear();
 				self.decision = data["decision"].take();
 				let currency = text(&self.decision["currency"]).to_owned();
-				amounts(&mut self.decision, &currency, false);
+				let _ = amounts(&mut self.decision, &currency, false);
 				self.report = data["report"].take();
 				self.editing = false;
 				self.choice = items(&self.report["options"])
@@ -254,6 +258,18 @@ impl Editor {
 				.map(|n| format_minor_for_code(n, code))
 				.unwrap_or_else(|| "Unknown".into())
 		};
+		if let Some(issue) = s.saved["comparisonIssue"].as_str().filter(|_| r.is_null()) {
+			let action = if s.saved["selectedPlan"].is_string() {
+				self.button("Remove from project", "select", Value::Null)
+			} else {
+				self.button("Edit comparison", "edit", Value::Null)
+			};
+			return View()
+				.class("gap-3")
+				.child(calm::section_heading(text(&d["title"])))
+				.child(note(format!("The project changed. {issue}")))
+				.child(action);
+		}
 		let mut body = View()
 			.class("w-full gap-3")
 			.child(calm::section_heading(text(&d["title"])))
@@ -386,7 +402,7 @@ impl Editor {
 			body = body.child(note("Offer expires before purchase."));
 		}
 		for payment in items(&plan["payments"]) {
-			let amount = |key: &str| payment[key].as_str().unwrap_or("unknown");
+			let amount = |key: &str| payment[key].as_str().unwrap_or("unknown").to_owned();
 			body = body
 				.child(
 					row()
@@ -687,5 +703,39 @@ impl Editor {
 					.child(self.button("Compare", "simulate", Value::Null))
 					.child(self.button("Save draft", "save", Value::Null)),
 			)
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn explicit_zeros_survive_reopening_but_blanks_stay_unknown() {
+		let mut d = json!({"currency":"GBP","ceilingMinor":"","offers":[{"priceMinor":"25.75","plans":[{"payments":[{"principalMinor":"25.75","feeMinor":"0","interestMinor":""}]}]}]});
+		amounts(&mut d, "GBP", true).unwrap();
+		let p = &d["offers"][0]["plans"][0]["payments"][0];
+		assert_eq!(p["feeMinor"], 0);
+		assert_eq!(p["principalMinor"], 2575);
+		assert!(p.get("interestMinor").is_none());
+		assert!(d.get("ceilingMinor").is_none());
+		amounts(&mut d, "GBP", false).unwrap();
+		assert_eq!(d["offers"][0]["priceMinor"], "25.75");
+	}
+
+	#[test]
+	fn only_explicit_selection_sends_both_versions() {
+		let mut s = State {
+			saved: json!({"decisionId":"desk","revision":3,"projectRevision":4}),
+			decision: json!({"currency":"GBP"}),
+			..State::default()
+		};
+		assert_eq!(
+			s.body("select", json!("cash")).unwrap(),
+			json!({"decisionId":"desk","revision":3,"projectRevision":4,"planId":"cash"})
+		);
+		s.dirty = true;
+		assert!(s.body("select", json!("cash")).is_none());
+		assert!(s.body("save", Value::Null).unwrap().get("planId").is_none());
 	}
 }

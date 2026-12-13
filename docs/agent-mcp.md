@@ -320,6 +320,92 @@ All four fields are needed, including explicit zeros. The estimate uses
 unverified terms and assumes no credit availability, investment return,
 compounding or other charges. It cannot initiate a transaction.
 
+## Planned purchases
+
+Use **More → Project forecast → Purchases** to create or reopen a private
+comparison. A standalone decision uses a dated cash snapshot. A linked decision
+reads the current private project scenario, including its optional costs and
+other selected purchases. It leaves its own previous selection out of every
+comparison. A phase names the group for the projected payments.
+
+1. Use `list_purchase_decisions(entityId)` for private IDs and revisions.
+   `compare_purchase` takes the budget and either a saved `decisionId` or a
+   `decision` object. The latter needs `title`, `currency`, `offers` and either
+   `projectId` and `phase` or `start`, `openingMinor` and `bufferMinor`. An
+   optional `ceilingMinor` compares the entire schedule with a spending limit.
+2. Keep product and exact variant IDs stable. A change to the seller, item
+   price, shipping, URL, observation time, availability or expiry needs a new
+   offer ID. IDs belong to one owner in one budget. Use public product links
+   without credentials or personal tracking parameters. The server never
+   fetches them. For example, a fabricated offer in GBP could look like this.
+
+```json
+{
+  "productId": "desk",
+  "product": "Desk",
+  "variantId": "desk-oak-120",
+  "model": "Studio",
+  "size": "120 cm",
+  "colour": "Oak",
+  "spec": "Adjustable",
+  "offerId": "spring",
+  "url": "https://example.org/desk?finish=oak",
+  "seller": "Example",
+  "capturedAt": "2027-03-01T09:00:00Z",
+  "currency": "GBP",
+  "priceMinor": 49000,
+  "shippingMinor": 1000,
+  "plans": [
+    {
+      "planId": "split",
+      "kind": "instalments",
+      "purchaseDate": "2027-04-02",
+      "terms": "Illustrative charges only",
+      "payments": [
+        {
+          "kind": "deposit",
+          "due": "2027-04-02",
+          "date": "2027-04-02",
+          "principalMinor": 10000,
+          "interestMinor": 0,
+          "feeMinor": 0
+        },
+        {
+          "kind": "instalment",
+          "due": "2027-05-03",
+          "date": "2027-05-02",
+          "principalMinor": 40000,
+          "interestMinor": 1200,
+          "feeMinor": 0
+        }
+      ]
+    }
+  ]
+}
+```
+
+3. Supply up to six distinct plans across offers, with up to 24 payments
+   each, within project limits. Choose `upfront`, `card`, `storeCredit` or
+   `instalments`. Use a single same-day `payoff` for upfront. The principal
+   amounts must cover the item and shipping. A separate `charge` has zero
+   principal. Enter the contractual `due` date and expected cash `date`
+   separately. Next due is the earliest due date in the model. Upfront covers
+   payments on the purchase date. All amounts use budget currency minor units.
+   No currency conversion, rate calculation or extra late charge is inferred.
+   Leave unknown interest or fees absent. An incomplete schedule has no total
+   or projection. Terms are unverified assumptions, never a lender quote.
+4. Only on request, `save_purchase_decision` saves the supplied inputs with
+   propose access. Updating needs both `decisionId` and `revision`. Drafts
+   persist independently of expiring private reports. Switching the report
+   changes only the local display.
+5. In Purchases, add, replace or remove the selected schedule explicitly.
+   Both revisions must match. The project stores one scenario projection per
+   decision and keeps it separate from manually entered flows. Remove any
+   independent placeholder for the same expense before adding the schedule.
+   Remove the selection before editing its inputs. Reopen a stale project to
+   see the change. No tool selects a plan, changes the ledger, places an order,
+   applies for credit or executes payments.
+
 ## Apply proposals in the app
 
 A propose tool returns a proposal id, a one-sentence summary and the status

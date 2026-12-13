@@ -288,6 +288,8 @@ import 'plaid/plaid_connection.dart' as _i1vmvtrm;
 import 'private_ai/private_ai_status.dart' as _ikix5u8n;
 import 'private_ai/private_guide.dart' as _i1bis6rt;
 import 'projects/project_draft.dart' as _izdveuq1;
+import 'projects/purchase_decision.dart' as _iihbx3e0;
+import 'projects/purchase_reference.dart' as _is2plg7u;
 import 'purchase/car_finance_type.dart' as _i4nn7aei;
 import 'purchase/car_option_input.dart' as _izfz06qu;
 import 'purchase/car_option_view.dart' as _icz5q7ga;
@@ -553,6 +555,8 @@ export 'plaid/plaid_connection.dart';
 export 'private_ai/private_ai_status.dart';
 export 'private_ai/private_guide.dart';
 export 'projects/project_draft.dart';
+export 'projects/purchase_decision.dart';
+export 'projects/purchase_reference.dart';
 export 'purchase/car_finance_type.dart';
 export 'purchase/car_option_input.dart';
 export 'purchase/car_option_view.dart';
@@ -833,6 +837,8 @@ class Protocol extends _is.DatabaseSerializationManager
           _is.getType<_ikix5u8n.PrivateAiStatus>,
           _is.getType<_i1bis6rt.PrivateGuide>,
           _is.getType<_izdveuq1.ProjectDraft>,
+          _is.getType<_iihbx3e0.PurchaseDecision>,
+          _is.getType<_is2plg7u.PurchaseReference>,
           _is.getType<_i4nn7aei.CarFinanceType>,
           _is.getType<_izfz06qu.CarOptionInput>,
           _is.getType<_icz5q7ga.CarOptionView>,
@@ -1099,6 +1105,8 @@ class Protocol extends _is.DatabaseSerializationManager
           _is.getType<_ikix5u8n.PrivateAiStatus?>,
           _is.getType<_i1bis6rt.PrivateGuide?>,
           _is.getType<_izdveuq1.ProjectDraft?>,
+          _is.getType<_iihbx3e0.PurchaseDecision?>,
+          _is.getType<_is2plg7u.PurchaseReference?>,
           _is.getType<_i4nn7aei.CarFinanceType?>,
           _is.getType<_izfz06qu.CarOptionInput?>,
           _is.getType<_icz5q7ga.CarOptionView?>,
@@ -1508,6 +1516,8 @@ class Protocol extends _is.DatabaseSerializationManager
           'PrivateAiStatus',
           'PrivateGuide',
           'ProjectDraft',
+          'PurchaseDecision',
+          'PurchaseReference',
           'CarFinanceType',
           'CarOptionInput',
           'CarOptionView',
@@ -7694,6 +7704,211 @@ class Protocol extends _is.DatabaseSerializationManager
       managed: true,
     ),
     _isp.TableDefinition(
+      name: 'purchase_decision',
+      dartName: 'PurchaseDecision',
+      schema: 'public',
+      module: 'openbudget',
+      columns: [
+        _isp.ColumnDefinition(
+          name: 'id',
+          columnType: _isp.ColumnType.uuid,
+          isNullable: false,
+          dartType: 'UuidValue?',
+          columnDefault: 'random_v7',
+        ),
+        _isp.ColumnDefinition(
+          name: 'userId',
+          columnType: _isp.ColumnType.uuid,
+          isNullable: false,
+          dartType: 'UuidValue',
+        ),
+        _isp.ColumnDefinition(
+          name: 'entityId',
+          columnType: _isp.ColumnType.uuid,
+          isNullable: false,
+          dartType: 'UuidValue',
+        ),
+        _isp.ColumnDefinition(
+          name: 'title',
+          columnType: _isp.ColumnType.text,
+          isNullable: false,
+          dartType: 'String',
+        ),
+        _isp.ColumnDefinition(
+          name: 'projectId',
+          columnType: _isp.ColumnType.uuid,
+          isNullable: true,
+          dartType: 'UuidValue?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'selectedPlan',
+          columnType: _isp.ColumnType.text,
+          isNullable: true,
+          dartType: 'String?',
+        ),
+        _isp.ColumnDefinition(
+          name: 'planJson',
+          columnType: _isp.ColumnType.text,
+          isNullable: false,
+          dartType: 'String',
+        ),
+        _isp.ColumnDefinition(
+          name: 'revision',
+          columnType: _isp.ColumnType.bigint,
+          isNullable: false,
+          dartType: 'int',
+        ),
+        _isp.ColumnDefinition(
+          name: 'updatedAt',
+          columnType: _isp.ColumnType.timestampWithoutTimeZone,
+          isNullable: false,
+          dartType: 'DateTime',
+          columnDefault: 'now',
+        ),
+      ],
+      foreignKeys: [
+        _isp.ForeignKeyDefinition(
+          constraintName: 'purchase_decision_fk_0',
+          columns: ['userId'],
+          referenceTable: 'serverpod_auth_core_user',
+          referenceTableSchema: 'public',
+          referenceColumns: ['id'],
+          onUpdate: _isp.ForeignKeyAction.noAction,
+          onDelete: _isp.ForeignKeyAction.cascade,
+          matchType: null,
+        ),
+        _isp.ForeignKeyDefinition(
+          constraintName: 'purchase_decision_fk_1',
+          columns: ['entityId'],
+          referenceTable: 'entity',
+          referenceTableSchema: 'public',
+          referenceColumns: ['id'],
+          onUpdate: _isp.ForeignKeyAction.noAction,
+          onDelete: _isp.ForeignKeyAction.cascade,
+          matchType: null,
+        ),
+        _isp.ForeignKeyDefinition(
+          constraintName: 'purchase_decision_fk_2',
+          columns: ['projectId'],
+          referenceTable: 'project_draft',
+          referenceTableSchema: 'public',
+          referenceColumns: ['id'],
+          onUpdate: _isp.ForeignKeyAction.noAction,
+          onDelete: _isp.ForeignKeyAction.cascade,
+          matchType: null,
+        ),
+      ],
+      indexes: [
+        _isp.IndexDefinition(
+          indexName: 'purchase_owner_idx',
+          tableSpace: null,
+          elements: [
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'userId',
+            ),
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'entityId',
+            ),
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'updatedAt',
+            ),
+          ],
+          type: 'btree',
+          isUnique: false,
+          isPrimary: false,
+        ),
+      ],
+      managed: true,
+    ),
+    _isp.TableDefinition(
+      name: 'purchase_reference',
+      dartName: 'PurchaseReference',
+      schema: 'public',
+      module: 'openbudget',
+      columns: [
+        _isp.ColumnDefinition(
+          name: 'id',
+          columnType: _isp.ColumnType.uuid,
+          isNullable: false,
+          dartType: 'UuidValue?',
+          columnDefault: 'random_v7',
+        ),
+        _isp.ColumnDefinition(
+          name: 'userId',
+          columnType: _isp.ColumnType.uuid,
+          isNullable: false,
+          dartType: 'UuidValue',
+        ),
+        _isp.ColumnDefinition(
+          name: 'entityId',
+          columnType: _isp.ColumnType.uuid,
+          isNullable: false,
+          dartType: 'UuidValue',
+        ),
+        _isp.ColumnDefinition(
+          name: 'reference',
+          columnType: _isp.ColumnType.text,
+          isNullable: false,
+          dartType: 'String',
+        ),
+        _isp.ColumnDefinition(
+          name: 'detailsJson',
+          columnType: _isp.ColumnType.text,
+          isNullable: false,
+          dartType: 'String',
+        ),
+      ],
+      foreignKeys: [
+        _isp.ForeignKeyDefinition(
+          constraintName: 'purchase_reference_fk_0',
+          columns: ['userId'],
+          referenceTable: 'serverpod_auth_core_user',
+          referenceTableSchema: 'public',
+          referenceColumns: ['id'],
+          onUpdate: _isp.ForeignKeyAction.noAction,
+          onDelete: _isp.ForeignKeyAction.cascade,
+          matchType: null,
+        ),
+        _isp.ForeignKeyDefinition(
+          constraintName: 'purchase_reference_fk_1',
+          columns: ['entityId'],
+          referenceTable: 'entity',
+          referenceTableSchema: 'public',
+          referenceColumns: ['id'],
+          onUpdate: _isp.ForeignKeyAction.noAction,
+          onDelete: _isp.ForeignKeyAction.cascade,
+          matchType: null,
+        ),
+      ],
+      indexes: [
+        _isp.IndexDefinition(
+          indexName: 'purchase_reference_idx',
+          tableSpace: null,
+          elements: [
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'userId',
+            ),
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'entityId',
+            ),
+            _isp.IndexElementDefinition(
+              type: _isp.IndexElementDefinitionType.column,
+              definition: 'reference',
+            ),
+          ],
+          type: 'btree',
+          isUnique: true,
+          isPrimary: false,
+        ),
+      ],
+      managed: true,
+    ),
+    _isp.TableDefinition(
       name: 'receipt_attachment',
       dartName: 'ReceiptAttachment',
       schema: 'public',
@@ -10269,6 +10484,12 @@ class Protocol extends _is.DatabaseSerializationManager
     if (t == _izdveuq1.ProjectDraft) {
       return _izdveuq1.ProjectDraft.fromJson(data) as T;
     }
+    if (t == _iihbx3e0.PurchaseDecision) {
+      return _iihbx3e0.PurchaseDecision.fromJson(data) as T;
+    }
+    if (t == _is2plg7u.PurchaseReference) {
+      return _is2plg7u.PurchaseReference.fromJson(data) as T;
+    }
     if (t == _i4nn7aei.CarFinanceType) {
       return _i4nn7aei.CarFinanceType.fromJson(data) as T;
     }
@@ -11283,6 +11504,14 @@ class Protocol extends _is.DatabaseSerializationManager
     }
     if (t == _is.getType<_izdveuq1.ProjectDraft?>()) {
       return (data != null ? _izdveuq1.ProjectDraft.fromJson(data) : null) as T;
+    }
+    if (t == _is.getType<_iihbx3e0.PurchaseDecision?>()) {
+      return (data != null ? _iihbx3e0.PurchaseDecision.fromJson(data) : null)
+          as T;
+    }
+    if (t == _is.getType<_is2plg7u.PurchaseReference?>()) {
+      return (data != null ? _is2plg7u.PurchaseReference.fromJson(data) : null)
+          as T;
     }
     if (t == _is.getType<_i4nn7aei.CarFinanceType?>()) {
       return (data != null ? _i4nn7aei.CarFinanceType.fromJson(data) : null)
@@ -12676,6 +12905,8 @@ class Protocol extends _is.DatabaseSerializationManager
       _ikix5u8n.PrivateAiStatus => 'PrivateAiStatus',
       _i1bis6rt.PrivateGuide => 'PrivateGuide',
       _izdveuq1.ProjectDraft => 'ProjectDraft',
+      _iihbx3e0.PurchaseDecision => 'PurchaseDecision',
+      _is2plg7u.PurchaseReference => 'PurchaseReference',
       _i4nn7aei.CarFinanceType => 'CarFinanceType',
       _izfz06qu.CarOptionInput => 'CarOptionInput',
       _icz5q7ga.CarOptionView => 'CarOptionView',
@@ -13130,6 +13361,10 @@ class Protocol extends _is.DatabaseSerializationManager
         return 'PrivateGuide';
       case _izdveuq1.ProjectDraft():
         return 'ProjectDraft';
+      case _iihbx3e0.PurchaseDecision():
+        return 'PurchaseDecision';
+      case _is2plg7u.PurchaseReference():
+        return 'PurchaseReference';
       case _i4nn7aei.CarFinanceType():
         return 'CarFinanceType';
       case _izfz06qu.CarOptionInput():
@@ -13877,6 +14112,12 @@ class Protocol extends _is.DatabaseSerializationManager
     if (dataClassName == 'ProjectDraft') {
       return deserialize<_izdveuq1.ProjectDraft>(data['data']);
     }
+    if (dataClassName == 'PurchaseDecision') {
+      return deserialize<_iihbx3e0.PurchaseDecision>(data['data']);
+    }
+    if (dataClassName == 'PurchaseReference') {
+      return deserialize<_is2plg7u.PurchaseReference>(data['data']);
+    }
     if (dataClassName == 'CarFinanceType') {
       return deserialize<_i4nn7aei.CarFinanceType>(data['data']);
     }
@@ -14315,6 +14556,10 @@ class Protocol extends _is.DatabaseSerializationManager
         return _i1vmvtrm.PlaidConnection.t;
       case _izdveuq1.ProjectDraft:
         return _izdveuq1.ProjectDraft.t;
+      case _iihbx3e0.PurchaseDecision:
+        return _iihbx3e0.PurchaseDecision.t;
+      case _is2plg7u.PurchaseReference:
+        return _is2plg7u.PurchaseReference.t;
       case _iwqk2tdt.LifePreference:
         return _iwqk2tdt.LifePreference.t;
       case _ip5o2cwz.DocumentLink:

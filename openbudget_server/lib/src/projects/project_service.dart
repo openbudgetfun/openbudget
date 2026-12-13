@@ -138,18 +138,20 @@ abstract final class ProjectService {
             t.entityId.equals(budget) &
             t.revision.equals(revision),
       );
-      if (existing == null)
+      if (existing == null) {
         throw ValidationException(
           message: 'Project missing or changed. Reopen before editing.',
         );
+      }
       purchases = decode(existing.planJson)['purchases'] as ProjectJson? ?? {};
     }
     final report = ProjectForecast.calculate(
       withPurchases(plan, purchases),
       currency,
     );
-    if (operation == 'simulate')
+    if (operation == 'simulate') {
       return {'plan': plan, 'purchases': purchases, 'report': report};
+    }
     final title = plan['title']! as String;
     final json = encode(plan, purchases);
     final ProjectDraft saved;

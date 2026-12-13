@@ -77,8 +77,9 @@ abstract final class PurchaseService {
               t.entityId.equals(budget),
           lockMode: LockMode.forUpdate,
         );
-        if (row == null)
+        if (row == null) {
           throw NotFoundException(message: 'Purchase not found.');
+        }
         if (!opening && row.revision != rev) _conflict();
         if (save && row.selectedPlan != null) {
           throw const FormatException(
@@ -104,22 +105,34 @@ abstract final class PurchaseService {
               t.entityId.equals(budget),
           lockMode: LockMode.forUpdate,
         );
-        if (project == null)
+        if (project == null) {
           throw NotFoundException(message: 'Project not found.');
+        }
         plan = ProjectService.decode(project.planJson);
-        projections.addAll(plan.remove('purchases') as ProjectJson? ?? {});
-        projections.remove(row?.id.toString());
+        projections
+          ..addAll(plan.remove('purchases') as ProjectJson? ?? {})
+          ..remove(row?.id.toString());
       }
       if (select &&
-          (project == null || project.revision != request['projectRevision']))
+          (project == null || project.revision != request['projectRevision'])) {
         _conflict();
-      final report = PurchaseForecast.compare(
-        decision,
-        currency,
-        project: plan == null
-            ? null
-            : ProjectService.withPurchases(plan, projections),
-      );
+      }
+      // An edited project may no longer cover the old order date, or
+      // leave space for every alternative. Never trap a saved selection.
+      ProjectJson? report;
+      String? issue;
+      try {
+        report = PurchaseForecast.compare(
+          decision,
+          currency,
+          project: plan == null
+              ? null
+              : ProjectService.withPurchases(plan, projections),
+        );
+      } on FormatException catch (error) {
+        if (!opening && !(select && request['planId'] == null)) rethrow;
+        issue = error.message;
+      }
       if (save) {
         final json = ProjectService.encode(decision, {});
         for (final entry in PurchaseForecast.references(decision).entries) {
@@ -146,8 +159,9 @@ abstract final class PurchaseService {
                   t.entityId.equals(budget) &
                   t.reference.equals(entry.key),
             );
-            if (prior?.detailsJson != details)
+            if (prior?.detailsJson != details) {
               throw FormatException('Use a new ID for changed ${entry.key}.');
+            }
           }
         }
         final title = decision['title']! as String;
@@ -174,13 +188,14 @@ abstract final class PurchaseService {
       if (select) {
         final choice = request['planId'] as String?;
         if (choice != null) {
-          final option = (report['options']! as List<ProjectJson>)
+          final option = (report!['options']! as List<ProjectJson>)
               .where((o) => o['planId'] == choice)
               .firstOrNull;
-          if (option == null || option['flows'] == null)
+          if (option == null || option['flows'] == null) {
             throw const FormatException(
               'Choose a complete, unexpired schedule.',
             );
+          }
           projections[row!.id.toString()] = {
             'planId': choice,
             'offerId': option['offerId'],
@@ -208,7 +223,8 @@ abstract final class PurchaseService {
         },
         'projectRevision': ?project?.revision,
         'decision': decision,
-        'report': report,
+        'report': ?report,
+        'comparisonIssue': ?issue,
       };
     });
   }
