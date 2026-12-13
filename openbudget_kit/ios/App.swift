@@ -459,7 +459,7 @@ private final class ReceiptFilePlugin: NSObject, NativePlugin {
               allowedScheme == destinationScheme,
               allowed.host?.lowercased() == destination.host?.lowercased(),
               effectivePort(allowed) == effectivePort(destination),
-              destination.path == "/serverpod_cloud_storage"
+              destination.path == "/private_files"
         else { throw PluginError.invalidArgument }
         if destinationScheme != "https" {
             let host = destination.host?.lowercased()

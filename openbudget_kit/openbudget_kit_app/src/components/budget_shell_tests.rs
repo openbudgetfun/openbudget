@@ -4,8 +4,8 @@ use leptoskit_skribble::ink::color;
 use leptoskit_testing::Finder;
 use leptoskit_testing::Queries;
 use leptoskit_testing::WidgetTester;
-use openbudget_serverpod_client::Client;
-use openbudget_serverpod_client::Environment;
+use openbudget_api_client::Client;
+use openbudget_api_client::Environment;
 
 use super::*;
 

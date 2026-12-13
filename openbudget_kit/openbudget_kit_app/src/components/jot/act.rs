@@ -5,8 +5,8 @@ use leptoskit::prelude::*;
 use openbudget_intake::sentence::Name;
 use openbudget_messages::En;
 use openbudget_messages::Messages;
-use openbudget_serverpod_client::BudgetMonth;
-use openbudget_serverpod_client::NoticeDraft;
+use openbudget_api_client::BudgetMonth;
+use openbudget_api_client::NoticeDraft;
 
 use super::Facts;
 use super::Jot;

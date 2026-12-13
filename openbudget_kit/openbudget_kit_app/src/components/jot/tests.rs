@@ -5,8 +5,8 @@
 use chrono::NaiveDate;
 use openbudget_intake::sentence::Name;
 use openbudget_intake::sentence::Source;
-use openbudget_serverpod_client::Account;
-use openbudget_serverpod_client::BudgetMonth;
+use openbudget_api_client::Account;
+use openbudget_api_client::BudgetMonth;
 use serde_json::json;
 
 use super::note::Act;
@@ -893,8 +893,8 @@ mod screen {
 	use leptoskit_testing::Finder;
 	use leptoskit_testing::Queries;
 	use leptoskit_testing::WidgetTester;
-	use openbudget_serverpod_client::Client;
-	use openbudget_serverpod_client::Environment;
+	use openbudget_api_client::Client;
+	use openbudget_api_client::Environment;
 	use leptoskit::reactive::Owner;
 	use serde_json::Value;
 	use serde_json::json;
@@ -1020,13 +1020,13 @@ mod screen {
 					file["keptAt"] = json!("2026-12-04T09:00:00.000Z");
 					*self.staged.lock().unwrap() = file;
 					let description = json!({"type":"binary","method":"POST",
-						"url":"https://upstream.invalid/serverpod_cloud_storage?method=upload&storage=private&key=upload-capability"});
+						"url":"https://upstream.invalid/private_files?method=upload&storage=private&key=upload-capability"});
 					(
 						"200 OK",
 						json!({"receiptId":INBOX_ID, "uploadDescription":description.to_string()}),
 					)
 				}
-				"/serverpod_cloud_storage?method=upload&storage=private&key=upload-capability" => {
+				"/private_files?method=upload&storage=private&key=upload-capability" => {
 					("200 OK", Value::Null)
 				}
 				"/receipt/keepInInbox" => {
@@ -1084,7 +1084,7 @@ mod screen {
 					(
 						"200 OK",
 						json!(
-							"https://upstream.invalid/serverpod_cloud_storage?method=temporaryFile&storage=private&key=private-download"
+							"https://upstream.invalid/private_files?method=temporaryFile&storage=private&key=private-download"
 						),
 					)
 				}
@@ -1297,13 +1297,13 @@ mod screen {
 						{
 							length = value.trim().parse().unwrap();
 						}
-						if path.starts_with("/serverpod_cloud_storage?") {
+						if path.starts_with("/private_files?") {
 							assert!(!header.to_ascii_lowercase().starts_with("authorization:"));
 						}
 					}
 					let mut body = vec![0; length];
 					reader.read_exact(&mut body).await.unwrap();
-					let body: Value = if path.starts_with("/serverpod_cloud_storage?") {
+					let body: Value = if path.starts_with("/private_files?") {
 						json!(body)
 					} else {
 						serde_json::from_slice(&body).unwrap_or(Value::Null)
@@ -1793,7 +1793,7 @@ mod screen {
 			.await;
 	}
 
-	fn household() -> openbudget_serverpod_client::Entity {
+	fn household() -> openbudget_api_client::Entity {
 		serde_json::from_value(household_json()).unwrap()
 	}
 
@@ -1957,7 +1957,7 @@ mod screen {
 				assert_eq!(requests_for(&requests, "/receipt/beginInboxUpload"), [
 					json!({"entityId":HOME,"fileName":"receipt.pdf","mimeType":"application/pdf","sizeBytes":pdf.len()})
 				]);
-				assert_eq!(requests_for(&requests, "/serverpod_cloud_storage?method=upload&storage=private&key=upload-capability"), [json!(pdf)]);
+				assert_eq!(requests_for(&requests, "/private_files?method=upload&storage=private&key=upload-capability"), [json!(pdf)]);
 				assert!(requests_for(&requests, "/transaction/create").is_empty());
 				tester.tap(&button("Close Jot")).unwrap();
 				navigation.navigate(crate::routes::More { entity_id: HOME.into() });
@@ -1975,7 +1975,7 @@ mod screen {
 				let urls = crate::receipt_entry::TEST_OPENED.take().unwrap();
 				assert_eq!(urls.len(), 1);
 				assert!(urls[0].starts_with("http://127.0.0.1:"));
-				assert!(urls[0].ends_with("/serverpod_cloud_storage?method=temporaryFile&storage=private&key=private-download"));
+				assert!(urls[0].ends_with("/private_files?method=temporaryFile&storage=private&key=private-download"));
 				assert_eq!(requests_for(&requests, "/receipt/getInboxDownload"), [
 					json!({"entityId":HOME,"receiptId":INBOX_ID})
 				]);
@@ -2032,7 +2032,7 @@ mod screen {
 		(session, requests, navigation, tester)
 	}
 
-	fn next_credentials() -> openbudget_serverpod_client::AuthSuccess {
+	fn next_credentials() -> openbudget_api_client::AuthSuccess {
 		serde_json::from_value(
 			json!({"authStrategy":"jwt","token":"next","authUserId":"user","scopeNames":[]}),
 		)
@@ -2070,7 +2070,7 @@ mod screen {
 				assert_eq!(urls.len(), 1);
 				assert!(urls[0].starts_with("http://127.0.0.1:"));
 				assert!(urls[0].ends_with(
-					"/serverpod_cloud_storage?method=temporaryFile&storage=private&key=private-download"
+					"/private_files?method=temporaryFile&storage=private&key=private-download"
 				));
 				assert_eq!(requests_for(&requests, "/receipt/getInboxDownload"), [
 					json!({"entityId":HOME,"receiptId":INBOX_ID})
@@ -2129,7 +2129,7 @@ mod screen {
 				assert_eq!(urls.len(), 1);
 				assert!(urls[0].starts_with("http://127.0.0.1:"));
 				assert!(urls[0].ends_with(
-					"/serverpod_cloud_storage?method=temporaryFile&storage=private&key=private-download"
+					"/private_files?method=temporaryFile&storage=private&key=private-download"
 				));
 				assert_eq!(requests_for(&requests, "/receipt/getInboxDownload"), [
 					json!({"entityId":HOME,"receiptId":INBOX_ID})

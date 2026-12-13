@@ -1,4 +1,4 @@
-//! The invoice mail route: Serverpod hands each invoice or reminder email
+//! The invoice mail route: the invoice service hands each invoice or reminder email
 //! here, signed the [Standard Webhooks](https://www.standardwebhooks.com)
 //! way; it is laid out with `leptoskit_email` and sent as a signed webhook
 //! in LeptosKit's `WebhookMailer` shape (to whichever provider the receiver
@@ -35,7 +35,7 @@ use senders::WebhookSender;
 use sha2::Sha256;
 use template::InvoiceEmail;
 
-/// Where Serverpod posts invoice emails.
+/// Where the invoice service posts invoice emails.
 pub const INVOICE_MAIL_PATH: &str = "/api/mail/v1/invoices";
 
 const SECRET: &str = "OPENBUDGET_MAIL_SECRET";
@@ -55,7 +55,7 @@ pub enum MailStartupError {
 	InvalidConfiguration(&'static str),
 }
 
-/// Sends invoice emails for Serverpod.
+/// Sends invoice emails for the invoice service.
 #[derive(Clone)]
 pub struct InvoiceMail(Arc<Service>);
 
@@ -207,7 +207,7 @@ async fn deliver(State(mail): State<InvoiceMail>, headers: HeaderMap, body: Byte
 	};
 	match mail.0.mailer.send(message).await {
 		Ok(()) => StatusCode::ACCEPTED,
-		// The provider's reason may hold addresses; Serverpod only needs to
+		// The provider's reason may hold addresses; the invoice service only needs to
 		// know the send failed, so it can record it and tell the owner.
 		Err(_) => StatusCode::BAD_GATEWAY,
 	}
@@ -340,7 +340,7 @@ mod tests {
 	#[test]
 	fn verifies_the_standard_webhooks_example() {
 		// The example from the Standard Webhooks specification, which
-		// Serverpod's KitInvoiceMailer test signs the same way.
+		// The caller signs the exact JSON bytes.
 		let key = decode_secret("whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw").unwrap();
 		let mut headers = HeaderMap::new();
 		headers.insert(

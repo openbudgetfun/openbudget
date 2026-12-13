@@ -4,10 +4,10 @@ use openbudget_money::convert_minor_units;
 use openbudget_money::currency_for_code;
 use openbudget_money::format_minor_units;
 use openbudget_money::parse_minor_units;
-use openbudget_serverpod_client::ledger::JournalLineInput;
-use openbudget_serverpod_client::ledger::LedgerAccount;
-use openbudget_serverpod_client::receipt::ReceiptReview;
-use openbudget_serverpod_client::receipt::ReceiptSuggestions;
+use openbudget_api_client::ledger::JournalLineInput;
+use openbudget_api_client::ledger::LedgerAccount;
+use openbudget_api_client::receipt::ReceiptReview;
+use openbudget_api_client::receipt::ReceiptSuggestions;
 
 #[derive(Clone)]
 pub(super) struct Chart {

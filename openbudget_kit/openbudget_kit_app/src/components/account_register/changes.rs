@@ -6,8 +6,8 @@ use std::sync::Mutex;
 
 use leptoskit::prelude::*;
 use leptoskit::reactive::ArcRwSignal;
-use openbudget_serverpod_client::TransactionInput;
-use openbudget_serverpod_client::TransactionView;
+use openbudget_api_client::TransactionInput;
+use openbudget_api_client::TransactionView;
 
 use super::entry::Draft;
 use super::table::Ledger;
@@ -111,7 +111,7 @@ pub(super) enum Mutation {
 	Account(super::account::Restore),
 	Transfer {
 		id: Option<String>,
-		input: openbudget_serverpod_client::TransferInput,
+		input: openbudget_api_client::TransferInput,
 	},
 	Update {
 		id: String,
@@ -119,7 +119,7 @@ pub(super) enum Mutation {
 	},
 	Status {
 		ids: Vec<String>,
-		status: openbudget_serverpod_client::ClearanceStatus,
+		status: openbudget_api_client::ClearanceStatus,
 	},
 	Create(TransactionInput),
 	Delete(String),
@@ -542,8 +542,8 @@ impl Ledger {
 		let uncertain = matches!(
 			error,
 			SessionError::Request(
-				openbudget_serverpod_client::Error::Transport
-					| openbudget_serverpod_client::Error::InvalidPayload
+				openbudget_api_client::Error::Transport
+					| openbudget_api_client::Error::InvalidPayload
 			)
 		);
 		self.ctx.memory.update(|state| {

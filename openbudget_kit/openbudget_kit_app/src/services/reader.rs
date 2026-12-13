@@ -319,10 +319,10 @@ pub(crate) async fn render_view(
 /// again, as it does for the budget's own calls.
 fn signed_in<T>(
 	result: Result<T, openbudget_reader_client::Error>,
-) -> Result<Result<T, openbudget_reader_client::Error>, openbudget_serverpod_client::Error> {
+) -> Result<Result<T, openbudget_reader_client::Error>, openbudget_api_client::Error> {
 	match result {
 		Err(openbudget_reader_client::Error::Rejected { status: 401, .. }) => {
-			Err(openbudget_serverpod_client::Error::Server {
+			Err(openbudget_api_client::Error::Server {
 				status: 401,
 				exception: None,
 			})

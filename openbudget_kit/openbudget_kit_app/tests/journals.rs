@@ -7,10 +7,10 @@ use openbudget_kit_app::routes::budgets::entity_id::books::journals::index::Jour
 use openbudget_kit_app::routes::budgets::entity_id::books::journals::index::JournalStatus;
 use openbudget_kit_app::routes::budgets::entity_id::books::journals::journal_id::index::Detail;
 use openbudget_kit_app::routes::budgets::entity_id::books::journals::journal_id::index::DetailData;
-use openbudget_serverpod_client::ledger::Journal;
-use openbudget_serverpod_client::ledger::JournalLine;
-use openbudget_serverpod_client::ledger::LedgerAccount;
-use openbudget_serverpod_client::ledger::LedgerPeriodLock;
+use openbudget_api_client::ledger::Journal;
+use openbudget_api_client::ledger::JournalLine;
+use openbudget_api_client::ledger::LedgerAccount;
+use openbudget_api_client::ledger::LedgerPeriodLock;
 
 fn journal() -> Journal {
 	serde_json::from_value(serde_json::json!({"id":"j", "entityId":"e", "date":"2026-11-30T00:00:00.000Z", "reference":"J1", "narration":"Transfer", "status":"posted", "source":"manual"})).unwrap()

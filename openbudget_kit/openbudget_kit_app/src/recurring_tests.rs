@@ -655,7 +655,7 @@ async fn an_expired_session_never_replays_a_change_but_refreshes_the_read_after_
 			let stale = api.load("test-token", "home").await;
 			stale.list.unwrap().fail(401, Value::Null);
 			api.expect(
-				"jwtRefresh/refreshAccessToken",
+				"session/refreshAccessToken",
 				None,
 				json!({"refreshToken": "refresh-token"}),
 			)

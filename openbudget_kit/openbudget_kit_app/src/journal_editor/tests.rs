@@ -1,4 +1,4 @@
-//! Exercise the real Kit route and Serverpod request bodies together.
+//! Exercise the real Kit route and API request bodies together.
 
 use std::time::Duration;
 
@@ -11,8 +11,8 @@ use leptoskit_router::Routable;
 use leptoskit_testing::Finder;
 use leptoskit_testing::Queries;
 use leptoskit_testing::WidgetTester;
-use openbudget_serverpod_client::AuthSuccess;
-use openbudget_serverpod_client::Environment;
+use openbudget_api_client::AuthSuccess;
+use openbudget_api_client::Environment;
 use leptoskit::reactive::Owner;
 use serde_json::Value;
 use serde_json::json;

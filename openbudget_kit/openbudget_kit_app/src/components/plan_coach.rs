@@ -9,7 +9,7 @@
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
 use leptoskit_skribble::ink::tone_class;
-use openbudget_serverpod_client::BudgetMonth;
+use openbudget_api_client::BudgetMonth;
 
 use crate::components::calm;
 use crate::components::ledger_icons::Icon;

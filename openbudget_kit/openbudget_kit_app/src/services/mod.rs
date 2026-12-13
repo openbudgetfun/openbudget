@@ -1,4 +1,4 @@
-//! Serverpod configuration and per-application session.
+//! API configuration and per-application session.
 
 use chrono::NaiveDate;
 
@@ -204,28 +204,28 @@ pub(crate) fn initial_date() -> String {
 }
 
 /// Creates a client for the current platform and configured API origin.
-pub fn client() -> Result<openbudget_serverpod_client::Client, openbudget_serverpod_client::Error> {
-	let url = configured_serverpod_api_url();
+pub fn client() -> Result<openbudget_api_client::Client, openbudget_api_client::Error> {
+	let url = configured_api_url();
 	#[cfg(all(target_arch = "wasm32", feature = "native", not(feature = "web")))]
-	return openbudget_serverpod_client::Client::new_guest(
-		openbudget_serverpod_client::Environment::Prod,
+	return openbudget_api_client::Client::new_guest(
+		openbudget_api_client::Environment::Prod,
 		Some(&url),
 	);
 	#[cfg(not(all(target_arch = "wasm32", feature = "native", not(feature = "web"))))]
-	openbudget_serverpod_client::Client::new(
-		openbudget_serverpod_client::Environment::Prod,
+	openbudget_api_client::Client::new(
+		openbudget_api_client::Environment::Prod,
 		Some(&url),
 	)
 }
 
-/// The production Serverpod origin used by the existing app.
+/// The production API origin used by the existing app.
 pub const PRODUCTION_API_URL: &str = "https://api.openbudget.app/";
-/// The development Serverpod origin used by the existing app.
+/// The development API origin used by the existing app.
 pub const STAGING_API_URL: &str = "https://api-staging.openbudget.app/";
 
-/// Resolves the same URL precedence as the Flutter client. Overrides are
+/// Resolves the same URL precedence as the original client. Overrides are
 /// trimmed and normalized with a trailing slash. No network calls are made.
-pub fn serverpod_api_url(api_override: &str, environment_url: &str) -> String {
+pub fn api_url(api_override: &str, environment_url: &str) -> String {
 	let override_url = api_override.trim();
 	let url = if override_url.is_empty() {
 		environment_url.trim()
@@ -239,12 +239,16 @@ pub fn serverpod_api_url(api_override: &str, environment_url: &str) -> String {
 	}
 }
 
-/// Compile-time configuration for the future Serverpod client. Set
+/// Compile-time configuration for the future API client. Set
 /// `OPENBUDGET_API_URL` or `API_URL` when building; the former wins, matching
-/// the Flutter client. Without an override, the production URL is used.
-pub fn configured_serverpod_api_url() -> String {
+/// the original client. Without an override, the production URL is used.
+pub fn configured_api_url() -> String {
+    #[cfg(all(target_arch = "wasm32", feature = "web", not(feature = "extension")))]
+    if let Some(origin) = web_sys::window().and_then(|w| w.location().origin().ok()) {
+        return format!("{origin}/");
+    }
 	let environment_url = option_env!("API_URL").unwrap_or(PRODUCTION_API_URL);
-	serverpod_api_url(
+	api_url(
 		option_env!("OPENBUDGET_API_URL").unwrap_or(""),
 		environment_url,
 	)
@@ -265,11 +269,11 @@ mod tests {
 	#[test]
 	fn override_takes_precedence_and_is_normalized() {
 		assert_eq!(
-			serverpod_api_url(" https://example.test/api ", STAGING_API_URL),
+			api_url(" https://example.test/api ", STAGING_API_URL),
 			"https://example.test/api/"
 		);
 		assert_eq!(
-			serverpod_api_url("  ", PRODUCTION_API_URL),
+			api_url("  ", PRODUCTION_API_URL),
 			PRODUCTION_API_URL
 		);
 	}

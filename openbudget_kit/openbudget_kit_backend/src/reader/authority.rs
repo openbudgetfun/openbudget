@@ -30,7 +30,7 @@ const SCAN_TIMEOUT: Duration = Duration::from_secs(10);
 /// uploaded can reach the 12 MiB receipt limit. The fetch stays server-side,
 /// so this bound is about memory and abuse, not the native bridge.
 const MAX_KEPT_SCAN_BYTES: usize = MAX_FILE_BYTES;
-const CAPABILITY_PATH: &str = "/serverpod_cloud_storage";
+const CAPABILITY_PATH: &str = "/private_files";
 
 pub(super) struct Authority {
 	http: Client,
@@ -135,7 +135,7 @@ impl Authority {
 			.await
 			.ok_or(ServiceUnavailable)?;
 		if status == StatusCode::BAD_REQUEST {
-			let error: ServerpodError =
+			let error: ApiError =
 				serde_json::from_slice(&body).map_err(|_| ServiceUnavailable)?;
 			let code = match error.class_name.as_str() {
 				"NotFoundException" | "ForbiddenException" => BudgetUnavailable,
@@ -171,7 +171,7 @@ impl Authority {
 		Ok(owned)
 	}
 
-	/// Asks Serverpod for one short-lived private download capability for a
+	/// Asks the application API for one short-lived private download capability for a
 	/// kept inbox receipt, scoped by the caller's token to the entity.
 	pub(super) async fn kept_scan_url(
 		&self,
@@ -202,7 +202,7 @@ impl Authority {
 			.await
 			.ok_or(ServiceUnavailable)?;
 		if status != StatusCode::OK {
-			let error: ServerpodError =
+			let error: ApiError =
 				serde_json::from_slice(&body).map_err(|_| ServiceUnavailable)?;
 			return Err(match error.class_name.as_str() {
 				"AuthenticationRequiredException" => AuthenticationRequired,
@@ -217,7 +217,7 @@ impl Authority {
 
 	/// Fetches the kept scan from the capability. The capability query is the
 	/// only credential: no bearer is forwarded to the storage route, and the
-	/// origin is the configured Serverpod origin regardless of the URL text.
+	/// origin is the configured API origin regardless of the URL text.
 	pub(super) async fn kept_scan(&self, url: &Url) -> Result<Vec<u8>, ProblemCode> {
 		use ProblemCode::*;
 
@@ -281,7 +281,7 @@ impl Authority {
 }
 
 #[derive(Deserialize)]
-struct ServerpodError {
+struct ApiError {
 	#[serde(rename = "__className__", alias = "className")]
 	class_name: String,
 }

@@ -188,7 +188,7 @@ impl Meter for HttpMeter {
 					State::Settled,
 				)
 			}
-			// Keep the lease on Dart. Reconciliation uses the original attempt ID.
+			// Keep the lease on the metering service. Reconciliation uses the original attempt ID.
 			Settlement::UnreportedUsage => return Ok(()),
 		};
 		match self.request(attempt, operation).await?.state {

@@ -1,11 +1,11 @@
 //! Views: interfaces an AI app writes for the person, shown inside the chat
 //! and on OpenBudget.
 //!
-//! Dart's `show_view` and `forecast_what_if` return a `view` object, a
+//! `show_view` and `forecast_what_if` return a `view` object, a
 //! document in the agent views language and the data it reads. This server
 //! renders it with LeptosKit's agent UI into the MCP Apps widget, so Claude,
 //! ChatGPT, Gemini and Grok show charts and what-ifs in the conversation,
-//! and the person can move sliders without asking the model again. Dart
+//! and the person can move sliders without asking the model again. The gateway
 //! also saves every view, which the app shows at `/views/<id>` through
 //! [`super::pages`].
 
@@ -127,7 +127,7 @@ pub(super) fn guide_resource() -> DynamicResource {
 	resource
 }
 
-/// Renders the `view` in a Dart result into the widget, keeping Dart's
+/// Renders the `view` in a tool result into the widget, keeping The gateway's
 /// text and structured content for the model. A result without a view, or
 /// an error, passes through unchanged.
 pub(super) fn with_view(widget: &AgentUiViews, result: CallToolResult) -> CallToolResult {

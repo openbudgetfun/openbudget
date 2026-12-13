@@ -1,4 +1,4 @@
-//! A stub Serverpod for screen tests: each request waits for the test to
+//! A stub API for screen tests: each request waits for the test to
 //! answer it, so a test sees exactly what a screen sends and when.
 
 use std::time::Duration;
@@ -8,9 +8,9 @@ use leptoskit::remember::ScreenState;
 use leptoskit_testing::Finder;
 use leptoskit_testing::Queries;
 use leptoskit_testing::WidgetTester;
-use openbudget_serverpod_client::AuthSuccess;
-use openbudget_serverpod_client::Client;
-use openbudget_serverpod_client::Environment;
+use openbudget_api_client::AuthSuccess;
+use openbudget_api_client::Client;
+use openbudget_api_client::Environment;
 use leptoskit::reactive::Owner;
 use serde_json::Value;
 use serde_json::json;

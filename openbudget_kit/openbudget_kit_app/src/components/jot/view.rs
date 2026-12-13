@@ -20,7 +20,7 @@ use leptoskit_skribble::skribble_core::InkShape;
 use openbudget_intake::sentence::Name;
 use openbudget_messages::En;
 use openbudget_messages::Messages;
-use openbudget_serverpod_client::Account;
+use openbudget_api_client::Account;
 use leptoskit::reactive::UpdateUntracked;
 
 use super::Jot;

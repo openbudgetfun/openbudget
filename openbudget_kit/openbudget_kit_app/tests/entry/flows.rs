@@ -13,8 +13,8 @@ use leptoskit_router::Routable;
 use leptoskit_testing::Finder;
 use leptoskit_testing::Queries;
 use leptoskit_testing::WidgetTester;
-use openbudget_serverpod_client::Client;
-use openbudget_serverpod_client::Environment;
+use openbudget_api_client::Client;
+use openbudget_api_client::Environment;
 use leptoskit::reactive::Owner;
 use serde_json::Value;
 use serde_json::json;
@@ -1357,7 +1357,7 @@ async fn mixed_budgets_keep_their_names_and_record_exact_yen_spending() {
 			),
 			ok("entity/get", json!({"entityId":"company"}), company),
 			ok(
-				"serverpod_auth_core.status/signOutDevice",
+				"session/signOutDevice",
 				json!({}),
 				json!(null),
 			),

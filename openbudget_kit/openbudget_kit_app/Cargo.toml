@@ -12,7 +12,7 @@ default = []
 web = [
   "leptoskit/web",
   "leptoskit_router/web",
-  "openbudget-serverpod-client/browser",
+  "openbudget-api-client/browser",
   "openbudget-reader-client/browser",
   "dep:wasm-bindgen",
   "dep:wasm-bindgen-futures",
@@ -22,7 +22,7 @@ web = [
 native = [
   "leptoskit/guest",
   "leptoskit/query",
-  "openbudget-serverpod-client/leptoskit-guest",
+  "openbudget-api-client/leptoskit-guest",
   "openbudget-reader-client/leptoskit-guest",
   "dep:jiff",
   "dep:leptoskit_plugin_linking",
@@ -61,7 +61,7 @@ openbudget-intake = { path = "../crates/intake" }
 openbudget-money = { path = "../crates/money" }
 openbudget-reader-client = { path = "../crates/reader-client", default-features = false }
 openbudget-scan = { path = "../crates/scan" }
-openbudget-serverpod-client = { path = "../crates/serverpod-client", default-features = false }
+openbudget-api-client = { path = "../crates/api-client", default-features = false }
 openbudget_messages = { path = "../crates/messages" }
 
 leptoskit = { workspace = true }

@@ -12,12 +12,12 @@ use leptoskit::native::NativeEventSlot;
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
 use leptoskit_skribble::ink::tone_class;
-use openbudget_serverpod_client::Account;
-use openbudget_serverpod_client::RecurringReference;
-use openbudget_serverpod_client::TransactionKind;
-use openbudget_serverpod_client::TransactionQuery;
-use openbudget_serverpod_client::TransactionStatus;
-use openbudget_serverpod_client::TransactionView;
+use openbudget_api_client::Account;
+use openbudget_api_client::RecurringReference;
+use openbudget_api_client::TransactionKind;
+use openbudget_api_client::TransactionQuery;
+use openbudget_api_client::TransactionStatus;
+use openbudget_api_client::TransactionView;
 
 use super::Balances;
 use super::Context;

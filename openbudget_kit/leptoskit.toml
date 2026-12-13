@@ -4,7 +4,7 @@ schema_version = 0
 
 [app]
 name = "openbudget_kit"
-icon = "../brand/mark.svg"
+icon = "brand/mark.svg"
 version = "0.1.0"
 default_platform = "web"
 platforms = [
@@ -136,35 +136,6 @@ children_last = "warn"
 image_label = "warn"
 color_literal = "allow"
 
-[frontends.product]
-package = "openbudget_kit_app"
-server_package = "openbudget_kit"
-render = "ssr"
-
-[targets.web]
-frontend = "product"
-platform = "web"
-
-[targets.ios]
-frontend = "product"
-platform = "ios"
-
-[targets.android]
-frontend = "product"
-platform = "android"
-
-[targets.macos]
-frontend = "product"
-platform = "macos"
-
-[targets.windows]
-frontend = "product"
-platform = "windows"
-
-[targets.linux]
-frontend = "product"
-platform = "linux"
-
 [extension]
 name = "OpenBudget"
 description = "Check your OpenBudget envelope balances."
@@ -174,6 +145,23 @@ host_permissions = ["https://api.openbudget.app/*", "https://api-staging.openbud
 [extension.popup]
 route = "/"
 
-[targets.extension]
-frontend = "product"
-platform = "extension"
+[db]
+dialect = "postgres"
+features = ["server"]
+migrations = "migrations"
+url_env = "DATABASE_URL"
+
+[auth]
+app_name = "OpenBudget"
+
+[auth.passwords]
+enabled = true
+
+confirm_new_devices = false
+
+[auth.mail]
+smtp_url_env = "OPENBUDGET_SMTP_URL"
+from = "accounts@openbudget.app"
+
+[cloud.database]
+size = "shared"

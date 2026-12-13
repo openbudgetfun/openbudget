@@ -15,14 +15,14 @@ use leptoskit_router::Route;
 use leptoskit_skribble::ink::tone_class;
 use openbudget_messages::En;
 use openbudget_messages::Messages;
-use openbudget_serverpod_client::DATA_IMPORT_MAX_FILES;
-use openbudget_serverpod_client::DATA_IMPORT_PART_BYTES;
-use openbudget_serverpod_client::DataImport;
-use openbudget_serverpod_client::DataImportProgress;
-use openbudget_serverpod_client::DataImportSource;
-use openbudget_serverpod_client::DataImportStatus;
-use openbudget_serverpod_client::DataImportSummary;
-use openbudget_serverpod_client::YnabPlanChoice;
+use openbudget_api_client::DATA_IMPORT_MAX_FILES;
+use openbudget_api_client::DATA_IMPORT_PART_BYTES;
+use openbudget_api_client::DataImport;
+use openbudget_api_client::DataImportProgress;
+use openbudget_api_client::DataImportSource;
+use openbudget_api_client::DataImportStatus;
+use openbudget_api_client::DataImportSummary;
+use openbudget_api_client::YnabPlanChoice;
 
 use super::index::More;
 use crate::components::calm;
@@ -601,7 +601,7 @@ impl Screen {
 /// server can explain come back as data instead.
 fn failure(error: SessionError) -> String {
 	match error {
-		SessionError::Request(openbudget_serverpod_client::Error::Server {
+		SessionError::Request(openbudget_api_client::Error::Server {
 			status: 400..=499,
 			..
 		}) => En.data_import_refused().to_owned(),

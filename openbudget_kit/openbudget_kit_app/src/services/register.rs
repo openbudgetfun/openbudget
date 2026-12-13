@@ -1,7 +1,7 @@
 //! Shared write boundary for quick spending and the full register.
-use openbudget_serverpod_client::Account;
-use openbudget_serverpod_client::TransactionInput;
-use openbudget_serverpod_client::TransactionView;
+use openbudget_api_client::Account;
+use openbudget_api_client::TransactionInput;
+use openbudget_api_client::TransactionView;
 
 use super::session::Session;
 use super::session::SessionError;

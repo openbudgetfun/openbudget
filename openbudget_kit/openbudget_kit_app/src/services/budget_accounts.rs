@@ -1,7 +1,7 @@
 //! The account list shared by the budget sidebar and Accounts screen.
 
 use leptoskit::prelude::*;
-use openbudget_serverpod_client::Account;
+use openbudget_api_client::Account;
 
 use crate::routes::Login;
 use crate::routes::Navigation;

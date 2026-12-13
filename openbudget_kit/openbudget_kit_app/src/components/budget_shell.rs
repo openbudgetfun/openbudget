@@ -24,9 +24,9 @@ use openbudget_messages::En;
 use openbudget_messages::Messages;
 use openbudget_money::format_minor_for_code;
 use openbudget_money::format_minor_total_for_code;
-use openbudget_serverpod_client::Account;
-use openbudget_serverpod_client::Entity;
-use openbudget_serverpod_client::EntityKind;
+use openbudget_api_client::Account;
+use openbudget_api_client::Entity;
+use openbudget_api_client::EntityKind;
 
 use crate::components::budget_navigation::books_available;
 use crate::components::budget_navigation::on_sign_out;

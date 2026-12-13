@@ -14,7 +14,7 @@ fn required_str<'a>(currency: &'a Value, key: &str) -> &'a str {
 
 fn main() {
 	let source = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").expect("manifest directory"))
-		.join("../../../openbudget_core/data/iso4217.json");
+		.join("iso4217.json");
 	println!("cargo:rerun-if-changed={}", source.display());
 	let json: Value = serde_json::from_slice(&fs::read(source).expect("read currency data"))
 		.expect("parse currency data");
@@ -46,7 +46,7 @@ fn main() {
 	}
 	entries.sort_unstable_by_key(|(code, ..)| *code);
 	let mut output = String::from(
-		"/// Supported currencies sorted by ASCII uppercase code. Data comes\n/// from `openbudget_core/data/iso4217.json` and includes BTC.\npub static CURRENCIES: &[Currency] = &[\n",
+		"/// Supported currencies sorted by ASCII uppercase code. Data comes\n/// from `iso4217.json` and includes BTC.\npub static CURRENCIES: &[Currency] = &[\n",
 	);
 	for (code, name, symbol, decimals) in entries {
 		output.push_str(&format!(

@@ -9,14 +9,14 @@ use leptoskit::native::KeyPress;
 use leptoskit::native::NativeEventSlot;
 use leptoskit::prelude::*;
 use leptoskit_skribble::ink::tone_class;
-use openbudget_serverpod_client::Account;
-use openbudget_serverpod_client::BudgetMonth;
-use openbudget_serverpod_client::FxQuoteView;
-use openbudget_serverpod_client::Transaction;
-use openbudget_serverpod_client::TransactionInput;
-use openbudget_serverpod_client::TransactionLineInput;
-use openbudget_serverpod_client::TransactionStatus;
-use openbudget_serverpod_client::TransactionView;
+use openbudget_api_client::Account;
+use openbudget_api_client::BudgetMonth;
+use openbudget_api_client::FxQuoteView;
+use openbudget_api_client::Transaction;
+use openbudget_api_client::TransactionInput;
+use openbudget_api_client::TransactionLineInput;
+use openbudget_api_client::TransactionStatus;
+use openbudget_api_client::TransactionView;
 
 use super::changes::Change;
 use super::changes::Mutation;
@@ -278,7 +278,7 @@ impl Entry {
 		};
 		tasks::spawn(async move {
 			let entity = ledger.ctx.route.entity_id.clone();
-			let mut query = openbudget_serverpod_client::TransactionQuery::new(&entity);
+			let mut query = openbudget_api_client::TransactionQuery::new(&entity);
 			query.payee_id = Some(id.clone());
 			query.account_id.clone_from(&chosen_account);
 			query.limit = 10;

@@ -9,7 +9,7 @@
 
 use std::sync::Arc;
 
-use openbudget_serverpod_client::receipt::MAX_RECEIPT_BYTES;
+use openbudget_api_client::receipt::MAX_RECEIPT_BYTES;
 
 use super::SelectedFile;
 use crate::services::intake::StagedFile;

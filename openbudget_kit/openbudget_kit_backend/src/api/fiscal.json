@@ -1,0 +1,2631 @@
+{
+  "AD": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "AE": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "AF": {
+    "companyYearEndDefault": {
+      "day": 20,
+      "month": 3
+    },
+    "individualTaxYear": {
+      "calendar": "persian",
+      "startDay": 21,
+      "startMonth": 3
+    }
+  },
+  "AG": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "AI": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "AL": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "AM": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "AO": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "AQ": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "AR": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "AS": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "AT": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "AU": {
+    "companyYearEndDefault": {
+      "day": 30,
+      "month": 6
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 7
+    }
+  },
+  "AW": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "AX": {},
+  "AZ": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "BA": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "BB": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "BD": {
+    "companyYearEndDefault": {
+      "day": 30,
+      "month": 6
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 7
+    }
+  },
+  "BE": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "BF": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "BG": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "BH": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "BI": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "BJ": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "BL": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "BM": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "BN": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "BO": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "BQ": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "BR": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "BS": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "BT": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "BV": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "BW": {
+    "companyYearEndDefault": {
+      "day": 30,
+      "month": 6
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 7
+    }
+  },
+  "BY": {},
+  "BZ": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "CA": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "CC": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "CD": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "CF": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "CG": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "CH": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "CI": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "CK": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 3
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 4
+    }
+  },
+  "CL": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "CM": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "CN": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "CO": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "CR": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "CU": {},
+  "CV": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "CW": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "CX": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "CY": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "CZ": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "DE": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "DJ": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "DK": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "DM": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "DO": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "DZ": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "EC": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "EE": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "EG": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "EH": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "ER": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "ES": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "ET": {
+    "companyYearEndDefault": {
+      "day": 7,
+      "month": 7
+    },
+    "individualTaxYear": {
+      "calendar": "ethiopic",
+      "startDay": 8,
+      "startMonth": 7
+    }
+  },
+  "FI": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "FJ": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "FK": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "FM": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "FO": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "FR": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "GA": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "GB": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 3
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 6,
+      "startMonth": 4
+    }
+  },
+  "GD": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "GE": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "GF": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "GG": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "GH": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "GI": {
+    "companyYearEndDefault": {
+      "day": 30,
+      "month": 6
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 7
+    }
+  },
+  "GL": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "GM": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "GN": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "GP": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "GQ": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "GR": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "GS": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "GT": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "GU": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "GW": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "GY": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "HK": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "HM": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "HN": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "HR": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "HT": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "HU": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "ID": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "IE": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "IL": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "IM": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 6,
+      "startMonth": 4
+    }
+  },
+  "IN": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 3
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 4
+    }
+  },
+  "IO": {},
+  "IQ": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "IR": {},
+  "IS": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "IT": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "JE": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "JM": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "JO": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "JP": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 3
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "KE": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "KG": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "KH": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "KI": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "KM": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "KN": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "KP": {},
+  "KR": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "KW": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "KY": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "KZ": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "LA": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "LB": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "LC": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "LI": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "LK": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "LR": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "LS": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 3
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 4
+    }
+  },
+  "LT": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "LU": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "LV": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "LY": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "MA": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "MC": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "MD": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "ME": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "MF": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "MG": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "MH": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "MK": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "ML": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "MM": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 3
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 4
+    }
+  },
+  "MN": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "MO": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "MP": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "MQ": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "MR": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "MS": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "MT": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "MU": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "MV": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "MW": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 3
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 4
+    }
+  },
+  "MX": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "MY": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "MZ": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "NA": {
+    "companyYearEndDefault": {
+      "day": 28,
+      "month": 2
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 3
+    }
+  },
+  "NC": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "NE": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "NF": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "NG": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "NI": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "NL": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "NO": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "NP": {
+    "companyYearEndDefault": {
+      "day": 16,
+      "month": 7
+    },
+    "individualTaxYear": {
+      "calendar": "bikram-sambat",
+      "startDay": 17,
+      "startMonth": 7
+    }
+  },
+  "NR": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "NU": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 3
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 4
+    }
+  },
+  "NZ": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 3
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 4
+    }
+  },
+  "OM": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "PA": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "PE": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "PF": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "PG": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "PH": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "PK": {
+    "companyYearEndDefault": {
+      "day": 30,
+      "month": 6
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 7
+    }
+  },
+  "PL": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "PM": {},
+  "PN": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "PR": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "PS": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "PT": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "PW": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "PY": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "QA": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "RE": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "RO": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "RS": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "RU": {},
+  "RW": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "SA": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "islamic",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "SB": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "SC": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "SD": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "SE": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "SG": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "SH": {},
+  "SI": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "SJ": {},
+  "SK": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "SL": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "SM": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "SN": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "SO": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "SR": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "SS": {},
+  "ST": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "SV": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "SX": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "SY": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "SZ": {
+    "companyYearEndDefault": {
+      "day": 30,
+      "month": 6
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 7
+    }
+  },
+  "TC": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "TD": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "TF": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "TG": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "TH": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "TJ": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "TK": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 3
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 4
+    }
+  },
+  "TL": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "TM": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "TN": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "TO": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "TR": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "TT": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "TV": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "TW": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "TZ": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "UA": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "UG": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "UM": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "US": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "UY": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "UZ": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "VA": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "VC": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "VE": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "VG": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "VI": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "VN": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "VU": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "WF": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "WS": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "YE": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "YT": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  },
+  "ZA": {
+    "companyYearEndDefault": {
+      "day": 28,
+      "month": 2
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 3
+    }
+  },
+  "ZM": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 3
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 4
+    }
+  },
+  "ZW": {
+    "companyYearEndDefault": {
+      "day": 31,
+      "month": 12
+    },
+    "individualTaxYear": {
+      "calendar": "gregorian",
+      "startDay": 1,
+      "startMonth": 1
+    }
+  }
+}

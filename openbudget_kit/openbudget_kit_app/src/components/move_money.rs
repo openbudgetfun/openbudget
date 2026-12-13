@@ -8,8 +8,8 @@ use leptoskit::prelude::*;
 use leptoskit_skribble::ink::tone_class;
 use openbudget_money::currency_decimals_for_code;
 use openbudget_money::parse_minor_units;
-use openbudget_serverpod_client::BudgetMonth;
-use openbudget_serverpod_client::EnvelopeMonth;
+use openbudget_api_client::BudgetMonth;
+use openbudget_api_client::EnvelopeMonth;
 
 use crate::components::amount_pad;
 use crate::components::amount_pad::AmountPad;

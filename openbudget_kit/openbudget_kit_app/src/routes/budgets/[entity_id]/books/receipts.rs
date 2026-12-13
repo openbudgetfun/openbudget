@@ -10,8 +10,8 @@ use leptoskit::native::Role;
 use leptoskit::prelude::*;
 use leptoskit_router::Route;
 use leptoskit_skribble::ink::tone_class;
-use openbudget_serverpod_client::ledger::Journal;
-use openbudget_serverpod_client::receipt::ReceiptSummary;
+use openbudget_api_client::ledger::Journal;
+use openbudget_api_client::receipt::ReceiptSummary;
 use leptoskit::reactive::ArcRwSignal;
 
 use crate::components::books_chrome;

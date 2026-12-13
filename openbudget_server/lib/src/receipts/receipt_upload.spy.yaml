@@ -1,4 +1,0 @@
-class: ReceiptUpload
-fields:
-  receiptId: UuidValue
-  uploadDescription: String

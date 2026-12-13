@@ -12,3 +12,5 @@
 !/android/gradlew.bat
 
 /android/app/.cxx
+
+/dist-final/

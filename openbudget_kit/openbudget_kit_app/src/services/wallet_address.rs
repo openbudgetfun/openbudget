@@ -10,7 +10,7 @@
 //! is never an address. The rules follow the server's `WalletAddressParser`
 //! (`openbudget_core`), which checks again before any read.
 
-use openbudget_serverpod_client::WalletNetwork;
+use openbudget_api_client::WalletNetwork;
 use sha2::Digest;
 
 /// The chain families the app recognises.

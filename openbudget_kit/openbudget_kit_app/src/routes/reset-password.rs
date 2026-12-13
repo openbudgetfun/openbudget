@@ -5,8 +5,8 @@
 //! screen cannot be used to find out who has one.
 use leptoskit::prelude::*;
 use leptoskit_router::Route;
-use openbudget_serverpod_client::PasswordResetReason;
-use openbudget_serverpod_client::ServerException;
+use openbudget_api_client::PasswordResetReason;
+use openbudget_api_client::ServerException;
 
 use crate::components::entry_form::EmailCodeConfig;
 use crate::components::entry_form::EmailCodeFlow;

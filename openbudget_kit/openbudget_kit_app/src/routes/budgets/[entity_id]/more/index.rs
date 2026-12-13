@@ -15,10 +15,10 @@ use leptoskit_router::Route;
 use leptoskit_skribble::ink::tone_class;
 use openbudget_messages::En;
 use openbudget_messages::Messages;
-use openbudget_serverpod_client::Client;
-use openbudget_serverpod_client::Entity;
-use openbudget_serverpod_client::Error;
-use openbudget_serverpod_client::ServerException;
+use openbudget_api_client::Client;
+use openbudget_api_client::Entity;
+use openbudget_api_client::Error;
+use openbudget_api_client::ServerException;
 use serde_json::json;
 
 use crate::components::account_register::REGISTER_SHORTCUTS;

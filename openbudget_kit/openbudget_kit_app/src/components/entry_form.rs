@@ -14,9 +14,9 @@ use leptoskit::native::Keyboard;
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
 use leptoskit_skribble::ink::tone_class;
-use openbudget_serverpod_client::AuthSuccess;
-use openbudget_serverpod_client::Error;
-use openbudget_serverpod_client::ServerException;
+use openbudget_api_client::AuthSuccess;
+use openbudget_api_client::Error;
+use openbudget_api_client::ServerException;
 
 use crate::components::calm;
 use crate::components::calm_forms;

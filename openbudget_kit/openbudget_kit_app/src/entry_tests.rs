@@ -339,7 +339,7 @@ async fn a_refused_password_says_to_try_a_longer_one() {
 
 fn reset_refused(reason: &str) -> Value {
 	json!({
-		"className": "serverpod_auth_idp.EmailAccountPasswordResetException",
+		"className": "EmailAccountPasswordResetException",
 		"data": {"reason": reason}
 	})
 }
@@ -487,7 +487,7 @@ async fn expired_on_settings(api: &mut Fixture) -> (WidgetTester, crate::routes:
 	api.wanted("entity/update").await.fail(401, json!({}));
 	api.wanted("entity/get").await.fail(401, json!({}));
 	api.expect(
-		"jwtRefresh/refreshAccessToken",
+		"session/refreshAccessToken",
 		None,
 		json!({"refreshToken": "refresh-token"}),
 	)

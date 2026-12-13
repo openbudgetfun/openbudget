@@ -12,9 +12,9 @@
 //! (`public/private-ai/`, served at `/private-ai/`), loaded only when privacy
 //! mode is used.
 
-use openbudget_serverpod_client::Error;
-use openbudget_serverpod_client::PrivateAiStatus;
-use openbudget_serverpod_client::PrivateGuide;
+use openbudget_api_client::Error;
+use openbudget_api_client::PrivateAiStatus;
+use openbudget_api_client::PrivateGuide;
 use serde_json::Value;
 use serde_json::json;
 

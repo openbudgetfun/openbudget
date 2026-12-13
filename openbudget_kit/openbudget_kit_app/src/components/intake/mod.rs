@@ -25,7 +25,7 @@ use leptoskit_skribble::skribble_core::Ink;
 use leptoskit_skribble::skribble_core::InkShape;
 use openbudget_messages::En;
 use openbudget_messages::Messages;
-use openbudget_serverpod_client::Entity;
+use openbudget_api_client::Entity;
 use leptoskit::reactive::ArcRwSignal;
 use leptoskit::reactive::UpdateUntracked;
 

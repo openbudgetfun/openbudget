@@ -17,14 +17,14 @@ use leptoskit::prelude::*;
 use leptoskit::reactive::batch;
 use leptoskit_router::Route;
 use leptoskit_skribble::ink::tone_class;
-use openbudget_serverpod_client::AgentConversation;
-use openbudget_serverpod_client::AgentMessage;
-use openbudget_serverpod_client::AgentProposalPayload;
-use openbudget_serverpod_client::AgentProposalStatus;
-use openbudget_serverpod_client::BudgetMonth;
-use openbudget_serverpod_client::Error;
-use openbudget_serverpod_client::PrivateAiStatus;
-use openbudget_serverpod_client::PrivateGuide;
+use openbudget_api_client::AgentConversation;
+use openbudget_api_client::AgentMessage;
+use openbudget_api_client::AgentProposalPayload;
+use openbudget_api_client::AgentProposalStatus;
+use openbudget_api_client::BudgetMonth;
+use openbudget_api_client::Error;
+use openbudget_api_client::PrivateAiStatus;
+use openbudget_api_client::PrivateGuide;
 use serde_json::Value;
 
 use crate::components::assistant_view;
@@ -986,7 +986,7 @@ fn store_proposals(page: &Guide, listed: ParsedProposals, months: BTreeMap<i32, 
 /// What a suggested move does to the two categories it touches, read from
 /// the month the server sent. `None` when either is missing.
 fn move_rows(
-	change: &openbudget_serverpod_client::ProposalMoveMoney,
+	change: &openbudget_api_client::ProposalMoveMoney,
 	month: Option<&BudgetMonth>,
 ) -> Option<[(String, i64, i64); 2]> {
 	let month = month?;

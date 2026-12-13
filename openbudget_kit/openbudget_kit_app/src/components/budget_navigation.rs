@@ -2,8 +2,8 @@
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
 use leptoskit_skribble::ButtonVariant;
-use openbudget_serverpod_client::Entity;
-use openbudget_serverpod_client::EntityKind;
+use openbudget_api_client::Entity;
+use openbudget_api_client::EntityKind;
 
 use crate::components::calm;
 use crate::components::ledger_icons::Icon;

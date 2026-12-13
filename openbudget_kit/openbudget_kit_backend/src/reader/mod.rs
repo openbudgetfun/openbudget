@@ -80,8 +80,8 @@ use tokio::time::timeout_at;
 use uuid::Uuid;
 
 const OPENCODE_KEY: &str = "opencodeZenApiKey";
-const SERVERPOD_ORIGIN: &str = "OPENBUDGET_API_URL";
-const DEFAULT_SERVERPOD_ORIGIN: &str = "https://api.openbudget.app";
+const API_ORIGIN: &str = "OPENBUDGET_API_URL";
+const DEFAULT_API_ORIGIN: &str = "https://api.openbudget.app";
 const JOB_TTL: Duration = Duration::from_secs(10 * 60);
 const JOB_DEADLINE: Duration = Duration::from_secs(8 * 60);
 const METER_TIMEOUT: Duration = Duration::from_secs(5);
@@ -181,13 +181,13 @@ impl Reader {
 		};
 		let key = checked_zen_key(&key)?;
 
-		let origin = match std::env::var(SERVERPOD_ORIGIN) {
+		let origin = match std::env::var(API_ORIGIN) {
 			Ok(origin) => origin,
-			Err(std::env::VarError::NotPresent) => DEFAULT_SERVERPOD_ORIGIN.into(),
-			Err(_) => return Err(StartupError::InvalidConfiguration(SERVERPOD_ORIGIN)),
+			Err(std::env::VarError::NotPresent) => DEFAULT_API_ORIGIN.into(),
+			Err(_) => return Err(StartupError::InvalidConfiguration(API_ORIGIN)),
 		};
 		let auth = Authority::new(http(AUTH_TIMEOUT)?, &origin)
-			.ok_or(StartupError::InvalidConfiguration(SERVERPOD_ORIGIN))?;
+			.ok_or(StartupError::InvalidConfiguration(API_ORIGIN))?;
 		let zen = Zen::new(http(COMPLETION_TIMEOUT)?, key.to_owned());
 		let executable = std::env::current_exe().map_err(|_| StartupError::DocumentWorker)?;
 		let meter: Arc<dyn Meter> = match HttpMeter::from_env() {
@@ -613,7 +613,7 @@ impl Service {
 		context: Context,
 		deadline: Instant,
 	) -> Result<openbudget_intake::Intake, ProblemCode> {
-		// Binary workers only run after Dart grants the first attempt. Keep that
+		// Binary workers only run after the metering service grants the first attempt. Keep that
 		// exact lease for inference so preparing an upload never spends twice.
 		let mut first = if matches!(
 			&source,

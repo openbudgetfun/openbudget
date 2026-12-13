@@ -11,11 +11,11 @@
 
 use leptoskit::prelude::*;
 use leptoskit_skribble::ink::tone_class;
-use openbudget_serverpod_client::ConnectWallet;
-use openbudget_serverpod_client::Error;
-use openbudget_serverpod_client::ServerException;
-use openbudget_serverpod_client::Wallet;
-use openbudget_serverpod_client::WalletPreview;
+use openbudget_api_client::ConnectWallet;
+use openbudget_api_client::Error;
+use openbudget_api_client::ServerException;
+use openbudget_api_client::Wallet;
+use openbudget_api_client::WalletPreview;
 
 use super::Act;
 use super::Door;
@@ -774,8 +774,8 @@ pub(super) fn address_preview(address: &Address) -> Element {
 
 #[cfg(test)]
 mod tests {
-	use openbudget_serverpod_client::WalletNetwork;
-	use openbudget_serverpod_client::WalletPreviewNetwork;
+	use openbudget_api_client::WalletNetwork;
+	use openbudget_api_client::WalletPreviewNetwork;
 
 	use super::*;
 	use crate::components::intake::Destination;

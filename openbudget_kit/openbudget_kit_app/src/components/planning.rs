@@ -14,9 +14,9 @@ use leptoskit::prelude::*;
 use openbudget_money::currency_decimals_for_code;
 use openbudget_money::format_minor_for_code;
 use openbudget_money::parse_minor_units;
-use openbudget_serverpod_client::Client;
-use openbudget_serverpod_client::Error;
-use openbudget_serverpod_client::SourceView;
+use openbudget_api_client::Client;
+use openbudget_api_client::Error;
+use openbudget_api_client::SourceView;
 
 use crate::components::calm;
 use crate::components::calm::Rule;

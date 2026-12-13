@@ -2,13 +2,13 @@
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
 use leptoskit_router::Route;
-use openbudget_serverpod_client::Account;
-use openbudget_serverpod_client::Error;
-use openbudget_serverpod_client::ServerException;
-use openbudget_serverpod_client::TransactionView;
-use openbudget_serverpod_client::ledger::BankJournalSelection;
-use openbudget_serverpod_client::ledger::Journal;
-use openbudget_serverpod_client::ledger::LedgerAccount;
+use openbudget_api_client::Account;
+use openbudget_api_client::Error;
+use openbudget_api_client::ServerException;
+use openbudget_api_client::TransactionView;
+use openbudget_api_client::ledger::BankJournalSelection;
+use openbudget_api_client::ledger::Journal;
+use openbudget_api_client::ledger::LedgerAccount;
 
 use crate::components::calm;
 use crate::components::sketch::SketchButton;

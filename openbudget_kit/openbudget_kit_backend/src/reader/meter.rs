@@ -28,7 +28,7 @@ impl Usage {
 			.then_some(self)
 	}
 
-	/// Mirrors Dart AgentPricing for the in-memory test implementation.
+	/// Mirrors the metering service for the in-memory test implementation.
 	#[cfg(test)]
 	fn cost(self) -> u64 {
 		let cached = u64::from(self.cached_tokens.min(self.prompt_tokens));

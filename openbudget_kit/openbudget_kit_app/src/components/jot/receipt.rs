@@ -7,7 +7,7 @@ use leptoskit::prelude::*;
 use openbudget_messages::En;
 use openbudget_messages::Messages;
 use openbudget_reader_client::ReceiptCodes;
-use openbudget_serverpod_client::Error;
+use openbudget_api_client::Error;
 use uuid::Uuid;
 
 use super::act;
@@ -245,7 +245,7 @@ impl Scope {
 	/// crosses the native bridge a second time.
 	fn read_kept(
 		&self,
-		kept: openbudget_serverpod_client::receipt::InboxReceipt,
+		kept: openbudget_api_client::receipt::InboxReceipt,
 		receipt_qr_codes: ReceiptCodes,
 	) {
 		// The media types the receipt inbox keeps: an optimized scan is WebP,

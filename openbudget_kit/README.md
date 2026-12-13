@@ -1,32 +1,38 @@
-# OpenBudget Kit
+# Rust workspace
 
-OpenBudget Kit is the shared LeptosKit app. The Dart Serverpod API remains the system of record for budgets.
+Run commands here with rustup (see rust-toolchain.toml), the **0.5.0** LeptosKit CLI, esbuild 0.28.2 and Binaryen 132 (wasm-opt). The [CI workflow](../.github/workflows/ci.yml) pins the Linux CLI download and checks its digest. The GNU release needs a recent libc. The musl binary works on older Linux distributions.
 
-Use the LeptosKit CLI `0.5.0` from its published release (`v0.5.0`), matching the Cargo dependencies. From this directory:
-
-```sh
-lk targets
-lk build --platform web
-lk dev --platform web
-cargo test -p openbudget_kit_app
-```
-
-CI tests the portable Rust crates with their locked dependencies and checks the
-shared app for both browser and native guest WebAssembly. Platform shell builds
-still require their respective SDKs.
-
-The router regenerates `openbudget_kit_app/src/routes.rs` from `src/routes/`. Add shared screens there. Native builds target iOS, Android, macOS, Windows and Linux; each needs its platform SDK and native preparation. The Android Gradle wrapper JAR is intentionally not committed; follow the verified wrapper setup below before building Android. Debug APKs use `com.openbudget.app.kitdebug` so they can be installed alongside the existing app; release builds retain `com.openbudget.app`.
-
-`services::configured_serverpod_api_url` sets the client's Serverpod origin at compile time. `OPENBUDGET_API_URL` overrides `API_URL`, which overrides `https://api.openbudget.app/`. The web process reads `OPENBUDGET_API_URL` at startup for the reader's Serverpod authorization calls and defaults to production. Set it consistently for staging builds and deployments. Monosecret injects `opencodeZenApiKey` into the web process. [Reader configuration and API](openbudget_kit_backend/README.md)
-
-To prepare the Android wrapper from a clean checkout, use the pinned CLI to create a temporary scaffold and verify its bundled JAR before copying it. The wrapper scripts and distribution checksum are tracked; the JAR remains local:
+Use a disposable loopback PostgreSQL instance with a synthetic role, database creation rights and an empty postgres database. Limit access to your user and destroy the instance after testing. Use a mail catcher bound to loopback with delivery disabled. The following example assumes those services on ports 56493 and 52133.
 
 ```sh
-wrapper_dir=$(mktemp -d)
-lk new "$wrapper_dir/scaffold" --name wrapper
-printf '%s  %s\n' '3b8a25775a69158b5ad2b1d17a80a88dc7b40a352a73eb27d06c612a7ce68e98' "$wrapper_dir/scaffold/android/gradle/wrapper/gradle-wrapper.jar" | shasum -a 256 -c - && \
-  cp "$wrapper_dir/scaffold/android/gradle/wrapper/gradle-wrapper.jar" android/gradle/wrapper/gradle-wrapper.jar
-lk native build android
+export SYNTHETIC_DATABASE_URL='postgres://synthetic@127.0.0.1:56493/postgres?sslmode=disable'
+lk db check
+cargo test --locked -p openbudget_kit
+cargo test --locked -p openbudget_kit_backend -p openbudget_kit_app -p openbudget-api-client -p openbudget-money -p openbudget-intake -p openbudget_messages -p openbudget-reader-client -p openbudget-reader-types -p openbudget-scan -p openbudget_kit_db -p openbudget_kit_shared
+cargo test --locked --test reader_worker -- --ignored
+cargo check --locked -p openbudget_kit_app --features native --target wasm32-unknown-unknown
+lk build --platform web --release
+export OPENBUDGET_TEST_BINARY="$PWD/target/release/openbudget_kit"
+cargo test --locked -p openbudget_kit_backend --test cutover -- --ignored --nocapture
+# From a Python virtual environment with psycopg[binary] 3.x
+python recovery/rehearse.py --port 56493
 ```
 
-The checksum applies to the CLI revision above. On systems without `shasum`, use `sha256sum -c -` in its place.
+Keep the web host tests in their own Cargo invocation. The host enables SSR on the shared app crate. Its default UI suite expects the client renderer.
+
+To open the release locally, start a mail catcher first, then use a new development-only key. Retain that key securely for the lifetime of this disposable database.
+
+```sh
+export DATABASE_URL="$SYNTHETIC_DATABASE_URL"
+export AUTH_ENCRYPTION_KEYS="local:$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"
+export OPENBUDGET_SMTP_URL=smtp://127.0.0.1:52133
+export LEPTOS_SITE_ADDR=127.0.0.1:3138
+export LEPTOS_SITE_ROOT="$PWD/dist"
+export OPENBUDGET_API_URL="http://$LEPTOS_SITE_ADDR"
+export OPENBUDGET_MCP_PUBLIC_URL="$OPENBUDGET_API_URL/mcp"
+"$OPENBUDGET_TEST_BINARY"
+```
+
+Open http://127.0.0.1:3138/register and use an example.com address. Read the verification code locally. Create a budget, sign out, sign in and reopen it. Use synthetic money only. Avoid external integrations. The non-interactive cutover test starts its own isolated mail sink and server.
+
+See the [owner runbook](../docs/cutover.md) before considering any remote environment.

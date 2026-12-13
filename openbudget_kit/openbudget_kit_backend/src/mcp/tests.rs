@@ -1,5 +1,5 @@
 //! `/mcp` end to end through the real router, with a gateway double that
-//! answers the way Dart's `AgentMcpGateway` does.
+//! answers the way the local gateway does.
 
 use std::sync::Arc;
 use std::sync::Mutex;
@@ -122,7 +122,6 @@ impl Gateway for FakeGateway {
 fn settings(allowed_origins: &[&str]) -> McpSettings {
 	McpSettings {
 		public_url: Url::parse("https://app.openbudget.app/mcp").unwrap(),
-		gateway_origin: Url::parse("http://127.0.0.1:8082").unwrap(),
 		api_origin: Url::parse("http://127.0.0.1:8080").unwrap(),
 		allowed_origins: allowed_origins
 			.iter()
@@ -176,9 +175,9 @@ fn names(result: &Value, key: &str) -> Vec<String> {
 }
 
 #[test]
-fn the_catalog_matches_what_dart_serves() {
+fn the_catalog_matches_the_local_handlers() {
 	assert_eq!(CATALOG_DATA.server.name, "openbudget");
-	assert!(CATALOG_DATA.tools.len() >= 45);
+	assert!(CATALOG_DATA.tools.iter().all(|t| crate::api::supports(&t.name)));
 	assert!(
 		CATALOG_DATA
 			.tools
@@ -242,10 +241,10 @@ async fn tokens_are_checked_with_the_gateway() {
 	assert_eq!(status, StatusCode::OK);
 	assert_eq!(headers[header::CACHE_CONTROL], "no-store");
 
-	// A checked token is trusted briefly, so a burst costs one check.
+	// Even consecutive discovery requests must observe revocation.
 	let _ = post(&router, Some(READ), ping, &[]).await;
 	let checks = gateway.calls("caller/get");
-	assert_eq!(checks.iter().filter(|(token, _)| token == READ).count(), 1);
+	assert_eq!(checks.iter().filter(|(token, _)| token == READ).count(), 2);
 }
 
 #[tokio::test]
@@ -370,7 +369,7 @@ async fn tools_are_listed_by_level_and_forwarded_with_the_token() {
 }
 
 #[tokio::test]
-async fn a_tool_above_the_level_gets_a_step_up_without_reaching_dart() {
+async fn a_tool_above_the_level_gets_a_step_up_without_reaching_the_gateway() {
 	let gateway = Arc::new(FakeGateway::default());
 	let router = app(gateway.clone(), &[]);
 

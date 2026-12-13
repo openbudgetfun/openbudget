@@ -7,15 +7,15 @@ use leptoskit::prelude::*;
 use openbudget_money::currency_decimals_for_code;
 use openbudget_money::format_minor_units;
 use openbudget_money::parse_minor_units;
-use openbudget_serverpod_client::BudgetMonth;
-use openbudget_serverpod_client::Category;
-use openbudget_serverpod_client::Client;
-use openbudget_serverpod_client::CreateEnvelope;
-use openbudget_serverpod_client::EnvelopeGoalKind;
-use openbudget_serverpod_client::EnvelopeMonth;
-use openbudget_serverpod_client::Error;
-use openbudget_serverpod_client::TransactionQuery;
-use openbudget_serverpod_client::UpdateEnvelope;
+use openbudget_api_client::BudgetMonth;
+use openbudget_api_client::Category;
+use openbudget_api_client::Client;
+use openbudget_api_client::CreateEnvelope;
+use openbudget_api_client::EnvelopeGoalKind;
+use openbudget_api_client::EnvelopeMonth;
+use openbudget_api_client::Error;
+use openbudget_api_client::TransactionQuery;
+use openbudget_api_client::UpdateEnvelope;
 
 use crate::components::balances::budget_amount;
 use crate::components::calm;
@@ -881,7 +881,7 @@ mod tests {
 				})
 			})
 			.collect();
-		let month: openbudget_serverpod_client::BudgetMonth = serde_json::from_value(serde_json::json!({
+		let month: openbudget_api_client::BudgetMonth = serde_json::from_value(serde_json::json!({
 			"entityId": "id", "month": 202612, "currencyCode": "GBP",
 			"categories": [
 				{"id":"bills","entityId":"id","name":"Bills","sortOrder":0,"isHidden":false,"createdAt":"now","updatedAt":"now"},

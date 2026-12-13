@@ -1,4 +1,4 @@
-//! Typed English messages generated from the Flutter application's canonical ARB.
+//! Typed English messages generated from the original application's canonical ARB.
 
 // Message signatures follow the ARB, including messages with many placeholders.
 #[allow(clippy::too_many_arguments)]

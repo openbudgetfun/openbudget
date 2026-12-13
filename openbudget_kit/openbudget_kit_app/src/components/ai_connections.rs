@@ -6,8 +6,8 @@
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
 use leptoskit_skribble::ink::tone_class;
-use openbudget_serverpod_client::AgentAccessLevel;
-use openbudget_serverpod_client::AgentConnection;
+use openbudget_api_client::AgentAccessLevel;
+use openbudget_api_client::AgentConnection;
 
 use crate::components::calm::Rule;
 use crate::components::calm::Unavailable;

@@ -55,7 +55,11 @@ impl SiteConfig {
 	fn from_env() -> Result<Self, std::net::AddrParseError> {
 		let defaults = Self::default();
 		Ok(Self {
-			site_root: env_or("LEPTOSKIT_SITE_ROOT", "LEPTOS_SITE_ROOT", &defaults.site_root),
+			site_root: env_or(
+				"LEPTOSKIT_SITE_ROOT",
+				"LEPTOS_SITE_ROOT",
+				&defaults.site_root,
+			),
 			site_pkg_dir: env_or(
 				"LEPTOSKIT_SITE_PKG_DIR",
 				"LEPTOS_SITE_PKG_DIR",
@@ -101,25 +105,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 #[tokio::main]
 async fn serve() -> Result<(), Box<dyn std::error::Error>> {
-	let reader = Reader::from_env()?;
 	let config = SiteConfig::from_env()?;
 	let address = config.site_addr;
 	// `/readyz` answers 200 once every check passes, so a load balancer only
 	// sends traffic to an instance that can serve it. Add a check with
 	// `readiness.check("name")` for work that has to finish first.
 	let readiness = Readiness::new();
-	// `/mcp` for Claude, ChatGPT, Gemini, Grok and other AI apps. Dart signs
-	// them in and runs the tools; see `openbudget_kit_backend::mcp`.
-	let mcp = openbudget_kit_backend::mcp::Mcp::from_env()?;
-	// Privacy mode's sealed requests reach Serverpod through the app's own
-	// address; see `openbudget_kit_backend::PrivateAiRelay`.
-	let private_ai = openbudget_kit_backend::PrivateAiRelay::from_env()?;
-	let mut backend: Router = reader
-		.router()
-		.merge(mcp.router())
-		.merge(private_ai.router());
-	// Serverpod hands invoice emails to this route; without a shared mail
-	// secret it is not mounted.
+	let mut backend = openbudget_kit_backend::api::router().await?;
+	if std::env::var_os("opencodeZenApiKey").is_some() {
+		backend = backend.merge(Reader::from_env()?.router());
+	}
 	if let Some(mail) = InvoiceMail::from_env()? {
 		backend = backend.merge(mail.router());
 	}
@@ -160,6 +155,28 @@ fn app_router(config: &SiteConfig, readiness: &Readiness, backend: Router) -> Ro
 	// The built files are served with their precompressed brotli and gzip
 	// copies when the browser accepts them.
 	let mut app = backend
+		.route(
+			"/terms",
+			get(async || leptoskit::server::axum::response::Html(include_str!("pages/terms.html"))),
+		)
+		.route(
+			"/support",
+			get(async || {
+				leptoskit::server::axum::response::Html(include_str!("pages/support.html"))
+			}),
+		)
+		.route(
+			"/privacy",
+			get(async || {
+				leptoskit::server::axum::response::Html(include_str!("pages/privacy.html"))
+			}),
+		)
+		.route(
+			"/delete-account",
+			get(async || {
+				leptoskit::server::axum::response::Html(include_str!("pages/delete-account.html"))
+			}),
+		)
 		.nest_service(
 			"/fonts",
 			leptoskit::server::static_files(fonts_dir.as_ref())
@@ -205,9 +222,8 @@ fn app_router(config: &SiteConfig, readiness: &Readiness, backend: Router) -> Ro
 
 /// Compresses the server-rendered pages. Built files already carry their
 /// brotli and gzip copies, and the reader's replies are left as they are.
-fn compress_pages() -> tower_http::compression::CompressionLayer<
-	impl tower_http::compression::Predicate,
-> {
+fn compress_pages()
+-> tower_http::compression::CompressionLayer<impl tower_http::compression::Predicate> {
 	use leptoskit::server::axum::http::header::CONTENT_TYPE;
 	use tower_http::compression::predicate::DefaultPredicate;
 	use tower_http::compression::predicate::Predicate as _;

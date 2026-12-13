@@ -2,10 +2,10 @@
 
 use std::collections::BTreeMap;
 
-/// Largest minor-unit amount accepted by the Dart ledger and exact on the web.
+/// Largest minor-unit amount accepted by the ledger and exact on the web.
 pub const MAX_SAFE_MINOR: i64 = 9_007_199_254_740_991;
 
-/// A currency supported by the Flutter client.
+/// A currency supported by the original client.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Currency {
 	pub code: &'static str,

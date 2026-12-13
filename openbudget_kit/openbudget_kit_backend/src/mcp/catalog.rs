@@ -1,10 +1,4 @@
-//! The tools, prompts and resources Dart serves, as `leptoskit_mcp`
-//! registrations that forward to the gateway.
-//!
-//! `catalog.json` is written by `openbudget_server/tool/generate_integrations.dart`
-//! from the gateway's own lists, and CI fails when it is stale, so what this
-//! server lists is exactly what Dart runs.
-
+//! Kit MCP registrations. The schema and access levels are shared with the executor.
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::LazyLock;
@@ -31,11 +25,11 @@ const CATALOG: &str = include_str!("catalog.json");
 
 /// The parsed catalog. It is checked in and tested, so parsing cannot fail
 /// at run time.
-pub(super) static CATALOG_DATA: LazyLock<Catalog> =
+pub(crate) static CATALOG_DATA: LazyLock<Catalog> =
 	LazyLock::new(|| serde_json::from_str(CATALOG).expect("catalog.json is valid"));
 
 #[derive(Deserialize)]
-pub(super) struct Catalog {
+pub(crate) struct Catalog {
 	pub server: ServerFacts,
 	pub instructions: Instructions,
 	pub tools: Vec<ToolEntry>,
@@ -47,14 +41,14 @@ pub(super) struct Catalog {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct ServerFacts {
+pub(crate) struct ServerFacts {
 	pub name: String,
 	pub title: String,
 	pub version: String,
 }
 
 #[derive(Deserialize)]
-pub(super) struct Instructions {
+pub(crate) struct Instructions {
 	pub shared: String,
 	pub read: String,
 	pub propose: String,
@@ -63,7 +57,7 @@ pub(super) struct Instructions {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct ToolEntry {
+pub(crate) struct ToolEntry {
 	pub name: String,
 	pub title: String,
 	pub description: String,
@@ -75,17 +69,17 @@ pub(super) struct ToolEntry {
 	pub view: bool,
 }
 
-/// A tool's level as Dart names it.
+/// A tool's level as The gateway names it.
 #[derive(Clone, Copy, Deserialize)]
 #[serde(rename_all = "lowercase")]
-pub(super) enum CatalogLevel {
+pub(crate) enum CatalogLevel {
 	Read,
 	Propose,
 	Write,
 }
 
 impl CatalogLevel {
-	pub(super) const fn access(self) -> AccessLevel {
+	pub(crate) const fn access(self) -> AccessLevel {
 		match self {
 			Self::Read => AccessLevel::Read,
 			Self::Propose => AccessLevel::Propose,
@@ -96,7 +90,7 @@ impl CatalogLevel {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct Annotations {
+pub(crate) struct Annotations {
 	pub read_only_hint: bool,
 	pub destructive_hint: bool,
 	pub idempotent_hint: bool,
@@ -104,7 +98,7 @@ pub(super) struct Annotations {
 }
 
 #[derive(Deserialize)]
-pub(super) struct PromptEntry {
+pub(crate) struct PromptEntry {
 	pub name: String,
 	pub title: String,
 	pub description: String,
@@ -112,7 +106,7 @@ pub(super) struct PromptEntry {
 }
 
 #[derive(Deserialize)]
-pub(super) struct PromptArgumentEntry {
+pub(crate) struct PromptArgumentEntry {
 	pub name: String,
 	pub description: String,
 	pub required: bool,
@@ -120,7 +114,7 @@ pub(super) struct PromptArgumentEntry {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct ResourceEntry {
+pub(crate) struct ResourceEntry {
 	pub uri: String,
 	pub name: String,
 	pub title: String,
@@ -130,7 +124,7 @@ pub(super) struct ResourceEntry {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct TemplateEntry {
+pub(crate) struct TemplateEntry {
 	pub uri_template: String,
 	pub name: String,
 	pub title: String,
@@ -160,9 +154,9 @@ fn failure(error: GatewayError) -> McpError {
 	}
 }
 
-/// Every Dart tool, forwarding `tools/call`. Tools that return a view are
+/// Each registered tool, forwarding `tools/call`. Tools that return a view are
 /// linked to `widget`, which shows it.
-pub(super) fn tools(gateway: &Arc<dyn Gateway>, widget: &AgentUiViews) -> Vec<DynamicTool> {
+pub(crate) fn tools(gateway: &Arc<dyn Gateway>, widget: &AgentUiViews) -> Vec<DynamicTool> {
 	CATALOG_DATA
 		.tools
 		.iter()
@@ -230,8 +224,8 @@ pub(super) fn tools(gateway: &Arc<dyn Gateway>, widget: &AgentUiViews) -> Vec<Dy
 		.collect()
 }
 
-/// Every Dart prompt, forwarding `prompts/get`.
-pub(super) fn prompts(gateway: &Arc<dyn Gateway>) -> Vec<DynamicPrompt> {
+/// Each registered prompt, forwarding `prompts/get`.
+pub(crate) fn prompts(gateway: &Arc<dyn Gateway>) -> Vec<DynamicPrompt> {
 	CATALOG_DATA
 		.prompts
 		.iter()
@@ -266,8 +260,8 @@ pub(super) fn prompts(gateway: &Arc<dyn Gateway>) -> Vec<DynamicPrompt> {
 		.collect()
 }
 
-/// Every Dart resource and template, forwarding `resources/read`.
-pub(super) fn resources(gateway: &Arc<dyn Gateway>) -> Vec<DynamicResource> {
+/// Each registered resource and template, forwarding `resources/read`.
+pub(crate) fn resources(gateway: &Arc<dyn Gateway>) -> Vec<DynamicResource> {
 	let fixed = CATALOG_DATA.resources.iter().map(|entry| {
 		(
 			entry.uri.as_str(),

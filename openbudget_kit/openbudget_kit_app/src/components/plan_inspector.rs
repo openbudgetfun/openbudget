@@ -2,10 +2,10 @@
 
 use leptoskit::prelude::*;
 use leptoskit_skribble::ink::tone_class;
-use openbudget_serverpod_client::BudgetMonth;
-use openbudget_serverpod_client::EnvelopeMonth;
-use openbudget_serverpod_client::TransactionQuery;
-use openbudget_serverpod_client::TransactionView;
+use openbudget_api_client::BudgetMonth;
+use openbudget_api_client::EnvelopeMonth;
+use openbudget_api_client::TransactionQuery;
+use openbudget_api_client::TransactionView;
 
 use crate::components::balances::budget_amount;
 use crate::components::calm::Rule;
@@ -409,8 +409,8 @@ pub(crate) fn inspector(
 }
 
 /// The target in words: how much, and by when or how often.
-fn target_words(goal: &openbudget_serverpod_client::EnvelopeGoal, currency: &str) -> String {
-	use openbudget_serverpod_client::EnvelopeGoalKind;
+fn target_words(goal: &openbudget_api_client::EnvelopeGoal, currency: &str) -> String {
+	use openbudget_api_client::EnvelopeGoalKind;
 	let amount = budget_amount(goal.amount_minor, currency);
 	match goal.kind {
 		EnvelopeGoalKind::MonthlyFunding => format!("{amount} every month"),

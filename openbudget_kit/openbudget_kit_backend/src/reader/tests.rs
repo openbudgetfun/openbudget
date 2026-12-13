@@ -142,7 +142,7 @@ fn jwt_subject(headers: &HeaderMap) -> Option<Uuid> {
 	serde_json::from_value(claims["sub"].clone()).ok()
 }
 
-async fn serverpod_entity(headers: HeaderMap, Json(args): Json<Value>) -> Response {
+async fn api_entity(headers: HeaderMap, Json(args): Json<Value>) -> Response {
 	let Some(owner) = jwt_subject(&headers) else {
 		return StatusCode::UNAUTHORIZED.into_response();
 	};
@@ -185,7 +185,7 @@ impl Default for KeptScan {
 			entity: Mutex::new(BUDGET),
 			bytes: Mutex::new(Vec::new()),
 			capability: Mutex::new(
-				"https://upstream.invalid/serverpod_cloud_storage?method=temporaryFile&storage=private&key=synthetic"
+				"https://upstream.invalid/private_files?method=temporaryFile&storage=private&key=synthetic"
 					.into(),
 			),
 			gets: Mutex::new(Vec::new()),
@@ -194,7 +194,7 @@ impl Default for KeptScan {
 	}
 }
 
-async fn serverpod_receipt(
+async fn api_receipt(
 	State(kept): State<Arc<KeptScan>>,
 	headers: HeaderMap,
 	Json(args): Json<Value>,
@@ -292,7 +292,7 @@ async fn bind(router: Router) -> (String, JoinHandle<()>) {
 struct Harness {
 	reader: Reader,
 	router: Router,
-	dart: JoinHandle<()>,
+	api_server: JoinHandle<()>,
 	kept: Arc<KeptScan>,
 }
 
@@ -312,11 +312,11 @@ impl Harness {
 		executable: PathBuf,
 	) -> Self {
 		let kept = Arc::new(KeptScan::default());
-		let (origin, dart) = bind(
+		let (origin, api_server) = bind(
 			Router::new()
-				.route("/entity/get", post(serverpod_entity))
-				.route("/receipt/getInboxDownload", post(serverpod_receipt))
-				.route("/serverpod_cloud_storage", get(storage_download))
+				.route("/entity/get", post(api_entity))
+				.route("/receipt/getInboxDownload", post(api_receipt))
+				.route("/private_files", get(storage_download))
 				.with_state(Arc::clone(&kept)),
 		)
 		.await;
@@ -325,7 +325,7 @@ impl Harness {
 		Self {
 			router: reader.clone().router(),
 			reader,
-			dart,
+			api_server,
 			kept,
 		}
 	}
@@ -392,7 +392,7 @@ impl Harness {
 
 impl Drop for Harness {
 	fn drop(&mut self) {
-		self.dart.abort();
+		self.api_server.abort();
 	}
 }
 
@@ -459,7 +459,7 @@ fn fake_worker(directory: &tempfile::TempDir, jpeg: &[u8]) -> PathBuf {
 }
 
 #[tokio::test]
-async fn every_route_requires_dart_to_validate_the_bearer() {
+async fn every_route_requires_api_server_to_validate_the_bearer() {
 	let fake = Arc::new(Fake::default());
 	let harness = Harness::new(
 		Arc::clone(&fake),
@@ -894,13 +894,13 @@ async fn success_and_failure_do_not_log_input_token_or_provider_details() {
 #[tokio::test]
 async fn upload_admission_limits_peer_and_owner_without_blocking_polls() {
 	let (checked, mut count) = tokio::sync::mpsc::unbounded_channel();
-	let (origin, dart) = bind(Router::new().route(
+	let (origin, api_server) = bind(Router::new().route(
 		"/entity/get",
 		post(move |headers, args| {
 			let checked = checked.clone();
 			async move {
 				checked.send(()).unwrap();
-				serverpod_entity(headers, args).await
+				api_entity(headers, args).await
 			}
 		}),
 	))
@@ -984,7 +984,7 @@ async fn upload_admission_limits_peer_and_owner_without_blocking_polls() {
 		StatusCode::NOT_FOUND
 	);
 	count.recv().await.unwrap();
-	dart.abort();
+	api_server.abort();
 }
 
 #[tokio::test]
@@ -1158,7 +1158,7 @@ async fn a_kept_webp_reference_is_fetched_without_the_bearer_and_read_as_jpeg() 
 	assert!(
 		downloads[0]
 			.0
-			.starts_with("/serverpod_cloud_storage?method=temporaryFile&storage=private")
+			.starts_with("/private_files?method=temporaryFile&storage=private")
 	);
 	drop(downloads);
 	assert_eq!(
@@ -1215,7 +1215,7 @@ async fn a_capability_url_cannot_choose_its_own_origin_or_method() {
 	.await;
 	*harness.kept.bytes.lock().unwrap() = webp_fixture();
 	let receipt = *harness.kept.receipt.lock().unwrap();
-	*harness.kept.capability.lock().unwrap() = "https://evil.invalid/serverpod_cloud_storage?method=upload&storage=private&key=synthetic".into();
+	*harness.kept.capability.lock().unwrap() = "https://evil.invalid/private_files?method=upload&storage=private&key=synthetic".into();
 	let submission = Submission {
 		input: Input::receipt(receipt, ReceiptCodes::default()).unwrap(),
 		context: context(),
@@ -2214,40 +2214,7 @@ async fn model_correction_reserves_and_settles_a_distinct_attempt() {
 	));
 }
 
-#[cfg(feature = "dart-metering-e2e")]
-#[tokio::test]
-async fn real_dart_meter_with_fake_provider() {
-	let owner = Uuid::parse_str(&std::env::var("OPENBUDGET_METER_E2E_USER").unwrap()).unwrap();
-	let meter = Arc::new(HttpMeter::from_env().expect("disposable Dart meter configuration"));
-	let fake = Arc::new(Fake::default());
-	let harness = Harness::new(fake.clone(), meter.clone(), JobLimits::default()).await;
-	let run = || {
-		harness.reader.0.process(
-			Uuid::new_v4(),
-			owner,
-			document(DOCUMENT),
-			None,
-			Instant::now() + JOB_DEADLINE,
-		)
-	};
 
-	run().await.unwrap();
-	println!("first reserve and settle accepted");
-
-	let second = Attempt {
-		owner,
-		id: Uuid::new_v4(),
-	};
-	let lease = meter.reserve(second).await.unwrap();
-	assert!(!lease.expired());
-	meter.settle(second, Settlement::Released).await.unwrap();
-	println!("second reserve and release accepted");
-
-	run().await.unwrap();
-	assert_eq!(run().await, Err(AllowanceExhausted));
-	assert_eq!(fake.requests.lock().unwrap().len(), 2);
-	println!("allowance exhausted; two fake provider calls completed");
-}
 
 #[test]
 fn a_letter_sends_its_front_then_its_back() {

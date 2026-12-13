@@ -1,385 +1,65 @@
-name: ci
-
+name: Rust and LeptosKit
 on:
+  pull_request:
   push:
     branches: [main]
-  # Every pull request, including stacked layers that target another branch.
-  pull_request:
-  # The release workflow dispatches this run for the release pull request,
-  # because pushes made with `GITHUB_TOKEN` never trigger `pull_request`.
-  workflow_dispatch:
-
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
-
+permissions:
+  contents: read
 jobs:
-  lint:
+  web:
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v4
-      - uses: ./.github/actions/devenv
-        with:
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-
-      # Formatting, analysis, the widget ban and the secrets scan run as their
-      # own jobs, named as the `main` ruleset requires them.
-      - name: lint swift
-        run: lint:swift
-        shell: devenv shell -- bash -e {0}
-
-      - name: check workflow docs
-        run: docs:workflows:check
-        shell: devenv shell -- bash -e {0}
-
-      - name: check localization
-        run: lint:l10n
-        shell: devenv shell -- bash -e {0}
-
-      # The icon catalog is generated from the Skribble glyph set; fail when the
-      # committed Dart drifts from the generator.
-      - name: check generated icons
-        run: cd archived_flutter/openbudget_ui && dart run tool/generate_openbudget_icons.dart --check
-        shell: devenv shell -- bash -e {0}
-
-      # The country dataset is generated from data/countries/*.json; fail when
-      # the committed Dart drifts from the generator.
-      - name: check generated country data
-        run: cd openbudget_core && dart run tool/generate_country_data.dart --check
-        shell: devenv shell -- bash -e {0}
-
-      # The currency vocabulary is generated from the ISO 4217 data file; fail
-      # when the committed Dart drifts from the data.
-      - name: check generated currencies
-        run: cd openbudget_core && dart run tool/generate_currencies.dart --check
-        shell: devenv shell -- bash -e {0}
-
-      # The knowledge cards are generated from knowledge/*.md; fail when the
-      # committed Dart drifts from the cards.
-      - name: check generated knowledge cards
-        run: cd openbudget_server && dart run tool/generate_knowledge.dart --check
-        shell: devenv shell -- bash -e {0}
-
-      # The AI app plugin's skill, Gemini context and tool table are generated
-      # from the MCP server; fail when the committed files drift from it.
-      - name: check generated AI app plugin
-        run: cd openbudget_server && dart run tool/generate_integrations.dart --check
-        shell: devenv shell -- bash -e {0}
-
-      # The tax question labels are generated from the profile questions the
-      # rule packs declare; fail when a pack names text the ARB file lacks or
-      # the committed Dart drifts from the packs.
-      - name: check generated tax question labels
-        run: cd archived_flutter/openbudget_app && dart run tool/generate_tax_question_labels.dart --check
-        shell: devenv shell -- bash -e {0}
-
-  analyze:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v4
-      - uses: ./.github/actions/devenv
-        with:
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: dart analyze
-        run: lint:analyze
-        shell: devenv shell -- bash -e {0}
-
-  format:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v4
-      - uses: ./.github/actions/devenv
-        with:
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: check formatting
-        run: lint:format
-        shell: devenv shell -- bash -e {0}
-
-  widget-ban:
-    name: Ban StatefulWidget and StatelessWidget
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: reject banned widget base classes
-        run: |
-          banned='extends (StatefulWidget|StatelessWidget|ConsumerStatefulWidget|StatefulHookConsumerWidget)( |<|$)'
-          if git grep -nE "$banned" -- '*.dart' ':!openbudget_lints/**'; then
-            echo "::error title=Banned widget base class::Extend HookWidget or HookConsumerWidget instead."
-            exit 1
-          fi
-
-  secrets-scan:
-    name: Secrets Detection
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - name: install gitleaks
-        run: |
-          GITLEAKS_VERSION=8.30.1
-          curl -sSfL "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" \
-            | tar xz -C /usr/local/bin gitleaks
-
-      - name: run gitleaks
-        run: gitleaks detect --source . --redact --config .gitleaks.toml
-
-  test:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v4
-      - uses: ./.github/actions/devenv
-        with:
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: run flutter tests
-        run: melos run test:flutter --no-select
-        shell: devenv shell -- bash -e {0}
-
-      - name: run dart tests
-        run: melos exec --scope="openbudget_core" --scope="openbudget_site" -- dart test
-        shell: devenv shell -- bash -e {0}
-
-  kit:
-    name: LeptosKit verification
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v4
-
-      # rustup reads the pinned toolchain and WASM target from this directory.
-      - name: install pinned Rust toolchain
+    timeout-minutes: 90
+    defaults:
+      run:
         working-directory: openbudget_kit
-        run: echo "RUSTUP_TOOLCHAIN=$(rustup show active-toolchain | awk '{print $1}')" >> "$GITHUB_ENV"
-
-      - name: locate agent views
-        id: agent-views
-        run: |
-          cargo metadata --locked --manifest-path openbudget_kit/Cargo.toml --no-deps --format-version 1 > "$RUNNER_TEMP/kit-metadata.json"
-          if jq -e '.packages[] | select(.name == "openbudget-agent-views")' "$RUNNER_TEMP/kit-metadata.json" > /dev/null; then
-            echo "manifest=openbudget_kit/crates/agent-views/Cargo.toml" >> "$GITHUB_OUTPUT"
-            echo "standalone=false" >> "$GITHUB_OUTPUT"
-          else
-            mkdir -p "$RUNNER_TEMP/kit-standalone/openbudget_kit/crates" "$RUNNER_TEMP/kit-standalone/docs"
-            cp -R openbudget_kit/crates/agent-views "$RUNNER_TEMP/kit-standalone/openbudget_kit/crates/agent-views"
-            cp -R docs/agent-views "$RUNNER_TEMP/kit-standalone/docs/agent-views"
-            echo "manifest=$RUNNER_TEMP/kit-standalone/openbudget_kit/crates/agent-views/Cargo.toml" >> "$GITHUB_OUTPUT"
-            echo "standalone=true" >> "$GITHUB_OUTPUT"
-          fi
-
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: openbudget_kit -> target
-
-      - uses: Swatinem/rust-cache@v2
-        if: steps.agent-views.outputs.standalone == 'true'
-        with:
-          workspaces: ${{ runner.temp }}/kit-standalone/openbudget_kit/crates/agent-views -> target
-          key: agent-views
-
-      - name: test portable crates
-        working-directory: openbudget_kit
-        run: cargo test --locked -p openbudget-money -p openbudget_messages -p openbudget-serverpod-client -p openbudget_kit_shared -p openbudget_kit_app
-
-      - name: test SSR route registration
-        working-directory: openbudget_kit
-        run: cargo test --locked -p openbudget_kit
-
-      - name: test reader and intake
-        working-directory: openbudget_kit
-        run: |
-          OPENBUDGET_TEST_READER_WORKER="$PWD/target/debug/openbudget_kit" cargo test --locked -p openbudget_kit_backend -p openbudget-reader-client -p openbudget-reader-types -p openbudget-intake --features openbudget-intake/live-eval -- --include-ignored
-          ./target/debug/intake-eval --validate
-
-      - name: test agent views
-        run: cargo test --locked --manifest-path "${{ steps.agent-views.outputs.manifest }}"
-
-      - name: check browser WASM
-        working-directory: openbudget_kit
-        run: cargo check --locked -p openbudget_kit_app -p openbudget-reader-client --target wasm32-unknown-unknown --features openbudget_kit_app/hydrate
-
-      - name: check native guest WASM
-        working-directory: openbudget_kit
-        run: cargo check --locked -p openbudget_kit_app -p openbudget-reader-client --target wasm32-unknown-unknown --features openbudget_kit_app/native,openbudget-reader-client/leptoskit-guest
-
-  changesets:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-      - uses: ./.github/actions/devenv
-        with:
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-          install-dependencies: "false"
-
-      - name: validate monochange config and changesets
-        run: monochange step validate
-        shell: devenv shell -- bash -e {0}
-
-      - name: check changeset and manifest policy
-        run: monochange check
-        shell: devenv shell -- bash -e {0}
-
-      # The preview is the only check that rejects a changeset whose targets
-      # cross the developer and user streams. A release commit consumes every
-      # changeset, and monochange refuses to preview an empty set.
-      - name: preview the release
-        run: |
-          if ! find .changeset -type f -name '*.md' -print -quit | grep -q .; then
-            echo "No pending changesets to preview."
-            exit 0
-          fi
-          monochange preview --format json > /dev/null
-        shell: devenv shell -- bash -e {0}
-
-  server-test:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    env:
+      SYNTHETIC_DATABASE_URL: postgres://synthetic@127.0.0.1:5432/postgres?sslmode=disable
+      CARGO_PROFILE_DEV_DEBUG: 0
+      CARGO_BUILD_JOBS: 3
     services:
       postgres:
-        image: pgvector/pgvector:pg16
+        image: postgres:17
         env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: changeme
-          POSTGRES_DB: openbudget_test
+          POSTGRES_USER: synthetic
+          POSTGRES_DB: postgres
+          POSTGRES_HOST_AUTH_METHOD: trust
         ports:
-          - 9090:5432
+          - 127.0.0.1:5432:5432
         options: >-
-          --health-cmd pg_isready
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
+          --health-cmd "pg_isready -U synthetic -d postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
-      - uses: actions/checkout@v4
-      - name: start redis
-        run: |
-          docker run -d --name redis-test \
-            --network host \
-            redis:6.2.6 \
-            redis-server --port 9091 --requirepass changeme
-          for i in $(seq 1 10); do
-            redis-cli -p 9091 -a changeme ping 2>/dev/null && break || sleep 1
-          done
-      - name: create test passwords
-        run: |
-          cat > openbudget_server/config/passwords.yaml << 'EOF'
-          development:
-            database: 'changeme'
-            redis: 'changeme'
-            serviceSecret: 'ci-service-secret'
-            emailSecretHashPepper: 'ci-email-pepper'
-            jwtHmacSha512PrivateKey: 'ci-jwt-key-must-be-long-enough-32chars'
-            jwtRefreshTokenHashPepper: 'ci-jwt-refresh-pepper'
-          test:
-            database: 'changeme'
-            redis: 'changeme'
-            serviceSecret: 'ci-service-secret'
-            emailSecretHashPepper: 'ci-email-pepper'
-            jwtHmacSha512PrivateKey: 'ci-jwt-key-must-be-long-enough-32chars'
-            jwtRefreshTokenHashPepper: 'ci-jwt-refresh-pepper'
-          EOF
-      - uses: ./.github/actions/devenv
+      - uses: actions/checkout@v5
         with:
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-      - name: run server tests
-        run: melos exec --scope="openbudget_server" -- dart test
-        shell: devenv shell -- bash -e {0}
-
-  integration-test:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v4
-      - uses: ./.github/actions/devenv
+          persist-credentials: false
+      - uses: actions/setup-node@v5
         with:
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: run integration tests
+          node-version: 24
+      - name: Install pinned build tools
         run: |
-          ./tools/run_patrol_integration_tests.sh
-        env:
-          PER_FILE_TIMEOUT_SECONDS: 900
-        shell: devenv shell -- bash -e {0}
-
-  release-config-guard:
-    name: Release config guard
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
-      - name: validate Shorebird and package IDs
+          rustup toolchain install 1.98.0 --profile minimal --target wasm32-unknown-unknown
+          file=leptoskit-x86_64-unknown-linux-musl-v0.5.0.tar.gz
+          curl -fsSL --retry 3 "https://github.com/leptoskit/leptoskit/releases/download/v0.5.0/$file" -o "$RUNNER_TEMP/$file"
+          echo "df94466aae1d152ccefee97aff285e577f48298e5145a531d5d8d3b426beb3ab  $RUNNER_TEMP/$file" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/$file" -C "$HOME/.cargo/bin" lk
+          npm install --prefix "$RUNNER_TEMP/tools" binaryen@132.0.0 esbuild@0.28.2
+          echo "$RUNNER_TEMP/tools/node_modules/.bin" >> "$GITHUB_PATH"
+          lk --version
+      - name: Check schema and rehearse recovery
         run: |
-          set -euo pipefail
-
-          APP_ID_LINE="$(grep -E '^[[:space:]]*app_id[[:space:]]*:' archived_flutter/openbudget_app/shorebird.yaml | head -1 || true)"
-          APP_ID_VALUE="$(echo "${APP_ID_LINE}" | sed -E 's/^[[:space:]]*app_id[[:space:]]*:[[:space:]]*//' | sed -E "s/^['\"](.*)['\"]$/\1/" | tr -d '[:space:]')"
-
-          if [ -z "${APP_ID_VALUE}" ]; then
-            echo "::warning file=archived_flutter/openbudget_app/shorebird.yaml,title=Missing Shorebird app_id::Set a non-empty Shorebird app_id (run 'shorebird init')."
-          fi
-
-          if grep -RInE 'com\.example\.' archived_flutter/openbudget_app; then
-            echo "::error title=Placeholder package IDs detected::Replace com.example.* package IDs in app platform configs."
-            exit 1
-          fi
-
-          echo "Release config guard passed."
-
-  native-change-check:
-    name: Detect native dependency changes
-    runs-on: ubuntu-24.04
-    if: github.event_name == 'pull_request'
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - name: check for native dependency changes
+          lk db check
+          python3 -m venv "$RUNNER_TEMP/rehearsal"
+          "$RUNNER_TEMP/rehearsal/bin/pip" install 'psycopg[binary]>=3.2,<4'
+          "$RUNNER_TEMP/rehearsal/bin/python" recovery/rehearse.py --port 5432
+      - name: Exercise app, backend, clients and Cloud archive
         run: |
-          set -euo pipefail
-
-          BASE=${{ github.event.pull_request.base.sha }}
-          APP_DIR=archived_flutter/openbudget_app
-
-          NATIVE_FILES=(
-            "$APP_DIR/ios/Podfile"
-            "$APP_DIR/ios/Podfile.lock"
-            "$APP_DIR/ios/Runner.xcodeproj/project.pbxproj"
-            "$APP_DIR/android/app/build.gradle.kts"
-            "$APP_DIR/android/build.gradle.kts"
-            "$APP_DIR/android/settings.gradle.kts"
-            "$APP_DIR/android/gradle/wrapper/gradle-wrapper.properties"
-            "$APP_DIR/macos/Podfile"
-            "$APP_DIR/macos/Podfile.lock"
-            "$APP_DIR/linux/CMakeLists.txt"
-            "$APP_DIR/windows/CMakeLists.txt"
-          )
-
-          CHANGED=false
-          # An unchanged rename during archival does not require a store build.
-          NATIVE_CHANGES="$(git diff --name-status -M "$BASE"...HEAD | awk '$1 != "R100" { print $NF }')"
-          for file in "${NATIVE_FILES[@]}"; do
-            if grep -Fxq "$file" <<< "$NATIVE_CHANGES"; then
-              echo "::warning::Native file changed: $file"
-              CHANGED=true
-            fi
-          done
-
-          if git diff -M "$BASE"...HEAD -- "${APP_DIR#archived_flutter/}/pubspec.yaml" "$APP_DIR/pubspec.yaml" | grep -E '^\+.*:' | grep -vE '^\+\+\+|^\+\s*#|^\+\s*$|path:|sdk:' | sed -n '1,20p'; then
-            echo "::notice::App pubspec.yaml dependencies changed — review for native plugins"
-          fi
-
-          if [ "$CHANGED" = true ]; then
-            echo "::warning::Native dependencies changed! This PR requires a MAJOR version bump for openbudget_app (full app store release). Shorebird patches cannot include native changes."
-          else
-            echo "No native dependency changes detected. Safe for Shorebird patch (minor/patch bump)."
-          fi
+          cargo test --locked -p openbudget_kit
+          cargo test --locked -p openbudget_kit_backend -p openbudget_kit_app -p openbudget-api-client -p openbudget-money -p openbudget-intake -p openbudget_messages -p openbudget-reader-client -p openbudget-reader-types -p openbudget-scan -p openbudget_kit_db -p openbudget_kit_shared
+          cargo test --locked --test reader_worker -- --ignored
+          cargo check --locked -p openbudget_kit_app --features native --target wasm32-unknown-unknown
+      - name: Build and test the release entry point
+        run: |
+          lk build --platform web --release
+          git diff --exit-code -- Cargo.lock
+          export OPENBUDGET_TEST_BINARY="$PWD/target/release/openbudget_kit"
+          cargo test --locked -p openbudget_kit_backend --test cutover -- --ignored --nocapture

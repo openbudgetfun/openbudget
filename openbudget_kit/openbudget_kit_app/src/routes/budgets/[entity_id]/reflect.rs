@@ -33,13 +33,13 @@ use openbudget_money::currency_decimals_for_code;
 use openbudget_money::currency_symbol_for_code;
 use openbudget_money::format_minor_total_for_code;
 use openbudget_money::normalize_currency_code;
-use openbudget_serverpod_client::Account;
-use openbudget_serverpod_client::Client;
-use openbudget_serverpod_client::Error;
-use openbudget_serverpod_client::FxQuoteView;
-use openbudget_serverpod_client::ReportGrouping;
-use openbudget_serverpod_client::TransactionQuery;
-use openbudget_serverpod_client::TransactionView;
+use openbudget_api_client::Account;
+use openbudget_api_client::Client;
+use openbudget_api_client::Error;
+use openbudget_api_client::FxQuoteView;
+use openbudget_api_client::ReportGrouping;
+use openbudget_api_client::TransactionQuery;
+use openbudget_api_client::TransactionView;
 
 use crate::components::calendar;
 use crate::components::calm::Rule;
@@ -155,7 +155,7 @@ struct Period {
 impl Period {
 	fn new(first: NaiveDate, last: NaiveDate) -> Option<Self> {
 		let period = Self { first, last };
-		// Match Serverpod's MonthKey range, and keep the chart readable.
+		// Match API's MonthKey range, and keep the chart readable.
 		(first <= last
 			&& first.year() >= 1900
 			&& last.year() <= 9999
@@ -259,7 +259,7 @@ struct Budget {
 	/// The budget's time zone, which says what day it is for its rates.
 	time_zone: String,
 	/// The budget itself, which the header names.
-	entity: openbudget_serverpod_client::Entity,
+	entity: openbudget_api_client::Entity,
 }
 
 #[derive(Clone, Debug)]

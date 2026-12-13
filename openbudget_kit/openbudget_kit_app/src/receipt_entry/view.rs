@@ -355,7 +355,7 @@ fn existing(screen: &Screen, state: &State) -> Element {
 	view
 }
 
-fn journal_label(journal: &openbudget_serverpod_client::ledger::Journal) -> String {
+fn journal_label(journal: &openbudget_api_client::ledger::Journal) -> String {
 	journal
 		.narration
 		.as_deref()
@@ -365,7 +365,7 @@ fn journal_label(journal: &openbudget_serverpod_client::ledger::Journal) -> Stri
 		.to_owned()
 }
 
-fn journal_status(journal: &openbudget_serverpod_client::ledger::Journal) -> &'static str {
+fn journal_status(journal: &openbudget_api_client::ledger::Journal) -> &'static str {
 	match journal.status.as_str() {
 		"draft" => "Draft",
 		"posted" => "Posted",

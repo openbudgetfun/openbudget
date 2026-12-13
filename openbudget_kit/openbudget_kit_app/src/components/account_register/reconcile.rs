@@ -3,11 +3,11 @@
 use leptoskit::native::EventOutcome;
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
-use openbudget_serverpod_client::ClearanceStatus;
-use openbudget_serverpod_client::ReconcileResult;
-use openbudget_serverpod_client::TransactionQuery;
-use openbudget_serverpod_client::TransactionStatus;
-use openbudget_serverpod_client::TransactionView;
+use openbudget_api_client::ClearanceStatus;
+use openbudget_api_client::ReconcileResult;
+use openbudget_api_client::TransactionQuery;
+use openbudget_api_client::TransactionStatus;
+use openbudget_api_client::TransactionView;
 
 use super::entry::field;
 use super::entry::labeled;

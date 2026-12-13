@@ -29,9 +29,9 @@ use openbudget_intake::sentence::Unsure;
 use openbudget_messages::En;
 use openbudget_messages::Messages;
 use openbudget_money::format_minor_for_code;
-use openbudget_serverpod_client::Account;
-use openbudget_serverpod_client::BudgetMonth;
-use openbudget_serverpod_client::NoticeDraft;
+use openbudget_api_client::Account;
+use openbudget_api_client::BudgetMonth;
+use openbudget_api_client::NoticeDraft;
 
 pub(crate) use self::moving::sources;
 pub(crate) use self::notice::draft_for as notice_draft;

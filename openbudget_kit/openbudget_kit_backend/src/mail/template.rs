@@ -33,7 +33,7 @@ pub(crate) struct Summary {
 	pub view_url: String,
 }
 
-/// What Serverpod posts to the mail route.
+/// What the invoice service posts to the mail route.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct InvoiceEmail {

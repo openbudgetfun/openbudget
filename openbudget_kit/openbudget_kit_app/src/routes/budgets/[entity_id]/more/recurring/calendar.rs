@@ -10,9 +10,9 @@ use chrono::NaiveDate;
 use chrono::NaiveTime;
 use leptoskit::prelude::*;
 use leptoskit_router::Route;
-use openbudget_serverpod_client::Error;
-use openbudget_serverpod_client::RecurrenceFrequency;
-use openbudget_serverpod_client::RecurringTransaction;
+use openbudget_api_client::Error;
+use openbudget_api_client::RecurrenceFrequency;
+use openbudget_api_client::RecurringTransaction;
 
 use super::index::Recurring;
 use crate::routes::Navigation;

@@ -64,7 +64,7 @@ class ReceiptFileTest {
             assertThrows(IllegalArgumentException::class.java) {
                 ReceiptFile.upload(
                     "https://api.openbudget.app",
-                    "https://api.openbudget.app/serverpod_cloud_storage?method=upload&storage=private&key=x",
+                    "https://api.openbudget.app/private_files?method=upload&storage=private&key=x",
                     file.name,
                     file,
                     12L * 1024 * 1024 + 1,
@@ -79,18 +79,18 @@ class ReceiptFileTest {
     fun onlyAPrivateCapabilityOnTheConfiguredOriginIsAccepted() {
         ReceiptFile.sameOrigin(
             "https://api.openbudget.app",
-            "https://api.openbudget.app/serverpod_cloud_storage?method=upload&storage=private&key=x",
+            "https://api.openbudget.app/private_files?method=upload&storage=private&key=x",
         )
         assertThrows(IllegalArgumentException::class.java) {
             ReceiptFile.sameOrigin(
                 "https://api.openbudget.app",
-                "https://evil.invalid/serverpod_cloud_storage?method=upload&storage=private&key=x",
+                "https://evil.invalid/private_files?method=upload&storage=private&key=x",
             )
         }
         assertThrows(IllegalArgumentException::class.java) {
             ReceiptFile.sameOrigin(
                 "https://api.openbudget.app",
-                "https://api.openbudget.app/serverpod_cloud_storage?method=download&storage=private&key=x",
+                "https://api.openbudget.app/private_files?method=download&storage=private&key=x",
             )
         }
     }
@@ -136,7 +136,7 @@ class ReceiptFileTest {
         val origin = "http://127.0.0.1:${listener.localPort}"
         return Fixture(
             origin,
-            "$origin/serverpod_cloud_storage?method=upload&storage=private&key=test",
+            "$origin/private_files?method=upload&storage=private&key=test",
             thread,
         ) { bytes[0] ?: ByteArray(0) }
     }

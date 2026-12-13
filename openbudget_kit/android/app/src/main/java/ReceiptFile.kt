@@ -27,7 +27,7 @@ internal object ReceiptFile {
     const val MAX_MIME_BYTES = 256
     const val CHUNK_BYTES = 64 * 1024
 
-    private const val STORAGE_PATH = "/serverpod_cloud_storage"
+    private const val STORAGE_PATH = "/private_files"
     private val TOKEN = Regex("[A-Za-z0-9._-]{1,128}")
 
     data class TooLarge(

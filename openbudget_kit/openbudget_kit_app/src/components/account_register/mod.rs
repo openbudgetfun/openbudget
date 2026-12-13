@@ -41,8 +41,8 @@ use leptoskit::native::shortcut::Shortcut;
 use leptoskit::native::shortcut::use_shortcut;
 use leptoskit::prelude::*;
 use leptoskit_skribble::ink::tone_class;
-use openbudget_serverpod_client::Account;
-use openbudget_serverpod_client::AccountBalancesView;
+use openbudget_api_client::Account;
+use openbudget_api_client::AccountBalancesView;
 use leptoskit::reactive::UpdateUntracked;
 
 use crate::components::balances::budget_amount;
@@ -642,7 +642,7 @@ fn net_worth_trend(ctx: &Context) -> Option<Element> {
 	})?;
 	let history = remember_keyed(
 		&("net-worth", session.generation(), &entity),
-		|| None::<openbudget_serverpod_client::NetWorthHistory>,
+		|| None::<openbudget_api_client::NetWorthHistory>,
 	);
 	let read_key = ("net-worth-read", session.generation(), entity.clone());
 	remember_keyed(&read_key, move || {

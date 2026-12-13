@@ -1,102 +1,27 @@
-# Devenv
-.devenv*
-devenv.local.nix
-devenv.local.yaml
-
-# direnv
-.direnv
-
-# pre-commit
-.pre-commit-config.yaml
-
-# FVM Version Cache
-.fvm/
-
-# Dart/Flutter
-.dart_tool/
-build/
-.packages
-.pub/
-
-# Generated — do NOT ignore *.g.dart or *.freezed.dart (generated code is committed)
-
-# IDE
-*.iml
-.idea/
-*.swp
-*.swo
-.vscode/
-
-# macOS
-.DS_Store
-*.xcworkspace/xcuserdata/
-*.xcodeproj/xcuserdata/
-
-# Android
-**/android/**/gradle-wrapper.jar
-**/android/.gradle
-**/android/captures/
-**/android/gradlew
-**/android/gradlew.bat
-**/android/local.properties
-**/android/**/GeneratedPluginRegistrant.java
-**/android/key.properties
-*.jks
-
-# iOS
-**/ios/**/*.mode1v3
-**/ios/**/*.mode2v3
-**/ios/**/*.moved-aside
-**/ios/**/*.pbxuser
-**/ios/**/*.perspectivev3
-**/ios/**/Pods/
-**/ios/.symlinks/
-**/ios/Flutter/.last_build_id
-**/ios/Flutter/flutter_export_environment.sh
-**/.android/
-
-# Web
-**/web/favicon.png
-
-# Serverpod passwords
-**/config/passwords.yaml
-
-# Local OAuth client ids for the Flutter app
-archived_flutter/openbudget_app/config/dart_defines.local.json
-archived_flutter/openbudget_app/ios/Flutter/Secrets.xcconfig
-
-# Docker Compose env
 .env
-
-# Shorebird
-.shorebird/
-
-# Temp / dev logs
-.temp/
-.tmp/
-.devlogs/
-.screenshots/
-tmp/log.txt
-
-# Lock the shared Dart workspace resolution.
-pubspec.lock
-!/pubspec.lock
-
-# Local properties
-local.properties
-
+.env.*
+!.env.example
+*.pem
+*.key
+*.jks
+*.p12
+*.log
+*.sqlite*
+*.dump
+*.backup
+*.pgpass
+.DS_Store
+.idea/
+.vscode/
 **/node_modules/
-.serena/
-
-# monochange local caches (release records under .monochange/releases stay tracked)
-.monochange/local/
-
-# Deep-research notes behind the .claude/skills domain skills (kept local)
+**/target/
+**/build/
+**/Pods/
+**/xcuserdata/
+**/.gradle/
+**/local.properties
+**/key.properties
+**/__pycache__/
+.tmp/
 research_notes/
 /reports/
-
-# Money guide live eval reports (cost and pass rate; written by `live_eval`)
-/openbudget_server/test/money_guide/eval_reports/
-
-# Local Redis snapshots
-dump.rdb

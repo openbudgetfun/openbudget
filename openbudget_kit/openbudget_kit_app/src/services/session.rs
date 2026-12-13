@@ -16,11 +16,11 @@ use std::sync::Mutex;
 use std::sync::MutexGuard;
 use std::sync::PoisonError;
 
-use openbudget_serverpod_client::AuthSuccess;
-use openbudget_serverpod_client::Client;
-use openbudget_serverpod_client::Entity;
-use openbudget_serverpod_client::Error;
-use openbudget_serverpod_client::ServerException;
+use openbudget_api_client::AuthSuccess;
+use openbudget_api_client::Client;
+use openbudget_api_client::Entity;
+use openbudget_api_client::Error;
+use openbudget_api_client::ServerException;
 use leptoskit::reactive::ArcRwSignal;
 use leptoskit::reactive::Get;
 use leptoskit::reactive::Set;
@@ -474,7 +474,7 @@ impl Session {
 
 #[cfg(test)]
 mod tests {
-	use openbudget_serverpod_client::Environment;
+	use openbudget_api_client::Environment;
 	use leptoskit::reactive::GetUntracked;
 
 	use super::*;

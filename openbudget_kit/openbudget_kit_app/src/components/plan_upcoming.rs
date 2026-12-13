@@ -11,8 +11,8 @@ use chrono::NaiveDate;
 use leptoskit::prelude::*;
 use leptoskit_skribble::Tone;
 use leptoskit_skribble::ink::tone_class;
-use openbudget_serverpod_client::Account;
-use openbudget_serverpod_client::BudgetMonth;
+use openbudget_api_client::Account;
+use openbudget_api_client::BudgetMonth;
 
 use crate::components::balances::budget_amount;
 use crate::routes::budgets::entity_id::more::recurring::calendar::Schedule;
@@ -204,8 +204,8 @@ pub(crate) fn tile(month: &BudgetMonth, session: &Session, today: Option<NaiveDa
 
 #[cfg(test)]
 mod tests {
-	use openbudget_serverpod_client::RecurrenceFrequency;
-	use openbudget_serverpod_client::RecurringTransaction;
+	use openbudget_api_client::RecurrenceFrequency;
+	use openbudget_api_client::RecurringTransaction;
 
 	use super::*;
 

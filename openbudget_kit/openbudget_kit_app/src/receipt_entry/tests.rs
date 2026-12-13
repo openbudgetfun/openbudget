@@ -6,9 +6,9 @@ use leptoskit_router::Routable;
 use leptoskit_testing::Finder;
 use leptoskit_testing::Queries;
 use leptoskit_testing::WidgetTester;
-use openbudget_serverpod_client::AuthSuccess;
-use openbudget_serverpod_client::Client;
-use openbudget_serverpod_client::Environment;
+use openbudget_api_client::AuthSuccess;
+use openbudget_api_client::Client;
+use openbudget_api_client::Environment;
 use leptoskit::reactive::Owner;
 use serde_json::Value;
 use serde_json::json;
@@ -27,7 +27,7 @@ const DATE: &str = "2026-11-29T00:00:00.000Z";
 const PATH: &str = "/budgets/book/books/journals/new/receipt";
 const CHOOSER: &str = "/budgets/book/books/journals/new";
 const DETAIL: &str = "/budgets/book/books/journals/recorded";
-const UPLOAD: &str = "/serverpod_cloud_storage?method=upload&storage=private&path=receipts%2Fbook%2Foriginal&key=upload-only";
+const UPLOAD: &str = "/private_files?method=upload&storage=private&path=receipts%2Fbook%2Foriginal&key=upload-only";
 const WAIT: Duration = Duration::from_secs(3);
 
 #[tokio::test(flavor = "current_thread")]
@@ -201,7 +201,7 @@ async fn cancelling_the_picker_or_leaving_after_selection_does_not_upload() {
 			press(&mut ui, "Choose a file");
 			shown(&mut ui, "Receipt.pdf").await;
 			let mut oversized =
-				vec![0; openbudget_serverpod_client::receipt::MAX_RECEIPT_BYTES + 1];
+				vec![0; openbudget_api_client::receipt::MAX_RECEIPT_BYTES + 1];
 			oversized[..3].copy_from_slice(b"\xff\xd8\xff");
 			selected(SelectedFile::new("Large photo.jpg".into(), oversized).map(Some));
 			press(&mut ui, "Choose a different file");

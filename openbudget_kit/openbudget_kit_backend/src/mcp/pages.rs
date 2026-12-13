@@ -3,7 +3,7 @@
 //! The page hosts the same MCP Apps widget AI apps show, in a sandboxed
 //! frame from [`FRAME_PATH`], and asks [`RENDER_PATH`] to draw the view
 //! with the person's inputs. The page sends the person's own OpenBudget
-//! sign-in, which Serverpod checks when this server reads the view, so a
+//! sign-in, which the API checks when this server reads the view, so a
 //! view only ever opens for its owner.
 
 use std::sync::Arc;
@@ -67,7 +67,7 @@ struct Inner {
 	frame: String,
 }
 
-/// A saved view as Serverpod returns it.
+/// A saved view as the API returns it.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct SavedView {
@@ -108,7 +108,7 @@ impl IntoResponse for Failure {
 }
 
 impl Pages {
-	/// Pages that read views from the Serverpod API at `api_origin`.
+	/// Pages that read views from the application API at `api_origin`.
 	pub(super) fn new(widget: AgentUiViews, api_origin: &Url) -> Option<Self> {
 		let mut view_get = api_origin.clone();
 		view_get.set_path("/agentView/get");
@@ -166,7 +166,7 @@ impl Pages {
 			bytes.extend_from_slice(&chunk);
 		}
 		if status == StatusCode::BAD_REQUEST {
-			// Serverpod sends thrown exceptions as 400 with their class name.
+			// Older clients expect exceptions as 400 with their class name.
 			let error: Value = serde_json::from_slice(&bytes).map_err(|_| Failure::Unavailable)?;
 			return Err(match error.get("className").and_then(Value::as_str) {
 				Some("NotFoundException" | "ForbiddenException") => Failure::NotFound,
@@ -224,7 +224,7 @@ async fn frame(State(pages): State<Pages>) -> Response {
 		.into_response()
 }
 
-/// The bearer token the app sends, which only Serverpod can check.
+/// The bearer token the app sends, which only the API can check.
 fn bearer(headers: &HeaderMap) -> Result<&str, Failure> {
 	let mut values = headers.get_all(header::AUTHORIZATION).iter();
 	let token = values

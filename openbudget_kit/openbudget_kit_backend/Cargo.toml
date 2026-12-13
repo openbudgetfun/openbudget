@@ -4,10 +4,14 @@ version = "0.1.0"
 edition = "2024"
 publish = false
 
-[features]
-dart-metering-e2e = []
 
 [dependencies]
+openbudget_kit_db = { path = "../openbudget_kit_db", features = ["server"] }
+leptoskit_db = { version = "=0.5.0", features = ["postgres"] }
+leptoskit_auth = { version = "=0.5.0", features = ["postgres", "axum", "password", "smtp"] }
+leptoskit_config = "=0.5.0"
+chrono-tz = "0.10"
+csv = "1"
 async-trait = "0.1"
 axum = "0.8"
 base64 = "0.22"

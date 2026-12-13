@@ -22,7 +22,7 @@ mod tests;
 use leptoskit::native::FocusRequest;
 use leptoskit::prelude::*;
 use openbudget_intake::sentence::Name;
-use openbudget_serverpod_client::BudgetMonth;
+use openbudget_api_client::BudgetMonth;
 use leptoskit::reactive::ArcRwSignal;
 
 use self::note::Edits;
@@ -92,7 +92,7 @@ pub(crate) enum Tracked {
 	/// Nothing to track, or not yet read.
 	No,
 	Tracking,
-	Done(Box<openbudget_serverpod_client::Notice>),
+	Done(Box<openbudget_api_client::Notice>),
 	Failed,
 	/// The person stopped tracking it.
 	Stopped,

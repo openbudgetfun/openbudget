@@ -3,7 +3,7 @@
 use openbudget_reader_client::MAX_RECEIPT_CODE_BYTES;
 use openbudget_reader_client::MAX_RECEIPT_CODES;
 use openbudget_reader_client::ReceiptCodes;
-use openbudget_serverpod_client::receipt::MAX_RECEIPT_BYTES;
+use openbudget_api_client::receipt::MAX_RECEIPT_BYTES;
 
 use super::SelectedFile;
 

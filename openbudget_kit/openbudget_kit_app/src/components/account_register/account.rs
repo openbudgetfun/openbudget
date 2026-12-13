@@ -3,11 +3,11 @@
 use leptoskit::native::EventOutcome;
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
-use openbudget_serverpod_client::Account;
-use openbudget_serverpod_client::AccountBalanceSource;
-use openbudget_serverpod_client::AccountKind;
-use openbudget_serverpod_client::CreateAccount;
-use openbudget_serverpod_client::UpdateAccount;
+use openbudget_api_client::Account;
+use openbudget_api_client::AccountBalanceSource;
+use openbudget_api_client::AccountKind;
+use openbudget_api_client::CreateAccount;
+use openbudget_api_client::UpdateAccount;
 
 use super::Context;
 use super::table;

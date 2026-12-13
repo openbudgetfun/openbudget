@@ -1,0 +1,1420 @@
+{
+  "GBCompany": [
+    {
+      "code": "1099",
+      "name": "Bank clearing",
+      "type": "asset",
+      "systemRole": "bankClearing"
+    },
+    {
+      "code": "1000",
+      "name": "Bank current account",
+      "type": "asset",
+      "systemRole": "bank"
+    },
+    {
+      "code": "1100",
+      "name": "Trade debtors",
+      "type": "asset",
+      "systemRole": "accountsReceivable"
+    },
+    {
+      "code": "2100",
+      "name": "Trade creditors",
+      "type": "liability",
+      "systemRole": "accountsPayable"
+    },
+    {
+      "code": "2200",
+      "name": "VAT control",
+      "type": "liability",
+      "systemRole": "vatControl"
+    },
+    {
+      "code": "2300",
+      "name": "PAYE, NIC and pension liabilities",
+      "type": "liability",
+      "systemRole": "payrollLiabilities"
+    },
+    {
+      "code": "2400",
+      "name": "Corporation tax liability",
+      "type": "liability",
+      "systemRole": null
+    },
+    {
+      "code": "2500",
+      "name": "Directors' loan account",
+      "type": "asset",
+      "systemRole": "directorsLoan"
+    },
+    {
+      "code": "3000",
+      "name": "Share capital",
+      "type": "equity",
+      "systemRole": null
+    },
+    {
+      "code": "3100",
+      "name": "Retained earnings",
+      "type": "equity",
+      "systemRole": "retainedEarnings"
+    },
+    {
+      "code": "3200",
+      "name": "Opening balance equity",
+      "type": "equity",
+      "systemRole": "openingBalanceEquity"
+    },
+    {
+      "code": "3300",
+      "name": "Dividends declared",
+      "type": "equity",
+      "systemRole": null
+    },
+    {
+      "code": "4000",
+      "name": "Sales",
+      "type": "income",
+      "systemRole": null
+    },
+    {
+      "code": "4100",
+      "name": "Other income",
+      "type": "income",
+      "systemRole": null
+    },
+    {
+      "code": "5000",
+      "name": "Cost of sales",
+      "type": "expense",
+      "systemRole": null
+    },
+    {
+      "code": "5100",
+      "name": "Wages and salaries",
+      "type": "expense",
+      "systemRole": null
+    },
+    {
+      "code": "5200",
+      "name": "Employer NIC and pension costs",
+      "type": "expense",
+      "systemRole": null
+    },
+    {
+      "code": "5300",
+      "name": "Rent and utilities",
+      "type": "expense",
+      "systemRole": null
+    },
+    {
+      "code": "5400",
+      "name": "Software subscriptions",
+      "type": "expense",
+      "systemRole": null
+    },
+    {
+      "code": "5500",
+      "name": "Professional fees",
+      "type": "expense",
+      "systemRole": null
+    },
+    {
+      "code": "5600",
+      "name": "Bank charges",
+      "type": "expense",
+      "systemRole": null
+    },
+    {
+      "code": "5800",
+      "name": "Realised exchange differences",
+      "type": "expense",
+      "systemRole": "realisedFx"
+    },
+    {
+      "code": "5810",
+      "name": "Unrealised exchange differences",
+      "type": "expense",
+      "systemRole": "unrealisedFx"
+    },
+    {
+      "code": "9900",
+      "name": "Rounding",
+      "type": "expense",
+      "systemRole": "rounding"
+    },
+    {
+      "code": "9990",
+      "name": "Suspense",
+      "type": "liability",
+      "systemRole": "suspense"
+    }
+  ],
+  "GBSoleTrader": [
+    {
+      "code": "1099",
+      "name": "Bank clearing",
+      "type": "asset",
+      "systemRole": "bankClearing"
+    },
+    {
+      "code": "1000",
+      "name": "Business bank account",
+      "type": "asset",
+      "systemRole": "bank"
+    },
+    {
+      "code": "1100",
+      "name": "Trade debtors",
+      "type": "asset",
+      "systemRole": "accountsReceivable"
+    },
+    {
+      "code": "2100",
+      "name": "Trade creditors",
+      "type": "liability",
+      "systemRole": "accountsPayable"
+    },
+    {
+      "code": "2200",
+      "name": "VAT control",
+      "type": "liability",
+      "systemRole": "vatControl"
+    },
+    {
+      "code": "2300",
+      "name": "Staff PAYE, NIC and pension liabilities",
+      "type": "liability",
+      "systemRole": "payrollLiabilities"
+    },
+    {
+      "code": "3000",
+      "name": "Owner's capital",
+      "type": "equity",
+      "systemRole": null
+    },
+    {
+      "code": "3100",
+      "name": "Retained earnings",
+      "type": "equity",
+      "systemRole": "retainedEarnings"
+    },
+    {
+      "code": "3200",
+      "name": "Opening balance equity",
+      "type": "equity",
+      "systemRole": "openingBalanceEquity"
+    },
+    {
+      "code": "3300",
+      "name": "Owner's drawings",
+      "type": "equity",
+      "systemRole": "ownerDrawings"
+    },
+    {
+      "code": "4000",
+      "name": "Sales",
+      "type": "income",
+      "systemRole": null
+    },
+    {
+      "code": "4100",
+      "name": "Other income",
+      "type": "income",
+      "systemRole": null
+    },
+    {
+      "code": "5000",
+      "name": "Cost of sales",
+      "type": "expense",
+      "systemRole": null
+    },
+    {
+      "code": "5100",
+      "name": "Wages",
+      "type": "expense",
+      "systemRole": null
+    },
+    {
+      "code": "5200",
+      "name": "Rent and utilities",
+      "type": "expense",
+      "systemRole": null
+    },
+    {
+      "code": "5300",
+      "name": "Software subscriptions",
+      "type": "expense",
+      "systemRole": null
+    },
+    {
+      "code": "5400",
+      "name": "Professional fees",
+      "type": "expense",
+      "systemRole": null
+    },
+    {
+      "code": "5500",
+      "name": "Bank charges",
+      "type": "expense",
+      "systemRole": null
+    },
+    {
+      "code": "5800",
+      "name": "Realised exchange differences",
+      "type": "expense",
+      "systemRole": "realisedFx"
+    },
+    {
+      "code": "5810",
+      "name": "Unrealised exchange differences",
+      "type": "expense",
+      "systemRole": "unrealisedFx"
+    },
+    {
+      "code": "9900",
+      "name": "Rounding",
+      "type": "expense",
+      "systemRole": "rounding"
+    },
+    {
+      "code": "9990",
+      "name": "Suspense",
+      "type": "liability",
+      "systemRole": "suspense"
+    }
+  ],
+  "USCompany": [
+    {
+      "code": "1099",
+      "name": "Bank clearing",
+      "type": "asset",
+      "systemRole": "bankClearing"
+    },
+    {
+      "code": "1000",
+      "name": "Operating bank account",
+      "type": "asset",
+      "systemRole": "bank"
+    },
+    {
+      "code": "1100",
+      "name": "Accounts receivable",
+      "type": "asset",
+      "systemRole": "accountsReceivable"
+    },
+    {
+      "code": "2100",
+      "name": "Accounts payable",
+      "type": "liability",
+      "systemRole": "accountsPayable"
+    },
+    {
+      "code": "2200",
+      "name": "Sales tax payable",
+      "type": "liability",
+      "systemRole": "vatControl"
+    },
+    {
+      "code": "2300",
+      "name": "Payroll liabilities (withholding, FICA)",
+      "type": "liability",
+      "systemRole": "payrollLiabilities"
+    },
+    {
+      "code": "2500",
+      "name": "Shareholder loan account",
+      "type": "asset",
+      "systemRole": "directorsLoan"
+    },
+    {
+      "code": "3000",
+      "name": "Common stock",
+      "type": "equity",
+      "systemRole": null
+    },
+    {
+      "code": "3100",
+      "name": "Retained earnings",
+      "type": "equity",
+      "systemRole": "retainedEarnings"
+    },
+    {
+      "code": "3200",
+      "name": "Opening balance equity",
+      "type": "equity",
+      "systemRole": "openingBalanceEquity"
+    },
+    {
+      "code": "3300",
+      "name": "Shareholder distributions",
+      "type": "equity",
+      "systemRole": null
+    },
+    {
+      "code": "4000",
+      "name": "Sales revenue",
+      "type": "income",
+      "systemRole": null
+    },
+    {
+      "code": "4100",
+      "name": "Other income",
+      "type": "income",
+      "systemRole": null
+    },
+    {
+      "code": "5000",
+      "name": "Cost of sales",
+      "type": "expense",
+      "systemRole": null
+    },
+    {
+      "code": "5100",
+      "name": "Officer compensation",
+      "type": "expense",
+      "systemRole": null
+    },
+    {
+      "code": "5200",
+      "name": "Payroll wages",
+      "type": "expense",
+      "systemRole": null
+    },
+    {
+      "code": "5300",
+      "name": "Rent and utilities",
+      "type": "expense",
+      "systemRole": null
+    },
+    {
+      "code": "5400",
+      "name": "Software subscriptions",
+      "type": "expense",
+      "systemRole": null
+    },
+    {
+      "code": "5500",
+      "name": "Professional fees",
+      "type": "expense",
+      "systemRole": null
+    },
+    {
+      "code": "5600",
+      "name": "Bank charges",
+      "type": "expense",
+      "systemRole": null
+    },
+    {
+      "code": "5800",
+      "name": "Realised exchange gain or loss",
+      "type": "expense",
+      "systemRole": "realisedFx"
+    },
+    {
+      "code": "5810",
+      "name": "Unrealised exchange gain or loss",
+      "type": "expense",
+      "systemRole": "unrealisedFx"
+    },
+    {
+      "code": "9900",
+      "name": "Rounding",
+      "type": "expense",
+      "systemRole": "rounding"
+    },
+    {
+      "code": "9990",
+      "name": "Suspense",
+      "type": "liability",
+      "systemRole": "suspense"
+    }
+  ],
+  "USSoleTrader": [
+    {
+      "code": "1099",
+      "name": "Bank clearing",
+      "type": "asset",
+      "systemRole": "bankClearing"
+    },
+    {
+      "code": "1000",
+      "name": "Business bank account",
+      "type": "asset",
+      "systemRole": "bank"
+    },
+    {
+      "code": "1100",
+      "name": "Accounts receivable",
+      "type": "asset",
+      "systemRole": "accountsReceivable"
+    },
+    {
+      "code": "2100",
+      "name": "Accounts payable",
+      "type": "liability",
+      "systemRole": "accountsPayable"
+    },
+    {
+      "code": "2200",
+      "name": "Sales tax payable",
+      "type": "liability",
+      "systemRole": "vatControl"
+    },
+    {
+      "code": "2300",
+      "name": "Payroll liabilities (withholding, FICA)",
+      "type": "liability",
+      "systemRole": "payrollLiabilities"
+    },
+    {
+      "code": "3000",
+      "name": "Owner's equity",
+      "type": "equity",
+      "systemRole": null
+    },
+    {
+      "code": "3100",
+      "name": "Retained earnings",
+      "type": "equity",
+      "systemRole": "retainedEarnings"
+    },
+    {
+      "code": "3200",
+      "name": "Opening balance equity",
+      "type": "equity",
+      "systemRole": "openingBalanceEquity"
+    },
+    {
+      "code": "3300",
+      "name": "Owner distributions",
+      "type": "equity",
+      "systemRole": "ownerDrawings"
+    },
+    {
+      "code": "4000",
+      "name": "Sales revenue",
+      "type": "income",
+      "systemRole": null
+    },
+    {
+      "code": "4100",
+      "name": "Other income",
+      "type": "income",
+      "systemRole": null
+    },
+    {
+      "code": "5000",
+      "name": "Cost of sales",
+      "type": "expense",
+      "systemRole": null
+    },
+    {
+      "code": "5100",
+      "name": "Wages",
+      "type": "expense",
+      "systemRole": null
+    },
+    {
+      "code": "5200",
+      "name": "Rent and utilities",
+      "type": "expense",
+      "systemRole": null
+    },
+    {
+      "code": "5300",
+      "name": "Software subscriptions",
+      "type": "expense",
+      "systemRole": null
+    },
+    {
+      "code": "5400",
+      "name": "Professional fees",
+      "type": "expense",
+      "systemRole": null
+    },
+    {
+      "code": "5500",
+      "name": "Bank charges",
+      "type": "expense",
+      "systemRole": null
+    },
+    {
+      "code": "5800",
+      "name": "Realised exchange gain or loss",
+      "type": "expense",
+      "systemRole": "realisedFx"
+    },
+    {
+      "code": "5810",
+      "name": "Unrealised exchange gain or loss",
+      "type": "expense",
+      "systemRole": "unrealisedFx"
+    },
+    {
+      "code": "9900",
+      "name": "Rounding",
+      "type": "expense",
+      "systemRole": "rounding"
+    },
+    {
+      "code": "9990",
+      "name": "Suspense",
+      "type": "liability",
+      "systemRole": "suspense"
+    }
+  ],
+  "NGCompany": [
+    {
+      "code": "1099",
+      "name": "Bank clearing",
+      "type": "asset",
+      "systemRole": "bankClearing"
+    },
+    {
+      "code": "1000",
+      "name": "Bank current account",
+      "type": "asset",
+      "systemRole": "bank"
+    },
+    {
+      "code": "1100",
+      "name": "Trade debtors",
+      "type": "asset",
+      "systemRole": "accountsReceivable"
+    },
+    {
+      "code": "1150",
+      "name": "Withholding tax receivable",
+      "type": "asset",
+      "systemRole": null
+    },
+    {
+      "code": "2100",
+      "name": "Trade creditors",
+      "type": "liability",
+      "systemRole": "accountsPayable"
+    },
+    {
+      "code": "2150",
+      "name": "Withholding tax payable",
+      "type": "liability",
+      "systemRole": null
+    },
+    {
+      "code": "2200",
+      "name": "VAT control (7.5%)",
+      "type": "liability",
+      "systemRole": "vatControl"
+    },
+    {
+      "code": "2300",
+      "name": "PAYE, pension (PenCom) and NSITF liabilities",
+      "type": "liability",
+      "systemRole": "payrollLiabilities"
+    },
+    {
+      "code": "2400",
+      "name": "Company income tax liability",
+      "type": "liability",
+      "systemRole": null
+    },
+    {
+      "code": "2500",
+      "name": "Directors loan account",
+      "type": "asset",
+      "systemRole": "directorsLoan"
+    },
+    {
+      "code": "3000",
+      "name": "Share capital",
+      "type": "equity",
+      "systemRole": null
+    },
+    {
+      "code": "3100",
+      "name": "Retained earnings",
+      "type": "equity",
+      "systemRole": "retainedEarnings"
+    },
+    {
+      "code": "3200",
+      "name": "Opening balance equity",
+      "type": "equity",
+      "systemRole": "openingBalanceEquity"
+    },
+    {
+      "code": "4000",
+      "name": "Sales",
+      "type": "income",
+      "systemRole": null
+    },
+    {
+      "code": "4100",
+      "name": "Other income",
+      "type": "income",
+      "systemRole": null
+    },
+    {
+      "code": "5000",
+      "name": "Cost of sales",
+      "type": "expense",
+      "systemRole": null
+    },
+    {
+      "code": "5100",
+      "name": "Wages and salaries",
+      "type": "expense",
+      "systemRole": null
+    },
+    {
+      "code": "5200",
+      "name": "Rent and utilities",
+      "type": "expense",
+      "systemRole": null
+    },
+    {
+      "code": "5300",
+      "name": "Software subscriptions",
+      "type": "expense",
+      "systemRole": null
+    },
+    {
+      "code": "5400",
+      "name": "Professional fees",
+      "type": "expense",
+      "systemRole": null
+    },
+    {
+      "code": "5500",
+      "name": "Bank charges",
+      "type": "expense",
+      "systemRole": null
+    },
+    {
+      "code": "5800",
+      "name": "Realised exchange differences",
+      "type": "expense",
+      "systemRole": "realisedFx"
+    },
+    {
+      "code": "5810",
+      "name": "Unrealised exchange differences",
+      "type": "expense",
+      "systemRole": "unrealisedFx"
+    },
+    {
+      "code": "9900",
+      "name": "Rounding",
+      "type": "expense",
+      "systemRole": "rounding"
+    },
+    {
+      "code": "9990",
+      "name": "Suspense",
+      "type": "liability",
+      "systemRole": "suspense"
+    }
+  ],
+  "NGSoleTrader": [
+    {
+      "code": "1099",
+      "name": "Bank clearing",
+      "type": "asset",
+      "systemRole": "bankClearing"
+    },
+    {
+      "code": "1000",
+      "name": "Business bank account",
+      "type": "asset",
+      "systemRole": "bank"
+    },
+    {
+      "code": "1100",
+      "name": "Trade debtors",
+      "type": "asset",
+      "systemRole": "accountsReceivable"
+    },
+    {
+      "code": "1150",
+      "name": "Withholding tax receivable",
+      "type": "asset",
+      "systemRole": null
+    },
+    {
+      "code": "2100",
+      "name": "Trade creditors",
+      "type": "liability",
+      "systemRole": "accountsPayable"
+    },
+    {
+      "code": "2150",
+      "name": "Withholding tax payable",
+      "type": "liability",
+      "systemRole": null
+    },
+    {
+      "code": "2200",
+      "name": "VAT control (7.5%)",
+      "type": "liability",
+      "systemRole": "vatControl"
+    },
+    {
+      "code": "2300",
+      "name": "PAYE, pension (PenCom) and NSITF liabilities",
+      "type": "liability",
+      "systemRole": "payrollLiabilities"
+    },
+    {
+      "code": "3000",
+      "name": "Owner's capital",
+      "type": "equity",
+      "systemRole": null
+    },
+    {
+      "code": "3100",
+      "name": "Retained earnings",
+      "type": "equity",
+      "systemRole": "retainedEarnings"
+    },
+    {
+      "code": "3200",
+      "name": "Opening balance equity",
+      "type": "equity",
+      "systemRole": "openingBalanceEquity"
+    },
+    {
+      "code": "3300",
+      "name": "Owner's drawings",
+      "type": "equity",
+      "systemRole": "ownerDrawings"
+    },
+    {
+      "code": "4000",
+      "name": "Sales",
+      "type": "income",
+      "systemRole": null
+    },
+    {
+      "code": "4100",
+      "name": "Other income",
+      "type": "income",
+      "systemRole": null
+    },
+    {
+      "code": "5000",
+      "name": "Cost of sales",
+      "type": "expense",
+      "systemRole": null
+    },
+    {
+      "code": "5100",
+      "name": "Wages",
+      "type": "expense",
+      "systemRole": null
+    },
+    {
+      "code": "5200",
+      "name": "Rent and utilities",
+      "type": "expense",
+      "systemRole": null
+    },
+    {
+      "code": "5300",
+      "name": "Software subscriptions",
+      "type": "expense",
+      "systemRole": null
+    },
+    {
+      "code": "5400",
+      "name": "Professional fees",
+      "type": "expense",
+      "systemRole": null
+    },
+    {
+      "code": "5500",
+      "name": "Bank charges",
+      "type": "expense",
+      "systemRole": null
+    },
+    {
+      "code": "5800",
+      "name": "Realised exchange differences",
+      "type": "expense",
+      "systemRole": "realisedFx"
+    },
+    {
+      "code": "5810",
+      "name": "Unrealised exchange differences",
+      "type": "expense",
+      "systemRole": "unrealisedFx"
+    },
+    {
+      "code": "9900",
+      "name": "Rounding",
+      "type": "expense",
+      "systemRole": "rounding"
+    },
+    {
+      "code": "9990",
+      "name": "Suspense",
+      "type": "liability",
+      "systemRole": "suspense"
+    }
+  ],
+  "DECompany": [
+    {
+      "code": "1099",
+      "name": "Bank clearing",
+      "type": "asset",
+      "systemRole": "bankClearing"
+    },
+    {
+      "code": "1800",
+      "name": "Bank",
+      "type": "asset",
+      "systemRole": "bank"
+    },
+    {
+      "code": "1200",
+      "name": "Forderungen aus Lieferungen und Leistungen",
+      "type": "asset",
+      "systemRole": "accountsReceivable"
+    },
+    {
+      "code": "3300",
+      "name": "Verbindlichkeiten aus Lieferungen und Leistungen",
+      "type": "liability",
+      "systemRole": "accountsPayable"
+    },
+    {
+      "code": "3806",
+      "name": "Umsatzsteuer-Kontrolle",
+      "type": "liability",
+      "systemRole": "vatControl"
+    },
+    {
+      "code": "0810",
+      "name": "Lohnsteuer und Sozialabgaben",
+      "type": "liability",
+      "systemRole": "payrollLiabilities"
+    },
+    {
+      "code": "1500",
+      "name": "Verbindlichkeiten gegenüber Gesellschaftern",
+      "type": "liability",
+      "systemRole": "directorsLoan"
+    },
+    {
+      "code": "2900",
+      "name": "Stammkapital",
+      "type": "equity",
+      "systemRole": null
+    },
+    {
+      "code": "2925",
+      "name": "Gewinnvortrag",
+      "type": "equity",
+      "systemRole": "retainedEarnings"
+    },
+    {
+      "code": "9000",
+      "name": "Eröffnungsbilanzkonto",
+      "type": "equity",
+      "systemRole": "openingBalanceEquity"
+    },
+    {
+      "code": "4400",
+      "name": "Erlöse 19 %",
+      "type": "income",
+      "systemRole": null
+    },
+    {
+      "code": "4300",
+      "name": "Erlöse 7 %",
+      "type": "income",
+      "systemRole": null
+    },
+    {
+      "code": "4100",
+      "name": "Steuerfreie Umsätze §4 UStG",
+      "type": "income",
+      "systemRole": null
+    },
+    {
+      "code": "6000",
+      "name": "Löhne",
+      "type": "expense",
+      "systemRole": null
+    },
+    {
+      "code": "6800",
+      "name": "Gehälter",
+      "type": "expense",
+      "systemRole": null
+    },
+    {
+      "code": "7250",
+      "name": "Miete",
+      "type": "expense",
+      "systemRole": null
+    },
+    {
+      "code": "6480",
+      "name": "Software",
+      "type": "expense",
+      "systemRole": null
+    },
+    {
+      "code": "6300",
+      "name": "Rechts- und Steuerberatung",
+      "type": "expense",
+      "systemRole": null
+    },
+    {
+      "code": "6560",
+      "name": "Bankgebühren",
+      "type": "expense",
+      "systemRole": null
+    },
+    {
+      "code": "6860",
+      "name": "Realisierte Kursdifferenzen",
+      "type": "expense",
+      "systemRole": "realisedFx"
+    },
+    {
+      "code": "6865",
+      "name": "Unrealisierte Kursdifferenzen",
+      "type": "expense",
+      "systemRole": "unrealisedFx"
+    },
+    {
+      "code": "9995",
+      "name": "Rundung",
+      "type": "expense",
+      "systemRole": "rounding"
+    },
+    {
+      "code": "9990",
+      "name": "Verrechnungskonto",
+      "type": "liability",
+      "systemRole": "suspense"
+    }
+  ],
+  "DESoleTrader": [
+    {
+      "code": "1099",
+      "name": "Bank clearing",
+      "type": "asset",
+      "systemRole": "bankClearing"
+    },
+    {
+      "code": "1800",
+      "name": "Bank",
+      "type": "asset",
+      "systemRole": "bank"
+    },
+    {
+      "code": "1200",
+      "name": "Forderungen aus Lieferungen und Leistungen",
+      "type": "asset",
+      "systemRole": "accountsReceivable"
+    },
+    {
+      "code": "3300",
+      "name": "Verbindlichkeiten aus Lieferungen und Leistungen",
+      "type": "liability",
+      "systemRole": "accountsPayable"
+    },
+    {
+      "code": "3806",
+      "name": "Umsatzsteuer-Kontrolle",
+      "type": "liability",
+      "systemRole": "vatControl"
+    },
+    {
+      "code": "0810",
+      "name": "Lohnsteuer und Sozialabgaben",
+      "type": "liability",
+      "systemRole": "payrollLiabilities"
+    },
+    {
+      "code": "1950",
+      "name": "Privateinlagen",
+      "type": "equity",
+      "systemRole": null
+    },
+    {
+      "code": "2925",
+      "name": "Gewinnvortrag",
+      "type": "equity",
+      "systemRole": "retainedEarnings"
+    },
+    {
+      "code": "9000",
+      "name": "Eröffnungsbilanzkonto",
+      "type": "equity",
+      "systemRole": "openingBalanceEquity"
+    },
+    {
+      "code": "1900",
+      "name": "Privatentnahmen",
+      "type": "equity",
+      "systemRole": "ownerDrawings"
+    },
+    {
+      "code": "4400",
+      "name": "Erlöse 19 %",
+      "type": "income",
+      "systemRole": null
+    },
+    {
+      "code": "4300",
+      "name": "Erlöse 7 %",
+      "type": "income",
+      "systemRole": null
+    },
+    {
+      "code": "4100",
+      "name": "Steuerfreie Umsätze §4 UStG",
+      "type": "income",
+      "systemRole": null
+    },
+    {
+      "code": "6000",
+      "name": "Löhne",
+      "type": "expense",
+      "systemRole": null
+    },
+    {
+      "code": "6800",
+      "name": "Gehälter",
+      "type": "expense",
+      "systemRole": null
+    },
+    {
+      "code": "7250",
+      "name": "Miete",
+      "type": "expense",
+      "systemRole": null
+    },
+    {
+      "code": "6480",
+      "name": "Software",
+      "type": "expense",
+      "systemRole": null
+    },
+    {
+      "code": "6300",
+      "name": "Rechts- und Steuerberatung",
+      "type": "expense",
+      "systemRole": null
+    },
+    {
+      "code": "6560",
+      "name": "Bankgebühren",
+      "type": "expense",
+      "systemRole": null
+    },
+    {
+      "code": "6860",
+      "name": "Realisierte Kursdifferenzen",
+      "type": "expense",
+      "systemRole": "realisedFx"
+    },
+    {
+      "code": "6865",
+      "name": "Unrealisierte Kursdifferenzen",
+      "type": "expense",
+      "systemRole": "unrealisedFx"
+    },
+    {
+      "code": "9995",
+      "name": "Rundung",
+      "type": "expense",
+      "systemRole": "rounding"
+    },
+    {
+      "code": "9990",
+      "name": "Verrechnungskonto",
+      "type": "liability",
+      "systemRole": "suspense"
+    }
+  ],
+  "GENERICCompany": [
+    {
+      "code": "1099",
+      "name": "Bank clearing",
+      "type": "asset",
+      "systemRole": "bankClearing"
+    },
+    {
+      "code": "1000",
+      "name": "Bank account",
+      "type": "asset",
+      "systemRole": "bank"
+    },
+    {
+      "code": "1100",
+      "name": "Trade receivables",
+      "type": "asset",
+      "systemRole": "accountsReceivable"
+    },
+    {
+      "code": "2100",
+      "name": "Trade payables",
+      "type": "liability",
+      "systemRole": "accountsPayable"
+    },
+    {
+      "code": "2200",
+      "name": "Indirect tax payable/receivable",
+      "type": "liability",
+      "systemRole": "vatControl"
+    },
+    {
+      "code": "2300",
+      "name": "Payroll liabilities",
+      "type": "liability",
+      "systemRole": "payrollLiabilities"
+    },
+    {
+      "code": "2500",
+      "name": "Shareholder loan account",
+      "type": "asset",
+      "systemRole": "directorsLoan"
+    },
+    {
+      "code": "3000",
+      "name": "Share capital",
+      "type": "equity",
+      "systemRole": null
+    },
+    {
+      "code": "3100",
+      "name": "Retained earnings",
+      "type": "equity",
+      "systemRole": "retainedEarnings"
+    },
+    {
+      "code": "3200",
+      "name": "Opening balance equity",
+      "type": "equity",
+      "systemRole": "openingBalanceEquity"
+    },
+    {
+      "code": "3300",
+      "name": "Dividends declared",
+      "type": "equity",
+      "systemRole": null
+    },
+    {
+      "code": "4000",
+      "name": "Revenue",
+      "type": "income",
+      "systemRole": null
+    },
+    {
+      "code": "4100",
+      "name": "Other income",
+      "type": "income",
+      "systemRole": null
+    },
+    {
+      "code": "5000",
+      "name": "Cost of sales",
+      "type": "expense",
+      "systemRole": null
+    },
+    {
+      "code": "5100",
+      "name": "Salaries and wages",
+      "type": "expense",
+      "systemRole": null
+    },
+    {
+      "code": "5200",
+      "name": "Rent and utilities",
+      "type": "expense",
+      "systemRole": null
+    },
+    {
+      "code": "5300",
+      "name": "Software subscriptions",
+      "type": "expense",
+      "systemRole": null
+    },
+    {
+      "code": "5400",
+      "name": "Professional fees",
+      "type": "expense",
+      "systemRole": null
+    },
+    {
+      "code": "5500",
+      "name": "Bank charges",
+      "type": "expense",
+      "systemRole": null
+    },
+    {
+      "code": "5800",
+      "name": "Realised exchange differences",
+      "type": "expense",
+      "systemRole": "realisedFx"
+    },
+    {
+      "code": "5810",
+      "name": "Unrealised exchange differences",
+      "type": "expense",
+      "systemRole": "unrealisedFx"
+    },
+    {
+      "code": "9900",
+      "name": "Rounding",
+      "type": "expense",
+      "systemRole": "rounding"
+    },
+    {
+      "code": "9990",
+      "name": "Suspense",
+      "type": "liability",
+      "systemRole": "suspense"
+    }
+  ],
+  "GENERICSoleTrader": [
+    {
+      "code": "1099",
+      "name": "Bank clearing",
+      "type": "asset",
+      "systemRole": "bankClearing"
+    },
+    {
+      "code": "1000",
+      "name": "Business bank account",
+      "type": "asset",
+      "systemRole": "bank"
+    },
+    {
+      "code": "1100",
+      "name": "Trade receivables",
+      "type": "asset",
+      "systemRole": "accountsReceivable"
+    },
+    {
+      "code": "2100",
+      "name": "Trade payables",
+      "type": "liability",
+      "systemRole": "accountsPayable"
+    },
+    {
+      "code": "2200",
+      "name": "Indirect tax payable/receivable",
+      "type": "liability",
+      "systemRole": "vatControl"
+    },
+    {
+      "code": "2300",
+      "name": "Payroll liabilities",
+      "type": "liability",
+      "systemRole": "payrollLiabilities"
+    },
+    {
+      "code": "3000",
+      "name": "Owner's capital",
+      "type": "equity",
+      "systemRole": null
+    },
+    {
+      "code": "3100",
+      "name": "Retained earnings",
+      "type": "equity",
+      "systemRole": "retainedEarnings"
+    },
+    {
+      "code": "3200",
+      "name": "Opening balance equity",
+      "type": "equity",
+      "systemRole": "openingBalanceEquity"
+    },
+    {
+      "code": "3300",
+      "name": "Owner's drawings",
+      "type": "equity",
+      "systemRole": "ownerDrawings"
+    },
+    {
+      "code": "4000",
+      "name": "Revenue",
+      "type": "income",
+      "systemRole": null
+    },
+    {
+      "code": "4100",
+      "name": "Other income",
+      "type": "income",
+      "systemRole": null
+    },
+    {
+      "code": "5000",
+      "name": "Cost of sales",
+      "type": "expense",
+      "systemRole": null
+    },
+    {
+      "code": "5100",
+      "name": "Salaries and wages",
+      "type": "expense",
+      "systemRole": null
+    },
+    {
+      "code": "5200",
+      "name": "Rent and utilities",
+      "type": "expense",
+      "systemRole": null
+    },
+    {
+      "code": "5300",
+      "name": "Software subscriptions",
+      "type": "expense",
+      "systemRole": null
+    },
+    {
+      "code": "5400",
+      "name": "Professional fees",
+      "type": "expense",
+      "systemRole": null
+    },
+    {
+      "code": "5500",
+      "name": "Bank charges",
+      "type": "expense",
+      "systemRole": null
+    },
+    {
+      "code": "5800",
+      "name": "Realised exchange differences",
+      "type": "expense",
+      "systemRole": "realisedFx"
+    },
+    {
+      "code": "5810",
+      "name": "Unrealised exchange differences",
+      "type": "expense",
+      "systemRole": "unrealisedFx"
+    },
+    {
+      "code": "9900",
+      "name": "Rounding",
+      "type": "expense",
+      "systemRole": "rounding"
+    },
+    {
+      "code": "9990",
+      "name": "Suspense",
+      "type": "liability",
+      "systemRole": "suspense"
+    }
+  ]
+}

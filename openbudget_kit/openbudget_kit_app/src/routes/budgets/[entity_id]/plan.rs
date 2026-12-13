@@ -12,7 +12,7 @@ use leptoskit_skribble::WiredBox;
 use leptoskit_skribble::ink::tone_class;
 use openbudget_messages::En;
 use openbudget_messages::Messages;
-use openbudget_serverpod_client::BudgetMonth;
+use openbudget_api_client::BudgetMonth;
 
 use crate::components::balances::budget_amount;
 use crate::components::calm;
@@ -1229,8 +1229,8 @@ mod tests {
 	use leptoskit_testing::Finder;
 	use leptoskit_testing::Queries;
 	use leptoskit_testing::WidgetTester;
-	use openbudget_serverpod_client::Client;
-	use openbudget_serverpod_client::Environment;
+	use openbudget_api_client::Client;
+	use openbudget_api_client::Environment;
 	use leptoskit::reactive::Owner;
 
 	use super::*;

@@ -5,10 +5,10 @@ use std::process::Stdio;
 const EXE: &str = env!("CARGO_BIN_EXE_openbudget_kit");
 
 #[test]
-fn serving_requires_the_monosecret_declaration_at_startup() {
+fn serving_requires_database_configuration_at_startup() {
 	let output = Command::new(EXE).env_clear().output().unwrap();
 	assert!(!output.status.success());
-	assert!(String::from_utf8_lossy(&output.stderr).contains("opencodeZenApiKey"));
+	assert!(String::from_utf8_lossy(&output.stderr).contains("DATABASE_URL"));
 	assert!(output.stdout.is_empty());
 }
 
@@ -55,21 +55,24 @@ fn pdf_worker_reads_text_without_the_web_server_environment() {
 }
 
 #[test]
-fn serving_rejects_a_malformed_key_without_echoing_it() {
+fn serving_rejects_an_invalid_database_url_without_echoing_it() {
 	let output = Command::new(EXE)
 		.env_clear()
-		.env("opencodeZenApiKey", "synthetic-invalid\nkey-material")
+		.env("DATABASE_URL", "synthetic-invalid\nkey-material")
 		.output()
 		.unwrap();
 	assert!(!output.status.success());
 	let error = String::from_utf8_lossy(&output.stderr);
-	assert!(error.contains("InvalidConfiguration(\"opencodeZenApiKey\")"));
+	assert!(error.contains("invalid DATABASE_URL"));
 	assert!(!error.contains("key-material"));
 	assert!(output.stdout.is_empty());
 }
 
 #[test]
+#[ignore = "needs a disposable local Postgres database, run explicitly in CI"]
 fn the_running_web_binary_mounts_both_reader_routes() {
+	let db = std::env::var("SYNTHETIC_DATABASE_URL").unwrap();
+	assert!(db.starts_with("postgres://synthetic@127.0.0.1:"));
 	use std::io::Read;
 	use std::net::TcpListener;
 	use std::net::TcpStream;
@@ -91,6 +94,12 @@ fn the_running_web_binary_mounts_both_reader_routes() {
 			.env_clear()
 			.env("LEPTOS_SITE_ADDR", address.to_string())
 			.env("OPENBUDGET_API_URL", "http://127.0.0.1:1")
+			.env("DATABASE_URL", db)
+			.env(
+				"AUTH_ENCRYPTION_KEYS",
+				"local:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+			)
+			.env("OPENBUDGET_SMTP_URL", "smtp://127.0.0.1:1")
 			.env("opencodeZenApiKey", "synthetic-startup-key")
 			.stdin(Stdio::null())
 			.stdout(Stdio::null())

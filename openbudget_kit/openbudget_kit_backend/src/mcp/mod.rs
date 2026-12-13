@@ -1,26 +1,5 @@
-//! OpenBudget's Model Context Protocol server, served at `/mcp` with
-//! LeptosKit's `leptoskit_mcp`.
-//!
-//! Claude, ChatGPT, Gemini, Grok, Muse and other MCP clients connect here.
-//! LeptosKit speaks the protocol: every MCP revision, `server/discover`, tool
-//! lists filtered by access level, step-up challenges, browser origin
-//! checks, body and rate limits, and an audit trail without secrets. Dart
-//! keeps everything that needs the database: the OAuth authorization server
-//! that signs AI apps in, the personal access tokens, and every tool, prompt
-//! and resource, reached through its gateway (see [`gateway`]).
-//!
-//! Configuration, all optional:
-//!
-//! - `OPENBUDGET_MCP_PUBLIC_URL`: the exact URL people paste into an AI app,
-//!   `https://app.openbudget.app/mcp` by default. Dart's `mcpPublicUrl`
-//!   password must name the same URL, because access tokens are bound to it.
-//! - `OPENBUDGET_MCP_GATEWAY_URL`: the Dart web server's origin, where the
-//!   gateway, `/oauth/*` and the protected resource metadata live.
-//!   `https://app.openbudget.app` by default.
-//! - `OPENBUDGET_MCP_ALLOWED_ORIGINS`: comma-separated browser origins that
-//!   may call `/mcp`. Clients without an `Origin` header are always allowed.
-
-mod catalog;
+//! Kit MCP transport and Agent UI with in-process authorization and execution.
+pub(crate) mod catalog;
 mod gateway;
 mod pages;
 mod verifier;
@@ -40,18 +19,15 @@ use tower::ServiceExt;
 
 pub use self::gateway::Gateway;
 pub use self::gateway::GatewayError;
-pub use self::gateway::HttpGateway;
 pub use self::pages::FRAME_PATH;
 pub use self::pages::RENDER_PATH;
 pub use self::verifier::Upstream;
 
 const PUBLIC_URL: &str = "OPENBUDGET_MCP_PUBLIC_URL";
-const GATEWAY_URL: &str = "OPENBUDGET_MCP_GATEWAY_URL";
 const ALLOWED_ORIGINS: &str = "OPENBUDGET_MCP_ALLOWED_ORIGINS";
 const API_URL: &str = "OPENBUDGET_API_URL";
-const DEFAULT_API_URL: &str = "https://api.openbudget.app";
+const DEFAULT_API_URL: &str = "https://app.openbudget.app";
 const DEFAULT_PUBLIC_URL: &str = "https://app.openbudget.app/mcp";
-const DEFAULT_GATEWAY_URL: &str = "https://app.openbudget.app";
 
 leptoskit_mcp::levels! {
 	/// What an AI app may do with a person's budgets. Each level includes the
@@ -84,11 +60,9 @@ pub enum McpStartupError {
 pub struct McpSettings {
 	/// The exact `/mcp` URL people paste into an AI app.
 	pub public_url: Url,
-	/// The Dart web server's origin.
-	pub gateway_origin: Url,
 	/// Browser origins allowed to call `/mcp`.
 	pub allowed_origins: Vec<String>,
-	/// The Serverpod API, where the app's `/views/<id>` page reads views
+	/// The application API, where the app's `/views/<id>` page reads views
 	/// with the person's own sign-in.
 	pub api_origin: Url,
 }
@@ -103,8 +77,7 @@ impl McpSettings {
 		};
 		let public_url = Url::parse(&read(PUBLIC_URL, DEFAULT_PUBLIC_URL)?)
 			.map_err(|_| McpStartupError::InvalidConfiguration(PUBLIC_URL))?;
-		let gateway_origin = Url::parse(&read(GATEWAY_URL, DEFAULT_GATEWAY_URL)?)
-			.map_err(|_| McpStartupError::InvalidConfiguration(GATEWAY_URL))?;
+
 		let allowed_origins = read(ALLOWED_ORIGINS, "")?
 			.split(',')
 			.map(str::trim)
@@ -115,7 +88,6 @@ impl McpSettings {
 			.map_err(|_| McpStartupError::InvalidConfiguration(API_URL))?;
 		Ok(Self {
 			public_url,
-			gateway_origin,
 			allowed_origins,
 			api_origin,
 		})
@@ -134,10 +106,6 @@ impl McpSettings {
 		}
 	}
 
-	/// The protected resource metadata (RFC 9728) Dart publishes for this
-	/// server. The load balancer sends `/.well-known/oauth-*` on the public
-	/// origin to Dart, so AI apps find it next to `/mcp` even when the
-	/// gateway is reached over a private address.
 	fn resource_metadata_url(&self) -> String {
 		format!(
 			"{}/.well-known/oauth-protected-resource{}",
@@ -155,14 +123,6 @@ pub struct Mcp {
 }
 
 impl Mcp {
-	/// Builds the server from the environment, talking to Dart over HTTP.
-	pub fn from_env() -> Result<Self, McpStartupError> {
-		let settings = McpSettings::from_env()?;
-		let gateway = HttpGateway::new(settings.gateway_origin.as_str())
-			.ok_or(McpStartupError::InvalidConfiguration(GATEWAY_URL))?;
-		Self::new(&settings, Arc::new(gateway))
-	}
-
 	/// Builds the server with any [`Gateway`], such as a test double.
 	pub fn new(settings: &McpSettings, gateway: Arc<dyn Gateway>) -> Result<Self, McpStartupError> {
 		let facts = &catalog::CATALOG_DATA.server;
@@ -175,7 +135,7 @@ impl Mcp {
 			.version(facts.version.clone())
 			.description(
 				"Read, and if you allow it change, your OpenBudget envelope budgets: accounts, \
-				 transactions, the monthly plan, goals, schedules, tax coding and reports.",
+				 transactions, the monthly plan, goals, schedules, and reports.",
 			)
 			.path(settings.path())
 			.site_url(settings.public_origin())
@@ -230,7 +190,7 @@ impl Mcp {
 
 /// The Money guide's short server instructions: the shared rules, then one
 /// line for the connection's level. The full rules are the
-/// `openbudget://guide/rules` resource Dart serves.
+/// `openbudget://guide/rules` resource served here.
 fn guide() -> Guide {
 	let instructions = &catalog::CATALOG_DATA.instructions;
 	Guide::new("openbudget-money-guide")
@@ -239,7 +199,7 @@ fn guide() -> Guide {
 		.static_rules(format!(
 			"{}\n- To show charts, figures or a what-if, read `get_view_guide` once, then call \
 			 `show_view`, or `forecast_what_if` for money coming in, going out or invested. \
-			 `imagine_future` draws its own view. Always give the person the view's link.",
+			 Always give the person the view's link.",
 			instructions.shared
 		))
 		.level_instructions(|level: AccessLevel| match level {
