@@ -104,7 +104,7 @@ pub struct AgentProposal {
 }
 
 /// Encrypted BYOK LLM provider settings per user.
-#[table(name = "agent_provider_settings")]
+#[table(name = "agent_provider_settings", on_account_merge = custom)]
 #[derive(Clone)]
 pub struct AgentProviderSettings {
 	pub id: Id<Self>,

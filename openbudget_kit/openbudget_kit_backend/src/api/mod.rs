@@ -10,6 +10,7 @@ pub mod auth;
 pub mod books;
 pub mod budget;
 pub mod codec;
+mod history;
 pub mod planning;
 pub mod project;
 pub mod spending_cuts;

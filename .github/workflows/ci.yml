@@ -104,6 +104,14 @@ jobs:
             --features openbudget-intake/live-eval -- --include-ignored
           ./target/debug/intake-eval --validate
 
+      - name: rehearse native history recovery on disposable PostgreSQL
+        working-directory: openbudget_kit
+        run: |
+          python3 -m venv "$RUNNER_TEMP/history-venv"
+          "$RUNNER_TEMP/history-venv/bin/pip" install 'psycopg[binary]==3.3.10'
+          export PATH="$(pg_config --bindir):$PATH"
+          "$RUNNER_TEMP/history-venv/bin/python" recovery/rehearse.py
+
       - name: test agent views
         working-directory: openbudget_kit
         run: cargo test --locked -p openbudget-agent-views

@@ -1,6 +1,8 @@
 //! Native LeptosKit accounting, invoicing, receipts, document links, object
 //! blob storage, and high-throughput data import API endpoints.
 
+mod history;
+
 use std::collections::HashMap;
 
 use axum::body::Bytes;
@@ -113,6 +115,7 @@ fn ledger_account_json(a: &LedgerAccount) -> Value {
 		"code": a.code,
 		"name": a.name,
 		"kind": a.kind,
+		"type": a.kind,
 		"systemRole": a.system_role,
 		"currencyCode": a.currency_code,
 		"taxCategoryCode": a.tax_category_code,
@@ -190,10 +193,6 @@ async fn ensure_starter_coa(
 	Ok(insert_many_fast(&state.db, rows).await?)
 }
 
-fn parse_account_kind(raw: &str) -> LedgerAccountType {
-	LedgerAccountType::parse(&raw.to_lowercase()).unwrap_or(LedgerAccountType::Expense)
-}
-
 /// Dispatches `ledger/*` methods.
 pub async fn handle_ledger(
 	state: &BackendState,
@@ -212,6 +211,9 @@ pub async fn handle_ledger(
 			let mut accounts =
 				ensure_starter_coa(state, eid, &entity.country_code, &entity.base_currency_code)
 					.await?;
+			if args["includeArchived"] != true {
+				accounts.retain(|a| a.archived_at.is_none());
+			}
 			accounts.sort_by(|a, b| a.code.cmp(&b.code));
 			let out: Vec<Value> = accounts.iter().map(ledger_account_json).collect();
 			Ok(encode_response(fmt, &out))
@@ -219,16 +221,7 @@ pub async fn handle_ledger(
 		"listJournals" => {
 			let eid = parse_id(s_opt(&args, "entityId").unwrap_or_default(), "entityId")?;
 			let _ = state.require_entity(user_id, eid, RoleLevel::Viewer).await?;
-			let status_filter = s_opt(&args, "status").map(str::to_owned);
-			let mut rows = Journal::query()
-				.filter(|j| j.entity_id.eq(eid))
-				.all(&state.db)
-				.await?;
-			if let Some(st) = status_filter {
-				rows.retain(|j| j.status == st);
-			}
-			rows.sort_by(|a, b| b.date.cmp(&a.date).then_with(|| b.created_at.cmp(&a.created_at)));
-			let out: Vec<Value> = rows.iter().map(journal_json).collect();
+			let out = history::page(state, eid, &args).await?;
 			Ok(encode_response(fmt, &out))
 		}
 		"listJournalLines" => {
@@ -246,6 +239,7 @@ pub async fn handle_ledger(
 				.filter(|l| l.journal_id.eq(jid))
 				.all(&state.db)
 				.await?;
+			history::check_lines(state, journal.entity_id, lines.iter().map(|l| l.ledger_account_id)).await?;
 			lines.sort_by_key(|l| l.line_number);
 			let out: Vec<Value> = lines.iter().map(journal_line_json).collect();
 			Ok(encode_response(fmt, &out))
@@ -299,6 +293,7 @@ pub async fn handle_ledger(
 				parsed_lines.push((idx as i32, acc_id, l.clone(), cc, debit, credit, base_debit, base_credit));
 			}
 
+			history::check_lines(state, eid, parsed_lines.iter().map(|line| line.1)).await?;
 			if is_posting {
 				validate_journal_lines(&core_lines).map_err(|e| ApiError::validation(e.to_string()))?;
 			}
@@ -312,7 +307,7 @@ pub async fn handle_ledger(
 					.first(&state.db)
 					.await?
 					.ok_or_else(|| ApiError::not_found("Journal not found."))?;
-				if j.status == "posted" {
+				if j.status != "draft" {
 					return Err(ApiError::validation(
 						"Posted journals are immutable; reverse instead.",
 					));
@@ -444,7 +439,7 @@ pub async fn handle_ledger(
 				.filter(|l| l.entity_id.eq(eid))
 				.first(&state.db)
 				.await?;
-			let out = lock.map(|l| l.lock_date.to_rfc3339());
+			let out = lock.map(|l| json!({"entityId":eid.to_string(),"lockDate":l.lock_date.to_rfc3339()}));
 			Ok(encode_response(fmt, &out))
 		}
 		"setLockDate" => {
@@ -480,57 +475,23 @@ pub async fn handle_ledger(
 		"trialBalance" => {
 			let eid = parse_id(s_opt(&args, "entityId").unwrap_or_default(), "entityId")?;
 			let (entity, _) = state.require_entity(user_id, eid, RoleLevel::Viewer).await?;
-			let as_of = s_opt(&args, "asOf").map(|s| parse_ts(Some(s)));
-			let (accounts, journals) = tokio::try_join!(
-				LedgerAccount::query().filter(|a| a.entity_id.eq(eid)).all(&state.db),
-				Journal::query().filter(|j| j.entity_id.eq(eid)).all(&state.db),
-			)?;
-			let acc_map: HashMap<Id<LedgerAccount>, &LedgerAccount> =
-				accounts.iter().map(|a| (a.id, a)).collect();
-			let posted_ids: Vec<Id<Journal>> = journals
-				.iter()
-				.filter(|j| j.status == "posted" && as_of.is_none_or(|d| j.date <= d))
-				.map(|j| j.id)
-				.collect();
-			let mut entries = Vec::new();
-			for chunk in posted_ids.chunks(500) {
-				let lines = JournalLine::query()
-					.filter(|l| l.journal_id.in_list(chunk.to_vec()))
-					.all(&state.db)
-					.await?;
-				for l in lines {
-					if let Some(acc) = acc_map.get(&l.ledger_account_id) {
-						entries.push(TrialBalanceEntry {
-							account_code: acc.code.clone(),
-							account_name: acc.name.clone(),
-							account_type: parse_account_kind(&acc.kind),
-							functional_debit_minor: l.base_debit_minor,
-							functional_credit_minor: l.base_credit_minor,
-						});
-					}
-				}
-			}
-			let tb = compute_trial_balance(&entries);
-			Ok(encode_response(
-				fmt,
-				&json!({
-					"currencyCode": entity.base_currency_code,
-					"rows": tb.rows,
-					"totalDebitMinor": tb.total_debit_minor,
-					"totalCreditMinor": tb.total_credit_minor,
-					"isBalanced": tb.is_balanced,
-				}),
-			))
+			let out = history::trial(state, &entity, &args).await?;
+			Ok(encode_response(fmt, &out))
 		}
 		"bankJournal" => {
-			let tid: Id<Transaction> = parse_id(
-				s_opt(&args, "transactionId").unwrap_or_default(),
-				"transactionId",
-			)?;
+			let eid = parse_id(s_opt(&args, "entityId").unwrap_or_default(), "entityId")?;
+			state.require_entity(user_id, eid, RoleLevel::Viewer).await?;
+			let aid = parse_id(s_opt(&args, "accountId").unwrap_or_default(), "accountId")?;
+			let tid = parse_id(s_opt(&args, "transactionId").unwrap_or_default(), "transactionId")?;
+			let revision = args["revision"].as_i64().ok_or_else(|| ApiError::validation("Missing revision."))?;
+			Account::query().filter(|a| a.entity_id.eq(eid) & a.id.eq(aid)).one(&state.db).await?;
+			Transaction::query()
+				.filter(|t| t.entity_id.eq(eid) & t.account_id.eq(aid) & t.id.eq(tid) & t.revision.eq(revision))
+				.one(&state.db).await?;
 			let j = Journal::query()
-				.filter(|x| x.source_transaction_id.eq(Some(tid)))
-				.first(&state.db)
-				.await?;
+				.filter(|j| j.entity_id.eq(eid) & j.source_transaction_id.eq(Some(tid))
+					& j.source_revision.eq(Some(revision)) & j.source.eq("transaction".to_owned()))
+				.first(&state.db).await?;
 			Ok(encode_response(fmt, &j.as_ref().map(journal_json)))
 		}
 		"listBankTransactions" => {

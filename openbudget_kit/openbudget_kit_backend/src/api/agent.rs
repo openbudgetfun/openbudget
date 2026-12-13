@@ -310,6 +310,10 @@ pub async fn handle_agent_domain(
 	let args: Value = decode_body(headers, body)?;
 
 	match (endpoint, method) {
+		("agent", "usageHistory") => {
+			let page = super::history::usage(state, user_id, &args).await?;
+			Ok(encode_response(fmt, &page))
+		}
 		("agent", "listConversations") => {
 			let eid = parse_id(s_opt(&args, "entityId").unwrap_or_default(), "entityId")?;
 			let _ = state.require_entity(user_id, eid, RoleLevel::Viewer).await?;

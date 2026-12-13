@@ -1,0 +1,512 @@
+{
+  "entity": [
+    {
+      "id": "20000000-0000-4000-8000-000000000001",
+      "ownerId": "00000000-0000-4000-8000-000000000001",
+      "name": "Synthetic",
+      "kind": "company",
+      "countryCode": "GB",
+      "baseCurrencyCode": "GBP",
+      "timeZone": "Europe/London",
+      "accountingMode": "ledger",
+      "fiscalYearEndMonth": 4,
+      "fiscalYearEndDay": 5,
+      "includeInNetWorth": true,
+      "sortOrder": 0,
+      "createdAt": "2026-01-01T00:00:00Z",
+      "updatedAt": "2026-01-01T00:00:00Z"
+    },
+    {
+      "id": "bb000000-0000-4000-8000-000000000001",
+      "ownerId": "00000000-0000-4000-8000-000000000002",
+      "name": "Historical assets",
+      "kind": "company",
+      "countryCode": "GB",
+      "baseCurrencyCode": "USD",
+      "timeZone": "Europe/London",
+      "accountingMode": "envelope",
+      "fiscalYearEndMonth": 4,
+      "fiscalYearEndDay": 5,
+      "includeInNetWorth": true,
+      "sortOrder": 3,
+      "createdAt": "2026-04-07",
+      "updatedAt": "2026-04-07"
+    },
+    {
+      "id": "aa000000-0000-4000-8000-000000000001",
+      "ownerId": "00000000-0000-4000-8000-000000000002",
+      "name": "International",
+      "kind": "company",
+      "countryCode": "GB",
+      "baseCurrencyCode": "GBP",
+      "timeZone": "Europe/London",
+      "accountingMode": "ledger",
+      "fiscalYearEndMonth": 12,
+      "fiscalYearEndDay": 31,
+      "includeInNetWorth": true,
+      "sortOrder": 2,
+      "createdAt": "2026-01-03",
+      "updatedAt": "2026-01-03"
+    }
+  ],
+  "account": [
+    {
+      "id": "bb000000-0000-4000-8000-000000000002",
+      "entityId": "bb000000-0000-4000-8000-000000000001",
+      "name": "Saved portfolio",
+      "kind": "crypto",
+      "currencyCode": "USD",
+      "balanceSource": "valuations",
+      "balanceMinor": 1435,
+      "onBudget": false,
+      "sortOrder": 1,
+      "createdAt": "2026-04-07",
+      "updatedAt": "2026-04-07"
+    }
+  ],
+  "account_valuation": [
+    {
+      "id": "bb000000-0000-4000-8000-000000000003",
+      "accountId": "bb000000-0000-4000-8000-000000000002",
+      "valuationDate": "2026-04-07",
+      "valueMinor": 1435,
+      "source": "wallet",
+      "createdAt": "2026-04-07",
+      "updatedAt": "2026-04-07"
+    }
+  ],
+  "agent_conversation": [
+    {
+      "id": "f0000000-0000-4000-8000-000000000010",
+      "entityId": "20000000-0000-4000-8000-000000000001",
+      "userId": "00000000-0000-4000-8000-000000000001",
+      "title": "Private summary",
+      "createdAt": "2026-01-01T00:00:00Z",
+      "updatedAt": "2026-01-01T00:00:00Z"
+    }
+  ],
+  "wallet": [
+    {
+      "id": "bb000000-0000-4000-8000-000000000004",
+      "entityId": "bb000000-0000-4000-8000-000000000001",
+      "accountId": "bb000000-0000-4000-8000-000000000002",
+      "network": "solanaMainnet",
+      "address": "synthetic-invalid-address",
+      "syncStatus": "synced",
+      "lastSyncedAt": "2026-04-07",
+      "createdAt": "2026-04-07",
+      "updatedAt": "2026-04-07"
+    }
+  ],
+  "wallet_holding": [
+    {
+      "id": "bb000000-0000-4000-8000-000000000005",
+      "walletId": "bb000000-0000-4000-8000-000000000004",
+      "network": "solanaMainnet",
+      "assetId": "sample",
+      "position": "available",
+      "name": "Example units",
+      "costBasisMinor": 1002,
+      "realizedPnlMinor": 30,
+      "pnlAsOf": "2026-04-07",
+      "symbol": "TEST",
+      "decimals": 20,
+      "quantityRaw": "1234500000000000000000",
+      "isNft": false,
+      "spamVerdict": "clean",
+      "priceQuality": "cached",
+      "updatedAt": "2026-04-07",
+      "priceCurrencyCode": "USD",
+      "unitPrice": "1.000",
+      "valueMinor": 1235,
+      "priceSource": "coingecko",
+      "priceAsOf": "2026-04-07"
+    },
+    {
+      "id": "bb000000-0000-4000-8000-000000000006",
+      "walletId": "bb000000-0000-4000-8000-000000000004",
+      "network": "solanaMainnet",
+      "assetId": "sample",
+      "position": "staked",
+      "name": "Example stake",
+      "symbol": "TEST",
+      "decimals": 0,
+      "quantityRaw": "2",
+      "isNft": false,
+      "spamVerdict": "allowedByUser",
+      "priceQuality": "cached",
+      "updatedAt": "2026-04-07",
+      "priceCurrencyCode": "USD",
+      "unitPrice": "1.000",
+      "valueMinor": 200,
+      "priceSource": "coingecko",
+      "priceAsOf": "2026-04-07"
+    },
+    {
+      "id": "bb000000-0000-4000-8000-000000000007",
+      "walletId": "bb000000-0000-4000-8000-000000000004",
+      "network": "solanaMainnet",
+      "assetId": "other",
+      "position": "unclaimedRewards",
+      "name": "Unpriced rewards",
+      "symbol": "TEST",
+      "decimals": 0,
+      "quantityRaw": "1",
+      "isNft": false,
+      "spamVerdict": "clean",
+      "priceQuality": "unpriced",
+      "updatedAt": "2026-04-07"
+    },
+    {
+      "id": "bb000000-0000-4000-8000-000000000008",
+      "walletId": "bb000000-0000-4000-8000-000000000004",
+      "network": "solanaMainnet",
+      "assetId": "hidden",
+      "position": "available",
+      "name": "Excluded asset",
+      "symbol": "TEST",
+      "decimals": 0,
+      "quantityRaw": "21",
+      "isNft": false,
+      "spamVerdict": "hiddenByUser",
+      "priceQuality": "cached",
+      "updatedAt": "2026-04-07",
+      "priceCurrencyCode": "USD",
+      "unitPrice": "1.000",
+      "valueMinor": 2100,
+      "priceSource": "coingecko",
+      "priceAsOf": "2026-04-07"
+    }
+  ],
+  "wallet_transaction": [
+    {
+      "id": "bb000000-0000-4000-8000-000000000009",
+      "walletId": "bb000000-0000-4000-8000-000000000004",
+      "network": "solanaMainnet",
+      "createdAt": "2026-04-07",
+      "updatedAt": "2026-04-07",
+      "signature": "synthetic-history-9",
+      "slot": 9,
+      "occurredAt": "2026-04-05T22:59:59.999999Z",
+      "description": "Saved event",
+      "txType": "TEST",
+      "source": "FIXTURE",
+      "category": "Archived",
+      "memo": "Keep this note",
+      "tags": [
+        "test",
+        "history"
+      ],
+      "rawJson": "{\"fixture\":\"source-only\"}",
+      "tokenTransfersJson": "[{\"units\":\"1234500000000000000000\"}]",
+      "pnlCurrencyCode": "USD",
+      "costBasisMinor": 100,
+      "proceedsMinor": 75,
+      "realizedPnlMinor": -25
+    },
+    {
+      "id": "bb000000-0000-4000-8000-000000000010",
+      "walletId": "bb000000-0000-4000-8000-000000000004",
+      "network": "solanaMainnet",
+      "createdAt": "2026-04-07",
+      "updatedAt": "2026-04-07",
+      "signature": "synthetic-history-10",
+      "slot": 10,
+      "occurredAt": "2026-04-05T23:00:00Z",
+      "description": "Saved event",
+      "txType": "TEST",
+      "source": "FIXTURE",
+      "category": "Archived",
+      "memo": "Keep this note",
+      "tags": [
+        "test",
+        "history"
+      ],
+      "rawJson": "{\"fixture\":\"source-only\"}",
+      "tokenTransfersJson": "[{\"units\":\"1234500000000000000000\"}]",
+      "pnlCurrencyCode": "USD",
+      "costBasisMinor": 100,
+      "proceedsMinor": 155,
+      "realizedPnlMinor": 55
+    },
+    {
+      "id": "bb000000-0000-4000-8000-000000000011",
+      "walletId": "bb000000-0000-4000-8000-000000000004",
+      "network": "solanaMainnet",
+      "createdAt": "2026-04-07",
+      "updatedAt": "2026-04-07",
+      "signature": "synthetic-history-11",
+      "slot": 11,
+      "occurredAt": null,
+      "description": "Saved event",
+      "txType": "TEST",
+      "source": "FIXTURE",
+      "category": "Archived",
+      "memo": "Keep this note",
+      "tags": [
+        "test",
+        "history"
+      ],
+      "rawJson": "{\"fixture\":\"source-only\"}",
+      "tokenTransfersJson": "[{\"units\":\"1234500000000000000000\"}]"
+    }
+  ],
+  "agent_usage_record": [
+    {
+      "id": "bb000000-0000-4000-8000-000000000012",
+      "userId": "00000000-0000-4000-8000-000000000001",
+      "conversationId": "f0000000-0000-4000-8000-000000000010",
+      "provider": "zen",
+      "model": "synthetic-zen",
+      "promptTokens": 91,
+      "cachedTokens": 73,
+      "completionTokens": 10,
+      "costMicroUsd": 901,
+      "createdAt": "2026-04-07",
+      "allowancePeriodStart": "2026-04-01",
+      "allowancePeriodEnd": "2026-05-01"
+    },
+    {
+      "id": "bb000000-0000-4000-8000-000000000013",
+      "userId": "00000000-0000-4000-8000-000000000001",
+      "conversationId": null,
+      "provider": "byo",
+      "model": "synthetic-byo",
+      "promptTokens": 91,
+      "cachedTokens": 73,
+      "completionTokens": 10,
+      "costMicroUsd": 0,
+      "createdAt": "2026-04-07"
+    },
+    {
+      "id": "bb000000-0000-4000-8000-000000000014",
+      "userId": "00000000-0000-4000-8000-000000000002",
+      "conversationId": null,
+      "provider": "enclave",
+      "model": "synthetic-enclave",
+      "promptTokens": 91,
+      "cachedTokens": 73,
+      "completionTokens": 10,
+      "costMicroUsd": 204,
+      "createdAt": "2026-04-07",
+      "allowancePeriodStart": "2026-04-01",
+      "allowancePeriodEnd": "2026-05-01"
+    }
+  ],
+  "ledger_account": [
+    {
+      "id": "f0000000-0000-4000-8000-000000000004",
+      "entityId": "20000000-0000-4000-8000-000000000001",
+      "code": "1000",
+      "name": "asset",
+      "type": "asset",
+      "currencyCode": "GBP",
+      "createdAt": "2026-01-01T00:00:00Z"
+    },
+    {
+      "id": "f0000000-0000-4000-8000-000000000005",
+      "entityId": "20000000-0000-4000-8000-000000000001",
+      "code": "3000",
+      "name": "equity",
+      "type": "equity",
+      "currencyCode": "GBP",
+      "createdAt": "2026-01-01T00:00:00Z",
+      "archivedAt": "2026-02-02"
+    },
+    {
+      "id": "aa000000-0000-4000-8000-000000000020",
+      "code": "1010",
+      "name": "JPY bank",
+      "type": "asset",
+      "currencyCode": "JPY",
+      "createdAt": "2026-01-03",
+      "entityId": "aa000000-0000-4000-8000-000000000001"
+    },
+    {
+      "id": "aa000000-0000-4000-8000-000000000021",
+      "code": "1011",
+      "name": "GBP bank",
+      "type": "asset",
+      "currencyCode": "GBP",
+      "createdAt": "2026-01-03",
+      "entityId": "aa000000-0000-4000-8000-000000000001"
+    }
+  ],
+  "journal": [
+    {
+      "id": "f0000000-0000-4000-8000-000000000008",
+      "entityId": "20000000-0000-4000-8000-000000000001",
+      "date": "2026-01-01",
+      "reference": "Opening",
+      "status": "reversed",
+      "source": "manual",
+      "postedBy": "00000000-0000-4000-8000-000000000001",
+      "postedAt": "2026-01-01T00:00:00Z",
+      "createdAt": "2026-01-01T00:00:00Z"
+    },
+    {
+      "id": "aa000000-0000-4000-8000-000000000022",
+      "date": "2026-01-03",
+      "reference": "Conversion",
+      "status": "posted",
+      "source": "manual",
+      "postedBy": "00000000-0000-4000-8000-000000000002",
+      "postedAt": "2026-01-03",
+      "createdAt": "2026-01-03",
+      "entityId": "aa000000-0000-4000-8000-000000000001"
+    },
+    {
+      "id": "cc000000-0000-4000-8000-000000000001",
+      "entityId": "20000000-0000-4000-8000-000000000001",
+      "date": "2026-02-01",
+      "reference": "Opening-REV",
+      "status": "posted",
+      "source": "reversal",
+      "postedBy": "00000000-0000-4000-8000-000000000001",
+      "postedAt": "2026-02-01",
+      "createdAt": "2026-02-01",
+      "reversalOfJournalId": "f0000000-0000-4000-8000-000000000008"
+    }
+  ],
+  "journal_line": [
+    {
+      "id": "f0000000-0000-4000-8000-000000000006",
+      "journalId": "f0000000-0000-4000-8000-000000000008",
+      "ledgerAccountId": "f0000000-0000-4000-8000-000000000004",
+      "lineNumber": 0,
+      "debitMinor": 12345,
+      "creditMinor": 0,
+      "baseDebitMinor": 12345,
+      "baseCreditMinor": 0,
+      "currencyCode": "GBP",
+      "fxRate": "1",
+      "fxRateDate": "2026-01-01",
+      "fxRateSource": "identity"
+    },
+    {
+      "id": "f0000000-0000-4000-8000-000000000007",
+      "journalId": "f0000000-0000-4000-8000-000000000008",
+      "ledgerAccountId": "f0000000-0000-4000-8000-000000000005",
+      "lineNumber": 1,
+      "debitMinor": 0,
+      "creditMinor": 12345,
+      "baseDebitMinor": 0,
+      "baseCreditMinor": 12345,
+      "currencyCode": "GBP",
+      "fxRate": "1",
+      "fxRateDate": "2026-01-01",
+      "fxRateSource": "identity"
+    },
+    {
+      "id": "aa000000-0000-4000-8000-000000000023",
+      "journalId": "aa000000-0000-4000-8000-000000000022",
+      "ledgerAccountId": "aa000000-0000-4000-8000-000000000020",
+      "lineNumber": 0,
+      "debitMinor": 150,
+      "creditMinor": 0,
+      "baseDebitMinor": 75,
+      "baseCreditMinor": 0,
+      "currencyCode": "JPY",
+      "fxRate": "0.005",
+      "fxRateDate": "2026-01-03",
+      "fxRateSource": "manual"
+    },
+    {
+      "id": "aa000000-0000-4000-8000-000000000024",
+      "journalId": "aa000000-0000-4000-8000-000000000022",
+      "ledgerAccountId": "aa000000-0000-4000-8000-000000000021",
+      "lineNumber": 1,
+      "debitMinor": 0,
+      "creditMinor": 75,
+      "baseDebitMinor": 0,
+      "baseCreditMinor": 75,
+      "currencyCode": "GBP",
+      "fxRate": "1",
+      "fxRateDate": "2026-01-03",
+      "fxRateSource": "identity"
+    },
+    {
+      "id": "cc000000-0000-4000-8000-000000000002",
+      "journalId": "cc000000-0000-4000-8000-000000000001",
+      "ledgerAccountId": "f0000000-0000-4000-8000-000000000004",
+      "lineNumber": 0,
+      "debitMinor": 0,
+      "creditMinor": 12345,
+      "baseDebitMinor": 0,
+      "baseCreditMinor": 12345,
+      "currencyCode": "GBP",
+      "fxRate": "1",
+      "fxRateDate": "2026-01-01",
+      "fxRateSource": "identity"
+    },
+    {
+      "id": "cc000000-0000-4000-8000-000000000003",
+      "journalId": "cc000000-0000-4000-8000-000000000001",
+      "ledgerAccountId": "f0000000-0000-4000-8000-000000000005",
+      "lineNumber": 1,
+      "debitMinor": 12345,
+      "creditMinor": 0,
+      "baseDebitMinor": 12345,
+      "baseCreditMinor": 0,
+      "currencyCode": "GBP",
+      "fxRate": "1",
+      "fxRateDate": "2026-01-01",
+      "fxRateSource": "identity"
+    }
+  ],
+  "ledger_period_lock": [
+    {
+      "id": "f0000000-0000-4000-8000-000000000009",
+      "entityId": "20000000-0000-4000-8000-000000000001",
+      "lockDate": "2025-12-31",
+      "setBy": "00000000-0000-4000-8000-000000000001",
+      "setAt": "2026-01-01T00:00:00Z"
+    }
+  ],
+  "audit_event": [
+    {
+      "id": "ee000000-0000-4000-8000-000000000007",
+      "entityId": "20000000-0000-4000-8000-000000000001",
+      "createdAt": "2026-01-01",
+      "actorId": "00000000-0000-4000-8000-000000000001",
+      "action": "journalPosted",
+      "subjectType": "journal",
+      "subjectId": "f0000000-0000-4000-8000-000000000008",
+      "payloadJson": "{ \"reference\": \"Opening\" }"
+    }
+  ],
+  "fx_rate": [
+    {
+      "id": "aa000000-0000-4000-8000-000000000002",
+      "rateDate": "2026-01-01",
+      "currencyCode": "USD",
+      "rate": "1",
+      "provider": "currencyapi",
+      "fetchedAt": "2026-01-01T12:00:00Z"
+    },
+    {
+      "id": "aa000000-0000-4000-8000-000000000003",
+      "rateDate": "2026-01-01",
+      "currencyCode": "GBP",
+      "rate": "0.7500",
+      "provider": "currencyapi",
+      "fetchedAt": "2026-01-01T12:00:00Z"
+    },
+    {
+      "id": "aa000000-0000-4000-8000-000000000004",
+      "rateDate": "2026-01-02",
+      "currencyCode": "JPY",
+      "rate": "150",
+      "provider": "currencyapi",
+      "fetchedAt": "2026-01-02T12:00:00Z"
+    },
+    {
+      "id": "aa000000-0000-4000-8000-000000000005",
+      "rateDate": "2026-01-10",
+      "currencyCode": "GBP",
+      "rate": "0.80",
+      "provider": "currencyapi",
+      "fetchedAt": "2026-01-10T12:00:00Z"
+    }
+  ]
+}
