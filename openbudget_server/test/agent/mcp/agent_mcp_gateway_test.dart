@@ -905,6 +905,7 @@ void main() {
             'forecast_what_if',
             'imagine_future',
             'forecast_project',
+            'compare_purchase',
           ]),
         );
         final show = catalog.firstWhere((t) => t['name'] == 'show_view');
@@ -931,6 +932,248 @@ void main() {
     });
 
     group('when an AI app shows the person a view', () {
+      test('purchase decisions stay private across tools, sessions and linked scenario revisions', () async {
+        final entity = await createEntity('Studio');
+        final scope = {'entityId': entity.id.toString()};
+        final read = await createToken(canPropose: false);
+        final before = await Transaction.db.count(rawSession);
+        final balances = await callTool(read, 'list_accounts', scope);
+        final project = await callTool(secret, 'save_project', {
+          ...scope,
+          'plan': {
+            'title': 'Studio setup',
+            'start': '2027-04-01',
+            'currency': 'GBP',
+            'openingMinor': 45000,
+            'bufferMinor': 5000,
+            'scenario': 'Equipment',
+            'flows': [
+              {
+                'label': 'Income',
+                'phase': 'Work',
+                'date': '2027-04-28',
+                'kind': 'income',
+                'optional': false,
+                'months': 1,
+                'amountMinor': 60000,
+              },
+            ],
+          },
+        });
+        final projectKey = {'projectId': project['projectId']};
+        ProjectJson payment(
+          String kind,
+          String date,
+          int amount, {
+          int? interest = 0,
+        }) => {
+          'kind': kind,
+          'date': date,
+          'due': date,
+          'principalMinor': amount,
+          'interestMinor': ?interest,
+          'feeMinor': 0,
+        };
+        const day = '2027-04-02';
+        const later = '2027-05-02';
+        final offer = {
+          'productId': 'desk',
+          'product': 'Desk',
+          'variantId': 'oak',
+          'model': 'Studio',
+          'size': '120 cm',
+          'colour': 'Oak',
+          'spec': 'Adjustable',
+          'offerId': 'spring',
+          'seller': 'Example',
+          'capturedAt': '2027-03-01T09:00:00Z',
+          'url': 'https://example.org/desk?finish=oak',
+          'currency': 'GBP',
+          'priceMinor': 49000,
+          'shippingMinor': 1000,
+          'plans': [
+            {
+              'planId': 'cash',
+              'kind': 'upfront',
+              'purchaseDate': day,
+              'payments': [payment('payoff', day, 50000)],
+            },
+            {
+              'planId': 'split',
+              'kind': 'instalments',
+              'purchaseDate': day,
+              'payments': [
+                payment('deposit', day, 10000),
+                payment('instalment', later, 40000, interest: 1200),
+              ],
+            },
+            {
+              'planId': 'promo',
+              'kind': 'card',
+              'terms': 'Check {seller} terms',
+              'purchaseDate': day,
+              'payments': [payment('payoff', later, 50000, interest: null)],
+            },
+          ],
+        };
+        final decision = {
+          'title': 'Desk',
+          ...projectKey,
+          'phase': 'Furnish',
+          'currency': 'GBP',
+          'offers': [offer],
+        };
+        final args = {...scope, 'decision': decision};
+        Future<void> denied(String token, String name, ProjectJson args) async {
+          final response = await send(
+            _request('tools/call', params: {'name': name, 'arguments': args}),
+            token: token,
+          );
+          expect(_result(response)['isError'], isTrue);
+        }
+
+        await denied(read, 'save_purchase_decision', args);
+        await denied(secret, 'save_purchase_decision', {
+          ...args,
+          'planId': 'cash',
+        });
+        await denied(read, 'compare_purchase', {
+          ...scope,
+          'decision': {
+            ...decision,
+            'offers': [
+              {...offer, 'currency': 'EUR'},
+            ],
+          },
+        });
+        expect(
+          (await callTool(read, 'list_purchase_decisions', scope))['decisions'],
+          isEmpty,
+        );
+        final saved = await callTool(secret, 'save_purchase_decision', args);
+        final key = {'decisionId': saved['decisionId']};
+        final otherBudget = await createEntity('Other studio');
+        await denied(read, 'compare_purchase', {
+          'entityId': otherBudget.id.toString(),
+          ...key,
+        });
+        final reopened = await callTool(read, 'compare_purchase', {
+          ...scope,
+          ...key,
+        });
+        expect(reopened['decision'], decision);
+        final viewId = UuidValue.fromString(reopened['viewId']! as String);
+        final next = createAuthenticatedSession(
+          sessionBuilder,
+          userIdentifier: userId.toString(),
+        );
+        final view = await endpoints.agentView.get(next, viewId);
+        expect(view.source, contains('<Choice'));
+        expect(view.source, isNot(contains('Check {seller}')));
+        expect(view.dataJson, contains('Check {seller}'));
+        Future<ProjectJson> app(
+          TestSessionBuilder who,
+          String op,
+          ProjectJson request,
+        ) async => jsonDecode(
+          await endpoints.project.forecast(
+            who,
+            entity.id!,
+            op,
+            jsonEncode(request),
+          ),
+        ) as ProjectJson;
+        final outsider = _newUser(sessionBuilder);
+        await _ensureAuthUser(sessionBuilder, outsider.userId);
+        await expectLater(
+          app(outsider.session, 'purchase.open', key),
+          throwsA(isA<NotFoundException>()),
+        );
+        await EntityMember.db.insertRow(
+          rawSession,
+          EntityMember(
+            entityId: entity.id!,
+            userId: outsider.userId,
+            role: EntityRole.editor,
+          ),
+        );
+        expect(
+          (await app(outsider.session, 'purchase.list', {}))['decisions'],
+          isEmpty,
+        );
+        await expectLater(
+          app(outsider.session, 'purchase.open', key),
+          throwsA(isA<NotFoundException>()),
+        );
+        await expectLater(
+          app(outsider.session, 'purchase.save', {'decision': decision}),
+          throwsA(isA<NotFoundException>()),
+        );
+        await expectLater(
+          endpoints.agentView.get(outsider.session, viewId),
+          throwsA(isA<NotFoundException>()),
+        );
+        await endpoints.agentView.delete(next, viewId);
+        expect(
+          (await app(next, 'purchase.open', key))['report'],
+          reopened['report'],
+        );
+        final update = {...args, ...key, 'revision': 1};
+        expect(
+          (await callTool(
+            secret,
+            'save_purchase_decision',
+            update,
+          ))['revision'],
+          2,
+        );
+        await denied(secret, 'save_purchase_decision', update);
+        await denied(secret, 'save_purchase_decision', {
+          ...args,
+          'decision': {
+            ...decision,
+            'offers': [
+              {...offer, 'seller': 'Changed'},
+            ],
+          },
+        });
+        Future<ProjectJson> select(String? choice, int rev, int projectRev) =>
+            app(next, 'purchase.select', {
+              ...key,
+              'revision': rev,
+              'projectRevision': projectRev,
+              'planId': choice,
+            });
+        Future<ProjectJson> open() => app(next, 'open', projectKey);
+        expect((await open())['purchases'], isEmpty);
+        expect((await select('promo', 2, 1))['error'], isNotNull);
+        expect((await select('cash', 2, 1))['revision'], 3);
+        expect((await select('cash', 2, 1))['error'], isNotNull);
+        expect((await select('split', 3, 1))['error'], isNotNull);
+        await denied(secret, 'save_purchase_decision', {
+          ...update,
+          'revision': 3,
+        });
+        final split = await select('split', 3, 2);
+        expect(split['selectedPlan'], 'split');
+        final selected = await open();
+        expect(selected['purchases'], hasLength(1));
+        final report = selected['report']! as ProjectJson;
+        expect((report['staged']! as ProjectJson)['endMinor'], 53800);
+        expect((report['staged']! as ProjectJson)['lowMinor'], 35000);
+        expect((report['baseline']! as ProjectJson)['endMinor'], 105000);
+        expect(
+          (await app(next, 'purchase.open', key))['report'],
+          reopened['report'],
+        );
+        final edits = {...projectKey, 'revision': 3, 'plan': selected['plan']};
+        expect((await app(next, 'simulate', edits))['report'], report);
+        expect((await app(next, 'save', edits))['report'], report);
+        expect((await select(null, 4, 4))['revision'], 5);
+        expect((await open())['purchases'], isEmpty);
+        expect(await Transaction.db.count(rawSession), before);
+        expect(await callTool(secret, 'list_accounts', scope), balances);
+      });
       test('private project roundtrips between MCP and another app session without posting', () async {
         final entity = await createEntity('Moving test');
         final scope = {'entityId': entity.id.toString()};

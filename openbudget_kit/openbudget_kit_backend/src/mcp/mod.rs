@@ -241,6 +241,7 @@ fn guide() -> Guide {
 			 `show_view`, or `forecast_what_if` for money coming in, going out or invested. \
 			 For dated cash or a staged purchase, use `project_baseline` and `forecast_project`. \
 			 Reopen by projectId. Only call `save_project` on request. \
+             Use compare_purchase for sourced offers. Save with save_purchase_decision only on request. Selection stays in the app. \
 			 `imagine_future` draws its own view. Always give the person the view's link.",
 			instructions.shared
 		))

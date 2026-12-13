@@ -29,7 +29,7 @@ use crate::theme::{CORAL, GRAPE, MINT, PINK, SKY, SUN};
 #[derive(Route, Clone, Debug, PartialEq, Default)]
 pub struct WhatIf {
 	pub entity_id: String,
-	/// `home`, `car` or `project`. A home when absent.
+	/// `home`, `car`, `project` or `purchase`. A home when absent.
 	pub kind: Option<String>,
 }
 
@@ -44,6 +44,7 @@ enum Tab {
 	Home,
 	Car,
 	Project,
+	Purchase,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -222,7 +223,7 @@ impl Screen {
 		let decimals = self.base.decimals();
 		let Some(request) = self.form.with_untracked(|f| {
 			Some(match f.tab {
-				Tab::Project => return None,
+				Tab::Project | Tab::Purchase => return None,
 				Tab::Home => home_request(&f.home, decimals).map(Request::Home),
 				Tab::Car => car_request(&f.car, decimals).map(Request::Car),
 			})
@@ -478,6 +479,7 @@ pub fn Page(route: &WhatIf, navigation: &Navigation) -> Element {
 	let key = (&route.entity_id, generation);
 	let initial_tab = match route.kind.as_deref() {
 		Some("project") => Tab::Project,
+		Some("purchase") => Tab::Purchase,
 		Some("car") => Tab::Car,
 		_ => Tab::Home,
 	};
@@ -497,6 +499,7 @@ pub fn Page(route: &WhatIf, navigation: &Navigation) -> Element {
 	let initial = screen.clone();
 	remember_keyed(&key, move || initial.load_preferences());
 
+	let purchases = crate::projects::purchases::Editor::new(&session, &route.entity_id);
 	let projects = crate::projects::Editor::new(&session, &route.entity_id);
 	let (tab, tabs, form_view, problem) = screen.form.with(|form| {
 		let tab = form.tab;
@@ -505,6 +508,7 @@ pub fn Page(route: &WhatIf, navigation: &Navigation) -> Element {
 			(Tab::Home, "A home"),
 			(Tab::Car, "A car"),
 			(Tab::Project, "Projects"),
+			(Tab::Purchase, "Purchases"),
 		]
 		.map(|(value, label)| {
 			calm_forms::choice(label, tab == value)
@@ -520,6 +524,7 @@ pub fn Page(route: &WhatIf, navigation: &Navigation) -> Element {
 			Tab::Home => home_form(&screen, &form.home, uk),
 			Tab::Car => car_form(&screen, &form.car),
 			Tab::Project => projects.render(),
+			Tab::Purchase => purchases.render(),
 		};
 		(
 			tab,
@@ -529,6 +534,16 @@ pub fn Page(route: &WhatIf, navigation: &Navigation) -> Element {
 		)
 	});
 
+	if tab == Tab::Purchase {
+		return planning::scroll_page(
+			"max-w-[52rem]",
+			Some(planning::back_to_more(navigation, &route.entity_id)),
+			"Planned purchases",
+			None,
+			"Compare offers and payment dates against the same starting cash. Your drafts are private.",
+			vec![tabs, form_view],
+		);
+	}
 	if tab == Tab::Project {
 		return planning::scroll_page(
 			"max-w-[52rem]",
@@ -559,7 +574,7 @@ pub fn Page(route: &WhatIf, navigation: &Navigation) -> Element {
 			)
 		};
 		let results = match tab {
-			Tab::Project => None,
+			Tab::Project | Tab::Purchase => None,
 			Tab::Home => plans.home_plan.as_ref().map(|plan| {
 				Element::memo(
 					(0u8, plans.home_rev, width_band, &screen.base.currency),

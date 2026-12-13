@@ -1,5 +1,7 @@
 //! Editable project snapshots. The app only converts display units. Every
 //! balance, including every scenario switch, comes from the server report.
+pub(crate) mod purchases;
+
 use crate::components::{calm, calm_forms, entry_form};
 use crate::services::{session::Session, tasks};
 use crate::theme::{BG_BRAND, CORAL, FIGURES, GRAPE, INK_2, MINT, TEXT_PAPER};
@@ -127,7 +129,7 @@ impl Editor {
 					});
 					return;
 				};
-				let mut req = if action == "save" && !s.saved.is_null() {
+				let mut req = if !s.saved.is_null() {
 					s.saved
 				} else {
 					json!({})
@@ -142,27 +144,12 @@ impl Editor {
 		});
 		let this = self.clone();
 		tasks::spawn(async move {
-			let args =
-				json!({"entityId":this.entity,"operation":operation,"request":request.to_string()});
-			let result = this
-				.session
-				.request(|client, token| {
-					let args = args.clone();
-					async move {
-						client
-							.call::<_, String>("project", "forecast", &args, Some(&token))
-							.await
-					}
-				})
-				.await;
+			let data = forecast(&this.session, &this.entity, operation, request).await;
 			if this.state.try_with_untracked(|_| ()).is_none() {
 				return;
 			}
 			this.state.update(|s| {
 				s.pending = false;
-				let data = result
-					.ok()
-					.and_then(|v| serde_json::from_str::<Value>(&v).ok());
 				if let Some(data) = data {
 					s.accept(action, data);
 				} else {
@@ -444,6 +431,12 @@ impl Editor {
 						},
 					)),
 			);
+		if let Some(links) = report["purchases"].as_object().filter(|p| !p.is_empty()) {
+			result = result.child(note(format!(
+				"Scenario includes {} linked purchase(s). Change their schedules in Purchases.",
+				links.len()
+			)));
+		}
 		if let Some(date) = p["firstBreach"].as_str() {
 			result = result.child(
 				Text(format!(
@@ -561,6 +554,7 @@ impl State {
 				}
 				self.plan = editable(data["plan"].clone());
 				self.report = data["report"].clone();
+				self.report["purchases"] = data["purchases"].clone();
 				self.path = "staged".into();
 				self.editing = None;
 				self.list.clear();
@@ -579,4 +573,25 @@ impl State {
 			obj.remove("deferred");
 		}
 	}
+}
+
+async fn forecast(
+	session: &Session,
+	entity: &str,
+	operation: &str,
+	request: Value,
+) -> Option<Value> {
+	let args = json!({"entityId":entity,"operation":operation,"request":request.to_string()});
+	let result = session
+		.request(|client, token| {
+			let args = args.clone();
+			async move {
+				client
+					.call::<_, String>("project", "forecast", &args, Some(&token))
+					.await
+			}
+		})
+		.await
+		.ok()?;
+	serde_json::from_str(&result).ok()
 }
