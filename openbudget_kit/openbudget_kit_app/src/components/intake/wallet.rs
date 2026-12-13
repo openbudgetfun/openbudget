@@ -462,7 +462,7 @@ pub(crate) fn watch_wallet(
 	offer.entity_id = entity_id;
 	offer.opener = opener;
 	offer.wallet.typed = Some(String::new());
-	session.door.offer.set(Some(offer));
+	session.door().offer.set(Some(offer));
 }
 
 /// Looks up the offer's address: whether this server can read its chain,

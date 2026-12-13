@@ -88,7 +88,7 @@ impl Jpeg {
 
 	/// The clockwise turn, in degrees, that shows the photo upright. A
 	/// mirrored orientation keeps only its turn.
-	pub fn orientation_degrees(&self) -> u16 {
+	pub(crate) fn orientation_degrees(&self) -> u16 {
 		match self.orientation {
 			3 | 4 => 180,
 			5 | 6 => 90,

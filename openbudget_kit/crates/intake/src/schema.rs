@@ -2,6 +2,7 @@ use chrono::Datelike;
 use chrono::NaiveDate;
 use openbudget_money::CURRENCIES;
 use openbudget_money::MAX_SAFE_MINOR;
+#[cfg(feature = "schema")]
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde::Deserializer;
@@ -9,11 +10,13 @@ use serde::Serialize;
 use serde::de;
 
 /// The schema sent to the extractor is derived from the same types used to read its output.
+#[cfg(feature = "schema")]
 pub fn output_schema() -> schemars::Schema {
 	schemars::schema_for!(Intake)
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct Intake {
 	pub kind: Kind,
@@ -44,9 +47,8 @@ pub struct Intake {
 	pub notice: Option<Notice>,
 }
 
-#[derive(
-	Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize, JsonSchema,
-)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum Kind {
 	BankStatement,
@@ -65,6 +67,7 @@ pub enum Kind {
 	Unsure,
 }
 
+#[cfg(any(test, feature = "live-eval"))]
 impl Kind {
 	pub const fn has_statement_rows(self) -> bool {
 		matches!(
@@ -74,7 +77,8 @@ impl Kind {
 	}
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum Confidence {
 	High,
@@ -82,14 +86,16 @@ pub enum Confidence {
 	Low,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct Party {
 	pub role: PartyRole,
 	pub name: String,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum PartyRole {
 	Issuer,
@@ -102,7 +108,8 @@ pub enum PartyRole {
 	Taxpayer,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, JsonSchema)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
 #[serde(transparent)]
 pub struct Date(NaiveDate);
 
@@ -114,11 +121,6 @@ impl Date {
 
 	pub const fn naive(self) -> NaiveDate {
 		self.0
-	}
-
-	pub fn previous_day(self) -> Option<Self> {
-		let date = self.0.pred_opt()?;
-		(date.year() > 0).then_some(Self(date))
 	}
 }
 
@@ -137,9 +139,16 @@ impl<'de> Deserialize<'de> for Date {
 	}
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, JsonSchema)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
 #[serde(transparent)]
-pub struct CurrencyCode(#[schemars(with = "String", regex(pattern = "^[A-Z]{3}$"))] &'static str);
+pub struct CurrencyCode(
+	#[cfg_attr(
+		feature = "schema",
+		schemars(with = "String", regex(pattern = "^[A-Z]{3}$"))
+	)]
+	&'static str,
+);
 
 impl CurrencyCode {
 	pub const fn as_str(self) -> &'static str {
@@ -159,11 +168,15 @@ impl<'de> Deserialize<'de> for CurrencyCode {
 	}
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct Money {
 	/// Signed where meaningful. Transaction rows store a nonnegative magnitude.
-	#[schemars(range(min = -9007199254740991_i64, max = 9007199254740991_i64))]
+	#[cfg_attr(
+		feature = "schema",
+		schemars(range(min = -9007199254740991_i64, max = 9007199254740991_i64))
+	)]
 	#[serde(deserialize_with = "ledger_minor")]
 	pub minor: i64,
 	pub currency: CurrencyCode,
@@ -181,7 +194,8 @@ fn ledger_minor<'de, D: Deserializer<'de>>(deserializer: D) -> Result<i64, D::Er
 	Ok(value)
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct Receipt {
 	pub merchant: String,
@@ -190,18 +204,20 @@ pub struct Receipt {
 	#[serde(default, skip_serializing_if = "Vec::is_empty")]
 	pub line_items: Vec<LineItem>,
 	/// The explicitly masked payment method suffix, never a complete number.
-	#[schemars(regex(pattern = "^[0-9]{4}$"))]
+	#[cfg_attr(feature = "schema", schemars(regex(pattern = "^[0-9]{4}$")))]
 	pub payment_tail: Option<String>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct LineItem {
 	pub description: String,
 	pub amount: Option<Money>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct Balance {
 	pub basis: BalanceBasis,
@@ -209,14 +225,16 @@ pub struct Balance {
 	pub closing: Option<Money>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum BalanceBasis {
 	Funds,
 	Debt,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct Row {
 	pub date: Option<Date>,
@@ -231,7 +249,8 @@ pub struct Row {
 	pub own_transfer: bool,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum Direction {
 	Inflow,
@@ -239,7 +258,8 @@ pub enum Direction {
 	Unknown,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum RowStatus {
 	Posted,
@@ -247,14 +267,16 @@ pub enum RowStatus {
 	Unknown,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct Action {
 	pub summary: String,
 	pub change: Change,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Change {
 	AddTransactions {
@@ -280,7 +302,8 @@ pub enum Change {
 	Nothing {},
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum TransactionSource {
 	PostedRows,
@@ -288,7 +311,8 @@ pub enum TransactionSource {
 	RefundTotal,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum Cadence {
 	Weekly,
@@ -297,7 +321,8 @@ pub enum Cadence {
 	Yearly,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum AccountKind {
 	Bank,
@@ -307,7 +332,8 @@ pub enum AccountKind {
 
 /// The facts of a fine, penalty or fee letter, as printed. Dates and
 /// amounts that are not printed are left out, never worked out.
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct Notice {
 	pub notice_kind: NoticeKind,
@@ -345,7 +371,8 @@ pub struct Notice {
 	pub steps: Vec<NoticeStep>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum NoticeKind {
 	CouncilPcn,
@@ -359,7 +386,8 @@ pub enum NoticeKind {
 	Other,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum NoticeAction {
 	PayReduced,
@@ -372,7 +400,8 @@ pub enum NoticeAction {
 	Pay,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct NoticeStage {
 	pub amount: Money,
@@ -381,14 +410,16 @@ pub struct NoticeStage {
 	pub until: Option<Date>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct NoticeDeadline {
 	pub action: NoticeAction,
 	pub due_on: Date,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct NoticeStep {
 	pub action: NoticeAction,

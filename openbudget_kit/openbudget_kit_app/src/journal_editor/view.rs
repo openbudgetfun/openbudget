@@ -129,7 +129,7 @@ pub(super) fn render(screen: &Screen, title: &str) -> Element {
 fn backdrop(screen: &Screen) -> Element {
 	let navigation = &screen.navigation;
 	let entity_id = &screen.entity_id;
-	let state = screen.session.books_memory.for_budget(entity_id).get();
+	let state = screen.session.books_memory().for_budget(entity_id).get();
 	let body = if state.loaded {
 		journals::register(
 			&state,

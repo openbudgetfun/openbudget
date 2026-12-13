@@ -17,16 +17,23 @@ use crate::navigation::return_to;
 use crate::routes::Navigation;
 use crate::routes::Route;
 use crate::theme::BALLPOINT_MIST;
+use crate::theme::BG_CONTROL;
+use crate::theme::BG_PAPER;
+use crate::theme::BG_RULE;
 use crate::theme::BODY;
-use crate::theme::CONTROL;
+use crate::theme::BORDER_RULE;
 use crate::theme::DISPLAY;
 use crate::theme::FIGURES;
 use crate::theme::FUNDED_PEN;
+use crate::theme::HOVER_BG_MIST;
 use crate::theme::INK;
 use crate::theme::INK_3;
 use crate::theme::MoneyState;
 use crate::theme::OPENBUDGET;
-use crate::theme::RULE;
+use crate::theme::TEXT_BALLPOINT;
+use crate::theme::TEXT_FUNDED_PEN;
+use crate::theme::TEXT_INK_2;
+use crate::theme::TEXT_INK_3;
 
 /// How heavy a ruled line is: quiet between rows, firmer around totals.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -48,14 +55,14 @@ pub(crate) fn rule(weight: Rule) -> Element {
 }
 
 fn rule_fill(weight: Rule) -> Element {
-	let tone = match weight {
-		Rule::Light => RULE,
-		Rule::Strong => CONTROL,
+	let class = match weight {
+		Rule::Light => BG_RULE,
+		Rule::Strong => BG_CONTROL,
 	};
 	View()
 		.aria_hidden(true)
 		.class("shrink-0")
-		.class(tone_class("bg", tone))
+		.class(class)
 }
 
 /// A rule along the trailing edge of a navigation column.
@@ -140,11 +147,11 @@ pub(crate) fn action(label: impl Into<String>) -> Element {
 	Pressable(label.clone())
 		.class(BODY)
 		.class("min-h-11 min-w-11 justify-center rounded-lg px-2")
-		.class(tone_class("hover:bg", crate::theme::MIST))
+		.class(HOVER_BG_MIST)
 		.child(
 			Text(label)
 				.class("text-base font-semibold")
-				.class(tone_class("text", crate::theme::BALLPOINT)),
+				.class(TEXT_BALLPOINT),
 		)
 }
 
@@ -408,7 +415,7 @@ pub(crate) fn money_headline(
 						.child(
 							Text(line)
 								.class("text-base font-bold")
-								.class(tone_class("text", FUNDED_PEN)),
+								.class(TEXT_FUNDED_PEN),
 						),
 				)
 		}
@@ -543,7 +550,7 @@ pub(crate) fn error_retry(
 pub(crate) fn disabled_reason(reason: impl Into<String>) -> Element {
 	Text(reason.into())
 		.class("text-sm")
-		.class(tone_class("text", INK_3))
+		.class(TEXT_INK_3)
 }
 
 /// A control that cannot be used right now, disabled with the reason it
@@ -639,7 +646,7 @@ pub(crate) fn empty_card(
 				.child(
 					View()
 						.class("relative size-11 items-center justify-center rounded-[22px]")
-						.class(tone_class("bg", crate::theme::PAPER))
+						.class(BG_PAPER)
 						.child(icon.draw("size-7", hue.pen)),
 				),
 		)
@@ -684,7 +691,7 @@ pub(crate) fn empty_hero(
 		.child(
 			View()
 				.class("relative size-16 items-center justify-center rounded-[32px] min-[600px]:size-[4.5rem]")
-				.class(tone_class("bg", crate::theme::PAPER))
+				.class(BG_PAPER)
 				.child(icon.draw("size-9 min-[600px]:size-10", hue.pen)),
 		);
 	let content = View()
@@ -725,8 +732,8 @@ pub(crate) fn previews(hue: crate::theme::Hue, previews: &[Preview]) -> Element 
 		let (wash, pen) = tint.badge();
 		View()
 			.class("min-w-0 flex-row items-start gap-3 rounded-xl border-2 px-4 py-3 min-[900px]:flex-1")
-			.class(tone_class("border", crate::theme::RULE))
-			.class(tone_class("bg", crate::theme::PAPER))
+			.class(BORDER_RULE)
+			.class(BG_PAPER)
 			.child(
 				View()
 					.class("size-10 shrink-0 items-center justify-center rounded-xl")
@@ -742,7 +749,7 @@ pub(crate) fn previews(hue: crate::theme::Hue, previews: &[Preview]) -> Element 
 						Text(*line)
 							.class("text-sm")
 							.class(crate::theme::LARGE_LEADING)
-							.class(tone_class("text", crate::theme::INK_2)),
+							.class(TEXT_INK_2),
 					),
 			)
 	});
@@ -751,7 +758,7 @@ pub(crate) fn previews(hue: crate::theme::Hue, previews: &[Preview]) -> Element 
 		.child(
 			Text("What you'll see here")
 				.class("text-sm font-bold tracking-wide")
-				.class(tone_class("text", crate::theme::INK_2)),
+				.class(TEXT_INK_2),
 		)
 		.child(View().class("gap-3 min-[900px]:flex-row").children(cards))
 }
@@ -790,7 +797,7 @@ pub(crate) fn choice_card_in(
 		.child(
 			View()
 				.class("size-9 shrink-0 items-center justify-center rounded-lg border-2")
-				.class(tone_class("bg", crate::theme::PAPER))
+				.class(BG_PAPER)
 				.class(tone_class("border", hue.pen))
 				.aria_hidden(true)
 				.child(icon.draw("size-5", hue.pen).test_id("plan-button-icon")),
@@ -803,7 +810,7 @@ pub(crate) fn choice_card_in(
 					Text(detail.to_owned())
 						.class("text-sm")
 						.class(crate::theme::LEADING)
-						.class(tone_class("text", crate::theme::INK_2)),
+						.class(TEXT_INK_2),
 				),
 		)
 		.children(figure.map(|figure| Text(figure).class(FIGURES).class("shrink-0 text-base font-bold")))
@@ -873,21 +880,6 @@ pub(crate) fn data_row(label: &str, secondary: Option<Element>, value: &str) -> 
 		Text(value.to_owned())
 			.class(FIGURES)
 			.class("text-lg font-bold"),
-	)
-}
-
-/// A ruled row whose value is an amount on the highlighter of its state.
-pub(crate) fn money_row(
-	label: &str,
-	secondary: Option<Element>,
-	value: &str,
-	state: MoneyState,
-	seed: i64,
-) -> Element {
-	data_row_with(
-		label,
-		secondary,
-		money_marker(state, value, "text-lg", "size-4", seed),
 	)
 }
 
@@ -1149,7 +1141,7 @@ mod tests {
 		// browser lays a heading out at its one-line width, so on the web
 		// only the title's own style lets it wrap on a phone: a zero basis
 		// that may shrink below its longest line.
-		let owner = leptoskit::reactive::owner::Owner::new();
+		let owner = leptoskit::reactive::Owner::new();
 		let state = owner.with(leptoskit::remember::ScreenState::new);
 		let title = owner.with(|| {
 			state.provide();
@@ -1176,9 +1168,9 @@ mod tests {
 	/// Builds `screen` inside a remembering screen, the way the renderers do.
 	fn remembering(
 		screen: impl Fn() -> Element + Send + Sync + 'static,
-	) -> (WidgetTester, leptoskit::reactive::owner::Owner) {
+	) -> (WidgetTester, leptoskit::reactive::Owner) {
 		use leptoskit::remember::ScreenState;
-		let owner = leptoskit::reactive::owner::Owner::new();
+		let owner = leptoskit::reactive::Owner::new();
 		let state = owner.with(ScreenState::new);
 		let build = owner.clone();
 		let tester = WidgetTester::new(
@@ -1197,11 +1189,11 @@ mod tests {
 
 	#[test]
 	fn the_title_takes_focus_once_when_a_page_is_reached() {
-		use leptoskit::reactive::signal::RwSignal;
-		use leptoskit::reactive::traits::Get;
-		use leptoskit::reactive::traits::Set;
+		use leptoskit::reactive::RwSignal;
+		use leptoskit::reactive::Get;
+		use leptoskit::reactive::Set;
 
-		let owner = leptoskit::reactive::owner::Owner::new();
+		let owner = leptoskit::reactive::Owner::new();
 		let page = owner.with(|| RwSignal::new("Accounts"));
 		let redraws = owner.with(|| RwSignal::new(0));
 		let loading = owner.with(|| RwSignal::new(false));
@@ -1248,12 +1240,12 @@ mod tests {
 	#[test]
 	fn escape_closes_what_is_open_then_is_left_for_the_page() {
 		use leptoskit::native::KeyPress;
-		use leptoskit::reactive::signal::RwSignal;
-		use leptoskit::reactive::traits::Get;
-		use leptoskit::reactive::traits::GetUntracked;
-		use leptoskit::reactive::traits::Set;
+		use leptoskit::reactive::RwSignal;
+		use leptoskit::reactive::Get;
+		use leptoskit::reactive::GetUntracked;
+		use leptoskit::reactive::Set;
 
-		let owner = leptoskit::reactive::owner::Owner::new();
+		let owner = leptoskit::reactive::Owner::new();
 		let open = owner.with(|| RwSignal::new(true));
 		let (mut tester, _owner) = remembering(move || {
 			let opener = FocusRequest::new();

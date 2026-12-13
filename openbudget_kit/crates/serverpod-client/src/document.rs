@@ -17,7 +17,6 @@ use crate::receipt::InboxReceipt;
 #[serde(rename_all = "camelCase")]
 pub struct DocumentLink {
 	pub id: String,
-	pub document_id: String,
 	pub transaction_id: Option<String>,
 	pub account_id: Option<String>,
 	/// The payee, description or account name.
@@ -175,38 +174,6 @@ impl Client {
 			"document",
 			"listLinks",
 			&json!({"entityId": entity_id, "documentId": document_id}),
-			Some(token),
-		)
-		.await
-	}
-
-	/// The documents attached to one transaction.
-	pub async fn transaction_documents(
-		&self,
-		token: &str,
-		entity_id: &str,
-		transaction_id: &str,
-	) -> Result<Vec<InboxReceipt>, Error> {
-		self.call(
-			"document",
-			"listForTransaction",
-			&json!({"entityId": entity_id, "transactionId": transaction_id}),
-			Some(token),
-		)
-		.await
-	}
-
-	/// The documents attached to one account.
-	pub async fn account_documents(
-		&self,
-		token: &str,
-		entity_id: &str,
-		account_id: &str,
-	) -> Result<Vec<InboxReceipt>, Error> {
-		self.call(
-			"document",
-			"listForAccount",
-			&json!({"entityId": entity_id, "accountId": account_id}),
 			Some(token),
 		)
 		.await

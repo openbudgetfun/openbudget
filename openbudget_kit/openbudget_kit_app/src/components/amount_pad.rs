@@ -90,15 +90,23 @@ pub(crate) fn typed(key: &str, signed: bool) -> Option<&'static str> {
 /// What the keypad's Done key runs: typically putting the keypad away.
 pub(crate) type Done = Box<dyn Fn() + Send + Sync>;
 
+type OnKey = std::sync::Arc<dyn Fn(&'static str) + Send + Sync>;
+
 /// The keypad grid. `on_key` receives `"0"`–`"9"`, `"."` or `"Backspace"`.
 /// With `done`, a tall Done key runs down the right edge, as a calculator's
 /// equals key does, so the keypad can be put away once the amount is in.
+#[inline]
 pub(crate) fn keypad(
 	test_id: &str,
 	decimals: u8,
 	on_key: impl Fn(&'static str) + Clone + Send + Sync + 'static,
 	done: Option<Done>,
 ) -> Element {
+	keypad_inner(test_id, decimals, std::sync::Arc::new(on_key), done)
+}
+
+#[inline(never)]
+fn keypad_inner(test_id: &str, decimals: u8, on_key: OnKey, done: Option<Done>) -> Element {
 	let mut keys = KEYS.into_iter();
 	let digits = View()
 		.class("min-w-0 flex-[3] gap-1")
@@ -169,30 +177,33 @@ impl AmountPad<'_> {
 	/// Draws the pad. `on_key` receives each key, including `"Minus"` for
 	/// the sign control; apply it with [`press`]. `on_submit` runs on Enter
 	/// in the figure, as Enter in a text field would.
+	#[inline]
 	pub(crate) fn render(
 		self,
 		on_key: impl Fn(&'static str) + Clone + Send + Sync + 'static,
 		on_submit: impl Fn() + Send + Sync + 'static,
 	) -> Element {
-		self.draw(on_key, on_submit, None)
+		self.draw_inner(std::sync::Arc::new(on_key), Box::new(on_submit), None)
 	}
 
 	/// As [`Self::render`], with the keypad's tall Done key running `done`:
 	/// for an amount typed in place, where finishing the figure is what
 	/// commits it, as leaving a spreadsheet cell does.
+	#[inline]
 	pub(crate) fn render_with_done(
 		self,
 		on_key: impl Fn(&'static str) + Clone + Send + Sync + 'static,
 		on_submit: impl Fn() + Send + Sync + 'static,
 		done: Done,
 	) -> Element {
-		self.draw(on_key, on_submit, Some(done))
+		self.draw_inner(std::sync::Arc::new(on_key), Box::new(on_submit), Some(done))
 	}
 
-	fn draw(
+	#[inline(never)]
+	fn draw_inner(
 		self,
-		on_key: impl Fn(&'static str) + Clone + Send + Sync + 'static,
-		on_submit: impl Fn() + Send + Sync + 'static,
+		on_key: OnKey,
+		on_submit: Box<dyn Fn() + Send + Sync>,
 		done: Option<Done>,
 	) -> Element {
 		let decimals = openbudget_money::currency_decimals_for_code(self.currency_code);
@@ -270,7 +281,7 @@ impl AmountPad<'_> {
 					.child(figure)
 					.children(sign),
 			)
-			.child(keypad("amount-keypad", decimals, on_key, done))
+			.child(keypad_inner("amount-keypad", decimals, on_key, done))
 	}
 }
 

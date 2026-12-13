@@ -1,12 +1,11 @@
 //! Money Guide proposals and their typed actions.
 
 use serde::Deserialize;
-use serde::Serialize;
 
 use crate::Client;
 use crate::Error;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum AgentProposalKind {
 	MoveMoney,
@@ -16,7 +15,7 @@ pub enum AgentProposalKind {
 	SetGoal,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum AgentProposalStatus {
 	Pending,
@@ -25,24 +24,17 @@ pub enum AgentProposalStatus {
 }
 
 /// A Money Guide proposal and its resolution state.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", tag = "__className__")]
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct AgentProposal {
-	#[serde(skip_serializing_if = "Option::is_none")]
 	pub id: Option<String>,
 	pub user_id: String,
 	pub entity_id: String,
-	#[serde(skip_serializing_if = "Option::is_none")]
 	pub conversation_id: Option<String>,
 	pub kind: AgentProposalKind,
 	payload_json: String,
 	pub summary: String,
 	pub status: AgentProposalStatus,
-	#[serde(skip_serializing_if = "Option::is_none")]
-	pub rules_version: Option<String>,
-	pub created_at: String,
-	#[serde(skip_serializing_if = "Option::is_none")]
-	pub resolved_at: Option<String>,
 }
 
 /// The proposed change, decoded from its action arguments.
@@ -56,7 +48,7 @@ pub enum AgentProposalPayload {
 }
 
 /// Something the person said matters to them, to keep once they apply it.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProposalRememberPreference {
 	pub topic: crate::LifePreferenceTopic,
@@ -71,7 +63,7 @@ struct SetGoalPayload {
 }
 
 /// A life goal to save once the person applies it.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProposalSetGoal {
 	pub kind: crate::LifeGoalKind,
@@ -83,39 +75,32 @@ pub struct ProposalSetGoal {
 	pub months: Option<i32>,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProposalMoveMoney {
-	#[serde(skip_serializing_if = "Option::is_none")]
 	pub entity_id: Option<String>,
 	pub from_envelope_id: String,
 	pub to_envelope_id: String,
 	pub amount_minor: i64,
 	pub month: i32,
-	#[serde(skip_serializing_if = "Option::is_none")]
 	pub reason: Option<String>,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProposalTransactionTaxCategory {
-	#[serde(skip_serializing_if = "Option::is_none")]
 	pub entity_id: Option<String>,
-	pub transaction_line_id: String,
 	pub code: String,
 	pub business_use_percent: Option<i32>,
-	#[serde(skip_serializing_if = "Option::is_none")]
 	pub reason: Option<String>,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProposalEnvelopeTaxCategory {
-	#[serde(skip_serializing_if = "Option::is_none")]
 	pub entity_id: Option<String>,
 	pub envelope_id: String,
 	pub code: String,
-	#[serde(skip_serializing_if = "Option::is_none")]
 	pub reason: Option<String>,
 }
 

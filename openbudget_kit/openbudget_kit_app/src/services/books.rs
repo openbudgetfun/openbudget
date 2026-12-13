@@ -10,8 +10,8 @@ use chrono::NaiveDate;
 use openbudget_serverpod_client::Client;
 use openbudget_serverpod_client::Error;
 use openbudget_serverpod_client::ledger::Journal;
-use leptoskit::reactive::signal::ArcRwSignal;
-use leptoskit::reactive::traits::Update;
+use leptoskit::reactive::ArcRwSignal;
+use leptoskit::reactive::Update;
 
 pub(crate) const JOURNAL_PAGE_SIZE: usize = 100;
 
@@ -98,17 +98,25 @@ impl BooksState {
 
 	/// The entries the search and filter keep, in the server's order.
 	pub(crate) fn shown(&self) -> Vec<Journal> {
-		let words = self.query.trim().to_lowercase();
+		let trimmed = self.query.trim();
+		if trimmed.is_empty() {
+			return self
+				.journals
+				.iter()
+				.filter(|journal| self.filter.keeps(journal))
+				.cloned()
+				.collect();
+		}
+		let words = trimmed.to_lowercase();
 		self.journals
 			.iter()
 			.filter(|journal| self.filter.keeps(journal))
 			.filter(|journal| {
-				words.is_empty()
-					|| journal.reference.to_lowercase().contains(&words)
+				contains_case_insensitive(&journal.reference, &words)
 					|| journal
 						.narration
 						.as_deref()
-						.is_some_and(|note| note.to_lowercase().contains(&words))
+						.is_some_and(|note| contains_case_insensitive(note, &words))
 					|| journal
 						.date
 						.get(..10)
@@ -117,6 +125,20 @@ impl BooksState {
 			.cloned()
 			.collect()
 	}
+}
+
+fn contains_case_insensitive(haystack: &str, needle_lower: &str) -> bool {
+	if needle_lower.is_empty() {
+		return true;
+	}
+	if haystack.is_ascii() && needle_lower.is_ascii() {
+		let needle = needle_lower.as_bytes();
+		return haystack
+			.as_bytes()
+			.windows(needle.len())
+			.any(|window| window.eq_ignore_ascii_case(needle));
+	}
+	haystack.to_lowercase().contains(needle_lower)
 }
 
 /// [`BooksState`] for each budget, kept for the session.
@@ -147,9 +169,14 @@ impl BooksMemory {
 				state.receive(page.to_vec(), false);
 				return;
 			}
+			let existing: HashSet<Option<&str>> = state
+				.journals
+				.iter()
+				.map(|kept| kept.id.as_deref())
+				.collect();
 			let missing: Vec<Journal> = page
 				.iter()
-				.filter(|journal| !state.journals.iter().any(|kept| kept.id == journal.id))
+				.filter(|journal| !existing.contains(&journal.id.as_deref()))
 				.cloned()
 				.collect();
 			if !missing.is_empty() {
@@ -161,6 +188,18 @@ impl BooksMemory {
 					.sort_by(|a, b| b.date.get(..10).cmp(&a.date.get(..10)));
 			}
 		});
+	}
+}
+
+impl crate::services::session::SessionSlot for BooksMemory {
+	fn on_sign_out(&self) {
+		self.clear();
+	}
+}
+
+impl crate::services::session::Session {
+	pub(crate) fn books_memory(&self) -> BooksMemory {
+		self.slot()
 	}
 }
 
@@ -220,7 +259,7 @@ pub(crate) async fn find_journal_keeping(
 
 #[cfg(test)]
 mod tests {
-	use leptoskit::reactive::traits::GetUntracked;
+	use leptoskit::reactive::GetUntracked;
 
 	use super::*;
 

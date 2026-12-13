@@ -203,7 +203,7 @@ pub fn Page(route: &FinesAndFees, navigation: &Navigation) -> Element {
 		.and_then(|entity| entity_today(&entity.time_zone))
 		.or_else(|| entity_today("UTC"))
 		.unwrap_or_default();
-	let key = (&route.entity_id, generation, session.jot.notices_revision());
+	let key = (&route.entity_id, generation, session.jot().notices_revision());
 	let screen = Screen {
 		route: route.clone(),
 		navigation: navigation.clone(),

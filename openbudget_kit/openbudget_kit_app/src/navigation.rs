@@ -7,6 +7,7 @@ use std::rc::Rc;
 
 use leptoskit::native::reactive::Show;
 use leptoskit::prelude::*;
+#[cfg(not(all(target_arch = "wasm32", feature = "hydrate")))]
 use leptoskit_router::Render;
 use leptoskit_router::Routable;
 use leptoskit_router::RouteUrl;
@@ -23,13 +24,11 @@ use crate::services::session;
 /// it has passed. Only a change of band re-renders, not every resized pixel.
 #[cfg(all(target_arch = "wasm32", feature = "web", not(feature = "extension")))]
 #[derive(Clone)]
-pub(crate) struct WideViewport(leptoskit::reactive::signal::ArcRwSignal<(bool, bool, bool, bool)>);
+pub(crate) struct WideViewport(leptoskit::reactive::ArcRwSignal<(bool, bool, bool, bool)>);
 
 #[cfg(all(target_arch = "wasm32", feature = "web", not(feature = "extension")))]
 impl WideViewport {
 	pub(crate) fn watch() -> Self {
-		use leptoskit::reactive::traits::GetUntracked;
-
 		let band = || {
 			let width = web_sys::window()
 				.and_then(|window| window.inner_width().ok())
@@ -42,7 +41,7 @@ impl WideViewport {
 				width < widths::PHONE,
 			)
 		};
-		let state = leptoskit::reactive::signal::ArcRwSignal::new(band());
+		let state = leptoskit::reactive::ArcRwSignal::new(band());
 		let signal = state.clone();
 		leptoskit::web::window_event_listener("resize", move |_| {
 			let next = band();
@@ -51,6 +50,53 @@ impl WideViewport {
 			}
 		});
 		Self(state)
+	}
+}
+
+/// An attached `window` DOM event listener that detaches itself on drop.
+#[cfg(all(target_arch = "wasm32", feature = "web"))]
+pub(crate) struct WindowListener {
+	event_type: &'static str,
+	listener: wasm_bindgen::closure::Closure<dyn FnMut(web_sys::Event)>,
+}
+
+#[cfg(all(target_arch = "wasm32", feature = "web"))]
+impl WindowListener {
+	pub(crate) fn new(
+		event_type: &'static str,
+		handler: impl FnMut(web_sys::Event) + 'static,
+	) -> Self {
+		use wasm_bindgen::JsCast as _;
+
+		let listener = wasm_bindgen::closure::Closure::<dyn FnMut(web_sys::Event)>::new(handler);
+		if let Some(window) = web_sys::window() {
+			let _ = window.add_event_listener_with_callback(
+				event_type,
+				listener.as_ref().unchecked_ref(),
+			);
+		}
+		Self {
+			event_type,
+			listener,
+		}
+	}
+
+	pub(crate) fn remove(self) {
+		drop(self);
+	}
+}
+
+#[cfg(all(target_arch = "wasm32", feature = "web"))]
+impl Drop for WindowListener {
+	fn drop(&mut self) {
+		use wasm_bindgen::JsCast as _;
+
+		if let Some(window) = web_sys::window() {
+			let _ = window.remove_event_listener_with_callback(
+				self.event_type,
+				self.listener.as_ref().unchecked_ref(),
+			);
+		}
 	}
 }
 
@@ -89,7 +135,7 @@ fn window_width() -> Option<f64> {
 pub(crate) fn full_sidebar_width() -> bool {
 	#[cfg(all(target_arch = "wasm32", feature = "web", not(feature = "extension")))]
 	{
-		leptoskit::reactive::owner::use_context::<WideViewport>().is_some_and(|width| width.0.get().0)
+		leptoskit::reactive::use_context::<WideViewport>().is_some_and(|width| width.0.get().0)
 	}
 	#[cfg(not(all(target_arch = "wasm32", feature = "web", not(feature = "extension"))))]
 	{
@@ -102,7 +148,7 @@ pub(crate) fn full_sidebar_width() -> bool {
 pub(crate) fn table_width() -> bool {
 	#[cfg(all(target_arch = "wasm32", feature = "web", not(feature = "extension")))]
 	{
-		leptoskit::reactive::owner::use_context::<WideViewport>().is_some_and(|width| width.0.get().2)
+		leptoskit::reactive::use_context::<WideViewport>().is_some_and(|width| width.0.get().2)
 	}
 	#[cfg(not(all(target_arch = "wasm32", feature = "web", not(feature = "extension"))))]
 	{
@@ -115,7 +161,7 @@ pub(crate) fn table_width() -> bool {
 pub(crate) fn phone_width() -> bool {
 	#[cfg(all(target_arch = "wasm32", feature = "web", not(feature = "extension")))]
 	{
-		leptoskit::reactive::owner::use_context::<WideViewport>().is_some_and(|width| width.0.get().3)
+		leptoskit::reactive::use_context::<WideViewport>().is_some_and(|width| width.0.get().3)
 	}
 	#[cfg(not(all(target_arch = "wasm32", feature = "web", not(feature = "extension"))))]
 	{
@@ -128,7 +174,7 @@ pub(crate) fn phone_width() -> bool {
 pub(crate) fn inspector_docks() -> bool {
 	#[cfg(all(target_arch = "wasm32", feature = "web", not(feature = "extension")))]
 	{
-		leptoskit::reactive::owner::use_context::<WideViewport>().is_some_and(|width| width.0.get().1)
+		leptoskit::reactive::use_context::<WideViewport>().is_some_and(|width| width.0.get().1)
 	}
 	#[cfg(not(all(target_arch = "wasm32", feature = "web", not(feature = "extension"))))]
 	{
@@ -186,77 +232,446 @@ fn page(route: &Route, navigation: &Navigation) -> Result<Element, Element> {
 	}
 	#[cfg(not(all(target_arch = "wasm32", feature = "hydrate")))]
 	{
-		Ok(route.render(navigation))
+		let signed_out_entry =
+			entry(route) && !session::current().is_some_and(|session| session.is_signed_in());
+		#[cfg(all(target_arch = "wasm32", any(feature = "web", feature = "macos")))]
+		if !signed_out_entry {
+			crate::components::intake::install(navigation);
+		}
+		let screen = route.render(navigation);
+		if signed_out_entry {
+			return Ok(screen);
+		}
+		Ok(match session::current() {
+			Some(session) => {
+				screen.children(crate::components::intake::overlay(&session, navigation))
+			}
+			None => screen,
+		})
 	}
 }
 
-/// Downloads the code of the screens behind sign-in, which the browser
-/// keeps apart from the entry screens.
+/// Downloads the core post-sign-in chunk, kept apart from the entry screens.
 #[cfg(all(target_arch = "wasm32", feature = "hydrate"))]
 pub(crate) fn load_screens() {
-	later::load();
+	later::load_core();
 }
 
-/// The browser downloads the screens behind sign-in in a chunk of their
-/// own, after the entry screens are up and working, so a visitor can sign
+/// Preloads only the chunk needed for `route` (or the core chunk when a saved
+/// sign-in cookie is present). Signed-out visitors on entry routes download
+/// zero post-sign-in chunks.
+#[cfg(all(target_arch = "wasm32", feature = "hydrate"))]
+pub(crate) fn preload_if_needed(route: &Route) {
+	if let Some(chunk) = later::chunk_for_non_entry(route) {
+		later::load(chunk);
+	} else if session::hint::present() {
+		later::load_core();
+	}
+}
+
+/// The browser downloads the screens behind sign-in in six feature-group chunks
+/// on demand, after the entry screens are up and working, so a visitor can sign
 /// in without waiting for code they cannot see yet. The entry screens must
 /// never call the generated router's `render`, which names every screen
 /// and would keep them all in the first download.
 #[cfg(all(target_arch = "wasm32", feature = "hydrate"))]
 mod later {
 	use futures::FutureExt as _;
-	use leptoskit::reactive::signal::ArcRwSignal;
+	use leptoskit::reactive::ArcRwSignal;
+	use leptoskit::reactive::UpdateUntracked as _;
 	use leptoskit::split::SplitLoaderError;
 
 	use super::*;
 	use crate::components::sketch::SketchButton;
+	use crate::routes::budgets;
+	use crate::routes::connect;
+	use crate::routes::entities;
 	use crate::routes::index;
+	use crate::routes::join;
 	use crate::routes::not_found;
 	use crate::routes::register;
 	use crate::routes::reset_password;
+	use crate::routes::views;
 
-	#[derive(Clone, Copy, PartialEq)]
+	#[derive(Clone, Copy, PartialEq, Eq)]
 	enum Load {
+		Idle,
 		Pending,
 		Done,
 		Failed,
 	}
 
+	#[derive(Clone, Copy, PartialEq, Eq)]
+	pub(super) enum Chunk {
+		Core = 0,
+		Reflect = 1,
+		Books = 2,
+		Assistant = 3,
+		Tax = 4,
+		More = 5,
+	}
+
+	impl Chunk {
+		const COUNT: usize = 6;
+
+		const fn index(self) -> usize {
+			self as usize
+		}
+
+		fn for_route(route: &Route) -> Option<Self> {
+			match route {
+				Route::Login
+				| Route::Register
+				| Route::ResetPassword
+				| Route::NotFound(_) => None,
+				Route::Home
+				| Route::Budgets(_)
+				| Route::Plan(_)
+				| Route::Accounts(_)
+				| Route::Import(_)
+				| Route::Spending(_)
+				| Route::Transfer(_)
+				| Route::Create(_)
+				| Route::Connect(_)
+				| Route::Join(_)
+				| Route::SavedView(_) => Some(Self::Core),
+				Route::Reflect(_) => Some(Self::Reflect),
+				Route::Books(_)
+				| Route::Journals(_)
+				| Route::JournalNew(_)
+				| Route::JournalBank(_)
+				| Route::JournalManual(_)
+				| Route::JournalReceipt(_)
+				| Route::JournalDetail(_)
+				| Route::JournalEdit(_)
+				| Route::Receipts(_)
+				| Route::Invoices(_) => Some(Self::Books),
+				Route::Assistant(_) => Some(Self::Assistant),
+				Route::Tax(_) | Route::TaxProfile(_) => Some(Self::Tax),
+				Route::More(_)
+				| Route::Recurring(_)
+				| Route::RecurringCalendar(_)
+				| Route::Goals(_)
+				| Route::Imagine(_)
+				| Route::WhatIf(_)
+				| Route::FinesAndFees(_)
+				| Route::AppImport(_)
+				| Route::InboxReceipts(_) => Some(Self::More),
+			}
+		}
+	}
+
 	thread_local! {
-		static LOAD: ArcRwSignal<Load> = ArcRwSignal::new(Load::Pending);
+		static LOADS: [ArcRwSignal<Load>; Chunk::COUNT] =
+			std::array::from_fn(|_| ArcRwSignal::new(Load::Idle));
 	}
 
-	fn state() -> ArcRwSignal<Load> {
-		LOAD.with(Clone::clone)
+	fn state(chunk: Chunk) -> ArcRwSignal<Load> {
+		LOADS.with(|loads| loads[chunk.index()].clone())
 	}
 
-	#[leptoskit::lazy(fallible, preload = __preload_screen)]
-	fn screen(route: Route, navigation: Navigation) -> Result<Element, SplitLoaderError> {
-		Ok(route.render(&navigation))
+	/// Returns the chunk to preload for non-entry routes (`Home` is excluded
+	/// because signed-out `/` renders in the entry chunk).
+	pub(super) fn chunk_for_non_entry(route: &Route) -> Option<Chunk> {
+		if entry(route) {
+			return None;
+		}
+		Chunk::for_route(route)
 	}
 
-	/// Starts the download, or starts it again after it failed. A load in
-	/// flight is never dropped: the task holds it until it ends.
-	pub(super) fn load() {
-		let state = state();
-		state.set(Load::Pending);
+	/// Wraps a rendered screen in the root frame and attaches the file door
+	/// inside the lazy chunks so logged-out entry screens never link intake,
+	/// receipt scanning, or wallet code.
+	fn root_frame(navigation: &Navigation, view: Element) -> Element {
+		#[cfg(any(feature = "web", feature = "macos"))]
+		crate::components::intake::install(navigation);
+		let screen = layout::Layout(Fragment::new().with(view));
+		match session::current() {
+			Some(session) => {
+				screen.children(crate::components::intake::overlay(&session, navigation))
+			}
+			None => screen,
+		}
+	}
+
+	fn budget_frame(route: &Route, navigation: &Navigation, view: Element) -> Element {
+		let wrapped = budgets::entity_id::layout::Layout(
+			route,
+			navigation,
+			Fragment::new().with(view),
+		);
+		root_frame(navigation, wrapped)
+	}
+
+	#[leptoskit::lazy(core_screens, preload = __preload_core)]
+	fn core_screens(route: Route, navigation: Navigation) -> Result<Element, SplitLoaderError> {
+		let screen = match &route {
+			Route::Home => root_frame(&navigation, index::Page(&navigation)),
+			Route::Budgets(_) => root_frame(&navigation, budgets::index::Page(&navigation)),
+			Route::Connect(_) => root_frame(&navigation, connect::Page(&navigation)),
+			Route::Join(_) => root_frame(&navigation, join::Page(&navigation)),
+			Route::Create(inner) => {
+				root_frame(&navigation, entities::create::Page(inner, &navigation))
+			}
+			Route::SavedView(_) => root_frame(&navigation, views::view_id::Page(&navigation)),
+			Route::Plan(inner) => budget_frame(
+				&route,
+				&navigation,
+				budgets::entity_id::plan::Page(inner, &navigation),
+			),
+			Route::Accounts(inner) => budget_frame(
+				&route,
+				&navigation,
+				budgets::entity_id::accounts::Page(inner, &navigation),
+			),
+			Route::Import(inner) => budget_frame(
+				&route,
+				&navigation,
+				budgets::entity_id::import::Page(inner, &navigation),
+			),
+			Route::Spending(inner) => budget_frame(
+				&route,
+				&navigation,
+				budgets::entity_id::spending::Page(inner, &navigation),
+			),
+			Route::Transfer(inner) => budget_frame(
+				&route,
+				&navigation,
+				budgets::entity_id::transfer::Page(inner, &navigation),
+			),
+			_ => opening(),
+		};
+		Ok(screen)
+	}
+
+	#[leptoskit::lazy(reflect_screens, preload = __preload_reflect)]
+	fn reflect_screens(route: Route, navigation: Navigation) -> Result<Element, SplitLoaderError> {
+		let screen = match &route {
+			Route::Reflect(inner) => budget_frame(
+				&route,
+				&navigation,
+				budgets::entity_id::reflect::Page(inner, &navigation),
+			),
+			_ => opening(),
+		};
+		Ok(screen)
+	}
+
+	#[leptoskit::lazy(books_screens, preload = __preload_books)]
+	fn books_screens(route: Route, navigation: Navigation) -> Result<Element, SplitLoaderError> {
+		let screen = match &route {
+			Route::Books(inner) => budget_frame(
+				&route,
+				&navigation,
+				budgets::entity_id::books::index::Page(inner, &navigation),
+			),
+			Route::Journals(inner) => budget_frame(
+				&route,
+				&navigation,
+				budgets::entity_id::books::journals::index::Page(inner, &navigation),
+			),
+			Route::JournalNew(inner) => budget_frame(
+				&route,
+				&navigation,
+				budgets::entity_id::books::journals::new::index::Page(inner, &navigation),
+			),
+			Route::JournalBank(inner) => budget_frame(
+				&route,
+				&navigation,
+				budgets::entity_id::books::journals::new::bank::Page(inner, &navigation),
+			),
+			Route::JournalManual(inner) => budget_frame(
+				&route,
+				&navigation,
+				budgets::entity_id::books::journals::new::manual::Page(inner, &navigation),
+			),
+			Route::JournalReceipt(inner) => budget_frame(
+				&route,
+				&navigation,
+				budgets::entity_id::books::journals::new::receipt::Page(inner, &navigation),
+			),
+			Route::JournalDetail(inner) => budget_frame(
+				&route,
+				&navigation,
+				budgets::entity_id::books::journals::journal_id::index::Page(inner, &navigation),
+			),
+			Route::JournalEdit(inner) => budget_frame(
+				&route,
+				&navigation,
+				budgets::entity_id::books::journals::journal_id::edit::Page(inner, &navigation),
+			),
+			Route::Receipts(inner) => budget_frame(
+				&route,
+				&navigation,
+				budgets::entity_id::books::receipts::Page(inner, &navigation),
+			),
+			Route::Invoices(inner) => budget_frame(
+				&route,
+				&navigation,
+				budgets::entity_id::more::invoices::Page(inner, &navigation),
+			),
+			_ => opening(),
+		};
+		Ok(screen)
+	}
+
+	#[leptoskit::lazy(assistant_screens, preload = __preload_assistant)]
+	fn assistant_screens(
+		route: Route,
+		navigation: Navigation,
+	) -> Result<Element, SplitLoaderError> {
+		let screen = match &route {
+			Route::Assistant(inner) => budget_frame(
+				&route,
+				&navigation,
+				budgets::entity_id::assistant::Page(inner, &navigation),
+			),
+			_ => opening(),
+		};
+		Ok(screen)
+	}
+
+	#[leptoskit::lazy(tax_screens, preload = __preload_tax)]
+	fn tax_screens(route: Route, navigation: Navigation) -> Result<Element, SplitLoaderError> {
+		let screen = match &route {
+			Route::Tax(inner) => budget_frame(
+				&route,
+				&navigation,
+				budgets::entity_id::tax::index::Page(inner, &navigation),
+			),
+			Route::TaxProfile(inner) => budget_frame(
+				&route,
+				&navigation,
+				budgets::entity_id::tax::profile::Page(inner, &navigation),
+			),
+			_ => opening(),
+		};
+		Ok(screen)
+	}
+
+	#[leptoskit::lazy(more_screens, preload = __preload_more)]
+	fn more_screens(route: Route, navigation: Navigation) -> Result<Element, SplitLoaderError> {
+		let screen = match &route {
+			Route::More(inner) => budget_frame(
+				&route,
+				&navigation,
+				budgets::entity_id::more::index::Page(inner, &navigation),
+			),
+			Route::Recurring(inner) => budget_frame(
+				&route,
+				&navigation,
+				budgets::entity_id::more::recurring::index::Page(inner, &navigation),
+			),
+			Route::RecurringCalendar(inner) => budget_frame(
+				&route,
+				&navigation,
+				budgets::entity_id::more::recurring::calendar::Page(inner, &navigation),
+			),
+			Route::Goals(inner) => budget_frame(
+				&route,
+				&navigation,
+				budgets::entity_id::more::goals::Page(inner, &navigation),
+			),
+			Route::Imagine(inner) => budget_frame(
+				&route,
+				&navigation,
+				budgets::entity_id::more::imagine::Page(inner, &navigation),
+			),
+			Route::WhatIf(inner) => budget_frame(
+				&route,
+				&navigation,
+				budgets::entity_id::more::what_if::Page(inner, &navigation),
+			),
+			Route::FinesAndFees(inner) => budget_frame(
+				&route,
+				&navigation,
+				budgets::entity_id::more::fines::Page(inner, &navigation),
+			),
+			Route::AppImport(inner) => budget_frame(
+				&route,
+				&navigation,
+				budgets::entity_id::more::import::Page(inner, &navigation),
+			),
+			Route::InboxReceipts(inner) => budget_frame(
+				&route,
+				&navigation,
+				budgets::entity_id::more::receipts::Page(inner, &navigation),
+			),
+			_ => opening(),
+		};
+		Ok(screen)
+	}
+
+	fn spawn_preload(chunk: Chunk, state: ArcRwSignal<Load>) {
 		crate::services::tasks::spawn(async move {
-			let loaded = __preload_screen().await.is_ok();
+			let loaded = match chunk {
+				Chunk::Core => __preload_core().await.is_ok(),
+				Chunk::Reflect => __preload_reflect().await.is_ok(),
+				Chunk::Books => __preload_books().await.is_ok(),
+				Chunk::Assistant => __preload_assistant().await.is_ok(),
+				Chunk::Tax => __preload_tax().await.is_ok(),
+				Chunk::More => __preload_more().await.is_ok(),
+			};
 			state.set(if loaded { Load::Done } else { Load::Failed });
 		});
 	}
 
+	/// Starts downloading `chunk` if it has not started yet. A load in flight
+	/// is never dropped: the task holds it until it ends.
+	pub(super) fn load(chunk: Chunk) {
+		let state = state(chunk);
+		if !state.with_untracked(|current| *current == Load::Idle) {
+			return;
+		}
+		state.update_untracked(|current| *current = Load::Pending);
+		spawn_preload(chunk, state);
+	}
+
+	pub(super) fn load_core() {
+		load(Chunk::Core);
+	}
+
+	fn retry(chunk: Chunk) {
+		let state = state(chunk);
+		if state.with_untracked(|current| *current == Load::Pending) {
+			return;
+		}
+		state.set(Load::Pending);
+		spawn_preload(chunk, state);
+	}
+
+	fn invoke(chunk: Chunk, route: Route, navigation: Navigation) -> Result<Element, Element> {
+		let rendered = match chunk {
+			Chunk::Core => core_screens(route, navigation).now_or_never(),
+			Chunk::Reflect => reflect_screens(route, navigation).now_or_never(),
+			Chunk::Books => books_screens(route, navigation).now_or_never(),
+			Chunk::Assistant => assistant_screens(route, navigation).now_or_never(),
+			Chunk::Tax => tax_screens(route, navigation).now_or_never(),
+			Chunk::More => more_screens(route, navigation).now_or_never(),
+		};
+		rendered.and_then(Result::ok).ok_or_else(opening)
+	}
+
 	pub(super) fn page(route: &Route, navigation: &Navigation) -> Result<Element, Element> {
-		let entry = |page: Element| Ok(layout::Layout(Fragment::new().with(page)));
+		let entry_frame = |page: Element| Ok(layout::Layout(Fragment::new().with(page)));
 		match route {
-			Route::Home => return entry(index::Page(navigation)),
-			Route::Login => return entry(login::Page(navigation)),
-			Route::Register => return entry(register::Page(navigation)),
-			Route::ResetPassword => return entry(reset_password::Page(navigation)),
-			Route::NotFound(_) => return entry(not_found::Page(navigation)),
+			Route::Home if !session::current().is_some_and(|session| session.is_signed_in()) => {
+				return entry_frame(index::signed_out_page(navigation));
+			}
+			Route::Login => return entry_frame(login::Page(navigation)),
+			Route::Register => return entry_frame(register::Page(navigation)),
+			Route::ResetPassword => return entry_frame(reset_password::Page(navigation)),
+			Route::NotFound(_) => return entry_frame(not_found::Page(navigation)),
 			_ => {}
 		}
-		match state().get() {
+		let Some(chunk) = Chunk::for_route(route) else {
+			return Err(opening());
+		};
+		match state(chunk).get() {
+			Load::Idle => {
+				load(chunk);
+				Err(opening())
+			}
 			Load::Pending => Err(opening()),
 			Load::Failed => Err(View()
 				.class("h-screen w-screen items-center justify-center gap-4")
@@ -264,12 +679,9 @@ mod later {
 					Text("OpenBudget could not finish loading. Check your connection.")
 						.role(leptoskit::native::Role::Status),
 				)
-				.child(SketchButton("Try again").on_press(load))),
+				.child(SketchButton("Try again").on_press(move || retry(chunk)))),
 			// A loaded chunk answers at once, so the screen is drawn now.
-			Load::Done => screen(route.clone(), navigation.clone())
-				.now_or_never()
-				.and_then(Result::ok)
-				.ok_or_else(opening),
+			Load::Done => invoke(chunk, route.clone(), navigation.clone()),
 		}
 	}
 }
@@ -305,17 +717,9 @@ fn render_route(navigation: &Navigation) -> Element {
 		);
 	}
 
-	// The file door's drop state covers every screen, so a file held over
-	// one that cannot take it says why.
-	#[cfg(all(target_arch = "wasm32", any(feature = "web", feature = "macos")))]
-	crate::components::intake::install(navigation);
 	let screen = match page(&route, navigation) {
 		Ok(screen) => screen,
 		Err(status) => return status,
-	};
-	let screen = match session::current() {
-		Some(session) => screen.children(crate::components::intake::overlay(&session, navigation)),
-		None => screen,
 	};
 	// The consent screen for an assistant asks for a sign-in of its own, so
 	// an ended session does not open the sheet over it either.

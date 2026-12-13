@@ -9,6 +9,7 @@ pub use openbudget_intake::Date;
 pub use openbudget_intake::Intake;
 use serde::Deserialize;
 use serde::Serialize;
+#[cfg(any(test, feature = "server"))]
 use serde::de;
 use uuid::Uuid;
 
@@ -63,6 +64,7 @@ impl fmt::Debug for ReceiptCodes {
 	}
 }
 
+#[cfg(any(test, feature = "server"))]
 impl<'de> Deserialize<'de> for ReceiptCodes {
 	fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
 		struct Codes;
@@ -99,15 +101,18 @@ impl<'de> Deserialize<'de> for ReceiptCodes {
 	}
 }
 
-#[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Serialize)]
+#[cfg_attr(any(test, feature = "server"), derive(Deserialize))]
+#[cfg_attr(any(test, feature = "server"), serde(deny_unknown_fields))]
 pub struct Submission {
 	pub input: Input,
 	pub context: Context,
 }
 
-#[derive(Serialize, Deserialize)]
-#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+#[derive(Serialize)]
+#[cfg_attr(any(test, feature = "server"), derive(Deserialize))]
+#[serde(tag = "type", rename_all = "snake_case")]
+#[cfg_attr(any(test, feature = "server"), serde(deny_unknown_fields))]
 pub enum Input {
 	Text {
 		text: String,
@@ -115,26 +120,30 @@ pub enum Input {
 	File {
 		mime: MediaType,
 		data: String,
-		#[serde(default, skip_serializing_if = "ReceiptCodes::is_empty")]
+		#[serde(skip_serializing_if = "ReceiptCodes::is_empty")]
+		#[cfg_attr(any(test, feature = "server"), serde(default))]
 		receipt_qr_codes: ReceiptCodes,
 		/// The back of a photographed letter, read with the front as one
 		/// document. Both pages are photos, and together they fit
 		/// [`MAX_FILE_BYTES`].
-		#[serde(default, skip_serializing_if = "Option::is_none")]
+		#[serde(skip_serializing_if = "Option::is_none")]
+		#[cfg_attr(any(test, feature = "server"), serde(default))]
 		back: Option<Page>,
 	},
 	/// A receipt already kept in the budget's private inbox. The reader
 	/// fetches the scan itself; no receipt bytes cross the device bridge.
 	Receipt {
 		receipt_id: Uuid,
-		#[serde(default, skip_serializing_if = "ReceiptCodes::is_empty")]
+		#[serde(skip_serializing_if = "ReceiptCodes::is_empty")]
+		#[cfg_attr(any(test, feature = "server"), serde(default))]
 		receipt_qr_codes: ReceiptCodes,
 	},
 }
 
 /// One more photographed page of the same document.
-#[derive(Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Serialize)]
+#[cfg_attr(any(test, feature = "server"), derive(Deserialize))]
+#[cfg_attr(any(test, feature = "server"), serde(deny_unknown_fields))]
 pub struct Page {
 	pub mime: MediaType,
 	pub data: String,
@@ -207,7 +216,8 @@ impl Input {
 	}
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[cfg_attr(any(test, feature = "server"), derive(Deserialize))]
 pub enum MediaType {
 	#[serde(rename = "text/plain")]
 	Text,
@@ -226,26 +236,29 @@ impl MediaType {
 	}
 }
 
-#[derive(Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Serialize)]
+#[cfg_attr(any(test, feature = "server"), derive(Deserialize))]
+#[cfg_attr(any(test, feature = "server"), serde(deny_unknown_fields))]
 pub struct Context {
 	pub currency: CurrencyCode,
 	pub locale: String,
 	pub today: Date,
-	#[serde(default)]
+	#[cfg_attr(any(test, feature = "server"), serde(default))]
 	pub accounts: Vec<Destination>,
-	#[serde(default)]
+	#[cfg_attr(any(test, feature = "server"), serde(default))]
 	pub categories: Vec<Destination>,
 }
 
-#[derive(Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Serialize)]
+#[cfg_attr(any(test, feature = "server"), derive(Deserialize))]
+#[cfg_attr(any(test, feature = "server"), serde(deny_unknown_fields))]
 pub struct Destination {
 	pub id: Uuid,
 	pub name: String,
 }
 
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
+#[cfg_attr(any(test, feature = "server"), derive(Serialize))]
 #[serde(deny_unknown_fields)]
 pub struct Accepted {
 	/// Present only when there is a job to poll.
@@ -254,7 +267,8 @@ pub struct Accepted {
 	pub progress: Progress,
 }
 
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
+#[cfg_attr(any(test, feature = "server"), derive(Serialize))]
 #[serde(tag = "status", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Progress {
 	Preparing,
@@ -263,14 +277,16 @@ pub enum Progress {
 	Failed { problem: Problem },
 }
 
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
+#[cfg_attr(any(test, feature = "server"), derive(Serialize))]
 #[serde(deny_unknown_fields)]
 pub struct Problem {
 	pub code: ProblemCode,
 	pub message: String,
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
+#[cfg_attr(any(test, feature = "server"), derive(Serialize))]
 #[serde(rename_all = "snake_case")]
 pub enum ProblemCode {
 	AuthenticationRequired,

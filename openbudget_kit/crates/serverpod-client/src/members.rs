@@ -40,7 +40,7 @@ impl EntityRole {
 }
 
 /// One person with access to a budget.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EntityMember {
 	pub user_id: String,
@@ -49,13 +49,10 @@ pub struct EntityMember {
 	#[serde(default)]
 	pub label: Option<String>,
 	pub is_you: bool,
-	/// Missing for the owner.
-	#[serde(default)]
-	pub joined_at: Option<String>,
 }
 
 /// An invite that has not been accepted, revoked or expired.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EntityInvite {
 	pub id: String,
@@ -64,22 +61,19 @@ pub struct EntityInvite {
 	pub email: Option<String>,
 	pub role: EntityRole,
 	pub expires_at: String,
-	pub created_at: String,
 }
 
 /// A new invite and its secret token, which the server never shows again.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EntityInviteCreated {
 	pub invite: EntityInvite,
 	/// Goes in the join link as `/join?invite=<token>`.
 	pub token: String,
-	/// True when the server emailed the invite.
-	pub email_sent: bool,
 }
 
 /// What the join screen shows before someone accepts.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EntityInvitePreview {
 	pub entity_name: String,

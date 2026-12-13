@@ -1,5 +1,8 @@
 //! Cursor paging and the ruled register grid.
 
+use std::collections::BTreeMap;
+use std::collections::HashMap;
+
 use chrono::Datelike;
 use chrono::NaiveDate;
 use leptoskit::native::EventOutcome;
@@ -219,7 +222,7 @@ impl Ledger {
 		});
 		// Jot added or took back a transaction: the rows and balances are
 		// read again.
-		let revision = ctx.session.jot.revision();
+		let revision = ctx.session.jot().revision();
 		let seen = remember_keyed(&key, || revision);
 		if seen.get_untracked() != revision {
 			seen.set(revision);
@@ -254,17 +257,6 @@ impl Ledger {
 				.iter()
 				.find(|category| category.id.as_deref() == Some(id))
 				.map(|category| category.name.clone())
-		})
-	}
-
-	/// The hue `name` wears on Plan and Reflect, dealt over the budget's
-	/// categories as those screens deal it.
-	pub(super) fn category_hue(&self, name: &str) -> crate::theme::Hue {
-		self.categories.with(|categories| {
-			crate::theme::category_hues(categories.iter().map(|category| category.name.as_str()))
-				.get(name)
-				.copied()
-				.unwrap_or_else(|| hue_for(name))
 		})
 	}
 
@@ -554,8 +546,8 @@ impl Ledger {
 					.child(
 						View()
 							.class("min-w-0 flex-1 flex-row items-center gap-2 rounded-lg border px-3")
-							.class(tone_class("border", CONTROL))
-							.class(tone_class("bg", PAPER))
+							.class(BORDER_CONTROL)
+							.class(BG_PAPER)
 							.child(Icon::Search.draw("size-5 shrink-0", INK_3))
 							.child(
 								TextInput()
@@ -610,13 +602,22 @@ impl Ledger {
 	pub(super) fn table(&self, entry: Option<Element>) -> Element {
 		#[cfg(all(target_arch = "wasm32", feature = "web"))]
 		super::touch::install(self);
-		let page = self.page.get();
+		let (rows, has_cursor, loading, failed, loaded) = self.page.with(|page| {
+			(
+				page.rows.clone(),
+				page.cursor.is_some(),
+				page.loading,
+				page.failed,
+				page.loaded,
+			)
+		});
+		let rows_empty = rows.is_empty();
 		// The add row puts its memo and actions on a line of their own, so
 		// the columns keep their widths whether or not a row is being added.
 		let clearance_column = CLEARED;
 		let mut list = View().role(Role::RowGroup).test_id("register-rows");
 		let mut last_date = None;
-		let display = self.optimistic(page.rows.clone());
+		let display = self.optimistic(rows);
 		// The balance after each row, counted back from the working balance.
 		// Only the whole, unfiltered list adds up to it.
 		let mut running = match self.balances.get() {
@@ -642,7 +643,12 @@ impl Ledger {
 			.or_else(|| display.first()?.transaction.id.as_ref())
 			.map(String::as_str);
 		// The newest row's year goes without saying; an older year is named.
-		let newest_year = display.first().and_then(|row| date(&row.transaction.date)).map(|day| day.year());
+		let newest_year = display
+			.first()
+			.and_then(|row| date(&row.transaction.date))
+			.map(|day| day.year());
+		let categories = (!display.is_empty())
+			.then(|| self.categories.with(|categories| CategoryLookup::new(categories)));
 		for row in &display {
 			let day = date(&row.transaction.date);
 			if day != last_date {
@@ -653,7 +659,7 @@ impl Ledger {
 						.class(
 							"px-4 py-2 text-[0.8125rem] font-bold min-[600px]:px-6 min-[900px]:hidden",
 						)
-						.class(tone_class("bg", MIST))
+						.class(BG_MIST)
 				}));
 			}
 			list = list
@@ -664,7 +670,13 @@ impl Ledger {
 					{
 						selection::editor(self, row, true)
 					} else {
-						self.row(row, tab_stop, clearance_column, running)
+						self.row(
+							row,
+							tab_stop,
+							clearance_column,
+							running,
+							categories.as_ref().expect("non-empty display"),
+						)
 					},
 				)
 				.children(
@@ -675,9 +687,9 @@ impl Ledger {
 				);
 			running = running.map(|balance| balance.saturating_sub(row.transaction.amount_minor));
 		}
-		if page.failed {
+		if failed {
 			let ledger = self.clone();
-			let append = page.loaded;
+			let append = loaded;
 			list = list.child(
 				calm::error_retry(
 					"Could not load transactions. Your entries are safe.",
@@ -685,12 +697,12 @@ impl Ledger {
 				)
 				.class("px-4 py-3"),
 			);
-		} else if page.loading {
+		} else if loading {
 			list = list.child(pencil(
 				"Loading transactions",
-				if page.loaded { 2 } else { 6 },
+				if loaded { 2 } else { 6 },
 			));
-		} else if page.rows.is_empty() && page.cursor.is_none() && page.loaded {
+		} else if rows_empty && !has_cursor && loaded {
 			let route = Accounts {
 				f: None,
 				q: None,
@@ -703,7 +715,7 @@ impl Ledger {
 					.child(
 						View()
 							.class("size-11 items-center justify-center rounded-xl")
-							.class(tone_class("bg", SELECT))
+							.class(BG_SELECT)
 							.child(Icon::Accounts.draw("size-6", BALLPOINT)),
 					)
 					.child(calm::empty("No transactions yet.", None))
@@ -723,7 +735,7 @@ impl Ledger {
 			};
 			list = list.child(empty.class("px-4 py-4"));
 		}
-		if page.cursor.is_some() && !page.loading && !page.failed {
+		if has_cursor && !loading && !failed {
 			let ledger = self.clone();
 			list = list.child(
 				calm::action("Load more")
@@ -763,6 +775,7 @@ impl Ledger {
 		tab_stop: Option<&str>,
 		clearance_column: &str,
 		balance: Option<i64>,
+		categories: &CategoryLookup,
 	) -> Element {
 		let txn = &row.transaction;
 		let id = txn.id.as_deref().unwrap_or_default();
@@ -770,7 +783,7 @@ impl Ledger {
 		let date = date(&txn.date)
 			.map(|day| day.format("%-d %b").to_string())
 			.unwrap_or_default();
-		let category = self.category_label(row);
+		let category = categories.label(row);
 		let memo = txn.memo.as_deref().unwrap_or_default();
 		let label = title(row);
 		let amount = budget_amount(txn.amount_minor.saturating_abs(), currency);
@@ -812,20 +825,10 @@ impl Ledger {
 					.filter(|text| !text.is_empty())
 					.collect::<Vec<_>>()
 					.join(" · ");
-				cell_text(
-					&details,
-					Line::Small,
-					&tone_class("text", INK_3),
-					"min-[900px]:hidden",
-				)
+				cell_text(&details, Line::Small, TEXT_INK_3, "min-[900px]:hidden")
 			}))
 			.children((!memo.is_empty()).then(|| {
-				cell_text(
-					memo,
-					Line::Small,
-					&tone_class("text", INK_3),
-					"hidden min-[900px]:flex",
-				)
+				cell_text(memo, Line::Small, TEXT_INK_3, "hidden min-[900px]:flex")
 			}));
 		let expanded = self
 			.expanded
@@ -837,30 +840,25 @@ impl Ledger {
 				.aria_expanded(expanded)
 				.tab_index(-1)
 				.class("min-w-0 justify-center")
-				.child(cell_text(
-					&category,
-					Line::Small,
-					&tone_class("text", BALLPOINT),
-					"w-full",
-				))
+				.child(cell_text(&category, Line::Small, TEXT_BALLPOINT, "w-full"))
 				.on_press(move || ledger.toggle_split(&row_id))
 		} else if category.is_empty() {
 			// Money in with no category goes to Ready to assign; a transfer
 			// moves money between accounts and needs none.
 			let (words, pen) = if row.transfer_peer.is_some() {
-				("Transfer", INK_3)
+				("Transfer", TEXT_INK_3)
 			} else if txn.amount_minor > 0 {
-				("Ready to assign", FUNDED_PEN)
+				("Ready to assign", TEXT_FUNDED_PEN)
 			} else {
-				("", INK_3)
+				("", TEXT_INK_3)
 			};
-			cell_text(words, Line::Small, &tone_class("text", pen), "w-full")
+			cell_text(words, Line::Small, pen, "w-full")
 		} else {
 			// A category is written in the hue it wears on Plan and Reflect.
 			cell_text(
 				&category,
 				Line::Small,
-				&tone_class("text", self.category_hue(&category).pen),
+				&tone_class("text", categories.hue(&category).pen),
 				"w-full",
 			)
 		};
@@ -876,11 +874,7 @@ impl Ledger {
 			format!("+{amount}")
 		};
 		let outflow = figure(&outflow_text, txn.amount_minor < 0, "");
-		let inflow = figure(
-			&inflow_text,
-			txn.amount_minor >= 0,
-			&tone_class("text", FUNDED_PEN),
-		);
+		let inflow = figure(&inflow_text, txn.amount_minor >= 0, TEXT_FUNDED_PEN);
 		let ledger = self.clone();
 		let row_id = id.to_owned();
 		let keys = self.clone();
@@ -924,12 +918,12 @@ impl Ledger {
 			})
 			.class(ROW)
 			.class("relative min-h-[64px] py-2 min-[900px]:min-h-[54px] min-[900px]:py-2.5")
-			.class(tone_class("hover:bg", if selected { SELECT } else { MIST }))
 			.class(if selected {
-				tone_class("bg", SELECT)
+				tone_class("hover:bg", SELECT)
 			} else {
-				String::new()
+				HOVER_BG_MIST.to_owned()
 			})
+			.class(if selected { BG_SELECT } else { "" })
 			.child(calm::row_rule(calm::Rule::Light))
 			.child(
 				View().class(CHECK).child(
@@ -974,7 +968,7 @@ impl Ledger {
 						cell_text(
 							&budget_amount(minor, currency),
 							Line::Small,
-							&format!("text-end {FIGURES} {}", tone_class("text", INK_2)),
+							&format!("text-end {FIGURES} {TEXT_INK_2}"),
 							"w-full items-end",
 						)
 					})),
@@ -1022,22 +1016,22 @@ impl Ledger {
 							format!("Show the {} split lines", row.lines.len())
 						})
 						.class("text-sm")
-						.class(tone_class("text", BALLPOINT)),
+						.class(TEXT_BALLPOINT),
 					)
 					.on_press(move || ledger.toggle_split(&row_id))
 			}))
 			.children(expanded.then(|| {
 				View()
 					.class("gap-1 px-6 py-2")
-					.class(tone_class("bg", MIST))
+					.class(BG_MIST)
 					.children(row.lines.iter().map(|line| {
 						let name = line
 							.envelope_id
 							.as_deref()
-							.and_then(|id| self.category(id))
-							.unwrap_or_else(|| "Uncategorised".into());
+							.and_then(|id| categories.name(id))
+							.unwrap_or("Uncategorised");
 						calm::data_row(
-							&name,
+							name,
 							line.memo.clone().map(Text),
 							&line
 								.amount_minor
@@ -1046,6 +1040,54 @@ impl Ledger {
 						)
 					}))
 			}))
+	}
+}
+
+/// Precomputed category name and hue lookup built once per register render.
+struct CategoryLookup {
+	names: HashMap<String, String>,
+	hues: BTreeMap<String, Hue>,
+}
+
+impl CategoryLookup {
+	fn new(categories: &[RecurringReference]) -> Self {
+		let mut names = HashMap::with_capacity(categories.len());
+		for category in categories {
+			if let Some(id) = &category.id {
+				names.insert(id.clone(), category.name.clone());
+			}
+		}
+		let hues = crate::theme::category_hues(
+			categories.iter().map(|category| category.name.as_str()),
+		);
+		Self { names, hues }
+	}
+
+	fn name(&self, id: &str) -> Option<&str> {
+		self.names.get(id).map(String::as_str)
+	}
+
+	fn hue(&self, name: &str) -> Hue {
+		self.hues.get(name).copied().unwrap_or_else(|| hue_for(name))
+	}
+
+	fn label(&self, row: &TransactionView) -> String {
+		if row.lines.len() > 1 {
+			return format!("Split · {} categories", row.lines.len());
+		}
+		if row.transfer_peer.is_some() || row.transaction.amount_minor >= 0 {
+			return String::new();
+		}
+		row.lines
+			.first()
+			.and_then(|line| line.envelope_id.as_deref())
+			.map_or_else(
+				|| "Uncategorised".into(),
+				|id| {
+					self.name(id)
+						.map_or_else(|| "Category unavailable".into(), str::to_owned)
+				},
+			)
 	}
 }
 
@@ -1088,7 +1130,7 @@ fn near_end(offset: f32, rows: usize) -> bool {
 fn header(clearance_column: &str) -> Element {
 	View()
 		.class("hidden shrink-0 min-[900px]:flex")
-		.class(tone_class("bg", MIST))
+		.class(BG_MIST)
 		.child(
 			View()
 				.role(Role::Row)
@@ -1114,12 +1156,7 @@ fn text_cell(value: &str, class: &str) -> Element {
 		.role(Role::Cell)
 		.class(class)
 		.class("overflow-hidden")
-		.child(cell_text(
-			value,
-			Line::Small,
-			&tone_class("text", INK_3),
-			"w-full",
-		))
+		.child(cell_text(value, Line::Small, TEXT_INK_3, "w-full"))
 }
 
 /// A cell's text on one line: an ellipsis on the web, the first line and

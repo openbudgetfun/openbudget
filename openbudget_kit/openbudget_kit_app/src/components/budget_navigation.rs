@@ -25,17 +25,27 @@ pub(crate) fn receipt_inbox_available(entity: &Entity) -> bool {
 	entity.kind == EntityKind::Individual && entity.archived_at.is_none()
 }
 
+#[inline]
 pub(crate) fn destination(
 	navigation: &Navigation,
 	label: impl Into<String>,
 	route: impl Into<Route>,
 	primary: bool,
 ) -> Element {
+	destination_inner(navigation, label.into(), route.into(), primary)
+}
+
+#[inline(never)]
+fn destination_inner(
+	navigation: &Navigation,
+	label: String,
+	route: Route,
+	primary: bool,
+) -> Element {
 	let nav = navigation.clone();
-	let route = route.into();
 
 	let control = HandButton::builder()
-		.label(label.into())
+		.label(label)
 		.theme(OPENBUDGET)
 		.variant(if primary {
 			ButtonVariant::Primary
@@ -72,13 +82,17 @@ pub(crate) fn on_sign_out(
 	})
 }
 
+#[inline]
 pub(crate) fn navigation_row(
 	navigation: &Navigation,
 	label: impl Into<String>,
 	route: impl Into<Route>,
 ) -> Element {
-	let label = label.into();
-	let route = route.into();
+	navigation_row_inner(navigation, label.into(), route.into())
+}
+
+#[inline(never)]
+fn navigation_row_inner(navigation: &Navigation, label: String, route: Route) -> Element {
 	// A screen that has a section colour shows it here too, on a small
 	// tile with its icon, so a place looks the same wherever it is offered.
 	let mark = match &route {

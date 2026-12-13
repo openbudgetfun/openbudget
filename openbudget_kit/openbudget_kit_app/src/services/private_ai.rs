@@ -9,7 +9,8 @@
 //! sent there.
 //!
 //! The SDK is a pinned bundle served from the app's own origin
-//! (`assets/private-ai/`), loaded only when privacy mode is used.
+//! (`public/private-ai/`, served at `/private-ai/`), loaded only when privacy
+//! mode is used.
 
 use openbudget_serverpod_client::Error;
 use openbudget_serverpod_client::PrivateAiStatus;
@@ -25,13 +26,47 @@ use crate::services::session::SessionError;
 	not(all(target_arch = "wasm32", feature = "web", not(feature = "extension"))),
 	allow(dead_code)
 )]
-pub(crate) const BRIDGE: &str = "/assets/private-ai/tinfoil-bridge-1.4.0.js";
+pub(crate) const BRIDGE: &str = "/private-ai/tinfoil-bridge-1.4.0.js";
 
 /// The most model calls one question may take, as on the server.
 pub(crate) const MAX_MODEL_CALLS: usize = 6;
 
 /// Tools whose result carries a view the app can draw, as on the server.
 const VIEW_TOOLS: [&str; 2] = ["compose_budget_view", "ask_budget_question"];
+
+/// Pure read/compute tools that never mutate server state or count against
+/// the per-turn view cap, so multiple calls in one model turn can run
+/// concurrently without changing observable semantics.
+const PARALLEL_READ_TOOLS: [&str; 24] = [
+	"get_agent_ui_reference",
+	"list_entities",
+	"list_envelopes",
+	"search_transactions",
+	"get_tax_report",
+	"list_tax_categories",
+	"search_knowledge",
+	"get_net_worth",
+	"get_spending_summary",
+	"get_tax_calendar",
+	"list_notices",
+	"review_fines_and_fees",
+	"get_tax_summary",
+	"plan_home_purchase",
+	"plan_car_purchase",
+	"get_house_price_trend",
+	"list_preferences",
+	"list_goal_templates",
+	"plan_goal",
+	"list_life_goals",
+	"get_income_ideas",
+	"list_imagine_ideas",
+	"imagine_future",
+	"estimate_take_home",
+];
+
+fn is_parallel_read_tool(name: &str) -> bool {
+	PARALLEL_READ_TOOLS.contains(&name)
+}
 
 /// What this device checked about the enclave before sealing anything to it.
 #[derive(Clone, Debug, PartialEq)]
@@ -236,7 +271,10 @@ mod js {
 	// own origin, so the page's script policy stays `'self'`.
 	#[wasm_bindgen(inline_js = r#"
 let bridge;
-const load = url => (bridge ??= import(url));
+const load = url => (bridge ??= import(url).catch(err => {
+	bridge = null;
+	throw err;
+}));
 export function private_verify(url, base, attestation) {
 	return load(url).then(b => b.verify(base, attestation));
 }
@@ -406,6 +444,36 @@ pub(crate) struct Answer {
 	pub proposed: bool,
 }
 
+struct ParsedToolCall {
+	id: String,
+	name: String,
+	arguments: String,
+}
+
+fn record_tool_output(
+	call: ParsedToolCall,
+	output: String,
+	view: bool,
+	answer: &mut Answer,
+	citations: &mut Citations,
+	messages: &mut Vec<Value>,
+) {
+	if let Ok(Value::Object(mut result)) = serde_json::from_str::<Value>(&output) {
+		citations.add(&result);
+		if result
+			.get("proposalId")
+			.and_then(Value::as_str)
+			.is_some_and(|id| !id.is_empty())
+		{
+			answer.proposed = true;
+		}
+		if view && let Some(drawn) = result.remove("view") {
+			answer.views.push(drawn);
+		}
+	}
+	messages.push(json!({"role": "tool", "tool_call_id": call.id, "content": output}));
+}
+
 /// Asks the private guide one question.
 ///
 /// `history` holds the conversation so far, in the chat completions shape,
@@ -420,30 +488,37 @@ pub(crate) async fn ask(
 	question: &str,
 ) -> Result<Answer, Problem> {
 	let (base, attestation) = relay(status)?;
-	let system: Vec<Value> =
+	let mut full_messages: Vec<Value> =
 		serde_json::from_str(&guide.system_messages_json).map_err(|_| Problem::BadReply)?;
+	let system_len = full_messages.len();
 	let tools: Vec<Value> =
 		serde_json::from_str(&guide.tools_json).map_err(|_| Problem::BadReply)?;
-	let mut messages = history.clone();
-	messages.push(json!({"role": "user", "content": question}));
+	full_messages.reserve(history.len() + 1);
+	full_messages.extend(history.iter().cloned());
+	full_messages.push(json!({"role": "user", "content": question}));
+
+	// Hoist the static envelope (`model`, `tools`, `system`, `tool_choice`,
+	// `stream`, `max_tokens`) outside the loop so multi-turn calls append to
+	// `messages` in place without deep-cloning `system` or `tools` each turn.
+	let mut request = json!({
+		"model": &guide.model,
+		"messages": Value::Array(full_messages),
+		"tools": tools,
+		"tool_choice": "auto",
+		// The relay reads whole replies; streamed usage would come too late.
+		"stream": false,
+		"max_tokens": status.max_output_tokens,
+	});
 	let mut answer = Answer::default();
 	let mut citations = Citations::default();
 
 	for _ in 0..MAX_MODEL_CALLS {
-		let body = json!({
-			"model": guide.model,
-			"messages": system.iter().chain(messages.iter()).collect::<Vec<_>>(),
-			"tools": tools,
-			"tool_choice": "auto",
-			// The relay reads whole replies; streamed usage would come too late.
-			"stream": false,
-			"max_tokens": status.max_output_tokens,
-		})
-		.to_string();
-		let reply = sealed_chat(session, &base, &attestation, &guide.model, status, &body).await?;
-		let message = reply
-			.pointer("/choices/0/message")
-			.cloned()
+		let body = request.to_string();
+		let mut reply =
+			sealed_chat(session, &base, &attestation, &guide.model, status, &body).await?;
+		let mut message = reply
+			.pointer_mut("/choices/0/message")
+			.map(Value::take)
 			.ok_or(Problem::BadReply)?;
 		let raw = message
 			.get("content")
@@ -452,61 +527,87 @@ pub(crate) async fn ask(
 		let (content, touches) = citations.resolve(raw);
 		answer.touches_tax_or_investment |= touches;
 		let calls: Vec<Value> = message
-			.get("tool_calls")
-			.and_then(Value::as_array)
-			.cloned()
+			.get_mut("tool_calls")
+			.and_then(|value| {
+				match value.take() {
+					Value::Array(array) => Some(array),
+					_ => None,
+				}
+			})
 			.unwrap_or_default();
-		let mut stored = json!({"role": "assistant", "content": content});
+		let parsed_calls: Vec<ParsedToolCall> = calls
+			.iter()
+			.map(|call| {
+				ParsedToolCall {
+					id: call
+						.get("id")
+						.and_then(Value::as_str)
+						.unwrap_or_default()
+						.to_owned(),
+					name: call
+						.pointer("/function/name")
+						.and_then(Value::as_str)
+						.unwrap_or_default()
+						.to_owned(),
+					arguments: call
+						.pointer("/function/arguments")
+						.and_then(Value::as_str)
+						.unwrap_or("{}")
+						.to_owned(),
+				}
+			})
+			.collect();
+		let mut stored = json!({"role": "assistant", "content": &content});
 		if !calls.is_empty() {
-			stored["tool_calls"] = Value::Array(calls.clone());
+			stored["tool_calls"] = Value::Array(calls);
 		}
-		messages.push(stored);
+		request["messages"]
+			.as_array_mut()
+			.ok_or(Problem::BadReply)?
+			.push(stored);
 
-		if calls.is_empty() {
+		if parsed_calls.is_empty() {
 			if content.trim().is_empty() {
 				return Err(Problem::BadReply);
 			}
 			answer.content = content;
 			answer.citations = citations.cited(&answer.content);
-			*history = messages;
+			if let Value::Array(mut full_messages) = request["messages"].take() {
+				full_messages.drain(..system_len);
+				*history = full_messages;
+			}
 			return Ok(answer);
 		}
-		for call in calls {
-			let id = call
-				.get("id")
-				.and_then(Value::as_str)
-				.unwrap_or_default()
-				.to_owned();
-			let name = call
-				.pointer("/function/name")
-				.and_then(Value::as_str)
-				.unwrap_or_default()
-				.to_owned();
-			let arguments = call
-				.pointer("/function/arguments")
-				.and_then(Value::as_str)
-				.unwrap_or("{}")
-				.to_owned();
-			let view = VIEW_TOOLS.contains(&name.as_str());
-			let output = if view && answer.views.len() >= 3 {
-				json!({"error": "At most three views are allowed per turn."}).to_string()
-			} else {
-				run_tool(session, entity, &name, &arguments).await?
-			};
-			if let Ok(Value::Object(result)) = serde_json::from_str::<Value>(&output) {
-				if view && let Some(drawn) = result.get("view") {
-					answer.views.push(drawn.clone());
-				}
-				if result
-					.get("proposalId")
-					.and_then(Value::as_str)
-					.is_some_and(|id| !id.is_empty())
-				{
-					answer.proposed = true;
-				}
-				citations.add(&result);
+		if parsed_calls.len() > 1
+			&& parsed_calls
+				.iter()
+				.all(|call| is_parallel_read_tool(&call.name))
+		{
+			let outputs = futures::future::try_join_all(
+				parsed_calls
+					.iter()
+					.map(|call| run_tool(session, entity, &call.name, &call.arguments)),
+			)
+			.await?;
+			let messages = request["messages"]
+				.as_array_mut()
+				.ok_or(Problem::BadReply)?;
+			for (call, output) in parsed_calls.into_iter().zip(outputs) {
+				record_tool_output(call, output, false, &mut answer, &mut citations, messages);
 			}
-			messages.push(json!({"role": "tool", "tool_call_id": id, "content": output}));
+		} else {
+			for call in parsed_calls {
+				let view = VIEW_TOOLS.contains(&call.name.as_str());
+				let output = if view && answer.views.len() >= 3 {
+					json!({"error": "At most three views are allowed per turn."}).to_string()
+				} else {
+					run_tool(session, entity, &call.name, &call.arguments).await?
+				};
+				let messages = request["messages"]
+					.as_array_mut()
+					.ok_or(Problem::BadReply)?;
+				record_tool_output(call, output, view, &mut answer, &mut citations, messages);
+			}
 		}
 	}
 	Err(Problem::TooManySteps)

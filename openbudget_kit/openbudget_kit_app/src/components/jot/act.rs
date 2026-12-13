@@ -64,7 +64,7 @@ pub(super) fn categories(month: &BudgetMonth) -> Vec<Name> {
 /// again after a failure.
 pub(super) fn ensure_facts(session: &Session, entity_id: &str) {
 	let generation = session.generation();
-	let fresh = session.jot.facts.with_untracked(|facts| {
+	let fresh = session.jot().facts.with_untracked(|facts| {
 		facts.as_ref().is_some_and(|facts| {
 			facts.generation == generation
 				&& facts.entity_id == entity_id
@@ -79,7 +79,7 @@ pub(super) fn ensure_facts(session: &Session, entity_id: &str) {
 /// Reads the budget's names and figures again, keeping what was read
 /// before on screen until they arrive.
 pub(super) fn reload_facts(session: &Session, entity_id: &str) {
-	let jot = session.jot.clone();
+	let jot = session.jot();
 	let generation = session.generation();
 	let previous = jot.facts.with_untracked(|facts| {
 		facts
@@ -214,7 +214,7 @@ fn settle(jot: Jot, typed: u64) {
 
 /// Does what a note's button, answer or row says.
 pub(super) fn run(session: &Session, navigation: &Navigation, accounts: BudgetAccounts, act: Act) {
-	let jot = session.jot.clone();
+	let jot = session.jot();
 	match act {
 		Act::Add(entry) => add(session, navigation, accounts, entry),
 		Act::Form(entry) => form(session, navigation, entry),
@@ -354,7 +354,7 @@ pub(super) fn run(session: &Session, navigation: &Navigation, accounts: BudgetAc
 /// Tracks the notice the read `serial` found, without a press: the server
 /// fills in the dates the letter leaves out, and the note shows them.
 fn auto_track(session: &Session, serial: u64, draft: NoticeDraft) {
-	let Some(entity_id) = session.jot.read.with_untracked(|read| {
+	let Some(entity_id) = session.jot().read.with_untracked(|read| {
 		read.as_ref()
 			.filter(|read| read.serial == serial && read.generation == session.generation())
 			.map(|read| read.entity_id.clone())
@@ -378,13 +378,13 @@ fn auto_track(session: &Session, serial: u64, draft: NoticeDraft) {
 				Err(_) => Tracked::Failed,
 			},
 		);
-		session.jot.notices_revision.update(|revision| *revision += 1);
+		session.jot().notices_revision.update(|revision| *revision += 1);
 	});
 }
 
 /// Stops tracking a notice the note tracked.
 fn untrack(session: &Session, notice_id: String) {
-	let Some(serial) = session.jot.read.with_untracked(|read| {
+	let Some(serial) = session.jot().read.with_untracked(|read| {
 		read.as_ref()
 			.filter(|read| read.generation == session.generation())
 			.map(|read| read.serial)
@@ -401,10 +401,10 @@ fn untrack(session: &Session, notice_id: String) {
 			.await;
 		if stopped.is_ok() {
 			set_tracked(&session, serial, Tracked::Stopped);
-			session.jot.notices_revision.update(|revision| *revision += 1);
+			session.jot().notices_revision.update(|revision| *revision += 1);
 		} else {
 			session
-				.jot
+				.jot()
 				.change(|pad| pad.error = Some(En.jot_notice_track_failed().into()));
 		}
 	});
@@ -414,7 +414,7 @@ fn set_tracked(session: &Session, serial: u64, tracked: Tracked) {
 	if !current_read(session, serial) {
 		return;
 	}
-	session.jot.read.update(|read| {
+	session.jot().read.update(|read| {
 		if let Some(read) = read {
 			read.tracked = tracked;
 		}
@@ -424,7 +424,7 @@ fn set_tracked(session: &Session, serial: u64, tracked: Tracked) {
 /// Takes a photo of the letter's back and reads both pages again. The
 /// camera opens before this returns, as a browser requires.
 fn add_back(session: &Session, accounts: BudgetAccounts) {
-	let jot = session.jot.clone();
+	let jot = session.jot();
 	let Some(front) = jot.read.with_untracked(|read| {
 		read.as_ref()
 			.filter(|read| read.generation == session.generation() && read.material.takes_back())
@@ -450,7 +450,7 @@ fn add_back(session: &Session, accounts: BudgetAccounts) {
 			Some(letter) => begin_read(&session, accounts, letter),
 			None => {
 				session
-					.jot
+					.jot()
 					.change(|pad| pad.error = Some(En.jot_notice_back_failed().into()));
 			}
 		}
@@ -461,7 +461,7 @@ fn add_back(session: &Session, accounts: BudgetAccounts) {
 /// person's yes on this device. The pad shows the read until something is
 /// typed; closing it leaves the read going.
 pub(super) fn begin_read(session: &Session, accounts: BudgetAccounts, material: Material) {
-	let jot = session.jot.clone();
+	let jot = session.jot();
 	let Some(entity_id) = jot
 		.pad
 		.with_untracked(|pad| pad.as_ref().map(|pad| pad.entity_id.clone()))
@@ -505,7 +505,7 @@ pub(super) fn begin_read(session: &Session, accounts: BudgetAccounts, material: 
 /// Sends the current read, and asks how it goes until it is done. With
 /// `serial`, only that read is sent.
 fn send(session: &Session, accounts: BudgetAccounts, serial: Option<u64>) {
-	let jot = session.jot.clone();
+	let jot = session.jot();
 	let generation = session.generation();
 	let Some(read) = jot.read.with_untracked(|read| {
 		read.as_ref()
@@ -606,7 +606,7 @@ fn read_context(
 		_ => Vec::new(),
 	};
 	let category_names = session
-		.jot
+		.jot()
 		.facts
 		.with_untracked(|facts| {
 			facts
@@ -627,7 +627,7 @@ fn read_context(
 }
 
 fn current_read(session: &Session, serial: u64) -> bool {
-	session.jot.read.with_untracked(|read| {
+	session.jot().read.with_untracked(|read| {
 		read.as_ref()
 			.is_some_and(|read| read.serial == serial && read.generation == session.generation())
 	})
@@ -637,7 +637,7 @@ fn settle_read(session: &Session, serial: u64, state: ReadState) {
 	if !current_read(session, serial) {
 		return;
 	}
-	session.jot.read.update(|read| {
+	session.jot().read.update(|read| {
 		if let Some(read) = read {
 			read.state = state;
 		}
@@ -653,11 +653,11 @@ fn finish_read(session: &Session, serial: u64, state: ReadState) {
 	let read = matches!(state, ReadState::Read(_));
 	settle_read(session, serial, state);
 	let watching = session
-		.jot
+		.jot()
 		.pad
 		.with_untracked(|pad| pad.as_ref().is_some_and(|pad| pad.reading));
 	if !watching {
-		session.jot.toast.set(Some(Toast {
+		session.jot().toast.set(Some(Toast {
 			message: if read {
 				En.jot_read_ready()
 			} else {
@@ -680,7 +680,7 @@ fn finish_read(session: &Session, serial: u64, state: ReadState) {
 /// with its own notice and Undo. The Plan for that month opens when it is
 /// not on screen.
 fn make_move(session: &Session, navigation: &Navigation, month: i32, change: Change) {
-	let jot = session.jot.clone();
+	let jot = session.jot();
 	let Some(entity_id) = jot
 		.pad
 		.with_untracked(|pad| pad.as_ref().map(|pad| pad.entity_id.clone()))
@@ -721,7 +721,7 @@ fn take_opener(jot: &Jot) -> Option<leptoskit::native::FocusRequest> {
 
 /// Opens the transaction form, filled from `entry` when there is one.
 fn form(session: &Session, navigation: &Navigation, entry: Option<HandOver>) {
-	let jot = session.jot.clone();
+	let jot = session.jot();
 	let Some(entity_id) = jot
 		.pad
 		.with_untracked(|pad| pad.as_ref().map(|pad| pad.entity_id.clone()))
@@ -733,7 +733,7 @@ fn form(session: &Session, navigation: &Navigation, entry: Option<HandOver>) {
 	jot.focus.set(None);
 	let target = match (&entry, navigation.current()) {
 		(Some(entry), _) => {
-			session.register_memory.hand_over_entry(&entity_id, entry);
+			session.register_memory().hand_over_entry(&entity_id, entry);
 			routes::Accounts::for_account(entity_id, Some(entry.account.clone()))
 		}
 		(None, Route::Accounts(active)) if active.entity_id == entity_id => active,
@@ -744,7 +744,7 @@ fn form(session: &Session, navigation: &Navigation, entry: Option<HandOver>) {
 
 /// Adds the note's entry, then says so with Undo.
 fn add(session: &Session, navigation: &Navigation, accounts: BudgetAccounts, entry: HandOver) {
-	let jot = session.jot.clone();
+	let jot = session.jot();
 	let Some(pad) = jot.pad.get_untracked() else {
 		return;
 	};
@@ -793,7 +793,7 @@ fn add(session: &Session, navigation: &Navigation, accounts: BudgetAccounts, ent
 	let entity_id = pad.entity_id.clone();
 	tasks::spawn(async move {
 		let saved = register::save(&session, generation, input).await;
-		let jot = session.jot.clone();
+		let jot = session.jot();
 		match saved {
 			Ok(view) => {
 				let amount = amount_name(entry.minor, &entry.currency);
@@ -858,7 +858,7 @@ pub(super) fn undo(
 	undo: Undo,
 ) {
 	let _ = navigation;
-	let jot = session.jot.clone();
+	let jot = session.jot();
 	jot.toast.set(None);
 	let session = session.clone();
 	match undo {
@@ -878,7 +878,7 @@ pub(super) fn undo(
 					Ok(()) => En.jot_undone(&amount),
 					Err(_) => En.jot_undo_failed().into(),
 				};
-				session.jot.toast.set(Some(Toast {
+				session.jot().toast.set(Some(Toast {
 					message,
 					undo: None,
 					show: None,
@@ -893,7 +893,7 @@ pub(super) fn undo(
 
 /// Money changed: the screens that show it read it again, quietly.
 fn changed(session: &Session, entity_id: &str, accounts: BudgetAccounts) {
-	session.jot.revision.update(|revision| *revision += 1);
+	session.jot().revision.update(|revision| *revision += 1);
 	reload_facts(session, entity_id);
 	accounts.refresh(session, entity_id);
 }

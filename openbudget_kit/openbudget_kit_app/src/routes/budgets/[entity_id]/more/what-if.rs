@@ -8,44 +8,23 @@ use leptoskit::native::Role;
 use leptoskit::prelude::*;
 use leptoskit_router::Route;
 use leptoskit_skribble::FillStyle;
-use leptoskit_skribble::ink::tone_class;
-use openbudget_money::currency_decimals_for_code;
-use openbudget_money::format_minor_for_code;
-use openbudget_money::parse_minor_units;
-use openbudget_serverpod_client::CarFinanceType;
-use openbudget_serverpod_client::CarOptionInput;
-use openbudget_serverpod_client::CarPlanRequest;
-use openbudget_serverpod_client::CarPlanView;
-use openbudget_serverpod_client::HomeBuyerType;
-use openbudget_serverpod_client::HomePlanRequest;
-use openbudget_serverpod_client::HomePlanView;
-use openbudget_serverpod_client::LifePreference;
-use openbudget_serverpod_client::LifePreferenceTopic;
-use openbudget_serverpod_client::MortgageRepayment;
-use openbudget_serverpod_client::PlanCheckView;
-use openbudget_serverpod_client::PlanSourceView;
-use openbudget_serverpod_client::PurchaseReasonInput;
-use openbudget_serverpod_client::PurchaseWhatIfView;
+use openbudget_serverpod_client::{
+	CarFinanceType, CarOptionInput, CarPlanRequest, CarPlanView, HomeBuyerType, HomePlanRequest,
+	HomePlanView, LifePreference, LifePreferenceTopic, MortgageRepayment, PlanCheckView,
+	PurchaseReasonInput, PurchaseWhatIfView,
+};
 
-use super::index::More;
-use crate::components::calm;
-use crate::components::calm::Rule;
+use crate::components::calm::{self, Rule};
 use crate::components::calm_forms;
-use crate::components::charts::Band;
-use crate::components::charts::BarChart;
-use crate::components::charts::Bars;
-use crate::components::charts::LineChart;
-use crate::components::charts::Marker;
-use crate::components::charts::Series;
-use crate::components::charts::Stroke;
+use crate::components::charts::{Band, BarChart, Bars, LineChart, Marker, Series, Stroke};
 use crate::components::entry_form;
-use crate::receipt_entry::open_link;
-use crate::routes::Login;
-use crate::routes::Navigation;
-use crate::routes::Route as AppRoute;
-use crate::services::session;
-use crate::services::tasks;
-use crate::theme::*;
+use crate::components::planning::{
+	self, Run, ScreenBase, hint, months_words as years_and_months, optional_money, optional_rate,
+	parse_whole_i32 as whole, percent_text, required_money,
+};
+use crate::routes::{Navigation, Route as AppRoute};
+use crate::services::{session, tasks};
+use crate::theme::{CORAL, GRAPE, MINT, PINK, SKY, SUN};
 
 #[derive(Route, Clone, Debug, PartialEq, Default)]
 pub struct WhatIf {
@@ -59,7 +38,7 @@ pub(crate) const GUIDANCE: &str = "Guidance, not advice. These are illustrations
 
 const MAX_CAR_OPTIONS: usize = 5;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum Tab {
 	#[default]
 	Home,
@@ -154,14 +133,6 @@ impl Default for CarForm {
 	}
 }
 
-#[derive(Clone, Debug, Default, PartialEq)]
-enum Run {
-	#[default]
-	Idle,
-	Pending,
-	Failed,
-}
-
 #[derive(Clone, Debug, PartialEq)]
 struct PreferenceDraft {
 	topic: LifePreferenceTopic,
@@ -171,129 +142,112 @@ struct PreferenceDraft {
 
 impl Default for PreferenceDraft {
 	fn default() -> Self {
-		Self {
-			topic: LifePreferenceTopic::Home,
-			statement: String::new(),
-			importance: 3,
-		}
+		Self { topic: LifePreferenceTopic::Home, statement: String::new(), importance: 3 }
 	}
 }
 
 #[derive(Clone, Default)]
-struct State {
+struct FormState {
 	tab: Tab,
 	home: HomeForm,
 	car: CarForm,
 	problem: Option<String>,
+}
+
+#[derive(Clone, Default)]
+struct PlanState {
 	run: Run,
 	home_plan: Option<HomePlanView>,
+	home_rev: u64,
 	car_plan: Option<CarPlanView>,
+	car_rev: u64,
+}
+
+#[derive(Clone, Default)]
+struct PreferencesState {
 	preferences: Vec<LifePreference>,
-	preferences_loaded: bool,
-	preferences_failed: bool,
+	loaded: bool,
+	failed: bool,
 	draft: PreferenceDraft,
 	saving: bool,
-	preference_problem: Option<String>,
+	problem: Option<String>,
 }
 
 #[derive(Clone)]
 struct Screen {
-	route: WhatIf,
-	navigation: Navigation,
-	session: session::Session,
-	generation: u64,
-	state: RwSignal<State>,
-	currency: String,
+	base: ScreenBase,
+	form: RwSignal<FormState>,
+	plans: RwSignal<PlanState>,
+	prefs: RwSignal<PreferencesState>,
 }
 
 impl Screen {
 	fn active(&self) -> bool {
-		self.session.generation() == self.generation
-			&& matches!(
-				self.navigation.current(),
-				AppRoute::WhatIf(route) if route.entity_id == self.route.entity_id
-			) && self.state.try_with_untracked(|_| ()).is_some()
-	}
-
-	fn decimals(&self) -> u8 {
-		currency_decimals_for_code(&self.currency)
+		let matches = matches!(
+			self.base.navigation.current(),
+			AppRoute::WhatIf(route) if route.entity_id == self.base.entity_id
+		);
+		self.base.is_current(matches) && self.form.try_with_untracked(|_| ()).is_some()
 	}
 
 	fn load_preferences(&self) {
 		if !self.active() {
 			return;
 		}
-		self.state.update(|state| state.preferences_failed = false);
+		self.prefs.update(|prefs| prefs.failed = false);
 		let screen = self.clone();
 		tasks::spawn(async move {
 			let result = screen
-				.session
-				.request(|client, token| {
-					let entity_id = screen.route.entity_id.clone();
-					async move { client.list_preferences(&token, &entity_id).await }
-				})
+				.base
+				.call(|c, t, e| async move { c.list_preferences(&t, &e).await })
 				.await;
 			if !screen.active() {
 				return;
 			}
-			screen.state.update(|state| match result {
+			screen.prefs.update(|prefs| match result {
 				Ok(rows) => {
-					state.preferences = rows;
-					state.preferences_loaded = true;
+					prefs.preferences = rows;
+					prefs.loaded = true;
 				}
-				Err(_) => state.preferences_failed = true,
+				Err(_) => prefs.failed = true,
 			});
 		});
 	}
 
 	fn plan(&self) {
-		if !self.active() {
+		if !self.active() || self.plans.with_untracked(|p| p.run == Run::Pending) {
 			return;
 		}
-		let (tab, home, car, pending) = self.state.with_untracked(|state| {
-			(
-				state.tab,
-				state.home.clone(),
-				state.car.clone(),
-				state.run == Run::Pending,
-			)
+		let decimals = self.base.decimals();
+		let request = self.form.with_untracked(|f| match f.tab {
+			Tab::Home => home_request(&f.home, decimals).map(Request::Home),
+			Tab::Car => car_request(&f.car, decimals).map(Request::Car),
 		});
-		if pending {
-			return;
-		}
-		let decimals = self.decimals();
-		let request = match tab {
-			Tab::Home => home_request(&home, decimals).map(Request::Home),
-			Tab::Car => car_request(&car, decimals).map(Request::Car),
-		};
 		let request = match request {
 			Ok(request) => request,
 			Err(problem) => {
-				self.state.update(|state| state.problem = Some(problem));
+				self.form.update(|f| f.problem = Some(problem));
 				return;
 			}
 		};
-		self.state.update(|state| {
-			state.problem = None;
-			state.run = Run::Pending;
-		});
+		self.form.update(|f| f.problem = None);
+		self.plans.update(|p| p.run = Run::Pending);
 		let screen = self.clone();
 		tasks::spawn(async move {
-			let entity_id = screen.route.entity_id.clone();
 			let outcome = match request {
 				Request::Home(request) => screen
-					.session
-					.request(|client, token| {
-						let (entity_id, request) = (entity_id.clone(), request.clone());
-						async move { client.plan_home(&token, &entity_id, &request).await }
+					.base
+					.call(|c, t, e| {
+						let request = request.clone();
+						async move { c.plan_home(&t, &e, &request).await }
 					})
 					.await
 					.map(Planned::Home),
 				Request::Car(request) => screen
-					.session
-					.request(|client, token| {
-						let (entity_id, request) = (entity_id.clone(), request.clone());
-						async move { client.plan_car(&token, &entity_id, &request).await }
+					.base
+					.call(|c, t, e| {
+						let request = request.clone();
+						async move { c.plan_car(&t, &e, &request).await }
 					})
 					.await
 					.map(Planned::Car),
@@ -301,16 +255,18 @@ impl Screen {
 			if !screen.active() {
 				return;
 			}
-			screen.state.update(|state| match outcome {
+			screen.plans.update(|p| match outcome {
 				Ok(Planned::Home(plan)) => {
-					state.home_plan = Some(plan);
-					state.run = Run::Idle;
+					p.home_rev = p.home_rev.wrapping_add(1);
+					p.home_plan = Some(plan);
+					p.run = Run::Idle;
 				}
 				Ok(Planned::Car(plan)) => {
-					state.car_plan = Some(plan);
-					state.run = Run::Idle;
+					p.car_rev = p.car_rev.wrapping_add(1);
+					p.car_plan = Some(plan);
+					p.run = Run::Idle;
 				}
-				Err(_) => state.run = Run::Failed,
+				Err(_) => p.run = Run::Failed,
 			});
 		});
 	}
@@ -320,45 +276,32 @@ impl Screen {
 			return;
 		}
 		let (draft, saving) = self
-			.state
-			.with_untracked(|state| (state.draft.clone(), state.saving));
+			.prefs
+			.with_untracked(|prefs| (prefs.draft.clone(), prefs.saving));
 		if saving {
 			return;
 		}
 		let statement = draft.statement.trim().to_owned();
 		if statement.is_empty() {
-			self.state.update(|state| {
-				state.preference_problem = Some("Write what matters to you first.".into());
-			});
+			self.prefs.update(|p| p.problem = Some("Write what matters to you first.".into()));
 			return;
 		}
 		if statement.chars().count() > 280 {
-			self.state.update(|state| {
-				state.preference_problem = Some("Keep it to 280 characters.".into());
-			});
+			self.prefs.update(|p| p.problem = Some("Keep it to 280 characters.".into()));
 			return;
 		}
-		self.state.update(|state| {
-			state.saving = true;
-			state.preference_problem = None;
+		self.prefs.update(|p| {
+			p.saving = true;
+			p.problem = None;
 		});
 		let screen = self.clone();
 		tasks::spawn(async move {
 			let result = screen
-				.session
-				.request(|client, token| {
-					let entity_id = screen.route.entity_id.clone();
+				.base
+				.call(|c, t, e| {
 					let statement = statement.clone();
 					async move {
-						client
-							.save_preference(
-								&token,
-								&entity_id,
-								draft.topic,
-								&statement,
-								draft.importance,
-								None,
-							)
+						c.save_preference(&t, &e, draft.topic, &statement, draft.importance, None)
 							.await
 					}
 				})
@@ -366,19 +309,14 @@ impl Screen {
 			if !screen.active() {
 				return;
 			}
-			screen.state.update(|state| {
-				state.saving = false;
+			screen.prefs.update(|p| {
+				p.saving = false;
 				match result {
 					Ok(saved) => {
-						state.preferences.insert(0, saved);
-						state.draft = PreferenceDraft {
-							topic: state.draft.topic,
-							..PreferenceDraft::default()
-						};
+						p.preferences.insert(0, saved);
+						p.draft = PreferenceDraft { topic: p.draft.topic, ..PreferenceDraft::default() };
 					}
-					Err(_) => {
-						state.preference_problem = Some("That wasn’t kept. Try again.".into());
-					}
+					Err(_) => p.problem = Some("That wasn’t kept. Try again.".into()),
 				}
 			});
 		});
@@ -391,34 +329,20 @@ impl Screen {
 		let screen = self.clone();
 		tasks::spawn(async move {
 			let result = screen
-				.session
-				.request(|client, token| {
-					let (entity_id, id) = (screen.route.entity_id.clone(), id.clone());
-					async move { client.delete_preference(&token, &entity_id, &id).await }
+				.base
+				.call(|c, t, e| {
+					let id = id.clone();
+					async move { c.delete_preference(&t, &e, &id).await }
 				})
 				.await;
 			if !screen.active() {
 				return;
 			}
-			screen.state.update(|state| match result {
-				Ok(()) => state
-					.preferences
-					.retain(|row| row.id.as_deref() != Some(id.as_str())),
-				Err(_) => {
-					state.preference_problem = Some("That wasn’t forgotten. Try again.".into());
-				}
+			screen.prefs.update(|p| match result {
+				Ok(()) => p.preferences.retain(|row| row.id.as_deref() != Some(id.as_str())),
+				Err(_) => p.problem = Some("That wasn’t forgotten. Try again.".into()),
 			});
 		});
-	}
-
-	fn open(&self, url: String) {
-		tasks::spawn(async move {
-			let _ = open_link(&url).await;
-		});
-	}
-
-	fn money(&self, minor: i64) -> String {
-		format_minor_for_code(minor, &self.currency)
 	}
 }
 
@@ -432,40 +356,6 @@ enum Planned {
 	Car(CarPlanView),
 }
 
-/// An amount typed in the budget's currency, or nothing when left blank.
-fn optional_money(text: &str, decimals: u8, label: &str) -> Result<Option<i64>, String> {
-	if text.trim().is_empty() {
-		return Ok(None);
-	}
-	parse_minor_units(text, decimals)
-		.map(Some)
-		.ok_or_else(|| format!("{label} needs an amount, such as 250000."))
-}
-
-fn required_money(text: &str, decimals: u8, label: &str) -> Result<i64, String> {
-	optional_money(text, decimals, label)?
-		.ok_or_else(|| format!("Enter the {}.", label.to_lowercase()))
-}
-
-/// A percentage such as `4.5`, in basis points.
-fn optional_rate(text: &str, label: &str) -> Result<Option<i32>, String> {
-	if text.trim().is_empty() {
-		return Ok(None);
-	}
-	parse_minor_units(text.trim_end_matches('%'), 2)
-		.filter(|bps| *bps <= 5_000)
-		.map(|bps| Some(bps as i32))
-		.ok_or_else(|| format!("{label} needs a percentage, such as 4.5."))
-}
-
-fn whole(text: &str, range: std::ops::RangeInclusive<i32>, problem: &str) -> Result<i32, String> {
-	text.trim()
-		.parse::<i32>()
-		.ok()
-		.filter(|value| range.contains(value))
-		.ok_or_else(|| problem.to_owned())
-}
-
 fn home_request(form: &HomeForm, decimals: u8) -> Result<HomePlanRequest, String> {
 	let price = required_money(&form.price, decimals, "Price")?;
 	if price <= 0 {
@@ -476,11 +366,7 @@ fn home_request(form: &HomeForm, decimals: u8) -> Result<HomePlanRequest, String
 		return Err("The deposit must be less than the price.".into());
 	}
 	let years = whole(&form.years, 1..=40, "The term must be 1 to 40 years.")?;
-	let fixed = whole(
-		&form.fixed_years,
-		0..=years,
-		"The fixed period must fit inside the term.",
-	)?;
+	let fixed = whole(&form.fixed_years, 0..=years, "The fixed period must fit inside the term.")?;
 	Ok(HomePlanRequest {
 		price_minor: price,
 		deposit_minor: deposit,
@@ -504,7 +390,7 @@ fn home_request(form: &HomeForm, decimals: u8) -> Result<HomePlanRequest, String
 
 fn car_request(form: &CarForm, decimals: u8) -> Result<CarPlanRequest, String> {
 	let years = whole(&form.years, 1..=10, "Plan for 1 to 10 years.")?;
-	let mut options = Vec::new();
+	let mut options = Vec::with_capacity(form.rows.len());
 	for row in &form.rows {
 		let name = if row.label.trim().is_empty() {
 			row.kind.label().to_owned()
@@ -517,11 +403,7 @@ fn car_request(form: &CarForm, decimals: u8) -> Result<CarPlanRequest, String> {
 		}
 		let financed = !matches!(row.kind, CarFinanceType::Cash);
 		let months = if financed {
-			Some(whole(
-				&row.months,
-				6..=96,
-				&format!("{name}: the term must be 6 to 96 months."),
-			)?)
+			Some(whole(&row.months, 6..=96, &format!("{name}: the term must be 6 to 96 months."))?)
 		} else {
 			None
 		};
@@ -537,20 +419,12 @@ fn car_request(form: &CarForm, decimals: u8) -> Result<CarPlanRequest, String> {
 			},
 			term_months: months,
 			final_payment_minor: if row.kind == CarFinanceType::Pcp {
-				optional_money(
-					&row.final_payment,
-					decimals,
-					&format!("{name} final payment"),
-				)?
+				optional_money(&row.final_payment, decimals, &format!("{name} final payment"))?
 			} else {
 				None
 			},
 			monthly_rental_minor: if row.kind == CarFinanceType::Lease {
-				Some(required_money(
-					&row.rental,
-					decimals,
-					&format!("{name} monthly rental"),
-				)?)
+				Some(required_money(&row.rental, decimals, &format!("{name} monthly rental"))?)
 			} else {
 				None
 			},
@@ -586,162 +460,156 @@ fn car_request(form: &CarForm, decimals: u8) -> Result<CarPlanRequest, String> {
 #[component]
 pub fn Page(route: &WhatIf, navigation: &Navigation) -> Element {
 	let Some(session) = session::current() else {
-		return Alert(session::unavailable_message()).class(GUTTER);
+		return planning::unavailable();
 	};
-	if !session.is_signed_in() && !session.credentials_expired() {
-		navigation.replace(Login);
-		return View();
-	}
 	let generation = session.generation();
 	let entity = session.budget_entity(&route.entity_id);
 	let currency = entity
 		.as_ref()
-		.map(|entity| entity.base_currency_code.clone())
+		.map(|e| e.base_currency_code.clone())
 		.unwrap_or_else(|| "GBP".into());
-	let uk = entity
-		.as_ref()
-		.is_none_or(|entity| entity.country_code == "GB");
+	let uk = entity.as_ref().is_none_or(|e| e.country_code == "GB");
 	let key = (&route.entity_id, generation);
-	let tab = if route.kind.as_deref() == Some("car") {
-		Tab::Car
-	} else {
-		Tab::Home
-	};
+	let initial_tab = if route.kind.as_deref() == Some("car") { Tab::Car } else { Tab::Home };
 	let screen = Screen {
-		route: route.clone(),
-		navigation: navigation.clone(),
-		session: session.clone(),
-		generation,
-		state: remember_keyed(&key, move || State {
-			tab,
-			home: HomeForm {
-				tax_region: uk.then_some("GB-ENG-NI"),
-				..HomeForm::default()
-			},
-			..State::default()
+		base: ScreenBase::new(&route.entity_id, navigation, &session, currency),
+		form: remember_keyed(&key, move || FormState {
+			tab: initial_tab,
+			home: HomeForm { tax_region: uk.then_some("GB-ENG-NI"), ..HomeForm::default() },
+			..FormState::default()
 		}),
-		currency,
+		plans: remember_keyed(&key, PlanState::default),
+		prefs: remember_keyed(&key, PreferencesState::default),
 	};
 	let initial = screen.clone();
 	remember_keyed(&key, move || initial.load_preferences());
-	let state = screen.state.get();
-	let back = calm::back(
-		navigation,
-		"More",
-		More {
-			entity_id: route.entity_id.clone(),
-		},
-	);
-	let tabs = {
+
+	let (tab, tabs, form_view, problem) = screen.form.with(|form| {
+		let tab = form.tab;
+		let sig = screen.form;
 		let options = [(Tab::Home, "A home"), (Tab::Car, "A car")].map(|(value, label)| {
-			let state = screen.state;
-			calm_forms::choice(label, state.with_untracked(|s| s.tab) == value)
+			calm_forms::choice(label, tab == value)
 				.aria_label(format!("Plan for {label}"))
 				.on_press(move || {
-					state.update(|state| {
-						state.tab = value;
-						state.problem = None;
+					sig.update(|f| {
+						f.tab = value;
+						f.problem = None;
 					})
 				})
 		});
-		labelled(
-			"What are you thinking of buying?",
-			calm_forms::choice_group("What are you thinking of buying?", options),
-		)
-	};
-	let form = match state.tab {
-		Tab::Home => home_form(&screen, &state.home, uk),
-		Tab::Car => car_form(&screen, &state.car),
-	};
-	let run = {
-		let screen = screen.clone();
-		entry_form::primary(
-			"Show what it would do",
-			"Working it out…",
-			state.run == Run::Pending,
-			move || screen.plan(),
-		)
-	};
-	let problem = state.problem.clone().map(entry_form::error_text);
-	let failed = (state.run == Run::Failed).then(|| {
-		let screen = screen.clone();
-		calm::error_retry(
-			"Couldn’t work this out. Check the figures and try again.",
-			move || screen.plan(),
+		let form_view = match tab {
+			Tab::Home => home_form(&screen, &form.home, uk),
+			Tab::Car => car_form(&screen, &form.car),
+		};
+		(
+			tab,
+			planning::labelled_choices("What are you thinking of buying?", options),
+			form_view,
+			form.problem.clone().map(entry_form::error_text),
 		)
 	});
-	let results = match state.tab {
-		Tab::Home => state
-			.home_plan
-			.as_ref()
-			.map(|plan| home_results(&screen, plan)),
-		Tab::Car => state
-			.car_plan
-			.as_ref()
-			.map(|plan| car_results(&screen, plan)),
-	};
-	ScrollView().class("h-full w-full shrink-0").child(
-		calm::column("max-w-[48rem]")
-			.class(GUTTER)
-			.class("gap-6 pb-12")
-			.child(calm::page_head(Some(back), calm::title("What if I bought…")))
-			.child(
-				Text("See what a home or a car would do to your month and the years ahead, worked out from your own accounts and spending.")
-					.class("text-base")
-					.class(tone_class("text", INK_2)),
+
+	let width_band = planning::chart_width_band();
+	let (run_btn, failed, results) = screen.plans.with(|plans| {
+		let run_btn = {
+			let screen = screen.clone();
+			planning::primary(
+				"Show what it would do",
+				"Working it out…",
+				plans.run == Run::Pending,
+				move || screen.plan(),
 			)
-			.child(tabs)
-			.child(form)
-			.children(problem)
-			.child(run)
-			.children(failed)
-			.children(results)
-			.child(preferences(&screen, &state)),
+		};
+		let failed = {
+			let screen = screen.clone();
+			planning::run_failed(
+				plans.run,
+				"Couldn’t work this out. Check the figures and try again.",
+				move || screen.plan(),
+			)
+		};
+		let results = match tab {
+			Tab::Home => plans.home_plan.as_ref().map(|plan| {
+				Element::memo((0u8, plans.home_rev, width_band, &screen.base.currency), || {
+					home_results(&screen.base, plan)
+				})
+			}),
+			Tab::Car => plans.car_plan.as_ref().map(|plan| {
+				Element::memo((1u8, plans.car_rev, width_band, &screen.base.currency), || {
+					car_results(&screen.base, plan)
+				})
+			}),
+		};
+		(run_btn, failed, results)
+	});
+
+	let prefs_view = screen.prefs.with(|prefs| preferences(&screen, prefs));
+	let sections = [
+		Some(tabs),
+		Some(form_view),
+		problem,
+		Some(run_btn),
+		failed,
+		results,
+		Some(prefs_view),
+	]
+	.into_iter()
+	.flatten()
+	.collect();
+
+	planning::scroll_page(
+		"max-w-[48rem]",
+		Some(planning::back_to_more(navigation, &route.entity_id)),
+		"What if I bought…",
+		None,
+		"See what a home or a car would do to your month and the years ahead, worked out from your own accounts and spending.",
+		sections,
 	)
 }
 
-fn labelled(label: &str, body: Element) -> Element {
-	View()
-		.class("w-full gap-1")
-		.child(Text(label.to_owned()).class("w-full text-base font-semibold"))
-		.child(body)
-}
-
-fn hint(text: &str) -> Element {
-	Text(text.to_owned())
-		.class("text-sm")
-		.class(tone_class("text", INK_2))
-}
-
-/// A text field whose every change lands in the screen's state.
-fn input(
-	screen: &Screen,
+#[inline(never)]
+fn form_field(
+	state: RwSignal<FormState>,
 	label: &str,
 	value: &str,
 	keyboard: Keyboard,
 	seed: i64,
-	set: impl Fn(&mut State, String) + Send + Sync + 'static,
+	set: fn(&mut FormState, String),
 ) -> Element {
-	let state = screen.state;
-	let field = TextInput()
-		.keyboard(keyboard)
-		.value(value.to_owned())
-		.on_change(move |text| {
-			let text = text.to_owned();
-			state.update(|state| {
-				set(state, text);
-				state.problem = None;
-			});
+	planning::input(label, value, keyboard, seed, move |text| {
+		state.update(|f| {
+			set(f, text);
+			f.problem = None;
 		});
-	entry_form::field(label, field, None, seed)
+	})
 }
 
-fn amount(screen: &Screen) -> Keyboard {
-	calm_forms::amount_keyboard(&screen.currency)
+#[inline(never)]
+fn car_row_field(
+	state: RwSignal<FormState>,
+	index: usize,
+	label: &str,
+	value: &str,
+	keyboard: Keyboard,
+	seed: i64,
+	set: fn(&mut CarRow, String),
+) -> Element {
+	planning::input(label, value, keyboard, seed, move |text| {
+		state.update(|f| {
+			if let Some(row) = f.car.rows.get_mut(index) {
+				set(row, text);
+			}
+			f.problem = None;
+		});
+	})
 }
 
 fn home_form(screen: &Screen, form: &HomeForm, uk: bool) -> Element {
-	let state = screen.state;
+	let sig = screen.form;
+	let amount = screen.base.amount_keyboard();
+	let f = |label: &str, val: &str, kb: Keyboard, seed: i64, set: fn(&mut FormState, String)| {
+		form_field(sig, label, val, kb, seed, set)
+	};
 	let repayment = [
 		(
 			MortgageRepayment::Repayment,
@@ -756,7 +624,7 @@ fn home_form(screen: &Screen, form: &HomeForm, uk: bool) -> Element {
 	]
 	.map(|(value, label, detail)| {
 		calm_forms::choice_detail(label, detail, form.repayment == value)
-			.on_press(move || state.update(|state| state.home.repayment = value))
+			.on_press(move || sig.update(|f| f.home.repayment = value))
 	});
 	let buyer = [
 		(HomeBuyerType::FirstTime, "My first home"),
@@ -765,69 +633,24 @@ fn home_form(screen: &Screen, form: &HomeForm, uk: bool) -> Element {
 	]
 	.map(|(value, label)| {
 		calm_forms::choice(label, form.buyer == value)
-			.on_press(move || state.update(|state| state.home.buyer = value))
+			.on_press(move || sig.update(|f| f.home.buyer = value))
 	});
 	let mut view = View()
 		.class("w-full gap-4")
-		.child(input(
-			screen,
-			"Price",
-			&form.price,
-			amount(screen),
-			11,
-			|s, v| s.home.price = v,
+		.child(f("Price", &form.price, amount, 11, |f, v| f.home.price = v))
+		.child(f("Deposit", &form.deposit, amount, 12, |f, v| f.home.deposit = v))
+		.child(planning::pair(
+			f("Mortgage term in years", &form.years, Keyboard::Number, 13, |f, v| f.home.years = v),
+			f("Fixed for years", &form.fixed_years, Keyboard::Number, 14, |f, v| {
+				f.home.fixed_years = v
+			}),
 		))
-		.child(input(
-			screen,
-			"Deposit",
-			&form.deposit,
-			amount(screen),
-			12,
-			|s, v| s.home.deposit = v,
+		.child(planning::with_hint(
+			f("Interest rate %", &form.rate, Keyboard::Decimal, 15, |f, v| f.home.rate = v),
+			Some("Leave it blank to use a typical rate for your deposit. A typical rate is not an offer."),
 		))
-		.child(
-			View()
-				.class("gap-4 min-[600px]:flex-row")
-				.child(View().class("min-w-0 min-[600px]:flex-1").child(input(
-					screen,
-					"Mortgage term in years",
-					&form.years,
-					Keyboard::Number,
-					13,
-					|s, v| s.home.years = v,
-				)))
-				.child(View().class("min-w-0 min-[600px]:flex-1").child(input(
-					screen,
-					"Fixed for years",
-					&form.fixed_years,
-					Keyboard::Number,
-					14,
-					|s, v| s.home.fixed_years = v,
-				))),
-		)
-		.child(
-			View()
-				.class("gap-1")
-				.child(input(
-					screen,
-					"Interest rate %",
-					&form.rate,
-					Keyboard::Decimal,
-					15,
-					|s, v| s.home.rate = v,
-				))
-				.child(hint(
-					"Leave it blank to use a typical rate for your deposit. A typical rate is not an offer.",
-				)),
-		)
-		.child(labelled(
-			"How it’s paid back",
-			calm_forms::radio_group("How it’s paid back", "gap-0", repayment),
-		))
-		.child(labelled(
-			"Who’s buying",
-			calm_forms::choice_group("Who’s buying", buyer),
-		));
+		.child(planning::labelled_radios("How it’s paid back", repayment))
+		.child(planning::labelled_choices("Who’s buying", buyer));
 	if uk {
 		let regions = [
 			(Some("GB-ENG-NI"), "England or Northern Ireland"),
@@ -836,7 +659,7 @@ fn home_form(screen: &Screen, form: &HomeForm, uk: bool) -> Element {
 		]
 		.map(|(value, label)| {
 			calm_forms::choice(label, form.tax_region == value)
-				.on_press(move || state.update(|state| state.home.tax_region = value))
+				.on_press(move || sig.update(|f| f.home.tax_region = value))
 		});
 		let markets = [
 			(None, "Don’t look up prices"),
@@ -850,71 +673,35 @@ fn home_form(screen: &Screen, form: &HomeForm, uk: bool) -> Element {
 		.map(|(value, label)| {
 			calm_forms::choice(label, form.market == value)
 				.aria_label(format!("House prices: {label}"))
-				.on_press(move || state.update(|state| state.home.market = value))
+				.on_press(move || sig.update(|f| f.home.market = value))
 		});
+		let non_eng_ni = form
+			.tax_region
+			.filter(|region| !region.starts_with("GB-"))
+			.map(|_| "Stamp duty is worked out for England and Northern Ireland only. Scotland’s and Wales’s taxes are left out.");
 		view = view
-			.child(
-				View()
-					.class("gap-1")
-					.child(labelled(
-						"Where is it?",
-						calm_forms::radio_group("Where is it?", "gap-0", regions),
-					))
-					.children(
-						form.tax_region
-							.filter(|region| !region.starts_with("GB-"))
-							.map(|_| hint("Stamp duty is worked out for England and Northern Ireland only. Scotland’s and Wales’s taxes are left out.")),
-					),
-			)
-			.child(
-				View()
-					.class("gap-1")
-					.child(labelled(
-						"House prices to compare with",
-						calm_forms::radio_group(
-							"House prices to compare with",
-							"flex-row flex-wrap gap-x-4",
-							markets,
-						),
-					))
-					.child(hint("From the UK House Price Index, published by HM Land Registry.")),
-			);
+			.child(planning::with_hint(planning::labelled_radios("Where is it?", regions), non_eng_ni))
+			.child(planning::with_hint(
+				planning::labelled_wrap_radios("House prices to compare with", markets),
+				Some("From the UK House Price Index, published by HM Land Registry."),
+			));
 	}
-	view.child(calm::section_heading(
-		"Optional: if your accounts don’t show it",
-	))
-	.child(input(
-		screen,
-		"Rent you’d stop paying each month",
-		&form.rent,
-		amount(screen),
-		16,
-		|s, v| s.home.rent = v,
-	))
-	.child(input(
-		screen,
-		"Take-home pay each month",
-		&form.take_home,
-		amount(screen),
-		17,
-		|s, v| s.home.take_home = v,
-	))
-	.child(input(
-		screen,
-		"Yearly income before tax",
-		&form.gross,
-		amount(screen),
-		18,
-		|s, v| s.home.gross = v,
-	))
+	view.child(calm::section_heading("Optional: if your accounts don’t show it"))
+		.child(f("Rent you’d stop paying each month", &form.rent, amount, 16, |f, v| f.home.rent = v))
+		.child(f("Take-home pay each month", &form.take_home, amount, 17, |f, v| f.home.take_home = v))
+		.child(f("Yearly income before tax", &form.gross, amount, 18, |f, v| f.home.gross = v))
 }
 
 fn car_form(screen: &Screen, form: &CarForm) -> Element {
-	let state = screen.state;
+	let sig = screen.form;
+	let amount = screen.base.amount_keyboard();
+	let f = |label: &str, val: &str, kb: Keyboard, seed: i64, set: fn(&mut FormState, String)| {
+		form_field(sig, label, val, kb, seed, set)
+	};
 	let condition = [(false, "New"), (true, "Used")].map(|(value, label)| {
 		calm_forms::choice(label, form.used == value)
 			.aria_label(format!("Car: {label}"))
-			.on_press(move || state.update(|state| state.car.used = value))
+			.on_press(move || sig.update(|f| f.car.used = value))
 	});
 	let rows = form
 		.rows
@@ -923,12 +710,9 @@ fn car_form(screen: &Screen, form: &CarForm) -> Element {
 		.map(|(index, row)| car_row(screen, index, row, form.rows.len()));
 	let add = (form.rows.len() < MAX_CAR_OPTIONS).then(|| {
 		calm::action("Add another way to pay").on_press(move || {
-			state.update(|state| {
-				let number = state.car.rows.len() + 1;
-				state
-					.car
-					.rows
-					.push(CarRow::new(number, CarFinanceType::Pcp));
+			sig.update(|f| {
+				let number = f.car.rows.len() + 1;
+				f.car.rows.push(CarRow::new(number, CarFinanceType::Pcp));
 			})
 		})
 	});
@@ -939,10 +723,10 @@ fn car_form(screen: &Screen, form: &CarForm) -> Element {
 			View()
 				.class("flex-row items-center gap-2")
 				.child(calm_forms::check(topic.label(), checked, move |on| {
-					state.update(|state| {
-						state.car.reasons.retain(|kept| *kept != topic);
+					sig.update(|f| {
+						f.car.reasons.retain(|kept| *kept != topic);
 						if on {
-							state.car.reasons.push(topic);
+							f.car.reasons.push(topic);
 						}
 					})
 				}))
@@ -950,76 +734,49 @@ fn car_form(screen: &Screen, form: &CarForm) -> Element {
 		}));
 	View()
 		.class("w-full gap-4")
-		.child(labelled(
-			"The car",
-			calm_forms::choice_group("The car", condition),
-		))
+		.child(planning::labelled_choices("The car", condition))
 		.children(rows)
 		.children(add)
-		.child(input(
-			screen,
-			"Years to compare over",
-			&form.years,
-			Keyboard::Number,
-			31,
-			|s, v| s.car.years = v,
+		.child(f("Years to compare over", &form.years, Keyboard::Number, 31, |f, v| f.car.years = v))
+		.child(f("Insurance each month", &form.insurance, amount, 32, |f, v| f.car.insurance = v))
+		.child(f("Fuel or charging each month", &form.fuel, amount, 33, |f, v| f.car.fuel = v))
+		.child(planning::with_hint(
+			f("Getting around without a car, each month", &form.alternative, amount, 34, |f, v| {
+				f.car.alternative = v
+			}),
+			Some("Fares, taxis or hire you’d pay instead. It shows what the car costs on top."),
 		))
-		.child(input(
-			screen,
-			"Insurance each month",
-			&form.insurance,
-			amount(screen),
-			32,
-			|s, v| s.car.insurance = v,
-		))
-		.child(input(
-			screen,
-			"Fuel or charging each month",
-			&form.fuel,
-			amount(screen),
-			33,
-			|s, v| s.car.fuel = v,
-		))
-		.child(
-			View()
-				.class("gap-1")
-				.child(input(
-					screen,
-					"Getting around without a car, each month",
-					&form.alternative,
-					amount(screen),
-					34,
-					|s, v| s.car.alternative = v,
-				))
-				.child(hint(
-					"Fares, taxis or hire you’d pay instead. It shows what the car costs on top.",
-				)),
-		)
-		.child(labelled("Why you want it", reasons))
-		.child(hint(
-			"How much each reason matters comes from what you’ve told OpenBudget below.",
-		))
+		.child(planning::labelled("Why you want it", reasons))
+		.child(hint("How much each reason matters comes from what you’ve told OpenBudget below."))
 }
 
 fn car_row(screen: &Screen, index: usize, row: &CarRow, count: usize) -> Element {
-	let state = screen.state;
+	let sig = screen.form;
+	let amount = screen.base.amount_keyboard();
+	let f = |label: &str, val: &str, kb: Keyboard, seed: i64, set: fn(&mut CarRow, String)| {
+		car_row_field(sig, index, label, val, kb, seed, set)
+	};
 	let kinds = CarFinanceType::ALL.map(|kind| {
 		calm_forms::choice(kind.label(), row.kind == kind)
 			.aria_label(format!("{}: {}", row.label, kind.label()))
-			.on_press(move || state.update(|state| state.car.rows[index].kind = kind))
+			.on_press(move || {
+				sig.update(|f| {
+					if let Some(entry) = f.car.rows.get_mut(index) {
+						entry.kind = kind;
+					}
+				})
+			})
 	});
 	let seed = 40 + index as i64 * 8;
 	let financed = row.kind != CarFinanceType::Cash;
 	let remove = (count > 1).then(|| {
-		calm::action("Remove")
-			.aria_label(format!("Remove {}", row.label))
-			.on_press(move || {
-				state.update(|state| {
-					if state.car.rows.len() > 1 {
-						state.car.rows.remove(index);
-					}
-				})
+		planning::action_labelled("Remove", format!("Remove {}", row.label), move || {
+			sig.update(|f| {
+				if f.car.rows.len() > 1 && index < f.car.rows.len() {
+					f.car.rows.remove(index);
+				}
 			})
+		})
 	});
 	View()
 		.class("relative w-full gap-3 pt-3")
@@ -1030,98 +787,33 @@ fn car_row(screen: &Screen, index: usize, row: &CarRow, count: usize) -> Element
 				.child(calm::section_heading(&row.label))
 				.children(remove),
 		)
-		.child(input(
-			screen,
-			"Name",
-			&row.label,
-			Keyboard::Text,
-			seed,
-			move |s, v| s.car.rows[index].label = v,
-		))
-		.child(labelled(
-			"Paid for by",
-			calm_forms::radio_group("Paid for by", "flex-row flex-wrap gap-x-4", kinds),
-		))
-		.child(input(
-			screen,
-			"Car price",
-			&row.price,
-			amount(screen),
-			seed + 1,
-			move |s, v| s.car.rows[index].price = v,
-		))
-		.children(financed.then(|| {
-			input(
-				screen,
-				"Deposit",
-				&row.deposit,
-				amount(screen),
-				seed + 2,
-				move |s, v| s.car.rows[index].deposit = v,
-			)
-		}))
-		.children((financed && row.kind != CarFinanceType::Lease).then(|| {
-			input(
-				screen,
-				"APR %",
-				&row.apr,
-				Keyboard::Decimal,
-				seed + 3,
-				move |s, v| s.car.rows[index].apr = v,
-			)
-		}))
-		.children(financed.then(|| {
-			input(
-				screen,
-				"Months",
-				&row.months,
-				Keyboard::Number,
-				seed + 4,
-				move |s, v| s.car.rows[index].months = v,
-			)
-		}))
+		.child(f("Name", &row.label, Keyboard::Text, seed, |r, v| r.label = v))
+		.child(planning::labelled_wrap_radios("Paid for by", kinds))
+		.child(f("Car price", &row.price, amount, seed + 1, |r, v| r.price = v))
+		.children(financed.then(|| f("Deposit", &row.deposit, amount, seed + 2, |r, v| r.deposit = v)))
+		.children(
+			(financed && row.kind != CarFinanceType::Lease)
+				.then(|| f("APR %", &row.apr, Keyboard::Decimal, seed + 3, |r, v| r.apr = v)),
+		)
+		.children(financed.then(|| f("Months", &row.months, Keyboard::Number, seed + 4, |r, v| {
+			r.months = v
+		})))
 		.children((row.kind == CarFinanceType::Pcp).then(|| {
-			View()
-				.class("gap-1")
-				.child(input(
-					screen,
-					"Final payment to keep it",
-					&row.final_payment,
-					amount(screen),
-					seed + 5,
-					move |s, v| s.car.rows[index].final_payment = v,
-				))
-				.child(hint("Blank uses a typical guaranteed future value."))
+			planning::with_hint(
+				f("Final payment to keep it", &row.final_payment, amount, seed + 5, |r, v| {
+					r.final_payment = v
+				}),
+				Some("Blank uses a typical guaranteed future value."),
+			)
 		}))
 		.children((row.kind == CarFinanceType::Lease).then(|| {
-			input(
-				screen,
-				"Monthly rental",
-				&row.rental,
-				amount(screen),
-				seed + 6,
-				move |s, v| s.car.rows[index].rental = v,
-			)
+			f("Monthly rental", &row.rental, amount, seed + 6, |r, v| r.rental = v)
 		}))
 }
 
-fn percent(bps: i64) -> String {
-	let text = format!("{:.1}", bps as f64 / 100.0);
-	format!("{}%", text.trim_end_matches(".0"))
-}
-
-fn years_and_months(months: i32) -> String {
-	let (years, rest) = (months / 12, months % 12);
-	match (years, rest) {
-		(0, rest) => format!("{rest} months"),
-		(years, 0) => format!("{years} years"),
-		(years, rest) => format!("{years} years {rest} months"),
-	}
-}
-
-fn check_sentence(screen: &Screen, check: &PlanCheckView) -> (String, String) {
-	let money = |minor: Option<i64>| minor.map(|minor| screen.money(minor)).unwrap_or_default();
-	let gap = check.gap_minor.map(|gap| screen.money(gap));
+fn check_sentence(base: &ScreenBase, check: &PlanCheckView) -> (String, String) {
+	let money = |minor: Option<i64>| minor.map(|m| base.money(m)).unwrap_or_default();
+	let gap = check.gap_minor.map(|gap| base.money(gap));
 	let title = match check.id.as_str() {
 		"cash-for-upfront" => "Cash for the deposit and costs",
 		"buffer-after-purchase" => "Three months of essentials left after",
@@ -1134,24 +826,21 @@ fn check_sentence(screen: &Screen, check: &PlanCheckView) -> (String, String) {
 	};
 	let detail = match (check.id.as_str(), check.status.as_str()) {
 		(_, "unknown") => "Not enough figures to tell.".to_owned(),
-		("cash-for-upfront", _) => format!(
-			"You have {}; it needs {}.",
-			money(check.actual),
-			money(Some(check.target))
-		),
+		("cash-for-upfront", _) => {
+			format!("You have {}; it needs {}.", money(check.actual), money(Some(check.target)))
+		}
 		("buffer-after-purchase", _) => format!(
 			"{} would be left; three months of essentials is {}.",
 			money(check.actual),
 			money(Some(check.target))
 		),
-		("deposit-band", "met") => format!(
-			"The loan is {} of the price.",
-			percent(check.actual.unwrap_or(0))
-		),
+		("deposit-band", "met") => {
+			format!("The loan is {} of the price.", percent_text(check.actual.unwrap_or(0)))
+		}
 		("deposit-band", _) => format!(
 			"The loan is {} of the price; most lenders stop at {}.{}",
-			percent(check.actual.unwrap_or(0)),
-			percent(check.target),
+			percent_text(check.actual.unwrap_or(0)),
+			percent_text(check.target),
 			gap.as_ref()
 				.map(|gap| format!(" About {gap} more deposit reaches it."))
 				.unwrap_or_default(),
@@ -1163,8 +852,8 @@ fn check_sentence(screen: &Screen, check: &PlanCheckView) -> (String, String) {
 		),
 		("payment-share", _) => format!(
 			"{} of take-home pay; above {} is often stretched.",
-			percent(check.actual.unwrap_or(0)),
-			percent(check.target)
+			percent_text(check.actual.unwrap_or(0)),
+			percent_text(check.target)
 		),
 		(_, _) => match gap {
 			Some(gap) => format!("{gap} short each month."),
@@ -1174,52 +863,45 @@ fn check_sentence(screen: &Screen, check: &PlanCheckView) -> (String, String) {
 	(title.to_owned(), detail)
 }
 
-fn checks(screen: &Screen, checks: &[PlanCheckView]) -> Element {
-	View()
-		.class("gap-1")
-		.child(calm::section_heading(
-			"What lenders and your budget would look at",
-		))
-		.child(
-			View()
-				.role(Role::List)
-				.aria_label("Checks")
-				.children(checks.iter().map(|check| {
-					let (title, detail) = check_sentence(screen, check);
-					let (mark, tone) = match check.status.as_str() {
-						"met" => ("Met", FUNDED_PEN),
-						"notMet" => ("Not yet", OVERSPENT_PEN),
-						_ => ("Unknown", INK_2),
-					};
-					calm::spoken(
+fn checks(base: &ScreenBase, checks: &[PlanCheckView]) -> Element {
+	let rows: Vec<_> = checks
+		.iter()
+		.map(|check| {
+			let (title, detail) = check_sentence(base, check);
+			let (mark, tone) = match check.status.as_str() {
+				"met" => ("Met", planning::TEXT_FUNDED_PEN),
+				"notMet" => ("Not yet", planning::TEXT_OVERSPENT_PEN),
+				_ => ("Unknown", planning::TEXT_INK_2),
+			};
+			calm::spoken(
+				View()
+					.role(Role::ListItem)
+					.class("relative gap-0.5 py-2")
+					.child(calm::row_rule(Rule::Light))
+					.child(
 						View()
-							.role(Role::ListItem)
-							.class("relative gap-0.5 py-2")
-							.child(calm::row_rule(Rule::Light))
-							.child(
-								View()
-									.class("flex-row justify-between gap-3")
-									.child(Text(title.clone()).class("min-w-0 text-base"))
-									.child(
-										Text(mark)
-											.class("shrink-0 text-base font-semibold")
-											.class(tone_class("text", tone)),
-									),
-							)
-							.child(hint(&detail)),
-						format!("{title}: {mark}. {detail}"),
+							.class("flex-row justify-between gap-3")
+							.child(Text(title.clone()).class("min-w-0 text-base"))
+							.child(Text(mark).class("shrink-0 text-base font-semibold").class(tone)),
 					)
-				})),
-		)
+					.child(hint(&detail)),
+				format!("{title}: {mark}. {detail}"),
+			)
+		})
+		.collect();
+	planning::titled_list(
+		None,
+		"What lenders and your budget would look at",
+		"Checks",
+		None,
+		rows,
+		None,
+	)
 }
 
 /// Every third month, labelled at each whole year.
 fn sampled(what_if: &PurchaseWhatIfView) -> (Vec<String>, Vec<i64>, Vec<i64>) {
-	let months: Vec<_> = what_if
-		.months
-		.iter()
-		.filter(|month| month.month % 3 == 0)
-		.collect();
+	let months: Vec<_> = what_if.months.iter().filter(|m| m.month % 3 == 0).collect();
 	let labels = months
 		.iter()
 		.map(|month| match month.month {
@@ -1230,187 +912,112 @@ fn sampled(what_if: &PurchaseWhatIfView) -> (Vec<String>, Vec<i64>, Vec<i64>) {
 		.collect();
 	(
 		labels,
-		months
-			.iter()
-			.map(|month| month.baseline_net_worth_minor)
-			.collect(),
-		months
-			.iter()
-			.map(|month| month.scenario_net_worth_minor)
-			.collect(),
+		months.iter().map(|m| m.baseline_net_worth_minor).collect(),
+		months.iter().map(|m| m.scenario_net_worth_minor).collect(),
 	)
 }
 
-fn month_effect(screen: &Screen, what_if: &PurchaseWhatIfView, label: &str) -> Element {
+fn month_effect(base: &ScreenBase, what_if: &PurchaseWhatIfView, label: &str) -> Element {
 	let (labels, without, with) = sampled(what_if);
-	let end = |points: &[i64]| points.last().copied().unwrap_or(0);
-	let years = what_if
-		.months
-		.last()
-		.map(|month| month.month / 12)
-		.unwrap_or(0);
+	let years = what_if.months.last().map_or(0, |month| month.month / 12);
 	let words = format!(
 		"What you own minus what you owe, over {years} years: {} without {label}, {} with it.",
-		screen.money(end(&without)),
-		screen.money(end(&with)),
+		base.money(without.last().copied().unwrap_or(0)),
+		base.money(with.last().copied().unwrap_or(0)),
 	);
-	let mut chart = LineChart::new("what-if-net-worth", words, screen.currency.clone(), labels)
+	let mut chart = LineChart::new("what-if-net-worth", words, base.currency.clone(), labels)
 		.series(Series::new("Without it", without, GRAPE))
 		.series(Series::new(format!("With {label}"), with, PINK))
 		.now(0);
 	if let Some(month) = what_if.first_month_cash_below_zero {
 		chart = chart.marker(Marker::new(f64::from(month) / 3.0, "Cash runs out", CORAL));
 	}
-	let chart = chart.render();
 	let mut sentences = vec![format!(
 		"Each month you have {} spare now, and would have {} after.",
-		screen.money(what_if.surplus_now_minor),
-		screen.money(what_if.surplus_after_minor)
+		base.money(what_if.surplus_now_minor),
+		base.money(what_if.surplus_after_minor)
 	)];
 	if what_if.shortfall_minor > 0 {
 		sentences.push(if what_if.cuts_cover_shortfall {
 			format!(
 				"That leaves {} a month to find. Cutting the spending below would cover it.",
-				screen.money(what_if.shortfall_minor)
+				base.money(what_if.shortfall_minor)
 			)
 		} else if what_if.income_needed_minor > 0 {
 			format!(
 				"That leaves {} a month to find. Even after the cuts below, it needs about {} more take-home pay a month.",
-				screen.money(what_if.shortfall_minor),
-				screen.money(what_if.income_needed_minor)
+				base.money(what_if.shortfall_minor),
+				base.money(what_if.income_needed_minor)
 			)
 		} else {
-			format!("That leaves {} a month to find.", screen.money(what_if.shortfall_minor))
+			format!("That leaves {} a month to find.", base.money(what_if.shortfall_minor))
 		});
 	}
 	if let Some(month) = what_if.first_month_cash_below_zero {
-		sentences.push(format!(
-			"At this pace your cash would run out in month {month}."
-		));
+		sentences.push(format!("At this pace your cash would run out in month {month}."));
 	}
 	let cuts = (!what_if.cuts.is_empty()).then(|| {
 		View()
 			.class("gap-1")
 			.child(calm::section_heading("What could give"))
-			.child(hint(
-				"Flexible spending, largest first. Your choice what, if anything, changes.",
-			))
+			.child(hint("Flexible spending, largest first. Your choice what, if anything, changes."))
 			.children(what_if.cuts.iter().map(|cut| {
 				calm::data_row(
 					&cut.name,
-					Some(hint(&format!(
-						"now {} a month",
-						screen.money(cut.monthly_minor)
-					))),
-					&format!("−{}", screen.money(cut.cut_minor)),
+					Some(hint(&format!("now {} a month", base.money(cut.monthly_minor)))),
+					&format!("−{}", base.money(cut.cut_minor)),
 				)
 			}))
 	});
 	View()
 		.class("gap-3")
 		.child(calm::section_heading("Your month and the years ahead"))
-		.children(
-			sentences
-				.into_iter()
-				.map(|line| Text(line).class("text-base")),
-		)
-		.child(chart)
+		.children(planning::body_lines(sentences))
+		.child(chart.render())
 		.children(cuts)
 		.children(what_if.baseline_notes.iter().map(|note| hint(note)))
 }
 
-fn links(screen: &Screen, heading: &str, rows: &[PlanSourceView]) -> Option<Element> {
-	(!rows.is_empty()).then(|| {
-		View()
-			.class("gap-1")
-			.child(calm::section_heading(heading))
-			.children(rows.iter().map(|row| {
-				let (screen, url) = (screen.clone(), row.url.clone());
-				calm::forward_action(row.title.clone())
-					.role(Role::Link)
-					.class("self-start")
-					.on_press(move || screen.open(url.clone()))
-			}))
-	})
-}
-
-fn footer(
-	screen: &Screen,
-	assumptions: &[String],
-	sources: &[PlanSourceView],
-	signposts: &[PlanSourceView],
-) -> Element {
-	View()
-		.class("gap-4")
-		.children(links(screen, "Free, impartial help", signposts))
-		.child(
-			View()
-				.class("gap-1")
-				.child(calm::section_heading("How this was worked out"))
-				.children(assumptions.iter().map(|line| hint(line))),
-		)
-		.children(links(screen, "Sources", sources))
-		.child(hint(GUIDANCE))
-}
-
-fn home_results(screen: &Screen, plan: &HomePlanView) -> Element {
-	let money = |minor: i64| screen.money(minor);
+fn home_results(base: &ScreenBase, plan: &HomePlanView) -> Element {
 	let rate = format!(
 		"{}{}",
-		percent(i64::from(plan.initial_rate_bps)),
-		if plan.rate_is_typical {
-			", a typical rate for this deposit"
-		} else {
-			""
-		}
+		percent_text(i64::from(plan.initial_rate_bps)),
+		if plan.rate_is_typical { ", a typical rate for this deposit" } else { "" }
 	);
 	let owning = match plan.months_to_own {
 		Some(months) => format!("You’d own it outright after {}.", years_and_months(months)),
 		None => format!(
 			"The loan isn’t paid down: {} would still be owed at the end of the term, to repay by selling or another way.",
-			money(plan.balance_at_end_minor)
+			base.money(plan.balance_at_end_minor)
 		),
 	};
 	let mut figures = vec![
-		("Loan", money(plan.loan_minor)),
-		("Loan to value", percent(i64::from(plan.ltv_bps))),
+		("Loan", base.money(plan.loan_minor)),
+		("Loan to value", percent_text(i64::from(plan.ltv_bps))),
 		("Interest rate", rate),
 	];
 	if let Some(after) = plan.reversion_payment_minor {
-		figures.push((
-			"After the fixed period",
-			format!("{} a month", money(after)),
-		));
+		figures.push(("After the fixed period", format!("{} a month", base.money(after))));
 	}
-	figures.push((
-		"Interest only would be",
-		format!("{} a month", money(plan.interest_only_payment_minor)),
-	));
-	figures.push((
-		"If rates rose 3 points",
-		format!("{} a month", money(plan.stressed_payment_minor)),
-	));
-	figures.push(("Interest over the term", money(plan.total_interest_minor)));
+	figures.push(("Interest only would be", format!("{} a month", base.money(plan.interest_only_payment_minor))));
+	figures.push(("If rates rose 3 points", format!("{} a month", base.money(plan.stressed_payment_minor))));
+	figures.push(("Interest over the term", base.money(plan.total_interest_minor)));
 	if let Some(tax) = plan.property_tax_minor {
-		figures.push(("Stamp duty", money(tax)));
+		figures.push(("Stamp duty", base.money(tax)));
 	}
-	figures.push(("Fees and moving costs", money(plan.buying_costs_minor)));
-	figures.push(("Cash needed on the day", money(plan.upfront_cash_minor)));
-	figures.push(("Owning it each month", money(plan.monthly_owning_minor)));
-	let ready = plan
-		.months_until_cash_ready
-		.filter(|months| *months > 0)
-		.map(|months| {
-			Text(format!(
-				"At what you save now, you’d have the cash for this in about {}.",
-				years_and_months(months)
-			))
-			.class("text-base")
-		});
+	figures.push(("Fees and moving costs", base.money(plan.buying_costs_minor)));
+	figures.push(("Cash needed on the day", base.money(plan.upfront_cash_minor)));
+	figures.push(("Owning it each month", base.money(plan.monthly_owning_minor)));
+	let ready = plan.months_until_cash_ready.filter(|m| *m > 0).map(|months| {
+		Text(format!(
+			"At what you save now, you’d have the cash for this in about {}.",
+			years_and_months(months)
+		))
+		.class("text-base")
+	});
 	let trend = plan.market_trend.as_ref().map(|trend| {
 		let change = i64::from(trend.annual_change_bps);
 		let direction = if change >= 0 { "rose" } else { "fell" };
-		let (screen, url) = (screen.clone(), trend.source_url.clone());
 		View()
 			.class("gap-1")
 			.child(calm::section_heading("House prices"))
@@ -1419,55 +1026,34 @@ fn home_results(screen: &Screen, plan: &HomePlanView) -> Element {
 					"Prices in {} {} {} in the year to {}. The average home was {}{}.",
 					trend.region_name,
 					direction,
-					percent(change.abs()),
+					percent_text(change.abs()),
 					trend.month,
-					money(trend.average_price_minor),
+					base.money(trend.average_price_minor),
 					trend
 						.first_time_buyer_average_minor
-						.map(|price| format!(", or {} for first-time buyers", money(price)))
+						.map(|price| format!(", or {} for first-time buyers", base.money(price)))
 						.unwrap_or_default()
 				))
 				.class("text-base"),
 			)
-			.child(
-				calm::forward_action("UK House Price Index")
-					.role(Role::Link)
-					.class("self-start")
-					.on_press(move || screen.open(url.clone())),
-			)
+			.child(planning::external_link("UK House Price Index".into(), trend.source_url.clone()))
 	});
-	let growth = equity_chart(screen, plan);
-	let rent = rent_chart(screen, plan);
 	View()
 		.class("gap-6")
 		.test_id("home-results")
-		.child(calm::headline(
-			"Monthly payment",
-			&money(plan.initial_payment_minor),
-		))
+		.child(calm::headline("Monthly payment", &base.money(plan.initial_payment_minor)))
 		.child(Text(owning).class("text-base"))
-		.child(
-			View().class("gap-0").children(
-				figures
-					.into_iter()
-					.map(|(label, value)| calm::data_row(label, None, &value)),
-			),
-		)
-		.child(checks(screen, &plan.checks))
+		.child(planning::figure_rows(None, figures))
+		.child(checks(base, &plan.checks))
 		.children(ready)
-		.child(month_effect(screen, &plan.what_if, "the home"))
-		.children(growth)
+		.child(month_effect(base, &plan.what_if, "the home"))
+		.children(equity_chart(base, plan))
 		.children(trend)
-		.children(rent)
-		.child(footer(
-			screen,
-			&plan.assumptions,
-			&plan.sources,
-			&plan.signposts,
-		))
+		.children(rent_chart(base, plan))
+		.child(planning::footer(&plan.assumptions, &plan.sources, &plan.signposts, None, GUIDANCE))
 }
 
-fn equity_chart(screen: &Screen, plan: &HomePlanView) -> Option<Element> {
+fn equity_chart(base: &ScreenBase, plan: &HomePlanView) -> Option<Element> {
 	let case = |id: &str| plan.growth_cases.iter().find(|case| case.id == id);
 	let expected = case("expected").or_else(|| plan.growth_cases.first())?;
 	let low = case("low").unwrap_or(expected);
@@ -1475,92 +1061,54 @@ fn equity_chart(screen: &Screen, plan: &HomePlanView) -> Option<Element> {
 	let labels: Vec<String> = expected
 		.years
 		.iter()
-		.map(|point| {
-			if point.year % 5 == 0 {
-				format!("{}y", point.year)
-			} else {
-				String::new()
-			}
-		})
+		.map(|p| planning::year_label(p.year, 5, false))
 		.collect();
 	let last = expected.years.last()?;
 	let mut words = format!(
 		"Prices growing {} a year: after {} years the home is worth {}, {} is owed, and your share is {}.",
-		percent(i64::from(expected.annual_growth_bps)),
+		percent_text(i64::from(expected.annual_growth_bps)),
 		last.year,
-		screen.money(last.value_minor),
-		screen.money(last.balance_minor),
-		screen.money(last.equity_minor),
+		base.money(last.value_minor),
+		base.money(last.balance_minor),
+		base.money(last.equity_minor),
 	);
 	if let Some(year) = low.first_negative_equity_year {
 		words.push_str(&format!(
 			" If prices grew {} a year, you’d owe more than it’s worth in year {year}.",
-			percent(i64::from(low.annual_growth_bps))
+			percent_text(i64::from(low.annual_growth_bps))
 		));
 	}
-	let mut chart = LineChart::new("what-if-equity", words, screen.currency.clone(), labels)
+	let mut chart = LineChart::new("what-if-equity", words, base.currency.clone(), labels)
 		.band(Band {
 			label: format!(
 				"Your share if prices grew {} to {}",
-				percent(i64::from(low.annual_growth_bps)),
-				percent(i64::from(high.annual_growth_bps))
+				percent_text(i64::from(low.annual_growth_bps)),
+				percent_text(i64::from(high.annual_growth_bps))
 			),
-			low: low.years.iter().map(|point| point.equity_minor).collect(),
-			high: high.years.iter().map(|point| point.equity_minor).collect(),
+			low: low.years.iter().map(|p| p.equity_minor).collect(),
+			high: high.years.iter().map(|p| p.equity_minor).collect(),
 			hue: SKY,
 		})
 		.series(
-			Series::new(
-				"Your share",
-				expected
-					.years
-					.iter()
-					.map(|point| point.equity_minor)
-					.collect(),
-				MINT,
-			)
-			.stroke(Stroke::Area),
+			Series::new("Your share", expected.years.iter().map(|p| p.equity_minor).collect(), MINT)
+				.stroke(Stroke::Area),
 		)
 		.series(
-			Series::new(
-				"Owed",
-				expected
-					.years
-					.iter()
-					.map(|point| point.balance_minor)
-					.collect(),
-				CORAL,
-			)
-			.stroke(Stroke::Dashed),
+			Series::new("Owed", expected.years.iter().map(|p| p.balance_minor).collect(), CORAL)
+				.stroke(Stroke::Dashed),
 		);
 	if let Some(year) = low.first_negative_equity_year {
-		chart = chart.marker(Marker::new(
-			f64::from(year),
-			"Owe more than it’s worth",
-			CORAL,
-		));
+		chart = chart.marker(Marker::new(f64::from(year), "Owe more than it’s worth", CORAL));
 	}
-	let chart = chart.render();
-	Some(
-		View()
-			.class("gap-2")
-			.child(calm::section_heading("Is it growing?"))
-			.child(chart),
-	)
+	Some(planning::chart_section("Is it growing?", chart.render()))
 }
 
-fn rent_chart(screen: &Screen, plan: &HomePlanView) -> Option<Element> {
+fn rent_chart(base: &ScreenBase, plan: &HomePlanView) -> Option<Element> {
 	let last = plan.rent_vs_buy.last()?;
 	let labels: Vec<String> = plan
 		.rent_vs_buy
 		.iter()
-		.map(|point| {
-			if point.year % 5 == 0 {
-				format!("{}y", point.year)
-			} else {
-				String::new()
-			}
-		})
+		.map(|p| planning::year_label(p.year, 5, false))
 		.collect();
 	let break_even = plan
 		.growth_cases
@@ -1570,63 +1118,30 @@ fn rent_chart(screen: &Screen, plan: &HomePlanView) -> Option<Element> {
 	let words = format!(
 		"After {} years, buying leaves you with {} and renting while investing the difference leaves {}.{}",
 		last.year,
-		screen.money(last.buy_wealth_minor),
-		screen.money(last.rent_wealth_minor),
+		base.money(last.buy_wealth_minor),
+		base.money(last.rent_wealth_minor),
 		match break_even {
 			Some(year) => format!(" Buying comes out ahead from year {year}."),
 			None => " Buying doesn’t come out ahead in this time.".to_owned(),
 		}
 	);
-	Some(
-		View()
-			.class("gap-2")
-			.child(calm::section_heading("Renting or buying"))
-			.child({
-				let mut chart =
-					LineChart::new("what-if-rent-buy", words, screen.currency.clone(), labels)
-						.series(Series::new(
-							"Buying",
-							plan.rent_vs_buy
-								.iter()
-								.map(|point| point.buy_wealth_minor)
-								.collect(),
-							MINT,
-						))
-						.series(Series::new(
-							"Renting",
-							plan.rent_vs_buy
-								.iter()
-								.map(|point| point.rent_wealth_minor)
-								.collect(),
-							SUN,
-						));
-				if let Some(year) = break_even {
-					// The first point is year one.
-					chart = chart.marker(Marker::new(f64::from(year - 1), "Buying ahead", MINT));
-				}
-				chart.render()
-			}),
-	)
+	let mut chart = LineChart::new("what-if-rent-buy", words, base.currency.clone(), labels)
+		.series(Series::new("Buying", plan.rent_vs_buy.iter().map(|p| p.buy_wealth_minor).collect(), MINT))
+		.series(Series::new("Renting", plan.rent_vs_buy.iter().map(|p| p.rent_wealth_minor).collect(), SUN));
+	if let Some(year) = break_even {
+		// The first point is year one.
+		chart = chart.marker(Marker::new(f64::from(year - 1), "Buying ahead", MINT));
+	}
+	Some(planning::chart_section("Renting or buying", chart.render()))
 }
 
-fn car_results(screen: &Screen, plan: &CarPlanView) -> Element {
-	let money = |minor: i64| screen.money(minor);
+fn car_results(base: &ScreenBase, plan: &CarPlanView) -> Element {
 	let years = plan.horizon_months / 12;
-	let cheapest = plan
-		.options
-		.iter()
-		.min_by_key(|option| option.net_monthly_cost_minor);
-	let names: Vec<String> = plan
-		.options
-		.iter()
-		.map(|option| option.label.clone())
-		.collect();
+	let cheapest = plan.options.iter().min_by_key(|o| o.net_monthly_cost_minor);
+	let names: Vec<String> = plan.options.iter().map(|o| o.label.clone()).collect();
 	let costs = Bars::new(
 		"Each month, after what it’s worth at the end",
-		plan.options
-			.iter()
-			.map(|option| option.net_monthly_cost_minor)
-			.collect(),
+		plan.options.iter().map(|o| o.net_monthly_cost_minor).collect(),
 		SKY,
 		FillStyle::Hachure,
 	);
@@ -1634,43 +1149,30 @@ fn car_results(screen: &Screen, plan: &CarPlanView) -> Element {
 		"What each way costs a month over {years} years, after what the car is worth at the end: {}.",
 		plan.options
 			.iter()
-			.map(|option| format!("{} {}", option.label, money(option.net_monthly_cost_minor)))
+			.map(|o| format!("{} {}", o.label, base.money(o.net_monthly_cost_minor)))
 			.collect::<Vec<_>>()
 			.join(", ")
 	);
 	let options = plan.options.iter().map(|option| {
 		let mut rows = vec![
-			("Each month", money(option.monthly_payment_minor)),
-			("Upfront", money(option.upfront_minor)),
+			("Each month", base.money(option.monthly_payment_minor)),
+			("Upfront", base.money(option.upfront_minor)),
 		];
 		if option.final_payment_minor > 0 {
-			rows.push(("Final payment", money(option.final_payment_minor)));
+			rows.push(("Final payment", base.money(option.final_payment_minor)));
 		}
-		rows.push(("Interest", money(option.interest_minor)));
-		rows.push(("Running costs", money(option.running_minor)));
+		rows.push(("Interest", base.money(option.interest_minor)));
+		rows.push(("Running costs", base.money(option.running_minor)));
 		rows.push((
-			if option.owns {
-				"Worth at the end, yours"
-			} else {
-				"Handed back at the end"
-			},
-			money(option.value_at_end_minor),
+			if option.owns { "Worth at the end, yours" } else { "Handed back at the end" },
+			base.money(option.value_at_end_minor),
 		));
-		rows.push(("Cost over the whole time", money(option.net_cost_minor)));
+		rows.push(("Cost over the whole time", base.money(option.net_cost_minor)));
 		if let Some(extra) = option.extra_over_alternative_minor {
-			rows.push(("More than going without, a month", money(extra)));
+			rows.push(("More than going without, a month", base.money(extra)));
 		}
-		View()
-			.class("gap-0")
-			.child(calm::section_heading(&format!(
-				"{} · {}",
-				option.label,
-				option.kind.label()
-			)))
-			.children(
-				rows.into_iter()
-					.map(|(label, value)| calm::data_row(label, None, &value)),
-			)
+		let heading = format!("{} · {}", option.label, option.kind.label());
+		planning::figure_rows(Some(&heading), rows)
 	});
 	let reasons = (!plan.reasons.is_empty()).then(|| {
 		View()
@@ -1679,9 +1181,7 @@ fn car_results(screen: &Screen, plan: &CarPlanView) -> Element {
 			.children(plan.reasons.iter().map(|reason| {
 				calm::data_row(
 					&reason.label,
-					reason
-						.from_preference
-						.then(|| hint("from what you’ve told OpenBudget")),
+					reason.from_preference.then(|| hint("from what you’ve told OpenBudget")),
 					&format!("{} of 5", reason.importance),
 				)
 			}))
@@ -1693,118 +1193,91 @@ fn car_results(screen: &Screen, plan: &CarPlanView) -> Element {
 		.children(cheapest.map(|option| {
 			calm::headline(
 				&format!("Lowest monthly cost: {}", option.label),
-				&money(option.net_monthly_cost_minor),
+				&base.money(option.net_monthly_cost_minor),
 			)
 		}))
 		.child(
-			BarChart::new("what-if-car-costs", words, screen.currency.clone(), names)
+			BarChart::new("what-if-car-costs", words, base.currency.clone(), names)
 				.bars(costs)
 				.render(),
 		)
 		.children(options)
 		.children(reasons)
-		.child(month_effect(screen, &plan.what_if, &plan.what_if_label))
-		.child(footer(
-			screen,
-			&plan.assumptions,
-			&plan.sources,
-			&plan.signposts,
-		))
+		.child(month_effect(base, &plan.what_if, &plan.what_if_label))
+		.child(planning::footer(&plan.assumptions, &plan.sources, &plan.signposts, None, GUIDANCE))
 }
 
-fn preferences(screen: &Screen, state: &State) -> Element {
-	let signal = screen.state;
-	let list = state.preferences.iter().map(|row| {
-		let forget = row.id.clone().map(|id| {
-			let screen = screen.clone();
-			calm::action("Forget")
-				.aria_label(format!("Forget {}", row.statement))
-				.on_press(move || screen.forget(id.clone()))
-		});
-		View()
-			.role(Role::ListItem)
-			.class("relative flex-row items-center gap-3 py-2")
-			.child(calm::row_rule(Rule::Light))
-			.child(
-				View()
-					.class("min-w-0 flex-1 gap-0.5")
-					.child(Text(row.statement.clone()).class("text-base"))
-					.child(hint(&format!(
-						"{} · {} of 5",
-						row.topic.label(),
-						row.importance
-					))),
-			)
-			.children(forget)
+fn preferences(screen: &Screen, prefs: &PreferencesState) -> Element {
+	let sig = screen.prefs;
+	let list = prefs.preferences.iter().map(|row| {
+		let actions = row
+			.id
+			.clone()
+			.map(|id| {
+				let screen = screen.clone();
+				planning::forget_action(&row.statement, move || screen.forget(id.clone()))
+			})
+			.into_iter()
+			.collect();
+		let detail = format!("{} · {} of 5", row.topic.label(), row.importance);
+		planning::saved_item_row(&row.statement, &detail, false, false, actions)
 	});
 	let topics = LifePreferenceTopic::ALL.map(|topic| {
-		calm_forms::choice(topic.label(), state.draft.topic == topic)
+		calm_forms::choice(topic.label(), prefs.draft.topic == topic)
 			.aria_label(format!("About: {}", topic.label()))
-			.on_press(move || signal.update(|state| state.draft.topic = topic))
+			.on_press(move || sig.update(|p| p.draft.topic = topic))
 	});
 	let importance = (1..=5).map(|value| {
-		calm_forms::choice(&value.to_string(), state.draft.importance == value)
+		calm_forms::choice(&value.to_string(), prefs.draft.importance == value)
 			.aria_label(format!("Matters: {value} of 5"))
-			.on_press(move || signal.update(|state| state.draft.importance = value))
+			.on_press(move || sig.update(|p| p.draft.importance = value))
 	});
-	let statement = TextInput()
-		.keyboard(Keyboard::Text)
-		.value(state.draft.statement.clone())
-		.on_change(move |text| {
-			let text = text.to_owned();
-			signal.update(|state| {
-				state.draft.statement = text;
-				state.preference_problem = None;
+	let statement = planning::input_with_error(
+		"Something that matters",
+		&prefs.draft.statement,
+		Keyboard::Text,
+		prefs.problem.clone(),
+		71,
+		move |text| {
+			sig.update(|p| {
+				p.draft.statement = text;
+				p.problem = None;
 			});
-		});
+		},
+	);
 	let save = {
 		let screen = screen.clone();
-		calm::action(if state.saving {
-			"Keeping…"
-		} else {
-			"Keep this"
+		calm::action(if prefs.saving { "Keeping…" } else { "Keep this" })
+			.enabled(!prefs.saving)
+			.on_press(move || screen.save_preference())
+	};
+	let loading = planning::load_notice(
+		prefs.loaded,
+		prefs.failed,
+		"Reading what matters to you…",
+		"Couldn’t read what you’ve told OpenBudget.",
+		{
+			let screen = screen.clone();
+			move || screen.load_preferences()
+		},
+	)
+	.or_else(|| {
+		prefs.preferences.is_empty().then(|| {
+			hint("Nothing yet. Tell OpenBudget what matters, and plans and the Money Guide weigh it.")
 		})
-		.enabled(!state.saving)
-		.on_press(move || screen.save_preference())
-	};
-	let loading = if state.preferences_failed {
-		let screen = screen.clone();
-		Some(calm::error_retry(
-			"Couldn’t read what you’ve told OpenBudget.",
-			move || screen.load_preferences(),
-		))
-	} else if !state.preferences_loaded {
-		Some(calm::status("Reading what matters to you…"))
-	} else if state.preferences.is_empty() {
-		Some(hint(
-			"Nothing yet. Tell OpenBudget what matters, and plans and the Money Guide weigh it.",
-		))
-	} else {
-		None
-	};
+	});
 	View()
 		.class("gap-3 pt-4")
 		.test_id("what-matters")
 		.child(calm::section_heading("What matters to you"))
 		.child(hint("OpenBudget weighs these when it shows what a purchase is worth to you. The Money Guide can suggest one, and nothing is kept until you say so."))
 		.children(loading)
-		.children((!state.preferences.is_empty()).then(|| {
+		.children((!prefs.preferences.is_empty()).then(|| {
 			View().role(Role::List).aria_label("What matters to you").children(list)
 		}))
-		.child(entry_form::field(
-			"Something that matters",
-			statement,
-			state.preference_problem.clone(),
-			71,
-		))
-		.child(labelled(
-			"About",
-			calm_forms::radio_group("About", "flex-row flex-wrap gap-x-4", topics),
-		))
-		.child(labelled(
-			"How much it matters",
-			calm_forms::radio_group("How much it matters", "flex-row flex-wrap gap-x-4", importance),
-		))
+		.child(statement)
+		.child(planning::labelled_wrap_radios("About", topics))
+		.child(planning::labelled_wrap_radios("How much it matters", importance))
 		.child(save.class("self-start"))
 }
 
@@ -1839,10 +1312,7 @@ mod tests {
 		assert_eq!(home_request(&form, 2).unwrap_err(), "Enter the price.");
 		form.price = "100000".into();
 		form.deposit = "100000".into();
-		assert_eq!(
-			home_request(&form, 2).unwrap_err(),
-			"The deposit must be less than the price."
-		);
+		assert_eq!(home_request(&form, 2).unwrap_err(), "The deposit must be less than the price.");
 		form.deposit = "5000".into();
 		form.fixed_years = "30".into();
 		assert_eq!(
@@ -1851,10 +1321,7 @@ mod tests {
 		);
 		form.fixed_years = "5".into();
 		form.rate = "lots".into();
-		assert_eq!(
-			home_request(&form, 2).unwrap_err(),
-			"Rate needs a percentage, such as 4.5."
-		);
+		assert_eq!(home_request(&form, 2).unwrap_err(), "Rate needs a percentage, such as 4.5.");
 		// Scotland and Wales have their own taxes, which are not worked out.
 		form.rate.clear();
 		form.tax_region = Some("scotland");
@@ -1884,16 +1351,13 @@ mod tests {
 		assert_eq!(reasons[0].importance, None);
 
 		form.rows[1].rental.clear();
-		assert_eq!(
-			car_request(&form, 2).unwrap_err(),
-			"Enter the option 2 monthly rental."
-		);
+		assert_eq!(car_request(&form, 2).unwrap_err(), "Enter the option 2 monthly rental.");
 	}
 
 	#[test]
 	fn figures_read_as_people_say_them() {
-		assert_eq!(percent(450), "4.5%");
-		assert_eq!(percent(9_500), "95%");
+		assert_eq!(percent_text(450), "4.5%");
+		assert_eq!(percent_text(9_500), "95%");
 		assert_eq!(years_and_months(300), "25 years");
 		assert_eq!(years_and_months(262), "21 years 10 months");
 		assert_eq!(years_and_months(7), "7 months");

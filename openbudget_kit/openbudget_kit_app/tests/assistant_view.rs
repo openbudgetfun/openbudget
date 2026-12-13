@@ -87,7 +87,7 @@ fn invalid_document_keeps_trusted_rows() -> Result<(), Box<dyn std::error::Error
 fn bounded_hypothetical_input_survives_server_data_refresh()
 -> Result<(), Box<dyn std::error::Error>> {
 	use leptoskit::native::remember::ScreenState;
-	use leptoskit::reactive::owner::Owner;
+	use leptoskit::reactive::Owner;
 	let mut input = envelope();
 	input["document"] = json!(
 		"<Var name=\"extra\" value={0} />\n\n<Stepper bind=\"extra\" min={0} max={2} step={1} label=\"Extra\" />\n\nHypothetical extra: {extra}\n"

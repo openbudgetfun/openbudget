@@ -122,7 +122,7 @@ impl Scope {
 		}
 
 		let started = session
-			.jot
+			.jot()
 			.pad
 			.try_update(|pad| {
 				let pad = pad.as_mut().filter(|pad| {
@@ -154,7 +154,7 @@ impl Scope {
 		self.in_budget()
 			&& self
 				.session
-				.jot
+				.jot()
 				.pad
 				.try_update(|pad| {
 					let Some(pad) = pad.as_mut().filter(|pad| {
@@ -232,7 +232,7 @@ impl Scope {
 			return;
 		}
 		self.session
-			.jot
+			.jot()
 			.receipts_revision
 			.update(|revision| *revision += 1);
 		if self.show(Some(Step::Saved(kept.file_name.clone()))) {
@@ -329,7 +329,7 @@ pub(crate) fn save_file(
 }
 
 pub(super) fn retry(session: &Session, navigation: &Navigation) {
-	let Some((scope, file, stage)) = session.jot.pad.with_untracked(|pad| {
+	let Some((scope, file, stage)) = session.jot().pad.with_untracked(|pad| {
 		let pad = pad.as_ref()?;
 		let capture = pad.receipt.as_ref()?;
 		let Step::Retry(file, stage) = &capture.step else {

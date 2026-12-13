@@ -7,7 +7,7 @@ use leptoskit_plugin_document_picker::Options;
 use leptoskit_plugin_document_picker::file_drop;
 use leptoskit_plugin_document_picker::file_drop::DroppedFile;
 use leptoskit_plugin_document_picker::file_drop::Event;
-use leptoskit::reactive::traits::WithUntracked;
+use leptoskit::reactive::WithUntracked;
 
 use super::Drag;
 use super::arrive;
@@ -52,18 +52,18 @@ async fn listen(session: Session, navigation: Navigation) {
 	while let Ok(event) = file_drop::next().await {
 		match event {
 			Event::Entered(_) => {
-				if session.door.drag.with_untracked(|drag| *drag == Drag::Away) {
-					session.door.set_drag(Drag::Over);
+				if session.door().drag.with_untracked(|drag| *drag == Drag::Away) {
+					session.door().set_drag(Drag::Over);
 				}
 			}
 			Event::Left => {
-				if session.door.drag.with_untracked(|drag| *drag == Drag::Over) {
-					session.door.set_drag(Drag::Away);
+				if session.door().drag.with_untracked(|drag| *drag == Drag::Over) {
+					session.door().set_drag(Drag::Away);
 				}
 			}
 			Event::Dropped(files) => {
 				if budget_here(&session, &navigation).is_none() {
-					session.door.set_drag(Drag::Away);
+					session.door().set_drag(Drag::Away);
 					continue;
 				}
 
@@ -76,7 +76,7 @@ async fn listen(session: Session, navigation: Navigation) {
 			}
 		}
 	}
-	session.door.set_drag(Drag::Away);
+	session.door().set_drag(Drag::Away);
 }
 
 async fn read(file: DroppedFile) -> Incoming {

@@ -97,16 +97,12 @@ pub struct Wallet {
 	pub network: WalletNetwork,
 	/// The address in its family's canonical form.
 	pub address: String,
-	/// EVM wallets: the networks each read covers.
-	#[serde(default)]
-	pub scan_networks: Option<Vec<WalletNetwork>>,
 	#[serde(default)]
 	pub label: Option<String>,
 	pub sync_status: SyncStatus,
 	/// When the wallet was last read successfully, in UTC.
 	#[serde(default)]
 	pub last_synced_at: Option<String>,
-	pub created_at: String,
 }
 
 /// What one network showed about an address during a preview.
@@ -177,20 +173,6 @@ pub struct WalletHolding {
 	/// When the price was quoted, in UTC.
 	#[serde(default)]
 	pub price_as_of: Option<String>,
-}
-
-/// One network's read state for a wallet.
-#[derive(Clone, Debug, PartialEq, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct WalletNetworkState {
-	pub network: WalletNetwork,
-	/// When this network was last read successfully, in UTC.
-	#[serde(default)]
-	pub last_read_at: Option<String>,
-	/// The last read's failure, cleared by the next success. Provider text:
-	/// the app only uses whether it is there.
-	#[serde(default)]
-	pub last_error: Option<String>,
 }
 
 /// What one read of a wallet did.
@@ -328,22 +310,6 @@ impl Client {
 		self.call(
 			"wallet",
 			"listHoldings",
-			&serde_json::json!({"walletId": wallet_id}),
-			Some(token),
-		)
-		.await
-	}
-
-	/// When each of the wallet's networks was last read, and whether the
-	/// last read failed.
-	pub async fn list_wallet_network_states(
-		&self,
-		token: &str,
-		wallet_id: &str,
-	) -> Result<Vec<WalletNetworkState>, Error> {
-		self.call(
-			"wallet",
-			"listNetworkStates",
 			&serde_json::json!({"walletId": wallet_id}),
 			Some(token),
 		)

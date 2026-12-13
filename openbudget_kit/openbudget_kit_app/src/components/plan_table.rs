@@ -1,6 +1,8 @@
 //! The responsive ledger for a single month of Plan.
 
 use std::collections::BTreeSet;
+use std::collections::HashMap;
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use leptoskit::native::EventOutcome;
@@ -269,20 +271,72 @@ pub(crate) fn status(row: &EnvelopeMonth, currency: &str) -> String {
 }
 
 pub(crate) fn rows(month: &BudgetMonth) -> impl Iterator<Item = &EnvelopeMonth> {
-	month.envelopes.iter().filter(|row| {
-		!row.envelope.is_hidden
-			&& !month.categories.iter().any(|group| {
-				group.is_hidden && group.id.as_deref() == Some(row.envelope.category_id.as_str())
-			})
+	let hidden_groups: HashSet<&str> = month
+		.categories
+		.iter()
+		.filter(|group| group.is_hidden)
+		.filter_map(|group| group.id.as_deref())
+		.collect();
+	month.envelopes.iter().filter(move |row| {
+		!row.envelope.is_hidden && !hidden_groups.contains(row.envelope.category_id.as_str())
 	})
 }
 
+/// Precomputes the tile letters for every category in `month` in a single
+/// `O(E)` pass, matching [`crate::theme::category_mark`] for each envelope.
+pub(crate) fn category_marks(month: &BudgetMonth) -> HashMap<&str, String> {
+	let unique: HashSet<&str> = month
+		.envelopes
+		.iter()
+		.map(|row| row.envelope.name.trim())
+		.collect();
+	let mut seen = HashSet::with_capacity(unique.len());
+	let shared = unique
+		.iter()
+		.filter_map(|other| {
+			other
+				.chars()
+				.find(|c| c.is_alphanumeric())
+				.and_then(|c| c.to_lowercase().next())
+		})
+		.any(|letter| !seen.insert(letter));
+	let mut marks = HashMap::with_capacity(month.envelopes.len());
+	for row in &month.envelopes {
+		let name = row.envelope.name.as_str();
+		marks.entry(name).or_insert_with(|| {
+			let mut chars = name.trim().chars().filter(|c| c.is_alphanumeric());
+			let mut mark = String::new();
+			if let Some(first) = chars.next() {
+				mark.extend(first.to_uppercase());
+				if shared && let Some(second) = chars.next() {
+					mark.extend(second.to_lowercase());
+				}
+			}
+			mark
+		});
+	}
+	marks
+}
+
 pub(crate) fn filters(month: &BudgetMonth, active: Filter, selection: &Selection) -> Vec<Element> {
+	let mut counts = [0_usize; 4];
+	for row in rows(month) {
+		counts[0] += 1;
+		if Filter::Needs.matches(row) {
+			counts[1] += 1;
+		}
+		if Filter::Overspent.matches(row) {
+			counts[2] += 1;
+		}
+		if Filter::Available.matches(row) {
+			counts[3] += 1;
+		}
+	}
 	// A filter with nothing in it is left out: "Overspent 0" is a chip to
 	// read and nothing to find. The chosen one always stays.
 	Filter::ALL
 		.into_iter()
-		.map(|choice| (choice, rows(month).filter(|row| choice.matches(row)).count()))
+		.zip(counts)
 		.filter(|(choice, count)| *count > 0 || *choice == Filter::All || *choice == active)
 		.map(|(choice, count)| filter_chip(choice, count, active, selection))
 		.collect()
@@ -348,7 +402,7 @@ pub(crate) fn add_chip(label: &str) -> Element {
 fn header(has_targets: bool) -> Element {
 	View()
 		.class("hidden shrink-0 min-[900px]:flex")
-		.class(tone_class("bg", MIST))
+		.class(BG_MIST)
 		.child(
 			View()
 				.role(Role::Row)
@@ -379,7 +433,7 @@ fn activity_figure(minor: i64, currency: &str) -> Element {
 		calm::one_line(
 			format!("+{}", budget_amount(minor, currency)),
 			Line::Body,
-			&format!("text-end pr-1 {FIGURES} {}", tone_class("text", FUNDED_PEN)),
+			&format!("text-end pr-1 {FIGURES} {TEXT_FUNDED_PEN}"),
 		)
 		.class("items-end")
 	} else {
@@ -418,20 +472,22 @@ fn progress(row: &EnvelopeMonth, currency: &str, class: &str, mark: Option<&str>
 				calm::one_line(
 					status(row, currency),
 					Line::Small,
-					&format!("text-start font-bold {}", tone_class("text", FUNDED_PEN)),
+					&format!("text-start font-bold {TEXT_FUNDED_PEN}"),
 				)
 				.test_id("plan-status"),
 			);
 	}
-	let (words, pen) = match mark {
-		Some(mark) => (mark.to_owned(), BALLPOINT),
+	let (words, pen_class) = match mark {
+		Some(mark) => (mark.to_owned(), TEXT_BALLPOINT),
 		None => {
 			(
 				status(row, currency),
 				match state(row) {
-					MoneyState::Funded if row.goal.is_none() => INK_2,
-					MoneyState::NothingLeft => INK_3,
-					other => other.pen(),
+					MoneyState::Funded if row.goal.is_none() => TEXT_INK_2,
+					MoneyState::Funded => TEXT_FUNDED_PEN,
+					MoneyState::NeedsMoney => TEXT_NEEDS_MONEY_PEN,
+					MoneyState::Overspent => TEXT_OVERSPENT_PEN,
+					MoneyState::NothingLeft => TEXT_INK_3,
 				},
 			)
 		}
@@ -454,8 +510,7 @@ fn progress(row: &EnvelopeMonth, currency: &str, class: &str, mark: Option<&str>
 				words,
 				Line::Small,
 				&format!(
-					"text-end min-[900px]:text-start {}{}",
-					tone_class("text", pen),
+					"text-end min-[900px]:text-start {pen_class}{}",
 					if mark.is_some() { " font-bold" } else { "" }
 				),
 			)
@@ -618,6 +673,9 @@ fn category(
 	selection: &Selection,
 	order: &Arc<[EnvelopeMonth]>,
 	money: &Money,
+	focused: Option<&str>,
+	hue: Hue,
+	letters: &str,
 	mark: Option<&str>,
 ) -> Element {
 	let currency = &month.currency_code;
@@ -667,19 +725,7 @@ fn category(
 	};
 	let id = row.envelope.id.clone();
 	let selected = id.is_some() && selection.route.cat == id;
-	let focused = selection
-		.focused
-		.get()
-		.filter(|id| order.iter().any(|row| row.envelope.id.as_ref() == Some(id)))
-		.or_else(|| {
-			selection
-				.route
-				.cat
-				.clone()
-				.filter(|id| order.iter().any(|row| row.envelope.id.as_ref() == Some(id)))
-		})
-		.or_else(|| order.first().and_then(|row| row.envelope.id.clone()));
-	let tab = id.is_some() && id == focused;
+	let tab = id.is_some() && id.as_deref() == focused;
 	// Inside a row, the arrow keys reach the assigned figure and the row's
 	// menu; Tab moves between rows only.
 	let row_key = id.clone().unwrap_or_default();
@@ -688,14 +734,9 @@ fn category(
 	let menu_focuses = [FocusRequest::new(), FocusRequest::new()];
 	let menu_focus = |desktop: bool| menu_focuses[usize::from(desktop)];
 	let editable = !money.read_only;
-	let hue = crate::theme::category_hues(month.envelopes.iter().map(|row| row.envelope.name.as_str()))
-		.get(name.as_str())
-		.copied()
-		.unwrap_or_else(|| hue_for(name));
-	let letters = crate::theme::category_mark(name, month.envelopes.iter().map(|row| row.envelope.name.as_str()));
 	let selector = |class: &str, responsive: &str, desktop: bool| {
 		let Some(id) = id.clone() else {
-			return row_name(name, hue, letters.clone()).class(class).class(responsive);
+			return row_name(name, hue, letters.to_owned()).class(class).class(responsive);
 		};
 		let selection = selection.clone();
 		let keys = selection.clone();
@@ -709,7 +750,7 @@ fn category(
 			.class("min-h-11 justify-center min-[900px]:min-h-9")
 			.tab_index(if tab { 0 } else { -1 })
 			.test_id(format!("plan-category-{id}"))
-			.child(row_name(name, hue, letters.clone()));
+			.child(row_name(name, hue, letters.to_owned()));
 		if tab && selection.table_layout == desktop {
 			button = button.focus_on(selection.focus);
 		} else if !tab {
@@ -871,11 +912,17 @@ fn category(
 		})
 	};
 	let settled = paid(row) && mark.is_none();
-	let mut content = View().role(Role::Row).aria_selected(selected)
+	let mut content = View()
+		.role(Role::Row)
+		.aria_selected(selected)
 		.test_id(format!("plan-row-{}", id.as_deref().unwrap_or_default()))
-		.class(tone_class("bg", if selected { SELECT } else { PAPER }))
-		.class(tone_class("hover:bg", if selected { SELECT } else { MIST_2 }))
-
+		.class(if selected { BG_SELECT } else { BG_PAPER });
+	content = if selected {
+		content.class(tone_class("hover:bg", SELECT))
+	} else {
+		content.class(HOVER_BG_MIST_2)
+	};
+	let mut content = content
 		.class(ROW).class("max-[900px]:min-h-[60px] max-[900px]:flex-col max-[900px]:items-stretch max-[900px]:justify-center max-[900px]:gap-0.5 max-[900px]:pb-2")
 		.child(View().class("min-[900px]:hidden min-h-11 flex-row items-center gap-2")
 			.test_id("plan-phone-row-heading")
@@ -887,7 +934,7 @@ fn category(
 					.class("shrink-0 flex-row items-center gap-1")
 					.test_id("plan-phone-paid")
 					.child(Icon::Check.draw("size-4", FUNDED_PEN))
-					.child(Text("Paid").class("text-sm font-bold").class(tone_class("text", FUNDED_PEN)))
+					.child(Text("Paid").class("text-sm font-bold").class(TEXT_FUNDED_PEN))
 			}))
 			.child(View().class("shrink-0 justify-center").test_id("plan-phone-available").child(category_marker()))
 			.children(menu(false)))
@@ -951,7 +998,8 @@ pub(crate) fn table(
 	marks: &[(String, String)],
 ) -> Element {
 	let currency = &month.currency_code;
-	let has_targets = rows(month).any(|row| row.goal.is_some());
+	let visible_rows: Vec<&EnvelopeMonth> = rows(month).collect();
+	let has_targets = visible_rows.iter().any(|row| row.goal.is_some());
 	// On a phone, while a move on Jot's note is drawn, the table keeps only
 	// the categories it changes, whatever the filter, so every one of them
 	// shows above the note's half sheet. Groups' totals would count only
@@ -968,26 +1016,59 @@ pub(crate) fn table(
 	} else {
 		collapsed.get()
 	};
-	let matching: Vec<_> = rows(month)
-		.filter(|row| {
-			if narrowed {
-				marked(row)
-			} else {
-				filter.matches(row)
-			}
-		})
-		.collect();
-	let known = |id: &str| {
-		month
-			.categories
-			.iter()
-			.any(|group| group.id.as_deref() == Some(id))
-	};
-	let order: Arc<[EnvelopeMonth]> = matching
+	let known_groups: HashSet<&str> = month
+		.categories
 		.iter()
-		.filter(|row| !collapsed_groups.contains(&row.envelope.category_id))
-		.map(|row| (*row).clone())
+		.filter_map(|group| group.id.as_deref())
 		.collect();
+	let mut group_totals: HashMap<&str, (i64, i64, i64)> =
+		HashMap::with_capacity(month.categories.len() + 1);
+	let mut matching_by_group: HashMap<&str, Vec<&EnvelopeMonth>> =
+		HashMap::with_capacity(month.categories.len() + 1);
+	let mut any_matching = false;
+	let mut order_vec: Vec<EnvelopeMonth> = Vec::with_capacity(visible_rows.len());
+	for &row in &visible_rows {
+		let group_key = if known_groups.contains(row.envelope.category_id.as_str()) {
+			row.envelope.category_id.as_str()
+		} else {
+			""
+		};
+		// A group's totals are the whole group's, whatever the filter shows:
+		// a filtered list of two rows must not read as the group's month.
+		let totals = group_totals.entry(group_key).or_insert((0, 0, 0));
+		totals.0 = totals.0.saturating_add(row.allocated_minor);
+		totals.1 = totals.1.saturating_add(row.activity_minor);
+		totals.2 = totals.2.saturating_add(row.available_minor);
+		let matches = if narrowed {
+			marked(row)
+		} else {
+			filter.matches(row)
+		};
+		if matches {
+			any_matching = true;
+			matching_by_group.entry(group_key).or_default().push(row);
+			if !collapsed_groups.contains(&row.envelope.category_id) {
+				order_vec.push(row.clone());
+			}
+		}
+	}
+	let order: Arc<[EnvelopeMonth]> = Arc::from(order_vec);
+	let focused = selection
+		.focused
+		.get()
+		.filter(|id| order.iter().any(|row| row.envelope.id.as_ref() == Some(id)))
+		.or_else(|| {
+			selection
+				.route
+				.cat
+				.clone()
+				.filter(|id| order.iter().any(|row| row.envelope.id.as_ref() == Some(id)))
+		})
+		.or_else(|| order.first().and_then(|row| row.envelope.id.clone()));
+	let hues = crate::theme::category_hues(
+		month.envelopes.iter().map(|row| row.envelope.name.as_str()),
+	);
+	let tile_marks = category_marks(month);
 	// On a phone, a note's half sheet covers the lower half of the Plan, so
 	// the first category its move changes is scrolled to the top, once for
 	// each new move.
@@ -1011,35 +1092,12 @@ pub(crate) fn table(
 		.filter_map(|group| Some((group.id.as_deref()?, group.name.as_str())))
 		.chain([("", "Uncategorised")])
 	{
-		let group_rows: Vec<_> = matching
-			.iter()
-			.copied()
-			.filter(|row| {
-				if group_id.is_empty() {
-					!known(&row.envelope.category_id)
-				} else {
-					row.envelope.category_id == group_id
-				}
-			})
-			.collect();
+		let group_rows = matching_by_group.remove(group_id).unwrap_or_default();
 		if group_rows.is_empty() && (narrowed || filter != Filter::All || group_id.is_empty()) {
 			continue;
 		}
-		// A group's totals are the whole group's, whatever the filter shows:
-		// a filtered list of two rows must not read as the group's month.
-		let in_group = |row: &EnvelopeMonth| {
-			if group_id.is_empty() {
-				!known(&row.envelope.category_id)
-			} else {
-				row.envelope.category_id == group_id
-			}
-		};
-		let sum = |value: fn(&EnvelopeMonth) -> i64| {
-			rows(month)
-				.filter(|row| in_group(row))
-				.map(|row| value(row))
-				.fold(0_i64, i64::saturating_add)
-		};
+		let (allocated, activity, available) =
+			group_totals.get(group_id).copied().unwrap_or((0, 0, 0));
 		let closed = collapsed_groups.contains(group_id);
 		// A group header is one tab stop too: Right reaches its menu.
 		let toggle_focus = FocusRequest::new();
@@ -1093,7 +1151,7 @@ pub(crate) fn table(
 						.role(Role::Row)
 						.class(ROW)
 						.class("max-[899px]:gap-2")
-						.class(tone_class("bg", MIST))
+						.class(BG_MIST)
 						.child(
 							View()
 								.role(Role::Cell)
@@ -1105,23 +1163,13 @@ pub(crate) fn table(
 						.child(View().role(Role::Cell).class(PROGRESS).class(DESKTOP))
 						.children(has_targets.then(|| cell(TARGET, None)))
 						.child(
-							cell(
-								MONEY_COLUMN,
-								Some(figure(sum(|row| row.allocated_minor), currency)),
-							)
-							.class(DESKTOP),
+							cell(MONEY_COLUMN, Some(figure(allocated, currency))).class(DESKTOP),
 						)
 						.child(
-							cell(
-								MONEY_COLUMN,
-								Some(activity_figure(sum(|row| row.activity_minor), currency)),
-							)
-							.class(DESKTOP),
+							cell(MONEY_COLUMN, Some(activity_figure(activity, currency)))
+								.class(DESKTOP),
 						)
-						.child(cell(
-							MONEY_COLUMN,
-							Some(figure(sum(|row| row.available_minor), currency)),
-						))
+						.child(cell(MONEY_COLUMN, Some(figure(available, currency))))
 						.children(make_menu(false).map(|el| el.class("min-[900px]:hidden"))),
 				)
 				.child(calm::rule(Rule::Light));
@@ -1134,6 +1182,14 @@ pub(crate) fn table(
 						.test_id("plan-revealed")
 						.reveal_on(reveal, ScrollAlign::Start);
 				}
+				let row_hue = hues
+					.get(row.envelope.name.as_str())
+					.copied()
+					.unwrap_or_else(|| hue_for(&row.envelope.name));
+				let letters = tile_marks
+					.get(row.envelope.name.as_str())
+					.map(String::as_str)
+					.unwrap_or("");
 				line.child(category(
 					row,
 					month,
@@ -1141,6 +1197,9 @@ pub(crate) fn table(
 					selection,
 					&order,
 					money,
+					focused.as_deref(),
+					row_hue,
+					letters,
 					row.envelope.id.as_deref().and_then(|id| {
 						marks
 							.iter()
@@ -1161,7 +1220,7 @@ pub(crate) fn table(
 			ScrollView()
 				.test_id("plan-list")
 				.class("min-h-0 flex-1")
-				.child(if matching.is_empty() && filter != Filter::All {
+				.child(if !any_matching && filter != Filter::All {
 					calm::empty("No categories match this filter.", None).class("p-3")
 				} else {
 					groups

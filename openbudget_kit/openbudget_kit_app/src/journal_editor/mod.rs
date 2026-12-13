@@ -246,7 +246,7 @@ impl Screen {
 			return None;
 		}
 		self.session
-			.books_memory
+			.books_memory()
 			.for_budget(&self.entity_id)
 			.with_untracked(|state| state.kept.clone())
 			.map(|KeptDraft(mut draft)| {
@@ -266,7 +266,7 @@ impl Screen {
 			.filter(|draft| draft.id.is_none())
 		{
 			self.session
-				.books_memory
+				.books_memory()
 				.for_budget(&self.entity_id)
 				.update(|state| state.kept = Some(KeptDraft(draft)));
 		}
@@ -275,7 +275,7 @@ impl Screen {
 	fn forget_kept(&self) {
 		if self.journal_id.is_none() {
 			self.session
-				.books_memory
+				.books_memory()
 				.for_budget(&self.entity_id)
 				.update(|state| state.kept = None);
 		}

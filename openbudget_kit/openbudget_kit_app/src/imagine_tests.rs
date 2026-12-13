@@ -159,10 +159,29 @@ impl Fixture {
 
 	async fn imagine_opened(&mut self, kept: Value) {
 		let home = json!({"entityId": "home"});
-		self.imagine("imagine/start", home.clone())
-			.await
-			.reply(start());
-		self.imagine("imagine/list", home).await.reply(kept);
+		let (mut got_start, mut got_list) = (false, false);
+		while !(got_start && got_list) {
+			let request = self.next().await;
+			match request.path.as_str() {
+				"entity/list" => request.reply(json!([household()])),
+				"account/list" => request.reply(json!([])),
+				"imagine/start" => {
+					assert!(!got_start, "duplicate imagine/start");
+					assert_eq!(request.token.as_deref(), Some("Bearer test-token"));
+					assert_eq!(request.body, home, "body of imagine/start");
+					got_start = true;
+					request.reply(start());
+				}
+				"imagine/list" => {
+					assert!(!got_list, "duplicate imagine/list");
+					assert_eq!(request.token.as_deref(), Some("Bearer test-token"));
+					assert_eq!(request.body, home, "body of imagine/list");
+					got_list = true;
+					request.reply(kept.clone());
+				}
+				other => panic!("unexpected startup request {other}: {}", request.body),
+			}
+		}
 	}
 }
 

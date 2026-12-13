@@ -60,10 +60,11 @@ pub(crate) fn close_button(label: &str, close: impl Fn() + Send + Sync + 'static
 
 /// Which categories make up "Still needed", largest first: the same ones the
 /// Needs money filter shows and Fill would top up.
-fn needed_by(month: &BudgetMonth) -> Option<String> {
-	let mut short: Vec<_> = plan_table::rows(month)
+fn needed_by(rows: &[&EnvelopeMonth], currency: &str) -> Option<String> {
+	let mut short: Vec<_> = rows
+		.iter()
 		.filter(|row| row.goal_underfunded_minor > 0)
-		.map(|row| (row.envelope.name.clone(), row.goal_underfunded_minor))
+		.map(|row| (row.envelope.name.as_str(), row.goal_underfunded_minor))
 		.collect();
 	if short.is_empty() {
 		return None;
@@ -73,7 +74,7 @@ fn needed_by(month: &BudgetMonth) -> Option<String> {
 	let mut words = short
 		.iter()
 		.take(3)
-		.map(|(name, minor)| format!("{name} {}", budget_amount(*minor, &month.currency_code)))
+		.map(|(name, minor)| format!("{name} {}", budget_amount(*minor, currency)))
 		.collect::<Vec<_>>()
 		.join(" · ");
 	if more > 0 {
@@ -84,7 +85,9 @@ fn needed_by(month: &BudgetMonth) -> Option<String> {
 
 pub(crate) fn glance(month: &BudgetMonth, selection: &Selection, money: &Money) -> Element {
 	let currency = &month.currency_code;
-	let need = plan_table::rows(month)
+	let visible_rows: Vec<&EnvelopeMonth> = plan_table::rows(month).collect();
+	let need = visible_rows
+		.iter()
 		.map(|row| row.goal_underfunded_minor.max(0))
 		.fold(0_i64, i64::saturating_add);
 	let mut details = View()
@@ -97,14 +100,16 @@ pub(crate) fn glance(month: &BudgetMonth, selection: &Selection, money: &Money) 
 		))
 		.child(calm::data_row(
 			"Still needed",
-			needed_by(month).map(|words| {
+			needed_by(&visible_rows, currency).map(|words| {
 				Text(words)
 					.class("text-[0.8125rem]")
-					.class(tone_class("text", crate::theme::INK_2))
+					.class(TEXT_INK_2)
 			}),
 			&budget_amount(need, currency),
 		));
-	let overspent: Vec<_> = plan_table::rows(month)
+	let overspent: Vec<_> = visible_rows
+		.iter()
+		.copied()
 		.filter(|row| row.available_minor < 0)
 		.collect();
 	if !overspent.is_empty() {
@@ -120,7 +125,7 @@ pub(crate) fn glance(month: &BudgetMonth, selection: &Selection, money: &Money) 
 						Heading(3, "Overspent")
 							.class(DISPLAY)
 							.class("text-base")
-							.class(tone_class("text", OVERSPENT_PEN)),
+							.class(TEXT_OVERSPENT_PEN),
 					),
 			);
 		for row in overspent {
@@ -155,7 +160,8 @@ pub(crate) fn glance(month: &BudgetMonth, selection: &Selection, money: &Money) 
 	}
 	// Where this month's plan sends the money, largest first, each category
 	// in the hue it wears on every screen.
-	let mut assigned: Vec<_> = plan_table::rows(month)
+	let mut assigned: Vec<_> = visible_rows
+		.iter()
 		.filter(|row| row.allocated_minor > 0)
 		.map(|row| (row.envelope.name.clone(), row.allocated_minor))
 		.collect();
@@ -231,7 +237,7 @@ fn pill(label: &str) -> Element {
 		.child(
 			View()
 				.class("rounded-[0.6875rem] border px-3 py-1")
-				.class(tone_class("border", CONTROL))
+				.class(BORDER_CONTROL)
 				.child(Text(label.to_owned()).class("text-[0.8125rem] font-semibold")),
 		)
 }
@@ -286,15 +292,7 @@ pub(crate) fn inspector(
 	} else {
 		"Set a target"
 	};
-	// The pill is a view around the label: native labels draw no padding.
-	let target_control = Pressable(target_label)
-		.class("min-h-11 shrink-0 justify-center")
-		.child(
-			View()
-				.class("rounded-[0.6875rem] border px-3 py-1")
-				.class(tone_class("border", CONTROL))
-				.child(Text(target_label).class("text-[0.8125rem] font-semibold")),
-		)
+	let target_control = pill(target_label)
 		.on_press(move || target.open_sheet("target", target_id.as_deref()));
 	if let Some(goal) = &row.goal {
 		details = details
@@ -351,7 +349,7 @@ pub(crate) fn inspector(
 				// not a stray figure under the buttons.
 				View()
 					.class("flex-row flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-lg px-3 py-2 min-[900px]:hidden")
-					.class(tone_class("bg", crate::theme::MIST))
+					.class(BG_MIST)
 					.child(
 						View()
 							.class("min-w-0 gap-0.5")
@@ -359,7 +357,7 @@ pub(crate) fn inspector(
 							.child(
 								Text("Tap the amount to change it")
 									.class("text-[0.8125rem]")
-									.class(tone_class("text", crate::theme::INK_2)),
+									.class(TEXT_INK_2),
 							),
 					)
 					.child(money.edit_cell(row, month, !selection.table_layout, |_, _| {})),
@@ -465,7 +463,7 @@ fn bar_legend(row: &EnvelopeMonth, currency: &str) -> Element {
 				budget_amount(row.allocated_minor, currency)
 			))
 			.class("w-full text-sm")
-			.class(tone_class("text", INK_2)),
+			.class(TEXT_INK_2),
 		);
 	}
 	legend = legend
@@ -481,7 +479,7 @@ fn bar_legend(row: &EnvelopeMonth, currency: &str) -> Element {
 				budget_amount(row.goal_underfunded_minor, currency)
 			))
 			.class("text-sm")
-			.class(tone_class("text", INK_2)),
+			.class(TEXT_INK_2),
 		);
 	}
 	legend
@@ -604,8 +602,8 @@ pub(crate) fn keycaps(keys: &str) -> Element {
 		.map(|key| {
 			View()
 				.class("min-w-7 items-center rounded-md border-2 px-1.5")
-				.class(tone_class("border", RULE))
-				.class(tone_class("bg", MIST))
+				.class(BORDER_RULE)
+				.class(BG_MIST)
 				.child(Text(key.to_owned()).class(FIGURES).class("text-[0.8125rem] leading-6"))
 		});
 	View().class("flex-row flex-wrap justify-end gap-1").children(caps)
@@ -628,7 +626,7 @@ pub(crate) fn shortcuts(selection: &Selection) -> Element {
 		.children((!crate::navigation::table_width()).then(|| {
 			Text("These keys work with a keyboard attached. On a touch screen, tap a category and use its buttons instead.")
 				.class("text-sm")
-				.class(tone_class("text", INK_2))
+				.class(TEXT_INK_2)
 		}))
 		// The rows sit ruled edge to edge, so every key fits a laptop
 		// screen without scrolling.
@@ -692,6 +690,7 @@ pub(crate) fn jump(month: &BudgetMonth, selection: &Selection) -> Element {
 		},
 	);
 	let hues = crate::theme::category_hues(month.envelopes.iter().map(|row| row.envelope.name.as_str()));
+	let tile_marks = plan_table::category_marks(month);
 	let close = selection.clone();
 	let content = View()
 		.class("gap-2")
@@ -710,16 +709,16 @@ pub(crate) fn jump(month: &BudgetMonth, selection: &Selection) -> Element {
 			// A phone has no Enter key to press, so the hint is for keyboards.
 			Text("Enter opens the first match.")
 				.class("text-sm max-[599px]:hidden")
-				.class(tone_class("text", INK_3)),
+				.class(TEXT_INK_3),
 		)
 		.children(rows.into_iter().enumerate().map(|(index, (id, label, available, state))| {
 			let go = go.clone();
 			let first = index == 0;
 			let (badge, words) = hues.get(&label).copied().unwrap_or_else(|| hue_for(&label)).badge();
-			let initial = crate::theme::category_mark(&label, month.envelopes.iter().map(|row| row.envelope.name.as_str()));
+			let initial = tile_marks.get(label.as_str()).cloned().unwrap_or_default();
 			Pressable(label.clone())
 				.class("relative min-h-11 flex-row items-center gap-3 rounded-lg px-2 py-1")
-				.class(tone_class("hover:bg", MIST_2))
+				.class(HOVER_BG_MIST_2)
 				// The match Enter opens wears the hover wash, so the hint
 				// above points at something.
 				.class(if first { tone_class("min-[600px]:bg", MIST_2) } else { String::new() })
@@ -739,11 +738,11 @@ pub(crate) fn jump(month: &BudgetMonth, selection: &Selection) -> Element {
 					Text(budget_amount(available, &currency))
 						.class(FIGURES)
 						.class("text-sm")
-						.class(tone_class("text", match state {
-							MoneyState::Overspent => OVERSPENT_PEN,
-							MoneyState::NeedsMoney => NEEDS_MONEY_PEN,
-							_ => INK_2,
-						})),
+						.class(match state {
+							MoneyState::Overspent => TEXT_OVERSPENT_PEN,
+							MoneyState::NeedsMoney => TEXT_NEEDS_MONEY_PEN,
+							_ => TEXT_INK_2,
+						}),
 				)
 				.on_press(move || go(&id))
 		}));

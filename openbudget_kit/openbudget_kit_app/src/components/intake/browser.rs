@@ -19,6 +19,7 @@ use super::Drag;
 use super::arrive;
 use super::budget_here;
 use super::reading;
+use crate::navigation::WindowListener;
 use crate::routes::Navigation;
 use crate::services::intake::Incoming;
 use crate::services::intake::IncomingFile;
@@ -31,22 +32,11 @@ thread_local! {
 	/// The session and navigation from the last render. Window events run
 	/// outside any reactive owner, where `session::current()` finds nothing.
 	static PLACE: RefCell<Option<(Session, Navigation)>> = const { RefCell::new(None) };
-	static LISTENERS: OnceCell<[Closure<dyn FnMut(web_sys::Event)>; 5]> = const { OnceCell::new() };
+	static LISTENERS: OnceCell<[WindowListener; 5]> = const { OnceCell::new() };
 	/// How many elements the held files are over. Drag events fire as they
 	/// cross each child, so the overlay follows this count, not each event,
 	/// and does not flicker.
 	static DEPTH: Cell<u32> = const { Cell::new(0) };
-}
-
-fn listen_window(
-	name: &'static str,
-	cb: impl FnMut(web_sys::Event) + 'static,
-) -> Closure<dyn FnMut(web_sys::Event)> {
-	let listener = Closure::<dyn FnMut(web_sys::Event)>::new(cb);
-	if let Some(window) = web_sys::window() {
-		let _ = window.add_event_listener_with_callback(name, listener.as_ref().unchecked_ref());
-	}
-	listener
 }
 
 /// Listens to the window for files, once; `navigation` is where they go.
@@ -56,11 +46,11 @@ pub(crate) fn install(navigation: &Navigation) {
 	LISTENERS.with(|listeners| {
 		listeners.get_or_init(|| {
 			[
-				listen_window("dragenter", drag_enter),
-				listen_window("dragover", drag_over),
-				listen_window("dragleave", drag_leave),
-				listen_window("drop", drop_files),
-				listen_window("paste", paste),
+				WindowListener::new("dragenter", drag_enter),
+				WindowListener::new("dragover", drag_over),
+				WindowListener::new("dragleave", drag_leave),
+				WindowListener::new("drop", drop_files),
+				WindowListener::new("paste", paste),
 			]
 		});
 	});
@@ -82,9 +72,9 @@ fn carries_files(event: &web_sys::Event) -> Option<web_sys::DataTransfer> {
 
 fn hold() {
 	if let Some((session, _)) = context()
-		&& session.door.drag.with_untracked(|drag| *drag == Drag::Away)
+		&& session.door().drag.with_untracked(|drag| *drag == Drag::Away)
 	{
-		session.door.set_drag(Drag::Over);
+		session.door().set_drag(Drag::Over);
 	}
 }
 
@@ -145,9 +135,9 @@ fn drag_leave(event: web_sys::Event) {
 	DEPTH.set(depth);
 	if depth == 0
 		&& let Some((session, _)) = context()
-		&& session.door.drag.with_untracked(|drag| *drag == Drag::Over)
+		&& session.door().drag.with_untracked(|drag| *drag == Drag::Over)
 	{
-		session.door.set_drag(Drag::Away);
+		session.door().set_drag(Drag::Away);
 	}
 }
 
@@ -162,11 +152,11 @@ fn drop_files(event: web_sys::Event) {
 	};
 	let files = data.files();
 	let Some(file) = files.as_ref().and_then(|files| files.get(0)) else {
-		session.door.set_drag(Drag::Away);
+		session.door().set_drag(Drag::Away);
 		return;
 	};
 	if budget_here(&session, &navigation).is_none() {
-		session.door.set_drag(Drag::Away);
+		session.door().set_drag(Drag::Away);
 		return;
 	}
 	// The door takes one file at a time and says how many it left out.

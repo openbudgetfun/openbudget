@@ -97,7 +97,6 @@ pub struct GoalStartView {
 	pub currency_code: String,
 	pub templates: Vec<GoalTemplateView>,
 	pub suggestions: Vec<GoalSuggestionView>,
-	pub essentials_monthly_minor: i64,
 }
 
 /// A goal to plan or save.
@@ -165,15 +164,7 @@ pub struct GoalIllustrationView {
 }
 
 /// A page a goal cites or signposts.
-#[derive(Clone, Debug, PartialEq, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct GoalSourceView {
-	pub id: String,
-	pub title: String,
-	pub url: String,
-	/// `primary`, or `secondary` when read through someone's summary.
-	pub grade: String,
-}
+pub type GoalSourceView = crate::SourceView;
 
 /// What a goal asks each month and where it could come from.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -191,7 +182,6 @@ pub struct GoalPlanView {
 	pub surplus_now_minor: i64,
 	pub gap_minor: i64,
 	pub adjustments: Vec<GoalAdjustmentView>,
-	pub trims_minor: i64,
 	pub income_needed_minor: i64,
 	pub months_at_current_pace: Option<i32>,
 	/// `reached`, `onTrack`, `needsTrims` or `needsIncome`.
@@ -203,7 +193,6 @@ pub struct GoalPlanView {
 	pub assumptions: Vec<String>,
 	pub sources: Vec<GoalSourceView>,
 	pub signposts: Vec<GoalSourceView>,
-	pub disclaimer_key: String,
 }
 
 /// A saved goal row.
@@ -218,7 +207,6 @@ pub struct LifeGoal {
 	pub target_minor: i64,
 	pub currency_code: String,
 	pub target_date: String,
-	pub answers_json: String,
 	pub growth_bps: i32,
 }
 
@@ -261,7 +249,6 @@ pub struct PayBenchmarkView {
 	pub group: String,
 	pub label: String,
 	pub median_annual_minor: i64,
-	pub hourly_minor: Option<i64>,
 	pub currency_code: String,
 	pub period: String,
 	pub basis: String,
@@ -277,7 +264,6 @@ pub struct IncomeIdeasView {
 	pub pay_benchmarks: Vec<PayBenchmarkView>,
 	pub sector_id: Option<String>,
 	pub sources: Vec<GoalSourceView>,
-	pub disclaimer_key: String,
 }
 
 impl Client {

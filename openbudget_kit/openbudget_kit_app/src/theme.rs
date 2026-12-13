@@ -101,6 +101,36 @@ pub const SELECT: Tone = tone(0xe9_e0_ff, 0x38_2c_66);
 /// region on both.
 pub const SIDEBAR: Tone = tone(0xf5_f0_ff, 0x13_0f_27);
 
+/// Pre-formatted Tailwind utility classes matching `tone_class(...)` with zero
+/// runtime `format!` allocations or `String` drop glue in WASM. Verified against
+/// `tone_class(...)` in unit tests.
+pub const TEXT_INK: &str = "text-[#1f1a2e] dark:text-[#f7f2ff]";
+pub const TEXT_INK_2: &str = "text-[#463e5e] dark:text-[#d8d0f4]";
+pub const TEXT_INK_3: &str = "text-[#5f5677] dark:text-[#b8aee0]";
+pub const TEXT_BRAND: &str = "text-[#5b3fe0] dark:text-[#a48bff]";
+pub const TEXT_BALLPOINT: &str = "text-[#5b3fe0] dark:text-[#b7a5ff]";
+pub const TEXT_PAPER: &str = "text-[#fffbf3] dark:text-[#1a1530]";
+pub const TEXT_FUNDED_PEN: &str = "text-[#08633c] dark:text-[#5ee6b0]";
+pub const TEXT_NEEDS_MONEY_PEN: &str = "text-[#8f4c00] dark:text-[#ffd45c]";
+pub const TEXT_OVERSPENT_PEN: &str = "text-[#c42b3b] dark:text-[#ff8fa0]";
+pub const TEXT_NOTHING_LEFT_PEN: &str = TEXT_INK_3;
+pub const BG_PAPER: &str = "bg-[#fffbf3] dark:bg-[#1a1530]";
+pub const BG_MIST: &str = "bg-[#f5f0ff] dark:bg-[#261f46]";
+pub const BG_MIST_2: &str = "bg-[#ece4ff] dark:bg-[#332a5a]";
+pub const BG_SELECT: &str = "bg-[#e9e0ff] dark:bg-[#382c66]";
+pub const BG_SIDEBAR: &str = "bg-[#f5f0ff] dark:bg-[#130f27]";
+pub const BG_RULE: &str = "bg-[#e6dff2] dark:bg-[#453b70]";
+pub const BG_CONTROL: &str = "bg-[#7d7399] dark:bg-[#998ec8]";
+pub const BG_BRAND: &str = "bg-[#5b3fe0] dark:bg-[#a48bff]";
+pub const BG_BALLPOINT: &str = "bg-[#5b3fe0] dark:bg-[#b7a5ff]";
+pub const HOVER_BG_MIST: &str = "hover:bg-[#f5f0ff] dark:hover:bg-[#261f46]";
+pub const HOVER_BG_MIST_2: &str = "hover:bg-[#ece4ff] dark:hover:bg-[#332a5a]";
+pub const HOVER_TEXT_INK: &str = "hover:text-[#1f1a2e] dark:hover:text-[#f7f2ff]";
+pub const BORDER_RULE: &str = "border-[#e6dff2] dark:border-[#453b70]";
+pub const BORDER_CONTROL: &str = "border-[#7d7399] dark:border-[#998ec8]";
+pub const BORDER_BALLPOINT: &str = "border-[#5b3fe0] dark:border-[#b7a5ff]";
+pub const PLACEHOLDER_INK_3: &str = "placeholder:text-[#5f5677] dark:placeholder:text-[#b8aee0]";
+
 /// One of the app's named colours: a pen that reads as text, icon or chart
 /// stroke on the paper, the mist and the sidebar, and a wash that tints a
 /// surface while the ink on it stays readable. In dark a wash is a deep,
@@ -477,7 +507,12 @@ pub fn paper_ground() -> String {
 ///
 /// A hand-drawn control draws its own focus, redrawing its outline in the
 /// ballpoint, so the ring skips it and the frame around a drawn field.
-#[cfg(any(test, feature = "web"))]
+#[cfg(any(
+	test,
+	feature = "ssr",
+	feature = "extension",
+	all(feature = "web", not(feature = "hydrate"))
+))]
 pub(crate) fn budget_chrome_css() -> String {
 	// LeptosKit marks a control that draws its own focus with this attribute.
 	const DRAWN: &str = "[data-lk-focus-ring=drawn]";

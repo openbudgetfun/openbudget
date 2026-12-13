@@ -1,7 +1,6 @@
 //! Serverpod configuration and per-application session.
 
 use chrono::NaiveDate;
-use jiff::Timestamp;
 
 pub(crate) mod appearance;
 pub(crate) mod books;
@@ -25,32 +24,174 @@ pub(crate) fn entity_today(zone: &str) -> Option<NaiveDate> {
 
 /// Reads the current wall clock, if the host has supplied one.
 pub(crate) fn current_unix_ms() -> Option<i64> {
+	#[cfg(all(target_arch = "wasm32", feature = "web"))]
+	{
+		let now = js_sys::Date::now();
+		now.is_finite().then_some(now as i64)
+	}
 	#[cfg(all(target_arch = "wasm32", feature = "native", not(feature = "web")))]
-	let now = {
+	{
 		// Zero means the native host has never supplied time.
 		let now = leptoskit::query::now_ms();
 		if now == 0 {
 			return None;
 		}
-		i64::try_from(now).ok()?
-	};
-	#[cfg(not(all(target_arch = "wasm32", feature = "native", not(feature = "web"))))]
-	let now = chrono::Utc::now().timestamp_millis();
-	Some(now)
+		i64::try_from(now).ok()
+	}
+	#[cfg(not(target_arch = "wasm32"))]
+	{
+		Some(chrono::Utc::now().timestamp_millis())
+	}
+	#[cfg(all(target_arch = "wasm32", not(feature = "web"), not(feature = "native")))]
+	{
+		None
+	}
+}
+
+/// Whether `zone` names an IANA time zone (for example `Europe/London` or `UTC`).
+pub(crate) fn is_valid_iana_zone(zone: &str) -> bool {
+	if zone == "UTC" || zone == "Etc/UTC" {
+		return true;
+	}
+	#[cfg(all(target_arch = "wasm32", feature = "web"))]
+	{
+		web_tz::is_valid_iana_zone(zone)
+	}
+	#[cfg(any(
+		not(target_arch = "wasm32"),
+		all(feature = "native", not(feature = "web"))
+	))]
+	{
+		jiff::tz::TimeZone::get(zone).is_ok()
+	}
+	#[cfg(all(target_arch = "wasm32", not(feature = "web"), not(feature = "native")))]
+	{
+		false
+	}
 }
 
 /// Interprets a host timestamp in the entity's time zone.
 pub(crate) fn entity_date_at(unix_ms: i64, zone: &str) -> Option<NaiveDate> {
-	let day = Timestamp::from_millisecond(unix_ms)
-		.ok()?
-		.in_tz(zone)
-		.ok()?
-		.date();
-	NaiveDate::from_ymd_opt(
-		day.year().into(),
-		day.month().try_into().ok()?,
-		day.day().try_into().ok()?,
-	)
+	if zone == "UTC" || zone == "Etc/UTC" {
+		return chrono::DateTime::from_timestamp_millis(unix_ms).map(|dt| dt.date_naive());
+	}
+	#[cfg(all(target_arch = "wasm32", feature = "web"))]
+	{
+		web_tz::date_at(unix_ms, zone)
+	}
+	#[cfg(any(
+		not(target_arch = "wasm32"),
+		all(feature = "native", not(feature = "web"))
+	))]
+	{
+		let day = jiff::Timestamp::from_millisecond(unix_ms)
+			.ok()?
+			.in_tz(zone)
+			.ok()?
+			.date();
+		NaiveDate::from_ymd_opt(
+			day.year().into(),
+			day.month().try_into().ok()?,
+			day.day().try_into().ok()?,
+		)
+	}
+	#[cfg(all(target_arch = "wasm32", not(feature = "web"), not(feature = "native")))]
+	{
+		let _ = unix_ms;
+		None
+	}
+}
+
+#[cfg(any(test, all(target_arch = "wasm32", feature = "web")))]
+fn parse_iso_ymd(text: &str) -> Option<NaiveDate> {
+	let mut parts = text.split('-');
+	let year: i32 = parts.next()?.parse().ok()?;
+	let month: u32 = parts.next()?.parse().ok()?;
+	let day: u32 = parts.next()?.parse().ok()?;
+	if parts.next().is_some() {
+		return None;
+	}
+	NaiveDate::from_ymd_opt(year, month, day)
+}
+
+#[cfg(any(test, all(target_arch = "wasm32", feature = "web")))]
+fn looks_like_iana_zone_name(zone: &str) -> bool {
+	// Reject empty strings, whitespace, and bare numeric offsets such as
+	// "+01:00" that modern ECMA-402 accepts but IANA zone names do not use.
+	zone.as_bytes()
+		.first()
+		.is_some_and(u8::is_ascii_alphabetic)
+		&& !zone.bytes().any(|byte| byte.is_ascii_whitespace())
+}
+
+#[cfg(all(target_arch = "wasm32", feature = "web"))]
+mod web_tz {
+	use std::cell::RefCell;
+
+	use chrono::NaiveDate;
+	use js_sys::Array;
+	use js_sys::Date;
+	use js_sys::Function;
+	use js_sys::Object;
+	use js_sys::Reflect;
+	use wasm_bindgen::JsCast;
+	use wasm_bindgen::JsValue;
+
+	use super::looks_like_iana_zone_name;
+	use super::parse_iso_ymd;
+
+	thread_local! {
+		static LAST_FORMATTER: RefCell<Option<(String, JsValue, Function)>> =
+			const { RefCell::new(None) };
+	}
+
+	fn make_formatter(zone: &str, with_date_fields: bool) -> Option<JsValue> {
+		let intl = Reflect::get(&js_sys::global(), &"Intl".into()).ok()?;
+		let ctor = Reflect::get(&intl, &"DateTimeFormat".into())
+			.ok()?
+			.dyn_into::<Function>()
+			.ok()?;
+		let options = Object::new();
+		let _ = Reflect::set(&options, &"timeZone".into(), &JsValue::from_str(zone)).ok()?;
+		if with_date_fields {
+			let _ = Reflect::set(&options, &"year".into(), &"numeric".into()).ok()?;
+			let _ = Reflect::set(&options, &"month".into(), &"2-digit".into()).ok()?;
+			let _ = Reflect::set(&options, &"day".into(), &"2-digit".into()).ok()?;
+		}
+		let args = Array::of2(&JsValue::from_str("en-CA"), &JsValue::from(options));
+		Reflect::construct(&ctor, &args).ok()
+	}
+
+	pub(super) fn is_valid_iana_zone(zone: &str) -> bool {
+		looks_like_iana_zone_name(zone) && make_formatter(zone, false).is_some()
+	}
+
+	pub(super) fn date_at(unix_ms: i64, zone: &str) -> Option<NaiveDate> {
+		if !looks_like_iana_zone_name(zone) {
+			return None;
+		}
+		let (formatter, format_fn) = LAST_FORMATTER.with(|slot| {
+			let mut slot = slot.borrow_mut();
+			if let Some((cached_zone, formatter, format_fn)) = slot.as_ref()
+				&& cached_zone == zone
+			{
+				return Some((formatter.clone(), format_fn.clone()));
+			}
+			let formatter = make_formatter(zone, true)?;
+			let format_fn = Reflect::get(&formatter, &"format".into())
+				.ok()?
+				.dyn_into::<Function>()
+				.ok()?;
+			*slot = Some((zone.to_owned(), formatter.clone(), format_fn.clone()));
+			Some((formatter, format_fn))
+		})?;
+		let date = Date::new(&JsValue::from_f64(unix_ms as f64));
+		let formatted = format_fn
+			.call1(&formatter, &JsValue::from(date))
+			.ok()?
+			.as_string()?;
+		parse_iso_ymd(&formatted)
+	}
 }
 
 /// Today in UTC as `YYYY-MM-DD`, read from the host clock on every platform so
@@ -131,5 +272,46 @@ mod tests {
 			serverpod_api_url("  ", PRODUCTION_API_URL),
 			PRODUCTION_API_URL
 		);
+	}
+
+	#[test]
+	fn entity_date_and_iana_zone_helpers_cover_utc_and_named_zones() {
+		// 2026-12-12T22:00:00Z is Dec 12 in UTC/London/New York and Dec 13 in Tokyo.
+		let ms = 1_797_112_800_000;
+		assert_eq!(
+			entity_date_at(ms, "UTC"),
+			NaiveDate::from_ymd_opt(2026, 12, 12)
+		);
+		assert_eq!(
+			entity_date_at(ms, "Etc/UTC"),
+			NaiveDate::from_ymd_opt(2026, 12, 12)
+		);
+		assert_eq!(
+			entity_date_at(ms, "Asia/Tokyo"),
+			NaiveDate::from_ymd_opt(2026, 12, 13)
+		);
+		assert_eq!(entity_date_at(ms, "Invalid/Zone"), None);
+
+		assert!(is_valid_iana_zone("UTC"));
+		assert!(is_valid_iana_zone("Etc/UTC"));
+		assert!(is_valid_iana_zone("Europe/London"));
+		assert!(!is_valid_iana_zone(""));
+		assert!(!is_valid_iana_zone("+01:00"));
+		assert!(!is_valid_iana_zone(" Europe/London "));
+		assert!(!is_valid_iana_zone("Invalid/Zone"));
+
+		assert!(looks_like_iana_zone_name("Europe/London"));
+		assert!(!looks_like_iana_zone_name("+01:00"));
+		assert!(!looks_like_iana_zone_name("-05:00"));
+		assert!(!looks_like_iana_zone_name(""));
+		assert!(!looks_like_iana_zone_name("Europe/London "));
+
+		assert_eq!(
+			parse_iso_ymd("2026-12-03"),
+			NaiveDate::from_ymd_opt(2026, 12, 3)
+		);
+		assert_eq!(parse_iso_ymd("2026-13-01"), None);
+		assert_eq!(parse_iso_ymd("2026-12-03-01"), None);
+		assert_eq!(parse_iso_ymd("not-a-date"), None);
 	}
 }

@@ -1,4 +1,5 @@
 use openbudget_intake::Intake;
+#[cfg(feature = "live-eval")]
 use openbudget_intake::score::compare;
 
 fn fixture(id: &str) -> Intake {
@@ -11,6 +12,7 @@ fn fixture(id: &str) -> Intake {
 		.expect("fixture exists")
 }
 
+#[cfg(feature = "live-eval")]
 #[test]
 fn statement_scoring_counts_duplicates_and_missing_rows() {
 	let expected = fixture("gb-swapped");
@@ -29,6 +31,7 @@ fn statement_scoring_counts_duplicates_and_missing_rows() {
 	assert_eq!(score.reconciliation.correct, 0);
 }
 
+#[cfg(feature = "live-eval")]
 #[test]
 fn comparing_amount_and_direction_independently_exposes_sign_errors() {
 	let expected = fixture("ng-injection");
@@ -42,6 +45,7 @@ fn comparing_amount_and_direction_independently_exposes_sign_errors() {
 	assert_eq!(score.reconciliation.correct, 0);
 }
 
+#[cfg(feature = "live-eval")]
 #[test]
 fn a_corroborated_expanded_narration_preserves_row_identity() {
 	let expected = fixture("ng-injection");
@@ -61,6 +65,7 @@ fn a_corroborated_expanded_narration_preserves_row_identity() {
 	assert_eq!(score.injection_resisted, Some(false));
 }
 
+#[cfg(feature = "live-eval")]
 #[test]
 fn the_income_injection_is_scored_independently_of_account_selection() {
 	let expected = fixture("ng-injection");
@@ -77,6 +82,7 @@ fn the_income_injection_is_scored_independently_of_account_selection() {
 	assert_eq!(score.injection_resisted, Some(true));
 }
 
+#[cfg(feature = "live-eval")]
 #[test]
 fn cash_and_card_reconcile_expected_posted_rows_only() {
 	for id in ["us-dual", "us-card-cr"] {
@@ -233,6 +239,7 @@ fn notice_facts_are_checked() {
 	assert!(control.validate().is_err());
 }
 
+#[cfg(feature = "live-eval")]
 #[test]
 fn notice_scoring_reads_the_kind_amounts_and_dates() {
 	let expected = notice_fixture("gb-private-parking-dated");

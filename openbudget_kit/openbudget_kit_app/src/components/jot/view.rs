@@ -21,7 +21,7 @@ use openbudget_intake::sentence::Name;
 use openbudget_messages::En;
 use openbudget_messages::Messages;
 use openbudget_serverpod_client::Account;
-use leptoskit::reactive::traits::UpdateUntracked;
+use leptoskit::reactive::UpdateUntracked;
 
 use super::Jot;
 use super::Load;
@@ -193,7 +193,7 @@ pub(crate) fn pad(
 	accounts: BudgetAccounts,
 	route: &Route,
 ) -> Option<Shown> {
-	let jot = session.jot.clone();
+	let jot = session.jot();
 	let Some(pad) = jot.pad.get() else {
 		// Closed, however it closed: the Plan's marks go with the note.
 		jot.mark(None);
@@ -247,7 +247,7 @@ pub(crate) fn pad(
 		Route::Accounts(active) => active.initial_account_id.clone(),
 		_ => None,
 	};
-	let default_account = open_account.or_else(|| session.register_memory.last_account(entity_id));
+	let default_account = open_account.or_else(|| session.register_memory().last_account(entity_id));
 	let phone = crate::navigation::phone_width();
 	let budget = Budget {
 		entity_id,
@@ -554,7 +554,7 @@ fn keys(
 	pad: &Pad,
 	run: impl Fn(Act) + Clone + Send + Sync + 'static,
 ) -> impl Fn(&KeyPress) -> EventOutcome + Clone + Send + Sync + 'static {
-	let jot = session.jot.clone();
+	let jot = session.jot();
 	let entry = note.entry().cloned();
 	let rows = note.rows.len();
 	let choosing = pad.choosing.is_some();
@@ -599,7 +599,7 @@ fn input_row(
 	focus: FocusRequest,
 	run: impl Fn(Act) + Clone + Send + Sync + 'static,
 ) -> Element {
-	let jot = session.jot.clone();
+	let jot = session.jot();
 	let typing = jot.clone();
 	let saving_receipt = pad.receipt.as_ref().is_some_and(|capture| !capture.saved());
 	let enter = (!saving_receipt)
@@ -974,7 +974,7 @@ fn sentence(session: &Session, pad: &Pad, note: &Note) -> Element {
 }
 
 fn blank(session: &Session, pad: &Pad, field: Field, value: &str) -> Element {
-	let jot = session.jot.clone();
+	let jot = session.jot();
 	let open = pad.choosing == Some(field);
 	let focus = FocusRequest::new();
 	if pad.refocus == Some(field) {
@@ -1132,7 +1132,7 @@ fn chooser(
 	budget: &Budget<'_>,
 	field: Field,
 ) -> Element {
-	let jot = session.jot.clone();
+	let jot = session.jot();
 	let group = View()
 		.test_id("jot-chooser")
 		.role(Role::Group)
@@ -1447,7 +1447,7 @@ pub(crate) fn toast(
 	navigation: &Navigation,
 	accounts: BudgetAccounts,
 ) -> Element {
-	let jot = session.jot.clone();
+	let jot = session.jot();
 	let shown = jot.toast.get().filter(|toast| {
 		toast.check.is_none()
 			|| jot.read.with(|read| {

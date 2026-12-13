@@ -64,7 +64,7 @@
     ".monochange/local/**",
     ".monochange/releases/**",
     "docs/agent-views/reference.md",
-    "openbudget_kit/assets/private-ai/*.js"
+    "openbudget_kit/public/private-ai/*.js"
   ],
   "plugins": [
     "https://plugins.dprint.dev/typescript-0.95.15.wasm",

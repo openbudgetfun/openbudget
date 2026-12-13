@@ -172,6 +172,7 @@ impl Parts {
 	/// What Escape does before it closes the sheet: `back` steps back one
 	/// level, such as closing an open chooser, and returns whether it did.
 	/// The sheet closes only when there is nothing to step back from.
+	#[inline]
 	pub(crate) fn back(mut self, back: impl Fn() -> bool + Send + Sync + 'static) -> Self {
 		self.back = Some(std::sync::Arc::new(back));
 		self
@@ -194,6 +195,7 @@ impl From<Element> for Parts {
 /// header and tab bar, so it takes the same form on every host. The last
 /// sheet built is the topmost, and system Back closes it before anything
 /// else.
+#[inline]
 pub(crate) fn sheet(
 	title: &str,
 	test_id: &str,
@@ -201,12 +203,29 @@ pub(crate) fn sheet(
 	content: impl Into<Parts>,
 	close: impl Fn() + Send + Sync + 'static,
 ) -> Element {
+	sheet_inner(
+		title,
+		test_id,
+		form,
+		content.into(),
+		std::sync::Arc::new(close),
+	)
+}
+
+#[inline(never)]
+fn sheet_inner(
+	title: &str,
+	test_id: &str,
+	form: Form,
+	content: Parts,
+	close: std::sync::Arc<dyn Fn() + Send + Sync>,
+) -> Element {
 	let Parts {
 		header,
 		body,
 		footer,
 		back,
-	} = content.into();
+	} = content;
 	// A full-height sheet's body takes the height its header and footer
 	// leave, which keeps the footer on the bottom edge. A fitted bottom
 	// sheet's body only shrinks: a growing one would fill the sheet's
@@ -215,7 +234,6 @@ pub(crate) fn sheet(
 		Form::Full | Form::Wide => body.class("grow"),
 		Form::Fit | Form::Dialog => body,
 	};
-	let close = std::sync::Arc::new(close);
 	#[cfg(any(test, all(target_arch = "wasm32", feature = "native")))]
 	{
 		let close = close.clone();
@@ -226,7 +244,7 @@ pub(crate) fn sheet(
 	// submits but keeps the keyboard up, and a tap outside the field is what
 	// lowers it. Native hosts report focus only for text fields; a phone
 	// browser draws its own Done above its keyboard.
-	let typing = remember_keyed(&format!("{test_id}#typing"), || false);
+	let typing = remember_keyed(&(test_id, "typing"), || false);
 	let done = (typing.get() && drawn_in_app() && !crate::navigation::table_width()).then(|| {
 		View()
 			.class("relative shrink-0 flex-row justify-end px-4")
@@ -496,11 +514,22 @@ pub(crate) fn sketch_rows(rows: usize) -> Element {
 	}))
 }
 
+#[inline]
 pub(crate) fn notice(
 	message: String,
 	progress: Option<Element>,
 	action: Option<Element>,
 	dismiss: impl Fn() + Send + Sync + 'static,
+) -> Element {
+	notice_inner(message, progress, action, Box::new(dismiss))
+}
+
+#[inline(never)]
+fn notice_inner(
+	message: String,
+	progress: Option<Element>,
+	action: Option<Element>,
+	dismiss: Box<dyn Fn() + Send + Sync>,
 ) -> Element {
 	View()
 		.test_id(NOTICE)

@@ -30,7 +30,7 @@ features = []
 rustflags = []
 
 [bundle]
-optimize = "fast"
+optimize = "smallest"
 split = true
 wasm_opt = true
 precompress = true

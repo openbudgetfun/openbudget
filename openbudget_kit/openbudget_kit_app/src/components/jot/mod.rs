@@ -23,7 +23,7 @@ use leptoskit::native::FocusRequest;
 use leptoskit::prelude::*;
 use openbudget_intake::sentence::Name;
 use openbudget_serverpod_client::BudgetMonth;
-use leptoskit::reactive::signal::ArcRwSignal;
+use leptoskit::reactive::ArcRwSignal;
 
 use self::note::Edits;
 pub(crate) use self::note::Field;
@@ -142,6 +142,23 @@ impl Default for Jot {
 			notices_revision: ArcRwSignal::new(0),
 			read_serial: ArcRwSignal::new(0),
 		}
+	}
+}
+
+impl crate::services::session::SessionSlot for Jot {
+	fn on_sign_out(&self) {
+		self.clear();
+	}
+
+	fn on_accept(&self, _switched: bool, _reauthenticated: bool) {
+		self.clear();
+	}
+}
+
+impl Session {
+	/// Jot: what is written on its line, and what it last did.
+	pub(crate) fn jot(&self) -> Jot {
+		self.slot()
 	}
 }
 
@@ -348,7 +365,7 @@ pub(crate) fn open(
 pub(crate) fn capture(session: &Session, navigation: &Navigation, opener: FocusRequest) {
 	let capture = crate::navigation::phone_width();
 	start(session, navigation, "", Some(opener), capture);
-	session.jot.change(|pad| pad.from_tab = capture);
+	session.jot().change(|pad| pad.from_tab = capture);
 }
 
 fn start(
@@ -363,7 +380,7 @@ fn start(
 	};
 	// The month may have changed since it was read, on the Plan above all,
 	// and a move is worked out from it.
-	let read = session.jot.facts.with_untracked(|facts| {
+	let read = session.jot().facts.with_untracked(|facts| {
 		facts.as_ref().is_some_and(|facts| {
 			facts.generation == session.generation() && facts.entity_id == entity_id
 		})
@@ -371,8 +388,8 @@ fn start(
 	if read {
 		act::reload_facts(session, &entity_id);
 	}
-	session.jot.toast.set(None);
-	session.jot.pad.set(Some(Pad {
+	session.jot().toast.set(None);
+	session.jot().pad.set(Some(Pad {
 		generation: session.generation(),
 		entity_id,
 		text: text.to_owned(),
@@ -397,7 +414,7 @@ fn start(
 /// Opens Jot on the read by the model, from the notice that it finished.
 pub(crate) fn check_read(session: &Session, navigation: &Navigation) {
 	let entity_id = crate::navigation::entity_id(&navigation.current());
-	let text = session.jot.read.with_untracked(|read| {
+	let text = session.jot().read.with_untracked(|read| {
 		read.as_ref()
 			.filter(|read| {
 				read.generation == session.generation()
@@ -413,9 +430,9 @@ pub(crate) fn check_read(session: &Session, navigation: &Navigation) {
 	let Some(text) = text else {
 		return;
 	};
-	session.jot.toast.set(None);
+	session.jot().toast.set(None);
 	start(session, navigation, &text, None, false);
-	session.jot.change(|pad| pad.reading = true);
+	session.jot().change(|pad| pad.reading = true);
 }
 
 /// Opens Jot and reads `material` with the model: a file the door cannot
@@ -428,7 +445,7 @@ pub(crate) fn read(
 ) {
 	start(session, navigation, "", opener, false);
 	let Some(entity_id) = session
-		.jot
+		.jot()
 		.pad
 		.with_untracked(|pad| pad.as_ref().map(|pad| pad.entity_id.clone()))
 	else {
@@ -441,8 +458,8 @@ pub(crate) fn read(
 
 /// Opens Jot, or closes it when it is open: `⌘K`.
 pub(crate) fn toggle(session: &Session, navigation: &Navigation) {
-	if session.jot.pad.with_untracked(Option::is_some) {
-		session.jot.close();
+	if session.jot().pad.with_untracked(Option::is_some) {
+		session.jot().close();
 	} else {
 		open(session, navigation, "", None);
 	}
@@ -452,7 +469,7 @@ pub(crate) fn toggle(session: &Session, navigation: &Navigation) {
 /// `month`'s Plan, until the move is made or put away. Empty when the note
 /// does not move money in that month.
 pub(crate) fn marks(session: &Session, month: &BudgetMonth) -> Vec<(String, String)> {
-	session.jot.marks.with(|marks| {
+	session.jot().marks.with(|marks| {
 		marks
 			.as_ref()
 			.filter(|marks| {

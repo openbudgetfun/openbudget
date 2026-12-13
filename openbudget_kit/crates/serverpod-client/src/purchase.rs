@@ -233,7 +233,6 @@ pub struct RentBuyPointView {
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HousePriceTrendView {
-	pub region_slug: String,
 	pub region_name: String,
 	pub month: String,
 	pub average_price_minor: i64,
@@ -246,12 +245,8 @@ pub struct HousePriceTrendView {
 #[serde(rename_all = "camelCase")]
 pub struct PlanMonthView {
 	pub month: i32,
-	pub baseline_cash_minor: i64,
-	pub scenario_cash_minor: i64,
 	pub baseline_net_worth_minor: i64,
 	pub scenario_net_worth_minor: i64,
-	pub asset_minor: i64,
-	pub liability_minor: i64,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -263,13 +258,7 @@ pub struct PlanCutView {
 	pub cut_minor: i64,
 }
 
-#[derive(Clone, Debug, PartialEq, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct PlanSourceView {
-	pub id: String,
-	pub title: String,
-	pub url: String,
-}
+pub type PlanSourceView = crate::SourceView;
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -291,8 +280,6 @@ pub struct HomePlanView {
 	pub currency_code: String,
 	pub loan_minor: i64,
 	pub ltv_bps: i32,
-	pub ltv_band_bps: Option<i32>,
-	pub deposit_for_lower_band_minor: Option<i64>,
 	pub initial_rate_bps: i32,
 	pub rate_is_typical: bool,
 	pub reversion_rate_bps: i32,
@@ -307,7 +294,6 @@ pub struct HomePlanView {
 	pub upfront_cash_minor: i64,
 	pub monthly_owning_minor: i64,
 	pub stressed_payment_minor: i64,
-	pub loan_to_income_hundredths: Option<i32>,
 	pub checks: Vec<PlanCheckView>,
 	pub months_until_cash_ready: Option<i32>,
 	pub growth_cases: Vec<GrowthCaseView>,
@@ -317,7 +303,6 @@ pub struct HomePlanView {
 	pub assumptions: Vec<String>,
 	pub sources: Vec<PlanSourceView>,
 	pub signposts: Vec<PlanSourceView>,
-	pub disclaimer_key: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -329,7 +314,6 @@ pub struct CarOptionView {
 	pub owns: bool,
 	pub monthly_payment_minor: i64,
 	pub upfront_minor: i64,
-	pub payments_minor: i64,
 	pub final_payment_minor: i64,
 	pub interest_minor: i64,
 	pub running_minor: i64,
@@ -338,7 +322,6 @@ pub struct CarOptionView {
 	pub net_cost_minor: i64,
 	pub net_monthly_cost_minor: i64,
 	pub extra_over_alternative_minor: Option<i64>,
-	pub value_by_year: Vec<i64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -359,13 +342,11 @@ pub struct CarPlanView {
 	pub options: Vec<CarOptionView>,
 	pub reasons: Vec<WeighedReasonView>,
 	pub alternative_monthly_cost_minor: Option<i64>,
-	pub stated_monthly_value_minor: i64,
 	pub what_if_label: String,
 	pub what_if: PurchaseWhatIfView,
 	pub assumptions: Vec<String>,
 	pub sources: Vec<PlanSourceView>,
 	pub signposts: Vec<PlanSourceView>,
-	pub disclaimer_key: String,
 }
 
 /// Something the person told OpenBudget matters to them.
@@ -407,21 +388,6 @@ impl Client {
 			"purchase",
 			"planCar",
 			&serde_json::json!({"entityId": entity_id, "request": request}),
-			Some(token),
-		)
-		.await
-	}
-
-	/// The latest UK House Price Index for a region slug.
-	pub async fn house_price_trend(
-		&self,
-		token: &str,
-		region_slug: &str,
-	) -> Result<HousePriceTrendView, Error> {
-		self.call(
-			"purchase",
-			"housePriceTrend",
-			&serde_json::json!({"regionSlug": region_slug}),
 			Some(token),
 		)
 		.await
