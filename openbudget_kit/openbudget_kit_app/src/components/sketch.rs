@@ -187,25 +187,33 @@ pub fn sketch_input(field: Element) -> Element {
 pub fn sketch_editor(field: Element, seed: i64) -> Element {
 	let ink = well(components::input(seed, INPUT_THEME));
 	let key = (seed, field_key(&field));
-	framed_field(
-		View().class("w-full px-4"),
-		&ink,
-		// Android's EditText retains its insets after the background is removed.
-		field
-			.class("min-h-11 w-full border-0 py-3 text-base")
-			.class(tone_class("bg", TRANSPARENT))
-			.class(BODY)
-			.class(tone_class("text", OPENBUDGET.ink())),
-		key,
-	)
+	framed_field(View().class("w-full px-4"), &ink, editor_input(field), key)
 }
 
-/// Give the editor the same visible and accessible name.
+fn editor_input(field: Element) -> Element {
+	// Android's EditText retains its insets after the background is removed.
+	field
+		.class("min-h-11 w-full border-0 py-3 text-base")
+		.class(tone_class("bg", TRANSPARENT))
+		.class(BODY)
+		.class(tone_class("text", OPENBUDGET.ink()))
+}
+
+/// Labelled fields need only a single baseline at rest. Keep the full
+/// Skribble outline for focus, including on native hosts.
 pub fn labeled_editor(label: &str, field: Element, seed: i64) -> Element {
+	let ink = components::input(seed, INPUT_THEME);
+	let focus = FocusOutline::new(&ink, BALLPOINT, FocusIndicator::WhileFocused, (seed, label));
 	View()
 		.class("gap-1")
 		.child(Text(label).class("text-base font-semibold"))
-		.child(sketch_editor(field.aria_label(label), seed))
+		.child(
+			View()
+				.class("relative w-full px-2")
+				.child(super::calm::row_rule(super::calm::Rule::Strong))
+				.child(focus.indicator())
+				.child(focus.control(editor_input(field.aria_label(label)))),
+		)
 }
 
 /// The upstream hand-drawn button, with its label sized in `rem` so it grows
@@ -299,6 +307,12 @@ mod tests {
 		);
 		assert!(field.props.draws_own_focus());
 		assert!(!framed.props.draws_own_focus());
+
+		let labelled = labeled_editor("Project", TextInput(), 1);
+		assert_eq!(indicators(&labelled), 1);
+		let input = labelled.children.last().unwrap().children.last().unwrap();
+		assert!(input.props.draws_own_focus());
+		assert_eq!(input.props.accessibility_label.as_deref(), Some("Project"));
 	}
 }
 

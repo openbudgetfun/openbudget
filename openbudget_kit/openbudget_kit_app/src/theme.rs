@@ -55,10 +55,9 @@ const fn tone(light: u32, dark: u32) -> Tone {
 	}
 }
 
-/// The page, table and inspector surface in each appearance: warm paper in
-/// light and a plum night in dark, so the hues and highlighters sit in a
-/// coloured room instead of floating on neutral white or grey.
-pub const PAPER: Tone = tone(0xff_fb_f3, 0x1a_15_30);
+/// Neutral paper keeps the warm washes reserved for semantic highlights.
+/// Dark appearance retains the original plum surface.
+pub const PAPER: Tone = tone(0xff_ff_ff, 0x1a_15_30);
 /// The sidebar, table heading and group rows.
 pub const MIST: Tone = tone(0xf5_f0_ff, 0x26_1f_46);
 /// Hover and pressed surfaces.
@@ -109,12 +108,12 @@ pub const TEXT_INK_2: &str = "text-[#463e5e] dark:text-[#d8d0f4]";
 pub const TEXT_INK_3: &str = "text-[#5f5677] dark:text-[#b8aee0]";
 pub const TEXT_BRAND: &str = "text-[#5b3fe0] dark:text-[#a48bff]";
 pub const TEXT_BALLPOINT: &str = "text-[#5b3fe0] dark:text-[#b7a5ff]";
-pub const TEXT_PAPER: &str = "text-[#fffbf3] dark:text-[#1a1530]";
+pub const TEXT_PAPER: &str = "text-[#ffffff] dark:text-[#1a1530]";
 pub const TEXT_FUNDED_PEN: &str = "text-[#08633c] dark:text-[#5ee6b0]";
 pub const TEXT_NEEDS_MONEY_PEN: &str = "text-[#8f4c00] dark:text-[#ffd45c]";
 pub const TEXT_OVERSPENT_PEN: &str = "text-[#c42b3b] dark:text-[#ff8fa0]";
 pub const TEXT_NOTHING_LEFT_PEN: &str = TEXT_INK_3;
-pub const BG_PAPER: &str = "bg-[#fffbf3] dark:bg-[#1a1530]";
+pub const BG_PAPER: &str = "bg-[#ffffff] dark:bg-[#1a1530]";
 pub const BG_MIST: &str = "bg-[#f5f0ff] dark:bg-[#261f46]";
 pub const BG_MIST_2: &str = "bg-[#ece4ff] dark:bg-[#332a5a]";
 pub const BG_SELECT: &str = "bg-[#e9e0ff] dark:bg-[#382c66]";
@@ -669,6 +668,12 @@ mod tests {
 					.contrast(background.get(appearance));
 				assert!(ratio >= minimum, "{appearance:?} {name}: {ratio:.2}:1");
 			};
+
+			check("project action and report selection", PAPER, BRAND, 4.5);
+			for hue in [GRAPE, CORAL, MINT] {
+				check("forecast value", hue.pen, hue.wash, 4.5);
+				check("forecast caption", INK_2, hue.wash, 4.5);
+			}
 
 			let surfaces = [
 				("paper", PAPER),

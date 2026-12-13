@@ -344,7 +344,11 @@ async fn more_leads_to_what_if_at_every_width() {
 			});
 			let row = Finder::aria_role(Role::Link, "What if I bought…");
 			wait_for_widget(&mut tester, &row).await;
+			let project = Finder::aria_role(Role::Link, "Project forecast");
+			resize(&mut tester, 390.0, 1100.0);
+			tester.find(&project).unwrap();
 			resize(&mut tester, 1440.0, 1100.0);
+			tester.find(&project).unwrap();
 			tester.find(&row).unwrap();
 			tester.tap(&row).unwrap();
 			assert!(matches!(

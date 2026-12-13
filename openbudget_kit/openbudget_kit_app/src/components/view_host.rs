@@ -24,6 +24,7 @@ use wasm_bindgen::closure::Closure;
 
 use crate::services::reader;
 use crate::services::session::Session;
+use crate::theme::BRAND;
 use crate::theme::INK;
 use crate::theme::INK_2;
 use crate::theme::INK_3;
@@ -232,6 +233,11 @@ fn initialized() -> Value {
 					"--color-background-primary": pick(PAPER),
 					"--color-text-primary": pick(INK),
 					"--color-text-secondary": pick(INK_2),
+					"--budget-focus": pick(crate::theme::BALLPOINT),
+					"--accent": BRAND.light.css_hex(),
+					"--accent-dark": BRAND.dark.css_hex(),
+					"--on-accent": PAPER.light.css_hex(),
+					"--on-accent-dark": PAPER.dark.css_hex(),
 					"--surface": MIST.light.css_hex(),
 					"--surface-dark": MIST.dark.css_hex(),
 					"--muted": INK_3.light.css_hex(),

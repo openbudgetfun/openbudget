@@ -2,7 +2,7 @@
 //! balance, including every scenario switch, comes from the server report.
 use crate::components::{calm, calm_forms, entry_form};
 use crate::services::{session::Session, tasks};
-use crate::theme::{CORAL, GRAPE, INK_2, MINT};
+use crate::theme::{BG_BRAND, CORAL, FIGURES, GRAPE, INK_2, MINT, TEXT_PAPER};
 use leptoskit::prelude::*;
 use leptoskit_skribble::ink::tone_class;
 use openbudget_money::{
@@ -35,6 +35,9 @@ fn note(s: impl Into<String>) -> Element {
 }
 fn row() -> Element {
 	View().class("w-full gap-3 min-[600px]:flex-row")
+}
+fn actions() -> Element {
+	View().class("w-full flex-row flex-wrap items-center gap-x-3")
 }
 fn col() -> Element {
 	View().class("min-w-0 min-[600px]:flex-1 gap-1")
@@ -172,7 +175,19 @@ impl Editor {
 
 	fn button(&self, label: &str, action: &'static str, id: Value) -> Element {
 		let this = self.clone();
-		calm::action(label).on_press(move || this.request(action, id.clone()))
+		let button = if action == "save" {
+			Pressable(label.to_owned())
+				.class("min-h-11 justify-center rounded-lg px-4")
+				.class(BG_BRAND)
+				.child(
+					Text(label.to_owned())
+						.class("text-base font-bold")
+						.class(TEXT_PAPER),
+				)
+		} else {
+			calm::action(label)
+		};
+		button.on_press(move || this.request(action, id.clone()))
 	}
 
 	fn field(&self, s: &State, label: &str, path: &str, seed: i64) -> Element {
@@ -208,7 +223,7 @@ impl Editor {
 		let mut body = View()
 			.class("w-full gap-4")
 			.child(
-				row()
+				actions()
 					.child(self.button("New project", "new", Value::Null))
 					.child(self.button("Open saved drafts", "list", Value::Null)),
 			)
@@ -219,9 +234,11 @@ impl Editor {
 					d["projectId"].clone(),
 				)
 			}))
-			.children(
-				(!s.message.is_empty()).then(|| Text(s.message.clone()).class("font-semibold")),
-			)
+			.children((!s.message.is_empty()).then(|| {
+				Text(s.message.clone())
+					.class("text-sm font-semibold")
+					.class(tone_class("text", INK_2))
+			}))
 			.children(s.pending.then(|| note("Working…")));
 		if p.is_null() {
 			return body.child(note(
@@ -237,10 +254,10 @@ impl Editor {
 					.child(self.field(&s, "Buffer", "/bufferMinor", 5)),
 			)
 			.child(note(
-				"Refresh replaces only the date and opening cash from on-budget cash, checking and savings. Add future payments yourself.",
+				"Refresh uses today’s date and on-budget cash, checking and savings. Enter future payments separately.",
 			))
 			.child(
-				row()
+				actions()
 					.child(self.button("Refresh from budget", "refresh", Value::Null))
 					.child(self.button("Compare", "simulate", Value::Null))
 					.child(self.button("Save draft", "save", Value::Null)),
@@ -387,17 +404,22 @@ impl Editor {
 				.on_press(move || signal.update(|s| s.path = key.into()))
 		});
 		let metric = |caption: &str, v: &Value, hue: crate::theme::Hue| {
-			col().child(note(caption)).child(
-				Text(money(v))
-					.class("text-2xl font-bold")
-					.class(tone_class("text", hue.pen)),
-			)
+			col()
+				.class("gap-1 rounded-lg px-3 py-3")
+				.class(tone_class("bg", hue.wash))
+				.child(note(caption))
+				.child(
+					Text(money(v))
+						.class("text-2xl")
+						.class(FIGURES)
+						.class(tone_class("text", hue.pen)),
+				)
 		};
 		let mut result = View()
 			.class("w-full gap-3")
 			.child(calm_forms::radio_group(
 				"Compare cash paths",
-				"gap-2 min-[600px]:flex-row",
+				"flex-row flex-wrap gap-2",
 				options,
 			))
 			.child(
@@ -407,14 +429,27 @@ impl Editor {
 						&p["lowMinor"],
 						GRAPE,
 					))
-					.child(metric("Buffer shortfall", &p["gapMinor"], CORAL))
-					.child(metric("Closing cash", &p["endMinor"], MINT)),
+					.child(metric(
+						"Buffer shortfall",
+						&p["gapMinor"],
+						if p["gapMinor"] == 0 { MINT } else { CORAL },
+					))
+					.child(metric(
+						"Closing cash",
+						&p["endMinor"],
+						if p["endMinor"].as_i64().is_some_and(|n| n < 0) {
+							CORAL
+						} else {
+							MINT
+						},
+					)),
 			);
 		if let Some(date) = p["firstBreach"].as_str() {
 			result = result.child(
 				Text(format!(
-					"Bring in {} more or cut costs by that much before the first gap on {date}.",
-					money(&p["gapMinor"])
+					"Bring in {} more or cut costs by that much before {}.",
+					money(&p["gapMinor"]),
+					calm_forms::display_date(date)
 				))
 				.class("text-base font-semibold"),
 			);
@@ -443,21 +478,42 @@ impl Editor {
 				.join("     ·     ");
 			result = result.child(note(format!("Month ends   {summary}")));
 		}
-		let line = |date: &str, label: &str, due: &str, balance: &str| {
+		let buffer = parse_money_input(
+			text(&s.plan["bufferMinor"]),
+			currency_decimals_for_code(currency),
+			false,
+		)
+		.unwrap_or_default();
+		let line = |date: &str, label: &str, due: &str, balance: &str, low: bool| {
+			let cash = Text(balance).class("text-sm w-24 text-end").class(FIGURES);
 			View()
-				.class("w-full flex-row gap-2")
-				.child(Text(date).class("text-sm w-20"))
-				.child(Text(label).class("text-sm flex-1"))
-				.child(Text(due).class("text-sm w-20"))
-				.child(Text(balance).class("text-sm font-semibold w-20"))
+				.class("relative w-full flex-row items-center gap-2 pb-2")
+				.child(calm::row_rule(calm::Rule::Light))
+				.child(
+					View()
+						.class("min-w-0 flex-1 gap-1 min-[600px]:flex-row")
+						.child(
+							Text(date)
+								.class("text-sm min-[600px]:w-28")
+								.class(tone_class("text", INK_2)),
+						)
+						.child(Text(label).class("text-sm min-w-0 min-[600px]:flex-1")),
+				)
+				.child(Text(due).class("text-sm w-20 text-end tabular-nums"))
+				.child(if low {
+					cash.class(tone_class("text", CORAL.pen))
+				} else {
+					cash
+				})
 		};
-		result = result.child(line("Date", "Milestone", "In / out", "Cash left"));
+		result = result.child(line("Date", "Milestone", "In / out", "Cash left", false));
 		for f in items(&p["rows"]) {
 			result = result.child(line(
-				text(&f["date"]),
+				&calm_forms::display_date(text(&f["date"])),
 				&format!("{} · {}", text(&f["phase"]), text(&f["label"])),
 				&money(&f["deltaMinor"]),
 				&money(&f["cashMinor"]),
+				f["cashMinor"].as_i64().is_some_and(|cash| cash < buffer),
 			));
 		}
 		result

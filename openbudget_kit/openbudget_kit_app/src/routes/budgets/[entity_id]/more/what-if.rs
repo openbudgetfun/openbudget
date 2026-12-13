@@ -523,7 +523,7 @@ pub fn Page(route: &WhatIf, navigation: &Navigation) -> Element {
 		};
 		(
 			tab,
-			planning::labelled_choices("What are you planning?", options),
+			planning::labelled_wrap_radios("What are you planning?", options),
 			form_view,
 			form.problem.clone().map(entry_form::error_text),
 		)
@@ -535,7 +535,7 @@ pub fn Page(route: &WhatIf, navigation: &Navigation) -> Element {
 			Some(planning::back_to_more(navigation, &route.entity_id)),
 			"Project forecast",
 			None,
-			"Check the cash you’ll have on each payment date. Monthly totals can hide a gap before payday.",
+			"Check your cash on each payment date, including the days before payday.",
 			vec![tabs, form_view],
 		);
 	}
