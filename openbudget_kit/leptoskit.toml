@@ -177,10 +177,3 @@ route = "/"
 [targets.extension]
 frontend = "product"
 platform = "extension"
-
-[db]
-crate = "openbudget-db"
-dialect = "postgres"
-features = ["postgres"]
-migrations = "migrations"
-url_env = "DATABASE_URL"

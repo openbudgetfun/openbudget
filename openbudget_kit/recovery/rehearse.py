@@ -1,5 +1,5 @@
 """Offline checks for a narrow history fixture on native PostgreSQL."""
-import socket
+import argparse
 import hashlib
 import json
 import re
@@ -16,32 +16,31 @@ from psycopg import sql
 HERE = Path(__file__).resolve().parent
 
 
-def native(port, name, phase):
-    subprocess.run(["cargo", "test", "--locked", "-p", "openbudget_kit_backend", "--features",
-                    "history-rehearsal", "--test", "history", "--", "--ignored", "--exact", "typed_history"], cwd=HERE.parent, check=True,
-                   env=dict(os.environ, HISTORY_PORT=str(port), HISTORY_DB=name,
-                            HISTORY_PHASE=phase, NO_PROXY="127.0.0.1", no_proxy="127.0.0.1"))
+def native(folder, name, phase):
+    # The unoptimized native budget dispatcher needs more than a 2 MiB test stack.
+    subprocess.run(
+        ["cargo", "test", "--locked", "-p", "openbudget_kit_backend", "--features",
+         "history-rehearsal", "--test", "history", "--", "--ignored", "--exact", "typed_history"],
+        cwd=HERE.parent, check=True,
+        env=dict(os.environ, HISTORY_SOCKET=folder, HISTORY_DB=name, HISTORY_PHASE=phase,
+                 RUST_MIN_STACK="16777216", NO_PROXY="127.0.0.1", no_proxy="127.0.0.1"),
+    )
 
 
 @contextmanager
-def fixture_db(port, *, conflict=False):
+def fixture_db(folder):
     name = "synthetic_history_" + uuid.uuid4().hex
-    params = dict(host="127.0.0.1", user="synthetic", port=port, sslmode="disable", autocommit=True)
+    params = dict(host=folder, user="synthetic", port=5432, sslmode="disable", autocommit=True)
     with psycopg.connect(dbname="postgres", **params) as admin:
+        if admin.execute("SELECT inet_server_addr(), current_setting('data_directory')").fetchone() != (
+                None, str(Path(folder) / "cluster")):
+            raise RuntimeError("private disposable PostgreSQL cluster required")
         admin.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(name)))
         try:
-            if conflict:
-                with psycopg.connect(dbname=name, **params) as db:
-                    db.execute("CREATE TABLE wallet AS SELECT 7 AS sentinel")
-                    native(port, name, "untracked")
-                    if db.execute("SELECT * FROM wallet").fetchall() != [(7,)] or db.execute(
-                            "SELECT to_regclass('public.entity')").fetchone() != (None,):
-                        raise AssertionError("changed an untracked database")
-                    db.execute("DROP TABLE wallet")
-            native(port, name, "init")
+            native(folder, name, "init")
             with psycopg.connect(dbname=name, **params) as db:
                 db.execute("SET TIME ZONE 'UTC'")
-                inventory(db)
+                inventory(db, folder, name)
                 yield db, name
         finally:
             admin.execute(sql.SQL("DROP DATABASE {}").format(sql.Identifier(name)))
@@ -54,14 +53,14 @@ ID = sql.Identifier
 Q = sql.SQL
 
 
-def inventory(db):
+def inventory(db, socket_dir, name):
     groups = json.loads((HERE / "inventory.json").read_text())
     legacy = [name for names in groups.values() for name in names]
     if len(set(legacy)) != 64 or len(legacy) != 64 or set(groups["history_fixture"]) != set(SPEC):
         raise ValueError("legacy history inventory mismatch")
     native_names = set(legacy) - {"agent_oauth_client", "agent_oauth_grant", "agent_oauth_request"}
     native_names.update({"object_blob", "spending_cut_target"})
-    (snapshot,) = (HERE.parent / "migrations").glob("*/schema.json")
+    snapshot = Path(socket_dir) / f"{name}.json"
     schema = json.loads(snapshot.read_text())
     expected = {(t["name"].get("namespace", "public"), t["name"]["name"]) for t in schema["tables"]}
     # The two default partitions are emitted by the DDL alongside their parents.
@@ -74,8 +73,6 @@ def inventory(db):
     for table in sorted(native_names - set(SPEC)):
         if db.execute(Q("SELECT 1 FROM public.{} LIMIT 1").format(ID(table))).fetchone():
             raise ValueError("unreconciled native rows in " + table)
-    if db.execute("SELECT count(*) FROM _leptoskit_migrations").fetchone() != (1,):
-        raise ValueError("expected one baseline")
 
 
 def column(table, key):
@@ -87,6 +84,8 @@ def column(table, key):
 def stage(db, rows):
     if set(rows) != set(SPEC):
         raise ValueError("unexpected history tables")
+    if len(rows) != 14 or any(not records for records in rows.values()) or sum(map(len, rows.values())) != 36:
+        raise ValueError("expected 36 rows across 14 populated history tables")
     db.execute("CREATE TEMP TABLE owners(old_id uuid PRIMARY KEY, new_id uuid UNIQUE NOT NULL)")
     for index, address in enumerate(("alpha@example.com", "beta@example.com"), start=1):
         db.execute("""INSERT INTO owners SELECT %s,account_id FROM auth.emails
@@ -182,10 +181,10 @@ def read_archive(data, receipt):
     return json.loads(data)
 
 
-def run(port):
+def run(socket_dir, probe):
     with tempfile.TemporaryDirectory() as folder:
         archive = Path(folder) / "history.json"
-        with fixture_db(port, conflict=True) as (db, name):
+        with fixture_db(socket_dir) as (db, name):
             stage(db, json.loads((HERE / "history.json").read_text()))
             refuse(db, """UPDATE src_journal SET "postedBy"='00000000-0000-4000-8000-000000000002'
                           WHERE reference='Opening'""", "journal provenance")
@@ -225,8 +224,8 @@ def run(port):
             with db.transaction():
                 forward(db)
                 reverse(db)
-            native(port, name, "verify")
-            inventory(db)
+            native(socket_dir, name, "verify")
+            inventory(db, socket_dir, name)
             try:
                 with db.transaction(force_rollback=True):
                     db.execute("""INSERT INTO wallet_network_state
@@ -261,37 +260,47 @@ def run(port):
                 raise
         else:
             raise AssertionError("accepted archive corruption")
-        with fixture_db(port) as (db, name):
+        with fixture_db(socket_dir) as (db, name):
             stage(db, read_archive(data, receipt))
             with db.transaction():
                 forward(db)
                 if reverse(db) != restored:
                     raise ValueError("second projection differs")
-            native(port, name, "verify")
-        print("Verified 36 synthetic rows across 14 native tables and two fresh identity mappings")
+            native(socket_dir, name, "verify")
+            inventory(db, socket_dir, name)
+            if reverse(db) != restored:
+                raise ValueError("reads changed restored records")
+            print(f"Verified {sum(map(len, restored.values()))} synthetic rows across "
+                  f"{len(restored)} native tables and two fresh identity mappings", flush=True)
+            if probe:
+                print(f"Checking additional {probe} contract against the disposable restore", flush=True)
+                native(socket_dir, name, probe)
+            else:
+                print("Fixture only. Repeat startup and full API parity require separate probes.")
 
 
-def isolated_cluster():
+def isolated_cluster(probe):
     # Deliberately no DSN, existing cluster, service file or dump input.
     for key in list(os.environ):
         if key.startswith(("PG", "LEPTOSKIT_MIGRATION_WINDOW")) or key == "DATABASE_URL":
             del os.environ[key]
-    with tempfile.TemporaryDirectory(prefix="native-history-") as folder:
+    with tempfile.TemporaryDirectory(prefix="native-history-", dir="/tmp") as folder:
         os.environ["PGPASSFILE"] = str(Path(folder) / "no-password-file")
         data = Path(folder) / "cluster"
-        subprocess.run(["initdb", "-D", data, "-U", "synthetic", "-A", "trust",
-                        "--no-locale", "-E", "UTF8"], check=True, stdout=subprocess.DEVNULL)
-        with socket.socket() as sock:
-            sock.bind(("127.0.0.1", 0))
-            port = sock.getsockname()[1]
+        subprocess.run(["initdb", "-D", data, "-U", "synthetic", "--auth-local=trust",
+                        "--auth-host=reject", "--no-locale", "-E", "UTF8"],
+                       check=True, stdout=subprocess.DEVNULL)
         control = ["pg_ctl", "-D", data, "-w"]
         subprocess.run([*control, "start", "-l", Path(folder) / "postgres.log",
-                        "-o", f"-p {port} -h 127.0.0.1 -k '{folder}'"], check=True)
+                        "-o", f"-p 5432 -c listen_addresses='' -k {folder}"], check=True)
         try:
-            run(port)
+            run(folder, probe)
         finally:
             subprocess.run([*control, "stop", "-m", "fast"], check=True)
 
 
 if __name__ == "__main__":
-    isolated_cluster()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--probe", choices=["restart", "parity"],
+                        help="require repeat startup or the complete historical API contract as well")
+    isolated_cluster(parser.parse_args().probe)

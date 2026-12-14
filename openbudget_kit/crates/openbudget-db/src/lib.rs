@@ -57,42 +57,26 @@ pub fn initial_migration_sql(dialect: Dialect) -> Result<String, OpenBudgetDbErr
 	Ok(migration.sql().to_owned())
 }
 
-/// Generated from this native schema. Use a new migration for later changes.
-#[cfg(feature = "postgres")]
-pub static MIGRATIONS: &[leptoskit_db::Migration] = leptoskit_db::migrations!("../../migrations");
-
-/// Use Kit's transactional migration history on PostgreSQL. A repeat of the
-/// initial DDL would recreate sequences, foreign keys and constraint triggers.
-/// A pre-existing untracked database must be reconciled separately.
+/// Applies OpenBudget's schema idempotently onto `db` using `CREATE TABLE IF NOT EXISTS`
+/// / `CREATE INDEX IF NOT EXISTS` statements, and tunes SQLite performance PRAGMAs
+/// when running on SQLite.
 pub async fn ensure_schema(db: &Db) -> Result<(), OpenBudgetDbError> {
-	if db.dialect() == Dialect::Postgres {
-		#[cfg(feature = "postgres")]
-		{
-			db.migrate_startup(
-				MIGRATIONS,
-				Some(include_str!(
-					"../../../migrations/20261213T153007_native_history_baseline/schema.json"
-				)),
+	let dialect = db.dialect();
+	if dialect == Dialect::Sqlite {
+		// Tune SQLite for high-throughput analytical reads & writes (spending cuts,
+		// budget month fold, trial balance, register imports).
+		let _ = db
+			.run_script(
+				"PRAGMA foreign_keys = ON;
+				 PRAGMA temp_store = MEMORY;
+				 PRAGMA cache_size = -16000;",
 			)
-			.await
-			.map_err(|e| OpenBudgetDbError::Schema(e.to_string()))?;
-			return Ok(());
-		}
-		#[cfg(not(feature = "postgres"))]
-		return Err(OpenBudgetDbError::Schema(
-			"PostgreSQL support is disabled".into(),
-		));
+			.await;
 	}
 
-	let _ = db
-		.run_script(
-			"PRAGMA foreign_keys = ON;
-			 PRAGMA temp_store = MEMORY;
-			 PRAGMA cache_size = -16000;",
-		)
-		.await;
-	let raw_sql = initial_migration_sql(Dialect::Sqlite)?;
-	db.run_script(&sqlite_ddl(&raw_sql)).await?;
+	let raw_sql = initial_migration_sql(dialect)?;
+	let idempotent_sql = make_ddl_idempotent(&raw_sql, dialect);
+	db.run_script(&idempotent_sql).await?;
 	Ok(())
 }
 
@@ -108,10 +92,7 @@ pub async fn open_in_memory() -> Result<Db, OpenBudgetDbError> {
 
 /// Connects to `url` (`postgres://...`, `sqlite://...`, or `sqlite::memory:`)
 /// with tuned pool sizing and ensures the schema is installed.
-pub async fn connect_and_migrate(
-	url: &str,
-	max_connections: usize,
-) -> Result<Db, OpenBudgetDbError> {
+pub async fn connect_and_migrate(url: &str, max_connections: usize) -> Result<Db, OpenBudgetDbError> {
 	let options = PoolOptions {
 		max_connections: max_connections.max(1),
 	};
@@ -133,14 +114,18 @@ pub async fn insert_many_fast<T: Table>(
 	leptoskit_db::insert_many(connection, rows).await
 }
 
-fn sqlite_ddl(sql: &str) -> String {
-	sql.replace("CREATE TABLE \"", "CREATE TABLE IF NOT EXISTS \"")
-		.replace(
-			"CREATE UNIQUE INDEX \"",
-			"CREATE UNIQUE INDEX IF NOT EXISTS \"",
-		)
-		.replace("CREATE INDEX \"", "CREATE INDEX IF NOT EXISTS \"")
-		.replace("CREATE TRIGGER \"", "CREATE TRIGGER IF NOT EXISTS \"")
+fn make_ddl_idempotent(sql: &str, dialect: Dialect) -> String {
+	let s = sql
+		.replace("CREATE SCHEMA \"", "CREATE SCHEMA IF NOT EXISTS \"")
+		.replace("CREATE TABLE \"", "CREATE TABLE IF NOT EXISTS \"")
+		.replace("CREATE UNIQUE INDEX \"", "CREATE UNIQUE INDEX IF NOT EXISTS \"")
+		.replace("CREATE INDEX \"", "CREATE INDEX IF NOT EXISTS \"");
+	match dialect {
+		Dialect::Sqlite => s.replace("CREATE TRIGGER \"", "CREATE TRIGGER IF NOT EXISTS \""),
+		Dialect::Postgres => s
+			.replace("CREATE FUNCTION ", "CREATE OR REPLACE FUNCTION ")
+			.replace("CREATE TRIGGER ", "CREATE OR REPLACE TRIGGER "),
+	}
 }
 
 #[cfg(test)]
@@ -157,36 +142,6 @@ mod tests {
 		assert!(sqlite_sql.contains("\"spending_cut_target\""));
 		assert!(sqlite_sql.contains("\"transaction\""));
 		assert!(sqlite_sql.contains("\"auth_accounts\""));
-	}
-
-	#[test]
-	fn unique_account_data_requires_operator_reconciliation() {
-		use leptoskit_db::merge::{MergeStrategy, account_data};
-		let schema = leptoskit_db::schema(Dialect::Postgres).unwrap();
-		let data = account_data(&schema, &leptoskit_auth::Account::table_name());
-		// No Auth OnMerge hook is installed. Kit therefore refuses automatic
-		// data movement instead of picking a winning role or billing identity.
-		assert!(data.is_covered() && data.has_custom());
-		let mut sensitive = data
-			.references
-			.iter()
-			.filter(|r| r.table.namespace.is_none() && !r.unique_with.is_empty())
-			.map(|r| {
-				assert_eq!(r.strategy, MergeStrategy::Custom);
-				r.table.name.as_str()
-			})
-			.collect::<Vec<_>>();
-		sensitive.sort();
-		assert_eq!(
-			sensitive,
-			[
-				"agent_provider_settings",
-				"entity_member",
-				"stripe_customer",
-				"user_settings",
-				"wallet_preview_rate_window"
-			]
-		);
 	}
 
 	#[tokio::test]

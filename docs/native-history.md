@@ -1,53 +1,55 @@
 # Native PostgreSQL history rehearsal
 
-Use an isolated development machine or an ephemeral CI runner. This exercise has no dump, credential or database URL input. It creates a disposable loopback PostgreSQL cluster with local trust, starts the native API on an ephemeral loopback port, runs the compiled client and destroys the cluster. Do not run on a shared host or substitute real data.
+Run this synthetic test on an isolated development machine or ephemeral CI runner. It takes no database URL, dump or credential input. It creates a disposable PostgreSQL cluster on a private Unix socket, runs the native API on an ephemeral loopback port and destroys the cluster. Use only the included fixture. The test adds no application startup code, schema migrations or endpoints.
 
 ## Run locally
 
-Use the pinned Rust toolchain, Kit CLI 0.5.0, Python 3.11+ and PostgreSQL server binaries on PATH. Run as a non-root user from the checkout.
+Use the pinned Rust toolchain, Python 3.11+ and PostgreSQL server tools including `initdb` and `pg_ctl` on PATH. Run as a non-root user with a private temporary directory. The local rehearsal was checked on PostgreSQL 19.
 
 ```sh
 cd openbudget_kit
-python3 -m venv /tmp/ob-history-venv
-/tmp/ob-history-venv/bin/pip install 'psycopg[binary]==3.3.10'
+venv="$(mktemp -d)/venv"
+python3 -m venv "$venv"
+"$venv/bin/pip" install 'psycopg[binary]==3.3.10'
 export PATH="$(pg_config --bindir):$PATH"
-lk db check
-cargo test --locked -p openbudget-db -p openbudget_kit_backend --lib
+cargo test --locked -p openbudget-db -p openbudget-core -p openbudget_kit_backend --lib
 cargo test --locked -p openbudget-api
-/tmp/ob-history-venv/bin/python recovery/rehearse.py
+"$venv/bin/python" recovery/rehearse.py
 ```
 
-The final line of the exercise before shutdown should report 36 synthetic rows and two fresh identity mappings. Dependencies can be provisioned beforehand. Set CARGO_NET_OFFLINE=true with a populated Cargo cache.
+The runner reports 36 synthetic rows across 14 native tables and two fresh identity mappings. Set `CARGO_NET_OFFLINE=true` with a populated Cargo cache. The CI rehearsal runs this default fixture. It initializes each fresh database once and uses a direct connection for subsequent API reads.
 
-## Scope and provenance
+## What the default fixture checks
 
-The source names and 180 selected columns come from the project schema at 707c4b5, migration 20261213102931669-project-drafts. The target is the typed schema at 2563726. It includes the project drafts from #471. The earlier #475 document-store adapter and its coverage numbers do not apply here.
+The source names and 180 selected columns come from 707c4b5, migration 20261213102931669-project-drafts. The native reference is 2563726 from #478. The [inventory](../openbudget_kit/recovery/inventory.json) partitions 64 former application tables. The typed schema has 63 application tables. Three former agent OAuth tables lack a same-name destination. Native object_blob and spending_cut_target are new. The test compares the Kit schema generated during initialization with the database catalog, including Kit pack tables. It rejects unexpected fixture tables, extra fields, target column drift and unreconciled application rows. Matching table names alone provide no evidence of compatibility.
 
-[Inventory](../openbudget_kit/recovery/inventory.json) partitions 64 former application tables. PostgreSQL has 63 native application tables. Three prior agent OAuth tables have no same-name destination. Native object_blob and spending_cut_target are new. The exercise compares every application table name with the current Kit snapshot and actual catalog, including separate Kit pack checks. It rejects unexpected fixture tables, columns and unreconciled target rows. A matching name does not establish compatibility.
-
-| Exercised source rows | Native checks |
+| Source rows | Conversion and inverse checks |
 | --- | --- |
-| Three entities, one account and one valuation | Kit identity remap and account ownership. The typed client reads USD 14.35 with zero cleared and uncleared activity. |
-| One wallet and four holdings | Only the inert fixture address is accepted. Decimal strings preserve a 22-digit quantity. The half-cent mark rounds to 1,235 cents. Staked units add 200 cents. Hidden and unpriced holdings remain distinct. |
-| Three wallet transactions | Microsecond UTC ordering, undated activity, tags, memo and loss estimates survive. Provider raw text stays in the synthetic source receipt and is excluded from the native database and responses. |
-| One conversation and three usage records | Private per-user reads give 901 and 204 micro-USD. Costs are page totals only. Recent rows are blocked because the native meter counts the last 30 days by creation time. |
-| Four chart accounts, three journals and six lines | Preserve the legacy account type as native kind. A GBP 123.45 opening and its later reversal contribute to the correct dates. A manual 0.005 GBP per JPY records JPY 150 as 75 pence. Archived accounts remain in the trial balance. |
-| One period lock and one journal audit event | Rebind poster, setter and actor via the same two Kit identities. Check book and subject ownership. Retain the payload text including whitespace. |
-| Four daily FX observations | Preserve decimal text, currency, provider and timestamps independently of the manual rate. No quote lookup or repricing occurs. |
+| Three entities, one account and one valuation | Map two owners to fresh Kit identities and reconcile a USD 14.35 wallet valuation. |
+| One wallet and four holdings | Require the inert fixture address. Preserve a 22-digit quantity, a half-cent mark rounded to 1,235 cents, 200 staked cents and hidden and unpriced positions. |
+| Three wallet transactions | Retain UTC timestamps, undated activity, tags, memo and loss estimates. Exclude provider raw text from the native database and rejoin it from the synthetic source during inverse comparison. |
+| One conversation and three usage records | Check ownership, costs and closed allowance periods in SQL. Reject recent usage inside the native 30-day meter window. |
+| Four chart accounts, three journals and six lines | Map source type to native kind. Check balanced GBP 123.45 opening and linked reversal, contiguous positions, same-book ownership and JPY 150 at a manual rate of 0.005 GBP per JPY for 75 pence. |
+| One period lock and one journal audit event | Rebind poster, setter and actor. Check subject ownership and preserve audit text including whitespace. |
+| Four FX observations | Preserve decimal rates and provenance independently of the manual posting. No provider lookup occurs. |
 
-The runner checks both binary and JSON API requests with two synthetic identities, anonymous rejection and cross-book denial. It injects conflicting ownership, stale and active provider state, invalid marks and integer overflow. Conversion and the inverse comparison share a transaction. Each row is compared by ID including nullable fields. Timestamps use UTC, structured JSON is compared by value and raw response text is rejoined from the source. A substituted memo and a changed archive must both fail. After the first database is dropped, the runner imports the temporary checksum-verified projection into a second database with newly enrolled identities and repeats the reads. This covers the fixture only. The digest in memory is a test assertion, with no independent signature, durable archive or offsite copy.
+The runner exercises binary and JSON clients against the real native router. It signs in two fabricated users, checks typed accounts and journal lines, and inspects valuation and holding fields through generic client calls. It expects 403 on cross-tenant account, holding and journal access and 401 on anonymous holding access. These reads cover a subset of the SQL fixture.
 
-### Ledger boundaries
+The test injects conflicting owners, invalid FX and holdings, integer overflow, reservations, entitlements and sync state. It checks rollback after rejected loads. The successful load and inverse comparison share a transaction. Each row is compared by ID with nullable fields, UTC timestamps and structured JSON by value. A changed memo and altered archive must fail. After the first database is dropped, the runner loads the checksum-verified projection into a second fresh database and repeats the comparison and API reads. The temporary archive and in-memory digest provide no durable backup, independent signature or post-write replay.
 
-The ledger fixture accepts only owner-posted manual GBP history, GBP identity lines, manually valued JPY lines and exact linked reversals. It requires contiguous positions, same-book accounts, balanced base amounts, original quote provenance and one reversal per reversed entry. Changes to the audit subject, lock owner, line amount, posting identity, exchange rate or mirrored line abort the load. Roles shared with other users, unknown system accounts, bank links and other audit actions require separate mappings.
+## Additional release checks
 
-The native client reads the chart with and without archived accounts, pages by date and ID, reads the period lock and checks both sides of the reversal date. Through January 31 the two sides each total 12,345 pence. Through February 1 they each total 24,690 pence and both account nets are zero. This is historical read parity. New foreign postings, live reversal mutations and lock enforcement under concurrent writes need a separate write-path rehearsal. Keep the candidate read-only.
+Run both commands separately from the same shell. Each repeats the fixture, then checks one additional contract on the disposable restore. Both exit unsuccessfully on 2563726. Resolve these failures and require the checks before considering a transition.
 
-## Database startup
+```sh
+"$venv/bin/python" recovery/rehearse.py --probe restart
+"$venv/bin/python" recovery/rehearse.py --probe parity
+```
 
-PostgreSQL uses the Kit registry and embedded migration snapshot. The initial SQL matches the native DDL. Repeating unconditional schema creation previously collided with the change sequence on restart. The fixture checks a conflicting untracked wallet table retains its sentinel, then verifies restart with populated data and exactly one registered baseline. Never mark an existing database as migrated just because the table names look similar. The baseline has an irreversible marker. For later changes, generate a new migration and update the embedded checkpoint and inventory test. Keep SQLite development bootstrapping separate.
+- Repeat startup calls the application's `connect_and_migrate` again. PostgreSQL reports SQLSTATE 42P07 because `change_seq` already exists. Review migration tracking, populated database adoption, conflicting schemas and restart safety separately. Never mark an untracked schema as migrated based on names alone.
+- The full historical API probe stops at `ledger_accounts` with `InvalidPayload`. The server exposes `kind` where the typed client expects `type`. Later assertions for archived accounts, period locks, trial balances, pagination, wallet history and usage remain unverified on this baseline. Recheck each after correcting the wire contract.
 
-Account merge collisions on membership, provider settings, billing identity, user settings and preview limits require custom handling. There is no automatic merge hook. Keep merges disabled pending an explicit policy for every collision, including duplicate roles and independent billing histories.
+The [earlier inventory](https://github.com/openbudgetfun/openbudget/blob/a62908318d4875e9f761d4f053862e993c8d2657/openbudget_kit/recovery/inventory.sql) and [replay cases](https://github.com/openbudgetfun/openbudget/blob/a62908318d4875e9f761d4f053862e993c8d2657/openbudget_kit/recovery/rehearse.py#L426-L496) from #475 are design references for a different document model. Rebuild those cases against typed tables before counting any additional coverage.
 
 ## Stop conditions and recovery
 

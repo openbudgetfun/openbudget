@@ -37,6 +37,7 @@ use openbudget_db::TaxProfile;
 use openbudget_db::Transaction;
 use openbudget_db::TransactionLine;
 use openbudget_db::Wallet;
+use openbudget_db::WalletHolding;
 use openbudget_db::WalletNetworkState;
 use serde_json::Value;
 use serde_json::json;
@@ -533,18 +534,16 @@ pub async fn dispatch(
 			let eid = parse_id::<Entity>(v.get("entityId").and_then(Value::as_str).unwrap_or(""), "entityId")?;
 			let _ = state.require_entity(user_id, eid, RoleLevel::Viewer).await?;
 			let rows = Wallet::query().filter(|w| w.entity_id.eq(eid)).all(db).await?;
-			let out: Vec<Value> = rows.iter().map(super::history::header).collect();
+			let out: Vec<Value> = rows
+				.into_iter()
+				.map(|w| json!({"id": w.id.to_string(), "entityId": w.entity_id.to_string(), "accountId": w.account_id.to_string(), "network": w.network, "address": w.address, "label": w.label, "syncStatus": w.sync_status}))
+				.collect();
 			Ok(Some(encode_response(fmt, &out)))
 		}
 		("wallet", "connect" | "create") => {
 			let eid = parse_id::<Entity>(v.get("entityId").and_then(Value::as_str).unwrap_or(""), "entityId")?;
 			let aid = parse_id::<Account>(v.get("accountId").and_then(Value::as_str).unwrap_or(""), "accountId")?;
 			let _ = state.require_entity(user_id, eid, RoleLevel::Editor).await?;
-			// Both IDs are caller-provided. They must identify the same book.
-			Account::query()
-				.filter(|a| a.id.eq(aid) & a.entity_id.eq(eid))
-				.one(db)
-				.await?;
 			let w = NewWallet {
 				entity_id: eid,
 				account_id: aid,
@@ -576,13 +575,16 @@ pub async fn dispatch(
 			w.save(db).await?;
 			Ok(Some(encode_response(fmt, &json!({"walletId": wid.to_string(), "insertedTransactions": 0}))))
 		}
-		("wallet", "getForAccount") => {
-			let row = super::history::for_account(state, user_id, &v).await?;
-			Ok(Some(encode_response(fmt, &row)))
-		}
-		("wallet", "listHoldings" | "listTransactions") => {
-			let rows = super::history::wallet_rows(state, user_id, method, &v).await?;
-			Ok(Some(encode_response(fmt, &rows)))
+		("wallet", "listHoldings") => {
+			let wid = parse_id::<Wallet>(v.get("walletId").and_then(Value::as_str).unwrap_or(""), "walletId")?;
+			let w = Wallet::query().filter(|x| x.id.eq(wid)).one(db).await?;
+			let _ = state.require_entity(user_id, w.entity_id, RoleLevel::Viewer).await?;
+			let holdings = WalletHolding::query().filter(|h| h.wallet_id.eq(wid)).all(db).await?;
+			let out: Vec<Value> = holdings
+				.into_iter()
+				.map(|h| json!({"id": h.id.to_string(), "walletId": wid.to_string(), "network": h.network, "assetId": h.asset_id, "symbol": h.symbol, "name": h.name, "decimals": h.decimals, "quantityRaw": h.quantity_raw, "valueMinor": h.value_minor}))
+				.collect();
+			Ok(Some(encode_response(fmt, &out)))
 		}
 		("wallet", "listNetworkStates") => {
 			let wid = parse_id::<Wallet>(v.get("walletId").and_then(Value::as_str).unwrap_or(""), "walletId")?;

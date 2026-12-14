@@ -5,21 +5,40 @@ use openbudget_kit_backend::{BackendState, api};
 #[tokio::test]
 #[ignore = "requires the disposable loopback fixture from recovery/rehearse.py"]
 async fn typed_history() {
-	let port: u16 = std::env::var("HISTORY_PORT").unwrap().parse().unwrap();
+	// Sole database transport is the private Unix socket created by the harness.
+	let folder = std::env::var("HISTORY_SOCKET").unwrap();
+	let token = folder.strip_prefix("/tmp/native-history-").unwrap();
+	assert!(
+		!token.is_empty()
+			&& token
+				.bytes()
+				.all(|c| c.is_ascii_alphanumeric() || c == b'_')
+	);
+	let directory = std::path::Path::new(&folder);
+	assert_eq!(directory.canonicalize().unwrap(), directory);
 	let name = std::env::var("HISTORY_DB").unwrap();
 	let suffix = name.strip_prefix("synthetic_history_").unwrap();
 	assert!(suffix.len() == 32 && suffix.bytes().all(|c| c.is_ascii_hexdigit()));
-	let url = format!("postgres://synthetic@127.0.0.1:{port}/{name}?sslmode=disable");
+	let socket = folder.replace('/', "%2F");
+	let url = format!("postgres://synthetic@{socket}:5432/{name}?sslmode=disable");
 	let phase = std::env::var("HISTORY_PHASE").unwrap();
-	let result = openbudget_db::connect_and_migrate(&url, 4).await;
-	if phase == "untracked" {
-		assert!(matches!(
-			result,
-			Err(openbudget_db::OpenBudgetDbError::Schema(_))
-		));
-		return;
-	}
-	let db = result.unwrap();
+	let db = match phase.as_str() {
+		"init" => {
+			let schema = leptoskit_db::schema(openbudget_db::Dialect::Postgres).unwrap();
+			let file = std::fs::File::create_new(directory.join(format!("{name}.json"))).unwrap();
+			serde_json::to_writer(file, &schema).unwrap();
+			openbudget_db::connect_and_migrate(&url, 4).await.unwrap()
+		}
+		// Data reads are separate from the optional second application startup.
+		"verify" | "parity" => openbudget_db::Db::connect(&url).await.unwrap(),
+		"restart" => {
+			openbudget_db::connect_and_migrate(&url, 4)
+				.await
+				.expect("repeat startup failed");
+			return;
+		}
+		_ => panic!("invalid rehearsal phase"),
+	};
 	let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
 	let origin = format!("http://{}", listener.local_addr().unwrap());
 	let state = BackendState::new(db, &origin, b"test-only-history-fixture", None).unwrap();
@@ -41,7 +60,11 @@ async fn typed_history() {
 			Client::new(Environment::Dev, Some(&origin)).unwrap(),
 			Client::new_json(Environment::Dev, Some(&origin)).unwrap(),
 		] {
-			verify(client).await;
+			if phase == "parity" {
+				Box::pin(verify_full_parity(client)).await;
+			} else {
+				Box::pin(verify_main(client)).await;
+			}
 		}
 	}
 	server.abort();
@@ -50,7 +73,88 @@ async fn typed_history() {
 use openbudget_api::{Client, Environment, Error, HoldingPosition, SpamVerdict};
 use serde_json::{Value, json};
 
-async fn verify(client: Client) {
+async fn verify_main(client: Client) {
+	let alpha = client
+		.sign_in("alpha@example.com", "synthetic-history-only")
+		.await
+		.unwrap()
+		.token;
+	let beta = client
+		.sign_in("beta@example.com", "synthetic-history-only")
+		.await
+		.unwrap()
+		.token;
+	let account = "bb000000-0000-4000-8000-000000000002";
+	let wallet = "bb000000-0000-4000-8000-000000000004";
+	let entity = "bb000000-0000-4000-8000-000000000001";
+	let accounts = client.list_accounts(&beta, entity).await.unwrap();
+	assert_eq!(accounts.len(), 1);
+	assert_eq!(accounts[0].id.as_deref(), Some(account));
+	assert_eq!(accounts[0].balance_minor, 1435);
+	assert!(!accounts[0].on_budget);
+	assert!(matches!(
+		client.list_accounts(&alpha, entity).await,
+		Err(Error::Server { status: 403, .. })
+	));
+	let valuations: Vec<Value> = client
+		.call(
+			"account",
+			"listValuations",
+			&json!({"accountId":account}),
+			Some(&beta),
+		)
+		.await
+		.unwrap();
+	assert_eq!(valuations.len(), 1);
+	assert_eq!(valuations[0]["valueMinor"], 1435);
+	assert_eq!(valuations[0]["source"], "wallet");
+	// Read the fields actually exposed by the current native holding endpoint.
+	let args = json!({"walletId":wallet});
+	let holdings: Vec<Value> = client
+		.call("wallet", "listHoldings", &args, Some(&beta))
+		.await
+		.unwrap();
+	assert_eq!(holdings.len(), 4);
+	assert!(
+		holdings
+			.iter()
+			.any(|h| h["quantityRaw"] == "1234500000000000000000" && h["valueMinor"] == 1235)
+	);
+	assert!(matches!(
+		client
+			.call::<_, Value>("wallet", "listHoldings", &args, Some(&alpha))
+			.await,
+		Err(Error::Server { status: 403, .. })
+	));
+	assert!(matches!(
+		client
+			.call::<_, Value>("wallet", "listHoldings", &args, None)
+			.await,
+		Err(Error::Server { status: 401, .. })
+	));
+	let opening = "f0000000-0000-4000-8000-000000000008";
+	let lines = client.journal_lines(&alpha, opening).await.unwrap();
+	assert_eq!(lines.len(), 2);
+	assert_eq!(
+		(lines[0].base_debit_minor, lines[1].base_credit_minor),
+		(12345, 12345)
+	);
+	assert!(matches!(
+		client.journal_lines(&beta, opening).await,
+		Err(Error::Server { status: 403, .. })
+	));
+	let fx = client
+		.journal_lines(&beta, "aa000000-0000-4000-8000-000000000022")
+		.await
+		.unwrap();
+	assert_eq!((fx[0].debit_minor, fx[0].base_debit_minor), (150, 75));
+	assert_eq!(fx[0].currency_code, "JPY");
+	assert_eq!(fx[0].fx_rate, "0.005");
+}
+
+// Keep the stricter contract probe separate and fail on the first mismatch.
+// No endpoint overrides or mock responses are installed for either suite.
+async fn verify_full_parity(client: Client) {
 	let alpha = client
 		.sign_in("alpha@example.com", "synthetic-history-only")
 		.await

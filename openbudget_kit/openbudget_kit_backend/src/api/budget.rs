@@ -375,39 +375,9 @@ pub async fn dispatch(
 ) -> Result<Option<Response>, ApiError> {
 	let fmt = WireFormat::negotiate(headers);
 	let user_id = state.authenticate(headers).await?;
+	let db = &state.db;
 	let v: Value = decode_body(headers, body)?;
 
-	// Each group has its own async frame. Polling all budgeting methods
-	// in one large future can exhaust a debug worker's stack on a read.
-	match endpoint {
-		"entity" | "member" | "settings" => {
-			Box::pin(dispatch_identity(state, endpoint, method, user_id, fmt, v)).await
-		}
-		"account" => {
-			Box::pin(dispatch_accounts(state, endpoint, method, user_id, fmt, v)).await
-		}
-		"category" | "envelope" | "envelopeGoal" | "budget" | "payee" => {
-			Box::pin(dispatch_envelopes(state, endpoint, method, user_id, fmt, v)).await
-		}
-		"transaction" | "transactionRule" => {
-			Box::pin(dispatch_transactions(state, endpoint, method, user_id, fmt, v)).await
-		}
-		"recurringTransaction" | "report" | "fxRate" => {
-			Box::pin(dispatch_reports(state, endpoint, method, user_id, fmt, v)).await
-		}
-		_ => Ok(None),
-	}
-}
-
-async fn dispatch_identity(
-	state: &BackendState,
-	endpoint: &str,
-	method: &str,
-	user_id: Id<leptoskit_auth::Account>,
-	fmt: WireFormat,
-	v: Value,
-) -> Result<Option<Response>, ApiError> {
-	let db = &state.db;
 	match (endpoint, method) {
 		// ---- ENTITY ----
 		("entity", "list") => {
@@ -780,20 +750,6 @@ async fn dispatch_identity(
 				Ok(Some(encode_response(fmt, &json!({ "userId": user_id.to_string(), "reportingCurrencyCode": inserted.reporting_currency_code, "privateGuide": inserted.private_guide }))))
 			}
 		}
-		_ => Ok(None),
-	}
-}
-
-async fn dispatch_accounts(
-	state: &BackendState,
-	endpoint: &str,
-	method: &str,
-	user_id: Id<leptoskit_auth::Account>,
-	fmt: WireFormat,
-	v: Value,
-) -> Result<Option<Response>, ApiError> {
-	let db = &state.db;
-	match (endpoint, method) {
 		// ---- ACCOUNTS ----
 		("account", "list") => {
 			let eid = parse_id::<Entity>(v.get("entityId").and_then(Value::as_str).unwrap_or(""), "entityId")?;
@@ -941,35 +897,23 @@ async fn dispatch_accounts(
 			let aid = parse_id::<Account>(v.get("accountId").and_then(Value::as_str).unwrap_or(""), "accountId")?;
 			let acc = Account::query().filter(|a| a.id.eq(aid)).one(db).await?;
 			let _ = state.require_entity(user_id, acc.entity_id, RoleLevel::Viewer).await?;
-			let txs = Transaction::query()
-				.filter(|t| t.account_id.eq(aid) & t.entity_id.eq(acc.entity_id))
-				.all(db).await?;
-			let mut cleared = 0i128;
-			let mut uncleared = 0i128;
+			let txs = Transaction::query().filter(|t| t.account_id.eq(aid)).all(db).await?;
+			let mut cleared = 0i64;
+			let mut uncleared = 0i64;
 			for t in &txs {
-				match t.status.as_str() {
-					"cleared" | "reconciled" => cleared += i128::from(t.amount_minor),
-					"uncleared" => uncleared += i128::from(t.amount_minor),
-					_ => (),
+				if t.status == "uncleared" {
+					uncleared += t.amount_minor;
+				} else {
+					cleared += t.amount_minor;
 				}
 			}
-			let minor = |amount| i64::try_from(amount)
-				.map_err(|_| ApiError::validation("Account balance is out of range."));
-			let cleared = minor(cleared)?;
-			let uncleared = minor(uncleared)?;
 			Ok(Some(encode_response(
 				fmt,
 				&json!({
 					"accountId": acc.id.to_string(),
 					"clearedBalanceMinor": cleared,
 					"unclearedBalanceMinor": uncleared,
-					"workingBalanceMinor": acc.balance_minor,
-					"balanceMinor": acc.balance_minor,
-					"clearedMinor": cleared,
-					"unclearedMinor": uncleared,
-					"reportedBalanceMinor": acc.reported_balance_minor,
-					"reportedBalanceAt": acc.reported_balance_at.map(|d| d.to_rfc3339()),
-					"reconciledThroughDate": acc.reconciled_through_date.map(|d| d.to_rfc3339()),
+					"workingBalanceMinor": cleared + uncleared,
 					"currencyCode": acc.currency_code,
 				}),
 			)))
@@ -1016,20 +960,6 @@ async fn dispatch_accounts(
 			row.destroy(db).await?;
 			Ok(Some(encode_response(fmt, &json!({ "ok": true }))))
 		}
-		_ => Ok(None),
-	}
-}
-
-async fn dispatch_envelopes(
-	state: &BackendState,
-	endpoint: &str,
-	method: &str,
-	user_id: Id<leptoskit_auth::Account>,
-	fmt: WireFormat,
-	v: Value,
-) -> Result<Option<Response>, ApiError> {
-	let db = &state.db;
-	match (endpoint, method) {
 		// ---- CATEGORIES ----
 		("category", "list") => {
 			let eid = parse_id::<Entity>(v.get("entityId").and_then(Value::as_str).unwrap_or(""), "entityId")?;
@@ -1388,20 +1318,6 @@ async fn dispatch_envelopes(
 			p.destroy(db).await?;
 			Ok(Some(encode_response(fmt, &json!({ "ok": true }))))
 		}
-		_ => Ok(None),
-	}
-}
-
-async fn dispatch_transactions(
-	state: &BackendState,
-	endpoint: &str,
-	method: &str,
-	user_id: Id<leptoskit_auth::Account>,
-	fmt: WireFormat,
-	v: Value,
-) -> Result<Option<Response>, ApiError> {
-	let db = &state.db;
-	match (endpoint, method) {
 		// ---- TRANSACTIONS ----
 		("transaction", "list") => {
 			let query = v.get("query").unwrap_or(&v);
@@ -1799,20 +1715,6 @@ async fn dispatch_transactions(
 			row.destroy(db).await?;
 			Ok(Some(encode_response(fmt, &json!({ "ok": true }))))
 		}
-		_ => Ok(None),
-	}
-}
-
-async fn dispatch_reports(
-	state: &BackendState,
-	endpoint: &str,
-	method: &str,
-	user_id: Id<leptoskit_auth::Account>,
-	fmt: WireFormat,
-	v: Value,
-) -> Result<Option<Response>, ApiError> {
-	let db = &state.db;
-	match (endpoint, method) {
 		// ---- RECURRING TRANSACTIONS ----
 		("recurringTransaction", "list") => {
 			let eid = parse_id::<Entity>(v.get("entityId").and_then(Value::as_str).unwrap_or(""), "entityId")?;
