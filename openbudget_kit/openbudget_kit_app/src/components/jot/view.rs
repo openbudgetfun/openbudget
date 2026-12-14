@@ -116,7 +116,7 @@ pub(crate) fn line(session: &Session, navigation: &Navigation, shape: Line) -> E
 		.test_id("jot-line")
 		.focus_on(opener)
 		.class("relative min-h-10 min-w-0 flex-1 flex-row items-center gap-2 rounded-md px-1.5")
-		.class(tone_class("hover:bg", MIST_2))
+		.class(crate::theme::HOVER_BG_MIST_2)
 		.child(Icon::Pen.draw("size-5", INK_3))
 		.child(
 			View()
@@ -124,7 +124,7 @@ pub(crate) fn line(session: &Session, navigation: &Navigation, shape: Line) -> E
 				.child(
 					Text(En.jot_rest())
 						.class("truncate text-sm")
-						.class(tone_class("text", INK_3)),
+						.class(crate::theme::TEXT_INK_3),
 				)
 				.child(
 					View()
@@ -168,12 +168,12 @@ fn kbd(key: &str) -> Element {
 	View()
 		.aria_hidden(true)
 		.class("shrink-0 rounded-[5px] border px-1.5")
-		.class(tone_class("border", RULE))
-		.class(tone_class("bg", PAPER))
+		.class(crate::theme::BORDER_RULE)
+		.class(crate::theme::BG_PAPER)
 		.child(
 			Text(key.to_owned())
 				.class("text-[0.8125rem] leading-5")
-				.class(tone_class("text", INK_3)),
+				.class(crate::theme::TEXT_INK_3),
 		)
 }
 
@@ -400,7 +400,7 @@ pub(crate) fn pad(
 			.role(Role::Dialog)
 			.aria_label(En.jot_name())
 			.class("absolute top-2 left-3 right-3 max-w-[600px] rounded-[14px] min-[1200px]:left-6")
-			.class(tone_class("bg", PAPER))
+			.class(crate::theme::BG_PAPER)
 			.on_key(keys)
 			.child(
 				View()
@@ -473,7 +473,7 @@ fn capture_actions(run: impl Fn(Act) + Clone + Send + Sync + 'static, inbox: boo
 					.child(
 						Text(En.jot_by_hand())
 							.class("text-[0.9375rem] font-bold")
-							.class(tone_class("text", INK)),
+							.class(crate::theme::TEXT_INK),
 					)
 					.child(
 						View()
@@ -636,7 +636,7 @@ fn input_row(
 		.class(BODY)
 		.class("min-h-11 min-w-0 flex-1 border-0 px-0 py-1 text-[1.0625rem]")
 		.class(tone_class("bg", TRANSPARENT))
-		.class(tone_class("text", INK))
+		.class(crate::theme::TEXT_INK)
 		.on_change(move |text| act::type_text(&typing, text));
 	let field = crate::components::calm_forms::submits(field, move || {
 		if let Some(act) = enter.clone() {
@@ -690,7 +690,7 @@ fn hints(note: &Note) -> Element {
 			.child(
 				Text(words.to_owned())
 					.class("text-[0.8125rem]")
-					.class(tone_class("text", INK_3)),
+					.class(crate::theme::TEXT_INK_3),
 			)
 	};
 	View()
@@ -719,7 +719,7 @@ fn body(
 			Alert(error.clone())
 				.test_id("jot-error")
 				.class("text-sm")
-				.class(tone_class("text", OVERSPENT_PEN)),
+				.class(crate::theme::TEXT_OVERSPENT_PEN),
 		);
 	}
 	if !note.rows.is_empty() {
@@ -791,11 +791,11 @@ fn rows(
 					let item = Pressable(row.label.clone())
 						.test_id(IDS[index])
 						.class("relative min-h-10 flex-row items-center gap-3 rounded-lg px-2")
-						.class(tone_class("hover:bg", MIST_2))
+						.class(crate::theme::HOVER_BG_MIST_2)
 						.class(if lit {
-							tone_class("bg", MIST_2)
+							crate::theme::BG_MIST_2
 						} else {
-							String::new()
+							""
 						})
 						.child(
 							row.icon
@@ -832,14 +832,14 @@ fn slip(
 			View()
 				.aria_hidden(true)
 				.class("absolute left-0.5 top-2.5 bottom-1.5 w-[2px] rounded-[1px]")
-				.class(tone_class("bg", BALLPOINT)),
+				.class(crate::theme::BG_BALLPOINT),
 		);
 	if !note.label.is_empty() {
 		slip = slip.child(
 			Text(note.label.clone())
 				.test_id("jot-label")
 				.class("text-[0.8125rem] font-bold tracking-wide")
-				.class(tone_class("text", INK_3)),
+				.class(crate::theme::TEXT_INK_3),
 		);
 	}
 	if note.kind == Kind::Waiting {
@@ -864,7 +864,7 @@ fn slip(
 				.child(
 					Text(consequence.before.trim_end().to_owned())
 						.class("text-sm")
-						.class(tone_class("text", INK_2)),
+						.class(crate::theme::TEXT_INK_2),
 				)
 				.child(calm::money_marker(
 					consequence.state,
@@ -876,7 +876,7 @@ fn slip(
 				.children((!consequence.after.trim().is_empty()).then(|| {
 					Text(consequence.after.trim().to_owned())
 						.class("text-sm")
-						.class(tone_class("text", INK_2))
+						.class(crate::theme::TEXT_INK_2)
 				})),
 		);
 	}
@@ -888,7 +888,7 @@ fn slip(
 			Text(warning.clone())
 				.test_id("jot-warning")
 				.class("text-sm")
-				.class(tone_class("text", INK_2)),
+				.class(crate::theme::TEXT_INK_2),
 		);
 	}
 	for (index, line) in note.lines.iter().enumerate() {
@@ -896,7 +896,7 @@ fn slip(
 			Text(line.clone())
 				.test_id(format!("jot-line-{index}"))
 				.class("text-sm")
-				.class(tone_class("text", INK_2)),
+				.class(crate::theme::TEXT_INK_2),
 		);
 	}
 	if !note.answers.is_empty() {
@@ -999,17 +999,17 @@ fn blank(session: &Session, pad: &Pad, field: Field, value: &str) -> Element {
 		.focus_on(focus)
 		.aria_expanded(open)
 		.class("relative rounded-[3px] px-0.5")
-		.class(tone_class("hover:bg", SELECT))
+		.class(crate::theme::HOVER_BG_SELECT)
 		.class(if open {
-			tone_class("bg", SELECT)
+			crate::theme::BG_SELECT
 		} else {
-			String::new()
+			""
 		})
 		.child(
 			Text(value.to_owned())
 				.class("text-[1.125rem] leading-8 font-bold")
 				.class(if field == Field::Amount { FIGURES } else { "" })
-				.class(tone_class("text", INK)),
+				.class(crate::theme::TEXT_INK),
 		)
 		.child(
 			View()
@@ -1150,9 +1150,9 @@ fn chooser(
 					if chosen { BALLPOINT } else { CONTROL },
 				))
 				.class(if chosen {
-					tone_class("bg", SELECT)
+					crate::theme::BG_SELECT
 				} else {
-					String::new()
+					""
 				})
 				.child(Text(label).class("text-[0.8125rem] font-bold"))
 				.on_press(pick);
@@ -1311,7 +1311,7 @@ fn chooser(
 				.focus_on(focus)
 				.class("min-h-9 w-40 border-0 px-2 text-base")
 				.class(tone_class("bg", TRANSPARENT))
-				.class(tone_class("text", INK))
+				.class(crate::theme::TEXT_INK)
 				.on_change(move |text| {
 					let text = text.to_owned();
 					let currency = currency.clone();
@@ -1368,8 +1368,8 @@ fn answers(note: &Note, run: impl Fn(Act) + Clone + Send + Sync + 'static) -> El
 					let element = Pressable(answer.label.clone())
 						.test_id(IDS[index])
 						.class("relative min-h-10 justify-center rounded-[18px] border px-3.5")
-						.class(tone_class("border", CONTROL))
-						.class(tone_class("hover:bg", MIST_2))
+						.class(crate::theme::BORDER_CONTROL)
+						.class(crate::theme::HOVER_BG_MIST_2)
 						.child(Text(answer.label.clone()).class("text-sm font-bold"))
 						.on_press(move || run(act.clone()));
 					draws_focus(IDS[index], element, InkShape::Capsule, 91 + index as i64)
@@ -1412,7 +1412,7 @@ fn actions(
 			let element = calm::action(label.clone())
 				.test_id(QUIET[index])
 				.class("relative px-1")
-				.class(tone_class("text", INK_2))
+				.class(crate::theme::TEXT_INK_2)
 				.on_press(move || run(act.clone()));
 			draws_focus(
 				QUIET[index],
@@ -1436,7 +1436,7 @@ fn actions(
 			.children(reason.map(|reason| {
 				Text(reason)
 					.class("text-[0.8125rem]")
-					.class(tone_class("text", INK_3))
+					.class(crate::theme::TEXT_INK_3)
 			})),
 	)
 }
@@ -1528,7 +1528,7 @@ pub(crate) fn toast(
 			View()
 				.test_id("jot-toast")
 				.class("flex-row flex-wrap items-center gap-x-3 rounded-lg px-3")
-				.class(tone_class("bg", MIST_2))
+				.class(crate::theme::BG_MIST_2)
 				.child(
 					Text(toast.message.clone())
 						.aria_hidden(true)

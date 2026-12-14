@@ -422,7 +422,7 @@ fn y_axis(scale: &Scale, currency: &str, height: &str) -> Element {
 		.children(scale.ticks().into_iter().map(|tick| {
 			Text(axis_label(tick, currency))
 				.class("text-[0.8125rem] leading-4")
-				.class(tone_class("text", INK_3))
+				.class(crate::theme::TEXT_INK_3)
 		}))
 }
 
@@ -513,7 +513,7 @@ pub(crate) fn key(label: &str, hue: Hue, mark: KeyMark) -> Element {
 				.aria_hidden(true)
 				.child(swatch),
 		)
-		.child(Text(label.to_owned()).class("text-sm").class(tone_class("text", INK_2)))
+		.child(Text(label.to_owned()).class("text-sm").class(crate::theme::TEXT_INK_2))
 }
 
 /// How a key entry draws its swatch.
@@ -550,7 +550,7 @@ fn frame(test_id: &str, words: &str, key: Element, figure: Element) -> Element {
 			Text(words.to_owned())
 				.aria_hidden(true)
 				.class("text-sm")
-				.class(tone_class("text", INK_2)),
+				.class(crate::theme::TEXT_INK_2),
 		)
 }
 
@@ -1094,9 +1094,9 @@ impl BarChart {
 					.child(
 						Text("!".to_owned())
 							.class("w-[18px] text-center font-bold")
-							.class(tone_class("text", OVERSPENT_PEN)),
+							.class(crate::theme::TEXT_OVERSPENT_PEN),
 					)
-					.child(Text(label.to_owned()).class("text-sm").class(tone_class("text", INK_2))),
+					.child(Text(label.to_owned()).class("text-sm").class(crate::theme::TEXT_INK_2)),
 			);
 		}
 		let edge = if navigation::table_width() { "" } else { "pr-2" };
@@ -1128,7 +1128,7 @@ impl BarChart {
 						View().class("w-12 shrink-0 items-end").child(
 							Text(label)
 								.class("text-end text-[0.8125rem]")
-								.class(tone_class("text", INK_3)),
+								.class(crate::theme::TEXT_INK_3),
 						),
 					)
 					.child(View().class("min-w-0 flex-1 flex-row").children(
@@ -1292,7 +1292,7 @@ impl ShareBar {
 				.child(
 					Text(percent)
 						.class("w-10 text-end text-[0.8125rem]")
-						.class(tone_class("text", INK_3)),
+						.class(crate::theme::TEXT_INK_3),
 				)
 		});
 		View()
@@ -1493,14 +1493,14 @@ impl StageStrip {
 			View()
 				.class("min-w-0 flex-1 items-center gap-0.5 rounded-lg px-1.5 py-1.5")
 				.class(if now {
-					tone_class("bg", SUN.wash)
+					crate::theme::BG_SUN_WASH
 				} else {
-					String::new()
+					""
 				})
 				.child(
 					Text(if now { "Now".to_owned() } else { String::new() })
 						.class("text-[0.8125rem] font-bold")
-						.class(tone_class("text", INK)),
+						.class(crate::theme::TEXT_INK),
 				)
 				.child(
 					View()
@@ -1517,7 +1517,7 @@ impl StageStrip {
 				.child(
 					Text(stage.when.clone())
 						.class("text-[0.8125rem] text-center")
-						.class(tone_class("text", INK_3)),
+						.class(crate::theme::TEXT_INK_3),
 				)
 		});
 		View()

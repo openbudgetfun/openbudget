@@ -7,6 +7,7 @@ use leptoskit::native::NativeEventSlot;
 use leptoskit::native::NativeKind;
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
+use crate::remember_keyed;
 use leptoskit_skribble::InkDrawing;
 use leptoskit_skribble::ink::layer;
 use leptoskit_skribble::ink::tone_class;
@@ -67,11 +68,11 @@ impl Form {
 		if matches!(self, Self::Full | Self::Wide) && crate::navigation::table_width() {
 			return edge
 				.class("absolute top-0 bottom-0 left-0 w-[2px]")
-				.class(tone_class("bg", BALLPOINT));
+				.class(crate::theme::BG_BALLPOINT);
 		}
 		edge.class("absolute inset-0 border-2")
 			.class(self.corners())
-			.class(tone_class("border", BALLPOINT))
+			.class(crate::theme::BORDER_BALLPOINT)
 	}
 
 	/// The panel's corners, which its edge follows.
@@ -259,7 +260,7 @@ fn sheet_inner(
 		.test_id(format!("{test_id}-panel"))
 		.class(form.panel())
 		.class("overflow-hidden")
-		.class(tone_class("bg", PAPER))
+		.class(crate::theme::BG_PAPER)
 		// Closing a sheet moves focus out of it after its state is gone, so
 		// focus and blur check the flag still exists before touching it.
 		.on(NativeEventSlot::Focus, move |_| {
@@ -347,7 +348,7 @@ fn framed(form: Form, panel: Element) -> Element {
 			View()
 				.aria_hidden(true)
 				.class(shadow)
-				.class(tone_class("bg", BALLPOINT))
+				.class(crate::theme::BG_BALLPOINT)
 		}))
 		.child(panel)
 }
@@ -413,14 +414,14 @@ pub(crate) fn pane(content: Element) -> Element {
 pub(crate) fn icon_button(label: &str, icon: Icon) -> Element {
 	Pressable(label.to_owned())
 		.class("size-11 shrink-0 items-center justify-center rounded-lg")
-		.class(tone_class("hover:bg", MIST_2))
+		.class(crate::theme::HOVER_BG_MIST_2)
 		.child(icon.draw("size-5", INK_2).test_id("plan-button-icon"))
 }
 
 pub(crate) fn quiet_action(label: &str, icon: Icon) -> Element {
 	Pressable(label.to_owned())
 		.class("min-h-11 max-w-full flex-row items-center gap-1.5 rounded-lg px-2")
-		.class(tone_class("hover:bg", MIST))
+		.class(crate::theme::HOVER_BG_MIST)
 		.child(
 			icon.draw("size-4 shrink-0", BALLPOINT)
 				.test_id("plan-button-icon"),
@@ -430,7 +431,7 @@ pub(crate) fn quiet_action(label: &str, icon: Icon) -> Element {
 			Text(label.to_owned())
 				.class(BODY)
 				.class("min-w-0 shrink text-base font-semibold")
-				.class(tone_class("text", BALLPOINT)),
+				.class(crate::theme::TEXT_BALLPOINT),
 		)
 }
 
@@ -547,7 +548,7 @@ fn notice_inner(
 					View()
 						.test_id("plan-toast")
 						.class("flex-row items-center gap-2 rounded-lg px-3")
-						.class(tone_class("bg", MIST_2))
+						.class(crate::theme::BG_MIST_2)
 						.child(
 							Text(message)
 								.aria_hidden(true)

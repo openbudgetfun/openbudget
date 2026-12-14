@@ -11,8 +11,8 @@
 use base64::Engine as _;
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
+use crate::remember_keyed;
 use leptoskit_router::Route;
-use leptoskit_skribble::ink::tone_class;
 use openbudget_messages::En;
 use openbudget_messages::Messages;
 use openbudget_api::DATA_IMPORT_MAX_FILES;
@@ -665,7 +665,7 @@ pub fn Page(route: &AppImport, navigation: &Navigation) -> Element {
 }
 
 fn hint(text: String) -> Element {
-	Text(text).class("text-sm").class(tone_class("text", INK_2))
+	Text(text).class("text-sm").class(crate::theme::TEXT_INK_2)
 }
 
 /// What is happening, or what went wrong, under the controls.
@@ -675,7 +675,7 @@ fn progress_line(state: &State) -> Option<Element> {
 		(_, Some(error)) => Some(
 			Alert(error.clone())
 				.class("text-base")
-				.class(tone_class("text", OVERSPENT_PEN)),
+				.class(crate::theme::TEXT_OVERSPENT_PEN),
 		),
 		_ => None,
 	}

@@ -918,7 +918,7 @@ fn category(
 		.test_id(format!("plan-row-{}", id.as_deref().unwrap_or_default()))
 		.class(if selected { BG_SELECT } else { BG_PAPER });
 	content = if selected {
-		content.class(tone_class("hover:bg", SELECT))
+		content.class(crate::theme::HOVER_BG_SELECT)
 	} else {
 		content.class(HOVER_BG_MIST_2)
 	};

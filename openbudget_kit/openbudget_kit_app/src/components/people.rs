@@ -8,8 +8,8 @@
 use leptoskit::native::Keyboard;
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
+use crate::remember_keyed;
 use leptoskit_skribble::ButtonVariant;
-use leptoskit_skribble::ink::tone_class;
 use openbudget_api::EntityInvite;
 use openbudget_api::EntityMember;
 use openbudget_api::EntityRole;
@@ -102,12 +102,12 @@ pub(crate) fn section(open: RwSignal<bool>) -> Element {
 				 each person can do.",
 			)
 			.class("text-sm")
-			.class(tone_class("text", INK_2)),
+			.class(crate::theme::TEXT_INK_2),
 		)
 		.child(
 			Pressable("People and invites")
 				.class("relative min-h-11 flex-row items-center justify-between gap-2 py-2")
-				.class(tone_class("hover:bg", MIST))
+				.class(crate::theme::HOVER_BG_MIST)
 				.child(calm::row_rule(Rule::Light))
 				.child(Text("People and invites").class("min-w-0 flex-1 text-base"))
 				.child(Icon::Right.draw("size-4", INK_2))
@@ -384,7 +384,7 @@ fn member_row(sheet: &Sheet, member: EntityMember, mine: EntityRole) -> Element 
 						.child(
 							Text(role_name(member.role))
 								.class("text-sm")
-								.class(tone_class("text", INK_2)),
+								.class(crate::theme::TEXT_INK_2),
 						),
 				)
 				.child(actions),
@@ -428,7 +428,7 @@ fn invite_row(sheet: &Sheet, invite: EntityInvite) -> Element {
 				.child(
 					Text(detail)
 						.class("text-sm")
-						.class(tone_class("text", INK_2)),
+						.class(crate::theme::TEXT_INK_2),
 				),
 		)
 		.child(
@@ -497,7 +497,7 @@ fn invite_form(sheet: &Sheet, mine: EntityRole) -> Element {
 				 opens the link first can join.",
 			)
 			.class("text-sm")
-			.class(tone_class("text", INK_2)),
+			.class(crate::theme::TEXT_INK_2),
 		)
 		.child(
 			HandButton::builder()
@@ -616,7 +616,7 @@ pub(crate) fn sheet(
 				 conversations with the Money guide stay their own.",
 			)
 			.class("text-sm")
-			.class(tone_class("text", INK_2)),
+			.class(crate::theme::TEXT_INK_2),
 		)
 		.children(sheet.problem.get().map(entry_form::error_text))
 		.child(list);

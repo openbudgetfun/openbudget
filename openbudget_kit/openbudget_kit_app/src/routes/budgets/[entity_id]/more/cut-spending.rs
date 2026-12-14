@@ -10,6 +10,7 @@
 use leptoskit::native::Keyboard;
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
+use crate::remember_keyed;
 use leptoskit_router::Route;
 use leptoskit_skribble::ink::tone_class;
 use openbudget_api::AvoidableFeesSummary;
@@ -487,7 +488,7 @@ pub fn Page(route: &CutSpending, navigation: &Navigation) -> Element {
 			review.currency_code, review.lookback_days, review.as_of_date
 		))
 		.class("text-sm")
-		.class(tone_class("text", INK_2))
+		.class(crate::theme::TEXT_INK_2)
 	});
 
 	let header = View()
@@ -504,7 +505,7 @@ pub fn Page(route: &CutSpending, navigation: &Navigation) -> Element {
 							Text(En.spending_cuts_intro())
 								.class("max-w-2xl text-sm min-[900px]:text-base")
 								.class(LARGE_LEADING)
-								.class(tone_class("text", INK_2)),
+								.class(crate::theme::TEXT_INK_2),
 						)
 						.children(currency_caption),
 				)
@@ -533,7 +534,7 @@ pub fn Page(route: &CutSpending, navigation: &Navigation) -> Element {
 	View()
 		.class(BODY)
 		.class("relative h-full min-h-0 w-full")
-		.class(tone_class("bg", PAPER))
+		.class(crate::theme::BG_PAPER)
 		.child(page)
 		.children(
 			ai_apps
@@ -583,18 +584,18 @@ fn review_body(
 	let assumptions = (!review.assumptions.is_empty()).then(|| {
 		View()
 			.class("w-full gap-1.5 rounded-xl border px-4 py-3")
-			.class(tone_class("border", RULE))
-			.class(tone_class("bg", MIST))
+			.class(crate::theme::BORDER_RULE)
+			.class(crate::theme::BG_MIST)
 			.child(
 				Heading(3, En.spending_cuts_assumptions_heading())
 					.class("text-sm font-bold")
-					.class(tone_class("text", INK)),
+					.class(crate::theme::TEXT_INK),
 			)
 			.children(review.assumptions.iter().map(|item| {
 				Text(format!("• {item}"))
 					.class("text-sm")
 					.class(LARGE_LEADING)
-					.class(tone_class("text", INK_2))
+					.class(crate::theme::TEXT_INK_2)
 			}))
 	});
 
@@ -616,13 +617,13 @@ fn review_body(
 		.child(
 			View()
 				.class("rounded-xl border px-4 py-3")
-				.class(tone_class("border", RULE))
-				.class(tone_class("bg", MIST))
+				.class(crate::theme::BORDER_RULE)
+				.class(crate::theme::BG_MIST)
 				.child(
 					Text(disclaimer)
 						.class("text-sm")
 						.class(LARGE_LEADING)
-						.class(tone_class("text", INK_2)),
+						.class(crate::theme::TEXT_INK_2),
 				),
 		)
 }
@@ -630,14 +631,14 @@ fn review_body(
 fn metric_tile(label: &str, value: String, tone: leptoskit_skribble::Tone) -> Element {
 	View()
 		.class("min-w-[9rem] flex-1 gap-0.5 rounded-lg border px-3 py-2.5")
-		.class(tone_class("border", RULE))
-		.class(tone_class("bg", PAPER))
+		.class(crate::theme::BORDER_RULE)
+		.class(crate::theme::BG_PAPER)
 		.aria_label(format!("{label}: {value}"))
 		.child(
 			Text(label.to_owned())
 				.aria_hidden(true)
 				.class("text-[0.8125rem] font-semibold")
-				.class(tone_class("text", INK_2)),
+				.class(crate::theme::TEXT_INK_2),
 		)
 		.child(
 			Text(value)
@@ -678,7 +679,7 @@ fn progress_card(review: &SpendingCutsReview, money: &dyn Fn(i64) -> String) -> 
 					target.currency_code
 				))
 				.class("text-sm font-semibold")
-				.class(tone_class("text", INK_2)),
+				.class(crate::theme::TEXT_INK_2),
 			)
 	});
 
@@ -690,7 +691,7 @@ fn progress_card(review: &SpendingCutsReview, money: &dyn Fn(i64) -> String) -> 
 		.map(|note| {
 			Text(format!("Note: {note}"))
 				.class("text-sm")
-				.class(tone_class("text", INK_2))
+				.class(crate::theme::TEXT_INK_2)
 		});
 
 	let saved_tone = if progress.saved_per_month_minor > 0 {
@@ -819,14 +820,14 @@ fn target_form_card(screen: &Screen, review: &SpendingCutsReview, state: &State)
 			target.baseline_window_days
 		))
 		.class("text-[0.8125rem]")
-		.class(tone_class("text", INK_2))
+		.class(crate::theme::TEXT_INK_2)
 	});
 
 	View()
 		.test_id("spending-cut-target-form")
 		.class("w-full gap-3 rounded-xl border-2 p-4")
-		.class(tone_class("border", CONTROL))
-		.class(tone_class("bg", PAPER))
+		.class(crate::theme::BORDER_CONTROL)
+		.class(crate::theme::BG_PAPER)
 		.child(
 			Heading(2, En.spending_cuts_target_heading())
 				.class(DISPLAY)
@@ -838,7 +839,7 @@ fn target_form_card(screen: &Screen, review: &SpendingCutsReview, state: &State)
 		.children(state.target_error.as_ref().map(|err| {
 			Alert(err.clone())
 				.class("text-sm")
-				.class(tone_class("text", OVERSPENT_PEN))
+				.class(crate::theme::TEXT_OVERSPENT_PEN)
 		}))
 		.child(
 			View()
@@ -863,7 +864,7 @@ fn reduction_rows(
 			.child(
 				Heading(3, title)
 					.class("text-sm font-bold")
-					.class(tone_class("text", INK_2)),
+					.class(crate::theme::TEXT_INK_2),
 			)
 			.child(
 				View()
@@ -889,7 +890,7 @@ fn reduction_rows(
 									.child(
 										Text(format!("{prior}/mo → {recent}/mo"))
 											.class("text-[0.8125rem]")
-											.class(tone_class("text", INK_2)),
+											.class(crate::theme::TEXT_INK_2),
 									),
 							)
 							.child(
@@ -963,7 +964,7 @@ fn duplicates_section(
 							.role(Role::ListItem)
 							.class("w-full gap-2 rounded-xl border-2 p-3.5")
 							.class(tone_class("border", CORAL.pen))
-							.class(tone_class("bg", PAPER))
+							.class(crate::theme::BG_PAPER)
 							.child(
 								View()
 									.class("flex-row flex-wrap items-center justify-between gap-2")
@@ -996,7 +997,7 @@ fn duplicates_section(
 							.children((!meta.is_empty()).then(|| {
 								Text(meta)
 									.class("text-[0.8125rem]")
-									.class(tone_class("text", INK_2))
+									.class(crate::theme::TEXT_INK_2)
 							}))
 					})),
 			),
@@ -1068,12 +1069,12 @@ fn recurring_section(
 							.child(
 								Text(parts.join(" · "))
 									.class("text-[0.8125rem]")
-									.class(tone_class("text", INK_2)),
+									.class(crate::theme::TEXT_INK_2),
 							)
 							.children((!item.note.trim().is_empty()).then(|| {
 								Text(item.note.clone())
 									.class("text-sm")
-									.class(tone_class("text", INK_2))
+									.class(crate::theme::TEXT_INK_2)
 							}))
 					})),
 			),
@@ -1116,7 +1117,7 @@ fn rising_and_frequent_section(
 										Text(format!("+{inc}/mo (+{pct}%)"))
 											.class(FIGURES)
 											.class("text-base font-bold")
-											.class(tone_class("text", OVERSPENT_PEN)),
+											.class(crate::theme::TEXT_OVERSPENT_PEN),
 									),
 							)
 							.child(
@@ -1127,7 +1128,7 @@ fn rising_and_frequent_section(
 									item.explanation
 								))
 								.class("text-sm")
-								.class(tone_class("text", INK_2)),
+								.class(crate::theme::TEXT_INK_2),
 							)
 					})),
 			)
@@ -1173,7 +1174,7 @@ fn rising_and_frequent_section(
 									item.explanation
 								))
 								.class("text-sm")
-								.class(tone_class("text", INK_2)),
+								.class(crate::theme::TEXT_INK_2),
 							)
 					})),
 			)
@@ -1204,7 +1205,7 @@ fn envelope_trims_section(
 			.children(state.pref_error.as_ref().map(|err| {
 				Alert(err.clone())
 					.class("text-sm")
-					.class(tone_class("text", OVERSPENT_PEN))
+					.class(crate::theme::TEXT_OVERSPENT_PEN)
 			}))
 			.child(
 				View()
@@ -1250,8 +1251,8 @@ fn envelope_trims_section(
 						View()
 							.role(Role::ListItem)
 							.class("w-full gap-2 rounded-xl border p-3.5")
-							.class(tone_class("border", CONTROL))
-							.class(tone_class("bg", PAPER))
+							.class(crate::theme::BORDER_CONTROL)
+							.class(crate::theme::BG_PAPER)
 							.child(
 								View()
 									.class("flex-row flex-wrap items-center justify-between gap-2")
@@ -1267,13 +1268,13 @@ fn envelope_trims_section(
 										))
 										.class(FIGURES)
 										.class("text-sm font-bold")
-										.class(tone_class("text", BALLPOINT)),
+										.class(crate::theme::TEXT_BALLPOINT),
 									),
 							)
 							.child(
 								Text(item.explanation.clone())
 									.class("text-sm")
-									.class(tone_class("text", INK_2)),
+									.class(crate::theme::TEXT_INK_2),
 							)
 							.child(
 								View()
@@ -1291,7 +1292,7 @@ fn envelope_trims_section(
 											En.spending_cuts_enjoy_question()
 										})
 										.class("text-[0.8125rem] font-semibold")
-										.class(tone_class("text", INK_2)),
+										.class(crate::theme::TEXT_INK_2),
 									)
 									.children(choices),
 							)
@@ -1318,7 +1319,7 @@ fn avoidable_fees_card(screen: &Screen, fees: &AvoidableFeesSummary) -> Element 
 		.test_id("avoidable-fees-card")
 		.class("w-full gap-2.5 rounded-xl border-2 p-4")
 		.class(tone_class("border", CORAL.pen))
-		.class(tone_class("bg", CORAL.wash))
+		.class(crate::theme::BG_CORAL_WASH)
 		.child(
 			Heading(2, En.spending_cuts_fees_heading())
 				.class(DISPLAY)
@@ -1338,7 +1339,7 @@ fn avoidable_fees_card(screen: &Screen, fees: &AvoidableFeesSummary) -> Element 
 		.child(
 			Text(fees.explanation.clone())
 				.class("text-sm")
-				.class(tone_class("text", INK_2)),
+				.class(crate::theme::TEXT_INK_2),
 		)
 		.child(open_fines)
 }
@@ -1376,7 +1377,7 @@ fn mcp_email_card(
 			.child(
 				Heading(3, En.spending_cuts_mcp_queries_heading())
 					.class("text-sm font-bold")
-					.class(tone_class("text", INK)),
+					.class(crate::theme::TEXT_INK),
 			)
 			.children(
 				review
@@ -1390,8 +1391,8 @@ fn mcp_email_card(
 						let hint = query.query_hint.clone();
 						View()
 							.class("w-full gap-1 rounded-lg border p-2.5")
-							.class(tone_class("border", RULE))
-							.class(tone_class("bg", PAPER))
+							.class(crate::theme::BORDER_RULE)
+							.class(crate::theme::BG_PAPER)
 							.child(
 								View()
 									.class("flex-row items-center justify-between gap-2")
@@ -1412,12 +1413,12 @@ fn mcp_email_card(
 								Text(query.query_hint.clone())
 									.class(FIGURES)
 									.class("text-[0.8125rem]")
-									.class(tone_class("text", INK)),
+									.class(crate::theme::TEXT_INK),
 							)
 							.child(
 								Text(query.reason.clone())
 									.class("text-[0.8125rem]")
-									.class(tone_class("text", INK_2)),
+									.class(crate::theme::TEXT_INK_2),
 							)
 					}),
 			)
@@ -1446,8 +1447,8 @@ fn mcp_email_card(
 		.child(
 			View()
 				.class("w-full rounded-lg border p-3")
-				.class(tone_class("border", RULE))
-				.class(tone_class("bg", PAPER))
+				.class(crate::theme::BORDER_RULE)
+				.class(crate::theme::BG_PAPER)
 				.child(
 					Text(prompt)
 						.test_id("mcp-cut-spending-prompt")

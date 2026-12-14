@@ -5,7 +5,7 @@
 //! an access token stops working at its next request.
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
-use leptoskit_skribble::ink::tone_class;
+use crate::remember_keyed;
 use openbudget_api::AgentAccessLevel;
 use openbudget_api::AgentConnection;
 
@@ -46,12 +46,12 @@ pub(crate) fn section(open: RwSignal<bool>) -> Element {
 				 connector in the app, then sign in here when it asks.",
 			)
 			.class("text-sm")
-			.class(tone_class("text", INK_2)),
+			.class(crate::theme::TEXT_INK_2),
 		)
 		.child(
 			Pressable("Connected AI apps")
 				.class("relative min-h-11 flex-row items-center justify-between gap-2 py-2")
-				.class(tone_class("hover:bg", MIST))
+				.class(crate::theme::HOVER_BG_MIST)
 				.child(calm::row_rule(Rule::Light))
 				.child(Text("Connected AI apps").class("min-w-0 flex-1 text-base"))
 				.child(Icon::Right.draw("size-4", INK_2))
@@ -150,7 +150,7 @@ fn row(
 				.child(
 					Text(detail)
 						.class("text-sm")
-						.class(tone_class("text", INK_2)),
+						.class(crate::theme::TEXT_INK_2),
 				),
 		)
 		.child(
@@ -214,12 +214,12 @@ pub(crate) fn sheet(session: &Session, open: RwSignal<bool>) -> Element {
 				 stops it at once; connect it again from the app to choose again.",
 			)
 			.class("text-sm")
-			.class(tone_class("text", INK_2)),
+			.class(crate::theme::TEXT_INK_2),
 		)
 		.children(problem.get().map(|message| {
 			Alert(message)
 				.class("text-sm")
-				.class(tone_class("text", OVERSPENT_PEN))
+				.class(crate::theme::TEXT_OVERSPENT_PEN)
 		}))
 		.child(list);
 	ledger_layout::sheet(

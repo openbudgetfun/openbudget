@@ -47,7 +47,7 @@ devtools = ["leptoskit/devtools"]
 
 [dependencies]
 base64 = { version = "0.22", default-features = false, features = ["alloc"] }
-futures = "0.3"
+futures = { version = "0.3", default-features = false, features = ["std", "async-await"] }
 markdown = "1"
 openbudget-agent-views = { path = "../crates/agent-views" }
 serde_json = "1"

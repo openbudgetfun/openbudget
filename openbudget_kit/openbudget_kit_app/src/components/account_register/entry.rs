@@ -8,6 +8,7 @@ use leptoskit::native::FocusRequest;
 use leptoskit::native::KeyPress;
 use leptoskit::native::NativeEventSlot;
 use leptoskit::prelude::*;
+use crate::remember_keyed;
 use leptoskit_skribble::ink::tone_class;
 use openbudget_api::Account;
 use openbudget_api::BudgetMonth;
@@ -656,8 +657,8 @@ impl Entry {
 			.class(
 				"min-w-0 min-h-11 min-[900px]:min-h-8 flex-row items-center justify-between gap-1 rounded-md border px-2",
 			)
-			.class(tone_class("border", CONTROL))
-			.class(tone_class("bg", MIST))
+			.class(crate::theme::BORDER_CONTROL)
+			.class(crate::theme::BG_MIST)
 			.child(
 				Text(shown)
 					.class("min-w-0 flex-1 truncate text-sm")
@@ -775,7 +776,7 @@ impl Entry {
 				Pressable(format!("{name}, {money} available"))
 					.tab_index(if inline { -1 } else { 0 })
 					.class("relative min-h-11 flex-row items-center justify-between gap-2 px-2")
-					.class(tone_class("hover:bg", MIST))
+					.class(crate::theme::HOVER_BG_MIST)
 					.class(tone_class("bg", if current { SELECT } else { PAPER }))
 					.child(calm::row_rule(calm::Rule::Light))
 					.child(Text(name.to_owned()).class("min-w-0 flex-1 text-sm"))
@@ -881,8 +882,8 @@ impl Entry {
 		Pressable(format!("Date: {}", calm_forms::display_date(&self.day)))
 			.class(table::DATE)
 			.class("min-h-9 min-[900px]:min-h-8 justify-center rounded-md border px-2")
-			.class(tone_class("border", CONTROL))
-			.class(tone_class("bg", PAPER))
+			.class(crate::theme::BORDER_CONTROL)
+			.class(crate::theme::BG_PAPER)
 			.focus_on(self.first_field)
 			.child(Text(value).class("text-sm"))
 			.on_key(move |key| {
@@ -933,7 +934,7 @@ impl Entry {
 				budget_amount(after.saturating_abs(), currency)
 			))
 			.class("text-sm")
-			.class(tone_class("text", OVERSPENT_PEN))
+			.class(crate::theme::TEXT_OVERSPENT_PEN)
 		} else if !inline {
 			// The change is drawn in the figure face, which has the arrow;
 			// Noto does not.
@@ -942,7 +943,7 @@ impl Entry {
 				.child(
 					Text(category.to_owned())
 						.class("text-sm")
-						.class(tone_class("text", INK_3)),
+						.class(crate::theme::TEXT_INK_3),
 				)
 				.child(
 					Text(format!(
@@ -951,7 +952,7 @@ impl Entry {
 						budget_amount(after, currency)
 					))
 					.class("font-[var(--figures)] text-sm")
-					.class(tone_class("text", INK_3)),
+					.class(crate::theme::TEXT_INK_3),
 				)
 		} else {
 			return None;
@@ -988,7 +989,7 @@ impl Entry {
 		Some(
 			Text(label)
 				.class("text-sm")
-				.class(tone_class("text", INK_3)),
+				.class(crate::theme::TEXT_INK_3),
 		)
 	}
 
@@ -1332,7 +1333,7 @@ impl Entry {
 		let entry = self.clone();
 		View()
 			.test_id("register-add-row")
-			.class(tone_class("bg", SELECT))
+			.class(crate::theme::BG_SELECT)
 			.class("shrink-0")
 			.child(row)
 			.child(second)
@@ -1574,8 +1575,8 @@ fn dropdown(label: &str, content: Element, height_rem: f32) -> Element {
 		.test_id("register-inline-options")
 		.class("absolute left-0 top-full w-[17rem] rounded-md border")
 		.class(format!("h-[{height_rem}rem]"))
-		.class(tone_class("bg", PAPER))
-		.class(tone_class("border", CONTROL))
+		.class(crate::theme::BG_PAPER)
+		.class(crate::theme::BORDER_CONTROL)
 		.child(
 			ScrollView()
 				.class("min-h-0 flex-1")
@@ -1617,8 +1618,8 @@ pub(super) fn field(label: &str, value: &str) -> Element {
 		.value(value.to_owned())
 		.placeholder(label.to_owned())
 		.class("min-w-0 min-h-11 min-[900px]:min-h-8 rounded-md border px-2 text-sm")
-		.class(tone_class("border", CONTROL))
-		.class(tone_class("bg", PAPER))
+		.class(crate::theme::BORDER_CONTROL)
+		.class(crate::theme::BG_PAPER)
 }
 
 pub(super) fn labeled(label: &str, field: Element) -> Element {

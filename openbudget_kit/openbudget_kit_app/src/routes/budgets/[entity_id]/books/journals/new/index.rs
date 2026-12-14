@@ -1,5 +1,6 @@
 //! Choose the source for a book entry.
 use leptoskit::prelude::*;
+use crate::remember_keyed;
 use leptoskit_router::Route;
 use leptoskit_skribble::ink::tone_class;
 use openbudget_api::ledger::Journal;
@@ -19,7 +20,6 @@ use crate::services::session;
 use crate::services::tasks;
 use crate::theme::FIGURES;
 use crate::theme::Hue;
-use crate::theme::INK_2;
 
 #[derive(Route, Clone, Debug, PartialEq)]
 pub struct JournalNew {
@@ -255,11 +255,11 @@ fn source_card(
 			.class("gap-0.5")
 			.test_id("journal-new-waiting")
 			.child(Text(figure).class(FIGURES).class("text-2xl").class(tone_class("text", hue.pen)))
-			.child(Text(words).class("text-sm").class(tone_class("text", INK_2))),
+			.child(Text(words).class("text-sm").class(crate::theme::TEXT_INK_2)),
 		None => View().class("gap-0.5").child(
 			Text("Ready when you are")
 				.class("text-sm")
-				.class(tone_class("text", INK_2)),
+				.class(crate::theme::TEXT_INK_2),
 		),
 	};
 	let face = Pressable(name.to_owned())
@@ -271,7 +271,7 @@ fn source_card(
 				.child(
 					View()
 						.class("size-12 items-center justify-center rounded-lg border-2")
-						.class(tone_class("bg", crate::theme::PAPER))
+						.class(crate::theme::BG_PAPER)
 						.class(tone_class("border", hue.pen))
 						.aria_hidden(true)
 						.child(icon.draw("size-6", hue.pen).test_id("plan-button-icon")),
@@ -281,7 +281,7 @@ fn source_card(
 					Text(detail.to_owned())
 						.class("text-sm")
 						.class(crate::theme::LEADING)
-						.class(tone_class("text", INK_2)),
+						.class(crate::theme::TEXT_INK_2),
 				),
 		)
 		.child(

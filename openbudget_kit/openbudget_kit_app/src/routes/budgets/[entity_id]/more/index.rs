@@ -11,6 +11,7 @@ use leptoskit::appearance::Appearance;
 use leptoskit::native::Keyboard;
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
+use crate::remember_keyed;
 use leptoskit_router::Route;
 use leptoskit_skribble::ink::tone_class;
 use openbudget_messages::En;
@@ -312,7 +313,7 @@ fn fact(label: &str, value: String) -> Element {
 			Text(label.to_owned())
 				.aria_hidden(true)
 				.class("text-base")
-				.class(tone_class("text", INK_2)),
+				.class(crate::theme::TEXT_INK_2),
 		)
 		.child(
 			Text(value)
@@ -329,7 +330,7 @@ fn error(screen: &Screen, part: Part) -> Option<Element> {
 		.map(|(_, message)| {
 			Alert(message)
 				.class("text-sm")
-				.class(tone_class("text", OVERSPENT_PEN))
+				.class(crate::theme::TEXT_OVERSPENT_PEN)
 		})
 }
 
@@ -345,8 +346,8 @@ fn destinations(navigation: &Navigation, entity_id: &str, books: bool, receipts:
 			.test_id("budget-nav-link")
 			.class("min-h-[4.5rem] flex-row items-center gap-3.5 rounded-lg px-4 py-3")
 			.child(calm::row_rule(Rule::Light))
-			.class(tone_class("bg", PAPER))
-			.class(tone_class("hover:bg", MIST))
+			.class(crate::theme::BG_PAPER)
+			.class(crate::theme::HOVER_BG_MIST)
 			.child(
 				View()
 					.aria_hidden(true)
@@ -361,7 +362,7 @@ fn destinations(navigation: &Navigation, entity_id: &str, books: bool, receipts:
 					.child(
 						Text(desc.to_owned())
 							.class("text-[0.8125rem]")
-							.class(tone_class("text", INK_2)),
+							.class(crate::theme::TEXT_INK_2),
 					),
 			)
 			.child(Icon::Right.draw("size-4 shrink-0", INK_3))
@@ -630,7 +631,7 @@ fn budget(screen: &Screen, entity: &Entity, busy: Option<&'static str>) -> Eleme
 			.role(Role::Group)
 			.aria_label("Archive this budget")
 			.class("gap-3 rounded-lg p-3")
-			.class(tone_class("bg", MIST))
+			.class(crate::theme::BG_MIST)
 			.child(
 				Text(format!(
 					"Archive {}? It leaves your list of budgets. Nothing in it is deleted, and you can undo it.",
@@ -659,7 +660,7 @@ fn budget(screen: &Screen, entity: &Entity, busy: Option<&'static str>) -> Eleme
 			.child(
 				Text("Archive this budget")
 					.class("text-base font-semibold")
-					.class(tone_class("text", OVERSPENT_PEN)),
+					.class(crate::theme::TEXT_OVERSPENT_PEN),
 			)
 			.on_press(move || screen.confirming.set(true))
 	};
@@ -682,7 +683,7 @@ fn budget(screen: &Screen, entity: &Entity, busy: Option<&'static str>) -> Eleme
 				.child(
 					Text("Change it before the first transaction; after that it stays.")
 						.class("text-sm")
-						.class(tone_class("text", INK_2)),
+						.class(crate::theme::TEXT_INK_2),
 				)
 				.children(error(screen, Part::Currency)),
 		)
@@ -735,7 +736,7 @@ fn appearance_choice() -> Element {
 				Appearance::Dark => "Always dark, whatever this device is set to.",
 			})
 			.class("text-sm")
-			.class(tone_class("text", INK_2)),
+			.class(crate::theme::TEXT_INK_2),
 		)
 }
 
@@ -884,7 +885,7 @@ pub fn Page(route: &More, navigation: &Navigation) -> Element {
 			.child(
 				Pressable("Keyboard shortcuts")
 					.class("relative min-h-11 flex-row items-center justify-between gap-2 py-2")
-					.class(tone_class("hover:bg", MIST))
+					.class(crate::theme::HOVER_BG_MIST)
 					.child(calm::row_rule(Rule::Light))
 					.child(Text("Keyboard shortcuts").class("min-w-0 flex-1 text-base"))
 					.child(Icon::Right.draw("size-4", INK_2))
@@ -934,7 +935,7 @@ pub fn Page(route: &More, navigation: &Navigation) -> Element {
 	View()
 		.class(BODY)
 		.class("relative h-full min-h-0 w-full")
-		.class(tone_class("bg", PAPER))
+		.class(crate::theme::BG_PAPER)
 		.child(page)
 		.children(screen.shortcuts.get().then(|| shortcuts_sheet(&screen)))
 		.children(

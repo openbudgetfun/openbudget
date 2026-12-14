@@ -8,6 +8,7 @@
 
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
+use crate::remember_keyed;
 use leptoskit_skribble::ink::tone_class;
 use openbudget_api::BudgetMonth;
 
@@ -154,7 +155,7 @@ pub(crate) fn first_payday(month: &BudgetMonth, selection: &Selection) -> Option
 					.child(
 						Text(step.how)
 							.class("text-sm")
-							.class(tone_class("text", INK_2)),
+							.class(crate::theme::TEXT_INK_2),
 					)
 					.child(
 						View()
@@ -181,8 +182,8 @@ pub(crate) fn first_payday(month: &BudgetMonth, selection: &Selection) -> Option
 			.aria_label("Your first payday")
 			.test_id("plan-first-payday")
 			.class("gap-3 rounded-xl border p-4")
-			.class(tone_class("border", RULE))
-			.class(tone_class("bg", MIST))
+			.class(crate::theme::BORDER_RULE)
+			.class(crate::theme::BG_MIST)
 			.child(header)
 			.child(list),
 	)

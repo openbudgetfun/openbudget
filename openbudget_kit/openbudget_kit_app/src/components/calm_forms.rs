@@ -16,7 +16,6 @@ use leptoskit_skribble::skribble_core::components;
 use crate::theme::BALLPOINT;
 use crate::theme::BODY;
 use crate::theme::FIGURES;
-use crate::theme::MIST_2;
 use crate::theme::OPENBUDGET;
 use crate::theme::SELECT;
 use crate::theme::TRANSPARENT;
@@ -381,7 +380,7 @@ fn check_inner(
 			.role(Role::Checkbox)
 			.aria_checked(checked)
 			.class("size-11 shrink-0 items-center justify-center rounded-lg")
-			.class(tone_class("hover:bg", MIST_2))
+			.class(crate::theme::HOVER_BG_MIST_2)
 			.on_press(move || toggle(!checked))
 			.child(
 				View()
@@ -407,7 +406,7 @@ fn choice_control(label: &str, detail: Option<&str>, selected: bool, disabled: b
 		.role(Role::Radio)
 		.aria_checked(selected)
 		.class(BODY)
-		.class(tone_class("hover:bg", MIST_2))
+		.class(crate::theme::HOVER_BG_MIST_2)
 		.child(choice_mark(selected, &focus));
 	let control = focus.control(control);
 	// An option with a detail is a small card, outlined in the ballpoint
@@ -476,11 +475,11 @@ pub(crate) fn account_row(
 		None => row,
 	};
 	row.class(BODY)
-		.class(tone_class("hover:bg", MIST_2))
+		.class(crate::theme::HOVER_BG_MIST_2)
 		.class(if selected {
-			tone_class("bg", SELECT)
+			crate::theme::BG_SELECT
 		} else {
-			String::new()
+			""
 		})
 		.class(WRAPPING_ROW)
 		.child(crate::components::calm::row_rule(
@@ -495,7 +494,7 @@ pub(crate) fn account_row(
 				.children(metadata.map(|text| {
 					Text(text)
 						.class("text-[0.8125rem]")
-						.class(tone_class("text", crate::theme::INK_3))
+						.class(crate::theme::TEXT_INK_3)
 				})),
 		)
 		.child(
@@ -504,9 +503,9 @@ pub(crate) fn account_row(
 				.class("min-w-0 grow text-end text-lg")
 				.class(crate::theme::LARGE_LEADING)
 				.class(if negative {
-					tone_class("text", crate::theme::OVERSPENT_PEN)
+					crate::theme::TEXT_OVERSPENT_PEN
 				} else {
-					String::new()
+					""
 				}),
 		)
 }

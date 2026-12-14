@@ -124,10 +124,16 @@ pub const BG_BRAND: &str = "bg-[#5b3fe0] dark:bg-[#a48bff]";
 pub const BG_BALLPOINT: &str = "bg-[#5b3fe0] dark:bg-[#b7a5ff]";
 pub const HOVER_BG_MIST: &str = "hover:bg-[#f5f0ff] dark:hover:bg-[#261f46]";
 pub const HOVER_BG_MIST_2: &str = "hover:bg-[#ece4ff] dark:hover:bg-[#332a5a]";
+pub const HOVER_BG_SELECT: &str = "hover:bg-[#e9e0ff] dark:hover:bg-[#382c66]";
 pub const HOVER_TEXT_INK: &str = "hover:text-[#1f1a2e] dark:hover:text-[#f7f2ff]";
 pub const BORDER_RULE: &str = "border-[#e6dff2] dark:border-[#453b70]";
 pub const BORDER_CONTROL: &str = "border-[#7d7399] dark:border-[#998ec8]";
 pub const BORDER_BALLPOINT: &str = "border-[#5b3fe0] dark:border-[#b7a5ff]";
+pub const BORDER_OVERSPENT_PEN: &str = "border-[#c42b3b] dark:border-[#ff8fa0]";
+pub const BG_SUN_WASH: &str = "bg-[#ffedb0] dark:bg-[#3b2b1d]";
+pub const TEXT_SUN_PEN: &str = "text-[#94560a] dark:text-[#ffd45c]";
+pub const BORDER_SUN_PEN: &str = "border-[#94560a] dark:border-[#ffd45c]";
+pub const BG_CORAL_WASH: &str = "bg-[#ffdcd2] dark:bg-[#421c32]";
 pub const PLACEHOLDER_INK_3: &str = "placeholder:text-[#5f5677] dark:placeholder:text-[#b8aee0]";
 
 /// One of the app's named colours: a pen that reads as text, icon or chart
@@ -1162,5 +1168,46 @@ mod source_tests {
 		let slow = &sketch.children[0];
 		assert_eq!(slow.props.test_id(), Some("picker-pencil-slow"));
 		assert!(format!("{slow:?}").contains("Sketching your budgets while they arrive…"));
+	}
+
+	#[test]
+	fn static_tone_class_constants_match_tone_class() {
+		use super::*;
+
+		for (actual, expected) in [
+			(TEXT_INK, tone_class("text", INK)),
+			(TEXT_INK_2, tone_class("text", INK_2)),
+			(TEXT_INK_3, tone_class("text", INK_3)),
+			(TEXT_BRAND, tone_class("text", BRAND)),
+			(TEXT_BALLPOINT, tone_class("text", BALLPOINT)),
+			(TEXT_PAPER, tone_class("text", PAPER)),
+			(TEXT_FUNDED_PEN, tone_class("text", FUNDED_PEN)),
+			(TEXT_NEEDS_MONEY_PEN, tone_class("text", NEEDS_MONEY_PEN)),
+			(TEXT_OVERSPENT_PEN, tone_class("text", OVERSPENT_PEN)),
+			(BG_PAPER, tone_class("bg", PAPER)),
+			(BG_MIST, tone_class("bg", MIST)),
+			(BG_MIST_2, tone_class("bg", MIST_2)),
+			(BG_SELECT, tone_class("bg", SELECT)),
+			(BG_SIDEBAR, tone_class("bg", SIDEBAR)),
+			(BG_RULE, tone_class("bg", RULE)),
+			(BG_CONTROL, tone_class("bg", CONTROL)),
+			(BG_BRAND, tone_class("bg", BRAND)),
+			(BG_BALLPOINT, tone_class("bg", BALLPOINT)),
+			(HOVER_BG_MIST, tone_class("hover:bg", MIST)),
+			(HOVER_BG_MIST_2, tone_class("hover:bg", MIST_2)),
+			(HOVER_BG_SELECT, tone_class("hover:bg", SELECT)),
+			(HOVER_TEXT_INK, tone_class("hover:text", INK)),
+			(BORDER_RULE, tone_class("border", RULE)),
+			(BORDER_CONTROL, tone_class("border", CONTROL)),
+			(BORDER_BALLPOINT, tone_class("border", BALLPOINT)),
+			(BORDER_OVERSPENT_PEN, tone_class("border", OVERSPENT_PEN)),
+			(BG_SUN_WASH, tone_class("bg", SUN.wash)),
+			(TEXT_SUN_PEN, tone_class("text", SUN.pen)),
+			(BORDER_SUN_PEN, tone_class("border", SUN.pen)),
+			(BG_CORAL_WASH, tone_class("bg", CORAL.wash)),
+			(PLACEHOLDER_INK_3, tone_class("placeholder:text", INK_3)),
+		] {
+			assert_eq!(actual, expected);
+		}
 	}
 }

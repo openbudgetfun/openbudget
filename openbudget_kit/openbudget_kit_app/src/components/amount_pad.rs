@@ -127,7 +127,7 @@ fn keypad_inner(test_id: &str, decimals: u8, on_key: OnKey, done: Option<Done>) 
 						)
 						.tab_index(-1)
 						.class("min-h-11 flex-1 items-center justify-center rounded-lg")
-						.class(tone_class("bg", MIST_2))
+						.class(crate::theme::BG_MIST_2)
 						.child(match key {
 							"Backspace" => Icon::Left.draw("size-5", INK_2),
 							"." if !enabled => View(),
@@ -148,11 +148,11 @@ fn keypad_inner(test_id: &str, decimals: u8, on_key: OnKey, done: Option<Done>) 
 				.aria_description("Puts the keypad away.".to_owned())
 				.test_id("keypad-done")
 				.class("min-w-0 flex-1 items-center justify-center rounded-lg")
-				.class(tone_class("bg", SELECT))
+				.class(crate::theme::BG_SELECT)
 				.child(
 					Text("Done")
 						.class("text-base leading-6 font-bold")
-						.class(tone_class("text", BALLPOINT)),
+						.class(crate::theme::TEXT_BALLPOINT),
 				)
 				.on_press(done)
 		}))
@@ -231,7 +231,7 @@ impl AmountPad<'_> {
 				View()
 					.aria_hidden(true)
 					.class("absolute bottom-0 left-0 h-0.5 w-full")
-					.class(tone_class("bg", BALLPOINT)),
+					.class(crate::theme::BG_BALLPOINT),
 			)
 			.on_key(move |key| {
 				if key.meta || key.ctrl || key.alt {

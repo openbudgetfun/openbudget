@@ -6,6 +6,7 @@ use leptoskit::native::EventOutcome;
 use leptoskit::native::KeyPress;
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
+use crate::remember_keyed;
 use leptoskit_skribble::HighlightKind;
 use leptoskit_skribble::WiredHighlight;
 use leptoskit_skribble::ink::tone_class;
@@ -171,7 +172,7 @@ impl Ledger {
 			View()
 				.test_id("register-bulk")
 				.class("flex-row flex-wrap items-center gap-x-4 px-4")
-				.class(tone_class("bg", SELECT))
+				.class(crate::theme::BG_SELECT)
 				.child(Text(format!("{} selected", checked.len())).class("text-sm font-bold"))
 				.child(
 					calm::action("Recategorise")
@@ -493,7 +494,7 @@ impl Ledger {
 			.child(
 				Text(direction)
 					.class("text-sm font-semibold")
-					.class(tone_class("text", INK_2)),
+					.class(crate::theme::TEXT_INK_2),
 			)
 			.child(detail_marker(
 				Text(amount).class(FIGURES).class("text-4xl"),
@@ -544,7 +545,7 @@ impl Ledger {
 					Some(memo) => Text(memo.to_owned()).class("text-sm"),
 					None => Text("No memo")
 						.class("text-sm italic")
-						.class(tone_class("text", INK_3)),
+						.class(crate::theme::TEXT_INK_3),
 				},
 			))
 			.child(detail_field(
@@ -590,7 +591,7 @@ impl Ledger {
 							.link(target, &label)
 							.role(Role::Link)
 							.class("min-h-11 flex-row items-center gap-1 rounded-lg px-1")
-							.class(tone_class("hover:bg", MIST))
+							.class(crate::theme::HOVER_BG_MIST)
 							.child(Icon::Transfer.draw("size-4 shrink-0", BALLPOINT))
 							.child(Text(label).class(BODY).class("text-base")),
 					),
@@ -654,7 +655,7 @@ impl Ledger {
 					.child(
 						calm::action("Delete")
 							.class("self-start")
-							.class(tone_class("text", OVERSPENT_PEN))
+							.class(crate::theme::TEXT_OVERSPENT_PEN)
 							.unavailable(if self.busy() {
 								Some(WAIT_FOR_CHANGE)
 							} else {
@@ -765,7 +766,7 @@ impl Ledger {
 				.child(
 					Text(format!("{name} in {month_name}"))
 						.class("text-sm font-semibold")
-						.class(tone_class("text", INK_2)),
+						.class(crate::theme::TEXT_INK_2),
 				)
 				.child(
 					Text(words)
@@ -791,7 +792,7 @@ fn detail_field(label: &str, value: Element) -> Element {
 		.child(
 			Text(label.to_owned())
 				.class("w-16 text-[0.8125rem]")
-				.class(tone_class("text", INK_3)),
+				.class(crate::theme::TEXT_INK_3),
 		)
 		.child(View().class("min-w-0 flex-1").child(value))
 }
@@ -1042,7 +1043,7 @@ pub(super) fn editor(ledger: &Ledger, row: &TransactionView, inline: bool) -> El
 	let content = if inline {
 		View()
 			.test_id("register-edit-row")
-			.class(tone_class("bg", SELECT))
+			.class(crate::theme::BG_SELECT)
 			.child(
 				View()
 					.role(Role::Row)

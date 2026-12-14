@@ -969,14 +969,14 @@ fn overlay_view(line: &str) -> Element {
 					// through, or running into, the line.
 					View()
 						.class("max-w-full items-center gap-3 rounded-3xl px-10 py-8")
-						.class(tone_class("bg", PAPER))
+						.class(crate::theme::BG_PAPER)
 						.child(Icon::Import.draw("size-10", BALLPOINT).aria_hidden(true))
 						.child(
 							Text(line.to_owned())
 								.role(Role::Status)
 								.class(DISPLAY)
 								.class("text-center text-2xl")
-								.class(tone_class("text", INK)),
+								.class(crate::theme::TEXT_INK),
 						),
 				),
 		)
@@ -1064,7 +1064,7 @@ pub(crate) fn panel(
 				offer.left_out
 			))
 			.class("text-sm")
-			.class(tone_class("text", INK_3)),
+			.class(crate::theme::TEXT_INK_3),
 		);
 	}
 	if plan.accounts {
@@ -1145,14 +1145,14 @@ fn preview(offer: &Offer) -> Option<Element> {
 				Text(row.join("  ·  "))
 					.class("text-sm")
 					.class("truncate")
-					.class(tone_class("text", INK_2))
+					.class(crate::theme::TEXT_INK_2)
 			});
 			Some(
 				View()
 					.test_id("intake-preview")
 					.aria_hidden(true)
 					.class("gap-1 rounded-lg px-3 py-2")
-					.class(tone_class("bg", MIST))
+					.class(crate::theme::BG_MIST)
 					.children(rows),
 			)
 		}

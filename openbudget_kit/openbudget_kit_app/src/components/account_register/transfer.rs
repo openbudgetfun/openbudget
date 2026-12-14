@@ -3,6 +3,7 @@
 use chrono::Datelike;
 use leptoskit::native::EventOutcome;
 use leptoskit::prelude::*;
+use crate::remember_keyed;
 use leptoskit_skribble::ink::tone_class;
 use openbudget_money::currency_symbol_for_code;
 use openbudget_api::Account;
@@ -566,7 +567,7 @@ pub(super) fn sheet(ledger: &Ledger, existing: Option<&TransactionView>) -> Elem
 						implied_rate(sent, from, received, to)
 					))
 					.class("text-sm")
-					.class(tone_class("text", INK_3))
+					.class(crate::theme::TEXT_INK_3)
 				})
 		} else if let Some(((minor, rate_day), quote)) =
 			estimated.zip(quote.as_ref().and_then(|quote| quote.as_ref().ok()))

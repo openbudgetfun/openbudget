@@ -58,6 +58,60 @@ mod extension;
 #[cfg(feature = "extension")]
 leptoskit::extension::entry!(main: extension::main);
 
+struct Fnv1a(u64);
+
+impl std::hash::Hasher for Fnv1a {
+	#[inline]
+	fn finish(&self) -> u64 {
+		self.0
+	}
+
+	#[inline(never)]
+	fn write(&mut self, bytes: &[u8]) {
+		for &b in bytes {
+			self.0 ^= u64::from(b);
+			self.0 = self.0.wrapping_mul(0x0000_0100_0000_01B3);
+		}
+	}
+}
+
+/// Type-erased wrapper around [`leptoskit::prelude::remember_keyed`] that hashes
+/// heterogeneous key tuples into a single `u64` and erases the initializer
+/// closure type `F` so `ScreenState::signal` is monomorphized once per value
+/// type `T` instead of once per `(K, T, F)` call site.
+#[track_caller]
+#[inline]
+pub(crate) fn remember_keyed<K, T>(
+	key: &K,
+	init: impl FnOnce() -> T,
+) -> leptoskit::reactive::RwSignal<T>
+where
+	K: std::hash::Hash + ?Sized,
+	T: Send + Sync + 'static,
+{
+	use std::hash::Hasher as _;
+
+	let mut hasher = Fnv1a(0xcbf2_9ce4_8422_2325);
+	key.hash(&mut hasher);
+	let hashed = hasher.finish();
+	let mut init = Some(init);
+	remember_keyed_hashed(hashed, &mut || {
+		init.take().expect("remember_keyed initializer runs once")()
+	})
+}
+
+#[track_caller]
+#[inline(never)]
+fn remember_keyed_hashed<T>(
+	key: u64,
+	init: &mut dyn FnMut() -> T,
+) -> leptoskit::reactive::RwSignal<T>
+where
+	T: Send + Sync + 'static,
+{
+	leptoskit::prelude::remember_keyed(&key, || init())
+}
+
 /// Creates a portable, independently owned app for headless hosts.
 /// Reuse the returned renderer for every frame of the same application.
 pub fn screen() -> impl Fn() -> leptoskit::prelude::Element {

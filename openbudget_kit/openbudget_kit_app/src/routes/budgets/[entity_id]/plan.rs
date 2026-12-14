@@ -6,6 +6,7 @@ use chrono::NaiveDate;
 use leptoskit::native::Invalid;
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
+use crate::remember_keyed;
 use leptoskit_router::Route;
 use leptoskit_skribble::ButtonVariant;
 use leptoskit_skribble::WiredBox;
@@ -926,8 +927,8 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 						.role(Role::Link)
 						.test_id("plan-uncategorised")
 						.class("self-start max-w-full min-h-9 flex-row flex-wrap items-center gap-x-1.5 rounded-lg border px-2.5 py-1")
-						.class(tone_class("bg", SUN.wash))
-						.class(tone_class("border", SUN.pen))
+						.class(crate::theme::BG_SUN_WASH)
+						.class(crate::theme::BORDER_SUN_PEN)
 						.child(Icon::Alert.draw("size-4", SUN.pen))
 						.child(
 							Text(format!("{figure} spent without a category"))
@@ -937,7 +938,7 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 						.child(
 							Text("Sort it →")
 								.class("text-sm font-semibold")
-								.class(tone_class("text", SUN.pen)),
+								.class(crate::theme::TEXT_SUN_PEN),
 						)
 				}))
 				.children((!money.blocked()).then(|| {
@@ -963,8 +964,8 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 						Pressable(format!("{summary}. Cover {name}"))
 							.test_id("plan-phone-overspent")
 							.class("min-[900px]:hidden self-start max-w-full min-h-11 flex-row flex-wrap items-center gap-x-1.5 rounded-lg border px-2.5 py-1")
-							.class(tone_class("bg", crate::theme::CORAL.wash))
-							.class(tone_class("border", crate::theme::OVERSPENT_PEN))
+							.class(crate::theme::BG_CORAL_WASH)
+							.class(crate::theme::BORDER_OVERSPENT_PEN)
 							.child(Icon::Alert.draw("size-4", crate::theme::OVERSPENT_PEN))
 							.child(
 								Text(summary)

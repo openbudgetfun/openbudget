@@ -11,6 +11,7 @@ use leptoskit::native::NativeEvent;
 use leptoskit::native::NativeEventSlot;
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
+use crate::remember_keyed;
 use leptoskit_skribble::ink::tone_class;
 use openbudget_api::Account;
 use openbudget_api::RecurringReference;
@@ -919,9 +920,9 @@ impl Ledger {
 			.class(ROW)
 			.class("relative min-h-[64px] py-2 min-[900px]:min-h-[54px] min-[900px]:py-2.5")
 			.class(if selected {
-				tone_class("hover:bg", SELECT)
+				crate::theme::HOVER_BG_SELECT
 			} else {
-				HOVER_BG_MIST.to_owned()
+				HOVER_BG_MIST
 			})
 			.class(if selected { BG_SELECT } else { "" })
 			.child(calm::row_rule(calm::Rule::Light))

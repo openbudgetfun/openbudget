@@ -4,8 +4,9 @@ pub(crate) mod purchases;
 
 use crate::components::{calm, calm_forms, entry_form};
 use crate::services::{session::Session, tasks};
-use crate::theme::{BG_BRAND, CORAL, FIGURES, GRAPE, INK_2, MINT, TEXT_PAPER};
+use crate::theme::{BG_BRAND, CORAL, FIGURES, GRAPE, MINT, TEXT_PAPER};
 use leptoskit::prelude::*;
+use crate::remember_keyed;
 use leptoskit_skribble::ink::tone_class;
 use openbudget_money::{
 	currency_decimals_for_code, format_minor_for_code, format_minor_units, parse_money_input,
@@ -35,7 +36,7 @@ fn items(v: &Value) -> &[Value] {
 fn note(s: impl Into<String>) -> Element {
 	Text(s.into())
 		.class("text-sm")
-		.class(tone_class("text", INK_2))
+		.class(crate::theme::TEXT_INK_2)
 }
 fn row() -> Element {
 	View().class("w-full gap-3 min-[600px]:flex-row")
@@ -290,7 +291,7 @@ impl Editor {
 			.children((!s.message.is_empty()).then(|| {
 				Text(s.message.clone())
 					.class("text-sm font-semibold")
-					.class(tone_class("text", INK_2))
+					.class(crate::theme::TEXT_INK_2)
 			}))
 			.children(s.pending.then(|| note("Working…")));
 		if p.is_null() {
@@ -555,7 +556,7 @@ impl Editor {
 						.child(
 							Text(date)
 								.class("text-sm min-[600px]:w-28")
-								.class(tone_class("text", INK_2)),
+								.class(crate::theme::TEXT_INK_2),
 						)
 						.child(Text(label).class("text-sm min-w-0 min-[600px]:flex-1")),
 				)

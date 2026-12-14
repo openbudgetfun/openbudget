@@ -3,11 +3,11 @@
 use std::sync::Arc;
 
 use leptoskit::prelude::*;
+use crate::remember_keyed;
 use openbudget_agent_views::Envelopes;
 use openbudget_agent_views::ReplyView;
 use openbudget_agent_views::Widgets;
 use serde_json::Value;
-use sha2::Digest as _;
 
 use super::assistant_document;
 use crate::components::calm;
@@ -53,8 +53,9 @@ struct BudgetView {
 	/// Model document already checked with `assistant_document::inspect`.
 	document: Option<String>,
 	envelopes: Envelopes,
-	/// Length-prefixed SHA-256 of `data.envelopes`, avoiding JSON re-serialization.
-	data_fingerprint: [u8; 32],
+	/// Length-prefixed 128-bit FNV-1a fingerprint of `data.envelopes`, avoiding
+	/// JSON re-serialization and keeping `sha2` out of the Assistant split chunk.
+	data_fingerprint: u128,
 	fallback: String,
 	truncated: bool,
 	month_label: String,
@@ -94,23 +95,32 @@ pub fn validate(value: &Value, context: &ViewContext) -> Option<ValidatedView> {
 	Some(ValidatedView { kind })
 }
 
-fn envelopes_fingerprint(rows: &[Value]) -> [u8; 32] {
-	let mut hasher = sha2::Sha256::new();
-	hasher.update((rows.len() as u64).to_le_bytes());
+fn fnv1a_128_update(mut hash: u128, bytes: &[u8]) -> u128 {
+	const PRIME: u128 = 0x0000_0000_0100_0000_0000_0000_0000_013B;
+	for &byte in bytes {
+		hash ^= u128::from(byte);
+		hash = hash.wrapping_mul(PRIME);
+	}
+	hash
+}
+
+fn envelopes_fingerprint(rows: &[Value]) -> u128 {
+	let mut hash: u128 = 0x6c62_272e_07bb_0142_62b8_2175_6295_c58d;
+	hash = fnv1a_128_update(hash, &(rows.len() as u64).to_le_bytes());
 	for row in rows {
 		if let Some(map) = row.as_object() {
-			hasher.update((map.len() as u64).to_le_bytes());
+			hash = fnv1a_128_update(hash, &(map.len() as u64).to_le_bytes());
 			for (key, value) in map {
-				hasher.update((key.len() as u64).to_le_bytes());
-				hasher.update(key.as_bytes());
+				hash = fnv1a_128_update(hash, &(key.len() as u64).to_le_bytes());
+				hash = fnv1a_128_update(hash, key.as_bytes());
 				if let Some(text) = value.as_str() {
-					hasher.update((text.len() as u64).to_le_bytes());
-					hasher.update(text.as_bytes());
+					hash = fnv1a_128_update(hash, &(text.len() as u64).to_le_bytes());
+					hash = fnv1a_128_update(hash, text.as_bytes());
 				}
 			}
 		}
 	}
-	hasher.finalize().into()
+	hash
 }
 
 fn budget(value: &Value, context: &ViewContext) -> Option<BudgetView> {
@@ -169,7 +179,7 @@ fn budget(value: &Value, context: &ViewContext) -> Option<BudgetView> {
 	let data_fingerprint = if document.is_some() {
 		envelopes_fingerprint(data)
 	} else {
-		[0; 32]
+		0
 	};
 	let month_label = chrono::NaiveDate::from_ymd_opt(month / 100, (month % 100) as u32, 1)
 		.map(|date| date.format("%B %Y").to_string())

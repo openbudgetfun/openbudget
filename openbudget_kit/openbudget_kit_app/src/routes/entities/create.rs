@@ -8,6 +8,7 @@
 use leptoskit::native::FocusRequest;
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
+use crate::remember_keyed;
 use leptoskit_router::Route;
 use leptoskit_skribble::ButtonVariant;
 use leptoskit_skribble::ink::tone_class;
@@ -350,9 +351,9 @@ fn steps(current: Step, started: bool) -> Element {
 		View()
 			.class("flex-row items-center gap-1.5 rounded-[0.75rem] px-2 py-0.5")
 			.class(if here {
-				tone_class("bg", SELECT)
+				crate::theme::BG_SELECT
 			} else {
-				String::new()
+				""
 			})
 			.child(
 				View()
@@ -383,7 +384,7 @@ fn problem(text: impl Into<String>) -> Element {
 	Text(text.into())
 		.role(Role::Alert)
 		.class("text-sm")
-		.class(tone_class("text", OVERSPENT_PEN))
+		.class(crate::theme::TEXT_OVERSPENT_PEN)
 }
 
 /// A heading over a group of choices.
@@ -629,7 +630,7 @@ fn budget_step(
 				.child(
 					Text(counted)
 						.class("text-sm")
-						.class(tone_class("text", INK_2)),
+						.class(crate::theme::TEXT_INK_2),
 				),
 		)
 		.child(
@@ -774,7 +775,7 @@ fn money_step(context: &Context, draft: &SetupDraft) -> (Element, Actions) {
 				"What your bank shows today, in {symbol}. Owe money on a card? Make it a minus."
 			))
 			.class("text-sm")
-			.class(tone_class("text", INK_2)),
+			.class(crate::theme::TEXT_INK_2),
 		)
 		.child(
 			calm::action("Skip, add accounts later")
@@ -904,7 +905,7 @@ fn categories_step(
 		.child(
 			Text(summary)
 				.class("text-sm")
-				.class(tone_class("text", INK_2)),
+				.class(crate::theme::TEXT_INK_2),
 		)
 		.children(shown.map(problem));
 	(
@@ -927,7 +928,7 @@ fn group_editor(memory: &SetupMemory, currency: &str, group: usize, draft: &Grou
 			.class(BODY)
 			.class("min-h-11 w-full min-w-0 rounded-lg border-0 px-2 text-lg font-semibold")
 			.class(tone_class("bg", TRANSPARENT))
-			.class(tone_class("text", INK))
+			.class(crate::theme::TEXT_INK)
 			.on_change(move |value| {
 				memory.edit(|draft| draft.groups[group].name = value.to_owned());
 			})
@@ -953,8 +954,8 @@ fn group_editor(memory: &SetupMemory, currency: &str, group: usize, draft: &Grou
 				.placeholder("Category name")
 				.class(BODY)
 				.class("min-h-11 min-w-0 flex-1 rounded-lg border px-2 text-base")
-				.class(tone_class("border", RULE))
-				.class(tone_class("bg", PAPER))
+				.class(crate::theme::BORDER_RULE)
+				.class(crate::theme::BG_PAPER)
 				.class(tone_class("text", if item.keep { INK } else { INK_3 }))
 				.on_change(move |value| {
 					memory.edit(|draft| {
@@ -979,9 +980,9 @@ fn group_editor(memory: &SetupMemory, currency: &str, group: usize, draft: &Grou
 				.keyboard(calm_forms::amount_keyboard(currency))
 				.class(FIGURES)
 				.class("min-h-11 w-24 shrink-0 rounded-lg border px-2 text-base text-end md:w-32")
-				.class(tone_class("border", RULE))
-				.class(tone_class("bg", PAPER))
-				.class(tone_class("text", INK))
+				.class(crate::theme::BORDER_RULE)
+				.class(crate::theme::BG_PAPER)
+				.class(crate::theme::TEXT_INK)
 				.on_change(move |value| {
 					memory.edit(|draft| {
 						draft.groups[group].categories[category].target = value.to_owned();
@@ -1133,12 +1134,12 @@ fn making(
 				Text(sentence)
 					.role(Role::Alert)
 					.class("text-base")
-					.class(tone_class("text", OVERSPENT_PEN)),
+					.class(crate::theme::TEXT_OVERSPENT_PEN),
 			)
 			.child(
 				Text(draft.progress_sentence())
 					.class("text-sm")
-					.class(tone_class("text", INK_2)),
+					.class(crate::theme::TEXT_INK_2),
 			)
 			.child(actions(
 				primary("Create the rest", carry_on),

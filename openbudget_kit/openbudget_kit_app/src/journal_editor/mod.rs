@@ -6,6 +6,7 @@ mod view;
 use std::sync::Arc;
 
 use leptoskit::prelude::*;
+use crate::remember_keyed;
 use openbudget_api::Client;
 use openbudget_api::EntityKind;
 use openbudget_api::Error;

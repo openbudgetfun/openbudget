@@ -8,8 +8,8 @@
 //! it.
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
+use crate::remember_keyed;
 use leptoskit_router::Route;
-use leptoskit_skribble::ink::tone_class;
 use uuid::Uuid;
 
 use crate::components::calm;
@@ -19,7 +19,6 @@ use crate::services::reader;
 use crate::services::reader::ViewProblem;
 use crate::services::session;
 use crate::services::tasks;
-use crate::theme::INK_2;
 
 #[derive(Route, Clone, Debug, PartialEq)]
 pub struct SavedView {
@@ -100,7 +99,7 @@ fn page(navigation: &Navigation, shown: Shown, view: Option<Uuid>) -> Element {
 					 made. This is guidance, not financial advice."
 				))
 				.class("text-sm")
-				.class(tone_class("text", INK_2)),
+				.class(crate::theme::TEXT_INK_2),
 			)
 			.child(frame(view)),
 		Shown::Problem(ViewProblem::Missing) => Alert(
