@@ -1,5 +1,5 @@
 ---
-openbudget_app: user_improve
+openbudget: user_improve
 ---
 
 # Books calls an entry an entry everywhere

@@ -1,5 +1,5 @@
 ---
-openbudget_core: feat
+openbudget: feat
 ---
 
 # Add the tax pack manifest and rule-set contract

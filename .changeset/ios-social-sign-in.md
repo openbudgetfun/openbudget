@@ -1,6 +1,6 @@
 ---
-openbudget_app: native
-openbudget_server: feat
+openbudget: native
+openbudget_kit: feat
 ---
 
 # Wire native iOS Google and Apple sign-in

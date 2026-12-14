@@ -1,6 +1,6 @@
 ---
-openbudget_site: feat
-openbudget_app: docs
+openbudget: feat
+openbudget_kit: docs
 ---
 
 # Add the store listing text and the policy pages it links to

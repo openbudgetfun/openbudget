@@ -1,5 +1,5 @@
 ---
-openbudget_app: user_improve
+openbudget: user_improve
 ---
 
 # A Mac menu bar that works

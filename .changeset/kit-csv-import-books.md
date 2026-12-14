@@ -1,5 +1,5 @@
 ---
-openbudget_app: user_fix
+openbudget: user_fix
 ---
 
 # Bank rows you import can be recorded in Books

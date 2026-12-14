@@ -1,7 +1,5 @@
 ---
-openbudget_client: feat
-openbudget_core: feat
-openbudget_server: feat
+openbudget: feat
 ---
 
 # Add the filing calendar (C5)

@@ -1,5 +1,5 @@
 ---
-openbudget_server: feat
+openbudget: feat
 ---
 
 # Resolve and store Money guide citations (G9)

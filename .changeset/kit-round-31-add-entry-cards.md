@@ -1,5 +1,5 @@
 ---
-openbudget_app: user_improve
+openbudget: user_improve
 ---
 
 # Add entry shows what is waiting: money still to book, missing receipts and drafts

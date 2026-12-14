@@ -1,5 +1,5 @@
 ---
-openbudget_server: feat
+openbudget: feat
 ---
 
 # Serve `/mcp` from the app server with LeptosKit

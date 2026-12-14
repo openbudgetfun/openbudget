@@ -1,5 +1,5 @@
 ---
-openbudget_app: user_improve
+openbudget: user_improve
 ---
 
 # Sign-in screens start at the top on a phone and draw the three steps of signing up

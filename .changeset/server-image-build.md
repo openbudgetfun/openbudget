@@ -1,5 +1,5 @@
 ---
-openbudget_server: fix
+openbudget: fix
 ---
 
 # Build the server image from the workspace and apply migrations on start

@@ -1,5 +1,5 @@
 ---
-openbudget_server: security
+openbudget: security
 ---
 
 # Agent requests never follow redirects, and compressed responses keep their promises

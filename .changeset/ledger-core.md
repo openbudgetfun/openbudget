@@ -1,7 +1,5 @@
 ---
-"openbudget_core": feat
-"openbudget_server": feat
-"openbudget_client": feat
+openbudget: feat
 ---
 
 # Double-entry ledger foundation: core model, posting service and trial balance

@@ -1,7 +1,5 @@
 ---
-openbudget_server: feat
-openbudget_client: feat
-openbudget_core: feat
+openbudget: feat
 ---
 
 # Wallet spam classifier, verdicts and valuation rules (W2.2)

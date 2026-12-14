@@ -1,6 +1,5 @@
 ---
-openbudget_client: feat
-openbudget_server: feat
+openbudget: feat
 ---
 
 # Add private receipt inbox endpoints for personal budgets

@@ -1,8 +1,7 @@
 ---
-openbudget_app: native
-openbudget_ui: feat
-openbudget_site: feat
-openbudget_scripts: chore
+openbudget: native
+openbudget_kit: feat
+# Historical tooling annotation (no version bump) was openbudget_scripts: chore.
 ---
 
 # Reprint the identity and design system as a vivid Skribble zine

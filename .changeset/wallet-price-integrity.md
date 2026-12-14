@@ -1,5 +1,5 @@
 ---
-openbudget_server: fix
+openbudget: fix
 ---
 
 # Wallet revaluation uses configured price credentials and records honest quality

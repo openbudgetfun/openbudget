@@ -1,5 +1,5 @@
 ---
-openbudget_app: user_fix
+openbudget: user_fix
 ---
 
 # Record transactions in Uganda and more countries

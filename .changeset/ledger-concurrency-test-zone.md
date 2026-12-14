@@ -1,5 +1,5 @@
 ---
-openbudget_server: test
+openbudget: test
 ---
 
 # Ledger reviewed-post race test starts its requests outside the lock holder

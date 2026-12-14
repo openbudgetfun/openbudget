@@ -1,5 +1,5 @@
 ---
-openbudget_app: test
+openbudget: test
 ---
 
 # Keep More-screen Patrol flows off the live client

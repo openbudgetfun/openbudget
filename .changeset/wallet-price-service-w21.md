@@ -1,6 +1,5 @@
 ---
-openbudget_core: feat
-openbudget_server: feat
+openbudget: feat
 ---
 
 # CoinGecko and DefiLlama price service (W2.1)

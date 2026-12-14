@@ -1,6 +1,5 @@
 ---
-"openbudget_core": fix
-"openbudget_server": fix
+openbudget: fix
 ---
 
 # Tax profiles keep every field the core profile defines

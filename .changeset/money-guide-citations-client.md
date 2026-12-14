@@ -1,5 +1,5 @@
 ---
-openbudget_client: feat
+openbudget: feat
 ---
 
 # Add citations to the generated agent protocol

@@ -1,5 +1,5 @@
 ---
-openbudget_app: fix
+openbudget: fix
 ---
 
 # Post the Rust app's CSV import through `importRows` so rows keep their external ID

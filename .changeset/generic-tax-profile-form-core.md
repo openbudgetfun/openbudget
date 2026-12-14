@@ -1,5 +1,5 @@
 ---
-openbudget_core: refactor
+openbudget: refactor
 ---
 
 # Profiles read and take answers, for the generic tax profile form

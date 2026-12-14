@@ -1,6 +1,5 @@
 ---
-openbudget_core: feat
-openbudget_server: feat
+openbudget: feat
 ---
 
 # Life goals planned from the budget's own spending, with income ideas and guide tools

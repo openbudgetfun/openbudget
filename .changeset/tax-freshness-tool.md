@@ -1,5 +1,5 @@
 ---
-openbudget_core: feat
+openbudget: feat
 ---
 
 # Tax freshness tool and weekly re-check workflow

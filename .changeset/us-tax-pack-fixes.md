@@ -1,7 +1,5 @@
 ---
-openbudget_core: fix
-openbudget_app: fix
-openbudget_server: fix
+openbudget: fix
 ---
 
 # Fix the US federal tax rule pack

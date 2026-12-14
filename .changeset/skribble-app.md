@@ -1,6 +1,6 @@
 ---
-openbudget_app: refactor
-openbudget_ui: fix
+openbudget: refactor
+openbudget_kit: fix
 ---
 
 # Port the app screens onto the Skribble components

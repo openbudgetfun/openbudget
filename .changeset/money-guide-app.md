@@ -1,5 +1,5 @@
 ---
-openbudget_app: feat
+openbudget: feat
 ---
 
 # Render Money guide citations, disclaimers and the conversations-left estimate (G11)

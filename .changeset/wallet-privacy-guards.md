@@ -1,5 +1,5 @@
 ---
-openbudget_server: security
+openbudget: security
 ---
 
 # Privacy and cost guards for wallet providers

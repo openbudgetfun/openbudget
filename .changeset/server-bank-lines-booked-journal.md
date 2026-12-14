@@ -1,6 +1,5 @@
 ---
-openbudget_server: feat
-openbudget_client: feat
+openbudget: feat
 ---
 
 # `listBankTransactions` says which bank lines already have a book entry

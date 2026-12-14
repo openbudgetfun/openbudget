@@ -1,5 +1,5 @@
 ---
-openbudget_server: fix
+openbudget: fix
 ---
 
 # Let `serverpod generate` run again

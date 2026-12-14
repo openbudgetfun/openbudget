@@ -1,5 +1,5 @@
 ---
-openbudget_app: perf
+openbudget: perf
 ---
 
 # Optimize OpenBudget Kit reader, MCP, and mail backend hot paths

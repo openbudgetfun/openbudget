@@ -1,5 +1,5 @@
 ---
-openbudget_app: chore
+openbudget: chore
 ---
 
 # Adopt LeptosKit's drawn Skribble focus

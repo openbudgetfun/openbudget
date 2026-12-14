@@ -1,5 +1,5 @@
 ---
-openbudget_app: user_improve
+openbudget: user_improve
 ---
 
 # Pages under Settings and Taxes share one header, and primary buttons stand out

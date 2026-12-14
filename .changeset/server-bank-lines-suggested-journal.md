@@ -1,6 +1,5 @@
 ---
-openbudget_server: feat
-openbudget_client: feat
+openbudget: feat
 ---
 
 # Books bank list suggests a hand-booked entry that is probably each unbooked line

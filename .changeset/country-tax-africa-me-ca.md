@@ -1,5 +1,5 @@
 ---
-openbudget_core: feat
+openbudget: feat
 ---
 
 # Fill tax years and indirect tax for Africa, the Middle East and Central Asia

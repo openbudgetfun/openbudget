@@ -1,5 +1,5 @@
 ---
-openbudget_app: user_improve
+openbudget: user_improve
 ---
 
 # Books tabs share one set of names, and Receipts lists entries that need a receipt

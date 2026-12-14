@@ -1,5 +1,5 @@
 ---
-openbudget_app: fix
+openbudget: fix
 ---
 
 # Keep the Android activity through appearance changes and wire the Mac menu bar

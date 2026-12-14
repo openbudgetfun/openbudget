@@ -1,6 +1,5 @@
 ---
-openbudget_core: fix
-openbudget_app: fix
+openbudget: fix
 ---
 
 # Fix the German tax rule pack

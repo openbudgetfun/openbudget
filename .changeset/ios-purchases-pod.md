@@ -1,5 +1,5 @@
 ---
-openbudget_app: native
+openbudget: native
 ---
 
 # Build iOS with a CocoaPods-resolvable RevenueCat SDK

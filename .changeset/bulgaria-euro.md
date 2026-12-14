@@ -1,5 +1,5 @@
 ---
-openbudget_core: fix
+openbudget: fix
 ---
 
 # Bulgaria defaults to the euro

@@ -1,5 +1,5 @@
 ---
-openbudget_app: feat
+openbudget: feat
 ---
 
 # Run the private Money guide on the device through a pinned Tinfoil bridge
