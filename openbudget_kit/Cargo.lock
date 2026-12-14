@@ -4738,6 +4738,7 @@ dependencies = [
  "leptoskit_wire",
  "lettre",
  "lopdf",
+ "openbudget-api",
  "openbudget-core",
  "openbudget-db",
  "openbudget-intake",

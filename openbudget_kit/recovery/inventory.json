@@ -1,0 +1,78 @@
+{
+  "history_fixture": [
+    "account",
+    "account_valuation",
+    "agent_conversation",
+    "agent_usage_record",
+    "audit_event",
+    "entity",
+    "fx_rate",
+    "journal",
+    "journal_line",
+    "ledger_account",
+    "ledger_period_lock",
+    "wallet",
+    "wallet_holding",
+    "wallet_transaction"
+  ],
+  "revoke_and_reauthorize": [
+    "agent_access_token",
+    "agent_oauth_client",
+    "agent_oauth_grant",
+    "agent_oauth_request"
+  ],
+  "reconcile_provider": [
+    "agent_provider_settings",
+    "agent_usage_reservation",
+    "entitlement",
+    "plaid_connection",
+    "solana_billing_challenge",
+    "stripe_customer",
+    "wallet_network_state",
+    "wallet_preview_rate_window"
+  ],
+  "reconcile_identity": [
+    "entity_member",
+    "entity_invite",
+    "user_settings"
+  ],
+  "preserve_evidence": [
+    "data_import",
+    "data_import_blob",
+    "data_import_link",
+    "document_link",
+    "receipt_attachment",
+    "invoice_delivery"
+  ],
+  "remaining_conversion": [
+    "agent_message",
+    "agent_proposal",
+    "agent_view",
+    "asset_price",
+    "budget_template",
+    "budget_template_line",
+    "category",
+    "contact",
+    "envelope",
+    "envelope_goal",
+    "imagined_scenario",
+    "institution",
+    "institution_location",
+    "invoice",
+    "invoice_line",
+    "invoice_payment",
+    "invoice_profile",
+    "life_goal",
+    "life_preference",
+    "monthly_allocation",
+    "notice",
+    "payee",
+    "project_draft",
+    "recurring_transaction",
+    "tax_profile",
+    "transaction",
+    "transaction_line",
+    "transaction_rule",
+    "transfer"
+  ]
+}
