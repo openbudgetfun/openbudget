@@ -118,51 +118,68 @@ impl NativeGateway {
 
 		// 1. Personal Access Token (`obk_...`)
 		if token.starts_with("obk_") {
-			let hash = BackendState::sha256_hex(token.as_bytes());
-			let pat = AgentAccessToken::query()
-				.filter(|t| t.token_hash.eq(hash))
-				.first(&self.state.db)
-				.await
-				.map_err(|_| GatewayError::Unavailable)?
-				.ok_or(GatewayError::Unauthorized)?;
-			if pat.revoked_at.is_some() {
-				return Err(GatewayError::Unauthorized);
-			}
+			use sha2::Digest as _;
+			let digest: [u8; 32] = sha2::Sha256::digest(token.as_bytes()).into();
+			let cached_pat = if let Some(cached) = self.state.get_cached_pat(&digest) {
+				cached
+			} else {
+				let hash = BackendState::sha256_hex(token.as_bytes());
+				let pat = AgentAccessToken::query()
+					.filter(|t| t.token_hash.eq(hash))
+					.first(&self.state.db)
+					.await
+					.map_err(|_| GatewayError::Unavailable)?
+					.ok_or(GatewayError::Unauthorized)?;
+				if pat.revoked_at.is_some() {
+					return Err(GatewayError::Unauthorized);
+				}
+				let entry = crate::api::state::CachedPat {
+					id: pat.id,
+					user_id: pat.user_id,
+					name: pat.name,
+					can_propose: pat.can_propose,
+					can_write: pat.can_write,
+				};
+				self.state.put_cached_pat(digest, entry.clone());
+				entry
+			};
 			// 60-second debounced `last_used_at` update for read performance.
 			let should_stamp = {
 				let mut guard = self.last_used_cache.lock().unwrap();
 				let now = Instant::now();
-				match guard.get(&pat.id) {
+				match guard.get(&cached_pat.id) {
 					Some(&prev) if now.duration_since(prev) < LAST_USED_DEBOUNCE => false,
 					_ => {
-						guard.insert(pat.id, now);
+						guard.insert(cached_pat.id, now);
 						true
 					}
 				}
 			};
 			if should_stamp {
-				let mut pat_upd = pat.clone();
-				pat_upd.last_used_at = Some(Utc::now());
-				let _ = pat_upd.save(&self.state.db).await;
+				let _ = AgentAccessToken::update()
+					.filter(|t| t.id.eq(cached_pat.id))
+					.set(|t| t.last_used_at, Some(Utc::now()))
+					.run(&self.state.db)
+					.await;
 			}
 			let mut scopes = vec![AccessLevel::Read.as_str().to_owned()];
-			let level = if pat.can_write {
+			let level = if cached_pat.can_write {
 				scopes.push(AccessLevel::Propose.as_str().to_owned());
 				scopes.push(AccessLevel::Write.as_str().to_owned());
 				AccessLevel::Write
-			} else if pat.can_propose {
+			} else if cached_pat.can_propose {
 				scopes.push(AccessLevel::Propose.as_str().to_owned());
 				AccessLevel::Propose
 			} else {
 				AccessLevel::Read
 			};
 			return Ok(ResolvedCaller {
-				user_id: pat.user_id,
-				grant_id: pat.id.to_string(),
+				user_id: cached_pat.user_id,
+				grant_id: cached_pat.id.to_string(),
 				scopes,
 				auth: "pat",
 				client_id: Some("pat".to_owned()),
-				client_name: Some(pat.name),
+				client_name: Some(cached_pat.name),
 				level,
 			});
 		}
@@ -683,15 +700,18 @@ async fn run_native_tool_inner(
 			)
 			.map_err(|e| e.to_string())?;
 			let mut entities = owned;
-			for m in memberships {
-				if !entities.iter().any(|e| e.id == m.entity_id)
-					&& let Ok(Some(ent)) = Entity::query()
-						.filter(|e| e.id.eq(m.entity_id))
-						.first(&state.db)
-						.await
-				{
-					entities.push(ent);
-				}
+			let member_ids: Vec<Id<Entity>> = memberships
+				.into_iter()
+				.map(|m| m.entity_id)
+				.filter(|id| !entities.iter().any(|e| e.id == *id))
+				.collect();
+			if !member_ids.is_empty()
+				&& let Ok(shared) = Entity::query()
+					.filter(|e| e.id.in_list(member_ids))
+					.all(&state.db)
+					.await
+			{
+				entities.extend(shared);
 			}
 			let items: Vec<Value> = entities
 				.iter()
@@ -859,15 +879,11 @@ async fn run_native_tool_inner(
 				.require_entity(user_id, eid, RoleLevel::Viewer)
 				.await
 				.map_err(|e| e.message)?;
-			let (accounts, txs) = tokio::try_join!(
+			let (accounts, bals) = tokio::try_join!(
 				Account::query().filter(|a| a.entity_id.eq(eid)).all(&state.db),
-				Transaction::query().filter(|t| t.entity_id.eq(eid)).all(&state.db),
+				crate::api::sql_agg::account_totals_for_entity(&state.db, eid),
 			)
 			.map_err(|e| e.to_string())?;
-			let mut bals: HashMap<Id<Account>, i64> = HashMap::new();
-			for t in txs {
-				*bals.entry(t.account_id).or_default() += t.amount_minor;
-			}
 			let items: Vec<Value> = accounts
 				.iter()
 				.map(|a| {
@@ -946,67 +962,56 @@ async fn run_native_tool_inner(
 				.and_then(Value::as_i64)
 				.map(|v| v as i32)
 				.unwrap_or_else(|| month_key_of(Utc::now().date_naive()));
-			let (envelopes, allocs, txs) = tokio::try_join!(
+			let (envelopes, allocs, activity_aggs) = tokio::try_join!(
 				Envelope::query().filter(|e| e.entity_id.eq(eid)).all(&state.db),
 				MonthlyAllocation::query().filter(|a| a.entity_id.eq(eid)).all(&state.db),
-				Transaction::query().filter(|t| t.entity_id.eq(eid)).all(&state.db),
+				crate::api::sql_agg::envelope_activity_and_flows(&state.db, eid, false, true),
 			)
 			.map_err(|e| e.to_string())?;
-			let tx_ids: Vec<Id<Transaction>> = txs.iter().map(|t| t.id).collect();
-			let mut lines_by_tx: HashMap<Id<Transaction>, Vec<TransactionLine>> = HashMap::new();
-			for chunk in tx_ids.chunks(500) {
-				let rows = TransactionLine::query()
-					.filter(|l| l.transaction_id.in_list(chunk.to_vec()))
-					.all(&state.db)
-					.await
-					.map_err(|e| e.to_string())?;
-				for l in rows {
-					lines_by_tx.entry(l.transaction_id).or_default().push(l);
-				}
-			}
+			let mut env_id_strs: HashMap<Id<Envelope>, String> =
+				HashMap::with_capacity(envelopes.len());
 			let mut env_sparse: HashMap<String, BTreeMap<i32, EnvelopeMonthAmounts>> =
 				HashMap::with_capacity(envelopes.len());
 			for e in &envelopes {
-				env_sparse.insert(e.id.to_string(), BTreeMap::new());
+				let key = e.id.to_string();
+				env_id_strs.insert(e.id, key.clone());
+				env_sparse.insert(key, BTreeMap::new());
 			}
 			for a in &allocs {
+				let key = env_id_strs
+					.entry(a.envelope_id)
+					.or_insert_with(|| a.envelope_id.to_string());
 				env_sparse
-					.entry(a.envelope_id.to_string())
+					.entry(key.clone())
 					.or_default()
 					.entry(a.month)
 					.or_default()
 					.allocated_minor += a.allocated_minor;
 			}
 			let mut flows: BTreeMap<i32, i64> = BTreeMap::new();
-			for t in &txs {
-				if t.kind == "transfer" {
-					continue;
-				}
-				let m = month_key_of(t.date.date_naive());
-				if let Some(lines) = lines_by_tx.get(&t.id)
-					&& !lines.is_empty()
-				{
-					for l in lines {
-						if let Some(env_id) = l.envelope_id {
-							env_sparse
-								.entry(env_id.to_string())
-								.or_default()
-								.entry(m)
-								.or_default()
-								.activity_minor += l.base_amount_minor;
-						} else {
-							*flows.entry(m).or_default() += l.base_amount_minor;
-						}
-					}
+			for (env_opt, m, amount) in activity_aggs {
+				if let Some(env_id) = env_opt {
+					let key = env_id_strs
+						.entry(env_id)
+						.or_insert_with(|| env_id.to_string());
+					env_sparse
+						.entry(key.clone())
+						.or_default()
+						.entry(m)
+						.or_default()
+						.activity_minor += amount;
 				} else {
-					*flows.entry(m).or_default() += t.base_amount_minor;
+					*flows.entry(m).or_default() += amount;
 				}
 			}
 			let folded = fold_envelope_months(month, &env_sparse, &flows)?;
 			let items: Vec<Value> = envelopes
 				.iter()
 				.map(|e| {
-					let id = e.id.to_string();
+					let id = env_id_strs
+						.get(&e.id)
+						.cloned()
+						.unwrap_or_else(|| e.id.to_string());
 					let bal = folded.envelopes.get(&id).copied().unwrap_or_default();
 					json!({
 						"id": id,
@@ -1055,9 +1060,22 @@ async fn run_native_tool_inner(
 				.await
 				.map_err(|e| e.message)?;
 			let q = s_opt(&args, "query").map(str::to_lowercase);
-			let limit = args.get("limit").and_then(Value::as_u64).unwrap_or(50).min(200) as usize;
+			let limit = args.get("limit").and_then(Value::as_u64).unwrap_or(50).min(200);
+			let can_sql_ilike = q
+				.as_deref()
+				.is_none_or(|needle| !needle.contains(['%', '_', '\\']));
+			let mut tx_query = Transaction::query()
+				.filter(|t| t.entity_id.eq(eid))
+				.order_by(|t| t.date.desc());
+			if can_sql_ilike {
+				if let Some(ref needle) = q {
+					let pattern = format!("%{needle}%");
+					tx_query = tx_query.filter(|t| t.description.ilike(&pattern));
+				}
+				tx_query = tx_query.limit(limit);
+			}
 			let (mut txs, accounts) = tokio::try_join!(
-				Transaction::query().filter(|t| t.entity_id.eq(eid)).all(&state.db),
+				tx_query.all(&state.db),
 				Account::query().filter(|a| a.entity_id.eq(eid)).all(&state.db),
 			)
 			.map_err(|e| e.to_string())?;
@@ -1065,13 +1083,14 @@ async fn run_native_tool_inner(
 				.iter()
 				.map(|a| (a.id, a.currency_code.as_str()))
 				.collect();
-			if let Some(q) = q {
+			if !can_sql_ilike
+				&& let Some(q) = q
+			{
 				txs.retain(|t| t.description.to_lowercase().contains(&q));
 			}
-			txs.sort_by(|a, b| b.date.cmp(&a.date));
 			let items: Vec<Value> = txs
 				.into_iter()
-				.take(limit)
+				.take(limit as usize)
 				.map(|t| {
 					let ccy = acc_ccy
 						.get(&t.account_id)
@@ -1134,12 +1153,12 @@ async fn run_native_tool_inner(
 				.require_entity(user_id, eid, RoleLevel::Viewer)
 				.await
 				.map_err(|e| e.message)?;
-			let txs = Transaction::query()
+			let net = Transaction::query()
 				.filter(|t| t.entity_id.eq(eid))
-				.all(&state.db)
+				.aggregate(|t| leptoskit_db::Sum(t.base_amount_minor), &state.db)
 				.await
-				.map_err(|e| e.to_string())?;
-			let net: i64 = txs.iter().map(|t| t.base_amount_minor).sum();
+				.map_err(|e| e.to_string())?
+				.unwrap_or(0);
 			Ok(json!({
 				"currencyCode": entity.base_currency_code,
 				"netWorthMinor": net,
@@ -1154,23 +1173,10 @@ async fn run_native_tool_inner(
 				.require_entity(user_id, eid, RoleLevel::Viewer)
 				.await
 				.map_err(|e| e.message)?;
-			let txs = Transaction::query()
-				.filter(|t| t.entity_id.eq(eid))
-				.all(&state.db)
-				.await
-				.map_err(|e| e.to_string())?;
-			let mut inflow = 0i64;
-			let mut outflow = 0i64;
-			for t in txs {
-				if t.kind == "transfer" {
-					continue;
-				}
-				if t.base_amount_minor >= 0 {
-					inflow += t.base_amount_minor;
-				} else {
-					outflow += -t.base_amount_minor;
-				}
-			}
+			let (inflow, outflow) =
+				crate::api::sql_agg::spending_inflow_outflow(&state.db, eid, None, None, true)
+					.await
+					.map_err(|e| e.to_string())?;
 			Ok(json!({
 				"currencyCode": entity.base_currency_code,
 				"inflowMinor": inflow,
@@ -1228,14 +1234,25 @@ async fn run_native_tool_inner(
 			let months = args.get("months").and_then(Value::as_i64).unwrap_or(12).clamp(1, 36);
 			let to = Utc::now().date_naive();
 			let from = to - chrono::Duration::days(months * 30);
+			let from_ts = from.and_hms_opt(0, 0, 0).expect("midnight").and_utc();
+			let to_excl = (to + chrono::Duration::days(1))
+				.and_hms_opt(0, 0, 0)
+				.expect("midnight")
+				.and_utc();
 			let (txs, rows) = tokio::try_join!(
-				Transaction::query().filter(|t| t.entity_id.eq(eid)).all(&state.db),
+				Transaction::query()
+					.filter(|t| {
+						t.entity_id.eq(eid)
+							& t.date.gte(from_ts)
+							& t.date.lt(to_excl)
+							& t.base_amount_minor.lt(0)
+					})
+					.all(&state.db),
 				Notice::query().filter(|n| n.entity_id.eq(eid)).all(&state.db),
 			)
 			.map_err(|e| e.to_string())?;
 			let payments: Vec<FeePayment> = txs
 				.into_iter()
-				.filter(|t| t.base_amount_minor < 0)
 				.map(|t| FeePayment {
 					date: t.date.date_naive(),
 					amount_minor: t.base_amount_minor.abs(),
@@ -1282,9 +1299,9 @@ async fn run_native_tool_inner(
 				.require_entity(user_id, eid, RoleLevel::Viewer)
 				.await
 				.map_err(|e| e.message)?;
-			let (profile, txs) = tokio::try_join!(
+			let (profile, (inflow, outflow)) = tokio::try_join!(
 				TaxProfile::query().filter(|p| p.entity_id.eq(eid)).first(&state.db),
-				Transaction::query().filter(|t| t.entity_id.eq(eid)).all(&state.db),
+				crate::api::sql_agg::spending_inflow_outflow(&state.db, eid, None, None, true),
 			)
 			.map_err(|e| e.to_string())?;
 			let mut cfg: TaxProfileConfig = profile
@@ -1292,17 +1309,11 @@ async fn run_native_tool_inner(
 				.unwrap_or_default();
 			cfg.jurisdiction = entity.country_code.clone();
 			cfg.entity_kind = entity.kind.clone();
-			let mut totals = TaxCategoryTotals::default();
-			for t in txs {
-				if t.kind == "transfer" {
-					continue;
-				}
-				if t.base_amount_minor >= 0 {
-					totals.self_employment_income_minor += t.base_amount_minor;
-				} else {
-					totals.self_employment_expenses_minor += -t.base_amount_minor;
-				}
-			}
+			let totals = TaxCategoryTotals {
+				self_employment_income_minor: inflow,
+				self_employment_expenses_minor: outflow,
+				..TaxCategoryTotals::default()
+			};
 			let start_year = args
 				.get("taxYear")
 				.or_else(|| args.get("startYear"))

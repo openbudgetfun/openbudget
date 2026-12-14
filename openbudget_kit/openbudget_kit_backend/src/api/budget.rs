@@ -441,7 +441,8 @@ pub fn transaction_line_json(l: &TransactionLine) -> TransactionLineWire {
 }
 
 /// Computes typed `BudgetMonthResponse` for `(entity, month)` using concurrent
-/// queries (`tokio::try_join!`) and the pure Rust single-pass envelope fold.
+/// queries (`tokio::try_join!`), SQL pushdown aggregation for on-budget activity,
+/// and the pure Rust single-pass envelope fold.
 pub async fn build_budget_month_json(
 	state: &BackendState,
 	entity: &Entity,
@@ -449,10 +450,7 @@ pub async fn build_budget_month_json(
 ) -> Result<BudgetMonthResponse, ApiError> {
 	let db = &state.db;
 	let eid = entity.id;
-	let (accounts, categories, envelopes, goals, allocations, transactions) = tokio::try_join!(
-		Account::query()
-			.filter(|a| a.entity_id.eq(eid) & a.on_budget.eq(true))
-			.all(db),
+	let (categories, envelopes, goals, allocations, activity_aggs) = tokio::try_join!(
 		Category::query()
 			.filter(|c| c.entity_id.eq(eid))
 			.order_by(|c| c.sort_order.asc())
@@ -465,27 +463,8 @@ pub async fn build_budget_month_json(
 		MonthlyAllocation::query()
 			.filter(|m| m.entity_id.eq(eid))
 			.all(db),
-		Transaction::query().filter(|t| t.entity_id.eq(eid)).all(db),
+		crate::api::sql_agg::envelope_activity_and_flows(db, eid, true, false),
 	)?;
-
-	let on_budget_ids: std::collections::HashSet<Id<Account>> =
-		accounts.iter().map(|a| a.id).collect();
-	let on_budget_txs: Vec<&Transaction> = transactions
-		.iter()
-		.filter(|t| on_budget_ids.contains(&t.account_id))
-		.collect();
-
-	let tx_ids: Vec<Id<Transaction>> = on_budget_txs.iter().map(|t| t.id).collect();
-	let mut lines_by_tx: HashMap<Id<Transaction>, Vec<TransactionLine>> = HashMap::new();
-	for chunk in tx_ids.chunks(500) {
-		let rows = TransactionLine::query()
-			.filter(|l| l.transaction_id.in_list(chunk.to_vec()))
-			.all(db)
-			.await?;
-		for line in rows {
-			lines_by_tx.entry(line.transaction_id).or_default().push(line);
-		}
-	}
 
 	let mut env_id_strs: HashMap<Id<Envelope>, String> = HashMap::with_capacity(envelopes.len());
 	let mut env_sparse: HashMap<String, BTreeMap<i32, EnvelopeMonthAmounts>> =
@@ -508,28 +487,19 @@ pub async fn build_budget_month_json(
 	}
 
 	let mut flows: BTreeMap<i32, i64> = BTreeMap::new();
-	for tx in on_budget_txs {
-		let m = month_key_of(tx.date.date_naive());
-		if let Some(lines) = lines_by_tx.get(&tx.id)
-			&& !lines.is_empty()
-		{
-			for line in lines {
-				if let Some(env_id) = line.envelope_id {
-					let key = env_id_strs
-						.entry(env_id)
-						.or_insert_with(|| env_id.to_string());
-					let entry = env_sparse
-						.entry(key.clone())
-						.or_default()
-						.entry(m)
-						.or_default();
-					entry.activity_minor += line.base_amount_minor;
-				} else {
-					*flows.entry(m).or_insert(0) += line.base_amount_minor;
-				}
-			}
+	for (env_opt, m, amount) in activity_aggs {
+		if let Some(env_id) = env_opt {
+			let key = env_id_strs
+				.entry(env_id)
+				.or_insert_with(|| env_id.to_string());
+			let entry = env_sparse
+				.entry(key.clone())
+				.or_default()
+				.entry(m)
+				.or_default();
+			entry.activity_minor += amount;
 		} else {
-			*flows.entry(m).or_insert(0) += tx.base_amount_minor;
+			*flows.entry(m).or_insert(0) += amount;
 		}
 	}
 
@@ -791,6 +761,7 @@ pub async fn dispatch(
 				entity.archived_at = if arch { Some(leptoskit_db::now()) } else { None };
 			}
 			entity.save(db).await?;
+			state.invalidate_entity(eid);
 			Ok(Some(encode_response(fmt, &entity_json(&entity))))
 		}
 		// ---- MEMBERS ----
@@ -913,6 +884,7 @@ pub async fn dispatch(
 			}
 			.insert(db)
 			.await;
+			state.invalidate_entity(inv.entity_id);
 			let entity = Entity::query().filter(|e| e.id.eq(inv.entity_id)).one(db).await?;
 			Ok(Some(encode_response(fmt, &entity_json(&entity))))
 		}
@@ -926,6 +898,7 @@ pub async fn dispatch(
 				.await?;
 			member.role = v.get("role").and_then(Value::as_str).unwrap_or("viewer").to_owned();
 			member.save(db).await?;
+			state.invalidate_entity(eid);
 			Ok(Some(encode_response(fmt, &json!({ "userId": member.user_id.to_string(), "role": member.role }))))
 		}
 		("member", "remove") => {
@@ -938,6 +911,7 @@ pub async fn dispatch(
 				.await?
 			{
 				m.destroy(db).await?;
+				state.invalidate_entity(eid);
 			}
 			Ok(Some(encode_response(fmt, &json!({ "ok": true }))))
 		}
@@ -1128,16 +1102,8 @@ pub async fn dispatch(
 			let aid = parse_id::<Account>(v.get("accountId").and_then(Value::as_str).unwrap_or(""), "accountId")?;
 			let acc = Account::query().filter(|a| a.id.eq(aid)).one(db).await?;
 			let _ = state.require_entity(user_id, acc.entity_id, RoleLevel::Viewer).await?;
-			let txs = Transaction::query().filter(|t| t.account_id.eq(aid)).all(db).await?;
-			let mut cleared = 0i64;
-			let mut uncleared = 0i64;
-			for t in &txs {
-				if t.status == "uncleared" {
-					uncleared += t.amount_minor;
-				} else {
-					cleared += t.amount_minor;
-				}
-			}
+			let (cleared, uncleared) =
+				crate::api::sql_agg::account_balances_by_status(db, aid).await?;
 			Ok(Some(encode_response(
 				fmt,
 				&json!({
@@ -1389,7 +1355,8 @@ pub async fn dispatch(
 			let month = v.get("month").and_then(Value::as_i64).unwrap_or(0) as i32;
 			let (entity, _) = state.require_entity(user_id, eid, RoleLevel::Editor).await?;
 			if let Some(items) = v.get("allocations").and_then(Value::as_array) {
-				let mut seen = std::collections::HashSet::new();
+				let mut seen = std::collections::HashSet::with_capacity(items.len());
+				let mut parsed = Vec::with_capacity(items.len());
 				for item in items {
 					let env_id = parse_id::<Envelope>(
 						item.get("envelopeId").and_then(Value::as_str).unwrap_or(""),
@@ -1399,27 +1366,46 @@ pub async fn dispatch(
 						return Err(ApiError::validation("Duplicate envelope ID in setAllocations."));
 					}
 					let amount = item.get("allocatedMinor").and_then(Value::as_i64).unwrap_or(0);
-					let existing = MonthlyAllocation::query()
-						.filter(|m| m.envelope_id.eq(env_id) & m.month.eq(month))
-						.first(db)
+					parsed.push((env_id, amount));
+				}
+				if !parsed.is_empty() {
+					let existing_rows = MonthlyAllocation::query()
+						.filter(|m| m.entity_id.eq(eid) & m.month.eq(month))
+						.all(db)
 						.await?;
-					match (existing, amount) {
-						(Some(row), 0) => row.destroy(db).await?,
-						(Some(mut row), amt) => {
-							row.allocated_minor = amt;
-							row.save(db).await?;
-						}
-						(None, 0) => {}
-						(None, amt) => {
-							NewMonthlyAllocation {
-								entity_id: eid,
-								envelope_id: env_id,
-								month,
-								allocated_minor: amt,
+					let mut existing_by_env: HashMap<Id<Envelope>, MonthlyAllocation> =
+						existing_rows.into_iter().map(|r| (r.envelope_id, r)).collect();
+					let mut to_delete: Vec<Id<MonthlyAllocation>> = Vec::new();
+					let mut to_insert: Vec<MonthlyAllocation> = Vec::new();
+					for (env_id, amount) in parsed {
+						match (existing_by_env.remove(&env_id), amount) {
+							(Some(row), 0) => to_delete.push(row.id),
+							(Some(mut row), amt) if row.allocated_minor != amt => {
+								row.allocated_minor = amt;
+								row.save(db).await?;
 							}
-							.insert(db)
-							.await?;
+							(Some(_), _) | (None, 0) => {}
+							(None, amt) => {
+								to_insert.push(
+									NewMonthlyAllocation {
+										entity_id: eid,
+										envelope_id: env_id,
+										month,
+										allocated_minor: amt,
+									}
+									.into_row(),
+								);
+							}
 						}
+					}
+					if !to_delete.is_empty() {
+						MonthlyAllocation::query()
+							.filter(|m| m.id.in_list(to_delete))
+							.delete(db)
+							.await?;
+					}
+					if !to_insert.is_empty() {
+						openbudget_db::insert_many_fast(db, to_insert).await?;
 					}
 				}
 			}
@@ -1836,16 +1822,41 @@ pub async fn dispatch(
 			let status = v.get("status").and_then(Value::as_str).unwrap_or("cleared").to_owned();
 			let mut count = 0usize;
 			if let Some(ids) = v.get("transactionIds").and_then(Value::as_array) {
-				for raw in ids {
-					if let Some(s) = raw.as_str()
-						&& let Ok(tid) = parse_id::<Transaction>(s, "transactionId")
-						&& let Some(mut tx) = Transaction::query().filter(|t| t.id.eq(tid)).first(db).await?
-						&& state.require_entity(user_id, tx.entity_id, RoleLevel::Editor).await.is_ok()
-					{
-						tx.status = status.clone();
-						tx.save(db).await?;
-						count += 1;
+				let parsed_ids: Vec<Id<Transaction>> = ids
+					.iter()
+					.filter_map(|raw| raw.as_str().and_then(|s| parse_id::<Transaction>(s, "transactionId").ok()))
+					.collect();
+				let mut allowed_entities: HashMap<Id<Entity>, bool> = HashMap::new();
+				let mut allowed_ids: Vec<Id<Transaction>> = Vec::with_capacity(parsed_ids.len());
+				for chunk in parsed_ids.chunks(500) {
+					let txs = Transaction::query()
+						.filter(|t| t.id.in_list(chunk.to_vec()))
+						.all(db)
+						.await?;
+					for tx in txs {
+						let ok = match allowed_entities.get(&tx.entity_id) {
+							Some(&cached) => cached,
+							None => {
+								let perm = state
+									.require_entity(user_id, tx.entity_id, RoleLevel::Editor)
+									.await
+									.is_ok();
+								allowed_entities.insert(tx.entity_id, perm);
+								perm
+							}
+						};
+						if ok {
+							allowed_ids.push(tx.id);
+						}
 					}
+				}
+				for chunk in allowed_ids.chunks(500) {
+					let updated = Transaction::update()
+						.filter(|t| t.id.in_list(chunk.to_vec()))
+						.set(|t| t.status, status.clone())
+						.run(db)
+						.await?;
+					count += updated as usize;
 				}
 			}
 			Ok(Some(encode_response(fmt, &json!({ "updatedCount": count }))))
@@ -2064,37 +2075,20 @@ pub async fn dispatch(
 			let (entity, _) = state.require_entity(user_id, eid, RoleLevel::Viewer).await?;
 			let from = v.get("from").and_then(Value::as_str).map(parse_timestamp).transpose()?;
 			let to = v.get("to").and_then(Value::as_str).map(parse_timestamp).transpose()?;
-			let mut q = Transaction::query().filter(|t| t.entity_id.eq(eid));
-			if let Some(f) = from {
-				q = q.filter(|t| t.date.gte(f));
-			}
-			if let Some(t) = to {
-				q = q.filter(|row| row.date.lte(t));
-			}
-			let (txs, envelopes) = tokio::try_join!(
-				q.all(db),
+			let ((total_inflow, total_outflow), spent_rows, envelopes) = tokio::try_join!(
+				crate::api::sql_agg::spending_inflow_outflow(db, eid, from, to, false),
+				crate::api::sql_agg::spending_by_envelope(db, eid, from, to),
 				Envelope::query().filter(|e| e.entity_id.eq(eid)).all(db),
 			)?;
-			let env_names: HashMap<Id<Envelope>, &str> = envelopes.iter().map(|e| (e.id, e.name.as_str())).collect();
+			let env_names: HashMap<Id<Envelope>, &str> =
+				envelopes.iter().map(|e| (e.id, e.name.as_str())).collect();
 			let mut by_env: BTreeMap<String, i64> = BTreeMap::new();
-			let mut total_inflow = 0i64;
-			let mut total_outflow = 0i64;
-			for tx in &txs {
-				if tx.base_amount_minor > 0 {
-					total_inflow += tx.base_amount_minor;
-				} else {
-					total_outflow += tx.base_amount_minor.abs();
-				}
-			}
-			let tx_ids: Vec<Id<Transaction>> = txs.iter().map(|t| t.id).collect();
-			for chunk in tx_ids.chunks(500) {
-				let lines = TransactionLine::query().filter(|l| l.transaction_id.in_list(chunk.to_vec())).all(db).await?;
-				for l in lines {
-					if l.base_amount_minor < 0 {
-						let name = l.envelope_id.and_then(|id| env_names.get(&id).copied()).unwrap_or("Uncategorised").to_owned();
-						*by_env.entry(name).or_insert(0) += l.base_amount_minor.abs();
-					}
-				}
+			for (env_id, spent_minor) in spent_rows {
+				let name = env_id
+					.and_then(|id| env_names.get(&id).copied())
+					.unwrap_or("Uncategorised")
+					.to_owned();
+				*by_env.entry(name).or_insert(0) += spent_minor;
 			}
 			let categories: Vec<Value> = by_env
 				.into_iter()
@@ -2138,17 +2132,22 @@ pub async fn dispatch(
 			let (entity, _) = state.require_entity(user_id, eid, RoleLevel::Viewer).await?;
 			let to_month = v.get("toMonth").and_then(Value::as_i64).map(|x| x as i32).unwrap_or_else(|| month_key_of(Utc::now().date_naive()));
 			let from_month = v.get("fromMonth").and_then(Value::as_i64).map(|x| x as i32).unwrap_or(to_month);
-			let (allocs, txs) = tokio::try_join!(
+			let (allocs, flows) = tokio::try_join!(
 				MonthlyAllocation::query().filter(|m| m.entity_id.eq(eid)).all(db),
-				Transaction::query().filter(|t| t.entity_id.eq(eid)).all(db),
+				crate::api::sql_agg::monthly_flows_for_entity(db, eid),
 			)?;
 			let mut env_sparse: HashMap<String, BTreeMap<i32, EnvelopeMonthAmounts>> = HashMap::new();
+			let mut env_keys: HashMap<Id<Envelope>, String> = HashMap::new();
 			for a in allocs {
-				env_sparse.entry(a.envelope_id.to_string()).or_default().entry(a.month).or_default().allocated_minor += a.allocated_minor;
-			}
-			let mut flows: BTreeMap<i32, i64> = BTreeMap::new();
-			for t in txs {
-				*flows.entry(month_key_of(t.date.date_naive())).or_insert(0) += t.base_amount_minor;
+				let key = env_keys
+					.entry(a.envelope_id)
+					.or_insert_with(|| a.envelope_id.to_string());
+				env_sparse
+					.entry(key.clone())
+					.or_default()
+					.entry(a.month)
+					.or_default()
+					.allocated_minor += a.allocated_minor;
 			}
 			let range = fold_envelope_month_range(from_month, to_month, &env_sparse, &flows)
 				.map_err(ApiError::validation)?;

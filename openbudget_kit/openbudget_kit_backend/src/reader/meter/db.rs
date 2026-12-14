@@ -55,21 +55,21 @@ impl Meter for DbMeter {
 		let expires_at = now + TimeDelta::minutes(5);
 		let owner: Id<AuthAccount> = Id::from_uuid(attempt.owner);
 
-		let (records, active_res) = tokio::try_join!(
+		let (spent_opt, active_res) = tokio::try_join!(
 			AgentUsageRecord::query()
-				.filter(|r| r.user_id.eq(owner))
-				.all(&self.db),
+				.filter(|r| r.user_id.eq(owner) & r.created_at.gte(period_start))
+				.aggregate(|r| leptoskit_db::Sum(r.cost_micro_usd), &self.db),
 			AgentUsageReservation::query()
-				.filter(|r| r.user_id.eq(owner) & r.state.eq("active".to_owned()))
+				.filter(|r| {
+					r.user_id.eq(owner)
+						& r.state.eq("active".to_owned())
+						& (r.expires_at.gt(now) | r.attempt_id.eq(attempt.id))
+				})
 				.all(&self.db),
 		)
 		.map_err(|_| ProblemCode::MeteringUnavailable)?;
 
-		let spent: i64 = records
-			.iter()
-			.filter(|r| r.created_at >= period_start)
-			.map(|r| r.cost_micro_usd)
-			.sum();
+		let spent = spent_opt.unwrap_or(0);
 		let reserved: i64 = active_res
 			.iter()
 			.filter(|r| r.expires_at > now && r.attempt_id != attempt.id)

@@ -35,7 +35,6 @@ use openbudget_db::Account;
 use openbudget_db::Contact;
 use openbudget_db::DataImport;
 use openbudget_db::DataImportBlob;
-use openbudget_db::DataImportLink;
 use openbudget_db::DocumentLink;
 use openbudget_db::Id;
 use openbudget_db::Invoice;
@@ -282,14 +281,12 @@ pub async fn handle_ledger(
 		"listJournals" => {
 			let eid = parse_id(s_opt(&args, "entityId").unwrap_or_default(), "entityId")?;
 			let _ = state.require_entity(user_id, eid, RoleLevel::Viewer).await?;
-			let status_filter = s_opt(&args, "status").map(str::to_owned);
-			let mut rows = Journal::query()
-				.filter(|j| j.entity_id.eq(eid))
-				.all(&state.db)
-				.await?;
-			if let Some(st) = status_filter {
-				rows.retain(|j| j.status == st);
+			let mut q = Journal::query().filter(|j| j.entity_id.eq(eid));
+			if let Some(st) = s_opt(&args, "status") {
+				let st = st.to_owned();
+				q = q.filter(|j| j.status.eq(st));
 			}
+			let mut rows = q.order_by(|j| j.date.desc()).all(&state.db).await?;
 			rows.sort_by(|a, b| b.date.cmp(&a.date).then_with(|| b.created_at.cmp(&a.created_at)));
 			let out: Vec<JournalWire> = rows.iter().map(journal_json).collect();
 			Ok(encode_response(fmt, &out))
@@ -305,11 +302,11 @@ pub async fn handle_ledger(
 			let _ = state
 				.require_entity(user_id, journal.entity_id, RoleLevel::Viewer)
 				.await?;
-			let mut lines = JournalLine::query()
+			let lines = JournalLine::query()
 				.filter(|l| l.journal_id.eq(jid))
+				.order_by(|l| l.line_number.asc())
 				.all(&state.db)
 				.await?;
-			lines.sort_by_key(|l| l.line_number);
 			let out: Vec<JournalLineWire> = lines.iter().map(journal_line_json).collect();
 			Ok(encode_response(fmt, &out))
 		}
@@ -388,13 +385,10 @@ pub async fn handle_ledger(
 					j.posted_at = Some(Utc::now());
 					j.posted_by = Some(user_id);
 				}
-				let old_lines = JournalLine::query()
+				JournalLine::query()
 					.filter(|l| l.journal_id.eq(jid))
-					.all(&state.db)
+					.delete(&state.db)
 					.await?;
-				for ol in old_lines {
-					ol.destroy(&state.db).await?;
-				}
 				j.save(&state.db).await?;
 				j
 			} else {
@@ -544,33 +538,22 @@ pub async fn handle_ledger(
 			let eid = parse_id(s_opt(&args, "entityId").unwrap_or_default(), "entityId")?;
 			let (entity, _) = state.require_entity(user_id, eid, RoleLevel::Viewer).await?;
 			let as_of = s_opt(&args, "asOf").map(|s| parse_ts(Some(s)));
-			let (accounts, journals) = tokio::try_join!(
+			let (accounts, totals) = tokio::try_join!(
 				LedgerAccount::query().filter(|a| a.entity_id.eq(eid)).all(&state.db),
-				Journal::query().filter(|j| j.entity_id.eq(eid)).all(&state.db),
+				crate::api::sql_agg::trial_balance_totals(&state.db, eid, as_of),
 			)?;
 			let acc_map: HashMap<Id<LedgerAccount>, &LedgerAccount> =
 				accounts.iter().map(|a| (a.id, a)).collect();
-			let posted_ids: Vec<Id<Journal>> = journals
-				.iter()
-				.filter(|j| j.status == "posted" && as_of.is_none_or(|d| j.date <= d))
-				.map(|j| j.id)
-				.collect();
-			let mut entries = Vec::new();
-			for chunk in posted_ids.chunks(500) {
-				let lines = JournalLine::query()
-					.filter(|l| l.journal_id.in_list(chunk.to_vec()))
-					.all(&state.db)
-					.await?;
-				for l in lines {
-					if let Some(acc) = acc_map.get(&l.ledger_account_id) {
-						entries.push(TrialBalanceEntry {
-							account_code: acc.code.clone(),
-							account_name: acc.name.clone(),
-							account_type: parse_account_kind(&acc.kind),
-							functional_debit_minor: l.base_debit_minor,
-							functional_credit_minor: l.base_credit_minor,
-						});
-					}
+			let mut entries = Vec::with_capacity(totals.len());
+			for (acc_id, debit_minor, credit_minor) in totals {
+				if let Some(acc) = acc_map.get(&acc_id) {
+					entries.push(TrialBalanceEntry {
+						account_code: acc.code.clone(),
+						account_name: acc.name.clone(),
+						account_type: parse_account_kind(&acc.kind),
+						functional_debit_minor: debit_minor,
+						functional_credit_minor: credit_minor,
+					});
 				}
 			}
 			let tb = compute_trial_balance(&entries);
@@ -597,35 +580,51 @@ pub async fn handle_ledger(
 			Ok(encode_response(fmt, &j.as_ref().map(journal_json)))
 		}
 		"listBankTransactions" => {
+			#[derive(Serialize)]
+			#[serde(rename_all = "camelCase")]
+			struct BankTransactionWire {
+				id: String,
+				entity_id: String,
+				account_id: String,
+				date: String,
+				amount_minor: i64,
+				currency_code: String,
+				description: String,
+				status: String,
+			}
+
 			let eid = parse_id(s_opt(&args, "entityId").unwrap_or_default(), "entityId")?;
 			let (entity, _) = state.require_entity(user_id, eid, RoleLevel::Viewer).await?;
-			let (mut txs, accounts) = tokio::try_join!(
-				Transaction::query().filter(|t| t.entity_id.eq(eid)).all(&state.db),
+			let (txs, accounts) = tokio::try_join!(
+				Transaction::query()
+					.filter(|t| t.entity_id.eq(eid))
+					.order_by(|t| t.date.desc())
+					.limit(200)
+					.all(&state.db),
 				Account::query().filter(|a| a.entity_id.eq(eid)).all(&state.db),
 			)?;
 			let acc_ccy: HashMap<Id<Account>, &str> = accounts
 				.iter()
 				.map(|a| (a.id, a.currency_code.as_str()))
 				.collect();
-			txs.sort_by(|a, b| b.date.cmp(&a.date));
-			let out: Vec<Value> = txs
+			let out: Vec<BankTransactionWire> = txs
 				.into_iter()
-				.take(200)
 				.map(|t| {
 					let ccy = acc_ccy
 						.get(&t.account_id)
 						.copied()
-						.unwrap_or(&entity.base_currency_code);
-					json!({
-						"id": t.id.to_string(),
-						"entityId": t.entity_id.to_string(),
-						"accountId": t.account_id.to_string(),
-						"date": t.date.to_rfc3339(),
-						"amountMinor": t.amount_minor,
-						"currencyCode": ccy,
-						"description": t.description,
-						"status": t.status,
-					})
+						.unwrap_or(&entity.base_currency_code)
+						.to_owned();
+					BankTransactionWire {
+						id: t.id.to_string(),
+						entity_id: t.entity_id.to_string(),
+						account_id: t.account_id.to_string(),
+						date: t.date.to_rfc3339(),
+						amount_minor: t.amount_minor,
+						currency_code: ccy,
+						description: t.description,
+						status: t.status,
+					}
 				})
 				.collect();
 			Ok(encode_response(fmt, &out))
@@ -1097,13 +1096,10 @@ pub async fn handle_invoice(
 				inv.subtotal_minor = totals.subtotal_minor;
 				inv.tax_minor = totals.tax_minor;
 				inv.total_minor = totals.total_minor;
-				let old_lines = InvoiceLine::query()
+				InvoiceLine::query()
 					.filter(|l| l.invoice_id.eq(iid))
-					.all(&state.db)
+					.delete(&state.db)
 					.await?;
-				for ol in old_lines {
-					ol.destroy(&state.db).await?;
-				}
 				inv.save(&state.db).await?;
 				inv
 			} else {
@@ -1418,19 +1414,21 @@ pub async fn handle_invoice(
 			let eid = parse_id(s_opt(&args, "entityId").unwrap_or_default(), "entityId")?;
 			let (entity, _) = state.require_entity(user_id, eid, RoleLevel::Viewer).await?;
 			let invs = Invoice::query()
-				.filter(|i| i.entity_id.eq(eid))
+				.filter(|i| {
+					i.entity_id.eq(eid)
+						& i.status
+							.in_list(vec!["issued".to_owned(), "sent".to_owned()])
+				})
 				.all(&state.db)
 				.await?;
 			let mut due_minor = 0i64;
 			let mut overdue_minor = 0i64;
 			let today = Utc::now().date_naive();
 			for i in &invs {
-				if matches!(i.status.as_str(), "issued" | "sent") {
-					let rem = (i.total_minor - i.paid_minor).max(0);
-					due_minor += rem;
-					if i.due_date.date_naive() < today {
-						overdue_minor += rem;
-					}
+				let rem = (i.total_minor - i.paid_minor).max(0);
+				due_minor += rem;
+				if i.due_date.date_naive() < today {
+					overdue_minor += rem;
 				}
 			}
 			Ok(encode_response(
@@ -1813,14 +1811,20 @@ pub async fn handle_receipt_or_document(
 					.all(&state.db)
 					.await?
 			};
-			let mut out = Vec::new();
-			for l in links {
-				if let Some(doc) = ReceiptAttachment::query()
-					.filter(|r| r.id.eq(l.document_id))
-					.first(&state.db)
-					.await?
-				{
-					out.push(inbox_receipt_json(&doc, 1));
+			let doc_ids: Vec<Id<ReceiptAttachment>> =
+				links.iter().map(|l| l.document_id).collect();
+			let mut out = Vec::with_capacity(doc_ids.len());
+			if !doc_ids.is_empty() {
+				let docs = ReceiptAttachment::query()
+					.filter(|r| r.id.in_list(doc_ids))
+					.all(&state.db)
+					.await?;
+				let by_id: HashMap<Id<ReceiptAttachment>, ReceiptAttachment> =
+					docs.into_iter().map(|d| (d.id, d)).collect();
+				for l in links {
+					if let Some(doc) = by_id.get(&l.document_id) {
+						out.push(inbox_receipt_json(doc, 1));
+					}
 				}
 			}
 			Ok(encode_response(fmt, &out))
@@ -2155,10 +2159,6 @@ pub async fn handle_data_import(
 				})
 				.collect();
 			let inserted = insert_many_fast(&state.db, rows).await?;
-			let _ = DataImportLink::query()
-				.filter(|l| l.data_import_id.eq(iid))
-				.all(&state.db)
-				.await?;
 			imp.status = "applied".to_owned();
 			imp.applied_at = Some(Utc::now());
 			imp.progress = Some(Json(json!({

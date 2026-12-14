@@ -35,7 +35,6 @@ use openbudget_db::NewWallet;
 use openbudget_db::Notice;
 use openbudget_db::TaxProfile;
 use openbudget_db::Transaction;
-use openbudget_db::TransactionLine;
 use openbudget_db::Wallet;
 use openbudget_db::WalletHolding;
 use openbudget_db::WalletNetworkState;
@@ -443,13 +442,24 @@ pub async fn dispatch(
 			let (entity, _) = state.require_entity(user_id, eid, RoleLevel::Viewer).await?;
 			let to = Utc::now().date_naive();
 			let from = to - Duration::days(months * 30);
+			let from_ts = from.and_hms_opt(0, 0, 0).expect("midnight").and_utc();
+			let to_excl = (to + Duration::days(1))
+				.and_hms_opt(0, 0, 0)
+				.expect("midnight")
+				.and_utc();
 			let (txs, notices) = tokio::try_join!(
-				Transaction::query().filter(|t| t.entity_id.eq(eid)).all(db),
+				Transaction::query()
+					.filter(|t| {
+						t.entity_id.eq(eid)
+							& t.date.gte(from_ts)
+							& t.date.lt(to_excl)
+							& t.base_amount_minor.lt(0)
+					})
+					.all(db),
 				Notice::query().filter(|n| n.entity_id.eq(eid)).all(db),
 			)?;
 			let payments: Vec<FeePayment> = txs
 				.into_iter()
-				.filter(|t| t.base_amount_minor < 0)
 				.map(|t| FeePayment {
 					date: t.date.date_naive(),
 					amount_minor: t.base_amount_minor.abs(),
@@ -497,9 +507,9 @@ pub async fn dispatch(
 			let eid = parse_id::<Entity>(v.get("entityId").and_then(Value::as_str).unwrap_or(""), "entityId")?;
 			let (entity, _) = state.require_entity(user_id, eid, RoleLevel::Viewer).await?;
 			let start_year = v.get("startYear").and_then(Value::as_i64).map(|x| x as i32).unwrap_or_else(|| Utc::now().year());
-			let (profile_row, txs) = tokio::try_join!(
+			let (profile_row, tax_groups) = tokio::try_join!(
 				TaxProfile::query().filter(|t| t.entity_id.eq(eid)).first(db),
-				Transaction::query().filter(|t| t.entity_id.eq(eid)).all(db),
+				crate::api::sql_agg::tax_category_line_totals(db, eid),
 			)?;
 			let mut cfg: TaxProfileConfig = profile_row
 				.and_then(|r| serde_json::from_str(&r.profile_json).ok())
@@ -508,22 +518,18 @@ pub async fn dispatch(
 			cfg.entity_kind = entity.kind.clone();
 
 			let mut totals = TaxCategoryTotals::default();
-			let tx_ids: Vec<openbudget_db::Id<Transaction>> = txs.iter().map(|t| t.id).collect();
-			for chunk in tx_ids.chunks(500) {
-				let lines = TransactionLine::query().filter(|l| l.transaction_id.in_list(chunk.to_vec())).all(db).await?;
-				for l in lines {
-					match l.tax_category_code.as_deref() {
-						Some(c) if c.contains("employment") || c.contains("salary") => totals.employment_income_minor += l.base_amount_minor.max(0),
-						Some(c) if c.contains("revenue") || c.contains("turnover") || c.contains("income") => totals.self_employment_income_minor += l.base_amount_minor.max(0),
-						Some(c) if c.contains("expense") => totals.self_employment_expenses_minor += l.base_amount_minor.abs(),
-						Some(c) if c.contains("interest") => totals.savings_interest_minor += l.base_amount_minor.max(0),
-						Some(c) if c.contains("dividend") => totals.dividend_income_minor += l.base_amount_minor.max(0),
-						Some(c) if c.contains("pension") => totals.pension_contributions_minor += l.base_amount_minor.abs(),
-						Some(c) if c.contains("rent") => totals.annual_rent_paid_minor += l.base_amount_minor.abs(),
-						Some(c) if c.contains("tax_paid") => totals.tax_already_paid_minor += l.base_amount_minor.abs(),
-						None => totals.uncategorized_count += 1,
-						_ => {}
-					}
+			for (code_opt, pos_sum, abs_sum, row_count) in tax_groups {
+				match code_opt.as_deref() {
+					Some(c) if c.contains("employment") || c.contains("salary") => totals.employment_income_minor += pos_sum,
+					Some(c) if c.contains("revenue") || c.contains("turnover") || c.contains("income") => totals.self_employment_income_minor += pos_sum,
+					Some(c) if c.contains("expense") => totals.self_employment_expenses_minor += abs_sum,
+					Some(c) if c.contains("interest") => totals.savings_interest_minor += pos_sum,
+					Some(c) if c.contains("dividend") => totals.dividend_income_minor += pos_sum,
+					Some(c) if c.contains("pension") => totals.pension_contributions_minor += abs_sum,
+					Some(c) if c.contains("rent") => totals.annual_rent_paid_minor += abs_sum,
+					Some(c) if c.contains("tax_paid") => totals.tax_already_paid_minor += abs_sum,
+					None => totals.uncategorized_count += row_count,
+					_ => {}
 				}
 			}
 			let report = compute_tax_report(&cfg, &entity.base_currency_code, start_year, &totals);

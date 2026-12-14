@@ -5,6 +5,8 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::RwLock;
+use std::time::Duration;
+use std::time::Instant;
 
 use axum::http::HeaderMap;
 use axum::http::header;
@@ -21,6 +23,7 @@ use leptoskit_auth::SessionToken;
 use leptoskit_idp::ClientDocuments;
 use leptoskit_idp::Idp;
 use leptoskit_idp::Registration;
+use openbudget_db::AgentAccessToken;
 use openbudget_db::Db;
 use openbudget_db::Entity;
 use openbudget_db::EntityMember;
@@ -33,6 +36,22 @@ use crate::InvoiceMail;
 use crate::api::codec::ApiError;
 
 type HmacSha256 = Hmac<Sha256>;
+
+/// Short TTL for positive session, entity-membership, and PAT lookups.
+/// Mutations (sign-out, password reset, entity update, role/member changes,
+/// PAT revocation) invalidate matching entries immediately.
+const AUTH_CACHE_TTL: Duration = Duration::from_secs(10);
+const AUTH_CACHE_MAX: usize = 4096;
+
+/// Cached verified Personal Access Token metadata for in-process MCP auth.
+#[derive(Clone, Debug)]
+pub struct CachedPat {
+	pub id: Id<AgentAccessToken>,
+	pub user_id: Id<AuthAccount>,
+	pub name: String,
+	pub can_propose: bool,
+	pub can_write: bool,
+}
 
 /// Minimum entity membership role required by an endpoint.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -67,6 +86,12 @@ pub struct BackendState {
 	pub fx_cache: Arc<RwLock<HashMap<(String, String), String>>>,
 	/// Pending registration / password-reset codes keyed by request UUID.
 	pub pending_codes: Arc<RwLock<HashMap<Uuid, PendingCode>>>,
+	/// Bounded short-TTL cache of verified session tokens (`sha256(token) -> (user_id, at)`).
+	session_cache: Arc<RwLock<HashMap<[u8; 32], (Id<AuthAccount>, Instant)>>>,
+	/// Bounded short-TTL cache of verified entity memberships (`(user_id, entity_id) -> (Entity, role, at)`).
+	entity_cache: Arc<RwLock<HashMap<(Id<AuthAccount>, Id<Entity>), (Entity, String, Instant)>>>,
+	/// Bounded short-TTL cache of verified non-revoked PATs (`sha256(token) -> (CachedPat, at)`).
+	pat_cache: Arc<RwLock<HashMap<[u8; 32], (CachedPat, Instant)>>>,
 }
 
 #[derive(Clone, Debug)]
@@ -128,6 +153,9 @@ impl BackendState {
 			signing_key: Arc::new(key_arr),
 			fx_cache: Arc::new(RwLock::new(HashMap::new())),
 			pending_codes: Arc::new(RwLock::new(HashMap::new())),
+			session_cache: Arc::new(RwLock::new(HashMap::new())),
+			entity_cache: Arc::new(RwLock::new(HashMap::new())),
+			pat_cache: Arc::new(RwLock::new(HashMap::new())),
 		})
 	}
 
@@ -149,8 +177,18 @@ impl BackendState {
 		self.resolve_user_token(raw).await
 	}
 
-	/// Resolves a raw session bearer token into the signed-in account ID.
+	/// Resolves a raw session bearer token into the signed-in account ID,
+	/// using a bounded 10-second positive cache invalidated on sign-out / password reset.
 	pub async fn resolve_user_token(&self, raw: &str) -> Result<Id<AuthAccount>, ApiError> {
+		let key: [u8; 32] = Sha256::digest(raw.as_bytes()).into();
+		let now = Instant::now();
+		if let Ok(cache) = self.session_cache.read()
+			&& let Some(&(account_id, cached_at)) = cache.get(&key)
+			&& now.duration_since(cached_at) < AUTH_CACHE_TTL
+		{
+			return Ok(account_id);
+		}
+
 		let token = SessionToken::new(raw);
 		let signed_in = self
 			.auth
@@ -158,7 +196,32 @@ impl BackendState {
 			.await
 			.map_err(|_| ApiError::auth_required())?
 			.ok_or_else(ApiError::auth_required)?;
+
+		if let Ok(mut cache) = self.session_cache.write() {
+			if cache.len() >= AUTH_CACHE_MAX && !cache.contains_key(&key) {
+				cache.retain(|_, (_, at)| now.duration_since(*at) < AUTH_CACHE_TTL);
+				if cache.len() >= AUTH_CACHE_MAX {
+					cache.clear();
+				}
+			}
+			cache.insert(key, (signed_in.account, Instant::now()));
+		}
 		Ok(signed_in.account)
+	}
+
+	/// Immediately evicts a single raw session token from the auth cache.
+	pub fn invalidate_session_token(&self, raw: &str) {
+		let key: [u8; 32] = Sha256::digest(raw.as_bytes()).into();
+		if let Ok(mut cache) = self.session_cache.write() {
+			cache.remove(&key);
+		}
+	}
+
+	/// Immediately evicts all cached session tokens belonging to `user_id`.
+	pub fn invalidate_user_sessions(&self, user_id: Id<AuthAccount>) {
+		if let Ok(mut cache) = self.session_cache.write() {
+			cache.retain(|_, (uid, _)| *uid != user_id);
+		}
 	}
 
 	/// Checks that `user_id` is owner or a member with at least `min_role` on `entity_id`.
@@ -168,29 +231,91 @@ impl BackendState {
 		entity_id: Id<Entity>,
 		min_role: RoleLevel,
 	) -> Result<(Entity, String), ApiError> {
+		let key = (user_id, entity_id);
+		let now = Instant::now();
+		if let Ok(cache) = self.entity_cache.read()
+			&& let Some((entity, role, cached_at)) = cache.get(&key)
+			&& now.duration_since(*cached_at) < AUTH_CACHE_TTL
+		{
+			if RoleLevel::parse(role) < min_role {
+				return Err(ApiError::forbidden(
+					"Your role on this budget does not allow this action.",
+				));
+			}
+			return Ok((entity.clone(), role.clone()));
+		}
+
 		let entity = Entity::query()
 			.filter(|e| e.id.eq(entity_id))
 			.first(&self.db)
 			.await?
 			.ok_or_else(|| ApiError::not_found("Budget not found."))?;
 
-		if entity.owner_id == user_id {
-			return Ok((entity, "owner".to_owned()));
+		let role = if entity.owner_id == user_id {
+			"owner".to_owned()
+		} else {
+			let member = EntityMember::query()
+				.filter(|m| m.entity_id.eq(entity_id) & m.user_id.eq(user_id))
+				.first(&self.db)
+				.await?
+				.ok_or_else(|| ApiError::forbidden("You do not have access to this budget."))?;
+			member.role
+		};
+
+		if let Ok(mut cache) = self.entity_cache.write() {
+			if cache.len() >= AUTH_CACHE_MAX && !cache.contains_key(&key) {
+				cache.retain(|_, (_, _, at)| now.duration_since(*at) < AUTH_CACHE_TTL);
+				if cache.len() >= AUTH_CACHE_MAX {
+					cache.clear();
+				}
+			}
+			cache.insert(key, (entity.clone(), role.clone(), Instant::now()));
 		}
 
-		let member = EntityMember::query()
-			.filter(|m| m.entity_id.eq(entity_id) & m.user_id.eq(user_id))
-			.first(&self.db)
-			.await?
-			.ok_or_else(|| ApiError::forbidden("You do not have access to this budget."))?;
-
-		if RoleLevel::parse(&member.role) < min_role {
+		if RoleLevel::parse(&role) < min_role {
 			return Err(ApiError::forbidden(
 				"Your role on this budget does not allow this action.",
 			));
 		}
 
-		Ok((entity, member.role))
+		Ok((entity, role))
+	}
+
+	/// Immediately evicts cached entity metadata and roles for `entity_id`.
+	pub fn invalidate_entity(&self, entity_id: Id<Entity>) {
+		if let Ok(mut cache) = self.entity_cache.write() {
+			cache.retain(|(_, eid), _| *eid != entity_id);
+		}
+	}
+
+	/// Looks up a verified non-revoked PAT in the bounded short-TTL cache.
+	#[must_use]
+	pub fn get_cached_pat(&self, token_digest: &[u8; 32]) -> Option<CachedPat> {
+		let now = Instant::now();
+		let cache = self.pat_cache.read().ok()?;
+		let (pat, cached_at) = cache.get(token_digest)?;
+		(now.duration_since(*cached_at) < AUTH_CACHE_TTL).then(|| pat.clone())
+	}
+
+	/// Caches a verified non-revoked PAT.
+	pub fn put_cached_pat(&self, token_digest: [u8; 32], pat: CachedPat) {
+		let now = Instant::now();
+		if let Ok(mut cache) = self.pat_cache.write() {
+			if cache.len() >= AUTH_CACHE_MAX && !cache.contains_key(&token_digest) {
+				cache.retain(|_, (_, at)| now.duration_since(*at) < AUTH_CACHE_TTL);
+				if cache.len() >= AUTH_CACHE_MAX {
+					cache.clear();
+				}
+			}
+			cache.insert(token_digest, (pat, now));
+		}
+	}
+
+	/// Immediately evicts a revoked PAT from the MCP auth cache.
+	pub fn invalidate_pat_id(&self, pat_id: Id<AgentAccessToken>) {
+		if let Ok(mut cache) = self.pat_cache.write() {
+			cache.retain(|_, (pat, _)| pat.id != pat_id);
+		}
 	}
 
 	/// Signs a short-lived capability string for blob downloads/uploads.
