@@ -188,7 +188,13 @@ pub struct PurchaseDecision {
 
 /// User-defined IDs are reusable only for the same product, variant or offer.
 /// A price change requires a new offer ID, even after editing a draft.
-#[table(name = "purchase_reference", unique(user_id, entity_id, reference))]
+/// Two owners can use the same ID for different snapshots. An account
+/// merge must reconcile those IDs and their decision inputs together.
+#[table(
+	name = "purchase_reference",
+	on_account_merge = custom,
+	unique(user_id, entity_id, reference)
+)]
 #[derive(Clone)]
 pub struct PurchaseReference {
 	pub id: Id<Self>,
@@ -198,4 +204,24 @@ pub struct PurchaseReference {
 	pub entity_id: Id<Entity>,
 	pub reference: String,
 	pub details_json: String,
+}
+
+#[cfg(test)]
+mod tests {
+	use super::{AuthAccount, PurchaseReference};
+	use leptoskit_db::merge::{MergeStrategy, account_data};
+	use leptoskit_db::{Dialect, Table};
+
+	#[test]
+	fn shared_budget_offer_ids_require_explicit_reconciliation() {
+		let schema = leptoskit_db::schema(Dialect::Postgres).unwrap();
+		let data = account_data(&schema, &AuthAccount::table_name());
+		let owner = data
+			.references
+			.iter()
+			.find(|r| r.table == PurchaseReference::table_name() && r.column == "user_id")
+			.expect("purchase references belong to an owner");
+		assert!(!owner.unique_with.is_empty());
+		assert_eq!(owner.strategy, MergeStrategy::Custom);
+	}
 }
