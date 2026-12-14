@@ -48,8 +48,26 @@ fn button_ink(variant: ButtonVariant, seed: i64, theme: leptoskit_skribble::Them
 	}
 }
 
+fn cached_default_button(variant: ButtonVariant) -> &'static (Ink, leptoskit_skribble::InkDrawing) {
+	use std::sync::LazyLock;
+	static PRIMARY: LazyLock<(Ink, leptoskit_skribble::InkDrawing)> = LazyLock::new(|| {
+		let ink = button_ink(ButtonVariant::Primary, 1, OPENBUDGET);
+		let drawing = ink.drawing();
+		(ink, drawing)
+	});
+	static SECONDARY: LazyLock<(Ink, leptoskit_skribble::InkDrawing)> = LazyLock::new(|| {
+		let ink = button_ink(ButtonVariant::Secondary, 1, OPENBUDGET);
+		let drawing = ink.drawing();
+		(ink, drawing)
+	});
+	match variant {
+		ButtonVariant::Primary => &PRIMARY,
+		ButtonVariant::Secondary => &SECONDARY,
+	}
+}
+
 fn button(label: String, variant: ButtonVariant) -> Element {
-	let ink = button_ink(variant, 1, OPENBUDGET);
+	let (ink, drawing) = cached_default_button(variant);
 	let pressable = Pressable(label.clone())
 		.class("w-full items-center justify-center min-h-11 px-5 py-3")
 		.class(BODY)
@@ -62,17 +80,27 @@ fn button(label: String, variant: ButtonVariant) -> Element {
 	} else {
 		pressable
 	};
-	drawn_control(pressable, &ink, FocusIndicator::WhileFocusVisible, &label)
-		.child(Text(label).class(LABEL))
+	drawn_control_with_drawing(
+		pressable,
+		ink,
+		drawing,
+		FocusIndicator::WhileFocusVisible,
+		&label,
+	)
+	.child(Text(label).class(LABEL))
 }
 
 /// The offset shadow behind a primary button: a filled hand-drawn rectangle
 /// four pixels below and right of it.
 pub(crate) fn primary_shadow() -> Element {
+	use std::sync::LazyLock;
 	use leptoskit_skribble::FillStyle;
-	let shadow = Ink::outline(InkShape::Rectangle, Canvas::new(240.0, 48.0), 7, OPENBUDGET)
-		.outlined(crate::theme::PRIMARY_SHADOW)
-		.filled(FillStyle::Solid, crate::theme::PRIMARY_SHADOW);
+	static SHADOW_DRAWING: LazyLock<leptoskit_skribble::InkDrawing> = LazyLock::new(|| {
+		Ink::outline(InkShape::Rectangle, Canvas::new(240.0, 48.0), 7, OPENBUDGET)
+			.outlined(crate::theme::PRIMARY_SHADOW)
+			.filled(FillStyle::Solid, crate::theme::PRIMARY_SHADOW)
+			.drawing()
+	});
 	// A disabled button lies flat on the page: the theme's style sheet hides
 	// this shadow under any control marked disabled, so only an action that
 	// can be taken looks lifted.
@@ -80,7 +108,7 @@ pub(crate) fn primary_shadow() -> Element {
 		.class("absolute top-[4px] left-[4px] -right-[4px] -bottom-[4px]")
 		.aria_hidden(true)
 		.test_id("primary-shadow")
-		.child(layer(&shadow.drawing()))
+		.child(layer(&SHADOW_DRAWING))
 }
 
 /// `button`, an upstream hand-drawn primary button, lifted like a sticker
@@ -92,6 +120,17 @@ pub(crate) fn lifted(button: Element, layout: &str) -> Element {
 		.class(layout)
 		.child(primary_shadow())
 		.child(button.class("relative w-full"))
+}
+
+fn drawn_control_with_drawing(
+	control: Element,
+	ink: &Ink,
+	drawing: &leptoskit_skribble::InkDrawing,
+	shows: FocusIndicator,
+	key: impl Hash,
+) -> Element {
+	let focus = FocusOutline::new(ink, BALLPOINT, shows, key);
+	focus.control(control.child(layer(drawing)).child(focus.indicator()))
 }
 
 /// `control` framed by `ink`, with its focus drawn by hand: the frame's
@@ -107,12 +146,8 @@ pub(crate) fn drawn_control(
 	shows: FocusIndicator,
 	key: impl Hash,
 ) -> Element {
-	let focus = FocusOutline::new(ink, BALLPOINT, shows, key);
-	focus.control(
-		control
-			.child(layer(&ink.drawing()))
-			.child(focus.indicator()),
-	)
+	let drawing = ink.drawing();
+	drawn_control_with_drawing(control, ink, &drawing, shows, key)
 }
 
 /// `control`, which draws no outline at rest, with a hand-drawn `shape`
@@ -126,14 +161,25 @@ pub(crate) fn focus_drawn(control: Element, shape: InkShape, seed: i64, key: imp
 	focus.control(control.child(focus.indicator()))
 }
 
+fn framed_field_with_drawing(
+	frame: Element,
+	ink: &Ink,
+	drawing: &leptoskit_skribble::InkDrawing,
+	field: Element,
+	key: impl Hash,
+) -> Element {
+	let focus = FocusOutline::new(ink, BALLPOINT, FocusIndicator::WhileFocused, key);
+	frame
+		.child(layer(drawing))
+		.child(focus.indicator())
+		.child(focus.control(field))
+}
+
 /// `frame` drawn with `ink` around `field`, which takes focus: the frame's
 /// outline turns heavier and blue while the field holds focus.
 fn framed_field(frame: Element, ink: &Ink, field: Element, key: impl Hash) -> Element {
-	let focus = FocusOutline::new(ink, BALLPOINT, FocusIndicator::WhileFocused, key);
-	frame
-		.child(layer(&ink.drawing()))
-		.child(focus.indicator())
-		.child(focus.control(field))
+	let drawing = ink.drawing();
+	framed_field_with_drawing(frame, ink, &drawing, field, key)
 }
 
 /// What names a framed field on its screen: its accessible name, else its
@@ -168,17 +214,24 @@ fn well(ink: Ink) -> Ink {
 
 /// Frame the existing native field without changing its input behavior.
 pub fn sketch_input(field: Element) -> Element {
-	let ink = well(components::input(1, INPUT_THEME));
+	use std::sync::LazyLock;
+	static DEFAULT_INPUT: LazyLock<(Ink, leptoskit_skribble::InkDrawing)> = LazyLock::new(|| {
+		let ink = well(components::input(1, INPUT_THEME));
+		let drawing = ink.drawing();
+		(ink, drawing)
+	});
+	let (ink, drawing) = &*DEFAULT_INPUT;
 	let key = (1, field_key(&field));
-	framed_field(
+	framed_field_with_drawing(
 		View().class("justify-center px-4"),
-		&ink,
+		ink,
+		drawing,
 		// The field fills its frame, so a tap anywhere inside it lands.
 		field
 			.class("min-h-11 w-full border-0 py-3 text-base")
 			.class(tone_class("bg", TRANSPARENT))
 			.class(BODY)
-			.class(tone_class("text", OPENBUDGET.ink())),
+			.class(crate::theme::TEXT_INK),
 		key,
 	)
 }

@@ -23,6 +23,34 @@ type DropMoney = Closure<dyn FnMut(String, String, f64)>;
 
 thread_local! {
 	static DROP: RefCell<Option<DropMoney>> = const { RefCell::new(None) };
+	static LAST_CONFIG_HASH: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) };
+}
+
+fn fnv1a_step(mut h: u64, bytes: &[u8]) -> u64 {
+	for &b in bytes {
+		h ^= u64::from(b);
+		h = h.wrapping_mul(0x0000_0100_0000_01B3);
+	}
+	h
+}
+
+fn config_fingerprint(month: &BudgetMonth, enabled: bool) -> u64 {
+	let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+	h = fnv1a_step(h, month.entity_id.as_bytes());
+	h = fnv1a_step(h, &month.month.to_le_bytes());
+	h = fnv1a_step(h, month.currency_code.as_bytes());
+	h = fnv1a_step(h, &[u8::from(enabled)]);
+	h = fnv1a_step(h, &month.summary.ready_to_assign_minor.to_le_bytes());
+	for row in plan_table::rows(month) {
+		if let Some(id) = &row.envelope.id {
+			h = fnv1a_step(h, id.as_bytes());
+			h = fnv1a_step(h, &[0xff]);
+			h = fnv1a_step(h, row.envelope.name.as_bytes());
+			h = fnv1a_step(h, &row.available_minor.to_le_bytes());
+			h = fnv1a_step(h, &row.goal_underfunded_minor.to_le_bytes());
+		}
+	}
+	h
 }
 
 pub(crate) fn token() -> Element {
@@ -39,6 +67,11 @@ pub(crate) fn token() -> Element {
 }
 
 pub(crate) fn configure(month: &BudgetMonth, money: &Money) {
+	let enabled = !money.blocked();
+	let fp = config_fingerprint(month, enabled);
+	if LAST_CONFIG_HASH.get() == Some(fp) && DROP.with(|drop| drop.borrow().is_some()) {
+		return;
+	}
 	let rows = Array::new();
 	for row in plan_table::rows(month) {
 		if let Some(id) = &row.envelope.id {
@@ -51,7 +84,6 @@ pub(crate) fn configure(month: &BudgetMonth, money: &Money) {
 		}
 	}
 	let month = month.clone();
-	let enabled = !money.blocked();
 	let money = money.clone();
 	let scope = format!("{}/{}", month.entity_id, month.month);
 	let ready = month.summary.ready_to_assign_minor;
@@ -100,6 +132,7 @@ pub(crate) fn configure(month: &BudgetMonth, money: &Money) {
 		callback.as_ref().unchecked_ref(),
 	);
 	DROP.set(Some(callback));
+	LAST_CONFIG_HASH.set(Some(fp));
 }
 
 // The JS owns viewport coordinates only. A release goes through Money like

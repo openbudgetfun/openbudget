@@ -44,13 +44,18 @@ fn main() {
 			.expect("currency exponent must be between 0 and 8");
 		entries.push((code, name, symbol, decimals));
 	}
+	let mut symbol_counts = std::collections::HashMap::<&str, usize>::with_capacity(entries.len());
+	for &(_, _, symbol, _) in &entries {
+		*symbol_counts.entry(symbol).or_insert(0) += 1;
+	}
 	entries.sort_unstable_by_key(|(code, ..)| *code);
 	let mut output = String::from(
 		"/// Supported currencies sorted by ASCII uppercase code. Data comes\n/// from `openbudget_core/data/iso4217.json` and includes BTC.\npub static CURRENCIES: &[Currency] = &[\n",
 	);
 	for (code, name, symbol, decimals) in entries {
+		let ambiguous_symbol = symbol_counts[symbol] > 1;
 		output.push_str(&format!(
-			"Currency {{ code: {code:?}, display_name: {name:?}, symbol: {symbol:?}, decimals: {decimals} }},\n"
+			"Currency {{ code: {code:?}, display_name: {name:?}, symbol: {symbol:?}, decimals: {decimals}, ambiguous_symbol: {ambiguous_symbol} }},\n"
 		));
 	}
 	output.push_str("];\n");

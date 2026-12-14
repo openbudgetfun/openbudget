@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use chrono::Datelike;
 use chrono::NaiveDate;
@@ -132,6 +133,23 @@ pub(super) fn wire_day(day: NaiveDate) -> String {
 }
 
 pub(super) fn date(value: &str) -> Option<NaiveDate> {
+	let bytes = value.as_bytes();
+	if bytes.len() >= 10
+		&& bytes[4] == b'-'
+		&& bytes[7] == b'-'
+		&& (bytes.len() == 10 || bytes[10] == b'T')
+		&& bytes[..4].iter().all(u8::is_ascii_digit)
+		&& bytes[5..7].iter().all(u8::is_ascii_digit)
+		&& bytes[8..10].iter().all(u8::is_ascii_digit)
+	{
+		let year = (bytes[0] - b'0') as i32 * 1000
+			+ (bytes[1] - b'0') as i32 * 100
+			+ (bytes[2] - b'0') as i32 * 10
+			+ (bytes[3] - b'0') as i32;
+		let month = (bytes[5] - b'0') as u32 * 10 + (bytes[6] - b'0') as u32;
+		let day = (bytes[8] - b'0') as u32 * 10 + (bytes[9] - b'0') as u32;
+		return NaiveDate::from_ymd_opt(year, month, day);
+	}
 	NaiveDate::parse_from_str(value.split('T').next()?, "%Y-%m-%d").ok()
 }
 
@@ -160,7 +178,7 @@ pub(super) fn title(row: &TransactionView) -> String {
 
 #[derive(Clone, Default)]
 struct Page {
-	rows: Vec<TransactionView>,
+	rows: Arc<Vec<TransactionView>>,
 	cursor: Option<String>,
 	loading: bool,
 	failed: bool,
@@ -171,7 +189,7 @@ struct Page {
 #[derive(Clone)]
 pub(super) struct Ledger {
 	pub(super) ctx: Context,
-	pub(super) account: Account,
+	pub(super) account: Arc<Account>,
 	pub(super) wide: bool,
 	pub(super) docked: bool,
 	pub(super) selected: RwSignal<Selected>,
@@ -182,6 +200,7 @@ pub(super) struct Ledger {
 	balances: RwSignal<Balances>,
 	filter: Filter,
 	search: String,
+	search_lower: String,
 	amount_search: Option<i64>,
 	expanded: RwSignal<Vec<String>>,
 }
@@ -196,17 +215,19 @@ impl Ledger {
 	) -> Self {
 		let scope = (ctx.session.generation(), &ctx.route.entity_id);
 		let search = ctx.route.q.as_deref().unwrap_or_default().trim().to_owned();
+		let search_lower = search.to_lowercase();
 		let filter = Filter::from_address(ctx.route.f.as_deref());
 		let key = (&scope, id, &search, ctx.route.f.as_deref());
 		let ledger = Self {
 			ctx: ctx.clone(),
-			account: account.clone(),
+			account: Arc::new(account.clone()),
 			wide,
 			docked: super::docked_register(),
 			selected: remember_keyed(&(&scope, id), Selected::default),
 			focus: FocusRequest::new(),
 			bulk_focus: FocusRequest::new(),
 			search: search.clone(),
+			search_lower,
 			filter,
 			page: remember_keyed(&key, Page::default),
 			balances,
@@ -287,14 +308,13 @@ impl Ledger {
 		let Some(amount) = self.amount_search else {
 			return true;
 		};
-		let search = self.search.to_lowercase();
 		row.transaction.amount_minor.unsigned_abs() == amount.unsigned_abs()
 			|| row
 				.payee_name
 				.iter()
 				.chain(row.transaction.description.iter())
 				.chain(row.transaction.memo.iter())
-				.any(|field| field.to_lowercase().contains(&search))
+				.any(|field| field.to_lowercase().contains(&self.search_lower))
 	}
 
 	pub(super) fn load(&self, append: bool) {
@@ -355,9 +375,10 @@ impl Ledger {
 						.collect();
 					ledger.page.update(|page| {
 						if !append {
-							page.rows.clear();
+							page.rows = Arc::new(rows);
+						} else {
+							Arc::make_mut(&mut page.rows).extend(rows);
 						}
-						page.rows.extend(rows);
 						page.cursor = result.next_cursor;
 						page.loading = false;
 						page.loaded = true;
@@ -378,6 +399,7 @@ impl Ledger {
 			return;
 		}
 		self.page.update(|page| {
+			let rows = Arc::make_mut(&mut page.rows);
 			match mutation {
 				Mutation::Account(_) => {}
 				Mutation::Create(_) | Mutation::Update { .. } | Mutation::Transfer { .. } => {
@@ -386,17 +408,16 @@ impl Ledger {
 							&& self.filter == Filter::All
 							&& self.search.is_empty()
 					}) {
-						page.rows
-							.retain(|previous| previous.transaction.id != row.transaction.id);
-						let position = page.rows.partition_point(|previous| {
+						rows.retain(|previous| previous.transaction.id != row.transaction.id);
+						let position = rows.partition_point(|previous| {
 							(&previous.transaction.date, &previous.transaction.id)
 								> (&row.transaction.date, &row.transaction.id)
 						});
-						page.rows.insert(position, row);
+						rows.insert(position, row);
 					}
 				}
 				Mutation::Status { ids, status } => {
-					for row in &mut page.rows {
+					for row in rows.iter_mut() {
 						if row
 							.transaction
 							.id
@@ -407,13 +428,13 @@ impl Ledger {
 						}
 					}
 					if self.filter == Filter::Uncleared {
-						page.rows.retain(|row| {
+						rows.retain(|row| {
 							row.transaction.status != Some(TransactionStatus::Cleared)
 						});
 					}
 				}
 				Mutation::Delete(id) => {
-					page.rows.retain(|row| {
+					rows.retain(|row| {
 						row.transaction.id.as_ref() != Some(id)
 							&& row
 								.transfer_peer
@@ -440,8 +461,8 @@ impl Ledger {
 		}
 	}
 
-	pub(super) fn rows(&self) -> Vec<TransactionView> {
-		self.page.with(|page| page.rows.clone())
+	pub(super) fn rows(&self) -> Arc<Vec<TransactionView>> {
+		self.page.with(|page| Arc::clone(&page.rows))
 	}
 
 	pub(super) fn row_ids(&self) -> Vec<String> {
@@ -605,7 +626,7 @@ impl Ledger {
 		super::touch::install(self);
 		let (rows, has_cursor, loading, failed, loaded) = self.page.with(|page| {
 			(
-				page.rows.clone(),
+				Arc::clone(&page.rows),
 				page.cursor.is_some(),
 				page.loading,
 				page.failed,
@@ -650,7 +671,7 @@ impl Ledger {
 			.map(|day| day.year());
 		let categories = (!display.is_empty())
 			.then(|| self.categories.with(|categories| CategoryLookup::new(categories)));
-		for row in &display {
+		for row in display.iter() {
 			let day = date(&row.transaction.date);
 			if day != last_date {
 				last_date = day;
@@ -1248,5 +1269,28 @@ mod tests {
 			Some("2026-12-31T00:00:00.000Z")
 		);
 		assert_eq!(query(Filter::Transfers).search.as_deref(), Some("corner"));
+	}
+
+	#[test]
+	fn date_fast_path_matches_chrono_parser() {
+		let cases = [
+			"2026-12-02",
+			"2026-12-02T00:00:00.000Z",
+			"2024-02-29",
+			"2025-02-29",
+			"2026-13-01",
+			"2026-00-10",
+			"2026-1-2",
+			"not-a-date",
+			"",
+			"2026-12-02 extra",
+		];
+		for case in cases {
+			let expected = case
+				.split('T')
+				.next()
+				.and_then(|s| NaiveDate::parse_from_str(s, "%Y-%m-%d").ok());
+			assert_eq!(date(case), expected, "mismatch for {case:?}");
+		}
 	}
 }

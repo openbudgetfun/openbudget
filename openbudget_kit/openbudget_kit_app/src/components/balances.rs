@@ -1,23 +1,11 @@
 //! Amount formatting helpers for budgets, accounts, and envelope activity.
 
-use openbudget_money::CURRENCIES;
-use openbudget_money::currency_for_code;
-use openbudget_money::format_minor_for_code;
+use openbudget_money::format_budget_minor_for_code;
+use openbudget_money::format_named_minor_for_code;
 
 /// Include the code when another supported currency uses the same symbol.
 pub(crate) fn budget_amount(minor: i64, code: &str) -> String {
-	let formatted = format_minor_for_code(minor, code);
-	let ambiguous = currency_for_code(code).is_some_and(|currency| {
-		CURRENCIES
-			.iter()
-			.any(|other| other.code != currency.code && other.symbol == currency.symbol)
-	});
-
-	if ambiguous {
-		return format!("{code} {formatted}");
-	}
-
-	formatted
+	format_budget_minor_for_code(minor, code)
 }
 
 /// An account's balance as people say it: what a credit card owes reads
@@ -38,12 +26,7 @@ pub(crate) fn owed_or(kind: &str, minor: i64, code: &str, format: fn(i64, &str) 
 /// An amount that always names its currency, "USD $1,240.00": for money
 /// held outside the budget, which may be in any currency.
 pub(crate) fn named_amount(minor: i64, code: &str) -> String {
-	let amount = budget_amount(minor, code);
-	if amount.contains(code) {
-		amount
-	} else {
-		format!("{code} {amount}")
-	}
+	format_named_minor_for_code(minor, code)
 }
 
 /// Activity as the app shows it everywhere: spending as the plain figure,

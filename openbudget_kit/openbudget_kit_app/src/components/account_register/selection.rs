@@ -83,8 +83,9 @@ impl Ledger {
 		} else if self.wide && repeated {
 			let row = self
 				.rows()
-				.into_iter()
-				.find(|row| row.transaction.id.as_deref() == Some(id));
+				.iter()
+				.find(|row| row.transaction.id.as_deref() == Some(id))
+				.cloned();
 			if let Some(row) = row {
 				self.begin_edit(&row);
 			}
@@ -155,13 +156,14 @@ impl Ledger {
 		}
 		let rows: Vec<_> = self
 			.rows()
-			.into_iter()
+			.iter()
 			.filter(|row| {
 				row.transaction
 					.id
 					.as_ref()
 					.is_some_and(|id| checked.contains(id))
 			})
+			.cloned()
 			.collect();
 		let clear = self.clone();
 		let unclear = self.clone();
@@ -410,8 +412,9 @@ impl Ledger {
 		let id = self.ctx.route.txn.as_ref()?;
 		if let Some(found) = self
 			.rows()
-			.into_iter()
+			.iter()
 			.find(|row| row.transaction.id.as_ref() == Some(id))
+			.cloned()
 		{
 			return Some(found);
 		}

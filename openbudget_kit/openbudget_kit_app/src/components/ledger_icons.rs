@@ -175,11 +175,39 @@ impl Icon {
 	/// The icon in `colour`, sized and placed by `class`. It is decoration:
 	/// the control it sits in carries the name.
 	pub(crate) fn draw(self, class: &str, colour: Tone) -> Element {
+		use std::cell::RefCell;
+		use std::collections::HashMap;
+
+		type Key = (u8, [u8; 8]);
+		thread_local! {
+			static CACHE: RefCell<HashMap<Key, InkDrawing>> = RefCell::new(HashMap::new());
+		}
+		let key: Key = (
+			self as u8,
+			[
+				colour.light.red,
+				colour.light.green,
+				colour.light.blue,
+				colour.light.alpha,
+				colour.dark.red,
+				colour.dark.green,
+				colour.dark.blue,
+				colour.dark.alpha,
+			],
+		);
+		let icon_layer = CACHE.with(|cache| {
+			let mut cache = cache.borrow_mut();
+			if cache.len() >= 256 && !cache.contains_key(&key) {
+				cache.clear();
+			}
+			let drawing = cache.entry(key).or_insert_with(|| self.drawing(colour));
+			layer(drawing)
+		});
 		View()
 			.class("relative shrink-0")
 			.class(class)
 			.aria_hidden(true)
-			.child(layer(&self.drawing(colour)))
+			.child(icon_layer)
 	}
 
 	/// The icon's strokes in `colour` on its 24-point grid.
