@@ -32,33 +32,33 @@ members = [
 default-members = ["."]
 
 [workspace.dependencies]
-leptoskit = { version = "0.5.0", default-features = false }
-leptoskit_agent_ui = { version = "0.5.0" }
-leptoskit_auth = { version = "0.5.0", default-features = false }
-leptoskit_bridge = { version = "0.5.0", default-features = false }
-leptoskit_bridge_ffi = { version = "0.5.0", default-features = false }
-leptoskit_build = { version = "0.5.0", default-features = false }
-leptoskit_config = { version = "0.5.0", default-features = false }
-leptoskit_db = { version = "0.5.0", default-features = false }
-leptoskit_db_schema = { version = "0.5.0" }
-leptoskit_email = { version = "0.5.0", default-features = false }
-leptoskit_idp = { version = "0.5.0", default-features = false }
-leptoskit_l10n = { version = "0.5.0", default-features = false }
-leptoskit_l10n_codegen = { version = "0.5.0", default-features = false }
-leptoskit_mcp = { version = "0.5.0", default-features = false }
-leptoskit_native = { version = "0.5.0", default-features = false }
-leptoskit_plugin_document_picker = { version = "0.5.0", default-features = false }
-leptoskit_plugin_http = { version = "0.5.0", default-features = false }
-leptoskit_plugin_linking = { version = "0.5.0", default-features = false }
-leptoskit_plugin_secure_store = { version = "0.5.0", default-features = false }
-leptoskit_plugin_store = { version = "0.5.0", default-features = false }
-leptoskit_plugin_web_browser = { version = "0.5.0", default-features = false }
-leptoskit_reactive = { version = "0.5.0", default-features = false }
-leptoskit_router = { version = "0.5.0", default-features = false }
-leptoskit_skribble = { version = "0.5.0", default-features = false }
-leptoskit_testing = { version = "0.5.0", default-features = false }
-leptoskit_web = { version = "0.5.0", default-features = false }
-leptoskit_wire = { version = "0.5.0", default-features = false }
+leptoskit = { version = "0.5.1", default-features = false }
+leptoskit_agent_ui = { version = "0.5.1" }
+leptoskit_auth = { version = "0.5.1", default-features = false }
+leptoskit_bridge = { version = "0.5.1", default-features = false }
+leptoskit_bridge_ffi = { version = "0.5.1", default-features = false }
+leptoskit_build = { version = "0.5.1", default-features = false }
+leptoskit_config = { version = "0.5.1", default-features = false }
+leptoskit_db = { version = "0.5.1", default-features = false }
+leptoskit_db_schema = { version = "0.5.1" }
+leptoskit_email = { version = "0.5.1", default-features = false }
+leptoskit_idp = { version = "0.5.1", default-features = false }
+leptoskit_l10n = { version = "0.5.1", default-features = false }
+leptoskit_l10n_codegen = { version = "0.5.1", default-features = false }
+leptoskit_mcp = { version = "0.5.1", default-features = false }
+leptoskit_native = { version = "0.5.1", default-features = false }
+leptoskit_plugin_document_picker = { version = "0.5.1", default-features = false }
+leptoskit_plugin_http = { version = "0.5.1", default-features = false }
+leptoskit_plugin_linking = { version = "0.5.1", default-features = false }
+leptoskit_plugin_secure_store = { version = "0.5.1", default-features = false }
+leptoskit_plugin_store = { version = "0.5.1", default-features = false }
+leptoskit_plugin_web_browser = { version = "0.5.1", default-features = false }
+leptoskit_reactive = { version = "0.5.1", default-features = false }
+leptoskit_router = { version = "0.5.1", default-features = false }
+leptoskit_skribble = { version = "0.5.1", default-features = false }
+leptoskit_testing = { version = "0.5.1", default-features = false }
+leptoskit_web = { version = "0.5.1", default-features = false }
+leptoskit_wire = { version = "0.5.1", default-features = false }
 
 [features]
 default = ["ssr"]
