@@ -25,10 +25,12 @@
     "spending_cuts_500tx_us": 197.9,
     "db_single_insert_500_us": 66280.0,
     "db_batch_insert_500_us": 5452.92,
-    "api_budget_month_e2e_us": 1790.0,
+    "api_budget_month_e2e_us": 1650.0,
     "mcp_spending_cuts_e2e_us": 5448.037,
     "budget_fold_24mo_us": 24.1,
     "knowledge_search_us": 26.0,
+    "codec_budget_month_lkw_us": 56.8,
+    "codec_tx_500_lkw_us": 1130.0,
     "wasm_raw_bytes": 7862759,
     "wasm_gzip_bytes": 2326109,
     "server_bin_bytes": 30239752
