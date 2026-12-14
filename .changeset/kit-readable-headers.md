@@ -1,5 +1,5 @@
 ---
-openbudget_app: fix
+openbudget: fix
 ---
 
 # Name the budget in every header and keep text at 13 points or more

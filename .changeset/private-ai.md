@@ -1,5 +1,5 @@
 ---
-openbudget_server: feat
+openbudget: feat
 ---
 
 # Privacy mode: a sealed relay to an attested enclave

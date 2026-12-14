@@ -1,5 +1,5 @@
 ---
-openbudget_app: user_feat
+openbudget: user_feat
 ---
 
 # See your next tax dates

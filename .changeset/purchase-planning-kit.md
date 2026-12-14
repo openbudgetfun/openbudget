@@ -1,5 +1,5 @@
 ---
-openbudget_app: feat
+openbudget: feat
 ---
 
 # "What if I bought…" screen in the Rust app

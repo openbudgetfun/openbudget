@@ -1,5 +1,5 @@
 ---
-openbudget_app: fix
+openbudget: fix
 ---
 
 # Read a kept receipt by reference instead of re-uploading it

@@ -1,5 +1,5 @@
 ---
-openbudget_app: user_improve
+openbudget: user_improve
 ---
 
 # Book entries show which accounts each entry moves money between

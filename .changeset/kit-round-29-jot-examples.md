@@ -1,5 +1,5 @@
 ---
-openbudget_app: user_improve
+openbudget: user_improve
 ---
 
 # Jot's examples are chips you can tap to try

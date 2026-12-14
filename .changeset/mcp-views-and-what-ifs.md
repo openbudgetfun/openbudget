@@ -1,5 +1,5 @@
 ---
-openbudget_server: feat
+openbudget: feat
 ---
 
 # Show views and what-if forecasts to AI apps over MCP

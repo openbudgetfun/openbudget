@@ -1,7 +1,5 @@
 ---
-"openbudget_server": breaking
-"openbudget_client": breaking
-"openbudget_core": breaking
+openbudget: breaking
 ---
 
 # Reset the schema to the entity model

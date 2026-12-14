@@ -1,5 +1,5 @@
 ---
-openbudget_app: user_feat
+openbudget: user_feat
 ---
 
 # Choose a 5 to 8 MB receipt photo in Jot and have OpenBudget keep a compact, readable scan

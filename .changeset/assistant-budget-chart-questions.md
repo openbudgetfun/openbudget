@@ -1,6 +1,5 @@
 ---
-openbudget_app: feat
-openbudget_server: feat
+openbudget: feat
 ---
 
 # Ask one question before charting a budget

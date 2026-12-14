@@ -1,7 +1,6 @@
 ---
-openbudget_app: native
-openbudget_ui: feat
-openbudget_scripts: feat
+openbudget: native
+openbudget_kit: feat
 ---
 
 # Replace the gradient logos with the three-envelope mark

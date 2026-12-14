@@ -1,7 +1,6 @@
 ---
-openbudget_app: fix
-openbudget_client: feat
-openbudget_server: feat
+openbudget: fix
+openbudget_kit: feat
 ---
 
 # Keep full-size receipt photos as compact, readable scans

@@ -1,6 +1,5 @@
 ---
-openbudget_app: test
-openbudget_test_utils: test
+openbudget: test
 ---
 
 # Keep every test off the live API

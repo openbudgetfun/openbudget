@@ -1,5 +1,5 @@
 ---
-openbudget_core: feat
+openbudget: feat
 ---
 
 # Add the ISO 3166 country dataset

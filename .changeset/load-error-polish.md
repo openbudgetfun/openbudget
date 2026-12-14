@@ -1,5 +1,5 @@
 ---
-openbudget_app: fix
+openbudget: fix
 ---
 
 # Map load errors to localized messages

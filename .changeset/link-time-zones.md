@@ -1,5 +1,5 @@
 ---
-openbudget_server: fix
+openbudget: fix
 ---
 
 # Resolve IANA time-zone aliases such as Africa/Kampala

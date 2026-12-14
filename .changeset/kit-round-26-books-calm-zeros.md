@@ -1,5 +1,5 @@
 ---
-openbudget_app: user_improve
+openbudget: user_improve
 ---
 
 # Books stop drawing zero debts in red, and phone Accounts get their charts

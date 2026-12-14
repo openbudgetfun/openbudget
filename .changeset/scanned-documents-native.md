@@ -1,5 +1,5 @@
 ---
-openbudget_app: native
+openbudget: native
 ---
 
 # Document cameras for multi-page scans on iOS and Android

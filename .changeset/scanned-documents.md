@@ -1,7 +1,5 @@
 ---
-openbudget_app: feat
-openbudget_client: feat
-openbudget_server: feat
+openbudget: feat
 ---
 
 # Scan pages into one PDF, keep it in any budget, and attach it to transactions and accounts

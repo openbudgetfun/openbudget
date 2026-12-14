@@ -1,6 +1,5 @@
 ---
-openbudget_core: fix
-openbudget_app: fix
+openbudget: fix
 ---
 
 # Correct the Nigeria tax rule pack and add the 2025 old-regime year

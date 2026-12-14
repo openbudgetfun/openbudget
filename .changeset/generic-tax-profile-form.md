@@ -1,5 +1,5 @@
 ---
-openbudget_app: refactor
+openbudget: refactor
 ---
 
 # One tax profile form for every country

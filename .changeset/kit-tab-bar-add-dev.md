@@ -1,5 +1,5 @@
 ---
-openbudget_app: refactor
+openbudget: refactor
 ---
 
 # The phone tab bar's Add keeps its neighbours' icon box

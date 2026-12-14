@@ -1,5 +1,5 @@
 ---
-openbudget_client: feat
+openbudget: feat
 ---
 
 # Carry the tax rule version and coverage in the client protocol

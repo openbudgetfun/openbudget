@@ -1,5 +1,5 @@
 ---
-openbudget_site: feat
+openbudget: feat
 ---
 
 # Add the landing page as `openbudget_site`

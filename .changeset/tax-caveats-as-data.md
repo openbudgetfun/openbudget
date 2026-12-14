@@ -1,6 +1,5 @@
 ---
-openbudget_core: feat
-openbudget_server: feat
+openbudget: feat
 ---
 
 # Caveats and named figures as data

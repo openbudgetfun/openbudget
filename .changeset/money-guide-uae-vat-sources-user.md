@@ -1,5 +1,5 @@
 ---
-openbudget_server: user_fix
+openbudget: user_fix
 ---
 
 # Money guide finds current-year UAE VAT guidance

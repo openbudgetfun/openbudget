@@ -1,5 +1,5 @@
 ---
-openbudget_app: perf
+openbudget: perf
 ---
 
 # The web client downloads the screens behind sign-in after the page works

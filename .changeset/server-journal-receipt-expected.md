@@ -1,6 +1,5 @@
 ---
-openbudget_server: feat
-openbudget_client: feat
+openbudget: feat
 ---
 
 # Entry list pages say which entries want a receipt

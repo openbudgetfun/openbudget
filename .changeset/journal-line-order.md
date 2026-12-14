@@ -1,6 +1,5 @@
 ---
-openbudget_server: fix
-openbudget_client: fix
+openbudget: fix
 ---
 
 # Keep journal lines in entry order

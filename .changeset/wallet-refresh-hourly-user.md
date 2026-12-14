@@ -1,5 +1,5 @@
 ---
-openbudget_server: user_improve
+openbudget: user_improve
 ---
 
 # Wallets stay fresh on their own

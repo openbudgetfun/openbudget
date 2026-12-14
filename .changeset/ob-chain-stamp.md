@@ -1,5 +1,5 @@
 ---
-openbudget_ui: feat
+openbudget: feat
 ---
 
 # Add `ObChainStamp` for wallet chains

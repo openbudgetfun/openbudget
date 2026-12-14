@@ -1,5 +1,5 @@
 ---
-openbudget_app: user_improve
+openbudget: user_improve
 ---
 
 # Company Taxes shows the Companies House accounts date; Jot opens the form on Enter

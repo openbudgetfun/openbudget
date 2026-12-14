@@ -1,5 +1,5 @@
 ---
-openbudget_app: perf
+openbudget: perf
 ---
 
 # Compact Skribble faces, and WOFF2 slices by script on the web

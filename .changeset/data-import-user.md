@@ -1,5 +1,5 @@
 ---
-openbudget_app: user_feat
+openbudget: user_feat
 ---
 
 # Bring your budget over from YNAB, Monarch, Copilot and other apps

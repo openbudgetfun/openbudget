@@ -1,5 +1,5 @@
 ---
-openbudget_client: feat
+openbudget: feat
 ---
 
 # Add conversationsLeft to the generated usage view

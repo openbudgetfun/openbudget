@@ -1,7 +1,5 @@
 ---
-openbudget_core: fix
-openbudget_server: fix
-openbudget_app: fix
+openbudget: fix
 ---
 
 # A tax profile can record a deliberate no

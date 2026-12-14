@@ -1,7 +1,5 @@
 ---
-openbudget_core: feat
-openbudget_server: feat
-openbudget_client: feat
+openbudget: feat
 ---
 
 # Guardrail data in core and neutral tax opportunities (G1)

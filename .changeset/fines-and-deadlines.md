@@ -1,5 +1,5 @@
 ---
-openbudget_server: feat
+openbudget: feat
 ---
 
 # Track fines, penalties and fee notices with deadline reminders and a savings review
