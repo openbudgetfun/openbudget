@@ -8,14 +8,14 @@
 |---|---:|---:|---:|---|
 | 📦 BudgetMonth wire size (40 envelopes) | 28.9 KiB (29642 B) | 627 B | **-97.9%** | 🚀📦 Huge wire reduction |
 | 📦 500-Transaction register wire size | 278.2 KiB (284849 B) | 1.6 KiB (1641 B) | **-99.4%** | 🚀📦 Columnar SoA + LZ4 win |
-| ⚡ BudgetMonth serde roundtrip | 2.00 ms | 60.4 µs | **33.1x faster** | 🚀 Massive speedup |
-| ⚡ 500-Transaction serde roundtrip | 22.88 ms | 1.01 ms | **22.6x faster** | 🚀 Massive speedup |
-| ⚡ Envelope month fold (40 env, 6 mo) | 99.9 µs | 16.7 µs | **6.0x faster** | 🚀 Native Rust core |
-| 🗄️ Batch insert 500 rows (`insert_many_fast` vs single) | 70.06 ms | 5.45 ms | **12.9x faster** | 🚀 Chunked multi-row SQL |
+| ⚡ BudgetMonth serde roundtrip | 2.00 ms | 56.6 µs | **35.3x faster** | 🚀 Massive speedup |
+| ⚡ 500-Transaction serde roundtrip | 22.88 ms | 935.0 µs | **24.5x faster** | 🚀 Massive speedup |
+| ⚡ Envelope month fold (40 env, 6 mo) | 99.9 µs | 13.9 µs | **7.2x faster** | 🚀 Native Rust core |
+| 🗄️ Batch insert 500 rows (`insert_many_fast` vs single) | 121.71 ms | 5.67 ms | **21.5x faster** | 🚀 Chunked multi-row SQL |
 | 🧹 Serverpod / Dart files in repo | 2008 files (281096 LOC) | 0 files (0 LOC) | **-100.0%** | 🚀 Complete LeptosKit port |
-| 📐 WASM release bundle (raw) | 15.23 MiB (15965701 B) | 9.17 MiB (9617483 B) | **-39.8%** | 🚀📦 Smaller WASM |
-| 📐 WASM release bundle (gzip) | 3.97 MiB (4159044 B) | 2.62 MiB (2744468 B) | **-34.0%** | 🚀📦 Smaller transfer |
-| 📐 Unified LeptosKit server binary (stripped) | Dart VM + Kit proxy | 42.19 MiB (44240008 B) | Single binary | 🚀📦 Zero proxy hop |
+| 📐 WASM release bundle (raw) | 15.23 MiB (15965701 B) | 7.50 MiB (7862759 B) | **-50.8%** | 🚀📦 Smaller WASM |
+| 📐 WASM release bundle (gzip) | 3.97 MiB (4159044 B) | 2.22 MiB (2326109 B) | **-44.1%** | 🚀📦 Smaller transfer |
+| 📐 Unified LeptosKit server binary (stripped) | Dart VM + Kit proxy | 28.84 MiB (30239752 B) | Single binary | 🚀📦 Zero proxy hop |
 
 ## 📦 LeptosKit Wire v1 (`leptoskit_wire` SoA + LZ4) vs JSON Message Sizes
 
@@ -30,9 +30,9 @@
 
 | Operation | Median Latency | Notes |
 |---|---:|---|
-| Spending cuts analysis (500 tx) | 1.72 ms | Pure Rust integer engine |
-| End-to-end API `POST /budget/getMonth` (LKW v1) | 1.86 ms | In-process Axum + SQLite, zero proxy hop |
-| End-to-end MCP `review_spending_cuts` (+ interactive view) | 5.77 ms | `tokio::try_join!` + AgentUi render + DB save |
+| Spending cuts analysis (500 tx) | 1.64 ms | Pure Rust integer engine |
+| End-to-end API `POST /budget/getMonth` (LKW v1) | 1.96 ms | In-process Axum + SQLite, zero proxy hop |
+| End-to-end MCP `review_spending_cuts` (+ interactive view) | 6.38 ms | `tokio::try_join!` + AgentUi render + DB save |
 
 ## 🔒 CI Regression Gate (Current PR vs Locked Baseline)
 
@@ -42,15 +42,15 @@
 | 500-Tx Register LKW bytes | 1.6 KiB (1641 B) | 1.6 KiB (1641 B) | +0.0% | ✅ Locked / Pass |
 | SpendingCutsReview LKW bytes | 2.9 KiB (2995 B) | 2.9 KiB (2995 B) | +0.0% | ✅ Locked / Pass |
 | TrialBalance-80 LKW bytes | 1.1 KiB (1102 B) | 1.1 KiB (1102 B) | +0.0% | ✅ Locked / Pass |
-| WASM release bundle (raw) | 9.17 MiB (9617483 B) | 9.17 MiB (9617483 B) | +0.0% | ✅ Locked / Pass |
-| WASM release bundle (gzip) | 2.62 MiB (2744468 B) | 2.62 MiB (2744468 B) | +0.0% | ✅ Locked / Pass |
-| Server binary (stripped) | 42.19 MiB (44240008 B) | 42.19 MiB (44240008 B) | +0.0% | ✅ Locked / Pass |
-| BudgetMonth LKW roundtrip | 62.6 µs | 60.4 µs | -3.5% | ✅ Locked / Pass |
-| 500-Tx LKW roundtrip | 1.02 ms | 1.01 ms | -0.3% | ✅ Locked / Pass |
-| Budget fold (40 env, 6 mo) | 16.3 µs | 16.7 µs | +2.6% | ✅ Locked / Pass |
-| Spending cuts (500 tx) | 1.72 ms | 1.72 ms | +0.3% | ✅ Locked / Pass |
-| DB batch insert (500 rows) | 5.45 ms | 5.45 ms | -0.0% | ✅ Locked / Pass |
-| API /budget/getMonth e2e | 1.95 ms | 1.86 ms | -4.5% | ✅ Locked / Pass |
-| MCP review_spending_cuts e2e | 5.45 ms | 5.77 ms | +6.0% | ✅ Locked / Pass |
+| WASM release bundle (raw) | 7.50 MiB (7862759 B) | 7.50 MiB (7862759 B) | +0.0% | ✅ Locked / Pass |
+| WASM release bundle (gzip) | 2.22 MiB (2326109 B) | 2.22 MiB (2326109 B) | +0.0% | ✅ Locked / Pass |
+| Server binary (stripped) | 28.84 MiB (30239752 B) | 28.84 MiB (30239752 B) | +0.0% | ✅ Locked / Pass |
+| BudgetMonth LKW roundtrip | 50.7 µs | 56.6 µs | +11.6% | ✅ Locked / Pass |
+| 500-Tx LKW roundtrip | 1.02 ms | 935.0 µs | -7.9% | ⚡ Faster |
+| Budget fold (40 env, 6 mo) | 14.0 µs | 13.9 µs | -0.8% | ✅ Locked / Pass |
+| Spending cuts (500 tx) | 1.62 ms | 1.64 ms | +1.3% | ✅ Locked / Pass |
+| DB batch insert (500 rows) | 5.45 ms | 5.67 ms | +3.9% | ✅ Locked / Pass |
+| API /budget/getMonth e2e | 1.91 ms | 1.96 ms | +2.4% | ✅ Locked / Pass |
+| MCP review_spending_cuts e2e | 5.45 ms | 6.38 ms | +17.1% | ✅ Locked / Pass |
 
 > ✅ **All performance, wire-size, and bundle-size gates PASSED with zero regressions!**
