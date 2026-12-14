@@ -14,7 +14,7 @@
 #   release body.
 # - `user` (people using OpenBudget): outcomes someone notices in the app,
 #   written in product language. Rendered into `WHATS_NEW.md` and the JSON
-#   notes the app bundles for its "What's new" sheet.
+#   notes under docs/release-notes/.
 #
 # When one change matters to both audiences, write two changesets: one with a
 # developer type and one with a `user_*` type. See CONTRIBUTING in CLAUDE.md.
@@ -117,13 +117,13 @@ The changes you will notice in the app, newest first. Developer notes live in
 [CHANGELOG.md](CHANGELOG.md).
 """
 
-# One JSON file per release, bundled into the app for its "What's new" sheet.
+# Keep a machine-readable copy of the user notes for each release.
 [changelog.outputs.user_app]
 stream = "user"
 targets = ["openbudget"]
 format = "json"
 mode = "release"
-path = "archived_flutter/openbudget_app/assets/release_notes/{{ version }}.json"
+path = "docs/release-notes/{{ version }}.json"
 
 # =============================================================================
 # [ecosystems.*]
@@ -174,7 +174,7 @@ ignored_paths = [
   "WHATS_NEW.md",
   "**/test/**",
   "**/integration_test/**",
-  "archived_flutter/openbudget_app/assets/release_notes/**",
+  "docs/release-notes/**",
 ]
 
 [changesets.classification]
@@ -219,12 +219,13 @@ steps = [
 ]
 
 # Run by the release workflow on every push to main: prepares the release,
-# commits it on `chore/release/*`, and opens or refreshes the release PR.
-[cli.release-pr]
+# commits it, and opens or refreshes the release PR. The hosted backend can
+# only refresh <branch_prefix>/release, which requires the command name release.
+[cli.release]
 help_text = "Prepare, commit, and open or refresh the automated release pull request"
 steps = [
   { name = "prepare release", type = "PrepareRelease", allow_empty_changesets = true, inputs = { format = "json" } },
-  { name = "format release files", type = "Command", when = "{{ number_of_changesets > 0 }}", command = "dprint fmt CHANGELOG.md WHATS_NEW.md 'archived_flutter/openbudget_app/assets/release_notes/*.json' --allow-no-files" },
+  { name = "format release files", type = "Command", when = "{{ number_of_changesets > 0 }}", command = "dprint fmt CHANGELOG.md WHATS_NEW.md 'docs/release-notes/*.json' --allow-no-files" },
   { name = "commit release", type = "CommitRelease", when = "{{ number_of_changesets > 0 }}", inputs = { no_verify = true, stage_all = true } },
   { name = "open release request", type = "OpenReleaseRequest", when = "{{ number_of_changesets > 0 }}", inputs = { no_verify = true, stage_all = true } },
 ]

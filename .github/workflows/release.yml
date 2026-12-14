@@ -1,13 +1,12 @@
 name: release
 
 # Every push to main opens or refreshes the release pull request from the
-# pending changesets (`monochange run release-pr`). Merging that pull request
+# pending changesets (`monochange run release`). Merging that pull request
 # lands a release commit; the next run sees its release record, tags it, and
 # publishes the GitHub release (`monochange run publish-release`).
 #
 # Release notes come in two streams: developer notes in CHANGELOG.md and the
-# GitHub release body, and user notes in WHATS_NEW.md plus the JSON the app
-# bundles under archived_flutter/openbudget_app/assets/release_notes/.
+# GitHub release body, and user notes in WHATS_NEW.md and docs/release-notes/.
 on:
   push:
     branches: [main]
@@ -112,7 +111,7 @@ jobs:
           export PATH="$monochange_dir:$PATH"
 
           # Changesets that only bump `none` have nothing to release.
-          if ! output="$(monochange run release-pr 2>&1)"; then
+          if ! output="$(monochange run release 2>&1)"; then
             if grep -q 'no releaseable packages were found' <<<"$output"; then
               echo "No releaseable packages in the pending changesets."
               exit 0
