@@ -10,8 +10,8 @@
 
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
+use crate::remember_keyed;
 use leptoskit_router::Route;
-use leptoskit_skribble::ink::tone_class;
 use openbudget_messages::En;
 use openbudget_messages::Messages;
 use openbudget_api::TransactionQuery;
@@ -45,7 +45,6 @@ use crate::services::tasks;
 use crate::theme::GUTTER;
 use crate::theme::INK;
 use crate::theme::INK_2;
-use crate::theme::MIST;
 
 #[derive(Route, Clone, Debug, PartialEq)]
 pub struct InboxReceipts {
@@ -882,7 +881,7 @@ fn scanner(screen: &Screen, scan: &ScanSheet) -> Element {
 		.children((count > 0).then(|| {
 			Text(En.documents_pages(count as i64))
 				.class("text-sm")
-				.class(tone_class("text", INK_2))
+				.class(crate::theme::TEXT_INK_2)
 		}))
 		.child(pages)
 		.child(add)
@@ -937,7 +936,7 @@ fn page_row(
 		None => View()
 			.aria_hidden(true)
 			.class("h-28 w-20 shrink-0 items-center justify-center rounded-md")
-			.class(tone_class("bg", MIST))
+			.class(crate::theme::BG_MIST)
 			.child(Text(number.to_string()).class("text-xl")),
 	};
 	let aspect = shot.page.aspect();
@@ -959,7 +958,7 @@ fn page_row(
 					})
 					.aria_hidden(true)
 					.class("text-sm")
-					.class(tone_class("text", INK_2)),
+					.class(crate::theme::TEXT_INK_2),
 				)
 				.child(
 					View()
@@ -1059,7 +1058,7 @@ fn row(
 				.children((!facts.is_empty()).then(|| {
 					Text(facts.join(" · "))
 						.class("text-sm")
-						.class(tone_class("text", INK_2))
+						.class(crate::theme::TEXT_INK_2)
 				})),
 		)
 		.child(
@@ -1123,7 +1122,7 @@ fn details(screen: &Screen, receipt: &InboxReceipt, detail: &Detail) -> Element 
 		Fetch::Ready(reading) if reading.suggestions.is_empty() => Some(
 			Text(En.documents_no_suggestion())
 				.class("text-base")
-				.class(tone_class("text", INK_2)),
+				.class(crate::theme::TEXT_INK_2),
 		),
 		Fetch::Ready(reading) => Some(
 			View()
@@ -1264,7 +1263,7 @@ fn details(screen: &Screen, receipt: &InboxReceipt, detail: &Detail) -> Element 
 	View()
 		.test_id("documents-detail")
 		.class("w-full gap-3 rounded-lg px-3 py-3")
-		.class(tone_class("bg", MIST))
+		.class(crate::theme::BG_MIST)
 		.children(attached)
 		.children(suggested)
 		.child(search)
@@ -1311,7 +1310,7 @@ fn suggestion_row(
 				.children((!reasons.is_empty()).then(|| {
 					Text(reasons.join(", "))
 						.class("text-sm")
-						.class(tone_class("text", INK_2))
+						.class(crate::theme::TEXT_INK_2)
 				})),
 		)
 		.child(

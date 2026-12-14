@@ -7,7 +7,9 @@ use leptoskit::native::EventOutcome;
 use leptoskit::native::FocusRequest;
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
+#[cfg(target_arch = "wasm32")]
 use leptoskit_skribble::ink::tone_class;
+use crate::remember_keyed;
 use openbudget_api::ImportRow;
 use openbudget_api::TransactionInput;
 use openbudget_api::TransactionLineInput;
@@ -648,7 +650,7 @@ pub(super) fn sheet(ledger: &Ledger) -> Element {
 								.aria_hidden(true)
 								.class("size-12 shrink-0 items-center justify-center rounded-xl border-2")
 								.class(tone_class("border", crate::theme::SKY.pen))
-								.class(tone_class("bg", crate::theme::PAPER))
+								.class(crate::theme::BG_PAPER)
 								.child(Icon::Import.draw("size-7", crate::theme::SKY.pen)),
 						)
 						.child(
@@ -664,7 +666,7 @@ pub(super) fn sheet(ledger: &Ledger) -> Element {
 										"Most banks export CSV from their statements page."
 									})
 										.class("text-sm")
-										.class(tone_class("text", crate::theme::INK_2)),
+										.class(crate::theme::TEXT_INK_2),
 								),
 						),
 				));
@@ -1043,12 +1045,12 @@ fn preview_table(
 						.children(raw.map(|raw| {
 							Text(raw)
 								.class("text-[0.8125rem]")
-								.class(tone_class("text", INK_3))
+								.class(crate::theme::TEXT_INK_3)
 						}))
 						.children(warning.map(|warning| {
 							Text(warning)
 								.class("text-[0.8125rem]")
-								.class(tone_class("text", INK_3))
+								.class(crate::theme::TEXT_INK_3)
 						})),
 				)
 				.child(Text(money).class(FIGURES).class("text-sm"));

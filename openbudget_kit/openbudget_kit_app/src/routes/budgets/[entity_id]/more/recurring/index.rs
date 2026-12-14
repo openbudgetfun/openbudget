@@ -24,6 +24,7 @@ use leptoskit::native::FocusRequest;
 use leptoskit::native::Keyboard;
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
+use crate::remember_keyed;
 use leptoskit_router::Route;
 use leptoskit_skribble::ink::tone_class;
 use openbudget_money::Currency;
@@ -430,12 +431,12 @@ impl Standing {
 				let due = View()
 					.class("flex-row items-center gap-1 rounded-md border px-2 py-0.5")
 					.class(tone_class("border", crate::theme::CORAL.pen))
-					.class(tone_class("bg", crate::theme::CORAL.wash))
+					.class(crate::theme::BG_CORAL_WASH)
 					.child(Icon::Alert.draw("size-3.5 shrink-0", crate::theme::CORAL.pen))
 					.child(
 						Text("Due")
 							.class("text-[0.8125rem] font-bold")
-							.class(tone_class("text", INK)),
+							.class(crate::theme::TEXT_INK),
 					);
 				View()
 					.class("flex-row flex-wrap items-center gap-1.5")
@@ -449,7 +450,7 @@ impl Standing {
 							.child(
 								Text("Funded")
 									.class("text-[0.8125rem] font-semibold")
-									.class(tone_class("text", INK)),
+									.class(crate::theme::TEXT_INK),
 							)
 					}))
 			}
@@ -458,15 +459,15 @@ impl Standing {
 				// things that need doing, not the grey of a plain fact.
 				View()
 					.class("flex-row items-center gap-1 rounded-md border px-1.5 py-0.5")
-					.class(tone_class("border", crate::theme::SUN.pen))
-					.class(tone_class("bg", crate::theme::SUN.wash))
+					.class(crate::theme::BORDER_SUN_PEN)
+					.class(crate::theme::BG_SUN_WASH)
 					.child(Icon::Alert.draw("size-3.5", INK))
 					.child(Text("Pick a category").class("text-sm font-semibold"))
 			}
 			other => {
 				Text(other.words())
 					.class("text-sm")
-					.class(tone_class("text", INK_2))
+					.class(crate::theme::TEXT_INK_2)
 			}
 		}
 	}
@@ -677,7 +678,7 @@ impl Draft {
 			.map(|(_, message)| {
 				Alert(message.clone())
 					.class("text-sm")
-					.class(tone_class("text", OVERSPENT_PEN))
+					.class(crate::theme::TEXT_OVERSPENT_PEN)
 			})
 	}
 }
@@ -1495,10 +1496,10 @@ fn row(
 		.role(Role::Link)
 		.test_id("recurring-row")
 		.class("relative min-h-14 flex-row items-center gap-3 rounded-lg px-2 py-2")
-		.class(tone_class("hover:bg", MIST))
+		.class(crate::theme::HOVER_BG_MIST)
 		.child(calm::row_rule(Rule::Light));
 	if open {
-		link = link.class(tone_class("bg", SELECT));
+		link = link.class(crate::theme::BG_SELECT);
 	}
 	let link = if wide {
 		// How often rides under the next date, which leaves the schedule's
@@ -1518,9 +1519,9 @@ fn row(
 				})
 				.class(if due_now { "text-sm font-bold" } else { "text-sm" })
 				.class(if due_now {
-					tone_class("text", SUN.pen)
+					crate::theme::TEXT_SUN_PEN
 				} else {
-					String::new()
+					""
 				}),
 			)
 			.child(
@@ -1696,7 +1697,7 @@ fn schedules(
 				.role(Role::Row)
 				.aria_hidden(true)
 				.class("relative min-h-9 flex-row items-center gap-3 rounded-md px-2")
-				.class(tone_class("bg", MIST))
+				.class(crate::theme::BG_MIST)
 				.child(ledger_layout::column("Schedule", "min-w-0 flex-1", false))
 				.child(ledger_layout::column("Next", "w-44 shrink-0", false))
 				.child(ledger_layout::column("This month", "w-44 shrink-0", false))
@@ -1826,19 +1827,19 @@ fn calendar_day_cell(
 	let more = (landing.len() + settled.len() > 3).then(|| {
 		Text(format!("+{}", landing.len() + settled.len() - 3))
 			.class("text-[0.8125rem] leading-4")
-			.class(tone_class("text", INK_2))
+			.class(crate::theme::TEXT_INK_2)
 	});
 	let mut cell = Pressable(label)
 		.aria_pressed(selected)
 		.class("min-w-0 flex-1 items-center gap-1 rounded-lg py-1.5")
 		.class(cell_height)
-		.class(tone_class("hover:bg", MIST))
+		.class(crate::theme::HOVER_BG_MIST)
 		.child(
 			View()
 				.class("size-7 items-center justify-center rounded-md")
 				.class(if today { "border-2" } else { "" })
 				.class(if today { tone_class("bg", SKY.wash) } else { String::new() })
-				.class(tone_class("border", BALLPOINT))
+				.class(crate::theme::BORDER_BALLPOINT)
 				.child(
 					Text(date.day().to_string())
 						.class(FIGURES)
@@ -1864,7 +1865,7 @@ fn calendar_day_cell(
 			move || day.set((!selected).then_some(date))
 		});
 	if selected {
-		cell = cell.class(tone_class("bg", SELECT));
+		cell = cell.class(crate::theme::BG_SELECT);
 	}
 	cell
 }
@@ -1969,8 +1970,8 @@ fn calendar(screen: &Screen, snapshot: &Snapshot, wide: bool) -> Element {
 		.aria_label(format!("{month_title} calendar"))
 		.test_id("recurring-calendar")
 		.class("w-full gap-1 rounded-xl border-2 p-2 min-[600px]:p-3")
-		.class(tone_class("border", RULE))
-		.class(tone_class("bg", PAPER))
+		.class(crate::theme::BORDER_RULE)
+		.class(crate::theme::BG_PAPER)
 		.child(weekdays)
 		.child(calm::rule(Rule::Light))
 		.children(grid_math.rows("w-full flex-row gap-1", empty_class, |date| {
@@ -1990,7 +1991,7 @@ fn calendar(screen: &Screen, snapshot: &Snapshot, wide: bool) -> Element {
 		None => {
 			Text("Choose a day to see what lands on it.")
 				.class("text-sm")
-				.class(tone_class("text", INK_2))
+				.class(crate::theme::TEXT_INK_2)
 		}
 		Some(date) => {
 			let landing = &days[date.day0() as usize];
@@ -2001,7 +2002,7 @@ fn calendar(screen: &Screen, snapshot: &Snapshot, wide: bool) -> Element {
 				.children((landing.is_empty() && settled.is_empty()).then(|| {
 					Text("Nothing lands on this day.")
 						.class("text-sm")
-						.class(tone_class("text", INK_2))
+						.class(crate::theme::TEXT_INK_2)
 				}))
 				.children(
 					landing
@@ -2032,7 +2033,7 @@ fn calendar(screen: &Screen, snapshot: &Snapshot, wide: bool) -> Element {
 									.class(
 										"relative min-h-11 flex-row items-center gap-3 rounded-lg px-2",
 									)
-									.class(tone_class("hover:bg", MIST))
+									.class(crate::theme::HOVER_BG_MIST)
 									.child(calm::row_rule(Rule::Light))
 									.child(calm::one_line(
 										name(&schedule.row).to_owned(),
@@ -2047,7 +2048,7 @@ fn calendar(screen: &Screen, snapshot: &Snapshot, wide: bool) -> Element {
 											.child(
 												Text("Paid")
 													.class("text-sm")
-													.class(tone_class("text", INK_2)),
+													.class(crate::theme::TEXT_INK_2),
 											)
 									}))
 									.child(
@@ -2072,7 +2073,7 @@ fn calendar(screen: &Screen, snapshot: &Snapshot, wide: bool) -> Element {
 				.child(
 					Text(label.to_owned())
 						.class("text-sm font-semibold")
-						.class(tone_class("text", INK)),
+						.class(crate::theme::TEXT_INK),
 				)
 				.child(
 					Text(format_minor_for_code(minor, currency))
@@ -2095,7 +2096,7 @@ fn calendar(screen: &Screen, snapshot: &Snapshot, wide: bool) -> Element {
 				"Paid (✓) and upcoming (⇄) items from each schedule. Added entries are in Accounts.",
 			)
 			.class("text-sm")
-			.class(tone_class("text", INK_2)),
+			.class(crate::theme::TEXT_INK_2),
 		)
 		.children(totals)
 		.child(grid)
@@ -2113,7 +2114,7 @@ fn fact(label: &str, value: String) -> Element {
 			Text(label.to_owned())
 				.aria_hidden(true)
 				.class("text-sm")
-				.class(tone_class("text", INK_2)),
+				.class(crate::theme::TEXT_INK_2),
 		)
 		.child(
 			Text(value)
@@ -2239,7 +2240,7 @@ fn detail(
 			})
 		});
 		let delete = calm::action("Delete schedule")
-			.class(tone_class("text", OVERSPENT_PEN))
+			.class(crate::theme::TEXT_OVERSPENT_PEN)
 			.aria_label(format!("Delete {label}"))
 			.unavailable(reason)
 			.on_press({
@@ -2278,7 +2279,7 @@ fn detail(
 				.child(
 					Text(direction)
 						.class("text-sm")
-						.class(tone_class("text", INK_2)),
+						.class(crate::theme::TEXT_INK_2),
 				),
 		)
 		.child(View().class("self-start").child(state.mark(61)))
@@ -2336,7 +2337,7 @@ fn chooser_row(label: String, selected: bool, trailing: Option<Element>) -> Elem
 	Pressable(label.clone())
 		.aria_pressed(selected)
 		.class("relative min-h-11 flex-row items-center justify-between gap-2 px-2")
-		.class(tone_class("hover:bg", MIST))
+		.class(crate::theme::HOVER_BG_MIST)
 		.class(tone_class("bg", if selected { SELECT } else { PAPER }))
 		.child(calm::row_rule(Rule::Light))
 		.child(Text(label).class("min-w-0 flex-1 text-base"))
@@ -2801,13 +2802,13 @@ fn due_banner(screen: &Screen, snapshot: &Snapshot, busy: Option<&'static str>) 
 		View()
 			.test_id("recurring-due")
 			.class("w-full flex-row flex-wrap items-center justify-between gap-x-4 gap-y-2.5 rounded-xl border-2 px-4 py-3")
-			.class(tone_class("border", SUN.pen))
-			.class(tone_class("bg", SUN.wash))
+			.class(crate::theme::BORDER_SUN_PEN)
+			.class(crate::theme::BG_SUN_WASH)
 			.child(
 				View()
 					.class("min-w-0 flex-1 basis-[16rem] flex-row items-center gap-2.5")
 					.child(Icon::Alert.draw("size-5 shrink-0", SUN.pen))
-					.child(Text(words).class("min-w-0 flex-1 text-sm font-medium").class(tone_class("text", INK))),
+					.child(Text(words).class("min-w-0 flex-1 text-sm font-medium").class(crate::theme::TEXT_INK)),
 			)
 			.child(
 				View()
@@ -2936,7 +2937,7 @@ pub fn Page(route: &Recurring, navigation: &Navigation) -> Element {
 			}
 			Text(words)
 				.class("text-sm")
-				.class(tone_class("text", INK_2))
+				.class(crate::theme::TEXT_INK_2)
 		});
 	let header = View()
 		.class("w-full gap-2")
@@ -3129,7 +3130,7 @@ pub fn Page(route: &Recurring, navigation: &Navigation) -> Element {
 	View()
 		.class(BODY)
 		.class("relative h-full min-h-0 w-full")
-		.class(tone_class("bg", PAPER))
+		.class(crate::theme::BG_PAPER)
 		.child(
 			View()
 				.class("min-h-0 min-w-0 flex-1 flex-row")

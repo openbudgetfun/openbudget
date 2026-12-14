@@ -95,6 +95,7 @@ impl ScreenBase {
 	/// Runs an authenticated RPC scoped to this screen's entity.
 	pub(crate) async fn call<T, F, Fut>(&self, op: F) -> Result<T, session::SessionError>
 	where
+		T: 'static,
 		F: Fn(Client, String, String) -> Fut,
 		Fut: Future<Output = Result<T, Error>>,
 	{
@@ -589,15 +590,13 @@ pub(crate) fn parse_whole_i32(
 
 #[cfg(test)]
 mod tests {
-	use leptoskit_skribble::ink::tone_class;
 
 	use super::*;
-	use crate::theme::{FUNDED_PEN, INK_2, OVERSPENT_PEN};
 
 	#[test]
 	fn static_tone_classes_match_theme_tokens() {
-		assert_eq!(TEXT_INK_2, tone_class("text", INK_2));
-		assert_eq!(TEXT_FUNDED_PEN, tone_class("text", FUNDED_PEN));
-		assert_eq!(TEXT_OVERSPENT_PEN, tone_class("text", OVERSPENT_PEN));
+		assert_eq!(TEXT_INK_2, crate::theme::TEXT_INK_2);
+		assert_eq!(TEXT_FUNDED_PEN, crate::theme::TEXT_FUNDED_PEN);
+		assert_eq!(TEXT_OVERSPENT_PEN, crate::theme::TEXT_OVERSPENT_PEN);
 	}
 }

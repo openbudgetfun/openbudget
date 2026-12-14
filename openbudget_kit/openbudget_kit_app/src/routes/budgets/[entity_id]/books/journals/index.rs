@@ -6,6 +6,7 @@
 //! A phone lists the entries and opens one on its own page.
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
+use crate::remember_keyed;
 use leptoskit_router::Route;
 use leptoskit_skribble::ink::tone_class;
 use openbudget_api::ledger::Journal;
@@ -89,12 +90,12 @@ pub(crate) fn status_tag(journal: &Journal) -> Element {
 	if draft {
 		return View()
 			.class("self-start rounded-md border px-2 py-0.5")
-			.class(tone_class("bg", PAPER))
-			.class(tone_class("border", SUN.pen))
+			.class(crate::theme::BG_PAPER)
+			.class(crate::theme::BORDER_SUN_PEN)
 			.child(
 				Text(label)
 					.class("text-[0.8125rem] font-semibold")
-					.class(tone_class("text", SUN.pen)),
+					.class(crate::theme::TEXT_SUN_PEN),
 			);
 	}
 	View()
@@ -103,7 +104,7 @@ pub(crate) fn status_tag(journal: &Journal) -> Element {
 		.child(
 			Text(label)
 				.class("text-[0.8125rem]")
-				.class(tone_class("text", INK_2)),
+				.class(crate::theme::TEXT_INK_2),
 		)
 }
 
@@ -163,7 +164,7 @@ pub fn JournalList(items: Vec<Journal>, navigation: Navigation, entity_id: Strin
 			View().role(Role::ListItem).child(
 				Pressable(phrase)
 					.class("relative min-h-11 flex-row items-center gap-3 rounded-lg px-1 py-2")
-					.class(tone_class("hover:bg", MIST))
+					.class(crate::theme::HOVER_BG_MIST)
 					.child(calm::row_rule(Rule::Light))
 					.child(
 						View()
@@ -171,7 +172,7 @@ pub fn JournalList(items: Vec<Journal>, navigation: Navigation, entity_id: Strin
 							.child(Text(title).class("text-base"))
 							.children(accounts.map(|(shown, _)| {
 								calm::one_line(shown, calm::Line::Small, "")
-									.class(tone_class("text", INK_2))
+									.class(crate::theme::TEXT_INK_2)
 							}))
 							.child(
 								Text(
@@ -182,7 +183,7 @@ pub fn JournalList(items: Vec<Journal>, navigation: Navigation, entity_id: Strin
 										.join(" · "),
 								)
 								.class("text-sm")
-								.class(tone_class("text", INK_2)),
+								.class(crate::theme::TEXT_INK_2),
 							),
 					)
 					// The amount where a phone's eye lands, on the right.
@@ -225,7 +226,7 @@ pub(crate) fn register_table(
 	let head = View()
 		.role(Role::Row)
 		.class("relative min-h-9 flex-row items-center gap-3 px-2")
-		.class(tone_class("bg", MIST))
+		.class(crate::theme::BG_MIST)
 		.child(ledger_layout::column("Date", "w-24", false))
 		.child(ledger_layout::column("Reference", "w-20", false))
 		.child(ledger_layout::column(
@@ -263,25 +264,25 @@ pub(crate) fn register_table(
 			Text("—")
 				.aria_hidden(true)
 				.class("text-sm")
-				.class(tone_class("text", INK_3))
+				.class(crate::theme::TEXT_INK_3)
 		} else {
 			calm::one_line(
 				reference,
 				calm::Line::Small,
-				&format!("tabular-nums {}", tone_class("text", INK_2)),
+				&format!("tabular-nums {}", crate::theme::TEXT_INK_2),
 			)
 		};
 		let draft = journal.status == "draft";
 		let row = View()
 			.role(Role::Row)
 			.class("relative min-h-11 flex-row items-center gap-3 px-2")
-			.class(tone_class("hover:bg", MIST))
+			.class(crate::theme::HOVER_BG_MIST)
 			.child(calm::row_rule(Rule::Light))
 			.child(cell(
 				"w-24",
 				Text(display_date(&journal.date))
 					.class("text-sm tabular-nums")
-					.class(tone_class("text", INK_2)),
+					.class(crate::theme::TEXT_INK_2),
 			))
 			.child(cell("w-20", reference_cell))
 			.child(cell(
@@ -296,7 +297,7 @@ pub(crate) fn register_table(
 					|| View(),
 					|(shown, _)| {
 						calm::one_line(shown, calm::Line::Small, "")
-							.class(tone_class("text", INK_2))
+							.class(crate::theme::TEXT_INK_2)
 					},
 				),
 			)))
@@ -317,10 +318,10 @@ pub(crate) fn register_table(
 					)),
 			);
 		Some(if selected {
-			row.class(tone_class("bg", SELECT))
+			row.class(crate::theme::BG_SELECT)
 		} else if draft {
 			// The one row still to act on, lightly in the draft's sun.
-			row.class(tone_class("bg", SUN.wash))
+			row.class(crate::theme::BG_SUN_WASH)
 		} else {
 			row
 		})
@@ -346,7 +347,7 @@ pub(crate) fn tools(state: &ArcRwSignal<BooksState>, wide: bool) -> Element {
 		.class(
 			"min-h-11 justify-center rounded-lg border px-3 min-[900px]:w-64 min-[900px]:min-h-9",
 		)
-		.class(tone_class("border", CONTROL))
+		.class(crate::theme::BORDER_CONTROL)
 		.class(paper_ground())
 		.child(
 			TextInput()
@@ -355,7 +356,7 @@ pub(crate) fn tools(state: &ArcRwSignal<BooksState>, wide: bool) -> Element {
 				.value(current.query.clone())
 				.class("min-h-11 w-full border-0 min-[900px]:min-h-9")
 				.class(tone_class("bg", TRANSPARENT))
-				.class(tone_class("text", INK))
+				.class(crate::theme::TEXT_INK)
 				.on_change(move |text| {
 					let text = text.to_owned();
 					query.update(|state| state.query = text);
@@ -419,7 +420,7 @@ pub(crate) fn narrowed(state: &BooksState, shown: usize) -> Option<Element> {
 		Text(sentence)
 			.role(Role::Status)
 			.class("text-sm")
-			.class(tone_class("text", INK_2)),
+			.class(crate::theme::TEXT_INK_2),
 	)
 }
 
@@ -546,7 +547,7 @@ pub(crate) fn page(
 	View()
 		.class(BODY)
 		.class("relative h-full min-h-0 w-full")
-		.class(tone_class("bg", PAPER))
+		.class(crate::theme::BG_PAPER)
 		.child(
 			View()
 				.class("min-h-0 min-w-0 flex-1 flex-row")

@@ -21,6 +21,7 @@ use chrono::Months;
 use chrono::NaiveDate;
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
+use crate::remember_keyed;
 use leptoskit_router::Route;
 use leptoskit_skribble::FillStyle;
 use leptoskit_skribble::InkDrawing;
@@ -948,7 +949,7 @@ fn chart(
 				.child(
 					Text(words)
 						.class("text-sm")
-						.class(tone_class("text", INK_2)),
+						.class(crate::theme::TEXT_INK_2),
 				);
 		}
 		let current = budget.current;
@@ -1041,7 +1042,7 @@ fn figure(
 					Text(label.to_uppercase())
 						.aria_hidden(true)
 						.class("text-[0.8125rem] font-bold tracking-wider")
-						.class(tone_class("text", INK)),
+						.class(crate::theme::TEXT_INK),
 				)
 				.children(
 					trend
@@ -1062,7 +1063,7 @@ fn figure(
 			Text(note)
 				.aria_hidden(true)
 				.class("text-sm")
-				.class(tone_class("text", INK_2))
+				.class(crate::theme::TEXT_INK_2)
 		}));
 	// Tall, so the four cards line up even when one note runs to two lines.
 	crate::components::sketch::tall_sticker(hue, 61 + label.len() as i64, content)
@@ -1211,9 +1212,9 @@ fn figures(report: &Report, budget: &Budget, wide: bool) -> Element {
 			"Net worth",
 			GRAPE,
 			plain_figure(worth_text.clone()).class(if worth.total < 0 {
-				tone_class("text", OVERSPENT_PEN)
+				crate::theme::TEXT_OVERSPENT_PEN
 			} else {
-				String::new()
+				""
 			}),
 			worth_note.clone(),
 			spoken("Net worth", &worth_text, &worth_note),
@@ -1325,7 +1326,7 @@ fn categories(
 						amount(total, currency)
 					})
 					.class("text-sm")
-					.class(tone_class("text", INK_2)),
+					.class(crate::theme::TEXT_INK_2),
 				);
 			if report.categories.is_empty() {
 				return View().class("min-w-0 gap-3").child(header).child(
@@ -1385,7 +1386,7 @@ fn categories(
 						"w-9",
 						Text(share)
 							.class("text-[0.8125rem]")
-							.class(tone_class("text", INK_3)),
+							.class(crate::theme::TEXT_INK_3),
 					),
 				];
 				let row = navigation
@@ -1393,7 +1394,7 @@ fn categories(
 					.role(Role::Link)
 					.test_id("reflect-category")
 					.class("relative min-h-11 rounded-lg px-2 py-1.5")
-					.class(tone_class("hover:bg", MIST))
+					.class(crate::theme::HOVER_BG_MIST)
 					.child(calm::row_rule(Rule::Light));
 				// A phone sets the bar under the name, where it has the row's width.
 				let mut row = if wide {
@@ -1416,7 +1417,7 @@ fn categories(
 						.child(bar)
 				};
 				if open {
-					row = row.class(tone_class("bg", SELECT));
+					row = row.class(crate::theme::BG_SELECT);
 				}
 				View().role(Role::ListItem).child(row)
 			};
@@ -1438,7 +1439,7 @@ fn categories(
 						.class(
 							"relative min-h-11 flex-row items-center gap-3 rounded-lg px-2 py-1.5",
 						)
-						.class(tone_class("hover:bg", MIST))
+						.class(crate::theme::HOVER_BG_MIST)
 						.on_press(move || show_all.set(true))
 						.child(calm::row_rule(Rule::Light))
 						.child(
@@ -1448,7 +1449,7 @@ fn categories(
 								} else {
 									"min-w-0 flex-1 text-sm font-semibold"
 								})
-								.class(tone_class("text", BALLPOINT)),
+								.class(crate::theme::TEXT_BALLPOINT),
 						)
 						.children(wide.then(|| View().class("min-w-[8rem] flex-1")))
 						.child(right(
@@ -1461,7 +1462,7 @@ fn categories(
 							"w-9",
 							Text(percent(others, total))
 								.class("text-[0.8125rem]")
-								.class(tone_class("text", INK_3)),
+								.class(crate::theme::TEXT_INK_3),
 						)),
 					),
 				);
@@ -1547,7 +1548,7 @@ fn months_view(report: &Report, budget: &Budget, mode: MonthsView, wide: bool) -
 								.child(
 									Text(line.clone())
 										.class("text-sm")
-										.class(tone_class("text", INK_2)),
+										.class(crate::theme::TEXT_INK_2),
 								),
 						)
 						.child(kept_badge(
@@ -1593,7 +1594,7 @@ fn months_view(report: &Report, budget: &Budget, mode: MonthsView, wide: bool) -
 							.children(now.then(|| {
 								Text("so far")
 									.class("text-[0.8125rem]")
-									.class(tone_class("text", INK_3))
+									.class(crate::theme::TEXT_INK_3)
 							})),
 					)
 					.child(cell(income_text));
@@ -1617,7 +1618,7 @@ fn months_view(report: &Report, budget: &Budget, mode: MonthsView, wide: bool) -
 							Text(amount(0, currency))
 								.class(FIGURES)
 								.class("text-sm")
-								.class(tone_class("text", INK_3)),
+								.class(crate::theme::TEXT_INK_3),
 						)
 					} else {
 						ready.child(
@@ -1655,7 +1656,7 @@ fn months_view(report: &Report, budget: &Budget, mode: MonthsView, wide: bool) -
 			let mut head = View()
 				.role(Role::Row)
 				.class("relative min-h-9 flex-row items-center gap-3 px-2")
-				.class(tone_class("bg", MIST))
+				.class(crate::theme::BG_MIST)
 				.child(header("Month", false))
 				.child(header("Income", true));
 			if full {
@@ -1834,7 +1835,7 @@ fn custom_sheet(
 				"Up to {MAX_MONTHS} months, ending this month at the latest."
 			))
 			.class("text-sm")
-			.class(tone_class("text", INK_2)),
+			.class(crate::theme::TEXT_INK_2),
 		)
 		.child(from)
 		.child(to);
@@ -2191,7 +2192,7 @@ fn transactions(
 			let more = (items.len() >= 100).then(|| {
 				Text("Showing the latest 100. The rest are in Accounts.")
 					.class("text-sm")
-					.class(tone_class("text", INK_2))
+					.class(crate::theme::TEXT_INK_2)
 			});
 			let months = category_months(&items, category, report, budget);
 			View()
@@ -2203,7 +2204,7 @@ fn transactions(
 						.child(
 							Text("Where it went most")
 								.class("text-[0.8125rem] font-bold")
-								.class(tone_class("text", INK_3)),
+								.class(crate::theme::TEXT_INK_3),
 						)
 						.child(View().class("flex-row flex-wrap gap-2").children(
 							places.iter().map(|(name, minor)| {
@@ -2277,16 +2278,16 @@ fn transactions(
 								.class("shrink-0 items-end")
 								.child(Text(shown).class(FIGURES).class("text-sm").class(
 									if back {
-										tone_class("text", FUNDED_PEN)
+										crate::theme::TEXT_FUNDED_PEN
 									} else {
-										String::new()
+										""
 									},
 								))
 								.children(original.map(|original| {
 									Text(original)
 										.class(FIGURES)
 										.class("text-[0.8125rem]")
-										.class(tone_class("text", INK_2))
+										.class(crate::theme::TEXT_INK_2)
 								}));
 							View().role(Role::ListItem).child(
 								navigation
@@ -2295,12 +2296,12 @@ fn transactions(
 									.class(
 										"relative min-h-12 flex-row items-center gap-3 rounded-lg px-1 py-1.5",
 									)
-									.class(tone_class("hover:bg", MIST))
+									.class(crate::theme::HOVER_BG_MIST)
 									.child(calm::row_rule(Rule::Light))
 									.child(
 										Text(day)
 											.class("w-14 shrink-0 text-sm")
-											.class(tone_class("text", INK_2)),
+											.class(crate::theme::TEXT_INK_2),
 									)
 									.child(
 										View()
@@ -2424,12 +2425,12 @@ pub fn Page(route: &Reflect, navigation: &Navigation) -> Element {
 	let in_currency = budget.as_ref().map(|budget| {
 		let note = Text(format!("All figures in {}", budget.currency))
 			.class("text-sm")
-			.class(tone_class("text", INK_2));
+			.class(crate::theme::TEXT_INK_2);
 		match &period_label {
 			Some(label) => View()
 				.class("flex-row flex-wrap items-center gap-1.5")
-				.child(Text(label.clone()).class("text-sm").class(tone_class("text", INK_2)))
-				.child(Text("·").aria_hidden(true).class("text-sm").class(tone_class("text", INK_2)))
+				.child(Text(label.clone()).class("text-sm").class(crate::theme::TEXT_INK_2))
+				.child(Text("·").aria_hidden(true).class("text-sm").class(crate::theme::TEXT_INK_2))
 				.child(note),
 			None => note,
 		}
@@ -2470,7 +2471,7 @@ pub fn Page(route: &Reflect, navigation: &Navigation) -> Element {
 										.map(|(label, budget)| {
 											Text(format!("{label} · in {}", budget.currency))
 												.class("text-sm")
-												.class(tone_class("text", INK_2))
+												.class(crate::theme::TEXT_INK_2)
 										}),
 								),
 						)
@@ -2588,7 +2589,7 @@ pub fn Page(route: &Reflect, navigation: &Navigation) -> Element {
 					View()
 						.aria_hidden(true)
 						.class("absolute top-0 bottom-0 left-0 w-px")
-						.class(tone_class("bg", RULE)),
+						.class(crate::theme::BG_RULE),
 				)
 				.child(ledger_layout::docked_header(header.clone()))
 				.child(ledger_layout::pane(detail.clone()).class("grow")),
@@ -2640,7 +2641,7 @@ pub fn Page(route: &Reflect, navigation: &Navigation) -> Element {
 	View()
 		.class(BODY)
 		.class("relative h-full min-h-0 w-full")
-		.class(tone_class("bg", PAPER))
+		.class(crate::theme::BG_PAPER)
 		.child(
 			View()
 				.class("min-h-0 min-w-0 flex-1 flex-row")

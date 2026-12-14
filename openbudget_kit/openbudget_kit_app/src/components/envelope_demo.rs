@@ -36,7 +36,6 @@ use crate::theme::DISPLAY;
 use crate::theme::ENVELOPE_OPEN;
 use crate::theme::FIGURES;
 use crate::theme::FUNDED_MARKER;
-use crate::theme::MIST_2;
 use crate::theme::NOTHING_LEFT_MARKER;
 use crate::theme::OPENBUDGET;
 
@@ -426,7 +425,7 @@ fn nudge(money: Money) -> Element {
 		.test_id("demo-nudge")
 		.child(
 			Text(format!("Pick an envelope to give it {}.", money.slices(1)))
-				.class(tone_class("text", BALLPOINT))
+				.class(crate::theme::TEXT_BALLPOINT)
 				.class("text-base font-medium lg:text-lg"),
 		)
 		.child(
@@ -494,7 +493,7 @@ fn envelope(index: usize, name: &str, jobs: Jobs, money: Money) -> Element {
 		// tile stays square: rounding clips on the web, and would clip the
 		// focus ring with it.
 		.class("relative min-w-0 flex-1 aspect-square active:scale-95")
-		.class(tone_class("hover:bg", MIST_2))
+		.class(crate::theme::HOVER_BG_MIST_2)
 		.test_id(format!("envelope-{}", name.to_lowercase()))
 		.child(sketch(envelope_back(front), front, seed + 1))
 		.child(sketch(envelope_lining(accent), accent, seed + 3))

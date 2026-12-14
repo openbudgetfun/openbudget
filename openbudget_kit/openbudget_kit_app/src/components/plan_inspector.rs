@@ -1,6 +1,7 @@
 //! Category details and the unselected month's summary.
 
 use leptoskit::prelude::*;
+use crate::remember_keyed;
 use leptoskit_skribble::ink::tone_class;
 use openbudget_api::BudgetMonth;
 use openbudget_api::EnvelopeMonth;
@@ -115,8 +116,8 @@ pub(crate) fn glance(month: &BudgetMonth, selection: &Selection, money: &Money) 
 	if !overspent.is_empty() {
 		let mut alert = View()
 			.class("gap-2 rounded-xl border-2 px-3 py-2.5")
-			.class(tone_class("border", OVERSPENT_PEN))
-			.class(tone_class("bg", crate::theme::CORAL.wash))
+			.class(crate::theme::BORDER_OVERSPENT_PEN)
+			.class(crate::theme::BG_CORAL_WASH)
 			.child(
 				View()
 					.class("flex-row items-center gap-1.5")

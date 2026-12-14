@@ -9,6 +9,7 @@ use chrono::Datelike;
 use chrono::Days;
 use chrono::NaiveDate;
 use leptoskit::prelude::*;
+use crate::remember_keyed;
 use leptoskit_skribble::Tone;
 use leptoskit_skribble::ink::tone_class;
 use openbudget_api::Account;
@@ -150,7 +151,7 @@ pub(crate) fn tile(month: &BudgetMonth, session: &Session, today: Option<NaiveDa
 		return Some(block.child(
 			Text(format!("No bills in the next {DAYS_AHEAD} days."))
 				.class("text-sm")
-				.class(tone_class("text", INK_2)),
+				.class(crate::theme::TEXT_INK_2),
 		));
 	}
 	for bill in &due {
@@ -170,16 +171,16 @@ pub(crate) fn tile(month: &BudgetMonth, session: &Session, today: Option<NaiveDa
 					View()
 						.aria_hidden(true)
 						.class("w-12 shrink-0 items-center rounded-md px-1 py-0.5")
-						.class(tone_class("bg", SUN.wash))
+						.class(crate::theme::BG_SUN_WASH)
 						.child(
 							Text(bill.date.format("%a").to_string())
 								.class("text-[0.8125rem]")
-								.class(tone_class("text", SUN.pen)),
+								.class(crate::theme::TEXT_SUN_PEN),
 						)
 						.child(
 							Text(bill.date.format("%-d %b").to_string())
 								.class("text-[0.8125rem] font-bold")
-								.class(tone_class("text", SUN.pen)),
+								.class(crate::theme::TEXT_SUN_PEN),
 						),
 				)
 				.child(

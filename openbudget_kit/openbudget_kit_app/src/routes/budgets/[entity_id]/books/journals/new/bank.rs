@@ -1,6 +1,7 @@
 //! Select an imported movement and review how it will appear in Books.
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
+use crate::remember_keyed;
 use leptoskit_router::Route;
 use openbudget_api::Account;
 use openbudget_api::Error;
@@ -464,7 +465,7 @@ fn bank_line(screen: &Screen, row: TransactionView, standing: Standing, busy: bo
 			}
 		))
 		.class("relative min-h-12 flex-row items-center gap-3 rounded-lg px-2 py-2")
-		.class(tone_class("hover:bg", theme::MIST))
+		.class(crate::theme::HOVER_BG_MIST)
 		.child(crate::components::calm::row_rule(crate::components::calm::Rule::Light))
 		.child(
 			View()
@@ -473,7 +474,7 @@ fn bank_line(screen: &Screen, row: TransactionView, standing: Standing, busy: bo
 				.child(
 					Text(date(&row))
 						.class("text-sm tabular-nums")
-						.class(tone_class("text", theme::INK_2)),
+						.class(crate::theme::TEXT_INK_2),
 				),
 		)
 		.child(
@@ -705,7 +706,7 @@ fn register_view(screen: &Screen, account: &Account, busy: bool) -> Element {
 				.child(
 					Text(lead)
 						.class("text-sm")
-						.class(tone_class("text", theme::INK_2)),
+						.class(crate::theme::TEXT_INK_2),
 				),
 		);
 	} else {
@@ -714,7 +715,7 @@ fn register_view(screen: &Screen, account: &Account, busy: bool) -> Element {
 			.child(
 				Text(lead)
 					.class("text-base")
-					.class(tone_class("text", theme::INK_2)),
+					.class(crate::theme::TEXT_INK_2),
 			);
 	}
 
@@ -754,7 +755,7 @@ fn register_view(screen: &Screen, account: &Account, busy: bool) -> Element {
 					.child(
 						Text(label.to_owned())
 							.class("text-[0.8125rem] font-bold tracking-wider")
-							.class(tone_class("text", theme::INK_2)),
+							.class(crate::theme::TEXT_INK_2),
 					)
 					.child(
 						Text(money(minor))
@@ -767,7 +768,7 @@ fn register_view(screen: &Screen, account: &Account, busy: bool) -> Element {
 					.aria_hidden(true)
 					// A phone stacks the three figures, so the signs step aside.
 					.class("pb-0.5 text-xl max-[599px]:hidden")
-					.class(tone_class("text", theme::INK_3))
+					.class(crate::theme::TEXT_INK_3)
 			};
 			View()
 				.test_id("bank-gap-sum")
@@ -837,7 +838,7 @@ fn register_view(screen: &Screen, account: &Account, busy: bool) -> Element {
 				.role(Role::Row)
 				.aria_hidden(true)
 				.class("relative min-h-9 flex-row items-center gap-3 rounded-md px-2")
-				.class(tone_class("bg", theme::MIST))
+				.class(crate::theme::BG_MIST)
 				.child(crate::components::ledger_layout::column(
 					"Description",
 					"min-w-0 flex-1",
@@ -862,7 +863,7 @@ fn register_view(screen: &Screen, account: &Account, busy: bool) -> Element {
 			.children(note.map(|note| {
 				Text(note)
 					.class("pb-1 text-sm")
-					.class(tone_class("text", theme::INK_2))
+					.class(crate::theme::TEXT_INK_2)
 			}))
 			.children(header);
 		for row in group {
@@ -920,7 +921,7 @@ fn accounts_view(screen: &Screen, busy: bool) -> Element {
 		.child(
 			Text("Pick the account the money moved in. Its transactions that aren't in the books yet come next.")
 				.class("text-base")
-				.class(leptoskit_skribble::ink::tone_class("text", theme::INK_2)),
+				.class(crate::theme::TEXT_INK_2),
 		);
 	for account in accounts {
 		let action = screen.clone();

@@ -3,6 +3,7 @@
 use leptoskit::native::EventOutcome;
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
+use crate::remember_keyed;
 use openbudget_api::Account;
 use openbudget_api::AccountBalanceSource;
 use openbudget_api::AccountKind;
@@ -289,7 +290,7 @@ fn preview(draft: &Draft, code: &str, balance: Option<i64>) -> Element {
 			Text("How it will look")
 				.aria_hidden(true)
 				.class("text-sm")
-				.class(tone_class("text", crate::theme::INK_2)),
+				.class(crate::theme::TEXT_INK_2),
 		)
 		.child(crate::components::sketch::sticker(
 			hue,

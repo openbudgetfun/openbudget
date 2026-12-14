@@ -6,6 +6,7 @@
 //! that cannot seal requests finds out here rather than mid-question.
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
+use crate::remember_keyed;
 use leptoskit_skribble::ink::tone_class;
 use openbudget_api::PrivateAiStatus;
 
@@ -54,7 +55,7 @@ pub(crate) fn section(open: RwSignal<bool>) -> Element {
 				 them.",
 			)
 			.class("text-sm")
-			.class(tone_class("text", INK_2)),
+			.class(crate::theme::TEXT_INK_2),
 		)
 		.child(calm::navigation_row("Privacy mode").on_press(move || open.set(true)))
 }
@@ -209,14 +210,14 @@ fn controls(session: &Session, sheet: Sheet, status: &PrivateAiStatus) -> Elemen
 		block = block.child(
 			Text("Privacy mode comes with the Private plan.")
 				.class("text-sm")
-				.class(tone_class("text", INK_2)),
+				.class(crate::theme::TEXT_INK_2),
 		);
 	}
 	if let Some(problem) = &device {
 		block = block.child(
 			Text(problem.message())
 				.class("text-sm")
-				.class(tone_class("text", INK_2)),
+				.class(crate::theme::TEXT_INK_2),
 		);
 	}
 	if status.enabled {
@@ -321,12 +322,12 @@ pub(crate) fn sheet(session: &Session, open: RwSignal<bool>) -> Element {
 		.child(
 			Text("Web search is off in privacy mode.")
 				.class("text-sm")
-				.class(tone_class("text", INK_2)),
+				.class(crate::theme::TEXT_INK_2),
 		)
 		.children(sheet.problem.get().map(|message| {
 			Alert(message)
 				.class("text-sm")
-				.class(tone_class("text", OVERSPENT_PEN))
+				.class(crate::theme::TEXT_OVERSPENT_PEN)
 		}))
 		.child(state);
 	ledger_layout::sheet(

@@ -3,6 +3,7 @@
 use leptoskit::native::Keyboard;
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
+use crate::remember_keyed;
 use leptoskit_skribble::Tone;
 use leptoskit_skribble::ink::tone_class;
 use openbudget_messages::En;
@@ -48,7 +49,6 @@ use crate::theme::FIGURES;
 use crate::theme::GUTTER;
 use crate::theme::INK_2;
 use crate::theme::INVOICE_ACCENTS;
-use crate::theme::OVERSPENT_PEN;
 use crate::theme::PAPER;
 use crate::theme::accent_tone;
 
@@ -395,7 +395,7 @@ fn kpi_card(
 		.child(
 			Text(note)
 				.class("text-[0.8125rem]")
-				.class(tone_class("text", INK_2)),
+				.class(crate::theme::TEXT_INK_2),
 		);
 	crate::components::sketch::tall_sticker(hue, seed, face)
 }
@@ -551,7 +551,7 @@ fn list(screen: &Screen, state: &State) -> Element {
 			.role(Role::Row)
 			.aria_hidden(true)
 			.class("relative min-h-9 flex-row items-center gap-4 rounded-md px-3")
-			.class(tone_class("bg", crate::theme::MIST))
+			.class(crate::theme::BG_MIST)
 			.child(crate::components::ledger_layout::column(
 				"Customer",
 				"min-w-0 flex-1",
@@ -620,7 +620,7 @@ fn row(screen: &Screen, item: &InvoiceListItem, wide: bool) -> Element {
 		return View().role(Role::ListItem).child(
 			Pressable(label)
 				.class("relative min-h-13 flex-row items-center gap-4 px-3 py-2.5")
-				.class(tone_class("hover:bg", crate::theme::MIST))
+				.class(crate::theme::HOVER_BG_MIST)
 				.on_press(move || open.go(Some(id.clone()), None))
 				.child(calm::row_rule(Rule::Light))
 				.child(
@@ -633,16 +633,21 @@ fn row(screen: &Screen, item: &InvoiceListItem, wide: bool) -> Element {
 						.aria_hidden(true)
 						.class(FIGURES)
 						.class("w-28 shrink-0 text-sm")
-						.class(tone_class("text", INK_2)),
+						.class(crate::theme::TEXT_INK_2),
 				)
 				.child(
 					Text(due)
 						.aria_hidden(true)
 						.class("w-32 shrink-0 text-sm")
 						.class(if item.state == InvoiceState::Overdue {
-							format!("font-semibold {}", tone_class("text", OVERSPENT_PEN))
+							"font-semibold"
 						} else {
-							tone_class("text", INK_2)
+							""
+						})
+						.class(if item.state == InvoiceState::Overdue {
+							crate::theme::TEXT_OVERSPENT_PEN
+						} else {
+							crate::theme::TEXT_INK_2
 						}),
 				)
 				.child(
@@ -664,7 +669,7 @@ fn row(screen: &Screen, item: &InvoiceListItem, wide: bool) -> Element {
 	View().role(Role::ListItem).child(
 		Pressable(label)
 			.class("relative min-h-16 gap-1.5 py-3")
-			.class(tone_class("hover:bg", crate::theme::MIST))
+			.class(crate::theme::HOVER_BG_MIST)
 			.on_press(move || open.go(Some(id.clone()), None))
 			.child(calm::row_rule(Rule::Light))
 			.child(
@@ -686,9 +691,14 @@ fn row(screen: &Screen, item: &InvoiceListItem, wide: bool) -> Element {
 						Text(format!("{number} · {}", En.invoices_due_on(&due)))
 							.class("text-[0.8125rem]")
 							.class(if item.state == InvoiceState::Overdue {
-								format!("font-semibold {}", tone_class("text", OVERSPENT_PEN))
+								"font-semibold"
 							} else {
-								tone_class("text", INK_2)
+								""
+							})
+							.class(if item.state == InvoiceState::Overdue {
+								crate::theme::TEXT_OVERSPENT_PEN
+							} else {
+								crate::theme::TEXT_INK_2
 							}),
 					)
 					.child(chip(item.state)),
@@ -909,7 +919,7 @@ fn details(screen: &Screen, state: &State) -> Element {
 			.child(
 				Text(En.invoices_logo_hint())
 					.class("text-sm")
-					.class(tone_class("text", INK_2)),
+					.class(crate::theme::TEXT_INK_2),
 			)
 			.child(
 				View()
@@ -970,7 +980,7 @@ fn details(screen: &Screen, state: &State) -> Element {
 		.child(
 			Text(En.invoices_next_preview(&preview))
 				.class("text-sm")
-				.class(tone_class("text", INK_2)),
+				.class(crate::theme::TEXT_INK_2),
 		);
 
 	let save = screen.clone();
@@ -1164,7 +1174,7 @@ fn editor(screen: &Screen, state: &State, form: &DraftForm) -> Element {
 		body = body.child(
 			Text(En.invoices_customer_email_is(&form.customer.email))
 				.class("text-sm")
-				.class(tone_class("text", INK_2)),
+				.class(crate::theme::TEXT_INK_2),
 		);
 	}
 
@@ -1182,7 +1192,7 @@ fn editor(screen: &Screen, state: &State, form: &DraftForm) -> Element {
 		.child(
 			Text(En.invoices_due_on(&date_label(form.due_date())))
 				.class("text-sm")
-				.class(tone_class("text", INK_2)),
+				.class(crate::theme::TEXT_INK_2),
 		)
 		.child(text_field(
 			screen,
@@ -1454,7 +1464,7 @@ fn issued(screen: &Screen, state: &State, detail: &InvoiceDetail) -> Element {
 						Some(
 							Text(detail_text)
 								.class("text-sm")
-								.class(tone_class("text", INK_2)),
+								.class(crate::theme::TEXT_INK_2),
 						),
 						&money(line.net_minor, &code),
 					))
@@ -1475,7 +1485,7 @@ fn issued(screen: &Screen, state: &State, detail: &InvoiceDetail) -> Element {
 		body = body.child(
 			Text(note.clone())
 				.class("text-sm")
-				.class(tone_class("text", INK_2)),
+				.class(crate::theme::TEXT_INK_2),
 		);
 	}
 
@@ -1658,7 +1668,7 @@ fn panel(screen: &Screen, state: &State, detail: &InvoiceDetail) -> Element {
 						&detail.invoice.number.clone().unwrap_or_default(),
 					))
 					.class("text-sm")
-					.class(tone_class("text", INK_2)),
+					.class(crate::theme::TEXT_INK_2),
 				)
 				.child(
 					View()

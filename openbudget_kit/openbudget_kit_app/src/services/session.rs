@@ -405,30 +405,29 @@ impl Session {
 		Ok((guard, binding, current.token.into_wire()))
 	}
 
-	/// Sends an operation once for the given session. A later read can refresh
-	/// credentials without replaying a mutation whose outcome may be unknown.
-	pub(crate) async fn request_once<T, F, Fut>(
+	#[cfg(target_arch = "wasm32")]
+	#[inline(never)]
+	async fn request_once_erased<'a>(
 		&self,
 		generation: u64,
-		operation: F,
-	) -> Result<T, SessionError>
-	where
-		F: FnOnce(Client, String) -> Fut,
-		Fut: Future<Output = Result<T, Error>>,
-	{
-		let token = self.begin_request_for(generation)?;
-		let result = operation(self.client.clone(), token).await;
+		operation: std::pin::Pin<Box<dyn Future<Output = Result<Box<dyn Any>, Error>> + 'a>>,
+	) -> Result<Box<dyn Any>, SessionError> {
+		let result = operation.await;
 		self.finish_request(generation)?;
 		result.map_err(Into::into)
 	}
 
-	/// Runs an authenticated operation, refreshing once after an HTTP 401.
-	/// A response from a prior session can never be applied to a new one.
-	pub async fn request<T, F, Fut>(&self, operation: F) -> Result<T, SessionError>
-	where
-		F: Fn(Client, String) -> Fut,
-		Fut: Future<Output = Result<T, Error>>,
-	{
+	#[cfg(target_arch = "wasm32")]
+	#[inline(never)]
+	async fn request_erased<'a>(
+		&self,
+		operation: &mut (dyn FnMut(
+			Client,
+			String,
+		) -> std::pin::Pin<
+			Box<dyn Future<Output = Result<Box<dyn Any>, Error>> + 'a>,
+		> + 'a),
+	) -> Result<Box<dyn Any>, SessionError> {
 		let (generation, initial_token, mut token) = self.begin_request()?;
 		let mut retry_state = None;
 
@@ -443,6 +442,81 @@ impl Session {
 				.await?;
 			retry_state = Some((guard, binding));
 			token = next_token;
+		}
+	}
+
+	/// Sends an operation once for the given session. A later read can refresh
+	/// credentials without replaying a mutation whose outcome may be unknown.
+	pub(crate) async fn request_once<T, F, Fut>(
+		&self,
+		generation: u64,
+		operation: F,
+	) -> Result<T, SessionError>
+	where
+		T: 'static,
+		F: FnOnce(Client, String) -> Fut,
+		Fut: Future<Output = Result<T, Error>>,
+	{
+		#[cfg(target_arch = "wasm32")]
+		{
+			let token = self.begin_request_for(generation)?;
+			let fut = operation(self.client.clone(), token);
+			let boxed = self
+				.request_once_erased(
+					generation,
+					Box::pin(async move { fut.await.map(|v| Box::new(v) as Box<dyn Any>) }),
+				)
+				.await?;
+			Ok(*boxed
+				.downcast::<T>()
+				.expect("request_once_erased preserves output type"))
+		}
+		#[cfg(not(target_arch = "wasm32"))]
+		{
+			let token = self.begin_request_for(generation)?;
+			let result = operation(self.client.clone(), token).await;
+			self.finish_request(generation)?;
+			result.map_err(Into::into)
+		}
+	}
+
+	/// Runs an authenticated operation, refreshing once after an HTTP 401.
+	/// A response from a prior session can never be applied to a new one.
+	pub async fn request<T, F, Fut>(&self, operation: F) -> Result<T, SessionError>
+	where
+		T: 'static,
+		F: Fn(Client, String) -> Fut,
+		Fut: Future<Output = Result<T, Error>>,
+	{
+		#[cfg(target_arch = "wasm32")]
+		{
+			let mut run = move |client, token| {
+				let fut = operation(client, token);
+				Box::pin(async move { fut.await.map(|v| Box::new(v) as Box<dyn Any>) })
+					as std::pin::Pin<Box<dyn Future<Output = Result<Box<dyn Any>, Error>>>>
+			};
+			let boxed = self.request_erased(&mut run).await?;
+			Ok(*boxed
+				.downcast::<T>()
+				.expect("request_erased preserves output type"))
+		}
+		#[cfg(not(target_arch = "wasm32"))]
+		{
+			let (generation, initial_token, mut token) = self.begin_request()?;
+			let mut retry_state = None;
+
+			loop {
+				let result = operation(self.client.clone(), token).await;
+				self.finish_request(generation)?;
+				if !matches!(result, Err(Error::Server { status: 401, .. })) {
+					return result.map_err(Into::into);
+				}
+				let (guard, binding, next_token) = self
+					.retry_after_unauthorized(generation, &initial_token, retry_state.take())
+					.await?;
+				retry_state = Some((guard, binding));
+				token = next_token;
+			}
 		}
 	}
 

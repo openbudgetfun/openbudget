@@ -343,7 +343,7 @@ fn form(screen: &Screen, chart: &Chart, draft: &Draft) -> Element {
 				"Use a book entry (journal) to record changes such as transfers between accounts.",
 			)
 			.class("text-sm")
-			.class(tone_class("text", INK_2))
+			.class(crate::theme::TEXT_INK_2)
 		}))
 		.child(details)
 		.child(calm::section_heading("Accounts"));
@@ -378,7 +378,7 @@ fn columns(chart: &Chart) -> Element {
 		Text(text.to_owned())
 			.class(class)
 			.class("text-sm font-semibold")
-			.class(tone_class("text", INK_3))
+			.class(crate::theme::TEXT_INK_3)
 	};
 	View()
 		.aria_hidden(true)
@@ -417,7 +417,7 @@ fn line_row(
 				.aria_hidden(true)
 				.class("w-6 shrink-0 pt-3 text-end")
 				.class(FIGURES)
-				.class(tone_class("text", INK_3)),
+				.class(crate::theme::TEXT_INK_3),
 		);
 	let details = match &line.content {
 		LineContent::Functional { details, .. } => details,
@@ -609,8 +609,8 @@ fn account_field(
 		.focus_on(opener)
 		.reveal_on(shown, ScrollAlign::Center)
 		.class("min-h-11 flex-row items-center gap-2 rounded-lg px-3 py-2")
-		.class(tone_class("bg", MIST))
-		.class(tone_class("hover:bg", MIST_2))
+		.class(crate::theme::BG_MIST)
+		.class(crate::theme::HOVER_BG_MIST_2)
 		.child(
 			Text(chosen.clone().unwrap_or_else(|| "Choose account".into()))
 				.class("min-w-0 flex-1 text-base")
@@ -707,13 +707,13 @@ fn account_search(
 	});
 	let choices: Vec<_> = choices.collect();
 	let found = if choices.is_empty() {
-		Text(format!("No account matches “{}”.", query.trim())).class(tone_class("text", INK_2))
+		Text(format!("No account matches “{}”.", query.trim())).class(crate::theme::TEXT_INK_2)
 	} else {
 		calm_forms::radio_group("Ledger accounts", "gap-1", choices)
 	};
 	View()
 		.class("gap-2 rounded-lg p-2")
-		.class(tone_class("bg", MIST))
+		.class(crate::theme::BG_MIST)
 		.child(sketch_editor(field, 4))
 		.child(found)
 }
@@ -760,7 +760,7 @@ fn tax_code(tax_code: Option<&str>) -> Option<Element> {
 	tax_code.map(|code| {
 		Text(format!("Tax code · {code}"))
 			.class("text-sm")
-			.class(tone_class("text", INK_2))
+			.class(crate::theme::TEXT_INK_2)
 	})
 }
 
@@ -849,7 +849,7 @@ fn amount_figure(
 			Text(if debit { "Debit" } else { "Credit" })
 				.aria_hidden(true)
 				.class("text-sm")
-				.class(tone_class("text", INK_2)),
+				.class(crate::theme::TEXT_INK_2),
 		)
 		.child(
 			Text(shown)
@@ -968,7 +968,7 @@ fn editing_footer(screen: &Screen, chart: &Chart, draft: &Draft) -> Element {
 			))
 			.class("text-sm")
 			.class(FIGURES)
-			.class(tone_class("text", INK_2)),
+			.class(crate::theme::TEXT_INK_2),
 		);
 
 	if let Some((key, debit, _)) = screen.keypad.get().filter(|_| !navigation::table_width())
@@ -996,7 +996,7 @@ fn editing_footer(screen: &Screen, chart: &Chart, draft: &Draft) -> Element {
 					if debit { "Debit" } else { "Credit" }
 				))
 				.class("min-w-0 shrink text-sm")
-				.class(tone_class("text", INK_2)),
+				.class(crate::theme::TEXT_INK_2),
 			)
 			.child(
 				Text(format!(

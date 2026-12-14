@@ -11,6 +11,7 @@ use leptoskit::native::FocusRequest;
 use leptoskit::native::Live;
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
+use crate::remember_keyed;
 use leptoskit_skribble::ButtonVariant;
 use leptoskit_skribble::Tone;
 use leptoskit_skribble::ink::tone_class;
@@ -433,11 +434,11 @@ fn day_button(picker: DatePicker, date: NaiveDate, selected: bool) -> Element {
 		.class("flex-1 min-w-11 h-12 items-center justify-center")
 		.class(tone_class("text", ink.content_tone()))
 		.aria_pressed(selected)
-		.class(tone_class("hover:bg", theme::MIST_2))
+		.class(crate::theme::HOVER_BG_MIST_2)
 		.class(if selected {
-			tone_class("bg", theme::SELECT)
+			crate::theme::BG_SELECT
 		} else {
-			String::new()
+			""
 		})
 		.child(Text(date.day().to_string()).class(theme::FIGURES));
 	if selected {

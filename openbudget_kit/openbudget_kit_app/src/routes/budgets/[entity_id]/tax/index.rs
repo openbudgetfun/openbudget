@@ -6,6 +6,7 @@ use chrono::Datelike;
 use chrono::NaiveDate;
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
+use crate::remember_keyed;
 use leptoskit_router::Route;
 use leptoskit_skribble::ink::tone_class;
 use openbudget_api::Entity;
@@ -28,12 +29,8 @@ use crate::services::tasks;
 use crate::theme::BALLPOINT;
 use crate::theme::BODY;
 use crate::theme::FIGURES;
-use crate::theme::INK;
-use crate::theme::INK_2;
 use crate::theme::LARGE_LEADING;
-use crate::theme::MIST;
 use crate::theme::SUN;
-use crate::theme::PAPER;
 
 #[derive(Route, Clone, Debug, PartialEq)]
 pub struct Tax {
@@ -180,7 +177,7 @@ fn so_far(so_far: &SoFar) -> Element {
 		.aria_label(format!("{label}: {figure}. {note}"))
 		.child(Text(label).aria_hidden(true).class("text-sm font-bold"))
 		.child(Text(figure).aria_hidden(true).class(FIGURES).class("text-3xl"))
-		.child(Text(note).aria_hidden(true).class("text-sm").class(tone_class("text", INK_2)));
+		.child(Text(note).aria_hidden(true).class("text-sm").class(crate::theme::TEXT_INK_2));
 	View()
 		.class("w-full max-w-[56rem]")
 		.test_id("tax-profit-so-far")
@@ -236,25 +233,25 @@ fn notices(preview: bool) -> Element {
 		.aria_label("About these figures")
 		.test_id("tax-notices")
 		.class("relative w-full gap-1 min-[900px]:gap-1.5 rounded-lg border-2 px-3.5 py-2.5 min-[900px]:px-4 min-[900px]:py-3")
-		.class(tone_class("border", BALLPOINT))
-		.class(tone_class("bg", MIST))
+		.class(crate::theme::BORDER_BALLPOINT)
+		.class(crate::theme::BG_MIST)
 		.children(preview.then(|| {
 			Text(PREVIEW)
 				.test_id("tax-notice-preview")
 				.class("w-full text-base font-semibold")
-				.class(tone_class("text", INK))
+				.class(crate::theme::TEXT_INK)
 		}))
 		.child(
 			Text(GUIDANCE)
 				.test_id("tax-notice-guidance")
 				.class("w-full text-sm")
-				.class(tone_class("text", INK_2)),
+				.class(crate::theme::TEXT_INK_2),
 		)
 		.child(
 			Text(NOT_FILED)
 				.test_id("tax-notice-filing")
 				.class("w-full text-sm")
-				.class(tone_class("text", INK_2)),
+				.class(crate::theme::TEXT_INK_2),
 		)
 }
 
@@ -271,7 +268,7 @@ fn caveats(caveats: &[Caveat], open: RwSignal<bool>) -> Element {
 			Pressable(format!("What we could not verify ({})", caveats.len()))
 				.aria_expanded(shown)
 				.class("min-h-11 flex-row items-center gap-2 self-start rounded-lg px-2")
-				.class(tone_class("hover:bg", MIST))
+				.class(crate::theme::HOVER_BG_MIST)
 				.on_press(move || open.update(|value| *value = !*value))
 				.child(
 					if shown { Icon::Down } else { Icon::Right }
@@ -282,15 +279,15 @@ fn caveats(caveats: &[Caveat], open: RwSignal<bool>) -> Element {
 					Text(format!("What we could not verify ({})", caveats.len()))
 						.class(crate::theme::BODY)
 						.class("min-w-0 shrink text-base font-semibold")
-						.class(tone_class("text", BALLPOINT)),
+						.class(crate::theme::TEXT_BALLPOINT),
 				),
 		)
 		.children(shown.then(|| {
 			View()
 				.role(Role::List)
 				.class("w-full gap-2.5 rounded-lg border px-4 py-3")
-				.class(tone_class("border", crate::theme::RULE))
-				.class(tone_class("bg", MIST))
+				.class(crate::theme::BORDER_RULE)
+				.class(crate::theme::BG_MIST)
 				.children(caveats.iter().map(|caveat| {
 					Text(format!(
 						"{}{}",
@@ -333,14 +330,14 @@ fn line(
 					.class(FIGURES)
 					.class("text-lg")
 					.class(LARGE_LEADING)
-					.class(tone_class("text", crate::theme::FUNDED_PEN)),
+					.class(crate::theme::TEXT_FUNDED_PEN),
 			)
 			.child(
 				Text(value.to_owned())
 					.class(FIGURES)
 					.class("text-end text-lg")
 					.class(LARGE_LEADING)
-					.class(tone_class("text", crate::theme::FUNDED_PEN)),
+					.class(crate::theme::TEXT_FUNDED_PEN),
 			)
 	} else {
 		Text(value.to_owned())
@@ -369,11 +366,11 @@ fn line(
 		.children(wide.then(|| {
 			Text(reference.unwrap_or_default().to_owned())
 				.class("w-36 shrink-0 text-sm")
-				.class(tone_class("text", INK_2))
+				.class(crate::theme::TEXT_INK_2)
 		}))
 		.child(amount_cell);
 	if highlighted {
-		row = row.class("rounded-md").class(tone_class("bg", MIST));
+		row = row.class("rounded-md").class(crate::theme::BG_MIST);
 	}
 	calm::spoken(row.role(Role::Group), phrase)
 }
@@ -398,7 +395,7 @@ fn calculation(
 				View()
 					.aria_hidden(true)
 					.class("min-h-9 flex-row items-center gap-4 rounded-md px-3")
-					.class(tone_class("bg", MIST))
+					.class(crate::theme::BG_MIST)
 					.child(ledger_layout::column("Line", "min-w-0 flex-1", false))
 					.child(ledger_layout::column("Box reference", "w-36 shrink-0", false))
 					.child(ledger_layout::column("Amount", "w-32 shrink-0", true)),
@@ -557,7 +554,7 @@ fn uncategorised(
 	let label = format!("Uncategorised entries: {count}");
 	let text = Text(label.clone()).class("min-w-0 shrink text-sm");
 	if count == 0 {
-		return text.class(tone_class("text", INK_2));
+		return text.class(crate::theme::TEXT_INK_2);
 	}
 	let link = if company {
 		navigation.link(
@@ -578,14 +575,14 @@ fn uncategorised(
 	};
 	link.role(Role::Link)
 		.class("self-start min-h-11 flex-row flex-wrap items-center gap-2 rounded-lg border px-3 py-1.5")
-		.class(tone_class("border", SUN.pen))
-		.class(tone_class("bg", SUN.wash))
+		.class(crate::theme::BORDER_SUN_PEN)
+		.class(crate::theme::BG_SUN_WASH)
 		.child(Icon::Alert.draw("size-4 shrink-0", SUN.pen))
-		.child(text.class("font-semibold").class(tone_class("text", INK)))
+		.child(text.class("font-semibold").class(crate::theme::TEXT_INK))
 		.child(
 			Text("Review →")
 				.class("text-sm font-semibold")
-				.class(tone_class("text", SUN.pen)),
+				.class(crate::theme::TEXT_SUN_PEN),
 		)
 }
 
@@ -778,7 +775,7 @@ pub fn Page(route: &Tax, navigation: &Navigation) -> Element {
 						} else {
 							"w-full text-center"
 						})
-						.class(tone_class("text", INK_2)),
+						.class(crate::theme::TEXT_INK_2),
 				)
 		},
 	);
@@ -904,7 +901,7 @@ pub fn Page(route: &Tax, navigation: &Navigation) -> Element {
 								crate::components::budget_picker::kind_name(entity.kind).to_lowercase(),
 							))
 							.class("text-sm")
-							.class(tone_class("text", INK_2)),
+							.class(crate::theme::TEXT_INK_2),
 						)
 						.child(calm::empty_hero(
 							Icon::Taxes,
@@ -929,7 +926,7 @@ pub fn Page(route: &Tax, navigation: &Navigation) -> Element {
 							"DE" => "Germany",
 							"NG" => "Nigeria",
 							other => other,
-						})).class("text-sm").class(tone_class("text", INK_2)))
+						})).class("text-sm").class(crate::theme::TEXT_INK_2))
 						// The books' own figure leads, before any questions.
 						.children(profit.as_ref().map(so_far))
 						.child(calm::empty_hero(
@@ -1039,7 +1036,7 @@ pub fn Page(route: &Tax, navigation: &Navigation) -> Element {
 											.child(
 												Text(text)
 													.class("text-[0.8125rem] font-semibold")
-													.class(tone_class("text", INK)),
+													.class(crate::theme::TEXT_INK),
 											)
 									})
 							}
@@ -1067,7 +1064,7 @@ pub fn Page(route: &Tax, navigation: &Navigation) -> Element {
 								.child(
 									Heading(2, "BALANCE DUE")
 										.class("text-[0.8125rem] font-bold tracking-wider")
-										.class(tone_class("text", INK_2)),
+										.class(crate::theme::TEXT_INK_2),
 								)
 								.child(
 									Text(money)
@@ -1078,7 +1075,7 @@ pub fn Page(route: &Tax, navigation: &Navigation) -> Element {
 								.children(deadline_note.map(|note| {
 									Text(note)
 										.class("w-full text-[0.8125rem] font-medium")
-										.class(tone_class("text", INK_2))
+										.class(crate::theme::TEXT_INK_2)
 								}))
 								.children(tax_pot),
 						))
@@ -1107,7 +1104,7 @@ pub fn Page(route: &Tax, navigation: &Navigation) -> Element {
 	View()
 		.class(BODY)
 		.class("relative h-full min-h-0 w-full")
-		.class(tone_class("bg", PAPER))
+		.class(crate::theme::BG_PAPER)
 		.child(
 			ScrollView().class("min-h-0 min-w-0 flex-1").child(
 				calm::column("max-w-[72rem]")

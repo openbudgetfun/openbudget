@@ -7,7 +7,6 @@ use leptoskit::native::Role;
 use leptoskit::prelude::*;
 use leptoskit_router::Routable;
 use leptoskit_router::Route;
-use leptoskit_skribble::ink::tone_class;
 
 use crate::components::calm;
 use crate::components::entry_form::After;
@@ -27,7 +26,6 @@ use crate::services::session;
 use crate::services::session::Session;
 use crate::services::tasks;
 use crate::theme::DISPLAY;
-use crate::theme::INK_2;
 use crate::theme::LARGE_LEADING;
 
 #[derive(Route, Clone, Debug, PartialEq)]
@@ -138,7 +136,7 @@ pub(crate) fn expired_sheet(navigation: &Navigation, session: &Session, state: S
 				 server, so check it once you are back.",
 			)
 			.class("text-sm")
-			.class(tone_class("text", INK_2)),
+			.class(crate::theme::TEXT_INK_2),
 		)
 		.child(sign_in_form(navigation, session, state, After::Resume))
 		.child(onward("Use another account").on_press(switch));

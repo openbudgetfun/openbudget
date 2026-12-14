@@ -1,13 +1,11 @@
 //! Compact ledger presentation shared by books screens.
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
-use leptoskit_skribble::ink::tone_class;
 
 use crate::components::calm::Rule;
 use crate::components::calm::row_rule;
 use crate::components::calm::rule;
 use crate::theme::FIGURES;
-use crate::theme::INK_3;
 
 pub(crate) fn display_kind(value: &str) -> &str {
 	match value {
@@ -67,12 +65,12 @@ pub(crate) fn table_header() -> Element {
 	View()
 		.aria_hidden(true)
 		.class("relative flex-row flex-wrap items-center gap-x-2 rounded-md px-2 py-2")
-		.class(tone_class("bg", crate::theme::MIST))
+		.class(crate::theme::BG_MIST)
 		.child(
 			Text("Account")
 				.class(ACCOUNT)
 				.class("text-[0.8125rem] font-bold")
-				.class(tone_class("text", crate::theme::INK_2)),
+				.class(crate::theme::TEXT_INK_2),
 		)
 		.child(figures("Debit".into(), "Credit".into(), false))
 }
@@ -84,7 +82,7 @@ fn figures(debit: String, credit: String, numeric: bool) -> Element {
 			text.class(FIGURES)
 		} else {
 			text.class("text-[0.8125rem] font-bold")
-				.class(tone_class("text", crate::theme::INK_2))
+				.class(crate::theme::TEXT_INK_2)
 		}
 	};
 	// When the text is large and the screen narrow, Credit drops under Debit
@@ -124,7 +122,7 @@ pub(crate) fn account_name(code: &str, name: &str, size: &'static str) -> Elemen
 			Text(code.to_owned())
 				.class(FIGURES)
 				.class("text-sm")
-				.class(tone_class("text", INK_3)),
+				.class(crate::theme::TEXT_INK_3),
 		)
 }
 

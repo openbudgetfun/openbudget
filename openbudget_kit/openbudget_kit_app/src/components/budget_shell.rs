@@ -11,6 +11,7 @@ use leptoskit::native::NativeEventSlot;
 use leptoskit::native::NativeKind;
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
+use crate::remember_keyed;
 use leptoskit_router::Routable;
 use leptoskit_skribble::FillStyle;
 use leptoskit_skribble::FocusOutline;

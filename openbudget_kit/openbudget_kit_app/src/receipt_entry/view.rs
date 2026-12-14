@@ -4,7 +4,6 @@ use leptoskit::native::Role;
 use leptoskit::prelude::*;
 use leptoskit_plugin_gemma::Availability;
 use leptoskit_plugin_gemma::MODEL;
-use leptoskit_skribble::ink::tone_class;
 
 use super::Busy;
 use super::Screen;
@@ -136,7 +135,7 @@ fn original(file: &files::SelectedFile, wide: bool) -> Element {
 		.aria_label("Original receipt")
 		.test_id("receipt-original")
 		.class("gap-3 rounded-xl p-3")
-		.class(tone_class("bg", MIST))
+		.class(crate::theme::BG_MIST)
 		.child(
 			View()
 				.class("flex-row items-center gap-3")
@@ -144,7 +143,7 @@ fn original(file: &files::SelectedFile, wide: bool) -> Element {
 					View()
 						.aria_hidden(true)
 						.class("size-11 shrink-0 items-center justify-center rounded-lg")
-						.class(tone_class("bg", SELECT))
+						.class(crate::theme::BG_SELECT)
 						.child(Icon::Import.draw("size-5", BALLPOINT)),
 				)
 				.child(
@@ -154,7 +153,7 @@ fn original(file: &files::SelectedFile, wide: bool) -> Element {
 						.child(
 							Text(format!("{kind} · {size} · not saved yet"))
 								.class("text-sm")
-								.class(tone_class("text", INK_2)),
+								.class(crate::theme::TEXT_INK_2),
 						),
 				),
 		);
@@ -222,13 +221,13 @@ fn choices(screen: &Screen, state: &State, attach: bool) -> Element {
 		let mut zone = View()
 			.test_id("receipt-drop")
 			.class("items-center gap-3 rounded-xl px-4 py-8")
-			.class(tone_class("bg", MIST))
+			.class(crate::theme::BG_MIST)
 			.child(Icon::Import.draw("size-8", BALLPOINT).aria_hidden(true))
 			.child(
 				Text(hint)
 					.role(Role::Status)
 					.class("text-center")
-					.class(tone_class("text", INK_2)),
+					.class(crate::theme::TEXT_INK_2),
 			)
 			.child(View().class("w-full max-w-[20rem]").child(
 				SketchPrimary("Choose a file").on_press(move || choose.select(Source::File)),

@@ -5,7 +5,6 @@ use std::cell::RefCell;
 
 use js_sys::Array;
 use leptoskit::prelude::*;
-use leptoskit_skribble::ink::tone_class;
 use openbudget_money::currency_decimals_for_code;
 use openbudget_api::BudgetMonth;
 use wasm_bindgen::closure::Closure;
@@ -32,9 +31,9 @@ pub(crate) fn token() -> Element {
 		.role(leptoskit::native::Role::Group)
 		.aria_label("Drag money onto a category. Select a category and press equals to fill it, or Enter to type an amount.")
 		.class("relative min-h-[44px] min-w-0 max-w-full flex-row items-center justify-center gap-2 rounded-lg border-2 px-3 py-1")
-		.class(tone_class("border", BALLPOINT))
-		.class(tone_class("bg", SELECT))
-		.class(tone_class("text", BALLPOINT))
+		.class(crate::theme::BORDER_BALLPOINT)
+		.class(crate::theme::BG_SELECT)
+		.class(crate::theme::TEXT_BALLPOINT)
 		.child(Icon::Move.draw("size-4 shrink-0", BALLPOINT))
 		.child(Text("Drag onto a category").class(BODY).class("min-w-0 shrink text-[0.8125rem] font-semibold min-[600px]:text-sm"))
 }

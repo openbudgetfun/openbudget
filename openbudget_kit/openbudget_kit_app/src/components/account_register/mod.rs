@@ -40,6 +40,7 @@ use leptoskit::native::Role;
 use leptoskit::native::shortcut::Shortcut;
 use leptoskit::native::shortcut::use_shortcut;
 use leptoskit::prelude::*;
+use crate::remember_keyed;
 use leptoskit_skribble::ink::tone_class;
 use openbudget_api::Account;
 use openbudget_api::AccountBalancesView;
@@ -456,8 +457,8 @@ fn overview(ctx: &Context, accounts: &[Account]) -> Element {
 						View()
 							.aria_hidden(true)
 							.class("shrink-0 rounded-md border px-1.5 py-0.5")
-							.class(tone_class("border", OVERSPENT_PEN))
-							.class(tone_class("bg", crate::theme::CORAL.wash))
+							.class(crate::theme::BORDER_OVERSPENT_PEN)
+							.class(crate::theme::BG_CORAL_WASH)
 							.child(
 								Text(budget_amount(account.balance_minor.saturating_abs(), &code))
 									.class(crate::theme::FIGURES)

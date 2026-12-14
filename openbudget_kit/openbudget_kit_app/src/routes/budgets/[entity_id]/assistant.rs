@@ -14,6 +14,7 @@ use leptoskit::native::FocusRequest;
 use leptoskit::native::Role;
 use leptoskit::native::reactive::Show;
 use leptoskit::prelude::*;
+use crate::remember_keyed;
 use leptoskit::reactive::batch;
 use leptoskit_router::Route;
 use leptoskit_skribble::ink::tone_class;
@@ -1270,12 +1271,12 @@ fn parsed_message_view(
 			.child(
 				Text("You")
 					.class("text-[0.8125rem] font-semibold")
-					.class(tone_class("text", INK_2)),
+					.class(crate::theme::TEXT_INK_2),
 			)
 			.child(
 				View()
 					.class("rounded-2xl px-4 py-2.5")
-					.class(tone_class("bg", SELECT))
+					.class(crate::theme::BG_SELECT)
 					.child(Text(message.content.clone()).class("text-base")),
 			);
 	}
@@ -1285,7 +1286,7 @@ fn parsed_message_view(
 		.child(
 			Text("Money Guide")
 				.class("text-[0.8125rem] font-semibold")
-				.class(tone_class("text", INK_2)),
+				.class(crate::theme::TEXT_INK_2),
 		)
 		.child(Text(message.content.clone()).class("w-full text-base"));
 	if let Some(key) = &reply_key {
@@ -1303,7 +1304,7 @@ fn parsed_message_view(
 			card = card.child(
 				Text(line.clone())
 					.class("w-full text-sm")
-					.class(tone_class("text", INK_2)),
+					.class(crate::theme::TEXT_INK_2),
 			);
 		}
 	}
@@ -1312,7 +1313,7 @@ fn parsed_message_view(
 			Text(disclosure(country))
 				.test_id("guide-disclosure")
 				.class("w-full text-sm")
-				.class(tone_class("text", INK_2)),
+				.class(crate::theme::TEXT_INK_2),
 		);
 	}
 	card
@@ -1373,7 +1374,7 @@ fn change_row(name: &str, now: &str, after: &str) -> Element {
 						Text(now.to_owned())
 							.class(FIGURES)
 							.class("w-20 text-end text-sm")
-							.class(tone_class("text", INK_2)),
+							.class(crate::theme::TEXT_INK_2),
 					)
 					.child(Icon::ArrowRight.draw("size-4 shrink-0", INK_2))
 					.child(
@@ -1422,7 +1423,7 @@ fn proposal_card(
 							"Could not read the categories’ amounts for this month, so Now and After are not shown.",
 						)
 						.class("w-full text-sm")
-						.class(tone_class("text", INK_2)),
+						.class(crate::theme::TEXT_INK_2),
 					);
 				}
 			}
@@ -1526,7 +1527,7 @@ fn proposal_card(
 		.test_id("guide-proposal")
 		.class("w-full gap-2 min-[900px]:gap-3 rounded-lg border-2 px-3.5 py-2.5 min-[900px]:px-4 min-[900px]:py-3.5")
 		.class(tone_class("border", crate::theme::GRAPE.pen))
-		.class(tone_class("bg", MIST))
+		.class(crate::theme::BG_MIST)
 		.child(
 			Text("SUGGESTED · NEEDS YOUR YES")
 				.class("text-[0.8125rem] font-bold tracking-wider")
@@ -1536,13 +1537,13 @@ fn proposal_card(
 		.children(caption.map(|caption| {
 			Text(caption)
 				.class("text-[0.8125rem]")
-				.class(tone_class("text", INK_2))
+				.class(crate::theme::TEXT_INK_2)
 		}))
 		.child(rows)
 		.children(reason.map(|reason| {
 			Text(reason)
 				.class("w-full text-sm")
-				.class(tone_class("text", INK_2))
+				.class(crate::theme::TEXT_INK_2)
 		}))
 		.child(
 			View()
@@ -1613,7 +1614,7 @@ fn proposals(page: &Guide, beside: bool) -> Element {
 			view = view.child(
 				Text("Nothing is waiting. When the guide suggests a change, it appears here and nothing happens until you apply it.")
 					.class("w-full text-sm")
-					.class(tone_class("text", INK_2)),
+					.class(crate::theme::TEXT_INK_2),
 			);
 		}
 	}
@@ -1680,7 +1681,7 @@ fn conversation_list(page: &Guide) -> Element {
 		list = list.child(
 			Text("No conversations yet. Ask a question to start one.")
 				.class("w-full px-3 text-sm")
-				.class(tone_class("text", INK_2)),
+				.class(crate::theme::TEXT_INK_2),
 		);
 	}
 	for conversation in conversations.iter() {
@@ -1772,7 +1773,7 @@ fn stream(
 					.class("min-h-11 justify-center rounded-lg border px-3.5 py-2")
 					.class(tone_class("bg", hue.wash))
 					.class(tone_class("border", hue.pen))
-					.class(tone_class("hover:bg", SELECT))
+					.class(crate::theme::HOVER_BG_SELECT)
 					.on_press(move || {
 						batch(|| {
 							page.draft.set(question.to_owned());
@@ -1790,7 +1791,7 @@ fn stream(
 					.child(
 						Text(question)
 							.class("text-sm font-semibold")
-							.class(tone_class("text", crate::theme::INK)),
+							.class(crate::theme::TEXT_INK),
 					),
 			);
 		}
@@ -1837,12 +1838,12 @@ fn stream(
 					.child(
 						Text("You")
 							.class("text-[0.8125rem] font-semibold")
-							.class(tone_class("text", INK_2)),
+							.class(crate::theme::TEXT_INK_2),
 					)
 					.child(
 						View()
 							.class("rounded-2xl px-4 py-2.5")
-							.class(tone_class("bg", SELECT))
+							.class(crate::theme::BG_SELECT)
 							.child(Text(pending).class("text-base")),
 					),
 			)
@@ -1880,7 +1881,7 @@ fn composer(page: &Guide, focus: FocusRequest) -> Element {
 	View()
 		.test_id("guide-composer")
 		.class("relative w-full shrink-0 pt-2.5 pb-3 max-[899px]:pb-3")
-		.class(tone_class("bg", PAPER))
+		.class(crate::theme::BG_PAPER)
 		.child(calm::rule(Rule::Light).class("absolute top-0 left-0"))
 		.child(
 			View()
@@ -1927,13 +1928,13 @@ fn composer(page: &Guide, focus: FocusRequest) -> Element {
 					Text(PRIVATE_NOTE)
 						.test_id("guide-private")
 						.class("w-full text-[0.8125rem] font-semibold")
-						.class(tone_class("text", crate::theme::INK))
+						.class(crate::theme::TEXT_INK)
 				}))
 				.child(
 					Text(GUIDANCE)
 						.test_id("guide-guidance")
 						.class("w-full text-[0.8125rem]")
-						.class(tone_class("text", INK_2)),
+						.class(crate::theme::TEXT_INK_2),
 				),
 		)
 }
@@ -2058,7 +2059,7 @@ pub fn Page(route: &Assistant, navigation: &Navigation) -> Element {
 					open_title
 				})
 				.class("w-full text-sm font-semibold")
-				.class(tone_class("text", INK_2)),
+				.class(crate::theme::TEXT_INK_2),
 			)
 	};
 	let composer_page = page.clone();
@@ -2077,7 +2078,7 @@ pub fn Page(route: &Assistant, navigation: &Navigation) -> Element {
 	let mut root = View()
 		.class(BODY)
 		.class("relative h-full min-h-0 w-full flex-row")
-		.class(tone_class("bg", PAPER));
+		.class(crate::theme::BG_PAPER);
 	if wide {
 		let sidebar_page = page.clone();
 		root = root.child(
@@ -2099,7 +2100,7 @@ pub fn Page(route: &Assistant, navigation: &Navigation) -> Element {
 				.child(
 					Text("Earlier")
 						.class("px-3 text-[0.8125rem] font-semibold")
-						.class(tone_class("text", INK_2)),
+						.class(crate::theme::TEXT_INK_2),
 				)
 				.child(
 					ScrollView()
@@ -2120,7 +2121,7 @@ pub fn Page(route: &Assistant, navigation: &Navigation) -> Element {
 					View()
 						.aria_hidden(true)
 						.class("absolute top-0 bottom-0 left-0 w-px")
-						.class(tone_class("bg", crate::theme::RULE)),
+						.class(crate::theme::BG_RULE),
 				)
 				.child(
 					ScrollView().class("min-h-0 w-full flex-1").child(

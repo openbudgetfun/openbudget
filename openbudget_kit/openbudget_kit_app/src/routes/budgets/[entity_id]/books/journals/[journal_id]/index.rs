@@ -12,6 +12,7 @@ use chrono::NaiveDate;
 use leptoskit::native::FocusRequest;
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
+use crate::remember_keyed;
 use leptoskit_router::Route;
 use leptoskit_skribble::ink::tone_class;
 use openbudget_api::Error;
@@ -112,7 +113,7 @@ fn detail_row(label: &str, value: &str, figures: bool) -> Element {
 			.child(
 				Text(label.to_owned())
 					.class("text-sm")
-					.class(tone_class("text", INK_2)),
+					.class(crate::theme::TEXT_INK_2),
 			)
 			.child(if figures { text.class(FIGURES) } else { text }),
 		format!("{label}: {value}"),
@@ -198,7 +199,7 @@ pub fn Detail(data: DetailData) -> Element {
 			.map(|value| {
 				Text(value.to_owned())
 					.class("text-sm")
-					.class(tone_class("text", INK_2))
+					.class(crate::theme::TEXT_INK_2)
 			});
 		let mut entry = View().class("gap-0").child(calm_ledger::line_row(
 			label,
@@ -690,7 +691,7 @@ fn actions(
 				"Posted entries never change. To correct one, reverse it and record the right entry.",
 			)
 			.class("text-sm")
-			.class(tone_class("text", INK_2));
+			.class(crate::theme::TEXT_INK_2);
 			// Just posted here: the confirmation that held focus has gone, so
 			// focus moves to what posting means, with Reverse entry next.
 			let note = if entry.posted_here.get() {
@@ -724,7 +725,7 @@ fn confirmation(
 		.role(Role::Group)
 		.aria_label(question.to_owned())
 		.class("gap-3 rounded-xl border p-3")
-		.class(tone_class("border", BALLPOINT))
+		.class(crate::theme::BORDER_BALLPOINT)
 		.class(tone_class("bg", BALLPOINT_MIST))
 		.child(calm::arrives(
 			Heading(3, question).class("text-base font-bold"),
@@ -775,7 +776,7 @@ fn receipt_section(
 		view = view.child(
 			Text("No receipt attached.")
 				.class("text-sm")
-				.class(tone_class("text", INK_2)),
+				.class(crate::theme::TEXT_INK_2),
 		);
 	}
 	for receipt in receipts {
@@ -985,7 +986,7 @@ pub fn Page(route: &JournalDetail, navigation: &Navigation) -> Element {
 		return View()
 			.class(BODY)
 			.class("relative h-full min-h-0 w-full")
-			.class(tone_class("bg", PAPER))
+			.class(crate::theme::BG_PAPER)
 			.child(ScrollView().class("min-h-0 min-w-0 flex-1").child(content));
 	}
 
@@ -1051,7 +1052,7 @@ pub fn Page(route: &JournalDetail, navigation: &Navigation) -> Element {
 			View()
 				.aria_hidden(true)
 				.class("absolute top-0 bottom-0 left-0 w-px")
-				.class(tone_class("bg", RULE)),
+				.class(crate::theme::BG_RULE),
 		)
 		.child(ledger_layout::docked_header(docked_header))
 		.child(ledger_layout::pane(body.clone()).class("grow"));

@@ -428,7 +428,14 @@ mod later {
 	}
 
 	#[leptoskit::lazy(core_screens, preload = __preload_core)]
-	fn core_screens(route: Route, navigation: Navigation) -> Result<Element, SplitLoaderError> {
+	fn core_screens(
+		route: Route,
+		navigation: Navigation,
+		inner: Option<Element>,
+	) -> Result<Element, SplitLoaderError> {
+		if let Some(view) = inner {
+			return Ok(budget_frame(&route, &navigation, view));
+		}
 		let screen = match &route {
 			Route::Home => root_frame(&navigation, index::Page(&navigation)),
 			Route::Budgets(_) => root_frame(&navigation, budgets::index::Page(&navigation)),
@@ -471,11 +478,7 @@ mod later {
 	#[leptoskit::lazy(reflect_screens, preload = __preload_reflect)]
 	fn reflect_screens(route: Route, navigation: Navigation) -> Result<Element, SplitLoaderError> {
 		let screen = match &route {
-			Route::Reflect(inner) => budget_frame(
-				&route,
-				&navigation,
-				budgets::entity_id::reflect::Page(inner, &navigation),
-			),
+			Route::Reflect(inner) => budgets::entity_id::reflect::Page(inner, &navigation),
 			_ => opening(),
 		};
 		Ok(screen)
@@ -484,56 +487,32 @@ mod later {
 	#[leptoskit::lazy(books_screens, preload = __preload_books)]
 	fn books_screens(route: Route, navigation: Navigation) -> Result<Element, SplitLoaderError> {
 		let screen = match &route {
-			Route::Books(inner) => budget_frame(
-				&route,
-				&navigation,
-				budgets::entity_id::books::index::Page(inner, &navigation),
-			),
-			Route::Journals(inner) => budget_frame(
-				&route,
-				&navigation,
-				budgets::entity_id::books::journals::index::Page(inner, &navigation),
-			),
-			Route::JournalNew(inner) => budget_frame(
-				&route,
-				&navigation,
-				budgets::entity_id::books::journals::new::index::Page(inner, &navigation),
-			),
-			Route::JournalBank(inner) => budget_frame(
-				&route,
-				&navigation,
-				budgets::entity_id::books::journals::new::bank::Page(inner, &navigation),
-			),
-			Route::JournalManual(inner) => budget_frame(
-				&route,
-				&navigation,
-				budgets::entity_id::books::journals::new::manual::Page(inner, &navigation),
-			),
-			Route::JournalReceipt(inner) => budget_frame(
-				&route,
-				&navigation,
-				budgets::entity_id::books::journals::new::receipt::Page(inner, &navigation),
-			),
-			Route::JournalDetail(inner) => budget_frame(
-				&route,
-				&navigation,
-				budgets::entity_id::books::journals::journal_id::index::Page(inner, &navigation),
-			),
-			Route::JournalEdit(inner) => budget_frame(
-				&route,
-				&navigation,
-				budgets::entity_id::books::journals::journal_id::edit::Page(inner, &navigation),
-			),
-			Route::Receipts(inner) => budget_frame(
-				&route,
-				&navigation,
-				budgets::entity_id::books::receipts::Page(inner, &navigation),
-			),
-			Route::Invoices(inner) => budget_frame(
-				&route,
-				&navigation,
-				budgets::entity_id::more::invoices::Page(inner, &navigation),
-			),
+			Route::Books(inner) => budgets::entity_id::books::index::Page(inner, &navigation),
+			Route::Journals(inner) => {
+				budgets::entity_id::books::journals::index::Page(inner, &navigation)
+			}
+			Route::JournalNew(inner) => {
+				budgets::entity_id::books::journals::new::index::Page(inner, &navigation)
+			}
+			Route::JournalBank(inner) => {
+				budgets::entity_id::books::journals::new::bank::Page(inner, &navigation)
+			}
+			Route::JournalManual(inner) => {
+				budgets::entity_id::books::journals::new::manual::Page(inner, &navigation)
+			}
+			Route::JournalReceipt(inner) => {
+				budgets::entity_id::books::journals::new::receipt::Page(inner, &navigation)
+			}
+			Route::JournalDetail(inner) => {
+				budgets::entity_id::books::journals::journal_id::index::Page(inner, &navigation)
+			}
+			Route::JournalEdit(inner) => {
+				budgets::entity_id::books::journals::journal_id::edit::Page(inner, &navigation)
+			}
+			Route::Receipts(inner) => budgets::entity_id::books::receipts::Page(inner, &navigation),
+			Route::Invoices(inner) => {
+				budgets::entity_id::more::invoices::Page(inner, &navigation)
+			}
 			_ => opening(),
 		};
 		Ok(screen)
@@ -545,11 +524,7 @@ mod later {
 		navigation: Navigation,
 	) -> Result<Element, SplitLoaderError> {
 		let screen = match &route {
-			Route::Assistant(inner) => budget_frame(
-				&route,
-				&navigation,
-				budgets::entity_id::assistant::Page(inner, &navigation),
-			),
+			Route::Assistant(inner) => budgets::entity_id::assistant::Page(inner, &navigation),
 			_ => opening(),
 		};
 		Ok(screen)
@@ -558,16 +533,8 @@ mod later {
 	#[leptoskit::lazy(tax_screens, preload = __preload_tax)]
 	fn tax_screens(route: Route, navigation: Navigation) -> Result<Element, SplitLoaderError> {
 		let screen = match &route {
-			Route::Tax(inner) => budget_frame(
-				&route,
-				&navigation,
-				budgets::entity_id::tax::index::Page(inner, &navigation),
-			),
-			Route::TaxProfile(inner) => budget_frame(
-				&route,
-				&navigation,
-				budgets::entity_id::tax::profile::Page(inner, &navigation),
-			),
+			Route::Tax(inner) => budgets::entity_id::tax::index::Page(inner, &navigation),
+			Route::TaxProfile(inner) => budgets::entity_id::tax::profile::Page(inner, &navigation),
 			_ => opening(),
 		};
 		Ok(screen)
@@ -576,56 +543,24 @@ mod later {
 	#[leptoskit::lazy(more_screens, preload = __preload_more)]
 	fn more_screens(route: Route, navigation: Navigation) -> Result<Element, SplitLoaderError> {
 		let screen = match &route {
-			Route::More(inner) => budget_frame(
-				&route,
-				&navigation,
-				budgets::entity_id::more::index::Page(inner, &navigation),
-			),
-			Route::Recurring(inner) => budget_frame(
-				&route,
-				&navigation,
-				budgets::entity_id::more::recurring::index::Page(inner, &navigation),
-			),
-			Route::RecurringCalendar(inner) => budget_frame(
-				&route,
-				&navigation,
-				budgets::entity_id::more::recurring::calendar::Page(inner, &navigation),
-			),
-			Route::Goals(inner) => budget_frame(
-				&route,
-				&navigation,
-				budgets::entity_id::more::goals::Page(inner, &navigation),
-			),
-			Route::Imagine(inner) => budget_frame(
-				&route,
-				&navigation,
-				budgets::entity_id::more::imagine::Page(inner, &navigation),
-			),
-			Route::WhatIf(inner) => budget_frame(
-				&route,
-				&navigation,
-				budgets::entity_id::more::what_if::Page(inner, &navigation),
-			),
-			Route::CutSpending(inner) => budget_frame(
-				&route,
-				&navigation,
-				budgets::entity_id::more::cut_spending::Page(inner, &navigation),
-			),
-			Route::FinesAndFees(inner) => budget_frame(
-				&route,
-				&navigation,
-				budgets::entity_id::more::fines::Page(inner, &navigation),
-			),
-			Route::AppImport(inner) => budget_frame(
-				&route,
-				&navigation,
-				budgets::entity_id::more::import::Page(inner, &navigation),
-			),
-			Route::InboxReceipts(inner) => budget_frame(
-				&route,
-				&navigation,
-				budgets::entity_id::more::receipts::Page(inner, &navigation),
-			),
+			Route::More(inner) => budgets::entity_id::more::index::Page(inner, &navigation),
+			Route::Recurring(inner) => {
+				budgets::entity_id::more::recurring::index::Page(inner, &navigation)
+			}
+			Route::RecurringCalendar(inner) => {
+				budgets::entity_id::more::recurring::calendar::Page(inner, &navigation)
+			}
+			Route::Goals(inner) => budgets::entity_id::more::goals::Page(inner, &navigation),
+			Route::Imagine(inner) => budgets::entity_id::more::imagine::Page(inner, &navigation),
+			Route::WhatIf(inner) => budgets::entity_id::more::what_if::Page(inner, &navigation),
+			Route::CutSpending(inner) => {
+				budgets::entity_id::more::cut_spending::Page(inner, &navigation)
+			}
+			Route::FinesAndFees(inner) => budgets::entity_id::more::fines::Page(inner, &navigation),
+			Route::AppImport(inner) => budgets::entity_id::more::import::Page(inner, &navigation),
+			Route::InboxReceipts(inner) => {
+				budgets::entity_id::more::receipts::Page(inner, &navigation)
+			}
 			_ => opening(),
 		};
 		Ok(screen)
@@ -645,9 +580,7 @@ mod later {
 		});
 	}
 
-	/// Starts downloading `chunk` if it has not started yet. A load in flight
-	/// is never dropped: the task holds it until it ends.
-	pub(super) fn load(chunk: Chunk) {
+	fn load_single(chunk: Chunk) {
 		let state = state(chunk);
 		if !state.with_untracked(|current| *current == Load::Idle) {
 			return;
@@ -656,29 +589,56 @@ mod later {
 		spawn_preload(chunk, state);
 	}
 
-	pub(super) fn load_core() {
-		load(Chunk::Core);
+	/// Starts downloading `chunk` (and `Chunk::Core` for the shared budget frame)
+	/// if not started yet. A load in flight is never dropped.
+	pub(super) fn load(chunk: Chunk) {
+		load_single(Chunk::Core);
+		if chunk != Chunk::Core {
+			load_single(chunk);
+		}
 	}
 
-	fn retry(chunk: Chunk) {
+	pub(super) fn load_core() {
+		load_single(Chunk::Core);
+	}
+
+	fn retry_single(chunk: Chunk) {
 		let state = state(chunk);
-		if state.with_untracked(|current| *current == Load::Pending) {
+		if state.with_untracked(|current| *current != Load::Failed) {
 			return;
 		}
 		state.set(Load::Pending);
 		spawn_preload(chunk, state);
 	}
 
+	fn retry(chunk: Chunk) {
+		retry_single(Chunk::Core);
+		if chunk != Chunk::Core {
+			retry_single(chunk);
+		}
+	}
+
 	fn invoke(chunk: Chunk, route: Route, navigation: Navigation) -> Result<Element, Element> {
-		let rendered = match chunk {
-			Chunk::Core => core_screens(route, navigation).now_or_never(),
-			Chunk::Reflect => reflect_screens(route, navigation).now_or_never(),
-			Chunk::Books => books_screens(route, navigation).now_or_never(),
-			Chunk::Assistant => assistant_screens(route, navigation).now_or_never(),
-			Chunk::Tax => tax_screens(route, navigation).now_or_never(),
-			Chunk::More => more_screens(route, navigation).now_or_never(),
-		};
-		rendered.and_then(Result::ok).ok_or_else(opening)
+		if chunk == Chunk::Core {
+			return core_screens(route, navigation, None)
+				.now_or_never()
+				.and_then(Result::ok)
+				.ok_or_else(opening);
+		}
+		let inner = match chunk {
+			Chunk::Core => unreachable!(),
+			Chunk::Reflect => reflect_screens(route.clone(), navigation.clone()).now_or_never(),
+			Chunk::Books => books_screens(route.clone(), navigation.clone()).now_or_never(),
+			Chunk::Assistant => assistant_screens(route.clone(), navigation.clone()).now_or_never(),
+			Chunk::Tax => tax_screens(route.clone(), navigation.clone()).now_or_never(),
+			Chunk::More => more_screens(route.clone(), navigation.clone()).now_or_never(),
+		}
+		.and_then(Result::ok)
+		.ok_or_else(opening)?;
+		core_screens(route, navigation, Some(inner))
+			.now_or_never()
+			.and_then(Result::ok)
+			.ok_or_else(opening)
 	}
 
 	pub(super) fn page(route: &Route, navigation: &Navigation) -> Result<Element, Element> {
@@ -696,22 +656,30 @@ mod later {
 		let Some(chunk) = Chunk::for_route(route) else {
 			return Err(opening());
 		};
-		match state(chunk).get() {
-			Load::Idle => {
-				load(chunk);
-				Err(opening())
-			}
-			Load::Pending => Err(opening()),
-			Load::Failed => Err(View()
+		let core_status = state(Chunk::Core).get();
+		let chunk_status = if chunk == Chunk::Core {
+			core_status
+		} else {
+			state(chunk).get()
+		};
+		if core_status == Load::Idle || chunk_status == Load::Idle {
+			load(chunk);
+			return Err(opening());
+		}
+		if core_status == Load::Failed || chunk_status == Load::Failed {
+			return Err(View()
 				.class("h-screen w-screen items-center justify-center gap-4")
 				.child(
 					Text("OpenBudget could not finish loading. Check your connection.")
 						.role(leptoskit::native::Role::Status),
 				)
-				.child(SketchButton("Try again").on_press(move || retry(chunk)))),
-			// A loaded chunk answers at once, so the screen is drawn now.
-			Load::Done => invoke(chunk, route.clone(), navigation.clone()),
+				.child(SketchButton("Try again").on_press(move || retry(chunk))));
 		}
+		if core_status == Load::Done && chunk_status == Load::Done {
+			// Both chunks are loaded and answer synchronously, so the screen draws now.
+			return invoke(chunk, route.clone(), navigation.clone());
+		}
+		Err(opening())
 	}
 }
 

@@ -1,8 +1,8 @@
 //! UK tax profile editor; the entity owns its identity and accounting period.
 use leptoskit::native::Keyboard;
 use leptoskit::prelude::*;
+use crate::remember_keyed;
 use leptoskit_router::Route;
-use leptoskit_skribble::ink::tone_class;
 use openbudget_api::Entity;
 use openbudget_api::EntityKind;
 use serde_json::Map;
@@ -21,8 +21,6 @@ use crate::services::session;
 use crate::services::tasks;
 use crate::theme::BODY;
 use crate::theme::DISPLAY;
-use crate::theme::INK_2;
-use crate::theme::PAPER;
 
 #[derive(Route, Clone, Debug, PartialEq)]
 pub struct TaxProfile {
@@ -179,7 +177,7 @@ fn hinted(label: &str, hint: Option<&str>, options: impl IntoIterator<Item = cal
 		.children(hint.map(|hint| {
 			Text(hint.to_owned())
 				.class("w-full pb-1 text-sm")
-				.class(tone_class("text", INK_2))
+				.class(crate::theme::TEXT_INK_2)
 		}))
 		.child(calm_forms::choice_group(label, options))
 }
@@ -219,7 +217,7 @@ pub fn Fields(form: RwSignal<Form>) -> Element {
 								"Filing as an individual"
 							})
 							.class("text-sm")
-							.class(tone_class("text", INK_2)),
+							.class(crate::theme::TEXT_INK_2),
 						),
 				)
 				// A company is asked about VAT first; a person, who rarely
@@ -302,7 +300,7 @@ pub fn Fields(form: RwSignal<Form>) -> Element {
 							.child(
 								Text("Other companies under common control.")
 									.class("w-full text-sm")
-									.class(tone_class("text", INK_2)),
+									.class(crate::theme::TEXT_INK_2),
 							)
 							.child(sketch_input(
 								TextInput()
@@ -320,7 +318,7 @@ pub fn Fields(form: RwSignal<Form>) -> Element {
 					"Guidance only, not tax advice. Check figures with a qualified adviser before filing.",
 				)
 				.class("w-full text-sm")
-				.class(tone_class("text", INK_2)),
+				.class(crate::theme::TEXT_INK_2),
 			)
 		},
 	)
@@ -574,7 +572,7 @@ pub fn Page(route: &TaxProfile, navigation: &Navigation) -> Element {
 			View()
 				.test_id("tax-profile-save")
 				.class("relative w-full shrink-0 py-3")
-				.class(tone_class("bg", PAPER))
+				.class(crate::theme::BG_PAPER)
 				.child(calm::rule(calm::Rule::Light).class("absolute top-0 left-0"))
 				// The bar keeps to the form's column, so Save sits under it.
 				.child(
@@ -584,7 +582,7 @@ pub fn Page(route: &TaxProfile, navigation: &Navigation) -> Element {
 						.child(
 							Status(words)
 								.class("w-full text-sm min-[600px]:w-auto min-[600px]:min-w-0 min-[600px]:shrink")
-								.class(tone_class("text", INK_2)),
+								.class(crate::theme::TEXT_INK_2),
 						)
 						.child(save),
 				)
@@ -593,7 +591,7 @@ pub fn Page(route: &TaxProfile, navigation: &Navigation) -> Element {
 	View()
 		.class(BODY)
 		.class("relative h-full min-h-0 w-full")
-		.class(tone_class("bg", PAPER))
+		.class(crate::theme::BG_PAPER)
 		.child(
 			ScrollView().class("min-h-0 min-w-0 flex-1").child(
 				calm::column("max-w-[36rem]")
@@ -611,7 +609,7 @@ pub fn Page(route: &TaxProfile, navigation: &Navigation) -> Element {
 					.child(
 						Text("Your answers decide which rules OpenBudget uses for your figures. Nothing changes until you save.")
 							.class("text-sm")
-							.class(tone_class("text", INK_2)),
+							.class(crate::theme::TEXT_INK_2),
 					)
 					.child(content),
 			),

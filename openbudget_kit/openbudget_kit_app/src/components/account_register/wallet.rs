@@ -8,6 +8,7 @@
 use leptoskit::native::FocusRequest;
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
+use crate::remember_keyed;
 use leptoskit_skribble::ink::tone_class;
 use leptoskit_skribble::skribble_core::InkShape;
 use openbudget_money::convert_minor_units;
@@ -183,7 +184,7 @@ pub(super) fn page(ctx: &Context, account: &Account) -> Element {
 				.child(
 					View()
 						.class("shrink-0 flex-row items-center gap-1 rounded-md px-2 py-1")
-						.class(tone_class("bg", MIST_2))
+						.class(crate::theme::BG_MIST_2)
 						.child(Icon::Wallet.draw("size-4", INK_2))
 						.child(Text("Watched wallet").class("text-[0.8125rem] font-bold")),
 				)
@@ -556,7 +557,7 @@ fn holding_row(holding: &WalletHolding, now: i64) -> Element {
 					Text(amount)
 						.class(FIGURES)
 						.class("text-sm")
-						.class(tone_class("text", INK_2)),
+						.class(crate::theme::TEXT_INK_2),
 				),
 		)
 		.child(
@@ -578,7 +579,7 @@ fn holding_row(holding: &WalletHolding, now: i64) -> Element {
 						.child(
 							Text(marker)
 								.class("text-[0.8125rem]")
-								.class(tone_class("text", INK_3)),
+								.class(crate::theme::TEXT_INK_3),
 						)
 				})),
 		);
@@ -603,7 +604,7 @@ fn ready(ctx: &Context, account: &Account, shown: &Shown, state: State) -> Eleme
 		.child(
 			Text(network.to_owned())
 				.class("text-sm font-semibold")
-				.class(tone_class("text", INK_2)),
+				.class(crate::theme::TEXT_INK_2),
 		)
 		.child(focus_drawn(
 			Pressable(if full {
@@ -613,7 +614,7 @@ fn ready(ctx: &Context, account: &Account, shown: &Shown, state: State) -> Eleme
 			})
 			.test_id("wallet-address")
 			.class("relative min-h-11 min-w-0 shrink justify-center rounded-md px-1")
-			.class(tone_class("hover:bg", MIST))
+			.class(crate::theme::HOVER_BG_MIST)
 			.child(
 				Text(if full {
 					breakable(&address)
@@ -623,7 +624,7 @@ fn ready(ctx: &Context, account: &Account, shown: &Shown, state: State) -> Eleme
 				.aria_hidden(true)
 				.class(FIGURES)
 				.class("text-sm")
-				.class(tone_class("text", INK_2)),
+				.class(crate::theme::TEXT_INK_2),
 			)
 			.on_press(move || toggle.update(|full| *full = !*full)),
 			InkShape::Rectangle,
@@ -674,7 +675,7 @@ fn ready(ctx: &Context, account: &Account, shown: &Shown, state: State) -> Eleme
 					}
 				})
 				.class("text-base")
-				.class(tone_class("text", OVERSPENT_PEN)),
+				.class(crate::theme::TEXT_OVERSPENT_PEN),
 			)
 		}
 	};
@@ -711,13 +712,13 @@ fn ready(ctx: &Context, account: &Account, shown: &Shown, state: State) -> Eleme
 				.children(
 					worth
 						.note
-						.map(|note| Text(note).class("text-sm").class(tone_class("text", INK_2))),
+						.map(|note| Text(note).class("text-sm").class(crate::theme::TEXT_INK_2)),
 				)
 				.child(
 					Text(last_read(&shown.wallet, now))
 						.test_id("wallet-last-read")
 						.class("text-sm")
-						.class(tone_class("text", INK_2)),
+						.class(crate::theme::TEXT_INK_2),
 				),
 		)
 		.child(
@@ -739,14 +740,14 @@ fn ready(ctx: &Context, account: &Account, shown: &Shown, state: State) -> Eleme
 						format!("{hidden} more are hidden because they look like spam.")
 					})
 					.class("pt-2 text-sm")
-					.class(tone_class("text", INK_3))
+					.class(crate::theme::TEXT_INK_3)
 				})),
 		)
 		.child(
 			Text(READ_ONLY)
 				.test_id("wallet-read-only")
 				.class("text-sm")
-				.class(tone_class("text", INK_3)),
+				.class(crate::theme::TEXT_INK_3),
 		)
 }
 
@@ -884,7 +885,7 @@ fn stop_sheet(ctx: &Context, account: &Account, wallet: &Wallet, state: State) -
 		)))
 		.child(
 			Text("Nothing happens to the wallet itself, and your budget doesn't change.")
-				.class(tone_class("text", INK_2)),
+				.class(crate::theme::TEXT_INK_2),
 		)
 		.children(match stop {
 			Stop::Failed(failure) => {
@@ -894,7 +895,7 @@ fn stop_sheet(ctx: &Context, account: &Account, wallet: &Wallet, state: State) -
 						_ => "OpenBudget couldn't stop watching just now. The wallet is still watched. Try again.",
 					})
 					.class("text-base")
-					.class(tone_class("text", OVERSPENT_PEN)),
+					.class(crate::theme::TEXT_OVERSPENT_PEN),
 				)
 			}
 			_ => None,

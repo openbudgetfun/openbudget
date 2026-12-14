@@ -8,9 +8,9 @@
 //! always a deliberate choice.
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
+use crate::remember_keyed;
 use leptoskit_router::Route;
 use leptoskit_skribble::ButtonVariant;
-use leptoskit_skribble::ink::tone_class;
 use openbudget_api::AgentAccessLevel;
 use openbudget_api::AgentOAuthConsent;
 
@@ -26,7 +26,6 @@ use crate::services::session;
 use crate::services::session::Session;
 use crate::services::tasks;
 use crate::theme::BODY;
-use crate::theme::INK_2;
 use crate::theme::LARGE_LEADING;
 use crate::theme::OPENBUDGET;
 
@@ -210,7 +209,7 @@ fn form(
 						 above is the one the app gave itself.",
 					)
 					.class("text-sm")
-					.class(tone_class("text", INK_2)),
+					.class(crate::theme::TEXT_INK_2),
 				),
 		)
 		.child(calm_forms::radio_group("What it may do", "gap-1", options))
@@ -245,7 +244,7 @@ fn form(
 				 anything important before you act on it.",
 			)
 			.class("text-sm")
-			.class(tone_class("text", INK_2)),
+			.class(crate::theme::TEXT_INK_2),
 		)
 }
 

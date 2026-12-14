@@ -10,7 +10,6 @@
 //! changes: the wallet is something the person owns, not money to budget.
 
 use leptoskit::prelude::*;
-use leptoskit_skribble::ink::tone_class;
 use openbudget_api::ConnectWallet;
 use openbudget_api::Error;
 use openbudget_api::ServerException;
@@ -730,7 +729,7 @@ pub(super) fn parts(
 				Text(READ_ONLY)
 					.test_id("intake-wallet-read-only")
 					.class("text-sm")
-					.class(tone_class("text", INK_3)),
+					.class(crate::theme::TEXT_INK_3),
 			)
 	});
 	(field, watching)
@@ -757,18 +756,18 @@ pub(super) fn address_preview(address: &Address) -> Element {
 	View()
 		.test_id("intake-preview")
 		.class("gap-0.5 rounded-lg px-3 py-2")
-		.class(tone_class("bg", MIST))
+		.class(crate::theme::BG_MIST)
 		.child(
 			Text(format!("{} address", address.chain.name()))
 				.class("text-[0.8125rem] font-semibold")
-				.class(tone_class("text", INK_3)),
+				.class(crate::theme::TEXT_INK_3),
 		)
 		.child(
 			Text(breakable(&address.display))
 				.aria_label(format!("Address {}", address.display))
 				.class(FIGURES)
 				.class("text-sm")
-				.class(tone_class("text", INK_2)),
+				.class(crate::theme::TEXT_INK_2),
 		)
 }
 

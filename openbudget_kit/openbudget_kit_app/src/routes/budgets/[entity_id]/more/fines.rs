@@ -8,6 +8,7 @@
 use chrono::NaiveDate;
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
+use crate::remember_keyed;
 use leptoskit_router::Route;
 use leptoskit_skribble::ink::tone_class;
 use openbudget_messages::En;
@@ -34,7 +35,6 @@ use crate::services::notices::due_name;
 use crate::services::session;
 use crate::services::tasks;
 use crate::theme::GUTTER;
-use crate::theme::INK_2;
 use crate::theme::OVERSPENT_PEN;
 
 /// The months a review covers.
@@ -289,7 +289,7 @@ pub fn Page(route: &FinesAndFees, navigation: &Navigation) -> Element {
 							Text(En.notices_intro())
 								.class("max-w-2xl text-sm min-[900px]:text-base")
 								.class(crate::theme::LARGE_LEADING)
-								.class(tone_class("text", INK_2)),
+								.class(crate::theme::TEXT_INK_2),
 						),
 				)
 				.child(
@@ -316,13 +316,13 @@ pub fn Page(route: &FinesAndFees, navigation: &Navigation) -> Element {
 			.child(
 				View()
 					.class("rounded-xl border px-4 py-3")
-					.class(tone_class("border", crate::theme::RULE))
-					.class(tone_class("bg", crate::theme::MIST))
+					.class(crate::theme::BORDER_RULE)
+					.class(crate::theme::BG_MIST)
 					.child(
 						Text(En.notices_guidance())
 							.class("text-sm")
 							.class(crate::theme::LARGE_LEADING)
-							.class(tone_class("text", INK_2)),
+							.class(crate::theme::TEXT_INK_2),
 					),
 			),
 	)
@@ -435,7 +435,7 @@ fn letter(screen: &Screen, notice: &Notice, state: &State) -> Element {
 						.child(
 							Text(source.to_owned())
 								.class("text-[0.8125rem]")
-								.class(tone_class("text", INK_2)),
+								.class(crate::theme::TEXT_INK_2),
 						),
 				)
 				.child(
@@ -470,7 +470,7 @@ fn letter(screen: &Screen, notice: &Notice, state: &State) -> Element {
 			.class("min-h-11 shrink-0 items-center justify-center rounded-lg border-2 px-3.5 py-1.5")
 			.class(tone_class("bg", bg))
 			.class(tone_class("border", border))
-			.class(tone_class("hover:bg", crate::theme::MIST_2))
+			.class(crate::theme::HOVER_BG_MIST_2)
 			.on_press(move || screen.change(id.clone(), change.clone()))
 			.child(
 				Text(label)
@@ -519,11 +519,11 @@ fn letter(screen: &Screen, notice: &Notice, state: &State) -> Element {
 	let card = View()
 		.class("relative w-full overflow-hidden rounded-lg border-2")
 		.class(tone_class("border", crate::theme::CORAL.pen))
-		.class(tone_class("bg", crate::theme::PAPER))
+		.class(crate::theme::BG_PAPER)
 		.child(
 			View()
 				.class("flex-row flex-wrap items-start justify-between gap-3 px-5 py-3")
-				.class(tone_class("bg", crate::theme::CORAL.wash))
+				.class(crate::theme::BG_CORAL_WASH)
 				.child(
 					View()
 						.class("min-w-0 flex-1 gap-0.5")
@@ -545,7 +545,7 @@ fn letter(screen: &Screen, notice: &Notice, state: &State) -> Element {
 								None => notices::kind_label(notice.kind).to_owned(),
 							})
 							.class("text-sm")
-							.class(tone_class("text", INK_2)),
+							.class(crate::theme::TEXT_INK_2),
 						),
 				)
 				.children(outlook.due_now.map(|minor| {
@@ -555,7 +555,7 @@ fn letter(screen: &Screen, notice: &Notice, state: &State) -> Element {
 						.child(
 							View()
 								.class("flex-row items-center gap-1.5 rounded-md border px-2.5 py-0.5")
-								.class(tone_class("border", crate::theme::SUN.pen))
+								.class(crate::theme::BORDER_SUN_PEN)
 								.class(tone_class("bg", crate::theme::WAITING_MARKER))
 								.child(Icon::Alert.draw("size-4 shrink-0", due_ink))
 								.child(
@@ -597,7 +597,7 @@ fn letter(screen: &Screen, notice: &Notice, state: &State) -> Element {
 								.child(
 									Text(miss)
 										.class("min-w-0 flex-1 text-sm min-[900px]:text-base font-semibold")
-										.class(tone_class("text", OVERSPENT_PEN)),
+										.class(crate::theme::TEXT_OVERSPENT_PEN),
 								)
 						})),
 				)
@@ -607,8 +607,8 @@ fn letter(screen: &Screen, notice: &Notice, state: &State) -> Element {
 						.role(Role::List)
 						.aria_label(En.notice_prices_heading())
 						.class("rounded-lg border px-3.5 py-2.5 gap-1")
-						.class(tone_class("border", crate::theme::RULE))
-						.class(tone_class("bg", crate::theme::MIST))
+						.class(crate::theme::BORDER_RULE)
+						.class(crate::theme::BG_MIST)
 						.children(prices.iter().map(|price| {
 							View()
 								.role(Role::ListItem)
@@ -636,7 +636,7 @@ fn letter(screen: &Screen, notice: &Notice, state: &State) -> Element {
 					Text(warning.to_owned())
 						.class("text-sm")
 						.class(crate::theme::LARGE_LEADING)
-						.class(tone_class("text", INK_2))
+						.class(crate::theme::TEXT_INK_2)
 				}))
 				.children((!deadlines.is_empty()).then(|| {
 					View()
@@ -644,15 +644,15 @@ fn letter(screen: &Screen, notice: &Notice, state: &State) -> Element {
 						.child(
 							Text("Key deadlines")
 								.class("text-[0.8125rem] font-bold tracking-wider")
-								.class(tone_class("text", crate::theme::INK_3)),
+								.class(crate::theme::TEXT_INK_3),
 						)
 						.child(View().role(Role::List).children(deadlines))
 				}))
 				.children((!steps.is_empty()).then(|| {
 					View()
 						.class("gap-1 rounded-lg border px-3.5 py-2.5")
-						.class(tone_class("border", crate::theme::RULE))
-						.class(tone_class("bg", crate::theme::MIST))
+						.class(crate::theme::BORDER_RULE)
+						.class(crate::theme::BG_MIST)
 						.child(Heading(3, En.notices_steps_heading()).class("text-sm min-[900px]:text-base font-bold"))
 						.child(
 							View()
@@ -669,7 +669,7 @@ fn letter(screen: &Screen, notice: &Notice, state: &State) -> Element {
 							Text(how.to_owned())
 								.class("pt-0.5 text-[0.8125rem]")
 								.class(crate::theme::LARGE_LEADING)
-								.class(tone_class("text", INK_2))
+								.class(crate::theme::TEXT_INK_2)
 						}))
 				}))
 				.child(calm::rule(Rule::Light))
@@ -743,12 +743,12 @@ fn savings(review: &FineReview) -> Element {
 				))
 				.class("text-sm")
 				.class(crate::theme::LARGE_LEADING)
-				.class(tone_class("text", INK_2))
+				.class(crate::theme::TEXT_INK_2)
 			}))
 			.children((currency.has_saved_minor > 0).then(|| {
 				Text(En.notices_has_kept(&money(currency.has_saved_minor)))
 					.class("text-sm font-semibold")
-					.class(tone_class("text", crate::theme::FUNDED_PEN))
+					.class(crate::theme::TEXT_FUNDED_PEN)
 			}))
 	});
 	let face = View()
@@ -756,7 +756,7 @@ fn savings(review: &FineReview) -> Element {
 		.child(
 			Heading(2, En.notices_savings_heading().to_uppercase())
 				.class("text-[0.8125rem] font-bold tracking-wider")
-				.class(tone_class("text", crate::theme::SUN.pen)),
+				.class(crate::theme::TEXT_SUN_PEN),
 		)
 		.children(
 			review
@@ -769,7 +769,7 @@ fn savings(review: &FineReview) -> Element {
 			Text(assumption.clone())
 				.class("pt-1 text-[0.8125rem]")
 				.class(crate::theme::LARGE_LEADING)
-				.class(tone_class("text", INK_2))
+				.class(crate::theme::TEXT_INK_2)
 		}));
 	crate::components::sketch::sticker(crate::theme::SUN, 149, face)
 }

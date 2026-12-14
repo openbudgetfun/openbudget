@@ -7,6 +7,7 @@
 //! chosen, where that budget has it.
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
+use crate::remember_keyed;
 use leptoskit_skribble::ink::tone_class;
 use openbudget_api::Entity;
 use openbudget_api::EntityKind;
@@ -270,7 +271,7 @@ pub(crate) fn page(
 						"Choose a budget, or start a new one."
 					})
 					.class("text-base")
-					.class(tone_class("text", INK_2)),
+					.class(crate::theme::TEXT_INK_2),
 				),
 		)
 		.child(new_budget.class("w-full md:w-auto"));
@@ -401,8 +402,8 @@ fn list(
 					.children(here.then(|| {
 						Text("Open now")
 							.class("rounded-[0.625rem] px-2 text-[0.8125rem] leading-5")
-							.class(tone_class("bg", SELECT))
-							.class(tone_class("text", BALLPOINT))
+							.class(crate::theme::BG_SELECT)
+							.class(crate::theme::TEXT_BALLPOINT)
 					})),
 			)
 			// What the budget is goes under its name: the whole currency name
@@ -418,7 +419,7 @@ fn list(
 					format!("{} · {zone}", budget.base_currency_code)
 				})
 				.class("text-sm")
-				.class(tone_class("text", INK_2)),
+				.class(crate::theme::TEXT_INK_2),
 			);
 		let hue = crate::theme::hue_for(&budget.name);
 		// On a desk the card also says how the month stands: money still to
@@ -440,7 +441,7 @@ fn list(
 						.child(
 							Text(label.to_owned())
 								.class("text-[0.8125rem] font-bold tracking-wider")
-								.class(tone_class("text", INK_2)),
+								.class(crate::theme::TEXT_INK_2),
 						)
 						.child(
 							Text(value)
@@ -520,7 +521,7 @@ fn list(
 					.link(section_route(Some(section), &budget), format!("{label} for {}", budget.name))
 					.role(Role::Link)
 					.class("min-h-9 flex-row items-center gap-1.5 rounded-lg px-2")
-					.class(tone_class("hover:bg", crate::theme::MIST_2))
+					.class(crate::theme::HOVER_BG_MIST_2)
 					.child(icon.draw("size-4", hue.pen))
 					.child(Text(label).class("text-sm font-semibold"))
 			}));
@@ -588,7 +589,7 @@ fn totals(budgets: &[Entity], figures: &Figures) -> Option<Element> {
 						Text(label)
 							.aria_hidden(true)
 							.class("text-sm font-bold")
-							.class(tone_class("text", INK_2)),
+							.class(crate::theme::TEXT_INK_2),
 					)
 					.child(Text(figure).aria_hidden(true).class(FIGURES).class("text-2xl")),
 			))

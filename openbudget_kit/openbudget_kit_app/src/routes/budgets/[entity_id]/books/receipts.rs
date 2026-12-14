@@ -8,8 +8,8 @@
 //! receipt carries no upload date, so the date shown is its entry's.
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
+use crate::remember_keyed;
 use leptoskit_router::Route;
-use leptoskit_skribble::ink::tone_class;
 use openbudget_api::ledger::Journal;
 use openbudget_api::receipt::ReceiptSummary;
 use leptoskit::reactive::ArcRwSignal;
@@ -118,7 +118,7 @@ fn waiting_list(navigation: &Navigation, entity_id: &str, entries: &[Journal]) -
 				.child(
 					Text("Posted, with nothing attached yet")
 						.class("text-sm")
-						.class(tone_class("text", INK_2)),
+						.class(crate::theme::TEXT_INK_2),
 				),
 		)
 		.child(
@@ -144,10 +144,10 @@ fn waiting_list(navigation: &Navigation, entity_id: &str, entries: &[Journal]) -
 							.child(
 								View()
 									.class("flex-row items-center gap-1.5 rounded-md border px-2.5 py-1")
-									.class(tone_class("bg", SUN.wash))
-									.class(tone_class("border", SUN.pen))
+									.class(crate::theme::BG_SUN_WASH)
+									.class(crate::theme::BORDER_SUN_PEN)
 									.child(Icon::Paperclip.draw("size-3.5 shrink-0", SUN.pen).test_id("plan-button-icon"))
-									.child(Text("Attach").class("text-sm font-semibold").class(tone_class("text", INK))),
+									.child(Text("Attach").class("text-sm font-semibold").class(crate::theme::TEXT_INK)),
 							)
 					});
 					// On a phone the date goes under the entry and the amount
@@ -159,7 +159,7 @@ fn waiting_list(navigation: &Navigation, entity_id: &str, entries: &[Journal]) -
 						.child(
 							Text(display_date(&journal.date))
 								.class("w-28 shrink-0 text-sm tabular-nums max-[599px]:hidden")
-								.class(tone_class("text", INK_2)),
+								.class(crate::theme::TEXT_INK_2),
 						)
 						.child(
 							View()
@@ -168,7 +168,7 @@ fn waiting_list(navigation: &Navigation, entity_id: &str, entries: &[Journal]) -
 								.child(
 									Text(display_date(&journal.date))
 										.class("text-[0.8125rem] min-[600px]:hidden")
-										.class(tone_class("text", INK_2)),
+										.class(crate::theme::TEXT_INK_2),
 								),
 						)
 						.child(
@@ -310,7 +310,7 @@ fn add_receipt(navigation: &Navigation, entity_id: &str) -> Element {
 				.child(
 					View()
 						.class("relative size-11 items-center justify-center rounded-[22px]")
-						.class(tone_class("bg", crate::theme::PAPER))
+						.class(crate::theme::BG_PAPER)
 						.child(Icon::Camera.draw("size-7", TEAL.pen)),
 				),
 		)
@@ -352,7 +352,7 @@ fn entry_link(navigation: &Navigation, entity_id: &str, journal: &Journal) -> El
 		.child(
 			Text(title)
 				.class("text-base font-semibold")
-				.class(tone_class("text", BALLPOINT)),
+				.class(crate::theme::TEXT_BALLPOINT),
 		)
 		.on_press(move || navigation.navigate(target.clone()))
 }
@@ -368,7 +368,7 @@ fn table(
 	let header = View()
 		.role(Role::Row)
 		.class("relative min-h-9 flex-row items-center gap-4 rounded-md px-2")
-		.class(tone_class("bg", MIST))
+		.class(crate::theme::BG_MIST)
 		.child(calm::row_rule(Rule::Light))
 		.child(ledger_layout::column("File", "w-48 shrink-0", false))
 		.child(ledger_layout::column("Type", "w-36 shrink-0", false))
@@ -390,7 +390,7 @@ fn table(
 			View()
 				.role(Role::Row)
 				.class("relative min-h-12 flex-row items-center gap-4 px-2")
-				.class(tone_class("hover:bg", MIST))
+				.class(crate::theme::HOVER_BG_MIST)
 				.child(calm::row_rule(Rule::Light))
 				.child(
 					View()
@@ -406,7 +406,7 @@ fn table(
 					View().role(Role::Cell).class("w-36 shrink-0").child(
 						Text(kind(&row.receipt))
 							.class("text-sm")
-							.class(tone_class("text", INK_2)),
+							.class(crate::theme::TEXT_INK_2),
 					),
 				)
 				.child(
@@ -416,7 +416,7 @@ fn table(
 						.child(
 							Text(display_date(&row.journal.date))
 								.class("text-sm tabular-nums")
-								.class(tone_class("text", INK_2)),
+								.class(crate::theme::TEXT_INK_2),
 						),
 				)
 				.child(
@@ -482,7 +482,7 @@ fn list(
 										display_date(&row.journal.date)
 									))
 									.class("text-sm")
-									.class(tone_class("text", INK_2)),
+									.class(crate::theme::TEXT_INK_2),
 								),
 						)
 						.child(download(
@@ -623,7 +623,7 @@ pub fn Page(route: &Receipts, navigation: &Navigation) -> Element {
 							count => format!("{count} receipts"),
 						})
 						.class("text-sm")
-						.class(tone_class("text", INK_2)),
+						.class(crate::theme::TEXT_INK_2),
 					)
 			}))
 			.children((!opening_text.is_empty()).then(|| calm::status(opening_text)));

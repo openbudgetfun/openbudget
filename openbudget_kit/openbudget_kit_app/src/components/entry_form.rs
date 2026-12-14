@@ -13,7 +13,7 @@ use leptoskit::native::FocusRequest;
 use leptoskit::native::Keyboard;
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
-use leptoskit_skribble::ink::tone_class;
+use crate::remember_keyed;
 use openbudget_api::AuthSuccess;
 use openbudget_api::Error;
 use openbudget_api::ServerException;
@@ -38,7 +38,6 @@ use crate::services::tasks;
 use crate::theme::FIGURES;
 use crate::theme::LEADING;
 use crate::theme::OPENBUDGET;
-use crate::theme::OVERSPENT_PEN;
 
 /// When the request never reached OpenBudget.
 pub(crate) const UNREACHABLE: &str =
@@ -140,7 +139,7 @@ fn error_for(problem: &Problem, part: Part) -> Option<String> {
 pub(crate) fn error_text(message: String) -> Element {
 	Alert(message)
 		.class("text-sm")
-		.class(tone_class("text", OVERSPENT_PEN))
+		.class(crate::theme::TEXT_OVERSPENT_PEN)
 }
 
 /// A labelled field with its error beside it. The field says it is invalid
