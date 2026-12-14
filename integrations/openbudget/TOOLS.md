@@ -16,6 +16,7 @@ Every tool carries MCP annotations (`readOnlyHint`, `destructiveHint`,
 
 | Tool | Title | Needs | Class |
 | --- | --- | --- | --- |
+| `compare_purchase` | Compare purchase schedules | Read only | read |
 | `estimate_take_home` | estimate_take_home | Read only | read |
 | `forecast_project` | Compare dated project costs | Read only | read |
 | `forecast_what_if` | Forecast a what-if | Read only | read |
@@ -41,6 +42,7 @@ Every tool carries MCP annotations (`readOnlyHint`, `destructiveHint`,
 | `list_payees` | List payees | Read only | read |
 | `list_preferences` | list_preferences | Read only | read |
 | `list_proposals` | List suggested changes | Read only | read |
+| `list_purchase_decisions` | List private purchase decisions | Read only | read |
 | `list_recurring` | List scheduled transactions | Read only | read |
 | `list_tax_categories` | List tax categories | Read only | read |
 | `plan_car_purchase` | plan_car_purchase | Read only | read |
@@ -60,6 +62,7 @@ Every tool carries MCP annotations (`readOnlyHint`, `destructiveHint`,
 | `propose_set_spending_cut_target` | Propose a monthly spending-cut target | Suggest changes | write |
 | `propose_transaction_tax_category` | Suggest a tax category | Suggest changes | write |
 | `save_project` | Save private project | Suggest changes | write |
+| `save_purchase_decision` | Save a private purchase decision | Suggest changes | write |
 | `apply_proposal` | Apply a suggested change | Full control | write |
 | `assign_money` | Assign money to envelopes | Full control | write |
 | `close_account` | Close an account | Full control | write |

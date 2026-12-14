@@ -70,6 +70,8 @@ use crate::api::agent::proposal_json;
 use crate::api::agent::save_agent_view;
 use crate::api::project::ProjectRunError;
 use crate::api::project::run_project;
+
+mod purchases;
 use crate::api::spending_cuts::compute_review_for_entity;
 use crate::api::spending_cuts::set_target_for_entity;
 use crate::api::state::BackendState;
@@ -444,6 +446,7 @@ fn build_project_report_view(plan: &Value, report: &Value) -> Result<(String, St
 	data.insert("options".to_owned(), json!(paths));
 	data.insert("names".to_owned(), Value::Array(names));
 	data.insert("buffer".to_owned(), json!(major(&plan["bufferMinor"])));
+	data.insert("review".to_owned(), json!(report["openingReview"].as_str().unwrap_or("")));
 	data.insert(
 		"warning".to_owned(),
 		json!(report.get("warning").and_then(Value::as_str).unwrap_or("")),
@@ -518,7 +521,7 @@ fn build_project_report_view(plan: &Value, report: &Value) -> Result<(String, St
 		);
 	}
 	doc.push_str(
-		"{warning}\n\nGuidance only. Costs clear before same-day income. Switching here leaves the project and budget unchanged.\n",
+		"{review}\n\n{warning}\n\nGuidance only. Costs clear before same-day income. Switching here leaves the project and budget unchanged.\n",
 	);
 
 	Ok((title, doc, Value::Object(data)))
@@ -1549,6 +1552,9 @@ async fn run_native_tool_inner(
 			}))
 		}
 
+		"list_purchase_decisions" | "compare_purchase" | "save_purchase_decision" => {
+			Box::pin(purchases::run(state, user_id, level, name, args)).await
+		}
 		"project_baseline" | "forecast_project" | "save_project" => {
 			Box::pin(run_project_tool(state, user_id, level, name, args)).await
 		}

@@ -238,7 +238,7 @@ fn guide() -> Guide {
 			"{}\n- To show charts, figures or a what-if, read `get_view_guide` once, then call \
 			 `show_view`, `review_spending_cuts`, or `forecast_what_if` for money coming in, going out or invested. \
 			 For dated cash or a staged purchase, use `project_baseline` and `forecast_project`. \
-			 Reopen by projectId. Only call `save_project` on request. \
+			 Reopen by projectId. Only call `save_project` on request. For exact sourced offers, use `list_purchase_decisions` and `compare_purchase`. Keep unknown charges missing and terms unverified. Only call `save_purchase_decision` on request. Select schedules and confirm payments in the app. \
 			 `imagine_future` draws its own view. Always give the person the view's link.\n\
 			 - OpenBudget never connects to email or reads inboxes; when reviewing spending cuts \
 			 (`review_spending_cuts` or prompt `cut_spending`), cross-check returned `emailSearchTerms` \

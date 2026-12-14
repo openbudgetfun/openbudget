@@ -59,7 +59,7 @@ def inventory(db, socket_dir, name):
     if len(set(legacy)) != 64 or len(legacy) != 64 or set(groups["history_fixture"]) != set(SPEC):
         raise ValueError("legacy history inventory mismatch")
     native_names = set(legacy) - {"agent_oauth_client", "agent_oauth_grant", "agent_oauth_request"}
-    native_names.update({"object_blob", "spending_cut_target"})
+    native_names.update({"object_blob", "spending_cut_target", "purchase_decision", "purchase_reference"})
     snapshot = Path(socket_dir) / f"{name}.json"
     schema = json.loads(snapshot.read_text())
     expected = {(t["name"].get("namespace", "public"), t["name"]["name"]) for t in schema["tables"]}
@@ -226,6 +226,23 @@ def run(socket_dir, probe):
                 reverse(db)
             native(socket_dir, name, "verify")
             inventory(db, socket_dir, name)
+            # The purchase tables have no source mapping. Never accept pre-existing
+            # decisions or references just because the target schema is recognized.
+            for table, fields, values in (
+                ("purchase_decision", "title,plan_json,revision,created_at,updated_at",
+                 "'fixture','{}',1,now(),now()"),
+                ("purchase_reference", "reference,details_json", "'fixture','{}'"),
+            ):
+                with db.transaction(force_rollback=True):
+                    db.execute(f"INSERT INTO {table} (id,user_id,entity_id,{fields}) "
+                               f"SELECT gen_random_uuid(),owner_id,id,{values} FROM entity ORDER BY id LIMIT 1")
+                    try:
+                        inventory(db, socket_dir, name)
+                    except ValueError as error:
+                        if str(error) != "unreconciled native rows in " + table:
+                            raise
+                    else:
+                        raise AssertionError("accepted existing rows in " + table)
             try:
                 with db.transaction(force_rollback=True):
                     db.execute("""INSERT INTO wallet_network_state

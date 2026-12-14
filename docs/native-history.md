@@ -21,7 +21,7 @@ The runner reports 36 synthetic rows across 14 native tables and two fresh ident
 
 ## What the default fixture checks
 
-The source names and 180 selected columns come from 707c4b5, migration 20261213102931669-project-drafts. The native reference is 2563726 from #478. The [inventory](../openbudget_kit/recovery/inventory.json) partitions 64 former application tables. The typed schema has 63 application tables. Three former agent OAuth tables lack a same-name destination. Native object_blob and spending_cut_target are new. The test compares the Kit schema generated during initialization with the database catalog, including Kit pack tables. It rejects unexpected fixture tables, extra fields, target column drift and unreconciled application rows. Matching table names alone provide no evidence of compatibility.
+The source names and 180 selected columns come from 707c4b5, migration 20261213102931669-project-drafts. The native reference is b93b22a after #477 and #478. The [inventory](../openbudget_kit/recovery/inventory.json) partitions 64 former application tables. The typed schema has 65 application tables. Three former agent OAuth tables lack a same-name destination. The native-only tables are `object_blob`, `spending_cut_target`, `purchase_decision` and `purchase_reference`. The test requires each to be empty and injects a row into each purchase table in turn to verify rejection and rollback. Purchase data needs separate reconciliation. Neither table adds source coverage. The test compares the Kit schema generated during initialization with the database catalog, including Kit pack tables. It rejects unexpected fixture tables, extra fields, target column drift and unreconciled application rows. Matching table names alone provide no evidence of compatibility.
 
 | Source rows | Conversion and inverse checks |
 | --- | --- |
@@ -39,7 +39,7 @@ The test injects conflicting owners, invalid FX and holdings, integer overflow, 
 
 ## Additional release checks
 
-Run both commands separately from the same shell. Each repeats the fixture, then checks one additional contract on the disposable restore. Both exit unsuccessfully on 2563726. Resolve these failures and require the checks before considering a transition.
+Run both commands separately from the same shell. Each repeats the fixture, then checks one additional contract on the disposable restore. Both exit unsuccessfully on b93b22a. Resolve these failures and require the checks before considering a transition.
 
 ```sh
 "$venv/bin/python" recovery/rehearse.py --probe restart

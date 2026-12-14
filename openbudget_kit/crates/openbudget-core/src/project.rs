@@ -4,6 +4,8 @@
 //! Limits keep expanded reports bounded and all totals exactly representable
 //! in JavaScript / WASM clients. Interest uses an `i128` intermediate.
 
+pub mod purchase;
+
 use std::collections::BTreeMap;
 use std::fmt;
 
@@ -187,6 +189,10 @@ fn run_path<'a>(
 /// Validates `plan` against `currency` and computes the baseline, staged,
 /// optional cash-now, and optional deferred-payoff cashflow paths.
 pub fn calculate(plan: &Value, currency: &str) -> Result<Value, ProjectError> {
+	calculate_inner(plan, currency, false)
+}
+
+fn calculate_inner(plan: &Value, currency: &str, standalone: bool) -> Result<Value, ProjectError> {
 	let plan_obj = parse_object(
 		Some(plan),
 		&[
@@ -213,7 +219,7 @@ pub fn calculate(plan: &Value, currency: &str) -> Result<Value, ProjectError> {
 	let raw_flows = plan_obj
 		.get("flows")
 		.and_then(Value::as_array)
-		.filter(|arr| !arr.is_empty() && arr.len() <= MAX_FLOWS)
+		.filter(|arr| (standalone || !arr.is_empty()) && arr.len() <= MAX_FLOWS)
 		.ok_or_else(|| err("Add 1–60 dated items."))?;
 
 	let mut flows = Vec::new();
