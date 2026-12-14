@@ -4,8 +4,8 @@
 # monochange.toml — release planning for the OpenBudget workspace
 # =============================================================================
 #
-# OpenBudget ships as one product: the app, the server it talks to, and the
-# shared packages release together under one version (`group.openbudget`).
+# The Rust workspace root carries the product version. Member crates and
+# private tooling and site packages keep their own versions.
 #
 # Every changeset belongs to exactly one audience stream:
 #
@@ -14,54 +14,39 @@
 #   release body.
 # - `user` (people using OpenBudget): outcomes someone notices in the app,
 #   written in product language. Rendered into `WHATS_NEW.md` and the JSON
-#   notes the app bundles for its "What's new" sheet.
+#   notes under docs/release-notes/.
 #
 # When one change matters to both audiences, write two changesets: one with a
 # developer type and one with a `user_*` type. See CONTRIBUTING in CLAUDE.md.
 
 [defaults]
-package_type = "dart"
+package_type = "cargo"
 parent_bump = "patch"
-# Every workspace package is `publish_to: none`; they are still versioned.
+# Version the private workspace root without publishing it to a registry.
 include_private = true
 warn_on_group_mismatch = true
 changelog = false
 
 # =============================================================================
-# [package.*] — every workspace package
+# [package.*] — release targets
 # =============================================================================
 
 [package.openbudget_kit]
 path = "openbudget_kit"
 type = "cargo"
 
-[package.openbudget_lints]
-path = "openbudget_lints"
-
-[package.openbudget_scripts]
-path = "openbudget_scripts"
-
-[package.openbudget_site]
-path = "openbudget_site"
-
 # =============================================================================
 # [group.*] — the product release identity
 # =============================================================================
 
 [group.openbudget]
-packages = [
-  "openbudget_kit",
-  "openbudget_lints",
-  "openbudget_scripts",
-  "openbudget_site",
-]
+packages = ["openbudget_kit"]
 tag = true
 release = true
 version_format = "primary"
 changelog = { path = "CHANGELOG.md", format = "keep_a_changelog" }
 bump_propagation = "inherit"
-# An app has no public Dart API contract, so semantic API findings are
-# advisory; the changeset type decides the bump (and `native` means major).
+# Changeset types determine the product bump, including pre-1.0 semantics.
 classification_enforced = false
 
 # =============================================================================
@@ -83,11 +68,10 @@ user_fix = { heading = "Fixed", description = "Problems that are solved", priori
 ci = { heading = "Continuous integration", description = "CI and automation", priority = 45 }
 chore = { heading = "Maintenance", description = "Tooling, dependencies, and housekeeping", priority = 45 }
 
-# Developer types (default stream). Major bumps of the app mean a full app
-# store release; minor and patch bumps ship as Shorebird code pushes.
+# Developer types (default stream).
 [changelog.types]
 breaking = { section = "breaking", bump = "major", description = "Incompatible API, protocol, or data change" }
-native = { section = "native", bump = "major", description = "Native dependency or platform change that cannot ship as a Shorebird patch" }
+native = { section = "native", bump = "major", description = "Native dependency or platform change requiring a full app release" }
 feat = { section = "feat", bump = "minor", description = "New capability for developers: endpoints, models, packages" }
 fix = { section = "fix", bump = "patch", description = "Bug fix with no user-visible outcome worth announcing" }
 perf = { section = "perf", bump = "patch", description = "Performance improvement" }
@@ -117,24 +101,24 @@ The changes you will notice in the app, newest first. Developer notes live in
 [CHANGELOG.md](CHANGELOG.md).
 """
 
-# One JSON file per release, bundled into the app for its "What's new" sheet.
+# Keep a machine-readable copy of the user notes for each release.
 [changelog.outputs.user_app]
 stream = "user"
 targets = ["openbudget"]
 format = "json"
 mode = "release"
-path = "archived_flutter/openbudget_app/assets/release_notes/{{ version }}.json"
+path = "docs/release-notes/{{ version }}.json"
 
 # =============================================================================
 # [ecosystems.*]
 # =============================================================================
 
-[ecosystems.dart]
+[ecosystems.cargo]
 enabled = true
 publish.enabled = false
-versioned_files = [
-  { path = "**/pubspec.yaml", type = "dart", fields = ["dependencies", "dev_dependencies"] },
-]
+
+[ecosystems.dart]
+enabled = false
 
 # =============================================================================
 # [source] — GitHub release automation
@@ -158,6 +142,8 @@ title = "chore(release): prepare release"
 commit_subject = "🔖 chore(release): prepare release"
 labels = ["release", "automated"]
 auto_merge = false
+# Keep the full history in the generated files, beyond GitHub’s PR body limit.
+body_style = "summary"
 
 # =============================================================================
 # [changesets.affected] — every PR that touches a package needs release intent
@@ -174,7 +160,7 @@ ignored_paths = [
   "WHATS_NEW.md",
   "**/test/**",
   "**/integration_test/**",
-  "archived_flutter/openbudget_app/assets/release_notes/**",
+  "docs/release-notes/**",
 ]
 
 [changesets.classification]
@@ -224,7 +210,7 @@ steps = [
 help_text = "Prepare, commit, and open or refresh the automated release pull request"
 steps = [
   { name = "prepare release", type = "PrepareRelease", allow_empty_changesets = true, inputs = { format = "json" } },
-  { name = "format release files", type = "Command", when = "{{ number_of_changesets > 0 }}", command = "dprint fmt CHANGELOG.md WHATS_NEW.md 'archived_flutter/openbudget_app/assets/release_notes/*.json' --allow-no-files" },
+  { name = "format release files", type = "Command", when = "{{ number_of_changesets > 0 }}", command = "dprint fmt CHANGELOG.md WHATS_NEW.md 'docs/release-notes/*.json' --allow-no-files" },
   { name = "commit release", type = "CommitRelease", when = "{{ number_of_changesets > 0 }}", inputs = { no_verify = true, stage_all = true } },
   { name = "open release request", type = "OpenReleaseRequest", when = "{{ number_of_changesets > 0 }}", inputs = { no_verify = true, stage_all = true } },
 ]
