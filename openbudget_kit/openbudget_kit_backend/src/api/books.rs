@@ -70,6 +70,7 @@ use openbudget_db::ReceiptAttachment;
 use openbudget_db::Transaction;
 use openbudget_db::insert_many_fast;
 use serde::Deserialize;
+use serde::Serialize;
 use serde_json::Value;
 use serde_json::json;
 use uuid::Uuid;
@@ -106,56 +107,118 @@ fn s_opt<'a>(v: &'a Value, k: &str) -> Option<&'a str> {
 	v.get(k).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty())
 }
 
-fn ledger_account_json(a: &LedgerAccount) -> Value {
-	json!({
-		"id": a.id.to_string(),
-		"entityId": a.entity_id.to_string(),
-		"code": a.code,
-		"name": a.name,
-		"kind": a.kind,
-		"systemRole": a.system_role,
-		"currencyCode": a.currency_code,
-		"taxCategoryCode": a.tax_category_code,
-		"archivedAt": a.archived_at.map(|t| t.to_rfc3339()),
-		"createdAt": a.created_at.to_rfc3339(),
-	})
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct LedgerAccountWire {
+	id: String,
+	entity_id: String,
+	code: String,
+	name: String,
+	kind: String,
+	system_role: Option<String>,
+	currency_code: Option<String>,
+	tax_category_code: Option<String>,
+	archived_at: Option<String>,
+	created_at: String,
 }
 
-fn journal_json(j: &Journal) -> Value {
-	json!({
-		"id": j.id.to_string(),
-		"entityId": j.entity_id.to_string(),
-		"date": j.date.to_rfc3339(),
-		"reference": j.reference,
-		"narration": j.narration,
-		"status": j.status,
-		"source": j.source,
-		"sourceTransactionId": j.source_transaction_id.map(|id| id.to_string()),
-		"sourceRevision": j.source_revision,
-		"postedAt": j.posted_at.map(|t| t.to_rfc3339()),
-		"postedBy": j.posted_by.map(|id| id.to_string()),
-		"reversalOfJournalId": j.reversal_of_journal_id.map(|id| id.to_string()),
-		"createdAt": j.created_at.to_rfc3339(),
-	})
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct JournalWire {
+	id: String,
+	entity_id: String,
+	date: String,
+	reference: String,
+	narration: Option<String>,
+	status: String,
+	source: String,
+	source_transaction_id: Option<String>,
+	source_revision: Option<i64>,
+	posted_at: Option<String>,
+	posted_by: Option<String>,
+	reversal_of_journal_id: Option<String>,
+	created_at: String,
 }
 
-fn journal_line_json(l: &JournalLine) -> Value {
-	json!({
-		"id": l.id.to_string(),
-		"journalId": l.journal_id.to_string(),
-		"ledgerAccountId": l.ledger_account_id.to_string(),
-		"description": l.description,
-		"lineNumber": l.line_number,
-		"debitMinor": l.debit_minor,
-		"creditMinor": l.credit_minor,
-		"currencyCode": l.currency_code,
-		"baseDebitMinor": l.base_debit_minor,
-		"baseCreditMinor": l.base_credit_minor,
-		"fxRate": l.fx_rate,
-		"fxRateDate": l.fx_rate_date.to_rfc3339(),
-		"fxRateSource": l.fx_rate_source,
-		"taxCode": l.tax_code,
-	})
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct JournalLineWire {
+	id: String,
+	journal_id: String,
+	ledger_account_id: String,
+	description: Option<String>,
+	line_number: i32,
+	debit_minor: i64,
+	credit_minor: i64,
+	currency_code: String,
+	base_debit_minor: i64,
+	base_credit_minor: i64,
+	fx_rate: String,
+	fx_rate_date: String,
+	fx_rate_source: String,
+	tax_code: Option<String>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct TrialBalanceWire {
+	currency_code: String,
+	rows: Vec<openbudget_core::ledger::TrialBalanceRow>,
+	total_debit_minor: i64,
+	total_credit_minor: i64,
+	is_balanced: bool,
+}
+
+fn ledger_account_json(a: &LedgerAccount) -> LedgerAccountWire {
+	LedgerAccountWire {
+		id: a.id.to_string(),
+		entity_id: a.entity_id.to_string(),
+		code: a.code.clone(),
+		name: a.name.clone(),
+		kind: a.kind.clone(),
+		system_role: a.system_role.clone(),
+		currency_code: a.currency_code.clone(),
+		tax_category_code: a.tax_category_code.clone(),
+		archived_at: a.archived_at.map(|t| t.to_rfc3339()),
+		created_at: a.created_at.to_rfc3339(),
+	}
+}
+
+fn journal_json(j: &Journal) -> JournalWire {
+	JournalWire {
+		id: j.id.to_string(),
+		entity_id: j.entity_id.to_string(),
+		date: j.date.to_rfc3339(),
+		reference: j.reference.clone(),
+		narration: j.narration.clone(),
+		status: j.status.clone(),
+		source: j.source.clone(),
+		source_transaction_id: j.source_transaction_id.map(|id| id.to_string()),
+		source_revision: j.source_revision,
+		posted_at: j.posted_at.map(|t| t.to_rfc3339()),
+		posted_by: j.posted_by.map(|id| id.to_string()),
+		reversal_of_journal_id: j.reversal_of_journal_id.map(|id| id.to_string()),
+		created_at: j.created_at.to_rfc3339(),
+	}
+}
+
+fn journal_line_json(l: &JournalLine) -> JournalLineWire {
+	JournalLineWire {
+		id: l.id.to_string(),
+		journal_id: l.journal_id.to_string(),
+		ledger_account_id: l.ledger_account_id.to_string(),
+		description: l.description.clone(),
+		line_number: l.line_number,
+		debit_minor: l.debit_minor,
+		credit_minor: l.credit_minor,
+		currency_code: l.currency_code.clone(),
+		base_debit_minor: l.base_debit_minor,
+		base_credit_minor: l.base_credit_minor,
+		fx_rate: l.fx_rate.clone(),
+		fx_rate_date: l.fx_rate_date.to_rfc3339(),
+		fx_rate_source: l.fx_rate_source.clone(),
+		tax_code: l.tax_code.clone(),
+	}
 }
 
 async fn ensure_starter_coa(
@@ -213,7 +276,7 @@ pub async fn handle_ledger(
 				ensure_starter_coa(state, eid, &entity.country_code, &entity.base_currency_code)
 					.await?;
 			accounts.sort_by(|a, b| a.code.cmp(&b.code));
-			let out: Vec<Value> = accounts.iter().map(ledger_account_json).collect();
+			let out: Vec<LedgerAccountWire> = accounts.iter().map(ledger_account_json).collect();
 			Ok(encode_response(fmt, &out))
 		}
 		"listJournals" => {
@@ -228,7 +291,7 @@ pub async fn handle_ledger(
 				rows.retain(|j| j.status == st);
 			}
 			rows.sort_by(|a, b| b.date.cmp(&a.date).then_with(|| b.created_at.cmp(&a.created_at)));
-			let out: Vec<Value> = rows.iter().map(journal_json).collect();
+			let out: Vec<JournalWire> = rows.iter().map(journal_json).collect();
 			Ok(encode_response(fmt, &out))
 		}
 		"listJournalLines" => {
@@ -247,7 +310,7 @@ pub async fn handle_ledger(
 				.all(&state.db)
 				.await?;
 			lines.sort_by_key(|l| l.line_number);
-			let out: Vec<Value> = lines.iter().map(journal_line_json).collect();
+			let out: Vec<JournalLineWire> = lines.iter().map(journal_line_json).collect();
 			Ok(encode_response(fmt, &out))
 		}
 		"saveDraftJournal" | "postJournal" | "postReviewedJournal" => {
@@ -513,13 +576,13 @@ pub async fn handle_ledger(
 			let tb = compute_trial_balance(&entries);
 			Ok(encode_response(
 				fmt,
-				&json!({
-					"currencyCode": entity.base_currency_code,
-					"rows": tb.rows,
-					"totalDebitMinor": tb.total_debit_minor,
-					"totalCreditMinor": tb.total_credit_minor,
-					"isBalanced": tb.is_balanced,
-				}),
+				&TrialBalanceWire {
+					currency_code: entity.base_currency_code,
+					rows: tb.rows,
+					total_debit_minor: tb.total_debit_minor,
+					total_credit_minor: tb.total_credit_minor,
+					is_balanced: tb.is_balanced,
+				},
 			))
 		}
 		"bankJournal" => {

@@ -136,6 +136,10 @@ struct MeasuredMetrics {
 	budget_fold_24mo_us: Option<f64>,
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	knowledge_search_us: Option<f64>,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	codec_budget_month_lkw_us: Option<f64>,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	codec_tx_500_lkw_us: Option<f64>,
 
 	// Optional binary / bundle bytes (lower is better)
 	#[serde(skip_serializing_if = "Option::is_none")]
@@ -407,6 +411,31 @@ async fn run_benchmarks(
 	let transactions_500_lkw_roundtrip_us = measure_median_us(10, 60, || {
 		let bytes = leptoskit_wire::to_bytes_with(&txs_500, lkw_opts).unwrap();
 		let dec: Vec<RegisterTxWire> = leptoskit_wire::from_bytes(&bytes).unwrap();
+		std::hint::black_box(dec);
+	});
+
+	// 2b. Production api/codec.rs LKW encode + decode roundtrip (guards zero-DOM wire path)
+	let mut lkw_headers = axum::http::HeaderMap::new();
+	lkw_headers.insert(
+		header::CONTENT_TYPE,
+		axum::http::HeaderValue::from_static(openbudget_kit_backend::api::codec::LKW_CONTENT_TYPE),
+	);
+	let codec_budget_month_lkw_us = measure_median_us(20, 200, || {
+		let bytes = openbudget_kit_backend::api::codec::encode_lkw_bytes(&budget_month).unwrap();
+		let dec: BudgetMonthWire = openbudget_kit_backend::api::codec::decode_body(
+			&lkw_headers,
+			&axum::body::Bytes::from(bytes),
+		)
+		.unwrap();
+		std::hint::black_box(dec);
+	});
+	let codec_tx_500_lkw_us = measure_median_us(10, 60, || {
+		let bytes = openbudget_kit_backend::api::codec::encode_lkw_bytes(&txs_500).unwrap();
+		let dec: Vec<RegisterTxWire> = openbudget_kit_backend::api::codec::decode_body(
+			&lkw_headers,
+			&axum::body::Bytes::from(bytes),
+		)
+		.unwrap();
 		std::hint::black_box(dec);
 	});
 
@@ -814,6 +843,8 @@ async fn run_benchmarks(
 		mcp_spending_cuts_e2e_us,
 		budget_fold_24mo_us: Some(budget_fold_24mo_us),
 		knowledge_search_us: Some(knowledge_search_us),
+		codec_budget_month_lkw_us: Some(codec_budget_month_lkw_us),
+		codec_tx_500_lkw_us: Some(codec_tx_500_lkw_us),
 		wasm_raw_bytes,
 		wasm_gzip_bytes,
 		server_bin_bytes,
@@ -1143,6 +1174,18 @@ async fn main() -> ExitCode {
 			fmt_us(us)
 		));
 	}
+	if let Some(us) = m.codec_budget_month_lkw_us {
+		md.push_str(&format!(
+			"| API codec BudgetMonth LKW roundtrip | {} | Direct `api/codec.rs` zero-DOM encode + decode |\n",
+			fmt_us(us)
+		));
+	}
+	if let Some(us) = m.codec_tx_500_lkw_us {
+		md.push_str(&format!(
+			"| API codec 500-Tx LKW roundtrip | {} | Direct `api/codec.rs` zero-DOM encode + decode |\n",
+			fmt_us(us)
+		));
+	}
 	md.push_str(&format!(
 		"| End-to-end API `POST /budget/getMonth` (LKW v1) | {} | In-process Axum + SQLite, zero proxy hop |\n",
 		fmt_us(m.api_budget_month_e2e_us)
@@ -1254,6 +1297,16 @@ async fn main() -> ExitCode {
 		}
 		if let (Some(b_val), Some(c_val)) = (base.metrics.knowledge_search_us, m.knowledge_search_us) {
 			latency_checks.push(("MCP knowledge search (62 cards)", b_val, c_val, false));
+		}
+		if let (Some(b_val), Some(c_val)) =
+			(base.metrics.codec_budget_month_lkw_us, m.codec_budget_month_lkw_us)
+		{
+			latency_checks.push(("API codec BudgetMonth LKW", b_val, c_val, false));
+		}
+		if let (Some(b_val), Some(c_val)) =
+			(base.metrics.codec_tx_500_lkw_us, m.codec_tx_500_lkw_us)
+		{
+			latency_checks.push(("API codec 500-Tx LKW", b_val, c_val, false));
 		}
 		for (name, b_val, c_val, is_e2e) in latency_checks {
 			let (warn_r, max_r) = if is_e2e {

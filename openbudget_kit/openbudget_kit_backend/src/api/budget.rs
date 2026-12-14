@@ -51,6 +51,7 @@ use openbudget_db::Transaction;
 use openbudget_db::TransactionLine;
 use openbudget_db::TransactionRule;
 use openbudget_db::UserSettings;
+use serde::Serialize;
 use serde_json::Value;
 use serde_json::json;
 use uuid::Uuid;
@@ -73,161 +74,379 @@ pub fn parse_timestamp(raw: &str) -> Result<DateTime<Utc>, ApiError> {
 	Err(ApiError::validation(format!("invalid date `{raw}`")))
 }
 
-pub fn entity_json(e: &Entity) -> Value {
-	json!({
-		"id": e.id.to_string(),
-		"ownerId": e.owner_id.to_string(),
-		"name": e.name,
-		"kind": e.kind,
-		"countryCode": e.country_code,
-		"baseCurrencyCode": e.base_currency_code,
-		"timeZone": e.time_zone,
-		"accountingMode": e.accounting_mode,
-		"fiscalYearEndMonth": e.fiscal_year_end_month,
-		"fiscalYearEndDay": e.fiscal_year_end_day,
-		"includeInNetWorth": e.include_in_net_worth,
-		"linkedPersonalEntityId": e.linked_personal_entity_id.map(|id| id.to_string()),
-		"sortOrder": e.sort_order,
-		"archivedAt": e.archived_at.map(|t| t.to_rfc3339()),
-		"createdAt": e.created_at.to_rfc3339(),
-		"updatedAt": e.updated_at.to_rfc3339(),
-	})
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EntityWire {
+	pub id: String,
+	pub owner_id: String,
+	pub name: String,
+	pub kind: String,
+	pub country_code: String,
+	pub base_currency_code: String,
+	pub time_zone: String,
+	pub accounting_mode: String,
+	pub fiscal_year_end_month: i32,
+	pub fiscal_year_end_day: i32,
+	pub include_in_net_worth: bool,
+	pub linked_personal_entity_id: Option<String>,
+	pub sort_order: i32,
+	pub archived_at: Option<String>,
+	pub created_at: String,
+	pub updated_at: String,
 }
 
-pub fn account_json(a: &Account) -> Value {
-	json!({
-		"id": a.id.to_string(),
-		"entityId": a.entity_id.to_string(),
-		"name": a.name,
-		"kind": a.kind,
-		"currencyCode": a.currency_code,
-		"balanceSource": a.balance_source,
-		"balanceMinor": a.balance_minor,
-		"onBudget": a.on_budget,
-		"closedAt": a.closed_at.map(|t| t.to_rfc3339()),
-		"ledgerAccountId": a.ledger_account_id.map(|u| u.to_string()),
-		"note": a.note,
-		"sortOrder": a.sort_order,
-		"createdAt": a.created_at.to_rfc3339(),
-		"updatedAt": a.updated_at.to_rfc3339(),
-	})
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct EntitySummaryWire {
+	entity: EntityWire,
+	month: i32,
+	role: String,
 }
 
-pub fn category_json(c: &Category) -> Value {
-	json!({
-		"id": c.id.to_string(),
-		"entityId": c.entity_id.to_string(),
-		"name": c.name,
-		"sortOrder": c.sort_order,
-		"isHidden": c.is_hidden,
-		"createdAt": c.created_at.to_rfc3339(),
-		"updatedAt": c.updated_at.to_rfc3339(),
-	})
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AccountWire {
+	pub id: String,
+	pub entity_id: String,
+	pub name: String,
+	pub kind: String,
+	pub currency_code: String,
+	pub balance_source: String,
+	pub balance_minor: i64,
+	pub on_budget: bool,
+	pub closed_at: Option<String>,
+	pub ledger_account_id: Option<String>,
+	pub note: Option<String>,
+	pub sort_order: i32,
+	pub created_at: String,
+	pub updated_at: String,
 }
 
-pub fn envelope_json(e: &Envelope) -> Value {
-	json!({
-		"id": e.id.to_string(),
-		"entityId": e.entity_id.to_string(),
-		"categoryId": e.category_id.to_string(),
-		"name": e.name,
-		"sortOrder": e.sort_order,
-		"isHidden": e.is_hidden,
-		"note": e.note,
-		"taxCategoryCode": e.tax_category_code,
-		"defaultLedgerAccountId": e.default_ledger_account_id.map(|u| u.to_string()),
-		"createdAt": e.created_at.to_rfc3339(),
-		"updatedAt": e.updated_at.to_rfc3339(),
-	})
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CategoryWire {
+	pub id: String,
+	pub entity_id: String,
+	pub name: String,
+	pub sort_order: i32,
+	pub is_hidden: bool,
+	pub created_at: String,
+	pub updated_at: String,
 }
 
-pub fn goal_json(g: &EnvelopeGoal) -> Value {
-	json!({
-		"id": g.id.to_string(),
-		"entityId": g.entity_id.to_string(),
-		"envelopeId": g.envelope_id.to_string(),
-		"kind": g.kind,
-		"amountMinor": g.amount_minor,
-		"targetDate": g.target_date.map(|t| t.to_rfc3339()),
-		"createdAt": g.created_at.to_rfc3339(),
-		"updatedAt": g.updated_at.to_rfc3339(),
-	})
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EnvelopeWire {
+	pub id: String,
+	pub entity_id: String,
+	pub category_id: String,
+	pub name: String,
+	pub sort_order: i32,
+	pub is_hidden: bool,
+	pub note: Option<String>,
+	pub tax_category_code: Option<String>,
+	pub default_ledger_account_id: Option<String>,
+	pub created_at: String,
+	pub updated_at: String,
 }
 
-pub fn payee_json(p: &Payee) -> Value {
-	json!({
-		"id": p.id.to_string(),
-		"entityId": p.entity_id.to_string(),
-		"name": p.name,
-		"createdAt": p.created_at.to_rfc3339(),
-	})
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GoalWire {
+	pub id: String,
+	pub entity_id: String,
+	pub envelope_id: String,
+	pub kind: String,
+	pub amount_minor: i64,
+	pub target_date: Option<String>,
+	pub created_at: String,
+	pub updated_at: String,
 }
 
-pub fn recurring_json(r: &RecurringTransaction) -> Value {
-	json!({
-		"id": r.id.to_string(),
-		"entityId": r.entity_id.to_string(),
-		"accountId": r.account_id.to_string(),
-		"payeeId": r.payee_id.map(|id| id.to_string()),
-		"envelopeId": r.envelope_id.map(|id| id.to_string()),
-		"description": r.description,
-		"memo": r.memo,
-		"amountMinor": r.amount_minor,
-		"frequency": r.frequency,
-		"nextDate": r.next_date.to_rfc3339(),
-		"endDate": r.end_date.map(|t| t.to_rfc3339()),
-		"isActive": r.is_active,
-		"createdAt": r.created_at.to_rfc3339(),
-		"updatedAt": r.updated_at.to_rfc3339(),
-	})
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PayeeWire {
+	pub id: String,
+	pub entity_id: String,
+	pub name: String,
+	pub created_at: String,
 }
 
-pub fn transaction_json(t: &Transaction) -> Value {
-	json!({
-		"id": t.id.to_string(),
-		"entityId": t.entity_id.to_string(),
-		"accountId": t.account_id.to_string(),
-		"date": t.date.to_rfc3339(),
-		"amountMinor": t.amount_minor,
-		"baseAmountMinor": t.base_amount_minor,
-		"fxRate": t.fx_rate,
-		"fxRateDate": t.fx_rate_date.to_rfc3339(),
-		"fxRateSource": t.fx_rate_source,
-		"kind": t.kind,
-		"status": t.status,
-		"flag": t.flag,
-		"payeeId": t.payee_id.map(|id| id.to_string()),
-		"description": t.description,
-		"memo": t.memo,
-		"revision": t.revision,
-		"createdAt": t.created_at.to_rfc3339(),
-		"updatedAt": t.updated_at.to_rfc3339(),
-	})
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RecurringWire {
+	pub id: String,
+	pub entity_id: String,
+	pub account_id: String,
+	pub payee_id: Option<String>,
+	pub envelope_id: Option<String>,
+	pub description: String,
+	pub memo: Option<String>,
+	pub amount_minor: i64,
+	pub frequency: String,
+	pub next_date: String,
+	pub end_date: Option<String>,
+	pub is_active: bool,
+	pub created_at: String,
+	pub updated_at: String,
 }
 
-pub fn transaction_line_json(l: &TransactionLine) -> Value {
-	json!({
-		"id": l.id.to_string(),
-		"transactionId": l.transaction_id.to_string(),
-		"amountMinor": l.amount_minor,
-		"baseAmountMinor": l.base_amount_minor,
-		"envelopeId": l.envelope_id.map(|id| id.to_string()),
-		"ledgerAccountId": l.ledger_account_id.map(|id| id.to_string()),
-		"taxCategoryCode": l.tax_category_code,
-		"businessUsePercent": l.business_use_percent,
-		"salesTaxMinor": l.sales_tax_minor,
-		"memo": l.memo,
-		"sortOrder": l.sort_order,
-	})
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TransactionWire {
+	pub id: String,
+	pub entity_id: String,
+	pub account_id: String,
+	pub date: String,
+	pub amount_minor: i64,
+	pub base_amount_minor: i64,
+	pub fx_rate: String,
+	pub fx_rate_date: String,
+	pub fx_rate_source: String,
+	pub kind: String,
+	pub status: String,
+	pub flag: Option<String>,
+	pub payee_id: Option<String>,
+	pub description: String,
+	pub memo: Option<String>,
+	pub revision: i64,
+	pub created_at: String,
+	pub updated_at: String,
 }
 
-/// Computes `BudgetMonth` JSON for `(entity, month)` using concurrent queries
-/// (`tokio::try_join!`) and the pure Rust single-pass envelope fold.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TransactionLineWire {
+	pub id: String,
+	pub transaction_id: String,
+	pub amount_minor: i64,
+	pub base_amount_minor: i64,
+	pub envelope_id: Option<String>,
+	pub ledger_account_id: Option<String>,
+	pub tax_category_code: Option<String>,
+	pub business_use_percent: Option<i32>,
+	pub sales_tax_minor: Option<i64>,
+	pub memo: Option<String>,
+	pub sort_order: i32,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct TransactionListItemWire {
+	pub(crate) transaction: TransactionWire,
+	pub(crate) account_currency_code: String,
+	pub(crate) account_name: String,
+	pub(crate) payee_name: Option<String>,
+	pub(crate) transfer_peer: Option<()>,
+	pub(crate) lines: Vec<TransactionLineWire>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct TransactionListResponse {
+	pub(crate) items: Vec<TransactionListItemWire>,
+	pub(crate) next_cursor: Option<String>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct CreateTransferWire {
+	id: String,
+	from_transaction: TransactionWire,
+	to_transaction: TransactionWire,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BudgetMonthSummaryWire {
+	pub ready_to_assign_minor: i64,
+	pub total_allocated_minor: i64,
+	pub total_activity_minor: i64,
+	pub total_available_minor: i64,
+	pub overspent_cash_minor: i64,
+	pub overspent_credit_minor: i64,
+	pub assigned_in_future_minor: i64,
+	pub overspent_last_month_minor: i64,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EnvelopeMonthWire {
+	pub envelope: EnvelopeWire,
+	pub goal: Option<GoalWire>,
+	pub carryover_minor: i64,
+	pub allocated_minor: i64,
+	pub activity_minor: i64,
+	pub available_minor: i64,
+	pub underfunded_minor: i64,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BudgetMonthResponse {
+	pub entity_id: String,
+	pub month: i32,
+	pub currency_code: String,
+	pub summary: BudgetMonthSummaryWire,
+	pub categories: Vec<CategoryWire>,
+	pub envelopes: Vec<EnvelopeMonthWire>,
+}
+
+pub fn entity_json(e: &Entity) -> EntityWire {
+	EntityWire {
+		id: e.id.to_string(),
+		owner_id: e.owner_id.to_string(),
+		name: e.name.clone(),
+		kind: e.kind.clone(),
+		country_code: e.country_code.clone(),
+		base_currency_code: e.base_currency_code.clone(),
+		time_zone: e.time_zone.clone(),
+		accounting_mode: e.accounting_mode.clone(),
+		fiscal_year_end_month: e.fiscal_year_end_month,
+		fiscal_year_end_day: e.fiscal_year_end_day,
+		include_in_net_worth: e.include_in_net_worth,
+		linked_personal_entity_id: e.linked_personal_entity_id.map(|id| id.to_string()),
+		sort_order: e.sort_order,
+		archived_at: e.archived_at.map(|t| t.to_rfc3339()),
+		created_at: e.created_at.to_rfc3339(),
+		updated_at: e.updated_at.to_rfc3339(),
+	}
+}
+
+pub fn account_json(a: &Account) -> AccountWire {
+	AccountWire {
+		id: a.id.to_string(),
+		entity_id: a.entity_id.to_string(),
+		name: a.name.clone(),
+		kind: a.kind.clone(),
+		currency_code: a.currency_code.clone(),
+		balance_source: a.balance_source.clone(),
+		balance_minor: a.balance_minor,
+		on_budget: a.on_budget,
+		closed_at: a.closed_at.map(|t| t.to_rfc3339()),
+		ledger_account_id: a.ledger_account_id.map(|u| u.to_string()),
+		note: a.note.clone(),
+		sort_order: a.sort_order,
+		created_at: a.created_at.to_rfc3339(),
+		updated_at: a.updated_at.to_rfc3339(),
+	}
+}
+
+pub fn category_json(c: &Category) -> CategoryWire {
+	CategoryWire {
+		id: c.id.to_string(),
+		entity_id: c.entity_id.to_string(),
+		name: c.name.clone(),
+		sort_order: c.sort_order,
+		is_hidden: c.is_hidden,
+		created_at: c.created_at.to_rfc3339(),
+		updated_at: c.updated_at.to_rfc3339(),
+	}
+}
+
+pub fn envelope_json(e: &Envelope) -> EnvelopeWire {
+	EnvelopeWire {
+		id: e.id.to_string(),
+		entity_id: e.entity_id.to_string(),
+		category_id: e.category_id.to_string(),
+		name: e.name.clone(),
+		sort_order: e.sort_order,
+		is_hidden: e.is_hidden,
+		note: e.note.clone(),
+		tax_category_code: e.tax_category_code.clone(),
+		default_ledger_account_id: e.default_ledger_account_id.map(|u| u.to_string()),
+		created_at: e.created_at.to_rfc3339(),
+		updated_at: e.updated_at.to_rfc3339(),
+	}
+}
+
+pub fn goal_json(g: &EnvelopeGoal) -> GoalWire {
+	GoalWire {
+		id: g.id.to_string(),
+		entity_id: g.entity_id.to_string(),
+		envelope_id: g.envelope_id.to_string(),
+		kind: g.kind.clone(),
+		amount_minor: g.amount_minor,
+		target_date: g.target_date.map(|t| t.to_rfc3339()),
+		created_at: g.created_at.to_rfc3339(),
+		updated_at: g.updated_at.to_rfc3339(),
+	}
+}
+
+pub fn payee_json(p: &Payee) -> PayeeWire {
+	PayeeWire {
+		id: p.id.to_string(),
+		entity_id: p.entity_id.to_string(),
+		name: p.name.clone(),
+		created_at: p.created_at.to_rfc3339(),
+	}
+}
+
+pub fn recurring_json(r: &RecurringTransaction) -> RecurringWire {
+	RecurringWire {
+		id: r.id.to_string(),
+		entity_id: r.entity_id.to_string(),
+		account_id: r.account_id.to_string(),
+		payee_id: r.payee_id.map(|id| id.to_string()),
+		envelope_id: r.envelope_id.map(|id| id.to_string()),
+		description: r.description.clone(),
+		memo: r.memo.clone(),
+		amount_minor: r.amount_minor,
+		frequency: r.frequency.clone(),
+		next_date: r.next_date.to_rfc3339(),
+		end_date: r.end_date.map(|t| t.to_rfc3339()),
+		is_active: r.is_active,
+		created_at: r.created_at.to_rfc3339(),
+		updated_at: r.updated_at.to_rfc3339(),
+	}
+}
+
+pub fn transaction_json(t: &Transaction) -> TransactionWire {
+	TransactionWire {
+		id: t.id.to_string(),
+		entity_id: t.entity_id.to_string(),
+		account_id: t.account_id.to_string(),
+		date: t.date.to_rfc3339(),
+		amount_minor: t.amount_minor,
+		base_amount_minor: t.base_amount_minor,
+		fx_rate: t.fx_rate.clone(),
+		fx_rate_date: t.fx_rate_date.to_rfc3339(),
+		fx_rate_source: t.fx_rate_source.clone(),
+		kind: t.kind.clone(),
+		status: t.status.clone(),
+		flag: t.flag.clone(),
+		payee_id: t.payee_id.map(|id| id.to_string()),
+		description: t.description.clone(),
+		memo: t.memo.clone(),
+		revision: t.revision,
+		created_at: t.created_at.to_rfc3339(),
+		updated_at: t.updated_at.to_rfc3339(),
+	}
+}
+
+pub fn transaction_line_json(l: &TransactionLine) -> TransactionLineWire {
+	TransactionLineWire {
+		id: l.id.to_string(),
+		transaction_id: l.transaction_id.to_string(),
+		amount_minor: l.amount_minor,
+		base_amount_minor: l.base_amount_minor,
+		envelope_id: l.envelope_id.map(|id| id.to_string()),
+		ledger_account_id: l.ledger_account_id.map(|id| id.to_string()),
+		tax_category_code: l.tax_category_code.clone(),
+		business_use_percent: l.business_use_percent,
+		sales_tax_minor: l.sales_tax_minor,
+		memo: l.memo.clone(),
+		sort_order: l.sort_order,
+	}
+}
+
+/// Computes typed `BudgetMonthResponse` for `(entity, month)` using concurrent
+/// queries (`tokio::try_join!`) and the pure Rust single-pass envelope fold.
 pub async fn build_budget_month_json(
 	state: &BackendState,
 	entity: &Entity,
 	month: i32,
-) -> Result<Value, ApiError> {
+) -> Result<BudgetMonthResponse, ApiError> {
 	let db = &state.db;
 	let eid = entity.id;
 	let (accounts, categories, envelopes, goals, allocations, transactions) = tokio::try_join!(
@@ -268,14 +487,20 @@ pub async fn build_budget_month_json(
 		}
 	}
 
+	let mut env_id_strs: HashMap<Id<Envelope>, String> = HashMap::with_capacity(envelopes.len());
 	let mut env_sparse: HashMap<String, BTreeMap<i32, EnvelopeMonthAmounts>> =
 		HashMap::with_capacity(envelopes.len());
 	for env in &envelopes {
-		env_sparse.insert(env.id.to_string(), BTreeMap::new());
+		let key = env.id.to_string();
+		env_id_strs.insert(env.id, key.clone());
+		env_sparse.insert(key, BTreeMap::new());
 	}
 	for alloc in &allocations {
+		let key = env_id_strs
+			.entry(alloc.envelope_id)
+			.or_insert_with(|| alloc.envelope_id.to_string());
 		let entry = env_sparse
-			.entry(alloc.envelope_id.to_string())
+			.entry(key.clone())
 			.or_default()
 			.entry(alloc.month)
 			.or_default();
@@ -290,8 +515,11 @@ pub async fn build_budget_month_json(
 		{
 			for line in lines {
 				if let Some(env_id) = line.envelope_id {
+					let key = env_id_strs
+						.entry(env_id)
+						.or_insert_with(|| env_id.to_string());
 					let entry = env_sparse
-						.entry(env_id.to_string())
+						.entry(key.clone())
 						.or_default()
 						.entry(m)
 						.or_default();
@@ -311,14 +539,14 @@ pub async fn build_budget_month_json(
 		goals.iter().map(|g| (g.envelope_id, g)).collect();
 
 	let mut overspent_cash = 0i64;
-	let env_months: Vec<Value> = envelopes
+	let env_months: Vec<EnvelopeMonthWire> = envelopes
 		.iter()
 		.map(|env| {
-			let bal = folded
-				.envelopes
-				.get(&env.id.to_string())
-				.copied()
-				.unwrap_or_default();
+			let key = env_id_strs
+				.get(&env.id)
+				.map(String::as_str)
+				.unwrap_or("");
+			let bal = folded.envelopes.get(key).copied().unwrap_or_default();
 			if bal.available_minor < 0 {
 				overspent_cash += bal.available_minor;
 			}
@@ -334,35 +562,35 @@ pub async fn build_budget_month_json(
 					)
 				})
 				.unwrap_or(0);
-			json!({
-				"envelope": envelope_json(env),
-				"goal": goal.map(goal_json),
-				"carryoverMinor": bal.carryover_minor,
-				"allocatedMinor": bal.allocated_minor,
-				"activityMinor": bal.activity_minor,
-				"availableMinor": bal.available_minor,
-				"underfundedMinor": underfunded,
-			})
+			EnvelopeMonthWire {
+				envelope: envelope_json(env),
+				goal: goal.map(goal_json),
+				carryover_minor: bal.carryover_minor,
+				allocated_minor: bal.allocated_minor,
+				activity_minor: bal.activity_minor,
+				available_minor: bal.available_minor,
+				underfunded_minor: underfunded,
+			}
 		})
 		.collect();
 
-	Ok(json!({
-		"entityId": entity.id.to_string(),
-		"month": month,
-		"currencyCode": entity.base_currency_code,
-		"summary": {
-			"readyToAssignMinor": folded.ready_to_assign_minor,
-			"totalAllocatedMinor": folded.allocated_minor,
-			"totalActivityMinor": folded.activity_minor,
-			"totalAvailableMinor": folded.available_minor,
-			"overspentCashMinor": overspent_cash,
-			"overspentCreditMinor": 0,
-			"assignedInFutureMinor": folded.assigned_in_future_minor,
-			"overspentLastMonthMinor": folded.overspent_last_month_minor,
+	Ok(BudgetMonthResponse {
+		entity_id: entity.id.to_string(),
+		month,
+		currency_code: entity.base_currency_code.clone(),
+		summary: BudgetMonthSummaryWire {
+			ready_to_assign_minor: folded.ready_to_assign_minor,
+			total_allocated_minor: folded.allocated_minor,
+			total_activity_minor: folded.activity_minor,
+			total_available_minor: folded.available_minor,
+			overspent_cash_minor: overspent_cash,
+			overspent_credit_minor: 0,
+			assigned_in_future_minor: folded.assigned_in_future_minor,
+			overspent_last_month_minor: folded.overspent_last_month_minor,
 		},
-		"categories": categories.iter().map(category_json).collect::<Vec<_>>(),
-		"envelopes": env_months,
-	}))
+		categories: categories.iter().map(category_json).collect(),
+		envelopes: env_months,
+	})
 }
 
 /// Unified dispatcher for all core budgeting endpoints under `/{endpoint}/{method}`.
@@ -405,7 +633,7 @@ pub async fn dispatch(
 			if !include_archived {
 				entities.retain(|e| e.archived_at.is_none());
 			}
-			let out: Vec<Value> = entities.iter().map(entity_json).collect();
+			let out: Vec<EntityWire> = entities.iter().map(entity_json).collect();
 			Ok(Some(encode_response(fmt, &out)))
 		}
 		("entity", "listSummaries") => {
@@ -417,14 +645,14 @@ pub async fn dispatch(
 				EntityMember::query().filter(|m| m.user_id.eq(user_id)).all(db),
 			)?;
 			let cur_month = month_key_of(Utc::now().date_naive());
-			let mut out = Vec::new();
+			let mut out = Vec::with_capacity(owned.len());
 			for e in &owned {
 				if e.archived_at.is_none() {
-					out.push(json!({
-						"entity": entity_json(e),
-						"month": cur_month,
-						"role": "owner",
-					}));
+					out.push(EntitySummaryWire {
+						entity: entity_json(e),
+						month: cur_month,
+						role: "owner".to_owned(),
+					});
 				}
 			}
 			let member_roles: HashMap<Id<Entity>, String> = memberships
@@ -440,11 +668,14 @@ pub async fn dispatch(
 				let shared = Entity::query().filter(|e| e.id.in_list(extra_ids)).all(db).await?;
 				for e in &shared {
 					if e.archived_at.is_none() {
-						out.push(json!({
-							"entity": entity_json(e),
-							"month": cur_month,
-							"role": member_roles.get(&e.id).cloned().unwrap_or_else(|| "viewer".into()),
-						}));
+						out.push(EntitySummaryWire {
+							entity: entity_json(e),
+							month: cur_month,
+							role: member_roles
+								.get(&e.id)
+								.cloned()
+								.unwrap_or_else(|| "viewer".into()),
+						});
 					}
 				}
 			}
@@ -763,7 +994,7 @@ pub async fn dispatch(
 			if !include_closed {
 				list.retain(|a| a.closed_at.is_none());
 			}
-			let out: Vec<Value> = list.iter().map(account_json).collect();
+			let out: Vec<AccountWire> = list.iter().map(account_json).collect();
 			Ok(Some(encode_response(fmt, &out)))
 		}
 		("account", "create") => {
@@ -1377,19 +1608,26 @@ pub async fn dispatch(
 					.get(&t.id)
 					.map(|ls| ls.iter().map(transaction_line_json).collect::<Vec<_>>())
 					.unwrap_or_default();
-				items.push(json!({
-					"transaction": transaction_json(t),
-					"accountCurrencyCode": acc.map(|a| a.currency_code.as_str()).unwrap_or("GBP"),
-					"accountName": acc.map(|a| a.name.as_str()).unwrap_or("Account"),
-					"payeeName": payee_name,
-					"transferPeer": null,
-					"lines": lines,
-				}));
+				items.push(TransactionListItemWire {
+					transaction: transaction_json(t),
+					account_currency_code: acc
+						.map(|a| a.currency_code.clone())
+						.unwrap_or_else(|| "GBP".to_owned()),
+					account_name: acc
+						.map(|a| a.name.clone())
+						.unwrap_or_else(|| "Account".to_owned()),
+					payee_name: payee_name.map(str::to_owned),
+					transfer_peer: None,
+					lines,
+				});
 			}
 
 			Ok(Some(encode_response(
 				fmt,
-				&json!({ "items": items, "nextCursor": null }),
+				&TransactionListResponse {
+					items,
+					next_cursor: None,
+				},
 			)))
 		}
 		("transaction", "get") => {
@@ -1409,14 +1647,14 @@ pub async fn dispatch(
 			)?;
 			Ok(Some(encode_response(
 				fmt,
-				&json!({
-					"transaction": transaction_json(&t),
-					"accountCurrencyCode": acc.currency_code,
-					"accountName": acc.name,
-					"payeeName": payee.map(|p| p.name),
-					"transferPeer": null,
-					"lines": lines.iter().map(transaction_line_json).collect::<Vec<_>>(),
-				}),
+				&TransactionListItemWire {
+					transaction: transaction_json(&t),
+					account_currency_code: acc.currency_code,
+					account_name: acc.name,
+					payee_name: payee.map(|p| p.name),
+					transfer_peer: None,
+					lines: lines.iter().map(transaction_line_json).collect(),
+				},
 			)))
 		}
 		("transaction", "create") => {
@@ -1514,14 +1752,17 @@ pub async fn dispatch(
 
 			Ok(Some(encode_response(
 				fmt,
-				&json!({
-					"transaction": transaction_json(&tx_row),
-					"accountCurrencyCode": acc.currency_code,
-					"accountName": acc.name,
-					"payeeName": input.get("payeeName").and_then(Value::as_str),
-					"transferPeer": null,
-					"lines": created_lines.iter().map(transaction_line_json).collect::<Vec<_>>(),
-				}),
+				&TransactionListItemWire {
+					transaction: transaction_json(&tx_row),
+					account_currency_code: acc.currency_code,
+					account_name: acc.name,
+					payee_name: input
+						.get("payeeName")
+						.and_then(Value::as_str)
+						.map(str::to_owned),
+					transfer_peer: None,
+					lines: created_lines.iter().map(transaction_line_json).collect(),
+				},
 			)))
 		}
 		("transaction", "update") => {
@@ -1563,14 +1804,14 @@ pub async fn dispatch(
 			let lines = TransactionLine::query().filter(|l| l.transaction_id.eq(tid)).all(db).await?;
 			Ok(Some(encode_response(
 				fmt,
-				&json!({
-					"transaction": transaction_json(&tx),
-					"accountCurrencyCode": acc.currency_code,
-					"accountName": acc.name,
-					"payeeName": null,
-					"transferPeer": null,
-					"lines": lines.iter().map(transaction_line_json).collect::<Vec<_>>(),
-				}),
+				&TransactionListItemWire {
+					transaction: transaction_json(&tx),
+					account_currency_code: acc.currency_code,
+					account_name: acc.name,
+					payee_name: None,
+					transfer_peer: None,
+					lines: lines.iter().map(transaction_line_json).collect(),
+				},
 			)))
 		}
 		("transaction", "delete") => {
@@ -1675,11 +1916,11 @@ pub async fn dispatch(
 			to_acc.save(db).await?;
 			Ok(Some(encode_response(
 				fmt,
-				&json!({
-					"id": xfer.id.to_string(),
-					"fromTransaction": transaction_json(&out_tx),
-					"toTransaction": transaction_json(&in_tx),
-				}),
+				&CreateTransferWire {
+					id: xfer.id.to_string(),
+					from_transaction: transaction_json(&out_tx),
+					to_transaction: transaction_json(&in_tx),
+				},
 			)))
 		}
 		// ---- TRANSACTION RULES ----

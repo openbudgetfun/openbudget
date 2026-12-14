@@ -66,56 +66,65 @@ pub fn decode_body<T: DeserializeOwned>(headers: &HeaderMap, body: &Bytes) -> Re
 			.map_err(|e| ApiError::validation(format!("invalid empty request: {e}")));
 	}
 	match WireFormat::from_request(headers) {
-		WireFormat::Lkw => {
-			let value = leptoskit_wire::to_json_value(body)
-				.map_err(|e| ApiError::validation(format!("invalid wire payload: {e}")))?;
-			serde_json::from_value(value)
-				.map_err(|e| ApiError::validation(format!("invalid wire payload: {e}")))
-		}
+		WireFormat::Lkw => leptoskit_wire::from_bytes_with(
+			body,
+			None,
+			&leptoskit_wire::Limits::default(),
+			true,
+		)
+		.map_err(|e| ApiError::validation(format!("invalid wire payload: {e}"))),
 		WireFormat::Json => serde_json::from_slice(body)
 			.map_err(|e| ApiError::validation(format!("invalid json payload: {e}"))),
 	}
 }
 
+/// Encodes a payload directly into LKW v1 (columnar SoA + LZ4) bytes.
+///
+/// Typed Rust structs stream directly via [`leptoskit_wire::to_bytes_with`] with
+/// zero `serde_json::Value` DOM allocation. Untyped `serde_json::Value` payloads
+/// use [`leptoskit_wire::from_json_value`] so homogeneous JSON object arrays still
+/// receive columnar Struct-of-Arrays encoding without cloning through `to_value`.
+pub fn encode_lkw_bytes<T: Serialize + 'static>(value: &T) -> Result<Vec<u8>, leptoskit_wire::Error> {
+	let options = leptoskit_wire::Options::lz4().human_readable(true);
+	let any: &dyn std::any::Any = value;
+	if let Some(json_val) = any.downcast_ref::<serde_json::Value>() {
+		return leptoskit_wire::from_json_value(json_val, options);
+	}
+	if let Some(json_vec) = any.downcast_ref::<Vec<serde_json::Value>>() {
+		let arr = serde_json::Value::Array(json_vec.clone());
+		return leptoskit_wire::from_json_value(&arr, options);
+	}
+	leptoskit_wire::to_bytes_with(value, options)
+}
+
+#[inline(never)]
+fn ok_response(content_type: &'static str, bytes: Vec<u8>) -> Response {
+	(
+		StatusCode::OK,
+		[
+			(header::CONTENT_TYPE, HeaderValue::from_static(content_type)),
+			(header::CACHE_CONTROL, HeaderValue::from_static("no-store")),
+		],
+		bytes,
+	)
+		.into_response()
+}
+
+#[inline(never)]
+fn encode_error_response(kind: &'static str, msg: String) -> Response {
+	ApiError::internal(format!("{kind} encode failed: {msg}")).into_response()
+}
+
 /// Encodes an API response in the negotiated format (LKW v1 with LZ4 or JSON).
-pub fn encode_response<T: Serialize>(format: WireFormat, value: &T) -> Response {
+pub fn encode_response<T: Serialize + 'static>(format: WireFormat, value: &T) -> Response {
 	match format {
-		WireFormat::Lkw => {
-			let options = leptoskit_wire::Options::lz4().human_readable(true);
-			let encoded = match serde_json::to_value(value) {
-				Ok(json_val) => leptoskit_wire::from_json_value(&json_val, options),
-				Err(_) => leptoskit_wire::to_bytes_with(value, options),
-			};
-			match encoded {
-				Ok(bytes) => (
-					StatusCode::OK,
-					[
-						(
-							header::CONTENT_TYPE,
-							HeaderValue::from_static(LKW_CONTENT_TYPE),
-						),
-						(header::CACHE_CONTROL, HeaderValue::from_static("no-store")),
-					],
-					bytes,
-				)
-					.into_response(),
-				Err(err) => ApiError::internal(format!("wire encode failed: {err}")).into_response(),
-			}
-		}
+		WireFormat::Lkw => match encode_lkw_bytes(value) {
+			Ok(bytes) => ok_response(LKW_CONTENT_TYPE, bytes),
+			Err(err) => encode_error_response("wire", err.to_string()),
+		},
 		WireFormat::Json => match serde_json::to_vec(value) {
-			Ok(bytes) => (
-				StatusCode::OK,
-				[
-					(
-						header::CONTENT_TYPE,
-						HeaderValue::from_static("application/json; charset=utf-8"),
-					),
-					(header::CACHE_CONTROL, HeaderValue::from_static("no-store")),
-				],
-				bytes,
-			)
-				.into_response(),
-			Err(err) => ApiError::internal(format!("json encode failed: {err}")).into_response(),
+			Ok(bytes) => ok_response("application/json; charset=utf-8", bytes),
+			Err(err) => encode_error_response("json", err.to_string()),
 		},
 	}
 }
@@ -255,3 +264,223 @@ impl IntoResponse for ApiError {
 			.into_response()
 	}
 }
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+	use crate::api::budget::{
+		BudgetMonthResponse, BudgetMonthSummaryWire, CategoryWire, EnvelopeMonthWire, EnvelopeWire,
+		GoalWire, TransactionLineWire, TransactionListItemWire, TransactionListResponse,
+		TransactionWire,
+	};
+
+	fn lkw_headers() -> HeaderMap {
+		let mut headers = HeaderMap::new();
+		headers.insert(header::CONTENT_TYPE, HeaderValue::from_static(LKW_CONTENT_TYPE));
+		headers
+	}
+
+	#[test]
+	fn typed_budget_month_roundtrips_directly_with_json_parity() {
+		#[derive(Debug, serde::Deserialize)]
+		#[serde(rename_all = "camelCase")]
+		struct DecodedSummary {
+			ready_to_assign_minor: i64,
+			total_allocated_minor: i64,
+			total_activity_minor: i64,
+			total_available_minor: i64,
+			overspent_cash_minor: i64,
+			overspent_credit_minor: i64,
+			assigned_in_future_minor: i64,
+			overspent_last_month_minor: i64,
+		}
+		#[derive(Debug, serde::Deserialize)]
+		#[serde(rename_all = "camelCase")]
+		struct DecodedEnvelopeMonth {
+			envelope: openbudget_api::Envelope,
+			goal: Option<openbudget_api::EnvelopeGoal>,
+			carryover_minor: i64,
+			allocated_minor: i64,
+			activity_minor: i64,
+			available_minor: i64,
+			underfunded_minor: i64,
+		}
+		#[derive(Debug, serde::Deserialize)]
+		#[serde(rename_all = "camelCase")]
+		struct DecodedBudgetMonth {
+			entity_id: String,
+			month: i32,
+			currency_code: String,
+			summary: DecodedSummary,
+			categories: Vec<openbudget_api::Category>,
+			envelopes: Vec<DecodedEnvelopeMonth>,
+		}
+
+		let payload = BudgetMonthResponse {
+			entity_id: "ent-1".into(),
+			month: 202612,
+			currency_code: "GBP".into(),
+			summary: BudgetMonthSummaryWire {
+				ready_to_assign_minor: 50_000,
+				total_allocated_minor: 20_000,
+				total_activity_minor: -12_500,
+				total_available_minor: 7_500,
+				overspent_cash_minor: 0,
+				overspent_credit_minor: 0,
+				assigned_in_future_minor: 0,
+				overspent_last_month_minor: 0,
+			},
+			categories: vec![CategoryWire {
+				id: "cat-1".into(),
+				entity_id: "ent-1".into(),
+				name: "Everyday".into(),
+				sort_order: 0,
+				is_hidden: false,
+				created_at: "2026-01-01T00:00:00Z".into(),
+				updated_at: "2026-01-01T00:00:00Z".into(),
+			}],
+			envelopes: vec![EnvelopeMonthWire {
+				envelope: EnvelopeWire {
+					id: "env-1".into(),
+					entity_id: "ent-1".into(),
+					category_id: "cat-1".into(),
+					name: "Groceries".into(),
+					sort_order: 0,
+					is_hidden: false,
+					note: Some("Weekly shop".into()),
+					tax_category_code: None,
+					default_ledger_account_id: None,
+					created_at: "2026-01-01T00:00:00Z".into(),
+					updated_at: "2026-01-01T00:00:00Z".into(),
+				},
+				goal: Some(GoalWire {
+					id: "goal-1".into(),
+					entity_id: "ent-1".into(),
+					envelope_id: "env-1".into(),
+					kind: "monthlyFunding".into(),
+					amount_minor: 25_000,
+					target_date: None,
+					created_at: "2026-01-01T00:00:00Z".into(),
+					updated_at: "2026-01-01T00:00:00Z".into(),
+				}),
+				carryover_minor: 0,
+				allocated_minor: 20_000,
+				activity_minor: -12_500,
+				available_minor: 7_500,
+				underfunded_minor: 5_000,
+			}],
+		};
+
+		let lkw_bytes = encode_lkw_bytes(&payload).expect("encode BudgetMonthResponse");
+		let decoded: DecodedBudgetMonth =
+			decode_body(&lkw_headers(), &Bytes::from(lkw_bytes.clone()))
+				.expect("decode into DecodedBudgetMonth");
+		assert_eq!(decoded.entity_id, "ent-1");
+		assert_eq!(decoded.month, 202612);
+		assert_eq!(decoded.currency_code, "GBP");
+		assert_eq!(decoded.summary.ready_to_assign_minor, 50_000);
+		assert_eq!(decoded.summary.total_allocated_minor, 20_000);
+		assert_eq!(decoded.summary.total_activity_minor, -12_500);
+		assert_eq!(decoded.summary.total_available_minor, 7_500);
+		assert_eq!(decoded.summary.overspent_cash_minor, 0);
+		assert_eq!(decoded.summary.overspent_credit_minor, 0);
+		assert_eq!(decoded.summary.assigned_in_future_minor, 0);
+		assert_eq!(decoded.summary.overspent_last_month_minor, 0);
+		assert_eq!(decoded.categories.len(), 1);
+		assert_eq!(decoded.envelopes.len(), 1);
+		assert_eq!(decoded.envelopes[0].envelope.name, "Groceries");
+		assert_eq!(decoded.envelopes[0].carryover_minor, 0);
+		assert_eq!(decoded.envelopes[0].allocated_minor, 20_000);
+		assert_eq!(decoded.envelopes[0].activity_minor, -12_500);
+		assert_eq!(decoded.envelopes[0].available_minor, 7_500);
+		assert_eq!(decoded.envelopes[0].underfunded_minor, 5_000);
+		assert_eq!(
+			decoded.envelopes[0].goal.as_ref().unwrap().kind,
+			openbudget_api::EnvelopeGoalKind::MonthlyFunding
+		);
+
+		// Also verify JSON value parity via LKW -> Value decode
+		let decoded_val: serde_json::Value =
+			decode_body(&lkw_headers(), &Bytes::from(lkw_bytes)).expect("decode into Value");
+		let expected_val = serde_json::to_value(&payload).expect("to_value");
+		assert_eq!(decoded_val, expected_val);
+	}
+
+	#[test]
+	fn typed_transaction_page_roundtrips_directly_into_api_enums() {
+		let page = TransactionListResponse {
+			items: vec![TransactionListItemWire {
+				transaction: TransactionWire {
+					id: "tx-1".into(),
+					entity_id: "ent-1".into(),
+					account_id: "acc-1".into(),
+					date: "2026-12-01T00:00:00Z".into(),
+					amount_minor: -1_250,
+					base_amount_minor: -1_250,
+					fx_rate: "1".into(),
+					fx_rate_date: "2026-12-01T00:00:00Z".into(),
+					fx_rate_source: "identity".into(),
+					kind: "standard".into(),
+					status: "cleared".into(),
+					flag: Some("blue".into()),
+					payee_id: Some("payee-1".into()),
+					description: "Tesco".into(),
+					memo: Some("Milk".into()),
+					revision: 2,
+					created_at: "2026-12-01T00:00:00Z".into(),
+					updated_at: "2026-12-01T00:00:00Z".into(),
+				},
+				account_currency_code: "GBP".into(),
+				account_name: "Current".into(),
+				payee_name: Some("Tesco".into()),
+				transfer_peer: None,
+				lines: vec![TransactionLineWire {
+					id: "line-1".into(),
+					transaction_id: "tx-1".into(),
+					amount_minor: -1_250,
+					base_amount_minor: -1_250,
+					envelope_id: Some("env-1".into()),
+					ledger_account_id: None,
+					tax_category_code: None,
+					business_use_percent: None,
+					sales_tax_minor: None,
+					memo: None,
+					sort_order: 0,
+				}],
+			}],
+			next_cursor: None,
+		};
+
+		let lkw_bytes = encode_lkw_bytes(&page).expect("encode TransactionListResponse");
+		let decoded: openbudget_api::TransactionPage =
+			decode_body(&lkw_headers(), &Bytes::from(lkw_bytes))
+				.expect("decode into openbudget_api::TransactionPage");
+		assert_eq!(decoded.items.len(), 1);
+		let item = &decoded.items[0];
+		assert_eq!(item.transaction.status, Some(openbudget_api::TransactionStatus::Cleared));
+		assert_eq!(item.transaction.flag, Some(openbudget_api::TransactionFlag::Blue));
+		assert!(item.transfer_peer.is_none());
+		assert_eq!(item.lines.len(), 1);
+		assert_eq!(item.lines[0].envelope_id.as_deref(), Some("env-1"));
+	}
+
+	#[test]
+	fn untyped_json_value_preserves_columnar_lkw_roundtrip() {
+		let rows: Vec<serde_json::Value> = (0..32)
+			.map(|i| {
+				serde_json::json!({
+					"id": format!("row-{i}"),
+					"amountMinor": -100 * (i + 1),
+					"currencyCode": "GBP",
+				})
+			})
+			.collect();
+		let json_bytes = serde_json::to_vec(&rows).unwrap();
+		let lkw_bytes = encode_lkw_bytes(&rows).expect("encode Vec<Value>");
+		assert!(lkw_bytes.len() < json_bytes.len(), "expected columnar LKW < JSON");
+		let decoded: Vec<serde_json::Value> =
+			decode_body(&lkw_headers(), &Bytes::from(lkw_bytes)).expect("decode Vec<Value>");
+		assert_eq!(decoded, rows);
+	}
+}
+
