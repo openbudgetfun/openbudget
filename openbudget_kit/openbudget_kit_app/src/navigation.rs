@@ -7,7 +7,10 @@ use std::rc::Rc;
 
 use leptoskit::native::reactive::Show;
 use leptoskit::prelude::*;
-#[cfg(not(all(target_arch = "wasm32", feature = "hydrate")))]
+#[cfg(not(any(
+	all(target_arch = "wasm32", feature = "hydrate"),
+	all(feature = "ssr", not(target_arch = "wasm32"), not(test))
+)))]
 use leptoskit_router::Render;
 use leptoskit_router::Routable;
 use leptoskit_router::RouteUrl;
@@ -230,7 +233,27 @@ fn page(route: &Route, navigation: &Navigation) -> Result<Element, Element> {
 	{
 		later::page(route, navigation)
 	}
-	#[cfg(not(all(target_arch = "wasm32", feature = "hydrate")))]
+	// SSR renders only signed-out entry screens (`shell()` initializes a
+	// restoring, signed-out session, so authenticated routes always display
+	// `opening()` until hydration). Keeping `Route::render` out of the server
+	// binary avoids linking ~33 client-only post-sign-in screens and their
+	// transitive dependencies (wallet, scan, intake, etc.) into `openbudget_kit`.
+	#[cfg(all(feature = "ssr", not(target_arch = "wasm32"), not(test)))]
+	{
+		let entry_frame = |page: Element| Ok(layout::Layout(Fragment::new().with(page)));
+		match route {
+			Route::Home => entry_frame(crate::routes::index::signed_out_page(navigation)),
+			Route::Login => entry_frame(login::Page(navigation)),
+			Route::Register => entry_frame(crate::routes::register::Page(navigation)),
+			Route::ResetPassword => entry_frame(crate::routes::reset_password::Page(navigation)),
+			Route::NotFound(_) => entry_frame(crate::routes::not_found::Page(navigation)),
+			_ => Err(opening()),
+		}
+	}
+	#[cfg(not(any(
+		all(target_arch = "wasm32", feature = "hydrate"),
+		all(feature = "ssr", not(target_arch = "wasm32"), not(test))
+	)))]
 	{
 		let signed_out_entry =
 			entry(route) && !session::current().is_some_and(|session| session.is_signed_in());

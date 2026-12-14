@@ -66,7 +66,7 @@ ssr = ["openbudget_kit_app/web", "openbudget_kit_app/ssr", "leptoskit/ssr", "lep
 
 [dependencies]
 base64 = { version = "0.22", default-features = false, features = ["alloc"] }
-leptoskit = { workspace = true, features = ["server", "rpc-ssr"] }
+leptoskit = { workspace = true, features = ["server"] }
 leptoskit_router = { workspace = true }
 leptoskit_web = { workspace = true, features = ["ssr", "axum"] }
 openbudget-db = { path = "crates/openbudget-db" }
@@ -79,10 +79,40 @@ tower-http = { version = "0.6", default-features = false, features = ["compressi
 uuid = { version = "1", features = ["v4"] }
 
 [profile.release]
-opt-level = "s"
+opt-level = "z"
 lto = "thin"
 codegen-units = 1
 strip = "symbols"
+panic = "abort"
+
+# Keep hot CPU, wire, regex, JSON, and SQLite crates optimized for throughput
+# while cold plumbing and UI crates optimize aggressively for size (`z`).
+[profile.release.package.openbudget-core]
+opt-level = 3
+
+[profile.release.package.leptoskit_wire]
+opt-level = 3
+
+[profile.release.package.regex-automata]
+opt-level = 3
+
+[profile.release.package.serde_json]
+opt-level = 3
+
+[profile.release.package.libsqlite3-sys]
+opt-level = 3
+
+[profile.release.package.rusqlite]
+opt-level = 3
+
+[profile.release.package.openbudget-db]
+opt-level = 3
+
+[profile.release.package.openbudget_kit_backend]
+opt-level = 3
+
+[profile.release.package.openbudget-bench]
+opt-level = 3
 
 # Keep host proc-macros loadable on macOS 27 (rust-lang/rust#157750).
 [profile.release.build-override]

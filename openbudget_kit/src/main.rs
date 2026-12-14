@@ -381,4 +381,54 @@ mod tests {
 			assert!(policy.contains(directive), "missing {directive}");
 		}
 	}
+
+	#[tokio::test]
+	async fn ssr_renders_entry_screens_and_opening_shell_for_authenticated_routes() {
+		use std::future::IntoFuture;
+
+		use tokio::io::AsyncReadExt;
+		use tokio::io::AsyncWriteExt;
+
+		let config = SiteConfig::default();
+		let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+		let address = listener.local_addr().unwrap();
+		let server = tokio::spawn(
+			leptoskit::server::axum::serve(
+				listener,
+				app_router(&config, &Readiness::new(), Router::new()),
+			)
+			.into_future(),
+		);
+
+		for (path, expected_snippet) in [
+			("/", "Give your money"),
+			("/register", "Create an account"),
+			("/reset-password", "Reset"),
+			(
+				"/budgets/00000000-0000-0000-0000-000000000001/plan",
+				"Opening OpenBudget",
+			),
+		] {
+			let mut browser = tokio::net::TcpStream::connect(address).await.unwrap();
+			browser
+				.write_all(
+					format!("GET {path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
+						.as_bytes(),
+				)
+				.await
+				.unwrap();
+			let mut document = String::new();
+			browser.read_to_string(&mut document).await.unwrap();
+			let (headers, html) = document.split_once("\r\n\r\n").unwrap();
+			assert!(
+				headers.starts_with("HTTP/1.1 200"),
+				"unexpected status for {path}: {headers}"
+			);
+			assert!(
+				html.contains(expected_snippet),
+				"expected {expected_snippet:?} in SSR output for {path}"
+			);
+		}
+		server.abort();
+	}
 }
