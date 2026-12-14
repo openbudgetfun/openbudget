@@ -165,6 +165,7 @@ pub struct PlaidConnection {
 #[table(
 	name = "account",
 	index(entity_id, sort_order),
+	index(entity_id, on_budget),
 	index(plaid_connection_id, plaid_account_id)
 )]
 #[derive(Clone)]
@@ -398,6 +399,7 @@ pub struct RecurringTransaction {
 #[table(
 	name = "transaction",
 	index(entity_id, date),
+	index(entity_id, account_id, date),
 	index(account_id, date),
 	index(payee_id),
 	index(recurring_transaction_id),

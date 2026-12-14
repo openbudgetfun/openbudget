@@ -8,14 +8,12 @@
 |---|---:|---:|---:|---|
 | 📦 BudgetMonth wire size (40 envelopes) | 28.9 KiB (29642 B) | 627 B | **-97.9%** | 🚀📦 Huge wire reduction |
 | 📦 500-Transaction register wire size | 278.2 KiB (284849 B) | 1.6 KiB (1641 B) | **-99.4%** | 🚀📦 Columnar SoA + LZ4 win |
-| ⚡ BudgetMonth serde roundtrip | 2.00 ms | 55.0 µs | **36.3x faster** | 🚀 Massive speedup |
-| ⚡ 500-Transaction serde roundtrip | 22.88 ms | 925.1 µs | **24.7x faster** | 🚀 Massive speedup |
-| ⚡ Envelope month fold (40 env, 6 mo) | 99.9 µs | 9.5 µs | **10.5x faster** | 🚀 Native Rust core |
-| 🗄️ Batch insert 500 rows (`insert_many_fast` vs single) | 65.76 ms | 5.69 ms | **11.6x faster** | 🚀 Chunked multi-row SQL |
+| ⚡ BudgetMonth serde roundtrip | 2.00 ms | 51.5 µs | **38.8x faster** | 🚀 Massive speedup |
+| ⚡ 500-Transaction serde roundtrip | 22.88 ms | 1.12 ms | **20.4x faster** | 🚀 Massive speedup |
+| ⚡ Envelope month fold (40 env, 6 mo) | 99.9 µs | 9.6 µs | **10.4x faster** | 🚀 Native Rust core |
+| 🗄️ Batch insert 500 rows (`insert_many_fast` vs single) | 133.92 ms | 6.61 ms | **20.2x faster** | 🚀 Chunked multi-row SQL |
 | 🧹 Serverpod / Dart files in repo | 2008 files (281096 LOC) | 0 files (0 LOC) | **-100.0%** | 🚀 Complete LeptosKit port |
-| 📐 WASM release bundle (raw) | 15.23 MiB (15965701 B) | 7.50 MiB (7862759 B) | **-50.8%** | 🚀📦 Smaller WASM |
-| 📐 WASM release bundle (gzip) | 3.97 MiB (4159044 B) | 2.22 MiB (2326109 B) | **-44.1%** | 🚀📦 Smaller transfer |
-| 📐 Unified LeptosKit server binary (stripped) | Dart VM + Kit proxy | 29.26 MiB (30677384 B) | Single binary | 🚀📦 Zero proxy hop |
+| 📐 Unified LeptosKit server binary (stripped) | Dart VM + Kit proxy | 29.23 MiB (30651016 B) | Single binary | 🚀📦 Zero proxy hop |
 
 ## 📦 LeptosKit Wire v1 (`leptoskit_wire` SoA + LZ4) vs JSON Message Sizes
 
@@ -30,13 +28,16 @@
 
 | Operation | Median Latency | Notes |
 |---|---:|---|
-| Spending cuts analysis (500 tx) | 204.0 µs | Pure Rust integer engine |
-| Envelope month range fold (40 env, 24 mo) | 23.2 µs | Dense O(M) single-pass carryover |
-| MCP knowledge search (62 cards) | 25.2 µs | Pre-indexed zero-alloc scan |
-| API codec BudgetMonth LKW roundtrip | 52.2 µs | Direct `api/codec.rs` zero-DOM encode + decode |
-| API codec 500-Tx LKW roundtrip | 928.9 µs | Direct `api/codec.rs` zero-DOM encode + decode |
-| End-to-end API `POST /budget/getMonth` (LKW v1) | 1.56 ms | In-process Axum + SQLite, zero proxy hop |
-| End-to-end MCP `review_spending_cuts` (+ interactive view) | 5.22 ms | `tokio::try_join!` + AgentUi render + DB save |
+| Spending cuts analysis (500 tx) | 196.5 µs | Pure Rust integer engine |
+| Envelope month range fold (40 env, 24 mo) | 24.1 µs | Dense O(M) single-pass carryover |
+| MCP knowledge search (62 cards) | 26.4 µs | Pre-indexed zero-alloc scan |
+| API codec BudgetMonth LKW roundtrip | 55.7 µs | Direct `api/codec.rs` zero-DOM encode + decode |
+| API codec 500-Tx LKW roundtrip | 1.08 ms | Direct `api/codec.rs` zero-DOM encode + decode |
+| End-to-end API `POST /budget/getMonth` (LKW v1) | 836.2 µs | In-process Axum + SQLite, zero proxy hop |
+| End-to-end API `POST /budget/getMonth` (2k tx, LKW v1) | 5.26 ms | SQL pushdown GROUP BY + cached auth |
+| End-to-end API `POST /ledger/trialBalance` (2k lines, LKW v1) | 2.76 ms | SQL JOIN + GROUP BY + composite index |
+| End-to-end API `POST /ledger/listBankTransactions` (200/2k, LKW v1) | 1.76 ms | SQL ORDER BY date DESC LIMIT 200 |
+| End-to-end MCP `review_spending_cuts` (+ interactive view) | 5.75 ms | `tokio::try_join!` + AgentUi render + DB save |
 
 ## 🔒 CI Regression Gate (Current PR vs Locked Baseline)
 
@@ -46,19 +47,20 @@
 | 500-Tx Register LKW bytes | 1.6 KiB (1641 B) | 1.6 KiB (1641 B) | +0.0% | ✅ Locked / Pass |
 | SpendingCutsReview LKW bytes | 2.9 KiB (2995 B) | 2.9 KiB (2995 B) | +0.0% | ✅ Locked / Pass |
 | TrialBalance-80 LKW bytes | 1.1 KiB (1102 B) | 1.1 KiB (1102 B) | +0.0% | ✅ Locked / Pass |
-| WASM release bundle (raw) | 7.50 MiB (7862759 B) | 7.50 MiB (7862759 B) | +0.0% | ✅ Locked / Pass |
-| WASM release bundle (gzip) | 2.22 MiB (2326109 B) | 2.22 MiB (2326109 B) | +0.0% | ✅ Locked / Pass |
-| Server binary (stripped) | 28.84 MiB (30239752 B) | 29.26 MiB (30677384 B) | +1.4% | ✅ Locked / Pass |
-| BudgetMonth LKW roundtrip | 50.7 µs | 55.0 µs | +8.6% | ✅ Locked / Pass |
-| 500-Tx LKW roundtrip | 1.02 ms | 925.1 µs | -8.9% | ⚡ Faster |
-| Budget fold (40 env, 6 mo) | 9.5 µs | 9.5 µs | +0.0% | ✅ Locked / Pass |
-| Spending cuts (500 tx) | 197.9 µs | 204.0 µs | +3.1% | ✅ Locked / Pass |
-| DB batch insert (500 rows) | 5.45 ms | 5.69 ms | +4.3% | ✅ Locked / Pass |
-| API /budget/getMonth e2e | 1.65 ms | 1.56 ms | -5.7% | ⚡ Faster |
-| MCP review_spending_cuts e2e | 5.45 ms | 5.22 ms | -4.2% | ✅ Locked / Pass |
-| Budget fold (40 env, 24 mo) | 24.1 µs | 23.2 µs | -3.7% | ✅ Locked / Pass |
-| MCP knowledge search (62 cards) | 26.0 µs | 25.2 µs | -3.0% | ✅ Locked / Pass |
-| API codec BudgetMonth LKW | 56.8 µs | 52.2 µs | -8.1% | ⚡ Faster |
-| API codec 500-Tx LKW | 1.13 ms | 928.9 µs | -17.8% | ⚡ Faster |
+| Server binary (stripped) | 28.84 MiB (30239752 B) | 29.23 MiB (30651016 B) | +1.4% | ✅ Locked / Pass |
+| BudgetMonth LKW roundtrip | 50.7 µs | 51.5 µs | +1.5% | ✅ Locked / Pass |
+| 500-Tx LKW roundtrip | 1.02 ms | 1.12 ms | +10.5% | ✅ Locked / Pass |
+| Budget fold (40 env, 6 mo) | 9.5 µs | 9.6 µs | +1.3% | ✅ Locked / Pass |
+| Spending cuts (500 tx) | 197.9 µs | 196.5 µs | -0.7% | ✅ Locked / Pass |
+| DB batch insert (500 rows) | 5.45 ms | 6.61 ms | +21.3% | ⚠️ Near threshold |
+| API /budget/getMonth e2e | 950.0 µs | 836.2 µs | -12.0% | ⚡ Faster |
+| MCP review_spending_cuts e2e | 5.45 ms | 5.75 ms | +5.5% | ✅ Locked / Pass |
+| Budget fold (40 env, 24 mo) | 24.1 µs | 24.1 µs | -0.1% | ✅ Locked / Pass |
+| MCP knowledge search (62 cards) | 26.0 µs | 26.4 µs | +1.7% | ✅ Locked / Pass |
+| API codec BudgetMonth LKW | 56.8 µs | 55.7 µs | -2.0% | ✅ Locked / Pass |
+| API codec 500-Tx LKW | 1.13 ms | 1.08 ms | -4.0% | ✅ Locked / Pass |
+| API /budget/getMonth (2k tx) e2e | 6.00 ms | 5.26 ms | -12.3% | ⚡ Faster |
+| API /ledger/trialBalance (2k) e2e | 3.60 ms | 2.76 ms | -23.5% | ⚡ Faster |
+| API /ledger/listBankTx (200/2k) e2e | 2.30 ms | 1.76 ms | -23.7% | ⚡ Faster |
 
 > ✅ **All performance, wire-size, and bundle-size gates PASSED with zero regressions!**

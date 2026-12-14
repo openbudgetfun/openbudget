@@ -140,6 +140,12 @@ struct MeasuredMetrics {
 	codec_budget_month_lkw_us: Option<f64>,
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	codec_tx_500_lkw_us: Option<f64>,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	api_budget_month_2k_e2e_us: Option<f64>,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	api_trial_balance_2k_e2e_us: Option<f64>,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	api_bank_tx_200_of_2k_e2e_us: Option<f64>,
 
 	// Optional binary / bundle bytes (lower is better)
 	#[serde(skip_serializing_if = "Option::is_none")]
@@ -815,6 +821,282 @@ async fn run_benchmarks(
 	mcp_samples.sort_by(|a, b| a.total_cmp(b));
 	let mcp_spending_cuts_e2e_us = mcp_samples[mcp_samples.len() / 10];
 
+	// 7b. Realistic 2,000-row scale E2E benchmarks (SQL pushdown + composite indexes + auth cache)
+	let scale_entity = NewEntity {
+		owner_id,
+		name: "Scale 2k Budget".into(),
+		kind: "company".into(),
+		country_code: "GB".into(),
+		base_currency_code: "GBP".into(),
+		time_zone: "Europe/London".into(),
+		accounting_mode: "ledger".into(),
+		fiscal_year_end_month: 3,
+		fiscal_year_end_day: 31,
+		include_in_net_worth: true,
+		linked_personal_entity_id: None,
+		sort_order: 1,
+		archived_at: None,
+	}
+	.insert(&db)
+	.await
+	.unwrap();
+	let scale_acc = NewAccount {
+		entity_id: scale_entity.id,
+		name: "Business Current".into(),
+		kind: "checking".into(),
+		currency_code: "GBP".into(),
+		balance_source: "transactions".into(),
+		balance_minor: 0,
+		on_budget: true,
+		institution_id: None,
+		plaid_connection_id: None,
+		plaid_account_id: None,
+		reported_balance_minor: None,
+		reported_balance_at: None,
+		ledger_account_id: None,
+		reconciled_through_date: None,
+		note: None,
+		sort_order: 0,
+		closed_at: None,
+	}
+	.insert(&db)
+	.await
+	.unwrap();
+	let scale_cat = NewCategory {
+		entity_id: scale_entity.id,
+		name: "Operating".into(),
+		sort_order: 0,
+		is_hidden: false,
+	}
+	.insert(&db)
+	.await
+	.unwrap();
+	let scale_env_rows: Vec<openbudget_db::Envelope> = (0..12)
+		.map(|i| {
+			NewEnvelope {
+				entity_id: scale_entity.id,
+				category_id: scale_cat.id,
+				name: format!("Scale Env {i}"),
+				sort_order: i,
+				note: None,
+				tax_category_code: None,
+				default_ledger_account_id: None,
+				is_hidden: false,
+			}
+			.into_row()
+		})
+		.collect();
+	let scale_envs = insert_many_fast(&db, scale_env_rows).await.unwrap();
+	let scale_tx_rows: Vec<openbudget_db::Transaction> = (0..2000)
+		.map(|i| {
+			let dt = now - Duration::days((i as i64) % 360);
+			let amt = -(500 + ((i as i64) % 50) * 150);
+			NewTransaction {
+				entity_id: scale_entity.id,
+				account_id: scale_acc.id,
+				date: dt,
+				amount_minor: amt,
+				base_amount_minor: amt,
+				fx_rate: "1".into(),
+				fx_rate_date: dt,
+				fx_rate_source: "identity".into(),
+				kind: "standard".into(),
+				status: "cleared".into(),
+				flag: None,
+				payee_id: None,
+				description: format!("Supplier {}", i % 40),
+				memo: None,
+				external_id: None,
+				recurring_transaction_id: None,
+				revision: 0,
+			}
+			.into_row()
+		})
+		.collect();
+	let scale_txs = insert_many_fast(&db, scale_tx_rows).await.unwrap();
+	let scale_line_rows: Vec<openbudget_db::TransactionLine> = scale_txs
+		.iter()
+		.enumerate()
+		.map(|(i, t)| {
+			NewTransactionLine {
+				transaction_id: t.id,
+				amount_minor: t.amount_minor,
+				base_amount_minor: t.base_amount_minor,
+				envelope_id: Some(scale_envs[i % scale_envs.len()].id),
+				ledger_account_id: None,
+				tax_category_code: None,
+				business_use_percent: None,
+				sales_tax_minor: None,
+				memo: None,
+				sort_order: 0,
+			}
+			.into_row()
+		})
+		.collect();
+	let _ = insert_many_fast(&db, scale_line_rows).await.unwrap();
+
+	let scale_la_rows: Vec<openbudget_db::LedgerAccount> = (0..20)
+		.map(|i| {
+			openbudget_db::NewLedgerAccount {
+				entity_id: scale_entity.id,
+				code: format!("{:04}", 1000 + i * 100),
+				name: format!("Account {i}"),
+				kind: if i % 2 == 0 { "asset" } else { "income" }.into(),
+				system_role: None,
+				currency_code: Some("GBP".into()),
+				tax_category_code: None,
+				archived_at: None,
+			}
+			.into_row()
+		})
+		.collect();
+	let scale_las = insert_many_fast(&db, scale_la_rows).await.unwrap();
+	let scale_j_rows: Vec<openbudget_db::Journal> = (0..1000)
+		.map(|i| {
+			let dt = now - Duration::days((i as i64) % 360);
+			openbudget_db::NewJournal {
+				entity_id: scale_entity.id,
+				date: dt,
+				reference: format!("J-{i:04}"),
+				narration: None,
+				status: "posted".into(),
+				source: "manual".into(),
+				source_transaction_id: None,
+				source_revision: None,
+				posted_at: Some(dt),
+				posted_by: Some(owner_id),
+				reversal_of_journal_id: None,
+			}
+			.into_row()
+		})
+		.collect();
+	let scale_js = insert_many_fast(&db, scale_j_rows).await.unwrap();
+	let mut scale_jl_rows = Vec::with_capacity(2000);
+	for (i, j) in scale_js.iter().enumerate() {
+		let amt = 1_000 + ((i as i64) % 25) * 250;
+		let dr_acc = scale_las[(i * 2) % scale_las.len()].id;
+		let cr_acc = scale_las[(i * 2 + 1) % scale_las.len()].id;
+		scale_jl_rows.push(
+			openbudget_db::NewJournalLine {
+				journal_id: j.id,
+				ledger_account_id: dr_acc,
+				description: None,
+				line_number: 0,
+				debit_minor: amt,
+				credit_minor: 0,
+				currency_code: "GBP".into(),
+				base_debit_minor: amt,
+				base_credit_minor: 0,
+				fx_rate: "1".into(),
+				fx_rate_date: j.date,
+				fx_rate_source: "identity".into(),
+				tax_code: None,
+			}
+			.into_row(),
+		);
+		scale_jl_rows.push(
+			openbudget_db::NewJournalLine {
+				journal_id: j.id,
+				ledger_account_id: cr_acc,
+				description: None,
+				line_number: 1,
+				debit_minor: 0,
+				credit_minor: amt,
+				currency_code: "GBP".into(),
+				base_debit_minor: 0,
+				base_credit_minor: amt,
+				fx_rate: "1".into(),
+				fx_rate_date: j.date,
+				fx_rate_source: "identity".into(),
+				tax_code: None,
+			}
+			.into_row(),
+		);
+	}
+	let _ = insert_many_fast(&db, scale_jl_rows).await.unwrap();
+
+	let scale_bm_req = leptoskit_wire::to_bytes_with(
+		&json!({ "entityId": scale_entity.id.to_string(), "month": 202612 }),
+		lkw_opts,
+	)
+	.unwrap();
+	let mut bm2k_samples = Vec::with_capacity(20);
+	for i in 0..24 {
+		let t = Instant::now();
+		let resp = api_router
+			.clone()
+			.oneshot(
+				Request::post("/budget/getMonth")
+					.header(header::AUTHORIZATION, format!("Bearer {}", auth.token))
+					.header(header::CONTENT_TYPE, leptoskit_wire::CONTENT_TYPE)
+					.header(header::ACCEPT, leptoskit_wire::CONTENT_TYPE)
+					.body(Body::from(scale_bm_req.clone()))
+					.unwrap(),
+			)
+			.await
+			.unwrap();
+		assert_eq!(resp.status(), StatusCode::OK);
+		let _ = to_bytes(resp.into_body(), usize::MAX).await.unwrap();
+		if i >= 4 {
+			bm2k_samples.push(t.elapsed().as_secs_f64() * 1_000_000.0);
+		}
+	}
+	bm2k_samples.sort_by(|a, b| a.total_cmp(b));
+	let api_budget_month_2k_e2e_us = bm2k_samples[bm2k_samples.len() / 10];
+
+	let scale_eid_req = leptoskit_wire::to_bytes_with(
+		&json!({ "entityId": scale_entity.id.to_string() }),
+		lkw_opts,
+	)
+	.unwrap();
+	let mut tb2k_samples = Vec::with_capacity(20);
+	for i in 0..24 {
+		let t = Instant::now();
+		let resp = api_router
+			.clone()
+			.oneshot(
+				Request::post("/ledger/trialBalance")
+					.header(header::AUTHORIZATION, format!("Bearer {}", auth.token))
+					.header(header::CONTENT_TYPE, leptoskit_wire::CONTENT_TYPE)
+					.header(header::ACCEPT, leptoskit_wire::CONTENT_TYPE)
+					.body(Body::from(scale_eid_req.clone()))
+					.unwrap(),
+			)
+			.await
+			.unwrap();
+		assert_eq!(resp.status(), StatusCode::OK);
+		let _ = to_bytes(resp.into_body(), usize::MAX).await.unwrap();
+		if i >= 4 {
+			tb2k_samples.push(t.elapsed().as_secs_f64() * 1_000_000.0);
+		}
+	}
+	tb2k_samples.sort_by(|a, b| a.total_cmp(b));
+	let api_trial_balance_2k_e2e_us = tb2k_samples[tb2k_samples.len() / 10];
+
+	let mut bank2k_samples = Vec::with_capacity(20);
+	for i in 0..24 {
+		let t = Instant::now();
+		let resp = api_router
+			.clone()
+			.oneshot(
+				Request::post("/ledger/listBankTransactions")
+					.header(header::AUTHORIZATION, format!("Bearer {}", auth.token))
+					.header(header::CONTENT_TYPE, leptoskit_wire::CONTENT_TYPE)
+					.header(header::ACCEPT, leptoskit_wire::CONTENT_TYPE)
+					.body(Body::from(scale_eid_req.clone()))
+					.unwrap(),
+			)
+			.await
+			.unwrap();
+		assert_eq!(resp.status(), StatusCode::OK);
+		let _ = to_bytes(resp.into_body(), usize::MAX).await.unwrap();
+		if i >= 4 {
+			bank2k_samples.push(t.elapsed().as_secs_f64() * 1_000_000.0);
+		}
+	}
+	bank2k_samples.sort_by(|a, b| a.total_cmp(b));
+	let api_bank_tx_200_of_2k_e2e_us = bank2k_samples[bank2k_samples.len() / 10];
+
 	// 8. Optional built artifact sizes
 	let (wasm_raw_bytes, wasm_gzip_bytes) = match wasm_path.and_then(|p| fs::read(p).ok()) {
 		Some(bytes) => (Some(bytes.len() as u64), Some(gzip_size(&bytes))),
@@ -845,6 +1127,9 @@ async fn run_benchmarks(
 		knowledge_search_us: Some(knowledge_search_us),
 		codec_budget_month_lkw_us: Some(codec_budget_month_lkw_us),
 		codec_tx_500_lkw_us: Some(codec_tx_500_lkw_us),
+		api_budget_month_2k_e2e_us: Some(api_budget_month_2k_e2e_us),
+		api_trial_balance_2k_e2e_us: Some(api_trial_balance_2k_e2e_us),
+		api_bank_tx_200_of_2k_e2e_us: Some(api_bank_tx_200_of_2k_e2e_us),
 		wasm_raw_bytes,
 		wasm_gzip_bytes,
 		server_bin_bytes,
@@ -1190,6 +1475,24 @@ async fn main() -> ExitCode {
 		"| End-to-end API `POST /budget/getMonth` (LKW v1) | {} | In-process Axum + SQLite, zero proxy hop |\n",
 		fmt_us(m.api_budget_month_e2e_us)
 	));
+	if let Some(us) = m.api_budget_month_2k_e2e_us {
+		md.push_str(&format!(
+			"| End-to-end API `POST /budget/getMonth` (2k tx, LKW v1) | {} | SQL pushdown GROUP BY + cached auth |\n",
+			fmt_us(us)
+		));
+	}
+	if let Some(us) = m.api_trial_balance_2k_e2e_us {
+		md.push_str(&format!(
+			"| End-to-end API `POST /ledger/trialBalance` (2k lines, LKW v1) | {} | SQL JOIN + GROUP BY + composite index |\n",
+			fmt_us(us)
+		));
+	}
+	if let Some(us) = m.api_bank_tx_200_of_2k_e2e_us {
+		md.push_str(&format!(
+			"| End-to-end API `POST /ledger/listBankTransactions` (200/2k, LKW v1) | {} | SQL ORDER BY date DESC LIMIT 200 |\n",
+			fmt_us(us)
+		));
+	}
 	md.push_str(&format!(
 		"| End-to-end MCP `review_spending_cuts` (+ interactive view) | {} | `tokio::try_join!` + AgentUi render + DB save |\n\n",
 		fmt_us(m.mcp_spending_cuts_e2e_us)
@@ -1307,6 +1610,21 @@ async fn main() -> ExitCode {
 			(base.metrics.codec_tx_500_lkw_us, m.codec_tx_500_lkw_us)
 		{
 			latency_checks.push(("API codec 500-Tx LKW", b_val, c_val, false));
+		}
+		if let (Some(b_val), Some(c_val)) =
+			(base.metrics.api_budget_month_2k_e2e_us, m.api_budget_month_2k_e2e_us)
+		{
+			latency_checks.push(("API /budget/getMonth (2k tx) e2e", b_val, c_val, true));
+		}
+		if let (Some(b_val), Some(c_val)) =
+			(base.metrics.api_trial_balance_2k_e2e_us, m.api_trial_balance_2k_e2e_us)
+		{
+			latency_checks.push(("API /ledger/trialBalance (2k) e2e", b_val, c_val, true));
+		}
+		if let (Some(b_val), Some(c_val)) =
+			(base.metrics.api_bank_tx_200_of_2k_e2e_us, m.api_bank_tx_200_of_2k_e2e_us)
+		{
+			latency_checks.push(("API /ledger/listBankTx (200/2k) e2e", b_val, c_val, true));
 		}
 		for (name, b_val, c_val, is_e2e) in latency_checks {
 			let (warn_r, max_r) = if is_e2e {

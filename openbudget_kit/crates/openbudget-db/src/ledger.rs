@@ -38,6 +38,7 @@ pub struct LedgerAccount {
 	name = "journal",
 	index(entity_id, date),
 	index(entity_id, status),
+	index(entity_id, status, date),
 	index(source_transaction_id, source_revision),
 	index(reversal_of_journal_id)
 )]
@@ -358,6 +359,7 @@ pub struct ReceiptAttachment {
 /// Link associating a kept document with a transaction or account.
 #[table(
 	name = "document_link",
+	index(entity_id),
 	index(document_id, created_at),
 	index(transaction_id),
 	index(account_id)
@@ -421,7 +423,8 @@ pub struct DataImportBlob {
 /// Idempotency link mapping an external import source ID to a local row ID.
 #[table(
 	name = "data_import_link",
-	unique(entity_id, scope, kind, source_id)
+	unique(entity_id, scope, kind, source_id),
+	index(data_import_id)
 )]
 #[derive(Clone)]
 pub struct DataImportLink {

@@ -541,6 +541,7 @@ pub async fn handle_agent_domain(
 			{
 				row.revoked_at = Some(Utc::now());
 				row.save(&state.db).await?;
+				state.invalidate_pat_id(tid);
 			}
 			Ok(encode_response(fmt, &json!({"ok": true})))
 		}
@@ -612,6 +613,7 @@ pub async fn handle_agent_domain(
 				{
 					row.revoked_at = Some(Utc::now());
 					row.save(&state.db).await?;
+					state.invalidate_pat_id(tid);
 				}
 			} else if kind == "oauth" {
 				let signed_in = leptoskit_auth::SignedIn {

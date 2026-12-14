@@ -365,6 +365,7 @@ pub async fn handle_finish_password_reset(
 		.await
 		.map_err(|e| ApiError::password_reset("policyViolation", e.to_string()))?;
 	let _ = state.auth.sign_out_everywhere(account_id, &info).await;
+	state.invalidate_user_sessions(account_id);
 	Ok(encode_response(fmt, &serde_json::json!({ "ok": true })))
 }
 
@@ -398,6 +399,7 @@ pub async fn handle_sign_out(
 	let fmt = WireFormat::negotiate(&headers);
 	let info = request_info_from_headers(&headers);
 	if let Some(raw) = BackendState::bearer_token(&headers) {
+		state.invalidate_session_token(raw);
 		let token = SessionToken::new(raw);
 		let _ = state.auth.sign_out(&token, &info).await;
 	}

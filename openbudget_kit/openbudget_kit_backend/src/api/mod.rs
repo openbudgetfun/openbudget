@@ -13,6 +13,7 @@ pub mod codec;
 pub mod planning;
 pub mod project;
 pub mod spending_cuts;
+pub mod sql_agg;
 pub mod state;
 
 use axum::Router;
@@ -139,12 +140,14 @@ async fn dispatch_rpc(
 		("auth", "signOut") => auth::handle_sign_out(State(state), headers).await,
 
 		// Monthly Spending Cuts ("Saved from spending")
-		("spendingCut", "review") => spending_cuts::handle_review(State(state), headers, body).await,
+		("spendingCut", "review") => {
+			Box::pin(spending_cuts::handle_review(State(state), headers, body)).await
+		}
 		("spendingCut", "setTarget") => {
-			spending_cuts::handle_set_target(State(state), headers, body).await
+			Box::pin(spending_cuts::handle_set_target(State(state), headers, body)).await
 		}
 		("spendingCut", "clearTarget") => {
-			spending_cuts::handle_clear_target(State(state), headers, body).await
+			Box::pin(spending_cuts::handle_clear_target(State(state), headers, body)).await
 		}
 
 		// Core budgeting, accounts, register, transfers, rules, recurring, reports, FX
@@ -153,31 +156,38 @@ async fn dispatch_rpc(
 			| "envelopeGoal" | "budget" | "payee" | "transaction" | "transactionRule"
 			| "recurringTransaction" | "report" | "fxRate",
 			_,
-		) => budget::dispatch(&state, &endpoint, &method, &headers, &body)
+		) => Box::pin(budget::dispatch(&state, endpoint, &method, &headers, &body))
 			.await?
 			.ok_or_else(|| ApiError::not_found(format!("Unknown endpoint: /{endpoint}/{method}"))),
 
 		// Planning, goals, preferences, imagine, fines & fees notices, tax, wallets, institutions
 		("goal" | "purchase" | "imagine" | "notice" | "tax" | "wallet" | "institution", _) => {
-			planning::dispatch(&state, &endpoint, &method, &headers, &body)
+			Box::pin(planning::dispatch(&state, endpoint, &method, &headers, &body))
 				.await?
 				.ok_or_else(|| ApiError::not_found(format!("Unknown endpoint: /{endpoint}/{method}")))
 		}
 
 		// Private dated project forecasts
-		("project", "forecast") => project::handle_forecast(&state, &headers, &body).await,
+		("project", "forecast") => {
+			Box::pin(project::handle_forecast(&state, &headers, &body)).await
+		}
 
 		// Double-entry ledger, invoicing, receipts, documents, and data imports
-		("ledger", _) => books::handle_ledger(&state, &method, &headers, &body).await,
-		("invoice", _) => books::handle_invoice(&state, &method, &headers, &body).await,
+		("ledger", _) => Box::pin(books::handle_ledger(&state, &method, &headers, &body)).await,
+		("invoice", _) => Box::pin(books::handle_invoice(&state, &method, &headers, &body)).await,
 		("receipt" | "document", _) => {
-			books::handle_receipt_or_document(&state, &endpoint, &method, &headers, &body).await
+			Box::pin(books::handle_receipt_or_document(
+				&state, endpoint, &method, &headers, &body,
+			))
+			.await
 		}
-		("dataImport", _) => books::handle_data_import(&state, &method, &headers, &body).await,
+		("dataImport", _) => {
+			Box::pin(books::handle_data_import(&state, &method, &headers, &body)).await
+		}
 
 		// Money Guide conversations, proposals, PATs, OAuth consent, views, Private AI
 		("agent" | "agentToken" | "agentOAuth" | "agentView" | "privateAi", _) => {
-			agent::handle_agent_domain(&state, &endpoint, &method, &headers, &body).await
+			Box::pin(agent::handle_agent_domain(&state, endpoint, &method, &headers, &body)).await
 		}
 
 		_ => Err(ApiError::not_found(format!(
