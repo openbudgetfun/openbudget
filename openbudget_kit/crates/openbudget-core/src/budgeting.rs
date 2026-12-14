@@ -133,6 +133,11 @@ pub fn fold_envelope_months(
 	})
 }
 
+#[inline]
+const fn month_ordinal(month: i32) -> i32 {
+	(month / 100) * 12 + (month % 100 - 1)
+}
+
 /// Single-pass envelope fold over `[from_month, to_month]`, matching OpenBudget's
 /// zero-sum carryover semantics (positive available carries forward; overspending
 /// deducts from next month's Ready to Assign).
@@ -148,20 +153,156 @@ pub fn fold_envelope_month_range(
 		return Err("to_month must be on or after from_month".to_owned());
 	}
 
+	let from_ord = month_ordinal(from_month);
+	let to_ord = month_ordinal(to_month);
+	let mut min_ord = from_ord;
+	for months in envelopes.values() {
+		for &m in months.keys() {
+			validate_month_key(m)?;
+			let ord = month_ordinal(m);
+			if ord < min_ord {
+				min_ord = ord;
+			}
+		}
+	}
+	for &m in flows.keys() {
+		validate_month_key(m)?;
+		let ord = month_ordinal(m);
+		if ord < min_ord {
+			min_ord = ord;
+		}
+	}
+
+	// Fast dense path for all realistic spans (up to 200 years = 2,400 months):
+	// O(1) slice indexing avoids repeated BTreeMap lookups and allocations.
+	let span = (to_ord - min_ord + 1) as usize;
+	if span <= 2_400 {
+		let mut alloc_by_ord = vec![0i64; span];
+		let mut act_by_ord = vec![0i64; span];
+		let mut avail_by_ord = vec![0i64; span];
+		let mut overspent_by_ord = vec![0i64; span];
+		let mut flow_by_ord = vec![0i64; span];
+		let mut total_allocations = 0i64;
+
+		for (&m, &flow) in flows {
+			let ord = month_ordinal(m);
+			if ord <= to_ord {
+				flow_by_ord[(ord - min_ord) as usize] += flow;
+			}
+		}
+
+		let mut final_balances: HashMap<String, EnvelopeMonthBalance> =
+			HashMap::with_capacity(envelopes.len());
+
+		for (env_id, months) in envelopes {
+			for (&m, amounts) in months {
+				total_allocations += amounts.allocated_minor;
+				let ord = month_ordinal(m);
+				if ord <= to_ord {
+					let idx = (ord - min_ord) as usize;
+					alloc_by_ord[idx] += amounts.allocated_minor;
+					act_by_ord[idx] += amounts.activity_minor;
+				}
+			}
+
+			let Some((&first, _)) = months.first_key_value() else {
+				final_balances.insert(env_id.clone(), EnvelopeMonthBalance::default());
+				continue;
+			};
+			let first_ord = month_ordinal(first);
+			if first_ord > to_ord {
+				final_balances.insert(env_id.clone(), EnvelopeMonthBalance::default());
+				continue;
+			}
+
+			let mut iter = months.iter().peekable();
+			let mut carryover = 0i64;
+			for ord in first_ord..=to_ord {
+				let amounts = match iter.peek() {
+					Some(&(&m, &a)) if month_ordinal(m) == ord => {
+						iter.next();
+						a
+					}
+					_ => EnvelopeMonthAmounts::default(),
+				};
+				let available = carryover + amounts.allocated_minor + amounts.activity_minor;
+				let idx = (ord - min_ord) as usize;
+				avail_by_ord[idx] += available;
+				if available < 0 {
+					overspent_by_ord[idx] += -available;
+				}
+				if ord == to_ord {
+					final_balances.insert(
+						env_id.clone(),
+						EnvelopeMonthBalance {
+							carryover_minor: carryover,
+							allocated_minor: amounts.allocated_minor,
+							activity_minor: amounts.activity_minor,
+							available_minor: available,
+						},
+					);
+				}
+				carryover = available.max(0);
+			}
+		}
+
+		let mut allocated_through = 0i64;
+		let mut flows_through = 0i64;
+		let mut overspent_before = 0i64;
+		let pre_count = (from_ord - min_ord) as usize;
+		for idx in 0..pre_count {
+			allocated_through += alloc_by_ord[idx];
+			flows_through += flow_by_ord[idx];
+			overspent_before += overspent_by_ord[idx];
+		}
+
+		let mut result = BTreeMap::new();
+		let mut month = from_month;
+		for ord in from_ord..=to_ord {
+			let idx = (ord - min_ord) as usize;
+			allocated_through += alloc_by_ord[idx];
+			flows_through += flow_by_ord[idx];
+			let assigned_in_future = total_allocations - allocated_through;
+			let overspent_last_month = if idx > 0 { overspent_by_ord[idx - 1] } else { 0 };
+
+			result.insert(
+				month,
+				EnvelopeMonthTotals {
+					allocated_minor: alloc_by_ord[idx],
+					activity_minor: act_by_ord[idx],
+					overspent_last_month_minor: overspent_last_month,
+					assigned_in_future_minor: assigned_in_future,
+					ready_to_assign_minor: flows_through
+						- allocated_through
+						- overspent_before
+						- assigned_in_future,
+					available_minor: avail_by_ord[idx],
+				},
+			);
+
+			overspent_before += overspent_by_ord[idx];
+			if ord < to_ord {
+				month = next_month(month);
+			}
+		}
+
+		return Ok(EnvelopeMonthRangeResult {
+			months: result,
+			envelopes: final_balances,
+		});
+	}
+
+	// Sparse O(M) prefix-sum fallback for extreme multi-century spans.
 	let mut allocation_by_month: BTreeMap<i32, i64> = BTreeMap::new();
 	let mut activity_by_month: BTreeMap<i32, i64> = BTreeMap::new();
 	let mut total_allocations = 0i64;
 
 	for months in envelopes.values() {
 		for (&m, amounts) in months {
-			validate_month_key(m)?;
 			*allocation_by_month.entry(m).or_insert(0) += amounts.allocated_minor;
 			*activity_by_month.entry(m).or_insert(0) += amounts.activity_minor;
 			total_allocations += amounts.allocated_minor;
 		}
-	}
-	for &m in flows.keys() {
-		validate_month_key(m)?;
 	}
 
 	let mut available_by_month: BTreeMap<i32, i64> = BTreeMap::new();
@@ -179,10 +320,17 @@ pub fn fold_envelope_month_range(
 			continue;
 		}
 
+		let mut iter = months.iter().peekable();
 		let mut carryover = 0i64;
 		let mut current = first;
 		loop {
-			let amounts = months.get(&current).copied().unwrap_or_default();
+			let amounts = match iter.peek() {
+				Some(&(&m, &a)) if m == current => {
+					iter.next();
+					a
+				}
+				_ => EnvelopeMonthAmounts::default(),
+			};
 			let available = carryover + amounts.allocated_minor + amounts.activity_minor;
 			*available_by_month.entry(current).or_insert(0) += available;
 			let overspent = (-available).max(0);
@@ -206,19 +354,41 @@ pub fn fold_envelope_month_range(
 		}
 	}
 
+	let mut alloc_iter = allocation_by_month.iter().peekable();
+	let mut flow_iter = flows.iter().peekable();
+	let mut overspent_iter = overspent_by_month.iter().peekable();
+	let mut allocated_through = 0i64;
+	let mut flows_through = 0i64;
+	let mut overspent_before = 0i64;
+
 	let mut result = BTreeMap::new();
 	let mut month = from_month;
 	loop {
-		let allocated_through: i64 = allocation_by_month
-			.range(..=month)
-			.map(|(_, &v)| v)
-			.sum();
+		while let Some(&(&m, &v)) = alloc_iter.peek() {
+			if m <= month {
+				allocated_through += v;
+				alloc_iter.next();
+			} else {
+				break;
+			}
+		}
+		while let Some(&(&m, &v)) = flow_iter.peek() {
+			if m <= month {
+				flows_through += v;
+				flow_iter.next();
+			} else {
+				break;
+			}
+		}
+		while let Some(&(&m, &v)) = overspent_iter.peek() {
+			if m < month {
+				overspent_before += v;
+				overspent_iter.next();
+			} else {
+				break;
+			}
+		}
 		let assigned_in_future = total_allocations - allocated_through;
-		let flows_through: i64 = flows.range(..=month).map(|(_, &v)| v).sum();
-		let overspent_before: i64 = overspent_by_month
-			.range(..month)
-			.map(|(_, &v)| v)
-			.sum();
 		let overspent_last_month = prev_month(month)
 			.and_then(|p| overspent_by_month.get(&p).copied())
 			.unwrap_or(0);
@@ -350,5 +520,56 @@ mod tests {
 		let g = res.envelopes["groceries"];
 		assert_eq!(g.carryover_minor, 0);
 		assert_eq!(g.available_minor, 20_000);
+	}
+
+	#[test]
+	fn fold_24_month_range_tracks_carryover_overspending_and_future_allocations() {
+		let mut envelopes = HashMap::new();
+		let mut rent = BTreeMap::new();
+		let mut food = BTreeMap::new();
+		let mut flows = BTreeMap::new();
+
+		let mut m = 202501;
+		for idx in 0..24 {
+			flows.insert(m, 400_000);
+			rent.insert(
+				m,
+				EnvelopeMonthAmounts {
+					allocated_minor: 150_000,
+					activity_minor: -150_000,
+				},
+			);
+			// Overspend by 5,000 in month 3, otherwise save 5,000 each month.
+			let act = if idx == 2 { -55_000 } else { -45_000 };
+			food.insert(
+				m,
+				EnvelopeMonthAmounts {
+					allocated_minor: 50_000,
+					activity_minor: act,
+				},
+			);
+			m = next_month(m);
+		}
+		// Future allocation beyond to_month (202612) -> 202701
+		rent.insert(
+			202701,
+			EnvelopeMonthAmounts {
+				allocated_minor: 25_000,
+				activity_minor: 0,
+			},
+		);
+		envelopes.insert("rent".into(), rent);
+		envelopes.insert("food".into(), food);
+
+		let range = fold_envelope_month_range(202501, 202612, &envelopes, &flows).unwrap();
+		assert_eq!(range.months.len(), 24);
+		assert_eq!(range.months[&202504].overspent_last_month_minor, 0); // had 10,000 carryover -> net +5,000
+		assert_eq!(range.months[&202612].assigned_in_future_minor, 25_000);
+		let single = fold_envelope_months(202612, &envelopes, &flows).unwrap();
+		assert_eq!(
+			range.months[&202612].ready_to_assign_minor,
+			single.ready_to_assign_minor
+		);
+		assert_eq!(range.envelopes, single.envelopes);
 	}
 }

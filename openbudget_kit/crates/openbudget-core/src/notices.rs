@@ -6,7 +6,6 @@ use std::sync::LazyLock;
 
 use chrono::Duration;
 use chrono::NaiveDate;
-use regex::Regex;
 use serde::Deserialize;
 use serde::Serialize;
 
@@ -270,60 +269,85 @@ pub fn default_notice_schedule(
 	}
 }
 
-static WHITESPACE_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\s+").unwrap());
+const FEE_KINDS: [NoticeKind; 7] = [
+	NoticeKind::PrivateParkingCharge,
+	NoticeKind::CouncilPcn,
+	NoticeKind::FixedPenalty,
+	NoticeKind::CourtFine,
+	NoticeKind::OverdraftCharge,
+	NoticeKind::LatePaymentFee,
+	NoticeKind::BankCharge,
+];
 
-static FEE_PATTERNS: LazyLock<Vec<(NoticeKind, Regex)>> = LazyLock::new(|| {
-	vec![
-		(
-			NoticeKind::PrivateParkingCharge,
-			Regex::new(
-				r"(?i)parking ?eye|euro ?car ?parks|horizon parking|smart parking|parking control management|\bukpc\b|uk parking control|excel parking|civil enforcement ltd|vehicle control services|premier park|met parking|highview parking|now parking|\bapcoa\b.*charge|parking charge notice|private parking",
-			)
-			.unwrap(),
-		),
-		(
-			NoticeKind::CouncilPcn,
-			Regex::new(
-				r"(?i)\bpcns?\b|penalty charge|parking (fine|penalty|services)|bus lane|traffic enforcement|moving traffic|congestion charge|\bulez\b|low emission|dart ?charge|london tribunals|council.*parking|parking.*council",
-			)
-			.unwrap(),
-		),
-		(
-			NoticeKind::FixedPenalty,
-			Regex::new(r"(?i)fixed penalty|\bfpn\b|speeding|speed awareness|\bndors\b|penaltynotice|police.*penalty")
-				.unwrap(),
-		),
-		(
-			NoticeKind::CourtFine,
-			Regex::new(r"(?i)\bhmcts\b|magistrates|court fine|courts? service").unwrap(),
-		),
-		(
-			NoticeKind::OverdraftCharge,
-			Regex::new(r"(?i)overdraft|\bo/?d (interest|fee|charge)|unarranged").unwrap(),
-		),
-		(
-			NoticeKind::LatePaymentFee,
-			Regex::new(r"(?i)late (payment )?(fee|charge)|late payment|default (fee|charge)|missed payment|over ?limit (fee|charge)")
-				.unwrap(),
-		),
-		(
-			NoticeKind::BankCharge,
-			Regex::new(r"(?i)(refused|unpaid|returned|bounced) (payment|item|transaction|direct debit|dd)s? (fee|charge)|(paid|unpaid) item (fee|charge)|returned (direct debit|dd|cheque)")
-				.unwrap(),
-		),
-	]
+const FEE_PATTERN_STRS: [&str; 7] = [
+	r"parking ?eye|euro ?car ?parks|horizon parking|smart parking|parking control management|\bukpc\b|uk parking control|excel parking|civil enforcement ltd|vehicle control services|premier park|met parking|highview parking|now parking|\bapcoa\b.*charge|parking charge notice|private parking",
+	r"\bpcns?\b|penalty charge|parking (fine|penalty|services)|bus lane|traffic enforcement|moving traffic|congestion charge|\bulez\b|low emission|dart ?charge|london tribunals|council.*parking|parking.*council",
+	r"fixed penalty|\bfpn\b|speeding|speed awareness|\bndors\b|penaltynotice|police.*penalty",
+	r"\bhmcts\b|magistrates|court fine|courts? service",
+	r"overdraft|\bo/?d (interest|fee|charge)|unarranged",
+	r"late (payment )?(fee|charge)|late payment|default (fee|charge)|missed payment|over ?limit (fee|charge)",
+	r"(refused|unpaid|returned|bounced) (payment|item|transaction|direct debit|dd)s? (fee|charge)|(paid|unpaid) item (fee|charge)|returned (direct debit|dd|cheque)",
+];
+
+static FEE_PATTERN_SET: LazyLock<regex::bytes::RegexSet> = LazyLock::new(|| {
+	regex::bytes::RegexSetBuilder::new(FEE_PATTERN_STRS)
+		.unicode(false)
+		.case_insensitive(true)
+		.build()
+		.unwrap()
 });
+
+#[inline]
+fn needs_whitespace_collapse(text: &str) -> bool {
+	let mut prev_space = false;
+	for &b in text.as_bytes() {
+		if b == b' ' {
+			if prev_space {
+				return true;
+			}
+			prev_space = true;
+		} else if b.is_ascii_whitespace() || b >= 0x80 {
+			return true;
+		} else {
+			prev_space = false;
+		}
+	}
+	false
+}
+
+fn collapse_whitespace(text: &str) -> String {
+	let mut out = String::with_capacity(text.len());
+	let mut in_ws = false;
+	for ch in text.chars() {
+		if ch.is_whitespace() {
+			if !in_ws {
+				out.push(' ');
+				in_ws = true;
+			}
+		} else {
+			out.push(ch);
+			in_ws = false;
+		}
+	}
+	out
+}
 
 /// Classifies a transaction description / payee into a fine or fee kind.
 #[must_use]
 pub fn classify_fee_text(text: &str) -> Option<NoticeKind> {
-	let flat = WHITESPACE_RE.replace_all(text, " ");
-	for (kind, pattern) in FEE_PATTERNS.iter() {
-		if pattern.is_match(&flat) {
-			return Some(*kind);
-		}
+	if !needs_whitespace_collapse(text) {
+		return FEE_PATTERN_SET
+			.matches(text.as_bytes())
+			.iter()
+			.next()
+			.map(|idx| FEE_KINDS[idx]);
 	}
-	None
+	let flat = collapse_whitespace(text);
+	FEE_PATTERN_SET
+		.matches(flat.as_bytes())
+		.iter()
+		.next()
+		.map(|idx| FEE_KINDS[idx])
 }
 
 #[must_use]
@@ -567,5 +591,29 @@ mod tests {
 		assert_eq!(reviews[0].spent_minor, 11_200);
 		// 40% of £100 = £40 + 100% of £12 = £12 -> £52 (5200p)
 		assert_eq!(reviews[0].could_have_saved_up_to_minor, 5_200);
+	}
+
+	#[test]
+	fn classifies_collapsed_whitespace_and_respects_priority() {
+		assert_eq!(
+			classify_fee_text("Late\t payment\n  fee"),
+			Some(NoticeKind::LatePaymentFee)
+		);
+		assert_eq!(
+			classify_fee_text("PARKINGEYE\t  council PCN"),
+			Some(NoticeKind::PrivateParkingCharge)
+		);
+		assert_eq!(
+			classify_fee_text("TFL ULEZ charge"),
+			Some(NoticeKind::CouncilPcn)
+		);
+		assert_eq!(
+			classify_fee_text("Unarranged overdraft interest"),
+			Some(NoticeKind::OverdraftCharge)
+		);
+		assert_eq!(
+			classify_fee_text("Unpaid direct debit fee"),
+			Some(NoticeKind::BankCharge)
+		);
 	}
 }

@@ -14,18 +14,22 @@
 
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
+use std::collections::HashMap;
 use std::sync::LazyLock;
 
 use chrono::Duration;
 use chrono::NaiveDate;
-use regex::Regex;
+use regex::RegexSet;
+use regex::RegexSetBuilder;
 use serde::Deserialize;
 use serde::Serialize;
 
 use crate::guidance::GUIDANCE_DISCLAIMER;
 use crate::guidance::SPENDING_CUTS_EMAIL_PRIVACY_NOTE;
 use crate::notices::FeePayment;
+use crate::notices::NoticeKind;
 use crate::notices::TrackedNotice;
+use crate::notices::classify_fee_text;
 use crate::notices::review_fines_and_fees;
 
 /// One outgoing spending transaction in the entity's base currency.
@@ -220,76 +224,175 @@ pub struct SpendingCutsReview {
 	pub email_privacy_note: String,
 }
 
-static CARD_PREFIX_RE: LazyLock<Regex> = LazyLock::new(|| {
-	Regex::new(r"(?i)^(card payment to |pos |debit card |visa |mastercard |amex |dd |so |direct debit |sq \*|tst\*|sp |paypal \*|apple\.com/bill |google \*|amzn mktp |amzn\*|crv\*)")
-		.unwrap()
-});
-static STORE_SUFFIX_RE: LazyLock<Regex> = LazyLock::new(|| {
-	Regex::new(r"(?i)(\s+#\d+|\s+\d{3,}|\s+(uk|gb|us|de|ng|ltd|limited|llc|inc|plc|gmbh|london|manchester|ny|ca)\b)+$")
-		.unwrap()
-});
-static NON_ALNUM_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[^a-z0-9+]+").unwrap());
-static MULTI_SPACE_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\s+").unwrap());
+const CARD_PREFIXES: &[&str] = &[
+	"card payment to ",
+	"pos ",
+	"debit card ",
+	"visa ",
+	"mastercard ",
+	"amex ",
+	"dd ",
+	"so ",
+	"direct debit ",
+	"sq *",
+	"tst*",
+	"sp ",
+	"paypal *",
+	"apple.com/bill ",
+	"google *",
+	"amzn mktp ",
+	"amzn*",
+	"crv*",
+];
 
-static OVERLAP_BUCKETS: LazyLock<Vec<(&'static str, &'static str, Regex)>> = LazyLock::new(|| {
-	vec![
-		(
-			"video_streaming",
-			"Video streaming subscriptions",
-			// Note: `Disney+` and `Discovery+` end in `+` (non-word), so do NOT wrap `+` inside `\b...\b`.
-			Regex::new(
-				r"(?i)(?:\b(?:netflix|disney plus|prime video|amazon prime|apple tv|hulu|max|hbo|now tv|paramount|peacock|youtube premium|crunchyroll|mubi)\b|disney\+|discovery\+|apple tv\+|paramount\+)",
-			)
-			.unwrap(),
-		),
-		(
-			"music_streaming",
-			"Music & audio subscriptions",
-			Regex::new(r"(?i)\b(?:spotify|apple music|tidal|deezer|youtube music|amazon music|audible|soundcloud)\b")
-				.unwrap(),
-		),
-		(
-			"cloud_storage",
-			"Cloud storage plans",
-			Regex::new(r"(?i)(?:\b(?:icloud|google one|dropbox|onedrive|box|backblaze|pcloud)\b|icloud\+)")
-				.unwrap(),
-		),
-		(
-			"ai_subscriptions",
-			"AI assistant subscriptions",
-			Regex::new(r"(?i)\b(?:openai|chatgpt|claude|anthropic|perplexity|cursor|midjourney|github copilot|gemini advanced)\b")
-				.unwrap(),
-		),
-		(
-			"delivery_passes",
-			"Delivery memberships",
-			Regex::new(r"(?i)(?:\b(?:deliveroo plus|uber one|dashpass|doordash|instacart|just eat|grubhub)\b|deliveroo\+)")
-				.unwrap(),
-		),
-		(
-			"fitness_gym",
-			"Fitness & gym memberships",
-			Regex::new(r"(?i)\b(?:puregym|virgin active|david lloyd|nuffield|peloton|classpass|equinox|planet fitness|anytime fitness|gymbox|third space|strava)\b")
-				.unwrap(),
-		),
-	]
+#[inline]
+fn is_store_suffix_token(tok: &str) -> bool {
+	if let Some(rest) = tok.strip_prefix('#') {
+		return !rest.is_empty() && rest.bytes().all(|b| b.is_ascii_digit());
+	}
+	if tok.len() >= 3 && tok.bytes().all(|b| b.is_ascii_digit()) {
+		return true;
+	}
+	matches!(
+		tok,
+		"uk" | "gb"
+			| "us"
+			| "de"
+			| "ng"
+			| "ltd"
+			| "limited"
+			| "llc"
+			| "inc"
+			| "plc"
+			| "gmbh"
+			| "london"
+			| "manchester"
+			| "ny"
+			| "ca"
+	)
+}
+
+const OVERLAP_BUCKET_LABELS: [&str; 6] = [
+	"Video streaming subscriptions",
+	"Music & audio subscriptions",
+	"Cloud storage plans",
+	"AI assistant subscriptions",
+	"Delivery memberships",
+	"Fitness & gym memberships",
+];
+
+const OVERLAP_BUCKET_PATTERNS: [&str; 6] = [
+	// Note: `Disney+` and `Discovery+` end in `+` (non-word), so do NOT wrap `+` inside `\b...\b`.
+	r"(?:\b(?:netflix|disney plus|prime video|amazon prime|apple tv|hulu|max|hbo|now tv|paramount|peacock|youtube premium|crunchyroll|mubi)\b|disney\+|discovery\+|apple tv\+|paramount\+)",
+	r"\b(?:spotify|apple music|tidal|deezer|youtube music|amazon music|audible|soundcloud)\b",
+	r"(?:\b(?:icloud|google one|dropbox|onedrive|box|backblaze|pcloud)\b|icloud\+)",
+	r"\b(?:openai|chatgpt|claude|anthropic|perplexity|cursor|midjourney|github copilot|gemini advanced)\b",
+	r"(?:\b(?:deliveroo plus|uber one|dashpass|doordash|instacart|just eat|grubhub)\b|deliveroo\+)",
+	r"\b(?:puregym|virgin active|david lloyd|nuffield|peloton|classpass|equinox|planet fitness|anytime fitness|gymbox|third space|strava)\b",
+];
+
+static OVERLAP_BUCKET_SET: LazyLock<RegexSet> = LazyLock::new(|| {
+	RegexSetBuilder::new(OVERLAP_BUCKET_PATTERNS)
+		.unicode(false)
+		.case_insensitive(true)
+		.build()
+		.unwrap()
 });
 
 /// Normalizes a merchant / payee string into a stable grouping key while
 /// preserving meaningful `+` marks (such as `disney+`).
 #[must_use]
 pub fn normalize_merchant_key(raw: &str) -> String {
-	let mut s = raw.trim().to_lowercase();
-	loop {
-		let next = CARD_PREFIX_RE.replace(&s, "").trim().to_owned();
-		if next == s {
+	let trimmed = raw.trim();
+	if trimmed.is_empty() {
+		return String::new();
+	}
+	let lower = if trimmed.is_ascii() {
+		trimmed.to_ascii_lowercase()
+	} else {
+		trimmed.to_lowercase()
+	};
+	let mut s = lower.as_str();
+
+	'prefix: loop {
+		for &prefix in CARD_PREFIXES {
+			if let Some(rest) = s.strip_prefix(prefix) {
+				s = rest.trim_start();
+				continue 'prefix;
+			}
+		}
+		break;
+	}
+
+	while let Some(ws_idx) = s.rfind(|c: char| c.is_whitespace()) {
+		let tok = &s[ws_idx..].trim_start();
+		if is_store_suffix_token(tok) {
+			s = s[..ws_idx].trim_end();
+		} else {
 			break;
 		}
-		s = next;
 	}
-	s = STORE_SUFFIX_RE.replace(&s, "").trim().to_owned();
-	let s = NON_ALNUM_RE.replace_all(&s, " ");
-	MULTI_SPACE_RE.replace_all(s.trim(), " ").into_owned()
+
+	let mut out = String::with_capacity(s.len());
+	let mut need_space = false;
+	for &b in s.as_bytes() {
+		if b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'+' {
+			if need_space && !out.is_empty() {
+				out.push(' ');
+			}
+			out.push(b as char);
+			need_space = false;
+		} else {
+			need_space = true;
+		}
+	}
+	out
+}
+
+#[inline]
+fn fmt_iso_date(d: NaiveDate) -> String {
+	use chrono::Datelike as _;
+	let y = d.year().clamp(0, 9999) as u32;
+	let m = d.month();
+	let day = d.day();
+	let buf = [
+		b'0' + ((y / 1000) % 10) as u8,
+		b'0' + ((y / 100) % 10) as u8,
+		b'0' + ((y / 10) % 10) as u8,
+		b'0' + (y % 10) as u8,
+		b'-',
+		b'0' + (m / 10) as u8,
+		b'0' + (m % 10) as u8,
+		b'-',
+		b'0' + (day / 10) as u8,
+		b'0' + (day % 10) as u8,
+	];
+	// All bytes are ASCII digits and '-'.
+	String::from_utf8(buf.to_vec()).expect("ascii date")
+}
+
+fn merchant_email_search_terms_with_key(merchant_name: &str, key: &str) -> Vec<String> {
+	let trimmed = merchant_name.trim();
+	if trimmed.is_empty() {
+		return Vec::new();
+	}
+	let mut out = Vec::with_capacity(3);
+	out.push(trimmed.to_owned());
+	let same_as_trimmed = if trimmed.is_ascii() {
+		trimmed.eq_ignore_ascii_case(key)
+	} else {
+		key == trimmed.to_lowercase()
+	};
+	if !key.is_empty() && !same_as_trimmed {
+		out.push(key.to_owned());
+	}
+	if let Some(first_word) = key.split_whitespace().next()
+		&& first_word.len() >= 4
+		&& first_word != key
+	{
+		out.push(first_word.to_owned());
+	}
+	out
 }
 
 /// Produces clean search keywords an email-enabled AI app can search for in
@@ -301,18 +404,7 @@ pub fn merchant_email_search_terms(merchant_name: &str) -> Vec<String> {
 		return Vec::new();
 	}
 	let key = normalize_merchant_key(trimmed);
-	let mut out = Vec::new();
-	out.push(trimmed.to_owned());
-	if !key.is_empty() && key != trimmed.to_lowercase() {
-		out.push(key.clone());
-	}
-	if let Some(first_word) = key.split_whitespace().next()
-		&& first_word.len() >= 4
-		&& first_word != key
-	{
-		out.push(first_word.to_owned());
-	}
-	out
+	merchant_email_search_terms_with_key(trimmed, &key)
 }
 
 /// Computes the average monthly spend over a lookback window in days (30-day
@@ -408,79 +500,94 @@ pub fn analyze_spending_cuts(
 	};
 	let target_met = target_minor > 0 && saved_per_month_minor >= target_minor;
 
-	// 2. Per-envelope and per-merchant comparison (prior window vs recent 30 days).
-	let mut env_prior: BTreeMap<String, (Option<String>, i64)> = BTreeMap::new();
-	let mut env_recent: BTreeMap<String, (Option<String>, i64)> = BTreeMap::new();
-	let mut env_window: BTreeMap<String, (String, Option<String>, i64)> = BTreeMap::new();
-	let mut merchant_prior: BTreeMap<String, (String, i64)> = BTreeMap::new();
-	let mut merchant_recent: BTreeMap<String, (String, i64)> = BTreeMap::new();
+	// 2. Pre-normalize unique merchant strings once, then accumulate envelope,
+	//    merchant, and in-window groupings in a single pass with zero key clones.
+	let mut merchant_key_cache: HashMap<&str, String> = HashMap::with_capacity(64);
+	for e in expenses {
+		if e.amount_minor > 0 && !merchant_key_cache.contains_key(e.merchant_name.as_str()) {
+			merchant_key_cache.insert(
+				e.merchant_name.as_str(),
+				normalize_merchant_key(&e.merchant_name),
+			);
+		}
+	}
+
+	let mut env_prior: BTreeMap<&str, (Option<&str>, i64)> = BTreeMap::new();
+	let mut env_recent: BTreeMap<&str, (Option<&str>, i64)> = BTreeMap::new();
+	let mut env_window: BTreeMap<&str, (&str, Option<&str>, i64)> = BTreeMap::new();
+	let mut merchant_prior: BTreeMap<&str, (&str, i64)> = BTreeMap::new();
+	let mut merchant_recent: BTreeMap<&str, (&str, i64)> = BTreeMap::new();
+	let mut by_merchant: BTreeMap<&str, Vec<&SpendingExpense>> = BTreeMap::new();
 
 	for e in expenses {
 		if e.amount_minor <= 0 {
 			continue;
 		}
-		let env_label = e
-			.envelope_name
-			.clone()
-			.unwrap_or_else(|| "Uncategorised".to_owned());
-		let m_key = normalize_merchant_key(&e.merchant_name);
-		let m_display = if e.merchant_name.trim().is_empty() {
-			e.description.trim().to_owned()
+		let env_label = e.envelope_name.as_deref().unwrap_or("Uncategorised");
+		let m_key = merchant_key_cache
+			.get(e.merchant_name.as_str())
+			.map(String::as_str)
+			.unwrap_or("");
+		let m_trimmed = e.merchant_name.trim();
+		let m_display = if m_trimmed.is_empty() {
+			e.description.trim()
 		} else {
-			e.merchant_name.trim().to_owned()
+			m_trimmed
 		};
 
 		if e.date >= recent_start && e.date <= as_of {
 			let entry = env_recent
-				.entry(env_label.clone())
-				.or_insert_with(|| (e.envelope_id.clone(), 0));
+				.entry(env_label)
+				.or_insert_with(|| (e.envelope_id.as_deref(), 0));
 			entry.1 += e.amount_minor;
 			if !m_key.is_empty() {
 				let me = merchant_recent
-					.entry(m_key.clone())
-					.or_insert_with(|| (m_display.clone(), 0));
+					.entry(m_key)
+					.or_insert_with(|| (m_display, 0));
 				me.1 += e.amount_minor;
 			}
 		} else if e.date >= prior_start && e.date <= prior_end {
 			let entry = env_prior
-				.entry(env_label.clone())
-				.or_insert_with(|| (e.envelope_id.clone(), 0));
+				.entry(env_label)
+				.or_insert_with(|| (e.envelope_id.as_deref(), 0));
 			entry.1 += e.amount_minor;
 			if !m_key.is_empty() {
 				let me = merchant_prior
-					.entry(m_key.clone())
-					.or_insert_with(|| (m_display.clone(), 0));
+					.entry(m_key)
+					.or_insert_with(|| (m_display, 0));
 				me.1 += e.amount_minor;
 			}
 		}
 
-		if e.date >= window_start
-			&& e.date <= as_of
-			&& let Some(env_id) = &e.envelope_id
-		{
-			let entry = env_window
-				.entry(env_id.clone())
-				.or_insert_with(|| (env_label.clone(), e.category_name.clone(), 0));
-			entry.2 += e.amount_minor;
+		if e.date >= window_start && e.date <= as_of {
+			if let Some(env_id) = e.envelope_id.as_deref() {
+				let entry = env_window
+					.entry(env_id)
+					.or_insert_with(|| (env_label, e.category_name.as_deref(), 0));
+				entry.2 += e.amount_minor;
+			}
+			if !m_key.is_empty() {
+				by_merchant.entry(m_key).or_default().push(e);
+			}
 		}
 	}
 
 	let mut already_reduced_envelopes = Vec::new();
 	let mut rising_categories = Vec::new();
-	let all_env_names: BTreeSet<String> = env_prior
+	let all_env_names: BTreeSet<&str> = env_prior
 		.keys()
 		.chain(env_recent.keys())
-		.cloned()
+		.copied()
 		.collect();
 	for env_name in all_env_names {
-		let (id_p, p_tot) = env_prior.get(&env_name).cloned().unwrap_or((None, 0));
-		let (id_r, r_tot) = env_recent.get(&env_name).cloned().unwrap_or((None, 0));
+		let (id_p, p_tot) = env_prior.get(env_name).copied().unwrap_or((None, 0));
+		let (id_r, r_tot) = env_recent.get(env_name).copied().unwrap_or((None, 0));
 		let p_monthly = (p_tot * 30) / prior_days;
 		let r_monthly = r_tot;
 		if p_monthly > r_monthly && (p_monthly - r_monthly) >= 500 {
 			already_reduced_envelopes.push(SpendingReductionItem {
-				name: env_name.clone(),
-				id: id_r.or(id_p),
+				name: env_name.to_owned(),
+				id: id_r.or(id_p).map(str::to_owned),
 				prior_monthly_minor: p_monthly,
 				recent_monthly_minor: r_monthly,
 				saved_per_month_minor: p_monthly - r_monthly,
@@ -490,8 +597,8 @@ pub fn analyze_spending_cuts(
 			let bps = (diff * 10_000) / p_monthly;
 			if diff >= 1_000 && bps >= 1_500 {
 				rising_categories.push(RisingCategoryFinding {
-					envelope_id: id_r.or(id_p),
-					envelope_name: env_name.clone(),
+					envelope_id: id_r.or(id_p).map(str::to_owned),
+					envelope_name: env_name.to_owned(),
 					prior_monthly_minor: p_monthly,
 					recent_monthly_minor: r_monthly,
 					increase_monthly_minor: diff,
@@ -507,12 +614,12 @@ pub fn analyze_spending_cuts(
 	rising_categories.sort_by(|a, b| b.increase_monthly_minor.cmp(&a.increase_monthly_minor));
 
 	let mut already_reduced_merchants = Vec::new();
-	for (key, (name, p_tot)) in &merchant_prior {
+	for (&key, &(name, p_tot)) in &merchant_prior {
 		let p_monthly = (p_tot * 30) / prior_days;
 		let r_monthly = merchant_recent.get(key).map(|(_, v)| *v).unwrap_or(0);
 		if p_monthly > r_monthly && (p_monthly - r_monthly) >= 500 {
 			already_reduced_merchants.push(SpendingReductionItem {
-				name: name.clone(),
+				name: name.to_owned(),
 				id: None,
 				prior_monthly_minor: p_monthly,
 				recent_monthly_minor: r_monthly,
@@ -522,15 +629,6 @@ pub fn analyze_spending_cuts(
 	}
 	already_reduced_merchants.sort_by(|a, b| b.saved_per_month_minor.cmp(&a.saved_per_month_minor));
 	already_reduced_merchants.truncate(10);
-
-	// 3. Group in-window expenses by normalized merchant key.
-	let mut by_merchant: BTreeMap<String, Vec<&SpendingExpense>> = BTreeMap::new();
-	for e in &in_window {
-		let key = normalize_merchant_key(&e.merchant_name);
-		if !key.is_empty() {
-			by_merchant.entry(key).or_default().push(*e);
-		}
-	}
 
 	// 4. Recurring charges (scheduled + detected) and frequent habit spend.
 	let mut recurring_charges: Vec<RecurringChargeFinding> = Vec::new();
@@ -617,10 +715,16 @@ pub fn analyze_spending_cuts(
 		let display = list
 			.last()
 			.map(|e| e.merchant_name.trim().to_owned())
-			.unwrap_or_else(|| key.clone());
+			.unwrap_or_else(|| key.to_owned());
+		let mut cached_search_terms: Option<Vec<String>> = None;
+		let mut get_search_terms = || -> Vec<String> {
+			cached_search_terms
+				.get_or_insert_with(|| merchant_email_search_terms_with_key(&display, key))
+				.clone()
+		};
 
 		// Same-window duplicate check (same merchant, same or <=2% amount difference, within 3 days).
-		let mut flagged_indices = BTreeSet::new();
+		let mut last_flagged: Option<usize> = None;
 		for i in 1..list.len() {
 			let prev = list[i - 1];
 			let curr = list[i];
@@ -630,27 +734,25 @@ pub fn analyze_spending_cuts(
 			if (0..=3).contains(&gap_days)
 				&& curr.amount_minor >= 300
 				&& diff * 100 <= max_amt * 2
-				&& !flagged_indices.contains(&(i - 1))
+				&& last_flagged != Some(i - 1)
 			{
-				flagged_indices.insert(i - 1);
-				flagged_indices.insert(i);
-				let accounts: Vec<String> = [prev.account_name.clone(), curr.account_name.clone()]
-					.into_iter()
-					.collect::<BTreeSet<_>>()
-					.into_iter()
-					.collect();
+				last_flagged = Some(i);
+				let accounts = if prev.account_name == curr.account_name {
+					vec![prev.account_name.clone()]
+				} else if prev.account_name < curr.account_name {
+					vec![prev.account_name.clone(), curr.account_name.clone()]
+				} else {
+					vec![curr.account_name.clone(), prev.account_name.clone()]
+				};
 				possible_duplicates.push(PossibleDuplicateFinding {
 					kind: "same_window_duplicate".into(),
 					title: format!("Possible duplicate charge at {display}"),
 					merchants: vec![display.clone()],
 					accounts,
-					dates: vec![
-						prev.date.format("%Y-%m-%d").to_string(),
-						curr.date.format("%Y-%m-%d").to_string(),
-					],
+					dates: vec![fmt_iso_date(prev.date), fmt_iso_date(curr.date)],
 					amount_minor: curr.amount_minor,
 					estimated_monthly_saving_minor: curr.amount_minor,
-					email_search_terms: merchant_email_search_terms(&display),
+					email_search_terms: get_search_terms(),
 					explanation: format!(
 						"Two matching charges for {display} appeared within {gap_days} day(s). Email receipts for those dates can confirm whether one was a duplicate."
 					),
@@ -660,7 +762,7 @@ pub fn analyze_spending_cuts(
 
 		// Detect recurring cadence vs frequent small habit spending.
 		let mut detected_cadence: Option<&'static str> = None;
-		if list.len() >= 2 && !recurring_keys.contains(&key) {
+		if list.len() >= 2 && !recurring_keys.contains(key) {
 			let mut gaps: Vec<i64> = list
 				.windows(2)
 				.map(|w| (w[1].date - w[0].date).num_days())
@@ -715,21 +817,21 @@ pub fn analyze_spending_cuts(
 				"Detected recurring charge from transaction history.".to_owned()
 			};
 
-			recurring_keys.insert(key.clone());
+			recurring_keys.insert(key.to_owned());
 			recurring_charges.push(RecurringChargeFinding {
-				merchant_key: key.clone(),
+				merchant_key: key.to_owned(),
 				merchant_name: display.clone(),
 				cadence: cadence.into(),
 				source: "detected".into(),
 				latest_amount_minor: last.amount_minor,
 				estimated_monthly_minor: est_monthly,
 				charge_count: list.len(),
-				last_charged_on: last.date.format("%Y-%m-%d").to_string(),
+				last_charged_on: fmt_iso_date(last.date),
 				price_increased,
 				price_increase_minor,
 				account_names: accounts.clone(),
 				envelope_name: last.envelope_name.clone(),
-				email_search_terms: merchant_email_search_terms(&display),
+				email_search_terms: get_search_terms(),
 				note,
 			});
 
@@ -744,17 +846,17 @@ pub fn analyze_spending_cuts(
 						.iter()
 						.rev()
 						.take(4)
-						.map(|e| e.date.format("%Y-%m-%d").to_string())
+						.map(|e| fmt_iso_date(e.date))
 						.collect(),
 					amount_minor: last.amount_minor,
 					estimated_monthly_saving_minor: est_monthly,
-					email_search_terms: merchant_email_search_terms(&display),
+					email_search_terms: get_search_terms(),
 					explanation: format!(
 						"Recurring charges for {display} appear across more than one account. Checking billing emails can confirm whether two accounts or plans are active."
 					),
 				});
 			}
-		} else if !recurring_keys.contains(&key) && list.len() >= 4 {
+		} else if !recurring_keys.contains(key) && list.len() >= 4 {
 			// Frequent small habit spending (e.g. coffee shops, takeaway lunches).
 			let total: i64 = list.iter().map(|e| e.amount_minor).sum();
 			let monthly = (total * 30) / (lookback as i64);
@@ -762,7 +864,7 @@ pub fn analyze_spending_cuts(
 			if monthly >= 1_000 {
 				let trim_quarter = monthly / 4;
 				frequent_spend.push(FrequentSpendFinding {
-					merchant_key: key.clone(),
+					merchant_key: key.to_owned(),
 					merchant_name: display.clone(),
 					visit_count: list.len(),
 					average_visit_minor: avg_visit,
@@ -779,11 +881,23 @@ pub fn analyze_spending_cuts(
 	}
 
 	// 5. Overlapping subscription category detection (e.g., Netflix + Disney+).
-	for (_bucket_id, bucket_label, regex) in OVERLAP_BUCKETS.iter() {
-		let matches: Vec<&RecurringChargeFinding> = recurring_charges
-			.iter()
-			.filter(|r| regex.is_match(&r.merchant_name) || regex.is_match(&r.merchant_key))
-			.collect();
+	let mut bucket_matches: [Vec<&RecurringChargeFinding>; 6] = Default::default();
+	for r in &recurring_charges {
+		let mut seen_mask = 0u8;
+		for idx in OVERLAP_BUCKET_SET.matches(&r.merchant_name).iter() {
+			seen_mask |= 1u8 << idx;
+		}
+		for idx in OVERLAP_BUCKET_SET.matches(&r.merchant_key).iter() {
+			seen_mask |= 1u8 << idx;
+		}
+		for (idx, slot) in bucket_matches.iter_mut().enumerate() {
+			if (seen_mask & (1u8 << idx)) != 0 {
+				slot.push(r);
+			}
+		}
+	}
+	for (bucket_idx, matches) in bucket_matches.into_iter().enumerate() {
+		let bucket_label = OVERLAP_BUCKET_LABELS[bucket_idx];
 		if matches.len() >= 2 {
 			let merchants: Vec<String> = matches.iter().map(|m| m.merchant_name.clone()).collect();
 			let accounts: Vec<String> = matches
@@ -842,7 +956,7 @@ pub fn analyze_spending_cuts(
 				return None;
 			}
 			let pref = preferences
-				.get(&env_id)
+				.get(env_id)
 				.copied()
 				.unwrap_or(EnjoyPreference::Neutral);
 			let (trim_bps, explanation) = match pref {
@@ -866,9 +980,9 @@ pub fn analyze_spending_cuts(
 				),
 			};
 			Some(EnvelopeTrimFinding {
-				envelope_id: env_id,
-				envelope_name: env_name,
-				category_name,
+				envelope_id: env_id.to_owned(),
+				envelope_name: env_name.to_owned(),
+				category_name: category_name.map(str::to_owned),
 				monthly_spend_minor: monthly,
 				suggested_trim_monthly_minor: (monthly * trim_bps) / 10_000,
 				preference: pref,
@@ -889,15 +1003,29 @@ pub fn analyze_spending_cuts(
 	});
 
 	// 7. Avoidable fines & fees (in entity currency only — never summing across currencies).
-	let fee_payments: Vec<FeePayment> = in_window
-		.iter()
-		.map(|e| FeePayment {
-			date: e.date,
-			amount_minor: e.amount_minor,
-			currency_code: e.currency_code.clone(),
-			text: format!("{} {}", e.merchant_name, e.description),
-		})
-		.collect();
+	// Deduplicate `(merchant_name, description)` so repeated non-fee merchants only
+	// run classification once and never allocate a `FeePayment`.
+	let mut fee_cache: HashMap<(&str, &str), Option<NoticeKind>> = HashMap::with_capacity(64);
+	let mut fee_scratch = String::with_capacity(96);
+	let mut fee_payments: Vec<FeePayment> = Vec::new();
+	for e in &in_window {
+		let pair = (e.merchant_name.as_str(), e.description.as_str());
+		let kind = *fee_cache.entry(pair).or_insert_with(|| {
+			fee_scratch.clear();
+			fee_scratch.push_str(pair.0);
+			fee_scratch.push(' ');
+			fee_scratch.push_str(pair.1);
+			classify_fee_text(&fee_scratch)
+		});
+		if kind.is_some() {
+			fee_payments.push(FeePayment {
+				date: e.date,
+				amount_minor: e.amount_minor,
+				currency_code: e.currency_code.clone(),
+				text: format!("{} {}", e.merchant_name, e.description),
+			});
+		}
+	}
 	let fee_reviews = review_fines_and_fees(&fee_payments, tracked_notices, window_start, as_of);
 	let months_in_window = ((lookback as i64) / 30).max(1);
 	let avoidable_fees = fee_reviews
@@ -1202,5 +1330,25 @@ mod tests {
 				"wording issue in trim: {trim:?}"
 			);
 		}
+	}
+
+	#[test]
+	fn normalize_merchant_key_handles_stacked_prefixes_suffixes_and_plus() {
+		assert_eq!(
+			normalize_merchant_key("CARD PAYMENT TO PRET A MANGER #421 UK"),
+			"pret a manger"
+		);
+		assert_eq!(
+			normalize_merchant_key("VISA PAYPAL *Disney+ 12345 LTD"),
+			"disney+"
+		);
+		assert_eq!(
+			normalize_merchant_key("AMZN MKTP Amazon.co.uk Manchester"),
+			"amazon co uk"
+		);
+		// Lone numeric/country tokens without leading whitespace must NOT be stripped.
+		assert_eq!(normalize_merchant_key("12345"), "12345");
+		assert_eq!(normalize_merchant_key("UK"), "uk");
+		assert_eq!(normalize_merchant_key("   "), "");
 	}
 }

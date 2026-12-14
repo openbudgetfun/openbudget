@@ -546,28 +546,50 @@ pub fn find_by_uri(uri: &str) -> Option<&'static str> {
 	}
 }
 
+struct IndexedCard {
+	card: &'static KnowledgeCard,
+	title_lower: String,
+	id_lower: String,
+	hay_lower: String,
+	excerpt: String,
+}
+
+static INDEXED_CARDS: std::sync::LazyLock<Vec<IndexedCard>> = std::sync::LazyLock::new(|| {
+	CARDS
+		.iter()
+		.map(|c| {
+			let title_lower = c.title.to_lowercase();
+			let topic_lower = c.topic.to_lowercase();
+			let id_lower = c.id.to_lowercase();
+			let markdown_lower = c.markdown.to_lowercase();
+			let hay_lower = format!("{title_lower} {topic_lower} {id_lower} {markdown_lower}");
+			let excerpt: String = c.markdown.chars().take(600).collect();
+			IndexedCard {
+				card: c,
+				title_lower,
+				id_lower,
+				hay_lower,
+				excerpt,
+			}
+		})
+		.collect()
+});
+
 pub fn search(query: &str, jurisdiction: Option<&str>, limit: usize) -> Vec<Value> {
 	let q_lower = query.to_lowercase();
 	let terms: Vec<&str> = q_lower
 		.split_whitespace()
 		.filter(|w| w.len() >= 2)
 		.collect();
-	let mut scored: Vec<(usize, &KnowledgeCard)> = CARDS
+	let mut scored: Vec<(usize, &IndexedCard)> = INDEXED_CARDS
 		.iter()
-		.filter(|c| {
+		.filter(|ic| {
 			jurisdiction.is_none_or(|j| {
-				c.jurisdiction.eq_ignore_ascii_case("universal")
-					|| c.jurisdiction.eq_ignore_ascii_case(j)
+				ic.card.jurisdiction.eq_ignore_ascii_case("universal")
+					|| ic.card.jurisdiction.eq_ignore_ascii_case(j)
 			})
 		})
-		.map(|c| {
-			let hay = format!(
-				"{} {} {} {}",
-				c.title.to_lowercase(),
-				c.topic.to_lowercase(),
-				c.id.to_lowercase(),
-				c.markdown.to_lowercase()
-			);
+		.filter_map(|ic| {
 			let score = if terms.is_empty() {
 				1
 			} else {
@@ -575,37 +597,52 @@ pub fn search(query: &str, jurisdiction: Option<&str>, limit: usize) -> Vec<Valu
 					.iter()
 					.map(|t| {
 						let mut s = 0;
-						if c.title.to_lowercase().contains(t) {
+						if ic.title_lower.contains(t) {
 							s += 5;
 						}
-						if c.id.to_lowercase().contains(t) {
+						if ic.id_lower.contains(t) {
 							s += 3;
 						}
-						if hay.contains(t) {
+						if ic.hay_lower.contains(t) {
 							s += 1;
 						}
 						s
 					})
 					.sum()
 			};
-			(score, c)
+			(score > 0).then_some((score, ic))
 		})
-		.filter(|(s, _)| *s > 0)
 		.collect();
-	scored.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.id.cmp(b.1.id)));
+	scored.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.card.id.cmp(b.1.card.id)));
 	scored
 		.into_iter()
 		.take(limit.clamp(1, 10))
-		.map(|(_, c)| {
-			let excerpt: String = c.markdown.chars().take(600).collect();
+		.map(|(_, ic)| {
+			let c = ic.card;
 			json!({
 				"id": c.id,
 				"uri": c.uri,
 				"title": c.title,
 				"topic": c.topic,
 				"jurisdiction": c.jurisdiction,
-				"excerpt": excerpt,
+				"excerpt": ic.excerpt,
 			})
 		})
 		.collect()
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn search_ranks_title_and_id_matches_and_filters_jurisdiction() {
+		let hits = search("marginal relief corporation tax", Some("GB"), 5);
+		assert!(!hits.is_empty());
+		assert_eq!(hits[0]["id"], "gb-company-ct-marginal-relief");
+		for hit in &hits {
+			let j = hit["jurisdiction"].as_str().unwrap();
+			assert!(j == "GB" || j == "universal");
+		}
+	}
 }

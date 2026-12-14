@@ -33,7 +33,9 @@ use flate2::Compression;
 use flate2::write::GzEncoder;
 use std::collections::HashMap;
 use openbudget_core::budgeting::EnvelopeMonthAmounts;
+use openbudget_core::budgeting::fold_envelope_month_range;
 use openbudget_core::budgeting::fold_envelope_months;
+use openbudget_core::budgeting::next_month;
 use openbudget_core::ledger::LedgerAccountType;
 use openbudget_core::ledger::TrialBalanceEntry;
 use openbudget_core::ledger::compute_trial_balance;
@@ -128,6 +130,12 @@ struct MeasuredMetrics {
 	db_batch_insert_500_us: f64,
 	api_budget_month_e2e_us: f64,
 	mcp_spending_cuts_e2e_us: f64,
+
+	// Additional CPU hot-path latencies (lower is better)
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	budget_fold_24mo_us: Option<f64>,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	knowledge_search_us: Option<f64>,
 
 	// Optional binary / bundle bytes (lower is better)
 	#[serde(skip_serializing_if = "Option::is_none")]
@@ -425,6 +433,44 @@ async fn run_benchmarks(
 	let budget_fold_500tx_us = measure_median_us(50, 400, || {
 		let res = fold_envelope_months(202612, &env_sparse, &flows).unwrap();
 		std::hint::black_box(res.available_minor);
+	});
+
+	// 3b. Multi-month envelope range fold (40 envelopes x 24 months)
+	let mut env_24mo: HashMap<String, BTreeMap<i32, EnvelopeMonthAmounts>> = HashMap::new();
+	let mut flows_24mo = BTreeMap::new();
+	let mut m = 202501;
+	for _ in 0..24 {
+		flows_24mo.insert(m, 450_000);
+		m = next_month(m);
+	}
+	for e in 0..40 {
+		let mut months = BTreeMap::new();
+		let mut cur = 202501;
+		for idx in 0..24 {
+			months.insert(
+				cur,
+				EnvelopeMonthAmounts {
+					allocated_minor: 10_000 + (e as i64) * 200,
+					activity_minor: -(9_500 + (e as i64) * 190 + ((idx % 3) as i64) * 100),
+				},
+			);
+			cur = next_month(cur);
+		}
+		env_24mo.insert(format!("env-{e}"), months);
+	}
+	let budget_fold_24mo_us = measure_median_us(30, 200, || {
+		let res = fold_envelope_month_range(202501, 202612, &env_24mo, &flows_24mo).unwrap();
+		std::hint::black_box(res.months.len());
+	});
+
+	// 3c. Embedded MCP knowledge card search (62 cards, pre-indexed)
+	let knowledge_search_us = measure_median_us(30, 300, || {
+		let hits = openbudget_kit_backend::mcp::knowledge::search(
+			"marginal relief corporation tax",
+			Some("GB"),
+			5,
+		);
+		std::hint::black_box(hits.len());
 	});
 
 	// 4. Spending cuts analysis (500 transactions) + wire size
@@ -766,6 +812,8 @@ async fn run_benchmarks(
 		db_batch_insert_500_us,
 		api_budget_month_e2e_us,
 		mcp_spending_cuts_e2e_us,
+		budget_fold_24mo_us: Some(budget_fold_24mo_us),
+		knowledge_search_us: Some(knowledge_search_us),
 		wasm_raw_bytes,
 		wasm_gzip_bytes,
 		server_bin_bytes,
@@ -1083,6 +1131,18 @@ async fn main() -> ExitCode {
 		"| Spending cuts analysis (500 tx) | {} | Pure Rust integer engine |\n",
 		fmt_us(m.spending_cuts_500tx_us)
 	));
+	if let Some(us) = m.budget_fold_24mo_us {
+		md.push_str(&format!(
+			"| Envelope month range fold (40 env, 24 mo) | {} | Dense O(M) single-pass carryover |\n",
+			fmt_us(us)
+		));
+	}
+	if let Some(us) = m.knowledge_search_us {
+		md.push_str(&format!(
+			"| MCP knowledge search (62 cards) | {} | Pre-indexed zero-alloc scan |\n",
+			fmt_us(us)
+		));
+	}
 	md.push_str(&format!(
 		"| End-to-end API `POST /budget/getMonth` (LKW v1) | {} | In-process Axum + SQLite, zero proxy hop |\n",
 		fmt_us(m.api_budget_month_e2e_us)
@@ -1180,7 +1240,7 @@ async fn main() -> ExitCode {
 			));
 		}
 
-		let latency_checks: Vec<(&str, f64, f64, bool)> = vec![
+		let mut latency_checks: Vec<(&str, f64, f64, bool)> = vec![
 			("BudgetMonth LKW roundtrip", base.metrics.budget_month_lkw_roundtrip_us, m.budget_month_lkw_roundtrip_us, false),
 			("500-Tx LKW roundtrip", base.metrics.transactions_500_lkw_roundtrip_us, m.transactions_500_lkw_roundtrip_us, false),
 			("Budget fold (40 env, 6 mo)", base.metrics.budget_fold_500tx_us, m.budget_fold_500tx_us, false),
@@ -1189,6 +1249,12 @@ async fn main() -> ExitCode {
 			("API /budget/getMonth e2e", base.metrics.api_budget_month_e2e_us, m.api_budget_month_e2e_us, true),
 			("MCP review_spending_cuts e2e", base.metrics.mcp_spending_cuts_e2e_us, m.mcp_spending_cuts_e2e_us, true),
 		];
+		if let (Some(b_val), Some(c_val)) = (base.metrics.budget_fold_24mo_us, m.budget_fold_24mo_us) {
+			latency_checks.push(("Budget fold (40 env, 24 mo)", b_val, c_val, false));
+		}
+		if let (Some(b_val), Some(c_val)) = (base.metrics.knowledge_search_us, m.knowledge_search_us) {
+			latency_checks.push(("MCP knowledge search (62 cards)", b_val, c_val, false));
+		}
 		for (name, b_val, c_val, is_e2e) in latency_checks {
 			let (warn_r, max_r) = if is_e2e {
 				(th.warn_e2e_latency_regression_ratio, th.max_e2e_latency_regression_ratio)
