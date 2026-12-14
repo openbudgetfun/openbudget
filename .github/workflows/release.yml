@@ -76,12 +76,17 @@ jobs:
               --format json \
               --jq '.resolved_commit == .record_commit' \
               2>"$error_file"
-          )"; then
-            echo "is_release_commit=$is_release_commit" >>"$GITHUB_OUTPUT"
+          )" && [[ "$is_release_commit" == true ]]; then
+            echo "is_release_commit=true" >>"$GITHUB_OUTPUT"
             exit 0
           fi
 
-          if git log -1 --pretty=%B | grep -q '<!-- monochange:release-record:start -->'; then
+          # A squash may keep only the tracked record. A successful lookup of
+          # an ancestor must not hide a broken record introduced by HEAD.
+          changed_records="$(git diff-tree --root --diff-merges=first-parent \
+            --no-commit-id -r --no-renames --diff-filter=AMT --name-only HEAD -- \
+            ':(top,glob).monochange/releases/*/release.json')"
+          if [[ -n "$changed_records" || "$(git log -1 --pretty=%B)" == *'<!-- monochange:release-record:start -->'* ]]; then
             echo "::error::The release record in HEAD could not be read."
             sed -n '1,120p' "$error_file" >&2
             exit 1
