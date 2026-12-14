@@ -17,6 +17,7 @@ leptoskit_auth = { workspace = true, features = ["server"] }
 leptoskit_wire = { workspace = true, features = ["json"] }
 openbudget-core = { path = "../openbudget-core" }
 openbudget-db = { path = "../openbudget-db" }
+openbudget-money = { path = "../money" }
 openbudget_kit_backend = { path = "../../openbudget_kit_backend" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

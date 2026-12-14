@@ -144,8 +144,9 @@ fn eligible(row: &TransactionView) -> bool {
 async fn read(ledger: &Ledger, id: &str) -> Result<TransactionView, SessionError> {
 	if let Some(row) = ledger
 		.rows()
-		.into_iter()
+		.iter()
 		.find(|row| row.transaction.id.as_deref() == Some(id))
+		.cloned()
 	{
 		return Ok(row);
 	}

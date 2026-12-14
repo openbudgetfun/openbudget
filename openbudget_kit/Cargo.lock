@@ -4555,6 +4555,7 @@ dependencies = [
  "leptoskit_wire",
  "openbudget-core",
  "openbudget-db",
+ "openbudget-money",
  "openbudget_kit_backend",
  "serde",
  "serde_json",

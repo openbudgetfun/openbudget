@@ -523,14 +523,16 @@ fn marker_with(
 /// A loading line: a short pen stroke drawn beside the message, so a screen
 /// that is still fetching never reads as an empty one.
 pub(crate) fn status(message: impl Into<String>) -> Element {
-	let stroke = components::divider(7, OPENBUDGET);
+	use std::sync::LazyLock;
+	static DIVIDER: LazyLock<leptoskit_skribble::InkDrawing> =
+		LazyLock::new(|| components::divider(7, OPENBUDGET).drawing());
 	View()
 		.class("min-h-11 flex-row flex-wrap items-center gap-x-2")
 		.child(
 			View()
 				.aria_hidden(true)
 				.class("h-3 w-6 shrink-0 animate-pulse")
-				.child(layer(&stroke.drawing())),
+				.child(layer(&DIVIDER)),
 		)
 		.child(Status(message.into()).class("min-w-0 shrink text-base"))
 }

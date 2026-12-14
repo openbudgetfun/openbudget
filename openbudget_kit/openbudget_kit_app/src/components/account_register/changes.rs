@@ -273,17 +273,21 @@ impl Ledger {
 		}
 	}
 
-	pub(super) fn optimistic(&self, mut rows: Vec<TransactionView>) -> Vec<TransactionView> {
+	pub(super) fn optimistic(
+		&self,
+		mut rows: std::sync::Arc<Vec<TransactionView>>,
+	) -> std::sync::Arc<Vec<TransactionView>> {
 		let pending = self.ctx.memory.with(|state| state.pending.clone());
 		let Some(Pending { change, failed, .. }) = pending else {
 			return rows;
 		};
+		let rows_mut = std::sync::Arc::make_mut(&mut rows);
 		match change.mutation {
 			Mutation::Delete(id) if !failed => {
-				rows.retain(|row| row.transaction.id.as_ref() != Some(&id))
+				rows_mut.retain(|row| row.transaction.id.as_ref() != Some(&id))
 			}
 			Mutation::Status { ids, status } => {
-				for row in &mut rows {
+				for row in rows_mut.iter_mut() {
 					if row
 						.transaction
 						.id
@@ -299,13 +303,13 @@ impl Ledger {
 					.preview
 					.filter(|row| Some(&row.transaction.account_id) == self.account.id.as_ref())
 				{
-					if let Some(match_row) = rows
+					if let Some(match_row) = rows_mut
 						.iter_mut()
 						.find(|row| row.transaction.id == preview.transaction.id)
 					{
 						*match_row = preview;
 					} else {
-						rows.insert(0, preview);
+						rows_mut.insert(0, preview);
 					}
 				}
 			}

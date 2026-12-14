@@ -146,6 +146,8 @@ struct MeasuredMetrics {
 	api_trial_balance_2k_e2e_us: Option<f64>,
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	api_bank_tx_200_of_2k_e2e_us: Option<f64>,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	money_budget_amount_1k_us: Option<f64>,
 
 	// Optional binary / bundle bytes (lower is better)
 	#[serde(skip_serializing_if = "Option::is_none")]
@@ -506,6 +508,23 @@ async fn run_benchmarks(
 			5,
 		);
 		std::hint::black_box(hits.len());
+	});
+
+	// 3d. Budget amount formatting (1,000 mixed-currency cells, O(1) ambiguity check)
+	let money_codes = ["GBP", "USD", "EUR", "JPY", "SEK", "CAD"];
+	let money_budget_amount_1k_us = measure_median_us(20, 200, || {
+		let mut total_len = 0usize;
+		for i in 0..1000i64 {
+			let code = money_codes[(i as usize) % money_codes.len()];
+			let minor = if i % 5 == 0 {
+				-(i * 137 + 42)
+			} else {
+				i * 251 + 99
+			};
+			let formatted = openbudget_money::format_budget_minor_for_code(minor, code);
+			total_len += formatted.len();
+		}
+		std::hint::black_box(total_len);
 	});
 
 	// 4. Spending cuts analysis (500 transactions) + wire size
@@ -1130,6 +1149,7 @@ async fn run_benchmarks(
 		api_budget_month_2k_e2e_us: Some(api_budget_month_2k_e2e_us),
 		api_trial_balance_2k_e2e_us: Some(api_trial_balance_2k_e2e_us),
 		api_bank_tx_200_of_2k_e2e_us: Some(api_bank_tx_200_of_2k_e2e_us),
+		money_budget_amount_1k_us: Some(money_budget_amount_1k_us),
 		wasm_raw_bytes,
 		wasm_gzip_bytes,
 		server_bin_bytes,
@@ -1459,6 +1479,12 @@ async fn main() -> ExitCode {
 			fmt_us(us)
 		));
 	}
+	if let Some(us) = m.money_budget_amount_1k_us {
+		md.push_str(&format!(
+			"| Money format `budget_amount` (1,000 cells) | {} | O(1) build-time symbol ambiguity + single-alloc format |\n",
+			fmt_us(us)
+		));
+	}
 	if let Some(us) = m.codec_budget_month_lkw_us {
 		md.push_str(&format!(
 			"| API codec BudgetMonth LKW roundtrip | {} | Direct `api/codec.rs` zero-DOM encode + decode |\n",
@@ -1625,6 +1651,11 @@ async fn main() -> ExitCode {
 			(base.metrics.api_bank_tx_200_of_2k_e2e_us, m.api_bank_tx_200_of_2k_e2e_us)
 		{
 			latency_checks.push(("API /ledger/listBankTx (200/2k) e2e", b_val, c_val, true));
+		}
+		if let (Some(b_val), Some(c_val)) =
+			(base.metrics.money_budget_amount_1k_us, m.money_budget_amount_1k_us)
+		{
+			latency_checks.push(("Money format budget_amount (1k)", b_val, c_val, false));
 		}
 		for (name, b_val, c_val, is_e2e) in latency_checks {
 			let (warn_r, max_r) = if is_e2e {

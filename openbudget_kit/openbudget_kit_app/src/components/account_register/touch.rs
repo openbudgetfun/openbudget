@@ -145,8 +145,9 @@ fn end(event: web_sys::Event) {
 	}
 	let Some(row) = ledger
 		.rows()
-		.into_iter()
+		.iter()
 		.find(|row| row.transaction.id.as_ref() == Some(&contact.row))
+		.cloned()
 	else {
 		return;
 	};

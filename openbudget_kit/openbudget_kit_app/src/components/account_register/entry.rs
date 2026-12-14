@@ -192,10 +192,10 @@ pub(crate) fn hand_over_input(
 #[derive(Clone)]
 struct Entry {
 	ledger: Ledger,
-	account: Account,
-	month: Option<BudgetMonth>,
-	quote: Option<FxQuoteView>,
-	payees: Vec<(String, String)>,
+	account: Arc<Account>,
+	month: Option<Arc<BudgetMonth>>,
+	quote: Option<Arc<FxQuoteView>>,
+	payees: Arc<Vec<(String, String)>>,
 	day: String,
 	picker: RwSignal<Option<Picker>>,
 	advanced: RwSignal<bool>,
@@ -253,9 +253,14 @@ impl Entry {
 	}
 
 	fn pick_payee(&self, id: &str, name: &str) {
-		let local = self.ledger.rows().into_iter().find(|row| {
-			row.transaction.payee_id.as_deref() == Some(id) && row.transaction.amount_minor < 0
-		});
+		let local = self
+			.ledger
+			.rows()
+			.iter()
+			.find(|row| {
+				row.transaction.payee_id.as_deref() == Some(id) && row.transaction.amount_minor < 0
+			})
+			.cloned();
 		self.change(|draft| {
 			draft.payee = name.to_owned();
 			draft.payee_id = Some(id.to_owned());
@@ -1646,7 +1651,8 @@ pub(super) fn form(ledger: &Ledger, wide: bool) -> Element {
 			}
 		})
 		.filter(|account| register::is_writable(account, &ledger.ctx.route.entity_id))
-		.unwrap_or_else(|| ledger.account.clone());
+		.map(Arc::new)
+		.unwrap_or_else(|| Arc::clone(&ledger.account));
 	let entity = ledger
 		.ctx
 		.session
@@ -1664,10 +1670,10 @@ pub(super) fn form(ledger: &Ledger, wide: bool) -> Element {
 	let month_key = table::date(&day).map(|day| day.year() * 100 + day.month() as i32);
 	let month = remember_keyed(&(&scope, month_key), || {
 		Arc::new(leptoskit::reactive::ArcRwSignal::new(
-			None::<BudgetMonth>,
+			None::<Arc<BudgetMonth>>,
 		))
 	});
-	let payees = remember_keyed(&scope, Vec::<(String, String)>::new);
+	let payees = remember_keyed(&scope, || Arc::new(Vec::<(String, String)>::new()));
 	let picker = remember_keyed(&scope, || None::<Picker>);
 	let advanced = remember_keyed(&scope, || false);
 	let calendar = crate::components::calendar::DatePicker::new(&scope);
@@ -1702,7 +1708,7 @@ pub(super) fn form(ledger: &Ledger, wide: bool) -> Element {
 					})
 					.await;
 				if let Ok(snapshot) = snapshot {
-					month.set(Some(snapshot));
+					month.set(Some(Arc::new(snapshot)));
 				}
 			});
 		}
@@ -1721,11 +1727,11 @@ pub(super) fn form(ledger: &Ledger, wide: bool) -> Element {
 			if let Ok(list) = list
 				&& payees.try_get_untracked().is_some()
 			{
-				payees.set(
+				payees.set(Arc::new(
 					list.into_iter()
 						.filter_map(|payee| Some((payee.id?, payee.name)))
 						.collect(),
-				);
+				));
 			}
 		});
 		true
@@ -1802,11 +1808,16 @@ pub(super) fn form(ledger: &Ledger, wide: bool) -> Element {
 	if wide { entry.inline() } else { entry.phone() }
 }
 
-fn load_quote(ledger: &Ledger, from: &str, to: Option<&str>, day: &str) -> Option<FxQuoteView> {
+fn load_quote(
+	ledger: &Ledger,
+	from: &str,
+	to: Option<&str>,
+	day: &str,
+) -> Option<Arc<FxQuoteView>> {
 	let to = to.filter(|to| *to != from)?;
 	let date = table::wire_day(table::date(day)?);
 	let key = (ledger.ctx.session.generation(), from, to, &date);
-	let quote = remember_keyed(&key, || None::<FxQuoteView>);
+	let quote = remember_keyed(&key, || None::<Arc<FxQuoteView>>);
 	remember_keyed(&key, || {
 		let (from, to, date) = (from.to_owned(), to.to_owned(), date.clone());
 		let session = ledger.ctx.session.clone();
@@ -1820,7 +1831,7 @@ fn load_quote(ledger: &Ledger, from: &str, to: Option<&str>, day: &str) -> Optio
 			if let Ok(result) = result
 				&& quote.try_get_untracked().is_some()
 			{
-				quote.set(Some(result));
+				quote.set(Some(Arc::new(result)));
 			}
 		});
 		true

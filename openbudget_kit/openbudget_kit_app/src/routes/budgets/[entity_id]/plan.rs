@@ -1068,6 +1068,12 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 	let mut docked = None;
 	let mut sheet = None;
 	if let Some((header, detail)) = detail {
+		let needs_sheet = route.cat.is_some() && action_sheet.is_none() && !selection.docked;
+		let (docked_hdr, docked_detail, sheet_pair) = if needs_sheet {
+			(header.clone(), detail.clone(), Some((header, detail)))
+		} else {
+			(header, detail, None)
+		};
 		docked = Some(
 			View()
 				.role(Role::Complementary)
@@ -1075,10 +1081,10 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 				.class(crate::components::widths::DOCKED)
 				.class("relative w-[360px] shrink-0 min-[1600px]:w-[400px]")
 				.child(calm::column_rule(calm::Rule::Light))
-				.children(header.clone().map(ledger_layout::docked_header))
-				.child(plan_inspector::pane(detail.clone()).class("grow")),
+				.children(docked_hdr.map(ledger_layout::docked_header))
+				.child(plan_inspector::pane(docked_detail).class("grow")),
 		);
-		if route.cat.is_some() && action_sheet.is_none() && !selection.docked {
+		if let Some((header, detail)) = sheet_pair {
 			let select = selection.clone();
 			let mut parts = ledger_layout::Parts::new(plan_inspector::pane(detail));
 			if let Some(header) = header {

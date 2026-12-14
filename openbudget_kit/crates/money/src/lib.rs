@@ -12,6 +12,7 @@ pub struct Currency {
 	pub display_name: &'static str,
 	pub symbol: &'static str,
 	pub decimals: u8,
+	pub ambiguous_symbol: bool,
 }
 
 include!(concat!(env!("OUT_DIR"), "/currencies.rs"));
@@ -377,6 +378,60 @@ pub fn format_minor_total_for_code(minor: i128, code: &str) -> String {
 	output
 }
 
+fn format_prefixed_currency_amount(prefix: Option<&str>, minor: i128, currency: &Currency) -> String {
+	let neg = minor < 0;
+	let abs = minor.unsigned_abs();
+	let mut buf = [0u8; 64];
+	if currency.decimals <= 62 {
+		let digits = format_unsigned_to_buf(abs, currency.decimals, true, &mut buf);
+		let prefix_len = prefix.map_or(0, |p| p.len() + 1);
+		let mut output = String::with_capacity(
+			prefix_len + usize::from(neg) + currency.symbol.len() + digits.len(),
+		);
+		if let Some(code) = prefix {
+			output.push_str(code);
+			output.push(' ');
+		}
+		if neg {
+			output.push('-');
+		}
+		output.push_str(currency.symbol);
+		output.push_str(digits);
+		output
+	} else {
+		let formatted = format_currency_amount(minor, currency);
+		match prefix {
+			Some(code) => format!("{code} {formatted}"),
+			None => formatted,
+		}
+	}
+}
+
+/// Format an amount for budget tables, disambiguating in O(1) with a leading
+/// currency code whenever another supported currency shares the same symbol.
+pub fn format_budget_minor_for_code(minor: i64, code: &str) -> String {
+	if let Some(currency) = currency_for_code(code) {
+		let prefix = currency.ambiguous_symbol.then_some(code);
+		return format_prefixed_currency_amount(prefix, minor.into(), currency);
+	}
+	format_minor_total_for_code(minor.into(), code)
+}
+
+/// Format an amount that always names its currency code (e.g. `"GBP £1,240.00"`),
+/// avoiding duplicate prefixes when the symbol or ambiguous format already names it.
+pub fn format_named_minor_for_code(minor: i64, code: &str) -> String {
+	if let Some(currency) = currency_for_code(code) {
+		let prefix = (!currency.symbol.contains(code)).then_some(code);
+		return format_prefixed_currency_amount(prefix, minor.into(), currency);
+	}
+	let amount = format_minor_total_for_code(minor.into(), code);
+	if amount.contains(code) {
+		amount
+	} else {
+		format!("{code} {amount}")
+	}
+}
+
 /// Aggregate signed minor units by normalized code. Returns `None` on overflow.
 pub fn aggregate_minor_by_currency<'a>(
 	items: impl IntoIterator<Item = (&'a str, i64)>,
@@ -452,4 +507,64 @@ pub fn format_currency_breakdown(
 		}
 	}
 	output
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn precomputed_ambiguous_symbol_matches_full_scan_for_all_currencies() {
+		for currency in CURRENCIES {
+			let expected = CURRENCIES
+				.iter()
+				.any(|other| other.code != currency.code && other.symbol == currency.symbol);
+			assert_eq!(
+				currency.ambiguous_symbol, expected,
+				"ambiguous_symbol mismatch for {} ({})",
+				currency.code, currency.symbol
+			);
+		}
+	}
+
+	#[test]
+	fn budget_and_named_formatters_match_expected_output() {
+		assert_eq!(format_budget_minor_for_code(1234, "GBP"), "£12.34");
+		assert_eq!(format_budget_minor_for_code(-1234, "JPY"), "-¥1,234");
+		assert_eq!(format_budget_minor_for_code(1234, "SEK"), "SEK kr\u{a0}12.34");
+		assert_eq!(format_budget_minor_for_code(1234, "USD"), "$12.34");
+		assert_eq!(format_budget_minor_for_code(1234, "XYZ"), "XYZ 12.34");
+		assert_eq!(format_named_minor_for_code(124_000, "GBP"), "GBP £1,240.00");
+		assert_eq!(format_named_minor_for_code(1234, "SEK"), "SEK kr\u{a0}12.34");
+		for currency in CURRENCIES {
+			let legacy = {
+				let formatted = format_minor_for_code(-123_456, currency.code);
+				let ambiguous = CURRENCIES
+					.iter()
+					.any(|other| other.code != currency.code && other.symbol == currency.symbol);
+				if ambiguous {
+					format!("{} {formatted}", currency.code)
+				} else {
+					formatted
+				}
+			};
+			assert_eq!(
+				format_budget_minor_for_code(-123_456, currency.code),
+				legacy,
+				"budget parity failed for {}",
+				currency.code
+			);
+			let legacy_named = if legacy.contains(currency.code) {
+				legacy.clone()
+			} else {
+				format!("{} {legacy}", currency.code)
+			};
+			assert_eq!(
+				format_named_minor_for_code(-123_456, currency.code),
+				legacy_named,
+				"named parity failed for {}",
+				currency.code
+			);
+		}
+	}
 }
