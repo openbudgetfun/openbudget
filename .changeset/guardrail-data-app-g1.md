@@ -1,5 +1,5 @@
 ---
-openbudget_app: user_improve
+openbudget: user_improve
 ---
 
 # Tax tips described neutrally and marked when based on unconfirmed figures

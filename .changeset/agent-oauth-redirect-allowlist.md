@@ -1,5 +1,5 @@
 ---
-openbudget_server: security
+openbudget: security
 ---
 
 # Allow only known desktop apps' redirect schemes

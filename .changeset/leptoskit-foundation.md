@@ -1,5 +1,5 @@
 ---
-openbudget_app: feat
+openbudget: feat
 ---
 
 # Add the shared LeptosKit client foundation

@@ -1,5 +1,5 @@
 ---
-openbudget_app: feat
+openbudget: feat
 ---
 
 # Connect the Kit reader to the shared AI allowance

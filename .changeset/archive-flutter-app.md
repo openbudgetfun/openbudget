@@ -1,5 +1,5 @@
 ---
-openbudget_app: chore
+openbudget: chore
 ---
 
 # Archive the Flutter app

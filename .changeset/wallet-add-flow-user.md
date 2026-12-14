@@ -1,5 +1,5 @@
 ---
-openbudget_app: user_feat
+openbudget: user_feat
 ---
 
 # Add a wallet from any major chain

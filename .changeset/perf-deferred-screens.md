@@ -1,5 +1,5 @@
 ---
-openbudget_app: perf
+openbudget: perf
 ---
 
 # Load screens after sign-in on demand on the web

@@ -1,5 +1,5 @@
 ---
-openbudget_server: feat
+openbudget: feat
 ---
 
 # Connect AI apps to the MCP server with OAuth and full budget control

@@ -1,5 +1,5 @@
 ---
-openbudget_server: test
+openbudget: test
 ---
 
 # Add the Money guide eval harness

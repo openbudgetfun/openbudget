@@ -1,5 +1,5 @@
 ---
-openbudget_app: user_fix
+openbudget: user_fix
 ---
 
 # Say no, yes, or leave it for later

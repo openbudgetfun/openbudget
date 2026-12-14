@@ -1,6 +1,5 @@
 ---
-openbudget_server: feat
-openbudget_client: feat
+openbudget: feat
 ---
 
 # Reading a wallet again when its networks change

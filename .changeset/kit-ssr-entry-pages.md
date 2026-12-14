@@ -1,5 +1,5 @@
 ---
-openbudget_app: perf
+openbudget: perf
 ---
 
 # The server draws the entry pages, compressed

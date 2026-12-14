@@ -1,5 +1,5 @@
 ---
-openbudget_core: refactor
+openbudget: refactor
 ---
 
 # Move the tax profiles into their rule packs

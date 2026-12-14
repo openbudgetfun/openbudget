@@ -1,5 +1,5 @@
 ---
-openbudget_core: feat
+openbudget: feat
 ---
 
 # Generic chart of accounts for countries without a tax pack

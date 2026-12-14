@@ -1,5 +1,5 @@
 ---
-openbudget_app: feat
+openbudget: feat
 ---
 
 # Add a crypto wallet (W6.2)

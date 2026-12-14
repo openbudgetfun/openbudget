@@ -1,11 +1,6 @@
 ---
-openbudget_app:
-  type: native
-  version: "1.0.0"
-openbudget_client: feat
-openbudget_core: feat
-openbudget_server: feat
-openbudget_ui: feat
+openbudget: native
+openbudget_kit: feat
 ---
 
 # Ship the first OpenBudget release

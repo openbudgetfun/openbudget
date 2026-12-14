@@ -1,5 +1,5 @@
 ---
-openbudget_app: feat
+openbudget: feat
 ---
 
 # Stream large receipt photos through the native picker and read the kept scan

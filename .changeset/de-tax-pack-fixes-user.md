@@ -1,5 +1,5 @@
 ---
-openbudget_app: user_fix
+openbudget: user_fix
 ---
 
 # German tax reports now show the right numbers

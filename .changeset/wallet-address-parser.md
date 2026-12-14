@@ -1,5 +1,5 @@
 ---
-"openbudget_core": feat
+openbudget: feat
 ---
 
 # Parse wallet addresses across every launch chain

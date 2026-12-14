@@ -1,5 +1,5 @@
 ---
-openbudget_app: user_feat
+openbudget: user_feat
 ---
 
 # Scan receipts, letters and contracts page by page into one PDF

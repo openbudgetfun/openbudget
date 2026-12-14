@@ -1,6 +1,5 @@
 ---
-openbudget_server: feat
-openbudget_client: feat
+openbudget: feat
 ---
 
 # Sync wallets per network and add the preview and network endpoints

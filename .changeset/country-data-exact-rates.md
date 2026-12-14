@@ -1,5 +1,5 @@
 ---
-openbudget_core: fix
+openbudget: fix
 ---
 
 # Store country tax rates exactly and reject duplicate sources

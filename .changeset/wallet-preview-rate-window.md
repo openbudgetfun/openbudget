@@ -1,5 +1,5 @@
 ---
-openbudget_server: fix
+openbudget: fix
 ---
 
 # Keep the wallet preview limit across restarts and races

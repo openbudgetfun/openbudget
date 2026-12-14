@@ -1,7 +1,5 @@
 ---
-openbudget_app: feat
-openbudget_client: feat
-openbudget_server: feat
+openbudget: feat
 ---
 
 # Account deletion and store review blockers

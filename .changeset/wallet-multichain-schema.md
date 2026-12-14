@@ -1,6 +1,5 @@
 ---
-openbudget_server: feat
-openbudget_client: feat
+openbudget: feat
 ---
 
 # Take the wallet schema multichain

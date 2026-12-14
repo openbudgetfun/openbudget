@@ -1,7 +1,5 @@
 ---
-openbudget_server: feat
-openbudget_core: feat
-openbudget_app: feat
+openbudget: feat
 ---
 
 # Add owner-private project drafts and dated cash forecasts

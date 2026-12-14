@@ -1,6 +1,6 @@
 ---
-openbudget_server: fix
-openbudget_app: native
+openbudget: native
+openbudget_kit: fix
 ---
 
 # Reopen kept originals with their own media type

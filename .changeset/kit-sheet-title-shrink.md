@@ -1,5 +1,5 @@
 ---
-openbudget_app: fix
+openbudget: fix
 ---
 
 # Sheet titles fill the space beside their close control

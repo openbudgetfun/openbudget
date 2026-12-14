@@ -1,5 +1,5 @@
 ---
-openbudget_app: test
+openbudget: test
 ---
 
 # Evaluate financial document intake against synthetic fixtures

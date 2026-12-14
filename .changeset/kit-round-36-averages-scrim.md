@@ -1,5 +1,5 @@
 ---
-openbudget_app: user_fix
+openbudget: user_fix
 ---
 
 # Reflect averages count full months only, and sheets dim the page more lightly

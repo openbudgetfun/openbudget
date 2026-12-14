@@ -1,5 +1,5 @@
 ---
-openbudget_app:
+openbudget:
   bump: minor
   type: user_improve
 ---

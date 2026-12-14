@@ -1,5 +1,5 @@
 ---
-openbudget_app: native
+openbudget: native
 ---
 
 # Android live receipt scanner host

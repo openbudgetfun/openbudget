@@ -1,5 +1,5 @@
 ---
-openbudget_app: user_fix
+openbudget: user_fix
 ---
 
 # Reflect's spending pace matches Spending, and uncategorised spending is easy to sort

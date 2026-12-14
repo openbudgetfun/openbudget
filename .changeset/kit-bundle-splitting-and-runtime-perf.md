@@ -1,6 +1,6 @@
 ---
-openbudget_app: perf
-openbudget_server: chore
+openbudget: perf
+openbudget_kit: chore
 ---
 
 # Reduce OpenBudget Kit bundle size and optimize runtime rendering

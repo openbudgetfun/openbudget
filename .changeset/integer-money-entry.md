@@ -1,6 +1,6 @@
 ---
-openbudget_app: fix
-openbudget_ui: feat
+openbudget: fix
+openbudget_kit: feat
 ---
 
 # Parse typed money amounts in integer minor units

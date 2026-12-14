@@ -1,6 +1,5 @@
 ---
-openbudget_core: feat
-openbudget_server: feat
+openbudget: feat
 ---
 
 # Share the `WalletNetwork` model with the chain catalogue

@@ -1,6 +1,5 @@
 ---
-"openbudget_core": feat
-"openbudget_server": feat
+openbudget: feat
 ---
 
 # Every ISO 4217 currency can be a base currency

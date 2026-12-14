@@ -1,5 +1,5 @@
 ---
-openbudget_core: fix
+openbudget: fix
 ---
 
 # Correct the Kenya petroleum band end date in its caveat

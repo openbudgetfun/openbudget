@@ -1,5 +1,5 @@
 ---
-openbudget_server: security
+openbudget: security
 ---
 
 # Rotate every public client's refresh token

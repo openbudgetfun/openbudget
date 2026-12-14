@@ -1,5 +1,5 @@
 ---
-openbudget_server: security
+openbudget: security
 ---
 
 # Limit the OAuth routes per client address

@@ -1,5 +1,5 @@
 ---
-openbudget_server: feat
+openbudget: feat
 ---
 
 # Purchase plans for homes and cars, remembered preferences, and guide tools

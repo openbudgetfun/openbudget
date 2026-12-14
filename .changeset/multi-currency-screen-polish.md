@@ -1,6 +1,6 @@
 ---
-openbudget_ui: feat
-openbudget_app: refactor
+openbudget: feat
+openbudget_kit: refactor
 ---
 
 # Add ObReadableWidth and polish the multi-currency screens

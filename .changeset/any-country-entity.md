@@ -1,7 +1,5 @@
 ---
-openbudget_app: feat
-openbudget_core: feat
-openbudget_ui: feat
+openbudget: feat
 ---
 
 # Create an entity in any country

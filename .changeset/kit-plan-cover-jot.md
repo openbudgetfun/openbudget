@@ -1,5 +1,5 @@
 ---
-openbudget_app: refactor
+openbudget: refactor
 ---
 
 # One way to cover, a folded phone Plan and a sheet Escape that steps back

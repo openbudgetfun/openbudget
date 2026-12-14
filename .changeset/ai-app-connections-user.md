@@ -1,5 +1,5 @@
 ---
-openbudget_app: user_feat
+openbudget: user_feat
 ---
 
 # Use OpenBudget from Claude, ChatGPT, Gemini and other AI apps

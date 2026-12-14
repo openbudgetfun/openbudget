@@ -1,5 +1,5 @@
 ---
-openbudget_app: feat
+openbudget: feat
 ---
 
 # Add one file door for dropped, pasted and picked files in the Rust app

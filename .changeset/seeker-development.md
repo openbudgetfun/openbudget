@@ -1,5 +1,5 @@
 ---
-openbudget_scripts: feat
+openbudget: feat
 ---
 
 # Make the Seeker dev runner safe to start and stop

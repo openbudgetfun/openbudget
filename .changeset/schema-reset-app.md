@@ -1,5 +1,5 @@
 ---
-openbudget_app: breaking
+openbudget: breaking
 ---
 
 # Port the app to the entity schema

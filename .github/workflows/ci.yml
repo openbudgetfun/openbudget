@@ -20,12 +20,15 @@ jobs:
 
       - name: verify zero Serverpod code or dependencies remain
         run: |
+          # The root changelog and generated release record quote historical changesets.
           if git grep -inE 'serverpod|__className__' -- \
             ':!benchmarks/**' \
             ':!openbudget_kit/crates/openbudget-bench/**' \
             ':!docs/benchmarks.md' \
             ':!docs/research/**' \
             ':!.github/workflows/ci.yml' \
+            ':(top,exclude,literal)CHANGELOG.md' \
+            ':(top,exclude,glob).monochange/releases/*/release.json' \
             ':!.changeset/**' \
             ':!CLAUDE.md' \
             | grep -vE 'benchmarks/before-serverpod\.json'; then

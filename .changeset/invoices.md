@@ -1,8 +1,5 @@
 ---
-openbudget_core: feat
-openbudget_server: feat
-openbudget_client: feat
-openbudget_app: feat
+openbudget: feat
 ---
 
 # Add branded sales invoices with emailed delivery and import of past invoices

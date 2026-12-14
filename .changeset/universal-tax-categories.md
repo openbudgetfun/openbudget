@@ -1,7 +1,5 @@
 ---
-openbudget_core: feat
-openbudget_server: feat
-openbudget_app: feat
+openbudget: feat
 ---
 
 # Universal tax categories (task U6)

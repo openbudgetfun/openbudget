@@ -1,5 +1,5 @@
 ---
-openbudget_app: chore
+openbudget: chore
 ---
 
 # Build on LeptosKit `0a322165`

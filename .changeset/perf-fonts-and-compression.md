@@ -1,8 +1,6 @@
 ---
-openbudget_ui: perf
-openbudget_app: perf
-openbudget_server: perf
-openbudget_site: chore
+openbudget: perf
+openbudget_kit: chore
 ---
 
 # Ship only the Skribble faces in use, gzip API responses, and measure it

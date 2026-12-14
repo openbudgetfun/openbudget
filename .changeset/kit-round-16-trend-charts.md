@@ -1,5 +1,5 @@
 ---
-openbudget_app: user_feat
+openbudget: user_feat
 ---
 
 # Accounts shows net worth over the year, and Books shows each month's income and costs

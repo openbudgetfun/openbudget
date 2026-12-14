@@ -1,5 +1,5 @@
 ---
-openbudget_app: user_improve
+openbudget: user_improve
 ---
 
 # A company's Taxes page shows its profit so far and its Corporation Tax dates
