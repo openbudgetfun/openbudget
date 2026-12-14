@@ -11,6 +11,9 @@ use axum::response::Response;
 use chrono::Utc;
 use leptoskit_auth::Account as AuthAccount;
 use openbudget_core::project;
+use openbudget_core::project::purchase::{Links, project_report};
+
+mod purchases;
 use openbudget_db::Account;
 use openbudget_db::Entity;
 use openbudget_db::Id;
@@ -66,6 +69,63 @@ pub fn decode_project_object(raw: &str) -> Result<Value, ProjectRunError> {
 	))
 }
 
+impl From<project::ProjectError> for ProjectRunError {
+	fn from(error: project::ProjectError) -> Self {
+		Self::Validation(error.0)
+	}
+}
+
+impl From<openbudget_db::DbError> for ProjectRunError {
+	fn from(error: openbudget_db::DbError) -> Self {
+		Self::Internal(error.to_string())
+	}
+}
+
+fn invalid(msg: &str) -> ProjectRunError {
+	ProjectRunError::Validation(msg.to_owned())
+}
+
+fn decode_snapshot(raw: &str) -> Result<(Value, Links), ProjectRunError> {
+	let mut plan = decode_project_object(raw)?;
+	let stored = plan.as_object_mut().unwrap().remove("purchases");
+	let links = stored
+		.map(serde_json::from_value)
+		.transpose()
+		.map_err(|_| invalid("Invalid stored project links."))?
+		.unwrap_or_default();
+	Ok((plan, links))
+}
+
+fn bounded(value: &Value) -> Result<String, ProjectRunError> {
+	let raw = value.to_string();
+	if raw.len() > MAX_REQUEST_LEN {
+		return Err(invalid("Draft too large."));
+	}
+	Ok(raw)
+}
+
+fn encode_snapshot(mut plan: Value, links: &Links) -> Result<String, ProjectRunError> {
+	if !links.is_empty() {
+		plan["purchases"] = json!(links);
+	}
+	bounded(&plan)
+}
+
+fn review_payments(links: &mut Links, edits: &Value, opening: &str) -> Result<(), ProjectRunError> {
+	let problem = || invalid("Reopen the project to review linked payments.");
+	for (id, changes) in edits.as_object().ok_or_else(problem)? {
+		let link = links.get_mut(id).ok_or_else(problem)?;
+		for (key, checked) in changes.as_object().ok_or_else(problem)? {
+			let index = key.parse::<usize>().map_err(|_| problem())?;
+			if index.to_string() != *key {
+				return Err(problem());
+			}
+			link.resolve(index, opening, checked.as_bool().ok_or_else(problem)?)?;
+		}
+	}
+	Ok(())
+}
+
 /// Executes `baseline`, `open`, `simulate`, or `save` for an owner's private
 /// project draft on `entity_id`.
 pub async fn run_project(
@@ -75,6 +135,19 @@ pub async fn run_project(
 	operation: &str,
 	request: Value,
 ) -> Result<Value, ProjectRunError> {
+	run(state, owner, budget, operation, request, false).await
+}
+
+// The MCP entry point cannot select a schedule or mark payments included.
+async fn run(
+	state: &BackendState,
+	owner: Id<AuthAccount>,
+	budget: Id<Entity>,
+	operation: &str,
+	request: Value,
+	from_app: bool,
+) -> Result<Value, ProjectRunError> {
+	bounded(&request)?;
 	let (entity, _) = state
 		.require_entity(owner, budget, RoleLevel::Viewer)
 		.await?;
@@ -84,6 +157,18 @@ pub async fn run_project(
 			"Expected a small project object.".to_owned(),
 		));
 	};
+
+	if let Some(action) = operation.strip_prefix("purchase.") {
+		if action == "select" && !from_app {
+			return Err(ProjectRunError::Forbidden(
+				"Choose a schedule in Purchases.".into(),
+			));
+		}
+		return Box::pin(purchases::run(
+			state, owner, budget, &currency, action, &request,
+		))
+		.await;
+	}
 
 	if operation == "baseline" && req_obj.is_empty() {
 		let accounts = Account::query()
@@ -102,8 +187,7 @@ pub async fn run_project(
 			.iter()
 			.filter(|a| {
 				a.closed_at.is_none()
-					&& a.on_budget
-					&& a.currency_code == currency
+					&& a.on_budget && a.currency_code == currency
 					&& matches!(a.kind.as_str(), "cash" | "checking" | "savings")
 			})
 			.map(|a| a.balance_minor)
@@ -139,12 +223,12 @@ pub async fn run_project(
 			.await
 			.map_err(|e| ProjectRunError::Internal(e.to_string()))?
 			.ok_or(ProjectRunError::NotFound("Project not found."))?;
-		let plan = decode_project_object(&row.plan_json)?;
-		let report = project::calculate(&plan, &currency)
-			.map_err(|e| ProjectRunError::Validation(e.message().to_owned()))?;
+		let (plan, links) = decode_snapshot(&row.plan_json)?;
+		let report = project_report(&plan, &links, &currency)?;
 		return Ok(json!({
 			"projectId": id_str,
 			"revision": row.revision,
+			"purchases":links,
 			"plan": plan,
 			"report": report,
 		}));
@@ -154,66 +238,55 @@ pub async fn run_project(
 	let rev_opt = req_obj.get("revision").and_then(Value::as_i64);
 	let plan = req_obj.get("plan").filter(|p| p.is_object());
 
-	let valid_save_cas = operation == "save"
-		&& req_obj.len() == 3
-		&& id_opt.is_some()
-		&& rev_opt.is_some_and(|r| r > 0 && i32::try_from(r).is_ok());
-
-	let Some(plan) = plan.filter(|_| {
-		matches!(operation, "simulate" | "save") && (req_obj.len() == 1 || valid_save_cas)
-	}) else {
-		return Err(ProjectRunError::Validation(
-			"Use a plan alone or save with both projectId and revision.".to_owned(),
+	let edits = request.get("includedPayments");
+	let cas = rev_opt
+		.and_then(|r| i32::try_from(r).ok())
+		.filter(|r| *r > 0 && *r < i32::MAX)
+		.zip(id_opt);
+	let valid_cas = cas.is_some()
+		&& (req_obj.len() == 3 || (from_app && edits.is_some() && req_obj.len() == 4));
+	let Some(plan) = plan
+		.filter(|_| matches!(operation, "simulate" | "save") && (req_obj.len() == 1 || valid_cas))
+	else {
+		return Err(invalid(
+			"Use a plan alone or supply both projectId and revision.",
 		));
 	};
-
-	let report = project::calculate(plan, &currency)
-		.map_err(|e| ProjectRunError::Validation(e.message().to_owned()))?;
-	if operation == "simulate" {
-		return Ok(json!({ "plan": plan, "report": report }));
-	}
-
-	let title = plan["title"]
-		.as_str()
-		.ok_or_else(|| ProjectRunError::Validation("Use a name of 1–60 characters.".to_owned()))?
-		.to_owned();
-	let plan_json = serde_json::to_string(plan)
-		.map_err(|e| ProjectRunError::Internal(e.to_string()))?;
-
-	let saved = if let (Some(id_str), Some(rev_i64)) = (id_opt, rev_opt) {
-		let draft_id = parse_id::<ProjectDraft>(id_str, "projectId")?;
-		let expected_rev = rev_i64 as i32;
-		let tx = state
-			.db
-			.begin_serializable()
-			.await
-			.map_err(|e| ProjectRunError::Internal(e.to_string()))?;
-		let mut existing = ProjectDraft::query()
+	let tx = state.db.begin_serializable().await?;
+	let mut links = Links::new();
+	let existing = if let Some((revision, id)) = cas {
+		let draft_id = parse_id::<ProjectDraft>(id, "projectId")?;
+		let row = ProjectDraft::query()
 			.filter(|d| {
 				d.id.eq(draft_id)
 					& d.user_id.eq(owner)
 					& d.entity_id.eq(budget)
-					& d.revision.eq(expected_rev)
+					& d.revision.eq(revision)
 			})
 			.first(&tx)
-			.await
-			.map_err(|e| ProjectRunError::Internal(e.to_string()))?
-			.ok_or_else(|| {
-				ProjectRunError::Validation(
-					"Project missing or changed. Reopen before editing.".to_owned(),
-				)
-			})?;
-		existing.title = title;
-		existing.plan_json = plan_json;
-		existing.revision = expected_rev + 1;
-		existing
-			.save(&tx)
-			.await
-			.map_err(|e| ProjectRunError::Internal(e.to_string()))?;
-		tx.commit()
-			.await
-			.map_err(|e| ProjectRunError::Internal(e.to_string()))?;
-		existing
+			.await?
+			.ok_or_else(|| invalid("Project missing or changed. Reopen before editing."))?;
+		links = decode_snapshot(&row.plan_json)?.1;
+		if let Some(changes) = edits {
+			review_payments(&mut links, changes, plan["start"].as_str().unwrap_or(""))?;
+		}
+		Some(row)
+	} else {
+		None
+	};
+	let report = project_report(plan, &links, &currency)?;
+	if operation == "simulate" {
+		tx.commit().await?;
+		return Ok(json!({"plan":plan,"purchases":links,"report":report}));
+	}
+	let title = plan["title"].as_str().unwrap().to_owned();
+	let plan_json = encode_snapshot(plan.clone(), &links)?;
+	let saved = if let Some(mut row) = existing {
+		row.title = title;
+		row.plan_json = plan_json;
+		row.revision += 1;
+		row.save(&tx).await?;
+		row
 	} else {
 		NewProjectDraft {
 			user_id: owner,
@@ -222,14 +295,15 @@ pub async fn run_project(
 			plan_json,
 			revision: 1,
 		}
-		.insert(&state.db)
-		.await
-		.map_err(|e| ProjectRunError::Internal(e.to_string()))?
+		.insert(&tx)
+		.await?
 	};
+	tx.commit().await?;
 
 	Ok(json!({
 		"projectId": saved.id.to_string(),
 		"revision": saved.revision,
+		"purchases":links,
 		"plan": plan,
 		"report": report,
 	}))
@@ -252,17 +326,14 @@ pub async fn handle_forecast(
 		v.get("entityId").and_then(Value::as_str).unwrap_or(""),
 		"entityId",
 	)?;
-	let operation = v
-		.get("operation")
-		.and_then(Value::as_str)
-		.unwrap_or("");
+	let operation = v.get("operation").and_then(Value::as_str).unwrap_or("");
 	let request_str = v
 		.get("request")
 		.and_then(Value::as_str)
 		.ok_or_else(|| ApiError::validation("Expected a project request string."))?;
 
 	let outcome = match decode_project_object(request_str) {
-		Ok(req) => run_project(state, user_id, entity_id, operation, req).await,
+		Ok(req) => run(state, user_id, entity_id, operation, req, true).await,
 		Err(err) => Err(err),
 	};
 

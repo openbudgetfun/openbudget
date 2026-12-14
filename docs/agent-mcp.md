@@ -109,7 +109,7 @@ The server is stateless and speaks two eras of MCP on the same URL:
 - `2025-11-25`, `2025-06-18`, `2025-03-26` and `2024-11-05`: `initialize`
   negotiates the version as before.
 
-It offers 65 tools, 7 prompts (`money_guide`, `monthly_check_in`,
+The catalog defines 71 tools, 7 prompts (`money_guide`, `monthly_check_in`,
 `cut_spending`, `record_spending`, `tidy_transactions`, `debt_overview`,
 `tax_year_check`) and 22 compile-time embedded resources: the Money guide rules
 (`openbudget://guide/rules`), the never-suggest list, every knowledge card
@@ -211,7 +211,7 @@ paths, a month of the budget both ways and when any big cost could be met.
 
 How they are shown:
 
-- **In the chat.** `show_view`, `forecast_what_if`, `forecast_project` and `imagine_future` link
+- **In the chat.** `show_view`, `forecast_what_if`, `forecast_project`, `compare_purchase` and `imagine_future` link
   to the MCP Apps
   widget `ui://openbudget/view` (`_meta.ui.resourceUri`). The app server
   renders the document to HTML with `leptoskit_web`, because MCP Apps hosts do
@@ -281,6 +281,101 @@ for days past `due` at `lateBps` per year (365-day basis, rounded half up once).
 All four fields are needed, including explicit zeros. The estimate uses
 unverified terms and assumes no credit availability, investment return,
 compounding or other charges. It cannot initiate a transaction.
+
+## Planned purchases
+
+Use **More → Project forecast → Purchases** to create or reopen a private
+comparison. A standalone decision uses a dated cash snapshot. A linked decision
+reads the current private project scenario, including its optional costs and
+other selected purchases. It leaves its own previous selection out of every
+comparison. A phase names the group for the projected payments.
+
+1. Use `list_purchase_decisions(entityId)` for private IDs and revisions.
+   `compare_purchase` takes the budget and either a saved `decisionId` or a
+   `decision` object. The latter needs `title`, `currency`, `offers` and either
+   `projectId` and `phase` or `start`, `openingMinor` and `bufferMinor`. An
+   optional `ceilingMinor` compares the entire schedule with a spending limit.
+2. Keep product and exact variant IDs stable. A change to the seller, item
+   price, shipping, URL, observation time, availability or expiry needs a new
+   offer ID. IDs belong to one owner in one budget. Use public product links
+   without credentials or personal tracking parameters. The server never
+   fetches them. For example, a fabricated offer in GBP could look like this.
+
+```json
+{
+  "productId": "desk",
+  "product": "Desk",
+  "variantId": "desk-oak-120",
+  "model": "Studio",
+  "size": "120 cm",
+  "colour": "Oak",
+  "spec": "Adjustable",
+  "offerId": "spring",
+  "url": "https://example.org/desk?finish=oak",
+  "seller": "Example",
+  "capturedAt": "2027-03-01T09:00:00Z",
+  "currency": "GBP",
+  "priceMinor": 49000,
+  "shippingMinor": 1000,
+  "plans": [
+    {
+      "planId": "split",
+      "kind": "instalments",
+      "purchaseDate": "2027-04-02",
+      "terms": "Illustrative charges only",
+      "payments": [
+        {
+          "kind": "deposit",
+          "due": "2027-04-02",
+          "date": "2027-04-02",
+          "principalMinor": 10000,
+          "interestMinor": 0,
+          "feeMinor": 0
+        },
+        {
+          "kind": "instalment",
+          "due": "2027-05-03",
+          "date": "2027-05-02",
+          "principalMinor": 40000,
+          "interestMinor": 1200,
+          "feeMinor": 0
+        }
+      ]
+    }
+  ]
+}
+```
+
+3. Supply up to six distinct plans across offers, with up to 24 payments
+   each, within project limits. Choose `upfront`, `card`, `storeCredit` or
+   `instalments`. Use a single same-day `payoff` for upfront. The principal
+   amounts must cover the item and shipping. A separate `charge` has zero
+   principal. Enter the contractual `due` date and expected cash `date`
+   separately. Next due is the earliest outstanding due date. Upfront covers
+   payments on the purchase date. All amounts use budget currency minor units.
+   No currency conversion, rate calculation or extra late charge is inferred.
+   Leave unknown interest or fees absent. An incomplete schedule has no total
+   or projection. Terms are unverified assumptions, never a lender quote.
+4. Only on request, `save_purchase_decision` saves the supplied inputs with
+   propose access. Updating needs both `decisionId` and `revision`. Drafts
+   persist independently of expiring private reports. Switching the report
+   changes only the local display.
+5. In Purchases, add, replace or remove the selected schedule explicitly.
+   Both revisions must match. The project stores one scenario projection per
+   decision and keeps it separate from manually entered flows. Remove any
+   independent placeholder for the same expense before adding the schedule.
+   Remove the selection before editing its inputs. Reopen a stale project to
+   see the change. No tool selects a plan, changes the ledger, places an order,
+   applies for credit or executes payments.
+6. After refreshing a project, review linked payments dated on or before
+   opening. The forecast reserves each one at opening unless you tick it as
+   already included in opening cash and save the draft. This is a manual
+   forecast assumption. The app never infers settlement from a date or writes
+   a transaction. Only the app can change these confirmations. They apply to
+   the linked schedule from that opening onward. Removing the link clears
+   them. The original contract total and due dates stay intact. For example,
+   a £514 schedule with a confirmed £100 deposit has £414 outstanding.
+   Review earlier manually entered project items separately.
 
 ## Apply proposals in the app
 
