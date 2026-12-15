@@ -47,6 +47,22 @@
       "sortOrder": 2,
       "createdAt": "2026-01-03",
       "updatedAt": "2026-01-03"
+    },
+    {
+      "id": "20000000-0000-4000-8000-000000000002",
+      "ownerId": "00000000-0000-4000-8000-000000000002",
+      "name": "Second book",
+      "kind": "individual",
+      "countryCode": "GB",
+      "baseCurrencyCode": "GBP",
+      "timeZone": "Europe/London",
+      "accountingMode": "envelope",
+      "fiscalYearEndMonth": 4,
+      "fiscalYearEndDay": 5,
+      "includeInNetWorth": true,
+      "sortOrder": 0,
+      "createdAt": "2026-01-01T00:00:00Z",
+      "updatedAt": "2026-01-01T00:00:00Z"
     }
   ],
   "account": [
@@ -62,6 +78,75 @@
       "sortOrder": 1,
       "createdAt": "2026-04-07",
       "updatedAt": "2026-04-07"
+    },
+    {
+      "id": "40000000-0000-4000-8000-000000000001",
+      "entityId": "20000000-0000-4000-8000-000000000001",
+      "name": "Cash",
+      "kind": "cash",
+      "currencyCode": "GBP",
+      "balanceSource": "transactions",
+      "onBudget": true,
+      "balanceMinor": 10345,
+      "sortOrder": 0,
+      "createdAt": "2026-01-01T00:00:00Z",
+      "updatedAt": "2026-01-01T00:00:00Z"
+    },
+    {
+      "id": "40000000-0000-4000-8000-000000000002",
+      "entityId": "20000000-0000-4000-8000-000000000001",
+      "name": "Savings",
+      "kind": "savings",
+      "currencyCode": "GBP",
+      "balanceSource": "transactions",
+      "onBudget": true,
+      "balanceMinor": 2000,
+      "sortOrder": 0,
+      "createdAt": "2026-01-01T00:00:00Z",
+      "updatedAt": "2026-01-01T00:00:00Z"
+    },
+    {
+      "id": "ee000000-0000-4000-8000-000000000021",
+      "entityId": "20000000-0000-4000-8000-000000000002",
+      "name": "Bike",
+      "kind": "vehicle",
+      "currencyCode": "GBP",
+      "balanceSource": "valuations",
+      "onBudget": false,
+      "balanceMinor": 80000,
+      "sortOrder": 0,
+      "createdAt": "2026-01-01",
+      "updatedAt": "2026-02-01"
+    },
+    {
+      "id": "aa000000-0000-4000-8000-000000000010",
+      "name": "JPY register",
+      "currencyCode": "JPY",
+      "kind": "checking",
+      "balanceSource": "transactions",
+      "onBudget": false,
+      "balanceMinor": 152,
+      "institutionId": "aa000000-0000-4000-8000-000000000006",
+      "sortOrder": 10,
+      "ledgerAccountId": "aa000000-0000-4000-8000-000000000020",
+      "createdAt": "2026-01-03",
+      "updatedAt": "2026-01-03",
+      "entityId": "aa000000-0000-4000-8000-000000000001"
+    },
+    {
+      "id": "aa000000-0000-4000-8000-000000000011",
+      "name": "GBP register",
+      "currencyCode": "GBP",
+      "kind": "checking",
+      "balanceSource": "transactions",
+      "onBudget": false,
+      "balanceMinor": 75,
+      "institutionId": "aa000000-0000-4000-8000-000000000007",
+      "sortOrder": 11,
+      "ledgerAccountId": "aa000000-0000-4000-8000-000000000021",
+      "createdAt": "2026-01-03",
+      "updatedAt": "2026-01-03",
+      "entityId": "aa000000-0000-4000-8000-000000000001"
     }
   ],
   "account_valuation": [
@@ -73,6 +158,24 @@
       "source": "wallet",
       "createdAt": "2026-04-07",
       "updatedAt": "2026-04-07"
+    },
+    {
+      "id": "ee000000-0000-4000-8000-000000000022",
+      "accountId": "ee000000-0000-4000-8000-000000000021",
+      "source": "imported",
+      "valuationDate": "2026-01-01",
+      "valueMinor": 90000,
+      "createdAt": "2026-01-01",
+      "updatedAt": "2026-01-01"
+    },
+    {
+      "id": "ee000000-0000-4000-8000-000000000023",
+      "accountId": "ee000000-0000-4000-8000-000000000021",
+      "source": "manual",
+      "valuationDate": "2026-02-01",
+      "valueMinor": 80000,
+      "createdAt": "2026-02-01",
+      "updatedAt": "2026-02-01"
     }
   ],
   "agent_conversation": [
@@ -507,6 +610,656 @@
       "rate": "0.80",
       "provider": "currencyapi",
       "fetchedAt": "2026-01-10T12:00:00Z"
+    }
+  ],
+  "entity_member": [
+    {
+      "id": "30000000-0000-4000-8000-000000000001",
+      "entityId": "20000000-0000-4000-8000-000000000002",
+      "userId": "00000000-0000-4000-8000-000000000001",
+      "role": "viewer",
+      "invitedById": "00000000-0000-4000-8000-000000000002",
+      "createdAt": "2026-01-01T00:00:00Z",
+      "updatedAt": "2026-01-01T00:00:00Z"
+    }
+  ],
+  "transaction": [
+    {
+      "id": "50000000-0000-4000-8000-000000000001",
+      "entityId": "20000000-0000-4000-8000-000000000001",
+      "accountId": "40000000-0000-4000-8000-000000000001",
+      "date": "2026-01-01",
+      "amountMinor": 12345,
+      "baseAmountMinor": 12345,
+      "status": "cleared",
+      "kind": "openingBalance",
+      "revision": 1,
+      "fxRate": "1",
+      "fxRateSource": "identity",
+      "fxRateDate": "2026-01-01",
+      "description": "Opening balance",
+      "createdAt": "2026-01-01T00:00:00Z",
+      "updatedAt": "2026-01-01T00:00:00Z"
+    },
+    {
+      "id": "50000000-0000-4000-8000-000000000002",
+      "entityId": "20000000-0000-4000-8000-000000000001",
+      "accountId": "40000000-0000-4000-8000-000000000001",
+      "date": "2026-01-01",
+      "amountMinor": -2000,
+      "baseAmountMinor": -2000,
+      "status": "cleared",
+      "kind": "standard",
+      "revision": 1,
+      "fxRate": "1",
+      "fxRateSource": "identity",
+      "fxRateDate": "2026-01-01",
+      "description": "Savings transfer",
+      "createdAt": "2026-01-01T00:00:00Z",
+      "updatedAt": "2026-01-01T00:00:00Z"
+    },
+    {
+      "id": "50000000-0000-4000-8000-000000000003",
+      "entityId": "20000000-0000-4000-8000-000000000001",
+      "accountId": "40000000-0000-4000-8000-000000000002",
+      "date": "2026-01-01",
+      "amountMinor": 2000,
+      "baseAmountMinor": 2000,
+      "status": "cleared",
+      "kind": "standard",
+      "revision": 1,
+      "fxRate": "1",
+      "fxRateSource": "identity",
+      "fxRateDate": "2026-01-01",
+      "description": "Savings transfer",
+      "createdAt": "2026-01-01T00:00:00Z",
+      "updatedAt": "2026-01-01T00:00:00Z"
+    },
+    {
+      "id": "aa000000-0000-4000-8000-000000000012",
+      "accountId": "aa000000-0000-4000-8000-000000000010",
+      "date": "2026-01-03",
+      "amountMinor": 302,
+      "baseAmountMinor": 151,
+      "status": "cleared",
+      "kind": "standard",
+      "revision": 1,
+      "fxRate": "0.005",
+      "fxRateSource": "market",
+      "fxRateDate": "2026-01-01",
+      "description": "Foreign 12",
+      "createdAt": "2026-01-03",
+      "updatedAt": "2026-01-03",
+      "entityId": "aa000000-0000-4000-8000-000000000001"
+    },
+    {
+      "id": "aa000000-0000-4000-8000-000000000013",
+      "accountId": "aa000000-0000-4000-8000-000000000010",
+      "date": "2026-01-03",
+      "amountMinor": -150,
+      "baseAmountMinor": -75,
+      "status": "cleared",
+      "kind": "standard",
+      "revision": 1,
+      "fxRate": "0.005",
+      "fxRateSource": "implied",
+      "fxRateDate": "2026-01-03",
+      "description": "Foreign 13",
+      "createdAt": "2026-01-03",
+      "updatedAt": "2026-01-03",
+      "entityId": "aa000000-0000-4000-8000-000000000001"
+    },
+    {
+      "id": "aa000000-0000-4000-8000-000000000014",
+      "accountId": "aa000000-0000-4000-8000-000000000011",
+      "date": "2026-01-03",
+      "amountMinor": 75,
+      "baseAmountMinor": 75,
+      "status": "cleared",
+      "kind": "standard",
+      "revision": 1,
+      "fxRate": "1",
+      "fxRateSource": "identity",
+      "fxRateDate": "2026-01-03",
+      "description": "Foreign 14",
+      "createdAt": "2026-01-03",
+      "updatedAt": "2026-01-03",
+      "entityId": "aa000000-0000-4000-8000-000000000001"
+    }
+  ],
+  "transaction_line": [
+    {
+      "id": "60000000-0000-4000-8000-000000000001",
+      "transactionId": "50000000-0000-4000-8000-000000000001",
+      "amountMinor": 12345,
+      "baseAmountMinor": 12345,
+      "sortOrder": 0
+    },
+    {
+      "id": "60000000-0000-4000-8000-000000000002",
+      "transactionId": "50000000-0000-4000-8000-000000000002",
+      "amountMinor": -2000,
+      "baseAmountMinor": -2000,
+      "sortOrder": 0
+    },
+    {
+      "id": "60000000-0000-4000-8000-000000000003",
+      "transactionId": "50000000-0000-4000-8000-000000000003",
+      "amountMinor": 2000,
+      "baseAmountMinor": 2000,
+      "sortOrder": 0
+    },
+    {
+      "id": "aa000000-0000-4000-8000-000000000124",
+      "transactionId": "aa000000-0000-4000-8000-000000000012",
+      "amountMinor": 301,
+      "baseAmountMinor": 150,
+      "sortOrder": 0
+    },
+    {
+      "id": "aa000000-0000-4000-8000-000000000125",
+      "transactionId": "aa000000-0000-4000-8000-000000000012",
+      "amountMinor": 1,
+      "baseAmountMinor": 1,
+      "sortOrder": 1
+    },
+    {
+      "id": "aa000000-0000-4000-8000-000000000126",
+      "transactionId": "aa000000-0000-4000-8000-000000000013",
+      "amountMinor": -150,
+      "baseAmountMinor": -75,
+      "sortOrder": 0
+    },
+    {
+      "id": "aa000000-0000-4000-8000-000000000128",
+      "transactionId": "aa000000-0000-4000-8000-000000000014",
+      "amountMinor": 75,
+      "baseAmountMinor": 75,
+      "sortOrder": 0
+    }
+  ],
+  "category": [
+    {
+      "id": "70000000-0000-4000-8000-000000000001",
+      "entityId": "20000000-0000-4000-8000-000000000001",
+      "name": "Everyday",
+      "sortOrder": 0,
+      "isHidden": false,
+      "createdAt": "2026-01-01",
+      "updatedAt": "2026-01-01"
+    },
+    {
+      "id": "70000000-0000-4000-8000-000000000002",
+      "entityId": "20000000-0000-4000-8000-000000000001",
+      "name": "Unused",
+      "sortOrder": 0,
+      "isHidden": false,
+      "createdAt": "2026-01-01",
+      "updatedAt": "2026-01-01"
+    }
+  ],
+  "envelope": [
+    {
+      "id": "80000000-0000-4000-8000-000000000001",
+      "entityId": "20000000-0000-4000-8000-000000000001",
+      "categoryId": "70000000-0000-4000-8000-000000000001",
+      "name": "Food",
+      "sortOrder": 0,
+      "isHidden": false,
+      "createdAt": "2026-01-01",
+      "updatedAt": "2026-01-01"
+    },
+    {
+      "id": "ee000000-0000-4000-8000-000000000017",
+      "entityId": "20000000-0000-4000-8000-000000000001",
+      "createdAt": "2026-01-01",
+      "updatedAt": "2026-01-01",
+      "categoryId": "70000000-0000-4000-8000-000000000001",
+      "name": "Extras",
+      "sortOrder": 1,
+      "isHidden": false
+    }
+  ],
+  "monthly_allocation": [
+    {
+      "id": "90000000-0000-4000-8000-000000000001",
+      "entityId": "20000000-0000-4000-8000-000000000001",
+      "envelopeId": "80000000-0000-4000-8000-000000000001",
+      "month": 202601,
+      "allocatedMinor": 5000,
+      "createdAt": "2026-01-01T00:00:00Z",
+      "updatedAt": "2026-01-01T00:00:00Z"
+    }
+  ],
+  "budget_template": [
+    {
+      "id": "a0000000-0000-4000-8000-000000000001",
+      "entityId": "20000000-0000-4000-8000-000000000001",
+      "name": "Regular",
+      "createdAt": "2026-01-01T00:00:00Z",
+      "updatedAt": "2026-01-01T00:00:00Z"
+    }
+  ],
+  "budget_template_line": [
+    {
+      "id": "b0000000-0000-4000-8000-000000000001",
+      "templateId": "a0000000-0000-4000-8000-000000000001",
+      "envelopeId": "80000000-0000-4000-8000-000000000001",
+      "allocatedMinor": 5000
+    }
+  ],
+  "life_goal": [
+    {
+      "id": "c0000000-0000-4000-8000-000000000001",
+      "entityId": "20000000-0000-4000-8000-000000000001",
+      "envelopeId": "80000000-0000-4000-8000-000000000001",
+      "kind": "custom",
+      "title": "Holiday dinner",
+      "currencyCode": "GBP",
+      "targetMinor": 15000,
+      "targetDate": "2026-12-31",
+      "growthBps": 0,
+      "answersJson": "{ \"target\": 15000 }",
+      "createdAt": "2026-01-01T00:00:00Z",
+      "updatedAt": "2026-01-01T00:00:00Z"
+    }
+  ],
+  "envelope_goal": [
+    {
+      "id": "d0000000-0000-4000-8000-000000000001",
+      "entityId": "20000000-0000-4000-8000-000000000001",
+      "envelopeId": "80000000-0000-4000-8000-000000000001",
+      "kind": "targetByDate",
+      "amountMinor": 15000,
+      "targetDate": "2026-12-31",
+      "createdAt": "2026-01-01T00:00:00Z",
+      "updatedAt": "2026-01-01T00:00:00Z"
+    }
+  ],
+  "transfer": [
+    {
+      "id": "e0000000-0000-4000-8000-000000000001",
+      "fromTransactionId": "50000000-0000-4000-8000-000000000002",
+      "toTransactionId": "50000000-0000-4000-8000-000000000003",
+      "createdAt": "2026-01-01T00:00:00Z"
+    },
+    {
+      "id": "aa000000-0000-4000-8000-000000000015",
+      "fromTransactionId": "aa000000-0000-4000-8000-000000000013",
+      "toTransactionId": "aa000000-0000-4000-8000-000000000014",
+      "createdAt": "2026-01-03"
+    }
+  ],
+  "payee": [
+    {
+      "id": "f0000000-0000-4000-8000-000000000001",
+      "entityId": "20000000-0000-4000-8000-000000000001",
+      "name": "Synthetic baker",
+      "createdAt": "2026-01-01T00:00:00Z"
+    }
+  ],
+  "recurring_transaction": [
+    {
+      "id": "f0000000-0000-4000-8000-000000000002",
+      "entityId": "20000000-0000-4000-8000-000000000001",
+      "description": "Bread",
+      "accountId": "40000000-0000-4000-8000-000000000001",
+      "envelopeId": "80000000-0000-4000-8000-000000000001",
+      "payeeId": "f0000000-0000-4000-8000-000000000001",
+      "amountMinor": -325,
+      "frequency": "weekly",
+      "nextDate": "2027-01-06",
+      "isActive": false,
+      "createdAt": "2026-01-01T00:00:00Z",
+      "updatedAt": "2026-01-01T00:00:00Z"
+    }
+  ],
+  "life_preference": [
+    {
+      "id": "f0000000-0000-4000-8000-000000000003",
+      "entityId": "20000000-0000-4000-8000-000000000001",
+      "topic": "work",
+      "importance": 4,
+      "statement": "Try something new",
+      "questionKey": "income.new-role",
+      "createdAt": "2026-01-01T00:00:00Z",
+      "updatedAt": "2026-01-01T00:00:00Z"
+    }
+  ],
+  "agent_message": [
+    {
+      "id": "f0000000-0000-4000-8000-000000000011",
+      "conversationId": "f0000000-0000-4000-8000-000000000010",
+      "role": "user",
+      "content": "How much is left?",
+      "touchesTaxOrInvestment": false,
+      "createdAt": "2026-01-01T00:00:11Z"
+    },
+    {
+      "id": "f0000000-0000-4000-8000-000000000012",
+      "conversationId": "f0000000-0000-4000-8000-000000000010",
+      "role": "assistant",
+      "content": "Check the plan.",
+      "touchesTaxOrInvestment": false,
+      "createdAt": "2026-01-01T00:00:12Z"
+    }
+  ],
+  "project_draft": [
+    {
+      "id": "f0000000-0000-4000-8000-000000000014",
+      "entityId": "20000000-0000-4000-8000-000000000001",
+      "userId": "00000000-0000-4000-8000-000000000001",
+      "title": "Private move",
+      "revision": 3,
+      "planJson": "{\"title\": \"Private move\", \"currency\": \"GBP\", \"scenario\": \"New rent\", \"start\": \"2027-01-01\", \"openingMinor\": 230000, \"bufferMinor\": 0, \"flows\": [{\"date\": \"2027-01-08\", \"phase\": \"Move\", \"label\": \"Deposit\", \"kind\": \"deposit\", \"amountMinor\": 98000, \"months\": 1, \"optional\": false}]}",
+      "updatedAt": "2026-12-10T12:13:14.987654Z"
+    }
+  ],
+  "agent_view": [
+    {
+      "id": "f0000000-0000-4000-8000-000000000013",
+      "userId": "00000000-0000-4000-8000-000000000001",
+      "entityId": "20000000-0000-4000-8000-000000000001",
+      "title": "Private table",
+      "source": "# Budget",
+      "dataJson": "{}",
+      "expiresAt": "2026-02-01",
+      "createdAt": "2026-01-01T00:00:00Z"
+    }
+  ],
+  "contact": [
+    {
+      "id": "ee000000-0000-4000-8000-000000000001",
+      "entityId": "20000000-0000-4000-8000-000000000001",
+      "createdAt": "2026-01-01",
+      "updatedAt": "2026-01-01",
+      "name": "Fixture Bakery Ltd",
+      "isCustomer": true,
+      "isSupplier": false,
+      "email": "bakery@example.com"
+    }
+  ],
+  "invoice": [
+    {
+      "id": "ee000000-0000-4000-8000-000000000002",
+      "entityId": "20000000-0000-4000-8000-000000000001",
+      "createdAt": "2026-01-01",
+      "updatedAt": "2026-01-01",
+      "contactId": "ee000000-0000-4000-8000-000000000001",
+      "customerName": "Fixture Bakery Ltd",
+      "number": "INV-0042",
+      "status": "issued",
+      "currencyCode": "GBP",
+      "issueDate": "2026-01-01",
+      "dueDate": "2026-01-31",
+      "taxInclusive": false,
+      "taxRounding": "perLine",
+      "taxRegistered": true,
+      "subtotalMinor": 10000,
+      "taxMinor": 2000,
+      "totalMinor": 12000,
+      "paidMinor": 3000,
+      "remindersEnabled": false,
+      "remindersSent": 0,
+      "source": "imported",
+      "issuedAt": "2026-01-01"
+    }
+  ],
+  "invoice_line": [
+    {
+      "id": "ee000000-0000-4000-8000-000000000003",
+      "invoiceId": "ee000000-0000-4000-8000-000000000002",
+      "position": 0,
+      "description": "Service",
+      "quantityThousandths": 1000,
+      "unitPriceMinor": 10000,
+      "discountBasisPoints": 0,
+      "taxKind": "standard",
+      "taxRateBasisPoints": 2000,
+      "netMinor": 10000,
+      "taxMinor": 2000,
+      "grossMinor": 12000
+    }
+  ],
+  "invoice_payment": [
+    {
+      "id": "ee000000-0000-4000-8000-000000000004",
+      "createdAt": "2026-01-01",
+      "invoiceId": "ee000000-0000-4000-8000-000000000002",
+      "amountMinor": 3000,
+      "paidOn": "2026-01-10",
+      "note": "Part payment"
+    }
+  ],
+  "invoice_delivery": [
+    {
+      "id": "ee000000-0000-4000-8000-000000000005",
+      "createdAt": "2026-01-01",
+      "invoiceId": "ee000000-0000-4000-8000-000000000002",
+      "kind": "markedSent",
+      "succeeded": true
+    }
+  ],
+  "invoice_profile": [
+    {
+      "id": "ee000000-0000-4000-8000-000000000006",
+      "entityId": "20000000-0000-4000-8000-000000000001",
+      "createdAt": "2026-01-01",
+      "updatedAt": "2026-01-01",
+      "tradingName": "Synthetic",
+      "taxRegistered": true,
+      "accentColor": "#456789",
+      "paymentTermsDays": 30,
+      "defaultTaxRateBasisPoints": 2000,
+      "taxRounding": "perLine",
+      "numberPrefix": "INV-",
+      "numberWidth": 4,
+      "nextNumber": 43,
+      "remindersEnabled": false
+    }
+  ],
+  "data_import": [
+    {
+      "id": "ee000000-0000-4000-8000-000000000008",
+      "entityId": "20000000-0000-4000-8000-000000000001",
+      "createdAt": "2026-01-01",
+      "updatedAt": "2026-01-01",
+      "userId": "00000000-0000-4000-8000-000000000001",
+      "source": "otherCsv",
+      "status": "applied",
+      "fileNames": [
+        "cash.csv"
+      ],
+      "appliedAt": "2026-01-01"
+    }
+  ],
+  "data_import_link": [
+    {
+      "id": "ee000000-0000-4000-8000-000000000009",
+      "entityId": "20000000-0000-4000-8000-000000000001",
+      "createdAt": "2026-01-01",
+      "dataImportId": "ee000000-0000-4000-8000-000000000008",
+      "scope": "otherCsv",
+      "kind": "account",
+      "sourceId": "cash",
+      "targetId": "40000000-0000-4000-8000-000000000001"
+    }
+  ],
+  "receipt_attachment": [
+    {
+      "id": "ee000000-0000-4000-8000-000000000010",
+      "entityId": "20000000-0000-4000-8000-000000000001",
+      "createdAt": "2026-01-01",
+      "journalId": null,
+      "fileName": "example.txt",
+      "title": "Archive",
+      "mimeType": "text/plain",
+      "inboxUpload": true,
+      "inboxKeptAt": "2026-01-01",
+      "optimized": false,
+      "pageCount": 1,
+      "read": false,
+      "sizeBytes": 48,
+      "digest": "76c8d8138714fd4a6a6a4aa00a38e4f7413a353855ed9adb7cbf30dc38a8ec7d",
+      "storagePath": "receipts/20000000-0000-4000-8000-000000000001/ee000000-0000-4000-8000-000000000010"
+    },
+    {
+      "id": "ee000000-0000-4000-8000-000000000011",
+      "entityId": "20000000-0000-4000-8000-000000000001",
+      "createdAt": "2026-01-01",
+      "journalId": "f0000000-0000-4000-8000-000000000008",
+      "fileName": "example.txt",
+      "title": "Archive",
+      "mimeType": "text/plain",
+      "inboxUpload": false,
+      "inboxKeptAt": null,
+      "optimized": false,
+      "pageCount": 1,
+      "read": false,
+      "sizeBytes": 48,
+      "digest": "3054d35ced2ca7405ee3157c8b5e8cfcb7fd5707fec78d8ccd660681e367f081",
+      "storagePath": "receipts/20000000-0000-4000-8000-000000000001/ee000000-0000-4000-8000-000000000011"
+    }
+  ],
+  "document_link": [
+    {
+      "id": "ee000000-0000-4000-8000-000000000012",
+      "entityId": "20000000-0000-4000-8000-000000000001",
+      "createdAt": "2026-01-01",
+      "documentId": "ee000000-0000-4000-8000-000000000010",
+      "transactionId": "50000000-0000-4000-8000-000000000001",
+      "suggested": false
+    }
+  ],
+  "tax_profile": [
+    {
+      "id": "ee000000-0000-4000-8000-000000000013",
+      "entityId": "20000000-0000-4000-8000-000000000001",
+      "createdAt": "2026-01-01",
+      "updatedAt": "2026-01-01",
+      "profileJson": "{\"jurisdiction\": \"GB\", \"entityKind\": \"company\", \"accountingPeriodEndMonth\": 4, \"accountingPeriodEndDay\": 5}"
+    }
+  ],
+  "notice": [
+    {
+      "id": "ee000000-0000-4000-8000-000000000014",
+      "entityId": "20000000-0000-4000-8000-000000000001",
+      "createdAt": "2026-01-01",
+      "updatedAt": "2026-01-01",
+      "kind": "latePaymentFee",
+      "status": "paid",
+      "issuer": "Synthetic",
+      "currencyCode": "GBP",
+      "fullAmountMinor": 500,
+      "issuedOn": "2026-01-01",
+      "stages": [],
+      "deadlines": [],
+      "steps": [
+        "Check statement"
+      ],
+      "paidMinor": 500,
+      "paidOn": "2026-01-01",
+      "remindByEmail": false
+    }
+  ],
+  "imagined_scenario": [
+    {
+      "id": "ee000000-0000-4000-8000-000000000015",
+      "entityId": "20000000-0000-4000-8000-000000000001",
+      "createdAt": "2026-01-01",
+      "updatedAt": "2026-01-01",
+      "title": "New job",
+      "requestJson": "{\"countryCode\":\"GB\",\"salaryMinor\":4200000}",
+      "takeHomeMonthlyMinor": 260000,
+      "leftOverMonthlyMinor": 45000,
+      "currencyCode": "GBP"
+    }
+  ],
+  "transaction_rule": [
+    {
+      "id": "ee000000-0000-4000-8000-000000000016",
+      "entityId": "20000000-0000-4000-8000-000000000001",
+      "createdAt": "2026-01-01",
+      "payeeId": "f0000000-0000-4000-8000-000000000001",
+      "envelopeId": "80000000-0000-4000-8000-000000000001",
+      "enabled": true
+    }
+  ],
+  "agent_proposal": [
+    {
+      "id": "ee000000-0000-4000-8000-000000000018",
+      "entityId": "20000000-0000-4000-8000-000000000001",
+      "createdAt": "2026-01-01",
+      "userId": "00000000-0000-4000-8000-000000000001",
+      "conversationId": "f0000000-0000-4000-8000-000000000010",
+      "kind": "moveMoney",
+      "payloadJson": "{\"fromEnvelopeId\": \"80000000-0000-4000-8000-000000000001\", \"toEnvelopeId\": \"ee000000-0000-4000-8000-000000000017\", \"month\": 202601, \"amountMinor\": 1200}",
+      "summary": "Move to Extras",
+      "status": "dismissed",
+      "resolvedAt": "2026-01-02"
+    }
+  ],
+  "user_settings": [
+    {
+      "id": "ee000000-0000-4000-8000-000000000019",
+      "userId": "00000000-0000-4000-8000-000000000001",
+      "reportingCurrencyCode": "GBP",
+      "privateGuide": false,
+      "updatedAt": "2026-01-01"
+    },
+    {
+      "id": "ee000000-0000-4000-8000-000000000020",
+      "userId": "00000000-0000-4000-8000-000000000002",
+      "reportingCurrencyCode": "EUR",
+      "privateGuide": true,
+      "updatedAt": "2026-01-01"
+    }
+  ],
+  "institution": [
+    {
+      "id": "aa000000-0000-4000-8000-000000000006",
+      "slug": "local-mutual",
+      "name": "Local Mutual",
+      "isDigitalBank": false,
+      "createdAt": "2026-01-03"
+    },
+    {
+      "id": "aa000000-0000-4000-8000-000000000007",
+      "slug": "digital-example",
+      "name": "Digital Example",
+      "isDigitalBank": true,
+      "createdAt": "2026-01-03"
+    }
+  ],
+  "institution_location": [
+    {
+      "id": "aa000000-0000-4000-8000-000000000008",
+      "institutionId": "aa000000-0000-4000-8000-000000000006",
+      "locationCode": "EU",
+      "isPopular": true,
+      "popularityRank": 6,
+      "createdAt": "2026-01-03"
+    },
+    {
+      "id": "aa000000-0000-4000-8000-000000000009",
+      "institutionId": "aa000000-0000-4000-8000-000000000007",
+      "locationCode": "GLOBAL",
+      "isPopular": false,
+      "popularityRank": 7,
+      "createdAt": "2026-01-03"
+    }
+  ],
+  "asset_price": [
+    {
+      "id": "bb000000-0000-4000-8000-000000000040",
+      "network": "solanaMainnet",
+      "assetId": "sample",
+      "symbol": "TEST",
+      "currencyCode": "USD",
+      "unitPrice": "1.000",
+      "source": "coingecko",
+      "fetchedAt": "2026-04-07",
+      "expiresAt": "2026-04-08"
     }
   ]
 }

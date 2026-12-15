@@ -19,7 +19,6 @@ use openbudget_core::planning::monthly_loan_payment_minor;
 use openbudget_core::tax::TaxCategoryTotals;
 use openbudget_core::tax::TaxProfileConfig;
 use openbudget_core::tax::compute_tax_report;
-use openbudget_db::Account;
 use openbudget_db::Entity;
 use openbudget_db::ImaginedScenario;
 use openbudget_db::Institution;
@@ -31,12 +30,10 @@ use openbudget_db::NewLifeGoal;
 use openbudget_db::NewLifePreference;
 use openbudget_db::NewNotice;
 use openbudget_db::NewTaxProfile;
-use openbudget_db::NewWallet;
 use openbudget_db::Notice;
 use openbudget_db::TaxProfile;
 use openbudget_db::Transaction;
 use openbudget_db::Wallet;
-use openbudget_db::WalletHolding;
 use openbudget_db::WalletNetworkState;
 use serde_json::Value;
 use serde_json::json;
@@ -540,57 +537,34 @@ pub async fn dispatch(
 			let eid = parse_id::<Entity>(v.get("entityId").and_then(Value::as_str).unwrap_or(""), "entityId")?;
 			let _ = state.require_entity(user_id, eid, RoleLevel::Viewer).await?;
 			let rows = Wallet::query().filter(|w| w.entity_id.eq(eid)).all(db).await?;
-			let out: Vec<Value> = rows
-				.into_iter()
-				.map(|w| json!({"id": w.id.to_string(), "entityId": w.entity_id.to_string(), "accountId": w.account_id.to_string(), "network": w.network, "address": w.address, "label": w.label, "syncStatus": w.sync_status}))
-				.collect();
+			let out: Vec<Value> = rows.iter().map(super::history::header).collect();
 			Ok(Some(encode_response(fmt, &out)))
 		}
-		("wallet", "connect" | "create") => {
-			let eid = parse_id::<Entity>(v.get("entityId").and_then(Value::as_str).unwrap_or(""), "entityId")?;
-			let aid = parse_id::<Account>(v.get("accountId").and_then(Value::as_str).unwrap_or(""), "accountId")?;
-			let _ = state.require_entity(user_id, eid, RoleLevel::Editor).await?;
-			let w = NewWallet {
-				entity_id: eid,
-				account_id: aid,
-				network: v.get("network").and_then(Value::as_str).unwrap_or("solanaMainnet").to_owned(),
-				address: v.get("address").and_then(Value::as_str).unwrap_or("").trim().to_owned(),
-				scan_networks: None,
-				descriptor_ciphertext: None,
-				descriptor_nonce: None,
-				label: v.get("label").and_then(Value::as_str).map(str::to_owned),
-				last_signature: None,
-				sync_status: "synced".into(),
-				last_synced_at: Some(leptoskit_db::now()),
-				last_sync_error: None,
+		("wallet", "getForAccount") => {
+			let wallet = super::history::for_account(state, user_id, &v).await?;
+			Ok(Some(encode_response(fmt, &wallet)))
+		}
+		("wallet", "listHoldings" | "listTransactions") => {
+			let rows = super::history::wallet_rows(state, user_id, method, &v).await?;
+			Ok(Some(encode_response(fmt, &rows)))
+		}
+		// There is no provider adapter here yet. A fabricated zero balance or
+		// successful sync would overwrite the provenance of recovered history.
+		("wallet", "preview" | "connect" | "create" | "sync") => {
+			if method == "sync" {
+				let wid = parse_id::<Wallet>(v["walletId"].as_str().unwrap_or_default(), "walletId")?;
+				let w = Wallet::query().filter(|x| x.id.eq(wid)).one(db).await?;
+				state.require_entity(user_id, w.entity_id, RoleLevel::Editor).await?;
+			} else if method != "preview" {
+				let eid = parse_id::<Entity>(v["entityId"].as_str().unwrap_or_default(), "entityId")?;
+				state.require_entity(user_id, eid, RoleLevel::Editor).await?;
 			}
-			.insert(db)
-			.await?;
-			Ok(Some(encode_response(fmt, &json!({"id": w.id.to_string(), "address": w.address, "network": w.network}))))
-		}
-		("wallet", "preview") => {
-			let network = v.get("network").and_then(Value::as_str).unwrap_or("solanaMainnet");
-			Ok(Some(encode_response(fmt, &json!({"network": network, "networks": [{"network": network, "holdingCount": 0, "totalValueMinor": 0}]}))))
-		}
-		("wallet", "sync") => {
-			let wid = parse_id::<Wallet>(v.get("walletId").and_then(Value::as_str).unwrap_or(""), "walletId")?;
-			let mut w = Wallet::query().filter(|x| x.id.eq(wid)).one(db).await?;
-			let _ = state.require_entity(user_id, w.entity_id, RoleLevel::Editor).await?;
-			w.sync_status = "synced".into();
-			w.last_synced_at = Some(leptoskit_db::now());
-			w.save(db).await?;
-			Ok(Some(encode_response(fmt, &json!({"walletId": wid.to_string(), "insertedTransactions": 0}))))
-		}
-		("wallet", "listHoldings") => {
-			let wid = parse_id::<Wallet>(v.get("walletId").and_then(Value::as_str).unwrap_or(""), "walletId")?;
-			let w = Wallet::query().filter(|x| x.id.eq(wid)).one(db).await?;
-			let _ = state.require_entity(user_id, w.entity_id, RoleLevel::Viewer).await?;
-			let holdings = WalletHolding::query().filter(|h| h.wallet_id.eq(wid)).all(db).await?;
-			let out: Vec<Value> = holdings
-				.into_iter()
-				.map(|h| json!({"id": h.id.to_string(), "walletId": wid.to_string(), "network": h.network, "assetId": h.asset_id, "symbol": h.symbol, "name": h.name, "decimals": h.decimals, "quantityRaw": h.quantity_raw, "valueMinor": h.value_minor}))
-				.collect();
-			Ok(Some(encode_response(fmt, &out)))
+			Err(ApiError {
+				status: axum::http::StatusCode::SERVICE_UNAVAILABLE,
+				code: "WalletProviderUnavailable",
+				message: "Wallet provider unavailable. No wallet data was changed.".into(),
+				reason: None,
+			})
 		}
 		("wallet", "listNetworkStates") => {
 			let wid = parse_id::<Wallet>(v.get("walletId").and_then(Value::as_str).unwrap_or(""), "walletId")?;

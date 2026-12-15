@@ -86,6 +86,8 @@ use crate::mail::template::InvoiceEmail;
 use crate::mail::template::Kind as InvoiceEmailKind;
 use crate::mail::template::Summary as InvoiceSummary;
 
+mod history;
+
 const BLOB_PATH: &str = "/api/storage/v1/blob";
 const MAX_BLOB_BYTES: usize = 12 * 1024 * 1024;
 
@@ -114,6 +116,8 @@ struct LedgerAccountWire {
 	code: String,
 	name: String,
 	kind: String,
+	#[serde(rename = "type")]
+	account_type: String,
 	system_role: Option<String>,
 	currency_code: Option<String>,
 	tax_category_code: Option<String>,
@@ -160,9 +164,20 @@ struct JournalLineWire {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
+struct TrialBalanceRowWire {
+	ledger_account_id: String,
+	system_role: Option<String>,
+	#[serde(flatten)]
+	row: openbudget_core::ledger::TrialBalanceRow,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 struct TrialBalanceWire {
+	entity_id: String,
+	as_of: String,
 	currency_code: String,
-	rows: Vec<openbudget_core::ledger::TrialBalanceRow>,
+	rows: Vec<TrialBalanceRowWire>,
 	total_debit_minor: i64,
 	total_credit_minor: i64,
 	is_balanced: bool,
@@ -175,6 +190,7 @@ fn ledger_account_json(a: &LedgerAccount) -> LedgerAccountWire {
 		code: a.code.clone(),
 		name: a.name.clone(),
 		kind: a.kind.clone(),
+		account_type: a.kind.clone(),
 		system_role: a.system_role.clone(),
 		currency_code: a.currency_code.clone(),
 		tax_category_code: a.tax_category_code.clone(),
@@ -252,10 +268,6 @@ async fn ensure_starter_coa(
 	Ok(insert_many_fast(&state.db, rows).await?)
 }
 
-fn parse_account_kind(raw: &str) -> LedgerAccountType {
-	LedgerAccountType::parse(&raw.to_lowercase()).unwrap_or(LedgerAccountType::Expense)
-}
-
 /// Dispatches `ledger/*` methods.
 pub async fn handle_ledger(
 	state: &BackendState,
@@ -274,6 +286,9 @@ pub async fn handle_ledger(
 			let mut accounts =
 				ensure_starter_coa(state, eid, &entity.country_code, &entity.base_currency_code)
 					.await?;
+			if !args["includeArchived"].as_bool().unwrap_or(false) {
+				accounts.retain(|a| a.archived_at.is_none());
+			}
 			accounts.sort_by(|a, b| a.code.cmp(&b.code));
 			let out: Vec<LedgerAccountWire> = accounts.iter().map(ledger_account_json).collect();
 			Ok(encode_response(fmt, &out))
@@ -281,15 +296,8 @@ pub async fn handle_ledger(
 		"listJournals" => {
 			let eid = parse_id(s_opt(&args, "entityId").unwrap_or_default(), "entityId")?;
 			let _ = state.require_entity(user_id, eid, RoleLevel::Viewer).await?;
-			let mut q = Journal::query().filter(|j| j.entity_id.eq(eid));
-			if let Some(st) = s_opt(&args, "status") {
-				let st = st.to_owned();
-				q = q.filter(|j| j.status.eq(st));
-			}
-			let mut rows = q.order_by(|j| j.date.desc()).all(&state.db).await?;
-			rows.sort_by(|a, b| b.date.cmp(&a.date).then_with(|| b.created_at.cmp(&a.created_at)));
-			let out: Vec<JournalWire> = rows.iter().map(journal_json).collect();
-			Ok(encode_response(fmt, &out))
+			let page = history::page(state, eid, &args).await?;
+			Ok(encode_response(fmt, &page))
 		}
 		"listJournalLines" => {
 			let jid: Id<Journal> =
@@ -307,6 +315,7 @@ pub async fn handle_ledger(
 				.order_by(|l| l.line_number.asc())
 				.all(&state.db)
 				.await?;
+			history::check_lines(state, journal.entity_id, lines.iter().map(|l| l.ledger_account_id)).await?;
 			let out: Vec<JournalLineWire> = lines.iter().map(journal_line_json).collect();
 			Ok(encode_response(fmt, &out))
 		}
@@ -358,6 +367,7 @@ pub async fn handle_ledger(
 				});
 				parsed_lines.push((idx as i32, acc_id, l.clone(), cc, debit, credit, base_debit, base_credit));
 			}
+			history::check_lines(state, eid, parsed_lines.iter().map(|line| line.1)).await?;
 
 			if is_posting {
 				validate_journal_lines(&core_lines).map_err(|e| ApiError::validation(e.to_string()))?;
@@ -501,7 +511,9 @@ pub async fn handle_ledger(
 				.filter(|l| l.entity_id.eq(eid))
 				.first(&state.db)
 				.await?;
-			let out = lock.map(|l| l.lock_date.to_rfc3339());
+			let out = lock.map(|l| json!({
+				"entityId": eid.to_string(), "lockDate": l.lock_date.to_rfc3339(),
+			}));
 			Ok(encode_response(fmt, &out))
 		}
 		"setLockDate" => {
@@ -537,31 +549,49 @@ pub async fn handle_ledger(
 		"trialBalance" => {
 			let eid = parse_id(s_opt(&args, "entityId").unwrap_or_default(), "entityId")?;
 			let (entity, _) = state.require_entity(user_id, eid, RoleLevel::Viewer).await?;
-			let as_of = s_opt(&args, "asOf").map(|s| parse_ts(Some(s)));
+			let as_of = history::boundary(&args, "asOf")?.unwrap_or_else(Utc::now);
 			let (accounts, totals) = tokio::try_join!(
 				LedgerAccount::query().filter(|a| a.entity_id.eq(eid)).all(&state.db),
-				crate::api::sql_agg::trial_balance_totals(&state.db, eid, as_of),
+				crate::api::sql_agg::trial_balance_totals(&state.db, eid, Some(as_of)),
 			)?;
 			let acc_map: HashMap<Id<LedgerAccount>, &LedgerAccount> =
 				accounts.iter().map(|a| (a.id, a)).collect();
 			let mut entries = Vec::with_capacity(totals.len());
+			let mut by_code = HashMap::new();
+			let mut sum = [0i64; 2];
 			for (acc_id, debit_minor, credit_minor) in totals {
-				if let Some(acc) = acc_map.get(&acc_id) {
-					entries.push(TrialBalanceEntry {
-						account_code: acc.code.clone(),
-						account_name: acc.name.clone(),
-						account_type: parse_account_kind(&acc.kind),
-						functional_debit_minor: debit_minor,
-						functional_credit_minor: credit_minor,
-					});
+				let acc = acc_map.get(&acc_id)
+					.ok_or_else(|| ApiError::validation("Journal references another ledger."))?;
+				for (side, value) in sum.iter_mut().zip([debit_minor, credit_minor]) {
+					*side = side.checked_add(value).filter(|_| value >= 0)
+						.ok_or_else(|| ApiError::validation("Invalid trial balance total."))?;
 				}
+				by_code.insert(&acc.code, acc);
+				entries.push(TrialBalanceEntry {
+					account_code: acc.code.clone(),
+					account_name: acc.name.clone(),
+					account_type: LedgerAccountType::parse(&acc.kind)
+						.ok_or_else(|| ApiError::validation("Invalid ledger account type."))?,
+					functional_debit_minor: debit_minor,
+					functional_credit_minor: credit_minor,
+				});
 			}
 			let tb = compute_trial_balance(&entries);
+			let rows = tb.rows.into_iter().map(|row| {
+				let account = by_code[&row.account_code];
+				TrialBalanceRowWire {
+					ledger_account_id: account.id.to_string(),
+					system_role: account.system_role.clone(),
+					row,
+				}
+			}).collect();
 			Ok(encode_response(
 				fmt,
 				&TrialBalanceWire {
+					entity_id: eid.to_string(),
+					as_of: as_of.to_rfc3339(),
 					currency_code: entity.base_currency_code,
-					rows: tb.rows,
+					rows,
 					total_debit_minor: tb.total_debit_minor,
 					total_credit_minor: tb.total_credit_minor,
 					is_balanced: tb.is_balanced,
@@ -569,12 +599,14 @@ pub async fn handle_ledger(
 			))
 		}
 		"bankJournal" => {
+			let eid = parse_id(s_opt(&args, "entityId").unwrap_or_default(), "entityId")?;
+			state.require_entity(user_id, eid, RoleLevel::Viewer).await?;
 			let tid: Id<Transaction> = parse_id(
 				s_opt(&args, "transactionId").unwrap_or_default(),
 				"transactionId",
 			)?;
 			let j = Journal::query()
-				.filter(|x| x.source_transaction_id.eq(Some(tid)))
+				.filter(|x| x.entity_id.eq(eid) & x.source_transaction_id.eq(Some(tid)))
 				.first(&state.db)
 				.await?;
 			Ok(encode_response(fmt, &j.as_ref().map(journal_json)))
@@ -1043,7 +1075,21 @@ pub async fn handle_invoice(
 				InvoicePayment::query().filter(|p| p.invoice_id.eq(inv_id)).all(&state.db),
 				InvoiceDelivery::query().filter(|d| d.invoice_id.eq(inv_id)).all(&state.db),
 			)?;
-			Ok(encode_response(fmt, &invoice_json(&inv, &lines, &payments, &deliveries)))
+			let mut detail = invoice_json(&inv, &lines, &payments, &deliveries);
+			// Keep the existing top-level fields while supplying the typed invoice detail.
+			let mut invoice = detail.clone();
+			for key in ["lines", "payments", "deliveries"] {
+				invoice.as_object_mut().unwrap().remove(key);
+			}
+			detail["invoice"] = invoice;
+			// The free-form note belongs to the invoice. Detail notes are a list.
+			detail["notes"] = json!([]);
+			detail["state"] = match detail["derivedStatus"].as_str() {
+				Some("issued") if inv.first_sent_at.is_some() => json!("sent"),
+				Some("issued") => json!("awaitingPayment"),
+				_ => detail["derivedStatus"].clone(),
+			};
+			Ok(encode_response(fmt, &detail))
 		}
 		"saveDraft" => {
 			let eid = parse_id(s_opt(&args, "entityId").unwrap_or_default(), "entityId")?;

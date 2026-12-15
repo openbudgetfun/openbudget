@@ -1,10 +1,10 @@
 # Native PostgreSQL history rehearsal
 
-Run this synthetic test on an isolated development machine or ephemeral CI runner. It takes no database URL, dump or credential input. It creates a disposable PostgreSQL cluster on a private Unix socket, runs the native API on an ephemeral loopback port and destroys the cluster. Use only the included fixture. The test adds no application startup code, schema migrations or endpoints.
+Run only on an isolated development machine or ephemeral CI runner. This exercise uses synthetic records, two private test objects and fabricated identities. It creates a disposable PostgreSQL cluster under a private Unix socket directory, disables TCP for PostgreSQL and destroys the cluster on exit. It takes no database URL, dump or provider settings. Never replace the test inputs with real data.
 
 ## Run locally
 
-Use the pinned Rust toolchain, Python 3.11+ and PostgreSQL server tools including `initdb` and `pg_ctl` on PATH. Run as a non-root user with a private temporary directory. The local rehearsal was checked on PostgreSQL 19.
+Use the pinned Rust toolchain, Python 3.11+, PostgreSQL server tools including `initdb` and `pg_ctl`, and a non-root Unix user. The Rust workspace uses LeptosKit 0.5.1. To check the registry separately, run `lk db check` in the workspace without a database URL.
 
 ```sh
 cd openbudget_kit
@@ -12,51 +12,62 @@ venv="$(mktemp -d)/venv"
 python3 -m venv "$venv"
 "$venv/bin/pip" install 'psycopg[binary]==3.3.10'
 export PATH="$(pg_config --bindir):$PATH"
-cargo test --locked -p openbudget-db -p openbudget-core -p openbudget_kit_backend --lib
-cargo test --locked -p openbudget-api
-"$venv/bin/python" recovery/rehearse.py
+cargo build --locked -p openbudget_kit --bin openbudget_kit
+"$venv/bin/python" recovery/rehearse.py --server-bin "${CARGO_TARGET_DIR:-target}/debug/openbudget_kit"
 ```
 
-The runner reports 36 synthetic rows across 14 native tables and two fresh identity mappings. Set `CARGO_NET_OFFLINE=true` with a populated Cargo cache. The CI rehearsal runs this default fixture. It initializes each fresh database once and uses a direct connection for subsequent API reads.
+Expected output includes 99 synthetic rows across 50 source tables and successful readiness, sign-in and ledger reads on two starts of the compiled application. The binary runs on an ephemeral loopback port in an isolated working directory. It gets a test-only signing value and an inert value for the required reader configuration. No mail delivery, model invocation or provider request is needed. Run without `--server-bin` for just PostgreSQL, the real API router and the Rust client. The default run includes historical API parity checks and repeated startup. The previous `--probe restart` option adds one more startup. The `--probe parity` option retains the default checks.
 
-## What the default fixture checks
+## Startup and release boundary
 
-The source names and 180 selected columns come from 707c4b5, migration 20261213102931669-project-drafts. The native reference is b93b22a after #477 and #478. The [inventory](../openbudget_kit/recovery/inventory.json) partitions 64 former application tables. The typed schema has 65 application tables. Three former agent OAuth tables lack a same-name destination. The native-only tables are `object_blob`, `spending_cut_target`, `purchase_decision` and `purchase_reference`. The test requires each to be empty and injects a row into each purchase table in turn to verify rejection and rollback. Purchase data needs separate reconciliation. Neither table adds source coverage. The test compares the Kit schema generated during initialization with the database catalog, including Kit pack tables. It rejects unexpected fixture tables, extra fields, target column drift and unreconciled application rows. Matching table names alone provide no evidence of compatibility.
+The application calls `openbudget_db::connect_and_migrate`. On PostgreSQL, Kit embeds the [registry](../openbudget_kit/migrations/registry.txt), checks migration names and SQL checksums and executes pending DDL transactionally. A fresh target gets one baseline. Restart reuses the recorded migration. SQLite still uses the development bootstrap. The test compares the embedded checkpoint to the typed schema, checks migration receipts and rejects both a changed checksum and a conflicting untracked table without replacing its contents.
 
-| Source rows | Conversion and inverse checks |
+**An existing untracked installation requires a separate adoption decision.** Never invent a migration receipt, point this baseline at a populated installation to test compatibility, or run destructive down SQL. The initial migration has an irreversible marker. Rehearse on a fresh isolated target and independently compare schema, constraints, indexes, account identities, row digests, object bytes and currency totals before any transition. A populated target with overlapping tables will fail startup. Future schema edits need a new Kit migration and an updated embedded checkpoint. Preserve every applied migration. Review multi-version compatibility separately before allowing concurrent releases.
+
+## Evidence and limits
+
+The source shapes come from the project schema at 707c4b5, migration 20261213102931669-project-drafts. The [inventory](../openbudget_kit/recovery/inventory.json) and [synthetic counts](../openbudget_kit/recovery/source_counts.json) partition 64 source tables. The native schema on 87c206d has 65 application tables. Three former agent OAuth tables lack same-name destinations. The four new tables are `object_blob`, `spending_cut_target`, `purchase_decision` and `purchase_reference`. Only the two reconciled receipt blobs may populate those tables. The runner verifies both purchase-table refusal paths.
+
+The rehearsal stages 566 source columns across 50 tables. It checks the live disposable catalog against the Kit schema, rejects unknown or missing tables, rejects populated unresolved categories and tests refusal for each of the 14 zero-count categories. A matching name or a synthetic count does not prove completeness of any actual export. No coverage is inherited from earlier document-store work.
+
+| Synthetic subset | What is verified |
 | --- | --- |
-| Three entities, one account and one valuation | Map two owners to fresh Kit identities and reconcile a USD 14.35 wallet valuation. |
-| One wallet and four holdings | Require the inert fixture address. Preserve a 22-digit quantity, a half-cent mark rounded to 1,235 cents, 200 staked cents and hidden and unpriced positions. |
-| Three wallet transactions | Retain UTC timestamps, undated activity, tags, memo and loss estimates. Exclude provider raw text from the native database and rejoin it from the synthetic source during inverse comparison. |
-| One conversation and three usage records | Check ownership, costs and closed allowance periods in SQL. Reject recent usage inside the native 30-day meter window. |
-| Four chart accounts, three journals and six lines | Map source type to native kind. Check balanced GBP 123.45 opening and linked reversal, contiguous positions, same-book ownership and JPY 150 at a manual rate of 0.005 GBP per JPY for 75 pence. |
-| One period lock and one journal audit event | Rebind poster, setter and actor. Check subject ownership and preserve audit text including whitespace. |
-| Four FX observations | Preserve decimal rates and provenance independently of the manual posting. No provider lookup occurs. |
+| Four books, six accounts, institutions, valuations and two users | Fresh Kit identity mapping, viewer and inviter binding, owner-only data, denied edits and denied cross-book access. No automatic account merge. Membership, provider settings, billing identities, user settings, preview windows and purchase references require custom collision handling. |
+| Transactions, lines, transfers, payees, rules, envelopes, allocations, templates and goals | Account balance reconciliation, contiguous split positions, tenant ownership, two-sided transfers, decimal FX and conservation of minor units. The JPY 302 split retains 150 and 1 pence. A JPY 150 transfer retains its GBP 0.75 counterpart. A saved schedule stays inactive. |
+| Ledger, audit, lock, reversal and historical quotes | Preserve owner-posted journals, archived accounts, manual FX, audit text, original postings and linked reversals. The historical trial balance changes from 12,345 pence per side to 24,690 pence per side with zero net after reversal. |
+| Contacts, invoices, payments, delivery history, notices and tax profiles | Verify per-line invoice amounts, tax, payment sum and outstanding amount. No charges, reminders or sends. Only inert historical delivery records are represented. |
+| Applied import metadata, receipt attachments and document links | Check import targets, document ownership, path, MIME type, byte length, SHA-256 and exact bytes using two synthetic text files. Test a private download and cross-book refusal. The source upload chunks and scanning pipeline need separate evidence. |
+| Private plans, settings, scenarios, messages, views and proposals | Preserve dated private content, an expired view and a dismissed proposal. The former project draft lacks creation time. The native creation timestamp uses its last edit time as an explicit fallback, and the inverse projection removes that derived field. No claim is made about the original creation time. |
+| Historical wallet rows, prices and usage | Keep exact decimal text and 22-digit units, valuation, hidden and unpriced holdings, annotations, undated activity, closed usage periods and an expired cached quote. Raw provider text stays with the source receipt and is rejoined for comparison. Only the deliberately invalid wallet address is accepted. Preview, connection and sync report provider unavailability until a verified adapter exists. |
 
-The runner exercises binary and JSON clients against the real native router. It signs in two fabricated users, checks typed accounts and journal lines, and inspects valuation and holding fields through generic client calls. It expects 403 on cross-tenant account, holding and journal access and 401 on anonymous holding access. These reads cover a subset of the SQL fixture.
+The runner compares normalized rows by ID before committing and after API reads. It uses UTC, compares structured JSON by value and keeps raw text where required. It rejects same-count substitution, altered files and archive corruption. After dropping the first disposable database it reads the temporary checksum-verified projection into a second database with fresh identities. It then shuts down the disposable cluster, hashes the files, copies the stopped cluster to a separate directory and checks every copied file before starting that copy with the same PostgreSQL installation. It checks identity bindings, migration history, records and objects before and after the compiled application starts. This local cold copy cannot prove independent backup custody, managed recovery or compatibility across PostgreSQL versions.
 
-The test injects conflicting owners, invalid FX and holdings, integer overflow, reservations, entitlements and sync state. It checks rollback after rejected loads. The successful load and inverse comparison share a transaction. Each row is compared by ID with nullable fields, UTC timestamps and structured JSON by value. A changed memo and altered archive must fail. After the first database is dropped, the runner loads the checksum-verified projection into a second fresh database and repeats the comparison and API reads. The temporary archive and in-memory digest provide no durable backup, independent signature or post-write replay.
+The API test uses both binary and JSON clients. It checks historical reads and selected denials. It does not establish all UI flows, every record variant, concurrent posting or exhaustive export pagination. In particular, repeated wallet timestamps and undated pages need a stable composite export cursor. Do not use the wallet activity feed as a backup.
 
-## Additional release checks
+## Populated source categories that stop the exercise
 
-Run both commands separately from the same shell. Each repeats the fixture, then checks one additional contract on the disposable restore. Both exit unsuccessfully on b93b22a. Resolve these failures and require the checks before considering a transition.
+Keep the original encrypted evidence under operator custody. Resolve every affected category on an authorized isolated copy. A zero-count fixture gives no authority to discard anything.
 
-```sh
-"$venv/bin/python" recovery/rehearse.py --probe restart
-"$venv/bin/python" recovery/rehearse.py --probe parity
-```
+| Category | Required decision |
+| --- | --- |
+| `agent_access_token` | Inventory scopes and revoke old grants before issuing fresh credentials. |
+| `agent_oauth_client` | Review registrations and allowed redirects before re-registration. |
+| `agent_oauth_request` | Cancel or prove expiry of pending requests and codes. |
+| `agent_oauth_grant` | Revoke refresh families, verify revocation and require fresh consent. |
+| `agent_provider_settings` | Keep encrypted keys isolated. Require a custody decision and user opt-in for new credentials. |
+| `agent_usage_reservation` | Match every attempt to usage and provider settlement, including pending and expired attempts. |
+| `entitlement` | Verify provider status, periods and customer bindings. Usage alone grants no rights. |
+| `plaid_connection` | Reconcile account IDs, sync cursors and duplicate-import boundaries before reauthorization. |
+| `solana_billing_challenge` | Match settled challenges independently and prove expiry of the rest before retirement. |
+| `stripe_customer` | Verify customer mappings, webhook deduplication and billing history before enabling writes. |
+| `wallet_network_state` | Reconcile descriptors, per-network cursors and the rescan boundary before connecting or syncing. |
+| `wallet_preview_rate_window` | Preserve counters or verify expiry. Never reset a live allowance during conversion. |
+| `entity_invite` | Match accepted invitations to reviewed memberships. Revoke or reissue pending invitations separately. |
+| `data_import_blob` | Preserve ordered chunks and internal preview bundles separately. Check completeness, byte digests and applied state before allowing resume or re-import. |
 
-- Repeat startup calls the application's `connect_and_migrate` again. PostgreSQL reports SQLSTATE 42P07 because `change_seq` already exists. Review migration tracking, populated database adoption, conflicting schemas and restart safety separately. Never mark an untracked schema as migrated based on names alone.
-- The full historical API probe stops at `ledger_accounts` with `InvalidPayload`. The server exposes `kind` where the typed client expects `type`. Later assertions for archived accounts, period locks, trial balances, pagination, wallet history and usage remain unverified on this baseline. Recheck each after correcting the wire contract.
+## Recovery gates
 
-The [earlier inventory](https://github.com/openbudgetfun/openbudget/blob/a62908318d4875e9f761d4f053862e993c8d2657/openbudget_kit/recovery/inventory.sql) and [replay cases](https://github.com/openbudgetfun/openbudget/blob/a62908318d4875e9f761d4f053862e993c8d2657/openbudget_kit/recovery/rehearse.py#L426-L496) from #475 are design references for a different document model. Rebuild those cases against typed tables before counting any additional coverage.
-
-## Stop conditions and recovery
-
-1. **Complete offline conversion first.** The other 50 source tables are outside the fixture. Extend the manifest and inverse adapters for transaction-backed and shared journals, market-priced entries, transfers, imports, other audit subjects, documents and object bytes with per-tenant digests. Preserve encrypted originals. Test corrections and post-snapshot deltas, including deletion and replay idempotency. Fix timestamp ties and undated pagination before using activity pages for exhaustive export.
-2. **Separate history from live state.** Preserve a read-only representation before accepting real wallet identifiers. Block preview, connect, sync and disconnect for archived holdings. The current native code can report sync success without a provider read. Reconcile wallet cursors, descriptors and limits before any rescan. Verify native sign-in delivery and signing configuration separately. Revoke prior access tokens, sessions and grants with owner authorization, then require fresh enrollment, consent and tested membership mapping.
-3. **Require owner approval for external work.** Start with a designated isolated managed target, synthetic identities and provider sandboxes. Verify key custody, mail, OAuth redirect and token revocation, provider reauthorization, import objects and scanner behavior. Reconcile pending and settled reservations against usage and the provider ledger. Independently attest customer mappings, entitlement periods, challenges and webhook replay. Do not infer a subscription or a refund from usage.
-4. **Before any real transition**, require a separately authorized snapshot and restore drill for database, objects, keys and identity mapping. Preserve the original system and freeze writes. Verify row digests, balances by currency and tenant, access denial and provider reconciliation on an isolated restored copy. Any discrepancy stops the transition.
-5. **Recovery** keeps the original authoritative while reads are tested. Before new writes, abandon the candidate and resume the preserved source after verifying the freeze boundary. After new writes, keep both systems frozen, archive the new delta and replay only reviewed inverse mappings on a separate restore. Compare records and reconcile external effects before switching. Hold for manual review if any operation lacks a safe inverse. Never run destructive down SQL, double-send a charge or reconnect a wallet as part of rollback.
-
-This exercise provides no evidence of a managed restore, provider connectivity, production release or deployment readiness.
+1. Complete missing variants and owner-approved identity mappings offline. Test post-snapshot changes, deletions, concurrent writes, replay idempotency and reversals. Keep private records and object bytes encrypted. The synthetic inverse covers an unchanged snapshot only.
+2. Require explicit authorization for provider sandboxes, email delivery, redirects, consent, billing and bank or wallet reconciliation. Test isolation and provider replay with synthetic accounts first.
+3. Require a separately approved managed backup and restore drill for database, private objects, keys, identity mapping and the Kit migration registry. Verify independent checksums, tenant-level access and balances by currency on the restored copy. No managed restore is performed by this command.
+4. Before any real switch, freeze writes and preserve the source and its snapshot boundary. Stop on discrepancies. Before new writes, abandon the candidate and resume the verified source. After new writes, keep both sides frozen, preserve the delta and apply only reviewed inverse operations on a separate restore. Reconcile every external effect before switching back. Never repeat a charge, send or wallet action during rollback.
