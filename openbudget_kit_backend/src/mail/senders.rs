@@ -316,4 +316,18 @@ mod tests {
 		assert!(SmtpSender::new("not a url", "a@b.example").is_none());
 		assert!(SmtpSender::new("smtp://localhost", "not an address").is_none());
 	}
+
+	#[tokio::test]
+	async fn resend_smtp_url_parses_and_honors_configured_sender() {
+		let url = "smtps://resend:re_dummy_key_for_tests@smtp.resend.com:465";
+		let first_from = "billing@mail.openbudget.example";
+		let second_from = "alerts@mail.openbudget.example";
+
+		for (from, other) in [(first_from, second_from), (second_from, first_from)] {
+			let sender = SmtpSender::new(url, from).expect("Resend SMTP URL parses");
+			let message = String::from_utf8(sender.message(mail()).unwrap().formatted()).unwrap();
+			assert!(message.contains(&format!("From: {from}")));
+			assert!(!message.contains(other));
+		}
+	}
 }

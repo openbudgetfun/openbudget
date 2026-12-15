@@ -7,6 +7,15 @@ and `refs/heads/main` before doing any work. A dispatch from another branch is s
 workflow serializes production runs with `cancel-in-progress: false`, so duplicate in-progress
 deployments cannot overlap.
 
+## Resend SMTP setup
+
+Resend is the preferred production email provider, connected through standard SMTP. Verify the
+sending domain in Resend, then create a sending-only API key scoped to that domain. Configure
+`op://openbudget/runtime/OPENBUDGET_SMTP_URL` with
+`smtps://resend:<URL-encoded-Resend-API-key>@smtp.resend.com:465` and
+`op://openbudget/runtime/OPENBUDGET_MAIL_FROM` with the project-configured verified sender. See
+the [Resend SMTP guide](https://resend.com/docs/send-with-smtp).
+
 ## Required GitHub environments
 
 Configure both environments to allow only `main` and require whatever reviewer approval your
