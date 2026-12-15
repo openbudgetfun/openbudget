@@ -814,7 +814,7 @@ extension ReceiptCameraPlugin: @preconcurrency VNDocumentCameraViewControllerDel
 
     func documentCameraViewController(
         _ controller: VNDocumentCameraViewController,
-        didFailWithError error: Error
+        didFailWithError _: Error
     ) {
         finish(.failure(PluginError.native), from: controller)
     }
