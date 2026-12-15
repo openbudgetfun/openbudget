@@ -17,7 +17,7 @@
 #   notes under docs/release-notes/.
 #
 # When one change matters to both audiences, write two changesets: one with a
-# developer type and one with a `user_*` type. See CONTRIBUTING in CLAUDE.md.
+# developer type and one with a `user_*` type.
 
 [defaults]
 package_type = "cargo"
@@ -32,7 +32,7 @@ changelog = false
 # =============================================================================
 
 [package.openbudget_kit]
-path = "openbudget_kit"
+path = "."
 type = "cargo"
 
 # =============================================================================
@@ -117,9 +117,6 @@ path = "docs/release-notes/{{ version }}.json"
 enabled = true
 publish.enabled = false
 
-[ecosystems.dart]
-enabled = false
-
 # =============================================================================
 # [source] — GitHub release automation
 # =============================================================================
@@ -158,8 +155,7 @@ changed_paths = []
 ignored_paths = [
   "CHANGELOG.md",
   "WHATS_NEW.md",
-  "**/test/**",
-  "**/integration_test/**",
+  "**/tests/**",
   "docs/release-notes/**",
 ]
 
@@ -171,10 +167,9 @@ skip_labels = ["release"]
 # =============================================================================
 
 [lints]
-use = ["changesets/recommended", "dart/baseline"]
+use = ["changesets/recommended"]
 
 [lints.rules]
-"dart/internal-path-dependency-policy" = "off"
 "changesets/duplicate" = "error"
 "changesets/no_section_headings" = "error"
 "changesets/summary" = { level = "error", required = true, heading_level = 1, min_length = 8, max_length = 90, forbid_trailing_period = true, forbid_conventional_commit_prefix = true }

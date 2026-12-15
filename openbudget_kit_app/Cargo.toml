@@ -1,0 +1,159 @@
+[package]
+name = "openbudget_kit_app"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["rlib", "cdylib"]
+
+[features]
+default = []
+web = [
+  "leptoskit/web",
+  "leptoskit_router/web",
+  "openbudget-api/browser",
+  "openbudget-reader-client/browser",
+  "dep:wasm-bindgen",
+  "dep:wasm-bindgen-futures",
+  "dep:js-sys",
+  "dep:web-sys",
+]
+native = [
+  "leptoskit/guest",
+  "leptoskit/query",
+  "openbudget-api/leptoskit-guest",
+  "openbudget-reader-client/leptoskit-guest",
+  "dep:jiff",
+  "dep:leptoskit_plugin_linking",
+  "dep:leptoskit_plugin_web_browser",
+  "leptoskit_plugin_document_picker/guest",
+  "leptoskit_bridge/guest",
+  "dep:leptoskit_plugin_secure_store",
+  "dep:leptoskit_plugin_store",
+]
+ios = ["native", "leptoskit/ios"]
+android = ["native", "leptoskit/android", "leptoskit_plugin_gemma/guest"]
+macos = ["native", "leptoskit/macos"]
+windows = ["native", "leptoskit/windows"]
+linux = ["native", "leptoskit/linux"]
+tui = ["native", "leptoskit/tui"]
+csr = ["web", "leptoskit/csr"]
+extension = ["csr", "leptoskit/extension"]
+hydrate = ["web", "leptoskit/hydrate"]
+ssr = ["web", "leptoskit/ssr", "leptoskit/server", "leptoskit_router/ssr", "dep:url"]
+# The DevTools agents; `leptoskit dev` turns this on, `leptoskit build` never does.
+devtools = ["leptoskit/devtools"]
+
+[dependencies]
+base64 = { version = "0.22", default-features = false, features = ["alloc"] }
+futures = { version = "0.3", default-features = false, features = ["std", "async-await"] }
+markdown = "1"
+openbudget-agent-views = { path = "../crates/agent-views" }
+serde_json = "1"
+sha2 = { version = "0.10", default-features = false }
+sha3 = { version = "0.10", default-features = false }
+thiserror = "2"
+uuid = { version = "1", default-features = false }
+
+chrono = { version = "0.4", default-features = false, features = ["std"] }
+openbudget-api = { path = "../crates/openbudget-api", default-features = false }
+openbudget-intake = { path = "../crates/intake" }
+openbudget-money = { path = "../crates/money" }
+openbudget-reader-client = { path = "../crates/reader-client", default-features = false }
+openbudget-scan = { path = "../crates/scan" }
+openbudget_messages = { path = "../crates/messages" }
+
+leptoskit = { workspace = true }
+leptoskit_plugin_gemma = { path = "../crates/gemma" }
+leptoskit_router = { workspace = true }
+leptoskit_skribble = { workspace = true }
+url = { version = "2", optional = true }
+# The embedded wasm-bindgen CLI accepts exactly its matching library version.
+wasm-bindgen = { version = "=0.2.129", optional = true }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+jiff = { version = "0.2.46", default-features = false, features = ["tzdb-bundle-always"], optional = true }
+wasm-bindgen-futures = { version = "0.4", optional = true }
+js-sys = { version = "0.3", optional = true }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+tokio = { version = "1", features = ["rt"] }
+
+[target.'cfg(all(unix, not(target_arch = "wasm32")))'.dependencies]
+jiff = { version = "0.2.46", default-features = false, features = ["tzdb-zoneinfo"] }
+
+[target.'cfg(all(not(unix), not(target_arch = "wasm32")))'.dependencies]
+jiff = { version = "0.2.46", default-features = false, features = ["tzdb-bundle-always"] }
+
+[build-dependencies]
+leptoskit_build = { workspace = true }
+
+[dev-dependencies]
+leptoskit_bridge = { workspace = true }
+leptoskit_testing = { workspace = true }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync"] }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies.leptoskit_bridge]
+workspace = true
+
+[target.'cfg(target_arch = "wasm32")'.dependencies.leptoskit_plugin_document_picker]
+workspace = true
+
+[target.'cfg(target_arch = "wasm32")'.dependencies.leptoskit_plugin_secure_store]
+workspace = true
+optional = true
+features = ["guest"]
+
+[target.'cfg(target_arch = "wasm32")'.dependencies.leptoskit_plugin_store]
+workspace = true
+optional = true
+features = ["guest"]
+
+[target.'cfg(target_arch = "wasm32")'.dependencies.leptoskit_plugin_linking]
+workspace = true
+optional = true
+features = ["guest"]
+
+[target.'cfg(target_arch = "wasm32")'.dependencies.leptoskit_plugin_web_browser]
+workspace = true
+optional = true
+features = ["guest"]
+
+[target.'cfg(target_arch = "wasm32")'.dependencies.web-sys]
+optional = true
+version = "0.3"
+features = [
+  "Blob",
+  "CanvasRenderingContext2d",
+  "Clipboard",
+  "Crypto",
+  "BlobPropertyBag",
+  "ClipboardEvent",
+  "CssStyleDeclaration",
+  "Document",
+  "DataTransfer",
+  "DragEvent",
+  "Navigator",
+  "PointerEvent",
+  "HtmlCanvasElement",
+  "HtmlIFrameElement",
+  "HtmlInputElement",
+  "HtmlElement",
+  "ImageBitmap",
+  "Event",
+  "File",
+  "FileList",
+  "Location",
+  "MediaQueryList",
+  "MessageEvent",
+  "MouseEvent",
+  "Navigation",
+  "NavigationHistoryEntry",
+  "Node",
+  "Storage",
+  "StorageEvent",
+  "Url",
+  "Window",
+]

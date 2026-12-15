@@ -112,13 +112,13 @@ reviewable pull requests, with appropriate unit, widget and Patrol tests.
 8. **Assistant guardrails** (`tax-planning-guardrails`). Per-country perimeter rules,
    wording rules and the never-suggest list in the system prompt and MCP instructions,
    disclaimers on every opportunity, and rule versions recorded on proposals. This phase
-   is now milestone M3 of the Money guide (`docs/money-guide.md`).
+   is part of the Money guide design (`docs/money-guide.md`).
 
 ## Audit findings in the current tax packs
 
 Found while writing the skills on 5 November 2026. Source quality is in each skill.
 
-### United Kingdom (`openbudget_core/lib/src/tax/gb/`)
+### United Kingdom (`crates/openbudget-core/src/tax.rs`)
 
 - Company tax runs on the 6 April tax year instead of the company's accounting period and
   the 1 April financial year.
@@ -138,7 +138,7 @@ Found while writing the skills on 5 November 2026. Source quality is in each ski
   and some thresholds are inline numbers instead of rule data.
 - The FY2027 assumption text is stale: the rates are already held at 19% and 25%.
 
-### United States (`openbudget_core/lib/src/tax/us/`)
+### United States (`crates/openbudget-core/src/tax.rs`)
 
 - Tax is computed by bracket formula; the IRS Tax Table applies below $100,000 taxable
   income.
@@ -149,7 +149,7 @@ Found while writing the skills on 5 November 2026. Source quality is in each ski
 - Missing: qualifying surviving spouse, the Schedule 1-A deductions, the SALT cap, CTC and
   EITC, AMT, additional Medicare tax on wages, negative AGI, S corporations and payroll.
 
-### Nigeria (`openbudget_core/lib/src/tax/ng/`)
+### Nigeria (`crates/openbudget-core/src/tax.rs`)
 
 - Only 2026 is supported; 2025 income still uses the old PITA and CITA regime.
 - The minimum effective tax rate threshold is ₦50bn; section 57 says ₦20bn or a
@@ -161,7 +161,7 @@ Found while writing the skills on 5 November 2026. Source quality is in each ski
 - Excess input VAT can be refunded on request, not only carried forward.
 - Statute section citations for the small-company definitions are unverified.
 
-### Germany (`openbudget_core/lib/src/tax/de/`)
+### Germany (`crates/openbudget-core/src/tax.rs`)
 
 - Filing deadlines ignore the §108 AO weekend roll-forward (for example 28 February 2027
   falls on a Sunday).
@@ -177,7 +177,7 @@ Found while writing the skills on 5 November 2026. Source quality is in each ski
 - Company lines cite KSt 1 instead of Anlage GK and ZVE, and no category carries its
   ELSTER Kennzahl.
 
-### Assistant (`openbudget_server/lib/src/agent/`)
+### Assistant (`openbudget_kit_backend/src/api/agent.rs`)
 
 - The system prompt has no per-country perimeter rules, wording rules or never-suggest
   list, and "building wealth" sits on the investment-advice line.

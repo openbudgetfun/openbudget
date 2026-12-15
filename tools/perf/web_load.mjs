@@ -3,12 +3,10 @@
 // Serves a build directory the way a CDN does (gzip or brotli when the
 // browser accepts it), opens it in headless Chromium with an emulated mobile
 // network, and prints one JSON object: requests, bytes on the wire, bytes
-// after decoding, and paint timings. For a Flutter web build it also waits
-// for the `flutter-first-frame` event, which Flutter fires once the first
-// frame is on screen.
+// after decoding, and paint timings.
 //
 //   node tools/perf/web_load.mjs <build dir> [--path /] [--network 4g|none]
-//     [--encoding br|gzip|identity] [--flutter] [--runs 3]
+//     [--encoding br|gzip|identity] [--runs 3]
 //   node tools/perf/web_load.mjs --url http://127.0.0.1:3000/login [options]
 //     [--cookie name=value]
 //
@@ -20,9 +18,6 @@
 // `--cookie` sends a cookie
 // with every request, such as the Rust app's `openbudget_signed_in=1`, which
 // makes its server answer as it does for a browser holding a saved sign-in.
-//
-// Build the Flutter app with `--no-web-resources-cdn` so CanvasKit is served
-// from the build too; requests to other hosts are blocked and listed.
 //
 // Chromium and Playwright come preinstalled in cloud sessions; elsewhere run
 // `npm i -g playwright` first. Results feed docs/performance.md.
@@ -47,7 +42,6 @@ const option = (name, fallback) => {
   const index = args.indexOf(`--${name}`);
   return index === -1 ? fallback : args[index + 1];
 };
-const flutter = args.includes("--flutter");
 const pagePath = target ? target.pathname + target.search : option("path", "/");
 const network = option("network", "4g");
 const encoding = option("encoding", "br");
@@ -169,18 +163,9 @@ async function measure() {
     new PerformanceObserver((list) => {
       for (const entry of list.getEntries()) window.__perf.lcp = entry.startTime;
     }).observe({ type: "largest-contentful-paint", buffered: true });
-    window.addEventListener("flutter-first-frame", () => {
-      window.__perf.firstFrame = performance.now();
-    });
   });
 
   await page.goto(origin + pagePath, { waitUntil: "load", timeout: timeoutMs });
-  if (flutter) {
-    await page.waitForFunction(() => window.__perf.firstFrame !== undefined, null, {
-      timeout: timeoutMs,
-      polling: 100,
-    });
-  }
   // Let late requests (fonts, lazy images) finish so the byte count is whole.
   await page.waitForLoadState("networkidle", { timeout: timeoutMs }).catch(() => {});
 
@@ -200,7 +185,6 @@ async function measure() {
       loadMs: nav.loadEventEnd,
       fcpMs: fcp?.startTime ?? null,
       lcpMs: window.__perf.lcp || null,
-      firstFrameMs: window.__perf.firstFrame ?? null,
       wasmMs: lastEnd(/(^|\/)(?!split_)[^/]*\.wasm$/),
       laterMs: lastEnd(/(^|\/)split_[^/]*\.wasm$/),
       fontsMs: lastEnd(/\.(ttf|otf|woff2?)$/),

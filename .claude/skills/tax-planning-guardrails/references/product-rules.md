@@ -26,7 +26,7 @@ German copy: "nach den erfassten Zahlen", "die gesetzliche Grenze betr√§gt", "w√
 
 ## 2. Disclaimers
 
-Use short, specific disclaimers keyed by `disclaimerKey` and localised through `AppLocalizations`. Place them on every opportunity card, every assistant message that suggests a tax or investment action, and every export.
+Use short, specific disclaimers keyed by `disclaimerKey` and localised through `openbudget_messages`. Place them on every opportunity card, every assistant message that suggests a tax or investment action, and every export.
 
 - Standard (English): "Information only, based on the figures you entered and the rules we checked on {date}. This is not tax, legal or investment advice and does not know your full circumstances. Rules change. A qualified professional should confirm anything you act on."
 - UK addition: "This does not recommend any investment, pension or ISA product."

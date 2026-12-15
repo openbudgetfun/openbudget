@@ -1,13 +1,6 @@
 #!/usr/bin/env bash
-# Boot-time services. Postgres and Redis are not left running across a
-# snapshot, so this starts them on every agent boot and waits until they
-# accept connections. Safe to run again.
+# Start the same development and test databases as docker-compose.yaml.
 set -euo pipefail
-
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-cd "$ROOT"
-
-# Local Postgres/Redis startup for native LeptosKit development.
 
 PG_BIN="/usr/lib/postgresql/16/bin"
 if [ ! -x "$PG_BIN/initdb" ]; then
@@ -79,48 +72,10 @@ ensure_database() {
 	fi
 }
 
-start_redis() {
-	port="$1"
-	if redis-cli -p "$port" -a changeme --no-auth-warning ping 2>/dev/null | grep -q PONG; then
-		echo "redis already accepting connections on ${port}"
-		return 0
-	fi
-	dir="${STATE}/redis-${port}"
-	mkdir -p "$dir"
-	if [ -f "${dir}/redis.pid" ]; then
-		pid="$(cat "${dir}/redis.pid" || true)"
-		if [ -z "$pid" ] || ! kill -0 "$pid" 2>/dev/null; then
-			rm -f "${dir}/redis.pid"
-		fi
-	fi
-	redis-server \
-		--bind 127.0.0.1 \
-		--port "$port" \
-		--requirepass changeme \
-		--daemonize yes \
-		--dir "$dir" \
-		--dbfilename dump.rdb \
-		--pidfile "${dir}/redis.pid" \
-		--logfile "${dir}/redis.log"
-	for _ in $(seq 1 30); do
-		if redis-cli -p "$port" -a changeme --no-auth-warning ping 2>/dev/null | grep -q PONG; then
-			return 0
-		fi
-		sleep 1
-	done
-	echo "redis on port ${port} did not become ready" >&2
-	cat "${dir}/redis.log" >&2 || true
-	exit 1
-}
-
-# 9090/9091 match openbudget_server/config/test.yaml and CI.
-# 8090/8091 match config/development.yaml and docker-compose.yaml.
 start_postgres test 9090
 ensure_database 9090 openbudget_test
 start_postgres dev 8090
 ensure_database 8090 openbudget
 ensure_database 8090 openbudget_test
-start_redis 9091
-start_redis 8091
 
-echo "OpenBudget databases are ready (postgres 9090/8090, redis 9091/8091)."
+echo "OpenBudget PostgreSQL databases are ready on 8090 and 9090."

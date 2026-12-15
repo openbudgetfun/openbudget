@@ -19,14 +19,13 @@ in
       extra.mdt
       gitleaks
       nixfmt
-      oxipng
-      resvg
+      rustup
+      ktlint
       shfmt
     ]
     ++ lib.optionals stdenv.isDarwin [
       coreutils
       swiftformat
-      swiftlint
     ];
 
   dotenv.disableHint = true;
@@ -85,19 +84,21 @@ in
   scripts = {
     "server:start" = {
       exec = ''
-        cd "$DEVENV_ROOT/openbudget_kit"
+        cd "$DEVENV_ROOT"
         DATABASE_URL="''${DATABASE_URL:-postgres://postgres:changeme@127.0.0.1:8090/openbudget}" \
-          cargo run --bin openbudget_kit
+          cargo run --locked --bin openbudget_kit
       '';
       description = "Start the unified OpenBudget LeptosKit server.";
     };
 
     "test:kit" = {
       exec = ''
-        cd "$DEVENV_ROOT/openbudget_kit"
-        cargo test --locked -p openbudget-money -p openbudget-messages -p openbudget-api \
+        cd "$DEVENV_ROOT"
+        set -e
+        cargo test --locked -p openbudget-money -p openbudget_messages -p openbudget-api \
           -p openbudget-core -p openbudget-db -p openbudget_kit_shared -p openbudget_kit_app \
-          -p openbudget_kit -p openbudget_kit_backend -p openbudget-reader-client \
+          -p openbudget-site -p openbudget-agent-views
+        cargo test --locked -p openbudget_kit -p openbudget_kit_backend -p openbudget-reader-client \
           -p openbudget-reader-types -p openbudget-intake
       '';
       description = "Run the full OpenBudget LeptosKit test suite (zero Docker required).";
@@ -105,10 +106,10 @@ in
 
     "bench:run" = {
       exec = ''
-        cd "$DEVENV_ROOT/openbudget_kit"
+        cd "$DEVENV_ROOT"
         cargo run --locked --release -p openbudget-bench -- \
-          --before ../benchmarks/before-serverpod.json \
-          --compare ../benchmarks/baseline.json
+          --before benchmarks/before-serverpod.json \
+          --compare benchmarks/baseline.json
       '';
       description = "Run performance, wire-size, and bundle-size benchmarks with emoji regression gate.";
     };

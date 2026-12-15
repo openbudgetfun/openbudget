@@ -14,7 +14,7 @@ Today is 5 November 2026.
 The research could not read Xero Central or Xero developer article bodies. The column lists in `references/xero-exports.md` come from search snippets, third-party migration vendors and import-template samples. **Native Xero export headers are unverified.** Before any parser is finalised:
 
 1. Capture real exports from a Xero **Demo Company** (fake data, safe to commit) for every export type in the list, in the UK, US and (if reachable) AU regional settings, in both Excel and CSV where offered.
-2. Commit them as fixtures under `openbudget_core/test/fixtures/xero/<export>/<region>/` with the header row, plus a fixture-manifest recording the Xero release date seen, region, and how it was exported.
+2. Commit them as fixtures under `crates/openbudget-core/tests/fixtures/xero/<export>/<region>/` with the header row, plus a fixture-manifest recording the Xero release date seen, region, and how it was exported.
 3. Write parsers against those fixtures. Never commit a real customer's export.
 
 Until step 1 is done every parser is a draft and must say so in its doc comment.
@@ -53,10 +53,10 @@ Until step 1 is done every parser is a draft and must say so in its doc comment.
 
 ## Where it lives in OpenBudget
 
-- Pure parsers, alias tables, normalisation and validators: `openbudget_core/lib/src/ledger/import/xero/` (no Flutter, no server types). Statement-format parsers (OFX, QIF, CSV, CAMT.053, MT940) in `openbudget_core/lib/src/ledger/import/statements/`. Fixtures under `openbudget_core/test/fixtures/`.
-- Staging models, import endpoint, posting orchestration: `openbudget_server/lib/src/ledger/import/` (`.spy.yaml` plus service), after the ledger core schema exists. One migration per PR.
+- Implement pure parsers, normalization and validators in `crates/openbudget-core/src/migration.rs`.
+- Keep staging models in `crates/openbudget-db/` and import endpoints in `openbudget_kit_backend/src/api/`.
 - Bank-feed adapters behind a provider-agnostic `BankFeed` interface in the server; the file-import adapter is the baseline that works everywhere. Existing `plaid/` and `solana_wallets/` sync account data into `Account` directly; for ledger budgets they must write immutable statement lines instead (see the coexistence reference in `double-entry-ledger`).
-- UI: `HookConsumerWidget`, `@riverpod` providers, `AppLocalizations` strings, Patrol E2E with the page-object pattern for the full import flow using fixture files.
+- Build the UI in `openbudget_kit_app` and use the shared catalog in `crates/messages/catalog/app_en.arb`.
 - Keep fixture-derived expected values next to the fixtures, not inline in the parser.
 
 ## Testing

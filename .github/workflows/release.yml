@@ -6,8 +6,7 @@ name: release
 # publishes the GitHub release (`monochange run publish-release`).
 #
 # Release notes come in two streams: developer notes in CHANGELOG.md and the
-# GitHub release body, and user notes in WHATS_NEW.md plus the JSON the app
-# bundles under archived_flutter/openbudget_app/assets/release_notes/.
+# GitHub release body, and user notes in WHATS_NEW.md plus the JSON under docs/release-notes/.
 on:
   push:
     branches: [main]
@@ -39,7 +38,6 @@ jobs:
       - uses: ./.github/actions/devenv
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
-          install-dependencies: "false"
 
       - name: configure release identity
         env:

@@ -50,5 +50,5 @@ The research notes mix two Budget dates (28 October in one set of notes, policy 
 
 - Model per-AP pools: main pool, special rate pool, single-asset pools, with balancing allowances and charges on disposal. Each addition has a date, cost, type (plant, car with CO2, EV charge point), and allowance route.
 - Order of relief per AP: full expensing or 50% FYA on qualifying new spend, AIA on the rest (and on second-hand), FYAs, then WDA on the pool after additions. AIA, FYA and WDA do not stack on the same pound.
-- The repo today treats everything in `gb.co.capital_allowances` as AIA at 100% with no £1m cap, no pools, no WDA, no balancing charges, no cars (see the assumptions in `gb_tax_rules.dart`). Add an AIA cap and a warning at minimum.
+- The repo today treats everything in `gb.co.capital_allowances` as AIA at 100% with no £1m cap, no pools, no WDA, no balancing charges, no cars. Add an AIA cap and a warning at minimum.
 - Not sourced: whether the 40% FYA combines with AIA on the same asset, full expensing special-rate details, the "expenditure incurred" timing rules.

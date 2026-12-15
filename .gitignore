@@ -1,98 +1,44 @@
-# Devenv
+# Rust and LeptosKit
+/target/
+/dist/
+/.leptoskit/
+/openbudget.db*
+/monosecret.local.toml
+.env
+.env.*
+node_modules/
+__pycache__/
+.venv/
+
+# Local tooling
 .devenv*
 devenv.local.nix
 devenv.local.yaml
-
-# direnv
-.direnv
-
-# pre-commit
+.direnv/
 .pre-commit-config.yaml
-
-# FVM Version Cache
-.fvm/
-
-# Dart/Flutter
-.dart_tool/
-build/
-.packages
-.pub/
-
-# Generated — do NOT ignore *.g.dart or *.freezed.dart (generated code is committed)
-
-# IDE
-*.iml
-.idea/
-*.swp
-*.swo
-.vscode/
-
-# macOS
-.DS_Store
-*.xcworkspace/xcuserdata/
-*.xcodeproj/xcuserdata/
-
-# Android
-**/android/**/gradle-wrapper.jar
-**/android/.gradle
-**/android/captures/
-**/android/gradlew
-**/android/gradlew.bat
-**/android/local.properties
-**/android/**/GeneratedPluginRegistrant.java
-**/android/key.properties
-*.jks
-
-# iOS
-**/ios/**/*.mode1v3
-**/ios/**/*.mode2v3
-**/ios/**/*.moved-aside
-**/ios/**/*.pbxuser
-**/ios/**/*.perspectivev3
-**/ios/**/Pods/
-**/ios/.symlinks/
-**/ios/Flutter/.last_build_id
-**/ios/Flutter/flutter_export_environment.sh
-**/.android/
-
-# Web
-**/web/favicon.png
-
-# Local LeptosKit / dev secrets
-openbudget_kit/monosecret.local.toml
-
-# Docker Compose env
-.env
-
-# Shorebird
-.shorebird/
-
-# Temp / dev logs
+.monochange/local/
+.serena/
+research_notes/
+/reports/
 .temp/
 .tmp/
 .devlogs/
 .screenshots/
 tmp/log.txt
 
-# Lock the shared Dart workspace resolution.
-pubspec.lock
-!/pubspec.lock
-
-# Local properties
-local.properties
-
-**/node_modules/
-.serena/
-
-# monochange local caches (release records under .monochange/releases stay tracked)
-.monochange/local/
-
-# Deep-research notes behind the .claude/skills domain skills (kept local)
-research_notes/
-/reports/
-
-# Money guide live eval reports (cost and pass rate; written by `live_eval`)
-/openbudget_server/test/money_guide/eval_reports/
-
-# Local Redis snapshots
-dump.rdb
+# Editors and platform builds
+*.iml
+.idea/
+*.swp
+*.swo
+.vscode/
+.DS_Store
+*.xcworkspace/xcuserdata/
+*.xcodeproj/xcuserdata/
+/android/.gradle/
+/android/**/build/
+/android/local.properties
+/android/key.properties
+/android/gradle/wrapper/gradle-wrapper.jar
+/android/app/.cxx/
+*.jks

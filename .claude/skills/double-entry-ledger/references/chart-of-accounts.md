@@ -20,7 +20,7 @@ Reference behaviour: Xero ships locked system accounts that cannot be deleted or
 
 - Manual journals to AR or AP are blocked, or need a party and a document reference. Otherwise the sub-ledger and the control balance drift.
 - Foreign-currency AR and AP are controlled through the document flow.
-- Each account also carries `cash_flow_section` and an optional `tax_category_code` that feeds the tax engine (`gb.se.office_costs` style codes from `openbudget_core/lib/src/tax/`).
+- Each account also carries `cash_flow_section` and an optional `tax_category_code` that feeds the tax engine (`gb.se.office_costs` style codes from `crates/openbudget-core/src/tax.rs`).
 
 ## Starter charts [I]
 

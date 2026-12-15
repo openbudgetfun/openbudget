@@ -33,9 +33,8 @@ EOF
 	as_root chmod 755 /usr/sbin/policy-rc.d
 fi
 
-# Postgres and Redis serve the ports in server config. Nix supplies the
-# Dart/Flutter toolchain through devenv; these packages are only the databases.
-if ! command -v psql >/dev/null 2>&1 || ! command -v redis-server >/dev/null 2>&1 || ! command -v xz >/dev/null 2>&1; then
+# Native build tools and the development databases.
+if ! command -v psql >/dev/null 2>&1 || ! command -v cc >/dev/null 2>&1 || ! command -v xz >/dev/null 2>&1; then
 	as_root apt-get update
 	as_root env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
 		ca-certificates \
@@ -43,7 +42,7 @@ if ! command -v psql >/dev/null 2>&1 || ! command -v redis-server >/dev/null 2>&
 		git \
 		postgresql \
 		postgresql-contrib \
-		redis-server \
+		build-essential \
 		sudo \
 		xz-utils
 	as_root rm -rf /var/lib/apt/lists/*

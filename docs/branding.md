@@ -16,7 +16,7 @@ A hot-pink cash envelope with its flap open and a gold coin dropping in. The poc
 | `brand/lockup-night.svg` | The night lockup: haloed mark and chalk wordmark.                                   |
 | `brand/lockup-mono.svg`  | The one-colour lockup.                                                              |
 
-`ObMark` in `openbudget_ui` draws the same paths, copied verbatim; `ob_mark_test.dart` fails if the widget and the SVGs drift apart.
+The public site embeds the lockups from `brand/` and copies the small mark as its favicon.
 
 ### Why this mark
 
@@ -30,7 +30,7 @@ Three directions were explored. **Par Avion** was an airmail envelope in postmar
 
 ## Colour
 
-Every colour lives in `ObSwatch` (`archived_flutter/openbudget_ui/lib/src/theme/ob_palette.dart`) and nowhere else. The landing page's CSS custom properties use the same values. Vivid inks are fills, washes and accents; words on them are always the deep ink. `ob_palette_test.dart` checks every text pairing against WCAG 2.2 AA in both print runs.
+The application palette lives in `openbudget_kit_app/src/theme.rs`. The public website defines its colours in `crates/site/public/styles.css`.
 
 | Role                  | Day                           | Night     | Notes                                                |
 | --------------------- | ----------------------------- | --------- | ---------------------------------------------------- |
@@ -52,12 +52,7 @@ The six spot inks (pink, teal, sunflower, sky or cobalt, tangerine, lilac) are t
 
 ## Type
 
-All lettering is Skribble, from `skribble_font_recursive`. `openbudget_ui` ships only the faces below, trimmed by `archived_flutter/openbudget_ui/tool/subset_fonts.sh`; add a weight there before a screen uses it (see `docs/performance.md`):
-
-- **Skribble**, Black and ExtraBold, for display, page titles and hero figures.
-- **Skribble Linear Playful** for row titles, body and labels, never below 12.5 pt.
-- The same linear face with tabular figures for amounts in lists, so columns line up.
-- **Skribble Mono Playful** for postmarks, stamps and currency codes.
+The native faces are declared in `leptoskit.toml`. Run `python3 tools/fonts.py --check` to check web subsets against the fonts in `assets/fonts/`.
 
 ## Flourishes
 
@@ -74,7 +69,7 @@ Flourishes are decoration on a screen that is already complete at rest. Every on
 
 ## Platform Assets
 
-The SVGs are the source. `dart run openbudget_scripts:render_brand`, run from the repository root inside `devenv shell`, lays the mark out for every platform, rasterises it with `resvg`, then runs `flutter_launcher_icons` and `flutter_native_splash`. It produces the iOS icons (with the iOS 18 dark and tinted variants), the Android adaptive icon (with the themed monochrome layer), web, Windows and macOS icons, the splash screens, and the web favicon. Never edit a generated icon by hand.
+LeptosKit reads `brand/mark.svg` from the app configuration. The public website keeps its social preview and touch icon in `crates/site/public/`.
 
 ## Voice
 

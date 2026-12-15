@@ -1,0 +1,186 @@
+#:schema https://leptoskit.dev/schemas/leptoskit.v0.schema.json
+
+schema_version = 0
+
+[app]
+name = "openbudget_kit"
+icon = "brand/mark.svg"
+version = "0.1.0"
+default_platform = "web"
+platforms = [
+  "web",
+  "ios",
+  "android",
+  "macos",
+  "windows",
+  "linux",
+  "extension",
+]
+render = "ssr"
+
+[serve]
+address = "127.0.0.1"
+port = 3000
+probes = true
+
+[build]
+backend = true
+client_package = "openbudget_kit_app"
+features = []
+rustflags = []
+
+[bundle]
+optimize = "smallest"
+split = true
+wasm_opt = true
+precompress = true
+
+# Mirror the web declarations in assets/app.css for generated extension pages.
+# Every face is a Skribble font. Skribble Noto ships one weight and the native
+# hosts never synthesise bold, so the text family takes Skribble Linear
+# Playful Bold as its bold: a semibold or bold label draws in Playful Bold on
+# every host rather than falling back to regular on native and smearing on
+# the web. Noto's OFL is fonts/OFL-SkribbleNoto.txt; the Linear Playful faces
+# and fonts/OFL.txt are in assets/fonts.
+[theme.fonts.body]
+family = "OpenBudget Text"
+faces = [
+  { file = "fonts/SkribbleNoto-Regular.ttf", weight = 400 },
+  { file = "fonts/SkribbleLinearPlayful-Bold.ttf", weight = 700 },
+]
+
+# Page titles: the text family, declared on its own so titles can change face
+# without touching body copy.
+[theme.fonts.display]
+family = "OpenBudget Text"
+faces = [
+  { file = "fonts/SkribbleNoto-Regular.ttf", weight = 400 },
+  { file = "fonts/SkribbleLinearPlayful-Bold.ttf", weight = 700 },
+]
+
+# Money: Linear Playful's figures all share one width, so amounts line up.
+[theme.fonts.figures]
+family = "Skribble Linear Playful"
+faces = [
+  { file = "fonts/SkribbleLinearPlayful-Regular.ttf" },
+  { file = "fonts/SkribbleLinearPlayful-Bold.ttf", weight = 700 },
+]
+
+[native]
+update_contract = "mobile-v1"
+package_id = "com.openbudget.app"
+viewport_width = 390.0
+viewport_height = 844.0
+plugins = [
+  "http",
+  "gemma",
+  "document-picker",
+  "linking",
+  "web-browser",
+  "secure-store",
+  "store",
+]
+optional-plugins = ["gemma"]
+
+[native.plugin-options.http]
+origins = ["https://api.openbudget.app", "https://api-staging.openbudget.app"]
+timeout_ms = 180000
+# The bridge caps one encoded reply at 8 MiB. Keep the body under that with
+# room for response headers, so a compact kept scan can be read back after a
+# large photo was streamed straight to storage by the native picker.
+max_body_bytes = 8290304
+
+[codepush]
+enabled = false
+allow_http = false
+server = ""
+channel = "production"
+mandatory = false
+staging_dir = "codepush"
+public_keys = []
+
+[rpc]
+path = "/rpc"
+transports = ["json"]
+default_transport = "json"
+servers = []
+exclude = []
+include_internal = false
+targets = []
+
+[rpc.jobs]
+workers = 4
+poll_seconds = 5
+retention_days = 7
+
+[rpc.jobs.queues]
+
+[[plugins]]
+name = "router"
+leptos = false
+
+[plugins.options]
+dir = "openbudget_kit_app/src/routes"
+
+[lint]
+markup = "builder"
+clippy = true
+exclude = []
+
+[lint.rules]
+component_attribute = "deny"
+markup_style = "deny"
+redundant_view = "warn"
+spacer_view = "warn"
+children_last = "warn"
+image_label = "warn"
+color_literal = "allow"
+
+[frontends.product]
+package = "openbudget_kit_app"
+server_package = "openbudget_kit"
+render = "ssr"
+
+[targets.web]
+frontend = "product"
+platform = "web"
+
+[targets.ios]
+frontend = "product"
+platform = "ios"
+
+[targets.android]
+frontend = "product"
+platform = "android"
+
+[targets.macos]
+frontend = "product"
+platform = "macos"
+
+[targets.windows]
+frontend = "product"
+platform = "windows"
+
+[targets.linux]
+frontend = "product"
+platform = "linux"
+
+[extension]
+name = "OpenBudget"
+description = "Check your OpenBudget envelope balances."
+browsers = ["chromium"]
+host_permissions = ["https://api.openbudget.app/*", "https://api-staging.openbudget.app/*"]
+
+[extension.popup]
+route = "/"
+
+[targets.extension]
+frontend = "product"
+platform = "extension"
+
+[db]
+crate = "openbudget-db"
+dialect = "postgres"
+features = ["postgres"]
+migrations = "migrations"
+url_env = "DATABASE_URL"

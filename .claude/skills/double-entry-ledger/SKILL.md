@@ -20,15 +20,15 @@ Today is 5 November 2026. The app prepares records and reports for the user to r
 
 ## Source-of-truth rules
 
-- Money is an integer in the currency's minor unit (pence, cents, kobo). Use the per-currency `decimals` already in `openbudget_core/lib/src/constants/currencies.dart`; do not assume 2. No `double` for any amount or rate. FX rates are exact decimals (scaled integer or `Decimal`), never `double`. The current `FxRateEntry.rate` is a `double`; do not reuse it for posting.
-- Thresholds, VAT/sales-tax rates, invoice-content profiles, e-invoice timelines, retention periods and lock rules are versioned data with an effective date, in `openbudget_core` (beside `lib/src/tax/`), never inline in UI or server code. Every row carries its source URL and quality tag.
+- Money is an integer in the currency's minor unit (pence, cents, kobo). Use the per-currency `decimals` already in `crates/money/src/lib.rs`; do not assume 2. No `double` for any amount or rate. FX rates are exact decimals (scaled integer or `Decimal`), never `double`. The current `FxRateEntry.rate` is a `double`; do not reuse it for posting.
+- Thresholds, VAT/sales-tax rates, invoice-content profiles, e-invoice timelines, retention periods and lock rules are versioned data with an effective date, in `openbudget-core` (beside `lib/src/tax/`), never inline in UI or server code. Every row carries its source URL and quality tag.
 - A posted journal is never updated or deleted. Corrections are reversal journals plus a new journal. Audit events and a server-side `posted_at` timestamp are mandatory.
 - Cite each rule with a tag: **primary** (official text read), **secondary** (IHK, adviser or vendor page), **inferred** (engineering recommendation). Do not present secondary or inferred rules as settled. The tags in the references use: P, P-snip (official page seen only in a search summary), S, I, K (general knowledge, not in the research notes).
 - Never hard-code SKR03/SKR04 account numbers as keys. Internal accounts carry a stable `system_role`; DATEV numbers are mapping data.
 
 ## Core rules
 
-1. **Balanced, atomic posting.** A journal has at least two lines; debits equal credits in the functional currency and also per transaction currency; no zero lines; no line with both sides. Enforce in the database, not only in Dart.
+1. **Balanced, atomic posting.** A journal has at least two lines; debits equal credits in the functional currency and also per transaction currency; no zero lines; no line with both sides. Enforce in the database as well as in Rust.
 2. **Append-only.** Posted rows are insert-only (trigger or permission model). Voiding an invoice posts a reversal and keeps the number. Un-reconcile before voiding a reconciled bank line, and audit it.
 3. **Lock dates.** One `assert_open(date, actor)` gates every post, edit and void. An organisation lock blocks everyone; an optional adviser-only lock exists. After a tax return is filed, lock that period; later corrections post in the open period.
 4. **Ledger is accrual; cash basis is a query.** Invoices and bills post to AR/AP on approval. Cash-basis reports attribute cash movements through payment allocations using `settled_percentage`; never rewrite the ledger.
@@ -48,9 +48,9 @@ Read `references/openbudget-coexistence.md` first for the mapping. Summary:
 - A budget with a business `TaxEntityKind` (`soleTrader`, `company`) can turn on a ledger. Personal (`individual`) budgets stay envelope-only. One budget = one set of books.
 - For a ledger budget the ledger is the single source of truth for money movements. `Transaction` rows for it become a projection of posted journal lines on bank-type accounts; amount, date and account become read-only there. Envelopes remain a planning overlay on cash and never post journals.
 - `Account.balanceCents` becomes a derived cache for ledger accounts. `Payee` is extended or paired with a `party` (customer/supplier). `Category`/`Envelope` map to default ledger accounts for coding bank lines.
-- Pure logic (money, journal validation, report builders, numbering formats, invoice profiles, retention tables) goes in `openbudget_kit/crates/openbudget-core/src/`. Persistence, posting services, and endpoints go in `openbudget_kit/crates/openbudget-db/src/ledger.rs` (`#[leptoskit_db::table]`) and `openbudget_kit/openbudget_kit_backend/src/api/books.rs`. UI lives in `openbudget_kit/openbudget_kit_app/` with strings from `openbudget_kit/crates/messages/catalog/app_en.arb`.
-- The tax engine (`openbudget_kit/crates/openbudget-core/src/tax.rs`) and backend report builders must read ledger lines for ledger budgets so that a figure exists in one place only.
-- `leptoskit_db` schema changes live in `openbudget_kit/crates/openbudget-db` and are tested against both SQLite in-memory and Postgres DDL diffing.
+- Pure logic (money, journal validation, report builders, numbering formats, invoice profiles, retention tables) goes in `crates/openbudget-core/src/`. Persistence, posting services, and endpoints go in `crates/openbudget-db/src/ledger.rs` (`#[leptoskit_db::table]`) and `openbudget_kit_backend/src/api/books.rs`. UI lives in `openbudget_kit_app/` with strings from `crates/messages/catalog/app_en.arb`.
+- The tax engine (`crates/openbudget-core/src/tax.rs`) and backend report builders must read ledger lines for ledger budgets so that a figure exists in one place only.
+- `leptoskit_db` schema changes live in `crates/openbudget-db` and are tested against both SQLite in-memory and Postgres DDL diffing.
 
 ## Testing
 

@@ -1,6 +1,6 @@
 ---
 name: germany-tax
-description: German tax preparation for tax years 2025 and 2026 (individuals, Freiberufler, Gewerbetreibende, small GmbH/UG). Load before touching `openbudget_core/lib/src/tax/de/`, German tax categories, the §32a EStG tariff, Soli, Kirchensteuer, Anlage N/S/G/KAP/EÜR, UStVA, Umsatzsteuererklärung, Lohnsteuer-Anmeldung, Gewerbesteuer, Körperschaftsteuer, AfA/GWG/IAB, e-invoicing, GoBD or any ELSTER Kennzahl checklist.
+description: German tax preparation for tax years 2025 and 2026 (individuals, Freiberufler, Gewerbetreibende, small GmbH/UG). Load before touching `crates/openbudget-core/src/tax.rs`, German tax categories, the §32a EStG tariff, Soli, Kirchensteuer, Anlage N/S/G/KAP/EÜR, UStVA, Umsatzsteuererklärung, Lohnsteuer-Anmeldung, Gewerbesteuer, Körperschaftsteuer, AfA/GWG/IAB, e-invoicing, GoBD or any ELSTER Kennzahl checklist.
 ---
 
 # Germany tax preparation (2025 and 2026)
@@ -21,7 +21,7 @@ Direct filing to ELSTER is out of scope. It would need the ERiC library (registe
 
 ## Source-of-truth rules
 
-- All rates, thresholds, coefficients and Pauschbeträge live in versioned per-year data in `openbudget_core` (`DeTaxTable`, keyed by calendar year). Never inline them in UI, server or the checklist code.
+- All rates, thresholds, coefficients and Pauschbeträge live in versioned per-year data in `openbudget-core` (`DeTaxTable`, keyed by calendar year). Never inline them in UI, server or the checklist code.
 - Money is integer cents, or exact decimals. Never `double`. The research found a float error in Soli (21,000 Euro tax gave 77.34 instead of 77.35). The tariff uses integer hundredths of the coefficients and `BigInt` for the quadratic zones; keep that.
 - Every figure stored carries a quality tag (primary, secondary, inferred) and a source URL, and the report prints the date the rules were last verified. See `references/` for the tags.
 - Form data is keyed by `(form, tax year, section, Kennzahl)` plus a stable semantic field id. Zeile numbers are a per-year display locator only. Kennzahlen are stable between 2025 and 2026 on the forms checked, Zeilen are not (Anlage EÜR Zeilen shift by +1 from Z27 in 2026 because one new line was inserted; the Kz do not change). Kz are NOT globally unique inside a form: Anlage N 2025 reuses 110, 111 and 115; Anlage EÜR reuses 100, 120, 123, 131, 132 and 187 between its general block and its expense or Rücklage blocks; Anlage G reuses 24/25. A bare Kz map is therefore not enough, key by section as well. Details in `references/elster-euer.md` and `references/elster-est-forms.md`.
@@ -76,10 +76,10 @@ Direct filing to ELSTER is out of scope. It would need the ERiC library (registe
 
 ## Where it lives in OpenBudget
 
-- Rule pack: `openbudget_core/lib/src/tax/de/` (`de_tables.dart` per-year data, `de_tariff.dart` §32a, `de_assessment.dart` Soli/KapESt/GewSt/§35, `de_reports.dart`, `de_opportunities.dart`, `de_categories.dart`). Tests in `openbudget_core/test/tax/de/`. Contract: `tax_rule_pack.dart`, `tax_model.dart`, `tax_profile.dart` (`DeTaxProfile`).
+- Keep calculations and rule data in `crates/openbudget-core/src/tax.rs`. Run `cargo test --locked -p openbudget-core` for domain tests.
 - New data to add to `DeTaxTable`, not elsewhere: Kinderfreibetrag/Kindergeld, per-year KSt rate schedule, Entfernungspauschale schedule, Kirchensteuer state rate as profile input, deadline roll.
-- New code to add: an ELSTER checklist model (form, year, section, Kz, Zeile locator, person A/B, value in cents, quality tag) in `openbudget_core`, per-form Kz tables as versioned data, and a deadline calendar in `openbudget_core`. Server exposure goes through the existing tax reports endpoint in `openbudget_server/lib/src/tax/`.
-- UI follows `CLAUDE.md`: hook widgets only, strings from `AppLocalizations`, Riverpod via `@riverpod`.
+- Implement the API in `openbudget_kit_backend/src/api/` and expose assistant tools through `openbudget_kit_backend/src/mcp/`.
+- Build the UI in `openbudget_kit_app` and use the shared catalog in `crates/messages/catalog/app_en.arb`.
 
 ## Testing
 

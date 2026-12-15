@@ -1,6 +1,6 @@
 ---
 name: uk-personal-tax
-description: UK Self Assessment preparation for individuals and sole traders for tax years 2025/26 and 2026/27 - income tax bands (England/NI, Scotland, Wales), dividends, savings, Class 2 and 4 NIC, SA103S/SA103F self-employment, SA102, SA105 property, SA106 foreign and the FIG regime, SA108 capital gains, pension and Gift Aid relief, HICBC, student loans, payments on account, penalties and interest, Making Tax Digital for Income Tax, and the SA100 box-by-box checklist. Load before touching openbudget_core/lib/src/tax/gb/ individual or sole-trader logic, any SA box mapping, MTD quarterly updates, or HMRC deadline, penalty or interest code.
+description: UK Self Assessment preparation for individuals and sole traders for tax years 2025/26 and 2026/27 - income tax bands (England/NI, Scotland, Wales), dividends, savings, Class 2 and 4 NIC, SA103S/SA103F self-employment, SA102, SA105 property, SA106 foreign and the FIG regime, SA108 capital gains, pension and Gift Aid relief, HICBC, student loans, payments on account, penalties and interest, Making Tax Digital for Income Tax, and the SA100 box-by-box checklist. Load before touching crates/openbudget-core/src/tax.rs individual or sole-trader logic, any SA box mapping, MTD quarterly updates, or HMRC deadline, penalty or interest code.
 ---
 
 # UK personal tax: Self Assessment preparation
@@ -11,15 +11,15 @@ Today is 5 November 2026. The October 2026 Budget (Budget 2026) changes are anno
 
 ## When to use
 
-- Changing `GbTaxYearRates`, `computeGbIncomeTax`, `GbTaxRules` individual or sole-trader reports, `gb_categories.dart`, or `GbTaxProfile`.
+- Changing UK personal tax rates, income tax calculations, reports or categories.
 - Adding or mapping SA100, SA103S/F, SA102, SA105, SA106, SA108, SA110 boxes, or any "what to type into HMRC" checklist.
 - Adding reliefs (pension, Gift Aid, Marriage Allowance, Blind Person's Allowance), HICBC, student loans, payments on account, deadlines, penalties, interest, or MTD ITSA quarterly updates.
 - Adding 2027/28 or any later year. Corporation tax, PAYE and VAT are other skills: company profits are in `uk-company-tax`; payroll and VAT are in `uk-vat-payroll`.
 
 ## Source-of-truth rules
 
-- Amounts are integers in pence; rates in basis points or exact decimals. No `double`. The pack already follows this (`gb_rates.dart`).
-- Rates, bands, thresholds, allowances, mileage rates, interest rates and penalty parameters are **versioned per-tax-year rule data** in `openbudget_core/lib/src/tax/gb/`, each year a separate `GbTaxYearRates` row keyed by `startYear`. Never inline them in UI or server code, and never reuse a year's row for the next year.
+- Use integer pence for money and basis points or exact decimals for rates.
+- Rates, bands, thresholds, allowances, mileage rates, interest rates and penalty parameters are **versioned per-tax-year rule data** in `crates/openbudget-core/src/tax.rs`, each year a separate `GbTaxYearRates` row keyed by `startYear`. Never inline them in UI or server code, and never reuse a year's row for the next year.
 - **Announced-not-enacted figures never enter a live year row.** 2027/28 changes change structure (savings and property rates, ordering rule, trading allowance), not only values: keep them in a separate announced data set, labelled as such, until Finance Act text exists, then build a new year row.
 - Interest rates and the penalty regime are dated tables read from configuration, with an effective date per row. The 7.75% late-payment rate is a snapshot (Bank Rate + 4%) and goes stale.
 - SA box maps are keyed by `(taxYear, form, page, section, box)` and re-verified each April when HMRC publishes the new forms. Keep the online label next to the box number: online filing shows labels, not numbers.
@@ -46,16 +46,13 @@ Today is 5 November 2026. The October 2026 Budget (Budget 2026) changes are anno
 
 ## Where it lives in OpenBudget
 
-- `openbudget_core/lib/src/tax/gb/gb_rates.dart`: `GbTaxYearRates`, `gbRatesByStartYear` (2025 and 2026), `GbStudentLoanTerms`, `gbRateSources`, `gbRulesVerifiedOn`. Add a year here; do not branch in code.
-- `gb_income_tax.dart`: `computeGbIncomeTax` (stack, PA taper, starting rate, PSA, dividend allowance).
-- `gb_tax_rules.dart`: `GbTaxRules` reports, assumptions and opportunities (trading allowance, director split, payments on account note, VAT threshold watch). `gb_categories.dart`: category codes and `reportReference` strings. Tests: `openbudget_core/test/tax/gb/`.
-- Tax contract: `tax_rule_pack.dart`, `tax_model.dart`, `tax_profile.dart` (`GbTaxProfile` has `scottishTaxpayer` and one `studentLoanPlan`). Server: `openbudget_server/lib/src/tax/` (profiles, reports endpoint, `tax_entry_builder.dart`).
-- New pure logic (reliefs, HICBC, payments-on-account schedule, penalty and interest calculators, MTD period calendar, box maps as versioned data) belongs in `openbudget_core/lib/src/tax/gb/` as new files, with no Flutter dependency. Persistence and endpoints go in `openbudget_server/lib/src/tax/`. Widgets are hook widgets, strings come from `AppLocalizations`, at most one migration per PR, and every user-facing flow needs a Patrol test.
+- Keep calculations and rule data in `crates/openbudget-core/src/tax.rs`. Run `cargo test --locked -p openbudget-core` for domain tests.
+- Implement the API in `openbudget_kit_backend/src/api/` and expose assistant tools through `openbudget_kit_backend/src/mcp/`.
 - Known gaps in the current pack versus this research are not modelled yet: pension and Gift Aid band extension, Marriage Allowance and Blind Person's Allowance, property allowance and finance-cost credit, HICBC, SA103S mapping and box 76/73 flow, voluntary Class 2 and Class 4 exemption, BADR, loss carry-forward, MTD calendar. Treat each as new work with its own vectors.
 
 ## Testing
 
-- Encode every vector in `references/test-vectors.md` as table-driven unit tests in `openbudget_core/test/tax/gb/`. Assert integer pence with exact equality. State the slice-rounding rule in the test name: vectors list unrounded tax, and the pack's per-slice truncation can differ by 1p per slice.
+- Encode every vector in `references/test-vectors.md` as table-driven unit tests in `crates/openbudget-core/tests/tax/gb/`. Assert integer pence with exact equality. State the slice-rounding rule in the test name: vectors list unrounded tax, and the pack's per-slice truncation can differ by 1p per slice.
 - HMRC publishes no Self Assessment test vectors; the vectors are self-computed. Cross-check against a real SA302 or HMRC's tax calculation before trusting them, and record the check date.
 - Add tests for the cliffs: PA taper boundaries (100,000, 125,140), basic-rate ceiling, starting-rate boundary, PSA tier changes, trading allowance versus expenses, Class 2 threshold, 31 January and 31 July due-date generation including weekends, MTD period and deadline calendar for standard and calendar periods.
 - Rule-data tests: every year row has sources and a verified-on date; no 2027/28 value appears in a 2026/27 row.

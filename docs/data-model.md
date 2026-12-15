@@ -1,10 +1,11 @@
 # OpenBudget Data Model (`leptoskit_db`)
 
 OpenBudget persists all domain, authentication, OAuth 2.1, MCP, and binary blob
-data natively through [`openbudget-db`](../openbudget_kit/crates/openbudget-db/src/lib.rs),
+data natively through [`openbudget-db`](../crates/openbudget-db/src/lib.rs),
 built 100% on `leptoskit_db`.
 
 The same schema compiles and runs identically against:
+
 - **PostgreSQL** in production and local Docker/devenv setups
 - **SQLite (`sqlite::memory:` / file)** for zero-Docker unit tests, integration tests, and benchmarks
 
@@ -28,6 +29,7 @@ integer minor-unit amounts (`i64`, never floating point), explicit ISO 4217
 currency codes, and UTC `Timestamp` columns.
 
 ### Budgeting & Spending Cuts (`crates/openbudget-db/src/budgeting.rs`)
+
 - `user_settings`, `entity`, `entity_member`
 - `institution`, `plaid_connection`, `account`, `account_valuation`
 - `category`, `envelope`, `envelope_goal`, `monthly_allocation`
@@ -40,6 +42,7 @@ currency codes, and UTC `Timestamp` columns.
   "Saved from spending" progress and tandem MCP + email reviews.
 
 ### Planning, Fines & Tax (`crates/openbudget-db/src/planning.rs`)
+
 - `life_goal`, `life_preference` ("Do you enjoy this?" signals for spending cuts),
   `imagined_scenario`
 - `notice` (UK parking PCNs, private parking charges, speeding notices, late fees
@@ -48,6 +51,7 @@ currency codes, and UTC `Timestamp` columns.
   universal entities)
 
 ### Double-Entry Ledger, Invoicing & Storage (`crates/openbudget-db/src/ledger.rs`)
+
 - `ledger_account`, `journal`, `journal_line`, `ledger_period_lock`
 - `contact`, `invoice_profile`, `invoice`, `invoice_line`, `invoice_payment`,
   `invoice_delivery`
@@ -56,6 +60,7 @@ currency codes, and UTC `Timestamp` columns.
 - `object_blob` (native signed capability storage served at `/api/storage/v1/blob`)
 
 ### Money Guide & MCP (`crates/openbudget-db/src/agent.rs`)
+
 - `agent_access_token` (`obk_` personal access tokens with 60s debounced `last_used_at`)
 - `agent_conversation`, `agent_message`, `agent_proposal` (including
   `setSpendingCutTarget`)
@@ -63,6 +68,7 @@ currency codes, and UTC `Timestamp` columns.
 - `agent_view` (saved `leptoskit_agent_ui` interactive views served at `/views/:id`)
 
 ### Billing & Multichain Wallets (`crates/openbudget-db/src/billing_wallets.rs`)
+
 - `subscription`, `webhook_event`
 - `wallet`, `wallet_holding`, `wallet_transaction`, `wallet_network_state`, `asset_price`
 

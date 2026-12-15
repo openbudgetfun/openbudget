@@ -60,7 +60,7 @@ They reach each model three ways, because clients differ in what they read:
 1. Server instructions, which every MCP client shows its model.
 2. The `money_guide` prompt and `openbudget://guide/rules` resource.
 3. The plugin's skill (`SKILL.md`) and Gemini's `GEMINI.md`, generated from
-   the same text by `openbudget_server/tool/generate_integrations.dart` and
+   the same text by `scripts/generate-integrations.py` and
    checked in CI.
 
 The knowledge cards are resources and `search_knowledge` results, so every

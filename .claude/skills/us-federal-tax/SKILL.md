@@ -1,6 +1,6 @@
 ---
 name: us-federal-tax
-description: US federal return preparation for calendar tax years 2025 and 2026 after the One Big Beautiful Bill Act (OBBBA, P.L. 119-21). Covers Form 1040 (brackets, standard deduction, IRS Tax Table, SALT cap, Schedule 1-A tips/overtime/car-loan/senior deductions, CTC, capital gains, NIIT, Additional Medicare, AMT), Schedule C/SE/QBI/home office/mileage/Section 179/bonus depreciation, retirement limits, Schedules B/D/E, Forms 8949/1116/2555/8938, FBAR, estimated tax, 1099 thresholds, S-corp (1120-S), C-corp (1120), LLC elections, payroll forms and state-return detection. Load before touching openbudget_core/lib/src/tax/us/, any US tax figure, or any Form 1040 box-by-box output.
+description: US federal return preparation for calendar tax years 2025 and 2026 after the One Big Beautiful Bill Act (OBBBA, P.L. 119-21). Covers Form 1040 (brackets, standard deduction, IRS Tax Table, SALT cap, Schedule 1-A tips/overtime/car-loan/senior deductions, CTC, capital gains, NIIT, Additional Medicare, AMT), Schedule C/SE/QBI/home office/mileage/Section 179/bonus depreciation, retirement limits, Schedules B/D/E, Forms 8949/1116/2555/8938, FBAR, estimated tax, 1099 thresholds, S-corp (1120-S), C-corp (1120), LLC elections, payroll forms and state-return detection. Load before touching crates/openbudget-core/src/tax.rs any US tax figure, or any Form 1040 box-by-box output.
 ---
 
 # US federal tax
@@ -21,7 +21,7 @@ Today is 11 December 2026. TY2025 returns were due 15 April 2026 (extended deadl
 ## Source-of-truth rules
 
 - Money is integer cents. No `double` for any amount or rate; rates are basis points or exact decimals. The IRS rounds to whole dollars on forms: compute in cents, round each form line to whole dollars (50 cents and up rounds up) when producing the checklist.
-- Every figure lives in versioned per-tax-year data in `openbudget_core/lib/src/tax/us/` (`UsTaxYearTable`), with a source URL and a quality tag, never inline in UI or server code.
+- Every figure lives in versioned per-tax-year data in `crates/openbudget-core/src/tax.rs` (`UsTaxYearTable`), with a source URL and a quality tag, never inline in UI or server code.
 - Inflation-indexed figures are loaded per tax year. The 2027 figures were published in Rev. Proc. 2026-35 on 5 November 2026 (for example, the 2027 standard deduction is $16,600 single and $33,200 joint). Add `usTaxYear2027` as new data, extend `supportedStartYears`, and keep 2025/2026 untouched. Do not extrapolate 2027 values. Statutory figures that move by formula (SALT cap 101% a year, SS wage base) are also data, loaded when the official number exists.
 - Quality tags in the references: **P** primary (IRS, SSA, Treasury, IRB or statute text read in the research), **P-snip** (official page seen only through a search summary), **S** secondary (adviser, think tank, CRS, blog), **I** inferred (computed from cited inputs or reasoned), **K** general knowledge not read in the research. Never present S, I or K as settled; show a "verify" flag in the product.
 - `rulesVerifiedOn` on every report must be the date the data was last checked against the sources.
@@ -46,10 +46,8 @@ Today is 11 December 2026. TY2025 returns were due 15 April 2026 (extended deadl
 
 ## Where it lives in OpenBudget
 
-- `openbudget_core/lib/src/tax/us/us_tax_tables.dart`: `UsTaxYearTable`, `usTaxYear2025`, `usTaxYear2026`, source list, `usRulesVerifiedOn`.
-- `.../us/us_tax_rules.dart` (`UsTaxRules implements TaxRulePack`): individual, Schedule C and C-corp reports; `.../us/us_tax_categories.dart`: category codes.
-- Contract: `openbudget_core/lib/src/tax/tax_rule_pack.dart` (`applyTaxBands`, `sumBandTax`, `TaxInput`), `tax_model.dart`, `tax_profile.dart` (`UsTaxProfile`, `UsFilingStatus`).
-- Tests: `openbudget_core/test/tax/us/us_tax_rules_test.dart`.
+- Keep calculations and rule data in `crates/openbudget-core/src/tax.rs`. Run `cargo test --locked -p openbudget-core` for domain tests.
+- Implement the API in `openbudget_kit_backend/src/api/` and expose assistant tools through `openbudget_kit_backend/src/mcp/`.
 - New code belongs in the same folder: Tax Table lookup as a pure function beside the tables; Schedule 1-A, SALT, credits and AMT as separate pure functions called from `UsTaxRules`; S-corp and payroll as new entity kinds only after `TaxEntityKind` is extended in the contract. Server code calls the pack; it never repeats a figure.
 - Pack status against this skill (checked 11 December 2026; the pack still serves 2025 and 2026 only) is in `references/individual-return.md` ("Pack status"). Gaps include: no Tax Table, no Schedule 1-A, SALT, CTC, AMT, no `qualifyingSurvivingSpouse` filing status, NIIT MAGI adds tax-exempt interest, QBI is zero above the threshold, home-office cap applied to all methods.
 

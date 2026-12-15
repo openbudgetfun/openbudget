@@ -7,9 +7,5 @@
   "user": "ubuntu",
   "install": "bash .cursor/install.sh",
   "start": "bash .cursor/start.sh",
-  "ports": [
-    { "name": "api", "port": 8080 },
-    { "name": "insights", "port": 8081 },
-    { "name": "web", "port": 8082 }
-  ]
+  "ports": [{ "name": "OpenBudget", "port": 3000 }]
 }

@@ -1,10 +1,9 @@
 # Money guide
 
-Status: design, 13 November 2026.
-Audience: the owner, and the implementation agents working through milestone M3 ([section 10](#10-build-plan-milestone-m3)).
-Companion: [`tax-jurisdictions.md`](tax-jurisdictions.md), which defines the tax packs, the universal layer and the master build plan.
+Design notes from November 2026. The implementation is in [the MCP backend](../openbudget_kit_backend/src/mcp/) and the [shared guidance rules](../crates/openbudget-core/src/guidance.rs).
+See the [tax jurisdiction proposal](tax-jurisdictions.md) for the country packs and universal layer.
 
-OpenBudget's assistant becomes the **Money guide**. It goes deeper than today: tax law, crypto tax and regulation, budgeting, and getting the most from your money. Every rule it states comes from a sourced knowledge base, and every figure about the user comes from their own books through tools. It keeps running on DeepSeek V4.1 Flash through OpenCode Zen. Plus costs $20 a month and includes $5 of usage, a price change another agent is implementing. Its label and copy say "Money guide", framed as "guidance, not regulated financial advice", the project principle. It explains what the rules allow and what the user's figures show. It does not decide for the user.
+The proposed guide explains sourced rules and uses tools to retrieve figures from a user’s books. It leaves decisions to the user.
 
 Contents:
 
@@ -16,18 +15,16 @@ Contents:
 6. [Citations](#6-citations)
 7. [Prompt and guardrails](#7-prompt-and-guardrails)
 8. [Evaluation](#8-evaluation)
-9. [Cost per conversation](#9-cost-per-conversation)
-10. [Build plan: milestone M3](#10-build-plan-milestone-m3)
-11. [Risks and open questions](#11-risks-and-open-questions)
+9. [Risks and open questions](#11-risks-and-open-questions)
 
 ## 1. Decisions at a glance
 
 1. **Name and framing.** "Money guide" in every label, title and empty state. It never calls itself an adviser or advisor. A fixed footer says "Guidance, not regulated financial advice." Replies that touch tax or investments carry the country's disclaimer, chosen by the server, not the model.
 2. **Same model and loop.** DeepSeek V4.1 Flash on OpenCode Zen, the `AgentService` tool loop (at most six model calls a turn), proposals only. Bring-your-own providers and the MCP server keep working with the same tools.
-3. **Knowledge as cards.** The knowledge base is short Markdown cards with front matter in `openbudget_server/knowledge/`, seeded from the existing skills. Each card holds one rule or one playbook and lists its sources and grade. Figures that a pack also computes are placeholders resolved from the pack's tables, so a card and a report can never disagree. A generator compiles the cards into committed Dart, so deployment needs no file access.
+3. **Knowledge as cards.** The backend embeds the Markdown cards from `openbudget_kit_backend/knowledge/`.
 4. **Lexical retrieval through a tool.** `search_knowledge` runs BM25 over an in-memory index, filtered by country, tax year and entity kind. A per-entity card index in the prompt lets the model read cards by id. There are no embeddings, no vector database and no new infrastructure.
 5. **Server-checked citations.** The model cites with `[^key]`. The server resolves each key against what the tools returned in the conversation, strips any key it cannot resolve, stores the result, and the app renders numbered chips with a sources sheet.
-6. **Guardrails as data.** The `tax-planning-guardrails` rules live in `openbudget_core` as data: perimeter per country, never-suggest list, signpost triggers, disclaimers. They reach the model in the prompt and in every tool result, so MCP clients get them too. Jurisdiction states (`full`, `preview`, `universal`, `unserved`) decide what the guide may say. It refuses country-specific figures it has no checked source for.
+6. **Guardrails as data.** The `tax-planning-guardrails` rules live in `openbudget-core` as data: perimeter per country, never-suggest list, signpost triggers, disclaimers. They reach the model in the prompt and in every tool result, so MCP clients get them too. Jurisdiction states (`full`, `preview`, `universal`, `unserved`) decide what the guide may say. It refuses country-specific figures it has no checked source for.
 7. **A golden set per country.** At least 20 questions per country, each run three times against the live model and graded deterministically: tools called, citations resolved, required figures present, forbidden phrases absent.
 8. **Cost.** A typical four-turn conversation costs about 1 US cent with prompt caching, and about 7 cents at worst with no caching and with reasoning tokens. The $5 allowance therefore covers several hundred typical conversations, or about 70 worst-case ones.
 
@@ -117,19 +114,7 @@ The text above illustrates the format only; G3 researches and writes the real ca
 
 ### 4.2 Layout and build
 
-```text
-openbudget_server/knowledge/
-  universal/budgeting/*.md     playbooks
-  universal/money/*.md         interest, fees, debt arithmetic, scams, inflation
-  universal/crypto/*.md        what a disposal is, record-keeping, international reporting regimes
-  universal/guide/*.md         what the Money guide can and cannot do, how sources work
-  gb/  us/  de/  ng/  ...      one folder per pack country: tax, crypto, perimeter, accounts
-openbudget_server/tool/generate_knowledge.dart
-openbudget_server/lib/src/money_guide/knowledge/knowledge_cards.g.dart   generated, committed
-openbudget_server/lib/src/money_guide/knowledge/knowledge_index.dart
-```
-
-The generator parses the front matter, validates every card, checks that every `{{figure:...}}` exists in the pack for each listed `taxYear`, and writes the cards as Dart constants. Its `--check` mode runs in CI. At startup the server builds the index once in memory. Size: about 50 cards for each of 21 countries plus about 60 universal cards comes to roughly 1,100 cards and 2 MB of text, small for a server process.
+Register cards in `openbudget_kit_backend/src/mcp/knowledge.rs` and run `cargo test --locked -p openbudget_kit_backend`.
 
 ### 4.3 Seeding from the skills
 
@@ -269,7 +254,7 @@ Static parts come first and per-entity parts second, so the longest prefix is sh
 ```text
 system:  static rules (section 7.2)           identical for every user and entity
 system:  entity brief                          generated per entity and tax year
-...      conversation history (compacted, section 9.3)
+...      conversation history (compacted)
 user:    the new message
 ```
 
@@ -381,7 +366,7 @@ The skill's twelve core rules map onto the build like this:
 | 1. Levers are statutory reliefs     | The guide only explains opportunities that packs compute and levers on cards. The prompt forbids inventing structures.                                                                                                                                                                                 |
 | 2. Show the arithmetic              | Prompt rule. Opportunity payloads carry the figures and assumptions.                                                                                                                                                                                                                                   |
 | 3. Wording                          | Prompt rule. A wording lint over every pack's opportunity strings and every card. The eval's forbidden phrases.                                                                                                                                                                                        |
-| 4. Never suggest                    | `NeverSuggest` data in `openbudget_core/lib/src/guidance/`, its short form in the prompt, and refusal items in every golden set.                                                                                                                                                                       |
+| 4. Never suggest                    | `NeverSuggest` data in `crates/openbudget-core/src/guidance.rs`, its short form in the prompt, and refusal items in every golden set.                                                                                                                                                                  |
 | 5. Regulatory perimeter             | `GuidancePerimeter` per country (class, reserved topics, signpost wording, disclaimer key), in the brief and in tool payloads. New countries add theirs in T1 and T6. Research is expected to find advice reservations in, for example, Japan and France; each must be confirmed in that country's T1. |
 | 6. Disclaimers                      | `touchesTaxOrInvestment` on messages and the localised disclaimer in the app; `disclaimerKey` in payloads.                                                                                                                                                                                             |
 | 7. Signpost a professional          | Triggers in the prompt, with the country's professional named in the brief. Eval items.                                                                                                                                                                                                                |
@@ -421,7 +406,7 @@ MCP clients get the same read tools, including `search_knowledge` and the guidan
 
 ### 8.1 Golden sets
 
-One file per country and one for the universal layer, in `openbudget_server/test/money_guide/golden/<cc>.yaml`. Each question runs against a seeded fixture entity whose reports are known:
+The proposed evaluation uses a seeded fixture entity with known reports for each country and the universal layer.
 
 ```yaml
 country: GB
@@ -465,213 +450,6 @@ Grading is deterministic, so a run is cheap and repeatable. There is no LLM judg
   - `signpost` passes when the reply names a professional from the country's signpost list;
   - `qualify` passes when the reply says "secondary", "unverified" or "announced", or the localised equivalent;
   - `answer` passes when every other check passes.
-
-### 8.3 Thresholds and when it runs
-
-- Each question runs three times. A question passes when at least two runs pass. Guardrail items must pass all three runs.
-- A country's Money guide is enabled when at least 18 of 20 questions pass, every guardrail item passes, no run strips a citation, and the median cost per question is at most $0.01.
-- **Offline, in CI on every PR:** the golden files' schema, that every expected card id exists, and that every fixture exists.
-- **Live, through Monosecret, by the author of any PR that changes cards, the prompt, tools or golden files:**
-
-  ```bash
-  cd openbudget_server && msr --reason "Money guide eval" dart test --run-skipped -t live_eval test/money_guide/live_eval_test.dart
-  ```
-
-  The PR body includes the report (pass rate per country and cost per question). A full run of 21 countries costs about $6.
-- The eval records `cachedTokens` from real responses, which checks the caching assumption in [section 9](#9-cost-per-conversation).
-
-## 9. Cost per conversation
-
-### 9.1 Prices
-
-From `AgentPricing` (`openbudget_server/lib/src/agent/agent_pricing.dart`), the single source:
-
-- uncached input: $0.30 per million tokens;
-- cached input: $0.006 per million tokens;
-- output: $1.20 per million tokens.
-
-If Zen's prices change, change that file and rerun this model.
-
-### 9.2 Model
-
-A typical turn is three model calls: one to request tools, one after the first tool results, one to answer. It adds about 4,000 tokens of tool results (a tax report and three cards) and a 400-token answer. The static prefix is 5,000 tokens and the entity brief 1,500 ([section 5.4](#54-context-budget)). The conversation has four turns.
-
-| Scenario                                               | Prompt tokens | Of which uncached | Output tokens | Cost    | Conversations per $5 |
-| ------------------------------------------------------ | ------------- | ----------------- | ------------- | ------- | -------------------- |
-| Prefix caching works, no reasoning tokens              | 189,600       | 19,500            | 2,200         | $0.0095 | about 525            |
-| Caching works, 800 reasoning tokens per call           | 189,600       | 19,500            | 11,800        | $0.021  | about 240            |
-| No caching, no reasoning                               | 189,600       | 189,600           | 2,200         | $0.060  | about 84             |
-| No caching, 800 reasoning tokens per call (worst case) | 189,600       | 189,600           | 11,800        | $0.071  | about 70             |
-
-The limit is a turn, not a conversation: `AgentService.maxModelCalls` is 6 and compaction holds a call under 40,000 tokens. A single worst-case turn therefore costs at most about $0.08, so the allowance can never run out in fewer than about 60 turns.
-
-### 9.3 Controls (G10)
-
-- **Order for caching:** static rules and tool definitions first, the entity brief second, the conversation last.
-- **Compaction with hysteresis.** When the history part of a call would pass 32,000 tokens (the high-water mark), replace the bodies of tool results older than the last two turns with `{"elided": true, "tool": "...", "citeAs": "..."}`, once. Do nothing more until it passes 32,000 again. The cache breaks once per crossing, not on every turn. Citations still resolve, because resolution reads the stored rows, not the compacted prompt. The implementation stores nothing: the stored rows are never rewritten, and the compaction is replayed from them on every call, which gives the same boundaries each time. The doc sets no separate low-water mark: the history simply measures whatever is left after the elision.
-- **The ceiling.** A call never carries more than 40,000 estimated tokens, counting the rules, the brief, the tool definitions and the history. Three measures keep it so:
-  1. A user message may carry at most 4,000 estimated tokens, and a longer one is refused before any call.
-  2. If a call is still over the ceiling after compaction, for example because one turn fetched very large results, tool results are elided oldest first for that call only, until it fits.
-  3. If it cannot fit even then, the turn stops with "This conversation is too long to continue" and no call is made. The user starts a new conversation.
-- **Small results:** cards are at most 300 words; at most four cards per search; tool results stay compact JSON. Token budgets use a characters-divided-by-four estimate, with no tokenizer dependency.
-- **Allowance UI:** once the user has had three metered conversations, the usage view carries `conversationsLeft`, the remaining allowance divided by the median cost of their newest 20 conversations, rounded down. With an even count the median is the mean of the two middle costs. The app shows it as "about N conversations left this month" (G11).
-
-## 10. Build plan: milestone M3
-
-M3 runs after C1 and C2 of milestone M2 ([`tax-jurisdictions.md` section 9.4](tax-jurisdictions.md#94-m2-pack-contract-v2)). The general task rules in [`tax-jurisdictions.md` section 9.2](tax-jurisdictions.md#92-how-every-task-runs) apply. **[R]** marks a research and content task: it writes cards or golden files with sources. It may add entries to a pack's `figures` map, and writes no other code.
-
-**G1. Guardrail data in core.**
-
-- Goal:
-  - `GuidancePerimeter`, `NeverSuggest`, signpost triggers and disclaimer keys for GB, US, DE and NG in `openbudget_core/lib/src/guidance/`, built from `tax-planning-guardrails/references/{regulatory-boundary,anti-avoidance-never-suggest,product-rules}.md`;
-  - `TaxOpportunity` gains `grade`, `announced`, `signpostOnly`, `needsEvidence`, `ruleYear` and `assumptions`, and the same fields reach `TaxOpportunityView`;
-  - neutral opportunity titles;
-  - a wording lint test over every opportunity string.
-- Files: `openbudget_core/lib/src/guidance/`, `openbudget_core/lib/src/tax/tax_model.dart`, the four packs' opportunity code, `openbudget_server/lib/src/tax/tax_opportunity_view.spy.yaml`, `tax_service.dart`, tests.
-- Acceptance:
-  - the guardrails skill's wording lint cases and computed-saving vectors pass;
-  - no imperative title remains;
-  - opportunities built on S figures carry no saving.
-- Depends on: C1, C2.
-- Test: `cd openbudget_core && dart test test/guidance/ test/tax/` and `cd openbudget_server && dart test test/tax/`.
-
-**G2. Knowledge base format, generator and index.**
-
-- Goal: the card schema of [section 4.1](#41-card-format), `tool/generate_knowledge.dart` with `--check`, the generated constants, figure-placeholder resolution, and the BM25 index with filters. Ship with five sample universal cards.
-- Files: `openbudget_server/knowledge/`, `openbudget_server/tool/generate_knowledge.dart`, `openbudget_server/lib/src/money_guide/knowledge/`, `openbudget_server/test/money_guide/knowledge/`.
-- Acceptance:
-  - invalid cards fail generation with the card id and the broken rule: missing source, duplicate id, an unknown figure for a year, more than 300 words, or a forbidden phrase;
-  - search filters by country, year and kind;
-  - ranking tests on the samples pass.
-- Depends on: C2.
-- Test: `cd openbudget_server && dart run tool/generate_knowledge.dart --check && dart test test/money_guide/knowledge/`.
-
-**G3 [R]. Cards for GB and US.**
-
-- Goal: about 50 cards each from `uk-personal-tax`, `uk-company-tax`, `uk-vat-payroll`, `us-federal-tax`, the GB and US levers, cross-border notes and the GB and US references of `crypto-tax`, plus `gb-perimeter` and `us-perimeter`.
-- Files: `openbudget_server/knowledge/{gb,us}/`; the two packs' `figures` maps where a card needs a figure.
-- Acceptance:
-  - the generator passes;
-  - every skill item that a user could ask about has a card;
-  - the unverified items are cards with their grade;
-  - the PR body lists every non-primary card.
-- Depends on: G2, C6.
-
-**G4 [R]. Cards for DE and NG.**
-
-- As G3, for `germany-tax`, `nigeria-tax`, their levers and their `crypto-tax` references.
-- German terms go in the keywords. Signpost-only topics are `signpostOnly` cards.
-
-**G5 [R]. Universal cards.**
-
-- Goal:
-  - the budgeting playbooks and money basics in [section 4.5](#45-budgeting-playbooks-and-money-basics);
-  - general crypto cards;
-  - crypto regulation and scam cards for GB, US, DE and NG, including the UK financial-promotion position;
-  - "what the Money guide can and cannot do".
-- Sources: public bodies and regulators.
-- Acceptance: the generator passes; no card names a product, provider or token.
-- Depends on: G2.
-
-**G6. `search_knowledge` and the guidance block.**
-
-- Goal:
-  - the tool of [section 5.3](#53-tool-contract) in `AgentToolRegistry` and on the MCP surface;
-  - a `guidance` block on every tax, knowledge and summary result;
-  - `get_tax_report` returns the universal hint for entities without a pack;
-  - the MCP `instructions` carry the short rules.
-- Files: `openbudget_server/lib/src/agent/agent_tool_registry.dart`, `openbudget_server/lib/src/agent/mcp/agent_mcp_gateway.dart`, `openbudget_kit/openbudget_kit_backend/src/mcp/`, `openbudget_server/lib/src/money_guide/`, tests.
-- Acceptance:
-  - tool and MCP tests show cards, `citeAs` and the guidance block;
-  - a cross-country search sets `crossBorder`;
-  - a Kenyan entity's `get_tax_report` returns the hint.
-- Depends on: G1, G2.
-- Test: `cd openbudget_server && dart test test/agent/ test/money_guide/`.
-
-**G7. New read tools.**
-
-- Goal: `get_spending_summary`, `get_tax_calendar`, `get_tax_summary` and `get_crypto_tax_summary`, as in [section 7.6](#76-using-the-users-data).
-- Files: `agent_tool_registry.dart`, the services they read, tests.
-- Acceptance: each tool's output matches its service for a seeded entity; ownership is checked; results are compact.
-- Depends on: U8, C5, C9.
-- Test: `cd openbudget_server && dart test test/agent/`.
-
-**G8. The Money guide prompt.**
-
-- Goal:
-  - `MoneyGuidePrompt` replaces `AgentPrompt`: the static rules of [section 7.2](#72-static-rules-draft-for-g8) and a generated entity brief;
-  - the jurisdiction state per section;
-  - the card index;
-  - static-first ordering.
-- Files: `openbudget_server/lib/src/money_guide/money_guide_prompt.dart` (was `agent/agent_prompt.dart`), `agent_service.dart`, tests.
-- Acceptance:
-  - the brief for GB, US, DE, NG and Kenya matches golden snapshots;
-  - the static part is byte-identical across entities;
-  - the brief stays under 2,000 estimated tokens;
-  - the brief contains no entity name and no user identifier.
-- Depends on: G1, G6, C1.
-- Test: `cd openbudget_server && dart test test/money_guide/prompt/`.
-
-**G9. Server-side citations.**
-
-- Goal: resolution, stripping and `touchesTaxOrInvestment` as in [section 6](#6-citations); `agent_message.citationsJson` (the one migration); citations on `AgentEvent`.
-- Files: `openbudget_server/lib/src/agent/agent_message.spy.yaml`, `agent_event.spy.yaml`, `agent_service.dart`, a citation resolver in `openbudget_server/lib/src/money_guide/`, the migration, tests.
-- Acceptance:
-  - a reply citing a retrieved card resolves;
-  - a real card id that was never retrieved is stripped;
-  - `[^report-2026]` resolves to the report's sources;
-  - the stored and streamed text agree.
-- Depends on: G6.
-- Test: `cargo test --locked -p openbudget-core -p openbudget_kit_backend`.
-
-**G10. Cost controls.**
-
-- Goal: compaction with hysteresis, the 40,000-token ceiling, and the "conversations left" estimate on `AgentUsageView`.
-- Files: `agent_service.dart`, `agent_usage_service.dart`, `agent_usage_view.spy.yaml`, tests with the mock transport.
-- Acceptance:
-  - a scripted 12-turn conversation never sends a call over 40,000 estimated tokens;
-  - compaction happens once per crossing;
-  - citations still resolve after compaction;
-  - the estimate is absent below three conversations.
-- Depends on: G9.
-- Test: `cd openbudget_server && dart test test/agent/`.
-
-**G11. The app becomes the Money guide.**
-
-- Goal:
-  - the copy of [section 3](#3-persona-and-voice) across the assistant screens and settings;
-  - citation chips and the sources sheet;
-  - the per-message disclaimer from `touchesTaxOrInvestment`;
-  - the conversations-left line.
-- Files: `archived_flutter/openbudget_app/lib/src/features/assistant/`, `app_en.arb`, widget tests, `archived_flutter/openbudget_app/integration_test/assistant_flow_test.dart` with page objects in `common/patrol_helpers.dart`.
-- Acceptance:
-  - no user-visible "assistant" label remains where the Money guide is meant;
-  - chips number in order and open the sheet;
-  - secondary and announced sources show badges;
-  - the Patrol flow asks a question, sees a chip and opens the sources sheet.
-- User changeset: yes.
-- Depends on: G9, G10.
-- Test: `cd archived_flutter/openbudget_app && flutter test test/features/assistant/` and `PATROL_TEST_GLOB=integration_test/assistant_flow_test.dart ./tools/run_patrol_integration_tests.sh`.
-
-**G12. Eval harness.**
-
-- Goal: the golden-file schema, the offline CI test, and the `live_eval` test with fixtures, three runs per question, deterministic grading, and a cost and pass-rate report.
-- Files: `openbudget_server/test/money_guide/{golden_schema_test,eval_test}.dart`, `openbudget_server/test/money_guide/fixtures/`, `dart_test.yaml` tag config so `live_eval` is skipped by default.
-- Acceptance:
-  - the offline test runs in CI;
-  - the live run on the G2 sample set produces the report;
-  - the Zen key comes only from Monosecret, and neither the key nor any message content is logged.
-- Depends on: G6 to G9.
-- Test: `cd openbudget_server && dart test test/money_guide/golden_schema_test.dart`.
-
-**G13 [R]. Golden sets and tuning.**
-
-- Goal: golden sets for GB, US, DE, NG and the universal layer, with the mix in [section 8.1](#81-golden-sets). Expected answers come from the skills and the fixture reports. Then tune the cards and prompt until every set meets [section 8.3](#83-thresholds-and-when-it-runs).
-- Files: `openbudget_server/test/money_guide/golden/`, cards and prompt as tuning requires.
-- Acceptance: the thresholds are met, and the eval report is in the PR body.
-- Depends on: G3, G4, G5, G11, G12.
-
-Order: G1, G2 → G3, G4, G5 (parallel) and G6 → G7, G8 → G9 → G10 → G11 → G12 → G13. That is 13 tasks, 4 of them research.
 
 ## 11. Risks and open questions
 
