@@ -4,6 +4,7 @@
 
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::sync::Mutex;
 use std::sync::RwLock;
 use std::time::Duration;
 use std::time::Instant;
@@ -30,10 +31,12 @@ use openbudget_db::EntityMember;
 use openbudget_db::Id;
 use sha2::Digest;
 use sha2::Sha256;
+use tokio::time::Instant as TokioInstant;
 use uuid::Uuid;
 
 use crate::InvoiceMail;
 use crate::api::codec::ApiError;
+use crate::mail::Sender;
 
 type HmacSha256 = Hmac<Sha256>;
 
@@ -42,6 +45,32 @@ type HmacSha256 = Hmac<Sha256>;
 /// PAT revocation) invalidate matching entries immediately.
 const AUTH_CACHE_TTL: Duration = Duration::from_secs(10);
 const AUTH_CACHE_MAX: usize = 4096;
+
+const AUTH_SEND_WINDOW: Duration = Duration::from_secs(60);
+const AUTH_SEND_LIMIT: usize = 60;
+
+/// Bounded per-state throttle for registration and password-reset code sends.
+/// Reservations are atomic and the lock is never held across an await.
+#[derive(Clone, Default)]
+pub(crate) struct AuthSendThrottle {
+	recipients: Arc<Mutex<HashMap<String, TokioInstant>>>,
+}
+
+impl AuthSendThrottle {
+	pub(crate) fn try_acquire(&self, recipient: &str) -> bool {
+		self.try_acquire_at(recipient, TokioInstant::now())
+	}
+
+	fn try_acquire_at(&self, recipient: &str, now: TokioInstant) -> bool {
+		let mut recipients = self.recipients.lock().expect("auth throttle lock");
+		recipients.retain(|_, expires_at| *expires_at > now);
+		if recipients.contains_key(recipient) || recipients.len() >= AUTH_SEND_LIMIT {
+			return false;
+		}
+		recipients.insert(recipient.to_owned(), now + AUTH_SEND_WINDOW);
+		true
+	}
+}
 
 /// Cached verified Personal Access Token metadata for in-process MCP auth.
 #[derive(Clone, Debug)]
@@ -80,12 +109,17 @@ pub struct BackendState {
 	pub idp: Idp,
 	pub mailbox: Mailbox,
 	pub mail: Option<InvoiceMail>,
+	/// Configured real or injected sender for registration and password-reset
+	/// codes. Never set for `LogSender`.
+	pub(crate) auth_mailer: Option<Arc<dyn Sender>>,
 	pub public_origin: String,
 	pub signing_key: Arc<[u8; 32]>,
 	/// Fast in-memory FX rate cache keyed by `(currency_code, YYYY-MM-DD)`.
 	pub fx_cache: Arc<RwLock<HashMap<(String, String), String>>>,
 	/// Pending registration / password-reset codes keyed by request UUID.
 	pub pending_codes: Arc<RwLock<HashMap<Uuid, PendingCode>>>,
+	/// Shared bounded throttle for registration and password-reset sends.
+	pub(crate) auth_send_throttle: AuthSendThrottle,
 	/// Bounded short-TTL cache of verified session tokens (`sha256(token) -> (user_id, at)`).
 	session_cache: Arc<RwLock<HashMap<[u8; 32], (Id<AuthAccount>, Instant)>>>,
 	/// Bounded short-TTL cache of verified entity memberships (`(user_id, entity_id) -> (Entity, role, at)`).
@@ -94,13 +128,30 @@ pub struct BackendState {
 	pat_cache: Arc<RwLock<HashMap<[u8; 32], (CachedPat, Instant)>>>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct PendingCode {
 	pub kind: &'static str,
 	pub email: String,
 	pub code: String,
 	pub verified_token: Option<String>,
+	pub attempts: u8,
 	pub expires_at: chrono::DateTime<chrono::Utc>,
+}
+
+impl std::fmt::Debug for PendingCode {
+	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+		f.debug_struct("PendingCode")
+			.field("kind", &self.kind)
+			.field("email", &"[redacted]")
+			.field("code", &"[redacted]")
+			.field(
+				"verified_token",
+				&self.verified_token.as_ref().map(|_| "[redacted]"),
+			)
+			.field("attempts", &self.attempts)
+			.field("expires_at", &self.expires_at)
+			.finish()
+	}
 }
 
 impl BackendState {
@@ -133,6 +184,8 @@ impl BackendState {
 			.build()
 			.map_err(|e| format!("failed to initialize leptoskit_auth: {e}"))?;
 
+		let auth_mailer = mail.as_ref().and_then(InvoiceMail::auth_sender);
+
 		let idp = Idp::builder(&db, &auth)
 			.issuer(&origin)
 			.sign_in_page("/login")
@@ -149,10 +202,12 @@ impl BackendState {
 			idp,
 			mailbox,
 			mail,
+			auth_mailer,
 			public_origin: origin,
 			signing_key: Arc::new(key_arr),
 			fx_cache: Arc::new(RwLock::new(HashMap::new())),
 			pending_codes: Arc::new(RwLock::new(HashMap::new())),
+			auth_send_throttle: AuthSendThrottle::default(),
 			session_cache: Arc::new(RwLock::new(HashMap::new())),
 			entity_cache: Arc::new(RwLock::new(HashMap::new())),
 			pat_cache: Arc::new(RwLock::new(HashMap::new())),
@@ -357,4 +412,38 @@ pub fn parse_id<T>(raw: &str, field: &str) -> Result<Id<T>, ApiError> {
 	let uuid = Uuid::parse_str(raw.trim())
 		.map_err(|_| ApiError::validation(format!("invalid {field} UUID")))?;
 	Ok(Id::from_uuid(uuid))
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[tokio::test]
+	async fn auth_send_throttle_bounds_recipient_and_global_windows() {
+		let throttle = AuthSendThrottle::default();
+		let base = TokioInstant::now();
+		for i in 0..AUTH_SEND_LIMIT {
+			assert!(throttle.try_acquire_at(&format!("user{i}@example.com"), base));
+		}
+		assert!(!throttle.try_acquire_at("one-more@example.com", base));
+		{
+			let recipients = throttle.recipients.lock().expect("auth throttle lock");
+			assert_eq!(recipients.len(), AUTH_SEND_LIMIT);
+		}
+
+		let after_window = base + AUTH_SEND_WINDOW;
+		assert!(throttle.try_acquire_at("user0@example.com", after_window));
+		{
+			let recipients = throttle.recipients.lock().expect("auth throttle lock");
+			assert_eq!(recipients.len(), 1);
+		}
+		assert!(!throttle.try_acquire_at(
+			"user0@example.com",
+			after_window + AUTH_SEND_WINDOW - Duration::from_nanos(1)
+		));
+		assert!(throttle.try_acquire_at(
+			"user0@example.com",
+			after_window + AUTH_SEND_WINDOW
+		));
+	}
 }
