@@ -139,7 +139,7 @@ enabled = true
 branch_prefix = "chore/release"
 base = "main"
 title = "chore(release): prepare release"
-commit_subject = "🔖 chore(release): prepare release"
+commit_subject = "chore(release): prepare release"
 labels = ["release", "automated"]
 auto_merge = false
 # Keep the full history in the generated files, beyond GitHub’s PR body limit.
@@ -205,8 +205,9 @@ steps = [
 ]
 
 # Run by the release workflow on every push to main: prepares the release,
-# commits it on `chore/release/*`, and opens or refreshes the release PR.
-[cli.release-pr]
+# commits it, and opens or refreshes the release PR. The hosted backend can
+# only refresh <branch_prefix>/release, which requires the command name release.
+[cli.release]
 help_text = "Prepare, commit, and open or refresh the automated release pull request"
 steps = [
   { name = "prepare release", type = "PrepareRelease", allow_empty_changesets = true, inputs = { format = "json" } },

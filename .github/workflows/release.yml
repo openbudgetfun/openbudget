@@ -1,13 +1,12 @@
 name: release
 
 # Every push to main opens or refreshes the release pull request from the
-# pending changesets (`monochange run release-pr`). Merging that pull request
+# pending changesets (`monochange run release`). Merging that pull request
 # lands a release commit; the next run sees its release record, tags it, and
 # publishes the GitHub release (`monochange run publish-release`).
 #
 # Release notes come in two streams: developer notes in CHANGELOG.md and the
-# GitHub release body, and user notes in WHATS_NEW.md plus the JSON the app
-# bundles under archived_flutter/openbudget_app/assets/release_notes/.
+# GitHub release body, and user notes in WHATS_NEW.md and docs/release-notes/.
 on:
   push:
     branches: [main]
@@ -22,14 +21,14 @@ concurrency:
 
 jobs:
   release:
-    if: github.repository == 'openbudgetfun/openbudget'
+    if: github.repository == 'openbudgetfun/openbudget' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
       contents: write
-      pull-requests: write
-      # Dispatches CI for the release pull request; see the last step.
-      actions: write
+      pull-requests: read
+      # The hosted release service verifies the repository and ref with Actions OIDC.
+      id-token: write
     steps:
       - uses: actions/checkout@v5
         with:
@@ -41,19 +40,30 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           install-dependencies: "false"
 
-      - name: configure release identity
+      - name: configure release git authentication
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           gh auth setup-git
           git fetch --force --tags origin
-          # A release branch left by an earlier run must be known locally, or
-          # the force-with-lease push that refreshes it is rejected as stale.
-          git fetch --force origin '+refs/heads/chore/release/*:refs/remotes/origin/chore/release/*' || true
         shell: bash
+
+      # Use the same executable even inside devenv, which has an older CLI
+      # that cannot read the release records written by this version.
+      - name: install Monochange for release planning and record handling
+        shell: bash
+        run: |
+          set -euo pipefail
+          monochange_dir="$(mktemp -d "$RUNNER_TEMP/monochange.XXXXXXXX")"
+          archive="$monochange_dir/monochange.tar.gz"
+          curl --fail --silent --show-error --location --retry 3 \
+            https://github.com/monochange/monochange/releases/download/v0.26.0/monochange-x86_64-unknown-linux-musl-v0.26.0.tar.gz \
+            --output "$archive"
+          printf '%s  %s\n' c58ffc059d3a3b2fd2dae306b25263098df0be134f12f3d18511dde04823a56c "$archive" | sha256sum --check
+          tar -xzf "$archive" -C "$monochange_dir" monochange
+          "$monochange_dir/monochange" --version
+          echo "MONOCHANGE_BIN=$monochange_dir/monochange" >>"$GITHUB_ENV"
 
       - name: detect a merged release commit
         id: release_record
@@ -61,17 +71,22 @@ jobs:
           set -euo pipefail
           error_file="$(mktemp)"
           if is_release_commit="$(
-            monochange step release-record \
+            "$MONOCHANGE_BIN" step release-record \
               --from HEAD \
               --format json \
               --jq '.resolved_commit == .record_commit' \
               2>"$error_file"
-          )"; then
-            echo "is_release_commit=$is_release_commit" >>"$GITHUB_OUTPUT"
+          )" && [[ "$is_release_commit" == true ]]; then
+            echo "is_release_commit=true" >>"$GITHUB_OUTPUT"
             exit 0
           fi
 
-          if git log -1 --pretty=%B | grep -q '<!-- monochange:release-record:start -->'; then
+          # A squash may keep only the tracked record. A successful lookup of
+          # an ancestor must not hide a broken record introduced by HEAD.
+          changed_records="$(git diff-tree --root --diff-merges=first-parent \
+            --no-commit-id -r --no-renames --diff-filter=AMT --name-only HEAD -- \
+            ':(top,glob).monochange/releases/*/release.json')"
+          if [[ -n "$changed_records" || "$(git log -1 --pretty=%B)" == *'<!-- monochange:release-record:start -->'* ]]; then
             echo "::error::The release record in HEAD could not be read."
             sed -n '1,120p' "$error_file" >&2
             exit 1
@@ -85,7 +100,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: monochange run publish-release
+        run: '"$MONOCHANGE_BIN" run publish-release'
         shell: devenv shell -- bash -e {0}
 
       - name: open or refresh the release PR
@@ -93,6 +108,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          MONOCHANGE_RELEASE_BACKEND: hosted
         run: |
           set -euo pipefail
           if ! find .changeset -type f -name '*.md' -print -quit | grep -q .; then
@@ -100,7 +116,7 @@ jobs:
             exit 0
           fi
           # Changesets that only bump `none` have nothing to release.
-          if ! output="$(monochange run release-pr 2>&1)"; then
+          if ! output="$("$MONOCHANGE_BIN" run release 2>&1)"; then
             if grep -q 'no releaseable packages were found' <<<"$output"; then
               echo "No releaseable packages in the pending changesets."
               exit 0
@@ -110,17 +126,5 @@ jobs:
           fi
           printf '%s\n' "$output"
 
-          # A push made with GITHUB_TOKEN starts no workflows, so the release
-          # pull request would never report the checks the `main` ruleset
-          # requires. Dispatching CI on its branch attaches them to its head.
-          release_branch="$(
-            gh pr list --state open --base main --json headRefName \
-              --jq '[.[] | select(.headRefName | startswith("chore/release/"))][0].headRefName // empty'
-          )"
-          if [ -z "$release_branch" ]; then
-            echo "::error::monochange reported a release PR, but none is open on chore/release/*."
-            exit 1
-          fi
-          gh workflow run ci.yml --ref "$release_branch"
-          echo "Dispatched CI for $release_branch."
+          # The GitHub App's PR events trigger CI without a manual dispatch.
         shell: devenv shell -- bash -e {0}
