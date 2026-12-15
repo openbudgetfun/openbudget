@@ -88,8 +88,15 @@ for bad in "  pull_request:" "  push:" "  schedule:" "DATABASE_URL"; do
 	file_lacks "$WORKFLOW" "$bad" "workflow guard"
 done
 file_has "$WORKFLOW" "default: deploy" "default operation"
+file_has "$WORKFLOW" "          - deploy" "deploy operation preserved"
+file_has "$WORKFLOW" "          - sync-deployment-secret" "deployment sync operation preserved"
+file_has "$WORKFLOW" "          - sync-mail-secrets" "mail sync operation"
+file_has "$WORKFLOW" "          - rotate-signing-key" "rotation operation preserved"
 file_has "$WORKFLOW" "https://cloud.leptoskit.dev" "pinned cloud URL"
 file_has "$WORKFLOW" "cancel-in-progress: false" "serialized production runs"
+file_has "$WORKFLOW" "inputs.operation == 'sync-mail-secrets'" "mail sync dispatch guard"
+file_has "$WORKFLOW" "inputs.operation == 'sync-deployment-secret'" "deployment sync dispatch guard"
+file_has "$WORKFLOW" "inputs.operation == 'rotate-signing-key'" "rotation dispatch guard"
 file_has "$WORKFLOW" "bash .github/scripts/install-production-tools.sh" "shared installer"
 [ "$(grep -Fc "bash .github/scripts/install-production-tools.sh" "$WORKFLOW")" -eq 3 ] || fail "all jobs must use shared installer"
 for job in preflight deploy sync-secrets; do
@@ -104,15 +111,18 @@ preflight_job="$(job_block preflight)"
 sync_job="$(job_block sync-secrets)"
 deploy_timeout="$(printf '%s\n' "$deploy_job" | awk '/timeout-minutes:/ { print $2; exit }')"
 [ "$deploy_timeout" -gt 60 ] || fail "deploy timeout must exceed 60 minutes"
-for bad in "monosecret" "OPENBUDGET_SIGNING_KEY"; do
+for bad in "monosecret" "OPENBUDGET_SIGNING_KEY" "OPENBUDGET_SMTP_URL" "OPENBUDGET_MAIL_FROM" "sync-mail-secrets"; do
 	forbid "$deploy_job" "$bad" "deploy scope"
 done
 forbid "$preflight_job" "monosecret" "preflight installs only lk"
 need "$sync_job" "--with-monosecret" "sync installs monosecret"
 need "$deploy_job" "name: production" "deploy environment"
+need "$deploy_job" "inputs.operation == 'deploy'" "deploy operation guard preserved"
 need "$deploy_job" "lk cloud deployments --project openbudget --environment production --url https://cloud.leptoskit.dev --json --limit 100" "deploy deployment-state check"
 need "$deploy_job" "jq" "deploy deployment-state parser"
 need "$sync_job" "name: production-secrets" "secret environment"
+need "$sync_job" "inputs.operation == 'sync-mail-secrets'" "mail sync reuses sync-secrets job"
+forbid "$sync_job" "lk cloud deploy --project" "sync job never deploys"
 for needle in "lk migrate --check" "absolute Dockerfile paths are rejected" "[targets.web.db]" "tests.rs"; do
 	need "$preflight_job" "$needle" "preflight check"
 done
@@ -131,16 +141,29 @@ for pinned in \
 	file_has "$INSTALLER" "$pinned" "installer pin"
 done
 [ "$(grep -Fc 'sha256sum --check --status' "$INSTALLER")" -eq 2 ] || fail "both archives need SHA checks"
-runtime_section="$(awk '/^\[profiles\.runtime\.defaults\]$/ { f = 1 } f { print }' "$MONOSECRET")"
+runtime_section="$(awk '/^\[profiles\.runtime\.defaults\]$/ { f = 1 } /^\[profiles\.runtime_mail\.defaults\]$/ { f = 0 } f { print }' "$MONOSECRET")"
+mail_section="$(awk '/^\[profiles\.runtime_mail\.defaults\]$/ { f = 1 } f { print }' "$MONOSECRET")"
 deployment_section="$(awk '/^\[profiles\.deployment\.defaults\]$/ { f = 1 } /^\[profiles\.runtime\.defaults\]$/ { f = 0 } f { print }' "$MONOSECRET")"
 need "$runtime_section" "inherit = false" "runtime isolation"
 need "$runtime_section" 'ref = { item = "runtime", field = "OPENBUDGET_SIGNING_KEY" }' "runtime key ref"
-for bad in "OPENCODE_ZEN_API_KEY" "DATABASE_URL"; do
+for bad in "OPENCODE_ZEN_API_KEY" "DATABASE_URL" "OPENBUDGET_SMTP_URL" "OPENBUDGET_MAIL_FROM"; do
 	forbid "$runtime_section" "$bad" "runtime isolation"
 done
+need "$mail_section" "inherit = false" "mail profile isolation"
+need "$mail_section" "required = true" "mail profile required fields"
+need "$mail_section" 'providers = ["openbudget_1password"]' "mail profile provider"
+need "$mail_section" 'ref = { item = "runtime", field = "OPENBUDGET_SMTP_URL" }' "mail profile SMTP ref"
+need "$mail_section" 'ref = { item = "runtime", field = "OPENBUDGET_MAIL_FROM" }' "mail profile sender ref"
+need "$mail_section" 'providers = ["env"]' "mail profile env-only token"
+need "$mail_section" "ephemeral = true" "mail profile ephemeral token"
+for bad in "OPENCODE_ZEN_API_KEY" "OPENBUDGET_SIGNING_KEY" "DATABASE_URL" \
+	"OPENBUDGET_MAIL_SECRET" "OPENBUDGET_MAIL_WEBHOOK_URL" "OPENBUDGET_MAIL_WEBHOOK_SECRET"; do
+	forbid "$mail_section" "$bad" "mail profile isolation"
+done
+[ "$(printf '%s\n' "$mail_section" | grep -Fc "ref = {")" -eq 2 ] || fail "mail profile must resolve exactly two 1Password refs"
 need "$deployment_section" "inherit = false" "deployment isolation"
 need "$deployment_section" 'ref = { item = "deployment", field = "OPENCODE_API_KEY" }' "deployment reader ref"
-for bad in "OPENBUDGET_SIGNING_KEY" "DATABASE_URL"; do
+for bad in "OPENBUDGET_SIGNING_KEY" "DATABASE_URL" "OPENBUDGET_SMTP_URL" "OPENBUDGET_MAIL_FROM"; do
 	forbid "$deployment_section" "$bad" "deployment isolation"
 done
 for bad in "until they exist" "separate work" "still needs runtime tests"; do
@@ -148,7 +171,12 @@ for bad in "until they exist" "separate work" "still needs runtime tests"; do
 done
 for needle in "lk migrate --check" "120-minute" "install-production-tools.sh" \
 	"lk cloud deployments" "queued" "building" "migrating" "rolling_out" \
-	"live" "superseded" "failed" "cancelled" "jq"; do
+	"live" "superseded" "failed" "cancelled" "jq" "sync-mail-secrets" \
+	"op://openbudget/runtime/OPENBUDGET_SMTP_URL" "op://openbudget/runtime/OPENBUDGET_MAIL_FROM" \
+	"runtime_mail" "HTTP mail endpoint" "before the first" \
+	"smtps://user:pass@dns-host[:port]" "smtp://user:pass@dns-host[:port]?tls=required" \
+	"malformed percent escapes" "tls=opportunistic" "tls=none" 'repeated `--include`' \
+	"partial result" 'Raw `monosecret` and `lk` child'; do
 	file_has "$DOCS" "$needle" "docs preflight/security"
 done
 if command -v actionlint >/dev/null 2>&1; then
@@ -243,12 +271,22 @@ set -euo pipefail
 {
   printf 'BEGIN lk\n'
   for arg in "$@"; do printf 'ARG %s\n' "$arg"; done
-  for name in LEPTOSKIT_CLOUD_TOKEN OPENCODE_ZEN_API_KEY OPENBUDGET_SIGNING_KEY OP_SERVICE_ACCOUNT_TOKEN DATABASE_URL; do
+  for name in LEPTOSKIT_CLOUD_TOKEN OPENCODE_ZEN_API_KEY OPENBUDGET_SIGNING_KEY OPENBUDGET_SMTP_URL OPENBUDGET_MAIL_FROM OPENBUDGET_MAIL_SECRET OPENBUDGET_MAIL_WEBHOOK_URL OPENBUDGET_MAIL_WEBHOOK_SECRET OP_SERVICE_ACCOUNT_TOKEN DATABASE_URL; do
     printf 'ENV %s=%s\n' "$name" "${!name-}"
   done
   printf 'END lk\n'
 } >> "${MOCK_RECORD:?}"
 if [ "${MOCK_MIGRATE_FAIL:-0}" = 1 ] && [ "${1:-} ${2:-}" = "migrate --check" ]; then exit 7; fi
+if [ "${MOCK_SECRET_SET_FAIL:-0}" = 1 ] && [ "${1:-} ${2:-} ${3:-}" = "cloud secret set" ]; then
+  printf 'RAW_LK_CHILD_ERROR_SENTINEL %s %s %s\n' "${LEPTOSKIT_CLOUD_TOKEN-}" "${OPENBUDGET_SMTP_URL-}" "${OPENBUDGET_MAIL_FROM-}" >&2
+  printf 'RAW_LK_CHILD_STDOUT_SENTINEL\n'
+  exit 8
+fi
+if [ -n "${MOCK_SECRET_SET_FAIL_NAME:-}" ] && [ "${1:-} ${2:-} ${3:-} ${4:-}" = "cloud secret set ${MOCK_SECRET_SET_FAIL_NAME}" ]; then
+  printf 'RAW_LK_CHILD_ERROR_SENTINEL %s %s %s\n' "${LEPTOSKIT_CLOUD_TOKEN-}" "${OPENBUDGET_SMTP_URL-}" "${OPENBUDGET_MAIL_FROM-}" >&2
+  printf 'RAW_LK_CHILD_STDOUT_SENTINEL\n'
+  exit 8
+fi
 if [ "${1:-} ${2:-}" = "cloud deployments" ]; then
   if [ "${MOCK_DEPLOYMENTS_OUTPUT+set}" = set ]; then
     printf '%s\n' "$MOCK_DEPLOYMENTS_OUTPUT"
@@ -273,41 +311,81 @@ set -euo pipefail
 args=("$@")
 separator=-1
 profile=""
-include=""
 reason=""
+includes=()
 for ((i = 0; i < ${#args[@]}; i++)); do
   case "${args[$i]}" in
     --) separator=$i; break ;;
     --profile) profile="${args[$((i + 1))]:-}"; i=$((i + 1)) ;;
-    --include) include="${args[$((i + 1))]:-}"; i=$((i + 1)) ;;
+    --include)
+      raw="${args[$((i + 1))]:-}"
+      IFS=, read -r -a parts <<< "$raw"
+      includes+=("${parts[@]}")
+      i=$((i + 1))
+      ;;
     --reason) reason="${args[$((i + 1))]:-}"; i=$((i + 1)) ;;
   esac
 done
-[ "$separator" -gt 0 ] && [ -n "$reason" ] && [ -n "$profile" ] && [ -n "$include" ] || exit 4
+[ "$separator" -gt 0 ] && [ -n "$reason" ] && [ -n "$profile" ] && [ "${#includes[@]}" -gt 0 ] || exit 4
 command=("${args[@]:$((separator + 1))}")
 [ "${#command[@]}" -gt 0 ] || exit 4
-case "$profile:$include" in
-  deployment:OPENCODE_ZEN_API_KEY) value="${MOCK_DEPLOYMENT_KEY-synthetic-deployment-reader-key}" ;;
-  runtime:OPENBUDGET_SIGNING_KEY)
+if [ "${MOCK_MONOSECRET_FAIL:-0}" = 1 ]; then
+  printf 'RAW_MONOSECRET_ERROR_SENTINEL %s %s %s\n' "${OP_SERVICE_ACCOUNT_TOKEN-}" "${MOCK_SMTP_URL-}" "${MOCK_MAIL_FROM-}" >&2
+  printf 'RAW_MONOSECRET_STDOUT_SENTINEL\n'
+  exit 9
+fi
+case "$profile" in
+  deployment)
+    [ "${#includes[@]}" -eq 1 ] && [ "${includes[0]}" = "OPENCODE_ZEN_API_KEY" ] || exit 5
+    value="${MOCK_DEPLOYMENT_KEY-synthetic-deployment-reader-key}"
+    (
+      unset OP_SERVICE_ACCOUNT_TOKEN OPENCODE_ZEN_API_KEY OPENBUDGET_SIGNING_KEY OPENBUDGET_SMTP_URL OPENBUDGET_MAIL_FROM OPENBUDGET_MAIL_SECRET OPENBUDGET_MAIL_WEBHOOK_URL OPENBUDGET_MAIL_WEBHOOK_SECRET
+      export "${includes[0]}=$value"
+      exec "${command[@]}"
+    )
+    ;;
+  runtime)
+    [ "${#includes[@]}" -eq 1 ] && [ "${includes[0]}" = "OPENBUDGET_SIGNING_KEY" ] || exit 5
     if [ "${MOCK_SIGNING_KEY+set}" = set ]; then value="$MOCK_SIGNING_KEY"; else value="synthetic-runtime-signing-key-0123456789abcdef"; fi
+    (
+      unset OP_SERVICE_ACCOUNT_TOKEN OPENCODE_ZEN_API_KEY OPENBUDGET_SIGNING_KEY OPENBUDGET_SMTP_URL OPENBUDGET_MAIL_FROM OPENBUDGET_MAIL_SECRET OPENBUDGET_MAIL_WEBHOOK_URL OPENBUDGET_MAIL_WEBHOOK_SECRET
+      export OPENBUDGET_SIGNING_KEY="$value"
+      exec "${command[@]}"
+    )
+    ;;
+  runtime_mail)
+    [ "${#includes[@]}" -eq 2 ] || exit 5
+    [ "${includes[0]}" = "OPENBUDGET_SMTP_URL" ] || exit 5
+    [ "${includes[1]}" = "OPENBUDGET_MAIL_FROM" ] || exit 5
+    smtp_value="${MOCK_SMTP_URL-smtps://mailer:synthetic-smtp-password@smtp.example.com}"
+    from_value="${MOCK_MAIL_FROM-OpenBudget Invoices <invoices@openbudget.app>}"
+    (
+      unset OP_SERVICE_ACCOUNT_TOKEN OPENCODE_ZEN_API_KEY OPENBUDGET_SIGNING_KEY OPENBUDGET_SMTP_URL OPENBUDGET_MAIL_FROM OPENBUDGET_MAIL_SECRET OPENBUDGET_MAIL_WEBHOOK_URL OPENBUDGET_MAIL_WEBHOOK_SECRET DATABASE_URL
+      export OPENBUDGET_SMTP_URL="$smtp_value"
+      export OPENBUDGET_MAIL_FROM="$from_value"
+      exec "${command[@]}"
+    )
     ;;
   *) exit 5 ;;
 esac
-(
-  unset OP_SERVICE_ACCOUNT_TOKEN OPENCODE_ZEN_API_KEY OPENBUDGET_SIGNING_KEY
-  export "$include=$value"
-  exec "${command[@]}"
-)
 EOF
 chmod +x "$mock_bin/lk" "$mock_bin/monosecret"
 
 preflight_script="$(step_run "verify production prerequisites")"
 deploy_script="$(step_run "deploy web production")"
 sync_script="$(step_run "sync deployment reader key from deployment profile")"
+mail_sync_script="$(step_run "explicitly sync SMTP mail settings from isolated runtime mail profile")"
 rotate_script="$(step_run "explicitly rotate signing key from isolated runtime profile")"
-for script_name in preflight_script deploy_script sync_script rotate_script; do
+for script_name in preflight_script deploy_script sync_script mail_sync_script rotate_script; do
 	[ -n "${!script_name}" ] || fail "could not extract $script_name from workflow"
 done
+for bad in "OPENCODE_ZEN_API_KEY" "OPENBUDGET_SIGNING_KEY" "DATABASE_URL" \
+	"OPENBUDGET_MAIL_SECRET" "OPENBUDGET_MAIL_WEBHOOK_URL" "OPENBUDGET_MAIL_WEBHOOK_SECRET" \
+	"lk cloud deploy"; do
+	forbid "$mail_sync_script" "$bad" "mail sync step scope"
+done
+[ "$(printf '%s\n' "$mail_sync_script" | grep -Fc "lk cloud secret set")" -eq 2 ] || fail "mail sync must write exactly two secrets"
+[ "$(printf '%s\n' "$mail_sync_script" | grep -Fc -- "--from-env")" -eq 2 ] || fail "mail sync must use --from-env for both writes"
 
 # Preflight against actual repository files and fail-closed fixtures.
 if ! (cd "$ROOT" && PATH="$mock_bin:$PATH" MOCK_RECORD="$TMP/actual.record" bash -c "$preflight_script") >"$TMP/actual.out" 2>&1; then
@@ -518,6 +596,266 @@ for missing in OP_SERVICE_ACCOUNT_TOKEN LEPTOSKIT_CLOUD_TOKEN; do
 	fi
 	need "$(cat "$TMP/sync-missing.out")" "$missing" "sync missing $missing"
 	[ "$(blocks monosecret "$TMP/sync-missing.record")" -eq 0 ] || fail "sync invoked monosecret without $missing"
+done
+
+# Mail SMTP sync: isolated profile, one resolve batch, strict URL/sender subset, validation before writes, failures.
+expect_runtime_mail_monosecret() {
+	local record="$1" label="$2"
+	mapfile -t mono_args < <(record_args monosecret 1 "$record")
+	local expected_prefix=(--reason "Explicitly selected OpenBudget Cloud production SMTP mail secret sync from op://openbudget/runtime/OPENBUDGET_SMTP_URL and op://openbudget/runtime/OPENBUDGET_MAIL_FROM" run --profile runtime_mail --include OPENBUDGET_SMTP_URL --include OPENBUDGET_MAIL_FROM -- bash -euo pipefail -c)
+	[ "${#mono_args[@]}" -ge "${#expected_prefix[@]}" ] || fail "mail sync monosecret argv too short: $label"
+	for i in "${!expected_prefix[@]}"; do
+		[ "${mono_args[$i]}" = "${expected_prefix[$i]}" ] || fail "mail sync monosecret argv[$i] mismatch: $label"
+	done
+}
+mail_smtp_expectation="cloud|secret|set|OPENBUDGET_SMTP_URL|--from-env|OPENBUDGET_SMTP_URL|--url|https://cloud.leptoskit.dev|--project|openbudget|--environment|production"
+mail_from_expectation="cloud|secret|set|OPENBUDGET_MAIL_FROM|--from-env|OPENBUDGET_MAIL_FROM|--url|https://cloud.leptoskit.dev|--project|openbudget|--environment|production"
+run_mail_sync_success() {
+	local label="$1" smtp_value="$2" from_value="$3" expected_smtp="$4" expected_from="$5"
+	local record="$TMP/mail-sync-success.record"
+	: >"$record"
+	if ! (
+		cd "$TMP"
+		PATH="$mock_bin:$PATH" MOCK_RECORD="$record" \
+			OP_SERVICE_ACCOUNT_TOKEN="synthetic-op-token" \
+			LEPTOSKIT_CLOUD_TOKEN="synthetic-manage-token" \
+			MOCK_SMTP_URL="$smtp_value" \
+			MOCK_MAIL_FROM="$from_value" \
+			MOCK_SIGNING_KEY="synthetic-unused-signing-key" \
+			MOCK_DEPLOYMENT_KEY="synthetic-unused-deployment-key" \
+			bash -c "$mail_sync_script"
+	) >"$TMP/mail-sync-success.out" 2>&1; then
+		cat "$TMP/mail-sync-success.out" >&2
+		fail "mail sync success case failed: $label"
+	fi
+	local output
+	output="$(cat "$TMP/mail-sync-success.out")"
+	for raw in "synthetic-op-token" "synthetic-manage-token" "$smtp_value" "$from_value" "$expected_smtp" "$expected_from"; do
+		[ -z "$raw" ] || forbid "$output" "$raw" "mail sync output: $label"
+	done
+	[ "$(blocks monosecret "$record")" -eq 1 ] || fail "mail sync must resolve one monosecret batch: $label"
+	expect_runtime_mail_monosecret "$record" "$label"
+	[ "$(blocks lk "$record")" -eq 2 ] || fail "mail sync must write two secrets without deploying: $label"
+	mapfile -t smtp_args < <(record_args lk 1 "$record")
+	expect_args "mail sync SMTP write: $label" "$mail_smtp_expectation" "${smtp_args[@]}"
+	mapfile -t from_args < <(record_args lk 2 "$record")
+	expect_args "mail sync sender write: $label" "$mail_from_expectation" "${from_args[@]}"
+	[ "$(record_env lk 1 LEPTOSKIT_CLOUD_TOKEN "$record")" = "synthetic-manage-token" ] || fail "mail sync manage token: $label"
+	[ "$(record_env lk 2 LEPTOSKIT_CLOUD_TOKEN "$record")" = "synthetic-manage-token" ] || fail "mail sync manage token second write: $label"
+	[ "$(record_env lk 1 OPENBUDGET_SMTP_URL "$record")" = "$expected_smtp" ] || fail "mail sync SMTP env: $label"
+	[ -z "$(record_env lk 1 OPENBUDGET_MAIL_FROM "$record")" ] || fail "mail sync first write exposed sender: $label"
+	[ -z "$(record_env lk 2 OPENBUDGET_SMTP_URL "$record")" ] || fail "mail sync second write exposed SMTP URL: $label"
+	[ "$(record_env lk 2 OPENBUDGET_MAIL_FROM "$record")" = "$expected_from" ] || fail "mail sync sender env: $label"
+	for block in 1 2; do
+		for key in OP_SERVICE_ACCOUNT_TOKEN OPENCODE_ZEN_API_KEY OPENBUDGET_SIGNING_KEY DATABASE_URL \
+			OPENBUDGET_MAIL_SECRET OPENBUDGET_MAIL_WEBHOOK_URL OPENBUDGET_MAIL_WEBHOOK_SECRET; do
+			[ -z "$(record_env lk "$block" "$key" "$record")" ] || fail "mail sync leaked $key to lk block $block: $label"
+		done
+	done
+	mapfile -t mono_args < <(record_args monosecret 1 "$record")
+	if printf '%s\n' "${mono_args[@]}" "${smtp_args[@]}" "${from_args[@]}" | grep -Eq 'synthetic-op-token|synthetic-manage-token|synthetic-unused-signing-key|synthetic-unused-deployment-key'; then
+		fail "mail sync passed a secret in argv: $label"
+	fi
+	for secret in "$smtp_value" "$from_value" "$expected_smtp" "$expected_from"; do
+		[ -z "$secret" ] && continue
+		if printf '%s\n' "${mono_args[@]}" "${smtp_args[@]}" "${from_args[@]}" | grep -Fq -- "$secret"; then
+			fail "mail sync passed a mail value in argv: $label"
+		fi
+	done
+}
+mail_smtp_sentinel="smtps://mailer:SYNTHETIC_SMTP_PASSWORD_SENTINEL@smtp.example.com"
+mail_from_sentinel="OpenBudget Invoices <invoices@openbudget.app>"
+run_mail_sync_success "smtps display sender" "$mail_smtp_sentinel" "$mail_from_sentinel" "$mail_smtp_sentinel" "$mail_from_sentinel"
+run_mail_sync_success "STARTTLS localhost bare sender" \
+	"smtp://user:password@localhost:2525?tls=required" \
+	"a@b.example" \
+	"smtp://user:password@localhost:2525?tls=required" \
+	"a@b.example"
+run_mail_sync_success "STARTTLS trailing slash before query" \
+	"smtp://user:password@relay.example.com:587/?tls=required" \
+	"billing+invoices@acme.example" \
+	"smtp://user:password@relay.example.com:587/?tls=required" \
+	"billing+invoices@acme.example"
+run_mail_sync_success "smtps trailing slash port percent escapes simple display" \
+	"smtps://mailer:p%40ss%3Aword@smtp.example.com:465/" \
+	"Acme_Co-1 <billing@acme.example>" \
+	"smtps://mailer:p%40ss%3Aword@smtp.example.com:465/" \
+	"Acme_Co-1 <billing@acme.example>"
+
+for missing in OP_SERVICE_ACCOUNT_TOKEN LEPTOSKIT_CLOUD_TOKEN; do
+	: >"$TMP/mail-missing.record"
+	if (
+		cd "$TMP"
+		PATH="$mock_bin:$PATH" MOCK_RECORD="$TMP/mail-missing.record" \
+			OP_SERVICE_ACCOUNT_TOKEN="synthetic-op-token" \
+			LEPTOSKIT_CLOUD_TOKEN="synthetic-manage-token" \
+			MOCK_SMTP_URL="$mail_smtp_sentinel" \
+			MOCK_MAIL_FROM="$mail_from_sentinel" \
+			env -u "$missing" bash -c "$mail_sync_script"
+	) >"$TMP/mail-missing.out" 2>&1; then
+		fail "mail sync succeeded without $missing"
+	fi
+	need "$(cat "$TMP/mail-missing.out")" "$missing" "mail sync missing $missing"
+	[ "$(blocks monosecret "$TMP/mail-missing.record")" -eq 0 ] || fail "mail sync invoked monosecret without $missing"
+	[ "$(blocks lk "$TMP/mail-missing.record")" -eq 0 ] || fail "mail sync invoked lk without $missing"
+done
+
+expect_mail_sync_rejection() {
+	local label="$1" needle="$2" smtp_value="$3" from_value="$4"
+	local record="$TMP/mail-sync-fail.record"
+	: >"$record"
+	if (
+		cd "$TMP"
+		PATH="$mock_bin:$PATH" MOCK_RECORD="$record" \
+			OP_SERVICE_ACCOUNT_TOKEN="synthetic-op-token" \
+			LEPTOSKIT_CLOUD_TOKEN="synthetic-manage-token" \
+			MOCK_SMTP_URL="$smtp_value" \
+			MOCK_MAIL_FROM="$from_value" \
+			bash -c "$mail_sync_script"
+	) >"$TMP/mail-sync-fail.out" 2>&1; then
+		fail "mail sync unexpectedly accepted $label"
+	fi
+	local output
+	output="$(cat "$TMP/mail-sync-fail.out")"
+	need "$output" "$needle" "mail sync rejection: $label"
+	for raw in "synthetic-op-token" "synthetic-manage-token" "$smtp_value" "$from_value"; do
+		[ -z "$raw" ] || forbid "$output" "$raw" "mail sync rejection output leaks value: $label"
+	done
+	[ "$(blocks monosecret "$record")" -eq 1 ] || fail "mail sync did not resolve batch before validation: $label"
+	[ "$(blocks lk "$record")" -eq 0 ] || fail "mail sync wrote a secret before validation passed: $label"
+	expect_runtime_mail_monosecret "$record" "$label"
+}
+expect_mail_sync_rejection "empty SMTP URL" "OPENBUDGET_SMTP_URL must not be empty" "" "a@b.example"
+expect_mail_sync_rejection "empty sender" "OPENBUDGET_MAIL_FROM must not be empty" "smtps://user:password@smtp.example.com" ""
+expect_mail_sync_rejection "non-URL SMTP value with whitespace" "OPENBUDGET_SMTP_URL must not contain whitespace or control characters" "not a url" "a@b.example"
+expect_mail_sync_rejection "non-URL SMTP value" "OPENBUDGET_SMTP_URL must use smtps://user:pass@dns-host[:port]" "SYNTHETIC_BAD_SMTP_SENTINEL" "a@b.example"
+expect_mail_sync_rejection "unsupported SMTP scheme" "OPENBUDGET_SMTP_URL must use smtps://user:pass@dns-host[:port]" "https://SYNTHETIC_HTTPS_SENTINEL.example.com" "a@b.example"
+expect_mail_sync_rejection "plaintext smtp without tls=required" "OPENBUDGET_SMTP_URL must use smtps://user:pass@dns-host[:port]" "smtp://user:pass@downgrade-plaintext.example.com" "a@b.example"
+expect_mail_sync_rejection "optional TLS opportunistic" "OPENBUDGET_SMTP_URL must use smtps://user:pass@dns-host[:port]" "smtp://user:pass@downgrade-opportunistic.example.com:587?tls=opportunistic" "a@b.example"
+expect_mail_sync_rejection "optional TLS none" "OPENBUDGET_SMTP_URL must use smtps://user:pass@dns-host[:port]" "smtp://user:pass@downgrade-none.example.com:587?tls=none" "a@b.example"
+expect_mail_sync_rejection "STARTTLS extra query" "OPENBUDGET_SMTP_URL must use smtps://user:pass@dns-host[:port]" "smtp://user:pass@relay.example.com:587/?tls=required&x=1" "a@b.example"
+expect_mail_sync_rejection "smtps with query" "OPENBUDGET_SMTP_URL must use smtps://user:pass@dns-host[:port]" "smtps://user:pass@relay.example.com?tls=required" "a@b.example"
+expect_mail_sync_rejection "smtps with path" "OPENBUDGET_SMTP_URL must use smtps://user:pass@dns-host[:port]" "smtps://user:pass@relay.example.com/path" "a@b.example"
+expect_mail_sync_rejection "smtps with fragment" "OPENBUDGET_SMTP_URL must use smtps://user:pass@dns-host[:port]" "smtps://user:pass@relay.example.com#frag" "a@b.example"
+expect_mail_sync_rejection "missing credentials" "OPENBUDGET_SMTP_URL must use smtps://user:pass@dns-host[:port]" "smtps://MISSING_CREDENTIALS_SENTINEL.example.com" "a@b.example"
+expect_mail_sync_rejection "missing password" "OPENBUDGET_SMTP_URL must use smtps://user:pass@dns-host[:port]" "smtps://user@MISSING_PASSWORD_SENTINEL.example.com" "a@b.example"
+expect_mail_sync_rejection "missing username" "OPENBUDGET_SMTP_URL must use smtps://user:pass@dns-host[:port]" "smtps://:pass@MISSING_USER_SENTINEL.example.com" "a@b.example"
+expect_mail_sync_rejection "empty password" "OPENBUDGET_SMTP_URL must use smtps://user:pass@dns-host[:port]" "smtps://user:@MISSING_EMPTY_PASSWORD_SENTINEL.example.com" "a@b.example"
+expect_mail_sync_rejection "malformed percent short escape" "valid percent escapes" "smtps://user:pass%2@smtp.example.com" "a@b.example"
+expect_mail_sync_rejection "malformed percent non-hex escape" "valid percent escapes" "smtps://user:pa%ZZss@smtp.example.com" "a@b.example"
+expect_mail_sync_rejection "disallowed credential character" "valid percent escapes" "smtps://user:pa:ss@smtp.example.com" "a@b.example"
+expect_mail_sync_rejection "invalid DNS host underscore" "valid DNS host" "smtps://user:pass@bad_host.example.com" "a@b.example"
+expect_mail_sync_rejection "invalid DNS host leading hyphen" "valid DNS host" "smtps://user:pass@-bad.example.com" "a@b.example"
+expect_mail_sync_rejection "invalid DNS host IPv6 literal" "valid DNS host" "smtps://user:pass@[::1]" "a@b.example"
+expect_mail_sync_rejection "invalid port zero" "OPENBUDGET_SMTP_URL has an invalid port" "smtps://user:pass@smtp.example.com:0" "a@b.example"
+expect_mail_sync_rejection "invalid port above range" "OPENBUDGET_SMTP_URL has an invalid port" "smtps://user:pass@smtp.example.com:65536" "a@b.example"
+expect_mail_sync_rejection "invalid port nonnumeric" "OPENBUDGET_SMTP_URL has an invalid port" "smtps://user:pass@smtp.example.com:abc" "a@b.example"
+expect_mail_sync_rejection "invalid port empty" "OPENBUDGET_SMTP_URL has an invalid port" "smtps://user:pass@smtp.example.com:" "a@b.example"
+expect_mail_sync_rejection "invalid port multiple colons" "OPENBUDGET_SMTP_URL has an invalid port" "smtps://user:pass@smtp.example.com:25:25" "a@b.example"
+expect_mail_sync_rejection "leading SMTP space not trimmed" "OPENBUDGET_SMTP_URL must not contain whitespace or control characters" " $mail_smtp_sentinel" "a@b.example"
+expect_mail_sync_rejection "trailing SMTP space not trimmed" "OPENBUDGET_SMTP_URL must not contain whitespace or control characters" "$mail_smtp_sentinel " "a@b.example"
+expect_mail_sync_rejection "leading SMTP newline control" "OPENBUDGET_SMTP_URL must not contain whitespace or control characters" $'\n'"$mail_smtp_sentinel" "a@b.example"
+expect_mail_sync_rejection "trailing SMTP newline control" "OPENBUDGET_SMTP_URL must not contain whitespace or control characters" "$mail_smtp_sentinel"$'\n' "a@b.example"
+expect_mail_sync_rejection "leading SMTP control" "OPENBUDGET_SMTP_URL must not contain whitespace or control characters" $'\x1b'"$mail_smtp_sentinel" "a@b.example"
+expect_mail_sync_rejection "trailing SMTP control" "OPENBUDGET_SMTP_URL must not contain whitespace or control characters" "$mail_smtp_sentinel"$'\r' "a@b.example"
+expect_mail_sync_rejection "invalid sender with valid SMTP" "OPENBUDGET_MAIL_FROM must be a plain address or simple ASCII name <address>" "smtps://user:password@smtp.example.com" "SYNTHETIC_BAD_SENDER_SENTINEL"
+expect_mail_sync_rejection "sender without at sign" "OPENBUDGET_MAIL_FROM must be a plain address or simple ASCII name <address>" "smtps://user:password@smtp.example.com" "invoices.openbudget.app"
+expect_mail_sync_rejection "sender missing local part" "OPENBUDGET_MAIL_FROM must be a plain address or simple ASCII name <address>" "smtps://user:password@smtp.example.com" "@openbudget.app"
+expect_mail_sync_rejection "sender single-label domain" "OPENBUDGET_MAIL_FROM must include one valid address" "smtps://user:password@smtp.example.com" "a@localhost"
+expect_mail_sync_rejection "sender multiple mailboxes with comma" "OPENBUDGET_MAIL_FROM must be a plain address or simple ASCII name <address>" "smtps://user:password@smtp.example.com" "A <a@b.example>, C <c@d.example>"
+expect_mail_sync_rejection "sender multiple bare addresses" "OPENBUDGET_MAIL_FROM must be a plain address or simple ASCII name <address>" "smtps://user:password@smtp.example.com" "a@b.example,c@d.example"
+expect_mail_sync_rejection "sender header injection" "OPENBUDGET_MAIL_FROM must not contain control characters" "smtps://user:password@smtp.example.com" $'OpenBudget <invoices@openbudget.app>\nBcc: attacker@example.com'
+expect_mail_sync_rejection "sender leading newline control" "OPENBUDGET_MAIL_FROM must not contain control characters" "smtps://user:password@smtp.example.com" $'\n'"$mail_from_sentinel"
+expect_mail_sync_rejection "sender trailing newline control" "OPENBUDGET_MAIL_FROM must not contain control characters" "smtps://user:password@smtp.example.com" "$mail_from_sentinel"$'\n'
+expect_mail_sync_rejection "sender leading space not trimmed" "OPENBUDGET_MAIL_FROM must not start or end with whitespace" "smtps://user:password@smtp.example.com" " $mail_from_sentinel"
+expect_mail_sync_rejection "sender trailing space not trimmed" "OPENBUDGET_MAIL_FROM must not start or end with whitespace" "smtps://user:password@smtp.example.com" "$mail_from_sentinel "
+expect_mail_sync_rejection "sender trailing control" "OPENBUDGET_MAIL_FROM must not contain control characters" "smtps://user:password@smtp.example.com" "$mail_from_sentinel"$'\r'
+expect_mail_sync_rejection "sender quoted display rejected" "display name must be a simple ASCII name" "smtps://user:password@smtp.example.com" '"Acme, Inc." <billing@acme.example>'
+expect_mail_sync_rejection "sender malformed display quote" "display name must be a simple ASCII name" "smtps://user:password@smtp.example.com" 'Open"Bad <invoices@openbudget.app>'
+expect_mail_sync_rejection "sender display double space" "display name must be a simple ASCII name" "smtps://user:password@smtp.example.com" "OpenBudget  Invoices <invoices@openbudget.app>"
+expect_mail_sync_rejection "sender non-ASCII display" "display name must be a simple ASCII name" "smtps://user:password@smtp.example.com" "OpenBüdget <invoices@openbudget.app>"
+expect_mail_sync_rejection "sender angle only" "OPENBUDGET_MAIL_FROM must be a plain address or simple ASCII name <address>" "smtps://user:password@smtp.example.com" "<invoices@openbudget.app>"
+expect_mail_sync_rejection "sender leading local dot" "OPENBUDGET_MAIL_FROM must include one valid address" "smtps://user:password@smtp.example.com" ".invoices@openbudget.app"
+expect_mail_sync_rejection "sender consecutive local dots" "OPENBUDGET_MAIL_FROM must include one valid address" "smtps://user:password@smtp.example.com" "invoices..team@openbudget.app"
+expect_mail_sync_rejection "sender trailing domain dot" "OPENBUDGET_MAIL_FROM must include one valid address" "smtps://user:password@smtp.example.com" "invoices@openbudget.app."
+expect_mail_sync_rejection "both invalid" "OPENBUDGET_SMTP_URL" "not a url" "not an address"
+
+: >"$TMP/mail-resolve-fail.record"
+if (
+	cd "$TMP"
+	PATH="$mock_bin:$PATH" MOCK_RECORD="$TMP/mail-resolve-fail.record" \
+		OP_SERVICE_ACCOUNT_TOKEN="synthetic-op-token" \
+		LEPTOSKIT_CLOUD_TOKEN="synthetic-manage-token" \
+		MOCK_SMTP_URL="$mail_smtp_sentinel" \
+		MOCK_MAIL_FROM="$mail_from_sentinel" \
+		MOCK_MONOSECRET_FAIL=1 \
+		bash -c "$mail_sync_script"
+) >"$TMP/mail-resolve-fail.out" 2>&1; then
+	fail "mail sync succeeded despite monosecret failure"
+fi
+mail_resolve_out="$(cat "$TMP/mail-resolve-fail.out")"
+need "$mail_resolve_out" "mail secret sync failed; raw tool output suppressed" "mail resolve failure safe message"
+[ "$(blocks monosecret "$TMP/mail-resolve-fail.record")" -eq 1 ] || fail "mail sync must attempt one resolve batch on monosecret failure"
+expect_runtime_mail_monosecret "$TMP/mail-resolve-fail.record" "monosecret failure"
+[ "$(blocks lk "$TMP/mail-resolve-fail.record")" -eq 0 ] || fail "mail sync invoked lk after monosecret failure"
+for raw in "RAW_MONOSECRET_ERROR_SENTINEL" "RAW_MONOSECRET_STDOUT_SENTINEL" "synthetic-op-token" "synthetic-manage-token" "$mail_smtp_sentinel" "$mail_from_sentinel"; do
+	forbid "$mail_resolve_out" "$raw" "mail resolve failure output"
+done
+
+: >"$TMP/mail-first-write-fail.record"
+if (
+	cd "$TMP"
+	PATH="$mock_bin:$PATH" MOCK_RECORD="$TMP/mail-first-write-fail.record" \
+		OP_SERVICE_ACCOUNT_TOKEN="synthetic-op-token" \
+		LEPTOSKIT_CLOUD_TOKEN="synthetic-manage-token" \
+		MOCK_SMTP_URL="$mail_smtp_sentinel" \
+		MOCK_MAIL_FROM="$mail_from_sentinel" \
+		MOCK_SECRET_SET_FAIL_NAME=OPENBUDGET_SMTP_URL \
+		bash -c "$mail_sync_script"
+) >"$TMP/mail-first-write-fail.out" 2>&1; then
+	fail "mail sync ignored first secret write failure"
+fi
+mail_first_fail_out="$(cat "$TMP/mail-first-write-fail.out")"
+need "$mail_first_fail_out" "failed to write OPENBUDGET_SMTP_URL; OPENBUDGET_MAIL_FROM was not written" "mail first write failure safe message"
+forbid "$mail_first_fail_out" "partial" "mail first write failure must not report partial success"
+[ "$(blocks monosecret "$TMP/mail-first-write-fail.record")" -eq 1 ] || fail "mail sync first write failure monosecret blocks"
+[ "$(blocks lk "$TMP/mail-first-write-fail.record")" -eq 1 ] || fail "mail sync must not attempt second write after first write failure"
+mapfile -t first_fail_args < <(record_args lk 1 "$TMP/mail-first-write-fail.record")
+expect_args "mail sync first write failure" "$mail_smtp_expectation" "${first_fail_args[@]}"
+[ "$(record_env lk 1 OPENBUDGET_SMTP_URL "$TMP/mail-first-write-fail.record")" = "$mail_smtp_sentinel" ] || fail "mail first write failure SMTP env"
+[ -z "$(record_env lk 1 OPENBUDGET_MAIL_FROM "$TMP/mail-first-write-fail.record")" ] || fail "mail first write failure exposed sender"
+for raw in "RAW_LK_CHILD_ERROR_SENTINEL" "RAW_LK_CHILD_STDOUT_SENTINEL" "synthetic-op-token" "synthetic-manage-token" "$mail_smtp_sentinel" "$mail_from_sentinel"; do
+	forbid "$mail_first_fail_out" "$raw" "mail first write failure output"
+done
+
+: >"$TMP/mail-second-write-fail.record"
+if (
+	cd "$TMP"
+	PATH="$mock_bin:$PATH" MOCK_RECORD="$TMP/mail-second-write-fail.record" \
+		OP_SERVICE_ACCOUNT_TOKEN="synthetic-op-token" \
+		LEPTOSKIT_CLOUD_TOKEN="synthetic-manage-token" \
+		MOCK_SMTP_URL="$mail_smtp_sentinel" \
+		MOCK_MAIL_FROM="$mail_from_sentinel" \
+		MOCK_SECRET_SET_FAIL_NAME=OPENBUDGET_MAIL_FROM \
+		bash -c "$mail_sync_script"
+) >"$TMP/mail-second-write-fail.out" 2>&1; then
+	fail "mail sync ignored second secret write failure"
+fi
+mail_second_fail_out="$(cat "$TMP/mail-second-write-fail.out")"
+need "$mail_second_fail_out" "OPENBUDGET_SMTP_URL was written but OPENBUDGET_MAIL_FROM failed; mail secret sync is partial" "mail second write failure partial message"
+forbid "$mail_second_fail_out" "OPENBUDGET_MAIL_FROM was not written" "mail second write failure must not claim no second attempt"
+[ "$(blocks monosecret "$TMP/mail-second-write-fail.record")" -eq 1 ] || fail "mail sync second write failure monosecret blocks"
+[ "$(blocks lk "$TMP/mail-second-write-fail.record")" -eq 2 ] || fail "mail sync should attempt both writes for second write failure"
+mapfile -t second_fail_args1 < <(record_args lk 1 "$TMP/mail-second-write-fail.record")
+expect_args "mail sync second write failure first write" "$mail_smtp_expectation" "${second_fail_args1[@]}"
+mapfile -t second_fail_args2 < <(record_args lk 2 "$TMP/mail-second-write-fail.record")
+expect_args "mail sync second write failure second write" "$mail_from_expectation" "${second_fail_args2[@]}"
+[ "$(record_env lk 1 OPENBUDGET_SMTP_URL "$TMP/mail-second-write-fail.record")" = "$mail_smtp_sentinel" ] || fail "mail second write failure first SMTP env"
+[ -z "$(record_env lk 1 OPENBUDGET_MAIL_FROM "$TMP/mail-second-write-fail.record")" ] || fail "mail second write failure first exposed sender"
+[ -z "$(record_env lk 2 OPENBUDGET_SMTP_URL "$TMP/mail-second-write-fail.record")" ] || fail "mail second write failure second exposed SMTP"
+[ "$(record_env lk 2 OPENBUDGET_MAIL_FROM "$TMP/mail-second-write-fail.record")" = "$mail_from_sentinel" ] || fail "mail second write failure second sender env"
+for raw in "RAW_LK_CHILD_ERROR_SENTINEL" "RAW_LK_CHILD_STDOUT_SENTINEL" "synthetic-op-token" "synthetic-manage-token" "$mail_smtp_sentinel" "$mail_from_sentinel"; do
+	forbid "$mail_second_fail_out" "$raw" "mail second write failure output"
 done
 
 # Rotation: explicit env-only validation, trimmed 32-byte boundary and defaults.

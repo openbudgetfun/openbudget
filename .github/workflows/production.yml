@@ -4,8 +4,8 @@ name: production
 # environment and its project-specific deployment token. Secret syncing is an
 # independent, optional manual job using `production-secrets` with a separate
 # project manage token and 1Password service account. Nothing here runs on pull
-# requests, pushes or schedules, and signing-key rotation must be selected
-# explicitly every time.
+# requests, pushes or schedules, and signing-key rotation and SMTP mail settings
+# sync must be selected explicitly every time.
 on:
   workflow_dispatch:
     inputs:
@@ -17,6 +17,7 @@ on:
         options:
           - deploy
           - sync-deployment-secret
+          - sync-mail-secrets
           - rotate-signing-key
 
 permissions:
@@ -253,7 +254,7 @@ jobs:
   sync-secrets:
     name: Sync production secrets
     needs: preflight
-    if: github.repository == 'openbudgetfun/openbudget' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && (inputs.operation == 'sync-deployment-secret' || inputs.operation == 'rotate-signing-key')
+    if: github.repository == 'openbudgetfun/openbudget' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && (inputs.operation == 'sync-deployment-secret' || inputs.operation == 'sync-mail-secrets' || inputs.operation == 'rotate-signing-key')
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -289,6 +290,90 @@ jobs:
             run --profile deployment --include OPENCODE_ZEN_API_KEY -- \
             lk cloud secret set OPENCODE_ZEN_API_KEY --from-env OPENCODE_ZEN_API_KEY \
               --url https://cloud.leptoskit.dev --project openbudget --environment production
+
+      - name: explicitly sync SMTP mail settings from isolated runtime mail profile
+        if: inputs.operation == 'sync-mail-secrets'
+        shell: bash
+        env:
+          OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
+          LEPTOSKIT_CLOUD_TOKEN: ${{ secrets.LEPTOSKIT_CLOUD_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "${OP_SERVICE_ACCOUNT_TOKEN:-}" ]; then
+            echo "::error::production-secrets environment must provide OP_SERVICE_ACCOUNT_TOKEN" >&2
+            exit 1
+          fi
+          if [ -z "${LEPTOSKIT_CLOUD_TOKEN:-}" ]; then
+            echo "::error::production-secrets environment must provide the project manage LEPTOSKIT_CLOUD_TOKEN" >&2
+            exit 1
+          fi
+          if ! output="$(
+            # shellcheck disable=SC2016 # The nested script expands mail values only inside monosecret's child.
+            monosecret --reason "Explicitly selected OpenBudget Cloud production SMTP mail secret sync from op://openbudget/runtime/OPENBUDGET_SMTP_URL and op://openbudget/runtime/OPENBUDGET_MAIL_FROM" \
+              run --profile runtime_mail --include OPENBUDGET_SMTP_URL --include OPENBUDGET_MAIL_FROM -- \
+              bash -euo pipefail -c '
+                LC_ALL=C
+                fail() { printf "::error::%s\n" "$1"; exit 1; }
+                smtp="${OPENBUDGET_SMTP_URL-}"
+                from="${OPENBUDGET_MAIL_FROM-}"
+                unset OPENBUDGET_SMTP_URL OPENBUDGET_MAIL_FROM
+                label="[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
+                cred="([A-Za-z0-9._~!$&()*+,;=-]|%[0-9A-Fa-f]{2})+"
+                [ -n "$smtp" ] || fail "OPENBUDGET_SMTP_URL must not be empty"
+                case "$smtp" in *[[:space:][:cntrl:]]*) fail "OPENBUDGET_SMTP_URL must not contain whitespace or control characters" ;; esac
+                if [[ "$smtp" =~ ^smtps://([^:@/?#]+):([^@/?#]+)@([^/?#]+)/?$ ]]; then
+                  :
+                elif [[ "$smtp" =~ ^smtp://([^:@/?#]+):([^@/?#]+)@([^/?#]+)/?[?]tls=required$ ]]; then
+                  :
+                else
+                  fail "OPENBUDGET_SMTP_URL must use smtps://user:pass@dns-host[:port] or smtp://user:pass@dns-host[:port]?tls=required with optional trailing slash"
+                fi
+                user="${BASH_REMATCH[1]}"
+                pass="${BASH_REMATCH[2]}"
+                hostport="${BASH_REMATCH[3]}"
+                [[ "$user" =~ ^${cred}$ && "$pass" =~ ^${cred}$ ]] || fail "OPENBUDGET_SMTP_URL credentials must use ASCII URL-safe characters and valid percent escapes"
+                host="$hostport"
+                if [[ "$hostport" == *:* ]]; then
+                  host="${hostport%%:*}"
+                  port="${hostport#*:}"
+                fi
+                [[ "$host" =~ ^${label}([.]${label})*$ && ${#host} -le 253 ]] || fail "OPENBUDGET_SMTP_URL must include a valid DNS host"
+                if [[ "$hostport" == *:* ]]; then
+                  [[ "$port" =~ ^[0-9]{1,5}$ ]] && [ "$((10#$port))" -ge 1 ] && [ "$((10#$port))" -le 65535 ] || fail "OPENBUDGET_SMTP_URL has an invalid port"
+                fi
+                [ -n "$from" ] || fail "OPENBUDGET_MAIL_FROM must not be empty"
+                case "$from" in *[[:cntrl:]]*) fail "OPENBUDGET_MAIL_FROM must not contain control characters" ;; esac
+                case "$from" in [[:space:]]*|*[[:space:]]) fail "OPENBUDGET_MAIL_FROM must not start or end with whitespace" ;; esac
+                named_re="^([^<>@]+)[ ]<([^<>@]+@[^<>@]+)>$"
+                bare_re="^[^<>@]+@[^<>@]+$"
+                if [[ "$from" =~ $named_re ]]; then
+                  display="${BASH_REMATCH[1]}"
+                  addr="${BASH_REMATCH[2]}"
+                  [[ "$display" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*([ ][A-Za-z0-9][A-Za-z0-9._-]*)*$ ]] || fail "OPENBUDGET_MAIL_FROM display name must be a simple ASCII name"
+                elif [[ "$from" =~ $bare_re ]]; then
+                  addr="$from"
+                else
+                  fail "OPENBUDGET_MAIL_FROM must be a plain address or simple ASCII name <address>"
+                fi
+                local_part="${addr%@*}"
+                domain="${addr#*@}"
+                [[ "$addr" == *@* && "$addr" != *@*@* && ${#addr} -le 254 && ${#local_part} -le 64 && ${#domain} -le 253 ]] || fail "OPENBUDGET_MAIL_FROM must include one valid address"
+                [[ "$local_part" =~ ^[A-Za-z0-9_%+-]+([.][A-Za-z0-9_%+-]+)*$ && "$domain" =~ ^${label}([.]${label})+$ ]] || fail "OPENBUDGET_MAIL_FROM must include one valid address"
+                export OPENBUDGET_SMTP_URL="$smtp"
+                lk cloud secret set OPENBUDGET_SMTP_URL --from-env OPENBUDGET_SMTP_URL \
+                  --url https://cloud.leptoskit.dev --project openbudget --environment production >/dev/null 2>&1 \
+                  || fail "failed to write OPENBUDGET_SMTP_URL; OPENBUDGET_MAIL_FROM was not written"
+                unset OPENBUDGET_SMTP_URL
+                export OPENBUDGET_MAIL_FROM="$from"
+                lk cloud secret set OPENBUDGET_MAIL_FROM --from-env OPENBUDGET_MAIL_FROM \
+                  --url https://cloud.leptoskit.dev --project openbudget --environment production >/dev/null 2>&1 \
+                  || fail "OPENBUDGET_SMTP_URL was written but OPENBUDGET_MAIL_FROM failed; mail secret sync is partial"
+              ' 2>/dev/null
+          )"; then
+            printf '%s\n' "$output" | grep '^::error::' >&2 || true
+            echo "::error::mail secret sync failed; raw tool output suppressed" >&2
+            exit 1
+          fi
 
       - name: explicitly rotate signing key from isolated runtime profile
         if: inputs.operation == 'rotate-signing-key'

@@ -21,11 +21,11 @@ the [Resend SMTP guide](https://resend.com/docs/send-with-smtp).
 Configure both environments to allow only `main` and require whatever reviewer approval your
 repository uses:
 
-| Environment          | Secret                     | Purpose and scope                                                                              |
-| -------------------- | -------------------------- | ---------------------------------------------------------------------------------------------- |
-| `production`         | `LEPTOSKIT_CLOUD_TOKEN`    | Project-specific deployment token for `openbudget`; used only by the deploy job.               |
-| `production-secrets` | `LEPTOSKIT_CLOUD_TOKEN`    | A **separate** project manage-scoped token for `openbudget`; used only by the secret sync job. |
-| `production-secrets` | `OP_SERVICE_ACCOUNT_TOKEN` | 1Password service account that can read the `deployment` and `runtime` items in `openbudget`.  |
+| Environment          | Secret                     | Purpose and scope                                                                                                                               |
+| -------------------- | -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `production`         | `LEPTOSKIT_CLOUD_TOKEN`    | Project-specific deployment token for `openbudget`; used only by the deploy job.                                                                |
+| `production-secrets` | `LEPTOSKIT_CLOUD_TOKEN`    | A **separate** project manage-scoped token for `openbudget`; used only by the secret sync job.                                                  |
+| `production-secrets` | `OP_SERVICE_ACCOUNT_TOKEN` | 1Password service account that can read the `deployment` and `runtime` items in `openbudget`; each operation resolves only its selected fields. |
 
 Do not reuse the deployment token as the project manage token. Do not add a `DATABASE_URL` secret:
 LeptosKit Cloud manages the production database, and neither the workflow nor these profiles
@@ -65,6 +65,49 @@ declare, resolve, pass or sync a database URL.
       --url https://cloud.leptoskit.dev --project openbudget --environment production
   ```
 
+- **`sync-mail-secrets`.** Explicitly selected manual sync of the existing SMTP mail backend only.
+  It reuses the protected `sync-secrets` job in the `production-secrets` environment and uses the
+  isolated `runtime_mail` profile, which resolves both fields in one `monosecret run` batch using
+  repeated `--include` options:
+
+  ```sh
+  monosecret --reason "..." run --profile runtime_mail \
+    --include OPENBUDGET_SMTP_URL --include OPENBUDGET_MAIL_FROM -- \
+    bash -euo pipefail -c '... validate both, then lk cloud secret set ... --from-env ...'
+  ```
+
+  | Cloud secret           | 1Password reference                            |
+  | ---------------------- | ---------------------------------------------- |
+  | `OPENBUDGET_SMTP_URL`  | `op://openbudget/runtime/OPENBUDGET_SMTP_URL`  |
+  | `OPENBUDGET_MAIL_FROM` | `op://openbudget/runtime/OPENBUDGET_MAIL_FROM` |
+
+  Before the first `lk cloud secret set`, the child validates both raw values without trimming or
+  normalizing them, rejecting leading/trailing whitespace and any control character. The SMTP URL
+  must match one of these narrow production forms with a lowercase scheme:
+
+  - `smtps://user:pass@dns-host[:port]` with an optional trailing `/` and no query (implicit TLS);
+  - `smtp://user:pass@dns-host[:port]?tls=required` with an optional trailing `/` before
+    `?tls=required` (explicit STARTTLS).
+
+  Plaintext `smtp://` without `tls=required`, `tls=opportunistic`, `tls=none`, extra queries, paths,
+  fragments, queries on `smtps://`, IPv6 literals and non-DNS hosts are rejected. Credentials are
+  mandatory non-empty ASCII tokens (`A-Za-z0-9._~!$&()*+,;=-`) that may include valid `%HH` percent
+  escapes; malformed percent escapes are rejected. A port, when present, must be decimal 1-65535.
+  The sender must be a bare `local@domain` or a simple ASCII display name followed by
+  `<local@domain>`, with no quotes, commas, angle brackets or controls. Display names use ASCII
+  letters/digits plus `.`, `_` and `-`, with words separated by single spaces. Local parts use ASCII
+  letters/digits plus `._%+-` with no leading, trailing or consecutive dots; domains use ASCII DNS
+  labels and require a dot.
+
+  If either value is empty or invalid, neither secret is written and the job fails. After
+  validation, each value is exported alone to `lk cloud secret set ... --from-env ...` through the
+  child environment only; values never appear in argv or logs. Raw `monosecret` and `lk` child
+  output is suppressed and safe error messages are shown. If the first write fails, the second is
+  not attempted; if the second write fails, the safe message distinguishes the partial result:
+  `OPENBUDGET_SMTP_URL` was written while `OPENBUDGET_MAIL_FROM` failed. This operation does not
+  resolve any other key, does not enable or configure the HTTP mail endpoint or webhook delivery,
+  and never deploys on success or failure.
+
 - **`rotate-signing-key`.** Explicitly selected rotation only. It uses the isolated `runtime`
   profile and `op://openbudget/runtime/OPENBUDGET_SIGNING_KEY`. Before the key is passed to `lk`,
   the step trims the value and rejects an empty/under-32-byte result or the public development
@@ -78,10 +121,13 @@ declare, resolve, pass or sync a database URL.
 
 The `runtime` profile does not inherit the local `default` profile or the `deployment` profile. It
 contains only the signing-key reference and the env-only, ephemeral `OP_SERVICE_ACCOUNT_TOKEN`
-needed to resolve it. The workflow only reads the existing 1Password value; it never generates,
-rotates, writes or overwrites the 1Password item. Nothing rotates the signing key automatically:
-`deploy` and `sync-deployment-secret` never include `OPENBUDGET_SIGNING_KEY`, and the signing-key
-step runs only when the operator explicitly selects `rotate-signing-key`. Never run
+needed to resolve it. The separate `runtime_mail` profile also does not inherit the local, deployment
+or runtime profiles; it contains only the `OPENBUDGET_SMTP_URL` and `OPENBUDGET_MAIL_FROM`
+references and the env-only, ephemeral `OP_SERVICE_ACCOUNT_TOKEN` needed to resolve them. The
+workflow only reads the existing 1Password values; it never generates, rotates, writes or overwrites
+the 1Password items. Nothing rotates the signing key automatically: `deploy`,
+`sync-deployment-secret` and `sync-mail-secrets` never include `OPENBUDGET_SIGNING_KEY`, and the
+signing-key step runs only when the operator explicitly selects `rotate-signing-key`. Never run
 `rotate-signing-key` unless you intend to replace the Cloud production signing key with the value
 already stored at `op://openbudget/runtime/OPENBUDGET_SIGNING_KEY`.
 
@@ -118,7 +164,14 @@ environment or repository secrets.
   never interpolated into `run` scripts, command arguments, logs, build steps or files.
 - `lk cloud secret set` reads values with `--from-env`; values never appear in argv. Monosecret
   injects only the explicitly included key, and its ephemeral `OP_SERVICE_ACCOUNT_TOKEN` is
-  scrubbed from the `lk` child process.
+  scrubbed from the `lk` child process. The mail sync batch includes only `OPENBUDGET_SMTP_URL` and
+  `OPENBUDGET_MAIL_FROM` with repeated `--include`, validates both raw values before the first
+  write, suppresses raw monosecret and `lk` child errors, scopes one value to each `lk` invocation,
+  distinguishes a second-write partial failure with a safe message, and never resolves or rotates
+  any other key.
+- The mail-only sync does not enable the HTTP mail endpoint or sync HTTP webhook settings; it only
+  updates the two existing SMTP backend values. It is an independent manual operation and no job or
+  step deploys when it succeeds or fails.
 - The workflow runs only its checked-in pinned tool installer and inline verification/validation
   steps; it never builds the application, deploys from a pull request, or runs an app-controlled
   step with credentials.
@@ -130,7 +183,7 @@ environment or repository secrets.
 
 The offline Bash test harness extracts and runs the workflow's actual Bash steps with dummy `lk`,
 `monosecret`, `curl`, `tar` and checksum tools, checks the production profile and secret boundaries,
-and runs `actionlint` when it is installed:
+covers mail sync validation and failure paths, and runs `actionlint` when it is installed:
 
 ```sh
 bash tests/test_production_workflow.sh
