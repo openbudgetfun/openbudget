@@ -26,6 +26,9 @@ use crate::api::codec::decode_body;
 use crate::api::codec::encode_response;
 use crate::api::state::BackendState;
 use crate::api::state::PendingCode;
+use crate::mail::Mail;
+use crate::mail::Sender;
+use crate::mail::valid_recipient;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -119,6 +122,112 @@ fn generate_six_digit_code() -> String {
 	format!("{num:06}")
 }
 
+const AUTH_CODE_TTL_MINUTES: i64 = 15;
+const AUTH_CODE_MAX_ATTEMPTS: u8 = 5;
+
+#[derive(Clone, Copy)]
+enum AuthCodeKind {
+	Registration,
+	PasswordReset,
+}
+
+impl AuthCodeKind {
+	fn pending_kind(self) -> &'static str {
+		match self {
+			Self::Registration => "register",
+			Self::PasswordReset => "reset",
+		}
+	}
+
+	fn subject(self) -> &'static str {
+		match self {
+			Self::Registration => "Your OpenBudget verification code",
+			Self::PasswordReset => "Reset your OpenBudget password",
+		}
+	}
+
+	fn body(self, code: &str) -> (String, String) {
+		match self {
+			Self::Registration => {
+				(
+					format!(
+						"Your OpenBudget verification code is {code}.\n\nIt expires in {ttl} minutes. If you did not request this, you can ignore this email.",
+						code = code,
+						ttl = AUTH_CODE_TTL_MINUTES,
+					),
+					format!(
+						"<p>Your OpenBudget verification code is <strong>{code}</strong>.</p><p>It expires in {ttl} minutes. If you did not request this, you can ignore this email.</p>",
+						code = code,
+						ttl = AUTH_CODE_TTL_MINUTES,
+					),
+				)
+			}
+			Self::PasswordReset => {
+				(
+					format!(
+						"Your OpenBudget password reset code is {code}.\n\nIt expires in {ttl} minutes. If you did not request a password reset, you can ignore this email.",
+						code = code,
+						ttl = AUTH_CODE_TTL_MINUTES,
+					),
+					format!(
+						"<p>Your OpenBudget password reset code is <strong>{code}</strong>.</p><p>It expires in {ttl} minutes. If you did not request a password reset, you can ignore this email.</p>",
+						code = code,
+						ttl = AUTH_CODE_TTL_MINUTES,
+					),
+				)
+			}
+		}
+	}
+}
+
+fn normalize_recipient(raw: &str) -> Result<String, ApiError> {
+	let email = raw.trim().to_lowercase();
+	if !valid_recipient(&email) {
+		return Err(ApiError::validation("Enter a valid email address."));
+	}
+	Ok(email)
+}
+
+fn delivery_unavailable() -> ApiError {
+	ApiError::internal("Email delivery is unavailable. Try again later.")
+}
+
+fn send_throttled(kind: AuthCodeKind) -> ApiError {
+	let message = "Too many verification emails requested. Try again shortly.";
+	match kind {
+		AuthCodeKind::Registration => ApiError::validation(message),
+		AuthCodeKind::PasswordReset => ApiError::password_reset("tooManyAttempts", message),
+	}
+}
+
+fn too_many_attempts(kind: AuthCodeKind) -> ApiError {
+	let message = "Too many attempts. Send a new code.";
+	match kind {
+		AuthCodeKind::Registration => ApiError::validation(message),
+		AuthCodeKind::PasswordReset => ApiError::password_reset("tooManyAttempts", message),
+	}
+}
+
+async fn send_auth_code(
+	state: &BackendState,
+	email: &str,
+	kind: AuthCodeKind,
+	code: &str,
+) -> Result<(), ApiError> {
+	let Some(mailer) = state.auth_mailer.as_ref() else {
+		return Err(delivery_unavailable());
+	};
+	let (text, html) = kind.body(code);
+	let mail = Mail {
+		to: email.to_owned(),
+		reply_to: None,
+		subject: kind.subject().to_owned(),
+		text,
+		html,
+	};
+	mailer.send(mail).await.map_err(|_| delivery_unavailable())
+}
+
 pub async fn handle_start_registration(
 	State(state): State<BackendState>,
 	headers: HeaderMap,
@@ -126,26 +235,32 @@ pub async fn handle_start_registration(
 ) -> Result<Response, ApiError> {
 	let fmt = WireFormat::negotiate(&headers);
 	let args: StartEmailArgs = decode_body(&headers, &body)?;
-	let email = args.email.trim().to_lowercase();
-	if !email.contains('@') || email.len() < 5 {
-		return Err(ApiError::validation("Enter a valid email address."));
+	let email = normalize_recipient(&args.email)?;
+	if state.auth_mailer.is_none() {
+		return Err(delivery_unavailable());
+	}
+	if !state.auth_send_throttle.try_acquire(&email) {
+		return Err(send_throttled(AuthCodeKind::Registration));
 	}
 	let request_id = Uuid::new_v4();
 	let code = generate_six_digit_code();
+	send_auth_code(&state, &email, AuthCodeKind::Registration, &code).await?;
 	{
+		let now = Utc::now();
 		let mut guard = state.pending_codes.write().expect("pending codes lock");
+		guard.retain(|_, entry| entry.expires_at > now);
 		guard.insert(
 			request_id,
 			PendingCode {
-				kind: "register",
-				email: email.clone(),
-				code: code.clone(),
+				kind: AuthCodeKind::Registration.pending_kind(),
+				email,
+				code,
 				verified_token: None,
-				expires_at: Utc::now() + Duration::minutes(15),
+				attempts: 0,
+				expires_at: now + Duration::minutes(AUTH_CODE_TTL_MINUTES),
 			},
 		);
 	}
-	eprintln!("[openbudget-auth] registration verification code for {email}: {code}");
 	Ok(encode_response(fmt, &request_id.to_string()))
 }
 
@@ -169,15 +284,30 @@ pub async fn handle_verify_registration_code(
 	let Some(entry) = guard.get_mut(&req_id) else {
 		return Err(ApiError::validation("Verification code expired or invalid."));
 	};
-	if entry.kind != "register" || Utc::now() > entry.expires_at {
+	if entry.kind != "register" {
+		return Err(ApiError::validation("Verification code expired."));
+	}
+	if Utc::now() > entry.expires_at {
 		guard.remove(&req_id);
 		return Err(ApiError::validation("Verification code expired."));
 	}
+	if entry.verified_token.is_some() {
+		return Err(ApiError::validation(
+			"Verification code expired or invalid.",
+		));
+	}
 	if entry.code != args.verification_code.trim() {
+		entry.attempts = entry.attempts.saturating_add(1);
+		let exhausted = entry.attempts >= AUTH_CODE_MAX_ATTEMPTS;
+		if exhausted {
+			guard.remove(&req_id);
+			return Err(too_many_attempts(AuthCodeKind::Registration));
+		}
 		return Err(ApiError::validation("Incorrect verification code."));
 	}
 	let token = Uuid::new_v4().to_string();
 	entry.verified_token = Some(token.clone());
+	entry.code.clear();
 	Ok(encode_response(fmt, &token))
 }
 
@@ -261,23 +391,32 @@ pub async fn handle_start_password_reset(
 ) -> Result<Response, ApiError> {
 	let fmt = WireFormat::negotiate(&headers);
 	let args: StartEmailArgs = decode_body(&headers, &body)?;
-	let email = args.email.trim().to_lowercase();
+	let email = normalize_recipient(&args.email)?;
+	if state.auth_mailer.is_none() {
+		return Err(delivery_unavailable());
+	}
+	if !state.auth_send_throttle.try_acquire(&email) {
+		return Err(send_throttled(AuthCodeKind::PasswordReset));
+	}
 	let request_id = Uuid::new_v4();
 	let code = generate_six_digit_code();
+	send_auth_code(&state, &email, AuthCodeKind::PasswordReset, &code).await?;
 	{
+		let now = Utc::now();
 		let mut guard = state.pending_codes.write().expect("pending codes lock");
+		guard.retain(|_, entry| entry.expires_at > now);
 		guard.insert(
 			request_id,
 			PendingCode {
-				kind: "reset",
-				email: email.clone(),
-				code: code.clone(),
+				kind: AuthCodeKind::PasswordReset.pending_kind(),
+				email,
+				code,
 				verified_token: None,
-				expires_at: Utc::now() + Duration::minutes(15),
+				attempts: 0,
+				expires_at: now + Duration::minutes(AUTH_CODE_TTL_MINUTES),
 			},
 		);
 	}
-	eprintln!("[openbudget-auth] password reset code for {email}: {code}");
 	Ok(encode_response(fmt, &request_id.to_string()))
 }
 
@@ -301,15 +440,28 @@ pub async fn handle_verify_password_reset_code(
 	let Some(entry) = guard.get_mut(&req_id) else {
 		return Err(ApiError::password_reset("expired", "Reset code expired."));
 	};
-	if entry.kind != "reset" || Utc::now() > entry.expires_at {
+	if entry.kind != "reset" {
+		return Err(ApiError::password_reset("expired", "Reset code expired."));
+	}
+	if Utc::now() > entry.expires_at {
 		guard.remove(&req_id);
 		return Err(ApiError::password_reset("expired", "Reset code expired."));
 	}
+	if entry.verified_token.is_some() {
+		return Err(ApiError::password_reset("expired", "Reset code expired."));
+	}
 	if entry.code != args.verification_code.trim() {
+		entry.attempts = entry.attempts.saturating_add(1);
+		let exhausted = entry.attempts >= AUTH_CODE_MAX_ATTEMPTS;
+		if exhausted {
+			guard.remove(&req_id);
+			return Err(too_many_attempts(AuthCodeKind::PasswordReset));
+		}
 		return Err(ApiError::password_reset("invalid", "Incorrect reset code."));
 	}
 	let token = Uuid::new_v4().to_string();
 	entry.verified_token = Some(token.clone());
+	entry.code.clear();
 	Ok(encode_response(fmt, &token))
 }
 
@@ -404,4 +556,1048 @@ pub async fn handle_sign_out(
 		let _ = state.auth.sign_out(&token, &info).await;
 	}
 	Ok(encode_response(fmt, &serde_json::json!({ "ok": true })))
+}
+
+#[cfg(test)]
+mod tests {
+	use std::sync::Arc;
+	use std::sync::Mutex;
+
+	use axum::body::Body;
+	use axum::body::to_bytes;
+	use axum::http::Request;
+	use axum::http::StatusCode;
+	use axum::http::header;
+	use serde_json::Value;
+	use serde_json::json;
+	use tokio::sync::Semaphore;
+	use tower::ServiceExt;
+
+	use super::*;
+	use crate::InvoiceMail;
+	use crate::mail::Outbox;
+	use crate::mail::SendError;
+	use crate::mail::SendFuture;
+
+	const TEST_SECRET: &str = "a-test-secret-of-some-length";
+
+	async fn state_with_sender(sender: Arc<dyn Sender>) -> BackendState {
+		let db = openbudget_db::open_in_memory().await.unwrap();
+		let mail = InvoiceMail::new(TEST_SECRET, sender).unwrap();
+		BackendState::new(
+			db,
+			"https://app.openbudget.test",
+			b"test-signing-key-for-auth-mail",
+			Some(mail),
+		)
+		.unwrap()
+	}
+
+	async fn state_without_mail() -> BackendState {
+		let db = openbudget_db::open_in_memory().await.unwrap();
+		BackendState::new(
+			db,
+			"https://app.openbudget.test",
+			b"test-signing-key-for-auth-mail",
+			None,
+		)
+		.unwrap()
+	}
+
+	async fn rpc(state: &BackendState, method: &str, body: Value) -> (StatusCode, Vec<u8>) {
+		let app = crate::api::router::<()>(state.clone());
+		let request = Request::post(format!("/emailIdp/{method}"))
+			.header(header::CONTENT_TYPE, "application/json")
+			.header(header::ACCEPT, "application/json")
+			.body(Body::from(body.to_string()))
+			.unwrap();
+		let response = app.oneshot(request).await.unwrap();
+		let status = response.status();
+		let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+		(status, body.to_vec())
+	}
+
+	fn pending_count(state: &BackendState) -> usize {
+		let pending = state.pending_codes.read().expect("pending codes lock");
+		pending.len()
+	}
+
+	fn code_from_mail(mail: &Mail) -> String {
+		let code = mail
+			.text
+			.split_once("code is ")
+			.expect("code in message")
+			.1
+			.chars()
+			.take(6)
+			.collect::<String>();
+		assert_eq!(code.len(), 6);
+		assert!(code.bytes().all(|b| b.is_ascii_digit()));
+		code
+	}
+
+	fn wrong_code(code: &str) -> &'static str {
+		if code == "000000" { "000001" } else { "000000" }
+	}
+
+	async fn start_and_code(
+		state: &BackendState,
+		outbox: &Outbox,
+		method: &str,
+		email: &str,
+	) -> (String, String) {
+		let before = outbox.messages().len();
+		let (status, body) = rpc(state, method, json!({"email": email})).await;
+		assert_eq!(status, StatusCode::OK);
+		let request_id: String = serde_json::from_slice(&body).unwrap();
+		let sent = outbox.messages();
+		assert_eq!(sent.len(), before + 1);
+		let code = code_from_mail(&sent[before]);
+		(request_id, code)
+	}
+
+	#[derive(Default)]
+	struct FailingSender {
+		attempted: Mutex<Vec<Mail>>,
+	}
+
+	impl FailingSender {
+		fn attempted(&self) -> Vec<Mail> {
+			self.attempted.lock().expect("attempted lock").clone()
+		}
+	}
+
+	impl Sender for FailingSender {
+		fn send(&self, mail: Mail) -> SendFuture<'_> {
+			let detail = format!("provider rejected {} with {}", mail.to, mail.text);
+			self.attempted.lock().expect("attempted lock").push(mail);
+			Box::pin(async move { Err(SendError::new(detail)) })
+		}
+	}
+
+	struct GateSender {
+		sent: Mutex<Vec<Mail>>,
+		started: Arc<Semaphore>,
+		release: Arc<Semaphore>,
+	}
+
+	impl GateSender {
+		fn new(release_permits: usize) -> Self {
+			Self {
+				sent: Mutex::new(Vec::new()),
+				started: Arc::new(Semaphore::new(0)),
+				release: Arc::new(Semaphore::new(release_permits)),
+			}
+		}
+
+		fn count(&self) -> usize {
+			self.sent.lock().expect("gate sent lock").len()
+		}
+
+		async fn wait_started(&self) {
+			self.started
+				.acquire()
+				.await
+				.expect("gate started semaphore")
+				.forget();
+		}
+
+		fn release(&self, permits: usize) {
+			self.release.add_permits(permits);
+		}
+	}
+
+	impl Sender for GateSender {
+		fn send(&self, mail: Mail) -> SendFuture<'_> {
+			self.sent.lock().expect("gate sent lock").push(mail);
+			self.started.add_permits(1);
+			let release = Arc::clone(&self.release);
+			Box::pin(async move {
+				tokio::task::yield_now().await;
+				release
+					.acquire()
+					.await
+					.expect("gate release semaphore")
+					.forget();
+				Ok(())
+			})
+		}
+	}
+
+	#[tokio::test]
+	async fn registration_sends_code_through_injected_outbox() {
+		let outbox = Arc::new(Outbox::default());
+		let state = state_with_sender(outbox.clone()).await;
+
+		let (status, body) = rpc(
+			&state,
+			"startRegistration",
+			json!({"email": " New.User@Example.COM "}),
+		)
+		.await;
+		assert_eq!(status, StatusCode::OK);
+		let response_text = String::from_utf8(body).unwrap();
+		let request_id: String = serde_json::from_str(&response_text).unwrap();
+		let parsed_request_id = Uuid::parse_str(&request_id).unwrap();
+		assert!(!response_text.contains("new.user@example.com"));
+
+		let sent = outbox.messages();
+		assert_eq!(sent.len(), 1);
+		let mail = &sent[0];
+		assert_eq!(mail.to, "new.user@example.com");
+		assert_eq!(mail.reply_to, None);
+		let code = code_from_mail(mail);
+		assert!(!mail.subject.contains(code.as_str()));
+		assert!(mail.text.contains(code.as_str()));
+		assert!(mail.html.contains(code.as_str()));
+		assert!(!response_text.contains(code.as_str()));
+
+		{
+			let guard = state.pending_codes.read().expect("pending codes lock");
+			assert_eq!(guard.len(), 1);
+			let pending = guard.get(&parsed_request_id).expect("pending registration");
+			assert_eq!(pending.kind, "register");
+			assert_eq!(pending.email, "new.user@example.com");
+			assert_eq!(pending.code, code);
+			let debug = format!("{pending:?}");
+			assert!(!debug.contains("new.user@example.com"));
+			assert!(!debug.contains(code.as_str()));
+		}
+
+		let (status, body) = rpc(
+			&state,
+			"verifyRegistrationCode",
+			json!({
+				"accountRequestId": request_id,
+				"verificationCode": code,
+			}),
+		)
+		.await;
+		assert_eq!(status, StatusCode::OK);
+		let registration_token: String = serde_json::from_slice(&body).unwrap();
+
+		let (status, body) = rpc(
+			&state,
+			"finishRegistration",
+			json!({
+				"registrationToken": registration_token,
+				"password": "CorrectHorseBatteryStaple1!",
+			}),
+		)
+		.await;
+		assert_eq!(status, StatusCode::OK);
+		let registered: AuthSuccessWire = serde_json::from_slice(&body).unwrap();
+		assert_eq!(registered.auth_strategy, "leptoskit");
+		assert!(!registered.token.is_empty());
+		assert_eq!(pending_count(&state), 0);
+
+		let (status, body) = rpc(
+			&state,
+			"login",
+			json!({
+				"email": "new.user@example.com",
+				"password": "CorrectHorseBatteryStaple1!",
+			}),
+		)
+		.await;
+		assert_eq!(status, StatusCode::OK);
+		let signed_in: AuthSuccessWire = serde_json::from_slice(&body).unwrap();
+		assert_eq!(signed_in.auth_strategy, "leptoskit");
+		assert_eq!(signed_in.auth_user_id, registered.auth_user_id);
+	}
+
+	#[tokio::test]
+	async fn password_reset_sends_code_through_injected_outbox() {
+		let outbox = Arc::new(Outbox::default());
+		let state = state_with_sender(outbox.clone()).await;
+		let info = request_info_from_headers(&HeaderMap::new());
+		register_email_password(&state, "reset.user@example.com", "OldPassword123!", &info)
+			.await
+			.unwrap();
+
+		let (status, body) = rpc(
+			&state,
+			"startPasswordReset",
+			json!({"email": " Reset.User@Example.COM "}),
+		)
+		.await;
+		assert_eq!(status, StatusCode::OK);
+		let response_text = String::from_utf8(body).unwrap();
+		let request_id: String = serde_json::from_str(&response_text).unwrap();
+		let parsed_request_id = Uuid::parse_str(&request_id).unwrap();
+		assert!(!response_text.contains("reset.user@example.com"));
+
+		let sent = outbox.messages();
+		assert_eq!(sent.len(), 1);
+		let mail = &sent[0];
+		assert_eq!(mail.to, "reset.user@example.com");
+		assert_eq!(mail.reply_to, None);
+		let code = code_from_mail(mail);
+		assert!(!mail.subject.contains(code.as_str()));
+		assert!(mail.text.contains(code.as_str()));
+		assert!(mail.html.contains(code.as_str()));
+		assert!(!response_text.contains(code.as_str()));
+
+		{
+			let guard = state.pending_codes.read().expect("pending codes lock");
+			assert_eq!(guard.len(), 1);
+			let pending = guard.get(&parsed_request_id).expect("pending reset");
+			assert_eq!(pending.kind, "reset");
+			assert_eq!(pending.email, "reset.user@example.com");
+			assert_eq!(pending.code, code);
+		}
+
+		let (status, body) = rpc(
+			&state,
+			"verifyPasswordResetCode",
+			json!({
+				"passwordResetRequestId": request_id,
+				"verificationCode": code,
+			}),
+		)
+		.await;
+		assert_eq!(status, StatusCode::OK);
+		let finish_token: String = serde_json::from_slice(&body).unwrap();
+
+		let (status, body) = rpc(
+			&state,
+			"finishPasswordReset",
+			json!({
+				"finishPasswordResetToken": finish_token,
+				"newPassword": "NewPassword456!",
+			}),
+		)
+		.await;
+		assert_eq!(status, StatusCode::OK);
+		let ok: Value = serde_json::from_slice(&body).unwrap();
+		assert_eq!(ok, json!({"ok": true}));
+		assert_eq!(pending_count(&state), 0);
+
+		let (status, _) = rpc(
+			&state,
+			"login",
+			json!({
+				"email": "reset.user@example.com",
+				"password": "OldPassword123!",
+			}),
+		)
+		.await;
+		assert_eq!(status, StatusCode::BAD_REQUEST);
+
+		let (status, body) = rpc(
+			&state,
+			"login",
+			json!({
+				"email": "reset.user@example.com",
+				"password": "NewPassword456!",
+			}),
+		)
+		.await;
+		assert_eq!(status, StatusCode::OK);
+		let signed_in: AuthSuccessWire = serde_json::from_slice(&body).unwrap();
+		assert_eq!(signed_in.auth_strategy, "leptoskit");
+	}
+
+	#[tokio::test]
+	async fn delivery_failures_fail_closed_without_pending_codes() {
+		let sender = Arc::new(FailingSender::default());
+		let state = state_with_sender(sender.clone()).await;
+		let cases = [
+			("startRegistration", "registration.person@example.com"),
+			("startPasswordReset", "reset.person@example.com"),
+		];
+		let mut responses = Vec::new();
+
+		for (method, email) in cases {
+			let (status, body) = rpc(&state, method, json!({"email": email})).await;
+			assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
+			let text = String::from_utf8(body).unwrap();
+			assert!(text.contains("Email delivery is unavailable. Try again later."));
+			assert!(!text.contains(email));
+			assert!(!text.contains("provider rejected"));
+			assert_eq!(pending_count(&state), 0);
+			responses.push(text);
+		}
+
+		let attempted = sender.attempted();
+		assert_eq!(attempted.len(), 2);
+		for ((response, mail), (_, email)) in responses.iter().zip(&attempted).zip(cases) {
+			let code = code_from_mail(mail);
+			assert!(!response.contains(code.as_str()));
+			let debug = format!("{mail:?}");
+			assert!(!debug.contains(email));
+			assert!(!debug.contains(code.as_str()));
+		}
+	}
+
+	#[tokio::test]
+	async fn missing_delivery_fails_closed_without_pending_codes() {
+		let state = state_without_mail().await;
+		let email = "private.person@example.com";
+
+		for method in ["startRegistration", "startPasswordReset"] {
+			let (status, body) = rpc(&state, method, json!({"email": email})).await;
+			assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
+			let text = String::from_utf8(body).unwrap();
+			assert!(text.contains("Email delivery is unavailable. Try again later."));
+			assert!(!text.contains(email));
+			assert_eq!(pending_count(&state), 0);
+		}
+	}
+
+	#[tokio::test]
+	async fn invalid_recipients_are_rejected_before_sending_or_storing() {
+		let outbox = Arc::new(Outbox::default());
+		let state = state_with_sender(outbox.clone()).await;
+
+		for method in ["startRegistration", "startPasswordReset"] {
+			for email in [
+				"",
+				"not-an-email",
+				"a@b",
+				"user@example.com\r\nBcc: other@example.com",
+				"a b@example.com",
+				"user@-example.com",
+				"user@example..com",
+				".user@example.com",
+			] {
+				let (status, body) = rpc(&state, method, json!({"email": email})).await;
+				assert_eq!(
+					status,
+					StatusCode::BAD_REQUEST,
+					"{method} accepted {email:?}"
+				);
+				let text = String::from_utf8(body).unwrap();
+				assert!(text.contains("Enter a valid email address."));
+				if !email.is_empty() {
+					assert!(!text.contains(email));
+				}
+				assert!(outbox.messages().is_empty());
+				assert_eq!(pending_count(&state), 0);
+			}
+		}
+	}
+
+	#[tokio::test]
+	async fn registration_and_reset_share_recipient_throttle() {
+		let outbox = Arc::new(Outbox::default());
+		let state = state_with_sender(outbox.clone()).await;
+
+		let (status, _) = rpc(
+			&state,
+			"startRegistration",
+			json!({"email": " Shared.User@Example.COM "}),
+		)
+		.await;
+		assert_eq!(status, StatusCode::OK);
+		let (status, body) = rpc(
+			&state,
+			"startPasswordReset",
+			json!({"email": "shared.user@example.com"}),
+		)
+		.await;
+		assert_eq!(status, StatusCode::BAD_REQUEST);
+		let error: Value = serde_json::from_slice(&body).unwrap();
+		assert_eq!(error["reason"].as_str(), Some("tooManyAttempts"));
+		assert_eq!(outbox.messages().len(), 1);
+		assert_eq!(pending_count(&state), 1);
+
+		let (status, _) = rpc(
+			&state,
+			"startPasswordReset",
+			json!({"email": "other@example.com"}),
+		)
+		.await;
+		assert_eq!(status, StatusCode::OK);
+		let (status, body) = rpc(
+			&state,
+			"startRegistration",
+			json!({"email": "OTHER@example.com"}),
+		)
+		.await;
+		assert_eq!(status, StatusCode::BAD_REQUEST);
+		let error: Value = serde_json::from_slice(&body).unwrap();
+		assert_eq!(
+			error["message"].as_str(),
+			Some("Too many verification emails requested. Try again shortly.")
+		);
+		assert_eq!(outbox.messages().len(), 2);
+		assert_eq!(pending_count(&state), 2);
+	}
+
+	#[tokio::test]
+	async fn global_send_throttle_allows_sixty_per_minute_shared_across_flows() {
+		let outbox = Arc::new(Outbox::default());
+		let state = state_with_sender(outbox.clone()).await;
+
+		for i in 0..60 {
+			let method = if i % 2 == 0 {
+				"startRegistration"
+			} else {
+				"startPasswordReset"
+			};
+			let email = format!("global{i}@example.com");
+			let (status, _) = rpc(&state, method, json!({"email": email})).await;
+			assert_eq!(status, StatusCode::OK);
+		}
+		let (status, body) = rpc(
+			&state,
+			"startPasswordReset",
+			json!({"email": "over-limit@example.com"}),
+		)
+		.await;
+		assert_eq!(status, StatusCode::BAD_REQUEST);
+		let error: Value = serde_json::from_slice(&body).unwrap();
+		assert_eq!(error["reason"].as_str(), Some("tooManyAttempts"));
+		assert_eq!(outbox.messages().len(), 60);
+		assert_eq!(pending_count(&state), 60);
+	}
+
+	#[tokio::test]
+	async fn concurrent_sends_are_throttled_atomically_without_await_locks() {
+		let sender = Arc::new(GateSender::new(0));
+		let state = state_with_sender(sender.clone()).await;
+
+		let first_state = state.clone();
+		let first = tokio::spawn(async move {
+			rpc(
+				&first_state,
+				"startRegistration",
+				json!({"email": "First@Example.com"}),
+			)
+			.await
+		});
+		sender.wait_started().await;
+		assert_eq!(sender.count(), 1);
+
+		let (blocked_status, blocked_body) = rpc(
+			&state,
+			"startPasswordReset",
+			json!({"email": "first@example.com"}),
+		)
+		.await;
+		assert_eq!(blocked_status, StatusCode::BAD_REQUEST);
+		let blocked: Value = serde_json::from_slice(&blocked_body).unwrap();
+		assert_eq!(blocked["reason"].as_str(), Some("tooManyAttempts"));
+		assert_eq!(sender.count(), 1);
+
+		let second_state = state.clone();
+		let second = tokio::spawn(async move {
+			rpc(
+				&second_state,
+				"startPasswordReset",
+				json!({"email": "second@example.com"}),
+			)
+			.await
+		});
+		sender.wait_started().await;
+		assert_eq!(sender.count(), 2);
+
+		sender.release(2);
+		let (first_status, _) = first.await.expect("first request task");
+		let (second_status, _) = second.await.expect("second request task");
+		assert_eq!(first_status, StatusCode::OK);
+		assert_eq!(second_status, StatusCode::OK);
+		assert_eq!(pending_count(&state), 2);
+	}
+
+	#[tokio::test]
+	async fn concurrent_recipient_requests_issue_only_one_send() {
+		let sender = Arc::new(GateSender::new(16));
+		let state = state_with_sender(sender.clone()).await;
+		let mut tasks = tokio::task::JoinSet::new();
+		for i in 0..16 {
+			let state = state.clone();
+			tasks.spawn(async move {
+				let (method, email) = if i % 2 == 0 {
+					("startRegistration", " Race@Example.COM ")
+				} else {
+					("startPasswordReset", "race@example.com")
+				};
+				rpc(&state, method, json!({"email": email})).await.0
+			});
+		}
+		let mut ok = 0;
+		let mut bad_request = 0;
+		while let Some(result) = tasks.join_next().await {
+			let status = result.expect("concurrent request task");
+			if status == StatusCode::OK {
+				ok += 1;
+			} else if status == StatusCode::BAD_REQUEST {
+				bad_request += 1;
+			} else {
+				panic!("unexpected status: {status}");
+			}
+		}
+		assert_eq!(ok, 1);
+		assert_eq!(bad_request, 15);
+		assert_eq!(sender.count(), 1);
+		assert_eq!(pending_count(&state), 1);
+	}
+
+	#[tokio::test]
+	async fn expired_codes_fail_and_expired_entries_are_pruned() {
+		let outbox = Arc::new(Outbox::default());
+		let state = state_with_sender(outbox.clone()).await;
+
+		let (reg_id, reg_code) = start_and_code(
+			&state,
+			&outbox,
+			"startRegistration",
+			"expired.reg@example.com",
+		)
+		.await;
+		let parsed_reg_id = Uuid::parse_str(&reg_id).unwrap();
+		{
+			let mut pending = state.pending_codes.write().expect("pending codes lock");
+			pending
+				.get_mut(&parsed_reg_id)
+				.expect("registration pending")
+				.expires_at = Utc::now() - Duration::seconds(1);
+		}
+		let (status, body) = rpc(
+			&state,
+			"verifyRegistrationCode",
+			json!({
+				"accountRequestId": reg_id.clone(),
+				"verificationCode": reg_code,
+			}),
+		)
+		.await;
+		assert_eq!(status, StatusCode::BAD_REQUEST);
+		let error: Value = serde_json::from_slice(&body).unwrap();
+		assert_eq!(
+			error["message"].as_str(),
+			Some("Verification code expired.")
+		);
+		assert_eq!(pending_count(&state), 0);
+
+		let (reset_id, reset_code) = start_and_code(
+			&state,
+			&outbox,
+			"startPasswordReset",
+			"expired.reset@example.com",
+		)
+		.await;
+		let parsed_reset_id = Uuid::parse_str(&reset_id).unwrap();
+		{
+			let mut pending = state.pending_codes.write().expect("pending codes lock");
+			pending
+				.get_mut(&parsed_reset_id)
+				.expect("reset pending")
+				.expires_at = Utc::now() - Duration::seconds(1);
+		}
+		let (status, body) = rpc(
+			&state,
+			"verifyPasswordResetCode",
+			json!({
+				"passwordResetRequestId": reset_id,
+				"verificationCode": reset_code,
+			}),
+		)
+		.await;
+		assert_eq!(status, StatusCode::BAD_REQUEST);
+		let error: Value = serde_json::from_slice(&body).unwrap();
+		assert_eq!(error["reason"].as_str(), Some("expired"));
+		assert_eq!(pending_count(&state), 0);
+
+		let (stale_id, _) =
+			start_and_code(&state, &outbox, "startPasswordReset", "stale@example.com").await;
+		let parsed_stale_id = Uuid::parse_str(&stale_id).unwrap();
+		{
+			let mut pending = state.pending_codes.write().expect("pending codes lock");
+			pending
+				.get_mut(&parsed_stale_id)
+				.expect("stale pending")
+				.expires_at = Utc::now() - Duration::seconds(1);
+		}
+		let (fresh_id, _) =
+			start_and_code(&state, &outbox, "startRegistration", "fresh@example.com").await;
+		let pending = state.pending_codes.read().expect("pending codes lock");
+		assert_eq!(pending.len(), 1);
+		assert!(pending.contains_key(&Uuid::parse_str(&fresh_id).unwrap()));
+		assert!(!pending.contains_key(&parsed_stale_id));
+	}
+
+	#[tokio::test]
+	async fn wrong_guesses_are_limited_to_five_per_request() {
+		let outbox = Arc::new(Outbox::default());
+		let state = state_with_sender(outbox.clone()).await;
+
+		let (reg_id, reg_code) = start_and_code(
+			&state,
+			&outbox,
+			"startRegistration",
+			"attempts.reg@example.com",
+		)
+		.await;
+		for _ in 0..4 {
+			let (status, body) = rpc(
+				&state,
+				"verifyRegistrationCode",
+				json!({
+					"accountRequestId": reg_id.clone(),
+					"verificationCode": wrong_code(&reg_code),
+				}),
+			)
+			.await;
+			assert_eq!(status, StatusCode::BAD_REQUEST);
+			let error: Value = serde_json::from_slice(&body).unwrap();
+			assert_eq!(
+				error["message"].as_str(),
+				Some("Incorrect verification code.")
+			);
+			assert_eq!(pending_count(&state), 1);
+		}
+		let (status, body) = rpc(
+			&state,
+			"verifyRegistrationCode",
+			json!({
+				"accountRequestId": reg_id.clone(),
+				"verificationCode": wrong_code(&reg_code),
+			}),
+		)
+		.await;
+		assert_eq!(status, StatusCode::BAD_REQUEST);
+		let error: Value = serde_json::from_slice(&body).unwrap();
+		assert_eq!(
+			error["message"].as_str(),
+			Some("Too many attempts. Send a new code.")
+		);
+		assert_eq!(pending_count(&state), 0);
+		let (status, _) = rpc(
+			&state,
+			"verifyRegistrationCode",
+			json!({
+				"accountRequestId": reg_id,
+				"verificationCode": reg_code,
+			}),
+		)
+		.await;
+		assert_eq!(status, StatusCode::BAD_REQUEST);
+
+		let (reset_id, reset_code) = start_and_code(
+			&state,
+			&outbox,
+			"startPasswordReset",
+			"attempts.reset@example.com",
+		)
+		.await;
+		for _ in 0..4 {
+			let (status, body) = rpc(
+				&state,
+				"verifyPasswordResetCode",
+				json!({
+					"passwordResetRequestId": reset_id.clone(),
+					"verificationCode": wrong_code(&reset_code),
+				}),
+			)
+			.await;
+			assert_eq!(status, StatusCode::BAD_REQUEST);
+			let error: Value = serde_json::from_slice(&body).unwrap();
+			assert_eq!(error["code"].as_str(), Some("PasswordResetException"));
+			assert_eq!(error["reason"].as_str(), Some("invalid"));
+			assert_eq!(pending_count(&state), 1);
+		}
+		let (status, body) = rpc(
+			&state,
+			"verifyPasswordResetCode",
+			json!({
+				"passwordResetRequestId": reset_id.clone(),
+				"verificationCode": wrong_code(&reset_code),
+			}),
+		)
+		.await;
+		assert_eq!(status, StatusCode::BAD_REQUEST);
+		let error: Value = serde_json::from_slice(&body).unwrap();
+		assert_eq!(error["code"].as_str(), Some("PasswordResetException"));
+		assert_eq!(error["reason"].as_str(), Some("tooManyAttempts"));
+		assert_eq!(pending_count(&state), 0);
+
+		let (ok_id, ok_code) = start_and_code(
+			&state,
+			&outbox,
+			"startRegistration",
+			"attempts.ok@example.com",
+		)
+		.await;
+		for _ in 0..4 {
+			let (status, _) = rpc(
+				&state,
+				"verifyRegistrationCode",
+				json!({
+					"accountRequestId": ok_id.clone(),
+					"verificationCode": wrong_code(&ok_code),
+				}),
+			)
+			.await;
+			assert_eq!(status, StatusCode::BAD_REQUEST);
+		}
+		let (status, body) = rpc(
+			&state,
+			"verifyRegistrationCode",
+			json!({
+				"accountRequestId": ok_id,
+				"verificationCode": ok_code,
+			}),
+		)
+		.await;
+		assert_eq!(status, StatusCode::OK);
+		let token: String = serde_json::from_slice(&body).unwrap();
+		assert!(!token.is_empty());
+	}
+
+	#[tokio::test]
+	async fn successful_verification_is_single_use_and_keeps_finish_token() {
+		let outbox = Arc::new(Outbox::default());
+		let state = state_with_sender(outbox.clone()).await;
+
+		let (reg_id, reg_code) = start_and_code(
+			&state,
+			&outbox,
+			"startRegistration",
+			"replay.reg@example.com",
+		)
+		.await;
+		let parsed_reg_id = Uuid::parse_str(&reg_id).unwrap();
+		let (status, body) = rpc(
+			&state,
+			"verifyRegistrationCode",
+			json!({
+				"accountRequestId": reg_id.clone(),
+				"verificationCode": reg_code.clone(),
+			}),
+		)
+		.await;
+		assert_eq!(status, StatusCode::OK);
+		let reg_token: String = serde_json::from_slice(&body).unwrap();
+		let (status, body) = rpc(
+			&state,
+			"verifyRegistrationCode",
+			json!({
+				"accountRequestId": reg_id,
+				"verificationCode": reg_code,
+			}),
+		)
+		.await;
+		assert_eq!(status, StatusCode::BAD_REQUEST);
+		let error: Value = serde_json::from_slice(&body).unwrap();
+		assert_eq!(
+			error["message"].as_str(),
+			Some("Verification code expired or invalid.")
+		);
+		{
+			let pending = state.pending_codes.read().expect("pending codes lock");
+			let entry = pending.get(&parsed_reg_id).expect("registration pending");
+			assert_eq!(entry.verified_token.as_deref(), Some(reg_token.as_str()));
+			assert!(entry.code.is_empty());
+		}
+		let (status, _) = rpc(
+			&state,
+			"finishRegistration",
+			json!({
+				"registrationToken": reg_token,
+				"password": "CorrectHorseBatteryStaple1!",
+			}),
+		)
+		.await;
+		assert_eq!(status, StatusCode::OK);
+		assert_eq!(pending_count(&state), 0);
+
+		let info = request_info_from_headers(&HeaderMap::new());
+		register_email_password(&state, "replay.reset@example.com", "OldPassword123!", &info)
+			.await
+			.unwrap();
+		let (reset_id, reset_code) = start_and_code(
+			&state,
+			&outbox,
+			"startPasswordReset",
+			"replay.reset@example.com",
+		)
+		.await;
+		let parsed_reset_id = Uuid::parse_str(&reset_id).unwrap();
+		let (status, body) = rpc(
+			&state,
+			"verifyPasswordResetCode",
+			json!({
+				"passwordResetRequestId": reset_id.clone(),
+				"verificationCode": reset_code.clone(),
+			}),
+		)
+		.await;
+		assert_eq!(status, StatusCode::OK);
+		let reset_token: String = serde_json::from_slice(&body).unwrap();
+		let (status, body) = rpc(
+			&state,
+			"verifyPasswordResetCode",
+			json!({
+				"passwordResetRequestId": reset_id,
+				"verificationCode": reset_code,
+			}),
+		)
+		.await;
+		assert_eq!(status, StatusCode::BAD_REQUEST);
+		let error: Value = serde_json::from_slice(&body).unwrap();
+		assert_eq!(error["code"].as_str(), Some("PasswordResetException"));
+		assert_eq!(error["reason"].as_str(), Some("expired"));
+		{
+			let pending = state.pending_codes.read().expect("pending codes lock");
+			let entry = pending.get(&parsed_reset_id).expect("reset pending");
+			assert_eq!(entry.verified_token.as_deref(), Some(reset_token.as_str()));
+			assert!(entry.code.is_empty());
+		}
+		let (status, body) = rpc(
+			&state,
+			"finishPasswordReset",
+			json!({
+				"finishPasswordResetToken": reset_token,
+				"newPassword": "NewPassword456!",
+			}),
+		)
+		.await;
+		assert_eq!(status, StatusCode::OK);
+		let ok: Value = serde_json::from_slice(&body).unwrap();
+		assert_eq!(ok, json!({"ok": true}));
+		assert_eq!(pending_count(&state), 0);
+	}
+
+	#[tokio::test]
+	async fn wrong_verification_kind_does_not_remove_other_flow_state() {
+		let outbox = Arc::new(Outbox::default());
+		let state = state_with_sender(outbox.clone()).await;
+		let info = request_info_from_headers(&HeaderMap::new());
+		register_email_password(&state, "kind.reset@example.com", "OldPassword123!", &info)
+			.await
+			.unwrap();
+
+		let (reset_id, reset_code) = start_and_code(
+			&state,
+			&outbox,
+			"startPasswordReset",
+			"kind.reset@example.com",
+		)
+		.await;
+		let parsed_reset_id = Uuid::parse_str(&reset_id).unwrap();
+		let (status, _) = rpc(
+			&state,
+			"verifyRegistrationCode",
+			json!({
+				"accountRequestId": reset_id.clone(),
+				"verificationCode": reset_code.clone(),
+			}),
+		)
+		.await;
+		assert_eq!(status, StatusCode::BAD_REQUEST);
+		{
+			let pending = state.pending_codes.read().expect("pending codes lock");
+			let entry = pending.get(&parsed_reset_id).expect("reset pending");
+			assert_eq!(entry.kind, "reset");
+			assert_eq!(entry.code, reset_code);
+			assert!(entry.verified_token.is_none());
+			assert_eq!(entry.attempts, 0);
+		}
+		let (status, body) = rpc(
+			&state,
+			"verifyPasswordResetCode",
+			json!({
+				"passwordResetRequestId": reset_id.clone(),
+				"verificationCode": reset_code.clone(),
+			}),
+		)
+		.await;
+		assert_eq!(status, StatusCode::OK);
+		let reset_token: String = serde_json::from_slice(&body).unwrap();
+		let (status, _) = rpc(
+			&state,
+			"verifyRegistrationCode",
+			json!({
+				"accountRequestId": reset_id.clone(),
+				"verificationCode": reset_code,
+			}),
+		)
+		.await;
+		assert_eq!(status, StatusCode::BAD_REQUEST);
+		{
+			let pending = state.pending_codes.read().expect("pending codes lock");
+			let entry = pending.get(&parsed_reset_id).expect("reset pending");
+			assert_eq!(entry.verified_token.as_deref(), Some(reset_token.as_str()));
+			assert!(entry.code.is_empty());
+		}
+		let (status, _) = rpc(
+			&state,
+			"finishPasswordReset",
+			json!({
+				"finishPasswordResetToken": reset_token,
+				"newPassword": "NewPassword456!",
+			}),
+		)
+		.await;
+		assert_eq!(status, StatusCode::OK);
+		assert_eq!(pending_count(&state), 0);
+
+		let (reg_id, reg_code) = start_and_code(
+			&state,
+			&outbox,
+			"startRegistration",
+			"kind.reg@example.com",
+		)
+		.await;
+		let parsed_reg_id = Uuid::parse_str(&reg_id).unwrap();
+		let (status, _) = rpc(
+			&state,
+			"verifyPasswordResetCode",
+			json!({
+				"passwordResetRequestId": reg_id.clone(),
+				"verificationCode": reg_code.clone(),
+			}),
+		)
+		.await;
+		assert_eq!(status, StatusCode::BAD_REQUEST);
+		{
+			let pending = state.pending_codes.read().expect("pending codes lock");
+			let entry = pending.get(&parsed_reg_id).expect("registration pending");
+			assert_eq!(entry.kind, "register");
+			assert_eq!(entry.code, reg_code);
+			assert!(entry.verified_token.is_none());
+			assert_eq!(entry.attempts, 0);
+		}
+		let (status, body) = rpc(
+			&state,
+			"verifyRegistrationCode",
+			json!({
+				"accountRequestId": reg_id.clone(),
+				"verificationCode": reg_code.clone(),
+			}),
+		)
+		.await;
+		assert_eq!(status, StatusCode::OK);
+		let reg_token: String = serde_json::from_slice(&body).unwrap();
+		let (status, _) = rpc(
+			&state,
+			"verifyPasswordResetCode",
+			json!({
+				"passwordResetRequestId": reg_id,
+				"verificationCode": reg_code,
+			}),
+		)
+		.await;
+		assert_eq!(status, StatusCode::BAD_REQUEST);
+		{
+			let pending = state.pending_codes.read().expect("pending codes lock");
+			let entry = pending.get(&parsed_reg_id).expect("registration pending");
+			assert_eq!(entry.verified_token.as_deref(), Some(reg_token.as_str()));
+			assert!(entry.code.is_empty());
+		}
+		let (status, _) = rpc(
+			&state,
+			"finishRegistration",
+			json!({
+				"registrationToken": reg_token,
+				"password": "CorrectHorseBatteryStaple1!",
+			}),
+		)
+		.await;
+		assert_eq!(status, StatusCode::OK);
+		assert_eq!(pending_count(&state), 0);
+	}
 }

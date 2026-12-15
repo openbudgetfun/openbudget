@@ -27,12 +27,19 @@ use hmac::Hmac;
 use hmac::Mac;
 use hmac::digest::CtOutput;
 use senders::LogSender;
-use senders::Mail;
-use senders::Sender;
+pub(crate) use senders::Mail;
+#[cfg(test)]
+pub(crate) use senders::Outbox;
+#[cfg(test)]
+pub(crate) use senders::SendError;
+#[cfg(test)]
+pub(crate) use senders::SendFuture;
+pub(crate) use senders::Sender;
 use senders::SmtpSender;
 use senders::WebhookSender;
 use sha2::Sha256;
 use template::InvoiceEmail;
+pub(crate) use template::valid_recipient;
 
 /// Optional webhook endpoint for posting invoice emails.
 pub const INVOICE_MAIL_PATH: &str = "/api/mail/v1/invoices";
@@ -61,6 +68,8 @@ pub struct InvoiceMail(Arc<Service>);
 struct Service {
 	key: Vec<u8>,
 	mailer: Arc<dyn Sender>,
+	/// Set only for a real configured sender or an injected sender, never `LogSender`.
+	auth_mailer: Option<Arc<dyn Sender>>,
 	clock: fn() -> SystemTime,
 }
 
@@ -85,14 +94,24 @@ impl InvoiceMail {
 		})
 	}
 
+	fn from_parts(
+		key: Vec<u8>,
+		mailer: Arc<dyn Sender>,
+		auth_mailer: Option<Arc<dyn Sender>>,
+	) -> Self {
+		Self(Arc::new(Service {
+			key,
+			mailer,
+			auth_mailer,
+			clock: SystemTime::now,
+		}))
+	}
+
 	/// Creates an in-process invoice mailer from environment (defaults to `LogSender` in dev).
 	pub fn from_env_direct() -> Result<Self, MailStartupError> {
 		let mailer = Self::build_mailer()?;
-		Ok(Self(Arc::new(Service {
-			key: Vec::new(),
-			mailer,
-			clock: SystemTime::now,
-		})))
+		let auth_mailer = mailer.delivers_mail().then(|| Arc::clone(&mailer));
+		Ok(Self::from_parts(Vec::new(), mailer, auth_mailer))
 	}
 
 	/// Reads the deployment's signed-webhook mail settings.
@@ -107,17 +126,24 @@ impl InvoiceMail {
 			return Ok(None);
 		};
 		let mailer = Self::build_mailer()?;
-		Ok(Some(Self::new(&secret, mailer)?))
+		let key = decode_secret(&secret)?;
+		let auth_mailer = mailer.delivers_mail().then(|| Arc::clone(&mailer));
+		Ok(Some(Self::from_parts(key, mailer, auth_mailer)))
 	}
 
 	/// A service signing with `secret` (raw, or `whsec_` and its base64) that
 	/// sends through `mailer`.
 	pub fn new(secret: &str, mailer: Arc<dyn Sender>) -> Result<Self, MailStartupError> {
-		Ok(Self(Arc::new(Service {
-			key: decode_secret(secret)?,
-			mailer,
-			clock: SystemTime::now,
-		})))
+		let key = decode_secret(secret)?;
+		let auth_mailer = mailer.delivers_mail().then(|| Arc::clone(&mailer));
+		Ok(Self::from_parts(key, mailer, auth_mailer))
+	}
+
+	/// The configured real or injected sender for authentication codes.
+	///
+	/// `None` when the mailer fell back to the development `LogSender`.
+	pub(crate) fn auth_sender(&self) -> Option<Arc<dyn Sender>> {
+		self.0.auth_mailer.clone()
 	}
 
 	/// Renders and sends an invoice email directly in-process (zero HTTP hop).
@@ -410,5 +436,15 @@ mod tests {
 	fn refuses_short_secrets() {
 		assert!(decode_secret("short").is_err());
 		assert!(decode_secret("whsec_!!").is_err());
+	}
+
+	#[test]
+	fn log_sender_is_never_exposed_for_auth() {
+		let logged = InvoiceMail::new(KEY, Arc::new(LogSender)).unwrap();
+		assert!(logged.auth_sender().is_none());
+
+		let outbox = Arc::new(Outbox::default());
+		let injected = InvoiceMail::new(KEY, outbox).unwrap();
+		assert!(injected.auth_sender().is_some());
 	}
 }

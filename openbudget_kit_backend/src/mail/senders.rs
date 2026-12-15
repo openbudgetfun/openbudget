@@ -5,6 +5,7 @@
 //! `leptoskit_auth` only exports its mailers together with a sign-in
 //! database, which this backend does not have, so the senders live here.
 
+use std::fmt;
 use std::future::Future;
 use std::pin::Pin;
 #[cfg(test)]
@@ -29,7 +30,7 @@ use sha2::Sha256;
 const WEBHOOK_TIMEOUT: Duration = Duration::from_secs(15);
 
 /// One email, ready to send.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Mail {
 	pub to: String,
 	pub reply_to: Option<String>,
@@ -38,16 +39,40 @@ pub struct Mail {
 	pub html: String,
 }
 
-/// The email could not be sent. Never holds a URL or a password.
-#[derive(Debug, thiserror::Error)]
-#[error("{0}")]
-pub struct SendError(String);
+impl fmt::Debug for Mail {
+	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+		f.debug_struct("Mail")
+			.field("to", &"[redacted]")
+			.field("reply_to", &self.reply_to.as_ref().map(|_| "[redacted]"))
+			.field("subject", &self.subject)
+			.field("text", &"[redacted]")
+			.field("html", &"[redacted]")
+			.finish()
+	}
+}
+
+/// The email could not be sent. Never holds a URL, password, address or body.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+#[error("mail delivery failed")]
+pub struct SendError;
+
+impl SendError {
+	#[cfg(test)]
+	pub(crate) fn new(_provider_error: impl Into<String>) -> Self {
+		Self
+	}
+}
 
 pub type SendFuture<'a> = Pin<Box<dyn Future<Output = Result<(), SendError>> + Send + 'a>>;
 
 /// Sends an email somewhere.
 pub trait Sender: Send + Sync + 'static {
 	fn send(&self, mail: Mail) -> SendFuture<'_>;
+
+	/// Whether this sender delivers real email rather than logging it.
+	fn delivers_mail(&self) -> bool {
+		true
+	}
 }
 
 /// Posts each email as JSON to a URL, signed the Standard Webhooks way:
@@ -131,13 +156,13 @@ impl WebhookSender {
 			.body(body)
 			.send()
 			.await
-			// The URL may hold credentials, so errors never include it.
-			.map_err(|error| SendError(format!("the webhook failed: {}", error.without_url())))?;
+			// The URL may hold credentials, so errors never include it or provider details.
+			.map_err(|_| SendError)?;
 		let status = response.status();
 		if status.is_success() {
 			Ok(())
 		} else {
-			Err(SendError(format!("the webhook answered {status}")))
+			Err(SendError)
 		}
 	}
 }
@@ -167,31 +192,23 @@ impl SmtpSender {
 	}
 
 	pub(crate) fn message(&self, mail: Mail) -> Result<Message, SendError> {
-		let to: Mailbox = mail
-			.to
-			.parse()
-			.map_err(|_| SendError("the recipient isn't an address".into()))?;
+		let to: Mailbox = mail.to.parse().map_err(|_| SendError)?;
 		let mut builder = Message::builder()
 			.from(self.from.clone())
 			.to(to)
 			.subject(mail.subject);
 		if let Some(reply_to) = mail.reply_to {
-			let reply_to: Mailbox = reply_to
-				.parse()
-				.map_err(|_| SendError("the reply-to isn't an address".into()))?;
+			let reply_to: Mailbox = reply_to.parse().map_err(|_| SendError)?;
 			builder = builder.reply_to(reply_to);
 		}
 		builder
 			.multipart(MultiPart::alternative_plain_html(mail.text, mail.html))
-			.map_err(|error| SendError(error.to_string()))
+			.map_err(|_| SendError)
 	}
 
 	async fn deliver(&self, mail: Mail) -> Result<(), SendError> {
 		let message = self.message(mail)?;
-		self.transport
-			.send(message)
-			.await
-			.map_err(|error| SendError(format!("the SMTP server refused: {error}")))?;
+		self.transport.send(message).await.map_err(|_| SendError)?;
 		Ok(())
 	}
 }
@@ -207,6 +224,10 @@ impl Sender for SmtpSender {
 pub struct LogSender;
 
 impl Sender for LogSender {
+	fn delivers_mail(&self) -> bool {
+		false
+	}
+
 	fn send(&self, mail: Mail) -> SendFuture<'_> {
 		Box::pin(async move {
 			eprintln!(
@@ -294,5 +315,19 @@ mod tests {
 		assert!(WebhookSender::new("https://x.example".into(), "whsec_!!", None).is_none());
 		assert!(SmtpSender::new("not a url", "a@b.example").is_none());
 		assert!(SmtpSender::new("smtp://localhost", "not an address").is_none());
+	}
+
+	#[tokio::test]
+	async fn resend_smtp_url_parses_and_honors_configured_sender() {
+		let url = "smtps://resend:re_dummy_key_for_tests@smtp.resend.com:465";
+		let first_from = "billing@mail.openbudget.example";
+		let second_from = "alerts@mail.openbudget.example";
+
+		for (from, other) in [(first_from, second_from), (second_from, first_from)] {
+			let sender = SmtpSender::new(url, from).expect("Resend SMTP URL parses");
+			let message = String::from_utf8(sender.message(mail()).unwrap().formatted()).unwrap();
+			assert!(message.contains(&format!("From: {from}")));
+			assert!(!message.contains(other));
+		}
 	}
 }
