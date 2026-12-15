@@ -4669,6 +4669,7 @@ dependencies = [
  "openbudget_kit_app",
  "openbudget_kit_backend",
  "tower-http",
+ "url",
  "uuid",
 ]
 
