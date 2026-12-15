@@ -74,6 +74,18 @@ jobs:
       - name: check generated integrations/openbudget files
         run: python3 scripts/generate-integrations.py --check
 
+  production-workflow:
+    name: Test production workflow
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: run offline production workflow tests
+        run: bash tests/test_production_workflow.sh
+
   kit:
     name: LeptosKit verification
     runs-on: ubuntu-24.04
