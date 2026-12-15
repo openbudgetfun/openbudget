@@ -1,6 +1,6 @@
 ---
 name: tax-planning-guardrails
-description: Legal tax-planning levers (UK, US, Nigeria, Germany), the computation behind each saving, cross-border residence and treaty basics, anti-avoidance rules, a never-suggest list, and the regulatory boundary for the in-app AI assistant. MUST be loaded by anyone touching `openbudget_server/lib/src/agent/` or `money_guide/` (Money guide prompt, tool registry, MCP handler, proposals), any `*_opportunities.dart`, `opportunities()` in a rule pack, `TaxOpportunity` or `TaxOpportunityView`, or any user-facing wording that suggests a tax or investment action.
+description: Legal tax-planning levers (UK, US, Nigeria, Germany), calculations, residence and treaty basics, anti-avoidance rules and regulatory boundaries. Load before changing tax opportunities, Money guide prompts, tools, proposals, or user-facing suggestions about tax or investment actions.
 ---
 
 # Tax planning guardrails
@@ -13,8 +13,8 @@ Research date: 5 November 2026. Tax years: UK 2025/26 and 2026/27; US, DE, NG ca
 
 Load this before you:
 
-- edit `openbudget_server/lib/src/agent/` and `openbudget_server/lib/src/money_guide/` (`money_guide_prompt.dart`, `agent_tool_registry.dart`, `agent_tax_reports.dart`, `agent_proposal_service.dart`, `mcp/agent_mcp_gateway.dart`);
-- add or change an opportunity in `openbudget_core/lib/src/tax/{gb,us,ng,de}/` (`gb_tax_rules.dart` `_individualOpportunities` and `_directorSplitOpportunity`, `us_tax_rules.dart`, `ng/ng_opportunities.dart`, `de/de_opportunities.dart`);
+- edit the agent API or the MCP tools under `openbudget_kit_backend/src/`.
+- add or change a tax opportunity in `crates/openbudget-core/src/tax.rs`.
 - change `TaxOpportunity`, `TaxOpportunityView`, or how reports reach the assistant or an MCP client;
 - write copy, disclaimers, empty states or notifications that say "you could save".
 
@@ -22,7 +22,7 @@ Also load the matching country skill for the underlying rules (`uk-company-tax` 
 
 ## Source-of-truth rules
 
-- Every limit, rate and threshold in an opportunity comes from per-year rule data in `openbudget_core` with source URL and verified-on date. No numbers in explanation strings other than values interpolated from rule data. The current code inlines some (for example salary candidates and the 80% payments-on-account test in `gb_tax_rules.dart`); move them to the rate tables when touched.
+- Read limits, rates and thresholds from versioned rule data with source URLs and verification dates. Interpolate values from that data in explanations.
 - A saving is `taxWith(baseline) - taxWith(lever applied)`, recomputed by the same pure functions that built the report, using the user's own entered figures. If the saving depends on a fact the books do not hold, leave `estimatedSavingMinor` empty and say what is missing. Never guess.
 - Mark each rule **primary**, **secondary** or **inferred**. A lever whose key figure is secondary or inferred must carry that grade and must not produce a numeric saving until verified. Announced-not-enacted rules carry an `announced` flag and never feed a liability or saving.
 - Money is integer minor units. Percentages are basis points.
@@ -48,10 +48,10 @@ Also load the matching country skill for the underlying rules (`uk-company-tax` 
 
 ## Where it lives in OpenBudget
 
-- Contract: `openbudget_core/lib/src/tax/tax_model.dart` (`TaxOpportunity`: id, title, explanation, source, `estimatedSavingMinor`, `deadline`) and `tax_rule_pack.dart` (`opportunities(input, report)`).
-- Packs: `gb/gb_tax_rules.dart`, `us/us_tax_rules.dart`, `ng/ng_opportunities.dart`, `de/de_opportunities.dart`. Rates in `*_rates.dart` or `*_tables.dart`.
-- Assistant: `openbudget_server/lib/src/money_guide/money_guide_prompt.dart` (static rules and entity brief), `agent_tool_registry.dart` (tools, propose tools), `agent_tax_reports.dart` (maps opportunities into `TaxOpportunityView`), `agent_proposal_service.dart` (apply and dismiss), `mcp/agent_mcp_gateway.dart` (`instructions`), `agent_proposal*.spy.yaml` (proposal model).
-- New guardrail code goes in `openbudget_core` as pure data and functions (opportunity grade, `announced` flag, perimeter class, disclaimer keys) so the server, app and MCP surface share one source. User-visible disclaimer strings go through `AppLocalizations`, with German text reviewed by a German speaker.
+- Keep calculations and rule data in `crates/openbudget-core/src/tax.rs`. Run `cargo test --locked -p openbudget-core` for domain tests.
+- Keep shared guidance rules in `crates/openbudget-core/src/guidance.rs`.
+- Implement the API in `openbudget_kit_backend/src/api/` and expose assistant tools through `openbudget_kit_backend/src/mcp/`.
+- New guardrail code goes in `openbudget-core` as pure data and functions (opportunity grade, `announced` flag, perimeter class, disclaimer keys) so the server, app and MCP surface share one source. User-visible disclaimer strings go through `openbudget_messages`, with German text reviewed by a German speaker.
 
 ## Testing
 

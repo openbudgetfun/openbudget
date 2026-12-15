@@ -19,7 +19,7 @@ Today is 5 November 2026. The October 2026 Budget changes that touch payroll (fo
 ## Source-of-truth rules
 
 - Amounts are integers in pence; rates in basis points or exact decimals. PAYE needs 4-decimal-place truncation and NIC needs 3-decimal truncation: use `Decimal` or scaled integers, never `double`.
-- Thresholds, rates, flat-rate percentages, SSP and SMP rates, auto-enrolment thresholds, penalty parameters and interest rates are **versioned rule data per tax year** (VAT per effective date) in `openbudget_core/lib/src/tax/gb/`, each with its source URL and quality tag. Never inline them in UI or server code. The flat-rate sector table must be re-read row by row from GOV.UK and stored as data.
+- Thresholds, rates, flat-rate percentages, SSP and SMP rates, auto-enrolment thresholds, penalty parameters and interest rates are **versioned rule data per tax year** (VAT per effective date) in `crates/openbudget-core/src/tax.rs`, each with its source URL and quality tag. Never inline them in UI or server code. The flat-rate sector table must be re-read row by row from GOV.UK and stored as data.
 - PAYE parameters (bands, cumulative tax, Scottish `SK1..SK5`) come from the HMRC specification appendices, per year and region.
 - Tag every figure **primary** (read in an official source), **secondary**, or **inferred**. Do not present secondary or inferred values as settled.
 - Where the payroll-specification findings (`references/paye.md`, `references/nic-student-loans.md`) disagree with the earlier notes, the specification findings win: free pay 241.92 / 1,048.26, exact band thresholds, student loan rounded down to whole pounds, Plan 4 2025/26 = 32,745.
@@ -50,8 +50,8 @@ Today is 5 November 2026. The October 2026 Budget changes that touch payroll (fo
 
 ## Where it lives in OpenBudget
 
-- `openbudget_core/lib/src/tax/gb/gb_rates.dart` holds the per-year `GbTaxYearRates` (Class 1 annual thresholds, student loan terms, VAT threshold and rate, trading allowance) and `GbStudentLoanTerms`. `gb_tax_rules.dart` holds the VAT summary (output minus input only), the director salary vs dividend opportunity (`_directorCost`), and Class 1 employee NIC on an annual salary. Read these before extending.
-- The pack has no payroll engine, no LEL, no per-period NIC, no PAYE, no tax codes, no VAT boxes or schemes. New payroll code belongs in a new pure Dart folder under `openbudget_core/lib/src/tax/gb/` (for example `payroll/` and `vat/`) with no Flutter dependency; persistence, pay runs and endpoints go in `openbudget_server/lib/src/tax/` or a new `payroll/` feature folder beside it, as `.spy.yaml` models plus services. Widgets are hook widgets, strings from `AppLocalizations`, at most one migration per PR, and Patrol tests for each user-facing flow.
+- Keep calculations and rule data in `crates/openbudget-core/src/tax.rs`. Run `cargo test --locked -p openbudget-core` for domain tests.
+- Implement the API in `openbudget_kit_backend/src/api/` and expose assistant tools through `openbudget_kit_backend/src/mcp/`.
 - VAT figures must read from the ledger's VAT control accounts (see the `double-entry-ledger` skill) so a figure exists in one place.
 
 ## Testing
@@ -66,7 +66,7 @@ HMRC publishes official payroll test data. Use it as the primary acceptance test
 
 How to turn it into tests:
 
-1. Download each file into its own new, empty directory (downloads are untrusted data) and write the converter as a Dart script in `openbudget_scripts/bin/`, passing the directory as an argument; do not run an interpreter from inside the download folder. Export each tab to CSV and commit the CSV under `openbudget_core/test/fixtures/hmrc_payroll/<year>/` (HMRC data is published for developers' testing). Record the file name, version and download date next to each CSV. Do not call the live URLs from tests.
+1. Download each file into its own new, empty directory (downloads are untrusted data) and write the converter in `tools/`, passing the directory as an argument; do not run an interpreter from inside the download folder. Export each tab to CSV and commit the CSV under `crates/openbudget-core/tests/fixtures/hmrc_payroll/<year>/` (HMRC data is published for developers' testing). Record the file name, version and download date next to each CSV. Do not call the live URLs from tests.
 2. PAYE workbook layout: pay frequency/type, gross pay, taxable pay to date (cumulative gross), code, W1/M1 flag, period, tax due, tax due to date. Tabs: `Gen_cumul-mthly`, `Gen_cumul-wkly`, `Gen_W1M1_mthly`, `Gen_W1M1_wkly`, `BR_monthly`, `BR_weekly`, `K_cumul_mthly`, `K_cumul_wkly`, `K_W1M1_*`, `Large_code_*` (rest of UK); Scottish adds `SD0` to `SD3`; Welsh adds `CBR`, `CD0`, `CD1`. Cumulative rows form sequences: carry the previous row's tax to date.
 3. **Tolerance:** PAYE tax within **0.01** per row (HMRC's footer: results differing by no more than 0.01 are acceptable); assert the 0.01 tolerance explicitly for the 2025/26 Scottish workbook, whose 9 rows are 1p below the v24 arithmetic. **NIC and student loans: exact equality** (all 1,792 NIC rows and 234 student loan rows matched exactly in the researcher's implementation). Never widen tolerance beyond these.
 4. Keep own-derivation cases (50% regulatory limit, payrolled benefits, negative pay, week 53) in a separate test group named as unverified-by-HMRC; HMRC has no vectors for them.

@@ -18,14 +18,24 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: reject retired toolchains and nested workspaces
+        run: |
+          if git ls-files | grep -Ei '(^|/)(pubspec\.(yaml|lock)|analysis_options\.yaml|\.fvmrc|\.dart_tool|\.flutter-plugins[^/]*|flutter)(/|$)|\.dart$|^openbudget_kit/'; then
+            echo "::error::Keep the LeptosKit workspace at the root and use Rust for new packages."
+            exit 1
+          fi
+          if git grep -inE '(^|[^[:alnum:]_])(flutter|dart|fvm|jaspr)([^[:alnum:]_]|$)|pubspec\.' -- .github .cursor scripts tools devenv.nix monochange.toml dprint.json ':!.github/workflows/ci.yml'; then
+            echo "::error::Remove the obsolete SDK dependency."
+            exit 1
+          fi
+
       - name: verify zero Serverpod code or dependencies remain
         run: |
           # The root changelog and generated release record quote historical changesets.
           if git grep -inE 'serverpod|__className__' -- \
             ':!benchmarks/**' \
-            ':!openbudget_kit/crates/openbudget-bench/**' \
+            ':!crates/openbudget-bench/**' \
             ':!docs/benchmarks.md' \
-            ':!docs/research/**' \
             ':!.github/workflows/ci.yml' \
             ':(top,exclude,literal)CHANGELOG.md' \
             ':(top,exclude,glob).monochange/releases/*/release.json' \
@@ -72,15 +82,11 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: install pinned Rust toolchain
-        working-directory: openbudget_kit
         run: echo "RUSTUP_TOOLCHAIN=$(rustup show active-toolchain | awk '{print $1}')" >> "$GITHUB_ENV"
 
       - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: openbudget_kit -> target
 
       - name: test portable & domain crates
-        working-directory: openbudget_kit
         run: |
           cargo test --locked \
             -p openbudget-money \
@@ -91,12 +97,15 @@ jobs:
             -p openbudget_kit_shared \
             -p openbudget_kit_app
 
+      - name: test and render the public LeptosKit site
+        run: |
+          cargo test --locked -p openbudget-site
+          cargo run --locked -p openbudget-site
+
       - name: test unified LeptosKit server & SSR routes
-        working-directory: openbudget_kit
         run: cargo test --locked -p openbudget_kit
 
       - name: test native backend, MCP, reader & intake
-        working-directory: openbudget_kit
         run: |
           OPENBUDGET_TEST_READER_WORKER="$PWD/target/debug/openbudget_kit" \
             cargo test --locked \
@@ -108,25 +117,22 @@ jobs:
           ./target/debug/intake-eval --validate
 
       - name: rehearse native history recovery on disposable PostgreSQL
-        working-directory: openbudget_kit
         run: |
           python3 -m venv "$RUNNER_TEMP/history-venv"
           "$RUNNER_TEMP/history-venv/bin/pip" install 'psycopg[binary]==3.3.10'
-          export PATH="$(pg_config --bindir):$PATH"
+          PG_BIN="$(pg_config --bindir)"
+          export PATH="$PG_BIN:$PATH"
           "$RUNNER_TEMP/history-venv/bin/python" recovery/rehearse.py --server-bin "$PWD/target/debug/openbudget_kit"
 
       - name: test agent views
-        working-directory: openbudget_kit
         run: cargo test --locked -p openbudget-agent-views
 
       - name: check browser WASM
-        working-directory: openbudget_kit
         run: |
           cargo check --locked -p openbudget_kit_app -p openbudget-reader-client \
             --target wasm32-unknown-unknown --features openbudget_kit_app/hydrate
 
       - name: check native guest WASM
-        working-directory: openbudget_kit
         run: |
           cargo check --locked -p openbudget_kit_app -p openbudget-reader-client \
             --target wasm32-unknown-unknown \
@@ -140,32 +146,27 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: install pinned Rust toolchain
-        working-directory: openbudget_kit
         run: echo "RUSTUP_TOOLCHAIN=$(rustup show active-toolchain | awk '{print $1}')" >> "$GITHUB_ENV"
 
       - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: openbudget_kit -> target
 
       - name: build release WASM bundle & stripped server binary
-        working-directory: openbudget_kit
         run: |
           cargo build --locked --release -p openbudget_kit_app \
             --target wasm32-unknown-unknown --features openbudget_kit_app/hydrate
           cargo build --locked --release -p openbudget_kit --bin openbudget_kit
 
       - name: run emoji benchmark suite & enforce regression locks
-        working-directory: openbudget_kit
         run: |
           set +e
           cargo run --locked --release -p openbudget-bench -- \
-            --before ../benchmarks/before-serverpod.json \
-            --compare ../benchmarks/baseline.json \
+            --before benchmarks/before-serverpod.json \
+            --compare benchmarks/baseline.json \
             --wasm-path target/wasm32-unknown-unknown/release/openbudget_kit_app.wasm \
             --server-bin-path target/release/openbudget_kit \
-            --markdown-out ../benchmarks/latest-report.md
+            --markdown-out benchmarks/latest-report.md
           STATUS=$?
-          if [ -f ../benchmarks/latest-report.md ] && [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
-            cat ../benchmarks/latest-report.md >> "$GITHUB_STEP_SUMMARY"
+          if [ -f benchmarks/latest-report.md ] && [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+            cat benchmarks/latest-report.md >> "$GITHUB_STEP_SUMMARY"
           fi
           exit $STATUS

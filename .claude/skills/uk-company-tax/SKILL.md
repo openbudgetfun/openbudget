@@ -1,6 +1,6 @@
 ---
 name: uk-company-tax
-description: UK limited company Corporation Tax and statutory accounts for small owner-managed companies (financial years 2025 and 2026). Load before touching `openbudget_core/lib/src/tax/gb/` company code, CT600 or CT600A boxes, marginal relief, associated companies, capital allowances (AIA, full expensing, writing-down, first-year allowances), iXBRL, FRS 105 or FRS 102 1A accounts, Companies House filings, confirmation statements, director's loan accounts, s455 tax, dividend legality or salary-versus-dividend logic.
+description: UK limited company Corporation Tax and statutory accounts for small owner-managed companies (financial years 2025 and 2026). Load before touching `crates/openbudget-core/src/tax.rs` company code, CT600 or CT600A boxes, marginal relief, associated companies, capital allowances (AIA, full expensing, writing-down, first-year allowances), iXBRL, FRS 105 or FRS 102 1A accounts, Companies House filings, confirmation statements, director's loan accounts, s455 tax, dividend legality or salary-versus-dividend logic.
 ---
 
 # UK company tax and statutory accounts
@@ -11,14 +11,14 @@ Financial years (FY) run 1 April to 31 March and are named by the start year: FY
 
 ## When to use
 
-- Editing company computations or categories in `openbudget_core/lib/src/tax/gb/` (`gb_tax_rules.dart` `_companyFigures` and `_corporationTax`, `gb_rates.dart`, `gb_categories.dart` `gb.co.*`).
+- Editing company computations or categories in `crates/openbudget-core/src/tax.rs`.
 - Adding a CT600, CT600A or iXBRL export, an accounts generator, or Companies House reminders.
 - Adding director's loan, s455, beneficial-loan or dividend features, or the salary-versus-dividend comparison (`gb.director_salary_vs_dividend`).
 - Writing any user-facing text about company tax. Also load `tax-planning-guardrails` if the text suggests an action.
 
 ## Source-of-truth rules
 
-- Every rate, limit, threshold and fee is per-FY (or per-tax-year for personal figures) rule data in `openbudget_core`, with `effective_from`, a source URL and a verified-on date. Never inline in UI or server code.
+- Every rate, limit, threshold and fee is per-FY (or per-tax-year for personal figures) rule data in `openbudget-core`, with `effective_from`, a source URL and a verified-on date. Never inline in UI or server code.
 - Money is integer pence. Ratios are exact: marginal relief fraction is 3/200 (150 basis points of the gap), hybrid rates are rational numbers of days. No binary floating point.
 - Grade every figure **primary** (read on GOV.UK, HMRC manuals, legislation.gov.uk), **secondary**, or **inferred**. Show announced-not-enacted figures behind an `announced` flag that never feeds a liability.
 - GOV.UK's "Director's loans" page is stale on the s455 rate (33.75%). The CT online service notice and CTM61505 say 35.75% for loans from 6 April 2026. Do not copy rates from a page without checking its date.
@@ -45,12 +45,10 @@ Financial years (FY) run 1 April to 31 March and are named by the start year: FY
 
 ## Where it lives in OpenBudget
 
-- Rule data: `openbudget_core/lib/src/tax/gb/gb_rates.dart` (`GbTaxYearRates`, `gbRatesByStartYear`, `gbRateSources`, `gbRulesVerifiedOn`). Company CT figures sit in the same per-tax-year table; move them to a per-FY company table keyed by FY start year when APs are introduced.
-- Computation: `gb_tax_rules.dart` (`_companyFigures`, `_corporationTax`, `_companyReport`, `_directorSplitOpportunity`, `_directorCost`, `_companyAssumptions`). Categories: `gb_categories.dart` (`gb.co.*`, CT600 box references).
-- Contract: `tax_rule_pack.dart` (`TaxRulePack`, `TaxInput.linked` for director books), `tax_model.dart` (`TaxReportLine.reportReference`, `TaxOpportunity`).
-- Server surface: `openbudget_server/lib/src/tax/` and `openbudget_server/lib/src/agent/agent_tax_reports.dart`.
-- New code belongs in `openbudget_core` as pure functions: `ctAssessment(ap, profits, associates, exemptDistributions)`, `capitalAllowances(pools, additions, ap)`, `s455(loans, repayments)`, `distributableReserves(...)`. Exports (CT600 data set, iXBRL) belong behind an interface in the server.
-- Knowledge cards: `openbudget_server/knowledge/gb/accounting/` holds the GB company cards for these rules. `dart run tool/generate_knowledge.dart` validates them and compiles `lib/src/money_guide/knowledge/knowledge_cards.g.dart`. Each card names the reference it distils.
+- Keep calculations and rule data in `crates/openbudget-core/src/tax.rs`. Run `cargo test --locked -p openbudget-core` for domain tests.
+- Implement the API in `openbudget_kit_backend/src/api/` and expose assistant tools through `openbudget_kit_backend/src/mcp/`.
+- New code belongs in `openbudget-core` as pure functions: `ctAssessment(ap, profits, associates, exemptDistributions)`, `capitalAllowances(pools, additions, ap)`, `s455(loans, repayments)`, `distributableReserves(...)`. Exports (CT600 data set, iXBRL) belong behind an interface in the server.
+- Check the company knowledge cards under `openbudget_kit_backend/knowledge/` when updating any figures.
 
 ## Money guide company accounting cards
 
@@ -72,15 +70,7 @@ the record-keeping duties themselves are primary.
 
 Encode every case in `references/test-vectors.md`. Compare pence exactly. HMRC's own example rounds MR to whole pounds (£2,094); compute in pence, round down to the penny as the repo does, and document the tolerance (vector 7 allows ±£1). Test rate and limit boundaries (50,000 and 250,000 exactly), associated-company scaling, short AP, hybrid WDA, AIA short period, s455 across the 6 April 2026 rate change, the 30-day matching rule, and dividend legality. Tests for announced rules must assert the FY2025 and FY2026 outputs do not move.
 
-The GB company Money guide set lives in
-`openbudget_server/test/money_guide/golden/gb-accounting.yaml`: 18
-scenarios against the `gb_company` fixture, with the expected figures in
-`references/test-vectors.md` section H. The multi-part cases carry typed
-`answers` blocks under the central grading contract. The file is
-schema-checked against the card corpus and the tool registry. The fixture,
-the per-country multi-file gate and the typed `answers` schema are central
-integration items; this branch does not edit the shared fixture registry or
-the eval harness.
+See section H of `references/test-vectors.md` for the synthetic company scenarios and expected figures.
 
 ## Unverified and changing
 

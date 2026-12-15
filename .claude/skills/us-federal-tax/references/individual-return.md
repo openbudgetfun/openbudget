@@ -74,7 +74,7 @@ Compute each deduction after AGI/MAGI is known, cap it, then phase it out. Never
 
 ## Pack status (as of 5 November 2026)
 
-Implemented in `openbudget_core/lib/src/tax/us/`: brackets, standard deduction, LTCG bands, SE tax, QBI at or below the threshold with the 2026 minimum deduction, NIIT, simple Schedule C, 21% C-corp, estimated-tax and retirement opportunities. Not implemented or differing from this skill:
+Implemented in `crates/openbudget-core/src/tax.rs`: brackets, standard deduction, LTCG bands, SE tax, QBI at or below the threshold with the 2026 minimum deduction, NIIT, simple Schedule C, 21% C-corp, estimated-tax and retirement opportunities. Not implemented or differing from this skill:
 
 - No Tax Table (formula to the cent; no whole-dollar rounding).
 - No Schedule 1-A, SALT cap, credits (CTC, EITC, other), AMT, age/blind or dependent standard deduction, itemized line detail, Additional Medicare on wages, Form 8959.

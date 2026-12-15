@@ -1,28 +1,25 @@
 # Multi-chain wallets
 
-Status: design, 13 November 2026.
-Audience: the owner, and the implementation agents working through the build plan in [section 10](#10-build-plan).
-Companions: [`data-model.md`](data-model.md) (the entity schema this extends), [`tax-jurisdictions.md`](tax-jurisdictions.md) (crypto tax: section 4.8 and tasks C6 to C9) and [`money-guide.md`](money-guide.md).
+November 2026 design proposal. See [native history](native-history.md) for the current limitations on provider access.
+See also [data model](data-model.md), [tax jurisdictions](tax-jurisdictions.md) and [Money guide](money-guide.md).
 
-The owner asked to "add support for all major blockchains even outside of Solana so that assets can be viewed from anywhere." Today a wallet is a Solana address, read through Helius, valued in US dollars and carried into net worth by a `crypto` account. This document extends that to every major chain. It covers which chains count, where their data comes from, how addresses are checked, how assets are priced and filtered, the one schema migration, how syncs run and what they cost, the app, and the order of the work.
+The proposal covers read-only wallet support across networks, address validation, pricing, account sync and the user interface.
 
 Viewing is read-only. OpenBudget never holds a private key, never asks for one, and never signs anything.
 
 Contents:
 
 1. [Decisions at a glance](#1-decisions-at-a-glance)
-2. [What exists today](#2-what-exists-today)
-3. [Chains](#3-chains)
-4. [Data sources](#4-data-sources)
-5. [Address input and validation](#5-address-input-and-validation)
-6. [Prices, spam and staleness](#6-prices-spam-and-staleness)
-7. [Schema](#7-schema)
-8. [Sync](#8-sync)
-9. [App](#9-app)
-10. [Build plan](#10-build-plan)
-11. [Owner decisions](#11-owner-decisions)
-12. [Risks](#12-risks)
-13. [Sources](#13-sources)
+2. [Chains](#3-chains)
+3. [Data sources](#4-data-sources)
+4. [Address input and validation](#5-address-input-and-validation)
+5. [Prices, spam and staleness](#6-prices-spam-and-staleness)
+6. [Schema](#7-schema)
+7. [Sync](#8-sync)
+8. [App](#9-app)
+9. [Owner decisions](#11-owner-decisions)
+10. [Risks](#12-risks)
+11. [Sources](#13-sources)
 
 ## 1. Decisions at a glance
 
@@ -33,21 +30,11 @@ Contents:
 5. **Prices:** CoinGecko on a paid plan (Basic, $35 a month, which carries the commercial licence) prices every chain except Solana. DefiLlama is the keyless fallback. Solana keeps Helius, Jupiter and Magic Eden. Price services receive asset ids, never wallet addresses.
 6. **A holding counts toward net worth only when it is priced and not suspected spam.** The classifier runs on every chain, including Solana. The user can hide or allow any holding, and that choice survives syncs.
 7. **A cached price counts for 7 days.** After that, the holding is unpriced until a source quotes it again. The app shows how old each network's amounts are, from its last successful read, and marks old prices.
-8. **One migration.** `WalletNetwork` moves to `openbudget_core` with 17 new values. `wallet` gains `scanNetworks` and a sealed HD descriptor. Holdings and transactions gain a backfilled `network`. Holdings also gain a `position` (available, staked or unclaimed rewards) and a `spamVerdict`. A new `wallet_network_state` table records each network's last read and history cursor. Existing Solana rows keep working.
+8. **Storage.** The native schema lives in `crates/openbudget-db/src/billing_wallets.rs`.
 9. **Reads and revaluations are separate.** A chain read (quantities) happens on connect, on pull-to-refresh, and on a plan cadence: every 24 hours on the free plan and every 6 hours on Plus. A revaluation (prices only, no chain calls) runs for every wallet every hour.
 10. **New chains launch holdings-only.** Transaction history follows chain by chain (EVM, Bitcoin, Tron, then the XRP Ledger), feeding the tax lot engine in [`tax-jurisdictions.md`](tax-jurisdictions.md#48-digital-assets-and-capital-gains) (tasks C7 and C9). Solana keeps its history.
 11. **Names such as ENS and SNS are out at launch.** ENS comes first if users ask.
 12. **The app has one paste field that detects the chain.** Each chain is a perforated stamp in a Riso spot ink. Holdings group by chain, and net worth breaks down by chain and by asset.
-
-## 2. What exists today
-
-- `WalletProvider.fetchSnapshot(network, address, untilSignature)` returns holdings with price candidates, parsed transactions and warnings. It does every network call before `WalletService` opens its transaction, so a slow provider never holds a row lock. `SolanaWalletProvider` implements it with Helius (balances, DAS assets, history), Jupiter (token prices) and Magic Eden (NFT floors).
-- `WalletService.sync` commits holdings, transactions, the `lastSignature` cursor, a FIFO P&L estimate and today's `account_valuation` (source `wallet`, in USD) in one transaction, or nothing. A failed sync marks the wallet `failed` and leaves the last committed facts alone.
-- `wallet` is unique on `(entityId, network, address)`, and `wallet_holding` is unique on `(walletId, assetId)`. `asset_price` caches prices on `(network, assetId)` for 15 minutes.
-- `WalletService._requireAddress` accepts only Solana addresses, and `_requireNetwork` only the two Solana networks. The app's add-account screen has one "Connect wallet" button with the Solana icon. It always sends `solanaMainnet`.
-- Quantities are `BigInt quantityRaw` with per-asset `decimals` (0 to 36). Values are `*Minor` integers in `priceCurrencyCode`. Wallet accounts are in USD ([`data-model.md`](data-model.md) Q8), and net worth converts them like any foreign account.
-
-What has to change for more chains: address parsing, the network list, a holding's network, per-network read state, an HD key store, a price source that is not Solana-specific, spam rules, and a sync that can partly succeed.
 
 ## 3. Chains
 
@@ -66,7 +53,7 @@ Market ranks are from CoinGecko-based rankings on 1 and 13 November 2026 ([secti
 ### 3.2 Later set, in build order
 
 1. **Hyperliquid** (HYPE ranked 9). It uses the same `0x` address as the EVM chains, and its public info API returns spot balances and staked HYPE with no key. It joins the EVM chain picker as one more network.
-2. **Dogecoin and Litecoin** (DOGE about 9 to 12, LTC about 25). These are UTXO chains that reuse the Bitcoin code with different address versions. One provider decision is still open ([task W8.2](#w8-later-chains)).
+2. **Dogecoin and Litecoin** (DOGE about 9 to 12, LTC about 25). These are UTXO chains that reuse the Bitcoin code with different address versions. One provider decision is still open.
 3. **Cardano** (ADA about 15 to 18). A Cardano wallet is a stake key with many addresses. Blockfrost reads it by stake address, with a free tier of 50,000 requests a day.
 4. **TON.** Outside the top 30 by market cap, but it has a large user base through Telegram's built-in wallet. Toncenter's free key allows 10 requests a second.
 5. **Sui** (about 30). Its JSON-RPC was switched off in October 2026, so the provider uses the GraphQL API.
@@ -204,7 +191,7 @@ The holdings model, asset identity and prices are ours. A vendor change replaces
 
 ### 4.6 Secrets the owner creates
 
-Each key is configured in `openbudget_kit/monosecret.toml` or via environment variables in the `HELIUS_API_KEY` pattern. A missing key turns its family off: `wallet.supportedNetworks` leaves it out, and the app hides it.
+Each key is configured in `monosecret.toml` or via environment variables in the `HELIUS_API_KEY` pattern. A missing key turns its family off: `wallet.supportedNetworks` leaves it out, and the app hides it.
 
 | Password key                    | Env fallback             | Needed from | Where                                                                 | Notes                                                                                                         |
 | ------------------------------- | ------------------------ | ----------- | --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
@@ -223,13 +210,11 @@ No key is needed for mempool.space, Blockstream Esplora, the XRP Ledger servers,
 
 ### 5.1 One parser, in core
 
-`openbudget_core/lib/src/wallets/address/` holds `WalletAddressParser.parse(String input)`. It is pure Dart, so the app checks input as the user types and the server checks again before any read. It never throws and never touches the network. It returns a Freezed sealed result:
+A shared Rust parser would check input locally in the app and again before a server read. It would return one of three outcomes.
 
 - `WalletAddressMatch`: one or more candidates. Each carries the `ChainFamily`, the networks it can be read on, the canonical form to store, the display form, and whether it is a single address or an HD key (with the key's script type).
 - `WalletAddressRefused`: a reason the input must not be used ([section 5.3](#53-inputs-we-refuse)).
 - `WalletAddressInvalid`: a short hint, such as "one character is wrong" when a checksum fails.
-
-Core gains two pure-Dart dependencies: `crypto` (SHA-256) and `pointycastle` (Keccak-256, RIPEMD-160 and secp256k1).
 
 ### 5.2 Per family
 
@@ -262,7 +247,7 @@ The app refuses these before anything leaves the device. The server refuses them
 ### 5.4 Extended public keys
 
 - **To a descriptor.** A `zpub` becomes `wpkh(xpub…/<0;1>/*)` and a `ypub` becomes `sh(wpkh(xpub…/<0;1>/*))`, using BIP 380 and 386 descriptors with BIP 389 multipath, with the key's version bytes set to `xpub`. A bare `xpub` is ambiguous: Ledger Live, for one, exports native SegWit accounts as `xpub`. The server derives receive addresses 0 to 19 for `pkh`, `sh(wpkh)`, `wpkh` and `tr` (BIP 86), and keeps the types with history. If none has history, it asks the user, defaulting to native SegWit. If two do, which is rare, it asks the user to pick one and to add the other as a second wallet.
-- **Derivation.** Non-hardened BIP 32 public derivation (CKDpub) runs in pure Dart on the server: secp256k1 from `pointycastle`, HMAC-SHA512 from `crypto`, then hash160 and the address encoding. Users export keys at the account level (`m/84'/0'/0'`), so the server needs only `/0/i` and `/1/i`.
+- **Derivation.** The server would derive public receive and change addresses from the account-level extended public key.
 - **Gap limit: 20 on both chains,** as BIP 44 specifies. Each read derives the receive and change chains from index 0, and stops each chain after 20 unused addresses in a row. The balance is the sum over all used addresses. A read costs one request per used address plus 40.
 - **Storage.** The descriptor is sealed into `descriptorCiphertext` and `descriptorNonce` (server-only). `address` holds `hd:` and the first 40 hex digits of SHA-256 of the canonical descriptor. That makes the same key added twice the same wallet, without the key stored in clear. The default account name carries the key type ("Bitcoin wallet, zpub"). The key is never sent back to the app.
 - **Later:** a pasted single-key descriptor (Sparrow and Bitcoin Core export them), multisig, and a configurable gap limit.
@@ -345,253 +330,7 @@ These are never suspected: native coins, and the catalogue's canonical assets on
 
 ### 7.1 The migration
 
-All wallet tables are defined natively in `openbudget_kit/crates/openbudget-db/src/billing_wallets.rs` via `#[leptoskit_db::table]`. Enum values are stored by name, so adding values never needs a migration.
-
-**`WalletNetwork` moves to core.** Following [`data-model.md` section 5.0](data-model.md#50-shared-enums-in-openbudget_core), it moves from `openbudget_server/lib/src/wallets/wallet_network.spy.yaml` to `openbudget_core/lib/src/models/wallet_network.spy.yaml`, so the parser and the chain catalogue share it with the server and the app. Existing names do not change, so stored rows do not change.
-
-```yaml
-### Which chain and network a wallet, holding, transaction or price is on.
-### Stored by name: append values, never rename one.
-enum: WalletNetwork
-serialized: byName
-values:
-  - solanaMainnet
-  - solanaDevnet
-  - bitcoinMainnet
-  - ethereumMainnet
-  - baseMainnet
-  - arbitrumOne
-  - opMainnet
-  - polygonPos
-  - bnbSmartChain
-  - avalancheCChain
-  - tronMainnet
-  - xrplMainnet
-  - hyperliquid
-  - dogecoinMainnet
-  - litecoinMainnet
-  - cardanoMainnet
-  - tonMainnet
-  - suiMainnet
-  - aptosMainnet
-```
-
-All values arrive at once, so the app and the catalogue are complete from the first release. Whether a network is usable is the server's answer, from `wallet.supportedNetworks`: a network is supported when its family's provider is registered and its secret is set. Lighting up a chain therefore needs no app release.
-
-`ChainFamily` is a plain Dart enum in core: `solana`, `bitcoin`, `evm`, `tron`, `xrpl`, `dogecoin`, `litecoin`, `cardano`, `ton`, `sui` and `aptos`. It is derived from the network and never stored. `WalletNetworkRules` (an extension in core) gives each network its family, testnet flag, native symbol and decimals, display name, EVM chain id and catalogue entry.
-
-**`wallets/wallet.spy.yaml`:**
-
-```yaml
-### A read-only blockchain wallet whose holdings value one crypto account.
-###
-### One wallet is one address, or one HD key, in one chain family. An EVM
-### wallet reads every network in scanNetworks; any other wallet reads its
-### one network.
-class: Wallet
-table: wallet
-fields:
-  id: UuidValue?, defaultPersist=random_v7
-  entityId: UuidValue, relation(parent=entity, onDelete=Cascade)
-  ### The crypto account carrying the wallet's value into net worth.
-  accountId: UuidValue, relation(parent=account, onDelete=Cascade)
-  ### The wallet's home network, which fixes its chain family. Every EVM
-  ### wallet uses ethereumMainnet here, so one EVM address is one wallet,
-  ### and lists the networks it reads in scanNetworks.
-  network: WalletNetwork
-  ### The address in its family's canonical form (core WalletAddressParser).
-  ### For an HD wallet, `hd:` and the first 40 hex digits of the SHA-256 of
-  ### its canonical descriptor, so the key is never stored in clear.
-  address: String
-  ### EVM wallets: the networks each read covers, in display order. Null for
-  ### every other family.
-  scanNetworks: List<WalletNetwork>?
-  ### HD wallets: the BIP 380 output descriptor, sealed with SecretBox.
-  ### Written together with descriptorNonce or not at all.
-  descriptorCiphertext: String?, scope=serverOnly
-  descriptorNonce: String?, scope=serverOnly
-  label: String?
-  ### Solana only: the newest signature already processed. Other families
-  ### keep history positions in wallet_network_state.
-  lastSignature: String?
-  syncStatus: SyncStatus, default=pending
-  lastSyncedAt: DateTime?
-  lastSyncError: String?
-  createdAt: DateTime, default=now
-  updatedAt: DateTime, default=now
-indexes:
-  wallet_account_unique_idx:
-    fields: accountId
-    unique: true
-  wallet_entity_network_address_unique_idx:
-    fields: entityId, network, address
-    unique: true
-  wallet_address_idx:
-    fields: address
-```
-
-Why a home network instead of a stored family column: the family is a pure function of the network, so a second column would be a second source of truth. Existing Solana rows also need no backfill, and the unique index already means "one wallet per family and address".
-
-**`wallets/wallet_holding.spy.yaml`:**
-
-```yaml
-### The current quantity and valuation of one asset in a wallet, on one
-### network and in one position.
-class: WalletHolding
-table: wallet_holding
-fields:
-  id: UuidValue?, defaultPersist=random_v7
-  walletId: UuidValue, relation(parent=wallet, onDelete=Cascade)
-  ### The network the asset is on. A single-network wallet's holdings use the
-  ### wallet's network.
-  network: WalletNetwork
-  ### The asset on that network: `native`, or the contract, mint, coin type,
-  ### jetton master or policy-and-name unit (multichain-wallets.md 7.2).
-  assetId: String
-  ### Spendable, staked or unclaimed. Each position of an asset is its own
-  ### holding.
-  position: HoldingPosition, default=available
-  symbol: String?
-  name: String?
-  ### The token standard or program: a Solana token program id, or erc20,
-  ### trc20, trc10, xrplIou, jetton, cardanoNative, suiCoin or aptosFa.
-  tokenProgram: String?
-  decimals: int
-  ### Quantity in the asset's base units (lamports, wei, satoshis, sun,
-  ### drops).
-  quantityRaw: BigInt
-  isNft: bool, default=false
-  ### Whether the holding counts toward net worth. The classifier sets clean
-  ### or suspected; a user choice overrides it and survives syncs.
-  spamVerdict: SpamVerdict, default=clean
-  ### ISO 4217 code that unitPrice and every *Minor field here are in.
-  priceCurrencyCode: String?
-  ### Price of one whole token, exact decimal string.
-  unitPrice: String?
-  ### Quantity times unitPrice, in priceCurrencyCode minor units, half up.
-  valueMinor: int?
-  priceSource: PriceSource?
-  priceQuality: PriceQuality, default=unpriced
-  priceConfidence: Confidence?
-  priceAsOf: DateTime?
-  ### Estimated acquisition cost of the current quantity.
-  costBasisMinor: int?
-  ### Estimated realised gain or loss accumulated for this asset.
-  realizedPnlMinor: int?
-  pnlAsOf: DateTime?
-  ### JSON subset of the asset's metadata.
-  metadataJson: String?
-  updatedAt: DateTime, default=now
-indexes:
-  wallet_holding_wallet_asset_unique_idx:
-    fields: walletId, network, assetId, position
-    unique: true
-  wallet_holding_asset_idx:
-    fields: network, assetId
-```
-
-**`wallets/holding_position.spy.yaml`** (new):
-
-```yaml
-### Whether a holding is spendable now, or staked or unclaimed. Every
-### position counts toward net worth; the app shows them apart.
-enum: HoldingPosition
-serialized: byName
-values:
-  ### Spendable now.
-  - available
-  ### Staked, frozen or delegated: still owned, not spendable now.
-  - staked
-  ### Rewards earned but not yet claimed or withdrawn.
-  - unclaimedRewards
-```
-
-**`wallets/spam_verdict.spy.yaml`** (new):
-
-```yaml
-### Whether a holding counts toward net worth.
-enum: SpamVerdict
-serialized: byName
-values:
-  ### Counted when priced.
-  - clean
-  ### Matched a spam rule; not counted until the user allows it.
-  - suspected
-  ### The user hid it; never counted.
-  - hiddenByUser
-  ### The user allowed it; counted when priced, whatever the rules say.
-  - allowedByUser
-```
-
-**`wallets/wallet_transaction.spy.yaml`:** add `network` and widen three doc comments. The other fields are unchanged.
-
-```yaml
-  walletId: UuidValue, relation(parent=wallet, onDelete=Cascade)
-  ### The network the transaction is on.
-  network: WalletNetwork
-  ### The transaction id: a Solana signature, an EVM or Tron hash, a Bitcoin
-  ### txid or an XRP Ledger hash.
-  signature: String
-  ### Solana slot, block height or ledger index; orders transactions within
-  ### one network.
-  slot: int
-  # ... unchanged fields ...
-  ### Raw provider payload.
-  rawJson: String?, scope=serverOnly
-indexes:
-  wallet_transaction_wallet_signature_unique_idx:
-    fields: walletId, network, signature
-    unique: true
-  wallet_transaction_wallet_time_idx:
-    fields: walletId, occurredAt
-```
-
-The doc comments on `txType` and `source` change from "Helius …" to "the provider's vocabulary, such as Helius `SWAP`".
-
-**`wallets/wallet_network_state.spy.yaml`** (new):
-
-```yaml
-### One network's read state for one wallet: when its holdings were last read,
-### why the last read failed, and where history sync stopped.
-class: WalletNetworkState
-table: wallet_network_state
-fields:
-  id: UuidValue?, defaultPersist=random_v7
-  walletId: UuidValue, relation(parent=wallet, onDelete=Cascade)
-  network: WalletNetwork
-  ### When holdings on this network were last read successfully.
-  lastReadAt: DateTime?
-  ### The last read's failure in plain words, cleared by the next success.
-  lastError: String?
-  ### Provider-defined history position (a block number, ledger index, page
-  ### key or transaction id). Null until history sync covers this network.
-  historyCursor: String?, scope=serverOnly
-  updatedAt: DateTime, default=now
-indexes:
-  wallet_network_state_wallet_network_unique_idx:
-    fields: walletId, network
-    unique: true
-```
-
-**`wallets/price_source.spy.yaml`:** append `coingecko` and `defillama`. **`asset_price`:** unchanged.
-
-**Backfill.** Adding a non-null `network` column on tables that already have rows requires a two-step backfill in SQL for both `wallet_holding` and `wallet_transaction`:
-
-```sql
-ALTER TABLE "wallet_holding" ADD COLUMN "network" text;
-UPDATE "wallet_holding" AS h SET "network" = w."network"
-  FROM "wallet" AS w WHERE h."walletId" = w."id";
-ALTER TABLE "wallet_holding" ALTER COLUMN "network" SET NOT NULL;
-```
-
-The new enum columns with defaults (`position`, `spamVerdict`) fill themselves. `test/schema/schema_definition_test.dart` asserts a single migration today. It changes to: the reset is the first migration, and the newest migration's `definition.sql` has the new table and columns. `docs/data-model.md` section 5.7 is updated to match.
-
-**Non-table classes** (no migration):
-
-- `WalletPreview` (`network`, `address`, `networks: List<WalletPreviewNetwork>`, `warnings`).
-- `WalletPreviewNetwork` (`network`, `holdingCount`, `pricedHoldingCount`, `valueMinor`, `valueCurrencyCode`, `readError`).
-- `WalletSyncResult` gains `failedNetworks: List<WalletNetwork>` and `suspectedHoldingCount: int`.
-- `CryptoBreakdownRow` for net worth (W6.4).
+All wallet tables are defined natively in `crates/openbudget-db/src/billing_wallets.rs` via `#[leptoskit_db::table]`. Enum values are stored by name, so adding values never needs a migration.
 
 ### 7.2 Asset identity
 
@@ -612,33 +351,9 @@ The `assetId` of a token is the asset's own id on its network, in canonical form
 
 `quantityRaw` and `decimals` keep their meaning: integer base units, with 0 to 36 decimals, validated by `_requireHoldingQuantity` as today. Nothing sums quantities across networks. Each network's USDC is its own holding, and only `valueMinor` adds up.
 
-### 7.3 What stays the same for Solana
-
-- No Solana column changes meaning. `lastSignature` stays as Solana's cursor; moving it into `wallet_network_state` is a possible follow-up, not part of this work.
-- Holdings and transactions get `network = solanaMainnet` (or `solanaDevnet`) from the backfill.
-- `SolanaWalletProvider` keeps its logic and its files. W1.4 adapts its signature mechanically.
-- Two behaviours change on purpose: the spam classifier now applies, and cached prices stop counting after 7 days.
-
 ## 8. Sync
 
 ### 8.1 The provider seam
-
-```dart
-/// What one read covers.
-final class WalletReadRequest {
-  final WalletNetwork homeNetwork;
-  final List<WalletNetwork> networks; // scanNetworks, or [homeNetwork]
-  final String address;               // canonical, or the hd: id
-  final String? descriptor;           // opened by the service; HD only
-  final String? untilSignature;       // Solana history cursor
-  final Map<WalletNetwork, String> historyCursors;
-  final bool includeHistory;          // false for every new family until W9
-}
-
-abstract interface class WalletProvider {
-  Future<WalletProviderSnapshot> fetchSnapshot(WalletReadRequest request);
-}
-```
 
 `WalletProviderSnapshot` gains `readNetworks`, `failedNetworks` (a network mapped to a plain-words reason) and `historyCursors`. Each `WalletProviderHolding` gains `network` and `position`. A `WalletProviderRegistry` maps each `ChainFamily` to a factory that is given the session. It replaces today's single Helius factory, and its test override stays. Every network call still happens before the transaction opens.
 
@@ -678,7 +393,7 @@ A **read** calls the chain for quantities, then prices them. A **revaluation** r
 | Scheduled, Plus      | read every 6 hours                                                                | The owner's plan comes from `EntitlementService.activeFor`                                        |
 | Hourly, every wallet | price sweep for stale held assets, then revaluation of wallets not read this hour | One CoinGecko call per network with stale assets (up to 515 each)                                 |
 
-`WalletRefreshFutureCall` registers as `wallet-refresh-hourly`, beside `fx-refresh-hourly` in `server.dart`. It caps scheduled reads per run (500 to start), packs two EVM wallets into one Alchemy request, and caches token metadata (decimals and symbols) in memory per network and contract. Scheduled reads and manual syncs use the same account-then-wallet lock order as today.
+Scheduled reads and manual syncs would use the same account-then-wallet lock order.
 
 ### 8.3 Partial failure and what the user sees
 
@@ -722,13 +437,13 @@ A **read** calls the chain for quantities, then prices them. A **revaluation** r
 
 ## 9. App
 
-Design direction only. The look follows [`branding.md`](branding.md) (Riso Overprint) and the `openbudget_ui` components. All copy comes from `AppLocalizations`.
+Design direction for the shared LeptosKit app. See [branding](branding.md).
 
 ### 9.1 Add a wallet
 
 - **The entry point.** The add-account screen's "Connect wallet" button with the Solana icon becomes "Add a crypto wallet" with the `wallet` icon.
 - **One paste field** (`ObTextField`): "Paste an address or extended public key." The core parser runs as the user types. Under the field, the detected chain lands as a **chain stamp**: a perforated postage stamp lettered in Skribble Mono ("BITCOIN · ZPUB", "ETHEREUM + 6"), in its family's spot ink.
-- **`ObChainStamp`** is a new component beside `ObCurrencyStamp` in `ob_postmark.dart`. It reuses that stamp, with two differences: a fixed ink per family (Bitcoin tangerine, EVM lilac, Solana teal, Tron pink, XRP Ledger sky, later chains spread over the six inks), and an `inked` or outline state for pickers. The chain's name is always lettered on it, because the word carries the meaning, never the colour. There are no third-party chain logos; everything is drawn with the Skribble pen.
+- Chain stamps use a consistent colour for each family and always include its name.
 - **The EVM picker** is a wrap of stamps. Found networks are inked, with their value in tabular Skribble figures; empty ones are outlines. Tap to toggle, then "Add wallet". The same layout asks the Sui-or-Aptos and script-type questions ([section 5.6](#56-ambiguous-input)).
 - **Refusals** use `ObStatePanel` in the overspent tone, with the plain words from [section 5.3](#53-inputs-we-refuse).
 - **The app passes a localised `accountName`** ("Ethereum wallet (0xAb…12cD)", "Bitcoin wallet, zpub"), so server-made names stay a fallback.
@@ -747,317 +462,6 @@ Design direction only. The look follows [`branding.md`](branding.md) (Riso Overp
 - A **Crypto** section on the net worth screen draws one overprint bar: the chains stacked in their spot inks, with the teal second print off-register, as the mark does. The rows below list each chain with its value in the reporting currency and its share.
 - A toggle switches to **by asset**. Natives and the catalogue's canonical tokens merge across networks (all USDC is one row). Everything else is one row per network and asset. The top eight are shown, then "Other".
 - Figures come from a new server call, `report.cryptoBreakdown(entityId, grouping)`. It sums counted `valueMinor` across the entity's wallet holdings and converts them with the FX the net worth report uses, as of today.
-
-## 10. Build plan
-
-### 10.1 Milestones
-
-| Milestone | Scope                                                         | Tasks  | Depends on                                 |
-| --------- | ------------------------------------------------------------- | ------ | ------------------------------------------ |
-| **W1**    | Foundation: chain catalogue, parser, migration, provider seam | 5      | none                                       |
-| **W2**    | Prices, spam and staleness                                    | 2      | W2.1 on W1.1; W2.2 on W1.5                 |
-| **W3**    | EVM                                                           | 1      | W1.5, W2.1                                 |
-| **W4**    | Bitcoin                                                       | 2      | W1.5, W2.1                                 |
-| **W5**    | Tron and the XRP Ledger                                       | 2      | W1.5, W2.1                                 |
-| **W6**    | App                                                           | 5      | W6.1 none; the rest on W1.5, W2.2 and W3.1 |
-| **W7**    | Cadence, cost and privacy hardening                           | 2      | W2, W3                                     |
-|           | **Launch total**                                              | **19** |                                            |
-| **W8**    | Later chains                                                  | 6      | Launch                                     |
-| **W9**    | History for tax                                               | 6      | Launch, and `tax-jurisdictions.md` C7      |
-|           | **Total**                                                     | **31** |                                            |
-
-Order and parallelism:
-
-- W1 runs in order: W1.1 and W1.2 in parallel, then W1.3, W1.4 and W1.5.
-- W2, W3, W4 and W5 can then run in parallel. Their shared files are the provider registry, `passwords.example.yaml` and the core catalogue, which make small, mechanical merges.
-- W6.1 can start at any time. W6.2 to W6.5 wait for W1.5, W2.2 and W3.1.
-- Each W8 chain is independent. W9 follows the tax plan.
-
-Markers:
-
-- **[S]** means the task needs a secret the owner creates first ([section 4.6](#46-secrets-the-owner-creates)).
-- **[R]** means the task starts with research that decides something. That research uses no personal data in any search and records its sources in the pull request.
-
-### 10.2 How every task runs
-
-- **One task is one pull request** on a `feat/`, `fix/`, `test/` or `docs/` branch. It carries a developer changeset, and a `user_feat` changeset too when people will notice the change (root `CLAUDE.md`).
-- **No live network calls in tests.** Vendor responses are recorded as fixtures under `openbudget_server/test/fixtures/wallets/<vendor>/`, with any API key removed. Live smoke checks are manual and use well-known public addresses (a foundation's or an exchange's published address), never the owner's.
-- **Every code task ends green** on its test command, plus `melos run analyze` (`--fatal-infos`) and `dprint check`. Server tests need Postgres (`devenv up`). App tasks also pass their widget tests and the named Patrol flow.
-- **Only W1.3 creates a migration.** Any later task that finds it needs a column stops and asks.
-- **A task that needs a new secret** adds it, with a comment, to `openbudget_server/config/passwords.example.yaml`, and reads it with the environment fallback in [section 4.6](#46-secrets-the-owner-creates).
-- **Never log** full addresses, descriptors, API keys or request URLs.
-
-### 10.3 Tasks
-
-#### W1. Foundation
-
-**W1.1 Shared `WalletNetwork` and the chain catalogue.**
-
-- Goal: move `WalletNetwork` to `openbudget_core/lib/src/models/` with every value from [section 7.1](#71-the-migration). Add `ChainFamily`, `WalletNetworkRules` (family, testnet flag, native symbol and decimals, display name, EVM chain id) and a `ChainCatalog` of canonical tokens per network (USDT, USDC, DAI, WETH and WBTC where they exist). Switch server and app imports. Price ids are left for W2.1.
-- Files: `openbudget_core/lib/src/models/wallet_network.spy.yaml`, `openbudget_core/lib/src/wallets/`, generated code in core, server and client, the import sites, `openbudget_core/test/wallets/chain_catalog_test.dart`.
-- Acceptance:
-  - the existing names serialise exactly as before;
-  - every value has a catalogue entry with its family (a parity test);
-  - canonical contracts are cited, from each issuer's or chain's own documentation;
-  - existing wallet tests pass unchanged.
-- Test: `cd openbudget_core && dart test test/wallets/` and `cd openbudget_server && dart test test/unit/wallets/`.
-
-**W1.2 The address parser.**
-
-- Goal: `WalletAddressParser` for every launch family, with the refusals and HD key recognition (version bytes only, no derivation). Section 5 is the spec.
-- Files: `openbudget_core/lib/src/wallets/address/`, `openbudget_core/pubspec.yaml` (add `crypto`, `pointycastle`), `openbudget_core/test/wallets/address/`.
-- Acceptance:
-  - the BIP 173 and BIP 350 valid and invalid vectors pass;
-  - the EIP-55 examples pass;
-  - known Tron and XRP Ledger addresses pass, and one changed character fails;
-  - `xpub`, `ypub` and `zpub` are recognised, and `Ypub`, `Zpub`, `tpub` and `vpub` are refused;
-  - every private-key, recovery-phrase and testnet form in section 5.3 is refused;
-  - an X-address with a tag is refused;
-  - `0x` with 64 hex digits is refused;
-  - Solana parity with `_isSolanaAddress` holds on 1,000 generated inputs;
-  - `parse` never throws, which a fuzz test of random strings checks.
-- Test: `cd openbudget_core && dart test test/wallets/address/`.
-
-**W1.3 The one migration.**
-
-- Goal: every `.spy.yaml` change in [section 7.1](#71-the-migration), generated code, the migration with the backfill, the updated schema test, and `docs/data-model.md` section 5.7.
-- Files: `openbudget_server/lib/src/wallets/*.spy.yaml`, `openbudget_server/migrations/<new>/`, `openbudget_server/test/schema/schema_definition_test.dart`, `docs/data-model.md`, generated code.
-- Acceptance:
-  - exactly one new migration;
-  - applied to a local database that already holds a synced Solana wallet, every holding and transaction keeps its data and gets `network = solanaMainnet`, shown with `psql` output in the pull request;
-  - the schema test checks the new table, columns and indexes;
-  - the Solana wallet tests pass.
-- Test: `cd openbudget_server && dart test test/schema/ test/wallets/`.
-
-**W1.4 Provider seam v2 and the registry.**
-
-- Goal: `WalletReadRequest`, the snapshot's per-network results, `network` and `position` on provider holdings, and `WalletProviderRegistry` by family. Adapt `SolanaWalletProvider` mechanically (it reads `request.networks.single` and tags holdings with it), with no change to its logic.
-- Files: `openbudget_server/lib/src/wallets/wallet_provider.dart`, `wallet_provider_registry.dart`, `solana_wallet_provider.dart` (signature only), `wallet_service.dart` (provider lookup only), tests.
-- Acceptance:
-  - the Solana provider's tests pass with only construction changes;
-  - the registry reports a family as unsupported when its secret is missing;
-  - a test proves no provider call happens inside a database transaction.
-- Test: `cd openbudget_server && dart test test/unit/wallets/ test/wallets/`.
-
-**W1.5 Multi-network sync and the new endpoints.**
-
-- Goal:
-  - commit per network, with `wallet_network_state`, partial failure and user-safe errors;
-  - `connect` validates through the core parser (replacing `_requireAddress` and `_requireNetwork`) and takes `scanNetworks`;
-  - add `wallet.preview` (rate limited), `wallet.supportedNetworks`, `wallet.setScanNetworks` and `wallet.listNetworkStates`;
-  - `WalletSyncResult` gains its new fields.
-- Files: `openbudget_server/lib/src/wallets/wallet_service.dart`, `wallet_endpoint.dart`, the new class `.spy.yaml` files, the generated client, `openbudget_server/test/wallets/`.
-- Acceptance, with a fake two-network EVM provider:
-  - a failure on one network keeps that network's holdings and records its error, and the other network commits;
-  - an all-network failure leaves every fact untouched;
-  - the 21st preview in an hour is rejected;
-  - a refused input never reaches a provider;
-  - Solana connect and sync behave as before.
-- Test: `cd openbudget_server && dart test test/wallets/`.
-
-#### W2. Prices, spam and staleness
-
-**W2.1 [S] CoinGecko, DefiLlama and `PriceService`.**
-
-- Goal:
-  - clients for `/simple/price` and `/simple/token_price/{platform}` (both chunked at 515, pro or demo host by key) and DefiLlama `prices/current`;
-  - a `PriceService` that resolves a set of `(network, assetId)` pairs through `asset_price`, then CoinGecko, then DefiLlama, and writes the cache;
-  - CoinGecko and DefiLlama ids pinned into the catalogue from `/coins/list` and `/asset_platforms`, with a `--check` script that diffs them;
-  - `PriceSource` values `coingecko` and `defillama`.
-- Files: `openbudget_server/lib/src/wallets/prices/`, the core catalogue, `passwords.example.yaml`, fixtures, tests.
-- Acceptance:
-  - one call serves 515 assets;
-  - a cache hit makes no call;
-  - DefiLlama below the confidence threshold is ignored;
-  - a symbol is never used as a key;
-  - the threshold is justified from recorded samples in the pull request;
-  - no address appears in any price request (an asserting fake HTTP client checks this).
-- Test: `cd openbudget_server && dart test test/unit/wallets/prices/`.
-
-**W2.2 Spam classifier, verdicts and valuation rules.**
-
-- Goal: `WalletSpamClassifier` ([section 6.3](#63-spam-and-scam-filtering)) run on every read for every family, `wallet.setHoldingVerdict`, valuation summing counted holdings only, and the 7-day limit on cached prices.
-- Files: `openbudget_server/lib/src/wallets/wallet_spam_classifier.dart`, `wallet_service.dart`, `wallet_endpoint.dart`, tests.
-- Acceptance:
-  - a fake USDT on Ethereum, a "visit claim-site.com" token and an unlisted $50,000 outlier are suspected;
-  - real USDC and native coins never are;
-  - `allowedByUser` survives a resync and counts;
-  - a Solana wallet's valuation excludes a suspected token;
-  - a price 8 days old leaves the holding unpriced.
-- Test: `cd openbudget_server && dart test test/unit/wallets/ test/wallets/`.
-
-#### W3. EVM
-
-**W3.1 [S] Alchemy EVM provider.**
-
-- Goal: `AlchemyEvmProvider` on `assets/tokens/by-address`:
-  - networks chunked by five, and two wallets per request in scheduled runs;
-  - `pageKey` paging, and per-network partial errors mapped to `failedNetworks`;
-  - native coins mapped per network, and ERC-20 metadata;
-  - `withPrices: false`, with prices from `PriceService`;
-  - the key kept out of every message.
-  - Preview reads every supported EVM network.
-  - Before coding, confirm in the Alchemy dashboard that BNB Smart Chain and Avalanche C-Chain are supported by this endpoint, and pin the network slugs (`polygon-mainnet` or `matic-mainnet`).
-- Files: `openbudget_server/lib/src/wallets/evm/`, the registry, fixtures, tests.
-- Acceptance:
-  - recorded fixtures for all seven networks map to holdings with exact `quantityRaw`;
-  - a partial error on one network leaves the others committed;
-  - a manual smoke run against a well-known public address is recorded in the pull request.
-- Test: `cd openbudget_server && dart test test/unit/wallets/evm/ test/wallets/`.
-
-#### W4. Bitcoin
-
-**W4.1 Esplora provider for single addresses.**
-
-- Goal: an `EsploraClient` with configurable base URLs (mempool.space, then Blockstream), a 5-requests-a-second throttle per host, `Retry-After` honoured on 429, and failover. Add `BitcoinWalletProvider` for single addresses (confirmed plus mempool balance).
-- Files: `openbudget_server/lib/src/wallets/bitcoin/`, fixtures, tests.
-- Acceptance:
-  - funded minus spent equals `quantityRaw` across confirmed and mempool stats;
-  - a 429 from the first host fails over to the second;
-  - the throttle holds under a burst of 50 calls.
-- Test: `cd openbudget_server && dart test test/unit/wallets/bitcoin/`.
-
-**W4.2 [S] HD keys: descriptors, derivation, gap scan, sealing.**
-
-- Goal:
-  - turn keys into canonical descriptors;
-  - BIP 32 public derivation in pure Dart for `pkh`, `sh(wpkh)`, `wpkh` and `tr`;
-  - the gap-20 scan on both chains;
-  - script-type probing for a bare `xpub`;
-  - the `hd:` identity, and sealing with `walletDescriptorEncryptionKey`.
-- Files: `openbudget_server/lib/src/wallets/bitcoin/hd/`, `wallet_service.dart` (seal and open), tests.
-- Acceptance:
-  - the BIP 32 public-derivation vectors and the BIP 49, 84 and 86 address vectors pass;
-  - a fixture wallet with a used address at index 25 after a gap of 5 is found;
-  - the same key added twice is one wallet;
-  - the descriptor never appears in a client model, a log or an error;
-  - a missing encryption key refuses HD wallets with a clear message.
-- Test: `cd openbudget_server && dart test test/unit/wallets/bitcoin/ test/wallets/`.
-
-#### W5. Tron and the XRP Ledger
-
-**W5.1 [S] TronGrid provider.**
-
-- Goal: TRX, frozen TRX (Stake 2.0) as `staked`, TRC-20 from `/v1/accounts/{address}` with `decimals()` cached per contract, and TRC-10 with its precision.
-- Files: `openbudget_server/lib/src/wallets/tron/`, fixtures, tests.
-- Acceptance:
-  - a USDT-TRC20 fixture maps to 6 decimals and its canonical contract;
-  - frozen TRX is its own `staked` holding;
-  - an invalid key gives a plain-words error.
-- Test: `cd openbudget_server && dart test test/unit/wallets/tron/`.
-
-**W5.2 XRP Ledger provider.**
-
-- Goal: `account_info` (XRP, with the reserve in metadata) and `account_lines` (paged by marker) as `<currency>.<issuer>` holdings at 15 decimals. Fail over across the three public servers. Surface the RequireDest warning in preview.
-- Files: `openbudget_server/lib/src/wallets/xrpl/`, fixtures, tests.
-- Acceptance:
-  - a 40-hex currency code round-trips;
-  - a trust line with a negative balance (the user owes the issuer) is skipped with a warning;
-  - an unfunded account reads as empty, not as an error.
-- Test: `cd openbudget_server && dart test test/unit/wallets/xrpl/`.
-
-#### W6. App
-
-**W6.1 `ObChainStamp`.**
-
-- Goal: the chain stamp of [section 9.1](#91-add-a-wallet), with a fixed ink per family and inked and outline states, in `openbudget_ui`.
-- Files: `archived_flutter/openbudget_ui/lib/src/flourish/ob_postmark.dart` (or a sibling file), `archived_flutter/openbudget_ui/test/flourish_test.dart`.
-- Acceptance:
-  - each family renders with its ink and lettered name;
-  - the semantics label names the chain and its state;
-  - contrast passes the palette test in both print runs.
-- Test: `cd archived_flutter/openbudget_ui && flutter test`.
-
-**W6.2 Add a wallet.**
-
-- Goal: the paste field with live detection, refusals, the EVM picker on `wallet.preview`, the ambiguity questions, the localised account name, and the success postmark.
-- Files: `archived_flutter/openbudget_app/lib/src/features/accounts/screens/add_account_screen.dart` (or a new `add_wallet_step.dart`), `wallet_provider.dart`, `archived_flutter/openbudget_app/lib/l10n/app_en.arb`, `archived_flutter/openbudget_app/test/features/accounts/screens/`, `archived_flutter/openbudget_app/integration_test/wallet_flow_test.dart`, `integration_test/common/patrol_helpers.dart`, `integration_test/common/test_data.dart`.
-- Acceptance:
-  - a pasted EVM address shows the picker with found networks selected;
-  - a pasted recovery phrase clears the field and shows the refusal, and no request is sent (the widget test asserts the client was not called);
-  - a `zpub` connects as a Bitcoin HD wallet;
-  - the Patrol flow adds an EVM wallet against a faked server.
-- Test: `cd archived_flutter/openbudget_app && flutter test test/features/accounts/` and `PATROL_TEST_GLOB=integration_test/wallet_flow_test.dart ./tools/run_patrol_integration_tests.sh`.
-
-**W6.3 Holdings grouped by chain.**
-
-- Goal: [section 9.2](#92-holdings-grouped-by-chain): network sections, positions, price-quality chips, the Hidden group with Show and Hide, failed-network notes, and `_WalletHoldingsSection` as a `HookConsumerWidget`.
-- Files: `archived_flutter/openbudget_app/lib/src/features/accounts/screens/account_detail_screen.dart` (or extracted widgets), providers, ARB, tests.
-- Acceptance:
-  - a three-network fixture renders three sections with subtotals;
-  - hiding a holding calls `setHoldingVerdict` and refreshes;
-  - a partly read wallet shows the failed network's note.
-- Test: `cd archived_flutter/openbudget_app && flutter test test/features/accounts/`.
-
-**W6.4 Crypto breakdown in net worth.**
-
-- Goal: `report.cryptoBreakdown` with `CryptoBreakdownRow`, and the Crypto section with the overprint bar and the chain and asset toggle.
-- Files: `openbudget_server/lib/src/reports/`, `archived_flutter/openbudget_app/lib/src/features/` (the net worth screen), ARB, tests, and the `net_worth_fx_flow_test.dart` Patrol flow extended.
-- Acceptance:
-  - by-chain rows sum to the wallets' counted valuations in the reporting currency;
-  - USDC on two networks is one row by asset;
-  - suspected holdings are excluded.
-- Test: `cd openbudget_server && dart test test/reports/`, `cd archived_flutter/openbudget_app && flutter test`, and `PATROL_TEST_GLOB=integration_test/net_worth_fx_flow_test.dart ./tools/run_patrol_integration_tests.sh`.
-
-**W6.5 Wallet settings.**
-
-- Goal: rename, edit the scanned networks (with "Look for assets on other chains"), and disconnect (which exists).
-- Files: account detail or a wallet settings sheet, providers, ARB, tests.
-- Acceptance:
-  - removing a network removes its holdings at the next read and lowers the valuation;
-  - adding one reads it at once.
-- Test: `cd archived_flutter/openbudget_app && flutter test test/features/accounts/`.
-
-#### W7. Cadence, cost and privacy hardening
-
-**W7.1 `wallet-refresh-hourly`.**
-
-- Goal: [section 8.2](#82-reads-revaluations-and-cadence): due reads by plan, the price sweep, revaluation, the 5-minute manual throttle, the per-run cap, and EVM request packing.
-- Files: `openbudget_server/lib/src/wallets/wallet_refresh_future_call.dart`, `openbudget_server/lib/server.dart`, `wallet_service.dart`, tests.
-- Acceptance, with a fake clock:
-  - a free wallet is read once in 24 hours and revalued every hour;
-  - a Plus wallet is read every 6 hours;
-  - a revaluation makes no provider call;
-  - a manual sync racing the job leaves one consistent valuation;
-  - a second manual sync inside 5 minutes makes no provider call.
-- Test: `cd openbudget_server && dart test test/wallets/`.
-
-**W7.2 Privacy and cost guards.**
-
-- Goal:
-  - a test that captures logs and errors across every provider's failure paths and finds no address, key, descriptor or URL;
-  - an HTTP fake that asserts each vendor request carries only the address, the network and the key;
-  - a per-vendor request counter in the logs, for the Bitcoin scale threshold;
-  - a vendor list for the privacy notice in `docs/`.
-- Files: `openbudget_server/test/wallets/privacy_test.dart`, the provider clients, `docs/multichain-wallets.md` (vendor list).
-- Acceptance: the tests above pass, and the vendor list matches [section 4.2](#42-provider-per-chain-family).
-- Test: `cd openbudget_server && dart test test/wallets/privacy_test.dart`.
-
-#### W8. Later chains
-
-Each chain task adds its parser rules, its provider with fixtures, its catalogue entries and its CoinGecko ids. It registers the family and adds an app widget test for its stamp and detection.
-
-- **W8.1 Hyperliquid.** Spot balances and staked HYPE from the public info API, offered in the EVM picker. Acceptance: a spot fixture maps tokens with their wei decimals.
-- **W8.2 [R] [S] Dogecoin and Litecoin.** First, compare the Alchemy UTXO add-on's price in address mode with litecoinspace.org plus a Dogecoin Blockbook host, and record the choice. Then reuse W4 with network parameters, `Ltub`, `Mtub` and `dgub` keys, and Litecoin's `ltc` bech32 prefix. Acceptance: one fixture for each address type and key type.
-- **W8.3 [S] Cardano.** Blockfrost by stake address: `controlled_amount`, withdrawable rewards as `unclaimedRewards`, and native assets with registry decimals. Acceptance: a base address resolves to its stake address, and an enterprise address works alone.
-- **W8.4 [S] TON.** Toncenter v3: TON and jettons, with the friendly and raw forms. Acceptance: bounceable and non-bounceable forms of one address are one wallet.
-- **W8.5 Sui.** GraphQL balances, coin metadata and staked SUI, plus the confirm step for `0x` with 64 hex digits. Acceptance: no JSON-RPC call anywhere, checked by a test.
-- **W8.6 [S] Aptos.** Indexer GraphQL `current_fungible_asset_balances` with a Geomi key, sharing the W8.5 confirm step. Acceptance: legacy coin and fungible asset forms of APT merge into one `native` holding.
-
-Test for each: `cd openbudget_core && dart test test/wallets/address/`, `cd openbudget_server && dart test test/unit/wallets/<chain>/`, and `cd archived_flutter/openbudget_app && flutter test test/features/accounts/`.
-
-#### W9. History for tax
-
-These run after `tax-jurisdictions.md` C7 (the lot engine), and beside C9.
-
-- **W9.1 History contract.** Normalised movements in `tokenTransfersJson` ([section 8.4](#84-transaction-history-and-tax)), the fee movement, `historyCursor` per network, and the cross-network self-transfer and bridge hints C9 consumes. Acceptance: a seeded Solana wallet's rows decode unchanged, and a synthetic bridge pair is marked a likely self-transfer.
-- **W9.2 EVM history.** `alchemy_getAssetTransfers` per scanned network, paged to the cursor. Acceptance: external, internal and ERC-20 movements from a fixture each produce one movement with an exact raw amount.
-- **W9.3 Bitcoin history.** Esplora transactions over the used addresses, with change and self-transfer detection from the HD own-address set. Acceptance: a payment with change records one outflow, with change kept inside the wallet.
-- **W9.4 Tron history.** TRX and TRC-20 transfers. Acceptance: a USDT transfer and its energy fee map correctly.
-- **W9.5 XRP Ledger history.** `account_tx` with the marker, payments in XRP and issued tokens, and the fee. Acceptance: a partial payment uses `delivered_amount`, not `Amount`.
-- **W9.6 [R] Historical prices.** Choose DefiLlama historical (free) or CoinGecko history (Basic has 2 years, Analyst has everything), add `PriceService.historical`, and feed acquisitions. Acceptance: an acquisition three years ago gets a price or an explicit caveat, never a guess.
-
-Test for each: `cd openbudget_server && dart test test/unit/wallets/ test/wallets/ test/tax/`.
 
 ## 11. Owner decisions
 

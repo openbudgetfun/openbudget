@@ -7,13 +7,12 @@ automated CI regression gates.
 ## Running locally
 
 ```bash
-cd openbudget_kit
 cargo run --release -p openbudget-bench -- \
-  --before ../benchmarks/before-serverpod.json \
-  --compare ../benchmarks/baseline.json \
+  --before benchmarks/before-serverpod.json \
+  --compare benchmarks/baseline.json \
   --wasm-path target/wasm32-unknown-unknown/release/openbudget_kit_app.wasm \
   --server-bin-path target/release/openbudget_kit \
-  --markdown-out ../benchmarks/latest-report.md
+  --markdown-out benchmarks/latest-report.md
 ```
 
 ## Reading the emoji report
@@ -45,5 +44,5 @@ cargo run --release -p openbudget-bench -- \
 
 When a PR makes an intentional architectural improvement (or approved feature
 addition), refresh [`benchmarks/baseline.json`](../benchmarks/baseline.json)
-using `--write-baseline ../benchmarks/baseline.json` and commit the updated
+using `--write-baseline benchmarks/baseline.json` and commit the updated
 baseline alongside the PR.

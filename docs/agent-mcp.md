@@ -27,18 +27,18 @@ using LeptosKit (`leptoskit_mcp`, `leptoskit_idp`, `leptoskit_auth`,
   `agent_view` straight from `openbudget-db`.
 
 The tool, prompt, and resource list lives in
-`openbudget_kit/openbudget_kit_backend/src/mcp/catalog.json`, and
+`openbudget_kit_backend/src/mcp/catalog.json`, and
 `python3 scripts/generate-integrations.py` keeps `integrations/openbudget/` in
 sync (verified with `--check` in CI).
 
-| Server variable                  | Default                          | Purpose                                                                      |
-| -------------------------------- | -------------------------------- | ---------------------------------------------------------------------------- |
-| `DATABASE_URL`                   | `sqlite://openbudget.db`         | Postgres (`postgres://...`) or SQLite (`sqlite://...`) connection string.    |
-| `OPENBUDGET_PUBLIC_ORIGIN`       | `http://<site_addr>`             | Public origin for OAuth issuer, `/mcp`, and saved `/views/<id>` links.       |
-| `OPENBUDGET_SIGNING_KEY`         | dev default                      | Secret key used by `leptoskit_auth`, `leptoskit_idp`, and blob capabilities. |
-| `OPENBUDGET_MCP_PUBLIC_URL`      | `<origin>/mcp`                   | The exact `/mcp` URL people paste into an AI app.                            |
-| `OPENBUDGET_MCP_ALLOWED_ORIGINS` | none                             | Comma-separated browser origins allowed to call `/mcp`.                      |
-| `OPENBUDGET_PRIVATE_AI_URL`      | `https://api.tinfoil.sh`         | Upstream origin for `/private-ai/*` sealed enclave relay.                    |
+| Server variable                  | Default                  | Purpose                                                                      |
+| -------------------------------- | ------------------------ | ---------------------------------------------------------------------------- |
+| `DATABASE_URL`                   | `sqlite://openbudget.db` | Postgres (`postgres://...`) or SQLite (`sqlite://...`) connection string.    |
+| `OPENBUDGET_PUBLIC_ORIGIN`       | `http://<site_addr>`     | Public origin for OAuth issuer, `/mcp`, and saved `/views/<id>` links.       |
+| `OPENBUDGET_SIGNING_KEY`         | dev default              | Secret key used by `leptoskit_auth`, `leptoskit_idp`, and blob capabilities. |
+| `OPENBUDGET_MCP_PUBLIC_URL`      | `<origin>/mcp`           | The exact `/mcp` URL people paste into an AI app.                            |
+| `OPENBUDGET_MCP_ALLOWED_ORIGINS` | none                     | Comma-separated browser origins allowed to call `/mcp`.                      |
+| `OPENBUDGET_PRIVATE_AI_URL`      | `https://api.tinfoil.sh` | Upstream origin for `/private-ai/*` sealed enclave relay.                    |
 
 ## Access levels
 
@@ -230,7 +230,7 @@ How they are shown:
 
 Problems in a document come back to the model in the tool's text and in
 `structuredContent.viewProblems`, and are not shown to the person. The what-if
-maths lives in `openbudget_kit/crates/openbudget-core/src/planning.rs`: the baseline is the
+maths lives in `crates/openbudget-core/src/planning.rs`: the baseline is the
 purchase planner's (today's cash and the average income and spending of the
 last three complete months), cash earns nothing, inflation is left out, and
 investment returns are the model's stated assumptions.

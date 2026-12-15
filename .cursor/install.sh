@@ -1,7 +1,5 @@
 #!/usr/bin/env bash
-# Repository bootstrap for a Cloud Agent. Installs Nix and devenv, warms the
-# evaluated shell, then resolves the Flutter SDK and Dart workspace the same
-# way CI does.
+# Prepare the Rust workspace and the pinned development shell.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -15,10 +13,4 @@ if [ -f "${HOME}/.nix-profile/etc/profile.d/nix.sh" ]; then
 	. "${HOME}/.nix-profile/etc/profile.d/nix.sh"
 fi
 
-# Download the locked closure once. Later `devenv shell` invocations reuse it.
-devenv shell -- true
-
-# fvm is provided by the shell. install:all is `flutter pub get`.
-devenv shell -- bash -euc "fvm install && fvm use --force && install:all"
-
-# Workspace toolchain ready.
+devenv shell -- cargo fetch --locked

@@ -17,7 +17,7 @@ RUN if ! id ubuntu >/dev/null 2>&1; then \
       git \
       postgresql \
       postgresql-contrib \
-      redis-server \
+      build-essential \
       sudo \
       xz-utils \
     && rm -rf /var/lib/apt/lists/* \

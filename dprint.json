@@ -23,47 +23,49 @@
     "commands": [
       {
         "command": "nixfmt",
-        "exts": ["nix"]
+        "exts": [
+          "nix"
+        ]
       },
       {
         "command": "shfmt --filename {{file_path}} -i 0",
-        "exts": ["sh", "bash"]
-      },
-      {
-        "command": "./tools/dartfmt.sh {{file_path}}",
-        "exts": ["dart"],
-        "stdin": false
+        "exts": [
+          "sh",
+          "bash"
+        ]
       },
       {
         "command": "ktlint --format --log-level=none --stdin --stdin-path {{file_path}}",
-        "exts": ["kt", "kts"]
+        "exts": [
+          "kt",
+          "kts"
+        ]
       },
       {
         "command": "./tools/swiftfmt.sh {{file_path}}",
-        "exts": ["swift"],
+        "exts": [
+          "swift"
+        ],
         "stdin": false
       }
     ]
   },
   "excludes": [
-    "**/.dart_tool/**",
     "**/build/**",
     "**/.devenv*/**",
     "**/.direnv/**",
     "**/node_modules/**",
-    "**/*.g.dart",
-    "**/*.freezed.dart",
-    "**/generated_protocol/**",
     "**/generated/**",
     "**/*.t.md",
-    "**/Flutter/GeneratedPluginRegistrant.swift",
-    "**/Pods/",
-    "pubspec.lock",
-    "**/pubspec.lock",
     ".monochange/local/**",
     ".monochange/releases/**",
     "docs/agent-views/reference.md",
-    "openbudget_kit/public/private-ai/*.js"
+    "integrations/openbudget/TOOLS.md",
+    "benchmarks/latest-report.md",
+    "public/private-ai/*.js",
+    "target/**",
+    "dist/**",
+    ".leptoskit/**"
   ],
   "plugins": [
     "https://plugins.dprint.dev/typescript-0.95.15.wasm",

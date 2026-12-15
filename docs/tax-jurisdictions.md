@@ -1,10 +1,9 @@
 # Tax jurisdictions: from four countries to the world
 
-Status: design, 13 November 2026.
-Audience: the owner, and the implementation agents working through the build plan in [section 9](#9-build-plan).
+November 2026 design proposal. The current Rust implementation is in [tax.rs](../crates/openbudget-core/src/tax.rs). The expansion plans below describe proposed work.
 Companion: [`money-guide.md`](money-guide.md), which designs the assistant that explains these rules.
 
-OpenBudget computes full returns for the United Kingdom, the United States (federal), Nigeria and Germany. Each pack was built from a researched skill in `.claude/skills/`, and each lives in `openbudget_core/lib/src/tax/{gb,us,ng,de}/`. The owner asked for "all known tax jurisdictions". This document turns that into two tiers. There are full return calculations for the 20 largest economies OpenBudget can serve, and a universal layer for every other country. It fixes which countries are in, the contract every pack implements, the evidence a pack needs before it ships, what the universal layer stores and exports, and the order of the work.
+This proposal covers a two-tier approach to jurisdiction support, including country selection, the data needed for each pack and evidence requirements.
 
 Contents:
 
@@ -16,8 +15,7 @@ Contents:
 6. [The pipeline for a new country](#6-the-pipeline-for-a-new-country)
 7. [Keeping packs current](#7-keeping-packs-current)
 8. [The universal layer](#8-the-universal-layer)
-9. [Build plan](#9-build-plan)
-10. [Risks and open questions](#10-risks-and-open-questions)
+9. [Risks and open questions](#10-risks-and-open-questions)
 
 ## 1. Decisions at a glance
 
@@ -27,7 +25,7 @@ Contents:
 4. **One contract.** `TaxRulePack` grows to carry a manifest of what it covers, a versioned rule set with caveats, profile questions as data, a filing calendar, digital-asset rules and a map from universal categories. The four existing packs move onto it before any new country starts.
 5. **Evidence before code.** Every pack starts as research that produces a skill: primary sources, test vectors, and an unverified list. Primary figures may compute anything. A secondary figure may compute a liability, but only with a visible caveat. Inferred, background and announced figures never compute. The unverified list is data that the app and the Money guide show.
 6. **Maturity is visible.** A pack ships as `preview`. It becomes `reviewed` only after a qualified professional checks a year of its output. The four existing packs are `preview` today.
-7. **The universal layer is generated core constants**, built from one checked-in JSON file per country. It is not a database table. It works offline at entity creation, it is reviewed in pull requests, and rate changes ship by Shorebird code push.
+7. **Universal reference data** should work offline, with changes reviewed alongside the Rust code.
 8. **The export is a ZIP of CSVs** behind a short-lived signed download link that the app opens with `url_launcher`. It adds no native dependency, so it needs no store release.
 9. **Prepare only, as before.** No pack files anything. Direct filing stays a separate decision ([`accounting-roadmap.md`](accounting-roadmap.md)).
 
@@ -138,135 +136,15 @@ State sales-tax base rates are in the universal layer as subdivision data. Revis
 | **B3** | Japan, South Korea, Taiwan, Switzerland          | Sources outside the Latin script, and stricter reservations of tax advice to licensed professionals (research to confirm; see [`money-guide.md`](money-guide.md#74-reusing-tax-planning-guardrails)). Switzerland's cantons are the largest data job. |
 | **B4** | Mexico, Brazil, Indonesia, Türkiye, Saudi Arabia | The most regulatory churn: Brazil's reform, Türkiye's inflation and Saudi zakat. Mexico goes first because it reuses B2's Spanish-language review.                                                                                                    |
 
-Research for batch N+1 runs while batch N is coded ([section 9.1](#91-milestones)).
+Research for batch N+1 runs while batch N is coded.
 
 ## 4. The country-pack contract
 
 ### 4.1 What a pack is
 
-A pack is pure Dart in `openbudget_core/lib/src/tax/<cc>/`, with no Flutter or server dependency. The same input always gives the same report. The server, the app and the Money guide all compute with it, so a figure never differs between a report and an answer. New packs use this file layout; the four existing packs keep theirs until a task touches them.
-
-```text
-openbudget_core/lib/src/tax/<cc>/
-  <cc>_tax_rules.dart        the pack: implements TaxRulePack and wires the sections
-  <cc>_tables.dart           one TaxRuleSet and one typed table per supported year
-  <cc>_profile.dart          the profile class, its JSON and its questions
-  <cc>_categories.dart       categories with return references and the universal map
-  <cc>_personal.dart         personal return
-  <cc>_self_employment.dart  self-employment profit and contributions
-  <cc>_company.dart          company return
-  <cc>_indirect.dart         VAT, GST or sales tax return
-  <cc>_gains.dart            capital gains and digital assets
-  <cc>_calendar.dart         filing and payment deadlines
-  <cc>_opportunities.dart    opportunities under tax-planning-guardrails
-openbudget_core/test/tax/<cc>/  one test file per section, named after the skill's vector ids
-```
+Keep jurisdiction calculations and versioned rule data in `crates/openbudget-core`. Use integer minor units and make each result reproducible from the same inputs.
 
 ### 4.2 The interface
-
-`TaxRulePack` keeps its current members and gains the ones marked new. The sketch below is the contract; names may be adjusted to match surrounding code when the task lands.
-
-```dart
-abstract interface class TaxRulePack {
-  TaxJurisdiction get jurisdiction;
-
-  /// New. What this pack covers, per section, and how mature it is.
-  TaxPackManifest get manifest;
-
-  Set<int> get supportedStartYears;
-  TaxYear taxYearFor(DateTime date);
-  TaxYear taxYear(int startYear);
-
-  /// New. Version, sources, verified-on date, caveats and named figures for
-  /// one year. Throws UnsupportedTaxYearException like taxYear.
-  TaxRuleSet ruleSet(int startYear);
-
-  /// New. Decodes this pack's profile; TaxProfile.fromJson delegates here.
-  TaxProfile profileFromJson(Map<String, Object?> json, EntityKind kind);
-
-  /// New. The questions the app asks to build the profile, as data.
-  List<TaxProfileQuestion> profileQuestions(EntityKind kind);
-
-  List<TaxCategory> categoriesFor(EntityKind kind);
-  TaxCategory? category(String code);
-
-  /// New. Universal category code to this pack's code, per entity kind.
-  String? mapUniversalCategory(String universalCode, EntityKind kind);
-
-  TaxReport report(TaxInput input);
-  List<TaxOpportunity> opportunities(TaxInput input, TaxReport report);
-
-  /// New. Filing and payment deadlines for one year and profile.
-  List<TaxDeadline> deadlines(TaxYear year, TaxProfile profile);
-
-  /// New. How disposals and income from digital assets are treated.
-  DigitalAssetRules digitalAssetRules(int startYear, EntityKind kind);
-}
-
-enum TaxSection {
-  personalReturn,
-  selfEmployment,
-  companyReturn,
-  indirectTax,
-  capitalGains,
-  digitalAssets,
-  filingCalendar,
-  payroll,
-}
-
-enum TaxSectionCoverage { full, partial, signpostOnly, notApplicable, notBuilt }
-
-enum TaxPackMaturity { preview, reviewed }
-
-@immutable
-final class TaxPackManifest {
-  const TaxPackManifest({
-    required this.maturity,
-    required this.sections,
-    this.regimes = const [],
-  });
-
-  final TaxPackMaturity maturity;
-  final Map<TaxSection, TaxSectionCoverage> sections;
-
-  /// Country-specific regimes an entity kind can elect, such as France's
-  /// micro-entrepreneur regime or Italy's regime forfettario.
-  final List<TaxRegime> regimes;
-}
-
-@immutable
-final class TaxRuleSet {
-  const TaxRuleSet({
-    required this.startYear,
-    required this.revision,
-    required this.verifiedOn,
-    required this.sources,
-    this.caveats = const [],
-    this.figures = const {},
-    this.provisional = false,
-  });
-
-  final int startYear;
-
-  /// Bumped whenever any figure in the year changes.
-  final int revision;
-  final DateTime verifiedOn;
-  final List<TaxSource> sources;
-  final List<TaxRuleCaveat> caveats;
-
-  /// Named figures that knowledge cards quote, such as
-  /// `personalAllowance`. One source for both a report and an answer.
-  final Map<String, TaxFigure> figures;
-
-  /// True when the year reuses the previous year's figures because the
-  /// authority has not published new ones yet (section 7).
-  final bool provisional;
-
-  /// Recorded on reports, exports and proposals: `gb-2026-r3`.
-  String versionFor(TaxJurisdiction jurisdiction) =>
-      '${jurisdiction.countryCode.toLowerCase()}-$startYear-r$revision';
-}
-```
 
 `TaxJurisdiction` stays an enum and gains one value per pack. Exhaustive switches in `TaxRules.forJurisdiction` and in chart-template selection then fail to compile until a pack is fully wired, which is the check we want. `TaxReport` and `TaxReportView` gain `rulesVersion`, `maturity`, `coverage` and `caveats`. `TaxReportLine` gains `section`, so the app can group lines by return section.
 
@@ -306,44 +184,8 @@ Every pack's profile also asks two common questions that the guardrails require 
 
 ### 4.6 Profiles as data
 
-The current `tax_profile_screen.dart` is about 1,000 lines of hand-built per-country branches, and that does not scale to 21 countries. Packs declare questions instead, and the app renders one generic form.
-
-```dart
-sealed class TaxProfileQuestion {
-  const TaxProfileQuestion({
-    required this.key,
-    required this.labelKey,
-    this.helpKey,
-    this.appliesTo = const {
-      EntityKind.individual,
-      EntityKind.soleTrader,
-      EntityKind.company,
-    },
-    this.visibleWhen,
-  });
-
-  /// The JSON field the answer is stored under.
-  final String key;
-
-  /// ARB keys, named `taxQ<Cc><Field>` (for example `taxQGbScottishTaxpayer`).
-  final String labelKey;
-  final String? helpKey;
-  final Set<EntityKind> appliesTo;
-
-  /// Shown only when another answer has a given value.
-  final TaxProfileCondition? visibleWhen;
-}
-
-final class TaxBoolQuestion extends TaxProfileQuestion { ... }
-final class TaxChoiceQuestion extends TaxProfileQuestion { ... } // options with ARB keys
-final class TaxMoneyQuestion extends TaxProfileQuestion { ... }  // minor units, pack currency
-final class TaxCountQuestion extends TaxProfileQuestion { ... }
-final class TaxMonthDayQuestion extends TaxProfileQuestion { ... }
-```
-
-All user-visible strings come from `AppLocalizations`. Because gen-l10n has no lookup by key, the app gets a small generated resolver (`tax_question_labels.g.dart`) built from every ARB key that starts with `taxQ`. A contract test asserts that every key a pack declares exists in `app_en.arb`. Stored profile JSON keeps its current shape, so existing profiles still parse. Narrative text the pack computes (assumptions, caveats, opportunity explanations) stays core English text for now, as it is today. That gap is already recorded as an audit finding in the accounting roadmap.
-
-`TaxProfile` stops being `sealed`. Each profile class lives in its pack folder, and `TaxProfile.fromJson` delegates to `TaxRules.forJurisdiction(...).profileFromJson`. The contract test round-trips every pack's profile JSON.
+Each pack declares its profile questions for a shared LeptosKit form.
+Use `crates/messages/catalog/app_en.arb` for localized questions and test stored profiles for compatibility.
 
 ### 4.7 Categories and the universal map
 
@@ -353,27 +195,7 @@ Pack categories stay as they are: codes prefixed by country (`fr.se.frais_de_dep
 
 Crypto is where OpenBudget's wallets meet tax law, so this section is part of the contract, not an add-on.
 
-```dart
-@immutable
-final class DigitalAssetRules {
-  const DigitalAssetRules({
-    required this.disposalTreatment, // capital, income or exemptAfterHolding
-    required this.costBasis,          // fifo, averageCost, ukShareMatching, specificIdentification
-    this.exemptAfterDays,             // a holding-period exemption
-    this.annualExemptAmountMinor,
-    this.freigrenzeMinor,             // an exemption that is lost once exceeded
-    this.lossesRingFenced = false,    // losses offset only digital-asset gains
-    this.flatRateBasisPoints,
-    required this.staking,            // incomeOnReceipt, capitalOnDisposal or signpost
-    required this.airdrops,
-    required this.mining,
-    this.caveats = const [],
-  });
-  ...
-}
-```
-
-A pure lot engine in `openbudget_core/lib/src/tax/assets/` matches disposals to acquisitions by each method. It keeps quantities as `BigInt` base units and money as integer minor units in the entity's base currency. The server feeds it from `wallet_transaction` rows and crypto account transactions. Each pack turns the engine's matched disposals into report lines under its own rules. Where data is missing (an unpriced token, an unknown cost, a transfer between the user's own wallets that looks like a disposal), the report carries a caveat and counts the affected rows. It never guesses.
+A proposed lot engine in `crates/openbudget-core/src/tax.rs` matches disposals to acquisitions by each method. It keeps quantities as `BigInt` base units and money as integer minor units in the entity's base currency. The server feeds it from `wallet_transaction` rows and crypto account transactions. Each pack turns the engine's matched disposals into report lines under its own rules. Where data is missing (an unpriced token, an unknown cost, a transfer between the user's own wallets that looks like a disposal), the report carries a caveat and counts the affected rows. It never guesses.
 
 ### 4.9 What does not change
 
@@ -412,7 +234,7 @@ Each skill's `references/test-vectors.md` carries numbered vectors, and the test
 - one case per regime the pack supports;
 - at least one **official** vector where the authority publishes a calculator or worked example (HMRC, BMF, ATO and CRA all do). Its source and the date it was run go in the vector.
 
-Vectors are computed twice by the researcher, once by hand from the formula and once with independent integer arithmetic, before any pack code exists. That is the method the German skill used. The cross-pack contract test (`openbudget_core/test/tax/tax_pack_contract_test.dart`) checks that:
+Vectors are computed twice by the researcher, once by hand from the formula and once with independent integer arithmetic, before any pack code exists. That is the method the German skill used. Proposed cross-pack tests check that:
 
 - every `TaxJurisdiction` has a pack and every pack's sections match its manifest;
 - category codes carry the country prefix and are unique;
@@ -426,21 +248,6 @@ Vectors are computed twice by the researcher, once by hand from the formula and 
 
 The skill's "Unverified and changing" section is the researcher's reasoning. The pack's `TaxRuleCaveat` rows are what the product shows:
 
-```dart
-@immutable
-final class TaxRuleCaveat {
-  const TaxRuleCaveat({
-    required this.id,          // `nl.box3.2026-regime`
-    required this.text,        // one plain sentence
-    required this.grade,
-    required this.affects,     // sections and figure ids
-    required this.recheckBy,
-    this.announced = false,
-  });
-  ...
-}
-```
-
 - The report screen gets a "What we could not verify" section listing the caveats that touch the sections and figures the report used. Lines computed from S figures carry a badge.
 - A `preview` pack shows a banner: "Preview: these figures have not yet been checked by a tax professional."
 - Tool results and MCP payloads carry the caveats, so an external agent sees them too.
@@ -448,11 +255,11 @@ final class TaxRuleCaveat {
 
 ### 5.5 Maturity
 
-`preview` is the shipping state for every new pack. `reviewed` needs a qualified professional in the country to check one year of output for each entity kind the pack covers, against real or realistic books. The owner records it, not an agent, by setting the manifest's maturity in a reviewed pull request that names the reviewer's qualification (never the person). The four existing packs move to `preview` in task C1. This is the honest reading of the roadmap's "a qualified professional should review the first year".
+`preview` is the shipping state for every new pack. `reviewed` needs a qualified professional in the country to check one year of output for each entity kind the pack covers, against real or realistic books. The owner records it, not an agent, by setting the manifest's maturity in a reviewed pull request that names the reviewer's qualification (never the person).
 
 ## 6. The pipeline for a new country
 
-Every country goes through the same five steps. Each step is a task in [section 9.5](#95-the-country-task-template).
+Every country goes through the same five steps.
 
 1. **Research → skill.** A research agent writes `.claude/skills/<country>-tax/`. It holds a `SKILL.md` with the core rules, a "Where it lives" section and an "Unverified and changing" section, and references for:
    - rates and allowances per year;
@@ -478,7 +285,7 @@ Load the new skill before touching that country's code, as the root `CLAUDE.md` 
 - **Every year table must exist before its year starts**, or as soon as the authority publishes the figures. Each skill records its country's annual cycle and when next year's figures appear (for example: IRS inflation adjustments each autumn, the UK Budget each autumn, India's Union Budget on 1 February, Australia's Budget in May). One "add `<cc>` `<year>` tables" task per country per year is a standing, well-scoped task: research the delta, add the table, add vectors, then bump revisions where needed.
 - **Provisional years.** When a year starts before its figures are published, a pack may add a `provisional` rule set that repeats the previous year's figures. It is labelled "provisional: uses 2026 figures" on every screen, export and Money guide answer, and is replaced as soon as figures exist. It is never silent.
 - **Mid-year changes** (an emergency budget, a court ruling) get a revision bump and a caveat while they settle.
-- **`recheckBy` dates drive the work.** A scheduled GitHub workflow runs weekly. It runs `dart run openbudget_core:tax_freshness`, which reads every `recheckBy` in the country data and in every rule set, and opens or updates one issue per country listing what is overdue. It is not a PR check: a test that fails on the calendar would break unrelated pull requests.
+- **Review dates.** A future freshness check needs versioned country data and explicit review dates. No scheduled check currently runs.
 - **In the app**, a report whose `verifiedOn` is more than 12 months old shows "rules last checked on …" in amber.
 - **Cost:** about 21 tasks a year for the year tables, plus re-checks. They suit the cheapest implementation rung once the researcher has written the delta into the skill.
 
@@ -496,24 +303,13 @@ For every ISO 3166-1 country:
 
 ### 8.2 Storage: generated core constants, not a table
 
-| Option                                       | For                                                                                                                                | Against                                                                                                   |
-| -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| **Generated constants in `openbudget_core`** | Works offline at entity creation; core logic (`defaultFiscalYearEnd`) reads it; reviewed in PRs; deterministic tests; no migration | A rate change needs a release, but Dart-only changes ship by Shorebird code push and server deploy        |
-| Postgres reference table                     | Hot updates                                                                                                                        | A migration, admin tooling, an app fetch before entity creation, and two sources of truth with core logic |
+| Option                                       | For                                                                      | Against                                                                                                   |
+| -------------------------------------------- | ------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------- |
+| **Generated constants in `openbudget-core`** | Available offline, reviewed with code and covered by deterministic tests | Rate changes require a new release                                                                        |
+| Postgres reference table                     | Hot updates                                                              | A migration, admin tooling, an app fetch before entity creation, and two sources of truth with core logic |
 
 **Decision: generated constants.** Effective dates let a known future rate change land ahead of time, so a release is rarely urgent.
-
-Layout:
-
-```text
-openbudget_core/data/countries/<CC>.json      one file per country, the source of truth
-openbudget_core/data/iso4217.json             ISO 4217 list (SIX), for CurrencyCode
-openbudget_core/tool/generate_country_data.dart
-openbudget_core/lib/src/countries/country_info.dart       CountryInfo, IndirectTaxInfo, Countries.byCode
-openbudget_core/lib/src/countries/country_data.g.dart     generated, committed
-```
-
-One file per country keeps diffs small, lets research tasks run in parallel without merge conflicts, and gives each country one obvious place to fix. The generator has a `--check` mode, run by CI, that fails when the generated Dart is out of date. `defaultTimeZone`, `timeZoneChoices` and `defaultFiscalYearEnd` become lookups into this data, with unchanged results for GB, US, NG and DE.
+Proposed country files would live alongside the shared Rust data. Keep a separate source file per country, with a reproducible build and a consistency check.
 
 ### 8.3 Country file format
 
@@ -610,7 +406,7 @@ Take facts only, cite them, and copy no prose. Every S field carries a caveat, a
 
 ### 8.6 Universal tax categories
 
-A country-neutral catalogue in `openbudget_core/lib/src/tax/universal/`, with codes prefixed `universal.`:
+A proposed country-neutral catalogue in `crates/openbudget-core/src/tax.rs`, with codes prefixed `universal.`:
 
 - **Income:** employment, self-employment turnover, interest, dividends, rent, pensions, capital gains, digital-asset disposals, digital-asset income (staking, mining, airdrops), other.
 - **Business expenses:** cost of goods, office, rent, utilities, phone and internet, software, travel, vehicle, meals, professional fees, insurance, equipment, wages, bank fees, marketing, training, other.
@@ -642,305 +438,6 @@ Amounts are decimal strings at the currency's exponent, never floats. A test ass
 ### 8.8 Countries we do not serve
 
 The `servable` flag hides a country from every picker and blocks entity creation there. Which countries are blocked is a legal decision for counsel ([section 10](#10-risks-and-open-questions), Q1). Until counsel answers, the default list is the jurisdictions under comprehensive UK, EU or US sanctions on the day we ship, plus Russia and Belarus, which are under broad sectoral sanctions.
-
-## 9. Build plan
-
-### 9.1 Milestones
-
-| Milestone | Scope                                                             | Tasks   | Research tasks | Depends on                                          | Specs                                                                    |
-| --------- | ----------------------------------------------------------------- | ------- | -------------- | --------------------------------------------------- | ------------------------------------------------------------------------ |
-| **M1**    | Universal layer                                                   | 12      | 3              | none                                                | [section 9.3](#93-m1-universal-layer)                                    |
-| **M2**    | Pack contract v2 on GB, US, NG, DE                                | 9       | 1              | none; runs in parallel with M1                      | [section 9.4](#94-m2-pack-contract-v2)                                   |
-| **M3**    | Money guide v1 on GB, US, NG, DE and the universal layer          | 13      | 4              | Starts after C1 and C2; G7 also needs U8, C5 and C9 | [`money-guide.md` section 10](money-guide.md#10-build-plan-milestone-m3) |
-| **M4**    | Batch B1: Australia, Canada, India                                | 21      | 4              | M2 complete; each T6 needs M3                       | [section 9.6](#96-m4-to-m7-the-country-batches)                          |
-| **M5**    | Batch B2: EU VAT layer, France, Italy, Spain, Poland, Netherlands | 33      | 7              | M2; each T6 needs M3                                | [section 9.6](#96-m4-to-m7-the-country-batches)                          |
-| **M6**    | Batch B3: Japan, South Korea, Taiwan, Switzerland                 | 27      | 6              | M2; each T6 needs M3                                | [section 9.6](#96-m4-to-m7-the-country-batches)                          |
-| **M7**    | Batch B4: Mexico, Brazil, Indonesia, Türkiye, Saudi Arabia        | 32      | 6              | M2; each T6 needs M3                                | [section 9.6](#96-m4-to-m7-the-country-batches)                          |
-|           | **Total**                                                         | **147** | **31**         |                                                     |                                                                          |
-
-Order and parallelism:
-
-- M1 and M2 run side by side. M3 starts once C1 and C2 land.
-- Within a batch, the countries are independent, so their tasks may run in parallel. Their only shared files are the `TaxJurisdiction` enum, the `TaxRules` registry and `app_en.arb`, which make small, mechanical merges.
-- A batch's T1 research tasks may start while the batch before it is being coded.
-
-### 9.2 How every task runs
-
-- One task is one pull request on a `feat/`, `fix/`, `docs/` or `test/` branch. It carries a developer changeset, and a user changeset too when people will notice the change ([root `CLAUDE.md`](../CLAUDE.md)).
-- Load the country skill and `tax-planning-guardrails` before any tax or assistant code, as the root `CLAUDE.md` requires.
-- **[R] research tasks** produce a skill or data files with sources and grades, and no product code. Their acceptance criteria: every figure graded, every claim sourced, an "Unverified and changing" list with re-check dates, and test vectors computed twice. A research agent keeps personal data out of every search query.
-- Every code task ends green on its listed test command, plus `melos run analyze` and `dprint check`. App-facing tasks also pass their widget tests and the named Patrol flow. Server tests need Postgres (`devenv up`).
-- Keep `leptoskit_db` schema changes minimal and verified against both SQLite and Postgres DDL in `openbudget-db`.
-
-### 9.3 M1: universal layer
-
-**U1. Every ISO 4217 currency.**
-
-- Goal: generate `CurrencyCode` from the ISO 4217 list, with exponents and symbols, and keep the existing 27 names and BTC unchanged.
-- Files: `openbudget_core/data/iso4217.json`, `openbudget_core/tool/generate_currencies.dart`, `openbudget_core/lib/src/constants/currencies.dart` (generated), `openbudget_core/test/constants/currencies_test.dart`.
-- Acceptance:
-  - every active ISO 4217 code parses, with the published exponent (0, 2 or 3);
-  - the existing codes are unchanged;
-  - the generator's `--check` mode passes in CI;
-  - a test lists the currencies currencyapi.com does not price, and none of them blocks entity creation.
-- Test: `cd openbudget_core && dart test test/constants/`.
-
-**U2. Country dataset, schema and generator.**
-
-- Goal: one JSON file per ISO 3166-1 country with the mechanical fields (name, currencies, time zones from `zone.tab`, `servable` from a placeholder list pending Q1), a generator, and `Countries.byCode`. Rewire `defaultTimeZone`, `timeZoneChoices` and `defaultFiscalYearEnd` to read it.
-- Files: `openbudget_core/data/countries/*.json`, `openbudget_core/tool/generate_country_data.dart`, `openbudget_core/lib/src/countries/`, `openbudget_core/lib/src/time/default_time_zone.dart`, `openbudget_core/lib/src/tax/fiscal_year.dart`, tests.
-- Acceptance:
-  - every code in `iso3166.tab` has a file that passes the schema test;
-  - multi-zone countries default to the hand-kept list;
-  - GB, US, NG and DE give exactly today's defaults;
-  - tax-year and indirect-tax fields may be null until U3 to U5 fill them;
-  - `--check` runs in CI.
-- Test: `cd openbudget_core && dart test test/countries/ test/tax/`.
-
-**U3 [R]. Tax years and indirect tax: EU, EEA, OECD.**
-
-- Goal: fill `individualTaxYear`, `companyYearEndDefault`, `indirectTax`, `authority`, `sources`, `verifiedOn`, `recheckBy` and `caveats` for every EU, EEA and OECD member.
-- Files: `openbudget_core/data/countries/<CC>.json` for those countries.
-- Acceptance:
-  - every field is sourced and graded, and EU rates are P from the Commission's table;
-  - the PR body lists each S or I field;
-  - the schema test passes.
-- Test: `cd openbudget_core && dart test test/countries/`.
-
-**U4 [R]. Tax years and indirect tax: the Americas and Asia-Pacific (not already covered).**
-
-- As U3, for those countries, including US state and Canadian provincial subdivision rates.
-
-**U5 [R]. Tax years and indirect tax: Africa, the Middle East and Central Asia.**
-
-- As U3, for those countries, including the non-Gregorian tax years with their caveats.
-
-**U6. Universal tax categories.**
-
-- Goal: the universal catalogue, server validation that accepts universal codes on every entity, the category list for entities without a pack, and pack mapping of universal codes in reports (the `mapUniversalCategory` member of [section 4.2](#42-the-interface), added for GB, US, NG and DE).
-- Files: `openbudget_core/lib/src/tax/universal/`, `openbudget_core/lib/src/tax/tax_rule_pack.dart`, the four packs' category files, `openbudget_server/lib/src/tax/tax_catalogue_validation.dart`, `openbudget_server/lib/src/tax/tax_service.dart`, `app_en.arb` (category labels).
-- Acceptance:
-  - a Kenyan individual can tag lines and envelopes;
-  - a GB sole trader's line tagged `universal.expense.software` lands in the GB report under its mapped code;
-  - unmapped universal codes count as uncategorised, with a caveat.
-- Test: `cd openbudget_core && dart test test/tax/` and `cd openbudget_server && dart test test/tax/`.
-
-**U7. Generic chart-of-accounts template.**
-
-- Goal: a country-neutral ledger chart for sole traders and companies in countries without a pack, so ledger mode works anywhere.
-- Files: `openbudget_core/lib/src/ledger/chart_of_accounts.dart`, tests.
-- Acceptance: `LedgerChartTemplate.forBooks` returns the generic template for any country without a pack; every `LedgerSystemRole` is present, including `bankClearing`.
-- Test: `cd openbudget_core && dart test test/ledger/`.
-
-**U8. Tax-ready summary service.**
-
-- Goal: `TaxSummaryService.build` and the `tax.getSummary(entityId, startYear)` endpoint, as in [section 8.7](#87-tax-ready-summary-export). It adds no table and no migration.
-- Files: `openbudget_server/lib/src/tax/tax_summary_service.dart`, `tax_summary_view.spy.yaml` and its nested views, `tax_endpoint.dart`, `openbudget_server/test/tax/tax_summary_test.dart`.
-- Acceptance:
-  - correct totals for a seeded Kenyan individual and a GB sole trader with foreign-currency and VAT lines;
-  - business-use share applied;
-  - wallet disposals shown with their method and caveat;
-  - ownership enforced.
-- Test: `cd openbudget_server && dart test test/tax/tax_summary_test.dart`.
-
-**U9. Export download.**
-
-- Goal: `tax.createExportLink`, the signed-token Relic route and the ZIP of `summary.csv`, `lines.csv` and `README.txt`.
-- Files: `openbudget_server/lib/src/tax/export/`, server route registration, the `archive` package on the server, tests.
-- Acceptance:
-  - the token expires after 10 minutes and is bound to user and entity;
-  - another user's token is rejected;
-  - `lines.csv` sums to `summary.csv`;
-  - amounts are decimal strings at the currency exponent;
-  - the URL carries no personal data.
-- Test: `cd openbudget_server && dart test test/tax/export/`.
-
-**U10. Create an entity in any country.**
-
-- Goal: a searchable country picker over servable countries and a searchable currency picker, with defaults from the data.
-- Files: `archived_flutter/openbudget_app/lib/src/features/home/screens/create_entity_screen.dart`, a picker sheet in `openbudget_ui`, `app_en.arb`, widget tests, `archived_flutter/openbudget_app/integration_test/create_entity_any_country_flow_test.dart` (page objects in `common/patrol_helpers.dart`).
-- Acceptance:
-  - creating a Kenyan individual fills KES, `Africa/Nairobi` and the Kenyan tax year;
-  - an unservable country is absent;
-  - the Patrol flow passes.
-- Test: `cd archived_flutter/openbudget_app && flutter test test/features/home/` and `PATROL_TEST_GLOB=integration_test/create_entity_any_country_flow_test.dart ./tools/run_patrol_integration_tests.sh`.
-
-**U11. Universal tax panel and export button.**
-
-- Goal: the tax overview for an entity without a pack shows the tax year, the indirect-tax rates with source and grade badges, a link to the authority, the summary totals (U8), and "Export tax summary" (U9). This replaces today's "no tax rules" error.
-- Files: `archived_flutter/openbudget_app/lib/src/features/tax/`, `app_en.arb`, widget tests, Patrol flow `tax_export_flow_test.dart`.
-- Acceptance:
-  - a Kenyan entity shows the panel;
-  - the export opens the signed URL;
-  - S-graded rates show the badge;
-  - a GB entity's screen is unchanged apart from the new export button.
-- Test: `cd archived_flutter/openbudget_app && flutter test test/features/tax/` and the Patrol flow.
-- User changeset: yes.
-
-**U12. Freshness workflow.**
-
-- Goal: `dart run openbudget_core:tax_freshness` lists overdue `recheckBy` dates, and a scheduled weekly workflow opens or updates one issue per country. C2 extends it to rule-set caveats.
-- Files: `openbudget_core/bin/tax_freshness.dart`, `.github/workflows/tax-freshness.yml`, tests for the date logic.
-- Acceptance: a dry run on a fixture with past dates reports them; the workflow only reads and writes issues, never blocks PRs.
-- Test: `cd openbudget_core && dart test test/tools/tax_freshness_test.dart`.
-
-### 9.4 M2: pack contract v2
-
-**C1. Manifest, maturity and rules version.**
-
-- Goal: `TaxPackManifest`, `TaxSection`, `TaxSectionCoverage`, `TaxPackMaturity` and `TaxRuleSet` (version, sources, `verifiedOn`); a manifest for each of the four packs, all `preview`; `rulesVersion`, `maturity` and `coverage` on `TaxReport` and `TaxReportView`; and `AgentProposal.rulesVersion` set on tax proposals.
-- Files: `openbudget_core/lib/src/tax/{tax_rule_pack,tax_model}.dart`, the four packs, `openbudget_server/lib/src/tax/tax_report_view.spy.yaml`, `tax_service.dart`, `openbudget_server/lib/src/agent/agent_proposal_service.dart`, `openbudget_core/test/tax/tax_pack_contract_test.dart`, and a preview banner on the app's tax overview.
-- Acceptance:
-  - the contract test covers every `TaxJurisdiction`;
-  - every report carries `gb-2026-r1` style versions;
-  - tax proposals store it;
-  - the app shows the preview banner.
-- Test: `cd openbudget_core && dart test test/tax/`, `cd openbudget_server && dart test test/tax/ test/agent/` and `cd archived_flutter/openbudget_app && flutter test test/features/tax/`.
-
-**C2. Caveats and named figures as data.**
-
-- Goal: `TaxRuleCaveat` and `TaxFigure` in each `TaxRuleSet`. Port the "Unverified and changing" lists of `uk-personal-tax`, `uk-company-tax`, `uk-vat-payroll`, `us-federal-tax`, `nigeria-tax` and `germany-tax` into caveats, and name the figures that knowledge cards will quote. The report carries the caveats it touched, the app gains a "What we could not verify" section, and the freshness tool reads caveats.
-- Files: the four packs' table files, `tax_model.dart`, `tax_report_view.spy.yaml`, app tax widgets, `openbudget_core/bin/tax_freshness.dart`.
-- Acceptance:
-  - every caveat has an id, a grade and a `recheckBy` date;
-  - a GB report that uses the student-loan rules lists the student-loan caveats and no German ones;
-  - S-graded lines show a badge.
-- Test: as C1.
-
-**C3. Profiles through the pack.**
-
-- Goal: `profileFromJson` and `profileQuestions` on every pack; profile classes move into their pack folders; `TaxProfile` stops being `sealed`; the common residence and US-person questions are added. JSON stays byte-compatible.
-- Files: `openbudget_core/lib/src/tax/tax_profile.dart`, `<cc>/<cc>_profile.dart` for each pack, tests with stored JSON fixtures from today's shape.
-- Acceptance: every fixture round-trips unchanged; questions cover every field the current screen edits.
-- Test: `cd openbudget_core && dart test test/tax/`.
-
-**C4. Generic tax profile form.**
-
-- Goal: the app renders `profileQuestions` and stops branching per country. It uses a generated `taxQ*` label resolver.
-- Files: `archived_flutter/openbudget_app/lib/src/features/tax/screens/tax_profile_screen.dart`, a generator under `archived_flutter/openbudget_app/tool/`, `tax_question_labels.g.dart`, `app_en.arb`, widget tests per pack, and `archived_flutter/openbudget_app/integration_test/tax_flow_test.dart`.
-- Acceptance:
-  - each of the four countries edits and saves every field it does today;
-  - no `is GbTaxProfile` style checks remain in the app;
-  - the contract test finds every declared ARB key.
-- Test: `cd archived_flutter/openbudget_app && flutter test test/features/tax/` and `PATROL_TEST_GLOB=integration_test/tax_flow_test.dart ./tools/run_patrol_integration_tests.sh`.
-
-**C5. Filing calendar.**
-
-- Goal: `TaxDeadline` and `deadlines()` for the four packs, taken from their skills (DE already has the §149 and §108 AO logic), a `tax.listDeadlines(entityId)` endpoint, and an "Upcoming" list on the tax overview.
-- Files: `openbudget_core/lib/src/tax/{tax_model,<cc>/<cc>_calendar}.dart`, `tax_endpoint.dart`, app tax widgets, tests.
-- Acceptance: every deadline named in the four skills appears with its source; the DE roll-forward vectors pass; `tax_flow_test.dart` checks the "Upcoming" list.
-- Test: `cd openbudget_core && dart test test/tax/`, `cd archived_flutter/openbudget_app && flutter test test/features/tax/` and `PATROL_TEST_GLOB=integration_test/tax_flow_test.dart ./tools/run_patrol_integration_tests.sh`.
-
-**C6 [R]. Crypto tax research for GB, US, DE and NG.**
-
-- Goal: a new `crypto-tax` skill with one reference per country. It covers:
-  - disposal events;
-  - cost-basis method;
-  - holding periods and exemptions;
-  - allowances;
-  - losses;
-  - staking, mining, airdrops, DeFi and NFTs;
-  - record-keeping;
-  - reporting regimes;
-  - lot-matching test vectors.
-- Files: `.claude/skills/crypto-tax/`.
-- Acceptance: the general research bar ([section 9.2](#92-how-every-task-runs)); each country has at least 8 lot-matching vectors, including UK same-day and 30-day matching and the German holding-period exemption edge.
-
-**C7. Lot engine.**
-
-- Goal: a pure matching engine (`fifo`, `averageCost`, `ukShareMatching`, `specificIdentification`) with holding-period tracking.
-- Files: `openbudget_core/lib/src/tax/assets/`, `openbudget_core/test/tax/assets/`.
-- Acceptance: every C6 vector passes with zero tolerance; quantities stay `BigInt`; money stays integer minor units.
-- Test: `cd openbudget_core && dart test test/tax/assets/`.
-
-**C8. Digital-asset rules in the four packs.**
-
-- Goal: `DigitalAssetRules` per pack and year, and gains and income lines in reports from the engine's output.
-- Files: the four packs' `_gains.dart`, tests.
-- Acceptance: the C6 country vectors pass end to end through `report()`; staking income lands in the right section; ring-fenced losses do not offset other gains (NG).
-- Test: `cd openbudget_core && dart test test/tax/`.
-
-**C9. Wallets into tax.**
-
-- Goal: build acquisitions and disposals from `wallet_transaction` rows and crypto account transactions, run the pack's method, and compute `WalletTaxYearSummary` through the engine. Add caveats for unpriced, unknown-cost or self-transfer rows.
-- Files: `openbudget_server/lib/src/wallets/`, `openbudget_server/lib/src/tax/tax_service.dart`, tests.
-- Acceptance:
-  - a seeded Solana wallet with a swap, a stake reward and a transfer to the user's own second wallet gives the vector's gain;
-  - the self-transfer is not a disposal;
-  - an unpriced token is counted and named.
-- Test: `cd openbudget_server && dart test test/wallets/ test/tax/`.
-
-### 9.5 The country task template
-
-Every country in M4 to M7 runs these tasks in order. `<cc>` is the lower-case ISO code; `<country>-tax` is the skill name (`australia-tax`, `japan-tax`).
-
-**T1 [R]. Research → skill.**
-
-- Goal: `.claude/skills/<country>-tax/`, with the contents in [section 6](#6-the-pipeline-for-a-new-country), for the current and previous tax year.
-- Acceptance:
-  - the research bar ([section 9.2](#92-how-every-task-runs));
-  - test vectors that meet [section 5.3](#53-test-vectors), with at least one official vector per computed section where the authority publishes one;
-  - a perimeter reference saying whether tax advice is reserved to licensed professionals there, graded and dated;
-  - a recommended section coverage for the manifest.
-- Split into T1a (personal, self-employment, gains and crypto) and T1b (company, indirect, calendar, perimeter) where this plan says so.
-
-**T2. Pack skeleton.**
-
-- Goal:
-  - the `TaxJurisdiction` value and registry wiring;
-  - `TaxRuleSet` and typed tables for both years;
-  - tax years and labels;
-  - the profile, its questions and their ARB labels;
-  - categories with return references and the universal map;
-  - the chart-of-accounts template;
-  - the `preview` manifest;
-  - the deadlines.
-- Files: `openbudget_core/lib/src/tax/<cc>/`, `tax_model.dart`, `tax_rules.dart`, `chart_of_accounts.dart`, `app_en.arb`, `openbudget_core/test/tax/<cc>/`.
-- Acceptance: the contract test passes for the country; the calendar vectors pass; a profile can be saved in the app through the generic form.
-- Test: `cd openbudget_core && dart test test/tax/` and `cd archived_flutter/openbudget_app && flutter test test/features/tax/`.
-
-**T3. Personal return and self-employment.**
-
-- Goal: `personalReturn` and `selfEmployment`, including the linked sole-trade flow, the regimes, the sub-national tax this plan puts in, and opportunities with guardrail fields and neutral wording.
-- Acceptance: every personal and self-employment vector passes; the wording lint passes; caveated figures behave as [section 5.2](#52-what-each-grade-may-do) says.
-- Test: `cd openbudget_core && dart test test/tax/<cc>/`.
-
-**T4. Company return and indirect tax.**
-
-- Goal: `companyReturn` on accounting periods, and `indirectTax` return boxes per period with threshold checks.
-- Acceptance: every company and indirect-tax vector passes; straddle periods are tested.
-- Test: `cd openbudget_core && dart test test/tax/<cc>/`.
-
-**T5. Capital gains and digital assets.**
-
-- Goal: `capitalGains` and `DigitalAssetRules` for the country on the C7 engine.
-- Acceptance: every gains and crypto vector passes through `report()`.
-- Test: `cd openbudget_core && dart test test/tax/<cc>/`.
-
-**T6. Money guide for the country.**
-
-- Goal: knowledge cards from the skill (figures as placeholders into the pack's named figures), a perimeter card, the country's never-suggest additions, and at least 20 golden questions; then run the eval until it passes ([`money-guide.md`](money-guide.md#8-evaluation)).
-- Files: `openbudget_server/knowledge/<cc>/`, `openbudget_server/test/money_guide/golden/<cc>.yaml`, and the country's entry in the core guidance perimeter data.
-- Acceptance: the eval thresholds are met, and the eval report (pass rate and cost) is in the PR body.
-- Test: `cd openbudget_server && dart test test/money_guide/` (offline) and the live eval command in `money-guide.md`.
-
-**Owner step, not an agent task:** professional review, then `preview` → `reviewed`.
-
-### 9.6 M4 to M7: the country batches
-
-| Milestone   | Tasks, in order                                                        | Count | Extras beyond the six-task template                                                                                                                                                                                                                                                                      |
-| ----------- | ---------------------------------------------------------------------- | ----- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **M4 (B1)** | AU T1–T6; CA T1–T6, CA T3b; IN T1a, T1b, T2–T6, IN T3b                 | 21    | **CA T3b:** Quebec's TP-1 as its own return for Quebec residents. **IN T1b:** the research split. **IN T3b:** the old and new regimes side by side, and the Act transition if research confirms it.                                                                                                      |
-| **M5 (B2)** | E1; FR T1a, T1b, T2–T6; IT T1–T6; ES T1–T6, ES T3b; PL T1–T6; NL T1–T6 | 33    | **E1 [R+code]:** the EU VAT layer in `openbudget_core/lib/src/tax/eu/` (reverse charge, intra-community supplies and acquisitions, OSS, rates read from universal data); DE's VAT moves onto it. **FR T1b:** the research split. **ES T3b:** the 15 common-regime autonomous-community scales as tables. |
-| **M6 (B3)** | JP T1a, T1b, T2–T6; KR T1–T6; TW T1–T6; CH T1a, T1b, T2–T6, CH T3b     | 27    | **JP T1b** and **CH T1b:** the research splits. **CH T3b:** cantonal tables for Zurich, Bern, Vaud, Aargau, St. Gallen and Geneva, with the commune multiplier as a profile input.                                                                                                                       |
-| **M7 (B4)** | MX T1–T6; BR T1a, T1b, T2–T6, BR T4b; ID T1–T6; TR T1–T6; SA T1–T6     | 32    | **BR T1b:** the research split. **BR T4b:** the consumption-tax reform's transition years. SA's T3 is small: individuals are `notApplicable`, and sole proprietors get zakat.                                                                                                                            |
-
-Research tasks per milestone, as counted in [section 9.1](#91-milestones):
-
-- **M4: 4.** AU T1, CA T1, IN T1a and IN T1b.
-- **M5: 7.** E1, FR T1a, FR T1b, and T1 for IT, ES, PL and NL.
-- **M6: 6.** JP T1a, JP T1b, KR T1, TW T1, CH T1a and CH T1b.
-- **M7: 6.** MX T1, BR T1a, BR T1b, and T1 for ID, TR and SA.
 
 ## 10. Risks and open questions
 

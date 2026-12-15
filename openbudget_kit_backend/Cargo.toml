@@ -1,0 +1,59 @@
+[package]
+name = "openbudget_kit_backend"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[features]
+history-rehearsal = []
+
+[dependencies]
+async-trait = "0.1"
+axum = "0.8"
+base64 = "0.22"
+chrono = { version = "0.4", default-features = false, features = ["clock", "serde", "std"] }
+hmac = "0.12"
+http-body-util = "0.1"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
+leptoskit_agent_ui = { workspace = true }
+leptoskit_auth = { workspace = true, features = ["server", "password", "axum"] }
+leptoskit_db = { workspace = true, features = ["server", "postgres", "sqlite"] }
+leptoskit_email = { workspace = true }
+leptoskit_idp = { workspace = true, features = ["server", "axum"] }
+leptoskit_mcp = { workspace = true, features = ["agent-ui", "server"] }
+leptoskit_wire = { workspace = true, features = ["json"] }
+lettre = { version = "0.11", default-features = false, features = ["builder", "hostname", "pool", "smtp-transport", "tokio1-rustls-tls"] }
+lopdf = { version = "0.47", default-features = false }
+openbudget-core = { path = "../crates/openbudget-core" }
+openbudget-db = { path = "../crates/openbudget-db" }
+openbudget-intake = { path = "../crates/intake", features = ["schema", "backend"] }
+openbudget-money = { path = "../crates/money" }
+openbudget-reader-types = { path = "../crates/reader-types", features = ["server"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "gzip"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+thiserror = "2"
+tokio = { version = "1", features = ["process", "io-util", "net", "rt", "sync", "time"] }
+tower = { version = "0.5", features = ["util"] }
+url = "2"
+uuid = { version = "1", features = ["serde", "v4"] }
+
+[target.'cfg(unix)'.dependencies]
+rlimit = "0.11"
+
+[dev-dependencies]
+futures-util = { version = "0.3", default-features = false }
+image-webp = "0.2"
+openbudget-api = { path = "../crates/openbudget-api", default-features = false }
+openbudget-reader-client = { path = "../crates/reader-client" }
+openbudget-scan = { path = "../crates/scan" }
+tempfile = "3"
+tokio = { version = "1", features = ["macros", "net", "rt", "test-util"] }
+tower = { version = "0.5", features = ["util"] }
+tracing = "0.1"
+tracing-subscriber = "0.3"
+
+[[test]]
+name = "history"
+required-features = ["history-rehearsal"]

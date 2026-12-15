@@ -32,7 +32,7 @@ disconnect at any time under **Settings → AI apps** in OpenBudget.
 | `TOOLS.md`                                | Every tool, its level and its review class |
 
 `SKILL.md`, `GEMINI.md` and `TOOLS.md` are generated from the Rust MCP catalog
-(`openbudget_kit/openbudget_kit_backend/src/mcp/catalog.json`) by
+(`openbudget_kit_backend/src/mcp/catalog.json`) by
 `scripts/generate-integrations.py`, so the plugin always matches the server.
 
 ## Privacy and safety

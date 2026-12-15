@@ -1,6 +1,6 @@
 ---
 name: fines-and-fees
-description: UK parking penalties (council PCNs, private parking charges, POPLA and IAS), speeding notices (NIP, Section 172, fixed penalties), late payment and overdraft fees, complaints to the Financial Ombudsman, and OpenBudget's notice deadlines, reminders and savings review. Load before changing `openbudget_core/lib/src/notices/`, `openbudget_server/lib/src/notices/`, the fines and fees knowledge cards, the `list_notices` or `review_fines_and_fees` tools, the Money guide's fines rules, or the reader's `penalty_notice` intake.
+description: UK parking penalties (council PCNs, private parking charges, POPLA and IAS), speeding notices (NIP, Section 172, fixed penalties), late payment and overdraft fees, complaints to the Financial Ombudsman, and OpenBudget's notice deadlines, reminders and savings review. Load before changing `crates/openbudget-core/src/notices.rs`, `openbudget_kit_backend/src/api/planning.rs`, the fines and fees knowledge cards, the `list_notices` or `review_fines_and_fees` tools, the Money guide's fines rules, or the reader's `penalty_notice` intake.
 ---
 
 # Fines and fees

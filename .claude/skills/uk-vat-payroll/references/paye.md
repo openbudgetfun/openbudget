@@ -66,7 +66,7 @@ G1 = 2. The 2026/27 rates page agrees with these ceilings. Emergency codes 2026/
 - **Week 53, 54, 56 (para 14):** use the Week 1, Week 2 or Week 4 tables (weekly, fortnightly, four-weekly) on a non-cumulative basis with taxable pay rounded down and the regulatory limit applied. Fortnightly cumulative: first payment after 5 April uses week 2, then week 4 and so on; the 27th payday uses week 2 non-cumulatively. Four-weekly: weeks 4, 8, ...; the 14th payday uses week 4 non-cumulatively. Quarterly: months 3, 6, ...; half-yearly months 6 and 12; yearly month 12 (CWG2 1.7). Irregular intervals over a week but not a multiple: NIC exact percentage method with daily thresholds, and a cumulative code uses the week containing the payment date (week 53 uses week 52 unless HMRC says otherwise).
 - Status change mid-year: the cumulative values Tn and Ln carry over; only the rate and band set changes (paras 1.3, 1.4).
 
-## 6. Reference algorithm (validated; port to Dart with `Decimal` or scaled integers, never `double`)
+## 6. Reference algorithm (validated; use scaled integers or exact decimals in Rust)
 
 ```
 free_pay_w1(num, N):                   # N = 52 or 12

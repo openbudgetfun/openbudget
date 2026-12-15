@@ -1,6 +1,6 @@
 # Coexisting with envelope budgeting, and the gaps
 
-Everything in this file is **inferred** (engineering recommendation) from reading the current server models. Review with an accountant and the product owner before building. Files read: `openbudget_server/lib/src/transactions/`, `accounts/`, `categories/`, plus `envelopes/`, `payees/`, `budgets/`, `fx_rates/`, `tax/tax_entry_builder.dart`, `tax/tax_profile.spy.yaml`, `transaction_rules/`, `recurring_transactions/`.
+This design predates the current storage layer. Check the native schema in `crates/openbudget-db/src/` before applying these recommendations.
 
 ## 1. What exists today
 
@@ -9,7 +9,7 @@ Everything in this file is **inferred** (engineering recommendation) from readin
 | Budget            | `Budget` (`currencyCode`, `ownerId`)                                                                                                                                                                                                              | One currency per budget. This is the natural boundary for one set of books.                                                                            |
 | Tax profile       | `TaxProfileRecord` (`budgetId` unique, `jurisdiction`, `entityKind`, `linkedBudgetId`)                                                                                                                                                            | `entityKind` is `individual`, `soleTrader` or `company`. A business budget links to the owner's personal budget.                                       |
 | Bank/cash account | `Account` (`accountType` free String, `balanceCents`, `currencyCode`, `onBudget`, `sourceType`, `externalAccountId`)                                                                                                                              | `balanceCents` is a stored, mutable number set by the user or by sync (Plaid and Solana code assign it directly). It is not derived from transactions. |
-| Transaction       | `Transaction` (`amountCents` signed, `currencyCode`, `accountId?`, `envelopeId?`, `payeeId?`, `transactionDate`, `cleared`, `reconciled`, `transferPairId?`, `parentTransactionId?`, `taxCategoryCode?`, `businessUsePercent?`, `salesTaxCents?`) | Single-entry, mutable, deletable (`update` and `delete` in `transaction_service.dart`). One signed amount, one account. `accountId` is nullable.       |
+| Transaction       | `Transaction` (`amountCents` signed, `currencyCode`, `accountId?`, `envelopeId?`, `payeeId?`, `transactionDate`, `cleared`, `reconciled`, `transferPairId?`, `parentTransactionId?`, `taxCategoryCode?`, `businessUsePercent?`, `salesTaxCents?`) | Single-entry, mutable, deletable. One signed amount, one account. `accountId` is nullable.                                                             |
 | Envelope          | `Envelope` (`budgetedAmountCents`, `spentAmountCents`, `taxCategoryCode?`)                                                                                                                                                                        | `spentAmountCents` is a stored aggregate, written through the endpoint. Planning, not accounting.                                                      |
 | Category          | `Category`                                                                                                                                                                                                                                        | A display group of envelopes. Not a chart-of-accounts node.                                                                                            |
 | Payee             | `Payee` (`name`, unique per budget)                                                                                                                                                                                                               | A name only: no address, tax ID, terms or customer/supplier flag.                                                                                      |
@@ -60,7 +60,7 @@ Do not build a consolidated ledger across entities. A pairing reference lets a r
 3. No immutability enforcement: no append-only constraint, no `posted_at`, no hash chain, no audit event table.
 4. No period or lock dates, and no tax-filing locks.
 5. `Account.balanceCents` is a stored value rather than derived from entries; sync code sets it directly. Plaid balances are converted through `double` multiplication (`balance * 100` rounded), which is wrong for non-2-decimal currencies and risks float error.
-6. Cents are assumed everywhere (field names `*Cents`), although `CurrencyCode.decimals` exists in `openbudget_core`. Ledger fields should be named `*Minor` and use the per-currency exponent.
+6. Cents are assumed everywhere (field names `*Cents`), although `CurrencyCode.decimals` exists in `openbudget-core`. Ledger fields should be named `*Minor` and use the per-currency exponent.
 7. Rates are `double` (`FxRateEntry.rate`); there is no per-document locked rate, rate source or rate date on a transaction, and no realised or unrealised FX posting.
 8. `Transaction` has a single `currencyCode`; there is no pair of transaction-currency and functional-currency amounts, and no functional currency per ledger beyond `Budget.currencyCode`.
 9. No parties: `Payee` has no address, tax ID, terms, bank details or customer/supplier role.
@@ -73,13 +73,13 @@ Do not build a consolidated ledger across entities. A pairing reference lets a r
 16. No year-end close, opening-balance journal, historical-adjustment handling or snapshot reports.
 17. No statements (trial balance, P&L, balance sheet, cash flow). `buildTaxEntries` is the only report path and it reads transactions.
 18. No retention metadata (`retain_until`, legal hold), immutable artefact storage, or e-invoice envelope fields (IRN, QR, XML original, Leitweg-ID, clearance state).
-19. No invoice or bank rules data in `openbudget_core` (invoice profiles per country with effective dates, retention table, e-invoice timeline).
+19. No invoice or bank rules data in `openbudget-core` (invoice profiles per country with effective dates, retention table, e-invoice timeline).
 20. No DATEV or SKR mapping and no machine-readable full export.
-21. Schema changes are managed natively in `openbudget_kit/crates/openbudget-db` using `#[leptoskit_db::table]`; append-only guarantees are enforced via hooks and database triggers.
+21. Schema changes are managed natively in `crates/openbudget-db` using `#[leptoskit_db::table]`; append-only guarantees are enforced via hooks and database triggers.
 
 ## 6. Suggested stacked-PR order (one migration each)
 
-1. Core schema: `ledger_account`, `journal`, `journal_line`, `audit_event`, `period_lock`; posting service and invariants; `openbudget_core/lib/src/ledger/` money and validation; trial balance.
+1. Core schema: `ledger_account`, `journal`, `journal_line`, `audit_event`, `period_lock`; posting service and invariants; `crates/openbudget-core/src/ledger.rs` money and validation; trial balance.
 2. Parties and documents: `party`, invoice, bill, credit note, lines, series, allocation; numbering; approval posting; aged AR/AP.
 3. Banking: statement lines, reconciliation, rules; projection of `Transaction`; `Account` link.
 4. FX, fixed assets, scheduled journals, year-end close, statements, retention and export.

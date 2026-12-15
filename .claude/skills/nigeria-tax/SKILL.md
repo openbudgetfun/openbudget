@@ -1,6 +1,6 @@
 ---
 name: nigeria-tax
-description: Nigerian tax under the Nigeria Tax Act 2025 (NTA) and Nigeria Tax Administration Act 2025 (NTAA), in force from 1 January 2026, plus the old regime (PITA, CITA, VATA) that still governs income and supplies of 2025. Covers which law applies to which year, personal income tax bands and section 30 deductions (rent relief), minimum-wage exemption, PAYE via state IRS, sole proprietors, 30% CIT, the small-company threshold conflict (N50m NTA vs N100m NTAA), 4% development levy, minimum ETR, VAT 7.5% with zero-rated and exempt items, input VAT recovery, monthly VAT return by the 21st, NRS e-invoicing (MBS), WHT, capital gains, digital assets, TIN, penalties and interest, residency and the UK treaty. Load before touching openbudget_core/lib/src/tax/ng/ or any Nigerian tax figure, return or deadline.
+description: Nigerian tax under the Nigeria Tax Act 2025 (NTA) and Nigeria Tax Administration Act 2025 (NTAA), in force from 1 January 2026, plus the old regime (PITA, CITA, VATA) that still governs income and supplies of 2025. Covers which law applies to which year, personal income tax bands and section 30 deductions (rent relief), minimum-wage exemption, PAYE via state IRS, sole proprietors, 30% CIT, the small-company threshold conflict (N50m NTA vs N100m NTAA), 4% development levy, minimum ETR, VAT 7.5% with zero-rated and exempt items, input VAT recovery, monthly VAT return by the 21st, NRS e-invoicing (MBS), WHT, capital gains, digital assets, TIN, penalties and interest, residency and the UK treaty. Load before touching crates/openbudget-core/src/tax.rs or any Nigerian tax figure, return or deadline.
 ---
 
 # Nigeria tax
@@ -19,7 +19,7 @@ Today is 5 November 2026. The year of assessment is the calendar year, 1 January
 
 ## Source-of-truth rules
 
-- Integer kobo, no `double`, rates in basis points. Every threshold, rate, band, penalty, deadline and e-invoicing date is versioned data per tax year in `openbudget_core/lib/src/tax/ng/` with a source URL and a quality tag, never inline in UI or server code.
+- Integer kobo, no `double`, rates in basis points. Every threshold, rate, band, penalty, deadline and e-invoicing date is versioned data per tax year in `crates/openbudget-core/src/tax.rs` with a source URL and a quality tag, never inline in UI or server code.
 - Quality tags: **P** primary (gazetted NTA or NTAA text read in the research), **P-snip** (official page seen only through a search summary), **S** secondary (law-firm, Big Four, press, adviser), **I** inferred (my computation or reading), **K** general knowledge not read. Never present S, I or K as settled.
 - Section numbers are as printed in the gazette. Other sources use different numbers; cite the gazette. Gazette copies: NTA https://www.lirs.gov.ng/assets/docs/Gazette%20-%20NIGERIA%20TAX%20ACT,%202025.pdf (also https://www.nrs.gov.ng/uploads/NIGERIA_TAX_ACT_2025_ef6bb812a5.pdf); NTAA https://tat.gov.ng/Nigeria-Tax-Act-2025.pdf (the file names on that host are swapped: the file called Nigeria-Tax-Act-2025.pdf is the NTAA).
 - Keep **basis period** (the income period) and **filing year** as separate fields. Do not hard-code "year of assessment = income year" (see Core rule 1).
@@ -47,8 +47,8 @@ Today is 5 November 2026. The year of assessment is the calendar year, 1 January
 
 ## Where it lives in OpenBudget
 
-- `openbudget_core/lib/src/tax/ng/ng_tax_rates.dart` (`_NgTaxTable`, `_ngTable2026`, `_ngTables`), `ng_tax_rules.dart` (`NgTaxRules implements TaxRulePack`, `supportedStartYears {2026}`), `ng_individual_report.dart`, `ng_business_report.dart`, `ng_company_report.dart`, `ng_opportunities.dart`, `ng_tax_categories.dart`, `ng_reports.dart`.
-- Contract: `tax_rule_pack.dart`, `tax_model.dart`, `tax_profile.dart` (`NgTaxProfile.annualRentMinor`). Tests: `openbudget_core/test/tax/ng/`.
+- Keep calculations and rule data in `crates/openbudget-core/src/tax.rs`. Run `cargo test --locked -p openbudget-core` for domain tests.
+- Implement the API in `openbudget_kit_backend/src/api/` and expose assistant tools through `openbudget_kit_backend/src/mcp/`.
 - New code goes in the same folder: a `_ngTable2025` old-regime table and a separate old-regime computation (CRA, minimum tax, CIT tiers, TET), keyed by basis-period end date; small-company thresholds as parameters on the profile or a per-year override; exemptions, FTC and VASP data as additional pure functions. The pack rounds every slice down to a whole kobo (documented in `NgTaxRules`): keep that.
 - Pack status as of 5 November 2026 is summarised in `references/personal-and-sole-proprietor.md` and `references/company-and-levies.md` ("Pack status").
 

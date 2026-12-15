@@ -1,0 +1,87 @@
+{
+  "title": "A desk for the studio",
+  "currency": "GBP",
+  "start": "2027-01-01",
+  "openingMinor": 100000,
+  "bufferMinor": 20000,
+  "ceilingMinor": 51000,
+  "offers": [
+    {
+      "productId": "desk",
+      "product": "Desk",
+      "variantId": "oak-120",
+      "model": "Studio",
+      "size": "120 cm",
+      "colour": "Oak",
+      "spec": "Adjustable",
+      "offerId": "winter",
+      "seller": "Example Office",
+      "url": "https://example.org/desk?finish=oak&size=120",
+      "currency": "GBP",
+      "priceMinor": 49000,
+      "shippingMinor": 1000,
+      "capturedAt": "2027-01-01T10:30:00Z",
+      "expires": "2027-01-31",
+      "availability": "In stock at capture",
+      "plans": [
+        {
+          "planId": "Upfront",
+          "kind": "upfront",
+          "purchaseDate": "2027-01-08",
+          "terms": "Full payment on the order date.",
+          "payments": [
+            {
+              "kind": "payoff",
+              "date": "2027-01-08",
+              "due": "2027-01-08",
+              "principalMinor": 50000,
+              "feeMinor": 0,
+              "interestMinor": 0
+            }
+          ]
+        },
+        {
+          "planId": "Instalments",
+          "kind": "instalments",
+          "purchaseDate": "2027-01-08",
+          "terms": "Illustrative flat charges only.",
+          "payments": [
+            {
+              "kind": "deposit",
+              "date": "2027-01-08",
+              "due": "2027-01-08",
+              "principalMinor": 10000,
+              "feeMinor": 0,
+              "interestMinor": 0
+            },
+            {
+              "kind": "instalment",
+              "date": "2027-02-08",
+              "due": "2027-02-08",
+              "principalMinor": 20000,
+              "feeMinor": 100,
+              "interestMinor": 600
+            },
+            {
+              "kind": "instalment",
+              "date": "2027-03-08",
+              "due": "2027-03-10",
+              "principalMinor": 20000,
+              "feeMinor": 100,
+              "interestMinor": 600
+            }
+          ]
+        },
+        {
+          "planId": "Store-credit",
+          "kind": "storeCredit",
+          "purchaseDate": "2027-01-08",
+          "terms": "Promotional rate needs confirmation.",
+          "payments": [
+            { "kind": "payoff", "date": "2027-03-08", "due": "2027-03-08", "principalMinor": 50000 }
+          ]
+        }
+      ]
+    }
+  ]
+}

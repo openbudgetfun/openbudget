@@ -24,48 +24,72 @@ Multi-currency zero-based envelope budgeting, monthly spending cuts, business bo
 
 OpenBudget runs from a **single native Rust binary** (`openbudget_kit`) with zero external API proxy hops:
 
-- **Database (`openbudget-db` on `leptoskit_db`):** 62 OpenBudget tables + `auth`, `idp`, and `mcp` packs working on PostgreSQL (production) and SQLite (zero-Docker local dev & tests), with chunked multi-row `insert_many_fast`.
+- **Database (`openbudget-db` on `leptoskit_db`):** OpenBudget tables + `auth`, `idp`, and `mcp` packs working on PostgreSQL (production) and SQLite (zero-Docker local dev & tests), with chunked multi-row `insert_many_fast`.
 - **Wire protocol (`leptoskit_wire` LKW v1 + LZ4):** Columnar Struct-of-Arrays binary serialization with pure-Rust LZ4 compression by default and transparent JSON fallback.
 - **Auth & OAuth 2.1 (`leptoskit_auth` + `leptoskit_idp`):** Argon2id passwords, rotating refresh tokens, PKCE S256, dynamic client registration, and Gemini-compatible refresh tokens.
-- **In-process MCP & Agent UI (`leptoskit_mcp` + `leptoskit_agent_ui`):** 65 tools, 7 prompts, 22 compile-time embedded knowledge cards, and interactive SVG views served straight from Rust.
+- **In-process MCP & Agent UI (`leptoskit_mcp` + `leptoskit_agent_ui`):** tools, prompts, compile-time embedded knowledge cards, and interactive SVG views served straight from Rust.
 
-## Getting Started
+## Getting started
 
-```bash
+The repository root is the LeptosKit project. Install Rust through rustup so
+Cargo picks up [the pinned toolchain](rust-toolchain.toml). Use LeptosKit CLI
+0.5.1 for web assets, route generation and native builds.
+
+```sh
 git clone https://github.com/openbudgetfun/openbudget.git
-cd openbudget/openbudget_kit
+cd openbudget
 
-# Run the unified LeptosKit server (defaults to local SQLite; set DATABASE_URL for Postgres)
-cargo run
+# Build the web assets and start the server on localhost:3000.
+# A placeholder is enough for local development without document processing.
+lk build --platform web
+opencodeZenApiKey=placeholder cargo run --locked
 
-# Run the full test suite (zero Docker required)
-cargo test --locked -p openbudget-money -p openbudget-messages -p openbudget-api \
+# Generate the separate static website in target/site/
+cargo run --locked -p openbudget-site
+```
+
+The server defaults to a local SQLite database. Set `DATABASE_URL` for
+PostgreSQL and `OPENBUDGET_PUBLIC_ORIGIN` for the public origin. Supply the
+reader key through the environment for document processing. Set
+`OPENBUDGET_API_URL` at build time to override `API_URL` and the default
+`https://api.openbudget.app/`.
+
+## Repository layout
+
+- [Cargo.toml](Cargo.toml), [leptoskit.toml](leptoskit.toml) and [src/main.rs](src/main.rs) define the workspace and its default web, API and MCP server.
+- [openbudget_kit_app](openbudget_kit_app/) contains the shared web and native UI. Add screens under [src/routes](openbudget_kit_app/src/routes/). The router generates `routes.rs`.
+- [openbudget_kit_backend](openbudget_kit_backend/README.md) implements the API, authentication, MCP, reader and mail services.
+- [crates](crates/) contains the domain engines, database, API client, localization, benchmarks and [public website](crates/site/README.md).
+- [migrations](migrations/) holds the PostgreSQL registry and schema checkpoints. See the [history rehearsal](docs/native-history.md).
+- [integrations](integrations/README.md) contains the MCP plugin bundle.
+
+## Verification
+
+Test the portable app separately so the server's web features stay off during native UI tests.
+
+```sh
+cargo test --locked -p openbudget-money -p openbudget_messages -p openbudget-api \
   -p openbudget-core -p openbudget-db -p openbudget_kit_shared -p openbudget_kit_app \
-  -p openbudget_kit -p openbudget_kit_backend -p openbudget-reader-client \
-  -p openbudget-reader-types -p openbudget-intake
-
-# Run Before/After performance & wire/bundle-size benchmarks with emoji regression gate
-cargo run --release -p openbudget-bench -- \
-  --before ../benchmarks/before-serverpod.json \
-  --compare ../benchmarks/baseline.json
+  -p openbudget-agent-views -p openbudget-site
+cargo test --locked -p openbudget_kit -p openbudget_kit_backend \
+  -p openbudget-reader-client -p openbudget-reader-types -p openbudget-intake
+python3 scripts/generate-integrations.py --check
 ```
 
-## Project Structure
+See [benchmarks](docs/benchmarks.md) for the release bundle and performance checks.
 
-```text
-openbudget/
-├── openbudget_kit/
-│   ├── src/main.rs                # Unified LeptosKit web + API + MCP binary
-│   ├── openbudget_kit_app/        # Cross-platform LeptosKit UI (SSR + WASM + native)
-│   ├── openbudget_kit_backend/    # Native API, MCP (65 tools), reader, mail, Private AI
-│   └── crates/
-│       ├── openbudget-core/       # Pure-Rust budgeting, spending cuts, ledger, invoicing, tax
-│       ├── openbudget-db/         # 62-table leptoskit_db schema & batch inserts
-│       ├── openbudget-api/        # LKW v1 + JSON API client (native & wasm32)
-│       ├── openbudget-bench/      # Performance & size benchmarks + CI emoji gate
-│       └── ...                    # money, messages, intake, reader-*, scan, agent-views
-├── integrations/openbudget/       # Claude, ChatGPT, Codex & Gemini MCP plugin bundle
-├── benchmarks/                    # Pre-migration baselines & locked CI regression budgets
-├── openbudget_site/               # Marketing & legal pages
-└── docs/                          # Guides, Spending Cuts, MCP & Benchmarks docs
+## Native builds
+
+The iOS, Android, macOS, Windows and Linux targets each require their own SDK.
+The Android Gradle wrapper JAR stays local. Use LeptosKit CLI 0.5.1 to verify
+and copy it from a temporary project before building Android.
+
+```sh
+wrapper_dir=$(mktemp -d)
+lk new "$wrapper_dir/scaffold" --name wrapper
+printf '%s  %s\n' '3b8a25775a69158b5ad2b1d17a80a88dc7b40a352a73eb27d06c612a7ce68e98' "$wrapper_dir/scaffold/android/gradle/wrapper/gradle-wrapper.jar" | shasum -a 256 -c - && \
+  cp "$wrapper_dir/scaffold/android/gradle/wrapper/gradle-wrapper.jar" android/gradle/wrapper/gradle-wrapper.jar
+lk native build android
 ```
+
+The checksum applies to the CLI revision above. On systems without `shasum`, use `sha256sum -c -` in its place.
