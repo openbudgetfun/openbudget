@@ -113,7 +113,7 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/history-venv"
           "$RUNNER_TEMP/history-venv/bin/pip" install 'psycopg[binary]==3.3.10'
           export PATH="$(pg_config --bindir):$PATH"
-          "$RUNNER_TEMP/history-venv/bin/python" recovery/rehearse.py
+          "$RUNNER_TEMP/history-venv/bin/python" recovery/rehearse.py --server-bin "$PWD/target/debug/openbudget_kit"
 
       - name: test agent views
         working-directory: openbudget_kit

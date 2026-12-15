@@ -121,3 +121,144 @@ BEGIN
        'baseDebitMinor',original."baseCreditMinor",'baseCreditMinor',original."baseDebitMinor")))
  THEN RAISE EXCEPTION 'invalid reversal link or amounts'; END IF;
 END $$;
+
+-- Synthetic register, private history and object subset. Check relationships
+-- which are independent foreign keys (or opaque UUIDs) in the native schema.
+DO $$
+BEGIN
+ IF EXISTS(SELECT FROM src_entity_member m LEFT JOIN src_entity e ON e.id=m."entityId"
+    WHERE m.role<>'viewer' OR m."invitedById" IS DISTINCT FROM e."ownerId"
+       OR m."userId"=e."ownerId" OR NOT EXISTS(SELECT FROM owners WHERE old_id=m."userId"))
+    OR EXISTS(SELECT FROM src_entity WHERE "linkedPersonalEntityId" IS NOT NULL)
+ THEN RAISE EXCEPTION 'membership needs review'; END IF;
+ IF EXISTS(SELECT FROM src_envelope a LEFT JOIN src_category b ON b.id=a."categoryId"
+    WHERE a."entityId" IS DISTINCT FROM b."entityId" OR a."defaultLedgerAccountId" IS NOT NULL)
+    OR EXISTS(SELECT FROM (
+       SELECT "entityId","envelopeId" FROM src_envelope_goal UNION ALL
+       SELECT "entityId","envelopeId" FROM src_life_goal UNION ALL
+       SELECT "entityId","envelopeId" FROM src_monthly_allocation UNION ALL
+       SELECT "entityId","envelopeId" FROM src_transaction_rule UNION ALL
+       SELECT "entityId","envelopeId" FROM src_recurring_transaction UNION ALL
+       SELECT t."entityId",l."envelopeId" FROM src_budget_template_line l
+          LEFT JOIN src_budget_template t ON t.id=l."templateId"
+    ) i LEFT JOIN src_envelope e ON e.id=i."envelopeId" WHERE i."entityId" IS DISTINCT FROM e."entityId")
+    OR EXISTS(SELECT FROM src_monthly_allocation WHERE month%100 NOT BETWEEN 1 AND 12)
+ THEN RAISE EXCEPTION 'invalid envelope relationship'; END IF;
+ IF EXISTS(SELECT FROM src_recurring_transaction r JOIN src_account a ON a.id=r."accountId"
+       WHERE a."entityId"<>r."entityId" OR r."isActive")
+    OR EXISTS(SELECT FROM (SELECT "entityId","payeeId" FROM src_transaction_rule UNION ALL
+               SELECT "entityId","payeeId" FROM src_recurring_transaction) r
+               LEFT JOIN src_payee p ON p.id=r."payeeId" WHERE p."entityId" IS DISTINCT FROM r."entityId")
+ THEN RAISE EXCEPTION 'unreviewed schedule or payee'; END IF;
+ IF EXISTS(SELECT FROM src_asset_price p WHERE p."expiresAt">=now() OR p."fetchedAt">=p."expiresAt"
+       OR p."unitPrice" !~ '^[0-9]{1,24}([.][0-9]{1,24})?$' OR p."unitPrice"::numeric<=0
+       OR NOT EXISTS(SELECT FROM src_wallet_holding h WHERE h.network=p.network AND h."assetId"=p."assetId"
+         AND h."priceCurrencyCode"=p."currencyCode" AND h."unitPrice"=p."unitPrice"
+         AND h."priceSource"=p.source AND h."priceAsOf"=p."fetchedAt"))
+ THEN RAISE EXCEPTION 'unreconciled or active asset price'; END IF;
+ IF EXISTS(SELECT FROM src_institution WHERE "plaidInstitutionId" IS NOT NULL)
+    OR EXISTS(SELECT FROM src_account a WHERE a."plaidConnectionId" IS NOT NULL OR a."plaidAccountId" IS NOT NULL
+        OR a."reportedBalanceMinor" IS NOT NULL OR a."reportedBalanceAt" IS NOT NULL
+        OR a."balanceSource" NOT IN ('transactions','valuations')
+        OR (a."institutionId" IS NOT NULL AND NOT EXISTS(SELECT FROM src_institution i WHERE i.id=a."institutionId"))
+        OR (a."ledgerAccountId" IS NOT NULL AND NOT EXISTS(SELECT FROM src_ledger_account l
+            WHERE l.id=a."ledgerAccountId" AND l."entityId"=a."entityId" AND l."currencyCode"=a."currencyCode"))
+        OR a."balanceMinor" IS DISTINCT FROM CASE WHEN a."balanceSource"='transactions'
+           THEN (SELECT sum(t."amountMinor") FROM src_transaction t WHERE t."accountId"=a.id)
+           ELSE (SELECT v."valueMinor" FROM src_account_valuation v WHERE v."accountId"=a.id
+                 ORDER BY v."valuationDate" DESC,v.id DESC LIMIT 1) END)
+ THEN RAISE EXCEPTION 'provider link or account balance mismatch'; END IF;
+ IF EXISTS(SELECT FROM src_transfer f
+    LEFT JOIN src_transaction a ON a.id=f."fromTransactionId"
+    LEFT JOIN src_transaction b ON b.id=f."toTransactionId"
+    WHERE a.id IS NULL OR b.id IS NULL OR a."entityId"<>b."entityId" OR a."accountId"=b."accountId"
+       OR a.date<>b.date OR a."amountMinor">=0 OR b."amountMinor"<=0
+       OR a."baseAmountMinor"::numeric+b."baseAmountMinor"<>0)
+    OR EXISTS(SELECT FROM (SELECT "fromTransactionId" id FROM src_transfer UNION ALL
+                          SELECT "toTransactionId" FROM src_transfer) f GROUP BY id HAVING count(*)<>1)
+ THEN RAISE EXCEPTION 'transfer pair mismatch'; END IF;
+ IF EXISTS(SELECT FROM src_transaction t LEFT JOIN src_account a ON a.id=t."accountId"
+    LEFT JOIN src_entity e ON e.id=t."entityId"
+    LEFT JOIN LATERAL (SELECT rate::numeric price,"rateDate" AS quote_day FROM src_fx_rate
+            WHERE "currencyCode"='JPY' AND "rateDate"<=t.date ORDER BY "rateDate" DESC LIMIT 1) yen ON true
+    LEFT JOIN LATERAL (SELECT rate::numeric price,"rateDate" AS quote_day FROM src_fx_rate
+            WHERE "currencyCode"='GBP' AND "rateDate"<=t.date ORDER BY "rateDate" DESC LIMIT 1) gbp ON true
+    WHERE a."entityId" IS DISTINCT FROM t."entityId" OR a."balanceSource"<>'transactions'
+       OR e."baseCurrencyCode" IS DISTINCT FROM 'GBP' OR t.date::time<>'00:00' OR t."fxRateDate">t.date
+       OR t."externalId" IS NOT NULL OR t."recurringTransactionId" IS NOT NULL OR t."payeeId" IS NOT NULL
+       OR t."fxRate" !~ '^[0-9]{1,16}([.][0-9]{1,12})?$' OR t."fxRate"::numeric<=0
+       OR t."baseAmountMinor"<>round(t."amountMinor"::numeric*t."fxRate"::numeric*
+                               CASE a."currencyCode" WHEN 'JPY' THEN 100 ELSE 1 END)
+       OR NOT (CASE a."currencyCode"
+           WHEN 'GBP' THEN t."fxRateSource"='identity' AND t."fxRate"::numeric=1 AND t."fxRateDate"=t.date
+           WHEN 'JPY' THEN CASE t."fxRateSource"
+             WHEN 'market' THEN yen.price IS NOT NULL AND gbp.price IS NOT NULL
+               AND gbp.price=yen.price*t."fxRate"::numeric AND t."fxRateDate"=least(yen.quote_day,gbp.quote_day)
+             WHEN 'implied' THEN t."fxRateDate"=t.date AND EXISTS(
+               SELECT FROM src_transfer f WHERE f."fromTransactionId"=t.id)
+               AND t."baseAmountMinor"=t."amountMinor"::numeric*100*t."fxRate"::numeric
+             ELSE false END
+           ELSE false END))
+ THEN RAISE EXCEPTION 'register FX or ownership mismatch'; END IF;
+ IF EXISTS(SELECT FROM src_transaction t LEFT JOIN src_transaction_line l ON t.id=l."transactionId"
+    GROUP BY t.id HAVING count(l.id)=0 OR min(l."sortOrder")<>0 OR max(l."sortOrder")<>count(l.id)-1
+       OR count(DISTINCT l."sortOrder")<>count(l.id) OR sum(l."amountMinor")<>t."amountMinor"
+       OR sum(l."baseAmountMinor")<>t."baseAmountMinor")
+    OR EXISTS(SELECT FROM src_transaction_line l JOIN src_transaction t ON t.id=l."transactionId"
+       JOIN src_account a ON a.id=t."accountId" WHERE l."ledgerAccountId" IS NOT NULL OR l."envelopeId" IS NOT NULL
+       OR abs(l."baseAmountMinor"::numeric-round(l."amountMinor"::numeric*t."fxRate"::numeric*
+             CASE a."currencyCode" WHEN 'JPY' THEN 100 ELSE 1 END))>
+          CASE WHEN a."currencyCode"='JPY' AND l."sortOrder"=0 THEN 1 ELSE 0 END)
+ THEN RAISE EXCEPTION 'register split mismatch'; END IF;
+END $$;
+
+DO $$
+BEGIN
+ IF EXISTS(SELECT FROM src_invoice i LEFT JOIN src_contact c ON i."contactId"=c.id
+    WHERE c."entityId" IS DISTINCT FROM i."entityId" OR i."publicToken" IS NOT NULL
+       OR i."pdfPath" IS NOT NULL OR i."pdfSha256" IS NOT NULL OR i."remindersEnabled"
+       OR i.status<>'issued' OR i."currencyCode"<>'GBP' OR i."taxInclusive" OR i."taxRounding"<>'perLine'
+       OR i."subtotalMinor" IS DISTINCT FROM (SELECT sum("netMinor") FROM src_invoice_line WHERE "invoiceId"=i.id)
+       OR i."taxMinor" IS DISTINCT FROM (SELECT sum("taxMinor") FROM src_invoice_line WHERE "invoiceId"=i.id)
+       OR i."totalMinor"<>i."subtotalMinor"::numeric+i."taxMinor"
+       OR i."paidMinor" IS DISTINCT FROM (SELECT sum("amountMinor") FROM src_invoice_payment WHERE "invoiceId"=i.id))
+    OR EXISTS(SELECT FROM src_invoice_line WHERE "discountBasisPoints"<>0 OR "taxKind"<>'standard'
+       OR "netMinor"<>round("unitPriceMinor"::numeric*"quantityThousandths"/1000)
+       OR "taxMinor"<>round("netMinor"::numeric*"taxRateBasisPoints"/10000)
+       OR "grossMinor"<>"netMinor"::numeric+"taxMinor")
+    OR EXISTS(SELECT FROM src_invoice_payment WHERE "transactionId" IS NOT NULL OR "amountMinor"<=0)
+    OR EXISTS(SELECT FROM src_invoice_delivery WHERE kind<>'markedSent' OR NOT succeeded OR "toEmail" IS NOT NULL)
+    OR EXISTS(SELECT FROM src_invoice_profile WHERE "logoToken" IS NOT NULL OR "logoPath" IS NOT NULL OR "remindersEnabled")
+ THEN RAISE EXCEPTION 'invoice history mismatch or external action'; END IF;
+ IF EXISTS(SELECT FROM src_data_import i LEFT JOIN src_entity e ON i."entityId"=e.id
+       WHERE i."userId" IS DISTINCT FROM e."ownerId" OR i.status<>'applied' OR i."appliedAt" IS NULL)
+    OR EXISTS(SELECT FROM src_data_import_link l LEFT JOIN src_data_import i ON i.id=l."dataImportId"
+       LEFT JOIN src_account a ON a.id=l."targetId" WHERE l.kind<>'account' OR l.scope<>i.source
+       OR l."entityId" IS DISTINCT FROM i."entityId" OR l."entityId" IS DISTINCT FROM a."entityId")
+ THEN RAISE EXCEPTION 'import target mismatch'; END IF;
+ IF EXISTS(SELECT FROM src_receipt_attachment r FULL JOIN source_objects s ON r."storagePath"=s.path
+       WHERE r.id IS NULL OR s.path IS NULL OR r."expiresAt" IS NOT NULL
+       OR s.path<>'receipts/'||r."entityId"||'/'||r.id OR r."mimeType"<>'text/plain'
+       OR r."sizeBytes"<>octet_length(s.content) OR r.digest IS DISTINCT FROM encode(sha256(s.content),'hex')
+       OR (r."journalId" IS NOT NULL AND NOT EXISTS(SELECT FROM src_journal j WHERE j.id=r."journalId"
+           AND j."entityId"=r."entityId")))
+ THEN RAISE EXCEPTION 'receipt object mismatch'; END IF;
+ IF EXISTS(SELECT FROM src_document_link l LEFT JOIN src_receipt_attachment d ON d.id=l."documentId"
+       LEFT JOIN src_transaction t ON t.id=l."transactionId" WHERE l."entityId" IS DISTINCT FROM d."entityId"
+       OR l."entityId" IS DISTINCT FROM t."entityId" OR l."accountId" IS NOT NULL)
+ THEN RAISE EXCEPTION 'document link mismatch'; END IF;
+ IF EXISTS(SELECT FROM (SELECT "userId","entityId" FROM src_project_draft UNION ALL
+           SELECT "userId","entityId" FROM src_agent_view UNION ALL
+           SELECT "userId","entityId" FROM src_agent_proposal) p LEFT JOIN src_entity e ON e.id=p."entityId"
+           WHERE p."userId" IS DISTINCT FROM e."ownerId")
+    OR EXISTS(SELECT FROM src_agent_proposal p LEFT JOIN src_agent_conversation c ON c.id=p."conversationId"
+       WHERE p."userId" IS DISTINCT FROM c."userId" OR p."entityId" IS DISTINCT FROM c."entityId"
+       OR p.status<>'dismissed' OR p."resolvedAt" IS NULL OR p.kind<>'moveMoney'
+       OR NOT EXISTS(SELECT FROM src_envelope e WHERE e."entityId"=p."entityId"
+                      AND e.id::text=p."payloadJson"::jsonb->>'fromEnvelopeId')
+       OR NOT EXISTS(SELECT FROM src_envelope e WHERE e."entityId"=p."entityId"
+                      AND e.id::text=p."payloadJson"::jsonb->>'toEnvelopeId'))
+    OR EXISTS(SELECT FROM src_agent_view WHERE "expiresAt">now())
+    OR EXISTS(SELECT FROM src_notice WHERE "remindByEmail" OR status<>'paid' OR "paidMinor" IS DISTINCT FROM "fullAmountMinor")
+ THEN RAISE EXCEPTION 'private history ownership or active state'; END IF;
+END $$;

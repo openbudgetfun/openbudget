@@ -29,8 +29,15 @@ async fn typed_history() {
 			serde_json::to_writer(file, &schema).unwrap();
 			openbudget_db::connect_and_migrate(&url, 4).await.unwrap()
 		}
-		// Data reads are separate from the optional second application startup.
-		"verify" | "parity" => openbudget_db::Db::connect(&url).await.unwrap(),
+		"untracked" | "checksum" => {
+			let result = openbudget_db::connect_and_migrate(&url, 4).await;
+			assert!(matches!(
+				result,
+				Err(openbudget_db::OpenBudgetDbError::Schema(_))
+			));
+			return;
+		}
+		"verify" | "parity" => openbudget_db::connect_and_migrate(&url, 4).await.unwrap(),
 		"restart" => {
 			openbudget_db::connect_and_migrate(&url, 4)
 				.await
@@ -61,7 +68,7 @@ async fn typed_history() {
 			Client::new_json(Environment::Dev, Some(&origin)).unwrap(),
 		] {
 			if phase == "parity" {
-				Box::pin(verify_full_parity(client)).await;
+				Box::pin(verify_full_parity(client, &origin)).await;
 			} else {
 				Box::pin(verify_main(client)).await;
 			}
@@ -154,7 +161,7 @@ async fn verify_main(client: Client) {
 
 // Keep the stricter contract probe separate and fail on the first mismatch.
 // No endpoint overrides or mock responses are installed for either suite.
-async fn verify_full_parity(client: Client) {
+async fn verify_full_parity(client: Client, origin: &str) {
 	let alpha = client
 		.sign_in("alpha@example.com", "synthetic-history-only")
 		.await
@@ -166,6 +173,7 @@ async fn verify_full_parity(client: Client) {
 		.unwrap()
 		.token;
 	Box::pin(verify_ledger(&client, &alpha, &beta)).await;
+	Box::pin(verify_business(&client, origin, &alpha, &beta)).await;
 	let account = "bb000000-0000-4000-8000-000000000002";
 	let wallet = "bb000000-0000-4000-8000-000000000004";
 	let entity = "bb000000-0000-4000-8000-000000000001";
@@ -220,6 +228,21 @@ async fn verify_full_parity(client: Client) {
 	assert_eq!(holdings[2].position, HoldingPosition::Staked);
 	assert_eq!(holdings[3].value_minor, None);
 	let args = json!({"walletId":wallet});
+	assert!(matches!(
+		client
+			.call::<_, Value>("wallet", "sync", &args, Some(&alpha))
+			.await,
+		Err(Error::Server { status: 403, .. })
+	));
+	for method in ["preview", "connect", "create", "sync"] {
+		let request = json!({"walletId":wallet, "entityId":entity, "accountId":account});
+		assert!(matches!(
+			client
+				.call::<_, Value>("wallet", method, &request, Some(&beta))
+				.await,
+			Err(Error::Server { status: 503, .. })
+		));
+	}
 	let tx: Vec<Value> = client
 		.call("wallet", "listTransactions", &args, Some(&beta))
 		.await
@@ -399,4 +422,117 @@ async fn verify_ledger(client: &Client, alpha: &str, beta: &str) {
 			.await,
 		Err(Error::Server { status: 403, .. })
 	));
+}
+
+async fn verify_business(client: &Client, origin: &str, alpha: &str, beta: &str) {
+	let book = "20000000-0000-4000-8000-000000000001";
+	let shared = "20000000-0000-4000-8000-000000000002";
+	let foreign = "aa000000-0000-4000-8000-000000000001";
+	let cash = "40000000-0000-4000-8000-000000000001";
+	let transfer = "50000000-0000-4000-8000-000000000002";
+	let invoice = "ee000000-0000-4000-8000-000000000002";
+	let report = client.account_balances(alpha, cash).await.unwrap();
+	assert_eq!(
+		(
+			report.balance_minor,
+			report.cleared_minor,
+			report.uncleared_minor
+		),
+		(10345, 10345, 0)
+	);
+	let peer = client
+		.get_transaction(alpha, transfer)
+		.await
+		.unwrap()
+		.transfer_peer
+		.unwrap();
+	assert_eq!(peer.amount_minor, Some(2000));
+	assert_eq!(peer.account_name, "Savings");
+	let page = client
+		.list_transactions(beta, &openbudget_api::TransactionQuery::new(foreign))
+		.await
+		.unwrap();
+	assert_eq!(page.items.len(), 3);
+	let split = page
+		.items
+		.iter()
+		.find(|i| i.transaction.amount_minor == 302)
+		.unwrap();
+	assert_eq!(split.transaction.base_amount_minor, Some(151));
+	assert_eq!(
+		split
+			.lines
+			.iter()
+			.map(|l| l.base_amount_minor.unwrap())
+			.collect::<Vec<_>>(),
+		[150, 1]
+	);
+	let fx = page
+		.items
+		.iter()
+		.find(|i| i.transaction.amount_minor == -150)
+		.unwrap();
+	let peer = fx.transfer_peer.as_ref().unwrap();
+	assert_eq!(peer.currency_code.as_deref(), Some("GBP"));
+	assert_eq!(peer.amount_minor, Some(75));
+	assert!(matches!(
+		client.get_transaction(beta, transfer).await,
+		Err(Error::Server { status: 403, .. })
+	));
+	// The one explicitly mapped viewer can read the second book, but cannot edit it.
+	assert_eq!(
+		client.list_accounts(alpha, shared).await.unwrap()[0].balance_minor,
+		80000
+	);
+	assert!(matches!(
+		client
+			.call::<_, Value>(
+				"ledger",
+				"setLockDate",
+				&json!({"entityId":shared,"lockDate":"2026-01-01"}),
+				Some(alpha)
+			)
+			.await,
+		Err(Error::Server { status: 403, .. })
+	));
+	let detail = client.invoice(alpha, invoice).await.unwrap();
+	assert_eq!(
+		(
+			detail.invoice.total_minor,
+			detail.invoice.paid_minor,
+			detail.amount_due_minor
+		),
+		(12000, 3000, 9000)
+	);
+	assert_eq!(detail.lines[0].tax_minor, 2000);
+	assert_eq!(detail.payments[0].amount_minor, 3000);
+	assert!(detail.deliveries[0].succeeded);
+	assert!(matches!(
+		client.invoice(beta, invoice).await,
+		Err(Error::Server { status: 403, .. })
+	));
+	let receipt = "ee000000-0000-4000-8000-000000000010";
+	assert!(matches!(
+		client.receipt_download_url(beta, book, receipt).await,
+		Err(Error::Server { status: 403, .. })
+	));
+	let url = client
+		.receipt_download_url(alpha, book, receipt)
+		.await
+		.unwrap();
+	assert!(url.starts_with(&format!("{origin}/api/storage/v1/blob?")));
+	let reply = reqwest::Client::builder()
+		.no_proxy()
+		.redirect(reqwest::redirect::Policy::none())
+		.build()
+		.unwrap()
+		.get(url)
+		.send()
+		.await
+		.unwrap();
+	assert_eq!(reply.status(), 200);
+	assert_eq!(
+		reply.text().await.unwrap(),
+		"Synthetic receipt 1 for private rehearsal only.\n"
+	);
 }

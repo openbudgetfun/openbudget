@@ -34,7 +34,7 @@ pub struct Entitlement {
 }
 
 /// Stripe customer ID mapping per user.
-#[table(name = "stripe_customer")]
+#[table(name = "stripe_customer", on_account_merge = custom)]
 #[derive(Clone)]
 pub struct StripeCustomer {
 	pub id: Id<Self>,
@@ -170,7 +170,7 @@ pub struct WalletNetworkState {
 }
 
 /// Hourly rate-limit window for wallet preview lookups.
-#[table(name = "wallet_preview_rate_window")]
+#[table(name = "wallet_preview_rate_window", on_account_merge = custom)]
 #[derive(Clone)]
 pub struct WalletPreviewRateWindow {
 	pub id: Id<Self>,

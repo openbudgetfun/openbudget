@@ -42,7 +42,7 @@ pub struct Entity {
 
 /// Shared membership on a budget entity.
 #[table(
-	name = "entity_member",
+	name = "entity_member", on_account_merge = custom,
 	unique(entity_id, user_id),
 	index(user_id)
 )]
@@ -88,7 +88,7 @@ pub struct EntityInvite {
 }
 
 /// Per-user display & privacy preferences.
-#[table(name = "user_settings")]
+#[table(name = "user_settings", on_account_merge = custom)]
 #[derive(Clone)]
 pub struct UserSettings {
 	pub id: Id<Self>,

@@ -2,6 +2,8 @@
 //! envelopes, goals, budget month fold, payees, transactions, rules,
 //! recurring schedules, reports, and FX endpoints.
 
+mod peers;
+
 use std::collections::BTreeMap;
 use std::collections::HashMap;
 
@@ -237,7 +239,7 @@ pub(crate) struct TransactionListItemWire {
 	pub(crate) account_currency_code: String,
 	pub(crate) account_name: String,
 	pub(crate) payee_name: Option<String>,
-	pub(crate) transfer_peer: Option<()>,
+	pub(crate) transfer_peer: Option<peers::TransferPeerWire>,
 	pub(crate) lines: Vec<TransactionLineWire>,
 }
 
@@ -1108,9 +1110,12 @@ pub async fn dispatch(
 				fmt,
 				&json!({
 					"accountId": acc.id.to_string(),
+					"balanceMinor": acc.balance_minor,
+					"clearedMinor": cleared,
+					"unclearedMinor": uncleared,
 					"clearedBalanceMinor": cleared,
 					"unclearedBalanceMinor": uncleared,
-					"workingBalanceMinor": cleared + uncleared,
+					"workingBalanceMinor": acc.balance_minor,
 					"currencyCode": acc.currency_code,
 				}),
 			)))
@@ -1563,6 +1568,7 @@ pub async fn dispatch(
 			)?;
 
 			let tx_ids: Vec<Id<Transaction>> = txs.iter().map(|t| t.id).collect();
+			let mut peers = peers::for_register(db, eid, &tx_ids).await?;
 			let mut lines_by_tx: HashMap<Id<Transaction>, Vec<TransactionLine>> = HashMap::new();
 			for chunk in tx_ids.chunks(500) {
 				let rows = TransactionLine::query()
@@ -1603,7 +1609,7 @@ pub async fn dispatch(
 						.map(|a| a.name.clone())
 						.unwrap_or_else(|| "Account".to_owned()),
 					payee_name: payee_name.map(str::to_owned),
-					transfer_peer: None,
+					transfer_peer: peers.remove(&t.id),
 					lines,
 				});
 			}
@@ -1621,11 +1627,11 @@ pub async fn dispatch(
 			let t = Transaction::query().filter(|t| t.id.eq(tid)).one(db).await?;
 			let _ = state.require_entity(user_id, t.entity_id, RoleLevel::Viewer).await?;
 			let (acc, lines, payee) = tokio::try_join!(
-				Account::query().filter(|a| a.id.eq(t.account_id)).one(db),
+				Account::query().filter(|a| a.id.eq(t.account_id) & a.entity_id.eq(t.entity_id)).one(db),
 				TransactionLine::query().filter(|l| l.transaction_id.eq(tid)).order_by(|l| l.sort_order.asc()).all(db),
 				async {
 					if let Some(pid) = t.payee_id {
-						Payee::query().filter(|p| p.id.eq(pid)).first(db).await
+						Payee::query().filter(|p| p.id.eq(pid) & p.entity_id.eq(t.entity_id)).first(db).await
 					} else {
 						Ok(None)
 					}
@@ -1638,7 +1644,7 @@ pub async fn dispatch(
 					account_currency_code: acc.currency_code,
 					account_name: acc.name,
 					payee_name: payee.map(|p| p.name),
-					transfer_peer: None,
+					transfer_peer: peers::for_register(db, t.entity_id, &[tid]).await?.remove(&tid),
 					lines: lines.iter().map(transaction_line_json).collect(),
 				},
 			)))

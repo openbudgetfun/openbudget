@@ -176,8 +176,9 @@ fn build_account_balances_stmt(dialect: Dialect, account_id: Id<Account>) -> Sta
 			"SELECT \
 			 CAST(COALESCE(SUM(CASE WHEN \"status\" = 'uncleared' THEN 0 ELSE \"amount_minor\" END), 0) AS BIGINT), \
 			 CAST(COALESCE(SUM(CASE WHEN \"status\" = 'uncleared' THEN \"amount_minor\" ELSE 0 END), 0) AS BIGINT) \
-			 FROM \"transaction\" \
-			 WHERE \"account_id\" = {p1}"
+			 FROM \"transaction\" tx \
+			 WHERE tx.\"account_id\" = {p1} AND EXISTS (SELECT 1 FROM \"account\" a \
+			 WHERE a.\"id\" = tx.\"account_id\" AND a.\"entity_id\" = tx.\"entity_id\")"
 		),
 		args: vec![Value::Uuid(account_id.uuid())],
 	}
@@ -342,7 +343,7 @@ fn build_trial_balance_stmt(
 		 CAST(COALESCE(SUM(jl.\"base_credit_minor\"), 0) AS BIGINT) \
 		 FROM \"journal_line\" jl \
 		 INNER JOIN \"journal\" j ON j.\"id\" = jl.\"journal_id\" \
-		 WHERE j.\"entity_id\" = {} AND j.\"status\" = 'posted'",
+		 WHERE j.\"entity_id\" = {} AND j.\"status\" IN ('posted', 'reversed')",
 		ph(dialect, 1)
 	);
 	let mut args = vec![Value::Uuid(entity_id.uuid())];
@@ -354,6 +355,7 @@ fn build_trial_balance_stmt(
 	Statement { sql, args }
 }
 
+/// Count the original up to reversal and both postings afterwards.
 /// Aggregates posted journal lines per `ledger_account_id` directly in SQL.
 pub async fn trial_balance_totals(
 	db: &Db,

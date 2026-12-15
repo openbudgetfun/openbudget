@@ -3,6 +3,7 @@ import argparse
 import hashlib
 import json
 import re
+import shutil
 import tempfile
 from contextlib import contextmanager
 import os
@@ -28,7 +29,7 @@ def native(folder, name, phase):
 
 
 @contextmanager
-def fixture_db(folder):
+def fixture_db(folder, *, conflict=False, keep_for_cold_copy=False):
     name = "synthetic_history_" + uuid.uuid4().hex
     params = dict(host=folder, user="synthetic", port=5432, sslmode="disable", autocommit=True)
     with psycopg.connect(dbname="postgres", **params) as admin:
@@ -37,23 +38,39 @@ def fixture_db(folder):
             raise RuntimeError("private disposable PostgreSQL cluster required")
         admin.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(name)))
         try:
+            if conflict:
+                with psycopg.connect(dbname=name, **params) as db:
+                    db.execute("CREATE TABLE wallet AS SELECT 7 AS sentinel")
+                    native(folder, name, "untracked")
+                    if db.execute("SELECT * FROM wallet").fetchall() != [(7,)] or db.execute(
+                            "SELECT to_regclass('public.entity')").fetchone() != (None,):
+                        raise AssertionError("changed an untracked database")
+                    db.execute("DROP TABLE wallet")
             native(folder, name, "init")
             with psycopg.connect(dbname=name, **params) as db:
                 db.execute("SET TIME ZONE 'UTC'")
                 inventory(db, folder, name)
                 yield db, name
         finally:
-            admin.execute(sql.SQL("DROP DATABASE {}").format(sql.Identifier(name)))
+            if not keep_for_cold_copy:
+                admin.execute(sql.SQL("DROP DATABASE {}").format(sql.Identifier(name)))
 
 
 SPEC = json.loads((HERE / "legacy_columns.json").read_text())
 CHECK = (HERE / "validate.sql").read_text()
-BIND = {"ownerId", "userId", "postedBy", "setBy", "actorId"}
+BIND = {"ownerId", "userId", "postedBy", "setBy", "actorId", "invitedById"}
 ID = sql.Identifier
 Q = sql.SQL
 
 
-def inventory(db, socket_dir, name):
+def inventory(db, socket_dir, name, *, loaded=False):
+    migrations = HERE.parent / "migrations"
+    expected_history = {
+        path.parent.name: hashlib.sha256(path.read_bytes()).hexdigest()
+        for path in migrations.glob("*/migration.sql")
+    }
+    if not expected_history or dict(db.execute("SELECT name,checksum FROM _leptoskit_migrations")) != expected_history:
+        raise ValueError("unexpected migration history")
     groups = json.loads((HERE / "inventory.json").read_text())
     legacy = [name for names in groups.values() for name in names]
     if len(set(legacy)) != 64 or len(legacy) != 64 or set(groups["history_fixture"]) != set(SPEC):
@@ -70,6 +87,9 @@ def inventory(db, socket_dir, name):
                               AND tablename NOT IN ('_leptoskit_migrations','_leptoskit_push')"""))
     if actual != expected or {t for ns, t in actual if ns == "public"} != native_names:
         raise ValueError(f"check native inventory {expected ^ actual}")
+    if loaded:
+        verify_objects(db)
+        native_names.remove("object_blob")
     for table in sorted(native_names - set(SPEC)):
         if db.execute(Q("SELECT 1 FROM public.{} LIMIT 1").format(ID(table))).fetchone():
             raise ValueError("unreconciled native rows in " + table)
@@ -81,11 +101,51 @@ def column(table, key):
     return re.sub("[A-Z]", lambda m: "_" + m[0].lower(), key)
 
 
-def stage(db, rows):
-    if set(rows) != set(SPEC):
-        raise ValueError("unexpected history tables")
-    if len(rows) != 14 or any(not records for records in rows.values()) or sum(map(len, rows.values())) != 36:
-        raise ValueError("expected 36 rows across 14 populated history tables")
+def verify_objects(db):
+    received = dict(db.execute("SELECT storage_path, bytes FROM object_blob"))
+    expected = dict(db.execute("SELECT path, content FROM source_objects"))
+    count, = db.execute("SELECT count(*) FROM object_blob").fetchone()
+    if received != expected or count != len(expected) or db.execute("""
+          SELECT FROM receipt_attachment r LEFT JOIN object_blob b ON b.storage_path=r.storage_path
+          WHERE b.sha256 IS DISTINCT FROM r.digest OR b.content_type IS DISTINCT FROM r.mime_type
+             OR b.expires_at IS NOT NULL OR b.id IS DISTINCT FROM r.id OR b.created_at IS DISTINCT FROM r.created_at
+             OR b.sha256 IS DISTINCT FROM encode(sha256(b.bytes),'hex')
+          """).fetchone() is not None:
+        raise ValueError("receipt bytes or provenance differ")
+    return {path: data.decode("utf-8") for path, data in received.items()}
+
+
+def reconcile_counts(counts, rows):
+    groups = json.loads((HERE / "inventory.json").read_text())
+    expected = {table for tables in groups.values() for table in tables}
+    if set(counts) != expected or set(rows) != set(SPEC):
+        raise ValueError("incomplete or unknown source inventory")
+    for table, count in counts.items():
+        if type(count) is not int or count < 0:
+            raise ValueError("invalid count for " + table)
+        if table not in SPEC and count:
+            raise ValueError("operator reconciliation required for " + table)
+        if count != len(rows.get(table, [])):
+            raise ValueError("source count mismatch in " + table)
+
+
+def stage(db, rows, objects):
+    # Reject unresolved live state from count-only evidence before reading fields.
+    counts = json.loads((HERE / "source_counts.json").read_text())
+    reconcile_counts(counts, rows)
+    for table in counts.keys() - SPEC.keys():
+        try:
+            reconcile_counts({**counts, table: 1}, rows)
+        except ValueError as error:
+            if str(error) != "operator reconciliation required for " + table:
+                raise
+        else:
+            raise AssertionError("accepted populated " + table)
+    if len(rows) != 50 or any(not records for records in rows.values()) or sum(map(len, rows.values())) != 99:
+        raise ValueError("expected 99 rows across 50 populated history tables")
+    db.execute("CREATE TEMP TABLE source_objects(path text PRIMARY KEY, content bytea NOT NULL)")
+    for path, content in objects.items():
+        db.execute("INSERT INTO source_objects VALUES (%s,%s)", [path, content.encode("utf-8")])
     db.execute("CREATE TEMP TABLE owners(old_id uuid PRIMARY KEY, new_id uuid UNIQUE NOT NULL)")
     for index, address in enumerate(("alpha@example.com", "beta@example.com"), start=1):
         db.execute("""INSERT INTO owners SELECT %s,account_id FROM auth.emails
@@ -96,6 +156,8 @@ def stage(db, rows):
     for table, columns in SPEC.items():
         target = dict(db.execute("""SELECT column_name,udt_name FROM information_schema.columns
                                     WHERE table_schema='public' AND table_name=%s""", [table]))
+        if table == "project_draft" and target.pop("created_at", None) != "timestamptz":
+            raise ValueError("project creation column drift")
         if set(target) != {column(table, k) for k in columns}:
             raise ValueError("native column drift in " + table)
         defs = []
@@ -131,11 +193,22 @@ def forward(db):
                 expr = Q("{}::jsonb").format(expr)
             fields.append(ID(column(table, field)))
             values.append(expr)
+        if table == "project_draft":
+            # Only last edit time exists in the former schema.
+            fields.append(ID("created_at"))
+            values.append(Q("""s."updatedAt" AT TIME ZONE 'UTC'"""))
         db.execute(Q("INSERT INTO public.{} ({}) SELECT {} FROM {} s").format(
             ID(table), Q(",").join(fields), Q(",").join(values), ID("src_" + table)))
 
+    db.execute("""INSERT INTO object_blob(id,storage_path,content_type,sha256,bytes,created_at)
+                  SELECT r.id,r.storage_path,r.mime_type,r.digest,s.content,r.created_at
+                  FROM receipt_attachment r JOIN source_objects s ON r.storage_path=s.path""")
+
 
 def reverse(db):
+    verify_objects(db)
+    if db.execute("SELECT FROM project_draft WHERE created_at IS DISTINCT FROM updated_at").fetchone():
+        raise ValueError("project creation fallback changed")
     result = {}
     for table, columns in SPEC.items():
         expressions = []
@@ -184,8 +257,9 @@ def read_archive(data, receipt):
 def run(socket_dir, probe):
     with tempfile.TemporaryDirectory() as folder:
         archive = Path(folder) / "history.json"
-        with fixture_db(socket_dir) as (db, name):
-            stage(db, json.loads((HERE / "history.json").read_text()))
+        with fixture_db(socket_dir, conflict=True) as (db, name):
+            stage(db, json.loads((HERE / "history.json").read_text()),
+                  json.loads((HERE / "objects.json").read_text()))
             refuse(db, """UPDATE src_journal SET "postedBy"='00000000-0000-4000-8000-000000000002'
                           WHERE reference='Opening'""", "journal provenance")
             refuse(db, """UPDATE src_ledger_period_lock SET "setBy"='00000000-0000-4000-8000-000000000002'""",
@@ -221,11 +295,23 @@ def run(socket_dir, probe):
                        (id,user_id,source,external_id,status,current_period_start,current_period_end,created_at,updated_at)
                        SELECT gen_random_uuid(),new_id,'fixture','dummy','inactive',now()-interval '5 days',
                               now()-interval '1 day',now(),now() FROM owners LIMIT 1""", "operator reconciliation")
+            refuse(db, """UPDATE src_asset_price SET "expiresAt"=now()+interval '1 day'""", "asset price")
+            refuse(db, """UPDATE src_entity_member SET role='owner'""", "membership")
+            refuse(db, """UPDATE src_transfer SET "toTransactionId"='aa000000-0000-4000-8000-000000000014'
+                          WHERE id='e0000000-0000-4000-8000-000000000001'""", "transfer")
+            refuse(db, """UPDATE src_transaction_line SET "baseAmountMinor"=149 WHERE "amountMinor"=301""", "split")
+            refuse(db, """UPDATE src_transaction SET "fxRate"='0.006' WHERE "fxRateSource"='market'""", "register FX")
+            refuse(db, """UPDATE src_envelope SET "entityId"='20000000-0000-4000-8000-000000000002'""", "envelope")
+            refuse(db, """UPDATE src_invoice_payment SET "amountMinor"=3001""", "invoice")
+            refuse(db, """UPDATE src_data_import_link SET "targetId"='bb000000-0000-4000-8000-000000000002'""", "import")
+            refuse(db, """UPDATE src_project_draft SET "userId"='00000000-0000-4000-8000-000000000002'""", "private history")
+            refuse(db, """UPDATE source_objects SET content=content||'x'::bytea""", "receipt")
+            refuse(db, """UPDATE src_document_link SET "entityId"='20000000-0000-4000-8000-000000000002'""", "document")
             with db.transaction():
                 forward(db)
                 reverse(db)
             native(socket_dir, name, "verify")
-            inventory(db, socket_dir, name)
+            inventory(db, socket_dir, name, loaded=True)
             # The purchase tables have no source mapping. Never accept pre-existing
             # decisions or references just because the target schema is recognized.
             for table, fields, values in (
@@ -237,7 +323,7 @@ def run(socket_dir, probe):
                     db.execute(f"INSERT INTO {table} (id,user_id,entity_id,{fields}) "
                                f"SELECT gen_random_uuid(),owner_id,id,{values} FROM entity ORDER BY id LIMIT 1")
                     try:
-                        inventory(db, socket_dir, name)
+                        inventory(db, socket_dir, name, loaded=True)
                     except ValueError as error:
                         if str(error) != "unreconciled native rows in " + table:
                             raise
@@ -255,7 +341,7 @@ def run(socket_dir, probe):
             else:
                 raise AssertionError("accepted sync cursor")
             restored = reverse(db)
-            data = json.dumps(restored, sort_keys=True).encode()
+            data = json.dumps({"rows": restored, "objects": verify_objects(db)}, sort_keys=True).encode()
             receipt = hashlib.sha256(data).digest()
             archive.write_bytes(data)
             try:
@@ -267,6 +353,20 @@ def run(socket_dir, probe):
                     raise
             else:
                 raise AssertionError("same-count substitution accepted")
+            try:
+                with db.transaction(force_rollback=True):
+                    db.execute("UPDATE object_blob SET bytes=set_byte(bytes,0,0)")
+                    reverse(db)
+            except ValueError as error:
+                if "receipt bytes" not in str(error):
+                    raise
+            else:
+                raise AssertionError("accepted object substitution")
+            # Corrupt only the disposable first database after its logical export.
+            db.execute("UPDATE _leptoskit_migrations SET checksum=repeat('0',64)")
+            native(socket_dir, name, "checksum")
+            if reverse(db) != restored:
+                raise AssertionError("checksum refusal changed history")
         # First database is now gone. Re-enrol test users, map fresh Kit IDs
         # and re-run both the inverse projection and the native client reads.
         data = archive.read_bytes()
@@ -277,26 +377,51 @@ def run(socket_dir, probe):
                 raise
         else:
             raise AssertionError("accepted archive corruption")
-        with fixture_db(socket_dir) as (db, name):
-            stage(db, read_archive(data, receipt))
+        with fixture_db(socket_dir, keep_for_cold_copy=True) as (db, name):
+            recovered = read_archive(data, receipt)
+            stage(db, recovered["rows"], recovered["objects"])
             with db.transaction():
                 forward(db)
                 if reverse(db) != restored:
                     raise ValueError("second projection differs")
             native(socket_dir, name, "verify")
-            inventory(db, socket_dir, name)
+            inventory(db, socket_dir, name, loaded=True)
             if reverse(db) != restored:
                 raise ValueError("reads changed restored records")
             print(f"Verified {sum(map(len, restored.values()))} synthetic rows across "
                   f"{len(restored)} native tables and two fresh identity mappings", flush=True)
-            if probe:
-                print(f"Checking additional {probe} contract against the disposable restore", flush=True)
-                native(socket_dir, name, probe)
-            else:
-                print("Fixture only. Repeat startup and full API parity require separate probes.")
+            if probe == "restart":
+                native(socket_dir, name, "restart")
+            native(socket_dir, name, "parity")
+            inventory(db, socket_dir, name, loaded=True)
+            if reverse(db) != restored:
+                raise ValueError("client probe changed restored records")
+            return name, recovered
 
 
-def isolated_cluster(probe):
+@contextmanager
+def postgres(folder, data):
+    control = ["pg_ctl", "-D", data, "-w"]
+    subprocess.run([*control, "start", "-l", Path(folder) / "postgres.log",
+                    "-o", f"-p 5432 -c listen_addresses='' -k {folder}"], check=True)
+    try:
+        yield
+    finally:
+        subprocess.run([*control, "stop", "-m", "fast"], check=True)
+
+
+def fingerprints(root):
+    result = {}
+    for path in root.rglob("*"):
+        if path.is_symlink():
+            raise ValueError("external storage is outside the synthetic cluster")
+        if path.is_file():
+            with path.open("rb") as stream:
+                result[path.relative_to(root)] = hashlib.file_digest(stream, "sha256").digest()
+    return result
+
+
+def isolated_cluster(probe, server_bin):
     # Deliberately no DSN, existing cluster, service file or dump input.
     for key in list(os.environ):
         if key.startswith(("PG", "LEPTOSKIT_MIGRATION_WINDOW")) or key == "DATABASE_URL":
@@ -307,17 +432,42 @@ def isolated_cluster(probe):
         subprocess.run(["initdb", "-D", data, "-U", "synthetic", "--auth-local=trust",
                         "--auth-host=reject", "--no-locale", "-E", "UTF8"],
                        check=True, stdout=subprocess.DEVNULL)
-        control = ["pg_ctl", "-D", data, "-w"]
-        subprocess.run([*control, "start", "-l", Path(folder) / "postgres.log",
-                        "-o", f"-p 5432 -c listen_addresses='' -k {folder}"], check=True)
-        try:
-            run(folder, probe)
-        finally:
-            subprocess.run([*control, "stop", "-m", "fast"], check=True)
+        with postgres(folder, data):
+            name, projection = run(folder, probe)
+
+        # The first cluster has shut down. Never copy a running data directory.
+        # Use the same local PostgreSQL build and a separate, empty destination.
+        restored = Path(folder) / "cold-copy"
+        expected = fingerprints(data)
+        shutil.copytree(data, restored)
+        if fingerprints(restored) != expected:
+            raise ValueError("cold copy differs")
+        with postgres(folder, restored):
+            with psycopg.connect(dbname=name, host=folder, user="synthetic", port=5432,
+                                 sslmode="disable", autocommit=True) as db:
+                if db.execute("SELECT inet_server_addr(), current_setting('data_directory')").fetchone() != (
+                        None, str(restored)):
+                    raise RuntimeError("expected the isolated cold copy")
+                db.execute("SET TIME ZONE 'UTC'")
+                stage(db, projection["rows"], projection["objects"])
+                inventory(db, folder, name, loaded=True)
+                if reverse(db) != projection["rows"]:
+                    raise ValueError("cold copy records differ")
+                if server_bin:
+                    from application import verify_server
+                    verify_server(server_bin, folder, name)
+                else:
+                    native(folder, name, "restart")
+                inventory(db, folder, name, loaded=True)
+                if reverse(db) != projection["rows"]:
+                    raise ValueError("cold restart changed restored history")
+                print("Verified offline cluster copy, migration history, identity bindings and private objects")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--probe", choices=["restart", "parity"],
-                        help="require repeat startup or the complete historical API contract as well")
-    isolated_cluster(parser.parse_args().probe)
+                        help="repeat startup once more or run the standard API checks")
+    parser.add_argument("--server-bin", type=Path, help="also start the locally built app twice")
+    args = parser.parse_args()
+    isolated_cluster(args.probe, args.server_bin)
