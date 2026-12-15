@@ -77,6 +77,7 @@ openbudget_kit_backend = { path = "openbudget_kit_backend" }
 # server-rendered pages are the only responses not compressed at build time,
 # plus static file serving and Cache-Control response headers.
 tower-http = { version = "0.6", default-features = false, features = ["compression-br", "compression-gzip", "fs", "set-header"] }
+url = "2.5.9"
 uuid = { version = "1", features = ["v4"] }
 
 [profile.release]

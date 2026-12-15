@@ -4,8 +4,10 @@
 //! Everything the server is built from comes through `leptoskit::server`:
 //! `axum`, `tokio`, `tower`, `tower_http`, and the SSR helpers are re-exported
 //! there, so this package depends on `leptoskit` alone apart from `tower-http`'s
-//! response compression and the CSP nonce crates (`base64`, `uuid`).
+//! response compression, `url` for configuration validation, and the CSP nonce
+//! crates (`base64`, `uuid`).
 
+use std::fmt;
 use std::net::SocketAddr;
 
 use base64::Engine as _;
@@ -33,6 +35,50 @@ use openbudget_kit_backend::DOCUMENT_WORKER_ARGUMENT;
 use openbudget_kit_backend::InvoiceMail;
 use openbudget_kit_backend::PrivateAiRelay;
 use openbudget_kit_backend::Reader;
+use url::Url;
+
+const DEV_SIGNING_KEY: &str = "openbudget-dev-signing-key-change-in-production";
+const MIN_CLOUD_SIGNING_KEY_BYTES: usize = 32;
+const DEFAULT_DB_POOL_SIZE: usize = 16;
+
+type EnvLookup<'a> = &'a dyn Fn(&str) -> Option<String>;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum StartupConfigError {
+	SiteAddress,
+	Missing(&'static str),
+	Invalid(&'static str),
+}
+
+impl fmt::Display for StartupConfigError {
+	fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+		match self {
+			Self::SiteAddress => formatter
+				.write_str("LEPTOSKIT_SITE_ADDR or LEPTOS_SITE_ADDR must be a socket address"),
+			Self::Missing(name) => write!(formatter, "{name} is required in LeptosKit Cloud"),
+			Self::Invalid(name) => write!(formatter, "{name} is invalid in LeptosKit Cloud"),
+		}
+	}
+}
+
+impl std::error::Error for StartupConfigError {}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CloudStartupError {
+	Database,
+	Backend,
+}
+
+impl fmt::Display for CloudStartupError {
+	fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+		formatter.write_str(match self {
+			Self::Database => "database startup failed",
+			Self::Backend => "backend startup failed",
+		})
+	}
+}
+
+impl std::error::Error for CloudStartupError {}
 
 #[derive(Clone, Debug)]
 struct SiteConfig {
@@ -54,18 +100,31 @@ impl Default for SiteConfig {
 }
 
 impl SiteConfig {
-	fn from_env() -> Result<Self, std::net::AddrParseError> {
+	fn from_lookup(lookup: EnvLookup<'_>) -> Result<Self, StartupConfigError> {
 		let defaults = Self::default();
 		Ok(Self {
-			site_root: env_or("LEPTOSKIT_SITE_ROOT", "LEPTOS_SITE_ROOT", &defaults.site_root),
+			site_root: env_or(
+				lookup,
+				"LEPTOSKIT_SITE_ROOT",
+				"LEPTOS_SITE_ROOT",
+				&defaults.site_root,
+			),
 			site_pkg_dir: env_or(
+				lookup,
 				"LEPTOSKIT_SITE_PKG_DIR",
 				"LEPTOS_SITE_PKG_DIR",
 				&defaults.site_pkg_dir,
 			),
-			site_addr: env_or("LEPTOSKIT_SITE_ADDR", "LEPTOS_SITE_ADDR", "127.0.0.1:3000")
-				.parse()?,
+			site_addr: env_or(
+				lookup,
+				"LEPTOSKIT_SITE_ADDR",
+				"LEPTOS_SITE_ADDR",
+				"127.0.0.1:3000",
+			)
+			.parse()
+			.map_err(|_| StartupConfigError::SiteAddress)?,
 			output_name: env_or(
+				lookup,
 				"LEPTOSKIT_OUTPUT_NAME",
 				"LEPTOS_OUTPUT_NAME",
 				&defaults.output_name,
@@ -78,12 +137,207 @@ impl SiteConfig {
 	}
 }
 
-fn env_or(primary: &str, legacy: &str, default: &str) -> String {
-	std::env::var(primary)
-		.ok()
+struct StartupConfig {
+	site: SiteConfig,
+	database_url: String,
+	pool_size: usize,
+	public_origin: String,
+	signing_key: String,
+	cloud: bool,
+}
+
+impl StartupConfig {
+	fn from_env() -> Result<Self, StartupConfigError> {
+		let cloud = std::env::var_os("LEPTOSKIT_ENVIRONMENT").is_some();
+		Self::resolve(cloud, &|name| std::env::var(name).ok())
+	}
+
+	#[cfg(test)]
+	fn from_lookup(lookup: EnvLookup<'_>) -> Result<Self, StartupConfigError> {
+		Self::resolve(lookup("LEPTOSKIT_ENVIRONMENT").is_some(), lookup)
+	}
+
+	fn resolve(cloud: bool, lookup: EnvLookup<'_>) -> Result<Self, StartupConfigError> {
+		let mut site = SiteConfig::from_lookup(lookup)?;
+		let (database_url, pool_size, public_origin, signing_key) = if cloud {
+			site.site_addr = cloud_site_addr(lookup)?;
+			(
+				cloud_database_url(lookup)?,
+				cloud_pool_size(lookup)?,
+				cloud_public_origin(lookup)?,
+				cloud_signing_key(lookup)?,
+			)
+		} else {
+			let address = site.site_addr;
+			(
+				non_empty(lookup, "DATABASE_URL")
+					.unwrap_or_else(|| "sqlite://openbudget.db".to_owned()),
+				non_empty(lookup, "OPENBUDGET_DB_MAX_CONNECTIONS")
+					.and_then(|value| value.parse::<usize>().ok())
+					.unwrap_or(DEFAULT_DB_POOL_SIZE),
+				non_empty(lookup, "OPENBUDGET_PUBLIC_ORIGIN")
+					.unwrap_or_else(|| format!("http://{address}")),
+				non_empty(lookup, "OPENBUDGET_SIGNING_KEY")
+					.unwrap_or_else(|| DEV_SIGNING_KEY.to_owned()),
+			)
+		};
+		Ok(Self {
+			site,
+			database_url,
+			pool_size,
+			public_origin,
+			signing_key,
+			cloud,
+		})
+	}
+}
+
+fn env_or(lookup: EnvLookup<'_>, primary: &str, legacy: &str, default: &str) -> String {
+	lookup(primary)
 		.filter(|value| !value.is_empty())
-		.or_else(|| std::env::var(legacy).ok().filter(|value| !value.is_empty()))
+		.or_else(|| lookup(legacy).filter(|value| !value.is_empty()))
 		.unwrap_or_else(|| default.to_owned())
+}
+
+fn non_empty(lookup: EnvLookup<'_>, name: &str) -> Option<String> {
+	lookup(name).filter(|value| !value.trim().is_empty())
+}
+
+fn cloud_signing_key(lookup: EnvLookup<'_>) -> Result<String, StartupConfigError> {
+	let key = non_empty(lookup, "OPENBUDGET_SIGNING_KEY")
+		.ok_or(StartupConfigError::Missing("OPENBUDGET_SIGNING_KEY"))?;
+	let key = key.trim();
+	if key == DEV_SIGNING_KEY || key.len() < MIN_CLOUD_SIGNING_KEY_BYTES {
+		return Err(StartupConfigError::Invalid("OPENBUDGET_SIGNING_KEY"));
+	}
+	Ok(key.to_owned())
+}
+
+fn cloud_database_url(lookup: EnvLookup<'_>) -> Result<String, StartupConfigError> {
+	let url =
+		non_empty(lookup, "DATABASE_URL").ok_or(StartupConfigError::Missing("DATABASE_URL"))?;
+	let url = url.trim();
+	if !is_managed_postgres_url(url) {
+		return Err(StartupConfigError::Invalid("DATABASE_URL"));
+	}
+	Ok(url.to_owned())
+}
+
+/// LeptosKit Cloud hands the server a tagged connection string shaped like
+/// `postgres://name:password@host:port/name?sslmode=require` (or `disable`),
+/// where the host may be the database pooler. Everything else is rejected
+/// before it reaches the database driver.
+fn is_managed_postgres_url(value: &str) -> bool {
+	if has_forbidden_url_characters(value) {
+		return false;
+	}
+	let Ok(url) = Url::parse(value) else {
+		return false;
+	};
+	if !matches!(url.scheme(), "postgres" | "postgresql")
+		|| url.fragment().is_some()
+		|| url.username().is_empty()
+		|| url.password().is_none_or(str::is_empty)
+		|| !url.host_str().is_some_and(|host| !host.is_empty())
+		|| !url.port().is_some_and(|port| port > 0)
+	{
+		return false;
+	}
+	let Some(mut segments) = url.path_segments() else {
+		return false;
+	};
+	if !segments.next().is_some_and(|segment| !segment.is_empty()) || segments.next().is_some() {
+		return false;
+	}
+	let Some(query) = url.query() else {
+		return false;
+	};
+	if query.contains('&') {
+		return false;
+	}
+	let mut parameters = url.query_pairs();
+	let Some((key, mode)) = parameters.next() else {
+		return false;
+	};
+	key == "sslmode"
+		&& matches!(mode.as_ref(), "require" | "disable")
+		&& parameters.next().is_none()
+}
+
+fn has_forbidden_url_characters(value: &str) -> bool {
+	value
+		.chars()
+		.any(|character| character.is_whitespace() || character.is_control())
+}
+
+fn cloud_public_origin(lookup: EnvLookup<'_>) -> Result<String, StartupConfigError> {
+	let origin = non_empty(lookup, "LEPTOSKIT_PUBLIC_ORIGIN")
+		.ok_or(StartupConfigError::Missing("LEPTOSKIT_PUBLIC_ORIGIN"))?;
+	let origin = origin.trim();
+	if !is_https_origin(origin) {
+		return Err(StartupConfigError::Invalid("LEPTOSKIT_PUBLIC_ORIGIN"));
+	}
+	Ok(origin.to_owned())
+}
+
+fn is_https_origin(origin: &str) -> bool {
+	if has_forbidden_url_characters(origin) || origin.contains('@') || origin.contains('\\') {
+		return false;
+	}
+	let Ok(url) = Url::parse(origin) else {
+		return false;
+	};
+	url.scheme() == "https"
+		&& url.host_str().is_some_and(|host| !host.is_empty())
+		&& url.port() != Some(0)
+		&& url.path() == "/"
+		&& url.query().is_none()
+		&& url.fragment().is_none()
+}
+
+fn cloud_site_addr(lookup: EnvLookup<'_>) -> Result<SocketAddr, StartupConfigError> {
+	let port = non_empty(lookup, "PORT").ok_or(StartupConfigError::Missing("PORT"))?;
+	let port = port
+		.trim()
+		.parse::<u16>()
+		.map_err(|_| StartupConfigError::Invalid("PORT"))?;
+	if port == 0 {
+		return Err(StartupConfigError::Invalid("PORT"));
+	}
+	Ok(SocketAddr::from(([0, 0, 0, 0], port)))
+}
+
+fn cloud_pool_size(lookup: EnvLookup<'_>) -> Result<usize, StartupConfigError> {
+	let cap = non_empty(lookup, "LEPTOSKIT_DB_MAX_CONNECTIONS")
+		.ok_or(StartupConfigError::Missing("LEPTOSKIT_DB_MAX_CONNECTIONS"))?;
+	let cap = cap
+		.trim()
+		.parse::<usize>()
+		.map_err(|_| StartupConfigError::Invalid("LEPTOSKIT_DB_MAX_CONNECTIONS"))?;
+	if cap == 0 {
+		return Err(StartupConfigError::Invalid("LEPTOSKIT_DB_MAX_CONNECTIONS"));
+	}
+	let Some(local) = non_empty(lookup, "OPENBUDGET_DB_MAX_CONNECTIONS") else {
+		return Ok(cap);
+	};
+	let local = local
+		.trim()
+		.parse::<usize>()
+		.map_err(|_| StartupConfigError::Invalid("OPENBUDGET_DB_MAX_CONNECTIONS"))?;
+	if local == 0 {
+		return Err(StartupConfigError::Invalid("OPENBUDGET_DB_MAX_CONNECTIONS"));
+	}
+	Ok(cap.min(local))
+}
+
+async fn connect_database(
+	config: &StartupConfig,
+) -> Result<openbudget_db::Db, Box<dyn std::error::Error>> {
+	match openbudget_db::connect_and_migrate(&config.database_url, config.pool_size).await {
+		Ok(db) => Ok(db),
+		Err(_) if config.cloud => Err(CloudStartupError::Database.into()),
+		Err(error) => Err(error.into()),
+	}
 }
 
 fn csp_nonce() -> String {
@@ -103,32 +357,23 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 #[tokio::main]
 async fn serve() -> Result<(), Box<dyn std::error::Error>> {
+	let config = StartupConfig::from_env()?;
 	Reader::validate_env()?;
-	let config = SiteConfig::from_env()?;
-	let address = config.site_addr;
+	let address = config.site.site_addr;
 
-	let database_url = std::env::var("DATABASE_URL")
-		.ok()
-		.filter(|s| !s.trim().is_empty())
-		.unwrap_or_else(|| "sqlite://openbudget.db".to_owned());
-	let pool_size = std::env::var("OPENBUDGET_DB_MAX_CONNECTIONS")
-		.ok()
-		.and_then(|s| s.parse::<usize>().ok())
-		.unwrap_or(16);
-	let db = openbudget_db::connect_and_migrate(&database_url, pool_size).await?;
-
-	let public_origin = std::env::var("OPENBUDGET_PUBLIC_ORIGIN")
-		.ok()
-		.filter(|s| !s.trim().is_empty())
-		.unwrap_or_else(|| format!("http://{address}"));
-	let signing_secret = std::env::var("OPENBUDGET_SIGNING_KEY")
-		.ok()
-		.filter(|s| !s.trim().is_empty())
-		.unwrap_or_else(|| "openbudget-dev-signing-key-change-in-production".to_owned());
+	let db = connect_database(&config).await?;
 
 	let direct_mail = InvoiceMail::from_env_direct().ok();
-	let state = BackendState::new(db, public_origin, signing_secret.as_bytes(), direct_mail)
-		.map_err(|e| format!("backend startup failed: {e}"))?;
+	let state = match BackendState::new(
+		db,
+		config.public_origin.clone(),
+		config.signing_key.as_bytes(),
+		direct_mail,
+	) {
+		Ok(state) => state,
+		Err(_) if config.cloud => return Err(CloudStartupError::Backend.into()),
+		Err(error) => return Err(format!("backend startup failed: {error}").into()),
+	};
 
 	// `/readyz` answers 200 once every check passes, so a load balancer only
 	// sends traffic to an instance that can serve it. Add a check with
@@ -150,10 +395,14 @@ async fn serve() -> Result<(), Box<dyn std::error::Error>> {
 	if let Some(mail) = InvoiceMail::from_env()? {
 		backend = backend.merge(mail.router());
 	}
-	let app = app_router(&config, &readiness, backend);
+	let app = app_router(&config.site, &readiness, backend);
 	let listener = tokio::net::TcpListener::bind(address).await?;
 
-	println!("listening on http://{address}");
+	if config.cloud {
+		println!("listening on 0.0.0.0");
+	} else {
+		println!("listening on http://{address}");
+	}
 	// Serves until Ctrl-C or the SIGTERM a container runtime sends. Then
 	// `/readyz` fails, and after a few seconds for the load balancer to
 	// notice, the server stops accepting and finishes the requests in flight.
@@ -233,9 +482,8 @@ fn app_router(config: &SiteConfig, readiness: &Readiness, backend: Router) -> Ro
 /// Compresses server-rendered HTML and JSON responses (brotli/gzip). Built
 /// static files carry precompressed copies, and LKW v1 responses are already
 /// LZ4-compressed inside `leptoskit_wire`.
-fn compress_pages() -> tower_http::compression::CompressionLayer<
-	impl tower_http::compression::Predicate,
-> {
+fn compress_pages()
+-> tower_http::compression::CompressionLayer<impl tower_http::compression::Predicate> {
 	use leptoskit::server::axum::http::header::CONTENT_TYPE;
 	use tower_http::compression::predicate::DefaultPredicate;
 	use tower_http::compression::predicate::Predicate as _;
@@ -263,9 +511,305 @@ fn axum_route_pattern(path: String) -> String {
 
 #[cfg(test)]
 mod tests {
+	use std::collections::HashMap;
+
 	use leptoskit_router::Routable;
 
 	use super::*;
+
+	fn cloud_vars() -> HashMap<&'static str, &'static str> {
+		HashMap::from([
+			("LEPTOSKIT_ENVIRONMENT", "production"),
+			("OPENBUDGET_SIGNING_KEY", "0123456789abcdef0123456789abcdef"),
+			(
+				"DATABASE_URL",
+				"postgres://openbudget:secret@openbudget-db-pooler.example.com:5432/openbudget?sslmode=require",
+			),
+			("LEPTOSKIT_PUBLIC_ORIGIN", "https://budget.example.com"),
+			("PORT", "8080"),
+			("LEPTOSKIT_DB_MAX_CONNECTIONS", "20"),
+		])
+	}
+
+	fn startup_config(
+		vars: &HashMap<&'static str, &'static str>,
+	) -> Result<StartupConfig, StartupConfigError> {
+		StartupConfig::from_lookup(&|name| vars.get(name).map(|value| (*value).to_owned()))
+	}
+
+	fn config_error(vars: &HashMap<&'static str, &'static str>) -> StartupConfigError {
+		match startup_config(vars) {
+			Ok(_) => panic!("the configuration must be rejected"),
+			Err(error) => error,
+		}
+	}
+
+	#[test]
+	fn cloud_configuration_comes_from_the_leptoskit_environment() {
+		let config = startup_config(&cloud_vars()).unwrap();
+		assert!(config.cloud);
+		assert_eq!(
+			config.site.site_addr,
+			SocketAddr::from(([0, 0, 0, 0], 8080))
+		);
+		assert_eq!(
+			config.database_url,
+			"postgres://openbudget:secret@openbudget-db-pooler.example.com:5432/openbudget?sslmode=require"
+		);
+		assert_eq!(config.pool_size, 20);
+		assert_eq!(config.public_origin, "https://budget.example.com");
+		assert_eq!(config.signing_key, "0123456789abcdef0123456789abcdef");
+	}
+
+	#[test]
+	fn leptoskit_environment_presence_requires_cloud_settings() {
+		let vars = HashMap::from([("LEPTOSKIT_ENVIRONMENT", "")]);
+		assert_eq!(config_error(&vars), StartupConfigError::Missing("PORT"));
+	}
+
+	#[test]
+	fn cloud_signing_key_must_be_explicit_long_and_not_the_dev_default() {
+		let mut vars = cloud_vars();
+		vars.remove("OPENBUDGET_SIGNING_KEY");
+		assert_eq!(
+			config_error(&vars),
+			StartupConfigError::Missing("OPENBUDGET_SIGNING_KEY")
+		);
+
+		vars.insert("OPENBUDGET_SIGNING_KEY", "too-short");
+		let error = config_error(&vars);
+		assert_eq!(error, StartupConfigError::Invalid("OPENBUDGET_SIGNING_KEY"));
+		assert!(!error.to_string().contains("too-short"));
+
+		vars.insert("OPENBUDGET_SIGNING_KEY", DEV_SIGNING_KEY);
+		assert_eq!(
+			config_error(&vars),
+			StartupConfigError::Invalid("OPENBUDGET_SIGNING_KEY")
+		);
+
+		vars.insert("OPENBUDGET_SIGNING_KEY", "  ");
+		assert_eq!(
+			config_error(&vars),
+			StartupConfigError::Missing("OPENBUDGET_SIGNING_KEY")
+		);
+	}
+
+	#[test]
+	fn cloud_database_must_be_a_complete_tagged_postgres_url() {
+		let mut vars = cloud_vars();
+		vars.remove("DATABASE_URL");
+		assert_eq!(
+			config_error(&vars),
+			StartupConfigError::Missing("DATABASE_URL")
+		);
+
+		vars.insert("DATABASE_URL", "sqlite://openbudget.db");
+		let error = config_error(&vars);
+		assert_eq!(error, StartupConfigError::Invalid("DATABASE_URL"));
+		assert!(!error.to_string().contains("sqlite"));
+
+		for invalid in [
+			"postgres://",
+			"postgres://openbudget:secret@openbudget-db-pooler.example.com:5432/openbudget",
+			"postgres://openbudget@openbudget-db-pooler.example.com:5432/openbudget?sslmode=require",
+			"postgres://:secret@openbudget-db-pooler.example.com:5432/openbudget?sslmode=require",
+			"postgres://openbudget:@openbudget-db-pooler.example.com:5432/openbudget?sslmode=require",
+			"postgres://openbudget:secret@:5432/openbudget?sslmode=require",
+			"postgres://openbudget:secret@openbudget-db-pooler.example.com/openbudget?sslmode=require",
+			"postgres://openbudget:secret@openbudget-db-pooler.example.com:0/openbudget?sslmode=require",
+			"postgres://openbudget:secret@openbudget-db-pooler.example.com:00/openbudget?sslmode=require",
+			"postgres://openbudget:secret@openbudget-db-pooler.example.com:notaport/openbudget?sslmode=require",
+			"postgres://openbudget:secret@openbudget-db-pooler.example.com:5432?sslmode=require",
+			"postgres://openbudget:secret@openbudget-db-pooler.example.com:5432/?sslmode=require",
+			"postgres://openbudget:secret@openbudget-db-pooler.example.com:5432/openbudget/?sslmode=require",
+			"postgres://openbudget:secret@openbudget-db-pooler.example.com:5432/open/budget?sslmode=require",
+			"postgres://openbudget:secret@[bad]:5432/openbudget?sslmode=require",
+			"postgres://openbudget:secret@openbudget-db-pooler.example.com:5432/openbudget?sslmode=prefer",
+			"postgres://openbudget:secret@openbudget-db-pooler.example.com:5432/openbudget?sslmode",
+			"postgres://openbudget:secret@openbudget-db-pooler.example.com:5432/openbudget?sslmode=require&sslmode=disable",
+			"postgres://openbudget:secret@openbudget-db-pooler.example.com:5432/openbudget?sslmode=require&application_name=openbudget",
+			"postgres://openbudget:secret@openbudget-db-pooler.example.com:5432/openbudget?sslmode=require&",
+			"postgres://openbudget:secret@openbudget-db-pooler.example.com:5432/openbudget?sslmode=require#fragment",
+			"postgres://openbudget secre:secret@openbudget-db-pooler.example.com:5432/openbudget?sslmode=require",
+			"mysql://openbudget:secret@openbudget-db-pooler.example.com:5432/openbudget?sslmode=require",
+		] {
+			vars.insert("DATABASE_URL", invalid);
+			assert_eq!(
+				config_error(&vars),
+				StartupConfigError::Invalid("DATABASE_URL"),
+				"{invalid}"
+			);
+		}
+
+		vars.insert(
+			"DATABASE_URL",
+			"postgres://openbudget:hunter2@openbudget-db-pooler.example.com:5432/openbudget?sslmode=prefer",
+		);
+		let error = config_error(&vars);
+		assert_eq!(error, StartupConfigError::Invalid("DATABASE_URL"));
+		assert!(!error.to_string().contains("hunter2"));
+
+		for valid in [
+			"postgres://openbudget:secret@openbudget-db-pooler.example.com:5432/openbudget?sslmode=require",
+			"postgresql://openbudget:secret@openbudget-db-pooler.example.com:6543/openbudget?sslmode=disable",
+		] {
+			vars.insert("DATABASE_URL", valid);
+			assert_eq!(startup_config(&vars).unwrap().database_url, valid);
+		}
+	}
+
+	#[test]
+	fn cloud_public_origin_must_be_a_bare_https_origin() {
+		let mut vars = cloud_vars();
+		vars.remove("LEPTOSKIT_PUBLIC_ORIGIN");
+		assert_eq!(
+			config_error(&vars),
+			StartupConfigError::Missing("LEPTOSKIT_PUBLIC_ORIGIN")
+		);
+
+		for invalid in [
+			"http://budget.example.com",
+			"https://",
+			"https://budget.example.com/login",
+			"https://budget.example.com?next=/login",
+			"https://budget.example.com#login",
+			"https://user@budget.example.com",
+			"https://user:secret@budget.example.com",
+			"https://@budget.example.com",
+			"https://budget.example.com:0",
+			"https://budget.example.com:65536",
+			"https://budget.example.com\\",
+			"https://bud\\get.example.com",
+			"budget.example.com",
+		] {
+			vars.insert("LEPTOSKIT_PUBLIC_ORIGIN", invalid);
+			assert_eq!(
+				config_error(&vars),
+				StartupConfigError::Invalid("LEPTOSKIT_PUBLIC_ORIGIN"),
+				"{invalid}"
+			);
+		}
+
+		vars.insert("LEPTOSKIT_PUBLIC_ORIGIN", "https://budget.example.com/");
+		assert_eq!(
+			startup_config(&vars).unwrap().public_origin,
+			"https://budget.example.com/"
+		);
+
+		vars.insert("LEPTOSKIT_PUBLIC_ORIGIN", "https://budget.example.com:8443");
+		assert_eq!(
+			startup_config(&vars).unwrap().public_origin,
+			"https://budget.example.com:8443"
+		);
+	}
+
+	#[test]
+	fn cloud_port_binds_all_interfaces() {
+		let mut vars = cloud_vars();
+		vars.insert("LEPTOSKIT_SITE_ADDR", "127.0.0.1:9999");
+		assert_eq!(
+			startup_config(&vars).unwrap().site.site_addr,
+			SocketAddr::from(([0, 0, 0, 0], 8080))
+		);
+
+		vars.remove("PORT");
+		assert_eq!(config_error(&vars), StartupConfigError::Missing("PORT"));
+
+		for invalid in ["0", "70000", "eight", "8080.5"] {
+			vars.insert("PORT", invalid);
+			assert_eq!(config_error(&vars), StartupConfigError::Invalid("PORT"));
+		}
+	}
+
+	#[test]
+	fn cloud_pool_cap_is_positive_and_keeps_a_lower_local_limit() {
+		let mut vars = cloud_vars();
+		vars.remove("LEPTOSKIT_DB_MAX_CONNECTIONS");
+		assert_eq!(
+			config_error(&vars),
+			StartupConfigError::Missing("LEPTOSKIT_DB_MAX_CONNECTIONS")
+		);
+
+		for invalid in ["0", "many", "-1"] {
+			vars.insert("LEPTOSKIT_DB_MAX_CONNECTIONS", invalid);
+			assert_eq!(
+				config_error(&vars),
+				StartupConfigError::Invalid("LEPTOSKIT_DB_MAX_CONNECTIONS")
+			);
+		}
+
+		vars.insert("LEPTOSKIT_DB_MAX_CONNECTIONS", "20");
+		vars.insert("OPENBUDGET_DB_MAX_CONNECTIONS", "8");
+		assert_eq!(startup_config(&vars).unwrap().pool_size, 8);
+
+		vars.insert("OPENBUDGET_DB_MAX_CONNECTIONS", "80");
+		assert_eq!(startup_config(&vars).unwrap().pool_size, 20);
+
+		for invalid in ["0", "many"] {
+			vars.insert("OPENBUDGET_DB_MAX_CONNECTIONS", invalid);
+			assert_eq!(
+				config_error(&vars),
+				StartupConfigError::Invalid("OPENBUDGET_DB_MAX_CONNECTIONS")
+			);
+		}
+	}
+
+	#[test]
+	fn local_defaults_are_unchanged_without_leptoskit_environment() {
+		let vars: HashMap<&'static str, &'static str> = HashMap::new();
+		let config = startup_config(&vars).unwrap();
+		assert!(!config.cloud);
+		assert_eq!(
+			config.site.site_addr,
+			SocketAddr::from(([127, 0, 0, 1], 3000))
+		);
+		assert_eq!(config.database_url, "sqlite://openbudget.db");
+		assert_eq!(config.pool_size, DEFAULT_DB_POOL_SIZE);
+		assert_eq!(config.public_origin, "http://127.0.0.1:3000");
+		assert_eq!(config.signing_key, DEV_SIGNING_KEY);
+	}
+
+	#[test]
+	fn local_configuration_ignores_cloud_variables() {
+		let vars = HashMap::from([
+			("DATABASE_URL", "sqlite://local.db"),
+			("OPENBUDGET_DB_MAX_CONNECTIONS", "4"),
+			("OPENBUDGET_PUBLIC_ORIGIN", "http://localhost:4000"),
+			("OPENBUDGET_SIGNING_KEY", "local-key"),
+			("LEPTOSKIT_PUBLIC_ORIGIN", "not-https"),
+			("LEPTOSKIT_DB_MAX_CONNECTIONS", "0"),
+			("PORT", "0"),
+		]);
+		let config = startup_config(&vars).unwrap();
+		assert!(!config.cloud);
+		assert_eq!(config.database_url, "sqlite://local.db");
+		assert_eq!(config.pool_size, 4);
+		assert_eq!(config.public_origin, "http://localhost:4000");
+		assert_eq!(config.signing_key, "local-key");
+	}
+
+	#[tokio::test]
+	async fn cloud_database_failures_do_not_repeat_configuration() {
+		let config = StartupConfig {
+			site: SiteConfig::default(),
+			database_url: "sqlite:///definitely/not/a/real/openbudget-secret.db".to_owned(),
+			pool_size: 1,
+			public_origin: "https://budget.example.com".to_owned(),
+			signing_key: "0123456789abcdef0123456789abcdef".to_owned(),
+			cloud: true,
+		};
+		let error = match connect_database(&config).await {
+			Ok(_) => panic!("the invalid database path must fail"),
+			Err(error) => error,
+		};
+		assert_eq!(
+			error.downcast_ref::<CloudStartupError>(),
+			Some(&CloudStartupError::Database)
+		);
+		let message = error.to_string();
+		assert!(!message.contains("openbudget-secret.db"));
+		assert!(!message.contains("sqlite"));
+	}
 
 	#[test]
 	fn converts_generated_capture_segments_and_preserves_other_routes() {

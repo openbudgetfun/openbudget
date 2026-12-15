@@ -1,0 +1,4 @@
+# The Cursor image installs OS packages before checking out the repository.
+**
+!.cursor/
+!.cursor/Dockerfile

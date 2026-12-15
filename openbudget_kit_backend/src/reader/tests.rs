@@ -1487,6 +1487,97 @@ fn startup_requires_a_header_safe_zen_key() {
 	);
 }
 
+#[test]
+fn startup_selects_the_cloud_secret_only_in_leptoskit_environments() {
+	assert_eq!(zen_key_name(false), OPENCODE_KEY);
+	assert_eq!(zen_key_name(true), CLOUD_OPENCODE_KEY);
+
+	let key = " synthetic-key\n";
+	for (cloud, name) in [(true, CLOUD_OPENCODE_KEY), (false, OPENCODE_KEY)] {
+		assert_eq!(
+			zen_key_from(cloud, |asked| {
+				assert_eq!(asked, name);
+				Ok(key.to_owned())
+			})
+			.unwrap(),
+			"synthetic-key"
+		);
+		let error = zen_key_from(cloud, |asked| {
+			assert_eq!(asked, name);
+			Err(std::env::VarError::NotPresent)
+		})
+		.unwrap_err();
+		assert_eq!(
+			error.to_string(),
+			format!("missing or empty reader secret {name}")
+		);
+		match error {
+			StartupError::MissingSecret(selected) => assert_eq!(selected, name),
+			other => panic!("expected MissingSecret({name}), got {other:?}"),
+		}
+	}
+}
+
+#[test]
+fn startup_secret_errors_are_safe_and_do_not_fall_back_across_modes() {
+	for (cloud, available, expected) in [
+		(true, OPENCODE_KEY, CLOUD_OPENCODE_KEY),
+		(false, CLOUD_OPENCODE_KEY, OPENCODE_KEY),
+	] {
+		let error = zen_key_from(cloud, |asked| {
+			if asked == available {
+				Ok("synthetic-key".to_owned())
+			} else {
+				assert_eq!(asked, expected);
+				Err(std::env::VarError::NotPresent)
+			}
+		})
+		.unwrap_err();
+		match error {
+			StartupError::MissingSecret(selected) => assert_eq!(selected, expected),
+			other => panic!("expected MissingSecret({expected}), got {other:?}"),
+		}
+	}
+
+	for (cloud, name) in [(true, CLOUD_OPENCODE_KEY), (false, OPENCODE_KEY)] {
+		let not_unicode = zen_key_from(cloud, |asked| {
+			assert_eq!(asked, name);
+			Err(std::env::VarError::NotUnicode(std::ffi::OsString::from(
+				"synthetic-secret",
+			)))
+		})
+		.unwrap_err();
+		assert!(!not_unicode.to_string().contains("synthetic-secret"));
+		assert!(!format!("{not_unicode:?}").contains("synthetic-secret"));
+		match not_unicode {
+			StartupError::InvalidConfiguration(selected) => assert_eq!(selected, name),
+			other => panic!("expected InvalidConfiguration({name}), got {other:?}"),
+		}
+
+		let blank = zen_key_from(cloud, |asked| {
+			assert_eq!(asked, name);
+			Ok("  \n".to_owned())
+		})
+		.unwrap_err();
+		match blank {
+			StartupError::MissingSecret(selected) => assert_eq!(selected, name),
+			other => panic!("expected MissingSecret({name}), got {other:?}"),
+		}
+
+		let malformed = zen_key_from(cloud, |asked| {
+			assert_eq!(asked, name);
+			Ok("synthetic-invalid\nkey-material".to_owned())
+		})
+		.unwrap_err();
+		assert!(!malformed.to_string().contains("key-material"));
+		assert!(!format!("{malformed:?}").contains("key-material"));
+		match malformed {
+			StartupError::InvalidConfiguration(selected) => assert_eq!(selected, name),
+			other => panic!("expected InvalidConfiguration({name}), got {other:?}"),
+		}
+	}
+}
+
 #[tokio::test]
 async fn upload_rejects_long_prompts_and_duplicate_content_types_before_admission() {
 	let harness = Harness::new(

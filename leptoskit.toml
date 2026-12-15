@@ -35,6 +35,17 @@ split = true
 wasm_opt = true
 precompress = true
 
+[cloud]
+project = "openbudget"
+context = "."
+dockerfile = "Dockerfile"
+
+[cloud.environments.production]
+size = "s"
+min = 1
+max = 1
+sleep = "never"
+
 # Mirror the web declarations in assets/app.css for generated extension pages.
 # Every face is a Skribble font. Skribble Noto ships one weight and the native
 # hosts never synthesise bold, so the text family takes Skribble Linear
@@ -144,6 +155,13 @@ render = "ssr"
 [targets.web]
 frontend = "product"
 platform = "web"
+
+[targets.web.db]
+dialect = "postgres"
+crate = "openbudget-db"
+features = ["postgres"]
+migrations = "migrations"
+url_env = "DATABASE_URL"
 
 [targets.ios]
 frontend = "product"

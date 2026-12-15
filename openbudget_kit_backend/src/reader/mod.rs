@@ -82,6 +82,8 @@ use uuid::Uuid;
 use crate::api::state::BackendState;
 
 const OPENCODE_KEY: &str = "opencodeZenApiKey";
+const CLOUD_OPENCODE_KEY: &str = "OPENCODE_ZEN_API_KEY";
+const CLOUD_ENVIRONMENT: &str = "LEPTOSKIT_ENVIRONMENT";
 const API_ORIGIN: &str = "OPENBUDGET_API_URL";
 const DEFAULT_API_ORIGIN: &str = "https://api.openbudget.app";
 const JOB_TTL: Duration = Duration::from_secs(10 * 60);
@@ -170,17 +172,13 @@ impl Drop for JobLease {
 }
 
 impl Reader {
-	/// Validates the required `opencodeZenApiKey` environment secret before
-	/// opening databases or binding ports.
+	/// Validates the required reader secret before opening databases or
+	/// binding ports. LeptosKit Cloud only accepts uppercase secret names, so
+	/// cloud runs read `OPENCODE_ZEN_API_KEY`; local runs keep
+	/// `opencodeZenApiKey`.
 	pub fn validate_env() -> Result<String, StartupError> {
-		let key = match std::env::var(OPENCODE_KEY) {
-			Ok(key) => key,
-			Err(std::env::VarError::NotPresent) => {
-				return Err(StartupError::MissingSecret(OPENCODE_KEY));
-			}
-			Err(_) => return Err(StartupError::InvalidConfiguration(OPENCODE_KEY)),
-		};
-		Ok(checked_zen_key(&key)?.to_owned())
+		let cloud = std::env::var_os(CLOUD_ENVIRONMENT).is_some();
+		zen_key_from(cloud, |name| std::env::var(name))
 	}
 
 	/// Builds the reader natively on top of `BackendState` (zero external auth
@@ -254,15 +252,41 @@ impl Reader {
 	}
 }
 
-fn checked_zen_key(key: &str) -> Result<&str, StartupError> {
+fn zen_key_name(cloud: bool) -> &'static str {
+	if cloud {
+		CLOUD_OPENCODE_KEY
+	} else {
+		OPENCODE_KEY
+	}
+}
+
+fn zen_key_from<F>(cloud: bool, lookup: F) -> Result<String, StartupError>
+where
+	F: FnOnce(&str) -> Result<String, std::env::VarError>,
+{
+	let name = zen_key_name(cloud);
+	let key = match lookup(name) {
+		Ok(key) => key,
+		Err(std::env::VarError::NotPresent) => return Err(StartupError::MissingSecret(name)),
+		Err(_) => return Err(StartupError::InvalidConfiguration(name)),
+	};
+	Ok(checked_zen_key_for(&key, name)?.to_owned())
+}
+
+fn checked_zen_key_for<'a>(key: &'a str, name: &'static str) -> Result<&'a str, StartupError> {
 	let key = key.trim();
 	if key.is_empty() {
-		return Err(StartupError::MissingSecret(OPENCODE_KEY));
+		return Err(StartupError::MissingSecret(name));
 	}
 	if !key.bytes().all(|byte| byte.is_ascii_graphic()) {
-		return Err(StartupError::InvalidConfiguration(OPENCODE_KEY));
+		return Err(StartupError::InvalidConfiguration(name));
 	}
 	Ok(key)
+}
+
+#[cfg(test)]
+fn checked_zen_key(key: &str) -> Result<&str, StartupError> {
+	checked_zen_key_for(key, OPENCODE_KEY)
 }
 
 fn http(timeout: Duration) -> Result<reqwest::Client, StartupError> {
