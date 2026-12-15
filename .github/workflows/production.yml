@@ -1,0 +1,326 @@
+name: production
+
+# Production operations are manual and main-only. Deploys use the `production`
+# environment and its project-specific deployment token. Secret syncing is an
+# independent, optional manual job using `production-secrets` with a separate
+# project manage token and 1Password service account. Nothing here runs on pull
+# requests, pushes or schedules, and signing-key rotation must be selected
+# explicitly every time.
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: "Production operation to run"
+        required: true
+        default: deploy
+        type: choice
+        options:
+          - deploy
+          - sync-deployment-secret
+          - rotate-signing-key
+
+permissions:
+  contents: read
+
+# Serialize manual production operations so duplicate deployments cannot overlap.
+concurrency:
+  group: production-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  preflight:
+    name: Verify production prerequisites
+    if: github.repository == 'openbudgetfun/openbudget' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: install pinned lk
+        shell: bash
+        run: bash .github/scripts/install-production-tools.sh
+
+      - name: verify production prerequisites
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          manifest=leptoskit.toml
+          if [ -L "$manifest" ] || [ ! -f "$manifest" ]; then
+            echo "::error::root Cloud manifest is missing (leptoskit.toml)" >&2
+            exit 1
+          fi
+          if ! lk migrate --check; then
+            echo "::error::leptoskit.toml failed lk migrate --check" >&2
+            exit 1
+          fi
+
+          errors=0
+          fail() {
+            printf '::error::%s\n' "$1" >&2
+            errors=$((errors + 1))
+          }
+          has_table() {
+            awk -v wanted="[$1]" '
+              {
+                line = $0
+                sub(/[[:space:]]*#.*/, "", line)
+                gsub(/^[[:space:]]+|[[:space:]]+$/, "", line)
+                if (line == wanted) found = 1
+              }
+              END { exit(found ? 0 : 1) }
+            ' "$manifest"
+          }
+          section_value() {
+            awk -v wanted="[$1]" -v key="$2" '
+              function trim(s) {
+                gsub(/^[[:space:]]+|[[:space:]]+$/, "", s)
+                return s
+              }
+              {
+                line = $0
+                sub(/[[:space:]]*#.*/, "", line)
+                line = trim(line)
+                if (line ~ /^\[/) {
+                  in_section = (line == wanted)
+                  next
+                }
+                if (in_section) {
+                  eq = index(line, "=")
+                  if (eq > 0 && trim(substr(line, 1, eq - 1)) == key) {
+                    value = trim(substr(line, eq + 1))
+                    if (substr(value, 1, 1) == "\"") {
+                      value = substr(value, 2)
+                      sub(/".*/, "", value)
+                    } else if (substr(value, 1, 1) == "\047") {
+                      value = substr(value, 2)
+                      sub(/\047.*/, "", value)
+                    }
+                    print value
+                    found = 1
+                    exit
+                  }
+                }
+              }
+              END { if (!found) exit 1 }
+            ' "$manifest"
+          }
+
+          if ! has_table cloud; then
+            fail "root Cloud manifest is missing [cloud] configuration (leptoskit.toml)"
+            dockerfile=Dockerfile
+          else
+            if project=$(section_value cloud project); then :; else project=""; fi
+            if [ "$project" != "openbudget" ]; then
+              fail 'root Cloud manifest must set [cloud].project = "openbudget" (leptoskit.toml)'
+            fi
+            if dockerfile=$(section_value cloud dockerfile); then :; else dockerfile=Dockerfile; fi
+          fi
+
+          if [ -z "$dockerfile" ]; then
+            fail "root Cloud manifest [cloud].dockerfile must be a non-empty relative path"
+          elif [ "${dockerfile#/}" != "$dockerfile" ]; then
+            fail "root Cloud manifest [cloud].dockerfile must be relative; absolute Dockerfile paths are rejected"
+          elif printf '%s' "$dockerfile" | grep -Eq '(^|/)\.\.?(/|$)|\\|:'; then
+            fail "root Cloud manifest [cloud].dockerfile must stay inside the repository without traversal or absolute paths"
+          elif [ -L "$dockerfile" ] || [ ! -f "$dockerfile" ] || [ ! -s "$dockerfile" ]; then
+            fail "root Cloud Dockerfile is missing, empty or a symlink ($dockerfile)"
+          fi
+
+          if ! has_table targets.web; then
+            fail "root Cloud manifest is missing [targets.web] for --app-target web"
+          fi
+          if ! has_table targets.web.db; then
+            fail "root Cloud manifest is missing [targets.web.db] postgres database configuration"
+          elif dialect=$(section_value targets.web.db dialect) && [ "$dialect" = "postgres" ]; then
+            :
+          else
+            fail 'root Cloud manifest [targets.web.db] must set dialect = "postgres"'
+          fi
+
+          reader_wired=false
+          if [ -d openbudget_kit_backend/src/reader ]; then
+            while IFS= read -r -d '' file; do
+              if grep -q '"OPENCODE_ZEN_API_KEY"' <(sed 's,//.*$,,' "$file"); then
+                reader_wired=true
+                break
+              fi
+            done < <(find openbudget_kit_backend/src/reader -type f -name '*.rs' \
+              ! -name 'tests.rs' ! -name 'test.rs' ! -name '*_tests.rs' ! -name '*_test.rs' ! -path '*/tests/*' -print0)
+          fi
+          if [ "$reader_wired" != true ]; then
+            fail "OPENCODE_ZEN_API_KEY reader wiring is missing from production Rust source (the deployment profile exports OPENCODE_ZEN_API_KEY, not opencodeZenApiKey)"
+          fi
+
+          if [ "$errors" -ne 0 ]; then
+            exit 1
+          fi
+          printf 'Cloud production prerequisites verified: Dockerfile, Cloud project, web and postgres manifest, lk migrate --check and OPENCODE_ZEN_API_KEY production reader wiring.\n'
+
+  deploy:
+    name: Deploy OpenBudget Cloud production
+    needs: preflight
+    if: github.repository == 'openbudgetfun/openbudget' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.operation == 'deploy'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    environment:
+      name: production
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: install pinned lk
+        shell: bash
+        run: bash .github/scripts/install-production-tools.sh
+
+      - name: deploy web production
+        shell: bash
+        env:
+          LEPTOSKIT_CLOUD_TOKEN: ${{ secrets.LEPTOSKIT_CLOUD_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "${LEPTOSKIT_CLOUD_TOKEN:-}" ]; then
+            echo "::error::production environment must provide LEPTOSKIT_CLOUD_TOKEN" >&2
+            exit 1
+          fi
+          if ! deployments="$(lk cloud deployments --project openbudget --environment production --url https://cloud.leptoskit.dev --json --limit 100 2>/dev/null)"; then
+            echo "::error::failed to list production deployments; refusing to deploy" >&2
+            exit 1
+          fi
+          if ! deployment_status="$(
+            printf '%s' "$deployments" | jq -er '
+              if type != "array" then
+                "invalid"
+              else
+                reduce .[] as $deployment (
+                  { invalid: false, unknown: false, busy: false };
+                  if ($deployment | type) != "object" then
+                    .invalid = true
+                  elif ($deployment.state | type) != "object" then
+                    .invalid = true
+                  elif ($deployment.state.state | type) != "string" then
+                    .invalid = true
+                  else
+                    $deployment.state.state as $state
+                    | if ($state == "live" or $state == "superseded" or $state == "failed" or $state == "cancelled") then
+                        .
+                      elif ($state == "queued" or $state == "building" or $state == "migrating" or $state == "rolling_out") then
+                        .busy = true
+                      else
+                        .unknown = true
+                      end
+                  end
+                )
+                | if .invalid then "invalid"
+                  elif .unknown then "unknown"
+                  elif .busy then "busy"
+                  else "clear"
+                  end
+              end
+            ' 2>/dev/null
+          )"; then
+            echo "::error::production deployments response was not valid JSON; refusing to deploy" >&2
+            exit 1
+          fi
+          case "$deployment_status" in
+            clear) ;;
+            busy)
+              echo "::error::production has an in-flight deployment (queued, building, migrating or rolling_out); refusing to deploy" >&2
+              exit 1
+              ;;
+            unknown)
+              echo "::error::production deployments returned an unknown state; refusing to deploy" >&2
+              exit 1
+              ;;
+            invalid)
+              echo "::error::production deployments returned an unexpected response shape; refusing to deploy" >&2
+              exit 1
+              ;;
+            *)
+              echo "::error::production deployments returned an unexpected response; refusing to deploy" >&2
+              exit 1
+              ;;
+          esac
+          lk cloud deploy --project openbudget --app-target web --environment production --url https://cloud.leptoskit.dev
+
+  sync-secrets:
+    name: Sync production secrets
+    needs: preflight
+    if: github.repository == 'openbudgetfun/openbudget' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && (inputs.operation == 'sync-deployment-secret' || inputs.operation == 'rotate-signing-key')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    environment:
+      name: production-secrets
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: install pinned lk and monosecret
+        shell: bash
+        run: bash .github/scripts/install-production-tools.sh --with-monosecret
+
+      - name: sync deployment reader key from deployment profile
+        if: inputs.operation == 'sync-deployment-secret'
+        shell: bash
+        env:
+          OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
+          LEPTOSKIT_CLOUD_TOKEN: ${{ secrets.LEPTOSKIT_CLOUD_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "${OP_SERVICE_ACCOUNT_TOKEN:-}" ]; then
+            echo "::error::production-secrets environment must provide OP_SERVICE_ACCOUNT_TOKEN" >&2
+            exit 1
+          fi
+          if [ -z "${LEPTOSKIT_CLOUD_TOKEN:-}" ]; then
+            echo "::error::production-secrets environment must provide the project manage LEPTOSKIT_CLOUD_TOKEN" >&2
+            exit 1
+          fi
+          monosecret --reason "Manual OpenBudget Cloud production deployment reader key sync from op://openbudget/deployment/OPENCODE_API_KEY" \
+            run --profile deployment --include OPENCODE_ZEN_API_KEY -- \
+            lk cloud secret set OPENCODE_ZEN_API_KEY --from-env OPENCODE_ZEN_API_KEY \
+              --url https://cloud.leptoskit.dev --project openbudget --environment production
+
+      - name: explicitly rotate signing key from isolated runtime profile
+        if: inputs.operation == 'rotate-signing-key'
+        shell: bash
+        env:
+          OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
+          LEPTOSKIT_CLOUD_TOKEN: ${{ secrets.LEPTOSKIT_CLOUD_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "${OP_SERVICE_ACCOUNT_TOKEN:-}" ]; then
+            echo "::error::production-secrets environment must provide OP_SERVICE_ACCOUNT_TOKEN" >&2
+            exit 1
+          fi
+          if [ -z "${LEPTOSKIT_CLOUD_TOKEN:-}" ]; then
+            echo "::error::production-secrets environment must provide the project manage LEPTOSKIT_CLOUD_TOKEN" >&2
+            exit 1
+          fi
+          # shellcheck disable=SC2016 # The nested script expands the key only inside monosecret's child.
+          monosecret --reason "Explicitly selected OpenBudget Cloud production signing key rotation from op://openbudget/runtime/OPENBUDGET_SIGNING_KEY" \
+            run --profile runtime --include OPENBUDGET_SIGNING_KEY -- \
+            bash -euo pipefail -c '
+              LC_ALL=C
+              key="${OPENBUDGET_SIGNING_KEY-}"
+              key="${key#"${key%%[![:space:]]*}"}"
+              key="${key%"${key##*[![:space:]]}"}"
+              dev_default="openbudget-dev-"
+              dev_default+="signing-key-change-in-production"
+              if [ "${#key}" -lt 32 ] || [ "$key" = "$dev_default" ]; then
+                echo "::error::OPENBUDGET_SIGNING_KEY must be a non-default signing key of at least 32 bytes after trimming" >&2
+                exit 1
+              fi
+              export OPENBUDGET_SIGNING_KEY="$key"
+              exec lk cloud secret set OPENBUDGET_SIGNING_KEY --from-env OPENBUDGET_SIGNING_KEY \
+                --url https://cloud.leptoskit.dev --project openbudget --environment production
+            '

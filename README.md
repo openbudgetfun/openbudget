@@ -77,6 +77,8 @@ python3 scripts/generate-integrations.py --check
 ```
 
 See [benchmarks](docs/benchmarks.md) for the release bundle and performance checks.
+See [production deployment](docs/production-deploy.md) for the manual, main-only Cloud workflow,
+pinned tools, fail-closed prerequisites and explicitly selected secret sync rotation.
 
 ## Native builds
 
