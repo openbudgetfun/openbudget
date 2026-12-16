@@ -1,0 +1,438 @@
+name: android-store
+
+# Protected Android signing verification:
+# - the `release` workflow runs on every main push, so its `workflow_run` event
+#   reaches this workflow on every completed release run. Job gates skip
+#   cleanly when that run is unsuccessful or unrelated, and normal successful
+#   main pushes without a release tag peeled to exact HEAD skip signing;
+# - before any signing job runs, preflight requires the triggering origin
+#   fields, origin/main ancestry, clean exact HEAD, stable X.Y.Z versions
+#   matching root Cargo.toml and leptoskit.toml, tag v<app.version> peeled to
+#   exact HEAD, and a published, non-draft, non-prerelease GitHub release for
+#   that tag. GitHub API errors fail closed;
+# - on manual workflow_dispatch from main, run only a public, credential-free,
+#   unsigned dry-run contract validation.
+#
+# This workflow never uploads to Google Play or the Solana dApp Store, never
+# submits for review and never performs a public rollout. Verified signed
+# artifacts are kept as short-lived GitHub Actions artifacts for manual
+# operator handling. Signing material stays in separate protected environments
+# and separate MonoSecret profiles/keys.
+
+on:
+  workflow_run:
+    workflows: [release]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Public credential-free unsigned dry-run only (must be true; no signing)"
+        required: true
+        type: boolean
+        default: true
+
+permissions: {}
+
+concurrency:
+  group: android-store-release
+  cancel-in-progress: false
+
+jobs:
+  preflight:
+    name: Verify immutable stable main release source
+    if: >-
+      github.repository == 'openbudgetfun/openbudget' &&
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event_name == 'workflow_run' &&
+        github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.event == 'push' &&
+        github.event.workflow_run.head_branch == 'main' &&
+        github.event.workflow_run.head_repository.full_name == 'openbudgetfun/openbudget'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      sha: ${{ steps.verify.outputs.sha }}
+      version: ${{ steps.verify.outputs.version }}
+      build_number: ${{ steps.verify.outputs.build_number }}
+      signing: ${{ steps.verify.outputs.signing }}
+    steps:
+      - name: Checkout full history at event commit without persisted credentials
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+
+      - name: Verify origin, immutable tag and SHA before repository scripts
+        id: verify
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          EVENT_SHA: ${{ github.sha }}
+          REF: ${{ github.ref }}
+          REF_TYPE: ${{ github.ref_type }}
+          WORKFLOW_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+          WORKFLOW_EVENT: ${{ github.event.workflow_run.event }}
+          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          HEAD_REPOSITORY: ${{ github.event.workflow_run.head_repository.full_name }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+          RUN_NUMBER: ${{ github.run_number }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          die() { printf 'android-store guard: %s\n' "$*" >&2; exit 1; }
+          skip_unrelated_run() {
+            printf 'android-store guard: %s\n' "$*"
+            if [ -n "${GITHUB_OUTPUT:-}" ]; then
+              printf 'signing=false\n' >>"$GITHUB_OUTPUT"
+            fi
+            exit 0
+          }
+          if [[ ${EVENT_NAME:-} == workflow_run ]]; then
+            if [[ ${WORKFLOW_CONCLUSION:-} != success || ${WORKFLOW_EVENT:-} != push ||
+              ${HEAD_BRANCH:-} != main || ${HEAD_REPOSITORY:-} != openbudgetfun/openbudget ]]; then
+              skip_unrelated_run "release workflow_run is unsuccessful or unrelated; skipping Android signing"
+            fi
+            expected_sha="${HEAD_SHA:-}"
+            signing=true
+          elif [[ ${EVENT_NAME:-} == workflow_dispatch ]]; then
+            [[ ${INPUT_DRY_RUN:-} == true ]] || die "manual workflow_dispatch is a public dry-run only; dry_run must be true and signing is disabled"
+            expected_sha="${EVENT_SHA:-}"
+            signing=false
+          else
+            die "unsupported event: ${EVENT_NAME:-unset}"
+          fi
+          [[ ${REF:-} == refs/heads/main && ${REF_TYPE:-} == branch ]] || die "runs must start from refs/heads/main"
+          origin_main="$(git rev-parse --verify "refs/remotes/origin/main^{commit}" 2>/dev/null)" || die "origin/main is missing; fetch full history"
+          [[ $expected_sha =~ ^[0-9a-f]{40}$ ]] || die "expected commit must be a lowercase 40-character SHA"
+          [[ $(git rev-parse HEAD) == "$expected_sha" ]] || die "checked out commit does not match expected $expected_sha"
+          [[ -z "$(git status --porcelain)" ]] || die "checkout has working tree changes"
+          git cat-file -e "$expected_sha^{commit}" 2>/dev/null || die "expected commit is missing"
+          git merge-base --is-ancestor "$expected_sha" "$origin_main" || die "commit $expected_sha is not on origin/main"
+          if [[ ${EVENT_NAME:-} == workflow_dispatch ]]; then
+            [[ $origin_main == "$expected_sha" ]] || die "manual dry-run commit is not immutable origin/main"
+          fi
+          run_number="${RUN_NUMBER:-}"
+          [[ $run_number =~ ^[1-9][0-9]*$ ]] || die "run number must be a positive integer"
+          [[ ${#run_number} -lt 10 || ( ${#run_number} -eq 10 && $run_number -le 2100000000 ) ]] || die "run number exceeds Android versionCode maximum"
+          read_toml() {
+            local file="$1" section="$2" key="$3"
+            awk -v section="$section" -v key="$key" '
+              BEGIN { in_section = 0; count = 0; value = "" }
+              {
+                line = $0
+                if (line ~ /^[[:space:]]*$/ || line ~ /^[[:space:]]*#/) next
+                if (line ~ /^[[:space:]]*\[/) {
+                  header = line
+                  sub(/^[[:space:]]*\[/, "", header)
+                  sub(/\].*$/, "", header)
+                  gsub(/[[:space:]\r]/, "", header)
+                  in_section = (header == section)
+                  next
+                }
+                if (!in_section) next
+                pattern = "^[[:space:]]*" key "[[:space:]]*="
+                if (line ~ pattern) {
+                  rest = line
+                  sub(pattern, "", rest)
+                  sub(/^[[:space:]]*/, "", rest)
+                  if (rest !~ /^"[^"\\]*"/) exit 2
+                  rest = substr(rest, 2)
+                  end = index(rest, "\"")
+                  if (end == 0) exit 2
+                  value = substr(rest, 1, end - 1)
+                  tail = substr(rest, end + 1)
+                  if (tail !~ /^[[:space:]\r]*(#.*)?$/) exit 2
+                  count++
+                }
+              }
+              END { if (count != 1) exit 3; print value }
+            ' "$file"
+          }
+          version="$(read_toml leptoskit.toml app version)" || die "leptoskit.toml [app].version is invalid"
+          package="$(read_toml leptoskit.toml native package_id)" || die "leptoskit.toml [native].package_id is invalid"
+          platform="$(read_toml leptoskit.toml targets.android platform)" || die "leptoskit.toml [targets.android].platform is invalid"
+          [[ $version =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || die "leptoskit.toml app.version must be stable X.Y.Z"
+          [[ $package == com.openbudget.app ]] || die "leptoskit.toml package_id must be com.openbudget.app"
+          [[ $platform == android ]] || die "leptoskit.toml targets.android.platform must be android"
+          tag="v$version"
+          if [[ $signing == true ]]; then
+            tag_commit="$(git rev-parse --verify "refs/tags/$tag^{commit}" 2>/dev/null || true)"
+            if [[ -z "${tag_commit:-}" || $tag_commit != "$expected_sha" ]]; then
+              signing=false
+              {
+                printf 'sha=%s\n' "$expected_sha"
+                printf 'version=%s\n' "$version"
+                printf 'build_number=%s\n' "$run_number"
+                printf 'signing=%s\n' "$signing"
+              } >>"$GITHUB_OUTPUT"
+              printf 'No release tag %s peels to exact HEAD %s; skipping signed Android build.\n' "$tag" "$expected_sha"
+              exit 0
+            fi
+            cargo_version="$(read_toml Cargo.toml package version)" || die "Cargo.toml [package].version is invalid"
+            [[ $cargo_version =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || die "Cargo.toml [package].version must be stable X.Y.Z"
+            [[ $cargo_version == "$version" ]] || die "Cargo.toml [package].version $cargo_version does not match leptoskit.toml app.version $version"
+            release_json="$(gh api "repos/openbudgetfun/openbudget/releases/tags/$tag" 2>/dev/null)" ||
+              die "could not query the published GitHub release for tag $tag; refusing to sign"
+            printf '%s\n' "$release_json" | jq -e --arg tag "$tag" '
+              type == "object" and
+              .tag_name == $tag and
+              .draft == false and
+              .prerelease == false and
+              (.published_at | type) == "string" and
+              (.published_at | length) > 0
+            ' >/dev/null 2>&1 ||
+              die "GitHub release $tag must be published, non-draft and non-prerelease before signing"
+          fi
+          {
+            printf 'sha=%s\n' "$expected_sha"
+            printf 'version=%s\n' "$version"
+            printf 'build_number=%s\n' "$run_number"
+            printf 'signing=%s\n' "$signing"
+          } >>"$GITHUB_OUTPUT"
+          printf 'Verified %s source: commit=%s version=%s build=%s signing=%s.\n' \
+            "$EVENT_NAME" "$expected_sha" "$version" "$run_number" "$signing"
+
+  dry-run:
+    name: Public unsigned credential-free dry run
+    needs: preflight
+    if: >-
+      github.repository == 'openbudgetfun/openbudget' &&
+      github.ref == 'refs/heads/main' &&
+      github.event_name == 'workflow_dispatch' &&
+      inputs.dry_run == true &&
+      needs.preflight.outputs.signing == 'false'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      EXPECTED_SHA: ${{ needs.preflight.outputs.sha }}
+      EXPECTED_VERSION: ${{ needs.preflight.outputs.version }}
+      BUILD_NUMBER: ${{ needs.preflight.outputs.build_number }}
+    steps:
+      - name: Checkout validated main commit without persisted credentials
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ needs.preflight.outputs.sha }}
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+
+      - name: Validate public credential-free dry-run contract
+        shell: bash
+        run: bash tools/store/android/release.sh dry-run --sha "$EXPECTED_SHA" --version "$EXPECTED_VERSION" --build-number "$BUILD_NUMBER"
+
+  build-play-aab:
+    name: Build and verify signed Play AAB
+    needs: preflight
+    if: >-
+      github.repository == 'openbudgetfun/openbudget' &&
+      github.ref == 'refs/heads/main' &&
+      github.event_name == 'workflow_run' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.head_repository.full_name == 'openbudgetfun/openbudget' &&
+      needs.preflight.result == 'success' &&
+      needs.preflight.outputs.signing == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    environment:
+      name: android-play-aab
+    permissions:
+      contents: read
+    env:
+      EXPECTED_SHA: ${{ needs.preflight.outputs.sha }}
+      EXPECTED_VERSION: ${{ needs.preflight.outputs.version }}
+      BUILD_NUMBER: ${{ needs.preflight.outputs.build_number }}
+    steps:
+      - name: Checkout verified immutable release commit without persisted credentials
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ needs.preflight.outputs.sha }}
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+
+      - name: Re-verify immutable origin commit and release tag before repository scripts
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          WORKFLOW_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+          WORKFLOW_EVENT: ${{ github.event.workflow_run.event }}
+          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          HEAD_REPOSITORY: ${{ github.event.workflow_run.head_repository.full_name }}
+          EXPECTED_SHA: ${{ needs.preflight.outputs.sha }}
+          EXPECTED_VERSION: ${{ needs.preflight.outputs.version }}
+        run: |
+          set -euo pipefail
+          die() { printf 'android-store guard: %s\n' "$*" >&2; exit 1; }
+          [[ ${EVENT_NAME:-} == workflow_run && ${REF:-} == refs/heads/main ]] || die "signing requires a workflow_run from refs/heads/main"
+          [[ ${WORKFLOW_CONCLUSION:-} == success && ${WORKFLOW_EVENT:-} == push ]] || die "signing requires a successful release push workflow_run"
+          [[ ${HEAD_BRANCH:-} == main && ${HEAD_REPOSITORY:-} == openbudgetfun/openbudget ]] || die "signing requires the OpenBudget main release workflow origin"
+          [[ ${EXPECTED_SHA:-} =~ ^[0-9a-f]{40}$ && ${EXPECTED_VERSION:-} =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || die "preflight source identity is invalid"
+          origin_main="$(git rev-parse --verify "refs/remotes/origin/main^{commit}" 2>/dev/null)" || die "origin/main is missing"
+          [[ $(git rev-parse HEAD) == "$EXPECTED_SHA" ]] || die "checked out commit does not match the verified SHA"
+          [[ -z "$(git status --porcelain)" ]] || die "checkout has working tree changes"
+          git cat-file -e "$EXPECTED_SHA^{commit}" 2>/dev/null || die "verified commit is missing"
+          git merge-base --is-ancestor "$EXPECTED_SHA" "$origin_main" || die "verified commit is not on origin/main"
+          tag_commit="$(git rev-parse --verify "refs/tags/v${EXPECTED_VERSION}^{commit}" 2>/dev/null)" || die "missing release tag v$EXPECTED_VERSION"
+          [[ $tag_commit == "$EXPECTED_SHA" ]] || die "release tag does not point to the verified immutable SHA"
+          printf 'Re-verified immutable release commit %s tag v%s before repository scripts.\n' "$EXPECTED_SHA" "$EXPECTED_VERSION"
+
+      - name: Install pinned Rust toolchain and Android targets
+        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # pinned
+        with:
+          toolchain: 1.98.0
+          targets: wasm32-unknown-unknown,aarch64-linux-android
+
+      - name: Install pinned Android release tools, 1Password CLI, SDK packages and bundletool
+        shell: bash
+        run: bash tools/store/android/install-tools.sh
+
+      - name: Build and verify signed Play AAB with isolated Play profile
+        shell: bash
+        env:
+          OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "${OP_SERVICE_ACCOUNT_TOKEN:-}" ]; then
+            echo "::error::android-play-aab environment must provide OP_SERVICE_ACCOUNT_TOKEN" >&2
+            exit 1
+          fi
+          monosecret --file tools/store/android/monosecret.toml \
+            --reason "OpenBudget signed Play AAB $EXPECTED_VERSION build $BUILD_NUMBER from immutable main commit $EXPECTED_SHA" \
+            run --profile play_aab \
+            --include PLAY_KEYSTORE_BASE64 \
+            --include PLAY_KEYSTORE_PASSWORD \
+            --include PLAY_KEY_ALIAS \
+            --include PLAY_KEY_PASSWORD \
+            -- bash tools/store/android/release.sh build-play-aab \
+              --sha "$EXPECTED_SHA" \
+              --version "$EXPECTED_VERSION" \
+              --build-number "$BUILD_NUMBER"
+
+      - name: Upload verified signed Play AAB and SHA-256 checksum
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: openbudget-android-play-aab-${{ needs.preflight.outputs.version }}-build-${{ needs.preflight.outputs.build_number }}-${{ needs.preflight.outputs.sha }}
+          path: |
+            .leptoskit/android-store-artifacts/openbudget-${{ needs.preflight.outputs.version }}-build-${{ needs.preflight.outputs.build_number }}-release.aab
+            .leptoskit/android-store-artifacts/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: false
+          compression-level: 0
+          include-hidden-files: true
+
+  build-solana-apk:
+    name: Build and verify signed Solana APK
+    needs: preflight
+    if: >-
+      github.repository == 'openbudgetfun/openbudget' &&
+      github.ref == 'refs/heads/main' &&
+      github.event_name == 'workflow_run' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.head_repository.full_name == 'openbudgetfun/openbudget' &&
+      needs.preflight.result == 'success' &&
+      needs.preflight.outputs.signing == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    environment:
+      name: android-solana-apk
+    permissions:
+      contents: read
+    env:
+      EXPECTED_SHA: ${{ needs.preflight.outputs.sha }}
+      EXPECTED_VERSION: ${{ needs.preflight.outputs.version }}
+      BUILD_NUMBER: ${{ needs.preflight.outputs.build_number }}
+    steps:
+      - name: Checkout verified immutable release commit without persisted credentials
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ needs.preflight.outputs.sha }}
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+
+      - name: Re-verify immutable origin commit and release tag before repository scripts
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          WORKFLOW_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+          WORKFLOW_EVENT: ${{ github.event.workflow_run.event }}
+          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          HEAD_REPOSITORY: ${{ github.event.workflow_run.head_repository.full_name }}
+          EXPECTED_SHA: ${{ needs.preflight.outputs.sha }}
+          EXPECTED_VERSION: ${{ needs.preflight.outputs.version }}
+        run: |
+          set -euo pipefail
+          die() { printf 'android-store guard: %s\n' "$*" >&2; exit 1; }
+          [[ ${EVENT_NAME:-} == workflow_run && ${REF:-} == refs/heads/main ]] || die "signing requires a workflow_run from refs/heads/main"
+          [[ ${WORKFLOW_CONCLUSION:-} == success && ${WORKFLOW_EVENT:-} == push ]] || die "signing requires a successful release push workflow_run"
+          [[ ${HEAD_BRANCH:-} == main && ${HEAD_REPOSITORY:-} == openbudgetfun/openbudget ]] || die "signing requires the OpenBudget main release workflow origin"
+          [[ ${EXPECTED_SHA:-} =~ ^[0-9a-f]{40}$ && ${EXPECTED_VERSION:-} =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || die "preflight source identity is invalid"
+          origin_main="$(git rev-parse --verify "refs/remotes/origin/main^{commit}" 2>/dev/null)" || die "origin/main is missing"
+          [[ $(git rev-parse HEAD) == "$EXPECTED_SHA" ]] || die "checked out commit does not match the verified SHA"
+          [[ -z "$(git status --porcelain)" ]] || die "checkout has working tree changes"
+          git cat-file -e "$EXPECTED_SHA^{commit}" 2>/dev/null || die "verified commit is missing"
+          git merge-base --is-ancestor "$EXPECTED_SHA" "$origin_main" || die "verified commit is not on origin/main"
+          tag_commit="$(git rev-parse --verify "refs/tags/v${EXPECTED_VERSION}^{commit}" 2>/dev/null)" || die "missing release tag v$EXPECTED_VERSION"
+          [[ $tag_commit == "$EXPECTED_SHA" ]] || die "release tag does not point to the verified immutable SHA"
+          printf 'Re-verified immutable release commit %s tag v%s before repository scripts.\n' "$EXPECTED_SHA" "$EXPECTED_VERSION"
+
+      - name: Install pinned Rust toolchain and Android targets
+        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # pinned
+        with:
+          toolchain: 1.98.0
+          targets: wasm32-unknown-unknown,aarch64-linux-android
+
+      - name: Install pinned Android release tools, 1Password CLI, SDK packages and bundletool
+        shell: bash
+        run: bash tools/store/android/install-tools.sh
+
+      - name: Build and verify signed Solana APK with isolated Solana profile
+        shell: bash
+        env:
+          OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "${OP_SERVICE_ACCOUNT_TOKEN:-}" ]; then
+            echo "::error::android-solana-apk environment must provide OP_SERVICE_ACCOUNT_TOKEN" >&2
+            exit 1
+          fi
+          monosecret --file tools/store/android/monosecret.toml \
+            --reason "OpenBudget signed Solana APK $EXPECTED_VERSION build $BUILD_NUMBER from immutable main commit $EXPECTED_SHA" \
+            run --profile solana_apk \
+            --include SOLANA_KEYSTORE_BASE64 \
+            --include SOLANA_KEYSTORE_PASSWORD \
+            --include SOLANA_KEY_ALIAS \
+            --include SOLANA_KEY_PASSWORD \
+            -- bash tools/store/android/release.sh build-solana-apk \
+              --sha "$EXPECTED_SHA" \
+              --version "$EXPECTED_VERSION" \
+              --build-number "$BUILD_NUMBER"
+
+      - name: Upload verified signed Solana APK and SHA-256 checksum
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: openbudget-android-solana-apk-${{ needs.preflight.outputs.version }}-build-${{ needs.preflight.outputs.build_number }}-${{ needs.preflight.outputs.sha }}
+          path: |
+            .leptoskit/android-store-artifacts/openbudget-${{ needs.preflight.outputs.version }}-build-${{ needs.preflight.outputs.build_number }}-release.apk
+            .leptoskit/android-store-artifacts/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: false
+          compression-level: 0
+          include-hidden-files: true
