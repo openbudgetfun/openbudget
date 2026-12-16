@@ -219,9 +219,9 @@ pub fn client() -> Result<openbudget_api::Client, openbudget_api::Error> {
 }
 
 /// The production API origin.
-pub const PRODUCTION_API_URL: &str = "https://api.openbudget.app/";
+pub const PRODUCTION_API_URL: &str = openbudget_api::PRODUCTION_API_URL;
 /// The staging API origin.
-pub const STAGING_API_URL: &str = "https://api-staging.openbudget.app/";
+pub const STAGING_API_URL: &str = openbudget_api::STAGING_API_URL;
 
 /// Resolves the API URL. Overrides are
 /// trimmed and normalized with a trailing slash. No network calls are made.
@@ -271,6 +271,12 @@ mod tests {
 			api_url("  ", PRODUCTION_API_URL),
 			PRODUCTION_API_URL
 		);
+		assert_eq!(
+			api_url("  ", STAGING_API_URL),
+			STAGING_API_URL
+		);
+		assert_eq!(PRODUCTION_API_URL, openbudget_api::PRODUCTION_API_URL);
+		assert_eq!(STAGING_API_URL, openbudget_api::STAGING_API_URL);
 	}
 
 	#[test]

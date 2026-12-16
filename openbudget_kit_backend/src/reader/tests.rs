@@ -1488,6 +1488,18 @@ fn startup_requires_a_header_safe_zen_key() {
 }
 
 #[test]
+fn standalone_reader_defaults_to_the_production_api_origin() {
+	assert_eq!(DEFAULT_API_ORIGIN, openbudget_api::PRODUCTION_API_ORIGIN);
+	assert_eq!(
+		DEFAULT_API_ORIGIN,
+		openbudget_api::PRODUCTION_API_URL.trim_end_matches('/')
+	);
+	let transport = http(AUTH_TIMEOUT).unwrap();
+	assert!(Authority::new(transport.clone(), DEFAULT_API_ORIGIN).is_some());
+	assert!(Authority::new(transport, openbudget_api::PRODUCTION_API_URL).is_some());
+}
+
+#[test]
 fn startup_selects_the_cloud_secret_only_in_leptoskit_environments() {
 	assert_eq!(zen_key_name(false), OPENCODE_KEY);
 	assert_eq!(zen_key_name(true), CLOUD_OPENCODE_KEY);
