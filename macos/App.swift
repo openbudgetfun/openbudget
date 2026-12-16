@@ -184,11 +184,19 @@ final class MacApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuIte
     }
 
     @objc func undoChange(_: Any?) {
-        if let typing = typingUndo, typing.canUndo { typing.undo() } else { commands.send("undo") }
+        if let typing = typingUndo, typing.canUndo {
+            typing.undo()
+        } else {
+            commands.send("undo")
+        }
     }
 
     @objc func redoChange(_: Any?) {
-        if let typing = typingUndo, typing.canRedo { typing.redo() } else { commands.send("redo") }
+        if let typing = typingUndo, typing.canRedo {
+            typing.redo()
+        } else {
+            commands.send("redo")
+        }
     }
 
     /// Enables an item only where the guest says its command applies.
@@ -314,7 +322,9 @@ final class MacApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuIte
     }
 
     func windowWillClose(_: Notification) {
-        if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
+        if let keyMonitor {
+            NSEvent.removeMonitor(keyMonitor)
+        }
         keyMonitor = nil
         controller?.close()
         controller = nil
@@ -350,7 +360,9 @@ final class CommandsPlugin: NativePlugin {
         switch method {
         case 0:
             guard waiting == nil else { throw PluginError.busy }
-            if !queued.isEmpty { return Data(queued.removeFirst().utf8) }
+            if !queued.isEmpty {
+                return Data(queued.removeFirst().utf8)
+            }
             return try await withCheckedThrowingContinuation { waiting = $0 }
         case 1:
             let words = try payload.utf8()
@@ -362,7 +374,9 @@ final class CommandsPlugin: NativePlugin {
         }
     }
 
-    func applies(_ word: String) -> Bool { available.contains(word) }
+    func applies(_ word: String) -> Bool {
+        available.contains(word)
+    }
 
     func send(_ command: String) {
         if let waiting {
@@ -371,7 +385,9 @@ final class CommandsPlugin: NativePlugin {
             return
         }
         queued.append(command)
-        if queued.count > Self.maxQueued { queued.removeFirst() }
+        if queued.count > Self.maxQueued {
+            queued.removeFirst()
+        }
     }
 
     func close() {
