@@ -1,10 +1,13 @@
 //! Privacy mode's relay, reached at the app's own address.
 //!
-//! In privacy mode the browser seals each Money guide request to an attested
-//! Tinfoil enclave before it leaves the device, and opens the reply itself.
-//! This route forwards those sealed bytes directly to the configured enclave
-//! upstream so the browser talks to its own origin and the page's content
-//! security policy stays `'self'`. It never sees a key that opens them.
+//! Sealed chat completions and audio transcriptions fail closed (`503 Service
+//! Unavailable`) until the native backend implements local session
+//! authorization, entitlement/allowance enforcement, and separate server-held
+//! provider credentials. Client `Authorization` and cookie headers are never
+//! forwarded upstream.
+//!
+//! Only `GET /private-ai/attestation` forwards public, unauthenticated enclave
+//! attestation reads to the configured upstream origin.
 //!
 //! Configuration, optional:
 //!
@@ -44,32 +47,24 @@ const DEFAULT_URL: &str = "https://api.tinfoil.sh";
 /// back at this server answers once instead of forwarding forever.
 const RELAYED: &str = "x-openbudget-relayed";
 
-/// Maximum sealed chat payload size (512 KiB).
-const MAX_CHAT_BYTES: usize = 512 * 1024;
-/// Maximum sealed audio transcription payload size (8 MiB).
-const MAX_AUDIO_BYTES: usize = 8 * 1024 * 1024;
-/// Maximum sealed response payload size (4 MiB).
+/// Maximum attestation response payload size (4 MiB).
 const MAX_REPLY_BYTES: usize = 4 * 1024 * 1024;
 /// A long answer with several thousand tokens can take a while.
 const CALL_TIMEOUT: Duration = Duration::from_secs(180);
+/// JSON error payload returned while chat and transcription fail closed.
+const UNAVAILABLE_BODY: &str = r#"{"error":"private_ai_unavailable"}"#;
 
-/// Request headers the relay needs. Everything else, cookies included,
-/// stays here.
-const REQUEST_HEADERS: [&str; 10] = [
-	"authorization",
-	"content-type",
+/// Request headers forwarded for public enclave attestation reads only.
+/// Credentials (`authorization`, `proxy-authorization`, `cookie`, etc.) are
+/// never forwarded upstream.
+const ATTESTATION_REQUEST_HEADERS: [&str; 3] = [
 	"accept",
-	"ehbp-encapsulated-key",
-	"x-tinfoil-enclave-url",
-	"x-tinfoil-model",
-	"x-tinfoil-max-output-tokens",
-	"x-tinfoil-completion-count",
 	"tinfoil-sdk",
 	"tinfoil-sdk-version",
 ];
 
-/// Reply headers the browser needs to open and cache the reply.
-const REPLY_HEADERS: [&str; 3] = ["content-type", "ehbp-response-nonce", "cache-control"];
+/// Reply headers the browser needs to read and cache the attestation bundle.
+const REPLY_HEADERS: [&str; 2] = ["content-type", "cache-control"];
 
 /// The relay could not be set up. Never repeats a URL.
 #[derive(Debug, thiserror::Error)]
@@ -78,7 +73,8 @@ pub enum PrivateAiStartupError {
 	InvalidConfiguration(&'static str),
 }
 
-/// Forwards privacy mode's sealed requests to the configured enclave upstream.
+/// Serves `/private-ai/*`: fails closed on chat and transcription, and
+/// forwards unauthenticated public enclave attestation reads.
 #[derive(Clone)]
 pub struct PrivateAiRelay(Arc<Relay>);
 
@@ -137,16 +133,13 @@ impl PrivateAiRelay {
 	}
 
 	/// The routes under `/private-ai`.
+	///
+	/// Chat completions and audio transcriptions fail closed until local
+	/// authorization and separate server-held provider credentials are in place.
 	pub fn router<S: Clone + Send + Sync + 'static>(self) -> Router<S> {
 		Router::new()
-			.route(
-				CHAT_PATH,
-				post(forward).layer(DefaultBodyLimit::max(MAX_CHAT_BYTES)),
-			)
-			.route(
-				TRANSCRIPTION_PATH,
-				post(forward).layer(DefaultBodyLimit::max(MAX_AUDIO_BYTES)),
-			)
+			.route(CHAT_PATH, post(disabled))
+			.route(TRANSCRIPTION_PATH, post(disabled))
 			.route(
 				ATTESTATION_PATH,
 				get(forward).layer(DefaultBodyLimit::max(0)),
@@ -155,30 +148,34 @@ impl PrivateAiRelay {
 	}
 }
 
+async fn disabled() -> Response {
+	unavailable()
+}
+
 async fn forward(
 	State(relay): State<PrivateAiRelay>,
 	method: Method,
 	uri: axum::http::Uri,
 	headers: HeaderMap,
-	body: Bytes,
+	_body: Bytes,
 ) -> Response {
+	if method != Method::GET || uri.path() != ATTESTATION_PATH {
+		return unavailable();
+	}
 	if headers.contains_key(RELAYED) {
 		return status(StatusCode::LOOP_DETECTED);
 	}
 	let mut target = relay.0.origin.clone();
-	target.set_path(uri.path());
+	target.set_path(ATTESTATION_PATH);
 	let mut request = relay
 		.0
 		.http
-		.request(method.clone(), target)
+		.request(Method::GET, target)
 		.header(RELAYED, "1");
-	for name in REQUEST_HEADERS {
+	for name in ATTESTATION_REQUEST_HEADERS {
 		for value in headers.get_all(name) {
 			request = request.header(name, value);
 		}
-	}
-	if method == Method::POST {
-		request = request.body(body);
 	}
 	let Ok(mut reply) = request.send().await else {
 		return status(StatusCode::BAD_GATEWAY);
@@ -212,13 +209,22 @@ async fn forward(
 	let mut response = Response::new(Body::from(bytes));
 	*response.status_mut() = code;
 	*response.headers_mut() = kept;
-	// The reply is sealed or describes the enclave; neither is for a shared
-	// cache to keep under another person's request.
+	// The reply describes the enclave; do not let a shared cache retain it
+	// without an explicit upstream cache-control directive.
 	if !response.headers().contains_key("cache-control") {
 		response
 			.headers_mut()
 			.insert("cache-control", HeaderValue::from_static("no-store"));
 	}
+	response
+}
+
+fn unavailable() -> Response {
+	let mut response = Response::new(Body::from(UNAVAILABLE_BODY));
+	*response.status_mut() = StatusCode::SERVICE_UNAVAILABLE;
+	let headers = response.headers_mut();
+	headers.insert("content-type", HeaderValue::from_static("application/json"));
+	headers.insert("cache-control", HeaderValue::from_static("no-store"));
 	response
 }
 

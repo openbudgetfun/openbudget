@@ -749,24 +749,7 @@ pub async fn handle_agent_domain(
 			Ok(encode_response(fmt, &json!({"ok": true})))
 		}
 		("privateAi", "status" | "setEnabled") => {
-			let enabled = args.get("enabled").and_then(Value::as_bool).unwrap_or(false);
-			let available = std::env::var("OPENBUDGET_TINFOIL_API_KEY")
-				.ok()
-				.is_some_and(|k| !k.trim().is_empty());
-			Ok(encode_response(
-				fmt,
-				&json!({
-					"available": available,
-					"entitled": true,
-					"enabled": enabled && available,
-					"defaultModel": "deepseek-v4-1-flash",
-					"models": ["deepseek-v4-1-flash", "gpt-oss-120b"],
-					"transcriptionModel": "whisper-large-v3-turbo",
-					"maxOutputTokens": 8192,
-					"relayPath": "/private-ai",
-					"enclaveHost": "tinfoil.sh",
-				}),
-			))
+			Ok(encode_response(fmt, &private_ai_unavailable_status()))
 		}
 		("privateAi", "guide") => {
 			let eid = parse_id(s_opt(&args, "entityId").unwrap_or_default(), "entityId")?;
@@ -811,5 +794,114 @@ pub async fn handle_agent_domain(
 		_ => Err(ApiError::not_found(format!(
 			"Unknown {endpoint} method: {method}"
 		))),
+	}
+}
+
+/// Private AI fails closed as unavailable until the native relay verifies
+/// OpenBudget sessions locally, checks Private-plan entitlement and metering,
+/// and authenticates to the enclave provider with separate server-held
+/// credentials.
+fn private_ai_unavailable_status() -> Value {
+	json!({
+		"available": false,
+		"entitled": false,
+		"enabled": false,
+		"defaultModel": "deepseek-v4-1-flash",
+		"models": ["deepseek-v4-1-flash", "gpt-oss-120b"],
+		"transcriptionModel": "whisper-large-v3-turbo",
+		"maxOutputTokens": 8192,
+		"relayPath": "/private-ai",
+		"enclaveHost": "tinfoil.sh",
+	})
+}
+
+#[cfg(test)]
+mod tests {
+	use axum::body::Body;
+	use axum::body::to_bytes;
+	use axum::http::Request;
+	use axum::http::StatusCode;
+	use axum::http::header;
+	use serde_json::Value;
+	use serde_json::json;
+	use tower::ServiceExt;
+
+	use crate::api::state::BackendState;
+
+	async fn test_state() -> BackendState {
+		let db = openbudget_db::open_in_memory().await.unwrap();
+		BackendState::new(
+			db,
+			"https://app.openbudget.test",
+			b"synthetic-signing-key-for-private-ai-test",
+			None,
+		)
+		.unwrap()
+	}
+
+	#[tokio::test]
+	async fn private_ai_status_and_set_enabled_fail_closed_as_unavailable() {
+		let state = test_state().await;
+		let auth = crate::api::auth::register_email_password(
+			&state,
+			"private-ai@openbudget.test",
+			"SyntheticPassphrase1!",
+			&leptoskit_auth::RequestInfo::default(),
+		)
+		.await
+		.unwrap();
+		let app = crate::api::router::<()>(state);
+
+		for (path, payload) in [
+			("/privateAi/status", json!({})),
+			("/privateAi/setEnabled", json!({ "enabled": true })),
+		] {
+			let response = app
+				.clone()
+				.oneshot(
+					Request::post(path)
+						.header(header::AUTHORIZATION, format!("Bearer {}", auth.token))
+						.header(header::CONTENT_TYPE, "application/json")
+						.header(header::ACCEPT, "application/json")
+						.body(Body::from(payload.to_string()))
+						.unwrap(),
+				)
+				.await
+				.unwrap();
+			assert_eq!(response.status(), StatusCode::OK, "{path}");
+			let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+			let status: Value = serde_json::from_slice(&bytes).unwrap();
+			assert_eq!(status["available"], json!(false), "{path}");
+			assert_eq!(status["entitled"], json!(false), "{path}");
+			assert_eq!(status["enabled"], json!(false), "{path}");
+			let parsed: openbudget_api::PrivateAiStatus = serde_json::from_value(status).unwrap();
+			assert!(!parsed.available);
+			assert!(!parsed.entitled);
+			assert!(!parsed.enabled);
+		}
+	}
+
+	#[tokio::test]
+	async fn private_ai_status_and_set_enabled_require_authentication() {
+		let state = test_state().await;
+		let app = crate::api::router::<()>(state);
+
+		for (path, payload) in [
+			("/privateAi/status", json!({})),
+			("/privateAi/setEnabled", json!({ "enabled": true })),
+		] {
+			let response = app
+				.clone()
+				.oneshot(
+					Request::post(path)
+						.header(header::CONTENT_TYPE, "application/json")
+						.header(header::ACCEPT, "application/json")
+						.body(Body::from(payload.to_string()))
+						.unwrap(),
+				)
+				.await
+				.unwrap();
+			assert_eq!(response.status(), StatusCode::UNAUTHORIZED, "{path}");
+		}
 	}
 }
