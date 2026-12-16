@@ -1600,4 +1600,117 @@ mod tests {
 		assert_eq!(status, StatusCode::OK);
 		assert_eq!(pending_count(&state), 0);
 	}
+
+	#[tokio::test]
+	async fn disabled_account_deletion_refuses_authenticated_request_and_preserves_shared_budget() {
+		use leptoskit_auth::Account;
+		use openbudget_db::Entity;
+		use openbudget_db::EntityMember;
+		use openbudget_db::Id;
+		use openbudget_db::NewEntity;
+		use openbudget_db::NewEntityMember;
+
+		let state = state_without_mail().await;
+		let info = request_info_from_headers(&HeaderMap::new());
+		let owner = register_email_password(
+			&state,
+			"deletion.owner@example.com",
+			"CorrectHorseBatteryStaple1!",
+			&info,
+		)
+		.await
+		.unwrap();
+		let member = register_email_password(
+			&state,
+			"deletion.member@example.com",
+			"CorrectHorseBatteryStaple2!",
+			&info,
+		)
+		.await
+		.unwrap();
+		let owner_id = Id::from_uuid(Uuid::parse_str(&owner.auth_user_id).unwrap());
+		let member_id = Id::from_uuid(Uuid::parse_str(&member.auth_user_id).unwrap());
+
+		let entity = NewEntity {
+			owner_id,
+			name: "Shared Household".into(),
+			kind: "individual".into(),
+			country_code: "GB".into(),
+			base_currency_code: "GBP".into(),
+			time_zone: "Europe/London".into(),
+			accounting_mode: "envelope".into(),
+			fiscal_year_end_month: 4,
+			fiscal_year_end_day: 5,
+			include_in_net_worth: true,
+			linked_personal_entity_id: None,
+			sort_order: 0,
+			archived_at: None,
+		}
+		.insert(&state.db)
+		.await
+		.unwrap();
+		let membership = NewEntityMember {
+			entity_id: entity.id,
+			user_id: member_id,
+			role: "editor".into(),
+			invited_by_id: Some(owner_id),
+		}
+		.insert(&state.db)
+		.await
+		.unwrap();
+
+		let app = crate::api::router::<()>(state.clone()).layer(state.auth.layer());
+		let response = app
+			.oneshot(
+				Request::post("/auth/account/delete")
+					.header(header::AUTHORIZATION, format!("Bearer {}", owner.token))
+					.header(header::ACCEPT, "application/json")
+					.body(Body::empty())
+					.unwrap(),
+			)
+			.await
+			.unwrap();
+		assert_eq!(response.status(), StatusCode::NOT_IMPLEMENTED);
+		let refused: leptoskit_auth::ErrorResponse = serde_json::from_slice(
+			&to_bytes(response.into_body(), usize::MAX).await.unwrap(),
+		)
+		.expect("unsupported refusal JSON");
+		assert_eq!(refused.error, "unsupported");
+		assert_eq!(
+			refused.message,
+			"this app doesn't let accounts be deleted here"
+		);
+		assert_eq!(refused.retry_after, None);
+
+		let system = state.db.system("openbudget-account-deletion-test");
+		assert_eq!(Account::query().count(&system).await.unwrap(), 2);
+		assert!(
+			Account::query()
+				.filter(|account| account.id.eq(owner_id))
+				.first(&system)
+				.await
+				.unwrap()
+				.is_some()
+		);
+		assert_eq!(
+			state.resolve_user_token(&owner.token).await.unwrap(),
+			owner_id
+		);
+		let kept_entity = Entity::query()
+			.filter(|row| row.id.eq(entity.id))
+			.first(&system)
+			.await
+			.unwrap()
+			.expect("shared budget must survive");
+		assert_eq!(kept_entity.owner_id, owner_id);
+		let kept_member = EntityMember::query()
+			.filter(|row| row.id.eq(membership.id))
+			.first(&system)
+			.await
+			.unwrap()
+			.expect("shared membership must survive");
+		assert_eq!(kept_member.entity_id, entity.id);
+		assert_eq!(kept_member.user_id, member_id);
+		assert_eq!(kept_member.role, "editor");
+	}
 }
