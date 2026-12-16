@@ -176,6 +176,8 @@ impl BackendState {
 			.origin(&origin)
 			.app_name("OpenBudget")
 			.mailer(mailbox.clone())
+			// Keep self-service deletion off until app cleanup and shared-data guards are installed.
+			.account_deletion(false)
 			.passwords(PasswordOptions {
 				min_length: 8,
 				breach_check: false,
