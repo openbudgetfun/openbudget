@@ -128,6 +128,21 @@ pub struct BackendState {
 	pat_cache: Arc<RwLock<HashMap<[u8; 32], (CachedPat, Instant)>>>,
 }
 
+/// Refuses every account deletion, including direct `Auth::delete_account`
+/// calls, until OpenBudget can safely erase account-owned rows and shared data.
+struct RefuseAccountDeletion;
+
+impl leptoskit_auth::OnDeleteAccount for RefuseAccountDeletion {
+	async fn on_delete_account(
+		_tx: &openbudget_db::Tx,
+		_account: Id<AuthAccount>,
+	) -> leptoskit_auth::Result<()> {
+		Err(leptoskit_auth::AuthError::delete_refused(
+			"account deletion is disabled until data erasure is safe",
+		))
+	}
+}
+
 #[derive(Clone)]
 pub struct PendingCode {
 	pub kind: &'static str,
@@ -176,8 +191,10 @@ impl BackendState {
 			.origin(&origin)
 			.app_name("OpenBudget")
 			.mailer(mailbox.clone())
-			// Keep self-service deletion off until app cleanup and shared-data guards are installed.
+			// Keep self-service deletion off and refuse direct deletion until app cleanup
+			// and shared-data guards are installed.
 			.account_deletion(false)
+			.on_delete_account::<RefuseAccountDeletion>()
 			.passwords(PasswordOptions {
 				min_length: 8,
 				breach_check: false,
