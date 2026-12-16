@@ -1682,6 +1682,9 @@ mod tests {
 		);
 		assert_eq!(refused.retry_after, None);
 
+		let direct_refusal = state.auth.delete_account(owner_id, &info).await;
+		assert!(matches!(direct_refusal, Err(AuthError::DeleteRefused(_))));
+
 		let system = state.db.system("openbudget-account-deletion-test");
 		assert_eq!(Account::query().count(&system).await.unwrap(), 2);
 		assert!(
