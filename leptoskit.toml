@@ -94,7 +94,7 @@ plugins = [
 optional-plugins = ["gemma"]
 
 [native.plugin-options.http]
-origins = ["https://api.openbudget.app", "https://api-staging.openbudget.app"]
+origins = ["https://openbudget-ifiok.leptoskit.dev", "https://api-staging.openbudget.app"]
 timeout_ms = 180000
 # The bridge caps one encoded reply at 8 MiB. Keep the body under that with
 # room for response headers, so a compact kept scan can be read back after a
@@ -187,7 +187,7 @@ platform = "linux"
 name = "OpenBudget"
 description = "Check your OpenBudget envelope balances."
 browsers = ["chromium"]
-host_permissions = ["https://api.openbudget.app/*", "https://api-staging.openbudget.app/*"]
+host_permissions = ["https://openbudget-ifiok.leptoskit.dev/*", "https://api-staging.openbudget.app/*"]
 
 [extension.popup]
 route = "/"

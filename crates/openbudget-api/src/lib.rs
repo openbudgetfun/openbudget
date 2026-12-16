@@ -56,6 +56,13 @@ pub enum Environment {
 	Prod,
 }
 
+/// The production API origin.
+pub const PRODUCTION_API_ORIGIN: &str = "https://openbudget-ifiok.leptoskit.dev";
+/// The production API base URL.
+pub const PRODUCTION_API_URL: &str = "https://openbudget-ifiok.leptoskit.dev/";
+/// The staging API base URL.
+pub const STAGING_API_URL: &str = "https://api-staging.openbudget.app/";
+
 /// Wire format used by [`Client`] when encoding request payloads.
 ///
 /// Responses are always decoded according to their `Content-Type` header
@@ -964,8 +971,8 @@ fn parse_base_url(
 	override_url: Option<&str>,
 ) -> Result<url_parse::BaseUrl, Error> {
 	let fallback = match environment {
-		Environment::Dev => "https://api-staging.openbudget.app/",
-		Environment::Prod => "https://api.openbudget.app/",
+		Environment::Dev => STAGING_API_URL,
+		Environment::Prod => PRODUCTION_API_URL,
 	};
 	let value = override_url
 		.filter(|v| !v.is_empty())
@@ -1018,16 +1025,48 @@ fn parse_server_exception(content_type: Option<&str>, body: &[u8]) -> Option<Ser
 mod tests {
 	use super::Client;
 	use super::Environment;
+	use super::PRODUCTION_API_ORIGIN;
+	use super::PRODUCTION_API_URL;
+	use super::STAGING_API_URL;
 	use super::WireFormat;
+
+	fn manifest_array(manifest: &str, section_header: &str, key: &str) -> Vec<String> {
+		let mut section = "";
+		for line in manifest.lines() {
+			let line = line.trim();
+			if line.starts_with('[') && line.ends_with(']') {
+				section = line;
+				continue;
+			}
+			if section == section_header {
+				if let Some(value) = line
+					.strip_prefix(key)
+					.and_then(|rest| rest.trim_start().strip_prefix('='))
+				{
+					let entries = value
+						.trim()
+						.strip_prefix('[')
+						.and_then(|rest| rest.strip_suffix(']'))
+						.expect("manifest array");
+					return entries
+						.split(',')
+						.map(|entry| entry.trim().trim_matches('"').to_owned())
+						.collect();
+				}
+			}
+		}
+		panic!("missing {key} in {section_header}");
+	}
 
 	#[test]
 	fn deployment_urls_match_app_defaults_and_normalize_overrides() {
 		let dev = Client::new(Environment::Dev, None).unwrap();
-		assert_eq!(dev.base_url.as_str(), "https://api-staging.openbudget.app/");
+		assert_eq!(dev.base_url.as_str(), STAGING_API_URL);
 		assert_eq!(dev.wire_format(), WireFormat::Lkw);
 
 		let prod = Client::new_json(Environment::Prod, Some("")).unwrap();
-		assert_eq!(prod.base_url.as_str(), "https://api.openbudget.app/");
+		assert_eq!(prod.base_url.as_str(), PRODUCTION_API_URL);
+		assert_eq!(prod.base_url.origin(), PRODUCTION_API_ORIGIN);
 		assert_eq!(prod.wire_format(), WireFormat::Json);
 
 		assert_eq!(
@@ -1038,6 +1077,26 @@ mod tests {
 			"https://example.test/api/"
 		);
 		assert!(Client::new(Environment::Prod, Some("https://user:secret@example.test")).is_err());
+	}
+
+	#[test]
+	fn manifest_http_origins_track_the_client_deployment_defaults() {
+		let manifest = include_str!("../../../leptoskit.toml");
+		let dev = Client::new(Environment::Dev, None).unwrap();
+		let prod = Client::new(Environment::Prod, None).unwrap();
+		let staging = dev.base_url.origin();
+		let production = prod.base_url.origin();
+
+		assert_eq!(production, PRODUCTION_API_ORIGIN);
+		assert_eq!(staging, STAGING_API_URL.trim_end_matches('/'));
+		assert_eq!(
+			manifest_array(manifest, "[native.plugin-options.http]", "origins"),
+			vec![production.to_owned(), staging.to_owned()]
+		);
+		assert_eq!(
+			manifest_array(manifest, "[extension]", "host_permissions"),
+			vec![format!("{production}/*"), format!("{staging}/*")]
+		);
 	}
 }
 
