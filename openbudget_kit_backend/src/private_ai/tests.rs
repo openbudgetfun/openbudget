@@ -97,81 +97,119 @@ fn only_https_or_loopback_origins_are_accepted() {
 }
 
 #[tokio::test]
-async fn sealed_chats_pass_through_with_only_the_headers_the_relay_needs() {
+async fn chat_and_transcription_fail_closed_without_forwarding_credentials_or_reaching_upstream() {
 	let (relay, seen, server) = serve().await;
-	let response = app(relay)
+	let router = app(relay);
+
+	let sealed_chat = router
+		.clone()
 		.oneshot(
 			Request::post("/private-ai/v1/chat/completions")
-				.header("authorization", "Bearer session-token")
+				.header("authorization", "Bearer synthetic-session-token")
 				.header("content-type", "application/json")
 				.header("ehbp-encapsulated-key", "aa".repeat(32))
 				.header("x-tinfoil-enclave-url", "https://router.inf6.tinfoil.sh")
 				.header("x-tinfoil-model", "deepseek-v4-1-flash")
 				.header("x-tinfoil-max-output-tokens", "8192")
-				.header("cookie", "session=secret")
+				.header("cookie", "session=synthetic")
 				.header("x-forwarded-for", "203.0.113.9")
-				.body(Body::from("sealed bytes"))
+				.body(Body::from("synthetic sealed bytes"))
+				.unwrap(),
+		)
+		.await
+		.unwrap();
+	assert_eq!(sealed_chat.status(), StatusCode::SERVICE_UNAVAILABLE);
+	assert_eq!(sealed_chat.headers()["content-type"], "application/json");
+	assert_eq!(sealed_chat.headers()["cache-control"], "no-store");
+	let body = to_bytes(sealed_chat.into_body(), usize::MAX).await.unwrap();
+	assert_eq!(&body[..], br#"{"error":"private_ai_unavailable"}"#);
+
+	let unauthenticated_chat = router
+		.clone()
+		.oneshot(
+			Request::post("/private-ai/v1/chat/completions")
+				.header("ehbp-encapsulated-key", "bb".repeat(32))
+				.body(Body::from("synthetic sealed bytes"))
+				.unwrap(),
+		)
+		.await
+		.unwrap();
+	assert_eq!(
+		unauthenticated_chat.status(),
+		StatusCode::SERVICE_UNAVAILABLE
+	);
+	let body = to_bytes(unauthenticated_chat.into_body(), usize::MAX)
+		.await
+		.unwrap();
+	assert_eq!(&body[..], br#"{"error":"private_ai_unavailable"}"#);
+
+	let authenticated_transcription = router
+		.clone()
+		.oneshot(
+			Request::post("/private-ai/v1/audio/transcriptions")
+				.header("authorization", "Bearer synthetic-session-token")
+				.body(Body::from(vec![0_u8; 64]))
+				.unwrap(),
+		)
+		.await
+		.unwrap();
+	assert_eq!(
+		authenticated_transcription.status(),
+		StatusCode::SERVICE_UNAVAILABLE
+	);
+	assert_eq!(
+		authenticated_transcription.headers()["content-type"],
+		"application/json"
+	);
+	assert_eq!(
+		authenticated_transcription.headers()["cache-control"],
+		"no-store"
+	);
+	let body = to_bytes(authenticated_transcription.into_body(), usize::MAX)
+		.await
+		.unwrap();
+	assert_eq!(&body[..], br#"{"error":"private_ai_unavailable"}"#);
+
+	let unauthenticated_transcription = router
+		.oneshot(
+			Request::post("/private-ai/v1/audio/transcriptions")
+				.body(Body::from(vec![0_u8; 64]))
 				.unwrap(),
 		)
 		.await
 		.unwrap();
 	server.abort();
-
-	assert_eq!(response.status(), StatusCode::OK);
-	assert_eq!(response.headers()["ehbp-response-nonce"], "ab");
-	assert_eq!(response.headers()["cache-control"], "no-store");
-	assert!(!response.headers().contains_key("x-tinfoil-usage-metrics"));
-	let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
-	assert_eq!(&body[..], b"\x00sealed reply");
-
-	let seen = seen.0.lock().unwrap();
-	let (method, path, headers, body) = &seen[0];
-	assert_eq!(method, "POST");
-	assert_eq!(path, "/private-ai/v1/chat/completions");
-	assert_eq!(&body[..], b"sealed bytes");
-	assert_eq!(headers["authorization"], "Bearer session-token");
-	assert_eq!(headers["x-tinfoil-model"], "deepseek-v4-1-flash");
-	assert_eq!(headers["x-openbudget-relayed"], "1");
-	assert!(!headers.contains_key("cookie"));
-	assert!(!headers.contains_key("x-forwarded-for"));
+	assert_eq!(
+		unauthenticated_transcription.status(),
+		StatusCode::SERVICE_UNAVAILABLE
+	);
+	let body = to_bytes(unauthenticated_transcription.into_body(), usize::MAX)
+		.await
+		.unwrap();
+	assert_eq!(&body[..], br#"{"error":"private_ai_unavailable"}"#);
+	assert!(seen.0.lock().unwrap().is_empty());
 }
 
 #[tokio::test]
-async fn refusals_and_attestation_come_back_as_upstream_sent_them() {
+async fn attestation_strips_credentials_and_preserves_cache_headers() {
 	let (relay, seen, server) = serve().await;
-	let router = app(relay);
-	let refused = router
-		.clone()
-		.oneshot(
-			Request::post("/private-ai/v1/chat/completions")
-				.body(Body::from("plain text"))
-				.unwrap(),
-		)
-		.await
-		.unwrap();
-	assert_eq!(refused.status(), StatusCode::BAD_REQUEST);
-
-	let unpaid = router
-		.clone()
-		.oneshot(
-			Request::post("/private-ai/v1/audio/transcriptions")
-				.body(Body::from(vec![0_u8; 1024 * 1024]))
-				.unwrap(),
-		)
-		.await
-		.unwrap();
-	assert_eq!(unpaid.status(), StatusCode::PAYMENT_REQUIRED);
-
-	let attestation = router
+	let attestation = app(relay)
 		.oneshot(
 			Request::get("/private-ai/attestation")
+				.header("authorization", "Bearer synthetic-session-token")
+				.header("proxy-authorization", "Bearer synthetic-proxy-token")
+				.header("cookie", "session=synthetic")
+				.header("x-forwarded-for", "203.0.113.9")
+				.header("accept", "application/json")
 				.header("tinfoil-sdk", "tinfoil-js")
+				.header("tinfoil-sdk-version", "1.4.0")
 				.body(Body::empty())
 				.unwrap(),
 		)
 		.await
 		.unwrap();
 	server.abort();
+
 	assert_eq!(attestation.status(), StatusCode::OK);
 	assert_eq!(
 		attestation.headers()["cache-control"],
@@ -180,20 +218,32 @@ async fn refusals_and_attestation_come_back_as_upstream_sent_them() {
 	assert!(!attestation.headers().contains_key("set-cookie"));
 	let body = to_bytes(attestation.into_body(), usize::MAX).await.unwrap();
 	assert_eq!(&body[..], br#"{"domain":"router.inf6.tinfoil.sh"}"#);
+
 	let seen = seen.0.lock().unwrap();
-	assert_eq!(seen[2].0, "GET");
-	assert_eq!(seen[2].2["tinfoil-sdk"], "tinfoil-js");
+	assert_eq!(seen.len(), 1);
+	let (method, path, headers, body) = &seen[0];
+	assert_eq!(method, "GET");
+	assert_eq!(path, "/private-ai/attestation");
+	assert!(body.is_empty());
+	assert_eq!(headers["accept"], "application/json");
+	assert_eq!(headers["tinfoil-sdk"], "tinfoil-js");
+	assert_eq!(headers["tinfoil-sdk-version"], "1.4.0");
+	assert_eq!(headers["x-openbudget-relayed"], "1");
+	assert!(!headers.contains_key("authorization"));
+	assert!(!headers.contains_key("proxy-authorization"));
+	assert!(!headers.contains_key("cookie"));
+	assert!(!headers.contains_key("x-forwarded-for"));
 }
 
 #[tokio::test]
-async fn oversized_bodies_and_loops_never_reach_upstream() {
+async fn oversized_attestation_bodies_and_loops_never_reach_upstream() {
 	let (relay, seen, server) = serve().await;
 	let router = app(relay);
 	let large = router
 		.clone()
 		.oneshot(
-			Request::post("/private-ai/v1/chat/completions")
-				.body(Body::from(vec![0_u8; 512 * 1024 + 1]))
+			Request::get("/private-ai/attestation")
+				.body(Body::from("unexpected body"))
 				.unwrap(),
 		)
 		.await
@@ -202,9 +252,9 @@ async fn oversized_bodies_and_loops_never_reach_upstream() {
 
 	let looped = router
 		.oneshot(
-			Request::post("/private-ai/v1/chat/completions")
+			Request::get("/private-ai/attestation")
 				.header("x-openbudget-relayed", "1")
-				.body(Body::from("sealed"))
+				.body(Body::empty())
 				.unwrap(),
 		)
 		.await
