@@ -1,0 +1,309 @@
+name: ios-store
+
+# Builds and validates the exact OpenBudget iOS source after the existing
+# `release` workflow publishes a stable main release.
+#
+# This workflow stops at a signed, verified IPA. App Store Connect upload and
+# App Store submission live in a separate layer and are intentionally absent.
+#
+# The existing release workflow tags and publishes with GITHUB_TOKEN, and
+# GitHub does not start new workflows from those token-made events. This
+# workflow therefore uses `workflow_run` on `release` and pins the checkout to
+# the triggering run's immutable main commit `head_sha`. Manual dispatch never
+# takes a commit input: it builds the credential-free unsigned dry run by
+# default and may only build signed when main HEAD is the exact published
+# stable release.
+on:
+  workflow_run:
+    workflows: [release]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Build and verify unsigned on macOS without credentials
+        required: true
+        type: boolean
+        default: true
+
+permissions: {}
+
+# Serialize automatic and manual runs so duplicate builds cannot overlap.
+concurrency:
+  group: ios-store-release
+  cancel-in-progress: false
+
+jobs:
+  preflight:
+    name: Verify immutable stable main release source
+    if: >-
+      github.repository == 'openbudgetfun/openbudget' &&
+      github.ref == 'refs/heads/main' &&
+      ((github.event_name == 'workflow_run' &&
+        github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.event == 'push' &&
+        github.event.workflow_run.head_branch == 'main' &&
+        github.event.workflow_run.head_repository.full_name == 'openbudgetfun/openbudget') ||
+       github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      sha: ${{ steps.source.outputs.sha }}
+      version: ${{ steps.source.outputs.version }}
+      app_name: ${{ steps.source.outputs.app_name }}
+      bundle_id: ${{ steps.source.outputs.bundle_id }}
+      is_release: ${{ steps.source.outputs.is_release }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          # Automatic runs use the triggering release run's immutable head_sha.
+          # Manual runs use github.sha (main HEAD at dispatch); there is no
+          # arbitrary commit input.
+          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: verify immutable stable main release source inline
+        id: source
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          EXPECTED_SHA: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run == true }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          die() { printf '::error::%s\n' "$*" >&2; exit 1; }
+          note() { printf '::notice::%s\n' "$*"; }
+          toml_value() {
+            awk -v section="$2" -v key="$3" '
+              {
+                line = $0
+                sub(/[[:space:]]*#.*/, "", line)
+                gsub(/^[[:space:]]+|[[:space:]]+$/, "", line)
+                if (line ~ /^\[/) {
+                  in_section = (line == section)
+                  next
+                }
+                if (!in_section) next
+                eq = index(line, "=")
+                if (eq == 0) next
+                name = substr(line, 1, eq - 1)
+                gsub(/[[:space:]]+$/, "", name)
+                if (name != key) next
+                value = substr(line, eq + 1)
+                gsub(/^[[:space:]]+|[[:space:]]+$/, "", value)
+                if (substr(value, 1, 1) == "\"") {
+                  value = substr(value, 2)
+                  sub(/".*/, "", value)
+                } else if (substr(value, 1, 1) == "\047") {
+                  value = substr(value, 2)
+                  sub(/\047.*/, "", value)
+                }
+                print value
+                found = 1
+                exit
+              }
+              END { if (!found) exit 1 }
+            ' "$1"
+          }
+
+          sha="$EXPECTED_SHA"
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]] ||
+            die "expected commit must be a lowercase 40-character SHA"
+          [ -f Cargo.toml ] || die "root Cargo.toml is missing"
+          [ -f leptoskit.toml ] || die "root leptoskit.toml is missing"
+          head_sha="$(git rev-parse HEAD)"
+          [ "$head_sha" = "$sha" ] ||
+            die "checked out commit $head_sha does not match expected $sha"
+          [ -z "$(git status --porcelain --untracked-files=no)" ] ||
+            die "working tree has tracked modifications; refusing non-immutable source"
+          git show-ref --verify --quiet refs/remotes/origin/main ||
+            die "origin/main is missing; fetch full history before building or releasing"
+          git merge-base --is-ancestor "$sha" refs/remotes/origin/main ||
+            die "commit $sha is not on origin/main; refusing an unmerged commit"
+
+          cargo_version="$(toml_value Cargo.toml '[package]' version)" ||
+            die "Cargo.toml is missing [package].version"
+          if ! [[ "$cargo_version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            die "Cargo.toml [package].version must be a stable X.Y.Z version (got '$cargo_version')"
+          fi
+
+          tag_name="v$cargo_version"
+          tag_commit="$(git rev-parse -q --verify "refs/tags/${tag_name}^{commit}" 2>/dev/null || true)"
+          tag_matches=false
+          if [ -n "$tag_commit" ] && [ "$tag_commit" = "$sha" ]; then
+            tag_matches=true
+          fi
+          if [ "$tag_matches" != true ]; then
+            if [ "$EVENT_NAME" = workflow_run ]; then
+              note "No stable release tag $tag_name points at $sha; skipping automatic iOS build."
+              {
+                printf 'sha=%s\n' "$sha"
+                printf 'version=%s\n' ""
+                printf 'app_name=%s\n' ""
+                printf 'bundle_id=%s\n' ""
+                printf 'is_release=false\n'
+              } >> "${GITHUB_OUTPUT:?GITHUB_OUTPUT is required}"
+              exit 0
+            fi
+            if [ "$DRY_RUN" != true ]; then
+              die "manual signed build requires main HEAD to be the published stable release tag $tag_name"
+            fi
+          fi
+
+          app_version="$(toml_value leptoskit.toml '[app]' version)" ||
+            die "leptoskit.toml is missing [app].version"
+          app_name="$(toml_value leptoskit.toml '[app]' name)" ||
+            die "leptoskit.toml is missing [app].name"
+          bundle_id="$(toml_value leptoskit.toml '[native]' package_id)" ||
+            die "leptoskit.toml is missing [native].package_id"
+          if ! [[ "$app_version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            die "leptoskit.toml [app].version must be a stable X.Y.Z version (got '$app_version')"
+          fi
+          [ "$app_version" = "$cargo_version" ] ||
+            die "leptoskit.toml [app].version $app_version must match root Cargo.toml [package].version $cargo_version (Monochange versions the root package)"
+          [[ "$app_name" =~ ^[A-Za-z0-9._-]+$ ]] ||
+            die "leptoskit.toml [app].name must be a simple non-empty name"
+          [ "$bundle_id" = "com.openbudget.app" ] ||
+            die "leptoskit.toml [native].package_id must be com.openbudget.app"
+
+          needs_release=false
+          if [ "$EVENT_NAME" = workflow_run ] || [ "$DRY_RUN" != true ]; then
+            needs_release=true
+          fi
+          is_release=false
+          if [ "$tag_matches" = true ] && [ "$needs_release" = true ]; then
+            release_json="$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${tag_name}")" ||
+              die "published GitHub release for $tag_name was not found"
+            if ! printf '%s' "$release_json" | jq -e --arg tag "$tag_name" '
+              .tag_name == $tag and .draft == false and .prerelease == false and (.published_at != null)
+            ' >/dev/null; then
+              die "GitHub release $tag_name must be published, stable and match the release tag"
+            fi
+            is_release=true
+          fi
+
+          {
+            printf 'sha=%s\n' "$sha"
+            printf 'version=%s\n' "$app_version"
+            printf 'app_name=%s\n' "$app_name"
+            printf 'bundle_id=%s\n' "$bundle_id"
+            printf 'is_release=%s\n' "$is_release"
+          } >> "${GITHUB_OUTPUT:?GITHUB_OUTPUT is required}"
+          printf 'Verified immutable main commit %s (stable version %s, release tag: %s).\n' \
+            "$sha" "$app_version" "$is_release"
+
+  dry-run:
+    name: Manual credential-free iOS dry run
+    needs: preflight
+    if: >-
+      github.repository == 'openbudgetfun/openbudget' &&
+      github.ref == 'refs/heads/main' &&
+      github.event_name == 'workflow_dispatch' &&
+      inputs.dry_run == true
+    runs-on: macos-15
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ needs.preflight.outputs.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: validate Xcode 26 and iPhoneOS SDK 26
+        shell: bash
+        run: bash tools/store/ios/validate-xcode.sh
+
+      - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # pinned action
+        with:
+          toolchain: 1.98.0
+          targets: wasm32-unknown-unknown,aarch64-apple-ios
+
+      - name: install pinned iOS build tools
+        shell: bash
+        run: bash tools/store/ios/install-tools.sh
+
+      - name: build unsigned iOS app and verify bundle
+        shell: bash
+        env:
+          EXPECTED_SHA: ${{ needs.preflight.outputs.sha }}
+          EXPECTED_VERSION: ${{ needs.preflight.outputs.version }}
+          EXPECTED_APP_NAME: ${{ needs.preflight.outputs.app_name }}
+          EXPECTED_BUNDLE_ID: ${{ needs.preflight.outputs.bundle_id }}
+        run: |
+          set -euo pipefail
+          bash tools/store/ios/release.sh dry-run \
+            --sha "$EXPECTED_SHA" \
+            --version "$EXPECTED_VERSION" \
+            --app-name "$EXPECTED_APP_NAME" \
+            --bundle-id "$EXPECTED_BUNDLE_ID" \
+            --build-number 1
+
+  signed-build:
+    name: Build and validate signed iOS IPA
+    needs: preflight
+    if: >-
+      github.repository == 'openbudgetfun/openbudget' &&
+      github.ref == 'refs/heads/main' &&
+      needs.preflight.outputs.is_release == 'true' &&
+      (github.event_name == 'workflow_run' ||
+       (github.event_name == 'workflow_dispatch' && inputs.dry_run == false))
+    runs-on: macos-15
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    environment:
+      name: ios-store
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ needs.preflight.outputs.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: validate Xcode 26 and iPhoneOS SDK 26
+        shell: bash
+        run: bash tools/store/ios/validate-xcode.sh
+
+      - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # pinned action
+        with:
+          toolchain: 1.98.0
+          targets: wasm32-unknown-unknown,aarch64-apple-ios
+
+      - name: install pinned iOS build tools
+        shell: bash
+        run: bash tools/store/ios/install-tools.sh --with-monosecret
+
+      - name: build and validate signed IPA from isolated ios_store profile
+        shell: bash
+        env:
+          OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
+          EXPECTED_SHA: ${{ needs.preflight.outputs.sha }}
+          EXPECTED_VERSION: ${{ needs.preflight.outputs.version }}
+          EXPECTED_APP_NAME: ${{ needs.preflight.outputs.app_name }}
+          EXPECTED_BUNDLE_ID: ${{ needs.preflight.outputs.bundle_id }}
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: |
+          set -euo pipefail
+          if [ -z "${OP_SERVICE_ACCOUNT_TOKEN:-}" ]; then
+            printf '::error::ios-store environment must provide OP_SERVICE_ACCOUNT_TOKEN\n' >&2
+            exit 1
+          fi
+          monosecret --file tools/store/ios/monosecret.toml \
+            --reason "OpenBudget signed iOS IPA build $EXPECTED_VERSION from immutable main commit $EXPECTED_SHA" \
+            run --profile ios_store \
+            --include IOS_TEAM_ID \
+            --include IOS_DISTRIBUTION_CERTIFICATE_P12 \
+            --include IOS_DISTRIBUTION_CERTIFICATE_PASSWORD \
+            --include IOS_PROVISIONING_PROFILE \
+            -- bash tools/store/ios/release.sh signed-build \
+              --sha "$EXPECTED_SHA" \
+              --version "$EXPECTED_VERSION" \
+              --app-name "$EXPECTED_APP_NAME" \
+              --bundle-id "$EXPECTED_BUNDLE_ID" \
+              --build-number "$BUILD_NUMBER"
