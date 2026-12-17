@@ -18,6 +18,15 @@ platforms = [
 ]
 render = "ssr"
 
+# Apple app icons: the official night mark on the opaque plum night tile
+# (#1A1530), with the mark spanning 64% of the tile. Other platforms keep
+# deriving their icons from brand/mark.svg.
+[app.icons.ios]
+image = "brand/app-icon-ios.svg"
+
+[app.icons.macos]
+image = "brand/app-icon-macos.svg"
+
 [serve]
 address = "127.0.0.1"
 port = 3000

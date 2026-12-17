@@ -69,7 +69,7 @@ Flourishes are decoration on a screen that is already complete at rest. Every on
 
 ## Platform Assets
 
-LeptosKit reads `brand/mark.svg` from the app configuration. The public website keeps its social preview and touch icon in `crates/site/public/`.
+LeptosKit reads `brand/mark.svg` from the app configuration for the non-Apple platforms. The iOS and macOS app icons use `[app.icons]` in `leptoskit.toml`: `brand/app-icon-ios.svg` is a full-bleed opaque plum night tile, and `brand/app-icon-macos.svg` is the 824pt macOS squircle with its shadow, both carrying the official `brand/mark-night.svg` at 64% of the tile. The public website keeps its social preview and touch icon in `crates/site/public/`.
 
 ## Voice
 
