@@ -109,7 +109,7 @@ opt-level = 3
 opt-level = 3
 
 [profile.release.package.openbudget_kit_backend]
-opt-level = 3
+opt-level = "s"
 
 [profile.release.package.openbudget-bench]
 opt-level = 3
