@@ -53,6 +53,7 @@ leptoskit_plugin_http = { version = "0.5.1", default-features = false }
 leptoskit_plugin_linking = { version = "0.5.1", default-features = false }
 leptoskit_plugin_secure_store = { version = "0.5.1", default-features = false }
 leptoskit_plugin_store = { version = "0.5.1", default-features = false }
+leptoskit_plugin_web_auth = { version = "0.5.1", default-features = false }
 leptoskit_plugin_web_browser = { version = "0.5.1", default-features = false }
 leptoskit_reactive = { version = "0.5.1", default-features = false }
 leptoskit_router = { version = "0.5.1", default-features = false }
@@ -108,7 +109,7 @@ opt-level = 3
 opt-level = 3
 
 [profile.release.package.openbudget_kit_backend]
-opt-level = 3
+opt-level = "s"
 
 [profile.release.package.openbudget-bench]
 opt-level = 3

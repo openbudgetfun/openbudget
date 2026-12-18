@@ -1,6 +1,11 @@
 {
   "@@locale": "en",
   "appTitle": "OpenBudget",
+  "authApple": "Continue with Apple",
+  "authGoogle": "Continue with Google",
+  "authProviderConflict": "This email already belongs to an account. Sign in the way you did before.",
+  "authProviderFailed": "Sign-in did not finish. Try again or use another sign-in method.",
+  "authProviderSaveFailed": "OpenBudget could not save your session. Try again.",
   "dataImportAccountsHeading": "Accounts",
   "dataImportAccountsMade": "Accounts made",
   "dataImportAddFile": "Add another file",

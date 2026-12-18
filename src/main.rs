@@ -203,11 +203,16 @@ fn non_empty(lookup: EnvLookup<'_>, name: &str) -> Option<String> {
 	lookup(name).filter(|value| !value.trim().is_empty())
 }
 
+fn valid_signing_key(key: &str) -> bool {
+	let key = key.trim();
+	key != DEV_SIGNING_KEY && key.len() >= MIN_CLOUD_SIGNING_KEY_BYTES
+}
+
 fn cloud_signing_key(lookup: EnvLookup<'_>) -> Result<String, StartupConfigError> {
 	let key = non_empty(lookup, "OPENBUDGET_SIGNING_KEY")
 		.ok_or(StartupConfigError::Missing("OPENBUDGET_SIGNING_KEY"))?;
 	let key = key.trim();
-	if key == DEV_SIGNING_KEY || key.len() < MIN_CLOUD_SIGNING_KEY_BYTES {
+	if !valid_signing_key(key) {
 		return Err(StartupConfigError::Invalid("OPENBUDGET_SIGNING_KEY"));
 	}
 	Ok(key.to_owned())
@@ -364,11 +369,13 @@ async fn serve() -> Result<(), Box<dyn std::error::Error>> {
 	let db = connect_database(&config).await?;
 
 	let direct_mail = InvoiceMail::from_env_direct().ok();
-	let state = match BackendState::new(
+	let allow_providers = valid_signing_key(&config.signing_key);
+	let state = match BackendState::new_with_providers(
 		db,
 		config.public_origin.clone(),
 		config.signing_key.as_bytes(),
 		direct_mail,
+		|name| allow_providers.then(|| std::env::var(name).ok()).flatten(),
 	) {
 		Ok(state) => state,
 		Err(_) if config.cloud => return Err(CloudStartupError::Backend.into()),

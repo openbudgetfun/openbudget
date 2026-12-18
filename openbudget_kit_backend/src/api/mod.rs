@@ -13,6 +13,7 @@ pub mod codec;
 mod history;
 pub mod planning;
 pub mod project;
+mod providers;
 pub mod spending_cuts;
 pub mod sql_agg;
 pub mod state;
@@ -75,7 +76,10 @@ const RPC_ENDPOINTS: &[&str] = &[
 /// Builds the complete native LeptosKit API router (RPCs + signed blob storage
 /// + `leptoskit_auth` + `leptoskit_idp` OAuth 2.1 endpoints).
 pub fn router<S: Clone + Send + Sync + 'static>(state: BackendState) -> Router<S> {
-	let auth_routes = state.auth.router();
+	let auth_routes = state
+		.auth
+		.router()
+		.route("/auth/native/return", get(providers::browser_return));
 	let idp_routes = state.idp.router();
 
 	let mut api_routes = Router::new().route(
@@ -137,6 +141,9 @@ async fn dispatch_rpc(
 		}
 		("jwtRefresh", "refreshAccessToken") => {
 			auth::handle_refresh(State(state), headers, body).await
+		}
+		("auth", "providerOptions" | "startProvider" | "finishProvider") => {
+			Box::pin(providers::dispatch(&state, &method, &headers, &body)).await
 		}
 		("auth", "signOut") => auth::handle_sign_out(State(state), headers).await,
 

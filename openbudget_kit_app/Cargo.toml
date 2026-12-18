@@ -26,6 +26,7 @@ native = [
   "openbudget-reader-client/leptoskit-guest",
   "dep:jiff",
   "dep:leptoskit_plugin_linking",
+  "dep:leptoskit_plugin_web_auth",
   "dep:leptoskit_plugin_web_browser",
   "leptoskit_plugin_document_picker/guest",
   "leptoskit_bridge/guest",
@@ -116,6 +117,11 @@ workspace = true
 optional = true
 features = ["guest"]
 
+[target.'cfg(target_arch = "wasm32")'.dependencies.leptoskit_plugin_web_auth]
+workspace = true
+optional = true
+features = ["guest"]
+
 [target.'cfg(target_arch = "wasm32")'.dependencies.leptoskit_plugin_web_browser]
 workspace = true
 optional = true
@@ -137,6 +143,7 @@ features = [
   "DragEvent",
   "Navigator",
   "PointerEvent",
+  "History",
   "HtmlCanvasElement",
   "HtmlIFrameElement",
   "HtmlInputElement",
