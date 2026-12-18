@@ -96,6 +96,7 @@ plugins = [
   "gemma",
   "document-picker",
   "linking",
+  "web-auth",
   "web-browser",
   "secure-store",
   "store",

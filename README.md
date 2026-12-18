@@ -52,7 +52,37 @@ The server defaults to a local SQLite database. Set `DATABASE_URL` for
 PostgreSQL and `OPENBUDGET_PUBLIC_ORIGIN` for the public origin. Supply the
 reader key through the environment for document processing. Set
 `OPENBUDGET_API_URL` at build time to override `API_URL` and the default
-`https://api.openbudget.app/`.
+`https://openbudget-ifiok.leptoskit.dev/`.
+
+### Google and Apple sign-in
+
+Use one canonical HTTPS origin for the server and web app. Set
+`LEPTOSKIT_PUBLIC_ORIGIN` in Cloud or `OPENBUDGET_PUBLIC_ORIGIN` elsewhere.
+Build the web client with the same `OPENBUDGET_API_URL` and supply a non-default
+`OPENBUDGET_SIGNING_KEY` of at least 32 bytes to the server. Native clients
+also require the API origin in the HTTP allowlist in `leptoskit.toml`.
+
+Configure each provider independently at server runtime. For the default origin,
+register these exact callbacks, with no trailing slash.
+
+- **Google** uses a Web application OAuth client. Set `GOOGLE_CLIENT_ID` and
+  `GOOGLE_CLIENT_SECRET`. Allow GET at
+  `https://openbudget-ifiok.leptoskit.dev/auth/callback/google`.
+- **Apple** uses a Services ID associated with a Sign in with Apple App ID.
+  Register the public domain and allow a form POST at
+  `https://openbudget-ifiok.leptoskit.dev/auth/callback/apple`. Set
+  `APPLE_SERVICES_ID`, `APPLE_TEAM_ID`, `APPLE_KEY_ID` and `APPLE_PRIVATE_KEY`
+  (the complete P-256 `.p8` PEM with real line breaks).
+
+For another origin, replace only the origin in both callbacks. Keep credentials
+out of client builds. The server relays the result to the initiating web tab
+at `/auth/native/return`, to the Apple system session or Android Auth Tab at
+`com.openbudget.app:/auth/native/return`, or to a desktop listener at
+`http://127.0.0.1:<port>/auth/native/return`. Android requires a default
+browser that supports Auth Tab. For Android debug builds, set
+`OPENBUDGET_AUTH_PACKAGE_ID=com.openbudget.app.kitdebug` on a separate backend
+to accept `com.openbudget.app.kitdebug:/auth/native/return` in place of the
+store app return. Matching emails never link accounts automatically.
 
 ## Repository layout
 

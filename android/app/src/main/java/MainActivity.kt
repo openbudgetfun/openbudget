@@ -9,13 +9,17 @@ import android.os.Bundle
 import android.view.ViewTreeObserver
 import android.view.WindowInsets
 import android.window.OnBackInvokedDispatcher
+import androidx.browser.customtabs.CustomTabsClient
 import dev.leptoskit.bridge.NativeActivityResult
 import dev.leptoskit.bridge.NativeActivityResultBroker
 import dev.leptoskit.bridge.NativeActivityResultHost
 import dev.leptoskit.bridge.NativePermissionBroker
 import dev.leptoskit.bridge.NativePermissionHost
+import dev.leptoskit.bridge.NativePlugin
+import dev.leptoskit.bridge.PluginException
 import dev.leptoskit.mobile.GeneratedPlugins
 import dev.leptoskit.mobile.LeptosKitApplicationView
+import java.nio.ByteBuffer
 
 class MainActivity :
     Activity(),
@@ -220,8 +224,28 @@ private fun applicationView(activity: MainActivity): LeptosKitApplicationView {
 
     return LeptosKitApplicationView(activity, embedded, configuration) { bridge, dispatcher ->
         GeneratedPlugins.register(activity, bridge, dispatcher)
+        dispatcher.register(bridge, AuthTabSupport(activity))
         dispatcher.register(bridge, ReceiptCameraPlugin(activity, activity, activity))
         dispatcher.register(bridge, ReceiptFilePlugin(activity, activity))
+    }
+}
+
+// The SDK checks Auth Tab support only on launch. Check the same browser
+// before offering provider sign-in, without opening an authorization page.
+private class AuthTabSupport(
+    private val activity: Activity,
+) : NativePlugin {
+    override val name = "auth-tab-support"
+    override val methods = intArrayOf(0)
+
+    override suspend fun invoke(
+        method: Int,
+        payload: ByteBuffer,
+    ): ByteArray {
+        if (method != 0 || payload.hasRemaining()) throw PluginException(PluginException.INVALID_ARGUMENT)
+        val browser = CustomTabsClient.getPackageName(activity, null)
+        val supported = browser != null && CustomTabsClient.isAuthTabSupported(activity, browser)
+        return if (supported) byteArrayOf(1) else byteArrayOf(0)
     }
 }
 

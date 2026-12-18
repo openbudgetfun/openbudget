@@ -2919,6 +2919,7 @@ dependencies = [
  "leptoskit_rpc",
  "qrcode",
  "reqwest",
+ "ring",
  "send_wrapper",
  "serde",
  "serde_json",
@@ -2929,6 +2930,7 @@ dependencies = [
  "tokio",
  "tower",
  "unicode-normalization",
+ "url",
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",
@@ -4684,6 +4686,7 @@ dependencies = [
  "leptoskit_plugin_linking",
  "leptoskit_plugin_secure_store",
  "leptoskit_plugin_store",
+ "leptoskit_plugin_web_auth",
  "leptoskit_plugin_web_browser",
 ]
 
@@ -4704,6 +4707,7 @@ dependencies = [
  "leptoskit_plugin_linking",
  "leptoskit_plugin_secure_store",
  "leptoskit_plugin_store",
+ "leptoskit_plugin_web_auth",
  "leptoskit_plugin_web_browser",
  "leptoskit_router",
  "leptoskit_skribble",
@@ -4759,9 +4763,11 @@ dependencies = [
  "openbudget-reader-types",
  "openbudget-scan",
  "reqwest",
+ "ring",
  "rlimit",
  "serde",
  "serde_json",
+ "serde_urlencoded",
  "sha2 0.10.9",
  "tempfile",
  "thiserror 2.0.21",
@@ -4784,6 +4790,7 @@ dependencies = [
  "leptoskit_plugin_linking",
  "leptoskit_plugin_secure_store",
  "leptoskit_plugin_store",
+ "leptoskit_plugin_web_auth",
  "leptoskit_plugin_web_browser",
 ]
 
@@ -4799,6 +4806,7 @@ dependencies = [
  "leptoskit_plugin_linking",
  "leptoskit_plugin_secure_store",
  "leptoskit_plugin_store",
+ "leptoskit_plugin_web_auth",
  "leptoskit_plugin_web_browser",
 ]
 
@@ -4813,6 +4821,7 @@ dependencies = [
  "leptoskit_plugin_linking",
  "leptoskit_plugin_secure_store",
  "leptoskit_plugin_store",
+ "leptoskit_plugin_web_auth",
  "leptoskit_plugin_web_browser",
 ]
 
@@ -4838,6 +4847,7 @@ dependencies = [
  "leptoskit_plugin_http",
  "leptoskit_plugin_secure_store",
  "leptoskit_plugin_store",
+ "leptoskit_plugin_web_auth",
  "serde_json",
  "windows 0.61.3",
 ]

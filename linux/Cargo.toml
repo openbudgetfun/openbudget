@@ -13,6 +13,7 @@ leptoskit_bridge_ffi = { workspace = true, features = ["app"] }
 leptoskit_plugin_http = { workspace = true }
 leptoskit_plugin_secure_store = { workspace = true }
 leptoskit_plugin_store = { workspace = true }
+leptoskit_plugin_web_auth = { workspace = true }
 leptoskit_plugin_gemma = { path = "../crates/gemma" }
 leptoskit = { workspace = true, features = ["wasm", "rive", "gtk", "codepush-http"] }
 

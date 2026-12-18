@@ -7,6 +7,16 @@
 //! moving between the three screens keeps it; a password is cleared only
 //! once it has been accepted.
 
+#[cfg(any(
+	test,
+	all(
+		target_arch = "wasm32",
+		not(feature = "extension"),
+		any(feature = "native", feature = "web")
+	)
+))]
+mod providers;
+
 use std::sync::Arc;
 
 use leptoskit::native::FocusRequest;
@@ -326,6 +336,9 @@ pub(crate) fn sign_in_form(
 	state: SignIn,
 	after: After,
 ) -> Element {
+	let providers = matches!(after, After::Home)
+		.then(|| provider_buttons(navigation, session, state.busy, state.problem))
+		.flatten();
 	let submit: Arc<dyn Fn() + Send + Sync> = {
 		let navigation = navigation.clone();
 		let session = session.clone();
@@ -359,6 +372,24 @@ pub(crate) fn sign_in_form(
 				.then(|| Text("This session lasts until you close OpenBudget.").class("text-sm")),
 		)
 		.child(primary("Sign in", "Signing in…", busy, move || submit()))
+		.children(providers)
+}
+
+fn provider_buttons(
+	_navigation: &Navigation,
+	_session: &Session,
+	_busy: RwSignal<bool>,
+	_problem: RwSignal<Problem>,
+) -> Option<Element> {
+	#[cfg(all(
+		target_arch = "wasm32",
+		not(feature = "extension"),
+		any(feature = "native", feature = "web")
+	))]
+	if !_session.restoring() {
+		return providers::buttons(_navigation, _session, _busy, _problem);
+	}
+	None
 }
 
 fn sign_in(navigation: &Navigation, session: &Session, state: SignIn, after: After) {
@@ -835,17 +866,19 @@ impl EmailCodeFlow {
 				}))
 		});
 		let to_login = navigation.clone();
+		let providers = (config.kind == EmailCodeKind::Register && step == EmailCodeStep::Email)
+			.then(|| provider_buttons(navigation, &session, form.busy, form.problem))
+			.flatten();
+		let show_persistence = config.show_browser_persistence
+			&& (step == EmailCodeStep::Password || providers.is_some());
 		let body = View()
 			.class("gap-4")
 			.child(main)
-			.children(
-				(config.show_browser_persistence && step == EmailCodeStep::Password)
-					.then(|| browser_persistence(&session))
-					.flatten(),
-			)
+			.children(show_persistence.then(|| browser_persistence(&session)).flatten())
 			.children(form.notice.get().map(calm::status))
 			.children(error_for(&problem, Part::Form).map(error_text))
 			.child(primary(label, busy_label, busy, move || submit()))
+			.children(providers)
 			.children(again)
 			.child(
 				onward(config.footer_login_label)

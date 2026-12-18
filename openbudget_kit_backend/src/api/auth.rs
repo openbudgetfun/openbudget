@@ -55,7 +55,7 @@ pub fn request_info_from_headers(headers: &HeaderMap) -> RequestInfo {
 	}
 }
 
-fn sign_in_to_wire(sign_in: leptoskit_auth::SignIn) -> AuthSuccessWire {
+pub(super) fn sign_in_to_wire(sign_in: leptoskit_auth::SignIn) -> AuthSuccessWire {
 	AuthSuccessWire {
 		auth_strategy: "leptoskit".to_owned(),
 		token: sign_in.token.expose().to_owned(),

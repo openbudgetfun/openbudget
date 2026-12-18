@@ -106,6 +106,7 @@ impl RoleLevel {
 pub struct BackendState {
 	pub db: Db,
 	pub auth: Auth,
+	pub(super) provider_package: &'static str,
 	pub idp: Idp,
 	pub mailbox: Mailbox,
 	pub mail: Option<InvoiceMail>,
@@ -179,6 +180,18 @@ impl BackendState {
 		signing_key: &[u8],
 		mail: Option<InvoiceMail>,
 	) -> Result<Self, String> {
+		Self::new_with_providers(db, public_origin, signing_key, mail, |_| None)
+	}
+
+	/// Only the application server supplies provider credentials. Embedded
+	/// backends and tests stay independent of the process environment.
+	pub fn new_with_providers(
+		db: Db,
+		public_origin: impl Into<String>,
+		signing_key: &[u8],
+		mail: Option<InvoiceMail>,
+		lookup: impl Fn(&str) -> Option<String>,
+	) -> Result<Self, String> {
 		let origin = public_origin.into().trim_end_matches('/').to_owned();
 		let mut key_arr = [0u8; 32];
 		let digest = Sha256::digest(
@@ -199,7 +212,9 @@ impl BackendState {
 				min_length: 8,
 				breach_check: false,
 				confirm_new_devices: false,
-			})
+			});
+		let (auth, provider_package) = super::providers::configure(auth, &origin, lookup);
+		let auth = auth
 			.build()
 			.map_err(|e| format!("failed to initialize leptoskit_auth: {e}"))?;
 
@@ -218,6 +233,7 @@ impl BackendState {
 		Ok(Self {
 			db,
 			auth,
+			provider_package,
 			idp,
 			mailbox,
 			mail,

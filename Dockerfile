@@ -55,6 +55,9 @@ RUN rustup target add wasm32-unknown-unknown
 # The repository root is the build context. `.dockerignore` keeps local builds,
 # databases, and secret files out of the image.
 COPY . .
+# The browser and API must share the provider return origin. This is a public
+# build setting. Provider credentials are supplied only to the running server.
+ARG OPENBUDGET_API_URL
 # The cache mounts keep downloaded crates and compiled dependencies between
 # builds. The server is copied out, since the target directory is a cache.
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
