@@ -181,26 +181,27 @@ validate_common_args() {
 }
 
 verify_source() {
-	local head_sha cargo_version app_version app_name bundle_id
+	local head_sha app_version app_name bundle_id build_number checker metadata
 	head_sha="$(git rev-parse HEAD)" || die "could not resolve checked-out commit"
 	[ "$head_sha" = "$COMMON_SHA" ] ||
 		die "checked out commit $head_sha does not match expected $COMMON_SHA"
 	[ -z "$(git status --porcelain --untracked-files=no)" ] ||
 		die "working tree has tracked modifications; refusing non-immutable source"
-	cargo_version="$(toml_value Cargo.toml '[package]' version)" ||
-		die "Cargo.toml is missing [package].version"
-	app_version="$(toml_value leptoskit.toml '[app]' version)" ||
-		die "leptoskit.toml is missing [app].version"
+	checker="$root/scripts/check-release-version.sh"
+	[ -f "$checker" ] || die "scripts/check-release-version.sh is missing"
+	metadata="$(bash "$checker" --root "$root" --format values)" ||
+		die "release version metadata check failed"
+	read -r app_version build_number <<<"$metadata"
+	[ -n "$app_version" ] && [ -n "$build_number" ] ||
+		die "release version metadata is invalid"
+	[ "$app_version" = "$COMMON_VERSION" ] ||
+		die "leptoskit.toml [app].version $app_version does not match expected $COMMON_VERSION"
+	[ "$build_number" = "$COMMON_BUILD_NUMBER" ] ||
+		die "build.json build $build_number does not match expected $COMMON_BUILD_NUMBER"
 	app_name="$(toml_value leptoskit.toml '[app]' name)" ||
 		die "leptoskit.toml is missing [app].name"
 	bundle_id="$(toml_value leptoskit.toml '[native]' package_id)" ||
 		die "leptoskit.toml is missing [native].package_id"
-	[ "$cargo_version" = "$COMMON_VERSION" ] ||
-		die "Cargo.toml [package].version $cargo_version does not match expected $COMMON_VERSION"
-	[ "$app_version" = "$COMMON_VERSION" ] ||
-		die "leptoskit.toml [app].version $app_version does not match expected $COMMON_VERSION"
-	[ "$app_version" = "$cargo_version" ] ||
-		die "leptoskit.toml [app].version must match root Cargo.toml [package].version"
 	[ "$app_name" = "$COMMON_APP_NAME" ] ||
 		die "leptoskit.toml [app].name $app_name does not match expected $COMMON_APP_NAME"
 	[ "$bundle_id" = "$COMMON_BUNDLE_ID" ] ||

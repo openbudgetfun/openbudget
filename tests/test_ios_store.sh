@@ -41,6 +41,28 @@ file_has() {
 file_lacks() {
 	! grep -Fq -- "$2" "$1" || fail "$3: unexpected [$2] in $1"
 }
+replace_lock_root_version() {
+	local path="$1" version="$2" tmp
+	tmp="$path.tmp.$$"
+	awk -v version="$version" '
+		/^\[\[package\]\]$/ { in_pkg = 1; is_root = 0; print; next }
+		in_pkg && /^name = "openbudget_kit"$/ { is_root = 1; print; next }
+		in_pkg && is_root && /^version = "/ {
+			print "version = \"" version "\""
+			is_root = 0
+			next
+		}
+		{ print }
+	' "$path" >"$tmp"
+	mv "$tmp" "$path"
+}
+forbid_duplicate_parsers() {
+	local text="$1" label="$2"
+	for needle in "read_build_number()" "read_lock_version()" \
+		"gsub(/[[:space:]]+"; do
+		forbid "$text" "$needle" "$label duplicate parser"
+	done
+}
 job_block() {
 	awk -v job="$1" '
     $0 == "  " job ":" { on = 1 }
@@ -116,19 +138,25 @@ need "$preflight_job" "github.event.workflow_run.head_branch == 'main'" "main he
 need "$preflight_job" "github.event.workflow_run.head_repository.full_name == 'openbudgetfun/openbudget'" "repository trigger guard"
 need "$preflight_job" "github.event.workflow_run.head_sha" "immutable event SHA checkout"
 need "$preflight_job" "github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha" "manual main HEAD fallback"
+need "$preflight_job" "build_number: \${{ steps.source.outputs.build_number }}" "preflight build number output"
 for forbid_preflight in "bash tools/store/ios/" "install-tools.sh" "release.sh" "monosecret"; do
 	forbid "$preflight_job" "$forbid_preflight" "preflight inline trust boundary"
 done
 for needle in "git merge-base --is-ancestor" "refs/remotes/origin/main" "refs/tags/" \
-	"gh api" "Cargo.toml" "leptoskit.toml" ".draft == false" ".prerelease == false" \
-	".published_at != null" "is_release=false" "skipping automatic iOS build" "GITHUB_OUTPUT"; do
+	"gh api" "scripts/check-release-version.sh --root \"\$PWD\" --format values" "leptoskit.toml" \
+	".draft == false" ".prerelease == false" ".published_at != null" "is_release=false" \
+	"skipping automatic iOS build" "GITHUB_OUTPUT"; do
 	need "$preflight_job" "$needle" "inline source gate"
 done
+forbid_duplicate_parsers "$WORKFLOW" "workflow"
 need "$dry_run_job" "needs: preflight" "dry run preflight dependency"
 need "$dry_run_job" "needs.preflight.outputs.sha" "dry run pinned SHA"
 need "$dry_run_job" "inputs.dry_run == true" "dry run dispatch guard"
 need "$dry_run_job" "bash tools/store/ios/release.sh dry-run" "dry run script"
-need "$dry_run_job" "--build-number 1" "dry run build number"
+need "$dry_run_job" "BUILD_NUMBER: \${{ needs.preflight.outputs.build_number }}" "dry run checked-in build number"
+need "$dry_run_job" "--build-number \"\$BUILD_NUMBER\"" "dry run build number argument"
+forbid "$WORKFLOW" "github.run_number" "workflow must use checked-in build counter"
+forbid "$WORKFLOW" "RUN_NUMBER" "workflow must not consume run number"
 for bad in "secrets." "OP_SERVICE_ACCOUNT_TOKEN" "environment:" "monosecret --file" \
 	"security" "codesign" "IOS_TEAM_ID" "IOS_DISTRIBUTION_CERTIFICATE_P12" \
 	"--with-monosecret" "1Password CLI" "cache.agilebits.com"; do
@@ -140,6 +168,10 @@ need "$signed_job" "github.event_name == 'workflow_run'" "signed automatic trigg
 need "$signed_job" "inputs.dry_run == false" "signed manual guard"
 need "$signed_job" "name: ios-store" "protected environment name"
 need "$signed_job" "secrets.OP_SERVICE_ACCOUNT_TOKEN" "protected environment secret"
+need "$signed_job" "Re-verify immutable origin commit, tag and checked-in versions" "signed job source/version recheck"
+need "$signed_job" "bash scripts/check-release-version.sh --root \"\$PWD\"" "signed job centralized metadata recheck"
+need "$signed_job" "--expect-version \"\$EXPECTED_VERSION\"" "signed job expected version recheck"
+need "$signed_job" "--expect-build \"\$EXPECTED_BUILD_NUMBER\"" "signed job expected build recheck"
 need "$signed_job" "bash tools/store/ios/install-tools.sh --with-monosecret" "signed installer"
 need "$signed_job" "--file tools/store/ios/monosecret.toml" "isolated MonoSecret file"
 need "$signed_job" "run --profile ios_store" "isolated MonoSecret profile"
@@ -149,7 +181,7 @@ for field in IOS_TEAM_ID IOS_DISTRIBUTION_CERTIFICATE_P12 \
 done
 need "$signed_job" "bash tools/store/ios/release.sh signed-build" "signed build script"
 need "$signed_job" "--build-number \"\$BUILD_NUMBER\"" "signed build number"
-need "$signed_job" "BUILD_NUMBER: \${{ github.run_number }}" "monotonic run number"
+need "$signed_job" "BUILD_NUMBER: \${{ needs.preflight.outputs.build_number }}" "checked-in build counter"
 for forbid_signed in "APP_STORE_CONNECT" "altool" "--upload-app" "--submit" "IOS_PUBLISH"; do
 	forbid "$signed_job" "$forbid_signed" "signed job store upload scope"
 done
@@ -173,10 +205,12 @@ done
 xcode_validation_line="$(printf '%s\n' "$signed_job" | grep -nF "$XCODE_VALIDATION_STEP" | head -n 1 | cut -d: -f1)"
 install_tools_line="$(printf '%s\n' "$signed_job" | grep -nF "bash tools/store/ios/install-tools.sh --with-monosecret" | head -n 1 | cut -d: -f1)"
 signing_secret_line="$(printf '%s\n' "$signed_job" | grep -nF "secrets.OP_SERVICE_ACCOUNT_TOKEN" | head -n 1 | cut -d: -f1)"
-[ -n "$xcode_validation_line" ] && [ -n "$install_tools_line" ] && [ -n "$signing_secret_line" ] &&
+reverify_line="$(printf '%s\n' "$signed_job" | grep -nF "Re-verify immutable origin commit, tag and checked-in versions" | head -n 1 | cut -d: -f1)"
+[ -n "$reverify_line" ] && [ -n "$xcode_validation_line" ] && [ -n "$install_tools_line" ] && [ -n "$signing_secret_line" ] &&
+	[ "$reverify_line" -lt "$xcode_validation_line" ] &&
 	[ "$xcode_validation_line" -lt "$install_tools_line" ] &&
 	[ "$install_tools_line" -lt "$signing_secret_line" ] ||
-	fail "signed job must validate Xcode and install pinned tools/op before resolving signing secrets"
+	fail "signed job must re-verify source/versions and validate Xcode/install pinned tools/op before resolving signing secrets"
 
 tool_files="$(cd "$TOOLS" && find . -maxdepth 1 -type f -print | LC_ALL=C sort)"
 expected_tool_files="$(printf './install-tools.sh\n./monosecret.toml\n./release.sh\n./validate-xcode.sh')"
@@ -187,7 +221,7 @@ for bad in "Runner.xcodeproj" "Runner.xcworkspace" "lk publish app_store" \
 	file_lacks "$DOCS" "$bad" "docs scope guard"
 done
 for needle in "Host.xcodeproj" "App.xcscheme" "-scheme App" "PRODUCT_BUNDLE_IDENTIFIER" \
-	"com.openbudget.app" ".leptoskit/ios/Info.plist" "MARKETING_VERSION" "App.xcarchive" \
+	"com.openbudget.app" ".leptoskit/ios/Info.plist" "MARKETING_VERSION" "1.0.0" "App.xcarchive" \
 	"openbudget_kit-<version>.ipa" "Payload/App.app/Info.plist" "workflow_run" "head_sha" \
 	"Cargo.toml" "leptoskit.toml" "Monochange" "dry_run: true" "ios-store" \
 	"OP_SERVICE_ACCOUNT_TOKEN" "inherit = false" "onepassword+token://openbudget" \
@@ -200,9 +234,13 @@ for needle in "Host.xcodeproj" "App.xcscheme" "-scheme App" "PRODUCT_BUNDLE_IDEN
 	"dprint check" "git diff --check" \
 	"Xcode 26" "iPhoneOS SDK 26" "--app-target ios" "DEVELOPER_DIR" "validate-xcode.sh" \
 	"xcodebuild -version" "xcrun --sdk iphoneos --show-sdk-version" "beta" \
-	"op_darwin_arm64_v2.43.0.zip" "op_darwin_amd64_v2.43.0.zip" "darwin_arm64" "darwin_amd64"; do
+	"op_darwin_arm64_v2.43.0.zip" "op_darwin_amd64_v2.43.0.zip" "darwin_arm64" "darwin_amd64" \
+	"build.json" "Cargo.lock" "1.0.0" "1.0" "build 1" \
+	"Apple 1.0 exception" "Mac stamping" "Manual resubmission increment" "Play history check" \
+	"GITHUB_TOKEN" "exact \`head_sha\`" "duplicate signing" "reset = \"never\""; do
 	file_has "$DOCS" "$needle" "docs generated build and security checklist"
 done
+file_lacks "$DOCS" 'The build number is `github.run_number`' "docs must not use run_number build counter"
 
 profile_section="$(awk '/^\[profiles\.ios_store\.defaults\]$/ { f = 1 } f { print }' "$MONOSECRET")"
 need "$profile_section" "inherit = false" "ios_store isolation"
@@ -246,7 +284,8 @@ for needle in "trap 'cleanup_all' EXIT" "trap 'exit 130' INT" "trap 'exit 143' T
 	"lk build --release --platform ios --app-target ios --export-method app-store-connect" \
 	"codesign --verify --deep --strict" "plutil -extract" "embedded.mobileprovision" \
 	"unset IOS_TEAM_ID" "unset p12_b64" "unset profile_b64" \
-	"raw build output suppressed" "raw security output suppressed"; do
+	"raw build output suppressed" "raw security output suppressed" \
+	"build.json" "scripts/check-release-version.sh" "does not match expected"; do
 	file_has "$RELEASE" "$needle" "release script safety"
 done
 [ "$(grep -Fc -- "--app-target ios" "$RELEASE")" -eq 2 ] ||
@@ -443,7 +482,7 @@ EOF
 chmod +x "$TMP/gate-bin/gh"
 
 make_gate_repo() {
-	local dir="$1" cargo_version="${2:-0.1.0}" app_version="${3:-0.1.0}" bundle_id="${4:-com.openbudget.app}"
+	local dir="$1" cargo_version="${2:-0.1.0}" app_version="${3:-0.1.0}" bundle_id="${4:-com.openbudget.app}" build_number="${5:-7}"
 	rm -rf "$dir"
 	mkdir -p "$dir/ios"
 	git init -q "$dir"
@@ -467,7 +506,22 @@ version = "$app_version"
 [native]
 package_id = "$bundle_id"
 EOF
+	cat >"$dir/Cargo.lock" <<EOF
+# This file is automatically @generated by Cargo.
+version = 4
+
+[[package]]
+name = "openbudget_kit"
+version = "$cargo_version"
+
+[[package]]
+name = "openbudget_kit_app"
+version = "0.1.0"
+EOF
+	printf '{\n  "build": %s\n}\n' "$build_number" >"$dir/build.json"
 	cp "$ROOT/ios/Info.plist" "$dir/ios/Info.plist"
+	mkdir -p "$dir/scripts"
+	cp "$ROOT/scripts/check-release-version.sh" "$dir/scripts/check-release-version.sh"
 	git -C "$dir" add .
 	git -C "$dir" commit -q -m "fixture"
 	git -C "$dir" update-ref refs/remotes/origin/main HEAD
@@ -505,6 +559,7 @@ if ! run_gate "$repo" workflow_run "$sha" false "$VALID_RELEASE_JSON"; then
 fi
 file_has "$TMP/github.out" "sha=$sha" "gate SHA output"
 file_has "$TMP/github.out" "version=0.1.0" "gate version output"
+file_has "$TMP/github.out" "build_number=7" "gate checked-in build output"
 file_has "$TMP/github.out" "app_name=openbudget_kit" "gate app name output"
 file_has "$TMP/github.out" "bundle_id=com.openbudget.app" "gate bundle output"
 file_has "$TMP/github.out" "is_release=true" "gate release output"
@@ -595,7 +650,7 @@ git -C "$mismatch" tag v0.1.0 "$mismatch_sha"
 if run_gate "$mismatch" workflow_run "$mismatch_sha" false "$VALID_RELEASE_JSON"; then
 	fail "inline gate accepted mismatched Cargo.toml and leptoskit.toml versions"
 fi
-need "$(cat "$TMP/gate.out")" "must match root Cargo.toml [package].version" "version match rejection"
+need "$(cat "$TMP/gate.out")" "does not match root Cargo.toml [package].version" "version match rejection"
 
 prerelease="$TMP/gate-prerelease"
 beta_sha="$(make_gate_repo "$prerelease" 0.1.0 0.1.0-beta.1)"
@@ -623,6 +678,52 @@ for spec in \
 		fail "inline gate accepted $label GitHub release"
 	fi
 	need "$(cat "$TMP/gate.out")" "published, stable and match the release tag" "$label release rejection"
+done
+
+# Cargo.lock and build.json agreement fail before any release API call.
+lock_repo="$TMP/gate-lock-mismatch"
+make_gate_repo "$lock_repo" >/dev/null
+replace_lock_root_version "$lock_repo/Cargo.lock" 9.9.9
+git -C "$lock_repo" add Cargo.lock
+git -C "$lock_repo" commit -q -m "lock mismatch"
+git -C "$lock_repo" update-ref refs/remotes/origin/main HEAD
+lock_sha="$(git -C "$lock_repo" rev-parse HEAD)"
+git -C "$lock_repo" tag -a v0.1.0 -m "release fixture" "$lock_sha"
+if run_gate "$lock_repo" workflow_run "$lock_sha" false "$VALID_RELEASE_JSON"; then
+	fail "inline gate accepted mismatched Cargo.lock root version"
+fi
+need "$(cat "$TMP/gate.out")" "Cargo.lock openbudget_kit version 9.9.9" "lockfile version rejection"
+[ ! -s "$TMP/gh.log" ] || fail "gate queried release API before Cargo.lock mismatch rejection"
+
+missing_build="$TMP/gate-missing-build"
+make_gate_repo "$missing_build" >/dev/null
+git -C "$missing_build" rm -q build.json
+git -C "$missing_build" commit -q -m "missing build"
+git -C "$missing_build" update-ref refs/remotes/origin/main HEAD
+missing_build_sha="$(git -C "$missing_build" rev-parse HEAD)"
+git -C "$missing_build" tag -a v0.1.0 -m "release fixture" "$missing_build_sha"
+if run_gate "$missing_build" workflow_run "$missing_build_sha" false "$VALID_RELEASE_JSON"; then
+	fail "inline gate accepted missing build.json"
+fi
+need "$(cat "$TMP/gate.out")" "build.json is missing" "missing build.json rejection"
+[ ! -s "$TMP/gh.log" ] || fail "gate queried release API before missing build.json rejection"
+
+for bad_build in '{"build":0}' '{"build":-1}' '{"build":"7"}' '{"build":7.5}' \
+	'{"build":7,"other":1}' '{}' '{"build":7 2}' '{"build":2100000001}' \
+	'{"build":7.0}' '{"build":07}' '{"build":7}{"build":7}'; do
+	bad_build_repo="$TMP/gate-bad-build"
+	make_gate_repo "$bad_build_repo" >/dev/null
+	printf '%s\n' "$bad_build" >"$bad_build_repo/build.json"
+	git -C "$bad_build_repo" add build.json
+	git -C "$bad_build_repo" commit -q -m "bad build"
+	git -C "$bad_build_repo" update-ref refs/remotes/origin/main HEAD
+	bad_build_sha="$(git -C "$bad_build_repo" rev-parse HEAD)"
+	git -C "$bad_build_repo" tag -a v0.1.0 -m "release fixture" "$bad_build_sha"
+	if run_gate "$bad_build_repo" workflow_run "$bad_build_sha" false "$VALID_RELEASE_JSON"; then
+		fail "inline gate accepted invalid build.json $bad_build"
+	fi
+	need "$(cat "$TMP/gate.out")" "build.json must contain a single positive integer build field" "invalid build.json rejection $bad_build"
+	[ ! -s "$TMP/gh.log" ] || fail "gate queried release API before invalid build.json rejection $bad_build"
 done
 
 # ---------------------------------------------------------------------------
@@ -1185,7 +1286,7 @@ make_profile_plist "$TMP/profile-wrong-team.plist" "$PROFILE_UUID" "ZYXWV98765" 
 make_profile_plist "$TMP/profile-wrong-bundle.plist" "$PROFILE_UUID" "$TEAM_ID" "com.example.wrong"
 
 make_release_repo() {
-	local dir="$1"
+	local dir="$1" build_number="${2:-1}"
 	rm -rf "$dir"
 	mkdir -p "$dir/ios"
 	git init -q "$dir"
@@ -1206,7 +1307,22 @@ version = "0.1.0"
 [native]
 package_id = "com.openbudget.app"
 EOF
+	cat >"$dir/Cargo.lock" <<'EOF'
+# This file is automatically @generated by Cargo.
+version = 4
+
+[[package]]
+name = "openbudget_kit"
+version = "0.1.0"
+
+[[package]]
+name = "openbudget_kit_app"
+version = "0.1.0"
+EOF
+	printf '{\n  "build": %s\n}\n' "$build_number" >"$dir/build.json"
 	cp "$ROOT/ios/Info.plist" "$dir/ios/Info.plist"
+	mkdir -p "$dir/scripts"
+	cp "$ROOT/scripts/check-release-version.sh" "$dir/scripts/check-release-version.sh"
 	git -C "$dir" add .
 	git -C "$dir" commit -q -m "fixture"
 	git -C "$dir" update-ref refs/remotes/origin/main HEAD
@@ -1244,7 +1360,7 @@ assert_clean_run_dir() {
 
 # Dry run: unsigned, no credentials, correct generated project and built app.
 repo="$TMP/release-dry"
-sha="$(make_release_repo "$repo")"
+sha="$(make_release_repo "$repo" 7)"
 if ! run_release "$repo" "$TMP/dry.out" dry-run --sha "$sha" --version 0.1.0 --app-name openbudget_kit --bundle-id com.openbudget.app --build-number 7; then
 	cat "$TMP/dry.out" >&2
 	fail "release.sh dry-run failed"
@@ -1291,9 +1407,53 @@ fi
 need "$(cat "$TMP/dry-wrong-build.out")" "CFBundleVersion" "dry run wrong built build rejection"
 assert_clean_run_dir "dry run failures"
 
+# Dry run rejects a build counter that disagrees with checked-in build.json.
+counter_repo="$TMP/release-dry-counter"
+counter_sha="$(make_release_repo "$counter_repo" 7)"
+if run_release "$counter_repo" "$TMP/dry-wrong-counter.out" dry-run --sha "$counter_sha" --version 0.1.0 --app-name openbudget_kit --bundle-id com.openbudget.app --build-number 8; then
+	fail "dry run accepted mismatched checked-in build counter"
+fi
+need "$(cat "$TMP/dry-wrong-counter.out")" "build.json build 7 does not match expected 8" "dry run build counter mismatch"
+[ ! -s "$TMP/lk.log" ] || fail "dry run build counter mismatch invoked lk"
+[ ! -s "$TMP/security.log" ] || fail "dry run build counter mismatch invoked security"
+assert_clean_run_dir "dry run build counter mismatch"
+
+missing_build_repo="$TMP/release-missing-build"
+make_release_repo "$missing_build_repo" >/dev/null
+git -C "$missing_build_repo" rm -q build.json
+git -C "$missing_build_repo" commit -q -m "missing build"
+missing_build_sha="$(git -C "$missing_build_repo" rev-parse HEAD)"
+if run_release "$missing_build_repo" "$TMP/dry-missing-build.out" dry-run --sha "$missing_build_sha" --version 0.1.0 --app-name openbudget_kit --bundle-id com.openbudget.app --build-number 1; then
+	fail "dry run accepted missing build.json"
+fi
+need "$(cat "$TMP/dry-missing-build.out")" "build.json is missing" "dry run missing build.json"
+[ ! -s "$TMP/lk.log" ] || fail "dry run missing build.json invoked lk"
+
+bad_build_repo="$TMP/release-bad-build"
+make_release_repo "$bad_build_repo" >/dev/null
+printf '{"build":0}\n' >"$bad_build_repo/build.json"
+git -C "$bad_build_repo" add build.json
+git -C "$bad_build_repo" commit -q -m "bad build"
+bad_build_sha="$(git -C "$bad_build_repo" rev-parse HEAD)"
+if run_release "$bad_build_repo" "$TMP/dry-bad-build.out" dry-run --sha "$bad_build_sha" --version 0.1.0 --app-name openbudget_kit --bundle-id com.openbudget.app --build-number 1; then
+	fail "dry run accepted invalid build.json"
+fi
+need "$(cat "$TMP/dry-bad-build.out")" "build.json must contain a single positive integer build field" "dry run invalid build.json"
+
+lock_mismatch_repo="$TMP/release-lock-mismatch"
+make_release_repo "$lock_mismatch_repo" >/dev/null
+replace_lock_root_version "$lock_mismatch_repo/Cargo.lock" 9.9.9
+git -C "$lock_mismatch_repo" add Cargo.lock
+git -C "$lock_mismatch_repo" commit -q -m "lock mismatch"
+lock_mismatch_sha="$(git -C "$lock_mismatch_repo" rev-parse HEAD)"
+if run_release "$lock_mismatch_repo" "$TMP/dry-lock-mismatch.out" dry-run --sha "$lock_mismatch_sha" --version 0.1.0 --app-name openbudget_kit --bundle-id com.openbudget.app --build-number 1; then
+	fail "dry run accepted mismatched Cargo.lock version"
+fi
+need "$(cat "$TMP/dry-lock-mismatch.out")" "Cargo.lock openbudget_kit version 9.9.9" "dry run Cargo.lock mismatch"
+
 # Signed build success: signing env scoped, cleanup complete, no upload.
 repo="$TMP/release-signed"
-sha="$(make_release_repo "$repo")"
+sha="$(make_release_repo "$repo" 42)"
 if ! IOS_TEAM_ID="$TEAM_ID" \
 	IOS_DISTRIBUTION_CERTIFICATE_P12="$P12_B64" \
 	IOS_DISTRIBUTION_CERTIFICATE_PASSWORD="$P12_PASSWORD" \

@@ -74,6 +74,19 @@ jobs:
       - name: check generated integrations/openbudget files
         run: python3 scripts/generate-integrations.py --check
 
+  release-version-sync:
+    name: Verify release version and build counter drift
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: check checked-in version, lockfile and build counter
+        run: bash scripts/check-release-version.sh
+      - name: run release version synchronization tests
+        run: bash tests/test_release_versioning.sh
+
   production-workflow:
     name: Test production workflow
     runs-on: ubuntu-24.04
