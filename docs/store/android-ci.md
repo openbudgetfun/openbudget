@@ -3,8 +3,8 @@
 The workflow [`.github/workflows/android-store.yml`](../../.github/workflows/android-store.yml)
 builds and verifies two separately signed Android artifacts when the existing
 [`release` workflow](../../.github/workflows/release.yml) succeeds on `main`
-for an actual stable release commit, with a matching peeled tag and published
-GitHub release:
+for an actual stable release commit, with a matching peeled tag, published
+GitHub release, synchronized version sources and a checked-in build counter:
 
 - a Google Play upload AAB signed with the protected Play key;
 - a Solana dApp Store APK signed with a different protected Solana key.
@@ -39,7 +39,12 @@ harness is [`tests/test_android_store.sh`](../../tests/test_android_store.sh).
   `openbudgetfun/openbudget` on `refs/heads/main`, as enforced by job `if:`
   gates. Unsuccessful or unrelated `workflow_run` events skip safely without
   running preflight or signing jobs. The checkout uses the exact triggering
-  `github.event.workflow_run.head_sha`, never a branch or tag name.
+  `github.event.workflow_run.head_sha`, never a branch or tag name. The
+  `release` workflow tags and publishes with `GITHUB_TOKEN`, which starts no
+  workflows from its token-made tag/release events; this guarded `workflow_run`
+  on main at the exact SHA is the single automatic signing path, and the
+  workflow has no `push`/`release` trigger, so a published release cannot
+  trigger duplicate signing.
 - **Manual dispatch** (`workflow_dispatch`) starts on `refs/heads/main` only. Its `dry_run` boolean
   must be `true` (the default); `false` or a non-main ref is rejected. Manual
   dispatch is a public, unsigned, credential-free contract validation only. It
@@ -54,7 +59,11 @@ harness is [`tests/test_android_store.sh`](../../tests/test_android_store.sh).
   - stable `X.Y.Z` `leptoskit.toml` `[app].version`,
     `[native].package_id = "com.openbudget.app"` and Android target platform;
   - root `Cargo.toml` `[package].version` matching `leptoskit.toml`
-    `[app].version`;
+    `[app].version`, and the root `openbudget_kit` entry in `Cargo.lock`
+    matching that same version;
+  - `build.json` containing a single positive integer `build` (a decimal
+    `versionCode` within Android's maximum) consumed from the checked-in
+    commit instead of the CI run number;
   - tag `v<app.version>` existing as a peeled tag (`^{commit}`) that resolves
     exactly to `HEAD`;
   - the GitHub release for that tag being published, non-draft and non-prerelease
@@ -62,17 +71,22 @@ harness is [`tests/test_android_store.sh`](../../tests/test_android_store.sh).
     timestamp) through the read-only GitHub API using `GH_TOKEN`. GitHub API
     errors, malformed responses and mismatched release metadata fail closed
     and refuse to sign.
-- Manual dispatch dry-run validates the stable version contract on immutable
-  `origin/main` without requiring a release tag, root `Cargo.toml` match check
-  or calling the GitHub release API. Before any repository script runs, an
-  inline Bash guard verifies the origin fields, ancestry, cleanliness, exact
-  `HEAD` and `leptoskit.toml` config, plus the Cargo/tag/release contract on
-  automatic signing runs. Each signing job checks out the preflight SHA and
-  runs the same immutable origin/tag/SHA guard again before `install-tools.sh`
-  or `release.sh`. Only the signed jobs run `install-tools.sh`, before any
-  protected secret is exposed, so the pinned `op` dependency required by
-  MonoSecret's 1Password provider is installed only for signed builds.
-  `release.sh` re-verifies the same source/tag/origin contract.
+- Manual dispatch dry-run validates the stable version contract and
+  `Cargo.toml`/`Cargo.lock`/`leptoskit.toml`/`build.json` agreement on immutable
+  `origin/main` without requiring a release tag or calling the GitHub release
+  API. An inline Bash guard first verifies the origin fields, ancestry,
+  cleanliness, exact `HEAD` and event scope. Only then does
+  `scripts/check-release-version.sh` parse and verify the checked-in version,
+  lockfile and build counter, using `jq -es` for strict single-document
+  `build.json` validation; automatic signing runs continue with the inline
+  Cargo/tag/release contract. Each signing job checks out the preflight SHA and
+  re-runs the immutable origin/tag/SHA guards before invoking the same checker
+  with expected version/build values and before `install-tools.sh` or
+  `release.sh` and any protected secret. Only the signed jobs run
+  `install-tools.sh`, before any protected secret is exposed, so the pinned `op`
+  dependency required by MonoSecret's 1Password provider is installed only for
+  signed builds. `release.sh` re-verifies the same source/tag/origin contract
+  and reuses the checker.
 
 ## Separate protected profiles and keys
 
@@ -146,8 +160,9 @@ tracing.
 
 Each signing job builds with the pinned CLI invocation
 `lk build --app-target android --release --platform android --build-number N`
-and stages only its own artifact plus `SHA256SUMS` under
-`.leptoskit/android-store-artifacts/`:
+where `N` is the checked-in `build.json` build emitted by preflight and
+re-verified before secrets, and stages only its own artifact plus `SHA256SUMS`
+under `.leptoskit/android-store-artifacts/`:
 
 - **Play AAB** (`build-play-aab`): stages only
   `openbudget-<version>-build-<build_number>-release.aab`. Verifies with
@@ -173,6 +188,53 @@ with `if-no-files-found: error`, `retention-days: 7`, `overwrite: false`,
 `compression-level: 0` and `include-hidden-files: true`. No keystore, log,
 password, token, unrelated build output or store submission is uploaded.
 
+## Version synchronization and build counter
+
+- Root `Cargo.toml` `[package].version`, the root `openbudget_kit` entry in
+  `Cargo.lock`, and `leptoskit.toml` `[app].version` are the synchronized
+  product version sources. The existing monochange product owner
+  (`[package.openbudget_kit]`) uses a `versioned_files` format entry for
+  `leptoskit.toml` with `fields = ["app.version"]`; releases stamp all three
+  together without member crate churn.
+- `[package.openbudget_kit.values.build]` declares `build.json` field `build`
+  with `on_release = "increment"` and `reset = "never"`. Each release increments
+  the checked-in counter once, monotonically across versions; workflows and
+  `release.sh` read `build.json` through `scripts/check-release-version.sh` and
+  reject any mismatch with their expected build/version sources. CI runs that
+  same checker to fail drift across `Cargo.toml`, `Cargo.lock`, `leptoskit.toml`
+  and `build.json`; it uses `jq -es` for strict single-document validation of a
+  positive integer build no greater than `2100000000`, without whitespace-collapsing
+  JSON parsing or normalized exact monochange configuration checks.
+- **Apple 1.0 exception and configuration baseline:** OpenBudget iOS and macOS
+  1.0 build 1 are already uploaded to Apple, so this configuration PR keeps
+  root `Cargo.toml`, `Cargo.lock`, `leptoskit.toml` and the template plists
+  (`ios/Info.plist` and `macos/Info.plist`) at their HEAD `0.1.0` baseline while
+  seeding `build.json` to build 1 as that consumed Apple build. Do not reuse
+  build 1 for a new upload. The explicit version changeset
+  (`.changeset/release-1-0-0.md`, `openbudget: { version: "1.0.0" }`) makes
+  `monochange prepare` stamp `1.0.0` into the manifests and increment
+  `build.json` to build 2; a following synthetic patch yields `1.0.1` build 3.
+- **Play history check:** before the first Play upload under this counter (and
+  after any manual correction), inspect the Google Play Console release history
+  for every track and confirm the checked-in `build.json` value is higher than
+  every existing `versionCode` for `com.openbudget.app`. If Play history
+  contains a `versionCode` at or above the checked-in value (for example from
+  earlier manual or CI run-number uploads), manually raise `build.json` above
+  the highest historical `versionCode` in a commit and let CI check it; never
+  reuse or lower a Play version code.
+- **Manual resubmission increment:** if a store rejects a build and a manual
+  resubmission is needed without waiting for a new versioned release, commit
+  the next unused positive integer to `build.json` (for example `2` -> `3`),
+  verify with `scripts/check-release-version.sh`, and rebuild with that
+  checked-in value. Because `reset = "never"`, later releases continue above
+  the manual increment.
+- **Mac stamping:** the shared counter also feeds macOS distribution: the macOS
+  publish flow's `--build-number <checked-in build>` option stamps
+  `CFBundleShortVersionString` from `[app].version` and `CFBundleVersion` from
+  `build.json` on the signed/notarized copy. Always pass the checked-in value,
+  never a CI run number; the checked-in `macos/Info.plist` template keeps the
+  `0.1.0` build 1 baseline until release stamping.
+
 ## Verification
 
 Run the offline checks from the repository root; the test harness uses synthetic
@@ -183,5 +245,7 @@ downloads, builds, live credentials or checkout writes:
 ```sh
 actionlint -no-color .github/workflows/android-store.yml
 bash tests/test_android_store.sh
+bash tests/test_release_versioning.sh
+bash scripts/check-release-version.sh
 git diff --check
 ```

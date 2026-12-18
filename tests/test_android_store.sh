@@ -34,6 +34,13 @@ file_has() {
 file_lacks() {
 	! grep -Fq -- "$2" "$1" || fail "$3: unexpected [$2] in $1"
 }
+forbid_duplicate_parsers() {
+	local text="$1" label="$2"
+	for needle in "read_build_number()" "read_lock_version()" "read_toml()" \
+		"gsub(/[[:space:]]+"; do
+		forbid "$text" "$needle" "$label duplicate parser"
+	done
+}
 job_block() {
 	awk -v job="$1" '
 		$0 == "  " job ":" { on = 1 }
@@ -48,6 +55,21 @@ replace_in_file() {
 	local expression="$1" path="$2" tmp
 	tmp="$path.tmp.$$"
 	sed "$expression" "$path" >"$tmp"
+	mv "$tmp" "$path"
+}
+replace_lock_root_version() {
+	local path="$1" version="$2" tmp
+	tmp="$path.tmp.$$"
+	awk -v version="$version" '
+		/^\[\[package\]\]$/ { in_pkg = 1; is_root = 0; print; next }
+		in_pkg && /^name = "openbudget_kit"$/ { is_root = 1; print; next }
+		in_pkg && is_root && /^version = "/ {
+			print "version = \"" version "\""
+			is_root = 0
+			next
+		}
+		{ print }
+	' "$path" >"$tmp"
 	mv "$tmp" "$path"
 }
 list_regular_files() {
@@ -106,7 +128,8 @@ done
 file_has "$WORKFLOW" "permissions: {}" "top-level permissions"
 for bad in "contents: write" "actions: write" "packages: write" "id-token:" \
 	"secrets.GITHUB_TOKEN" "set -x" "lk publish" "lk cloud" "--submit" \
-	"androidpublisher" "googleapis" "dapp-store" "fastlane" "gh release"; do
+	"androidpublisher" "googleapis" "dapp-store" "fastlane" "gh release" \
+	"github.run_number" "RUN_NUMBER"; do
 	file_lacks "$WORKFLOW" "$bad" "no write/store/trace scope"
 done
 [ "$(grep -Fc "      contents: read" "$WORKFLOW")" -eq 4 ] || fail "each job must request only contents: read"
@@ -159,11 +182,18 @@ need "$preflight" "refs/tags/" "preflight tag guard"
 need "$preflight" "git rev-parse HEAD" "preflight HEAD guard"
 need "$preflight" "signing=true" "preflight signing decision"
 need "$preflight" "signing=false" "preflight dry-run decision"
-need "$preflight" "read_toml leptoskit.toml app version" "preflight version parse"
+need "$preflight" "scripts/check-release-version.sh --root \"\$PWD\" --format values" "preflight centralized metadata parse"
+need "$preflight" "release version metadata check failed" "preflight metadata checker failure guard"
 need "$preflight" "package_id" "preflight package parse"
-need "$preflight" "Cargo.toml" "preflight root Cargo.toml version check"
-need "$preflight" "[package].version" "preflight Cargo package version parse"
+need "$preflight" "leptoskit.toml targets.android.platform" "preflight Android platform parse"
+forbid "$preflight" "read_build_number" "preflight must reuse checked-in build parser"
+forbid "$preflight" "read_lock_version" "preflight must reuse checked-in lock parser"
+forbid "$preflight" "read_toml Cargo.toml" "preflight must reuse checked-in Cargo parser"
 need "$preflight" "GH_TOKEN: \${{ github.token }}" "preflight read-only API token"
+for duplicate in "read_build_number()" "read_lock_version()" "gsub(/[[:space:]]+"; do
+	file_lacks "$WORKFLOW" "$duplicate" "workflow must reuse centralized release metadata parser"
+done
+file_has "$WORKFLOW" "scripts/check-release-version.sh" "workflow centralized release metadata parser"
 need "$preflight" "gh api" "preflight GitHub release API check"
 need "$preflight" "repos/openbudgetfun/openbudget/releases/tags/" "preflight release tag endpoint"
 need "$preflight" "published_at" "preflight published release check"
@@ -211,6 +241,11 @@ for pair in "build-play-aab:$play" "build-solana-apk:$solana"; do
 	need "$block" "Install pinned Android release tools, 1Password CLI, SDK packages and bundletool" "$job 1Password CLI install step"
 	need "$block" "refs/remotes/origin/main^{commit}" "$job origin recheck"
 	need "$block" "refs/tags/v\${EXPECTED_VERSION}^{commit}" "$job tag recheck"
+	need "$block" "EXPECTED_BUILD_NUMBER: \${{ needs.preflight.outputs.build_number }}" "$job build recheck env"
+	need "$block" "bash scripts/check-release-version.sh --root \"\$PWD\"" "$job centralized metadata recheck"
+	need "$block" "--expect-version \"\$EXPECTED_VERSION\"" "$job expected version recheck"
+	need "$block" "--expect-build \"\$EXPECTED_BUILD_NUMBER\"" "$job expected build recheck"
+	forbid_duplicate_parsers "$block" "$job signed guard"
 	need "$block" "OP_SERVICE_ACCOUNT_TOKEN" "$job protected environment token"
 	need "$block" "retention-days: 7" "$job short-lived artifact"
 	need "$block" "overwrite: false" "$job immutable artifact"
@@ -265,9 +300,15 @@ for needle in "workflow_run" "conclusion == 'success'" "head_sha" "refs/heads/ma
 	"bf8618bc435d44f024459f31c7e6c55f7497dcc4f05caf0168c59edd1facc751" \
 	'exact `op` and `op.sig`' 'op --version' \
 	"actionlint -no-color .github/workflows/android-store.yml" \
-	"bash tests/test_android_store.sh" "git diff --check"; do
+	"bash tests/test_android_store.sh" "git diff --check" \
+	"build.json" "Cargo.lock" "Play history check" "Manual resubmission increment" \
+	"Apple 1.0 exception" "Mac stamping" "reset = \"never\"" "GITHUB_TOKEN" \
+	"duplicate signing" "checked-in counter"; do
 	file_has "$DOCS" "$needle" "docs contract"
 done
+file_lacks "$DOCS" "without requiring a release tag, root \`Cargo.toml\` match check" \
+	"docs must require version agreement in manual dry-run"
+file_lacks "$DOCS" "github.run_number\", a monotonically" "docs must use checked-in counter"
 for bad in "lk publish" "lk cloud" "--submit" "standard upload to Google Play"; do
 	file_lacks "$DOCS" "$bad" "docs no store publishing"
 done
@@ -717,14 +758,28 @@ CARGO_VERSION="$(awk '/^\[package\]$/ { f = 1; next } /^\[/ { f = 0 } f && /^ver
 make_repo() {
 	local dir="$1"
 	rm -rf "$dir"
-	mkdir -p "$dir"
+	mkdir -p "$dir/scripts"
 	git init -q "$dir"
 	git -C "$dir" symbolic-ref HEAD refs/heads/main
 	git -C "$dir" config user.name "OpenBudget Test"
 	git -C "$dir" config user.email "test@openbudget.invalid"
 	cp "$ROOT/leptoskit.toml" "$dir/leptoskit.toml"
 	cp "$ROOT/Cargo.toml" "$dir/Cargo.toml"
-	git -C "$dir" add leptoskit.toml Cargo.toml
+	cp "$ROOT/scripts/check-release-version.sh" "$dir/scripts/check-release-version.sh"
+	cat >"$dir/Cargo.lock" <<EOF
+# This file is automatically @generated by Cargo.
+version = 4
+
+[[package]]
+name = "openbudget_kit"
+version = "$APP_VERSION"
+
+[[package]]
+name = "openbudget_kit_app"
+version = "0.1.0"
+EOF
+	printf '{\n  "build": 42\n}\n' >"$dir/build.json"
+	git -C "$dir" add leptoskit.toml Cargo.toml Cargo.lock build.json scripts/check-release-version.sh
 	git -C "$dir" commit -q -m "fixture"
 	git -C "$dir" update-ref refs/remotes/origin/main HEAD
 }
@@ -823,6 +878,54 @@ git -C "$no_origin" update-ref -d refs/remotes/origin/main
 expect_source_fail "missing origin/main" "origin/main is not available" "$no_origin" \
 	bash "$RELEASE" source-check --sha "$source_sha" --mode workflow_run --build-number 1
 
+expect_source_fail "build counter mismatch" "does not match build.json build 42" "$source_repo" \
+	bash "$RELEASE" source-check --sha "$source_sha" --mode workflow_run --build-number 41
+
+bad_lock_repo="$TMP/source-lock-mismatch"
+cp -a "$source_repo" "$bad_lock_repo"
+replace_lock_root_version "$bad_lock_repo/Cargo.lock" 9.9.9
+git -C "$bad_lock_repo" add Cargo.lock
+git -C "$bad_lock_repo" commit -q -m "lock mismatch"
+git -C "$bad_lock_repo" update-ref refs/remotes/origin/main HEAD
+bad_lock_sha="$(git -C "$bad_lock_repo" rev-parse HEAD)"
+git -C "$bad_lock_repo" tag -f "v$APP_VERSION" "$bad_lock_sha" >/dev/null 2>&1
+expect_source_fail "lockfile mismatch" "Cargo.lock openbudget_kit version 9.9.9" "$bad_lock_repo" \
+	bash "$RELEASE" source-check --sha "$bad_lock_sha" --mode workflow_run --build-number 42
+
+cargo_mismatch_repo="$TMP/source-cargo-mismatch"
+cp -a "$source_repo" "$cargo_mismatch_repo"
+replace_in_file "s/^version = \"$CARGO_VERSION\"/version = \"9.9.9\"/" "$cargo_mismatch_repo/Cargo.toml"
+git -C "$cargo_mismatch_repo" add Cargo.toml
+git -C "$cargo_mismatch_repo" commit -q -m "cargo mismatch"
+git -C "$cargo_mismatch_repo" update-ref refs/remotes/origin/main HEAD
+cargo_mismatch_sha="$(git -C "$cargo_mismatch_repo" rev-parse HEAD)"
+git -C "$cargo_mismatch_repo" tag -f "v$APP_VERSION" "$cargo_mismatch_sha" >/dev/null 2>&1
+expect_source_fail "Cargo version mismatch" "leptoskit.toml [app].version $APP_VERSION does not match root Cargo.toml [package].version 9.9.9" \
+	"$cargo_mismatch_repo" \
+	bash "$RELEASE" source-check --sha "$cargo_mismatch_sha" --mode workflow_run --build-number 42
+
+missing_build_repo="$TMP/source-missing-build"
+cp -a "$source_repo" "$missing_build_repo"
+git -C "$missing_build_repo" rm -q build.json
+git -C "$missing_build_repo" commit -q -m "missing build"
+git -C "$missing_build_repo" update-ref refs/remotes/origin/main HEAD
+missing_build_sha="$(git -C "$missing_build_repo" rev-parse HEAD)"
+git -C "$missing_build_repo" tag -f "v$APP_VERSION" "$missing_build_sha" >/dev/null 2>&1
+expect_source_fail "missing build.json" "build.json is missing" "$missing_build_repo" \
+	bash "$RELEASE" source-check --sha "$missing_build_sha" --mode workflow_run --build-number 42
+
+bad_build_repo="$TMP/source-bad-build"
+cp -a "$source_repo" "$bad_build_repo"
+printf '{"build":0}\n' >"$bad_build_repo/build.json"
+git -C "$bad_build_repo" add build.json
+git -C "$bad_build_repo" commit -q -m "bad build"
+git -C "$bad_build_repo" update-ref refs/remotes/origin/main HEAD
+bad_build_sha="$(git -C "$bad_build_repo" rev-parse HEAD)"
+git -C "$bad_build_repo" tag -f "v$APP_VERSION" "$bad_build_sha" >/dev/null 2>&1
+expect_source_fail "invalid build.json" "build.json must contain a single positive integer build field" \
+	"$bad_build_repo" \
+	bash "$RELEASE" source-check --sha "$bad_build_sha" --mode workflow_run --build-number 42
+
 dry_repo="$TMP/dry-repo"
 make_repo "$dry_repo"
 dry_sha="$(git -C "$dry_repo" rev-parse HEAD)"
@@ -853,6 +956,11 @@ if (cd "$dry_repo" && bash "$RELEASE" dry-run --sha "$dry_sha" --version 9.9.9 -
 	fail "dry-run accepted a mismatched version"
 fi
 need "$(cat "$TMP/dry-version.log")" "does not match leptoskit.toml app.version" "dry-run version guard"
+if (cd "$dry_repo" && bash "$RELEASE" dry-run --sha "$dry_sha" --version "$APP_VERSION" --build-number 41) \
+	>"$TMP/dry-build.log" 2>&1; then
+	fail "dry-run accepted a mismatched build counter"
+fi
+need "$(cat "$TMP/dry-build.log")" "does not match build.json build 42" "dry-run build counter guard"
 
 # ---------------------------------------------------------------------------
 # Workflow preflight gate mock proof: normal pushes skip cleanly, unsuccessful
@@ -933,7 +1041,6 @@ run_preflight() {
 			HEAD_REPOSITORY=openbudgetfun/openbudget \
 			HEAD_SHA="$preflight_sha" \
 			INPUT_DRY_RUN= \
-			RUN_NUMBER=42 \
 			GH_TOKEN=synthetic-read-token \
 			GITHUB_OUTPUT="$TMP/preflight-output-$label" \
 			MOCK_GH_LOG="$TMP/preflight-gh-log-$label" \
@@ -1025,9 +1132,48 @@ git -C "$cargo_repo" commit -q -m cargo-mismatch
 git -C "$cargo_repo" update-ref refs/remotes/origin/main HEAD
 cargo_sha="$(git -C "$cargo_repo" rev-parse HEAD)"
 git -C "$cargo_repo" tag -a "v$APP_VERSION" -m "Release v$APP_VERSION" "$cargo_sha"
-preflight_fail cargo-mismatch "$cargo_repo" "Cargo.toml [package].version 9.9.9 does not match leptoskit.toml app.version $APP_VERSION" \
+preflight_fail cargo-mismatch "$cargo_repo" "leptoskit.toml [app].version $APP_VERSION does not match root Cargo.toml [package].version 9.9.9" \
 	HEAD_SHA="$cargo_sha" MOCK_RELEASE_JSON="$valid_release_json"
 [ ! -s "$TMP/preflight-gh-log-cargo-mismatch" ] || fail "preflight queried release API before Cargo.toml mismatch rejection"
+
+preflight_lock_repo="$TMP/preflight-lock-mismatch-repo"
+make_repo "$preflight_lock_repo"
+replace_lock_root_version "$preflight_lock_repo/Cargo.lock" 9.9.9
+git -C "$preflight_lock_repo" add Cargo.lock
+git -C "$preflight_lock_repo" commit -q -m "lock mismatch"
+git -C "$preflight_lock_repo" update-ref refs/remotes/origin/main HEAD
+preflight_lock_sha="$(git -C "$preflight_lock_repo" rev-parse HEAD)"
+git -C "$preflight_lock_repo" tag -a "v$APP_VERSION" -m "Release v$APP_VERSION" "$preflight_lock_sha"
+preflight_fail lock-mismatch "$preflight_lock_repo" "Cargo.lock openbudget_kit version 9.9.9 does not match root Cargo.toml [package].version $APP_VERSION" \
+	HEAD_SHA="$preflight_lock_sha" MOCK_RELEASE_JSON="$valid_release_json"
+[ ! -s "$TMP/preflight-gh-log-lock-mismatch" ] || fail "preflight queried release API before Cargo.lock mismatch rejection"
+
+preflight_missing_build="$TMP/preflight-missing-build-repo"
+make_repo "$preflight_missing_build"
+git -C "$preflight_missing_build" rm -q build.json
+git -C "$preflight_missing_build" commit -q -m "missing build"
+git -C "$preflight_missing_build" update-ref refs/remotes/origin/main HEAD
+preflight_missing_build_sha="$(git -C "$preflight_missing_build" rev-parse HEAD)"
+git -C "$preflight_missing_build" tag -a "v$APP_VERSION" -m "Release v$APP_VERSION" "$preflight_missing_build_sha"
+preflight_fail missing-build "$preflight_missing_build" "build.json is missing" \
+	HEAD_SHA="$preflight_missing_build_sha" MOCK_RELEASE_JSON="$valid_release_json"
+[ ! -s "$TMP/preflight-gh-log-missing-build" ] || fail "preflight queried release API before missing build.json rejection"
+
+for bad_build in '{"build":0}' '{"build":-1}' '{"build":"42"}' '{"build":42.5}' \
+	'{"build":42,"other":1}' '{}' '{"build":1 2}' '{"build":2100000001}' \
+	'{"build":1.0}' '{"build":01}' '{"build":42}{"build":42}'; do
+	preflight_bad_build="$TMP/preflight-bad-build-repo"
+	make_repo "$preflight_bad_build"
+	printf '%s\n' "$bad_build" >"$preflight_bad_build/build.json"
+	git -C "$preflight_bad_build" add build.json
+	git -C "$preflight_bad_build" commit -q -m "bad build"
+	git -C "$preflight_bad_build" update-ref refs/remotes/origin/main HEAD
+	preflight_bad_build_sha="$(git -C "$preflight_bad_build" rev-parse HEAD)"
+	git -C "$preflight_bad_build" tag -a "v$APP_VERSION" -m "Release v$APP_VERSION" "$preflight_bad_build_sha"
+	preflight_fail "bad-build-$bad_build" "$preflight_bad_build" "build.json must contain a single positive integer build field" \
+		HEAD_SHA="$preflight_bad_build_sha" MOCK_RELEASE_JSON="$valid_release_json"
+	[ ! -s "$TMP/preflight-gh-log-bad-build-$bad_build" ] || fail "preflight queried release API before invalid build.json rejection $bad_build"
+done
 
 preflight_ok dry-run "$preflight_repo" \
 	EVENT_NAME=workflow_dispatch EVENT_SHA="$preflight_sha" \
@@ -1035,6 +1181,7 @@ preflight_ok dry-run "$preflight_repo" \
 	INPUT_DRY_RUN=true
 file_has "$TMP/preflight-output-dry-run" "signing=false" "preflight manual dry-run output"
 file_has "$TMP/preflight-output-dry-run" "version=$APP_VERSION" "preflight manual dry-run version"
+file_has "$TMP/preflight-output-dry-run" "build_number=42" "preflight manual dry-run checked-in build"
 [ ! -s "$TMP/preflight-gh-log-dry-run" ] || fail "preflight manual dry-run called release API"
 preflight_fail dry-run-disabled "$preflight_repo" "dry_run must be true" \
 	EVENT_NAME=workflow_dispatch EVENT_SHA="$preflight_sha" \
@@ -1511,6 +1658,10 @@ assert_solana_success
 
 expect_build_fail play-aab play-cross SOLANA_KEYSTORE_BASE64="$KEYSTORE_B64" \
 	"must not receive SOLANA_KEYSTORE_BASE64"
+BUILD_NUM=43 expect_build_fail play-aab play-build-counter-mismatch \
+	"expected build number 43 does not match build.json build 42"
+BUILD_NUM=43 expect_build_fail solana-apk solana-build-counter-mismatch \
+	"expected build number 43 does not match build.json build 42"
 expect_build_fail solana-apk solana-cross PLAY_KEYSTORE_BASE64="$KEYSTORE_B64" \
 	"must not receive PLAY_KEYSTORE_BASE64"
 expect_build_fail play-aab play-missing-alias PLAY_KEY_ALIAS= \

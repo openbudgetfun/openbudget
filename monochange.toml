@@ -34,6 +34,18 @@ changelog = false
 [package.openbudget_kit]
 path = "."
 type = "cargo"
+# Keep leptoskit.toml [app].version in lockstep with the root Cargo version.
+versioned_files = [
+  { path = "leptoskit.toml", format = "toml", fields = ["app.version"] },
+]
+
+# Monotonic store build number (CFBundleVersion / Android versionCode),
+# incremented once per release and never reset across versions.
+[package.openbudget_kit.values.build]
+file = "build.json"
+field = "build"
+on_release = "increment"
+reset = "never"
 
 # =============================================================================
 # [group.*] — the product release identity

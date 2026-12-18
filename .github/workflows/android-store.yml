@@ -6,10 +6,16 @@ name: android-store
 #   cleanly when that run is unsuccessful or unrelated, and normal successful
 #   main pushes without a release tag peeled to exact HEAD skip signing;
 # - before any signing job runs, preflight requires the triggering origin
-#   fields, origin/main ancestry, clean exact HEAD, stable X.Y.Z versions
-#   matching root Cargo.toml and leptoskit.toml, tag v<app.version> peeled to
-#   exact HEAD, and a published, non-draft, non-prerelease GitHub release for
-#   that tag. GitHub API errors fail closed;
+#   fields, origin/main ancestry, clean exact HEAD, stable version agreement
+#   across root Cargo.toml, Cargo.lock and leptoskit.toml, a positive
+#   checked-in build.json counter, tag v<app.version> peeled to exact HEAD,
+#   and a published, non-draft, non-prerelease GitHub release for that tag.
+#   GitHub API errors fail closed;
+# - the release workflow publishes with GITHUB_TOKEN, which starts no
+#   workflows of its own, so this workflow listens only to its guarded
+#   workflow_run on main at the exact head_sha and always reads build.json
+#   from that immutable commit. It has no push/release trigger, so a
+#   published release cannot trigger duplicate signing;
 # - on manual workflow_dispatch from main, run only a public, credential-free,
 #   unsigned dry-run contract validation.
 #
@@ -82,7 +88,6 @@ jobs:
           HEAD_REPOSITORY: ${{ github.event.workflow_run.head_repository.full_name }}
           HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
           INPUT_DRY_RUN: ${{ inputs.dry_run }}
-          RUN_NUMBER: ${{ github.run_number }}
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
@@ -118,9 +123,6 @@ jobs:
           if [[ ${EVENT_NAME:-} == workflow_dispatch ]]; then
             [[ $origin_main == "$expected_sha" ]] || die "manual dry-run commit is not immutable origin/main"
           fi
-          run_number="${RUN_NUMBER:-}"
-          [[ $run_number =~ ^[1-9][0-9]*$ ]] || die "run number must be a positive integer"
-          [[ ${#run_number} -lt 10 || ( ${#run_number} -eq 10 && $run_number -le 2100000000 ) ]] || die "run number exceeds Android versionCode maximum"
           read_toml() {
             local file="$1" section="$2" key="$3"
             awk -v section="$section" -v key="$key" '
@@ -155,10 +157,12 @@ jobs:
               END { if (count != 1) exit 3; print value }
             ' "$file"
           }
-          version="$(read_toml leptoskit.toml app version)" || die "leptoskit.toml [app].version is invalid"
+          metadata="$(bash scripts/check-release-version.sh --root "$PWD" --format values)" ||
+            die "release version metadata check failed"
+          read -r version build_number <<<"$metadata"
+          [ -n "$version" ] && [ -n "$build_number" ] || die "release version metadata is invalid"
           package="$(read_toml leptoskit.toml native package_id)" || die "leptoskit.toml [native].package_id is invalid"
           platform="$(read_toml leptoskit.toml targets.android platform)" || die "leptoskit.toml [targets.android].platform is invalid"
-          [[ $version =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || die "leptoskit.toml app.version must be stable X.Y.Z"
           [[ $package == com.openbudget.app ]] || die "leptoskit.toml package_id must be com.openbudget.app"
           [[ $platform == android ]] || die "leptoskit.toml targets.android.platform must be android"
           tag="v$version"
@@ -169,15 +173,12 @@ jobs:
               {
                 printf 'sha=%s\n' "$expected_sha"
                 printf 'version=%s\n' "$version"
-                printf 'build_number=%s\n' "$run_number"
+                printf 'build_number=%s\n' "$build_number"
                 printf 'signing=%s\n' "$signing"
               } >>"$GITHUB_OUTPUT"
               printf 'No release tag %s peels to exact HEAD %s; skipping signed Android build.\n' "$tag" "$expected_sha"
               exit 0
             fi
-            cargo_version="$(read_toml Cargo.toml package version)" || die "Cargo.toml [package].version is invalid"
-            [[ $cargo_version =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || die "Cargo.toml [package].version must be stable X.Y.Z"
-            [[ $cargo_version == "$version" ]] || die "Cargo.toml [package].version $cargo_version does not match leptoskit.toml app.version $version"
             release_json="$(gh api "repos/openbudgetfun/openbudget/releases/tags/$tag" 2>/dev/null)" ||
               die "could not query the published GitHub release for tag $tag; refusing to sign"
             printf '%s\n' "$release_json" | jq -e --arg tag "$tag" '
@@ -193,11 +194,11 @@ jobs:
           {
             printf 'sha=%s\n' "$expected_sha"
             printf 'version=%s\n' "$version"
-            printf 'build_number=%s\n' "$run_number"
+            printf 'build_number=%s\n' "$build_number"
             printf 'signing=%s\n' "$signing"
           } >>"$GITHUB_OUTPUT"
           printf 'Verified %s source: commit=%s version=%s build=%s signing=%s.\n' \
-            "$EVENT_NAME" "$expected_sha" "$version" "$run_number" "$signing"
+            "$EVENT_NAME" "$expected_sha" "$version" "$build_number" "$signing"
 
   dry-run:
     name: Public unsigned credential-free dry run
@@ -272,13 +273,14 @@ jobs:
           HEAD_REPOSITORY: ${{ github.event.workflow_run.head_repository.full_name }}
           EXPECTED_SHA: ${{ needs.preflight.outputs.sha }}
           EXPECTED_VERSION: ${{ needs.preflight.outputs.version }}
+          EXPECTED_BUILD_NUMBER: ${{ needs.preflight.outputs.build_number }}
         run: |
           set -euo pipefail
           die() { printf 'android-store guard: %s\n' "$*" >&2; exit 1; }
           [[ ${EVENT_NAME:-} == workflow_run && ${REF:-} == refs/heads/main ]] || die "signing requires a workflow_run from refs/heads/main"
           [[ ${WORKFLOW_CONCLUSION:-} == success && ${WORKFLOW_EVENT:-} == push ]] || die "signing requires a successful release push workflow_run"
           [[ ${HEAD_BRANCH:-} == main && ${HEAD_REPOSITORY:-} == openbudgetfun/openbudget ]] || die "signing requires the OpenBudget main release workflow origin"
-          [[ ${EXPECTED_SHA:-} =~ ^[0-9a-f]{40}$ && ${EXPECTED_VERSION:-} =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || die "preflight source identity is invalid"
+          [[ ${EXPECTED_SHA:-} =~ ^[0-9a-f]{40}$ && ${EXPECTED_VERSION:-} =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ && ${EXPECTED_BUILD_NUMBER:-} =~ ^[1-9][0-9]*$ ]] || die "preflight source identity is invalid"
           origin_main="$(git rev-parse --verify "refs/remotes/origin/main^{commit}" 2>/dev/null)" || die "origin/main is missing"
           [[ $(git rev-parse HEAD) == "$EXPECTED_SHA" ]] || die "checked out commit does not match the verified SHA"
           [[ -z "$(git status --porcelain)" ]] || die "checkout has working tree changes"
@@ -286,7 +288,10 @@ jobs:
           git merge-base --is-ancestor "$EXPECTED_SHA" "$origin_main" || die "verified commit is not on origin/main"
           tag_commit="$(git rev-parse --verify "refs/tags/v${EXPECTED_VERSION}^{commit}" 2>/dev/null)" || die "missing release tag v$EXPECTED_VERSION"
           [[ $tag_commit == "$EXPECTED_SHA" ]] || die "release tag does not point to the verified immutable SHA"
-          printf 'Re-verified immutable release commit %s tag v%s before repository scripts.\n' "$EXPECTED_SHA" "$EXPECTED_VERSION"
+          bash scripts/check-release-version.sh --root "$PWD" \
+            --expect-version "$EXPECTED_VERSION" \
+            --expect-build "$EXPECTED_BUILD_NUMBER"
+          printf 'Re-verified immutable release commit %s tag v%s build %s before repository scripts.\n' "$EXPECTED_SHA" "$EXPECTED_VERSION" "$EXPECTED_BUILD_NUMBER"
 
       - name: Install pinned Rust toolchain and Android targets
         uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # pinned
@@ -376,13 +381,14 @@ jobs:
           HEAD_REPOSITORY: ${{ github.event.workflow_run.head_repository.full_name }}
           EXPECTED_SHA: ${{ needs.preflight.outputs.sha }}
           EXPECTED_VERSION: ${{ needs.preflight.outputs.version }}
+          EXPECTED_BUILD_NUMBER: ${{ needs.preflight.outputs.build_number }}
         run: |
           set -euo pipefail
           die() { printf 'android-store guard: %s\n' "$*" >&2; exit 1; }
           [[ ${EVENT_NAME:-} == workflow_run && ${REF:-} == refs/heads/main ]] || die "signing requires a workflow_run from refs/heads/main"
           [[ ${WORKFLOW_CONCLUSION:-} == success && ${WORKFLOW_EVENT:-} == push ]] || die "signing requires a successful release push workflow_run"
           [[ ${HEAD_BRANCH:-} == main && ${HEAD_REPOSITORY:-} == openbudgetfun/openbudget ]] || die "signing requires the OpenBudget main release workflow origin"
-          [[ ${EXPECTED_SHA:-} =~ ^[0-9a-f]{40}$ && ${EXPECTED_VERSION:-} =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || die "preflight source identity is invalid"
+          [[ ${EXPECTED_SHA:-} =~ ^[0-9a-f]{40}$ && ${EXPECTED_VERSION:-} =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ && ${EXPECTED_BUILD_NUMBER:-} =~ ^[1-9][0-9]*$ ]] || die "preflight source identity is invalid"
           origin_main="$(git rev-parse --verify "refs/remotes/origin/main^{commit}" 2>/dev/null)" || die "origin/main is missing"
           [[ $(git rev-parse HEAD) == "$EXPECTED_SHA" ]] || die "checked out commit does not match the verified SHA"
           [[ -z "$(git status --porcelain)" ]] || die "checkout has working tree changes"
@@ -390,7 +396,10 @@ jobs:
           git merge-base --is-ancestor "$EXPECTED_SHA" "$origin_main" || die "verified commit is not on origin/main"
           tag_commit="$(git rev-parse --verify "refs/tags/v${EXPECTED_VERSION}^{commit}" 2>/dev/null)" || die "missing release tag v$EXPECTED_VERSION"
           [[ $tag_commit == "$EXPECTED_SHA" ]] || die "release tag does not point to the verified immutable SHA"
-          printf 'Re-verified immutable release commit %s tag v%s before repository scripts.\n' "$EXPECTED_SHA" "$EXPECTED_VERSION"
+          bash scripts/check-release-version.sh --root "$PWD" \
+            --expect-version "$EXPECTED_VERSION" \
+            --expect-build "$EXPECTED_BUILD_NUMBER"
+          printf 'Re-verified immutable release commit %s tag v%s build %s before repository scripts.\n' "$EXPECTED_SHA" "$EXPECTED_VERSION" "$EXPECTED_BUILD_NUMBER"
 
       - name: Install pinned Rust toolchain and Android targets
         uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # pinned

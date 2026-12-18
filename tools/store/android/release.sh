@@ -21,6 +21,7 @@ STAGE_REL=.leptoskit/android-store-artifacts
 app_version=""
 app_name=""
 package_id=""
+configured_build_number=""
 secret_dir=""
 stage_dir=""
 build_succeeded=false
@@ -137,9 +138,6 @@ toml_platforms_has_android() {
 load_config() {
 	local toml="$root/leptoskit.toml"
 	[ -f "$toml" ] || die "leptoskit.toml is missing"
-	app_version="$(toml_string "$toml" app version)" ||
-		die "leptoskit.toml has no single [app].version string"
-	require_stable_version "$app_version"
 	app_name="$(toml_string "$toml" app name)" ||
 		die "leptoskit.toml has no single [app].name string"
 	[[ $app_name =~ ^[A-Za-z0-9._-]+$ ]] || die "leptoskit.toml [app].name has unexpected characters"
@@ -151,6 +149,14 @@ load_config() {
 		die "leptoskit.toml has no single [targets.android].platform string"
 	[ "$android_platform" = android ] || die "leptoskit.toml [targets.android].platform must be android"
 	toml_platforms_has_android "$toml" || die "leptoskit.toml [app].platforms must include android"
+	local checker="$root/scripts/check-release-version.sh" metadata
+	[ -f "$checker" ] || die "scripts/check-release-version.sh is missing"
+	metadata="$(bash "$checker" --root "$root" --format values)" ||
+		die "release version metadata check failed"
+	read -r app_version configured_build_number <<<"$metadata"
+	[ -n "$app_version" ] && [ -n "$configured_build_number" ] ||
+		die "release version metadata is invalid"
+	require_build_number "$configured_build_number"
 }
 
 verify_source() {
@@ -187,7 +193,7 @@ verify_source() {
 }
 
 cmd_source_check() {
-	local expected_sha="" mode="" build_number="${BUILD_NUMBER:-1}" output_file=""
+	local expected_sha="" mode="" build_number="${BUILD_NUMBER:-}" output_file=""
 	while [ "$#" -gt 0 ]; do
 		case "$1" in
 		--sha)
@@ -215,8 +221,16 @@ cmd_source_check() {
 	done
 	[ -n "$expected_sha" ] || die "source-check requires --sha"
 	[ -n "$mode" ] || die "source-check requires --mode"
-	require_build_number "$build_number"
+	if [ -n "$build_number" ]; then
+		require_build_number "$build_number"
+	fi
 	verify_source "$expected_sha" "$mode"
+	if [ -z "$build_number" ]; then
+		build_number="$configured_build_number"
+	fi
+	require_build_number "$build_number"
+	[ "$build_number" = "$configured_build_number" ] ||
+		die "expected build number $build_number does not match build.json build $configured_build_number"
 	local signing=false
 	[ "$mode" = workflow_run ] && signing=true
 	if [ -n "$output_file" ]; then
@@ -228,7 +242,7 @@ cmd_source_check() {
 }
 
 cmd_dry_run() {
-	local expected_sha="" expected_version="" build_number="${BUILD_NUMBER:-1}"
+	local expected_sha="" expected_version="" build_number="${BUILD_NUMBER:-}"
 	while [ "$#" -gt 0 ]; do
 		case "$1" in
 		--sha)
@@ -251,7 +265,9 @@ cmd_dry_run() {
 	done
 	[ -n "$expected_sha" ] || die "dry-run requires --sha"
 	[ -n "$expected_version" ] || die "dry-run requires --version"
-	require_build_number "$build_number"
+	if [ -n "$build_number" ]; then
+		require_build_number "$build_number"
+	fi
 	for name in PLAY_KEYSTORE_BASE64 PLAY_KEYSTORE_PASSWORD PLAY_KEY_ALIAS PLAY_KEY_PASSWORD \
 		SOLANA_KEYSTORE_BASE64 SOLANA_KEYSTORE_PASSWORD SOLANA_KEY_ALIAS SOLANA_KEY_PASSWORD \
 		LEPTOSKIT_ANDROID_KEYSTORE LEPTOSKIT_ANDROID_KEYSTORE_BASE64 \
@@ -262,6 +278,12 @@ cmd_dry_run() {
 	verify_source "$expected_sha" workflow_dispatch
 	[ "$app_version" = "$expected_version" ] ||
 		die "expected version $expected_version does not match leptoskit.toml app.version $app_version"
+	if [ -z "$build_number" ]; then
+		build_number="$configured_build_number"
+	fi
+	require_build_number "$build_number"
+	[ "$build_number" = "$configured_build_number" ] ||
+		die "expected build number $build_number does not match build.json build $configured_build_number"
 	printf 'Public dry-run passed: package=%s version=%s build=%s commit=%s.\n' \
 		"$PACKAGE_ID" "$app_version" "$build_number" "$expected_sha"
 }
@@ -411,6 +433,8 @@ cmd_build() {
 	verify_source "$expected_sha" workflow_run
 	[ "$app_version" = "$expected_version" ] ||
 		die "expected version $expected_version does not match leptoskit.toml app.version $app_version"
+	[ "$build_number" = "$configured_build_number" ] ||
+		die "expected build number $build_number does not match build.json build $configured_build_number"
 
 	local prefix artifact_ext other_prefix artifact_label
 	case "$kind" in

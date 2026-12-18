@@ -8,11 +8,12 @@ name: ios-store
 #
 # The existing release workflow tags and publishes with GITHUB_TOKEN, and
 # GitHub does not start new workflows from those token-made events. This
-# workflow therefore uses `workflow_run` on `release` and pins the checkout to
-# the triggering run's immutable main commit `head_sha`. Manual dispatch never
-# takes a commit input: it builds the credential-free unsigned dry run by
-# default and may only build signed when main HEAD is the exact published
-# stable release.
+# workflow therefore uses the guarded `workflow_run` on `release` main at the
+# exact `head_sha` as the single automatic signing path; it has no push or
+# release trigger, so a publication cannot trigger duplicate signing. Manual
+# dispatch never takes a commit input: it builds the credential-free unsigned
+# dry run by default and may only build signed when main HEAD is the exact
+# published stable release.
 on:
   workflow_run:
     workflows: [release]
@@ -52,6 +53,7 @@ jobs:
     outputs:
       sha: ${{ steps.source.outputs.sha }}
       version: ${{ steps.source.outputs.version }}
+      build_number: ${{ steps.source.outputs.build_number }}
       app_name: ${{ steps.source.outputs.app_name }}
       bundle_id: ${{ steps.source.outputs.bundle_id }}
       is_release: ${{ steps.source.outputs.is_release }}
@@ -109,7 +111,6 @@ jobs:
               END { if (!found) exit 1 }
             ' "$1"
           }
-
           sha="$EXPECTED_SHA"
           [[ "$sha" =~ ^[0-9a-f]{40}$ ]] ||
             die "expected commit must be a lowercase 40-character SHA"
@@ -125,13 +126,13 @@ jobs:
           git merge-base --is-ancestor "$sha" refs/remotes/origin/main ||
             die "commit $sha is not on origin/main; refusing an unmerged commit"
 
-          cargo_version="$(toml_value Cargo.toml '[package]' version)" ||
-            die "Cargo.toml is missing [package].version"
-          if ! [[ "$cargo_version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
-            die "Cargo.toml [package].version must be a stable X.Y.Z version (got '$cargo_version')"
-          fi
+          metadata="$(bash scripts/check-release-version.sh --root "$PWD" --format values)" ||
+            die "release version metadata check failed"
+          read -r app_version build_number <<<"$metadata"
+          [ -n "$app_version" ] && [ -n "$build_number" ] ||
+            die "release version metadata is invalid"
 
-          tag_name="v$cargo_version"
+          tag_name="v$app_version"
           tag_commit="$(git rev-parse -q --verify "refs/tags/${tag_name}^{commit}" 2>/dev/null || true)"
           tag_matches=false
           if [ -n "$tag_commit" ] && [ "$tag_commit" = "$sha" ]; then
@@ -143,6 +144,7 @@ jobs:
               {
                 printf 'sha=%s\n' "$sha"
                 printf 'version=%s\n' ""
+                printf 'build_number=%s\n' ""
                 printf 'app_name=%s\n' ""
                 printf 'bundle_id=%s\n' ""
                 printf 'is_release=false\n'
@@ -154,17 +156,10 @@ jobs:
             fi
           fi
 
-          app_version="$(toml_value leptoskit.toml '[app]' version)" ||
-            die "leptoskit.toml is missing [app].version"
           app_name="$(toml_value leptoskit.toml '[app]' name)" ||
             die "leptoskit.toml is missing [app].name"
           bundle_id="$(toml_value leptoskit.toml '[native]' package_id)" ||
             die "leptoskit.toml is missing [native].package_id"
-          if ! [[ "$app_version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
-            die "leptoskit.toml [app].version must be a stable X.Y.Z version (got '$app_version')"
-          fi
-          [ "$app_version" = "$cargo_version" ] ||
-            die "leptoskit.toml [app].version $app_version must match root Cargo.toml [package].version $cargo_version (Monochange versions the root package)"
           [[ "$app_name" =~ ^[A-Za-z0-9._-]+$ ]] ||
             die "leptoskit.toml [app].name must be a simple non-empty name"
           [ "$bundle_id" = "com.openbudget.app" ] ||
@@ -189,12 +184,13 @@ jobs:
           {
             printf 'sha=%s\n' "$sha"
             printf 'version=%s\n' "$app_version"
+            printf 'build_number=%s\n' "$build_number"
             printf 'app_name=%s\n' "$app_name"
             printf 'bundle_id=%s\n' "$bundle_id"
             printf 'is_release=%s\n' "$is_release"
           } >> "${GITHUB_OUTPUT:?GITHUB_OUTPUT is required}"
-          printf 'Verified immutable main commit %s (stable version %s, release tag: %s).\n' \
-            "$sha" "$app_version" "$is_release"
+          printf 'Verified immutable main commit %s (stable version %s, build %s, release tag: %s).\n' \
+            "$sha" "$app_version" "$build_number" "$is_release"
 
   dry-run:
     name: Manual credential-free iOS dry run
@@ -235,6 +231,7 @@ jobs:
           EXPECTED_VERSION: ${{ needs.preflight.outputs.version }}
           EXPECTED_APP_NAME: ${{ needs.preflight.outputs.app_name }}
           EXPECTED_BUNDLE_ID: ${{ needs.preflight.outputs.bundle_id }}
+          BUILD_NUMBER: ${{ needs.preflight.outputs.build_number }}
         run: |
           set -euo pipefail
           bash tools/store/ios/release.sh dry-run \
@@ -242,7 +239,7 @@ jobs:
             --version "$EXPECTED_VERSION" \
             --app-name "$EXPECTED_APP_NAME" \
             --bundle-id "$EXPECTED_BUNDLE_ID" \
-            --build-number 1
+            --build-number "$BUILD_NUMBER"
 
   signed-build:
     name: Build and validate signed iOS IPA
@@ -266,6 +263,67 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      - name: Re-verify immutable origin commit, tag and checked-in versions
+        shell: bash
+        env:
+          EXPECTED_SHA: ${{ needs.preflight.outputs.sha }}
+          EXPECTED_VERSION: ${{ needs.preflight.outputs.version }}
+          EXPECTED_BUILD_NUMBER: ${{ needs.preflight.outputs.build_number }}
+          EXPECTED_APP_NAME: ${{ needs.preflight.outputs.app_name }}
+          EXPECTED_BUNDLE_ID: ${{ needs.preflight.outputs.bundle_id }}
+        run: |
+          set -euo pipefail
+          die() { printf 'ios-store guard: %s\n' "$*" >&2; exit 1; }
+          [[ $EXPECTED_SHA =~ ^[0-9a-f]{40}$ ]] || die "preflight SHA is invalid"
+          [[ $EXPECTED_VERSION =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || die "preflight version is invalid"
+          [[ $EXPECTED_BUILD_NUMBER =~ ^[1-9][0-9]*$ ]] || die "preflight build number is invalid"
+          origin_main="$(git rev-parse --verify "refs/remotes/origin/main^{commit}" 2>/dev/null)" || die "origin/main is missing"
+          [[ $(git rev-parse HEAD) == "$EXPECTED_SHA" ]] || die "checked out commit does not match the verified SHA"
+          [[ -z "$(git status --porcelain)" ]] || die "checkout has working tree changes"
+          git cat-file -e "$EXPECTED_SHA^{commit}" 2>/dev/null || die "verified commit is missing"
+          git merge-base --is-ancestor "$EXPECTED_SHA" "$origin_main" || die "verified commit is not on origin/main"
+          tag_commit="$(git rev-parse --verify "refs/tags/v${EXPECTED_VERSION}^{commit}" 2>/dev/null)" || die "missing release tag v$EXPECTED_VERSION"
+          [[ $tag_commit == "$EXPECTED_SHA" ]] || die "release tag does not point to the verified immutable SHA"
+          toml_value() {
+            awk -v section="$2" -v key="$3" '
+              {
+                line = $0
+                sub(/[[:space:]]*#.*/, "", line)
+                gsub(/^[[:space:]]+|[[:space:]]+$/, "", line)
+                if (line ~ /^\[/) {
+                  in_section = (line == section)
+                  next
+                }
+                if (!in_section) next
+                eq = index(line, "=")
+                if (eq == 0) next
+                name = substr(line, 1, eq - 1)
+                gsub(/[[:space:]]+$/, "", name)
+                if (name != key) next
+                value = substr(line, eq + 1)
+                gsub(/^[[:space:]]+|[[:space:]]+$/, "", value)
+                if (substr(value, 1, 1) == "\"") {
+                  value = substr(value, 2)
+                  sub(/".*/, "", value)
+                } else if (substr(value, 1, 1) == "\047") {
+                  value = substr(value, 2)
+                  sub(/\047.*/, "", value)
+                }
+                print value
+                found = 1
+                exit
+              }
+              END { if (!found) exit 1 }
+            ' "$1"
+          }
+          bash scripts/check-release-version.sh --root "$PWD" \
+            --expect-version "$EXPECTED_VERSION" \
+            --expect-build "$EXPECTED_BUILD_NUMBER"
+          app_name="$(toml_value leptoskit.toml '[app]' name)" || die "leptoskit.toml is missing [app].name"
+          bundle_id="$(toml_value leptoskit.toml '[native]' package_id)" || die "leptoskit.toml is missing [native].package_id"
+          [[ $app_name == "$EXPECTED_APP_NAME" && $bundle_id == "$EXPECTED_BUNDLE_ID" ]] || die "leptoskit.toml app identity does not match preflight"
+          printf 'Re-verified immutable release commit %s tag v%s build %s before repository scripts.\n' "$EXPECTED_SHA" "$EXPECTED_VERSION" "$EXPECTED_BUILD_NUMBER"
+
       - name: validate Xcode 26 and iPhoneOS SDK 26
         shell: bash
         run: bash tools/store/ios/validate-xcode.sh
@@ -287,7 +345,7 @@ jobs:
           EXPECTED_VERSION: ${{ needs.preflight.outputs.version }}
           EXPECTED_APP_NAME: ${{ needs.preflight.outputs.app_name }}
           EXPECTED_BUNDLE_ID: ${{ needs.preflight.outputs.bundle_id }}
-          BUILD_NUMBER: ${{ github.run_number }}
+          BUILD_NUMBER: ${{ needs.preflight.outputs.build_number }}
         run: |
           set -euo pipefail
           if [ -z "${OP_SERVICE_ACCOUNT_TOKEN:-}" ]; then
