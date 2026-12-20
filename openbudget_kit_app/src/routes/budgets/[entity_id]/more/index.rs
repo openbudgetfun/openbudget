@@ -941,7 +941,8 @@ pub fn Page(route: &More, navigation: &Navigation) -> Element {
 						.child(ai_connections::section(ai_apps))
 						.child(account(navigation, &session))
 						.child(private_mode::section(private_open))
-						.child(plans::section(plan_open)),
+						.child(plans::section(plan_open))
+						.child(crate::components::budget_picker::worth::settings(&session, &route.entity_id)),
 				),
 		);
 

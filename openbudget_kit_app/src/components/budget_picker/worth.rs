@@ -1,0 +1,272 @@
+//! Totals and conversions come from the same server snapshot.
+use leptoskit::native::Role;
+use leptoskit::prelude::*;
+use openbudget_api::NetWorthView;
+use openbudget_messages::En;
+use openbudget_messages::Messages;
+
+use crate::components::balances::named_amount;
+use crate::components::calm;
+use crate::components::calm::Unavailable;
+use crate::remember_keyed;
+use crate::services::session::Session;
+use crate::services::tasks;
+
+#[derive(Clone)]
+pub(crate) enum Read<T> {
+	Loading,
+	Failed,
+	Ready(T),
+}
+
+/// Each optional panel owns its failure and retry independently of the page.
+#[track_caller]
+pub(crate) fn read<T: Clone + Send + Sync + 'static>(
+	key: impl std::hash::Hash,
+	session: &Session,
+	load: impl AsyncFn(openbudget_api::Client, String) -> Result<T, openbudget_api::Error> + 'static,
+) -> (Read<T>, RwSignal<u32>) {
+	let key = (session.generation(), key);
+	let retry = remember_keyed(&key, || 0u32);
+	let attempt = (key, retry.get());
+	let state = remember_keyed(&attempt, || Read::Loading);
+	let session = session.clone();
+	remember_keyed(&attempt, move || {
+		tasks::spawn(async move {
+			let result = session.request(|client, token| load(client, token)).await;
+			let _ = state.try_set(match result {
+				Ok(value) => Read::Ready(value),
+				Err(_) => Read::Failed,
+			});
+		});
+		true
+	});
+	(state.get(), retry)
+}
+
+pub(crate) fn warnings(view: &NetWorthView) -> Vec<String> {
+	let mut lines = vec![];
+	if !view.is_complete {
+		lines.push(En.worth_partial().to_owned());
+	}
+	if !view.missing_currency_codes.is_empty() {
+		lines.push(format!(
+			"{} · {}",
+			En.worth_missing(),
+			view.missing_currency_codes.join(", ")
+		));
+	}
+	if view.has_stale_rates {
+		lines.push(En.worth_stale().to_owned());
+	}
+	lines
+}
+
+pub(crate) fn summary(view: &NetWorthView, title: &str) -> Element {
+	let code = &view.currency_code;
+	View()
+		.class("gap-1")
+		.child(calm::section_heading(title))
+		.child(
+			Text(named_amount(view.net_worth_minor, code))
+				.class(crate::theme::FIGURES)
+				.class("text-2xl font-bold"),
+		)
+		.child(Text(format!(
+			"{} {} · {} {}",
+			En.worth_assets(),
+			named_amount(view.assets_minor, code),
+			En.worth_debts(),
+			named_amount(view.liabilities_minor, code)
+		)))
+		.children(
+			warnings(view)
+				.into_iter()
+				.map(|line| Text(line).role(Role::Alert)),
+		)
+}
+
+pub(super) fn combined(session: &Session) -> Element {
+	let (state, retry) = read("combined", session, async |client, token| {
+		client.report_net_worth(&token, None, None, None).await
+	});
+	match state {
+		Read::Loading => Text(En.worth_loading()),
+		Read::Failed => calm::error_retry(En.worth_error(), move || retry.update(|n| *n += 1)),
+		Read::Ready(view) => summary(&view, En.worth_combined()),
+	}
+}
+
+pub(crate) fn settings(session: &Session, id: &str) -> Element {
+	let open = remember_keyed(&(session.generation(), id), || false);
+	let toggle = calm::action(if open.get() {
+		En.worth_close()
+	} else {
+		En.worth_options()
+	})
+	.on_press(move || open.update(|v| *v = !*v));
+	if !open.get() {
+		return toggle;
+	}
+	View()
+		.class("gap-2")
+		.child(toggle)
+		.child(currency(session))
+		.child(inclusion(session, id))
+}
+
+fn currency(session: &Session) -> Element {
+	let (state, retry) = read("reporting-code", session, async |client, token| {
+		client.reporting_settings(&token).await
+	});
+	let saved = match state {
+		Read::Loading => return Text(En.worth_loading()),
+		Read::Failed => {
+			return calm::error_retry(En.worth_read_error(), move || retry.update(|n| *n += 1));
+		}
+		Read::Ready(row) => row.reporting_currency_code,
+	};
+	let key = (session.generation(), &saved);
+	let draft = remember_keyed(&key, || saved.clone());
+	let failed = remember_keyed(&key, || false);
+	let saving = remember_keyed(&key, || false);
+	let code = openbudget_money::normalize_currency_code(&draft.get());
+	let valid = openbudget_money::currency_for_code(&code).is_some();
+	let session = session.clone();
+	View()
+		.class("gap-1")
+		.child(Text(format!("{} · {saved}", En.worth_code())).class("text-base font-semibold"))
+		.child(
+			TextInput()
+				.aria_label(En.worth_code())
+				.value(draft.get())
+				.on_change(move |s| {
+					failed.set(false);
+					draft.set(s.to_owned())
+				}),
+		)
+		.children((!valid).then(|| Text(En.worth_invalid())))
+		.children(
+			failed
+				.get()
+				.then(|| Text(En.worth_failed()).role(Role::Alert)),
+		)
+		.child(
+			calm::action(En.worth_save())
+				.unavailable(saving.get().then_some(En.worth_saving()))
+				.enabled(valid && saved != code && !saving.get())
+				.on_press(move || {
+					if saving.get_untracked() {
+						return;
+					}
+					let (session, code) = (session.clone(), code.clone());
+					saving.set(true);
+					tasks::spawn(async move {
+						let result = session
+							.request(|client, token| {
+								let code = code.clone();
+								async move { client.update_reporting_currency(&token, &code).await }
+							})
+							.await;
+						if result.is_ok_and(|row| row.reporting_currency_code == code) {
+							let _ = retry.try_update(|n| *n += 1);
+						} else {
+							let _ = failed.try_set(true);
+						}
+						let _ = saving.try_set(false);
+					});
+				}),
+		)
+}
+
+fn inclusion(session: &Session, id: &str) -> Element {
+	let entity = id.to_owned();
+	let (state, retry) = read(("inclusion", id), session, async move |client, token| {
+		client.worth_preference(&token, &entity, None).await
+	});
+	let included = match state {
+		Read::Loading => return Text(En.worth_loading()),
+		Read::Failed => {
+			return calm::error_retry(En.worth_read_error(), move || retry.update(|n| *n += 1));
+		}
+		Read::Ready(row) => row.include_in_net_worth,
+	};
+	let key = (session.generation(), id, included);
+	let saving = remember_keyed(&key, || false);
+	let failed = remember_keyed(&key, || false);
+	let session = session.clone();
+	let id = id.to_owned();
+	View()
+		.class("gap-1")
+		.child(Text(if included {
+			En.worth_included()
+		} else {
+			En.worth_excluded()
+		}))
+		.children(
+			failed
+				.get()
+				.then(|| Text(En.worth_unsupported()).role(Role::Alert)),
+		)
+		.child(
+			calm::action(if included {
+				En.worth_exclude()
+			} else {
+				En.worth_include()
+			})
+			.unavailable(saving.get().then_some(En.worth_saving()))
+			.on_press(move || {
+				if saving.get_untracked() {
+					return;
+				}
+				saving.set(true);
+				let (session, id) = (session.clone(), id.clone());
+				tasks::spawn(async move {
+					// PARITY-SEAM: entity.update must persist includeInNetWorth. Verify the reply before changing the label.
+					let result = session
+						.request(|client, token| {
+							let id = id.clone();
+							async move { client.worth_preference(&token, &id, Some(!included)).await }
+						})
+						.await;
+					if result.is_ok() {
+						let _ = retry.try_update(|n| *n += 1);
+					} else {
+						let _ = failed.try_set(true);
+					}
+					let _ = saving.try_set(false);
+				});
+			}),
+		)
+}
+
+pub(super) fn badge(session: &Session, budget: &openbudget_api::Entity) -> Option<Element> {
+	let ids = [budget.id.clone()?];
+	let code = budget.base_currency_code.clone();
+	let (state, _) = read(
+		("badge", ids.clone(), code.clone()),
+		session,
+		async move |client, token| {
+			client
+				.report_net_worth(&token, Some(&ids), Some(&code), None)
+				.await
+		},
+	);
+	let Read::Ready(view) = state else {
+		return None;
+	};
+	Some(
+		View()
+			.class("gap-1")
+			.child(Text(format!(
+				"{} · {}",
+				En.worth_title(),
+				named_amount(view.net_worth_minor, &view.currency_code)
+			)))
+			.children(
+				warnings(&view)
+					.into_iter()
+					.map(|warning| Text(warning).class("text-sm")),
+			),
+	)
+}
