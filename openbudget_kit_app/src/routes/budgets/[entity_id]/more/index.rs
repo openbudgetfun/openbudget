@@ -1019,6 +1019,7 @@ pub fn Page(route: &More, navigation: &Navigation) -> Element {
 			)
 	});
 
+	let notes_open = remember_keyed(&(key.clone(), "release-notes"), || false);
 	let ai_apps = remember_keyed(&(key.clone(), "ai-apps"), || false);
 	let people_open = remember_keyed(&(key.clone(), "people"), || false);
 	let private_open = remember_keyed(&(key.clone(), "private-mode"), || false);
@@ -1047,13 +1048,13 @@ pub fn Page(route: &More, navigation: &Navigation) -> Element {
 					View()
 						.class("min-w-0 gap-8 min-[1024px]:w-[22rem] min-[1024px]:shrink-0")
 						.child(appearance_choice())
-						.child(crate::services::display::options())
 						.children(keyboard)
 						.child(ai_connections::section(ai_apps))
 						.child(account(navigation, &session))
 						.child(private_mode::section(private_open))
 						.child(plans::section(plan_open))
-						.child(crate::components::budget_picker::worth::settings(&session, &route.entity_id)),
+						.child(crate::components::budget_picker::worth::settings(&session, &route.entity_id))
+						.child(crate::services::display::options(notes_open)),
 				),
 		);
 
@@ -1072,6 +1073,7 @@ pub fn Page(route: &More, navigation: &Navigation) -> Element {
 		.class("relative h-full min-h-0 w-full")
 		.class(crate::theme::BG_PAPER)
 		.child(page)
+		.children(notes_open.get().then(|| crate::services::display::sheet(notes_open)))
 		.children(screen.shortcuts.get().then(|| shortcuts_sheet(&screen)))
 		.children(
 			ai_apps

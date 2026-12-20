@@ -961,7 +961,7 @@ fn create_budget(name: &str) -> (&'static str, Value, &'static str, Value) {
 		"entity/create",
 		json!({
 			"name":name, "kind":"individual", "countryCode":"GB", "baseCurrencyCode":"GBP",
-			"timeZone":"Europe/London", "fiscalYearEndMonth":null, "fiscalYearEndDay":null,
+			"timeZone":"Europe/London", "fiscalYearEndMonth":4, "fiscalYearEndDay":5,
 			"linkedPersonalEntityId":null
 		}),
 		entity("home", name),

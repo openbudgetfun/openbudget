@@ -247,9 +247,8 @@ fn choices(
 		))
 }
 
-pub(crate) fn options() -> Element {
+pub(crate) fn options(notes: RwSignal<bool>) -> Element {
 	let p = get();
-	let notes = remember_keyed(&"notes", || false);
 	View()
 		.class("gap-3")
 		.child(calm::section_heading(En.prefs_display()))
@@ -303,22 +302,23 @@ pub(crate) fn options() -> Element {
 		))
 		.child(Text(format!("{} {}", En.prefs_version(), release())))
 		.child(calm::action(En.whats_new_title()).on_press(move || notes.set(true)))
-		.children(notes.get().then(|| {
-			use crate::components::ledger_layout;
-			let close = move || {
-				notes.set(false);
-				if notes::current_available() {
-					edit(|p| p.seen = true)
-				}
-			};
-			ledger_layout::sheet(
-				En.whats_new_title(),
-				"notes-sheet",
-				ledger_layout::Form::Fit,
-				ledger_layout::pane(notes::content(close)),
-				close,
-			)
-		}))
+}
+
+pub(crate) fn sheet(notes: RwSignal<bool>) -> Element {
+	use crate::components::ledger_layout;
+	let close = move || {
+		notes.set(false);
+		if notes::current_available() {
+			edit(|p| p.seen = true)
+		}
+	};
+	ledger_layout::sheet(
+		En.whats_new_title(),
+		"notes-sheet",
+		ledger_layout::Form::Fit,
+		ledger_layout::pane(notes::content(close)),
+		close,
+	)
 }
 
 #[cfg(test)]
