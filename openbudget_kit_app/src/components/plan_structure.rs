@@ -7,6 +7,9 @@ use leptoskit::prelude::*;
 use crate::remember_keyed;
 use openbudget_money::currency_decimals_for_code;
 use openbudget_money::format_minor_units;
+use openbudget_messages::En;
+use openbudget_messages::Messages;
+use crate::components::tax::coding;
 use openbudget_money::parse_minor_units;
 use openbudget_api::BudgetMonth;
 use openbudget_api::Category;
@@ -584,7 +587,31 @@ impl Structure {
 			.filter(|row| row.envelope.category_id == *group)
 			.filter_map(|row| row.envelope.id.clone())
 			.collect();
+		let action = self.clone();
+		let envelope = id.clone();
+		let tax = coding::control(
+			&self.session,
+			&self.selection.navigation,
+			&month.entity_id,
+			coding::Target::Envelope(id.clone(), row.envelope.tax_category_code.clone()),
+			move |code| {
+				action.snapshot.try_update(|month| {
+					if let Some(row) = month.as_mut().and_then(|m| {
+						m.envelopes
+							.iter_mut()
+							.find(|r| r.envelope.id.as_ref() == Some(&envelope))
+					}) {
+						row.envelope.tax_category_code = code;
+					}
+				});
+				action.notice.try_set(En.tax_category_sheet_saved().into());
+				if action.selection.navigation.current() == action.selection.route.clone().into() {
+					action.selection.close_sheet();
+				}
+			},
+		);
 		let mut view = View()
+			.child(tax)
 			.child(self.menu("Rename category", "rename-category", &id))
 			.child(self.menu(
 				if row.goal.is_some() {

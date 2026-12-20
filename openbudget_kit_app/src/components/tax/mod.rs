@@ -77,3 +77,8 @@ pub(crate) fn problem(error: &SessionError, fallback: &'static str) -> &'static 
 		_ => fallback,
 	}
 }
+
+pub(crate) mod coding;
+
+#[cfg(test)]
+mod labels;
