@@ -39,6 +39,22 @@ pub(super) async fn require(
 	state.require_entity(user_id, entity_id, level).await
 }
 
+/// Reads the caller's role again inside a write transaction, after its row
+/// locks. [`require`] answers from a short-lived cache before the
+/// transaction, so a role removed while the write waited is not used.
+pub(super) async fn recheck(
+	conn: &impl openbudget_db::Read,
+	entity: &Entity,
+	user_id: Id<AuthAccount>,
+	level: RoleLevel,
+) -> Result<(), ApiError> {
+	match super::members::role_of(conn, entity, user_id).await? {
+		Some(role) if level.granted_by(&role) => Ok(()),
+		Some(_) => Err(ApiError::forbidden("Your role on this budget does not allow this action.")),
+		None => Err(ApiError::forbidden("You do not have access to this budget.")),
+	}
+}
+
 #[cfg(test)]
 mod tests {
 	use super::*;

@@ -17,6 +17,7 @@ use leptoskit_auth::Account as AuthAccount;
 use openbudget_db::Account;
 use openbudget_db::AuditEvent;
 use openbudget_db::Connection;
+use openbudget_db::Dialect;
 use openbudget_db::Entity;
 use openbudget_db::Envelope;
 use openbudget_db::Id;
@@ -26,9 +27,11 @@ use openbudget_db::NewTransaction;
 use openbudget_db::NewTransactionLine;
 use openbudget_db::Payee;
 use openbudget_db::RecurringTransaction;
+use openbudget_db::Statement;
 use openbudget_db::Timestamp;
 use openbudget_db::Transaction;
 use openbudget_db::Transfer;
+use openbudget_db::Value as Sql;
 
 use super::fx;
 use super::locks;
@@ -109,14 +112,27 @@ pub(super) async fn move_balance(
 	if delta == 0 {
 		return Ok(());
 	}
-	let mut account = Account::query().filter(|a| a.id.eq(account_id)).one(conn).await?;
-	let next = account
-		.balance_minor
-		.checked_add(delta)
-		.filter(|b| (-MAX_SAFE_MINOR..=MAX_SAFE_MINOR).contains(b))
-		.ok_or_else(|| ApiError::validation("The account balance exceeds the safe minor-unit range"))?;
-	account.balance_minor = next;
-	account.save(conn).await?;
+	// A delta in place, as the register's `apply_balances` writes it: a wallet
+	// or register writer that committed since this transaction read the row
+	// keeps its change, and the range check sees the stored balance.
+	let sql = "UPDATE account SET balance_minor=balance_minor+$1, updated_at=$2 WHERE id=$3 \
+		AND balance_minor+$1 BETWEEN $4 AND $5 RETURNING balance_minor";
+	let sql = if conn.dialect() == Dialect::Sqlite { sql.replace('$', "?") } else { sql.to_owned() };
+	let updated = conn
+		.fetch(Statement {
+			sql,
+			args: vec![
+				Sql::Int(delta),
+				Sql::Timestamp(leptoskit_db::now()),
+				Sql::Uuid(account_id.uuid()),
+				Sql::Int(-MAX_SAFE_MINOR),
+				Sql::Int(MAX_SAFE_MINOR),
+			],
+		})
+		.await?;
+	if updated.is_empty() {
+		return Err(ApiError::validation("The account balance exceeds the safe minor-unit range"));
+	}
 	Ok(())
 }
 

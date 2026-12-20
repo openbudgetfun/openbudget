@@ -396,16 +396,39 @@ async fn next_sort_order(conn: &impl Connection, entity_id: Id<Entity>) -> Resul
 }
 
 /// Recomputes a valuations account's cached balance from its latest-dated
-/// valuation, or zero when none is left.
+/// valuation, or zero when none is left. Only the balance is written.
 async fn refresh_valuation(conn: &impl Connection, account_id: Id<Account>) -> Result<(), ApiError> {
 	let latest = AccountValuation::query()
 		.filter(|v| v.account_id.eq(account_id))
 		.order_by(|v| v.valuation_date.desc())
 		.first(conn)
 		.await?;
-	let mut account = Account::query().filter(|a| a.id.eq(account_id)).one(conn).await?;
-	account.balance_minor = latest.map_or(0, |v| v.value_minor);
-	account.save(conn).await?;
+	Account::update()
+		.filter(|a| a.id.eq(account_id))
+		.set(|a| a.balance_minor, latest.map_or(0, |v| v.value_minor))
+		.set(|a| a.updated_at, leptoskit_db::now())
+		.run(conn)
+		.await?;
+	Ok(())
+}
+
+/// Writes the columns the account handlers own and leaves the cached
+/// balance alone. The register and the wallet writer move that balance in
+/// place, so a whole-row save could put back one read before their commit.
+async fn save_owned(conn: &impl Connection, account: &mut Account) -> Result<(), ApiError> {
+	account.updated_at = leptoskit_db::now();
+	Account::update()
+		.filter(|a| a.id.eq(account.id))
+		.set(|a| a.name, account.name.clone())
+		.set(|a| a.kind, account.kind.clone())
+		.set(|a| a.on_budget, account.on_budget)
+		.set(|a| a.institution_id, account.institution_id)
+		.set(|a| a.note, account.note.clone())
+		.set(|a| a.sort_order, account.sort_order)
+		.set(|a| a.closed_at, account.closed_at)
+		.set(|a| a.updated_at, account.updated_at)
+		.run(conn)
+		.await?;
 	Ok(())
 }
 
@@ -515,7 +538,7 @@ pub(super) async fn update(
 			if let Some(order) = sort_order {
 				account.sort_order = order;
 			}
-			account.save(tx).await?;
+			save_owned(tx, &mut account).await?;
 			Ok::<_, ApiError>(account)
 		})
 		.await?;
@@ -540,13 +563,14 @@ pub(super) async fn reorder(
 			locks::entity(tx, entity_id, locks::Mode::NoKeyUpdate).await?;
 			let entity = Entity::query().filter(|e| e.id.eq(entity_id)).one(tx).await?;
 			require_writable(&entity)?;
+			// Lock before reading, so the rows returned carry current balances.
+			let uuids: Vec<uuid::Uuid> = ids.iter().map(|id| id.uuid()).collect();
+			locks::rows(tx, "account", &uuids, locks::Mode::NoKeyUpdate).await?;
 			let current = Account::query().filter(|a| a.entity_id.eq(entity_id)).all(tx).await?;
 			let existing: HashSet<Id<Account>> = current.iter().map(|a| a.id).collect();
 			if existing != unique {
 				return Err(ApiError::validation("reorder needs every account of the entity exactly once"));
 			}
-			let uuids: Vec<uuid::Uuid> = ids.iter().map(|id| id.uuid()).collect();
-			locks::rows(tx, "account", &uuids, locks::Mode::NoKeyUpdate).await?;
 			let mut by_id: HashMap<Id<Account>, Account> = current.into_iter().map(|a| (a.id, a)).collect();
 			let mut out = Vec::with_capacity(ids.len());
 			for (index, id) in ids.iter().enumerate() {
@@ -554,7 +578,7 @@ pub(super) async fn reorder(
 				let order = i32::try_from(index).unwrap_or(i32::MAX);
 				if account.sort_order != order {
 					account.sort_order = order;
-					account.save(tx).await?;
+					save_owned(tx, &mut account).await?;
 				}
 				out.push(account);
 			}
@@ -584,11 +608,11 @@ pub(super) async fn set_closed(
 				}
 				if account.closed_at.is_none() {
 					account.closed_at = Some(leptoskit_db::now());
-					account.save(tx).await?;
+					save_owned(tx, &mut account).await?;
 				}
 			} else if account.closed_at.is_some() {
 				account.closed_at = None;
-				account.save(tx).await?;
+				save_owned(tx, &mut account).await?;
 			}
 			Ok::<_, ApiError>(account)
 		})
@@ -674,13 +698,17 @@ fn valuation_invalid() -> ApiError {
 	ApiError::validation("Invalid account valuation")
 }
 
-/// Locks a valuations account for a valuation write.
+/// Locks a valuations account for a valuation write, in the wallet
+/// writer's order (entity, then account; the wallet row is never taken
+/// here), and checks the caller and the account again under the lock.
 async fn lock_valuation_account(
 	conn: &impl Connection,
+	user_id: Id<AuthAccount>,
 	entity_id: Id<Entity>,
 	account_id: Id<Account>,
 ) -> Result<(Entity, Account), ApiError> {
 	let (entity, account) = lock_account(conn, entity_id, account_id).await?;
+	access::recheck(conn, &entity, user_id, RoleLevel::Editor).await?;
 	if account.closed_at.is_some() {
 		return Err(ApiError::validation("A closed account rejects valuations"));
 	}
@@ -702,8 +730,9 @@ pub(super) async fn set_valuation(
 	let saved = state
 		.db
 		.transaction(async |tx| {
-			let (entity, account) = lock_valuation_account(tx, entity.id, account_id).await?;
-			if account.balance_source != "valuations"
+			let (entity, account) = lock_valuation_account(tx, user_id, entity.id, account_id).await?;
+			// The reports' test, so a legacy "manual" valued asset is included.
+			if !crate::api::budget::reports::valuation_account(&account)
 				|| !is_civil(date)
 				|| date.year() < 1900
 				|| date > clock::today(&entity)?
@@ -757,7 +786,7 @@ pub(super) async fn delete_valuation(
 	state
 		.db
 		.transaction(async |tx| {
-			lock_valuation_account(tx, entity.id, valuation.account_id).await?;
+			lock_valuation_account(tx, user_id, entity.id, valuation.account_id).await?;
 			let Some(row) = AccountValuation::query().filter(|v| v.id.eq(valuation_id)).first(tx).await? else {
 				return Err(ApiError::not_found("Valuation not found"));
 			};

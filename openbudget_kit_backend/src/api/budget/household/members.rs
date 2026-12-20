@@ -98,7 +98,7 @@ fn invite_wire(row: &EntityInvite) -> InviteWire {
 }
 
 /// The caller's role on `entity`, if any.
-async fn role_of(
+pub(super) async fn role_of(
 	conn: &impl openbudget_db::Read,
 	entity: &Entity,
 	user_id: Id<AuthAccount>,
