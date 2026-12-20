@@ -5,6 +5,7 @@ mod categorise;
 mod changes;
 mod entry;
 mod import;
+mod plaid;
 mod reconcile;
 mod selection;
 mod table;
@@ -132,6 +133,9 @@ pub(crate) fn page(route: &Accounts, navigation: &Navigation) -> Element {
 		return Text(session::unavailable_message());
 	};
 	if session.signed_out() {
+		if route.sheet.as_deref() == Some("bank-return") {
+			return plaid::return_message();
+		}
 		let navigation = navigation.clone();
 		return calm::empty(
 			"Sign in to see your accounts.",
@@ -212,6 +216,7 @@ pub(crate) fn page(route: &Accounts, navigation: &Navigation) -> Element {
 				None => overview(&ctx, &items),
 			};
 			match route.sheet.as_deref() {
+				Some("banks" | "bank-return") => register.child(plaid::sheet(&ctx)),
 				Some("new-account") => register.child(account::sheet(&ctx, None)),
 				Some("add") if account.is_none() => register.child(account::sheet(&ctx, None)),
 				Some("transfer") if account.is_none() => {
