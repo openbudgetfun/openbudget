@@ -332,7 +332,11 @@ mod tests {
 		assert!(report.opportunities[0].signpost_only);
 		assert_eq!(report.figures[0].grade, "secondary");
 		assert_eq!(
-			crate::parse_server_exception(None, br#"{"code":"TaxRulesUnavailableException"}"#),
+			crate::parse_server_exception(
+				"tax",
+				None,
+				br#"{"code":"TaxRulesUnavailableException"}"#
+			),
 			Some(crate::ServerException::TaxRulesUnavailable)
 		);
 	}
@@ -344,4 +348,45 @@ mod tests {
 		assert_eq!(deadline.days_left, 116);
 		assert!(deadline.rolled_from.is_none());
 	}
+}
+
+/// Only recognised reasons cross the API boundary. Never forward a raw
+/// server message, which can contain a private category or identifier.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum WriteProblem {
+	Locked,
+	Reconciled,
+	Transfer,
+	Posted,
+	Changed,
+	Archived,
+	Sales,
+	Category,
+}
+
+pub(super) fn write_problem(message: &str) -> Option<WriteProblem> {
+	Some(match message {
+		"The entity period lock rejects this date" => WriteProblem::Locked,
+		"A reconciled transaction unlocks before money can change" => WriteProblem::Reconciled,
+		"A transfer leg changes only through updateTransfer" => WriteProblem::Transfer,
+		"Reverse the linked book entry before changing this movement." => WriteProblem::Posted,
+		"The transaction changed concurrently; retry the edit" => WriteProblem::Changed,
+		"An archived entity rejects tax changes" => WriteProblem::Archived,
+		"salesTaxMinor must share the line sign and fit inside it" => WriteProblem::Sales,
+		s if s.starts_with("Unknown ") && s.contains(" tax category ") => WriteProblem::Category,
+		_ => return None,
+	})
+}
+
+#[test]
+fn validation_errors_keep_only_the_recognised_reason() {
+	assert_eq!(
+		write_problem("Unknown GB tax category \"private\" for individual books"),
+		Some(WriteProblem::Category)
+	);
+	assert_eq!(
+		write_problem("The entity period lock rejects this date"),
+		Some(WriteProblem::Locked)
+	);
+	assert_eq!(write_problem("private"), None);
 }
