@@ -4595,6 +4595,7 @@ name = "openbudget-core"
 version = "0.1.0"
 dependencies = [
  "chrono",
+ "num-bigint",
  "openbudget-money",
  "regex",
  "serde",
