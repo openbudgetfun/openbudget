@@ -180,7 +180,13 @@ async fn book(world_db: &openbudget_db::Db, router: &Router, who: &Owner) -> Boo
 		router,
 		s,
 		"/transaction/create",
-		json!({"input":{"entityId":eid,"accountId":account,"amountMinor":-1200,"description":"Rent","envelopeId":envelope}}),
+		json!({"input":{
+			"accountId":account,
+			"date":chrono::Utc::now().date_naive().to_string(),
+			"amountMinor":-1200,
+			"description":"Rent",
+			"lines":[{"amountMinor":-1200,"envelopeId":envelope}]
+		}}),
 	)
 	.await;
 	let tx = Transaction::query()
