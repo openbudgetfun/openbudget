@@ -453,7 +453,7 @@ pub(crate) fn disclosure(label: &str, expanded: bool) -> Element {
 pub(crate) fn display_date(value: &str) -> String {
 	let date = value.get(..10).unwrap_or(value);
 	chrono::NaiveDate::parse_from_str(date, "%Y-%m-%d")
-		.map(|date| date.format("%-d %b %Y").to_string())
+		.map(crate::components::calendar::date_label)
 		.unwrap_or_else(|_| value.to_owned())
 }
 

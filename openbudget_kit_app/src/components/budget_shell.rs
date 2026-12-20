@@ -546,6 +546,7 @@ impl Shell<'_> {
 				View()
 					.class("flex-row items-center")
 					.child(self.switcher(NavMode::Tab))
+					.child(crate::services::display::toggle())
 					.child(focus_framed(
 						navigation_link(self.navigation, route, "Budget options")
 							.class("relative size-10 shrink-0 items-center justify-center")
@@ -678,6 +679,7 @@ impl Shell<'_> {
 						View()
 							.class("shrink-0 gap-3 px-3 pb-3")
 							.child(self.switcher(NavMode::Sidebar))
+							.child(crate::services::display::toggle())
 							.child(jot::line(self.session, self.navigation, jot::Line::Sidebar))
 							.child(
 								View()

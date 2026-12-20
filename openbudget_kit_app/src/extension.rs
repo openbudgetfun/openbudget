@@ -23,6 +23,7 @@ pub fn main(surface: Surface) -> impl Fn() -> Element + Send + Sync + 'static {
 		let session = session.clone();
 		let navigation = navigation.clone();
 		crate::services::tasks::spawn(async move {
+			crate::services::display::restore().await;
 			session
 				.restore(|outcome| {
 					let session = session.clone();

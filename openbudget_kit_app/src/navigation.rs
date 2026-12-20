@@ -190,6 +190,7 @@ pub(crate) fn inspector_docks() -> bool {
 	any(feature = "native", all(feature = "web", not(feature = "extension")))
 ))]
 pub(crate) async fn restore_session(session: session::Session, navigation: Navigation) {
+	crate::services::display::restore().await;
 	session
 		.restore(|outcome| {
 			async move {
@@ -205,7 +206,40 @@ pub(crate) async fn restore_session(session: session::Session, navigation: Navig
 
 /// Keeps a matched entity link in place while an unauthenticated reader signs in.
 pub(crate) fn render(navigation: &Navigation) -> Element {
-	let screen = render_route(navigation);
+	if let Some(notes) = crate::services::display::watch() {
+		return notes;
+	}
+	let hidden = crate::services::display::get().money.hidden;
+	// These routes can display unstructured text or original documents
+	// containing amounts that never pass through a money formatter.
+	if hidden
+		&& matches!(
+			navigation.current(),
+			Route::Assistant(_)
+				| Route::SavedView(_)
+				| Route::JournalDetail(_)
+				| Route::JournalReceipt(_)
+				| Route::Receipts(_)
+				| Route::InboxReceipts(_)
+				| Route::Import(_)
+				| Route::AppImport(_)
+				| Route::Invoices(_)
+		) {
+		use openbudget_messages::Messages;
+		return View()
+			.class("h-screen items-center justify-center gap-4")
+			.child(Text(openbudget_messages::En.prefs_locked()))
+			.child(crate::services::display::toggle())
+			.child(crate::components::calm::back(
+				navigation,
+				openbudget_messages::En.prefs_budgets(),
+				crate::routes::Budgets::new(),
+			));
+	}
+	let mut screen = render_route(navigation);
+	if hidden {
+		crate::services::display::mask_editors(&mut screen);
+	}
 	// The Mac runner's menu follows what applies on the screen just built.
 	#[cfg(all(target_arch = "wasm32", feature = "native", not(feature = "web")))]
 	crate::commands::report(navigation);

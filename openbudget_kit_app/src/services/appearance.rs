@@ -2,8 +2,7 @@
 //! Settings, kept in the browser between visits.
 //!
 //! LeptosKit applies the choice; remembering it is the app's job. A browser
-//! keeps it in local storage. Native hosts have no store in this app yet, so
-//! there the choice lasts until the app closes.
+//! keeps it in local storage. Native hosts keep it with the other display options.
 
 use leptoskit::appearance::Appearance;
 use leptoskit::appearance::{self};
@@ -20,6 +19,11 @@ pub(crate) fn restore() {
 pub(crate) fn choose(choice: Appearance) {
 	appearance::set(choice);
 	store(choice);
+	#[cfg(any(
+		test,
+		all(target_arch = "wasm32", feature = "native", not(feature = "web"))
+	))]
+	super::display::remember_theme(choice);
 }
 
 #[cfg(all(target_arch = "wasm32", feature = "web"))]
@@ -28,7 +32,7 @@ const KEY: &str = "openbudget.appearance";
 /// The browser's local storage and one of its methods. Storage can be
 /// missing or refused (a private window), which leaves the device's choice.
 #[cfg(all(target_arch = "wasm32", feature = "web"))]
-fn storage(method: &str) -> Option<(wasm_bindgen::JsValue, js_sys::Function)> {
+pub(super) fn storage(method: &str) -> Option<(wasm_bindgen::JsValue, js_sys::Function)> {
 	use wasm_bindgen::JsCast;
 
 	let storage = js_sys::Reflect::get(&js_sys::global(), &"localStorage".into())

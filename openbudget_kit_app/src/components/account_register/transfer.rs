@@ -586,7 +586,7 @@ pub(super) fn sheet(ledger: &Ledger, existing: Option<&TransactionView>) -> Elem
 					)))
 					.child(Text(format!(
 						"Market rate: {}",
-						rate_day.format("%-d %b %Y")
+						crate::components::calendar::date_label(rate_day)
 					)))
 					.children(quote.is_stale.then(|| Text("Stale")))
 					.class("text-sm"),

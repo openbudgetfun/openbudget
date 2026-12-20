@@ -493,7 +493,10 @@ pub(super) fn ago(at: &str, now_ms: i64) -> Option<String> {
 		60..3_600 => count(seconds / 60, "minute"),
 		3_600..86_400 => count(seconds / 3_600, "hour"),
 		86_400..604_800 => count(seconds / 86_400, "day"),
-		_ => format!("on {}", at.format("%-d %b %Y")),
+		_ => format!(
+			"on {}",
+			crate::components::calendar::date_label(at.date_naive())
+		),
 	})
 }
 
@@ -581,7 +584,8 @@ fn holding_row(holding: &WalletHolding, now: i64, action: Option<Element>) -> El
 		.clone()
 		.or_else(|| holding.symbol.clone())
 		.unwrap_or_else(|| "Unknown asset".to_owned());
-	let mut amount = quantity(&holding.quantity_raw, holding.decimals);
+	let mut amount =
+		openbudget_money::present_quantity(quantity(&holding.quantity_raw, holding.decimals), None);
 	if let Some(symbol) = &holding.symbol {
 		amount = format!("{amount} {symbol}");
 	}

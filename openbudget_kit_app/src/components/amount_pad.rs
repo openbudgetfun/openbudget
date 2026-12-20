@@ -209,6 +209,9 @@ impl AmountPad<'_> {
 		let decimals = openbudget_money::currency_decimals_for_code(self.currency_code);
 		let symbol = openbudget_money::currency_symbol_for_code(self.currency_code);
 		let empty = self.text.is_empty();
+		if crate::services::display::get().money.hidden {
+			return crate::services::display::toggle();
+		}
 		let shown = match self.text.strip_prefix('-') {
 			Some(unsigned) => format!("−{symbol}{unsigned}"),
 			None if empty => format!("{symbol}0"),

@@ -1002,7 +1002,10 @@ impl Entry {
 	fn inline_date(&self) -> Element {
 		let date = table::date(&self.day);
 		let calendar = self.calendar;
-		let value = date.map_or_else(|| "Date".into(), |day| day.format("%-d %b").to_string());
+		let value = date.map_or_else(
+			|| "Date".into(),
+			|day| crate::components::calendar::day_month(day),
+		);
 		let money = self.clone();
 		// Boxed like the fields beside it, so the row reads as one form.
 		Pressable(format!("Date: {}", calm_forms::display_date(&self.day)))

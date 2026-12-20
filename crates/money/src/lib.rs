@@ -332,6 +332,60 @@ fn format_amount(minor: i128, decimals: u8, grouping: bool) -> String {
 	format_signed_amount(minor, "", decimals, grouping)
 }
 
+/// Presentation on the current UI thread. Wire amounts and editable decimal
+/// strings always retain their original syntax.
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
+pub struct DisplayStyle {
+	pub hidden: bool,
+	pub european: bool,
+	pub suffix: bool,
+}
+
+thread_local! {
+	static STYLE: std::cell::Cell<DisplayStyle> = Default::default();
+}
+
+pub fn set_display_style(style: DisplayStyle) {
+	STYLE.set(style);
+}
+
+/// Apply the same presentation to compact chart labels and token quantities.
+pub fn present_quantity(text: String, code: Option<&str>) -> String {
+	present(text, code.and_then(currency_for_code))
+}
+
+fn present(text: String, currency: Option<&Currency>) -> String {
+	let style = STYLE.get();
+	if style.hidden {
+		return "••••".into();
+	}
+	if style == DisplayStyle::default() {
+		return text;
+	}
+	let Some(start) = text.find(|c: char| c.is_ascii_digit()) else {
+		return text;
+	};
+	let (prefix, digits) = text.split_at(start);
+	let mut output = String::with_capacity(text.len() + 1);
+	let suffix =
+		currency.filter(|c| style.suffix && !c.symbol.is_empty() && prefix.ends_with(c.symbol));
+	output.push_str(suffix.map_or(prefix, |c| &prefix[..prefix.len() - c.symbol.len()]));
+	if style.european {
+		output.extend(digits.chars().map(|c| match c {
+			',' => '.',
+			'.' => ',',
+			c => c,
+		}));
+	} else {
+		output.push_str(digits);
+	}
+	if let Some(c) = suffix {
+		output.push(' ');
+		output.push_str(c.symbol.trim());
+	}
+	output
+}
+
 /// Format minor units for editing, without a symbol or grouping.
 pub fn format_minor_units(minor: i64, decimals: u8) -> String {
 	format_amount(minor.into(), decimals, false)
@@ -339,7 +393,10 @@ pub fn format_minor_units(minor: i64, decimals: u8) -> String {
 
 /// Format a supported currency with its symbol and grouping.
 pub fn format_minor(minor: i64, currency: &Currency) -> String {
-	format_currency_amount(minor.into(), currency)
+	present(
+		format_currency_amount(minor.into(), currency),
+		Some(currency),
+	)
 }
 
 fn format_currency_amount(minor: i128, currency: &Currency) -> String {
@@ -348,7 +405,7 @@ fn format_currency_amount(minor: i128, currency: &Currency) -> String {
 
 /// Format a grouped, two-decimal amount without a currency symbol.
 pub fn format_plain_minor(minor: i64) -> String {
-	format_amount(minor.into(), 2, true)
+	present(format_amount(minor.into(), 2, true), None)
 }
 
 /// Format a code, retaining unsupported codes rather than substituting USD.
@@ -359,11 +416,11 @@ pub fn format_minor_for_code(minor: i64, code: &str) -> String {
 /// Format a total of minor units that may exceed a single signed 64-bit amount.
 pub fn format_minor_total_for_code(minor: i128, code: &str) -> String {
 	if let Some(currency) = currency_for_code(code) {
-		return format_currency_amount(minor, currency);
+		return present(format_currency_amount(minor, currency), Some(currency));
 	}
 	let trimmed = code.trim();
 	if trimmed.is_empty() {
-		return format_amount(minor, 2, true);
+		return present(format_amount(minor, 2, true), None);
 	}
 	let neg = minor < 0;
 	let mut buf = [0u8; 64];
@@ -375,7 +432,7 @@ pub fn format_minor_total_for_code(minor: i128, code: &str) -> String {
 		output.push('-');
 	}
 	output.push_str(digits);
-	output
+	present(output, None)
 }
 
 fn format_prefixed_currency_amount(prefix: Option<&str>, minor: i128, currency: &Currency) -> String {
@@ -412,7 +469,10 @@ fn format_prefixed_currency_amount(prefix: Option<&str>, minor: i128, currency: 
 pub fn format_budget_minor_for_code(minor: i64, code: &str) -> String {
 	if let Some(currency) = currency_for_code(code) {
 		let prefix = currency.ambiguous_symbol.then_some(code);
-		return format_prefixed_currency_amount(prefix, minor.into(), currency);
+		return present(
+			format_prefixed_currency_amount(prefix, minor.into(), currency),
+			Some(currency),
+		);
 	}
 	format_minor_total_for_code(minor.into(), code)
 }
@@ -422,7 +482,10 @@ pub fn format_budget_minor_for_code(minor: i64, code: &str) -> String {
 pub fn format_named_minor_for_code(minor: i64, code: &str) -> String {
 	if let Some(currency) = currency_for_code(code) {
 		let prefix = (!currency.symbol.contains(code)).then_some(code);
-		return format_prefixed_currency_amount(prefix, minor.into(), currency);
+		return present(
+			format_prefixed_currency_amount(prefix, minor.into(), currency),
+			Some(currency),
+		);
 	}
 	let amount = format_minor_total_for_code(minor.into(), code);
 	if amount.contains(code) {
@@ -468,45 +531,18 @@ pub fn format_currency_breakdown(
 	if totals.is_empty() {
 		return String::new();
 	}
-	let mut output = String::with_capacity(totals.len() * (16 + separator.len()));
-	let mut buf = [0u8; 64];
-	for (index, (code, &minor)) in totals.iter().enumerate() {
-		if index > 0 {
-			output.push_str(separator);
-		}
-		if let Some(currency) = currency_for_code(code) {
-			if include_currency_code && !code.is_empty() {
-				output.push_str(code);
-				output.push(' ');
+	totals
+		.iter()
+		.map(|(code, &minor)| {
+			let amount = format_minor_for_code(minor, code);
+			if include_currency_code && currency_for_code(code).is_some() && !STYLE.get().hidden {
+				format!("{code} {amount}")
+			} else {
+				amount
 			}
-			if minor < 0 {
-				output.push('-');
-			}
-			output.push_str(currency.symbol);
-			output.push_str(format_unsigned_to_buf(
-				minor.unsigned_abs().into(),
-				currency.decimals,
-				true,
-				&mut buf,
-			));
-		} else {
-			let trimmed = code.trim();
-			if !trimmed.is_empty() {
-				push_uppercase(&mut output, trimmed);
-				output.push(' ');
-			}
-			if minor < 0 {
-				output.push('-');
-			}
-			output.push_str(format_unsigned_to_buf(
-				minor.unsigned_abs().into(),
-				2,
-				true,
-				&mut buf,
-			));
-		}
-	}
-	output
+		})
+		.collect::<Vec<_>>()
+		.join(separator)
 }
 
 #[cfg(test)]

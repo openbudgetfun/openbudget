@@ -905,7 +905,7 @@ impl Ledger {
 		let id = txn.id.as_deref().unwrap_or_default();
 		let currency = &row.account_currency_code;
 		let date = date(&txn.date)
-			.map(|day| day.format("%-d %b").to_string())
+			.map(|day| crate::components::calendar::day_month(day))
 			.unwrap_or_default();
 		let category = categories.label(row);
 		let memo = txn.memo.as_deref().unwrap_or_default();

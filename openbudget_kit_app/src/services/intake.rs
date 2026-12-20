@@ -581,6 +581,13 @@ fn not_yet_sentence(not_yet: NotYet) -> &'static str {
 /// "3 to 28 March", "28 February to 3 March", "28 December 2025 to 3
 /// January 2026", or "on 3 March" for one day.
 pub(crate) fn span_label(first: NaiveDate, last: NaiveDate) -> String {
+	if let (Some(start), Some(end)) = (super::display::date(first), super::display::date(last)) {
+		return if start == end {
+			start
+		} else {
+			format!("{start} – {end}")
+		};
+	}
 	if first == last {
 		return format!("on {}", first.format("%-d %B"));
 	}

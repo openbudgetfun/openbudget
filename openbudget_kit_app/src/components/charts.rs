@@ -182,32 +182,39 @@ fn round_step(span: i128) -> i128 {
 
 /// A short axis label: `£4k`, `£1.5m`, `-£200`.
 pub(crate) fn axis_label(minor: i128, currency: &str) -> String {
-	let decimals = i32::from(currency_decimals_for_code(currency));
-	let units = minor as f64 / 10_f64.powi(decimals);
+	let scale = 10u128.pow(currency_decimals_for_code(currency).into());
+	let amount = minor.unsigned_abs();
+	let sign = if minor < 0 { "-" } else { "" };
 	let symbol = currency_symbol_for_code(currency);
-	let sign = if units < 0.0 { "-" } else { "" };
-	let units = units.abs();
-	let short = |value: f64, suffix: &str| {
-		let text = format!("{value:.1}");
-		format!(
-			"{}{suffix}",
-			text.trim_end_matches('0').trim_end_matches('.')
-		)
-	};
-	let text = if units >= 1_000_000.0 {
-		short(units / 1_000_000.0, "m")
-	} else if units >= 1_000.0 {
-		short(units / 1_000.0, "k")
+	let (unit, suffix) = if amount >= 1_000_000 * scale {
+		(1_000_000 * scale, "m")
+	} else if amount >= 1000 * scale {
+		(1000 * scale, "k")
 	} else {
-		format!("{units:.0}")
+		(scale, "")
 	};
-	format!("{sign}{symbol}{text}")
+	let whole = amount / unit;
+	let rest = amount % unit;
+	let digits = if suffix.is_empty() {
+		(whole + u128::from(rest * 2 >= unit)).to_string()
+	} else {
+		let tenths = whole * 10 + (rest * 10 + unit / 2) / unit;
+		if tenths % 10 == 0 {
+			(tenths / 10).to_string()
+		} else {
+			format!("{}.{}", tenths / 10, tenths % 10)
+		}
+	};
+	openbudget_money::present_quantity(format!("{sign}{symbol}{digits}{suffix}"), Some(currency))
 }
 
 /// A figure shortened the same way every time, for a cell too small for the
 /// whole amount: exact below a thousand ("£19.99", "£20"), then one decimal
 /// with "k" or "m" ("£2.0k", "£2.9k"), so neighbouring days read alike.
 pub(crate) fn short_figure(minor: i128, currency: &str) -> String {
+	if crate::services::display::get().money != openbudget_money::DisplayStyle::default() {
+		return openbudget_money::format_minor_total_for_code(minor, currency);
+	}
 	let decimals = u32::from(currency_decimals_for_code(currency));
 	let scale = 10_i128.pow(decimals);
 	let sign = if minor < 0 { "-" } else { "" };
