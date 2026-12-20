@@ -55,8 +55,10 @@ use crate::routes::InboxReceipts;
 use crate::routes::Invoices;
 use crate::routes::Login;
 use crate::routes::Navigation;
+use crate::routes::Payees;
 use crate::routes::Recurring;
 use crate::routes::Route as AppRoute;
+use crate::routes::Rules;
 use crate::routes::Tax;
 use crate::routes::WhatIf;
 use crate::services::appearance;
@@ -437,6 +439,20 @@ fn destinations(navigation: &Navigation, entity_id: &str, books: bool, receipts:
 						Icon::Alert,
 						CORAL,
 					))
+					.child(tile(
+						En.payees_title(),
+						En.payees_tile_description(),
+						Payees::new(id()).into(),
+						Icon::Accounts,
+						TEAL,
+					))
+					.child(tile(
+						En.rules_title(),
+						En.rules_tile_description(),
+						Rules::new(id()).into(),
+						Icon::Check,
+						INDIGO,
+					))
 					.children(receipts.then(|| {
 						tile(
 							En.receipt_inbox_title(),
@@ -491,6 +507,8 @@ fn destinations(navigation: &Navigation, entity_id: &str, books: bool, receipts:
 					En.notices_title(),
 					FinesAndFees { entity_id: id() },
 				))
+				.child(navigation_row(navigation, En.payees_title(), Payees::new(id())))
+				.child(navigation_row(navigation, En.rules_title(), Rules::new(id())))
 				.children(receipts.then(|| {
 					navigation_row(
 						navigation,

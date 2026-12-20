@@ -379,6 +379,8 @@ mod later {
 				| Route::WhatIf(_)
 				| Route::CutSpending(_)
 				| Route::FinesAndFees(_)
+				| Route::Payees(_)
+				| Route::Rules(_)
 				| Route::AppImport(_)
 				| Route::InboxReceipts(_) => Some(Self::More),
 			}
@@ -557,6 +559,8 @@ mod later {
 				budgets::entity_id::more::cut_spending::Page(inner, &navigation)
 			}
 			Route::FinesAndFees(inner) => budgets::entity_id::more::fines::Page(inner, &navigation),
+			Route::Payees(inner) => budgets::entity_id::more::payees::Page(inner, &navigation),
+			Route::Rules(inner) => budgets::entity_id::more::rules::Page(inner, &navigation),
 			Route::AppImport(inner) => budgets::entity_id::more::import::Page(inner, &navigation),
 			Route::InboxReceipts(inner) => {
 				budgets::entity_id::more::receipts::Page(inner, &navigation)

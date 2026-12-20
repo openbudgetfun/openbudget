@@ -108,6 +108,8 @@ fn navigation_row_inner(navigation: &Navigation, label: String, route: Route) ->
 		Route::Invoices(_) => Some((Icon::Books, crate::theme::INDIGO)),
 		Route::CutSpending(_) => Some((Icon::Reflect, crate::theme::MINT)),
 		Route::FinesAndFees(_) => Some((Icon::Alert, crate::theme::SLATE)),
+		Route::Payees(_) => Some((Icon::Accounts, crate::theme::TEAL)),
+		Route::Rules(_) => Some((Icon::Check, crate::theme::INDIGO)),
 		_ => None,
 	};
 	navigation

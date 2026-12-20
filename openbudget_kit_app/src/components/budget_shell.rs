@@ -98,6 +98,8 @@ impl Section {
 			| Route::InboxReceipts(_)
 			| Route::CutSpending(_)
 			| Route::FinesAndFees(_)
+			| Route::Payees(_)
+			| Route::Rules(_)
 			| Route::AppImport(_)
 			| Route::Goals(_)
 			| Route::WhatIf(_)
