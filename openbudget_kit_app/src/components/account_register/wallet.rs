@@ -1,5 +1,7 @@
-//! A watched wallet's account: what it is worth, what it holds, and two
-//! actions, Read again and Stop watching.
+//! A watched wallet's account: what it is worth, what it holds, how each
+//! network was last read, its transactions with the person's own notes,
+//! its realised figures per tax year, and three actions: Read again,
+//! Wallet settings and Stop watching.
 //!
 //! It is not a register. A wallet's value comes from reading the chain, not
 //! from transactions, and its account is off budget, so nothing here can
@@ -8,11 +10,8 @@
 use leptoskit::native::FocusRequest;
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
-use crate::remember_keyed;
 use leptoskit_skribble::ink::tone_class;
 use leptoskit_skribble::skribble_core::InkShape;
-use openbudget_money::convert_minor_units;
-use openbudget_money::currency_decimals_for_code;
 use openbudget_api::Account;
 use openbudget_api::Entity;
 use openbudget_api::FxQuoteView;
@@ -27,6 +26,8 @@ use openbudget_api::WalletNetwork;
 use openbudget_api::WalletSyncResult;
 use openbudget_messages::En;
 use openbudget_messages::Messages;
+use openbudget_money::convert_minor_units;
+use openbudget_money::currency_decimals_for_code;
 
 use super::Context;
 use super::table;
@@ -40,6 +41,7 @@ use crate::components::ledger_icons::Icon;
 use crate::components::ledger_layout;
 use crate::components::sketch::SketchPrimary;
 use crate::components::sketch::focus_drawn;
+use crate::remember_keyed;
 use crate::routes::Accounts;
 use crate::services::session::Session;
 use crate::services::session::SessionError;
@@ -47,6 +49,12 @@ use crate::services::tasks;
 use crate::services::wallet_address::breakable;
 use crate::services::wallet_address::short;
 use crate::theme::*;
+
+mod history;
+mod networks;
+#[cfg(test)]
+mod screens_tests;
+mod settings;
 
 /// The sheet that confirms Stop watching.
 pub(super) const STOP_SHEET: &str = "stop-watching";
@@ -112,6 +120,10 @@ struct State {
 	show_hidden: RwSignal<bool>,
 	/// Where the last Hide or Count it stands.
 	verdict: RwSignal<Verdict>,
+	/// Bumped after every change the server made to the wallet, so the parts
+	/// read on their own (network states, transactions, tax years) read
+	/// again.
+	revision: RwSignal<u64>,
 }
 
 /// Where a person's own call on a holding stands.
@@ -147,6 +159,7 @@ pub(super) fn page(ctx: &Context, account: &Account) -> Element {
 		full_address: remember_keyed(&key, || false),
 		show_hidden: remember_keyed(&key, || false),
 		verdict: remember_keyed(&key, Verdict::default),
+		revision: remember_keyed(&(key, "wallet-revision"), || 0_u64),
 	};
 	remember_keyed(&key, || {
 		load(ctx, account, state);
@@ -231,6 +244,17 @@ pub(super) fn page(ctx: &Context, account: &Account) -> Element {
 	{
 		page = page.child(stop_sheet(ctx, account, &shown.wallet, state));
 	}
+	if ctx.route.sheet.as_deref() == Some(settings::SHEET)
+		&& let Loaded::Ready(shown) = state.loaded.get()
+	{
+		page = page.child(settings::sheet(
+			ctx,
+			account,
+			&shown.wallet,
+			&shown.holdings,
+			state,
+		));
+	}
 	page
 }
 
@@ -261,6 +285,26 @@ fn load(ctx: &Context, account: &Account, state: State) {
 		};
 		if state.loaded.try_get_untracked().is_some() {
 			state.loaded.set(loaded);
+		}
+	});
+}
+
+/// Reads the wallet again after a change, keeping the page mounted, and
+/// has the parts read on their own read again too.
+fn refresh(ctx: &Context, account: &Account, state: State) {
+	let session = ctx.session.clone();
+	let accounts = ctx.accounts;
+	let entity_id = ctx.route.entity_id.clone();
+	let account = account.clone();
+	tasks::spawn(async move {
+		accounts.refresh(&session, &entity_id);
+		if let Ok(loaded) = fetch(&session, &account, &entity_id).await
+			&& state.loaded.try_get_untracked().is_some()
+		{
+			state.loaded.set(loaded);
+			state
+				.revision
+				.update(|revision| *revision = revision.wrapping_add(1));
 		}
 	});
 }
@@ -553,54 +597,64 @@ fn holding_row(holding: &WalletHolding, now: i64, action: Option<Element>) -> El
 		_ => None,
 	};
 	let marker = price_marker(holding, now);
+	let pnl = unrealised(holding);
 	let phrase = [
 		Some(name.clone()),
 		Some(amount.clone()),
 		value.clone(),
+		pnl.clone(),
 		marker.clone(),
 	]
 	.into_iter()
 	.flatten()
 	.collect::<Vec<_>>()
 	.join(", ");
-	let row = View()
-		.role(Role::ListItem)
-		.class("relative min-h-14 flex-row items-center justify-between gap-3 py-2")
-		.child(calm::row_rule(calm::Rule::Light))
-		.child(
-			View()
-				.class("min-w-0 flex-1 gap-0.5")
-				.child(Text(name).class("truncate text-base font-semibold"))
-				.child(
-					Text(amount)
-						.class(FIGURES)
-						.class("text-sm")
-						.class(crate::theme::TEXT_INK_2),
-				),
-		)
-		.child(
-			View()
-				.class("shrink-0 items-end gap-0.5")
-				.child(
-					Text(value.clone().unwrap_or_else(|| "No price".to_owned()))
-						.class(FIGURES)
-						.class("text-base")
-						.class(tone_class(
-							"text",
-							if value.is_some() { INK } else { INK_3 },
-						)),
-				)
-				.children(marker.map(|marker| {
-					View()
-						.class("flex-row items-center gap-1")
-						.child(Icon::Alert.draw("size-3.5", NEEDS_MONEY_PEN))
-						.child(
-							Text(marker)
-								.class("text-[0.8125rem]")
-								.class(crate::theme::TEXT_INK_3),
-						)
-				})),
-		);
+	let row =
+		View()
+			.role(Role::ListItem)
+			.class("relative min-h-14 flex-row items-center justify-between gap-3 py-2")
+			.child(calm::row_rule(calm::Rule::Light))
+			.child(
+				View()
+					.class("min-w-0 flex-1 gap-0.5")
+					.child(Text(name).class("truncate text-base font-semibold"))
+					.child(
+						View()
+							.class("flex-row flex-wrap items-center gap-x-2")
+							.child(
+								Text(amount)
+									.class(FIGURES)
+									.class("text-sm")
+									.class(crate::theme::TEXT_INK_2),
+							)
+							.children(pnl.clone().map(|pnl| {
+								Text(pnl).class("text-sm").class(crate::theme::TEXT_INK_2)
+							})),
+					),
+			)
+			.child(
+				View()
+					.class("shrink-0 items-end gap-0.5")
+					.child(
+						Text(value.clone().unwrap_or_else(|| "No price".to_owned()))
+							.class(FIGURES)
+							.class("text-base")
+							.class(tone_class(
+								"text",
+								if value.is_some() { INK } else { INK_3 },
+							)),
+					)
+					.children(marker.map(|marker| {
+						View()
+							.class("flex-row items-center gap-1")
+							.child(Icon::Alert.draw("size-3.5", NEEDS_MONEY_PEN))
+							.child(
+								Text(marker)
+									.class("text-[0.8125rem]")
+									.class(crate::theme::TEXT_INK_3),
+							)
+					})),
+			);
 	let row = calm::spoken(row, phrase);
 	match action {
 		// The action sits beside the spoken row, so it keeps its own name.
@@ -612,6 +666,28 @@ fn holding_row(holding: &WalletHolding, now: i64, action: Option<Element>) -> El
 		}
 		None => row,
 	}
+}
+
+/// How a holding's value stands against what it cost, in its own price
+/// currency: "Up USD $5.00 on what it cost". Nothing when there is no value
+/// or no cost to compare: a "Cost unknown" on every row of a wallet the
+/// reader has no history for would crowd out the price markers.
+pub(super) fn unrealised(holding: &WalletHolding) -> Option<String> {
+	let code = holding.price_currency_code.as_deref()?;
+	let value = holding
+		.value_minor
+		.filter(|_| holding.price_quality != PriceQuality::Unpriced)?;
+	let cost = holding.cost_basis_minor?;
+	let difference = value.saturating_sub(cost);
+	let amount = named_amount(
+		i64::try_from(difference.unsigned_abs()).unwrap_or(i64::MAX),
+		code,
+	);
+	Some(match difference.signum() {
+		1 => En.wallet_holding_up(&amount),
+		-1 => En.wallet_holding_down(&amount),
+		_ => En.wallet_holding_level().to_owned(),
+	})
 }
 
 /// The name a holding is shown and spoken by.
@@ -635,8 +711,18 @@ fn verdict_action(
 	let holding_id = holding.id.clone()?;
 	let name = holding_name(holding);
 	let (label, spoken) = match verdict {
-		HoldingVerdict::HiddenByUser => (En.wallet_holding_hide(), En.wallet_holding_hide_label(&name)),
-		_ => (En.wallet_holding_count(), En.wallet_holding_count_label(&name)),
+		HoldingVerdict::HiddenByUser => {
+			(
+				En.wallet_holding_hide(),
+				En.wallet_holding_hide_label(&name),
+			)
+		}
+		_ => {
+			(
+				En.wallet_holding_count(),
+				En.wallet_holding_count_label(&name),
+			)
+		}
 	};
 	let saving = state.verdict.get() == Verdict::Saving;
 	let ctx = ctx.clone();
@@ -766,6 +852,19 @@ fn ready(ctx: &Context, account: &Account, shown: &Shown, state: State) -> Eleme
 		206,
 		"wallet-read-again",
 	);
+	let settings_focus = FocusRequest::new();
+	let settings_ctx = ctx.clone();
+	let settings_wallet = shown.wallet.clone();
+	let settings = focus_drawn(
+		ledger_layout::icon_button(En.wallet_settings_open(), Icon::Settings)
+			.test_id("wallet-settings-open")
+			.class("relative")
+			.focus_on(settings_focus)
+			.on_press(move || settings::open(&settings_ctx, &settings_wallet, settings_focus)),
+		InkShape::Ellipse,
+		211,
+		"wallet-settings-open",
+	);
 	let stop_focus = FocusRequest::new();
 	let stop_ctx = ctx.clone();
 	let stop_route = ctx.route.clone().with_sheet(STOP_SHEET);
@@ -823,7 +922,8 @@ fn ready(ctx: &Context, account: &Account, shown: &Shown, state: State) -> Eleme
 			.aria_label("Holdings")
 			.test_id("wallet-holdings")
 			.children(visible.iter().map(|holding| {
-				let hide = verdict_action(ctx, account, holding, HoldingVerdict::HiddenByUser, state);
+				let hide =
+					verdict_action(ctx, account, holding, HoldingVerdict::HiddenByUser, state);
 				holding_row(holding, now, hide)
 			}))
 	};
@@ -845,10 +945,33 @@ fn ready(ctx: &Context, account: &Account, shown: &Shown, state: State) -> Eleme
 			.aria_label(En.wallet_hidden_holdings())
 			.test_id("wallet-hidden-holdings")
 			.children(hidden_holdings.iter().map(|holding| {
-				let count = verdict_action(ctx, account, holding, HoldingVerdict::AllowedByUser, state);
+				let count =
+					verdict_action(ctx, account, holding, HoldingVerdict::AllowedByUser, state);
 				holding_row(holding, now, count)
 			}))
 	});
+	let wallet_id = shown.wallet.id.clone().unwrap_or_default();
+	let revision = state.revision.get();
+	// A wallet on one network already says how its last read went above;
+	// only one that reads several asks how each one went.
+	let network_section = if networks::reading(&shown.wallet).len() > 1 {
+		let (states, supported) = networks::load(&ctx.session, &wallet_id, revision);
+		match states.get() {
+			networks::States::Loading => None,
+			networks::States::Failed => networks::section(&[], true, now),
+			networks::States::Ready(rows) => {
+				let supported = supported.get();
+				networks::section(
+					&networks::rows(&shown.wallet, &shown.holdings, &rows, supported.as_deref()),
+					false,
+					now,
+				)
+			}
+		}
+	} else {
+		None
+	};
+	let history = history::state(&ctx.session, &wallet_id, revision);
 	let verdict_line = match state.verdict.get() {
 		Verdict::Failed(Failure::Offline) => Some(En.wallet_verdict_offline()),
 		Verdict::Failed(_) => Some(En.wallet_verdict_failed()),
@@ -890,9 +1013,11 @@ fn ready(ctx: &Context, account: &Account, shown: &Shown, state: State) -> Eleme
 			View()
 				.class("flex-row flex-wrap items-center gap-x-3")
 				.child(read_again)
+				.child(settings)
 				.child(stop),
 		)
 		.children(read_line)
+		.children(network_section)
 		.child(
 			View()
 				.class("gap-1")
@@ -923,6 +1048,17 @@ fn ready(ctx: &Context, account: &Account, shown: &Shown, state: State) -> Eleme
 				.class("text-sm")
 				.class(crate::theme::TEXT_INK_3),
 		)
+		.child(history::transactions_section(
+			&ctx.session,
+			&wallet_id,
+			history,
+		))
+		.child(history::tax_years_section(
+			&ctx.session,
+			&wallet_id,
+			&ctx.route.entity_id,
+			history,
+		))
 }
 
 fn network_name(network: WalletNetwork) -> &'static str {
@@ -1007,6 +1143,9 @@ fn read_again(ctx: &Context, account: &Account, wallet: &Wallet, state: State) {
 					&& state.loaded.try_get_untracked().is_some()
 				{
 					state.loaded.set(loaded);
+					state
+						.revision
+						.update(|revision| *revision = revision.wrapping_add(1));
 				}
 				Read::Done(read_sentence(&result))
 			}
@@ -1073,23 +1212,50 @@ fn stop_sheet(ctx: &Context, account: &Account, wallet: &Wallet, state: State) -
 			}
 			_ => None,
 		});
+	let keep_flow = ctx.clone();
+	let keep_wallet_id = wallet.id.clone();
+	let keep_name = account.name.clone();
 	let primary = SketchPrimary(if busy { "Stopping…" } else { "Stop watching" })
 		.test_id("wallet-stop")
 		.unavailable(busy.then_some("Stopping now."))
 		.on_press(move || {
 			if let Some(wallet_id) = wallet_id.clone() {
-				stop_watching(&flow, &wallet_id, &name, state);
+				stop_watching(&flow, &wallet_id, &name, true, state);
 			}
 		});
-	let footer = View().class("gap-1").child(primary).child(focus_drawn(
-		calm::action("Keep watching")
-			.class("relative")
-			.unavailable(busy.then_some("Stopping now."))
-			.on_press(move || keep.close_sheet()),
-		InkShape::Rectangle,
-		209,
-		"wallet-keep-watching",
-	));
+	// The earlier app's disconnect kept the account and its history: that
+	// stays possible here, as the quieter choice.
+	let keep_account = View()
+		.class("gap-1")
+		.child(
+			Text(En.wallet_stop_keep_account_hint(&account.name))
+				.class("text-sm")
+				.class(crate::theme::TEXT_INK_2),
+		)
+		.child(
+			calm::action(En.wallet_stop_keep_account())
+				.test_id("wallet-stop-keep-account")
+				.class("self-start")
+				.unavailable(busy.then_some("Stopping now."))
+				.on_press(move || {
+					if let Some(wallet_id) = keep_wallet_id.clone() {
+						stop_watching(&keep_flow, &wallet_id, &keep_name, false, state);
+					}
+				}),
+		);
+	let footer = View()
+		.class("gap-1")
+		.child(primary)
+		.child(keep_account)
+		.child(focus_drawn(
+			calm::action("Keep watching")
+				.class("relative")
+				.unavailable(busy.then_some("Stopping now."))
+				.on_press(move || keep.close_sheet()),
+			InkShape::Rectangle,
+			209,
+			"wallet-keep-watching",
+		));
 	let closing = ctx.clone();
 	ledger_layout::sheet(
 		"Stop watching this wallet?",
@@ -1100,7 +1266,10 @@ fn stop_sheet(ctx: &Context, account: &Account, wallet: &Wallet, state: State) -
 	)
 }
 
-fn stop_watching(ctx: &Context, wallet_id: &str, name: &str, state: State) {
+/// Stops watching the wallet. With `delete_account` its account goes too;
+/// without it the account stays with the values it recorded.
+fn stop_watching(ctx: &Context, wallet_id: &str, name: &str, delete_account: bool, state: State) {
+	let route = ctx.route.clone();
 	state.stop.set(Stop::Stopping);
 	let session = ctx.session.clone();
 	let navigation = ctx.navigation.clone();
@@ -1113,14 +1282,31 @@ fn stop_watching(ctx: &Context, wallet_id: &str, name: &str, state: State) {
 		let result = session
 			.request_once(generation, |client, token| {
 				let wallet_id = wallet_id.clone();
-				async move { client.disconnect_wallet(&token, &wallet_id, true).await }
+				async move {
+					client
+						.disconnect_wallet(&token, &wallet_id, delete_account)
+						.await
+				}
 			})
 			.await;
 		match result {
 			Ok(()) => {
-				memory.update(|state| state.announce(format!("Stopped watching {name}.")));
+				if delete_account {
+					memory.update(|state| state.announce(format!("Stopped watching {name}.")));
+					accounts.load(&session, &navigation, &entity_id);
+					navigation.replace(Accounts::new(&entity_id));
+					return;
+				}
+				memory.update(|state| state.announce(En.wallet_stopped_kept(&name)));
 				accounts.load(&session, &navigation, &entity_id);
-				navigation.replace(Accounts::new(&entity_id));
+				if state.loaded.try_get_untracked().is_some() {
+					state.loaded.set(Loaded::Unwatched);
+					state.stop.set(Stop::Asking);
+				}
+				navigation.replace(Accounts {
+					sheet: None,
+					..route
+				});
 			}
 			Err(error) => {
 				if let Some(failure) = failure(&error)

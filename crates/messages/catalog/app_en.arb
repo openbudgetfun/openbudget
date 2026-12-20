@@ -2139,6 +2139,349 @@
   "planFailureUnavailable": "That payment method is not available right now.",
   "planFailureFailed": "That did not work. Try again.",
   "planPriceCurrencyNote": "OpenBudget Plus is billed in US dollars.",
+  "walletSettingsOpen": "Wallet settings",
+  "walletSettingsTitle": "Wallet settings",
+  "walletSettingsClose": "Close wallet settings",
+  "walletSettingsNameLabel": "Wallet name",
+  "walletSettingsNameSave": "Save name",
+  "walletSettingsNameSaving": "Saving the name now.",
+  "walletSettingsNameBlank": "Type a name to save it.",
+  "walletSettingsNameSame": "Change the name to save it.",
+  "walletSettingsNameSaved": "Wallet renamed.",
+  "walletSettingsNameFailed": "Couldn't rename the wallet. Try again.",
+  "walletSettingsNameOffline": "You're offline, so the name wasn't saved.",
+  "walletSettingsNetworksTitle": "Networks OpenBudget reads",
+  "walletSettingsSingleNetwork": "{network} wallets are read on one network, so there's nothing to choose.",
+  "@walletSettingsSingleNetwork": {
+    "placeholders": {
+      "network": {
+        "type": "String"
+      }
+    }
+  },
+  "walletSettingsHomeNetwork": "Always read: this is where the address lives.",
+  "walletSettingsNetworkNotSetUp": "Not set up on this server, so it can't be read here.",
+  "walletSettingsNetworkNotRead": "Not read",
+  "walletSettingsNetworkNothing": "Nothing counted",
+  "walletSettingsNetworkRead": "Read {network}",
+  "@walletSettingsNetworkRead": {
+    "placeholders": {
+      "network": {
+        "type": "String"
+      }
+    }
+  },
+  "walletSettingsSelectedCount": "{count, plural, =1{1 network selected} other{{count} networks selected}}",
+  "@walletSettingsSelectedCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "walletSettingsNetworksHint": "Tick a network to read it or untick it to leave it out. The address stays the same on each one.",
+  "walletSettingsNetworksSave": "Save networks",
+  "walletSettingsNetworksUnchanged": "Tick or untick a network first.",
+  "walletSettingsNetworksSaving": "Reading {networks}…",
+  "@walletSettingsNetworksSaving": {
+    "placeholders": {
+      "networks": {
+        "type": "String"
+      }
+    }
+  },
+  "walletSettingsNetworksSaved": "Networks updated.",
+  "walletSettingsNetworksReadFailed": "Saved, but {networks} couldn't be read yet. OpenBudget will keep trying.",
+  "@walletSettingsNetworksReadFailed": {
+    "placeholders": {
+      "networks": {
+        "type": "String"
+      }
+    }
+  },
+  "walletSettingsNetworksFailed": "Couldn't update the networks. Try again.",
+  "walletSettingsNetworksOffline": "You're offline, so the networks weren't changed.",
+  "walletSettingsRemoveTitle": "Stop reading {networks}?",
+  "@walletSettingsRemoveTitle": {
+    "placeholders": {
+      "networks": {
+        "type": "String"
+      }
+    }
+  },
+  "walletSettingsRemoveMessage": "{amount} on {networks} will drop out of your net worth. Your assets stay where they are, and you can add the network back any time.",
+  "@walletSettingsRemoveMessage": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      },
+      "networks": {
+        "type": "String"
+      }
+    }
+  },
+  "walletSettingsRemoveConfirm": "Stop reading",
+  "walletSettingsRemoveCancel": "Keep reading",
+  "walletSettingsLookAhead": "Look for assets on other networks",
+  "walletSettingsLookingAhead": "Looking at {networks}…",
+  "@walletSettingsLookingAhead": {
+    "placeholders": {
+      "networks": {
+        "type": "String"
+      }
+    }
+  },
+  "walletSettingsFoundTitle": "Found assets on {networks}",
+  "@walletSettingsFoundTitle": {
+    "placeholders": {
+      "networks": {
+        "type": "String"
+      }
+    }
+  },
+  "walletSettingsFoundMessage": "They're ticked above. Save the networks to start reading them.",
+  "walletSettingsNothingTitle": "Nothing new found",
+  "walletSettingsNothingMessage": "{count, plural, =1{OpenBudget looked at 1 other network and found no assets there.} other{OpenBudget looked at {count} other networks and found no assets there.}}",
+  "@walletSettingsNothingMessage": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "walletSettingsAllRead": "OpenBudget already reads every network this address can use here.",
+  "walletSettingsLookAheadFailed": "OpenBudget couldn't check the other networks. Try again in a moment.",
+  "walletSettingsLookAheadRateLimited": "You've looked up a lot of wallets. Try again in a little while.",
+  "walletNetworksTitle": "Networks",
+  "walletNetworkReadAgo": "Read {age}.",
+  "@walletNetworkReadAgo": {
+    "placeholders": {
+      "age": {
+        "type": "String"
+      }
+    }
+  },
+  "walletNetworkNeverRead": "Not read yet.",
+  "walletNetworkFailedWithAmounts": "Couldn't be read. Showing amounts from {age}.",
+  "@walletNetworkFailedWithAmounts": {
+    "placeholders": {
+      "age": {
+        "type": "String"
+      }
+    }
+  },
+  "walletNetworkFailedWithoutAmounts": "Couldn't be read yet, so there are no amounts to show.",
+  "walletNetworkNotSetUp": "Not set up on this server, so it isn't read.",
+  "walletNetworkStatesFailed": "When each network was last read couldn't be loaded just now.",
+  "walletNetworkRow": "{network}: {status}",
+  "@walletNetworkRow": {
+    "placeholders": {
+      "network": {
+        "type": "String"
+      },
+      "status": {
+        "type": "String"
+      }
+    }
+  },
+  "walletHoldingUp": "Up {amount} on what it cost",
+  "@walletHoldingUp": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "walletHoldingDown": "Down {amount} on what it cost",
+  "@walletHoldingDown": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "walletHoldingLevel": "Level with what it cost",
+  "walletTransactionsTitle": "Transactions",
+  "walletTransactionsHint": "Read from the chain. Categories, tags and notes you add stay in OpenBudget and never change the wallet.",
+  "walletTransactionsShow": "Show transactions",
+  "walletTransactionsHide": "Hide transactions",
+  "walletTaxYearsShow": "Show tax-year totals",
+  "walletTaxYearsHide": "Hide tax-year totals",
+  "walletTransactionsLoading": "Reading transactions…",
+  "walletTransactionsFailed": "Transactions couldn't be loaded just now.",
+  "walletTransactionsOffline": "You're offline, so transactions can't be shown.",
+  "walletTransactionsEmpty": "No transactions yet. Read again to bring in this wallet's history.",
+  "walletTransactionsSearch": "Search description, category, tags or note",
+  "walletTransactionsNeedsCategory": "Only those without a category",
+  "walletTransactionsNoMatch": "No transactions match. Change the search or show every transaction.",
+  "walletTransactionsOlder": "Show older transactions",
+  "walletTransactionsLoadingOlder": "Loading older transactions now.",
+  "walletTransactionsOlderFailed": "Older transactions couldn't be loaded. Try again.",
+  "walletTransactionUntitled": "Transaction",
+  "walletTransactionUndated": "Date unknown",
+  "walletTransactionNoCategory": "No category",
+  "walletTransactionGain": "Gain {amount}",
+  "@walletTransactionGain": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "walletTransactionLoss": "Loss {amount}",
+  "@walletTransactionLoss": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "walletTransactionTags": "Tags: {tags}",
+  "@walletTransactionTags": {
+    "placeholders": {
+      "tags": {
+        "type": "String"
+      }
+    }
+  },
+  "walletTransactionEdit": "Edit notes",
+  "walletTransactionEditLabel": "Edit notes on {name}",
+  "@walletTransactionEditLabel": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "walletTransactionCategory": "Category",
+  "walletTransactionTagsField": "Tags, separated by commas",
+  "walletTransactionMemo": "Note",
+  "walletTransactionSave": "Save notes",
+  "walletTransactionSaving": "Saving these notes now.",
+  "walletTransactionCancel": "Cancel",
+  "walletTransactionSaved": "Notes saved.",
+  "walletTransactionSaveFailed": "Those notes weren't saved. Try again.",
+  "walletTransactionSaveOffline": "You're offline, so those notes weren't saved.",
+  "walletTransactionTooManyTags": "Use 20 tags or fewer.",
+  "walletTransactionTagTooLong": "Keep each tag to 50 characters or fewer.",
+  "walletTaxYearsTitle": "Realised by tax year",
+  "walletTaxYearsHint": "Totals from this wallet's own transactions, to check against your records. They aren't a tax return.",
+  "walletTaxYearsEmpty": "No disposals yet. Totals show here once this wallet has sold, swapped or spent something with a known cost.",
+  "walletTaxYearsFailed": "Tax-year totals couldn't be loaded just now.",
+  "walletTaxYearLabel": "Tax year {year}",
+  "@walletTaxYearLabel": {
+    "placeholders": {
+      "year": {
+        "type": "String"
+      }
+    }
+  },
+  "walletTaxYearProceeds": "Proceeds",
+  "walletTaxYearCost": "Cost basis",
+  "walletTaxYearRealised": "Realised gain or loss",
+  "walletTaxYearCount": "{count, plural, =1{1 transaction} other{{count} transactions}}",
+  "@walletTaxYearCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "walletStopKeepAccount": "Stop watching, keep the account",
+  "walletStopKeepAccountHint": "Or keep the {name} account with the values it recorded, and only stop reading the address.",
+  "@walletStopKeepAccountHint": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "walletStoppedKept": "Stopped watching. {name} keeps the values it recorded.",
+  "@walletStoppedKept": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "cryptoBreakdownTitle": "Crypto",
+  "cryptoBreakdownByChain": "By network",
+  "cryptoBreakdownByAsset": "By asset",
+  "cryptoBreakdownWallets": "{count, plural, =1{Across 1 wallet} other{Across {count} wallets}}",
+  "@cryptoBreakdownWallets": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "cryptoBreakdownBarLabel": "{grouping}: {shares}",
+  "@cryptoBreakdownBarLabel": {
+    "placeholders": {
+      "grouping": {
+        "type": "String"
+      },
+      "shares": {
+        "type": "String"
+      }
+    }
+  },
+  "cryptoBreakdownShareUnderOne": "<1%",
+  "cryptoBreakdownOther": "Other",
+  "cryptoBreakdownOtherHoldings": "{count, plural, =1{1 smaller holding} other{{count} smaller holdings}}",
+  "@cryptoBreakdownOtherHoldings": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "cryptoBreakdownChainHoldings": "{count, plural, =1{1 holding} other{{count} holdings}}",
+  "@cryptoBreakdownChainHoldings": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "cryptoBreakdownNetworksMore": "{names} +{count}",
+  "@cryptoBreakdownNetworksMore": {
+    "placeholders": {
+      "names": {
+        "type": "String"
+      },
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "cryptoBreakdownEmpty": "Nothing is counted yet. Tokens without a price are left out until one is found.",
+  "cryptoBreakdownFootnote": "Tokens that look like scams and tokens without a price are left out.",
+  "cryptoBreakdownMissingRates": "No exchange rate for {currencies}, so those holdings are left out of this figure.",
+  "@cryptoBreakdownMissingRates": {
+    "placeholders": {
+      "currencies": {
+        "type": "String"
+      }
+    }
+  },
+  "cryptoBreakdownStaleRates": "Some exchange rates used here are old, so this figure may be out of date.",
+  "cryptoBreakdownLoadError": "Couldn't load your crypto breakdown.",
+  "cryptoBreakdownRetry": "Try again",
+  "cryptoBreakdownRow": "{name}, {value}, {share}",
+  "@cryptoBreakdownRow": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "value": {
+        "type": "String"
+      },
+      "share": {
+        "type": "String"
+      }
+    }
+  },
   "walletHoldingHide": "Hide",
   "walletHoldingHideLabel": "Hide {name} and leave it out of this wallet's value",
   "@walletHoldingHideLabel": {
