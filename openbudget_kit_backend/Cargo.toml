@@ -14,8 +14,6 @@ axum = "0.8"
 base64 = "0.22"
 chrono = { version = "0.4", default-features = false, features = ["clock", "serde", "std"] }
 hmac = "0.12"
-jiff = { version = "0.2", default-features = false, features = ["std", "tzdb-bundle-always"] }
-num-bigint = "0.4"
 http-body-util = "0.1"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 jiff = { version = "0.2", default-features = false, features = ["std", "tzdb-bundle-always"] }
