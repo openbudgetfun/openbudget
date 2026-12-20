@@ -103,11 +103,13 @@ async fn findduplicates_returns_only_the_same_account_and_exact_amount() {
 	let f = Fixture::new().await;
 	let a = f.a;
 	let b = f.b;
-	for (bank, n) in [(a, -900), (a, -901), (b, -900)] {
-		f.add(entry(bank, n)).await;
+	for (bank, n, d) in [(a, -900, "Near"), (a, -901, "Different"), (b, -900, "Other account")] {
+		f.add(with(entry(bank, n), json!({"description":d}))).await;
 	}
 	let found = f.tx("findDuplicates", entry(a, -900)).await;
 	assert_eq!(found.as_array().unwrap().len(), 1);
+	assert_eq!(found[0]["transaction"]["description"], "Near");
+	assert_eq!(found[0]["transaction"]["accountId"], json!(a));
 	assert_eq!(found[0]["transaction"]["amountMinor"], -900);
 	f.check().await;
 }

@@ -175,6 +175,8 @@ async fn uncategorizedonly_keeps_on_budget_outflows_and_skips_internal_transfers
 async fn validates_references_limits_dates_and_cursors() {
 	let f = Fixture::new().await;
 	let k = f.k;
+	// A row on DATE, so the valid cursor below has something it must skip.
+	f.add(entry(f.a, -1000)).await;
 	use base64::Engine;
 	let enc = |text: &str| base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(text);
 	let other = entity(f.db(), owner(f.db()).await, "GBP").await;
@@ -199,6 +201,8 @@ async fn validates_references_limits_dates_and_cursors() {
 	for filters in [
 		json!({"limit":0}),
 		json!({"limit":201}),
+		json!({"limit":"20"}),
+		json!({"limit":2.5}),
 		json!({"fromDate":"2026-03-10T00:00:00"}),
 		json!({"toDate":"2026-03-10T01:00:00Z"}),
 	] {
@@ -315,18 +319,46 @@ async fn setstatus_counts_unique_changed_rows_and_preserves_money_and_fx() {
 	let k = f.k;
 	let usd = f.account("USD").await;
 	let x = f
-		.add(with(entry(usd, -1000), json!({"fxRate":"0.8"})))
+		.add(with(
+			entry(usd, -1000),
+			json!({"fxRate":"0.8","description":"First"}),
+		))
 		.await;
-	let y = f.add(with(entry(usd, -500), json!({"fxRate":"0.8"}))).await;
+	let y = f
+		.add(with(
+			entry(usd, -500),
+			json!({"fxRate":"0.8","description":"Second"}),
+		))
+		.await;
+	let before = f.rows(usd).await;
+	let mut bases = before.iter().map(|t| t.base_amount_minor).collect::<Vec<_>>();
+	bases.sort();
+	assert_eq!(bases, [-800, -400]);
+	let balance = f.acc(usd).await.balance_minor;
 	f.events();
 	let v = json!({"transactionIds":[tid(&x),tid(&y),tid(&x)],"status":"cleared"});
-	assert_eq!(f.tx("setStatus", v.clone()).await, 2);
-	assert_eq!(f.tx("setStatus", v).await, 0);
-	for t in [x, y] {
-		let after = f.get(tid(&t)).await;
-		same_money(&t, &after);
-		assert_eq!(after["transaction"]["status"], "cleared")
+	assert_eq!(f.tx("setStatus", v).await, 2);
+	assert_eq!(
+		f.tx(
+			"setStatus",
+			json!({"transactionIds":[tid(&x)],"status":"cleared"})
+		)
+		.await,
+		0
+	);
+	for row in f.rows(usd).await {
+		let old = before.iter().find(|t| t.id == row.id).unwrap();
+		assert_eq!(row.status, "cleared");
+		assert_eq!(row.fx_rate, "0.8");
+		assert_eq!(row.fx_rate_source, "manual");
+		assert_eq!(row.fx_rate_date, dt(DATE));
+		assert_eq!(row.revision, old.revision);
+		assert_eq!(row.base_amount_minor, old.base_amount_minor);
 	}
+	for t in [x, y] {
+		same_money(&t, &f.get(tid(&t)).await);
+	}
+	assert_eq!(f.acc(usd).await.balance_minor, balance);
 	assert_eq!(f.events(), [Change(k, Some(usd), Some(202603))]);
 	f.balance(usd, -1500).await;
 	f.check().await;
@@ -439,20 +471,29 @@ async fn publishes_scoped_changes_only_after_commit() {
 	let f = Fixture::new().await;
 	let a = f.a;
 	let k = f.k;
-	let x = tid(&f.add(entry(a, 1)).await);
-	let y = tid(&f.add(with(entry(a, 2), json!({"date":"2026-02-10"}))).await);
+	let x = tid(&f.add(with(entry(a, 1), json!({"description":"March"}))).await);
+	let y = tid(&f
+		.add(with(
+			entry(a, 2),
+			json!({"date":"2026-02-10","description":"February"}),
+		))
+		.await);
 	f.events();
 	let v = json!({"transactionIds":[x,y],"status":"cleared"});
-	f.rollback("setStatus", v.clone()).await;
-	assert_eq!(f.get(x).await["transaction"]["status"], "uncleared");
 	assert_eq!(f.tx("setStatus", v).await, 2);
+	let mut events = f.events();
+	events.sort_by_key(|c| c.2);
 	assert_eq!(
-		f.events().into_iter().collect::<HashSet<_>>(),
-		HashSet::from([
+		events,
+		[
 			Change(k, Some(a), Some(202602)),
 			Change(k, Some(a), Some(202603))
-		])
+		]
 	);
+	let z = tid(&f.add(with(entry(a, 3), json!({"description":"Rollback"}))).await);
+	f.rollback("setStatus", json!({"transactionIds":[z],"status":"cleared"}))
+		.await;
+	assert_eq!(f.get(z).await["transaction"]["status"], "uncleared");
 	f.check().await;
 }
 #[tokio::test]
@@ -462,16 +503,33 @@ async fn metadata_changes_never_fetch_a_rate() {
 	let t = f
 		.add(with(entry(usd, -1000), json!({"fxRate":"0.8"})))
 		.await;
-	for m in ["setStatus", "setFlag"] {
-		assert_eq!(
-			f.tx(
-				m,
-				json!({"transactionIds":[tid(&t)],"status":"cleared","flag":"purple"})
-			)
-			.await,
-			1
+	// No rate is stored, so a lookup would fail the call and ask for a
+	// backfill. Neither may happen for a status or flag change.
+	assert!(FxRate::query().all(f.db()).await.unwrap().is_empty());
+	assert_eq!(
+		f.tx(
+			"setStatus",
+			json!({"transactionIds":[tid(&t)],"status":"cleared"})
 		)
-	}
+		.await,
+		1
+	);
+	assert_eq!(
+		f.tx(
+			"setFlag",
+			json!({"transactionIds":[tid(&t)],"flag":"purple"})
+		)
+		.await,
+		1
+	);
+	assert!(
+		!f.state
+			.fx_cache
+			.read()
+			.unwrap()
+			.keys()
+			.any(|(tag, _)| tag == "backfill")
+	);
 	same_money(&t, &f.get(tid(&t)).await);
 	f.check().await;
 }
@@ -479,7 +537,6 @@ async fn metadata_changes_never_fetch_a_rate() {
 async fn respects_period_locks_and_archived_entities_as_the_writer_does() {
 	let f = Fixture::new().await;
 	let a = f.a;
-	let b = f.b;
 	f.ledger().await;
 	let x = tid(&f.add(entry(a, -1000)).await);
 	f.lock().await;
@@ -492,7 +549,83 @@ async fn respects_period_locks_and_archived_entities_as_the_writer_does() {
 		.await,
 		1
 	);
-	f.archive().await;
-	f.bad("createTransfer", movement(a, b, 100)).await;
+	// A separate, unlocked archived book: only the archive can refuse it.
+	let (archived, from) = f.archived_book().await;
+	let to = bank(f.db(), archived, "GBP", true).await;
+	f.bad("createTransfer", movement(from, to, 100)).await;
+	assert!(f.rows(from).await.is_empty());
+	f.check().await;
+}
+#[tokio::test]
+async fn filters_page_through_more_than_two_hundred_rows_in_sql() {
+	let f = Fixture::new().await;
+	let a = f.a;
+	let cafe = f.payee("Cafe").await;
+	f.rule(&cafe).await;
+	// 450 rows; three of each kind sit 150 rows apart, so every match is
+	// beyond the first 200 rows of the one before it.
+	let rows = (0..450i64)
+		.map(|i| match i % 150 {
+			7 => json!({"date":DATE,"amountMinor":-(10+i),"description":format!("COFFEE 50%_off {i}"),"payeeName":"Cafe"}),
+			70 => json!({"date":DATE,"amountMinor":-(10+i),"description":format!("Uncoded {i}")}),
+			100 => json!({"date":DATE,"amountMinor":i+1,"description":format!("coffee 50 off {i}")}),
+			_ => json!({"date":DATE,"amountMinor":i+1,"description":format!("Pay {i}")}),
+		})
+		.collect::<Vec<_>>();
+	assert_eq!(
+		f.tx("importRows", import(a, json!(rows))).await["insertedCount"],
+		450
+	);
+	let mut all = f.rows(a).await;
+	all.sort_by_key(|t| std::cmp::Reverse(t.id.uuid()));
+	let pick = |text: &str| {
+		all.iter()
+			.filter(|t| t.description.starts_with(text))
+			.map(|t| json!(t.id))
+			.collect::<Vec<_>>()
+	};
+	for (filters, want) in [
+		(json!({"search":"coffee 50%_"}), pick("COFFEE")),
+		(json!({"envelopeId":f.env}), pick("COFFEE")),
+		(json!({"uncategorizedOnly":true}), pick("Uncoded")),
+		(json!({"search":"UNCODED","uncategorizedOnly":true}), pick("Uncoded")),
+	] {
+		assert_eq!(want.len(), 3);
+		let mut seen = vec![];
+		let mut cursor = Value::Null;
+		loop {
+			let page = f
+				.page(with(filters.clone(), json!({"limit":2,"cursor":cursor})))
+				.await;
+			seen.extend(
+				page["items"]
+					.as_array()
+					.unwrap()
+					.iter()
+					.map(|v| v["transaction"]["id"].clone()),
+			);
+			cursor = page["nextCursor"].clone();
+			if cursor.is_null() {
+				break;
+			}
+		}
+		assert_eq!(seen, want, "{filters}");
+	}
+	f.check().await;
+}
+#[tokio::test]
+async fn setstatus_requires_a_status_and_never_unlocks_by_default() {
+	let f = Fixture::new().await;
+	let a = f.a;
+	let t = f
+		.add(with(entry(a, -100), json!({"status":"reconciled"})))
+		.await;
+	for v in [
+		json!({"transactionIds":[tid(&t)]}),
+		json!({"transactionIds":[tid(&t)],"status":null}),
+	] {
+		f.bad("setStatus", v).await
+	}
+	assert_eq!(f.get(tid(&t)).await, t);
 	f.check().await;
 }

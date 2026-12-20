@@ -165,14 +165,15 @@ async fn closed_accounts_and_archived_entities_reject_transfers() {
 	let a = f.a;
 	let b = f.b;
 	let mut closed = f.acc(b).await;
-	closed.closed_at = Some(dt(DATE));
+	closed.closed_at = Some(dt("2026-01-01"));
 	closed.save(f.db()).await.unwrap();
 	for v in [movement(a, b, 100), movement(b, a, 100)] {
 		f.bad("createTransfer", v).await
 	}
-	let open = f.account("GBP").await;
-	f.archive().await;
-	f.bad("createTransfer", movement(a, open, 100)).await;
+	// A live source cannot send into an account of an archived budget.
+	let (_, archived) = f.archived_book().await;
+	f.bad("createTransfer", movement(a, archived, 100)).await;
+	assert!(f.rows(a).await.is_empty());
 	f.check().await;
 }
 #[tokio::test]
@@ -183,14 +184,19 @@ async fn an_envelope_is_allowed_only_when_money_leaves_the_plan() {
 	let k = f.k;
 	let env = f.env;
 	let off = bank(f.db(), k, "GBP", false).await;
+	let off_from = bank(f.db(), k, "GBP", false).await;
 	let other = entity(f.db(), f.user, "USD").await;
 	let foreign = bank(f.db(), other, "USD", true).await;
 	for input in [movement(a, off, 400), receipt(a, foreign, 400, 500)] {
 		let v = f.pair(with(input, json!({"envelopeId":env}))).await;
+		for i in 0..2 {
+			assert_eq!(v[i]["lines"].as_array().unwrap().len(), 1);
+		}
 		assert_eq!(v[0]["lines"][0]["envelopeId"], json!(env));
 		assert!(v[1]["lines"][0]["envelopeId"].is_null())
 	}
-	for input in [movement(a, b, 400), movement(off, a, 400)] {
+	// On-budget to on-budget, and off-budget to off-budget.
+	for input in [movement(a, b, 400), movement(off_from, off, 400)] {
 		f.bad("createTransfer", with(input, json!({"envelopeId":env})))
 			.await
 	}
@@ -247,12 +253,15 @@ async fn a_caller_transaction_publishes_only_after_it_commits() {
 	let b = f.b;
 	f.rollback("createTransfer", movement(a, b, 1000)).await;
 	assert!(f.rows(a).await.is_empty());
+	assert!(f.rows(b).await.is_empty());
 	assert!(Transfer::query().all(f.db()).await.unwrap().is_empty());
 	f.balance(a, 0).await;
+	f.balance(b, 0).await;
+	assert!(f.events().is_empty());
 	f.check().await;
 }
 #[tokio::test]
-async fn twenty_concurrent_creates_leave_the_exact_balances() {
+async fn twenty_sequential_creates_leave_the_exact_balances() {
 	let f = Fixture::new().await;
 	let a = f.a;
 	let b = f.b;
@@ -347,18 +356,23 @@ async fn moving_the_legs_changes_entity_balances_and_events() {
 		.tx("updateTransfer", change(&p, movement(x, y, 900)))
 		.await;
 	zero_sum(&v);
-	for i in 0..2 {
-		assert_eq!(v[i]["transaction"]["entityId"], json!(other))
+	for (i, n) in [(0, -900), (1, 900)] {
+		assert_eq!(v[i]["transaction"]["entityId"], json!(other));
+		assert_eq!(v[i]["transaction"]["amountMinor"], n);
+		assert_eq!(v[i]["transaction"]["baseAmountMinor"], n);
 	}
 	for (acc, n) in [(a, 0), (b, 0), (x, -900), (y, 900)] {
 		f.balance(acc, n).await
 	}
+	let mut books = HashSet::new();
 	let mut seen = HashSet::new();
 	while let Ok(c) = rx.try_recv() {
 		if [k, other].contains(&c.0) {
+			books.insert(c.0);
 			seen.insert(c.1.unwrap());
 		}
 	}
+	assert_eq!(books, HashSet::from([k, other]));
 	assert_eq!(seen, HashSet::from([a, b, x, y]));
 	f.check().await;
 }
@@ -379,8 +393,16 @@ async fn an_envelope_only_edit_keeps_the_stored_fx_and_updates_one_line() {
 		)
 		.await;
 	zero_sum(&v);
+	for i in 0..2 {
+		assert_eq!(v[i]["lines"].as_array().unwrap().len(), 1);
+	}
 	assert_eq!(v[0]["lines"][0]["envelopeId"], json!(env));
 	assert!(v[1]["lines"][0]["envelopeId"].is_null());
+	assert_eq!(v[0]["transaction"]["baseAmountMinor"], -800);
+	assert_eq!(v[0]["transaction"]["fxRate"], "0.8");
+	assert_eq!(v[0]["transaction"]["fxRateSource"], "market");
+	assert_eq!(v[1]["transaction"]["baseAmountMinor"], 800);
+	assert_eq!(v[1]["transaction"]["fxRateSource"], "implied");
 	for i in 0..2 {
 		assert_eq!(v[i]["transaction"]["fxRate"], p[i]["transaction"]["fxRate"]);
 		assert_eq!(
@@ -502,21 +524,26 @@ async fn a_period_lock_protects_material_transfer_edits() {
 	let a = f.a;
 	let b = f.b;
 	f.ledger().await;
-	let p = f.pair(movement(a, b, 1000)).await;
-	f.lock().await;
-	f.bad("updateTransfer", change(&p, movement(a, b, 2000)))
-		.await;
+	let feb = |n| with(movement(a, b, n), json!({"date":"2026-02-01"}));
+	let p = f.pair(feb(1000)).await;
+	// The lock falls strictly after the row's date.
+	f.lock_on("2026-02-28").await;
+	f.bad("updateTransfer", change(&p, feb(2000))).await;
 	let v = f
 		.tx(
 			"updateTransfer",
-			change(&p, with(movement(a, b, 1000), json!({"memo":"Allowed"}))),
+			change(&p, with(feb(1000), json!({"memo":"Metadata is allowed"}))),
 		)
 		.await;
-	assert_eq!(v[0]["transaction"]["memo"], "Allowed");
+	assert_eq!(v[0]["transaction"]["memo"], "Metadata is allowed");
 	assert_eq!(v[0]["transaction"]["revision"], 0);
 	f.balance(a, -1000).await;
 	f.balance(b, 1000).await;
-	f.bad("createTransfer", movement(a, b, 100)).await;
+	f.bad(
+		"createTransfer",
+		with(movement(a, b, 1000), json!({"date":"2026-02-20"})),
+	)
+	.await;
 	f.check().await;
 }
 #[tokio::test]
@@ -559,53 +586,64 @@ async fn a_caller_rollback_keeps_the_old_legs_and_emits_nothing() {
 	f.check().await;
 }
 #[tokio::test]
-async fn concurrent_edits_keep_one_coherent_pair_and_balance() {
+async fn sequential_edits_keep_one_coherent_pair_and_balance() {
 	let f = Fixture::new().await;
 	let a = f.a;
 	let b = f.b;
 	let p = f.pair(movement(a, b, 1000)).await;
 	let update = |n, s: &str| {
-		f.tx(
-			"updateTransfer",
-			change(&p, with(movement(a, b, n), json!({"memo":s}))),
-		)
-	};
-	tokio::join!(update(1100, "one"), update(1200, "two"));
-	let x = &f.rows(a).await[0];
-	let y = &f.rows(b).await[0];
-	assert_eq!(x.amount_minor, -y.amount_minor);
-	assert_eq!(x.memo, y.memo);
-	assert_eq!(Transfer::query().all(f.db()).await.unwrap().len(), 1);
-	f.balance(a, x.amount_minor).await;
-	f.balance(b, y.amount_minor).await;
-	f.check().await;
-}
-#[tokio::test]
-async fn an_update_racing_a_delete_never_leaves_an_orphan_leg() {
-	let f = Fixture::new().await;
-	let a = f.a;
-	let b = f.b;
-	let p = f.pair(movement(a, b, 1000)).await;
-	let (x, y) = tokio::join!(
 		f.call_as(
 			f.user,
 			T,
 			"updateTransfer",
-			change(&p, movement(a, b, 1100))
-		),
-		f.call_as(f.user, T, "delete", txid(tid(&p[1])))
-	);
-	for result in [x, y] {
-		if let Err(err) = result {
-			assert!([BAD, GONE].contains(&err.code))
-		}
-	}
-	let rows = Transaction::query().all(f.db()).await.unwrap();
-	assert!([0, 2].contains(&rows.len()));
-	assert_eq!(
-		Transfer::query().all(f.db()).await.unwrap().len(),
-		rows.len() / 2
-	);
-	assert_eq!(rows.iter().map(|t| t.amount_minor).sum::<i64>(), 0);
+			change(&p, with(movement(a, b, n), json!({"memo":s}))),
+		)
+	};
+	let (one, two) = tokio::join!(update(1100, "one"), update(1200, "two"));
+	assert!(one.is_ok() && two.is_ok());
+	let x = f.get(tid(&p[0])).await["transaction"].clone();
+	let y = f.get(tid(&p[1])).await["transaction"].clone();
+	assert_eq!(x["amountMinor"], -y["amountMinor"].as_i64().unwrap());
+	assert_eq!(x["memo"], y["memo"]);
+	assert_eq!(Transfer::query().all(f.db()).await.unwrap().len(), 1);
+	f.balance(a, x["amountMinor"].as_i64().unwrap()).await;
+	f.balance(b, y["amountMinor"].as_i64().unwrap()).await;
 	f.check().await;
+}
+#[tokio::test]
+async fn an_update_and_a_delete_of_one_transfer_in_either_order_leave_no_orphan_leg() {
+	for delete_first in [false, true] {
+		let f = Fixture::new().await;
+		let a = f.a;
+		let b = f.b;
+		let p = f.pair(movement(a, b, 1000)).await;
+		let update = || {
+			f.call_as(
+				f.user,
+				T,
+				"updateTransfer",
+				change(&p, movement(a, b, 1100)),
+			)
+		};
+		let delete = || f.call_as(f.user, T, "delete", txid(tid(&p[1])));
+		let (x, y) = if delete_first {
+			let y = delete().await;
+			(update().await, y)
+		} else {
+			let x = update().await;
+			(x, delete().await)
+		};
+		assert!(y.is_ok());
+		if delete_first {
+			// The update lost: its transfer is gone.
+			assert_eq!(x.unwrap_err().code, GONE);
+		} else {
+			assert!(x.is_ok());
+		}
+		assert!(Transaction::query().all(f.db()).await.unwrap().is_empty());
+		assert!(Transfer::query().all(f.db()).await.unwrap().is_empty());
+		f.balance(a, 0).await;
+		f.balance(b, 0).await;
+		f.check().await;
+	}
 }

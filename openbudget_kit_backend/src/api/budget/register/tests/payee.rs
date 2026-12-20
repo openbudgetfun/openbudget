@@ -30,7 +30,7 @@ async fn when_listing_then_orders_by_name_and_returns_a_gettable_row() {
 	f.check().await;
 }
 #[tokio::test]
-async fn when_two_creates_race_then_both_return_the_same_row() {
+async fn when_two_creates_run_in_turn_then_both_return_the_same_row() {
 	let f = Fixture::new().await;
 	let (x, y) = tokio::join!(f.payee("Race"), f.payee("Race"));
 	assert_eq!(x, y);
@@ -66,7 +66,7 @@ async fn when_renaming_to_a_used_name_then_rejects_and_keeps_both_rows() {
 	f.check().await;
 }
 #[tokio::test]
-async fn when_two_renames_race_then_one_keeps_the_name_and_one_is_rejected() {
+async fn when_two_renames_run_in_turn_then_one_keeps_the_name_and_one_is_rejected() {
 	let f = Fixture::new().await;
 	let p = f.payee("One").await;
 	let q = f.payee("Two").await;
@@ -211,10 +211,12 @@ async fn when_transactions_split_and_tie_then_picks_the_latest_deterministically
 #[tokio::test]
 async fn when_the_payee_and_entity_disagree_then_returns_not_found() {
 	let f = Fixture::new().await;
-	let other = entity(f.db(), f.user, "GBP").await;
+	let stranger = owner(f.db()).await;
+	let other = entity(f.db(), stranger, "GBP").await;
 	let p = f
-		.ok(P, "create", json!({"entityId":other,"name":"Other"}))
-		.await;
+		.call_as(stranger, P, "create", json!({"entityId":other,"name":"Other"}))
+		.await
+		.unwrap();
 	f.err(P, "lastUsedEnvelopeId", f.rule_args(&p["id"]), GONE)
 		.await;
 	f.check().await;
@@ -244,7 +246,11 @@ async fn when_the_full_reference_graph_moves_then_counts_and_facts_survive() {
 	f.events();
 	assert_eq!(f.ok(P, "merge", merge(&p, &q)).await, 3);
 	assert_eq!(f.payees().await.as_array().unwrap().len(), 1);
-	assert_eq!(f.rules().await[0]["payeeId"], q);
+	let rules = f.rules().await;
+	let [rule] = rules.as_array().unwrap().as_slice() else {
+		panic!("one rule: {rules}")
+	};
+	assert_eq!(rule["payeeId"], q);
 	for before in [one, two, leg, existing] {
 		let after = f.get(tid(&before)).await;
 		same_money(&before, &after);
@@ -360,17 +366,20 @@ async fn when_fx_rates_are_gone_then_keeps_the_stored_manual_rate_and_revision()
 	f.check().await;
 }
 #[tokio::test]
-async fn when_two_opposite_merges_race_then_one_row_and_its_references_survive() {
+async fn when_two_opposite_merges_run_in_turn_then_one_row_and_its_references_survive() {
 	let f = Fixture::new().await;
 	let a = f.a;
 	let p = f.payee("Source").await;
 	let q = f.payee("Target").await;
-	let t = f.add(paid(a, &p, -1000)).await;
+	let t = f
+		.add(with(paid(a, &p, -1000), json!({"lines":[coded(-1000,f.env)]})))
+		.await;
 	let (x, y) = tokio::join!(
 		f.call_as(f.user, P, "merge", merge(&p, &q)),
 		f.call_as(f.user, P, "merge", merge(&q, &p))
 	);
 	assert_ne!(x.is_ok(), y.is_ok());
+	assert_eq!(x.as_ref().or(y.as_ref()).unwrap(), &json!(1));
 	assert!([GONE, BAD].contains(&x.err().or(y.err()).unwrap().code));
 	let rows = f.payees().await;
 	assert_eq!(rows.as_array().unwrap().len(), 1);
@@ -381,23 +390,42 @@ async fn when_two_opposite_merges_race_then_one_row_and_its_references_survive()
 	f.check().await;
 }
 #[tokio::test]
-async fn when_a_merge_races_a_writer_then_no_deadlock_or_dangling_payee_remains() {
+async fn when_a_merge_and_a_writer_run_in_turn_then_no_dangling_payee_remains() {
 	let f = Fixture::new().await;
 	let a = f.a;
 	let p = f.payee("Source").await;
 	let q = f.payee("Target").await;
 	f.rule(&p).await;
-	f.add(paid(a, &p, -1000)).await;
+	f.add(with(paid(a, &p, -1000), json!({"lines":[coded(-1000,f.env)]})))
+		.await;
 	let (x, y) = tokio::join!(
 		f.call_as(f.user, P, "merge", merge(&p, &q)),
-		f.call_as(f.user, T, "create", paid(a, &p, -500))
+		f.call_as(
+			f.user,
+			T,
+			"create",
+			with(paid(a, &p, -500), json!({"date":"2026-03-02"}))
+		)
 	);
-	x.unwrap();
-	if let Err(e) = y {
-		assert_eq!(e.code, GONE)
+	// The merge always wins. It moves the new row too when the create ran
+	// first; a create that ran second finds its payee gone.
+	match y {
+		Ok(_) => assert_eq!(x.unwrap(), json!(2)),
+		Err(e) => {
+			assert_eq!(e.code, GONE);
+			assert_eq!(x.unwrap(), json!(1));
+		},
 	}
+	let ids = f
+		.payees()
+		.await
+		.as_array()
+		.unwrap()
+		.iter()
+		.map(|p| p["id"].clone())
+		.collect::<Vec<_>>();
 	for t in f.rows(a).await {
-		assert_eq!(json!(t.payee_id), q)
+		assert!(ids.contains(&json!(t.payee_id)), "{:?}", t.payee_id)
 	}
 	f.check().await;
 }
