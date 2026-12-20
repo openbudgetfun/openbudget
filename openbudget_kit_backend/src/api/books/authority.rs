@@ -120,3 +120,9 @@ pub(super) async fn audit(
 	.await?;
 	Ok(())
 }
+
+/// Match the database timestamp precision so that a repeated request and
+/// its first response describe the same stored posting or archive time.
+pub(super) fn stamp() -> Day {
+	DateTime::from_timestamp_millis(Utc::now().timestamp_millis()).expect("valid UTC clock")
+}

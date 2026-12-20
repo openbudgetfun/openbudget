@@ -188,7 +188,7 @@ async fn set_lock(tx: &Tx, e: &Entity, user: User, d: Day) -> Outcome<Value> {
 	let l = if let Some(mut l) = row {
 		lock(tx, "ledger_period_lock", l.id.uuid()).await?;
 		l.lock_date = d;
-		l.set_at = Utc::now();
+		l.set_at = stamp();
 		l.set_by = user;
 		l.save(tx).await?;
 		l
@@ -444,7 +444,7 @@ async fn change(
 			source: "reversal".into(),
 			source_transaction_id: None,
 			source_revision: None,
-			posted_at: Some(Utc::now()),
+			posted_at: Some(stamp()),
 			posted_by: Some(user),
 			reversal_of_journal_id: Some(j.id),
 		}
@@ -525,7 +525,7 @@ async fn change(
 		insert_many_fast(tx, rows).await?;
 	} else {
 		j.status = "posted".into();
-		j.posted_at = Some(Utc::now());
+		j.posted_at = Some(stamp());
 		j.posted_by = Some(user);
 		j.save(tx).await?;
 		audit(tx,e,user,"journalPosted","journal",j.id.uuid(),json!({"before":{"status":"draft","postedAt":null,"postedBy":null,"reference":j.reference,"date":j.date,"lineCount":rows.len()},"after":{"status":"posted","postedAt":j.posted_at,"postedBy":user.to_string(),"totalBaseDebitMinor":total}})).await?;

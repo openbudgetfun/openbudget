@@ -146,7 +146,7 @@ pub(super) async fn mutate(tx: &Tx, e: &Entity, user: User, m: &str, v: &Value) 
 			));
 		}
 		if a.archived_at.is_none() {
-			a.archived_at = Some(Utc::now());
+			a.archived_at = Some(stamp());
 			a.save(tx).await?;
 			audit(tx,e,user,"ledgerAccountArchived","ledgerAccount",a.id.uuid(),json!({"before":{"code":a.code,"name":a.name,"type":a.kind,"currencyCode":a.currency_code,"archivedAt":null},"after":{"code":a.code,"archivedAt":a.archived_at}})).await?;
 		}

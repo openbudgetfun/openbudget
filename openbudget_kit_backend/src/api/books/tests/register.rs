@@ -68,8 +68,13 @@ impl Register {
 	}
 }
 
-#[tokio::test]
-async fn concurrent_selections_book_once_preserve_register_and_reversal_clears_hint() {
+#[test]
+fn concurrent_selections_book_once_preserve_register_and_reversal_clears_hint() {
+	with_register_stack(
+		concurrent_selections_book_once_preserve_register_and_reversal_clears_hint_body,
+	);
+}
+async fn concurrent_selections_book_once_preserve_register_and_reversal_clears_hint_body() {
 	let r = Register::new().await;
 	let f = &r.f;
 	let chart = f.chart().await;
@@ -154,8 +159,11 @@ async fn concurrent_selections_book_once_preserve_register_and_reversal_clears_h
 	assert!(r.list().await["bookedJournalId"].is_null());
 }
 
-#[tokio::test]
-async fn exact_manual_match_within_week_excludes_reversed_and_wrong_amount() {
+#[test]
+fn exact_manual_match_within_week_excludes_reversed_and_wrong_amount() {
+	with_register_stack(exact_manual_match_within_week_excludes_reversed_and_wrong_amount_body);
+}
+async fn exact_manual_match_within_week_excludes_reversed_and_wrong_amount_body() {
 	let r = Register::new().await;
 	let f = &r.f;
 	let chart = f.chart().await;
@@ -181,8 +189,11 @@ async fn exact_manual_match_within_week_excludes_reversed_and_wrong_amount() {
 	assert!(r.list().await["suggestedJournalId"].is_null());
 }
 
-#[tokio::test]
-async fn rejects_wrong_owner_account_category_revision_and_manual_movement() {
+#[test]
+fn rejects_wrong_owner_account_category_revision_and_manual_movement() {
+	with_register_stack(rejects_wrong_owner_account_category_revision_and_manual_movement_body);
+}
+async fn rejects_wrong_owner_account_category_revision_and_manual_movement_body() {
 	let r = Register::new().await;
 	let f = &r.f;
 	let chart = f.chart().await;
@@ -220,8 +231,11 @@ async fn rejects_wrong_owner_account_category_revision_and_manual_movement() {
 	assert_eq!(f.ok("listJournals", json!({})).await, json!([]));
 	assert_eq!(f.acc().await.balance_minor, 5000);
 }
-#[tokio::test]
-async fn bank_page_is_stable_under_date_ties() {
+#[test]
+fn bank_page_is_stable_under_date_ties() {
+	with_register_stack(bank_page_is_stable_under_date_ties_body);
+}
+async fn bank_page_is_stable_under_date_ties_body() {
 	let r = Register::new().await;
 	let f = &r.f;
 	f.chart().await;
@@ -277,8 +291,11 @@ impl Register {
 	}
 }
 
-#[tokio::test]
-async fn statement_ties_out_after_missing_line_and_duplicate_resolved() {
+#[test]
+fn statement_ties_out_after_missing_line_and_duplicate_resolved() {
+	with_register_stack(statement_ties_out_after_missing_line_and_duplicate_resolved_body);
+}
+async fn statement_ties_out_after_missing_line_and_duplicate_resolved_body() {
 	let r = Register::new().await;
 	let f = &r.f;
 	let savings = bank(f.db(), f.k, "GBP", true).await;
@@ -407,8 +424,11 @@ async fn statement_ties_out_after_missing_line_and_duplicate_resolved() {
 	assert_eq!(a.balance_minor, 20000);
 	r.tie(65000, 0, 0).await;
 }
-#[tokio::test]
-async fn explicit_payee_feedback_changes_next_import_without_rewriting_history() {
+#[test]
+fn explicit_payee_feedback_changes_next_import_without_rewriting_history() {
+	with_register_stack(explicit_payee_feedback_changes_next_import_without_rewriting_history_body);
+}
+async fn explicit_payee_feedback_changes_next_import_without_rewriting_history_body() {
 	let r = Register::new().await;
 	let f = &r.f;
 	let p = r
@@ -496,4 +516,145 @@ async fn explicit_payee_feedback_changes_next_import_without_rewriting_history()
 	assert_eq!(next["lines"][0]["envelopeId"], choices[1]);
 	assert_eq!(next["lines"][0]["amountMinor"], -800);
 	assert_eq!(f.acc().await.balance_minor, -2500);
+}
+
+// The register router and the books workflow both retain large debug futures.
+fn with_register_stack<F, Fut>(body: F)
+where
+	F: FnOnce() -> Fut + Send,
+	Fut: std::future::Future<Output = ()>,
+{
+	std::thread::scope(|scope| {
+		std::thread::Builder::new()
+			.stack_size(16 * 1024 * 1024)
+			.spawn_scoped(scope, || {
+				tokio::runtime::Builder::new_current_thread()
+					.enable_all()
+					.build()
+					.unwrap()
+					.block_on(body());
+			})
+			.unwrap()
+			.join()
+			.unwrap();
+	});
+}
+
+impl Register {
+	async fn agent(&self, m: &str, v: Value) -> Outcome<Value> {
+		let response = Box::pin(crate::api::agent::handle_agent_domain(
+			&self.f.state,
+			"agent",
+			m,
+			&self.headers,
+			&Bytes::from(v.to_string()),
+		))
+		.await?;
+		let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+			.await
+			.unwrap();
+		Ok(serde_json::from_slice(&bytes).unwrap())
+	}
+	async fn allocations(&self, ids: &[Value], expected: [i64; 2]) {
+		let view = self
+			.rpc(
+				"budget",
+				"getMonth",
+				json!({"entityId":self.f.k,"month":202606}),
+			)
+			.await
+			.unwrap();
+		assert_eq!(view["summary"]["totalAllocatedMinor"], 11000);
+		assert_eq!(view["summary"]["readyToAssignMinor"], 2000);
+		for (id, amount) in ids.iter().zip(expected) {
+			let env = view["envelopes"]
+				.as_array()
+				.unwrap()
+				.iter()
+				.find(|r| &r["envelope"]["id"] == id)
+				.unwrap();
+			assert_eq!(env["allocatedMinor"], amount);
+		}
+	}
+}
+async fn proposal_workflow(apply: bool) {
+	let r = Register::new().await;
+	let f = &r.f;
+	let category = r
+		.rpc(
+			"category",
+			"create",
+			json!({"entityId":f.k,"name":"Office costs"}),
+		)
+		.await
+		.unwrap();
+	let mut ids = vec![];
+	for name in ["Office", "Reserve"] {
+		let e = r
+			.rpc(
+				"envelope",
+				"create",
+				json!({"entityId":f.k,"categoryId":category["id"],"name":name}),
+			)
+			.await
+			.unwrap();
+		ids.push(e["id"].clone());
+	}
+	r.tx("create",json!({"input":{"accountId":f.a,"date":"2026-06-12","description":"Synthetic plan funding","amountMinor":13000,"lines":[]}})).await;
+	r.rpc("budget","setAllocations",json!({"entityId":f.k,"month":202606,"allocations":[{"envelopeId":ids[0],"allocatedMinor":10000},{"envelopeId":ids[1],"allocatedMinor":1000}]})).await.unwrap();
+	let original = [10000, 1000];
+	r.allocations(&ids, original).await;
+	let proposed=crate::mcp::native::run_native_tool(&f.state,f.user,crate::mcp::AccessLevel::Propose,"propose_move_money",json!({"entityId":f.k,"fromEnvelopeId":ids[0],"toEnvelopeId":ids[1],"amountMinor":2500,"month":202606,"reason":"Set aside more of the existing office funding."})).await.unwrap();
+	let key = &proposed["proposal"]["id"];
+	assert_eq!(proposed["proposal"]["status"], "pending");
+	let pending = r
+		.agent("listProposals", json!({"entityId":f.k}))
+		.await
+		.unwrap();
+	assert_eq!(pending.as_array().unwrap().len(), 1);
+	assert_eq!(&pending[0]["id"], key);
+	assert_eq!(pending[0]["kind"], "moveMoney");
+	assert_eq!(pending[0]["status"], "pending");
+	assert!(pending[0]["resolvedAt"].is_null());
+	r.allocations(&ids, original).await;
+	let arg = json!({"proposalId":key});
+	let (method, status, expected) = if apply {
+		("applyProposal", "applied", [7500, 3500])
+	} else {
+		("dismissProposal", "dismissed", original)
+	};
+	let resolved = r.agent(method, arg.clone()).await.unwrap();
+	assert_eq!(&resolved["id"], key);
+	assert_eq!(resolved["status"], status);
+	assert_eq!(
+		r.agent("listProposals", json!({"entityId":f.k}))
+			.await
+			.unwrap(),
+		json!([])
+	);
+	r.allocations(&ids, expected).await;
+	assert_eq!(r.agent("applyProposal", arg).await.unwrap_err().code, BAD);
+	let stored = r
+		.agent("listProposals", json!({"entityId":f.k,"pendingOnly":false}))
+		.await
+		.unwrap();
+	assert_eq!(stored.as_array().unwrap().len(), 1);
+	assert_eq!(stored[0]["status"], status);
+	let stamp = |v: &Value| {
+		budget::parse_timestamp(v["resolvedAt"].as_str().unwrap())
+			.unwrap()
+			.timestamp_millis()
+	};
+	assert_eq!(stamp(&stored[0]), stamp(&resolved));
+	r.allocations(&ids, expected).await;
+	assert_eq!(f.acc().await.balance_minor, 13000);
+	assert_eq!(r.rows().await.len(), 1);
+}
+#[test]
+fn approval_moves_assigned_money_exactly_once() {
+	with_register_stack(|| proposal_workflow(true));
+}
+#[test]
+fn dismissal_keeps_allocations_and_rejects_later_approval() {
+	with_register_stack(|| proposal_workflow(false));
 }

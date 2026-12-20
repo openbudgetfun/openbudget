@@ -253,7 +253,7 @@ pub(super) async fn resolve(tx: &Tx, e: &Entity, user: User, v: &Value) -> Outco
 		source: "transaction".into(),
 		source_transaction_id: Some(tid),
 		source_revision: Some(revision),
-		posted_at: Some(Utc::now()),
+		posted_at: Some(stamp()),
 		posted_by: Some(user),
 		reversal_of_journal_id: None,
 	}

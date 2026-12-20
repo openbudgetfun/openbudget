@@ -150,7 +150,7 @@ pub(crate) async fn batch(
 		} else {
 			number(v, "paidMinor")?.clamp(0, total)
 		};
-		let issued = (status != "draft").then(Utc::now);
+		let issued = (status != "draft").then(stamp);
 		let mut i = NewInvoice {
 			entity_id: e.id,
 			contact_id: c.as_ref().map(|c| c.id),
@@ -192,7 +192,7 @@ pub(crate) async fn batch(
 			source_id: source,
 			issued_at: issued,
 			first_sent_at: issued,
-			voided_at: (status == "voided").then(Utc::now),
+			voided_at: (status == "voided").then(stamp),
 			void_reason: None,
 		}
 		.into_row();

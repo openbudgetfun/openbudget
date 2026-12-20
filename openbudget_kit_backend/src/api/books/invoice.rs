@@ -330,7 +330,7 @@ async fn customers(tx: &Tx, e: &Entity, m: &str, v: &Value) -> Outcome<Value> {
 	}
 	if m == "archiveContact" {
 		let mut c = contact(tx, e, id(v, "contactId")?).await?;
-		c.archived_at = Some(Utc::now());
+		c.archived_at = Some(stamp());
 		c.save(tx).await?;
 		return Ok(Value::Null);
 	}
@@ -819,7 +819,7 @@ async fn issue(tx: &Tx, e: &Entity, i: &mut Invoice, p: &mut InvoiceProfile) -> 
 	p.save(tx).await?;
 	i.status = "issued".into();
 	i.public_token = Some(Uuid::new_v4().simple().to_string());
-	i.issued_at = Some(Utc::now());
+	i.issued_at = Some(stamp());
 	for l in &mut rows {
 		l.save(tx).await?;
 	}
@@ -1077,7 +1077,7 @@ pub(super) async fn dispatch(
 						}
 						if m != "issue" {
 							if !failure {
-								i.first_sent_at.get_or_insert_with(Utc::now);
+								i.first_sent_at.get_or_insert_with(stamp);
 							}
 							i.save(&tx).await?;
 						}
@@ -1156,7 +1156,7 @@ pub(super) async fn dispatch(
 							));
 						}
 						i.status = "voided".into();
-						i.voided_at = Some(Utc::now());
+						i.voided_at = Some(stamp());
 						i.void_reason = text(v, "reason");
 						i.reminders_enabled = false;
 						let rows = lines(&tx, &i).await?;
