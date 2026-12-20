@@ -455,3 +455,92 @@ mod tests {
 		);
 	}
 }
+
+/// Recognised validation reasons only. Never retain a customer name, journal
+/// reference, invoice address or arbitrary response text in an error.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BooksIssue {
+	Locked,
+	BooksLocked,
+	JournalLocked,
+	Archived,
+	Code,
+	Structural,
+	Linked,
+	Chart,
+	Email,
+	Address,
+	Details,
+	Missing,
+	Due,
+	Payment,
+	Void,
+	Number,
+	Logo,
+	Country,
+	BankChanged,
+	Booked,
+	Register,
+	Imported,
+	Fx,
+	Transfer,
+	Split,
+	Category,
+	Control,
+	Account,
+	Manual,
+	Reversed,
+	Journal,
+}
+impl BooksIssue {
+	pub(crate) fn recognize(message: &str) -> Option<Self> {
+		[
+			("The period on or before", Self::Locked),
+			("Books are locked.", Self::BooksLocked),
+			("Journal is locked.", Self::JournalLocked),
+			("An archived", Self::Archived),
+			("Account code ", Self::Code),
+			("Structural account", Self::Structural),
+			("Linked account", Self::Linked),
+			("No chart of accounts", Self::Chart),
+			("Invoice email is not set up", Self::Email),
+			("Add the customer", Self::Address),
+			("Add your business", Self::Details),
+			("This invoice still needs", Self::Missing),
+			("The due date", Self::Due),
+			("Payment must", Self::Payment),
+			("Only an issued invoice without", Self::Void),
+			("The next invoice number", Self::Number),
+			("A logo", Self::Logo),
+			("Invalid logo", Self::Logo),
+			("Use a two-letter", Self::Country),
+			("This bank transaction changed", Self::BankChanged),
+			("An earlier revision", Self::Booked),
+			("Link this register", Self::Register),
+			("Only imported", Self::Imported),
+			("This bank transaction needs", Self::Fx),
+			("A bank transfer", Self::Transfer),
+			("Bank transactions with splits", Self::Split),
+			("Choose an income", Self::Category),
+			("Manual journals cannot", Self::Control),
+			("Account ", Self::Account),
+			("Only manual drafts", Self::Manual),
+			("Only posted journals", Self::Reversed),
+			("Journal ", Self::Journal),
+		]
+		.into_iter()
+		.find_map(|(prefix, issue)| message.starts_with(prefix).then_some(issue))
+	}
+}
+#[test]
+fn books_refusals_discard_dynamic_values() {
+	assert_eq!(
+		BooksIssue::recognize("Account code 1234 is already in use."),
+		Some(BooksIssue::Code)
+	);
+	assert_eq!(
+		BooksIssue::recognize("Invoice email is not set up yet."),
+		Some(BooksIssue::Email)
+	);
+	assert_eq!(BooksIssue::recognize("untrusted"), None);
+}
