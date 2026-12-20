@@ -141,6 +141,7 @@ async fn full_vat_requires_address_and_numbering_is_locked_with_frozen_pdf() {
 		.call("issue", json!({"invoiceId":bad["invoice"]["id"]}))
 		.await
 		.unwrap_err();
+	assert_eq!(err.code, BAD);
 	assert!(err.message.contains("customer’s address"));
 	let a = new_id(&f, &c).await;
 	let b = new_id(&f, &c).await;
@@ -204,11 +205,12 @@ async fn full_vat_requires_address_and_numbering_is_locked_with_frozen_pdf() {
 
 	let response = get(&f, url).await;
 	assert_eq!(response.headers()["cache-control"], "private, no-store");
-	assert!(
-		response.headers()["content-disposition"]
-			.to_str()
-			.unwrap()
-			.contains(first["invoice"]["number"].as_str().unwrap())
+	assert_eq!(
+		response.headers()["content-disposition"].to_str().unwrap(),
+		format!(
+			"inline; filename=\"{}.pdf\"",
+			first["invoice"]["number"].as_str().unwrap()
+		)
 	);
 	let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
 		.await
@@ -293,6 +295,32 @@ async fn branded_send_missing_email_and_marked_sent() {
 			json!({"invoiceId":id,"message":"Thanks for a great project."}),
 		)
 		.await;
+	let i = Invoice::query().one(f.db()).await.unwrap();
+	let p = InvoiceProfile::query().one(f.db()).await.unwrap();
+	let data = delivery::message(
+		&f.state,
+		&i,
+		&p,
+		date(&json!({"d":D}), "d").unwrap(),
+		Some("Thanks for a great project.".into()),
+	)
+	.unwrap();
+	assert_eq!(data.to, "accounts@customer.example");
+	assert_eq!(data.reply_to.as_deref(), Some("hello@acme.example"));
+	assert_eq!(data.subject, "Invoice INV-0001 from Acme Studio");
+	assert_eq!(data.preview, "£1,440.00 due on 31 Dec 2096.");
+	assert_eq!(data.invoice.total, "£1,440.00");
+	assert_eq!(data.invoice.amount_due, "£1,440.00");
+	assert_eq!(data.invoice.view_url, sent["pdfUrl"]);
+	assert_eq!(data.invoice.due_date, "31 Dec 2096");
+	assert_eq!(data.brand.accent, "#7C3AED");
+	assert_eq!(data.message.as_deref(), Some("Thanks for a great project."));
+	let mut part = i;
+	part.paid_minor = 4000;
+	let reminder = delivery::message(&f.state, &part, &p, part.issue_date, None).unwrap();
+	assert_eq!(reminder.invoice.total, "£1,440.00");
+	assert_eq!(reminder.invoice.amount_due, "£1,400.00");
+	assert_eq!(reminder.preview, "£1,400.00 due on 31 Dec 2096.");
 	let mails = out.messages();
 	assert_eq!(mails.len(), 1);
 	let mail = &mails[0];
@@ -483,13 +511,20 @@ async fn imported_number_reserved_and_outer_rollback_undoes_whole_batch() {
 		let (tx, e) = write(&f.state, f.user, f.k, RoleLevel::Books)
 			.await
 			.unwrap();
-		invoice::import::batch(&tx, &e, &[], &[imported(1)])
-			.await
-			.unwrap();
+		invoice::import::batch(
+			&tx,
+			&e,
+			&[json!({"sourceId":"c-1","name":"Rollback customer"})],
+			&[imported(1)],
+		)
+		.await
+		.unwrap();
 		if commit {
 			tx.commit().await.unwrap();
 		} else {
 			tx.rollback().await.unwrap();
+			assert_eq!(Contact::query().all(f.db()).await.unwrap().len(), 1);
+			assert_eq!(f.ok("contacts", json!({})).await[0]["id"], c["id"]);
 			assert_eq!(
 				f.ok("profile", json!({})).await["nextNumberPreview"],
 				"INV-0001"

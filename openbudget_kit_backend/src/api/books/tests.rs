@@ -200,6 +200,11 @@ fn account(chart: &Value, code: &str) -> Value {
 		.unwrap()["id"]
 		.clone()
 }
+fn utc(value: &Value) -> Day {
+	let t = DateTime::parse_from_rfc3339(value.as_str().unwrap()).unwrap();
+	assert_eq!(t.offset().local_minus_utc(), 0);
+	t.to_utc()
+}
 fn line(a: &Value, n: i64) -> Value {
 	json!({"ledgerAccountId":a,"currencyCode":"GBP","debitMinor":n.max(0),"creditMinor":(-n).max(0),"baseDebitMinor":n.max(0),"baseCreditMinor":(-n).max(0),"fxRate":"1","fxRateSource":"identity"})
 }
@@ -290,7 +295,8 @@ async fn every_method_rejects_a_foreign_entity_or_row() {
 async fn concurrent_enables_seed_one_chart_link_money_accounts_and_skip_valuations() {
 	let f = F::new().await;
 	f.err("listAccounts", json!({}), BAD).await;
-	let card = bank(f.db(), f.k, "USD", true).await;
+	let card = bank(f.db(), f.k, "GBP", true).await;
+	let usd = bank(f.db(), f.k, "USD", true).await;
 	let broker = bank(f.db(), f.k, "GBP", false).await;
 	for (id, kind, source) in [
 		(card, "creditCard", "transactions"),
@@ -313,7 +319,14 @@ async fn concurrent_enables_seed_one_chart_link_money_accounts_and_skip_valuatio
 	assert_eq!(b["accountingMode"], "ledger");
 	let chart = f.chart().await;
 	let template = openbudget_core::ledger::chart_for_books("GB", "company").unwrap();
-	assert_eq!(chart.as_array().unwrap().len(), template.len() + 2);
+	assert_eq!(chart.as_array().unwrap().len(), template.len() + 3);
+	let codes = chart
+		.as_array()
+		.unwrap()
+		.iter()
+		.map(|a| a["code"].as_str().unwrap())
+		.collect::<std::collections::HashSet<_>>();
+	assert_eq!(codes.len(), template.len() + 3);
 	for item in template {
 		let matches = chart
 			.as_array()
@@ -336,9 +349,17 @@ async fn concurrent_enables_seed_one_chart_link_money_accounts_and_skip_valuatio
 		.ledger_account_id
 		.unwrap();
 	assert_ne!(current, card);
+	let usd = Account::query()
+		.filter(|r| r.id.eq(usd))
+		.one(f.db())
+		.await
+		.unwrap()
+		.ledger_account_id
+		.unwrap();
 	for (key, kind, cc) in [
 		(current, "asset", Value::Null),
-		(card, "liability", json!("USD")),
+		(card, "liability", Value::Null),
+		(usd, "asset", json!("USD")),
 	] {
 		let a = chart
 			.as_array()
@@ -526,6 +547,14 @@ async fn rejects_single_unbalanced_both_sides_zero_negative_unsafe_and_invalid_e
 		v["lines"][0] = merge(v["lines"][0].clone(), patch);
 		f.err("saveDraftJournal", v, BAD).await;
 	}
+	let mut contradiction = entry(&account(&chart, "1001"), &account(&chart, "4000"), 76923);
+	contradiction["lines"][0] = merge(
+		contradiction["lines"][0].clone(),
+		json!({"currencyCode":"USD","fxRate":"0.8","fxRateSource":"manual","debitMinor":100000}),
+	);
+	let error = f.call("saveDraftJournal", contradiction).await.unwrap_err();
+	assert_eq!(error.code, BAD);
+	assert!(error.message.contains("rate"));
 	let mut mixed = body.clone();
 	for (l, n, r) in [(0, 10000, "0.8"), (1, -9900, "0.808081")] {
 		mixed["lines"][l] = merge(
@@ -587,10 +616,11 @@ async fn draft_edits_in_place_and_review_detects_changed_lines_or_header() {
 	let old = f.post(&entry(&a, &b, 1000)).await;
 	let body = entry(&a, &b, 5000);
 	let j = f.draft(&body).await;
-	let content = entry(&a, &b, 7500);
+	let content = merge(entry(&a, &b, 7500), json!({"date":"2026-03-09"}));
 	let save = merge(content.clone(), json!({"journalId":j["id"]}));
 	let updated = f.draft(&save).await;
 	assert_eq!(j["id"], updated["id"]);
+	assert_eq!(updated["date"], "2026-03-09T00:00:00+00:00");
 	let latest = merge(save.clone(), json!({"reference":"New reference"}));
 	for reviewed in [&body, &content] {
 		if reviewed == &content {
@@ -604,6 +634,7 @@ async fn draft_edits_in_place_and_review_detects_changed_lines_or_header() {
 		.await;
 	}
 	let rows = f.lines(&j).await;
+	assert_eq!(rows.as_array().unwrap().len(), 2);
 	assert_eq!(rows[0]["debitMinor"], 7500);
 	assert_eq!(rows[1]["creditMinor"], 7500);
 	let before = f.trial(D).await;
@@ -652,6 +683,7 @@ async fn draft_deletion_concurrent_post_and_reversal_preserve_facts_and_audit() 
 	assert_eq!(j["source"], "opening");
 	assert!(j["postedBy"].is_null() && j["postedAt"].is_null());
 	let rows = f.lines(&j).await;
+	assert_eq!(rows.as_array().unwrap().len(), 2);
 	assert_eq!(rows[0]["baseDebitMinor"], 50000);
 	assert_eq!(rows[0]["fxRate"], "1");
 	assert_eq!(rows[0]["fxRateSource"], "identity");
@@ -664,7 +696,7 @@ async fn draft_deletion_concurrent_post_and_reversal_preserve_facts_and_audit() 
 		assert_eq!(err.unwrap_err().code, BAD);
 		let posted = ok.unwrap();
 		assert_eq!(posted["status"], "posted");
-		assert!(posted["postedAt"].is_string());
+		utc(&posted["postedAt"]);
 		assert_eq!(posted["postedBy"], json!(f.user));
 		if m == "postJournal" {
 			let events = f.events().await;
@@ -726,6 +758,12 @@ async fn trial_honors_as_of_excludes_drafts_and_rejects_corruption() {
 	assert_eq!(early["totalDebitMinor"], 50000);
 	f.err("trialBalance", json!({"asOf":"2026-03-10T01:00:00Z"}), BAD)
 		.await;
+	f.err(
+		"trialBalance",
+		json!({"asOf":"2026-03-10T01:00:00+01:00"}),
+		BAD,
+	)
+	.await;
 	let before = f.trial("2026-03-11").await;
 	assert_eq!(before["totalDebitMinor"], 51250);
 	assert_eq!(before["totalCreditMinor"], 51250);
@@ -914,7 +952,11 @@ async fn journal_and_audit_pages_are_bounded_and_stable_and_show_sizes_and_recei
 		(&account(&chart, "5600"), &a, 2000, true),
 		(&asset["id"], &a, 30000, true),
 	] {
-		let j = f.post(&entry(from, to, n)).await;
+		let j = if n == 2000 {
+			f.draft(&entry(from, to, n)).await
+		} else {
+			f.post(&entry(from, to, n)).await
+		};
 		entries.push((j["id"].as_str().unwrap().to_owned(), n, wanted));
 	}
 	entries.sort_by(|a, b| b.0.cmp(&a.0));
@@ -929,6 +971,9 @@ async fn journal_and_audit_pages_are_bounded_and_stable_and_show_sizes_and_recei
 	for (j, (key, n, wants)) in [&first[0], &first[1], &second[0]].into_iter().zip(entries) {
 		assert_eq!(j["id"], key);
 		assert_eq!(j["baseTotalMinor"], n);
+		if n == 2000 {
+			assert_eq!(j["status"], "draft");
+		}
 		assert_eq!(j["receiptExpected"], wants);
 		if n == 9000 {
 			assert_eq!(j["debitAccountNames"], json!(["GBP"]));
@@ -947,6 +992,9 @@ async fn journal_and_audit_pages_are_bounded_and_stable_and_show_sizes_and_recei
 	let page = f.ok("listAuditEvents", json!({"limit":1})).await;
 	assert_eq!(page.as_array().unwrap().len(), 1);
 	let events = f.events().await;
+	for event in &events {
+		utc(&event["createdAt"]);
+	}
 	for action in ["ledgerEnabled", "journalPosted", "lockSet"] {
 		assert!(events.iter().any(|r| r["action"] == action));
 	}
@@ -958,7 +1006,7 @@ async fn journal_and_audit_pages_are_bounded_and_stable_and_show_sizes_and_recei
 			.as_array()
 			.unwrap()
 			.iter()
-			.all(|r| r["createdAt"].as_str() < page[0]["createdAt"].as_str())
+			.all(|r| utc(&r["createdAt"]) < utc(&page[0]["createdAt"]))
 	);
 	f.err("listAuditEvents", json!({"limit":201}), BAD).await;
 	let mut ids = vec![];
