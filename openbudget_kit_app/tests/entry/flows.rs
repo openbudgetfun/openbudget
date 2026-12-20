@@ -520,7 +520,7 @@ async fn resting_routes_keep_actions_quiet() {
 				ok("entity/get", json!({"entityId":"company"}), company.clone()),
 				ok(
 					"ledger/listAccounts",
-					json!({"entityId":"company", "includeArchived":false}),
+					json!({"entityId":"company", "includeArchived":true}),
 					json!([]),
 				),
 				ok(
@@ -531,6 +531,7 @@ async fn resting_routes_keep_actions_quiet() {
 						"rows":[], "totalDebitMinor":0, "totalCreditMinor":0
 					}),
 				),
+				ok("ledger/getLockDate", json!({"entityId":"company"}), Value::Null),
 			],
 		),
 		(
@@ -646,6 +647,9 @@ async fn resting_routes_keep_actions_quiet() {
 				.any(|suffix| path.ends_with(suffix));
 				let (session, server) = fixture_requests(exchanges, !concurrent);
 				session.sign_in(serde_json::from_value(credentials()).unwrap());
+				if path.starts_with("/budgets/company/books") {
+					session.remember_entities([serde_json::from_value(company.clone()).unwrap()]);
+				}
 				let navigation = Navigation::new(Route::parse(path).unwrap());
 				let mut tester = mount(navigation, session);
 				if loaded == "No transactions yet." {
@@ -1354,7 +1358,7 @@ async fn mixed_budgets_keep_their_names_and_record_exact_yen_spending() {
 			ok("entity/get", json!({"entityId":"company"}), company.clone()),
 			ok(
 				"ledger/listAccounts",
-				json!({"entityId":"company", "includeArchived":false}),
+				json!({"entityId":"company", "includeArchived":true}),
 				json!([]),
 			),
 			ok(
@@ -1365,6 +1369,7 @@ async fn mixed_budgets_keep_their_names_and_record_exact_yen_spending() {
 					"rows":[], "totalDebitMinor":0, "totalCreditMinor":0
 				}),
 			),
+			ok("ledger/getLockDate", json!({"entityId":"company"}), Value::Null),
 			ok("entity/get", json!({"entityId":"company"}), company),
 			ok(
 				"auth/signOut",
@@ -1491,6 +1496,7 @@ async fn mixed_budgets_keep_their_names_and_record_exact_yen_spending() {
 				&Finder::text("No posted balances for this period."),
 			)
 			.await;
+			wait_for(&mut tester, &Finder::text("No lock date set")).await;
 			tester.get(&button("Entries")).unwrap();
 			assert_eq!(
 				navigation.current().href().as_str(),
