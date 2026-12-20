@@ -91,11 +91,20 @@ pub(super) fn counts(session: &Session, budget: &Entity) -> Option<Element> {
 	Some(
 		View()
 			.class("flex-row flex-wrap gap-2")
-			.children(labels.into_iter().filter_map(|(value, label)| match value {
-				Read::Ready(n) if n > 0 => {
-					Some(Text(format!("{n} {label}")).class("text-sm font-semibold"))
+			.children(labels.into_iter().filter_map(|(value, label)| {
+				match value {
+					Read::Ready(n) if n > 0 => Some(
+						View()
+							.class("flex-row items-center gap-1")
+							.children((label == En.prefs_overspent()).then(|| {
+								crate::components::ledger_icons::Icon::Alert
+									.draw("size-4 shrink-0", crate::theme::OVERSPENT_PEN)
+									.test_id("overspent-warning")
+							}))
+							.child(Text(format!("{n} {label}")).class("text-sm font-semibold")),
+					),
+					_ => None,
 				}
-				_ => None,
 			})),
 	)
 }

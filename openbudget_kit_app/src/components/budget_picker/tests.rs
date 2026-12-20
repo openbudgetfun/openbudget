@@ -256,6 +256,8 @@ async fn picker_loading_retry_and_empty_state_are_independent_of_optional_totals
 				"No budgets yet. Start one and give your money a job.",
 			)
 			.await;
+			t.find(&Finder::text("OpenBudget")).unwrap();
+			t.find(&button("Sign out")).unwrap();
 			absent(&t, &Finder::text(En.worth_combined()));
 			api.quiet().await;
 		})
@@ -325,5 +327,179 @@ async fn overspent_uncategorized_recurring_and_pending_counts_are_independent() 
             wait_for(&mut t,label).await;
         }
         api.quiet().await;
+    t.find(&Finder::test_id("overspent-warning")).unwrap();
     }).await;
+}
+
+#[tokio::test]
+async fn family_card_and_combined_assets_and_liabilities() {
+	LocalSet::new().run_until(async{
+        crate::navigation::TEST_WIDTH.set(390.);
+        super::READS_WORTH.set(true);
+        super::PHONE_FIGURES.set(true);
+        let mut api=Fixture::new().await;
+        let (mut t,_)=mount(api.session.clone(),Budgets::new());
+        let mut family=home();
+        family["name"]=json!("Family Budget");
+        family["baseCurrencyCode"]=json!("EUR");
+        api.expect("entity/list",Some("test-token"),json!({"includeArchived":null})).await.reply(json!([family]));
+        wait_for(&mut t,"Family Budget").await;
+        t.find(&button("Sign out")).unwrap();
+        t.find(&button("New budget")).unwrap();
+        for _ in 0..3{
+            let request=api.next().await;
+            if request.path=="report/monthSummaries"{
+                request.reply(json!([{"month":202612,"incomeMinor":0,"uncategorizedMinor":0,"allocatedMinor":0,"activityMinor":0,"readyToAssignMinor":200000,"availableMinor":0}]));
+                continue;
+            }
+            assert_eq!(request.path,"report/netWorth");
+            let mut data=view();
+            if request.body["entityIds"].is_null(){
+                data["currencyCode"]=json!("USD");
+                data["assetsMinor"]=json!(1000000);
+                data["liabilitiesMinor"]=json!(-250000);
+                data["netWorthMinor"]=json!(750000);
+            }else{
+                data["currencyCode"]=json!("EUR");
+                data["assetsMinor"]=json!(1250000);
+                data["liabilitiesMinor"]=json!(0);
+                data["netWorthMinor"]=json!(1250000);
+            }
+            request.reply(data);
+        }
+        wait_for(&mut t,En.worth_combined()).await;
+        wait_for(&mut t,"TO ASSIGN").await;
+        wait_for(&mut t,"Net worth · EUR €12,500.00").await;
+        let rendered=t.describe();
+        for expected in ["EUR","€2,000.00","Assets USD $10,000.00","Liabilities USD -$2,500.00"]{
+            assert!(rendered.contains(expected),"{expected} in {rendered}");
+        }
+        assert!(!rendered.contains("overspent"));
+        absent(&t,&Finder::test_id("overspent-warning"));
+    }).await;
+}
+
+#[tokio::test]
+async fn archived_budgets_can_reach_restore_after_the_undo_expires() {
+	LocalSet::new()
+		.run_until(async {
+			crate::navigation::TEST_WIDTH.set(390.);
+			let mut api = Fixture::new().await;
+			let (mut t, _) = mount(api.session.clone(), Budgets::new());
+			api.expect(
+				"entity/list",
+				Some("test-token"),
+				json!({"includeArchived":null}),
+			)
+			.await
+			.reply(json!([]));
+			wait_for(
+				&mut t,
+				"No budgets yet. Start one and give your money a job.",
+			)
+			.await;
+			resize(&mut t, 390., 2200.);
+			press(&mut t, &button("Archived budgets")).await;
+			let mut old = home();
+			old["archivedAt"] = json!("2026-08-01");
+			api.expect(
+				"entity/list",
+				Some("test-token"),
+				json!({"includeArchived":true}),
+			)
+			.await
+			.reply(json!([old]));
+			wait_for(&mut t, "Household").await;
+			t.find(&link("Household")).unwrap();
+		})
+		.await;
+}
+
+#[tokio::test]
+async fn personal_and_business_keep_their_currencies_when_reporting_in_euros() {
+	LocalSet::new()
+		.run_until(async {
+			crate::navigation::TEST_WIDTH.set(390.);
+			super::READS_WORTH.set(true);
+			let mut api = Fixture::new().await;
+			let (mut t, _) = mount(api.session.clone(), Budgets::new());
+			let mut personal = home();
+			personal["name"] = json!("Personal");
+			personal["baseCurrencyCode"] = json!("USD");
+			let mut company = home();
+			company["id"] = json!("studio");
+			company["name"] = json!("Business");
+			company["kind"] = json!("company");
+			api.expect(
+				"entity/list",
+				Some("test-token"),
+				json!({"includeArchived":null}),
+			)
+			.await
+			.reply(json!([personal, company]));
+			wait_for(&mut t, "Personal").await;
+			wait_for(&mut t, "Business").await;
+			for _ in 0..3 {
+				let request = api.next().await;
+				assert_eq!(request.path, "report/netWorth");
+				let mut data = view();
+				data["currencyCode"] = if request.body["entityIds"].is_null() {
+					json!("EUR")
+				} else {
+					request.body["currencyCode"].clone()
+				};
+				request.reply(data);
+			}
+			wait_for(&mut t, En.worth_combined()).await;
+			let text = t.describe();
+			for code in ["USD", "GBP", "EUR"] {
+				assert!(text.contains(code), "{code} in {text}");
+			}
+		})
+		.await;
+}
+
+#[tokio::test]
+async fn combined_reporting_in_pounds_warns_about_missing_euros() {
+	LocalSet::new()
+		.run_until(async {
+			crate::navigation::TEST_WIDTH.set(390.);
+			super::READS_WORTH.set(true);
+			let mut api = Fixture::new().await;
+			let (mut t, _) = mount(api.session.clone(), Budgets::new());
+			api.expect(
+				"entity/list",
+				Some("test-token"),
+				json!({"includeArchived":null}),
+			)
+			.await
+			.reply(json!([home()]));
+			wait_for(&mut t, "Household").await;
+			for _ in 0..2 {
+				let request = api.next().await;
+				assert_eq!(request.path, "report/netWorth");
+				let mut data = view();
+				data["isComplete"] = json!(false);
+				if request.body["entityIds"].is_null() {
+					data["assetsMinor"] = json!(100000);
+					data["liabilitiesMinor"] = json!(0);
+					data["netWorthMinor"] = json!(100000);
+					data["missingCurrencyCodes"] = json!(["EUR"]);
+				}
+				request.reply(data);
+			}
+			wait_for(&mut t, "No rate available · EUR").await;
+			wait_for_widget(&mut t, &Finder::test_id("incomplete-net-worth")).await;
+			t.find(&Finder::label("Leaves out unconverted accounts"))
+				.unwrap();
+			assert!(t.describe().contains("GBP £1,000.00"));
+			press(&mut t, &button("Hide amounts")).await;
+			t.pump();
+			let text = t.describe();
+			for amount in ["1,000.00", "1,500.00", "1,200.00", "300.00"] {
+				assert!(!text.contains(amount), "{amount} in {text}");
+			}
+			assert!(text.contains("••••"));
+		})
+		.await;
 }

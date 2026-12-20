@@ -195,12 +195,12 @@ pub(crate) fn picker(memory: &SetupMemory, draft: &SetupDraft) -> Element {
 
 #[cfg(test)]
 mod tests {
-	use leptoskit_testing::Finder;
-	use leptoskit_testing::WidgetTester;
-	use tokio::task::LocalSet;
 	use super::*;
 	use crate::routes::Create;
 	use crate::test_api::*;
+	use leptoskit_testing::Finder;
+	use leptoskit_testing::WidgetTester;
+	use tokio::task::LocalSet;
 
 	async fn open() -> (Fixture, WidgetTester) {
 		let api = Fixture::new().await;
@@ -268,6 +268,63 @@ mod tests {
 					.unwrap();
 					t.pump();
 					t.find(&button(name)).unwrap();
+				}
+			})
+			.await;
+	}
+
+	#[tokio::test]
+	async fn created_individual_uses_the_selected_country_currency_zone_and_year_end() {
+		LocalSet::new()
+			.run_until(async {
+				for (country, code, currency, zone, month, day) in [
+					("United Kingdom", "GB", "GBP", "Europe/London", 4, 5),
+					("Kenya", "KE", "KES", "Africa/Nairobi", 12, 31),
+					("Kenya", "KE", "USD", "Africa/Nairobi", 12, 31),
+					("Nepal", "NP", "NPR", "Asia/Kathmandu", 12, 31),
+				] {
+					let (mut api, mut t) = open().await;
+					if code != "GB" {
+						search(&mut t, "Find a country", country).await;
+						press(&mut t, &button(country)).await;
+					}
+					if currency == "USD" {
+						search(&mut t, "Find a currency", "USD").await;
+						press(
+							&mut t,
+							&button(
+								openbudget_money::currency_for_code("USD")
+									.unwrap()
+									.display_name,
+							),
+						)
+						.await;
+					}
+					let session = api.session.clone();
+					let mut draft = session.setup().draft_untracked().unwrap();
+					draft.name = "Family".into();
+					let create = tokio::task::spawn_local(async move {
+						super::super::make(&session, &draft, super::super::Create::Budget).await
+					});
+					let request = api.next().await;
+					assert_eq!(request.path, "entity/create");
+					let mut data = request.body.clone();
+					assert_eq!(data["name"], "Family");
+					assert_eq!(data["kind"], "individual");
+					assert_eq!(data["countryCode"], code);
+					assert_eq!(data["baseCurrencyCode"], currency);
+					assert_eq!(data["timeZone"], zone);
+					assert_eq!(data["fiscalYearEndMonth"], month);
+					assert_eq!(data["fiscalYearEndDay"], day);
+					data["id"] = serde_json::json!("home");
+					data["ownerId"] = serde_json::json!("test-user");
+					data["accountingMode"] = serde_json::json!("envelope");
+					request.reply(data);
+					assert_eq!(
+						create.await.unwrap().ok().flatten().as_deref(),
+						Some("home")
+					);
+					api.quiet().await;
 				}
 			})
 			.await;
