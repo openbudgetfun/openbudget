@@ -271,10 +271,15 @@ pub(super) async fn month_view(state: &BackendState, entity: &Entity, month: i32
 	})
 }
 
-/// Locks the entity for a plan write and rejects an archived book.
-async fn lock_writable(conn: &impl Connection, entity_id: Id<Entity>) -> Result<Entity, ApiError> {
-	locks::entity(conn, entity_id, locks::Mode::NoKeyUpdate).await?;
-	let entity = Entity::query().filter(|e| e.id.eq(entity_id)).one(conn).await?;
+/// Locks the entity for a plan write, checks the caller's editor role
+/// again under the lock and rejects an archived book.
+async fn lock_writable(
+	conn: &impl Connection,
+	user_id: Id<AuthAccount>,
+	entity_id: Id<Entity>,
+) -> Result<Entity, ApiError> {
+	let actor = locks::Actor::User(user_id, RoleLevel::Editor);
+	let entity = locks::entity(conn, entity_id, locks::Mode::NoKeyUpdate, actor).await?;
 	if entity.archived_at.is_some() {
 		return Err(ApiError::validation("An archived entity rejects plan changes"));
 	}
@@ -283,8 +288,9 @@ async fn lock_writable(conn: &impl Connection, entity_id: Id<Entity>) -> Result<
 
 /// Locks envelopes in UUID order; each must exist and belong to `entity`.
 ///
-/// A foreign envelope is Forbidden, not `state::envelope_in`'s not found: the
-/// earlier server's budget write tests pin `ForbiddenException`.
+/// Only `entity`'s rows are locked, and an envelope of another book is not
+/// found, exactly like a missing one, as `state::envelope_in` answers. The
+/// earlier server said Forbidden, which told a stranger the id exists.
 async fn lock_envelopes(conn: &impl Connection, entity: &Entity, ids: &[Id<Envelope>]) -> Result<(), ApiError> {
 	if ids.is_empty() {
 		return Ok(());
@@ -293,9 +299,9 @@ async fn lock_envelopes(conn: &impl Connection, entity: &Entity, ids: &[Id<Envel
 	ordered.sort_by_key(|id| id.uuid());
 	ordered.dedup();
 	let uuids: Vec<Uuid> = ordered.iter().map(|id| id.uuid()).collect();
-	locks::rows(conn, "envelope", &uuids, locks::Mode::Update).await?;
+	locks::rows_in(conn, "envelope", entity.id, &uuids, locks::Mode::Update).await?;
 	let found: HashMap<Id<Envelope>, Envelope> = Envelope::query()
-		.filter(|e| e.id.in_list(ordered.clone()))
+		.filter(|e| e.id.in_list(ordered.clone()) & e.entity_id.eq(entity.id))
 		.all(conn)
 		.await?
 		.into_iter()
@@ -304,9 +310,6 @@ async fn lock_envelopes(conn: &impl Connection, entity: &Entity, ids: &[Id<Envel
 	for id in &ordered {
 		match found.get(id) {
 			None => return Err(ApiError::not_found("Envelope not found")),
-			Some(e) if e.entity_id != entity.id => {
-				return Err(ApiError::forbidden("Envelope belongs to another entity"));
-			}
 			Some(_) => {}
 		}
 	}
@@ -376,7 +379,7 @@ pub(super) async fn set_allocations(
 	let entity = state
 		.db
 		.transaction(async |tx| {
-			let entity = lock_writable(tx, entity_id).await?;
+			let entity = lock_writable(tx, user_id, entity_id).await?;
 			let ids: Vec<Id<Envelope>> = inputs.iter().map(|(id, _)| *id).collect();
 			lock_envelopes(tx, &entity, &ids).await?;
 			for (envelope, value) in &inputs {
@@ -417,7 +420,7 @@ pub(super) async fn move_money(
 	let entity = state
 		.db
 		.transaction(async |tx| {
-			let entity = lock_writable(tx, entity_id).await?;
+			let entity = lock_writable(tx, user_id, entity_id).await?;
 			let mut deltas: Vec<(Id<Envelope>, i64)> = Vec::new();
 			deltas.extend(from.map(|id| (id, -amount)));
 			deltas.extend(to.map(|id| (id, amount)));
@@ -458,7 +461,7 @@ pub(super) async fn copy_month(
 	let entity = state
 		.db
 		.transaction(async |tx| {
-			let entity = lock_writable(tx, entity_id).await?;
+			let entity = lock_writable(tx, user_id, entity_id).await?;
 			if from == to {
 				return Ok::<_, ApiError>(entity);
 			}
@@ -547,7 +550,7 @@ pub(super) async fn save_template(
 	let template = state
 		.db
 		.transaction(async |tx| {
-			let entity = lock_writable(tx, entity_id).await?;
+			let entity = lock_writable(tx, user_id, entity_id).await?;
 			let allocations = MonthlyAllocation::query()
 				.filter(|m| m.entity_id.eq(entity.id) & m.month.eq(month))
 				.all(tx)
@@ -594,12 +597,23 @@ pub(super) async fn list_templates(
 	Ok(rows.iter().map(template_wire).collect())
 }
 
-async fn find_template(state: &BackendState, id: Id<BudgetTemplate>) -> Result<BudgetTemplate, ApiError> {
-	BudgetTemplate::query()
+/// Loads a template and checks the caller's `level` on its book; one in a
+/// book the caller cannot see is not found, like a missing one.
+async fn find_template(
+	state: &BackendState,
+	user_id: Id<AuthAccount>,
+	id: Id<BudgetTemplate>,
+	level: RoleLevel,
+) -> Result<BudgetTemplate, ApiError> {
+	let template = BudgetTemplate::query()
 		.filter(|t| t.id.eq(id))
 		.first(&state.db)
 		.await?
-		.ok_or_else(|| ApiError::not_found("Budget template not found"))
+		.ok_or_else(|| ApiError::not_found("Budget template not found"))?;
+	access::require(state, user_id, template.entity_id, level)
+		.await
+		.map_err(|e| access::as_missing(e, "Budget template not found"))?;
+	Ok(template)
 }
 
 pub(super) async fn template_lines(
@@ -607,8 +621,7 @@ pub(super) async fn template_lines(
 	user_id: Id<AuthAccount>,
 	args: &Args<'_>,
 ) -> Result<Vec<TemplateLineWire>, ApiError> {
-	let template = find_template(state, args.id("templateId")?).await?;
-	access::require(state, user_id, template.entity_id, RoleLevel::Viewer).await?;
+	let template = find_template(state, user_id, args.id("templateId")?, RoleLevel::Viewer).await?;
 	let mut lines = BudgetTemplateLine::query()
 		.filter(|l| l.template_id.eq(template.id))
 		.all(&state.db)
@@ -633,7 +646,7 @@ async fn relock_template(
 	entity_id: Id<Entity>,
 	verb: &str,
 ) -> Result<BudgetTemplate, ApiError> {
-	locks::rows(conn, "budget_template", &[id.uuid()], locks::Mode::Update).await?;
+	locks::rows_in(conn, "budget_template", entity_id, &[id.uuid()], locks::Mode::Update).await?;
 	let template = BudgetTemplate::query()
 		.filter(|t| t.id.eq(id))
 		.first(conn)
@@ -654,12 +667,11 @@ pub(super) async fn apply_template(
 	let template_id = args.id::<BudgetTemplate>("templateId")?;
 	let month = args.i32("month")?;
 	require_month(month)?;
-	let found = find_template(state, template_id).await?;
-	access::require(state, user_id, found.entity_id, RoleLevel::Editor).await?;
+	let found = find_template(state, user_id, template_id, RoleLevel::Editor).await?;
 	let entity = state
 		.db
 		.transaction(async |tx| {
-			let entity = lock_writable(tx, found.entity_id).await?;
+			let entity = lock_writable(tx, user_id, found.entity_id).await?;
 			relock_template(tx, template_id, entity.id, "apply").await?;
 			let lines = BudgetTemplateLine::query()
 				.filter(|l| l.template_id.eq(template_id))
@@ -711,12 +723,11 @@ pub(super) async fn delete_template(
 	args: &Args<'_>,
 ) -> Result<(), ApiError> {
 	let template_id = args.id::<BudgetTemplate>("templateId")?;
-	let found = find_template(state, template_id).await?;
-	access::require(state, user_id, found.entity_id, RoleLevel::Editor).await?;
+	let found = find_template(state, user_id, template_id, RoleLevel::Editor).await?;
 	state
 		.db
 		.transaction(async |tx| {
-			let entity = lock_writable(tx, found.entity_id).await?;
+			let entity = lock_writable(tx, user_id, found.entity_id).await?;
 			let template = relock_template(tx, template_id, entity.id, "delete").await?;
 			template.destroy(tx).await?;
 			Ok::<_, ApiError>(())

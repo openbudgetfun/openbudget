@@ -142,7 +142,8 @@ async fn racing_allocations_for_one_envelope_and_month_keep_one_row() {
 }
 
 /// A transfer into an account racing that account's delete never leaves a
-/// one-legged transfer or a balance its rows do not explain.
+/// one-legged transfer or a balance its rows do not explain. Exactly one of
+/// the two lands.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "run by recovery/rehearse.py on disposable PostgreSQL"]
 async fn an_account_delete_racing_a_transfer_into_it_leaves_no_orphan_leg() {
@@ -164,28 +165,41 @@ async fn an_account_delete_racing_a_transfer_into_it_leaves_no_orphan_leg() {
 		}}),
 	);
 	let (deleted, moved) = release(&book, gate, delete, transfer).await;
-	deleted.expect("the delete wins either way");
-	// The transfer either landed first and was unwound by the delete, or
-	// found the account gone.
-	if let Err(error) = moved {
-		assert!([NOT_FOUND, VALIDATION, FORBIDDEN].contains(&error.code), "{} {}", error.code, error.message);
-	}
-	let gone = Account::query().filter(|a| a.id.eq(doomed.id)).first(&book.state.db).await.unwrap();
-	assert!(gone.is_none());
 	let left = Transaction::query()
 		.filter(|t| t.entity_id.eq(book.entity.id))
 		.all(&book.state.db)
 		.await
 		.unwrap();
-	assert!(left.is_empty(), "{left:?}");
 	let legs: Vec<Id<Transaction>> = left.iter().map(|t| t.id).collect();
 	let transfers = Transfer::query()
 		.filter(|t| t.from_transaction_id.in_list(legs.clone()) | t.to_transaction_id.in_list(legs))
 		.count(&book.state.db)
 		.await
 		.unwrap();
-	assert_eq!(transfers, 0);
-	assert_eq!(book.reload(source.id).await.balance_minor, 0);
+	let gone = Account::query().filter(|a| a.id.eq(doomed.id)).first(&book.state.db).await.unwrap().is_none();
+	match (deleted, moved) {
+		// The delete took the book first: the transfer finds no account.
+		(Ok(_), Err(error)) => {
+			assert_eq!(error.code, NOT_FOUND, "{}", error.message);
+			assert!(gone);
+			assert!(left.is_empty(), "{left:?}");
+			assert_eq!(transfers, 0);
+			assert_eq!(book.reload(source.id).await.balance_minor, 0);
+		}
+		// The transfer took the book first: the delete, which discovered no
+		// transfer, finds one under its locks and rolls back, as the
+		// earlier server did.
+		(Err(error), Ok(_)) => {
+			assert_eq!(error.code, VALIDATION);
+			assert_eq!(error.message, "A transfer was created while the account was being deleted; retry the delete");
+			assert!(!gone);
+			assert_eq!(left.len(), 2);
+			assert_eq!(transfers, 1);
+			assert_eq!(book.reload(source.id).await.balance_minor, -500);
+			assert_eq!(book.reload(doomed.id).await.balance_minor, 500);
+		}
+		other => panic!("exactly one write lands: {other:?}"),
+	}
 	book.expect_balances_consistent().await;
 }
 
@@ -277,4 +291,310 @@ async fn an_envelope_reassign_racing_a_write_to_it_leaves_no_line_behind() {
 	}
 	assert!(Envelope::query().filter(|e| e.id.eq(source.id)).first(&book.state.db).await.unwrap().is_none());
 	book.expect_balances_consistent().await;
+}
+
+// ---- review findings 1, 2 and 4 on real locks ----
+
+/// Waits until PostgreSQL reports `count` sessions waiting on any lock.
+async fn waiting_for_any(book: &Book, count: i64) {
+	let query = "SELECT count(*) FROM pg_stat_activity
+ WHERE datname=current_database() AND wait_event_type='Lock' AND query NOT LIKE '%pg_stat_activity%'";
+	tokio::time::timeout(std::time::Duration::from_secs(30), async {
+		loop {
+			let rows = book.state.db.fetch(Statement { sql: query.into(), args: vec![] }).await.unwrap();
+			if matches!(&rows[0][0], Sql::Int(n) if *n == count) {
+				break;
+			}
+			tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+		}
+	})
+	.await
+	.expect("the writers never waited");
+}
+
+/// A household RPC as `user`, on its own task.
+fn as_user(book: &Book, user: Id<AuthAccount>, endpoint: &'static str, method: &'static str, args: Value) -> Pending {
+	let state = book.state.clone();
+	tokio::spawn(async move { call(&state, user, endpoint, method, args).await })
+}
+
+/// Holds the book's entity row and, in the same transaction, runs
+/// `change`, so the change commits exactly when the gate opens.
+async fn hold_with(book: &Book, sql: &str, args: Vec<Sql>) -> Tx {
+	let gate = hold(book).await;
+	gate.execute(Statement { sql: sql.into(), args }).await.unwrap();
+	gate
+}
+
+async fn member(book: &Book, role: &str) -> Id<AuthAccount> {
+	let user = new_user(&book.state).await;
+	openbudget_db::NewEntityMember {
+		entity_id: book.entity.id,
+		user_id: user,
+		role: role.into(),
+		invited_by_id: Some(book.user),
+	}
+	.insert(&book.state.db)
+	.await
+	.unwrap();
+	user
+}
+
+/// Starts `write` as a member who is removed while it waits for the book,
+/// then answers its result once the removal has committed.
+async fn removed_while_waiting(book: &Book, role: &str, endpoint: &'static str, method: &'static str, args: Value) -> Result<Value, ApiError> {
+	let user = member(book, role).await;
+	let gate = hold_with(
+		book,
+		"DELETE FROM entity_member WHERE entity_id=$1 AND user_id=$2",
+		vec![Sql::Uuid(book.entity.id.uuid()), Sql::Uuid(user.uuid())],
+	)
+	.await;
+	let write = as_user(book, user, endpoint, method, args);
+	waiting(book, 1).await;
+	gate.commit().await.unwrap();
+	write.await.unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "run by recovery/rehearse.py on disposable PostgreSQL"]
+async fn an_account_write_queued_behind_the_callers_removal_is_refused() {
+	let (book, _) = book().await;
+	let account = book.add_account(|a| a.name = "Current".into()).await;
+	let result = removed_while_waiting(&book, "editor", "account", "update", json!({"accountId": account.id.to_string(), "name": "Mine"})).await;
+	assert_eq!(result.unwrap_err().code, FORBIDDEN);
+	assert_eq!(book.reload(account.id).await.name, "Current");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "run by recovery/rehearse.py on disposable PostgreSQL"]
+async fn a_catalogue_write_queued_behind_the_callers_removal_is_refused() {
+	let (book, _) = book().await;
+	let result = removed_while_waiting(&book, "editor", "category", "create", json!({"entityId": book.eid(), "name": "Planted"})).await;
+	assert_eq!(result.unwrap_err().code, FORBIDDEN);
+	assert_eq!(Category::query().filter(|c| c.entity_id.eq(book.entity.id)).count(&book.state.db).await.unwrap(), 0);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "run by recovery/rehearse.py on disposable PostgreSQL"]
+async fn a_plan_write_queued_behind_the_callers_removal_is_refused() {
+	let (book, _) = book().await;
+	let envelope = book.add_envelope("Rent").await;
+	let args = json!({"entityId": book.eid(), "month": 202612, "allocations": [
+		{"envelopeId": envelope.id.to_string(), "allocatedMinor": 100},
+	]});
+	let result = removed_while_waiting(&book, "editor", "budget", "setAllocations", args).await;
+	assert_eq!(result.unwrap_err().code, FORBIDDEN);
+	assert_eq!(MonthlyAllocation::query().filter(|m| m.entity_id.eq(book.entity.id)).count(&book.state.db).await.unwrap(), 0);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "run by recovery/rehearse.py on disposable PostgreSQL"]
+async fn a_manual_post_queued_behind_the_callers_removal_is_refused() {
+	let (book, _) = book().await;
+	let account = book.add_account(|_| {}).await;
+	let schedule = book.add_recurring(&account, None, |_| {}).await;
+	let result = removed_while_waiting(&book, "editor", "recurringTransaction", "postDue", json!({"entityId": book.eid()})).await;
+	assert_eq!(result.unwrap_err().code, FORBIDDEN);
+	assert_eq!(Transaction::query().filter(|t| t.entity_id.eq(book.entity.id)).count(&book.state.db).await.unwrap(), 0);
+	let stored = RecurringTransaction::query().filter(|r| r.id.eq(schedule.id)).one(&book.state.db).await.unwrap();
+	assert_eq!(stored.next_date, schedule.next_date);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "run by recovery/rehearse.py on disposable PostgreSQL"]
+async fn an_invite_queued_behind_the_callers_demotion_is_refused() {
+	let (book, _) = book().await;
+	let admin = member(&book, "admin").await;
+	let gate = hold_with(
+		&book,
+		"UPDATE entity_member SET role='viewer' WHERE entity_id=$1 AND user_id=$2",
+		vec![Sql::Uuid(book.entity.id.uuid()), Sql::Uuid(admin.uuid())],
+	)
+	.await;
+	let invite = as_user(&book, admin, "member", "invite", json!({"entityId": book.eid(), "role": "viewer"}));
+	waiting(&book, 1).await;
+	gate.commit().await.unwrap();
+	assert_eq!(invite.await.unwrap().unwrap_err().code, FORBIDDEN);
+	let invites = openbudget_db::EntityInvite::query().filter(|i| i.entity_id.eq(book.entity.id)).count(&book.state.db).await.unwrap();
+	assert_eq!(invites, 0);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "run by recovery/rehearse.py on disposable PostgreSQL"]
+async fn an_entity_update_queued_behind_the_entitys_deletion_finds_it_gone() {
+	let (book, _) = book().await;
+	let gate = hold_with(&book, "DELETE FROM entity WHERE id=$1", vec![Sql::Uuid(book.entity.id.uuid())]).await;
+	let update = household(&book, "entity", "update", json!({"entityId": book.eid(), "name": "Renamed"}));
+	waiting(&book, 1).await;
+	gate.commit().await.unwrap();
+	assert_eq!(update.await.unwrap().unwrap_err().code, NOT_FOUND);
+	assert!(Entity::query().filter(|e| e.id.eq(book.entity.id)).first(&book.state.db).await.unwrap().is_none());
+}
+
+/// The earlier writer's late-transfer case: the transfer holds the book and
+/// waits on its peer account while the delete, which found no transfer,
+/// waits for the book. Once the transfer commits, the delete sees a leg on
+/// an account it did not lock and rolls back with a retry message.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "run by recovery/rehearse.py on disposable PostgreSQL"]
+async fn a_transfer_committing_while_an_account_delete_waits_fails_the_delete_and_keeps_both_legs() {
+	let (book, token) = book().await;
+	let target = book.add_account(|a| a.name = "Target".into()).await;
+	let peer = book.add_account(|a| a.name = "Peer".into()).await;
+	let gate = book.state.db.begin().await.unwrap();
+	gate.execute(Statement {
+		sql: "SELECT id FROM account WHERE id=$1 FOR UPDATE".into(),
+		args: vec![Sql::Uuid(peer.id.uuid())],
+	})
+	.await
+	.unwrap();
+	let create = routed(
+		&book,
+		&token,
+		"transaction",
+		"createTransfer",
+		json!({"input": {
+			"fromAccountId": target.id.to_string(),
+			"toAccountId": peer.id.to_string(),
+			"date": today(&book),
+			"fromAmountMinor": 400,
+		}}),
+	);
+	waiting_for_any(&book, 1).await;
+	let delete = household(&book, "account", "delete", json!({"accountId": target.id.to_string()}));
+	waiting_for_any(&book, 2).await;
+	gate.commit().await.unwrap();
+	create.await.unwrap().expect("the transfer commits");
+	let error = delete.await.unwrap().expect_err("the delete reports the new transfer");
+	assert_eq!(error.code, VALIDATION);
+	assert_eq!(error.message, "A transfer was created while the account was being deleted; retry the delete");
+	assert_eq!(book.reload(target.id).await.balance_minor, -400);
+	assert_eq!(book.reload(peer.id).await.balance_minor, 400);
+	let legs: Vec<Id<Transaction>> = Transaction::query()
+		.filter(|t| t.account_id.in_list(vec![target.id, peer.id]))
+		.all(&book.state.db)
+		.await
+		.unwrap()
+		.iter()
+		.map(|t| t.id)
+		.collect();
+	assert_eq!(legs.len(), 2);
+	let links = Transfer::query()
+		.filter(|t| t.from_transaction_id.in_list(legs.clone()) | t.to_transaction_id.in_list(legs))
+		.count(&book.state.db)
+		.await
+		.unwrap();
+	assert_eq!(links, 1);
+	book.expect_balances_consistent().await;
+}
+
+/// Deleting both ends of a transfer between two books at once: each delete
+/// locks both books in id order before any account, so neither holds its
+/// own account while waiting for the other's, and both finish.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "run by recovery/rehearse.py on disposable PostgreSQL"]
+async fn deleting_both_ends_of_a_transfer_between_two_books_at_once_never_deadlocks() {
+	let (book, token) = book().await;
+	let other = book.add_entity(|e| e.name = "Second".into()).await;
+	let here = book.add_account(|a| a.name = "Here".into()).await;
+	let there = account_row(&other).insert(&book.state.db).await.unwrap();
+	call_signed_in(
+		&book.state,
+		&token,
+		"transaction",
+		"createTransfer",
+		json!({"input": {
+			"fromAccountId": here.id.to_string(),
+			"toAccountId": there.id.to_string(),
+			"date": today(&book),
+			"fromAmountMinor": 400,
+		}}),
+	)
+	.await
+	.unwrap();
+	let gate = hold(&book).await;
+	let left = household(&book, "account", "delete", json!({"accountId": here.id.to_string()}));
+	let right = household(&book, "account", "delete", json!({"accountId": there.id.to_string()}));
+	let (left, right) = release(&book, gate, left, right).await;
+	left.expect("first end");
+	right.expect("second end");
+	let remaining = Account::query()
+		.filter(|a| a.id.in_list(vec![here.id, there.id]))
+		.count(&book.state.db)
+		.await
+		.unwrap();
+	assert_eq!(remaining, 0);
+	let legs = Transaction::query()
+		.filter(|t| t.entity_id.in_list(vec![book.entity.id, other.id]))
+		.count(&book.state.db)
+		.await
+		.unwrap();
+	assert_eq!(legs, 0);
+}
+
+/// Accepting an invite while its book is deleted: both take the book's row
+/// before the invite, so they queue. The delete always lands; the accept
+/// either ran first (and the member went with the book) or finds no invite.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "run by recovery/rehearse.py on disposable PostgreSQL"]
+async fn accepting_an_invite_while_its_book_is_deleted_never_deadlocks() {
+	let (book, _) = book().await;
+	let created = call(&book.state, book.user, "member", "invite", json!({"entityId": book.eid(), "role": "viewer"}))
+		.await
+		.unwrap();
+	let invitee = new_user(&book.state).await;
+	let gate = hold(&book).await;
+	let accept = as_user(&book, invitee, "member", "acceptInvite", json!({"token": s(&created, "token")}));
+	let delete = household(&book, "entity", "delete", json!({"entityId": book.eid(), "confirmName": book.entity.name}));
+	let (accepted, deleted) = release(&book, gate, accept, delete).await;
+	deleted.expect("the delete lands");
+	if let Err(error) = accepted {
+		assert_eq!(error.code, NOT_FOUND, "{}", error.message);
+	}
+	assert!(Entity::query().filter(|e| e.id.eq(book.entity.id)).first(&book.state.db).await.unwrap().is_none());
+	let members = openbudget_db::EntityMember::query().filter(|m| m.entity_id.eq(book.entity.id)).count(&book.state.db).await.unwrap();
+	assert_eq!(members, 0);
+}
+
+/// Revoking an invite while it is accepted: both hold the book, then the
+/// invite, and re-read it. Exactly one wins; acceptance metadata is never
+/// overwritten by a stale revoke.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "run by recovery/rehearse.py on disposable PostgreSQL"]
+async fn revoking_an_invite_while_it_is_accepted_leaves_one_outcome() {
+	let (book, _) = book().await;
+	let created = call(&book.state, book.user, "member", "invite", json!({"entityId": book.eid(), "role": "viewer"}))
+		.await
+		.unwrap();
+	let invite_id = s(&created["invite"], "id");
+	let invitee = new_user(&book.state).await;
+	let gate = hold(&book).await;
+	let accept = as_user(&book, invitee, "member", "acceptInvite", json!({"token": s(&created, "token")}));
+	let revoke = household(&book, "member", "revokeInvite", json!({"inviteId": invite_id}));
+	let (accepted, revoked) = release(&book, gate, accept, revoke).await;
+	revoked.expect("a revoke of a used invite is a no-op");
+	let row = openbudget_db::EntityInvite::query()
+		.filter(|i| i.entity_id.eq(book.entity.id))
+		.one(&book.state.db)
+		.await
+		.unwrap();
+	let joined = openbudget_db::EntityMember::query()
+		.filter(|m| m.entity_id.eq(book.entity.id) & m.user_id.eq(invitee))
+		.count(&book.state.db)
+		.await
+		.unwrap();
+	match accepted {
+		Ok(_) => {
+			assert_eq!(joined, 1);
+			assert_eq!(row.accepted_by_id, Some(invitee));
+			assert!(row.revoked_at.is_none());
+		}
+		Err(error) => {
+			assert_eq!(error.code, NOT_FOUND, "{}", error.message);
+			assert_eq!(joined, 0);
+			assert!(row.accepted_at.is_none());
+			assert!(row.revoked_at.is_some());
+		}
+	}
 }

@@ -97,24 +97,6 @@ fn invite_wire(row: &EntityInvite) -> InviteWire {
 	}
 }
 
-/// The caller's role on `entity`, if any.
-pub(super) async fn role_of(
-	conn: &impl openbudget_db::Read,
-	entity: &Entity,
-	user_id: Id<AuthAccount>,
-) -> Result<Option<String>, ApiError> {
-	if entity.owner_id == user_id {
-		return Ok(Some("owner".to_owned()));
-	}
-	Ok(EntityMember::query()
-		.filter(|m| m.entity_id.eq(entity.id) & m.user_id.eq(user_id))
-		.first(conn)
-		.await?
-		// Only `entity.owner_id` is the owner; a member row claiming that role
-		// gets a viewer's reach, as `RoleLevel::granted_to_member` gives it.
-		.map(|m| if m.role == "owner" { "viewer".to_owned() } else { m.role }))
-}
-
 /// The retired `_requireCanManage`: owner as a target is a validation error,
 /// anything else outside the actor's reach is forbidden.
 fn require_can_manage(actor: &str, target: &str) -> Result<(), ApiError> {
@@ -204,6 +186,10 @@ async fn labels_of(
 	Ok(labels)
 }
 
+fn manager(user_id: Id<AuthAccount>) -> locks::Actor {
+	locks::Actor::User(user_id, RoleLevel::ManageMembers)
+}
+
 pub(super) async fn list(
 	state: &BackendState,
 	user_id: Id<AuthAccount>,
@@ -266,20 +252,9 @@ pub(super) async fn invite(
 	let (entity, row) = state
 		.db
 		.transaction(async |tx| {
-			locks::entity(tx, entity_id, locks::Mode::NoKeyUpdate).await?;
-			let entity = Entity::query()
-				.filter(|e| e.id.eq(entity_id))
-				.one(tx)
-				.await?;
-			// The role may have changed since the cached check.
-			let current = role_of(tx, &entity, user_id)
-				.await?
-				.ok_or_else(|| ApiError::forbidden("You do not have access to this budget."))?;
-			if !RoleLevel::ManageMembers.granted_by(&current) {
-				return Err(ApiError::forbidden(
-					"Your role on this budget does not allow this action.",
-				));
-			}
+			// The role may have changed since the first check.
+			let entity = locks::entity(tx, entity_id, locks::Mode::NoKeyUpdate, manager(user_id)).await?;
+			let current = access::check(tx, &entity, user_id, RoleLevel::ManageMembers).await?;
 			require_can_manage(&current, &role)?;
 			if entity.archived_at.is_some() {
 				return Err(ApiError::validation("This budget is archived."));
@@ -407,24 +382,34 @@ pub(super) async fn revoke_invite(
 		.first(&state.db)
 		.await?
 		.ok_or_else(|| ApiError::not_found("Invite not found"))?;
-	let (_, caller_role) =
-		access::require(state, user_id, invite.entity_id, RoleLevel::ManageMembers).await?;
+	let (_, caller_role) = access::require(state, user_id, invite.entity_id, RoleLevel::ManageMembers)
+		.await
+		.map_err(|e| access::as_missing(e, "Invite not found"))?;
 	require_can_manage(&caller_role, &invite.role)?;
+	// Entity, then invite: the order acceptance and entity deletion take,
+	// so a revoke and an accept queue instead of one overwriting the other.
 	state
 		.db
 		.transaction(async |tx| {
-			let Some(mut invite) = EntityInvite::query()
-				.filter(|i| i.id.eq(invite_id))
+			let entity = locks::entity(tx, invite.entity_id, locks::Mode::NoKeyUpdate, manager(user_id)).await?;
+			let caller_role = access::check(tx, &entity, user_id, RoleLevel::ManageMembers).await?;
+			locks::rows_in(tx, "entity_invite", entity.id, &[invite_id.uuid()], locks::Mode::Update).await?;
+			let Some(current) = EntityInvite::query()
+				.filter(|i| i.id.eq(invite_id) & i.entity_id.eq(entity.id))
 				.first(tx)
 				.await?
 			else {
 				return Ok(());
 			};
-			if invite.accepted_at.is_some() || invite.revoked_at.is_some() {
+			require_can_manage(&caller_role, &current.role)?;
+			if current.accepted_at.is_some() || current.revoked_at.is_some() {
 				return Ok(());
 			}
-			invite.revoked_at = Some(leptoskit_db::now());
-			invite.save(tx).await?;
+			EntityInvite::update()
+				.filter(|i| i.id.eq(invite_id))
+				.set(|i| i.revoked_at, Some(leptoskit_db::now()))
+				.run(tx)
+				.await?;
 			Ok::<_, ApiError>(())
 		})
 		.await
@@ -453,7 +438,7 @@ pub(super) async fn preview_invite(
 		.first(&state.db)
 		.await?
 		.ok_or_else(|| ApiError::not_found("Invite not found"))?;
-	let role = role_of(&state.db, &entity, user_id).await?;
+	let role = access::role_of(&state.db, &entity, user_id).await?;
 	let invited_by = match invite.invited_by_id {
 		Some(inviter) => labels_of(state, vec![inviter]).await?.remove(&inviter),
 		None => None,
@@ -478,19 +463,21 @@ pub(super) async fn accept_invite(
 	let entity = state
 		.db
 		.transaction(async |tx| {
+			// Entity first, then the invite, as entity deletion (whose cascade
+			// reaches the invite) and revocation take them; the invite is read
+			// again once both are held.
+			let seen = open_invite(tx, &token).await?;
+			let entity = locks::entity(tx, seen.entity_id, locks::Mode::NoKeyUpdate, locks::Actor::System)
+				.await
+				.map_err(|e| access::as_missing(e, "Invite not found"))?;
+			locks::rows_in(tx, "entity_invite", entity.id, &[seen.id.uuid()], locks::Mode::Update).await?;
 			let invite = open_invite(tx, &token).await?;
-			locks::rows(tx, "entity_invite", &[invite.id.uuid()], locks::Mode::Update).await?;
-			let mut invite = open_invite(tx, &token).await?;
-			locks::entity(tx, invite.entity_id, locks::Mode::NoKeyUpdate).await?;
-			let entity = Entity::query()
-				.filter(|e| e.id.eq(invite.entity_id))
-				.first(tx)
-				.await?
-				.filter(|e| e.archived_at.is_none())
-				.ok_or_else(|| ApiError::not_found("Invite not found"))?;
+			if invite.id != seen.id || entity.archived_at.is_some() {
+				return Err(ApiError::not_found("Invite not found"));
+			}
 			// Someone who already belongs keeps their role, and the invite
 			// stays open for the person it was meant for.
-			if role_of(tx, &entity, user_id).await?.is_some() {
+			if access::role_of(tx, &entity, user_id).await?.is_some() {
 				return Ok(entity);
 			}
 			if let Some(email) = &invite.email
@@ -508,9 +495,12 @@ pub(super) async fn accept_invite(
 			}
 			.insert(tx)
 			.await?;
-			invite.accepted_at = Some(leptoskit_db::now());
-			invite.accepted_by_id = Some(user_id);
-			invite.save(tx).await?;
+			EntityInvite::update()
+				.filter(|i| i.id.eq(invite.id))
+				.set(|i| i.accepted_at, Some(leptoskit_db::now()))
+				.set(|i| i.accepted_by_id, Some(user_id))
+				.run(tx)
+				.await?;
 			Ok::<_, ApiError>(entity)
 		})
 		.await?;
@@ -530,15 +520,8 @@ pub(super) async fn change_role(
 	let member = state
 		.db
 		.transaction(async |tx| {
-			locks::entity(tx, entity_id, locks::Mode::NoKeyUpdate).await?;
-			let entity = Entity::query()
-				.filter(|e| e.id.eq(entity_id))
-				.one(tx)
-				.await?;
-			let caller_role = role_of(tx, &entity, user_id)
-				.await?
-				.filter(|r| RoleLevel::ManageMembers.granted_by(r))
-				.ok_or_else(|| ApiError::forbidden("Your role on this budget does not allow this action."))?;
+			let entity = locks::entity(tx, entity_id, locks::Mode::NoKeyUpdate, manager(user_id)).await?;
+			let caller_role = access::check(tx, &entity, user_id, RoleLevel::ManageMembers).await?;
 			let mut member = EntityMember::query()
 				.filter(|m| m.entity_id.eq(entity_id) & m.user_id.eq(target))
 				.first(tx)
@@ -576,22 +559,16 @@ pub(super) async fn remove(
 	state
 		.db
 		.transaction(async |tx| {
-			locks::entity(tx, entity_id, locks::Mode::NoKeyUpdate).await?;
+			// Leaving needs no role; managing someone else is checked again
+			// under the lock.
+			let actor = if leaving { locks::Actor::System } else { manager(user_id) };
+			let entity = locks::entity(tx, entity_id, locks::Mode::NoKeyUpdate, actor).await?;
 			let member = EntityMember::query()
 				.filter(|m| m.entity_id.eq(entity_id) & m.user_id.eq(target))
 				.first(tx)
 				.await?;
 			if !leaving {
-				let entity = Entity::query()
-					.filter(|e| e.id.eq(entity_id))
-					.one(tx)
-					.await?;
-				let caller_role = role_of(tx, &entity, user_id)
-					.await?
-					.filter(|r| RoleLevel::ManageMembers.granted_by(r))
-					.ok_or_else(|| {
-						ApiError::forbidden("Your role on this budget does not allow this action.")
-					})?;
+				let caller_role = access::check(tx, &entity, user_id, RoleLevel::ManageMembers).await?;
 				let member = member
 					.as_ref()
 					.ok_or_else(|| ApiError::not_found("Member not found"))?;

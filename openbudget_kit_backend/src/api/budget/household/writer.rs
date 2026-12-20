@@ -1,5 +1,6 @@
 //! The few register writes the household slice makes itself: opening
-//! balances, recurring posts and account deletion's transfer clean-up.
+//! balances and recurring posts. Account deletion finds its transfers here
+//! and removes them through the register's own delete.
 //!
 //! PARITY-SEAM: `register::writer` is the one writer of transactions on
 //! main, but it runs inside the register's own transaction and request
@@ -12,6 +13,9 @@
 //! Not followed: the register's change broadcast (only its tests listen),
 //! its "manual" balance source alias for older accounts, and journal
 //! posting for ledger-mode books, which neither writer does per transaction.
+
+use std::collections::BTreeSet;
+use std::collections::HashSet;
 
 use leptoskit_auth::Account as AuthAccount;
 use openbudget_db::Account;
@@ -34,7 +38,6 @@ use openbudget_db::Transfer;
 use openbudget_db::Value as Sql;
 
 use super::fx;
-use super::locks;
 use crate::api::codec::ApiError;
 
 /// The largest amount any minor-unit field may hold, the old
@@ -209,14 +212,26 @@ pub(super) async fn insert(
 	Ok(row)
 }
 
-/// Deletes every transfer touching `account_id`, both legs, reversing the
-/// surviving peer's cached balance. A reconciled or period-locked leg fails
-/// the whole call.
-pub(super) async fn delete_transfers_for_account(
+/// What deleting an account reaches through its transfers.
+#[derive(Default)]
+pub(super) struct Reach {
+	/// This account's transactions that are a transfer leg.
+	pub(super) legs: Vec<Id<Transaction>>,
+	/// Every account on either side of those transfers, this one included.
+	pub(super) accounts: BTreeSet<uuid::Uuid>,
+	/// The books of those accounts.
+	pub(super) books: BTreeSet<Id<Entity>>,
+}
+
+/// Finds the transfers touching `account_id` and every account and book on
+/// their other side. Account deletion reads it once to know what to lock,
+/// then again under the locks to see whether a transfer landed meanwhile.
+pub(super) async fn transfer_reach(
 	conn: &impl Connection,
-	entity: &Entity,
 	account_id: Id<Account>,
-) -> Result<(), ApiError> {
+) -> Result<Reach, ApiError> {
+	let mut reach = Reach::default();
+	reach.accounts.insert(account_id.uuid());
 	let own: Vec<Id<Transaction>> = Transaction::query()
 		.filter(|t| t.account_id.eq(account_id))
 		.all(conn)
@@ -225,41 +240,33 @@ pub(super) async fn delete_transfers_for_account(
 		.map(|t| t.id)
 		.collect();
 	if own.is_empty() {
-		return Ok(());
+		return Ok(reach);
 	}
-	let links = Transfer::query()
-		.filter(|t| t.from_transaction_id.in_list(own.clone()) | t.to_transaction_id.in_list(own.clone()))
-		.all(conn)
-		.await?;
-	if links.is_empty() {
-		return Ok(());
+	let mut links = Vec::new();
+	for batch in own.chunks(400) {
+		links.extend(
+			Transfer::query()
+				.filter(|t| t.from_transaction_id.in_list(batch.to_vec()) | t.to_transaction_id.in_list(batch.to_vec()))
+				.all(conn)
+				.await?,
+		);
 	}
+	let own: HashSet<Id<Transaction>> = own.into_iter().collect();
 	let leg_ids: Vec<Id<Transaction>> = links
 		.iter()
 		.flat_map(|l| [l.from_transaction_id, l.to_transaction_id])
 		.collect();
-	let legs = Transaction::query().filter(|t| t.id.in_list(leg_ids.clone())).all(conn).await?;
-	let mut accounts: Vec<uuid::Uuid> = legs.iter().map(|t| t.account_id.uuid()).collect();
-	accounts.push(account_id.uuid());
-	locks::rows(conn, "account", &accounts, locks::Mode::NoKeyUpdate).await?;
-	let ids: Vec<uuid::Uuid> = legs.iter().map(|t| t.id.uuid()).collect();
-	locks::rows(conn, "transaction", &ids, locks::Mode::Update).await?;
-	let lock = period_lock(conn, entity).await?;
-	for leg in &legs {
-		if leg.status == "reconciled" {
-			return Err(ApiError::validation("A reconciled transfer unlocks before money can change"));
-		}
-		if lock.is_some_and(|lock| leg.date <= lock) {
-			return Err(ApiError::validation("The entity period lock rejects this date"));
+	for batch in leg_ids.chunks(400) {
+		for leg in Transaction::query().filter(|t| t.id.in_list(batch.to_vec())).all(conn).await? {
+			reach.accounts.insert(leg.account_id.uuid());
+			reach.books.insert(leg.entity_id);
+			if own.contains(&leg.id) && !reach.legs.contains(&leg.id) {
+				reach.legs.push(leg.id);
+			}
 		}
 	}
-	for leg in legs {
-		if leg.account_id != account_id {
-			move_balance(conn, leg.account_id, -leg.amount_minor).await?;
-		}
-		leg.destroy(conn).await?;
-	}
-	Ok(())
+	reach.legs.sort_by_key(|id| id.uuid());
+	Ok(reach)
 }
 
 

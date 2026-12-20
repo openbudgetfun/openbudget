@@ -370,14 +370,14 @@ async fn when_another_owner_uses_the_key_then_every_method_denies() {
 	let id = json!({"recurringTransactionId": other_schedule.id.to_string()});
 	let entity = json!({"entityId": other.eid()});
 	expect_code(book.call("recurringTransaction", "list", entity.clone()).await, FORBIDDEN);
-	expect_code(book.call("recurringTransaction", "get", id.clone()).await, FORBIDDEN);
+	expect_code(book.call("recurringTransaction", "get", id.clone()).await, NOT_FOUND);
 	let mut edit = id.clone();
 	edit["description"] = json!("Hijack");
-	expect_code(book.call("recurringTransaction", "update", edit).await, FORBIDDEN);
-	expect_code(book.call("recurringTransaction", "skipOccurrence", id.clone()).await, FORBIDDEN);
+	expect_code(book.call("recurringTransaction", "update", edit).await, NOT_FOUND);
+	expect_code(book.call("recurringTransaction", "skipOccurrence", id.clone()).await, NOT_FOUND);
 	expect_code(book.call("recurringTransaction", "postDue", entity.clone()).await, FORBIDDEN);
 	expect_code(book.call("recurringTransaction", "countDue", entity).await, FORBIDDEN);
-	expect_code(book.call("recurringTransaction", "delete", id).await, FORBIDDEN);
+	expect_code(book.call("recurringTransaction", "delete", id).await, NOT_FOUND);
 }
 
 #[tokio::test]

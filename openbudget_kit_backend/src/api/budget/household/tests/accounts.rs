@@ -255,11 +255,11 @@ async fn rejects_another_owner_on_every_read_and_write() {
 	let stranger = book.stranger().await;
 	let id = account.id.to_string();
 	let st = &book.state;
-	expect_code(call(st, stranger, "account", "get", json!({"accountId": id})).await, FORBIDDEN);
+	expect_code(call(st, stranger, "account", "get", json!({"accountId": id})).await, NOT_FOUND);
 	expect_code(call(st, stranger, "account", "list", json!({"entityId": book.eid()})).await, FORBIDDEN);
-	expect_code(call(st, stranger, "account", "update", json!({"accountId": id, "name": "Mine"})).await, FORBIDDEN);
-	expect_code(call(st, stranger, "account", "close", json!({"accountId": id})).await, FORBIDDEN);
-	expect_code(call(st, stranger, "account", "delete", json!({"accountId": id})).await, FORBIDDEN);
+	expect_code(call(st, stranger, "account", "update", json!({"accountId": id, "name": "Mine"})).await, NOT_FOUND);
+	expect_code(call(st, stranger, "account", "close", json!({"accountId": id})).await, NOT_FOUND);
+	expect_code(call(st, stranger, "account", "delete", json!({"accountId": id})).await, NOT_FOUND);
 	assert_eq!(call(st, stranger, "account", "listAll", json!({})).await.unwrap(), json!([]));
 }
 
@@ -490,10 +490,10 @@ async fn rejects_invalid_dates_amounts_sources_and_owners() {
 	let saved = book.ok("account", "setValuation", args).await;
 	assert_eq!(s(&saved, "note"), "survey");
 	let stranger = book.stranger().await;
-	expect_code(call(&book.state, stranger, "account", "setValuation", set(&property, iso(book.day(-1)), 100)).await, FORBIDDEN);
+	expect_code(call(&book.state, stranger, "account", "setValuation", set(&property, iso(book.day(-1)), 100)).await, NOT_FOUND);
 	expect_code(
 		call(&book.state, stranger, "account", "deleteValuation", json!({"valuationId": s(&saved, "id")})).await,
-		FORBIDDEN,
+		NOT_FOUND,
 	);
 }
 

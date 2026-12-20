@@ -37,6 +37,7 @@ use super::locks;
 use super::writer;
 use super::writer::LIABILITIES;
 use super::writer::MAX_SAFE_MINOR;
+use crate::api::budget::register::Register;
 use crate::api::codec::ApiError;
 use crate::api::state::BackendState;
 
@@ -245,20 +246,24 @@ async fn resolve(
 	permission: RoleLevel,
 ) -> Result<(Entity, Account), ApiError> {
 	let account = find(state, account_id).await?;
-	let (entity, _) = access::require(state, user_id, account.entity_id, permission).await?;
+	let (entity, _) = access::require(state, user_id, account.entity_id, permission)
+		.await
+		.map_err(|e| access::as_missing(e, "Account not found"))?;
 	Ok((entity, account))
 }
 
-/// Inside the write transaction: locks the entity then the account and
-/// re-reads both. A concurrently deleted account is `NotFound`.
+/// Inside the write transaction: locks the entity, checks the caller's
+/// role again, then locks the account and re-reads both. A concurrently
+/// deleted account is `NotFound`.
 async fn lock_account(
 	conn: &impl Connection,
+	user_id: Id<AuthAccount>,
 	entity_id: Id<Entity>,
 	account_id: Id<Account>,
 ) -> Result<(Entity, Account), ApiError> {
-	locks::entity(conn, entity_id, locks::Mode::NoKeyUpdate).await?;
-	locks::rows(conn, "account", &[account_id.uuid()], locks::Mode::Update).await?;
-	let entity = Entity::query().filter(|e| e.id.eq(entity_id)).one(conn).await?;
+	let actor = locks::Actor::User(user_id, RoleLevel::Editor);
+	let entity = locks::entity(conn, entity_id, locks::Mode::NoKeyUpdate, actor).await?;
+	locks::rows_in(conn, "account", entity_id, &[account_id.uuid()], locks::Mode::Update).await?;
 	let account = Account::query()
 		.filter(|a| a.id.eq(account_id) & a.entity_id.eq(entity_id))
 		.first(conn)
@@ -304,8 +309,8 @@ pub(super) async fn create(
 	let account = state
 		.db
 		.transaction(async |tx| {
-			locks::entity(tx, entity_id, locks::Mode::NoKeyUpdate).await?;
-			let entity = Entity::query().filter(|e| e.id.eq(entity_id)).one(tx).await?;
+			let actor = locks::Actor::User(user_id, RoleLevel::Editor);
+			let entity = locks::entity(tx, entity_id, locks::Mode::NoKeyUpdate, actor).await?;
 			require_writable(&entity)?;
 			require_institution(tx, institution).await?;
 			let today = clock::today(&entity)?;
@@ -499,7 +504,7 @@ pub(super) async fn update(
 	let account = state
 		.db
 		.transaction(async |tx| {
-			let (_, mut account) = lock_account(tx, entity.id, account_id).await?;
+			let (_, mut account) = lock_account(tx, user_id, entity.id, account_id).await?;
 			if let Some(kind) = &kind
 				&& *kind != account.kind
 			{
@@ -560,12 +565,12 @@ pub(super) async fn reorder(
 	let rows = state
 		.db
 		.transaction(async |tx| {
-			locks::entity(tx, entity_id, locks::Mode::NoKeyUpdate).await?;
-			let entity = Entity::query().filter(|e| e.id.eq(entity_id)).one(tx).await?;
+			let actor = locks::Actor::User(user_id, RoleLevel::Editor);
+			let entity = locks::entity(tx, entity_id, locks::Mode::NoKeyUpdate, actor).await?;
 			require_writable(&entity)?;
 			// Lock before reading, so the rows returned carry current balances.
 			let uuids: Vec<uuid::Uuid> = ids.iter().map(|id| id.uuid()).collect();
-			locks::rows(tx, "account", &uuids, locks::Mode::NoKeyUpdate).await?;
+			locks::rows_in(tx, "account", entity_id, &uuids, locks::Mode::NoKeyUpdate).await?;
 			let current = Account::query().filter(|a| a.entity_id.eq(entity_id)).all(tx).await?;
 			let existing: HashSet<Id<Account>> = current.iter().map(|a| a.id).collect();
 			if existing != unique {
@@ -601,7 +606,7 @@ pub(super) async fn set_closed(
 	let account = state
 		.db
 		.transaction(async |tx| {
-			let (_, mut account) = lock_account(tx, entity.id, account_id).await?;
+			let (_, mut account) = lock_account(tx, user_id, entity.id, account_id).await?;
 			if closed {
 				if account.balance_minor != 0 {
 					return Err(ApiError::validation("An account closes only at a zero balance"));
@@ -631,9 +636,16 @@ async fn require_journal_free(conn: &impl Connection, account: &Account) -> Resu
 	Ok(())
 }
 
-/// Deletes the account with its transactions and valuations. Transfers are
-/// removed first, both legs, so a surviving peer's cached balance is
-/// reversed instead of being left behind by the cascade.
+/// Deletes the account with its transactions and valuations.
+///
+/// Each transfer is deleted through the register's own delete, both legs,
+/// so the surviving peer's balance is reversed and every leg is held to its
+/// own book's rules: the caller's role there, its period lock, a reconciled
+/// leg, a posted import and the ledger audit. As the earlier writer did, the
+/// transfers are found first, then every book they reach is locked in id
+/// order, then every account in id order, and the transfers are read again:
+/// one that landed meanwhile on an account not locked fails the delete with
+/// a retry message instead of breaking the lock order.
 pub(super) async fn delete(
 	state: &BackendState,
 	user_id: Id<AuthAccount>,
@@ -641,16 +653,49 @@ pub(super) async fn delete(
 ) -> Result<(), ApiError> {
 	let account_id = args.id::<Account>("accountId")?;
 	let (entity, _) = resolve(state, user_id, account_id, RoleLevel::Editor).await?;
-	state
-		.db
-		.transaction(async |tx| {
-			let (entity, account) = lock_account(tx, entity.id, account_id).await?;
-			require_journal_free(tx, &account).await?;
-			writer::delete_transfers_for_account(tx, &entity, account_id).await?;
-			account.destroy(tx).await?;
-			Ok::<_, ApiError>(())
-		})
-		.await
+	let seen = writer::transfer_reach(&state.db, account_id).await?;
+	let mut books: Vec<Id<Entity>> = seen.books.iter().copied().collect();
+	books.push(entity.id);
+	let mut register = Register::lock_books(state, user_id, books, RoleLevel::Editor, false).await?;
+	match delete_locked(&mut register, entity.id, account_id, &seen).await {
+		Ok(()) => register.finish().await,
+		// Dropping the register rolls its transaction back.
+		Err(error) => Err(error),
+	}
+}
+
+async fn delete_locked(
+	register: &mut Register,
+	entity_id: Id<Entity>,
+	account_id: Id<Account>,
+	seen: &writer::Reach,
+) -> Result<(), ApiError> {
+	let locked: Vec<uuid::Uuid> = seen.accounts.iter().copied().collect();
+	locks::rows(&register.tx, "account", &locked, locks::Mode::Update).await?;
+	let account = Account::query()
+		.filter(|a| a.id.eq(account_id) & a.entity_id.eq(entity_id))
+		.first(&register.tx)
+		.await?
+		.ok_or_else(|| ApiError::not_found("Account not found"))?;
+	let now = writer::transfer_reach(&register.tx, account_id).await?;
+	if !now.accounts.is_subset(&seen.accounts) || now.books.iter().any(|b| register.locked_book(*b).is_none()) {
+		return Err(ApiError::validation(
+			"A transfer was created while the account was being deleted; retry the delete",
+		));
+	}
+	for book in now.books.iter().chain([&entity_id]) {
+		require_writable(register.locked_book(*book).expect("locked above"))?;
+	}
+	require_journal_free(&register.tx, &account).await?;
+	for leg in now.legs {
+		// Both legs of a pair can sit in this account; the first delete took both.
+		if Transaction::query().filter(|t| t.id.eq(leg)).exists(&register.tx).await? {
+			register.delete_transaction(leg).await?;
+		}
+	}
+	register.settle_balances().await?;
+	account.destroy(&register.tx).await?;
+	Ok(())
 }
 
 pub(super) async fn balances(
@@ -707,8 +752,7 @@ async fn lock_valuation_account(
 	entity_id: Id<Entity>,
 	account_id: Id<Account>,
 ) -> Result<(Entity, Account), ApiError> {
-	let (entity, account) = lock_account(conn, entity_id, account_id).await?;
-	access::recheck(conn, &entity, user_id, RoleLevel::Editor).await?;
+	let (entity, account) = lock_account(conn, user_id, entity_id, account_id).await?;
 	if account.closed_at.is_some() {
 		return Err(ApiError::validation("A closed account rejects valuations"));
 	}
@@ -782,7 +826,9 @@ pub(super) async fn delete_valuation(
 		.first(&state.db)
 		.await?
 		.ok_or_else(|| ApiError::not_found("Valuation not found"))?;
-	let (entity, _) = resolve(state, user_id, valuation.account_id, RoleLevel::Editor).await?;
+	let (entity, _) = resolve(state, user_id, valuation.account_id, RoleLevel::Editor)
+		.await
+		.map_err(|e| access::as_missing(e, "Valuation not found"))?;
 	state
 		.db
 		.transaction(async |tx| {

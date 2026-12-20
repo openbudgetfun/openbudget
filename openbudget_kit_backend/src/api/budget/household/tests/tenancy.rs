@@ -11,18 +11,15 @@ use serde_json::json;
 
 use super::*;
 
-/// The earlier server answered a foreign id with Forbidden, or NotFound
-/// where it looked the row up inside the caller's book first. Both refuse.
+/// One answer per kind of id. Naming another owner's budget is Forbidden,
+/// as `require_entity` answers on every endpoint; naming a row of a book the
+/// caller cannot see is NotFound, exactly as for a row that does not exist,
+/// so the id never tells a stranger the row exists.
 #[track_caller]
-fn refused(result: Result<Value, ApiError>) {
+fn refused(result: Result<Value, ApiError>, code: &str) {
 	match result {
 		Ok(value) => panic!("a foreign id was accepted: {value}"),
-		Err(error) => assert!(
-			[FORBIDDEN, NOT_FOUND].contains(&error.code),
-			"{} {}",
-			error.code,
-			error.message
-		),
+		Err(error) => assert_eq!(error.code, code, "{}", error.message),
 	}
 }
 
@@ -48,13 +45,13 @@ async fn move_money_refuses_another_owner_envelope_and_leaves_their_allocations(
 	b.add_allocation(&theirs, 202610, 5000).await;
 	let before = allocations_in(&b, &b.entity).await;
 	let moves = [
-		json!({"entityId": a.eid(), "month": 202610, "fromEnvelopeId": theirs.id.to_string(), "toEnvelopeId": mine.id.to_string(), "amountMinor": 100}),
-		json!({"entityId": a.eid(), "month": 202610, "fromEnvelopeId": mine.id.to_string(), "toEnvelopeId": theirs.id.to_string(), "amountMinor": 100}),
-		json!({"entityId": a.eid(), "month": 202610, "fromEnvelopeId": theirs.id.to_string(), "amountMinor": 100}),
-		json!({"entityId": b.eid(), "month": 202610, "fromEnvelopeId": theirs.id.to_string(), "amountMinor": 100}),
+		(json!({"entityId": a.eid(), "month": 202610, "fromEnvelopeId": theirs.id.to_string(), "toEnvelopeId": mine.id.to_string(), "amountMinor": 100}), NOT_FOUND),
+		(json!({"entityId": a.eid(), "month": 202610, "fromEnvelopeId": mine.id.to_string(), "toEnvelopeId": theirs.id.to_string(), "amountMinor": 100}), NOT_FOUND),
+		(json!({"entityId": a.eid(), "month": 202610, "fromEnvelopeId": theirs.id.to_string(), "amountMinor": 100}), NOT_FOUND),
+		(json!({"entityId": b.eid(), "month": 202610, "fromEnvelopeId": theirs.id.to_string(), "amountMinor": 100}), FORBIDDEN),
 	];
-	for args in moves {
-		refused(a.call("budget", "moveMoney", args).await);
+	for (args, code) in moves {
+		refused(a.call("budget", "moveMoney", args).await, code);
 	}
 	assert_eq!(allocations_in(&b, &b.entity).await, before);
 	assert!(allocations_in(&a, &a.entity).await.is_empty());
@@ -82,6 +79,7 @@ async fn set_allocations_refuses_another_owner_envelope() {
 			}),
 		)
 		.await,
+		NOT_FOUND,
 	);
 	refused(
 		a.call(
@@ -94,6 +92,7 @@ async fn set_allocations_refuses_another_owner_envelope() {
 			}),
 		)
 		.await,
+		FORBIDDEN,
 	);
 	assert_eq!(allocations_in(&b, &b.entity).await, before);
 	assert!(allocations_in(&a, &a.entity).await.is_empty());
@@ -108,6 +107,7 @@ async fn envelope_create_and_update_refuse_another_owner_category() {
 	refused(
 		a.call("envelope", "create", json!({"categoryId": their_category.id.to_string(), "name": "Planted"}))
 			.await,
+		NOT_FOUND,
 	);
 	refused(
 		a.call(
@@ -116,6 +116,7 @@ async fn envelope_create_and_update_refuse_another_owner_category() {
 			json!({"envelopeId": mine.id.to_string(), "categoryId": their_category.id.to_string()}),
 		)
 		.await,
+		NOT_FOUND,
 	);
 	let in_theirs = Envelope::query()
 		.filter(|e| e.category_id.eq(their_category.id))
@@ -151,7 +152,7 @@ async fn recurring_create_and_update_refuse_another_owner_account_payee_and_enve
 	] {
 		let mut args = base.clone();
 		args[key] = json!(value);
-		refused(a.call("recurringTransaction", "create", args).await);
+		refused(a.call("recurringTransaction", "create", args).await, NOT_FOUND);
 	}
 	let mine = a.add_recurring(&my_account, None, |_| {}).await;
 	for (key, value) in [
@@ -162,6 +163,7 @@ async fn recurring_create_and_update_refuse_another_owner_account_payee_and_enve
 		refused(
 			a.call("recurringTransaction", "update", json!({"recurringTransactionId": mine.id.to_string(), key: value}))
 				.await,
+			NOT_FOUND,
 		);
 	}
 	let stored = RecurringTransaction::query().filter(|r| r.id.eq(mine.id)).one(&a.state.db).await.expect("mine");
@@ -194,10 +196,11 @@ async fn entity_create_and_update_refuse_another_owner_linked_personal_entity() 
 		"timeZone": "Europe/London",
 		"linkedPersonalEntityId": b.eid(),
 	});
-	refused(a.call("entity", "create", create).await);
+	refused(a.call("entity", "create", create).await, NOT_FOUND);
 	refused(
 		a.call("entity", "update", json!({"entityId": a.eid(), "linkedPersonalEntityId": b.eid()}))
 			.await,
+		NOT_FOUND,
 	);
 	let owned = Entity::query().filter(|e| e.owner_id.eq(a.user)).all(&a.state.db).await.expect("owned");
 	assert_eq!(owned.len(), 1);
@@ -223,15 +226,16 @@ async fn member_methods_refuse_another_owner_book_and_its_invites() {
 	.await
 	.expect("invite");
 	let bid = b.eid();
-	refused(a.call("member", "list", json!({"entityId": bid})).await);
-	refused(a.call("member", "listInvites", json!({"entityId": bid})).await);
-	refused(a.call("member", "createInvite", json!({"entityId": bid, "role": "viewer"})).await);
-	refused(a.call("member", "revokeInvite", json!({"inviteId": invite.id.to_string()})).await);
+	refused(a.call("member", "list", json!({"entityId": bid})).await, FORBIDDEN);
+	refused(a.call("member", "listInvites", json!({"entityId": bid})).await, FORBIDDEN);
+	refused(a.call("member", "createInvite", json!({"entityId": bid, "role": "viewer"})).await, FORBIDDEN);
+	refused(a.call("member", "revokeInvite", json!({"inviteId": invite.id.to_string()})).await, NOT_FOUND);
 	refused(
 		a.call("member", "changeRole", json!({"entityId": bid, "userId": b.user.to_string(), "role": "viewer"}))
 			.await,
+		FORBIDDEN,
 	);
-	refused(a.call("member", "remove", json!({"entityId": bid, "userId": b.user.to_string()})).await);
+	refused(a.call("member", "remove", json!({"entityId": bid, "userId": b.user.to_string()})).await, FORBIDDEN);
 	let stored = EntityInvite::query().filter(|i| i.id.eq(invite.id)).one(&a.state.db).await.expect("invite");
 	assert!(stored.revoked_at.is_none());
 	let theirs = b.ok("member", "list", json!({"entityId": bid})).await;

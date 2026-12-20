@@ -14,6 +14,7 @@ use leptoskit_auth::Account as AuthAccount;
 use openbudget_db::Account;
 use openbudget_db::AgentProposal;
 use openbudget_db::Category;
+use openbudget_db::Connection;
 use openbudget_db::Entity;
 use openbudget_db::EntityMember;
 use openbudget_db::Envelope;
@@ -109,19 +110,33 @@ fn validate(name: &str, zone: &str, month: i32, day: i32) -> Result<(), ApiError
 }
 
 /// A linked personal entity must be the caller's own individual book.
-async fn validate_link(
-	state: &BackendState,
+///
+/// Checked inside the write, holding the personal book's row so its
+/// deletion (which clears every link to it) either runs first and is seen
+/// here, or waits and then clears this link too. Callers lock it before
+/// their own entity, the order entity deletion takes.
+async fn lock_link(
+	conn: &impl Connection,
 	user_id: Id<AuthAccount>,
 	linked: Option<Id<Entity>>,
 ) -> Result<(), ApiError> {
 	let Some(linked) = linked else {
 		return Ok(());
 	};
-	let (entity, _) = access::require(state, user_id, linked, RoleLevel::Owner).await?;
+	let actor = locks::Actor::User(user_id, RoleLevel::Owner);
+	// The link is a reference, not the book being changed: a book the
+	// caller cannot see reads like one that does not exist.
+	let entity = locks::entity(conn, linked, locks::Mode::NoKeyUpdate, actor)
+		.await
+		.map_err(|e| access::as_missing(e, "Entity not found"))?;
 	if entity.kind != "individual" {
 		return Err(ApiError::validation("Link must refer to a personal entity"));
 	}
 	Ok(())
+}
+
+fn owner(user_id: Id<AuthAccount>) -> locks::Actor {
+	locks::Actor::User(user_id, RoleLevel::Owner)
 }
 
 pub(super) async fn create(
@@ -145,12 +160,12 @@ pub(super) async fn create(
 	let day = args.opt_i32("fiscalYearEndDay")?.unwrap_or(default_day);
 	validate(&name, &time_zone, month, day)?;
 	let linked = args.opt_id::<Entity>("linkedPersonalEntityId")?;
-	validate_link(state, user_id, linked).await?;
 
 	let accounting_mode = if kind == "company" { "ledger" } else { "envelope" };
 	let entity = state
 		.db
 		.transaction(async |tx| {
+			lock_link(tx, user_id, linked).await?;
 			let entity = NewEntity {
 				owner_id: user_id,
 				name: name.clone(),
@@ -198,12 +213,12 @@ pub(super) async fn create(
 /// The ids of entities the caller belongs to without owning them, with
 /// their roles.
 async fn memberships(
-	state: &BackendState,
+	conn: &impl openbudget_db::Read,
 	user_id: Id<AuthAccount>,
 ) -> Result<HashMap<Id<Entity>, String>, ApiError> {
 	Ok(EntityMember::query()
 		.filter(|m| m.user_id.eq(user_id))
-		.all(&state.db)
+		.all(conn)
 		.await?
 		.into_iter()
 		.map(|m| (m.entity_id, m.role))
@@ -212,11 +227,11 @@ async fn memberships(
 
 /// Owned and shared entities in display order `(sortOrder, id)`.
 async fn visible_entities(
-	state: &BackendState,
+	conn: &impl openbudget_db::Read,
 	user_id: Id<AuthAccount>,
 	include_archived: bool,
 ) -> Result<(Vec<Entity>, HashMap<Id<Entity>, String>), ApiError> {
-	let roles = memberships(state, user_id).await?;
+	let roles = memberships(conn, user_id).await?;
 	let shared: Vec<Id<Entity>> = roles.keys().copied().collect();
 	let mut rows = Entity::query()
 		.filter(|e| {
@@ -226,7 +241,7 @@ async fn visible_entities(
 				e.owner_id.eq(user_id) | e.id.in_list(shared.clone())
 			}
 		})
-		.all(&state.db)
+		.all(conn)
 		.await?;
 	if !include_archived {
 		rows.retain(|e| e.archived_at.is_none());
@@ -245,7 +260,7 @@ pub(super) async fn list(
 	args: &Args<'_>,
 ) -> Result<Vec<EntityWire>, ApiError> {
 	let include_archived = args.flag("includeArchived")?;
-	let (rows, _) = visible_entities(state, user_id, include_archived).await?;
+	let (rows, _) = visible_entities(&state.db, user_id, include_archived).await?;
 	Ok(rows.iter().map(entity_json).collect())
 }
 
@@ -278,23 +293,23 @@ pub(super) async fn update(
 	let linked = args.opt_id::<Entity>("linkedPersonalEntityId")?;
 	let clear_linked = args.flag("clearLinkedPersonalEntity")?;
 	let sort_order = args.opt_i32("sortOrder")?;
-	validate_link(state, user_id, linked).await?;
+	if linked == Some(entity_id) {
+		return Err(ApiError::validation("Link must refer to a personal entity"));
+	}
 
 	let entity = state
 		.db
 		.transaction(async |tx| {
-			locks::entity(tx, entity_id, locks::Mode::NoKeyUpdate).await?;
-			let mut entity = Entity::query()
-				.filter(|e| e.id.eq(entity_id))
-				.first(tx)
-				.await?
-				.ok_or_else(|| ApiError::not_found("Entity not found"))?;
+			if !clear_linked {
+				lock_link(tx, user_id, linked).await?;
+			}
+			let mut entity = locks::entity(tx, entity_id, locks::Mode::NoKeyUpdate, owner(user_id)).await?;
 			if let Some(currency) = currency.clone()
 				&& currency != entity.base_currency_code
 			{
 				// Upgrade to FOR UPDATE so a racing transaction insert either
 				// commits first and is counted, or waits for this change.
-				locks::entity(tx, entity_id, locks::Mode::Update).await?;
+				locks::entity(tx, entity_id, locks::Mode::Update, locks::Actor::System).await?;
 				let used = Transaction::query()
 					.filter(|t| t.entity_id.eq(entity_id))
 					.exists(tx)
@@ -354,11 +369,7 @@ pub(super) async fn set_archived(
 	let entity = state
 		.db
 		.transaction(async |tx| {
-			locks::entity(tx, entity_id, locks::Mode::NoKeyUpdate).await?;
-			let mut entity = Entity::query()
-				.filter(|e| e.id.eq(entity_id))
-				.one(tx)
-				.await?;
+			let mut entity = locks::entity(tx, entity_id, locks::Mode::NoKeyUpdate, owner(user_id)).await?;
 			entity.archived_at = archived.then(leptoskit_db::now);
 			entity.save(tx).await?;
 			Ok::<_, ApiError>(entity)
@@ -379,16 +390,19 @@ pub(super) async fn delete(
 	state
 		.db
 		.transaction(async |tx| {
-			locks::entity(tx, entity_id, locks::Mode::Update).await?;
-			let entity = Entity::query()
-				.filter(|e| e.id.eq(entity_id))
-				.one(tx)
-				.await?;
+			let entity = locks::entity(tx, entity_id, locks::Mode::Update, owner(user_id)).await?;
 			if confirm != entity.name {
 				return Err(ApiError::validation(
 					"Type the exact entity name to confirm deletion",
 				));
 			}
+			// The column has no foreign key natively; this is the earlier
+			// schema's `ON DELETE SET NULL` for books linked to this one.
+			Entity::update()
+				.filter(|e| e.linked_personal_entity_id.eq(Some(entity_id)))
+				.set(|e| e.linked_personal_entity_id, None)
+				.run(tx)
+				.await?;
 			entity.destroy(tx).await?;
 			Ok::<_, ApiError>(())
 		})
@@ -585,7 +599,10 @@ pub(super) async fn summaries_at(
 	user_id: Id<AuthAccount>,
 	now: Timestamp,
 ) -> Result<Vec<EntitySummaryWire>, ApiError> {
-	let (entities, roles) = visible_entities(state, user_id, false).await?;
+	// Membership and books are read in the same snapshot as the figures, so a
+	// removal that commits mid-read never leaves a book's new data visible.
+	let tx = state.db.begin_serializable().await?;
+	let (entities, roles) = visible_entities(&tx, user_id, false).await?;
 	if entities.is_empty() {
 		return Ok(Vec::new());
 	}
@@ -606,7 +623,6 @@ pub(super) async fn summaries_at(
 		.max()
 		.unwrap_or_else(Utc::now);
 
-	let tx = state.db.begin_serializable().await?;
 	let accounts = Account::query()
 		.filter(|a| a.entity_id.in_list(ids.clone()))
 		.all(&tx)

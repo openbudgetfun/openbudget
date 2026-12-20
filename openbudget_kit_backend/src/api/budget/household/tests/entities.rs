@@ -361,7 +361,7 @@ async fn when_a_base_currency_change_and_a_transaction_create_run_in_either_orde
 			.transaction(async |tx| {
 				// A writer locks and re-reads the book, as the register does, so
 				// it sees a base currency that changed before it got the lock.
-				super::super::locks::entity(tx, book.entity.id, super::super::locks::Mode::NoKeyUpdate).await?;
+				super::super::locks::entity(tx, book.entity.id, super::super::locks::Mode::NoKeyUpdate, super::super::locks::Actor::System).await?;
 				let entity = Entity::query().filter(|e| e.id.eq(book.entity.id)).one(tx).await?;
 				writer::insert(
 					tx,

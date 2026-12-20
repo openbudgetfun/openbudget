@@ -74,10 +74,16 @@ fn checked_add(a: i64, b: i64, context: &str) -> Result<i64, ApiError> {
 		.ok_or_else(|| ApiError::validation(format!("{context} exceeds the safe minor-unit range")))
 }
 
-/// Locks the entity row and re-reads it, rejecting an archived book.
-async fn lock_entity(conn: &impl Connection, entity_id: Id<Entity>, what: &str) -> Result<Entity, ApiError> {
-	locks::entity(conn, entity_id, locks::Mode::NoKeyUpdate).await?;
-	let entity = Entity::query().filter(|e| e.id.eq(entity_id)).one(conn).await?;
+/// Locks the entity row, re-reads it and the caller's editor role, and
+/// rejects an archived book.
+async fn lock_entity(
+	conn: &impl Connection,
+	user_id: Id<AuthAccount>,
+	entity_id: Id<Entity>,
+	what: &str,
+) -> Result<Entity, ApiError> {
+	let actor = locks::Actor::User(user_id, RoleLevel::Editor);
+	let entity = locks::entity(conn, entity_id, locks::Mode::NoKeyUpdate, actor).await?;
 	require_writable(&entity, what)?;
 	Ok(entity)
 }
@@ -114,15 +120,24 @@ fn require_tax_code(entity: &Entity, code: Option<&str>) -> Result<(), ApiError>
 
 // ---- categories ----
 
-/// Loads a category by id; the caller then checks access to its book. A
-/// category of a book the caller cannot see is Forbidden, which the earlier
-/// server's category tests pin, rather than `state::category_in`'s not found.
-async fn find_category(state: &BackendState, id: Id<Category>) -> Result<Category, ApiError> {
-	Category::query()
+/// Loads a category and checks the caller's `level` on its book. A category
+/// in a book the caller cannot see is not found, exactly like a missing one,
+/// as `state::category_in` answers; the earlier server said Forbidden.
+async fn find_category(
+	state: &BackendState,
+	user_id: Id<AuthAccount>,
+	id: Id<Category>,
+	level: RoleLevel,
+) -> Result<Category, ApiError> {
+	let category = Category::query()
 		.filter(|c| c.id.eq(id))
 		.first(&state.db)
 		.await?
-		.ok_or_else(|| ApiError::not_found("Category not found"))
+		.ok_or_else(|| ApiError::not_found("Category not found"))?;
+	access::require(state, user_id, category.entity_id, level)
+		.await
+		.map_err(|e| access::as_missing(e, "Category not found"))?;
+	Ok(category)
 }
 
 async fn next_category_order(conn: &impl Connection, entity_id: Id<Entity>) -> Result<i32, ApiError> {
@@ -145,7 +160,7 @@ pub(super) async fn category_create(
 	let row = state
 		.db
 		.transaction(async |tx| {
-			lock_entity(tx, entity_id, "category").await?;
+			lock_entity(tx, user_id, entity_id, "category").await?;
 			let sort_order = next_category_order(tx, entity_id).await?;
 			Ok::<_, ApiError>(
 				NewCategory {
@@ -179,8 +194,7 @@ pub(super) async fn category_get(
 	user_id: Id<AuthAccount>,
 	args: &Args<'_>,
 ) -> Result<CategoryWire, ApiError> {
-	let category = find_category(state, args.id("categoryId")?).await?;
-	access::require(state, user_id, category.entity_id, RoleLevel::Viewer).await?;
+	let category = find_category(state, user_id, args.id("categoryId")?, RoleLevel::Viewer).await?;
 	Ok(category_json(&category))
 }
 
@@ -192,7 +206,7 @@ async fn relock_category(
 	entity_id: Id<Entity>,
 	verb: &str,
 ) -> Result<Category, ApiError> {
-	locks::rows(conn, "category", &[id.uuid()], locks::Mode::Update).await?;
+	locks::rows_in(conn, "category", entity_id, &[id.uuid()], locks::Mode::Update).await?;
 	let category = Category::query()
 		.filter(|c| c.id.eq(id))
 		.first(conn)
@@ -214,12 +228,11 @@ pub(super) async fn category_update(
 	let id = args.id::<Category>("categoryId")?;
 	let name = args.opt_str("name")?.map(require_name).transpose()?;
 	let hidden = args.opt_bool("isHidden")?;
-	let found = find_category(state, id).await?;
-	access::require(state, user_id, found.entity_id, RoleLevel::Editor).await?;
+	let found = find_category(state, user_id, id, RoleLevel::Editor).await?;
 	let row = state
 		.db
 		.transaction(async |tx| {
-			lock_entity(tx, found.entity_id, "category").await?;
+			lock_entity(tx, user_id, found.entity_id, "category").await?;
 			let mut category = relock_category(tx, id, found.entity_id, "update").await?;
 			if let Some(name) = &name {
 				category.name = name.clone();
@@ -249,7 +262,7 @@ pub(super) async fn category_reorder(
 	let rows = state
 		.db
 		.transaction(async |tx| {
-			lock_entity(tx, entity_id, "category").await?;
+			lock_entity(tx, user_id, entity_id, "category").await?;
 			let owned = Category::query().filter(|c| c.entity_id.eq(entity_id)).all(tx).await?;
 			let uuids: Vec<Uuid> = owned.iter().map(|c| c.id.uuid()).collect();
 			locks::rows(tx, "category", &uuids, locks::Mode::Update).await?;
@@ -279,12 +292,11 @@ pub(super) async fn category_delete(
 	args: &Args<'_>,
 ) -> Result<(), ApiError> {
 	let id = args.id::<Category>("categoryId")?;
-	let found = find_category(state, id).await?;
-	access::require(state, user_id, found.entity_id, RoleLevel::Editor).await?;
+	let found = find_category(state, user_id, id, RoleLevel::Editor).await?;
 	state
 		.db
 		.transaction(async |tx| {
-			lock_entity(tx, found.entity_id, "category").await?;
+			lock_entity(tx, user_id, found.entity_id, "category").await?;
 			let category = relock_category(tx, id, found.entity_id, "delete").await?;
 			if Envelope::query().filter(|e| e.category_id.eq(id)).exists(tx).await? {
 				return Err(ApiError::validation("A category with envelopes cannot be deleted"));
@@ -297,14 +309,23 @@ pub(super) async fn category_delete(
 
 // ---- envelopes ----
 
-/// Loads an envelope by id; the caller then checks access to its book. A
-/// foreign envelope is Forbidden, as the earlier server's envelope tests pin.
-async fn find_envelope(state: &BackendState, id: Id<Envelope>) -> Result<Envelope, ApiError> {
-	Envelope::query()
+/// Loads an envelope and checks the caller's `level` on its book, answering
+/// an unseen book's envelope exactly like a missing one.
+async fn find_envelope(
+	state: &BackendState,
+	user_id: Id<AuthAccount>,
+	id: Id<Envelope>,
+	level: RoleLevel,
+) -> Result<Envelope, ApiError> {
+	let envelope = Envelope::query()
 		.filter(|e| e.id.eq(id))
 		.first(&state.db)
 		.await?
-		.ok_or_else(|| ApiError::not_found("Envelope not found"))
+		.ok_or_else(|| ApiError::not_found("Envelope not found"))?;
+	access::require(state, user_id, envelope.entity_id, level)
+		.await
+		.map_err(|e| access::as_missing(e, "Envelope not found"))?;
+	Ok(envelope)
 }
 
 async fn next_envelope_order(conn: &impl Connection, category_id: Id<Category>) -> Result<i32, ApiError> {
@@ -316,15 +337,20 @@ async fn next_envelope_order(conn: &impl Connection, category_id: Id<Category>) 
 		.map_or(0, |e| e.sort_order.saturating_add(1)))
 }
 
-/// Locks categories in UUID order and returns them by id. A missing one is
-/// `NotFound`.
+/// Locks `entity_id`'s categories among `ids` in UUID order and returns them
+/// by id. One that is missing or in another book is `NotFound`, and is never
+/// locked.
 async fn lock_categories(
 	conn: &impl Connection,
+	entity_id: Id<Entity>,
 	ids: &[Id<Category>],
 ) -> Result<HashMap<Id<Category>, Category>, ApiError> {
 	let uuids: Vec<Uuid> = ids.iter().map(|id| id.uuid()).collect();
-	locks::rows(conn, "category", &uuids, locks::Mode::Update).await?;
-	let rows = Category::query().filter(|c| c.id.in_list(ids.to_vec())).all(conn).await?;
+	locks::rows_in(conn, "category", entity_id, &uuids, locks::Mode::Update).await?;
+	let rows = Category::query()
+		.filter(|c| c.id.in_list(ids.to_vec()) & c.entity_id.eq(entity_id))
+		.all(conn)
+		.await?;
 	let by_id: HashMap<Id<Category>, Category> = rows.into_iter().map(|c| (c.id, c)).collect();
 	if ids.iter().any(|id| !by_id.contains_key(id)) {
 		return Err(ApiError::not_found("Category not found"));
@@ -332,14 +358,19 @@ async fn lock_categories(
 	Ok(by_id)
 }
 
-/// Locks envelopes in UUID order and returns them by id.
+/// Locks `entity_id`'s envelopes among `ids` in UUID order and returns them
+/// by id; one missing or in another book is `NotFound`.
 async fn lock_envelopes(
 	conn: &impl Connection,
+	entity_id: Id<Entity>,
 	ids: &[Id<Envelope>],
 ) -> Result<HashMap<Id<Envelope>, Envelope>, ApiError> {
 	let uuids: Vec<Uuid> = ids.iter().map(|id| id.uuid()).collect();
-	locks::rows(conn, "envelope", &uuids, locks::Mode::Update).await?;
-	let rows = Envelope::query().filter(|e| e.id.in_list(ids.to_vec())).all(conn).await?;
+	locks::rows_in(conn, "envelope", entity_id, &uuids, locks::Mode::Update).await?;
+	let rows = Envelope::query()
+		.filter(|e| e.id.in_list(ids.to_vec()) & e.entity_id.eq(entity_id))
+		.all(conn)
+		.await?;
 	let by_id: HashMap<Id<Envelope>, Envelope> = rows.into_iter().map(|e| (e.id, e)).collect();
 	if ids.iter().any(|id| !by_id.contains_key(id)) {
 		return Err(ApiError::not_found("Envelope not found"));
@@ -357,8 +388,7 @@ pub(super) async fn envelope_create(
 	let note = trimmed(args.opt_str("note")?);
 	let tax_code = normalise_tax_code(args.opt_str("taxCategoryCode")?);
 	let named = args.opt_id::<Entity>("entityId")?;
-	let found = find_category(state, category_id).await?;
-	access::require(state, user_id, found.entity_id, RoleLevel::Editor).await?;
+	let found = find_category(state, user_id, category_id, RoleLevel::Editor).await?;
 	// The book comes from the category; a client that names another one is
 	// told so rather than silently writing into the category's book.
 	if named.is_some_and(|id| id != found.entity_id) {
@@ -367,11 +397,8 @@ pub(super) async fn envelope_create(
 	let row = state
 		.db
 		.transaction(async |tx| {
-			let entity = lock_entity(tx, found.entity_id, "envelope").await?;
-			let categories = lock_categories(tx, &[category_id]).await?;
-			if categories[&category_id].entity_id != entity.id {
-				return Err(ApiError::validation("The category changed concurrently; retry the create"));
-			}
+			let entity = lock_entity(tx, user_id, found.entity_id, "envelope").await?;
+			lock_categories(tx, entity.id, &[category_id]).await?;
 			require_tax_code(&entity, tax_code.as_deref())?;
 			let sort_order = next_envelope_order(tx, category_id).await?;
 			Ok::<_, ApiError>(
@@ -428,8 +455,7 @@ pub(super) async fn envelope_get(
 	user_id: Id<AuthAccount>,
 	args: &Args<'_>,
 ) -> Result<EnvelopeWire, ApiError> {
-	let envelope = find_envelope(state, args.id("envelopeId")?).await?;
-	access::require(state, user_id, envelope.entity_id, RoleLevel::Viewer).await?;
+	let envelope = find_envelope(state, user_id, args.id("envelopeId")?, RoleLevel::Viewer).await?;
 	Ok(envelope_json(&envelope))
 }
 
@@ -439,7 +465,7 @@ async fn require_ledger_default(conn: &impl Connection, entity: &Entity, id: Uui
 		return Err(ApiError::not_found("Ledger account not found"));
 	};
 	if account.entity_id != entity.id {
-		return Err(ApiError::forbidden("Ledger account belongs to another entity"));
+		return Err(ApiError::not_found("Ledger account not found"));
 	}
 	if account.archived_at.is_some() {
 		return Err(ApiError::validation("An archived ledger account cannot be an envelope default"));
@@ -477,12 +503,11 @@ pub(super) async fn envelope_update(
 			"clearDefaultLedgerAccount cannot be combined with defaultLedgerAccountId",
 		));
 	}
-	let found = find_envelope(state, id).await?;
-	access::require(state, user_id, found.entity_id, RoleLevel::Editor).await?;
+	let found = find_envelope(state, user_id, id, RoleLevel::Editor).await?;
 	let row = state
 		.db
 		.transaction(async |tx| {
-			let entity = lock_entity(tx, found.entity_id, "envelope").await?;
+			let entity = lock_entity(tx, user_id, found.entity_id, "envelope").await?;
 			let current = Envelope::query()
 				.filter(|e| e.id.eq(id))
 				.first(tx)
@@ -492,11 +517,8 @@ pub(super) async fn envelope_update(
 				return Err(ApiError::validation("The envelope changed concurrently; retry the update"));
 			}
 			let target = target_category.unwrap_or(current.category_id);
-			let categories = lock_categories(tx, &[current.category_id, target]).await?;
-			if categories.values().any(|c| c.entity_id != entity.id) {
-				return Err(ApiError::forbidden("Envelope category belongs to another entity"));
-			}
-			let mut envelope = lock_envelopes(tx, &[id]).await?.remove(&id).expect("locked");
+			lock_categories(tx, entity.id, &[current.category_id, target]).await?;
+			let mut envelope = lock_envelopes(tx, entity.id, &[id]).await?.remove(&id).expect("locked");
 			if envelope.category_id != current.category_id {
 				return Err(ApiError::validation("The envelope changed concurrently; retry the update"));
 			}
@@ -543,13 +565,12 @@ pub(super) async fn envelope_reorder(
 	if wanted.len() != ids.len() {
 		return Err(ApiError::validation("reorder rejects duplicate envelope ids"));
 	}
-	let found = find_category(state, category_id).await?;
-	access::require(state, user_id, found.entity_id, RoleLevel::Editor).await?;
+	let found = find_category(state, user_id, category_id, RoleLevel::Editor).await?;
 	let rows = state
 		.db
 		.transaction(async |tx| {
-			lock_entity(tx, found.entity_id, "envelope").await?;
-			let category = lock_categories(tx, &[category_id]).await?.remove(&category_id).expect("locked");
+			lock_entity(tx, user_id, found.entity_id, "envelope").await?;
+			let category = lock_categories(tx, found.entity_id, &[category_id]).await?.remove(&category_id).expect("locked");
 			let owned = Envelope::query().filter(|e| e.category_id.eq(category_id)).all(tx).await?;
 			let uuids: Vec<Uuid> = owned.iter().map(|e| e.id.uuid()).collect();
 			locks::rows(tx, "envelope", &uuids, locks::Mode::Update).await?;
@@ -587,12 +608,11 @@ pub(super) async fn envelope_delete(
 ) -> Result<BTreeSet<i32>, ApiError> {
 	let id = args.id::<Envelope>("envelopeId")?;
 	let reassign = args.opt_id::<Envelope>("reassignToEnvelopeId")?;
-	let found = find_envelope(state, id).await?;
-	access::require(state, user_id, found.entity_id, RoleLevel::Editor).await?;
+	let found = find_envelope(state, user_id, id, RoleLevel::Editor).await?;
 	state
 		.db
 		.transaction(async |tx| {
-			let entity = lock_entity(tx, found.entity_id, "envelope").await?;
+			let entity = lock_entity(tx, user_id, found.entity_id, "envelope").await?;
 			let destination = match reassign {
 				None => None,
 				Some(to) if to == id => {
@@ -603,7 +623,7 @@ pub(super) async fn envelope_delete(
 						return Err(ApiError::not_found("Destination envelope not found"));
 					};
 					if dest.entity_id != entity.id {
-						return Err(ApiError::forbidden("Destination envelope belongs to another entity"));
+						return Err(ApiError::not_found("Destination envelope not found"));
 					}
 					Some(dest)
 				}
@@ -619,18 +639,15 @@ pub(super) async fn envelope_delete(
 			};
 			if destination.is_some() {
 				let accounts: Vec<Uuid> = headers.iter().map(|h| h.account_id.uuid()).collect();
-				locks::rows(tx, "account", &accounts, locks::Mode::NoKeyUpdate).await?;
+				locks::rows_in(tx, "account", entity.id, &accounts, locks::Mode::NoKeyUpdate).await?;
 			}
 			let source_category = Envelope::query().filter(|e| e.id.eq(id)).one(tx).await?.category_id;
 			let mut category_ids = vec![source_category];
 			category_ids.extend(destination.as_ref().map(|d| d.category_id));
-			let categories = lock_categories(tx, &category_ids).await?;
-			if categories.values().any(|c| c.entity_id != entity.id) {
-				return Err(ApiError::forbidden("Envelope category belongs to another entity"));
-			}
+			lock_categories(tx, entity.id, &category_ids).await?;
 			let mut envelope_ids = vec![id];
 			envelope_ids.extend(destination.as_ref().map(|d| d.id));
-			let mut locked = lock_envelopes(tx, &envelope_ids).await?;
+			let mut locked = lock_envelopes(tx, entity.id, &envelope_ids).await?;
 			let source = locked.remove(&id).expect("locked");
 			let destination = destination.map(|d| locked.remove(&d.id).expect("locked"));
 			let mut months = BTreeSet::new();
@@ -640,7 +657,16 @@ pub(super) async fn envelope_delete(
 						"An envelope used by transaction lines needs reassignToEnvelopeId",
 					));
 				}
-				None => {}
+				None => {
+					// The earlier schema's `ON DELETE SET NULL`: a schedule that
+					// named this envelope posts uncoded rather than against a
+					// row that is gone, which the plan would total but not show.
+					RecurringTransaction::update()
+						.filter(|r| r.entity_id.eq(entity.id) & r.envelope_id.eq(Some(id)))
+						.set(|r| r.envelope_id, None)
+						.run(tx)
+						.await?;
+				}
 				Some(dest) => {
 					reassign_lines(tx, &entity, user_id, &source, dest, headers).await?;
 					months = move_allocations(tx, &source, dest).await?;
@@ -960,13 +986,12 @@ pub(super) async fn goal_upsert(
 		None => None,
 	};
 	require_goal(&kind, amount, target)?;
-	let found = find_envelope(state, envelope_id).await?;
-	access::require(state, user_id, found.entity_id, RoleLevel::Editor).await?;
+	let found = find_envelope(state, user_id, envelope_id, RoleLevel::Editor).await?;
 	let row = state
 		.db
 		.transaction(async |tx| {
-			let entity = lock_entity(tx, found.entity_id, "goal").await?;
-			let envelope = lock_envelopes(tx, &[envelope_id]).await?.remove(&envelope_id).expect("locked");
+			let entity = lock_entity(tx, user_id, found.entity_id, "goal").await?;
+			let envelope = lock_envelopes(tx, entity.id, &[envelope_id]).await?.remove(&envelope_id).expect("locked");
 			if envelope.entity_id != entity.id {
 				return Err(ApiError::validation("The envelope changed concurrently; retry the goal update"));
 			}
@@ -1028,12 +1053,14 @@ pub(super) async fn goal_delete(
 		.first(&state.db)
 		.await?
 		.ok_or_else(|| ApiError::not_found("Goal not found"))?;
-	access::require(state, user_id, found.entity_id, RoleLevel::Editor).await?;
+	access::require(state, user_id, found.entity_id, RoleLevel::Editor)
+		.await
+		.map_err(|e| access::as_missing(e, "Goal not found"))?;
 	state
 		.db
 		.transaction(async |tx| {
-			let entity = lock_entity(tx, found.entity_id, "goal").await?;
-			let envelope = lock_envelopes(tx, &[found.envelope_id]).await?.remove(&found.envelope_id).expect("locked");
+			let entity = lock_entity(tx, user_id, found.entity_id, "goal").await?;
+			let envelope = lock_envelopes(tx, entity.id, &[found.envelope_id]).await?.remove(&found.envelope_id).expect("locked");
 			if envelope.entity_id != entity.id {
 				return Err(ApiError::validation("The goal envelope belongs to another entity"));
 			}

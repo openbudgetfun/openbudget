@@ -630,7 +630,7 @@ async fn given_duplicate_foreign_archived_bad_month_or_unsafe_input_then_nothing
 	let foreign = book.add_envelope_in(&other_entity, "Foreign").await;
 	expect_code(fixture.try_allocate(202610, &[(first, 100), (first, 200)]).await, VALIDATION);
 	expect_code(fixture.try_allocate(202610, &[(first, MAX_SAFE_MINOR + 1)]).await, VALIDATION);
-	expect_code(fixture.try_allocate(202610, &[(&foreign, 100)]).await, FORBIDDEN);
+	expect_code(fixture.try_allocate(202610, &[(&foreign, 100)]).await, NOT_FOUND);
 	expect_code(fixture.try_allocate(202613, &[(first, 100)]).await, VALIDATION);
 	let archived = book
 		.add_entity(|e| {
@@ -802,14 +802,14 @@ async fn given_a_foreign_or_archived_template_when_applied_then_the_target_month
 	let stranger = book.sibling().await;
 	let stranger_template = template_in(&stranger.entity, "Stranger template").await;
 	let sid = stranger_template.id.to_string();
-	expect_code(apply(&stranger_template, 202610).await, FORBIDDEN);
-	expect_code(book.call("budget", "getTemplateLines", json!({"templateId": sid})).await, FORBIDDEN);
-	expect_code(book.call("budget", "deleteTemplate", json!({"templateId": sid})).await, FORBIDDEN);
+	expect_code(apply(&stranger_template, 202610).await, NOT_FOUND);
+	expect_code(book.call("budget", "getTemplateLines", json!({"templateId": sid})).await, NOT_FOUND);
+	expect_code(book.call("budget", "deleteTemplate", json!({"templateId": sid})).await, NOT_FOUND);
 	// A template of this entity can still name a foreign envelope if it was
 	// built outside the service; applying it fails before the month changes.
 	let corrupt = book.add_template("Corrupt").await;
 	book.add_template_line(&corrupt, &foreign_envelope, 400).await;
-	expect_code(apply(&corrupt, 202610).await, FORBIDDEN);
+	expect_code(apply(&corrupt, 202610).await, NOT_FOUND);
 	let archived = book
 		.add_entity(|e| {
 			e.name = "Archived".into();

@@ -12,6 +12,7 @@
 //! [`postgres`], under the `history-rehearsal` feature.
 
 mod accounts;
+mod boundaries;
 mod budget;
 mod catalogue;
 mod entities;

@@ -142,6 +142,28 @@ async fn require_payee(conn: &impl Connection, entity_id: Id<Entity>, id: Option
 	}
 }
 
+/// `id` when it names a payee of `entity_id`, else `None`.
+async fn live_payee(conn: &impl Connection, entity_id: Id<Entity>, id: Option<Id<Payee>>) -> Result<Option<Id<Payee>>, ApiError> {
+	let Some(id) = id else {
+		return Ok(None);
+	};
+	let found = Payee::query().filter(|p| p.id.eq(id) & p.entity_id.eq(entity_id)).exists(conn).await?;
+	Ok(found.then_some(id))
+}
+
+/// `id` when it names an envelope of `entity_id`, else `None`.
+async fn live_envelope(
+	conn: &impl Connection,
+	entity_id: Id<Entity>,
+	id: Option<Id<Envelope>>,
+) -> Result<Option<Id<Envelope>>, ApiError> {
+	let Some(id) = id else {
+		return Ok(None);
+	};
+	let found = Envelope::query().filter(|e| e.id.eq(id) & e.entity_id.eq(entity_id)).exists(conn).await?;
+	Ok(found.then_some(id))
+}
+
 /// `state::envelope_in` on the write transaction: a foreign envelope is not
 /// found.
 async fn require_envelope(
@@ -158,12 +180,16 @@ async fn require_envelope(
 	}
 }
 
-/// Locks the entity and re-reads it, rejecting an archived book.
-async fn lock_entity(conn: &impl Connection, entity_id: Id<Entity>) -> Result<Entity, ApiError> {
-	locks::entity(conn, entity_id, locks::Mode::NoKeyUpdate).await?;
-	let entity = Entity::query().filter(|e| e.id.eq(entity_id)).one(conn).await?;
+/// Locks the entity, re-reads it and the actor's role, and rejects an
+/// archived book.
+async fn lock_entity(conn: &impl Connection, actor: locks::Actor, entity_id: Id<Entity>) -> Result<Entity, ApiError> {
+	let entity = locks::entity(conn, entity_id, locks::Mode::NoKeyUpdate, actor).await?;
 	require_writable(&entity)?;
 	Ok(entity)
+}
+
+fn editor(user_id: Id<AuthAccount>) -> locks::Actor {
+	locks::Actor::User(user_id, RoleLevel::Editor)
 }
 
 /// The schedule id: `recurringTransactionId`, or the native `recurringId`.
@@ -177,12 +203,23 @@ fn schedule_id(args: &Args<'_>) -> Result<Id<RecurringTransaction>, ApiError> {
 	args.id("recurringTransactionId")
 }
 
-async fn find(state: &BackendState, id: Id<RecurringTransaction>) -> Result<RecurringTransaction, ApiError> {
-	RecurringTransaction::query()
+/// Loads a schedule and checks the caller's `level` on its book; one in a
+/// book the caller cannot see is not found, like a missing one.
+async fn find(
+	state: &BackendState,
+	user_id: Id<AuthAccount>,
+	id: Id<RecurringTransaction>,
+	level: RoleLevel,
+) -> Result<RecurringTransaction, ApiError> {
+	let row = RecurringTransaction::query()
 		.filter(|r| r.id.eq(id))
 		.first(&state.db)
 		.await?
-		.ok_or_else(|| ApiError::not_found("Recurring transaction not found"))
+		.ok_or_else(|| ApiError::not_found("Recurring transaction not found"))?;
+	access::require(state, user_id, row.entity_id, level)
+		.await
+		.map_err(|e| access::as_missing(e, "Recurring transaction not found"))?;
+	Ok(row)
 }
 
 /// Inside a write: the schedule again, checked against the entity that was
@@ -193,7 +230,7 @@ async fn relock(
 	entity_id: Id<Entity>,
 	verb: &str,
 ) -> Result<RecurringTransaction, ApiError> {
-	locks::rows(conn, "recurring_transaction", &[id.uuid()], locks::Mode::Update).await?;
+	locks::rows_in(conn, "recurring_transaction", entity_id, &[id.uuid()], locks::Mode::Update).await?;
 	let row = RecurringTransaction::query()
 		.filter(|r| r.id.eq(id))
 		.first(conn)
@@ -228,12 +265,14 @@ pub(super) async fn create(
 		.first(&state.db)
 		.await?
 		.ok_or_else(|| ApiError::not_found("Account not found"))?;
-	access::require(state, user_id, found.entity_id, RoleLevel::Editor).await?;
+	access::require(state, user_id, found.entity_id, RoleLevel::Editor)
+		.await
+		.map_err(|e| access::as_missing(e, "Account not found"))?;
 	let row = state
 		.db
 		.transaction(async |tx| {
-			let entity = lock_entity(tx, found.entity_id).await?;
-			locks::rows(tx, "account", &[account_id.uuid()], locks::Mode::Update).await?;
+			let entity = lock_entity(tx, editor(user_id), found.entity_id).await?;
+			locks::rows_in(tx, "account", entity.id, &[account_id.uuid()], locks::Mode::Update).await?;
 			let account = Account::query()
 				.filter(|a| a.id.eq(account_id))
 				.first(tx)
@@ -284,8 +323,7 @@ pub(super) async fn get(
 	user_id: Id<AuthAccount>,
 	args: &Args<'_>,
 ) -> Result<RecurringWire, ApiError> {
-	let row = find(state, schedule_id(args)?).await?;
-	access::require(state, user_id, row.entity_id, RoleLevel::Viewer).await?;
+	let row = find(state, user_id, schedule_id(args)?, RoleLevel::Viewer).await?;
 	Ok(recurring_json(&row))
 }
 
@@ -320,16 +358,16 @@ pub(super) async fn update(
 	if end.is_some() && clear_end {
 		return Err(ApiError::validation("An end date update cannot also clear the end date"));
 	}
-	let found = find(state, id).await?;
-	access::require(state, user_id, found.entity_id, RoleLevel::Editor).await?;
+	let found = find(state, user_id, id, RoleLevel::Editor).await?;
 	let row = state
 		.db
 		.transaction(async |tx| {
-			let entity = lock_entity(tx, found.entity_id).await?;
+			let entity = lock_entity(tx, editor(user_id), found.entity_id).await?;
 			let target_account = account.unwrap_or(found.account_id);
-			locks::rows(
+			locks::rows_in(
 				tx,
 				"account",
+				entity.id,
 				&[found.account_id.uuid(), target_account.uuid()],
 				locks::Mode::Update,
 			)
@@ -394,18 +432,17 @@ pub(super) async fn delete(
 	args: &Args<'_>,
 ) -> Result<RecurringWire, ApiError> {
 	let id = schedule_id(args)?;
-	let found = find(state, id).await?;
-	access::require(state, user_id, found.entity_id, RoleLevel::Editor).await?;
+	let found = find(state, user_id, id, RoleLevel::Editor).await?;
 	let row = state
 		.db
 		.transaction(async |tx| {
-			let entity = lock_entity(tx, found.entity_id).await?;
+			let entity = lock_entity(tx, editor(user_id), found.entity_id).await?;
 			let row = relock(tx, id, entity.id, "delete").await?;
 			let wire = recurring_json(&row);
 			// The column has no foreign key natively, so posted transactions
 			// are unlinked here, as the earlier server's `SET NULL` did.
 			Transaction::update()
-				.filter(|t| t.recurring_transaction_id.eq(Some(id)))
+				.filter(|t| t.recurring_transaction_id.eq(Some(id)) & t.entity_id.eq(entity.id))
 				.set(|t| t.recurring_transaction_id, None)
 				.run(tx)
 				.await?;
@@ -425,12 +462,11 @@ pub(super) async fn skip_occurrence(
 ) -> Result<RecurringWire, ApiError> {
 	let id = schedule_id(args)?;
 	let expected = require_date(args, "expectedOccurrenceDate")?;
-	let found = find(state, id).await?;
-	access::require(state, user_id, found.entity_id, RoleLevel::Editor).await?;
+	let found = find(state, user_id, id, RoleLevel::Editor).await?;
 	let row = state
 		.db
 		.transaction(async |tx| {
-			let entity = lock_entity(tx, found.entity_id).await?;
+			let entity = lock_entity(tx, editor(user_id), found.entity_id).await?;
 			let mut row = relock(tx, id, entity.id, "skip").await?;
 			if expected.is_some_and(|date| date != row.next_date) {
 				return Err(ApiError::validation(
@@ -468,7 +504,7 @@ pub(super) async fn post_due(state: &BackendState, user_id: Id<AuthAccount>, arg
 	let entity_id = args.id::<Entity>("entityId")?;
 	let (entity, _) = access::require(state, user_id, entity_id, RoleLevel::Editor).await?;
 	require_writable(&entity)?;
-	let report = post_due_for(&state.db, &entity, false).await?;
+	let report = post_due_for(&state.db, &entity, editor(user_id), false).await?;
 	Ok(report.posted as i64)
 }
 
@@ -480,12 +516,11 @@ pub(super) async fn post_one(
 	args: &Args<'_>,
 ) -> Result<TransactionWire, ApiError> {
 	let id = schedule_id(args)?;
-	let found = find(state, id).await?;
-	access::require(state, user_id, found.entity_id, RoleLevel::Editor).await?;
+	let found = find(state, user_id, id, RoleLevel::Editor).await?;
 	if !found.is_active {
 		return Err(ApiError::validation("An inactive recurring transaction cannot post"));
 	}
-	match post_occurrence(&state.db, id, found.next_date, true).await? {
+	match post_occurrence(&state.db, editor(user_id), id, found.next_date, true).await? {
 		Posted::Inserted(tx) => Ok(transaction_json(&tx)),
 		Posted::Skipped => Err(ApiError::validation(
 			"The recurring schedule changed while posting; retry the occurrence",
@@ -511,7 +546,7 @@ pub async fn post_due_for_every_entity(db: &Db) -> SweepReport {
 	};
 	entities.sort_by_key(|e| e.id.uuid());
 	for entity in entities {
-		match post_due_for(db, &entity, true).await {
+		match post_due_for(db, &entity, locks::Actor::System, true).await {
 			Ok(one) => {
 				report.posted += one.posted;
 				report.failed += one.failed;
@@ -534,7 +569,14 @@ pub fn spawn_background(state: &BackendState) {
 	});
 }
 
-async fn post_due_for(db: &Db, entity: &Entity, continue_on_error: bool) -> Result<SweepReport, ApiError> {
+/// Posts `entity`'s due schedules for `actor`: a caller's manual run, whose
+/// role every occurrence checks again under its lock, or the system sweep.
+async fn post_due_for(
+	db: &Db,
+	entity: &Entity,
+	actor: locks::Actor,
+	continue_on_error: bool,
+) -> Result<SweepReport, ApiError> {
 	let today = clock::today(entity)?;
 	let mut due = RecurringTransaction::query()
 		.filter(|r| r.entity_id.eq(entity.id) & r.is_active.eq(true) & r.next_date.lte(today))
@@ -543,7 +585,7 @@ async fn post_due_for(db: &Db, entity: &Entity, continue_on_error: bool) -> Resu
 	due.sort_by(|a, b| a.next_date.cmp(&b.next_date).then_with(|| a.id.uuid().cmp(&b.id.uuid())));
 	let mut report = SweepReport::default();
 	for schedule in due.into_iter().filter(|s| is_due(s, today)) {
-		match catch_up(db, schedule.id, today).await {
+		match catch_up(db, actor, schedule.id, today).await {
 			Ok(posted) => report.posted += posted,
 			Err(error) if !continue_on_error => return Err(error),
 			Err(_) => report.failed += 1,
@@ -553,7 +595,7 @@ async fn post_due_for(db: &Db, entity: &Entity, continue_on_error: bool) -> Resu
 }
 
 /// Posts due occurrences of one schedule, up to the per-run cap.
-async fn catch_up(db: &Db, id: Id<RecurringTransaction>, today: Timestamp) -> Result<usize, ApiError> {
+async fn catch_up(db: &Db, actor: locks::Actor, id: Id<RecurringTransaction>, today: Timestamp) -> Result<usize, ApiError> {
 	let mut posted = 0;
 	while posted < MAX_OCCURRENCES_PER_RUN {
 		let Some(schedule) = RecurringTransaction::query().filter(|r| r.id.eq(id)).first(db).await? else {
@@ -562,7 +604,7 @@ async fn catch_up(db: &Db, id: Id<RecurringTransaction>, today: Timestamp) -> Re
 		if !is_due(&schedule, today) {
 			break;
 		}
-		match post_occurrence(db, id, schedule.next_date, false).await? {
+		match post_occurrence(db, actor, id, schedule.next_date, false).await? {
 			Posted::Inserted(_) => posted += 1,
 			Posted::Skipped => break,
 		}
@@ -579,6 +621,7 @@ enum Posted {
 /// transaction. `Skipped` when another poster got there first.
 async fn post_occurrence(
 	db: &Db,
+	actor: locks::Actor,
 	id: Id<RecurringTransaction>,
 	date: Timestamp,
 	ignore_due: bool,
@@ -587,15 +630,15 @@ async fn post_occurrence(
 		return Ok(Posted::Skipped);
 	};
 	db.transaction(async |tx| {
-		let entity = lock_entity(tx, seen.entity_id).await?;
-		locks::rows(tx, "account", &[seen.account_id.uuid()], locks::Mode::Update).await?;
+		let entity = lock_entity(tx, actor, seen.entity_id).await?;
+		locks::rows_in(tx, "account", entity.id, &[seen.account_id.uuid()], locks::Mode::Update).await?;
 		let account = Account::query()
 			.filter(|a| a.id.eq(seen.account_id))
 			.first(tx)
 			.await?
 			.ok_or_else(|| ApiError::not_found("Account not found"))?;
 		require_posting_account(&account, entity.id)?;
-		locks::rows(tx, "recurring_transaction", &[id.uuid()], locks::Mode::Update).await?;
+		locks::rows_in(tx, "recurring_transaction", entity.id, &[id.uuid()], locks::Mode::Update).await?;
 		let Some(current) = RecurringTransaction::query().filter(|r| r.id.eq(id)).first(tx).await? else {
 			return Ok(Posted::Skipped);
 		};
@@ -617,15 +660,31 @@ async fn post_occurrence(
 				"The recurring occurrence was posted concurrently but its schedule did not advance; retry after repairing the schedule",
 			));
 		}
+		// The stored payee and envelope are checked again on every post. One
+		// that is gone, or not in this book, is cleared as the earlier
+		// schema's `ON DELETE SET NULL` cleared it, so a line never points at a
+		// row the plan totals but cannot show.
+		let payee = live_payee(tx, entity.id, current.payee_id).await?;
+		let stored_envelope = live_envelope(tx, entity.id, current.envelope_id).await?;
+		if payee != current.payee_id || stored_envelope != current.envelope_id {
+			RecurringTransaction::update()
+				.filter(|r| r.id.eq(current.id))
+				.set(|r| r.payee_id, payee)
+				.set(|r| r.envelope_id, stored_envelope)
+				.run(tx)
+				.await?;
+		}
 		// A schedule with no envelope is coded by its payee's rule, as the
 		// register codes a new on-budget outflow for that payee.
-		let envelope = match (current.envelope_id, current.payee_id) {
+		let envelope = match (stored_envelope, payee) {
 			(Some(envelope), _) => Some(envelope),
-			(None, Some(payee)) if account.on_budget && current.amount_minor < 0 => TransactionRule::query()
-				.filter(|r| r.payee_id.eq(payee) & r.entity_id.eq(entity.id) & r.enabled.eq(true))
-				.first(tx)
-				.await?
-				.map(|r| r.envelope_id),
+			(None, Some(payee)) if account.on_budget && current.amount_minor < 0 => {
+				let rule = TransactionRule::query()
+					.filter(|r| r.payee_id.eq(payee) & r.entity_id.eq(entity.id) & r.enabled.eq(true))
+					.first(tx)
+					.await?;
+				live_envelope(tx, entity.id, rule.map(|r| r.envelope_id)).await?
+			}
 			(None, _) => None,
 		};
 		let posted = writer::insert(
@@ -636,7 +695,7 @@ async fn post_occurrence(
 				date,
 				amount_minor: current.amount_minor,
 				kind: "standard",
-				payee_id: current.payee_id,
+				payee_id: payee,
 				description: current.description.clone(),
 				memo: current.memo.clone(),
 				external_id: Some(external),

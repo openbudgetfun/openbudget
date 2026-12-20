@@ -229,10 +229,10 @@ async fn every_category_operation_rejects_a_foreign_entity_or_id() {
 	let oid = other.eid();
 	expect_code(book.call("category", "create", json!({"entityId": oid, "name": "Nope"})).await, FORBIDDEN);
 	expect_code(book.call("category", "list", json!({"entityId": oid})).await, FORBIDDEN);
-	expect_code(book.call("category", "get", json!({"categoryId": other_category})).await, FORBIDDEN);
-	expect_code(book.call("category", "update", json!({"categoryId": other_category, "name": "Steal"})).await, FORBIDDEN);
+	expect_code(book.call("category", "get", json!({"categoryId": other_category})).await, NOT_FOUND);
+	expect_code(book.call("category", "update", json!({"categoryId": other_category, "name": "Steal"})).await, NOT_FOUND);
 	expect_code(book.call("category", "reorder", json!({"entityId": oid, "categoryIds": []})).await, FORBIDDEN);
-	expect_code(book.call("category", "delete", json!({"categoryId": other_category})).await, FORBIDDEN);
+	expect_code(book.call("category", "delete", json!({"categoryId": other_category})).await, NOT_FOUND);
 	let reordered = book
 		.ok("category", "reorder", json!({"entityId": book.eid(), "categoryIds": [own.id.to_string()]}))
 		.await;
@@ -371,7 +371,7 @@ async fn update_rejects_a_foreign_category() {
 			json!({"envelopeId": envelope.id.to_string(), "categoryId": foreign_category.id.to_string()}),
 		)
 		.await,
-		FORBIDDEN,
+		NOT_FOUND,
 	);
 	let stored = Envelope::query().filter(|e| e.id.eq(envelope.id)).one(&book.state.db).await.expect("envelope");
 	assert_eq!(stored.category_id, category.id);
@@ -466,7 +466,7 @@ async fn ledger_default_must_be_active_same_entity_and_not_a_bank() {
 		})
 		.await;
 	let point_at = |id: String| book.call("envelope", "update", json!({"envelopeId": envelope, "defaultLedgerAccountId": id}));
-	expect_code(point_at(foreign_account.id.to_string()).await, FORBIDDEN);
+	expect_code(point_at(foreign_account.id.to_string()).await, NOT_FOUND);
 	expect_code(point_at(archived.id.to_string()).await, VALIDATION);
 	expect_code(point_at(bank.id.to_string()).await, VALIDATION);
 }
@@ -520,15 +520,15 @@ async fn every_envelope_operation_rejects_a_foreign_entity_or_id() {
 	let ocid = other_category.id.to_string();
 	let category = book.add_category("Everyday", 0).await;
 	let own = book.add_envelope_to(&category, "Groceries", 0, false).await.id.to_string();
-	expect_code(book.call("envelope", "create", json!({"categoryId": ocid, "name": "Nope"})).await, FORBIDDEN);
+	expect_code(book.call("envelope", "create", json!({"categoryId": ocid, "name": "Nope"})).await, NOT_FOUND);
 	expect_code(book.call("envelope", "list", json!({"entityId": other.eid()})).await, FORBIDDEN);
-	expect_code(book.call("envelope", "get", json!({"envelopeId": other_envelope})).await, FORBIDDEN);
-	expect_code(book.call("envelope", "update", json!({"envelopeId": other_envelope, "name": "Steal"})).await, FORBIDDEN);
+	expect_code(book.call("envelope", "get", json!({"envelopeId": other_envelope})).await, NOT_FOUND);
+	expect_code(book.call("envelope", "update", json!({"envelopeId": other_envelope, "name": "Steal"})).await, NOT_FOUND);
 	expect_code(
 		book.call("envelope", "reorder", json!({"categoryId": ocid, "envelopeIds": [other_envelope]})).await,
-		FORBIDDEN,
+		NOT_FOUND,
 	);
-	expect_code(book.call("envelope", "delete", json!({"envelopeId": other_envelope})).await, FORBIDDEN);
+	expect_code(book.call("envelope", "delete", json!({"envelopeId": other_envelope})).await, NOT_FOUND);
 	let reordered = book
 		.ok("envelope", "reorder", json!({"categoryId": category.id.to_string(), "envelopeIds": [own]}))
 		.await;
@@ -636,10 +636,10 @@ async fn every_goal_operation_rejects_foreign_ids_and_archived_writes() {
 	let archived_goal = book.add_goal(&archived_envelope, "monthlyFunding", 1000).await;
 	expect_code(
 		book.call("envelopeGoal", "upsert", upsert_args(&other_envelope, "monthlyFunding", 1000, None)).await,
-		FORBIDDEN,
+		NOT_FOUND,
 	);
 	expect_code(book.call("envelopeGoal", "list", json!({"entityId": other.eid()})).await, FORBIDDEN);
-	expect_code(book.call("envelopeGoal", "delete", json!({"goalId": other_goal.id.to_string()})).await, FORBIDDEN);
+	expect_code(book.call("envelopeGoal", "delete", json!({"goalId": other_goal.id.to_string()})).await, NOT_FOUND);
 	expect_code(
 		book.call("envelopeGoal", "upsert", upsert_args(&archived_envelope, "monthlyFunding", 1000, None)).await,
 		VALIDATION,
@@ -1024,7 +1024,7 @@ async fn destination_validation_rejects_itself_a_missing_id_and_a_foreign_id() {
 	let to = |id: String| book.call("envelope", "delete", delete_args(&source, Some(id)));
 	expect_code(to(source.id.to_string()).await, VALIDATION);
 	expect_code(to(uuid::Uuid::now_v7().to_string()).await, NOT_FOUND);
-	expect_code(to(foreign.id.to_string()).await, FORBIDDEN);
+	expect_code(to(foreign.id.to_string()).await, NOT_FOUND);
 	assert!(envelope_exists(&book, source.id).await);
 }
 
