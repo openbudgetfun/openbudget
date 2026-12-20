@@ -205,3 +205,53 @@ impl Client {
 		.await
 	}
 }
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReportingSettings {
+	pub reporting_currency_code: String,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorthPreference {
+	pub id: String,
+	pub include_in_net_worth: bool,
+}
+
+impl Client {
+	pub async fn reporting_settings(&self, token: &str) -> Result<ReportingSettings, Error> {
+		self.call("settings", "get", &json!({}), Some(token)).await
+	}
+
+	pub async fn set_reporting_currency(
+		&self,
+		token: &str,
+		code: &str,
+	) -> Result<ReportingSettings, Error> {
+		self.call(
+			"settings",
+			"update",
+			&json!({"reportingCurrencyCode":code}),
+			Some(token),
+		)
+		.await
+	}
+
+	pub async fn worth_preference(
+		&self,
+		token: &str,
+		id: &str,
+		include: Option<bool>,
+	) -> Result<WorthPreference, Error> {
+		let (method, body) = match include {
+			Some(value) => ("update", json!({"entityId":id,"includeInNetWorth":value})),
+			None => ("get", json!({"entityId":id})),
+		};
+		let row: WorthPreference = self.call("entity", method, &body, Some(token)).await?;
+		if row.id != id || include.is_some_and(|value| value != row.include_in_net_worth) {
+			return Err(Error::InvalidPayload);
+		}
+		Ok(row)
+	}
+}
