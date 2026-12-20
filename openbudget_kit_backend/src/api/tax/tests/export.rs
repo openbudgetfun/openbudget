@@ -517,6 +517,49 @@ async fn a_token_for_an_entity_the_user_no_longer_owns_fails() {
 	assert!(download(&book, &token).await.is_none());
 }
 
+/// The earlier server's download re-checked only the signature, the expiry
+/// and that the entity still has the owner minted into the token; it never
+/// re-checked the member who asked for the link. A member removed inside the
+/// link's ten minutes can therefore still use it, exactly as before. This
+/// pins that behaviour so a change to it is deliberate.
+#[tokio::test]
+async fn a_link_a_removed_member_minted_still_downloads_until_it_expires() {
+	let book = trader().await;
+	let (accountant, _) = book.stranger(Spec::default()).await;
+	let member = openbudget_db::NewEntityMember {
+		entity_id: book.entity.id,
+		user_id: accountant,
+		role: "accountant".into(),
+		invited_by_id: Some(book.user),
+	}
+	.insert(&book.state.db)
+	.await
+	.unwrap();
+	let url = book
+		.call_as(
+			accountant,
+			"createExportLink",
+			json!({"entityId": book.entity.id.to_string(), "startYear": 2026}),
+		)
+		.await
+		.unwrap();
+	let token = url.as_str().unwrap().rsplit('/').next().unwrap().to_owned();
+	member.destroy(&book.state.db).await.unwrap();
+	book.state.invalidate_entity(book.entity.id);
+	assert_eq!(
+		code(
+			book.call_as(
+				accountant,
+				"createExportLink",
+				json!({"entityId": book.entity.id.to_string(), "startYear": 2026}),
+			)
+			.await
+		),
+		"ForbiddenException"
+	);
+	assert!(download(&book, &token).await.is_some());
+}
+
 #[tokio::test]
 async fn a_token_for_a_missing_entity_fails() {
 	let book = trader().await;
