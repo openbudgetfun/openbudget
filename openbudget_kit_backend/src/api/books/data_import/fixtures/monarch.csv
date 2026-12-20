@@ -1,0 +1,5 @@
+Date,Merchant,Category,Account,Original Statement,Notes,Amount,Tags
+2026-11-01,Acme,Paychecks,Chase Checking,ACME,,2500.00,
+2026-11-02,Whole Foods,Groceries,Sapphire Card,WFM,,-84.23,
+2026-11-03,Chase,Credit Card Payment,Chase Checking,PAY,,-84.23,
+2026-11-03,Chase,Credit Card Payment,Sapphire Card,THANKS,,84.23,

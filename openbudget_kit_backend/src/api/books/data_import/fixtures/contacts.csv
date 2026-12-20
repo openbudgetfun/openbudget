@@ -1,0 +1,3 @@
+*ContactName,EmailAddress,POAddressLine1,POCity,POPostalCode,POCountry,TaxNumber
+Acme Ltd,accounts@acme.example,1 High Street,London,EC1A 1AA,United Kingdom,GB123456789
+Paper Co,,,,,,

@@ -312,3 +312,6 @@ fn summary(b: &Bundle, links: &[DataImportLink]) -> Value {
 		"notes": b.notes, "chartCount": b.chart.len(), "trialBalanceCount": b.balances.len()
 	})
 }
+
+#[cfg(test)]
+mod tests;
