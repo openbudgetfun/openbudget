@@ -288,8 +288,27 @@ async fn every_method_rejects_a_foreign_entity_or_row() {
 			GONE,
 		)
 		.await;
-	f.err("postJournal", json!({"journalId":Uuid::new_v4()}), GONE)
-		.await;
+	let missing = json!({"journalId":Uuid::new_v4(),"accountId":Uuid::new_v4(),"invoiceId":Uuid::new_v4(),"paymentId":Uuid::new_v4(),"contactId":Uuid::new_v4()});
+	for method in [
+		"archiveAccount",
+		"listJournalLines",
+		"postJournal",
+		"postReviewedJournal",
+		"deleteDraftJournal",
+		"reverseJournal",
+		"archiveContact",
+		"get",
+		"deleteDraft",
+		"issue",
+		"send",
+		"markSent",
+		"setReminders",
+		"recordPayment",
+		"removePayment",
+		"voidInvoice",
+	] {
+		other.err(method, missing.clone(), GONE).await;
+	}
 }
 
 #[tokio::test]
@@ -553,7 +572,18 @@ async fn rejects_single_unbalanced_both_sides_zero_negative_unsafe_and_invalid_e
 	);
 	let error = f.call("saveDraftJournal", contradiction).await.unwrap_err();
 	assert_eq!(error.code, BAD);
-	assert!(error.message.contains("rate"));
+	assert!(
+		error
+			.message
+			.contains("converts 100000 USD at 0.8 to 80000 minor, not 76923 minor.")
+	);
+	let mut unsafe_line = body.clone();
+	unsafe_line["lines"][0]["baseDebitMinor"] = json!(9007199254740992i64);
+	let error = f.call("saveDraftJournal", unsafe_line).await.unwrap_err();
+	assert_eq!(
+		error.message,
+		"Line 1 (1001) baseDebitMinor exceeds the safe minor-unit range."
+	);
 	let mut mixed = body.clone();
 	for (l, n, r) in [(0, 10000, "0.8"), (1, -9900, "0.808081")] {
 		mixed["lines"][l] = merge(

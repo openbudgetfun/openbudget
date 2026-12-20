@@ -293,51 +293,111 @@ pub(super) async fn validate(
 		.await?;
 	let mut drafts = vec![];
 	let mut total = 0i64;
-	for l in rows {
+	for (index, l) in rows.iter().enumerate() {
 		let a = accounts
 			.iter()
 			.find(|a| a.id == l.ledger_account_id)
-			.ok_or_else(|| Error::validation("Missing account in this ledger."))?;
-		if j.source != "reversal"
-			&& (a.archived_at.is_some()
-				|| matches!(
-					a.system_role.as_deref(),
-					Some(
-						"accountsReceivable"
-							| "accountsPayable" | "vatControl"
-							| "payrollLiabilities"
-							| "accounts_receivable"
-							| "accounts_payable" | "vat_control"
-							| "payroll_liability"
-					)
-				)) {
-			return Err(Error::validation(
-				"Archived and control accounts reject manual lines.",
-			));
+			.ok_or_else(|| {
+				Error::validation(format!(
+					"Line {} references an account outside this entity.",
+					index + 1
+				))
+			})?;
+		let label = format!("Line {} ({})", index + 1, a.code);
+		for (field, n) in [
+			("debitMinor", l.debit_minor),
+			("creditMinor", l.credit_minor),
+			("baseDebitMinor", l.base_debit_minor),
+			("baseCreditMinor", l.base_credit_minor),
+		] {
+			if n < 0 {
+				return Err(Error::validation(format!(
+					"{label} {field} must not be negative."
+				)));
+			}
+			if n > openbudget_money::MAX_SAFE_MINOR {
+				return Err(Error::validation(format!(
+					"{label} {field} exceeds the safe minor-unit range."
+				)));
+			}
+		}
+		if j.source != "reversal" {
+			if a.archived_at.is_some() {
+				return Err(Error::validation(format!(
+					"Account {} is archived and takes no new lines.",
+					a.code
+				)));
+			}
+			if let Some(
+				role @ ("accountsReceivable"
+				| "accountsPayable"
+				| "vatControl"
+				| "payrollLiabilities"
+				| "accounts_receivable"
+				| "accounts_payable"
+				| "vat_control"
+				| "payroll_liability"),
+			) = a.system_role.as_deref()
+			{
+				return Err(Error::validation(format!(
+					"Manual journals cannot post to control account {} ({role}). Post through an invoice or bill once documents exist.",
+					a.code
+				)));
+			}
 		}
 		let c = currency(&l.currency_code)?;
-		let identity = c == e.base_currency_code;
-		if (identity && (l.fx_rate_source != "identity" || rate(&l.fx_rate) != "1"))
-			|| (!identity && !matches!(l.fx_rate_source.as_str(), "market" | "manual" | "implied"))
-			|| (j.source != "reversal" && l.fx_rate_date > j.date)
-			|| l.fx_rate_date.time() != chrono::NaiveTime::MIN
-		{
-			return Err(Error::validation("Invalid exchange rate source or date."));
+		if convert_minor_units(0, &l.fx_rate, 0, 0).is_none() {
+			return Err(Error::validation(format!(
+				"{label} has exchange rate \"{}\", which is not a positive decimal string.",
+				l.fx_rate
+			)));
+		}
+		if j.source != "reversal" && l.fx_rate_date > j.date {
+			return Err(Error::validation(format!(
+				"{label} has a rate date after the journal date."
+			)));
+		}
+		if l.fx_rate_date.time() != chrono::NaiveTime::MIN {
+			return Err(Error::validation(format!(
+				"{label} fxRateDate must be a UTC calendar date."
+			)));
+		}
+		if l.fx_rate_source == "identity" {
+			if c != e.base_currency_code || rate(&l.fx_rate) != "1" {
+				return Err(Error::validation(format!(
+					"{label} uses the identity rate for {c}; identity is only valid for {} at rate 1.",
+					e.base_currency_code
+				)));
+			}
+		} else if c == e.base_currency_code {
+			return Err(Error::validation(format!(
+				"{label} is in the base currency and must use the identity rate."
+			)));
+		} else if !matches!(l.fx_rate_source.as_str(), "market" | "manual" | "implied") {
+			return Err(Error::validation(format!(
+				"{label} has an invalid exchange rate source."
+			)));
 		}
 		for (n, base) in [
 			(l.debit_minor, l.base_debit_minor),
 			(l.credit_minor, l.base_credit_minor),
 		] {
-			if convert_minor_units(
+			let expected = convert_minor_units(
 				n,
 				&l.fx_rate,
 				currency_decimals_for_code(&c),
 				currency_decimals_for_code(&e.base_currency_code),
-			) != Some(base)
-			{
-				return Err(Error::validation(
-					"The base amount does not match the exchange rate.",
-				));
+			)
+			.ok_or_else(|| {
+				Error::validation(format!(
+					"{label} conversion exceeds the safe minor-unit range."
+				))
+			})?;
+			if expected != base {
+				return Err(Error::validation(format!(
+					"functionalMismatch: {label} converts {n} {c} at {} to {expected} minor, not {base} minor.",
+					l.fx_rate
+				)));
 			}
 		}
 		total = total
@@ -422,16 +482,21 @@ pub(super) async fn change(
 		return Err(Error::journal_draft_changed());
 	}
 	if m == "reverseJournal" {
-		if j.status != "posted"
-			|| Journal::query()
-				.filter(|r| r.reversal_of_journal_id.eq(Some(j.id)))
-				.first(tx)
-				.await?
-				.is_some()
+		if j.status != "posted" {
+			return Err(Error::validation(format!(
+				"Only posted journals can be reversed; journal {} is {}.",
+				j.reference, j.status
+			)));
+		}
+		if let Some(existing) = Journal::query()
+			.filter(|r| r.entity_id.eq(e.id) & r.reversal_of_journal_id.eq(Some(j.id)))
+			.first(tx)
+			.await?
 		{
-			return Err(Error::validation(
-				"Only posted journals can be reversed once.",
-			));
+			return Err(Error::validation(format!(
+				"Journal {} is already reversed by {}.",
+				j.reference, existing.reference
+			)));
 		}
 		let d = date(v, "date")?;
 		open(tx, e, d).await?;
@@ -486,10 +551,19 @@ pub(super) async fn change(
 		audit(tx,e,user,"journalReversed","journal",rev.id.uuid(),json!({"before":{"originalJournalId":j.id.to_string(),"originalStatus":"posted","originalReference":j.reference,"originalDate":j.date,"originalPostedAt":j.posted_at,"originalPostedBy":j.posted_by.map(|u|u.to_string()),"lineCount":rows.len()},"after":{"reversalJournalId":rev.id.to_string(),"reversalDate":d,"originalStatus":"reversed"}})).await?;
 		return Ok(json!(journal_json(&rev)));
 	}
-	if j.status != "draft"
-		|| j.source_transaction_id.is_some()
-		|| j.reversal_of_journal_id.is_some()
-	{
+	if j.status != "draft" {
+		let (reference, status) = (&j.reference, &j.status);
+		return Err(Error::validation(match m {
+			"deleteDraftJournal" => format!(
+				"Journal {reference} is {status} and cannot be deleted; post a reversal instead."
+			),
+			"saveDraftJournal" => {
+				format!("Journal {reference} is {status} and immutable; post a reversal instead.")
+			}
+			_ => format!("Only draft journals can be posted; journal {reference} is {status}."),
+		}));
+	}
+	if j.source_transaction_id.is_some() || j.reversal_of_journal_id.is_some() {
 		return Err(Error::validation("Only manual drafts can be changed."));
 	}
 	open(tx, e, j.date).await?;

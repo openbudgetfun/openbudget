@@ -134,16 +134,22 @@ pub(super) async fn mutate(tx: &Tx, e: &Entity, user: User, m: &str, v: &Value) 
 			.find(|a| a.id == key)
 			.ok_or_else(|| Error::not_found("Ledger account not found."))?;
 		lock(tx, "ledger_account", a.id.uuid()).await?;
-		if a.system_role.is_some()
-			|| Account::query()
-				.filter(|r| r.entity_id.eq(e.id) & r.ledger_account_id.eq(Some(a.id.uuid())))
-				.first(tx)
-				.await?
-				.is_some()
+		if a.system_role.is_some() {
+			return Err(Error::validation(format!(
+				"Structural account {} cannot be archived or deleted.",
+				a.code
+			)));
+		}
+		if Account::query()
+			.filter(|r| r.entity_id.eq(e.id) & r.ledger_account_id.eq(Some(a.id.uuid())))
+			.first(tx)
+			.await?
+			.is_some()
 		{
-			return Err(Error::validation(
-				"Structural or linked accounts cannot be archived.",
-			));
+			return Err(Error::validation(format!(
+				"Linked account {} cannot be archived.",
+				a.code
+			)));
 		}
 		if a.archived_at.is_none() {
 			a.archived_at = Some(stamp());
@@ -158,15 +164,21 @@ pub(super) async fn mutate(tx: &Tx, e: &Entity, user: User, m: &str, v: &Value) 
 	let name = required("name")?;
 	let kind = required("type")?;
 	let system_role = text(v, "systemRole");
-	if LedgerAccountType::parse(&kind).is_none()
-		|| kind == "revenue"
-		|| accounts
-			.iter()
-			.any(|a| a.code == code || system_role.is_some() && a.system_role == system_role)
+	if LedgerAccountType::parse(&kind).is_none() || kind == "revenue" {
+		return Err(Error::validation("Invalid account type."));
+	}
+	if accounts.iter().any(|a| a.code == code) {
+		return Err(Error::validation(format!(
+			"Account code {code} is already in use."
+		)));
+	}
+	if let Some(role) = &system_role
+		&& let Some(existing) = accounts.iter().find(|a| a.system_role == system_role)
 	{
-		return Err(Error::validation(
-			"Invalid account type or duplicate code or role.",
-		));
+		return Err(Error::validation(format!(
+			"{role} is already assigned to account {}.",
+			existing.code
+		)));
 	}
 	if let Some(role) = &system_role
 		&& ![
