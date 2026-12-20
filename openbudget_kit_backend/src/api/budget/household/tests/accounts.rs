@@ -688,7 +688,7 @@ async fn expect_no_orphan_transfer(book: &Book) {
 }
 
 #[tokio::test]
-async fn when_two_opposite_account_deletes_race_then_neither_deadlocks() {
+async fn when_two_linked_accounts_are_deleted_in_either_order_then_both_go_without_orphan_legs() {
 	let book = Book::new().await;
 	let from = book.add_account(|a| a.name = "From".into()).await;
 	let to = book.add_account(|a| a.name = "To".into()).await;
@@ -701,7 +701,7 @@ async fn when_two_opposite_account_deletes_race_then_neither_deadlocks() {
 }
 
 #[tokio::test]
-async fn when_an_account_delete_races_deleting_a_transfer_leg_then_neither_deadlocks() {
+async fn when_an_account_delete_and_a_transfer_leg_delete_run_in_either_order_then_no_leg_survives_alone() {
 	let book = Book::new().await;
 	let from = book.add_account(|a| a.name = "From".into()).await;
 	let to = book.add_account(|a| a.name = "To".into()).await;
@@ -714,7 +714,7 @@ async fn when_an_account_delete_races_deleting_a_transfer_leg_then_neither_deadl
 }
 
 #[tokio::test]
-async fn when_an_account_delete_races_editing_an_ordinary_transaction_then_neither_deadlocks() {
+async fn when_an_account_delete_and_a_transaction_edit_run_in_either_order_then_balances_stay_consistent() {
 	let book = Book::new().await;
 	let from = book.add_account(|a| a.name = "From".into()).await;
 	let to = book.add_account(|a| a.name = "To".into()).await;
@@ -730,7 +730,7 @@ async fn when_an_account_delete_races_editing_an_ordinary_transaction_then_neith
 }
 
 #[tokio::test]
-async fn when_an_account_delete_races_editing_a_transfer_leg_then_neither_deadlocks() {
+async fn when_an_account_delete_and_a_transfer_edit_run_in_either_order_then_no_leg_survives_alone() {
 	let book = Book::new().await;
 	let from = book.add_account(|a| a.name = "From".into()).await;
 	let to = book.add_account(|a| a.name = "To".into()).await;
@@ -745,7 +745,7 @@ async fn when_an_account_delete_races_editing_a_transfer_leg_then_neither_deadlo
 }
 
 #[tokio::test]
-async fn when_a_transfer_commits_while_an_account_delete_waits_then_the_delete_removes_both_legs_cleanly() {
+async fn when_a_transfer_commits_before_an_account_delete_then_the_delete_removes_both_legs_cleanly() {
 	// The earlier server let the transfer commit between the delete's
 	// discovery and its re-read and then failed the delete. Native deletes
 	// re-read every transfer inside their own transaction, so whichever

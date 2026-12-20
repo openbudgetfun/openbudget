@@ -316,7 +316,7 @@ async fn entity_methods_require_login() {
 // and check the outcome the lock contract promises for either order.
 
 #[tokio::test]
-async fn when_an_entity_write_lock_is_held_then_a_transaction_foreign_key_check_still_commits() {
+async fn when_an_entity_write_and_a_transaction_insert_run_in_either_order_then_both_commit() {
 	let book = Book::new().await;
 	let account = book.add_account(|_| {}).await;
 	let rename = book.call("entity", "update", json!({"entityId": book.eid(), "name": "Renamed"}));
@@ -328,20 +328,30 @@ async fn when_an_entity_write_lock_is_held_then_a_transaction_foreign_key_check_
 }
 
 #[tokio::test]
-async fn when_an_entity_write_lock_is_held_then_another_entity_writer_still_waits_for_it() {
+async fn when_two_entity_writes_run_in_either_order_then_the_later_one_is_stored() {
 	let book = Book::new().await;
-	let first = book.call("entity", "update", json!({"entityId": book.eid(), "name": "First writer"}));
-	let second = book.call("entity", "update", json!({"entityId": book.eid(), "name": "Renamed while locked"}));
-	let (first, second) = tokio::join!(first, second);
-	first.expect("first");
-	let second = second.expect("second");
-	assert_eq!(s(&second, "name"), "Renamed while locked");
+	// Each reply is produced after its commit, so the call that finishes
+	// last is the write that committed last.
+	let finished = std::sync::Mutex::new(Vec::new());
+	let (book_ref, finished_ref) = (&book, &finished);
+	let rename = move |name: &'static str| {
+		let (book, finished) = (book_ref, finished_ref);
+		async move {
+			let reply = book.call("entity", "update", json!({"entityId": book.eid(), "name": name})).await;
+			finished.lock().unwrap().push(name);
+			reply
+		}
+	};
+	let (first, second) = tokio::join!(rename("First writer"), rename("Renamed while locked"));
+	assert_eq!(s(&first.expect("first"), "name"), "First writer");
+	assert_eq!(s(&second.expect("second"), "name"), "Renamed while locked");
+	let last = *finished.lock().unwrap().last().unwrap();
 	let stored = book.ok("entity", "get", json!({"entityId": book.eid()})).await;
-	assert_eq!(s(&stored, "name"), "Renamed while locked");
+	assert_eq!(s(&stored, "name"), last);
 }
 
 #[tokio::test]
-async fn when_a_base_currency_change_counts_transactions_then_an_in_flight_create_still_rejects_the_change() {
+async fn when_a_base_currency_change_and_a_transaction_create_run_in_either_order_then_they_never_both_land() {
 	let book = Book::new().await;
 	let account = book.add_account(|_| {}).await;
 	let insert = async {

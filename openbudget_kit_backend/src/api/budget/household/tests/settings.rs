@@ -74,7 +74,7 @@ async fn settings_belong_to_one_person() {
 }
 
 #[tokio::test]
-async fn concurrent_first_reads_create_one_row() {
+async fn interleaved_first_reads_create_one_row() {
 	let book = Book::new().await;
 	let (first, second) = tokio::join!(
 		book.call("settings", "get", json!({})),

@@ -903,7 +903,7 @@ async fn given_concurrent_moves_when_they_race_then_every_move_lands_and_no_upda
 /// transaction, so the same race is driven by running the split write and
 /// the plan write together; either order must give a coherent view.
 #[tokio::test]
-async fn given_a_competing_split_posted_after_the_first_aggregate_when_a_plan_write_returns_its_view_then_the_view_is_one_coherent_snapshot() {
+async fn given_a_split_posted_beside_a_plan_write_when_the_write_returns_its_view_then_the_view_is_one_coherent_snapshot() {
 	let fixture = Fixture::new().await;
 	let (first, second) = (fixture.env(0), fixture.env(1));
 	fixture.income(5000, date(2026, 10, 1)).await;

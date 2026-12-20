@@ -699,7 +699,7 @@ async fn when_the_hourly_job_runs_twice_then_a_due_occurrence_posts_once() {
 }
 
 #[tokio::test]
-async fn when_two_hourly_jobs_race_then_the_stable_occurrence_is_not_duplicated() {
+async fn when_two_hourly_jobs_run_in_either_order_then_the_stable_occurrence_is_not_duplicated() {
 	let book = Book::new().await;
 	let account = book.add_account(|_| {}).await;
 	let schedule = create_due(&book, &account, json!({})).await;
@@ -715,7 +715,7 @@ async fn when_two_hourly_jobs_race_then_the_stable_occurrence_is_not_duplicated(
 // ---- recurring_concurrency_test ----
 
 #[tokio::test]
-async fn when_manual_and_automatic_posters_race_then_one_occurrence_wins() {
+async fn when_manual_and_automatic_posters_run_in_either_order_then_one_occurrence_wins() {
 	let book = Book::new().await;
 	let account = book.add_account(|_| {}).await;
 	let schedule = create_due(&book, &account, json!({})).await;
@@ -727,7 +727,7 @@ async fn when_manual_and_automatic_posters_race_then_one_occurrence_wins() {
 }
 
 #[tokio::test]
-async fn when_a_manual_poster_races_the_hourly_sweep_then_one_occurrence_wins() {
+async fn when_a_manual_poster_and_the_hourly_sweep_run_in_either_order_then_one_occurrence_wins() {
 	let book = Book::new().await;
 	let account = book.add_account(|_| {}).await;
 	let schedule = create_due(&book, &account, json!({})).await;
@@ -760,7 +760,7 @@ async fn when_the_hourly_sweep_posts_before_a_confirmed_skip_then_the_following_
 }
 
 #[tokio::test]
-async fn when_two_clients_skip_the_same_confirmed_date_then_only_one_advances_the_schedule_and_publishes() {
+async fn when_two_clients_skip_the_same_confirmed_date_in_either_order_then_only_one_advances_the_schedule() {
 	let book = Book::new().await;
 	let account = book.add_account(|_| {}).await;
 	let schedule = create_due(&book, &account, json!({})).await;
@@ -781,7 +781,7 @@ async fn when_two_clients_skip_the_same_confirmed_date_then_only_one_advances_th
 /// `payee.merge` is routed by the register workstream, so this race goes
 /// through the full router with a real session.
 #[tokio::test]
-async fn when_a_payee_merge_races_posting_then_the_merge_and_payee_survive() {
+async fn when_a_payee_merge_and_posting_run_in_either_order_then_the_merge_and_payee_survive() {
 	let (book, token) = Book::signed_in().await;
 	let account = book.add_account(|_| {}).await;
 	let source = book.add_payee("Source").await;
@@ -812,7 +812,7 @@ async fn when_a_payee_merge_races_posting_then_the_merge_and_payee_survive() {
 }
 
 #[tokio::test]
-async fn when_an_envelope_reassignment_races_posting_then_both_lines_end_in_the_destination() {
+async fn when_an_envelope_reassignment_and_posting_run_in_either_order_then_both_lines_end_in_the_destination() {
 	let book = Book::new().await;
 	let account = book.add_account(|_| {}).await;
 	let source = book.add_envelope("Source").await;
@@ -839,7 +839,7 @@ async fn when_an_envelope_reassignment_races_posting_then_both_lines_end_in_the_
 }
 
 #[tokio::test]
-async fn when_an_account_delete_races_posting_then_no_orphan_survives() {
+async fn when_an_account_delete_and_posting_run_in_either_order_then_no_orphan_survives() {
 	let book = Book::new().await;
 	let account = book.add_account(|_| {}).await;
 	let schedule = create_due(&book, &account, json!({})).await;
@@ -858,7 +858,7 @@ async fn when_an_account_delete_races_posting_then_no_orphan_survives() {
 }
 
 #[tokio::test]
-async fn when_a_schedule_edit_races_posting_then_neither_write_is_lost() {
+async fn when_a_schedule_edit_and_posting_run_in_either_order_then_neither_write_is_lost() {
 	let book = Book::new().await;
 	let account = book.add_account(|_| {}).await;
 	let schedule = create_due(&book, &account, json!({})).await;

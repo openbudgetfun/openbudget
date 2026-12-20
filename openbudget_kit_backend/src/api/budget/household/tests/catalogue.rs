@@ -1056,7 +1056,7 @@ async fn identical_goals_merge_while_a_zero_allocation_disappears() {
 // ---- envelope_concurrency_test ----
 
 #[tokio::test]
-async fn concurrent_category_creates_get_distinct_positions() {
+async fn interleaved_category_creates_get_distinct_positions() {
 	let book = Book::new().await;
 	let create = |name: &'static str| book.call("category", "create", json!({"entityId": book.eid(), "name": name}));
 	let (first, second) = tokio::join!(create("First"), create("Second"));
@@ -1069,7 +1069,7 @@ async fn concurrent_category_creates_get_distinct_positions() {
 }
 
 #[tokio::test]
-async fn concurrent_envelope_creates_get_distinct_positions() {
+async fn interleaved_envelope_creates_get_distinct_positions() {
 	let book = Book::new().await;
 	let category = book.add_category("Everyday", 0).await.id.to_string();
 	let create = |name: &'static str| book.call("envelope", "create", json!({"categoryId": category, "name": name}));
@@ -1083,7 +1083,7 @@ async fn concurrent_envelope_creates_get_distinct_positions() {
 }
 
 #[tokio::test]
-async fn concurrent_reorders_leave_one_exact_permutation() {
+async fn reorders_in_either_order_leave_one_exact_permutation() {
 	let book = Book::new().await;
 	let first = book.add_category("First", 0).await.id.to_string();
 	let second = book.add_category("Second", 1).await.id.to_string();
@@ -1106,7 +1106,7 @@ async fn concurrent_reorders_leave_one_exact_permutation() {
 }
 
 #[tokio::test]
-async fn concurrent_reassignment_leaves_one_coherent_destination() {
+async fn reassignments_in_either_order_leave_one_coherent_destination() {
 	let book = Book::new().await;
 	let account = book.add_account(|_| {}).await;
 	let source = book.add_envelope("Source").await;
@@ -1165,7 +1165,7 @@ async fn write_envelope_line(book: &Book, account: &Account, envelope: &Envelope
 }
 
 #[tokio::test]
-async fn a_line_write_racing_a_reassignment_settles_without_dangling_rows() {
+async fn a_line_write_and_a_reassignment_in_either_order_leave_no_dangling_rows() {
 	let book = Book::new().await;
 	let account = book.add_account(|_| {}).await;
 	let second_account = book.add_account(|a| a.name = "Second".into()).await;
@@ -1194,7 +1194,7 @@ async fn a_line_write_racing_a_reassignment_settles_without_dangling_rows() {
 }
 
 #[tokio::test]
-async fn concurrent_category_delete_and_envelope_create_never_orphan() {
+async fn a_category_delete_and_an_envelope_create_in_either_order_never_orphan() {
 	let book = Book::new().await;
 	let category = book.add_category("Everyday", 0).await;
 	let cid = category.id.to_string();
