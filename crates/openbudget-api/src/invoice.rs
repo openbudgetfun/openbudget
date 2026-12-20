@@ -164,6 +164,8 @@ pub struct Contact {
 	pub phone: Option<String>,
 	pub tax_number: Option<String>,
 	pub address_lines: Option<String>,
+	pub city: Option<String>,
+	pub postal_code: Option<String>,
 	pub region: Option<String>,
 	pub country_code: Option<String>,
 }
@@ -217,6 +219,7 @@ pub struct InvoiceList {
 #[derive(Clone, Debug, Default, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Invoice {
+	pub entity_id: String,
 	pub id: Option<String>,
 	pub contact_id: Option<String>,
 	pub status: InvoiceStatus,

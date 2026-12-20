@@ -460,6 +460,9 @@ mod tests {
 /// reference, invoice address or arbitrary response text in an error.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BooksIssue {
+	InvalidEmail,
+	Name,
+	Range,
 	Locked,
 	BooksLocked,
 	JournalLocked,
@@ -495,6 +498,8 @@ pub enum BooksIssue {
 impl BooksIssue {
 	pub(crate) fn recognize(message: &str) -> Option<Self> {
 		[
+			("That email address", Self::InvalidEmail),
+			("A name is required", Self::Name),
 			("The period on or before", Self::Locked),
 			("Books are locked.", Self::BooksLocked),
 			("Journal is locked.", Self::JournalLocked),
@@ -530,6 +535,10 @@ impl BooksIssue {
 		]
 		.into_iter()
 		.find_map(|(prefix, issue)| message.starts_with(prefix).then_some(issue))
+		.or_else(|| {
+			(message.ends_with("is out of range.") || message.ends_with("is too long."))
+				.then_some(Self::Range)
+		})
 	}
 }
 #[test]
