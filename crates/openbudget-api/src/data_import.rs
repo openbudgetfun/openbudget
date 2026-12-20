@@ -159,6 +159,17 @@ pub struct YnabPlanList {
 }
 
 impl Client {
+	/// Reads a saved import, including its current step.
+	pub async fn data_import(&self, token: &str, import_id: &str) -> Result<DataImport, Error> {
+		self.call(
+			"dataImport",
+			"get",
+			&serde_json::json!({"importId": import_id}),
+			Some(token),
+		)
+		.await
+	}
+
 	/// Starts an import of `source` into a budget the person owns.
 	pub async fn start_data_import(
 		&self,

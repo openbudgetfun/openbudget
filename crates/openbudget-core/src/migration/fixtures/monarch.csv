@@ -1,0 +1,5 @@
+Date,Merchant,Category,Account,Original Statement,Notes,Amount,Tags,Owner
+2026-12-01,Whole Foods,Groceries,Chase Checking,WHOLEFDS 123,,-84.23,,Shared
+2026-12-01,Acme Corp,Paychecks,Chase Checking,ACME PAYROLL,,2500.00,,Shared
+2026-12-02,Chase,Credit Card Payment,Chase Checking,PAYMENT,,-300.00,,Shared
+2026-12-02,Chase,Credit Card Payment,Sapphire Card,PAYMENT THANK YOU,,300.00,,Shared

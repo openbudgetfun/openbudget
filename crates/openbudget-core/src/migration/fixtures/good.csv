@@ -1,0 +1,4 @@
+Date,Envelope,Account,Name,Notes,Check #,Amount,Status,Details
+12/01/2026,,Checking,Costco,,,-120.00,,Groceries|-100.00||Household|-20.00
+12/02/2026,[Available],Checking,Salary,,,2000.00,,
+12/03/2026,Groceries,,Fill,,,50.00,,

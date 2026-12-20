@@ -28,63 +28,11 @@ pub struct ImportedStatementRow {
 /// Parses an exact decimal string (e.g. `"-1,234.56"`, `"(45.00)"`, `"£12.5"`)
 /// into integer minor units with `decimals` fraction digits (no floating point).
 pub fn parse_decimal_minor(raw: &str, decimals: u32) -> Result<i64, String> {
-	let mut s = raw.trim().to_owned();
-	if s.is_empty() {
-		return Ok(0);
-	}
-	let mut negative = false;
-	if s.starts_with('(') && s.ends_with(')') && s.len() >= 2 {
-		negative = true;
-		s = s[1..s.len() - 1].trim().to_owned();
-	}
-	// Strip leading/trailing currency symbols & whitespace
-	s = s
-		.chars()
-		.filter(|c| c.is_ascii_digit() || matches!(c, '.' | ',' | '-' | '+'))
-		.collect();
-	if let Some(rest) = s.strip_prefix('-') {
-		negative = !negative;
-		s = rest.to_owned();
-	} else if let Some(rest) = s.strip_prefix('+') {
-		s = rest.to_owned();
-	}
-	// Remove thousands separators (commas when a dot is present or followed by 3 digits)
-	let cleaned = if s.contains('.') {
-		s.replace(',', "")
-	} else if s.matches(',').count() == 1 && s.split(',').nth(1).is_some_and(|f| f.len() <= 2) {
-		s.replace(',', ".")
-	} else {
-		s.replace(',', "")
-	};
-
-	let (whole_str, frac_str) = match cleaned.split_once('.') {
-		Some((w, f)) => (w, f),
-		None => (cleaned.as_str(), ""),
-	};
-	let whole: i64 = if whole_str.is_empty() {
-		0
-	} else {
-		whole_str
-			.parse()
-			.map_err(|_| format!("invalid integer part in amount `{raw}`"))?
-	};
-	let scale = 10i64.pow(decimals);
-	let mut frac_digits = frac_str.chars().take(decimals as usize).collect::<String>();
-	while frac_digits.len() < decimals as usize {
-		frac_digits.push('0');
-	}
-	let frac: i64 = if frac_digits.is_empty() {
-		0
-	} else {
-		frac_digits
-			.parse()
-			.map_err(|_| format!("invalid fraction part in amount `{raw}`"))?
-	};
-	let mag = whole
-		.checked_mul(scale)
-		.and_then(|v| v.checked_add(frac))
-		.ok_or_else(|| format!("amount overflow `{raw}`"))?;
-	Ok(if negative { -mag } else { mag })
+	files::amount(
+		raw,
+		decimals.try_into().map_err(|_| "Invalid precision")?,
+		false,
+	)
 }
 
 /// Normalizes a CSV header name per `xero-migration` rules (strip UTF-8 BOM,
@@ -200,8 +148,15 @@ pub fn parse_statement_csv(
 	let find_col = |aliases: &[&str]| aliases.iter().find_map(|a| index.get(*a).copied());
 	let date_col = find_col(&["date", "transaction date", "posted date", "booking date"])
 		.ok_or_else(|| format!("missing date column; found headers: {headers:?}"))?;
-	let payee_col = find_col(&["payee", "description", "merchant", "name", "contact", "narrative"])
-		.ok_or_else(|| format!("missing payee/description column; found headers: {headers:?}"))?;
+	let payee_col = find_col(&[
+		"payee",
+		"description",
+		"merchant",
+		"name",
+		"contact",
+		"narrative",
+	])
+	.ok_or_else(|| format!("missing payee/description column; found headers: {headers:?}"))?;
 	let amount_col = find_col(&["amount", "value", "total"]);
 	let outflow_col = find_col(&["outflow", "debit", "withdrawal", "paid out"]);
 	let inflow_col = find_col(&["inflow", "credit", "deposit", "paid in"]);
@@ -226,18 +181,30 @@ pub fn parse_statement_csv(
 		let amount_minor = if let Some(col) = amount_col {
 			parse_decimal_minor(get(col), decimals)?
 		} else {
+			if [inflow_col, outflow_col]
+				.into_iter()
+				.flatten()
+				.all(|c| get(c).is_empty())
+			{
+				return Err("Missing amount".into());
+			}
 			let inflow = inflow_col
+				.filter(|&c| !get(c).is_empty())
 				.map(|c| parse_decimal_minor(get(c), decimals))
 				.transpose()?
 				.unwrap_or(0);
 			let outflow = outflow_col
+				.filter(|&c| !get(c).is_empty())
 				.map(|c| parse_decimal_minor(get(c), decimals))
 				.transpose()?
 				.unwrap_or(0);
 			inflow - outflow.abs()
 		};
 		let payee = get(payee_col).to_owned();
-		let memo = memo_col.map(get).filter(|s| !s.is_empty()).map(str::to_owned);
+		let memo = memo_col
+			.map(get)
+			.filter(|s| !s.is_empty())
+			.map(str::to_owned);
 		let account_name = account_col
 			.map(get)
 			.filter(|s| !s.is_empty())
@@ -279,3 +246,12 @@ mod tests {
 		assert_eq!(rows[1].amount_minor, 350_000);
 	}
 }
+
+mod bundle;
+mod files;
+mod xero;
+mod ynab;
+pub use bundle::*;
+pub use files::read_files;
+pub use ynab::plan_choices;
+pub use ynab::read_plan;

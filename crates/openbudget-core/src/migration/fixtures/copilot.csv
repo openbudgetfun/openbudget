@@ -1,0 +1,6 @@
+"date","name","amount","status","category","parent category","excluded","tags","type","account","account mask","note","recurring"
+"2026-12-03","Trader Joes","45.10","posted","Groceries","Food","false","","regular","Amex Gold","1001","",""
+"2026-12-03","Refund","-5.00","pending","Groceries","Food","false","","regular","Amex Gold","1001","",""
+"2026-12-04","Payroll","-3000.00","posted","","","false","","income","Checking","2002","",""
+"2026-12-05","Amex","200.00","posted","","","false","","internal transfer","Checking","2002","",""
+"2026-12-06","Payment","-200.00","posted","","","false","","internal transfer","Amex Gold","1001","",""
