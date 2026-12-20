@@ -225,6 +225,9 @@ struct Entry {
 	money_focus: [FocusRequest; 2],
 	split_focus: FocusRequest,
 	last_split: RwSignal<Option<usize>>,
+	/// The last duplicate check: its account, date and amount, and how many
+	/// rows the server found.
+	duplicate: RwSignal<Option<((String, String, i64), usize)>>,
 }
 
 struct BalancePreview<'a> {
@@ -413,29 +416,31 @@ impl Entry {
 
 	/// Other transactions in this account for the same amount within three
 	/// days of the entry's date, as the server finds them: a warning only,
-	/// since a repeated purchase is often real.
+	/// since a repeated purchase is often real. It is asked once a payee or
+	/// a category is in, as the earlier app asked on leaving the amount,
+	/// rather than for every digit typed.
 	fn duplicates(&self) -> Option<Element> {
 		let draft = self.draft();
+		if draft.payee.trim().is_empty() && draft.category.is_none() {
+			return None;
+		}
 		let input = self.build(&draft).ok()?;
 		if input.amount_minor == 0 {
 			return None;
 		}
+		// Kept for the whole form, since the category picker replaces it
+		// for a moment and would otherwise ask again on its return.
 		let key = (
-			self.ledger.ctx.session.generation(),
-			"duplicates",
 			input.account_id.clone(),
 			input.date.clone(),
 			input.amount_minor,
 		);
-		let found = remember_keyed(&key, || 0usize);
-		remember_keyed(&key, || {
+		let found = self.duplicate;
+		if found.with_untracked(|found| found.as_ref().map(|(seen, _)| seen) != Some(&key)) {
+			found.set(Some((key.clone(), 0)));
 			let session = self.ledger.ctx.session.clone();
-			let (account, date, minor) = (
-				input.account_id.clone(),
-				input.date.clone(),
-				input.amount_minor,
-			);
 			tasks::spawn(async move {
+				let (account, date, minor) = key.clone();
 				let result = session
 					.request(move |client, token| {
 						let (account, date) = (account.clone(), date.clone());
@@ -443,14 +448,15 @@ impl Entry {
 					})
 					.await;
 				if let Ok(rows) = result
-					&& found.try_get_untracked().is_some()
+					&& found.try_with_untracked(|found| {
+						found.as_ref().map(|(seen, _)| seen) == Some(&key)
+					}) == Some(true)
 				{
-					found.set(rows.len());
+					found.set(Some((key, rows.len())));
 				}
 			});
-			true
-		});
-		let count = found.get();
+		}
+		let count = found.with(|found| found.as_ref().map_or(0, |(_, count)| *count));
 		(count > 0).then(|| {
 			Text(En.register_duplicate(count as i64))
 				.test_id("register-duplicate")
@@ -1856,6 +1862,7 @@ pub(super) fn form(ledger: &Ledger, wide: bool) -> Element {
 	let money_focus = [FocusRequest::new(), FocusRequest::new()];
 	let split_focus = FocusRequest::new();
 	let last_split = remember_keyed(&scope, || None::<usize>);
+	let duplicate = remember_keyed(&scope, || None::<((String, String, i64), usize)>);
 	remember_keyed(&(&scope, wide), || {
 		if wide {
 			first_field.request();
@@ -1932,6 +1939,7 @@ pub(super) fn form(ledger: &Ledger, wide: bool) -> Element {
 		money_focus,
 		split_focus,
 		last_split,
+		duplicate,
 	};
 	if let Some(date) =
 		calendar.render_optional("Choose transaction date", table::date(&entry.day), {

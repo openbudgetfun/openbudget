@@ -1337,6 +1337,12 @@ async fn mixed_budgets_keep_their_names_and_record_exact_yen_spending() {
 				"404 Not Found",
 				Value::Null,
 			),
+			// The possible-duplicate check, once the payee is in.
+			ok(
+				"transaction/findDuplicates",
+				json!({"accountId":"travel","date":older_wire,"amountMinor":-1200}),
+				json!([]),
+			),
 			ok("transaction/create", purchase, posted_purchase),
 			ok("entity/listSummaries", json!({}), summary(&home)),
 			month_request("home", after),

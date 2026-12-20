@@ -1827,8 +1827,7 @@
     }
   },
   "registerExportEmpty": "No transactions to export.",
-  "registerFilterCleared": "Cleared",
-  "registerFilterExpense": "Spending",
+  "registerFilterExpense": "Outgoings",
   "registerFilterFlagged": "Flagged",
   "registerFilterIncome": "Income",
   "registerFilterReconciled": "Reconciled",
@@ -1881,7 +1880,6 @@
     }
   },
   "registerFxManual": "your rate",
-  "registerFxMissing": "No stored rate for this date. Set a rate, or the rate recorded by the server is used.",
   "registerFxRate": "Exchange rate",
   "registerFxRateHint": "1 {from} = ? {to}",
   "@registerFxRateHint": {
@@ -1896,11 +1894,6 @@
   },
   "registerFxReset": "Use the stored rate",
   "registerFxSet": "Set rate",
-  "registerFxSourceIdentity": "same currency",
-  "registerFxSourceImplied": "implied rate",
-  "registerFxSourceMarket": "market rate",
-  "registerFxStale": "stale",
-  "registerFxUse": "Use this rate",
   "registerHideReconciled": "Hide reconciled",
   "registerRestoredMany": "Restored as new transactions.",
   "registerResultCount": "{count, plural, =1{1 result} other{{count} results}}",

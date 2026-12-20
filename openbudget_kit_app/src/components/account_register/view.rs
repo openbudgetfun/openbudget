@@ -189,7 +189,7 @@ pub(super) fn flag_mark(flag: TransactionFlag) -> Element {
 	View()
 		.aria_hidden(true)
 		.test_id("register-flag")
-		.class("size-2.5 shrink-0 rounded-full")
+		.class("size-2.5 shrink-0 rounded-[5px]")
 		.class(tone_class("bg", flag_hue(flag).fill))
 }
 

@@ -507,8 +507,6 @@ fn destinations(navigation: &Navigation, entity_id: &str, books: bool, receipts:
 					En.notices_title(),
 					FinesAndFees { entity_id: id() },
 				))
-				.child(navigation_row(navigation, En.payees_title(), Payees::new(id())))
-				.child(navigation_row(navigation, En.rules_title(), Rules::new(id())))
 				.children(receipts.then(|| {
 					navigation_row(
 						navigation,
@@ -542,7 +540,11 @@ fn destinations(navigation: &Navigation, entity_id: &str, books: bool, receipts:
 								to: Some("more".to_owned()),
 							},
 						)),
-				),
+				)
+				// After the phone's own rows, so Taxes and Books stay above
+				// the fold there.
+				.child(navigation_row(navigation, En.payees_title(), Payees::new(id())))
+				.child(navigation_row(navigation, En.rules_title(), Rules::new(id()))),
 		)
 }
 

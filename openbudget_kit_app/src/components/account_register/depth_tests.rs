@@ -150,7 +150,7 @@ async fn income_and_spending_filters_keep_their_own_rows() {
 			assert!(
 				matches!(nav.current(), Route::Accounts(route) if route.f.as_deref() == Some("income"))
 			);
-			tap(&mut tester, "Spending");
+			tap(&mut tester, "Outgoings");
 			appeared(&mut tester, &Finder::test_id("register-row-second")).await;
 			appeared(&mut tester, &Finder::text("2 results")).await;
 			// The server keeps to the status; the request asks it to.
@@ -292,6 +292,9 @@ async fn entry_warns_of_a_possible_duplicate_and_fills_the_category_from_a_rule(
 			for key in ["4", "Decimal point", "0", "0"] {
 				tap(&mut tester, key);
 			}
+			// Nothing is asked while only the amount is in.
+			assert!(requests_for(&requests, "/transaction/findDuplicates").is_empty());
+			tap(&mut tester, "Corner Fresh");
 			appeared(&mut tester, &Finder::test_id("register-duplicate")).await;
 			tester
 				.get(&Finder::text(
@@ -305,7 +308,6 @@ async fn entry_warns_of_a_possible_duplicate_and_fills_the_category_from_a_rule(
 					.unwrap(),
 				&json!({"accountId":"bank","date":day,"amountMinor":-400})
 			);
-			tap(&mut tester, "Corner Fresh");
 			appeared(&mut tester, &Finder::text("Category filled in by a rule.")).await;
 			tester.get(&button("Category: Groceries")).unwrap();
 			assert_eq!(
