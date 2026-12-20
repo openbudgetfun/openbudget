@@ -425,17 +425,22 @@ pub fn router<S: Clone + Send + Sync + 'static>(_state: BackendState) -> Router<
 
 /// Retry pending removals hourly. Account imports remain on demand.
 pub fn spawn_background(state: &BackendState) {
-	let state = state.clone();
-	tokio::spawn(async move {
-		loop {
-			tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
-			if let Ok(config) = Config::load(&state)
-				&& revoke::retry(&state.db, &config.http, &config.key)
+	crate::background::start(
+		state,
+		crate::background::Job::new(
+			"plaid-revoke-retry",
+			std::time::Duration::from_secs(3600),
+			std::time::Duration::from_secs(10 * 60),
+			|state, _now| async move {
+				// Without Plaid settings there is nothing to revoke.
+				let Ok(config) = Config::load(&state) else {
+					return Ok(crate::background::Report::default());
+				};
+				revoke::retry(&state.db, &config.http, &config.key)
 					.await
-					.is_err()
-			{
-				eprintln!("Plaid revoke retry deferred: database unavailable");
-			}
-		}
-	});
+					.map_err(|_| "database unavailable")?;
+				Ok(crate::background::Report::default())
+			},
+		),
+	);
 }

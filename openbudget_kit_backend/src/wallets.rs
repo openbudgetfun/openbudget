@@ -335,16 +335,23 @@ pub fn router<S: Clone + Send + Sync + 'static>(_state: BackendState) -> Router<
 /// are missing fails closed inside the run and changes nothing.
 pub fn spawn_background(state: &BackendState) {
 	let wallets = Wallets::new(state.clone());
-	tokio::spawn(async move {
-		let mut ticker = tokio::time::interval(Duration::from_secs(60 * 60));
-		ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-		loop {
-			ticker.tick().await;
-			let report = refresh::run(&wallets).await;
-			(wallets.log)(&format!(
-				"wallet.refresh reads={} revaluations={} processed={} skipped={}",
-				report.reads, report.revaluations, report.processed, report.skipped
-			));
-		}
-	});
+	crate::background::start(
+		state,
+		crate::background::Job::new(
+			"wallet-refresh",
+			Duration::from_secs(60 * 60),
+			Duration::from_secs(30 * 60),
+			move |_state, _now| {
+				let wallets = wallets.clone();
+				async move {
+				let report = refresh::run(&wallets).await;
+				(wallets.log)(&format!(
+					"wallet.refresh reads={} revaluations={} processed={} skipped={}",
+					report.reads, report.revaluations, report.processed, report.skipped
+				));
+				Ok(crate::background::Report::default())
+				}
+			},
+		),
+	);
 }

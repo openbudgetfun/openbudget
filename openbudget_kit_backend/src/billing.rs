@@ -516,10 +516,11 @@ pub fn spawn_background(state: &BackendState) -> bool {
 		.iter()
 		.any(|name| state.secret(name).is_none())
 	{
+		crate::background::off("solana-billing-collector", "the Solana settings are missing");
 		return false;
 	}
 	let Ok(chain) = solana::rpc_chain(state) else {
-		eprintln!("billing: the Solana settings are invalid; the collector is not running");
+		crate::background::off("solana-billing-collector", "the Solana settings are invalid");
 		return false;
 	};
 	let (Some(plan), Some(mint)) = (
@@ -528,22 +529,31 @@ pub fn spawn_background(state: &BackendState) -> bool {
 	) else {
 		return false;
 	};
-	let db = state.db.clone();
+	let chain = std::sync::Arc::new(chain);
 	// Names this instance in the leases it takes on charges.
 	let holder = format!("collector-{}", uuid::Uuid::new_v4());
-	tokio::spawn(async move {
-		let mut ticks = tokio::time::interval(COLLECTOR_INTERVAL);
-		loop {
-			ticks.tick().await;
-			match solana::collector::run(&db, &chain, &plan, &mint, &holder, Utc::now()).await {
-				Ok(report) if report.failed > 0 || report.deferred > 0 => eprintln!(
-					"billing: Solana collection processed {} collected {} failed {} deferred {}",
-					report.processed, report.collected, report.failed, report.deferred
-				),
-				Ok(_) => {}
-				Err(error) => eprintln!("billing: Solana collection stopped: {}", error.code),
-			}
-		}
-	});
+	crate::background::start(
+		state,
+		crate::background::Job::new(
+			"solana-billing-collector",
+			COLLECTOR_INTERVAL,
+			std::time::Duration::from_secs(30 * 60),
+			move |state, now| {
+				let (chain, plan, mint, holder) =
+					(chain.clone(), plan.clone(), mint.clone(), holder.clone());
+				async move {
+					let report =
+						solana::collector::run(&state.db, chain.as_ref(), &plan, &mint, &holder, now)
+							.await
+							.map_err(|_| "collection stopped")?;
+					Ok(crate::background::Report {
+						done: report.collected,
+						skipped: report.processed.saturating_sub(report.collected + report.failed),
+						failed: report.failed,
+					})
+				}
+			},
+		),
+	);
 	true
 }
