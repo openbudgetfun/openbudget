@@ -1,0 +1,3 @@
+Date,Original Date,Account Type,Account Name,Account Number,Institution Name,Name,Custom Name,Amount,Description,Category,Note,Ignored From,Tax Deductible,Transaction Tags
+2026-12-01,2026-12-01,Credit Card,Freedom,1234,Chase,AMZN MKTP,Amazon,25.99,AMZN,Shopping,,,,
+2026-12-02,2026-12-02,Savings,Ally Savings,5678,Ally,Interest,,-1.23,INTEREST,Income,,,,

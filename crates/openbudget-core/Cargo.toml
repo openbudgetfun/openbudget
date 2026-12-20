@@ -11,5 +11,6 @@ openbudget-money = { path = "../money" }
 regex = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+sha2 = "0.10"
 thiserror = "2"
 url = "2"

@@ -1,0 +1,193 @@
+{
+  "data": {
+    "server_knowledge": 7,
+    "plan": {
+      "id": "plan-1",
+      "name": "Household",
+      "currency_format": {
+        "iso_code": "USD",
+        "decimal_digits": 2
+      },
+      "accounts": [
+        {
+          "id": "chk",
+          "name": "Checking",
+          "type": "checking",
+          "on_budget": true,
+          "closed": false,
+          "balance": 2425000,
+          "deleted": false
+        },
+        {
+          "id": "card",
+          "name": "Visa",
+          "type": "creditCard",
+          "on_budget": true,
+          "closed": false,
+          "balance": -25000,
+          "deleted": false
+        },
+        {
+          "id": "loan",
+          "name": "Car loan",
+          "type": "autoLoan",
+          "on_budget": false,
+          "closed": false,
+          "balance": 150000,
+          "deleted": false
+        },
+        {
+          "id": "old",
+          "name": "Old savings",
+          "type": "savings",
+          "on_budget": true,
+          "closed": true,
+          "balance": 0,
+          "deleted": false
+        }
+      ],
+      "payees": [
+        {
+          "id": "p-boss",
+          "name": "Employer",
+          "deleted": false
+        },
+        {
+          "id": "p-shop",
+          "name": "Corner Shop",
+          "deleted": false
+        }
+      ],
+      "category_groups": [
+        {
+          "id": "g-int",
+          "name": "Internal Master Category",
+          "hidden": false,
+          "internal": true,
+          "deleted": false
+        },
+        {
+          "id": "g-bills",
+          "name": "Bills",
+          "hidden": false,
+          "internal": false,
+          "deleted": false
+        }
+      ],
+      "categories": [
+        {
+          "id": "c-rta",
+          "category_group_id": "g-int",
+          "name": "Inflow: Ready to Assign",
+          "internal": true,
+          "hidden": false,
+          "deleted": false
+        },
+        {
+          "id": "c-food",
+          "category_group_id": "g-bills",
+          "name": "Groceries",
+          "internal": false,
+          "hidden": false,
+          "deleted": false,
+          "goal_type": "MF",
+          "goal_target": 400000
+        },
+        {
+          "id": "c-car",
+          "category_group_id": "g-bills",
+          "name": "Car payment",
+          "internal": false,
+          "hidden": false,
+          "deleted": false
+        }
+      ],
+      "months": [
+        {
+          "month": "2026-11-01",
+          "categories": [
+            {
+              "id": "c-food",
+              "budgeted": 400000,
+              "deleted": false
+            },
+            {
+              "id": "c-car",
+              "budgeted": 150000,
+              "deleted": false
+            }
+          ]
+        }
+      ],
+      "transactions": [
+        {
+          "id": "t-pay",
+          "date": "2026-11-01",
+          "amount": 3000000,
+          "account_id": "chk",
+          "payee_id": "p-boss",
+          "category_id": "c-rta",
+          "cleared": "reconciled",
+          "deleted": false
+        },
+        {
+          "id": "t-shop",
+          "date": "2026-11-02",
+          "amount": -25000,
+          "account_id": "card",
+          "payee_id": "p-shop",
+          "category_id": "c-food",
+          "cleared": "cleared",
+          "deleted": false
+        },
+        {
+          "id": "t-split",
+          "date": "2026-11-03",
+          "amount": -75000,
+          "account_id": "chk",
+          "payee_id": "p-shop",
+          "cleared": "uncleared",
+          "deleted": false
+        },
+        {
+          "id": "t-car",
+          "date": "2026-11-04",
+          "amount": -150000,
+          "account_id": "chk",
+          "category_id": "c-car",
+          "transfer_account_id": "loan",
+          "transfer_transaction_id": "t-car-in",
+          "cleared": "cleared",
+          "deleted": false
+        },
+        {
+          "id": "t-car-in",
+          "date": "2026-11-04",
+          "amount": 150000,
+          "account_id": "loan",
+          "transfer_account_id": "chk",
+          "transfer_transaction_id": "t-car",
+          "cleared": "cleared",
+          "deleted": false
+        }
+      ],
+      "subtransactions": [
+        {
+          "id": "s1",
+          "transaction_id": "t-split",
+          "amount": -50000,
+          "category_id": "c-food",
+          "deleted": false
+        },
+        {
+          "id": "s2",
+          "transaction_id": "t-split",
+          "amount": -25000,
+          "category_id": null,
+          "memo": "Cash back",
+          "deleted": false
+        }
+      ]
+    }
+  }
+}

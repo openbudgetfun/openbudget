@@ -31,7 +31,6 @@ use openbudget_core::ledger::compute_trial_balance;
 use openbudget_db::Entity;
 use openbudget_db::Tx;
 use openbudget_core::ledger::validate_journal_lines;
-use openbudget_core::migration::parse_statement_csv;
 use openbudget_db::Account;
 use openbudget_db::Contact;
 use openbudget_db::DataImport;
@@ -64,7 +63,6 @@ use openbudget_db::NewLedgerAccount;
 use openbudget_db::NewLedgerPeriodLock;
 use openbudget_db::NewObjectBlob;
 use openbudget_db::NewReceiptAttachment;
-use openbudget_db::NewTransaction;
 use openbudget_db::ObjectBlob;
 use openbudget_db::ReceiptAttachment;
 use openbudget_db::Transaction;
@@ -762,6 +760,8 @@ fn data_import_json(imp: &DataImport) -> Value {
 	json!({
 		"id": imp.id.to_string(),
 		"entityId": imp.entity_id.to_string(),
+		"userId": imp.user_id.to_string(),
+		"updatedAt": imp.updated_at.to_rfc3339(),
 		"source": imp.source,
 		"status": imp.status,
 		"fileNames": imp.file_names.0,
@@ -773,267 +773,8 @@ fn data_import_json(imp: &DataImport) -> Value {
 	})
 }
 
-/// Dispatches `dataImport/*` endpoints using `openbudget_core::migration` and
-/// high-throughput `insert_many_fast` chunked batch inserts.
-pub async fn handle_data_import(
-	state: &BackendState,
-	method: &str,
-	headers: &HeaderMap,
-	body: &Bytes,
-) -> Result<Response, ApiError> {
-	let fmt = WireFormat::negotiate(headers);
-	let user_id = state.authenticate(headers).await?;
-	let args: Value = decode_body(headers, body)?;
-
-	match method {
-		"start" => {
-			let eid = parse_id(s_opt(&args, "entityId").unwrap_or_default(), "entityId")?;
-			let _ = state.require_entity(user_id, eid, RoleLevel::Owner).await?;
-			let source = s_opt(&args, "source").unwrap_or("otherCsv").to_owned();
-			let row = NewDataImport {
-				entity_id: eid,
-				user_id,
-				source,
-				status: "collecting".to_owned(),
-				file_names: Json(Vec::new()),
-				summary: None,
-				progress: None,
-				error: None,
-				applied_at: None,
-			}
-			.insert(&state.db)
-			.await?;
-			Ok(encode_response(fmt, &data_import_json(&row)))
-		}
-		"addFilePart" => {
-			let iid: Id<DataImport> =
-				parse_id(s_opt(&args, "importId").unwrap_or_default(), "importId")?;
-			let mut imp = DataImport::query()
-				.filter(|x| x.id.eq(iid))
-				.first(&state.db)
-				.await?
-				.ok_or_else(|| ApiError::not_found("Import not found."))?;
-			let _ = state
-				.require_entity(user_id, imp.entity_id, RoleLevel::Owner)
-				.await?;
-			let file_name = s_opt(&args, "fileName").unwrap_or("import.csv").to_owned();
-			let part_index = args.get("partIndex").and_then(Value::as_i64).unwrap_or(0) as i32;
-			let content = s_opt(&args, "base64Part").unwrap_or_default().to_owned();
-			NewDataImportBlob {
-				data_import_id: iid,
-				name: file_name.clone(),
-				part_index,
-				content,
-			}
-			.insert(&state.db)
-			.await?;
-			if !imp.file_names.0.contains(&file_name) {
-				imp.file_names.0.push(file_name);
-				imp.save(&state.db).await?;
-			}
-			Ok(encode_response(fmt, &data_import_json(&imp)))
-		}
-		"preview" | "previewYnab" => {
-			let iid: Id<DataImport> =
-				parse_id(s_opt(&args, "importId").unwrap_or_default(), "importId")?;
-			let mut imp = DataImport::query()
-				.filter(|x| x.id.eq(iid))
-				.first(&state.db)
-				.await?
-				.ok_or_else(|| ApiError::not_found("Import not found."))?;
-			let (entity, _) = state
-				.require_entity(user_id, imp.entity_id, RoleLevel::Owner)
-				.await?;
-			let mut blobs = DataImportBlob::query()
-				.filter(|b| b.data_import_id.eq(iid))
-				.all(&state.db)
-				.await?;
-			blobs.sort_by_key(|b| (b.name.clone(), b.part_index));
-			let mut combined = String::new();
-			for b in blobs {
-				if let Ok(decoded) = BASE64.decode(b.content.as_bytes())
-					&& let Ok(text) = String::from_utf8(decoded)
-				{
-					combined.push_str(&text);
-					combined.push('\n');
-				}
-			}
-			let day_first = args.get("dayFirst").and_then(Value::as_bool).unwrap_or(false);
-			let parsed = parse_statement_csv(&combined, 2, day_first)
-				.map_err(ApiError::validation)?;
-			let first_date = parsed.iter().map(|r| r.date).min().map(|d| d.to_string());
-			let last_date = parsed.iter().map(|r| r.date).max().map(|d| d.to_string());
-			let summary = json!({
-				"title": format!("Import from {}", imp.source),
-				"planCurrencyCode": entity.base_currency_code,
-				"accounts": [{
-					"name": "Imported account",
-					"kind": "checking",
-					"currencyCode": entity.base_currency_code,
-					"onBudget": true,
-					"closed": false,
-					"transactionCount": parsed.len(),
-					"sourceBalanceMinor": null,
-					"alreadyImported": false,
-				}],
-				"categoryCount": 0,
-				"envelopeCount": 0,
-				"transactionCount": parsed.len(),
-				"transferCount": 0,
-				"allocationCount": 0,
-				"goalCount": 0,
-				"contactCount": 0,
-				"invoiceCount": 0,
-				"firstDate": first_date,
-				"lastDate": last_date,
-				"alreadyImportedCount": 0,
-				"notes": [],
-			});
-			imp.status = "previewed".to_owned();
-			imp.summary = Some(Json(summary));
-			imp.save(&state.db).await?;
-			Ok(encode_response(fmt, &data_import_json(&imp)))
-		}
-		"applyStep" => {
-			let iid: Id<DataImport> =
-				parse_id(s_opt(&args, "importId").unwrap_or_default(), "importId")?;
-			let mut imp = DataImport::query()
-				.filter(|x| x.id.eq(iid))
-				.first(&state.db)
-				.await?
-				.ok_or_else(|| ApiError::not_found("Import not found."))?;
-			let (entity, _) = state
-				.require_entity(user_id, imp.entity_id, RoleLevel::Owner)
-				.await?;
-			let mut blobs = DataImportBlob::query()
-				.filter(|b| b.data_import_id.eq(iid))
-				.all(&state.db)
-				.await?;
-			blobs.sort_by_key(|b| (b.name.clone(), b.part_index));
-			let mut combined = String::new();
-			for b in blobs {
-				if let Ok(decoded) = BASE64.decode(b.content.as_bytes())
-					&& let Ok(text) = String::from_utf8(decoded)
-				{
-					combined.push_str(&text);
-					combined.push('\n');
-				}
-			}
-			let parsed = parse_statement_csv(&combined, 2, false)
-				.map_err(ApiError::validation)?;
-			let account = match Account::query()
-				.filter(|a| a.entity_id.eq(imp.entity_id))
-				.first(&state.db)
-				.await?
-			{
-				Some(a) => a,
-				None => NewAccount {
-					entity_id: imp.entity_id,
-					name: "Imported account".to_owned(),
-					kind: "checking".to_owned(),
-					currency_code: entity.base_currency_code.clone(),
-					balance_source: "transactions".to_owned(),
-					balance_minor: 0,
-					on_budget: true,
-					institution_id: None,
-					plaid_connection_id: None,
-					plaid_account_id: None,
-					reported_balance_minor: None,
-					reported_balance_at: None,
-					ledger_account_id: None,
-					reconciled_through_date: None,
-					note: None,
-					sort_order: 0,
-					closed_at: None,
-				}
-				.insert(&state.db)
-				.await?,
-			};
-
-			let rows: Vec<Transaction> = parsed
-				.iter()
-				.map(|r| {
-					let dt = r.date.and_hms_opt(12, 0, 0).unwrap().and_utc();
-					NewTransaction {
-						entity_id: imp.entity_id,
-						account_id: account.id,
-						date: dt,
-						amount_minor: r.amount_minor,
-						base_amount_minor: r.amount_minor,
-						fx_rate: "1".to_owned(),
-						fx_rate_date: dt,
-						fx_rate_source: "identity".to_owned(),
-						kind: "standard".to_owned(),
-						status: "cleared".to_owned(),
-						flag: None,
-						payee_id: None,
-						description: r.payee.clone(),
-						memo: r.memo.clone(),
-						external_id: r.external_id.clone(),
-						recurring_transaction_id: None,
-						revision: 0,
-					}
-					.into_row()
-				})
-				.collect();
-			let inserted = insert_many_fast(&state.db, rows).await?;
-			imp.status = "applied".to_owned();
-			imp.applied_at = Some(Utc::now());
-			imp.progress = Some(Json(json!({
-				"phase": "done",
-				"done": inserted.len(),
-				"total": inserted.len(),
-				"accountsCreated": 0,
-				"envelopesCreated": 0,
-				"transactionsCreated": inserted.len(),
-				"transfersCreated": 0,
-				"allocationsCreated": 0,
-				"goalsCreated": 0,
-				"skippedDuplicates": 0,
-				"contactsCreated": 0,
-				"invoicesCreated": 0,
-				"errors": [],
-				"errorCount": 0,
-			})));
-			imp.save(&state.db).await?;
-			Ok(encode_response(fmt, &data_import_json(&imp)))
-		}
-		"list" => {
-			let eid = parse_id(s_opt(&args, "entityId").unwrap_or_default(), "entityId")?;
-			let _ = state.require_entity(user_id, eid, RoleLevel::Viewer).await?;
-			let mut rows = DataImport::query()
-				.filter(|x| x.entity_id.eq(eid))
-				.all(&state.db)
-				.await?;
-			rows.sort_by(|a, b| b.created_at.cmp(&a.created_at));
-			let out: Vec<Value> = rows.iter().map(data_import_json).collect();
-			Ok(encode_response(fmt, &out))
-		}
-		"discard" => {
-			let iid: Id<DataImport> =
-				parse_id(s_opt(&args, "importId").unwrap_or_default(), "importId")?;
-			if let Some(mut imp) = DataImport::query()
-				.filter(|x| x.id.eq(iid))
-				.first(&state.db)
-				.await?
-			{
-				let _ = state
-					.require_entity(user_id, imp.entity_id, RoleLevel::Owner)
-					.await?;
-				imp.status = "discarded".to_owned();
-				imp.save(&state.db).await?;
-			}
-			Ok(encode_response(fmt, &json!({"ok": true})))
-		}
-		"ynabPlans" => Ok(encode_response(
-			fmt,
-			&json!({ "plans": [], "error": null }),
-		)),
-		_ => Err(ApiError::not_found(format!(
-			"Unknown dataImport method: {method}"
-		))),
-	}
-}
+mod data_import;
+pub use data_import::handle_data_import;
 
 #[cfg(test)]
 mod tests;

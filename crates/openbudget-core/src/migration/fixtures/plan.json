@@ -1,0 +1,260 @@
+{
+  "data": {
+    "server_knowledge": 42,
+    "plan": {
+      "id": "plan-1",
+      "name": "Household",
+      "currency_format": {
+        "iso_code": "USD",
+        "decimal_digits": 2
+      },
+      "accounts": [
+        {
+          "id": "chk",
+          "name": "Checking",
+          "type": "checking",
+          "on_budget": true,
+          "closed": false,
+          "balance": 1234560,
+          "deleted": false
+        },
+        {
+          "id": "card",
+          "name": "Visa",
+          "type": "creditCard",
+          "on_budget": true,
+          "closed": false,
+          "balance": -50000,
+          "deleted": false
+        },
+        {
+          "id": "home",
+          "name": "Mortgage",
+          "type": "mortgage",
+          "on_budget": false,
+          "closed": false,
+          "balance": -200000000,
+          "deleted": false
+        },
+        {
+          "id": "gone",
+          "name": "Old",
+          "type": "checking",
+          "on_budget": true,
+          "closed": true,
+          "balance": 0,
+          "deleted": true
+        }
+      ],
+      "payees": [
+        {
+          "id": "p-shop",
+          "name": "Corner Shop",
+          "deleted": false
+        },
+        {
+          "id": "p-boss",
+          "name": "Employer",
+          "deleted": false
+        }
+      ],
+      "category_groups": [
+        {
+          "id": "g-int",
+          "name": "Internal Master Category",
+          "hidden": false,
+          "internal": true,
+          "deleted": false
+        },
+        {
+          "id": "g-cc",
+          "name": "Credit Card Payments",
+          "hidden": false,
+          "internal": false,
+          "deleted": false
+        },
+        {
+          "id": "g-bills",
+          "name": "Bills",
+          "hidden": false,
+          "internal": false,
+          "deleted": false
+        }
+      ],
+      "categories": [
+        {
+          "id": "c-rta",
+          "category_group_id": "g-int",
+          "category_group_name": "Internal Master Category",
+          "name": "Inflow: Ready to Assign",
+          "internal": true,
+          "hidden": false,
+          "deleted": false
+        },
+        {
+          "id": "c-visa",
+          "category_group_id": "g-cc",
+          "name": "Visa",
+          "internal": false,
+          "hidden": false,
+          "deleted": false
+        },
+        {
+          "id": "c-rent",
+          "category_group_id": "g-bills",
+          "name": "Rent",
+          "internal": false,
+          "hidden": false,
+          "deleted": false,
+          "goal_type": "MF",
+          "goal_target": 1000000
+        },
+        {
+          "id": "c-food",
+          "category_group_id": "g-bills",
+          "name": "Groceries",
+          "internal": false,
+          "hidden": false,
+          "deleted": false,
+          "goal_type": "TBD",
+          "goal_target": 300000,
+          "goal_target_date": "2027-03-01",
+          "note": "Weekly shop"
+        },
+        {
+          "id": "c-home",
+          "category_group_id": "g-bills",
+          "name": "Mortgage payment",
+          "internal": false,
+          "hidden": true,
+          "deleted": false,
+          "goal_type": "DEBT",
+          "goal_target": 150000
+        }
+      ],
+      "months": [
+        {
+          "month": "2026-11-01",
+          "categories": [
+            {
+              "id": "c-rent",
+              "budgeted": 1000000,
+              "deleted": false
+            },
+            {
+              "id": "c-food",
+              "budgeted": 0,
+              "deleted": false
+            },
+            {
+              "id": "c-visa",
+              "budgeted": 50000,
+              "deleted": false
+            }
+          ]
+        }
+      ],
+      "transactions": [
+        {
+          "id": "t-pay",
+          "date": "2026-11-01",
+          "amount": 3000000,
+          "account_id": "chk",
+          "payee_id": "p-boss",
+          "category_id": "c-rta",
+          "cleared": "reconciled",
+          "deleted": false
+        },
+        {
+          "id": "t-split",
+          "date": "2026-11-03",
+          "amount": -75500,
+          "account_id": "card",
+          "payee_id": "p-shop",
+          "category_id": null,
+          "cleared": "cleared",
+          "memo": "Weekly shop",
+          "deleted": false
+        },
+        {
+          "id": "t-out",
+          "date": "2026-11-05",
+          "amount": -50000,
+          "account_id": "chk",
+          "transfer_account_id": "card",
+          "transfer_transaction_id": "t-in",
+          "cleared": "cleared",
+          "deleted": false
+        },
+        {
+          "id": "t-in",
+          "date": "2026-11-05",
+          "amount": 50000,
+          "account_id": "card",
+          "transfer_account_id": "chk",
+          "transfer_transaction_id": "t-out",
+          "cleared": "uncleared",
+          "deleted": false
+        },
+        {
+          "id": "t-mortgage",
+          "date": "2026-11-06",
+          "amount": -150000,
+          "account_id": "chk",
+          "category_id": "c-home",
+          "transfer_account_id": "home",
+          "transfer_transaction_id": "t-mortgage-in",
+          "cleared": "cleared",
+          "deleted": false
+        },
+        {
+          "id": "t-mortgage-in",
+          "date": "2026-11-06",
+          "amount": 150000,
+          "account_id": "home",
+          "transfer_account_id": "chk",
+          "transfer_transaction_id": "t-mortgage",
+          "cleared": "cleared",
+          "deleted": false
+        },
+        {
+          "id": "t-zero",
+          "date": "2026-11-07",
+          "amount": 0,
+          "account_id": "chk",
+          "deleted": false
+        },
+        {
+          "id": "t-deleted",
+          "date": "2026-11-07",
+          "amount": -1000,
+          "account_id": "chk",
+          "deleted": true
+        }
+      ],
+      "subtransactions": [
+        {
+          "id": "s1",
+          "transaction_id": "t-split",
+          "amount": -50500,
+          "category_id": "c-food",
+          "deleted": false
+        },
+        {
+          "id": "s2",
+          "transaction_id": "t-split",
+          "amount": -25000,
+          "category_id": "c-rent",
+          "memo": "Key cut",
+          "deleted": false
+        }
+      ],
+      "scheduled_transactions": [
+        {
+          "id": "sch",
+          "deleted": false
+        }
+      ]
+    }
+  }
+}

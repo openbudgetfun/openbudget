@@ -108,7 +108,8 @@ impl Register {
 		let material =
 			reprice || lines[0].len() != 1 || lines[1].len() != 1 || lines[0][0].envelope_id != env;
 		let status = status(v)?;
-		if status == "reconciled"
+		if m != "importTransfer"
+			&& status == "reconciled"
 			&& old
 				.as_ref()
 				.is_none_or(|rows| rows.iter().any(|t| t.status != "reconciled"))
@@ -182,7 +183,11 @@ impl Register {
 				self.delta(t.account_id, -t.amount_minor);
 				row
 			} else {
-				new_header(a, date, n, price, v)?.insert(&self.tx).await?
+				let mut input = new_header(a, date, n, price, v)?;
+				if m == "importTransfer" && i == 1 && !v["toStatus"].is_null() {
+					input.status = super::status(&json!({"status": v["toStatus"]}))?;
+				}
+				input.insert(&self.tx).await?
 			};
 			if lines[i].len() == 1 {
 				let l = &mut lines[i][0];

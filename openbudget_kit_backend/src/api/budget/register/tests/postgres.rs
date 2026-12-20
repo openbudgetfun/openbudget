@@ -297,12 +297,16 @@ async fn opposite_payee_merges_leave_one_payee_and_its_references() {
 		.add(with(paid(a, &p, -1000), json!({"lines":[coded(-1000,f.env)]})))
 		.await;
 	let results = race(&f, vec![(P, "merge", merge(&p, &q)), (P, "merge", merge(&q, &p))]).await;
+	// Whichever merge takes the budget first wins. Only the first payee has a
+	// transaction to move, so the winner reports one row or none.
+	let moved = if results[0].is_ok() { 1 } else { 0 };
 	let (won, lost): (Vec<_>, Vec<_>) = results.into_iter().partition(Result::is_ok);
 	assert_eq!(won.len(), 1);
-	assert_eq!(won[0].as_ref().unwrap(), &json!(1));
+	assert_eq!(won[0].as_ref().unwrap(), &json!(moved));
 	assert!([GONE, BAD].contains(&lost[0].as_ref().unwrap_err().code));
 	let rows = f.payees().await;
 	assert_eq!(rows.as_array().unwrap().len(), 1);
+	assert_eq!(rows[0]["id"], if moved == 1 { q.clone() } else { p.clone() });
 	assert_eq!(f.get(tid(&t)).await["transaction"]["payeeId"], rows[0]["id"]);
 	f.check().await;
 }

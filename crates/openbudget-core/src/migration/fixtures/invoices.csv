@@ -1,0 +1,4 @@
+ContactName,InvoiceNumber,Reference,InvoiceDate,DueDate,Total,TaxTotal,InvoiceAmountPaid,InvoiceAmountDue,InventoryItemCode,Description,Quantity,UnitAmount,Discount,LineAmount,AccountCode,TaxType,TaxAmount,Currency,Type,Status
+Acme Ltd,INV-0041,PO-9,01/11/2026,15/11/2026,120.00,20.00,120.00,0.00,,Design work,2,50.00,,100.00,200,20% (VAT on Income),20.00,GBP,Sales invoice,Paid
+Acme Ltd,INV-0042,,13/11/2026,27/11/2026,60.00,10.00,0.00,60.00,,Hosting,1,60.00,,60.00,200,20% (VAT on Income),10.00,GBP,Sales invoice,Awaiting Payment
+Acme Ltd,CN-0001,,20/11/2026,,12.00,2.00,0.00,12.00,,Refund,1,-10.00,,-10.00,200,20% (VAT on Income),-2.00,GBP,Sales credit note,Awaiting Payment
