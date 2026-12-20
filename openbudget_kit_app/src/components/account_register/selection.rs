@@ -11,10 +11,13 @@ use leptoskit_skribble::HighlightKind;
 use leptoskit_skribble::WiredHighlight;
 use leptoskit_skribble::ink::tone_class;
 use openbudget_api::ClearanceStatus;
+use openbudget_api::TransactionFlag;
 use openbudget_api::TransactionInput;
 use openbudget_api::TransactionLineInput;
 use openbudget_api::TransactionStatus;
 use openbudget_api::TransactionView;
+use openbudget_messages::En;
+use openbudget_messages::Messages;
 
 use super::changes::Change;
 use super::changes::Mutation;
@@ -41,6 +44,13 @@ const WAIT_FOR_CHANGE: &str = "Wait for the current change to finish.";
 const UNDO_NEEDS_DETAILS: &str = "The original transaction details are needed to offer Undo.";
 /// Why a split transaction's amount and categories cannot be edited.
 const SPLIT_FIXED: &str = "The amount and categories stay fixed on a split transaction.";
+
+/// The choice the bulk bar has open for the checked rows.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum Bulk {
+	Flag,
+	Delete,
+}
 
 #[derive(Clone, Default)]
 pub(super) struct Selected {
@@ -168,34 +178,205 @@ impl Ledger {
 		let clear = self.clone();
 		let unclear = self.clone();
 		let cleared = rows.clone();
+		let flagged = rows.clone();
+		let removed = rows.clone();
 		let done = self.selected;
+		let bulk = self.bulk;
 		let assign = self.clone();
+		let open = bulk.get();
+		let toggle = move |choice: Bulk| {
+			move || bulk.update(|open| *open = (*open != Some(choice)).then_some(choice))
+		};
+		let choices = match open {
+			Some(Bulk::Flag) => Some(self.flag_choices(&flagged)),
+			Some(Bulk::Delete) => Some(self.delete_choices(&removed)),
+			None => None,
+		};
 		Some(
 			View()
-				.test_id("register-bulk")
-				.class("flex-row flex-wrap items-center gap-x-4 px-4")
 				.class(crate::theme::BG_SELECT)
-				.child(Text(format!("{} selected", checked.len())).class("text-sm font-bold"))
 				.child(
-					calm::action("Recategorise")
-						.unavailable(self.busy().then_some(WAIT_FOR_CHANGE))
-						.focus_on(self.bulk_focus)
-						.on_press(move || assign.choose_categories()),
+					View()
+						.test_id("register-bulk")
+						.class("flex-row flex-wrap items-center gap-x-4 px-4")
+						.child(
+							Text(format!("{} selected", checked.len())).class("text-sm font-bold"),
+						)
+						.child(
+							calm::action("Recategorise")
+								.unavailable(self.busy().then_some(WAIT_FOR_CHANGE))
+								.focus_on(self.bulk_focus)
+								.on_press(move || assign.choose_categories()),
+						)
+						.child(
+							calm::action("Clear")
+								.class("hidden min-[900px]:flex")
+								.unavailable(self.busy().then_some(WAIT_FOR_CHANGE))
+								.on_press(move || {
+									clear.clear_rows(&cleared, ClearanceStatus::Cleared)
+								}),
+						)
+						.child(
+							calm::action("Unclear")
+								.class("hidden min-[900px]:flex")
+								.unavailable(self.busy().then_some(WAIT_FOR_CHANGE))
+								.on_press(move || {
+									unclear.clear_rows(&rows, ClearanceStatus::Uncleared)
+								}),
+						)
+						.child(
+							calm_forms::disclosure(En.register_flag(), open == Some(Bulk::Flag))
+								.unavailable(self.busy().then_some(WAIT_FOR_CHANGE))
+								.on_press(toggle(Bulk::Flag)),
+						)
+						.child(
+							calm_forms::disclosure(
+								En.register_delete_selected(),
+								open == Some(Bulk::Delete),
+							)
+							.class(crate::theme::TEXT_OVERSPENT_PEN)
+							.unavailable(if self.busy() {
+								Some(WAIT_FOR_CHANGE)
+							} else {
+								(!self.writable())
+									.then_some("This account's transactions are read-only here.")
+							})
+							.on_press(toggle(Bulk::Delete)),
+						)
+						.child(calm::action("Done").on_press(move || {
+							bulk.set(None);
+							done.set(Selected::default())
+						})),
 				)
-				.child(
-					calm::action("Clear")
-						.class("hidden min-[900px]:flex")
-						.unavailable(self.busy().then_some(WAIT_FOR_CHANGE))
-						.on_press(move || clear.clear_rows(&cleared, ClearanceStatus::Cleared)),
-				)
-				.child(
-					calm::action("Unclear")
-						.class("hidden min-[900px]:flex")
-						.unavailable(self.busy().then_some(WAIT_FOR_CHANGE))
-						.on_press(move || unclear.clear_rows(&rows, ClearanceStatus::Uncleared)),
-				)
-				.child(calm::action("Done").on_press(move || done.set(Selected::default()))),
+				.children(choices),
 		)
+	}
+
+	/// The flag colours for the checked rows, and clearing their flags.
+	fn flag_choices(&self, rows: &[TransactionView]) -> Element {
+		let chips = super::view::FLAGS.map(|flag| {
+			let ledger = self.clone();
+			let rows = rows.to_vec();
+			super::view::flag_chip(flag, false)
+				.unavailable(self.busy().then_some(WAIT_FOR_CHANGE))
+				.on_press(move || ledger.flag(&rows, Some(flag)))
+		});
+		let ledger = self.clone();
+		let rows = rows.to_vec();
+		View()
+			.role(Role::Group)
+			.aria_label(En.register_flag_colour())
+			.class("flex-row flex-wrap items-center gap-x-2 gap-y-1.5 px-4 pb-2")
+			.children(chips)
+			.child(
+				calm::action(En.register_clear_flag())
+					.unavailable(self.busy().then_some(WAIT_FOR_CHANGE))
+					.on_press(move || ledger.flag(&rows, None)),
+			)
+	}
+
+	/// Asks before deleting the checked rows; reconciled ones stay.
+	fn delete_choices(&self, rows: &[TransactionView]) -> Element {
+		let deletable: Vec<_> = rows
+			.iter()
+			.filter(|row| !locked(row) && restore(row).is_some())
+			.cloned()
+			.collect();
+		let kept = rows.len() - deletable.len();
+		let ledger = self.clone();
+		let keep = self.bulk;
+		View()
+			.test_id("register-bulk-delete")
+			.class("gap-2 px-4 pb-2")
+			.child(Text(En.register_delete_confirm(deletable.len() as i64)).class("text-sm"))
+			.children((kept > 0).then(|| calm::disabled_reason(En.register_delete_locked())))
+			.child(
+				View()
+					.class("flex-row flex-wrap items-center gap-3")
+					.child(
+						SketchPrimary(En.register_delete_yes())
+							.unavailable(if self.busy() {
+								Some(WAIT_FOR_CHANGE)
+							} else {
+								deletable.is_empty().then_some(En.register_delete_locked())
+							})
+							.on_press(move || ledger.remove_rows(&deletable)),
+					)
+					.child(
+						calm::action(En.register_delete_keep()).on_press(move || keep.set(None)),
+					),
+			)
+	}
+
+	/// Sets or clears the flag on `rows`; Undo puts each row's own flag back.
+	pub(super) fn flag(&self, rows: &[TransactionView], flag: Option<TransactionFlag>) {
+		let changes: Vec<_> = rows
+			.iter()
+			.filter(|row| row.transaction.flag != flag)
+			.filter_map(|row| Some((row.transaction.id.clone()?, row.transaction.flag)))
+			.collect();
+		self.bulk.set(None);
+		if changes.is_empty() {
+			return;
+		}
+		let mut before: Vec<(Option<TransactionFlag>, Vec<String>)> = Vec::new();
+		for (id, previous) in &changes {
+			match before.iter_mut().find(|(flag, _)| flag == previous) {
+				Some((_, ids)) => ids.push(id.clone()),
+				None => before.push((*previous, vec![id.clone()])),
+			}
+		}
+		let inverse = before
+			.into_iter()
+			.map(|(flag, ids)| Mutation::Flag { ids, flag })
+			.collect::<Vec<_>>();
+		let count = changes.len() as i64;
+		self.commit(Change {
+			message: if flag.is_some() {
+				En.register_flagged(count)
+			} else {
+				En.register_unflagged(count)
+			},
+			mutation: Mutation::Flag {
+				ids: changes.into_iter().map(|(id, _)| id).collect(),
+				flag,
+			},
+			inverse: Some(if inverse.len() == 1 {
+				inverse.into_iter().next().expect("one flag")
+			} else {
+				Mutation::Batch(inverse)
+			}),
+			preview: None,
+			submitted: None,
+			cover: None,
+		});
+	}
+
+	/// Deletes `rows` one after another, the way the earlier app did, with
+	/// one Undo that adds them all back.
+	pub(super) fn remove_rows(&self, rows: &[TransactionView]) {
+		if !self.writable() {
+			return;
+		}
+		let (deletes, restores): (Vec<_>, Vec<_>) = rows
+			.iter()
+			.filter(|row| !locked(row))
+			.filter_map(|row| Some((Mutation::Delete(row.transaction.id.clone()?), restore(row)?)))
+			.unzip();
+		if deletes.is_empty() {
+			return;
+		}
+		let count = deletes.len() as i64;
+		self.bulk.set(None);
+		self.selected.set(Selected::default());
+		self.commit(Change {
+			mutation: Mutation::Batch(deletes),
+			inverse: Some(Mutation::Batch(restores)),
+			preview: None,
+			message: En.register_deleted(count),
+			submitted: None,
+			cover: None,
+		});
 	}
 
 	pub(super) fn clear_rows(&self, rows: &[TransactionView], status: ClearanceStatus) {
@@ -557,7 +738,8 @@ impl Ledger {
 					.class("flex-row items-center gap-2")
 					.child(table::clearance_mark(status))
 					.child(Text(state).class("text-sm")),
-			));
+			))
+			.child(self.flag_field(row));
 		if let Some(payee) = row
 			.payee_name
 			.as_ref()
@@ -679,6 +861,34 @@ impl Ledger {
 }
 
 impl Ledger {
+	/// A row's flag: its colour in words, and chips to change it where the
+	/// account can be written to.
+	fn flag_field(&self, row: &TransactionView) -> Element {
+		let current = row.transaction.flag;
+		if !self.writable() || row.transaction.id.is_none() {
+			return detail_field(
+				En.register_flag(),
+				Text(current.map_or("—", super::view::flag_label)).class("text-sm"),
+			);
+		}
+		let chips = super::view::FLAGS.map(|flag| {
+			let ledger = self.clone();
+			let row = row.clone();
+			let next = (current != Some(flag)).then_some(flag);
+			super::view::flag_chip(flag, current == Some(flag))
+				.unavailable(self.busy().then_some(WAIT_FOR_CHANGE))
+				.on_press(move || ledger.flag(std::slice::from_ref(&row), next))
+		});
+		detail_field(
+			En.register_flag(),
+			View()
+				.role(Role::Group)
+				.aria_label(En.register_flag_colour())
+				.class("flex-row flex-wrap gap-x-2 gap-y-1.5")
+				.children(chips),
+		)
+	}
+
 	/// How the spending's category stands in the transaction's month, on a
 	/// wide window where the pane has room: what was spent of what it had
 	/// and what is left, so a purchase is read against its plan. Read once

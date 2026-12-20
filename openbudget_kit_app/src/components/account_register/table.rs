@@ -20,6 +20,8 @@ use openbudget_api::TransactionKind;
 use openbudget_api::TransactionQuery;
 use openbudget_api::TransactionStatus;
 use openbudget_api::TransactionView;
+use openbudget_messages::En;
+use openbudget_messages::Messages;
 
 use super::Balances;
 use super::Context;
@@ -28,6 +30,7 @@ use super::load_balances;
 use super::pencil;
 use super::selection::Selected;
 use super::selection::{self};
+use super::view::ViewOptions;
 use crate::components::balances::budget_amount;
 use crate::components::calm;
 use crate::components::calm::Line;
@@ -62,15 +65,23 @@ pub(super) enum Filter {
 	Uncategorised,
 	Month,
 	Transfers,
+	Income,
+	Spending,
+	Flagged,
+	Reconciled,
 }
 
 impl Filter {
-	const ALL: [Self; 5] = [
+	const ALL: [Self; 9] = [
 		Self::All,
 		Self::Uncleared,
 		Self::Uncategorised,
 		Self::Month,
 		Self::Transfers,
+		Self::Income,
+		Self::Spending,
+		Self::Flagged,
+		Self::Reconciled,
 	];
 
 	fn from_address(address: Option<&str>) -> Self {
@@ -87,6 +98,10 @@ impl Filter {
 			Self::Uncategorised => Some("uncategorised"),
 			Self::Month => Some("month"),
 			Self::Transfers => Some("transfers"),
+			Self::Income => Some("income"),
+			Self::Spending => Some("spending"),
+			Self::Flagged => Some("flagged"),
+			Self::Reconciled => Some("reconciled"),
 		}
 	}
 
@@ -97,6 +112,10 @@ impl Filter {
 			Self::Uncategorised => "Uncategorised",
 			Self::Month => "This month",
 			Self::Transfers => "Transfers",
+			Self::Income => En.register_filter_income(),
+			Self::Spending => En.register_filter_expense(),
+			Self::Flagged => En.register_filter_flagged(),
+			Self::Reconciled => En.register_filter_reconciled(),
 		}
 	}
 
@@ -112,6 +131,7 @@ impl Filter {
 		query.search = (!search.is_empty()).then(|| search.to_owned());
 		match self {
 			Self::Uncleared => query.status = Some(TransactionStatus::Uncleared),
+			Self::Reconciled => query.status = Some(TransactionStatus::Reconciled),
 			Self::Uncategorised => query.uncategorized_only = true,
 			Self::Month => {
 				if let Some(first) = today.and_then(|today| today.with_day(1)) {
@@ -122,9 +142,21 @@ impl Filter {
 						.map(wire_day);
 				}
 			}
-			Self::All | Self::Transfers => {}
+			Self::All | Self::Transfers | Self::Income | Self::Spending | Self::Flagged => {}
 		}
 		query
+	}
+
+	/// The filters the server cannot apply, kept to on the rows it returns.
+	fn keeps(self, row: &TransactionView) -> bool {
+		let amount = row.transaction.amount_minor;
+		match self {
+			Self::Transfers => row.transfer_peer.is_some(),
+			Self::Income => row.transfer_peer.is_none() && amount > 0,
+			Self::Spending => row.transfer_peer.is_none() && amount < 0,
+			Self::Flagged => row.transaction.flag.is_some(),
+			_ => true,
+		}
 	}
 }
 
@@ -203,6 +235,12 @@ pub(super) struct Ledger {
 	search_lower: String,
 	amount_search: Option<i64>,
 	expanded: RwSignal<Vec<String>>,
+	/// The account's sort, date range, flag colour and reconciled rows.
+	pub(super) view: RwSignal<ViewOptions>,
+	/// The CSV shown to copy where it cannot be downloaded.
+	pub(super) exported: RwSignal<Option<String>>,
+	/// Which of the checked rows' Flag and Delete choices is open.
+	pub(super) bulk: RwSignal<Option<selection::Bulk>>,
 }
 
 impl Ledger {
@@ -217,7 +255,9 @@ impl Ledger {
 		let search = ctx.route.q.as_deref().unwrap_or_default().trim().to_owned();
 		let search_lower = search.to_lowercase();
 		let filter = Filter::from_address(ctx.route.f.as_deref());
-		let key = (&scope, id, &search, ctx.route.f.as_deref());
+		let view = remember_keyed(&(&scope, id, "view"), ViewOptions::default);
+		let narrowing = view.with(ViewOptions::key);
+		let key = (&scope, id, &search, ctx.route.f.as_deref(), narrowing);
 		let ledger = Self {
 			ctx: ctx.clone(),
 			account: Arc::new(account.clone()),
@@ -233,6 +273,9 @@ impl Ledger {
 			balances,
 			categories: remember_keyed(&scope, Vec::new),
 			expanded: remember_keyed(&(&scope, id), Vec::new),
+			view,
+			exported: remember_keyed(&(&scope, id, "export"), || None),
+			bulk: remember_keyed(&(&scope, id, "bulk"), || None),
 			amount_search: openbudget_money::parse_minor_units(
 				&search,
 				openbudget_money::currency_decimals_for_code(&account.currency_code),
@@ -301,8 +344,20 @@ impl Ledger {
 			)
 	}
 
+	pub(super) fn options(&self) -> ViewOptions {
+		self.view.get()
+	}
+
+	/// Whether the list leaves rows out, so its count and its balances
+	/// are not the account's.
+	pub(super) fn narrowed(&self) -> bool {
+		self.filter != Filter::All
+			|| !self.search.is_empty()
+			|| self.view.with_untracked(ViewOptions::narrows)
+	}
+
 	fn matches(&self, row: &TransactionView) -> bool {
-		if self.filter == Filter::Transfers && row.transfer_peer.is_none() {
+		if !self.filter.keeps(row) || !self.view.with_untracked(|view| view.keeps(row)) {
 			return false;
 		}
 		let Some(amount) = self.amount_search else {
@@ -334,6 +389,9 @@ impl Ledger {
 			&self.search
 		};
 		let mut query = self.filter.query(&self.ctx.route, id, search, today);
+		if self.filter != Filter::Month {
+			self.view.with_untracked(|view| view.narrow(&mut query));
+		}
 		if append {
 			query.cursor = previous.cursor;
 		}
@@ -398,15 +456,24 @@ impl Ledger {
 		if self.page.try_get_untracked().is_none() {
 			return;
 		}
+		if let Mutation::Batch(parts) = mutation {
+			for part in parts {
+				self.apply(part, result.clone());
+			}
+			return;
+		}
 		self.page.update(|page| {
 			let rows = Arc::make_mut(&mut page.rows);
 			match mutation {
-				Mutation::Account(_) => {}
+				Mutation::Account(_) | Mutation::Batch(_) => {}
+				Mutation::Flag { ids, flag } => {
+					super::changes::flag_rows(rows, ids, *flag);
+					rows.retain(|row| self.matches(row));
+				}
 				Mutation::Create(_) | Mutation::Update { .. } | Mutation::Transfer { .. } => {
 					for row in result.into_iter().filter(|row| {
 						Some(&row.transaction.account_id) == self.account.id.as_ref()
-							&& self.filter == Filter::All
-							&& self.search.is_empty()
+							&& !self.narrowed()
 					}) {
 						rows.retain(|previous| previous.transaction.id != row.transaction.id);
 						let position = rows.partition_point(|previous| {
@@ -430,6 +497,11 @@ impl Ledger {
 					if self.filter == Filter::Uncleared {
 						rows.retain(|row| {
 							row.transaction.status != Some(TransactionStatus::Cleared)
+						});
+					}
+					if self.filter == Filter::Reconciled {
+						rows.retain(|row| {
+							row.transaction.status == Some(TransactionStatus::Reconciled)
 						});
 					}
 				}
@@ -456,7 +528,7 @@ impl Ledger {
 	}
 
 	pub(super) fn refresh_filter(&self) {
-		if self.filter != Filter::All || !self.search.is_empty() {
+		if self.narrowed() {
 			self.load(false);
 		}
 	}
@@ -619,6 +691,29 @@ impl Ledger {
 							})
 					})),
 			)
+			.child(
+				View()
+					.class("flex-row flex-wrap items-start gap-x-3")
+					.child(self.view_options())
+					.children(self.result_count()),
+			)
+	}
+
+	/// How many rows a narrowed list shows, once all of them are read.
+	fn result_count(&self) -> Option<Element> {
+		if !self.narrowed() {
+			return None;
+		}
+		let count = self.page.with(|page| {
+			(page.loaded && !page.loading && !page.failed && page.cursor.is_none())
+				.then(|| page.rows.len())
+		})?;
+		Some(
+			Text(En.register_result_count(count as i64))
+				.test_id("register-result-count")
+				.class("min-h-11 text-sm")
+				.class(TEXT_INK_3),
+		)
 	}
 
 	pub(super) fn table(&self, entry: Option<Element>) -> Element {
@@ -639,14 +734,15 @@ impl Ledger {
 		let clearance_column = CLEARED;
 		let mut list = View().role(Role::RowGroup).test_id("register-rows");
 		let mut last_date = None;
-		let display = self.optimistic(rows);
+		let display = self.visible();
+		let by_date = self.view.with(|view| view.sort.by_date());
 		// The balance after each row, counted back from the working balance.
 		// Only the whole, unfiltered list adds up to it.
 		let mut running = match self.balances.get() {
 			Balances::Ready(value)
-				if self.filter == Filter::All
-					&& self.search.is_empty()
-					&& self.amount_search.is_none() =>
+				if !self.narrowed()
+					&& self.amount_search.is_none()
+					&& self.view.with(|view| view.sort) == super::view::Sort::DateDesc =>
 			{
 				Some(value.balance_minor)
 			}
@@ -673,7 +769,7 @@ impl Ledger {
 			.then(|| self.categories.with(|categories| CategoryLookup::new(categories)));
 		for row in display.iter() {
 			let day = date(&row.transaction.date);
-			if day != last_date {
+			if by_date && day != last_date {
 				last_date = day;
 				list = list.children(day.map(|day| {
 					let format = if Some(day.year()) == newest_year { "%a %-d %b" } else { "%a %-d %b %Y" };
@@ -731,7 +827,8 @@ impl Ledger {
 				..self.ctx.route.clone()
 			};
 			let navigation = self.ctx.navigation.clone();
-			let empty = if self.search.is_empty() && self.filter == Filter::All {
+			let view = self.view;
+			let empty = if !self.narrowed() {
 				View()
 					.class("gap-2 self-start")
 					.child(
@@ -749,10 +846,15 @@ impl Ledger {
 				};
 				calm::empty(
 					message,
-					Some(
-						calm::action("Clear search and filters")
-							.on_press(move || navigation.replace(route.clone())),
-					),
+					Some(calm::action("Clear search and filters").on_press(move || {
+						view.update(|view| {
+							*view = ViewOptions {
+								sort: view.sort,
+								..ViewOptions::default()
+							}
+						});
+						navigation.replace(route.clone())
+					})),
 				)
 			};
 			list = list.child(empty.class("px-4 py-4"));
@@ -824,6 +926,12 @@ impl Ledger {
 			if txn.amount_minor < 0 { "out" } else { "in" }
 		));
 		parts.push(status_label.into());
+		if let Some(flag) = txn.flag {
+			parts.push(
+				En.register_flag_named(super::view::flag_label(flag))
+					.to_lowercase(),
+			);
+		}
 		let phrase = parts.join(", ");
 		let selected = txn.id.is_some() && self.ctx.route.txn == txn.id;
 		let payee = View()
@@ -834,6 +942,7 @@ impl Ledger {
 			.child(
 				View()
 					.class("min-w-0 flex-row items-center gap-1")
+					.children(txn.flag.map(super::view::flag_mark))
 					.children(
 						row.transfer_peer
 							.as_ref()

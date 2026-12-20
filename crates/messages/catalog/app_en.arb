@@ -1770,6 +1770,17 @@
   "receiptSaving": "Saving your receipt…",
   "receiptScanSave": "Scan and save receipt",
   "receiptUploadFailed": "Could not upload this receipt. Try again to save it.",
+  "registerBatchPartial": "{done} of {total} changes saved; the rest were not. Check the register before trying again.",
+  "@registerBatchPartial": {
+    "placeholders": {
+      "done": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
   "registerClearDates": "Clear dates",
   "registerClearFlag": "Clear flag",
   "registerDateFrom": "From",
@@ -1805,6 +1816,7 @@
     }
   },
   "registerExport": "Export CSV",
+  "registerExportClose": "Hide the CSV",
   "registerExportCopy": "Select the text below to copy it.",
   "registerExportDone": "{count, plural, =1{1 transaction saved as CSV.} other{{count} transactions saved as CSV.}}",
   "@registerExportDone": {
@@ -1890,6 +1902,7 @@
   "registerFxStale": "stale",
   "registerFxUse": "Use this rate",
   "registerHideReconciled": "Hide reconciled",
+  "registerRestoredMany": "Restored as new transactions.",
   "registerResultCount": "{count, plural, =1{1 result} other{{count} results}}",
   "@registerResultCount": {
     "placeholders": {
@@ -1913,6 +1926,7 @@
       }
     }
   },
+  "registerViewClose": "Close sort and filter",
   "registerViewOptions": "Sort and filter",
   "registerStepCode": "Enter the verification code sent to your email",
   "registerStepEmail": "Enter your email to get started",
