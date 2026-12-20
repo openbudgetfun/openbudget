@@ -154,13 +154,10 @@ impl HttpTransport for ReqwestTransport {
 				Some((name.as_str().to_owned(), value.to_str().ok()?.to_owned()))
 			})
 			.collect();
-		let body = response.text().await.map_err(|error| {
-			if error.is_timeout() {
-				HttpError::Timeout
-			} else {
-				HttpError::Network
-			}
-		})?;
+		let bytes = crate::provider_body::read(response)
+			.await
+			.map_err(|_| HttpError::Network)?;
+		let body = String::from_utf8(bytes).map_err(|_| HttpError::Network)?;
 		Ok(HttpResponse {
 			status,
 			headers,

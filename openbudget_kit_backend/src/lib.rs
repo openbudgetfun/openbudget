@@ -18,6 +18,7 @@ pub mod billing;
 mod mail;
 pub mod mcp;
 pub mod plaid;
+mod provider_body;
 mod private_ai;
 mod reader;
 pub mod secret_box;
