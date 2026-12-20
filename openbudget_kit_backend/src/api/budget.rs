@@ -522,6 +522,39 @@ pub async fn build_budget_month_json(
 	})
 }
 
+/// Reads the account for a valuation write, holding its row on PostgreSQL the
+/// way the wallet writer does, so the two writers take turns.
+async fn valuation_account(tx: &openbudget_db::Tx, id: Id<Account>) -> Result<Account, ApiError> {
+	use openbudget_db::Connection;
+	if tx.dialect() == openbudget_db::Dialect::Postgres {
+		tx.execute(openbudget_db::Statement {
+			sql: "SELECT id FROM account WHERE id=$1 FOR UPDATE".into(),
+			args: vec![openbudget_db::Value::Uuid(id.uuid())],
+		})
+		.await?;
+	}
+	Ok(Account::query().filter(|a| a.id.eq(id)).one(tx).await?)
+}
+
+/// Moves a valuation-tracked account's balance to its latest stored valuation.
+async fn follow_latest_valuation(tx: &openbudget_db::Tx, account: &mut Account) -> Result<(), ApiError> {
+	// A register-tracked balance is the sum of its transactions, never a valuation.
+	if account.balance_source == "transactions" {
+		return Ok(());
+	}
+	let latest = AccountValuation::query()
+		.filter(|x| x.account_id.eq(account.id))
+		.order_by(|x| x.valuation_date.desc())
+		.first(tx)
+		.await?;
+	let balance = latest.map_or(0, |x| x.value_minor);
+	if account.balance_minor != balance {
+		account.balance_minor = balance;
+		account.save(tx).await?;
+	}
+	Ok(())
+}
+
 /// Unified dispatcher for all core budgeting endpoints under `/{endpoint}/{method}`.
 pub async fn dispatch(
 	state: &BackendState,
@@ -1099,21 +1132,37 @@ pub async fn dispatch(
 		}
 		("account", "setValuation") => {
 			let aid = parse_id::<Account>(v.get("accountId").and_then(Value::as_str).unwrap_or(""), "accountId")?;
-			let mut acc = Account::query().filter(|a| a.id.eq(aid)).one(db).await?;
+			let acc = Account::query().filter(|a| a.id.eq(aid)).one(db).await?;
 			let _ = state.require_entity(user_id, acc.entity_id, RoleLevel::Editor).await?;
 			let date = parse_timestamp(v.get("valuationDate").and_then(Value::as_str).unwrap_or(""))?;
 			let value_minor = v.get("valueMinor").and_then(Value::as_i64).unwrap_or(0);
-			let row = NewAccountValuation {
-				account_id: aid,
-				valuation_date: date,
-				value_minor,
-				source: v.get("source").and_then(Value::as_str).unwrap_or("manual").to_owned(),
-				note: v.get("note").and_then(Value::as_str).map(str::to_owned),
-			}
-			.insert(db)
-			.await?;
-			acc.balance_minor = value_minor;
-			acc.save(db).await?;
+			let source = v.get("source").and_then(Value::as_str).unwrap_or("manual").to_owned();
+			let note = v.get("note").and_then(Value::as_str).map(str::to_owned);
+			// One valuation per account and date, and the balance always follows the
+			// latest stored valuation: both are written in one transaction so a
+			// wallet sync for the same date cannot leave them disagreeing.
+			let tx = db.begin().await?;
+			let mut acc = valuation_account(&tx, aid).await?;
+			let existing = AccountValuation::query()
+				.filter(|x| x.account_id.eq(aid) & x.valuation_date.eq(date))
+				.first(&tx)
+				.await?;
+			let row = match existing {
+				Some(mut row) => {
+					row.value_minor = value_minor;
+					row.source = source;
+					row.note = note;
+					row.save(&tx).await?;
+					row
+				}
+				None => {
+					NewAccountValuation { account_id: aid, valuation_date: date, value_minor, source, note }
+						.insert(&tx)
+						.await?
+				}
+			};
+			follow_latest_valuation(&tx, &mut acc).await?;
+			tx.commit().await?;
 			Ok(Some(encode_response(fmt, &json!({"id": row.id.to_string(), "accountId": aid.to_string(), "valuationDate": row.valuation_date.to_rfc3339(), "valueMinor": row.value_minor, "source": row.source, "note": row.note}))))
 		}
 		("account", "deleteValuation") => {
@@ -1121,7 +1170,11 @@ pub async fn dispatch(
 			let row = AccountValuation::query().filter(|x| x.id.eq(vid)).one(db).await?;
 			let acc = Account::query().filter(|a| a.id.eq(row.account_id)).one(db).await?;
 			let _ = state.require_entity(user_id, acc.entity_id, RoleLevel::Editor).await?;
-			row.destroy(db).await?;
+			let tx = db.begin().await?;
+			let mut acc = valuation_account(&tx, acc.id).await?;
+			AccountValuation::query().filter(|x| x.id.eq(vid)).delete(&tx).await?;
+			follow_latest_valuation(&tx, &mut acc).await?;
+			tx.commit().await?;
 			Ok(Some(encode_response(fmt, &json!({ "ok": true }))))
 		}
 		// ---- CATEGORIES ----

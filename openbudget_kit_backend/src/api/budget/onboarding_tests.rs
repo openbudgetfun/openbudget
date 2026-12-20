@@ -184,3 +184,67 @@ fn an_explicit_budget_must_match_the_selected_group() {
 		);
 	});
 }
+
+#[test]
+fn a_valued_account_keeps_one_value_a_day_and_its_balance_follows_the_latest() {
+	exercise(async {
+		let (client, token, entity) = household().await;
+		let home = client
+			.create_account(
+				&token,
+				&CreateAccount {
+					entity_id: &entity,
+					name: "Home",
+					kind: AccountKind::Property,
+					currency_code: "GBP",
+					balance_source: Some(AccountBalanceSource::Valuations),
+					on_budget: Some(false),
+					opening_balance_minor: None,
+					opening_date: None,
+					institution_id: None,
+					note: None,
+				},
+			)
+			.await
+			.unwrap()
+			.account
+			.id
+			.unwrap();
+		let balance = async |client: &Client| {
+			client
+				.account_balances(&token, &home)
+				.await
+				.unwrap()
+				.balance_minor
+		};
+
+		client
+			.set_valuation(&token, &home, "2026-12-10", 30_000_000, None)
+			.await
+			.unwrap();
+		// A second value for the same day corrects the first.
+		let corrected = client
+			.set_valuation(&token, &home, "2026-12-10", 31_000_000, Some("survey"))
+			.await
+			.unwrap();
+		let rows = client.list_valuations(&token, &home).await.unwrap();
+		assert_eq!(rows.len(), 1);
+		assert_eq!(rows[0].id, corrected.id);
+		assert_eq!(rows[0].value_minor, 31_000_000);
+		assert_eq!(balance(&client).await, 31_000_000);
+
+		// An earlier value is history; the balance stays on the latest day.
+		let earlier = client
+			.set_valuation(&token, &home, "2026-11-01", 20_000_000, None)
+			.await
+			.unwrap();
+		assert_eq!(client.list_valuations(&token, &home).await.unwrap().len(), 2);
+		assert_eq!(balance(&client).await, 31_000_000);
+
+		// Removing the latest value falls back to the one before it, then to nothing.
+		client.delete_valuation(&token, &corrected.id).await.unwrap();
+		assert_eq!(balance(&client).await, 20_000_000);
+		client.delete_valuation(&token, &earlier.id).await.unwrap();
+		assert_eq!(balance(&client).await, 0);
+	});
+}
