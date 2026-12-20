@@ -112,15 +112,13 @@ fn quote(
 		return None;
 	}
 	let usd = sol_price * sol_usd;
-	(usd.is_finite() && usd > 0.0).then(|| {
-		NftQuote {
-			mint: mint.to_owned(),
-			usd_price: usd,
-			sol_price,
-			source,
-			confidence,
-			collection_symbol: collection,
-		}
+	(usd.is_finite() && usd > 0.0).then(|| NftQuote {
+		mint: mint.to_owned(),
+		usd_price: usd,
+		sol_price,
+		source,
+		confidence,
+		collection_symbol: collection,
 	})
 }
 
@@ -207,7 +205,10 @@ pub async fn fetch_usd_quotes(
 			None => {
 				match request_json(
 					http,
-					format!("{BASE}/v2/collections/{collection}/stats"),
+					format!(
+						"{BASE}/v2/collections/{}/stats",
+						super::http::encode_component(&collection)
+					),
 					"Magic Eden collection stats endpoint failed",
 					warnings,
 				)

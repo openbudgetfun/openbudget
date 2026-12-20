@@ -298,7 +298,14 @@ pub async fn fetch_defillama(
 	vendor::record("defillama");
 	let prefix = "DefiLlama prices/current";
 	let request = HttpRequest::get(
-		format!("{DEFILLAMA_BASE}/{}", coins.join(",")),
+		format!(
+			"{DEFILLAMA_BASE}/{}",
+			coins
+				.iter()
+				.map(|key| encode_component(key))
+				.collect::<Vec<_>>()
+				.join(",")
+		),
 		Duration::from_secs(15),
 	)
 	.header("accept", "application/json")
