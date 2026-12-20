@@ -142,6 +142,7 @@
   "trackingCache": "The saved balance differs from the latest valuation. Reports may still show the saved balance.",
   "trackingOpening": "This server may not record the opening balance in value history. Add a valuation to record it.",
   "trackingRemoveConfirm": "Permanently delete this valuation?",
+  "trackingQuotePreview": "This rate is a preview. Older servers can record a foreign opening balance at 1:1 in the budget currency.",
   "trackingQuoteError": "No rate available for this date.",
   "trackingQuoteBusy": "Checking the exchange rate…",
   "plaidManage": "Link or manage a bank",

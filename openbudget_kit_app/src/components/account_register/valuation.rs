@@ -70,7 +70,7 @@ pub(super) fn preview(ctx: &Context, code: &str, minor: i64, date: String) -> Op
 		&ctx.session,
 		async move |client, token| client.fx_quote(&token, &from, &to, &date).await,
 	);
-	Some(match state {
+	let quote = match state {
 		Read::Loading => Text(En.tracking_quote_busy()),
 		Read::Ready(q) => Text(
 			equivalent(&q, code, &base, minor).unwrap_or_else(|| En.tracking_quote_error().into()),
@@ -78,7 +78,14 @@ pub(super) fn preview(ctx: &Context, code: &str, minor: i64, date: String) -> Op
 		Read::Failed => {
 			calm::error_retry(En.tracking_quote_error(), move || retry.update(|n| *n += 1))
 		}
-	})
+	};
+	// PARITY-SEAM: account.create must convert the opening transaction at the dated rate.
+	Some(
+		View()
+			.class("gap-1")
+			.child(quote)
+			.children((minor != 0).then(|| Text(En.tracking_quote_preview()).role(Role::Alert))),
+	)
 }
 
 pub(super) fn loan(account: &Account) -> Option<Element> {

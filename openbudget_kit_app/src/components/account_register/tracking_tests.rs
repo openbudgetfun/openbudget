@@ -378,6 +378,7 @@ async fn foreign_account_preview_uses_the_budget_day_and_flags_stale_quotes() {
 		api.expect("fxRate/quote",Some("test-token"),json!({"fromCurrencyCode":"USD","toCurrencyCode":"GBP","date":day})).await.reply(json!({
 			"fromCurrencyCode":"USD","toCurrencyCode":"GBP","rate":"0.4316","rateDate":"2026-09-15","source":"market","isStale":true
 		}));
+		wait_for(&mut t,En.tracking_quote_preview()).await;
 		wait_for(&mut t,"≈ GBP £431.60 · 1 USD = 0.4316 GBP · 2026-09-15 · Out of date").await;
 	}).await;
 }
