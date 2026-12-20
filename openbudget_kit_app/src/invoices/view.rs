@@ -930,7 +930,7 @@ fn details(screen: &Screen, state: &State) -> Element {
 			.children(profile.logo_url.clone().map(|url| {
 				Image(url)
 					.aria_label(En.invoices_logo_preview())
-					.class("h-16 w-48 self-start object-contain")
+					.class("h-16 w-48 self-start")
 			}))
 			.child(
 				Text(En.invoices_logo_hint())
