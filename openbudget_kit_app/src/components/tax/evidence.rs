@@ -46,9 +46,10 @@ pub(crate) fn cited_source(
 	title: &str,
 	id: &str,
 ) -> Element {
-	let Some(url) = web_link(address) else {
+	if web_link(address).is_none() {
 		return Text(name.to_owned()).class("w-full text-sm");
-	};
+	}
+	let url = address.to_owned();
 	let failed = remember(|| false);
 	View()
 		.class("w-full")

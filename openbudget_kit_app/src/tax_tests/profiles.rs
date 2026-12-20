@@ -107,9 +107,9 @@ async fn defaults_and_guardrail_answers_in_every_country_and_kind() {
  let mut t=open(&mut api,country,kind,Value::Null).await;
  for label in ["Tax resident: Not sure, selected","US person: Not sure, selected"]{t.find(&Finder::label(label)).unwrap();}
  resize(&mut t,390.,844.);
- t.find(&Finder::text("US person")).unwrap();
+ assert!(nodes(&t,"tax-field-usPerson").into_iter().any(|(_,field,_)|field.size.width>0. && field.x+field.size.width<=390.));
  resize(&mut t,1440.,900.);
- if country=="DE"{assert!(t.find(&Finder::test_id("tax-field-jointAssessment")).unwrap().frame.width<=760.);}
+ if country=="DE"{assert!(nodes(&t,"tax-field-jointAssessment").into_iter().any(|(_,field,_)|field.size.width>0. && field.size.width<=760.));}
  resize(&mut t,390.,5200.);
  if kind=="individual"{absent(&t,&Finder::text("Linked personal budget"));}
  if country=="GB"&&kind=="individual"{
