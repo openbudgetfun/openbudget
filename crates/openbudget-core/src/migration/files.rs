@@ -28,6 +28,20 @@ pub(super) fn amount(raw: &str, d: u8, comma: bool) -> Result<i64, String> {
 	{
 		return Err(bad.into());
 	}
+	let symbol = t
+		.chars()
+		.filter(char::is_ascii_alphabetic)
+		.collect::<String>()
+		.to_ascii_uppercase();
+	if !symbol.is_empty()
+		&& !matches!(
+			symbol.as_str(),
+			"KR" | "C" | "A" | "R" | "US" | "CA" | "AU" | "HK" | "NZ"
+		)
+		&& openbudget_money::currency_for_code(&symbol).is_none()
+	{
+		return Err(bad.into());
+	}
 	let n = digits.replace([' ', '\u{a0}', '\u{202f}', '\''], "");
 	let sep = match (n.rfind('.'), n.rfind(',')) {
 		_ if comma => ',',
@@ -130,6 +144,7 @@ impl Table {
 			})
 			.unwrap_or(',');
 		let mut rows = vec![];
+		let mut cells = 0;
 		let (mut line, mut start, mut quote, mut field, mut row) =
 			(1, 1, false, String::new(), vec![]);
 		let mut chars = body.chars().chain(['\n']).peekable();
@@ -152,7 +167,8 @@ impl Table {
 			} else if c == delimiter || c == '\n' {
 				row.push(field.trim().to_owned());
 				field.clear();
-				if row.len() > 512 || rows.len() > 250000 {
+				cells += 1;
+				if row.len() > 512 || rows.len() > 250000 || cells > 3_000_000 {
 					return Err("Too many rows or columns".into());
 				}
 				if c == '\n' {
@@ -170,6 +186,9 @@ impl Table {
 			return Err("Incomplete CSV".into());
 		}
 		let headers = rows.remove(0).1;
+		if headers.iter().map(String::len).sum::<usize>() > 16384 {
+			return Err("CSV header is too long".into());
+		}
 		Ok(Self {
 			name,
 			headers,
@@ -556,6 +575,7 @@ pub fn read_files(
 				status: status.into(),
 				lines: vec![],
 				to: counter,
+				to_status: None,
 			};
 			let details = cell("details");
 			if source == "goodbudget" && details.contains('|') {
@@ -705,6 +725,7 @@ pub fn read_files(
 			ids.sort();
 			out.id = format!("transfer:{}", ids.join("+"));
 			out.to = Some(other.account);
+			out.to_status = Some(other.status);
 			out.memo = out.memo.or(other.memo);
 			b.transfers.push(out);
 		} else if !paired.contains(&i) {

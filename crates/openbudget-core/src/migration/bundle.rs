@@ -74,6 +74,8 @@ pub struct Entry {
 	pub status: String,
 	pub lines: Vec<Part>,
 	pub to: Option<String>,
+	#[serde(default)]
+	pub to_status: Option<String>,
 }
 pub fn fold(s: &str) -> String {
 	s.split_whitespace()

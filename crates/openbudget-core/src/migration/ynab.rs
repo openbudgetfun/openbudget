@@ -242,6 +242,7 @@ pub fn read_plan(response: &Value) -> Result<Bundle, String> {
 			status: status.into(),
 			lines: vec![],
 			to: None,
+			to_status: None,
 		};
 		let other = s(v, "transfer_transaction_id");
 		if !subs.contains_key(id)
@@ -264,6 +265,13 @@ pub fn read_plan(response: &Value) -> Result<Bundle, String> {
 			ids.sort();
 			row.id = format!("transfer:{}", ids.join("+"));
 			row.to = opt(s(peer, "account_id"));
+			row.to_status = Some(
+				match s(peer, "cleared") {
+					x @ ("cleared" | "reconciled") => x,
+					_ => "uncleared",
+				}
+				.into(),
+			);
 			row.lines.push(Part {
 				amount,
 				envelope: env(v).or_else(|| env(peer)),
