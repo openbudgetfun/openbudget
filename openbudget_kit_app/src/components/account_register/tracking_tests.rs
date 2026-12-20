@@ -586,6 +586,8 @@ async fn account_row_opens_the_register_with_split_balances_reported_line_and_pa
 		let mut api=Fixture::new().await;
 		let mut row=account();row["balanceMinor"]=json!(5202000);
 		let (mut t,nav)=screen(&mut api,Accounts::new("home"),json!([row])).await;
+		// Tall enough that the tab bar never covers the paging button.
+		resize(&mut t,390.,2200.);
 		wait_for_widget(&mut t,&button("Add account")).await;
 		press(&mut t,&button("Daily")).await;
 		assert_eq!(nav.current(),Accounts::for_account("home",Some("a".into())).into());
