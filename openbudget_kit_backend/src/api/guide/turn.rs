@@ -131,11 +131,10 @@ pub async fn chat(
 		let compactions = window.compaction_positions.iter().filter(|p| **p >= first).count();
 		if compactions > logged_compactions {
 			logged_compactions = compactions;
-			tracing::info!(
-				conversation = %id,
-				elided = window.elided_results,
-				tokens = window.history_tokens,
-				"Compacted guide history"
+			// Ids and counts only: never message text.
+			eprintln!(
+				"guide: compacted history conversation={id} elided={} tokens={}",
+				window.elided_results, window.history_tokens
 			);
 		}
 		let mut messages = system.clone();
@@ -151,7 +150,10 @@ pub async fn chat(
 		// returned text and the history the model sees next all agree.
 		let resolution = citations.resolve(reply.content.as_deref().unwrap_or(""));
 		if resolution.stripped_count > 0 {
-			tracing::info!(conversation = %id, stripped = resolution.stripped_count, "Stripped unresolved citation keys");
+			eprintln!(
+				"guide: stripped unresolved citation keys conversation={id} stripped={}",
+				resolution.stripped_count
+			);
 		}
 		let cited: Vec<Value> = resolution.sources.iter().map(citation_json).collect();
 		append(
@@ -222,7 +224,6 @@ pub async fn chat(
 		touch(state, &mut conversation).await?;
 	}
 
-	tracing::info!(conversation = %id, "Guide turn finished");
 	events.push(json!({"kind": "done", "conversationId": id.to_string()}));
 	Ok(events)
 }
@@ -326,7 +327,7 @@ async fn complete(
 		.map(|_| ()),
 	};
 	if finished.is_err() {
-		tracing::warn!("Managed chat usage could not be finalized.");
+		eprintln!("guide: managed chat usage could not be finalized");
 		// The provider error takes precedence when the call already failed.
 		if result.is_ok() {
 			return Err(errors::provider_failed("The assistant usage could not be recorded."));

@@ -27,7 +27,8 @@ pub mod usage;
 pub mod views;
 
 #[cfg(test)]
-mod tests;
+// Shared with the MCP tenancy tests, which run guide turns too.
+pub(crate) mod tests;
 
 use chrono::Utc;
 use leptoskit_auth::Account as AuthAccount;

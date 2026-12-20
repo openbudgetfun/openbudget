@@ -263,11 +263,14 @@ async fn book(world_db: &openbudget_db::Db, router: &Router, who: &Owner) -> Boo
 
 async fn world() -> World {
 	let db = openbudget_db::open_in_memory().await.unwrap();
-	let state = crate::BackendState::new(
+	// The guide's built-in provider key, so a subscribed person can run a
+	// turn over the scripted transport the guide tests install.
+	let state = crate::BackendState::new_with_providers(
 		db.clone(),
 		"https://example.org",
 		b"synthetic-tenancy-test",
 		None,
+		|name| (name == "OPENCODE_ZEN_API_KEY").then(|| "zen-test-key".to_owned()),
 	)
 	.unwrap();
 	let api_router: Router = crate::api::router(state.clone());
@@ -570,6 +573,17 @@ async fn apply_proposal_refuses_rows_of_another_budget_body() {
 	assert_eq!(status, StatusCode::FORBIDDEN);
 }
 
+/// Gives `person` a Plus plan and the guide a scripted reply, because a
+/// guide turn refuses to run without a provider.
+async fn guide_ready(w: &World, person: &str) {
+	crate::api::guide::tests::support::subscribe(&w.state, uuid(person), crate::billing::PLUS_PLAN_ID).await;
+	let transport = crate::api::guide::testing::ScriptedTransport::new(vec![
+		crate::api::guide::testing::text_response("Hello."),
+		crate::api::guide::testing::text_response("Hello again."),
+	]);
+	crate::api::guide::tests::support::script(&w.state, &transport);
+}
+
 #[test]
 fn chat_complete_refuses_a_conversation_from_another_budget() {
 	big_stack(chat_complete_refuses_a_conversation_from_another_budget_body);
@@ -577,6 +591,7 @@ fn chat_complete_refuses_a_conversation_from_another_budget() {
 
 async fn chat_complete_refuses_a_conversation_from_another_budget_body() {
 	let w = world().await;
+	guide_ready(&w, &w.bob.user).await;
 	let first = ok(
 		&w.api,
 		&w.bob.session,
@@ -584,7 +599,8 @@ async fn chat_complete_refuses_a_conversation_from_another_budget_body() {
 		json!({"entityId":w.bob.entity,"message":"Hello"}),
 	)
 	.await;
-	let conv = first["conversationId"].clone();
+	// chatComplete answers with the conversation id itself.
+	let conv = first.clone();
 	let bob_id = uuid::<leptoskit_auth::Account>(&w.bob.user);
 	let second = new_entity(&w.db, bob_id, "Bob side").await;
 	let (status, _) = api(
@@ -614,6 +630,7 @@ async fn a_removed_member_no_longer_reads_guide_history_body() {
 	.insert(&w.db)
 	.await
 	.unwrap();
+	guide_ready(&w, &w.bob.user).await;
 	let chat = ok(
 		&w.api,
 		&w.bob.session,
@@ -621,7 +638,7 @@ async fn a_removed_member_no_longer_reads_guide_history_body() {
 		json!({"entityId":w.alice.entity,"message":"Hello"}),
 	)
 	.await;
-	let conv = json!({"conversationId":chat["conversationId"]});
+	let conv = json!({"conversationId":chat});
 	ok(&w.api, &w.bob.session, "/agent/getMessages", conv.clone()).await;
 	member.destroy(&w.db).await.unwrap();
 	w.state.invalidate_entity(alice_entity);
