@@ -497,7 +497,16 @@ async fn plaid_item_is_removed_after_account_is_gone() {
 	tx.commit().await.unwrap();
 	assert!(b.rows().await.is_empty());
 	b.fake.queue("/item/remove", json!({}));
-	revoke(&b.fake, KEY, &rows).await;
+	revoke::after_commit(&b.state.db, &b.fake, KEY, &rows).await;
+	assert_eq!(
+		openbudget_db::ObjectBlob::query()
+			.all(&b.state.db)
+			.await
+			.unwrap()
+			.len(),
+		1,
+		"damaged credentials stay recorded"
+	);
 	let calls = b.fake.calls.lock().unwrap();
 	let removals: Vec<_> = calls.iter().filter(|(p, _)| p == "/item/remove").collect();
 	assert_eq!(removals.len(), 1);
@@ -508,12 +517,20 @@ async fn plaid_item_is_removed_after_account_is_gone() {
 async fn refused_deletion_preserves_both_items_without_revocation() {
 	let b = linked_book().await;
 	let tx = b.state.db.begin().await.unwrap();
+	items_for_deletion(&tx, b.user).await.unwrap();
 	Entity::query()
 		.filter(|e| e.owner_id.eq(b.user))
 		.delete(&tx)
 		.await
 		.unwrap();
 	tx.rollback().await.unwrap();
+	assert!(
+		openbudget_db::ObjectBlob::query()
+			.all(&b.state.db)
+			.await
+			.unwrap()
+			.is_empty()
+	);
 	assert_eq!(b.rows().await.len(), 2);
 	assert!(
 		!b.fake
@@ -792,5 +809,49 @@ async fn locked_opening_balance_is_counted_and_cursor_advances() {
 			.await
 			.unwrap()
 			.is_empty()
+	);
+}
+
+#[tokio::test]
+async fn failed_removal_keeps_only_sealed_credentials_until_successful_retry() {
+	let b = linked_book().await;
+	let db = &b.state.db;
+	let row = b
+		.rows()
+		.await
+		.into_iter()
+		.find(|r| r.plaid_item_id == "item")
+		.unwrap();
+	b.fake.queue("/item/remove", Value::Null);
+	b.call(
+		"removeConnection",
+		json!({"connectionId":row.id.to_string()}),
+	)
+	.await
+	.unwrap();
+	let pending = openbudget_db::ObjectBlob::query().all(db).await.unwrap();
+	assert_eq!(pending.len(), 1);
+	let data = std::str::from_utf8(&pending[0].bytes).unwrap();
+	assert!(!data.contains("access-sandbox-linked"));
+	assert!(data.contains(row.access_token_ciphertext.as_deref().unwrap()));
+	b.fake.queue("/item/remove", json!({}));
+	revoke::retry(db, &b.fake, KEY).await.unwrap();
+	assert!(
+		openbudget_db::ObjectBlob::query()
+			.all(db)
+			.await
+			.unwrap()
+			.is_empty()
+	);
+	revoke::retry(db, &b.fake, KEY).await.unwrap();
+	assert_eq!(
+		b.fake
+			.calls
+			.lock()
+			.unwrap()
+			.iter()
+			.filter(|(path, _)| path == "/item/remove")
+			.count(),
+		2
 	);
 }

@@ -2,6 +2,7 @@
 mod client;
 mod fx;
 mod import;
+mod revoke;
 #[cfg(test)]
 mod tests;
 
@@ -92,27 +93,22 @@ pub async fn items_for_deletion(
 	if ids.is_empty() {
 		return Ok(Vec::new());
 	}
-	PlaidConnection::query()
+	let rows = PlaidConnection::query()
 		.filter(|p| p.entity_id.in_list(ids))
 		.all(tx)
-		.await
+		.await?;
+	for row in &rows {
+		revoke::enqueue(tx, row).await?;
+	}
+	Ok(rows)
 }
 
-/// Collect the owner's sealed rows inside the deletion transaction, then call
-/// this only after commit. A damaged item never blocks other revocations.
+/// Attempt the queued revocations only after the deletion commits.
 pub async fn revoke_items(state: &BackendState, connections: &[PlaidConnection]) {
 	if let Ok(config) = Config::load(state) {
-		revoke(&config.http, &config.key, connections).await;
-	}
-}
-
-async fn revoke(provider: &dyn Provider, key: &str, rows: &[PlaidConnection]) {
-	for row in rows {
-		if let Ok(token) = open(row, key) {
-			let _ = provider
-				.post("/item/remove", json!({"access_token":token}))
-				.await;
-		}
+		revoke::after_commit(&state.db, &config.http, &config.key, connections).await;
+	} else if !connections.is_empty() {
+		eprintln!("Plaid revocations deferred: configuration unavailable");
 	}
 }
 
@@ -182,13 +178,14 @@ async fn handle(
 				acc.plaid_connection_id = None;
 				acc.save(&tx).await?;
 			}
+			revoke::enqueue(&tx, &row).await?;
 			PlaidConnection::query()
 				.filter(|r| r.id.eq(id) & r.entity_id.eq(entity.id))
 				.delete(&tx)
 				.await?;
 			tx.commit().await?;
 			// PARITY-SEAM: Publish account changes after the disconnect commits.
-			revoke(provider, &config.key, &[row]).await;
+			revoke::after_commit(db, provider, &config.key, &[row]).await;
 			return Ok(encode_response(fmt, &()));
 		}
 		let updated = sync(state, provider, &config, &entity, row, false).await?;
@@ -426,5 +423,19 @@ pub fn router<S: Clone + Send + Sync + 'static>(_state: BackendState) -> Router<
 	Router::new()
 }
 
-/// The original service refreshes only on link and explicit sync.
-pub fn spawn_background(_state: &BackendState) {}
+/// Retry pending removals hourly. Account imports remain on demand.
+pub fn spawn_background(state: &BackendState) {
+	let state = state.clone();
+	tokio::spawn(async move {
+		loop {
+			tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
+			if let Ok(config) = Config::load(&state)
+				&& revoke::retry(&state.db, &config.http, &config.key)
+					.await
+					.is_err()
+			{
+				eprintln!("Plaid revoke retry deferred: database unavailable");
+			}
+		}
+	});
+}
