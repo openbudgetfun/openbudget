@@ -925,7 +925,7 @@ async fn run_benchmarks(
 				payee_id: None,
 				description: format!("Supplier {}", i % 40),
 				memo: None,
-				external_id: None,
+				external_id: Some(format!("bench-{i:04}")),
 				recurring_transaction_id: None,
 				revision: 0,
 			}
@@ -1063,8 +1063,21 @@ async fn run_benchmarks(
 	bm2k_samples.sort_by(|a, b| a.total_cmp(b));
 	let api_budget_month_2k_e2e_us = bm2k_samples[bm2k_samples.len() / 10];
 
+	// The trial balance is read as of a calendar date; the bank listing is
+	// one register's imported rows.
 	let scale_eid_req = leptoskit_wire::to_bytes_with(
-		&json!({ "entityId": scale_entity.id.to_string() }),
+		&json!({
+			"entityId": scale_entity.id.to_string(),
+			"asOf": now.date_naive().to_string(),
+		}),
+		lkw_opts,
+	)
+	.unwrap();
+	let scale_bank_req = leptoskit_wire::to_bytes_with(
+		&json!({
+			"entityId": scale_entity.id.to_string(),
+			"accountId": scale_acc.id.to_string(),
+		}),
 		lkw_opts,
 	)
 	.unwrap();
@@ -1102,7 +1115,7 @@ async fn run_benchmarks(
 					.header(header::AUTHORIZATION, format!("Bearer {}", auth.token))
 					.header(header::CONTENT_TYPE, leptoskit_wire::CONTENT_TYPE)
 					.header(header::ACCEPT, leptoskit_wire::CONTENT_TYPE)
-					.body(Body::from(scale_eid_req.clone()))
+					.body(Body::from(scale_bank_req.clone()))
 					.unwrap(),
 			)
 			.await
@@ -1515,7 +1528,7 @@ async fn main() -> ExitCode {
 	}
 	if let Some(us) = m.api_bank_tx_200_of_2k_e2e_us {
 		md.push_str(&format!(
-			"| End-to-end API `POST /ledger/listBankTransactions` (200/2k, LKW v1) | {} | SQL ORDER BY date DESC LIMIT 200 |\n",
+			"| End-to-end API `POST /ledger/listBankTransactions` (200/2k, LKW v1) | {} | Newest page of one register's imported rows |\n",
 			fmt_us(us)
 		));
 	}

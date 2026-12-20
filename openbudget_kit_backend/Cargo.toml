@@ -44,6 +44,7 @@ sha3 = { version = "0.10", default-features = false }
 thiserror = "2"
 tokio = { version = "1", features = ["process", "io-util", "net", "rt", "sync", "time"] }
 tower = { version = "0.5", features = ["util"] }
+ttf-parser = { version = "0.25", default-features = false, features = ["std"] }
 url = "2"
 uuid = { version = "1", features = ["serde", "v4"] }
 
@@ -57,7 +58,7 @@ openbudget-reader-client = { path = "../crates/reader-client" }
 openbudget-scan = { path = "../crates/scan" }
 ring = "0.17"
 tempfile = "3"
-tokio = { version = "1", features = ["macros", "net", "rt", "test-util"] }
+tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "test-util"] }
 tower = { version = "0.5", features = ["util"] }
 tracing = "0.1"
 tracing-subscriber = "0.3"

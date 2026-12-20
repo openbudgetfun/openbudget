@@ -48,11 +48,18 @@ fn parse_ym_key(raw: &str) -> Option<i32> {
 	(1..=12).contains(&m).then_some(y * 100 + m)
 }
 
-fn decode_i64(val: &Value) -> i64 {
+fn decode_i64(val: &Value) -> Result<i64, DbError> {
 	match val {
-		Value::Int(n) => *n,
-		Value::Float(f) => *f as i64,
-		_ => 0,
+		Value::Int(n) => Ok(*n),
+		_ => Err(leptoskit_db::DecodeError::unexpected("integer minor units", val).into()),
+	}
+}
+
+#[test]
+fn monetary_aggregates_require_integer_values() {
+	assert_eq!(decode_i64(&Value::Int(-123)).unwrap(), -123);
+	for invalid in [Value::Float(1.5), Value::Null, Value::Text("42".into())] {
+		assert!(decode_i64(&invalid).is_err());
 	}
 }
 
@@ -129,7 +136,7 @@ pub async fn envelope_activity_and_flows(
 		if row.len() >= 3
 			&& let Some(month_key) = decode_str(&row[1]).and_then(parse_ym_key)
 		{
-			out.push((decode_id::<Envelope>(&row[0]), month_key, decode_i64(&row[2])));
+			out.push((decode_id::<Envelope>(&row[0]), month_key, decode_i64(&row[2])?));
 		}
 	}
 
@@ -163,7 +170,7 @@ pub async fn monthly_flows_for_entity(
 		if row.len() >= 2
 			&& let Some(month_key) = decode_str(&row[0]).and_then(parse_ym_key)
 		{
-			*flows.entry(month_key).or_insert(0) += decode_i64(&row[1]);
+			*flows.entry(month_key).or_insert(0) += decode_i64(&row[1])?;
 		}
 	}
 	Ok(flows)
@@ -195,7 +202,7 @@ pub async fn account_balances_by_status(
 	if let Some(row) = rows.first()
 		&& row.len() >= 2
 	{
-		return Ok((decode_i64(&row[0]), decode_i64(&row[1])));
+		return Ok((decode_i64(&row[0])?, decode_i64(&row[1])?));
 	}
 	Ok((0, 0))
 }
@@ -226,7 +233,7 @@ pub async fn account_totals_for_entity(
 		if row.len() >= 2
 			&& let Some(aid) = decode_id::<Account>(&row[0])
 		{
-			map.insert(aid, decode_i64(&row[1]));
+			map.insert(aid, decode_i64(&row[1])?);
 		}
 	}
 	Ok(map)
@@ -282,7 +289,7 @@ pub async fn spending_inflow_outflow(
 	if let Some(row) = rows.first()
 		&& row.len() >= 2
 	{
-		return Ok((decode_i64(&row[0]), decode_i64(&row[1])));
+		return Ok((decode_i64(&row[0])?, decode_i64(&row[1])?));
 	}
 	Ok((0, 0))
 }
@@ -326,7 +333,7 @@ pub async fn spending_by_envelope(
 	let mut out = Vec::with_capacity(rows.len());
 	for row in &rows {
 		if row.len() >= 2 {
-			out.push((decode_id::<Envelope>(&row[0]), decode_i64(&row[1])));
+			out.push((decode_id::<Envelope>(&row[0]), decode_i64(&row[1])?));
 		}
 	}
 	Ok(out)
@@ -358,7 +365,7 @@ fn build_trial_balance_stmt(
 /// Count the original up to reversal and both postings afterwards.
 /// Aggregates posted journal lines per `ledger_account_id` directly in SQL.
 pub async fn trial_balance_totals(
-	db: &Db,
+	db: &impl Read,
 	entity_id: Id<Entity>,
 	as_of: Option<DateTime<Utc>>,
 ) -> Result<Vec<(Id<LedgerAccount>, i64, i64)>, DbError> {
@@ -370,7 +377,7 @@ pub async fn trial_balance_totals(
 		if row.len() >= 3
 			&& let Some(acc_id) = decode_id::<LedgerAccount>(&row[0])
 		{
-			out.push((acc_id, decode_i64(&row[1]), decode_i64(&row[2])));
+			out.push((acc_id, decode_i64(&row[1])?, decode_i64(&row[2])?));
 		}
 	}
 	Ok(out)
@@ -407,9 +414,9 @@ pub async fn tax_category_line_totals(
 			let code = decode_str(&row[0]).map(str::to_owned);
 			out.push((
 				code,
-				decode_i64(&row[1]),
-				decode_i64(&row[2]),
-				decode_i64(&row[3]),
+				decode_i64(&row[1])?,
+				decode_i64(&row[2])?,
+				decode_i64(&row[3])?,
 			));
 		}
 	}

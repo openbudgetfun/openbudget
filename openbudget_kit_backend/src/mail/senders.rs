@@ -137,7 +137,11 @@ impl WebhookSender {
 		format!("v1,{}", STANDARD.encode(mac.finalize().into_bytes()))
 	}
 
-	async fn post(&self, mail: Mail) -> Result<(), SendError> {
+	async fn post_with<F: Future<Output = Result<reqwest::StatusCode, SendError>>>(
+		&self,
+		mail: Mail,
+		send: impl FnOnce(reqwest::RequestBuilder) -> F,
+	) -> Result<(), SendError> {
 		let id = format!(
 			"msg_{}",
 			URL_SAFE_NO_PAD.encode(uuid::Uuid::new_v4().as_bytes())
@@ -146,19 +150,15 @@ impl WebhookSender {
 			.duration_since(UNIX_EPOCH)
 			.map_or(0, |elapsed| elapsed.as_secs());
 		let body = self.payload(&mail);
-		let response = self
+		let request = self
 			.client
 			.post(&self.url)
 			.header("content-type", "application/json")
 			.header("webhook-id", &id)
 			.header("webhook-timestamp", timestamp.to_string())
 			.header("webhook-signature", self.signature(&id, timestamp, &body))
-			.body(body)
-			.send()
-			.await
-			// The URL may hold credentials, so errors never include it or provider details.
-			.map_err(|_| SendError)?;
-		let status = response.status();
+			.body(body);
+		let status = send(request).await?;
 		if status.is_success() {
 			Ok(())
 		} else {
@@ -169,7 +169,14 @@ impl WebhookSender {
 
 impl Sender for WebhookSender {
 	fn send(&self, mail: Mail) -> SendFuture<'_> {
-		Box::pin(self.post(mail))
+		Box::pin(self.post_with(mail, |request| async move {
+			// Only the status crosses the transport boundary. URLs and replies stay private.
+			request
+				.send()
+				.await
+				.map(|response| response.status())
+				.map_err(|_| SendError)
+		}))
 	}
 }
 
@@ -298,6 +305,36 @@ mod tests {
 		);
 	}
 
+	#[tokio::test]
+	async fn webhook_refusal_discards_the_provider_response() {
+		let sender =
+			WebhookSender::new("https://mail.example/hook".into(), "synthetic-secret", None)
+				.unwrap();
+		let result = sender
+			.post_with(mail(), |builder| async {
+				let request = builder.build().unwrap();
+				assert_eq!(request.method(), reqwest::Method::POST);
+				let body =
+					std::str::from_utf8(request.body().unwrap().as_bytes().unwrap()).unwrap();
+				assert_eq!(body, sender.payload(&mail()));
+				let headers = request.headers();
+				assert_eq!(
+					headers["webhook-signature"],
+					sender.signature(
+						headers["webhook-id"].to_str().unwrap(),
+						headers["webhook-timestamp"]
+							.to_str()
+							.unwrap()
+							.parse()
+							.unwrap(),
+						body
+					)
+				);
+				Ok(reqwest::StatusCode::SERVICE_UNAVAILABLE)
+			})
+			.await;
+		assert_eq!(result.unwrap_err().to_string(), "mail delivery failed");
+	}
 	// The SMTP pool needs a runtime, even to be dropped.
 	#[tokio::test]
 	async fn smtp_message_sets_reply_to_and_both_parts() {

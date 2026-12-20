@@ -49,14 +49,14 @@ pub struct JournalLineDraft {
 /// Validates double-entry invariants:
 /// - at least 2 lines
 /// - no negative or zero-only lines, and no line with both debit and credit
-/// - debits == credits in functional currency AND per transaction currency
+/// - debits == credits in functional currency and in currencies used on both sides
 pub fn validate_journal_lines(lines: &[JournalLineDraft]) -> Result<(), String> {
 	if lines.len() < 2 {
 		return Err("a journal must have at least two lines".into());
 	}
-	let mut base_debit = 0i64;
-	let mut base_credit = 0i64;
-	let mut by_ccy: BTreeMap<&str, (i64, i64)> = BTreeMap::new();
+	let mut base_debit = 0i128;
+	let mut base_credit = 0i128;
+	let mut by_ccy: BTreeMap<&str, (i128, i128)> = BTreeMap::new();
 
 	for (idx, line) in lines.iter().enumerate() {
 		if line.debit_minor < 0
@@ -67,16 +67,27 @@ pub fn validate_journal_lines(lines: &[JournalLineDraft]) -> Result<(), String> 
 			return Err(format!("line {} has a negative amount", idx + 1));
 		}
 		if line.debit_minor > 0 && line.credit_minor > 0 {
-			return Err(format!("line {} cannot have both debit and credit", idx + 1));
+			return Err(format!(
+				"line {} cannot have both debit and credit",
+				idx + 1
+			));
 		}
 		if line.debit_minor == 0 && line.credit_minor == 0 {
-			return Err(format!("line {} must have a non-zero debit or credit", idx + 1));
+			return Err(format!(
+				"line {} must have a non-zero debit or credit",
+				idx + 1
+			));
 		}
-		base_debit += line.base_debit_minor;
-		base_credit += line.base_credit_minor;
+		if (line.base_debit_minor > 0) != (line.debit_minor > 0)
+			|| (line.base_credit_minor > 0) != (line.credit_minor > 0)
+		{
+			return Err(format!("line {} has inconsistent base amounts", idx + 1));
+		}
+		base_debit += i128::from(line.base_debit_minor);
+		base_credit += i128::from(line.base_credit_minor);
 		let entry = by_ccy.entry(line.currency_code.as_str()).or_insert((0, 0));
-		entry.0 += line.debit_minor;
-		entry.1 += line.credit_minor;
+		entry.0 += i128::from(line.debit_minor);
+		entry.1 += i128::from(line.credit_minor);
 	}
 
 	if base_debit != base_credit {
@@ -85,7 +96,7 @@ pub fn validate_journal_lines(lines: &[JournalLineDraft]) -> Result<(), String> 
 		));
 	}
 	for (ccy, (d, c)) in by_ccy {
-		if d != c {
+		if d > 0 && c > 0 && d != c {
 			return Err(format!(
 				"journal does not balance in {ccy} (debits {d} != credits {c})"
 			));
@@ -131,9 +142,9 @@ pub fn compute_trial_balance(entries: &[TrialBalanceEntry]) -> TrialBalance {
 	let mut total_debit = 0i64;
 	let mut total_credit = 0i64;
 	for e in entries {
-		let slot = acc.entry(e.account_code.clone()).or_insert_with(|| {
-			(e.account_name.clone(), e.account_type, 0, 0)
-		});
+		let slot = acc
+			.entry(e.account_code.clone())
+			.or_insert_with(|| (e.account_name.clone(), e.account_type, 0, 0));
 		slot.2 += e.functional_debit_minor;
 		slot.3 += e.functional_credit_minor;
 		total_debit += e.functional_debit_minor;
@@ -168,35 +179,527 @@ pub struct StarterLedgerAccount {
 	pub system_role: Option<&'static str>,
 }
 
-/// Starter chart of accounts suitable for small sole traders and companies.
+/// The budget creation path defaults to a company chart.
 #[must_use]
 pub fn starter_chart_of_accounts(country_code: &str) -> Vec<StarterLedgerAccount> {
-	let tax_label = match country_code {
-		"GB" | "NG" | "DE" => "VAT Control",
-		"US" => "Sales Tax Payable",
-		_ => "Sales Tax / VAT Control",
-	};
-	vec![
-		StarterLedgerAccount { code: "1000", name: "Business Bank Account", kind: "asset", system_role: Some("bank") },
-		StarterLedgerAccount { code: "1100", name: "Accounts Receivable", kind: "asset", system_role: Some("accounts_receivable") },
-		StarterLedgerAccount { code: "1200", name: "Equipment & Fixed Assets", kind: "asset", system_role: None },
-		StarterLedgerAccount { code: "2000", name: "Accounts Payable", kind: "liability", system_role: Some("accounts_payable") },
-		StarterLedgerAccount { code: "2100", name: tax_label, kind: "liability", system_role: Some("vat_control") },
-		StarterLedgerAccount { code: "2200", name: "Payroll Liabilities", kind: "liability", system_role: Some("payroll_liability") },
-		StarterLedgerAccount { code: "2300", name: "Director's Loan Account", kind: "liability", system_role: Some("directors_loan") },
-		StarterLedgerAccount { code: "3000", name: "Owner's Equity / Share Capital", kind: "equity", system_role: Some("equity") },
-		StarterLedgerAccount { code: "3100", name: "Retained Earnings", kind: "equity", system_role: Some("retained_earnings") },
-		StarterLedgerAccount { code: "3200", name: "Historical Adjustment", kind: "equity", system_role: Some("historical_adjustment") },
-		StarterLedgerAccount { code: "4000", name: "Sales Revenue", kind: "income", system_role: Some("sales") },
-		StarterLedgerAccount { code: "4100", name: "Other Income", kind: "income", system_role: None },
-		StarterLedgerAccount { code: "5000", name: "Cost of Goods Sold", kind: "expense", system_role: Some("cogs") },
-		StarterLedgerAccount { code: "6000", name: "Software & Subscriptions", kind: "expense", system_role: None },
-		StarterLedgerAccount { code: "6100", name: "Office & Supplies", kind: "expense", system_role: None },
-		StarterLedgerAccount { code: "6200", name: "Travel & Subsistence", kind: "expense", system_role: None },
-		StarterLedgerAccount { code: "6300", name: "Professional Fees", kind: "expense", system_role: None },
-		StarterLedgerAccount { code: "6400", name: "Bank Fees & Charges", kind: "expense", system_role: None },
-		StarterLedgerAccount { code: "6990", name: "Rounding", kind: "expense", system_role: Some("rounding") },
-	]
+	chart_for_books(country_code, "company").unwrap_or_default()
+}
+
+/// Only the jurisdictions with a supported book template can enable accounting.
+pub fn chart_for_books(country: &str, kind: &str) -> Option<Vec<StarterLedgerAccount>> {
+	let rows: &[(&str, &str, &str, Option<&str>)] =
+		match (country.to_ascii_uppercase().as_str(), kind) {
+			("GB", "company") => &[
+				("1099", "Bank clearing", "asset", Some("bankClearing")),
+				("1000", "Bank current account", "asset", Some("bank")),
+				("1100", "Trade debtors", "asset", Some("accountsReceivable")),
+				(
+					"2100",
+					"Trade creditors",
+					"liability",
+					Some("accountsPayable"),
+				),
+				("2200", "VAT control", "liability", Some("vatControl")),
+				(
+					"2300",
+					"PAYE, NIC and pension liabilities",
+					"liability",
+					Some("payrollLiabilities"),
+				),
+				("2400", "Corporation tax liability", "liability", None),
+				(
+					"2500",
+					"Directors' loan account",
+					"asset",
+					Some("directorsLoan"),
+				),
+				("3000", "Share capital", "equity", None),
+				(
+					"3100",
+					"Retained earnings",
+					"equity",
+					Some("retainedEarnings"),
+				),
+				(
+					"3200",
+					"Opening balance equity",
+					"equity",
+					Some("openingBalanceEquity"),
+				),
+				("3300", "Dividends declared", "equity", None),
+				("4000", "Sales", "income", None),
+				("4100", "Other income", "income", None),
+				("5000", "Cost of sales", "expense", None),
+				("5100", "Wages and salaries", "expense", None),
+				("5200", "Employer NIC and pension costs", "expense", None),
+				("5300", "Rent and utilities", "expense", None),
+				("5400", "Software subscriptions", "expense", None),
+				("5500", "Professional fees", "expense", None),
+				("5600", "Bank charges", "expense", None),
+				(
+					"5800",
+					"Realised exchange differences",
+					"expense",
+					Some("realisedFx"),
+				),
+				(
+					"5810",
+					"Unrealised exchange differences",
+					"expense",
+					Some("unrealisedFx"),
+				),
+				("9900", "Rounding", "expense", Some("rounding")),
+				("9990", "Suspense", "liability", Some("suspense")),
+			],
+			("GB", "soleTrader") => &[
+				("1099", "Bank clearing", "asset", Some("bankClearing")),
+				("1000", "Business bank account", "asset", Some("bank")),
+				("1100", "Trade debtors", "asset", Some("accountsReceivable")),
+				(
+					"2100",
+					"Trade creditors",
+					"liability",
+					Some("accountsPayable"),
+				),
+				("2200", "VAT control", "liability", Some("vatControl")),
+				(
+					"2300",
+					"Staff PAYE, NIC and pension liabilities",
+					"liability",
+					Some("payrollLiabilities"),
+				),
+				("3000", "Owner's capital", "equity", None),
+				(
+					"3100",
+					"Retained earnings",
+					"equity",
+					Some("retainedEarnings"),
+				),
+				(
+					"3200",
+					"Opening balance equity",
+					"equity",
+					Some("openingBalanceEquity"),
+				),
+				("3300", "Owner's drawings", "equity", Some("ownerDrawings")),
+				("4000", "Sales", "income", None),
+				("4100", "Other income", "income", None),
+				("5000", "Cost of sales", "expense", None),
+				("5100", "Wages", "expense", None),
+				("5200", "Rent and utilities", "expense", None),
+				("5300", "Software subscriptions", "expense", None),
+				("5400", "Professional fees", "expense", None),
+				("5500", "Bank charges", "expense", None),
+				(
+					"5800",
+					"Realised exchange differences",
+					"expense",
+					Some("realisedFx"),
+				),
+				(
+					"5810",
+					"Unrealised exchange differences",
+					"expense",
+					Some("unrealisedFx"),
+				),
+				("9900", "Rounding", "expense", Some("rounding")),
+				("9990", "Suspense", "liability", Some("suspense")),
+			],
+			("US", "company") => &[
+				("1099", "Bank clearing", "asset", Some("bankClearing")),
+				("1000", "Operating bank account", "asset", Some("bank")),
+				(
+					"1100",
+					"Accounts receivable",
+					"asset",
+					Some("accountsReceivable"),
+				),
+				(
+					"2100",
+					"Accounts payable",
+					"liability",
+					Some("accountsPayable"),
+				),
+				("2200", "Sales tax payable", "liability", Some("vatControl")),
+				(
+					"2300",
+					"Payroll liabilities (withholding, FICA)",
+					"liability",
+					Some("payrollLiabilities"),
+				),
+				(
+					"2500",
+					"Shareholder loan account",
+					"asset",
+					Some("directorsLoan"),
+				),
+				("3000", "Common stock", "equity", None),
+				(
+					"3100",
+					"Retained earnings",
+					"equity",
+					Some("retainedEarnings"),
+				),
+				(
+					"3200",
+					"Opening balance equity",
+					"equity",
+					Some("openingBalanceEquity"),
+				),
+				("3300", "Shareholder distributions", "equity", None),
+				("4000", "Sales revenue", "income", None),
+				("4100", "Other income", "income", None),
+				("5000", "Cost of sales", "expense", None),
+				("5100", "Officer compensation", "expense", None),
+				("5200", "Payroll wages", "expense", None),
+				("5300", "Rent and utilities", "expense", None),
+				("5400", "Software subscriptions", "expense", None),
+				("5500", "Professional fees", "expense", None),
+				("5600", "Bank charges", "expense", None),
+				(
+					"5800",
+					"Realised exchange gain or loss",
+					"expense",
+					Some("realisedFx"),
+				),
+				(
+					"5810",
+					"Unrealised exchange gain or loss",
+					"expense",
+					Some("unrealisedFx"),
+				),
+				("9900", "Rounding", "expense", Some("rounding")),
+				("9990", "Suspense", "liability", Some("suspense")),
+			],
+			("US", "soleTrader") => &[
+				("1099", "Bank clearing", "asset", Some("bankClearing")),
+				("1000", "Business bank account", "asset", Some("bank")),
+				(
+					"1100",
+					"Accounts receivable",
+					"asset",
+					Some("accountsReceivable"),
+				),
+				(
+					"2100",
+					"Accounts payable",
+					"liability",
+					Some("accountsPayable"),
+				),
+				("2200", "Sales tax payable", "liability", Some("vatControl")),
+				(
+					"2300",
+					"Payroll liabilities (withholding, FICA)",
+					"liability",
+					Some("payrollLiabilities"),
+				),
+				("3000", "Owner's equity", "equity", None),
+				(
+					"3100",
+					"Retained earnings",
+					"equity",
+					Some("retainedEarnings"),
+				),
+				(
+					"3200",
+					"Opening balance equity",
+					"equity",
+					Some("openingBalanceEquity"),
+				),
+				(
+					"3300",
+					"Owner distributions",
+					"equity",
+					Some("ownerDrawings"),
+				),
+				("4000", "Sales revenue", "income", None),
+				("4100", "Other income", "income", None),
+				("5000", "Cost of sales", "expense", None),
+				("5100", "Wages", "expense", None),
+				("5200", "Rent and utilities", "expense", None),
+				("5300", "Software subscriptions", "expense", None),
+				("5400", "Professional fees", "expense", None),
+				("5500", "Bank charges", "expense", None),
+				(
+					"5800",
+					"Realised exchange gain or loss",
+					"expense",
+					Some("realisedFx"),
+				),
+				(
+					"5810",
+					"Unrealised exchange gain or loss",
+					"expense",
+					Some("unrealisedFx"),
+				),
+				("9900", "Rounding", "expense", Some("rounding")),
+				("9990", "Suspense", "liability", Some("suspense")),
+			],
+			("NG", "company") => &[
+				("1099", "Bank clearing", "asset", Some("bankClearing")),
+				("1000", "Bank current account", "asset", Some("bank")),
+				("1100", "Trade debtors", "asset", Some("accountsReceivable")),
+				("1150", "Withholding tax receivable", "asset", None),
+				(
+					"2100",
+					"Trade creditors",
+					"liability",
+					Some("accountsPayable"),
+				),
+				("2150", "Withholding tax payable", "liability", None),
+				(
+					"2200",
+					"VAT control (7.5%)",
+					"liability",
+					Some("vatControl"),
+				),
+				(
+					"2300",
+					"PAYE, pension (PenCom) and NSITF liabilities",
+					"liability",
+					Some("payrollLiabilities"),
+				),
+				("2400", "Company income tax liability", "liability", None),
+				(
+					"2500",
+					"Directors loan account",
+					"asset",
+					Some("directorsLoan"),
+				),
+				("3000", "Share capital", "equity", None),
+				(
+					"3100",
+					"Retained earnings",
+					"equity",
+					Some("retainedEarnings"),
+				),
+				(
+					"3200",
+					"Opening balance equity",
+					"equity",
+					Some("openingBalanceEquity"),
+				),
+				("4000", "Sales", "income", None),
+				("4100", "Other income", "income", None),
+				("5000", "Cost of sales", "expense", None),
+				("5100", "Wages and salaries", "expense", None),
+				("5200", "Rent and utilities", "expense", None),
+				("5300", "Software subscriptions", "expense", None),
+				("5400", "Professional fees", "expense", None),
+				("5500", "Bank charges", "expense", None),
+				(
+					"5800",
+					"Realised exchange differences",
+					"expense",
+					Some("realisedFx"),
+				),
+				(
+					"5810",
+					"Unrealised exchange differences",
+					"expense",
+					Some("unrealisedFx"),
+				),
+				("9900", "Rounding", "expense", Some("rounding")),
+				("9990", "Suspense", "liability", Some("suspense")),
+			],
+			("NG", "soleTrader") => &[
+				("1099", "Bank clearing", "asset", Some("bankClearing")),
+				("1000", "Business bank account", "asset", Some("bank")),
+				("1100", "Trade debtors", "asset", Some("accountsReceivable")),
+				("1150", "Withholding tax receivable", "asset", None),
+				(
+					"2100",
+					"Trade creditors",
+					"liability",
+					Some("accountsPayable"),
+				),
+				("2150", "Withholding tax payable", "liability", None),
+				(
+					"2200",
+					"VAT control (7.5%)",
+					"liability",
+					Some("vatControl"),
+				),
+				(
+					"2300",
+					"PAYE, pension (PenCom) and NSITF liabilities",
+					"liability",
+					Some("payrollLiabilities"),
+				),
+				("3000", "Owner's capital", "equity", None),
+				(
+					"3100",
+					"Retained earnings",
+					"equity",
+					Some("retainedEarnings"),
+				),
+				(
+					"3200",
+					"Opening balance equity",
+					"equity",
+					Some("openingBalanceEquity"),
+				),
+				("3300", "Owner's drawings", "equity", Some("ownerDrawings")),
+				("4000", "Sales", "income", None),
+				("4100", "Other income", "income", None),
+				("5000", "Cost of sales", "expense", None),
+				("5100", "Wages", "expense", None),
+				("5200", "Rent and utilities", "expense", None),
+				("5300", "Software subscriptions", "expense", None),
+				("5400", "Professional fees", "expense", None),
+				("5500", "Bank charges", "expense", None),
+				(
+					"5800",
+					"Realised exchange differences",
+					"expense",
+					Some("realisedFx"),
+				),
+				(
+					"5810",
+					"Unrealised exchange differences",
+					"expense",
+					Some("unrealisedFx"),
+				),
+				("9900", "Rounding", "expense", Some("rounding")),
+				("9990", "Suspense", "liability", Some("suspense")),
+			],
+			("DE", "company") => &[
+				("1099", "Bank clearing", "asset", Some("bankClearing")),
+				("1800", "Bank", "asset", Some("bank")),
+				(
+					"1200",
+					"Forderungen aus Lieferungen und Leistungen",
+					"asset",
+					Some("accountsReceivable"),
+				),
+				(
+					"3300",
+					"Verbindlichkeiten aus Lieferungen und Leistungen",
+					"liability",
+					Some("accountsPayable"),
+				),
+				(
+					"3806",
+					"Umsatzsteuer-Kontrolle",
+					"liability",
+					Some("vatControl"),
+				),
+				(
+					"0810",
+					"Lohnsteuer und Sozialabgaben",
+					"liability",
+					Some("payrollLiabilities"),
+				),
+				(
+					"1500",
+					"Verbindlichkeiten gegenüber Gesellschaftern",
+					"liability",
+					Some("directorsLoan"),
+				),
+				("2900", "Stammkapital", "equity", None),
+				("2925", "Gewinnvortrag", "equity", Some("retainedEarnings")),
+				(
+					"9000",
+					"Eröffnungsbilanzkonto",
+					"equity",
+					Some("openingBalanceEquity"),
+				),
+				("4400", "Erlöse 19 %", "income", None),
+				("4300", "Erlöse 7 %", "income", None),
+				("4100", "Steuerfreie Umsätze §4 UStG", "income", None),
+				("6000", "Löhne", "expense", None),
+				("6800", "Gehälter", "expense", None),
+				("7250", "Miete", "expense", None),
+				("6480", "Software", "expense", None),
+				("6300", "Rechts- und Steuerberatung", "expense", None),
+				("6560", "Bankgebühren", "expense", None),
+				(
+					"6860",
+					"Realisierte Kursdifferenzen",
+					"expense",
+					Some("realisedFx"),
+				),
+				(
+					"6865",
+					"Unrealisierte Kursdifferenzen",
+					"expense",
+					Some("unrealisedFx"),
+				),
+				("9995", "Rundung", "expense", Some("rounding")),
+				("9990", "Verrechnungskonto", "liability", Some("suspense")),
+			],
+			("DE", "soleTrader") => &[
+				("1099", "Bank clearing", "asset", Some("bankClearing")),
+				("1800", "Bank", "asset", Some("bank")),
+				(
+					"1200",
+					"Forderungen aus Lieferungen und Leistungen",
+					"asset",
+					Some("accountsReceivable"),
+				),
+				(
+					"3300",
+					"Verbindlichkeiten aus Lieferungen und Leistungen",
+					"liability",
+					Some("accountsPayable"),
+				),
+				(
+					"3806",
+					"Umsatzsteuer-Kontrolle",
+					"liability",
+					Some("vatControl"),
+				),
+				(
+					"0810",
+					"Lohnsteuer und Sozialabgaben",
+					"liability",
+					Some("payrollLiabilities"),
+				),
+				("1950", "Privateinlagen", "equity", None),
+				("2925", "Gewinnvortrag", "equity", Some("retainedEarnings")),
+				(
+					"9000",
+					"Eröffnungsbilanzkonto",
+					"equity",
+					Some("openingBalanceEquity"),
+				),
+				("1900", "Privatentnahmen", "equity", Some("ownerDrawings")),
+				("4400", "Erlöse 19 %", "income", None),
+				("4300", "Erlöse 7 %", "income", None),
+				("4100", "Steuerfreie Umsätze §4 UStG", "income", None),
+				("6000", "Löhne", "expense", None),
+				("6800", "Gehälter", "expense", None),
+				("7250", "Miete", "expense", None),
+				("6480", "Software", "expense", None),
+				("6300", "Rechts- und Steuerberatung", "expense", None),
+				("6560", "Bankgebühren", "expense", None),
+				(
+					"6860",
+					"Realisierte Kursdifferenzen",
+					"expense",
+					Some("realisedFx"),
+				),
+				(
+					"6865",
+					"Unrealisierte Kursdifferenzen",
+					"expense",
+					Some("unrealisedFx"),
+				),
+				("9995", "Rundung", "expense", Some("rounding")),
+				("9990", "Verrechnungskonto", "liability", Some("suspense")),
+			],
+			_ => return None,
+		};
+	Some(
+		rows.iter()
+			.map(|&(code, name, kind, system_role)| StarterLedgerAccount {
+				code,
+				name,
+				kind,
+				system_role,
+			})
+			.collect(),
+	)
 }
 
 #[cfg(test)]

@@ -162,7 +162,109 @@ pub struct BankJournalSelection<'a> {
 	pub category_id: Option<&'a str>,
 }
 
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AuditEvent {
+	pub id: String,
+	pub entity_id: String,
+	pub actor_id: String,
+	pub action: String,
+	pub subject_type: Option<String>,
+	pub subject_id: Option<String>,
+	pub payload_json: String,
+	pub created_at: String,
+}
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateLedgerAccount<'a> {
+	pub entity_id: &'a str,
+	pub name: &'a str,
+	pub code: &'a str,
+	#[serde(rename = "type")]
+	pub account_type: &'a str,
+	pub system_role: Option<&'a str>,
+	pub currency_code: Option<&'a str>,
+	pub tax_category_code: Option<&'a str>,
+}
 impl Client {
+	pub async fn create_ledger_account(
+		&self,
+		token: &str,
+		input: &CreateLedgerAccount<'_>,
+	) -> Result<LedgerAccount, Error> {
+		self.call("ledger", "createAccount", input, Some(token))
+			.await
+	}
+	pub async fn list_audit_events(
+		&self,
+		token: &str,
+		entity_id: &str,
+		before: Option<&str>,
+		limit: Option<u32>,
+	) -> Result<Vec<AuditEvent>, Error> {
+		self.call(
+			"ledger",
+			"listAuditEvents",
+			&serde_json::json!({"entityId":entity_id,"before":before,"limit":limit}),
+			Some(token),
+		)
+		.await
+	}
+	pub async fn set_lock_date(
+		&self,
+		token: &str,
+		entity_id: &str,
+		lock_date: &str,
+	) -> Result<LedgerPeriodLock, Error> {
+		self.call(
+			"ledger",
+			"setLockDate",
+			&serde_json::json!({"entityId":entity_id,"lockDate":lock_date}),
+			Some(token),
+		)
+		.await
+	}
+	pub async fn enable_ledger(&self, token: &str, id: &str) -> Result<crate::Entity, Error> {
+		self.call(
+			"ledger",
+			"enableLedger",
+			&serde_json::json!({"entityId":id}),
+			Some(token),
+		)
+		.await
+	}
+	pub async fn archive_ledger_account(
+		&self,
+		token: &str,
+		id: &str,
+	) -> Result<LedgerAccount, Error> {
+		self.call(
+			"ledger",
+			"archiveAccount",
+			&serde_json::json!({"accountId":id}),
+			Some(token),
+		)
+		.await
+	}
+	pub async fn delete_draft_journal(&self, token: &str, id: &str) -> Result<(), Error> {
+		self.call(
+			"ledger",
+			"deleteDraftJournal",
+			&serde_json::json!({"journalId":id}),
+			Some(token),
+		)
+		.await
+	}
+	pub async fn post_journal(&self, token: &str, id: &str) -> Result<Journal, Error> {
+		self.call(
+			"ledger",
+			"postJournal",
+			&serde_json::json!({"journalId":id}),
+			Some(token),
+		)
+		.await
+	}
+
 	pub async fn bank_transactions(
 		&self,
 		token: &str,

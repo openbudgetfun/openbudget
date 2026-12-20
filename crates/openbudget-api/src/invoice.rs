@@ -295,7 +295,7 @@ pub struct InvoiceDetail {
 	pub tax_summary: Vec<InvoiceTaxSummary>,
 	pub state: InvoiceState,
 	pub amount_due_minor: i64,
-	/// `full`, `simplified` or `plain`: which kind of invoice the rules allow.
+	/// `fullVat`, `simplifiedVat` or `plain`: which kind of invoice the rules allow.
 	pub form: String,
 	/// What must be filled in before the invoice can be issued.
 	pub missing: Vec<String>,
@@ -371,7 +371,42 @@ fn byte_data(bytes: &[u8]) -> String {
 	format!("decode('{encoded}', 'base64')")
 }
 
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExpectedInvoiceIncome {
+	pub invoice_id: String,
+	pub number: Option<String>,
+	pub customer_name: Option<String>,
+	pub currency_code: String,
+	pub amount_minor: i64,
+	pub expected_on: String,
+	pub late: bool,
+}
 impl Client {
+	pub async fn archive_contact(&self, token: &str, contact_id: &str) -> Result<(), Error> {
+		self.call(
+			"invoice",
+			"archiveContact",
+			&json!({"contactId":contact_id}),
+			Some(token),
+		)
+		.await
+	}
+	pub async fn expected_invoice_income(
+		&self,
+		token: &str,
+		entity_id: &str,
+		until: Option<&str>,
+	) -> Result<Vec<ExpectedInvoiceIncome>, Error> {
+		self.call(
+			"invoice",
+			"expectedIncome",
+			&json!({"entityId":entity_id,"until":until}),
+			Some(token),
+		)
+		.await
+	}
+
 	pub async fn invoice_profile(
 		&self,
 		token: &str,
