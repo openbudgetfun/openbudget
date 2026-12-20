@@ -2487,7 +2487,7 @@ pub fn Page(route: &Reflect, navigation: &Navigation) -> Element {
 					})
 				}),
 				_ => None,
-			}),
+			})
 			.children(
 				budget
 					.as_ref()
