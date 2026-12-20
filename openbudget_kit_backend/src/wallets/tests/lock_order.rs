@@ -113,11 +113,13 @@ fn today(book: &Book) -> DateTime<Utc> {
 
 async fn today_valuation(book: &Book, account: Id<Account>) -> Option<AccountValuation> {
 	let date = today(book);
-	AccountValuation::query()
+	let rows = AccountValuation::query()
 		.filter(|v| v.account_id.eq(account) & v.valuation_date.eq(date))
-		.first(&book.db)
+		.all(&book.db)
 		.await
-		.unwrap()
+		.unwrap();
+	assert!(rows.len() <= 1);
+	rows.into_iter().next()
 }
 
 /// A completed delete removes the wallet with its account; a completed
@@ -228,12 +230,88 @@ fn sequential_manual_valuation_then_sync_keeps_consistent_facts() {
 		set.unwrap();
 		let account = book.account(fixture.account).await.unwrap();
 		let valuation = today_valuation(&book, fixture.account).await.unwrap();
-		assert!(
-			[15000, 99900].contains(&valuation.value_minor),
-			"the valuation that commits last is the stored one"
-		);
-		assert!(["wallet", "manual"].contains(&valuation.source.as_str()));
+		assert_eq!(valuation.value_minor, 15000);
+		assert_eq!(valuation.source, "wallet");
 		assert_eq!(account.balance_minor, valuation.value_minor);
+	});
+}
+
+pub(super) fn expected_after_manual(result: Result<(), ApiError>) -> (i64, &'static str) {
+	match result {
+		Ok(()) => (99900, "manual"),
+		Err(error) => {
+			// The insert-only handler can reject an existing daily key.
+			assert_eq!(
+				error.message,
+				"a `account_valuation` row with the same unique value already exists"
+			);
+			(15000, "wallet")
+		}
+	}
+}
+
+#[test]
+fn sequential_sync_then_manual_valuation_matches_the_last_committed_writer() {
+	on_big_stack(async {
+		let mut book = Book::new().await;
+		let fixture = seed(&mut book).await;
+		book.wallets
+			.sync(book.caller(), fixture.wallet, true)
+			.await
+			.unwrap();
+		let prior = today_valuation(&book, fixture.account).await.unwrap();
+		let result = call(
+			&book,
+			"setValuation",
+			json!({
+				"accountId": fixture.account.to_string(),
+				"valuationDate": today(&book).to_rfc3339(),
+				"valueMinor": 99900,
+			}),
+		)
+		.await;
+		let expected = expected_after_manual(result);
+		let valuation = today_valuation(&book, fixture.account).await.unwrap();
+		assert_eq!(valuation.id, prior.id);
+		assert_eq!((valuation.value_minor, valuation.source.as_str()), expected);
+		book.expect_balances_consistent().await;
+	});
+}
+
+#[test]
+fn sync_and_revaluation_keep_the_later_stored_balance() {
+	on_big_stack(async {
+		let mut book = Book::new().await;
+		let fixture = seed(&mut book).await;
+		call(
+			&book,
+			"setValuation",
+			json!({
+				"accountId": fixture.account.to_string(),
+				"valuationDate": "2026-01-02",
+				"valueMinor": 99900,
+			}),
+		)
+		.await
+		.unwrap();
+		book.wallets
+			.sync(book.caller(), fixture.wallet, true)
+			.await
+			.unwrap();
+		let prior = today_valuation(&book, fixture.account).await.unwrap();
+		assert_eq!(prior.value_minor, 15000);
+		book.expect_balances_consistent().await;
+		book.wallets
+			.revalue(book.caller(), fixture.wallet, Some(&Default::default()))
+			.await
+			.unwrap();
+		let updated = today_valuation(&book, fixture.account).await.unwrap();
+		assert_eq!(updated.id, prior.id);
+		assert_eq!(
+			book.account(fixture.account).await.unwrap().balance_minor,
+			99900
+		);
+		book.expect_balances_consistent().await;
 	});
 }
 

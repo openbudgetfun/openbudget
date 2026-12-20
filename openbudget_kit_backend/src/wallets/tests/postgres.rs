@@ -256,21 +256,14 @@ async fn manual_valuation_and_sync_settle_on_one_daily_balance() {
 	waiting(&book.db, "%", 2).await;
 	gate.commit().await.unwrap();
 	sync.await.unwrap().unwrap();
-	if let Err(error) = manual.await.unwrap() {
-		// The insert-only account endpoint can also report the existing daily key.
-		assert_eq!(
-			error.message,
-			"a `account_valuation` row with the same unique value already exists"
-		);
-	}
+	let expected = super::lock_order::expected_after_manual(manual.await.unwrap());
 	let rows = AccountValuation::query()
 		.filter(|v| v.account_id.eq(wallet.account_id))
 		.all(&book.db)
 		.await
 		.unwrap();
 	assert_eq!(rows.len(), 1);
-	assert!([15000, 99900].contains(&rows[0].value_minor));
-	assert!(["manual", "wallet"].contains(&rows[0].source.as_str()));
+	assert_eq!((rows[0].value_minor, rows[0].source.as_str()), expected);
 	assert_eq!(
 		book.account(wallet.account_id).await.unwrap().balance_minor,
 		rows[0].value_minor
