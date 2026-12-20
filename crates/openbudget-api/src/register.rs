@@ -616,3 +616,42 @@ impl Client {
 		.await
 	}
 }
+
+/// A named counterparty within one budget.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Payee {
+	pub id: String,
+	pub entity_id: String,
+	pub name: String,
+	pub created_at: String,
+}
+
+/// The optional automatic category for a payee's single-line outflows.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TransactionRule {
+	pub id: String,
+	pub entity_id: String,
+	pub payee_id: String,
+	pub envelope_id: String,
+	pub enabled: bool,
+	pub created_at: String,
+}
+
+impl Client {
+	pub async fn set_transaction_flag(
+		&self,
+		token: &str,
+		transaction_ids: &[&str],
+		flag: Option<TransactionFlag>,
+	) -> Result<usize, Error> {
+		self.call(
+			"transaction",
+			"setFlag",
+			&serde_json::json!({"transactionIds":transaction_ids,"flag":flag}),
+			Some(token),
+		)
+		.await
+	}
+}
