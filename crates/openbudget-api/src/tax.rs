@@ -35,6 +35,18 @@ pub struct Report {
 	pub liabilities: Vec<Liability>,
 	pub caveats: Vec<Caveat>,
 	pub uncategorized_count: i64,
+	#[serde(default)]
+	pub assumptions: Vec<String>,
+	#[serde(default)]
+	pub sources: Vec<String>,
+	#[serde(default)]
+	pub figures: Vec<Figure>,
+	#[serde(default)]
+	pub opportunities: Vec<Opportunity>,
+	pub rules_verified_on: Option<String>,
+	pub rules_version: Option<String>,
+	#[serde(default)]
+	pub converted_entry_count: i64,
 }
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -42,10 +54,48 @@ pub struct ReportLine {
 	pub label: String,
 	pub amount_minor: i64,
 	pub report_reference: Option<String>,
+	pub figure_id: Option<String>,
+	pub entry_count: Option<i64>,
 }
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct Figure {
+	pub id: String,
+	pub grade: String,
+	pub source: String,
+	pub verified_on: String,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Opportunity {
+	pub title: String,
+	pub explanation: String,
+	pub estimated_saving_minor: Option<i64>,
+	pub deadline: Option<String>,
+	pub source: String,
+	pub rule_year: String,
+	pub grade: String,
+	pub announced: bool,
+	pub signpost_only: bool,
+	pub needs_evidence: bool,
+	pub assumptions: Vec<String>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Band {
+	pub label: String,
+	pub base_minor: i64,
+	pub rate_basis_points: i64,
+	pub tax_minor: i64,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Liability {
+	#[serde(default)]
+	pub bands: Vec<Band>,
 	pub label: String,
 	pub amount_minor: i64,
 }
@@ -265,6 +315,26 @@ mod tests {
 		assert_eq!(profile.entity_id, "entity-1");
 		let answers: serde_json::Value = serde_json::from_str(&profile.profile_json).unwrap();
 		assert_eq!(answers["amount"].as_i64(), Some(9_007_199_254_740_993));
+	}
+
+	#[test]
+	fn report_keeps_the_workings_and_evidence() {
+		let report:super::Report=serde_json::from_value(serde_json::json!({
+ "jurisdiction":"US","yearLabel":"2026","startYear":2026,"yearStart":"2026-01-01","yearEnd":"2027-01-01","currencyCode":"USD",
+ "lines":[{"label":"Income","amountMinor":9007199254740993_i64,"figureId":"f","entryCount":2}],
+ "liabilities":[{"label":"Tax","amountMinor":100,"bands":[{"label":"First","rateBasisPoints":850,"baseMinor":1200,"taxMinor":100}]}],
+ "figures":[{"id":"f","grade":"secondary","verifiedOn":"2026-01-01","source":"source"}],
+ "opportunities":[{"title":"Example","explanation":"Details","ruleYear":"2026","source":"source","grade":"primary","announced":false,"signpostOnly":true,"needsEvidence":true,"assumptions":[]}],
+ "totalLiabilityMinor":100,"alreadyPaidMinor":0,"balanceDueMinor":100,"maturity":"preview","caveats":[],"uncategorizedCount":0
+ })).unwrap();
+		assert_eq!(report.lines[0].amount_minor, 9007199254740993);
+		assert_eq!(report.liabilities[0].bands[0].rate_basis_points, 850);
+		assert!(report.opportunities[0].signpost_only);
+		assert_eq!(report.figures[0].grade, "secondary");
+		assert_eq!(
+			crate::parse_server_exception(None, br#"{"code":"TaxRulesUnavailableException"}"#),
+			Some(crate::ServerException::TaxRulesUnavailable)
+		);
 	}
 
 	#[test]

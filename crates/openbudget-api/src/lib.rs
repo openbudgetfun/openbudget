@@ -109,6 +109,7 @@ pub enum ServerException {
 	RefreshTokenNotFound,
 	RefreshTokenMalformed,
 	RefreshTokenInvalidSecret,
+	TaxRulesUnavailable,
 	FxRateUnavailable,
 	JournalDraftChanged,
 	/// More wallet previews than the server allows in an hour.
@@ -1042,6 +1043,7 @@ fn parse_server_exception(content_type: Option<&str>, body: &[u8]) -> Option<Ser
 		"RefreshTokenNotFoundException" => ServerException::RefreshTokenNotFound,
 		"RefreshTokenMalformedException" => ServerException::RefreshTokenMalformed,
 		"RefreshTokenInvalidSecretException" => ServerException::RefreshTokenInvalidSecret,
+		"TaxRulesUnavailableException" => ServerException::TaxRulesUnavailable,
 		"FxRateUnavailableException" => ServerException::FxRateUnavailable,
 		"JournalDraftChangedException" => ServerException::JournalDraftChanged,
 		"WalletPreviewRateLimitedException" => ServerException::WalletPreviewRateLimited,
