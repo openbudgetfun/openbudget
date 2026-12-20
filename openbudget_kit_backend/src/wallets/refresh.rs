@@ -8,7 +8,10 @@
 
 use std::collections::HashMap;
 use std::collections::HashSet;
+use std::panic::AssertUnwindSafe;
 use std::sync::Arc;
+
+use futures_util::FutureExt;
 
 use openbudget_db::Entity;
 use openbudget_db::Id;
@@ -59,13 +62,11 @@ async fn run_inner(wallets: &Wallets) -> RefreshReport {
 	};
 	// Oldest read first; a wallet never read comes last, as Postgres sorts
 	// NULL after every time in ascending order.
-	all.sort_by(|a, b| {
-		match (a.last_synced_at, b.last_synced_at) {
-			(Some(a), Some(b)) => a.cmp(&b),
-			(Some(_), None) => std::cmp::Ordering::Less,
-			(None, Some(_)) => std::cmp::Ordering::Greater,
-			(None, None) => std::cmp::Ordering::Equal,
-		}
+	all.sort_by(|a, b| match (a.last_synced_at, b.last_synced_at) {
+		(Some(a), Some(b)) => a.cmp(&b),
+		(Some(_), None) => std::cmp::Ordering::Less,
+		(None, Some(_)) => std::cmp::Ordering::Greater,
+		(None, None) => std::cmp::Ordering::Equal,
 	});
 	let entity_ids: Vec<Id<Entity>> = all
 		.iter()
@@ -97,7 +98,10 @@ async fn run_inner(wallets: &Wallets) -> RefreshReport {
 		.map(|e| e.owner_id)
 		.collect::<HashSet<_>>()
 	{
-		if matches!(crate::billing::active_for(db, owner, now).await, Ok(Some(_))) {
+		if matches!(
+			crate::billing::active_for(db, owner, now).await,
+			Ok(Some(_))
+		) {
 			paid.insert(owner);
 		}
 	}
@@ -109,11 +113,12 @@ async fn run_inner(wallets: &Wallets) -> RefreshReport {
 		if entity.archived_at.is_some() {
 			continue;
 		}
-		let interval = if paid.contains(&entity.owner_id) || (wallets.has_paid_plan)(entity.owner_id) {
-			PLUS_READ_INTERVAL
-		} else {
-			FREE_READ_INTERVAL
-		};
+		let interval =
+			if paid.contains(&entity.owner_id) || (wallets.has_paid_plan)(entity.owner_id) {
+				PLUS_READ_INTERVAL
+			} else {
+				FREE_READ_INTERVAL
+			};
 		if wallet
 			.last_synced_at
 			.is_none_or(|last| now - last >= interval)
@@ -130,11 +135,15 @@ async fn run_inner(wallets: &Wallets) -> RefreshReport {
 	let sweep_holdings = if revalued.is_empty() {
 		Vec::new()
 	} else {
-		WalletHolding::query()
+		let Ok(holdings) = WalletHolding::query()
 			.filter(|h| h.wallet_id.in_list(revalued))
 			.all(db)
 			.await
-			.unwrap_or_default()
+		else {
+			(wallets.log)("wallet.refresh could not load holdings");
+			return report;
+		};
+		holdings
 	};
 	let mut keys: Vec<(Network, String)> = Vec::new();
 	for holding in &sweep_holdings {
@@ -149,9 +158,11 @@ async fn run_inner(wallets: &Wallets) -> RefreshReport {
 		HashMap::new()
 	} else {
 		let coingecko = prices::CoinGeckoKeys::from_settings(&*wallets.settings);
-		prices::resolve(db, &*wallets.http, &coingecko, keys, now)
-			.await
-			.unwrap_or_default()
+		let Ok(prices) = prices::resolve(db, &*wallets.http, &coingecko, keys, now).await else {
+			(wallets.log)("wallet.refresh could not load prices");
+			return report;
+		};
+		prices
 	};
 	for wallet in &all {
 		let Some(entity) = entities.get(&wallet.entity_id) else {
@@ -162,16 +173,34 @@ async fn run_inner(wallets: &Wallets) -> RefreshReport {
 			report.skipped += 1;
 			continue;
 		}
-		let outcome = if to_read.contains(&wallet.id) {
+		let outcome = AssertUnwindSafe(async {
+			if to_read.contains(&wallet.id) {
+				wallets
+					.sync(Caller::System, wallet.id, true)
+					.await
+					.map(|_| report.reads += 1)
+			} else {
+				wallets
+					.revalue(Caller::System, wallet.id, Some(&sweep))
+					.await
+					.map(|()| report.revaluations += 1)
+			}
+		})
+		.catch_unwind()
+		.await;
+		let Ok(outcome) = outcome else {
 			wallets
-				.sync(Caller::System, wallet.id, true)
-				.await
-				.map(|_| report.reads += 1)
-		} else {
-			wallets
-				.revalue(Caller::System, wallet.id, Some(&sweep))
-				.await
-				.map(|()| report.revaluations += 1)
+				.mark_failed(
+					wallet.id,
+					now,
+					super::service::GENERIC_FAILURE,
+					&[],
+					&Default::default(),
+				)
+				.await;
+			(wallets.log)("wallet.refresh wallet read failed");
+			report.skipped += 1;
+			continue;
 		};
 		match outcome {
 			Ok(()) => report.processed += 1,

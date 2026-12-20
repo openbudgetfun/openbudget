@@ -99,7 +99,7 @@ pub struct Asset {
 	pub name: Option<String>,
 	pub symbol: Option<String>,
 	pub decimals: Option<i64>,
-	pub supply: Option<f64>,
+	pub supply: Option<BigInt>,
 	pub token_program: Option<String>,
 	pub price_per_token: Option<f64>,
 	pub total_price: Option<f64>,
@@ -131,28 +131,24 @@ fn text(value: Option<&Value>) -> Option<String> {
 
 fn int(value: Option<&Value>) -> Option<i64> {
 	match value? {
-		Value::Number(number) => {
-			number
-				.as_i64()
-				.or_else(|| number.as_f64().map(|v| v as i64))
-		}
+		Value::Number(number) => number.as_i64(),
 		Value::String(text) => text.trim().parse().ok(),
 		_ => None,
 	}
 }
 
 fn big(value: Option<&Value>) -> Option<BigInt> {
-	match value? {
-		Value::Number(number) => {
-			number
-				.as_i64()
-				.map(BigInt::from)
-				.or_else(|| number.as_u64().map(BigInt::from))
-				.or_else(|| number.as_f64().map(|v| BigInt::from(v as i64)))
-		}
-		Value::String(text) => text.trim().parse().ok(),
-		_ => None,
+	text(value).filter(|v| v.len() <= 256)?.trim().parse().ok()
+}
+
+/// Enhanced history reports UI amounts. Keep the earlier whole-unit truncation
+/// for estimates, using the same conversion on live and stored transfers.
+pub(super) fn movement_amount(value: Option<&Value>) -> Option<BigInt> {
+	let raw = text(value)?;
+	if raw.trim_start().starts_with('-') {
+		return None;
 	}
+	super::xrpl::parse_amount(&raw, 0)
 }
 
 impl HeliusClient {
@@ -186,7 +182,7 @@ impl HeliusClient {
 				response.status
 			)));
 		}
-		serde_json::from_str(&response.body).map_err(|_| ProviderError::new(UNREADABLE))
+		super::chain_json::parse(&response.body).ok_or_else(|| ProviderError::new(UNREADABLE))
 	}
 
 	pub async fn balances(&self, address: &str) -> Result<Balances, ProviderError> {
@@ -202,7 +198,10 @@ impl HeliusClient {
 		let native_balance =
 			int(body.get("nativeBalance")).ok_or_else(|| ProviderError::new(UNREADABLE))?;
 		let mut tokens = Vec::new();
-		if let Some(Value::Array(items)) = body.get("tokens") {
+		if let Some(value) = body.get("tokens") {
+			let items = value
+				.as_array()
+				.ok_or_else(|| ProviderError::new(UNREADABLE))?;
 			for item in items {
 				let Value::Object(item) = item else {
 					return Err(ProviderError::new(UNREADABLE));
@@ -277,7 +276,7 @@ impl HeliusClient {
 					name: metadata.and_then(|m| text(m.get("name"))),
 					symbol: metadata.and_then(|m| text(m.get("symbol"))),
 					decimals: token_info.and_then(|info| int(info.get("decimals"))),
-					supply: token_info.and_then(|info| jupiter::coerce_f64(info.get("supply"))),
+					supply: token_info.and_then(|info| big(info.get("supply"))),
 					token_program: token_info.and_then(|info| text(info.get("token_program"))),
 					price_per_token: price_info
 						.and_then(|info| jupiter::coerce_f64(info.get("price_per_token"))),
@@ -328,24 +327,32 @@ pub fn parse_enhanced(raw: Value) -> Result<EnhancedTransaction, ProviderError> 
 	let signature = text(map.get("signature")).ok_or_else(unreadable)?;
 	let slot = int(map.get("slot")).unwrap_or(0);
 	let mut native = Vec::new();
-	if let Some(Value::Array(items)) = map.get("nativeTransfers") {
+	if let Some(value) = map.get("nativeTransfers") {
+		let items = value
+			.as_array()
+			.ok_or_else(|| ProviderError::new(UNREADABLE))?;
 		for item in items {
 			native.push(NativeTransfer {
 				from_user_account: text(item.get("fromUserAccount")).unwrap_or_default(),
 				to_user_account: text(item.get("toUserAccount")).unwrap_or_default(),
-				amount: int(item.get("amount")).unwrap_or(0),
+				amount: int(item.get("amount"))
+					.filter(|v| *v >= 0)
+					.ok_or_else(unreadable)?,
 			});
 		}
 	}
 	let mut tokens = Vec::new();
-	if let Some(Value::Array(items)) = map.get("tokenTransfers") {
+	if let Some(value) = map.get("tokenTransfers") {
+		let items = value
+			.as_array()
+			.ok_or_else(|| ProviderError::new(UNREADABLE))?;
 		for item in items {
 			tokens.push(TokenTransfer {
 				from_user_account: text(item.get("fromUserAccount")).unwrap_or_default(),
 				to_user_account: text(item.get("toUserAccount")).unwrap_or_default(),
 				from_token_account: text(item.get("fromTokenAccount")).unwrap_or_default(),
 				to_token_account: text(item.get("toTokenAccount")).unwrap_or_default(),
-				token_amount: jupiter::coerce_f64(item.get("tokenAmount")).unwrap_or(0.0),
+				token_amount: movement_amount(item.get("tokenAmount")).ok_or_else(unreadable)?,
 				mint: text(item.get("mint")),
 				token_standard: text(item.get("tokenStandard")),
 				raw: item.clone(),
@@ -353,12 +360,10 @@ pub fn parse_enhanced(raw: Value) -> Result<EnhancedTransaction, ProviderError> 
 		}
 	}
 	let instructions = match map.get("instructions") {
-		Some(Value::Array(items)) => {
-			items
-				.iter()
-				.map(|item| text(item.get("programId")))
-				.collect()
-		}
+		Some(Value::Array(items)) => items
+			.iter()
+			.map(|item| text(item.get("programId")))
+			.collect(),
 		_ => Vec::new(),
 	};
 	Ok(EnhancedTransaction {
@@ -382,13 +387,6 @@ fn trim_to_none(value: Option<&str>) -> Option<String> {
 		.map(str::to_owned)
 }
 
-fn short_address(value: &str) -> String {
-	if value.len() <= 10 {
-		return value.to_owned();
-	}
-	format!("{}...{}", &value[..4], &value[value.len() - 4..])
-}
-
 fn is_likely_nft(asset: Option<&Asset>) -> bool {
 	let Some(asset) = asset else {
 		return false;
@@ -402,7 +400,7 @@ fn is_likely_nft(asset: Option<&Asset>) -> bool {
 	{
 		return true;
 	}
-	asset.decimals == Some(0) && asset.supply == Some(1.0)
+	asset.decimals == Some(0) && asset.supply == Some(BigInt::from(1))
 }
 
 /// Turns one enhanced transaction into the provider's shape.
@@ -424,18 +422,11 @@ pub fn parse_transaction(
 		else {
 			continue;
 		};
-		if transfer.token_amount < 0.0 {
-			return Err(ProviderError::new(format!(
-				"Provider returned a negative token amount for {mint}."
-			)));
-		}
 		movements.push(ProviderMovement {
 			mint: mint.to_owned(),
 			from_account: transfer.from_user_account.clone(),
 			to_account: transfer.to_user_account.clone(),
-			// The old reader truncated the provider's number to an integer;
-			// kept so P&L estimates match.
-			amount_raw: BigInt::from(transfer.token_amount.trunc() as i64),
+			amount_raw: transfer.token_amount.clone(),
 		});
 	}
 	let native_json = (!tx.native_transfers.is_empty()).then(|| {
@@ -777,7 +768,7 @@ impl WalletProvider for SolanaProvider {
 				token.amount.clone(),
 			);
 			holding.symbol = trim_to_none(asset.and_then(|a| a.symbol.as_deref()))
-				.or_else(|| Some(short_address(&token.mint)));
+				.or_else(|| Some(super::service::short_address(&token.mint)));
 			holding.name = trim_to_none(asset.and_then(|a| a.name.as_deref()));
 			holding.token_program = trim_to_none(asset.and_then(|a| a.token_program.as_deref()));
 			holding.is_nft = is_likely_nft(asset);

@@ -10,6 +10,7 @@
 
 pub mod address;
 pub mod bitcoin;
+mod chain_json;
 pub mod decimal;
 pub mod http;
 pub mod interpreter;

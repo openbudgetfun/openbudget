@@ -87,7 +87,8 @@ pub const PREVIEW_LIMIT: i32 = 20;
 /// How long a stored price still counts once no source quotes it.
 const CACHED_PRICE_LIFETIME: chrono::Duration = chrono::Duration::days(7);
 const THROTTLED_WARNING: &str = "Sync throttled; returned the last result.";
-const GENERIC_FAILURE: &str = "The wallet could not be synced. Your saved figures are unchanged.";
+pub(super) const GENERIC_FAILURE: &str =
+	"The wallet could not be synced. Your saved figures are unchanged.";
 
 /// Tells the apps that an entity's accounts or transactions changed, after
 /// the change commits. `scope` is `accounts` or `transactions`.
@@ -1263,7 +1264,7 @@ impl Wallets {
 	/// Records a failed read without touching the facts: the wallet's status
 	/// and message, and each attempted network's reason. A newer success
 	/// wins, and an archived entity is left alone.
-	async fn mark_failed(
+	pub(super) async fn mark_failed(
 		&self,
 		wallet_id: Id<Wallet>,
 		started_at: DateTime<Utc>,
@@ -2699,7 +2700,7 @@ fn decode_movements(
 		warnings.push(format!("Could not decode token transfers for {signature}."));
 		None
 	};
-	let Ok(Value::Array(items)) = serde_json::from_str::<Value>(raw) else {
+	let Some(Value::Array(items)) = super::chain_json::parse(raw) else {
 		return fail(warnings);
 	};
 	let mut movements = Vec::new();
@@ -2711,22 +2712,7 @@ fn decode_movements(
 		) else {
 			return fail(warnings);
 		};
-		let amount = match item.get("tokenAmount") {
-			Some(Value::Number(n)) => {
-				n.as_i64()
-					.map(BigInt::from)
-					.or_else(|| n.as_u64().map(BigInt::from))
-					// A fractional amount truncates, as the earlier server did.
-					.or_else(|| {
-						n.as_f64()
-							.filter(|f| f.is_finite())
-							.map(|f| BigInt::from(f.trunc() as i128))
-					})
-			}
-			Some(Value::String(s)) => s.parse::<BigInt>().ok(),
-			_ => None,
-		};
-		let Some(amount) = amount.filter(|a| a.sign() != Sign::Minus) else {
+		let Some(amount) = super::solana::movement_amount(item.get("tokenAmount")) else {
 			return fail(warnings);
 		};
 		if mint.trim().is_empty() {
@@ -2804,7 +2790,7 @@ fn safe_minor(value: i128, field: &str) -> Result<i64, ApiError> {
 	Ok(i64::try_from(value).unwrap_or_default())
 }
 
-fn short_address(value: &str) -> String {
+pub(super) fn short_address(value: &str) -> String {
 	let chars: Vec<char> = value.chars().collect();
 	if chars.len() <= 10 {
 		return value.to_owned();
