@@ -475,6 +475,7 @@ pub enum BooksIssue {
 	MissingLines,
 
 	InvalidEmail,
+	EmailDelivery,
 	Name,
 	Range,
 	Locked,
@@ -536,6 +537,7 @@ impl BooksIssue {
 			("Invalid payment balance", Self::AmountLimit),
 			("Missing journal lines", Self::MissingLines),
 			("Invoice email is not configured", Self::Email),
+			("The email could not be sent.", Self::EmailDelivery),
 			("Ambiguous transfer", Self::Transfer),
 			("That email address", Self::InvalidEmail),
 			("A name is required", Self::Name),
@@ -594,6 +596,10 @@ fn books_refusals_discard_dynamic_values() {
 	assert_eq!(
 		BooksIssue::recognize("Invoice email is not set up yet."),
 		Some(BooksIssue::Email)
+	);
+	assert_eq!(
+		BooksIssue::recognize("The email could not be sent."),
+		Some(BooksIssue::EmailDelivery)
 	);
 	assert_eq!(BooksIssue::recognize("untrusted"), None);
 }

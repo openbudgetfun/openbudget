@@ -391,6 +391,7 @@ pub(crate) fn refusal(error: &super::session::SessionError) -> Option<&'static s
 		BooksIssue::Linked => En.books_issue_linked(),
 		BooksIssue::Chart => En.books_issue_chart(),
 		BooksIssue::Email => En.books_issue_email(),
+		BooksIssue::EmailDelivery => En.invoices_email_failed(),
 		BooksIssue::Address => En.books_issue_address(),
 		BooksIssue::Details => En.books_issue_details(),
 		BooksIssue::Missing => En.books_issue_missing(),
