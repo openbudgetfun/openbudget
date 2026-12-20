@@ -46,6 +46,7 @@ fn wire(row: PlaidConnection) -> Wire {
 		plaid_institution_id: row.plaid_institution_id,
 		institution_name: row.institution_name,
 		sync_status: row.sync_status,
+		skipped_rows: None,
 		last_synced_at: row.last_synced_at.map(|d| d.to_rfc3339()),
 		// Older rows can contain entire provider responses.
 		last_sync_error: row.last_sync_error.map(|_| SYNC_FAILED.to_owned()),
@@ -186,11 +187,12 @@ async fn handle(
 				.delete(&tx)
 				.await?;
 			tx.commit().await?;
+			// PARITY-SEAM: Publish account changes after the disconnect commits.
 			revoke(provider, &config.key, &[row]).await;
 			return Ok(encode_response(fmt, &()));
 		}
 		let updated = sync(state, provider, &config, &entity, row, false).await?;
-		return Ok(encode_response(fmt, &wire(updated)));
+		return Ok(encode_response(fmt, &updated));
 	}
 	if !matches!(
 		method,
@@ -323,7 +325,7 @@ async fn handle(
 		_ => field(&args, "publicToken").unwrap_or_default().to_owned(),
 	};
 	let connection = exchange(state, provider, &config, &entity, &public).await?;
-	Ok(encode_response(fmt, &wire(connection)))
+	Ok(encode_response(fmt, &connection))
 }
 
 async fn exchange(
@@ -332,7 +334,7 @@ async fn exchange(
 	config: &Config,
 	entity: &Entity,
 	public: &str,
-) -> Result<PlaidConnection, ApiError> {
+) -> Result<Wire, ApiError> {
 	let result: Value = post(
 		provider,
 		"/item/public_token/exchange",
@@ -390,10 +392,14 @@ async fn sync(
 	entity: &Entity,
 	row: PlaidConnection,
 	linked: bool,
-) -> Result<PlaidConnection, ApiError> {
+) -> Result<Wire, ApiError> {
 	let result = async {
 		let token = open(&row, &config.key)?;
-		import::refresh(state, provider, config, entity, &row, &token, linked).await
+		let (saved, skipped) =
+			import::refresh(state, provider, config, entity, &row, &token, linked).await?;
+		let mut response = wire(saved);
+		response.skipped_rows = Some(skipped);
+		Ok(response)
 	}
 	.await;
 	if result.is_err() {

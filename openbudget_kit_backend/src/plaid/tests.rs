@@ -403,6 +403,15 @@ async fn sandbox_sync_and_disconnect_preserve_history_and_cursor_boundaries() {
 	assert_eq!(row.sync_status, "failed");
 	assert!(row.last_sync_error.is_some());
 	assert_eq!(row.transactions_cursor.as_deref(), Some("second"));
+	let a = account("a").one(db).await.unwrap();
+	let mut edited = Transaction::query()
+		.filter(|t| t.account_id.eq(a.id) & t.external_id.eq(Some("posted".to_owned())))
+		.one(db)
+		.await
+		.unwrap();
+	edited.description = "User label".into();
+	edited.payee_id = None;
+	edited.save(db).await.unwrap();
 	b.fake.accounts();
 	b.fake.queue("/transactions/sync",json!({"added":[movement("inflow","-2")],"modified":[movement("posted","2.23")],"removed":[{"transaction_id":"posted"}],"has_more":false,"next_cursor":"third"}));
 	let synced = b.call("syncConnection", args.clone()).await.unwrap();
@@ -413,7 +422,16 @@ async fn sandbox_sync_and_disconnect_preserve_history_and_cursor_boundaries() {
 	);
 	let a = account("a").one(db).await.unwrap();
 	assert_eq!(a.reported_balance_minor, Some(9123));
-	assert_eq!(a.balance_minor, 9100);
+	assert_eq!(a.balance_minor, 9200);
+	let unchanged = Transaction::query()
+		.filter(|t| t.account_id.eq(a.id) & t.external_id.eq(Some("posted".to_owned())))
+		.one(db)
+		.await
+		.unwrap();
+	assert_eq!(unchanged.amount_minor, -123);
+	assert_eq!(unchanged.revision, 0);
+	assert_eq!(unchanged.description, "User label");
+	assert!(unchanged.payee_id.is_none());
 	let valuations = AccountValuation::query().all(db).await.unwrap();
 	assert_eq!(valuations.len(), 1);
 	assert_eq!(valuations[0].value_minor, 2001);
@@ -591,7 +609,7 @@ async fn a_ten_page_sync_resumes_at_the_saved_boundary() {
 }
 
 #[tokio::test]
-async fn missing_fx_rolls_back_then_a_daily_quote_converts_without_mixing_currencies() {
+async fn missing_fx_skips_one_row_and_advances_then_a_daily_quote_converts() {
 	let b = Book::new("sandbox").await;
 	let accounts = json!({"accounts":[{"account_id":"a","name":"Dollar account","type":"depository","balances":{"current":null,"iso_currency_code":"USD"}}]});
 	let mut movement = movement("posted", "1.23");
@@ -600,15 +618,29 @@ async fn missing_fx_rolls_back_then_a_daily_quote_converts_without_mixing_curren
 	b.fake.exchange();
 	b.fake.queue("/accounts/get", accounts.clone());
 	b.fake.queue("/transactions/sync", page.clone());
-	assert!(
-		b.call("exchangePublicToken", json!({"publicToken":"public"}))
-			.await
-			.is_err()
-	);
+	let result = b
+		.call("exchangePublicToken", json!({"publicToken":"public"}))
+		.await
+		.unwrap();
+	assert_eq!(result["skippedRows"], 1);
 	let row = b.rows().await.pop().unwrap();
-	assert_eq!(row.sync_status, "failed");
-	assert!(row.transactions_cursor.is_none());
-	assert!(Account::query().all(&b.state.db).await.unwrap().is_empty());
+	assert_eq!(row.sync_status, "synced");
+	assert_eq!(row.transactions_cursor.as_deref(), Some("first"));
+	assert_eq!(
+		Account::query()
+			.one(&b.state.db)
+			.await
+			.unwrap()
+			.balance_minor,
+		0
+	);
+	assert!(
+		Transaction::query()
+			.all(&b.state.db)
+			.await
+			.unwrap()
+			.is_empty()
+	);
 	for (code, rate) in [("USD", "1"), ("GBP", "0.8")] {
 		openbudget_db::NewFxRate {
 			currency_code: code.into(),
@@ -656,4 +688,109 @@ async fn every_plaid_method_authenticates_before_decoding_arguments() {
 		.unwrap_err();
 		assert_eq!(err.code, "AuthenticationRequiredException");
 	}
+}
+
+#[tokio::test]
+async fn locked_missing_fx_and_mismatched_rows_do_not_block_good_rows_but_closed_accounts_abort() {
+	let b = Book::new("sandbox").await;
+	let db = &b.state.db;
+	openbudget_db::NewLedgerPeriodLock {
+		entity_id: b.id,
+		set_by: b.user,
+		lock_date: crate::api::budget::parse_timestamp("2025-01-04").unwrap(),
+	}
+	.insert(db)
+	.await
+	.unwrap();
+	let accounts = json!({"accounts":[{"account_id":"a","name":"Everyday","type":"depository"},{"account_id":"b","name":"Dollars","type":"depository","iso_currency_code":"USD"}]});
+	let mut locked = movement("locked", "2");
+	locked["date"] = json!("2025-01-04");
+	let mut mismatch = movement("mismatch", "3");
+	mismatch["iso_currency_code"] = json!("USD");
+	let mut foreign = mismatch.clone();
+	foreign["account_id"] = json!("b");
+	b.fake.exchange();
+	b.fake.queue("/accounts/get", accounts.clone());
+	b.fake.queue("/transactions/sync",json!({"added":[locked,foreign,mismatch,movement("valid","1")],"has_more":false,"next_cursor":"after"}));
+	let link = b
+		.call("exchangePublicToken", json!({"publicToken":"test"}))
+		.await
+		.unwrap();
+	assert_eq!(link["skippedRows"], 3);
+	assert_eq!(
+		b.rows().await[0].transactions_cursor.as_deref(),
+		Some("after")
+	);
+	let rows = Transaction::query().all(db).await.unwrap();
+	assert_eq!(rows.len(), 1);
+	assert_eq!(rows[0].external_id.as_deref(), Some("valid"));
+	let mut account = Account::query()
+		.filter(|a| a.id.eq(rows[0].account_id))
+		.one(db)
+		.await
+		.unwrap();
+	assert_eq!(account.balance_minor, -100);
+	account.closed_at = Some(leptoskit_db::now());
+	account.save(db).await.unwrap();
+	b.fake.queue("/accounts/get", accounts);
+	b.fake.queue(
+		"/transactions/sync",
+		json!({"added":[movement("closed","1")],"has_more":false,"next_cursor":"later"}),
+	);
+	let error = b
+		.call("syncConnection", json!({"connectionId":link["id"]}))
+		.await
+		.unwrap_err();
+	assert_eq!(
+		error.message,
+		"A closed account rejects imported transactions"
+	);
+	assert_eq!(
+		b.rows().await[0].transactions_cursor.as_deref(),
+		Some("after")
+	);
+	assert_eq!(Transaction::query().all(db).await.unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn locked_opening_balance_is_counted_and_cursor_advances() {
+	let b = Book::new("sandbox").await;
+	openbudget_db::NewLedgerPeriodLock {
+		entity_id: b.id,
+		set_by: b.user,
+		lock_date: leptoskit_db::now() + chrono::Duration::days(2),
+	}
+	.insert(&b.state.db)
+	.await
+	.unwrap();
+	b.fake.exchange();
+	b.fake.queue("/accounts/get",json!({"accounts":[{"account_id":"a","name":"Everyday","type":"depository","balances":{"current":50}}]}));
+	b.fake.queue(
+		"/transactions/sync",
+		json!({"added":[],"has_more":false,"next_cursor":"after"}),
+	);
+	let link = b
+		.call("exchangePublicToken", json!({"publicToken":"test"}))
+		.await
+		.unwrap();
+	assert_eq!(link["skippedRows"], 1);
+	assert_eq!(
+		b.rows().await[0].transactions_cursor.as_deref(),
+		Some("after")
+	);
+	assert_eq!(
+		Account::query()
+			.one(&b.state.db)
+			.await
+			.unwrap()
+			.balance_minor,
+		0
+	);
+	assert!(
+		Transaction::query()
+			.all(&b.state.db)
+			.await
+			.unwrap()
+			.is_empty()
+	);
 }

@@ -1,5 +1,5 @@
 //! Fetch a bounded batch before opening the database transaction. A failed
-//! page, conversion or write leaves the cursor and register at the same point.
+//! page or database write leaves the cursor and register at the same point.
 use std::collections::HashMap;
 
 use chrono::DateTime;
@@ -22,9 +22,7 @@ use openbudget_db::NewTransactionLine;
 use openbudget_db::Payee;
 use openbudget_db::PlaidConnection;
 use openbudget_db::Transaction;
-use openbudget_db::TransactionLine;
 use openbudget_db::TransactionRule;
-use openbudget_db::Transfer;
 use openbudget_money::MAX_SAFE_MINOR;
 use openbudget_money::currency_decimals_for_code;
 use openbudget_money::currency_for_code;
@@ -66,11 +64,9 @@ struct Balances {
 #[derive(Deserialize)]
 struct Page {
 	added: Option<Vec<Box<RawValue>>>,
-	#[serde(default)]
-	modified: Vec<Box<RawValue>>,
-	// Consume tombstones without deleting local posted history.
-	#[serde(default, rename = "removed")]
-	_removed: Vec<serde::de::IgnoredAny>,
+	// PARITY-SEAM: Apply modified rows only through the register writer with
+	// journal, lock, reconciliation and audit checks and preservation of user edits.
+	// Removed rows also leave local history intact.
 	next_cursor: Option<String>,
 	has_more: bool,
 }
@@ -149,7 +145,7 @@ pub(super) async fn refresh(
 	original: &PlaidConnection,
 	token: &str,
 	linked: bool,
-) -> Result<PlaidConnection, ApiError> {
+) -> Result<(PlaidConnection, u32), ApiError> {
 	if entity.archived_at.is_some() {
 		return Err(invalid("An archived entity rejects imports"));
 	}
@@ -185,8 +181,7 @@ pub(super) async fn refresh(
 		let added = page
 			.added
 			.ok_or_else(|| invalid("Plaid transactions payload is invalid."))?;
-		changes.extend(added.into_iter().map(|v| (v, false)));
-		changes.extend(page.modified.into_iter().map(|v| (v, true)));
+		changes.extend(added);
 		if page.has_more && (page.next_cursor.is_none() || page.next_cursor == cursor) {
 			return Err(invalid("Plaid did not advance the transaction cursor."));
 		}
@@ -222,7 +217,8 @@ pub(super) async fn refresh(
 		.first(&tx)
 		.await?
 		.map(|l| l.lock_date);
-	let batch = Batch {
+	let mut batch = Batch {
+		skipped: 0,
 		tx: &tx,
 		entity,
 		day,
@@ -258,12 +254,13 @@ pub(super) async fn refresh(
 			.await?;
 		local.insert(id, updated);
 	}
-	for (raw, modified) in changes {
+	for raw in changes {
 		let Ok(movement) = serde_json::from_str::<Movement>(raw.get()) else {
+			batch.skipped += 1;
 			continue;
 		};
 		if let Some(account) = local.get_mut(&movement.account_id) {
-			batch.movement(account, movement, modified).await?;
+			batch.movement(account, movement).await?;
 		}
 	}
 	row.transactions_cursor = cursor;
@@ -271,11 +268,17 @@ pub(super) async fn refresh(
 	row.last_synced_at = Some(leptoskit_db::now());
 	row.last_sync_error = None;
 	row.save(&tx).await?;
+	let skipped = batch.skipped;
 	tx.commit().await?;
-	Ok(row)
+	// PARITY-SEAM: Publish committed account changes and imported transaction months.
+	if skipped > 0 {
+		eprintln!("Plaid import skipped {skipped} rows");
+	}
+	Ok((row, skipped))
 }
 
 struct Batch<'a> {
+	skipped: u32,
 	tx: &'a Tx,
 	entity: &'a Entity,
 	day: DateTime<Utc>,
@@ -284,7 +287,7 @@ struct Batch<'a> {
 
 impl Batch<'_> {
 	async fn account(
-		&self,
+		&mut self,
 		raw: RemoteAccount,
 		existing: Option<Account>,
 		connection: Id<PlaidConnection>,
@@ -397,7 +400,8 @@ impl Batch<'_> {
 				.value_minor;
 		} else if new && opening && value != 0 {
 			if self.lock.is_some_and(|d| self.day <= d) {
-				return Err(invalid("The opening balance date is locked."));
+				self.skipped += 1;
+				return Ok(account);
 			}
 			self.write(
 				&mut account,
@@ -405,7 +409,6 @@ impl Batch<'_> {
 				value,
 				None,
 				"Opening balance".into(),
-				None,
 				None,
 			)
 			.await?;
@@ -417,19 +420,16 @@ impl Batch<'_> {
 		Ok(account)
 	}
 
-	async fn movement(
-		&self,
-		account: &mut Account,
-		m: Movement,
-		modified: bool,
-	) -> Result<(), ApiError> {
+	async fn movement(&mut self, account: &mut Account, m: Movement) -> Result<(), ApiError> {
 		let id = m.transaction_id.trim();
-		if m.pending == Some(true)
-			|| id.is_empty()
-			|| id.chars().count() > 255
-			|| id.chars().any(char::is_control)
-			|| account.balance_source != "transactions"
-		{
+		if m.pending == Some(true) || account.balance_source != "transactions" {
+			return Ok(());
+		}
+		if account.closed_at.is_some() {
+			return Err(invalid("A closed account rejects imported transactions"));
+		}
+		if id.is_empty() || id.chars().count() > 255 || id.chars().any(char::is_control) {
+			self.skipped += 1;
 			return Ok(());
 		}
 		let date = m.date.and_hms_opt(0, 0, 0).unwrap().and_utc();
@@ -438,23 +438,21 @@ impl Batch<'_> {
 			|| self.lock.is_some_and(|d| date <= d)
 			|| account.reconciled_through_date.is_some_and(|d| date <= d)
 		{
+			self.skipped += 1;
 			return Ok(());
-		}
-		if account.closed_at.is_some() {
-			return Err(invalid("A closed account rejects imported transactions"));
 		}
 		if m.iso_currency_code
 			.as_deref()
 			.is_some_and(|c| !c.eq_ignore_ascii_case(&account.currency_code))
 		{
-			return Err(invalid(
-				"Plaid transaction currency does not match the account.",
-			));
+			self.skipped += 1;
+			return Ok(());
 		}
 		let Some(amount) = minor(&m.amount, &account.currency_code)
 			.filter(|a| *a != 0)
 			.map(|a| -a)
 		else {
+			self.skipped += 1;
 			return Ok(());
 		};
 		let existing = Transaction::query()
@@ -465,22 +463,7 @@ impl Batch<'_> {
 			})
 			.first(self.tx)
 			.await?;
-		if let Some(t) = &existing
-			&& (!modified
-				|| t.status == "reconciled"
-				|| t.kind != "standard"
-				|| self.lock.is_some_and(|d| t.date <= d)
-				|| account.reconciled_through_date.is_some_and(|d| t.date <= d))
-		{
-			return Ok(());
-		}
-		if let Some(t) = &existing
-			&& Transfer::query()
-				.filter(|pair| pair.from_transaction_id.eq(t.id) | pair.to_transaction_id.eq(t.id))
-				.first(self.tx)
-				.await?
-				.is_some()
-		{
+		if existing.is_some() {
 			return Ok(());
 		}
 		let merchant = m
@@ -503,7 +486,6 @@ impl Batch<'_> {
 			Some(id.into()),
 			description,
 			merchant,
-			existing,
 		)
 		.await?;
 		account.save(self.tx).await?;
@@ -512,25 +494,32 @@ impl Batch<'_> {
 
 	// PARITY-SEAM: share the register writer's FX, rule and lock checks when exposed.
 	async fn write(
-		&self,
+		&mut self,
 		account: &mut Account,
 		date: DateTime<Utc>,
 		amount: i64,
 		external: Option<String>,
 		description: String,
 		merchant: Option<&str>,
-		existing: Option<Transaction>,
 	) -> Result<(), ApiError> {
 		let tx = self.tx;
 		let entity_id = self.entity.id;
-		let (base, rate, rate_date, source) = fx::quote(
+		let (base, rate, rate_date, source) = match fx::quote(
 			tx,
 			&account.currency_code,
 			&self.entity.base_currency_code,
 			date,
 			amount,
 		)
-		.await?;
+		.await
+		{
+			Ok(quote) => quote,
+			Err(e) if e.code == "FxRateUnavailableException" => {
+				self.skipped += 1;
+				return Ok(());
+			}
+			Err(e) => return Err(e),
+		};
 		let payee = if let Some(name) = merchant {
 			Some(
 				match Payee::query()
@@ -553,90 +542,63 @@ impl Batch<'_> {
 		} else {
 			None
 		};
-		let old = existing.as_ref().map_or(0, |t| t.amount_minor);
 		let balance = account
 			.balance_minor
-			.checked_sub(old)
-			.and_then(|n| n.checked_add(amount))
+			.checked_add(amount)
 			.filter(|n| (-MAX_SAFE_MINOR..=MAX_SAFE_MINOR).contains(n))
 			.ok_or_else(|| invalid("Account balance exceeds the ledger range."))?;
-		if let Some(mut t) = existing {
-			let mut lines = TransactionLine::query()
-				.filter(|l| l.transaction_id.eq(t.id))
-				.all(tx)
-				.await?;
-			// Never rewrite a user split or an accounting posting from provider data.
-			if lines.len() != 1 || lines[0].ledger_account_id.is_some() {
-				return Ok(());
-			}
-			let line = &mut lines[0];
-			line.amount_minor = amount;
-			line.base_amount_minor = base;
-			line.save(tx).await?;
-			t.date = date;
-			t.amount_minor = amount;
-			t.base_amount_minor = base;
-			t.fx_rate = rate;
-			t.fx_rate_date = rate_date;
-			t.fx_rate_source = source;
-			t.description = description;
-			t.payee_id = payee;
-			t.revision += 1;
-			t.save(tx).await?;
+		let kind = if external.is_some() {
+			"standard"
 		} else {
-			let kind = if external.is_some() {
-				"standard"
-			} else {
-				"openingBalance"
-			};
-			let t = NewTransaction {
-				entity_id,
-				account_id: account.id,
-				date,
-				amount_minor: amount,
-				base_amount_minor: base,
-				fx_rate: rate,
-				fx_rate_date: rate_date,
-				fx_rate_source: source,
-				kind: kind.into(),
-				status: "uncleared".into(),
-				flag: None,
-				payee_id: payee,
-				description,
-				memo: None,
-				external_id: external,
-				recurring_transaction_id: None,
-				revision: 0,
-			}
-			.insert(tx)
-			.await?;
-			let envelope_id = if account.on_budget
-				&& amount < 0
-				&& let Some(p) = payee
-			{
-				TransactionRule::query()
-					.filter(|r| r.entity_id.eq(entity_id) & r.payee_id.eq(p) & r.enabled.eq(true))
-					.first(tx)
-					.await?
-					.map(|r| r.envelope_id)
-			} else {
-				None
-			};
-			NewTransactionLine {
-				transaction_id: t.id,
-				amount_minor: amount,
-				base_amount_minor: base,
-				envelope_id,
-				ledger_account_id: None,
-				tax_category_code: None,
-				business_use_percent: None,
-				sales_tax_minor: None,
-				memo: None,
-				sort_order: 0,
-			}
-			.insert(tx)
-			.await?;
+			"openingBalance"
+		};
+		let t = NewTransaction {
+			entity_id,
+			account_id: account.id,
+			date,
+			amount_minor: amount,
+			base_amount_minor: base,
+			fx_rate: rate,
+			fx_rate_date: rate_date,
+			fx_rate_source: source,
+			kind: kind.into(),
+			status: "uncleared".into(),
+			flag: None,
+			payee_id: payee,
+			description,
+			memo: None,
+			external_id: external,
+			recurring_transaction_id: None,
+			revision: 0,
 		}
+		.insert(tx)
+		.await?;
+		let envelope_id = if account.on_budget
+			&& amount < 0
+			&& let Some(p) = payee
+		{
+			TransactionRule::query()
+				.filter(|r| r.entity_id.eq(entity_id) & r.payee_id.eq(p) & r.enabled.eq(true))
+				.first(tx)
+				.await?
+				.map(|r| r.envelope_id)
+		} else {
+			None
+		};
+		NewTransactionLine {
+			transaction_id: t.id,
+			amount_minor: amount,
+			base_amount_minor: base,
+			envelope_id,
+			ledger_account_id: None,
+			tax_category_code: None,
+			business_use_percent: None,
+			sales_tax_minor: None,
+			memo: None,
+			sort_order: 0,
+		}
+		.insert(tx)
+		.await?;
 		account.balance_minor = balance;
 		Ok(())
 	}
