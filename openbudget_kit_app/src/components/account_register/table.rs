@@ -353,7 +353,7 @@ impl Ledger {
 	pub(super) fn narrowed(&self) -> bool {
 		self.filter != Filter::All
 			|| !self.search.is_empty()
-			|| self.view.with_untracked(ViewOptions::narrows)
+			|| self.view.try_with_untracked(ViewOptions::narrows).unwrap_or(false)
 	}
 
 	fn matches(&self, row: &TransactionView) -> bool {
