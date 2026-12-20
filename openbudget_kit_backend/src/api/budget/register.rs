@@ -350,7 +350,7 @@ impl Register {
 					.filter(|r| r.user_id.eq(user) & r.entity_id.eq(k))
 					.first(&tx)
 					.await?
-					.is_some_and(|r| RoleLevel::parse(&r.role) >= role)
+					.is_some_and(|r| role.granted_to_member(&r.role))
 			{
 				return Err(ApiError::forbidden("Access denied."));
 			}

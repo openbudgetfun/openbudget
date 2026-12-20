@@ -97,7 +97,7 @@ pub struct CachedPat {
 /// The names predate the role table: `Viewer` is reading, `Editor` is moving
 /// money and editing the plan, and `Owner` is the owner-only tasks (delete,
 /// archive, export, rename, base currency, accounting mode, admins).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RoleLevel {
 	/// See the entity and everything in it.
 	Viewer = 0,
@@ -140,6 +140,14 @@ impl RoleLevel {
 			"viewer" => self == Self::Viewer,
 			_ => false,
 		}
+	}
+
+	/// Whether a member row holding `role` may perform this kind of action.
+	/// Only `entity.owner_id` is the owner, so a member row claiming that role
+	/// is given a viewer's access.
+	#[must_use]
+	pub fn granted_to_member(self, role: &str) -> bool {
+		self.granted_by(if role == "owner" { "viewer" } else { role })
 	}
 }
 
