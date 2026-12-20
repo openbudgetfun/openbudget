@@ -1123,4 +1123,6 @@ async fn account_creation_then_enable_leave_one_link() {
 	assert_eq!(links[0]["id"], json!(key));
 }
 
+// These need the disposable PostgreSQL that `recovery/rehearse.py` starts.
+#[cfg(feature = "history-rehearsal")]
 mod postgres;
