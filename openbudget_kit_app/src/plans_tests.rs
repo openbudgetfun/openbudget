@@ -46,7 +46,7 @@ async fn opened(api: &mut Fixture, platform: Platform, held: Value) -> WidgetTes
 			entity_id: "home".into(),
 		},
 	);
-	resize(&mut tester, 390.0, 2200.0);
+	resize(&mut tester, 390.0, 3200.0);
 	api.expect("entity/get", Some("test-token"), json!({"entityId": "home"}))
 		.await
 		.reply(household());
@@ -333,7 +333,7 @@ async fn a_failed_read_offers_a_retry() {
 					entity_id: "home".into(),
 				},
 			);
-			resize(&mut tester, 390.0, 2200.0);
+			resize(&mut tester, 390.0, 3200.0);
 			api.expect("entity/get", Some("test-token"), json!({"entityId": "home"}))
 				.await
 				.reply(household());
