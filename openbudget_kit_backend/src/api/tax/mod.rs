@@ -2,7 +2,11 @@
 //!
 //! Every handler authenticates, then proves the caller's role on the entity
 //! before it reads or writes. Figures come from the rule packs in
-//! `openbudget_core::tax`, so a report and an assistant answer never differ.
+//! `openbudget_core::tax`.
+//!
+//! PARITY-SEAM: the MCP `get_tax_report` tool (`mcp/native.rs`) still calls
+//! the legacy `openbudget_core::tax::compute_tax_report`, so its figures can
+//! differ from `getReport` until it calls `report::get` through these packs.
 
 mod coding;
 mod export;
