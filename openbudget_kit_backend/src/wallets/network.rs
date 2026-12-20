@@ -192,6 +192,21 @@ impl Network {
 		self.entry().native.decimals
 	}
 
+	/// The network's EIP-155 chain id; `None` off EVM. Kept from the earlier
+	/// network rules so the catalogue stays one source for every reader.
+	pub fn evm_chain_id(self) -> Option<u64> {
+		match self {
+			Self::EthereumMainnet => Some(1),
+			Self::OpMainnet => Some(10),
+			Self::PolygonPos => Some(137),
+			Self::BnbSmartChain => Some(56),
+			Self::ArbitrumOne => Some(42161),
+			Self::AvalancheCChain => Some(43114),
+			Self::BaseMainnet => Some(8453),
+			_ => None,
+		}
+	}
+
 	/// CoinGecko coin id of the native coin.
 	pub fn coingecko_id(self) -> Option<&'static str> {
 		self.entry().coingecko_id

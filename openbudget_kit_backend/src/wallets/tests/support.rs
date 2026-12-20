@@ -22,7 +22,9 @@ use openbudget_db::AccountValuation;
 use openbudget_db::Db;
 use openbudget_db::Entity;
 use openbudget_db::Id;
+use openbudget_db::NewAccount;
 use openbudget_db::NewEntity;
+use openbudget_db::NewWallet;
 use openbudget_db::Wallet;
 
 use crate::BackendState;
@@ -31,6 +33,7 @@ use crate::wallets::Caller;
 use crate::wallets::Wallets;
 use crate::wallets::decimal::ExactDecimal;
 use crate::wallets::http::FakeHttp;
+use crate::wallets::network::ChainFamily;
 use crate::wallets::network::Network;
 use crate::wallets::provider::ProviderError;
 use crate::wallets::provider::ProviderHolding;
@@ -38,6 +41,8 @@ use crate::wallets::provider::ProviderMovement;
 use crate::wallets::provider::ProviderPrice;
 use crate::wallets::provider::ProviderTransaction;
 use crate::wallets::provider::ReadRequest;
+use crate::wallets::provider::Registration;
+use crate::wallets::provider::Registry;
 use crate::wallets::provider::Snapshot;
 use crate::wallets::provider::WalletProvider;
 use crate::wallets::provider::confidence;
@@ -125,7 +130,6 @@ pub struct Book {
 	pub settings: Arc<Mutex<HashMap<String, String>>>,
 	pub events: Arc<Mutex<Vec<(&'static str, Option<Id<Account>>)>>>,
 	pub logs: Arc<Mutex<Vec<String>>>,
-	pub http: Arc<FakeHttp>,
 }
 
 impl Book {
@@ -171,7 +175,6 @@ impl Book {
 		let now = Arc::new(Mutex::new(utc(2026, 1, 1)));
 		let events: Arc<Mutex<Vec<(&'static str, Option<Id<Account>>)>>> = Arc::default();
 		let logs: Arc<Mutex<Vec<String>>> = Arc::default();
-		let http = Arc::new(FakeHttp::unreachable());
 		let mut wallets = Wallets::new(state.clone());
 		let clock = now.clone();
 		wallets.clock = Arc::new(move || *clock.lock().unwrap());
@@ -182,7 +185,7 @@ impl Book {
 			Arc::new(move |_, scope, account| recorded.lock().unwrap().push((scope, account)));
 		let lines = logs.clone();
 		wallets.log = Arc::new(move |line| lines.lock().unwrap().push(line.to_owned()));
-		wallets.http = http.clone();
+		wallets.http = Arc::new(FakeHttp::unreachable());
 		wallets.throttle = chrono::Duration::zero();
 		let mut book = Self {
 			db,
@@ -195,7 +198,6 @@ impl Book {
 			settings,
 			events,
 			logs,
-			http,
 		};
 		book.script(Scripted::fixed(snapshot(None, Vec::new())));
 		book
@@ -221,6 +223,22 @@ impl Book {
 		self.wallets.factory = Some(Arc::new(move |_, _| {
 			Ok(provider.clone() as Arc<dyn WalletProvider>)
 		}));
+	}
+
+	/// Registers `provider` as `family`'s only reader, its settings present,
+	/// and drops any factory override, so connect and preview go through the
+	/// registry as in production.
+	pub fn register(&mut self, family: ChainFamily, provider: Arc<Scripted>) {
+		let mut registry = Registry::default();
+		registry.registrations.insert(
+			family,
+			Registration {
+				factory: Arc::new(move |_, _| Ok(provider.clone() as Arc<dyn WalletProvider>)),
+				has_secret: Arc::new(|_| true),
+			},
+		);
+		self.wallets.registry = registry;
+		self.wallets.factory = None;
 	}
 
 	pub fn events(&self) -> Vec<(&'static str, Option<Id<Account>>)> {
@@ -254,6 +272,76 @@ impl Book {
 				None,
 			)
 			.await
+	}
+
+	/// Inserts a pending wallet and its valuation-backed account directly,
+	/// as the earlier server's tests did, without reading the chain.
+	pub async fn seed_wallet(
+		&self,
+		network: Network,
+		address: &str,
+		last_synced_at: Option<DateTime<Utc>>,
+	) -> Wallet {
+		let account = NewAccount {
+			entity_id: self.entity.id,
+			name: format!("{} wallet", network.name()),
+			kind: "crypto".into(),
+			currency_code: "USD".into(),
+			balance_source: "valuations".into(),
+			balance_minor: 0,
+			on_budget: false,
+			institution_id: None,
+			plaid_connection_id: None,
+			plaid_account_id: None,
+			reported_balance_minor: None,
+			reported_balance_at: None,
+			ledger_account_id: None,
+			reconciled_through_date: None,
+			note: None,
+			sort_order: 0,
+			closed_at: None,
+		}
+		.insert(&self.db)
+		.await
+		.unwrap();
+		NewWallet {
+			entity_id: self.entity.id,
+			account_id: account.id,
+			network: network.name().into(),
+			address: address.into(),
+			scan_networks: None,
+			descriptor_ciphertext: None,
+			descriptor_nonce: None,
+			label: Some("Treasury".into()),
+			last_signature: None,
+			sync_status: "pending".into(),
+			last_synced_at,
+			last_sync_error: None,
+		}
+		.insert(&self.db)
+		.await
+		.unwrap()
+	}
+
+	/// Request headers that carry this person's session.
+	pub fn headers(&self) -> axum::http::HeaderMap {
+		let mut headers = axum::http::HeaderMap::new();
+		headers.insert(
+			"authorization",
+			format!("Bearer {}", self.token).parse().unwrap(),
+		);
+		headers
+	}
+
+	/// The log lines that count vendor requests.
+	pub fn request_lines(&self) -> Vec<String> {
+		self.logs
+			.lock()
+			.unwrap()
+			.iter()
+			.filter(|line| line.starts_with("wallet.vendor.requests"))
+			.cloned()
+			.collect()
 	}
 
 	pub async fn wallet(&self, id: Id<Wallet>) -> Option<Wallet> {

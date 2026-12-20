@@ -234,14 +234,18 @@ async fn verify_full_parity(client: Client, origin: &str) {
 			.await,
 		Err(Error::Server { status: 403, .. })
 	));
-	for method in ["preview", "connect", "create", "sync"] {
+	// Without provider settings a chain read fails closed (503) and writes
+	// nothing; a request missing its address is refused (400) before any
+	// read; a method the wallet router does not have is not found (404).
+	for (method, status) in [("preview", 400), ("connect", 400), ("create", 404), ("sync", 503)] {
 		let request = json!({"walletId":wallet, "entityId":entity, "accountId":account});
-		assert!(matches!(
-			client
-				.call::<_, Value>("wallet", method, &request, Some(&beta))
-				.await,
-			Err(Error::Server { status: 503, .. })
-		));
+		let result = client
+			.call::<_, Value>("wallet", method, &request, Some(&beta))
+			.await;
+		assert!(
+			matches!(result, Err(Error::Server { status: actual, .. }) if actual == status),
+			"{method}"
+		);
 	}
 	let tx: Vec<Value> = client
 		.call("wallet", "listTransactions", &args, Some(&beta))

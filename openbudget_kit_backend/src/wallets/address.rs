@@ -398,7 +398,7 @@ fn ton_testnet(value: &str) -> bool {
 	crc16_xmodem(&bytes[..34]) == expected
 }
 
-fn crc16_xmodem(bytes: &[u8]) -> u16 {
+pub(crate) fn crc16_xmodem(bytes: &[u8]) -> u16 {
 	let mut crc: u16 = 0;
 	for byte in bytes {
 		crc ^= u16::from(*byte) << 8;
@@ -513,8 +513,8 @@ fn solana_address(value: &str) -> bool {
 		&& base58_decode(value, BITCOIN).is_some_and(|bytes| bytes.len() == 32)
 }
 
-const BITCOIN: &[u8; 58] = b"123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
-const RIPPLE: &[u8; 58] = b"rpshnaf39wBUDNEGHJKLM4PQRST7VWXYZ2bcdeCg65jkm8oFqi1tuvAxyz";
+pub(crate) const BITCOIN: &[u8; 58] = b"123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+pub(crate) const RIPPLE: &[u8; 58] = b"rpshnaf39wBUDNEGHJKLM4PQRST7VWXYZ2bcdeCg65jkm8oFqi1tuvAxyz";
 
 /// Base58 to bytes, or `None` for a character outside `alphabet`.
 pub(crate) fn base58_decode(value: &str, alphabet: &[u8; 58]) -> Option<Vec<u8>> {
@@ -540,7 +540,7 @@ pub(crate) fn base58_decode(value: &str, alphabet: &[u8; 58]) -> Option<Vec<u8>>
 	Some(decoded)
 }
 
-fn base58_encode(bytes: &[u8], alphabet: &[u8; 58]) -> String {
+pub(crate) fn base58_encode(bytes: &[u8], alphabet: &[u8; 58]) -> String {
 	let mut digits: Vec<u8> = Vec::new();
 	for byte in bytes {
 		let mut carry = u32::from(*byte);
