@@ -437,6 +437,38 @@ async fn each_schedule_says_when_it_lands_and_whether_its_category_has_the_money
 }
 
 #[tokio::test]
+async fn a_failed_due_count_still_shows_every_schedule_without_a_due_banner() {
+	LocalSet::new()
+		.run_until(async {
+			let mut api = Fixture::new().await;
+			let mut household = Household::full();
+			household.due = 2;
+			let (mut tester, _) = mount(api.session.clone(), Recurring::new("home"));
+			resize(&mut tester, 390.0, 2600.0);
+			let load = api.load("test-token", "home").await;
+			load.list.unwrap().reply(household.schedules.clone());
+			load.due.unwrap().fail(503, json!({}));
+			load.accounts.unwrap().reply(household.accounts.clone());
+			load.month.unwrap().reply(household.month.clone());
+			load.payees.unwrap().reply(household.payees.clone());
+			wait_for_widget(&mut tester, &Finder::test_id("primary-action")).await;
+			tester
+				.get_by_text("5 schedules · 1 paused or ended")
+				.unwrap();
+			absent(&tester, &Finder::test_id("recurring-due"));
+			absent(
+				&tester,
+				&Finder::text(
+					"Could not load your schedules. Nothing has changed. Check your connection \
+					 and try again.",
+				),
+			);
+			api.quiet().await;
+		})
+		.await;
+}
+
+#[tokio::test]
 async fn a_bill_already_paid_this_month_says_so_instead_of_asking_again() {
 	LocalSet::new()
 		.run_until(async {

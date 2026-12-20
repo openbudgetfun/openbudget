@@ -843,7 +843,16 @@ impl Screen {
 					async move {
 						let (rows, due, accounts, month, payees) = futures::try_join!(
 							client.list_recurring(&token, &entity),
-							client.count_recurring_due(&token, &entity),
+							// The due count only adds a banner: without it the
+							// schedules still read, and nothing says "due".
+							async {
+								Ok::<_, Error>(
+									client
+										.count_recurring_due(&token, &entity)
+										.await
+										.unwrap_or(0),
+								)
+							},
 							client.list_accounts(&token, &entity),
 							// Funding is extra: without it the rows still read.
 							async {
