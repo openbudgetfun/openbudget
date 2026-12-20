@@ -34,6 +34,8 @@ mod import_tests;
 #[cfg(test)]
 mod join_tests;
 #[cfg(test)]
+mod plans_tests;
+#[cfg(test)]
 mod recurring_tests;
 #[cfg(test)]
 mod reflect_tests;

@@ -25,6 +25,7 @@ use serde_json::json;
 use crate::components::account_register::REGISTER_SHORTCUTS;
 use crate::components::ai_connections;
 use crate::components::people;
+use crate::components::plans;
 use crate::components::private_mode;
 use crate::components::budget_navigation::books_available;
 use crate::components::budget_navigation::navigation_row;
@@ -896,6 +897,7 @@ pub fn Page(route: &More, navigation: &Navigation) -> Element {
 	let ai_apps = remember_keyed(&(key.clone(), "ai-apps"), || false);
 	let people_open = remember_keyed(&(key.clone(), "people"), || false);
 	let private_open = remember_keyed(&(key.clone(), "private-mode"), || false);
+	let plan_open = remember_keyed(&(key.clone(), "plan"), || false);
 
 	let content = View()
 		.class("w-full gap-8")
@@ -918,7 +920,8 @@ pub fn Page(route: &More, navigation: &Navigation) -> Element {
 						.children(keyboard)
 						.child(ai_connections::section(ai_apps))
 						.child(account(navigation, &session))
-						.child(private_mode::section(private_open)),
+						.child(private_mode::section(private_open))
+						.child(plans::section(plan_open)),
 				),
 		);
 
@@ -947,6 +950,11 @@ pub fn Page(route: &More, navigation: &Navigation) -> Element {
 			private_open
 				.get()
 				.then(|| private_mode::sheet(&session, private_open)),
+		)
+		.children(
+			plan_open
+				.get()
+				.then(|| plans::sheet(&session, &route.entity_id, plan_open)),
 		)
 		.children(
 			people_open

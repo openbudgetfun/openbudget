@@ -22,6 +22,7 @@ pub(crate) mod jot;
 pub(crate) mod ledger_icons;
 pub(crate) mod ledger_layout;
 pub(crate) mod people;
+pub(crate) mod plans;
 pub(crate) mod private_mode;
 
 pub mod move_money;
