@@ -11,7 +11,10 @@ mod selection;
 mod table;
 #[cfg(all(target_arch = "wasm32", feature = "web"))]
 mod touch;
+#[cfg(test)]
+mod tracking_tests;
 mod transfer;
+mod valuation;
 mod view;
 mod wallet;
 
@@ -46,6 +49,8 @@ use crate::remember_keyed;
 use leptoskit_skribble::ink::tone_class;
 use openbudget_api::Account;
 use openbudget_api::AccountBalancesView;
+use openbudget_messages::En;
+use openbudget_messages::Messages;
 use leptoskit::reactive::UpdateUntracked;
 
 use crate::components::balances::budget_amount;
@@ -210,6 +215,8 @@ pub(crate) fn page(route: &Accounts, navigation: &Navigation) -> Element {
 					}
 					if register::is_watched_wallet(account) {
 						wallet::page(&ctx, account)
+					} else if account.balance_source == "valuations" {
+						valuation::page(&ctx, account, account.id.as_deref().unwrap_or_default())
 					} else {
 						register_frame(&ctx, account, wide)
 					}
@@ -306,7 +313,7 @@ fn overview(ctx: &Context, accounts: &[Account]) -> Element {
 	let mut list = View().role(Role::List);
 	for (index, account) in accounts
 		.iter()
-		.filter(|account| account.on_budget || account.closed_at.is_some())
+		.filter(|account| account.on_budget && account.closed_at.is_none())
 		.enumerate()
 	{
 		let Some(id) = &account.id else { continue };
@@ -315,9 +322,7 @@ fn overview(ctx: &Context, accounts: &[Account]) -> Element {
 		let settings_nav = nav.clone();
 		let settings = ctx.route.clone().with_sheet(&format!("account:{id}"));
 		let overdrawn = calm::overdrawn(account.balance_minor, &account.currency_code);
-		let status = if account.closed_at.is_some() {
-			" · Closed"
-		} else if overdrawn.is_some() && account.kind == "creditCard" {
+		let status = if overdrawn.is_some() && account.kind == "creditCard" {
 			// A card's balance below zero is what is owed on it, not a fault,
 			// and its figure already says "owed".
 			""
@@ -333,7 +338,7 @@ fn overview(ctx: &Context, accounts: &[Account]) -> Element {
 				index,
 				destination,
 				settings,
-				&format!("{}{status}", calm::account_kind_name(&account.kind)),
+				&format!("{}{status}", account::kind_name(&account.kind)),
 				overdrawn.filter(|_| account.kind != "creditCard"),
 			));
 			continue;
@@ -378,7 +383,7 @@ fn overview(ctx: &Context, accounts: &[Account]) -> Element {
 							overdrawn,
 							Some(format!(
 								"{}{currency}{status}{owes}",
-								calm::account_kind_name(&account.kind)
+								account::kind_name(&account.kind)
 							)),
 							false,
 						)
@@ -574,7 +579,7 @@ fn overview(ctx: &Context, accounts: &[Account]) -> Element {
 			.class("flex-row flex-wrap gap-3.5")
 			.children(cards);
 	}
-	if list.children.is_empty() {
+	if list.children.is_empty() && accounts.iter().all(|a| a.closed_at.is_some()) {
 		list = calm::empty("No accounts yet.", None);
 	}
 	let tracking = tracking_section(ctx, accounts, grid);
@@ -607,10 +612,12 @@ fn overview(ctx: &Context, accounts: &[Account]) -> Element {
 			)
 			.children(notice)
 			.children(total)
+			.children(valuation::overview(ctx, accounts))
 			.child(list)
 			.children(tracking)
 			.children(trend)
-			.child(wallets),
+			.child(wallets)
+			.child(account::closed(ctx, accounts)),
 	)
 }
 
@@ -870,7 +877,7 @@ fn tracking_section(ctx: &Context, accounts: &[Account], grid: bool) -> Option<E
 				index + 20,
 				destination,
 				settings,
-				calm::account_kind_name(&account.kind),
+				account::kind_name(&account.kind),
 				overdrawn.filter(|_| account.kind != "creditCard" && account.kind != "loan"),
 			))
 		});
@@ -907,7 +914,7 @@ fn tracking_section(ctx: &Context, accounts: &[Account], grid: bool) -> Option<E
 							&account.name,
 							&figure,
 							overdrawn,
-							Some(calm::account_kind_name(&account.kind).to_owned()),
+							Some(account::kind_name(&account.kind).to_owned()),
 							false,
 						)
 						.class("relative min-h-16 min-w-0 flex-1 px-2")
@@ -1113,6 +1120,11 @@ fn balance_strip(ctx: &Context, account: &Account, balances: RwSignal<Balances>)
 		.test_id("register-balances")
 		.class("flex-row flex-wrap items-end justify-between gap-x-8 min-[900px]:gap-x-12 gap-y-2 px-4 py-3 min-[900px]:px-5 min-[900px]:py-3.5")
 		.child(working_balance);
+	if let Balances::Ready(value) = &state
+		&& let Some(reported) = value.reported_balance_minor
+	{
+		strip = strip.child(figure(En.tracking_reported(), Some(reported), false));
+	}
 	if !matches!(state, Balances::Failed) {
 		strip = strip.child(
 			View()
@@ -1251,7 +1263,10 @@ fn register_frame(ctx: &Context, account: &Account, wide: bool) -> Element {
 								.on_press(move || add.open_sheet(add_route.clone(), add_focus))
 						})),
 				)
+				.children(account.closed_at.is_some().then(|| Text(En.tracking_closed_badge())))
 				.child(balance_strip(ctx, account, balances))
+				.children(valuation::loan(account))
+				.children(valuation::detail(ctx, account))
 				.children((!wide && writable && !adding).then(|| {
 					SketchPrimary("Add transaction")
 						.focus_on(add_focus)
