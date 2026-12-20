@@ -162,12 +162,21 @@ impl Authority {
 					.map_err(|_| ProblemCode::BudgetUnavailable)?;
 				let rid: Id<ReceiptAttachment> = Id::from_uuid(receipt_id);
 				let row = ReceiptAttachment::query()
-					.filter(|r| r.id.eq(rid) & r.entity_id.eq(eid))
+					.filter(|r| {
+						r.id.eq(rid)
+							& r.entity_id.eq(eid)
+							& r.inbox_upload.eq(true)
+							& r.inbox_kept_at.is_not_null()
+					})
 					.first(&state.db)
 					.await
 					.map_err(|_| ProblemCode::ServiceUnavailable)?
 					.ok_or(ProblemCode::UnreadableDocument)?;
-				let path = row.storage_path.ok_or(ProblemCode::UnreadableDocument)?;
+				// A kept PDF keeps its upload; only a compacted photo has its
+				// own path.
+				let path = row
+					.storage_path
+					.unwrap_or_else(|| format!("receipts/{}/{}", row.entity_id, row.id));
 				Url::parse(&format!("https://blob.internal/{path}"))
 					.map_err(|_| ProblemCode::ServiceUnavailable)
 			}

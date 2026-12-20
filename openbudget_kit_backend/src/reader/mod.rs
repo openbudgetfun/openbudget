@@ -954,3 +954,9 @@ fn problem(code: ProblemCode) -> Problem {
 		message: message.into(),
 	}
 }
+
+/// The text layer of each page of a receipt PDF, read in process with the
+/// reader's bounded parser. Nothing leaves the server.
+pub(crate) fn receipt_pdf_pages(bytes: &[u8], max_pages: usize) -> Result<Vec<String>, ProblemCode> {
+	pdf::page_texts(bytes, max_pages)
+}
