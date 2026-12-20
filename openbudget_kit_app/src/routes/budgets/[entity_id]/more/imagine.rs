@@ -8,6 +8,8 @@
 
 use std::collections::BTreeMap;
 
+use openbudget_messages::En;
+use openbudget_messages::Messages;
 use leptoskit::native::Keyboard;
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
@@ -104,6 +106,7 @@ struct DataState {
 	start_failed: bool,
 	kept: Vec<ImaginedScenario>,
 	kept_loaded: bool,
+	kept_failed: bool,
 	run: Run,
 	future: Option<ImaginedFutureView>,
 	future_rev: u64,
@@ -149,10 +152,10 @@ impl Screen {
 		self.data.update(|d| d.start_failed = false);
 		let screen = self.clone();
 		tasks::spawn(async move {
-			let (start, kept) = futures::join!(
-				screen.base.call(|c, t, e| async move { c.imagine_start(&t, &e).await }),
-				screen.base.call(|c, t, e| async move { c.list_imagined(&t, &e).await }),
-			);
+			let start = screen
+				.base
+				.call(|c, t, e| async move { c.imagine_start(&t, &e).await })
+				.await;
 			if !screen.active() {
 				return;
 			}
@@ -181,10 +184,24 @@ impl Screen {
 					}
 					Err(_) => d.start_failed = true,
 				}
-				if let Ok(kept) = kept {
-					d.kept = kept;
+			});
+		});
+		let screen = self.clone();
+		self.data.update(|d| d.kept_failed = false);
+		tasks::spawn(async move {
+			let result = screen
+				.base
+				.call(|c, t, e| async move { c.list_imagined(&t, &e).await })
+				.await;
+			if !screen.active() {
+				return;
+			}
+			screen.data.update(|d| match result {
+				Ok(rows) => {
+					d.kept = rows;
 					d.kept_loaded = true;
 				}
+				Err(_) => d.kept_failed = true,
 			});
 		});
 	}
@@ -599,6 +616,12 @@ pub fn Page(route: &Imagine, navigation: &Navigation) -> Element {
 }
 
 fn kept(screen: &Screen, data: &DataState) -> Option<Element> {
+	if data.kept_failed {
+		let screen = screen.clone();
+		return planning::load_notice(true, true, "", En.prefs_futures_error(), move || {
+			screen.load()
+		});
+	}
 	(data.kept_loaded && !data.kept.is_empty()).then(|| {
 		let rows: Vec<_> = data
 			.kept
