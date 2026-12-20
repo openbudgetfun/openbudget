@@ -14,6 +14,7 @@ use leptoskit_auth::Account as AuthAccount;
 use openbudget_db::Db;
 use openbudget_db::Id;
 use openbudget_db::NewStripeCustomer;
+use openbudget_db::StripeCheckout;
 use openbudget_db::StripeCustomer;
 use serde_json::Value;
 use sha2::Sha256;
@@ -21,6 +22,7 @@ use sha2::Sha256;
 use super::entitlements;
 use super::entitlements::EntitlementSource;
 use super::entitlements::EntitlementStatus;
+use super::entitlements::ProviderEvent;
 use super::entitlements::SubscriptionUpdate;
 use super::errors;
 use super::json;
@@ -42,10 +44,18 @@ pub struct CheckoutRequest<'a> {
 	pub user_id: &'a str,
 	pub success_url: &'a str,
 	pub cancel_url: &'a str,
-	/// The person's Stripe customer, reused when one is stored.
+	/// The person's Stripe customer, bound to their account before checkout.
 	pub customer_id: Option<&'a str>,
-	/// Sent as `plan` subscription metadata so the webhook records it.
+	/// Sent as `plan` subscription metadata, for people reading the
+	/// subscription in Stripe. The webhook grants by price, not by this.
 	pub plan_id: Option<&'a str>,
+}
+
+/// A created Checkout session.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CheckoutSession {
+	pub id: String,
+	pub url: String,
 }
 
 /// Minimal Stripe API client for the checkout and billing portal flows.
@@ -69,16 +79,39 @@ impl StripeClient {
 		}
 	}
 
-	/// Creates a subscription Checkout session and returns its hosted URL.
+	/// Creates the Stripe customer for an account. The idempotency key makes
+	/// a repeated request for the same account return the same customer.
 	///
 	/// # Errors
 	///
-	/// `BillingProviderException` when Stripe refuses or answers without a URL.
+	/// `BillingProviderException` when Stripe refuses or answers without an id.
+	pub async fn create_customer(&self, secret_key: &str, user_id: &str) -> Result<String, ApiError> {
+		let response = self
+			.post(
+				"/v1/customers",
+				secret_key,
+				&[("metadata[user_id]", user_id)],
+				Some(&format!("openbudget-customer-{user_id}")),
+			)
+			.await?;
+		json::string(response.get("id"))
+			.filter(|id| id.starts_with("cus_"))
+			.map(str::to_owned)
+			.ok_or_else(|| errors::provider_failed(PROVIDER, "missing customer id"))
+	}
+
+	/// Creates a subscription Checkout session and returns its id and hosted
+	/// URL.
+	///
+	/// # Errors
+	///
+	/// `BillingProviderException` when Stripe refuses or answers without a URL
+	/// or an id.
 	pub async fn create_checkout_session(
 		&self,
 		secret_key: &str,
 		request: &CheckoutRequest<'_>,
-	) -> Result<String, ApiError> {
+	) -> Result<CheckoutSession, ApiError> {
 		let mut fields = vec![
 			("mode", "subscription"),
 			("line_items[0][price]", request.price_id),
@@ -97,7 +130,11 @@ impl StripeClient {
 		let response = self
 			.post_form("/v1/checkout/sessions", secret_key, &fields)
 			.await?;
-		url_from(&response, "missing checkout url")
+		let url = url_from(&response, "missing checkout url")?;
+		let id = json::string(response.get("id"))
+			.map(str::to_owned)
+			.ok_or_else(|| errors::provider_failed(PROVIDER, "missing checkout id"))?;
+		Ok(CheckoutSession { id, url })
 	}
 
 	/// Creates a billing portal session and returns its hosted URL.
@@ -127,14 +164,28 @@ impl StripeClient {
 		secret_key: &str,
 		fields: &[(&str, &str)],
 	) -> Result<Value, ApiError> {
+		self.post(path, secret_key, fields, None).await
+	}
+
+	async fn post(
+		&self,
+		path: &str,
+		secret_key: &str,
+		fields: &[(&str, &str)],
+		idempotency_key: Option<&str>,
+	) -> Result<Value, ApiError> {
 		let body = serde_urlencoded::to_string(fields)
 			.map_err(|_| errors::provider_failed(PROVIDER, "invalid request"))?;
-		let response = self
+		let mut request = self
 			.http
 			.post(format!("{}{path}", self.base_url))
 			.bearer_auth(secret_key)
 			.header("Content-Type", "application/x-www-form-urlencoded")
-			.header("Accept", "application/json")
+			.header("Accept", "application/json");
+		if let Some(key) = idempotency_key {
+			request = request.header("Idempotency-Key", key);
+		}
+		let response = request
 			.body(body)
 			.send()
 			.await
@@ -205,7 +256,8 @@ pub fn verify_signature(
 	if candidates.is_empty() {
 		return false;
 	}
-	if (now.timestamp() - timestamp).abs() > tolerance_seconds {
+	let tolerance = u64::try_from(tolerance_seconds).unwrap_or(0);
+	if now.timestamp().abs_diff(timestamp) > tolerance {
 		return false;
 	}
 	let Ok(mut mac) = Hmac::<Sha256>::new_from_slice(secret.as_bytes()) else {
@@ -270,10 +322,56 @@ pub fn map_status(
 	}
 }
 
+/// The prices this server sells, from `STRIPE_PRICE_ID` and
+/// `STRIPE_PRIVATE_PRICE_ID`.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Prices {
+	pub plus: Option<String>,
+	pub private: Option<String>,
+}
+
+impl Prices {
+	/// The plan a Stripe price sells, or `None` for a price this server does
+	/// not sell.
+	#[must_use]
+	pub fn plan_for(&self, price_id: &str) -> Option<&'static str> {
+		if self.private.as_deref() == Some(price_id) {
+			Some(plan::PRIVATE_PLAN_ID)
+		} else if self.plus.as_deref() == Some(price_id) {
+			Some(plan::PLUS_PLAN_ID)
+		} else {
+			None
+		}
+	}
+}
+
+/// The price ids of a subscription's items.
+fn price_ids(subscription: &Value) -> Vec<&str> {
+	subscription
+		.get("items")
+		.and_then(|items| items.get("data"))
+		.and_then(Value::as_array)
+		.map(|items| {
+			items
+				.iter()
+				.filter_map(|item| {
+					let price = item.get("price")?;
+					json::string(price.get("id")).or_else(|| json::string(Some(price)))
+				})
+				.collect()
+		})
+		.unwrap_or_default()
+}
+
 /// Returns the update a subscription object encodes, or `None` when it is
-/// not one OpenBudget records.
+/// not one OpenBudget records. The plan comes from the subscription's price,
+/// which must be one this server sells; metadata never grants a plan.
 #[must_use]
-pub fn parse_subscription(subscription: &Value, now: DateTime<Utc>) -> Option<SubscriptionUpdate> {
+pub fn parse_subscription(
+	subscription: &Value,
+	now: DateTime<Utc>,
+	prices: &Prices,
+) -> Option<SubscriptionUpdate> {
 	let metadata = subscription.get("metadata");
 	let user_id = json::uuid(json::string(metadata.and_then(|m| m.get("user_id"))))?;
 	let external_id = json::string(subscription.get("id"))?;
@@ -284,9 +382,10 @@ pub fn parse_subscription(subscription: &Value, now: DateTime<Utc>) -> Option<Su
 		return None;
 	}
 	let status = map_status(stripe_status, end, now)?;
-	let plan_id = json::string(metadata.and_then(|m| m.get("plan")))
-		.filter(|plan_id| plan::is_known_plan(plan_id))
-		.map(str::to_owned);
+	let [price_id] = price_ids(subscription)[..] else {
+		return None;
+	};
+	let plan_id = prices.plan_for(price_id)?;
 	Some(SubscriptionUpdate {
 		user_id: Id::from_uuid(user_id),
 		source: EntitlementSource::Stripe,
@@ -294,7 +393,7 @@ pub fn parse_subscription(subscription: &Value, now: DateTime<Utc>) -> Option<Su
 		status,
 		current_period_start: start,
 		current_period_end: end,
-		plan_id,
+		plan_id: Some(plan_id.to_owned()),
 	})
 }
 
@@ -321,20 +420,31 @@ fn period(subscription: &Value) -> (Option<DateTime<Utc>>, Option<DateTime<Utc>>
 /// The HTTP outcome of one webhook delivery.
 pub type WebhookResult = (u16, &'static str);
 
+/// The provider name stored with each applied event id.
+pub const EVENT_PROVIDER: &str = "stripe";
+
+/// What the Stripe webhook needs from the server's settings.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct WebhookConfig {
+	pub secret: Option<String>,
+	pub prices: Prices,
+}
+
 /// Verifies and processes one Stripe webhook delivery.
 ///
 /// A missing secret answers 503 so Stripe retries once the server is
 /// configured; a bad signature or body answers 400. Events OpenBudget does
-/// not record, and events that fail validation, still answer 200 so Stripe
-/// stops resending them.
+/// not record, events that fail validation or do not match the checkout
+/// binding, redeliveries, and events older than the one already applied
+/// still answer 200 so Stripe stops resending them.
 pub async fn handle_webhook(
 	db: &Db,
-	secret: Option<&str>,
+	config: &WebhookConfig,
 	raw_body: &str,
 	signature: Option<&str>,
 	now: DateTime<Utc>,
 ) -> Result<WebhookResult, ApiError> {
-	let Some(secret) = secret else {
+	let Some(secret) = config.secret.as_deref() else {
 		return Ok((503, "stripe webhook unavailable"));
 	};
 	let Some(signature) = signature else {
@@ -355,36 +465,71 @@ pub async fn handle_webhook(
 		return Ok((400, "invalid payload"));
 	};
 	let outcome = match kind {
-		"checkout.session.completed" => link_customer(db, object).await,
+		"checkout.session.completed" => verify_checkout(db, object).await,
 		"customer.subscription.created"
 		| "customer.subscription.updated"
-		| "customer.subscription.deleted" => record_subscription(db, object, now).await,
+		| "customer.subscription.deleted" => {
+			let (Some(id), Some(created_at)) = (
+				json::string(event.get("id")),
+				json::unix_seconds(event.get("created")),
+			) else {
+				return Ok((400, "invalid payload"));
+			};
+			let event = ProviderEvent {
+				provider: EVENT_PROVIDER,
+				id: id.to_owned(),
+				created_at,
+			};
+			record_subscription(db, object, &event, &config.prices, now).await
+		}
 		_ => Ok(()),
 	};
 	match outcome {
 		Ok(()) => Ok((200, "ok")),
 		// The old handler logged and acknowledged events it could not use.
-		Err(error) if error.code == "ValidationException" => Ok((200, "ok")),
+		Err(error) if matches!(error.code, "ValidationException" | "ForbiddenException") => {
+			eprintln!("billing: stripe {kind} event ignored: {}", error.code);
+			Ok((200, "ok"))
+		}
 		Err(error) => Err(error),
 	}
 }
 
-/// Links the checkout's customer to the person who started it.
-async fn link_customer(db: &Db, checkout: &Value) -> Result<(), ApiError> {
-	let user_id = json::uuid(json::string(checkout.get("client_reference_id")));
-	let customer_id = json::string(checkout.get("customer"));
-	let (Some(user_id), Some(customer_id)) = (user_id, customer_id) else {
-		return Ok(());
+/// Checks a completed checkout against the binding stored when the session
+/// was created: the session must be one this server made, for the account
+/// it names and that account's customer. A missing customer link is
+/// restored from the binding; an account's customer is never replaced.
+async fn verify_checkout(db: &Db, checkout: &Value) -> Result<(), ApiError> {
+	let (Some(session_id), Some(user_id), Some(customer_id)) = (
+		json::string(checkout.get("id")),
+		json::uuid(json::string(checkout.get("client_reference_id"))),
+		json::string(checkout.get("customer")),
+	) else {
+		return Err(ApiError::validation("checkout session is incomplete"));
 	};
 	let user_id: Id<AuthAccount> = Id::from_uuid(user_id);
-	if let Some(mut by_user) = StripeCustomer::query()
+	let session = session_id.to_owned();
+	let Some(binding) = StripeCheckout::query()
+		.filter(|t| t.session_id.eq(session))
+		.first(db)
+		.await?
+	else {
+		return Err(ApiError::validation("checkout session was not created here"));
+	};
+	if binding.user_id != user_id || binding.customer_id != customer_id {
+		return Err(ApiError::forbidden(
+			"checkout session does not match its binding",
+		));
+	}
+	if let Some(by_user) = StripeCustomer::query()
 		.filter(|t| t.user_id.eq(user_id))
 		.first(db)
 		.await?
 	{
 		if by_user.customer_id != customer_id {
-			by_user.customer_id = customer_id.to_owned();
-			by_user.save(db).await?;
+			return Err(ApiError::forbidden(
+				"the account already has another Stripe customer",
+			));
 		}
 		return Ok(());
 	}
@@ -396,7 +541,9 @@ async fn link_customer(db: &Db, checkout: &Value) -> Result<(), ApiError> {
 		.is_some()
 	{
 		// Already linked to another person; never move it.
-		return Ok(());
+		return Err(ApiError::forbidden(
+			"the Stripe customer belongs to another account",
+		));
 	}
 	NewStripeCustomer {
 		user_id,
@@ -407,11 +554,32 @@ async fn link_customer(db: &Db, checkout: &Value) -> Result<(), ApiError> {
 	Ok(())
 }
 
-async fn record_subscription(db: &Db, subscription: &Value, now: DateTime<Utc>) -> Result<(), ApiError> {
-	let Some(update) = parse_subscription(subscription, now) else {
+/// Records a subscription event, only for the customer bound to the account
+/// its metadata names, and only in event order.
+async fn record_subscription(
+	db: &Db,
+	subscription: &Value,
+	event: &ProviderEvent,
+	prices: &Prices,
+	now: DateTime<Utc>,
+) -> Result<(), ApiError> {
+	let Some(update) = parse_subscription(subscription, now, prices) else {
 		return Ok(());
 	};
-	entitlements::record(db, &update).await?;
+	let Some(customer_id) = json::string(subscription.get("customer")) else {
+		return Err(ApiError::validation("subscription has no customer"));
+	};
+	let user_id = update.user_id;
+	let bound = StripeCustomer::query()
+		.filter(|t| t.user_id.eq(user_id))
+		.first(db)
+		.await?;
+	if bound.is_none_or(|bound| bound.customer_id != customer_id) {
+		return Err(ApiError::forbidden(
+			"subscription customer is not bound to the account",
+		));
+	}
+	entitlements::record_event(db, &update, event).await?;
 	Ok(())
 }
 
@@ -538,63 +706,104 @@ mod tests {
 		Utc.with_ymd_and_hms(2026, 12, 1, 0, 0, 0).unwrap()
 	}
 
+	const PLUS_PRICE: &str = "price_plus";
+	const PRIVATE_PRICE: &str = "price_private";
+
+	fn prices() -> Prices {
+		Prices {
+			plus: Some(PLUS_PRICE.into()),
+			private: Some(PRIVATE_PRICE.into()),
+		}
+	}
+
+	fn parse(subscription: &Value, now: DateTime<Utc>) -> Option<SubscriptionUpdate> {
+		parse_subscription(subscription, now, &prices())
+	}
+
 	fn subscription(metadata: Option<Value>, top_level: bool, item: bool) -> Value {
 		let mut value = json!({
 			"id": "sub_123",
 			"status": "active",
+			"customer": "cus_123",
 			"metadata": metadata.unwrap_or_else(|| json!({"user_id": USER_ID})),
-			"items": {"data": [{}]},
+			"items": {"data": [{"price": {"id": PLUS_PRICE}}]},
 		});
 		if top_level {
 			value["current_period_start"] = json!(period_start().timestamp());
 			value["current_period_end"] = json!(period_end().timestamp());
 		}
 		if item {
-			value["items"]["data"][0] = json!({
-				"current_period_start": period_start().timestamp(),
-				"current_period_end": period_end().timestamp(),
-			});
+			value["items"]["data"][0]["current_period_start"] = json!(period_start().timestamp());
+			value["items"]["data"][0]["current_period_end"] = json!(period_end().timestamp());
 		}
 		value
 	}
 
 	#[test]
 	fn the_top_level_period_fields_are_used() {
-		let update = parse_subscription(&subscription(None, true, false), parser_now()).unwrap();
+		let update = parse(&subscription(None, true, false), parser_now()).unwrap();
 		assert_eq!(update.user_id.to_string(), USER_ID);
 		assert_eq!(update.external_id, "sub_123");
 		assert_eq!(update.source, EntitlementSource::Stripe);
 		assert_eq!(update.current_period_start, period_start());
 		assert_eq!(update.current_period_end, period_end());
-		assert_eq!(update.plan_id, None);
+		assert_eq!(update.plan_id.as_deref(), Some(plan::PLUS_PLAN_ID));
 	}
 
 	#[test]
 	fn the_item_period_fields_are_used_when_top_level_is_absent() {
-		let update = parse_subscription(&subscription(None, false, true), parser_now()).unwrap();
+		let update = parse(&subscription(None, false, true), parser_now()).unwrap();
 		assert_eq!(update.current_period_start, period_start());
 		assert_eq!(update.current_period_end, period_end());
 	}
 
 	#[test]
 	fn missing_metadata_is_skipped() {
-		assert!(parse_subscription(&subscription(Some(json!({})), true, true), parser_now()).is_none());
+		assert!(parse(&subscription(Some(json!({})), true, true), parser_now()).is_none());
 	}
 
 	#[test]
 	fn a_non_uuid_metadata_user_is_skipped() {
 		let metadata = json!({"user_id": "not-a-uuid"});
-		assert!(parse_subscription(&subscription(Some(metadata), true, true), parser_now()).is_none());
+		assert!(parse(&subscription(Some(metadata), true, true), parser_now()).is_none());
 	}
 
 	#[test]
-	fn a_known_plan_in_metadata_is_kept_and_an_unknown_one_is_plus() {
+	fn the_plan_comes_from_the_price_and_metadata_grants_nothing() {
+		let mut private = subscription(None, true, true);
+		private["items"]["data"][0]["price"]["id"] = json!(PRIVATE_PRICE);
+		assert_eq!(
+			parse(&private, parser_now()).unwrap().plan_id.as_deref(),
+			Some(plan::PRIVATE_PLAN_ID)
+		);
+		// Private metadata on a Plus price is still Plus.
 		let metadata = json!({"user_id": USER_ID, "plan": plan::PRIVATE_PLAN_ID});
-		let update = parse_subscription(&subscription(Some(metadata), true, true), parser_now()).unwrap();
-		assert_eq!(update.plan_id.as_deref(), Some(plan::PRIVATE_PLAN_ID));
-		let metadata = json!({"user_id": USER_ID, "plan": "openbudget_gold"});
-		let update = parse_subscription(&subscription(Some(metadata), true, true), parser_now()).unwrap();
-		assert_eq!(update.plan_id, None);
+		let update = parse(&subscription(Some(metadata), true, true), parser_now()).unwrap();
+		assert_eq!(update.plan_id.as_deref(), Some(plan::PLUS_PLAN_ID));
+	}
+
+	#[test]
+	fn a_price_this_server_does_not_sell_grants_nothing() {
+		let mut other = subscription(None, true, true);
+		other["items"]["data"][0]["price"]["id"] = json!("price_someone_else");
+		assert!(parse(&other, parser_now()).is_none());
+		let mut none = subscription(None, true, true);
+		none["items"]["data"][0].as_object_mut().unwrap().remove("price");
+		assert!(parse(&none, parser_now()).is_none());
+		let mut two = subscription(None, true, true);
+		two["items"]["data"] = json!([{"price": {"id": PLUS_PRICE}}, {"price": {"id": PRIVATE_PRICE}}]);
+		assert!(parse(&two, parser_now()).is_none());
+		// Nothing is sold while no price is configured.
+		let unconfigured = parse_subscription(&subscription(None, true, true), parser_now(), &Prices::default());
+		assert!(unconfigured.is_none());
+	}
+
+	#[test]
+	fn an_extreme_signature_timestamp_is_rejected_without_overflow() {
+		let payload = "{}";
+		for header in ["t=-9223372036854775808,v1=00", "t=9223372036854775807,v1=00"] {
+			assert!(!verify(payload, header));
+		}
 	}
 
 	fn status(value: &str, end: Option<DateTime<Utc>>) -> Option<EntitlementStatus> {

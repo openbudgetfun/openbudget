@@ -5,12 +5,16 @@
 //! plan call [`active_for`], [`require_active`] or [`includes_privacy`].
 
 use leptoskit_auth::Account as AuthAccount;
+use openbudget_db::BillingEvent;
+use openbudget_db::Connection;
 use openbudget_db::Db;
 use openbudget_db::Entitlement;
 use openbudget_db::Id;
+use openbudget_db::NewBillingEvent;
 use openbudget_db::NewEntitlement;
 use openbudget_db::Read;
 use openbudget_db::Timestamp;
+use openbudget_db::Tx;
 use serde::Serialize;
 
 use super::errors;
@@ -211,6 +215,116 @@ pub async fn has_renewing_subscription(
 /// end after it starts; `ForbiddenException` when the subscription already
 /// belongs to someone else.
 pub async fn record(db: &Db, update: &SubscriptionUpdate) -> Result<Entitlement, ApiError> {
+	validate(update)?;
+	db.transaction(async |tx| apply(tx, update, None).await)
+		.await
+}
+
+/// One provider webhook delivery: its provider, its unique id and when the
+/// provider created it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ProviderEvent {
+	pub provider: &'static str,
+	pub id: String,
+	pub created_at: Timestamp,
+}
+
+/// What [`record_event`] did with a delivery.
+#[derive(Clone)]
+pub enum EventOutcome {
+	/// The update was applied.
+	Applied(Entitlement),
+	/// This event id was applied before; nothing changed.
+	Duplicate,
+	/// A newer event was already applied to the subscription; nothing changed.
+	Stale,
+}
+
+enum EventFailure {
+	Api(ApiError),
+	Duplicate,
+}
+
+impl From<openbudget_db::DbError> for EventFailure {
+	fn from(error: openbudget_db::DbError) -> Self {
+		Self::Api(error.into())
+	}
+}
+
+impl From<ApiError> for EventFailure {
+	fn from(error: ApiError) -> Self {
+		Self::Api(error)
+	}
+}
+
+/// Records a webhook delivery: the event id is stored with the change in one
+/// transaction, a redelivered id changes nothing, and an event created before
+/// the one already applied to the subscription changes nothing, so a late
+/// cancellation cannot undo a renewal and a late activation cannot restore
+/// access.
+///
+/// # Errors
+///
+/// As [`record`].
+pub async fn record_event(
+	db: &Db,
+	update: &SubscriptionUpdate,
+	event: &ProviderEvent,
+) -> Result<EventOutcome, ApiError> {
+	validate(update)?;
+	if event.id.is_empty() {
+		return Err(ApiError::validation("The event has no id"));
+	}
+	let outcome = db
+		.transaction(async |tx| {
+			let provider = event.provider.to_owned();
+			let event_id = event.id.clone();
+			let seen = BillingEvent::query()
+				.filter(|t| t.provider.eq(provider) & t.event_id.eq(event_id))
+				.count(tx)
+				.await?;
+			if seen > 0 {
+				return Err(EventFailure::Duplicate);
+			}
+			match (NewBillingEvent {
+				provider: event.provider.to_owned(),
+				event_id: event.id.clone(),
+			})
+			.insert(tx)
+			.await
+			{
+				Ok(_) => {}
+				// A concurrent delivery of the same event stored it first.
+				Err(openbudget_db::DbError::Conflict { .. }) => return Err(EventFailure::Duplicate),
+				Err(error) => return Err(error.into()),
+			}
+			let source = update.source.as_str().to_owned();
+			let external_id = update.external_id.clone();
+			let newer = Entitlement::query()
+				.filter(|t| {
+					t.source.eq(source)
+						& t.external_id.eq(external_id)
+						& t.provider_event_at.gt(event.created_at)
+				})
+				.count(tx)
+				.await?;
+			if newer > 0 {
+				// Keep the event id so a redelivery is answered the same way.
+				return Ok(EventOutcome::Stale);
+			}
+			Ok(EventOutcome::Applied(
+				apply(tx, update, Some(event.created_at)).await?,
+			))
+		})
+		.await;
+	match outcome {
+		Ok(outcome) => Ok(outcome),
+		Err(EventFailure::Duplicate) => Ok(EventOutcome::Duplicate),
+		Err(EventFailure::Api(error)) => Err(error),
+	}
+}
+
+fn validate(update: &SubscriptionUpdate) -> Result<(), ApiError> {
 	if update.external_id.is_empty() {
 		return Err(ApiError::validation("externalId must not be empty"));
 	}
@@ -219,40 +333,80 @@ pub async fn record(db: &Db, update: &SubscriptionUpdate) -> Result<Entitlement,
 			"currentPeriodEnd must follow the start",
 		));
 	}
-	db.transaction(async |tx| {
-		let source = update.source.as_str().to_owned();
-		let external_id = update.external_id.clone();
-		let existing = Entitlement::query()
-			.filter(|t| t.source.eq(source) & t.external_id.eq(external_id))
-			.first(tx)
-			.await?;
-		let Some(mut row) = existing else {
-			let row = NewEntitlement {
-				user_id: update.user_id,
-				source: update.source.as_str().to_owned(),
-				external_id: update.external_id.clone(),
-				status: update.status.as_str().to_owned(),
-				plan_id: update.plan_id.clone(),
-				current_period_start: update.current_period_start,
-				current_period_end: update.current_period_end,
-			}
-			.insert(tx)
-			.await?;
-			return Ok(row);
-		};
-		if row.user_id != update.user_id {
-			return Err(ApiError::forbidden(
-				"This subscription belongs to a different user",
-			));
+	Ok(())
+}
+
+/// Creates or updates the row inside an open transaction. `event_at` is
+/// stored when a webhook event caused the change.
+pub(crate) async fn apply(
+	tx: &Tx,
+	update: &SubscriptionUpdate,
+	event_at: Option<Timestamp>,
+) -> Result<Entitlement, ApiError> {
+	let source = update.source.as_str().to_owned();
+	let external_id = update.external_id.clone();
+	let existing = Entitlement::query()
+		.filter(|t| t.source.eq(source) & t.external_id.eq(external_id))
+		.first(tx)
+		.await?;
+	let Some(mut row) = existing else {
+		let row = NewEntitlement {
+			user_id: update.user_id,
+			source: update.source.as_str().to_owned(),
+			external_id: update.external_id.clone(),
+			status: update.status.as_str().to_owned(),
+			plan_id: update.plan_id.clone(),
+			current_period_start: update.current_period_start,
+			current_period_end: update.current_period_end,
+			provider_event_at: event_at,
 		}
-		row.status = update.status.as_str().to_owned();
-		row.current_period_start = update.current_period_start;
-		row.current_period_end = update.current_period_end;
-		row.plan_id = update.plan_id.clone();
-		row.save(tx).await?;
-		Ok(row)
-	})
-	.await
+		.insert(tx)
+		.await?;
+		return Ok(row);
+	};
+	if row.user_id != update.user_id {
+		return Err(ApiError::forbidden(
+			"This subscription belongs to a different user",
+		));
+	}
+	row.status = update.status.as_str().to_owned();
+	row.current_period_start = update.current_period_start;
+	row.current_period_end = update.current_period_end;
+	row.plan_id = update.plan_id.clone();
+	if event_at.is_some() {
+		row.provider_event_at = event_at;
+	}
+	row.save(tx).await?;
+	Ok(row)
+}
+
+/// Sets the status of a rail subscription, but only while its period still
+/// ends at `period_end` and it still renews. A status computed for a period
+/// that has since been renewed changes nothing. Returns whether it changed.
+///
+/// # Errors
+///
+/// When the database cannot be written.
+pub(crate) async fn set_status_for_period(
+	db: &impl Connection,
+	source: EntitlementSource,
+	external_id: &str,
+	period_end: Timestamp,
+	status: EntitlementStatus,
+) -> Result<bool, ApiError> {
+	let renewing = names(&RENEWING);
+	let external_id = external_id.to_owned();
+	let changed = Entitlement::update()
+		.filter(|t| {
+			t.source.eq(source.as_str().to_owned())
+				& t.external_id.eq(external_id)
+				& t.current_period_end.eq(period_end)
+				& t.status.in_list(renewing)
+		})
+		.set(|t| t.status, status.as_str().to_owned())
+		.run(db)
+		.await?;
+	Ok(changed > 0)
 }
 
 /// The wire shape of an entitlement, matching the old protocol's fields.

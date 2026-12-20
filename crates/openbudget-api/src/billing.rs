@@ -178,13 +178,18 @@ impl Client {
 			.await
 	}
 
-	/// A one-time message for the subscribing wallet to sign. It expires in
-	/// ten minutes.
-	pub async fn solana_subscription_challenge(&self, token: &str) -> Result<String, Error> {
+	/// A one-time message for the wallet at `subscriber_address` to sign. It
+	/// names the account, the wallet, the app and the charge's terms, and
+	/// expires in ten minutes.
+	pub async fn solana_subscription_challenge(
+		&self,
+		token: &str,
+		subscriber_address: &str,
+	) -> Result<String, Error> {
 		self.call(
 			"billing",
 			"solanaSubscriptionChallenge",
-			&serde_json::json!({}),
+			&serde_json::json!({"subscriberAddress": subscriber_address}),
 			Some(token),
 		)
 		.await

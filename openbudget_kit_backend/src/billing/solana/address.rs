@@ -36,7 +36,26 @@ pub fn base58_encode(bytes: &[u8]) -> String {
 	text
 }
 
+/// The longest base58 text of a 32-byte address.
+pub const MAX_ADDRESS_BASE58: usize = 44;
+
+/// The longest base58 text of 64 bytes: a signature or a keypair.
+pub const MAX_SIGNATURE_BASE58: usize = 88;
+
+/// Decodes base58 text no longer than `max_len` characters, or `None` for
+/// longer text or a character outside the alphabet. Decoding is quadratic
+/// in the length, so untrusted text is bounded before it is decoded.
+#[must_use]
+pub fn base58_decode_bounded(text: &str, max_len: usize) -> Option<Vec<u8>> {
+	if text.len() > max_len {
+		return None;
+	}
+	base58_decode(text)
+}
+
 /// Decodes base58 text, or `None` for a character outside the alphabet.
+/// Unbounded: use [`base58_decode_bounded`] for anything a client or a
+/// remote service sent.
 #[must_use]
 pub fn base58_decode(text: &str) -> Option<Vec<u8>> {
 	let zeros = text.bytes().take_while(|&b| b == b'1').count();
@@ -66,7 +85,7 @@ impl Address {
 	/// Parses base58 text that decodes to exactly 32 bytes.
 	#[must_use]
 	pub fn parse(text: &str) -> Option<Self> {
-		let bytes = base58_decode(text.trim())?;
+		let bytes = base58_decode_bounded(text.trim(), MAX_ADDRESS_BASE58)?;
 		Some(Self(bytes.try_into().ok()?))
 	}
 
@@ -186,6 +205,20 @@ mod tests {
 		}
 		assert_eq!(base58_encode(&[0; 32]), "11111111111111111111111111111111");
 		assert!(base58_decode("0OIl").is_none());
+	}
+
+	#[test]
+	fn oversized_base58_is_refused_before_decoding() {
+		let long = "2".repeat(100_000);
+		assert!(Address::parse(&long).is_none());
+		assert!(base58_decode_bounded(&long, MAX_SIGNATURE_BASE58).is_none());
+		let at_limit = base58_encode(&[255; 64]);
+		assert!(at_limit.len() <= MAX_SIGNATURE_BASE58);
+		assert_eq!(
+			base58_decode_bounded(&at_limit, MAX_SIGNATURE_BASE58).unwrap(),
+			vec![255; 64]
+		);
+		assert!(base58_encode(&[255; 32]).len() <= MAX_ADDRESS_BASE58);
 	}
 
 	#[test]
