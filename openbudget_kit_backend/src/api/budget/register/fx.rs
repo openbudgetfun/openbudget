@@ -86,10 +86,15 @@ pub(super) async fn market(tx: &Tx, from: &str, to: &str, date: Day) -> Result<(
 	if let (Some(((a, b), from_date)), Some(((c, d), to_date))) = (best(from), best(to)) {
 		return Ok((ratio(c * b, a * d), from_date.min(to_date)));
 	}
-	Err(ApiError::fx_unavailable(format!(
-		"Exchange rate not available for {from} to {to} on {}",
-		date.date_naive()
-	)))
+	Err(ApiError::fx_rate_unavailable(from, to, date))
+}
+/// The day a missing market rate was needed for, read back from the error.
+pub(super) fn missing_day(err: &ApiError) -> Option<Day> {
+	if err.code != "FxRateUnavailableException" {
+		return None;
+	}
+	let raw = err.details.as_ref()?.get("date")?.as_str()?;
+	parse_timestamp(raw).ok()
 }
 pub(super) struct Price {
 	pub rate: String,

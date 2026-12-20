@@ -69,6 +69,7 @@ pub fn provider_error(message: impl Into<String>) -> ApiError {
 		code: "WalletProviderException",
 		message: message.into(),
 		reason: None,
+		details: None,
 	}
 }
 
@@ -79,6 +80,7 @@ pub fn preview_rate_limited() -> ApiError {
 		code: "WalletPreviewRateLimitedException",
 		message: "Too many wallet previews. Try again in a little while.".into(),
 		reason: None,
+		details: None,
 	}
 }
 

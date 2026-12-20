@@ -96,7 +96,8 @@ struct Balance {
 	facts: VecDeque<(Day, i64)>,
 }
 
-fn valuation(a: &Account) -> bool {
+/// Accounts whose balance comes from valuations rather than movements.
+pub(in crate::api::budget) fn valuation(a: &Account) -> bool {
 	a.balance_source == "valuations"
 		|| (a.balance_source == "manual"
 			&& matches!(
