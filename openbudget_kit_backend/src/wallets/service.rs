@@ -1741,6 +1741,18 @@ impl Wallets {
 		before: Option<DateTime<Utc>>,
 		limit: Option<i64>,
 	) -> Result<Vec<WalletTransaction>, ApiError> {
+		self.transaction_page(caller, wallet_id, before, None, limit)
+			.await
+	}
+
+	pub(super) async fn transaction_page(
+		&self,
+		caller: Caller,
+		wallet_id: Id<Wallet>,
+		before: Option<DateTime<Utc>>,
+		before_id: Option<Id<WalletTransaction>>,
+		limit: Option<i64>,
+	) -> Result<Vec<WalletTransaction>, ApiError> {
 		let wallet = self
 			.owned_wallet(caller, wallet_id, RoleLevel::Viewer)
 			.await?;
@@ -1756,25 +1768,36 @@ impl Wallets {
 		}
 		let size = u64::try_from(size).unwrap_or(1);
 		let mut query = WalletTransaction::query().filter(|t| t.wallet_id.eq(wallet_id));
-		if let Some(at) = before {
-			query = query.filter(|t| t.occurred_at.lt(Some(at)));
+		match (before, before_id) {
+			(Some(at), Some(id)) => {
+				query = query.filter(|t| {
+					t.occurred_at.lt(Some(at)) | (t.occurred_at.eq(Some(at)) & t.id.lt(id))
+				})
+			}
+			(Some(at), None) => query = query.filter(|t| t.occurred_at.lt(Some(at))),
+			_ => {}
 		}
-		// A NULL time sorts first under descending PostgreSQL order and last
-		// on SQLite, so the timed rows and the untimed rows are read apart.
-		let mut rows = query
-			.filter(|t| t.occurred_at.is_not_null())
-			.order_by(|t| t.occurred_at.desc())
-			.order_by(|t| t.slot.desc())
-			.order_by(|t| t.signature.desc())
-			.limit(size)
-			.all(self.db())
-			.await?;
-		if before.is_none() && rows.len() < size as usize {
+		// Read undated rows separately so both dialects put them last.
+		let mut rows = if before.is_none() && before_id.is_some() {
+			Vec::new()
+		} else {
+			query
+				.filter(|t| t.occurred_at.is_not_null())
+				.order_by(|t| t.occurred_at.desc())
+				.order_by(|t| t.id.desc())
+				.limit(size)
+				.all(self.db())
+				.await?
+		};
+		if (before.is_none() || before_id.is_some()) && rows.len() < size as usize {
+			let mut undated = WalletTransaction::query()
+				.filter(|t| t.wallet_id.eq(wallet_id) & t.occurred_at.is_null());
+			if let (None, Some(id)) = (before, before_id) {
+				undated = undated.filter(|t| t.id.lt(id));
+			}
 			rows.extend(
-				WalletTransaction::query()
-					.filter(|t| t.wallet_id.eq(wallet_id) & t.occurred_at.is_null())
-					.order_by(|t| t.slot.desc())
-					.order_by(|t| t.signature.desc())
+				undated
+					.order_by(|t| t.id.desc())
 					.limit(size - rows.len() as u64)
 					.all(self.db())
 					.await?,
