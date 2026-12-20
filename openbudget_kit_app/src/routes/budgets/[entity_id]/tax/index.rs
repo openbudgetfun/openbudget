@@ -2,16 +2,21 @@
 //! matters (Balance due), the notes that travel with every figure, and the
 //! ruled calculation behind it. All calculations are supplied by the API;
 //! this screen only sets them out.
+use crate::components::tax;
+use crate::components::tax::evidence;
+use crate::components::tax::summary;
+use crate::remember_keyed;
 use chrono::Datelike;
 use chrono::NaiveDate;
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
-use crate::remember_keyed;
 use leptoskit_router::Route;
 use leptoskit_skribble::ink::tone_class;
 use openbudget_api::Entity;
 use openbudget_api::tax::Caveat;
 use openbudget_api::tax::Report;
+use openbudget_messages::En;
+use openbudget_messages::Messages;
 
 use crate::components::budget_navigation::back_to_more;
 use crate::components::calm;
@@ -41,9 +46,9 @@ pub struct Tax {
 enum State {
 	Loading,
 	Missing(Entity, Option<SoFar>),
-	Unsupported(Entity),
+	Universal(Entity, Option<i32>),
 	Ready(Entity, Report),
-	Error(Option<i32>),
+	Error(Option<i32>, &'static str),
 }
 
 /// A company's profit in its books for the year it is in, before any tax
@@ -75,7 +80,9 @@ fn year_end_in(year: i32, month: i32, day: i32) -> Option<NaiveDate> {
 	let month = u32::try_from(month).ok()?;
 	let day = u32::try_from(day).ok()?;
 	NaiveDate::from_ymd_opt(year, month, day).or_else(|| {
-		(1..day).rev().find_map(|day| NaiveDate::from_ymd_opt(year, month, day))
+		(1..day)
+			.rev()
+			.find_map(|day| NaiveDate::from_ymd_opt(year, month, day))
 	})
 }
 
@@ -108,21 +115,27 @@ async fn profit_so_far(
 ) -> Option<SoFar> {
 	let id = entity.id.as_deref()?;
 	let today = crate::services::entity_today(&entity.time_zone)?;
-	let end = last_year_end(today, entity.fiscal_year_end_month, entity.fiscal_year_end_day)?;
+	let end = last_year_end(
+		today,
+		entity.fiscal_year_end_month,
+		entity.fiscal_year_end_day,
+	)?;
 	let wire = crate::services::books::wire_date;
 	let now = client.trial_balance(token, id, &wire(today)).await.ok()?;
 	let then = client.trial_balance(token, id, &wire(end)).await.ok()?;
-	(now.entity_id == id && then.entity_id == id && now.currency_code == then.currency_code)
-		.then(|| SoFar {
+	(now.entity_id == id && then.entity_id == id && now.currency_code == then.currency_code).then(
+		|| SoFar {
 			profit_minor: earned(&now) - earned(&then),
 			currency: now.currency_code.clone(),
 			since: end + chrono::Duration::days(1),
-		})
+		},
+	)
 }
 
 /// A company's coming Corporation Tax dates after `today`, soonest first:
 /// the tax is due 9 months and a day after each year end, and the Company
 /// Tax Return 12 months after it (uk-company-tax skill, core rule 11).
+#[cfg(test)]
 fn company_dates(today: NaiveDate, month: i32, day: i32) -> Vec<(NaiveDate, String)> {
 	let mut dates = Vec::new();
 	for year in today.year() - 1..=today.year() + 1 {
@@ -137,13 +150,19 @@ fn company_dates(today: NaiveDate, month: i32, day: i32) -> Vec<(NaiveDate, Stri
 			));
 		}
 		if let Some(file) = end.checked_add_months(chrono::Months::new(12)) {
-			dates.push((file, format!("Company Tax Return (CT600) due for the year to {named}")));
+			dates.push((
+				file,
+				format!("Company Tax Return (CT600) due for the year to {named}"),
+			));
 		}
 		// Companies Act 2006 s442 and s443: a private company files its
 		// accounts 9 months after the year end, to the month's last day when
 		// the year ends on one. First accounts can differ.
 		if let Some(accounts) = end.checked_add_months(chrono::Months::new(9)) {
-			let month_end = |date: NaiveDate| date.succ_opt().is_some_and(|next| next.month() != date.month());
+			let month_end = |date: NaiveDate| {
+				date.succ_opt()
+					.is_some_and(|next| next.month() != date.month())
+			};
 			let accounts = if month_end(end) {
 				NaiveDate::from_ymd_opt(accounts.year(), accounts.month(), 1)
 					.and_then(|first| first.checked_add_months(chrono::Months::new(1)))
@@ -152,7 +171,10 @@ fn company_dates(today: NaiveDate, month: i32, day: i32) -> Vec<(NaiveDate, Stri
 			} else {
 				accounts
 			};
-			dates.push((accounts, format!("Accounts due at Companies House for the year to {named}")));
+			dates.push((
+				accounts,
+				format!("Accounts due at Companies House for the year to {named}"),
+			));
 		}
 	}
 	dates.retain(|(day, _)| *day >= today);
@@ -165,19 +187,31 @@ fn company_dates(today: NaiveDate, month: i32, day: i32) -> Vec<(NaiveDate, Stri
 /// figure before answering any questions.
 fn so_far(so_far: &SoFar) -> Element {
 	let loss = so_far.profit_minor < 0;
-	let figure = crate::components::balances::budget_amount(so_far.profit_minor.abs(), &so_far.currency);
-	let label = if loss { "Loss so far this year" } else { "Profit so far this year" };
-	let note = format!(
-		"In the books since {}, before tax. Finish setup to see the Corporation Tax on it.",
-		so_far.since.format("%-d %B %Y")
-	);
-	let hue = if loss { crate::theme::ORANGE } else { crate::theme::SUN };
+	let figure =
+		crate::components::balances::budget_amount(so_far.profit_minor.abs(), &so_far.currency);
+	let label = if loss { En.tax_loss() } else { En.tax_profit() };
+	let note = En.tax_since(&so_far.since.format("%-d %B %Y").to_string());
+	let hue = if loss {
+		crate::theme::ORANGE
+	} else {
+		crate::theme::SUN
+	};
 	let face = View()
 		.class("gap-1 px-4 py-3")
 		.aria_label(format!("{label}: {figure}. {note}"))
 		.child(Text(label).aria_hidden(true).class("text-sm font-bold"))
-		.child(Text(figure).aria_hidden(true).class(FIGURES).class("text-3xl"))
-		.child(Text(note).aria_hidden(true).class("text-sm").class(crate::theme::TEXT_INK_2));
+		.child(
+			Text(figure)
+				.aria_hidden(true)
+				.class(FIGURES)
+				.class("text-3xl"),
+		)
+		.child(
+			Text(note)
+				.aria_hidden(true)
+				.class("text-sm")
+				.class(crate::theme::TEXT_INK_2),
+		);
 	View()
 		.class("w-full max-w-[56rem]")
 		.test_id("tax-profit-so-far")
@@ -203,25 +237,18 @@ impl Year {
 	}
 }
 
-/// The three lines that travel with every tax figure. Their wording is
-/// fixed: change none of it.
-const PREVIEW: &str = "Preview: these figures have not yet been checked by a tax professional.";
-const GUIDANCE: &str =
-	"Guidance only, not tax advice. Check figures with a qualified adviser before filing.";
-const NOT_FILED: &str = "OpenBudget prepares figures; it does not file a return.";
-
 /// The year's dates in words: "6 April 2025 to 5 April 2026". The report's
 /// end is the first day after the year.
 fn period(report: &Report) -> String {
 	let words = |date: chrono::NaiveDate| date.format("%-d %B %Y").to_string();
-	let start = crate::services::books::stored_date(&report.year_start)
+	let start = evidence::civil(&report.year_start)
 		.map(words)
 		.unwrap_or_else(|| crate::components::calm_forms::display_date(&report.year_start));
-	let end = crate::services::books::stored_date(&report.year_end)
+	let end = evidence::civil(&report.year_end)
 		.and_then(|date| date.pred_opt())
 		.map(words)
 		.unwrap_or_else(|| crate::components::calm_forms::display_date(&report.year_end));
-	format!("{start} to {end}")
+	En.tax_universal_year_period(&start, &end)
 }
 
 /// The notes every report carries, set out in full and never behind a
@@ -230,25 +257,25 @@ fn period(report: &Report) -> String {
 fn notices(preview: bool) -> Element {
 	View()
 		.role(Role::Note)
-		.aria_label("About these figures")
+		.aria_label(En.tax_about())
 		.test_id("tax-notices")
 		.class("relative w-full gap-1 min-[900px]:gap-1.5 rounded-lg border-2 px-3.5 py-2.5 min-[900px]:px-4 min-[900px]:py-3")
 		.class(crate::theme::BORDER_BALLPOINT)
 		.class(crate::theme::BG_MIST)
 		.children(preview.then(|| {
-			Text(PREVIEW)
+			Text(En.tax_preview_banner())
 				.test_id("tax-notice-preview")
 				.class("w-full text-base font-semibold")
 				.class(crate::theme::TEXT_INK)
 		}))
 		.child(
-			Text(GUIDANCE)
+			Text(En.tax_disclaimer())
 				.test_id("tax-notice-guidance")
 				.class("w-full text-sm")
 				.class(crate::theme::TEXT_INK_2),
 		)
 		.child(
-			Text(NOT_FILED)
+			Text(En.tax_filing())
 				.test_id("tax-notice-filing")
 				.class("w-full text-sm")
 				.class(crate::theme::TEXT_INK_2),
@@ -265,7 +292,7 @@ fn caveats(caveats: &[Caveat], open: RwSignal<bool>) -> Element {
 		.test_id("tax-caveats")
 		.class("w-full gap-2")
 		.child(
-			Pressable(format!("What we could not verify ({})", caveats.len()))
+			Pressable(En.tax_caveats(&caveats.len().to_string()))
 				.aria_expanded(shown)
 				.class("min-h-11 flex-row items-center gap-2 self-start rounded-lg px-2")
 				.class(crate::theme::HOVER_BG_MIST)
@@ -276,7 +303,7 @@ fn caveats(caveats: &[Caveat], open: RwSignal<bool>) -> Element {
 						.test_id("plan-button-icon"),
 				)
 				.child(
-					Text(format!("What we could not verify ({})", caveats.len()))
+					Text(En.tax_caveats(&caveats.len().to_string()))
 						.class(crate::theme::BODY)
 						.class("min-w-0 shrink text-base font-semibold")
 						.class(crate::theme::TEXT_BALLPOINT),
@@ -289,11 +316,11 @@ fn caveats(caveats: &[Caveat], open: RwSignal<bool>) -> Element {
 				.class(crate::theme::BORDER_RULE)
 				.class(crate::theme::BG_MIST)
 				.children(caveats.iter().map(|caveat| {
-					Text(format!(
-						"{}{}",
-						if caveat.announced { "Announced: " } else { "" },
-						caveat.text
-					))
+					Text(if caveat.announced {
+						En.tax_announced(&caveat.text)
+					} else {
+						caveat.text.clone()
+					})
 					.role(Role::ListItem)
 					.class("w-full text-sm")
 				}))
@@ -386,19 +413,34 @@ fn calculation(
 ) -> Element {
 	let money = |amount| openbudget_money::format_minor_for_code(amount, &report.currency_code);
 	let mut view = View().test_id("tax-calculation").class("w-full gap-6");
+	if report.lines.is_empty()
+		|| report.lines.iter().all(|l| l.entry_count == Some(0))
+			&& report.already_paid_minor == 0
+			&& report.lines.iter().all(|l| l.amount_minor == 0)
+	{
+		view = view.child(Text(En.tax_no_coding()).class("w-full text-base"));
+	}
 	if !report.lines.is_empty() {
 		let mut lines = View()
 			.class("w-full gap-2")
-			.child(calm::section_heading("Report lines"));
+			.child(calm::section_heading(En.tax_report_lines_title()));
 		if wide {
 			lines = lines.child(
 				View()
 					.aria_hidden(true)
 					.class("min-h-9 flex-row items-center gap-4 rounded-md px-3")
 					.class(crate::theme::BG_MIST)
-					.child(ledger_layout::column("Line", "min-w-0 flex-1", false))
-					.child(ledger_layout::column("Box reference", "w-36 shrink-0", false))
-					.child(ledger_layout::column("Amount", "w-32 shrink-0", true)),
+					.child(ledger_layout::column(
+						En.tax_line_column(),
+						"min-w-0 flex-1",
+						false,
+					))
+					.child(ledger_layout::column(En.tax_box(), "w-36 shrink-0", false))
+					.child(ledger_layout::column(
+						En.tax_amount(),
+						"w-32 shrink-0",
+						true,
+					)),
 			);
 		}
 		for item in &report.lines {
@@ -411,13 +453,28 @@ fn calculation(
 				false,
 				false,
 			));
+			if let Some(n) = item.entry_count.filter(|n| *n > 0) {
+				lines = lines.child(Text(En.tax_entry_count(n)).class("text-sm"));
+			}
+			if let Some(figure) = report
+				.figures
+				.iter()
+				.find(|f| Some(&f.id) == item.figure_id.as_ref() && f.grade != "primary")
+			{
+				lines = lines
+					.child(Text(evidence::grade(&figure.grade)))
+					.child(evidence::source(
+						&En.tax_checked(&evidence::date(&figure.verified_on)),
+						&figure.source,
+					));
+			}
 		}
 		view = view.child(lines);
 	}
 	if !report.liabilities.is_empty() {
 		let mut liabilities = View()
 			.class("w-full")
-			.child(calm::section_heading("Liabilities"));
+			.child(calm::section_heading(En.tax_liabilities()));
 		for liability in &report.liabilities {
 			liabilities = liabilities.child(line(
 				&liability.label,
@@ -428,6 +485,38 @@ fn calculation(
 				false,
 				false,
 			));
+			if !liability.bands.is_empty() {
+				let bands = liability.bands.clone();
+				let currency = report.currency_code.clone();
+				liabilities = liabilities.child(evidence::toggle(En.tax_bands_show(), move || {
+					View()
+						.class("w-full gap-3")
+						.children(bands.iter().map(|band| {
+							View()
+								.class("w-full gap-1")
+								.child(Text(band.label.clone()).class("font-bold"))
+								.child(Text(
+									En.tax_band_rate(&evidence::basis(band.rate_basis_points)),
+								))
+								.child(calm_ledger::report_row(
+									En.tax_band_base_column(),
+									None,
+									&openbudget_money::format_minor_for_code(
+										band.base_minor,
+										&currency,
+									),
+								))
+								.child(calm_ledger::report_row(
+									En.tax_band_tax_column(),
+									None,
+									&openbudget_money::format_minor_for_code(
+										band.tax_minor,
+										&currency,
+									),
+								))
+						}))
+				}));
+			}
 		}
 		view = view.child(liabilities);
 	}
@@ -435,7 +524,7 @@ fn calculation(
 		View()
 			.class("w-full")
 			.child(line(
-				"Total liability",
+				En.tax_liability(),
 				None,
 				&money(report.total_liability_minor),
 				wide,
@@ -444,7 +533,7 @@ fn calculation(
 				false,
 			))
 			.child(line(
-				"Already paid",
+				En.tax_paid_total(),
 				None,
 				&money(report.already_paid_minor),
 				wide,
@@ -453,16 +542,21 @@ fn calculation(
 				false,
 			))
 			.child(line(
-				"Balance due",
+				balance_label(report),
 				None,
-				&money(report.balance_due_minor),
+				&balance(report),
 				wide,
 				true,
 				false,
 				true,
 			)),
 	)
-	.child(uncategorised(report.uncategorized_count, navigation, entity_id, company))
+	.child(uncategorised(
+		report.uncategorized_count,
+		navigation,
+		entity_id,
+		company,
+	))
 }
 
 /// How many entries the report could not place. Any at all is marked, since
@@ -472,6 +566,7 @@ fn calculation(
 /// on account on 31 July, and 5 October, the last day to tell HMRC you
 /// need to file for the first time. Dates from GOV.UK, as recorded in the
 /// uk-personal-tax skill.
+#[cfg(test)]
 fn self_assessment_dates(today: NaiveDate) -> Vec<(NaiveDate, String)> {
 	let mut dates = Vec::new();
 	for year in today.year()..=today.year() + 1 {
@@ -493,7 +588,10 @@ fn self_assessment_dates(today: NaiveDate) -> Vec<(NaiveDate, String)> {
 		if let Some(day) = NaiveDate::from_ymd_opt(year, 10, 5) {
 			dates.push((
 				day,
-				format!("Last day to tell HMRC you need to file for {}, if it's your first return", span(year)),
+				format!(
+					"Last day to tell HMRC you need to file for {}, if it's your first return",
+					span(year)
+				),
 			));
 		}
 	}
@@ -503,55 +601,22 @@ fn self_assessment_dates(today: NaiveDate) -> Vec<(NaiveDate, String)> {
 	dates
 }
 
-/// The coming Self Assessment dates as three stickers, so a page that
-/// isn't set up yet still says something true about the person's year.
-fn key_dates(today: NaiveDate, dates: Vec<(NaiveDate, String)>, heading: &str, beside: bool) -> Element {
-	let tiles = dates.into_iter().enumerate().map(|(index, (day, what))| {
-		let days = (day - today).num_days();
-		let when = match days {
-			0 => "Today".to_owned(),
-			1 => "Tomorrow".to_owned(),
-			n => format!("In {n} days"),
-		};
-		let hue = if index == 0 { crate::theme::ORANGE } else { crate::theme::SUN };
-		let face = View()
-			.class("gap-1 px-4 py-3")
-			.aria_label(format!("{}, {}. {what}", day.format("%-d %B %Y"), when.to_lowercase()))
-			.child(
-				Text(day.format("%-d %b %Y").to_string())
-					.aria_hidden(true)
-					.class(FIGURES)
-					.class("text-xl font-bold"),
-			)
-			.child(
-				Text(when)
-					.aria_hidden(true)
-					.class("text-sm font-semibold")
-					.class(tone_class("text", hue.pen)),
-			)
-			.child(Text(what).aria_hidden(true).class("text-sm"));
-		View()
-			.class(if beside { "min-w-0 flex-1 basis-0" } else { "w-full" })
-			.child(crate::components::sketch::tall_sticker(hue, 301 + index as i64, face))
-	});
-	View()
-		.class("w-full max-w-[56rem] gap-2 pt-2")
-		.test_id("tax-key-dates")
-		.child(Text(heading.to_owned()).class("text-sm font-bold"))
-		.child(
-			View()
-				.class(if beside { "flex-row items-stretch gap-4" } else { "gap-3" })
-				.children(tiles),
-		)
+fn balance_label(report: &Report) -> &'static str {
+	match report.balance_due_minor.cmp(&0) {
+		std::cmp::Ordering::Less => En.tax_refund_due(),
+		std::cmp::Ordering::Equal => En.tax_nothing_to_pay(),
+		_ => En.tax_balance_due(),
+	}
+}
+fn balance(report: &Report) -> String {
+	openbudget_money::format_minor_total_for_code(
+		i128::from(report.balance_due_minor).abs(),
+		&report.currency_code,
+	)
 }
 
-fn uncategorised(
-	count: i64,
-	navigation: &Navigation,
-	entity_id: &str,
-	company: bool,
-) -> Element {
-	let label = format!("Uncategorised entries: {count}");
+fn uncategorised(count: i64, navigation: &Navigation, entity_id: &str, company: bool) -> Element {
+	let label = En.tax_uncategorised(&count.to_string());
 	let text = Text(label.clone()).class("min-w-0 shrink text-sm");
 	if count == 0 {
 		return text.class(crate::theme::TEXT_INK_2);
@@ -559,7 +624,7 @@ fn uncategorised(
 	let link = if company {
 		navigation.link(
 			crate::routes::Journals::new(entity_id),
-			format!("{label}. Review in Books"),
+			En.tax_review_books(&label),
 		)
 	} else {
 		navigation.link(
@@ -570,17 +635,19 @@ fn uncategorised(
 				to: None,
 				cat: Some("none".into()),
 			},
-			format!("{label}. Review"),
+			En.tax_review_entries(&label),
 		)
 	};
 	link.role(Role::Link)
-		.class("self-start min-h-11 flex-row flex-wrap items-center gap-2 rounded-lg border px-3 py-1.5")
+		.class(
+			"self-start min-h-11 flex-row flex-wrap items-center gap-2 rounded-lg border px-3 py-1.5",
+		)
 		.class(crate::theme::BORDER_SUN_PEN)
 		.class(crate::theme::BG_SUN_WASH)
 		.child(Icon::Alert.draw("size-4 shrink-0", SUN.pen))
 		.child(text.class("font-semibold").class(crate::theme::TEXT_INK))
 		.child(
-			Text("Review →")
+			Text(En.tax_review())
 				.class("text-sm font-semibold")
 				.class(crate::theme::TEXT_SUN_PEN),
 		)
@@ -594,6 +661,7 @@ fn load(
 	state: RwSignal<State>,
 	generation: RwSignal<u64>,
 	shown: RwSignal<Option<Year>>,
+	access: RwSignal<Result<(), &'static str>>,
 ) {
 	let session_generation = session.generation();
 	let next = generation.get_untracked().wrapping_add(1);
@@ -606,18 +674,14 @@ fn load(
 				let entity_id = entity_id.clone();
 				async move {
 					let entity = client.entity(&token, &entity_id).await?;
-					if entity.country_code != "GB"
-						|| !matches!(
-							entity.kind,
-							openbudget_api::EntityKind::Individual
-								| openbudget_api::EntityKind::Company
-						) {
-						return Ok(State::Unsupported(entity));
+					if !tax::pack(&entity.country_code) {
+						return Ok(State::Universal(entity, year));
 					}
 					if client.tax_profile(&token, &entity_id).await?.is_none() {
 						// A company's books already know this year's profit,
 						// so the page can say so before any setup.
-						let so_far = if matches!(entity.kind, openbudget_api::EntityKind::Company)
+						let so_far = if entity.country_code == "GB"
+							&& matches!(entity.kind, openbudget_api::EntityKind::Company)
 							&& reads_profit()
 						{
 							profit_so_far(&client, &token, &entity).await
@@ -626,7 +690,16 @@ fn load(
 						};
 						return Ok(State::Missing(entity, so_far));
 					}
-					let report = client.tax_report(&token, &entity_id, year).await?;
+					let report = match client.tax_report(&token, &entity_id, year).await {
+						Ok(r) => r,
+						Err(e) => {
+							let e = session::SessionError::Request(e);
+							let asked = year.or_else(|| {
+								crate::services::entity_today(&entity.time_zone).map(|d| d.year())
+							});
+							return Ok(State::Error(asked, tax::problem(&e, En.tax_load_error())));
+						}
+					};
 					Ok(State::Ready(entity, report))
 				}
 			})
@@ -637,7 +710,26 @@ fn load(
 		{
 			return;
 		}
-		let result = result.unwrap_or(State::Error(year));
+		let result = result
+			.unwrap_or_else(|e| State::Error(year, tax::problem(&e, En.tax_profile_load_error())));
+		if let State::Missing(entity, _) | State::Ready(entity, _) | State::Universal(entity, _) =
+			&result
+		{
+			let allowed = tax::books(&session, entity).await;
+			if generation.try_get_untracked() != Some(next)
+				|| session.generation() != session_generation
+			{
+				return;
+			}
+			access.set(allowed);
+		}
+		if let State::Error(Some(start), _) = &result {
+			shown.set(Some(Year {
+				start: *start,
+				label: start.to_string(),
+				period: String::new(),
+			}));
+		}
 		if let State::Ready(_, report) = &result {
 			shown.set(Some(Year::of(report)));
 		}
@@ -653,13 +745,15 @@ pub fn Page(route: &Tax, navigation: &Navigation) -> Element {
 	if session.signed_out() {
 		let nav = navigation.clone();
 		return View()
-			.child(Text("Sign in to see your taxes."))
-			.child(SketchButton("Sign in").on_press(move || nav.replace(Login)));
+			.child(Text(En.tax_sign_in_hint()))
+			.child(SketchButton(En.tax_sign_in()).on_press(move || nav.replace(Login)));
 	}
 	let state = remember_keyed(&route.entity_id, || State::Loading);
 	let generation = remember_keyed(&route.entity_id, || 0_u64);
 	let caveats_open = remember_keyed(&route.entity_id, || false);
 	let shown = remember_keyed(&route.entity_id, || None::<Year>);
+	let access = remember_keyed(&route.entity_id, || Err(En.tax_access_error()));
+	let dates = remember_keyed(&route.entity_id, || evidence::Dates::Idle);
 	// The year last asked for, which a failed read leaves unreached.
 	let asked = remember_keyed(&route.entity_id, || None::<i32>);
 	let init_session = session.clone();
@@ -674,6 +768,7 @@ pub fn Page(route: &Tax, navigation: &Navigation) -> Element {
 			state,
 			generation,
 			shown,
+			access,
 		);
 		true
 	});
@@ -691,7 +786,7 @@ pub fn Page(route: &Tax, navigation: &Navigation) -> Element {
 			// Step from the year on screen, or from one still loading or
 			// that failed to load.
 			let from = match state.get_untracked() {
-				State::Ready(..) => last,
+				State::Ready(..) | State::Universal(..) => last,
 				_ => asked.get_untracked().or(last),
 			};
 			let Some(year) = from.and_then(|year| year.checked_add(offset)) else {
@@ -706,6 +801,7 @@ pub fn Page(route: &Tax, navigation: &Navigation) -> Element {
 				state,
 				generation,
 				shown,
+				access,
 			);
 		}
 	};
@@ -737,7 +833,7 @@ pub fn Page(route: &Tax, navigation: &Navigation) -> Element {
 			};
 			View()
 				.role(Role::Group)
-				.aria_label("Tax year")
+				.aria_label(En.tax_year())
 				.test_id("tax-year")
 				.class("gap-1")
 				.class(if wide { "items-end" } else { "w-full" })
@@ -746,7 +842,7 @@ pub fn Page(route: &Tax, navigation: &Navigation) -> Element {
 						.class("flex-row items-center gap-2")
 						.class(if wide { "" } else { "w-full" })
 						.child(
-							ledger_layout::icon_button("Previous year", Icon::Left)
+							ledger_layout::icon_button(En.tax_previous(), Icon::Left)
 								.on_press(move || earlier(-1)),
 						)
 						.child(
@@ -761,7 +857,7 @@ pub fn Page(route: &Tax, navigation: &Navigation) -> Element {
 								.class(LARGE_LEADING),
 						)
 						.child(
-							ledger_layout::icon_button("Next year", Icon::Right)
+							ledger_layout::icon_button(En.tax_next(), Icon::Right)
 								.on_press(move || later(1)),
 						),
 				)
@@ -782,7 +878,7 @@ pub fn Page(route: &Tax, navigation: &Navigation) -> Element {
 	let profile_nav = navigation.clone();
 	let profile_id = route.entity_id.clone();
 	let profile = For(
-		move || vec![shown.with(Option::is_some)],
+		move || vec![state.with(|s| matches!(s, State::Ready(..) | State::Error(..)))],
 		|has| *has,
 		move |has| {
 			if !has {
@@ -796,16 +892,17 @@ pub fn Page(route: &Tax, navigation: &Navigation) -> Element {
 				})
 			};
 			if wide {
-				ledger_layout::quiet_action("Tax profile", Icon::Settings).on_press(open_profile)
+				ledger_layout::quiet_action(En.tax_profile_title(), Icon::Settings)
+					.on_press(open_profile)
 			} else {
-				ledger_layout::quiet_action("Profile", Icon::Settings)
-					.aria_label("Tax profile")
+				ledger_layout::quiet_action(En.tax_profile(), Icon::Settings)
+					.aria_label(En.tax_profile_title())
 					.on_press(open_profile)
 			}
 		},
 	);
 
-	let title = calm::title_in("Taxes", crate::theme::ORANGE);
+	let title = calm::title_in(En.tax_overview_title(), crate::theme::ORANGE);
 	let header = if wide {
 		View()
 			.class("w-full flex-row flex-wrap items-center justify-between gap-x-6 gap-y-3")
@@ -833,25 +930,26 @@ pub fn Page(route: &Tax, navigation: &Navigation) -> Element {
 	let render_id = route.entity_id.clone();
 	let body = For(
 		move || vec![state.get()],
-		|s| {
-			match s {
-				State::Loading => 0,
-				State::Missing(..) => 1,
-				State::Unsupported(_) => 2,
-				State::Ready(_, r) => i64::from(r.start_year) + 10,
-				State::Error(y) => i64::from(y.unwrap_or(0)) - 10000,
-			}
+		|s| match s {
+			State::Loading => 0,
+			State::Missing(..) => 1,
+			State::Universal(..) => 2,
+			State::Ready(_, r) => i64::from(r.start_year) + 10,
+			State::Error(y, _) => i64::from(y.unwrap_or(0)) - 10000,
 		},
 		move |current_state| {
 			let navigation = render_nav.clone();
 			let entity_id = render_id.clone();
 			match current_state {
-				State::Loading => calm::status("Loading taxes…"),
-				State::Error(year) => {
+				State::Loading => calm::status(En.tax_loading()),
+				State::Error(year, message) => {
 					let s = session.clone();
-					calm::error_retry(
-						"Could not load taxes. Retry, or choose another year.",
-						move || {
+					View()
+						.children(
+							(message == En.tax_rules_unavailable_message())
+								.then(|| calm::section_heading(En.tax_rules_unavailable_title())),
+						)
+						.child(calm::error_retry(message, move || {
 							load(
 								s.clone(),
 								navigation.clone(),
@@ -860,152 +958,82 @@ pub fn Page(route: &Tax, navigation: &Navigation) -> Element {
 								state,
 								generation,
 								shown,
+								access,
+							)
+						}))
+				}
+				State::Universal(entity, year) => {
+					let review = navigation.clone();
+					let id = entity_id.clone();
+					summary::panel(
+						&session,
+						&entity,
+						year,
+						access.get(),
+						beside,
+						move |start, label, period| {
+							if shown.try_get_untracked().is_some() {
+								shown.set(Some(Year {
+									start,
+									label,
+									period,
+								}));
+							}
+						},
+						move |count| {
+							uncategorised(
+								count,
+								&review,
+								&id,
+								entity.kind == openbudget_api::EntityKind::Company,
 							)
 						},
 					)
 				}
-				State::Unsupported(entity) => {
-					let place = match entity.country_code.as_str() {
-						"GB" => None,
-						"US" => Some("the US".to_owned()),
-						"DE" => Some("Germany".to_owned()),
-						"NG" => Some("Nigeria".to_owned()),
-						other => Some(other.to_owned()),
-					};
-					let named = place.clone().unwrap_or_else(|| "the UK".to_owned());
-					let sentence = match place.clone() {
-						Some(place) => format!(
-							"Tax figures for {place} aren't here yet. OpenBudget works out UK tax for people and limited companies today, and more countries are on the way."
-						),
-						None => "Tax figures for sole traders aren't here yet. OpenBudget works out UK tax for people and limited companies today.".to_owned(),
-					};
-					let nav = navigation.clone();
-					let guide_entity = entity.id.clone().unwrap_or_default();
-					let ask = crate::components::sketch::SketchButton("Ask the Money Guide")
-						.class("max-w-xs")
-						.on_press(move || {
-							nav.navigate(crate::routes::Assistant {
-								entity_id: guide_entity.clone(),
-							})
-						});
-					let headline = match &place {
-						Some(place) => format!("Taxes for {place} are on the way"),
-						None => "Sole trader taxes are on the way".to_owned(),
-					};
-					View()
-						.class("w-full gap-3")
-						.child(
-							Text(format!(
-								"{} is set up as a {} budget in {named}",
-								entity.name,
-								crate::components::budget_picker::kind_name(entity.kind).to_lowercase(),
-							))
-							.class("text-sm")
-							.class(crate::theme::TEXT_INK_2),
-						)
-						.child(calm::empty_hero(
-							Icon::Taxes,
-							crate::theme::SKY,
-							&headline,
-							sentence,
-							Some(ask),
-							&[
-								(Icon::Guide, "Ask anything", "The Money Guide can explain allowances and deadlines in plain words."),
-								(Icon::Books, "Keep good records", "Categorised spending now makes any return easier later."),
-								(Icon::Reflect, "See the year", "Reflect already shows the year's income and spending."),
-							],
-						))
-				}
 				State::Missing(entity, profit) => {
 					let nav = navigation.clone();
+					let id = entity_id.clone();
 					View()
-						.class("w-full gap-3")
-						.child(Text(format!("{} · {}", entity.name, match entity.country_code.as_str() {
-							"GB" => "United Kingdom",
-							"US" => "United States",
-							"DE" => "Germany",
-							"NG" => "Nigeria",
-							other => other,
-						})).class("text-sm").class(crate::theme::TEXT_INK_2))
-						// The books' own figure leads, before any questions.
+						.class("w-full gap-4")
+						.child(Text(format!(
+							"{} · {} · {}",
+							entity.name,
+							entity.country_code,
+							tax::kind_label(entity.kind)
+						)))
 						.children(profit.as_ref().map(so_far))
-						.child(calm::empty_hero(
-							Icon::Taxes,
-							crate::theme::ORANGE,
-							"Set up taxes",
-							if matches!(entity.kind, openbudget_api::EntityKind::Company) {
-								"Answer a few questions about the company, such as VAT, so OpenBudget can work out its tax from the books."
-							} else {
-								"Answer a few questions about how you file, then tag envelopes and transactions so OpenBudget can work out your tax position."
-							},
-							Some(
-								crate::components::sketch::SketchPrimary("Start setup")
-									.class("max-w-xs")
-									.on_press(move || {
-										nav.navigate(TaxProfile {
-											entity_id: entity_id.clone(),
-										})
-									}),
-							),
-							&[
-								(Icon::Taxes, "Balance due", "What you owe for the year, kept up to date as money moves."),
-								(Icon::Books, "Line-by-line workings", "Every figure shows how it was worked out."),
-								(Icon::Alert, "Things to check", "Uncategorised spending and caveats, flagged before they matter."),
-							],
-						))
-						.children(
-							(entity.country_code == "GB")
-								.then(|| crate::services::entity_today(&entity.time_zone))
-								.flatten()
-								.map(|today| {
-									if matches!(entity.kind, openbudget_api::EntityKind::Company) {
-										key_dates(
-											today,
-											company_dates(today, entity.fiscal_year_end_month, entity.fiscal_year_end_day),
-											"Coming up for the company",
-											beside,
-										)
-									} else {
-										key_dates(
-											today,
-											self_assessment_dates(today),
-											"Coming up, if you file Self Assessment",
-											beside,
-										)
-									}
+						.child(calm::section_heading(En.tax_setup_title()))
+						.child(Text(En.tax_setup_message()).class("w-full"))
+						.child(match access.get() {
+							Ok(()) => crate::components::sketch::SketchPrimary(En.tax_start())
+								.class("max-w-xs")
+								.on_press(move || {
+									nav.navigate(TaxProfile {
+										entity_id: id.clone(),
+									})
 								}),
-						)
+							Err(reason) => Text(reason),
+						})
+						.child(evidence::deadlines(&session, &entity_id, dates))
 				}
 				State::Ready(entity, report) => {
-					let company = matches!(
-						entity.kind,
-						openbudget_api::EntityKind::Company
-					);
-					let money = openbudget_money::format_minor_for_code(
-						report.balance_due_minor,
-						&report.currency_code,
-					);
-					let deadline_note = company.then(|| {
-						let exact = crate::services::books::stored_date(&report.year_end)
-							.and_then(|date| date.pred_opt())
-							.and_then(|end| end.checked_add_months(chrono::Months::new(9)))
-							.map(|date| date + chrono::Duration::days(1));
-						match exact {
-							Some(due) => format!("Payment due {}", due.format("%-d %B %Y")),
-							None => "Payment due 9 months and 1 day after accounting period end".to_owned(),
-						}
-					});
+					let company = matches!(entity.kind, openbudget_api::EntityKind::Company);
+					let money = balance(&report);
 					// If the budget has a dedicated tax-reserve account in the same
 					// currency, reassure the director whether the balance due is covered.
-					let tax_pot = (company && report.balance_due_minor > 0).then(|| {
-						let budget_accounts =
-							crate::services::budget_accounts::BudgetAccounts::for_budget(&session, &entity_id);
-						if reads_profit() {
-							budget_accounts.ensure(&session, &navigation, &entity_id);
-						}
-						match budget_accounts.state() {
-							crate::services::budget_accounts::AccountsState::Ready(accounts) => {
-								accounts
+					let tax_pot = (company && report.balance_due_minor > 0)
+						.then(|| {
+							let budget_accounts =
+								crate::services::budget_accounts::BudgetAccounts::for_budget(
+									&session, &entity_id,
+								);
+							if reads_profit() {
+								budget_accounts.ensure(&session, &navigation, &entity_id);
+							}
+							match budget_accounts.state() {
+								crate::services::budget_accounts::AccountsState::Ready(
+									accounts,
+								) => accounts
 									.into_iter()
 									.find(|acc| {
 										acc.closed_at.is_none()
@@ -1019,14 +1047,20 @@ pub fn Page(route: &Tax, navigation: &Navigation) -> Element {
 											acc.balance_minor,
 											&acc.currency_code,
 										);
-										let hue = if covered { crate::theme::MINT } else { crate::theme::SUN };
-										let text = if covered {
-											format!("Covered by {} ({held})", acc.name)
+										let hue = if covered {
+											crate::theme::MINT
 										} else {
-											format!("{} holds {held} towards this", acc.name)
+											crate::theme::SUN
+										};
+										let text = if covered {
+											En.tax_covered(&acc.name, &held)
+										} else {
+											En.tax_held(&acc.name, &held)
 										};
 										View()
-											.class("mt-1 self-start flex-row items-center gap-1.5 rounded-md border px-2 py-1")
+											.class(
+												"mt-1 self-start flex-row items-center gap-1.5 rounded-md border px-2 py-1",
+											)
 											.class(tone_class("border", hue.pen))
 											.class(tone_class("bg", hue.wash))
 											.child(
@@ -1038,11 +1072,11 @@ pub fn Page(route: &Tax, navigation: &Navigation) -> Element {
 													.class("text-[0.8125rem] font-semibold")
 													.class(crate::theme::TEXT_INK),
 											)
-									})
+									}),
+								_ => None,
 							}
-							_ => None,
-						}
-					}).flatten();
+						})
+						.flatten();
 					let summary = View()
 						.test_id("tax-summary")
 						.class("gap-3.5 min-[900px]:gap-5")
@@ -1055,14 +1089,16 @@ pub fn Page(route: &Tax, navigation: &Navigation) -> Element {
 							crate::theme::ORANGE,
 							311,
 							View()
-								.class("w-full gap-1 min-[900px]:gap-1.5 px-4 py-3 min-[900px]:px-5 min-[900px]:py-4")
+								.class(
+									"w-full gap-1 min-[900px]:gap-1.5 px-4 py-3 min-[900px]:px-5 min-[900px]:py-4",
+								)
 								.child(
 									Text(entity.name.clone())
 										.class("w-full text-sm font-semibold")
 										.class(tone_class("text", crate::theme::ORANGE.pen)),
 								)
 								.child(
-									Heading(2, "BALANCE DUE")
+									Heading(2, balance_label(&report).to_uppercase())
 										.class("text-[0.8125rem] font-bold tracking-wider")
 										.class(crate::theme::TEXT_INK_2),
 								)
@@ -1072,30 +1108,47 @@ pub fn Page(route: &Tax, navigation: &Navigation) -> Element {
 										.class("text-[2rem]")
 										.class(LARGE_LEADING),
 								)
-								.children(deadline_note.map(|note| {
-									Text(note)
-										.class("w-full text-[0.8125rem] font-medium")
-										.class(crate::theme::TEXT_INK_2)
-								}))
+								.child(
+									Text(En.tax_estimate(&report.currency_code)).class("text-sm"),
+								)
 								.children(tax_pot),
 						))
 						.child(notices(report.maturity == "preview"))
 						.child(caveats(&report.caveats, caveats_open));
-					if beside {
+					let main = if beside {
 						View()
 							.class("w-full flex-row items-start gap-12")
 							.child(summary)
-							.child(
-								View()
-									.class("min-w-0 flex-1")
-									.child(calculation(&report, true, &navigation, &entity_id, company)),
-							)
+							.child(View().class("min-w-0 flex-1").child(calculation(
+								&report,
+								true,
+								&navigation,
+								&entity_id,
+								company,
+							)))
 					} else {
 						View()
 							.class("w-full gap-4 min-[900px]:gap-8")
 							.child(summary)
 							.child(calculation(&report, wide, &navigation, &entity_id, company))
-					}
+					};
+					let s = session.clone();
+					let e = entity.clone();
+					let year = report.start_year;
+					View()
+						.class("w-full gap-5")
+						.child(main)
+						.child(evidence::workings(&report))
+						.child(evidence::deadlines(&session, &entity_id, dates))
+						.child(evidence::toggle(En.tax_summary_button(), move || {
+							summary::details(&s, &e, Some(year))
+						}))
+						.child(evidence::export(
+							&session,
+							&entity_id,
+							Some(year),
+							access.get(),
+						))
 				}
 			}
 		},
@@ -1113,6 +1166,20 @@ pub fn Page(route: &Tax, navigation: &Navigation) -> Element {
 					.child(body),
 			),
 		)
+		.child(For(
+			move || vec![state.with(|s| matches!(s, State::Universal(..)))],
+			|v| *v,
+			|universal| {
+				if universal {
+					Text(En.tax_summary_disclaimer())
+						.test_id("tax-universal-disclaimer")
+						.class("w-full shrink-0 px-4 py-2 text-sm")
+						.class(crate::theme::BG_MIST)
+				} else {
+					View()
+				}
+			},
+		))
 }
 
 #[cfg(test)]
@@ -1135,7 +1202,10 @@ mod tests {
 					day(2026, 12, 31),
 					"Accounts due at Companies House for the year to 31 March 2026".to_owned()
 				),
-				(day(2027, 1, 1), "Corporation Tax due for the year to 31 March 2026".to_owned()),
+				(
+					day(2027, 1, 1),
+					"Corporation Tax due for the year to 31 March 2026".to_owned()
+				),
 				(
 					day(2027, 3, 31),
 					"Company Tax Return (CT600) due for the year to 31 March 2026".to_owned()
@@ -1154,9 +1224,18 @@ mod tests {
 			day(2027, 3, 31),
 			"Accounts due at Companies House for the year to 30 June 2026".to_owned()
 		)));
-		assert_eq!(last_year_end(day(2026, 12, 9), 3, 31), Some(day(2026, 3, 31)));
-		assert_eq!(last_year_end(day(2026, 3, 31), 3, 31), Some(day(2025, 3, 31)));
-		assert_eq!(last_year_end(day(2027, 3, 1), 2, 29), Some(day(2027, 2, 28)));
+		assert_eq!(
+			last_year_end(day(2026, 12, 9), 3, 31),
+			Some(day(2026, 3, 31))
+		);
+		assert_eq!(
+			last_year_end(day(2026, 3, 31), 3, 31),
+			Some(day(2025, 3, 31))
+		);
+		assert_eq!(
+			last_year_end(day(2027, 3, 1), 2, 29),
+			Some(day(2027, 2, 28))
+		);
 	}
 
 	#[test]
