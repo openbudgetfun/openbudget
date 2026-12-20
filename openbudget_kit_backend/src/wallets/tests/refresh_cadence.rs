@@ -49,7 +49,7 @@ fn sol_reader(book: &Book) -> Arc<Scripted> {
 async fn book() -> Book {
 	let mut book = Book::new().await;
 	book.wallets.throttle = chrono::Duration::minutes(5);
-	book.wallets.http = Arc::new(FakeHttp::new(|_| Ok(HttpResponse::status(404, ""))));
+	book.wallets.http = Arc::new(FakeHttp::new(|_| Ok(HttpResponse::ok(r#"{"coins":{}}"#))));
 	let reader = sol_reader(&book);
 	book.script(reader);
 	book
@@ -318,11 +318,13 @@ async fn a_panicking_reader_records_a_fixed_error_and_the_next_wallet_refreshes(
 	let mut book = book().await;
 	let a = seed_wallet(&book, Some(base() - chrono::Duration::days(2)), WALLET_A).await;
 	let b = seed_wallet(&book, None, WALLET_B).await;
-	book.script(Scripted::new(|request| async move {
-		if request.address == WALLET_A {
-			panic!("synthetic reader failure");
+	book.script(Scripted::new(|request| {
+		async move {
+			if request.address == WALLET_A {
+				panic!("synthetic reader failure");
+			}
+			Ok(snapshot(None, vec![]))
 		}
-		Ok(snapshot(None, vec![]))
 	}));
 	let report = refresh::run(&book.wallets).await;
 	assert_eq!((report.skipped, report.reads), (1, 1));
@@ -339,6 +341,13 @@ async fn a_failed_price_sweep_preserves_even_expired_holding_prices() {
 	let wallet = book.connect_with(sol_reader(&book)).await;
 	book.set_now(base() + chrono::Duration::days(8));
 	book.wallets.read_cap = 0;
+	book.wallets.http = Arc::new(FakeHttp::new(|_| Ok(HttpResponse::status(503, ""))));
+	let unavailable = refresh::run(&book.wallets).await;
+	assert_eq!(unavailable.processed, 0);
+	assert_eq!(
+		book.account(wallet.account_id).await.unwrap().balance_minor,
+		10000
+	);
 	book.db.run_script("DROP TABLE asset_price").await.unwrap();
 	let report = refresh::run(&book.wallets).await;
 	assert_eq!(report.processed, 0);

@@ -12,7 +12,6 @@ use std::panic::AssertUnwindSafe;
 use std::sync::Arc;
 
 use futures_util::FutureExt;
-
 use openbudget_db::Entity;
 use openbudget_db::Id;
 use openbudget_db::Wallet;
@@ -62,11 +61,13 @@ async fn run_inner(wallets: &Wallets) -> RefreshReport {
 	};
 	// Oldest read first; a wallet never read comes last, as Postgres sorts
 	// NULL after every time in ascending order.
-	all.sort_by(|a, b| match (a.last_synced_at, b.last_synced_at) {
-		(Some(a), Some(b)) => a.cmp(&b),
-		(Some(_), None) => std::cmp::Ordering::Less,
-		(None, Some(_)) => std::cmp::Ordering::Greater,
-		(None, None) => std::cmp::Ordering::Equal,
+	all.sort_by(|a, b| {
+		match (a.last_synced_at, b.last_synced_at) {
+			(Some(a), Some(b)) => a.cmp(&b),
+			(Some(_), None) => std::cmp::Ordering::Less,
+			(None, Some(_)) => std::cmp::Ordering::Greater,
+			(None, None) => std::cmp::Ordering::Equal,
+		}
 	});
 	let entity_ids: Vec<Id<Entity>> = all
 		.iter()
@@ -158,10 +159,18 @@ async fn run_inner(wallets: &Wallets) -> RefreshReport {
 		HashMap::new()
 	} else {
 		let coingecko = prices::CoinGeckoKeys::from_settings(&*wallets.settings);
-		let Ok(prices) = prices::resolve(db, &*wallets.http, &coingecko, keys, now).await else {
+		let mut warnings = Vec::new();
+		let Ok(prices) =
+			prices::resolve_with_warnings(db, &*wallets.http, &coingecko, keys, now, &mut warnings)
+				.await
+		else {
 			(wallets.log)("wallet.refresh could not load prices");
 			return report;
 		};
+		if !warnings.is_empty() && prices.values().any(Option::is_none) {
+			(wallets.log)("wallet.refresh price sweep incomplete");
+			return report;
+		}
 		prices
 	};
 	for wallet in &all {

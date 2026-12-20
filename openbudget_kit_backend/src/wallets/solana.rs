@@ -276,7 +276,15 @@ impl HeliusClient {
 					name: metadata.and_then(|m| text(m.get("name"))),
 					symbol: metadata.and_then(|m| text(m.get("symbol"))),
 					decimals: token_info.and_then(|info| int(info.get("decimals"))),
-					supply: token_info.and_then(|info| big(info.get("supply"))),
+					supply: token_info
+						.and_then(|info| info.get("supply"))
+						.filter(|v| !v.is_null())
+						.map(|v| {
+							big(Some(v))
+								.filter(|n| n.sign() != num_bigint::Sign::Minus)
+								.ok_or_else(|| ProviderError::new(UNREADABLE))
+						})
+						.transpose()?,
 					token_program: token_info.and_then(|info| text(info.get("token_program"))),
 					price_per_token: price_info
 						.and_then(|info| jupiter::coerce_f64(info.get("price_per_token"))),
@@ -360,10 +368,12 @@ pub fn parse_enhanced(raw: Value) -> Result<EnhancedTransaction, ProviderError> 
 		}
 	}
 	let instructions = match map.get("instructions") {
-		Some(Value::Array(items)) => items
-			.iter()
-			.map(|item| text(item.get("programId")))
-			.collect(),
+		Some(Value::Array(items)) => {
+			items
+				.iter()
+				.map(|item| text(item.get("programId")))
+				.collect()
+		}
 		_ => Vec::new(),
 	};
 	Ok(EnhancedTransaction {
