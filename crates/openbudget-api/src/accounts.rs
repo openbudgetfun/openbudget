@@ -98,6 +98,8 @@ pub struct AccountBalancesView {
 	/// Includes reconciled transactions.
 	pub cleared_minor: i64,
 	pub uncleared_minor: i64,
+	/// Last balance supplied by a linked bank, when available.
+	pub reported_balance_minor: Option<i64>,
 }
 
 impl Client {
@@ -302,7 +304,7 @@ impl Client {
 		body: serde_json::Value,
 	) -> Result<(), Error> {
 		let reply: serde_json::Value = self.call("account", method, &body, Some(token)).await?;
-		if reply["ok"] != true {
+		if !reply.is_null() && reply["ok"] != true {
 			return Err(Error::InvalidPayload);
 		}
 		Ok(())

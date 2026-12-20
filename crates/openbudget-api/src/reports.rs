@@ -224,7 +224,7 @@ impl Client {
 		self.call("settings", "get", &json!({}), Some(token)).await
 	}
 
-	pub async fn set_reporting_currency(
+	pub async fn update_reporting_currency(
 		&self,
 		token: &str,
 		code: &str,
