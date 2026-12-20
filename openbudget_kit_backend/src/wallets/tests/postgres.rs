@@ -1,7 +1,6 @@
 //! PostgreSQL lock tests run serially in a disposable rehearsal database.
-use super::preview_rate_window::{EVM_ADDRESS, preview_provider};
-use super::support::*;
-use crate::wallets::network::{ChainFamily, Network};
+use std::sync::Arc;
+
 use openbudget_db::Account;
 use openbudget_db::AccountValuation;
 use openbudget_db::Db;
@@ -11,7 +10,12 @@ use openbudget_db::Value;
 use openbudget_db::Wallet;
 use openbudget_db::WalletPreviewRateWindow;
 use serde_json::json;
-use std::sync::Arc;
+
+use super::preview_rate_window::EVM_ADDRESS;
+use super::preview_rate_window::preview_provider;
+use super::support::*;
+use crate::wallets::network::ChainFamily;
+use crate::wallets::network::Network;
 
 async fn database() -> Db {
 	// Sole database transport is the private Unix socket created by the harness.
@@ -34,13 +38,22 @@ async fn database() -> Db {
 }
 
 async fn waiting(db: &Db, pattern: &str, count: i64) {
-	tokio::time::timeout(std::time::Duration::from_secs(30),async {
- loop{
- let rows=db.fetch(Statement::new("SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND query LIKE $1",vec![Value::Text(pattern.into())])).await.unwrap();
- if rows[0][0]==Value::Int(count){break;}
- tokio::time::sleep(std::time::Duration::from_millis(10)).await;
- }
- }).await.expect("PostgreSQL did not observe the expected blocked writers");
+	let sql = "SELECT count(*) FROM pg_stat_activity
+        WHERE datname=current_database() AND wait_event_type='Lock' AND query LIKE $1";
+	tokio::time::timeout(std::time::Duration::from_secs(30), async {
+		loop {
+			let rows = db
+				.fetch(Statement::new(sql, vec![Value::Text(pattern.into())]))
+				.await
+				.unwrap();
+			if rows[0][0] == Value::Int(count) {
+				break;
+			}
+			tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+		}
+	})
+	.await
+	.expect("PostgreSQL did not observe the expected blocked writers");
 }
 
 async fn hold(db: &Db, table: &str, id: uuid::Uuid) -> openbudget_db::Tx {
@@ -214,6 +227,50 @@ async fn manual_sync_and_hourly_read_serialize_on_the_account() {
 		.await
 		.unwrap();
 	assert_eq!(rows.len(), 1);
+	assert_eq!(
+		book.account(wallet.account_id).await.unwrap().balance_minor,
+		rows[0].value_minor
+	);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "run by recovery/rehearse.py on disposable PostgreSQL"]
+async fn manual_valuation_and_sync_settle_on_one_daily_balance() {
+	let book = Arc::new(Book::with_db(database().await).await);
+	let wallet = book.connect_as(WALLET_A, None).await.unwrap();
+	let gate = book.db.begin().await.unwrap();
+	gate.fetch(Statement::new(
+		"LOCK TABLE account_valuation IN SHARE MODE",
+		vec![],
+	))
+	.await
+	.unwrap();
+	let first = book.clone();
+	let sync =
+		tokio::spawn(async move { first.wallets.sync(first.caller(), wallet.id, true).await });
+	waiting(&book.db, "%account_valuation%", 1).await;
+	let second = book.clone();
+	let manual = tokio::spawn(async move {
+		super::lock_order::call(&second,"setValuation",json!({"accountId":wallet.account_id.to_string(),"valuationDate":"2026-01-01","valueMinor":99900})).await
+	});
+	waiting(&book.db, "%", 2).await;
+	gate.commit().await.unwrap();
+	sync.await.unwrap().unwrap();
+	if let Err(error) = manual.await.unwrap() {
+		// The insert-only account endpoint can also report the existing daily key.
+		assert_eq!(
+			error.message,
+			"a `account_valuation` row with the same unique value already exists"
+		);
+	}
+	let rows = AccountValuation::query()
+		.filter(|v| v.account_id.eq(wallet.account_id))
+		.all(&book.db)
+		.await
+		.unwrap();
+	assert_eq!(rows.len(), 1);
+	assert!([15000, 99900].contains(&rows[0].value_minor));
+	assert!(["manual", "wallet"].contains(&rows[0].source.as_str()));
 	assert_eq!(
 		book.account(wallet.account_id).await.unwrap().balance_minor,
 		rows[0].value_minor
