@@ -159,7 +159,7 @@ fn sequential_sync_then_delete_keeps_consistent_facts() {
 	on_big_stack(async {
 		let mut book = Book::new().await;
 		let fixture = seed(&mut book).await;
-		let (_, delete) = settle(
+		let (sync, delete) = settle(
 			book.wallets.sync(book.caller(), fixture.wallet, true),
 			call(
 				&book,
@@ -168,6 +168,7 @@ fn sequential_sync_then_delete_keeps_consistent_facts() {
 			),
 		)
 		.await;
+		sync.unwrap();
 		expect_consistent_wallet_facts(&book, &fixture, delete).await;
 	});
 }
@@ -177,7 +178,7 @@ fn sequential_reconnect_then_delete_keeps_consistent_facts() {
 	on_big_stack(async {
 		let mut book = Book::new().await;
 		let fixture = seed(&mut book).await;
-		let (_, delete) = settle(
+		let (connected, delete) = settle(
 			book.wallets.connect(
 				book.caller(),
 				book.entity.id,
@@ -194,6 +195,12 @@ fn sequential_reconnect_then_delete_keeps_consistent_facts() {
 			),
 		)
 		.await;
+		let connected = connected.unwrap();
+		assert_eq!(
+			(connected.id, connected.account_id),
+			(fixture.wallet, fixture.account)
+		);
+		assert!(!book.events().is_empty());
 		expect_consistent_wallet_facts(&book, &fixture, delete).await;
 	});
 }
@@ -227,5 +234,45 @@ fn sequential_manual_valuation_then_sync_keeps_consistent_facts() {
 		);
 		assert!(["wallet", "manual"].contains(&valuation.source.as_str()));
 		assert_eq!(account.balance_minor, valuation.value_minor);
+	});
+}
+
+#[test]
+fn sequential_delete_then_reconnect_creates_and_publishes_only_the_replacement() {
+	on_big_stack(async {
+		let mut book = Book::new().await;
+		let fixture = seed(&mut book).await;
+		call(
+			&book,
+			"delete",
+			json!({"accountId":fixture.account.to_string()}),
+		)
+		.await
+		.unwrap();
+		assert!(book.wallet(fixture.wallet).await.is_none());
+		assert!(book.account(fixture.account).await.is_none());
+		book.clear_events();
+		let replacement = book
+			.connect_as(WALLET_A, Some("Reconnected"))
+			.await
+			.unwrap();
+		assert_ne!(replacement.id, fixture.wallet);
+		assert_ne!(replacement.account_id, fixture.account);
+		assert_eq!(replacement.sync_status, "synced");
+		let accounts = Account::query().all(&book.db).await.unwrap();
+		let wallets = Wallet::query().all(&book.db).await.unwrap();
+		assert_eq!(accounts.len(), 1);
+		assert_eq!(wallets.len(), 1);
+		assert_eq!(wallets[0].id, replacement.id);
+		assert_eq!(accounts[0].id, replacement.account_id);
+		assert_eq!(accounts[0].balance_minor, 15000);
+		let events = book.events();
+		assert!(!events.is_empty());
+		assert!(
+			events
+				.iter()
+				.all(|(_, id)| *id == Some(replacement.account_id))
+		);
+		book.expect_balances_consistent().await;
 	});
 }

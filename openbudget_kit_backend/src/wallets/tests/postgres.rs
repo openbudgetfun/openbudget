@@ -276,3 +276,52 @@ async fn manual_valuation_and_sync_settle_on_one_daily_balance() {
 		rows[0].value_minor
 	);
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "run by recovery/rehearse.py on disposable PostgreSQL"]
+async fn delete_after_discovery_before_account_lock_returns_not_found_without_replacement() {
+	let book = Arc::new(Book::with_db(database().await).await);
+	let wallet = book.connect_as(WALLET_A, None).await.unwrap();
+	book.clear_events();
+	let gate = hold(&book.db, "wallet", wallet.id.uuid()).await;
+	// The cascade owns the account and waits on the wallet. Discovery can
+	// still see the old pair until the delete commits.
+	let first = book.clone();
+	let delete = tokio::spawn(async move {
+		super::lock_order::call(
+			&first,
+			"delete",
+			json!({"accountId":wallet.account_id.to_string()}),
+		)
+		.await
+	});
+	waiting(&book.db, "%", 1).await;
+	let second = book.clone();
+	let reconnect = tokio::spawn(async move { second.connect_as(WALLET_A, Some("Updated")).await });
+	waiting(&book.db, "%FROM \"account\"%FOR UPDATE%", 1).await;
+	gate.commit().await.unwrap();
+	delete.await.unwrap().unwrap();
+	let error = reconnect
+		.await
+		.unwrap()
+		.err()
+		.expect("the discovered account was removed");
+	assert_eq!(error.code, "NotFoundException");
+	assert!(book.events().is_empty());
+	assert!(
+		Account::query()
+			.filter(|a| a.entity_id.eq(book.entity.id))
+			.all(&book.db)
+			.await
+			.unwrap()
+			.is_empty()
+	);
+	assert!(
+		Wallet::query()
+			.filter(|w| w.entity_id.eq(book.entity.id))
+			.all(&book.db)
+			.await
+			.unwrap()
+			.is_empty()
+	);
+}
