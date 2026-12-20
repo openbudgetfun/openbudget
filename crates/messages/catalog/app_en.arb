@@ -1809,5 +1809,37 @@
   "planBusy": "Wait for the current step to finish.",
   "planFailureUnavailable": "That payment method is not available right now.",
   "planFailureFailed": "That did not work. Try again.",
-  "planPriceCurrencyNote": "OpenBudget Plus is billed in US dollars."
+  "planPriceCurrencyNote": "OpenBudget Plus is billed in US dollars.",
+  "walletHoldingHide": "Hide",
+  "walletHoldingHideLabel": "Hide {name} and leave it out of this wallet's value",
+  "@walletHoldingHideLabel": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "walletHoldingCount": "Count it",
+  "walletHoldingCountLabel": "Count {name} in this wallet's value",
+  "@walletHoldingCountLabel": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "walletShowHidden": "Show hidden holdings",
+  "walletHideHidden": "Hide them again",
+  "walletHiddenHoldings": "Hidden holdings",
+  "walletHiddenByYou": "Hidden by you: {count}.",
+  "@walletHiddenByYou": {
+    "placeholders": {
+      "count": {
+        "type": "String"
+      }
+    }
+  },
+  "walletVerdictSaving": "Saving that change now.",
+  "walletVerdictOffline": "You're offline, so that change wasn't saved.",
+  "walletVerdictFailed": "That change wasn't saved. Try again."
 }

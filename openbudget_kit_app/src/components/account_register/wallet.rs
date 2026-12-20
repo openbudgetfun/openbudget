@@ -17,6 +17,7 @@ use openbudget_api::Account;
 use openbudget_api::Entity;
 use openbudget_api::FxQuoteView;
 use openbudget_api::HoldingPosition;
+use openbudget_api::HoldingVerdict;
 use openbudget_api::PriceQuality;
 use openbudget_api::SpamVerdict;
 use openbudget_api::SyncStatus;
@@ -24,6 +25,8 @@ use openbudget_api::Wallet;
 use openbudget_api::WalletHolding;
 use openbudget_api::WalletNetwork;
 use openbudget_api::WalletSyncResult;
+use openbudget_messages::En;
+use openbudget_messages::Messages;
 
 use super::Context;
 use super::table;
@@ -105,6 +108,19 @@ struct State {
 	read: RwSignal<Read>,
 	stop: RwSignal<Stop>,
 	full_address: RwSignal<bool>,
+	/// Whether the holdings hidden as spam are listed too.
+	show_hidden: RwSignal<bool>,
+	/// Where the last Hide or Count it stands.
+	verdict: RwSignal<Verdict>,
+}
+
+/// Where a person's own call on a holding stands.
+#[derive(Clone, Debug, Default, PartialEq)]
+enum Verdict {
+	#[default]
+	Idle,
+	Saving,
+	Failed(Failure),
 }
 
 /// The budget's currency, when the budget is known.
@@ -129,6 +145,8 @@ pub(super) fn page(ctx: &Context, account: &Account) -> Element {
 		read: remember_keyed(&key, Read::default),
 		stop: remember_keyed(&key, Stop::default),
 		full_address: remember_keyed(&key, || false),
+		show_hidden: remember_keyed(&key, || false),
+		verdict: remember_keyed(&key, Verdict::default),
 	};
 	remember_keyed(&key, || {
 		load(ctx, account, state);
@@ -513,7 +531,7 @@ pub(super) fn price_marker(holding: &WalletHolding, now: i64) -> Option<String> 
 	})
 }
 
-fn holding_row(holding: &WalletHolding, now: i64) -> Element {
+fn holding_row(holding: &WalletHolding, now: i64, action: Option<Element>) -> Element {
 	let name = holding
 		.name
 		.clone()
@@ -583,7 +601,109 @@ fn holding_row(holding: &WalletHolding, now: i64) -> Element {
 						)
 				})),
 		);
-	calm::spoken(row, phrase)
+	let row = calm::spoken(row, phrase);
+	match action {
+		// The action sits beside the spoken row, so it keeps its own name.
+		Some(action) => {
+			View()
+				.class("flex-row items-center gap-2")
+				.child(View().class("min-w-0 flex-1").child(row))
+				.child(action)
+		}
+		None => row,
+	}
+}
+
+/// The name a holding is shown and spoken by.
+fn holding_name(holding: &WalletHolding) -> String {
+	holding
+		.name
+		.clone()
+		.or_else(|| holding.symbol.clone())
+		.unwrap_or_else(|| "Unknown asset".to_owned())
+}
+
+/// Hide or Count it for one holding: the person's own call on whether it
+/// counts toward the wallet's value.
+fn verdict_action(
+	ctx: &Context,
+	account: &Account,
+	holding: &WalletHolding,
+	verdict: HoldingVerdict,
+	state: State,
+) -> Option<Element> {
+	let holding_id = holding.id.clone()?;
+	let name = holding_name(holding);
+	let (label, spoken) = match verdict {
+		HoldingVerdict::HiddenByUser => (En.wallet_holding_hide(), En.wallet_holding_hide_label(&name)),
+		_ => (En.wallet_holding_count(), En.wallet_holding_count_label(&name)),
+	};
+	let saving = state.verdict.get() == Verdict::Saving;
+	let ctx = ctx.clone();
+	let account = account.clone();
+	Some(
+		Pressable(spoken)
+			.class(BODY)
+			.class("min-h-11 min-w-11 shrink-0 justify-center rounded-lg px-2")
+			.class(HOVER_BG_MIST)
+			.unavailable(saving.then(|| En.wallet_verdict_saving()))
+			.child(
+				Text(label)
+					.aria_hidden(true)
+					.class("text-sm font-semibold")
+					.class(TEXT_BALLPOINT),
+			)
+			.on_press(move || set_verdict(&ctx, &account, &holding_id, verdict, state)),
+	)
+}
+
+/// Saves the person's call on a holding, then shows the wallet again with
+/// the value the server worked out.
+fn set_verdict(
+	ctx: &Context,
+	account: &Account,
+	holding_id: &str,
+	verdict: HoldingVerdict,
+	state: State,
+) {
+	state.verdict.set(Verdict::Saving);
+	let session = ctx.session.clone();
+	let accounts = ctx.accounts;
+	let entity_id = ctx.route.entity_id.clone();
+	let account = account.clone();
+	let holding_id = holding_id.to_owned();
+	tasks::spawn(async move {
+		let result = session
+			.request(|client, token| {
+				let holding_id = holding_id.clone();
+				async move {
+					client
+						.set_wallet_holding_verdict(&token, &holding_id, verdict)
+						.await
+				}
+			})
+			.await;
+		let next = match result {
+			Ok(_) => {
+				accounts.refresh(&session, &entity_id);
+				if let Ok(loaded) = fetch(&session, &account, &entity_id).await
+					&& state.loaded.try_get_untracked().is_some()
+				{
+					state.loaded.set(loaded);
+				}
+				Verdict::Idle
+			}
+			Err(error) => {
+				match failure(&error) {
+					Some(failure) => Verdict::Failed(failure),
+					None => return,
+				}
+			}
+		};
+		if state.verdict.try_get_untracked().is_some() {
+			state.verdict.set(next);
+		}
+	});
 }
 
 fn ready(ctx: &Context, account: &Account, shown: &Shown, state: State) -> Element {
@@ -684,7 +804,17 @@ fn ready(ctx: &Context, account: &Account, shown: &Shown, state: State) -> Eleme
 		.iter()
 		.filter(|holding| visible(holding))
 		.collect();
-	let hidden = shown.holdings.len() - visible.len();
+	let hidden_holdings: Vec<&WalletHolding> = shown
+		.holdings
+		.iter()
+		.filter(|holding| !self::visible(holding))
+		.collect();
+	let hidden_by_you = hidden_holdings
+		.iter()
+		.filter(|holding| holding.spam_verdict == SpamVerdict::HiddenByUser)
+		.count();
+	// The spam sentence counts only what the automatic check hid.
+	let hidden = hidden_holdings.len() - hidden_by_you;
 	let list = if visible.is_empty() {
 		calm::empty("This wallet holds nothing right now.", None)
 	} else {
@@ -692,8 +822,43 @@ fn ready(ctx: &Context, account: &Account, shown: &Shown, state: State) -> Eleme
 			.role(Role::List)
 			.aria_label("Holdings")
 			.test_id("wallet-holdings")
-			.children(visible.iter().map(|holding| holding_row(holding, now)))
+			.children(visible.iter().map(|holding| {
+				let hide = verdict_action(ctx, account, holding, HoldingVerdict::HiddenByUser, state);
+				holding_row(holding, now, hide)
+			}))
 	};
+	let show_hidden = state.show_hidden.get();
+	let hidden_toggle = (!hidden_holdings.is_empty()).then(|| {
+		let toggle = state.show_hidden;
+		calm::action(if show_hidden {
+			En.wallet_hide_hidden()
+		} else {
+			En.wallet_show_hidden()
+		})
+		.test_id("wallet-show-hidden")
+		.class("self-start")
+		.on_press(move || toggle.update(|shown| *shown = !*shown))
+	});
+	let hidden_list = (show_hidden && !hidden_holdings.is_empty()).then(|| {
+		View()
+			.role(Role::List)
+			.aria_label(En.wallet_hidden_holdings())
+			.test_id("wallet-hidden-holdings")
+			.children(hidden_holdings.iter().map(|holding| {
+				let count = verdict_action(ctx, account, holding, HoldingVerdict::AllowedByUser, state);
+				holding_row(holding, now, count)
+			}))
+	});
+	let verdict_line = match state.verdict.get() {
+		Verdict::Failed(Failure::Offline) => Some(En.wallet_verdict_offline()),
+		Verdict::Failed(_) => Some(En.wallet_verdict_failed()),
+		_ => None,
+	}
+	.map(|message| {
+		Alert(message)
+			.class("text-base")
+			.class(crate::theme::TEXT_OVERSPENT_PEN)
+	});
 	View()
 		.class("gap-4")
 		.child(address_row)
@@ -741,7 +906,16 @@ fn ready(ctx: &Context, account: &Account, shown: &Shown, state: State) -> Eleme
 					})
 					.class("pt-2 text-sm")
 					.class(crate::theme::TEXT_INK_3)
-				})),
+				}))
+				.children((hidden_by_you > 0).then(|| {
+					Text(En.wallet_hidden_by_you(&hidden_by_you.to_string()))
+						.test_id("wallet-hidden-by-you")
+						.class("text-sm")
+						.class(crate::theme::TEXT_INK_3)
+				}))
+				.children(hidden_toggle)
+				.children(hidden_list)
+				.children(verdict_line),
 		)
 		.child(
 			Text(READ_ONLY)
@@ -988,6 +1162,11 @@ mod tests {
 			value_minor: value,
 			price_quality: quality,
 			price_as_of: as_of.map(Into::into),
+			unit_price: None,
+			price_source: None,
+			cost_basis_minor: None,
+			realized_pnl_minor: None,
+			metadata_json: None,
 		}
 	}
 
@@ -1131,6 +1310,8 @@ mod tests {
 		let result = |read: Vec<WalletNetwork>, failed: Vec<WalletNetwork>| {
 			WalletSyncResult {
 				wallet_id: "w".into(),
+				inserted_transactions: 0,
+				updated_transactions: 0,
 				holding_count: 1,
 				priced_holding_count: 1,
 				unpriced_holding_count: 0,

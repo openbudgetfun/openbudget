@@ -53,6 +53,8 @@ struct Script {
 	sync: Reply,
 	fx: Reply,
 	disconnect: Reply,
+	/// The answer to Hide or Count it; a JSON answer also records the call.
+	verdict: Reply,
 	accounts: Vec<Value>,
 	held: Vec<Request>,
 	log: Vec<(String, Value)>,
@@ -164,6 +166,7 @@ impl Script {
 			sync: Reply::Json(sync(&["bitcoinMainnet"], &[])),
 			fx: Reply::Fail(400, exception("FxRateUnavailableException")),
 			disconnect: Reply::Json(Value::Null),
+			verdict: Reply::Json(Value::Null),
 			accounts: vec![
 				account("bank", "Everyday", "GBP"),
 				account("usd", "Travel dollars", "USD"),
@@ -212,6 +215,23 @@ fn serve(fixture: &mut Fixture, script: Shared) {
 				"wallet/getForAccount" => Reply::Json(script.for_account.clone()),
 				"wallet/listHoldings" => Reply::Json(script.holdings.clone()),
 				"wallet/sync" => script.sync.clone(),
+				"wallet/setHoldingVerdict" => {
+					match script.verdict.clone() {
+						Reply::Json(_) => {
+							let id = request.body["walletHoldingId"].clone();
+							let verdict = request.body["verdict"].clone();
+							let mut answer = Value::Null;
+							for holding in script.holdings.as_array_mut().into_iter().flatten() {
+								if holding["id"] == id {
+									holding["spamVerdict"] = verdict.clone();
+									answer = holding.clone();
+								}
+							}
+							Reply::Json(answer)
+						}
+						other => other,
+					}
+				}
 				"fxRate/quote" => script.fx.clone(),
 				"wallet/disconnect" => {
 					if matches!(script.disconnect, Reply::Json(_)) {
@@ -864,6 +884,62 @@ async fn stop_watching_confirms_then_removes_the_wallet_account() {
 				)]
 			);
 			assert_eq!(navigation.current(), Route::Accounts(Accounts::new("home")));
+		})
+		.await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_holding_can_be_hidden_shown_and_counted_again() {
+	LocalSet::new()
+		.run_until(async {
+			let (_fixture, script, mut tester, _navigation) = wallet_screen().await;
+			wait_for(&mut tester, "USD $1,240.00").await;
+			clear(&script);
+			press(
+				&mut tester,
+				&button("Hide Bitcoin and leave it out of this wallet's value"),
+			)
+			.await;
+			wait_for(&mut tester, "Hidden by you: 1.").await;
+			// Only what is still counted makes up the figure.
+			wait_for(&mut tester, "USD $240.00").await;
+			assert_eq!(
+				sent(&script)[0],
+				(
+					"wallet/setHoldingVerdict".into(),
+					json!({"walletHoldingId": "h-BTC", "verdict": "hiddenByUser"})
+				)
+			);
+			wait_for(&mut tester, "1 more is hidden because it looks like spam.").await;
+			assert!(tester.query_all_by_text("0.5 BTC").is_empty());
+
+			// A tall screen keeps the hidden list in view.
+			resize(&mut tester, 390.0, 1400.0);
+			press(&mut tester, &button("Show hidden holdings")).await;
+			wait_for(&mut tester, "Free tokens").await;
+			wait_for(&mut tester, "0.5 BTC").await;
+			assert_accessible(&tester, "hidden holdings");
+			guard(&mut tester, "hidden holdings");
+
+			clear(&script);
+			press(&mut tester, &button("Count Free tokens in this wallet's value")).await;
+			wait_gone(&mut tester, &button("Count Free tokens in this wallet's value")).await;
+			assert_eq!(
+				sent(&script)[0],
+				(
+					"wallet/setHoldingVerdict".into(),
+					json!({"walletHoldingId": "h-FREE", "verdict": "allowedByUser"})
+				)
+			);
+
+			script.lock().unwrap().verdict = Reply::Fail(500, Value::Null);
+			press(&mut tester, &button("Count Bitcoin in this wallet's value")).await;
+			wait_for(&mut tester, "That change wasn't saved. Try again.").await;
+			// Nothing changed on the page.
+			wait_for(&mut tester, "Hidden by you: 1.").await;
+
+			press(&mut tester, &button("Hide them again")).await;
+			wait_gone(&mut tester, &Finder::test_id("wallet-hidden-holdings")).await;
 		})
 		.await;
 }
