@@ -1,6 +1,8 @@
 //! Compact ledger presentation shared by books screens.
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
+use openbudget_messages::En;
+use openbudget_messages::Messages;
 
 use crate::components::calm::Rule;
 use crate::components::calm::row_rule;
@@ -11,6 +13,7 @@ pub(crate) fn display_kind(value: &str) -> &str {
 	match value {
 		"draft" => "Draft",
 		"posted" => "Posted",
+		"reversed" => En.books_reversed(),
 		"asset" => "Asset",
 		"liability" => "Liability",
 		"equity" => "Equity",

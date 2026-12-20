@@ -548,6 +548,95 @@ fn destinations(navigation: &Navigation, entity_id: &str, books: bool, receipts:
 		)
 }
 
+fn enable_books(screen: &Screen, entity: &Entity, busy: bool) -> Option<Element> {
+	if entity.kind == openbudget_api::EntityKind::Individual
+		|| entity.accounting_mode != "envelope"
+		|| entity.archived_at.is_some()
+		|| !screen.session.is_account(&entity.owner_id)
+		|| entity.id.as_ref() != Some(&screen.route.entity_id)
+	{
+		return None;
+	}
+	let key = (&screen.route.entity_id, screen.generation, "enable-books");
+	let confirm = remember_keyed(&key, || false);
+	let problem = remember_keyed(&("problem", key), || None::<&'static str>);
+	if !confirm.get() {
+		return Some(
+			SketchButton(En.books_start())
+				.enabled(!busy)
+				.on_press(move || confirm.set(true)),
+		);
+	}
+	let screen = screen.clone();
+	let before = entity.clone();
+	Some(
+		View()
+			.class("gap-3")
+			.child(calm::section_heading(En.books_start()))
+			.child(Text(entity.name.clone()))
+			.child(Text(En.books_one_way()))
+			.children(problem.get().map(|text| Alert(text)))
+			.child(
+				SketchButton(if busy {
+					En.books_saving_change()
+				} else {
+					En.books_enable_now()
+				})
+				.enabled(!busy)
+				.on_press(move || {
+					if !screen.active() || !matches!(screen.stage.get_untracked(), Stage::Ready(_))
+					{
+						return;
+					}
+					problem.set(None);
+					screen.stage.set(Stage::Saving(before.clone()));
+					let screen = screen.clone();
+					let before = before.clone();
+					tasks::spawn(async move {
+						let id = screen.route.entity_id.clone();
+						let result = screen
+							.session
+							.request_once(screen.generation, |client, token| async move {
+								client.enable_ledger(&token, &id).await
+							})
+							.await;
+						if !screen.active() {
+							return;
+						}
+						match result {
+							Ok(entity) if entity.id == before.id && books_available(&entity) => {
+								screen.session.remember_entities([entity.clone()]);
+								screen.stage.set(Stage::Ready(entity));
+								confirm.set(false);
+								screen
+									.navigation
+									.navigate(Books::new(&screen.route.entity_id));
+							}
+							other => {
+								problem.set(Some(
+									other
+										.err()
+										.as_ref()
+										.and_then(crate::services::books::refusal)
+										.unwrap_or(En.books_change_failed()),
+								));
+								screen.stage.set(Stage::Ready(before));
+							}
+						}
+					});
+				}),
+			)
+			.child(
+				SketchButton(En.books_cancel_action())
+					.enabled(!busy)
+					.on_press(move || {
+						confirm.set(false);
+						problem.set(None)
+					}),
+			),
+	)
+}
+
 fn budget(screen: &Screen, entity: &Entity, busy: Option<&'static str>) -> Element {
 	let typed = screen.name.get();
 	let draft = typed.clone().unwrap_or_else(|| entity.name.clone());
@@ -921,6 +1010,11 @@ pub fn Page(route: &More, navigation: &Navigation) -> Element {
 
 	let content = View()
 		.class("w-full gap-8")
+		.children(
+			entity
+				.as_ref()
+				.and_then(|e| enable_books(&screen, e, busy.is_some())),
+		)
 		.child(destinations(navigation, &route.entity_id, books, receipts))
 		.child(
 			View()
