@@ -92,6 +92,9 @@ pub fn router<S: Clone + Send + Sync + 'static>(state: BackendState) -> Router<S
 			.put(books::handle_blob_upload)
 			.layer(DefaultBodyLimit::max(MAX_BLOB_BODY_BYTES)),
 	);
+	api_routes = api_routes
+		.route("/invoices/{file}", get(books::delivery::pdf))
+		.route("/invoices/logo/{token}", get(books::delivery::image));
 	for &endpoint in RPC_ENDPOINTS {
 		api_routes = api_routes.route(
 			&format!("/{endpoint}/{{method}}"),

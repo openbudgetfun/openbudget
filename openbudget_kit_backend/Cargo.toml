@@ -44,6 +44,7 @@ sha3 = { version = "0.10", default-features = false }
 thiserror = "2"
 tokio = { version = "1", features = ["process", "io-util", "net", "rt", "sync", "time"] }
 tower = { version = "0.5", features = ["util"] }
+ttf-parser = { version = "0.25", default-features = false, features = ["std"] }
 url = "2"
 uuid = { version = "1", features = ["serde", "v4"] }
 

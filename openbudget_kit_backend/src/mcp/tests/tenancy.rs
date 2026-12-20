@@ -142,7 +142,7 @@ async fn new_entity(
 	NewEntity {
 		owner_id,
 		name: name.into(),
-		kind: "individual".into(),
+		kind: "company".into(),
 		country_code: "GB".into(),
 		base_currency_code: "GBP".into(),
 		time_zone: "Europe/London".into(),
@@ -159,6 +159,15 @@ async fn new_entity(
 	.unwrap()
 	.id
 	.to_string()
+}
+
+async fn balanced_journal(router: &Router, session: &str, eid: &str) -> Value {
+	let chart = ok(router, session, "/ledger/listAccounts", json!({"entityId":eid})).await;
+	let account = |code: &str| chart.as_array().unwrap().iter().find(|a| a["code"] == code).unwrap()["id"].clone();
+	json!({"entityId":eid,"reference":"J1","date":"2026-03-10","lines":[
+		{"ledgerAccountId":account("1000"),"currencyCode":"GBP","debitMinor":1200,"baseDebitMinor":1200},
+		{"ledgerAccountId":account("4000"),"currencyCode":"GBP","creditMinor":1200,"baseCreditMinor":1200}
+	]})
 }
 
 async fn book(world_db: &openbudget_db::Db, router: &Router, who: &Owner) -> Book {
@@ -201,11 +210,12 @@ async fn book(world_db: &openbudget_db::Db, router: &Router, who: &Owner) -> Boo
 		.await
 		.unwrap()
 		.unwrap();
+	ok(router, s, "/ledger/enableLedger", json!({"entityId":eid})).await;
 	let journal = ok(
 		router,
 		s,
 		"/ledger/saveDraftJournal",
-		json!({"entityId":eid,"reference":"J1","lines":[]}),
+		balanced_journal(router, s, eid).await,
 	)
 	.await;
 	let journal = journal["id"].as_str().unwrap().to_owned();
@@ -224,7 +234,7 @@ async fn book(world_db: &openbudget_db::Db, router: &Router, who: &Owner) -> Boo
 		json!({"entityId":eid,"receiptId":document,"title":"Private bill"}),
 	)
 	.await;
-	let contact = ok(router, s, "/invoice/saveContact", json!({"entityId":eid,"name":"Client"})).await;
+	let contact = ok(router, s, "/invoice/saveContact", json!({"entityId":eid,"input":{"name":"Client"}})).await;
 	let contact = contact["id"].as_str().unwrap().to_owned();
 	Book {
 		account,
@@ -701,14 +711,20 @@ fn journal_source_transaction_must_be_in_the_same_budget() {
 
 async fn journal_source_transaction_must_be_in_the_same_budget_body() {
 	let w = world().await;
+	let mut input = balanced_journal(&w.api, &w.bob.session, &w.bob.entity).await;
+	input["sourceTransactionId"] = json!(w.alices.transaction);
 	let (status, _) = api(
 		&w.api,
 		&w.bob.session,
 		"/ledger/saveDraftJournal",
-		json!({"entityId":w.bob.entity,"reference":"X","lines":[],"sourceTransactionId":w.alices.transaction}),
+		input.clone(),
 	)
 	.await;
 	assert_eq!(status, StatusCode::NOT_FOUND);
+	input["sourceTransactionId"] = json!(w.bobs.transaction);
+	let draft = ok(&w.api, &w.bob.session, "/ledger/saveDraftJournal", input).await;
+	assert_eq!(draft["source"], "manual");
+	assert!(draft["sourceTransactionId"].is_null());
 }
 
 #[test]
@@ -722,7 +738,7 @@ async fn invoice_contact_and_payment_must_be_in_the_same_budget_body() {
 		&w.api,
 		&w.bob.session,
 		"/invoice/saveDraft",
-		json!({"entityId":w.bob.entity,"contactId":w.alices.contact,"lines":[]}),
+		json!({"entityId":w.bob.entity,"input":{"contactId":w.alices.contact,"lines":[{"description":"Work","unitPriceMinor":100}]}}),
 	)
 	.await;
 	assert_eq!(status, StatusCode::NOT_FOUND);
@@ -730,18 +746,26 @@ async fn invoice_contact_and_payment_must_be_in_the_same_budget_body() {
 		&w.api,
 		&w.bob.session,
 		"/invoice/saveDraft",
-		json!({"entityId":w.bob.entity,"contactId":w.bobs.contact,"lines":[]}),
+		json!({"entityId":w.bob.entity,"input":{"contactId":w.bobs.contact,"lines":[{"description":"Work","unitPriceMinor":100}]}}),
 	)
 	.await;
+	ok(&w.api, &w.bob.session, "/invoice/saveProfile", json!({"entityId":w.bob.entity,"input":{"tradingName":"Test"}})).await;
+	let invoice = &draft["invoice"]["id"];
+	ok(&w.api, &w.bob.session, "/invoice/issue", json!({"invoiceId":invoice})).await;
 	let (status, _) = api(
 		&w.api,
 		&w.bob.session,
 		"/invoice/recordPayment",
-		json!({"invoiceId":draft["id"],"amountMinor":100,"transactionId":w.alices.transaction}),
+		json!({"invoiceId":invoice,"amountMinor":100,"paidOn":"2026-03-10","transactionId":w.alices.transaction}),
 	)
 	.await;
 	assert_eq!(status, StatusCode::NOT_FOUND);
 	assert!(openbudget_db::InvoicePayment::query().all(&w.db).await.unwrap().is_empty());
+	let own = ok(&w.api, &w.bob.session, "/transaction/create", json!({"input":{
+		"accountId":w.bobs.account,"date":"2026-03-10","amountMinor":100,"description":"Payment","lines":[{"amountMinor":100}]
+	}})).await;
+	ok(&w.api, &w.bob.session, "/invoice/recordPayment", json!({"invoiceId":invoice,"amountMinor":100,
+		"paidOn":"2026-03-10","transactionId":own["transaction"]["id"]})).await;
 }
 
 // Ports of the earlier server's member_endpoint_test "when roles decide what a
@@ -772,7 +796,7 @@ async fn roles_decide_what_a_member_may_do_body() {
 		async move { api(&api_router, &s, path, args).await.0 }
 	};
 	let category = json!({"entityId":eid,"name":"Fun"});
-	let journal = json!({"entityId":eid,"reference":"R","lines":[]});
+	let journal = balanced_journal(&w.api, &w.alice.session, eid).await;
 	let rename = json!({"entityId":eid,"name":"Mine now"});
 
 	// A viewer reads but changes nothing.
