@@ -4,7 +4,9 @@ use std::collections::VecDeque;
 
 use chrono::Duration;
 use chrono::Months;
+use openbudget_api::BudgetSummary;
 use openbudget_core::budgeting::EnvelopeMonthAmounts;
+use openbudget_core::budgeting::EnvelopeMonthBalance;
 use openbudget_core::budgeting::fold_envelope_month_range;
 use openbudget_core::budgeting::validate_month_key;
 use openbudget_db::Dialect;
@@ -168,6 +170,28 @@ pub(super) async fn spending(tx: &Tx, eid: Id<Entity>, args: &Value) -> Result<V
 
 pub(super) async fn summaries(tx: &Tx, eid: Id<Entity>, args: &Value) -> Result<Value> {
 	let (from, to, _, end) = months(args)?;
+	let (rows, _) = monthly_plan(tx, eid, from, to, end).await?;
+	Ok(json!(rows))
+}
+
+pub(in crate::api::budget) async fn single_month(
+	tx: &Tx,
+	eid: Id<Entity>,
+	month: i32,
+) -> Result<(BudgetSummary, HashMap<String, EnvelopeMonthBalance>)> {
+	let (year, number) = validate_month_key(month).map_err(ApiError::validation)?;
+	let end = Day::from_ymd_opt(year, number, 1).ok_or_else(invalid)? + Months::new(1);
+	let (mut rows, balances) = monthly_plan(tx, eid, month, month, end).await?;
+	Ok((rows.pop().ok_or_else(invalid)?, balances))
+}
+
+async fn monthly_plan(
+	tx: &Tx,
+	eid: Id<Entity>,
+	from: i32,
+	to: i32,
+	end: Day,
+) -> Result<(Vec<BudgetSummary>, HashMap<String, EnvelopeMonthBalance>)> {
 	let mut sparse: HashMap<String, BTreeMap<i32, EnvelopeMonthAmounts>> = HashMap::new();
 	let mut flows = BTreeMap::new();
 	let mut details: BTreeMap<i32, [i64; 3]> = BTreeMap::new();
@@ -228,20 +252,20 @@ pub(super) async fn summaries(tx: &Tx, eid: Id<Entity>, args: &Value) -> Result<
 		] {
 			safe(n.into(), "Month summary")?;
 		}
-		rows.push(json!({
-			"month": m,
-			"incomeMinor": income,
-			"uncategorizedMinor": out,
-			"fxDifferenceMinor": fx,
-			"allocatedMinor": t.allocated_minor,
-			"activityMinor": t.activity_minor,
-			"overspentLastMonthMinor": t.overspent_last_month_minor,
-			"assignedInFutureMinor": t.assigned_in_future_minor,
-			"readyToAssignMinor": t.ready_to_assign_minor,
-			"availableMinor": t.available_minor,
-		}));
+		rows.push(BudgetSummary {
+			month: m,
+			income_minor: income,
+			uncategorized_minor: out,
+			fx_difference_minor: fx,
+			allocated_minor: t.allocated_minor,
+			activity_minor: t.activity_minor,
+			overspent_last_month_minor: t.overspent_last_month_minor,
+			assigned_in_future_minor: t.assigned_in_future_minor,
+			ready_to_assign_minor: t.ready_to_assign_minor,
+			available_minor: t.available_minor,
+		});
 	}
-	Ok(Value::Array(rows))
+	Ok((rows, folded.envelopes))
 }
 
 pub(super) async fn age(tx: &Tx, eid: Id<Entity>, today: Day) -> Result<Value> {

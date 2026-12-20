@@ -9,6 +9,8 @@ mod provider;
 mod tests;
 mod worth;
 
+pub(super) use plan::single_month;
+
 use axum::response::Response;
 use chrono::DateTime;
 use chrono::Datelike;

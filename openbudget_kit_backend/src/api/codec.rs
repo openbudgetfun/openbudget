@@ -282,53 +282,28 @@ mod tests {
 
 	#[test]
 	fn typed_budget_month_roundtrips_directly_with_json_parity() {
-		#[derive(Debug, serde::Deserialize)]
-		#[serde(rename_all = "camelCase")]
-		struct DecodedSummary {
-			ready_to_assign_minor: i64,
-			total_allocated_minor: i64,
-			total_activity_minor: i64,
-			total_available_minor: i64,
-			overspent_cash_minor: i64,
-			overspent_credit_minor: i64,
-			assigned_in_future_minor: i64,
-			overspent_last_month_minor: i64,
-		}
-		#[derive(Debug, serde::Deserialize)]
-		#[serde(rename_all = "camelCase")]
-		struct DecodedEnvelopeMonth {
-			envelope: openbudget_api::Envelope,
-			goal: Option<openbudget_api::EnvelopeGoal>,
-			carryover_minor: i64,
-			allocated_minor: i64,
-			activity_minor: i64,
-			available_minor: i64,
-			underfunded_minor: i64,
-		}
-		#[derive(Debug, serde::Deserialize)]
-		#[serde(rename_all = "camelCase")]
-		struct DecodedBudgetMonth {
-			entity_id: String,
-			month: i32,
-			currency_code: String,
-			summary: DecodedSummary,
-			categories: Vec<openbudget_api::Category>,
-			envelopes: Vec<DecodedEnvelopeMonth>,
-		}
-
 		let payload = BudgetMonthResponse {
 			entity_id: "ent-1".into(),
 			month: 202612,
 			currency_code: "GBP".into(),
 			summary: BudgetMonthSummaryWire {
-				ready_to_assign_minor: 50_000,
+				plan: openbudget_api::BudgetSummary {
+					month: 202612,
+					income_minor: 72_000,
+					uncategorized_minor: -2_000,
+					fx_difference_minor: 0,
+					allocated_minor: 20_000,
+					activity_minor: -12_500,
+					available_minor: 7_500,
+					ready_to_assign_minor: 50_000,
+					assigned_in_future_minor: 0,
+					overspent_last_month_minor: 0,
+				},
 				total_allocated_minor: 20_000,
 				total_activity_minor: -12_500,
 				total_available_minor: 7_500,
 				overspent_cash_minor: 0,
 				overspent_credit_minor: 0,
-				assigned_in_future_minor: 0,
-				overspent_last_month_minor: 0,
 			},
 			categories: vec![CategoryWire {
 				id: "cat-1".into(),
@@ -367,23 +342,24 @@ mod tests {
 				allocated_minor: 20_000,
 				activity_minor: -12_500,
 				available_minor: 7_500,
+				goal_underfunded_minor: 5_000,
 				underfunded_minor: 5_000,
 			}],
 		};
 
 		let lkw_bytes = encode_lkw_bytes(&payload).expect("encode BudgetMonthResponse");
-		let decoded: DecodedBudgetMonth =
+		let decoded: openbudget_api::BudgetMonth =
 			decode_body(&lkw_headers(), &Bytes::from(lkw_bytes.clone()))
-				.expect("decode into DecodedBudgetMonth");
+				.expect("decode into openbudget_api::BudgetMonth");
 		assert_eq!(decoded.entity_id, "ent-1");
 		assert_eq!(decoded.month, 202612);
 		assert_eq!(decoded.currency_code, "GBP");
 		assert_eq!(decoded.summary.ready_to_assign_minor, 50_000);
-		assert_eq!(decoded.summary.total_allocated_minor, 20_000);
-		assert_eq!(decoded.summary.total_activity_minor, -12_500);
-		assert_eq!(decoded.summary.total_available_minor, 7_500);
-		assert_eq!(decoded.summary.overspent_cash_minor, 0);
-		assert_eq!(decoded.summary.overspent_credit_minor, 0);
+		assert_eq!(decoded.summary.allocated_minor, 20_000);
+		assert_eq!(decoded.summary.activity_minor, -12_500);
+		assert_eq!(decoded.summary.available_minor, 7_500);
+		assert_eq!(decoded.summary.income_minor, 72_000);
+		assert_eq!(decoded.summary.uncategorized_minor, -2_000);
 		assert_eq!(decoded.summary.assigned_in_future_minor, 0);
 		assert_eq!(decoded.summary.overspent_last_month_minor, 0);
 		assert_eq!(decoded.categories.len(), 1);
@@ -393,7 +369,7 @@ mod tests {
 		assert_eq!(decoded.envelopes[0].allocated_minor, 20_000);
 		assert_eq!(decoded.envelopes[0].activity_minor, -12_500);
 		assert_eq!(decoded.envelopes[0].available_minor, 7_500);
-		assert_eq!(decoded.envelopes[0].underfunded_minor, 5_000);
+		assert_eq!(decoded.envelopes[0].goal_underfunded_minor, 5_000);
 		assert_eq!(
 			decoded.envelopes[0].goal.as_ref().unwrap().kind,
 			openbudget_api::EnvelopeGoalKind::MonthlyFunding
@@ -402,6 +378,12 @@ mod tests {
 		// Also verify JSON value parity via LKW -> Value decode
 		let decoded_val: serde_json::Value =
 			decode_body(&lkw_headers(), &Bytes::from(lkw_bytes)).expect("decode into Value");
+		assert_eq!(decoded_val["summary"]["totalAllocatedMinor"], 20_000);
+		assert_eq!(decoded_val["summary"]["totalActivityMinor"], -12_500);
+		assert_eq!(decoded_val["summary"]["totalAvailableMinor"], 7_500);
+		assert_eq!(decoded_val["summary"]["overspentCashMinor"], 0);
+		assert_eq!(decoded_val["summary"]["overspentCreditMinor"], 0);
+		assert_eq!(decoded_val["envelopes"][0]["underfundedMinor"], 5_000);
 		let expected_val = serde_json::to_value(&payload).expect("to_value");
 		assert_eq!(decoded_val, expected_val);
 	}
@@ -483,4 +465,3 @@ mod tests {
 		assert_eq!(decoded, rows);
 	}
 }
-

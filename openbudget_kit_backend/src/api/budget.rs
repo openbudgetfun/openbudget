@@ -3,11 +3,12 @@
 //! recurring schedules, reports, and FX endpoints.
 
 mod household;
+#[cfg(test)]
+mod onboarding_tests;
 mod peers;
 mod register;
 pub mod reports;
 
-use std::collections::BTreeMap;
 use std::collections::HashMap;
 
 use axum::body::Bytes;
@@ -16,8 +17,6 @@ use axum::response::Response;
 use chrono::DateTime;
 use chrono::NaiveDate;
 use chrono::Utc;
-use openbudget_core::budgeting::EnvelopeMonthAmounts;
-use openbudget_core::budgeting::fold_envelope_months;
 use openbudget_core::budgeting::month_key_of;
 use openbudget_core::budgeting::step_recurrence;
 use openbudget_core::budgeting::underfunded_for_goal;
@@ -261,14 +260,14 @@ struct CreateTransferWire {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BudgetMonthSummaryWire {
-	pub ready_to_assign_minor: i64,
+	#[serde(flatten)]
+	pub plan: openbudget_api::BudgetSummary,
+	// Keep the original totals for clients that still read these keys.
 	pub total_allocated_minor: i64,
 	pub total_activity_minor: i64,
 	pub total_available_minor: i64,
 	pub overspent_cash_minor: i64,
 	pub overspent_credit_minor: i64,
-	pub assigned_in_future_minor: i64,
-	pub overspent_last_month_minor: i64,
 }
 
 #[derive(Serialize)]
@@ -280,6 +279,7 @@ pub struct EnvelopeMonthWire {
 	pub allocated_minor: i64,
 	pub activity_minor: i64,
 	pub available_minor: i64,
+	pub goal_underfunded_minor: i64,
 	pub underfunded_minor: i64,
 }
 
@@ -442,71 +442,30 @@ pub fn transaction_line_json(l: &TransactionLine) -> TransactionLineWire {
 	}
 }
 
-/// Computes typed `BudgetMonthResponse` for `(entity, month)` using concurrent
-/// queries (`tokio::try_join!`), SQL pushdown aggregation for on-budget activity,
-/// and the pure Rust single-pass envelope fold.
+/// Read Plan and its report totals from one consistent budget snapshot.
 pub async fn build_budget_month_json(
 	state: &BackendState,
 	entity: &Entity,
 	month: i32,
 ) -> Result<BudgetMonthResponse, ApiError> {
-	let db = &state.db;
+	let tx = state.db.begin_serializable().await?;
 	let eid = entity.id;
-	let (categories, envelopes, goals, allocations, activity_aggs) = tokio::try_join!(
-		Category::query()
-			.filter(|c| c.entity_id.eq(eid))
-			.order_by(|c| c.sort_order.asc())
-			.all(db),
-		Envelope::query()
-			.filter(|e| e.entity_id.eq(eid))
-			.order_by(|e| e.sort_order.asc())
-			.all(db),
-		EnvelopeGoal::query().filter(|g| g.entity_id.eq(eid)).all(db),
-		MonthlyAllocation::query()
-			.filter(|m| m.entity_id.eq(eid))
-			.all(db),
-		crate::api::sql_agg::envelope_activity_and_flows(db, eid, true, false),
-	)?;
-
-	let mut env_id_strs: HashMap<Id<Envelope>, String> = HashMap::with_capacity(envelopes.len());
-	let mut env_sparse: HashMap<String, BTreeMap<i32, EnvelopeMonthAmounts>> =
-		HashMap::with_capacity(envelopes.len());
-	for env in &envelopes {
-		let key = env.id.to_string();
-		env_id_strs.insert(env.id, key.clone());
-		env_sparse.insert(key, BTreeMap::new());
-	}
-	for alloc in &allocations {
-		let key = env_id_strs
-			.entry(alloc.envelope_id)
-			.or_insert_with(|| alloc.envelope_id.to_string());
-		let entry = env_sparse
-			.entry(key.clone())
-			.or_default()
-			.entry(alloc.month)
-			.or_default();
-		entry.allocated_minor += alloc.allocated_minor;
-	}
-
-	let mut flows: BTreeMap<i32, i64> = BTreeMap::new();
-	for (env_opt, m, amount) in activity_aggs {
-		if let Some(env_id) = env_opt {
-			let key = env_id_strs
-				.entry(env_id)
-				.or_insert_with(|| env_id.to_string());
-			let entry = env_sparse
-				.entry(key.clone())
-				.or_default()
-				.entry(m)
-				.or_default();
-			entry.activity_minor += amount;
-		} else {
-			*flows.entry(m).or_insert(0) += amount;
-		}
-	}
-
-	let folded = fold_envelope_months(month, &env_sparse, &flows)
-		.map_err(ApiError::validation)?;
+	let categories = Category::query()
+		.filter(|c| c.entity_id.eq(eid))
+		.order_by(|c| c.sort_order.asc())
+		.all(&tx)
+		.await?;
+	let envelopes = Envelope::query()
+		.filter(|e| e.entity_id.eq(eid))
+		.order_by(|e| e.sort_order.asc())
+		.all(&tx)
+		.await?;
+	let goals = EnvelopeGoal::query()
+		.filter(|g| g.entity_id.eq(eid))
+		.all(&tx)
+		.await?;
+	let (plan, balances) = reports::single_month(&tx, eid, month).await?;
+	tx.commit().await?;
 	let goal_by_env: HashMap<Id<Envelope>, &EnvelopeGoal> =
 		goals.iter().map(|g| (g.envelope_id, g)).collect();
 
@@ -514,11 +473,10 @@ pub async fn build_budget_month_json(
 	let env_months: Vec<EnvelopeMonthWire> = envelopes
 		.iter()
 		.map(|env| {
-			let key = env_id_strs
-				.get(&env.id)
-				.map(String::as_str)
-				.unwrap_or("");
-			let bal = folded.envelopes.get(key).copied().unwrap_or_default();
+			let bal = balances
+				.get(&env.id.to_string())
+				.copied()
+				.unwrap_or_default();
 			if bal.available_minor < 0 {
 				overspent_cash += bal.available_minor;
 			}
@@ -541,6 +499,7 @@ pub async fn build_budget_month_json(
 				allocated_minor: bal.allocated_minor,
 				activity_minor: bal.activity_minor,
 				available_minor: bal.available_minor,
+				goal_underfunded_minor: underfunded,
 				underfunded_minor: underfunded,
 			}
 		})
@@ -551,14 +510,12 @@ pub async fn build_budget_month_json(
 		month,
 		currency_code: entity.base_currency_code.clone(),
 		summary: BudgetMonthSummaryWire {
-			ready_to_assign_minor: folded.ready_to_assign_minor,
-			total_allocated_minor: folded.allocated_minor,
-			total_activity_minor: folded.activity_minor,
-			total_available_minor: folded.available_minor,
+			total_allocated_minor: plan.allocated_minor,
+			total_activity_minor: plan.activity_minor,
+			total_available_minor: plan.available_minor,
 			overspent_cash_minor: overspent_cash,
 			overspent_credit_minor: 0,
-			assigned_in_future_minor: folded.assigned_in_future_minor,
-			overspent_last_month_minor: folded.overspent_last_month_minor,
+			plan,
 		},
 		categories: categories.iter().map(category_json).collect(),
 		envelopes: env_months,
@@ -989,6 +946,11 @@ pub async fn dispatch(
 				.or_else(|| v.get("balanceMinor"))
 				.and_then(Value::as_i64)
 				.unwrap_or(0);
+			let opening_date = v
+				.get("openingDate")
+				.and_then(Value::as_str)
+				.map(parse_timestamp)
+				.transpose()?;
 			let account = NewAccount {
 				entity_id: eid,
 				name,
@@ -1011,15 +973,15 @@ pub async fn dispatch(
 			.insert(db)
 			.await?;
 			if opening != 0 {
-				let now = leptoskit_db::now();
+				let date = opening_date.unwrap_or_else(leptoskit_db::now);
 				let _ = NewTransaction {
 					entity_id: eid,
 					account_id: account.id,
-					date: now,
+					date,
 					amount_minor: opening,
 					base_amount_minor: opening,
 					fx_rate: "1".into(),
-					fx_rate_date: now,
+					fx_rate_date: date,
 					fx_rate_source: "identity".into(),
 					kind: "openingBalance".into(),
 					status: "cleared".into(),
@@ -1229,9 +1191,22 @@ pub async fn dispatch(
 		}
 		// ---- ENVELOPES ----
 		("envelope", "create") => {
-			let eid = parse_id::<Entity>(v.get("entityId").and_then(Value::as_str).unwrap_or(""), "entityId")?;
-			let cid = parse_id::<Category>(v.get("categoryId").and_then(Value::as_str).unwrap_or(""), "categoryId")?;
-			let _ = state.require_entity(user_id, eid, RoleLevel::Editor).await?;
+			let cid = parse_id::<Category>(
+				v.get("categoryId").and_then(Value::as_str).unwrap_or(""),
+				"categoryId",
+			)?;
+			let category = Category::query().filter(|c| c.id.eq(cid)).one(db).await?;
+			let eid = category.entity_id;
+			state
+				.require_entity(user_id, eid, RoleLevel::Editor)
+				.await?;
+			if let Some(raw) = v.get("entityId")
+				&& parse_id::<Entity>(raw.as_str().unwrap_or(""), "entityId")? != eid
+			{
+				return Err(ApiError::validation(
+					"Category does not belong to this entity.",
+				));
+			}
 			let env = NewEnvelope {
 				entity_id: eid,
 				category_id: cid,

@@ -294,7 +294,7 @@ pub enum EnvelopeGoalKind {
 }
 
 /// One month's budget figures in the entity's base currency, also used by Reflect.
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BudgetSummary {
 	pub month: i32,
