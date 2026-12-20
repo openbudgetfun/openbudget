@@ -69,6 +69,15 @@ pub type SendFuture<'a> = Pin<Box<dyn Future<Output = Result<(), SendError>> + S
 pub trait Sender: Send + Sync + 'static {
 	fn send(&self, mail: Mail) -> SendFuture<'_>;
 
+	/// Sends `mail` so that sending it again with the same `key` is one
+	/// email, where the provider can tell: a signed webhook carries the key
+	/// as its `webhook-id`, which Standard Webhooks receivers deduplicate.
+	/// SMTP has no such key, so there it is a plain send.
+	fn send_once(&self, mail: Mail, key: &str) -> SendFuture<'_> {
+		let _ = key;
+		self.send(mail)
+	}
+
 	/// Whether this sender delivers real email rather than logging it.
 	fn delivers_mail(&self) -> bool {
 		true
@@ -137,6 +146,16 @@ impl WebhookSender {
 		format!("v1,{}", STANDARD.encode(mac.finalize().into_bytes()))
 	}
 
+	/// The `webhook-id` for a keyed send: the same key always gives the
+	/// same id, and the id does not reveal the key.
+	pub(crate) fn keyed_id(&self, key: &str) -> String {
+		let mut mac =
+			<Hmac<Sha256> as Mac>::new_from_slice(&self.key).expect("HMAC takes any key length");
+		mac.update(b"openbudget-idempotency.");
+		mac.update(key.as_bytes());
+		format!("msg_{}", URL_SAFE_NO_PAD.encode(&mac.finalize().into_bytes()[..18]))
+	}
+
 	async fn post_with<F: Future<Output = Result<reqwest::StatusCode, SendError>>>(
 		&self,
 		mail: Mail,
@@ -146,6 +165,15 @@ impl WebhookSender {
 			"msg_{}",
 			URL_SAFE_NO_PAD.encode(uuid::Uuid::new_v4().as_bytes())
 		);
+		self.post_as(id, mail, send).await
+	}
+
+	async fn post_as<F: Future<Output = Result<reqwest::StatusCode, SendError>>>(
+		&self,
+		id: String,
+		mail: Mail,
+		send: impl FnOnce(reqwest::RequestBuilder) -> F,
+	) -> Result<(), SendError> {
 		let timestamp = SystemTime::now()
 			.duration_since(UNIX_EPOCH)
 			.map_or(0, |elapsed| elapsed.as_secs());
@@ -167,16 +195,23 @@ impl WebhookSender {
 	}
 }
 
+async fn transmit(request: reqwest::RequestBuilder) -> Result<reqwest::StatusCode, SendError> {
+	// Only the status crosses the transport boundary. URLs and replies stay private.
+	request
+		.send()
+		.await
+		.map(|response| response.status())
+		.map_err(|_| SendError)
+}
+
 impl Sender for WebhookSender {
 	fn send(&self, mail: Mail) -> SendFuture<'_> {
-		Box::pin(self.post_with(mail, |request| async move {
-			// Only the status crosses the transport boundary. URLs and replies stay private.
-			request
-				.send()
-				.await
-				.map(|response| response.status())
-				.map_err(|_| SendError)
-		}))
+		Box::pin(self.post_with(mail, transmit))
+	}
+
+	fn send_once(&self, mail: Mail, key: &str) -> SendFuture<'_> {
+		let id = self.keyed_id(key);
+		Box::pin(self.post_as(id, mail, transmit))
 	}
 }
 
@@ -303,6 +338,27 @@ mod tests {
 			),
 			"v1,g0hM9SsE+OTPJTGt/tmIKtSyZlE3uFJELVlNIOLJ1OE="
 		);
+	}
+
+	#[tokio::test]
+	async fn a_keyed_send_reuses_its_webhook_id() {
+		let sender =
+			WebhookSender::new("https://mail.example/hook".into(), "synthetic-secret", None)
+				.unwrap();
+		let first = sender.keyed_id("notice-reminder:1:2026-12-11");
+		assert_eq!(first, sender.keyed_id("notice-reminder:1:2026-12-11"));
+		assert_ne!(first, sender.keyed_id("notice-reminder:1:2026-12-12"));
+		assert!(!first.contains("notice"));
+		let seen = std::sync::Mutex::new(None);
+		sender
+			.post_as(first.clone(), mail(), |builder| {
+				let request = builder.build().unwrap();
+				*seen.lock().unwrap() = Some(request.headers()["webhook-id"].to_str().unwrap().to_owned());
+				async { Ok(reqwest::StatusCode::ACCEPTED) }
+			})
+			.await
+			.unwrap();
+		assert_eq!(seen.lock().unwrap().as_deref(), Some(first.as_str()));
 	}
 
 	#[tokio::test]
