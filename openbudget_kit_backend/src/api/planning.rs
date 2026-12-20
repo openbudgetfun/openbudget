@@ -586,14 +586,9 @@ pub async fn dispatch(
 		}
 		// ---- INSTITUTIONS ----
 		("institution", "search" | "list") => {
-			let q = v.get("query").and_then(Value::as_str).unwrap_or("").to_lowercase();
-			let rows = Institution::query().order_by(|i| i.name.asc()).limit(100).all(db).await?;
-			let out: Vec<Value> = rows
-				.into_iter()
-				.filter(|i| q.is_empty() || i.name.to_lowercase().contains(&q))
-				.map(|i| json!({"id": i.id.to_string(), "slug": i.slug, "name": i.name, "website": i.website, "isDigitalBank": i.is_digital_bank}))
-				.collect();
-			Ok(Some(encode_response(fmt, &out)))
+			Ok(Some(
+				crate::api::institutions::handle(state, fmt, &v).await?,
+			))
 		}
 		_ => Ok(None),
 	}
