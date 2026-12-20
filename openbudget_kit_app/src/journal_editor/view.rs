@@ -13,6 +13,8 @@ use leptoskit::native::Reveal;
 use leptoskit::native::Role;
 use leptoskit::native::ScrollAlign;
 use leptoskit::prelude::*;
+use openbudget_messages::En;
+use openbudget_messages::Messages;
 use leptoskit_skribble::ink::tone_class;
 use openbudget_money::format_minor_for_code;
 use openbudget_money::format_minor_total_for_code;
@@ -333,6 +335,12 @@ fn form(screen: &Screen, chart: &Chart, draft: &Draft) -> Element {
 		} else {
 			line_card(screen, chart, draft, line, place, find, reveal)
 		});
+		if let LineContent::Functional { amount, .. } = &line.content
+			&& super::model::amount_minor(amount, chart.currency).is_none()
+		{
+			lines =
+				lines.child(Text(En.books_issue_amount(&(index + 1).to_string())).class("text-sm"));
+		}
 	}
 
 	// What a book entry is matters when starting one, not when editing it.
@@ -352,16 +360,25 @@ fn form(screen: &Screen, chart: &Chart, draft: &Draft) -> Element {
 			"There are no active accounts that accept manual entries.",
 		));
 	}
-	view.child(lines).child(
-		ledger_layout::quiet_action("Add line", Icon::Add)
-			.class("self-start")
-			.on_press(move || {
-				add.change(|draft| {
-					draft.add_line(true);
-					draft.saved = false;
-				});
-			}),
-	)
+	let totals = draft.totals(chart);
+	view.child(lines)
+		.children((draft.lines.len() < 2).then(|| Text(En.books_issue_lines())))
+		.children((totals.debit != totals.credit).then(|| Text(En.books_mismatch())))
+		.child(total(
+			En.books_difference(),
+			(totals.debit - totals.credit).abs(),
+			chart,
+		))
+		.child(
+			ledger_layout::quiet_action("Add line", Icon::Add)
+				.class("self-start")
+				.on_press(move || {
+					add.change(|draft| {
+						draft.add_line(true);
+						draft.saved = false;
+					});
+				}),
+		)
 }
 
 /// Where a line sits in the entry.
@@ -1067,9 +1084,7 @@ fn confirmation(chart: &Chart, draft: &Draft) -> Element {
 				.class("text-2xl")
 				.class(DISPLAY),
 		))
-		.child(Text(
-			"Posting adds this entry to the ledger. A posted journal is immutable.",
-		))
+		.child(Text(En.books_journal_permanent()))
 		.child(Text(draft.date.format("%-d %b %Y").to_string()))
 		.child(Text(format!("{} lines", draft.lines.len())))
 		.child(total("Debits", totals.debit, chart))

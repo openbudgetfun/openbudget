@@ -179,13 +179,14 @@ fn read_waiting(
 					// Today's balance needs the budget's own day, known once
 					// the budget is.
 					let balance = match today {
-						Some(today) => {
-							Some(client.trial_balance(&token, &entity, &wire_date(today)).await?)
-						}
+						Some(today) => client
+							.trial_balance(&token, &entity, &wire_date(today))
+							.await
+							.ok(),
 						None => None,
 					};
 					let entries = if read_entries {
-						Some(client.journals(&token, &entity, None).await?)
+						client.journals(&token, &entity, None).await.ok()
 					} else {
 						None
 					};
@@ -297,6 +298,9 @@ fn source_card(
 
 #[component]
 pub fn Page(route: &JournalNew, navigation: &Navigation) -> Element {
+	if let Err(reason) = crate::services::books::access(&route.entity_id) {
+		return Text(reason).class("p-4");
+	}
 	let bank = JournalBank {
 		entity_id: route.entity_id.clone(),
 	};

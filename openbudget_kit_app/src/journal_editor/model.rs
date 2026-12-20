@@ -230,7 +230,9 @@ impl Draft {
 		}
 
 		if self.lines.len() < 2 {
-			return Err("A journal needs at least two lines.".into());
+			use openbudget_messages::En;
+			use openbudget_messages::Messages;
+			return Err(En.books_issue_lines().into());
 		}
 
 		let mut transaction_totals = BTreeMap::<&str, Totals>::new();
@@ -404,7 +406,7 @@ fn on_side(debit: bool, amount: i64) -> (i64, i64) {
 	if debit { (amount, 0) } else { (0, amount) }
 }
 
-fn amount_minor(text: &str, currency: &Currency) -> Option<i64> {
+pub(super) fn amount_minor(text: &str, currency: &Currency) -> Option<i64> {
 	parse_minor_units(text, currency.decimals)
 		.filter(|amount| (1..=MAX_SAFE_MINOR).contains(amount))
 }

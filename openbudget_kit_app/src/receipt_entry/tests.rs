@@ -357,6 +357,7 @@ async fn mount_signed_in(path: &str) -> (WidgetTester, Navigation, TcpListener, 
 		auth_user_id: "owner".into(),
 		scope_names: Vec::new(),
 	});
+	session.remember_entities([serde_json::from_value(book()).unwrap()]);
 	let nav = Navigation::new(Route::parse(path).unwrap());
 	let render = nav.clone();
 	let owner = Owner::new();

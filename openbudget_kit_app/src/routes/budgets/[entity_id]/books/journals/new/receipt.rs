@@ -12,5 +12,8 @@ pub struct JournalReceipt {
 
 #[component]
 pub fn Page(route: &JournalReceipt, navigation: &Navigation) -> Element {
+	if let Err(reason) = crate::services::books::access(&route.entity_id) {
+		return Text(reason).class("p-4");
+	}
 	crate::receipt_entry::page(route, navigation)
 }
