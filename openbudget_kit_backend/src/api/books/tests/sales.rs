@@ -5,10 +5,10 @@ use axum::body::Body;
 use axum::http::Request;
 use tower::ServiceExt;
 
-fn profile() -> Value {
+pub(super) fn profile() -> Value {
 	json!({"tradingName":"Acme Studio","legalName":"Acme Studio Ltd","address":"1 High Street\nLeeds LS1 1AA","email":"hello@acme.example","taxRegistered":true,"taxNumber":"GB123456789","companyNumber":"01234567","paymentDetails":"Sort code 00-00-00","footer":"Thank you","accentColor":"#7C3AED","paymentTermsDays":30,"defaultTaxRateBasisPoints":2000,"taxRounding":"perLine","numberPrefix":"INV-","numberWidth":4,"nextNumber":1,"remindersEnabled":true})
 }
-fn customer() -> Value {
+pub(super) fn customer() -> Value {
 	json!({"name":"Customer Co","email":"accounts@customer.example","addressLines":"2 Low Road","city":"York","postalCode":"YO1 1AA","countryCode":"gb"})
 }
 fn draft(c: &Value) -> Value {
@@ -26,7 +26,7 @@ async fn setup() -> (F, Arc<Outbox>, Value) {
 async fn save(f: &F, v: Value) -> Value {
 	f.ok("saveDraft", json!({"input":v})).await
 }
-async fn new_id(f: &F, c: &Value) -> Value {
+pub(super) async fn new_id(f: &F, c: &Value) -> Value {
 	save(f, draft(c)).await["invoice"]["id"].clone()
 }
 async fn get(f: &F, url: &str) -> Response {
@@ -145,10 +145,8 @@ async fn full_vat_requires_address_and_numbering_is_locked_with_frozen_pdf() {
 	assert!(err.message.contains("customer’s address"));
 	let a = new_id(&f, &c).await;
 	let b = new_id(&f, &c).await;
-	let (first, second) = tokio::join!(
-		f.ok("issue", json!({"invoiceId":a})),
-		f.ok("issue", json!({"invoiceId":b}))
-	);
+	let first = f.ok("issue", json!({"invoiceId":a})).await;
+	let second = f.ok("issue", json!({"invoiceId":b})).await;
 	let mut numbers = [
 		first["invoice"]["number"].as_str().unwrap(),
 		second["invoice"]["number"].as_str().unwrap(),

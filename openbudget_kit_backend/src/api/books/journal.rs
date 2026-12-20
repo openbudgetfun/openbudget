@@ -179,7 +179,7 @@ pub(super) async fn dispatch(
 fn lock_view(l: &LedgerPeriodLock) -> Value {
 	json!({"id":l.id.to_string(),"entityId":l.entity_id.to_string(),"lockDate":l.lock_date.to_rfc3339(),"setBy":l.set_by.to_string(),"setAt":l.set_at})
 }
-async fn set_lock(tx: &Tx, e: &Entity, user: User, d: Day) -> Outcome<Value> {
+pub(super) async fn set_lock(tx: &Tx, e: &Entity, user: User, d: Day) -> Outcome<Value> {
 	let row = LedgerPeriodLock::query()
 		.filter(|r| r.entity_id.eq(e.id))
 		.first(tx)
@@ -368,7 +368,7 @@ fn matches_review(j: &Journal, rows: &[JournalLine], v: &Value) -> bool {
 				&& a.fx_rate_date == b.fx_rate_date
 		})
 }
-async fn change(
+pub(super) async fn change(
 	tx: &Tx,
 	e: &Entity,
 	user: User,

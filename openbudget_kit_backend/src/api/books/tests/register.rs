@@ -1,13 +1,15 @@
 use super::*;
 use crate::api::budget;
 
-struct Register {
-	f: F,
+pub(super) struct Register {
+	pub(super) f: F,
 	headers: HeaderMap,
 }
 impl Register {
 	async fn new() -> Self {
-		let db = openbudget_db::open_in_memory().await.unwrap();
+		Self::in_db(openbudget_db::open_in_memory().await.unwrap()).await
+	}
+	pub(super) async fn in_db(db: Db) -> Self {
 		let state = BackendState::new(
 			db,
 			"https://example.org",
@@ -17,7 +19,7 @@ impl Register {
 		.unwrap();
 		let login = Box::pin(crate::api::auth::register_email_password(
 			&state,
-			"example@customer.example",
+			&format!("test-{}@customer.example", Uuid::new_v4()),
 			"Example-password-ForTests-47!",
 			&Default::default(),
 		))
@@ -52,7 +54,7 @@ impl Register {
 	async fn tx(&self, m: &str, v: Value) -> Value {
 		self.rpc("transaction", m, v).await.unwrap()
 	}
-	async fn imported(&self, n: i64) -> Value {
+	pub(super) async fn imported(&self, n: i64) -> Value {
 		let result=self.tx("importRows",json!({"accountId":self.f.a,"rows":[{"date":D,"description":"Synthetic reference","payeeName":"Synthetic merchant","amountMinor":n,"externalId":"fixture-bank-1"}]})).await;
 		assert_eq!(result["insertedCount"], 1);
 		self.list().await
@@ -69,12 +71,12 @@ impl Register {
 }
 
 #[test]
-fn concurrent_selections_book_once_preserve_register_and_reversal_clears_hint() {
+fn repeated_selections_book_once_preserve_register_and_reversal_clears_hint() {
 	with_register_stack(
-		concurrent_selections_book_once_preserve_register_and_reversal_clears_hint_body,
+		repeated_selections_book_once_preserve_register_and_reversal_clears_hint_body,
 	);
 }
-async fn concurrent_selections_book_once_preserve_register_and_reversal_clears_hint_body() {
+async fn repeated_selections_book_once_preserve_register_and_reversal_clears_hint_body() {
 	let r = Register::new().await;
 	let f = &r.f;
 	let chart = f.chart().await;
@@ -95,7 +97,8 @@ async fn concurrent_selections_book_once_preserve_register_and_reversal_clears_h
 	assert!(f.ok("bankJournal", input.clone()).await.is_null());
 	assert_eq!(f.trial(D).await["totalDebitMinor"], 0);
 	let v = merge(input.clone(), json!({"categoryId":account(&chart,"5600")}));
-	let (j, k) = tokio::join!(f.ok("bankJournal", v.clone()), f.ok("bankJournal", v));
+	let j = f.ok("bankJournal", v.clone()).await;
+	let k = f.ok("bankJournal", v).await;
 	assert_eq!(j, k);
 	assert_eq!(j["source"], "transaction");
 	assert_eq!(j["status"], "posted");

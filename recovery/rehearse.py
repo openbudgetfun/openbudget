@@ -433,6 +433,16 @@ def isolated_cluster(probe, server_bin):
                         "--auth-host=reject", "--no-locale", "-E", "UTF8"],
                        check=True, stdout=subprocess.DEVNULL)
         with postgres(folder, data):
+            # Keep concurrent financial writes out of the history inventory.
+            # Each case uses its own book and observes blocked PostgreSQL writers.
+            with fixture_db(folder) as (_, books_db):
+                subprocess.run(
+                    ["cargo", "test", "--locked", "-p", "openbudget_kit_backend", "--lib",
+                     "api::books::tests::postgres::", "--", "--ignored", "--test-threads=1"],
+                    cwd=HERE.parent, check=True,
+                    env=dict(os.environ, HISTORY_SOCKET=folder, HISTORY_DB=books_db,
+                             RUST_MIN_STACK="16777216"),
+                )
             name, projection = run(folder, probe)
 
         # The first cluster has shut down. Never copy a running data directory.

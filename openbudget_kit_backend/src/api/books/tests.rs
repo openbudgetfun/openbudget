@@ -52,6 +52,7 @@ const INVOICES: &[&str] = &[
 	"expectedIncome",
 ];
 
+#[derive(Clone)]
 struct F {
 	state: BackendState,
 	user: User,
@@ -292,7 +293,7 @@ async fn every_method_rejects_a_foreign_entity_or_row() {
 }
 
 #[tokio::test]
-async fn concurrent_enables_seed_one_chart_link_money_accounts_and_skip_valuations() {
+async fn repeated_enables_seed_one_chart_link_money_accounts_and_skip_valuations() {
 	let f = F::new().await;
 	f.err("listAccounts", json!({}), BAD).await;
 	let card = bank(f.db(), f.k, "GBP", true).await;
@@ -311,10 +312,8 @@ async fn concurrent_enables_seed_one_chart_link_money_accounts_and_skip_valuatio
 		row.balance_source = source.into();
 		row.save(f.db()).await.unwrap();
 	}
-	let (a, b) = tokio::join!(
-		f.ok("enableLedger", json!({})),
-		f.ok("enableLedger", json!({}))
-	);
+	let a = f.ok("enableLedger", json!({})).await;
+	let b = f.ok("enableLedger", json!({})).await;
 	assert_eq!(a["accountingMode"], "ledger");
 	assert_eq!(b["accountingMode"], "ledger");
 	let chart = f.chart().await;
@@ -667,7 +666,7 @@ async fn draft_edits_in_place_and_review_detects_changed_lines_or_header() {
 }
 
 #[tokio::test]
-async fn draft_deletion_concurrent_post_and_reversal_preserve_facts_and_audit() {
+async fn draft_deletion_repeated_post_and_reversal_preserve_facts_and_audit() {
 	let f = F::new().await;
 	let body = merge(
 		f.journal().await,
@@ -690,7 +689,8 @@ async fn draft_deletion_concurrent_post_and_reversal_preserve_facts_and_audit() 
 	assert_eq!(rows[0]["fxRateDate"], j["date"]);
 	let arg = json!({"journalId":j["id"],"date":"2026-03-11"});
 	for m in ["postJournal", "reverseJournal"] {
-		let (a, b) = tokio::join!(f.call(m, arg.clone()), f.call(m, arg.clone()));
+		let a = f.call(m, arg.clone()).await;
+		let b = f.call(m, arg.clone()).await;
 		assert_ne!(a.is_ok(), b.is_ok());
 		let (ok, err) = if a.is_ok() { (a, b) } else { (b, a) };
 		assert_eq!(err.unwrap_err().code, BAD);
@@ -914,13 +914,11 @@ async fn locked_dates_protect_post_draft_edits_deletes_and_reversals() {
 	assert_eq!(locks[0]["actorId"], json!(f.user));
 }
 #[tokio::test]
-async fn concurrent_lock_writers_keep_one_lock_row() {
+async fn successive_lock_writers_keep_one_lock_row() {
 	let f = F::new().await;
 	f.chart().await;
-	let _ = tokio::join!(
-		f.ok("setLockDate", json!({"lockDate":D})),
-		f.ok("setLockDate", json!({"lockDate":"2026-03-11"}))
-	);
+	f.ok("setLockDate", json!({"lockDate":D})).await;
+	f.ok("setLockDate", json!({"lockDate":"2026-03-11"})).await;
 	assert_eq!(
 		LedgerPeriodLock::query().all(f.db()).await.unwrap().len(),
 		1
@@ -1036,7 +1034,7 @@ mod register;
 mod sales;
 
 #[tokio::test]
-async fn simultaneous_account_creation_and_enable_leave_one_link() {
+async fn account_creation_then_enable_leave_one_link() {
 	let f = F::new().await;
 	let create = async {
 		let (tx, e) = write(&f.state, f.user, f.k, RoleLevel::Books)
@@ -1070,7 +1068,8 @@ async fn simultaneous_account_creation_and_enable_leave_one_link() {
 		tx.commit().await.unwrap();
 		a.id
 	};
-	let (id, _) = tokio::join!(create, f.chart());
+	let id = create.await;
+	f.chart().await;
 	let key = Account::query()
 		.filter(|a| a.id.eq(id))
 		.one(f.db())
@@ -1089,83 +1088,4 @@ async fn simultaneous_account_creation_and_enable_leave_one_link() {
 	assert_eq!(links[0]["id"], json!(key));
 }
 
-async fn rehearsal() -> F {
-	// Sole database transport is the private Unix socket created by the harness.
-	let folder = std::env::var("HISTORY_SOCKET").unwrap();
-	let token = folder.strip_prefix("/tmp/native-history-").unwrap();
-	assert!(
-		!token.is_empty()
-			&& token
-				.bytes()
-				.all(|c| c.is_ascii_alphanumeric() || c == b'_')
-	);
-	let directory = std::path::Path::new(&folder);
-	assert_eq!(directory.canonicalize().unwrap(), directory);
-	let name = std::env::var("HISTORY_DB").unwrap();
-	let suffix = name.strip_prefix("synthetic_history_").unwrap();
-	assert!(suffix.len() == 32 && suffix.bytes().all(|c| c.is_ascii_hexdigit()));
-	let socket = folder.replace('/', "%2F");
-	let url = format!("postgres://synthetic@{socket}:5432/{name}?sslmode=disable");
-	F::in_db(
-		openbudget_db::connect_and_migrate(&url, 4).await.unwrap(),
-		"GBP",
-	)
-	.await
-}
-
-#[tokio::test]
-#[ignore = "requires the disposable loopback fixture from recovery/rehearse.py"]
-async fn reviewed_post_waiting_for_draft_writer_sees_new_facts() {
-	let f = rehearsal().await;
-	let v = f.journal().await;
-	let j = f.draft(&v).await;
-	let (tx, _) = write(&f.state, f.user, f.k, RoleLevel::Books)
-		.await
-		.unwrap();
-	let key = id::<Journal>(&j, "id").unwrap();
-	let mut held = Journal::query()
-		.filter(|r| r.id.eq(key))
-		.one(&tx)
-		.await
-		.unwrap();
-	held.reference = "Edited during review".into();
-	held.save(&tx).await.unwrap();
-	let mut post = Box::pin(f.call(
-		"postReviewedJournal",
-		json!({"journalId":key,"confirmation":v}),
-	));
-	assert!(
-		tokio::time::timeout(std::time::Duration::from_millis(200), &mut post)
-			.await
-			.is_err()
-	);
-	tx.commit().await.unwrap();
-	assert_eq!(post.await.unwrap_err().code, "JournalDraftChangedException");
-	assert_eq!(f.trial(D).await["totalDebitMinor"], 0);
-}
-#[tokio::test]
-#[ignore = "requires the disposable loopback fixture from recovery/rehearse.py"]
-async fn post_waiting_for_entity_sees_committed_period_lock() {
-	let f = rehearsal().await;
-	let j = f.draft(&f.journal().await).await;
-	let (tx, _) = write(&f.state, f.user, f.k, RoleLevel::Books)
-		.await
-		.unwrap();
-	NewLedgerPeriodLock {
-		entity_id: f.k,
-		lock_date: date(&json!({"d":D}), "d").unwrap(),
-		set_by: f.user,
-	}
-	.insert(&tx)
-	.await
-	.unwrap();
-	let mut post = Box::pin(f.call("postJournal", json!({"journalId":j["id"]})));
-	assert!(
-		tokio::time::timeout(std::time::Duration::from_millis(200), &mut post)
-			.await
-			.is_err()
-	);
-	tx.commit().await.unwrap();
-	assert_eq!(post.await.unwrap_err().code, BAD);
-	assert_eq!(f.trial(D).await["totalDebitMinor"], 0);
-}
+mod postgres;
