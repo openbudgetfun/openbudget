@@ -451,3 +451,38 @@ async fn more_leads_to_imagine() {
 		})
 		.await;
 }
+
+#[tokio::test]
+async fn starter_survives_a_failed_saved_futures_read() {
+	LocalSet::new()
+		.run_until(async {
+			let mut api = Fixture::new().await;
+			let (mut tester, _) = mount(api.session.clone(), Imagine::new("home"));
+			resize(&mut tester, 390., 9000.);
+			let mut received = 0;
+			while received < 2 {
+				let request = api.next().await;
+				match request.path.as_str() {
+					"entity/list" => {
+						request.reply(json!([household()]));
+						continue;
+					}
+					"account/list" => {
+						request.reply(json!([]));
+						continue;
+					}
+					"imagine/start" => request.reply(start()),
+					"imagine/list" => request.fail(500, json!({})),
+					other => panic!("{other}"),
+				}
+				received += 1;
+			}
+			wait_for(&mut tester, "Could not load saved futures.").await;
+			wait_for_widget(
+				&mut tester,
+				&Finder::aria_role(Role::Radio, "What if I earned a million a year?"),
+			)
+			.await;
+		})
+		.await;
+}

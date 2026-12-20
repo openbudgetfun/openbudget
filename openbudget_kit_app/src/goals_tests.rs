@@ -484,3 +484,45 @@ async fn more_leads_to_goals_at_every_width() {
 		})
 		.await;
 }
+
+#[tokio::test]
+async fn starter_is_usable_when_saved_goals_fail_and_income_ideas_are_pending() {
+	LocalSet::new()
+		.run_until(async {
+			let mut api = Fixture::new().await;
+			let (mut tester, _) = mount(api.session.clone(), Goals::welcome("home"));
+			resize(&mut tester, 390., 9000.);
+			let mut ideas_request = None;
+			let mut received = 0;
+			while received < 3 {
+				let request = api.next().await;
+				match request.path.as_str() {
+					"entity/list" => {
+						request.reply(json!([household()]));
+						continue;
+					}
+					"account/list" => {
+						request.reply(json!([]));
+						continue;
+					}
+					"goal/start" => request.reply(start()),
+					"goal/list" => request.fail(500, json!({})),
+					"goal/incomeIdeas" => ideas_request = Some(request),
+					other => panic!("{other}"),
+				}
+				received += 1;
+			}
+			wait_for(&mut tester, "Could not load saved goals.").await;
+			wait_for(
+				&mut tester,
+				"Your cash would cover about 1 month of essentials.",
+			)
+			.await;
+			tester
+				.tap(&Finder::aria_role(Role::Radio, "Travel more"))
+				.unwrap();
+			wait_for_widget(&mut tester, &Finder::label("Cost of each trip")).await;
+			ideas_request.unwrap().reply(ideas());
+		})
+		.await;
+}
