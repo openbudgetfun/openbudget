@@ -4,6 +4,7 @@ use super::writer::posting;
 use super::writer::simple_line;
 use super::*;
 use sha2::Digest;
+use openbudget_db::Table;
 use sha2::Sha256;
 
 fn external(v: &Value, counts: &mut HashMap<String, usize>) -> Result<String> {
@@ -97,8 +98,14 @@ impl Register {
 			}
 			if a.reconciled_through_date != Some(date) || count > 0 {
 				if a.reconciled_through_date != Some(date) {
+					// Only this column: a whole-row save would write back a
+					// stale balance or name another writer has changed.
+					Account::update()
+						.filter(|x| x.id.eq(a.id) & x.entity_id.eq(a.entity_id))
+						.set(|x| x.reconciled_through_date, Some(date))
+						.run(&self.tx)
+						.await?;
 					a.reconciled_through_date = Some(date);
-					a.save(&self.tx).await?;
 				}
 				months.insert(month_key_of(date.date_naive()));
 				self.changes.extend(
@@ -149,6 +156,54 @@ impl Register {
 		}
 		Ok((input, env))
 	}
+	/// Inserts headers, skipping any whose account and external identifier
+	/// are already stored, and returns the ids that were written.
+	pub(super) async fn insert_new(&self, rows: &[Transaction]) -> Result<HashSet<Tid>> {
+		let keep = |c: &str| !Transaction::GENERATED.contains(&c);
+		let columns = Transaction::COLUMNS
+			.iter()
+			.filter(|c| keep(c))
+			.map(|c| format!("\"{c}\""))
+			.collect::<Vec<_>>()
+			.join(",");
+		let sqlite = self.tx.dialect() == Dialect::Sqlite;
+		let mut stored = HashSet::new();
+		for chunk in rows.chunks(40) {
+			let mut args = Vec::new();
+			let mut groups = Vec::new();
+			for row in chunk {
+				let values = row
+					.to_values()
+					.map_err(|e| ApiError::internal(e.to_string()))?;
+				let mut slots = Vec::new();
+				for (_, value) in Transaction::COLUMNS.iter().zip(values).filter(|(c, _)| keep(c)) {
+					args.push(value);
+					slots.push(if sqlite {
+						format!("?{}", args.len())
+					} else {
+						format!("${}", args.len())
+					});
+				}
+				groups.push(format!("({})", slots.join(",")));
+			}
+			let sql = format!(
+				"INSERT INTO \"transaction\" ({columns}) VALUES {} \
+				 ON CONFLICT (account_id, external_id) DO NOTHING RETURNING id",
+				groups.join(",")
+			);
+			for row in self.tx.fetch(Statement { sql, args }).await? {
+				let key = match row.into_iter().next() {
+					Some(openbudget_db::Value::Uuid(u)) => Some(u),
+					Some(openbudget_db::Value::Bytes(b)) => Uuid::from_slice(&b).ok(),
+					Some(openbudget_db::Value::Text(t)) => t.parse().ok(),
+					_ => None,
+				}
+				.ok_or_else(|| ApiError::internal("Invalid inserted transaction id"))?;
+				stored.insert(Id::from_uuid(key));
+			}
+		}
+		Ok(stored)
+	}
 	pub(super) async fn import(&mut self, v: &Value) -> Result<Value> {
 		let a = self.bank(id(v, "accountId")?).await?;
 		let e = self.book(a.entity_id)?;
@@ -157,6 +212,10 @@ impl Register {
 			.ok_or_else(|| invalid("rows required"))?;
 		if rows.len() > 1000 {
 			return Err(invalid("An import accepts at most 1000 rows"));
+		}
+		// The row shape requires a description, as the earlier protocol did.
+		if let Some(i) = rows.iter().position(|r| !r["description"].is_string()) {
+			return Err(invalid(format!("rows[{i}].description is required")));
 		}
 		if !rows.is_empty() {
 			posting(&a)?;
@@ -203,6 +262,7 @@ impl Register {
 			let (mut input, env) = match self.candidate(&a, row).await {
 				Ok(candidate) => candidate,
 				Err(err) if err.status.is_client_error() => {
+					self.missing_rates.extend(fx::missing_day(&err));
 					errors.push(format!("{i}: {}", err.message));
 					continue;
 				}
@@ -219,17 +279,23 @@ impl Register {
 			input.external_id = Some(key.clone());
 			let row = input.into_row();
 			lines.push(simple_line(&row, env).into_row());
-			self.delta(a.id, row.amount_minor);
-			let c = Change::row(&row);
-			if !self.changes.contains(&c) {
-				self.changes.push(c)
-			}
 			existing.insert(key);
 			headers.push(row);
 		}
-		let inserted = headers.len();
-		if inserted > 0 {
-			openbudget_db::insert_many_fast(&self.tx, headers).await?;
+		// The unique index on account and identifier has the final word, so
+		// two writers can never store one identifier twice; a row it turns
+		// away counts as a duplicate instead of failing the import.
+		let stored = self.insert_new(&headers).await?;
+		let inserted = stored.len();
+		for row in headers.iter().filter(|t| stored.contains(&t.id)) {
+			self.delta(a.id, row.amount_minor);
+			let c = Change::row(row);
+			if !self.changes.contains(&c) {
+				self.changes.push(c)
+			}
+		}
+		lines.retain(|l| stored.contains(&l.transaction_id));
+		if !lines.is_empty() {
 			openbudget_db::insert_many_fast(&self.tx, lines).await?;
 		}
 		Ok(
