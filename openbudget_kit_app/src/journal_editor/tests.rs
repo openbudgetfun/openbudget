@@ -52,6 +52,7 @@ impl Fixture {
 		let url = format!("http://{}", listener.local_addr().unwrap());
 		let session = Session::new(Client::new_json(Environment::Dev, Some(&url)).unwrap());
 		session.sign_in(credentials("test-token"));
+		session.remember_entities([serde_json::from_value(entity()).unwrap()]);
 		Self { session, listener }
 	}
 
@@ -207,7 +208,7 @@ fn entity_arg() -> Value {
 
 fn entity() -> Value {
 	json!({
-		"id":"book", "ownerId":"owner", "name":"Studio", "kind":"company",
+		"id":"book", "ownerId":"user", "name":"Studio", "kind":"company",
 		"countryCode":"GB", "baseCurrencyCode":"GBP", "timeZone":"Europe/London",
 		"accountingMode":"ledger", "fiscalYearEndMonth":12, "fiscalYearEndDay":31,
 		"includeInNetWorth":true, "sortOrder":0, "createdAt":DATE, "updatedAt":DATE,
@@ -859,7 +860,7 @@ async fn books_name_bank_money_not_booked_yet_on_the_holds_figure() {
 			let (mut tester, navigation) = mount(fixture.session.clone(), "/budgets/book/books");
 			let today = crate::services::entity_today("Europe/London").unwrap();
 			reply(fixture.expect("entity/get", entity_arg()).await, 200, entity()).await;
-			reply(fixture.ledger("listAccounts", json!({"entityId":"book", "includeArchived":false})).await, 200, accounts()).await;
+			reply(fixture.ledger("listAccounts", json!({"entityId":"book", "includeArchived":true})).await, 200, accounts()).await;
 			reply(
 				fixture.ledger("trialBalance", json!({"entityId":"book", "asOf":wire_date(today)})).await,
 				200,
@@ -873,6 +874,7 @@ async fn books_name_bank_money_not_booked_yet_on_the_holds_figure() {
 			)
 			.await;
 			shown(&mut tester, "Totals").await;
+reply(fixture.ledger("getLockDate",entity_arg()).await,200,Value::Null).await;
 			fixture.quiet().await;
 			// The wide shell's sidebar lists the bank accounts; Books reads
 			// that list instead of asking for it again.
@@ -964,7 +966,7 @@ async fn books_loads_entity_today_and_fetches_only_when_calendar_date_changes() 
 			chart.as_array_mut().unwrap().extend((101..=108).map(|code| {
 				json!({"entityId":"book", "id":code.to_string(), "code":code.to_string(), "name":format!("Bank {code}"), "type":"asset"})
 			}));
-			reply(fixture.ledger("listAccounts", json!({"entityId":"book", "includeArchived":false})).await, 200, chart).await;
+			reply(fixture.ledger("listAccounts", json!({"entityId":"book", "includeArchived":true})).await, 200, chart).await;
 			let trial = |date: NaiveDate, total: i64| json!({
 				"entityId":"book", "currencyCode":"GBP", "asOf": wire_date(date),
 				"totalDebitMinor":total, "totalCreditMinor":total, "rows":[
@@ -975,6 +977,7 @@ async fn books_loads_entity_today_and_fetches_only_when_calendar_date_changes() 
 			let args = |date| json!({"entityId":"book", "asOf":wire_date(date)});
 			reply(fixture.ledger("trialBalance", args(today)).await, 200, trial(today, 12345)).await;
 			shown(&mut tester, "Totals").await;
+reply(fixture.ledger("getLockDate",entity_arg()).await,200,Value::Null).await;
 			assert_eq!(tester.find_all(&Finder::text("£123.45")).len(), 7);
 			assert!(tester.find(&Finder::label("Trial balance date")).is_err());
 			let label = |date: NaiveDate| format!("As of {}", date.format("%-d %b %Y"));
@@ -2027,3 +2030,5 @@ async fn reversing_asks_first_then_sends_the_entry_and_the_budget_date_and_opens
 		})
 		.await;
 }
+
+mod parity;

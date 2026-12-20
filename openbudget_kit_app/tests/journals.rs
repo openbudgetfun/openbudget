@@ -89,7 +89,14 @@ fn foreign_currency_line_displays_transaction_and_base_amounts()
 	)?;
 	tester.get_by_text("Cash")?;
 	tester.get_by_text("100")?;
-	tester.get_by_text("¥123")?;
+	// The transaction and its yen total are separate from the base total.
+	tester.get_by_text("JPY")?;
+	assert_eq!(
+		tester
+			.find_all(&leptoskit_testing::Finder::text("¥123"))
+			.len(),
+		2
+	);
 	tester.get_by_text("Base GBP")?;
 	assert_eq!(
 		tester

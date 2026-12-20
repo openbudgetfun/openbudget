@@ -104,6 +104,7 @@ pub enum Error {
 /// never copied into errors or logs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ServerException {
+	Books(ledger::BooksIssue),
 	RefreshTokenExpired,
 	RefreshTokenNotFound,
 	RefreshTokenMalformed,
@@ -596,7 +597,20 @@ impl Client {
 			.send_post_raw(url, req_content_type, accept, payload, token, 8 * 1024 * 1024)
 			.await?;
 		if status != 200 {
-			let exception = parse_server_exception(content_type.as_deref(), &response_body);
+			let mut exception = parse_server_exception(content_type.as_deref(), &response_body);
+			if matches!(endpoint, "ledger" | "invoice")
+				&& exception == Some(ServerException::Validation)
+			{
+				if let Some(issue) = decode_payload_value(content_type.as_deref(), &response_body)
+					.ok()
+					.and_then(|body| {
+						body["message"]
+							.as_str()
+							.and_then(ledger::BooksIssue::recognize)
+					}) {
+					exception = Some(ServerException::Books(issue));
+				}
+			}
 			return Err(Error::Server { status, exception });
 		}
 		Ok((content_type, response_body))

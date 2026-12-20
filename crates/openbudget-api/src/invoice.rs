@@ -164,6 +164,8 @@ pub struct Contact {
 	pub phone: Option<String>,
 	pub tax_number: Option<String>,
 	pub address_lines: Option<String>,
+	pub city: Option<String>,
+	pub postal_code: Option<String>,
 	pub region: Option<String>,
 	pub country_code: Option<String>,
 }
@@ -217,6 +219,7 @@ pub struct InvoiceList {
 #[derive(Clone, Debug, Default, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Invoice {
+	pub entity_id: String,
 	pub id: Option<String>,
 	pub contact_id: Option<String>,
 	pub status: InvoiceStatus,
@@ -352,7 +355,7 @@ fn civil_date<S: serde::Serializer>(
 	}
 }
 
-/// The API JSON form of `ByteData`.
+/// The logo endpoint decodes standard padded base64 from the JSON string.
 fn byte_data(bytes: &[u8]) -> String {
 	const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 	let mut encoded = String::with_capacity(bytes.len().div_ceil(3) * 4);
@@ -368,7 +371,7 @@ fn byte_data(bytes: &[u8]) -> String {
 			}
 		}
 	}
-	format!("decode('{encoded}', 'base64')")
+	encoded
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -660,11 +663,11 @@ mod tests {
 
 	#[test]
 	fn bytes_use_standard_base64_form() {
-		assert_eq!(byte_data(b""), "decode('', 'base64')");
-		assert_eq!(byte_data(b"f"), "decode('Zg==', 'base64')");
-		assert_eq!(byte_data(b"fo"), "decode('Zm8=', 'base64')");
-		assert_eq!(byte_data(b"foobar"), "decode('Zm9vYmFy', 'base64')");
-		assert_eq!(byte_data(&[0xff, 0xfe, 0x00]), "decode('//4A', 'base64')");
+		assert_eq!(byte_data(b""), "");
+		assert_eq!(byte_data(b"f"), "Zg==");
+		assert_eq!(byte_data(b"fo"), "Zm8=");
+		assert_eq!(byte_data(b"foobar"), "Zm9vYmFy");
+		assert_eq!(byte_data(&[0xff, 0xfe, 0x00]), "//4A");
 	}
 
 	#[test]

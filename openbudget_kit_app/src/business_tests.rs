@@ -135,6 +135,7 @@ fn answer(path: &str, body: &Value) -> Value {
 	let journal = body["journalId"].as_str().unwrap_or_default();
 	match path {
 		"entity/get" => company(),
+		"entity/listSummaries" => json!([{"entity":company(),"role":"owner","month":202612}]),
 		"entity/list" => json!([company()]),
 		"account/list" => {
 			json!([{

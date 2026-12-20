@@ -108,6 +108,9 @@ fn segments(navigation: &Navigation, entity_id: &str, current: Segment, compact:
 
 /// The one action every Books view leads with: start a book entry.
 pub(crate) fn new_entry(navigation: &Navigation, entity_id: &str, filled: bool) -> Element {
+	if crate::services::books::access(entity_id).is_err() {
+		return View();
+	}
 	let variant = if filled {
 		ButtonVariant::Primary
 	} else {

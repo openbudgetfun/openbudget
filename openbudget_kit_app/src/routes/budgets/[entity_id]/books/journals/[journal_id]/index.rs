@@ -12,6 +12,8 @@ use chrono::NaiveDate;
 use leptoskit::native::FocusRequest;
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
+use openbudget_messages::En;
+use openbudget_messages::Messages;
 use crate::remember_keyed;
 use leptoskit_router::Route;
 use leptoskit_skribble::ink::tone_class;
@@ -97,6 +99,8 @@ enum ReceiptLoad {
 enum Act {
 	Idle,
 	ConfirmPost,
+	ConfirmDelete,
+	Deleting,
 	ConfirmReverse,
 	Posting,
 	Reversing,
@@ -176,7 +180,11 @@ pub fn Detail(data: DetailData) -> Element {
 	let mut lines = data.lines.clone();
 	lines.sort_by_key(|line| line.line_number);
 	let mut table = View().role(Role::Table).aria_label("Lines").class("gap-0");
+	let mut totals = std::collections::BTreeMap::<String, (i128, i128)>::new();
 	for line in lines {
+		let pair = totals.entry(line.currency_code.clone()).or_default();
+		pair.0 += i128::from(line.debit_minor);
+		pair.1 += i128::from(line.credit_minor);
 		let account = data
 			.accounts
 			.iter()
@@ -230,6 +238,18 @@ pub fn Detail(data: DetailData) -> Element {
 		}
 		table = table.child(entry);
 	}
+	if totals.keys().any(|code| code != &data.base_currency) {
+		for (code, (debit, credit)) in totals {
+			table = table.child(calm_ledger::line_row(
+				code.clone(),
+				None,
+				None,
+				openbudget_money::format_minor_total_for_code(debit, &code),
+				openbudget_money::format_minor_total_for_code(credit, &code),
+				true,
+			));
+		}
+	}
 	view.child(table).child(calm_ledger::line_row(
 		"Totals".into(),
 		None,
@@ -243,6 +263,8 @@ pub fn Detail(data: DetailData) -> Element {
 /// The signals one open entry keeps while it is on screen.
 #[derive(Clone, Copy)]
 struct Entry {
+	incomplete: RwSignal<bool>,
+	calendar: crate::components::calendar::DatePicker,
 	data: RwSignal<Option<DetailData>>,
 	receipts: RwSignal<ReceiptLoad>,
 	status: RwSignal<String>,
@@ -296,8 +318,11 @@ fn load(session: session::Session, navigation: Navigation, route: JournalDetail,
 					};
 					let accounts = client
 						.ledger_accounts_including_archived(&token, &route.entity_id)
-						.await?;
-					let lock = client.ledger_lock(&token, &route.entity_id).await?;
+						.await;
+					let lock = client.ledger_lock(&token, &route.entity_id).await;
+					let incomplete = accounts.is_err() || lock.is_err();
+					let accounts = accounts.unwrap_or_default();
+					let lock = lock.unwrap_or_default();
 					let entities = client.list_entities(&token, Some(true)).await?;
 					let Some(entity) = entities
 						.into_iter()
@@ -325,6 +350,7 @@ fn load(session: session::Session, navigation: Navigation, route: JournalDetail,
 							base_currency: entity.base_currency_code,
 						},
 						entity_today(&entity.time_zone),
+						incomplete,
 					)))
 				}
 			})
@@ -341,7 +367,8 @@ fn load(session: session::Session, navigation: Navigation, route: JournalDetail,
 			return;
 		}
 		match result {
-			Ok(Some((value, day))) => {
+			Ok(Some((value, day, incomplete))) => {
+				entry.incomplete.set(incomplete);
 				data.set(Some(value));
 				today.set(day);
 				status.set(String::new());
@@ -392,6 +419,9 @@ fn load(session: session::Session, navigation: Navigation, route: JournalDetail,
 
 /// Why a server refused or failed a change, in words.
 fn mutation_message(error: &SessionError, posting: bool) -> &'static str {
+	if let Some(message) = crate::services::books::refusal(error) {
+		return message;
+	}
 	match error {
 		SessionError::Request(Error::Server {
 			exception: Some(ServerException::JournalDraftChanged),
@@ -512,7 +542,16 @@ fn reverse(
 				session
 					.books_memory()
 					.for_budget(&route.entity_id)
-					.update(|state| state.journals.insert(0, journal));
+					.update(|state| {
+						if let Some(old) = state
+							.journals
+							.iter_mut()
+							.find(|j| j.id.as_ref() == Some(&id))
+						{
+							old.status = "reversed".into();
+						}
+						state.journals.insert(0, journal)
+					});
 				navigation.replace(JournalDetail {
 					entity_id: route.entity_id.clone(),
 					journal_id: reversal,
@@ -538,6 +577,51 @@ fn reversed_by(session: &session::Session, entity_id: &str, id: &str) -> Option<
 }
 
 /// What can be done with the entry, each blocked action with its reason.
+fn delete_draft(
+	session: &session::Session,
+	navigation: &Navigation,
+	route: &JournalDetail,
+	entry: Entry,
+) {
+	if entry.act.get_untracked() != Act::ConfirmDelete {
+		return;
+	}
+	entry.act.set(Act::Deleting);
+	let (session, navigation, route) = (session.clone(), navigation.clone(), route.clone());
+	let generation = session.generation();
+	tasks::spawn(async move {
+		let id = route.journal_id.clone();
+		let result = session
+			.request_once(generation, |client, token| async move {
+				client.delete_draft_journal(&token, &id).await
+			})
+			.await;
+		if entry.act.try_get_untracked().is_none()
+			|| session.generation() != generation
+			|| navigation.current() != crate::routes::Route::JournalDetail(route.clone())
+		{
+			return;
+		}
+		match result {
+			Ok(()) => {
+				session
+					.books_memory()
+					.for_budget(&route.entity_id)
+					.update(|state| {
+						state
+							.journals
+							.retain(|j| j.id.as_ref() != Some(&route.journal_id));
+						state.receipts.remove(&route.journal_id);
+					});
+				navigation.replace(Journals::new(route.entity_id));
+			}
+			Err(error) => entry.act.set(Act::Failed(
+				crate::services::books::refusal(&error).unwrap_or(En.books_remove_failed()),
+			)),
+		}
+	});
+}
+
 fn actions(
 	session: &session::Session,
 	navigation: &Navigation,
@@ -545,6 +629,23 @@ fn actions(
 	entry: Entry,
 	data: &DetailData,
 ) -> Element {
+	if data.journal.status == "reversed"
+		&& let Some(mirror) = reversed_by(session, &route.entity_id, &route.journal_id)
+	{
+		let navigation = navigation.clone();
+		let target = JournalDetail {
+			entity_id: route.entity_id.clone(),
+			journal_id: mirror.id.unwrap_or_default(),
+		};
+		return SketchButton(format!("{} {}", En.books_reversed_by(), mirror.reference))
+			.on_press(move || navigation.replace(target.clone()));
+	}
+	if entry.incomplete.get() {
+		return View();
+	}
+	if let Err(reason) = crate::services::books::access(&route.entity_id) {
+		return calm::status(reason);
+	}
 	let act = entry.act.get();
 	let journal = &data.journal;
 	let lock = data.lock_date();
@@ -559,6 +660,18 @@ fn actions(
 			&data.base_currency,
 		);
 		match act {
+			Act::ConfirmDelete | Act::Deleting => {
+				let (session, navigation, route) =
+					(session.clone(), navigation.clone(), route.clone());
+				return view.child(confirmation(
+					En.books_delete_title(),
+					En.books_delete_warning(),
+					En.books_confirm_delete(),
+					act == Act::Deleting,
+					move || delete_draft(&session, &navigation, &route, entry),
+					move || entry.act.set(Act::Idle),
+				));
+			}
 			Act::ConfirmPost | Act::Posting => {
 				let Ok(reviewed) = reviewed else {
 					entry.act.set(Act::Idle);
@@ -600,7 +713,11 @@ fn actions(
 		});
 		view = view
 			.child(calm::primary_with_reason(post, reason))
-			.child(edit);
+			.child(edit)
+			.children((!data.locked()).then(|| {
+				calm::action(En.books_delete_draft())
+					.on_press(move || entry.act.set(Act::ConfirmDelete))
+			}));
 	} else if journal.status == "posted" {
 		if let Some(original) = &journal.reversal_of_journal_id {
 			let navigation = navigation.clone();
@@ -652,7 +769,22 @@ fn actions(
 						(session.clone(), navigation.clone(), route.clone());
 					move || reverse(&session, &navigation, &route, entry, day)
 				};
-				return view.child(confirmation(
+				let view = view.child(
+					SketchButton(format!(
+						"{} · {}",
+						En.books_reversal_day(),
+						day.format("%-d %b %Y")
+					))
+					.enabled(!busy)
+					.on_press(move || entry.calendar.open(day)),
+				);
+				if lock.is_some_and(|lock| day <= lock) {
+					return view.child(Alert(En.books_issue_locked())).child(
+						SketchButton(En.books_cancel_action())
+							.on_press(move || entry.act.set(Act::Idle)),
+					);
+				}
+				return view.child(Text(En.books_mirror())).child(confirmation(
 					"Reverse this entry?",
 					&format!(
 						"A new posted entry dated {} swaps every debit and credit, so the two cancel out. This entry stays as it is.",
@@ -680,11 +812,12 @@ fn actions(
 				}
 				_ => None,
 			};
-			let mut button =
-				SketchButton("Reverse entry")
-					.class("self-start")
-					.on_press(move || entry.act.set(Act::ConfirmReverse));
-			if let Some(reason) = &reason {
+			let mut button = SketchButton("Reverse entry")
+				.class("self-start")
+				.on_press(move || entry.act.set(Act::ConfirmReverse));
+			if let Some(reason) = &reason
+				&& today.is_none()
+			{
 				button = button.enabled(false).aria_description(reason.clone());
 			}
 			let note = Text(
@@ -760,9 +893,13 @@ fn receipt_section(
 		View()
 			.class("flex-row flex-wrap items-center justify-between gap-x-3")
 			.child(calm::section_heading("Receipts"))
-			.child(
-				ledger_layout::quiet_action("Attach a receipt", Icon::Add)
-					.on_press(move || nav.navigate(attach.clone())),
+			.children(
+				crate::services::books::access(&route.entity_id)
+					.is_ok()
+					.then(|| {
+						ledger_layout::quiet_action("Attach a receipt", Icon::Add)
+							.on_press(move || nav.navigate(attach.clone()))
+					}),
 			),
 	);
 	let receipts = match receipts {
@@ -900,6 +1037,8 @@ pub fn Page(route: &JournalDetail, navigation: &Navigation) -> Element {
 	}
 	let key = (&route.entity_id, &route.journal_id, session.generation());
 	let entry = Entry {
+		incomplete: remember_keyed(&("incomplete", key), || false),
+		calendar: crate::components::calendar::DatePicker::new(&key),
 		data: remember_keyed(&key, || None::<DetailData>),
 		receipts: remember_keyed(&key, || ReceiptLoad::Loading),
 		status: remember_keyed(&key, String::new),
@@ -923,6 +1062,15 @@ pub fn Page(route: &JournalDetail, navigation: &Navigation) -> Element {
 			}
 		}
 	};
+	if let Some(day) = entry.today.get()
+		&& let Some(picker) =
+			entry
+				.calendar
+				.render_calm(En.books_reversal_day(), day, move |date| {
+					entry.today.set(Some(date))
+				}) {
+		return picker;
+	}
 	let message = entry.status.get();
 	let data = entry.data.get();
 	let wide = navigation::table_width();
@@ -943,6 +1091,12 @@ pub fn Page(route: &JournalDetail, navigation: &Navigation) -> Element {
 	}
 	if let Some(value) = &data {
 		body = body
+			.children(
+				entry
+					.incomplete
+					.get()
+					.then(|| calm::error_retry(En.books_detail_incomplete(), reload.clone())),
+			)
 			.child(actions(&session, navigation, route, entry, value))
 			.child(Detail(value.clone()));
 		body = body.child(receipt_section(

@@ -340,6 +340,9 @@ impl Screen {
 						recorded: recording,
 					}));
 				}
+				Err(ref error) if crate::services::books::refusal(error).is_some() => {
+					screen.status.set(crate::services::books::refusal(error))
+				}
 				Err(SessionError::Request(Error::Server {
 					exception: Some(ServerException::Validation),
 					..
@@ -949,6 +952,9 @@ fn accounts_view(screen: &Screen, busy: bool) -> Element {
 
 #[component]
 pub fn Page(route: &JournalBank, navigation: &Navigation) -> Element {
+	if let Err(reason) = crate::services::books::access(&route.entity_id) {
+		return Text(reason).class("p-4");
+	}
 	let parent = JournalNew {
 		entity_id: route.entity_id.clone(),
 	};

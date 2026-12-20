@@ -95,7 +95,7 @@ fn answer(path: &str, body: &Value) -> Value {
 	match path {
 		"entity/get" => studio(),
 		"entity/list" => json!([studio()]),
-		"entity/listSummaries" => json!([]),
+		"entity/listSummaries" => json!([{"entity":studio(),"role":"owner","month":202612}]),
 		"account/list" => json!([]),
 		"invoice/profile" => profile(),
 		"invoice/saveProfile" => profile(),
@@ -311,6 +311,282 @@ async fn an_issued_invoice_is_emailed_to_the_customer() {
 				"Emailed to accounts@customer.example on 6 Dec 2026",
 			)
 			.await;
+		})
+		.await;
+}
+
+#[tokio::test]
+async fn invoice_pdf_mail_refusal_payment_and_void_are_distinct() {
+	use openbudget_messages::En;
+	use openbudget_messages::Messages;
+	LocalSet::new()
+		.run_until(async {
+			let mut api = Fixture::new().await;
+			let route = Route::parse("/budgets/studio/more/invoices?invoice=i1").unwrap();
+			let (mut tester, _) = mount(api.session.clone(), route);
+			resize(&mut tester, 390., 3500.);
+			settle(
+				&mut tester,
+				&mut api,
+				&mut Vec::new(),
+				&button("Email to customer"),
+				"Invoice",
+			)
+			.await;
+			tester.find(&button("Open PDF")).unwrap();
+			press(&mut tester, &button("Email to customer")).await;
+			press(&mut tester, &button("Send email")).await;
+			let request = api.next().await;
+			assert_eq!(request.path, "invoice/send");
+			assert_eq!(request.body["invoiceId"], "i1");
+			request.fail(400, json!({
+				"code":"ValidationException",
+				"message":"Invoice email is not set up yet. Download the PDF to send it yourself, then mark it as sent."
+			}));
+			wait_for(&mut tester, En.books_issue_email()).await;
+			absent(&tester, &button("Email again"));
+			press(&mut tester, &button("Cancel")).await;
+			press(&mut tester, &button("Record a payment")).await;
+			tester
+				.enter_text(&Finder::label("Amount received (GBP)"), "50.00")
+				.unwrap();
+			press(&mut tester, &button("Save payment")).await;
+			let payment = api.next().await;
+			assert_eq!(payment.path, "invoice/recordPayment");
+			assert_eq!(payment.body["amountMinor"], 5000);
+			assert_eq!(payment.body["invoiceId"], "i1");
+			assert!(payment.body["paidOn"].as_str().unwrap().ends_with('Z'));
+			let mut paid = detail("i1", "issued", false);
+			paid["invoice"]["paidMinor"] = json!(5000);
+			paid["amountDueMinor"] = json!(139000);
+			paid["state"] = json!("partiallyPaid");
+			paid["payments"] = json!([{"id":"payment","amountMinor":5000,"paidOn":"2026-12-08T00:00:00Z"}]);
+			payment.reply(paid);
+			wait_for(&mut tester, "Payment recorded.").await;
+			absent(&tester, &button("Void invoice"));
+			press(
+				&mut tester,
+				&button("Remove payment of £50.00 on 8 Dec 2026"),
+			)
+			.await;
+			api.expect("invoice/removePayment", Some("test-token"), json!({"paymentId":"payment"}))
+				.await
+				.reply(detail("i1", "issued", false));
+			press(&mut tester, &button("Void invoice")).await;
+			tester
+				.enter_text(&Finder::label("Why (optional)"), "Duplicate")
+				.unwrap();
+			press(&mut tester, &button("Void invoice")).await;
+			let mut void = detail("i1", "issued", false);
+			void["invoice"]["status"] = json!("voided");
+			void["invoice"]["voidReason"] = json!("Duplicate");
+			void["state"] = json!("voided");
+			void["amountDueMinor"] = json!(0);
+			api.expect("invoice/voidInvoice", Some("test-token"), json!({"invoiceId":"i1","reason":"Duplicate"}))
+				.await
+				.reply(void);
+			wait_for(&mut tester, En.invoices_voided_notice()).await;
+			absent(&tester, &button("Email to customer"));
+			absent(&tester, &button("Record a payment"));
+		})
+		.await;
+}
+
+#[tokio::test]
+async fn contact_updates_preserve_unedited_address_fields_then_archive() {
+	LocalSet::new()
+		.run_until(async {
+			let mut api = Fixture::new().await;
+			api.session
+				.remember_entities([serde_json::from_value(studio()).unwrap()]);
+			let route = Route::parse("/budgets/studio/more/invoices?invoice=new").unwrap();
+			let (mut t, _) = mount(api.session.clone(), route);
+			resize(&mut t, 390., 3500.);
+			let mut c = json!({
+				"id":"c1",
+				"name":"Customer Co",
+				"email":"accounts@customer.example",
+				"city":"London",
+				"postalCode":"SW1A 1AA",
+				"countryCode":"GB"
+			});
+			load_contact(&mut api, &mut t, &c).await;
+			t.tap(&Finder::aria_role(
+				leptoskit::native::Role::Radio,
+				"Customer Co",
+			))
+			.unwrap();
+			press(&mut t, &button("Edit customer")).await;
+			t.enter_text(&Finder::label("Customer name"), "Customer Ltd")
+				.unwrap();
+			press(&mut t, &button("Save customer")).await;
+			let req = api.next().await;
+			assert_eq!(req.path, "invoice/saveContact");
+			for (key, value) in [
+				("contactId", "c1"),
+				("name", "Customer Ltd"),
+				("city", "London"),
+				("postalCode", "SW1A 1AA"),
+			] {
+				assert_eq!(req.body["input"][key], value)
+			}
+			c["name"] = json!("Customer Ltd");
+			req.reply(c);
+			press(&mut t, &button("Archive customer")).await;
+			press(&mut t, &button("Confirm customer archive")).await;
+			api.expect(
+				"invoice/archiveContact",
+				Some("test-token"),
+				json!({"contactId":"c1"}),
+			)
+			.await
+			.reply(Value::Null);
+			wait_for_widget(&mut t, &Finder::label("Customer name")).await;
+			absent(&t, &Finder::text("Customer Ltd"));
+		})
+		.await
+}
+
+async fn load_contact(api: &mut Fixture, t: &mut WidgetTester, c: &Value) {
+	tokio::time::timeout(WAIT, async {
+		loop {
+			while let Ok(req) = api.requests.try_recv() {
+				if req.path == "invoice/contacts" {
+					req.reply(json!([c]))
+				} else {
+					let response = answer(&req.path, &req.body);
+					req.reply(response)
+				}
+			}
+			t.pump();
+			if !t.find_all(&Finder::text("Customer Co")).is_empty() {
+				break;
+			}
+			tokio::time::sleep(Duration::from_millis(5)).await;
+		}
+	})
+	.await
+	.unwrap()
+}
+
+#[tokio::test]
+async fn business_details_save_and_logo_upload_clear() {
+	use crate::services::intake::Incoming;
+	use crate::services::intake::IncomingFile;
+	LocalSet::new()
+		.run_until(async {
+			let mut api = Fixture::new().await;
+			let route = Route::parse("/budgets/studio/more/invoices?view=details").unwrap();
+			let (mut t, _) = mount(api.session.clone(), route);
+			resize(&mut t, 390., 4800.);
+			settle(
+				&mut t,
+				&mut api,
+				&mut Vec::new(),
+				&button("Choose a logo"),
+				"Brand",
+			)
+			.await;
+			t.enter_text(&Finder::label("Trading name"), "Studio Budget")
+				.unwrap();
+			let file = IncomingFile {
+				name: "logo.png".into(),
+				mime: Some("image/png".into()),
+				size: 3,
+				bytes: Some(std::sync::Arc::new(vec![1, 2, 3])),
+				staged: None,
+				receipt_qr_codes: Default::default(),
+			};
+			crate::components::intake::TEST_PICKED
+				.with(|value| value.replace(Some(Ok(Some(Incoming::File(file))))));
+			press(&mut t, &button("Choose a logo")).await;
+			let mut branded = profile();
+			branded["logoUrl"] = json!("https://api.example/logo/token");
+			api.expect(
+				"invoice/setLogo",
+				Some("test-token"),
+				json!({"entityId":"studio","bytes":"AQID"}),
+			)
+			.await
+			.reply(branded);
+			wait_for_widget(&mut t, &button("Replace logo")).await;
+			press(&mut t, &button("Remove logo")).await;
+			api.expect(
+				"invoice/clearLogo",
+				Some("test-token"),
+				json!({"entityId":"studio"}),
+			)
+			.await
+			.reply(profile());
+			wait_for_widget(&mut t, &button("Choose a logo")).await;
+			press(&mut t, &button("Save details")).await;
+			let req = api.next().await;
+			assert_eq!(req.path, "invoice/saveProfile");
+			assert_eq!(req.body["entityId"], "studio");
+			assert_eq!(req.body["input"]["tradingName"], "Studio Budget");
+			assert_eq!(req.body["input"]["nextNumber"], 2);
+			req.reply(profile());
+		})
+		.await
+}
+
+#[tokio::test]
+async fn shared_invoice_list_remains_readable_without_a_profile_or_write_access() {
+	use openbudget_messages::En;
+	use openbudget_messages::Messages;
+
+	LocalSet::new()
+		.run_until(async {
+			for missing_profile in [false, true] {
+				let mut api = Fixture::new().await;
+				let mut business = studio();
+				business["ownerId"] = json!("another-user");
+				api.session
+					.remember_entities([serde_json::from_value(business.clone()).unwrap()]);
+				let route = Route::parse("/budgets/studio/more/invoices").unwrap();
+				let (mut tester, _) = mount(api.session.clone(), route);
+				resize(&mut tester, 390., 844.);
+				let mut checked = false;
+				tokio::time::timeout(WAIT, async {
+					loop {
+						while let Ok(req) = api.requests.try_recv() {
+							match req.path.as_str() {
+								"entity/listSummaries" => {
+									checked = true;
+									req.reply(
+										json!([{"entity":business,"role":"viewer","month":202612}]),
+									);
+								}
+								"entity/get" => req.reply(business.clone()),
+								"entity/list" => req.reply(json!([business])),
+								"invoice/profile" if missing_profile => req.fail(500, json!({})),
+								_ => {
+									let response = answer(&req.path, &req.body);
+									req.reply(response);
+								}
+							}
+						}
+						tester.pump();
+						if checked
+							&& tester
+								.find(&Finder::label(
+									"INV-0001, Customer Co, £1,440.00, Overdue, due 31 Oct 2026",
+								))
+								.is_ok()
+						{
+							break;
+						}
+						tokio::time::sleep(Duration::from_millis(5)).await;
+					}
+				})
+				.await
+				.unwrap();
+				absent(&tester, &button(En.invoices_new()));
+				absent(&tester, &button(En.invoices_details_button()));
+				if missing_profile {
+					tester.get_by_text(En.books_profile_failed()).unwrap();
+				}
+			}
 		})
 		.await;
 }

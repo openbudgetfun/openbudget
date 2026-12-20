@@ -580,9 +580,11 @@ pub fn Page(route: &Receipts, navigation: &Navigation) -> Element {
 	let rows = rows(&current);
 	let wide = navigation::table_width();
 	let header = books_chrome::header(navigation, &entity_id, Some(Segment::Receipts), None);
-	let mut body = View()
-		.class("w-full gap-5")
-		.child(add_receipt(navigation, &entity_id));
+	let mut body = View().class("w-full gap-5").children(
+		crate::services::books::access(&entity_id)
+			.is_ok()
+			.then(|| add_receipt(navigation, &entity_id)),
+	);
 	let progress = match (request.get(), current.loaded, scanning.get()) {
 		(journals::Request::Failed(message), false, _) => {
 			Some(calm::error_retry(message, read_entries.clone()))
@@ -610,7 +612,9 @@ pub fn Page(route: &Receipts, navigation: &Navigation) -> Element {
 		// With nothing kept yet, the list of what is missing says it all.
 		let only_missing = rows.is_empty() && scanning.get() == Scan::Idle && !waiting.is_empty();
 		if !waiting.is_empty() {
-			body = body.child(waiting_list(navigation, &entity_id, &waiting));
+			if crate::services::books::access(&entity_id).is_ok() {
+				body = body.child(waiting_list(navigation, &entity_id, &waiting));
+			}
 		}
 		body = body
 			.children((!only_missing).then(|| {

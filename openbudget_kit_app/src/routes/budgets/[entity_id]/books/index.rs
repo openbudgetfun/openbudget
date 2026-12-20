@@ -16,6 +16,8 @@ use std::sync::Arc;
 use chrono::NaiveDate;
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
+use openbudget_messages::En;
+use openbudget_messages::Messages;
 use crate::remember_keyed;
 use leptoskit_router::Route;
 use leptoskit_skribble::ink::tone_class;
@@ -173,18 +175,13 @@ fn statement(report: &TrialBalance) -> Element {
 						.class(TEXT_FUNDED_PEN),
 				)
 		}
-		Verdict::OutBy(out) => {
-			problem(format!(
-				"Out by {}. Debits and credits must be equal, so these figures cannot be relied on. Try again later.",
-				amount(out, currency)
-			))
-		}
-		Verdict::TotalsDisagree => {
-			problem(
-				"These rows do not add up to the totals the books reported. Try again later."
-					.into(),
-			)
-		}
+		Verdict::OutBy(out) => View()
+			.class("gap-1")
+			.child(Text(En.books_unbalanced()).class("font-bold"))
+			.child(problem(En.books_out_by(&amount(out, currency)))),
+		Verdict::TotalsDisagree => problem(
+			En.books_totals_disagree().into(),
+		),
 	}
 }
 
@@ -781,10 +778,11 @@ fn chart_list(
 								&account.name,
 								"text-base",
 							))
+							.children(account.archived_at.is_some().then(|| {
+								Text(En.books_account_archived()).class("text-sm font-bold")
+							}))
 							.children(foreign(account, report).map(|code| {
-								Text(code.to_owned())
-									.class("text-sm")
-									.class(TEXT_INK_3)
+								Text(code.to_owned()).class("text-sm").class(TEXT_INK_3)
 							})),
 					)
 					.child(match figure {
@@ -1062,6 +1060,12 @@ fn chart_table_indexed(
 				.role(Role::Link)
 				.class("min-h-9 flex-row flex-wrap items-center gap-x-2")
 				.child(Text(account.name.clone()).class("text-sm"))
+				.children(
+					account
+						.archived_at
+						.is_some()
+						.then(|| Text(En.books_account_archived()).class("text-sm font-bold")),
+				)
 				.children(foreign(account, report).map(|code| {
 					Text(code.to_owned())
 						.class("text-[0.8125rem] font-semibold")
@@ -1273,6 +1277,7 @@ fn account_detail(
 }
 
 struct Snapshot {
+	chart_failed: bool,
 	accounts: Arc<[LedgerAccount]>,
 	report: TrialBalance,
 	date: NaiveDate,
@@ -1292,6 +1297,7 @@ enum ReportRequest {
 enum State {
 	Loading,
 	Unavailable,
+	NoReport(Arc<[LedgerAccount]>, NaiveDate, bool),
 	Failed,
 	Ready(Arc<Snapshot>, ReportRequest),
 }
@@ -1358,8 +1364,13 @@ impl Screen {
 		change: Option<&(Arc<Snapshot>, NaiveDate)>,
 	) -> Result<State, Error> {
 		let id = &self.route.entity_id;
-		let (accounts, date, today) = if let Some((previous, date)) = change {
-			(previous.accounts.clone(), *date, previous.today)
+		let (accounts, date, today, chart_failed) = if let Some((previous, date)) = change {
+			(
+				previous.accounts.clone(),
+				*date,
+				previous.today,
+				previous.chart_failed,
+			)
 		} else {
 			let entity = client.entity(&token, id).await?;
 			if entity.id.as_ref() != Some(id) {
@@ -1368,19 +1379,33 @@ impl Screen {
 			if !books_available(&entity) {
 				return Ok(State::Unavailable);
 			}
-			let accounts = client.ledger_accounts(&token, id).await?;
+			let accounts = client.ledger_accounts_including_archived(&token, id).await;
+			let chart_failed = accounts.is_err();
+			let accounts = accounts.unwrap_or_default();
 			if accounts.iter().any(|account| &account.entity_id != id) {
 				return Err(Error::InvalidPayload);
 			}
 			let today = entity_today(&entity.time_zone).ok_or(Error::InvalidPayload)?;
-			(accounts.into(), self.route.day().unwrap_or(today), today)
+			(
+				accounts.into(),
+				self.route.day().unwrap_or(today),
+				today,
+				chart_failed,
+			)
 		};
-		let report = client.trial_balance(&token, id, &wire_date(date)).await?;
+		let report = match client.trial_balance(&token, id, &wire_date(date)).await {
+			Ok(report) => report,
+			Err(_) if change.is_none() => {
+				return Ok(State::NoReport(accounts, today, chart_failed));
+			}
+			Err(error) => return Err(error),
+		};
 		if &report.entity_id != id || stored_date(&report.as_of) != Some(date) {
 			return Err(Error::InvalidPayload);
 		}
 		Ok(State::Ready(
 			Arc::new(Snapshot {
+				chart_failed,
 				accounts,
 				report,
 				date,
@@ -1536,6 +1561,21 @@ pub fn Page(route: &Books, navigation: &Navigation) -> Element {
 		State::Ready(snapshot, request) => Some((snapshot.clone(), *request)),
 		_ => None,
 	};
+	let admin = match &state {
+		State::Ready(s, _) => Some((s.accounts.as_ref(), s.today)),
+		State::NoReport(accounts, today, _) => Some((accounts.as_ref(), *today)),
+		_ => None,
+	}
+	.map(|(accounts, today)| {
+		let refresh = screen.clone();
+		crate::components::books_admin::controls(
+			&screen.session,
+			&route.entity_id,
+			today,
+			(segment == Segment::Chart).then_some(accounts),
+			move || refresh.load(None),
+		)
+	});
 	if let Some((snapshot, _)) = &snapshot {
 		let change = screen.clone();
 		if let Some(calendar) =
@@ -1563,6 +1603,32 @@ pub fn Page(route: &Books, navigation: &Navigation) -> Element {
 	let mut detail = None;
 	let body = match &state {
 		State::Loading => pencil(),
+		State::NoReport(accounts, _, chart_failed) => {
+			let retry = screen.clone();
+			let mut view = View()
+				.class("gap-2")
+				.child(calm::error_retry(En.books_trial_failed(), move || {
+					retry.load(None)
+				}));
+			if *chart_failed {
+				view = view.child(Alert(En.books_chart_failed()))
+			}
+			for account in accounts.iter() {
+				view = view
+					.child(calm_ledger::account_name(
+						&account.code,
+						&account.name,
+						"text-base",
+					))
+					.children(
+						account
+							.archived_at
+							.is_some()
+							.then(|| Text(En.books_account_archived())),
+					);
+			}
+			view
+		}
 		State::Unavailable => calm::empty("Books are unavailable for this budget.", None),
 		State::Failed => {
 			let retry = screen.clone();
@@ -1586,7 +1652,7 @@ pub fn Page(route: &Books, navigation: &Navigation) -> Element {
 				.class(TEXT_INK_2);
 			// The four figures lead on every width: two by two on a phone,
 			// in a row on a desk.
-			let glance = matches!(segment, Segment::TrialBalance | Segment::Chart)
+			let glance = (!snapshot.chart_failed && matches!(segment, Segment::TrialBalance | Segment::Chart))
 				.then(|| {
 					// The sidebar has the bank accounts already; read them
 					// rather than asking again.
@@ -1602,7 +1668,7 @@ pub fn Page(route: &Books, navigation: &Navigation) -> Element {
 						}
 						_ => 0,
 					};
-					let book = (gap != 0).then(|| {
+					let book = (gap != 0 && crate::services::books::access(&route.entity_id).is_ok()).then(|| {
 						let navigation = navigation.clone();
 						let entity_id = route.entity_id.clone();
 						let currency = report.currency_code.as_str();
@@ -1632,8 +1698,7 @@ pub fn Page(route: &Books, navigation: &Navigation) -> Element {
 					});
 					summary(&grouped, report, wide, gap, book)
 				});
-			let balanced = report.total_debit_minor == report.total_credit_minor
-				&& (report.total_debit_minor != 0 || report.rows.is_empty());
+			let balanced = verdict(report) == Verdict::Balanced;
 			let trial_heading = || {
 				View()
 					.class("min-h-8 flex-row flex-wrap items-center gap-2")
@@ -1671,7 +1736,8 @@ pub fn Page(route: &Books, navigation: &Navigation) -> Element {
 							)
 					}))
 			};
-			let tables = match (segment, wide) {
+			let tables = match (segment, wide && !snapshot.chart_failed) {
+				(Segment::Chart, _) if snapshot.chart_failed => View(),
 				(Segment::TrialBalance, true) => {
 					// Side by side once both tables have room: later while the
 					// inspector takes its width beside the page.
@@ -1751,6 +1817,10 @@ pub fn Page(route: &Books, navigation: &Navigation) -> Element {
 				.flatten();
 			View()
 				.class("w-full gap-4 min-[900px]:gap-6")
+				.children(snapshot.chart_failed.then(|| {
+					let retry = screen.clone();
+					calm::error_retry(En.books_chart_failed(), move || retry.load(None))
+				}))
 				.children(glance)
 				.children(months)
 				.child(tables)
@@ -1761,6 +1831,7 @@ pub fn Page(route: &Books, navigation: &Navigation) -> Element {
 		View()
 			.class("w-full gap-4 min-[900px]:gap-6 px-4 py-4 min-[600px]:px-5 min-[900px]:px-6 min-[900px]:py-6")
 			.child(header)
+			.children(admin)
 			.child(body),
 	);
 	let mut docked = None;

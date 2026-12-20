@@ -353,3 +353,113 @@ mod tests {
 		assert!(shown("laptop", StatusFilter::Posted).is_empty());
 	}
 }
+
+pub(crate) fn refusal(error: &super::session::SessionError) -> Option<&'static str> {
+	use openbudget_api::ledger::BooksIssue;
+	use openbudget_messages::En;
+	use openbudget_messages::Messages;
+	let super::session::SessionError::Request(Error::Server {
+		exception: Some(openbudget_api::ServerException::Books(reason)),
+		..
+	}) = error
+	else {
+		return None;
+	};
+	Some(match reason {
+		BooksIssue::InvoiceState => En.books_error_invoice_state(),
+		BooksIssue::Series => En.books_error_series(),
+		BooksIssue::VatNumber => En.books_error_vat_number(),
+		BooksIssue::Colour => En.books_error_colour(),
+		BooksIssue::InvoiceLine => En.books_error_invoice_line(),
+		BooksIssue::LineLimit => En.books_error_line_limit(),
+		BooksIssue::PaymentLink => En.books_error_payment_link(),
+		BooksIssue::Pdf => En.books_error_pdf(),
+		BooksIssue::Currency => En.books_error_currency(),
+		BooksIssue::Rate => En.books_error_rate(),
+		BooksIssue::Calendar => En.books_error_calendar(),
+		BooksIssue::AmountLimit => En.books_error_amount_limit(),
+		BooksIssue::MissingLines => En.books_error_missing_lines(),
+		BooksIssue::InvalidEmail => En.books_missing_email(),
+		BooksIssue::Name => En.books_name_missing(),
+		BooksIssue::Range => En.books_field_range(),
+		BooksIssue::Locked => En.books_issue_locked(),
+		BooksIssue::BooksLocked => En.books_issue_books_locked(),
+		BooksIssue::JournalLocked => En.books_issue_journal_locked(),
+		BooksIssue::Archived => En.books_issue_archived(),
+		BooksIssue::Code => En.books_issue_code(),
+		BooksIssue::Structural => En.books_issue_structural(),
+		BooksIssue::Linked => En.books_issue_linked(),
+		BooksIssue::Chart => En.books_issue_chart(),
+		BooksIssue::Email => En.books_issue_email(),
+		BooksIssue::EmailDelivery => En.invoices_email_failed(),
+		BooksIssue::Address => En.books_issue_address(),
+		BooksIssue::Details => En.books_issue_details(),
+		BooksIssue::Missing => En.books_issue_missing(),
+		BooksIssue::Due => En.books_issue_due(),
+		BooksIssue::Payment => En.books_issue_payment(),
+		BooksIssue::Void => En.books_issue_void(),
+		BooksIssue::Number => En.books_issue_number(),
+		BooksIssue::Logo => En.books_issue_logo(),
+		BooksIssue::Country => En.books_issue_country(),
+		BooksIssue::BankChanged => En.books_issue_bank_changed(),
+		BooksIssue::Booked => En.books_issue_booked(),
+		BooksIssue::Register => En.books_issue_register(),
+		BooksIssue::Imported => En.books_issue_imported(),
+		BooksIssue::Fx => En.books_issue_fx(),
+		BooksIssue::Transfer => En.books_issue_transfer(),
+		BooksIssue::Split => En.books_issue_split(),
+		BooksIssue::Category => En.books_issue_category(),
+		BooksIssue::Control => En.books_issue_control(),
+		BooksIssue::Account => En.books_issue_account(),
+		BooksIssue::Manual => En.books_issue_manual(),
+		BooksIssue::Reversed => En.books_issue_reversed(),
+		BooksIssue::Journal => En.books_issue_journal(),
+	})
+}
+
+/// The summary carries the caller’s role. An entity alone establishes only
+/// ownership. Missing, archived and unknown memberships never grant writes.
+pub(crate) fn access(id: &str) -> Result<(), &'static str> {
+	use leptoskit::prelude::*;
+	use openbudget_api::EntityRole;
+	use openbudget_messages::En;
+	use openbudget_messages::Messages;
+	let session = super::session::current().ok_or(En.books_read_only())?;
+	if let Some(entity) = session.budget_entity(id) {
+		if entity.archived_at.is_some() {
+			return Err(En.books_issue_archived());
+		}
+		if session.is_account(&entity.owner_id) {
+			return Ok(());
+		}
+	}
+	let key = ("books-access", id, session.generation());
+	let result = crate::remember_keyed(&key, || Err(En.books_checking()));
+	let id = id.to_owned();
+	crate::remember_keyed(&("check", key), move || {
+		super::tasks::spawn(async move {
+			let response = session
+				.request(|client, token| async move { client.list_entity_summaries(&token).await })
+				.await;
+			let access = match response {
+				Ok(rows)
+					if rows.iter().any(|s| {
+						s.entity.id.as_ref() == Some(&id)
+							&& s.entity.archived_at.is_none()
+							&& (session.is_account(&s.entity.owner_id)
+								|| matches!(
+									s.role,
+									Some(EntityRole::Admin | EntityRole::Accountant)
+								))
+					}) =>
+				{
+					Ok(())
+				}
+				Ok(_) => Err(En.books_read_only()),
+				Err(_) => Err(En.books_access_failed()),
+			};
+			let _ = result.try_set(access);
+		});
+	});
+	result.get()
+}

@@ -423,15 +423,10 @@ impl Screen {
 			return;
 		};
 
-		if !post
-			&& draft.saved
-			&& let Some(id) = draft.id
-		{
-			self.open_journal(id);
-			return;
-		}
-
-		self.stage.set(if draft.saved {
+		// An explicit Save replaces even an unchanged draft. Posting an
+		// already reviewed draft still avoids a second write.
+		let save_first = !post || !draft.saved;
+		self.stage.set(if !save_first {
 			Stage::Posting
 		} else {
 			Stage::Saving
@@ -453,7 +448,7 @@ impl Screen {
 				lines: &prepared.lines,
 			};
 			let mut id = draft.id;
-			if !draft.saved {
+			if save_first {
 				let creating = id.is_none();
 				if creating
 					&& !screen
@@ -574,7 +569,10 @@ impl Screen {
 	}
 
 	fn mutation_error(&self, error: SessionError, chart: Arc<Chart>, post: bool, create: bool) {
-		if refused(&error) {
+		if let Some(message) = crate::services::books::refusal(&error) {
+			self.message.set(Some(message));
+			self.stage.set(Stage::Editing(chart));
+		} else if refused(&error) {
 			let message = match (post, error) {
 				(true, SessionError::Request(Error::Server { status: 401, .. })) => {
 					"The draft is saved. Open the journal to refresh your session before posting again."
@@ -647,6 +645,7 @@ fn refused(error: &SessionError) -> bool {
 				status: 400,
 				exception: Some(
 					ServerException::Validation
+						| ServerException::Books(_)
 						| ServerException::NotFound
 						| ServerException::Forbidden
 						| ServerException::AuthenticationRequired
@@ -657,6 +656,9 @@ fn refused(error: &SessionError) -> bool {
 }
 
 pub(super) fn page(entity_id: &str, journal_id: Option<&str>, navigation: &Navigation) -> Element {
+	if let Err(reason) = crate::services::books::access(entity_id) {
+		return Text(reason).class("p-4");
+	}
 	let title = if journal_id.is_some() {
 		"Edit entry"
 	} else {
