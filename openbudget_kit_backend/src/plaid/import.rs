@@ -114,8 +114,9 @@ fn today(entity: &Entity) -> Result<DateTime<Utc>, ApiError> {
 	Ok(date.and_hms_opt(0, 0, 0).unwrap().and_utc())
 }
 
+/// Match the item against the seeded institution directory inside the import
+/// transaction, by Plaid institution id first and then by name or slug.
 async fn institution(tx: &Tx, row: &PlaidConnection) -> Result<Option<Id<Institution>>, ApiError> {
-	// PARITY-SEAM: use the institutions workstream's seeded directory resolver when available.
 	if let Some(id) = &row.plaid_institution_id
 		&& let Some(found) = Institution::query()
 			.filter(|i| i.plaid_institution_id.eq(Some(id.clone())))
@@ -194,6 +195,8 @@ pub(super) async fn refresh(
 			break;
 		}
 	}
+	// Seed the directory before the transaction opens so the lookup below sees it.
+	crate::api::institutions::ensure_catalog_seeded(&state.db).await?;
 	let tx = state.db.begin_serializable().await?;
 	let mut row = PlaidConnection::query()
 		.filter(|r| r.id.eq(original.id) & r.entity_id.eq(entity.id))
