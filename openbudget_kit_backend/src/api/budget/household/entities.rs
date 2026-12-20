@@ -31,7 +31,7 @@ use serde::Serialize;
 use serde_json::json;
 
 use super::access;
-use super::access::Permission;
+use crate::api::state::RoleLevel;
 use super::args::Args;
 use super::clock;
 use super::countries::COUNTRIES;
@@ -117,7 +117,7 @@ async fn validate_link(
 	let Some(linked) = linked else {
 		return Ok(());
 	};
-	let (entity, _) = access::require(state, user_id, linked, Permission::Owner).await?;
+	let (entity, _) = access::require(state, user_id, linked, RoleLevel::Owner).await?;
 	if entity.kind != "individual" {
 		return Err(ApiError::validation("Link must refer to a personal entity"));
 	}
@@ -255,7 +255,7 @@ pub(super) async fn get(
 	args: &Args<'_>,
 ) -> Result<EntityWire, ApiError> {
 	let entity_id = args.id::<Entity>("entityId")?;
-	let (entity, _) = access::require(state, user_id, entity_id, Permission::Read).await?;
+	let (entity, _) = access::require(state, user_id, entity_id, RoleLevel::Viewer).await?;
 	Ok(entity_json(&entity))
 }
 
@@ -265,7 +265,7 @@ pub(super) async fn update(
 	args: &Args<'_>,
 ) -> Result<EntityWire, ApiError> {
 	let entity_id = args.id::<Entity>("entityId")?;
-	access::require(state, user_id, entity_id, Permission::Owner).await?;
+	access::require(state, user_id, entity_id, RoleLevel::Owner).await?;
 	let currency = args
 		.opt_str("baseCurrencyCode")?
 		.map(require_currency)
@@ -350,7 +350,7 @@ pub(super) async fn set_archived(
 	archived: bool,
 ) -> Result<EntityWire, ApiError> {
 	let entity_id = args.id::<Entity>("entityId")?;
-	access::require(state, user_id, entity_id, Permission::Owner).await?;
+	access::require(state, user_id, entity_id, RoleLevel::Owner).await?;
 	let entity = state
 		.db
 		.transaction(async |tx| {
@@ -375,7 +375,7 @@ pub(super) async fn delete(
 ) -> Result<(), ApiError> {
 	let entity_id = args.id::<Entity>("entityId")?;
 	let confirm = args.str("confirmName")?.to_owned();
-	access::require(state, user_id, entity_id, Permission::Owner).await?;
+	access::require(state, user_id, entity_id, RoleLevel::Owner).await?;
 	state
 		.db
 		.transaction(async |tx| {
@@ -408,7 +408,7 @@ pub(super) async fn export_data(
 	args: &Args<'_>,
 ) -> Result<String, ApiError> {
 	let entity_id = args.id::<Entity>("entityId")?;
-	let (entity, _) = access::require(state, user_id, entity_id, Permission::Owner).await?;
+	let (entity, _) = access::require(state, user_id, entity_id, RoleLevel::Owner).await?;
 	let tx = state.db.begin_serializable().await?;
 	let accounts = Account::query()
 		.filter(|a| a.entity_id.eq(entity_id))

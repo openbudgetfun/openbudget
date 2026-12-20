@@ -26,7 +26,7 @@ use openbudget_db::Transaction;
 use serde::Serialize;
 
 use super::access;
-use super::access::Permission;
+use crate::api::state::RoleLevel;
 use super::args::Args;
 use super::args::civil_date;
 use super::args::is_civil;
@@ -242,7 +242,7 @@ async fn resolve(
 	state: &BackendState,
 	user_id: Id<AuthAccount>,
 	account_id: Id<Account>,
-	permission: Permission,
+	permission: RoleLevel,
 ) -> Result<(Entity, Account), ApiError> {
 	let account = find(state, account_id).await?;
 	let (entity, _) = access::require(state, user_id, account.entity_id, permission).await?;
@@ -275,10 +275,18 @@ pub(super) async fn create(
 ) -> Result<AccountWire, ApiError> {
 	let entity_id = args.id::<Entity>("entityId")?;
 	let name = require_name(args.str("name")?)?;
-	let kind = require_kind(args.str("kind")?)?;
-	let currency = require_currency(args.str("currencyCode")?)?;
+	// The earlier server required `kind` and `currencyCode`; native clients
+	// and main's MCP flows omit them for an everyday account, so they default
+	// to a checking account in the book's own currency.
+	let kind = require_kind(args.opt_str("kind")?.unwrap_or("checking"))?;
+	let currency = args.opt_str("currencyCode")?.map(require_currency).transpose()?;
 	let source = require_source(&kind, args.opt_str("balanceSource")?)?;
-	let on_budget = args.opt_bool("onBudget")?.unwrap_or(false);
+	// Omitted, an account is on budget when it can be: a loan or a property
+	// stays off, as the earlier server left it, and an everyday account is on,
+	// as main's clients expect.
+	let on_budget = args
+		.opt_bool("onBudget")?
+		.unwrap_or_else(|| require_budgetable(&kind, &source, true).is_ok());
 	require_budgetable(&kind, &source, on_budget)?;
 	let opening = args.opt_i64("openingBalanceMinor")?;
 	if let Some(amount) = opening {
@@ -290,7 +298,8 @@ pub(super) async fn create(
 	};
 	let institution = args.opt_id::<Institution>("institutionId")?;
 	let note = trimmed(args.opt_str("note")?);
-	access::require(state, user_id, entity_id, Permission::Write).await?;
+	let (book, _) = access::require(state, user_id, entity_id, RoleLevel::Editor).await?;
+	let currency = currency.unwrap_or(book.base_currency_code);
 
 	let account = state
 		.db
@@ -410,7 +419,7 @@ pub(super) async fn list(
 	args: &Args<'_>,
 ) -> Result<Vec<AccountWire>, ApiError> {
 	let entity_id = args.id::<Entity>("entityId")?;
-	access::require(state, user_id, entity_id, Permission::Read).await?;
+	access::require(state, user_id, entity_id, RoleLevel::Viewer).await?;
 	let mut rows = Account::query().filter(|a| a.entity_id.eq(entity_id)).all(&state.db).await?;
 	sort_accounts(&mut rows);
 	Ok(rows.iter().map(wire).collect())
@@ -439,7 +448,7 @@ pub(super) async fn get(
 	user_id: Id<AuthAccount>,
 	args: &Args<'_>,
 ) -> Result<AccountWire, ApiError> {
-	let (_, account) = resolve(state, user_id, args.id("accountId")?, Permission::Read).await?;
+	let (_, account) = resolve(state, user_id, args.id("accountId")?, RoleLevel::Viewer).await?;
 	Ok(wire(&account))
 }
 
@@ -462,7 +471,7 @@ pub(super) async fn update(
 	let clear_institution = args.flag("clearInstitution")?;
 	let note = args.opt_str("note")?.map(|n| trimmed(Some(n)));
 	let sort_order = args.opt_i32("sortOrder")?;
-	let (entity, _) = resolve(state, user_id, account_id, Permission::Write).await?;
+	let (entity, _) = resolve(state, user_id, account_id, RoleLevel::Editor).await?;
 
 	let account = state
 		.db
@@ -524,7 +533,7 @@ pub(super) async fn reorder(
 	if unique.len() != ids.len() {
 		return Err(ApiError::validation("reorder rejects duplicate account ids"));
 	}
-	access::require(state, user_id, entity_id, Permission::Write).await?;
+	access::require(state, user_id, entity_id, RoleLevel::Editor).await?;
 	let rows = state
 		.db
 		.transaction(async |tx| {
@@ -564,7 +573,7 @@ pub(super) async fn set_closed(
 	closed: bool,
 ) -> Result<AccountWire, ApiError> {
 	let account_id = args.id::<Account>("accountId")?;
-	let (entity, _) = resolve(state, user_id, account_id, Permission::Write).await?;
+	let (entity, _) = resolve(state, user_id, account_id, RoleLevel::Editor).await?;
 	let account = state
 		.db
 		.transaction(async |tx| {
@@ -607,7 +616,7 @@ pub(super) async fn delete(
 	args: &Args<'_>,
 ) -> Result<(), ApiError> {
 	let account_id = args.id::<Account>("accountId")?;
-	let (entity, _) = resolve(state, user_id, account_id, Permission::Write).await?;
+	let (entity, _) = resolve(state, user_id, account_id, RoleLevel::Editor).await?;
 	state
 		.db
 		.transaction(async |tx| {
@@ -625,7 +634,7 @@ pub(super) async fn balances(
 	user_id: Id<AuthAccount>,
 	args: &Args<'_>,
 ) -> Result<BalancesWire, ApiError> {
-	let (_, account) = resolve(state, user_id, args.id("accountId")?, Permission::Read).await?;
+	let (_, account) = resolve(state, user_id, args.id("accountId")?, RoleLevel::Viewer).await?;
 	let (cleared, uncleared) = if account.balance_source == "transactions" {
 		crate::api::sql_agg::account_balances_by_status(&state.db, account.id).await?
 	} else {
@@ -648,7 +657,7 @@ pub(super) async fn list_valuations(
 	user_id: Id<AuthAccount>,
 	args: &Args<'_>,
 ) -> Result<Vec<ValuationWire>, ApiError> {
-	let (_, account) = resolve(state, user_id, args.id("accountId")?, Permission::Read).await?;
+	let (_, account) = resolve(state, user_id, args.id("accountId")?, RoleLevel::Viewer).await?;
 	let mut rows = AccountValuation::query()
 		.filter(|v| v.account_id.eq(account.id))
 		.all(&state.db)
@@ -689,7 +698,7 @@ pub(super) async fn set_valuation(
 	let date = crate::api::budget::parse_timestamp(args.str("valuationDate")?).map_err(|_| valuation_invalid())?;
 	let value = args.i64("valueMinor")?;
 	let note = trimmed(args.opt_str("note")?);
-	let (entity, _) = resolve(state, user_id, account_id, Permission::Write).await?;
+	let (entity, _) = resolve(state, user_id, account_id, RoleLevel::Editor).await?;
 	let saved = state
 		.db
 		.transaction(async |tx| {
@@ -744,7 +753,7 @@ pub(super) async fn delete_valuation(
 		.first(&state.db)
 		.await?
 		.ok_or_else(|| ApiError::not_found("Valuation not found"))?;
-	let (entity, _) = resolve(state, user_id, valuation.account_id, Permission::Write).await?;
+	let (entity, _) = resolve(state, user_id, valuation.account_id, RoleLevel::Editor).await?;
 	state
 		.db
 		.transaction(async |tx| {

@@ -37,7 +37,6 @@ use serde_json::Value;
 use uuid::Uuid;
 
 use super::access;
-use super::access::Permission;
 use super::args::Args;
 use super::catalogue::plan_order;
 use super::clock;
@@ -45,14 +44,15 @@ use super::facts;
 use super::facts::MonthFlows;
 use super::locks;
 use super::writer::MAX_SAFE_MINOR;
-use crate::api::budget::CategoryWire;
-use crate::api::budget::EnvelopeWire;
-use crate::api::budget::GoalWire;
+use crate::api::budget::BudgetMonthResponse;
+use crate::api::budget::BudgetMonthSummaryWire;
+use crate::api::budget::EnvelopeMonthWire;
 use crate::api::budget::category_json;
 use crate::api::budget::envelope_json;
 use crate::api::budget::goal_json;
 use crate::api::codec::ApiError;
 use crate::api::state::BackendState;
+use crate::api::state::RoleLevel;
 
 fn month_invalid() -> ApiError {
 	ApiError::validation("Month must be a valid yyyymm calendar month")
@@ -157,46 +157,10 @@ pub(super) fn goal_underfunded(goal: &EnvelopeGoal, month: i32, balance: &Envelo
 	}
 }
 
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub(super) struct SummaryWire {
-	month: i32,
-	/// Inflows this month with no envelope, positive.
-	income_minor: i64,
-	/// Outflows this month with no envelope, negative or 0.
-	uncategorized_minor: i64,
-	/// FX revaluations this month, signed.
-	fx_difference_minor: i64,
-	allocated_minor: i64,
-	activity_minor: i64,
-	overspent_last_month_minor: i64,
-	assigned_in_future_minor: i64,
-	ready_to_assign_minor: i64,
-	available_minor: i64,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub(super) struct EnvelopeMonthWire {
-	envelope: EnvelopeWire,
-	goal: Option<GoalWire>,
-	carryover_minor: i64,
-	allocated_minor: i64,
-	activity_minor: i64,
-	available_minor: i64,
-	goal_underfunded_minor: i64,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub(super) struct MonthWire {
-	entity_id: String,
-	month: i32,
-	currency_code: String,
-	summary: SummaryWire,
-	categories: Vec<CategoryWire>,
-	envelopes: Vec<EnvelopeMonthWire>,
-}
+/// The month reply is main's Plan contract, built from this module's fold:
+/// `summary` flattens `openbudget_api::BudgetSummary` and keeps the legacy
+/// totals, and each envelope carries both underfunded keys.
+pub(super) type MonthWire = BudgetMonthResponse;
 
 /// `budget.getMonth`.
 pub(super) async fn get_month(
@@ -207,7 +171,7 @@ pub(super) async fn get_month(
 	let entity_id = args.id::<Entity>("entityId")?;
 	let month = args.i32("month")?;
 	require_month(month)?;
-	let (entity, _) = access::require(state, user_id, entity_id, Permission::Read).await?;
+	let (entity, _) = access::require(state, user_id, entity_id, RoleLevel::Viewer).await?;
 	month_view(state, &entity, month).await
 }
 
@@ -241,6 +205,7 @@ pub(super) async fn month_view(state: &BackendState, entity: &Entity, month: i32
 	let mut allocated = 0_i64;
 	let mut activity_total = 0_i64;
 	let mut available = 0_i64;
+	let mut overspent_cash = 0_i64;
 	let mut shown: HashSet<String> = HashSet::new();
 	let mut rows = Vec::with_capacity(ordered.len());
 	for envelope in &ordered {
@@ -251,6 +216,9 @@ pub(super) async fn month_view(state: &BackendState, entity: &Entity, month: i32
 		available = checked_sum(available, balance.available_minor, "Available this month")?;
 		let goal = goals.get(&envelope.id);
 		let underfunded = goal.map_or(Ok(0), |g| require_safe(goal_underfunded(g, month, &balance), "Goal underfunded amount"))?;
+		if balance.available_minor < 0 {
+			overspent_cash = checked_sum(overspent_cash, balance.available_minor, "Overspent this month")?;
+		}
 		rows.push(EnvelopeMonthWire {
 			envelope: envelope_json(envelope),
 			goal: goal.map(goal_json),
@@ -259,6 +227,7 @@ pub(super) async fn month_view(state: &BackendState, entity: &Entity, month: i32
 			activity_minor: balance.activity_minor,
 			available_minor: balance.available_minor,
 			goal_underfunded_minor: underfunded,
+			underfunded_minor: underfunded,
 		});
 		shown.insert(key);
 	}
@@ -272,21 +241,30 @@ pub(super) async fn month_view(state: &BackendState, entity: &Entity, month: i32
 		activity_total = checked_sum(activity_total, balance.activity_minor, "Activity this month")?;
 		available = checked_sum(available, balance.available_minor, "Available this month")?;
 	}
-	Ok(MonthWire {
+	Ok(BudgetMonthResponse {
 		entity_id: entity.id.to_string(),
 		month,
 		currency_code: entity.base_currency_code.clone(),
-		summary: SummaryWire {
-			month,
-			income_minor: month_flows.income_minor,
-			uncategorized_minor: month_flows.uncategorized_minor,
-			fx_difference_minor: month_flows.fx_difference_minor,
-			allocated_minor: allocated,
-			activity_minor: activity_total,
-			overspent_last_month_minor: folded.overspent_last_month_minor,
-			assigned_in_future_minor: folded.assigned_in_future_minor,
-			ready_to_assign_minor: folded.ready_to_assign_minor,
-			available_minor: available,
+		summary: BudgetMonthSummaryWire {
+			plan: openbudget_api::BudgetSummary {
+				month,
+				income_minor: month_flows.income_minor,
+				uncategorized_minor: month_flows.uncategorized_minor,
+				fx_difference_minor: month_flows.fx_difference_minor,
+				allocated_minor: allocated,
+				activity_minor: activity_total,
+				overspent_last_month_minor: folded.overspent_last_month_minor,
+				assigned_in_future_minor: folded.assigned_in_future_minor,
+				ready_to_assign_minor: folded.ready_to_assign_minor,
+				available_minor: available,
+			},
+			total_allocated_minor: allocated,
+			total_activity_minor: activity_total,
+			total_available_minor: available,
+			// Overspending shown on the Plan; credit overspending is not split
+			// out, as on main.
+			overspent_cash_minor: overspent_cash,
+			overspent_credit_minor: 0,
 		},
 		categories: sorted_categories.iter().map(category_json).collect(),
 		envelopes: rows,
@@ -304,7 +282,9 @@ async fn lock_writable(conn: &impl Connection, entity_id: Id<Entity>) -> Result<
 }
 
 /// Locks envelopes in UUID order; each must exist and belong to `entity`.
-// PARITY-SEAM: security branch `BackendState::envelope_in` (kept Forbidden for a foreign envelope, as the earlier server answered).
+///
+/// A foreign envelope is Forbidden, not `state::envelope_in`'s not found: the
+/// earlier server's budget write tests pin `ForbiddenException`.
 async fn lock_envelopes(conn: &impl Connection, entity: &Entity, ids: &[Id<Envelope>]) -> Result<(), ApiError> {
 	if ids.is_empty() {
 		return Ok(());
@@ -392,7 +372,7 @@ pub(super) async fn set_allocations(
 		}
 		inputs.push((envelope, value));
 	}
-	access::require(state, user_id, entity_id, Permission::Write).await?;
+	access::require(state, user_id, entity_id, RoleLevel::Editor).await?;
 	let entity = state
 		.db
 		.transaction(async |tx| {
@@ -433,7 +413,7 @@ pub(super) async fn move_money(
 	if from.is_some() && from == to {
 		return Err(ApiError::validation("moveMoney needs two different envelopes"));
 	}
-	access::require(state, user_id, entity_id, Permission::Write).await?;
+	access::require(state, user_id, entity_id, RoleLevel::Editor).await?;
 	let entity = state
 		.db
 		.transaction(async |tx| {
@@ -474,7 +454,7 @@ pub(super) async fn copy_month(
 	let to = args.i32("toMonth")?;
 	require_month(from)?;
 	require_month(to)?;
-	access::require(state, user_id, entity_id, Permission::Write).await?;
+	access::require(state, user_id, entity_id, RoleLevel::Editor).await?;
 	let entity = state
 		.db
 		.transaction(async |tx| {
@@ -563,7 +543,7 @@ pub(super) async fn save_template(
 	if name.is_empty() {
 		return Err(ApiError::validation("Template name is required"));
 	}
-	access::require(state, user_id, entity_id, Permission::Write).await?;
+	access::require(state, user_id, entity_id, RoleLevel::Editor).await?;
 	let template = state
 		.db
 		.transaction(async |tx| {
@@ -608,7 +588,7 @@ pub(super) async fn list_templates(
 	args: &Args<'_>,
 ) -> Result<Vec<TemplateWire>, ApiError> {
 	let entity_id = args.id::<Entity>("entityId")?;
-	access::require(state, user_id, entity_id, Permission::Read).await?;
+	access::require(state, user_id, entity_id, RoleLevel::Viewer).await?;
 	let mut rows = BudgetTemplate::query().filter(|t| t.entity_id.eq(entity_id)).all(&state.db).await?;
 	rows.sort_by(|a, b| a.name.cmp(&b.name).then_with(|| a.id.uuid().cmp(&b.id.uuid())));
 	Ok(rows.iter().map(template_wire).collect())
@@ -628,7 +608,7 @@ pub(super) async fn template_lines(
 	args: &Args<'_>,
 ) -> Result<Vec<TemplateLineWire>, ApiError> {
 	let template = find_template(state, args.id("templateId")?).await?;
-	access::require(state, user_id, template.entity_id, Permission::Read).await?;
+	access::require(state, user_id, template.entity_id, RoleLevel::Viewer).await?;
 	let mut lines = BudgetTemplateLine::query()
 		.filter(|l| l.template_id.eq(template.id))
 		.all(&state.db)
@@ -675,7 +655,7 @@ pub(super) async fn apply_template(
 	let month = args.i32("month")?;
 	require_month(month)?;
 	let found = find_template(state, template_id).await?;
-	access::require(state, user_id, found.entity_id, Permission::Write).await?;
+	access::require(state, user_id, found.entity_id, RoleLevel::Editor).await?;
 	let entity = state
 		.db
 		.transaction(async |tx| {
@@ -732,7 +712,7 @@ pub(super) async fn delete_template(
 ) -> Result<(), ApiError> {
 	let template_id = args.id::<BudgetTemplate>("templateId")?;
 	let found = find_template(state, template_id).await?;
-	access::require(state, user_id, found.entity_id, Permission::Write).await?;
+	access::require(state, user_id, found.entity_id, RoleLevel::Editor).await?;
 	state
 		.db
 		.transaction(async |tx| {

@@ -1,13 +1,17 @@
 //! The few register writes the household slice makes itself: opening
 //! balances, recurring posts and account deletion's transfer clean-up.
 //!
-//! PARITY-SEAM: the register workstream owns the full port of the earlier
-//! server's `TransactionWriter` (edits, splits, reconciliation and journal
-//! posting). These helpers follow the same rules for the narrow cases here:
-//! FX from the stored market rate, the period lock in ledger mode, and the
-//! cached account balance moved in the same transaction. They do not post a
-//! journal for ledger-mode books, which native does not do per transaction
-//! yet.
+//! PARITY-SEAM: `register::writer` is the one writer of transactions on
+//! main, but it runs inside the register's own transaction and request
+//! state, so these narrow writes keep their own helper on the household's
+//! transaction. They follow its rules for these cases: market FX with no
+//! guess when a quote is missing, one line per transaction with its base
+//! amount, the period lock in ledger mode, the closed-account refusal, no
+//! envelopes on an off-budget account, payee-rule coding only for an
+//! on-budget outflow, and the cached balance moved in the same transaction.
+//! Not followed: the register's change broadcast (only its tests listen),
+//! its "manual" balance source alias for older accounts, and journal
+//! posting for ledger-mode books, which neither writer does per transaction.
 
 use leptoskit_auth::Account as AuthAccount;
 use openbudget_db::Account;
@@ -133,6 +137,9 @@ pub(super) async fn insert(
 		return Err(ApiError::validation("A closed account rejects new transactions"));
 	}
 	require_safe(draft.amount_minor, "amountMinor")?;
+	if !account.on_budget && draft.lines.iter().any(|l| l.envelope_id.is_some()) {
+		return Err(ApiError::validation("An off-budget account cannot use envelopes"));
+	}
 	require_open_period(conn, entity, draft.date).await?;
 	let base = &entity.base_currency_code;
 	let quote = fx::require_rate(conn, &account.currency_code, base, draft.date).await?;

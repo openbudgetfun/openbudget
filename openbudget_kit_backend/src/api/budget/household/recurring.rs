@@ -27,7 +27,7 @@ use openbudget_db::Transaction;
 use openbudget_db::TransactionRule;
 
 use super::access;
-use super::access::Permission;
+use crate::api::state::RoleLevel;
 use super::args::Args;
 use super::args::trimmed;
 use super::clock;
@@ -115,7 +115,9 @@ fn require_end(end: Option<Timestamp>, next: Timestamp) -> Result<(), ApiError> 
 	Ok(())
 }
 
-// PARITY-SEAM: security branch `BackendState::account_in`.
+/// The account must be in the schedule's book; a foreign one is not found,
+/// as `state::account_in` answers. Checked on the locked row in the write
+/// transaction, where the `&Db` helper cannot run.
 fn require_posting_account(account: &Account, entity_id: Id<Entity>) -> Result<(), ApiError> {
 	if account.entity_id != entity_id {
 		return Err(ApiError::not_found("Account not found"));
@@ -129,7 +131,7 @@ fn require_posting_account(account: &Account, entity_id: Id<Entity>) -> Result<(
 	Ok(())
 }
 
-// PARITY-SEAM: security branch `BackendState::payee_in`.
+/// `state::payee_in` on the write transaction: a foreign payee is not found.
 async fn require_payee(conn: &impl Connection, entity_id: Id<Entity>, id: Option<Id<Payee>>) -> Result<(), ApiError> {
 	let Some(id) = id else {
 		return Ok(());
@@ -140,7 +142,8 @@ async fn require_payee(conn: &impl Connection, entity_id: Id<Entity>, id: Option
 	}
 }
 
-// PARITY-SEAM: security branch `BackendState::envelope_in`.
+/// `state::envelope_in` on the write transaction: a foreign envelope is not
+/// found.
 async fn require_envelope(
 	conn: &impl Connection,
 	entity_id: Id<Entity>,
@@ -225,7 +228,7 @@ pub(super) async fn create(
 		.first(&state.db)
 		.await?
 		.ok_or_else(|| ApiError::not_found("Account not found"))?;
-	access::require(state, user_id, found.entity_id, Permission::Write).await?;
+	access::require(state, user_id, found.entity_id, RoleLevel::Editor).await?;
 	let row = state
 		.db
 		.transaction(async |tx| {
@@ -267,7 +270,7 @@ pub(super) async fn list(
 	args: &Args<'_>,
 ) -> Result<Vec<RecurringWire>, ApiError> {
 	let entity_id = args.id::<Entity>("entityId")?;
-	access::require(state, user_id, entity_id, Permission::Read).await?;
+	access::require(state, user_id, entity_id, RoleLevel::Viewer).await?;
 	let mut rows = RecurringTransaction::query()
 		.filter(|r| r.entity_id.eq(entity_id))
 		.all(&state.db)
@@ -282,7 +285,7 @@ pub(super) async fn get(
 	args: &Args<'_>,
 ) -> Result<RecurringWire, ApiError> {
 	let row = find(state, schedule_id(args)?).await?;
-	access::require(state, user_id, row.entity_id, Permission::Read).await?;
+	access::require(state, user_id, row.entity_id, RoleLevel::Viewer).await?;
 	Ok(recurring_json(&row))
 }
 
@@ -318,7 +321,7 @@ pub(super) async fn update(
 		return Err(ApiError::validation("An end date update cannot also clear the end date"));
 	}
 	let found = find(state, id).await?;
-	access::require(state, user_id, found.entity_id, Permission::Write).await?;
+	access::require(state, user_id, found.entity_id, RoleLevel::Editor).await?;
 	let row = state
 		.db
 		.transaction(async |tx| {
@@ -392,7 +395,7 @@ pub(super) async fn delete(
 ) -> Result<RecurringWire, ApiError> {
 	let id = schedule_id(args)?;
 	let found = find(state, id).await?;
-	access::require(state, user_id, found.entity_id, Permission::Write).await?;
+	access::require(state, user_id, found.entity_id, RoleLevel::Editor).await?;
 	let row = state
 		.db
 		.transaction(async |tx| {
@@ -423,7 +426,7 @@ pub(super) async fn skip_occurrence(
 	let id = schedule_id(args)?;
 	let expected = require_date(args, "expectedOccurrenceDate")?;
 	let found = find(state, id).await?;
-	access::require(state, user_id, found.entity_id, Permission::Write).await?;
+	access::require(state, user_id, found.entity_id, RoleLevel::Editor).await?;
 	let row = state
 		.db
 		.transaction(async |tx| {
@@ -450,7 +453,7 @@ pub(super) async fn skip_occurrence(
 /// How many schedules (not occurrences) are due today in the entity's zone.
 pub(super) async fn count_due(state: &BackendState, user_id: Id<AuthAccount>, args: &Args<'_>) -> Result<i64, ApiError> {
 	let entity_id = args.id::<Entity>("entityId")?;
-	let (entity, _) = access::require(state, user_id, entity_id, Permission::Read).await?;
+	let (entity, _) = access::require(state, user_id, entity_id, RoleLevel::Viewer).await?;
 	let today = clock::today(&entity)?;
 	let rows = RecurringTransaction::query()
 		.filter(|r| r.entity_id.eq(entity_id) & r.is_active.eq(true) & r.next_date.lte(today))
@@ -463,7 +466,7 @@ pub(super) async fn count_due(state: &BackendState, user_id: Id<AuthAccount>, ar
 /// fails the call; occurrences already posted stay posted.
 pub(super) async fn post_due(state: &BackendState, user_id: Id<AuthAccount>, args: &Args<'_>) -> Result<i64, ApiError> {
 	let entity_id = args.id::<Entity>("entityId")?;
-	let (entity, _) = access::require(state, user_id, entity_id, Permission::Write).await?;
+	let (entity, _) = access::require(state, user_id, entity_id, RoleLevel::Editor).await?;
 	require_writable(&entity)?;
 	let report = post_due_for(&state.db, &entity, false).await?;
 	Ok(report.posted as i64)
@@ -478,7 +481,7 @@ pub(super) async fn post_one(
 ) -> Result<TransactionWire, ApiError> {
 	let id = schedule_id(args)?;
 	let found = find(state, id).await?;
-	access::require(state, user_id, found.entity_id, Permission::Write).await?;
+	access::require(state, user_id, found.entity_id, RoleLevel::Editor).await?;
 	if !found.is_active {
 		return Err(ApiError::validation("An inactive recurring transaction cannot post"));
 	}
@@ -614,16 +617,16 @@ async fn post_occurrence(
 				"The recurring occurrence was posted concurrently but its schedule did not advance; retry after repairing the schedule",
 			));
 		}
-		// A schedule with no envelope is coded by its payee's rule, as any
-		// new transaction for that payee would be.
+		// A schedule with no envelope is coded by its payee's rule, as the
+		// register codes a new on-budget outflow for that payee.
 		let envelope = match (current.envelope_id, current.payee_id) {
 			(Some(envelope), _) => Some(envelope),
-			(None, Some(payee)) => TransactionRule::query()
+			(None, Some(payee)) if account.on_budget && current.amount_minor < 0 => TransactionRule::query()
 				.filter(|r| r.payee_id.eq(payee) & r.entity_id.eq(entity.id) & r.enabled.eq(true))
 				.first(tx)
 				.await?
 				.map(|r| r.envelope_id),
-			(None, None) => None,
+			(None, _) => None,
 		};
 		let posted = writer::insert(
 			tx,

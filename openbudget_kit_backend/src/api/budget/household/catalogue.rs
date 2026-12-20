@@ -34,7 +34,7 @@ use serde_json::json;
 use uuid::Uuid;
 
 use super::access;
-use super::access::Permission;
+use crate::api::state::RoleLevel;
 use super::args::Args;
 use super::args::is_civil;
 use super::args::trimmed;
@@ -114,7 +114,9 @@ fn require_tax_code(entity: &Entity, code: Option<&str>) -> Result<(), ApiError>
 
 // ---- categories ----
 
-// PARITY-SEAM: security branch `BackendState::category_in`; the entity check follows in `access::require`.
+/// Loads a category by id; the caller then checks access to its book. A
+/// category of a book the caller cannot see is Forbidden, which the earlier
+/// server's category tests pin, rather than `state::category_in`'s not found.
 async fn find_category(state: &BackendState, id: Id<Category>) -> Result<Category, ApiError> {
 	Category::query()
 		.filter(|c| c.id.eq(id))
@@ -139,7 +141,7 @@ pub(super) async fn category_create(
 ) -> Result<CategoryWire, ApiError> {
 	let entity_id = args.id::<Entity>("entityId")?;
 	let name = require_name(args.str("name")?)?;
-	access::require(state, user_id, entity_id, Permission::Write).await?;
+	access::require(state, user_id, entity_id, RoleLevel::Editor).await?;
 	let row = state
 		.db
 		.transaction(async |tx| {
@@ -166,7 +168,7 @@ pub(super) async fn category_list(
 	args: &Args<'_>,
 ) -> Result<Vec<CategoryWire>, ApiError> {
 	let entity_id = args.id::<Entity>("entityId")?;
-	access::require(state, user_id, entity_id, Permission::Read).await?;
+	access::require(state, user_id, entity_id, RoleLevel::Viewer).await?;
 	let mut rows = Category::query().filter(|c| c.entity_id.eq(entity_id)).all(&state.db).await?;
 	rows.sort_by(|a, b| a.sort_order.cmp(&b.sort_order).then_with(|| a.id.uuid().cmp(&b.id.uuid())));
 	Ok(rows.iter().map(category_json).collect())
@@ -178,7 +180,7 @@ pub(super) async fn category_get(
 	args: &Args<'_>,
 ) -> Result<CategoryWire, ApiError> {
 	let category = find_category(state, args.id("categoryId")?).await?;
-	access::require(state, user_id, category.entity_id, Permission::Read).await?;
+	access::require(state, user_id, category.entity_id, RoleLevel::Viewer).await?;
 	Ok(category_json(&category))
 }
 
@@ -213,7 +215,7 @@ pub(super) async fn category_update(
 	let name = args.opt_str("name")?.map(require_name).transpose()?;
 	let hidden = args.opt_bool("isHidden")?;
 	let found = find_category(state, id).await?;
-	access::require(state, user_id, found.entity_id, Permission::Write).await?;
+	access::require(state, user_id, found.entity_id, RoleLevel::Editor).await?;
 	let row = state
 		.db
 		.transaction(async |tx| {
@@ -243,7 +245,7 @@ pub(super) async fn category_reorder(
 	if wanted.len() != ids.len() {
 		return Err(ApiError::validation("reorder rejects duplicate category ids"));
 	}
-	access::require(state, user_id, entity_id, Permission::Write).await?;
+	access::require(state, user_id, entity_id, RoleLevel::Editor).await?;
 	let rows = state
 		.db
 		.transaction(async |tx| {
@@ -278,7 +280,7 @@ pub(super) async fn category_delete(
 ) -> Result<(), ApiError> {
 	let id = args.id::<Category>("categoryId")?;
 	let found = find_category(state, id).await?;
-	access::require(state, user_id, found.entity_id, Permission::Write).await?;
+	access::require(state, user_id, found.entity_id, RoleLevel::Editor).await?;
 	state
 		.db
 		.transaction(async |tx| {
@@ -295,7 +297,8 @@ pub(super) async fn category_delete(
 
 // ---- envelopes ----
 
-// PARITY-SEAM: security branch `BackendState::envelope_in`; the entity check follows in `access::require`.
+/// Loads an envelope by id; the caller then checks access to its book. A
+/// foreign envelope is Forbidden, as the earlier server's envelope tests pin.
 async fn find_envelope(state: &BackendState, id: Id<Envelope>) -> Result<Envelope, ApiError> {
 	Envelope::query()
 		.filter(|e| e.id.eq(id))
@@ -353,8 +356,14 @@ pub(super) async fn envelope_create(
 	let name = require_name(args.str("name")?)?;
 	let note = trimmed(args.opt_str("note")?);
 	let tax_code = normalise_tax_code(args.opt_str("taxCategoryCode")?);
+	let named = args.opt_id::<Entity>("entityId")?;
 	let found = find_category(state, category_id).await?;
-	access::require(state, user_id, found.entity_id, Permission::Write).await?;
+	access::require(state, user_id, found.entity_id, RoleLevel::Editor).await?;
+	// The book comes from the category; a client that names another one is
+	// told so rather than silently writing into the category's book.
+	if named.is_some_and(|id| id != found.entity_id) {
+		return Err(ApiError::validation("Category does not belong to this entity."));
+	}
 	let row = state
 		.db
 		.transaction(async |tx| {
@@ -392,7 +401,7 @@ pub(super) async fn envelope_list(
 	args: &Args<'_>,
 ) -> Result<Vec<EnvelopeWire>, ApiError> {
 	let entity_id = args.id::<Entity>("entityId")?;
-	access::require(state, user_id, entity_id, Permission::Read).await?;
+	access::require(state, user_id, entity_id, RoleLevel::Viewer).await?;
 	let (categories, envelopes) = tokio::try_join!(
 		Category::query().filter(|c| c.entity_id.eq(entity_id)).all(&state.db),
 		Envelope::query().filter(|e| e.entity_id.eq(entity_id)).all(&state.db),
@@ -420,7 +429,7 @@ pub(super) async fn envelope_get(
 	args: &Args<'_>,
 ) -> Result<EnvelopeWire, ApiError> {
 	let envelope = find_envelope(state, args.id("envelopeId")?).await?;
-	access::require(state, user_id, envelope.entity_id, Permission::Read).await?;
+	access::require(state, user_id, envelope.entity_id, RoleLevel::Viewer).await?;
 	Ok(envelope_json(&envelope))
 }
 
@@ -469,7 +478,7 @@ pub(super) async fn envelope_update(
 		));
 	}
 	let found = find_envelope(state, id).await?;
-	access::require(state, user_id, found.entity_id, Permission::Write).await?;
+	access::require(state, user_id, found.entity_id, RoleLevel::Editor).await?;
 	let row = state
 		.db
 		.transaction(async |tx| {
@@ -535,7 +544,7 @@ pub(super) async fn envelope_reorder(
 		return Err(ApiError::validation("reorder rejects duplicate envelope ids"));
 	}
 	let found = find_category(state, category_id).await?;
-	access::require(state, user_id, found.entity_id, Permission::Write).await?;
+	access::require(state, user_id, found.entity_id, RoleLevel::Editor).await?;
 	let rows = state
 		.db
 		.transaction(async |tx| {
@@ -579,7 +588,7 @@ pub(super) async fn envelope_delete(
 	let id = args.id::<Envelope>("envelopeId")?;
 	let reassign = args.opt_id::<Envelope>("reassignToEnvelopeId")?;
 	let found = find_envelope(state, id).await?;
-	access::require(state, user_id, found.entity_id, Permission::Write).await?;
+	access::require(state, user_id, found.entity_id, RoleLevel::Editor).await?;
 	state
 		.db
 		.transaction(async |tx| {
@@ -952,7 +961,7 @@ pub(super) async fn goal_upsert(
 	};
 	require_goal(&kind, amount, target)?;
 	let found = find_envelope(state, envelope_id).await?;
-	access::require(state, user_id, found.entity_id, Permission::Write).await?;
+	access::require(state, user_id, found.entity_id, RoleLevel::Editor).await?;
 	let row = state
 		.db
 		.transaction(async |tx| {
@@ -997,7 +1006,7 @@ pub(super) async fn goal_list(
 	args: &Args<'_>,
 ) -> Result<Vec<GoalWire>, ApiError> {
 	let entity_id = args.id::<Entity>("entityId")?;
-	access::require(state, user_id, entity_id, Permission::Read).await?;
+	access::require(state, user_id, entity_id, RoleLevel::Viewer).await?;
 	let mut rows = EnvelopeGoal::query().filter(|g| g.entity_id.eq(entity_id)).all(&state.db).await?;
 	rows.sort_by(|a, b| {
 		a.envelope_id
@@ -1019,7 +1028,7 @@ pub(super) async fn goal_delete(
 		.first(&state.db)
 		.await?
 		.ok_or_else(|| ApiError::not_found("Goal not found"))?;
-	access::require(state, user_id, found.entity_id, Permission::Write).await?;
+	access::require(state, user_id, found.entity_id, RoleLevel::Editor).await?;
 	state
 		.db
 		.transaction(async |tx| {

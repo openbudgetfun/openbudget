@@ -25,7 +25,7 @@ use openbudget_db::Timestamp;
 use serde::Serialize;
 
 use super::access;
-use super::access::Permission;
+use crate::api::state::RoleLevel;
 use super::args::Args;
 use super::locks;
 use crate::api::budget::EntityWire;
@@ -110,7 +110,9 @@ async fn role_of(
 		.filter(|m| m.entity_id.eq(entity.id) & m.user_id.eq(user_id))
 		.first(conn)
 		.await?
-		.map(|m| m.role))
+		// Only `entity.owner_id` is the owner; a member row claiming that role
+		// gets a viewer's reach, as `RoleLevel::granted_to_member` gives it.
+		.map(|m| if m.role == "owner" { "viewer".to_owned() } else { m.role }))
 }
 
 /// The retired `_requireCanManage`: owner as a target is a validation error,
@@ -208,7 +210,7 @@ pub(super) async fn list(
 	args: &Args<'_>,
 ) -> Result<Vec<MemberWire>, ApiError> {
 	let entity_id = args.id::<Entity>("entityId")?;
-	let (entity, _) = access::require(state, user_id, entity_id, Permission::Read).await?;
+	let (entity, _) = access::require(state, user_id, entity_id, RoleLevel::Viewer).await?;
 	let mut members = EntityMember::query()
 		.filter(|m| m.entity_id.eq(entity_id))
 		.all(&state.db)
@@ -240,7 +242,7 @@ pub(super) async fn list_invites(
 	args: &Args<'_>,
 ) -> Result<Vec<InviteWire>, ApiError> {
 	let entity_id = args.id::<Entity>("entityId")?;
-	access::require(state, user_id, entity_id, Permission::ManageMembers).await?;
+	access::require(state, user_id, entity_id, RoleLevel::ManageMembers).await?;
 	let now = leptoskit_db::now();
 	let mut rows = EntityInvite::query()
 		.filter(|i| i.entity_id.eq(entity_id) & i.accepted_at.is_null() & i.revoked_at.is_null() & i.expires_at.gt(now))
@@ -258,7 +260,7 @@ pub(super) async fn invite(
 	let entity_id = args.id::<Entity>("entityId")?;
 	let role = args.str("role")?.to_owned();
 	let email = normalize_email(args.opt_str("email")?)?;
-	let (_, caller_role) = access::require(state, user_id, entity_id, Permission::ManageMembers).await?;
+	let (_, caller_role) = access::require(state, user_id, entity_id, RoleLevel::ManageMembers).await?;
 	require_can_manage(&caller_role, &role)?;
 	let token = new_token();
 	let (entity, row) = state
@@ -273,7 +275,7 @@ pub(super) async fn invite(
 			let current = role_of(tx, &entity, user_id)
 				.await?
 				.ok_or_else(|| ApiError::forbidden("You do not have access to this budget."))?;
-			if !access::grants(&current, Permission::ManageMembers) {
+			if !RoleLevel::ManageMembers.granted_by(&current) {
 				return Err(ApiError::forbidden(
 					"Your role on this budget does not allow this action.",
 				));
@@ -406,7 +408,7 @@ pub(super) async fn revoke_invite(
 		.await?
 		.ok_or_else(|| ApiError::not_found("Invite not found"))?;
 	let (_, caller_role) =
-		access::require(state, user_id, invite.entity_id, Permission::ManageMembers).await?;
+		access::require(state, user_id, invite.entity_id, RoleLevel::ManageMembers).await?;
 	require_can_manage(&caller_role, &invite.role)?;
 	state
 		.db
@@ -524,7 +526,7 @@ pub(super) async fn change_role(
 	let entity_id = args.id::<Entity>("entityId")?;
 	let target = args.id::<AuthAccount>("userId")?;
 	let role = args.str("role")?.to_owned();
-	access::require(state, user_id, entity_id, Permission::ManageMembers).await?;
+	access::require(state, user_id, entity_id, RoleLevel::ManageMembers).await?;
 	let member = state
 		.db
 		.transaction(async |tx| {
@@ -535,7 +537,7 @@ pub(super) async fn change_role(
 				.await?;
 			let caller_role = role_of(tx, &entity, user_id)
 				.await?
-				.filter(|r| access::grants(r, Permission::ManageMembers))
+				.filter(|r| RoleLevel::ManageMembers.granted_by(r))
 				.ok_or_else(|| ApiError::forbidden("Your role on this budget does not allow this action."))?;
 			let mut member = EntityMember::query()
 				.filter(|m| m.entity_id.eq(entity_id) & m.user_id.eq(target))
@@ -569,7 +571,7 @@ pub(super) async fn remove(
 	let target = args.id::<AuthAccount>("userId")?;
 	let leaving = target == user_id;
 	if !leaving {
-		access::require(state, user_id, entity_id, Permission::ManageMembers).await?;
+		access::require(state, user_id, entity_id, RoleLevel::ManageMembers).await?;
 	}
 	state
 		.db
@@ -586,7 +588,7 @@ pub(super) async fn remove(
 					.await?;
 				let caller_role = role_of(tx, &entity, user_id)
 					.await?
-					.filter(|r| access::grants(r, Permission::ManageMembers))
+					.filter(|r| RoleLevel::ManageMembers.granted_by(r))
 					.ok_or_else(|| {
 						ApiError::forbidden("Your role on this budget does not allow this action.")
 					})?;

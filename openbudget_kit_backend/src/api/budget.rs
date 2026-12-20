@@ -21,40 +21,30 @@ use chrono::DateTime;
 use chrono::NaiveDate;
 use chrono::Utc;
 use openbudget_core::budgeting::month_key_of;
-use openbudget_core::budgeting::step_recurrence;
 use openbudget_core::budgeting::underfunded_for_goal;
 use openbudget_db::Account;
-use openbudget_db::AccountValuation;
 use openbudget_db::Category;
 use openbudget_db::Entity;
-use openbudget_db::EntityInvite;
 use openbudget_db::EntityMember;
 use openbudget_db::Envelope;
 use openbudget_db::EnvelopeGoal;
 use openbudget_db::Id;
-use openbudget_db::MonthlyAllocation;
 use openbudget_db::NewAccount;
-use openbudget_db::NewAccountValuation;
 use openbudget_db::NewCategory;
 use openbudget_db::NewEntity;
-use openbudget_db::NewEntityInvite;
 use openbudget_db::NewEntityMember;
 use openbudget_db::NewEnvelope;
-use openbudget_db::NewEnvelopeGoal;
-use openbudget_db::NewMonthlyAllocation;
 use openbudget_db::NewPayee;
 use openbudget_db::NewRecurringTransaction;
 use openbudget_db::NewTransaction;
 use openbudget_db::NewTransactionLine;
 use openbudget_db::NewTransactionRule;
 use openbudget_db::NewTransfer;
-use openbudget_db::NewUserSettings;
 use openbudget_db::Payee;
 use openbudget_db::RecurringTransaction;
 use openbudget_db::Transaction;
 use openbudget_db::TransactionLine;
 use openbudget_db::TransactionRule;
-use openbudget_db::UserSettings;
 use serde::Serialize;
 use serde_json::Value;
 use serde_json::json;
@@ -97,14 +87,6 @@ pub struct EntityWire {
 	pub archived_at: Option<String>,
 	pub created_at: String,
 	pub updated_at: String,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct EntitySummaryWire {
-	entity: EntityWire,
-	month: i32,
-	role: String,
 }
 
 #[derive(Serialize)]
@@ -535,7 +517,6 @@ pub async fn dispatch(
 ) -> Result<Option<Response>, ApiError> {
 	let fmt = WireFormat::negotiate(headers);
 	let user_id = state.authenticate(headers).await?;
-	let db = &state.db;
 	let v: Value = decode_body(headers, body)?;
 
 	match (endpoint, method) {
