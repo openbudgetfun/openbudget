@@ -375,9 +375,11 @@ fn store_page_response(page: store_pages::StorePage) -> Response {
 		header::REFERRER_POLICY,
 		HeaderValue::from_static("strict-origin-when-cross-origin"),
 	);
+	// `no-transform` stops Cloudflare from rewriting mailto links and
+	// injecting its email-obfuscation script, which our CSP blocks.
 	headers.insert(
 		header::CACHE_CONTROL,
-		HeaderValue::from_static("public, max-age=300, must-revalidate"),
+		HeaderValue::from_static("public, max-age=300, must-revalidate, no-transform"),
 	);
 	response
 }
@@ -1148,7 +1150,7 @@ mod tests {
 			);
 			assert_eq!(
 				header_value(&headers, "cache-control"),
-				"public, max-age=300, must-revalidate",
+				"public, max-age=300, must-revalidate, no-transform",
 				"{path}"
 			);
 			let policy = header_value(&headers, "content-security-policy");
@@ -1206,6 +1208,7 @@ mod tests {
 			assert!(!body.contains("support@openbudget.app"), "{path}");
 			for expected in [
 				"support@kickjump.co",
+				"href=\"mailto:support@kickjump.co\"",
 				"KickJump Limited",
 				"OpenBudgetFun",
 				"href=\"/\"",
