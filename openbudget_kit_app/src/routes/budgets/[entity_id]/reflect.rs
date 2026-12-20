@@ -11,6 +11,9 @@
 //! wide screen, or in a sheet on a narrower one, with the same query the
 //! register uses.
 
+#[path = "reflect/worth.rs"]
+mod worth;
+
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::AtomicU64;
@@ -29,15 +32,10 @@ use leptoskit_skribble::Shape;
 use leptoskit_skribble::ink::layer;
 use leptoskit_skribble::ink::tone_class;
 use leptoskit_skribble::skribble_core::InkScaling;
-use openbudget_money::convert_minor_units;
-use openbudget_money::currency_decimals_for_code;
-use openbudget_money::currency_symbol_for_code;
 use openbudget_money::format_minor_total_for_code;
-use openbudget_money::normalize_currency_code;
-use openbudget_api::Account;
 use openbudget_api::Client;
 use openbudget_api::Error;
-use openbudget_api::FxQuoteView;
+use openbudget_api::NetWorthView;
 use openbudget_api::ReportGrouping;
 use openbudget_api::TransactionQuery;
 use openbudget_api::TransactionView;
@@ -298,24 +296,13 @@ impl CategorySpend {
 	}
 }
 
-/// What everything is worth today, in the budget's currency.
-#[derive(Clone, Debug, Default)]
-struct Worth {
-	total: i128,
-	accounts: usize,
-	/// The rates used for accounts in other currencies.
-	rates: Vec<FxQuoteView>,
-	/// Balances left out because no rate was found, by currency.
-	missing: Vec<(String, i64)>,
-}
-
 #[derive(Clone, Debug)]
 struct Report {
 	id: u64,
 	period: Period,
 	months: Vec<MonthFigures>,
 	categories: Vec<CategorySpend>,
-	worth: Worth,
+	worth: Option<NetWorthView>,
 }
 
 impl Report {
@@ -360,38 +347,29 @@ async fn read(
 	let entity_id = route.entity_id.as_str();
 	let period = Period::resolve(&route, budget.current);
 	let (first, last) = (month_key(period.first), month_key(period.last));
-	// The native hosts have no browser clock, so the day comes from the host's
-	// time in the budget's zone, or the budget's own month before it has one.
-	let today = crate::services::entity_today(&budget.time_zone).unwrap_or(budget.current);
 	// Every category's name, so colours are dealt over the same set Plan
 	// deals them over; without it a category keeps its own hue.
-	let envelopes = async {
-		Ok::<_, Error>(
-			client
-				.list_envelopes(&token, entity_id)
-				.await
-				.unwrap_or_default(),
+	let required = async {
+		futures::try_join!(
+			client.report_spending(
+				&token,
+				entity_id,
+				first,
+				last,
+				ReportGrouping::Envelope,
+				true
+			),
+			client.report_month_summaries(&token, entity_id, first, last),
 		)
 	};
-	// Start FX quotes as soon as accounts arrive, overlapping with the heavier
-	// report queries instead of waiting for all four endpoints first.
-	let worth_task = async {
-		let accounts = client.list_accounts(&token, entity_id).await?;
-		Ok::<_, Error>(worth(&client, &token, &budget.currency, today, accounts).await)
-	};
-	let (rows, mut summaries, worth, envelopes) = futures::try_join!(
-		client.report_spending(
-			&token,
-			entity_id,
-			first,
-			last,
-			ReportGrouping::Envelope,
-			true
-		),
-		client.report_month_summaries(&token, entity_id, first, last),
-		worth_task,
-		envelopes,
-	)?;
+	let (required, worth, envelopes) = futures::join!(
+		required,
+		client.report_net_worth(&token, None, None, None),
+		client.list_envelopes(&token, entity_id),
+	);
+	let (rows, mut summaries) = required?;
+	let envelopes = envelopes.unwrap_or_default();
+	let worth = worth.ok();
 
 	// A missing month cannot contribute a reliable income total.
 	summaries.sort_unstable_by_key(|month| month.month);
@@ -473,59 +451,6 @@ async fn read(
 		categories,
 		worth,
 	})
-}
-
-/// Every open account's balance, in the budget's currency. Accounts in other
-/// currencies are converted at the stored rate for today; a balance with no
-/// rate is left out and named, never guessed.
-async fn worth(
-	client: &Client,
-	token: &str,
-	base: &str,
-	today: NaiveDate,
-	accounts: Vec<Account>,
-) -> Worth {
-	let open: Vec<_> = accounts
-		.into_iter()
-		.filter(|account| account.closed_at.is_none())
-		.collect();
-	let base = normalize_currency_code(base);
-	let totals = openbudget_money::aggregate_minor_by_currency(
-		open.iter()
-			.map(|account| (account.currency_code.as_str(), account.balance_minor)),
-	)
-	.unwrap_or_default();
-	let mut worth = Worth {
-		accounts: open.len(),
-		..Worth::default()
-	};
-	let today = calendar::wire_day(today);
-	for (code, minor) in totals {
-		if code == base {
-			worth.total += i128::from(minor);
-			continue;
-		}
-		let converted = match client.fx_quote(token, &code, &base, &today).await {
-			Ok(quote) => {
-				convert_minor_units(
-					minor,
-					&quote.rate,
-					currency_decimals_for_code(&code),
-					currency_decimals_for_code(&base),
-				)
-				.map(|converted| (converted, quote))
-			}
-			Err(_) => None,
-		};
-		match converted {
-			Some((converted, quote)) => {
-				worth.total += i128::from(converted);
-				worth.rates.push(quote);
-			}
-			None => worth.missing.push((code, minor)),
-		}
-	}
-	worth
 }
 
 #[derive(Clone, Debug)]
@@ -1110,48 +1035,25 @@ fn figures(report: &Report, budget: &Budget, wide: bool) -> Element {
 	} else {
 		(income > 0).then(|| format!("{} of income", percent(kept, income)))
 	};
-	let worth = &report.worth;
-	let mut worth_note = Vec::new();
-	if worth.accounts > 0 {
-		worth_note.push(format!(
-			"Across {} open account{}",
-			worth.accounts,
-			if worth.accounts == 1 { "" } else { "s" }
-		));
-	}
-	for quote in &worth.rates {
-		let date = calendar::parse_iso_date(&quote.rate_date)
-			.map_or_else(String::new, |day| format!(" · rate from {}", calendar::day_month(day)));
-		worth_note.push(format!(
-			"{}1 = {}{}{date}{}",
-			currency_symbol_for_code(&quote.from_currency_code),
-			currency_symbol_for_code(&quote.to_currency_code),
-			quote.rate.trim_end_matches('0').trim_end_matches('.'),
-			if quote.is_stale {
-				", may be out of date"
-			} else {
-				""
-			}
-		));
-	}
-	for (code, minor) in &worth.missing {
-		worth_note.push(format!(
-			"Leaves out {}: no rate yet",
-			openbudget_money::format_minor_for_code(*minor, code)
-		));
-	}
-	let worth_note = (!worth_note.is_empty()).then(|| worth_note.join(". "));
-
-	let spoken = |label: &str, value: &str, note: &Option<String>| {
-		match note {
-			Some(note) => format!("{label} {}. {note}", calm::spoken_amount(value)),
-			None => format!("{label} {}", calm::spoken_amount(value)),
-		}
+	let worth = report.worth.as_ref();
+	let worth_note = worth.and_then(worth::note);
+	let spoken = |label: &str, value: &str, note: &Option<String>| match note {
+		Some(note) => format!("{label} {}. {note}", calm::spoken_amount(value)),
+		None => format!("{label} {}", calm::spoken_amount(value)),
 	};
 	let income_text = amount(income, currency);
 	let spent_text = amount(spent, currency);
 	let kept_text = kept_words(kept, currency);
-	let worth_text = amount(worth.total, currency);
+	let worth_text = worth.map_or_else(
+		|| En.worth_error().to_owned(),
+		|v| {
+			if v.currency_code == budget.currency {
+				amount(v.net_worth_minor.into(), &v.currency_code)
+			} else {
+				crate::components::balances::named_amount(v.net_worth_minor, &v.currency_code)
+			}
+		},
+	);
 	let income_note = average(|month| month.income).or_else(|| so_far.clone());
 	let spent_note = average(|month| month.spent).or(so_far);
 	let trend = |value: fn(&MonthFigures) -> i128| {
@@ -1163,15 +1065,6 @@ fn figures(report: &Report, budget: &Budget, wide: bool) -> Element {
 				.collect::<Vec<_>>(),
 		)
 	};
-	let worth_trend = (report.months.len() >= 2).then(|| {
-		let mut points = vec![0_i64; report.months.len()];
-		let mut running = i64::try_from(worth.total).unwrap_or(0);
-		for (index, month) in report.months.iter().enumerate().rev() {
-			points[index] = running;
-			running = running.saturating_sub(i64::try_from(month.kept()).unwrap_or(0));
-		}
-		points
-	});
 	let cells = [
 		figure(
 			"Income",
@@ -1211,14 +1104,16 @@ fn figures(report: &Report, budget: &Budget, wide: bool) -> Element {
 		figure(
 			"Net worth",
 			GRAPE,
-			plain_figure(worth_text.clone()).class(if worth.total < 0 {
-				crate::theme::TEXT_OVERSPENT_PEN
-			} else {
-				""
-			}),
+			plain_figure(worth_text.clone()).class(
+				if worth.is_some_and(|v| v.net_worth_minor < 0) {
+					crate::theme::TEXT_OVERSPENT_PEN
+				} else {
+					""
+				},
+			),
 			worth_note.clone(),
 			spoken("Net worth", &worth_text, &worth_note),
-			worth_trend,
+			None,
 			false,
 		),
 	];
@@ -2423,9 +2318,17 @@ pub fn Page(route: &Reflect, navigation: &Navigation) -> Element {
 		_ => None,
 	};
 	let in_currency = budget.as_ref().map(|budget| {
-		let note = Text(format!("All figures in {}", budget.currency))
-			.class("text-sm")
-			.class(crate::theme::TEXT_INK_2);
+		let note = Text(match &report {
+			Load::Ready(report)
+				if let Some(view) = &report.worth
+					&& view.currency_code != budget.currency =>
+			{
+				En.worth_different(&budget.currency, &view.currency_code)
+			}
+			_ => format!("All figures in {}", budget.currency),
+		})
+		.class("text-sm")
+		.class(crate::theme::TEXT_INK_2);
 		match &period_label {
 			Some(label) => View()
 				.class("flex-row flex-wrap items-center gap-1.5")
@@ -2573,6 +2476,18 @@ pub fn Page(route: &Reflect, navigation: &Navigation) -> Element {
 			.class("w-full gap-6 px-4 py-4 pb-10 min-[600px]:px-5 min-[900px]:px-6 min-[900px]:py-6")
 			.child(header)
 			.child(body)
+			.children(match &report {
+				Load::Ready(report) => Some(if let Some(view) = &report.worth {
+					worth::panel(&session, view)
+				} else {
+					let (session, navigation, route) =
+						(session.clone(), navigation.clone(), route.clone());
+					calm::error_retry(En.worth_error(), move || {
+						screen.load(session.clone(), navigation.clone(), route.clone())
+					})
+				}),
+				_ => None,
+			})
 			.children(
 				budget
 					.as_ref()

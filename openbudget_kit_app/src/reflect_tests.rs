@@ -86,7 +86,7 @@ impl Fixture {
 	async fn reports(&mut self, id: &str, token: &str, from: i32, to: i32) -> Reports {
 		let mut spending = None;
 		let mut months = None;
-		let mut accounts = None;
+		let mut worth = None;
 		let mut envelopes = None;
 		for _ in 0..4 {
 			let request = self.next_request(token).await;
@@ -105,9 +105,12 @@ impl Fixture {
 					);
 					months = Some(request);
 				}
-				"account/list" => {
-					assert_eq!(request.body, json!({"entityId": id}));
-					accounts = Some(request);
+				"report/netWorth" => {
+					assert_eq!(
+						request.body,
+						json!({"entityIds":null,"currencyCode":null,"asOf":null})
+					);
+					worth = Some(request);
 				}
 				"envelope/list" => {
 					assert_eq!(request.body, json!({"entityId": id}));
@@ -119,7 +122,7 @@ impl Fixture {
 		Reports {
 			spending: spending.unwrap(),
 			months: months.unwrap(),
-			accounts: accounts.unwrap(),
+			worth: worth.unwrap(),
 			envelopes: envelopes.unwrap(),
 		}
 	}
@@ -128,15 +131,15 @@ impl Fixture {
 struct Reports {
 	spending: Request,
 	months: Request,
-	accounts: Request,
+	worth: Request,
 	envelopes: Request,
 }
 
 impl Reports {
-	fn reply(self, spending: Value, months: Value, accounts: Value) {
+	fn reply(self, spending: Value, months: Value, worth: Value) {
 		self.spending.reply(spending);
 		self.months.reply(months);
-		self.accounts.reply(accounts);
+		self.worth.reply(worth);
 		self.envelopes.reply(json!([]));
 	}
 }
@@ -237,12 +240,15 @@ fn spending(group: Option<&str>, name: &str, month: i32, spent: i64, received: i
 	})
 }
 
-fn account(id: &str, code: &str, balance: i64, closed: bool) -> Value {
-	json!({
-		"id": id, "entityId": "home", "name": id, "kind": "checking", "currencyCode": code,
-		"balanceSource": "transactions", "balanceMinor": balance, "onBudget": true,
-		"closedAt": if closed { json!("2026-01-01T00:00:00.000Z") } else { Value::Null }
-	})
+fn account(id: &str, code: &str, balance: i64, converted: Option<i64>) -> Value {
+	json!({"accountId":id,"entityId":"home","name":id,"kind":"checking","currencyCode":code,
+	"balanceMinor":balance,"convertedMinor":converted,"isLiability":false})
+}
+
+fn snapshot(accounts: Value, total: i64) -> Value {
+	json!({"currencyCode":"GBP","asOf":"2026-12-20","netWorthMinor":total,"assetsMinor":total,"liabilitiesMinor":0,
+	"isComplete":true,"missingCurrencyCodes":[],"hasStaleRates":false,"accounts":accounts,"currencies":[],
+	"entities":[{"entityId":"home","name":"Household","kind":"individual","assetsMinor":total,"liabilitiesMinor":0,"netWorthMinor":total,"isComplete":true}]})
 }
 
 /// Six months of a household: rent every month, more food in October, when
@@ -354,10 +360,10 @@ async fn six_month_household(api: &mut Fixture, nav: Navigation) -> WidgetTester
 	api.reports("home", "current", 202607, 202612).await.reply(
 		rows,
 		months,
-		json!([
-			account("everyday", "GBP", 250_000, false),
-			account("old", "GBP", 999_999, true)
-		]),
+		snapshot(
+			json!([account("everyday", "GBP", 250_000, Some(250_000))]),
+			250_000,
+		),
 	);
 	wait_for(&mut tester, "£16,000.00").await;
 	tester
@@ -475,7 +481,7 @@ async fn reflect_keeps_the_period_in_the_address() {
 			api.reports("home", "current", 202612, 202612).await.reply(
 				json!([]),
 				json!([summary(202612, 0)]),
-				json!([]),
+				snapshot(json!([]), 0),
 			);
 			wait_for(&mut tester, "Nothing spent yet in December.").await;
 
@@ -651,31 +657,24 @@ async fn reflect_counts_other_currencies_at_their_rate_and_names_what_it_cannot(
 			api.reports("home", "current", 202612, 202612).await.reply(
 				json!([spending(Some("rent"), "Rent", 202612, -1000, 0)]),
 				json!([summary(202612, 5000)]),
-				json!([
-					account("pounds", "GBP", 100_000, false),
-					account("naira", "NGN", 500_000, false),
-					account("dollars", "USD", 50_000, false)
-				]),
+				{
+					let mut view=snapshot(json!([
+						account("pounds", "GBP", 100_000, Some(100_000)),
+						account("naira", "NGN", 500_000, None),
+						account("dollars", "USD", 50_000, Some(40_000))
+					]),140_000);
+					view["currencies"]=json!([
+						{"currencyCode":"NGN","nativeMinor":500000,"convertedMinor":null,"isStale":false,"accountCount":1},
+						{"currencyCode":"USD","nativeMinor":50000,"convertedMinor":40000,"fxRate":"0.80","fxRateDate":"2026-12-01","fxRateSource":"market","isStale":false,"accountCount":1}
+					]);
+					view["isComplete"]=json!(false);
+					view["missingCurrencyCodes"]=json!(["NGN"]);
+					view
+				},
 			);
-			// Today in the budget's own zone, as the native hosts read it too.
-			let today = crate::services::entity_today("Europe/London").unwrap();
-			let today = format!("{today}T00:00:00.000Z");
-			let naira = api.next_request("current").await;
-			assert_eq!(naira.path, "fxRate/quote");
-			assert_eq!(
-				naira.body,
-				json!({"fromCurrencyCode": "NGN", "toCurrencyCode": "GBP", "date": today})
-			);
-			naira.reply(Value::Null);
-			let dollars = api.next_request("current").await;
-			assert_eq!(
-				dollars.body,
-				json!({"fromCurrencyCode": "USD", "toCurrencyCode": "GBP", "date": today})
-			);
-			dollars.reply(json!({
-				"fromCurrencyCode": "USD", "toCurrencyCode": "GBP", "rate": "0.80",
-				"rateDate": "2026-12-01T00:00:00.000Z", "source": "market", "isStale": false
-			}));
+			tester.resize(390., 4600.).unwrap();
+			tester.pump();
+			wait_for(&mut tester, "No rate available · NGN").await;
 			wait_for(&mut tester, "£1,400.00").await;
 			tester
 				.get_by_text(
@@ -705,7 +704,7 @@ async fn reflect_says_when_it_cannot_load_and_retries_quietly() {
 			api.reports("home", "current", 202607, 202612).await.reply(
 				json!([]),
 				json!([summary(202612, 1)]),
-				json!([]),
+				snapshot(json!([]), 0),
 			);
 			wait_for(
 				&mut tester,
@@ -716,7 +715,7 @@ async fn reflect_says_when_it_cannot_load_and_retries_quietly() {
 			let (rows, months) = six_months();
 			api.reports("home", "current", 202607, 202612)
 				.await
-				.reply(rows, months, json!([]));
+				.reply(rows, months, snapshot(json!([]), 0));
 			wait_for(&mut tester, "£16,000.00").await;
 			assert!(tester.find_all(&button("Retry")).is_empty());
 		})
@@ -746,14 +745,14 @@ async fn reflect_never_replaces_a_newer_period_with_a_late_report() {
 			api.reports("home", "current", 202601, 202612).await.reply(
 				json!([spending(Some("new"), "January spending", 202601, -1234, 0)]),
 				json!(months),
-				json!([]),
+				snapshot(json!([]), 0),
 			);
 			wait_for(&mut tester, "January spending").await;
 
 			old.reply(
 				json!([spending(Some("old"), "December spending", 202612, -300, 0)]),
 				json!([summary(202612, 999)]),
-				json!([]),
+				snapshot(json!([]), 0),
 			);
 			check_late_reply(&mut tester, "December spending").await;
 			tester.get_by_text("January spending").unwrap();
@@ -801,7 +800,7 @@ async fn reflect_isolates_inflight_reads_by_entity_and_session() {
 					0
 				)]),
 				json!([summary(202701, 333)]),
-				json!([]),
+				snapshot(json!([]), 0),
 			);
 			wait_for(&mut tester, "New session spending").await;
 
@@ -814,7 +813,7 @@ async fn reflect_isolates_inflight_reads_by_entity_and_session() {
 					0
 				)]),
 				json!([summary(202611, 456)]),
-				json!([]),
+				snapshot(json!([]), 0),
 			);
 			old_session.reply(
 				json!([spending(
@@ -825,7 +824,7 @@ async fn reflect_isolates_inflight_reads_by_entity_and_session() {
 					0
 				)]),
 				json!([summary(202612, 567)]),
-				json!([]),
+				snapshot(json!([]), 0),
 			);
 			check_late_reply(&mut tester, "Prior entity spending").await;
 			check_late_reply(&mut tester, "Prior session spending").await;
@@ -892,6 +891,73 @@ async fn reflect_names_its_budget_in_the_header() {
 			let mut api = Fixture::new().await;
 			let tester = six_month_household(&mut api, Navigation::new(route("home"))).await;
 			tester.find(&link("Switch budget: Household")).unwrap();
+		})
+		.await;
+}
+
+#[tokio::test]
+async fn net_worth_tabs_use_the_server_snapshot_and_history_marks_incomplete_dates() {
+	tokio::task::LocalSet::new().run_until(async {
+		let mut api = Fixture::new().await;
+		let mut tester = six_month_household(&mut api, Navigation::new(route("home"))).await;
+		tester.resize(390., 4600.).unwrap();
+		tester.pump();
+			tester.tap(&button("Explore net worth")).unwrap();
+		let request = api.next_request("current").await;
+		assert_eq!(request.path, "report/netWorthHistory");
+		assert_eq!(request.body, json!({
+			"entityIds":null,"currencyCode":"GBP","granularity":"day",
+			"fromDate":"2026-09-19T00:00:00.000Z","toDate":"2026-12-20T00:00:00.000Z"
+		}));
+		request.reply(json!({"currencyCode":"GBP","granularity":"day","points":[
+			{"date":"2026-12-19","assetsMinor":210000,"liabilitiesMinor":0,"netWorthMinor":210000,"isComplete":false},
+			{"date":"2026-12-20","assetsMinor":250000,"liabilitiesMinor":0,"netWorthMinor":250000,"isComplete":true}
+		]}));
+		wait_for_widget(&mut tester, &Finder::test_id("reflect-worth-chart")).await;
+		wait_for(&mut tester,"2026-12-19* · GBP £2,100.00").await;
+		tester.tap(&Finder::aria_role(Role::Radio,"By account")).unwrap();
+		wait_for(&mut tester,"everyday · Household\nGBP £2,500.00").await;
+		tester.tap(&Finder::aria_role(Role::Radio,"By currency")).unwrap();
+		wait_for(&mut tester,"No accounts in this view.").await;
+		tester.tap(&Finder::aria_role(Role::Radio,"1 year")).unwrap();
+		let request=api.next_request("current").await;
+		assert_eq!(request.body["granularity"],"week");
+		assert_eq!(request.body["fromDate"],"2025-12-19T00:00:00.000Z");
+		request.reply(json!({"currencyCode":"GBP","granularity":"week","points":[]}));
+		wait_for(&mut tester,"No recorded balances in this period.").await;
+		tester.tap(&Finder::aria_role(Role::Radio,"All")).unwrap();
+		for (start,end) in [("1900-01-01","1933-04-30"),("1933-05-01","1966-08-31"),("1966-09-01","1999-12-31"),("2000-01-01","2026-12-20")] {
+			let request=api.next_request("current").await;
+			assert_eq!(request.body["granularity"],"month");
+			assert_eq!(request.body["fromDate"],format!("{start}T00:00:00.000Z"));
+			assert_eq!(request.body["toDate"],format!("{end}T00:00:00.000Z"));
+			request.reply(json!({"currencyCode":"GBP","granularity":"month","points":[]}));
+		}
+		wait_for(&mut tester,"No recorded balances in this period.").await;
+	}).await;
+}
+
+#[tokio::test]
+async fn optional_net_worth_failure_keeps_income_and_spending_visible() {
+	tokio::task::LocalSet::new()
+		.run_until(async {
+			let mut api = Fixture::new().await;
+			sign_in(&api.session, "current");
+			let mut tester = mount(Navigation::new(route("home")), api.session.clone());
+			api.current_month(
+				"current",
+				json!([{"entity":entity("home","Household","GBP"),"month":202612}]),
+			)
+			.await;
+			let (rows, months) = six_months();
+			api.reports("home", "current", 202607, 202612)
+				.await
+				.reply(rows, months, Value::Null);
+			tester.resize(390., 4600.).unwrap();
+			tester.pump();
+			wait_for(&mut tester, "Could not load net worth.").await;
+			tester.get_by_text("£16,000.00").unwrap();
+			tester.get_by_text("£6,115.00").unwrap();
 		})
 		.await;
 }

@@ -1,10 +1,12 @@
 //! Choosing a budget, and starting a new one.
 //!
-//! The picker is one list request: each row says what the budget is from
-//! the list alone (its kind, the currency it counts in and its time zone),
-//! so opening the picker never costs a request per budget. Switching from
+//! Budget names and destinations are ready as soon as the list loads.
+//! Optional figures can arrive later or fail independently. Switching from
 //! inside a budget keeps the screen: Accounts opens Accounts in the budget
 //! chosen, where that budget has it.
+#[cfg(test)]
+mod tests;
+pub(crate) mod worth;
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
 use crate::remember_keyed;
@@ -303,6 +305,7 @@ pub(crate) fn page(
 			let totals = (navigation::table_width())
 				.then(|| totals(&budgets, &figures))
 				.flatten();
+			let no_budgets = budgets.is_empty();
 			let (personal, business): (Vec<_>, Vec<_>) = budgets
 				.into_iter()
 				.partition(|budget| budget.kind == EntityKind::Individual);
@@ -310,6 +313,7 @@ pub(crate) fn page(
 			let section_list = |title: &str, budgets: Vec<Entity>| {
 				(!budgets.is_empty()).then(|| {
 					list(
+						&session,
 						navigation,
 						title,
 						budgets,
@@ -331,7 +335,11 @@ pub(crate) fn page(
 				.children(section_list("Personal", personal))
 				.children(section_list("Business", business))
 				.children(empty);
-			View().class("w-full gap-8").children(totals).child(sections)
+			View()
+				.class("w-full gap-8")
+				.children((!no_budgets && reads_worth()).then(|| worth::combined(&session)))
+				.children(totals)
+				.child(sections)
 		}
 	};
 
@@ -365,6 +373,7 @@ fn has_both(budgets: &[Entity]) -> bool {
 
 /// A section of budgets as ruled rows.
 fn list(
+	session: &session::Session,
 	navigation: &Navigation,
 	title: &str,
 	budgets: Vec<Entity>,
@@ -422,6 +431,11 @@ fn list(
 				})
 				.class("text-sm")
 				.class(crate::theme::TEXT_INK_2),
+			)
+			.children(
+				reads_worth()
+					.then(|| worth::badge(session, &budget))
+					.flatten(),
 			);
 		let hue = crate::theme::hue_for(&budget.name);
 		// On a desk the card also says how the month stands: money still to
@@ -633,5 +647,21 @@ pub(crate) fn kind_name(kind: EntityKind) -> &'static str {
 		EntityKind::Individual => "Personal",
 		EntityKind::SoleTrader => "Sole trader",
 		EntityKind::Company => "Company",
+	}
+}
+
+#[cfg(test)]
+thread_local! {
+	pub(crate) static READS_WORTH: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+pub(crate) fn reads_worth() -> bool {
+	#[cfg(test)]
+	{
+		READS_WORTH.with(std::cell::Cell::get)
+	}
+	#[cfg(not(test))]
+	{
+		true
 	}
 }

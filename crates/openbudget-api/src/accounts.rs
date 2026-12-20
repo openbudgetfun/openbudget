@@ -98,6 +98,8 @@ pub struct AccountBalancesView {
 	/// Includes reconciled transactions.
 	pub cleared_minor: i64,
 	pub uncleared_minor: i64,
+	/// Last balance supplied by a linked bank, when available.
+	pub reported_balance_minor: Option<i64>,
 }
 
 impl Client {
@@ -164,5 +166,147 @@ impl Client {
 			Some(token),
 		)
 		.await
+	}
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AccountValuation {
+	pub id: String,
+	pub account_id: String,
+	pub valuation_date: String,
+	pub value_minor: i64,
+	pub source: String,
+	pub note: Option<String>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct Institution {
+	pub id: String,
+	pub name: String,
+	pub website: Option<String>,
+}
+
+/// Fetch notes only when editing, keeping the register's lightweight rows.
+#[derive(Clone, Debug, Deserialize)]
+pub struct AccountNote {
+	pub id: String,
+	pub note: Option<String>,
+}
+
+impl Client {
+	pub async fn closed_accounts(
+		&self,
+		token: &str,
+		entity_id: &str,
+	) -> Result<Vec<Account>, Error> {
+		let mut rows: Vec<Account> = self
+			.call(
+				"account",
+				"list",
+				&serde_json::json!({"entityId":entity_id,"includeClosed":true}),
+				Some(token),
+			)
+			.await?;
+		rows.retain(|row| row.closed_at.is_some() && row.entity_id == entity_id);
+		Ok(rows)
+	}
+
+	pub async fn account_note(&self, token: &str, id: &str) -> Result<AccountNote, Error> {
+		let row: AccountNote = self
+			.call(
+				"account",
+				"get",
+				&serde_json::json!({"accountId":id}),
+				Some(token),
+			)
+			.await?;
+		if row.id != id {
+			return Err(Error::InvalidPayload);
+		}
+		Ok(row)
+	}
+
+	pub async fn institutions(
+		&self,
+		token: &str,
+		country: &str,
+		query: &str,
+	) -> Result<Vec<Institution>, Error> {
+		let method = if query.trim().is_empty() {
+			"list"
+		} else {
+			"search"
+		};
+		self.call(
+			"institution",
+			method,
+			&serde_json::json!({"locationCode":country,"query":query.trim()}),
+			Some(token),
+		)
+		.await
+	}
+
+	pub async fn list_valuations(
+		&self,
+		token: &str,
+		id: &str,
+	) -> Result<Vec<AccountValuation>, Error> {
+		let rows: Vec<AccountValuation> = self
+			.call(
+				"account",
+				"listValuations",
+				&serde_json::json!({"accountId":id}),
+				Some(token),
+			)
+			.await?;
+		if rows.iter().any(|row| row.account_id != id) {
+			return Err(Error::InvalidPayload);
+		}
+		Ok(rows)
+	}
+
+	pub async fn set_valuation(
+		&self,
+		token: &str,
+		id: &str,
+		date: &str,
+		value_minor: i64,
+		note: Option<&str>,
+	) -> Result<AccountValuation, Error> {
+		self.call(
+			"account",
+			"setValuation",
+			&serde_json::json!({"accountId":id,"valuationDate":date,"valueMinor":value_minor,"note":note}),
+			Some(token),
+		)
+		.await
+	}
+
+	pub async fn delete_valuation(&self, token: &str, id: &str) -> Result<(), Error> {
+		self.account_delete_result(
+			token,
+			"deleteValuation",
+			serde_json::json!({"valuationId":id}),
+		)
+		.await
+	}
+
+	pub async fn delete_account(&self, token: &str, id: &str) -> Result<(), Error> {
+		self.account_delete_result(token, "delete", serde_json::json!({"accountId":id}))
+			.await
+	}
+
+	async fn account_delete_result(
+		&self,
+		token: &str,
+		method: &str,
+		body: serde_json::Value,
+	) -> Result<(), Error> {
+		let reply: serde_json::Value = self.call("account", method, &body, Some(token)).await?;
+		if !reply.is_null() && reply["ok"] != true {
+			return Err(Error::InvalidPayload);
+		}
+		Ok(())
 	}
 }
