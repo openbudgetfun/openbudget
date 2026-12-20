@@ -60,16 +60,7 @@ pub(super) async fn write(
 	role: RoleLevel,
 ) -> Outcome<(Tx, Entity)> {
 	state.require_entity(user, eid, role).await?;
-	let tx = state.db.begin().await?;
-	if tx.dialect() == Dialect::Sqlite {
-		tx.execute(Statement {
-			sql: "UPDATE entity SET sort_order=sort_order WHERE 0".into(),
-			args: vec![],
-		})
-		.await?;
-	} else {
-		lock(&tx, "entity", eid.uuid()).await?
-	}
+	let tx = begin_locked(state, eid).await?;
 	let e = Entity::query().filter(|e| e.id.eq(eid)).one(&tx).await?;
 	if e.owner_id != user
 		&& !EntityMember::query()
@@ -125,4 +116,19 @@ pub(super) async fn audit(
 /// its first response describe the same stored posting or archive time.
 pub(super) fn stamp() -> Day {
 	DateTime::from_timestamp_millis(Utc::now().timestamp_millis()).expect("valid UTC clock")
+}
+
+/// Entity-first write lock for authorized changes and internal delivery receipts.
+pub(super) async fn begin_locked(state: &BackendState, eid: Id<Entity>) -> Outcome<Tx> {
+	let tx = state.db.begin().await?;
+	if tx.dialect() == Dialect::Sqlite {
+		tx.execute(Statement {
+			sql: "UPDATE entity SET sort_order=sort_order WHERE 0".into(),
+			args: vec![],
+		})
+		.await?;
+	} else {
+		lock(&tx, "entity", eid.uuid()).await?
+	}
+	Ok(tx)
 }

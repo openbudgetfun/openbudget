@@ -981,7 +981,7 @@ pub(super) async fn dispatch(
 	} else {
 		write(state, user, eid, role).await?
 	};
-	let mut failure = false;
+
 	let value = match m {
 		"contacts" | "archiveContact" | "saveContact" => customers(&tx, &e, m, v).await?,
 		"list" | "expectedIncome" => list(&tx, &e, m, v).await?,
@@ -1059,9 +1059,19 @@ pub(super) async fn dispatch(
 								})?;
 							email(&json!({"to":to}), "to")?;
 							i.customer_email = Some(to);
-							failure =
-								!delivery::send(state, &tx, &i, &p, today(&e)?, text(v, "message"))
-									.await?;
+							let data =
+								delivery::message(state, &i, &p, today(&e)?, text(v, "message"))?;
+							i.save(&tx).await?;
+							tx.commit().await?;
+							delivery::deliver(state, &i, data).await?;
+							let tx = state.db.begin_serializable().await?;
+							let fresh = Invoice::query()
+								.filter(|r| r.entity_id.eq(e.id) & r.id.eq(i.id))
+								.one(&tx)
+								.await?;
+							let result = view(state, &tx, &e, &fresh, Some(&p)).await?;
+							tx.commit().await?;
+							return Ok(result);
 						} else if m == "markSent" {
 							NewInvoiceDelivery {
 								invoice_id: i.id,
@@ -1075,10 +1085,8 @@ pub(super) async fn dispatch(
 							.insert(&tx)
 							.await?;
 						}
-						if m != "issue" {
-							if !failure {
-								i.first_sent_at.get_or_insert_with(stamp);
-							}
+						if m == "markSent" {
+							i.first_sent_at.get_or_insert_with(stamp);
 							i.save(&tx).await?;
 						}
 					}
@@ -1178,9 +1186,7 @@ pub(super) async fn dispatch(
 		}
 	};
 	tx.commit().await?;
-	if failure {
-		return Err(Error::validation("The email could not be sent."));
-	}
+
 	Ok(value)
 }
 

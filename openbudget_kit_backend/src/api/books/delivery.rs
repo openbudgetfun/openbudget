@@ -176,18 +176,13 @@ fn decimal(n: i64, scale: u8) -> String {
 fn rate(n: i32) -> String {
 	format!("{}%", decimal(n.into(), 2))
 }
-pub(super) async fn send(
+pub(super) fn message(
 	state: &BackendState,
-	tx: &Tx,
 	i: &Invoice,
 	p: &InvoiceProfile,
 	today: Day,
 	message: Option<String>,
-) -> Outcome<bool> {
-	let mail = state
-		.mail
-		.as_ref()
-		.ok_or_else(|| Error::validation("Invoice email is not configured."))?;
+) -> Outcome<InvoiceEmail> {
 	let name = i
 		.supplier_name
 		.clone()
@@ -240,7 +235,23 @@ pub(super) async fn send(
 	};
 	data.validate()
 		.map_err(|e| Error::validation(e.to_string()))?;
+	Ok(data)
+}
+
+/// Issue and recipient edits are already committed. Record the attempt against
+/// the exact PDF sent, even if the invoice changed while the provider responded.
+pub(super) async fn deliver(state: &BackendState, i: &Invoice, data: InvoiceEmail) -> Outcome<()> {
+	let mail = state
+		.mail
+		.as_ref()
+		.ok_or_else(|| Error::validation("Invoice email is not configured."))?;
 	let succeeded = mail.send_direct(&data).await.is_ok();
+	let tx = begin_locked(state, i.entity_id).await?;
+	lock(&tx, "invoice", i.id.uuid()).await?;
+	let mut current = Invoice::query()
+		.filter(|r| r.entity_id.eq(i.entity_id) & r.id.eq(i.id))
+		.one(&tx)
+		.await?;
 	NewInvoiceDelivery {
 		invoice_id: i.id,
 		kind: "invoice".into(),
@@ -250,9 +261,17 @@ pub(super) async fn send(
 		failure: (!succeeded).then(|| "Mail delivery failed.".into()),
 		pdf_sha256: i.pdf_sha256.clone(),
 	}
-	.insert(tx)
+	.insert(&tx)
 	.await?;
-	Ok(succeeded)
+	if succeeded && current.first_sent_at.is_none() {
+		current.first_sent_at = Some(stamp());
+		current.save(&tx).await?;
+	}
+	tx.commit().await?;
+	if !succeeded {
+		return Err(Error::validation("The email could not be sent."));
+	}
+	Ok(())
 }
 pub(super) async fn freeze(
 	tx: &Tx,

@@ -269,6 +269,14 @@ async fn absent_mail_changes_nothing_and_refusal_is_kept_without_provider_reply(
 		Some(InvoiceMail::new("synthetic-books-mail-secret-12345", Arc::new(Refuse)).unwrap());
 	f.err("send", key.clone(), BAD).await;
 	let after = f.ok("get", key).await;
+	assert_eq!(after["deliveries"].as_array().unwrap().len(), 1);
+	assert_eq!(after["invoice"]["status"], "issued");
+	assert_eq!(after["invoice"]["number"], "INV-0001");
+	assert_eq!(
+		f.ok("issue", json!({"invoiceId":new_id(&f,&c).await}))
+			.await["invoice"]["number"],
+		"INV-0002"
+	);
 	assert_eq!(after["deliveries"][0]["succeeded"], false);
 	assert_eq!(after["deliveries"][0]["failure"], "Mail delivery failed.");
 	assert!(after["invoice"]["firstSentAt"].is_null());
