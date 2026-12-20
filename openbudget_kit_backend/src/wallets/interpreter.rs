@@ -12,14 +12,14 @@ pub struct NativeTransfer {
 }
 
 /// One token movement in an enhanced transaction. `token_amount` is the
-/// provider's number as sent.
+/// whole-unit estimate. The raw item retains the provider's precision.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct TokenTransfer {
 	pub from_user_account: String,
 	pub to_user_account: String,
 	pub from_token_account: String,
 	pub to_token_account: String,
-	pub token_amount: f64,
+	pub token_amount: num_bigint::BigInt,
 	pub mint: Option<String>,
 	pub token_standard: Option<String>,
 	/// The item exactly as the provider sent it, kept for storage.
@@ -53,8 +53,8 @@ pub struct Interpretation {
 struct Flow {
 	native_in_count: u32,
 	native_out_count: u32,
-	native_in_lamports: i64,
-	native_out_lamports: i64,
+	native_in_lamports: i128,
+	native_out_lamports: i128,
 	token_in_count: u32,
 	token_out_count: u32,
 }
@@ -64,11 +64,11 @@ fn wallet_flow(tx: &EnhancedTransaction, wallet: &str) -> Flow {
 	for transfer in &tx.native_transfers {
 		if transfer.to_user_account == wallet {
 			flow.native_in_count += 1;
-			flow.native_in_lamports += transfer.amount;
+			flow.native_in_lamports += i128::from(transfer.amount);
 		}
 		if transfer.from_user_account == wallet {
 			flow.native_out_count += 1;
-			flow.native_out_lamports += transfer.amount;
+			flow.native_out_lamports += i128::from(transfer.amount);
 		}
 	}
 	for transfer in &tx.token_transfers {
@@ -82,13 +82,21 @@ fn wallet_flow(tx: &EnhancedTransaction, wallet: &str) -> Flow {
 	flow
 }
 
-fn format_lamports(lamports: i64) -> String {
-	let sol = lamports as f64 / 1_000_000_000.0;
-	let formatted = if sol.abs() >= 1.0 {
-		format!("{sol:.4}")
+fn format_lamports(lamports: i128) -> String {
+	let magnitude = lamports.unsigned_abs();
+	let (places, step) = if magnitude >= 1_000_000_000 {
+		(4, 100_000)
 	} else {
-		format!("{sol:.6}")
+		(6, 1_000)
 	};
+	let units = (magnitude + step / 2) / step;
+	let scale = 1_000_000_000 / step;
+	let formatted = format!(
+		"{}{}.{:0places$}",
+		if lamports < 0 { "-" } else { "" },
+		units / scale,
+		units % scale
+	);
 	let formatted = formatted.trim_end_matches('0');
 	let formatted = formatted.strip_suffix('.').unwrap_or(formatted);
 	format!("{formatted} SOL")

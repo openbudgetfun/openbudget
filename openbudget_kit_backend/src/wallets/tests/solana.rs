@@ -21,13 +21,11 @@ use crate::wallets::provider::ProviderEnv;
 use crate::wallets::solana::SolanaProvider;
 
 fn lookup(value: Option<&'static str>) -> impl Fn(&str) -> Option<String> {
-	// What `BackendState::secret` hands over: trimmed, blanks dropped.
 	move |name| {
 		(name == "HELIUS_API_KEY")
 			.then_some(value)
 			.flatten()
-			.map(|value| value.trim().to_owned())
-			.filter(|value| !value.is_empty())
+			.map(str::to_owned)
 	}
 }
 
@@ -67,13 +65,17 @@ fn key_when_a_value_is_blank_or_whitespace_then_it_does_not_count() {
 	assert!(!SolanaProvider::has_secret(&lookup(Some(""))));
 }
 
-#[test]
-fn key_when_a_trimmed_password_is_set_then_it_is_accepted() {
+#[tokio::test]
+async fn key_when_a_trimmed_password_is_set_then_it_is_accepted() {
+	let book = super::support::Book::new().await;
+	book.set_setting("HELIUS_API_KEY", " padded ");
 	assert_eq!(
-		lookup(Some(" padded "))("HELIUS_API_KEY").as_deref(),
+		book.state.secret("HELIUS_API_KEY").as_deref(),
 		Some("padded")
 	);
 	assert!(SolanaProvider::has_secret(&lookup(Some(" padded "))));
+	book.set_setting("HELIUS_API_KEY", "  ");
+	assert_eq!(book.state.secret("HELIUS_API_KEY"), None);
 }
 
 #[test]
@@ -97,13 +99,13 @@ fn tx(description: Option<&str>, kind: &str, source: &str) -> EnhancedTransactio
 	}
 }
 
-fn transfer(from: &str, to: &str, amount: f64, mint: &str) -> TokenTransfer {
+fn transfer(from: &str, to: &str, amount: i64, mint: &str) -> TokenTransfer {
 	TokenTransfer {
 		from_user_account: from.into(),
 		to_user_account: to.into(),
 		from_token_account: "FromToken111111111111111111111111111111".into(),
 		to_token_account: "ToToken11111111111111111111111111111111".into(),
-		token_amount: amount,
+		token_amount: amount.into(),
 		mint: Some(mint.into()),
 		token_standard: Some("Fungible".into()),
 		raw: Value::Null,
@@ -116,13 +118,13 @@ fn swap(source: &str) -> EnhancedTransaction {
 		transfer(
 			WALLET,
 			"Pool111111111111111111111111111111111111",
-			1_000_000.0,
+			1_000_000,
 			"MintA",
 		),
 		transfer(
 			"Pool111111111111111111111111111111111111",
 			WALLET,
-			950_000.0,
+			950_000,
 			"MintB",
 		),
 	];
@@ -151,7 +153,7 @@ fn interpreter_identifies_jupiter_swaps_with_high_confidence() {
 #[test]
 fn interpreter_identifies_pump_fun_trades_with_high_confidence() {
 	let mut pump = tx(None, "TRANSFER", "pumpfun");
-	pump.token_transfers = vec![transfer(WALLET, "Counterparty", 250_000.0, "PumpMint")];
+	pump.token_transfers = vec![transfer(WALLET, "Counterparty", 250_000, "PumpMint")];
 	let interpreted = interpret(&pump, WALLET);
 	assert!(interpreted.description.contains("Trade on Pump.fun"));
 	assert_eq!(interpreted.confidence, "high");
@@ -179,7 +181,10 @@ fn interpreter_identifies_nft_purchase_flow_with_high_confidence() {
 		to_user_account: "Marketplace".into(),
 		amount: 1_500_000_000,
 	}];
-	purchase.token_transfers = vec![transfer("Marketplace", WALLET, 1.0, "NftMint")];
+	purchase.token_transfers = vec![TokenTransfer {
+		token_standard: Some("NonFungible".into()),
+		..transfer("Marketplace", WALLET, 1, "NftMint")
+	}];
 	let interpreted = interpret(&purchase, WALLET);
 	assert!(
 		interpreted
@@ -311,4 +316,50 @@ fn magic_eden_converts_collection_floor_lamports_into_sol() {
 	))
 	.unwrap();
 	assert!((floor - 17.351).abs() < 0.000_000_1);
+}
+
+#[tokio::test]
+async fn original_numeric_lexemes_are_exact_and_malformed_transfers_fail() {
+	use crate::wallets::http::HttpResponse;
+	use crate::wallets::solana::HeliusClient;
+	use crate::wallets::solana::HeliusHosts;
+	use crate::wallets::solana::parse_transaction;
+	let client = |body: &'static str| {
+		HeliusClient::new(
+			Arc::new(FakeHttp::new(move |_| Ok(HttpResponse::ok(body)))),
+			"test".into(),
+			HeliusHosts::for_network(Network::SolanaMainnet),
+		)
+	};
+	let c = client(
+		r#"{"nativeBalance":1,"tokens":[{"mint":"abc雪abcdef雪x","amount":18446744073709551617,"decimals":0}]}"#,
+	);
+	assert_eq!(
+		c.balances(WALLET).await.unwrap().tokens[0]
+			.amount
+			.to_string(),
+		"18446744073709551617"
+	);
+	assert!(
+		client(r#"{"nativeBalance":1.1}"#)
+			.balances(WALLET)
+			.await
+			.is_err()
+	);
+	let c = client(
+		r#"[{"signature":"s","tokenTransfers":[{"mint":"mint","tokenAmount":18446744073709551617.92}]}]"#,
+	);
+	let tx = c.history(WALLET, None, None, 1).await.unwrap();
+	assert_eq!(
+		parse_transaction(&tx[0], WALLET).unwrap().movements[0]
+			.amount_raw
+			.to_string(),
+		"18446744073709551617"
+	);
+	for body in [
+		r#"[{"signature":"s","nativeTransfers":[{"amount":"oops"}]}]"#,
+		r#"[{"signature":"s","tokenTransfers":[{"mint":"mint","tokenAmount":null}]}]"#,
+	] {
+		assert!(client(body).history(WALLET, None, None, 1).await.is_err());
+	}
 }

@@ -224,3 +224,38 @@ async fn another_persons_wallet_is_refused_through_the_router() {
 		error.code
 	);
 }
+
+#[tokio::test]
+async fn compound_cursor_visits_every_tied_and_undated_transaction_once() {
+	let mut book = Book::new().await;
+	let at = Some(utc(2025, 12, 31));
+	let wallet = book
+		.connect_with(Scripted::fixed(snapshot(
+			None,
+			vec![
+				incoming("a", at),
+				incoming("b", at),
+				incoming("c", at),
+				incoming("d", None),
+				incoming("e", None),
+			],
+		)))
+		.await;
+	let mut args = json!({"walletId":wallet.id.to_string(),"limit":1});
+	let mut signatures = Vec::new();
+	for index in 0..5 {
+		let page = call(&book, "listTransactions", args.clone()).await.unwrap();
+		assert_eq!(page.as_array().unwrap().len(), 1);
+		let row = &page[0];
+		assert_eq!(row["occurredAt"].is_null(), index >= 3);
+		signatures.push(row["signature"].as_str().unwrap().to_owned());
+		args["before"] = row["occurredAt"].clone();
+		args["beforeId"] = row["id"].clone();
+	}
+	signatures.sort();
+	assert_eq!(signatures, ["a", "b", "c", "d", "e"]);
+	assert_eq!(
+		call(&book, "listTransactions", args).await.unwrap(),
+		json!([])
+	);
+}

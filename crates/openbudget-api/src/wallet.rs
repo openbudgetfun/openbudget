@@ -517,9 +517,41 @@ impl Client {
 		before: Option<&str>,
 		limit: Option<u32>,
 	) -> Result<Vec<WalletTransaction>, Error> {
+		self.wallet_transaction_page(token, wallet_id, before, None, limit)
+			.await
+	}
+
+	/// Continue after the last row of a page, including ties and undated rows.
+	pub async fn list_wallet_transactions_after(
+		&self,
+		token: &str,
+		last: &WalletTransaction,
+		limit: Option<u32>,
+	) -> Result<Vec<WalletTransaction>, Error> {
+		self.wallet_transaction_page(
+			token,
+			&last.wallet_id,
+			last.occurred_at.as_deref(),
+			Some(&last.id),
+			limit,
+		)
+		.await
+	}
+
+	async fn wallet_transaction_page(
+		&self,
+		token: &str,
+		wallet_id: &str,
+		before: Option<&str>,
+		before_id: Option<&str>,
+		limit: Option<u32>,
+	) -> Result<Vec<WalletTransaction>, Error> {
 		let mut args = serde_json::json!({"walletId": wallet_id});
 		if let Some(before) = before {
 			args["before"] = before.into();
+		}
+		if let Some(id) = before_id {
+			args["beforeId"] = id.into();
 		}
 		if let Some(limit) = limit {
 			args["limit"] = limit.into();

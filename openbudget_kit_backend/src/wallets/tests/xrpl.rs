@@ -266,7 +266,9 @@ async fn when_require_dest_is_set_then_a_warning_is_surfaced() {
 	let snapshot = provider(|request| {
 		Ok(HttpResponse::ok(match method_of(request).0.as_str() {
 			"server_state" => small_reserves(),
-			_ => funded_account(0x0002_0000),
+			"account_info" => funded_account(0x0002_0000),
+			"account_lines" => json!({"result":{"lines":[]}}).to_string(),
+			method => panic!("unexpected XRPL method {method}"),
 		}))
 	})
 	.fetch_snapshot(&request())
@@ -282,4 +284,68 @@ fn has_secret_is_always_true() {
 		.registration_for(crate::wallets::network::ChainFamily::Xrpl)
 		.unwrap();
 	assert!((registration.has_secret)(&|_| None));
+}
+
+#[tokio::test]
+async fn invalid_balances_reserves_and_extreme_exponents_fail_the_read() {
+	for (balance, owners, reserves, lines) in [
+		("bad", 0, small_reserves(), "[]"),
+		("1", i64::MAX, small_reserves(), "[]"),
+		(
+			"1",
+			1,
+			r#"{"result":{"validated_ledger":{"reserve_base_xrp":"1.00000雪","reserve_inc":1}}}"#
+				.into(),
+			"[]",
+		),
+		(
+			"1",
+			1,
+			small_reserves(),
+			r#"[{"currency":"USD","account":"rIssuer","balance":"-bad"}]"#,
+		),
+		(
+			"1",
+			1,
+			small_reserves(),
+			r#"[{"currency":"USD","account":"rIssuer","balance":"1e9223372036854775807"}]"#,
+		),
+	] {
+		let reader = provider(move |r| {
+			Ok(HttpResponse::ok(match method_of(r).0.as_str() {
+				"account_info" => {
+					json!({"result":{"account_data":{"Balance":balance,"OwnerCount":owners}}})
+						.to_string()
+				}
+				"server_state" | "server_info" => reserves.clone(),
+				_ => format!(r#"{{"result":{{"lines":{lines}}}}}"#),
+			}))
+		});
+		assert!(reader.fetch_snapshot(&request()).await.is_err());
+	}
+}
+
+#[tokio::test]
+async fn endless_trust_line_markers_stop_at_fifty_pages() {
+	let calls = Arc::new(AtomicUsize::default());
+	let seen = calls.clone();
+	let reader = provider(move |r| {
+		Ok(HttpResponse::ok(match method_of(r).0.as_str() {
+			"account_info" => funded_account(0),
+			"server_state" => small_reserves(),
+			_ => {
+				seen.fetch_add(1, Ordering::SeqCst);
+				r#"{"result":{"lines":[],"marker":"more"}}"#.into()
+			}
+		}))
+	});
+	assert!(
+		reader
+			.fetch_snapshot(&request())
+			.await
+			.unwrap_err()
+			.0
+			.contains("too many")
+	);
+	assert_eq!(calls.load(Ordering::SeqCst), 50);
 }

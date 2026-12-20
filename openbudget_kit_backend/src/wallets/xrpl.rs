@@ -26,6 +26,9 @@ use super::vendor;
 /// Exact XRPL issued-currency amounts as raw integers at `decimals`
 /// (15 by default), truncating anything finer.
 pub fn parse_amount(raw: &str, decimals: i64) -> Option<BigInt> {
+	if raw.len() > 256 {
+		return None;
+	}
 	let text = raw.trim();
 	let (negative, body) = match text.as_bytes().first() {
 		Some(b'+') => (false, &text[1..]),
@@ -64,7 +67,9 @@ pub fn parse_amount(raw: &str, decimals: i64) -> Option<BigInt> {
 		None => (mantissa.to_owned(), 0),
 	};
 	let value: BigInt = digits.parse().ok()?;
-	let total = exponent - fraction_digits + decimals;
+	let total = exponent
+		.checked_sub(fraction_digits)?
+		.checked_add(decimals)?;
 	if total.unsigned_abs() > 10_000 {
 		// Far beyond any ledger value; refuse rather than allocate.
 		return None;
@@ -157,8 +162,7 @@ impl XrplClient {
 			if !(200..=299).contains(&response.status) {
 				continue;
 			}
-			let Ok(Value::Object(mut decoded)) = serde_json::from_str::<Value>(&response.body)
-			else {
+			let Some(Value::Object(mut decoded)) = super::chain_json::parse(&response.body) else {
 				continue;
 			};
 			if let Some(Value::Object(result)) = decoded.remove("result") {
@@ -178,11 +182,7 @@ const REQUIRE_DEST_FLAG: i64 = 0x0002_0000;
 
 fn as_int(value: Option<&Value>) -> Option<i64> {
 	match value? {
-		Value::Number(number) => {
-			number
-				.as_i64()
-				.or_else(|| number.as_f64().map(|v| v as i64))
-		}
+		Value::Number(number) => number.as_i64(),
 		Value::String(text) => text.parse().ok(),
 		_ => None,
 	}
@@ -194,12 +194,7 @@ fn xrp_to_drops(value: Option<&Value>) -> Option<i64> {
 		Value::Number(number) => number.to_string(),
 		_ => return None,
 	};
-	if text.is_empty() {
-		return None;
-	}
-	let (whole, fraction) = text.split_once('.').unwrap_or((&text, ""));
-	let padded = format!("{fraction:0<6}");
-	format!("{whole}{}", &padded[..6]).parse().ok()
+	i64::try_from(parse_amount(&text, 6)?).ok()
 }
 
 fn text_of(value: Option<&Value>) -> Option<String> {
@@ -306,8 +301,17 @@ impl WalletProvider for XrplProvider {
 			));
 		};
 		let mut holdings = Vec::new();
-		if let Some(balance) = text_of(account.get("Balance")) {
-			let owner_count = as_int(account.get("OwnerCount")).unwrap_or(0);
+		let invalid = || ProviderError::new("The XRP Ledger returned an invalid amount.");
+		{
+			let balance = text_of(account.get("Balance"))
+				.filter(|s| s.len() <= 256)
+				.and_then(|v| v.parse::<BigInt>().ok())
+				.filter(|v| v.sign() != Sign::Minus)
+				.ok_or_else(invalid)?;
+			let owner_count = match account.get("OwnerCount") {
+				None => 0,
+				other => as_int(other).filter(|v| *v >= 0).ok_or_else(invalid)?,
+			};
 			let flags = as_int(account.get("Flags")).unwrap_or(0);
 			let require_dest = flags & REQUIRE_DEST_FLAG != 0;
 			if require_dest {
@@ -317,9 +321,11 @@ impl WalletProvider for XrplProvider {
 				);
 			}
 			let (base, inc) = self.read_reserves().await?;
-			let reserve = base + inc * owner_count;
-			let mut holding =
-				ProviderHolding::new(network, "native", 6, balance.parse().unwrap_or_default());
+			let reserve = inc
+				.checked_mul(owner_count)
+				.and_then(|n| base.checked_add(n))
+				.ok_or_else(invalid)?;
+			let mut holding = ProviderHolding::new(network, "native", 6, balance);
 			holding.symbol = Some("XRP".into());
 			holding.name = Some("XRP".into());
 			holding.metadata_json = Some(
@@ -333,7 +339,7 @@ impl WalletProvider for XrplProvider {
 			holdings.push(holding);
 		}
 		let mut marker: Option<String> = None;
-		loop {
+		for _ in 0..50 {
 			let mut params = json!({ "account": address, "ledger_index": "validated" });
 			if let Some(marker) = &marker {
 				params["marker"] = Value::String(marker.clone());
@@ -344,32 +350,18 @@ impl WalletProvider for XrplProvider {
 					"The XRP Ledger could not read trust lines. Try again later.",
 				));
 			}
-			if let Some(Value::Array(entries)) = lines.get("lines") {
+			{
+				let entries = lines
+					.get("lines")
+					.and_then(Value::as_array)
+					.ok_or_else(invalid)?;
 				for entry in entries {
-					let Value::Object(entry) = entry else {
-						continue;
-					};
-					let (Some(currency), Some(balance), Some(issuer)) = (
-						text_of(entry.get("currency")),
-						text_of(entry.get("balance")),
-						text_of(entry.get("account")),
-					) else {
-						continue;
-					};
-					if issuer.is_empty() {
-						continue;
-					}
-					if balance.trim().starts_with('-') {
-						warnings.push(
-							"Skipped trust line with a negative balance (owed to issuer)."
-								.to_owned(),
-						);
-						continue;
-					}
-					let Some(quantity) = parse_amount(balance.trim(), 15) else {
-						warnings.push("Skipped trust line with an unreadable amount.".to_owned());
-						continue;
-					};
+					let currency = text_of(entry.get("currency")).ok_or_else(invalid)?;
+					let issuer = text_of(entry.get("account"))
+						.filter(|v| !v.is_empty())
+						.ok_or_else(invalid)?;
+					let balance = text_of(entry.get("balance")).ok_or_else(invalid)?;
+					let quantity = parse_amount(&balance, 15).ok_or_else(invalid)?;
 					match quantity.sign() {
 						Sign::NoSign => {
 							warnings.push(
@@ -400,6 +392,11 @@ impl WalletProvider for XrplProvider {
 			if marker.is_none() {
 				break;
 			}
+		}
+		if marker.is_some() {
+			return Err(ProviderError::new(
+				"The XRP Ledger returned too many trust line pages.",
+			));
 		}
 		Ok(Snapshot {
 			read_networks: vec![network],

@@ -49,7 +49,7 @@ fn sol_reader(book: &Book) -> Arc<Scripted> {
 async fn book() -> Book {
 	let mut book = Book::new().await;
 	book.wallets.throttle = chrono::Duration::minutes(5);
-	book.wallets.http = Arc::new(FakeHttp::new(|_| Ok(HttpResponse::status(404, ""))));
+	book.wallets.http = Arc::new(FakeHttp::new(|_| Ok(HttpResponse::ok(r#"{"coins":{}}"#))));
 	let reader = sol_reader(&book);
 	book.script(reader);
 	book
@@ -171,14 +171,14 @@ async fn a_revaluation_makes_no_provider_call() {
 }
 
 #[tokio::test]
-async fn a_manual_sync_racing_the_job_leaves_one_consistent_valuation() {
+async fn sequential_job_and_manual_sync_leave_one_consistent_valuation() {
 	let book = book().await;
 	let wallet = seed_wallet(&book, None, WALLET_A).await;
-	let (_, manual) = tokio::join!(
-		refresh::run(&book.wallets),
-		book.wallets.sync(book.caller(), wallet, false)
-	);
-	manual.unwrap();
+	refresh::run(&book.wallets).await;
+	book.wallets
+		.sync(book.caller(), wallet, false)
+		.await
+		.unwrap();
 	let account = book.wallet(wallet).await.unwrap().account_id;
 	let valuations = AccountValuation::query()
 		.filter(|v| v.account_id.eq(account))
@@ -310,5 +310,54 @@ async fn an_archived_entity_is_skipped_and_the_system_refresh_needs_no_person() 
 	assert_code(
 		book.wallets.sync(Caller::System, wallet, true).await,
 		"ValidationException",
+	);
+}
+
+#[tokio::test]
+async fn a_panicking_reader_records_a_fixed_error_and_the_next_wallet_refreshes() {
+	let mut book = book().await;
+	let a = seed_wallet(&book, Some(base() - chrono::Duration::days(2)), WALLET_A).await;
+	let b = seed_wallet(&book, None, WALLET_B).await;
+	book.script(Scripted::new(|request| {
+		async move {
+			if request.address == WALLET_A {
+				panic!("synthetic reader failure");
+			}
+			Ok(snapshot(None, vec![]))
+		}
+	}));
+	let report = refresh::run(&book.wallets).await;
+	assert_eq!((report.skipped, report.reads), (1, 1));
+	assert_eq!(
+		book.wallet(a).await.unwrap().last_sync_error.as_deref(),
+		Some(crate::wallets::service::GENERIC_FAILURE)
+	);
+	assert_eq!(book.wallet(b).await.unwrap().sync_status, "synced");
+}
+
+#[tokio::test]
+async fn a_failed_price_sweep_preserves_even_expired_holding_prices() {
+	let mut book = book().await;
+	let wallet = book.connect_with(sol_reader(&book)).await;
+	book.set_now(base() + chrono::Duration::days(8));
+	book.wallets.read_cap = 0;
+	book.wallets.http = Arc::new(FakeHttp::new(|_| Ok(HttpResponse::status(503, ""))));
+	let unavailable = refresh::run(&book.wallets).await;
+	assert_eq!(unavailable.processed, 0);
+	assert_eq!(
+		book.account(wallet.account_id).await.unwrap().balance_minor,
+		10000
+	);
+	book.db.run_script("DROP TABLE asset_price").await.unwrap();
+	let report = refresh::run(&book.wallets).await;
+	assert_eq!(report.processed, 0);
+	assert_eq!(
+		WalletHolding::query()
+			.filter(|h| h.wallet_id.eq(wallet.id))
+			.one(&book.db)
+			.await
+			.unwrap()
+			.value_minor,
+		Some(10000)
 	);
 }

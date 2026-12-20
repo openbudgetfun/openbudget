@@ -16,7 +16,7 @@ use crate::wallets::network::ChainFamily;
 use crate::wallets::network::Network;
 use crate::wallets::service::Preview;
 
-const EVM_ADDRESS: &str = "0x1111111111111111111111111111111111111111";
+pub(super) const EVM_ADDRESS: &str = "0x1111111111111111111111111111111111111111";
 const ETH_QUANTITY: &str = "1000000000000000000";
 
 fn window_start() -> DateTime<Utc> {
@@ -24,7 +24,7 @@ fn window_start() -> DateTime<Utc> {
 }
 
 /// A reader that answers one EVM network: 1 ETH at $1.
-fn preview_provider() -> Arc<Scripted> {
+pub(super) fn preview_provider() -> Arc<Scripted> {
 	Scripted::fixed(snapshot_on(
 		Network::EthereumMainnet,
 		Some(vec![holding_on(
@@ -134,10 +134,13 @@ async fn when_an_hour_has_passed_then_the_window_restarts_at_one() {
 }
 
 #[tokio::test]
-async fn when_25_previews_race_then_exactly_20_are_read() {
+async fn sequential_25_previews_allow_exactly_20_reads() {
 	let provider = preview_provider();
 	let book = book(provider.clone()).await;
-	let results = futures_util::future::join_all((0..25).map(|_| read_preview(&book))).await;
+	let mut results = Vec::new();
+	for _ in 0..25 {
+		results.push(read_preview(&book).await);
+	}
 	let read = results.iter().filter(|r| r.is_ok()).count();
 	let refused = results
 		.iter()

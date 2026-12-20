@@ -9,6 +9,8 @@ mod endpoint;
 mod lock_order;
 mod math;
 mod multi_network;
+#[cfg(feature = "history-rehearsal")]
+mod postgres;
 mod preview_rate_window;
 mod price_quality;
 mod prices;

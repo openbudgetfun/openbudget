@@ -207,7 +207,10 @@ pub async fn fetch_usd_quotes(
 			None => {
 				match request_json(
 					http,
-					format!("{BASE}/v2/collections/{collection}/stats"),
+					format!(
+						"{BASE}/v2/collections/{}/stats",
+						super::http::encode_component(&collection)
+					),
 					"Magic Eden collection stats endpoint failed",
 					warnings,
 				)

@@ -1,14 +1,4 @@
-//! Port of `wallet_account_lock_order_concurrency_test.dart`: wallet rows
-//! cascade from their account, so a wallet write takes the account before
-//! the wallet, and a wallet write racing an account delete or a manual
-//! valuation settles without a deadlock and leaves consistent facts.
-//!
-//! The earlier server staged these races in PostgreSQL with a held row lock
-//! and a blocked-backend barrier. The test database is one SQLite
-//! connection, which serialises transactions, so here the two writes run
-//! concurrently on one task and interleave at every await. The
-//! `FOR UPDATE` order itself is PostgreSQL-only (see `lock_row` in the
-//! service).
+//! Single-connection SQLite checks the final account and wallet facts after sequential writes.
 
 use std::time::Duration;
 
@@ -74,7 +64,11 @@ async fn seed(book: &mut Book) -> Fixture {
 	}
 }
 
-async fn call(book: &Book, method: &str, body: serde_json::Value) -> Result<(), ApiError> {
+pub(super) async fn call(
+	book: &Book,
+	method: &str,
+	body: serde_json::Value,
+) -> Result<(), ApiError> {
 	Box::pin(crate::api::budget::dispatch(
 		&book.state,
 		"account",
@@ -90,10 +84,10 @@ async fn settle<A, B>(first: impl Future<Output = A>, second: impl Future<Output
 	// Both futures are large; boxing keeps them off the test thread's stack.
 	let (first, second) = (Box::pin(first), Box::pin(second));
 	Box::pin(tokio::time::timeout(Duration::from_secs(30), async {
-		tokio::join!(first, second)
+		(first.await, second.await)
 	}))
 	.await
-	.expect("wallet writes must never deadlock")
+	.expect("sequential writes timed out")
 }
 
 /// Runs `body` on a thread with a 32 MiB stack: the account router's
@@ -119,11 +113,13 @@ fn today(book: &Book) -> DateTime<Utc> {
 
 async fn today_valuation(book: &Book, account: Id<Account>) -> Option<AccountValuation> {
 	let date = today(book);
-	AccountValuation::query()
+	let rows = AccountValuation::query()
 		.filter(|v| v.account_id.eq(account) & v.valuation_date.eq(date))
-		.first(&book.db)
+		.all(&book.db)
 		.await
-		.unwrap()
+		.unwrap();
+	assert!(rows.len() <= 1);
+	rows.into_iter().next()
 }
 
 /// A completed delete removes the wallet with its account; a completed
@@ -161,11 +157,11 @@ async fn expect_consistent_wallet_facts(
 }
 
 #[test]
-fn when_a_wallet_sync_races_an_account_delete_then_neither_deadlocks() {
+fn sequential_sync_then_delete_keeps_consistent_facts() {
 	on_big_stack(async {
 		let mut book = Book::new().await;
 		let fixture = seed(&mut book).await;
-		let (_, delete) = settle(
+		let (sync, delete) = settle(
 			book.wallets.sync(book.caller(), fixture.wallet, true),
 			call(
 				&book,
@@ -174,16 +170,17 @@ fn when_a_wallet_sync_races_an_account_delete_then_neither_deadlocks() {
 			),
 		)
 		.await;
+		sync.unwrap();
 		expect_consistent_wallet_facts(&book, &fixture, delete).await;
 	});
 }
 
 #[test]
-fn when_reconnecting_an_existing_wallet_races_an_account_delete_then_neither_deadlocks() {
+fn sequential_reconnect_then_delete_keeps_consistent_facts() {
 	on_big_stack(async {
 		let mut book = Book::new().await;
 		let fixture = seed(&mut book).await;
-		let (_, delete) = settle(
+		let (connected, delete) = settle(
 			book.wallets.connect(
 				book.caller(),
 				book.entity.id,
@@ -200,18 +197,22 @@ fn when_reconnecting_an_existing_wallet_races_an_account_delete_then_neither_dea
 			),
 		)
 		.await;
+		let connected = connected.unwrap();
+		assert_eq!(
+			(connected.id, connected.account_id),
+			(fixture.wallet, fixture.account)
+		);
+		assert!(!book.events().is_empty());
 		expect_consistent_wallet_facts(&book, &fixture, delete).await;
 	});
 }
 
 #[test]
-fn when_a_manual_valuation_races_a_wallet_sync_then_both_settle_with_one_consistent_valuation_and_neither_deadlocks()
- {
+fn sequential_manual_valuation_then_sync_keeps_consistent_facts() {
 	on_big_stack(async {
 		let mut book = Book::new().await;
 		let fixture = seed(&mut book).await;
-		let (sync, set) = settle(
-			book.wallets.sync(book.caller(), fixture.wallet, true),
+		let (set, sync) = settle(
 			call(
 				&book,
 				"setValuation",
@@ -222,17 +223,134 @@ fn when_a_manual_valuation_races_a_wallet_sync_then_both_settle_with_one_consist
 					"note": "manual while syncing",
 				}),
 			),
+			book.wallets.sync(book.caller(), fixture.wallet, true),
 		)
 		.await;
-		// Neither write deadlocks; either may lose the race in its own words.
-		let _ = (sync, set);
+		sync.unwrap();
+		set.unwrap();
 		let account = book.account(fixture.account).await.unwrap();
 		let valuation = today_valuation(&book, fixture.account).await.unwrap();
-		assert!(
-			[15000, 99900].contains(&valuation.value_minor),
-			"the valuation that commits last is the stored one"
-		);
-		assert!(["wallet", "manual"].contains(&valuation.source.as_str()));
+		assert_eq!(valuation.value_minor, 15000);
+		assert_eq!(valuation.source, "wallet");
 		assert_eq!(account.balance_minor, valuation.value_minor);
+	});
+}
+
+pub(super) fn expected_after_manual(result: Result<(), ApiError>) -> (i64, &'static str) {
+	match result {
+		Ok(()) => (99900, "manual"),
+		Err(error) => {
+			// The insert-only handler can reject an existing daily key.
+			assert_eq!(
+				error.message,
+				"a `account_valuation` row with the same unique value already exists"
+			);
+			(15000, "wallet")
+		}
+	}
+}
+
+#[test]
+fn sequential_sync_then_manual_valuation_matches_the_last_committed_writer() {
+	on_big_stack(async {
+		let mut book = Book::new().await;
+		let fixture = seed(&mut book).await;
+		book.wallets
+			.sync(book.caller(), fixture.wallet, true)
+			.await
+			.unwrap();
+		let prior = today_valuation(&book, fixture.account).await.unwrap();
+		let result = call(
+			&book,
+			"setValuation",
+			json!({
+				"accountId": fixture.account.to_string(),
+				"valuationDate": today(&book).to_rfc3339(),
+				"valueMinor": 99900,
+			}),
+		)
+		.await;
+		let expected = expected_after_manual(result);
+		let valuation = today_valuation(&book, fixture.account).await.unwrap();
+		assert_eq!(valuation.id, prior.id);
+		assert_eq!((valuation.value_minor, valuation.source.as_str()), expected);
+		book.expect_balances_consistent().await;
+	});
+}
+
+#[test]
+fn sync_and_revaluation_keep_the_later_stored_balance() {
+	on_big_stack(async {
+		let mut book = Book::new().await;
+		let fixture = seed(&mut book).await;
+		call(
+			&book,
+			"setValuation",
+			json!({
+				"accountId": fixture.account.to_string(),
+				"valuationDate": "2026-01-02",
+				"valueMinor": 99900,
+			}),
+		)
+		.await
+		.unwrap();
+		book.wallets
+			.sync(book.caller(), fixture.wallet, true)
+			.await
+			.unwrap();
+		let prior = today_valuation(&book, fixture.account).await.unwrap();
+		assert_eq!(prior.value_minor, 15000);
+		book.expect_balances_consistent().await;
+		book.wallets
+			.revalue(book.caller(), fixture.wallet, Some(&Default::default()))
+			.await
+			.unwrap();
+		let updated = today_valuation(&book, fixture.account).await.unwrap();
+		assert_eq!(updated.id, prior.id);
+		assert_eq!(
+			book.account(fixture.account).await.unwrap().balance_minor,
+			99900
+		);
+		book.expect_balances_consistent().await;
+	});
+}
+
+#[test]
+fn sequential_delete_then_reconnect_creates_and_publishes_only_the_replacement() {
+	on_big_stack(async {
+		let mut book = Book::new().await;
+		let fixture = seed(&mut book).await;
+		call(
+			&book,
+			"delete",
+			json!({"accountId":fixture.account.to_string()}),
+		)
+		.await
+		.unwrap();
+		assert!(book.wallet(fixture.wallet).await.is_none());
+		assert!(book.account(fixture.account).await.is_none());
+		book.clear_events();
+		let replacement = book
+			.connect_as(WALLET_A, Some("Reconnected"))
+			.await
+			.unwrap();
+		assert_ne!(replacement.id, fixture.wallet);
+		assert_ne!(replacement.account_id, fixture.account);
+		assert_eq!(replacement.sync_status, "synced");
+		let accounts = Account::query().all(&book.db).await.unwrap();
+		let wallets = Wallet::query().all(&book.db).await.unwrap();
+		assert_eq!(accounts.len(), 1);
+		assert_eq!(wallets.len(), 1);
+		assert_eq!(wallets[0].id, replacement.id);
+		assert_eq!(accounts[0].id, replacement.account_id);
+		assert_eq!(accounts[0].balance_minor, 15000);
+		let events = book.events();
+		assert!(!events.is_empty());
+		assert!(
+			events
+				.iter()
+				.all(|(_, id)| *id == Some(replacement.account_id))
+		);
+		book.expect_balances_consistent().await;
 	});
 }

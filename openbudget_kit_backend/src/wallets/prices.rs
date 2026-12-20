@@ -125,7 +125,11 @@ async fn coingecko_json(
 		return None;
 	}
 	match serde_json::from_str(&response.body) {
-		Ok(value) => Some(value),
+		Ok(value @ Value::Object(_)) => Some(value),
+		Ok(_) => {
+			warnings.push(format!("{prefix} returned an unexpected payload."));
+			None
+		}
 		Err(_) => {
 			warnings.push(format!("{prefix} response could not be parsed."));
 			None
@@ -298,7 +302,14 @@ pub async fn fetch_defillama(
 	vendor::record("defillama");
 	let prefix = "DefiLlama prices/current";
 	let request = HttpRequest::get(
-		format!("{DEFILLAMA_BASE}/{}", coins.join(",")),
+		format!(
+			"{DEFILLAMA_BASE}/{}",
+			coins
+				.iter()
+				.map(|key| encode_component(key))
+				.collect::<Vec<_>>()
+				.join(",")
+		),
 		Duration::from_secs(15),
 	)
 	.header("accept", "application/json")
@@ -320,7 +331,10 @@ pub async fn fetch_defillama(
 	}
 	match serde_json::from_str::<Value>(&response.body) {
 		Ok(Value::Object(decoded)) => parse_defillama_response(&decoded),
-		Ok(_) => BTreeMap::new(),
+		Ok(_) => {
+			warnings.push(format!("{prefix} returned an unexpected payload."));
+			BTreeMap::new()
+		}
 		Err(_) => {
 			warnings.push(format!("{prefix} response could not be parsed."));
 			BTreeMap::new()
@@ -367,6 +381,17 @@ pub async fn resolve(
 	keys: impl IntoIterator<Item = (Network, String)>,
 	now: DateTime<Utc>,
 ) -> Result<HashMap<(Network, String), Option<ResolvedPrice>>, DbError> {
+	resolve_with_warnings(db, http, keys_setting, keys, now, &mut Vec::new()).await
+}
+
+pub(super) async fn resolve_with_warnings(
+	db: &Db,
+	http: &dyn HttpTransport,
+	keys_setting: &CoinGeckoKeys,
+	keys: impl IntoIterator<Item = (Network, String)>,
+	now: DateTime<Utc>,
+	warnings: &mut Vec<String>,
+) -> Result<HashMap<(Network, String), Option<ResolvedPrice>>, DbError> {
 	let mut normalized: Vec<(Network, String)> = Vec::new();
 	for (network, asset) in keys {
 		let asset = asset.trim().to_owned();
@@ -402,7 +427,7 @@ pub async fn resolve(
 	if misses.is_empty() {
 		return Ok(result);
 	}
-	let mut warnings = Vec::new();
+
 	let mut to_write: Vec<ResolvedPrice> = Vec::new();
 	let mut native_ids = Vec::new();
 	let mut by_platform: Vec<(&'static str, Vec<String>)> = Vec::new();
@@ -421,12 +446,11 @@ pub async fn resolve(
 	let native_prices = if native_ids.is_empty() {
 		HashMap::new()
 	} else {
-		fetch_simple_prices(http, keys_setting, native_ids, &mut warnings).await
+		fetch_simple_prices(http, keys_setting, native_ids, warnings).await
 	};
 	let mut token_prices: HashMap<&'static str, HashMap<String, f64>> = HashMap::new();
 	for (platform, contracts) in by_platform {
-		let prices =
-			fetch_token_prices(http, keys_setting, platform, contracts, &mut warnings).await;
+		let prices = fetch_token_prices(http, keys_setting, platform, contracts, warnings).await;
 		token_prices.insert(platform, prices);
 	}
 	let fresh =
@@ -485,7 +509,7 @@ pub async fn resolve(
 		let quotes = if dl_keys.is_empty() {
 			BTreeMap::new()
 		} else {
-			fetch_defillama(http, dl_keys, &mut warnings).await
+			fetch_defillama(http, dl_keys, warnings).await
 		};
 		for (key, quote) in quotes {
 			let Some((network, asset)) = original.get(&key) else {

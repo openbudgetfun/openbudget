@@ -39,6 +39,7 @@ async fn when_connecting_atomically_then_creates_a_fixed_crypto_account() {
 	assert!(!account.on_budget);
 	assert_eq!(account.name, "Crypto account");
 	assert_eq!(account.balance_minor, 15000);
+	book.expect_balances_consistent().await;
 }
 
 #[tokio::test]
@@ -57,10 +58,11 @@ async fn when_connecting_twice_then_reuses_the_same_wallet_and_account() {
 		.await
 		.unwrap();
 	assert_eq!(accounts.len(), 1);
+	book.expect_balances_consistent().await;
 }
 
 #[tokio::test]
-async fn when_two_connects_race_then_exactly_one_wallet_and_account_win() {
+async fn sequential_connect_is_idempotent_for_wallet_and_account() {
 	let mut book = Book::new().await;
 	book.script(Scripted::fixed(snapshot(None, vec![])));
 	let connect = || {
@@ -74,7 +76,7 @@ async fn when_two_connects_race_then_exactly_one_wallet_and_account_win() {
 			None,
 		)
 	};
-	let (first, second) = tokio::join!(connect(), connect());
+	let (first, second) = (connect().await, connect().await);
 	assert_eq!(first.unwrap().id, second.unwrap().id);
 	let wallets = Wallet::query()
 		.filter(|w| w.entity_id.eq(book.entity.id) & w.address.eq(WALLET_A.to_owned()))
@@ -88,6 +90,7 @@ async fn when_two_connects_race_then_exactly_one_wallet_and_account_win() {
 		.await
 		.unwrap();
 	assert_eq!(accounts.len(), 1);
+	book.expect_balances_consistent().await;
 }
 
 #[tokio::test]
@@ -103,6 +106,7 @@ async fn when_the_address_is_not_32_base58_bytes_then_rejects_it() {
 		.await
 		.unwrap();
 	assert!(wallets.is_empty());
+	book.expect_balances_consistent().await;
 }
 
 #[tokio::test]
@@ -122,6 +126,7 @@ async fn when_another_owner_connects_then_rejects_the_foreign_entity() {
 		)
 		.await;
 	assert_code(result, "ForbiddenException");
+	book.expect_balances_consistent().await;
 }
 
 #[tokio::test]
@@ -141,6 +146,7 @@ async fn when_the_entity_is_archived_then_rejects_the_write() {
 		)
 		.await;
 	assert_code(result, "ValidationException");
+	book.expect_balances_consistent().await;
 }
 
 #[tokio::test]
@@ -153,6 +159,7 @@ async fn when_the_initial_sync_fails_then_keeps_the_wallet_usable() {
 	let account = book.account(wallet.account_id).await.unwrap();
 	assert_eq!(account.kind, "crypto");
 	assert_eq!(account.balance_minor, 0);
+	book.expect_balances_consistent().await;
 }
 
 #[tokio::test]
@@ -170,6 +177,7 @@ async fn when_a_later_sync_succeeds_then_clears_the_failed_status() {
 	let reread = book.wallet(wallet.id).await.unwrap();
 	assert_eq!(reread.sync_status, "synced");
 	assert_eq!(reread.last_sync_error, None);
+	book.expect_balances_consistent().await;
 }
 
 #[tokio::test]
@@ -190,6 +198,7 @@ async fn when_the_network_is_devnet_then_stores_that_network_only() {
 		.unwrap();
 	assert_eq!(wallet.network, "solanaDevnet");
 	assert_eq!(wallet.address, WALLET_A);
+	book.expect_balances_consistent().await;
 }
 
 // Given WalletEndpoint reads
@@ -250,6 +259,7 @@ async fn when_another_owner_reads_then_rejects_every_path() {
 		"ForbiddenException",
 	);
 	assert_code(w.disconnect(me, id, false).await, "ForbiddenException");
+	book.expect_balances_consistent().await;
 }
 
 #[tokio::test]
@@ -280,6 +290,7 @@ async fn when_ids_are_missing_then_every_path_is_not_found() {
 		w.disconnect(me, missing_wallet, false).await,
 		"NotFoundException",
 	);
+	book.expect_balances_consistent().await;
 }
 
 #[tokio::test]
@@ -323,6 +334,7 @@ async fn when_listing_one_entity_then_returns_its_wallets_only() {
 		.unwrap()
 		.unwrap();
 	assert_eq!(found.id, wallet.id);
+	book.expect_balances_consistent().await;
 }
 
 // Given WalletEndpoint sync
@@ -364,6 +376,7 @@ async fn when_syncing_then_values_holdings_exactly_and_writes_today_once() {
 		23000
 	);
 	assert_eq!(book.valuations(wallet.account_id).await.len(), 1);
+	book.expect_balances_consistent().await;
 }
 
 #[tokio::test]
@@ -386,6 +399,7 @@ async fn when_quantity_exceeds_2_pow_53_then_persists_and_values_it_exactly() {
 		book.account(wallet.account_id).await.unwrap().balance_minor,
 		900_719_925
 	);
+	book.expect_balances_consistent().await;
 }
 
 #[tokio::test]
@@ -403,6 +417,7 @@ async fn when_a_usd_value_needs_rounding_then_rounds_half_up_once() {
 		.await
 		.unwrap();
 	assert_eq!(holdings[0].value_minor, Some(101));
+	book.expect_balances_consistent().await;
 }
 
 #[tokio::test]
@@ -447,6 +462,7 @@ async fn when_a_holding_is_an_nft_then_keeps_token_program_and_metadata() {
 	assert!(nft.metadata_json.as_deref().unwrap().contains("V1_NFT"));
 	assert_eq!(nft.symbol.as_deref(), Some("EAR"));
 	assert_eq!(nft.name.as_deref(), Some("Earring"));
+	book.expect_balances_consistent().await;
 }
 
 #[tokio::test]
@@ -483,6 +499,7 @@ async fn when_the_provider_has_no_price_then_marks_unpriced_and_warns() {
 		book.account(wallet.account_id).await.unwrap().balance_minor,
 		0
 	);
+	book.expect_balances_consistent().await;
 }
 
 #[tokio::test]
@@ -522,6 +539,7 @@ async fn when_a_fresh_quote_disappears_then_reuses_it_as_clearly_cached() {
 		book.account(wallet.account_id).await.unwrap().balance_minor,
 		200
 	);
+	book.expect_balances_consistent().await;
 }
 
 #[tokio::test]
@@ -543,6 +561,7 @@ async fn when_a_quote_is_malformed_then_ignores_it_without_losing_the_sync() {
 	assert_eq!(result.unpriced_holding_count, 1);
 	assert!(result.warnings.join(" ").contains("Ignoring GBP price"));
 	assert!(result.warnings.join(" ").contains("invalid provider price"));
+	book.expect_balances_consistent().await;
 }
 
 #[tokio::test]
@@ -588,6 +607,7 @@ async fn when_the_provider_fails_entirely_then_keeps_the_last_facts() {
 	assert_eq!(failed.sync_status, "failed");
 	assert!(failed.last_sync_error.unwrap().contains("chain offline"));
 	assert!(book.events().is_empty());
+	book.expect_balances_consistent().await;
 }
 
 #[tokio::test]
@@ -649,6 +669,7 @@ async fn when_the_provider_is_late_then_does_not_overwrite_newer_facts() {
 	assert_eq!(holdings[0].value_minor, Some(200));
 	assert_eq!(holdings[0].unit_price.as_deref(), Some("2"));
 	assert_eq!(late.total_value_minor, Some(200));
+	book.expect_balances_consistent().await;
 }
 
 #[tokio::test]
@@ -665,6 +686,7 @@ async fn when_the_entity_is_archived_then_rejects_the_sync_before_fetching() {
 		"ValidationException",
 	);
 	assert_eq!(provider.calls(), calls);
+	book.expect_balances_consistent().await;
 }
 
 #[tokio::test]
@@ -701,6 +723,7 @@ async fn when_the_commit_is_unsafe_then_rolls_back_the_whole_sync() {
 		100
 	);
 	assert!(book.events().is_empty());
+	book.expect_balances_consistent().await;
 }
 
 // Given WalletEndpoint sync throttle
@@ -728,6 +751,7 @@ async fn when_syncing_twice_within_5_minutes_then_makes_one_provider_call() {
 		throttled.warnings,
 		["Sync throttled; returned the last result."]
 	);
+	book.expect_balances_consistent().await;
 }
 
 // Given WalletEndpoint transactions
@@ -792,6 +816,7 @@ async fn when_syncing_twice_then_upserts_by_signature_without_duplicates() {
 		.await
 		.unwrap();
 	assert_eq!(stored.len(), 3);
+	book.expect_balances_consistent().await;
 }
 
 #[tokio::test]
@@ -826,6 +851,7 @@ async fn when_a_later_page_fails_then_keeps_the_cursor_and_facts() {
 		.await
 		.unwrap();
 	assert_eq!(rows.len(), 1);
+	book.expect_balances_consistent().await;
 }
 
 #[tokio::test]
@@ -900,6 +926,7 @@ async fn when_re_syncing_then_preserves_user_metadata() {
 			.await,
 		"ValidationException",
 	);
+	book.expect_balances_consistent().await;
 }
 
 #[tokio::test]
@@ -945,6 +972,7 @@ async fn when_listing_then_bounds_limits_and_pages_deterministically() {
 			"ValidationException",
 		);
 	}
+	book.expect_balances_consistent().await;
 }
 
 #[tokio::test]
@@ -1004,6 +1032,7 @@ async fn when_tax_years_span_a_fiscal_year_then_groups_exactly() {
 		assert_eq!(summary.cost_basis_minor, 1000);
 		assert_eq!(summary.realized_pnl_minor, 0);
 	}
+	book.expect_balances_consistent().await;
 }
 
 // Given WalletEndpoint disconnect
@@ -1031,6 +1060,7 @@ async fn when_delete_account_is_false_then_keeps_the_account_and_history() {
 			.value_minor,
 		valuation.value_minor
 	);
+	book.expect_balances_consistent().await;
 }
 
 #[tokio::test]
@@ -1046,6 +1076,7 @@ async fn when_delete_account_is_true_then_removes_the_wallet_and_account() {
 	assert!(book.wallet(wallet.id).await.is_none());
 	assert!(book.account(wallet.account_id).await.is_none());
 	assert!(book.today_valuation(wallet.account_id).await.is_none());
+	book.expect_balances_consistent().await;
 }
 
 // Given wallet events
@@ -1071,6 +1102,7 @@ async fn when_a_sync_commits_then_publishes_only_after_the_commit() {
 		["accounts", "transactions"]
 	);
 	assert!(events.iter().all(|e| e.1 == Some(wallet.account_id)));
+	book.expect_balances_consistent().await;
 }
 
 #[tokio::test]
@@ -1081,6 +1113,7 @@ async fn when_connect_creates_the_account_then_publishes_an_account_event() {
 	let events = book.events();
 	assert_eq!(events[0].0, "accounts");
 	assert!(events[0].1.is_some());
+	book.expect_balances_consistent().await;
 }
 
 #[tokio::test]
@@ -1095,4 +1128,42 @@ async fn when_the_system_refresh_syncs_then_it_needs_no_signed_in_person() {
 		.await
 		.unwrap();
 	assert_eq!(result.holding_count, 1);
+	book.expect_balances_consistent().await;
+}
+
+#[tokio::test]
+async fn viewer_may_read_network_states_holdings_and_transactions_but_cannot_sync() {
+	let mut book = Book::new().await;
+	let wallet = book
+		.connect_with(Scripted::fixed(snapshot(None, vec![incoming("sig", None)])))
+		.await;
+	let viewer = book.other().await;
+	openbudget_db::NewEntityMember {
+		entity_id: book.entity.id,
+		user_id: viewer.user,
+		role: "viewer".into(),
+		invited_by_id: Some(book.user),
+	}
+	.insert(&book.db)
+	.await
+	.unwrap();
+	let caller = viewer.caller();
+	book.wallets
+		.list_network_states(caller, wallet.id)
+		.await
+		.unwrap();
+	book.wallets.list_holdings(caller, wallet.id).await.unwrap();
+	assert_eq!(
+		book.wallets
+			.list_transactions(caller, wallet.id, None, None)
+			.await
+			.unwrap()
+			.len(),
+		1
+	);
+	assert_code(
+		book.wallets.sync(caller, wallet.id, true).await,
+		"ForbiddenException",
+	);
+	book.expect_balances_consistent().await;
 }

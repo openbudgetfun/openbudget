@@ -399,6 +399,7 @@ async fn provider_bitpay_when_fetched_then_spent_outputs_reduce_quantity_raw() {
 		.fetch_snapshot(&request_for("3E8ociqZa9mZUSwGdSmAEMAoAxBK3FNDcd"))
 		.await
 		.unwrap();
+	assert_eq!(snapshot.holdings.len(), 1);
 	assert_eq!(snapshot.holdings[0].quantity_raw, BigInt::from(58942));
 }
 
@@ -413,6 +414,7 @@ async fn provider_when_both_stat_groups_are_zero_then_the_holding_is_zero() {
 		.fetch_snapshot(&request_for(GENESIS_ADDRESS))
 		.await
 		.unwrap();
+	assert_eq!(snapshot.holdings.len(), 1);
 	assert_eq!(snapshot.holdings[0].quantity_raw, BigInt::from(0));
 }
 

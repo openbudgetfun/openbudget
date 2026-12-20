@@ -10,6 +10,7 @@
 
 pub mod address;
 pub mod bitcoin;
+mod chain_json;
 pub mod decimal;
 pub mod http;
 pub mod interpreter;
@@ -258,6 +259,9 @@ pub async fn dispatch(
 				Some(raw) => Some(crate::api::budget::parse_timestamp(&raw)?),
 				None => None,
 			};
+			let before_id = optional_text(&args, "beforeId")?
+				.map(|id| parse_id(&id, "beforeId"))
+				.transpose()?;
 			let limit = match args.get("limit") {
 				None | Some(Value::Null) => None,
 				Some(value) => {
@@ -270,7 +274,7 @@ pub async fn dispatch(
 			};
 			Value::Array(
 				wallets
-					.list_transactions(caller, wallet_id, before, limit)
+					.transaction_page(caller, wallet_id, before, before_id, limit)
 					.await?
 					.iter()
 					.map(service::transaction_json)

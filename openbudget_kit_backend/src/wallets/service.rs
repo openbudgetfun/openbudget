@@ -33,7 +33,6 @@ use openbudget_db::NewAccountValuation;
 use openbudget_db::NewWallet;
 use openbudget_db::NewWalletHolding;
 use openbudget_db::NewWalletNetworkState;
-use openbudget_db::NewWalletPreviewRateWindow;
 use openbudget_db::NewWalletTransaction;
 use openbudget_db::Read;
 use openbudget_db::Statement;
@@ -88,7 +87,8 @@ pub const PREVIEW_LIMIT: i32 = 20;
 /// How long a stored price still counts once no source quotes it.
 const CACHED_PRICE_LIFETIME: chrono::Duration = chrono::Duration::days(7);
 const THROTTLED_WARNING: &str = "Sync throttled; returned the last result.";
-const GENERIC_FAILURE: &str = "The wallet could not be synced. Your saved figures are unchanged.";
+pub(super) const GENERIC_FAILURE: &str =
+	"The wallet could not be synced. Your saved figures are unchanged.";
 
 /// Tells the apps that an entity's accounts or transactions changed, after
 /// the change commits. `scope` is `accounts` or `transactions`.
@@ -271,6 +271,8 @@ impl Wallets {
 		let connection = self
 			.db()
 			.transaction(async |tx| {
+				// Serialize the lookup and creation even when no wallet exists yet.
+				lock_row(tx, "entity", entity_id.uuid()).await?;
 				let entity = fresh_entity(tx, entity_id).await?;
 				require_writable(&entity)?;
 				let existing = Wallet::query()
@@ -353,23 +355,7 @@ impl Wallets {
 				.await?;
 				Ok::<_, ApiError>(wallet)
 			})
-			.await;
-		let connection = match connection {
-			Ok(wallet) => wallet,
-			// Two connects raced: the loser's insert hit the unique address.
-			Err(error) if error.code == "InternalError" => {
-				Wallet::query()
-					.filter(|w| {
-						w.entity_id.eq(entity_id)
-							& w.network.eq(network.name().to_owned())
-							& w.address.eq(address.clone())
-					})
-					.first(self.db())
-					.await?
-					.ok_or(error)?
-			}
-			Err(error) => return Err(error),
-		};
+			.await?;
 		self.publish(
 			connection.entity_id,
 			"accounts",
@@ -1282,7 +1268,7 @@ impl Wallets {
 	/// Records a failed read without touching the facts: the wallet's status
 	/// and message, and each attempted network's reason. A newer success
 	/// wins, and an archived entity is left alone.
-	async fn mark_failed(
+	pub(super) async fn mark_failed(
 		&self,
 		wallet_id: Id<Wallet>,
 		started_at: DateTime<Utc>,
@@ -1529,47 +1515,29 @@ impl Wallets {
 	/// count too, so retrying never resets the window.
 	async fn require_preview_allowance(&self, user: Id<AuthAccount>) -> Result<(), ApiError> {
 		let now = self.now();
-		let mut attempt = 0;
-		let count = loop {
-			let outcome = self
-				.db()
-				.transaction(async |tx| {
-					let row = WalletPreviewRateWindow::query()
-						.filter(|w| w.user_id.eq(user))
-						.first(tx)
-						.await?;
-					match row {
-						None => {
-							NewWalletPreviewRateWindow {
-								user_id: user,
-								window_start: now,
-								request_count: 1,
-							}
-							.insert(tx)
-							.await?;
-							Ok::<_, DbError>(1)
-						}
-						Some(mut row) => {
-							if now - row.window_start >= chrono::Duration::hours(1) {
-								row.window_start = now;
-								row.request_count = 1;
-							} else {
-								row.request_count = row.request_count.saturating_add(1);
-							}
-							row.save(tx).await?;
-							Ok(row.request_count)
-						}
-					}
-				})
-				.await;
-			match outcome {
-				Ok(count) => break count,
-				// Two first previews raced on the unique user row.
-				Err(_) if attempt == 0 => attempt += 1,
-				Err(error) => return Err(error.into()),
-			}
+		let sql = "INSERT INTO wallet_preview_rate_window AS w
+            (id, user_id, window_start, request_count) VALUES ($1, $2, $3, 1)
+            ON CONFLICT (user_id) DO UPDATE SET
+            window_start = CASE WHEN w.window_start <= $4 THEN excluded.window_start
+                                ELSE w.window_start END,
+            request_count = CASE WHEN w.window_start <= $4 THEN 1
+                                 WHEN w.request_count = 2147483647 THEN w.request_count
+                                 ELSE w.request_count + 1 END
+            RETURNING request_count";
+		let args = vec![
+			DbValue::Uuid(uuid::Uuid::new_v4()),
+			DbValue::Uuid(user.uuid()),
+			DbValue::Timestamp(now),
+			DbValue::Timestamp(now - chrono::Duration::hours(1)),
+		];
+		let rows = Statement::new(sql, args)
+			.reads::<WalletPreviewRateWindow>()
+			.fetch(self.db())
+			.await?;
+		let Some([DbValue::Int(count)]) = rows.first().map(Vec::as_slice) else {
+			return Err(ApiError::internal("Preview count unavailable."));
 		};
-		if count > PREVIEW_LIMIT {
+		if *count > i64::from(PREVIEW_LIMIT) {
 			return Err(super::preview_rate_limited());
 		}
 		Ok(())
@@ -1786,6 +1754,18 @@ impl Wallets {
 		before: Option<DateTime<Utc>>,
 		limit: Option<i64>,
 	) -> Result<Vec<WalletTransaction>, ApiError> {
+		self.transaction_page(caller, wallet_id, before, None, limit)
+			.await
+	}
+
+	pub(super) async fn transaction_page(
+		&self,
+		caller: Caller,
+		wallet_id: Id<Wallet>,
+		before: Option<DateTime<Utc>>,
+		before_id: Option<Id<WalletTransaction>>,
+		limit: Option<i64>,
+	) -> Result<Vec<WalletTransaction>, ApiError> {
 		let wallet = self
 			.owned_wallet(caller, wallet_id, RoleLevel::Viewer)
 			.await?;
@@ -1801,25 +1781,36 @@ impl Wallets {
 		}
 		let size = u64::try_from(size).unwrap_or(1);
 		let mut query = WalletTransaction::query().filter(|t| t.wallet_id.eq(wallet_id));
-		if let Some(at) = before {
-			query = query.filter(|t| t.occurred_at.lt(Some(at)));
+		match (before, before_id) {
+			(Some(at), Some(id)) => {
+				query = query.filter(|t| {
+					t.occurred_at.lt(Some(at)) | (t.occurred_at.eq(Some(at)) & t.id.lt(id))
+				})
+			}
+			(Some(at), None) => query = query.filter(|t| t.occurred_at.lt(Some(at))),
+			_ => {}
 		}
-		// A NULL time sorts first under descending PostgreSQL order and last
-		// on SQLite, so the timed rows and the untimed rows are read apart.
-		let mut rows = query
-			.filter(|t| t.occurred_at.is_not_null())
-			.order_by(|t| t.occurred_at.desc())
-			.order_by(|t| t.slot.desc())
-			.order_by(|t| t.signature.desc())
-			.limit(size)
-			.all(self.db())
-			.await?;
-		if before.is_none() && rows.len() < size as usize {
+		// Read undated rows separately so both dialects put them last.
+		let mut rows = if before.is_none() && before_id.is_some() {
+			Vec::new()
+		} else {
+			query
+				.filter(|t| t.occurred_at.is_not_null())
+				.order_by(|t| t.occurred_at.desc())
+				.order_by(|t| t.id.desc())
+				.limit(size)
+				.all(self.db())
+				.await?
+		};
+		if (before.is_none() || before_id.is_some()) && rows.len() < size as usize {
+			let mut undated = WalletTransaction::query()
+				.filter(|t| t.wallet_id.eq(wallet_id) & t.occurred_at.is_null());
+			if let (None, Some(id)) = (before, before_id) {
+				undated = undated.filter(|t| t.id.lt(id));
+			}
 			rows.extend(
-				WalletTransaction::query()
-					.filter(|t| t.wallet_id.eq(wallet_id) & t.occurred_at.is_null())
-					.order_by(|t| t.slot.desc())
-					.order_by(|t| t.signature.desc())
+				undated
+					.order_by(|t| t.id.desc())
 					.limit(size - rows.len() as u64)
 					.all(self.db())
 					.await?,
@@ -2733,7 +2724,7 @@ fn decode_movements(
 		warnings.push(format!("Could not decode token transfers for {signature}."));
 		None
 	};
-	let Ok(Value::Array(items)) = serde_json::from_str::<Value>(raw) else {
+	let Some(Value::Array(items)) = super::chain_json::parse(raw) else {
 		return fail(warnings);
 	};
 	let mut movements = Vec::new();
@@ -2745,22 +2736,7 @@ fn decode_movements(
 		) else {
 			return fail(warnings);
 		};
-		let amount = match item.get("tokenAmount") {
-			Some(Value::Number(n)) => {
-				n.as_i64()
-					.map(BigInt::from)
-					.or_else(|| n.as_u64().map(BigInt::from))
-					// A fractional amount truncates, as the earlier server did.
-					.or_else(|| {
-						n.as_f64()
-							.filter(|f| f.is_finite())
-							.map(|f| BigInt::from(f.trunc() as i128))
-					})
-			}
-			Some(Value::String(s)) => s.parse::<BigInt>().ok(),
-			_ => None,
-		};
-		let Some(amount) = amount.filter(|a| a.sign() != Sign::Minus) else {
+		let Some(amount) = super::solana::movement_amount(item.get("tokenAmount")) else {
 			return fail(warnings);
 		};
 		if mint.trim().is_empty() {
@@ -2838,7 +2814,7 @@ fn safe_minor(value: i128, field: &str) -> Result<i64, ApiError> {
 	Ok(i64::try_from(value).unwrap_or_default())
 }
 
-fn short_address(value: &str) -> String {
+pub(super) fn short_address(value: &str) -> String {
 	let chars: Vec<char> = value.chars().collect();
 	if chars.len() <= 10 {
 		return value.to_owned();

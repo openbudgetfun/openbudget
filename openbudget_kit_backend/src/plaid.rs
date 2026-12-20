@@ -2,6 +2,7 @@
 mod client;
 mod fx;
 mod import;
+mod revoke;
 #[cfg(test)]
 mod tests;
 
@@ -46,6 +47,7 @@ fn wire(row: PlaidConnection) -> Wire {
 		plaid_institution_id: row.plaid_institution_id,
 		institution_name: row.institution_name,
 		sync_status: row.sync_status,
+		skipped_rows: None,
 		last_synced_at: row.last_synced_at.map(|d| d.to_rfc3339()),
 		// Older rows can contain entire provider responses.
 		last_sync_error: row.last_sync_error.map(|_| SYNC_FAILED.to_owned()),
@@ -91,27 +93,22 @@ pub async fn items_for_deletion(
 	if ids.is_empty() {
 		return Ok(Vec::new());
 	}
-	PlaidConnection::query()
+	let rows = PlaidConnection::query()
 		.filter(|p| p.entity_id.in_list(ids))
 		.all(tx)
-		.await
+		.await?;
+	for row in &rows {
+		revoke::enqueue(tx, row).await?;
+	}
+	Ok(rows)
 }
 
-/// Collect the owner's sealed rows inside the deletion transaction, then call
-/// this only after commit. A damaged item never blocks other revocations.
+/// Attempt the queued revocations only after the deletion commits.
 pub async fn revoke_items(state: &BackendState, connections: &[PlaidConnection]) {
 	if let Ok(config) = Config::load(state) {
-		revoke(&config.http, &config.key, connections).await;
-	}
-}
-
-async fn revoke(provider: &dyn Provider, key: &str, rows: &[PlaidConnection]) {
-	for row in rows {
-		if let Ok(token) = open(row, key) {
-			let _ = provider
-				.post("/item/remove", json!({"access_token":token}))
-				.await;
-		}
+		revoke::after_commit(&state.db, &config.http, &config.key, connections).await;
+	} else if !connections.is_empty() {
+		eprintln!("Plaid revocations deferred: configuration unavailable");
 	}
 }
 
@@ -181,16 +178,18 @@ async fn handle(
 				acc.plaid_connection_id = None;
 				acc.save(&tx).await?;
 			}
+			revoke::enqueue(&tx, &row).await?;
 			PlaidConnection::query()
 				.filter(|r| r.id.eq(id) & r.entity_id.eq(entity.id))
 				.delete(&tx)
 				.await?;
 			tx.commit().await?;
-			revoke(provider, &config.key, &[row]).await;
+			// PARITY-SEAM: Publish account changes after the disconnect commits.
+			revoke::after_commit(db, provider, &config.key, &[row]).await;
 			return Ok(encode_response(fmt, &()));
 		}
 		let updated = sync(state, provider, &config, &entity, row, false).await?;
-		return Ok(encode_response(fmt, &wire(updated)));
+		return Ok(encode_response(fmt, &updated));
 	}
 	if !matches!(
 		method,
@@ -323,7 +322,7 @@ async fn handle(
 		_ => field(&args, "publicToken").unwrap_or_default().to_owned(),
 	};
 	let connection = exchange(state, provider, &config, &entity, &public).await?;
-	Ok(encode_response(fmt, &wire(connection)))
+	Ok(encode_response(fmt, &connection))
 }
 
 async fn exchange(
@@ -332,7 +331,7 @@ async fn exchange(
 	config: &Config,
 	entity: &Entity,
 	public: &str,
-) -> Result<PlaidConnection, ApiError> {
+) -> Result<Wire, ApiError> {
 	let result: Value = post(
 		provider,
 		"/item/public_token/exchange",
@@ -390,10 +389,14 @@ async fn sync(
 	entity: &Entity,
 	row: PlaidConnection,
 	linked: bool,
-) -> Result<PlaidConnection, ApiError> {
+) -> Result<Wire, ApiError> {
 	let result = async {
 		let token = open(&row, &config.key)?;
-		import::refresh(state, provider, config, entity, &row, &token, linked).await
+		let (saved, skipped) =
+			import::refresh(state, provider, config, entity, &row, &token, linked).await?;
+		let mut response = wire(saved);
+		response.skipped_rows = Some(skipped);
+		Ok(response)
 	}
 	.await;
 	if result.is_err() {
@@ -420,5 +423,19 @@ pub fn router<S: Clone + Send + Sync + 'static>(_state: BackendState) -> Router<
 	Router::new()
 }
 
-/// The original service refreshes only on link and explicit sync.
-pub fn spawn_background(_state: &BackendState) {}
+/// Retry pending removals hourly. Account imports remain on demand.
+pub fn spawn_background(state: &BackendState) {
+	let state = state.clone();
+	tokio::spawn(async move {
+		loop {
+			tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
+			if let Ok(config) = Config::load(&state)
+				&& revoke::retry(&state.db, &config.http, &config.key)
+					.await
+					.is_err()
+			{
+				eprintln!("Plaid revoke retry deferred: database unavailable");
+			}
+		}
+	});
+}

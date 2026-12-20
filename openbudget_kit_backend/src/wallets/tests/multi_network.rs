@@ -183,6 +183,7 @@ async fn when_one_network_fails_then_its_holdings_keep_their_quantities_and_the_
 	assert_eq!(base_state.last_error.as_deref(), Some(BASE_FAILURE));
 	assert_eq!(valuation(&book, &wallet).await.value_minor, 320_000);
 	assert_eq!(second.total_value_minor, Some(320_000));
+	book.expect_balances_consistent().await;
 }
 
 #[tokio::test]
@@ -262,6 +263,7 @@ async fn when_every_network_fails_then_every_fact_stands() {
 		.unwrap();
 	assert_eq!(base.last_error.as_deref(), Some(BASE_FAILURE));
 	assert_eq!(base.last_read_at, base_before.last_read_at);
+	book.expect_balances_consistent().await;
 }
 
 #[tokio::test]
@@ -334,6 +336,7 @@ async fn when_a_network_leaves_scan_networks_then_its_holdings_and_read_state_ar
 			.collect::<Vec<_>>(),
 		["ethereumMainnet"]
 	);
+	book.expect_balances_consistent().await;
 }
 
 #[tokio::test]
@@ -393,6 +396,7 @@ async fn when_a_network_joins_scan_networks_then_it_is_read_at_once_and_raises_t
 		.unwrap();
 	assert!(base.last_read_at.is_some());
 	assert_eq!(base.last_error, None);
+	book.expect_balances_consistent().await;
 }
 
 #[tokio::test]
@@ -450,6 +454,7 @@ async fn when_the_same_networks_are_set_again_then_nothing_is_read_and_when_the_
 	let rows = holdings(&book, &wallet).await;
 	assert_eq!(rows.len(), 1);
 	assert_eq!(rows[0].network, "ethereumMainnet");
+	book.expect_balances_consistent().await;
 }
 
 // Given wallet.preview
@@ -520,6 +525,7 @@ async fn when_one_network_fails_then_the_others_report_what_they_hold() {
 		.await
 		.unwrap();
 	assert!(wallets.is_empty());
+	book.expect_balances_consistent().await;
 }
 
 #[tokio::test]
@@ -580,6 +586,7 @@ async fn when_the_input_is_refused_then_no_provider_is_reached() {
 		.await
 		.unwrap();
 	assert!(wallets.is_empty());
+	book.expect_balances_consistent().await;
 }
 
 #[tokio::test]
@@ -625,6 +632,7 @@ async fn when_the_21st_preview_in_an_hour_is_asked_then_it_is_rejected() {
 		.await
 		.unwrap();
 	assert_eq!(preview.networks[0].value_minor, Some(100));
+	book.expect_balances_consistent().await;
 }
 
 #[tokio::test]
@@ -645,6 +653,7 @@ async fn when_no_reader_is_configured_for_the_family_then_the_preview_is_empty_a
 		preview.warnings,
 		["No reader is set up for that chain yet."]
 	);
+	book.expect_balances_consistent().await;
 }
 
 // Given the new wallet endpoints
@@ -668,6 +677,7 @@ async fn when_supported_networks_is_asked_then_it_lists_each_supported_familys_m
 	book.register(ChainFamily::Solana, recording(|_, _| Snapshot::default()));
 	// The test network is never offered.
 	assert_eq!(book.wallets.supported_networks(), [Network::SolanaMainnet]);
+	book.expect_balances_consistent().await;
 }
 
 #[tokio::test]
@@ -752,6 +762,7 @@ async fn when_set_scan_networks_replaces_the_list_then_the_next_read_covers_it_a
 			.await,
 		"ValidationException",
 	);
+	book.expect_balances_consistent().await;
 }
 
 #[tokio::test]
@@ -805,6 +816,7 @@ async fn when_list_network_states_is_asked_then_every_read_network_answers_in_di
 	assert_eq!(states[0].last_error, None);
 	assert_eq!(states[1].last_error.as_deref(), Some(BASE_FAILURE));
 	assert!(states[1].last_read_at.is_some());
+	book.expect_balances_consistent().await;
 }
 
 #[tokio::test]
@@ -840,4 +852,5 @@ async fn when_a_solana_wallet_connects_then_it_behaves_as_before() {
 		.unwrap();
 	assert!(state.last_read_at.is_some());
 	assert_eq!(state.last_error, None);
+	book.expect_balances_consistent().await;
 }

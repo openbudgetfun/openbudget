@@ -297,14 +297,21 @@ async fn fetch_prices_uses_fixture_and_returns_confidences() {
 // ---- DefiLlama privacy ----
 
 #[tokio::test]
-async fn no_wallet_address_in_request_url() {
-	let address = "0x1111111111111111111111111111111111111111";
+async fn defillama_encodes_each_key_as_one_path_component() {
 	let http = answering(r#"{"coins":{}}"#);
-	fetch_defillama(&http, ["coingecko:bitcoin".to_owned()], &mut Vec::new()).await;
+	fetch_defillama(
+		&http,
+		["coingecko:bitcoin".into(), "xrpl:USD.rA/b?#".into()],
+		&mut Vec::new(),
+	)
+	.await;
 	let seen = http.seen();
 	assert_eq!(seen.len(), 1);
-	assert!(!seen[0].url.contains(address));
-	assert!(!format!("{:?}", seen[0].headers).contains(address));
+	assert!(
+		seen[0]
+			.url
+			.ends_with("/coingecko%3Abitcoin,xrpl%3AUSD.rA%2Fb%3F%23")
+	);
 }
 
 // ---- Price service ----
@@ -454,43 +461,126 @@ async fn defillama_at_or_above_threshold_used_with_defillama_source() {
 
 #[tokio::test]
 async fn symbol_never_used_as_key_contract_only_request() {
-	let db = openbudget_db::open_in_memory().await.unwrap();
-	let contract = "0x3333333333333333333333333333333333333333";
-	let wallet = "0x9999999999999999999999999999999999999999";
-	let http = both("{}".into(), r#"{"coins":{}}"#.into());
-	resolve(
-		&db,
-		&http,
-		&CoinGeckoKeys::default(),
-		[eth(contract)],
-		noon(),
+	check_evm_requests(
+		"0x9999999999999999999999999999999999999999",
+		"0x3333333333333333333333333333333333333333",
 	)
-	.await
-	.unwrap();
-	let seen = http.seen();
-	assert!(!seen.is_empty());
-	for request in seen {
-		assert!(!request.url.contains(wallet));
-		assert!(!request.url.contains("USDC"));
-	}
+	.await;
 }
 
 #[tokio::test]
 async fn no_address_appears_in_any_price_request() {
-	let db = openbudget_db::open_in_memory().await.unwrap();
-	let wallet = "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
-	let http = both(SIMPLE_NATIVES.into(), DL_NATIVE_IDS.into());
-	resolve(
-		&db,
-		&http,
-		&CoinGeckoKeys::default(),
-		[eth("native")],
-		noon(),
-	)
-	.await
-	.unwrap();
-	for request in http.seen() {
-		let haystack = format!("{} {:?}", request.url, request.headers).to_lowercase();
-		assert!(!haystack.contains(wallet));
+	check_evm_requests("0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "native").await;
+}
+
+async fn check_evm_requests(wallet: &str, asset: &str) {
+	use std::sync::Arc;
+
+	use super::support::*;
+	use crate::wallets::network::ChainFamily;
+	let mut book = Book::new().await;
+	let mut token = holding_on(
+		Network::EthereumMainnet,
+		asset,
+		18,
+		"1000000000000000000",
+		None,
+	);
+	token.symbol = Some("USDC".into());
+	let provider = Scripted::fixed(snapshot_on(
+		Network::EthereumMainnet,
+		Some(vec![token]),
+		vec![],
+	));
+	book.register(ChainFamily::Evm, provider.clone());
+	let http = Arc::new(both("{}".into(), r#"{"coins":{}}"#.into()));
+	book.wallets.http = http.clone();
+	let connected = book
+		.wallets
+		.connect(
+			book.caller(),
+			book.entity.id,
+			Network::EthereumMainnet,
+			wallet,
+			None,
+			None,
+			None,
+		)
+		.await
+		.unwrap();
+	assert_eq!(
+		provider.requests.lock().unwrap()[0].address.to_lowercase(),
+		wallet
+	);
+	book.wallets
+		.revalue(book.caller(), connected.id, None)
+		.await
+		.unwrap();
+	let seen = http.seen();
+	assert!(seen.iter().any(|r| host(r).contains("llama")));
+	assert!(seen.iter().any(|r| host(r).contains("coingecko")));
+	for r in seen {
+		let request = format!("{} {:?} {:?}", r.url, r.headers, r.body).to_lowercase();
+		assert!(!request.contains(wallet));
+		assert!(!request.contains("usdc"));
 	}
+}
+
+#[tokio::test]
+async fn solana_sync_and_revaluation_send_wallet_only_to_helius() {
+	use std::sync::Arc;
+
+	use super::support::Book;
+	use super::support::MINT;
+	use super::support::WALLET_A;
+	let mut book = Book::new().await;
+	book.wallets.factory = None;
+	book.set_setting("HELIUS_API_KEY", " padded ");
+	let http = Arc::new(FakeHttp::new(|r| {
+		let body = if r.url.contains("/transactions?") {
+			"[]".to_owned()
+		} else if r.url.contains("/balances?") {
+			json!({"nativeBalance":10,"tokens":[{"mint":"abc雪abcdefgh雪","amount":3,"decimals":0}]}).to_string()
+		} else if r.url.contains("helius-rpc") {
+			json!({"result":{"items":[{"id":MINT,"interface":"V1_NFT"}]}}).to_string()
+		} else if host(r).contains("jup.ag") {
+			json!({"So11111111111111111111111111111111111111112":{"price":"100"}}).to_string()
+		} else if r.url.contains("/activities?") {
+			"[]".into()
+		} else if r.url.contains("/v2/tokens/") {
+			json!({"collection":"a/b?# %"}).to_string()
+		} else {
+			"{}".into()
+		};
+		Ok(HttpResponse::ok(body))
+	}));
+	book.wallets.http = http.clone();
+	let wallet = book.connect_as(WALLET_A, None).await.unwrap();
+	assert_eq!(wallet.sync_status, "synced");
+	book.wallets
+		.revalue(book.caller(), wallet.id, None)
+		.await
+		.unwrap();
+	let requests = http.seen();
+	for vendor in ["helius", "jup.ag", "magiceden", "coingecko", "llama"] {
+		assert!(
+			requests.iter().any(|r| host(r).contains(vendor)),
+			"missing {vendor}"
+		);
+	}
+	for r in &requests {
+		let outbound = format!("{} {:?} {:?}", r.url, r.headers, r.body);
+		if host(r).contains("helius") {
+			assert!(outbound.contains(WALLET_A));
+			assert!(r.url.contains("api-key=padded"));
+		} else {
+			assert!(!outbound.contains(WALLET_A));
+			assert!(!outbound.contains("padded"));
+		}
+	}
+	assert!(
+		requests
+			.iter()
+			.any(|r| r.url.contains("/collections/a%2Fb%3F%23%20%25/stats"))
+	);
 }

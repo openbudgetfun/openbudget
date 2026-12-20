@@ -244,13 +244,13 @@ fn sats(value: Option<&Value>) -> Result<BigInt, ProviderError> {
 	let malformed = || ProviderError::new(MALFORMED);
 	match value {
 		Some(Value::Number(number)) => {
-			let value = number
-				.as_i64()
-				.filter(|value| *value >= 0)
-				.ok_or_else(malformed)?;
+			let value = number.as_u64().ok_or_else(malformed)?;
 			Ok(BigInt::from(value))
 		}
 		Some(Value::String(text)) => {
+			if text.len() > 256 {
+				return Err(malformed());
+			}
 			let parsed: BigInt = text.trim().parse().map_err(|_| malformed())?;
 			if parsed.sign() == Sign::Minus {
 				return Err(malformed());
@@ -273,7 +273,7 @@ fn txo_stats(value: Option<&Value>) -> Result<TxoStats, ProviderError> {
 
 /// Parses an Esplora `/address/{address}` body.
 pub fn parse_address_body(body: &str) -> Result<AddressSummary, ProviderError> {
-	let Ok(Value::Object(map)) = serde_json::from_str::<Value>(body) else {
+	let Some(Value::Object(map)) = super::chain_json::parse(body) else {
 		return Err(ProviderError::new(MALFORMED));
 	};
 	let summary = AddressSummary {

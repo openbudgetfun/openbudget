@@ -15,6 +15,9 @@ pub struct PlaidConnection {
 	pub plaid_institution_id: Option<String>,
 	pub institution_name: Option<String>,
 	pub sync_status: String,
+	/// Rows skipped during this import. Absent on connection listings.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub skipped_rows: Option<u32>,
 	pub last_synced_at: Option<String>,
 	pub last_sync_error: Option<String>,
 	pub created_at: String,

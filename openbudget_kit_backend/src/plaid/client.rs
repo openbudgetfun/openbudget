@@ -40,11 +40,9 @@ impl Provider for Http {
 				response.status().as_u16()
 			)));
 		}
-		Ok(response
-			.bytes()
+		crate::provider_body::read(response)
 			.await
-			.map_err(|_| invalid("Plaid response was incomplete."))?
-			.to_vec())
+			.map_err(|_| invalid("Plaid response was incomplete or too large."))
 	}
 }
 
