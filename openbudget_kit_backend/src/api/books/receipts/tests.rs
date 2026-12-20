@@ -17,6 +17,7 @@ use image::codecs::jpeg::JpegEncoder;
 use image::codecs::png::PngEncoder;
 use openbudget_db::Connection;
 use openbudget_db::NewPayee;
+use openbudget_db::NewTransaction;
 use tower::ServiceExt;
 
 use super::*;
