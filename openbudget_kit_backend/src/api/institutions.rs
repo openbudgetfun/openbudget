@@ -1,6 +1,6 @@
 //! Financial institution catalogue seeding and location-ranked discovery.
 //!
-//! Ported from the Serverpod `InstitutionService`: the static catalogue is
+//! Ported from the earlier server's institution service: the static catalogue is
 //! seeded idempotently into `institution` / `institution_location`, then the
 //! catalog is ranked by location popularity, digital-first status, and name.
 
@@ -43,7 +43,7 @@ pub struct SeedInstitution {
 	pub popular_ranks: &'static [(&'static str, i32)],
 }
 
-/// Full institution catalogue copied from the Serverpod seed file.
+/// Full institution catalogue copied from the earlier server's seed file.
 pub const INSTITUTION_CATALOG: &[SeedInstitution] = &[
 	SeedInstitution {
 		slug: "jpmorgan-chase",
