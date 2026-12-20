@@ -176,7 +176,7 @@ fn decimal(n: i64, scale: u8) -> String {
 fn rate(n: i32) -> String {
 	format!("{}%", decimal(n.into(), 2))
 }
-pub(super) fn message(
+pub(crate) fn message(
 	state: &BackendState,
 	i: &Invoice,
 	p: &InvoiceProfile,

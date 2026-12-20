@@ -7,6 +7,7 @@
 //! authority, so a request without a fresh, valid signature is refused before
 //! its body is read as JSON.
 
+pub(crate) mod reminders;
 mod senders;
 pub(crate) mod template;
 

@@ -5,7 +5,6 @@ use chrono::Datelike;
 use chrono::Duration;
 use chrono::Months;
 use chrono::NaiveDate;
-use chrono::Utc;
 use openbudget_api::NoticeAction as Action;
 use openbudget_api::NoticeDeadline as Deadline;
 use openbudget_api::NoticeStage as Stage;
@@ -489,7 +488,11 @@ pub(super) fn compose(n: &Notice, today: NaiveDate) -> Option<Reminder> {
 		text: lines.join("\n"),
 	})
 }
-pub(super) fn select(n: &Notice, e: &Entity, now: Time) -> Option<(Time, Reminder)> {
+/// The reminder `n` earns at `now`, with the civil day it is for, or `None`.
+/// Sent from 08:00 in the budget's time zone, once a day, only while the
+/// notice is open or challenged, reminders are on and the budget is not
+/// archived. `crate::background::notice_reminders` sends it.
+pub(crate) fn select(n: &Notice, e: &Entity, now: Time) -> Option<(Time, Reminder)> {
 	let (day, hour) = local(e, now).ok()?;
 	if !active(n)
 		|| !n.remind_by_email
@@ -500,49 +503,4 @@ pub(super) fn select(n: &Notice, e: &Entity, now: Time) -> Option<(Time, Reminde
 		return None;
 	}
 	Some((midnight(day), compose(n, day)?))
-}
-
-// PARITY-SEAM: background::spawn supplies a verified owner mailbox delivery
-// callback. A skipped or failed delivery must return false.
-pub fn spawn_background<F, Fut>(state: &BackendState, deliver: F)
-where
-	F: Fn(openbudget_db::Id<leptoskit_auth::Account>, Reminder) -> Fut + Send + 'static,
-	Fut: Future<Output = bool> + Send + 'static,
-{
-	let s = state.clone();
-	tokio::spawn(async move {
-		let mut interval = tokio::time::interval(std::time::Duration::from_secs(3600));
-		loop {
-			interval.tick().await;
-			let Ok(rows) = Notice::query()
-				.filter(|n| {
-					n.remind_by_email.eq(true)
-						& (n.status.eq("open".to_owned()) | n.status.eq("challenged".to_owned()))
-				})
-				.all(&s.db)
-				.await
-			else {
-				continue;
-			};
-			for n in rows {
-				let Ok(Some(e)) = Entity::query()
-					.filter(|e| e.id.eq(n.entity_id))
-					.first(&s.db)
-					.await
-				else {
-					continue;
-				};
-				if let Some((day, msg)) = select(&n, &e, Utc::now())
-					&& deliver(e.owner_id, msg).await
-					&& let Ok(Some(mut fresh)) = Notice::query()
-						.filter(|r| r.id.eq(n.id) & r.entity_id.eq(e.id))
-						.first(&s.db)
-						.await
-				{
-					fresh.last_reminded_on = Some(day);
-					let _ = fresh.save(&s.db).await;
-				}
-			}
-		}
-	});
 }

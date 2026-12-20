@@ -69,7 +69,7 @@ pub(super) fn disclaimer(e: &Entity) -> &'static str {
 
 // PARITY-SEAM: MCP and proposal application can use this authenticated service
 // with their verified user and entity scope. Wrap planning inputs in request.
-pub(super) async fn call(
+pub(crate) async fn call(
 	s: &BackendState,
 	user: User,
 	endpoint: &str,

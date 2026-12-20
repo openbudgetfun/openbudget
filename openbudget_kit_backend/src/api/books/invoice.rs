@@ -125,7 +125,7 @@ fn invoice_json(
 	})
 }
 
-fn default_profile(e: &Entity) -> InvoiceProfile {
+pub(crate) fn default_profile(e: &Entity) -> InvoiceProfile {
 	NewInvoiceProfile {
 		entity_id: e.id,
 		trading_name: e.name.clone(),
@@ -913,7 +913,7 @@ async fn market(tx: &Tx, from: &str, to: &str, date: Day) -> Outcome<(String, Da
 	)))
 }
 
-pub(super) async fn dispatch(
+pub(crate) async fn dispatch(
 	state: &BackendState,
 	user: User,
 	m: &str,
@@ -1191,7 +1191,8 @@ pub(super) async fn dispatch(
 	Ok(value)
 }
 
-/// PARITY-SEAM: scheduled delivery advances the count only after a successful send or skipped step.
+/// The reminder step due for `i` on `day`, if any. `crate::background::invoice_reminders`
+/// advances the count only after a successful send or a skipped step.
 pub(crate) fn reminder(
 	i: &Invoice,
 	archived: bool,

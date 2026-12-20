@@ -23,6 +23,7 @@ RACE_TESTS = (
     "api::books::data_import::tests::postgres::",
     "api::tax::tests::postgres::",
     "billing::tests::postgres::",
+    "background::tests::postgres::",
 )
 
 

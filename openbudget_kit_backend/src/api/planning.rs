@@ -32,7 +32,9 @@ mod preferences;
 mod tests;
 
 pub use notices::Reminder;
-pub use notices::spawn_background;
+pub(crate) use notices::select as notice_reminder;
+#[cfg(test)]
+pub(crate) use service::call as service_call;
 
 pub async fn dispatch(
 	state: &BackendState,
