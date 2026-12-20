@@ -30,9 +30,6 @@ use openbudget_core::planning::estimate_monthly_take_home_minor;
 use openbudget_core::planning::forecast_what_if;
 use openbudget_core::planning::monthly_loan_payment_minor;
 use openbudget_core::spending_cuts::SpendingCutsReview;
-use openbudget_core::tax::TaxCategoryTotals;
-use openbudget_core::tax::TaxProfileConfig;
-use openbudget_core::tax::compute_tax_report;
 use openbudget_db::Account;
 use openbudget_db::AgentAccessToken;
 use openbudget_db::AgentProposal;
@@ -58,9 +55,7 @@ use openbudget_db::NewTransfer;
 use openbudget_db::Notice;
 use openbudget_db::Payee;
 use openbudget_db::RecurringTransaction;
-use openbudget_db::TaxProfile;
 use openbudget_db::Transaction;
-use openbudget_db::TransactionLine;
 use serde_json::Value;
 use serde_json::json;
 
@@ -80,7 +75,6 @@ use crate::api::state::account_in;
 use crate::api::state::category_in;
 use crate::api::state::envelope_in;
 use crate::api::state::parse_id;
-use crate::api::state::transaction_line_with_header;
 use crate::mcp::AccessLevel;
 use crate::mcp::gateway::Gateway;
 use crate::mcp::gateway::GatewayError;
@@ -333,6 +327,54 @@ fn currency_symbol(code: &str) -> &'static str {
 		"NGN" => "₦",
 		"JPY" => "¥",
 		_ => "",
+	}
+}
+
+/// Shapes a tax method's answer as a tool result: the same figures, plus
+/// the guidance disclaimer and a one-line summary.
+fn tax_tool_result(method: &str, out: Value) -> Value {
+	match method {
+		"getReport" | "getSummary" => {
+			let mut out = out;
+			let currency = out["currencyCode"].as_str().unwrap_or_default().to_owned();
+			let summary = if method == "getReport" {
+				format!(
+					"Tax estimate ({} {}): total liability {}. {}",
+					out["jurisdiction"].as_str().unwrap_or_default(),
+					out["yearLabel"].as_str().unwrap_or_default(),
+					format_minor(out["totalLiabilityMinor"].as_i64().unwrap_or(0), &currency),
+					GUIDANCE_DISCLAIMER
+				)
+			} else {
+				format!(
+					"Tax summary ({}): income {}, expenses {}. {}",
+					out["yearLabel"].as_str().unwrap_or_default(),
+					format_minor(out["totalIncomeMinor"].as_i64().unwrap_or(0), &currency),
+					format_minor(out["totalExpenseMinor"].as_i64().unwrap_or(0), &currency),
+					GUIDANCE_DISCLAIMER
+				)
+			};
+			if let Value::Object(map) = &mut out {
+				map.insert("disclaimer".into(), json!(GUIDANCE_DISCLAIMER));
+				map.insert("summaryText".into(), json!(summary));
+			}
+			out
+		}
+		"listDeadlines" => {
+			let count = out.as_array().map_or(0, Vec::len);
+			json!({
+				"deadlines": out,
+				"disclaimer": GUIDANCE_DISCLAIMER,
+				"summaryText": format!("{count} tax deadline(s) in the next twelve months."),
+			})
+		}
+		_ => {
+			let count = out.as_array().map_or(0, Vec::len);
+			json!({
+				"categories": out,
+				"summaryText": format!("{count} tax categories are available."),
+			})
+		}
 	}
 }
 
@@ -1297,47 +1339,25 @@ async fn run_native_tool_inner(
 		}
 
 		"get_tax_report" | "get_tax_summary" | "get_tax_calendar" | "list_tax_categories" => {
-			let eid = parse_id(s_opt(&args, "entityId").unwrap_or_default(), "entityId")
-				.map_err(|e| e.message)?;
-			let (entity, _) = state
-				.require_entity(user_id, eid, RoleLevel::Viewer)
+			// The same tax methods the app calls, so an assistant answer and
+			// the tax screen always agree.
+			let method = match name {
+				"get_tax_report" => "getReport",
+				"get_tax_summary" => "getSummary",
+				"get_tax_calendar" => "listDeadlines",
+				_ => "listCategories",
+			};
+			let mut input =
+				json!({ "entityId": args.get("entityId").cloned().unwrap_or(Value::Null) });
+			if matches!(method, "getReport" | "getSummary")
+				&& let Some(year) = args.get("startYear").or_else(|| args.get("taxYear"))
+			{
+				input["startYear"] = year.clone();
+			}
+			let out = crate::api::tax::call(state, user_id, method, &input)
 				.await
 				.map_err(|e| e.message)?;
-			let (profile, (inflow, outflow)) = tokio::try_join!(
-				TaxProfile::query().filter(|p| p.entity_id.eq(eid)).first(&state.db),
-				crate::api::sql_agg::spending_inflow_outflow(&state.db, eid, None, None, true),
-			)
-			.map_err(|e| e.to_string())?;
-			let mut cfg: TaxProfileConfig = profile
-				.and_then(|p| serde_json::from_str(&p.profile_json).ok())
-				.unwrap_or_default();
-			cfg.jurisdiction = entity.country_code.clone();
-			cfg.entity_kind = entity.kind.clone();
-			let totals = TaxCategoryTotals {
-				self_employment_income_minor: inflow,
-				self_employment_expenses_minor: outflow,
-				..TaxCategoryTotals::default()
-			};
-			let start_year = args
-				.get("taxYear")
-				.or_else(|| args.get("startYear"))
-				.and_then(Value::as_i64)
-				.unwrap_or(2026) as i32;
-			let report = compute_tax_report(&cfg, &entity.base_currency_code, start_year, &totals);
-			let mut out = serde_json::to_value(&report).map_err(|e| e.to_string())?;
-			if let Value::Object(ref mut m) = out {
-				m.insert(
-					"summaryText".into(),
-					json!(format!(
-						"Tax estimate ({} {}): total liability {}. {}",
-						report.jurisdiction,
-						report.year_label,
-						format_minor(report.total_liability_minor, &report.currency_code),
-						report.disclaimer
-					)),
-				);
-			}
-			Ok(out)
+			Ok(tax_tool_result(method, out))
 		}
 
 		"search_knowledge" => {
@@ -1992,7 +2012,28 @@ async fn run_native_tool_inner(
 			Ok(json!({ "id": env.id.to_string(), "summaryText": format!("Created envelope '{}'.", env.name) }))
 		}
 
-		"update_envelope" | "set_envelope_tax_category" => {
+		"set_envelope_tax_category" => {
+			require_write()?;
+			// A default tax category is a tax record: the tax writer checks the
+			// books permission, the profile and the code.
+			crate::api::tax::call(
+				state,
+				user_id,
+				"setEnvelopeTaxCategory",
+				&json!({
+					"envelopeId": args.get("envelopeId").cloned().unwrap_or(Value::Null),
+					"code": args.get("code").cloned().unwrap_or(Value::Null),
+				}),
+			)
+			.await
+			.map_err(|e| e.message)?;
+			Ok(json!({
+				"id": s_opt(&args, "envelopeId").unwrap_or_default(),
+				"summaryText": "Updated envelope."
+			}))
+		}
+
+		"update_envelope" => {
 			require_write()?;
 			let env_id: Id<Envelope> =
 				parse_id(s_opt(&args, "envelopeId").unwrap_or_default(), "envelopeId")
@@ -2003,24 +2044,26 @@ async fn run_native_tool_inner(
 				.await
 				.map_err(|e| e.to_string())?
 				.ok_or_else(|| "Envelope not found.".to_owned())?;
-			// A default tax category is a tax record, so it needs the books
-			// permission, as in the earlier server's tax service.
-			let needed = if name == "set_envelope_tax_category" {
-				RoleLevel::Books
-			} else {
-				RoleLevel::Editor
-			};
 			let _ = state
-				.require_entity(user_id, env.entity_id, needed)
+				.require_entity(user_id, env.entity_id, RoleLevel::Editor)
 				.await
 				.map_err(|e| e.message)?;
 			if let Some(n) = s_opt(&args, "name") {
 				env.name = n.to_owned();
 			}
-			if let Some(code) = s_opt(&args, "code").or_else(|| s_opt(&args, "taxCategoryCode")) {
-				env.tax_category_code = Some(code.to_owned());
-			}
 			env.save(&state.db).await.map_err(|e| e.to_string())?;
+			// A tax code is never written here with editor rights: it goes
+			// through the tax writer, which needs the books permission.
+			if let Some(code) = s_opt(&args, "code").or_else(|| s_opt(&args, "taxCategoryCode")) {
+				crate::api::tax::call(
+					state,
+					user_id,
+					"setEnvelopeTaxCategory",
+					&json!({ "envelopeId": env_id.to_string(), "code": code }),
+				)
+				.await
+				.map_err(|e| e.message)?;
+			}
 			Ok(json!({ "id": env_id.to_string(), "summaryText": "Updated envelope." }))
 		}
 
@@ -2262,26 +2305,20 @@ async fn run_native_tool_inner(
 
 		"set_transaction_tax_category" => {
 			require_write()?;
-			let lid: Id<TransactionLine> = parse_id(
-				s_opt(&args, "transactionLineId").unwrap_or_default(),
-				"transactionLineId",
-			)
-			.map_err(|e| e.message)?;
-			// The line's own transaction names its entity. Coding a line is a
-			// tax record, so it needs the books permission there.
-			let (mut line, header) = transaction_line_with_header(&state.db, lid)
+			// Coding goes through the tax writer: it scopes the line to a
+			// budget the caller keeps the books for, checks the code against
+			// the profile, takes the register's locks and writes the audit.
+			let mut input = json!({
+				"transactionLineId": args.get("transactionLineId").cloned().unwrap_or(Value::Null),
+				"businessUsePercent": args.get("businessUsePercent").cloned().unwrap_or(Value::Null),
+			});
+			match s_opt(&args, "code") {
+				Some(code) => input["taxCategoryCode"] = json!(code),
+				None => input["clearTaxCategoryCode"] = json!(true),
+			}
+			crate::api::tax::call(state, user_id, "setLineTax", &input)
 				.await
 				.map_err(|e| e.message)?;
-			let _ = state
-				.require_entity(user_id, header.entity_id, RoleLevel::Books)
-				.await
-				.map_err(|e| e.message)?;
-			line.tax_category_code = s_opt(&args, "code").map(str::to_owned);
-			line.business_use_percent = args
-				.get("businessUsePercent")
-				.and_then(Value::as_i64)
-				.map(|v| v as i32);
-			line.save(&state.db).await.map_err(|e| e.to_string())?;
 			Ok(json!({ "ok": true, "summaryText": "Updated transaction tax category." }))
 		}
 

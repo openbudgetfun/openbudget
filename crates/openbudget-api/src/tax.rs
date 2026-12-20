@@ -1,0 +1,277 @@
+//! Tax profile, coding, report, deadline, summary and export calls.
+//!
+//! Tax endpoint data is retained as JSON where its shape varies by
+//! jurisdiction, so jurisdiction-specific fields and integer minor units
+//! survive unchanged.
+
+use serde::Deserialize;
+use serde_json::Value;
+use serde_json::json;
+
+use super::Client;
+use super::Error;
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Profile {
+	pub entity_id: String,
+	pub profile_json: String,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Report {
+	pub jurisdiction: String,
+	pub start_year: i32,
+	pub year_label: String,
+	pub year_start: String,
+	pub year_end: String,
+	pub currency_code: String,
+	pub total_liability_minor: i64,
+	pub already_paid_minor: i64,
+	pub balance_due_minor: i64,
+	pub maturity: String,
+	pub lines: Vec<ReportLine>,
+	pub liabilities: Vec<Liability>,
+	pub caveats: Vec<Caveat>,
+	pub uncategorized_count: i64,
+}
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReportLine {
+	pub label: String,
+	pub amount_minor: i64,
+	pub report_reference: Option<String>,
+}
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Liability {
+	pub label: String,
+	pub amount_minor: i64,
+}
+#[derive(Clone, Debug, Deserialize)]
+pub struct Caveat {
+	pub text: String,
+	pub announced: bool,
+}
+
+/// One tax category an envelope or line can be coded to.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Category {
+	pub code: String,
+	pub label: String,
+	pub kind: String,
+	pub report_reference: Option<String>,
+	pub description: Option<String>,
+}
+
+/// One upcoming filing or payment date. Dates are `YYYY-MM-DD`.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Deadline {
+	pub id: String,
+	pub title: String,
+	pub kind: String,
+	pub due_date: String,
+	pub days_left: i64,
+	pub period_start: String,
+	pub period_end: String,
+	pub period_label: String,
+	pub source: String,
+	pub citation: String,
+	pub grade: String,
+	pub depends_on_profile: bool,
+	pub note: Option<String>,
+	pub rolled_from: Option<String>,
+}
+
+/// The tax code and evidence to set on one transaction line. `None` keeps
+/// the stored value; `clear_tax_category_code` removes the code.
+#[derive(Clone, Debug, Default)]
+pub struct LineTax {
+	pub tax_category_code: Option<String>,
+	pub clear_tax_category_code: bool,
+	pub business_use_percent: Option<i64>,
+	pub sales_tax_minor: Option<i64>,
+}
+
+impl Client {
+	pub async fn tax_profile(
+		&self,
+		token: &str,
+		entity_id: &str,
+	) -> Result<Option<Profile>, Error> {
+		let profile: Option<Profile> = self
+			.call(
+				"tax",
+				"getProfile",
+				&json!({"entityId": entity_id}),
+				Some(token),
+			)
+			.await?;
+		if profile
+			.as_ref()
+			.is_some_and(|profile| profile.entity_id != entity_id)
+		{
+			return Err(Error::InvalidPayload);
+		}
+		Ok(profile)
+	}
+
+	pub async fn save_tax_profile(
+		&self,
+		token: &str,
+		entity_id: &str,
+		jurisdiction: &str,
+		entity_kind: &str,
+		profile_json: &str,
+	) -> Result<Profile, Error> {
+		let profile: Profile = self
+			.call(
+				"tax",
+				"saveProfile",
+				&json!({"entityId": entity_id, "jurisdiction": jurisdiction, "entityKind": entity_kind, "profileJson": profile_json}),
+				Some(token),
+			)
+			.await?;
+		if profile.entity_id != entity_id {
+			return Err(Error::InvalidPayload);
+		}
+		Ok(profile)
+	}
+
+	pub async fn tax_report(
+		&self,
+		token: &str,
+		entity_id: &str,
+		start_year: Option<i32>,
+	) -> Result<Report, Error> {
+		self.call(
+			"tax",
+			"getReport",
+			&json!({"entityId": entity_id, "startYear": start_year}),
+			Some(token),
+		)
+		.await
+	}
+
+	pub async fn tax_categories(
+		&self,
+		token: &str,
+		entity_id: &str,
+	) -> Result<Vec<Category>, Error> {
+		self.call(
+			"tax",
+			"listCategories",
+			&json!({"entityId": entity_id}),
+			Some(token),
+		)
+		.await
+	}
+
+	/// Codes an envelope; `None` clears its code. Returns the envelope as
+	/// the budget endpoints render it.
+	pub async fn set_envelope_tax_category(
+		&self,
+		token: &str,
+		envelope_id: &str,
+		code: Option<&str>,
+	) -> Result<Value, Error> {
+		self.call(
+			"tax",
+			"setEnvelopeTaxCategory",
+			&json!({"envelopeId": envelope_id, "code": code}),
+			Some(token),
+		)
+		.await
+	}
+
+	/// Codes one transaction line. Returns the transaction as the register
+	/// renders it.
+	pub async fn set_line_tax(
+		&self,
+		token: &str,
+		transaction_line_id: &str,
+		tax: &LineTax,
+	) -> Result<Value, Error> {
+		self.call(
+			"tax",
+			"setLineTax",
+			&json!({
+				"transactionLineId": transaction_line_id,
+				"taxCategoryCode": tax.tax_category_code,
+				"clearTaxCategoryCode": tax.clear_tax_category_code,
+				"businessUsePercent": tax.business_use_percent,
+				"salesTaxMinor": tax.sales_tax_minor,
+			}),
+			Some(token),
+		)
+		.await
+	}
+
+	pub async fn tax_deadlines(
+		&self,
+		token: &str,
+		entity_id: &str,
+	) -> Result<Vec<Deadline>, Error> {
+		self.call(
+			"tax",
+			"listDeadlines",
+			&json!({"entityId": entity_id}),
+			Some(token),
+		)
+		.await
+	}
+
+	/// The year's evidence summary: buckets, sales tax and disposals.
+	pub async fn tax_summary(
+		&self,
+		token: &str,
+		entity_id: &str,
+		start_year: Option<i32>,
+	) -> Result<Value, Error> {
+		self.call(
+			"tax",
+			"getSummary",
+			&json!({"entityId": entity_id, "startYear": start_year}),
+			Some(token),
+		)
+		.await
+	}
+
+	/// A short-lived signed URL for the year's evidence ZIP.
+	pub async fn tax_export_link(
+		&self,
+		token: &str,
+		entity_id: &str,
+		start_year: Option<i32>,
+	) -> Result<String, Error> {
+		self.call(
+			"tax",
+			"createExportLink",
+			&json!({"entityId": entity_id, "startYear": start_year}),
+			Some(token),
+		)
+		.await
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	#[test]
+	fn profile_uses_camel_case_and_preserves_json() {
+		let profile: super::Profile = serde_json::from_str(r#"{"entityId":"entity-1","profileJson":"{\"jurisdiction\":\"GB\",\"entityKind\":\"company\",\"amount\":9007199254740993}"}"#).unwrap();
+		assert_eq!(profile.entity_id, "entity-1");
+		let answers: serde_json::Value = serde_json::from_str(&profile.profile_json).unwrap();
+		assert_eq!(answers["amount"].as_i64(), Some(9_007_199_254_740_993));
+	}
+
+	#[test]
+	fn deadline_reads_the_server_shape() {
+		let deadline: super::Deadline = serde_json::from_str(r#"{"id":"us.form_1040","title":"Form 1040","kind":"filing","dueDate":"2027-04-15","daysLeft":116,"periodStart":"2026-01-01","periodEnd":"2026-12-31","periodLabel":"2026","source":"https://www.irs.gov","citation":"IRC 6072","grade":"primary","dependsOnProfile":false,"note":null,"rolledFrom":null}"#).unwrap();
+		assert_eq!(deadline.due_date, "2027-04-15");
+		assert_eq!(deadline.days_left, 116);
+		assert!(deadline.rolled_from.is_none());
+	}
+}

@@ -383,46 +383,6 @@ pub async fn trial_balance_totals(
 	Ok(out)
 }
 
-fn build_tax_category_totals_stmt(dialect: Dialect, entity_id: Id<Entity>) -> Statement {
-	let p1 = ph(dialect, 1);
-	Statement {
-		sql: format!(
-			"SELECT tl.\"tax_category_code\", \
-			 CAST(COALESCE(SUM(CASE WHEN tl.\"base_amount_minor\" > 0 THEN tl.\"base_amount_minor\" ELSE 0 END), 0) AS BIGINT), \
-			 CAST(COALESCE(SUM(ABS(tl.\"base_amount_minor\")), 0) AS BIGINT), \
-			 CAST(COUNT(*) AS BIGINT) \
-			 FROM \"transaction_line\" tl \
-			 INNER JOIN \"transaction\" tx ON tx.\"id\" = tl.\"transaction_id\" \
-			 WHERE tx.\"entity_id\" = {p1} \
-			 GROUP BY tl.\"tax_category_code\""
-		),
-		args: vec![Value::Uuid(entity_id.uuid())],
-	}
-}
-
-/// Aggregates `(tax_category_code, positive_sum, abs_sum, row_count)` per code in SQL.
-pub async fn tax_category_line_totals(
-	db: &Db,
-	entity_id: Id<Entity>,
-) -> Result<Vec<(Option<String>, i64, i64, i64)>, DbError> {
-	let rows = db
-		.fetch(build_tax_category_totals_stmt(db.dialect(), entity_id))
-		.await?;
-	let mut out = Vec::with_capacity(rows.len());
-	for row in &rows {
-		if row.len() >= 4 {
-			let code = decode_str(&row[0]).map(str::to_owned);
-			out.push((
-				code,
-				decode_i64(&row[1])?,
-				decode_i64(&row[2])?,
-				decode_i64(&row[3])?,
-			));
-		}
-	}
-	Ok(out)
-}
-
 #[cfg(test)]
 mod tests {
 	use super::*;
@@ -450,8 +410,6 @@ mod tests {
 			let ab = build_account_balances_stmt(dialect, aid);
 			assert!(ab.sql.contains(expect_p1));
 
-			let tx = build_tax_category_totals_stmt(dialect, eid);
-			assert!(tx.sql.contains(expect_p1));
 		}
 
 		assert_eq!(parse_ym_key("2026-12"), Some(202612));
@@ -732,13 +690,6 @@ mod tests {
 		let mflows = monthly_flows_for_entity(&db, entity.id).await.unwrap();
 		assert_eq!(mflows.get(&202611).copied(), Some(100_000));
 		assert_eq!(mflows.get(&202612).copied(), Some(37_500));
-
-		// Check tax_category_line_totals
-		let tax = tax_category_line_totals(&db, entity.id).await.unwrap();
-		assert_eq!(
-			tax,
-			vec![(Some("business_expense".to_owned()), 0, 12_500, 1)]
-		);
 
 		// Check trial_balance_totals (posted vs draft & as_of filter)
 		let cash = NewLedgerAccount {

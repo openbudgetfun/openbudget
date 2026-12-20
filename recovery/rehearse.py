@@ -21,6 +21,7 @@ RACE_TESTS = (
     "wallets::tests::postgres::",
     "api::budget::register::tests::postgres::",
     "api::books::data_import::tests::postgres::",
+    "api::tax::tests::postgres::",
 )
 
 

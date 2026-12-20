@@ -186,30 +186,38 @@ pub async fn apply_proposal_record(
 			)?;
 			// The line must belong to the proposal's budget; one from another
 			// budget answers as missing.
-			let (mut line, header) = transaction_line_with_header(&state.db, line_id).await?;
+			let (_, header) = transaction_line_with_header(&state.db, line_id).await?;
 			if header.entity_id != proposal.entity_id {
 				return Err(ApiError::not_found("Transaction line not found."));
 			}
-			line.tax_category_code = s_opt(&payload, "code").map(str::to_owned);
-			line.business_use_percent = payload
-				.get("businessUsePercent")
-				.and_then(Value::as_i64)
-				.map(|v| v as i32);
-			line.save(&state.db).await?;
+			// The tax writer checks the code, takes the register's locks and
+			// writes the audit, exactly as coding the line in the app does.
+			let mut input = json!({
+				"transactionLineId": line_id.to_string(),
+				"businessUsePercent": payload.get("businessUsePercent").cloned().unwrap_or(Value::Null),
+			});
+			match s_opt(&payload, "code") {
+				Some(code) => input["taxCategoryCode"] = json!(code),
+				None => input["clearTaxCategoryCode"] = json!(true),
+			}
+			crate::api::tax::call(state, user_id, "setLineTax", &input).await?;
 		}
 		"setEnvelopeTaxCategory" => {
 			let env_id: Id<Envelope> = parse_id(
 				s_opt(&payload, "envelopeId").unwrap_or_default(),
 				"envelopeId",
 			)?;
-			if let Some(mut env) = Envelope::query()
-				.filter(|e| e.id.eq(env_id) & e.entity_id.eq(proposal.entity_id))
-				.first(&state.db)
-				.await?
-			{
-				env.tax_category_code = s_opt(&payload, "code").map(str::to_owned);
-				env.save(&state.db).await?;
-			}
+			envelope_in(&state.db, proposal.entity_id, env_id).await?;
+			crate::api::tax::call(
+				state,
+				user_id,
+				"setEnvelopeTaxCategory",
+				&json!({
+					"envelopeId": env_id.to_string(),
+					"code": payload.get("code").cloned().unwrap_or(Value::Null),
+				}),
+			)
+			.await?;
 		}
 		"rememberPreference" => {
 			let topic = s_opt(&payload, "topic").unwrap_or("spending").to_owned();
