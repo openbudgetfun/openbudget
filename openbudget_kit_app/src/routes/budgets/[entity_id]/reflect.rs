@@ -2572,7 +2572,19 @@ pub fn Page(route: &Reflect, navigation: &Navigation) -> Element {
 		View()
 			.class("w-full gap-6 px-4 py-4 pb-10 min-[600px]:px-5 min-[900px]:px-6 min-[900px]:py-6")
 			.child(header)
-			.child(body),
+			.child(body)
+			.children(
+				budget
+					.as_ref()
+					.filter(|_| matches!(report, Load::Ready(_)))
+					.and_then(|budget| {
+						crate::components::crypto_breakdown::section(
+							&session,
+							&route.entity_id,
+							&budget.currency,
+						)
+					}),
+			),
 	);
 
 	let mut docked = None;
