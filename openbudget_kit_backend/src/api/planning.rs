@@ -21,7 +21,6 @@ use openbudget_core::tax::TaxProfileConfig;
 use openbudget_core::tax::compute_tax_report;
 use openbudget_db::Entity;
 use openbudget_db::ImaginedScenario;
-use openbudget_db::Institution;
 use openbudget_db::Json;
 use openbudget_db::LifeGoal;
 use openbudget_db::LifePreference;

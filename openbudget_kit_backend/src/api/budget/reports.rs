@@ -1,27 +1,165 @@
-//! Reports and FX parity: net worth, age of money, crypto breakdown, rate quotes
-//! and refresh.
-//!
-//! Reached from [`super::dispatch`] for any `(endpoint, method)` it does not
-//! answer itself. The caller is already authenticated as `user_id`; every
-//! handler here still checks entity access before it reads or writes.
+//! Authenticated reports and global daily rates.
+
+mod assets;
+mod crypto;
+mod fx;
+mod plan;
+mod provider;
+#[cfg(test)]
+mod tests;
+mod worth;
 
 use axum::response::Response;
+use chrono::DateTime;
+use chrono::Datelike;
+use chrono::NaiveDate as Day;
+use chrono::Utc;
 use leptoskit_auth::Account as AuthAccount;
+use openbudget_db::Entity;
 use openbudget_db::Id;
+use openbudget_db::Tx;
+use openbudget_db::UserSettings;
+use openbudget_money::MAX_SAFE_MINOR;
 use serde_json::Value;
+use serde_json::json;
 
 use crate::api::codec::ApiError;
 use crate::api::codec::WireFormat;
+use crate::api::codec::encode_response;
 use crate::api::state::BackendState;
+use crate::api::state::RoleLevel;
+use crate::api::state::parse_id;
 
-/// Answers one RPC, or `None` when the method is not handled here.
+type User = Id<AuthAccount>;
+type Time = DateTime<Utc>;
+type Result<T> = std::result::Result<T, ApiError>;
+
+fn midnight(date: Day) -> Time {
+	date.and_hms_opt(0, 0, 0).unwrap().and_utc()
+}
+
+fn date(args: &Value, key: &str) -> Result<Day> {
+	let raw = args[key].as_str().unwrap_or_default();
+	let error = || {
+		ApiError::validation(if key == "date" {
+			"FX rate date must be a UTC calendar date".into()
+		} else {
+			format!("{key} must be a UTC calendar date between 1900 and 9999")
+		})
+	};
+	let d = super::parse_timestamp(raw).map_err(|_| error())?;
+	if d != midnight(d.date_naive()) || !(1900..=9999).contains(&d.year()) {
+		return Err(error());
+	}
+	Ok(d.date_naive())
+}
+
+fn today(entity: Option<&Entity>, now: Time) -> Result<Day> {
+	let Some(e) = entity else {
+		return Ok(now.date_naive());
+	};
+	let z = jiff::Timestamp::from_second(now.timestamp())
+		.and_then(|t| t.in_tz(&e.time_zone))
+		.map_err(|_| ApiError::validation("Unknown IANA time zone"))?;
+	Ok(Day::from_ymd_opt(z.year().into(), z.month() as u32, z.day() as u32).unwrap())
+}
+
+fn currency(raw: &str) -> Result<&'static openbudget_money::Currency> {
+	openbudget_money::currency_for_code(raw)
+		.ok_or_else(|| ApiError::validation(format!("Unsupported currency: {}", raw.trim())))
+}
+
+async fn reporting(tx: &Tx, user: User, args: &Value) -> Result<&'static str> {
+	if !args["currencyCode"].is_null() {
+		return Ok(currency(args["currencyCode"].as_str().unwrap_or_default())?.code);
+	}
+	if let Some(s) = UserSettings::query()
+		.filter(|s| s.user_id.eq(user))
+		.first(tx)
+		.await?
+	{
+		return Ok(currency(&s.reporting_currency_code)?.code);
+	}
+	let first = Entity::query()
+		.filter(|e| e.owner_id.eq(user))
+		.order_by(|e| e.created_at.asc())
+		.first(tx)
+		.await?;
+	Ok(currency(first.as_ref().map_or("USD", |e| &e.base_currency_code))?.code)
+}
+
+fn safe(amount: i128, context: &str) -> Result<i64> {
+	if amount.unsigned_abs() > MAX_SAFE_MINOR as u128 {
+		return Err(ApiError::validation(format!(
+			"{context} exceeds the safe minor-unit range"
+		)));
+	}
+	Ok(amount as i64)
+}
+fn add(a: i64, b: i64, context: &str) -> Result<i64> {
+	safe(i128::from(a) + i128::from(b), context)
+}
+
 pub(super) async fn dispatch(
-	_state: &BackendState,
-	_user_id: Id<AuthAccount>,
-	_endpoint: &str,
-	_method: &str,
-	_fmt: WireFormat,
-	_args: &Value,
-) -> Result<Option<Response>, ApiError> {
-	Ok(None)
+	state: &BackendState,
+	user: User,
+	endpoint: &str,
+	method: &str,
+	fmt: WireFormat,
+	args: &Value,
+) -> Result<Option<Response>> {
+	Box::pin(call(state, user, endpoint, method, fmt, args, Utc::now())).await
+}
+
+async fn call(
+	state: &BackendState,
+	user: User,
+	endpoint: &str,
+	method: &str,
+	fmt: WireFormat,
+	args: &Value,
+	now: Time,
+) -> Result<Option<Response>> {
+	let result = match (endpoint, method) {
+		("fxRate", "latest" | "refresh" | "quote" | "getRate" | "list") => {
+			fx::handle(state, method, args, now, &provider::CurrencyApi).await?
+		}
+		("report", "netWorth" | "netWorthHistory") => {
+			worth::read(state, user, args, method == "netWorthHistory", now).await?
+		}
+		("report", "spending" | "monthSummaries" | "ageOfMoney" | "cryptoBreakdown") => {
+			let id = parse_id(args["entityId"].as_str().unwrap_or_default(), "entityId")?;
+			let (entity, _) = state.require_entity(user, id, RoleLevel::Viewer).await?;
+			let tx = state.db.begin_serializable().await?;
+			let view = match method {
+				"spending" => plan::spending(&tx, id, args).await?,
+				"monthSummaries" => plan::summaries(&tx, id, args).await?,
+				"ageOfMoney" => plan::age(&tx, id, today(Some(&entity), now)?).await?,
+				_ => {
+					crypto::read(
+						&tx,
+						id,
+						args,
+						reporting(&tx, user, args).await?,
+						today(Some(&entity), now)?,
+						now,
+					)
+					.await?
+				}
+			};
+			tx.commit().await?;
+			if method == "cryptoBreakdown" && view["isComplete"] == false {
+				fx::backfill(state, today(Some(&entity), now)?)
+			}
+			view
+		}
+		_ => return Ok(None),
+	};
+	Ok(Some(encode_response(fmt, &result)))
+}
+
+/// Starts the hourly rate refresh and queued historical backfills. See
+/// [`crate::background::spawn`].
+pub fn spawn_background(state: &BackendState) {
+	provider::spawn(state)
 }
