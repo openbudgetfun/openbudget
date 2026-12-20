@@ -22,6 +22,7 @@ RACE_TESTS = (
     "api::budget::register::tests::postgres::",
     "api::books::data_import::tests::postgres::",
     "api::tax::tests::postgres::",
+    "billing::tests::postgres::",
 )
 
 
@@ -84,7 +85,8 @@ def inventory(db, socket_dir, name, *, loaded=False):
     if len(set(legacy)) != 64 or len(legacy) != 64 or set(groups["history_fixture"]) != set(SPEC):
         raise ValueError("legacy history inventory mismatch")
     native_names = set(legacy) - {"agent_oauth_client", "agent_oauth_grant", "agent_oauth_request"}
-    native_names.update({"object_blob", "spending_cut_target", "purchase_decision", "purchase_reference"})
+    native_names.update({"object_blob", "spending_cut_target", "purchase_decision", "purchase_reference",
+                         "billing_event", "stripe_checkout", "solana_billing_payment"})
     snapshot = Path(socket_dir) / f"{name}.json"
     schema = json.loads(snapshot.read_text())
     expected = {(t["name"].get("namespace", "public"), t["name"]["name"]) for t in schema["tables"]}

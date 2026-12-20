@@ -1,5 +1,13 @@
 //! The on-chain operations the Solana billing rail needs, behind a trait so
 //! no test touches a live RPC.
+//!
+//! A charge happens in two steps so the caller can store the signed
+//! transaction before anything is sent: [`SolanaBillingChain::prepare_transfer`]
+//! signs one period's transfer, and [`SolanaBillingChain::send_transfer`]
+//! submits exactly those bytes. Resubmitting the same signed bytes can never
+//! charge twice, because the chain accepts one transaction per signature.
+//! When an outcome is uncertain, [`SolanaBillingChain::transfer_status`] looks
+//! the stored signature up.
 
 use async_trait::async_trait;
 
@@ -28,7 +36,31 @@ pub struct TransferRequest {
 	pub amount_base_units: u64,
 }
 
-/// Why a chain call did not finish. Never carries an RPC body or a key.
+/// A signed transfer, ready to submit and to store before submission.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PreparedTransfer {
+	/// The transaction's signature in base58: its identity on chain.
+	pub signature: String,
+	/// The signed wire transaction in base64.
+	pub transaction_base64: String,
+	/// The last block height at which the transaction can still land.
+	pub last_valid_block_height: u64,
+}
+
+/// What the chain says about a signed transfer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TransferStatus {
+	/// The transfer landed without error at confirmed commitment or better.
+	Confirmed,
+	/// The transfer can never succeed: it landed with an error, or its
+	/// blockhash expired without it landing.
+	Failed,
+	/// Not landed yet, and it still could.
+	Pending,
+}
+
+/// Why a chain call did not finish. The outcome of anything it was doing is
+/// unknown. Never carries an RPC body or a key.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 #[error("solana chain call failed: {0}")]
 pub struct ChainError(pub String);
@@ -43,8 +75,19 @@ pub trait SolanaBillingChain: Send + Sync {
 		subscription_address: &str,
 	) -> Result<Option<SubscriptionSnapshot>, ChainError>;
 
-	/// Charges one subscription period and waits for confirmation.
-	async fn transfer_subscription(&self, request: &TransferRequest) -> Result<(), ChainError>;
+	/// The address that receives each period's charge and signs it.
+	fn collector_address(&self) -> String;
+
+	/// Signs one period's transfer without sending it.
+	async fn prepare_transfer(&self, request: &TransferRequest) -> Result<PreparedTransfer, ChainError>;
+
+	/// Submits the signed bytes and waits until the transfer is confirmed or
+	/// can no longer land. `Err` means the outcome is unknown: the transfer
+	/// may or may not have landed.
+	async fn send_transfer(&self, prepared: &PreparedTransfer) -> Result<TransferStatus, ChainError>;
+
+	/// Looks the signed transfer up without submitting anything.
+	async fn transfer_status(&self, prepared: &PreparedTransfer) -> Result<TransferStatus, ChainError>;
 }
 
 #[cfg(test)]
@@ -54,33 +97,120 @@ pub(crate) mod fake {
 
 	use super::*;
 
-	/// An in-memory subscriptions chain, as `fake_solana_billing_chain.dart`.
-	#[derive(Default)]
+	/// How the fake answers a submission.
+	#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+	pub(crate) enum SendMode {
+		/// Lands and confirms.
+		Confirm,
+		/// Fails on chain: nothing moves.
+		Fail,
+		/// Lands, then the confirmation wait times out.
+		LandThenTimeout,
+		/// Times out before landing; a later lookup reports it still pending.
+		TimeoutBeforeLanding,
+	}
+
+	/// An in-memory subscriptions chain, as `fake_solana_billing_chain.dart`,
+	/// extended to model uncertain submissions.
 	pub(crate) struct FakeChain {
 		pub(crate) subscriptions: Mutex<HashMap<String, SubscriptionSnapshot>>,
-		pub(crate) transfers: Mutex<Vec<TransferRequest>>,
-		pub(crate) transfer_error: Mutex<Option<String>>,
+		/// Every signed transaction, by signature.
+		pub(crate) prepared: Mutex<Vec<(String, TransferRequest)>>,
+		/// Transfers that moved money, by signature. A signature lands once.
+		pub(crate) landed: Mutex<Vec<(String, TransferRequest)>>,
+		pub(crate) send_mode: Mutex<SendMode>,
+		pub(crate) prepare_error: Mutex<Option<String>>,
+		pub(crate) fetch_error: Mutex<Option<String>>,
+		pub(crate) status_error: Mutex<Option<String>>,
 		pub(crate) fetch_count: Mutex<usize>,
+		pub(crate) send_count: Mutex<usize>,
+		pub(crate) status_count: Mutex<usize>,
+		/// Pending signatures the next lookup reports as expired.
+		pub(crate) expire_pending: Mutex<bool>,
 	}
+
+	impl Default for FakeChain {
+		fn default() -> Self {
+			Self {
+				subscriptions: Mutex::default(),
+				prepared: Mutex::default(),
+				landed: Mutex::default(),
+				send_mode: Mutex::new(SendMode::Confirm),
+				prepare_error: Mutex::default(),
+				fetch_error: Mutex::default(),
+				status_error: Mutex::default(),
+				fetch_count: Mutex::default(),
+				send_count: Mutex::default(),
+				status_count: Mutex::default(),
+				expire_pending: Mutex::default(),
+			}
+		}
+	}
+
+	pub(crate) const COLLECTOR: &str = "Co11ector1111111111111111111111111111111111";
 
 	impl FakeChain {
 		pub(crate) fn with(snapshot: SubscriptionSnapshot) -> Self {
 			let chain = Self::default();
+			chain.add(snapshot);
 			chain
-				.subscriptions
+		}
+
+		pub(crate) fn add(&self, snapshot: SubscriptionSnapshot) {
+			self.subscriptions
 				.lock()
 				.unwrap()
 				.insert(snapshot.subscription_address.clone(), snapshot);
-			chain
 		}
 
-		pub(crate) fn failing(self, error: &str) -> Self {
-			*self.transfer_error.lock().unwrap() = Some(error.to_owned());
+		/// Every submission fails on chain.
+		pub(crate) fn failing(self, _reason: &str) -> Self {
+			self.set_mode(SendMode::Fail);
 			self
 		}
 
+		pub(crate) fn set_mode(&self, mode: SendMode) {
+			*self.send_mode.lock().unwrap() = mode;
+		}
+
+		/// Transfers that moved money.
 		pub(crate) fn transfers(&self) -> Vec<TransferRequest> {
-			self.transfers.lock().unwrap().clone()
+			self.landed
+				.lock()
+				.unwrap()
+				.iter()
+				.map(|(_, request)| request.clone())
+				.collect()
+		}
+
+		pub(crate) fn prepared_count(&self) -> usize {
+			self.prepared.lock().unwrap().len()
+		}
+
+		fn landed(&self, signature: &str) -> bool {
+			self.landed
+				.lock()
+				.unwrap()
+				.iter()
+				.any(|(landed, _)| landed == signature)
+		}
+
+		fn land(&self, signature: &str) {
+			if self.landed(signature) {
+				return;
+			}
+			let request = self
+				.prepared
+				.lock()
+				.unwrap()
+				.iter()
+				.find(|(prepared, _)| prepared == signature)
+				.map(|(_, request)| request.clone())
+				.expect("only prepared transfers are sent");
+			self.landed
+				.lock()
+				.unwrap()
+				.push((signature.to_owned(), request));
 		}
 	}
 
@@ -91,6 +221,10 @@ pub(crate) mod fake {
 			subscription_address: &str,
 		) -> Result<Option<SubscriptionSnapshot>, ChainError> {
 			*self.fetch_count.lock().unwrap() += 1;
+			tokio::task::yield_now().await;
+			if let Some(error) = self.fetch_error.lock().unwrap().clone() {
+				return Err(ChainError(error));
+			}
 			Ok(self
 				.subscriptions
 				.lock()
@@ -99,12 +233,55 @@ pub(crate) mod fake {
 				.cloned())
 		}
 
-		async fn transfer_subscription(&self, request: &TransferRequest) -> Result<(), ChainError> {
-			self.transfers.lock().unwrap().push(request.clone());
-			match self.transfer_error.lock().unwrap().clone() {
-				Some(error) => Err(ChainError(error)),
-				None => Ok(()),
+		fn collector_address(&self) -> String {
+			COLLECTOR.to_owned()
+		}
+
+		async fn prepare_transfer(&self, request: &TransferRequest) -> Result<PreparedTransfer, ChainError> {
+			// Let concurrent callers interleave, as a real RPC round trip would.
+			tokio::task::yield_now().await;
+			if let Some(error) = self.prepare_error.lock().unwrap().clone() {
+				return Err(ChainError(error));
 			}
+			let mut prepared = self.prepared.lock().unwrap();
+			let signature = format!("sig{}", prepared.len() + 1);
+			prepared.push((signature.clone(), request.clone()));
+			Ok(PreparedTransfer {
+				transaction_base64: format!("tx-{signature}"),
+				signature,
+				last_valid_block_height: 1_000,
+			})
+		}
+
+		async fn send_transfer(&self, prepared: &PreparedTransfer) -> Result<TransferStatus, ChainError> {
+			*self.send_count.lock().unwrap() += 1;
+			tokio::task::yield_now().await;
+			match *self.send_mode.lock().unwrap() {
+				SendMode::Confirm => {
+					self.land(&prepared.signature);
+					Ok(TransferStatus::Confirmed)
+				}
+				SendMode::Fail => Ok(TransferStatus::Failed),
+				SendMode::LandThenTimeout => {
+					self.land(&prepared.signature);
+					Err(ChainError("confirmation timed out".into()))
+				}
+				SendMode::TimeoutBeforeLanding => Err(ChainError("unreachable".into())),
+			}
+		}
+
+		async fn transfer_status(&self, prepared: &PreparedTransfer) -> Result<TransferStatus, ChainError> {
+			*self.status_count.lock().unwrap() += 1;
+			if let Some(error) = self.status_error.lock().unwrap().clone() {
+				return Err(ChainError(error));
+			}
+			if self.landed(&prepared.signature) {
+				return Ok(TransferStatus::Confirmed);
+			}
+			if *self.expire_pending.lock().unwrap() {
+				return Ok(TransferStatus::Failed);
+			}
+			Ok(TransferStatus::Pending)
 		}
 	}
 }

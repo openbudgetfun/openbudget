@@ -66,6 +66,7 @@ pub mod solana;
 pub mod stripe;
 #[cfg(test)]
 mod tests;
+pub mod urls;
 
 use axum::Router;
 use axum::body::Bytes;
@@ -78,17 +79,22 @@ use axum::routing::post;
 use chrono::Utc;
 use leptoskit_auth::Account as AuthAccount;
 use openbudget_db::Id;
+use openbudget_db::NewStripeCheckout;
+use openbudget_db::NewStripeCustomer;
 use openbudget_db::StripeCustomer;
 use serde::Deserialize;
 
 pub use entitlements::EntitlementSource;
 pub use entitlements::EntitlementStatus;
 pub use entitlements::EntitlementView;
+pub use entitlements::EventOutcome;
+pub use entitlements::ProviderEvent;
 pub use entitlements::SubscriptionUpdate;
 pub use entitlements::active_for;
 pub use entitlements::has_renewing_subscription;
 pub use entitlements::includes_privacy;
 pub use entitlements::record;
+pub use entitlements::record_event;
 pub use entitlements::require_active;
 pub use errors::entitlement_required;
 pub use plan::INCLUDED_AGENT_USAGE_MICRO_USD;
@@ -117,13 +123,22 @@ pub mod settings {
 	/// Stripe price for OpenBudget Private.
 	pub const STRIPE_PRIVATE_PRICE_ID: &str = "STRIPE_PRIVATE_PRICE_ID";
 	/// Optional Stripe API origin, for a local mock. Defaults to Stripe.
+	/// Must be HTTPS unless the host is loopback.
 	pub const STRIPE_API_URL: &str = "STRIPE_API_URL";
 	/// The exact `Authorization` header RevenueCat sends; enables
 	/// `/webhooks/revenuecat`.
 	pub const REVENUECAT_WEBHOOK_AUTHORIZATION: &str = "REVENUECAT_WEBHOOK_AUTHORIZATION";
+	/// Store products that grant a plan, as `product=plan` pairs separated by
+	/// commas. A product not listed grants nothing; without the setting the
+	/// RevenueCat webhook is unavailable.
+	pub const REVENUECAT_PRODUCT_PLANS: &str = "REVENUECAT_PRODUCT_PLANS";
+	/// `true` lets sandbox store purchases grant a plan. Testing deployments
+	/// only; unset, sandbox purchases grant nothing.
+	pub const REVENUECAT_ALLOW_SANDBOX: &str = "REVENUECAT_ALLOW_SANDBOX";
 	/// Base58 64-byte keypair that pulls Solana subscription payments.
 	pub const SOLANA_COLLECTOR_SECRET_KEY: &str = "SOLANA_COLLECTOR_SECRET_KEY";
-	/// Solana JSON-RPC endpoint for the billing rail.
+	/// Solana JSON-RPC endpoint for the billing rail. Must be HTTPS unless
+	/// the host is loopback.
 	pub const SOLANA_BILLING_RPC_URL: &str = "SOLANA_BILLING_RPC_URL";
 	/// The subscriptions program plan account OpenBudget sells.
 	pub const SOLANA_SUBSCRIPTION_PLAN_ADDRESS: &str = "SOLANA_SUBSCRIPTION_PLAN_ADDRESS";
@@ -166,6 +181,12 @@ struct CheckoutForPlanArgs {
 #[serde(rename_all = "camelCase")]
 struct PortalArgs {
 	return_url: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ChallengeArgs {
+	subscriber_address: String,
 }
 
 #[derive(Deserialize)]
@@ -229,13 +250,15 @@ pub async fn dispatch(
 		"createStripePortal" => {
 			let user_id = state.authenticate(headers).await?;
 			let args: PortalArgs = decode_body(headers, body)?;
+			require_return_url(state, &args.return_url)?;
 			let secret_key = require_setting(state, settings::STRIPE_SECRET_KEY)?;
+			require_setting(state, settings::STRIPE_WEBHOOK_SECRET)?;
 			let customer = StripeCustomer::query()
 				.filter(|t| t.user_id.eq(user_id))
 				.first(&state.db)
 				.await?
 				.ok_or_else(|| ApiError::not_found("No Stripe customer for this user"))?;
-			let url = stripe_client(state)
+			let url = stripe_client(state)?
 				.create_portal_session(&secret_key, &customer.customer_id, &args.return_url)
 				.await?;
 			Ok(encode_response(fmt, &url))
@@ -246,8 +269,9 @@ pub async fn dispatch(
 		}
 		"solanaSubscriptionChallenge" => {
 			let user_id = state.authenticate(headers).await?;
+			let args: ChallengeArgs = decode_body(headers, body)?;
 			let message = solana::service(state)?
-				.create_challenge(&state.db, user_id, Utc::now())
+				.create_challenge(&state.db, user_id, &args.subscriber_address, Utc::now())
 				.await?;
 			Ok(encode_response(fmt, &message))
 		}
@@ -279,15 +303,85 @@ fn require_setting(state: &BackendState, name: &str) -> Result<String, ApiError>
 		.ok_or_else(|| errors::rail_unavailable(format!("{name} is not configured")))
 }
 
-fn stripe_client(state: &BackendState) -> stripe::StripeClient {
+/// The Stripe client, refusing an API URL that is not HTTPS (plain HTTP is
+/// accepted only for a loopback mock).
+fn stripe_client(state: &BackendState) -> Result<stripe::StripeClient, ApiError> {
 	let base = state
 		.secret(settings::STRIPE_API_URL)
 		.unwrap_or_else(|| stripe::STRIPE_API_URL.to_owned());
-	stripe::StripeClient::new(&base)
+	if !urls::is_secure_endpoint(&base) {
+		return Err(errors::rail_unavailable(format!(
+			"{} must be an https URL",
+			settings::STRIPE_API_URL
+		)));
+	}
+	Ok(stripe::StripeClient::new(&base))
+}
+
+/// Refuses a return URL that is not on this app's own origin, so a checkout
+/// or the billing portal can only send people back into OpenBudget.
+fn require_return_url(state: &BackendState, url: &str) -> Result<(), ApiError> {
+	if urls::is_on_origin(url, &state.public_origin) {
+		Ok(())
+	} else {
+		Err(ApiError::validation(
+			"The return URL must be on this app's own address",
+		))
+	}
+}
+
+/// The webhook's view of the Stripe settings.
+fn stripe_webhook_config(state: &BackendState) -> stripe::WebhookConfig {
+	stripe::WebhookConfig {
+		secret: state.secret(settings::STRIPE_WEBHOOK_SECRET),
+		prices: stripe::Prices {
+			plus: state.secret(settings::STRIPE_PRICE_ID),
+			private: state.secret(settings::STRIPE_PRIVATE_PRICE_ID),
+		},
+	}
+}
+
+/// The account's Stripe customer, created and bound to the account before
+/// its first checkout so every later event can be checked against it.
+async fn bound_customer(
+	state: &BackendState,
+	client: &stripe::StripeClient,
+	secret_key: &str,
+	user_id: Id<AuthAccount>,
+) -> Result<String, ApiError> {
+	if let Some(customer) = StripeCustomer::query()
+		.filter(|t| t.user_id.eq(user_id))
+		.first(&state.db)
+		.await?
+	{
+		return Ok(customer.customer_id);
+	}
+	let customer_id = client.create_customer(secret_key, &user_id.to_string()).await?;
+	let inserted = NewStripeCustomer {
+		user_id,
+		customer_id: customer_id.clone(),
+	}
+	.insert(&state.db)
+	.await;
+	match inserted {
+		Ok(_) => Ok(customer_id),
+		// A concurrent checkout bound the same idempotent customer first.
+		Err(openbudget_db::DbError::Conflict { .. }) => StripeCustomer::query()
+			.filter(|t| t.user_id.eq(user_id))
+			.first(&state.db)
+			.await?
+			.filter(|customer| customer.customer_id == customer_id)
+			.map(|customer| customer.customer_id)
+			.ok_or_else(|| errors::provider_failed("stripe", "customer binding")),
+		Err(error) => Err(error.into()),
+	}
 }
 
 /// Creates a Checkout session for `price_plan`'s price. `metadata_plan` is
 /// sent as subscription metadata; the old plan-less method sent none.
+///
+/// Refuses before contacting Stripe unless every setting needed to record
+/// the payment is present, and only returns people to this app's origin.
 async fn checkout(
 	state: &BackendState,
 	user_id: Id<AuthAccount>,
@@ -296,7 +390,11 @@ async fn checkout(
 	success_url: &str,
 	cancel_url: &str,
 ) -> Result<String, ApiError> {
+	require_return_url(state, success_url)?;
+	require_return_url(state, cancel_url)?;
 	let secret_key = require_setting(state, settings::STRIPE_SECRET_KEY)?;
+	// Without the webhook secret a payment could be taken and never recorded.
+	require_setting(state, settings::STRIPE_WEBHOOK_SECRET)?;
 	let price_id = require_setting(
 		state,
 		if price_plan == PRIVATE_PLAN_ID {
@@ -305,12 +403,10 @@ async fn checkout(
 			settings::STRIPE_PRICE_ID
 		},
 	)?;
-	let customer = StripeCustomer::query()
-		.filter(|t| t.user_id.eq(user_id))
-		.first(&state.db)
-		.await?;
+	let client = stripe_client(state)?;
+	let customer_id = bound_customer(state, &client, &secret_key, user_id).await?;
 	let user = user_id.to_string();
-	stripe_client(state)
+	let session = client
 		.create_checkout_session(
 			&secret_key,
 			&stripe::CheckoutRequest {
@@ -318,11 +414,20 @@ async fn checkout(
 				user_id: &user,
 				success_url,
 				cancel_url,
-				customer_id: customer.as_ref().map(|c| c.customer_id.as_str()),
+				customer_id: Some(&customer_id),
 				plan_id: metadata_plan,
 			},
 		)
-		.await
+		.await?;
+	NewStripeCheckout {
+		session_id: session.id,
+		user_id,
+		customer_id,
+		plan_id: price_plan.to_owned(),
+	}
+	.insert(&state.db)
+	.await?;
+	Ok(session.url)
 }
 
 fn header<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
@@ -344,11 +449,11 @@ async fn stripe_webhook(state: &BackendState, headers: &HeaderMap, body: &Bytes)
 	let Ok(raw) = std::str::from_utf8(body) else {
 		return (StatusCode::BAD_REQUEST, "invalid payload").into_response();
 	};
-	let secret = state.secret(settings::STRIPE_WEBHOOK_SECRET);
+	let config = stripe_webhook_config(state);
 	webhook_response(
 		stripe::handle_webhook(
 			&state.db,
-			secret.as_deref(),
+			&config,
 			raw,
 			header(headers, "stripe-signature"),
 			Utc::now(),
@@ -362,10 +467,15 @@ async fn revenuecat_webhook(state: &BackendState, headers: &HeaderMap, body: &By
 		return (StatusCode::BAD_REQUEST, "invalid payload").into_response();
 	};
 	let expected = state.secret(settings::REVENUECAT_WEBHOOK_AUTHORIZATION);
+	let config = revenuecat::RevenueCatConfig::from_settings(
+		state.secret(settings::REVENUECAT_PRODUCT_PLANS).as_deref(),
+		state.secret(settings::REVENUECAT_ALLOW_SANDBOX).as_deref(),
+	);
 	webhook_response(
 		revenuecat::handle_webhook(
 			&state.db,
 			expected.as_deref(),
+			config.as_ref(),
 			raw,
 			header(headers, "authorization"),
 		)
@@ -399,38 +509,41 @@ pub fn router<S: Clone + Send + Sync + 'static>(state: BackendState) -> Router<S
 const COLLECTOR_INTERVAL: std::time::Duration = std::time::Duration::from_secs(60 * 60);
 
 /// Starts the hourly Solana collector when every Solana setting is present
-/// and usable. A deployment without the Solana rail starts nothing. See
-/// [`crate::background::spawn`].
-pub fn spawn_background(state: &BackendState) {
+/// and usable, and returns whether it started. A deployment without the
+/// Solana rail starts nothing. See [`crate::background::spawn`].
+pub fn spawn_background(state: &BackendState) -> bool {
 	if settings::SOLANA_ALL
 		.iter()
 		.any(|name| state.secret(name).is_none())
 	{
-		return;
+		return false;
 	}
 	let Ok(chain) = solana::rpc_chain(state) else {
 		eprintln!("billing: the Solana settings are invalid; the collector is not running");
-		return;
+		return false;
 	};
 	let (Some(plan), Some(mint)) = (
 		state.secret(settings::SOLANA_SUBSCRIPTION_PLAN_ADDRESS),
 		state.secret(settings::SOLANA_USDC_MINT),
 	) else {
-		return;
+		return false;
 	};
 	let db = state.db.clone();
+	// Names this instance in the leases it takes on charges.
+	let holder = format!("collector-{}", uuid::Uuid::new_v4());
 	tokio::spawn(async move {
 		let mut ticks = tokio::time::interval(COLLECTOR_INTERVAL);
 		loop {
 			ticks.tick().await;
-			match solana::collector::run(&db, &chain, &plan, &mint, Utc::now()).await {
-				Ok(report) if report.failed > 0 => eprintln!(
-					"billing: Solana collection processed {} collected {} failed {}",
-					report.processed, report.collected, report.failed
+			match solana::collector::run(&db, &chain, &plan, &mint, &holder, Utc::now()).await {
+				Ok(report) if report.failed > 0 || report.deferred > 0 => eprintln!(
+					"billing: Solana collection processed {} collected {} failed {} deferred {}",
+					report.processed, report.collected, report.failed, report.deferred
 				),
 				Ok(_) => {}
 				Err(error) => eprintln!("billing: Solana collection stopped: {}", error.code),
 			}
 		}
 	});
+	true
 }

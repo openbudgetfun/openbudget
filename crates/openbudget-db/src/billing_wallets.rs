@@ -27,6 +27,75 @@ pub struct Entitlement {
 	pub plan_id: Option<String>,
 	pub current_period_start: Timestamp,
 	pub current_period_end: Timestamp,
+	/// When the provider created the last webhook event applied to this row.
+	/// A delivery older than this one changes nothing.
+	pub provider_event_at: Option<Timestamp>,
+	#[db(created_at)]
+	pub created_at: Timestamp,
+	#[db(updated_at)]
+	pub updated_at: Timestamp,
+}
+
+/// One billing provider webhook event that has been applied. A redelivery of
+/// the same event id is acknowledged without being applied again.
+#[table(name = "billing_event", unique(provider, event_id))]
+#[derive(Clone)]
+pub struct BillingEvent {
+	pub id: Id<Self>,
+	pub provider: String,
+	pub event_id: String,
+	#[db(created_at)]
+	pub created_at: Timestamp,
+}
+
+/// A Stripe Checkout session this server created, binding the session to the
+/// account that started it and that account's Stripe customer.
+#[table(name = "stripe_checkout", index(user_id))]
+#[derive(Clone)]
+pub struct StripeCheckout {
+	pub id: Id<Self>,
+	#[db(unique)]
+	pub session_id: String,
+	#[db(on_delete = cascade)]
+	pub user_id: Id<AuthAccount>,
+	pub customer_id: String,
+	pub plan_id: String,
+	#[db(created_at)]
+	pub created_at: Timestamp,
+}
+
+/// One Solana subscription period's charge, reserved before any transfer is
+/// signed. `(subscription_address, period_start)` is charged at most once, and
+/// `open_key` (the subscription address while a charge is unresolved) allows
+/// one unresolved charge per subscription. The signed transaction is stored
+/// before it is submitted so an uncertain outcome is looked up, never
+/// replaced by a fresh transfer.
+#[table(
+	name = "solana_billing_payment",
+	unique(subscription_address, period_start),
+	index(user_id),
+	index(status)
+)]
+#[derive(Clone)]
+pub struct SolanaBillingPayment {
+	pub id: Id<Self>,
+	#[db(on_delete = cascade)]
+	pub user_id: Id<AuthAccount>,
+	/// `first` (the subscription's opening charge) or `renewal`.
+	pub kind: String,
+	pub subscription_address: String,
+	pub subscriber_address: String,
+	pub period_start: Timestamp,
+	pub period_end: Timestamp,
+	/// `reserved`, `submitted`, `confirmed` or `failed`.
+	pub status: String,
+	#[db(unique)]
+	pub open_key: Option<String>,
+	pub signature: Option<String>,
+	pub transaction_base64: Option<String>,
+	pub last_valid_block_height: Option<i64>,
+	pub lease_holder: Option<String>,
+	pub lease_until: Option<Timestamp>,
 	#[db(created_at)]
 	pub created_at: Timestamp,
 	#[db(updated_at)]

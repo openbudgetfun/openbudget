@@ -43,3 +43,29 @@ pub fn provider_failed(provider: &str, details: &str) -> ApiError {
 		details: None,
 	}
 }
+
+/// Another request is already working on this subscription's charge.
+/// Nothing was sent by this request.
+#[must_use]
+pub fn payment_in_progress() -> ApiError {
+	ApiError {
+		status: StatusCode::CONFLICT,
+		code: "BillingPaymentInProgressException",
+		message: "A payment for this subscription is already in progress. Try again in a few minutes.".into(),
+		reason: None,
+		details: None,
+	}
+}
+
+/// A charge was submitted but its outcome is not known yet. It is looked up
+/// again before anything else is sent, so it is never charged twice.
+#[must_use]
+pub fn payment_pending() -> ApiError {
+	ApiError {
+		status: StatusCode::CONFLICT,
+		code: "BillingPaymentPendingException",
+		message: "The payment was sent and is waiting for confirmation. Check again in a few minutes.".into(),
+		reason: None,
+		details: None,
+	}
+}

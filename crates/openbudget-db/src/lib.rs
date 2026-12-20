@@ -61,6 +61,12 @@ pub fn initial_migration_sql(dialect: Dialect) -> Result<String, OpenBudgetDbErr
 #[cfg(feature = "postgres")]
 pub static MIGRATIONS: &[leptoskit_db::Migration] = leptoskit_db::migrations!("../../migrations");
 
+/// The schema the last migration in `registry.txt` produces. A new migration
+/// moves this to its own `schema.json`; a test checks it is the last one.
+#[cfg(feature = "postgres")]
+const STARTUP_CHECKPOINT: &str =
+	include_str!("../../../migrations/20261220T210859_billing_payments_and_events/schema.json");
+
 /// Use Kit's transactional migration history on PostgreSQL. A repeat of the
 /// initial DDL would recreate sequences, foreign keys and constraint triggers.
 /// A pre-existing untracked database must be reconciled separately.
@@ -70,9 +76,7 @@ pub async fn ensure_schema(db: &Db) -> Result<(), OpenBudgetDbError> {
 		{
 			db.migrate_startup(
 				MIGRATIONS,
-				Some(include_str!(
-					"../../../migrations/20261220T190354_unique_transaction_external_id/schema.json"
-				)),
+				Some(STARTUP_CHECKPOINT),
 			)
 			.await
 			.map_err(|e| OpenBudgetDbError::Schema(e.to_string()))?;
@@ -190,18 +194,65 @@ mod tests {
 	#[test]
 	#[cfg(feature = "postgres")]
 	fn postgres_checkpoint_matches_the_typed_schema() {
+		use leptoskit_db_schema::Schema;
+		let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../migrations");
+		let registry = std::fs::read_to_string(directory.join("registry.txt")).unwrap();
+		let names: Vec<&str> = registry
+			.lines()
+			.map(str::trim)
+			.filter(|line| !line.is_empty() && !line.starts_with('#'))
+			.collect();
+		let embedded: Vec<&str> = MIGRATIONS.iter().map(|m| m.name.as_ref()).collect();
+		assert_eq!(embedded, names, "the embedded migrations follow registry.txt");
+		let schemas: Vec<Schema> = names
+			.iter()
+			.map(|name| {
+				let json = std::fs::read_to_string(directory.join(name).join("schema.json")).unwrap();
+				serde_json::from_str(&json).unwrap()
+			})
+			.collect();
+		// SQL without its comment lines, which Kit and hand edits both use.
+		let uncommented = |sql: &str| -> String {
+			sql.lines()
+				.filter(|line| !line.trim_start().starts_with("--"))
+				.collect::<Vec<_>>()
+				.join("\n")
+		};
+		// Kit's DDL for one step, as fragments that a migration applied as
+		// written must still contain.
+		let generated = |from: &Schema, to: &Schema| -> Vec<String> {
+			let plan = leptoskit_db_schema::diff(from, to, &mut leptoskit_db_schema::RequireHints).unwrap();
+			uncommented(&leptoskit_db_schema::render(&plan, from, to).sql())
+				.split(';')
+				.map(|fragment| fragment.trim().to_owned())
+				.filter(|fragment| !fragment.is_empty())
+				.collect()
+		};
+		// The baseline is frozen as shipped and produces its own schema.json.
+		let empty = Schema::empty(Dialect::Postgres);
+		let baseline = uncommented(&MIGRATIONS[0].sql);
+		for fragment in generated(&empty, &schemas[0]) {
+			assert!(baseline.contains(&fragment), "{}: missing {fragment}", names[0]);
+		}
+		// Every later migration carries the change from the schema before it
+		// to its own schema.json; hand edits may add statements, not drop them.
+		for (index, window) in schemas.windows(2).enumerate() {
+			let migration = &MIGRATIONS[index + 1];
+			let sql = uncommented(&migration.sql);
+			for fragment in generated(&window[0], &window[1]) {
+				assert!(sql.contains(&fragment), "{}: missing {fragment}", migration.name);
+			}
+		}
 		let schema = leptoskit_db::schema(Dialect::Postgres).unwrap().without_rename_hints();
-		let snapshot = include_str!("../../../migrations/20261220T190354_unique_transaction_external_id/schema.json");
-		let checkpoint: leptoskit_db_schema::Schema = serde_json::from_str(snapshot).unwrap();
-		assert!(schema == checkpoint, "generate a new Kit migration and update the startup checkpoint");
-		// The baseline is frozen as shipped. Each later migration's change,
-		// applied to it, must give the DDL the typed schema produces today.
-		let baseline = MIGRATIONS[0].sql.replace(
-			r#"CREATE INDEX "transaction_account_id_external_id_idx" ON "transaction" ("account_id", "external_id");"#,
-			r#"CREATE UNIQUE INDEX "transaction_account_id_external_id_key" ON "transaction" ("account_id", "external_id");"#,
+		assert!(
+			schemas.last().unwrap() == &schema,
+			"generate a new Kit migration: the last schema.json differs from the typed schema"
 		);
-		assert_eq!(baseline, initial_migration_sql(Dialect::Postgres).unwrap());
-		assert_eq!(MIGRATIONS.last().unwrap().name, "20261220T190354_unique_transaction_external_id");
+		let checkpoint: Schema = serde_json::from_str(STARTUP_CHECKPOINT).unwrap();
+		assert!(
+			schemas.last().unwrap() == &checkpoint,
+			"point STARTUP_CHECKPOINT at the last migration's schema.json"
+		);
 	}
 
 	#[tokio::test]
