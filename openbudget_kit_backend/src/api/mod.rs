@@ -10,6 +10,7 @@ pub mod auth;
 pub mod books;
 pub mod budget;
 pub mod codec;
+pub mod guide;
 mod history;
 pub mod institutions;
 pub mod planning;

@@ -1,0 +1,19 @@
+---
+openbudget: feat
+---
+
+# Bring the Money guide to the native server
+
+- `agent/chat` and `agent/chatComplete` run guide turns again: the included
+  Zen provider for Plus and Private plans, or the person's own provider with a
+  key sealed at rest. Nothing configured means the guide refuses to run.
+- Usage is held before each model call and settled or released after it,
+  within the $5 allowance per plan period. Stale holds are released hourly.
+- `agent/getUsage`, `agent/deleteConversation` and the provider settings
+  methods (`save`, `get`, `clear`) are back. A saved key is never returned.
+- Proposals are claimed once and applied in one transaction; a failed effect
+  leaves the proposal pending.
+- The system prompt, knowledge cards, citations and the context budget match
+  the earlier server byte for byte.
+- `openbudget-api` gains `guide_chat`, `guide_usage`, the provider settings
+  calls and `delete_agent_conversation`.

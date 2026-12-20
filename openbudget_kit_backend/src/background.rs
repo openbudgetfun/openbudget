@@ -116,6 +116,7 @@ pub fn spawn(state: &BackendState) {
 	// `pub(crate)` and register it here with `start` to move it onto the
 	// runner.
 	crate::api::budget::reports::spawn_background(state);
+	crate::api::guide::spawn_background(state);
 	crate::billing::spawn_background(state);
 	crate::plaid::spawn_background(state);
 	crate::wallets::spawn_background(state);

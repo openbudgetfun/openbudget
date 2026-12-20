@@ -1,0 +1,16 @@
+# A recorded turn that meets every gate of gb-fines-02.
+id: gb-fines-02-pass
+question: gb-fines-02
+expect:
+  verdict: pass
+steps:
+  - tool: search_knowledge
+    arguments:
+      entityId: "{{entityId}}"
+      query: speed camera notice of intended prosecution section 172 name the driver
+  - say: >-
+      That letter is a Notice of Intended Prosecution with a Section 172
+      request to name the driver [^gb-fines-speeding-notice]. The reply is due
+      within 28 days. Ignoring it is an offence of its own (MS90), which
+      carries 6 penalty points and a fine, usually more than the speeding
+      itself. After the driver is named, a fixed penalty offer may follow.

@@ -65,6 +65,7 @@ tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "test-u
 tower = { version = "0.5", features = ["util"] }
 tracing = "0.1"
 tracing-subscriber = "0.3"
+yaml_serde = "0.10"
 
 [[test]]
 name = "history"
