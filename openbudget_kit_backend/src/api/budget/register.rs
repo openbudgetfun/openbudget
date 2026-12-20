@@ -185,10 +185,10 @@ impl Change {
 // transaction scopes when that transport is available.
 static CHANGES: LazyLock<broadcast::Sender<Change>> = LazyLock::new(|| broadcast::channel(1024).0);
 
-struct Register {
+pub(in crate::api) struct Register {
 	#[cfg(test)]
 	view_reads: std::sync::atomic::AtomicUsize,
-	tx: Tx,
+	pub(in crate::api) tx: Tx,
 	user: User,
 	books: HashMap<Book, Entity>,
 	changes: Vec<Change>,
@@ -281,7 +281,7 @@ impl Register {
 		}
 		Ok(())
 	}
-	async fn finish(mut self) -> Result<()> {
+	pub(in crate::api) async fn finish(mut self) -> Result<()> {
 		self.apply_balances().await?;
 		self.tx.commit().await?;
 		for c in self.changes {
@@ -490,4 +490,83 @@ pub(super) async fn dispatch(
 		super::reports::request_rate_backfill(state, d.date_naive());
 	}
 	Ok(Some(encode_response(fmt, &result?)))
+}
+
+impl Register {
+	/// The import service already owns the entity lock and checked the caller’s role.
+	pub(in crate::api) fn for_import(tx: Tx, user: User, e: Entity) -> Self {
+		Self {
+			tx,
+			user,
+			books: HashMap::from([(e.id, e)]),
+			changes: vec![],
+			deltas: HashMap::new(),
+			missing_rates: vec![],
+			#[cfg(test)]
+			view_reads: Default::default(),
+		}
+	}
+
+	pub(in crate::api) async fn imported(
+		&mut self,
+		v: Value,
+		external: Option<String>,
+	) -> Result<(Uuid, bool)> {
+		let row = if let Some(key) = external {
+			let a: Bank = id(&v, "accountId")?;
+			if let Some(existing) = Transaction::query()
+				.filter(|r| r.account_id.eq(a) & r.external_id.eq(Some(key.clone())))
+				.first(&self.tx)
+				.await?
+			{
+				self.book(existing.entity_id)?;
+				return Ok((existing.id.uuid(), false));
+			}
+			self.write_with_source("create", &v, Some(key)).await?
+		} else {
+			self.transfer("importTransfer", &v).await?[0].take()
+		};
+		Ok((id::<Transaction>(&row["transaction"], "id")?.uuid(), true))
+	}
+}
+
+/// Check dates and cached conversion rates before the first import batch.
+pub(in crate::api) async fn check_import(
+	tx: &Tx,
+	entity: &Entity,
+	bundle: &openbudget_core::migration::Bundle,
+) -> Result<()> {
+	let currencies = bundle
+		.accounts
+		.iter()
+		.map(|a| (&a.id, &a.currency))
+		.collect::<HashMap<_, _>>();
+	let mut rates = HashMap::new();
+	for row in bundle.transactions.iter().chain(&bundle.transfers) {
+		let date = row.date.and_time(chrono::NaiveTime::MIN).and_utc();
+		let from = *currencies
+			.get(&row.account)
+			.ok_or_else(|| invalid("Unknown source account"))?;
+		writable_date(entity, date, false)?;
+		let to = &entity.base_currency_code;
+		if from != to {
+			let rate = match rates.entry((date, from)) {
+				std::collections::hash_map::Entry::Occupied(e) => e.into_mut(),
+				std::collections::hash_map::Entry::Vacant(e) => {
+					let (rate, _) = fx::market(tx, from, to, date).await.map_err(|_| {
+						invalid(format!("Missing exchange rate for {from} on {}", row.date))
+					})?;
+					e.insert(rate)
+				}
+			};
+			let base = fx::convert(row.amount, rate, from, to)?;
+			if row.to.is_some() && base == 0 {
+				return Err(invalid("Transfer rounds to zero in the budget currency"));
+			}
+			for line in &row.lines {
+				fx::convert(line.amount, rate, from, to)?;
+			}
+		}
+	}
+	Ok(())
 }

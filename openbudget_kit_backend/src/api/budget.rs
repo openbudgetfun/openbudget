@@ -6,7 +6,7 @@ mod household;
 #[cfg(test)]
 mod onboarding_tests;
 mod peers;
-mod register;
+pub(super) mod register;
 pub mod reports;
 
 use std::collections::HashMap;

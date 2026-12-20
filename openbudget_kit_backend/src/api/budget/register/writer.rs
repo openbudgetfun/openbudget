@@ -286,6 +286,15 @@ impl Register {
 		Ok(())
 	}
 	pub(super) async fn write(&mut self, m: &str, args: &Value) -> Result<Value> {
+		self.write_with_source(m, args, None).await
+	}
+
+	pub(super) async fn write_with_source(
+		&mut self,
+		m: &str,
+		args: &Value,
+		external: Option<String>,
+	) -> Result<Value> {
 		let v = args.get("input").unwrap_or(args);
 		let a = self.bank(id(v, "accountId")?).await?;
 		let e = self.book(a.entity_id)?;
@@ -368,6 +377,7 @@ impl Register {
 		};
 		let mut input = new_header(&a, date, n, price, v)?;
 		input.payee_id = payee;
+		input.external_id = external;
 		let row = if let Some(t) = &old {
 			let mut row = t.clone();
 			row.account_id = a.id;
