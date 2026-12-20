@@ -340,10 +340,10 @@ pub(super) async fn create(
 			.insert(tx)
 			.await?;
 			// A ledger-mode money account mirrors into the chart in the same
-			// transaction, so it never exists without its ledger link.
-			// PARITY-SEAM: call books::attach_money_account(tx, &entity, &mut account, user_id) here
+			// transaction, under the entity lock taken above, so it never
+			// exists without its ledger link and audit entry.
 			if entity.accounting_mode == "ledger" {
-				writer::attach_ledger_account(tx, &entity, &mut account, user_id).await?;
+				crate::api::books::attach_money_account(tx, &entity, &mut account, user_id).await?;
 			}
 			if let Some(amount) = opening {
 				if source == "transactions" {

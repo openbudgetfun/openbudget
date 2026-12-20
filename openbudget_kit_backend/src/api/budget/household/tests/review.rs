@@ -454,3 +454,52 @@ async fn the_plan_month_and_the_month_summary_report_agree() {
 	assert_eq!(n(&may["summary"], "overspentCashMinor"), -6_500);
 	assert_eq!(n(&may["summary"], "overspentCreditMinor"), 0);
 }
+
+/// Books (#519): in a ledger-mode book a new transactions-tracked account is
+/// linked to a new ledger account in the same transaction, with its audit
+/// entry; a valuation-tracked account is not.
+#[tokio::test]
+async fn a_ledger_book_links_new_money_accounts_but_not_valued_assets() {
+	let (state, token) = person().await;
+	let company = book(&state, &token, "company", "GBP").await;
+	let read = rpc(&state, &token, "entity", "get", json!({"entityId": company})).await;
+	assert_eq!(s(&read, "accountingMode"), "ledger");
+	let current = rpc(
+		&state,
+		&token,
+		"account",
+		"create",
+		json!({"entityId": company, "name": "Business current", "kind": "checking"}),
+	)
+	.await;
+	let link = s(&current, "ledgerAccountId");
+	let ledger = openbudget_db::LedgerAccount::query()
+		.filter(|l| l.id.eq(Id::from_uuid(link.parse().unwrap())))
+		.one(&state.db)
+		.await
+		.expect("linked ledger account");
+	assert_eq!(ledger.name, "Business current");
+	assert_eq!(ledger.kind, "asset");
+	let events: Vec<_> = openbudget_db::AuditEvent::query()
+		.filter(|a| a.action.eq("ledgerAccountCreated".to_owned()))
+		.all(&state.db)
+		.await
+		.expect("events")
+		.into_iter()
+		.filter(|a| a.subject_id == Some(ledger.id.uuid()))
+		.collect();
+	assert_eq!(events.len(), 1);
+	assert!(events[0].payload_json.contains(&s(&current, "id")));
+
+	let before = openbudget_db::LedgerAccount::query().count(&state.db).await.expect("count");
+	let property = rpc(
+		&state,
+		&token,
+		"account",
+		"create",
+		json!({"entityId": company, "name": "Office", "kind": "property", "openingBalanceMinor": 1_000_000, "openingDate": "2026-03-01"}),
+	)
+	.await;
+	assert!(property["ledgerAccountId"].is_null());
+	assert_eq!(openbudget_db::LedgerAccount::query().count(&state.db).await.expect("count"), before);
+}

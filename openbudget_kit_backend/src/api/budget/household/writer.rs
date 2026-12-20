@@ -20,10 +20,8 @@ use openbudget_db::Connection;
 use openbudget_db::Entity;
 use openbudget_db::Envelope;
 use openbudget_db::Id;
-use openbudget_db::LedgerAccount;
 use openbudget_db::LedgerPeriodLock;
 use openbudget_db::NewAuditEvent;
-use openbudget_db::NewLedgerAccount;
 use openbudget_db::NewTransaction;
 use openbudget_db::NewTransactionLine;
 use openbudget_db::Payee;
@@ -31,7 +29,6 @@ use openbudget_db::RecurringTransaction;
 use openbudget_db::Timestamp;
 use openbudget_db::Transaction;
 use openbudget_db::Transfer;
-use serde_json::json;
 
 use super::fx;
 use super::locks;
@@ -249,71 +246,6 @@ pub(super) async fn delete_transfers_for_account(
 	Ok(())
 }
 
-/// Creates the ledger account that mirrors a transactions-sourced money
-/// account in a ledger-mode book and links the two, as the earlier
-/// server's `LedgerAccountLinker` did. The caller holds the entity lock,
-/// so two writers never allocate the same code.
-///
-/// PARITY-SEAM: replaced by books::attach_money_account once books lands.
-pub(super) async fn attach_ledger_account(
-	conn: &impl Connection,
-	entity: &Entity,
-	account: &mut Account,
-	actor: Id<AuthAccount>,
-) -> Result<(), ApiError> {
-	if account.balance_source != "transactions" || account.ledger_account_id.is_some() {
-		return Ok(());
-	}
-	let used: std::collections::HashSet<String> = LedgerAccount::query()
-		.filter(|l| l.entity_id.eq(entity.id))
-		.all(conn)
-		.await?
-		.into_iter()
-		.map(|l| l.code)
-		.collect();
-	let code = (1000_u32..)
-		.map(|c| c.to_string())
-		.find(|c| !used.contains(c))
-		.expect("an unused code exists");
-	let kind = if LIABILITIES.contains(&account.kind.as_str()) { "liability" } else { "asset" };
-	let currency = (account.currency_code != entity.base_currency_code).then(|| account.currency_code.clone());
-	let ledger = NewLedgerAccount {
-		entity_id: entity.id,
-		code: code.clone(),
-		name: account.name.clone(),
-		kind: kind.to_owned(),
-		system_role: None,
-		currency_code: currency.clone(),
-		tax_category_code: None,
-		archived_at: None,
-	}
-	.insert(conn)
-	.await?;
-	NewAuditEvent {
-		entity_id: entity.id,
-		actor_id: actor,
-		action: "ledgerAccountCreated".to_owned(),
-		subject_type: Some("ledgerAccount".to_owned()),
-		subject_id: Some(ledger.id.uuid()),
-		payload_json: json!({
-			"before": null,
-			"after": {
-				"code": code,
-				"name": account.name,
-				"type": kind,
-				"systemRole": null,
-				"currencyCode": currency,
-				"accountId": account.id.to_string(),
-			},
-		})
-		.to_string(),
-	}
-	.insert(conn)
-	.await?;
-	account.ledger_account_id = Some(ledger.id.uuid());
-	account.save(conn).await?;
-	Ok(())
-}
 
 /// Writes one audit row, used for ledger-mode envelope reassignments.
 pub(super) async fn audit(
