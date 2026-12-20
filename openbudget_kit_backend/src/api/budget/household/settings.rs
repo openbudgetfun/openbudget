@@ -70,6 +70,17 @@ pub(super) async fn ensure(
 	.await?)
 }
 
+/// The caller's reporting currency, initialised once from their first book
+/// (or USD) and stored, as the earlier `UserSettingsService` did. Reports
+/// call this so a combined total and `settings.get` always name the same
+/// currency, even after the first book is deleted.
+pub(in crate::api::budget) async fn reporting_currency(
+	conn: &impl Connection,
+	user_id: Id<AuthAccount>,
+) -> Result<String, ApiError> {
+	Ok(ensure(conn, user_id).await?.reporting_currency_code)
+}
+
 pub(super) async fn get(state: &BackendState, user_id: Id<AuthAccount>) -> Result<SettingsWire, ApiError> {
 	let row = state
 		.db

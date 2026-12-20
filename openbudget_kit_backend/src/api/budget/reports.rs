@@ -22,7 +22,6 @@ use leptoskit_auth::Account as AuthAccount;
 use openbudget_db::Entity;
 use openbudget_db::Id;
 use openbudget_db::Tx;
-use openbudget_db::UserSettings;
 use openbudget_money::MAX_SAFE_MINOR;
 use serde_json::Value;
 use serde_json::json;
@@ -77,19 +76,9 @@ async fn reporting(tx: &Tx, user: User, args: &Value) -> Result<&'static str> {
 	if !args["currencyCode"].is_null() {
 		return Ok(currency(args["currencyCode"].as_str().unwrap_or_default())?.code);
 	}
-	if let Some(s) = UserSettings::query()
-		.filter(|s| s.user_id.eq(user))
-		.first(tx)
-		.await?
-	{
-		return Ok(currency(&s.reporting_currency_code)?.code);
-	}
-	let first = Entity::query()
-		.filter(|e| e.owner_id.eq(user))
-		.order_by(|e| e.created_at.asc())
-		.first(tx)
-		.await?;
-	Ok(currency(first.as_ref().map_or("USD", |e| &e.base_currency_code))?.code)
+	// PARITY-SEAM: household::reporting_currency initialises the stored setting once.
+	let code = super::household::reporting_currency(tx, user).await?;
+	Ok(currency(&code)?.code)
 }
 
 fn safe(amount: i128, context: &str) -> Result<i64> {

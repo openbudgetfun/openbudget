@@ -44,6 +44,7 @@ use crate::api::state::BackendState;
 
 pub use recurring::post_due_for_every_entity;
 pub use recurring::spawn_background;
+pub(in crate::api::budget) use settings::reporting_currency;
 
 use self::args::Args;
 
