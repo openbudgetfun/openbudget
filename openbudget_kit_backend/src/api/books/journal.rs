@@ -534,12 +534,14 @@ pub(super) async fn change(
 }
 async fn trial(state: &BackendState, entity: Entity, as_of: Day) -> Outcome<Value> {
 	let eid = entity.id;
-	let (accounts, totals) = tokio::try_join!(
-		LedgerAccount::query()
-			.filter(|a| a.entity_id.eq(eid))
-			.all(&state.db),
-		crate::api::sql_agg::trial_balance_totals(&state.db, eid, Some(as_of)),
-	)?;
+	// Both chart metadata and posted amounts must describe the same instant.
+	let tx = state.db.begin_serializable().await?;
+	let accounts = LedgerAccount::query()
+		.filter(|a| a.entity_id.eq(eid))
+		.all(&tx)
+		.await?;
+	let totals = crate::api::sql_agg::trial_balance_totals(&tx, eid, Some(as_of)).await?;
+	tx.commit().await?;
 	let acc_map: HashMap<Id<LedgerAccount>, &LedgerAccount> =
 		accounts.iter().map(|a| (a.id, a)).collect();
 	let mut entries = Vec::with_capacity(totals.len());

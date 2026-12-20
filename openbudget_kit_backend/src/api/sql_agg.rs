@@ -358,7 +358,7 @@ fn build_trial_balance_stmt(
 /// Count the original up to reversal and both postings afterwards.
 /// Aggregates posted journal lines per `ledger_account_id` directly in SQL.
 pub async fn trial_balance_totals(
-	db: &Db,
+	db: &impl Read,
 	entity_id: Id<Entity>,
 	as_of: Option<DateTime<Utc>>,
 ) -> Result<Vec<(Id<LedgerAccount>, i64, i64)>, DbError> {
