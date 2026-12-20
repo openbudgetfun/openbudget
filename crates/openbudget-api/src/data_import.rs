@@ -72,6 +72,7 @@ pub struct DataImportAccountView {
 	pub on_budget: bool,
 	pub closed: bool,
 	pub transaction_count: i64,
+	pub source_balance_minor: Option<i64>,
 	pub already_imported: bool,
 }
 
@@ -80,6 +81,11 @@ pub struct DataImportAccountView {
 #[serde(rename_all = "camelCase")]
 pub struct DataImportSummary {
 	pub title: String,
+	pub plan_currency_code: Option<String>,
+	#[serde(default)]
+	pub chart_count: i64,
+	#[serde(default)]
+	pub trial_balance_count: i64,
 	pub accounts: Vec<DataImportAccountView>,
 	pub category_count: i64,
 	pub envelope_count: i64,
@@ -137,6 +143,9 @@ pub struct DataImport {
 	#[serde(default)]
 	pub error: Option<String>,
 	pub created_at: String,
+	pub user_id: Option<String>,
+	pub updated_at: Option<String>,
+	pub applied_at: Option<String>,
 }
 
 /// A YNAB plan a token can read.
