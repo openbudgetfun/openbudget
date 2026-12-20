@@ -1,0 +1,163 @@
+//! The assistant's tax tools answer with the app's own tax methods, and its
+//! tax writes go through the same writers.
+
+use chrono::Utc;
+use openbudget_core::tax::model::EntityKind;
+use openbudget_db::Envelope;
+use openbudget_db::NewEntityMember;
+use openbudget_db::TransactionLine;
+use serde_json::Value;
+use serde_json::json;
+
+use super::Book;
+use super::Spec;
+use crate::mcp::AccessLevel;
+
+/// Runs one MCP tool as `user`. The tools use the production clock, so the
+/// book's clock is moved to now before comparing.
+async fn tool(
+	book: &Book,
+	user: super::User,
+	name: &'static str,
+	args: Value,
+) -> Result<Value, String> {
+	let state = book.state.clone();
+	super::on_big_stack(async move {
+		crate::mcp::native::run_native_tool(&state, user, AccessLevel::Write, name, args).await
+	})
+	.await
+}
+
+/// The tool result less the two fields only the tool adds.
+fn figures(mut tool_result: Value) -> Value {
+	let map = tool_result.as_object_mut().unwrap();
+	assert!(map.remove("summaryText").is_some());
+	assert!(map.remove("disclaimer").is_some());
+	tool_result
+}
+
+async fn assert_report_agrees(book: &Book) {
+	book.set_clock(Utc::now());
+	let args = json!({"entityId": book.entity.id.to_string(), "startYear": 2026});
+	let rpc = book.call("getReport", args.clone()).await.unwrap();
+	let figures_present = rpc["lines"]
+		.as_array()
+		.unwrap()
+		.iter()
+		.any(|line| line["amountMinor"].as_i64().unwrap() != 0);
+	assert!(figures_present, "{rpc}");
+	let mcp = tool(book, book.user, "get_tax_report", args).await.unwrap();
+	let summary = mcp["summaryText"].as_str().unwrap().to_owned();
+	assert!(summary.starts_with("Tax estimate"), "{summary}");
+	assert_eq!(figures(mcp), rpc);
+}
+
+#[tokio::test]
+async fn the_report_tool_matches_get_report_for_a_gb_sole_trader() {
+	let book = Book::with(Spec::kind(EntityKind::SoleTrader)).await;
+	book.save_profile(&book.entity).await.unwrap();
+	let account = book.account(&book.entity, "GBP").await;
+	book.coded(&account, 6_500_000, "gb.se.turnover").await;
+	book.coded(&account, -450_000, "gb.se.advertising").await;
+	assert_report_agrees(&book).await;
+}
+
+#[tokio::test]
+async fn the_report_tool_matches_get_report_for_a_us_individual() {
+	let book = Book::with(Spec::us()).await;
+	book.save_profile(&book.entity).await.unwrap();
+	let account = book.account(&book.entity, "USD").await;
+	book.coded(&account, 9_000_000, "us.ind.wages").await;
+	assert_report_agrees(&book).await;
+}
+
+#[tokio::test]
+async fn the_summary_calendar_and_category_tools_match_their_methods() {
+	let book = Book::with(Spec::kind(EntityKind::SoleTrader)).await;
+	book.set_clock(Utc::now());
+	book.save_profile(&book.entity).await.unwrap();
+	let account = book.account(&book.entity, "GBP").await;
+	book.coded(&account, 6_500_000, "gb.se.turnover").await;
+	let id = json!({"entityId": book.entity.id.to_string()});
+	let year = json!({"entityId": book.entity.id.to_string(), "startYear": 2026});
+
+	let summary = tool(&book, book.user, "get_tax_summary", year.clone())
+		.await
+		.unwrap();
+	let mut expected = book.call("getSummary", year).await.unwrap();
+	let mut got = figures(summary);
+	// Each call stamps its own generation time.
+	for value in [&mut expected, &mut got] {
+		value.as_object_mut().unwrap().remove("generatedAt");
+	}
+	assert_eq!(got, expected);
+
+	let calendar = tool(&book, book.user, "get_tax_calendar", id.clone())
+		.await
+		.unwrap();
+	assert_eq!(
+		calendar["deadlines"],
+		book.call("listDeadlines", id.clone()).await.unwrap()
+	);
+
+	let categories = tool(&book, book.user, "list_tax_categories", id.clone())
+		.await
+		.unwrap();
+	assert_eq!(
+		categories["categories"],
+		book.call("listCategories", id).await.unwrap()
+	);
+}
+
+#[tokio::test]
+async fn the_coding_tool_refuses_a_code_the_pack_does_not_define() {
+	let book = Book::new().await;
+	book.save_profile(&book.entity).await.unwrap();
+	let account = book.account(&book.entity, "GBP").await;
+	let line = book.plain(&account).await;
+	let args = json!({"transactionLineId": line.id.to_string(), "code": "gb.ind.not_a_box"});
+	assert!(
+		tool(&book, book.user, "set_transaction_tax_category", args)
+			.await
+			.is_err()
+	);
+	let ok = json!({"transactionLineId": line.id.to_string(), "code": "gb.ind.employment"});
+	tool(&book, book.user, "set_transaction_tax_category", ok)
+		.await
+		.unwrap();
+	let stored = TransactionLine::query()
+		.filter(|l| l.id.eq(line.id))
+		.one(&book.state.db)
+		.await
+		.unwrap();
+	assert_eq!(
+		stored.tax_category_code.as_deref(),
+		Some("gb.ind.employment")
+	);
+}
+
+#[tokio::test]
+async fn an_editor_cannot_set_a_tax_code_through_the_envelope_edit_tool() {
+	let book = Book::new().await;
+	book.save_profile(&book.entity).await.unwrap();
+	let envelope = book.envelope(&book.entity, "Salary").await;
+	let (editor, _) = book.stranger(Spec::default()).await;
+	NewEntityMember {
+		entity_id: book.entity.id,
+		user_id: editor,
+		role: "editor".into(),
+		invited_by_id: Some(book.user),
+	}
+	.insert(&book.state.db)
+	.await
+	.unwrap();
+	let args =
+		json!({"envelopeId": envelope.id.to_string(), "taxCategoryCode": "gb.ind.employment"});
+	assert!(tool(&book, editor, "update_envelope", args).await.is_err());
+	let stored = Envelope::query()
+		.filter(|e| e.id.eq(envelope.id))
+		.one(&book.state.db)
+		.await
+		.unwrap();
+	assert_eq!(stored.tax_category_code, None);
+}

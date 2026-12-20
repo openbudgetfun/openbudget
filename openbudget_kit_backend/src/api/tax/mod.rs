@@ -2,11 +2,9 @@
 //!
 //! Every handler authenticates, then proves the caller's role on the entity
 //! before it reads or writes. Figures come from the rule packs in
-//! `openbudget_core::tax`.
-//!
-//! PARITY-SEAM: the MCP `get_tax_report` tool (`mcp/native.rs`) still calls
-//! the legacy `openbudget_core::tax::compute_tax_report`, so its figures can
-//! differ from `getReport` until it calls `report::get` through these packs.
+//! `openbudget_core::tax`. The MCP tools and Money guide proposals go
+//! through [`call`], so an assistant answer and a screen never differ and an
+//! assistant write takes the same locks and checks as the app.
 
 mod coding;
 mod export;
@@ -125,6 +123,14 @@ pub async fn handle(
 		"createExportLink" => Box::pin(export::create_link(state, env, user, v)).await?,
 		_ => return Ok(None),
 	}))
+}
+
+/// Runs one tax method for another surface (MCP tools, Money guide
+/// proposals) with the production clock and rule packs.
+pub async fn call(state: &BackendState, user: User, method: &str, v: &Value) -> Result<Value> {
+	Box::pin(handle(state, &TaxEnv::default(), user, method, v))
+		.await?
+		.ok_or_else(|| ApiError::not_found(format!("Unknown tax method {method}")))
 }
 
 fn entity_id(v: &Value) -> Result<Id<Entity>> {

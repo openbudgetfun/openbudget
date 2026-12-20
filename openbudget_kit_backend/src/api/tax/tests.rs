@@ -1,7 +1,8 @@
 //! Tax RPC scenarios, ported from the earlier server's tax tests.
 //!
 //! Every scenario runs against an in-memory SQLite database with a fixed
-//! clock, so no test reads the wall clock, starts a timer or opens a socket.
+//! clock and opens no socket. The MCP agreement tests set that clock to now,
+//! because the tools use the production clock.
 //! Books are written straight through the ORM: these tests pin the tax
 //! handlers, not the register's transaction writer.
 
@@ -9,6 +10,7 @@ mod coding;
 mod deadlines;
 mod export;
 mod fake_pack;
+mod mcp;
 mod profile;
 mod report;
 mod summary;

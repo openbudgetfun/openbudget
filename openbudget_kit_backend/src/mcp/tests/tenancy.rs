@@ -327,16 +327,17 @@ fn mcp_set_transaction_tax_category_refuses_another_owners_line() {
 
 async fn mcp_set_transaction_tax_category_refuses_another_owners_line_body() {
 	let w = world().await;
-	let args = json!({"transactionLineId":w.alices.line,"code":"gb.ind.employment"});
+	// Alice keeps company books: the tax writer accepts only a code of that pack.
+	let args = json!({"transactionLineId":w.alices.line,"code":"gb.co.turnover"});
 	assert!(refused(&tool(&w.mcp, &w.bob.token, "set_transaction_tax_category", args.clone()).await));
 	assert_eq!(line_code(&w.db, &w.alices.line).await, None);
 
-	let missing = json!({"transactionLineId":uuid::Uuid::new_v4().to_string(),"code":"gb.ind.employment"});
+	let missing = json!({"transactionLineId":uuid::Uuid::new_v4().to_string(),"code":"gb.co.turnover"});
 	assert!(refused(&tool(&w.mcp, &w.bob.token, "set_transaction_tax_category", missing).await));
 
 	let own = tool(&w.mcp, &w.alice.token, "set_transaction_tax_category", args).await;
 	assert!(accepted(&own), "{own}");
-	assert_eq!(line_code(&w.db, &w.alices.line).await.as_deref(), Some("gb.ind.employment"));
+	assert_eq!(line_code(&w.db, &w.alices.line).await.as_deref(), Some("gb.co.turnover"));
 }
 
 // Port of the earlier server's tax_profile_test "then another user cannot read
