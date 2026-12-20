@@ -39,6 +39,7 @@ enum State {
 
 #[derive(Clone)]
 struct Editor {
+	key: Vec<String>,
 	session: Session,
 	id: String,
 	target: Target,
@@ -168,7 +169,7 @@ impl Editor {
 						return Err(if index == 0 {
 							message.into()
 						} else {
-							format!("{} {message}", En.tax_partial(&index.to_string()))
+							format!("{} {message}", En.tax_partial(index as i64))
 						});
 					}
 				}
@@ -249,40 +250,42 @@ fn options(
 
 fn form(editor: Editor, items: Vec<Category>) -> Element {
 	let mut view = View().class("w-full gap-2");
-	let search = RwSignal::new(String::new());
-	let business = RwSignal::new(String::new());
-	let sales = RwSignal::new(String::new());
-	let mut bulk = false;
+	let search = crate::remember_keyed(&editor.key, String::new);
+	let line = match &editor.target {
+		Target::Lines(lines, currency) if lines.len() == 1 => Some((&lines[0], currency)),
+		_ => None,
+	};
+	let business = crate::remember_keyed(&editor.key, || {
+		line.map(|(line, _)| {
+			line.business_use_percent
+				.unwrap_or(100)
+				.clamp(0, 100)
+				.to_string()
+		})
+		.unwrap_or_default()
+	});
+	let sales = crate::remember_keyed(&editor.key, || {
+		line.and_then(|(line, currency)| {
+			line.sales_tax_minor.map(|n| {
+				format_minor_units(n.saturating_abs(), currency_decimals_for_code(currency))
+			})
+		})
+		.unwrap_or_default()
+	});
 	let initial = match &editor.target {
 		Target::Envelope(_, code) => Some(code.clone().unwrap_or_default()),
-		Target::Lines(lines, currency) if lines.len() == 1 => {
-			let line = &lines[0];
-			business.set(
-				line.business_use_percent
-					.unwrap_or(100)
-					.clamp(0, 100)
-					.to_string(),
-			);
-			sales.set(
-				line.sales_tax_minor
-					.map(|n| {
-						format_minor_units(n.saturating_abs(), currency_decimals_for_code(currency))
-					})
-					.unwrap_or_default(),
-			);
-			Some(line.tax_category_code.clone().unwrap_or_default())
-		}
-		_ => {
-			bulk = true;
-			None
+		Target::Lines(..) => {
+			line.map(|(line, _)| line.tax_category_code.clone().unwrap_or_default())
 		}
 	};
-	let selected = RwSignal::new(initial);
+	let bulk = initial.is_none();
+	let selected = crate::remember_keyed(&editor.key, || initial);
 	view = view
 		.child(Text(En.tax_category_sheet_search()))
 		.child(sketch_input(
 			TextInput()
 				.aria_label(En.tax_category_sheet_search())
+				.value(search.get_untracked())
 				.on_change(move |v| search.set(v.to_owned())),
 		))
 		.child(ScrollView().class("w-full h-52").child(For(
@@ -322,7 +325,7 @@ fn form(editor: Editor, items: Vec<Category>) -> Element {
 				));
 		}
 	}
-	let error = RwSignal::new(String::new());
+	let error = crate::remember_keyed(&editor.key, String::new);
 	let pending = editor.pending;
 	view.child(Status(move || error.get()).class("w-full text-sm"))
 		.child(
@@ -365,9 +368,15 @@ pub(crate) fn control(
 	target: Target,
 	done: impl Fn(Option<String>) + Send + Sync + 'static,
 ) -> Element {
-	let state = RwSignal::new(State::Closed);
-	let pending = RwSignal::new(false);
+	let mut key = vec![id.to_owned()];
+	match &target {
+		Target::Envelope(envelope, _) => key.push(envelope.clone()),
+		Target::Lines(lines, _) => key.extend(lines.iter().filter_map(|line| line.id.clone())),
+	}
+	let state = crate::remember_keyed(&key, || State::Closed);
+	let pending = crate::remember_keyed(&key, || false);
 	let editor = Editor {
+		key,
 		session: session.clone(),
 		id: id.to_owned(),
 		target,

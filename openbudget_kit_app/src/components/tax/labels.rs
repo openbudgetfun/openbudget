@@ -486,3 +486,19 @@ fn every_universal_category_has_a_generated_label() {
 		assert_eq!(catalog[key], label);
 	}
 }
+
+#[test]
+fn transport_and_unrecognised_server_errors_use_the_control_fallback() {
+	for problem_kind in [
+		Error::Transport,
+		Error::Server {
+			status: 500,
+			exception: None,
+		},
+	] {
+		assert_eq!(
+			problem(&SessionError::Request(problem_kind), "fallback"),
+			"fallback"
+		);
+	}
+}

@@ -404,13 +404,7 @@ fn line(
 
 /// The ruled calculation: the report's lines with their box references,
 /// the liabilities they come to, and the totals the server worked out.
-fn calculation(
-	report: &Report,
-	wide: bool,
-	navigation: &Navigation,
-	entity_id: &str,
-	company: bool,
-) -> Element {
+fn calculation(report: &Report, wide: bool, navigation: &Navigation, entity_id: &str) -> Element {
 	let money = |amount| openbudget_money::format_minor_for_code(amount, &report.currency_code);
 	let mut view = View().test_id("tax-calculation").class("w-full gap-6");
 	if report.lines.is_empty()
@@ -555,7 +549,6 @@ fn calculation(
 		report.uncategorized_count,
 		navigation,
 		entity_id,
-		company,
 	))
 }
 
@@ -615,29 +608,16 @@ fn balance(report: &Report) -> String {
 	)
 }
 
-fn uncategorised(count: i64, navigation: &Navigation, entity_id: &str, company: bool) -> Element {
+fn uncategorised(count: i64, navigation: &Navigation, entity_id: &str) -> Element {
 	let label = En.tax_uncategorised(&count.to_string());
 	let text = Text(label.clone()).class("min-w-0 shrink text-sm");
 	if count == 0 {
 		return text.class(crate::theme::TEXT_INK_2);
 	}
-	let link = if company {
-		navigation.link(
-			crate::routes::Journals::new(entity_id),
-			En.tax_review_books(&label),
-		)
-	} else {
-		navigation.link(
-			crate::routes::Reflect {
-				entity_id: entity_id.to_owned(),
-				period: Some("month".into()),
-				from: None,
-				to: None,
-				cat: Some("none".into()),
-			},
-			En.tax_review_entries(&label),
-		)
-	};
+	let link = navigation.link(
+		crate::routes::Accounts::new(entity_id),
+		En.tax_review_entries(&label),
+	);
 	link.role(Role::Link)
 		.class(
 			"self-start min-h-11 flex-row flex-wrap items-center gap-2 rounded-lg border px-3 py-1.5",
@@ -723,7 +703,7 @@ fn load(
 			}
 			access.set(allowed);
 		}
-		if let State::Error(Some(start), _) = &result {
+		if let State::Error(Some(start), _) | State::Universal(_, Some(start)) = &result {
 			shown.set(Some(Year {
 				start: *start,
 				label: start.to_string(),
@@ -972,22 +952,16 @@ pub fn Page(route: &Tax, navigation: &Navigation) -> Element {
 						access.get(),
 						beside,
 						move |start, label, period| {
-							if shown.try_get_untracked().is_some() {
-								shown.set(Some(Year {
-									start,
-									label,
-									period,
-								}));
+							let next = Some(Year {
+								start,
+								label,
+								period,
+							});
+							if shown.try_get_untracked().is_some_and(|old| old != next) {
+								shown.set(next);
 							}
 						},
-						move |count| {
-							uncategorised(
-								count,
-								&review,
-								&id,
-								entity.kind == openbudget_api::EntityKind::Company,
-							)
-						},
+						move |count| uncategorised(count, &review, &id),
 					)
 				}
 				State::Missing(entity, profit) => {
@@ -1124,13 +1098,12 @@ pub fn Page(route: &Tax, navigation: &Navigation) -> Element {
 								true,
 								&navigation,
 								&entity_id,
-								company,
 							)))
 					} else {
 						View()
 							.class("w-full gap-4 min-[900px]:gap-8")
 							.child(summary)
-							.child(calculation(&report, wide, &navigation, &entity_id, company))
+							.child(calculation(&report, wide, &navigation, &entity_id))
 					};
 					let s = session.clone();
 					let e = entity.clone();

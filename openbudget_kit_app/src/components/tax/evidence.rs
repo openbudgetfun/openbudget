@@ -17,9 +17,11 @@ use crate::services::session::Session;
 use crate::services::tasks;
 
 pub(crate) fn civil(raw: &str) -> Option<NaiveDate> {
-	raw.parse()
-		.ok()
-		.or_else(|| crate::services::books::stored_date(raw))
+	raw.parse().ok().or_else(|| {
+		chrono::DateTime::parse_from_rfc3339(raw)
+			.ok()
+			.map(|time| time.date_naive())
+	})
 }
 pub(crate) fn date(raw: &str) -> String {
 	civil(raw)
@@ -35,17 +37,24 @@ pub(crate) fn web_link(raw: &str) -> Option<Url> {
 	})
 }
 pub(crate) fn source(name: &str, address: &str) -> Element {
-	cited_source(name, address, name, name)
+	cited_source(name, address, name, name, "tax-source")
 }
-pub(crate) fn cited_source(name: &str, address: &str, accessible: &str, title: &str) -> Element {
+pub(crate) fn cited_source(
+	name: &str,
+	address: &str,
+	accessible: &str,
+	title: &str,
+	id: &str,
+) -> Element {
 	let Some(url) = web_link(address) else {
 		return Text(name.to_owned()).class("w-full text-sm");
 	};
-	let failed = RwSignal::new(false);
+	let failed = remember(|| false);
 	View()
 		.class("w-full")
 		.child(
 			Pressable(accessible.to_owned())
+				.test_id(id.to_owned())
 				.aria_description(title.to_owned())
 				.role(Role::Link)
 				.class("min-h-11 w-full justify-center")
@@ -76,7 +85,7 @@ pub(crate) fn cited_source(name: &str, address: &str, accessible: &str, title: &
 }
 
 pub(crate) fn toggle(title: &str, body: impl Fn() -> Element + Send + Sync + 'static) -> Element {
-	let open = RwSignal::new(false);
+	let open = remember(|| false);
 	let title = title.to_owned();
 	For(
 		move || vec![open.get()],
@@ -84,7 +93,17 @@ pub(crate) fn toggle(title: &str, body: impl Fn() -> Element + Send + Sync + 'st
 		move |shown| {
 			View()
 				.class("w-full gap-2")
-				.child(calm_forms::disclosure(&title, shown).on_press(move || open.set(!shown)))
+				.child(
+					calm_forms::disclosure(
+						if shown && title == En.tax_bands_show() {
+							En.tax_bands_hide()
+						} else {
+							&title
+						},
+						shown,
+					)
+					.on_press(move || open.set(!shown)),
+				)
 				.children(shown.then(&body))
 		},
 	)
@@ -241,6 +260,7 @@ pub(crate) enum Dates {
 	Ready(Vec<Deadline>),
 }
 pub(crate) fn deadlines(session: &Session, id: &str, state: RwSignal<Dates>) -> Element {
+	let all = crate::remember_keyed(id, || false);
 	let session = session.clone();
 	let id = id.to_owned();
 	let fetch = move || {
@@ -266,7 +286,6 @@ pub(crate) fn deadlines(session: &Session, id: &str, state: RwSignal<Dates>) -> 
 	if matches!(state.get_untracked(), Dates::Idle) {
 		fetch();
 	}
-	let all = RwSignal::new(false);
 	View()
 		.class("w-full gap-2")
 		.child(calm::section_heading(En.tax_upcoming_title()))
@@ -290,8 +309,8 @@ pub(crate) fn export(
 	if let Err(reason) = access {
 		return Text(reason).class("w-full text-sm");
 	}
-	let busy = RwSignal::new(false);
-	let error = RwSignal::new(None::<&'static str>);
+	let busy = crate::remember_keyed(&(id, year), || false);
+	let error = crate::remember_keyed(&(id, year), || None::<&'static str>);
 	let session = session.clone();
 	let id = id.to_owned();
 	View()

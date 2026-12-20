@@ -222,6 +222,13 @@ fn facts(data: &Value, on: NaiveDate) -> Element {
 					url,
 					&En.tax_rate_source_open(title),
 					title,
+					&format!(
+						"tax-citation-{}",
+						row["ratePerMillion"]
+							.as_i64()
+							.map(|v| v.to_string())
+							.unwrap_or_else(|| "threshold".to_owned())
+					),
 				)),
 		)
 	};
@@ -326,6 +333,7 @@ fn facts(data: &Value, on: NaiveDate) -> Element {
 				text(authority, "url"),
 				&En.tax_authority_open(label),
 				label,
+				"tax-authority-link",
 			));
 	}
 	let notes = rows(data, "caveats").to_vec();
@@ -420,8 +428,9 @@ pub(crate) fn panel(
 			.child(Alert(En.tax_overview_load_error()));
 	}
 	let today = crate::services::entity_today(&entity.time_zone);
-	let state = RwSignal::new(State::Loading);
-	load(&session, &id, year, state);
+	let key = (&id, year);
+	let state = crate::remember_keyed(&key, || State::Loading);
+	let _started = crate::remember_keyed(&key, || load(&session, &id, year, state));
 	let name = text(&data, "name");
 	let mut outer = View().class("w-full gap-4");
 	if universal {
