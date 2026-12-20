@@ -7,6 +7,8 @@
 //! response compression, `url` for configuration validation, and the CSP nonce
 //! crates (`base64`, `uuid`).
 
+mod store_pages;
+
 use std::fmt;
 use std::net::SocketAddr;
 
@@ -18,6 +20,9 @@ use leptoskit::server::axum::body::Body;
 use leptoskit::server::axum::http::HeaderValue;
 use leptoskit::server::axum::http::Request;
 use leptoskit::server::axum::http::header;
+use leptoskit::server::axum::response::Html;
+use leptoskit::server::axum::response::IntoResponse;
+use leptoskit::server::axum::response::Response;
 use leptoskit::server::axum::routing::get;
 use leptoskit::server::normalize_axum_path;
 use leptoskit::server::render_app_async_with_parts;
@@ -353,6 +358,30 @@ fn cache_control(value: &'static str) -> SetResponseHeaderLayer<HeaderValue> {
 	SetResponseHeaderLayer::if_not_present(header::CACHE_CONTROL, HeaderValue::from_static(value))
 }
 
+fn store_page_response(page: store_pages::StorePage) -> Response {
+	let nonce = csp_nonce();
+	let mut response = Html(store_pages::render(page, &nonce)).into_response();
+	let headers = response.headers_mut();
+	headers.insert(
+		header::CONTENT_SECURITY_POLICY,
+		HeaderValue::from_str(&store_pages::content_security_policy(&nonce))
+			.expect("store page CSP is a valid header value"),
+	);
+	headers.insert(
+		header::X_CONTENT_TYPE_OPTIONS,
+		HeaderValue::from_static("nosniff"),
+	);
+	headers.insert(
+		header::REFERRER_POLICY,
+		HeaderValue::from_static("strict-origin-when-cross-origin"),
+	);
+	headers.insert(
+		header::CACHE_CONTROL,
+		HeaderValue::from_static("public, max-age=300, must-revalidate"),
+	);
+	response
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
 	if std::env::args_os().nth(1).as_deref() == Some(DOCUMENT_WORKER_ARGUMENT.as_ref()) {
 		return Ok(openbudget_kit_backend::run_document_worker()?);
@@ -460,6 +489,12 @@ fn app_router(config: &SiteConfig, readiness: &Readiness, backend: Router) -> Ro
 		)
 		.route_service("/private-ai/tinfoil-bridge-1.4.0.js", tinfoil_bridge);
 
+	// Public privacy, support and account-deletion pages. Store listings link
+	// here, so they answer unauthenticated GET requests as plain server HTML.
+	for (path, page) in store_pages::ROUTES {
+		app = app.route(path, get(move || async move { store_page_response(page) }));
+	}
+
 	for pattern in routes::axum_route_list() {
 		let axum_path = axum_route_pattern(pattern);
 		let shell_options = shell_options.clone();
@@ -519,10 +554,56 @@ fn axum_route_pattern(path: String) -> String {
 #[cfg(test)]
 mod tests {
 	use std::collections::HashMap;
+	use std::future::IntoFuture;
 
 	use leptoskit_router::Routable;
+	use tokio::io::AsyncReadExt;
+	use tokio::io::AsyncWriteExt;
 
 	use super::*;
+
+	async fn spawn_test_router() -> (SocketAddr, tokio::task::JoinHandle<()>) {
+		let config = SiteConfig::default();
+		let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+		let address = listener.local_addr().unwrap();
+		let server = tokio::spawn(async move {
+			let _ = leptoskit::server::axum::serve(
+				listener,
+				app_router(&config, &Readiness::new(), Router::new()),
+			)
+			.into_future()
+			.await;
+		});
+		(address, server)
+	}
+
+	async fn raw_request(address: SocketAddr, request: &str) -> (String, String) {
+		let mut stream = tokio::net::TcpStream::connect(address).await.unwrap();
+		stream.write_all(request.as_bytes()).await.unwrap();
+		let mut response = Vec::new();
+		stream.read_to_end(&mut response).await.unwrap();
+		let response = String::from_utf8(response).expect("HTTP response is UTF-8");
+		let (headers, body) = response
+			.split_once("\r\n\r\n")
+			.expect("HTTP response has a header separator");
+		(headers.replace("\r\n", "\n"), body.to_owned())
+	}
+
+	async fn get_page(address: SocketAddr, path: &str) -> (String, String) {
+		raw_request(
+			address,
+			&format!("GET {path} HTTP/1.1\r\nHost: openbudget.fun\r\nConnection: close\r\n\r\n"),
+		)
+		.await
+	}
+
+	fn header_value<'a>(headers: &'a str, name: &str) -> &'a str {
+		let prefix = format!("{name}: ");
+		headers
+			.lines()
+			.find_map(|line| line.strip_prefix(&prefix))
+			.unwrap_or_else(|| panic!("missing header {name} in {headers}"))
+	}
 
 	fn cloud_vars() -> HashMap<&'static str, &'static str> {
 		HashMap::from([
@@ -981,5 +1062,346 @@ mod tests {
 			);
 		}
 		server.abort();
+	}
+
+	#[tokio::test]
+	async fn store_pages_answer_unauthenticated_with_content_links_and_security_headers() {
+		let (address, server) = spawn_test_router().await;
+		let mut nonces = std::collections::HashSet::new();
+		for (path, title, heading, canonical, current) in [
+			(
+				"/privacy",
+				"Privacy policy | OpenBudgetFun",
+				"Privacy policy",
+				"/privacy",
+				"Privacy",
+			),
+			(
+				"/privacy/",
+				"Privacy policy | OpenBudgetFun",
+				"Privacy policy",
+				"/privacy",
+				"Privacy",
+			),
+			(
+				"/support",
+				"Support | OpenBudgetFun",
+				"Support",
+				"/support",
+				"Support",
+			),
+			(
+				"/support/",
+				"Support | OpenBudgetFun",
+				"Support",
+				"/support",
+				"Support",
+			),
+			(
+				"/delete-account",
+				"Deleting your account | OpenBudgetFun",
+				"Deleting your account",
+				"/delete-account",
+				"Delete account",
+			),
+			(
+				"/delete-account/",
+				"Deleting your account | OpenBudgetFun",
+				"Deleting your account",
+				"/delete-account",
+				"Delete account",
+			),
+			(
+				"/account-deletion",
+				"Deleting your account | OpenBudgetFun",
+				"Deleting your account",
+				"/delete-account",
+				"Delete account",
+			),
+			(
+				"/account-deletion/",
+				"Deleting your account | OpenBudgetFun",
+				"Deleting your account",
+				"/delete-account",
+				"Delete account",
+			),
+		] {
+			let (headers, body) = get_page(address, path).await;
+			assert!(
+				headers.starts_with("HTTP/1.1 200 OK"),
+				"unexpected status for {path}: {headers}"
+			);
+			assert_eq!(
+				header_value(&headers, "content-type"),
+				"text/html; charset=utf-8",
+				"{path}"
+			);
+			assert_eq!(
+				header_value(&headers, "x-content-type-options"),
+				"nosniff",
+				"{path}"
+			);
+			assert_eq!(
+				header_value(&headers, "referrer-policy"),
+				"strict-origin-when-cross-origin",
+				"{path}"
+			);
+			assert_eq!(
+				header_value(&headers, "cache-control"),
+				"public, max-age=300, must-revalidate",
+				"{path}"
+			);
+			let policy = header_value(&headers, "content-security-policy");
+			for directive in [
+				"default-src 'none'",
+				"script-src 'none'",
+				"style-src-attr 'none'",
+				"img-src 'self'",
+				"font-src 'self'",
+				"connect-src 'none'",
+				"base-uri 'none'",
+				"form-action 'none'",
+				"frame-ancestors 'none'",
+				"object-src 'none'",
+			] {
+				assert!(
+					policy.contains(directive),
+					"{path}: missing {directive} in {policy}"
+				);
+			}
+			assert_eq!(
+				policy.matches("'nonce-").count(),
+				1,
+				"{path}: exactly one nonce in {policy}"
+			);
+			let nonce = policy
+				.split("'nonce-")
+				.nth(1)
+				.and_then(|rest| rest.split('\'').next())
+				.expect("CSP nonce");
+			assert!(
+				nonces.insert(nonce.to_owned()),
+				"{path}: nonce must be per response"
+			);
+			assert!(
+				body.contains(&format!("<style nonce=\"{nonce}\">")),
+				"{path}: stylesheet nonce must match the header"
+			);
+			assert!(body.contains(&format!("<title>{title}</title>")), "{path}");
+			assert!(title.ends_with("| OpenBudgetFun"), "{path}");
+			assert!(
+				body.contains(r#"<p class="kicker">OpenBudgetFun</p>"#),
+				"{path}"
+			);
+			assert!(body.contains(&format!("<h1>{heading}</h1>")), "{path}");
+			assert!(
+				body.contains(&format!("<link rel=\"canonical\" href=\"{canonical}\">")),
+				"{path}"
+			);
+			assert!(
+				body.contains(&format!("aria-current=\"page\">{current}<")),
+				"{path}"
+			);
+			assert!(!body.contains("<script"), "{path}");
+			assert!(!body.contains("support@openbudget.app"), "{path}");
+			for expected in [
+				"support@kickjump.co",
+				"KickJump Limited",
+				"OpenBudgetFun",
+				"href=\"/\"",
+				"href=\"/privacy\"",
+				"href=\"/support\"",
+				"href=\"/delete-account\"",
+				"href=\"https://github.com/openbudgetfun/openbudget\"",
+			] {
+				assert!(body.contains(expected), "{path}: missing {expected:?}");
+			}
+		}
+		server.abort();
+	}
+
+	#[tokio::test]
+	async fn store_pages_match_the_current_support_and_email_deletion_paths() {
+		let (address, server) = spawn_test_router().await;
+
+		let (_, privacy) = get_page(address, "/privacy").await;
+		for expected in [
+			"Google or Apple sign-in when it is offered",
+			"OpenCode Zen",
+			"opencode.ai",
+			"OpenBudget access tokens are stored as one-way hashes",
+			"Connected AI apps",
+			"verify your identity before taking any action",
+			"Sending an email does not delete anything by itself",
+			"Not available yet",
+		] {
+			assert!(privacy.contains(expected), "privacy missing {expected:?}");
+		}
+		for stale in [
+			"Plaid",
+			"RevenueCat",
+			"PostHog",
+			"Shorebird",
+			"CoinGecko",
+			"DefiLlama",
+			"Stripe",
+			"USDC",
+			"we will respond within one month",
+			"this server",
+			"switched on",
+			"rotated out",
+			"we will delete it",
+			"will not treat you differently",
+			"under data protection law",
+			"relevant authorities",
+			"we will also tell you in the app",
+		] {
+			assert!(!privacy.contains(stale), "privacy still says {stale:?}");
+		}
+
+		let (_, support) = get_page(address, "/support").await;
+		for expected in [
+			"href=\"mailto:support@kickjump.co\"",
+			"https://github.com/openbudgetfun/openbudget/issues",
+			"Keep secrets out of email",
+			"Privacy mode",
+			"Account deletion is handled by email, not in the app.",
+			"verify your identity before taking any action",
+			"sending an email does not delete anything by itself",
+		] {
+			assert!(support.contains(expected), "support missing {expected:?}");
+		}
+		for stale in [
+			"this server",
+			"not switched on",
+			"as soon as we can",
+			"takes effect at once",
+			"Delete account and confirm",
+		] {
+			assert!(!support.contains(stale), "support still says {stale:?}");
+		}
+
+		let (_, delete) = get_page(address, "/delete-account").await;
+		for expected in [
+			"href=\"mailto:support@kickjump.co?subject=Delete%20my%20OpenBudget%20account\"",
+			"The button opens a new email with the subject “Delete my OpenBudget account”",
+			"In-app account deletion is not available.",
+			"from the email address on your OpenBudget account",
+			"verify your identity before taking any action",
+			"Sending an email does not delete your account or data by itself.",
+			"Email alone does not delete anything",
+			"Keep secrets out of email",
+			"Shared budgets",
+			"What a request can cover",
+			"What may be kept, and limits",
+		] {
+			assert!(
+				delete.contains(expected),
+				"delete account missing {expected:?}"
+			);
+		}
+		for obsolete in [
+			"Settings, Account settings",
+			"Delete account and confirm",
+			"within 30 days",
+			"six to ten years",
+			"Delete my account”",
+			"confirm the request before we delete anything",
+			"rotated out",
+			"we will delete",
+			"once we have confirmed",
+			"reply to tell you when it is done",
+			"also removes its access tokens",
+			"automatically",
+			"this server",
+		] {
+			assert!(
+				!delete.contains(obsolete),
+				"delete account still says {obsolete:?}"
+			);
+		}
+		server.abort();
+	}
+
+	#[tokio::test]
+	async fn store_pages_leave_existing_app_routes_and_the_catch_all_unchanged() {
+		let (address, server) = spawn_test_router().await;
+
+		let (headers, home) = get_page(address, "/").await;
+		assert!(headers.starts_with("HTTP/1.1 200"));
+		assert!(home.contains("Give your money"));
+		assert!(!home.contains("OpenBudget is operated by KickJump Limited"));
+		assert!(!home.contains("OpenBudgetFun is operated by KickJump Limited"));
+
+		let (headers, login) = get_page(address, "/login").await;
+		assert!(headers.starts_with("HTTP/1.1 200"));
+		assert!(login.contains("<title>OpenBudget</title>"));
+		let policy = header_value(&headers, "content-security-policy");
+		assert!(policy.contains("'wasm-unsafe-eval'"));
+		assert!(!policy.contains("script-src 'none'"));
+
+		for path in ["/privacy/extra", "/support/extra", "/delete-account/extra"] {
+			let (headers, html) = get_page(address, path).await;
+			assert!(
+				headers.starts_with("HTTP/1.1 200"),
+				"unexpected status for {path}: {headers}"
+			);
+			assert!(
+				html.contains("Page not found"),
+				"{path} should fall through to the app"
+			);
+			assert!(!html.contains("Last updated"), "{path}");
+		}
+
+		let (headers, body) = raw_request(
+			address,
+			"HEAD /privacy HTTP/1.1\r\nHost: openbudget.fun\r\nConnection: close\r\n\r\n",
+		)
+		.await;
+		assert!(headers.starts_with("HTTP/1.1 200"));
+		assert!(body.is_empty());
+		assert!(header_value(&headers, "content-security-policy").contains("script-src 'none'"));
+
+		let (headers, _) = raw_request(
+			address,
+			"POST /privacy HTTP/1.1\r\nHost: openbudget.fun\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+		)
+		.await;
+		assert!(
+			headers.starts_with("HTTP/1.1 405"),
+			"POST /privacy must not be handled by the GET page: {headers}"
+		);
+		server.abort();
+	}
+
+	#[tokio::test]
+	async fn store_pages_are_compressed_without_losing_security_headers() {
+		let (address, server) = spawn_test_router().await;
+		let mut browser = tokio::net::TcpStream::connect(address).await.unwrap();
+		browser
+			.write_all(
+				b"GET /delete-account HTTP/1.1\r\nHost: openbudget.fun\r\nAccept-Encoding: gzip\r\nConnection: close\r\n\r\n",
+			)
+			.await
+			.unwrap();
+		let mut response = Vec::new();
+		browser.read_to_end(&mut response).await.unwrap();
+		server.abort();
+
+		let response = String::from_utf8_lossy(&response);
+		let (headers, _) = response.split_once("\r\n\r\n").unwrap();
+		assert!(headers.starts_with("HTTP/1.1 200"));
+		assert!(headers.lines().any(|line| line == "content-encoding: gzip"));
+		assert!(
+			headers
+				.lines()
+				.any(|line| line.starts_with("content-security-policy: ")
+					&& line.contains("script-src 'none'"))
+		);
+		assert!(
+			headers
+				.lines()
+				.any(|line| line == "x-content-type-options: nosniff")
+		);
 	}
 }
