@@ -99,6 +99,12 @@ async fn ready(api: &mut Fixture) -> WidgetTester {
 	);
 	api.year(None, Some(report(2025))).await;
 	wait_for(&mut tester, "6 April 2025 to 5 April 2026").await;
+	api.taxes("tax/listDeadlines", json!({"entityId":"studio"}))
+		.await
+		.reply(json!([]));
+	resize(&mut tester, 390., 2400.);
+	wait_for(&mut tester, "No filing or payment dates in the next year.").await;
+	resize(&mut tester, 390., 844.);
 	tester
 }
 
@@ -373,10 +379,16 @@ async fn a_company_not_set_up_sees_its_profit_so_far() {
 			)
 			.await
 			.reply(balance(end, 400_000, 100_000));
-			wait_for(&mut tester, "Profit so far this year").await;
+ wait_for(&mut tester, "Profit so far this year").await;
+ api.taxes("tax/listDeadlines",json!({"entityId":"studio"})).await.reply(json!([]));
+ wait_for(&mut tester,"No filing or payment dates in the next year.").await;
 			wait_for(&mut tester, "£7,000.00").await;
 			api.quiet().await;
 		})
 		.await;
 	crate::routes::budgets::entity_id::tax::index::READS_PROFIT.set(false);
 }
+
+mod coding;
+mod profiles;
+mod reports;
