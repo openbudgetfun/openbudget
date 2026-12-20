@@ -120,6 +120,7 @@ pub(super) fn month(t: &str) -> Result<i32, String> {
 pub(super) struct Table {
 	pub name: String,
 	pub headers: Vec<String>,
+	columns: HashMap<String, usize>,
 	pub rows: Vec<(usize, Vec<String>)>,
 	pub delimiter: char,
 }
@@ -189,7 +190,15 @@ impl Table {
 		if headers.iter().map(String::len).sum::<usize>() > 16384 {
 			return Err("CSV header is too long".into());
 		}
+		let mut columns = HashMap::new();
+		for (i, h) in headers.iter().enumerate() {
+			let key = h.trim_start_matches('*').trim().to_ascii_lowercase();
+			if !key.is_empty() && columns.insert(key, i).is_some() {
+				return Err("Duplicate CSV column name".into());
+			}
+		}
 		Ok(Self {
+			columns,
 			name,
 			headers,
 			rows,
@@ -198,11 +207,7 @@ impl Table {
 	}
 
 	fn index(&self, keys: &str) -> Option<usize> {
-		keys.split('|').find_map(|k| {
-			self.headers
-				.iter()
-				.position(|h| h.trim_start_matches('*').trim().eq_ignore_ascii_case(k))
-		})
+		keys.split('|').find_map(|k| self.columns.get(k).copied())
 	}
 
 	pub fn has(&self, keys: &str) -> bool {

@@ -74,6 +74,9 @@ pub(super) fn read(tables: Vec<Table>, currency: &str, day: bool) -> Result<Bund
 					if !c("currency").is_empty() && c("currency") != currency {
 						return Err("Trial balance currency mismatch".into());
 					}
+					if c("debit").is_empty() && c("credit").is_empty() {
+						return Err("Missing trial balance amount".into());
+					}
 					let debit = minor(c("debit"))?;
 					let credit = minor(c("credit"))?;
 					if debit < 0 || credit < 0 || debit > 0 && credit > 0 {
@@ -125,7 +128,7 @@ pub(super) fn read(tables: Vec<Table>, currency: &str, day: bool) -> Result<Bund
 				let prefix = if lines("po").is_empty() { "sa" } else { "po" };
 				v["addressLines"] = json!(lines(prefix));
 				for k in ["city", "region", "postalCode", "country"] {
-					v[k] = json!(opt(c(&format!("{prefix}{k}"))))
+					v[k] = json!(opt(c(&format!("{prefix}{k}").to_ascii_lowercase())))
 				}
 				v["isCustomer"] = json!(yes(c("iscustomer")));
 				v["isSupplier"] = json!(yes(c("issupplier")));
@@ -228,10 +231,18 @@ pub(super) fn read(tables: Vec<Table>, currency: &str, day: bool) -> Result<Bund
 			{
 				return Err("Invoice lines disagree with the stated totals".into());
 			}
-			let paid = money(h("invoiceamountpaid|amountpaid|paid"))?
-				.unwrap_or(0)
-				.abs();
+			let paid = money(h("invoiceamountpaid|amountpaid|paid"))?.map(i64::abs);
 			let owed = money(h("invoiceamountdue|amountdue|due"))?.map(i64::abs);
+			if kind == "sales"
+				&& (paid.is_some_and(|x| x > gross)
+					|| owed.is_some_and(|x| x > gross)
+					|| paid.zip(owed).is_some_and(|(p, o)| {
+						p + o != gross
+							&& !matches!(fold(h("status")).as_str(), "void" | "voided" | "deleted")
+					})) {
+				return Err("Invoice payments disagree with the stated total".into());
+			}
+			let paid = paid.or_else(|| owed.map(|o| gross - o)).unwrap_or(0);
 			let status = match fold(h("status")).replace(' ', "").as_str() {
 				"draft" => "draft",
 				"submitted" | "awaitingapproval" => "awaitingApproval",
@@ -240,7 +251,17 @@ pub(super) fn read(tables: Vec<Table>, currency: &str, day: bool) -> Result<Bund
 				_ if owed == Some(0) && paid > 0 => "paid",
 				_ => "awaitingPayment",
 			};
-			b.invoices.push(json!({"sourceId":format!("{kind}:{number}"),"kind":kind,"number":number,"reference":opt(h("reference")),"contactName":name,"contactSourceId":format!("contact:{}",fold(name)),"issueDate":issue,"dueDate":due,"status":status,"currencyCode":code,"lines":lines,"taxInclusive":inclusive,"subtotalMinor":subtotal,"taxMinor":tax,"totalMinor":gross,"paidMinor":paid,"dueMinor":owed}));
+			if status == "paid" && (owed.is_some_and(|o| o != 0) || (paid != 0 && paid != gross)) {
+				return Err("A paid invoice still has an outstanding balance".into());
+			}
+			b.invoices.push(json!({
+				"sourceId":format!("{kind}:{number}"), "kind":kind, "number":number,
+				"reference":opt(h("reference")), "contactName":name,
+				"contactSourceId":format!("contact:{}",fold(name)),
+				"issueDate":issue, "dueDate":due, "status":status, "currencyCode":code,
+				"lines":lines, "taxInclusive":inclusive, "subtotalMinor":subtotal,
+				"taxMinor":tax, "totalMinor":gross, "paidMinor":paid, "dueMinor":owed
+			}));
 		}
 	}
 	for i in &b.invoices {

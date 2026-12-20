@@ -345,3 +345,15 @@ fn detects_xero() {
 		"xero"
 	)
 }
+
+#[test]
+fn rejects_ambiguous_amounts_and_inconsistent_payments() {
+	assert!(Table::parse("t".into(), "Date,Amount,AMOUNT\n2026-01-10,1,3").is_err());
+	for s in ["bad12", "12foo", "1e8", "1,00,00.01"] {
+		assert!(amount(s, 2, false).is_err());
+	}
+	let invoices = include_str!("../fixtures/invoices.csv")
+		.replace("120.00,0.00,,Design", "120.00,5.00,,Design");
+	let result = read_files("xero", vec![("invoice.csv".into(), invoices)], "GBP", true);
+	assert!(result.unwrap_err().contains("payments"));
+}
