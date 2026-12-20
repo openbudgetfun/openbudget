@@ -387,6 +387,7 @@ pub(super) fn sheet(ctx: &Context, account: Option<&Account>) -> Element {
 						.on_press(move || close_button.close_sheet()),
 				),
 		)
+		.children(account.is_none().then(|| super::plaid::entry(ctx)))
 		.child(labeled(
 			"Account name",
 			field("Account name", &current.name)
