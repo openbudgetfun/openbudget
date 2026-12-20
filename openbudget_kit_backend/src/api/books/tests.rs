@@ -5,6 +5,8 @@ use openbudget_db::NewEntity;
 use openbudget_db::Statement;
 use std::sync::Arc;
 
+use axum::http::StatusCode;
+
 type Book = Id<Entity>;
 type Bank = Id<Account>;
 const D: &str = "2026-03-10";

@@ -4814,6 +4814,7 @@ dependencies = [
  "openbudget-reader-client",
  "openbudget-reader-types",
  "openbudget-scan",
+ "regex",
  "reqwest",
  "ring",
  "rlimit",

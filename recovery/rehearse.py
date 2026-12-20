@@ -18,6 +18,7 @@ HERE = Path(__file__).resolve().parent
 # Test-name filters of the backend's PostgreSQL race modules. Each runs in its own database.
 RACE_TESTS = (
     "api::books::tests::postgres::",
+    "api::books::receipts::tests::postgres::",
     "wallets::tests::postgres::",
     "api::budget::register::tests::postgres::",
     "api::books::data_import::tests::postgres::",

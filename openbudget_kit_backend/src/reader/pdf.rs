@@ -85,6 +85,27 @@ pub(super) fn extract_pdf_with_budget(
 	extract_text(&document, pages)
 }
 
+/// The text layer of each page of a receipt PDF of at most `max_pages`
+/// pages, as the PDF draws it. A page without text comes back empty; the
+/// caller decides what that means. Uses the same bounded load as the reader.
+pub(super) fn page_texts(bytes: &[u8], max_pages: usize) -> Result<Vec<String>, ProblemCode> {
+	let (document, _) = load(bytes, MAX_PDF_EXPANDED_BYTES - MAX_PDF_STREAM_BYTES, false)?;
+	let pages = document.page_iter().take(max_pages + 1).count();
+	if pages > max_pages {
+		return Err(TooManyPages);
+	}
+	if pages == 0 {
+		return Err(UnreadableDocument);
+	}
+	(1..=pages as u32)
+		.map(|page| {
+			document
+				.extract_text_with_limit(&[page], MAX_PDF_STREAM_BYTES)
+				.map_err(pdf_error)
+		})
+		.collect()
+}
+
 fn extract_text(document: &Document, pages: usize) -> Result<String, ProblemCode> {
 	let mut text = String::new();
 	for page in 1..=pages as u32 {

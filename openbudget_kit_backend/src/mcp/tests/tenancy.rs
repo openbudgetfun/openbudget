@@ -26,6 +26,9 @@ use super::Mcp;
 use super::post;
 use super::rpc;
 
+/// The smallest file a kept PDF accepts.
+const BILL: &[u8] = b"%PDF-1.4\n1 0 obj\n<<>>\nendobj\n%%EOF\n";
+
 struct Owner {
 	session: String,
 	token: String,
@@ -223,10 +226,20 @@ async fn book(world_db: &openbudget_db::Db, router: &Router, who: &Owner) -> Boo
 		router,
 		s,
 		"/receipt/beginInboxUpload",
-		json!({"entityId":eid,"fileName":"bill.pdf","mimeType":"application/pdf","sizeBytes":10}),
+		json!({"entityId":eid,"fileName":"bill.pdf","mimeType":"application/pdf","sizeBytes":BILL.len()}),
 	)
 	.await;
 	let document = upload["receiptId"].as_str().unwrap().to_owned();
+	// Keeping checks the stored bytes, so the bill is really uploaded.
+	let described: Value = serde_json::from_str(upload["uploadDescription"].as_str().unwrap()).unwrap();
+	let url = described["url"].as_str().unwrap();
+	let path = &url[url.find("/api/").unwrap()..];
+	let stored = router
+		.clone()
+		.oneshot(Request::post(path).body(Body::from(BILL)).unwrap())
+		.await
+		.unwrap();
+	assert_eq!(stored.status(), StatusCode::OK);
 	ok(
 		router,
 		s,
@@ -647,7 +660,7 @@ async fn receipt_attach_refuses_a_journal_of_another_budget_body() {
 		&w.api,
 		&w.alice.session,
 		"/receipt/listForJournal",
-		json!({"journalId":w.alices.journal}),
+		json!({"entityId":w.alice.entity,"journalId":w.alices.journal}),
 	)
 	.await;
 	assert_eq!(listed, json!([]));
