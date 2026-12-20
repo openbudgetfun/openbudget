@@ -12,6 +12,9 @@ use crate::api::codec::WireFormat;
 use crate::api::codec::decode_body;
 use crate::api::codec::encode_response;
 use crate::api::state::BackendState;
+// The planning modules name these through `super`.
+use crate::api::state::RoleLevel;
+use crate::api::state::parse_id;
 
 mod service;
 mod guide;
