@@ -127,7 +127,13 @@ pub struct BackendState {
 	entity_cache: Arc<RwLock<HashMap<(Id<AuthAccount>, Id<Entity>), (Entity, String, Instant)>>>,
 	/// Bounded short-TTL cache of verified non-revoked PATs (`sha256(token) -> (CachedPat, at)`).
 	pat_cache: Arc<RwLock<HashMap<[u8; 32], (CachedPat, Instant)>>>,
+	/// Server-held provider configuration (billing rails, bank links, wallet
+	/// data sources, enclave keys). Only the application server supplies it.
+	secrets: SecretLookup,
 }
+
+/// Reads one named server-held setting. Never logged, never sent to a client.
+type SecretLookup = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
 
 /// Refuses every account deletion, including direct `Auth::delete_account`
 /// calls, until OpenBudget can safely erase account-owned rows and shared data.
@@ -190,7 +196,7 @@ impl BackendState {
 		public_origin: impl Into<String>,
 		signing_key: &[u8],
 		mail: Option<InvoiceMail>,
-		lookup: impl Fn(&str) -> Option<String>,
+		lookup: impl Fn(&str) -> Option<String> + Send + Sync + 'static,
 	) -> Result<Self, String> {
 		let origin = public_origin.into().trim_end_matches('/').to_owned();
 		let mut key_arr = [0u8; 32];
@@ -213,7 +219,7 @@ impl BackendState {
 				breach_check: false,
 				confirm_new_devices: false,
 			});
-		let (auth, provider_package) = super::providers::configure(auth, &origin, lookup);
+		let (auth, provider_package) = super::providers::configure(auth, &origin, &lookup);
 		let auth = auth
 			.build()
 			.map_err(|e| format!("failed to initialize leptoskit_auth: {e}"))?;
@@ -246,7 +252,18 @@ impl BackendState {
 			session_cache: Arc::new(RwLock::new(HashMap::new())),
 			entity_cache: Arc::new(RwLock::new(HashMap::new())),
 			pat_cache: Arc::new(RwLock::new(HashMap::new())),
+			secrets: Arc::new(lookup),
 		})
+	}
+
+	/// The trimmed value of one server-held setting, such as a provider API
+	/// key, or `None` when it is unset or blank. A feature whose settings are
+	/// missing must refuse the request rather than guess.
+	#[must_use]
+	pub fn secret(&self, name: &str) -> Option<String> {
+		(self.secrets)(name)
+			.map(|value| value.trim().to_owned())
+			.filter(|value| !value.is_empty())
 	}
 
 	/// Extracts `Authorization: Bearer <token>`.

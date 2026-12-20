@@ -5,15 +5,23 @@
 //! - Read-only document intake reader (`reader`)
 //! - Branded invoice mail delivery (`mail`)
 //! - Privacy mode sealed enclave relay (`private_ai`)
+//! - Paid plans and entitlements across billing rails (`billing`)
+//! - Linked bank accounts (`plaid`)
+//! - Read-only blockchain wallets (`wallets`)
 
 #![forbid(unsafe_code)]
 #![recursion_limit = "256"]
 
 pub mod api;
+pub mod background;
+pub mod billing;
 mod mail;
 pub mod mcp;
+pub mod plaid;
 mod private_ai;
 mod reader;
+pub mod secret_box;
+pub mod wallets;
 
 pub use api::state::BackendState;
 

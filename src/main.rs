@@ -406,7 +406,7 @@ async fn serve() -> Result<(), Box<dyn std::error::Error>> {
 		config.public_origin.clone(),
 		config.signing_key.as_bytes(),
 		direct_mail,
-		|name| allow_providers.then(|| std::env::var(name).ok()).flatten(),
+		move |name| allow_providers.then(|| std::env::var(name).ok()).flatten(),
 	) {
 		Ok(state) => state,
 		Err(_) if config.cloud => return Err(CloudStartupError::Backend.into()),
@@ -424,6 +424,9 @@ async fn serve() -> Result<(), Box<dyn std::error::Error>> {
 	// Privacy mode's sealed requests reach the enclave upstream through the
 	// app's own address; see `openbudget_kit_backend::PrivateAiRelay`.
 	let private_ai = PrivateAiRelay::from_env()?;
+	// Wallet refreshes, subscription collection and bank feed upkeep. Each
+	// starts only when its provider settings are present.
+	openbudget_kit_backend::background::spawn(&state);
 	let mut backend: Router = openbudget_kit_backend::api::router(state.clone())
 		.merge(reader.router())
 		.merge(mcp.router())
