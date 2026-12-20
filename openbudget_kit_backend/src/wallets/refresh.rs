@@ -37,12 +37,9 @@ pub struct RefreshReport {
 	pub skipped: usize,
 }
 
-/// Whether an owner holds a paid plan.
-///
-/// PARITY-SEAM: billing entitlements are ported by the billing workstream.
-/// Until it exposes a lookup, every owner gets the free-plan cadence, which
-/// reads less often and so never spends more provider quota than the
-/// earlier server did.
+/// The injected plan override. The refresh asks billing for each owner's
+/// active plan; this lookup only adds to that, so tests can set a cadence
+/// without writing entitlement rows.
 pub fn default_plan_lookup() -> PlanLookup {
 	Arc::new(|_| false)
 }
@@ -91,6 +88,19 @@ async fn run_inner(wallets: &Wallets) -> RefreshReport {
 			}
 		}
 	};
+	// A billing read that fails leaves the owner on the free cadence, which
+	// reads less often and so never spends more provider quota.
+	let mut paid = HashSet::new();
+	for owner in entities
+		.values()
+		.filter(|e| e.archived_at.is_none())
+		.map(|e| e.owner_id)
+		.collect::<HashSet<_>>()
+	{
+		if matches!(crate::billing::active_for(db, owner, now).await, Ok(Some(_))) {
+			paid.insert(owner);
+		}
+	}
 	let mut due: Vec<Id<Wallet>> = Vec::new();
 	for wallet in &all {
 		let Some(entity) = entities.get(&wallet.entity_id) else {
@@ -99,7 +109,7 @@ async fn run_inner(wallets: &Wallets) -> RefreshReport {
 		if entity.archived_at.is_some() {
 			continue;
 		}
-		let interval = if (wallets.has_paid_plan)(entity.owner_id) {
+		let interval = if paid.contains(&entity.owner_id) || (wallets.has_paid_plan)(entity.owner_id) {
 			PLUS_READ_INTERVAL
 		} else {
 			FREE_READ_INTERVAL

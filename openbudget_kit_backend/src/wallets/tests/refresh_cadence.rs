@@ -2,8 +2,8 @@
 //! free-plan wallet once a day and a paid-plan wallet every 6 hours,
 //! revalues the rest from one price sweep, and honours its per-run cap.
 //!
-//! The paid plan comes through [`Wallets::has_paid_plan`], the seam that
-//! stands in for the billing entitlement lookup.
+//! The paid plan comes from billing's active entitlement for the entity's
+//! owner; [`Wallets::has_paid_plan`] is an override the older tests use.
 
 use std::sync::Arc;
 
@@ -99,6 +99,56 @@ async fn plus_wallet_is_read_every_6_hours() {
 	assert_eq!(provider.calls(), 5);
 	assert_eq!(reads, 5);
 	assert_eq!(revaluations, 20);
+}
+
+#[tokio::test]
+async fn an_owner_with_an_active_plan_is_read_every_6_hours() {
+	let mut book = book().await;
+	seed_wallet(&book, None, WALLET_A).await;
+	crate::billing::record(
+		&book.db,
+		&crate::billing::SubscriptionUpdate {
+			user_id: book.user,
+			source: crate::billing::EntitlementSource::Stripe,
+			external_id: "sub_cadence".into(),
+			status: crate::billing::EntitlementStatus::Active,
+			current_period_start: base() - chrono::Duration::days(1),
+			current_period_end: base() + chrono::Duration::days(30),
+			plan_id: None,
+		},
+	)
+	.await
+	.unwrap();
+	let provider = sol_reader(&book);
+	book.script(provider.clone());
+	let (reads, revaluations) = run_hourly(&book, &book.wallets).await;
+	assert_eq!(provider.calls(), 5);
+	assert_eq!(reads, 5);
+	assert_eq!(revaluations, 20);
+}
+
+#[tokio::test]
+async fn a_plan_that_has_ended_reads_at_the_free_cadence() {
+	let mut book = book().await;
+	seed_wallet(&book, None, WALLET_A).await;
+	crate::billing::record(
+		&book.db,
+		&crate::billing::SubscriptionUpdate {
+			user_id: book.user,
+			source: crate::billing::EntitlementSource::Stripe,
+			external_id: "sub_ended".into(),
+			status: crate::billing::EntitlementStatus::Active,
+			current_period_start: base() - chrono::Duration::days(40),
+			current_period_end: base() - chrono::Duration::days(10),
+			plan_id: None,
+		},
+	)
+	.await
+	.unwrap();
+	let provider = sol_reader(&book);
+	book.script(provider.clone());
+	let (reads, _) = run_hourly(&book, &book.wallets).await;
+	assert_eq!(reads, 2);
 }
 
 #[tokio::test]
