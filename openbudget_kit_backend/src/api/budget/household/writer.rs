@@ -246,6 +246,8 @@ pub(super) async fn delete_transfers_for_account(
 /// account in a ledger-mode book and links the two, as the earlier
 /// server's `LedgerAccountLinker` did. The caller holds the entity lock,
 /// so two writers never allocate the same code.
+///
+/// PARITY-SEAM: replaced by books::attach_money_account once books lands.
 pub(super) async fn attach_ledger_account(
 	conn: &impl Connection,
 	entity: &Entity,
