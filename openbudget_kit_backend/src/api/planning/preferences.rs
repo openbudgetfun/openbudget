@@ -177,7 +177,7 @@ pub(super) async fn handle(s: &BackendState, e: &Entity, m: &str, v: &Value) -> 
 			} else if let Some(id) = key.strip_prefix("spending.") {
 				let id = parse_id::<Envelope>(id, "envelopeId")
 					.map_err(|_| ApiError::validation("Not an envelope id."))?;
-				// PARITY-SEAM: use envelope_in here after the tenant helpers land.
+				// Only this budget's envelopes can be named.
 				let env = Envelope::query()
 					.filter(|a| a.entity_id.eq(e.id) & a.id.eq(id))
 					.first(&s.db)

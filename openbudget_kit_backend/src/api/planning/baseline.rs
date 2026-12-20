@@ -128,7 +128,7 @@ pub(super) async fn read(s: &BackendState, e: &Entity, v: &Value) -> Result<Base
 		.filter(|x| x.entity_id.eq(e.id))
 		.all(db)
 		.await?;
-	// PARITY-SEAM: use envelope_in for each override after the tenant helpers land.
+	// An override naming another budget's envelope reads as not found.
 	for key in essential.iter().chain(&flexible) {
 		let id = parse_id::<Envelope>(key, "envelopeId")?;
 		if !envs.iter().any(|a| a.id == id) {
