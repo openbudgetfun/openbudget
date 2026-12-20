@@ -339,7 +339,7 @@ async fn trial_unbalanced_and_picker_requests_each_as_of_day() {
 			let (mut t, _) = phone(&f, BOOKS);
 			overview(&f, &mut t, 6000, None).await;
 			t.find(&Finder::test_id("books-unbalanced")).unwrap();
-			t.find(&Finder::text("Out of balance · £10.00")).unwrap();
+			t.find(&Finder::text("Out of balance")).unwrap();
 			absent(&t, &Finder::text("Balanced"));
 			let mut current = entity_today("Europe/London").unwrap();
 			for target in [

@@ -175,13 +175,12 @@ fn statement(report: &TrialBalance) -> Element {
 						.class(TEXT_FUNDED_PEN),
 				)
 		}
-		Verdict::OutBy(out) => problem(format!(
-			"{} · {}",
-			En.books_unbalanced(),
-			amount(out, currency)
-		)),
+		Verdict::OutBy(out) => View()
+			.class("gap-1")
+			.child(Text(En.books_unbalanced()).class("font-bold"))
+			.child(problem(En.books_out_by(&amount(out, currency)))),
 		Verdict::TotalsDisagree => problem(
-			"These rows do not add up to the totals the books reported. Try again later.".into(),
+			En.books_totals_disagree().into(),
 		),
 	}
 }

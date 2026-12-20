@@ -2789,5 +2789,14 @@
   "booksErrorRate": "Check the exchange rate and its date.",
   "booksErrorCalendar": "Choose a valid calendar date from 1900 onwards.",
   "booksErrorAmountLimit": "Check the amounts. The total is outside the supported range.",
-  "booksErrorMissingLines": "This journal has no lines. Reopen it and check the entries."
+  "booksErrorMissingLines": "This journal has no lines. Reopen it and check the entries.",
+  "booksOutBy": "Out by {amount}. Debits and credits must be equal, so these figures cannot be relied on. Try again later.",
+  "@booksOutBy": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "booksTotalsDisagree": "These rows do not add up to the totals the books reported. Try again later."
 }
