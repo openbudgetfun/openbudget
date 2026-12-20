@@ -158,7 +158,8 @@ async fn call(
 	Ok(Some(encode_response(fmt, &result)))
 }
 
-// PARITY-SEAM: call crate::api::budget::reports::spawn_background(state) from background::spawn.
+/// Starts the hourly rate refresh and queued historical backfills. See
+/// [`crate::background::spawn`].
 pub fn spawn_background(state: &BackendState) {
 	provider::spawn(state)
 }
