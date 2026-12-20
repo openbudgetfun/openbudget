@@ -1,0 +1,273 @@
+[
+  {
+    "id": "million",
+    "title": "Earn a million",
+    "question": "What if I earned a million a year?",
+    "inputs": [
+      {
+        "id": "salary",
+        "label": "Pay a year, before tax",
+        "kind": "money",
+        "defaultValue": 100000000,
+        "choices": []
+      },
+      {
+        "id": "work",
+        "label": "Paid as",
+        "kind": "choice",
+        "choices": [
+          {
+            "id": "employed",
+            "label": "An employee"
+          },
+          {
+            "id": "selfEmployed",
+            "label": "Self-employed"
+          }
+        ],
+        "defaultValue": 0
+      }
+    ],
+    "sourceIds": []
+  },
+  {
+    "id": "raise",
+    "title": "Get the raise",
+    "question": "What if I got the raise?",
+    "inputs": [
+      {
+        "id": "raise",
+        "label": "Raise",
+        "kind": "percent",
+        "defaultValue": 1000,
+        "choices": []
+      },
+      {
+        "id": "start",
+        "label": "Starting in",
+        "kind": "months",
+        "defaultValue": 3,
+        "choices": []
+      }
+    ],
+    "sourceIds": []
+  },
+  {
+    "id": "dreamJob",
+    "title": "Do another job",
+    "question": "What if I did a different job?",
+    "inputs": [
+      {
+        "id": "job",
+        "label": "The job",
+        "kind": "choice",
+        "hint": "Median full-time pay for the kind of work.",
+        "defaultValue": 0,
+        "choices": []
+      }
+    ],
+    "caution": "A median is the middle of everyone's pay: half earn more, half less.",
+    "sourceIds": []
+  },
+  {
+    "id": "footballer",
+    "title": "Play professional football",
+    "question": "What if I was a professional footballer?",
+    "inputs": [
+      {
+        "id": "level",
+        "label": "Where you play",
+        "kind": "choice",
+        "choices": [
+          {
+            "id": "premierLeague",
+            "label": "Premier League (average)",
+            "amountMinor": 312000000,
+            "currencyCode": "GBP",
+            "sourceId": "football-pl-2026"
+          },
+          {
+            "id": "leagueOne",
+            "label": "League One (average)",
+            "amountMinor": 21320000,
+            "currencyCode": "GBP",
+            "sourceId": "football-efl-2026"
+          },
+          {
+            "id": "leagueTwo",
+            "label": "League Two (average)",
+            "amountMinor": 10400000,
+            "currencyCode": "GBP",
+            "sourceId": "football-efl-2026"
+          },
+          {
+            "id": "nationalLeague",
+            "label": "National League (established player)",
+            "amountMinor": 6500000,
+            "currencyCode": "GBP",
+            "sourceId": "football-efl-2026"
+          },
+          {
+            "id": "mlsAverage",
+            "label": "MLS (average)",
+            "amountMinor": 35439000,
+            "currencyCode": "USD",
+            "sourceId": "mls-2025"
+          },
+          {
+            "id": "mlsMinimum",
+            "label": "MLS (senior minimum)",
+            "amountMinor": 10400000,
+            "currencyCode": "USD",
+            "sourceId": "mls-2025"
+          }
+        ],
+        "defaultValue": 0
+      }
+    ],
+    "sourceIds": [
+      "football-pl-2026",
+      "football-efl-2026",
+      "mls-2025"
+    ],
+    "caution": "Football pay is reported by the press, not published by the clubs, and averages are pulled up by a few stars."
+  },
+  {
+    "id": "fourDayWeek",
+    "title": "Work fewer days",
+    "question": "What if I worked a four-day week?",
+    "inputs": [
+      {
+        "id": "days",
+        "label": "Days a week",
+        "kind": "count",
+        "defaultValue": 4,
+        "choices": []
+      }
+    ],
+    "sourceIds": []
+  },
+  {
+    "id": "yearOff",
+    "title": "Take time off",
+    "question": "What if I took a year off?",
+    "inputs": [
+      {
+        "id": "months",
+        "label": "Months off",
+        "kind": "months",
+        "defaultValue": 12,
+        "choices": []
+      },
+      {
+        "id": "start",
+        "label": "Starting in",
+        "kind": "months",
+        "defaultValue": 6,
+        "choices": []
+      }
+    ],
+    "sourceIds": []
+  },
+  {
+    "id": "buildHouse",
+    "title": "Build my own house",
+    "question": "What if I built my own house?",
+    "inputs": [
+      {
+        "id": "area",
+        "label": "Floor area (m²)",
+        "kind": "count",
+        "defaultValue": 150,
+        "choices": []
+      },
+      {
+        "id": "route",
+        "label": "How it is built",
+        "kind": "choice",
+        "choices": [
+          {
+            "id": "diy",
+            "label": "Doing much of it yourself",
+            "amountMinor": 130000,
+            "currencyCode": "GBP",
+            "sourceId": "homebuilding-2026"
+          },
+          {
+            "id": "selfManaged",
+            "label": "Managing the trades yourself",
+            "amountMinor": 190000,
+            "currencyCode": "GBP",
+            "sourceId": "homebuilding-2026"
+          },
+          {
+            "id": "contractor",
+            "label": "A main contractor",
+            "amountMinor": 240000,
+            "currencyCode": "GBP",
+            "sourceId": "homebuilding-2026"
+          },
+          {
+            "id": "designBuild",
+            "label": "A design-and-build company",
+            "amountMinor": 290000,
+            "currencyCode": "GBP",
+            "sourceId": "homebuilding-2026"
+          }
+        ],
+        "defaultValue": 0
+      },
+      {
+        "id": "plot",
+        "label": "The plot",
+        "kind": "money",
+        "hint": "What land costs where you want to build.",
+        "defaultValue": 0,
+        "choices": []
+      },
+      {
+        "id": "buffer",
+        "label": "Extra for surprises",
+        "kind": "percent",
+        "defaultValue": 1000,
+        "choices": []
+      },
+      {
+        "id": "months",
+        "label": "Within",
+        "kind": "months",
+        "defaultValue": 120,
+        "choices": []
+      }
+    ],
+    "sourceIds": [
+      "homebuilding-2026"
+    ],
+    "caution": "Build costs are UK averages before VAT; a new home is usually zero-rated, but fees, connections and the plot vary a lot by place."
+  },
+  {
+    "id": "buildCity",
+    "title": "Build a city",
+    "question": "What if I wanted to build a city?",
+    "inputs": [
+      {
+        "id": "residents",
+        "label": "People living there",
+        "kind": "count",
+        "defaultValue": 50000,
+        "choices": []
+      },
+      {
+        "id": "months",
+        "label": "Within",
+        "kind": "months",
+        "defaultValue": 360,
+        "choices": []
+      }
+    ],
+    "sourceIds": [
+      "telosa"
+    ],
+    "caution": "Telosa's figure is a plan, not a finished city. Real cities are paid for by many people over generations."
+  }
+]

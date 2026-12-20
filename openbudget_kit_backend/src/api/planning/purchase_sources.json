@@ -1,0 +1,52 @@
+[
+  {
+    "id": "moneyhelper-mortgage-advice",
+    "title": "MoneyHelper: choosing a mortgage, shop around or get advice",
+    "url": "https://www.moneyhelper.org.uk/en/homes/buying-a-home/choosing-a-mortgage-shop-around-or-get-advice"
+  },
+  {
+    "id": "moneyhelper-repayment-options",
+    "title": "MoneyHelper: mortgage repayment options",
+    "url": "https://www.moneyhelper.org.uk/en/homes/buying-a-home/mortgage-repayment-options"
+  },
+  {
+    "id": "fca-mortgage-advice",
+    "title": "FCA: mortgage advice",
+    "url": "https://www.fca.org.uk/consumers/mortgage-advice"
+  },
+  {
+    "id": "moneyhelper-pcp",
+    "title": "MoneyHelper: personal contract purchase (PCP)",
+    "url": "https://www.moneyhelper.org.uk/en/everyday-money/buying-and-running-a-car/financing-buying-car-personal-contract-purchase-pcp"
+  },
+  {
+    "id": "moneyhelper-hp",
+    "title": "MoneyHelper: buying a car through hire purchase",
+    "url": "https://www.moneyhelper.org.uk/en/everyday-money/buying-and-running-a-car/buying-a-car-through-hire-purchase"
+  },
+  {
+    "id": "ukhpi",
+    "title": "HM Land Registry: UK House Price Index (Open Government Licence)",
+    "url": "https://landregistry.data.gov.uk/app/ukhpi"
+  },
+  {
+    "id": "sdlt-rates",
+    "title": "GOV.UK: Stamp Duty Land Tax residential rates",
+    "url": "https://www.gov.uk/stamp-duty-land-tax/residential-property-rates"
+  },
+  {
+    "id": "fca-fg26-11",
+    "title": "FCA FG26/11: high loan-to-income lending",
+    "url": "https://www.fca.org.uk/publications/finalised-guidance/fg26-11-high-loan-income-lending"
+  },
+  {
+    "id": "moneyfacts-low-deposit-2026-11",
+    "title": "Mortgage Solutions on Moneyfacts, 11 November 2026: average 95% LTV two-year fix 6.37%, five-year 6.33%",
+    "url": "https://www.mortgagesolutions.co.uk/mortgage-news/2026/11/11/low-deposit-mortgage-availability-remains-elevated-despite-shorter-product-shelf-life/"
+  },
+  {
+    "id": "leasing-depreciation-2026",
+    "title": "Motoring Research on Leasing.com, May 2026: new cars lose 26.7% in year one",
+    "url": "https://www.motoringresearch.com/car-news/average-first-new-car-depreciation/"
+  }
+]
