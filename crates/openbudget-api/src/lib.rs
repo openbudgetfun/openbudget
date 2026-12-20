@@ -3,6 +3,7 @@
 //! Credentials are owned by the caller: persist them securely, replace them after
 //! refresh, and remove them after logout. No credential is stored globally.
 
+pub mod billing;
 pub mod document;
 pub mod invoice;
 pub mod ledger;
@@ -31,6 +32,7 @@ use std::fmt;
 
 pub use accounts::*;
 pub use agent_connections::*;
+pub use billing::*;
 pub use budget_structure::CreateEnvelope;
 pub use budget_structure::UpdateEnvelope;
 pub use data_import::*;
@@ -109,6 +111,12 @@ pub enum ServerException {
 	JournalDraftChanged,
 	/// More wallet previews than the server allows in an hour.
 	WalletPreviewRateLimited,
+	/// The feature needs a paid plan the person does not hold.
+	EntitlementRequired,
+	/// That payment rail is not configured on the server.
+	BillingRailUnavailable,
+	/// The payment provider did not complete the request.
+	BillingProvider,
 	PasswordReset(PasswordResetReason),
 	Validation,
 	NotFound,
@@ -1019,6 +1027,9 @@ fn parse_server_exception(content_type: Option<&str>, body: &[u8]) -> Option<Ser
 		"FxRateUnavailableException" => ServerException::FxRateUnavailable,
 		"JournalDraftChangedException" => ServerException::JournalDraftChanged,
 		"WalletPreviewRateLimitedException" => ServerException::WalletPreviewRateLimited,
+		"EntitlementRequiredException" => ServerException::EntitlementRequired,
+		"BillingRailUnavailableException" => ServerException::BillingRailUnavailable,
+		"BillingProviderException" => ServerException::BillingProvider,
 		"PasswordResetException" => {
 			let reason = v.get("data").unwrap_or(&v).get("reason");
 			let reason = reason

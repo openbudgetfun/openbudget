@@ -4765,6 +4765,8 @@ dependencies = [
  "axum",
  "base64 0.22.1",
  "chrono",
+ "curve25519-dalek",
+ "ed25519-dalek",
  "futures-util",
  "hmac 0.12.1",
  "http-body-util",
