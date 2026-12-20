@@ -287,3 +287,43 @@ async fn inclusion_changes_only_after_the_budget_confirms_it() {
 		})
 		.await;
 }
+
+#[tokio::test]
+async fn overspent_uncategorized_recurring_and_pending_counts_are_independent() {
+	LocalSet::new().run_until(async{
+        crate::navigation::TEST_WIDTH.set(390.);
+        super::badges::ENABLED.set(true);
+        let mut api=Fixture::new().await;
+        let (mut t,_)=mount(api.session.clone(),Budgets::new());
+        api.expect("entity/list",Some("test-token"),json!({"includeArchived":null})).await.reply(json!([home()]));
+        wait_for(&mut t,"Household").await;
+        for _ in 0..4{
+            let request=api.next().await;
+            match request.path.as_str(){
+                "budget/getMonth"=>request.reply(json!({
+                    "entityId":"home","month":202612,"currencyCode":"GBP",
+                    "summary":{"month":202612,"incomeMinor":0,"uncategorizedMinor":0,"allocatedMinor":0,"activityMinor":0,"readyToAssignMinor":0,"availableMinor":-50},
+                    "categories":[],"envelopes":[{"envelope":{"id":"food","entityId":"home","categoryId":"living","name":"Groceries","sortOrder":0,"isHidden":false},"carryoverMinor":0,"allocatedMinor":0,"activityMinor":-50,"availableMinor":-50,"goalUnderfundedMinor":0}]
+                })),
+                "recurringTransaction/list"=>{
+                    let schedule=json!({"entityId":"home","accountId":"bank","description":"Rent","amountMinor":-100,"frequency":"monthly","nextDate":"2020-01-01","isActive":true});
+                    request.reply(json!([schedule,schedule]));
+                }
+                "transaction/list"=>{
+                    assert_eq!(request.body["query"]["uncategorizedOnly"],true);
+                    let transaction=json!({"transaction":{"accountId":"bank","date":"2026-01-01","amountMinor":-100},"accountCurrencyCode":"GBP","accountName":"Bank","lines":[]});
+                    request.reply(json!({"items":[transaction,transaction,transaction]}));
+                }
+                "agent/listProposals"=>{
+                    assert_eq!(request.body["pendingOnly"],true);
+                    request.reply(json!([{"userId":"test-user","entityId":"home","kind":"moveMoney","payloadJson":"{}","summary":"Move","status":"pending"}]));
+                }
+                path=>panic!("{path}"),
+            }
+        }
+        for label in ["1 overspent","3 uncategorized","2 recurring due","1 proposals"]{
+            wait_for(&mut t,label).await;
+        }
+        api.quiet().await;
+    }).await;
+}

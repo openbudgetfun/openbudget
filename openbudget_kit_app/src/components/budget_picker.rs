@@ -233,6 +233,7 @@ pub(crate) fn page(
 		_ => (None, None),
 	};
 
+	// PARITY-SEAM: add typed-name confirmation when entity.delete is available.
 	let new_budget = {
 		let navigation = navigation.clone();
 		// The page's one action, filled and lifted like every other.
@@ -278,6 +279,7 @@ pub(crate) fn page(
 					.class(crate::theme::TEXT_INK_2),
 				),
 		)
+		.child(crate::services::display::toggle())
 		.child(new_budget.class("w-full md:w-auto"));
 
 	let body = match state.get() {
@@ -405,6 +407,7 @@ fn list(
 		};
 		let described = format!("{kind}, counted in {currency}, {zone}");
 		let name = View()
+			.children(badges::counts(session, &budget))
 			.class("min-w-[11rem] flex-1 gap-0.5")
 			.child(
 				View()

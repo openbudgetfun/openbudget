@@ -9,6 +9,9 @@
 //! create whose reply was lost may still have happened: anything found by
 //! name is adopted instead of being made twice.
 
+pub(crate) mod location;
+use openbudget_messages::Messages;
+use openbudget_messages::En;
 use openbudget_money::parse_money_input;
 use openbudget_api::AccountBalanceSource;
 use openbudget_api::AccountKind;
@@ -211,6 +214,7 @@ pub(crate) enum Field {
 	Currency,
 	Country,
 	Zone,
+	Year,
 	AccountName,
 	Balance,
 }
@@ -326,6 +330,7 @@ pub(crate) struct SetupDraft {
 	pub(crate) currency: String,
 	pub(crate) country: String,
 	pub(crate) zone: String,
+	year_end: Option<String>,
 	pub(crate) account_name: String,
 	pub(crate) account_kind: AccountKind,
 	/// The balance as typed, without symbol or grouping.
@@ -358,6 +363,7 @@ impl SetupDraft {
 			kind: EntityKind::Individual,
 			currency: currency.to_owned(),
 			country: region.unwrap_or("GB").to_ascii_uppercase(),
+			year_end: None,
 			zone: zone.unwrap_or("Europe/London").to_owned(),
 			account_name: "Current account".into(),
 			account_kind: AccountKind::Checking,
@@ -386,11 +392,17 @@ impl SetupDraft {
 			));
 		}
 		let country = self.country.trim();
-		if country.len() != 2 || !country.chars().all(|c| c.is_ascii_alphabetic()) {
+		if !self.known_country()
+			|| country.len() != 2
+			|| !country.chars().all(|c| c.is_ascii_alphabetic())
+		{
 			return Some((
 				Field::Country,
 				"Type the country as two letters, for example GB.",
 			));
+		}
+		if self.fiscal_end().is_none() {
+			return Some((Field::Year, En.prefs_invalid()));
 		}
 		if !crate::services::is_valid_iana_zone(self.zone.trim()) {
 			return Some((Field::Zone, "Type a time zone such as Europe/London."));
@@ -402,6 +414,7 @@ impl SetupDraft {
 	/// unless the person has already changed them.
 	pub(crate) fn set_kind(&mut self, kind: EntityKind, sketch: Option<&SketchPlay>) {
 		self.kind = kind;
+		self.year_end = None;
 		let offered = Starter::offered(kind, sketch);
 		if !offered.contains(&self.starter) && self.groups == self.starter.groups(sketch) {
 			self.starter = offered[0];
@@ -789,6 +802,7 @@ async fn make(
 				draft.zone.trim().to_owned(),
 			);
 			let kind = draft.kind;
+			let (month, day) = draft.fiscal_end().ok_or(Error::InvalidPayload)?;
 			let entity = session
 				.request(move |client, token| {
 					let (name, country, currency, zone) = (
@@ -807,8 +821,8 @@ async fn make(
 									country_code: &country,
 									base_currency_code: &currency,
 									time_zone: &zone,
-									fiscal_year_end_month: None,
-									fiscal_year_end_day: None,
+									fiscal_year_end_month: Some(month),
+									fiscal_year_end_day: Some(day),
 									linked_personal_entity_id: None,
 								},
 							)

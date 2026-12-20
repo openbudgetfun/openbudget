@@ -99,7 +99,7 @@ impl Focus {
 			Field::Name => self.name,
 			Field::Currency => self.currency,
 			Field::Country => self.country,
-			Field::Zone => self.zone,
+			Field::Year | Field::Zone => self.zone,
 			Field::AccountName => self.account_name,
 			Field::Balance => self.balance,
 		}
@@ -476,7 +476,7 @@ fn budget_step(
 			match draft.budget_problem() {
 				Some((field, _)) => {
 					tried.set(true);
-					if matches!(field, Field::Country | Field::Zone) {
+					if matches!(field, Field::Country | Field::Year | Field::Zone) {
 						more.set(true);
 					}
 					focus.of(field).request();
@@ -598,6 +598,8 @@ fn budget_step(
 				|draft, value| draft.zone = value,
 			))
 			.children(problem_for(Field::Zone))
+			.child(setup::location::picker(&memory, draft))
+			.children(problem_for(Field::Year))
 	});
 
 	// Setting up a first budget has nowhere to go back to, so its way out is

@@ -256,8 +256,7 @@ async fn send(client: Client, token: String, id: String, change: Change) -> Resu
 	let (method, body) = match change {
 		Change::Name(name) => ("update", json!({"entityId": id, "name": name.trim()})),
 		Change::Currency(code) => ("update", json!({"entityId": id, "baseCurrencyCode": code})),
-		Change::Archived(true) => ("archive", json!({"entityId": id})),
-		Change::Archived(false) => ("unarchive", json!({"entityId": id})),
+		Change::Archived(archived) => ("update", json!({"entityId": id, "archived":archived})),
 	};
 	client.call("entity", method, &body, Some(&token)).await
 }
@@ -800,7 +799,24 @@ fn budget(screen: &Screen, entity: &Entity, busy: Option<&'static str>) -> Eleme
 		.child(
 			View()
 				.child(fact("Kind", kind_name(entity.kind).to_owned()))
-				.child(fact("Time zone", entity.time_zone.replace('_', " "))),
+				// PARITY-SEAM: entity.update only accepts name, currency and archived.
+				.child(fact("Time zone", entity.time_zone.replace('_', " ")))
+				.child(fact(
+					En.prefs_year(),
+					format!(
+						"{:02}-{:02}",
+						entity.fiscal_year_end_month, entity.fiscal_year_end_day
+					),
+				))
+				.children(
+					chrono::NaiveDate::from_ymd_opt(
+						2000,
+						entity.fiscal_year_end_month as u32,
+						entity.fiscal_year_end_day as u32,
+					)
+					.and_then(|end| end.succ_opt())
+					.map(|start| fact(En.prefs_start(), start.format("%d %B").to_string())),
+				),
 		)
 		.child(navigation_row(
 			&screen.navigation,
@@ -1031,6 +1047,7 @@ pub fn Page(route: &More, navigation: &Navigation) -> Element {
 					View()
 						.class("min-w-0 gap-8 min-[1024px]:w-[22rem] min-[1024px]:shrink-0")
 						.child(appearance_choice())
+						.child(crate::services::display::options())
 						.children(keyboard)
 						.child(ai_connections::section(ai_apps))
 						.child(account(navigation, &session))

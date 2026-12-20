@@ -1,0 +1,244 @@
+DE	Germany	EUR	Europe/Berlin	12-31	12-31
+NG	Nigeria	NGN	Africa/Lagos	12-31	12-31
+GB	United Kingdom	GBP	Europe/London	04-05	03-31	uk britain
+US	United States	USD	America/New_York,America/Chicago,America/Denver,America/Phoenix,America/Los_Angeles,America/Anchorage,Pacific/Honolulu	12-31	12-31	usa america
+AF	Afghanistan	AFN	Asia/Kabul		03-20
+AL	Albania	ALL	Europe/Tirane	12-31	12-31
+DZ	Algeria	DZD	Africa/Algiers	12-31	12-31
+AD	Andorra	EUR	Europe/Andorra	12-31	12-31
+AO	Angola	AOA	Africa/Luanda	12-31	12-31
+AI	Anguilla	XCD	America/Anguilla	12-31	12-31
+AQ	Antarctica		Antarctica/McMurdo,Antarctica/Casey,Antarctica/Davis,Antarctica/DumontDUrville,Antarctica/Mawson,Antarctica/Palmer,Antarctica/Rothera,Antarctica/Syowa,Antarctica/Troll,Antarctica/Vostok	12-31	12-31
+AG	Antigua & Barbuda	XCD	America/Antigua	12-31	12-31
+AR	Argentina	ARS	America/Argentina/Buenos_Aires,America/Argentina/Cordoba,America/Argentina/Salta,America/Argentina/Jujuy,America/Argentina/Tucuman,America/Argentina/Catamarca,America/Argentina/La_Rioja,America/Argentina/San_Juan,America/Argentina/Mendoza,America/Argentina/San_Luis,America/Argentina/Rio_Gallegos,America/Argentina/Ushuaia	12-31	12-31
+AM	Armenia	AMD	Asia/Yerevan	12-31	12-31
+AW	Aruba	AWG	America/Aruba	12-31	12-31
+AU	Australia	AUD	Australia/Sydney,Australia/Lord_Howe,Antarctica/Macquarie,Australia/Hobart,Australia/Melbourne,Australia/Broken_Hill,Australia/Brisbane,Australia/Lindeman,Australia/Adelaide,Australia/Darwin,Australia/Perth,Australia/Eucla	06-30	06-30
+AT	Austria	EUR	Europe/Vienna	12-31	12-31
+AZ	Azerbaijan	AZN	Asia/Baku	12-31	12-31
+BS	Bahamas	BSD	America/Nassau	12-31	12-31
+BH	Bahrain	BHD	Asia/Bahrain	12-31	12-31
+BD	Bangladesh	BDT	Asia/Dhaka	06-30	06-30
+BB	Barbados	BBD	America/Barbados	12-31	12-31
+BE	Belgium	EUR	Europe/Brussels	12-31	12-31
+BZ	Belize	BZD	America/Belize	12-31	12-31
+BJ	Benin	XOF	Africa/Porto-Novo	12-31	12-31
+BM	Bermuda	BMD	Atlantic/Bermuda	12-31	12-31
+BT	Bhutan	INR,BTN	Asia/Thimphu	12-31	12-31
+BO	Bolivia	BOB	America/La_Paz	12-31	12-31
+BA	Bosnia & Herzegovina	BAM	Europe/Sarajevo	12-31	12-31
+BW	Botswana	BWP	Africa/Gaborone	06-30	06-30
+BV	Bouvet Island	NOK	UTC	12-31	12-31
+BR	Brazil	BRL	America/Sao_Paulo,America/Noronha,America/Belem,America/Fortaleza,America/Recife,America/Araguaina,America/Maceio,America/Bahia,America/Campo_Grande,America/Cuiaba,America/Santarem,America/Porto_Velho,America/Boa_Vista,America/Manaus,America/Eirunepe,America/Rio_Branco	12-31	12-31
+IO	British Indian Ocean Territory	USD	Indian/Chagos		12-31
+BN	Brunei	BND	Asia/Brunei	12-31	12-31
+BG	Bulgaria	EUR	Europe/Sofia	12-31	12-31
+BF	Burkina Faso	XOF	Africa/Ouagadougou	12-31	12-31
+BI	Burundi	BIF	Africa/Bujumbura	12-31	12-31
+KH	Cambodia	KHR	Asia/Phnom_Penh	12-31	12-31
+CM	Cameroon	XAF	Africa/Douala	12-31	12-31
+CA	Canada	CAD	America/Toronto,America/St_Johns,America/Halifax,America/Glace_Bay,America/Moncton,America/Goose_Bay,America/Blanc-Sablon,America/Iqaluit,America/Atikokan,America/Winnipeg,America/Resolute,America/Rankin_Inlet,America/Regina,America/Swift_Current,America/Edmonton,America/Cambridge_Bay,America/Inuvik,America/Vancouver,America/Creston,America/Dawson_Creek,America/Fort_Nelson,America/Whitehorse,America/Dawson	12-31	12-31
+CV	Cape Verde	CVE	Atlantic/Cape_Verde	12-31	12-31
+BQ	Caribbean NL	USD	America/Kralendijk	12-31	12-31
+KY	Cayman Islands	KYD	America/Cayman	12-31	12-31
+CF	Central African Rep.	XAF	Africa/Bangui	12-31	12-31
+TD	Chad	XAF	Africa/Ndjamena	12-31	12-31
+CL	Chile	CLP	America/Santiago,America/Coyhaique,America/Punta_Arenas,Pacific/Easter	12-31	12-31
+CN	China	CNY	Asia/Shanghai,Asia/Urumqi	12-31	12-31
+CX	Christmas Island	AUD	Indian/Christmas	12-31	12-31
+CC	Cocos (Keeling) Islands	AUD	Indian/Cocos	12-31	12-31
+CO	Colombia	COP	America/Bogota	12-31	12-31
+KM	Comoros	KMF	Indian/Comoro	12-31	12-31
+CD	Congo (Dem. Rep.)	CDF	Africa/Kinshasa,Africa/Lubumbashi	12-31	12-31
+CG	Congo (Rep.)	XAF	Africa/Brazzaville	12-31	12-31
+CK	Cook Islands	NZD	Pacific/Rarotonga	03-31	03-31
+CR	Costa Rica	CRC	America/Costa_Rica	12-31	12-31
+HR	Croatia	EUR	Europe/Zagreb	12-31	12-31
+CW	Curaçao	XCG	America/Curacao	12-31	12-31
+CY	Cyprus	EUR	Asia/Nicosia,Asia/Famagusta	12-31	12-31
+CZ	Czech Republic	CZK	Europe/Prague	12-31	12-31
+CI	Côte d’Ivoire	XOF	Africa/Abidjan	12-31	12-31	ivory coast
+DK	Denmark	DKK	Europe/Copenhagen	12-31	12-31
+DJ	Djibouti	DJF	Africa/Djibouti	12-31	12-31
+DM	Dominica	XCD	America/Dominica	12-31	12-31
+DO	Dominican Republic	DOP	America/Santo_Domingo	12-31	12-31
+TL	East Timor	USD	Asia/Dili	12-31	12-31
+EC	Ecuador	USD	America/Guayaquil,Pacific/Galapagos	12-31	12-31
+EG	Egypt	EGP	Africa/Cairo	12-31	12-31
+SV	El Salvador	USD	America/El_Salvador	12-31	12-31
+GQ	Equatorial Guinea	XAF	Africa/Malabo	12-31	12-31
+ER	Eritrea	ERN	Africa/Asmara	12-31	12-31
+EE	Estonia	EUR	Europe/Tallinn	12-31	12-31
+SZ	Eswatini (Swaziland)	SZL	Africa/Mbabane	06-30	06-30
+ET	Ethiopia	ETB	Africa/Addis_Ababa		07-07
+FK	Falkland Islands	FKP	Atlantic/Stanley	12-31	12-31
+FO	Faroe Islands	DKK	Atlantic/Faroe	12-31	12-31
+FJ	Fiji	FJD	Pacific/Fiji	12-31	12-31
+FI	Finland	EUR	Europe/Helsinki	12-31	12-31
+FR	France	EUR	Europe/Paris	12-31	12-31
+GF	French Guiana	EUR	America/Cayenne	12-31	12-31
+PF	French Polynesia	XPF	Pacific/Tahiti,Pacific/Marquesas,Pacific/Gambier	12-31	12-31
+TF	French S. Terr.	EUR	Indian/Kerguelen	12-31	12-31
+GA	Gabon	XAF	Africa/Libreville	12-31	12-31
+GM	Gambia	GMD	Africa/Banjul	12-31	12-31
+GE	Georgia	GEL	Asia/Tbilisi	12-31	12-31
+GH	Ghana	GHS	Africa/Accra	12-31	12-31
+GI	Gibraltar	GIP	Europe/Gibraltar	06-30	06-30
+GR	Greece	EUR	Europe/Athens	12-31	12-31
+GL	Greenland	DKK	America/Nuuk,America/Danmarkshavn,America/Scoresbysund,America/Thule	12-31	12-31
+GD	Grenada	XCD	America/Grenada	12-31	12-31
+GP	Guadeloupe	EUR	America/Guadeloupe	12-31	12-31
+GU	Guam	USD	Pacific/Guam	12-31	12-31
+GT	Guatemala	GTQ	America/Guatemala	12-31	12-31
+GG	Guernsey	GBP	Europe/Guernsey	12-31	12-31
+GN	Guinea	GNF	Africa/Conakry	12-31	12-31
+GW	Guinea-Bissau	XOF	Africa/Bissau	12-31	12-31
+GY	Guyana	GYD	America/Guyana	12-31	12-31
+HT	Haiti	HTG,USD	America/Port-au-Prince	12-31	12-31
+HM	Heard Island & McDonald Islands	AUD	UTC	12-31	12-31
+HN	Honduras	HNL	America/Tegucigalpa	12-31	12-31
+HK	Hong Kong	HKD	Asia/Hong_Kong	12-31	12-31
+HU	Hungary	HUF	Europe/Budapest	12-31	12-31
+IS	Iceland	ISK	Atlantic/Reykjavik	12-31	12-31
+IN	India	INR	Asia/Kolkata	03-31	03-31
+ID	Indonesia	IDR	Asia/Jakarta,Asia/Pontianak,Asia/Makassar,Asia/Jayapura	12-31	12-31
+IQ	Iraq	IQD	Asia/Baghdad	12-31	12-31
+IE	Ireland	EUR	Europe/Dublin	12-31	12-31
+IM	Isle of Man	GBP	Europe/Isle_of_Man	04-05	12-31
+IL	Israel	ILS	Asia/Jerusalem	12-31	12-31
+IT	Italy	EUR	Europe/Rome	12-31	12-31
+JM	Jamaica	JMD	America/Jamaica	12-31	12-31
+JP	Japan	JPY	Asia/Tokyo	12-31	03-31
+JE	Jersey	GBP	Europe/Jersey	12-31	12-31
+JO	Jordan	JOD	Asia/Amman	12-31	12-31
+KZ	Kazakhstan	KZT	Asia/Almaty,Asia/Qyzylorda,Asia/Qostanay,Asia/Aqtobe,Asia/Aqtau,Asia/Atyrau,Asia/Oral	12-31	12-31
+KE	Kenya	KES	Africa/Nairobi	12-31	12-31
+KI	Kiribati	AUD	Pacific/Tarawa,Pacific/Kanton,Pacific/Kiritimati	12-31	12-31
+KR	Korea (South)	KRW	Asia/Seoul	12-31	12-31
+KW	Kuwait	KWD	Asia/Kuwait	12-31	12-31
+KG	Kyrgyzstan	KGS	Asia/Bishkek	12-31	12-31
+LA	Laos	LAK	Asia/Vientiane	12-31	12-31
+LV	Latvia	EUR	Europe/Riga	12-31	12-31
+LB	Lebanon	LBP	Asia/Beirut	12-31	12-31
+LS	Lesotho	ZAR,LSL	Africa/Maseru	03-31	03-31
+LR	Liberia	LRD	Africa/Monrovia	12-31	12-31
+LY	Libya	LYD	Africa/Tripoli	12-31	12-31
+LI	Liechtenstein	CHF	Europe/Vaduz	12-31	12-31
+LT	Lithuania	EUR	Europe/Vilnius	12-31	12-31
+LU	Luxembourg	EUR	Europe/Luxembourg	12-31	12-31
+MO	Macau	MOP	Asia/Macau	12-31	12-31
+MG	Madagascar	MGA	Indian/Antananarivo	12-31	12-31
+MW	Malawi	MWK	Africa/Blantyre	03-31	03-31
+MY	Malaysia	MYR	Asia/Kuala_Lumpur,Asia/Kuching	12-31	12-31
+MV	Maldives	MVR	Indian/Maldives	12-31	12-31
+ML	Mali	XOF	Africa/Bamako	12-31	12-31
+MT	Malta	EUR	Europe/Malta	12-31	12-31
+MH	Marshall Islands	USD	Pacific/Majuro,Pacific/Kwajalein	12-31	12-31
+MQ	Martinique	EUR	America/Martinique	12-31	12-31
+MR	Mauritania	MRU	Africa/Nouakchott	12-31	12-31
+MU	Mauritius	MUR	Indian/Mauritius	12-31	12-31
+YT	Mayotte	EUR	Indian/Mayotte	12-31	12-31
+MX	Mexico	MXN	America/Mexico_City,America/Cancun,America/Merida,America/Monterrey,America/Matamoros,America/Chihuahua,America/Ciudad_Juarez,America/Ojinaga,America/Mazatlan,America/Bahia_Banderas,America/Hermosillo,America/Tijuana	12-31	12-31
+FM	Micronesia	USD	Pacific/Pohnpei,Pacific/Chuuk,Pacific/Kosrae	12-31	12-31
+MD	Moldova	MDL	Europe/Chisinau	12-31	12-31
+MC	Monaco	EUR	Europe/Monaco	12-31	12-31
+MN	Mongolia	MNT	Asia/Ulaanbaatar,Asia/Hovd	12-31	12-31
+ME	Montenegro	EUR	Europe/Podgorica	12-31	12-31
+MS	Montserrat	XCD	America/Montserrat	12-31	12-31
+MA	Morocco	MAD	Africa/Casablanca	12-31	12-31
+MZ	Mozambique	MZN	Africa/Maputo	12-31	12-31
+MM	Myanmar (Burma)	MMK	Asia/Yangon	03-31	03-31
+NA	Namibia	ZAR,NAD	Africa/Windhoek	02-28	02-28
+NR	Nauru	AUD	Pacific/Nauru	12-31	12-31
+NP	Nepal	NPR	Asia/Kathmandu		07-16
+NL	Netherlands	EUR	Europe/Amsterdam	12-31	12-31
+NC	New Caledonia	XPF	Pacific/Noumea	12-31	12-31
+NZ	New Zealand	NZD	Pacific/Auckland,Pacific/Chatham	03-31	03-31
+NI	Nicaragua	NIO	America/Managua	12-31	12-31
+NE	Niger	XOF	Africa/Niamey	12-31	12-31
+NU	Niue	NZD	Pacific/Niue	03-31	03-31
+NF	Norfolk Island	AUD	Pacific/Norfolk	12-31	12-31
+MK	North Macedonia	MKD	Europe/Skopje	12-31	12-31
+MP	Northern Mariana Islands	USD	Pacific/Saipan	12-31	12-31
+NO	Norway	NOK	Europe/Oslo	12-31	12-31
+OM	Oman	OMR	Asia/Muscat	12-31	12-31
+PK	Pakistan	PKR	Asia/Karachi	06-30	06-30
+PW	Palau	USD	Pacific/Palau	12-31	12-31
+PS	Palestine	ILS,JOD	Asia/Gaza,Asia/Hebron	12-31	12-31
+PA	Panama	PAB,USD	America/Panama	12-31	12-31
+PG	Papua New Guinea	PGK	Pacific/Port_Moresby,Pacific/Bougainville	12-31	12-31
+PY	Paraguay	PYG	America/Asuncion	12-31	12-31
+PE	Peru	PEN	America/Lima	12-31	12-31
+PH	Philippines	PHP	Asia/Manila	12-31	12-31
+PN	Pitcairn	NZD	Pacific/Pitcairn	12-31	12-31
+PL	Poland	PLN	Europe/Warsaw	12-31	12-31
+PT	Portugal	EUR	Europe/Lisbon,Atlantic/Madeira,Atlantic/Azores	12-31	12-31
+PR	Puerto Rico	USD	America/Puerto_Rico	12-31	12-31
+QA	Qatar	QAR	Asia/Qatar	12-31	12-31
+RO	Romania	RON	Europe/Bucharest	12-31	12-31
+RW	Rwanda	RWF	Africa/Kigali	12-31	12-31
+RE	Réunion	EUR	Indian/Reunion	12-31	12-31
+AS	Samoa (American)	USD	Pacific/Pago_Pago	12-31	12-31
+WS	Samoa (western)	WST	Pacific/Apia	12-31	12-31
+SM	San Marino	EUR	Europe/San_Marino	12-31	12-31
+ST	Sao Tome & Principe	STN	Africa/Sao_Tome	12-31	12-31
+SA	Saudi Arabia	SAR	Asia/Riyadh		12-31
+SN	Senegal	XOF	Africa/Dakar	12-31	12-31
+RS	Serbia	RSD	Europe/Belgrade	12-31	12-31
+SC	Seychelles	SCR	Indian/Mahe	12-31	12-31
+SL	Sierra Leone	SLE	Africa/Freetown	12-31	12-31
+SG	Singapore	SGD	Asia/Singapore	12-31	12-31
+SK	Slovakia	EUR	Europe/Bratislava	12-31	12-31
+SI	Slovenia	EUR	Europe/Ljubljana	12-31	12-31
+SB	Solomon Islands	SBD	Pacific/Guadalcanal	12-31	12-31
+SO	Somalia	SOS	Africa/Mogadishu	12-31	12-31
+ZA	South Africa	ZAR	Africa/Johannesburg	02-28	02-28
+GS	South Georgia & the South Sandwich Islands	GBP	Atlantic/South_Georgia	12-31	12-31
+SS	South Sudan	SSP	Africa/Juba		12-31
+ES	Spain	EUR	Europe/Madrid,Africa/Ceuta,Atlantic/Canary	12-31	12-31
+LK	Sri Lanka	LKR	Asia/Colombo	12-31	12-31
+BL	St Barthelemy	EUR	America/St_Barthelemy	12-31	12-31
+SH	St Helena	SHP	Atlantic/St_Helena		12-31
+KN	St Kitts & Nevis	XCD	America/St_Kitts	12-31	12-31
+LC	St Lucia	XCD	America/St_Lucia	12-31	12-31
+SX	St Maarten (Dutch)	XCG	America/Lower_Princes	12-31	12-31
+MF	St Martin (French)	EUR	America/Marigot	12-31	12-31
+PM	St Pierre & Miquelon	EUR	America/Miquelon		12-31
+VC	St Vincent	XCD	America/St_Vincent	12-31	12-31
+SD	Sudan	SDG	Africa/Khartoum	12-31	12-31
+SR	Suriname	SRD	America/Paramaribo	12-31	12-31
+SJ	Svalbard & Jan Mayen	NOK	Arctic/Longyearbyen		12-31
+SE	Sweden	SEK	Europe/Stockholm	12-31	12-31
+CH	Switzerland	CHF	Europe/Zurich	12-31	12-31
+SY	Syria	SYP	Asia/Damascus	12-31	12-31
+TW	Taiwan	TWD	Asia/Taipei	12-31	12-31
+TJ	Tajikistan	TJS	Asia/Dushanbe	12-31	12-31
+TZ	Tanzania	TZS	Africa/Dar_es_Salaam	12-31	12-31
+TH	Thailand	THB	Asia/Bangkok	12-31	12-31
+TG	Togo	XOF	Africa/Lome	12-31	12-31
+TK	Tokelau	NZD	Pacific/Fakaofo	03-31	03-31
+TO	Tonga	TOP	Pacific/Tongatapu	12-31	12-31
+TT	Trinidad & Tobago	TTD	America/Port_of_Spain	12-31	12-31
+TN	Tunisia	TND	Africa/Tunis	12-31	12-31
+TR	Turkey	TRY	Europe/Istanbul	12-31	12-31
+TM	Turkmenistan	TMT	Asia/Ashgabat	12-31	12-31
+TC	Turks & Caicos Is	USD	America/Grand_Turk	12-31	12-31
+TV	Tuvalu	AUD	Pacific/Funafuti	12-31	12-31
+UM	US minor outlying islands	USD	Pacific/Midway,Pacific/Wake	12-31	12-31
+UG	Uganda	UGX	Africa/Kampala	12-31	12-31
+UA	Ukraine	UAH	Europe/Kyiv,Europe/Simferopol	12-31	12-31
+AE	United Arab Emirates	AED	Asia/Dubai	12-31	12-31
+UY	Uruguay	UYU	America/Montevideo	12-31	12-31
+UZ	Uzbekistan	UZS	Asia/Tashkent,Asia/Samarkand	12-31	12-31
+VU	Vanuatu	VUV	Pacific/Efate	12-31	12-31
+VA	Vatican City	EUR	Europe/Vatican	12-31	12-31
+VE	Venezuela	VES	America/Caracas	12-31	12-31
+VN	Vietnam	VND	Asia/Ho_Chi_Minh	12-31	12-31
+VG	Virgin Islands (UK)	USD	America/Tortola	12-31	12-31
+VI	Virgin Islands (US)	USD	America/St_Thomas	12-31	12-31
+WF	Wallis & Futuna	XPF	Pacific/Wallis	12-31	12-31
+EH	Western Sahara	MAD	Africa/El_Aaiun	12-31	12-31
+YE	Yemen	YER	Asia/Aden	12-31	12-31
+ZM	Zambia	ZMW	Africa/Lusaka	03-31	03-31
+ZW	Zimbabwe	USD,ZWG	Africa/Harare	12-31	12-31
+AX	Åland Islands	EUR	Europe/Mariehamn		12-31
