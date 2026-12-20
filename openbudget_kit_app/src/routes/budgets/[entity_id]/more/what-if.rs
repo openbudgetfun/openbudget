@@ -577,13 +577,13 @@ pub fn Page(route: &WhatIf, navigation: &Navigation) -> Element {
 		let results = match tab {
 			Tab::Project | Tab::Purchase => None,
 			Tab::Home => plans.home_plan.as_ref().map(|plan| {
-				Element::memo(
+				crate::services::display::memo(
 					(0u8, plans.home_rev, width_band, &screen.base.currency),
 					|| home_results(&screen.base, plan),
 				)
 			}),
 			Tab::Car => plans.car_plan.as_ref().map(|plan| {
-				Element::memo(
+				crate::services::display::memo(
 					(1u8, plans.car_rev, width_band, &screen.base.currency),
 					|| car_results(&screen.base, plan),
 				)

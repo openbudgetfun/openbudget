@@ -324,12 +324,49 @@ pub(crate) fn options() -> Element {
 #[cfg(test)]
 mod tests;
 
+/// Server-authored explanations can contain formatted amounts even when
+/// the local formatter has masked every structured field.
+fn contains_money(text: &str) -> bool {
+	text.match_indices(|c: char| c.is_ascii_digit())
+		.any(|(i, _)| {
+			let left = text[..i].trim_end_matches([' ', '\u{a0}', '-', '−']);
+			let right = text[i + 1..].trim_start_matches([' ', '\u{a0}']);
+			if left.ends_with(|c: char| c.is_ascii_digit())
+				&& right.starts_with(|c: char| c.is_ascii_digit())
+			{
+				return false;
+			}
+			openbudget_money::CURRENCIES.iter().any(|currency| {
+				[currency.code, currency.symbol.trim()]
+					.into_iter()
+					.any(|mark| {
+						!mark.is_empty() && (left.ends_with(mark) || right.starts_with(mark))
+					})
+			})
+		})
+}
+
+fn redact(value: &mut Option<String>) {
+	if value.as_deref().is_some_and(contains_money) {
+		*value = Some("••••".into());
+	}
+}
+
 /// An editable decimal is intentionally unformatted. Keep the draft in
 /// memory but never send its value to a native control while hidden.
-pub(crate) fn mask_editors(element: &mut Element) {
+pub(crate) fn mask_amounts(element: &mut Element) {
 	use leptoskit::native::Keyboard;
 	let props = &mut element.props;
-	if matches!(props.keyboard, Some(Keyboard::Number | Keyboard::Decimal)) && props.value.is_some()
+	redact(&mut props.text);
+	redact(&mut props.accessibility_label);
+	redact(&mut props.placeholder);
+	if let Some(aria) = props.aria.as_mut() {
+		redact(&mut aria.description);
+		redact(&mut aria.value_text);
+	}
+	if props.value.is_some()
+		&& (matches!(props.keyboard, Some(Keyboard::Number | Keyboard::Decimal))
+			|| props.value.as_deref().is_some_and(contains_money))
 	{
 		props.value = Some("••••".into());
 		props.enabled = Some(false);
@@ -340,7 +377,7 @@ pub(crate) fn mask_editors(element: &mut Element) {
 		}
 	}
 	for child in &mut element.children {
-		mask_editors(child);
+		mask_amounts(child);
 	}
 }
 
@@ -350,4 +387,23 @@ pub(crate) fn mask_editors(element: &mut Element) {
 ))]
 pub(super) fn remember_theme(theme: leptoskit::appearance::Appearance) {
 	edit(|p| p.appearance = Some(theme));
+}
+
+/// Include presentation in the key so cached figures cannot outlive a change
+/// to the privacy switch, even when the server snapshot stays the same.
+#[track_caller]
+pub(crate) fn memo(deps: impl std::hash::Hash, build: impl FnOnce() -> Element) -> Element {
+	let p = get();
+	Element::memo(
+		(
+			deps,
+			p.money.hidden,
+			p.money.european,
+			p.money.suffix,
+			p.date,
+			p.bars,
+			p.contrast,
+		),
+		build,
+	)
 }

@@ -830,7 +830,7 @@ fn chart(
 		.then(|| pace(session, entity_id, budget))
 		.flatten();
 	let paced_id = paced.as_ref().map(|pace| pace.id);
-	Element::memo((report.id, tabular, paced_id, full_sidebar, wide), || {
+	crate::services::display::memo((report.id, tabular, paced_id, full_sidebar, wide), || {
 		let currency = &budget.currency;
 		let words = chart_words(report, budget);
 		let toggle = quiet_action(
@@ -1193,7 +1193,7 @@ fn categories(
 ) -> Element {
 	let wide = navigation::table_width();
 	let show_all_val = show_all.get();
-	Element::memo(
+	crate::services::display::memo(
 		(
 			report.id,
 			wide,
@@ -1262,7 +1262,7 @@ fn categories(
 				};
 				// Bars are measured directly against total spending, so each bar's
 				// filled share matches the percentage written beside it on the 0-100% track.
-				let bar = Element::memo((report.id, index), || {
+				let bar = crate::services::display::memo((report.id, index), || {
 					share_bar(
 						category.spent as f64 / total.max(1) as f64,
 						category.hue,
@@ -2424,10 +2424,10 @@ pub fn Page(route: &Reflect, navigation: &Navigation) -> Element {
 			} else {
 				"min-[1440px]:flex-1"
 			};
-			let figures = Element::memo((report.id, wide), || figures(report, budget, wide));
+			let figures = crate::services::display::memo((report.id, wide), || figures(report, budget, wide));
 			let chart = chart(report, budget, as_table, &session, &route.entity_id);
 			let spending = categories(report, budget, route, navigation, show_all);
-			let months = Element::memo((report.id, wide), || {
+			let months = crate::services::display::memo((report.id, wide), || {
 				months_view(
 					report,
 					budget,

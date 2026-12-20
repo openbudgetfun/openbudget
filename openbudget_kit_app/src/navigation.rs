@@ -237,8 +237,8 @@ pub(crate) fn render(navigation: &Navigation) -> Element {
 			));
 	}
 	let mut screen = render_route(navigation);
-	if hidden {
-		crate::services::display::mask_editors(&mut screen);
+	if hidden && !entry(&navigation.current()) {
+		crate::services::display::mask_amounts(&mut screen);
 	}
 	// The Mac runner's menu follows what applies on the screen just built.
 	#[cfg(all(target_arch = "wasm32", feature = "native", not(feature = "web")))]

@@ -233,3 +233,15 @@ async fn appearance_hydrates_the_saved_theme_and_keeps_updates() {
 		})
 		.await;
 }
+
+#[test]
+fn embedded_server_amounts_do_not_reach_text_or_accessibility_labels() {
+	for sentence in ["10 trips at £800.00 each.", "USD -123.45", "1.234,56 €"] {
+		let mut row = Text(sentence).aria_label(sentence);
+		mask_amounts(&mut row);
+		assert_eq!(row.props.text.as_deref(), Some("••••"));
+		assert_eq!(row.props.accessibility_label.as_deref(), Some("••••"));
+	}
+	assert!(!contains_money("3 uncategorized"));
+	assert!(!contains_money("2026-01-02"));
+}

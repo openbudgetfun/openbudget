@@ -242,12 +242,7 @@ pub fn money_input_error<'a>(
 
 /// Format an unsigned minor-unit magnitude right-to-left into a 64-byte stack
 /// buffer. Caller must guarantee `decimals <= 62` so the ASCII output fits.
-fn format_unsigned_to_buf(
-	mut abs: u128,
-	decimals: u8,
-	grouping: bool,
-	buf: &mut [u8; 64],
-) -> &str {
+fn format_unsigned_to_buf(mut abs: u128, decimals: u8, grouping: bool, buf: &mut [u8; 64]) -> &str {
 	let mut pos = buf.len();
 	if decimals > 0 {
 		for _ in 0..decimals {
@@ -435,7 +430,11 @@ pub fn format_minor_total_for_code(minor: i128, code: &str) -> String {
 	present(output, None)
 }
 
-fn format_prefixed_currency_amount(prefix: Option<&str>, minor: i128, currency: &Currency) -> String {
+fn format_prefixed_currency_amount(
+	prefix: Option<&str>,
+	minor: i128,
+	currency: &Currency,
+) -> String {
 	let neg = minor < 0;
 	let abs = minor.unsigned_abs();
 	let mut buf = [0u8; 64];
@@ -488,7 +487,7 @@ pub fn format_named_minor_for_code(minor: i64, code: &str) -> String {
 		);
 	}
 	let amount = format_minor_total_for_code(minor.into(), code);
-	if amount.contains(code) {
+	if STYLE.get().hidden || amount.contains(code) {
 		amount
 	} else {
 		format!("{code} {amount}")
@@ -550,6 +549,43 @@ mod tests {
 	use super::*;
 
 	#[test]
+	fn masking_covers_named_values_breakdowns_and_charts_but_preserves_wire_input() {
+		set_display_style(DisplayStyle {
+			hidden: true,
+			..Default::default()
+		});
+		for code in ["GBP", "JPY", "XYZ"] {
+			assert_eq!(format_minor_total_for_code(i128::MIN, code), "••••");
+			assert_eq!(format_budget_minor_for_code(i64::MAX, code), "••••");
+			assert_eq!(format_named_minor_for_code(-123, code), "••••");
+		}
+		let totals = BTreeMap::from([("EUR".into(), 100), ("GBP".into(), -500)]);
+		assert_eq!(
+			format_currency_breakdown(&totals, true, " / "),
+			"•••• / ••••"
+		);
+		assert_eq!(present_quantity("£1.5k".into(), Some("GBP")), "••••");
+		assert_eq!(format_minor_units(-123, 2), "-1.23");
+		set_display_style(DisplayStyle::default());
+	}
+
+	#[test]
+	fn separators_and_symbol_placement_preserve_currency_sign_and_precision() {
+		set_display_style(DisplayStyle {
+			european: true,
+			suffix: true,
+			hidden: false,
+		});
+		assert_eq!(
+			format_named_minor_for_code(-123456, "GBP"),
+			"GBP -1.234,56 £"
+		);
+		assert_eq!(format_minor_for_code(-1234, "JPY"), "-1.234 ¥");
+		assert_eq!(format_named_minor_for_code(1234, "SEK"), "SEK 12,34 kr");
+		set_display_style(DisplayStyle::default());
+	}
+
+	#[test]
 	fn precomputed_ambiguous_symbol_matches_full_scan_for_all_currencies() {
 		for currency in CURRENCIES {
 			let expected = CURRENCIES
@@ -567,11 +603,17 @@ mod tests {
 	fn budget_and_named_formatters_match_expected_output() {
 		assert_eq!(format_budget_minor_for_code(1234, "GBP"), "£12.34");
 		assert_eq!(format_budget_minor_for_code(-1234, "JPY"), "-¥1,234");
-		assert_eq!(format_budget_minor_for_code(1234, "SEK"), "SEK kr\u{a0}12.34");
+		assert_eq!(
+			format_budget_minor_for_code(1234, "SEK"),
+			"SEK kr\u{a0}12.34"
+		);
 		assert_eq!(format_budget_minor_for_code(1234, "USD"), "$12.34");
 		assert_eq!(format_budget_minor_for_code(1234, "XYZ"), "XYZ 12.34");
 		assert_eq!(format_named_minor_for_code(124_000, "GBP"), "GBP £1,240.00");
-		assert_eq!(format_named_minor_for_code(1234, "SEK"), "SEK kr\u{a0}12.34");
+		assert_eq!(
+			format_named_minor_for_code(1234, "SEK"),
+			"SEK kr\u{a0}12.34"
+		);
 		for currency in CURRENCIES {
 			let legacy = {
 				let formatted = format_minor_for_code(-123_456, currency.code);

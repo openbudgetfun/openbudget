@@ -1157,9 +1157,9 @@ fn results(
 			.child(calm::section_heading("What the dream takes"))
 			.children(future.big_costs.iter().map(|outcome| big_cost(screen, outcome)))
 	});
-	let budget_el = Element::memo((future_rev, &base.currency), || budget(base, future));
+	let budget_el = crate::services::display::memo((future_rev, &base.currency), || budget(base, future));
 	let chart_el = (future.years.len() > 1).then(|| {
-		Element::memo((future_rev, width_band, &base.currency), || chart_view(base, future))
+		crate::services::display::memo((future_rev, width_band, &base.currency), || chart_view(base, future))
 	});
 	let keep = {
 		let screen = screen.clone();
@@ -1170,7 +1170,7 @@ fn results(
 			move || screen.keep(),
 		)
 	};
-	let footer_el = Element::memo(future_rev, || {
+	let footer_el = crate::services::display::memo(future_rev, || {
 		planning::footer(&future.notes, &future.sources, &[], SECONDARY_NOTE, GUIDANCE)
 	});
 	View()
