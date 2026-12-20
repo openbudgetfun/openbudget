@@ -515,13 +515,19 @@ async fn verify_business(client: &Client, origin: &str, alpha: &str, beta: &str)
 		client.invoice(beta, invoice).await,
 		Err(Error::Server { status: 403, .. })
 	));
+	// A kept document: it downloads as a document, and the journal receipt
+	// call does not find it.
 	let receipt = "ee000000-0000-4000-8000-000000000010";
 	assert!(matches!(
-		client.receipt_download_url(beta, book, receipt).await,
+		client.inbox_receipt_download_url(beta, book, receipt).await,
 		Err(Error::Server { status: 403, .. })
 	));
+	assert!(matches!(
+		client.receipt_download_url(alpha, book, receipt).await,
+		Err(Error::Server { status: 404, .. })
+	));
 	let url = client
-		.receipt_download_url(alpha, book, receipt)
+		.inbox_receipt_download_url(alpha, book, receipt)
 		.await
 		.unwrap();
 	assert!(url.starts_with(&format!("{origin}/api/storage/v1/blob?")));
