@@ -12,6 +12,7 @@ mod table;
 #[cfg(all(target_arch = "wasm32", feature = "web"))]
 mod touch;
 mod transfer;
+mod view;
 mod wallet;
 
 pub(crate) use changes::RegisterMemory;
@@ -1296,6 +1297,7 @@ fn register_frame(ctx: &Context, account: &Account, wide: bool) -> Element {
 		Some("reconcile") if writable => Some(reconcile::sheet(&ledger)),
 		Some("categorise") if writable => Some(categorise::sheet(&ledger)),
 		Some("shortcuts") => Some(register_shortcuts(ctx)),
+		Some("view") => Some(ledger.view_sheet()),
 		Some("transfer") if writable => {
 			Some(transfer::sheet(
 				&ledger,

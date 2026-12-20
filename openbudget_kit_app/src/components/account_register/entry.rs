@@ -6,6 +6,7 @@ use chrono::Datelike;
 use leptoskit::native::EventOutcome;
 use leptoskit::native::FocusRequest;
 use leptoskit::native::KeyPress;
+use leptoskit::native::Keyboard;
 use leptoskit::native::NativeEventSlot;
 use leptoskit::prelude::*;
 use crate::remember_keyed;
@@ -18,6 +19,8 @@ use openbudget_api::TransactionInput;
 use openbudget_api::TransactionLineInput;
 use openbudget_api::TransactionStatus;
 use openbudget_api::TransactionView;
+use openbudget_messages::En;
+use openbudget_messages::Messages;
 
 use super::changes::Change;
 use super::changes::Mutation;
@@ -47,6 +50,13 @@ pub(super) struct Draft {
 	memo: String,
 	date: String,
 	splits: Vec<Split>,
+	/// Whether the category came from the payee's rule, said beside it
+	/// until someone picks another.
+	ruled: bool,
+	/// A rate typed for a foreign-currency entry, empty for the quote.
+	fx_rate: String,
+	/// Whether the rate field is open.
+	fx_open: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -174,6 +184,9 @@ impl Draft {
 			memo: String::new(),
 			date: entry.date.to_string(),
 			splits: Vec::new(),
+			ruled: false,
+			fx_rate: String::new(),
+			fx_open: false,
 		}
 	}
 }
@@ -212,6 +225,9 @@ struct Entry {
 	money_focus: [FocusRequest; 2],
 	split_focus: FocusRequest,
 	last_split: RwSignal<Option<usize>>,
+	/// The last duplicate check: its account, date and amount, and how many
+	/// rows the server found.
+	duplicate: RwSignal<Option<((String, String, i64), usize)>>,
 }
 
 struct BalancePreview<'a> {
@@ -249,6 +265,7 @@ impl Entry {
 		self.change(|draft| {
 			draft.payee = text.to_owned();
 			draft.payee_id = None;
+			draft.ruled = false;
 		});
 	}
 
@@ -288,7 +305,13 @@ impl Entry {
 			query.payee_id = Some(id.clone());
 			query.account_id.clone_from(&chosen_account);
 			query.limit = 10;
-			let (category, recent) = futures::join!(
+			// A payee's enabled rule decides its category before the last
+			// one used does, as the server's own rule would on save.
+			let (ruled, category, recent) = futures::join!(
+				ledger.ctx.session.request(|client, token| {
+					let (entity, payee) = (entity.clone(), id.clone());
+					async move { client.find_matching_envelope(&token, &entity, &payee).await }
+				}),
 				ledger.ctx.session.request(|client, token| {
 					let (entity, payee) = (entity.clone(), id.clone());
 					async move { client.last_used_envelope_id(&token, &entity, &payee).await }
@@ -319,10 +342,13 @@ impl Entry {
 				if draft.payee_id.as_ref() != Some(&id) || draft.inflow {
 					return;
 				}
-				if draft.category.is_none()
-					&& let Ok(Some(category)) = category
-				{
-					draft.category = Some(category);
+				if draft.category.is_none() {
+					if let Ok(Some(category)) = ruled {
+						draft.category = Some(category);
+						draft.ruled = true;
+					} else if let Ok(Some(category)) = category {
+						draft.category = Some(category);
+					}
 				}
 				if let Some(recent) = recent {
 					let account_id = &recent.transaction.account_id;
@@ -355,6 +381,100 @@ impl Entry {
 		});
 	}
 
+	/// The transaction the draft makes, with the rate typed for a
+	/// foreign-currency entry when there is one.
+	fn build(&self, draft: &Draft) -> Result<TransactionInput, String> {
+		let mut input = input(draft, &self.account, &self.day, self.has_categories())?;
+		let typed = draft.fx_rate.trim();
+		if self.foreign() && draft.fx_open && !typed.is_empty() {
+			if !valid_rate(typed) {
+				return Err(En.register_fx_invalid().to_owned());
+			}
+			input.fx_rate = Some(typed.to_owned());
+		}
+		Ok(input)
+	}
+
+	/// Whether the account's currency differs from the budget's, so the
+	/// entry is converted.
+	fn foreign(&self) -> bool {
+		self.month
+			.as_ref()
+			.is_some_and(|month| month.currency_code != self.account.currency_code)
+	}
+
+	/// The rate the entry converts at: the one typed, when it is valid,
+	/// otherwise the stored quote's.
+	fn rate(&self) -> Option<(String, bool)> {
+		let draft = self.draft();
+		let typed = draft.fx_rate.trim();
+		if draft.fx_open && valid_rate(typed) {
+			return Some((typed.to_owned(), true));
+		}
+		self.quote.as_ref().map(|quote| (quote.rate.clone(), false))
+	}
+
+	/// Other transactions in this account for the same amount within three
+	/// days of the entry's date, as the server finds them: a warning only,
+	/// since a repeated purchase is often real. It is asked once a payee or
+	/// a category is in, as the earlier app asked on leaving the amount,
+	/// rather than for every digit typed.
+	fn duplicates(&self) -> Option<Element> {
+		let draft = self.draft();
+		if draft.payee.trim().is_empty() && draft.category.is_none() {
+			return None;
+		}
+		let input = self.build(&draft).ok()?;
+		if input.amount_minor == 0 {
+			return None;
+		}
+		// Kept for the whole form, since the category picker replaces it
+		// for a moment and would otherwise ask again on its return.
+		let key = (
+			input.account_id.clone(),
+			input.date.clone(),
+			input.amount_minor,
+		);
+		let found = self.duplicate;
+		if found.with_untracked(|found| found.as_ref().map(|(seen, _)| seen) != Some(&key)) {
+			found.set(Some((key.clone(), 0)));
+			let session = self.ledger.ctx.session.clone();
+			tasks::spawn(async move {
+				let (account, date, minor) = key.clone();
+				let result = session
+					.request(move |client, token| {
+						let (account, date) = (account.clone(), date.clone());
+						async move { client.find_duplicates(&token, &account, &date, minor).await }
+					})
+					.await;
+				if let Ok(rows) = result
+					&& found.try_with_untracked(|found| {
+						found.as_ref().map(|(seen, _)| seen) == Some(&key)
+					}) == Some(true)
+				{
+					found.set(Some((key, rows.len())));
+				}
+			});
+		}
+		let count = found.with(|found| found.as_ref().map_or(0, |(_, count)| *count));
+		(count > 0).then(|| {
+			Text(En.register_duplicate(count as i64))
+				.test_id("register-duplicate")
+				.class("text-sm")
+				.class(crate::theme::TEXT_OVERSPENT_PEN)
+		})
+	}
+
+	/// Says the category came from the payee's rule, until another is picked.
+	fn rule_note(&self) -> Option<Element> {
+		let draft = self.draft();
+		(draft.ruled && draft.category.is_some() && !draft.inflow).then(|| {
+			Text(En.register_rule_filled())
+				.class("text-sm")
+				.class(crate::theme::TEXT_INK_3)
+		})
+	}
+
 	fn matching_payees(&self) -> impl Iterator<Item = &(String, String)> {
 		let text = self.draft().payee.to_lowercase();
 		self.payees
@@ -384,10 +504,10 @@ impl Entry {
 		if account == budget {
 			return Some(value);
 		}
-		let quote = self.quote.as_ref()?;
+		let (rate, _) = self.rate()?;
 		openbudget_money::convert_minor_units(
 			value,
-			&quote.rate,
+			&rate,
 			openbudget_money::currency_decimals_for_code(account),
 			openbudget_money::currency_decimals_for_code(budget),
 		)
@@ -395,7 +515,7 @@ impl Entry {
 
 	fn save(&self, another: bool) {
 		let draft = self.draft();
-		let Ok(input) = input(&draft, &self.account, &self.day, self.has_categories()) else {
+		let Ok(input) = self.build(&draft) else {
 			return;
 		};
 		if self.ledger.busy() {
@@ -756,6 +876,7 @@ impl Entry {
 				}
 			} else {
 				draft.category = Some(id.to_owned());
+				draft.ruled = false;
 			}
 		});
 		self.dismiss_picker(Picker::Category(index));
@@ -923,7 +1044,7 @@ impl Entry {
 
 	fn warning(&self, inline: bool) -> Option<Element> {
 		let draft = self.draft();
-		let value = input(&draft, &self.account, &self.day, self.has_categories()).ok()?;
+		let value = self.build(&draft).ok()?;
 		if value.lines.len() != 1 {
 			return None;
 		}
@@ -970,11 +1091,18 @@ impl Entry {
 		if month.currency_code == *account {
 			return None;
 		}
-		let label = match (
-			self.quote.as_ref(),
-			amount(&self.draft().amount, account).and_then(|minor| self.base_minor(minor)),
-		) {
-			(Some(quote), Some(converted)) => {
+		let draft = self.draft();
+		let converted = amount(&draft.amount, account).and_then(|minor| self.base_minor(minor));
+		let label = match (self.rate(), self.quote.as_ref(), converted) {
+			(Some((rate, true)), _, Some(converted)) => {
+				format!(
+					"{} · {} · {}",
+					En.register_fx_approx(&budget_amount(converted, &month.currency_code)),
+					En.register_fx_line(account, &rate, &month.currency_code),
+					En.register_fx_manual()
+				)
+			}
+			(Some(_), Some(quote), Some(converted)) => {
 				format!(
 					"About {} · 1 {} = {} {} · {} rate from {}",
 					budget_amount(converted, &month.currency_code),
@@ -991,10 +1119,58 @@ impl Entry {
 				)
 			}
 		};
+		let entry = self.clone();
+		let quoted = self.quote.as_ref().map(|quote| quote.rate.clone());
+		let manual = if draft.fx_open {
+			let typing = self.clone();
+			let reset = self.clone();
+			let typed = draft.fx_rate.trim();
+			let problem = (!typed.is_empty() && !valid_rate(typed))
+				.then(|| calm::disabled_reason(En.register_fx_invalid()));
+			View()
+				.class("gap-1")
+				.child(labeled(
+					En.register_fx_rate(),
+					TextInput()
+						.aria_label(En.register_fx_rate())
+						.test_id("register-fx-rate")
+						.keyboard(Keyboard::Decimal)
+						.class("min-h-11 rounded-lg border px-3")
+						.class(crate::theme::BORDER_CONTROL)
+						.placeholder(En.register_fx_rate_hint(account, &month.currency_code))
+						.value(draft.fx_rate.clone())
+						.on_change(move |text| {
+							let text = text.to_owned();
+							typing.change(|draft| draft.fx_rate = text);
+						}),
+				))
+				.children(problem)
+				.child(
+					calm::action(En.register_fx_reset())
+						.class("self-start")
+						.on_press(move || {
+							reset.change(|draft| {
+								draft.fx_open = false;
+								draft.fx_rate = String::new();
+							})
+						}),
+				)
+		} else {
+			calm::action(En.register_fx_set())
+				.class("self-start")
+				.on_press(move || {
+					let quoted = quoted.clone().unwrap_or_default();
+					entry.change(|draft| {
+						draft.fx_open = true;
+						draft.fx_rate = quoted;
+					})
+				})
+		};
 		Some(
-			Text(label)
-				.class("text-sm")
-				.class(crate::theme::TEXT_INK_3),
+			View()
+				.class("gap-1")
+				.child(Text(label).class("text-sm").class(crate::theme::TEXT_INK_3))
+				.children(self.ledger.writable().then_some(manual)),
 		)
 	}
 
@@ -1168,6 +1344,8 @@ impl Entry {
 					)
 			}))
 			.children(self.warning(false))
+			.children(self.rule_note())
+			.children(self.duplicates())
 			.children(self.conversion())
 			.child(
 				calm_forms::disclosure("Memo, split or more", advanced.get()).on_press(move || {
@@ -1184,12 +1362,7 @@ impl Entry {
 	}
 
 	fn phone_footer(&self) -> Element {
-		let validation = input(
-			&self.draft(),
-			&self.account,
-			&self.day,
-			self.has_categories(),
-		);
+		let validation = self.build(&self.draft());
 		let label = validation.as_ref().map_or_else(
 			|_| "Save".into(),
 			|input| {
@@ -1241,13 +1414,11 @@ impl Entry {
 	fn inline(&self) -> Element {
 		let close = self.ledger.ctx.clone();
 		let draft = self.draft();
-		let reason = input(&draft, &self.account, &self.day, self.has_categories())
-			.err()
-			.or_else(|| {
-				self.ledger
-					.busy()
-					.then(|| "Resolve the pending transaction first.".into())
-			});
+		let reason = self.build(&draft).err().or_else(|| {
+			self.ledger
+				.busy()
+				.then(|| "Resolve the pending transaction first.".into())
+		});
 		let save = self.clone();
 		let another = self.clone();
 		let advanced = self.advanced;
@@ -1354,6 +1525,8 @@ impl Entry {
 			}))
 			.children(shown(&reason, &draft).map(|reason| calm::disabled_reason(reason).class("px-4 pb-2")))
 			.children(self.warning(true).map(|warning| warning.class("px-4 pb-2")))
+			.children(self.rule_note().map(|note| note.class("px-4 pb-2")))
+			.children(self.duplicates().map(|note| note.class("px-4 pb-2")))
 			.children(
 				self.conversion()
 					.map(|conversion| conversion.class("px-4 pb-2")),
@@ -1689,6 +1862,7 @@ pub(super) fn form(ledger: &Ledger, wide: bool) -> Element {
 	let money_focus = [FocusRequest::new(), FocusRequest::new()];
 	let split_focus = FocusRequest::new();
 	let last_split = remember_keyed(&scope, || None::<usize>);
+	let duplicate = remember_keyed(&scope, || None::<((String, String, i64), usize)>);
 	remember_keyed(&(&scope, wide), || {
 		if wide {
 			first_field.request();
@@ -1765,6 +1939,7 @@ pub(super) fn form(ledger: &Ledger, wide: bool) -> Element {
 		money_focus,
 		split_focus,
 		last_split,
+		duplicate,
 	};
 	if let Some(date) =
 		calendar.render_optional("Choose transaction date", table::date(&entry.day), {
@@ -1806,6 +1981,17 @@ pub(super) fn form(ledger: &Ledger, wide: bool) -> Element {
 		);
 	}
 	if wide { entry.inline() } else { entry.phone() }
+}
+
+/// Whether `text` is a positive decimal rate the money library converts
+/// at, such as `0.79`.
+fn valid_rate(text: &str) -> bool {
+	!text.is_empty()
+		&& text
+			.chars()
+			.all(|char| char.is_ascii_digit() || char == '.')
+		&& openbudget_money::convert_minor_units(1_000_000_000, text, 0, 0)
+			.is_some_and(|value| value > 0)
 }
 
 fn load_quote(

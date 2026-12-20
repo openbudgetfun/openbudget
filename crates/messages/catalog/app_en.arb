@@ -1618,6 +1618,123 @@
     }
   },
   "noticesWorkedOut": "date worked out from the rules, counted carefully",
+  "payeesAdd": "Add payee",
+  "payeesAddTitle": "Add a payee",
+  "payeesCancel": "Cancel",
+  "payeesCreateFailed": "Couldn't add the payee. Try again.",
+  "payeesCreated": "Payee added.",
+  "payeesDefault": "Default category: {category}",
+  "@payeesDefault": {
+    "placeholders": {
+      "category": {
+        "type": "String"
+      }
+    }
+  },
+  "payeesDefaultFailed": "Couldn't change the default category. Try again.",
+  "payeesDefaultFor": "Default category for {name}",
+  "@payeesDefaultFor": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "payeesDefaultHint": "When this payee is chosen, its default category is filled in. A category picked by hand stays as picked.",
+  "payeesDefaultNone": "No default category",
+  "payeesDefaultSaved": "Default category saved.",
+  "payeesDelete": "Delete",
+  "payeesDeleteConfirm": "Delete {name}? Its transactions keep their amounts and categories, without a payee.",
+  "@payeesDeleteConfirm": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "payeesDeleteFailed": "Couldn't delete the payee. Try again.",
+  "payeesDeleteNamed": "Delete {name}",
+  "@payeesDeleteNamed": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "payeesDeleteYes": "Delete payee",
+  "payeesDeleted": "Payee deleted.",
+  "payeesEmpty": "No payees yet. Add payees to track who you transact with.",
+  "payeesIntro": "Who money goes to and comes from. Rename, merge or remove a payee, or give one a default category.",
+  "payeesKeep": "Keep it",
+  "payeesLoadFailed": "Couldn't load your payees.",
+  "payeesLoading": "Loading payees…",
+  "payeesMerge": "Merge",
+  "payeesMergeConfirm": "Merge payees",
+  "payeesMergeFailed": "Couldn't merge the payees. Try again.",
+  "payeesMergeHint": "{name}'s transactions, schedules and rule move to the payee chosen here, then {name} is removed.",
+  "@payeesMergeHint": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "payeesMergeInto": "Merge {name} into",
+  "@payeesMergeInto": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "payeesMergeNamed": "Merge {name} into another payee",
+  "@payeesMergeNamed": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "payeesMergeNone": "There is no other payee to merge into yet.",
+  "payeesMerged": "{count, plural, =0{Payees merged.} =1{Payees merged. 1 transaction moved.} other{Payees merged. {count} transactions moved.}}",
+  "@payeesMerged": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "payeesName": "Payee name",
+  "payeesNameNeeded": "Type a name first.",
+  "payeesNoMatch": "No matching payees.",
+  "payeesRename": "Rename",
+  "payeesRenameFailed": "Couldn't rename the payee. A payee may already have that name.",
+  "payeesRenameNamed": "Rename {name}",
+  "@payeesRenameNamed": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "payeesRenamed": "Payee renamed.",
+  "payeesRestore": "Undo",
+  "payeesRestoreFailed": "Couldn't bring the payee back. Try again.",
+  "payeesRestored": "Payee restored. Its old transactions stay without a payee.",
+  "payeesSave": "Save",
+  "payeesSaving": "Saving…",
+  "payeesSearch": "Search payees",
+  "payeesSearchCount": "{count, plural, =1{1 payee} other{{count} payees}}",
+  "@payeesSearchCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "payeesTileDescription": "Rename, merge and defaults",
+  "payeesTitle": "Payees",
+  "payeesWait": "Wait for the current change to finish.",
   "planOnlyChanges": "Only the categories this move changes, until it is made or put away.",
   "receiptChooseSave": "Choose and save a receipt",
   "receiptChoosing": "Opening the picker…",
@@ -1653,9 +1770,221 @@
   "receiptSaving": "Saving your receipt…",
   "receiptScanSave": "Scan and save receipt",
   "receiptUploadFailed": "Could not upload this receipt. Try again to save it.",
+  "registerBatchPartial": "{done} of {total} changes saved; the rest were not. Check the register before trying again.",
+  "@registerBatchPartial": {
+    "placeholders": {
+      "done": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "registerClearDates": "Clear dates",
+  "registerClearFlag": "Clear flag",
+  "registerDateFrom": "From",
+  "registerDateInvalid": "Enter dates as YYYY-MM-DD, with From on or before To.",
+  "registerDateRange": "Date range",
+  "registerDateTo": "To",
+  "registerDeleteConfirm": "{count, plural, =1{Delete 1 transaction? Undo brings it back as a new transaction.} other{Delete {count} transactions? Undo brings them back as new transactions.}}",
+  "@registerDeleteConfirm": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "registerDeleteKeep": "Keep them",
+  "registerDeleteLocked": "Reconciled transactions stay. Mark them uncleared to delete them.",
+  "registerDeleteSelected": "Delete",
+  "registerDeleteYes": "Delete transactions",
+  "registerDeleted": "{count, plural, =1{Deleted 1 transaction.} other{Deleted {count} transactions.}}",
+  "@registerDeleted": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "registerDuplicate": "{count, plural, =1{Possible duplicate: 1 transaction for this amount within 3 days.} other{Possible duplicates: {count} transactions for this amount within 3 days.}}",
+  "@registerDuplicate": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "registerExport": "Export CSV",
+  "registerExportClose": "Hide the CSV",
+  "registerExportCopy": "Select the text below to copy it.",
+  "registerExportDone": "{count, plural, =1{1 transaction saved as CSV.} other{{count} transactions saved as CSV.}}",
+  "@registerExportDone": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "registerExportEmpty": "No transactions to export.",
+  "registerFilterExpense": "Outgoings",
+  "registerFilterFlagged": "Flagged",
+  "registerFilterIncome": "Income",
+  "registerFilterReconciled": "Reconciled",
+  "registerFlag": "Flag",
+  "registerFlagAny": "Any flag",
+  "registerFlagBlue": "Blue",
+  "registerFlagColour": "Flag colour",
+  "registerFlagGreen": "Green",
+  "registerFlagNamed": "{flag} flag",
+  "@registerFlagNamed": {
+    "placeholders": {
+      "flag": {
+        "type": "String"
+      }
+    }
+  },
+  "registerFlagOrange": "Orange",
+  "registerFlagPurple": "Purple",
+  "registerFlagRed": "Red",
+  "registerFlagYellow": "Yellow",
+  "registerFlagged": "{count, plural, =1{Flagged 1 transaction.} other{Flagged {count} transactions.}}",
+  "@registerFlagged": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "registerFxApprox": "About {amount}",
+  "@registerFxApprox": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "registerFxInvalid": "Enter a positive rate, for example 0.79",
+  "registerFxLine": "1 {from} = {rate} {to}",
+  "@registerFxLine": {
+    "placeholders": {
+      "from": {
+        "type": "String"
+      },
+      "rate": {
+        "type": "String"
+      },
+      "to": {
+        "type": "String"
+      }
+    }
+  },
+  "registerFxManual": "your rate",
+  "registerFxRate": "Exchange rate",
+  "registerFxRateHint": "1 {from} = ? {to}",
+  "@registerFxRateHint": {
+    "placeholders": {
+      "from": {
+        "type": "String"
+      },
+      "to": {
+        "type": "String"
+      }
+    }
+  },
+  "registerFxReset": "Use the stored rate",
+  "registerFxSet": "Set rate",
+  "registerHideReconciled": "Hide reconciled",
+  "registerRestoredMany": "Restored as new transactions.",
+  "registerResultCount": "{count, plural, =1{1 result} other{{count} results}}",
+  "@registerResultCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "registerRuleFilled": "Category filled in by a rule.",
+  "registerSort": "Sort by",
+  "registerSortAmountAsc": "Amount (lowest first)",
+  "registerSortAmountDesc": "Amount (highest first)",
+  "registerSortDateAsc": "Date (oldest first)",
+  "registerSortDateDesc": "Date (newest first)",
+  "registerSortDescription": "Description (A to Z)",
+  "registerUnflagged": "{count, plural, =1{Cleared the flag on 1 transaction.} other{Cleared the flags on {count} transactions.}}",
+  "@registerUnflagged": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "registerViewClose": "Close sort and filter",
+  "registerViewOptions": "Sort and filter",
   "registerStepCode": "Enter the verification code sent to your email",
   "registerStepEmail": "Enter your email to get started",
   "registerStepPassword": "Choose a password for your account",
+  "rulesAdd": "Add rule",
+  "rulesAddTitle": "Add a rule",
+  "rulesAll": "All",
+  "rulesCancel": "Cancel",
+  "rulesCategory": "Assign to category",
+  "rulesChooseBoth": "Choose a payee and a category first.",
+  "rulesCreateFailed": "Couldn't create the rule. A payee can have one rule.",
+  "rulesCreated": "Rule created.",
+  "rulesDeleteConfirm": "Delete the rule for {payee}?",
+  "@rulesDeleteConfirm": {
+    "placeholders": {
+      "payee": {
+        "type": "String"
+      }
+    }
+  },
+  "rulesDeleteFailed": "Couldn't delete the rule. Try again.",
+  "rulesDeleteNamed": "Delete rule for {payee}",
+  "@rulesDeleteNamed": {
+    "placeholders": {
+      "payee": {
+        "type": "String"
+      }
+    }
+  },
+  "rulesDeleteYes": "Delete rule",
+  "rulesDeleted": "Rule deleted.",
+  "rulesDisabled": "Disabled",
+  "rulesEmpty": "No rules yet. Create rules to fill in a category when a payee is chosen.",
+  "rulesEnabled": "Enabled",
+  "rulesFilters": "Show rules",
+  "rulesIntro": "When a payee is chosen or imported, its rule fills in the category. A category picked by hand stays as picked.",
+  "rulesKeep": "Keep it",
+  "rulesLoadFailed": "Couldn't load transaction rules.",
+  "rulesLoading": "Loading rules…",
+  "rulesNoMatch": "No matching rules.",
+  "rulesNoPayees": "Add a payee first, on Payees.",
+  "rulesPayee": "When payee is",
+  "rulesSave": "Save",
+  "rulesSummary": "{count, plural, =1{1 total} other{{count} total}}",
+  "@rulesSummary": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "rulesTileDescription": "Categories filled in by payee",
+  "rulesTitle": "Transaction rules",
+  "rulesToggleFailed": "Couldn't update the rule. Try again.",
+  "rulesToggleNamed": "Rule for {payee} is on",
+  "@rulesToggleNamed": {
+    "placeholders": {
+      "payee": {
+        "type": "String"
+      }
+    }
+  },
+  "rulesUnknownCategory": "Unknown category",
+  "rulesUnknownPayee": "Unknown payee",
+  "rulesWait": "Wait for the current change to finish.",
   "spendingCutsTitle": "Cut spending",
   "spendingCutsTileDescription": "Saved from spending, recurring charges and trims",
   "spendingCutsIntro": "Track monthly spending reductions against your baseline, spot recurring charges and possible duplicates, and mark which categories you enjoy.",

@@ -190,16 +190,36 @@ fn review(ledger: &Ledger, preview: Preview, phase: RwSignal<Phase>, action: Foc
 				&& let Some(id) = &payee.id
 			{
 				if !category_memory.contains_key(id) {
-					let category = ledger
+					// The payee's enabled rule names the category the server
+					// files the row under, so the review shows that one;
+					// without a rule, the payee's last category is offered.
+					let ruled = ledger
 						.ctx
 						.session
 						.request(|client, token| {
 							let (entity, id) = (entity.clone(), id.clone());
-							async move { client.last_used_envelope_id(&token, &entity, &id).await }
+							async move { client.find_matching_envelope(&token, &entity, &id).await }
 						})
 						.await
 						.ok()
 						.flatten();
+					let category = match ruled {
+						Some(category) => Some(category),
+						None => {
+							ledger
+								.ctx
+								.session
+								.request(|client, token| {
+									let (entity, id) = (entity.clone(), id.clone());
+									async move {
+										client.last_used_envelope_id(&token, &entity, &id).await
+									}
+								})
+								.await
+								.ok()
+								.flatten()
+						}
+					};
 					category_memory.insert(id.clone(), category);
 				}
 				if let Some(Some(category)) = category_memory.get(id) {

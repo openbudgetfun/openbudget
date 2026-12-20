@@ -30,6 +30,17 @@ use crate::services::session;
 const TRANSACTION_DATE: &str = "2026-12-02T00:00:00.000Z";
 type Requests = Arc<Mutex<Vec<(String, Value)>>>;
 
+thread_local! {
+	/// The category a payee rule files Corner Fresh under, for the test
+	/// running on this thread; none by default.
+	static RULE: std::cell::Cell<Option<&'static str>> = const { std::cell::Cell::new(None) };
+	/// The category Corner Fresh was last used with.
+	static LAST_USED: std::cell::Cell<&'static str> = const { std::cell::Cell::new("food") };
+}
+
+#[path = "depth_tests.rs"]
+mod depth;
+
 fn account(id: &str, name: &str, currency: &str) -> Value {
 	json!({
 		"id":id,"name":name,"currencyCode":currency,"entityId":"budget",
@@ -232,7 +243,7 @@ async fn fixture(reject_first_create: bool) -> (session::Session, Requests) {
 					])
 				}
 				"/payee/list" => json!([{"id":"market","entityId":"budget","name":"Corner Fresh"}]),
-				"/payee/lastUsedEnvelopeId" => json!("food"),
+				"/payee/lastUsedEnvelopeId" => json!(LAST_USED.get()),
 				"/budget/getMonth" => month(),
 				// Nothing held in the first month, then two months of money.
 				"/report/netWorthHistory" => json!({
@@ -287,6 +298,10 @@ async fn fixture(reject_first_create: bool) -> (session::Session, Requests) {
 				}
 				"/transaction/delete" => Value::Null,
 				"/transaction/setStatus" => json!(body["transactionIds"].as_array().unwrap().len()),
+				"/transaction/setFlag" => json!(body["transactionIds"].as_array().unwrap().len()),
+				"/transactionRule/findMatchingEnvelope" => {
+					RULE.get().map_or(Value::Null, |id| json!(id))
+				}
 				"/transaction/createTransfer" => {
 					json!([
 						row("from", "Transfer to Dollars", -1200),

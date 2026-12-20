@@ -90,6 +90,25 @@ impl Client {
 		)
 		.await
 	}
+	/// Creates the payee's rule, or points its existing rule at `envelope_id`
+	/// with the given enabled state. A payee has at most one rule, so this is
+	/// how a payee's default category is set.
+	pub async fn upsert_transaction_rule(
+		&self,
+		token: &str,
+		entity_id: &str,
+		payee_id: &str,
+		envelope_id: &str,
+		enabled: bool,
+	) -> Result<TransactionRule, Error> {
+		self.call(
+			"transactionRule",
+			"upsert",
+			&json!({"entityId":entity_id,"payeeId":payee_id,"envelopeId":envelope_id,"enabled":enabled}),
+			Some(token),
+		)
+		.await
+	}
 	pub async fn get_transaction_rule(
 		&self,
 		token: &str,
@@ -157,5 +176,28 @@ impl Client {
 			Some(token),
 		)
 		.await
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn reads_payees_and_rules_with_the_server_field_names() {
+		let payee: Payee = serde_json::from_value(json!({
+			"id": "p", "entityId": "b", "name": "Tesco", "createdAt": "2026-12-01T00:00:00+00:00"
+		}))
+		.unwrap();
+		assert_eq!(payee.name, "Tesco");
+		let rule: TransactionRule = serde_json::from_value(json!({
+			"id": "r", "entityId": "b", "payeeId": "p", "envelopeId": "e",
+			"enabled": false, "createdAt": "2026-12-01T00:00:00+00:00"
+		}))
+		.unwrap();
+		assert_eq!(
+			(rule.payee_id.as_str(), rule.envelope_id.as_str(), rule.enabled),
+			("p", "e", false)
+		);
 	}
 }

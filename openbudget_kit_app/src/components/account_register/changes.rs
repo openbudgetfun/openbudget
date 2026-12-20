@@ -8,6 +8,8 @@ use leptoskit::prelude::*;
 use leptoskit::reactive::ArcRwSignal;
 use openbudget_api::TransactionInput;
 use openbudget_api::TransactionView;
+use openbudget_messages::En;
+use openbudget_messages::Messages;
 
 use super::entry::Draft;
 use super::table::Ledger;
@@ -123,6 +125,14 @@ pub(super) enum Mutation {
 	},
 	Create(TransactionInput),
 	Delete(String),
+	/// Sets or clears the flag on every listed row in one call.
+	Flag {
+		ids: Vec<String>,
+		flag: Option<openbudget_api::TransactionFlag>,
+	},
+	/// Several changes sent one after another, undone together: deleting
+	/// the checked rows, and restoring each row's own flag.
+	Batch(Vec<Mutation>),
 }
 
 impl RegisterState {
@@ -207,7 +217,10 @@ impl Ledger {
 			state.pending.as_ref().is_some_and(|pending| {
 				pending.failed
 					&& pending.change.preview.is_none()
-					&& !matches!(pending.change.mutation, Mutation::Status { .. })
+					&& !matches!(
+						pending.change.mutation,
+						Mutation::Status { .. } | Mutation::Flag { .. }
+					)
 			})
 		});
 		let navigation = self.ctx.navigation.clone();
@@ -313,6 +326,18 @@ impl Ledger {
 					}
 				}
 			}
+			Mutation::Flag { ids, flag } => flag_rows(rows_mut, &ids, flag),
+			Mutation::Batch(parts) => {
+				for part in parts {
+					match part {
+						Mutation::Delete(id) if !failed => {
+							rows_mut.retain(|row| row.transaction.id.as_ref() != Some(&id))
+						}
+						Mutation::Flag { ids, flag } => flag_rows(rows_mut, &ids, flag),
+						_ => {}
+					}
+				}
+			}
 			Mutation::Delete(_) | Mutation::Transfer { .. } | Mutation::Account(_) => {}
 		}
 		rows
@@ -321,7 +346,9 @@ impl Ledger {
 	pub(super) fn pending_feedback(&self, id: &str) -> Option<Element> {
 		let pending = self.ctx.memory.with(|state| state.pending.clone())?;
 		let touches = match &pending.change.mutation {
-			Mutation::Status { ids, .. } => ids.iter().any(|key| key == id),
+			Mutation::Status { ids, .. } | Mutation::Flag { ids, .. } => {
+				ids.iter().any(|key| key == id)
+			}
 			_ => {
 				pending
 					.change
@@ -416,63 +443,42 @@ impl Ledger {
 			if session.generation() != generation {
 				return;
 			}
-			let mutation = change.mutation.clone();
-			let result = match mutation {
-				Mutation::Account(restore) => {
-					super::account::restore(&ledger.ctx, restore)
-						.await
-						.map(|()| Vec::new())
-				}
-				Mutation::Transfer { id, input } => {
-					session
-						.request(move |client, token| {
-							let (id, input) = (id.clone(), input.clone());
-							async move {
-								if let Some(id) = id {
-									client.update_transfer(&token, &id, &input).await
-								} else {
-									client.create_transfer(&token, &input).await
-								}
+			let result = match change.mutation.clone() {
+				Mutation::Batch(parts) => {
+					let total = parts.len();
+					let mut rows = Vec::new();
+					let mut failure = None;
+					for (done, part) in parts.into_iter().enumerate() {
+						match send(&ledger, generation, part).await {
+							Ok(mut sent) => rows.append(&mut sent),
+							Err(error) => {
+								failure = Some((done, error));
+								break;
 							}
-						})
-						.await
-						.map(Vec::from)
-				}
-				Mutation::Create(input) => {
-					register::save(session, generation, input)
-						.await
-						.map(|row| vec![row])
-				}
-				Mutation::Update { id, input } => {
-					session
-						.request(move |client, token| {
-							let (id, input) = (id.clone(), input.clone());
-							async move { client.update_transaction(&token, &id, &input).await }
-						})
-						.await
-						.map(|row| vec![row])
-				}
-				Mutation::Status { ids, status } => {
-					session
-						.request(move |client, token| {
-							let ids = ids.clone();
-							async move {
-								let ids: Vec<_> = ids.iter().map(String::as_str).collect();
-								client.set_transaction_status(&token, &ids, status).await
+						}
+					}
+					match failure {
+						// Some of the rows changed before one failed: the
+						// register is read again rather than offering to
+						// send the whole batch twice.
+						Some((done, _)) if done > 0 => {
+							if session.generation() != generation {
+								return;
 							}
-						})
-						.await
-						.map(|_| Vec::new())
+							ledger.ctx.memory.update(|state| {
+								state.pending = None;
+								state
+									.announce(En.register_batch_partial(done as i64, total as i64));
+							});
+							ledger.load(false);
+							ledger.refresh_balances();
+							return;
+						}
+						Some((_, error)) => Err(error),
+						None => Ok(rows),
+					}
 				}
-				Mutation::Delete(id) => {
-					session
-						.request(move |client, token| {
-							let id = id.clone();
-							async move { client.delete_transaction(&token, &id).await }
-						})
-						.await
-						.map(|()| Vec::new())
-				}
+				mutation => send(&ledger, generation, mutation).await,
 			};
 			// An expired session opens the sign-in sheet over the register;
 			// the draft stays, and the change is not sent again by itself.
@@ -497,7 +503,10 @@ impl Ledger {
 					.and_then(|row| row.transaction.id.clone())
 					.map(Mutation::Delete);
 			}
-			let undo_message = if matches!(change.mutation, Mutation::Delete(_)) {
+			let undo_message = if matches!(&change.mutation, Mutation::Batch(parts) if parts.iter().all(|part| matches!(part, Mutation::Delete(_))))
+			{
+				En.register_restored_many().to_owned()
+			} else if matches!(change.mutation, Mutation::Delete(_)) {
 				if matches!(inverse, Some(Mutation::Transfer { .. })) {
 					"Restored as a new transfer.".into()
 				} else {
@@ -564,6 +573,103 @@ impl Ledger {
 				"Not saved. Try again, or undo it.".into()
 			});
 		});
+	}
+}
+
+/// Sends one change and returns the rows the server wrote.
+async fn send(
+	ledger: &Ledger,
+	generation: u64,
+	mutation: Mutation,
+) -> Result<Vec<TransactionView>, SessionError> {
+	let session = &ledger.ctx.session;
+	match mutation {
+		Mutation::Account(restore) => {
+			super::account::restore(&ledger.ctx, restore)
+				.await
+				.map(|()| Vec::new())
+		}
+		Mutation::Transfer { id, input } => {
+			session
+				.request(move |client, token| {
+					let (id, input) = (id.clone(), input.clone());
+					async move {
+						if let Some(id) = id {
+							client.update_transfer(&token, &id, &input).await
+						} else {
+							client.create_transfer(&token, &input).await
+						}
+					}
+				})
+				.await
+				.map(Vec::from)
+		}
+		Mutation::Create(input) => {
+			register::save(session, generation, input)
+				.await
+				.map(|row| vec![row])
+		}
+		Mutation::Update { id, input } => {
+			session
+				.request(move |client, token| {
+					let (id, input) = (id.clone(), input.clone());
+					async move { client.update_transaction(&token, &id, &input).await }
+				})
+				.await
+				.map(|row| vec![row])
+		}
+		Mutation::Status { ids, status } => {
+			session
+				.request(move |client, token| {
+					let ids = ids.clone();
+					async move {
+						let ids: Vec<_> = ids.iter().map(String::as_str).collect();
+						client.set_transaction_status(&token, &ids, status).await
+					}
+				})
+				.await
+				.map(|_| Vec::new())
+		}
+		Mutation::Flag { ids, flag } => {
+			session
+				.request(move |client, token| {
+					let ids = ids.clone();
+					async move {
+						let ids: Vec<_> = ids.iter().map(String::as_str).collect();
+						client.set_transaction_flag(&token, &ids, flag).await
+					}
+				})
+				.await
+				.map(|_| Vec::new())
+		}
+		Mutation::Delete(id) => {
+			session
+				.request(move |client, token| {
+					let id = id.clone();
+					async move { client.delete_transaction(&token, &id).await }
+				})
+				.await
+				.map(|()| Vec::new())
+		}
+		// Batches are sent part by part by `Ledger::run`, never nested.
+		Mutation::Batch(_) => Ok(Vec::new()),
+	}
+}
+
+pub(super) fn flag_rows(
+	rows: &mut [TransactionView],
+	ids: &[String],
+	flag: Option<openbudget_api::TransactionFlag>,
+) {
+	for row in rows.iter_mut() {
+		if row
+			.transaction
+			.id
+			.as_ref()
+			.is_some_and(|id| ids.contains(id))
+		{
+			row.transaction.flag = flag;
+		}
 	}
 }
 
