@@ -1,0 +1,114 @@
+//! Book lifecycle and per-person settings.
+
+use serde::Deserialize;
+use serde::Serialize;
+use serde_json::json;
+
+use crate::Client;
+use crate::Entity;
+use crate::Error;
+
+/// Preferences shared by every book of one person.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UserSettings {
+	pub id: String,
+	pub user_id: String,
+	/// The currency combined totals across books are shown in.
+	pub reporting_currency_code: String,
+	pub private_guide: bool,
+}
+
+/// Settings changes. A `None` field keeps its value.
+#[derive(Debug, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateSettings<'a> {
+	pub reporting_currency_code: Option<&'a str>,
+	pub private_guide: Option<bool>,
+}
+
+impl Client {
+	/// Archives a book. It drops out of lists and rejects writes until
+	/// restored.
+	pub async fn archive_entity(&self, token: &str, entity_id: &str) -> Result<Entity, Error> {
+		self.call("entity", "archive", &json!({"entityId": entity_id}), Some(token))
+			.await
+	}
+
+	/// Restores an archived book.
+	pub async fn unarchive_entity(&self, token: &str, entity_id: &str) -> Result<Entity, Error> {
+		self.call("entity", "unarchive", &json!({"entityId": entity_id}), Some(token))
+			.await
+	}
+
+	/// Deletes a book and everything in it. `confirm_name` must match the
+	/// book's name exactly, so a slip cannot delete the wrong one.
+	pub async fn delete_entity(&self, token: &str, entity_id: &str, confirm_name: &str) -> Result<(), Error> {
+		self.call(
+			"entity",
+			"delete",
+			&json!({"entityId": entity_id, "confirmName": confirm_name}),
+			Some(token),
+		)
+		.await
+	}
+
+	/// Exports a whole book as one JSON document (version 2), with every
+	/// amount in integer minor units.
+	pub async fn export_entity(&self, token: &str, entity_id: &str) -> Result<String, Error> {
+		self.call("entity", "exportData", &json!({"entityId": entity_id}), Some(token))
+			.await
+	}
+
+	/// Loads the caller's settings, creating them on first use.
+	pub async fn user_settings(&self, token: &str) -> Result<UserSettings, Error> {
+		self.call("settings", "get", &json!({}), Some(token)).await
+	}
+
+	/// Sets the currency combined totals are shown in.
+	pub async fn set_reporting_currency(&self, token: &str, currency_code: &str) -> Result<UserSettings, Error> {
+		self.call(
+			"settings",
+			"setReportingCurrency",
+			&json!({"currencyCode": currency_code}),
+			Some(token),
+		)
+		.await
+	}
+
+	/// Changes any of the settings at once.
+	pub async fn update_settings(&self, token: &str, changes: &UpdateSettings<'_>) -> Result<UserSettings, Error> {
+		self.call("settings", "update", changes, Some(token)).await
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn settings_decode_from_the_server_shape() {
+		let settings: UserSettings = serde_json::from_value(json!({
+			"id": "s",
+			"userId": "u",
+			"reportingCurrencyCode": "GBP",
+			"privateGuide": true,
+			"updatedAt": "2026-12-20T00:00:00.000Z",
+		}))
+		.expect("decode");
+		assert_eq!(settings.reporting_currency_code, "GBP");
+		assert!(settings.private_guide);
+	}
+
+	#[test]
+	fn settings_changes_leave_unset_fields_null() {
+		let changes = UpdateSettings {
+			private_guide: Some(true),
+			..UpdateSettings::default()
+		};
+		assert_eq!(
+			serde_json::to_value(&changes).unwrap(),
+			json!({"reportingCurrencyCode": null, "privateGuide": true})
+		);
+	}
+}

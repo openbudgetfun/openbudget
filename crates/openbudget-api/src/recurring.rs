@@ -216,4 +216,26 @@ impl Client {
 		)
 		.await
 	}
+
+	/// Loads one schedule.
+	pub async fn recurring(&self, token: &str, recurring_id: &str) -> Result<RecurringTransaction, Error> {
+		self.call(
+			"recurringTransaction",
+			"get",
+			&json!({"recurringTransactionId": recurring_id}),
+			Some(token),
+		)
+		.await
+	}
+
+	/// Deletes a schedule. Transactions it already posted stay, unlinked.
+	pub async fn delete_recurring(&self, token: &str, recurring_id: &str) -> Result<RecurringTransaction, Error> {
+		self.call(
+			"recurringTransaction",
+			"delete",
+			&json!({"recurringTransactionId": recurring_id}),
+			Some(token),
+		)
+		.await
+	}
 }
