@@ -80,6 +80,7 @@ async fn verdict_persists_and_valuation_counts() {
 		spam::ALLOWED_BY_USER
 	);
 	assert_eq!(result.total_value_minor, Some(10000));
+	book.expect_balances_consistent().await;
 }
 
 // hiddenByUser survives resync and does not count
@@ -103,6 +104,7 @@ async fn verdict_persists_and_valuation_excludes() {
 		spam::HIDDEN_BY_USER
 	);
 	assert_eq!(result.total_value_minor, Some(0));
+	book.expect_balances_consistent().await;
 }
 
 // Solana valuation excludes suspected token
@@ -128,6 +130,7 @@ async fn fake_usdc_with_non_canonical_mint_is_suspected_and_uncounted() {
 		.unwrap();
 	// Only the native coin counts.
 	assert_eq!(result.total_value_minor, Some(15000));
+	book.expect_balances_consistent().await;
 }
 
 // price staleness
@@ -149,6 +152,7 @@ async fn eight_days_old_leaves_holding_unpriced_and_uncounted() {
 	assert_eq!(rows[0].price_quality, quality::UNPRICED);
 	assert_eq!(rows[0].value_minor, None);
 	assert_eq!(result.total_value_minor, Some(0));
+	book.expect_balances_consistent().await;
 }
 
 #[tokio::test]
@@ -169,6 +173,7 @@ async fn six_days_old_is_cached_low_confidence_counted() {
 	assert_eq!(rows[0].price_confidence.as_deref(), Some("low"));
 	assert!(rows[0].value_minor.is_some());
 	assert_eq!(result.total_value_minor, Some(10000));
+	book.expect_balances_consistent().await;
 }
 
 // setHoldingVerdict
@@ -190,6 +195,7 @@ async fn owner_can_set_and_clear_a_verdict() {
 		.await
 		.unwrap();
 	assert_eq!(cleared.spam_verdict, spam::CLEAN);
+	book.expect_balances_consistent().await;
 }
 
 #[tokio::test]
@@ -213,6 +219,7 @@ async fn another_user_gets_forbidden_missing_id_not_found() {
 			.await,
 		"NotFoundException",
 	);
+	book.expect_balances_consistent().await;
 }
 
 #[tokio::test]
@@ -243,6 +250,7 @@ async fn clearing_hands_control_back_to_classifier_on_next_sync() {
 	);
 	// Not counted.
 	assert_eq!(result.total_value_minor, Some(0));
+	book.expect_balances_consistent().await;
 }
 
 #[tokio::test]
@@ -256,4 +264,5 @@ async fn an_unknown_verdict_is_refused() {
 			.await,
 		"ValidationException",
 	);
+	book.expect_balances_consistent().await;
 }

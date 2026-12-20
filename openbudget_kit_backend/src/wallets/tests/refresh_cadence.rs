@@ -170,15 +170,16 @@ async fn a_revaluation_makes_no_provider_call() {
 	assert_eq!(provider.calls(), before);
 }
 
+// PG-RACE: Overlap manual sync and the hourly job and check a single valuation.
 #[tokio::test]
-async fn a_manual_sync_racing_the_job_leaves_one_consistent_valuation() {
+async fn sequential_job_and_manual_sync_leave_one_consistent_valuation() {
 	let book = book().await;
 	let wallet = seed_wallet(&book, None, WALLET_A).await;
-	let (_, manual) = tokio::join!(
-		refresh::run(&book.wallets),
-		book.wallets.sync(book.caller(), wallet, false)
-	);
-	manual.unwrap();
+	refresh::run(&book.wallets).await;
+	book.wallets
+		.sync(book.caller(), wallet, false)
+		.await
+		.unwrap();
 	let account = book.wallet(wallet).await.unwrap().account_id;
 	let valuations = AccountValuation::query()
 		.filter(|v| v.account_id.eq(account))

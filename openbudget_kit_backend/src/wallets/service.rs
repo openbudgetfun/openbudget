@@ -33,7 +33,6 @@ use openbudget_db::NewAccountValuation;
 use openbudget_db::NewWallet;
 use openbudget_db::NewWalletHolding;
 use openbudget_db::NewWalletNetworkState;
-use openbudget_db::NewWalletPreviewRateWindow;
 use openbudget_db::NewWalletTransaction;
 use openbudget_db::Read;
 use openbudget_db::Statement;
@@ -203,13 +202,11 @@ impl Wallets {
 	) -> Result<Entity, ApiError> {
 		match caller {
 			Caller::User(user) => Ok(self.state.require_entity(user, entity_id, level).await?.0),
-			Caller::System => {
-				Entity::query()
-					.filter(|e| e.id.eq(entity_id))
-					.first(self.db())
-					.await?
-					.ok_or_else(|| ApiError::not_found("Budget not found."))
-			}
+			Caller::System => Entity::query()
+				.filter(|e| e.id.eq(entity_id))
+				.first(self.db())
+				.await?
+				.ok_or_else(|| ApiError::not_found("Budget not found.")),
 		}
 	}
 
@@ -271,6 +268,8 @@ impl Wallets {
 		let connection = self
 			.db()
 			.transaction(async |tx| {
+				// Serialize the lookup and creation even when no wallet exists yet.
+				lock_row(tx, "entity", entity_id.uuid()).await?;
 				let entity = fresh_entity(tx, entity_id).await?;
 				require_writable(&entity)?;
 				let existing = Wallet::query()
@@ -353,23 +352,7 @@ impl Wallets {
 				.await?;
 				Ok::<_, ApiError>(wallet)
 			})
-			.await;
-		let connection = match connection {
-			Ok(wallet) => wallet,
-			// Two connects raced: the loser's insert hit the unique address.
-			Err(error) if error.code == "InternalError" => {
-				Wallet::query()
-					.filter(|w| {
-						w.entity_id.eq(entity_id)
-							& w.network.eq(network.name().to_owned())
-							& w.address.eq(address.clone())
-					})
-					.first(self.db())
-					.await?
-					.ok_or(error)?
-			}
-			Err(error) => return Err(error),
-		};
+			.await?;
 		self.publish(
 			connection.entity_id,
 			"accounts",
@@ -759,19 +742,17 @@ impl Wallets {
 						Some(v) if v == spam::HIDDEN_BY_USER || v == spam::ALLOWED_BY_USER => {
 							v.to_owned()
 						}
-						_ => {
-							spam::classify(&spam::SpamInput {
-								network: Some(holding.network),
-								asset_id: &holding.asset_id,
-								symbol: holding.symbol.as_deref(),
-								name: holding.name.as_deref(),
-								price_source: holding.source.as_deref(),
-								value_minor: holding.value_minor,
-								wallet_total_value_minor: Some(priced_total),
-								..spam::SpamInput::default()
-							})
-							.to_owned()
-						}
+						_ => spam::classify(&spam::SpamInput {
+							network: Some(holding.network),
+							asset_id: &holding.asset_id,
+							symbol: holding.symbol.as_deref(),
+							name: holding.name.as_deref(),
+							price_source: holding.source.as_deref(),
+							value_minor: holding.value_minor,
+							wallet_total_value_minor: Some(priced_total),
+							..spam::SpamInput::default()
+						})
+						.to_owned(),
 					};
 					verdicts.insert(key, verdict);
 				}
@@ -1529,47 +1510,21 @@ impl Wallets {
 	/// count too, so retrying never resets the window.
 	async fn require_preview_allowance(&self, user: Id<AuthAccount>) -> Result<(), ApiError> {
 		let now = self.now();
-		let mut attempt = 0;
-		let count = loop {
-			let outcome = self
-				.db()
-				.transaction(async |tx| {
-					let row = WalletPreviewRateWindow::query()
-						.filter(|w| w.user_id.eq(user))
-						.first(tx)
-						.await?;
-					match row {
-						None => {
-							NewWalletPreviewRateWindow {
-								user_id: user,
-								window_start: now,
-								request_count: 1,
-							}
-							.insert(tx)
-							.await?;
-							Ok::<_, DbError>(1)
-						}
-						Some(mut row) => {
-							if now - row.window_start >= chrono::Duration::hours(1) {
-								row.window_start = now;
-								row.request_count = 1;
-							} else {
-								row.request_count = row.request_count.saturating_add(1);
-							}
-							row.save(tx).await?;
-							Ok(row.request_count)
-						}
-					}
-				})
-				.await;
-			match outcome {
-				Ok(count) => break count,
-				// Two first previews raced on the unique user row.
-				Err(_) if attempt == 0 => attempt += 1,
-				Err(error) => return Err(error.into()),
-			}
+		let rows = Statement::new(
+            "INSERT INTO wallet_preview_rate_window AS w (id, user_id, window_start, request_count)
+             VALUES ($1, $2, $3, 1)
+             ON CONFLICT (user_id) DO UPDATE SET
+               window_start = CASE WHEN w.window_start <= $4 THEN excluded.window_start ELSE w.window_start END,
+               request_count = CASE WHEN w.window_start <= $4 THEN 1
+                   WHEN w.request_count = 2147483647 THEN w.request_count ELSE w.request_count + 1 END
+             RETURNING request_count",
+            vec![DbValue::Uuid(uuid::Uuid::new_v4()), DbValue::Uuid(user.uuid()),
+                DbValue::Timestamp(now), DbValue::Timestamp(now - chrono::Duration::hours(1))],
+        ).reads::<WalletPreviewRateWindow>().fetch(self.db()).await?;
+		let Some([DbValue::Int(count)]) = rows.first().map(Vec::as_slice) else {
+			return Err(ApiError::internal("Preview count unavailable."));
 		};
-		if count > PREVIEW_LIMIT {
+		if *count > i64::from(PREVIEW_LIMIT) {
 			return Err(super::preview_rate_limited());
 		}
 		Ok(())
@@ -2235,30 +2190,26 @@ async fn upsert_network_state(
 			row.last_error = Some(reason);
 			row.save(tx).await
 		}
-		(None, NetworkStateChange::Read { at, cursor }) => {
-			NewWalletNetworkState {
-				wallet_id,
-				network: network.name().into(),
-				last_read_at: Some(at),
-				last_error: None,
-				history_cursor: cursor,
-			}
-			.insert(tx)
-			.await
-			.map(|_| ())
+		(None, NetworkStateChange::Read { at, cursor }) => NewWalletNetworkState {
+			wallet_id,
+			network: network.name().into(),
+			last_read_at: Some(at),
+			last_error: None,
+			history_cursor: cursor,
 		}
-		(None, NetworkStateChange::Failed { reason }) => {
-			NewWalletNetworkState {
-				wallet_id,
-				network: network.name().into(),
-				last_read_at: None,
-				last_error: Some(reason),
-				history_cursor: None,
-			}
-			.insert(tx)
-			.await
-			.map(|_| ())
+		.insert(tx)
+		.await
+		.map(|_| ()),
+		(None, NetworkStateChange::Failed { reason }) => NewWalletNetworkState {
+			wallet_id,
+			network: network.name().into(),
+			last_read_at: None,
+			last_error: Some(reason),
+			history_cursor: None,
 		}
+		.insert(tx)
+		.await
+		.map(|_| ()),
 	}
 }
 
@@ -2523,19 +2474,15 @@ fn require_address_for_network(
 				.filter(|c| c.family == network.family())
 				.collect();
 			match for_family.len() {
-				0 => {
-					Err(ApiError::validation(format!(
-						"That address isn't a {} address.",
-						network.display_name()
-					)))
-				}
+				0 => Err(ApiError::validation(format!(
+					"That address isn't a {} address.",
+					network.display_name()
+				))),
 				1 => Ok(for_family.remove(0)),
-				_ => {
-					Err(ApiError::validation(format!(
-						"That address form is ambiguous for {}; pick one in the app.",
-						network.display_name()
-					)))
-				}
+				_ => Err(ApiError::validation(format!(
+					"That address form is ambiguous for {}; pick one in the app.",
+					network.display_name()
+				))),
 			}
 		}
 	}
@@ -2560,15 +2507,13 @@ fn preview_network_row(
 	snapshot: &Snapshot,
 	warnings: &mut Vec<String>,
 ) -> Result<PreviewNetwork, ApiError> {
-	let empty = |read_error: String| {
-		PreviewNetwork {
-			network: network.name(),
-			holding_count: 0,
-			priced_holding_count: 0,
-			value_minor: None,
-			value_currency_code: None,
-			read_error: Some(read_error),
-		}
+	let empty = |read_error: String| PreviewNetwork {
+		network: network.name(),
+		holding_count: 0,
+		priced_holding_count: 0,
+		value_minor: None,
+		value_currency_code: None,
+		read_error: Some(read_error),
 	};
 	if let Some(reason) = snapshot.failed_networks.get(&network) {
 		return Ok(empty(cap_message(reason.clone())));
@@ -2621,14 +2566,12 @@ fn preview_holding_value(holding: &ProviderHolding, warnings: &mut Vec<String>) 
 		}
 		let value = match (total, unit) {
 			(Some(total), _) => math::total_value_minor(total, VALUATION_CURRENCY),
-			(None, Some(unit)) => {
-				math::value_minor(
-					&holding.quantity_raw,
-					holding.decimals,
-					unit,
-					VALUATION_CURRENCY,
-				)
-			}
+			(None, Some(unit)) => math::value_minor(
+				&holding.quantity_raw,
+				holding.decimals,
+				unit,
+				VALUATION_CURRENCY,
+			),
 			(None, None) => continue,
 		};
 		return match value {

@@ -91,6 +91,7 @@ async fn when_the_session_carries_a_coingecko_pro_key_then_revalue_sends_it_to_t
 		Some("pro-secret")
 	);
 	assert_eq!(holdings(&book, &wallet).await[0].value_minor, Some(200_000));
+	book.expect_balances_consistent().await;
 }
 
 #[tokio::test]
@@ -121,6 +122,7 @@ async fn when_the_price_comes_from_the_stored_cache_then_revalue_records_it_as_c
 	assert_eq!(row.value_minor, Some(25050));
 	assert_eq!(row.price_quality, quality::CACHED);
 	assert_eq!(row.price_confidence.as_deref(), Some("low"));
+	book.expect_balances_consistent().await;
 }
 
 #[tokio::test]
@@ -139,6 +141,7 @@ async fn when_a_source_quotes_the_asset_then_revalue_records_it_as_live_with_hig
 	assert_eq!(row.value_minor, Some(194_013));
 	assert_eq!(row.price_quality, quality::LIVE);
 	assert_eq!(row.price_confidence.as_deref(), Some("high"));
+	book.expect_balances_consistent().await;
 }
 
 #[tokio::test]
@@ -193,4 +196,5 @@ async fn when_no_source_quotes_an_eight_day_old_holding_then_revalue_clears_it_a
 		.find(|v| v.valuation_date == utc(2026, 1, 10))
 		.unwrap();
 	assert_eq!(revaluation.value_minor, 200_000);
+	book.expect_balances_consistent().await;
 }

@@ -134,10 +134,13 @@ async fn when_an_hour_has_passed_then_the_window_restarts_at_one() {
 }
 
 #[tokio::test]
-async fn when_25_previews_race_then_exactly_20_are_read() {
+async fn sequential_25_previews_allow_exactly_20_reads() {
 	let provider = preview_provider();
 	let book = book(provider.clone()).await;
-	let results = futures_util::future::join_all((0..25).map(|_| read_preview(&book))).await;
+	let mut results = Vec::new();
+	for _ in 0..25 {
+		results.push(read_preview(&book).await);
+	}
 	let read = results.iter().filter(|r| r.is_ok()).count();
 	let refused = results
 		.iter()
@@ -150,4 +153,36 @@ async fn when_25_previews_race_then_exactly_20_are_read() {
 	assert_eq!(refused, 5);
 	assert_eq!(provider.calls(), 20);
 	assert_eq!(window_row(&book).await.unwrap().request_count, 25);
+}
+
+// PG-RACE: Check simultaneous first inserts and increments at the PostgreSQL preview limit.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn parallel_file_sqlite_previews_enforce_limit_without_exercising_postgres_contention() {
+	let (_dir, mut book, mut second) = Book::file_pair().await;
+	let provider = preview_provider();
+	book.register(ChainFamily::Evm, provider.clone());
+	second.factory = None;
+	second.registry = book.wallets.registry.clone();
+	let gate = Arc::new(tokio::sync::Barrier::new(2));
+	let user = book.user;
+	let entity = book.entity.id;
+	let launch = |wallets: Wallets| {
+		let gate = gate.clone();
+		tokio::spawn(async move {
+			let mut allowed = 0;
+			for _ in 0..13 {
+				gate.wait().await;
+				match wallets.preview(user, entity, EVM_ADDRESS).await {
+					Ok(_) => allowed += 1,
+					Err(e) => assert_eq!(e.code, "WalletPreviewRateLimitedException"),
+				}
+			}
+			allowed
+		})
+	};
+	let a = launch(book.wallets.clone());
+	let b = launch(second);
+	assert_eq!(a.await.unwrap() + b.await.unwrap(), 20);
+	assert_eq!(provider.calls(), 20);
+	assert_eq!(window_row(&book).await.unwrap().request_count, 26);
 }

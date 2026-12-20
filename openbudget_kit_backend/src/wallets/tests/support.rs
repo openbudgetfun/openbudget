@@ -137,7 +137,38 @@ impl Book {
 	/// clock at 2026-01-01, no throttle, and a reader that answers the
 	/// default snapshot.
 	pub async fn new() -> Self {
-		let db = openbudget_db::open_in_memory().await.unwrap();
+		Self::with_db(openbudget_db::open_in_memory().await.unwrap()).await
+	}
+
+	pub async fn file_pair() -> (tempfile::TempDir, Self, Wallets) {
+		let dir = tempfile::tempdir().unwrap();
+		let url = format!("sqlite://{}", dir.path().join("book.db").display());
+		let first = openbudget_db::connect_and_migrate(&url, 1).await.unwrap();
+		let book = Self::with_db(first).await;
+		let mut second = book.wallets.clone();
+		second.state.db = openbudget_db::connect_and_migrate(&url, 1).await.unwrap();
+		(dir, book, second)
+	}
+
+	pub async fn expect_balances_consistent(&self) {
+		for account in Account::query().all(&self.db).await.unwrap() {
+			assert_eq!(account.balance_source, "valuations");
+			let latest = AccountValuation::query()
+				.filter(|v| v.account_id.eq(account.id))
+				.order_by(|v| v.valuation_date.desc())
+				.first(&self.db)
+				.await
+				.unwrap();
+			assert_eq!(
+				account.balance_minor,
+				latest.map_or(0, |v| v.value_minor),
+				"account {}",
+				account.id
+			);
+		}
+	}
+
+	async fn with_db(db: Db) -> Self {
 		let settings: Arc<Mutex<HashMap<String, String>>> = Arc::default();
 		let lookup = settings.clone();
 		let state = BackendState::new_with_providers(

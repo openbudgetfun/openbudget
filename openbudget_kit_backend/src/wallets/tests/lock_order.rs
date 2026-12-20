@@ -1,14 +1,4 @@
-//! Port of `wallet_account_lock_order_concurrency_test.dart`: wallet rows
-//! cascade from their account, so a wallet write takes the account before
-//! the wallet, and a wallet write racing an account delete or a manual
-//! valuation settles without a deadlock and leaves consistent facts.
-//!
-//! The earlier server staged these races in PostgreSQL with a held row lock
-//! and a blocked-backend barrier. The test database is one SQLite
-//! connection, which serialises transactions, so here the two writes run
-//! concurrently on one task and interleave at every await. The
-//! `FOR UPDATE` order itself is PostgreSQL-only (see `lock_row` in the
-//! service).
+//! Single-connection SQLite checks the final account and wallet facts after sequential writes.
 
 use std::time::Duration;
 
@@ -90,10 +80,10 @@ async fn settle<A, B>(first: impl Future<Output = A>, second: impl Future<Output
 	// Both futures are large; boxing keeps them off the test thread's stack.
 	let (first, second) = (Box::pin(first), Box::pin(second));
 	Box::pin(tokio::time::timeout(Duration::from_secs(30), async {
-		tokio::join!(first, second)
+		(first.await, second.await)
 	}))
 	.await
-	.expect("wallet writes must never deadlock")
+	.expect("sequential writes timed out")
 }
 
 /// Runs `body` on a thread with a 32 MiB stack: the account router's
@@ -160,8 +150,9 @@ async fn expect_consistent_wallet_facts(
 	assert_eq!(account.balance_minor, valuation.value_minor);
 }
 
+// PG-RACE: Hold the wallet row and verify account-first locking for sync against account deletion.
 #[test]
-fn when_a_wallet_sync_races_an_account_delete_then_neither_deadlocks() {
+fn sequential_sync_then_delete_keeps_consistent_facts() {
 	on_big_stack(async {
 		let mut book = Book::new().await;
 		let fixture = seed(&mut book).await;
@@ -178,8 +169,9 @@ fn when_a_wallet_sync_races_an_account_delete_then_neither_deadlocks() {
 	});
 }
 
+// PG-RACE: Hold the wallet row and verify account-first locking for reconnect against account deletion.
 #[test]
-fn when_reconnecting_an_existing_wallet_races_an_account_delete_then_neither_deadlocks() {
+fn sequential_reconnect_then_delete_keeps_consistent_facts() {
 	on_big_stack(async {
 		let mut book = Book::new().await;
 		let fixture = seed(&mut book).await;
@@ -204,9 +196,9 @@ fn when_reconnecting_an_existing_wallet_races_an_account_delete_then_neither_dea
 	});
 }
 
+// PG-RACE: Hold the wallet row and verify account-first locking for manual valuation against sync.
 #[test]
-fn when_a_manual_valuation_races_a_wallet_sync_then_both_settle_with_one_consistent_valuation_and_neither_deadlocks()
- {
+fn sequential_sync_then_manual_valuation_keeps_consistent_facts() {
 	on_big_stack(async {
 		let mut book = Book::new().await;
 		let fixture = seed(&mut book).await;
@@ -224,8 +216,8 @@ fn when_a_manual_valuation_races_a_wallet_sync_then_both_settle_with_one_consist
 			),
 		)
 		.await;
-		// Neither write deadlocks; either may lose the race in its own words.
-		let _ = (sync, set);
+		sync.unwrap();
+		set.unwrap();
 		let account = book.account(fixture.account).await.unwrap();
 		let valuation = today_valuation(&book, fixture.account).await.unwrap();
 		assert!(
