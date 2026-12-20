@@ -264,7 +264,15 @@ impl From<openbudget_db::DbError> for ApiError {
 		match err {
 			openbudget_db::DbError::NotFound { .. } => Self::not_found("Record not found."),
 			openbudget_db::DbError::Forbidden { .. } => Self::forbidden("Access denied."),
-			other => Self::internal(other.to_string()),
+			// The database's own description names tables and constraints;
+			// it belongs in the server log, never in a reply.
+			other => {
+				eprintln!(
+					"database error: {other}; cause: {:?}",
+					std::error::Error::source(&other)
+				);
+				Self::internal("Something went wrong on the server. Try again.")
+			}
 		}
 	}
 }
@@ -495,5 +503,15 @@ mod tests {
 		let decoded: Vec<serde_json::Value> =
 			decode_body(&lkw_headers(), &Bytes::from(lkw_bytes)).expect("decode Vec<Value>");
 		assert_eq!(decoded, rows);
+	}
+
+	#[test]
+	fn a_database_failure_is_answered_without_its_description() {
+		let error = ApiError::from(openbudget_db::DbError::Stale {
+			table: "entitlement".into(),
+		});
+		assert_eq!(error.status, StatusCode::INTERNAL_SERVER_ERROR);
+		assert_eq!(error.code, "InternalError");
+		assert!(!error.message.contains("entitlement"), "{}", error.message);
 	}
 }
