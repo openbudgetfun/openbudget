@@ -379,10 +379,14 @@ async fn when_two_opposite_merges_run_in_turn_then_one_row_and_its_references_su
 		f.call_as(f.user, P, "merge", merge(&q, &p))
 	);
 	assert_ne!(x.is_ok(), y.is_ok());
-	assert_eq!(x.as_ref().or(y.as_ref()).unwrap(), &json!(1));
+	// Whichever merge reaches the budget first wins. Only the first payee has
+	// a transaction to move, so the winner reports one row or none.
+	let moved = if x.is_ok() { 1 } else { 0 };
+	assert_eq!(x.as_ref().or(y.as_ref()).unwrap(), &json!(moved));
 	assert!([GONE, BAD].contains(&x.err().or(y.err()).unwrap().code));
 	let rows = f.payees().await;
 	assert_eq!(rows.as_array().unwrap().len(), 1);
+	assert_eq!(rows[0]["id"], if moved == 1 { q.clone() } else { p.clone() });
 	assert_eq!(
 		f.get(tid(&t)).await["transaction"]["payeeId"],
 		rows[0]["id"]
