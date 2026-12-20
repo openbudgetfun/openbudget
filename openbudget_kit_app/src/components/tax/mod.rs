@@ -15,6 +15,15 @@ pub(crate) fn pack(country: &str) -> bool {
 	matches!(country, "GB" | "US" | "DE" | "NG")
 }
 
+pub(crate) fn country_and_currency(code: &str) -> (&'static str, &'static str) {
+	match code {
+		"US" => (En.tax_country_us(), "USD"),
+		"DE" => (En.tax_country_de(), "EUR"),
+		"NG" => (En.tax_country_ng(), "NGN"),
+		_ => (En.tax_country_gb(), "GBP"),
+	}
+}
+
 pub(crate) fn kind_label(kind: EntityKind) -> &'static str {
 	match kind {
 		EntityKind::Individual => En.tax_q_common_entity_kind_individual(),

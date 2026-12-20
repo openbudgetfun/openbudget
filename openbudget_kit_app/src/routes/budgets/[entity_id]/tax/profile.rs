@@ -559,12 +559,7 @@ pub fn Fields(form: RwSignal<Form>) -> Element {
 }
 fn fields(form: RwSignal<Form>, error: RwSignal<String>) -> Element {
 	let initial = form.get_untracked();
-	let (country, currency) = match initial.country.as_str() {
-		"US" => (En.tax_country_us(), "USD"),
-		"DE" => (En.tax_country_de(), "EUR"),
-		"NG" => (En.tax_country_ng(), "NGN"),
-		_ => (En.tax_country_gb(), "GBP"),
-	};
+	let (country, currency) = tax::country_and_currency(&initial.country);
 	let mut view = View()
 		.class("w-full gap-4")
 		.child(Text(country).class(DISPLAY).class("text-xl"))

@@ -970,11 +970,11 @@ pub fn Page(route: &Tax, navigation: &Navigation) -> Element {
 					View()
 						.class("w-full gap-4")
 						.child(Text(format!(
-							"{} · {} · {}",
+							"{} · {}",
 							entity.name,
-							entity.country_code,
-							tax::kind_label(entity.kind)
+							tax::country_and_currency(&entity.country_code).0
 						)))
+						.child(Text(tax::kind_label(entity.kind)))
 						.children(profit.as_ref().map(so_far))
 						.child(calm::section_heading(En.tax_setup_title()))
 						.child(Text(En.tax_setup_message()).class("w-full"))
