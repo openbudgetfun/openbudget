@@ -9,6 +9,7 @@ mod endpoint;
 mod lock_order;
 mod math;
 mod multi_network;
+mod postgres;
 mod preview_rate_window;
 mod price_quality;
 mod prices;

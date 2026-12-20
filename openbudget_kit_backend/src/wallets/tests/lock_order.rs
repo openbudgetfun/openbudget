@@ -64,7 +64,11 @@ async fn seed(book: &mut Book) -> Fixture {
 	}
 }
 
-async fn call(book: &Book, method: &str, body: serde_json::Value) -> Result<(), ApiError> {
+pub(super) async fn call(
+	book: &Book,
+	method: &str,
+	body: serde_json::Value,
+) -> Result<(), ApiError> {
 	Box::pin(crate::api::budget::dispatch(
 		&book.state,
 		"account",
@@ -150,7 +154,6 @@ async fn expect_consistent_wallet_facts(
 	assert_eq!(account.balance_minor, valuation.value_minor);
 }
 
-// PG-RACE: Hold the wallet row and verify account-first locking for sync against account deletion.
 #[test]
 fn sequential_sync_then_delete_keeps_consistent_facts() {
 	on_big_stack(async {
@@ -169,7 +172,6 @@ fn sequential_sync_then_delete_keeps_consistent_facts() {
 	});
 }
 
-// PG-RACE: Hold the wallet row and verify account-first locking for reconnect against account deletion.
 #[test]
 fn sequential_reconnect_then_delete_keeps_consistent_facts() {
 	on_big_stack(async {
@@ -196,14 +198,12 @@ fn sequential_reconnect_then_delete_keeps_consistent_facts() {
 	});
 }
 
-// PG-RACE: Hold the wallet row and verify account-first locking for manual valuation against sync.
 #[test]
-fn sequential_sync_then_manual_valuation_keeps_consistent_facts() {
+fn sequential_manual_valuation_then_sync_keeps_consistent_facts() {
 	on_big_stack(async {
 		let mut book = Book::new().await;
 		let fixture = seed(&mut book).await;
-		let (sync, set) = settle(
-			book.wallets.sync(book.caller(), fixture.wallet, true),
+		let (set, sync) = settle(
 			call(
 				&book,
 				"setValuation",
@@ -214,6 +214,7 @@ fn sequential_sync_then_manual_valuation_keeps_consistent_facts() {
 					"note": "manual while syncing",
 				}),
 			),
+			book.wallets.sync(book.caller(), fixture.wallet, true),
 		)
 		.await;
 		sync.unwrap();

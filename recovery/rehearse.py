@@ -15,6 +15,11 @@ import psycopg
 from psycopg import sql
 
 HERE = Path(__file__).resolve().parent
+# Test-name filters of the backend's PostgreSQL race modules. Each runs in its own database.
+RACE_TESTS = (
+    "api::books::tests::postgres::",
+    "wallets::tests::postgres::",
+)
 
 
 def native(folder, name, phase):
@@ -434,16 +439,17 @@ def isolated_cluster(probe, server_bin):
                        check=True, stdout=subprocess.DEVNULL)
         with postgres(folder, data):
             # Keep concurrent financial writes out of the history inventory.
-            # Each case uses its own book and observes blocked PostgreSQL writers.
-            with fixture_db(folder) as (_, books_db):
-                subprocess.run(
-                    ["cargo", "test", "--locked", "-p", "openbudget_kit_backend", "--features",
-                     "history-rehearsal", "--lib",
-                     "api::books::tests::postgres::", "--", "--ignored", "--test-threads=1"],
-                    cwd=HERE.parent, check=True,
-                    env=dict(os.environ, HISTORY_SOCKET=folder, HISTORY_DB=books_db,
-                             RUST_MIN_STACK="16777216"),
-                )
+            # Each module's cases use their own rows and observe blocked PostgreSQL writers.
+            for races in RACE_TESTS:
+                with fixture_db(folder) as (_, race_db):
+                    subprocess.run(
+                        ["cargo", "test", "--locked", "-p", "openbudget_kit_backend", "--features",
+                         "history-rehearsal", "--lib", races, "--", "--ignored",
+                         "--test-threads=1"],
+                        cwd=HERE.parent, check=True,
+                        env=dict(os.environ, HISTORY_SOCKET=folder, HISTORY_DB=race_db,
+                                 RUST_MIN_STACK="16777216"),
+                    )
             name, projection = run(folder, probe)
 
         # The first cluster has shut down. Never copy a running data directory.

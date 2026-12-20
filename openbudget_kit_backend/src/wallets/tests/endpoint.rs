@@ -1125,39 +1125,6 @@ async fn when_the_system_refresh_syncs_then_it_needs_no_signed_in_person() {
 	book.expect_balances_consistent().await;
 }
 
-// PG-RACE: Verify two PostgreSQL connects to an absent wallet return the same account and wallet.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn parallel_file_sqlite_connects_share_one_account_without_exercising_postgres_row_locks() {
-	let (_dir, book, second) = Book::file_pair().await;
-	let gate = Arc::new(tokio::sync::Barrier::new(2));
-	let caller = book.caller();
-	let entity = book.entity.id;
-	let launch = |wallets: crate::wallets::Wallets| {
-		let gate = gate.clone();
-		tokio::spawn(async move {
-			gate.wait().await;
-			wallets
-				.connect(
-					caller,
-					entity,
-					Network::SolanaMainnet,
-					WALLET_A,
-					None,
-					None,
-					None,
-				)
-				.await
-				.unwrap()
-		})
-	};
-	let a = launch(book.wallets.clone());
-	let b = launch(second);
-	assert_eq!(a.await.unwrap().id, b.await.unwrap().id);
-	assert_eq!(Wallet::query().all(&book.db).await.unwrap().len(), 1);
-	assert_eq!(Account::query().all(&book.db).await.unwrap().len(), 1);
-	book.expect_balances_consistent().await;
-}
-
 #[tokio::test]
 async fn viewer_may_read_network_states_holdings_and_transactions_but_cannot_sync() {
 	let mut book = Book::new().await;

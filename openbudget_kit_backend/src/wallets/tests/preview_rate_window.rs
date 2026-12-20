@@ -16,7 +16,7 @@ use crate::wallets::network::ChainFamily;
 use crate::wallets::network::Network;
 use crate::wallets::service::Preview;
 
-const EVM_ADDRESS: &str = "0x1111111111111111111111111111111111111111";
+pub(super) const EVM_ADDRESS: &str = "0x1111111111111111111111111111111111111111";
 const ETH_QUANTITY: &str = "1000000000000000000";
 
 fn window_start() -> DateTime<Utc> {
@@ -24,7 +24,7 @@ fn window_start() -> DateTime<Utc> {
 }
 
 /// A reader that answers one EVM network: 1 ETH at $1.
-fn preview_provider() -> Arc<Scripted> {
+pub(super) fn preview_provider() -> Arc<Scripted> {
 	Scripted::fixed(snapshot_on(
 		Network::EthereumMainnet,
 		Some(vec![holding_on(
@@ -153,36 +153,4 @@ async fn sequential_25_previews_allow_exactly_20_reads() {
 	assert_eq!(refused, 5);
 	assert_eq!(provider.calls(), 20);
 	assert_eq!(window_row(&book).await.unwrap().request_count, 25);
-}
-
-// PG-RACE: Check simultaneous first inserts and increments at the PostgreSQL preview limit.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn parallel_file_sqlite_previews_enforce_limit_without_exercising_postgres_contention() {
-	let (_dir, mut book, mut second) = Book::file_pair().await;
-	let provider = preview_provider();
-	book.register(ChainFamily::Evm, provider.clone());
-	second.factory = None;
-	second.registry = book.wallets.registry.clone();
-	let gate = Arc::new(tokio::sync::Barrier::new(2));
-	let user = book.user;
-	let entity = book.entity.id;
-	let launch = |wallets: Wallets| {
-		let gate = gate.clone();
-		tokio::spawn(async move {
-			let mut allowed = 0;
-			for _ in 0..13 {
-				gate.wait().await;
-				match wallets.preview(user, entity, EVM_ADDRESS).await {
-					Ok(_) => allowed += 1,
-					Err(e) => assert_eq!(e.code, "WalletPreviewRateLimitedException"),
-				}
-			}
-			allowed
-		})
-	};
-	let a = launch(book.wallets.clone());
-	let b = launch(second);
-	assert_eq!(a.await.unwrap() + b.await.unwrap(), 20);
-	assert_eq!(provider.calls(), 20);
-	assert_eq!(window_row(&book).await.unwrap().request_count, 26);
 }
