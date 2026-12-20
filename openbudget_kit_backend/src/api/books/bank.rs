@@ -142,19 +142,6 @@ pub(super) async fn resolve(tx: &Tx, e: &Entity, user: User, v: &Value) -> Outco
 			"This bank transaction changed. Select it again.",
 		));
 	}
-	let category = if let Some(key) = optional(v, "categoryId")? {
-		Some(
-			LedgerAccount::query()
-				.filter(|r| r.entity_id.eq(e.id) & r.id.eq(key))
-				.first(tx)
-				.await?
-				.ok_or_else(|| {
-					Error::validation("Choose an income or expense category for this transaction.")
-				})?,
-		)
-	} else {
-		None
-	};
 	let posted = Journal::query()
 		.filter(|j| j.entity_id.eq(e.id) & j.source_transaction_id.eq(Some(tid)))
 		.all(tx)
@@ -170,6 +157,7 @@ pub(super) async fn resolve(tx: &Tx, e: &Entity, user: User, v: &Value) -> Outco
 			"An earlier revision already has a book entry.",
 		));
 	}
+	writable(e, Operation::Bank)?;
 	let Some(bank) = a.ledger_account_id else {
 		return Err(Error::validation("Link this register to the books first."));
 	};
@@ -217,6 +205,19 @@ pub(super) async fn resolve(tx: &Tx, e: &Entity, user: User, v: &Value) -> Outco
 			"Bank transactions with splits or existing tax coding need separate review.",
 		));
 	}
+	let category = if let Some(key) = optional(v, "categoryId")? {
+		Some(
+			LedgerAccount::query()
+				.filter(|r| r.entity_id.eq(e.id) & r.id.eq(key))
+				.first(tx)
+				.await?
+				.ok_or_else(|| {
+					Error::validation("Choose an income or expense category for this transaction.")
+				})?,
+		)
+	} else {
+		None
+	};
 	let Some(c) = category else {
 		return Ok(Value::Null);
 	};

@@ -397,7 +397,7 @@ async fn new_money_account_links_once_and_posting_never_creates_fake_cash() {
 	let f = F::new().await;
 	let chart = f.chart().await;
 	let id = bank(f.db(), f.k, "GBP", true).await;
-	let (tx, e) = write(&f.state, f.user, f.k, RoleLevel::Books)
+	let (tx, e) = write(&f.state, f.user, f.k, RoleLevel::Books, Operation::Ledger)
 		.await
 		.unwrap();
 	let mut a = Account::query()
@@ -1037,7 +1037,7 @@ mod sales;
 async fn account_creation_then_enable_leave_one_link() {
 	let f = F::new().await;
 	let create = async {
-		let (tx, e) = write(&f.state, f.user, f.k, RoleLevel::Books)
+		let (tx, e) = write(&f.state, f.user, f.k, RoleLevel::Books, Operation::Ledger)
 			.await
 			.unwrap();
 		let mut a = NewAccount {

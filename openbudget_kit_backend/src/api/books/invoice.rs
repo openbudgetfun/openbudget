@@ -376,6 +376,7 @@ async fn customers(tx: &Tx, e: &Entity, m: &str, v: &Value) -> Outcome<Value> {
 		c.created_at = old.created_at;
 		c.archived_at = old.archived_at;
 		c.is_supplier = old.is_supplier;
+		c.is_customer = old.is_customer;
 		c.save(tx).await?;
 	} else {
 		insert_many_fast(tx, vec![c.clone()]).await?;
@@ -979,7 +980,7 @@ pub(super) async fn dispatch(
 	let (tx, e) = if read {
 		(state.db.begin_serializable().await?, entity)
 	} else {
-		write(state, user, eid, role).await?
+		write(state, user, eid, role, Operation::Invoice).await?
 	};
 
 	let value = match m {

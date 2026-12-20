@@ -153,7 +153,18 @@ pub(super) async fn dispatch(
 			_ => trial(state, entity, date(v, "asOf")?).await,
 		};
 	}
-	let (tx, mut e) = write(state, user, eid, role).await?;
+	let (tx, mut e) = write(
+		state,
+		user,
+		eid,
+		role,
+		if m == "bankJournal" {
+			Operation::Bank
+		} else {
+			Operation::Ledger
+		},
+	)
+	.await?;
 	if m != "enableLedger" {
 		ledger(&e)?;
 	}

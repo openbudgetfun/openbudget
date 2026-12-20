@@ -52,12 +52,29 @@ pub(super) fn ledger(e: &Entity) -> Outcome<()> {
 	Ok(())
 }
 
+pub(super) enum Operation {
+	Ledger,
+	Invoice,
+	Import,
+	Bank,
+}
+pub(super) fn writable(e: &Entity, op: Operation) -> Outcome<()> {
+	if e.archived_at.is_none() {
+		return Ok(());
+	}
+	Err(Error::validation(match op {
+		Operation::Ledger | Operation::Bank => "An archived entity rejects new ledger writes.",
+		Operation::Invoice => "An archived budget cannot change its invoices.",
+		Operation::Import => "An archived budget cannot import invoices.",
+	}))
+}
 /// Match the register's entity-first lock order. Recheck membership after waiting.
 pub(super) async fn write(
 	state: &BackendState,
 	user: User,
 	eid: Id<Entity>,
 	role: RoleLevel,
+	op: Operation,
 ) -> Outcome<(Tx, Entity)> {
 	state.require_entity(user, eid, role).await?;
 	let tx = begin_locked(state, eid).await?;
@@ -71,10 +88,9 @@ pub(super) async fn write(
 	{
 		return Err(Error::forbidden("Access denied."));
 	}
-	if e.archived_at.is_some() {
-		return Err(Error::validation(
-			"An archived budget cannot change its books.",
-		));
+	// A bank lookup checks the archive flag only after looking for a prior posting.
+	if !matches!(op, Operation::Bank) {
+		writable(&e, op)?;
 	}
 	Ok((tx, e))
 }

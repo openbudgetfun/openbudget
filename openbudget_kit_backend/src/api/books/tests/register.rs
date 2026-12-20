@@ -100,6 +100,14 @@ async fn repeated_selections_book_once_preserve_register_and_reversal_clears_hin
 	let j = f.ok("bankJournal", v.clone()).await;
 	let k = f.ok("bankJournal", v).await;
 	assert_eq!(j, k);
+	let retry = merge(input.clone(), json!({"categoryId":Uuid::new_v4()}));
+	assert_eq!(f.ok("bankJournal", retry.clone()).await, j);
+	let mut e = Entity::query().one(f.db()).await.unwrap();
+	e.archived_at = Some(stamp());
+	e.save(f.db()).await.unwrap();
+	assert_eq!(f.ok("bankJournal", retry).await, j);
+	e.archived_at = None;
+	e.save(f.db()).await.unwrap();
 	assert_eq!(j["source"], "transaction");
 	assert_eq!(j["status"], "posted");
 	assert_eq!(j["sourceTransactionId"], t["id"]);

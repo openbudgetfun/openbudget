@@ -463,10 +463,7 @@ async fn repeat_import_keeps_numbers_customers_printed_amounts_and_suppresses_re
 	];
 	let rows = [imported(40), imported(41)];
 	for pass in 0..2 {
-		let (tx, e) = write(&f.state, f.user, f.k, RoleLevel::Books)
-			.await
-			.unwrap();
-		let result = invoice::import::batch(&tx, &e, &contacts, &rows)
+		let (tx, result) = invoice::import::batch(&f.state, f.user, f.k, &contacts, &rows)
 			.await
 			.unwrap();
 		assert_eq!(
@@ -506,12 +503,10 @@ async fn repeat_import_keeps_numbers_customers_printed_amounts_and_suppresses_re
 async fn imported_number_reserved_and_outer_rollback_undoes_whole_batch() {
 	let (f, _, c) = setup().await;
 	for commit in [false, true] {
-		let (tx, e) = write(&f.state, f.user, f.k, RoleLevel::Books)
-			.await
-			.unwrap();
-		invoice::import::batch(
-			&tx,
-			&e,
+		let (tx, _) = invoice::import::batch(
+			&f.state,
+			f.user,
+			f.k,
 			&[json!({"sourceId":"c-1","name":"Rollback customer"})],
 			&[imported(1)],
 		)
@@ -534,5 +529,49 @@ async fn imported_number_reserved_and_outer_rollback_undoes_whole_batch() {
 	assert_eq!(
 		f.ok("issue", json!({"invoiceId":k})).await["invoice"]["number"],
 		"INV-0002"
+	);
+}
+
+#[tokio::test]
+async fn import_rejects_reused_number_under_a_different_source() {
+	let f = F::new().await;
+	let (tx, _) = invoice::import::batch(&f.state, f.user, f.k, &[], &[imported(1)])
+		.await
+		.unwrap();
+	tx.commit().await.unwrap();
+	let repeat = merge(imported(1), json!({"sourceId":"another"}));
+	let Err(err) = invoice::import::batch(&f.state, f.user, f.k, &[], &[repeat]).await else {
+		panic!("reused number")
+	};
+	assert_eq!(err.code, BAD);
+	assert_eq!(Invoice::query().all(f.db()).await.unwrap().len(), 1);
+}
+#[tokio::test]
+async fn supplier_edit_preserves_flags_and_archived_book_refuses_invoice_changes() {
+	let (f, _, c) = setup().await;
+	let mut row = Contact::query().one(f.db()).await.unwrap();
+	row.is_customer = false;
+	row.is_supplier = true;
+	row.save(f.db()).await.unwrap();
+	f.ok(
+		"saveContact",
+		json!({"input":{"contactId":c["id"],"name":"Updated supplier"}}),
+	)
+	.await;
+	let row = Contact::query().one(f.db()).await.unwrap();
+	assert!(!row.is_customer && row.is_supplier);
+	assert_eq!(row.name, "Updated supplier");
+	assert_eq!(f.ok("contacts", json!({})).await, json!([]));
+	let mut e = Entity::query().one(f.db()).await.unwrap();
+	e.archived_at = Some(stamp());
+	e.save(f.db()).await.unwrap();
+	let err = f
+		.call("saveProfile", json!({"input":profile()}))
+		.await
+		.unwrap_err();
+	assert_eq!(err.code, BAD);
+	assert_eq!(
+		err.message,
+		"An archived budget cannot change its invoices."
 	);
 }

@@ -123,7 +123,7 @@ async fn reviewed_post_waits_for_draft_save() {
 	let j = f.draft(&original).await;
 	let key = id::<Journal>(&j, "id").unwrap();
 	let latest = merge(entry(&a, &b, 7500), json!({"reference":"Updated"}));
-	let (tx, e) = write(&f.state, f.user, f.k, RoleLevel::Books)
+	let (tx, e) = write(&f.state, f.user, f.k, RoleLevel::Books, Operation::Ledger)
 		.await
 		.unwrap();
 	let post = start(
@@ -208,7 +208,7 @@ async fn reversals_create_one_mirror() {
 async fn committed_lock_rejects_waiting_post() {
 	let f = book().await;
 	let j = f.draft(&f.journal().await).await;
-	let (tx, e) = write(&f.state, f.user, f.k, RoleLevel::Books)
+	let (tx, e) = write(&f.state, f.user, f.k, RoleLevel::Books, Operation::Ledger)
 		.await
 		.unwrap();
 	let post = start(&f, "postJournal", json!({"journalId":j["id"]}));

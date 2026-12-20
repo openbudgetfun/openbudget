@@ -38,20 +38,21 @@ fn line(k: Id<Invoice>, position: usize, code: &str, v: &Value) -> Outcome<Invoi
 	.into_row())
 }
 
-/// PARITY-SEAM: data import supplies its existing transaction after taking the
-/// entity lock and checking Books access. A failed batch rolls back with it.
+/// PARITY-SEAM: start the enclosing data import here. Its remaining writes
+/// share this locked transaction, and the caller commits or rolls back the batch.
 #[allow(dead_code)]
 pub(crate) async fn batch(
-	tx: &Tx,
-	e: &Entity,
+	state: &BackendState,
+	user: User,
+	eid: Id<Entity>,
 	contacts: &[Value],
 	invoices: &[Value],
-) -> Outcome<Value> {
-	if e.archived_at.is_some() {
-		return Err(Error::validation(
-			"An archived budget cannot import invoices.",
-		));
-	}
+) -> Outcome<(Tx, Value)> {
+	let (tx, e) = write(state, user, eid, RoleLevel::Books, Operation::Import).await?;
+	let result = insert(&tx, &e, contacts, invoices).await?;
+	Ok((tx, result))
+}
+async fn insert(tx: &Tx, e: &Entity, contacts: &[Value], invoices: &[Value]) -> Outcome<Value> {
 	let (mut created, mut updated, mut added, mut skipped) = (0, 0, 0, 0);
 	for v in contacts {
 		let Some(name) = text(v, "name") else {
