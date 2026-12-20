@@ -1,10 +1,13 @@
-//! UK tax profile editor; the entity owns its identity and accounting period.
+//! Tax profile editor; the entity owns its identity and accounting period.
+use crate::components::tax;
+use crate::remember_keyed;
 use leptoskit::native::Keyboard;
 use leptoskit::prelude::*;
-use crate::remember_keyed;
 use leptoskit_router::Route;
 use openbudget_api::Entity;
 use openbudget_api::EntityKind;
+use openbudget_messages::En;
+use openbudget_messages::Messages;
 use serde_json::Map;
 use serde_json::Value;
 use serde_json::json;
@@ -27,301 +30,679 @@ pub struct TaxProfile {
 	pub entity_id: String,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Default)]
 pub struct Form {
-	pub company: bool,
-	pub sales: bool,
 	pub resident: Option<bool>,
-	pub us: Option<bool>,
-	pub scottish: bool,
 	pub plan: Option<String>,
-	pub postgraduate: bool,
 	pub associated: String,
-	pub month: i32,
-	pub day: i32,
-	original: Map<String, Value>,
+	country: String,
+	kind: &'static str,
+	values: Value,
+	inputs: std::collections::BTreeMap<&'static str, String>,
+	linked: Option<String>,
+	period: String,
+	read_only: Option<&'static str>,
 }
+
 impl Form {
+	fn new(entity: &Entity, raw: Option<&str>) -> Option<Self> {
+		Self::build(
+			entity.country_code.clone(),
+			kind(entity),
+			entity.fiscal_year_end_month,
+			entity.fiscal_year_end_day,
+			raw,
+		)
+	}
 	pub fn from_json(
 		company: bool,
 		month: i32,
 		day: i32,
 		raw: Option<&str>,
 	) -> Result<Self, &'static str> {
-		let last_day = match month {
-			1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
-			4 | 6 | 9 | 11 => 30,
-			2 => 29,
-			_ => return Err("Invalid accounting period"),
-		};
-		if !(1..=last_day).contains(&day) {
-			return Err("Invalid accounting period");
-		}
-		let original = match raw {
-			Some(s) => {
-				serde_json::from_str::<Map<String, Value>>(s).map_err(|_| "Invalid profile")?
-			}
-			None => Map::new(),
-		};
-		let boolean = |key: &str| -> Result<Option<bool>, &'static str> {
-			match original.get(key) {
-				None | Some(Value::Null) => Ok(None),
-				Some(Value::Bool(b)) => Ok(Some(*b)),
-				_ => Err("Invalid profile"),
-			}
-		};
-		let plan = match original.get("studentLoanPlan") {
-			None | Some(Value::Null) => None,
-			Some(Value::String(s))
-				if ["plan1", "plan2", "plan4", "plan5", "postgraduate"].contains(&s.as_str()) =>
-			{
-				Some(s.clone())
-			}
-			_ => return Err("Invalid profile"),
-		};
-		let postgraduate =
-			boolean("postgraduateLoan")?.unwrap_or(plan.as_deref() == Some("postgraduate"));
-		// The count is the field's value, never a placeholder: native text
-		// fields do not show a placeholder the way the web does, so "0" would
-		// read as empty there.
-		let associated = match original.get("associatedCompanies") {
-			None | Some(Value::Null) => "0".to_owned(),
-			Some(v) => {
-				v.as_i64()
-					.filter(|n| *n >= 0)
-					.ok_or("Invalid profile")?
-					.to_string()
-			}
-		};
-		Ok(Self {
-			company,
-			sales: boolean("salesTaxRegistered")?.unwrap_or(false),
-			resident: boolean("taxResident")?,
-			us: boolean("usPerson")?,
-			scottish: boolean("scottishTaxpayer")?.unwrap_or(false),
-			plan: plan.filter(|s| s != "postgraduate"),
-			postgraduate,
-			associated,
+		Self::build(
+			"GB".into(),
+			if company { "company" } else { "individual" },
 			month,
 			day,
-			original,
-		})
+			raw,
+		)
+		.ok_or(En.tax_bad_profile())
+	}
+	fn build(
+		country: String,
+		kind: &'static str,
+		month: i32,
+		day: i32,
+		raw: Option<&str>,
+	) -> Option<Self> {
+		chrono::NaiveDate::from_ymd_opt(2000, month.try_into().ok()?, day.try_into().ok()?)?;
+		let mut values = match country.as_str() {
+			"US" => {
+				json!({"filingStatus":"single","homeOfficeMethod":"simplified","specifiedServiceTrade":false,"foreignEarnedIncomeExclusionMinor":0,"taxpayer65OrOlder":false,"spouse65OrOlder":false,"taxpayerHasSsn":true,"spouseHasSsn":true,"dependents":[]})
+			}
+			"DE" => {
+				json!({"jointAssessment":false,"churchTax":false,"smallBusinessExemption":true,"einkunftsArt":"gewerblich","children":0,"spouseEmployed":false,"statutoryPensionMinor":0,"previousYearTurnoverMinor":0,"commuteKmOneWay":0,"commuteDays":0})
+			}
+			"NG" => {
+				json!({"annualRentMinor":0,"smallCompanyCeiling":"ntaGazette","mneGroupMember":false})
+			}
+			"GB" => json!({"scottishTaxpayer":false}),
+			_ => return None,
+		};
+		values["salesTaxRegistered"] = json!(false);
+		if let Some(raw) = raw {
+			let original = serde_json::from_str::<Map<String, Value>>(raw).ok()?;
+			if original.get("jurisdiction").is_some_and(|j| j != &country) {
+				return None;
+			}
+			values.as_object_mut()?.extend(original);
+		}
+		values["jurisdiction"] = json!(country);
+		values["entityKind"] = json!(kind);
+		if country == "GB" {
+			if values["studentLoanPlan"] == "postgraduate" {
+				values.as_object_mut()?.remove("studentLoanPlan");
+				values["postgraduateLoan"] = json!(true);
+			}
+			for (key, n, default) in [
+				("accountingPeriodEndMonth", month, 3),
+				("accountingPeriodEndDay", day, 31),
+			] {
+				if n == default {
+					values.as_object_mut()?.remove(key);
+				} else {
+					values[key] = json!(n);
+				}
+			}
+		}
+		if country == "US" && kind == "individual" {
+			let deps = values["dependents"].as_array()?;
+			let young = deps.iter().filter(|d| d["underSeventeen"] == true).count();
+			let older = deps.len() - young;
+			let ssn = !deps.is_empty() && deps.iter().all(|d| d["hasValidSsn"] == true);
+			values["dependentsUnder17"] = json!(young);
+			values["dependents17OrOlder"] = json!(older);
+			values["dependentsHaveSsn"] = json!(ssn);
+		}
+		let mut form = Self {
+			resident: values["taxResident"].as_bool(),
+			plan: values["studentLoanPlan"].as_str().map(str::to_owned),
+			associated: values["associatedCompanies"]
+				.as_i64()
+				.unwrap_or_default()
+				.to_string(),
+			country,
+			kind,
+			values,
+			period: day_month(day, month),
+			..Default::default()
+		};
+		for q in form.questions() {
+			if q.options.is_empty() && q.key != "associatedCompanies" {
+				let n = form.values[q.key].as_i64().unwrap_or_default();
+				form.inputs.insert(
+					q.key,
+					if n == 0 {
+						String::new()
+					} else if q.money() {
+						openbudget_money::format_minor_units(n, 2)
+					} else {
+						n.to_string()
+					},
+				);
+			}
+		}
+		Some(form)
 	}
 
 	pub fn payload(&self, kind: &str) -> Result<String, &'static str> {
-		let mut data = self.original.clone();
-		data.insert("jurisdiction".into(), json!("GB"));
-		data.insert("entityKind".into(), json!(kind));
-		data.insert("salesTaxRegistered".into(), json!(self.sales));
-		for (key, value) in [("taxResident", self.resident), ("usPerson", self.us)] {
-			if let Some(value) = value {
-				data.insert(key.into(), json!(value));
-			} else {
-				data.remove(key);
+		let mut data = self.values.clone();
+		data["taxResident"] = json!(self.resident);
+		if self.country == "GB" {
+			data["studentLoanPlan"] = json!(self.plan);
+			if kind == "company" {
+				data["associatedCompanies"] = json!(if self.associated.trim().is_empty() {
+					0
+				} else {
+					self.associated
+						.trim()
+						.parse::<i64>()
+						.ok()
+						.filter(|n| (0..i64::MAX).contains(n))
+						.ok_or(En.tax_profile_count_error())?
+				});
 			}
 		}
-		data.insert("scottishTaxpayer".into(), json!(self.scottish));
-		if let Some(plan) = &self.plan {
-			data.insert("studentLoanPlan".into(), json!(plan));
-		} else {
-			data.remove("studentLoanPlan");
-		}
-		if self.postgraduate {
-			data.insert("postgraduateLoan".into(), json!(true));
-		} else {
-			data.remove("postgraduateLoan");
-		}
-		if self.company {
-			let count = if self.associated.trim().is_empty() {
+
+		for (&key, value) in &self.inputs {
+			let value = value.trim();
+			let n = if value.is_empty() {
 				0
+			} else if key.ends_with("Minor") {
+				openbudget_money::parse_money_input(value, 2, false)
+					.ok_or(En.tax_profile_amount_error())?
 			} else {
-				self.associated
-					.trim()
+				value
 					.parse::<i64>()
 					.ok()
-					.filter(|n| *n >= 0 && *n < i64::MAX)
-					.ok_or(
-						"Enter a supported whole number of zero or more for associated companies.",
-					)?
+					.filter(|n| (0..i64::MAX).contains(n))
+					.ok_or(En.tax_profile_count_error())?
 			};
-			if count == 0 {
-				data.remove("associatedCompanies");
-			} else {
-				data.insert("associatedCompanies".into(), json!(count));
+			data[key] = json!(n);
+		}
+		if self.country == "US" && kind == "individual" {
+			let young = data["dependentsUnder17"].as_i64().unwrap_or_default();
+			let older = data["dependents17OrOlder"].as_i64().unwrap_or_default();
+			let count = young.saturating_add(older);
+			if count > 1000 {
+				return Err(En.tax_dependents_limit());
+			}
+			let ssn = data["dependentsHaveSsn"] == true;
+			let stored = self.values["dependents"].as_array().unwrap();
+			if count != stored.len() as i64
+				|| young
+					!= stored
+						.iter()
+						.filter(|d| d["underSeventeen"] == true)
+						.count() as i64
+				|| (!stored.is_empty() && ssn != stored.iter().all(|d| d["hasValidSsn"] == true))
+			{
+				data["dependents"] = Value::Array(
+					(0..count)
+						.map(|i| json!({"underSeventeen":i<young,"hasValidSsn":ssn}))
+						.collect(),
+				);
+			}
+			for key in [
+				"dependentsUnder17",
+				"dependents17OrOlder",
+				"dependentsHaveSsn",
+			] {
+				data.as_object_mut().unwrap().remove(key);
 			}
 		}
-		for (key, value, default) in [
-			("accountingPeriodEndMonth", self.month, 3),
-			("accountingPeriodEndDay", self.day, 31),
-		] {
-			if value == default {
-				data.remove(key);
-			} else {
-				data.insert(key.into(), json!(value));
+		data.as_object_mut().unwrap().retain(|key, v| {
+			!(v.is_null()
+				|| key == "postgraduateLoan" && *v == false
+				|| key == "associatedCompanies" && *v == 0)
+		});
+		Ok(data.to_string())
+	}
+
+	fn questions(&self) -> Vec<Question> {
+		let individual = self.kind == "individual";
+		let trader = self.kind == "soleTrader";
+		let mut qs = vec![
+			Question::guard(
+				"taxResident",
+				En.tax_q_common_tax_resident(),
+				En.tax_q_common_tax_resident_help(),
+			),
+			Question::guard(
+				"usPerson",
+				En.tax_q_common_us_person(),
+				En.tax_q_common_us_person_help(),
+			),
+			Question::flag(
+				"salesTaxRegistered",
+				En.tax_q_common_sales_tax_registered(),
+				En.tax_q_common_sales_tax_registered_help(),
+			),
+		];
+		match self.country.as_str() {
+			"GB" => {
+				qs.push(Question::flag(
+					"scottishTaxpayer",
+					En.tax_q_gb_scottish_taxpayer(),
+					En.tax_q_gb_scottish_taxpayer_help(),
+				));
+				qs.push(Question::choice(
+					"studentLoanPlan",
+					En.tax_q_gb_student_loan_plan(),
+					"",
+					&[
+						("", En.tax_q_gb_student_loan_plan_none()),
+						("plan1", En.tax_q_gb_student_loan_plan_plan1()),
+						("plan2", En.tax_q_gb_student_loan_plan_plan2()),
+						("plan4", En.tax_q_gb_student_loan_plan_plan4()),
+						("plan5", En.tax_q_gb_student_loan_plan_plan5()),
+					],
+				));
+				qs.push(Question::flag(
+					"postgraduateLoan",
+					En.tax_q_gb_postgraduate_loan(),
+					En.tax_q_gb_postgraduate_loan_help(),
+				));
+				if self.kind == "company" {
+					qs.push(Question::input(
+						"associatedCompanies",
+						En.tax_q_gb_associated_companies(),
+						En.tax_q_gb_associated_companies_help(),
+					));
+				}
 			}
+			"US" => {
+				qs.push(Question::choice(
+					"filingStatus",
+					En.tax_q_us_filing_status(),
+					"",
+					&[
+						("single", En.tax_q_us_filing_status_single()),
+						(
+							"marriedFilingJointly",
+							En.tax_q_us_filing_status_married_filing_jointly(),
+						),
+						(
+							"marriedFilingSeparately",
+							En.tax_q_us_filing_status_married_filing_separately(),
+						),
+						(
+							"headOfHousehold",
+							En.tax_q_us_filing_status_head_of_household(),
+						),
+						(
+							"qualifyingSurvivingSpouse",
+							En.tax_q_us_filing_status_qualifying_surviving_spouse(),
+						),
+					],
+				));
+				if individual {
+					qs.push(Question::flag(
+						"taxpayerHasSsn",
+						En.tax_q_us_taxpayer_has_ssn(),
+						En.tax_q_us_taxpayer_has_ssn_help(),
+					));
+					qs.push(Question::flag(
+						"taxpayer65OrOlder",
+						En.tax_q_us_taxpayer65_or_older(),
+						"",
+					));
+					if self.values["filingStatus"] == "marriedFilingJointly" {
+						qs.push(Question::flag(
+							"spouseHasSsn",
+							En.tax_q_us_spouse_has_ssn(),
+							En.tax_q_us_spouse_has_ssn_help(),
+						));
+						qs.push(Question::flag(
+							"spouse65OrOlder",
+							En.tax_q_us_spouse65_or_older(),
+							"",
+						));
+					}
+					qs.push(Question::input(
+						"dependentsUnder17",
+						En.tax_q_us_dependents_under17(),
+						En.tax_q_us_dependents_under17_help(),
+					));
+					qs.push(Question::input(
+						"dependents17OrOlder",
+						En.tax_q_us_dependents17_or_older(),
+						En.tax_q_us_dependents17_or_older_help(),
+					));
+					qs.push(Question::flag(
+						"dependentsHaveSsn",
+						En.tax_q_us_dependents_have_ssn(),
+						En.tax_q_us_dependents_have_ssn_help(),
+					));
+					qs.push(Question::input(
+						"foreignEarnedIncomeExclusionMinor",
+						En.tax_q_us_foreign_earned_income_exclusion(),
+						En.tax_q_us_foreign_earned_income_exclusion_help(),
+					));
+				} else if trader {
+					qs.push(Question::flag(
+						"specifiedServiceTrade",
+						En.tax_q_us_specified_service_trade(),
+						En.tax_q_us_specified_service_trade_help(),
+					));
+					qs.push(Question::choice(
+						"homeOfficeMethod",
+						En.tax_q_us_home_office_method(),
+						"",
+						&[
+							("simplified", En.tax_q_us_home_office_method_simplified()),
+							("regular", En.tax_q_us_home_office_method_regular()),
+						],
+					));
+				}
+			}
+			"DE" => {
+				qs.push(Question::flag(
+					"jointAssessment",
+					En.tax_q_de_joint_assessment(),
+					En.tax_q_de_joint_assessment_help(),
+				));
+				if individual && self.values["jointAssessment"] == true {
+					qs.push(Question::flag(
+						"spouseEmployed",
+						En.tax_q_de_spouse_employed(),
+						En.tax_q_de_spouse_employed_help(),
+					));
+				}
+				qs.push(Question::flag(
+					"churchTax",
+					En.tax_q_de_church_tax(),
+					En.tax_q_de_church_tax_help(),
+				));
+				if self.values["churchTax"] == true {
+					qs.push(Question::choice(
+						"churchTaxState",
+						En.tax_q_de_church_state(),
+						En.tax_q_de_church_state_help(),
+						&[
+							("", En.tax_q_de_church_state_none()),
+							(
+								"badenWuerttemberg",
+								En.tax_q_de_church_state_baden_wuerttemberg(),
+							),
+							("bayern", En.tax_q_de_church_state_bayern()),
+							("berlin", En.tax_q_de_church_state_berlin()),
+							("brandenburg", En.tax_q_de_church_state_brandenburg()),
+							("bremen", En.tax_q_de_church_state_bremen()),
+							("hamburg", En.tax_q_de_church_state_hamburg()),
+							("hessen", En.tax_q_de_church_state_hessen()),
+							(
+								"mecklenburgVorpommern",
+								En.tax_q_de_church_state_mecklenburg_vorpommern(),
+							),
+							("niedersachsen", En.tax_q_de_church_state_niedersachsen()),
+							(
+								"nordrheinWestfalen",
+								En.tax_q_de_church_state_nordrhein_westfalen(),
+							),
+							("rheinlandPfalz", En.tax_q_de_church_state_rheinland_pfalz()),
+							("saarland", En.tax_q_de_church_state_saarland()),
+							("sachsen", En.tax_q_de_church_state_sachsen()),
+							("sachsenAnhalt", En.tax_q_de_church_state_sachsen_anhalt()),
+							(
+								"schleswigHolstein",
+								En.tax_q_de_church_state_schleswig_holstein(),
+							),
+							("thueringen", En.tax_q_de_church_state_thueringen()),
+						],
+					));
+				}
+				if individual {
+					qs.push(Question::input(
+						"children",
+						En.tax_q_de_children(),
+						En.tax_q_de_children_help(),
+					));
+					qs.push(Question::input(
+						"statutoryPensionMinor",
+						En.tax_q_de_statutory_pension(),
+						En.tax_q_de_statutory_pension_help(),
+					));
+					qs.push(Question::input(
+						"commuteKmOneWay",
+						En.tax_q_de_commute_km(),
+						En.tax_q_de_commute_km_help(),
+					));
+					qs.push(Question::input(
+						"commuteDays",
+						En.tax_q_de_commute_days(),
+						En.tax_q_de_commute_days_help(),
+					));
+				} else {
+					if trader {
+						qs.push(Question::choice(
+							"einkunftsArt",
+							En.tax_q_de_einkunfts_art(),
+							En.tax_q_de_einkunfts_art_help(),
+							&[
+								("gewerblich", En.tax_q_de_einkunfts_art_gewerblich()),
+								("freiberuflich", En.tax_q_de_einkunfts_art_freiberuflich()),
+							],
+						));
+					}
+					qs.push(Question::input(
+						"previousYearTurnoverMinor",
+						En.tax_q_de_prior_turnover(),
+						En.tax_q_de_prior_turnover_help(),
+					));
+				}
+				qs.push(Question::flag(
+					"smallBusinessExemption",
+					En.tax_q_de_small_business_exemption(),
+					En.tax_q_de_small_business_exemption_help(),
+				));
+			}
+			"NG" => {
+				qs.push(Question::input(
+					"annualRentMinor",
+					En.tax_q_ng_annual_rent(),
+					En.tax_q_ng_annual_rent_help(),
+				));
+				qs.push(Question::choice(
+					"smallCompanyCeiling",
+					En.tax_q_ng_small_company_ceiling(),
+					En.tax_q_ng_small_company_ceiling_help(),
+					&[
+						("ntaGazette", En.tax_q_ng_small_company_ceiling_gazette()),
+						("ntaaIntended", En.tax_q_ng_small_company_ceiling_intended()),
+					],
+				));
+				qs.push(Question::flag(
+					"mneGroupMember",
+					En.tax_q_ng_mne_group_member(),
+					En.tax_q_ng_mne_group_member_help(),
+				));
+			}
+			_ => {}
 		}
-		serde_json::to_string(&data).map_err(|_| "Could not prepare the profile.")
+		qs
 	}
 }
-#[track_caller]
-fn choices(label: &str, options: impl IntoIterator<Item = calm_forms::Choice>) -> Element {
-	hinted(label, None, options)
-}
 
-/// A question with a line under its label that says what it means.
-#[track_caller]
-fn hinted(label: &str, hint: Option<&str>, options: impl IntoIterator<Item = calm_forms::Choice>) -> Element {
-	View()
-		.class("w-full gap-1")
-		.child(Text(label.to_owned()).class("w-full text-base font-semibold"))
-		.children(hint.map(|hint| {
-			Text(hint.to_owned())
-				.class("w-full pb-1 text-sm")
-				.class(crate::theme::TEXT_INK_2)
-		}))
-		.child(calm_forms::choice_group(label, options))
+#[derive(Clone)]
+struct Question {
+	key: &'static str,
+	label: &'static str,
+	hint: &'static str,
+	options: Vec<(Value, &'static str)>,
 }
-/// Whether the budget charges VAT, asked in the words of who files.
-fn vat(f: &Form, form: RwSignal<Form>) -> Element {
-	hinted(
-		"VAT",
-		Some(if f.company {
-			"Yes if the company is registered with HMRC to charge VAT."
-		} else {
-			"Yes only if you trade on your own account and HMRC registered you for VAT."
-		}),
-		[("Yes", true), ("No", false)].map(|(label, value)| {
-			calm_forms::choice(label, f.sales == value)
-				.aria_label(format!("VAT: {label}"))
-				.on_press(move || form.update(|f| f.sales = value))
-		}),
-	)
+impl Question {
+	fn input(key: &'static str, label: &'static str, hint: &'static str) -> Self {
+		Self {
+			key,
+			label,
+			hint,
+			options: vec![],
+		}
+	}
+	fn money(&self) -> bool {
+		self.key.ends_with("Minor")
+	}
+	fn flag(key: &'static str, label: &'static str, hint: &'static str) -> Self {
+		Self {
+			options: vec![
+				(json!(true), En.tax_profile_answer_yes()),
+				(json!(false), En.tax_profile_answer_no()),
+			],
+			..Self::input(key, label, hint)
+		}
+	}
+	fn guard(key: &'static str, label: &'static str, hint: &'static str) -> Self {
+		let mut q = Self::flag(key, label, hint);
+		q.options.push((Value::Null, En.tax_not_sure()));
+		q
+	}
+	fn choice(
+		key: &'static str,
+		label: &'static str,
+		hint: &'static str,
+		options: &[(&str, &'static str)],
+	) -> Self {
+		Self {
+			options: options
+				.iter()
+				.map(|(code, label)| {
+					(
+						if code.is_empty() {
+							Value::Null
+						} else {
+							json!(code)
+						},
+						*label,
+					)
+				})
+				.collect(),
+			..Self::input(key, label, hint)
+		}
+	}
 }
 
 #[component]
 pub fn Fields(form: RwSignal<Form>) -> Element {
-	For(
-		move || vec![form.get()],
-		|f| format!("{f:?}"),
-		move |f| {
-			let mut view = View()
-				.class("w-full gap-6")
-				.child(
-					View()
+	fields(form, RwSignal::new(String::new()))
+}
+fn fields(form: RwSignal<Form>, error: RwSignal<String>) -> Element {
+	let initial = form.get_untracked();
+	let (country, currency) = match initial.country.as_str() {
+		"US" => (En.tax_country_us(), "USD"),
+		"DE" => (En.tax_country_de(), "EUR"),
+		"NG" => (En.tax_country_ng(), "NGN"),
+		_ => (En.tax_country_gb(), "GBP"),
+	};
+	let mut view = View()
+		.class("w-full gap-4")
+		.child(Text(country).class(DISPLAY).class("text-xl"))
+		.child(Text(match initial.kind {
+			"company" => En.tax_as_company(),
+			"soleTrader" => En.tax_as_trader(),
+			_ => En.tax_as_individual(),
+		}))
+		.children(initial.read_only.map(|reason| Text(reason)));
+	// PARITY-SEAM: entity/update cannot set linkedPersonalEntityId or fiscal year end.
+	if initial.kind != "individual" {
+		view = view
+			.child(Text(En.tax_linked_budget()).class("font-semibold"))
+			.child(Text(
+				initial.linked.unwrap_or_else(|| En.tax_no_link().into()),
+			))
+			.child(Text(En.tax_link_limit()).class("text-sm"));
+	}
+	if initial.country == "GB" && initial.kind == "company" {
+		view = view
+			.child(Text(En.tax_q_gb_accounting_period_end()).class("font-semibold"))
+			.child(Text(En.tax_period_end(&initial.period)))
+			.child(Text(En.tax_year_end_limit()).class("text-sm"));
+	}
+	view.child(For(
+		move || form.with(|f| vec![f.questions()]),
+		|qs| qs.iter().map(|q| q.key).collect::<Vec<_>>(),
+		move |qs| {
+			View()
+				.class("w-full gap-5")
+				.children(qs.into_iter().map(move |q| {
+					let key = q.key;
+					let label = q.label;
+					let money = q.money();
+					let mut row = View()
+						.test_id(format!("tax-field-{key}"))
 						.class("w-full gap-1")
-						.child(Text("United Kingdom").class(DISPLAY).class("text-xl"))
-						.child(
-							Text(if f.company {
-								"Filing as a company"
+						.child(Text(label).class("w-full text-base font-semibold"))
+						.children((!q.hint.is_empty()).then(|| {
+							Text(q.hint)
+								.class("w-full text-sm")
+								.class(crate::theme::TEXT_INK_2)
+						}));
+					if q.options.is_empty() {
+						if money {
+							row = row.child(Text(currency).class("text-sm"));
+						}
+						let value = form.with_untracked(|f| {
+							if key == "associatedCompanies" {
+								f.associated.clone()
 							} else {
-								"Filing as an individual"
-							})
-							.class("text-sm")
-							.class(crate::theme::TEXT_INK_2),
-						),
-				)
-				// A company is asked about VAT first; a person, who rarely
-				// trades, is asked last and in their own terms.
-				.children(f.company.then(|| vat(&f, form)))
-				.child(hinted(
-					"Tax resident",
-					Some("Usually yes if you lived in the UK this tax year; HMRC’s residence test decides."),
-					[
-						("Yes", Some(true)),
-						("No", Some(false)),
-						("Not sure", None),
-					]
-					.map(|(label, value)| {
-						calm_forms::choice(label, f.resident == value)
-							.aria_label(format!("Tax resident: {label}"))
-							.on_press(move || form.update(|f| f.resident = value))
-					}),
-				))
-				.child(hinted(
-					"US person",
-					Some("Yes if you are a US citizen or green card holder, wherever you live."),
-					[
-						("Yes", Some(true)),
-						("No", Some(false)),
-						("Not sure", None),
-					]
-					.map(|(label, value)| {
-						calm_forms::choice(label, f.us == value)
-							.aria_label(format!("US person: {label}"))
-							.on_press(move || form.update(|f| f.us = value))
-					}),
-				))
-				.child(hinted(
-					"Scottish taxpayer",
-					Some("Yes if you live in Scotland; Scottish income tax bands then apply."),
-					[("Yes", true), ("No", false)].map(|(label, value)| {
-						calm_forms::choice(label, f.scottish == value)
-							.aria_label(format!("Scottish taxpayer: {label}"))
-							.on_press(move || form.update(|f| f.scottish = value))
-					}),
-				))
-				.child(choices(
-					"Student loan",
-					[
-						("No student loan", None),
-						("Plan 1", Some("plan1")),
-						("Plan 2", Some("plan2")),
-						("Plan 4", Some("plan4")),
-						("Plan 5", Some("plan5")),
-					]
-					.map(|(label, value)| {
-						calm_forms::choice(label, f.plan.as_deref() == value)
-							.aria_label(format!("Student loan: {label}"))
-							.on_press(move || form.update(|f| f.plan = value.map(str::to_owned)))
-					}),
-				))
-				.child(choices(
-					"Postgraduate loan",
-					[("Yes", true), ("No", false)].map(|(label, value)| {
-						calm_forms::choice(label, f.postgraduate == value)
-							.aria_label(format!("Postgraduate loan: {label}"))
-							.on_press(move || form.update(|f| f.postgraduate = value))
-					}),
-				))
-				.children((!f.company).then(|| vat(&f, form)));
-			if f.company {
-				view = view
-					.child(Text(format!(
-						"Accounting period end: {} (set on the entity)",
-						day_month(f.day, f.month)
-					)))
-					.child(
-						View()
-							.class("w-full gap-1")
-							.child(
-								Text("Associated companies")
-									.class("w-full text-base font-semibold"),
-							)
-							.child(
-								Text("Other companies under common control.")
-									.class("w-full text-sm")
-									.class(crate::theme::TEXT_INK_2),
-							)
-							.child(sketch_input(
-								TextInput()
-									.aria_label("Associated companies")
-									.keyboard(Keyboard::Number)
-									.value(f.associated)
-									.on_change(move |v| {
-										form.update(|f| f.associated = v.to_owned())
+								f.inputs[key].clone()
+							}
+						});
+						if initial.read_only.is_some() {
+							return row.child(Text(if value.is_empty() {
+								"0".into()
+							} else {
+								value
+							}));
+						}
+						row.child(sketch_input(
+							TextInput()
+								.aria_label(label)
+								.test_id(format!("tax-input-{key}"))
+								.keyboard(if money {
+									calm_forms::amount_keyboard(currency)
+								} else {
+									Keyboard::Number
+								})
+								.value(value)
+								.on_change(move |s| {
+									error.set(String::new());
+									form.update(|f| {
+										if key == "associatedCompanies" {
+											f.associated = s.to_owned()
+										} else {
+											f.inputs.insert(key, s.to_owned());
+										}
+									});
+								}),
+						))
+					} else {
+						let options = q.options;
+						let name = if key == "taxResident" {
+							En.tax_resident()
+						} else if key == "studentLoanPlan" {
+							En.tax_student_loan()
+						} else {
+							label
+						};
+						row.child(For(
+							move || {
+								form.with(|f| {
+									vec![match key {
+										"studentLoanPlan" => json!(f.plan),
+										"taxResident" => json!(f.resident),
+										_ => f.values[key].clone(),
+									}]
+								})
+							},
+							|v| v.to_string(),
+							move |value| {
+								calm_forms::choice_group(
+									label,
+									options.iter().map(|(v, title)| {
+										let selected = *v == value
+											|| (value.is_null()
+												&& *v == false && key == "postgraduateLoan");
+										let v = v.clone();
+										calm_forms::choice_disabled(
+											title,
+											selected,
+											initial.read_only.is_some(),
+										)
+										.aria_label(format!("{name}: {title}"))
+										.test_id(format!("tax-answer-{key}-{v}"))
+										.on_press(move || {
+											if initial.read_only.is_none() {
+												error.set(String::new());
+												form.update(|f| match key {
+													"studentLoanPlan" => {
+														f.plan = v.as_str().map(str::to_owned)
+													}
+													"taxResident" => f.resident = v.as_bool(),
+													_ => f.values[key] = v.clone(),
+												});
+											}
+										})
 									}),
-							)),
-					);
-			}
-			view.child(
-				Text(
-					"Guidance only, not tax advice. Check figures with a qualified adviser before filing.",
-				)
-				.class("w-full text-sm")
-				.class(crate::theme::TEXT_INK_2),
-			)
+								)
+							},
+						))
+					}
+				}))
 		},
-	)
+	))
+	.child(Text(En.tax_disclaimer()).class("w-full text-sm"))
 }
 #[derive(Clone)]
 enum State {
@@ -344,10 +725,10 @@ fn current(nav: &Navigation, id: &str) -> bool {
 		})
 }
 fn kind(entity: &Entity) -> &'static str {
-	if matches!(entity.kind, EntityKind::Company) {
-		"company"
-	} else {
-		"individual"
+	match entity.kind {
+		EntityKind::Company => "company",
+		EntityKind::SoleTrader => "soleTrader",
+		EntityKind::Individual => "individual",
 	}
 }
 /// Reads the entity and its profile. `saved` keeps what the server holds,
@@ -373,30 +754,40 @@ fn load(
 				let id = entity_id.clone();
 				async move {
 					let entity = client.entity(&token, &id).await?;
-					if entity.country_code != "GB"
-						|| !matches!(entity.kind, EntityKind::Individual | EntityKind::Company)
-					{
-						return Ok((State::Unsupported, false));
+					if !tax::pack(&entity.country_code) {
+						return Ok(State::Unsupported);
 					}
 					let profile = client.tax_profile(&token, &id).await?;
-					let data = Form::from_json(
-						matches!(entity.kind, EntityKind::Company),
-						entity.fiscal_year_end_month,
-						entity.fiscal_year_end_day,
-						profile.as_ref().map(|p| p.profile_json.as_str()),
-					);
-					Ok(match data {
-						Ok(data) => (State::Ready(entity, data), profile.is_some()),
-						Err(_) => (State::Error, false),
-					})
+					let Some(data) =
+						Form::new(&entity, profile.as_ref().map(|p| p.profile_json.as_str()))
+					else {
+						return Ok(State::Error);
+					};
+					Ok(State::Ready(entity, data))
 				}
 			})
 			.await;
+		let mut result = result.unwrap_or(State::Error);
+		if let State::Ready(entity, data) = &mut result {
+			data.read_only = tax::books(&session, entity).await.err();
+			if let Some(link) = entity.linked_personal_entity_id.clone() {
+				let linked = session
+					.request(move |client, token| {
+						let link = link.clone();
+						async move { client.entity(&token, &link).await }
+					})
+					.await;
+				data.linked = Some(
+					linked
+						.map(|e| e.name)
+						.unwrap_or_else(|_| En.tax_link_hidden().into()),
+				);
+			}
+		}
 		if current(&nav, &id)
 			&& session.generation() == generation
 			&& request_generation.get() == request_id
 		{
-			let (result, _exists) = result.unwrap_or((State::Error, false));
 			if let State::Ready(ref entity, ref data) = result {
 				form.set(data.clone());
 				// A budget with no profile yet starts from the blank answers, so
@@ -415,13 +806,11 @@ pub fn Page(route: &TaxProfile, navigation: &Navigation) -> Element {
 	if session.signed_out() {
 		let nav = navigation.clone();
 		return View()
-			.child(Text("Sign in to edit your tax profile."))
-			.child(SketchButton("Sign in").on_press(move || nav.replace(Login)));
+			.child(Text(En.tax_profile_sign_in()))
+			.child(SketchButton(En.tax_sign_in()).on_press(move || nav.replace(Login)));
 	}
 	let state = remember_keyed(&route.entity_id, || State::Loading);
-	let form = remember_keyed(&route.entity_id, || {
-		Form::from_json(false, 3, 31, None).unwrap()
-	});
+	let form = remember_keyed(&route.entity_id, Form::default);
 	let error = remember_keyed(&route.entity_id, String::new);
 	let saving = remember_keyed(&route.entity_id, || Save::Idle);
 	let saved = remember_keyed(&route.entity_id, || None::<String>);
@@ -446,40 +835,32 @@ pub fn Page(route: &TaxProfile, navigation: &Navigation) -> Element {
 	let render_session = session.clone();
 	let content = For(
 		move || vec![state.get()],
-		|s| {
-			match s {
-				State::Loading => 0,
-				State::Ready(..) => 1,
-				State::Unsupported => 2,
-				State::Error => 3,
-			}
+		|s| match s {
+			State::Loading => 0,
+			State::Ready(..) => 1,
+			State::Unsupported => 2,
+			State::Error => 3,
 		},
-		move |current_state| {
-			match current_state {
-				State::Loading => calm::status("Loading tax profile…"),
-				State::Unsupported => {
-					Text(
-						"Tax profile editing is available here for UK individual and company entities.",
+		move |current_state| match current_state {
+			State::Loading => calm::status(En.tax_profile_loading()),
+			State::Unsupported => Text(En.tax_no_pack()),
+			State::Error => {
+				let s = render_session.clone();
+				let nav = render_nav.clone();
+				let id = render_id.clone();
+				calm::error_retry(En.tax_profile_load_error(), move || {
+					load(
+						s.clone(),
+						nav.clone(),
+						id.clone(),
+						state,
+						form,
+						saved,
+						request_generation,
 					)
-				}
-				State::Error => {
-					let s = render_session.clone();
-					let nav = render_nav.clone();
-					let id = render_id.clone();
-					calm::error_retry("Could not load the tax profile.", move || {
-						load(
-							s.clone(),
-							nav.clone(),
-							id.clone(),
-							state,
-							form,
-							saved,
-							request_generation,
-						)
-					})
-				}
-				State::Ready(..) => Fields(form),
+				})
 			}
+			State::Ready(_, _) => fields(form, error),
 		},
 	);
 	let footer_nav = navigation.clone();
@@ -491,13 +872,14 @@ pub fn Page(route: &TaxProfile, navigation: &Navigation) -> Element {
 			let State::Ready(entity, _) = state.get_untracked() else {
 				return View();
 			};
-			if !ready {
+			if !ready || form.with_untracked(|f| f.read_only.is_some()) {
 				return View();
 			}
 			let nav = footer_nav.clone();
 			let id = footer_id.clone();
 			let s = session.clone();
 			let entity_kind = kind(&entity);
+			let country = entity.country_code;
 			// What the bar says: saving, a problem, saved, or changes waiting.
 			let words = move || {
 				let problem = error.get();
@@ -506,13 +888,13 @@ pub fn Page(route: &TaxProfile, navigation: &Navigation) -> Element {
 				}
 				let changed = form.with(|data| data.payload(entity_kind).ok()) != saved.get();
 				match saving.get() {
-					Save::Pending => "Saving tax profile…".to_owned(),
-					Save::Done if !changed => "Tax profile saved.".to_owned(),
-					_ if changed => "Changes not saved yet.".to_owned(),
+					Save::Pending => En.tax_saving().to_owned(),
+					Save::Done if !changed => En.tax_saved().to_owned(),
+					_ if changed => En.tax_unsaved().to_owned(),
 					_ => String::new(),
 				}
 			};
-			let save = SketchPrimary("Save")
+			let save = SketchPrimary(En.tax_save())
 				.class("w-full min-[600px]:w-auto")
 				// Kept enabled so focus stays on it; a press while saving waits.
 				.on_press(move || {
@@ -537,6 +919,7 @@ pub fn Page(route: &TaxProfile, navigation: &Navigation) -> Element {
 					let id = id.clone();
 					let session = s.clone();
 					let generation = session.generation();
+					let country = country.clone();
 					tasks::spawn(async move {
 						let entity_id = id.clone();
 						let sent = payload.clone();
@@ -544,9 +927,16 @@ pub fn Page(route: &TaxProfile, navigation: &Navigation) -> Element {
 							.request(move |client, token| {
 								let id = entity_id.clone();
 								let payload = sent.clone();
+								let country = country.clone();
 								async move {
 									client
-										.save_tax_profile(&token, &id, "GB", entity_kind, &payload)
+										.save_tax_profile(
+											&token,
+											&id,
+											&country,
+											entity_kind,
+											&payload,
+										)
 										.await
 								}
 							})
@@ -562,8 +952,20 @@ pub fn Page(route: &TaxProfile, navigation: &Navigation) -> Element {
 								saved.set(Some(payload));
 								saving.set(Save::Done);
 							}
-							Err(_) => {
-								error.set("Could not save the tax profile. Try again.".into());
+							Err(e) => {
+								error.set(
+									tax::problem(
+										&e,
+										if tax::exception(&e)
+											== Some(openbudget_api::ServerException::Validation)
+										{
+											En.tax_bad_profile()
+										} else {
+											En.tax_save_error()
+										},
+									)
+									.into(),
+								);
 								saving.set(Save::Idle);
 							}
 						}
@@ -599,15 +1001,15 @@ pub fn Page(route: &TaxProfile, navigation: &Navigation) -> Element {
 					.child(calm::page_head(
 						Some(calm::back(
 							navigation,
-							"Taxes",
+							En.tax_overview_title(),
 							Tax {
 								entity_id: route.entity_id.clone(),
 							},
 						)),
-						calm::title_in("Tax profile", crate::theme::ORANGE),
+						calm::title_in(En.tax_profile_title(), crate::theme::ORANGE),
 					))
 					.child(
-						Text("Your answers decide which rules OpenBudget uses for your figures. Nothing changes until you save.")
+						Text(En.tax_profile_hint())
 							.class("text-sm")
 							.class(crate::theme::TEXT_INK_2),
 					)
@@ -638,13 +1040,13 @@ mod route_tests {
 	use std::net::TcpListener;
 	use std::time::Duration;
 
+	use leptoskit::reactive::Owner;
 	use leptoskit::remember::ScreenState;
 	use leptoskit_testing::Finder;
 	use leptoskit_testing::Queries;
 	use leptoskit_testing::WidgetTester;
 	use openbudget_api::Client;
 	use openbudget_api::Environment;
-	use leptoskit::reactive::Owner;
 	use serde_json::Value;
 	use serde_json::json;
 
@@ -692,7 +1094,7 @@ mod route_tests {
 					let response = match index {
 						0 | 3 => {
 							assert!(request.starts_with("POST /api/entity/get "));
-							json!({"id":"id","ownerId":"owner","name":"Test","kind":kind,"countryCode":"GB","baseCurrencyCode":"GBP","timeZone":"Europe/London","accountingMode":"envelope","fiscalYearEndMonth":12,"fiscalYearEndDay":31,"includeInNetWorth":true,"sortOrder":0,"createdAt":"now","updatedAt":"now"})
+							json!({"id":"id","ownerId":"user","name":"Test","kind":kind,"countryCode":"GB","baseCurrencyCode":"GBP","timeZone":"Europe/London","accountingMode":"envelope","fiscalYearEndMonth":12,"fiscalYearEndDay":31,"includeInNetWorth":true,"sortOrder":0,"createdAt":"now","updatedAt":"now"})
 						}
 						1 => {
 							assert!(request.starts_with("POST /api/tax/getProfile "));
@@ -723,8 +1125,9 @@ mod route_tests {
 			});
 			tokio::task::LocalSet::new()
 				.run_until(async {
-					let session =
-						session::Session::new(Client::new_json(Environment::Dev, Some(&url)).unwrap());
+					let session = session::Session::new(
+						Client::new_json(Environment::Dev, Some(&url)).unwrap(),
+					);
 					session.sign_in(
 						serde_json::from_value(
 							json!({"authStrategy":"jwt","token":"token","authUserId":"user","scopeNames":[]}),
