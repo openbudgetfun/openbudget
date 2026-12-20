@@ -86,10 +86,12 @@ pub(super) async fn after_commit(
 		{
 			Ok(Some(entry)) => attempt(db, provider, key, entry).await,
 			Ok(None) => {}
-			Err(_) => eprintln!(
-				"Plaid revoke deferred for connection {}: database unavailable",
-				row.id
-			),
+			Err(_) => {
+				eprintln!(
+					"Plaid revoke deferred for connection {}: database unavailable",
+					row.id
+				)
+			}
 		}
 	}
 }

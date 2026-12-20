@@ -22,12 +22,14 @@ impl Fake {
 	fn queue(&self, path: &'static str, response: Value) {
 		self.replies.lock().unwrap().push_back((path, response))
 	}
+
 	fn exchange(&self) {
 		self.queue(
 			"/item/public_token/exchange",
 			json!({"item_id":"item","access_token":"access-sandbox-linked"}),
 		);
 	}
+
 	fn accounts(&self) {
 		self.queue("/accounts/get",json!({"item":{"institution_id":"bank"},"accounts":[
  {"account_id":"a","name":"Everyday","type":"depository","balances":{"current":"91.23","iso_currency_code":"GBP"}},
@@ -119,6 +121,7 @@ impl Book {
 			fake: Fake::default(),
 		}
 	}
+
 	async fn seed(&self, entity_id: Id<Entity>, item: &str) -> PlaidConnection {
 		NewPlaidConnection {
 			entity_id,
@@ -136,6 +139,7 @@ impl Book {
 		.await
 		.unwrap()
 	}
+
 	async fn call(&self, method: &str, mut args: Value) -> Result<Value, ApiError> {
 		if args.get("entityId").is_none() {
 			args["entityId"] = json!(self.id.to_string())
@@ -155,6 +159,7 @@ impl Book {
 				.unwrap(),
 		)
 	}
+
 	async fn rows(&self) -> Vec<PlaidConnection> {
 		PlaidConnection::query()
 			.filter(|r| r.entity_id.eq(self.id))

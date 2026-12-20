@@ -170,11 +170,13 @@ async fn when_a_trust_line_has_a_negative_balance_it_is_skipped_with_warning() {
 		Ok(HttpResponse::ok(match method_of(request).0.as_str() {
 			"account_info" => funded_account(0),
 			"server_state" => small_reserves(),
-			_ => json!({"result":{"lines":[
-				{"currency":"USD","balance":"-5","account":"rIssuer123"},
-				{"currency":"USD","balance":"10","account":"rIssuer456"}
-			]}})
-			.to_string(),
+			_ => {
+				json!({"result":{"lines":[
+					{"currency":"USD","balance":"-5","account":"rIssuer123"},
+					{"currency":"USD","balance":"10","account":"rIssuer456"}
+				]}})
+				.to_string()
+			}
 		}))
 	})
 	.fetch_snapshot(&request())
@@ -196,11 +198,13 @@ async fn when_a_trust_line_uses_exponent_notation_it_is_parsed_exactly() {
 		Ok(HttpResponse::ok(match method_of(request).0.as_str() {
 			"account_info" => funded_account(0),
 			"server_state" => small_reserves(),
-			_ => json!({"result":{"lines":[
-				{"currency":"USD","balance":"1.5e-7","account":"rIssuer1"},
-				{"currency":"EUR","balance":"9999999999999999e80","account":"rIssuer2"}
-			]}})
-			.to_string(),
+			_ => {
+				json!({"result":{"lines":[
+					{"currency":"USD","balance":"1.5e-7","account":"rIssuer1"},
+					{"currency":"EUR","balance":"9999999999999999e80","account":"rIssuer2"}
+				]}})
+				.to_string()
+			}
 		}))
 	})
 	.fetch_snapshot(&request())

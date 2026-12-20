@@ -256,9 +256,11 @@ impl XrplProvider {
 		}
 		match (base, inc) {
 			(Some(base), Some(inc)) => Ok((base, inc)),
-			_ => Err(ProviderError::new(
-				"The XRP Ledger could not read reserve information. Try again later.",
-			)),
+			_ => {
+				Err(ProviderError::new(
+					"The XRP Ledger could not read reserve information. Try again later.",
+				))
+			}
 		}
 	}
 }

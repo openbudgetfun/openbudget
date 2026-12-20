@@ -227,9 +227,11 @@ fn describe(failures: &[Failure]) -> ProviderError {
 	{
 		return ProviderError::new(RATE_LIMITED);
 	}
-	if let Some(status) = failures.iter().find_map(|failure| match failure {
-		Failure::Http(status) => Some(*status),
-		_ => None,
+	if let Some(status) = failures.iter().find_map(|failure| {
+		match failure {
+			Failure::Http(status) => Some(*status),
+			_ => None,
+		}
 	}) {
 		return ProviderError::new(format!(
 			"The Bitcoin service could not be read (HTTP {status}). Try again later."

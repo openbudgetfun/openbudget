@@ -106,29 +106,35 @@ fn network_arg(value: Option<&Value>, field: &str) -> Result<network::Network, A
 fn networks_arg(args: &Value, field: &str) -> Result<Option<Vec<network::Network>>, ApiError> {
 	match args.get(field) {
 		None | Some(Value::Null) => Ok(None),
-		Some(Value::Array(items)) => items
-			.iter()
-			.map(|item| network_arg(Some(item), field))
-			.collect::<Result<Vec<_>, _>>()
-			.map(Some),
-		Some(_) => Err(ApiError::validation(format!(
-			"{field} must be a list of networks."
-		))),
+		Some(Value::Array(items)) => {
+			items
+				.iter()
+				.map(|item| network_arg(Some(item), field))
+				.collect::<Result<Vec<_>, _>>()
+				.map(Some)
+		}
+		Some(_) => {
+			Err(ApiError::validation(format!(
+				"{field} must be a list of networks."
+			)))
+		}
 	}
 }
 
 fn tags_arg(args: &Value) -> Result<Option<Vec<String>>, ApiError> {
 	match args.get("tags") {
 		None | Some(Value::Null) => Ok(None),
-		Some(Value::Array(items)) => items
-			.iter()
-			.map(|item| {
-				item.as_str()
-					.map(str::to_owned)
-					.ok_or_else(|| ApiError::validation("tags must be a list of text."))
-			})
-			.collect::<Result<Vec<_>, _>>()
-			.map(Some),
+		Some(Value::Array(items)) => {
+			items
+				.iter()
+				.map(|item| {
+					item.as_str()
+						.map(str::to_owned)
+						.ok_or_else(|| ApiError::validation("tags must be a list of text."))
+				})
+				.collect::<Result<Vec<_>, _>>()
+				.map(Some)
+		}
 		Some(_) => Err(ApiError::validation("tags must be a list of text.")),
 	}
 }
@@ -258,11 +264,13 @@ pub async fn dispatch(
 				.transpose()?;
 			let limit = match args.get("limit") {
 				None | Some(Value::Null) => None,
-				Some(value) => Some(
-					value
-						.as_i64()
-						.ok_or_else(|| ApiError::validation("limit must be a whole number."))?,
-				),
+				Some(value) => {
+					Some(
+						value
+							.as_i64()
+							.ok_or_else(|| ApiError::validation("limit must be a whole number."))?,
+					)
+				}
 			};
 			Value::Array(
 				wallets

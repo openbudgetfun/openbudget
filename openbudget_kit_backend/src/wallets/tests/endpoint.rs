@@ -758,18 +758,22 @@ async fn when_syncing_twice_within_5_minutes_then_makes_one_provider_call() {
 
 #[tokio::test]
 async fn when_syncing_twice_then_upserts_by_signature_without_duplicates() {
-	let provider = Scripted::new(|request| async move {
-		Ok(match request.until_signature.as_deref() {
-			None => snapshot(
-				None,
-				vec![
-					incoming("sig-b", Some(utc(2026, 2, 2))),
-					incoming("sig-a", Some(utc(2026, 2, 1))),
-				],
-			),
-			Some("sig-b") => snapshot(None, vec![incoming("sig-c", Some(utc(2026, 2, 3)))]),
-			Some(_) => snapshot(None, vec![]),
-		})
+	let provider = Scripted::new(|request| {
+		async move {
+			Ok(match request.until_signature.as_deref() {
+				None => {
+					snapshot(
+						None,
+						vec![
+							incoming("sig-b", Some(utc(2026, 2, 2))),
+							incoming("sig-a", Some(utc(2026, 2, 1))),
+						],
+					)
+				}
+				Some("sig-b") => snapshot(None, vec![incoming("sig-c", Some(utc(2026, 2, 3)))]),
+				Some(_) => snapshot(None, vec![]),
+			})
+		}
 	});
 	let mut book = Book::new().await;
 	let wallet = book.connect_with(provider.clone()).await;
@@ -817,13 +821,15 @@ async fn when_syncing_twice_then_upserts_by_signature_without_duplicates() {
 
 #[tokio::test]
 async fn when_a_later_page_fails_then_keeps_the_cursor_and_facts() {
-	let provider = Scripted::new(|request| async move {
-		if request.until_signature.is_none() {
-			let mut first = snapshot(None, vec![incoming("sig-a", None)]);
-			first.newest_signature = Some("sig-a".into());
-			return Ok(first);
+	let provider = Scripted::new(|request| {
+		async move {
+			if request.until_signature.is_none() {
+				let mut first = snapshot(None, vec![incoming("sig-a", None)]);
+				first.newest_signature = Some("sig-a".into());
+				return Ok(first);
+			}
+			Err(ProviderError::new("page two failed"))
 		}
-		Err(ProviderError::new("page two failed"))
 	});
 	let mut book = Book::new().await;
 	let wallet = book.connect_with(provider).await;

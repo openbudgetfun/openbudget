@@ -1,8 +1,9 @@
 //! Decode chain quantities from their JSON lexemes. Preserve ordinary integers
 //! as numbers and retain larger or fractional quantities as exact text.
+use std::collections::BTreeMap;
+
 use serde_json::Value;
 use serde_json::value::RawValue;
-use std::collections::BTreeMap;
 
 pub(super) fn parse(body: &str) -> Option<Value> {
 	decode(serde_json::from_str(body).ok()?, 32)

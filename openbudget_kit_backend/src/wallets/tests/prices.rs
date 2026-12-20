@@ -45,10 +45,12 @@ fn answering(body: &'static str) -> FakeHttp {
 fn keys(pro: Option<&str>, demo: Option<&str>) -> CoinGeckoKeys {
 	let pro = pro.map(str::to_owned);
 	let demo = demo.map(str::to_owned);
-	CoinGeckoKeys::from_settings(&move |name| match name {
-		PRO_SETTING => pro.clone(),
-		DEMO_SETTING => demo.clone(),
-		_ => None,
+	CoinGeckoKeys::from_settings(&move |name| {
+		match name {
+			PRO_SETTING => pro.clone(),
+			DEMO_SETTING => demo.clone(),
+			_ => None,
+		}
 	})
 }
 
@@ -472,9 +474,10 @@ async fn no_address_appears_in_any_price_request() {
 }
 
 async fn check_evm_requests(wallet: &str, asset: &str) {
+	use std::sync::Arc;
+
 	use super::support::*;
 	use crate::wallets::network::ChainFamily;
-	use std::sync::Arc;
 	let mut book = Book::new().await;
 	let mut token = holding_on(
 		Network::EthereumMainnet,
@@ -525,8 +528,11 @@ async fn check_evm_requests(wallet: &str, asset: &str) {
 
 #[tokio::test]
 async fn solana_sync_and_revaluation_send_wallet_only_to_helius() {
-	use super::support::{Book, MINT, WALLET_A};
 	use std::sync::Arc;
+
+	use super::support::Book;
+	use super::support::MINT;
+	use super::support::WALLET_A;
 	let mut book = Book::new().await;
 	book.wallets.factory = None;
 	book.set_setting("HELIUS_API_KEY", " padded ");

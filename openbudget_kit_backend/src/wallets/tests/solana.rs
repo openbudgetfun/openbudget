@@ -321,7 +321,9 @@ fn magic_eden_converts_collection_floor_lamports_into_sol() {
 #[tokio::test]
 async fn original_numeric_lexemes_are_exact_and_malformed_transfers_fail() {
 	use crate::wallets::http::HttpResponse;
-	use crate::wallets::solana::{HeliusClient, HeliusHosts, parse_transaction};
+	use crate::wallets::solana::HeliusClient;
+	use crate::wallets::solana::HeliusHosts;
+	use crate::wallets::solana::parse_transaction;
 	let client = |body: &'static str| {
 		HeliusClient::new(
 			Arc::new(FakeHttp::new(move |_| Ok(HttpResponse::ok(body)))),
