@@ -5,7 +5,7 @@
 mod household;
 mod peers;
 mod register;
-mod reports;
+pub mod reports;
 
 use std::collections::BTreeMap;
 use std::collections::HashMap;
@@ -17,10 +17,8 @@ use chrono::DateTime;
 use chrono::NaiveDate;
 use chrono::Utc;
 use openbudget_core::budgeting::EnvelopeMonthAmounts;
-use openbudget_core::budgeting::fold_envelope_month_range;
 use openbudget_core::budgeting::fold_envelope_months;
 use openbudget_core::budgeting::month_key_of;
-use openbudget_core::budgeting::next_month;
 use openbudget_core::budgeting::step_recurrence;
 use openbudget_core::budgeting::underfunded_for_goal;
 use openbudget_db::Account;
@@ -31,7 +29,6 @@ use openbudget_db::EntityInvite;
 use openbudget_db::EntityMember;
 use openbudget_db::Envelope;
 use openbudget_db::EnvelopeGoal;
-use openbudget_db::FxRate;
 use openbudget_db::Id;
 use openbudget_db::MonthlyAllocation;
 use openbudget_db::NewAccount;
@@ -1562,139 +1559,6 @@ pub async fn dispatch(
 			let _ = state.require_entity(user_id, rec.entity_id, RoleLevel::Editor).await?;
 			rec.destroy(db).await?;
 			Ok(Some(encode_response(fmt, &json!({ "ok": true }))))
-		}
-		// ---- REPORTS ----
-		("report", "spending") => {
-			let eid = parse_id::<Entity>(v.get("entityId").and_then(Value::as_str).unwrap_or(""), "entityId")?;
-			let (entity, _) = state.require_entity(user_id, eid, RoleLevel::Viewer).await?;
-			let from = v.get("from").and_then(Value::as_str).map(parse_timestamp).transpose()?;
-			let to = v.get("to").and_then(Value::as_str).map(parse_timestamp).transpose()?;
-			let ((total_inflow, total_outflow), spent_rows, envelopes) = tokio::try_join!(
-				crate::api::sql_agg::spending_inflow_outflow(db, eid, from, to, false),
-				crate::api::sql_agg::spending_by_envelope(db, eid, from, to),
-				Envelope::query().filter(|e| e.entity_id.eq(eid)).all(db),
-			)?;
-			let env_names: HashMap<Id<Envelope>, &str> =
-				envelopes.iter().map(|e| (e.id, e.name.as_str())).collect();
-			let mut by_env: BTreeMap<String, i64> = BTreeMap::new();
-			for (env_id, spent_minor) in spent_rows {
-				let name = env_id
-					.and_then(|id| env_names.get(&id).copied())
-					.unwrap_or("Uncategorised")
-					.to_owned();
-				*by_env.entry(name).or_insert(0) += spent_minor;
-			}
-			let categories: Vec<Value> = by_env
-				.into_iter()
-				.map(|(name, total_minor)| json!({ "name": name, "spentMinor": total_minor }))
-				.collect();
-			Ok(Some(encode_response(
-				fmt,
-				&json!({
-					"entityId": entity.id.to_string(),
-					"currencyCode": entity.base_currency_code,
-					"totalInflowMinor": total_inflow,
-					"totalOutflowMinor": total_outflow,
-					"netMinor": total_inflow - total_outflow,
-					"byEnvelope": categories,
-				}),
-			)))
-		}
-		("report", "netWorthHistory") => {
-			let eid = parse_id::<Entity>(v.get("entityId").and_then(Value::as_str).unwrap_or(""), "entityId")?;
-			let (entity, _) = state.require_entity(user_id, eid, RoleLevel::Viewer).await?;
-			let accounts = Account::query().filter(|a| a.entity_id.eq(eid)).all(db).await?;
-			let assets: i64 = accounts.iter().filter(|a| a.balance_minor > 0).map(|a| a.balance_minor).sum();
-			let debts: i64 = accounts.iter().filter(|a| a.balance_minor < 0).map(|a| a.balance_minor.abs()).sum();
-			let cur = month_key_of(Utc::now().date_naive());
-			Ok(Some(encode_response(
-				fmt,
-				&json!({
-					"entityId": entity.id.to_string(),
-					"currencyCode": entity.base_currency_code,
-					"points": [{
-						"month": cur,
-						"assetsMinor": assets,
-						"debtsMinor": debts,
-						"netWorthMinor": assets - debts,
-					}],
-				}),
-			)))
-		}
-		("report", "monthSummaries") => {
-			let eid = parse_id::<Entity>(v.get("entityId").and_then(Value::as_str).unwrap_or(""), "entityId")?;
-			let (entity, _) = state.require_entity(user_id, eid, RoleLevel::Viewer).await?;
-			let to_month = v.get("toMonth").and_then(Value::as_i64).map(|x| x as i32).unwrap_or_else(|| month_key_of(Utc::now().date_naive()));
-			let from_month = v.get("fromMonth").and_then(Value::as_i64).map(|x| x as i32).unwrap_or(to_month);
-			let (allocs, flows) = tokio::try_join!(
-				MonthlyAllocation::query().filter(|m| m.entity_id.eq(eid)).all(db),
-				crate::api::sql_agg::monthly_flows_for_entity(db, eid),
-			)?;
-			let mut env_sparse: HashMap<String, BTreeMap<i32, EnvelopeMonthAmounts>> = HashMap::new();
-			let mut env_keys: HashMap<Id<Envelope>, String> = HashMap::new();
-			for a in allocs {
-				let key = env_keys
-					.entry(a.envelope_id)
-					.or_insert_with(|| a.envelope_id.to_string());
-				env_sparse
-					.entry(key.clone())
-					.or_default()
-					.entry(a.month)
-					.or_default()
-					.allocated_minor += a.allocated_minor;
-			}
-			let range = fold_envelope_month_range(from_month, to_month, &env_sparse, &flows)
-				.map_err(ApiError::validation)?;
-			let mut items = Vec::new();
-			let mut m = from_month;
-			loop {
-				let totals = range.months.get(&m).copied().unwrap_or_default();
-				items.push(json!({
-					"month": m,
-					"allocatedMinor": totals.allocated_minor,
-					"activityMinor": totals.activity_minor,
-					"availableMinor": totals.available_minor,
-					"readyToAssignMinor": totals.ready_to_assign_minor,
-				}));
-				if m == to_month {
-					break;
-				}
-				m = next_month(m);
-			}
-			Ok(Some(encode_response(
-				fmt,
-				&json!({
-					"entityId": entity.id.to_string(),
-					"currencyCode": entity.base_currency_code,
-					"months": items,
-				}),
-			)))
-		}
-		// ---- FX RATES ----
-		("fxRate", "getRate" | "list") => {
-			let ccy = v.get("currencyCode").and_then(Value::as_str).unwrap_or("USD").to_uppercase();
-			let today = Utc::now().date_naive().format("%Y-%m-%d").to_string();
-			if let Ok(cache) = state.fx_cache.read()
-				&& let Some(rate) = cache.get(&(ccy.clone(), today.clone()))
-			{
-				return Ok(Some(encode_response(
-					fmt,
-					&json!({ "currencyCode": ccy, "rate": rate, "rateDate": today, "provider": "cache" }),
-				)));
-			}
-			let row = FxRate::query()
-				.filter(|f| f.currency_code.eq(ccy.clone()))
-				.order_by(|f| f.rate_date.desc())
-				.first(db)
-				.await?;
-			let rate = row.map(|r| r.rate).unwrap_or_else(|| "1".to_owned());
-			if let Ok(mut cache) = state.fx_cache.write() {
-				cache.insert((ccy.clone(), today.clone()), rate.clone());
-			}
-			Ok(Some(encode_response(
-				fmt,
-				&json!({ "currencyCode": ccy, "rate": rate, "rateDate": today, "provider": "leptoskit_db" }),
-			)))
 		}
 		// Handlers ported after the first native cut live beside this file.
 		_ => match register::dispatch(state, user_id, endpoint, method, fmt, &v).await? {

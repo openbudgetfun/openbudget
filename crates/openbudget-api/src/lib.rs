@@ -23,6 +23,7 @@ mod proposals;
 mod purchase;
 mod recurring;
 mod register;
+mod reports;
 mod url_parse;
 mod wallet;
 use std::fmt;
@@ -41,6 +42,7 @@ pub use proposals::*;
 pub use purchase::*;
 pub use recurring::*;
 pub use register::*;
+pub use reports::*;
 use serde::Deserialize;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -292,6 +294,12 @@ pub struct BudgetSummary {
 	pub activity_minor: i64,
 	pub ready_to_assign_minor: i64,
 	pub available_minor: i64,
+	#[serde(default)]
+	pub fx_difference_minor: i64,
+	#[serde(default)]
+	pub assigned_in_future_minor: i64,
+	#[serde(default)]
+	pub overspent_last_month_minor: i64,
 }
 
 /// The grouping names accepted by the spending report API.
@@ -320,6 +328,7 @@ pub struct NetWorthPoint {
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NetWorthHistory {
+	pub granularity: NetWorthGranularity,
 	pub currency_code: String,
 	pub points: Vec<NetWorthPoint>,
 }
@@ -333,6 +342,8 @@ pub struct SpendingRow {
 	pub month: Option<i32>,
 	pub outflow_minor: i64,
 	pub transaction_count: i64,
+	#[serde(default)]
+	pub inflow_minor: i64,
 }
 
 /// Conversation metadata returned by the agent endpoint.
