@@ -38,9 +38,8 @@ fn line(k: Id<Invoice>, position: usize, code: &str, v: &Value) -> Outcome<Invoi
 	.into_row())
 }
 
-/// PARITY-SEAM: start the enclosing data import here. Its remaining writes
-/// share this locked transaction, and the caller commits or rolls back the batch.
-#[allow(dead_code)]
+/// The invoice tests run the same operation without an enclosing data import.
+#[cfg(test)]
 pub(crate) async fn batch(
 	state: &BackendState,
 	user: User,
@@ -52,7 +51,7 @@ pub(crate) async fn batch(
 	let result = insert(&tx, &e, contacts, invoices).await?;
 	Ok((tx, result))
 }
-async fn insert(tx: &Tx, e: &Entity, contacts: &[Value], invoices: &[Value]) -> Outcome<Value> {
+pub(crate) async fn insert(tx: &Tx, e: &Entity, contacts: &[Value], invoices: &[Value]) -> Outcome<Value> {
 	let (mut created, mut updated, mut added, mut skipped) = (0, 0, 0, 0);
 	for v in contacts {
 		let Some(name) = text(v, "name") else {

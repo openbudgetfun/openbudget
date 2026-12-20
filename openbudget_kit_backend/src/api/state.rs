@@ -28,6 +28,7 @@ use openbudget_db::Account;
 use openbudget_db::AgentAccessToken;
 use openbudget_db::Category;
 use openbudget_db::Contact;
+use openbudget_db::DataImport;
 use openbudget_db::Db;
 use openbudget_db::Entity;
 use openbudget_db::EntityMember;
@@ -547,6 +548,10 @@ macro_rules! row_in_entity {
 row_in_entity!(
 	/// The account `id` of `entity_id`.
 	account_in, Account, "Account not found."
+);
+row_in_entity!(
+	/// The import `id` of `entity_id`.
+	data_import_in, DataImport, "Import not found."
 );
 row_in_entity!(
 	/// The category `id` of `entity_id`.
