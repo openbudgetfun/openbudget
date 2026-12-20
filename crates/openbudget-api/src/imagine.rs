@@ -168,12 +168,13 @@ pub struct TakeHomeLineView {
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TakeHomeView {
-	pub currency_code: String,
+	/// Older futures supply the currency and guidance key on the enclosing view.
+	pub currency_code: Option<String>,
 	pub tax_year_label: String,
 	pub net_annual_minor: i64,
 	pub net_monthly_minor: i64,
 	pub source_urls: Vec<String>,
-	pub disclaimer_key: String,
+	pub disclaimer_key: Option<String>,
 	pub country_code: String,
 	pub work: ImagineWorkKind,
 	pub gross_annual_minor: i64,
