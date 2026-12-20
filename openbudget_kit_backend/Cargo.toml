@@ -36,6 +36,7 @@ openbudget-db = { path = "../crates/openbudget-db" }
 openbudget-intake = { path = "../crates/intake", features = ["schema", "backend"] }
 openbudget-money = { path = "../crates/money" }
 openbudget-reader-types = { path = "../crates/reader-types", features = ["server"] }
+regex = "1"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "gzip"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["raw_value"] }
