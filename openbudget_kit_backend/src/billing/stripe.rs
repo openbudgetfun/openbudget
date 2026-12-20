@@ -1,0 +1,640 @@
+//! Stripe: Checkout and the billing portal over raw HTTPS, webhook signature
+//! verification, subscription parsing and the webhook handler.
+//!
+//! The client calls only the two endpoints it needs, with the secret key as a
+//! bearer token. Provider errors never carry a response body.
+
+use std::time::Duration;
+
+use chrono::DateTime;
+use chrono::Utc;
+use hmac::Hmac;
+use hmac::Mac;
+use leptoskit_auth::Account as AuthAccount;
+use openbudget_db::Db;
+use openbudget_db::Id;
+use openbudget_db::NewStripeCustomer;
+use openbudget_db::StripeCustomer;
+use serde_json::Value;
+use sha2::Sha256;
+
+use super::entitlements;
+use super::entitlements::EntitlementSource;
+use super::entitlements::EntitlementStatus;
+use super::entitlements::SubscriptionUpdate;
+use super::errors;
+use super::json;
+use super::plan;
+use crate::api::codec::ApiError;
+
+/// Where the client sends requests unless a test points it elsewhere.
+pub const STRIPE_API_URL: &str = "https://api.stripe.com";
+
+/// The maximum accepted age of a webhook signature timestamp: five minutes.
+pub const SIGNATURE_TOLERANCE_SECONDS: i64 = 300;
+
+const PROVIDER: &str = "stripe";
+
+/// What a subscription checkout needs.
+#[derive(Clone, Debug)]
+pub struct CheckoutRequest<'a> {
+	pub price_id: &'a str,
+	pub user_id: &'a str,
+	pub success_url: &'a str,
+	pub cancel_url: &'a str,
+	/// The person's Stripe customer, reused when one is stored.
+	pub customer_id: Option<&'a str>,
+	/// Sent as `plan` subscription metadata so the webhook records it.
+	pub plan_id: Option<&'a str>,
+}
+
+/// Minimal Stripe API client for the checkout and billing portal flows.
+#[derive(Clone, Debug)]
+pub struct StripeClient {
+	http: reqwest::Client,
+	base_url: String,
+}
+
+impl StripeClient {
+	/// A client for `base_url`, normally [`STRIPE_API_URL`].
+	#[must_use]
+	pub fn new(base_url: &str) -> Self {
+		let http = reqwest::Client::builder()
+			.timeout(Duration::from_secs(30))
+			.build()
+			.unwrap_or_default();
+		Self {
+			http,
+			base_url: base_url.trim_end_matches('/').to_owned(),
+		}
+	}
+
+	/// Creates a subscription Checkout session and returns its hosted URL.
+	///
+	/// # Errors
+	///
+	/// `BillingProviderException` when Stripe refuses or answers without a URL.
+	pub async fn create_checkout_session(
+		&self,
+		secret_key: &str,
+		request: &CheckoutRequest<'_>,
+	) -> Result<String, ApiError> {
+		let mut fields = vec![
+			("mode", "subscription"),
+			("line_items[0][price]", request.price_id),
+			("line_items[0][quantity]", "1"),
+			("client_reference_id", request.user_id),
+			("subscription_data[metadata][user_id]", request.user_id),
+		];
+		if let Some(plan_id) = request.plan_id {
+			fields.push(("subscription_data[metadata][plan]", plan_id));
+		}
+		fields.push(("success_url", request.success_url));
+		fields.push(("cancel_url", request.cancel_url));
+		if let Some(customer_id) = request.customer_id {
+			fields.push(("customer", customer_id));
+		}
+		let response = self
+			.post_form("/v1/checkout/sessions", secret_key, &fields)
+			.await?;
+		url_from(&response, "missing checkout url")
+	}
+
+	/// Creates a billing portal session and returns its hosted URL.
+	///
+	/// # Errors
+	///
+	/// `BillingProviderException` when Stripe refuses or answers without a URL.
+	pub async fn create_portal_session(
+		&self,
+		secret_key: &str,
+		customer_id: &str,
+		return_url: &str,
+	) -> Result<String, ApiError> {
+		let response = self
+			.post_form(
+				"/v1/billing_portal/sessions",
+				secret_key,
+				&[("customer", customer_id), ("return_url", return_url)],
+			)
+			.await?;
+		url_from(&response, "missing portal url")
+	}
+
+	async fn post_form(
+		&self,
+		path: &str,
+		secret_key: &str,
+		fields: &[(&str, &str)],
+	) -> Result<Value, ApiError> {
+		let body = serde_urlencoded::to_string(fields)
+			.map_err(|_| errors::provider_failed(PROVIDER, "invalid request"))?;
+		let response = self
+			.http
+			.post(format!("{}{path}", self.base_url))
+			.bearer_auth(secret_key)
+			.header("Content-Type", "application/x-www-form-urlencoded")
+			.header("Accept", "application/json")
+			.body(body)
+			.send()
+			.await
+			.map_err(|_| errors::provider_failed(PROVIDER, "unreachable"))?;
+		let status = response.status();
+		if !status.is_success() {
+			return Err(errors::provider_failed(
+				PROVIDER,
+				&format!("status {}", status.as_u16()),
+			));
+		}
+		let decoded: Value = response
+			.json()
+			.await
+			.map_err(|_| errors::provider_failed(PROVIDER, "invalid response"))?;
+		if !decoded.is_object() {
+			return Err(errors::provider_failed(PROVIDER, "invalid response"));
+		}
+		Ok(decoded)
+	}
+}
+
+fn url_from(response: &Value, missing: &str) -> Result<String, ApiError> {
+	json::string(response.get("url"))
+		.map(str::to_owned)
+		.ok_or_else(|| errors::provider_failed(PROVIDER, missing))
+}
+
+/// Verifies a `Stripe-Signature` header.
+///
+/// Stripe sends `t=<unix seconds>,v1=<hex digest>` and may include several
+/// `v1` entries while a signing secret is being rotated. The digest is
+/// HMAC-SHA256 over `<t>.<raw body>`, and the timestamp must be within the
+/// tolerance of `now` on either side.
+#[must_use]
+pub fn verify_signature(
+	payload: &str,
+	signature_header: &str,
+	secret: &str,
+	now: DateTime<Utc>,
+	tolerance_seconds: i64,
+) -> bool {
+	if secret.is_empty() {
+		return false;
+	}
+	let mut timestamp: Option<i64> = None;
+	let mut candidates: Vec<Vec<u8>> = Vec::new();
+	for part in signature_header.split(',') {
+		let trimmed = part.trim();
+		let Some(separator) = trimmed.find('=').filter(|&at| at > 0) else {
+			continue;
+		};
+		let key = trimmed[..separator].trim();
+		let value = trimmed[separator + 1..].trim();
+		if key == "t" {
+			if timestamp.is_none() {
+				timestamp = value.parse().ok();
+			}
+		} else if key == "v1"
+			&& let Some(bytes) = decode_hex(value)
+		{
+			candidates.push(bytes);
+		}
+	}
+	let Some(timestamp) = timestamp else {
+		return false;
+	};
+	if candidates.is_empty() {
+		return false;
+	}
+	if (now.timestamp() - timestamp).abs() > tolerance_seconds {
+		return false;
+	}
+	let Ok(mut mac) = Hmac::<Sha256>::new_from_slice(secret.as_bytes()) else {
+		return false;
+	};
+	mac.update(format!("{timestamp}.{payload}").as_bytes());
+	let digest = mac.finalize().into_bytes();
+	let mut matched = false;
+	for candidate in &candidates {
+		matched |= constant_time_eq(candidate, &digest);
+	}
+	matched
+}
+
+fn decode_hex(value: &str) -> Option<Vec<u8>> {
+	if value.is_empty() || value.len() % 2 == 1 || !value.is_ascii() {
+		return None;
+	}
+	(0..value.len())
+		.step_by(2)
+		.map(|at| u8::from_str_radix(&value[at..at + 2], 16).ok())
+		.collect()
+}
+
+fn constant_time_eq(left: &[u8], right: &[u8]) -> bool {
+	if left.len() != right.len() {
+		return false;
+	}
+	left.iter()
+		.zip(right)
+		.fold(0u8, |difference, (a, b)| difference | (a ^ b))
+		== 0
+}
+
+/// Compares two strings without leaking their contents through timing.
+#[must_use]
+pub fn constant_time_str_eq(left: &str, right: &str) -> bool {
+	constant_time_eq(left.as_bytes(), right.as_bytes())
+}
+
+/// Maps a Stripe subscription status to an entitlement status, or `None`
+/// for one OpenBudget does not record.
+///
+/// Stripe reports `canceled` immediately in some flows, so access is kept
+/// until the paid period actually ends.
+#[must_use]
+pub fn map_status(
+	stripe_status: &str,
+	period_end: DateTime<Utc>,
+	now: DateTime<Utc>,
+) -> Option<EntitlementStatus> {
+	match stripe_status {
+		"active" | "trialing" => Some(EntitlementStatus::Active),
+		"past_due" | "unpaid" => Some(EntitlementStatus::PastDue),
+		"canceled" => Some(if period_end > now {
+			EntitlementStatus::Canceled
+		} else {
+			EntitlementStatus::Expired
+		}),
+		"incomplete_expired" => Some(EntitlementStatus::Expired),
+		_ => None,
+	}
+}
+
+/// Returns the update a subscription object encodes, or `None` when it is
+/// not one OpenBudget records.
+#[must_use]
+pub fn parse_subscription(subscription: &Value, now: DateTime<Utc>) -> Option<SubscriptionUpdate> {
+	let metadata = subscription.get("metadata");
+	let user_id = json::uuid(json::string(metadata.and_then(|m| m.get("user_id"))))?;
+	let external_id = json::string(subscription.get("id"))?;
+	let stripe_status = json::string(subscription.get("status"))?;
+	let (start, end) = period(subscription);
+	let (start, end) = (start?, end?);
+	if end <= start {
+		return None;
+	}
+	let status = map_status(stripe_status, end, now)?;
+	let plan_id = json::string(metadata.and_then(|m| m.get("plan")))
+		.filter(|plan_id| plan::is_known_plan(plan_id))
+		.map(str::to_owned);
+	Some(SubscriptionUpdate {
+		user_id: Id::from_uuid(user_id),
+		source: EntitlementSource::Stripe,
+		external_id: external_id.to_owned(),
+		status,
+		current_period_start: start,
+		current_period_end: end,
+		plan_id,
+	})
+}
+
+/// The period from the top-level fields, or from the first item when
+/// Stripe moved them there.
+fn period(subscription: &Value) -> (Option<DateTime<Utc>>, Option<DateTime<Utc>>) {
+	let mut start = json::unix_seconds(subscription.get("current_period_start"));
+	let mut end = json::unix_seconds(subscription.get("current_period_end"));
+	if start.is_some() && end.is_some() {
+		return (start, end);
+	}
+	if let Some(first) = subscription
+		.get("items")
+		.and_then(|items| items.get("data"))
+		.and_then(Value::as_array)
+		.and_then(|data| data.first())
+	{
+		start = start.or_else(|| json::unix_seconds(first.get("current_period_start")));
+		end = end.or_else(|| json::unix_seconds(first.get("current_period_end")));
+	}
+	(start, end)
+}
+
+/// The HTTP outcome of one webhook delivery.
+pub type WebhookResult = (u16, &'static str);
+
+/// Verifies and processes one Stripe webhook delivery.
+///
+/// A missing secret answers 503 so Stripe retries once the server is
+/// configured; a bad signature or body answers 400. Events OpenBudget does
+/// not record, and events that fail validation, still answer 200 so Stripe
+/// stops resending them.
+pub async fn handle_webhook(
+	db: &Db,
+	secret: Option<&str>,
+	raw_body: &str,
+	signature: Option<&str>,
+	now: DateTime<Utc>,
+) -> Result<WebhookResult, ApiError> {
+	let Some(secret) = secret else {
+		return Ok((503, "stripe webhook unavailable"));
+	};
+	let Some(signature) = signature else {
+		return Ok((400, "invalid signature"));
+	};
+	if !verify_signature(raw_body, signature, secret, now, SIGNATURE_TOLERANCE_SECONDS) {
+		return Ok((400, "invalid signature"));
+	}
+	let Ok(event) = serde_json::from_str::<Value>(raw_body) else {
+		return Ok((400, "invalid payload"));
+	};
+	let kind = json::string(event.get("type"));
+	let object = event
+		.get("data")
+		.and_then(|data| data.get("object"))
+		.filter(|object| object.is_object());
+	let (Some(kind), Some(object)) = (kind, object) else {
+		return Ok((400, "invalid payload"));
+	};
+	let outcome = match kind {
+		"checkout.session.completed" => link_customer(db, object).await,
+		"customer.subscription.created"
+		| "customer.subscription.updated"
+		| "customer.subscription.deleted" => record_subscription(db, object, now).await,
+		_ => Ok(()),
+	};
+	match outcome {
+		Ok(()) => Ok((200, "ok")),
+		// The old handler logged and acknowledged events it could not use.
+		Err(error) if error.code == "ValidationException" => Ok((200, "ok")),
+		Err(error) => Err(error),
+	}
+}
+
+/// Links the checkout's customer to the person who started it.
+async fn link_customer(db: &Db, checkout: &Value) -> Result<(), ApiError> {
+	let user_id = json::uuid(json::string(checkout.get("client_reference_id")));
+	let customer_id = json::string(checkout.get("customer"));
+	let (Some(user_id), Some(customer_id)) = (user_id, customer_id) else {
+		return Ok(());
+	};
+	let user_id: Id<AuthAccount> = Id::from_uuid(user_id);
+	if let Some(mut by_user) = StripeCustomer::query()
+		.filter(|t| t.user_id.eq(user_id))
+		.first(db)
+		.await?
+	{
+		if by_user.customer_id != customer_id {
+			by_user.customer_id = customer_id.to_owned();
+			by_user.save(db).await?;
+		}
+		return Ok(());
+	}
+	let customer = customer_id.to_owned();
+	if StripeCustomer::query()
+		.filter(|t| t.customer_id.eq(customer))
+		.first(db)
+		.await?
+		.is_some()
+	{
+		// Already linked to another person; never move it.
+		return Ok(());
+	}
+	NewStripeCustomer {
+		user_id,
+		customer_id: customer_id.to_owned(),
+	}
+	.insert(db)
+	.await?;
+	Ok(())
+}
+
+async fn record_subscription(db: &Db, subscription: &Value, now: DateTime<Utc>) -> Result<(), ApiError> {
+	let Some(update) = parse_subscription(subscription, now) else {
+		return Ok(());
+	};
+	entitlements::record(db, &update).await?;
+	Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+	use chrono::TimeZone;
+	use serde_json::json;
+
+	use super::*;
+
+	fn hmac_hex(secret: &str, message: &str) -> String {
+		let mut mac = Hmac::<Sha256>::new_from_slice(secret.as_bytes()).unwrap();
+		mac.update(message.as_bytes());
+		mac.finalize()
+			.into_bytes()
+			.iter()
+			.map(|b| format!("{b:02x}"))
+			.collect()
+	}
+
+	// stripe_signature_test.dart
+	const SECRET: &str = "whsec_test_secret";
+
+	fn now() -> DateTime<Utc> {
+		Utc.with_ymd_and_hms(2026, 11, 4, 12, 0, 0).unwrap()
+	}
+
+	fn header_for(
+		payload: &str,
+		signing_secret: &str,
+		at: DateTime<Utc>,
+		extra: &[&str],
+	) -> String {
+		let seconds = at.timestamp();
+		let digest = hmac_hex(signing_secret, &format!("{seconds}.{payload}"));
+		let mut parts = vec![format!("t={seconds}")];
+		parts.extend(extra.iter().map(|s| format!("v1={s}")));
+		parts.push(format!("v1={digest}"));
+		parts.join(",")
+	}
+
+	fn verify(payload: &str, header: &str) -> bool {
+		verify_signature(payload, header, SECRET, now(), SIGNATURE_TOLERANCE_SECONDS)
+	}
+
+	#[test]
+	fn a_correctly_signed_payload_is_accepted() {
+		let payload = r#"{"id":"evt_1"}"#;
+		assert!(verify(payload, &header_for(payload, SECRET, now(), &[])));
+	}
+
+	#[test]
+	fn a_signature_from_another_secret_is_rejected() {
+		let payload = r#"{"id":"evt_1"}"#;
+		assert!(!verify(payload, &header_for(payload, "other", now(), &[])));
+	}
+
+	#[test]
+	fn a_timestamp_older_than_five_minutes_is_rejected() {
+		let payload = r#"{"id":"evt_1"}"#;
+		let at = now() - chrono::Duration::minutes(6);
+		assert!(!verify(payload, &header_for(payload, SECRET, at, &[])));
+	}
+
+	#[test]
+	fn a_timestamp_in_the_future_is_rejected() {
+		let payload = r#"{"id":"evt_1"}"#;
+		let at = now() + chrono::Duration::minutes(6);
+		assert!(!verify(payload, &header_for(payload, SECRET, at, &[])));
+	}
+
+	#[test]
+	fn any_matching_v1_entry_is_accepted() {
+		let payload = r#"{"id":"evt_1"}"#;
+		let correct = header_for(payload, SECRET, now(), &[]);
+		let correct = correct.rsplit("v1=").next().unwrap().to_owned();
+		assert!(verify(
+			payload,
+			&header_for(payload, SECRET, now(), &["deadbeef", &correct])
+		));
+	}
+
+	#[test]
+	fn a_tampered_payload_is_rejected() {
+		let header = header_for(r#"{"id":"evt_1"}"#, SECRET, now(), &[]);
+		assert!(!verify(r#"{"id":"evt_2"}"#, &header));
+	}
+
+	#[test]
+	fn a_header_without_v1_entries_is_rejected() {
+		assert!(!verify("{}", "t=1234"));
+	}
+
+	#[test]
+	fn constant_time_equal_values_match() {
+		assert!(constant_time_str_eq("abc", "abc"));
+	}
+
+	#[test]
+	fn constant_time_different_values_do_not_match() {
+		assert!(!constant_time_str_eq("abc", "abd"));
+		assert!(!constant_time_str_eq("abc", "ab"));
+	}
+
+	#[test]
+	fn an_empty_secret_never_verifies() {
+		let payload = "{}";
+		let header = header_for(payload, "", now(), &[]);
+		assert!(!verify_signature(payload, &header, "", now(), 300));
+	}
+
+	// stripe_subscription_parser_test.dart
+	const USER_ID: &str = "20000000-0000-4000-a000-000000000010";
+
+	fn parser_now() -> DateTime<Utc> {
+		Utc.with_ymd_and_hms(2026, 11, 15, 0, 0, 0).unwrap()
+	}
+
+	fn period_start() -> DateTime<Utc> {
+		Utc.with_ymd_and_hms(2026, 11, 1, 0, 0, 0).unwrap()
+	}
+
+	fn period_end() -> DateTime<Utc> {
+		Utc.with_ymd_and_hms(2026, 12, 1, 0, 0, 0).unwrap()
+	}
+
+	fn subscription(metadata: Option<Value>, top_level: bool, item: bool) -> Value {
+		let mut value = json!({
+			"id": "sub_123",
+			"status": "active",
+			"metadata": metadata.unwrap_or_else(|| json!({"user_id": USER_ID})),
+			"items": {"data": [{}]},
+		});
+		if top_level {
+			value["current_period_start"] = json!(period_start().timestamp());
+			value["current_period_end"] = json!(period_end().timestamp());
+		}
+		if item {
+			value["items"]["data"][0] = json!({
+				"current_period_start": period_start().timestamp(),
+				"current_period_end": period_end().timestamp(),
+			});
+		}
+		value
+	}
+
+	#[test]
+	fn the_top_level_period_fields_are_used() {
+		let update = parse_subscription(&subscription(None, true, false), parser_now()).unwrap();
+		assert_eq!(update.user_id.to_string(), USER_ID);
+		assert_eq!(update.external_id, "sub_123");
+		assert_eq!(update.source, EntitlementSource::Stripe);
+		assert_eq!(update.current_period_start, period_start());
+		assert_eq!(update.current_period_end, period_end());
+		assert_eq!(update.plan_id, None);
+	}
+
+	#[test]
+	fn the_item_period_fields_are_used_when_top_level_is_absent() {
+		let update = parse_subscription(&subscription(None, false, true), parser_now()).unwrap();
+		assert_eq!(update.current_period_start, period_start());
+		assert_eq!(update.current_period_end, period_end());
+	}
+
+	#[test]
+	fn missing_metadata_is_skipped() {
+		assert!(parse_subscription(&subscription(Some(json!({})), true, true), parser_now()).is_none());
+	}
+
+	#[test]
+	fn a_non_uuid_metadata_user_is_skipped() {
+		let metadata = json!({"user_id": "not-a-uuid"});
+		assert!(parse_subscription(&subscription(Some(metadata), true, true), parser_now()).is_none());
+	}
+
+	#[test]
+	fn a_known_plan_in_metadata_is_kept_and_an_unknown_one_is_plus() {
+		let metadata = json!({"user_id": USER_ID, "plan": plan::PRIVATE_PLAN_ID});
+		let update = parse_subscription(&subscription(Some(metadata), true, true), parser_now()).unwrap();
+		assert_eq!(update.plan_id.as_deref(), Some(plan::PRIVATE_PLAN_ID));
+		let metadata = json!({"user_id": USER_ID, "plan": "openbudget_gold"});
+		let update = parse_subscription(&subscription(Some(metadata), true, true), parser_now()).unwrap();
+		assert_eq!(update.plan_id, None);
+	}
+
+	fn status(value: &str, end: Option<DateTime<Utc>>) -> Option<EntitlementStatus> {
+		map_status(value, end.unwrap_or_else(period_end), parser_now())
+	}
+
+	#[test]
+	fn active_and_trialing_grant_access() {
+		assert_eq!(status("active", None), Some(EntitlementStatus::Active));
+		assert_eq!(status("trialing", None), Some(EntitlementStatus::Active));
+	}
+
+	#[test]
+	fn past_due_and_unpaid_are_past_due() {
+		assert_eq!(status("past_due", None), Some(EntitlementStatus::PastDue));
+		assert_eq!(status("unpaid", None), Some(EntitlementStatus::PastDue));
+	}
+
+	#[test]
+	fn canceled_keeps_access_until_the_period_ends() {
+		assert_eq!(status("canceled", None), Some(EntitlementStatus::Canceled));
+		assert_eq!(
+			status("canceled", Some(parser_now() - chrono::Duration::seconds(1))),
+			Some(EntitlementStatus::Expired)
+		);
+	}
+
+	#[test]
+	fn incomplete_expired_is_expired() {
+		assert_eq!(status("incomplete_expired", None), Some(EntitlementStatus::Expired));
+	}
+
+	#[test]
+	fn incomplete_and_paused_are_ignored() {
+		assert_eq!(status("incomplete", None), None);
+		assert_eq!(status("paused", None), None);
+	}
+
+	#[test]
+	fn unknown_statuses_are_ignored() {
+		assert_eq!(status("mystery", None), None);
+	}
+}
