@@ -12,6 +12,7 @@ mod catalogue;
 mod entities;
 mod members;
 mod recurring;
+mod review;
 mod settings;
 mod tenancy;
 

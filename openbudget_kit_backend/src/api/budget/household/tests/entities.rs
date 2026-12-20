@@ -345,11 +345,14 @@ async fn when_a_base_currency_change_counts_transactions_then_an_in_flight_creat
 	let book = Book::new().await;
 	let account = book.add_account(|_| {}).await;
 	let insert = async {
-		let entity = book.entity.clone();
 		let account = book.reload(account.id).await;
 		book.state
 			.db
 			.transaction(async |tx| {
+				// A writer locks and re-reads the book, as the register does, so
+				// it sees a base currency that changed before it got the lock.
+				super::super::locks::entity(tx, book.entity.id, super::super::locks::Mode::NoKeyUpdate).await?;
+				let entity = Entity::query().filter(|e| e.id.eq(book.entity.id)).one(tx).await?;
 				writer::insert(
 					tx,
 					&entity,

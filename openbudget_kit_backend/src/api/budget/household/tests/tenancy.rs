@@ -248,3 +248,51 @@ async fn member_roles_outside_the_table_are_refused() {
 		);
 	}
 }
+
+/// Only `entity.owner_id` is the owner. A member row that claims "owner"
+/// (written before the role table was enforced, or by hand) reads like a
+/// viewer and cannot manage members, as `RoleLevel::granted_to_member` says.
+#[tokio::test]
+async fn a_member_row_claiming_owner_gets_only_a_viewers_reach() {
+	let book = Book::new().await;
+	let (pretender, token) = signed_up(&book.state).await;
+	let target = new_user(&book.state).await;
+	for (user, role) in [(pretender, "owner"), (target, "viewer")] {
+		openbudget_db::NewEntityMember {
+			entity_id: book.entity.id,
+			user_id: user,
+			role: role.into(),
+			invited_by_id: None,
+		}
+		.insert(&book.state.db)
+		.await
+		.expect("member");
+	}
+	let read = call_signed_in(&book.state, &token, "entity", "get", json!({"entityId": book.eid()})).await;
+	assert!(read.is_ok(), "a viewer still reads");
+	for (method, args) in [
+		("changeRole", json!({"entityId": book.eid(), "userId": target.to_string(), "role": "editor"})),
+		("remove", json!({"entityId": book.eid(), "userId": target.to_string()})),
+		("invite", json!({"entityId": book.eid(), "email": "new@openbudget.test", "role": "viewer"})),
+	] {
+		expect_code(call_signed_in(&book.state, &token, "member", method, args).await, FORBIDDEN);
+	}
+	let category = call_signed_in(
+		&book.state,
+		&token,
+		"category",
+		"create",
+		json!({"entityId": book.eid(), "name": "Pretend"}),
+	)
+	.await;
+	expect_code(category, FORBIDDEN);
+	let roles: Vec<String> = openbudget_db::EntityMember::query()
+		.filter(|m| m.entity_id.eq(book.entity.id) & m.user_id.eq(target))
+		.all(&book.state.db)
+		.await
+		.expect("members")
+		.into_iter()
+		.map(|m| m.role)
+		.collect();
+	assert_eq!(roles, vec!["viewer".to_owned()]);
+}
