@@ -1455,6 +1455,19 @@ async fn a_reply_without_a_url_is_a_provider_error() {
 }
 
 #[tokio::test]
+async fn a_stripe_reply_larger_than_the_provider_cap_is_refused() {
+	// The same valid portal reply, padded to just under and just over 8 MiB.
+	for (padding, accepted) in [(8 * 1024 * 1024 - 100, true), (8 * 1024 * 1024, false)] {
+		let reply = format!(r#"{{"url":"https://portal.stripe.test","pad":"{}"}}"#, "x".repeat(padding));
+		let (url, _) = mock_stripe(StatusCode::OK, Box::leak(reply.into_boxed_str())).await;
+		let result = stripe::StripeClient::new(&url)
+			.create_portal_session("sk_test", "cus_1", "https://openbudget.test")
+			.await;
+		assert_eq!(result.is_ok(), accepted, "padding {padding}");
+	}
+}
+
+#[tokio::test]
 async fn customers_are_created_idempotently_per_account() {
 	let (url, captured) = mock_stripe(StatusCode::OK, "{}").await;
 	let customer = stripe::StripeClient::new(&url)

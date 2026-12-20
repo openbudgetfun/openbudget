@@ -451,10 +451,11 @@ impl RpcBillingChain {
 				response.status().as_u16()
 			)));
 		}
-		let body: Value = response
-			.json()
+		let bytes = crate::provider_body::read(response)
 			.await
-			.map_err(|_| ChainError(format!("{method} invalid response")))?;
+			.map_err(|()| ChainError(format!("{method} invalid response")))?;
+		let body: Value =
+			serde_json::from_slice(&bytes).map_err(|_| ChainError(format!("{method} invalid response")))?;
 		rpc_result(method, id, body)
 	}
 
@@ -878,6 +879,17 @@ mod tests {
 			signature: address::base58_encode(&[9; 64]),
 			transaction_base64: STANDARD.encode([1, 2, 3]),
 			last_valid_block_height: 100,
+		}
+	}
+
+	#[tokio::test]
+	async fn a_node_reply_larger_than_the_provider_cap_is_uncertain() {
+		// A well-formed "no such account" reply, just under and just over 8 MiB.
+		for (padding, accepted) in [(8 * 1024 * 1024 - 100, true), (8 * 1024 * 1024, false)] {
+			let reply = json!({"result": {"value": null}, "pad": "x".repeat(padding)});
+			let url = mock_rpc([("getAccountInfo", reply)].into_iter().collect()).await;
+			let result = chain_at(&url).fetch_subscription(&Address([3; 32]).to_string()).await;
+			assert_eq!(result.is_ok(), accepted, "padding {padding}");
 		}
 	}
 

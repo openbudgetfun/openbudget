@@ -197,9 +197,10 @@ impl StripeClient {
 				&format!("status {}", status.as_u16()),
 			));
 		}
-		let decoded: Value = response
-			.json()
+		let bytes = crate::provider_body::read(response)
 			.await
+			.map_err(|()| errors::provider_failed(PROVIDER, "invalid response"))?;
+		let decoded: Value = serde_json::from_slice(&bytes)
 			.map_err(|_| errors::provider_failed(PROVIDER, "invalid response"))?;
 		if !decoded.is_object() {
 			return Err(errors::provider_failed(PROVIDER, "invalid response"));
