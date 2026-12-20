@@ -164,6 +164,21 @@ pub struct FineReview {
 }
 
 impl Client {
+	pub async fn set_notice_note(
+		&self,
+		token: &str,
+		notice_id: &str,
+		note: Option<&str>,
+	) -> Result<Notice, Error> {
+		self.call(
+			"notice",
+			"update",
+			&json!({"noticeId":notice_id,"note":note,"clearNote":note.is_none()}),
+			Some(token),
+		)
+		.await
+	}
+
 	/// Open and challenged notices, soonest deadline first; with
 	/// `include_closed`, the rest after them.
 	pub async fn list_notices(
