@@ -182,7 +182,9 @@ async fn a_positive_difference_increases_the_cache_on_one_uncategorized_line() {
 	assert_eq!(v["clearedBalanceMinor"], -1000);
 	assert_eq!(v["differenceMinor"], 1500);
 	assert_eq!(v["reconciledCount"], 2);
+	assert_eq!(f.rows(a).await.len(), 2);
 	let adj = f.get(id(&v, "adjustmentTransactionId").unwrap()).await;
+	assert_eq!(adj["transaction"]["date"], dt(DATE).to_rfc3339());
 	for (key,value) in json!({"kind":"balanceAdjustment","entityId":k,"accountId":a,"amountMinor":1500,"baseAmountMinor":1500,"fxRate":"1","fxRateSource":"identity","status":"reconciled","revision":0,"description":"Reconciliation adjustment"}).as_object().unwrap(){assert_eq!(&adj["transaction"][key],value)}
 	assert_eq!(adj["lines"].as_array().unwrap().len(), 1);
 	let l = &adj["lines"][0];
@@ -202,9 +204,11 @@ async fn a_negative_difference_decreases_the_cache() {
 	let a = f.a;
 	f.posted(a, -1000).await;
 	let v = f.tx("reconcile", rec(a, -2500, true)).await;
+	assert_eq!(v["clearedBalanceMinor"], -1000);
 	assert_eq!(v["differenceMinor"], -1500);
 	assert_eq!(v["reconciledCount"], 2);
 	let adj = f.get(id(&v, "adjustmentTransactionId").unwrap()).await;
+	assert_eq!(adj["lines"].as_array().unwrap().len(), 1);
 	assert_eq!(adj["lines"][0]["amountMinor"], -1500);
 	assert_eq!(adj["transaction"]["amountMinor"], -1500);
 	f.balance(a, -2500).await;
@@ -225,10 +229,17 @@ async fn a_foreign_adjustment_uses_the_real_rate_and_keeps_old_fx_history() {
 	assert_eq!(v["differenceMinor"], 1000);
 	let adj = f.get(id(&v, "adjustmentTransactionId").unwrap()).await;
 	assert_eq!(adj["transaction"]["fxRate"], "0.8");
+	assert_eq!(adj["transaction"]["fxRateDate"], dt(DATE).to_rfc3339());
 	assert_eq!(adj["transaction"]["fxRateSource"], "market");
 	assert_eq!(adj["transaction"]["baseAmountMinor"], 800);
+	assert_eq!(adj["lines"].as_array().unwrap().len(), 1);
 	assert_eq!(adj["lines"][0]["baseAmountMinor"], 800);
-	same_money(&t, &f.get(tid(&t)).await);
+	let old = f.get(tid(&t)).await;
+	same_money(&t, &old);
+	assert_eq!(old["transaction"]["amountMinor"], -10000);
+	assert_eq!(old["transaction"]["fxRate"], "0.75");
+	assert_eq!(old["transaction"]["fxRateSource"], "manual");
+	assert_eq!(old["transaction"]["baseAmountMinor"], -7500);
 	f.balance(usd, -9000).await;
 	f.check().await;
 }
@@ -255,8 +266,9 @@ async fn a_closed_account_rejects_only_the_adjustment_it_would_create() {
 	let f = Fixture::new().await;
 	let a = f.a;
 	let t = f.posted(a, -1000).await;
+	// Closed after the statement date: the adjustment is refused all the same.
 	let mut acc = f.acc(a).await;
-	acc.closed_at = Some(dt(DATE));
+	acc.closed_at = Some(dt("2026-03-11"));
 	acc.save(f.db()).await.unwrap();
 	f.events();
 	f.bad("reconcile", rec(a, -500, true)).await;
@@ -325,8 +337,8 @@ async fn only_the_selected_transfer_leg_becomes_reconciled() {
 		.await;
 	f.events();
 	assert_eq!(
-		f.tx("reconcile", rec(a, -500, false)).await["reconciledCount"],
-		1
+		f.tx("reconcile", rec(a, -500, false)).await,
+		json!({"clearedBalanceMinor":-500,"differenceMinor":0,"adjustmentTransactionId":null,"reconciledCount":1})
 	);
 	assert_eq!(
 		f.get(tid(&p[0])).await["transaction"]["status"],
@@ -347,12 +359,14 @@ async fn a_repeated_reconciliation_never_duplicates_the_adjustment() {
 		f.tx("reconcile", rec(a, -500, true)).await["reconciledCount"],
 		2
 	);
+	assert_eq!(f.rows(a).await.len(), 2);
 	f.events();
 	assert_eq!(
 		f.tx("reconcile", rec(a, -500, true)).await,
 		json!({"clearedBalanceMinor":-500,"differenceMinor":0,"adjustmentTransactionId":null,"reconciledCount":0})
 	);
 	assert_eq!(f.rows(a).await.len(), 2);
+	assert_eq!(f.acc(a).await.reconciled_through_date, Some(dt(DATE)));
 	assert_eq!(
 		f.rows(a)
 			.await
@@ -365,7 +379,7 @@ async fn a_repeated_reconciliation_never_duplicates_the_adjustment() {
 	f.check().await;
 }
 #[tokio::test]
-async fn concurrent_reconciles_write_one_adjustment_without_deadlock() {
+async fn sequential_reconciles_write_one_adjustment() {
 	let f = Fixture::new().await;
 	let a = f.a;
 	f.posted(a, -1000).await;
@@ -377,13 +391,21 @@ async fn concurrent_reconciles_write_one_adjustment_without_deadlock() {
 		x["adjustmentTransactionId"].is_null(),
 		y["adjustmentTransactionId"].is_null()
 	);
+	assert_eq!(
+		f.rows(a)
+			.await
+			.iter()
+			.filter(|t| t.kind == "balanceAdjustment")
+			.count(),
+		1
+	);
 	assert_eq!(f.rows(a).await.len(), 2);
 	f.balance(a, -500).await;
 	assert_eq!(f.acc(a).await.reconciled_through_date, Some(dt(DATE)));
 	f.check().await;
 }
 #[tokio::test]
-async fn a_reconcile_and_writers_share_the_account_lock_without_deadlock() {
+async fn a_reconcile_then_cleared_writers_keep_one_adjustment_and_a_true_cache() {
 	let f = Fixture::new().await;
 	let a = f.a;
 	f.posted(a, -1000).await;

@@ -9,7 +9,9 @@ mod provider;
 mod tests;
 mod worth;
 
+pub(super) use fx::backfill as request_rate_backfill;
 pub(super) use plan::single_month;
+pub(super) use worth::valuation as valuation_account;
 
 use axum::response::Response;
 use chrono::DateTime;

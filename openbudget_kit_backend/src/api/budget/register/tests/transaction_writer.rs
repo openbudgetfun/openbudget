@@ -55,12 +55,42 @@ async fn a_missing_market_rate_throws_with_every_field_and_writes_nothing() {
 		.await
 		.unwrap_err();
 	assert_eq!(e.code, FX);
-	for text in ["USD", "GBP", DATE] {
-		assert!(e.message.contains(text))
-	}
+	let details = e.details.as_ref().unwrap();
+	assert_eq!(details["fromCurrencyCode"], "USD");
+	assert_eq!(details["toCurrencyCode"], "GBP");
+	assert_eq!(details["date"], "2026-03-10T00:00:00.000Z");
+	assert!(!e.message.is_empty());
+	// The body carries the earlier server's exception fields at top level.
+	let body = axum::response::IntoResponse::into_response(e.clone()).into_body();
+	let body: Value =
+		serde_json::from_slice(&axum::body::to_bytes(body, usize::MAX).await.unwrap()).unwrap();
+	assert_eq!(
+		body,
+		json!({"className":FX,"code":FX,"message":"Exchange rate not available","fromCurrencyCode":"USD","toCurrencyCode":"GBP","date":"2026-03-10T00:00:00.000Z"})
+	);
 	assert!(f.rows(usd).await.is_empty());
 	f.balance(usd, 0).await;
 	assert!(f.events().is_empty());
+	f.check().await;
+}
+#[tokio::test]
+async fn a_missing_market_rate_asks_for_that_day_to_be_filled() {
+	let f = Fixture::new().await;
+	let usd = f.account("USD").await;
+	f.err(T, "create", entry(usd, 1000), FX).await;
+	let key = ("backfill".to_owned(), "2026-03-10".to_owned());
+	assert!(f.state.fx_cache.read().unwrap().contains_key(&key));
+	// A rejected import row asks too, while the rest of the import commits.
+	let day = "2026-03-09";
+	let imported = f
+		.tx(
+			"importRows",
+			import(usd, json!([with(row(-100), json!({"date":day}))])),
+		)
+		.await;
+	assert_eq!(imported["errors"].as_array().unwrap().len(), 1);
+	let key = ("backfill".to_owned(), day.to_owned());
+	assert!(f.state.fx_cache.read().unwrap().contains_key(&key));
 	f.check().await;
 }
 #[tokio::test]
@@ -115,13 +145,15 @@ async fn the_payee_rule_fills_only_the_no_envelope_single_outflow() {
 	f.check().await;
 }
 #[tokio::test]
-async fn payee_names_upsert_on_entity_and_name_without_duplicates() {
+async fn sequential_payee_names_upsert_on_entity_and_name_without_duplicates() {
 	let f = Fixture::new().await;
 	let a = f.a;
 	join_all((0..10).map(|_| f.add(with(entry(a, 100), json!({"payeeName":"Cafe"}))))).await;
 	let v = f.payees().await;
-	assert_eq!(v.as_array().unwrap().len(), 1);
-	assert_eq!(v[0]["name"], "Cafe");
+	let [p] = v.as_array().unwrap().as_slice() else {
+		panic!("one payee: {v}")
+	};
+	assert_eq!(p["name"], "Cafe");
 	assert_eq!(f.rows(a).await.len(), 10);
 	f.check().await;
 }
@@ -257,10 +289,14 @@ async fn tax_business_use_and_sales_tax_line_rules_are_enforced() {
 async fn invalid_civil_dates_and_dates_beyond_tomorrow_are_rejected() {
 	let f = Fixture::new().await;
 	let a = f.a;
-	for date in ["2026-03-10T00:00:00", "2099-01-01"] {
+	let after_tomorrow = f.today_plus(2).await;
+	for date in ["2026-03-10T00:00:00", after_tomorrow.as_str()] {
 		f.bad("create", with(entry(a, 1), json!({"date":date})))
 			.await
 	}
+	// Tomorrow in the entity's own zone is the last day it accepts.
+	let tomorrow = f.today_plus(1).await;
+	f.add(with(entry(a, 1), json!({"date":tomorrow}))).await;
 	f.check().await;
 }
 #[tokio::test]
@@ -459,6 +495,8 @@ async fn ledger_mode_revisions_and_audit_events_follow_material_edits() {
 	let t = f.add(entry(a, -100)).await;
 	assert_eq!(t["transaction"]["revision"], 0);
 	let key = tid(&t);
+	// A lock strictly before the row leaves it editable.
+	f.lock_on("2026-01-31").await;
 	for (input, rev) in [
 		(entry(a, -200), 1),
 		(with(entry(a, -200), json!({"memo":"No revision"})), 1),
@@ -528,10 +566,13 @@ async fn a_line_only_edit_keeps_an_existing_manual_rate() {
 	let f = Fixture::new().await;
 	let usd = f.account("USD").await;
 	let t = f.add(priced(usd, -10000, "0.8")).await;
+	assert_eq!(t["transaction"]["fxRateSource"], "manual");
+	assert_eq!(t["transaction"]["baseAmountMinor"], -8000);
 	let v = f
 		.tx("update", edit(tid(&t), split(usd, -10000, &[-4000, -6000])))
 		.await;
 	assert_eq!(v["transaction"]["fxRate"], "0.8");
+	assert_eq!(v["transaction"]["fxRateDate"], dt(DATE).to_rfc3339());
 	assert_eq!(v["transaction"]["fxRateSource"], "manual");
 	assert_eq!(v["transaction"]["baseAmountMinor"], -8000);
 	assert_eq!(bases(&v), [-3200, -4800]);
@@ -811,10 +852,10 @@ async fn a_rolled_back_caller_transaction_writes_and_emits_nothing() {
 	f.check().await;
 }
 #[tokio::test]
-async fn twenty_parallel_creates_leave_the_exact_balance() {
+async fn twenty_sequential_creates_leave_the_exact_balance() {
 	let f = Fixture::new().await;
 	let a = f.a;
-	join_all((0..20).map(|_| f.add(entry(a, 137)))).await;
+	join_all((0..20).map(|i| f.add(with(entry(a, 137), json!({"description":format!("Row {i}")}))))).await;
 	assert_eq!(f.rows(a).await.len(), 20);
 	f.balance(a, 2740).await;
 	assert_eq!(f.events().len(), 20);
@@ -833,5 +874,31 @@ async fn get_returns_the_view_and_rejects_another_user() {
 			.code,
 		DENIED
 	);
+	f.check().await;
+}
+#[tokio::test]
+async fn an_account_the_reports_value_rejects_posting_importing_and_reconciling() {
+	let f = Fixture::new().await;
+	let a = f.a;
+	let b = f.b;
+	// Net worth values a manually kept property account; the register keeps
+	// it out of movements, as the earlier server did for valuation accounts.
+	let mut house = f.acc(b).await;
+	house.kind = "property".into();
+	house.balance_source = "manual".into();
+	house.save(f.db()).await.unwrap();
+	f.err(T, "create", entry(b, 100), "StateError").await;
+	f.err(T, "createTransfer", movement(a, b, 100), "StateError")
+		.await;
+	f.err(T, "importRows", import(b, json!([row(1)])), "StateError")
+		.await;
+	f.bad("reconcile", rec(b, 0, false)).await;
+	assert!(f.rows(b).await.is_empty());
+	assert!(f.acc(b).await.reconciled_through_date.is_none());
+	// A manually kept everyday account still takes movements.
+	let mut cash = f.acc(a).await;
+	cash.balance_source = "manual".into();
+	cash.save(f.db()).await.unwrap();
+	f.add(entry(a, 100)).await;
 	f.check().await;
 }

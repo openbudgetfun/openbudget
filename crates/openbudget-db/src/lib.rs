@@ -71,7 +71,7 @@ pub async fn ensure_schema(db: &Db) -> Result<(), OpenBudgetDbError> {
 			db.migrate_startup(
 				MIGRATIONS,
 				Some(include_str!(
-					"../../../migrations/20261215T052126_native_postgres_baseline/schema.json"
+					"../../../migrations/20261220T190354_unique_transaction_external_id/schema.json"
 				)),
 			)
 			.await
@@ -191,10 +191,17 @@ mod tests {
 	#[cfg(feature = "postgres")]
 	fn postgres_checkpoint_matches_the_typed_schema() {
 		let schema = leptoskit_db::schema(Dialect::Postgres).unwrap().without_rename_hints();
-		let snapshot = include_str!("../../../migrations/20261215T052126_native_postgres_baseline/schema.json");
+		let snapshot = include_str!("../../../migrations/20261220T190354_unique_transaction_external_id/schema.json");
 		let checkpoint: leptoskit_db_schema::Schema = serde_json::from_str(snapshot).unwrap();
 		assert!(schema == checkpoint, "generate a new Kit migration and update the startup checkpoint");
-		assert_eq!(MIGRATIONS[0].sql.as_ref(), initial_migration_sql(Dialect::Postgres).unwrap());
+		// The baseline is frozen as shipped. Each later migration's change,
+		// applied to it, must give the DDL the typed schema produces today.
+		let baseline = MIGRATIONS[0].sql.replace(
+			r#"CREATE INDEX "transaction_account_id_external_id_idx" ON "transaction" ("account_id", "external_id");"#,
+			r#"CREATE UNIQUE INDEX "transaction_account_id_external_id_key" ON "transaction" ("account_id", "external_id");"#,
+		);
+		assert_eq!(baseline, initial_migration_sql(Dialect::Postgres).unwrap());
+		assert_eq!(MIGRATIONS.last().unwrap().name, "20261220T190354_unique_transaction_external_id");
 	}
 
 	#[tokio::test]

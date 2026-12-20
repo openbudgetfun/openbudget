@@ -65,7 +65,7 @@ async fn when_another_payee_has_a_rule_then_a_second_rule_is_rejected() {
 	f.check().await;
 }
 #[tokio::test]
-async fn when_two_creates_race_then_exactly_one_rule_survives() {
+async fn when_two_creates_run_in_turn_then_exactly_one_rule_survives() {
 	let f = Fixture::new().await;
 	let k = f.k;
 	let p = f.payee("Shop").await;
@@ -207,7 +207,10 @@ async fn when_an_ordinary_outflow_has_no_envelope_then_the_rule_fills_it() {
 		let t = f
 			.add(with(entry(a, n), json!({"payeeId":p,"lines":lines})))
 			.await;
-		assert_eq!(t["lines"][0]["envelopeId"], want)
+		let [l] = t["lines"].as_array().unwrap().as_slice() else {
+			panic!("one line: {t}")
+		};
+		assert_eq!(l["envelopeId"], want)
 	}
 	f.check().await;
 }
@@ -218,16 +221,18 @@ async fn when_the_account_is_off_budget_or_the_rule_is_disabled_then_it_stays_un
 	let k = f.k;
 	let off = bank(f.db(), k, "GBP", false).await;
 	let p = f.payee("Shop").await;
-	let r = f.rule(&p).await;
-	for account in [off, a] {
-		if account == a {
-			f.ok(R, "update", json!({"ruleId":r,"enabled":false})).await;
-		}
-		assert!(
-			f.add(with(entry(account, -1000), json!({"payeeId":p})))
-				.await["lines"][0]["envelopeId"]
-				.is_null()
-		)
+	f.rule(&p).await;
+	let disabled = f.payee("Disabled shop").await;
+	let r = f.rule(&disabled).await;
+	f.ok(R, "update", json!({"ruleId":r,"enabled":false})).await;
+	for (account, payee) in [(off, &p), (a, &disabled)] {
+		let t = f
+			.add(with(entry(account, -1000), json!({"payeeId":payee})))
+			.await;
+		let [l] = t["lines"].as_array().unwrap().as_slice() else {
+			panic!("one line: {t}")
+		};
+		assert!(l["envelopeId"].is_null())
 	}
 	f.check().await;
 }
@@ -241,15 +246,21 @@ async fn when_importing_a_payee_row_then_the_rule_fills_the_line() {
 	assert_eq!(
 		f.tx(
 			"importRows",
-			import(a, json!([with(row(-1250), json!({"payeeName":"Shop"}))]))
+			import(
+				a,
+				json!([with(row(-1250), json!({"description":"Weekly shop","payeeName":"Shop"}))])
+			)
 		)
 		.await["insertedCount"],
 		1
 	);
-	assert_eq!(
-		f.page(json!({})).await["items"][0]["lines"][0]["envelopeId"],
-		json!(env)
-	);
+	let rows = f.rows(a).await;
+	assert_eq!(rows.len(), 1);
+	let view = f.get(rows[0].id).await;
+	let [l] = view["lines"].as_array().unwrap().as_slice() else {
+		panic!("one line: {view}")
+	};
+	assert_eq!(l["envelopeId"], json!(env));
 	f.check().await;
 }
 #[tokio::test]

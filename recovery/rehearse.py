@@ -19,6 +19,7 @@ HERE = Path(__file__).resolve().parent
 RACE_TESTS = (
     "api::books::tests::postgres::",
     "wallets::tests::postgres::",
+    "api::budget::register::tests::postgres::",
 )
 
 

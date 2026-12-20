@@ -14,6 +14,7 @@ pub fn entitlement_required() -> ApiError {
 		code: "EntitlementRequiredException",
 		message: "OpenBudget Plus is required".into(),
 		reason: None,
+		details: None,
 	}
 }
 
@@ -26,6 +27,7 @@ pub fn rail_unavailable(message: impl Into<String>) -> ApiError {
 		code: "BillingRailUnavailableException",
 		message: message.into(),
 		reason: None,
+		details: None,
 	}
 }
 
@@ -38,5 +40,6 @@ pub fn provider_failed(provider: &str, details: &str) -> ApiError {
 		code: "BillingProviderException",
 		message: format!("The {provider} billing provider failed: {details}"),
 		reason: None,
+		details: None,
 	}
 }

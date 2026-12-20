@@ -229,7 +229,7 @@ async fn latest(state: &BackendState, now: Time) -> Result<Value> {
 
 // The cache belongs to this backend instance. Pending days have a reserved
 // key so simultaneous misses for different pairs coalesce into one request.
-pub(super) fn backfill(state: &BackendState, day: Day) {
+pub(in crate::api::budget) fn backfill(state: &BackendState, day: Day) {
 	if let Ok(mut cache) = state.fx_cache.write()
 		&& cache.len() < 8192
 	{

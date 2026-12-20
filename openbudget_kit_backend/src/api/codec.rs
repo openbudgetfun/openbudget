@@ -136,6 +136,9 @@ pub struct ApiError {
 	pub code: &'static str,
 	pub message: String,
 	pub reason: Option<&'static str>,
+	/// Extra top-level fields an exception class carries on the wire, such
+	/// as the currencies and date of `FxRateUnavailableException`.
+	pub details: Option<Box<serde_json::Map<String, serde_json::Value>>>,
 }
 
 impl ApiError {
@@ -145,6 +148,7 @@ impl ApiError {
 			code: "AuthenticationRequiredException",
 			message: "Authentication required.".into(),
 			reason: None,
+			details: None,
 		}
 	}
 
@@ -154,6 +158,7 @@ impl ApiError {
 			code: "ForbiddenException",
 			message: msg.into(),
 			reason: None,
+			details: None,
 		}
 	}
 
@@ -163,6 +168,7 @@ impl ApiError {
 			code: "NotFoundException",
 			message: msg.into(),
 			reason: None,
+			details: None,
 		}
 	}
 
@@ -172,6 +178,7 @@ impl ApiError {
 			code: "ValidationException",
 			message: msg.into(),
 			reason: None,
+			details: None,
 		}
 	}
 
@@ -181,6 +188,7 @@ impl ApiError {
 			code: "RefreshTokenExpiredException",
 			message: "Refresh token expired.".into(),
 			reason: None,
+			details: None,
 		}
 	}
 
@@ -190,6 +198,7 @@ impl ApiError {
 			code: "RefreshTokenNotFoundException",
 			message: "Refresh token not found.".into(),
 			reason: None,
+			details: None,
 		}
 	}
 
@@ -199,6 +208,7 @@ impl ApiError {
 			code: "PasswordResetException",
 			message: msg.into(),
 			reason: Some(reason),
+			details: None,
 		}
 	}
 
@@ -208,6 +218,23 @@ impl ApiError {
 			code: "JournalDraftChangedException",
 			message: "Journal draft was changed concurrently.".into(),
 			reason: None,
+			details: None,
+		}
+	}
+
+	/// The wire shape of the earlier server's exception: its default message
+	/// plus the pair and the calendar date the rate was needed for.
+	pub fn fx_rate_unavailable(from: &str, to: &str, date: chrono::DateTime<chrono::Utc>) -> Self {
+		let mut details = serde_json::Map::new();
+		details.insert("fromCurrencyCode".into(), from.into());
+		details.insert("toCurrencyCode".into(), to.into());
+		details.insert(
+			"date".into(),
+			date.format("%Y-%m-%dT%H:%M:%S%.3fZ").to_string().into(),
+		);
+		Self {
+			details: Some(Box::new(details)),
+			..Self::fx_unavailable("Exchange rate not available")
 		}
 	}
 
@@ -217,6 +244,7 @@ impl ApiError {
 			code: "FxRateUnavailableException",
 			message: msg.into(),
 			reason: None,
+			details: None,
 		}
 	}
 
@@ -226,6 +254,7 @@ impl ApiError {
 			code: "InternalError",
 			message: msg.into(),
 			reason: None,
+			details: None,
 		}
 	}
 }
@@ -249,6 +278,9 @@ impl IntoResponse for ApiError {
 		});
 		if let Some(reason) = self.reason {
 			body["reason"] = serde_json::Value::String(reason.to_owned());
+		}
+		for (key, value) in self.details.into_iter().flat_map(|d| *d) {
+			body[key] = value;
 		}
 		(
 			self.status,

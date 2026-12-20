@@ -100,7 +100,12 @@ async fn envelope(db: &Db, k: Book) -> Id<Envelope> {
 async fn owner(db: &Db) -> User {
 	let u = Uuid::new_v4();
 	db.execute(Statement {
-		sql: "INSERT INTO auth_accounts (id,created_at) VALUES (?1,?2)".into(),
+		sql: if db.dialect() == Dialect::Postgres {
+			"INSERT INTO auth.accounts (id,created_at) VALUES ($1,$2)"
+		} else {
+			"INSERT INTO auth_accounts (id,created_at) VALUES (?1,?2)"
+		}
+		.into(),
 		args: vec![
 			openbudget_db::Value::Uuid(u),
 			openbudget_db::Value::Timestamp(Utc::now()),
@@ -168,7 +173,9 @@ fn same_money(a: &Value, b: &Value) {
 }
 impl Fixture {
 	async fn new() -> Self {
-		let db = openbudget_db::open_in_memory().await.unwrap();
+		Self::in_db(openbudget_db::open_in_memory().await.unwrap()).await
+	}
+	async fn in_db(db: Db) -> Self {
 		let user = owner(&db).await;
 		let k = entity(&db, user, "GBP").await;
 		let a = bank(&db, k, "GBP", true).await;
@@ -277,15 +284,41 @@ impl Fixture {
 		e.save(self.db()).await.unwrap()
 	}
 	async fn lock(&self) {
+		self.lock_on(DATE).await
+	}
+	async fn lock_on(&self, d: &str) {
 		self.ledger().await;
 		NewLedgerPeriodLock {
 			entity_id: self.k,
-			lock_date: dt(DATE),
+			lock_date: dt(d),
 			set_by: self.user,
 		}
 		.insert(self.db())
 		.await
 		.unwrap();
+	}
+	/// The entity's own calendar day plus `days`, as a request date.
+	async fn today_plus(&self, days: u64) -> String {
+		let today = jiff::Timestamp::now()
+			.in_tz(&self.book().await.time_zone)
+			.unwrap()
+			.date()
+			.to_string();
+		(dt(&today) + Days::new(days)).date_naive().to_string()
+	}
+	/// Archives another book of the same owner and returns it with an account.
+	async fn archived_book(&self) -> (Book, Bank) {
+		let k = entity(self.db(), self.user, "GBP").await;
+		let a = bank(self.db(), k, "GBP", true).await;
+		let mut e = Entity::query()
+			.filter(|x| x.id.eq(k))
+			.one(self.db())
+			.await
+			.unwrap();
+		e.archived_at = Some(dt("2026-01-01"));
+		e.save(self.db()).await.unwrap();
+		self.state.invalidate_entity(k);
+		(k, a)
 	}
 	async fn audits(&self) -> Vec<AuditEvent> {
 		AuditEvent::query().all(self.db()).await.unwrap()
@@ -324,6 +357,9 @@ impl Fixture {
 			.await
 			.unwrap();
 		Box::pin(r.run(T, m, &v)).await.unwrap();
+		// Apply the balance changes inside the transaction first: a balance
+		// write that escaped it would survive the rollback and fail `check`.
+		r.apply_balances().await.unwrap();
 		assert!(self.events().is_empty());
 		r.tx.rollback().await.unwrap();
 		assert!(self.events().is_empty());
@@ -396,6 +432,18 @@ async fn rate(db: &impl Connection, c: &str, r: &str) {
 async fn anonymous(ep: &str, methods: &[&str]) {
 	let f = Fixture::new().await;
 	for m in methods {
+		// The name must be a routed method, or the refusal below would hold
+		// for any name: authentication runs before routing.
+		let routed = Box::pin(dispatch(
+			&f.state,
+			f.user,
+			ep,
+			m,
+			WireFormat::Json,
+			&json!({}),
+		))
+		.await;
+		assert!(!matches!(routed, Ok(None)), "{ep}/{m} is not routed");
 		let err = Box::pin(super::super::dispatch(
 			&f.state,
 			ep,
@@ -480,6 +528,8 @@ async fn ledger_account(f: &Fixture, k: Book, code: &str, archived: bool) -> Uui
 	.uuid()
 }
 mod transaction_writer;
+#[cfg(feature = "history-rehearsal")]
+mod postgres;
 
 #[tokio::test]
 async fn market_uses_latest_usable_side_and_records_older_day() {
@@ -619,6 +669,42 @@ async fn cross_book_transfer_hides_private_peer_and_blocks_one_sided_delete() {
 	.await;
 	f.balance(f.a, -1000).await;
 	f.balance(peer, 1000).await;
+}
+
+#[tokio::test]
+async fn a_transfer_between_two_budgets_of_one_owner_shows_its_peer_on_reads() {
+	let f = Fixture::new().await;
+	let other = entity(f.db(), f.user, "GBP").await;
+	let peer = bank(f.db(), other, "GBP", true).await;
+	let pair = f.pair(movement(f.a, peer, 1000)).await;
+	let key = tid(&pair[0]);
+	let want = &pair[0]["transferPeer"];
+	assert_eq!(want["transactionId"], pair[1]["transaction"]["id"]);
+	assert_eq!(want["accountId"], json!(peer));
+	assert_eq!(want["entityId"], json!(other));
+	assert_eq!(&f.get(key).await["transferPeer"], want);
+	assert_eq!(&f.page(json!({})).await["items"][0]["transferPeer"], want);
+	let dupes = f
+		.tx(
+			"findDuplicates",
+			json!({"accountId":f.a,"date":DATE,"amountMinor":-1000}),
+		)
+		.await;
+	assert_eq!(&dupes[0]["transferPeer"], want);
+	// A viewer of this budget who cannot read the other one sees no peer.
+	let u = owner(f.db()).await;
+	NewEntityMember {
+		entity_id: f.k,
+		user_id: u,
+		invited_by_id: Some(f.user),
+		role: "viewer".into(),
+	}
+	.insert(f.db())
+	.await
+	.unwrap();
+	let seen = f.call_as(u, T, "get", txid(key)).await.unwrap();
+	assert!(seen["transferPeer"].is_null());
+	f.check().await;
 }
 
 #[tokio::test]

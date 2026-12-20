@@ -82,22 +82,29 @@ async fn scopes_ids_per_account_and_inserts_a_repeated_batch_id_once() {
 	f.balance(a, 400).await;
 	f.check().await;
 }
+/// A row the register created, then tagged with a bank identifier the way
+/// the earlier writer's internal metadata path stored one. No RPC accepts an
+/// identifier on create.
+async fn created_with_external_id(f: &Fixture, a: Bank, n: i64, external: &str) -> Tid {
+	let key = tid(&f.add(entry(a, n)).await);
+	let mut t = header(f.db(), key).await.unwrap();
+	t.external_id = Some(external.into());
+	t.save(f.db()).await.unwrap();
+	key
+}
 #[tokio::test]
 async fn an_existing_duplicate_skips_payload_validation() {
 	let f = Fixture::new().await;
 	let a = f.a;
-	f.tx(
-		"importRows",
-		import(a, json!([with(row(-100), json!({"externalId":"bank-9"}))])),
-	)
-	.await;
+	created_with_external_id(&f, a, -100, "bank-9").await;
 	f.events();
+	let future = f.today_plus(5).await;
 	assert_eq!(
 		f.tx(
 			"importRows",
 			import(
 				a,
-				json!([{"externalId":"bank-9","amountMinor":0,"date":"2099-01-01"}])
+				json!([{"externalId":"bank-9","amountMinor":0,"date":future,"description":""}])
 			)
 		)
 		.await,
@@ -124,7 +131,11 @@ async fn a_rejected_row_never_claims_its_id_for_a_later_row() {
 		)
 		.await;
 	assert_eq!(v["insertedCount"], 1);
-	assert!(v["errors"][0].as_str().unwrap().starts_with("0:"));
+	assert_eq!(v["errors"].as_array().unwrap().len(), 1);
+	assert!(v["errors"][0].as_str().unwrap().starts_with("0: "));
+	let rows = f.rows(a).await;
+	assert_eq!(rows.len(), 1);
+	assert_eq!(rows[0].amount_minor, 500);
 	f.balance(a, 500).await;
 	f.check().await;
 }
@@ -177,12 +188,16 @@ async fn a_period_lock_rejects_one_row_not_the_whole_import() {
 			"importRows",
 			import(
 				a,
-				json!([row(-100), with(row(-200), json!({"date":"2026-03-11"}))]),
+				json!([row(-100), with(row(-200), json!({"date":"2026-03-11","description":"After"}))]),
 			),
 		)
 		.await;
 	assert_eq!(v["insertedCount"], 1);
-	assert!(v["errors"][0].as_str().unwrap().contains("period lock"));
+	let [e] = v["errors"].as_array().unwrap().as_slice() else {
+		panic!("one error: {v}")
+	};
+	assert!(e.as_str().unwrap().starts_with("0: "));
+	assert!(e.as_str().unwrap().contains("period lock"));
 	f.balance(a, -200).await;
 	f.check().await;
 }
@@ -344,10 +359,18 @@ async fn one_net_delta_lands_a_balance_a_per_row_step_would_overflow() {
 	f.check().await;
 }
 #[tokio::test]
-async fn concurrent_identical_imports_keep_one_copy_and_one_balance() {
+async fn sequential_identical_imports_keep_one_copy_and_one_balance() {
 	let f = Fixture::new().await;
 	let a = f.a;
-	let v = import(a, json!((10..15).map(row).collect::<Vec<_>>()));
+	let rows = (0..5)
+		.map(|i| {
+			with(
+				row(10 + i),
+				json!({"externalId":format!("row-{i}"),"description":format!("Row {i}")}),
+			)
+		})
+		.collect::<Vec<_>>();
+	let v = import(a, json!(rows));
 	let (x, y) = tokio::join!(f.tx("importRows", v.clone()), f.tx("importRows", v));
 	for key in ["insertedCount", "skippedDuplicateCount"] {
 		assert_eq!(x[key].as_i64().unwrap() + y[key].as_i64().unwrap(), 5)
@@ -357,6 +380,65 @@ async fn concurrent_identical_imports_keep_one_copy_and_one_balance() {
 	assert_eq!(f.rows(a).await.len(), 5);
 	f.balance(a, 60).await;
 	f.check().await;
+}
+fn imported(f: &Fixture, a: Bank, n: i64, external: &str) -> Transaction {
+	NewTransaction {
+		entity_id: f.k,
+		account_id: a,
+		date: dt(DATE),
+		amount_minor: n,
+		base_amount_minor: n,
+		fx_rate: "1".into(),
+		fx_rate_date: dt(DATE),
+		fx_rate_source: "identity".into(),
+		kind: "standard".into(),
+		status: "uncleared".into(),
+		flag: None,
+		payee_id: None,
+		description: "Bank sync".into(),
+		memo: None,
+		external_id: Some(external.into()),
+		recurring_transaction_id: None,
+		revision: 0,
+	}
+	.into_row()
+}
+#[tokio::test]
+async fn the_unique_index_turns_away_an_identifier_stored_after_the_duplicate_read() {
+	let f = Fixture::new().await;
+	let a = f.a;
+	let v = import(a, json!([]));
+	let r = Register::start(&f.state, f.user, T, "importRows", &v)
+		.await
+		.unwrap();
+	// Another writer's row, stored after the import read the identifiers.
+	let theirs = imported(&f, a, -100, "late");
+	openbudget_db::insert_many_fast(&r.tx, vec![theirs.clone()])
+		.await
+		.unwrap();
+	let mine = imported(&f, a, -100, "late");
+	let fresh = imported(&f, a, -300, "fresh");
+	let elsewhere = imported(&f, f.b, -100, "late");
+	let stored = r
+		.insert_new(&[mine.clone(), fresh.clone(), elsewhere.clone()])
+		.await
+		.unwrap();
+	assert_eq!(stored, HashSet::from([fresh.id, elsewhere.id]));
+	r.tx.rollback().await.unwrap();
+	// The index itself: a second row with one account and identifier fails.
+	openbudget_db::insert_many_fast(f.db(), vec![imported(&f, a, -1, "x")])
+		.await
+		.unwrap();
+	assert!(
+		openbudget_db::insert_many_fast(f.db(), vec![imported(&f, a, -1, "x")])
+			.await
+			.is_err()
+	);
+	assert!(
+		openbudget_db::insert_many_fast(f.db(), vec![imported(&f, f.b, -1, "x")])
+			.await
+			.is_ok()
+	);
 }
 #[tokio::test]
 async fn a_foreign_row_keeps_the_market_rate_date_and_exact_base() {
@@ -415,35 +497,54 @@ async fn payee_rules_and_new_payees_follow_the_create_path() {
 	let p = f.payee("Corner shop").await;
 	f.rule(&p).await;
 	let rows = [
-		(-500, " Corner shop "),
-		(-700, "Corner shop"),
-		(-300, "New shop"),
-		(-400, "New shop"),
+		(-500, "Shop 1", " Corner shop "),
+		(-700, "Shop 2", "Corner shop"),
+		(-300, "New 1", "New shop"),
+		(-400, "New 2", "New shop"),
 	]
-	.map(|(n, name)| with(row(n), json!({"payeeName":name})));
+	.map(|(n, d, name)| with(row(n), json!({"description":d,"payeeName":name})));
 	assert_eq!(
 		f.tx("importRows", import(a, json!(rows))).await["insertedCount"],
 		4
 	);
-	let q = f.payee("New shop").await;
 	let stored = f.rows(a).await;
-	for pid in [&p, &q] {
-		assert_eq!(
-			stored.iter().filter(|t| json!(t.payee_id) == *pid).count(),
-			2
-		)
+	let ruled = stored
+		.iter()
+		.filter(|t| json!(t.payee_id) == p)
+		.collect::<Vec<_>>();
+	assert_eq!(ruled.len(), 2);
+	for t in ruled {
+		let lines = f.get(t.id).await["lines"].clone();
+		let [l] = lines.as_array().unwrap().as_slice() else {
+			panic!("one line: {lines}")
+		};
+		assert_eq!(l["envelopeId"], json!(env))
 	}
-	for t in &stored {
-		if json!(t.payee_id) == p {
-			assert_eq!(f.get(t.id).await["lines"][0]["envelopeId"], json!(env))
-		}
-	}
-	let dup = with(row(-500), json!({"payeeName":"Ghost shop"}));
+	let named = async |name: &str| {
+		f.payees()
+			.await
+			.as_array()
+			.unwrap()
+			.iter()
+			.filter(|x| x["name"] == name)
+			.cloned()
+			.collect::<Vec<_>>()
+	};
+	let [q] = named("New shop").await.try_into().unwrap();
+	assert_eq!(
+		stored.iter().filter(|t| json!(t.payee_id) == q["id"]).count(),
+		2
+	);
+	created_with_external_id(&f, a, -100, "dup-id").await;
+	let dup = with(
+		row(-100),
+		json!({"externalId":"dup-id","description":"","payeeName":"Ghost shop"}),
+	);
 	assert_eq!(
 		f.tx("importRows", import(a, json!([dup]))).await["skippedDuplicateCount"],
 		1
 	);
-	assert_eq!(f.payees().await.as_array().unwrap().len(), 2);
+	assert!(named("Ghost shop").await.is_empty());
 	f.check().await;
 }
 #[tokio::test]
@@ -461,5 +562,19 @@ async fn the_service_and_endpoint_delegate_to_the_writer() {
 		1
 	);
 	f.balance(a, -300).await;
+	f.check().await;
+}
+#[tokio::test]
+async fn an_import_row_without_a_description_fails_the_whole_call() {
+	let f = Fixture::new().await;
+	let a = f.a;
+	let v = import(
+		a,
+		json!([row(-100), {"date":DATE,"amountMinor":-200}, with(row(-300), json!({"description":null}))]),
+	);
+	let e = f.call_as(f.user, T, "importRows", v).await.unwrap_err();
+	assert_eq!(e.code, BAD);
+	assert!(e.message.contains("rows[1].description"), "{}", e.message);
+	assert!(f.rows(a).await.is_empty());
 	f.check().await;
 }

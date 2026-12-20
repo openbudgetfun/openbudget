@@ -7,7 +7,11 @@ use openbudget_db::NewAuditEvent;
 
 pub(super) fn posting(a: &Account) -> Result<()> {
 	// Older native accounts used "manual" for a transaction-backed balance.
-	if !matches!(a.balance_source.as_str(), "transactions" | "manual") {
+	// An account the reports value from valuations takes no movements, the
+	// same classification net worth uses.
+	if !matches!(a.balance_source.as_str(), "transactions" | "manual")
+		|| super::super::reports::valuation_account(a)
+	{
 		return Err(ApiError {
 			code: "StateError",
 			..invalid("Transaction writes require a transactions account")
@@ -93,6 +97,9 @@ pub(super) fn new_header(
 		fx_rate_date: p.date,
 		fx_rate_source: p.source,
 		kind: "standard".into(),
+		// PARITY-SEAM: the earlier server also let create and update set
+		// "reconciled" directly, outside reconciliation and the setStatus
+		// guard. Kept for parity; decide whether only reconcile may set it.
 		status: status(v)?,
 		flag: flag(v)?,
 		payee_id: None,
@@ -435,10 +442,10 @@ impl Register {
 		Ok(Value::Null)
 	}
 	pub(super) async fn bulk(&mut self, m: &str, v: &Value) -> Result<Value> {
-		let status = if m == "bulkSetStatus" && v["status"].is_null() {
-			"cleared".into()
-		} else {
-			status(v)?
+		let status = match m {
+			"bulkSetStatus" if v["status"].is_null() => "cleared".into(),
+			"setStatus" if v["status"].is_null() => return Err(invalid("status is required")),
+			_ => status(v)?,
 		};
 		if m != "setFlag" && status == "reconciled" {
 			return Err(invalid("Reconciled status is set only by reconciliation"));

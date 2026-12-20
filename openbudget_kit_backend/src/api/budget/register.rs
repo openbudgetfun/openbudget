@@ -108,7 +108,10 @@ fn writable_date(e: &Entity, d: Day, statement: bool) -> Result<()> {
 	Ok(())
 }
 fn status(v: &Value) -> Result<String> {
-	match v["status"].as_str().unwrap_or("uncleared") {
+	if v["status"].is_null() {
+		return Ok("uncleared".into());
+	}
+	match v["status"].as_str().unwrap_or_default() {
 		s @ ("uncleared" | "cleared" | "reconciled") => Ok(s.to_owned()),
 		_ => Err(invalid("Invalid transaction status")),
 	}
@@ -190,6 +193,9 @@ struct Register {
 	books: HashMap<Book, Entity>,
 	changes: Vec<Change>,
 	deltas: HashMap<Bank, i128>,
+	/// Days a market rate was missing for. The exchange-rate module is asked
+	/// to fill them once this register's transaction has ended.
+	missing_rates: Vec<Day>,
 }
 impl Register {
 	fn book(&self, k: Book) -> Result<&Entity> {
@@ -217,15 +223,66 @@ impl Register {
 			self.changes.push(before)
 		}
 	}
-	async fn finish(mut self) -> Result<()> {
-		for (k, delta) in std::mem::take(&mut self.deltas) {
-			if delta == 0 {
-				continue;
-			}
-			let mut a = self.bank(k).await?;
-			a.balance_minor = safe(i128::from(a.balance_minor) + delta, "Account balance")?;
-			a.save(&self.tx).await?;
+	/// Whether the caller may read `k`, by the rule `require_entity` uses
+	/// for viewers. Used for rows outside the books this call locked, such as
+	/// the other leg of a transfer between two budgets.
+	async fn readable(&self, k: Book) -> Result<bool> {
+		if self.books.contains_key(&k) {
+			return Ok(true);
 		}
+		let Some(e) = Entity::query().filter(|e| e.id.eq(k)).first(&self.tx).await? else {
+			return Ok(false);
+		};
+		Ok(e.owner_id == self.user
+			|| EntityMember::query()
+				.filter(|r| r.user_id.eq(self.user) & r.entity_id.eq(k))
+				.first(&self.tx)
+				.await?
+				.is_some_and(|r| RoleLevel::Viewer.granted_to_member(&r.role)))
+	}
+	/// Adds each account's net change in one statement per account, in id
+	/// order, so a concurrent edit of other account columns or of the balance
+	/// itself is never overwritten. A result outside the safe range changes
+	/// nothing and fails the call.
+	async fn apply_balances(&mut self) -> Result<()> {
+		let mut deltas = std::mem::take(&mut self.deltas)
+			.into_iter()
+			.filter(|(_, d)| *d != 0)
+			.collect::<Vec<_>>();
+		deltas.sort_by_key(|(k, _)| k.uuid());
+		let sql = "UPDATE account SET balance_minor=balance_minor+$1, updated_at=$2 WHERE id=$3 \
+			AND entity_id=$4 AND balance_minor+$1 BETWEEN $5 AND $6 RETURNING balance_minor";
+		let sql = if self.tx.dialect() == Dialect::Sqlite {
+			sql.replace('$', "?")
+		} else {
+			sql.to_owned()
+		};
+		for (k, delta) in deltas {
+			let a = self.bank(k).await?;
+			let delta = i64::try_from(delta)
+				.map_err(|_| invalid("Account balance exceeds the safe minor-unit range"))?;
+			let updated = self
+				.tx
+				.fetch(Statement {
+					sql: sql.clone(),
+					args: vec![
+						openbudget_db::Value::Int(delta),
+						openbudget_db::Value::Timestamp(Utc::now()),
+						openbudget_db::Value::Uuid(k.uuid()),
+						openbudget_db::Value::Uuid(a.entity_id.uuid()),
+						openbudget_db::Value::Int(-MAX_SAFE_MINOR),
+						openbudget_db::Value::Int(MAX_SAFE_MINOR),
+					],
+				})
+				.await?;
+			if updated.is_empty() {
+				return Err(invalid("Account balance exceeds the safe minor-unit range"));
+			}
+		}
+		Ok(())
+	}
+	async fn finish(mut self) -> Result<()> {
+		self.apply_balances().await?;
 		self.tx.commit().await?;
 		for c in self.changes {
 			let _ = CHANGES.send(c);
@@ -364,6 +421,7 @@ impl Register {
 			view_reads: Default::default(),
 			changes: vec![],
 			deltas: HashMap::new(),
+			missing_rates: vec![],
 		})
 	}
 	async fn run(&mut self, endpoint: &str, m: &str, v: &Value) -> Result<Value> {
@@ -415,7 +473,21 @@ pub(super) async fn dispatch(
 		return Ok(None);
 	}
 	let mut r = Register::start(state, user, endpoint, m, v).await?;
-	let result = Box::pin(r.run(endpoint, m, v)).await?;
-	r.finish().await?;
-	Ok(Some(encode_response(fmt, &result)))
+	let result = Box::pin(r.run(endpoint, m, v)).await;
+	let mut missing = std::mem::take(&mut r.missing_rates);
+	let result = match result {
+		Ok(result) => r.finish().await.map(|()| result),
+		Err(err) => {
+			drop(r);
+			Err(err)
+		}
+	};
+	if let Err(err) = &result {
+		missing.extend(fx::missing_day(err));
+	}
+	// The transaction has ended: the request cannot see or block the fill.
+	for d in missing {
+		super::reports::request_rate_backfill(state, d.date_naive());
+	}
+	Ok(Some(encode_response(fmt, &result?)))
 }
