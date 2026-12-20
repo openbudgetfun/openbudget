@@ -6,6 +6,7 @@
 //! results it asked for; nothing in a request names the person.
 
 pub mod citations;
+pub mod clock;
 pub mod completions;
 pub mod context;
 pub mod egress;
@@ -17,6 +18,7 @@ pub mod pricing;
 pub mod prompt;
 pub mod proposals;
 pub mod provider;
+pub mod search;
 pub mod spending;
 #[cfg(test)]
 pub mod testing;

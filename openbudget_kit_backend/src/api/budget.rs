@@ -7,6 +7,8 @@ mod household;
 mod onboarding_tests;
 mod peers;
 pub(super) mod register;
+// The Money guide reads the register through its own query.
+pub(in crate::api) use register::list_transactions;
 pub mod reports;
 
 pub use household::post_due_for_every_entity;

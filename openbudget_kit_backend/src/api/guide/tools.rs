@@ -88,7 +88,7 @@ const PROPOSE_TOOLS: [&str; 6] = [
 ];
 
 /// Tools that default `entityId` to the conversation's entity.
-const SCOPED_DEFAULTS: [&str; 2] = ["search_transactions", "search_knowledge"];
+const SCOPED_DEFAULTS: [&str; 1] = ["search_knowledge"];
 
 const TAX_TOOLS: [&str; 4] = ["get_tax_report", "get_tax_summary", "get_tax_calendar", "list_tax_categories"];
 
@@ -247,6 +247,7 @@ async fn dispatch(state: &BackendState, context: ToolContext, name: &str, mut ar
 		"ask_budget_question" => views::ask_budget_question(state, user, entity, &args).await.map_err(api),
 		"get_agent_ui_reference" => views::ui_reference(state, user, entity, &args).await.map_err(api),
 		"search_knowledge" => search_knowledge(state, context, &args).await.map_err(api),
+		"search_transactions" => super::search::search_transactions(state, context, &args).await.map_err(api),
 		"get_spending_summary" => {
 			let entity_id: Id<Entity> = require_uuid(&args, "entityId").map_err(api)?;
 			super::spending::summary(state, user, entity_id, &args).await.map_err(api)
@@ -254,6 +255,7 @@ async fn dispatch(state: &BackendState, context: ToolContext, name: &str, mut ar
 		"propose_move_money" => propose_move_money(state, context, &args).await.map_err(api),
 		"propose_transaction_tax_category" => propose_transaction_tax(state, context, &args).await.map_err(api),
 		"propose_envelope_tax_category" => propose_envelope_tax(state, context, &args).await.map_err(api),
+		_ if crate::api::planning::guide_names(true).any(|n| n == name) => planning_tool(state, context, name, args).await.map_err(api),
 		_ => {
 			if !args.is_object() {
 				args = json!({});
@@ -267,20 +269,10 @@ async fn dispatch(state: &BackendState, context: ToolContext, name: &str, mut ar
 			if target.as_deref().is_some_and(|raw| uuid::Uuid::parse_str(raw.trim()).is_err()) {
 				return Err("Argument \"entityId\" must be a UUID.".to_owned());
 			}
-			// PARITY-SEAM: the remaining reads, the purchase, goal and
-			// imagine tools, and the two propose tools below run through
-			// the native MCP implementations, which other workstreams own.
-			// Several are shallower than the earlier server's (tax reports
-			// use the self-employment totals only; plan_goal,
-			// get_income_ideas and the idea lists answer with a disclaimer
-			// alone).
+			// PARITY-SEAM: the tax tools run through the native MCP
+			// implementations until the tax workstream merges; they use the
+			// self-employment totals only and list no `sources`.
 			let mut out = run_native_tool(state, user, AccessLevel::Propose, name, args).await?;
-			if name == "propose_remember_preference" || name == "propose_set_goal" {
-				attach_conversation(state, &out, context).await;
-				if let Some(id) = out.pointer("/proposal/id").cloned() {
-					out["proposalId"] = id;
-				}
-			}
 			if TAX_TOOLS.contains(&name) {
 				with_guidance(state, user, target.as_deref(), name, &mut out).await?;
 			}
@@ -289,11 +281,29 @@ async fn dispatch(state: &BackendState, context: ToolContext, name: &str, mut ar
 	}
 }
 
-/// The native propose tools create a proposal without a conversation; the
+/// The goal, imagine, purchase and notice tools, through the planning
+/// module's own reads and calculations, so the guide answers with what
+/// `goal/plan`, `imagine/future` and the rest answer. The tool's budget
+/// defaults to the conversation's, and planning checks the caller's role.
+async fn planning_tool(state: &BackendState, context: ToolContext, name: &str, mut args: Value) -> Result<Value, ApiError> {
+	if !args.is_object() {
+		args = json!({});
+	}
+	if args.get("entityId").is_none_or(Value::is_null) {
+		args["entityId"] = json!(context.entity_id.to_string());
+	}
+	let out = Box::pin(crate::api::planning::guide_call(state, context.user_id, context.can_propose, name, &args)).await?;
+	if out.get("proposalId").is_some() {
+		attach_conversation(state, &out, context).await;
+	}
+	Ok(out)
+}
+
+/// The planning propose tools create a proposal without a conversation; the
 /// guide's proposals carry the conversation that suggested them.
 async fn attach_conversation(state: &BackendState, out: &Value, context: ToolContext) {
 	let Some(conversation) = context.conversation_id else { return };
-	let Some(id) = out.pointer("/proposal/id").and_then(Value::as_str) else { return };
+	let Some(id) = out.get("proposalId").and_then(Value::as_str) else { return };
 	let Ok(id) = crate::api::state::parse_id::<AgentProposal>(id, "proposalId") else { return };
 	if let Ok(Some(mut row)) = AgentProposal::query()
 		.filter(|p| p.id.eq(id) & p.user_id.eq(context.user_id))
@@ -319,7 +329,7 @@ async fn with_guidance(
 	let id = crate::api::state::parse_id::<Entity>(raw, "entityId").map_err(|e| e.message)?;
 	let (row, _) = state.require_entity(user, id, RoleLevel::Viewer).await.map_err(|e| e.message)?;
 	let shape = EntityShape::from(&row);
-	let year = jurisdiction::start_year_for(&shape, Utc::now()).ok();
+	let year = jurisdiction::start_year_for(&shape, super::clock::now(state)).ok();
 	let block = guidance::block(
 		&row.country_code,
 		year.and_then(|y| guidance::rules_version_for(&row.country_code, y)).as_deref(),
@@ -361,7 +371,7 @@ async fn search_knowledge(state: &BackendState, context: ToolContext, args: &Val
 		None => context.entity_id,
 	};
 	let (entity, _) = state.require_entity(context.user_id, entity_id, RoleLevel::Viewer).await?;
-	knowledge::search_knowledge_result(&EntityShape::from(&entity), args, Utc::now())
+	knowledge::search_knowledge_result(&EntityShape::from(&entity), args, super::clock::now(state))
 }
 
 /// The entity's current plan month, yyyymm, on its local date.

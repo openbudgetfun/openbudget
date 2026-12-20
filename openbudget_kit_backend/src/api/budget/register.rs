@@ -456,6 +456,21 @@ impl Register {
 	}
 }
 
+/// One page of a budget's register for an in-process reader such as the
+/// Money guide: the same role check, SQL filters (date, search, envelope,
+/// account, cursor), order and row shape as `transaction/list`, without the
+/// RPC's encoding.
+///
+/// # Errors
+///
+/// Whatever `transaction/list` answers for the same query.
+pub(in crate::api) async fn list_transactions(state: &BackendState, user: User, query: &Value) -> Result<Value> {
+	let r = Register::start(state, user, "transaction", "list", query).await?;
+	let page = r.query("list", query).await?;
+	r.finish().await?;
+	Ok(page)
+}
+
 pub(super) async fn dispatch(
 	state: &BackendState,
 	user: User,

@@ -3,29 +3,16 @@
 //! currency.
 //!
 //! The native MCP tool of the same name answers only with total inflow and
-//! outflow; the guide keeps the earlier server's fuller answer. It counts
-//! what the spending report counts: lines of on-budget accounts, in base
-//! currency, leaving out transfers between two on-budget accounts of the
-//! same budget.
+//! outflow; the guide keeps the earlier server's fuller answer, built from
+//! the spending report's own rows so the two never disagree.
 
 use std::collections::BTreeMap;
-use std::collections::HashMap;
-use std::collections::HashSet;
 
 use chrono::Datelike;
-use chrono::NaiveDate;
-use chrono::TimeZone;
 use chrono::Utc;
 use leptoskit_auth::Account as AuthAccount;
-use openbudget_core::budgeting::month_key_of;
-use openbudget_db::Account;
-use openbudget_db::Category;
 use openbudget_db::Entity;
-use openbudget_db::Envelope;
 use openbudget_db::Id;
-use openbudget_db::Transaction;
-use openbudget_db::TransactionLine;
-use openbudget_db::Transfer;
 use serde_json::Value;
 use serde_json::json;
 
@@ -68,19 +55,26 @@ pub fn last_months(entity: &Entity, months: u32) -> Vec<i32> {
 	keys
 }
 
-fn first_day(key: i32) -> chrono::DateTime<Utc> {
-	let date = NaiveDate::from_ymd_opt(key / 100, u32::try_from(key % 100).unwrap_or(1), 1).unwrap_or_default();
-	Utc.from_utc_datetime(&date.and_hms_opt(0, 0, 0).unwrap_or_default())
-}
-
-fn next_month(key: i32) -> i32 {
-	if key % 100 == 12 { (key / 100 + 1) * 100 + 1 } else { key + 1 }
-}
-
 fn add(a: i64, b: i64) -> Result<i64, ApiError> {
 	a.checked_add(b)
 		.filter(|n| n.unsigned_abs() <= openbudget_money::MAX_SAFE_MINOR.unsigned_abs())
 		.ok_or_else(|| ApiError::validation("Spending exceeds the safe minor-unit range"))
+}
+
+fn int(row: &Value, key: &str) -> Result<i64, ApiError> {
+	row[key].as_i64().ok_or_else(|| ApiError::internal("Invalid spending report row"))
+}
+
+/// Adds one report row to its group's totals.
+fn add_row(groups: &mut BTreeMap<String, Totals>, id: Option<String>, row: &Value, inflow: i64, outflow: i64) -> Result<(), ApiError> {
+	let total = groups.entry(id.clone().unwrap_or_default()).or_insert_with(|| Totals {
+		name: row["name"].as_str().unwrap_or_default().to_owned(),
+		id,
+		..Totals::default()
+	});
+	total.inflow = add(total.inflow, inflow)?;
+	total.outflow = add(total.outflow, outflow)?;
+	Ok(())
 }
 
 /// Builds the summary for the entity the caller may read.
@@ -102,95 +96,45 @@ pub async fn summary(state: &BackendState, user: Id<AuthAccount>, entity_id: Id<
 	}
 	let keys = last_months(&entity, u32::try_from(months).unwrap_or(12));
 	let (from, to) = (keys[0], keys[keys.len() - 1]);
-	let (start, end) = (first_day(from), first_day(next_month(to)));
-	let eid = entity.id;
-	let db = &state.db;
-
-	let accounts = Account::query().filter(|a| a.entity_id.eq(eid)).all(db).await?;
-	let on_budget: HashSet<Id<Account>> = accounts.iter().filter(|a| a.on_budget).map(|a| a.id).collect();
-	let all = Transaction::query()
-		.filter(|t| t.entity_id.eq(eid) & t.date.gte(start) & t.date.lt(end))
-		.all(db)
-		.await?;
-	let counted_ids: Vec<Id<Transaction>> = all.iter().filter(|t| on_budget.contains(&t.account_id)).map(|t| t.id).collect();
-	// A transfer between two on-budget accounts of this budget moves money
-	// without spending it.
-	let entity_tx = Transaction::query().filter(|t| t.entity_id.eq(eid)).all(db).await?;
-	let on_budget_tx: HashSet<Id<Transaction>> =
-		entity_tx.iter().filter(|t| on_budget.contains(&t.account_id)).map(|t| t.id).collect();
-	let mut internal: HashSet<Id<Transaction>> = HashSet::new();
-	if !counted_ids.is_empty() {
-		let mut transfers = Transfer::query()
-			.filter(|f| f.from_transaction_id.in_list(counted_ids.clone()))
-			.all(db)
-			.await?;
-		transfers.extend(Transfer::query().filter(|f| f.to_transaction_id.in_list(counted_ids.clone())).all(db).await?);
-		for transfer in transfers {
-			if on_budget_tx.contains(&transfer.from_transaction_id) && on_budget_tx.contains(&transfer.to_transaction_id) {
-				internal.insert(transfer.from_transaction_id);
-				internal.insert(transfer.to_transaction_id);
-			}
-		}
-	}
-	let counted: Vec<&Transaction> = all
-		.iter()
-		.filter(|t| on_budget.contains(&t.account_id) && !internal.contains(&t.id))
-		.collect();
-	let ids: Vec<Id<Transaction>> = counted.iter().map(|t| t.id).collect();
-	let lines = if ids.is_empty() {
-		Vec::new()
-	} else {
-		TransactionLine::query().filter(|l| l.transaction_id.in_list(ids.clone())).all(db).await?
+	// The spending report counts the lines: on-budget accounts, base
+	// currency, transfers between two on-budget accounts of this budget left
+	// out, and a header without lines as one line without an envelope.
+	let report = |grouping: &str, by_month: bool| {
+		json!({
+			"entityId": entity.id.to_string(),
+			"fromMonth": from,
+			"toMonth": to,
+			"grouping": grouping,
+			"byMonth": by_month,
+		})
 	};
-	let envelopes = Envelope::query().filter(|e| e.entity_id.eq(eid)).all(db).await?;
-	let categories = Category::query().filter(|c| c.entity_id.eq(eid)).all(db).await?;
-	let envelope_of: HashMap<Id<Envelope>, &Envelope> = envelopes.iter().map(|e| (e.id, e)).collect();
-	let category_of: HashMap<Id<Category>, &Category> = categories.iter().map(|c| (c.id, c)).collect();
-	let mut lines_of: HashMap<Id<Transaction>, Vec<&TransactionLine>> = HashMap::new();
-	for line in &lines {
-		lines_of.entry(line.transaction_id).or_default().push(line);
-	}
+	let by_envelope_month = crate::api::budget::reports::spending(state, user, &report("envelope", true)).await?;
+	let by_category_rows = crate::api::budget::reports::spending(state, user, &report("category", false)).await?;
 
 	let mut income_by_month: BTreeMap<i32, i64> = keys.iter().map(|k| (*k, 0)).collect();
 	let mut outflow_by_month: BTreeMap<i32, i64> = keys.iter().map(|k| (*k, 0)).collect();
 	let mut by_envelope: BTreeMap<String, Totals> = BTreeMap::new();
 	let mut by_category: BTreeMap<String, Totals> = BTreeMap::new();
-	for transaction in &counted {
-		let month = month_key_of(transaction.date.date_naive());
-		// A transaction without lines counts as one line without an envelope.
-		let amounts: Vec<(Option<Id<Envelope>>, i64)> = match lines_of.get(&transaction.id) {
-			Some(lines) if !lines.is_empty() => lines.iter().map(|l| (l.envelope_id, l.base_amount_minor)).collect(),
-			_ => vec![(None, transaction.base_amount_minor)],
-		};
-		for (envelope_id, amount) in amounts {
-			let envelope = envelope_id.and_then(|id| envelope_of.get(&id).copied());
-			let (inflow, outflow) = if amount > 0 { (amount, 0) } else { (0, amount) };
-			if let Some(total) = outflow_by_month.get_mut(&month) {
-				*total = add(*total, outflow)?;
-			}
-			if envelope.is_none()
-				&& let Some(total) = income_by_month.get_mut(&month)
-			{
-				*total = add(*total, inflow)?;
-			}
-			let envelope_key = envelope.map(|e| e.id.to_string()).unwrap_or_default();
-			let row = by_envelope.entry(envelope_key).or_insert_with(|| Totals {
-				id: envelope.map(|e| e.id.to_string()),
-				name: envelope.map_or_else(|| "No envelope".to_owned(), |e| e.name.clone()),
-				..Totals::default()
-			});
-			row.inflow = add(row.inflow, inflow)?;
-			row.outflow = add(row.outflow, outflow)?;
-			let category = envelope.and_then(|e| category_of.get(&e.category_id).copied());
-			let category_key = category.map(|c| c.id.to_string()).unwrap_or_default();
-			let row = by_category.entry(category_key).or_insert_with(|| Totals {
-				id: category.map(|c| c.id.to_string()),
-				name: category.map_or_else(|| "No category".to_owned(), |c| c.name.clone()),
-				..Totals::default()
-			});
-			row.inflow = add(row.inflow, inflow)?;
-			row.outflow = add(row.outflow, outflow)?;
+	let rows = |value: &Value| value.as_array().cloned().unwrap_or_default();
+	for row in rows(&by_envelope_month) {
+		let (inflow, outflow) = (int(&row, "inflowMinor")?, int(&row, "outflowMinor")?);
+		let month = row["month"].as_i64().and_then(|m| i32::try_from(m).ok()).unwrap_or(0);
+		let id = row["groupId"].as_str().map(str::to_owned);
+		if let Some(total) = outflow_by_month.get_mut(&month) {
+			*total = add(*total, outflow)?;
 		}
+		// Money in without an envelope is income; money in on an envelope is
+		// a refund of spending.
+		if id.is_none()
+			&& let Some(total) = income_by_month.get_mut(&month)
+		{
+			*total = add(*total, inflow)?;
+		}
+		add_row(&mut by_envelope, id, &row, inflow, outflow)?;
+	}
+	for row in rows(&by_category_rows) {
+		let (inflow, outflow) = (int(&row, "inflowMinor")?, int(&row, "outflowMinor")?);
+		add_row(&mut by_category, row["groupId"].as_str().map(str::to_owned), &row, inflow, outflow)?;
 	}
 
 	let sorted = |rows: BTreeMap<String, Totals>| {

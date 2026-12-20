@@ -229,7 +229,6 @@ async fn then_tokens_and_cost_come_from_the_recorded_usage() {
 }
 
 #[tokio::test]
-#[ignore = "PARITY-SEAM: the native turn reads the real clock (no scenario date), and the native search_transactions has no date filter, base currency or lines"]
 async fn accounting_searches_use_the_2026_conversation_book_on_a_future_host() {
 	let harness = harness().await;
 	let entity = harness.entity_for("ae_company").await;

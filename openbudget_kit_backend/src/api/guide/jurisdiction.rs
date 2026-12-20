@@ -185,6 +185,7 @@ pub fn rules_unavailable(message: String) -> ApiError {
 		code: "TaxRulesUnavailableException",
 		message,
 		reason: None,
+		..ApiError::validation(String::new())
 	}
 }
 

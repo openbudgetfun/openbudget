@@ -357,7 +357,7 @@ pub async fn entity_brief(state: &BackendState, entity: &Entity) -> Result<Strin
 	prompt::brief(
 		&EntityShape::from(entity),
 		&entity.base_currency_code,
-		Utc::now(),
+		super::clock::now(state),
 		profile,
 		None,
 	)

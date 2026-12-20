@@ -7,7 +7,6 @@
 //! leaves the proposal pending. Every id in a payload is checked against
 //! the proposal's own budget.
 
-use chrono::Duration;
 use chrono::Utc;
 use leptoskit_auth::Account as AuthAccount;
 use openbudget_db::AgentConversation;
@@ -17,8 +16,6 @@ use openbudget_db::Envelope;
 use openbudget_db::Id;
 use openbudget_db::MonthlyAllocation;
 use openbudget_db::NewAgentProposal;
-use openbudget_db::NewLifeGoal;
-use openbudget_db::NewLifePreference;
 use openbudget_db::NewMonthlyAllocation;
 use openbudget_db::Transaction;
 use openbudget_db::TransactionLine;
@@ -153,14 +150,18 @@ pub async fn apply(state: &BackendState, user_id: Id<AuthAccount>, id: Id<AgentP
 		// claims first and hands the proposal back if the writer refuses.
 		return apply_spending_cut(state, user_id, &entity, &proposal, &payload).await;
 	}
+	if matches!(proposal.kind.as_str(), "setGoal" | "rememberPreference") {
+		// Goals and preferences are saved by the planning module's own
+		// scoped writers, the ones `goal/save` and `purchase/savePreference`
+		// use, so a guide proposal lands exactly as the RPC would.
+		return apply_planning(state, user_id, &proposal).await;
+	}
 	let tx = state.db.begin().await?;
 	claim(&tx, id).await?;
 	match proposal.kind.as_str() {
 		"moveMoney" => move_money(&tx, &entity, &payload).await?,
 		"setTransactionTaxCategory" => transaction_tax(&tx, &entity, &payload).await?,
 		"setEnvelopeTaxCategory" => envelope_tax(&tx, &entity, &payload).await?,
-		"rememberPreference" => preference(&tx, &entity, &payload).await?,
-		"setGoal" => goal(&tx, &entity, &payload).await?,
 		other => return Err(ApiError::validation(format!("Unsupported proposal kind: {other}"))),
 	}
 	tx.commit().await?;
@@ -342,66 +343,6 @@ async fn envelope_in_tx(tx: &Tx, entity_id: Id<Entity>, envelope_id: Id<Envelope
 		.ok_or_else(|| ApiError::not_found("Envelope not found."))
 }
 
-/// The life-preference topics the earlier server accepted.
-const PREFERENCE_TOPICS: [&str; 8] = [
-	"home",
-	"travel",
-	"family",
-	"work",
-	"enjoyment",
-	"security",
-	"freedom",
-	"other",
-];
-
-async fn preference(tx: &Tx, entity: &Entity, payload: &Map<String, Value>) -> Result<(), ApiError> {
-	let topic = required_string(payload, "topic")?;
-	let importance = payload.get("importance").and_then(Value::as_i64);
-	let (Some(importance), true) = (importance, PREFERENCE_TOPICS.contains(&topic)) else {
-		return Err(ApiError::validation("The proposal is not valid."));
-	};
-	NewLifePreference {
-		entity_id: entity.id,
-		topic: topic.to_owned(),
-		statement: required_string(payload, "statement")?.to_owned(),
-		importance: i32::try_from(importance).map_err(|_| ApiError::validation("The proposal is not valid."))?,
-		question_key: payload.get("questionKey").and_then(Value::as_str).map(str::to_owned),
-	}
-	.insert(tx)
-	.await?;
-	Ok(())
-}
-
-/// PARITY-SEAM: the earlier server saved the goal through the goal
-/// planner, which priced it; the planning workstream owns that service.
-/// This stores the request the person approved, in the budget's currency.
-async fn goal(tx: &Tx, entity: &Entity, payload: &Map<String, Value>) -> Result<(), ApiError> {
-	// PARITY-SEAM: the MCP propose_set_goal tool in `mcp/native.rs` stores
-	// its raw arguments rather than `{"request": …}`; until it wraps them,
-	// a payload with a goal `kind` at the top level is read as the request.
-	let request = match payload.get("request") {
-		Some(Value::Object(request)) => request,
-		None if payload.get("kind").is_some_and(Value::is_string) => payload,
-		_ => return Err(ApiError::validation("The proposal is not valid.")),
-	};
-	let text = |key: &str| request.get(key).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty());
-	let months = request.get("months").and_then(Value::as_i64).unwrap_or(12).clamp(1, 1200);
-	NewLifeGoal {
-		entity_id: entity.id,
-		envelope_id: None,
-		kind: text("kind").unwrap_or("custom").to_owned(),
-		title: text("title").unwrap_or("Goal").to_owned(),
-		target_minor: request.get("targetMinor").and_then(Value::as_i64).unwrap_or(0).clamp(0, MAX_SAFE_MINOR),
-		currency_code: entity.base_currency_code.clone(),
-		target_date: Utc::now() + Duration::days(months * 30),
-		answers_json: Value::Object(request.clone()).to_string(),
-		growth_bps: 0,
-	}
-	.insert(tx)
-	.await?;
-	Ok(())
-}
-
 async fn apply_spending_cut(
 	state: &BackendState,
 	user_id: Id<AuthAccount>,
@@ -417,15 +358,36 @@ async fn apply_spending_cut(
 	claim(&tx, proposal.id).await?;
 	tx.commit().await?;
 	if let Err(error) = crate::api::spending_cuts::set_target_for_entity(state, entity, target, window, reset, note).await {
-		let _ = AgentProposal::update()
-			.filter(|p| p.id.eq(proposal.id) & p.status.eq(APPLIED.to_owned()))
-			.set(|p| p.status, PENDING.to_owned())
-			.set(|p| p.resolved_at, None)
-			.run(&state.db)
-			.await;
+		unclaim(state, proposal.id).await;
 		return Err(error);
 	}
 	require_owned(state, user_id, proposal.id).await
+}
+
+/// Claims the proposal, then saves it through the planning module, which
+/// opens its own transaction and checks the caller's role and budget again.
+/// A refusal hands the proposal back as pending.
+async fn apply_planning(state: &BackendState, user_id: Id<AuthAccount>, proposal: &AgentProposal) -> Result<AgentProposal, ApiError> {
+	let tx = state.db.begin().await?;
+	claim(&tx, proposal.id).await?;
+	tx.commit().await?;
+	// The planning writer reads the proposal as the person last saw it:
+	// pending, and theirs.
+	if let Err(error) = Box::pin(crate::api::planning::apply_planning_proposal(state, user_id, proposal)).await {
+		unclaim(state, proposal.id).await;
+		return Err(error);
+	}
+	require_owned(state, user_id, proposal.id).await
+}
+
+/// Hands a claimed proposal back as pending after its writer refused.
+async fn unclaim(state: &BackendState, id: Id<AgentProposal>) {
+	let _ = AgentProposal::update()
+		.filter(|p| p.id.eq(id) & p.status.eq(APPLIED.to_owned()))
+		.set(|p| p.status, PENDING.to_owned())
+		.set(|p| p.resolved_at, None)
+		.run(&state.db)
+		.await;
 }
 
 /// The JSON a client reads for one proposal.

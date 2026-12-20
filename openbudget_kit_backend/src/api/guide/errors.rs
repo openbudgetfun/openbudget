@@ -14,6 +14,7 @@ pub fn provider_failed(message: impl Into<String>) -> ApiError {
 		code: "AgentProviderException",
 		message: message.into(),
 		reason: None,
+		..ApiError::validation(String::new())
 	}
 }
 
@@ -26,6 +27,7 @@ pub fn provider_unavailable(message: impl Into<String>) -> ApiError {
 		code: "AgentProviderUnavailableException",
 		message: message.into(),
 		reason: None,
+		..ApiError::validation(String::new())
 	}
 }
 
@@ -37,6 +39,7 @@ pub fn allowance_exhausted() -> ApiError {
 		code: "AgentAllowanceExhaustedException",
 		message: "The included OpenBudget Plus agent usage is used up".into(),
 		reason: None,
+		..ApiError::validation(String::new())
 	}
 }
 
@@ -49,5 +52,6 @@ pub fn turn_incomplete() -> ApiError {
 		code: "StateError",
 		message: "Assistant turn ended before completion.".into(),
 		reason: None,
+		..ApiError::validation(String::new())
 	}
 }

@@ -18,6 +18,11 @@ mod money_guide_cost_controls;
 mod money_guide_eval;
 mod money_guide_prompt;
 mod money_guide_read_tools;
+mod planning_proposals;
+// These need the disposable PostgreSQL that `recovery/rehearse.py` starts.
+#[cfg(feature = "history-rehearsal")]
+mod postgres;
+mod prompt_privacy;
 mod reader_usage;
 mod search_knowledge;
 mod start_year;

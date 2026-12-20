@@ -37,6 +37,7 @@ use crate::api::guide::citations::CitationCatalogue;
 use crate::api::guide::pricing;
 use crate::api::guide::transport;
 use crate::api::guide::transport::GuideTransport;
+use crate::api::guide::clock;
 use crate::api::guide::transport::ProviderRequest;
 use crate::api::guide::transport::ProviderResponse;
 use crate::api::guide::transport::TransportError;
@@ -497,11 +498,8 @@ impl EvalHarness {
 		}
 	}
 
-	/// Asks `question` against the fixture of its file.
-	///
-	/// PARITY-SEAM: the earlier harness could pin the brief's and tools'
-	/// clock to a scenario date; the native turn reads the real clock, so
-	/// accounting files run on today's date.
+	/// Asks `question` against the fixture of its file, on the guide clock
+	/// [`run_eval_suite`] pinned for the file.
 	pub async fn run_question(&self, file: &GoldenFile, question: &GoldenQuestion, run_index: usize) -> EvalRun {
 		self.run(&question.id, &question.prompt(), &file.fixture, run_index).await
 	}
@@ -542,6 +540,14 @@ pub struct EvalAborted {
 /// and the fixture entity's id.
 pub type BeforeRun<'a> = &'a dyn Fn(&GoldenQuestion, usize, &str) -> Arc<dyn Responder>;
 
+/// The earlier suite's date for accounting files: 11 December 2026, noon
+/// UTC.
+#[must_use]
+pub fn accounting_scenario_date() -> chrono::DateTime<chrono::Utc> {
+	use chrono::TimeZone;
+	chrono::Utc.with_ymd_and_hms(2026, 12, 11, 12, 0, 0).single().expect("date")
+}
+
 /// Asks every question of `golden_files` `runs_per_question` times, grades
 /// each run and returns the outcomes per file.
 pub async fn run_eval_suite(
@@ -557,6 +563,9 @@ pub async fn run_eval_suite(
 		let valid = fixture.is_some_and(|f| file.country == UNIVERSAL_COUNTRY_CODE || file.country == f.country_code);
 		assert!(valid, "Invalid fixture for {file_name}.");
 		let grader = EvalGrader::new(&fixture.expect("fixture").country_code);
+		// Accounting files ask about the fixture's 2026 book, so the brief
+		// and tools read the earlier suite's scenario date for them.
+		clock::pin(&harness.state, file_name.ends_with("-accounting.yaml").then(accounting_scenario_date));
 		outcomes.push(CountryOutcome {
 			file_name: Some(file_name.clone()),
 			fixture: Some(file.fixture.clone()),
@@ -582,6 +591,7 @@ pub async fn run_eval_suite(
 				if let Some(error) = error
 					&& consecutive >= MAX_CONSECUTIVE_PROVIDER_ERRORS
 				{
+					clock::pin(&harness.state, None);
 					return Err(EvalAborted {
 						question_id: question.id.clone(),
 						error,
@@ -591,5 +601,6 @@ pub async fn run_eval_suite(
 			}
 		}
 	}
+	clock::pin(&harness.state, None);
 	Ok(outcomes)
 }
