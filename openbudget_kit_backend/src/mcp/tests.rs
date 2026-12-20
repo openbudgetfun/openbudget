@@ -1430,3 +1430,4 @@ async fn native_project_forecast_api_and_mcp_end_to_end() {
 }
 
 mod purchases;
+mod tenancy;
