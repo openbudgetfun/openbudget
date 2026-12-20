@@ -77,21 +77,35 @@ pub(crate) fn page(route: &Invoices, navigation: &Navigation) -> Element {
 	let state = screen.state.get();
 
 	let back = back(&screen);
+	let access = crate::services::books::access(&route.entity_id);
 	let body = match state.load {
 		Load::Pending => calm::status(En.invoices_loading()),
+		Load::Failed if access.is_err() && route.invoice.is_some() => {
+			calm::status(access.unwrap_err())
+		}
 		Load::Failed => {
 			let retry = screen.clone();
 			calm::error_retry(En.invoices_load_failed(), move || retry.load())
 		}
 		Load::Missing => calm::empty(En.invoices_missing(), None),
+		Load::Ready
+			if access.is_err()
+				&& (route.view.is_some() || route.invoice.as_deref() == Some("new")) =>
+		{
+			calm::status(access.unwrap_err())
+		}
 		Load::Ready => match (&route.view, &route.invoice) {
 			(Some(view), _) if view == "details" => details(&screen, &state),
 			(_, Some(_)) => match (&state.draft, &state.detail) {
-				(Some(form), _) => editor(&screen, &state, form),
-				(None, Some(detail)) => issued(&screen, &state, detail),
+				(Some(form), _) if access.is_ok() && state.profile.is_some() => {
+					editor(&screen, &state, form)
+				}
+				(Some(_), Some(detail)) => issued(&screen, &state, detail, false),
+				(Some(_), None) => calm::status(En.books_profile_failed()),
+				(None, Some(detail)) => issued(&screen, &state, detail, access.is_ok()),
 				(None, None) => calm::empty(En.invoices_missing(), None),
 			},
-			_ => list(&screen, &state),
+			_ => list(&screen, &state, access.is_ok()),
 		},
 	};
 	let title = match (&route.view, &route.invoice, &state.detail) {
@@ -144,7 +158,7 @@ pub(crate) fn page(route: &Invoices, navigation: &Navigation) -> Element {
 	let on_list = route.invoice.is_none() && route.view.is_none();
 	let saved = state.profile.as_ref().is_some_and(|profile| profile.saved);
 	let wide = navigation::table_width();
-	let show_actions = on_list && state.load == Load::Ready && saved;
+	let show_actions = access.is_ok() && on_list && state.load == Load::Ready && saved;
 	let new_button = || {
 		let new = screen.clone();
 		SketchPrimary(En.invoices_new())
@@ -204,7 +218,7 @@ pub(crate) fn page(route: &Invoices, navigation: &Navigation) -> Element {
 					)
 					.children(state.notice.clone().map(calm::status))
 					.child(body)
-					.children(state.failure.clone().map(Alert)),
+					.children(matches!(state.panel, Panel::None).then(||state.failure.clone()).flatten().map(Alert)),
 			),
 		)
 		.children(overlays.into_iter().flatten())
@@ -400,10 +414,10 @@ fn kpi_card(
 	crate::components::sketch::tall_sticker(hue, seed, face)
 }
 
-fn list(screen: &Screen, state: &State) -> Element {
+fn list(screen: &Screen, state: &State, write: bool) -> Element {
 	let saved = state.profile.as_ref().is_some_and(|profile| profile.saved);
 	let mut body = View().class("w-full gap-4 min-[600px]:gap-5");
-	if !saved {
+	if !saved && write && state.profile.is_some() {
 		let open = screen.clone();
 		return body.child(calm::empty_card(
 			crate::components::ledger_icons::Icon::Books,
@@ -1138,14 +1152,14 @@ fn editor(screen: &Screen, state: &State, form: &DraftForm) -> Element {
 			screen.change(|state| draft_form(state, |form| form.customer = Default::default()))
 		})
 	};
-	if !state.contacts.is_empty() {
+	if !state.contacts.is_empty() && !state.editing_contact && !state.archiving_contact {
 		body = body.child(calm_forms::radio_group(
 			En.invoices_customer_heading(),
 			"gap-0",
 			saved.chain(std::iter::once(someone_new)),
 		));
 	}
-	if form.customer.contact_id.is_none() {
+	if form.customer.contact_id.is_none() || state.editing_contact {
 		body = body
 			.child(text_field(
 				screen,
@@ -1175,6 +1189,58 @@ fn editor(screen: &Screen, state: &State, form: &DraftForm) -> Element {
 			Text(En.invoices_customer_email_is(&form.customer.email))
 				.class("text-sm")
 				.class(crate::theme::TEXT_INK_2),
+		);
+	}
+
+	if let Some(contact) = state
+		.contacts
+		.iter()
+		.find(|c| c.id.is_some() && c.id == form.customer.contact_id)
+	{
+		let edit = screen.clone();
+		let archive = screen.clone();
+		if state.editing_contact || state.archiving_contact {
+			let cancel = screen.clone();
+			let previous = contact.clone();
+			let removing = state.archiving_contact;
+			return body
+				.children(removing.then(|| Text(En.books_contact_remove())))
+				.child(
+					SketchPrimary(if removing {
+						En.books_contact_confirm()
+					} else {
+						En.books_contact_update()
+					})
+					.enabled(!busy)
+					.on_press(move || edit.change_contact(removing)),
+				)
+				.child(
+					SketchButton(En.invoices_cancel())
+						.enabled(!busy)
+						.on_press(move || {
+							cancel.change(|s| {
+								s.archiving_contact = false;
+								s.editing_contact = false;
+								draft_form(s, |d| {
+									d.customer = super::draft::CustomerForm::from_contact(&previous)
+								});
+							})
+						}),
+				);
+		}
+		body = body.child(
+			View()
+				.class("flex-row flex-wrap gap-2")
+				.child(
+					calm::action(En.books_contact_edit())
+						.enabled(!busy)
+						.on_press(move || edit.change(|s| s.editing_contact = true)),
+				)
+				.child(
+					calm::action(En.books_contact_archive())
+						.enabled(!busy)
+						.on_press(move || archive.change(|s| s.archiving_contact = true)),
+				),
 		);
 	}
 
@@ -1389,7 +1455,7 @@ fn line_editor(
 	}))
 }
 
-fn issued(screen: &Screen, state: &State, detail: &InvoiceDetail) -> Element {
+fn issued(screen: &Screen, state: &State, detail: &InvoiceDetail, write: bool) -> Element {
 	let invoice = &detail.invoice;
 	let code = invoice.currency_code.clone();
 	let busy = state.busy.is_some();
@@ -1499,7 +1565,7 @@ fn issued(screen: &Screen, state: &State, detail: &InvoiceDetail) -> Element {
 				.child(SketchButton(En.invoices_open_pdf()).on_press(move || pdf.open_pdf())),
 		);
 	}
-	if !void {
+	if write && !void {
 		let send = screen.clone();
 		let to = invoice.customer_email.clone().unwrap_or_default();
 		actions = actions.child(
@@ -1520,9 +1586,11 @@ fn issued(screen: &Screen, state: &State, detail: &InvoiceDetail) -> Element {
 		);
 	}
 	body = body.child(actions);
-	body = body.child(panel(screen, state, detail));
+	if write {
+		body = body.child(panel(screen, state, detail)).children((!matches!(state.panel,Panel::None)).then(||state.failure.clone()).flatten().map(Alert));
+	}
 
-	if !void && detail.amount_due_minor > 0 {
+	if write && !void && detail.amount_due_minor > 0 {
 		let mark = screen.clone();
 		let pay = screen.clone();
 		let due = format_minor_units(detail.amount_due_minor, decimals);
@@ -1571,7 +1639,7 @@ fn issued(screen: &Screen, state: &State, detail: &InvoiceDetail) -> Element {
 						payment.note.clone().map(|note| Text(note).class("text-sm")),
 						&paid,
 					)))
-					.children((!void).then(|| {
+					.children((write && !void).then(|| {
 						calm::action(En.invoices_remove_payment(&paid, &on))
 							.enabled(!busy)
 							.on_press(move || remove.remove_payment(id.clone()))
@@ -1605,7 +1673,7 @@ fn issued(screen: &Screen, state: &State, detail: &InvoiceDetail) -> Element {
 			})
 			.class("text-sm"),
 		);
-	} else if detail.payments.is_empty() {
+	} else if write && detail.payments.is_empty() && !matches!(state.panel, Panel::Void { .. }) {
 		let open = screen.clone();
 		body = body.child(
 			calm::action(En.invoices_void())

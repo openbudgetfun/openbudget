@@ -10,8 +10,6 @@ pub(crate) mod draft;
 mod view;
 
 use leptoskit::prelude::*;
-use openbudget_messages::En;
-use openbudget_messages::Messages;
 use openbudget_api::Error;
 use openbudget_api::ServerException;
 use openbudget_api::invoice::Contact;
@@ -19,6 +17,8 @@ use openbudget_api::invoice::InvoiceDetail;
 use openbudget_api::invoice::InvoiceList;
 use openbudget_api::invoice::InvoiceProfileView;
 use openbudget_api::invoice::InvoiceStatus;
+use openbudget_messages::En;
+use openbudget_messages::Messages;
 pub(crate) use view::page;
 
 use self::draft::DetailsForm;
@@ -66,6 +66,8 @@ pub(crate) struct State {
 	pub(crate) list: Option<InvoiceList>,
 	pub(crate) profile: Option<InvoiceProfileView>,
 	pub(crate) contacts: Vec<Contact>,
+	pub(crate) editing_contact: bool,
+	pub(crate) archiving_contact: bool,
 	pub(crate) detail: Option<InvoiceDetail>,
 	pub(crate) draft: Option<DraftForm>,
 	pub(crate) details: Option<DetailsForm>,
@@ -89,7 +91,14 @@ pub(crate) struct Screen {
 
 /// The owner's words for a request that failed.
 fn failure(error: &SessionError) -> String {
+	if let Some(message) = crate::services::books::refusal(error) {
+		return message.into();
+	}
 	match error {
+		SessionError::Request(Error::Server {
+			exception: Some(ServerException::FxRateUnavailable),
+			..
+		}) => En.books_fx_failed().into(),
 		SessionError::Request(Error::Server {
 			exception: Some(ServerException::Validation),
 			..
@@ -125,13 +134,6 @@ impl Screen {
 			.map(|entity| entity.time_zone)
 			.unwrap_or_else(|| "UTC".to_owned());
 		entity_today(&zone).unwrap_or_default()
-	}
-
-	fn currency(&self) -> String {
-		self.session
-			.budget_entity(&self.route.entity_id)
-			.map(|entity| entity.base_currency_code)
-			.unwrap_or_else(|| "GBP".to_owned())
 	}
 
 	pub(crate) fn business_name(&self) -> String {
@@ -176,12 +178,16 @@ impl Screen {
 					async move { client.invoice_profile(&token, &entity_id).await }
 				})
 				.await;
-			let Ok(profile) = profile else {
-				screen.change(|state| state.load = Load::Failed);
-				return;
-			};
+			let profile = profile.ok();
+			if profile.is_none() {
+				screen.change(|state| state.failure = Some(En.books_profile_failed().into()));
+			}
 			let business = screen.business_name();
 			if screen.route.view.as_deref() == Some("details") {
+				let Some(profile) = profile else {
+					screen.change(|state| state.load = Load::Failed);
+					return;
+				};
 				screen.change(|state| {
 					state.details = Some(DetailsForm::from_profile(&profile.profile, &business));
 					state.profile = Some(profile);
@@ -198,7 +204,7 @@ impl Screen {
 					})
 					.await;
 				screen.change(|state| {
-					state.profile = Some(profile);
+					state.profile = profile;
 					match list {
 						Ok(list) => {
 							state.list = Some(list);
@@ -216,9 +222,40 @@ impl Screen {
 					async move { client.invoice_contacts(&token, &entity_id).await }
 				})
 				.await
-				.unwrap_or_default();
+				.unwrap_or_else(|_| {
+					screen.change(|state| state.failure = Some(En.books_contacts_failed().into()));
+					Vec::new()
+				});
 			if invoice == "new" {
-				let form = DraftForm::new(&profile.profile, &screen.currency(), screen.today());
+				let Some(profile) = profile else {
+					screen.change(|state| state.load = Load::Failed);
+					return;
+				};
+				let entity = match screen.session.budget_entity(&entity_id) {
+					Some(entity) => entity,
+					None => {
+						let result = screen
+							.session
+							.request(|client, token| {
+								let id = entity_id.clone();
+								async move { client.entity(&token, &id).await }
+							})
+							.await;
+						let Some(entity) =
+							result.ok().filter(|e| e.id.as_ref() == Some(&entity_id))
+						else {
+							screen.change(|state| state.load = Load::Failed);
+							return;
+						};
+						if !screen.active() {
+							return;
+						}
+						screen.session.remember_entities([entity.clone()]);
+						entity
+					}
+				};
+				let form =
+					DraftForm::new(&profile.profile, &entity.base_currency_code, screen.today());
 				screen.change(|state| {
 					state.draft = Some(form);
 					state.profile = Some(profile);
@@ -235,9 +272,15 @@ impl Screen {
 				})
 				.await;
 			screen.change(|state| {
-				state.profile = Some(profile);
+				state.profile = profile;
 				state.contacts = contacts;
 				match detail {
+					Ok(detail)
+						if detail.invoice.entity_id != entity_id
+							|| detail.invoice.id.as_ref() != Some(&invoice) =>
+					{
+						state.load = Load::Missing
+					}
 					Ok(detail) => {
 						state.draft = (detail.invoice.status == InvoiceStatus::Draft)
 							.then(|| DraftForm::from_detail(&detail));
@@ -346,9 +389,18 @@ impl Screen {
 			crate::components::intake::pick_source(crate::components::intake::Source::File);
 		let screen = self.clone();
 		tasks::spawn(async move {
-			let Ok(Some(crate::services::intake::Incoming::File(file))) = picked.await else {
-				return;
+			let file = match picked.await {
+				Ok(Some(crate::services::intake::Incoming::File(file))) => file,
+				Ok(None) => return,
+				_ => {
+					screen.change(|state| state.failure = Some(En.books_logo_pick_failed().into()));
+					return;
+				}
 			};
+			if file.size > 1024 * 1024 {
+				screen.change(|state| state.failure = Some(En.invoices_logo_size().into()));
+				return;
+			}
 			let mime = file.mime.clone().unwrap_or_default();
 			let Some(bytes) = file
 				.bytes
@@ -401,9 +453,83 @@ impl Screen {
 		});
 	}
 
+	pub(crate) fn change_contact(&self, archive: bool) {
+		let Some((customer, contact)) = self.state.with_untracked(|s| {
+			let customer = s.draft.as_ref()?.customer.clone();
+			let contact = s
+				.contacts
+				.iter()
+				.find(|c| c.id == customer.contact_id)?
+				.clone();
+			Some((customer, contact))
+		}) else {
+			return;
+		};
+		let Some(key) = contact.id else { return };
+		if !self.begin(En.invoices_saving()) {
+			return;
+		}
+		let screen = self.clone();
+		tasks::spawn(async move {
+			let id = screen.route.entity_id.clone();
+			let input = openbudget_api::invoice::ContactInput {
+				contact_id: Some(key.clone()),
+				name: customer.name.trim().to_owned(),
+				email: Some(customer.email).filter(|s| !s.trim().is_empty()),
+				address_lines: Some(customer.address).filter(|s| !s.trim().is_empty()),
+				phone: contact.phone,
+				tax_number: contact.tax_number,
+				city: contact.city,
+				postal_code: contact.postal_code,
+				region: contact.region,
+				country_code: contact.country_code,
+			};
+			let result = screen
+				.session
+				.request_once(screen.generation, |client, token| {
+					let key = key.clone();
+					async move {
+						if archive {
+							client.archive_contact(&token, &key).await?;
+							Ok(None)
+						} else {
+							client
+								.save_invoice_contact(&token, &id, &input)
+								.await
+								.map(Some)
+						}
+					}
+				})
+				.await;
+			match result {
+				Err(error) => screen.fail(&error),
+				Ok(saved) => screen.finish(|state| {
+					state.editing_contact = false;
+					state.archiving_contact = false;
+					state.contacts.retain(|c| c.id.as_ref() != Some(&key));
+					if let Some(draft) = &mut state.draft {
+						draft.customer = saved
+							.as_ref()
+							.map(draft::CustomerForm::from_contact)
+							.unwrap_or_default();
+					}
+					if let Some(c) = saved {
+						state.contacts.push(c)
+					}
+				}),
+			}
+		});
+	}
+
 	/// Saves the draft, saving a typed-in customer first; then issues it
 	/// when `issue` is set and nothing is missing.
 	pub(crate) fn save_draft(&self, issue: bool) {
+		if self
+			.state
+			.with_untracked(|s| s.editing_contact || s.archiving_contact)
+		{
+			return;
+		}
 		let Some(form) = self.state.with_untracked(|state| state.draft.clone()) else {
 			return;
 		};
@@ -465,6 +591,13 @@ impl Screen {
 				Ok(detail) => detail,
 				Err(error) => return screen.fail(&error),
 			};
+			// Keep the server id even when issuing fails. Retrying edits this draft.
+			screen.change(|state| {
+				if let Some(draft) = &mut state.draft {
+					draft.invoice_id = detail.invoice.id.clone();
+				}
+				state.detail = Some(detail.clone());
+			});
 			if issue && detail.missing.is_empty() {
 				let id = detail.invoice.id.clone().unwrap_or_default();
 				let issued = screen
@@ -479,7 +612,7 @@ impl Screen {
 					Err(error) => return screen.fail(&error),
 				}
 			}
-			let new = form.invoice_id.is_none();
+			let new = screen.route.invoice.as_deref() == Some("new");
 			let id = detail.invoice.id.clone();
 			let issued = detail.invoice.status != InvoiceStatus::Draft;
 			screen.finish(|state| {
