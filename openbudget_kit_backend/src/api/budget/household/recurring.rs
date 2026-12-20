@@ -557,16 +557,26 @@ pub async fn post_due_for_every_entity(db: &Db) -> SweepReport {
 	report
 }
 
-/// Starts the hourly sweep. Only the application server calls this.
+/// Registers the hourly sweep on the shared job runner, which logs its
+/// counts and keeps two instances from sweeping at once. Only the
+/// application server calls this.
 pub fn spawn_background(state: &BackendState) {
-	let db = state.db.clone();
-	tokio::spawn(async move {
-		let mut tick = tokio::time::interval(SWEEP_INTERVAL);
-		loop {
-			tick.tick().await;
-			let _ = post_due_for_every_entity(&db).await;
-		}
-	});
+	crate::background::start(
+		state,
+		crate::background::Job::new(
+			"recurring-post",
+			SWEEP_INTERVAL,
+			Duration::from_secs(30 * 60),
+			|state, _now| async move {
+				let report = post_due_for_every_entity(&state.db).await;
+				Ok(crate::background::Report {
+					done: report.posted,
+					skipped: 0,
+					failed: report.failed,
+				})
+			},
+		),
+	);
 }
 
 /// Posts `entity`'s due schedules for `actor`: a caller's manual run, whose
