@@ -117,7 +117,7 @@ pub fn default_notice_schedule(
 	by_post: bool,
 ) -> DefaultNoticeSchedule {
 	let fmt = |d: NaiveDate| d.format("%Y-%m-%d").to_string();
-	let round_up = |amount: i64, bps: i64| -> i64 { (amount * bps + 9_999) / 10_000 };
+	let round_up = |amount: i64, bps: i64| -> i64 { ((i128::from(amount) * i128::from(bps) + 9_999) / 10_000) as i64 };
 
 	match kind {
 		NoticeKind::CouncilPcn => {
@@ -497,7 +497,7 @@ pub fn review_fines_and_fees(
 		let saving = match saving_basis_points(kind) {
 			None => None,
 			Some(_) if matched_idx.is_some() => Some(0),
-			Some(bps) => Some((payment.amount_minor * bps) / 10_000),
+			Some(bps) => Some(((i128::from(payment.amount_minor) * i128::from(bps)) / 10_000) as i64),
 		};
 
 		let acc = by_currency

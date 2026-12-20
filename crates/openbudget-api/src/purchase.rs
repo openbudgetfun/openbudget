@@ -361,6 +361,20 @@ pub struct LifePreference {
 }
 
 impl Client {
+	pub async fn house_price_trend(
+		&self,
+		token: &str,
+		region_slug: &str,
+	) -> Result<HousePriceTrendView, Error> {
+		self.call(
+			"purchase",
+			"housePriceTrend",
+			&serde_json::json!({"regionSlug":region_slug}),
+			Some(token),
+		)
+		.await
+	}
+
 	/// Plans a home and mortgage against the entity's money.
 	pub async fn plan_home(
 		&self,

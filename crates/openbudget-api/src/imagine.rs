@@ -168,6 +168,13 @@ pub struct TakeHomeLineView {
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TakeHomeView {
+	/// Older futures supply the currency and guidance key on the enclosing view.
+	pub currency_code: Option<String>,
+	pub tax_year_label: String,
+	pub net_annual_minor: i64,
+	pub net_monthly_minor: i64,
+	pub source_urls: Vec<String>,
+	pub disclaimer_key: Option<String>,
 	pub country_code: String,
 	pub work: ImagineWorkKind,
 	pub gross_annual_minor: i64,
@@ -290,6 +297,22 @@ impl ImaginedScenario {
 }
 
 impl Client {
+	pub async fn take_home(
+		&self,
+		token: &str,
+		entity_id: &str,
+		gross_annual_minor: i64,
+		work: Option<ImagineWorkKind>,
+	) -> Result<TakeHomeView, Error> {
+		self.call(
+			"imagine",
+			"takeHome",
+			&serde_json::json!({"entityId":entity_id,"grossAnnualMinor":gross_annual_minor,"work":work}),
+			Some(token),
+		)
+		.await
+	}
+
 	/// Every idea, with choices in the budget's currency.
 	pub async fn imagine_start(
 		&self,

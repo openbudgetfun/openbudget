@@ -1,0 +1,139 @@
+[
+  {
+    "kind": "travel",
+    "title": "Travel more",
+    "example": "Visit 10 countries this year",
+    "defaultMonths": 12,
+    "inputs": [
+      {
+        "id": "trips",
+        "label": "How many trips or countries",
+        "kind": "count",
+        "defaultValue": 10,
+        "optional": false
+      },
+      {
+        "id": "costPerTrip",
+        "label": "What one trip costs: travel, stay and spending",
+        "kind": "money",
+        "optional": false
+      }
+    ]
+  },
+  {
+    "kind": "invest",
+    "title": "Invest in the stock market",
+    "example": "Build up money invested over five years",
+    "defaultMonths": 60,
+    "inputs": [
+      {
+        "id": "target",
+        "label": "How much you want to have put in",
+        "kind": "money",
+        "help": "The plan counts what you pay in. Growth is shown separately as an illustration, because investments can fall as well as rise.",
+        "optional": false
+      }
+    ]
+  },
+  {
+    "kind": "savingsTarget",
+    "title": "Reach a savings target",
+    "example": "Reach 1 million in savings",
+    "defaultMonths": 120,
+    "inputs": [
+      {
+        "id": "target",
+        "label": "How much you want",
+        "kind": "money",
+        "optional": false
+      }
+    ]
+  },
+  {
+    "kind": "homeForFamily",
+    "title": "Buy a house for my parents",
+    "example": "Save the deposit and costs for a home for family",
+    "defaultMonths": 60,
+    "inputs": [
+      {
+        "id": "price",
+        "label": "Price of the home",
+        "kind": "money",
+        "optional": false
+      },
+      {
+        "id": "depositPercent",
+        "label": "Deposit",
+        "kind": "percent",
+        "defaultValue": 2500,
+        "help": "A home you will not live in usually counts as an additional property, which needs a bigger deposit and pays higher stamp duty.",
+        "optional": false
+      },
+      {
+        "id": "costs",
+        "label": "Fees, tax and moving costs",
+        "kind": "money",
+        "optional": true,
+        "help": "Stamp duty, legal fees and surveys. \"What if I bought…\" works these out for a home in England or Northern Ireland."
+      }
+    ]
+  },
+  {
+    "kind": "firstHome",
+    "title": "Buy my first home",
+    "example": "Save a 10% deposit and the costs of buying",
+    "defaultMonths": 48,
+    "inputs": [
+      {
+        "id": "price",
+        "label": "Price of the home",
+        "kind": "money",
+        "optional": false
+      },
+      {
+        "id": "depositPercent",
+        "label": "Deposit",
+        "kind": "percent",
+        "defaultValue": 1000,
+        "optional": false
+      },
+      {
+        "id": "costs",
+        "label": "Fees, tax and moving costs",
+        "kind": "money",
+        "optional": true,
+        "help": "Stamp duty, legal fees and surveys. \"What if I bought…\" works these out for a home in England or Northern Ireland."
+      }
+    ]
+  },
+  {
+    "kind": "emergencyFund",
+    "title": "Build a safety net",
+    "example": "Keep three months of bills and needs set aside",
+    "defaultMonths": 12,
+    "inputs": [
+      {
+        "id": "months",
+        "label": "Months of bills and needs",
+        "kind": "count",
+        "defaultValue": 3,
+        "help": "MoneyHelper suggests at least three months of essential costs.",
+        "optional": false
+      }
+    ]
+  },
+  {
+    "kind": "custom",
+    "title": "Something else",
+    "example": "Name it in your own words",
+    "defaultMonths": 24,
+    "inputs": [
+      {
+        "id": "target",
+        "label": "How much you want",
+        "kind": "money",
+        "optional": false
+      }
+    ]
+  }
+]

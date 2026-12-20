@@ -1,0 +1,37 @@
+[
+  {
+    "id": "football-pl-2026",
+    "title": "Football Whispers: How much do Premier League players earn in 2026-27? (average around £60,000 a week, 19 August 2026)",
+    "url": "https://footballwhispers.com/blog/how-much-do-premier-league-players-earn-in-2026-27/",
+    "grade": "secondary",
+    "checkedOn": "2026-12-07T00:00:00Z"
+  },
+  {
+    "id": "football-efl-2026",
+    "title": "Sports Illustrated: How much National League players are paid, with League One and League Two averages (26 November 2026)",
+    "url": "https://www.si.com/soccer/how-much-national-league-players-paid",
+    "grade": "secondary",
+    "checkedOn": "2026-12-07T00:00:00Z"
+  },
+  {
+    "id": "mls-2025",
+    "title": "Sports Illustrated: MLS salary guide (2025 average $354,390 per Capology; senior minimum $104,000 per MLS roster rules)",
+    "url": "https://www.si.com/soccer/how-much-do-mls-players-earn-mls-salary-guide",
+    "grade": "secondary",
+    "checkedOn": "2026-12-07T00:00:00Z"
+  },
+  {
+    "id": "homebuilding-2026",
+    "title": "Homebuilding & Renovating: How much does it cost to build a house in 2026? (build cost per m² by route, excluding VAT, 16 February 2026)",
+    "url": "https://www.homebuilding.co.uk/advice/how-much-does-it-cost-to-build-a-house",
+    "grade": "secondary",
+    "checkedOn": "2026-12-07T00:00:00Z"
+  },
+  {
+    "id": "telosa",
+    "title": "Planetizen: A $400 billion city in the U.S. desert (Telosa, planned for 5 million people)",
+    "url": "https://www.planetizen.com/news/2023/01/120889-400-billion-city-us-desert",
+    "grade": "secondary",
+    "checkedOn": "2026-12-07T00:00:00Z"
+  }
+]
