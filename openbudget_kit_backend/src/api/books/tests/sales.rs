@@ -247,10 +247,23 @@ async fn full_vat_requires_address_and_numbering_is_locked_with_frozen_pdf() {
 	f.err("deleteDraft", json!({"invoiceId":a}), BAD).await;
 }
 
-struct Refuse;
+struct Refuse(Db);
 impl crate::mail::Sender for Refuse {
 	fn send(&self, _: crate::mail::Mail) -> crate::mail::SendFuture<'_> {
-		Box::pin(async { Err(crate::mail::SendError::new("secret provider detail 503")) })
+		Box::pin(async {
+			// The only SQLite connection must be available to the sender.
+			let issued = tokio::time::timeout(
+				std::time::Duration::from_secs(5),
+				Invoice::query().one(&self.0),
+			)
+			.await
+			.expect("send held the issue transaction")
+			.unwrap();
+			assert_eq!(issued.status, "issued");
+			assert_eq!(issued.number.as_deref(), Some("INV-0001"));
+			assert!(issued.first_sent_at.is_none());
+			Err(crate::mail::SendError::new("secret provider detail 503"))
+		})
 	}
 }
 #[tokio::test]
@@ -265,8 +278,13 @@ async fn absent_mail_changes_nothing_and_refusal_is_kept_without_provider_reply(
 		f.ok("profile", json!({})).await["nextNumberPreview"],
 		"INV-0001"
 	);
-	f.state.mail =
-		Some(InvoiceMail::new("synthetic-books-mail-secret-12345", Arc::new(Refuse)).unwrap());
+	f.state.mail = Some(
+		InvoiceMail::new(
+			"synthetic-books-mail-secret-12345",
+			Arc::new(Refuse(f.db().clone())),
+		)
+		.unwrap(),
+	);
 	f.err("send", key.clone(), BAD).await;
 	let after = f.ok("get", key).await;
 	assert_eq!(after["deliveries"].as_array().unwrap().len(), 1);

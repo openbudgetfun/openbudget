@@ -35,13 +35,27 @@ fn start(f: &F, m: &'static str, v: Value) -> tokio::task::JoinHandle<Outcome<Va
 // A timed delay cannot prove contention. Use a separate connection and wait
 // until PostgreSQL itself reports all writers blocked on the entity lock.
 async fn waiting(f: &F, count: i64) {
-	tokio::time::timeout(std::time::Duration::from_secs(30),async{
- loop{
- let rows=f.db().fetch(Statement{sql:"SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND query LIKE '%FOR UPDATE%'".into(),args:vec![]}).await.unwrap();
- if matches!(&rows[0][0],openbudget_db::Value::Int(n) if *n==count){break;}
- tokio::time::sleep(std::time::Duration::from_millis(10)).await;
- }
- }).await.expect("writers never waited on the entity row");
+	let query = "SELECT count(*) FROM pg_stat_activity
+ WHERE datname=current_database() AND wait_event_type='Lock'
+ AND query LIKE '%FOR UPDATE%'";
+	tokio::time::timeout(std::time::Duration::from_secs(30), async {
+		loop {
+			let rows = f
+				.db()
+				.fetch(Statement {
+					sql: query.into(),
+					args: vec![],
+				})
+				.await
+				.unwrap();
+			if matches!(&rows[0][0],openbudget_db::Value::Int(n) if *n==count) {
+				break;
+			}
+			tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+		}
+	})
+	.await
+	.expect("writers never waited on the entity row");
 }
 
 async fn race(f: &F, m: &'static str, a: Value, b: Value) -> (Outcome<Value>, Outcome<Value>) {
