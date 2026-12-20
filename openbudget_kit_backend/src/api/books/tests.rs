@@ -108,7 +108,12 @@ async fn bank(db: &Db, k: Book, currency: &str, on_budget: bool) -> Bank {
 async fn owner(db: &Db) -> User {
 	let u = Uuid::new_v4();
 	db.execute(Statement {
-		sql: "INSERT INTO auth_accounts (id,created_at) VALUES ($1,$2)".into(),
+		sql: if db.dialect() == openbudget_db::Dialect::Postgres {
+			"INSERT INTO auth.accounts (id,created_at) VALUES ($1,$2)"
+		} else {
+			"INSERT INTO auth_accounts (id,created_at) VALUES ($1,$2)"
+		}
+		.into(),
 		args: vec![
 			openbudget_db::Value::Uuid(u),
 			openbudget_db::Value::Timestamp(Utc::now()),
