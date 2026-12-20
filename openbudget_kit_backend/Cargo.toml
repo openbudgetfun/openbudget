@@ -16,6 +16,7 @@ chrono = { version = "0.4", default-features = false, features = ["clock", "serd
 hmac = "0.12"
 http-body-util = "0.1"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
+jiff = { version = "0.2", default-features = false, features = ["std", "tzdb-bundle-always"] }
 leptoskit_agent_ui = { workspace = true }
 leptoskit_auth = { workspace = true, features = ["server", "password", "axum", "oauth"] }
 leptoskit_db = { workspace = true, features = ["server", "postgres", "sqlite"] }
@@ -25,6 +26,7 @@ leptoskit_mcp = { workspace = true, features = ["agent-ui", "server"] }
 leptoskit_wire = { workspace = true, features = ["json"] }
 lettre = { version = "0.11", default-features = false, features = ["builder", "hostname", "pool", "smtp-transport", "tokio1-rustls-tls"] }
 lopdf = { version = "0.47", default-features = false }
+num-bigint = "0.4"
 openbudget-api = { path = "../crates/openbudget-api", default-features = false }
 openbudget-core = { path = "../crates/openbudget-core" }
 openbudget-db = { path = "../crates/openbudget-db" }
