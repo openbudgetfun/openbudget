@@ -657,6 +657,10 @@ async fn resting_routes_keep_actions_quiet() {
 					tester.tap(&button("Everyday card")).unwrap();
 				}
 				wait_for(&mut tester, &Finder::text(loaded)).await;
+				if path.ends_with("/books") {
+					// The lock request starts when the overview first renders.
+					wait_for(&mut tester, &Finder::text("No lock date set")).await;
+				}
 				for width in crate::test_api::WIDTHS {
 					tester.resize(width, 844.0).unwrap();
 					// The business screens name every control and say why one
