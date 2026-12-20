@@ -403,7 +403,7 @@ pub struct RecurringTransaction {
 	index(account_id, date),
 	index(payee_id),
 	index(recurring_transaction_id),
-	index(account_id, external_id)
+	unique(account_id, external_id)
 )]
 #[derive(Clone)]
 pub struct Transaction {
