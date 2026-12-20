@@ -488,7 +488,7 @@ pub async fn dispatch(
 		}
 		("tax", "saveProfile") => {
 			let eid = parse_id::<Entity>(v.get("entityId").and_then(Value::as_str).unwrap_or(""), "entityId")?;
-			let _ = state.require_entity(user_id, eid, RoleLevel::Editor).await?;
+			let _ = state.require_entity(user_id, eid, RoleLevel::Books).await?;
 			let profile_json = v.get("profileJson").and_then(Value::as_str).unwrap_or("{}").to_owned();
 			let row = if let Some(mut existing) = TaxProfile::query().filter(|t| t.entity_id.eq(eid)).first(db).await? {
 				existing.profile_json = profile_json;

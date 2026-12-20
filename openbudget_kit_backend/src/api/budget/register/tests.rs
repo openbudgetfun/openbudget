@@ -719,6 +719,40 @@ async fn viewer_can_read_but_cannot_change_register_data() {
 }
 
 #[tokio::test]
+async fn register_writes_follow_the_role_table() {
+	let f = Fixture::new().await;
+	let t = f.add(entry(f.a, 100)).await;
+	for (role, writes) in [
+		("admin", true),
+		("editor", true),
+		("accountant", false),
+		// Only the entity's owner is the owner; a member row cannot claim it.
+		("owner", false),
+		("unknown", false),
+	] {
+		let u = owner(f.db()).await;
+		NewEntityMember {
+			entity_id: f.k,
+			user_id: u,
+			invited_by_id: Some(f.user),
+			role: role.into(),
+		}
+		.insert(f.db())
+		.await
+		.unwrap();
+		let read = f.call_as(u, T, "get", txid(tid(&t))).await;
+		assert_eq!(read.is_ok(), role != "unknown", "{role} read");
+		let wrote = f
+			.call_as(u, T, "create", json!({"input":entry(f.a, 5)}))
+			.await;
+		assert_eq!(wrote.is_ok(), writes, "{role} write");
+		if !writes {
+			assert_eq!(wrote.unwrap_err().code, DENIED, "{role}");
+		}
+	}
+}
+
+#[tokio::test]
 async fn native_rule_upsert_and_bulk_status_keep_their_response_shapes() {
 	let f = Fixture::new().await;
 	let payee = f.payee("Example").await;
