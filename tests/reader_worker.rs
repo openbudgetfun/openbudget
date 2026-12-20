@@ -110,7 +110,11 @@ fn the_running_web_binary_mounts_both_reader_routes() {
 		),
 	] {
 		let mut stream = loop {
-			if let Ok(stream) = TcpStream::connect(address) {
+			// Until the server binds, the kernel can pick this very port as
+			// the source of the probe and connect the socket to itself.
+			if let Ok(stream) = TcpStream::connect(address)
+				&& stream.local_addr().ok() != stream.peer_addr().ok()
+			{
 				break stream;
 			}
 			assert!(
