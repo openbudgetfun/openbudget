@@ -266,7 +266,9 @@ async fn when_require_dest_is_set_then_a_warning_is_surfaced() {
 	let snapshot = provider(|request| {
 		Ok(HttpResponse::ok(match method_of(request).0.as_str() {
 			"server_state" => small_reserves(),
-			_ => funded_account(0x0002_0000),
+			"account_info" => funded_account(0x0002_0000),
+			"account_lines" => json!({"result":{"lines":[]}}).to_string(),
+			method => panic!("unexpected XRPL method {method}"),
 		}))
 	})
 	.fetch_snapshot(&request())
