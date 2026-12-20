@@ -32,8 +32,6 @@ use openbudget_db::NewTaxProfile;
 use openbudget_db::Notice;
 use openbudget_db::TaxProfile;
 use openbudget_db::Transaction;
-use openbudget_db::Wallet;
-use openbudget_db::WalletNetworkState;
 use serde_json::Value;
 use serde_json::json;
 
@@ -530,58 +528,6 @@ pub async fn dispatch(
 			}
 			let report = compute_tax_report(&cfg, &entity.base_currency_code, start_year, &totals);
 			Ok(Some(encode_response(fmt, &report)))
-		}
-		// ---- WALLETS ----
-		("wallet", "list") => {
-			let eid = parse_id::<Entity>(v.get("entityId").and_then(Value::as_str).unwrap_or(""), "entityId")?;
-			let _ = state.require_entity(user_id, eid, RoleLevel::Viewer).await?;
-			let rows = Wallet::query().filter(|w| w.entity_id.eq(eid)).all(db).await?;
-			let out: Vec<Value> = rows.iter().map(super::history::header).collect();
-			Ok(Some(encode_response(fmt, &out)))
-		}
-		("wallet", "getForAccount") => {
-			let wallet = super::history::for_account(state, user_id, &v).await?;
-			Ok(Some(encode_response(fmt, &wallet)))
-		}
-		("wallet", "listHoldings" | "listTransactions") => {
-			let rows = super::history::wallet_rows(state, user_id, method, &v).await?;
-			Ok(Some(encode_response(fmt, &rows)))
-		}
-		// There is no provider adapter here yet. A fabricated zero balance or
-		// successful sync would overwrite the provenance of recovered history.
-		("wallet", "preview" | "connect" | "create" | "sync") => {
-			if method == "sync" {
-				let wid = parse_id::<Wallet>(v["walletId"].as_str().unwrap_or_default(), "walletId")?;
-				let w = Wallet::query().filter(|x| x.id.eq(wid)).one(db).await?;
-				state.require_entity(user_id, w.entity_id, RoleLevel::Editor).await?;
-			} else if method != "preview" {
-				let eid = parse_id::<Entity>(v["entityId"].as_str().unwrap_or_default(), "entityId")?;
-				state.require_entity(user_id, eid, RoleLevel::Editor).await?;
-			}
-			Err(ApiError {
-				status: axum::http::StatusCode::SERVICE_UNAVAILABLE,
-				code: "WalletProviderUnavailable",
-				message: "Wallet provider unavailable. No wallet data was changed.".into(),
-				reason: None,
-			})
-		}
-		("wallet", "listNetworkStates") => {
-			let wid = parse_id::<Wallet>(v.get("walletId").and_then(Value::as_str).unwrap_or(""), "walletId")?;
-			let w = Wallet::query().filter(|x| x.id.eq(wid)).one(db).await?;
-			let _ = state.require_entity(user_id, w.entity_id, RoleLevel::Viewer).await?;
-			let states = WalletNetworkState::query().filter(|s| s.wallet_id.eq(wid)).all(db).await?;
-			let out: Vec<Value> = states
-				.into_iter()
-				.map(|s| json!({"id": s.id.to_string(), "walletId": wid.to_string(), "network": s.network, "lastReadAt": s.last_read_at.map(|t| t.to_rfc3339()), "lastError": s.last_error}))
-				.collect();
-			Ok(Some(encode_response(fmt, &out)))
-		}
-		("wallet", "disconnect") => {
-			let wid = parse_id::<Wallet>(v.get("walletId").and_then(Value::as_str).unwrap_or(""), "walletId")?;
-			let w = Wallet::query().filter(|x| x.id.eq(wid)).one(db).await?;
-			let _ = state.require_entity(user_id, w.entity_id, RoleLevel::Editor).await?;
-			w.destroy(db).await?;
-			Ok(Some(encode_response(fmt, &json!({ "ok": true }))))
 		}
 		// ---- INSTITUTIONS ----
 		("institution", "search" | "list") => {

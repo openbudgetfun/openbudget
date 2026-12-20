@@ -117,6 +117,9 @@ pub enum ServerException {
 	BillingRailUnavailable,
 	/// The payment provider did not complete the request.
 	BillingProvider,
+	/// A wallet reader is not set up on this server or could not read the
+	/// chain; nothing was changed.
+	WalletProvider,
 	PasswordReset(PasswordResetReason),
 	Validation,
 	NotFound,
@@ -1030,6 +1033,7 @@ fn parse_server_exception(content_type: Option<&str>, body: &[u8]) -> Option<Ser
 		"EntitlementRequiredException" => ServerException::EntitlementRequired,
 		"BillingRailUnavailableException" => ServerException::BillingRailUnavailable,
 		"BillingProviderException" => ServerException::BillingProvider,
+		"WalletProviderException" => ServerException::WalletProvider,
 		"PasswordResetException" => {
 			let reason = v.get("data").unwrap_or(&v).get("reason");
 			let reason = reason

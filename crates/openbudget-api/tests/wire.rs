@@ -2783,3 +2783,174 @@ async fn lkw_v1_binary_roundtrip_and_json_fallback_work_for_spending_cuts() {
 	);
 }
 
+
+#[tokio::test]
+async fn wallet_scan_networks_and_network_states_name_the_wallet() {
+	let mut scanned = wallet_json("synced");
+	scanned["network"] = json!("ethereumMainnet");
+	scanned["scanNetworks"] = json!(["ethereumMainnet", "baseMainnet", "laterChain"]);
+	scanned["lastSyncError"] = Value::Null;
+	let (url, capture) = server(200, &scanned.to_string()).await;
+	let client = Client::new(Environment::Dev, Some(&url)).unwrap();
+	let wallet = client
+		.set_wallet_scan_networks(
+			"test-token",
+			"wallet",
+			Some(&[WalletNetwork::EthereumMainnet, WalletNetwork::BaseMainnet]),
+		)
+		.await
+		.unwrap();
+	assert_eq!(
+		wallet.scan_networks,
+		Some(vec![
+			WalletNetwork::EthereumMainnet,
+			WalletNetwork::BaseMainnet,
+			WalletNetwork::Unknown
+		])
+	);
+	assert_wallet_request(
+		capture,
+		"setScanNetworks",
+		json!({"walletId": "wallet", "networks": ["ethereumMainnet", "baseMainnet"]}),
+	)
+	.await;
+
+	let states = json!([{"id": "s1", "walletId": "wallet", "network": "baseMainnet",
+		"lastReadAt": "2026-12-03T09:00:00.000Z", "lastError": null,
+		"updatedAt": "2026-12-03T09:00:00.000Z"}]);
+	let (url, capture) = server(200, &states.to_string()).await;
+	let client = Client::new(Environment::Dev, Some(&url)).unwrap();
+	let read = client
+		.list_wallet_network_states("test-token", "wallet")
+		.await
+		.unwrap();
+	assert_eq!(read[0].network, WalletNetwork::BaseMainnet);
+	assert_eq!(read[0].last_error, None);
+	assert_wallet_request(capture, "listNetworkStates", json!({"walletId": "wallet"})).await;
+}
+
+#[tokio::test]
+async fn connect_wallet_on_sends_the_scan_networks() {
+	let (url, capture) = server(200, &wallet_json("synced").to_string()).await;
+	let client = Client::new(Environment::Dev, Some(&url)).unwrap();
+	client
+		.connect_wallet_on(
+			"test-token",
+			&ConnectWallet {
+				entity_id: "entity",
+				network: WalletNetwork::EthereumMainnet,
+				address: "0x1111111111111111111111111111111111111111",
+				label: None,
+				account_name: None,
+			},
+			&[WalletNetwork::BaseMainnet],
+		)
+		.await
+		.unwrap();
+	assert_wallet_request(
+		capture,
+		"connect",
+		json!({"entityId": "entity", "network": "ethereumMainnet",
+			"address": "0x1111111111111111111111111111111111111111", "scanNetworks": ["baseMainnet"]}),
+	)
+	.await;
+}
+
+#[tokio::test]
+async fn wallet_holding_verdicts_and_transactions_keep_their_figures() {
+	let holding = json!({"id": "h1", "walletId": "wallet", "network": "solanaMainnet",
+		"assetId": "mint", "position": "available", "decimals": 6, "quantityRaw": "5",
+		"isNft": false, "spamVerdict": "hiddenByUser", "priceQuality": "unpriced",
+		"unitPrice": null, "costBasisMinor": 120, "realizedPnlMinor": -15});
+	let (url, capture) = server(200, &holding.to_string()).await;
+	let client = Client::new(Environment::Dev, Some(&url)).unwrap();
+	let read = client
+		.set_wallet_holding_verdict("test-token", "h1", openbudget_api::HoldingVerdict::HiddenByUser)
+		.await
+		.unwrap();
+	assert_eq!(read.spam_verdict, SpamVerdict::HiddenByUser);
+	assert_eq!(read.cost_basis_minor, Some(120));
+	assert_eq!(read.realized_pnl_minor, Some(-15));
+	assert_wallet_request(
+		capture,
+		"setHoldingVerdict",
+		json!({"walletHoldingId": "h1", "verdict": "hiddenByUser"}),
+	)
+	.await;
+
+	let transactions = json!([{"id": "t1", "walletId": "wallet", "network": "solanaMainnet",
+		"signature": "sig", "occurredAt": "2026-12-01T09:00:00+00:00", "slot": 7,
+		"description": "Swap", "txType": "SWAP", "source": "JUPITER", "category": "Trading",
+		"tags": ["tag"], "memo": null, "pnlCurrencyCode": "USD", "costBasisMinor": 1000,
+		"proceedsMinor": 1250, "realizedPnlMinor": 250}]);
+	let (url, capture) = server(200, &transactions.to_string()).await;
+	let client = Client::new(Environment::Dev, Some(&url)).unwrap();
+	let read = client
+		.list_wallet_transactions("test-token", "wallet", Some("2026-12-02T00:00:00Z"), Some(50))
+		.await
+		.unwrap();
+	assert_eq!(read[0].tags.as_deref(), Some(&["tag".to_owned()][..]));
+	assert_eq!(read[0].realized_pnl_minor, Some(250));
+	assert_wallet_request(
+		capture,
+		"listTransactions",
+		json!({"walletId": "wallet", "before": "2026-12-02T00:00:00Z", "limit": 50}),
+	)
+	.await;
+
+	let (url, capture) = server(200, &transactions[0].to_string()).await;
+	let client = Client::new(Environment::Dev, Some(&url)).unwrap();
+	let tags = ["tag".to_owned()];
+	client
+		.update_wallet_transaction_metadata(
+			"test-token",
+			"t1",
+			&openbudget_api::WalletTransactionMetadata {
+				category: Some("Trading"),
+				tags: Some(&tags),
+				memo: None,
+			},
+		)
+		.await
+		.unwrap();
+	assert_wallet_request(
+		capture,
+		"updateTransactionMetadata",
+		json!({"walletTransactionId": "t1", "category": "Trading", "tags": ["tag"]}),
+	)
+	.await;
+}
+
+#[tokio::test]
+async fn wallet_tax_year_summaries_keep_currency_and_minor_units() {
+	let summaries = json!([{"walletId": "wallet", "taxYear": 2025, "transactionCount": 3,
+		"pnlCurrencyCode": "USD", "realizedPnlMinor": 250, "proceedsMinor": 1250,
+		"costBasisMinor": 1000}]);
+	let (url, capture) = server(200, &summaries.to_string()).await;
+	let client = Client::new(Environment::Dev, Some(&url)).unwrap();
+	let read = client
+		.list_wallet_tax_year_summaries("test-token", "wallet")
+		.await
+		.unwrap();
+	assert_eq!(read[0].tax_year, 2025);
+	assert_eq!(read[0].pnl_currency_code, "USD");
+	assert_eq!(read[0].realized_pnl_minor, 250);
+	assert_wallet_request(capture, "listTaxYearSummaries", json!({"walletId": "wallet"})).await;
+}
+
+#[tokio::test]
+async fn a_wallet_reader_that_is_not_set_up_is_named_without_its_text() {
+	let body = json!({"code": "WalletProviderException",
+		"message": "Solana wallets are not set up on this server yet. No wallet data was changed."});
+	let (url, _capture) = server(503, &body.to_string()).await;
+	let client = Client::new(Environment::Dev, Some(&url)).unwrap();
+	let error = client.sync_wallet("test-token", "wallet").await.unwrap_err();
+	assert!(matches!(
+		error,
+		Error::Server {
+			status: 503,
+			exception: Some(ServerException::WalletProvider)
+		}
+	));
+	assert!(!format!("{error:?}").contains("not set up"));
+}

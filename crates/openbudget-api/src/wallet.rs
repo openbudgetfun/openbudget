@@ -103,6 +103,13 @@ pub struct Wallet {
 	/// When the wallet was last read successfully, in UTC.
 	#[serde(default)]
 	pub last_synced_at: Option<String>,
+	/// The networks an EVM wallet reads; `None` reads every supported EVM
+	/// network. Other families read their home network only.
+	#[serde(default)]
+	pub scan_networks: Option<Vec<WalletNetwork>>,
+	/// Why the last read failed, in plain words; `None` after a good read.
+	#[serde(default)]
+	pub last_sync_error: Option<String>,
 }
 
 /// What one network showed about an address during a preview.
@@ -173,6 +180,106 @@ pub struct WalletHolding {
 	/// When the price was quoted, in UTC.
 	#[serde(default)]
 	pub price_as_of: Option<String>,
+	/// The price of one whole unit, as decimal text.
+	#[serde(default)]
+	pub unit_price: Option<String>,
+	/// Which service quoted the price.
+	#[serde(default)]
+	pub price_source: Option<String>,
+	/// What the remaining quantity cost, first in first out, in
+	/// `price_currency_code` minor units.
+	#[serde(default)]
+	pub cost_basis_minor: Option<i64>,
+	/// Gains or losses already realised on this asset, in minor units.
+	#[serde(default)]
+	pub realized_pnl_minor: Option<i64>,
+	/// Collection and image details for an NFT, as the server stored them.
+	#[serde(default)]
+	pub metadata_json: Option<String>,
+}
+
+/// A person's own call on whether a holding counts toward the value.
+/// [`HoldingVerdict::Clean`] hands the call back to the automatic check.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum HoldingVerdict {
+	Clean,
+	HiddenByUser,
+	AllowedByUser,
+}
+
+/// When each network of a wallet was last read, and why it last failed.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WalletNetworkState {
+	pub id: String,
+	pub wallet_id: String,
+	pub network: WalletNetwork,
+	#[serde(default)]
+	pub last_read_at: Option<String>,
+	#[serde(default)]
+	pub last_error: Option<String>,
+}
+
+/// One on-chain transaction of a wallet, with the person's own notes.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WalletTransaction {
+	pub id: String,
+	pub wallet_id: String,
+	pub network: WalletNetwork,
+	pub signature: String,
+	/// When the chain recorded it, in UTC; `None` when the reader could not
+	/// tell.
+	#[serde(default)]
+	pub occurred_at: Option<String>,
+	#[serde(default)]
+	pub description: Option<String>,
+	#[serde(default)]
+	pub tx_type: Option<String>,
+	#[serde(default)]
+	pub category: Option<String>,
+	#[serde(default)]
+	pub tags: Option<Vec<String>>,
+	#[serde(default)]
+	pub memo: Option<String>,
+	/// The currency of the three figures below.
+	#[serde(default)]
+	pub pnl_currency_code: Option<String>,
+	#[serde(default)]
+	pub cost_basis_minor: Option<i64>,
+	#[serde(default)]
+	pub proceeds_minor: Option<i64>,
+	#[serde(default)]
+	pub realized_pnl_minor: Option<i64>,
+}
+
+/// One tax year's realised figures for one currency, from the wallet's
+/// own transactions. A summary to check against records, not a filing.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WalletTaxYearSummary {
+	pub wallet_id: String,
+	/// The calendar year the entity's tax year starts in.
+	pub tax_year: i32,
+	pub transaction_count: i64,
+	pub pnl_currency_code: String,
+	pub realized_pnl_minor: i64,
+	pub proceeds_minor: i64,
+	pub cost_basis_minor: i64,
+}
+
+/// The notes to change on a wallet transaction. A field left `None` keeps
+/// its value; an empty text clears it.
+#[derive(Debug, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WalletTransactionMetadata<'a> {
+	#[serde(skip_serializing_if = "Option::is_none")]
+	pub category: Option<&'a str>,
+	#[serde(skip_serializing_if = "Option::is_none")]
+	pub tags: Option<&'a [String]>,
+	#[serde(skip_serializing_if = "Option::is_none")]
+	pub memo: Option<&'a str>,
 }
 
 /// What one read of a wallet did.
@@ -180,6 +287,12 @@ pub struct WalletHolding {
 #[serde(rename_all = "camelCase")]
 pub struct WalletSyncResult {
 	pub wallet_id: String,
+	/// Transactions new to this wallet.
+	#[serde(default)]
+	pub inserted_transactions: i64,
+	/// Stored transactions this read changed.
+	#[serde(default)]
+	pub updated_transactions: i64,
 	pub holding_count: i64,
 	pub priced_holding_count: i64,
 	pub unpriced_holding_count: i64,
@@ -331,5 +444,115 @@ impl Client {
 			Some(token),
 		)
 		.await
+	}
+
+	/// Watches an EVM address on only `scan_networks`, as
+	/// [`Client::connect_wallet`] does for every supported EVM network.
+	pub async fn connect_wallet_on(
+		&self,
+		token: &str,
+		input: &ConnectWallet<'_>,
+		scan_networks: &[WalletNetwork],
+	) -> Result<Wallet, Error> {
+		let mut args = serde_json::to_value(input).map_err(|_| Error::InvalidPayload)?;
+		args["scanNetworks"] =
+			serde_json::to_value(scan_networks).map_err(|_| Error::InvalidPayload)?;
+		self.call("wallet", "connect", &args, Some(token)).await
+	}
+
+	/// Replaces the EVM networks a wallet reads, then reads it again when the
+	/// set changed. `None` reads every supported EVM network.
+	pub async fn set_wallet_scan_networks(
+		&self,
+		token: &str,
+		wallet_id: &str,
+		networks: Option<&[WalletNetwork]>,
+	) -> Result<Wallet, Error> {
+		self.call(
+			"wallet",
+			"setScanNetworks",
+			&serde_json::json!({"walletId": wallet_id, "networks": networks}),
+			Some(token),
+		)
+		.await
+	}
+
+	/// When each network of the wallet was last read, in catalogue order.
+	pub async fn list_wallet_network_states(
+		&self,
+		token: &str,
+		wallet_id: &str,
+	) -> Result<Vec<WalletNetworkState>, Error> {
+		self.call(
+			"wallet",
+			"listNetworkStates",
+			&serde_json::json!({"walletId": wallet_id}),
+			Some(token),
+		)
+		.await
+	}
+
+	/// Records the person's call on a holding and revalues the wallet.
+	pub async fn set_wallet_holding_verdict(
+		&self,
+		token: &str,
+		holding_id: &str,
+		verdict: HoldingVerdict,
+	) -> Result<WalletHolding, Error> {
+		self.call(
+			"wallet",
+			"setHoldingVerdict",
+			&serde_json::json!({"walletHoldingId": holding_id, "verdict": verdict}),
+			Some(token),
+		)
+		.await
+	}
+
+	/// The wallet's transactions, newest first. `before` pages back from a
+	/// transaction's `occurred_at`; `limit` is 1 to 200.
+	pub async fn list_wallet_transactions(
+		&self,
+		token: &str,
+		wallet_id: &str,
+		before: Option<&str>,
+		limit: Option<u32>,
+	) -> Result<Vec<WalletTransaction>, Error> {
+		let mut args = serde_json::json!({"walletId": wallet_id});
+		if let Some(before) = before {
+			args["before"] = before.into();
+		}
+		if let Some(limit) = limit {
+			args["limit"] = limit.into();
+		}
+		self.call("wallet", "listTransactions", &args, Some(token))
+			.await
+	}
+
+	/// The wallet's realised figures per tax year and currency.
+	pub async fn list_wallet_tax_year_summaries(
+		&self,
+		token: &str,
+		wallet_id: &str,
+	) -> Result<Vec<WalletTaxYearSummary>, Error> {
+		self.call(
+			"wallet",
+			"listTaxYearSummaries",
+			&serde_json::json!({"walletId": wallet_id}),
+			Some(token),
+		)
+		.await
+	}
+
+	/// Changes the person's notes on a wallet transaction.
+	pub async fn update_wallet_transaction_metadata(
+		&self,
+		token: &str,
+		transaction_id: &str,
+		metadata: &WalletTransactionMetadata<'_>,
+	) -> Result<WalletTransaction, Error> {
+		let mut args = serde_json::to_value(metadata).map_err(|_| Error::InvalidPayload)?;
+		args["walletTransactionId"] = transaction_id.into();
+		self.call("wallet", "updateTransactionMetadata", &args, Some(token))
+			.await
 	}
 }
