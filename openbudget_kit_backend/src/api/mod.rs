@@ -171,8 +171,11 @@ async fn dispatch_rpc(
 			.await?
 			.ok_or_else(|| ApiError::not_found(format!("Unknown endpoint: /{endpoint}/{method}"))),
 
-		// Planning, goals, preferences, imagine, fines & fees notices, tax, wallets, institutions
-		("goal" | "purchase" | "imagine" | "notice" | "tax" | "wallet" | "institution", _) => {
+		// Read-only blockchain wallets
+		("wallet", _) => Box::pin(crate::wallets::dispatch(&state, &method, &headers, &body)).await,
+
+		// Planning, goals, preferences, imagine, fines & fees notices, tax, institutions
+		("goal" | "purchase" | "imagine" | "notice" | "tax" | "institution", _) => {
 			Box::pin(planning::dispatch(&state, endpoint, &method, &headers, &body))
 				.await?
 				.ok_or_else(|| ApiError::not_found(format!("Unknown endpoint: /{endpoint}/{method}")))
