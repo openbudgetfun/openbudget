@@ -11,6 +11,7 @@ pub mod books;
 pub mod budget;
 pub mod codec;
 mod history;
+pub mod institutions;
 pub mod planning;
 pub mod project;
 mod providers;
