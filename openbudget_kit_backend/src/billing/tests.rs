@@ -1989,6 +1989,27 @@ async fn only_a_definite_failure_frees_the_period_for_a_new_transfer() {
 }
 
 #[tokio::test]
+async fn a_definitely_failed_first_payment_can_be_retried_in_the_same_instant() {
+	let state = state().await;
+	let user_id = user(&state, "sol-same-instant").await;
+	let wallet = wallet(58);
+	let chain = Arc::new(FakeChain::with(wallet.snapshot()).failing("insufficient funds"));
+	let service = service(&chain);
+	let error = confirm(&state, &service, user_id, &wallet, base_now()).await.unwrap_err();
+	assert_eq!(error.code, "BillingProviderException");
+	assert!(chain.transfers().is_empty());
+	// The retry carries the same clock reading as the failed attempt.
+	chain.set_mode(SendMode::Confirm);
+	let entitlement = confirm(&state, &service, user_id, &wallet, base_now()).await.unwrap();
+	assert_eq!(entitlement.current_period_start, base_now());
+	assert_eq!(chain.prepared_count(), 2);
+	assert_eq!(chain.transfers().len(), 1);
+	let rows = payments(&state).await;
+	assert_eq!(rows.len(), 1);
+	assert_eq!(rows[0].status, "confirmed");
+}
+
+#[tokio::test]
 async fn a_second_account_presenting_the_same_wallet_is_refused_before_any_transfer() {
 	let state = state().await;
 	let owner = user(&state, "sol-wallet-owner").await;

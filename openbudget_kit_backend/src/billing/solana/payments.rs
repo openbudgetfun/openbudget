@@ -173,6 +173,33 @@ pub(crate) async fn reserve_first(
 				}
 				return Ok(FirstCharge::Payment(open));
 			}
+			// A charge that failed definitely at this same instant holds the
+			// period's key: reopen it rather than depend on the clock moving.
+			let key = subscription.to_owned();
+			let failed = SolanaBillingPayment::query()
+				.filter(|t| {
+					t.subscription_address.eq(key) & t.period_start.eq(now) & t.status.eq(FAILED.to_owned())
+				})
+				.first(tx)
+				.await?;
+			if let Some(mut failed) = failed {
+				failed.user_id = user_id;
+				failed.kind = FIRST.to_owned();
+				failed.subscriber_address = subscriber.to_owned();
+				failed.period_end = now + Duration::seconds(terms::PERIOD_SECONDS);
+				failed.status = RESERVED.to_owned();
+				failed.open_key = Some(subscription.to_owned());
+				failed.signature = None;
+				failed.transaction_base64 = None;
+				failed.last_valid_block_height = None;
+				failed.lease_holder = None;
+				failed.lease_until = None;
+				return match failed.save(tx).await {
+					Ok(()) => Ok(FirstCharge::Payment(failed)),
+					Err(DbError::Conflict { .. }) => Err(ReserveFailure::Raced),
+					Err(error) => Err(error.into()),
+				};
+			}
 			let inserted = NewSolanaBillingPayment {
 				user_id,
 				kind: FIRST.to_owned(),
