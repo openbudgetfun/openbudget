@@ -1,6 +1,5 @@
 //! Run serially in the dedicated rehearsal database. Each test starts independent
 //! writers on a multi-thread runtime and observes their blocked database sessions.
-use openbudget_db::Connection;
 use openbudget_db::Read;
 use openbudget_db::Statement;
 
