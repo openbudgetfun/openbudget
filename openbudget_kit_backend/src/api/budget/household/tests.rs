@@ -5,12 +5,19 @@
 //! directly the way the old fixtures did. RPCs go through
 //! [`super::dispatch`], so each test exercises the same access checks,
 //! validation and wire shapes a client sees.
+//!
+//! In-memory SQLite runs one transaction at a time, so tests that start two
+//! writers together prove the outcome for either order, and are named so.
+//! The races that guard money or a unique row run for real on PostgreSQL in
+//! [`postgres`], under the `history-rehearsal` feature.
 
 mod accounts;
 mod budget;
 mod catalogue;
 mod entities;
 mod members;
+#[cfg(feature = "history-rehearsal")]
+mod postgres;
 mod recurring;
 mod review;
 mod settings;
