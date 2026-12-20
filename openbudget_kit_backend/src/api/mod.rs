@@ -18,6 +18,7 @@ mod providers;
 pub mod spending_cuts;
 pub mod sql_agg;
 pub mod state;
+pub mod tax;
 
 use axum::Router;
 use axum::body::Bytes;
@@ -95,6 +96,7 @@ pub fn router<S: Clone + Send + Sync + 'static>(state: BackendState) -> Router<S
 	api_routes = api_routes
 		.route("/invoices/{file}", get(books::delivery::pdf))
 		.route("/invoices/logo/{token}", get(books::delivery::image));
+	api_routes = api_routes.route("/tax/export/{token}", get(tax::download));
 	for &endpoint in RPC_ENDPOINTS {
 		api_routes = api_routes.route(
 			&format!("/{endpoint}/{{method}}"),
