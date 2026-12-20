@@ -71,6 +71,8 @@ const RPC_ENDPOINTS: &[&str] = &[
 	"agentOAuth",
 	"agentView",
 	"privateAi",
+	"billing",
+	"plaid",
 ];
 
 /// Builds the complete native LeptosKit API router (RPCs + signed blob storage
@@ -103,12 +105,12 @@ pub fn router<S: Clone + Send + Sync + 'static>(state: BackendState) -> Router<S
 			.layer(DefaultBodyLimit::max(MAX_RPC_BODY_BYTES)),
 		);
 	}
-	let api_routes = api_routes.with_state(state);
-
 	Router::new()
 		.merge(auth_routes)
 		.merge(idp_routes)
-		.merge(api_routes)
+		.merge(crate::billing::router(state.clone()))
+		.merge(crate::plaid::router(state.clone()))
+		.merge(api_routes.with_state(state))
 }
 
 async fn dispatch_rpc(
@@ -197,6 +199,12 @@ async fn dispatch_rpc(
 		("agent" | "agentToken" | "agentOAuth" | "agentView" | "privateAi", _) => {
 			Box::pin(agent::handle_agent_domain(&state, endpoint, &method, &headers, &body)).await
 		}
+
+		// Paid plans and entitlements
+		("billing", _) => Box::pin(crate::billing::dispatch(&state, &method, &headers, &body)).await,
+
+		// Linked bank accounts
+		("plaid", _) => Box::pin(crate::plaid::dispatch(&state, &method, &headers, &body)).await,
 
 		_ => Err(ApiError::not_found(format!(
 			"Unknown endpoint: /{endpoint}/{method}"

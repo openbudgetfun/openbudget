@@ -2,7 +2,9 @@
 //! envelopes, goals, budget month fold, payees, transactions, rules,
 //! recurring schedules, reports, and FX endpoints.
 
+mod household;
 mod peers;
+mod register;
 
 use std::collections::BTreeMap;
 use std::collections::HashMap;
@@ -2208,6 +2210,10 @@ pub async fn dispatch(
 				&json!({ "currencyCode": ccy, "rate": rate, "rateDate": today, "provider": "leptoskit_db" }),
 			)))
 		}
-		_ => Ok(None),
+		// Handlers ported after the first native cut live beside this file.
+		_ => match register::dispatch(state, user_id, endpoint, method, fmt, &v).await? {
+			Some(response) => Ok(Some(response)),
+			None => household::dispatch(state, user_id, endpoint, method, fmt, &v).await,
+		},
 	}
 }
