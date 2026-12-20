@@ -2774,5 +2774,20 @@
   "booksDeletedEvent": "Draft deleted",
   "booksPostedEvent": "Journal posted",
   "booksReversedEvent": "Journal reversed",
-  "booksUnknownEvent": "Other activity"
+  "booksUnknownEvent": "Other activity",
+  "booksChangePending": "Wait for the current change to finish.",
+  "booksCodeAndName": "Enter an account code and a name.",
+  "booksErrorInvoiceState": "This invoice’s status has changed. Reopen it to see which actions are available.",
+  "booksErrorSeries": "Check the invoice prefix, number and rounding method.",
+  "booksErrorVatNumber": "Enter your VAT number or turn off VAT registration.",
+  "booksErrorColour": "Choose a colour in the form #0F766E.",
+  "booksErrorInvoiceLine": "Check each tax type and keep each line description within 500 characters.",
+  "booksErrorLineLimit": "Use up to 200 invoice lines.",
+  "booksErrorPaymentLink": "Link an incoming payment in the invoice currency.",
+  "booksErrorPdf": "This invoice has no PDF link.",
+  "booksErrorCurrency": "Choose a supported currency.",
+  "booksErrorRate": "Check the exchange rate and its date.",
+  "booksErrorCalendar": "Choose a valid calendar date from 1900 onwards.",
+  "booksErrorAmountLimit": "Check the amounts. The total is outside the supported range.",
+  "booksErrorMissingLines": "This journal has no lines. Reopen it and check the entries."
 }

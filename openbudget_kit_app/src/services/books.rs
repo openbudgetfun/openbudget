@@ -366,6 +366,19 @@ pub(crate) fn refusal(error: &super::session::SessionError) -> Option<&'static s
 		return None;
 	};
 	Some(match reason {
+		BooksIssue::InvoiceState => En.books_error_invoice_state(),
+		BooksIssue::Series => En.books_error_series(),
+		BooksIssue::VatNumber => En.books_error_vat_number(),
+		BooksIssue::Colour => En.books_error_colour(),
+		BooksIssue::InvoiceLine => En.books_error_invoice_line(),
+		BooksIssue::LineLimit => En.books_error_line_limit(),
+		BooksIssue::PaymentLink => En.books_error_payment_link(),
+		BooksIssue::Pdf => En.books_error_pdf(),
+		BooksIssue::Currency => En.books_error_currency(),
+		BooksIssue::Rate => En.books_error_rate(),
+		BooksIssue::Calendar => En.books_error_calendar(),
+		BooksIssue::AmountLimit => En.books_error_amount_limit(),
+		BooksIssue::MissingLines => En.books_error_missing_lines(),
 		BooksIssue::InvalidEmail => En.books_missing_email(),
 		BooksIssue::Name => En.books_name_missing(),
 		BooksIssue::Range => En.books_field_range(),

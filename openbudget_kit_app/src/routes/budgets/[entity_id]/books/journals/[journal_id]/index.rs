@@ -715,7 +715,7 @@ fn actions(
 			.child(calm::primary_with_reason(post, reason))
 			.child(edit)
 			.children((!data.locked()).then(|| {
-				SketchButton(En.books_delete_draft())
+				calm::action(En.books_delete_draft())
 					.on_press(move || entry.act.set(Act::ConfirmDelete))
 			}));
 	} else if journal.status == "posted" {

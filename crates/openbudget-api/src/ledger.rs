@@ -460,6 +460,20 @@ mod tests {
 /// reference, invoice address or arbitrary response text in an error.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BooksIssue {
+	InvoiceState,
+	Series,
+	VatNumber,
+	Colour,
+	InvoiceLine,
+	LineLimit,
+	PaymentLink,
+	Pdf,
+	Currency,
+	Rate,
+	Calendar,
+	AmountLimit,
+	MissingLines,
+
 	InvalidEmail,
 	Name,
 	Range,
@@ -498,6 +512,31 @@ pub enum BooksIssue {
 impl BooksIssue {
 	pub(crate) fn recognize(message: &str) -> Option<Self> {
 		[
+			("This invoice is already issued", Self::InvoiceState),
+			("Only a draft can be deleted", Self::InvoiceState),
+			("An issued invoice cannot be edited", Self::InvoiceState),
+			("Only an issued invoice can be paid", Self::InvoiceState),
+			("A void invoice cannot be sent", Self::InvoiceState),
+			("Invalid invoice series", Self::Series),
+			("Number series exhausted", Self::Series),
+			("Add your VAT number", Self::VatNumber),
+			("Pick a colour", Self::Colour),
+			("Invalid tax kind or line", Self::InvoiceLine),
+			("An invoice can have", Self::LineLimit),
+			("Link to money coming in", Self::PaymentLink),
+			("This invoice has no public PDF", Self::Pdf),
+			("Unsupported currency", Self::Currency),
+			("FX rate must", Self::Rate),
+			("Invalid rate date", Self::Rate),
+			("functionalMismatch", Self::Rate),
+			("Invalid due date", Self::Calendar),
+			("Journal total overflow", Self::AmountLimit),
+			("Invoice total overflow", Self::AmountLimit),
+			("Invalid amount.", Self::AmountLimit),
+			("Invalid payment balance", Self::AmountLimit),
+			("Missing journal lines", Self::MissingLines),
+			("Invoice email is not configured", Self::Email),
+			("Ambiguous transfer", Self::Transfer),
 			("That email address", Self::InvalidEmail),
 			("A name is required", Self::Name),
 			("The period on or before", Self::Locked),
@@ -535,6 +574,11 @@ impl BooksIssue {
 		]
 		.into_iter()
 		.find_map(|(prefix, issue)| message.starts_with(prefix).then_some(issue))
+		.or_else(|| {
+			message
+				.ends_with("must be a UTC calendar date.")
+				.then_some(Self::Calendar)
+		})
 		.or_else(|| {
 			(message.ends_with("is out of range.") || message.ends_with("is too long."))
 				.then_some(Self::Range)

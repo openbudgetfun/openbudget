@@ -362,7 +362,6 @@ fn form(screen: &Screen, chart: &Chart, draft: &Draft) -> Element {
 	}
 	let totals = draft.totals(chart);
 	view.child(lines)
-		.children((draft.lines.len() < 2).then(|| Text(En.books_issue_lines())))
 		.children((totals.debit != totals.credit).then(|| Text(En.books_mismatch())))
 		.child(total(
 			En.books_difference(),

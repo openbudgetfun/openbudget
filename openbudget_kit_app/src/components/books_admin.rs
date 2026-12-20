@@ -1,9 +1,8 @@
 //! Chart and period controls. Each optional read has its own retry.
 use super::calendar::DatePicker;
 use super::calm;
+use super::calm::Unavailable;
 use super::calm_forms;
-use super::sketch::SketchButton;
-use super::sketch::SketchPrimary;
 use super::sketch::labeled_editor;
 use crate::remember_keyed;
 use crate::services::books;
@@ -103,12 +102,12 @@ impl Panel {
 	fn audit(&self) -> Element {
 		let open = self.clone();
 		let Some(history) = self.history.get() else {
-			return SketchButton(En.books_audit()).on_press(move || open.history_page());
+			return calm::action(En.books_audit()).on_press(move || open.history_page());
 		};
 		let close = self.history;
 		let mut view = View().class("gap-3").child(
-			SketchButton(En.books_history_close())
-				.enabled(!history.loading)
+			calm::action(En.books_history_close())
+				.unavailable(history.loading.then(|| En.books_audit_loading().to_owned()))
 				.on_press(move || close.set(None)),
 		);
 		for event in history.events {
@@ -143,7 +142,7 @@ impl Panel {
 				open.history_page()
 			}))
 		} else if history.more {
-			view.child(SketchButton(En.books_earlier()).on_press(move || open.history_page()))
+			view.child(calm::action(En.books_earlier()).on_press(move || open.history_page()))
 		} else if self
 			.history
 			.with(|h| h.as_ref().is_some_and(|h| h.events.is_empty()))
@@ -304,8 +303,8 @@ pub(crate) fn controls(
 			)));
 			if write.is_ok() {
 				row = row.child(
-					SketchButton(En.books_lock_edit())
-						.enabled(!busy)
+					calm::action(En.books_lock_edit())
+						.unavailable(busy.then(|| En.books_change_pending().to_owned()))
 						.on_press(move || calendar.open(current.unwrap_or(today))),
 				);
 				if let Some(date) = chosen.get() {
@@ -313,12 +312,12 @@ pub(crate) fn controls(
 					row = row
 						.child(Text(En.books_lock_info()))
 						.child(
-							SketchPrimary(format!(
+							calm::action(format!(
 								"{} · {}",
 								En.books_lock_save(),
 								date.format("%-d %b %Y")
 							))
-							.enabled(!busy)
+							.unavailable(busy.then(|| En.books_change_pending().to_owned()))
 							.on_press(move || {
 								let saved = save.clone();
 								save.submit(Change::Lock(date), move || {
@@ -328,8 +327,8 @@ pub(crate) fn controls(
 							}),
 						)
 						.child(
-							SketchButton(En.books_cancel_action())
-								.enabled(!busy)
+							calm::action(En.books_cancel_action())
+								.unavailable(busy.then(|| En.books_change_pending().to_owned()))
 								.on_press(move || chosen.set(None)),
 						);
 				}
@@ -357,12 +356,12 @@ pub(crate) fn controls(
 		let archive = remember_keyed(&("archive", key), || None::<String>);
 		let error = panel.error;
 		view = view.child(
-			SketchButton(if manage.get() {
+			calm::action(if manage.get() {
 				En.books_hide_manage()
 			} else {
 				En.books_account_manage()
 			})
-			.enabled(!busy)
+			.unavailable(busy.then(|| En.books_change_pending().to_owned()))
 			.on_press(move || {
 				manage.update(|v| *v = !*v);
 				archive.set(None);
@@ -403,10 +402,14 @@ pub(crate) fn controls(
 					}),
 				))
 				.child(
-					SketchPrimary(En.books_account_save())
-						.enabled(
-							!busy && !code.get().trim().is_empty() && !name.get().trim().is_empty(),
-						)
+					calm::action(En.books_account_save())
+						.unavailable(if busy {
+							Some(En.books_change_pending().to_owned())
+						} else if code.get().trim().is_empty() || name.get().trim().is_empty() {
+							Some(En.books_code_and_name().to_owned())
+						} else {
+							None
+						})
 						.on_press(move || {
 							let reload = reload.clone();
 							create.submit(
@@ -437,13 +440,13 @@ pub(crate) fn controls(
 					View()
 						.class("gap-2")
 						.child(
-							SketchButton(format!(
+							calm::action(format!(
 								"{} · {} {}",
 								En.books_account_confirm(),
 								account.code,
 								account.name
 							))
-							.enabled(!busy)
+							.unavailable(busy.then(|| En.books_change_pending().to_owned()))
 							.on_press(move || {
 								let reload = reload.clone();
 								save.submit(Change::Archive(key.clone()), move || {
@@ -453,18 +456,18 @@ pub(crate) fn controls(
 							}),
 						)
 						.child(
-							SketchButton(En.books_cancel_action())
-								.enabled(!busy)
+							calm::action(En.books_cancel_action())
+								.unavailable(busy.then(|| En.books_change_pending().to_owned()))
 								.on_press(move || archive.set(None)),
 						)
 				} else {
-					SketchButton(format!(
+					calm::action(format!(
 						"{} · {} {}",
 						En.books_account_archive(),
 						account.code,
 						account.name
 					))
-					.enabled(!busy)
+					.unavailable(busy.then(|| En.books_change_pending().to_owned()))
 					.on_press(move || archive.set(Some(key.clone())))
 				};
 				view = view.child(button).children(failure);
