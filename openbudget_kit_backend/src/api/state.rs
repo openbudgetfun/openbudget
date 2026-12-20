@@ -24,11 +24,20 @@ use leptoskit_auth::SessionToken;
 use leptoskit_idp::ClientDocuments;
 use leptoskit_idp::Idp;
 use leptoskit_idp::Registration;
+use openbudget_db::Account;
 use openbudget_db::AgentAccessToken;
+use openbudget_db::Category;
+use openbudget_db::Contact;
 use openbudget_db::Db;
 use openbudget_db::Entity;
 use openbudget_db::EntityMember;
+use openbudget_db::Envelope;
 use openbudget_db::Id;
+use openbudget_db::Journal;
+use openbudget_db::Payee;
+use openbudget_db::ReceiptAttachment;
+use openbudget_db::Transaction;
+use openbudget_db::TransactionLine;
 use sha2::Digest;
 use sha2::Sha256;
 use tokio::time::Instant as TokioInstant;
@@ -82,21 +91,54 @@ pub struct CachedPat {
 	pub can_write: bool,
 }
 
-/// Minimum entity membership role required by an endpoint.
+/// The kind of action an endpoint performs on an entity, checked against the
+/// caller's role with [`RoleLevel::granted_by`].
+///
+/// The names predate the role table: `Viewer` is reading, `Editor` is moving
+/// money and editing the plan, and `Owner` is the owner-only tasks (delete,
+/// archive, export, rename, base currency, accounting mode, admins).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum RoleLevel {
+	/// See the entity and everything in it.
 	Viewer = 0,
+	/// Move money, edit the plan, accounts, payees, rules and connections.
 	Editor = 1,
+	/// Owner-only tasks; an admin is refused.
 	Owner = 2,
+	/// Keep the books and tax records: journals, ledger accounts, period
+	/// locks, tax profiles, tax categories, invoices and tax exports.
+	Books = 3,
+	/// Invite, remove and change the roles of editors, accountants and viewers.
+	ManageMembers = 4,
 }
 
 impl RoleLevel {
+	/// The coarse level a stored role string used to map to. Kept for callers
+	/// that display a role; access checks use [`RoleLevel::granted_by`], because
+	/// an accountant may keep the books without being able to move money.
 	#[must_use]
 	pub fn parse(role: &str) -> Self {
 		match role {
 			"owner" => Self::Owner,
 			"editor" => Self::Editor,
 			_ => Self::Viewer,
+		}
+	}
+
+	/// Whether a member holding `role` may perform this kind of action. This is
+	/// the earlier server's fixed role table: the owner may do everything, an
+	/// admin everything but the owner-only tasks, an editor reads and moves
+	/// money, an accountant reads and keeps the books, and a viewer only reads.
+	/// An unknown role grants nothing.
+	#[must_use]
+	pub fn granted_by(self, role: &str) -> bool {
+		match role {
+			"owner" => true,
+			"admin" => self != Self::Owner,
+			"editor" => matches!(self, Self::Viewer | Self::Editor),
+			"accountant" => matches!(self, Self::Viewer | Self::Books),
+			"viewer" => self == Self::Viewer,
+			_ => false,
 		}
 	}
 }
@@ -344,7 +386,7 @@ impl BackendState {
 			&& let Some((entity, role, cached_at)) = cache.get(&key)
 			&& now.duration_since(*cached_at) < AUTH_CACHE_TTL
 		{
-			if RoleLevel::parse(role) < min_role {
+			if !min_role.granted_by(role) {
 				return Err(ApiError::forbidden(
 					"Your role on this budget does not allow this action.",
 				));
@@ -366,7 +408,13 @@ impl BackendState {
 				.first(&self.db)
 				.await?
 				.ok_or_else(|| ApiError::forbidden("You do not have access to this budget."))?;
-			member.role
+			// Only `entity.owner_id` is the owner. A member row claiming that
+			// role is not trusted with the owner's authority.
+			if member.role == "owner" {
+				"viewer".to_owned()
+			} else {
+				member.role
+			}
 		};
 
 		if let Ok(mut cache) = self.entity_cache.write() {
@@ -379,7 +427,7 @@ impl BackendState {
 			cache.insert(key, (entity.clone(), role.clone(), Instant::now()));
 		}
 
-		if RoleLevel::parse(&role) < min_role {
+		if !min_role.granted_by(&role) {
 			return Err(ApiError::forbidden(
 				"Your role on this budget does not allow this action.",
 			));
@@ -459,6 +507,89 @@ impl BackendState {
 	}
 }
 
+/// A boxed row lookup. The tool and RPC dispatchers are single large futures;
+/// boxing keeps each check from adding its state to theirs.
+pub type RowFuture<'a, T> =
+	std::pin::Pin<Box<dyn std::future::Future<Output = Result<T, ApiError>> + Send + 'a>>;
+
+/// Defines a loader for one row of one entity. A missing row and a row of
+/// another entity give the same not-found answer, so an id copied from another
+/// budget reveals nothing. Every id a client puts into a write (an account,
+/// envelope, payee, journal, document or transaction) goes through one of
+/// these before it is stored.
+macro_rules! row_in_entity {
+	($(#[$doc:meta])* $name:ident, $model:ident, $message:literal) => {
+		$(#[$doc])*
+		pub fn $name(
+			db: &Db,
+			entity_id: Id<Entity>,
+			id: Id<$model>,
+		) -> RowFuture<'_, $model> {
+			Box::pin(async move {
+				$model::query()
+					.filter(|row| row.id.eq(id) & row.entity_id.eq(entity_id))
+					.first(db)
+					.await?
+					.ok_or_else(|| ApiError::not_found($message))
+			})
+		}
+	};
+}
+
+row_in_entity!(
+	/// The account `id` of `entity_id`.
+	account_in, Account, "Account not found."
+);
+row_in_entity!(
+	/// The category `id` of `entity_id`.
+	category_in, Category, "Category not found."
+);
+row_in_entity!(
+	/// The envelope `id` of `entity_id`.
+	envelope_in, Envelope, "Envelope not found."
+);
+row_in_entity!(
+	/// The payee `id` of `entity_id`.
+	payee_in, Payee, "Payee not found."
+);
+row_in_entity!(
+	/// The contact `id` of `entity_id`.
+	contact_in, Contact, "Contact not found."
+);
+row_in_entity!(
+	/// The transaction `id` of `entity_id`.
+	transaction_in, Transaction, "Transaction not found."
+);
+row_in_entity!(
+	/// The journal `id` of `entity_id`.
+	journal_in, Journal, "Journal not found."
+);
+row_in_entity!(
+	/// The receipt or kept document `id` of `entity_id`.
+	document_in, ReceiptAttachment, "Document not found."
+);
+
+/// A transaction line and the transaction it belongs to. A line carries no
+/// entity of its own, so its header is how a caller's access is proved.
+pub fn transaction_line_with_header(
+	db: &Db,
+	id: Id<TransactionLine>,
+) -> RowFuture<'_, (TransactionLine, Transaction)> {
+	Box::pin(async move {
+		let line = TransactionLine::query()
+			.filter(|l| l.id.eq(id))
+			.first(db)
+			.await?
+			.ok_or_else(|| ApiError::not_found("Transaction line not found."))?;
+		let header = Transaction::query()
+			.filter(|t| t.id.eq(line.transaction_id))
+			.first(db)
+			.await?
+			.ok_or_else(|| ApiError::not_found("Transaction line not found."))?;
+		Ok((line, header))
+	})
+}
+
 /// Parses a UUID string into a typed `openbudget_db::Id<T>`.
 pub fn parse_id<T>(raw: &str, field: &str) -> Result<Id<T>, ApiError> {
 	let uuid = Uuid::parse_str(raw.trim())
@@ -469,6 +600,26 @@ pub fn parse_id<T>(raw: &str, field: &str) -> Result<Id<T>, ApiError> {
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	/// The earlier server's `EntityRoles.grants` table, row by row.
+	#[test]
+	fn role_table_matches_the_earlier_server() {
+		use RoleLevel::*;
+		let levels = [Viewer, Editor, Books, ManageMembers, Owner];
+		let table: [(&str, [bool; 5]); 6] = [
+			("owner", [true, true, true, true, true]),
+			("admin", [true, true, true, true, false]),
+			("editor", [true, true, false, false, false]),
+			("accountant", [true, false, true, false, false]),
+			("viewer", [true, false, false, false, false]),
+			("stranger", [false, false, false, false, false]),
+		];
+		for (role, expected) in table {
+			for (level, granted) in levels.into_iter().zip(expected) {
+				assert_eq!(level.granted_by(role), granted, "{role} / {level:?}");
+			}
+		}
+	}
 
 	#[tokio::test]
 	async fn auth_send_throttle_bounds_recipient_and_global_windows() {

@@ -39,7 +39,9 @@ use crate::api::codec::encode_response;
 use crate::api::spending_cuts::set_target_for_entity;
 use crate::api::state::BackendState;
 use crate::api::state::RoleLevel;
+use crate::api::state::envelope_in;
 use crate::api::state::parse_id;
+use crate::api::state::transaction_line_with_header;
 
 fn s_opt<'a>(v: &'a Value, k: &str) -> Option<&'a str> {
 	v.get(k).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty())
@@ -76,6 +78,9 @@ pub fn agent_view_json(v: &AgentView) -> Value {
 }
 
 /// Saves a rendered view in `agent_view` and returns `(view_id, url)`.
+///
+/// A view names an entity only when the caller may read it, so a view cannot
+/// be filed under someone else's budget.
 pub async fn save_agent_view(
 	state: &BackendState,
 	user_id: Id<AuthAccount>,
@@ -85,6 +90,9 @@ pub async fn save_agent_view(
 	data: &Value,
 	app_name: Option<&str>,
 ) -> Result<(Id<AgentView>, String), ApiError> {
+	if let Some(eid) = entity_id {
+		state.require_entity(user_id, eid, RoleLevel::Viewer).await?;
+	}
 	let row = NewAgentView {
 		user_id,
 		entity_id,
@@ -134,8 +142,15 @@ pub async fn apply_proposal_record(
 	if proposal.status != "pending" {
 		return Err(ApiError::validation("Proposal is already resolved."));
 	}
+	// Tax coding is a books task; every other kind moves money or edits the
+	// plan. This follows the services each kind went through in the earlier
+	// server.
+	let needed = match proposal.kind.as_str() {
+		"setTransactionTaxCategory" | "setEnvelopeTaxCategory" => RoleLevel::Books,
+		_ => RoleLevel::Editor,
+	};
 	let (entity, _) = state
-		.require_entity(user_id, proposal.entity_id, RoleLevel::Editor)
+		.require_entity(user_id, proposal.entity_id, needed)
 		.await?;
 	let payload: Value = serde_json::from_str(&proposal.payload_json)
 		.map_err(|_| ApiError::validation("Proposal payload is invalid JSON."))?;
@@ -158,6 +173,9 @@ pub async fn apply_proposal_record(
 				.get("amountMinor")
 				.and_then(Value::as_i64)
 				.ok_or_else(|| ApiError::validation("amountMinor is required"))?;
+			for env_id in [from_id, to_id] {
+				envelope_in(&state.db, proposal.entity_id, env_id).await?;
+			}
 			adjust_allocation(state, proposal.entity_id, from_id, month, -amount).await?;
 			adjust_allocation(state, proposal.entity_id, to_id, month, amount).await?;
 		}
@@ -166,18 +184,18 @@ pub async fn apply_proposal_record(
 				s_opt(&payload, "transactionLineId").unwrap_or_default(),
 				"transactionLineId",
 			)?;
-			if let Some(mut line) = TransactionLine::query()
-				.filter(|l| l.id.eq(line_id))
-				.first(&state.db)
-				.await?
-			{
-				line.tax_category_code = s_opt(&payload, "code").map(str::to_owned);
-				line.business_use_percent = payload
-					.get("businessUsePercent")
-					.and_then(Value::as_i64)
-					.map(|v| v as i32);
-				line.save(&state.db).await?;
+			// The line must belong to the proposal's budget; one from another
+			// budget answers as missing.
+			let (mut line, header) = transaction_line_with_header(&state.db, line_id).await?;
+			if header.entity_id != proposal.entity_id {
+				return Err(ApiError::not_found("Transaction line not found."));
 			}
+			line.tax_category_code = s_opt(&payload, "code").map(str::to_owned);
+			line.business_use_percent = payload
+				.get("businessUsePercent")
+				.and_then(Value::as_i64)
+				.map(|v| v as i32);
+			line.save(&state.db).await?;
 		}
 		"setEnvelopeTaxCategory" => {
 			let env_id: Id<Envelope> = parse_id(
@@ -347,6 +365,8 @@ pub async fn handle_agent_domain(
 				.first(&state.db)
 				.await?
 				.ok_or_else(|| ApiError::not_found("Conversation not found."))?;
+			// A member removed from the budget no longer reads its guide history.
+			state.require_entity(user_id, conv.entity_id, RoleLevel::Viewer).await?;
 			let mut msgs = AgentMessage::query()
 				.filter(|m| m.conversation_id.eq(conv.id))
 				.all(&state.db)
@@ -375,7 +395,7 @@ pub async fn handle_agent_domain(
 			let conv = if let Some(cid_raw) = s_opt(&args, "conversationId") {
 				let cid: Id<AgentConversation> = parse_id(cid_raw, "conversationId")?;
 				AgentConversation::query()
-					.filter(|c| c.id.eq(cid) & c.user_id.eq(user_id))
+					.filter(|c| c.id.eq(cid) & c.user_id.eq(user_id) & c.entity_id.eq(eid))
 					.first(&state.db)
 					.await?
 					.ok_or_else(|| ApiError::not_found("Conversation not found."))?

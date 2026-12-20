@@ -80,7 +80,12 @@ use crate::api::codec::decode_body;
 use crate::api::codec::encode_response;
 use crate::api::state::BackendState;
 use crate::api::state::RoleLevel;
+use crate::api::state::account_in;
+use crate::api::state::contact_in;
+use crate::api::state::document_in;
+use crate::api::state::journal_in;
 use crate::api::state::parse_id;
+use crate::api::state::transaction_in;
 use crate::mail::template::Brand;
 use crate::mail::template::InvoiceEmail;
 use crate::mail::template::Kind as InvoiceEmailKind;
@@ -321,7 +326,7 @@ pub async fn handle_ledger(
 		}
 		"saveDraftJournal" | "postJournal" | "postReviewedJournal" => {
 			let eid = parse_id(s_opt(&args, "entityId").unwrap_or_default(), "entityId")?;
-			let (entity, _) = state.require_entity(user_id, eid, RoleLevel::Editor).await?;
+			let (entity, _) = state.require_entity(user_id, eid, RoleLevel::Books).await?;
 			let date = parse_ts(s_opt(&args, "date"));
 			let is_posting = method != "saveDraftJournal";
 
@@ -376,6 +381,12 @@ pub async fn handle_ledger(
 			let existing_id = s_opt(&args, "journalId")
 				.map(|s| parse_id::<Journal>(s, "journalId"))
 				.transpose()?;
+			let source_transaction_id = s_opt(&args, "sourceTransactionId")
+				.map(|s| parse_id::<Transaction>(s, "sourceTransactionId"))
+				.transpose()?;
+			if let Some(tid) = source_transaction_id {
+				transaction_in(&state.db, eid, tid).await?;
+			}
 			let journal = if let Some(jid) = existing_id {
 				let mut j = Journal::query()
 					.filter(|x| x.id.eq(jid) & x.entity_id.eq(eid))
@@ -409,9 +420,7 @@ pub async fn handle_ledger(
 					narration: s_opt(&args, "narration").map(str::to_owned),
 					status: if is_posting { "posted" } else { "draft" }.to_owned(),
 					source: s_opt(&args, "source").unwrap_or("manual").to_owned(),
-					source_transaction_id: s_opt(&args, "sourceTransactionId")
-						.map(|s| parse_id(s, "sourceTransactionId"))
-						.transpose()?,
+					source_transaction_id,
 					source_revision: args.get("sourceRevision").and_then(Value::as_i64),
 					posted_at: is_posting.then(Utc::now),
 					posted_by: is_posting.then_some(user_id),
@@ -454,7 +463,7 @@ pub async fn handle_ledger(
 				.await?
 				.ok_or_else(|| ApiError::not_found("Journal not found."))?;
 			let _ = state
-				.require_entity(user_id, orig.entity_id, RoleLevel::Editor)
+				.require_entity(user_id, orig.entity_id, RoleLevel::Books)
 				.await?;
 			let rev_date = parse_ts(s_opt(&args, "date"));
 			let lines = JournalLine::query()
@@ -518,7 +527,7 @@ pub async fn handle_ledger(
 		}
 		"setLockDate" => {
 			let eid = parse_id(s_opt(&args, "entityId").unwrap_or_default(), "entityId")?;
-			let _ = state.require_entity(user_id, eid, RoleLevel::Owner).await?;
+			let _ = state.require_entity(user_id, eid, RoleLevel::Books).await?;
 			let existing = LedgerPeriodLock::query()
 				.filter(|l| l.entity_id.eq(eid))
 				.first(&state.db)
@@ -831,7 +840,7 @@ pub async fn handle_invoice(
 		}
 		"saveProfile" => {
 			let eid = parse_id(s_opt(&args, "entityId").unwrap_or_default(), "entityId")?;
-			let (entity, _) = state.require_entity(user_id, eid, RoleLevel::Editor).await?;
+			let (entity, _) = state.require_entity(user_id, eid, RoleLevel::Books).await?;
 			let existing = InvoiceProfile::query()
 				.filter(|p| p.entity_id.eq(eid))
 				.first(&state.db)
@@ -914,7 +923,7 @@ pub async fn handle_invoice(
 		}
 		"setLogo" => {
 			let eid = parse_id(s_opt(&args, "entityId").unwrap_or_default(), "entityId")?;
-			let (entity, _) = state.require_entity(user_id, eid, RoleLevel::Editor).await?;
+			let (entity, _) = state.require_entity(user_id, eid, RoleLevel::Books).await?;
 			let b64 = s_opt(&args, "bytesBase64")
 				.or_else(|| s_opt(&args, "bytes"))
 				.ok_or_else(|| ApiError::validation("Logo bytes required."))?;
@@ -976,7 +985,7 @@ pub async fn handle_invoice(
 		}
 		"clearLogo" => {
 			let eid = parse_id(s_opt(&args, "entityId").unwrap_or_default(), "entityId")?;
-			let _ = state.require_entity(user_id, eid, RoleLevel::Editor).await?;
+			let _ = state.require_entity(user_id, eid, RoleLevel::Books).await?;
 			if let Some(mut p) = InvoiceProfile::query()
 				.filter(|x| x.entity_id.eq(eid))
 				.first(&state.db)
@@ -1003,7 +1012,7 @@ pub async fn handle_invoice(
 		}
 		"saveContact" => {
 			let eid = parse_id(s_opt(&args, "entityId").unwrap_or_default(), "entityId")?;
-			let _ = state.require_entity(user_id, eid, RoleLevel::Editor).await?;
+			let _ = state.require_entity(user_id, eid, RoleLevel::Books).await?;
 			let name = s_opt(&args, "name")
 				.ok_or_else(|| ApiError::validation("Contact name is required."))?;
 			let existing_id = s_opt(&args, "contactId")
@@ -1093,7 +1102,7 @@ pub async fn handle_invoice(
 		}
 		"saveDraft" => {
 			let eid = parse_id(s_opt(&args, "entityId").unwrap_or_default(), "entityId")?;
-			let (entity, _) = state.require_entity(user_id, eid, RoleLevel::Editor).await?;
+			let (entity, _) = state.require_entity(user_id, eid, RoleLevel::Books).await?;
 			let tax_inclusive = args.get("taxInclusive").and_then(Value::as_bool).unwrap_or(false);
 			let tax_rounding_str = s_opt(&args, "taxRounding").unwrap_or("perLine");
 			let tax_rounding = InvoiceTaxRounding::parse(tax_rounding_str);
@@ -1149,11 +1158,15 @@ pub async fn handle_invoice(
 				inv.save(&state.db).await?;
 				inv
 			} else {
+				let contact_id = s_opt(&args, "contactId")
+					.map(|s| parse_id::<Contact>(s, "contactId"))
+					.transpose()?;
+				if let Some(cid) = contact_id {
+					contact_in(&state.db, eid, cid).await?;
+				}
 				NewInvoice {
 					entity_id: eid,
-					contact_id: s_opt(&args, "contactId")
-						.map(|s| parse_id(s, "contactId"))
-						.transpose()?,
+					contact_id,
 					status: "draft".to_owned(),
 					number: None,
 					reference: s_opt(&args, "reference").map(str::to_owned),
@@ -1243,7 +1256,7 @@ pub async fn handle_invoice(
 				.await?
 				.ok_or_else(|| ApiError::not_found("Invoice not found."))?;
 			let _ = state
-				.require_entity(user_id, inv.entity_id, RoleLevel::Editor)
+				.require_entity(user_id, inv.entity_id, RoleLevel::Books)
 				.await?;
 			if inv.status != "draft" {
 				return Err(ApiError::validation("Only draft invoices can be deleted."));
@@ -1260,7 +1273,7 @@ pub async fn handle_invoice(
 				.await?
 				.ok_or_else(|| ApiError::not_found("Invoice not found."))?;
 			let _ = state
-				.require_entity(user_id, inv.entity_id, RoleLevel::Editor)
+				.require_entity(user_id, inv.entity_id, RoleLevel::Books)
 				.await?;
 			let (prefix, width, seq) = if let Some(mut p) = InvoiceProfile::query()
 				.filter(|x| x.entity_id.eq(inv.entity_id))
@@ -1296,7 +1309,7 @@ pub async fn handle_invoice(
 				.await?
 				.ok_or_else(|| ApiError::not_found("Invoice not found."))?;
 			let _ = state
-				.require_entity(user_id, inv.entity_id, RoleLevel::Editor)
+				.require_entity(user_id, inv.entity_id, RoleLevel::Books)
 				.await?;
 			let to_email = s_opt(&args, "toEmail")
 				.map(str::to_owned)
@@ -1379,19 +1392,23 @@ pub async fn handle_invoice(
 				.await?
 				.ok_or_else(|| ApiError::not_found("Invoice not found."))?;
 			let _ = state
-				.require_entity(user_id, inv.entity_id, RoleLevel::Editor)
+				.require_entity(user_id, inv.entity_id, RoleLevel::Books)
 				.await?;
 			let amount = args
 				.get("amountMinor")
 				.and_then(Value::as_i64)
 				.ok_or_else(|| ApiError::validation("amountMinor is required."))?;
+			let transaction_id = s_opt(&args, "transactionId")
+				.map(|s| parse_id::<Transaction>(s, "transactionId"))
+				.transpose()?;
+			if let Some(tid) = transaction_id {
+				transaction_in(&state.db, inv.entity_id, tid).await?;
+			}
 			NewInvoicePayment {
 				invoice_id: inv_id,
 				amount_minor: amount,
 				paid_on: parse_ts(s_opt(&args, "paidOn")),
-				transaction_id: s_opt(&args, "transactionId")
-					.map(|s| parse_id(s, "transactionId"))
-					.transpose()?,
+				transaction_id,
 				note: s_opt(&args, "note").map(str::to_owned),
 			}
 			.insert(&state.db)
@@ -1414,7 +1431,7 @@ pub async fn handle_invoice(
 				.await?
 				.ok_or_else(|| ApiError::not_found("Invoice not found."))?;
 			let _ = state
-				.require_entity(user_id, inv.entity_id, RoleLevel::Editor)
+				.require_entity(user_id, inv.entity_id, RoleLevel::Books)
 				.await?;
 			inv.paid_minor = (inv.paid_minor - p.amount_minor).max(0);
 			p.destroy(&state.db).await?;
@@ -1430,7 +1447,7 @@ pub async fn handle_invoice(
 				.await?
 				.ok_or_else(|| ApiError::not_found("Invoice not found."))?;
 			let _ = state
-				.require_entity(user_id, inv.entity_id, RoleLevel::Editor)
+				.require_entity(user_id, inv.entity_id, RoleLevel::Books)
 				.await?;
 			inv.status = "voided".to_owned();
 			inv.voided_at = Some(Utc::now());
@@ -1447,7 +1464,7 @@ pub async fn handle_invoice(
 				.await?
 				.ok_or_else(|| ApiError::not_found("Invoice not found."))?;
 			let _ = state
-				.require_entity(user_id, inv.entity_id, RoleLevel::Editor)
+				.require_entity(user_id, inv.entity_id, RoleLevel::Books)
 				.await?;
 			inv.reminders_enabled = args
 				.get("enabled")
@@ -1542,7 +1559,13 @@ pub async fn handle_receipt_or_document(
 	match (endpoint, method) {
 		("receipt", "beginUpload" | "beginInboxUpload") => {
 			let eid = parse_id(s_opt(&args, "entityId").unwrap_or_default(), "entityId")?;
-			let _ = state.require_entity(user_id, eid, RoleLevel::Editor).await?;
+			// A receipt for a journal is a books record; the inbox is not.
+			let needed = if method == "beginUpload" {
+				RoleLevel::Books
+			} else {
+				RoleLevel::Editor
+			};
+			let _ = state.require_entity(user_id, eid, needed).await?;
 			let file_name = s_opt(&args, "fileName").unwrap_or("receipt.bin").to_owned();
 			let mime_type = s_opt(&args, "mimeType")
 				.unwrap_or("application/octet-stream")
@@ -1610,7 +1633,12 @@ pub async fn handle_receipt_or_document(
 			let eid = parse_id(s_opt(&args, "entityId").unwrap_or_default(), "entityId")?;
 			let rid: Id<ReceiptAttachment> =
 				parse_id(s_opt(&args, "receiptId").unwrap_or_default(), "receiptId")?;
-			let _ = state.require_entity(user_id, eid, RoleLevel::Editor).await?;
+			let needed = if method == "discardUpload" {
+				RoleLevel::Books
+			} else {
+				RoleLevel::Editor
+			};
+			let _ = state.require_entity(user_id, eid, needed).await?;
 			if let Some(row) = ReceiptAttachment::query()
 				.filter(|r| r.id.eq(rid) & r.entity_id.eq(eid))
 				.first(&state.db)
@@ -1678,7 +1706,7 @@ pub async fn handle_receipt_or_document(
 				.require_entity(user_id, journal.entity_id, RoleLevel::Viewer)
 				.await?;
 			let rows = ReceiptAttachment::query()
-				.filter(|r| r.journal_id.eq(Some(jid)))
+				.filter(|r| r.journal_id.eq(Some(jid)) & r.entity_id.eq(journal.entity_id))
 				.all(&state.db)
 				.await?;
 			let out: Vec<Value> = rows
@@ -1703,7 +1731,8 @@ pub async fn handle_receipt_or_document(
 				parse_id(s_opt(&args, "receiptId").unwrap_or_default(), "receiptId")?;
 			let jid: Id<Journal> =
 				parse_id(s_opt(&args, "journalId").unwrap_or_default(), "journalId")?;
-			let _ = state.require_entity(user_id, eid, RoleLevel::Editor).await?;
+			let _ = state.require_entity(user_id, eid, RoleLevel::Books).await?;
+			journal_in(&state.db, eid, jid).await?;
 			let mut row = ReceiptAttachment::query()
 				.filter(|r| r.id.eq(rid) & r.entity_id.eq(eid))
 				.first(&state.db)
@@ -1772,6 +1801,15 @@ pub async fn handle_receipt_or_document(
 			let acc_id: Option<Id<Account>> = s_opt(&args, "accountId")
 				.map(|s| parse_id(s, "accountId"))
 				.transpose()?;
+			// The document and whatever it is attached to must all be in this
+			// budget; an id from another budget answers as missing.
+			document_in(&state.db, eid, did).await?;
+			if let Some(tid) = tx_id {
+				transaction_in(&state.db, eid, tid).await?;
+			}
+			if let Some(aid) = acc_id {
+				account_in(&state.db, eid, aid).await?;
+			}
 			let link = NewDocumentLink {
 				entity_id: eid,
 				document_id: did,
@@ -1862,7 +1900,7 @@ pub async fn handle_receipt_or_document(
 			let mut out = Vec::with_capacity(doc_ids.len());
 			if !doc_ids.is_empty() {
 				let docs = ReceiptAttachment::query()
-					.filter(|r| r.id.in_list(doc_ids))
+					.filter(|r| r.id.in_list(doc_ids) & r.entity_id.eq(eid))
 					.all(&state.db)
 					.await?;
 				let by_id: HashMap<Id<ReceiptAttachment>, ReceiptAttachment> =

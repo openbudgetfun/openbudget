@@ -76,7 +76,11 @@ use crate::api::spending_cuts::compute_review_for_entity;
 use crate::api::spending_cuts::set_target_for_entity;
 use crate::api::state::BackendState;
 use crate::api::state::RoleLevel;
+use crate::api::state::account_in;
+use crate::api::state::category_in;
+use crate::api::state::envelope_in;
 use crate::api::state::parse_id;
+use crate::api::state::transaction_line_with_header;
 use crate::mcp::AccessLevel;
 use crate::mcp::gateway::Gateway;
 use crate::mcp::gateway::GatewayError;
@@ -1670,6 +1674,18 @@ async fn run_native_tool_inner(
 				.map_err(|e| e.message)?;
 			let aid: Id<Account> = parse_id(s_opt(&args, "accountId").unwrap_or_default(), "accountId")
 				.map_err(|e| e.message)?;
+			account_in(&state.db, eid, aid).await.map_err(|e| e.message)?;
+			let envelope = match s_opt(&args, "envelopeId")
+				.and_then(|raw| parse_id::<Envelope>(raw, "envelopeId").ok())
+			{
+				Some(env_id) => Some(
+					envelope_in(&state.db, eid, env_id)
+						.await
+						.map_err(|e| e.message)?
+						.id,
+				),
+				None => None,
+			};
 			let amount = args.get("amountMinor").and_then(Value::as_i64).unwrap_or(0);
 			let date = parse_ts(s_opt(&args, "date"));
 			let tx = NewTransaction {
@@ -1694,9 +1710,7 @@ async fn run_native_tool_inner(
 			.insert(&state.db)
 			.await
 			.map_err(|e| e.to_string())?;
-			if let Some(env_raw) = s_opt(&args, "envelopeId")
-				&& let Ok(env_id) = parse_id::<Envelope>(env_raw, "envelopeId")
-			{
+			if let Some(env_id) = envelope {
 				let _ = NewTransactionLine {
 					transaction_id: tx.id,
 					amount_minor: amount,
@@ -1782,6 +1796,9 @@ async fn run_native_tool_inner(
 			let to_acc: Id<Account> =
 				parse_id(s_opt(&args, "toAccountId").unwrap_or_default(), "toAccountId")
 					.map_err(|e| e.message)?;
+			for account in [from_acc, to_acc] {
+				account_in(&state.db, eid, account).await.map_err(|e| e.message)?;
+			}
 			let amount = args.get("amountMinor").and_then(Value::as_i64).unwrap_or(0).abs();
 			let date = parse_ts(s_opt(&args, "date"));
 			let memo = s_opt(&args, "note").map(str::to_owned);
@@ -1958,6 +1975,7 @@ async fn run_native_tool_inner(
 				.map_err(|e| e.message)?;
 			let cid: Id<Category> = parse_id(s_opt(&args, "categoryId").unwrap_or_default(), "categoryId")
 				.map_err(|e| e.message)?;
+			category_in(&state.db, eid, cid).await.map_err(|e| e.message)?;
 			let env = NewEnvelope {
 				entity_id: eid,
 				category_id: cid,
@@ -1985,8 +2003,15 @@ async fn run_native_tool_inner(
 				.await
 				.map_err(|e| e.to_string())?
 				.ok_or_else(|| "Envelope not found.".to_owned())?;
+			// A default tax category is a tax record, so it needs the books
+			// permission, as in the earlier server's tax service.
+			let needed = if name == "set_envelope_tax_category" {
+				RoleLevel::Books
+			} else {
+				RoleLevel::Editor
+			};
 			let _ = state
-				.require_entity(user_id, env.entity_id, RoleLevel::Editor)
+				.require_entity(user_id, env.entity_id, needed)
 				.await
 				.map_err(|e| e.message)?;
 			if let Some(n) = s_opt(&args, "name") {
@@ -2030,6 +2055,7 @@ async fn run_native_tool_inner(
 			let env_id: Id<Envelope> =
 				parse_id(s_opt(&args, "envelopeId").unwrap_or_default(), "envelopeId")
 					.map_err(|e| e.message)?;
+			envelope_in(&state.db, eid, env_id).await.map_err(|e| e.message)?;
 			let month = args.get("month").and_then(Value::as_i64).unwrap_or(202612) as i32;
 			let amount = args.get("allocatedMinor").and_then(Value::as_i64).unwrap_or(0);
 			if let Some(mut existing) = MonthlyAllocation::query()
@@ -2072,6 +2098,9 @@ async fn run_native_tool_inner(
 				"toEnvelopeId",
 			)
 			.map_err(|e| e.message)?;
+			for env_id in [from_id, to_id] {
+				envelope_in(&state.db, eid, env_id).await.map_err(|e| e.message)?;
+			}
 			let month = args.get("month").and_then(Value::as_i64).unwrap_or(202612) as i32;
 			let amount = args.get("amountMinor").and_then(Value::as_i64).unwrap_or(0);
 			for (env_id, delta) in [(from_id, -amount), (to_id, amount)] {
@@ -2109,6 +2138,7 @@ async fn run_native_tool_inner(
 			let env_id: Id<Envelope> =
 				parse_id(s_opt(&args, "envelopeId").unwrap_or_default(), "envelopeId")
 					.map_err(|e| e.message)?;
+			envelope_in(&state.db, eid, env_id).await.map_err(|e| e.message)?;
 			let amount_minor = args
 				.get("amountMinor")
 				.or_else(|| args.get("targetMinor"))
@@ -2125,7 +2155,7 @@ async fn run_native_tool_inner(
 				})
 			});
 			if let Some(mut g) = EnvelopeGoal::query()
-				.filter(|g| g.envelope_id.eq(env_id))
+				.filter(|g| g.entity_id.eq(eid) & g.envelope_id.eq(env_id))
 				.first(&state.db)
 				.await
 				.map_err(|e| e.to_string())?
@@ -2179,12 +2209,23 @@ async fn run_native_tool_inner(
 				.map_err(|e| e.message)?;
 			let aid: Id<Account> = parse_id(s_opt(&args, "accountId").unwrap_or_default(), "accountId")
 				.map_err(|e| e.message)?;
+			account_in(&state.db, eid, aid).await.map_err(|e| e.message)?;
+			let envelope = match s_opt(&args, "envelopeId")
+				.and_then(|s| parse_id::<Envelope>(s, "envelopeId").ok())
+			{
+				Some(env_id) => Some(
+					envelope_in(&state.db, eid, env_id)
+						.await
+						.map_err(|e| e.message)?
+						.id,
+				),
+				None => None,
+			};
 			let rec = NewRecurringTransaction {
 				entity_id: eid,
 				account_id: aid,
 				payee_id: None,
-				envelope_id: s_opt(&args, "envelopeId")
-					.and_then(|s| parse_id::<Envelope>(s, "envelopeId").ok()),
+				envelope_id: envelope,
 				description: s_opt(&args, "description").unwrap_or_default().to_owned(),
 				memo: s_opt(&args, "memo").map(str::to_owned),
 				amount_minor: args.get("amountMinor").and_then(Value::as_i64).unwrap_or(0),
@@ -2226,19 +2267,21 @@ async fn run_native_tool_inner(
 				"transactionLineId",
 			)
 			.map_err(|e| e.message)?;
-			if let Some(mut line) = TransactionLine::query()
-				.filter(|l| l.id.eq(lid))
-				.first(&state.db)
+			// The line's own transaction names its entity. Coding a line is a
+			// tax record, so it needs the books permission there.
+			let (mut line, header) = transaction_line_with_header(&state.db, lid)
 				.await
-				.map_err(|e| e.to_string())?
-			{
-				line.tax_category_code = s_opt(&args, "code").map(str::to_owned);
-				line.business_use_percent = args
-					.get("businessUsePercent")
-					.and_then(Value::as_i64)
-					.map(|v| v as i32);
-				line.save(&state.db).await.map_err(|e| e.to_string())?;
-			}
+				.map_err(|e| e.message)?;
+			let _ = state
+				.require_entity(user_id, header.entity_id, RoleLevel::Books)
+				.await
+				.map_err(|e| e.message)?;
+			line.tax_category_code = s_opt(&args, "code").map(str::to_owned);
+			line.business_use_percent = args
+				.get("businessUsePercent")
+				.and_then(Value::as_i64)
+				.map(|v| v as i32);
+			line.save(&state.db).await.map_err(|e| e.to_string())?;
 			Ok(json!({ "ok": true, "summaryText": "Updated transaction tax category." }))
 		}
 
