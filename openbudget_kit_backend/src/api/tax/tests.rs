@@ -2,7 +2,8 @@
 //!
 //! Every scenario runs against an in-memory SQLite database with a fixed
 //! clock and opens no socket. The MCP agreement tests set that clock to now,
-//! because the tools use the production clock.
+//! because the tools use the production clock. The `postgres` races run only
+//! under `recovery/rehearse.py`, behind the `history-rehearsal` feature.
 //! Books are written straight through the ORM: these tests pin the tax
 //! handlers, not the register's transaction writer.
 
@@ -11,6 +12,8 @@ mod deadlines;
 mod export;
 mod fake_pack;
 mod mcp;
+#[cfg(feature = "history-rehearsal")]
+mod postgres;
 mod profile;
 mod report;
 mod summary;
@@ -232,14 +235,29 @@ impl Book {
 	}
 
 	pub async fn with(spec: Spec) -> Self {
-		let state = BackendState::new_with_providers(
-			openbudget_db::open_in_memory().await.unwrap(),
-			"https://app.openbudget.test",
-			b"synthetic-tax-test-signing-key",
-			None,
-			|_| None,
-		)
+		let state = state_on(openbudget_db::open_in_memory().await.unwrap());
+		let user = new_user(&state).await;
+		Self::build(state, user, spec).await
+	}
+
+	/// A book on `db` whose owner signed up through the auth service, with
+	/// the bearer token the other routers accept.
+	#[cfg_attr(not(feature = "history-rehearsal"), allow(dead_code))]
+	pub async fn signed_in(db: openbudget_db::Db, spec: Spec) -> (Self, String) {
+		let state = state_on(db);
+		let login = Box::pin(crate::api::auth::register_email_password(
+			&state,
+			&format!("tax-{}@customer.example", Uuid::new_v4()),
+			"Example-password-ForTests-47!",
+			&Default::default(),
+		))
+		.await
 		.unwrap();
+		let user = crate::api::state::parse_id(&login.auth_user_id, "userId").unwrap();
+		(Self::build(state, user, spec).await, login.token)
+	}
+
+	async fn build(state: BackendState, user: User, spec: Spec) -> Self {
 		let clock = Arc::new(Mutex::new(frozen()));
 		let pack: PackOverride = Arc::new(Mutex::new(None));
 		let env = {
@@ -255,7 +273,6 @@ impl Book {
 				move || *clock.lock().unwrap(),
 			)
 		};
-		let user = new_user(&state).await;
 		let entity = insert_entity(&state, user, &spec).await;
 		Self {
 			state,
@@ -539,6 +556,17 @@ impl Book {
 			.await
 			.unwrap()
 	}
+}
+
+fn state_on(db: openbudget_db::Db) -> BackendState {
+	BackendState::new_with_providers(
+		db,
+		"https://app.openbudget.test",
+		b"synthetic-tax-test-signing-key",
+		None,
+		|_| None,
+	)
+	.unwrap()
 }
 
 async fn new_user(state: &BackendState) -> User {
