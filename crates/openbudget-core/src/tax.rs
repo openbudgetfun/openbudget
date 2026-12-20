@@ -12,6 +12,17 @@
 //!
 //! All money is integer minor units; rates are basis points. Zero `f64` math.
 
+pub mod countries;
+pub mod de;
+pub mod gb;
+pub mod model;
+pub mod ng;
+pub mod pack;
+pub mod profile;
+pub mod rules;
+pub mod universal;
+pub mod us;
+
 use serde::Deserialize;
 use serde::Serialize;
 
