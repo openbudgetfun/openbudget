@@ -218,7 +218,9 @@ pub(crate) fn page(route: &Invoices, navigation: &Navigation) -> Element {
 					)
 					.children(state.notice.clone().map(calm::status))
 					.child(body)
-					.children(matches!(state.panel, Panel::None).then(||state.failure.clone()).flatten().map(Alert)),
+					.children(state.failure.clone()
+						.filter(|_| matches!(state.panel, Panel::None) && !state.editing_contact && !state.archiving_contact)
+						.map(Alert)),
 			),
 		)
 		.children(overlays.into_iter().flatten())
@@ -957,6 +959,7 @@ fn details(screen: &Screen, state: &State) -> Element {
 	body = body
 		.child(calm::section_heading(En.invoices_brand_heading()))
 		.child(logo)
+		.children(state.logo_failure.clone().map(Alert))
 		.child(accent_choice(screen, &form.accent))
 		.child(text_area(
 			screen,
@@ -1205,6 +1208,7 @@ fn editor(screen: &Screen, state: &State, form: &DraftForm) -> Element {
 			let removing = state.archiving_contact;
 			return body
 				.children(removing.then(|| Text(En.books_contact_remove())))
+				.children(state.failure.clone().map(Alert))
 				.child(
 					SketchPrimary(if removing {
 						En.books_contact_confirm()
@@ -1221,6 +1225,7 @@ fn editor(screen: &Screen, state: &State, form: &DraftForm) -> Element {
 							cancel.change(|s| {
 								s.archiving_contact = false;
 								s.editing_contact = false;
+								s.failure = None;
 								draft_form(s, |d| {
 									d.customer = super::draft::CustomerForm::from_contact(&previous)
 								});
@@ -1587,7 +1592,8 @@ fn issued(screen: &Screen, state: &State, detail: &InvoiceDetail, write: bool) -
 	}
 	body = body.child(actions);
 	if write {
-		body = body.child(panel(screen, state, detail)).children((!matches!(state.panel,Panel::None)).then(||state.failure.clone()).flatten().map(Alert));
+		body = body.child(panel(screen, state, detail))
+			.children(state.failure.clone().filter(|_| !matches!(state.panel, Panel::None)).map(Alert));
 	}
 
 	if write && !void && detail.amount_due_minor > 0 {

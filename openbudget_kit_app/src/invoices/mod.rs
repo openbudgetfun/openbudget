@@ -75,6 +75,7 @@ pub(crate) struct State {
 	/// What is being saved, said while the controls wait.
 	pub(crate) busy: Option<String>,
 	pub(crate) failure: Option<String>,
+	pub(crate) logo_failure: Option<String>,
 	pub(crate) notice: Option<String>,
 }
 
@@ -393,12 +394,14 @@ impl Screen {
 				Ok(Some(crate::services::intake::Incoming::File(file))) => file,
 				Ok(None) => return,
 				_ => {
-					screen.change(|state| state.failure = Some(En.books_logo_pick_failed().into()));
+					screen.change(|state| {
+						state.logo_failure = Some(En.books_logo_pick_failed().into())
+					});
 					return;
 				}
 			};
 			if file.size > 1024 * 1024 {
-				screen.change(|state| state.failure = Some(En.invoices_logo_size().into()));
+				screen.change(|state| state.logo_failure = Some(En.invoices_logo_size().into()));
 				return;
 			}
 			let mime = file.mime.clone().unwrap_or_default();
@@ -407,11 +410,13 @@ impl Screen {
 				.clone()
 				.filter(|_| mime == "image/png" || mime == "image/jpeg")
 			else {
-				screen.change(|state| state.failure = Some(En.invoices_logo_kind().to_owned()));
+				screen
+					.change(|state| state.logo_failure = Some(En.invoices_logo_kind().to_owned()));
 				return;
 			};
 			if bytes.len() > 1024 * 1024 {
-				screen.change(|state| state.failure = Some(En.invoices_logo_size().to_owned()));
+				screen
+					.change(|state| state.logo_failure = Some(En.invoices_logo_size().to_owned()));
 				return;
 			}
 			if !screen.begin(En.invoices_logo_saving()) {
@@ -426,8 +431,11 @@ impl Screen {
 				})
 				.await;
 			match result {
-				Ok(profile) => screen.finish(|state| state.profile = Some(profile)),
-				Err(error) => screen.fail(&error),
+				Ok(profile) => screen.finish(|state| {
+					state.profile = Some(profile);
+					state.logo_failure = None;
+				}),
+				Err(error) => screen.finish(|state| state.logo_failure = Some(failure(&error))),
 			}
 		});
 	}
@@ -447,8 +455,11 @@ impl Screen {
 				})
 				.await;
 			match result {
-				Ok(profile) => screen.finish(|state| state.profile = Some(profile)),
-				Err(error) => screen.fail(&error),
+				Ok(profile) => screen.finish(|state| {
+					state.profile = Some(profile);
+					state.logo_failure = None;
+				}),
+				Err(error) => screen.finish(|state| state.logo_failure = Some(failure(&error))),
 			}
 		});
 	}
