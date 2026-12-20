@@ -768,37 +768,58 @@ async fn fx_reversal_keeps_rate_date_and_currency_exponents() {
 		("JPY", "150", 10000, 15000),
 		("KWD", "0.307", 10000, 30700),
 	] {
-		let f = F::in_db(openbudget_db::open_in_memory().await.unwrap(), cc).await;
-		let mut v = f.journal().await;
-		for n in 0..2 {
-			let l = &mut v["lines"][n];
-			l["currencyCode"] = json!("USD");
-			l["fxRate"] = json!(rate);
-			l["fxRateSource"] = json!("manual");
-			l["fxRateDate"] = json!("2026-03-09");
-			l[if n == 0 { "debitMinor" } else { "creditMinor" }] = json!(amount);
-			l[if n == 0 {
-				"baseDebitMinor"
-			} else {
-				"baseCreditMinor"
-			}] = json!(base);
-		}
-		let j = f.post(&v).await;
-		let before = f.lines(&j).await;
-		assert_eq!(f.trial(D).await["totalDebitMinor"], base);
-		let rev = f
-			.ok("reverseJournal", json!({"journalId":j["id"],"date":D}))
-			.await;
-		let after = f.lines(&rev).await;
-		for k in ["fxRate", "fxRateDate", "fxRateSource"] {
-			assert_eq!(before[0][k], after[0][k])
-		}
-		assert_eq!(after[0]["creditMinor"], amount);
-		assert_eq!(after[0]["baseCreditMinor"], base);
-		assert_eq!(after[0]["debitMinor"], 0);
-		assert_eq!(after[0]["baseDebitMinor"], 0);
-		assert_eq!(before, f.lines(&j).await);
+		mixed_post_and_reverse(cc, rate, amount, base).await;
 	}
+}
+#[tokio::test]
+async fn usd_bank_debit_against_gbp_equity_saves_posts_and_reverses() {
+	mixed_post_and_reverse("GBP", "0.8", 10000, 8000).await;
+}
+async fn mixed_post_and_reverse(cc: &str, rate: &str, amount: i64, base: i64) {
+	let f = F::in_db(openbudget_db::open_in_memory().await.unwrap(), cc).await;
+	let money = if cc == "GBP" {
+		bank(f.db(), f.k, "USD", true).await
+	} else {
+		f.a
+	};
+	let chart = f.chart().await;
+	let linked = Account::query()
+		.filter(|a| a.id.eq(money))
+		.one(f.db())
+		.await
+		.unwrap()
+		.ledger_account_id
+		.unwrap();
+	let mut v = entry(&json!(linked), &account(&chart, "3200"), base);
+	v["date"] = json!("2026-11-01");
+	v["lines"][0] = merge(
+		line(&json!(linked), amount),
+		json!({"currencyCode":"USD","baseDebitMinor":base,"fxRate":rate,"fxRateSource":"manual","fxRateDate":"2026-10-31"}),
+	);
+	v["lines"][1]["currencyCode"] = json!(cc);
+	let j = f.post(&v).await;
+	let before = f.lines(&j).await;
+	assert_eq!(f.trial("2026-11-01").await["totalDebitMinor"], base);
+	let rev = f
+		.ok(
+			"reverseJournal",
+			json!({"journalId":j["id"],"date":"2026-11-20"}),
+		)
+		.await;
+	let after = f.lines(&rev).await;
+	assert_eq!(before[0]["fxRate"], rate);
+	assert_eq!(before[0]["fxRateSource"], "manual");
+	assert_eq!(before[0]["fxRateDate"], "2026-10-31T00:00:00+00:00");
+	assert_eq!(after[1]["currencyCode"], cc);
+	assert_eq!(after[1]["debitMinor"], base);
+	for k in ["fxRate", "fxRateDate", "fxRateSource"] {
+		assert_eq!(before[0][k], after[0][k])
+	}
+	assert_eq!(after[0]["creditMinor"], amount);
+	assert_eq!(after[0]["baseCreditMinor"], base);
+	assert_eq!(after[0]["debitMinor"], 0);
+	assert_eq!(after[0]["baseDebitMinor"], 0);
+	assert_eq!(before, f.lines(&j).await);
 }
 
 #[tokio::test]

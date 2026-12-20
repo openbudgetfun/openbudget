@@ -49,7 +49,7 @@ pub struct JournalLineDraft {
 /// Validates double-entry invariants:
 /// - at least 2 lines
 /// - no negative or zero-only lines, and no line with both debit and credit
-/// - debits == credits in functional currency AND per transaction currency
+/// - debits == credits in functional currency and in currencies used on both sides
 pub fn validate_journal_lines(lines: &[JournalLineDraft]) -> Result<(), String> {
 	if lines.len() < 2 {
 		return Err("a journal must have at least two lines".into());
@@ -96,7 +96,7 @@ pub fn validate_journal_lines(lines: &[JournalLineDraft]) -> Result<(), String> 
 		));
 	}
 	for (ccy, (d, c)) in by_ccy {
-		if d != c {
+		if d > 0 && c > 0 && d != c {
 			return Err(format!(
 				"journal does not balance in {ccy} (debits {d} != credits {c})"
 			));
