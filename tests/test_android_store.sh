@@ -225,7 +225,13 @@ need "$play" "needs.preflight.outputs.aab_pending == 'true'" "Play retry guard"
 need "$solana" "needs.preflight.outputs.apk_pending == 'true'" "independent Solana retry guard"
 forbid "$solana" "store-plan.sh" "Solana must not use a Play plan"
 for store in play solana; do
-	if [[ $store == play ]]; then ext=aab; flag=ANDROID_PLAY_REVIEW_ENABLED; else ext=apk; flag=ANDROID_SOLANA_REVIEW_ENABLED; fi
+	if [[ $store == play ]]; then
+		ext=aab
+		flag=ANDROID_PLAY_REVIEW_ENABLED
+	else
+		ext=apk
+		flag=ANDROID_SOLANA_REVIEW_ENABLED
+	fi
 	build="$(job_block build-$store-$ext)"
 	review="$(job_block review-$store)"
 	need "$preflight" "vars.$flag == 'true'" "separate review switch"
@@ -1868,9 +1874,26 @@ if [[ $2 == %d ]]; then
 	if [[ $3 == */.. || ${MOCK_UNMOUNTED:-} == yes ]]; then echo 1; else echo 2; fi
 elif [[ $2 == %a ]]; then
 	/usr/bin/stat -c %a "$3" 2>/dev/null || /usr/bin/stat -f %Lp "$3"
+elif [[ $2 == %a:%h ]]; then
+	/usr/bin/stat -c %a:%h "$3" 2>/dev/null || /usr/bin/stat -f %Lp:%l "$3"
 else
 	exit 1
 fi
+EOF
+cat >"$review_bin/date" <<'EOF'
+#!/usr/bin/env bash
+set -eu
+if [[ $1 == +%s && -n ${MOCK_RESOLVED_AT:-} ]]; then
+	[[ -z ${OP_SERVICE_ACCOUNT_TOKEN:-} && -z ${!LEPTOSKIT_PUBLISH_@} ]] || exit 1
+	echo checked >"$PROOF/clock"
+	echo "$MOCK_RESOLVED_AT"
+	exit
+fi
+if [[ $1 == +%s && -n ${MOCK_EXPIRE:-} ]]; then
+	if [[ -f $PROOF/tick ]]; then echo "$MOCK_EXPIRE"; exit; fi
+	touch "$PROOF/tick"
+fi
+exec /bin/date "$@"
 EOF
 cat >"$review_bin/monosecret" <<'EOF'
 #!/usr/bin/env bash
@@ -1884,6 +1907,10 @@ case "$1" in
 play_review)
 	[[ $2 == --include && $3 == LEPTOSKIT_PUBLISH_PLAY_SERVICE_ACCOUNT && $4 == -- ]]
 	export LEPTOSKIT_PUBLISH_PLAY_SERVICE_ACCOUNT='{"type":"service_account","client_email":"fixture","private_key":"synthetic-json-secret"}'
+	if [[ -n ${MOCK_SLOW_RESOLUTION:-} ]]; then
+		export MOCK_RESOLVED_AT="$MOCK_SLOW_RESOLUTION"
+		unset ANDROID_REVIEW_DECLARATIONS
+	fi
 	if [[ ${MOCK_INVALID:-} == yes ]]; then export LEPTOSKIT_PUBLISH_PLAY_SERVICE_ACCOUNT=/path; fi
 	shift 4
 	;;
@@ -1931,6 +1958,7 @@ if [[ " $* " == *' --preflight '* ]]; then
 fi
 if [[ $2 == play-artifact ]]; then
 	[[ ${LEPTOSKIT_PUBLISH_PLAY_SERVICE_ACCOUNT:-} == *synthetic-json-secret* && -z ${!LEPTOSKIT_PUBLISH_SOLANA_@} ]]
+	play_sha="$6"
 else
 	[[ ${LEPTOSKIT_PUBLISH_SOLANA_API_KEY:-} == synthetic-api-secret && -n ${LEPTOSKIT_PUBLISH_SOLANA_KEYPAIR:-} &&
 		-z ${LEPTOSKIT_PUBLISH_PLAY_SERVICE_ACCOUNT:-} ]]
@@ -1942,9 +1970,28 @@ if [[ -e $2/started ]]; then
 else
 	! grep -Fxq -- --resume "$PROOF/args" || exit 1
 	touch "$2/started"
+	echo upload >>"$PROOF/uploads"
 fi
 echo submitted >>"$PROOF/calls"
 echo "RAW_LK_SECRET ${LEPTOSKIT_PUBLISH_PLAY_SERVICE_ACCOUNT:-} ${LEPTOSKIT_PUBLISH_SOLANA_API_KEY:-}" >&2
+if [[ -n ${play_sha:-} ]]; then
+	file="$2/com.openbudget.app-production-42.json"
+	umask 077
+	jq -cn --arg version "$EXPECTED_VERSION" --arg sha "$play_sha" --arg result "${MOCK_RESULT:-IN_REVIEW}" '
+		{package:"com.openbudget.app",track:"production",version:$version,build:42,
+		 sha256:$sha,edit:"PRIVATE_EDIT_SENTINEL",confirming:true,observed:$result}' |
+		jq "${MOCK_RECEIPT:-.}" >"$file"
+	case "${MOCK_FILE:-}" in
+	missing) mv "$file" "$PROOF/missing" ;;
+	malformed) echo '{PRIVATE_EDIT_SENTINEL' >"$file" ;;
+	duplicate) sed '1s/^{/{"observed":"PUBLISHED",/' "$file" >"$file.tmp"; mv "$file.tmp" "$file" ;;
+	mode) chmod 644 "$file" ;;
+	directory) chmod 755 "$2" ;;
+	link) mv "$file" "$PROOF/link"; ln -s "$PROOF/link" "$file" ;;
+	hardlink) ln "$file" "$2/alias" ;;
+	esac
+	[[ ${MOCK_ERROR:-} != yes ]] || exit 7
+fi
 [[ ${MOCK_RESULT:-IN_REVIEW} =~ ^(IN_REVIEW|APPROVED_NOT_PUBLISHED|PUBLISHED)$ ]]
 EOF
 printf '#!/bin/sh\nexit 9\n' >"$review_bin/publisher"
@@ -1991,10 +2038,13 @@ review_case() {
 	local expected="$1" status=ok
 	shift
 	run_review "$@" || status=failed
-	for secret in "$OP_TOKEN" synthetic-json-secret synthetic-api-secret RAW_MONO_SECRET RAW_LK_SECRET; do
-		forbid "$(cat "$proof/log" "$proof/mono")" "$secret" "review logs or argv"
+	for secret in "$OP_TOKEN" synthetic-json-secret synthetic-api-secret RAW_MONO_SECRET RAW_LK_SECRET PRIVATE_EDIT_SENTINEL; do
+		forbid "$(cat "$proof/log" "$proof/mono" "$proof/output")" "$secret" "review logs or argv"
 	done
-	[[ $status == "$expected" ]] || { cat "$proof/log" >&2; fail "$store $1 expected $expected, got $status"; }
+	[[ $status == "$expected" ]] || {
+		cat "$proof/log" >&2
+		fail "$store $1 expected $expected, got $status"
+	}
 }
 check_args() {
 	printf '%s\n' "$@" >"$proof/expected"
@@ -2010,6 +2060,61 @@ review_preflight() {
 		check_args publish solana-artifact --preflight "${common[@]}"
 	fi
 }
+play_expired_during_resolution() {
+	local proof="$proof/expired-$1"
+	mkdir "$proof"
+	review_case failed submit MOCK_SLOW_RESOLUTION="${declarations##*:}"
+	file_has "$proof/resolutions" resolved "Play resolution started before expiry"
+	file_has "$proof/clock" checked "credential-free clock check after resolution"
+	[[ ! -e $proof/args && ! -e $slot/submitted ]] || fail "expired Play $1 reached SDK"
+	if [[ $1 == submit ]]; then
+		[[ ! -e $slot/attempted ]] || fail "expired Play approval claimed an upload"
+	fi
+}
+
+# Give each independent SDK outcome a fresh copy of the same preflighted
+# synthetic custody. Keep every attempt, including ambiguous ones, intact.
+play_observation_case() {
+	local proof="$proof/$1" expected="$2" warning="$3"
+	local file="$state/com.openbudget.app-production-42.json" receipt="$receipt" resolutions=1
+	shift 3
+	mkdir "$proof"
+	touch "$proof/mono"
+	mv "$slot" "$proof/pristine"
+	cp -R "$proof/pristine" "$slot"
+	review_case "$expected" submit "$@"
+	check_args "${common[@]}" --submit "${extra[@]}"
+	file_has "$proof/calls" submitted "SDK was invoked"
+	if [[ $warning == yes ]]; then
+		file_has "$proof/log" "::warning::Play reported PUBLISHED. This build is already live." "live Play warning"
+		file_lacks "$proof/log" IN_REVIEW "published build described as pending"
+	else
+		file_lacks "$proof/log" "::warning::Play reported PUBLISHED" "unverified live Play warning"
+	fi
+	if [[ $expected == ok ]]; then
+		[[ -f $slot/submitted ]] || fail "verified Play state missing completion"
+		if [[ $warning == no ]]; then file_has "$proof/log" "last observed IN_REVIEW" "pending review"; fi
+		review_case ok preflight GITHUB_RUN_ID=99
+		[[ ! -s $proof/output ]] || fail "duplicate Play attempt authorized"
+		if [[ $warning == yes ]]; then file_has "$proof/log" "already live" "duplicate live observation"; fi
+		echo damaged >"$file"
+		review_case failed preflight
+	else
+		[[ ! -e $slot/submitted ]] || fail "unverified Play outcome marked complete"
+		file_lacks "$proof/log" "last observed" "failed child reported a hold"
+		if [[ ! -e $file ]]; then
+			review_preflight
+			review_case ok submit MOCK_RESULT=IN_REVIEW
+			check_args "${common[@]}" --submit "${extra[@]}" --resume
+			resolutions=2
+		fi
+	fi
+	[[ $(wc -l <"$proof/resolutions") -eq $resolutions && $(wc -l <"$proof/uploads") -eq 1 ]] ||
+		fail "duplicate Play resolution or upload"
+	mv "$slot" "$proof/result"
+	mv "$proof/pristine" "$slot"
+}
+
 approve_request() {
 	jq -n --arg tree "tree:$1" --arg store "$distribution" --arg version "$APP_VERSION" \
 		--arg shipped "$(git -C "$build_repo" rev-parse HEAD^)" '
@@ -2112,6 +2217,7 @@ for store in play solana; do
 		review_case failed preflight ANDROID_REVIEW_DECLARATIONS="${declarations/spend-approved/no-spend}"
 	else
 		review_case failed preflight ANDROID_REVIEW_DECLARATIONS="${declarations/managed-publishing-on/off}"
+		review_case failed preflight ANDROID_REVIEW_DECLARATIONS="$approval:$consent:$(($(date +%s) + 604900))"
 	fi
 	review_case failed preflight LEPTOSKIT_PUBLISH_SOLANA_API_KEY=ambient
 	review_case failed preflight MOCK_KEYSTORE_FP="$ALT_FP" MOCK_APK_CERT_FP="$CERT_FP"
@@ -2120,11 +2226,34 @@ for store in play solana; do
 	review_preflight
 	review_case failed submit GITHUB_RUN_ATTEMPT=2
 	review_case failed submit ANDROID_REVIEW_DECLARATIONS="$approval:$consent:1000000000"
+	if [[ $store == play ]]; then
+		review_case failed submit MOCK_EXPIRE="${declarations##*:}"
+		file_has "$proof/log" "expired or mismatched owner declarations" "expiry before provider access"
+	fi
 	mv "$artifact" "$artifact.original"
 	echo replacement >"$artifact"
 	review_case failed submit
 	mv -f "$artifact.original" "$artifact"
 	[[ ! -s $proof/mono ]] || fail "premature secret resolution"
+	if [[ $store == play ]]; then
+		play_expired_during_resolution submit
+		play_observation_case pending ok no MOCK_RESULT=IN_REVIEW
+		play_observation_case live ok yes MOCK_RESULT=PUBLISHED
+		play_observation_case live-error failed yes MOCK_RESULT=PUBLISHED MOCK_ERROR=yes
+		play_observation_case wrong-live failed no MOCK_RESULT=PUBLISHED MOCK_ERROR=yes MOCK_RECEIPT='.build=43'
+		play_observation_case hold-error failed no MOCK_RESULT=APPROVED_NOT_PUBLISHED MOCK_ERROR=yes
+		for fault in missing malformed duplicate mode directory link hardlink; do
+			play_observation_case "$fault" failed no MOCK_FILE="$fault"
+		done
+		index=0
+		for mutation in '.,.' '.unexpected=true' 'del(.edit)' '.edit="  "' '.edit=7' '.confirming=false' \
+			'.package="other"' '.track="beta"' '.version="0.0.0"' '.build="42"' '.build=43' \
+			'.sha256=("a"*64)' '.sha256|=ascii_upcase' 'del(.observed)' '.observed="DRAFT"'; do
+			index=$((index + 1))
+			play_observation_case "invalid-$index" failed no MOCK_RECEIPT="$mutation"
+		done
+		echo "Play receipt safety, exact binding, approval expiry, live warnings and duplicate checks passed."
+	fi
 	review_case failed submit MOCK_MONO_FAIL=yes
 	review_case failed submit MOCK_INVALID=yes
 	[[ ! -e $slot/attempted ]] || fail "credential failure consumed upload"
@@ -2154,7 +2283,12 @@ for store in play solana; do
 	mv "$proof/identity" "$slot/attempted/identity"
 	review_preflight
 	if [[ $store == play ]]; then
+		play_expired_during_resolution resume
+		echo "Play approval expiry during credential resolution blocked both the initial claim and SDK resume."
 		review_case ok submit MOCK_RESULT=APPROVED_NOT_PUBLISHED
+		file_has "$proof/log" "APPROVED_NOT_PUBLISHED. Publication is on manual hold." "approved Play hold"
+		[[ $(wc -l <"$proof/uploads") -eq 1 ]] || fail "Play resume uploaded twice"
+		echo "Play uncertain submission resumed read-only and verified APPROVED_NOT_PUBLISHED."
 	else
 		review_case ok submit MOCK_RESULT=IN_REVIEW
 	fi

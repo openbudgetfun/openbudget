@@ -269,14 +269,16 @@ the capture value followed by the applicable suffix below. Replace `<expires>`
 with a Unix timestamp in seconds within the next seven days. Reconfirm before
 renewing. Never generate consent automatically.
 
-- **Play** requires an existing production release. Confirm the package,
-  declarations, version history and that managed publishing is ON and stays
-  ON. Append `:production-existing:managed-publishing-on:declarations-confirmed:<expires>`.
+- **Play** requires an existing production release. Complete the first listing
+  and initial production release manually. Confirm the package, declarations
+  and version history. Turn managed publishing **ON** and keep it **ON**
+  through approval until the owner deliberately releases in Play Console.
+  Append `:production-existing:managed-publishing-on:declarations-confirmed:<expires>`.
   Only a temporary copy of the config beside the verified `build.json`
   adds `[publish.play]` with only `track = "production"` for `lk publish play-artifact`. Supply the
   `bundletool` executable on PATH. Submission to production is for review only.
-  Require a CLI that exits zero only for IN_REVIEW, APPROVED_NOT_PUBLISHED
-  or an already PUBLISHED build. The owner controls publication in Play Console.
+  Require a pinned CLI with private observation receipts and read-only
+  `--resume`. The workflow never initiates public rollout.
 - **Solana** requires the first listing, KYB, funded wallet and app NFT.
   Verify the publisher, mint and public notes. Approve spend for this exact
   release and understand that **approval makes it public automatically**.
@@ -292,6 +294,30 @@ set `LEPTOSKIT_APP_TARGET=android`. Signing skips GitHub artifact upload. The
 independent review job reauthenticates the release, checks the store plan,
 binding, digest, signer and manifest and runs credential-free `--preflight`.
 Only a matching receipt for this run and attempt permits one MonoSecret call.
+The Play preflight binds the declaration to the exact final commit and AAB
+digest through the custody identity. The submit step checks the seven-day
+expiry window before credential resolution and rechecks the absolute expiry
+after resolution, before claiming an upload or resuming an existing attempt.
+
+### Play observations
+
+After a successful SDK command the job verifies the private
+`attempted/state/com.openbudget.app-production-<build>.json` in the reserved
+slot. Keep the directory at 0700 and the runner-owned regular file at 0600
+with no links. It must contain one object matching the production track,
+package, version, numeric build and exact AAB SHA-256, with a nonempty edit,
+`confirming` set to true and one recognized observation. Keep this receipt
+private. Never paste it, its edit or provider logs into release evidence.
+
+- `IN_REVIEW` means review is pending. Keep managed publishing on.
+- `APPROVED_NOT_PUBLISHED` means approval is complete and publication is on
+  manual hold. Only the owner should release it in Play Console.
+- `PUBLISHED` means the build is already live. Check Play Console immediately.
+  A matching receipt triggers a warning even if the SDK failed. A failed
+  command always fails the job and leaves the attempt unconfirmed.
+
+A duplicate run reports the last verified observation without contacting
+Play. Check Play Console for subsequent changes.
 
 ### Recovery
 
@@ -300,7 +326,10 @@ signing jobs can be skipped. The captured bytes remain authoritative across
 run IDs. Failures before credential validation leave the first attempt available.
 The resolved child creates `attempted/state` exclusively before `--submit`.
 After an uncertain result only `--resume` on the identical digest and persistent
-state is permitted. A matching `submitted` record suppresses duplicate delivery.
+state is permitted. Play resume may only observe the existing release. Never
+upload again or repeat an edit commit. A missing, unsafe or mismatched Play
+receipt cannot confirm completion, even after a zero exit. A matching
+`submitted` record suppresses duplicate delivery.
 An incomplete capture, missing binding or damaged attempt stops the job. Reconcile
 with the store and restore the exact authenticated snapshot if necessary.
 Never clear state, replace signed bytes or retry a spend as a fresh submission.
