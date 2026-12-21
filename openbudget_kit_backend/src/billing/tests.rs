@@ -49,6 +49,7 @@ use super::solana::service::SolanaBillingService;
 use super::*;
 use crate::api::state::BackendState;
 
+mod offer;
 #[cfg(feature = "history-rehearsal")]
 mod postgres;
 
