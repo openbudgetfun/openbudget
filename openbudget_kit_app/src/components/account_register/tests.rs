@@ -493,6 +493,7 @@ async fn phone_save_stays_in_the_viewport_when_the_keypad_opens_and_closes() {
 			for (in_app, width, height) in [
 				(false, 320.0, 568.0),
 				(false, 390.0, 844.0),
+				(true, 320.0, 568.0),
 				(true, 390.0, 844.0),
 				(true, 834.0, 1194.0),
 			] {

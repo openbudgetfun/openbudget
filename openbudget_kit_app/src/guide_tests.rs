@@ -333,6 +333,7 @@ async fn leaving_mid_request_drops_the_reply_without_a_panic() {
 				)
 				.await;
 			wait_for(&mut tester, ANSWERING).await;
+			tester.find(&Finder::test_id("nest-focus")).unwrap();
 			navigation.navigate(More {
 				entity_id: "studio".into(),
 			});

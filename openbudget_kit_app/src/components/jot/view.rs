@@ -752,12 +752,12 @@ fn body(
 					let jot = jot.clone();
 					Pressable(En.jot_try_example(text))
 						.test_id("jot-try-example")
-						.class("min-h-9 flex-row items-center rounded-lg border px-3 py-1")
+						.class("min-h-11 max-w-full flex-row items-center rounded-lg border px-3 py-1 min-[600px]:min-h-9")
 						.class(tone_class("bg", hue.wash))
 						.class(tone_class("border", hue.pen))
 						.child(
 							Text(format!("“{text}”"))
-								.class("text-sm font-semibold")
+								.class("min-w-0 shrink text-sm font-semibold")
 								.class(tone_class("text", OPENBUDGET.on(hue.wash))),
 						)
 						.on_press(move || act::type_text(&jot, text))
@@ -790,7 +790,7 @@ fn rows(
 					let lit = highlight == Some(index);
 					let item = Pressable(row.label.clone())
 						.test_id(IDS[index])
-						.class("relative min-h-10 flex-row items-center gap-3 rounded-lg px-2")
+						.class("relative min-h-11 flex-row items-center gap-3 rounded-lg px-2 min-[600px]:min-h-10")
 						.class(crate::theme::HOVER_BG_MIST_2)
 						.class(if lit {
 							crate::theme::BG_MIST_2
@@ -1144,7 +1144,7 @@ fn chooser(
 			let element = Pressable(label.clone())
 				.test_id(id)
 				.aria_pressed(chosen)
-				.class("relative min-h-9 justify-center rounded-[14px] border px-3")
+				.class("relative min-h-11 max-w-full justify-center rounded-[14px] border px-3 min-[600px]:min-h-9")
 				.class(tone_class(
 					"border",
 					if chosen { BALLPOINT } else { CONTROL },
@@ -1309,7 +1309,7 @@ fn chooser(
 				.aria_label(label)
 				.value(value)
 				.focus_on(focus)
-				.class("min-h-9 w-40 border-0 px-2 text-base")
+				.class("min-h-11 w-40 max-w-full border-0 px-2 text-base min-[600px]:min-h-9")
 				.class(tone_class("bg", TRANSPARENT))
 				.class(crate::theme::TEXT_INK)
 				.on_change(move |text| {
@@ -1367,7 +1367,7 @@ fn answers(note: &Note, run: impl Fn(Act) + Clone + Send + Sync + 'static) -> El
 					let run = run.clone();
 					let element = Pressable(answer.label.clone())
 						.test_id(IDS[index])
-						.class("relative min-h-10 justify-center rounded-[18px] border px-3.5")
+						.class("relative min-h-11 max-w-full justify-center rounded-[18px] border px-3.5 min-[600px]:min-h-10")
 						.class(crate::theme::BORDER_CONTROL)
 						.class(crate::theme::HOVER_BG_MIST_2)
 						.child(Text(answer.label.clone()).class("text-sm font-bold"))

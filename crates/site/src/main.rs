@@ -11,7 +11,7 @@ use std::{fs, io, path::Path};
 const SITE: &str = "https://openbudget.app";
 const APP: &str = "https://app.openbudget.app";
 const SOURCE: &str = "https://github.com/openbudgetfun/openbudget";
-const IMAGE_ALT: &str = "The OpenBudget mark, three paper envelopes filled with blue pencil and the tallest sealed with yellow wax, beside the words \"Put every dollar in an envelope.\"";
+const IMAGE_ALT: &str = "Nest, the OpenBudget squirrel, curled around a gold coin beside the words \"Put every dollar in an envelope.\"";
 
 struct Page {
 	path: &'static str,

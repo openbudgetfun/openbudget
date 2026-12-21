@@ -2623,6 +2623,8 @@ mod screen {
 				appeared(&mut tester, &blank).await;
 				tester.tap(&blank).unwrap();
 				appeared(&mut tester, &Finder::test_id("jot-chooser")).await;
+				let choice = tester.get(&Finder::test_id("jot-choice-0")).unwrap().frame;
+				assert!(choice.height >= 44.0 && choice.x + choice.width <= 390.5, "{choice:?}");
 				// A tap on the sheet's own paper leaves focus on the sheet,
 				// not on one of Jot's controls: the sheet's Escape steps back
 				// one level all the same.

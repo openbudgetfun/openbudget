@@ -451,11 +451,11 @@ pub(crate) fn chip(
 ) -> Element {
 	Pressable(accessible_label)
 		.aria_pressed(selected)
-		.class("min-h-11 shrink-0 items-center justify-center rounded-lg min-[900px]:min-h-9")
+		.class("min-h-11 max-w-full shrink-0 items-center justify-center rounded-lg min-[900px]:min-h-9")
 		.child(
 			View()
 				.aria_hidden(true)
-				.class("min-h-8 flex-row items-center justify-center gap-1.5 rounded-md border px-2.5 py-1")
+				.class("min-h-8 max-w-full flex-row items-center justify-center gap-1.5 rounded-md border px-2.5 py-1")
 				.class(tone_class(
 					"border",
 					if selected { BALLPOINT } else { CONTROL },
@@ -464,7 +464,7 @@ pub(crate) fn chip(
 				.class(tone_class("hover:bg", if selected { SELECT } else { MIST }))
 				.child(
 					Text(label.to_owned())
-						.class("text-[0.8125rem]")
+						.class("min-w-0 shrink text-center text-[0.8125rem]")
 						.class(if selected { "font-bold" } else { "font-semibold" })
 						.class(tone_class("text", if selected { INK } else { INK_2 })),
 				)
@@ -522,12 +522,13 @@ pub(crate) fn notice(
 	action: Option<Element>,
 	dismiss: impl Fn() + Send + Sync + 'static,
 ) -> Element {
-	notice_inner(message, progress, action, Box::new(dismiss))
+	notice_with_art(message, None, progress, action, Box::new(dismiss))
 }
 
 #[inline(never)]
-fn notice_inner(
+pub(crate) fn notice_with_art(
 	message: String,
+	art: Option<Element>,
 	progress: Option<Element>,
 	action: Option<Element>,
 	dismiss: Box<dyn Fn() + Send + Sync>,
@@ -549,6 +550,7 @@ fn notice_inner(
 						.test_id("plan-toast")
 						.class("flex-row items-center gap-2 rounded-lg px-3")
 						.class(crate::theme::BG_MIST_2)
+						.children(art)
 						.child(
 							Text(message)
 								.aria_hidden(true)

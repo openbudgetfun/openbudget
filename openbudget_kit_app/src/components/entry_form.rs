@@ -37,16 +37,14 @@ use crate::routes::Home;
 use crate::routes::Login;
 use crate::routes::Navigation;
 use crate::routes::Route;
-use crate::routes::index::brand_mark;
+use crate::routes::index::branded_title;
 use crate::routes::index::entry_page;
-use crate::routes::index::entry_title;
 use crate::routes::index::onward;
 use crate::routes::index::step_ribbon;
 use crate::services::session;
 use crate::services::session::Session;
 use crate::services::tasks;
 use crate::theme::FIGURES;
-use crate::theme::LEADING;
 use crate::theme::OPENBUDGET;
 
 /// When the request never reached OpenBudget.
@@ -780,16 +778,7 @@ impl EmailCodeFlow {
 		let intro = View()
 			.class("gap-2 md:gap-4")
 			.child(calm::back(navigation, back_label, back_route))
-			.child(
-				View()
-					.class("flex-row items-center gap-3")
-					.child(brand_mark("size-9 md:size-12 lg:size-14"))
-					.child(
-						entry_title(config.title)
-							.class("min-w-0 flex-1 text-3xl md:text-4xl lg:text-5xl")
-							.class(LEADING),
-					),
-			)
+			.child(branded_title(config.title, "lg:text-5xl"))
 			.child(step_ribbon(number, config.step_names))
 			.child(Text(format!("{hint}.")).class("text-base md:text-lg lg:text-xl"));
 

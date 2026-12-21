@@ -550,7 +550,7 @@ impl Shell<'_> {
 					.child(crate::services::display::toggle())
 					.child(focus_framed(
 						navigation_link(self.navigation, route, "Budget options")
-							.class("relative size-10 shrink-0 items-center justify-center")
+							.class("relative size-11 shrink-0 items-center justify-center")
 							.child(icon.draw("size-5", INK_2)),
 						16,
 						"Budget options",

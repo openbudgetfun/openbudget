@@ -484,6 +484,7 @@ async fn reflect_keeps_the_period_in_the_address() {
 				snapshot(json!([]), 0),
 			);
 			wait_for(&mut tester, "Nothing spent yet in December.").await;
+			tester.find(&Finder::test_id("nest-sleep")).unwrap();
 
 			tester.tap(&button("This year")).unwrap();
 			assert!(matches!(

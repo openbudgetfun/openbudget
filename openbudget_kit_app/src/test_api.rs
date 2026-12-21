@@ -304,7 +304,9 @@ pub(crate) async fn wait_for_widget(tester: &mut WidgetTester, finder: &Finder) 
 /// The widths every screen is checked at: small and common phones, a
 /// portrait tablet and an iPad, a landscape tablet, a small laptop, a
 /// laptop and a wide desktop.
-pub(crate) const WIDTHS: [f32; 8] = [320.0, 390.0, 700.0, 834.0, 1024.0, 1210.0, 1440.0, 1920.0];
+pub(crate) const WIDTHS: [f32; 10] = [
+	320.0, 360.0, 390.0, 430.0, 700.0, 834.0, 1024.0, 1210.0, 1440.0, 1920.0,
+];
 
 /// A button as the guard sees it.
 struct Action {
@@ -323,7 +325,8 @@ struct Action {
 /// - at most one primary (a box filled with the brand) and two boxed
 ///   secondaries among the content's buttons, or an open sheet's;
 /// - no resting Retry, Refresh or Reload;
-/// - nothing reaches past the window's sides unless a scroll view holds it;
+/// - on phones, content fits the window even inside vertical scroll views;
+///   wider screens can hold horizontally scrolling tables;
 /// - below 700 points, every button, link and field is at least 44 points
 ///   tall, a comfortable touch target.
 ///
@@ -362,42 +365,48 @@ fn check(tester: &WidgetTester, width: f32) -> Vec<String> {
 	// The budget's main region, or an open sheet; the shell's own
 	// navigation is checked once, by the shell's tests.
 	let mut regions = Vec::new();
-	let mut everything = vec![root];
+	let mut everything = vec![(root, 0.0)];
 	let mut sheets = Vec::new();
-	while let Some(id) = everything.pop() {
-		if surface.props(id).test_id() == Some("budget-main") {
-			regions.push(id);
+	while let Some((id, parent_x)) = everything.pop() {
+		let props = surface.props(id);
+		let kind = surface.kind(id);
+		let Some(frame) = surface.frame(id) else {
+			continue;
+		};
+		let x = parent_x + frame.x;
+		if props.test_id() == Some("budget-main") {
+			regions.push((id, parent_x));
 		}
-		if surface.kind(id) == NativeKind::Modal || surface.props(id).aria().modal == Some(true) {
-			sheets.push(id);
+		if kind == NativeKind::Modal || props.aria().modal == Some(true) {
+			sheets.push((id, parent_x));
 		}
-		everything.extend_from_slice(surface.children(id));
+		everything.extend(surface.children(id).iter().map(|&child| (child, x)));
 	}
 	// An open sheet holds focus, so its actions are the ones that count.
 	if !sheets.is_empty() {
 		regions = sheets;
 	} else if regions.is_empty() {
-		regions.push(root);
+		regions.push((root, 0.0));
 	}
 
-	let visible = |id| {
-		surface
-			.frame(id)
-			.is_some_and(|frame| frame.width > 0.0 && frame.height > 0.0)
-	};
 	let mut actions = Vec::new();
-	for region in regions {
-		// (node, whether a scroll view or a node already past the edge holds it)
-		let mut pending = vec![(region, false)];
-		while let Some((id, held)) = pending.pop() {
+	for (region, offset) in regions {
+		// Frames are relative to their parent. A vertical scroll view can
+		// hide an overflowing row from sight without making it reachable.
+		let mut pending = vec![(region, offset, false)];
+		while let Some((id, parent_x, held)) = pending.pop() {
 			let kind = surface.kind(id);
 			let props = surface.props(id);
 			let role = props.aria().effective_role(kind);
-			let Some(frame) = surface.frame(id).filter(|_| visible(id)) else {
-				pending.extend(surface.children(id).iter().map(|&child| (child, held)));
+			let Some(frame) = surface.frame(id) else {
 				continue;
 			};
-			let outside = frame.x < -1.0 || frame.x + frame.width > width + 1.0;
+			let layout = surface.layout(id);
+			if props.hidden == Some(true) || layout.width <= 0.0 || layout.height <= 0.0 {
+				continue;
+			}
+			let x = parent_x + frame.x;
+			let outside = x < -1.0 || x + frame.width > width + 1.0;
 			if outside && !held {
 				problems.push(format!(
 					"{kind:?} {:?} spans {:.0}–{:.0}",
@@ -405,8 +414,8 @@ fn check(tester: &WidgetTester, width: f32) -> Vec<String> {
 						.accessible_name()
 						.or(props.text.as_deref())
 						.unwrap_or(""),
-					frame.x,
-					frame.x + frame.width
+					x,
+					x + frame.width
 				));
 			}
 			if width < 700.0
@@ -460,8 +469,8 @@ fn check(tester: &WidgetTester, width: f32) -> Vec<String> {
 					filled,
 				});
 			}
-			let holds = held || outside || kind == NativeKind::ScrollView;
-			pending.extend(surface.children(id).iter().map(|&child| (child, holds)));
+			let holds = held || outside || (width >= 600.0 && kind == NativeKind::ScrollView);
+			pending.extend(surface.children(id).iter().map(|&child| (child, x, holds)));
 		}
 	}
 	let names = |pick: fn(&Action) -> bool| {
@@ -532,6 +541,17 @@ mod guard_tests {
 
 		let too_wide = || View().class("w-full").child(View().class("h-4 w-[500px]"));
 		assert!(problems(too_wide, 390.0)[0].contains("spans 0–500"));
+
+		let nested = || {
+			ScrollView().class("w-full h-full").child(
+				View().class("px-4").child(
+					View()
+						.class("flex-row")
+						.child(Text("Payee").class("w-[310px] shrink-0")),
+				),
+			)
+		};
+		assert!(problems(nested, 320.0)[0].contains("spans 16–326"));
 
 		let small = || {
 			View()

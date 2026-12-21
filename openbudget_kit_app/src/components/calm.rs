@@ -638,20 +638,28 @@ pub(crate) fn empty_card(
 	let disc = Ink::outline(InkShape::Ellipse, Canvas::new(64.0, 64.0), 71, OPENBUDGET)
 		.outlined(hue.pen)
 		.filled(FillStyle::Hachure, hue.pen);
-	let content = View()
-		.class("gap-3 px-5 py-5 min-[600px]:flex-row min-[600px]:items-center min-[600px]:gap-5")
+	let art = View()
+		.class("relative size-16 shrink-0 items-center justify-center")
+		.aria_hidden(true)
+		.child(layer(&disc.drawing()))
 		.child(
 			View()
-				.class("relative size-16 shrink-0 items-center justify-center")
-				.aria_hidden(true)
-				.child(layer(&disc.drawing()))
-				.child(
-					View()
-						.class("relative size-11 items-center justify-center rounded-[22px]")
-						.class(BG_PAPER)
-						.child(icon.draw("size-7", hue.pen)),
-				),
-		)
+				.class("relative size-11 items-center justify-center rounded-[22px]")
+				.class(BG_PAPER)
+				.child(icon.draw("size-7", hue.pen)),
+		);
+	empty_card_with_art(art, hue, sentence, fix)
+}
+
+pub(crate) fn empty_card_with_art(
+	art: Element,
+	hue: crate::theme::Hue,
+	sentence: impl Into<String>,
+	fix: Option<Element>,
+) -> Element {
+	let content = View()
+		.class("gap-3 px-5 py-5 min-[600px]:flex-row min-[600px]:items-center min-[600px]:gap-5")
+		.child(art)
 		.child(
 			View()
 				.class("min-w-0 flex-1 gap-3")

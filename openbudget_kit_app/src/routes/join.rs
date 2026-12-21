@@ -16,14 +16,13 @@ use crate::components::sketch::HandButton;
 use crate::routes::Home;
 use crate::routes::Navigation;
 use crate::routes::Plan;
-use crate::routes::index::brand_mark;
+use crate::routes::index::branded_title;
 use crate::routes::index::entry_page;
 use crate::routes::index::entry_title;
 use crate::services::session;
 use crate::services::session::Session;
 use crate::services::tasks;
 use crate::theme::BODY;
-use crate::theme::LARGE_LEADING;
 use crate::theme::OPENBUDGET;
 
 #[derive(Route, Clone, Debug, PartialEq)]
@@ -79,16 +78,7 @@ pub fn Page(navigation: &Navigation) -> Element {
 
 	let intro = View()
 		.class("gap-2 md:gap-4")
-		.child(
-			View()
-				.class("flex-row items-center gap-3")
-				.child(brand_mark("size-9 md:size-12 lg:size-14"))
-				.child(
-					entry_title("Join a budget")
-						.class("text-3xl md:text-4xl lg:text-5xl")
-						.class(LARGE_LEADING),
-				),
-		)
+		.child(branded_title("Join a budget", "lg:text-5xl"))
 		.child(
 			Text(
 				"Someone shared a budget with you. Nothing is shared from your own budgets, and \

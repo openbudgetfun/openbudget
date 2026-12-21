@@ -4,23 +4,30 @@ OpenBudget is printed, not painted. It looks like a two-colour zine about money:
 
 ## The Mark
 
-A hot-pink cash envelope with its flap open and a gold coin dropping in. The pocket is printed a second time in teal, a few points down and to the right, the way cheap two-colour print lands off-register. The coin is the money; the open envelope is the act of budgeting it.
+Nest is the OpenBudget squirrel. The curved orange tail wraps around a gold coin, with the front paw resting on its edge. Keep the sleeping pose for app icons, headers and sign-in screens. Envelopes still represent categories in the budget.
 
-| File                     | Use                                                                                 |
-| ------------------------ | ----------------------------------------------------------------------------------- |
-| `brand/mark.svg`         | The mark on light grounds.                                                          |
-| `brand/mark-night.svg`   | The same inks inside a chalk sticker halo, for dark grounds.                        |
-| `brand/mark-mono.svg`    | One colour (`currentColor`) with the lining, rim and folds knocked out.             |
-| `brand/mark-small.svg`   | Redrawn on a 32-unit pixel grid for 16 to 40 px; it adds its own halo in dark mode. |
-| `brand/lockup.svg`       | The mark beside the wordmark, lettered in Skribble Black.                           |
-| `brand/lockup-night.svg` | The night lockup: haloed mark and chalk wordmark.                                   |
-| `brand/lockup-mono.svg`  | The one-colour lockup.                                                              |
+| File | Use |
+| --- | --- |
+| `brand/mark.svg` | Full-colour mark on light surfaces. |
+| `brand/mark-night.svg` | Brighter tail and outer fur for dark surfaces. |
+| `brand/mark-mono.svg` | One ink with the eyes, coin and tail knocked out. |
+| `brand/mark-small.svg` | Simplified favicon with heavier eyelids. |
+| `brand/lockup.svg` | Nest beside the OpenBudget wordmark in Skribble Black. |
+| `brand/lockup-night.svg` | Night mark and chalk wordmark. |
+| `brand/lockup-mono.svg` | One-colour lockup. |
 
-The public site embeds the lockups from `brand/` and copies the small mark as its favicon.
+The public site embeds the lockups from `brand/` and copies the small mark as its favicon. Keep `assets/mark-small.svg` identical for the app.
 
-### Why this mark
+### Nest in motion
 
-Three directions were explored. **Par Avion** was an airmail envelope in postmark navy, vermilion and cobalt. **Riso Overprint** was fluorescent pink and teal envelopes overprinted off-register, with a sunflower seal. **Night Marker** was dark-first blueprint ink with lime and coral marker. Riso Overprint won, because it is the one that feels printed and playful rather than corporate, and its colours are vivid on both light and dark grounds. It keeps two ideas from the others: the coin dropping in from Night Marker, and postmarks and stamps from Par Avion. The open envelope reads at 16 px and says "money goes in here" without words.
+Use `brand_mark` in `openbudget_kit_app/src/components/nest` for the static logo. Use `Reaction::show` for a single gesture on arrival or in response to an action. Every gesture ends at the same resting pose. The status text carries the meaning even when motion is off or the screen reader skips the art.
+
+- Nest waves on the welcome screen and in a new Money Guide conversation, then looks up while the guide responds.
+- In Reflect, Nest takes a slow breath when the period has no spending.
+- Nest hugs the coin after a goal is saved and celebrates when the practice budget is complete.
+- On Plan, wait for a confirmed assignment before catching a coin. Celebrate when the last available money is assigned. Stay quiet for partial failures, undo, redo and transfers between categories.
+
+When editing the paths or timing, review the descent, contact and tuck as stills. The coin passes outside the eye and in front of the face. The tail opens before contact. The paw stays in front of the coin and moves down with it before pulling it in. Keep this drawing order throughout the catch.
 
 ## Clear Space and Size
 
@@ -38,10 +45,10 @@ The application palette lives in `openbudget_kit_app/src/theme.rs`. The public w
 | Sheet                 | `#FFFFFF`                     | `#1F1838` | Cards, fields and bars.                              |
 | Ink                   | `#1A1233`                     | `#FFF6E5` | Every outline, figure and word.                      |
 | Muted ink             | `#5B4F7A`                     | `#C0B6DD` | Secondary text, still AA on page and sheet.          |
-| Hot pink (action)     | `#FF3D8B`                     | `#FF5C9E` | Primary stickers and the mark's pocket. Carries ink. |
+| Hot pink (action)     | `#FF3D8B`                     | `#FF5C9E` | Primary stickers and actions. Carries ink.          |
 | Pink text (brand)     | `#B8005A`                     | `#FF8DBA` | Pink that reads as text.                             |
 | Teal (overprint)      | `#00C2A8`                     | `#1FE0C4` | The off-register second ink.                         |
-| Sunflower             | `#FFC400`                     | `#FFC400` | Highlighter, coin and wax seals. Carries ink.        |
+| Sunflower             | `#FFC400`                     | `#FFC400` | Highlighter and wax seals. Carries ink.              |
 | Cobalt (review)       | `#2F45E0`                     | `#9FB2FF` | Review tone and focus rings.                         |
 | Sky, tangerine, lilac | `#5C8DFF` `#FF7A1F` `#A77BFF` |           | Extra spot inks for charts and badges.               |
 | Funded                | `#0A7040`                     | `#5FE3A0` | With wash `#C2F5D5` / `#10402B`.                     |
@@ -82,11 +89,11 @@ OpenBudget talks like a friend who keeps a tidy ledger: plain, warm and specific
 
 ## Do and Don't
 
-- **Do** put the paper mark on cream or white, and the night mark (with its halo) on dark grounds.
+- **Do** put the paper mark on cream or white, and the night mark on dark grounds.
 - **Do** use the one-colour mark wherever only one ink is available.
-- **Do** keep the teal print off-register exactly as drawn: down and to the right.
+- **Do** preserve the tilt of the head and the sweep of the tail.
 - **Do** let vivid inks fill shapes, and keep words in the deep ink on them.
-- **Don't** recolour the envelope, coin or overprint, add gradients or soft shadows, or redraw the outline.
+- **Don't** recolour the fur or coin, add gradients or soft shadows, or redraw the outline.
 - **Don't** rotate, stretch, or set the wordmark in another typeface.
 - **Don't** use the full mark below 40 px; switch to `mark-small.svg`.
 - **Don't** set text in a spot ink on paper, except the pink text and tone colours made for it.

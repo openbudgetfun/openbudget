@@ -18,15 +18,13 @@ use crate::routes::Navigation;
 use crate::routes::Register;
 use crate::routes::ResetPassword;
 use crate::routes::Route as AppRoute;
-use crate::routes::index::brand_mark;
+use crate::routes::index::branded_title;
 use crate::routes::index::entry_page;
-use crate::routes::index::entry_title;
 use crate::routes::index::onward;
 use crate::services::session;
 use crate::services::session::Session;
 use crate::services::tasks;
 use crate::theme::DISPLAY;
-use crate::theme::LARGE_LEADING;
 
 #[derive(Route, Clone, Debug, PartialEq)]
 pub struct Login;
@@ -62,16 +60,7 @@ fn sign_in(navigation: &Navigation, route: AppRoute, after: After) -> Element {
 	let intro = View()
 		.class("gap-2 md:gap-4")
 		.child(calm::back(navigation, "Home", Home))
-		.child(
-			View()
-				.class("flex-row items-center gap-3")
-				.child(brand_mark("size-9 md:size-12 lg:size-14"))
-				.child(
-					entry_title("Sign in")
-						.class("text-3xl md:text-4xl lg:text-6xl")
-						.class(LARGE_LEADING),
-				),
-		)
+		.child(branded_title("Sign in", "lg:text-6xl"))
 		.child(
 			Text("Welcome back. Your envelopes are where you left them.")
 				.class("hidden md:flex md:text-lg lg:text-xl"),

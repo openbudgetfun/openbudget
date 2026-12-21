@@ -930,7 +930,7 @@ fn checks(base: &ScreenBase, checks: &[PlanCheckView]) -> Element {
 					.child(
 						View()
 							.class("flex-row justify-between gap-3")
-							.child(Text(title.clone()).class("min-w-0 text-base"))
+							.child(Text(title.clone()).class("min-w-0 flex-1 text-base"))
 							.child(Text(mark).class("shrink-0 text-base font-semibold").class(tone)),
 					)
 					.child(hint(&detail)),

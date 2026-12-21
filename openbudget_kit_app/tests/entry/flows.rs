@@ -2314,6 +2314,7 @@ async fn plan_undo_stays_above_the_open_category_sheet() {
 				}
 				tester.tap(&button("Done")).unwrap();
 				wait_for(&mut tester, &button("Undo")).await;
+				tester.get(&Finder::test_id("nest-save")).unwrap();
 
 				// The notice is inside the sheet, under its header, and the
 				// page beneath keeps none of its own.
@@ -2343,6 +2344,7 @@ async fn plan_undo_stays_above_the_open_category_sheet() {
 				// Undo there puts the figure back, with the sheet still open.
 				tester.tap(&button("Undo")).unwrap();
 				plan_save_settles(&mut tester).await;
+				assert!(tester.query(&Finder::test_id("nest-save")).unwrap().is_none());
 				wait_for(
 					&mut tester,
 					&button("Assigned £200.00 to Groceries. Press to change."),
@@ -2451,6 +2453,7 @@ async fn plan_fill_previews_then_reports_the_exact_partial_result_and_reverses_i
 				2,
 			)
 			.await;
+			assert!(tester.query(&Finder::test_id("nest-save")).unwrap().is_none());
 			tester.tap(&button("Undo")).unwrap();
 			plan_save_settles(&mut tester).await;
 			wait_for(&mut tester, &Finder::text("£1,000.00")).await;

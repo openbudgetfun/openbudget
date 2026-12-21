@@ -1,17 +1,6 @@
 //! The welcome for people who are signed out, and their default personal budget.
-use std::sync::LazyLock;
-
-use leptoskit::native::Color;
 use leptoskit::native::FocusRequest;
 use leptoskit::native::Role;
-use leptoskit::native::vector::Affine;
-use leptoskit::native::vector::Drawing;
-use leptoskit::native::vector::LineJoin;
-use leptoskit::native::vector::PathData;
-use leptoskit::native::vector::Stroke;
-use leptoskit::native::vector::StrokeScaling;
-use leptoskit::native::vector::VectorPath;
-use leptoskit::native::vector::ViewBox;
 use leptoskit::prelude::*;
 use leptoskit_router::Route;
 use leptoskit_skribble::ButtonVariant;
@@ -23,6 +12,8 @@ use openbudget_messages::Messages;
 use crate::components::budget_picker;
 use crate::components::calm;
 use crate::components::envelope_demo::envelope_demo;
+pub(crate) use crate::components::nest::brand_mark;
+use crate::components::nest::Reaction;
 use crate::components::sketch::HandButton;
 use crate::routes::Login;
 use crate::routes::Navigation;
@@ -41,131 +32,16 @@ mod tests;
 #[derive(Route, Clone, Debug, PartialEq)]
 pub struct Home;
 
-/// Builds the OpenBudget mark directly so the SVG XML parser (`roxmltree` via
-/// `leptoskit/svg`) is not linked into the client bundle. Matches
-/// `brand/mark.svg` and `brand/mark-night.svg` path-for-path.
-fn build_mark(ink: Color, halo: Option<Color>) -> Drawing {
-	const TEAL: Color = Color::rgba(0, 194, 168, 255);
-	const LINING: Color = Color::rgba(255, 209, 228, 255);
-	const COIN_GOLD: Color = Color::rgba(255, 196, 0, 255);
-	const POCKET_PINK: Color = Color::rgba(255, 61, 139, 255);
-
-	let view_box = ViewBox::new(0.0, 0.0, 128.0, 128.0).expect("valid mark viewBox");
-	let pocket = PathData::parse(
-		"M12.5 60.5C36 59 86 60.5 111.5 59.2Q115.6 59.1 115.4 63.3C114.8 77 115.6 95 115 109.2Q114.8 114.3 109.7 114.2C84 114.9 40 113.6 14.4 114.6Q9.4 114.7 9.5 109.6C9.9 95 8.9 77 9.3 64.4Q9.4 60.6 12.5 60.5Z",
-	)
-	.expect("valid mark pocket path");
-	let pocket_shadow = pocket.transform(Affine::translate(4.5, 5.0));
-	let flap = PathData::parse(
-		"M10.2 60.4C26 47 45 27 61.2 8.6Q62.6 7.4 64 8.6C80 26 97 46 114.4 59.4Z",
-	)
-	.expect("valid mark flap path");
-	let coin = PathData::parse(
-		"M62.6 21.4C77 21.6 87.4 32.8 87 47C86.6 60.6 75.6 71.8 61.6 71.6C47.6 71.4 36.8 60.4 37.1 46.4C37.4 32.4 48.4 21.2 62.6 21.4Z",
-	)
-	.expect("valid mark coin path");
-	let coin_ring = PathData::parse(
-		"M62.3 30.2C71.6 30.4 78.4 37.6 78.2 46.8C78 55.8 70.8 63 61.8 62.8C52.8 62.6 45.8 55.4 46 46.4C46.2 37.4 53.2 30 62.3 30.2Z",
-	)
-	.expect("valid mark coin ring path");
-	let fold = PathData::parse(
-		"M11.8 112.6C28 103 45 92.5 62.3 82.8C79 92 96 102.6 113 112.4",
-	)
-	.expect("valid mark fold path");
-
-	let round_stroke = |color: Color, width: f32| {
-		Stroke::new(color, width)
-			.expect("valid stroke width")
-			.join(LineJoin::Round)
-			.scaling(StrokeScaling::Drawing)
-	};
-	let miter_stroke = |color: Color, width: f32| {
-		Stroke::new(color, width)
-			.expect("valid stroke width")
-			.scaling(StrokeScaling::Drawing)
-	};
-
-	let mut drawing = Drawing::new(view_box);
-	if let Some(chalk) = halo {
-		let halo_stroke = round_stroke(chalk, 12.0);
-		for data in [&pocket_shadow, &flap, &coin, &pocket] {
-			drawing.push(
-				VectorPath::new(data.clone())
-					.fill(chalk)
-					.stroke(halo_stroke.clone()),
-			);
-		}
-	}
-
-	drawing
-		.path(VectorPath::new(pocket_shadow).fill(TEAL))
-		.path(
-			VectorPath::new(flap)
-				.fill(LINING)
-				.stroke(round_stroke(ink, 5.0)),
-		)
-		.path(
-			VectorPath::new(coin)
-				.fill(COIN_GOLD)
-				.stroke(miter_stroke(ink, 5.0)),
-		)
-		.path(VectorPath::new(coin_ring).stroke(miter_stroke(ink, 3.2)))
-		.path(
-			VectorPath::new(pocket)
-				.fill(POCKET_PINK)
-				.stroke(round_stroke(ink, 5.0)),
-		)
-		.path(
-			VectorPath::new(fold).stroke(
-				Stroke::new(ink, 4.5)
-					.expect("valid stroke width")
-					.round()
-					.scaling(StrokeScaling::Drawing),
-			),
-		)
-}
-
-static MARK: LazyLock<Drawing> =
-	LazyLock::new(|| build_mark(Color::rgba(21, 19, 29, 255), None));
-
-static MARK_NIGHT: LazyLock<Drawing> = LazyLock::new(|| {
-	build_mark(
-		Color::rgba(26, 18, 51, 255),
-		Some(Color::rgba(255, 246, 229, 255)),
-	)
-});
-
-/// The OpenBudget mark, decorative beside the name or title it sits with.
-/// Uses the chalk-halo night mark in dark appearance per `docs/branding.md`.
-pub(crate) fn brand_mark(size: &str) -> Element {
-	View()
-		.class("relative shrink-0")
-		.class(size)
-		.aria_hidden(true)
-		.test_id("brand-mark")
-		.child(
-			Vector(MARK.view_box())
-				.drawing(MARK.clone())
-				.class("size-full")
-				.test_id("brand-mark-light"),
-		)
-		.child(
-			Vector(MARK_NIGHT.view_box())
-				.drawing(MARK_NIGHT.clone())
-				.class("size-full")
-				.test_id("brand-mark-dark"),
-		)
-}
-
-/// A quiet action that leads to another screen. The chevron is drawn for
-/// sight only, so the accessible name is the label alone.
-/// A quiet way on: a link where it leads to another screen (give it
-/// `Role::Link`), a button where it acts here.
+/// A quiet action with a decorative chevron. Give it `Role::Link` when
+/// it leads to another screen.
 pub(crate) fn onward(label: &str) -> Element {
 	Pressable(label.to_owned())
 		.class(BODY)
-		.class("min-h-11 min-w-11 flex-row items-center gap-1.5 self-center md:self-start")
-		.child(Text(label.to_owned()).class("text-base"))
+		.class("min-h-11 min-w-11 max-w-full flex-row items-center gap-1.5 self-center md:self-start")
+		.child(
+			Text(label.to_owned())
+				.class("min-w-0 shrink text-center text-base max-[360px]:text-sm"),
+		)
 		.child(crate::components::calm::chevron())
 }
 
@@ -174,6 +50,21 @@ pub(crate) fn entry_title(text: &str) -> Element {
 	Heading(1, text)
 		.class(DISPLAY)
 		.focus_on(calm::on_arrival(text, FocusRequest::new()))
+}
+
+/// The logo keeps its square. Give the heading the remaining width so
+/// long titles wrap before they reach the edge of a phone.
+#[track_caller]
+pub(crate) fn branded_title(text: &str, large: &str) -> Element {
+	View()
+		.class("flex-row items-center gap-3")
+		.child(brand_mark("size-9 md:size-12 lg:size-14"))
+		.child(
+			entry_title(text)
+				.class("min-w-0 flex-1 text-3xl max-[360px]:text-2xl md:text-4xl")
+				.class(large)
+				.class(crate::theme::LARGE_LEADING),
+		)
 }
 
 /// The welcome headline with its last words on the funded highlighter, the
@@ -349,7 +240,7 @@ pub(crate) fn entry_doodle() -> Element {
 fn masthead() -> Element {
 	View()
 		.class("flex-row items-center gap-2.5")
-		.child(brand_mark("size-8 md:size-10"))
+		.child(Reaction::Hello.show("size-10 md:size-16").test_id("brand-mark"))
 		.child(
 			Text(En.app_title())
 				.class(DISPLAY)

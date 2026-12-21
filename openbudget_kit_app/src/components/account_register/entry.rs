@@ -732,11 +732,7 @@ impl Entry {
 			.collect();
 		let new = (!draft.payee.trim().is_empty() && choices.is_empty())
 			.then(|| Text(format!("New payee: {}", draft.payee.trim())).class("text-[0.8125rem]"));
-		View()
-			.test_id("register-phone-recents")
-			.class("min-w-0 flex-row items-center gap-x-2")
-			.children(choices)
-			.children(new)
+		recent_payees(choices).children(new)
 	}
 
 	fn category_field(&self, index: Option<usize>) -> Element {
@@ -1723,6 +1719,15 @@ impl Entry {
 	}
 }
 
+// These sit inside the sheet's vertical scroller. Give each payee a full
+// touch target and move the next one to a new row when space runs out.
+fn recent_payees(choices: Vec<Element>) -> Element {
+	View()
+		.test_id("register-phone-recents")
+		.class("min-w-0 flex-row flex-wrap items-center gap-x-2")
+		.children(choices)
+}
+
 fn phone_picker(label: &str, value: &str, content: Element) -> Element {
 	Pressable(format!("{label}: {value}"))
 		.class("relative min-h-11 flex-row items-center justify-between gap-2")
@@ -2040,6 +2045,55 @@ fn load_quote(
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[test]
+	fn recent_payees_fit_inside_the_phone_sheet() {
+		use leptoskit::native::Role;
+		use leptoskit_testing::{Finder, Queries, WidgetTester};
+
+		let names = [
+			"Corner Fresh",
+			"Station Road Cafe",
+			"Bookshop and stationers near the railway station",
+			"Fuel stop",
+			"Central Market",
+		];
+		let mut tester = WidgetTester::new(
+			move || {
+				let choices = names.map(|name| {
+					ledger_layout::chip(name, name.to_owned(), false, None).on_press(|| {})
+				});
+				View()
+					.class("w-full px-4")
+					.child(recent_payees(choices.into()))
+			},
+			320.0,
+			568.0,
+		)
+		.unwrap();
+		for width in [320.0, 360.0, 390.0, 430.0] {
+			tester.resize(width, 844.0).unwrap();
+			let row = tester
+				.get_by_test_id("register-phone-recents")
+				.unwrap()
+				.frame;
+			for name in names {
+				let choice = tester
+					.find(&Finder::aria_role(Role::Button, name))
+					.unwrap()
+					.frame;
+				let text = tester.get_by_text(name).unwrap().frame;
+				assert!(choice.height >= 44.0, "{name}: {choice:?}");
+				for item in [choice, text] {
+					assert!(item.x >= row.x - 0.5, "{name}: {item:?}");
+					assert!(
+						item.x + item.width <= row.x + row.width + 0.5,
+						"{name}: {item:?}"
+					);
+				}
+			}
+		}
+	}
 
 	#[test]
 	fn amount_parser_never_rounds_an_entered_fraction() {
