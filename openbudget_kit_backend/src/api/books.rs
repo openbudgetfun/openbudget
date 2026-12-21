@@ -45,6 +45,7 @@ use openbudget_db::JournalLine;
 use openbudget_db::Json;
 use openbudget_db::LedgerAccount;
 use openbudget_db::LedgerPeriodLock;
+#[cfg(test)]
 use openbudget_db::NewAccount;
 use openbudget_db::NewContact;
 use openbudget_db::NewDataImport;

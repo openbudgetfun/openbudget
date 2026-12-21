@@ -47,6 +47,20 @@ pub use recurring::post_due_for_every_entity;
 pub use recurring::spawn_background;
 pub(in crate::api::budget) use settings::reporting_currency;
 
+/// The household rules other modules create rows through, inside a
+/// transaction that already holds the book's lock and checked the caller's
+/// role under it. The data import uses these, so an imported account,
+/// category, envelope, goal or allocation obeys the same rules as one made
+/// on screen.
+pub(in crate::api) mod creators {
+	pub(in crate::api) use super::accounts::NewMoneyAccount;
+	pub(in crate::api) use super::accounts::create_in_transaction as create_account;
+	pub(in crate::api) use super::catalogue::create_category_in as create_category;
+	pub(in crate::api) use super::catalogue::create_envelope_in as create_envelope;
+	pub(in crate::api) use super::catalogue::set_goal_in as set_goal;
+	pub(in crate::api) use super::plan::create_allocation_if_absent;
+}
+
 use self::args::Args;
 
 /// Encodes one handler result in the negotiated wire format.
