@@ -11,9 +11,6 @@
 //! wide screen, or in a sheet on a narrower one, with the same query the
 //! register uses.
 
-#[path = "reflect/worth.rs"]
-mod worth;
-
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::AtomicU64;
@@ -51,6 +48,7 @@ use crate::components::ledger_layout::icon_button;
 use crate::components::ledger_layout::pencil_mark;
 use crate::components::ledger_layout::quiet_action;
 use crate::components::ledger_layout::{self};
+use crate::components::reflect_worth as worth;
 use crate::components::sketch::HandButton;
 use crate::components::widths;
 use openbudget_messages::En;

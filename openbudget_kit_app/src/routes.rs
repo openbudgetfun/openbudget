@@ -804,6 +804,14 @@ const PATTERNS: [::leptoskit_router::Pattern; 42] = [
             ::leptoskit_router::Segment::Static("budgets"),
             ::leptoskit_router::Segment::Param("entity_id"),
             ::leptoskit_router::Segment::Static("more"),
+            ::leptoskit_router::Segment::Static("plans"),
+        ],
+    ),
+    ::leptoskit_router::Pattern::new(
+        &[
+            ::leptoskit_router::Segment::Static("budgets"),
+            ::leptoskit_router::Segment::Param("entity_id"),
+            ::leptoskit_router::Segment::Static("more"),
             ::leptoskit_router::Segment::Static("receipts"),
         ],
     ),
@@ -908,14 +916,6 @@ const PATTERNS: [::leptoskit_router::Pattern; 42] = [
     ),
     ::leptoskit_router::Pattern::new(
         &[::leptoskit_router::Segment::OptionalRest("path")],
-    ),
-    ::leptoskit_router::Pattern::new(
-        &[
-            ::leptoskit_router::Segment::Static("budgets"),
-            ::leptoskit_router::Segment::Param("entity_id"),
-            ::leptoskit_router::Segment::Static("more"),
-            ::leptoskit_router::Segment::Static("plans"),
-        ],
     ),
 ];
 /// Each shape of URL a route matches, with each optional segment
@@ -1543,20 +1543,20 @@ impl ::leptoskit_router::Routable for Route {
             Self::AppImport(route) => PATTERNS[25].href(route),
             Self::Invoices(route) => PATTERNS[26].href(route),
             Self::Payees(route) => PATTERNS[27].href(route),
-            Self::Plans(route) => PATTERNS[41].href(route),
-            Self::InboxReceipts(route) => PATTERNS[28].href(route),
-            Self::Recurring(route) => PATTERNS[29].href(route),
-            Self::Rules(route) => PATTERNS[30].href(route),
-            Self::WhatIf(route) => PATTERNS[31].href(route),
-            Self::TaxProfile(route) => PATTERNS[32].href(route),
-            Self::JournalNew(route) => PATTERNS[33].href(route),
-            Self::RecurringCalendar(route) => PATTERNS[34].href(route),
-            Self::JournalBank(route) => PATTERNS[35].href(route),
-            Self::JournalManual(route) => PATTERNS[36].href(route),
-            Self::JournalReceipt(route) => PATTERNS[37].href(route),
-            Self::JournalDetail(route) => PATTERNS[38].href(route),
-            Self::JournalEdit(route) => PATTERNS[39].href(route),
-            Self::NotFound(route) => PATTERNS[40].href(route),
+            Self::Plans(route) => PATTERNS[28].href(route),
+            Self::InboxReceipts(route) => PATTERNS[29].href(route),
+            Self::Recurring(route) => PATTERNS[30].href(route),
+            Self::Rules(route) => PATTERNS[31].href(route),
+            Self::WhatIf(route) => PATTERNS[32].href(route),
+            Self::TaxProfile(route) => PATTERNS[33].href(route),
+            Self::JournalNew(route) => PATTERNS[34].href(route),
+            Self::RecurringCalendar(route) => PATTERNS[35].href(route),
+            Self::JournalBank(route) => PATTERNS[36].href(route),
+            Self::JournalManual(route) => PATTERNS[37].href(route),
+            Self::JournalReceipt(route) => PATTERNS[38].href(route),
+            Self::JournalDetail(route) => PATTERNS[39].href(route),
+            Self::JournalEdit(route) => PATTERNS[40].href(route),
+            Self::NotFound(route) => PATTERNS[41].href(route),
         }
     }
 }
