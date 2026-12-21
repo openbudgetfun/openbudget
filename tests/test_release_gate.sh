@@ -189,7 +189,23 @@ for mutation in '.workflow_run.event="pull_request"' '.workflow_run.head_branch=
 	'.workflow_run.path="other.yml"' '.workflow_run.head_sha="bad"'; do
 	jq "$mutation" "$tmp/upstream" >"$GITHUB_EVENT_PATH"
 	reject bash "$gate" ios
+	reject bash "$gate" macos
 done
+cp "$tmp/upstream" "$GITHUB_EVENT_PATH"
+: >"$GITHUB_OUTPUT"
+bash "$gate" macos
+[[ $(cat "$GITHUB_OUTPUT") == "$(printf 'is_release_commit=true\nsha=%s\ntree=%s\nversion=1.0.0\nbuild_number=2' \
+	"$sha" "$(git rev-parse 'HEAD^{tree}')")" ]]
+GITHUB_EVENT_NAME=workflow_dispatch reject bash "$gate" macos
+jq '.tree.sha="different"' "$tmp/original" >"$tmp/head"
+reject bash "$gate" macos
+cp "$tmp/original" "$tmp/head"
+jq --arg sha "$ordinary" '.workflow_run.head_sha=$sha' "$tmp/upstream" >"$GITHUB_EVENT_PATH"
+git checkout -q --detach "$ordinary"
+: >"$GITHUB_OUTPUT"
+bash "$gate" macos
+[[ $(cat "$GITHUB_OUTPUT") == is_release_commit=false ]]
+git checkout -q main
 cp "$tmp/upstream" "$GITHUB_EVENT_PATH"
 : >"$GITHUB_OUTPUT"
 bash "$gate" ios
@@ -215,9 +231,10 @@ export EXPECTED_SHA="$sha" EXPECTED_VERSION=1.0.0 BUILD_NUMBER=2
 LK_RELEASE_PLAN=false bash "$plan" ios
 [[ ! -e $tmp/request ]]
 export LK_RELEASE_PLAN=true
-for platform in ios android; do
+for platform in ios android macos; do
 	distribution=app-store
 	if [[ $platform == android ]]; then distribution=google-play; fi
+	if [[ $platform == macos ]]; then distribution=mac-app-store; fi
 	bash "$plan" "$platform"
 	jq -e --arg target "$platform" --arg distribution "$distribution" --arg sha "$sha" '
 		. == {app_id:"com.openbudget.app",target:$target,platform:$target,distribution:$distribution,

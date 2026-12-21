@@ -16,6 +16,7 @@ esac
 target="${1:?missing target}"
 case "$target" in
 ios) distribution=app-store ;;
+macos) distribution=mac-app-store ;;
 android) distribution=google-play ;;
 *)
 	echo "Unsupported store target" >&2; exit 1
