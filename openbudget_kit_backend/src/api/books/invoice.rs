@@ -297,10 +297,12 @@ async fn profile(
 	p.next_number = p.next_number.max(lowest);
 	let change = m != "profile" && (m != "clearLogo" || saved);
 	if change {
+		// A fresh logo token could only collide with another by chance.
+		let retry = || taken("The logo could not be saved. Try again.");
 		if saved {
-			p.save(tx).await?;
+			p.save(tx).await.map_err(retry())?;
 		} else {
-			insert_many_fast(tx, vec![p.clone()]).await?;
+			insert_many_fast(tx, vec![p.clone()]).await.map_err(retry())?;
 		}
 	}
 	let mut data = invoice_profile_json(&p);
@@ -825,7 +827,10 @@ async fn issue(tx: &Tx, e: &Entity, i: &mut Invoice, p: &mut InvoiceProfile) -> 
 		l.save(tx).await?;
 	}
 	delivery::freeze(tx, i, p, &rows, &requirements).await?;
-	i.save(tx).await?;
+	let number = i.number.clone().unwrap_or_default();
+	i.save(tx).await.map_err(taken(format!(
+		"Invoice number {number} is already used in this budget. Try again."
+	)))?;
 	Ok(())
 }
 // PARITY-SEAM: use register::fx::market once exposed for transaction callers.

@@ -653,6 +653,40 @@ async fn an_unbalanced_draft_is_rejected_naming_each_side_per_currency() {
 	assert_eq!(f.ok("listJournals", json!({})).await, json!([]));
 }
 
+/// A write a restored unique key refuses is answered as a validation error
+/// the person can act on, never as a server error; other database errors
+/// keep their general answer.
+#[tokio::test]
+async fn a_taken_unique_key_is_a_validation_error_not_a_server_error() {
+	let f = F::new().await;
+	let contact = || NewContact {
+		entity_id: f.k,
+		name: "Imported customer".into(),
+		email: None,
+		phone: None,
+		tax_number: None,
+		address_lines: None,
+		city: None,
+		region: None,
+		postal_code: None,
+		country_code: None,
+		is_customer: true,
+		is_supplier: false,
+		source_id: Some("xero-contact-1".into()),
+		archived_at: None,
+	};
+	contact().insert(f.db()).await.unwrap();
+	let conflict = contact().insert(f.db()).await.unwrap_err();
+	assert!(conflict.is_conflict());
+	let answer = taken("A customer in this file is already imported.")(conflict);
+	assert_eq!(answer.code, BAD);
+	assert_eq!(answer.message, "A customer in this file is already imported.");
+	let other = taken("unused")(openbudget_db::DbError::Stale {
+		table: "contact".into(),
+	});
+	assert_eq!(other.status, StatusCode::INTERNAL_SERVER_ERROR);
+}
+
 #[tokio::test]
 async fn lines_keep_input_order_over_twenty_saves() {
 	let f = F::new().await;

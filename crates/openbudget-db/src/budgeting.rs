@@ -166,7 +166,8 @@ pub struct PlaidConnection {
 	name = "account",
 	index(entity_id, sort_order),
 	index(entity_id, on_budget),
-	index(plaid_connection_id, plaid_account_id)
+	unique(plaid_connection_id, plaid_account_id),
+	unique(ledger_account_id)
 )]
 #[derive(Clone)]
 pub struct Account {
