@@ -191,6 +191,25 @@ async fn each_refusal_says_what_happened_and_offers_its_step() {
 	}
 }
 
+/// A refusal for want of a plan leads to the plan page, where the server
+/// says what can be bought.
+#[tokio::test]
+async fn the_no_plan_panel_opens_the_plan_page() {
+	LocalSet::new()
+		.run_until(async {
+			crate::components::guide::turns::reset();
+			let mut api = Fixture::new().await;
+			let (mut tester, navigation) = ready(&mut api).await;
+			ask(&mut tester, &mut api, "Can I afford it?", None)
+				.await
+				.fail(403, refusal("EntitlementRequiredException", "OpenBudget Plus is required."));
+			wait_for(&mut tester, En.guide_error_entitlement_title()).await;
+			tester.tap(&button(En.guide_see_plans())).unwrap();
+			assert_eq!(navigation.current(), crate::routes::Plans::new("studio").into());
+		})
+		.await;
+}
+
 /// A lost reply is checked before anything is sent again: the reply the
 /// server kept is shown, and the question is not asked twice.
 #[tokio::test]

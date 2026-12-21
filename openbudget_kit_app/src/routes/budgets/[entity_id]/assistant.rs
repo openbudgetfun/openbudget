@@ -53,7 +53,6 @@ use crate::components::guide::usage::Usage;
 use crate::components::guide::words;
 use crate::components::ledger_icons::Icon;
 use crate::components::ledger_layout;
-use crate::components::plans;
 use crate::components::sketch::SketchButton;
 use crate::components::sketch::SketchPrimary;
 use crate::components::sketch::sketch_input;
@@ -382,7 +381,6 @@ struct Guide {
 	usage: RwSignal<Usage>,
 	sources: RwSignal<Option<sources::Open>>,
 	source_problem: RwSignal<bool>,
-	plans_open: RwSignal<bool>,
 	provider_open: RwSignal<bool>,
 	provider: provider::Sheet,
 	deleting: RwSignal<Deleting>,
@@ -1050,9 +1048,7 @@ async fn kept(page: &Guide, ask: &turns::Ask) -> Result<Kept, SessionError> {
 /// Follows a failure panel's step.
 fn act(page: &Guide, step: Step) {
 	match step {
-		Step::Plans => {
-			page.plans_open.try_set(true);
-		}
+		Step::Plans => page.nav.navigate(crate::routes::Plans::new(page.entity.clone())),
 		Step::Provider(_) => open_provider(page),
 		Step::NewConversation => {
 			page.failure.try_set(None);
@@ -2686,9 +2682,6 @@ fn sheets(page: &Guide) -> Vec<Element> {
 			},
 		));
 	}
-	if page.plans_open.get() {
-		sheets.push(plans::sheet(&page.session, &page.entity, page.plans_open));
-	}
 	if page.deleting.with(|d| d.confirm.is_some()) {
 		sheets.push(delete_sheet(page));
 	}
@@ -2719,7 +2712,6 @@ pub fn Page(route: &Assistant, navigation: &Navigation) -> Element {
 	let usage = remember_keyed(&state_key, || Usage::Loading);
 	let sources = remember_keyed(&state_key, || None::<sources::Open>);
 	let source_problem = remember_keyed(&state_key, || false);
-	let plans_open = remember_keyed(&state_key, || false);
 	let provider_open = remember_keyed(&state_key, || false);
 	let deleting = remember_keyed(&state_key, Deleting::default);
 	let copied = remember_keyed(&state_key, || None::<String>);
@@ -2745,7 +2737,6 @@ pub fn Page(route: &Assistant, navigation: &Navigation) -> Element {
 		usage,
 		sources,
 		source_problem,
-		plans_open,
 		provider_open,
 		deleting,
 		copied,
