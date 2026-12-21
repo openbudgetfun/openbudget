@@ -452,6 +452,25 @@ pub async fn settle(
 	charge: Charge<'_>,
 	now: DateTime<Utc>,
 ) -> Result<AgentUsageReservation> {
+	settle_once(db, attempt_id, user_id, purpose, charge, now).await.map(|(row, _)| row)
+}
+
+/// As [`settle`], and whether this call wrote the charge (`false` for a
+/// replay of a charge already recorded). The hold is read again under the
+/// owner's lock in the transaction that charges it, so of several calls
+/// racing to settle one hold exactly one returns `true`.
+///
+/// # Errors
+///
+/// As [`settle`].
+pub async fn settle_once(
+	db: &Db,
+	attempt_id: Uuid,
+	user_id: Id<AuthAccount>,
+	purpose: Purpose,
+	charge: Charge<'_>,
+	now: DateTime<Utc>,
+) -> Result<(AgentUsageReservation, bool)> {
 	let tx = db.begin().await?;
 	if !lock_owner(&tx, user_id).await? {
 		return Err(UsageError::Failure(ReservationFailure::ReservationMissing));
@@ -473,7 +492,7 @@ pub async fn settle(
 			return Err(UsageError::Failure(ReservationFailure::AttemptConflict));
 		}
 		tx.commit().await?;
-		return Ok(reservation);
+		return Ok((reservation, false));
 	}
 	if reservation.state == RELEASED {
 		return Err(UsageError::Failure(ReservationFailure::AttemptConflict));
@@ -514,7 +533,7 @@ pub async fn settle(
 	let _ = now;
 	reservation.save(&tx).await?;
 	tx.commit().await?;
-	Ok(reservation)
+	Ok((reservation, true))
 }
 
 /// Discards an unused hold without affecting a completed charge.
@@ -548,7 +567,8 @@ pub async fn release(db: &Db, attempt_id: Uuid, user_id: Id<AuthAccount>, purpos
 ///
 /// Each hold is charged through [`settle`], under the owner's lock and only
 /// while still reserved, so a sweep racing a late settlement, or another
-/// sweep, charges it once. Returns how many holds this run charged.
+/// sweep, charges it once. Returns how many holds this run itself charged:
+/// a hold another call charged first is not counted.
 ///
 /// # Errors
 ///
@@ -578,12 +598,13 @@ pub async fn charge_expired_holds(db: &Db, now: DateTime<Utc>) -> Result<usize, 
 			model: Some(UNREPORTED_MODEL),
 			cost_micro_usd: Some(hold.reserved_micro_usd),
 		};
-		match settle(db, hold.attempt_id, hold.user_id, purpose, charge, now).await {
-			Ok(row) if row.state == SETTLED => charged += 1,
+		// The list was read before waiting on the owner's lock; `settle_once`
+		// reads the hold again under it and says whether this call charged.
+		match settle_once(db, hold.attempt_id, hold.user_id, purpose, charge, now).await {
+			Ok((_, true)) => charged += 1,
 			// Settled or released meanwhile, by its call or another sweep.
-			Ok(_) | Err(UsageError::Failure(_)) => {}
+			Ok((_, false)) | Err(UsageError::Failure(_) | UsageError::ChatInFlight) => {}
 			Err(UsageError::Api(error)) => return Err(error),
-			Err(UsageError::ChatInFlight) => {}
 		}
 	}
 	Ok(charged)

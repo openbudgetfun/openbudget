@@ -936,6 +936,25 @@ async fn expired_privacy_and_reader_holds_are_charged_once_at_their_whole_amount
 
 	assert_eq!(charge_expired_holds(&s, now).await.unwrap().done, 2);
 	assert_eq!(charge_expired_holds(&s, now).await.unwrap().done, 0, "charged once");
+	// A second sweep that selected the hold before the first committed reaches
+	// it as a replay of the same charge: recorded once, and not counted.
+	let replay = crate::api::guide::usage::settle_once(
+		&s.db,
+		uuid::Uuid::from_u128(1),
+		owner,
+		crate::api::guide::usage::Purpose::PrivateAi,
+		crate::api::guide::usage::Charge {
+			usage: crate::api::guide::completions::CompletionUsage::default(),
+			conversation_id: None,
+			provider: "enclave",
+			model: Some(crate::api::guide::usage::UNREPORTED_MODEL),
+			cost_micro_usd: Some(1_000),
+		},
+		now,
+	)
+	.await
+	.unwrap();
+	assert!(!replay.1, "a replay is not a new charge");
 
 	let mut records: Vec<(String, String, i64)> = AgentUsageRecord::query()
 		.all(&s.db)

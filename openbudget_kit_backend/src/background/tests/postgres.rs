@@ -330,12 +330,29 @@ async fn two_sweeps_and_a_late_settlement_charge_an_expired_hold_once() {
 	.expect("the sweeps and the settlement never waited on the owner's lock");
 	held.commit().await.unwrap();
 	let swept = left.await.unwrap().unwrap().done + right.await.unwrap().unwrap().done;
-	let _ = late.await.unwrap();
-	assert!(swept <= 1, "{swept}");
+	let settled = late.await.unwrap();
+
+	// First what was charged: one record, and the balance moved once.
 	let records = openbudget_db::AgentUsageRecord::query()
 		.filter(|r| r.user_id.eq(owner))
 		.all(&db)
 		.await
 		.unwrap();
-	assert_eq!(records.len(), 1, "one charge, whoever won");
+	assert_eq!(records.len(), 1, "one charge, whoever won: {records:?}");
+	let spent: i64 = records.iter().map(|r| r.cost_micro_usd).sum();
+	// Then who charged it, and that each caller says so.
+	match spent {
+		// A sweep won: it alone counts the hold, and the settlement is told
+		// its counts do not match the recorded charge.
+		7_000 => {
+			assert_eq!(swept, 1, "the sweep that charged counts it, the other does not");
+			assert!(matches!(settled, Err(usage::UsageError::Failure(usage::ReservationFailure::AttemptConflict))));
+		}
+		// The settlement won: neither sweep charged or counts anything.
+		42 => {
+			assert_eq!(swept, 0);
+			assert!(settled.is_ok());
+		}
+		other => panic!("charged {other}"),
+	}
 }
