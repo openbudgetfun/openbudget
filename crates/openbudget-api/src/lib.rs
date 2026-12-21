@@ -138,6 +138,10 @@ pub enum ServerException {
 	WalletProvider,
 	/// A Money Guide refusal the app explains in its own words.
 	Guide(guide::GuideProblem),
+	/// The action needs a recent sign-in: sign in again, then retry.
+	ReauthenticationRequired,
+	/// A payment the person started may still complete; nothing changed.
+	PaymentInProgress,
 	PasswordReset(PasswordResetReason),
 	Validation,
 	NotFound,
@@ -1122,6 +1126,8 @@ fn parse_server_exception(endpoint: &str, content_type: Option<&str>, body: &[u8
 			ServerException::Guide(guide::problem(name, v.get("message").and_then(serde_json::Value::as_str)))
 		}
 		"StateError" if endpoint == "agent" => ServerException::Guide(guide::GuideProblem::TurnIncomplete),
+		"ReauthenticationRequiredException" => ServerException::ReauthenticationRequired,
+		"PaymentInProgressException" => ServerException::PaymentInProgress,
 		"PasswordResetException" => {
 			let reason = v.get("data").unwrap_or(&v).get("reason");
 			let reason = reason

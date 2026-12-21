@@ -12,7 +12,13 @@ use crate::ServerException;
 pub enum AccountDeletionRefusal {
 	/// An OpenBudget Plus subscription still renews.
 	SubscriptionRenews,
-	/// Anything else: the connection, the server or the session.
+	/// A payment the person started may still complete.
+	PaymentInProgress,
+	/// The session's sign-in is too old: sign in again, then retry.
+	SignInAgain,
+	/// No answer came back, so the account may or may not be deleted.
+	NoAnswer,
+	/// Anything else: the server refused or failed, and nothing changed.
 	Other,
 }
 
@@ -37,6 +43,21 @@ impl AccountDeletionRefusal {
 				exception: Some(ServerException::Validation),
 				..
 			} => Self::SubscriptionRenews,
+			Error::Server {
+				exception: Some(ServerException::PaymentInProgress),
+				..
+			} => Self::PaymentInProgress,
+			Error::Server {
+				exception: Some(ServerException::ReauthenticationRequired),
+				..
+			} => Self::SignInAgain,
+			// The request may have reached the server and the reply been
+			// lost on the way back, or a gateway gave up waiting.
+			Error::Transport | Error::InvalidPayload => Self::NoAnswer,
+			Error::Server {
+				status: 502..=504,
+				exception: None,
+			} => Self::NoAnswer,
 			_ => Self::Other,
 		}
 	}
@@ -92,8 +113,27 @@ mod tests {
 			AccountDeletionRefusal::of(&server(Some(ServerException::Validation))),
 			AccountDeletionRefusal::SubscriptionRenews
 		);
+		assert_eq!(
+			AccountDeletionRefusal::of(&server(Some(ServerException::PaymentInProgress))),
+			AccountDeletionRefusal::PaymentInProgress
+		);
+		assert_eq!(
+			AccountDeletionRefusal::of(&server(Some(ServerException::ReauthenticationRequired))),
+			AccountDeletionRefusal::SignInAgain
+		);
 		assert_eq!(AccountDeletionRefusal::of(&server(None)), AccountDeletionRefusal::Other);
-		assert_eq!(AccountDeletionRefusal::of(&Error::Transport), AccountDeletionRefusal::Other);
+		assert_eq!(
+			AccountDeletionRefusal::of(&Error::Server {
+				status: 500,
+				exception: Some(ServerException::Other)
+			}),
+			AccountDeletionRefusal::Other
+		);
+		assert_eq!(AccountDeletionRefusal::of(&Error::Transport), AccountDeletionRefusal::NoAnswer);
+		assert_eq!(
+			AccountDeletionRefusal::of(&Error::Server { status: 504, exception: None }),
+			AccountDeletionRefusal::NoAnswer
+		);
 	}
 
 	#[test]
