@@ -437,7 +437,7 @@ pub(super) async fn envelope_list(
 }
 
 /// Orders envelopes by `(category sortOrder, category id, sortOrder, id)`.
-pub(super) fn plan_order(mut categories: Vec<Category>, mut envelopes: Vec<Envelope>) -> Vec<Envelope> {
+pub(in crate::api::budget) fn plan_order(mut categories: Vec<Category>, mut envelopes: Vec<Envelope>) -> Vec<Envelope> {
 	categories.sort_by(|a, b| a.sort_order.cmp(&b.sort_order).then_with(|| a.id.uuid().cmp(&b.id.uuid())));
 	let rank: HashMap<Id<Category>, usize> = categories.iter().enumerate().map(|(i, c)| (c.id, i)).collect();
 	envelopes.sort_by(|a, b| {

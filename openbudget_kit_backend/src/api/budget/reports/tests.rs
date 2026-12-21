@@ -11,6 +11,8 @@ mod fx_tests;
 mod history;
 mod periods;
 mod plan_tests;
+#[cfg(feature = "history-rehearsal")]
+mod postgres;
 mod worth_tests;
 
 fn day(s: &str) -> Day {
@@ -18,6 +20,12 @@ fn day(s: &str) -> Day {
 }
 fn now() -> Time {
 	"2026-06-15T12:00:00Z".parse().unwrap()
+}
+fn single(rows: &Value) -> &Value {
+	let [only] = rows.as_array().unwrap().as_slice() else {
+		panic!("expected one row: {rows}")
+	};
+	only
 }
 fn values(rows: &Value, key: &str) -> Value {
 	Value::Array(
@@ -35,12 +43,10 @@ async fn state(key: bool) -> BackendState {
 		"https://app.openbudget.test",
 		b"synthetic-reports-test-signing-key",
 		None,
-		move |name| {
-			match name {
-				"CURRENCY_API_KEY" if key => Some("key".into()),
-				"CURRENCY_API_BASE_URL" => Some("https://example.test/v3/".into()),
-				_ => None,
-			}
+		move |name| match name {
+			"CURRENCY_API_KEY" if key => Some("key".into()),
+			"CURRENCY_API_BASE_URL" => Some("https://example.test/v3/".into()),
+			_ => None,
 		},
 	)
 	.unwrap()
@@ -49,7 +55,11 @@ async fn state(key: bool) -> BackendState {
 async fn user(db: &Db) -> User {
 	let uuid = Uuid::new_v4();
 	db.execute(Statement {
-		sql: "INSERT INTO auth_accounts(id,created_at) VALUES (?1,?2)".into(),
+		sql: match db.dialect() {
+			Dialect::Sqlite => "INSERT INTO auth_accounts(id,created_at) VALUES (?1,?2)",
+			Dialect::Postgres => "INSERT INTO auth.accounts(id,created_at) VALUES ($1,$2)",
+		}
+		.into(),
 		args: vec![
 			openbudget_db::Value::Uuid(uuid),
 			openbudget_db::Value::Timestamp(now()),
@@ -101,78 +111,101 @@ impl Book {
 		entity(self.db(), user(self.db()).await, 9).await
 	}
 
-	async fn account(&self, e: &Entity, kind: &str, code: &str, n: i64) -> Account {
-		let valuation = matches!(kind, "crypto" | "property");
-		NewAccount {
-			entity_id: e.id,
-			name: format!("{code} {kind}"),
-			kind: kind.into(),
-			currency_code: code.into(),
-			balance_source: if valuation {
-				"valuations"
-			} else {
-				"transactions"
-			}
-			.into(),
-			balance_minor: n,
-			on_budget: !valuation,
-			institution_id: None,
-			plaid_connection_id: None,
-			plaid_account_id: None,
-			reported_balance_minor: None,
-			reported_balance_at: None,
-			ledger_account_id: None,
-			reconciled_through_date: None,
-			note: None,
-			sort_order: 0,
-			closed_at: None,
+	async fn invoke(
+		&self,
+		actor: User,
+		endpoint: &str,
+		method: &str,
+		args: Value,
+	) -> Result<Value> {
+		let response = if matches!(endpoint, "transaction" | "payee") {
+			Box::pin(super::super::register::dispatch(
+				&self.state,
+				actor,
+				endpoint,
+				method,
+				WireFormat::Json,
+				&args,
+			))
+			.await?
+		} else {
+			Box::pin(super::super::household::dispatch(
+				&self.state,
+				actor,
+				endpoint,
+				method,
+				WireFormat::Json,
+				&args,
+			))
+			.await?
 		}
-		.insert(self.db())
-		.await
-		.unwrap()
+		.expect("registered method");
+		let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+			.await
+			.unwrap();
+		Ok(serde_json::from_slice(&body).unwrap())
 	}
 
+	async fn write(&self, endpoint: &str, method: &str, args: Value) -> Value {
+		self.invoke(self.user, endpoint, method, args)
+			.await
+			.unwrap_or_else(|err| panic!("{endpoint}/{method}: {err:?}"))
+	}
+
+	async fn account(&self, e: &Entity, kind: &str, code: &str, n: i64) -> Account {
+		let args = json!({"entityId":e.id,"name":format!("{code} {kind}"),"kind":kind,"currencyCode":code});
+		let created = self
+			.invoke(e.owner_id, "account", "create", args)
+			.await
+			.unwrap();
+		let id = parse_id(created["id"].as_str().unwrap(), "accountId").unwrap();
+		if n != 0 {
+			let mut input = json!({"accountId":id,"date":"2026-06-15","amountMinor":n,"description":"Seed","lines":[]});
+			if code != e.base_currency_code {
+				input["fxRate"] = json!("1.25");
+			}
+			self.invoke(e.owner_id, "transaction", "create", json!({"input":input}))
+				.await
+				.unwrap();
+		}
+		Account::query()
+			.filter(|a| a.id.eq(id))
+			.one(self.db())
+			.await
+			.unwrap()
+	}
 	async fn cash(&self, code: &str, n: i64) -> Account {
 		self.account(&self.e, "checking", code, n).await
 	}
-
-	async fn value(&self, a: &Account, d: &str, n: i64) -> AccountValuation {
-		NewAccountValuation {
-			account_id: a.id,
-			valuation_date: midnight(day(d)),
-			value_minor: n,
-			source: "manual".into(),
-			note: None,
-		}
-		.insert(self.db())
-		.await
-		.unwrap()
+	async fn value(&self, a: &Account, d: &str, n: i64) {
+		let v = self
+			.write(
+				"account",
+				"setValuation",
+				json!({"accountId":a.id,"valuationDate":d,"valueMinor":n}),
+			)
+			.await;
+		assert_eq!(v["valueMinor"], n);
 	}
 
+	async fn post(&self, input: Value) -> Transaction {
+		let v = self
+			.write("transaction", "create", json!({"input":input}))
+			.await;
+		let id = parse_id(v["transaction"]["id"].as_str().unwrap(), "transactionId").unwrap();
+		Transaction::query()
+			.filter(|t| t.id.eq(id))
+			.one(self.db())
+			.await
+			.unwrap()
+	}
 	async fn movement(&self, a: &Account, d: &str, n: i64) -> Transaction {
-		let date = midnight(day(d));
-		NewTransaction {
-			entity_id: a.entity_id,
-			account_id: a.id,
-			date,
-			amount_minor: n,
-			base_amount_minor: n,
-			fx_rate: "1".into(),
-			fx_rate_date: date,
-			fx_rate_source: "identity".into(),
-			kind: "standard".into(),
-			status: "cleared".into(),
-			flag: None,
-			payee_id: None,
-			description: "Seed".into(),
-			memo: None,
-			external_id: None,
-			recurring_transaction_id: None,
-			revision: 0,
+		let mut input =
+			json!({"accountId":a.id,"date":d,"amountMinor":n,"description":"Seed","lines":[]});
+		if a.currency_code != "USD" {
+			input["fxRate"] = json!("1.25");
 		}
-		.insert(self.db())
-		.await
-		.unwrap()
+		self.post(input).await
 	}
 
 	async fn rates(&self, d: &str, extra: &[(&str, &str)]) {
@@ -219,14 +252,12 @@ impl Book {
 	}
 
 	async fn settings(&self, code: &str) {
-		NewUserSettings {
-			user_id: self.user,
-			reporting_currency_code: code.into(),
-			private_guide: false,
-		}
-		.insert(self.db())
-		.await
-		.unwrap();
+		self.write(
+			"settings",
+			"setReportingCurrency",
+			json!({"currencyCode":code}),
+		)
+		.await;
 	}
 }
 async fn seed(db: &Db, d: &str, c: &str, r: &str, fetched_at: Time) {
@@ -264,7 +295,21 @@ async fn request(app: axum::Router, req: axum::http::Request<axum::body::Body>) 
 async fn anonymous(endpoint: &str, method: &str) {
 	let app = crate::api::router::<()>(state(false).await);
 	let req = axum::http::Request::post(format!("/{endpoint}/{method}"))
-		.body(axum::body::Body::empty())
+		.header("Content-Type", "application/json")
+		.body(axum::body::Body::from(
+			match method {
+				"netWorth" => json!({"entityIds":[],"currencyCode":"USD"}),
+				"netWorthHistory" => {
+					json!({"fromDate":"2024-01-01","toDate":"2024-01-02","granularity":"day","currencyCode":"USD"})
+				}
+				"cryptoBreakdown" => json!({"entityId":Uuid::new_v4(),"grouping":"byChain"}),
+				"quote" => {
+					json!({"fromCurrencyCode":"GBP","toCurrencyCode":"EUR","date":"2026-03-10"})
+				}
+				_ => json!({}),
+			}
+			.to_string(),
+		))
 		.unwrap();
 	let response = request(app, req).await;
 	assert_eq!(response.status(), axum::http::StatusCode::UNAUTHORIZED);
@@ -279,8 +324,11 @@ async fn anonymous(endpoint: &str, method: &str) {
 
 #[tokio::test]
 async fn authenticated_wire_round_trip() {
+	wire_round_trip(state(false).await).await;
+}
+
+async fn wire_round_trip(state: BackendState) {
 	use crate::api::codec::encode_lkw_bytes;
-	let state = state(false).await;
 	let auth = crate::api::auth::register_email_password(
 		&state,
 		"reports@example.test",
@@ -355,6 +403,10 @@ async fn authenticated_wire_round_trip() {
 				)
 			}
 			"/fxRate/quote" => {
+				let detailed: openbudget_api::FxQuoteResponse =
+					serde_json::from_value(value.clone()).unwrap();
+				assert_eq!(detailed.fetched_at, None);
+				assert_eq!(detailed.quote.rate, "1");
 				serde_json::from_value::<openbudget_api::FxQuoteView>(value).unwrap();
 			}
 			"/fxRate/latest" => {
@@ -367,7 +419,7 @@ async fn authenticated_wire_round_trip() {
 
 tokio::task_local! {
 	static READS: std::cell::RefCell<Vec<&'static str>>;
-	static WRITER: std::sync::Arc<tokio::sync::Notify>;
+	static WRITER: (std::sync::Arc<tokio::sync::Notify>,Option<std::sync::Arc<tokio::sync::Notify>>);
 }
 pub(super) fn record(label: &'static str) {
 	let _ = READS.try_with(|r| r.borrow_mut().push(label));
@@ -382,8 +434,12 @@ async fn measured(future: impl Future<Output = Value>, expected: &[&str]) -> Val
 		.await
 }
 pub(super) async fn competing_write() {
-	if let Ok(signal) = WRITER.try_with(Clone::clone) {
+	if let Ok((signal, ack)) = WRITER.try_with(Clone::clone) {
 		signal.notify_one();
-		tokio::task::yield_now().await;
+		if let Some(ack) = ack {
+			ack.notified().await;
+		} else {
+			tokio::task::yield_now().await;
+		}
 	}
 }

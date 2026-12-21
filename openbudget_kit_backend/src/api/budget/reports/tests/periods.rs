@@ -68,7 +68,10 @@ dates!(
 #[test]
 fn day_limit() {
 	assert_eq!(points("day", "2024-01-01", "2024-04-02").unwrap().len(), 93);
-	assert!(points("day", "2024-01-01", "2024-04-03").is_err())
+	assert_eq!(
+		points("day", "2024-01-01", "2024-04-03").unwrap_err().code,
+		"ValidationException"
+	)
 }
 #[test]
 fn week_limit() {
@@ -77,7 +80,10 @@ fn week_limit() {
 			.unwrap()
 			.is_empty()
 	);
-	assert!(points("week", "2024-02-29", "2026-03-01").is_err())
+	assert_eq!(
+		points("week", "2024-02-29", "2026-03-01").unwrap_err().code,
+		"ValidationException"
+	)
 }
 #[test]
 fn month_limit() {
@@ -85,17 +91,37 @@ fn month_limit() {
 		points("month", "2020-01-01", "2053-04-30").unwrap().len(),
 		400
 	);
-	assert!(points("month", "2020-01-01", "2053-05-01").is_err())
+	assert_eq!(
+		points("month", "2020-01-01", "2053-05-01")
+			.unwrap_err()
+			.code,
+		"ValidationException"
+	)
 }
 #[test]
 fn reversed() {
-	assert!(points("month", "2024-02-01", "2024-01-31").is_err())
+	assert_eq!(
+		points("month", "2024-02-01", "2024-01-31")
+			.unwrap_err()
+			.code,
+		"ValidationException"
+	)
 }
 #[test]
 fn non_civil() {
-	assert!(points("month", "2024-01-01T12:00:00Z", "2024-01-31").is_err())
+	assert_eq!(
+		points("month", "2024-01-01T12:00:00Z", "2024-01-31")
+			.unwrap_err()
+			.code,
+		"ValidationException"
+	)
 }
 #[test]
 fn outside_years() {
-	assert!(points("month", "1899-12-31", "1900-01-31").is_err())
+	assert_eq!(
+		points("month", "1899-12-31", "1900-01-31")
+			.unwrap_err()
+			.code,
+		"ValidationException"
+	)
 }

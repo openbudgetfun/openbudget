@@ -16,6 +16,7 @@ use chrono::Days;
 use leptoskit_auth::Account as AuthAccount;
 use openbudget_db::Connection;
 use openbudget_db::Dialect;
+#[cfg(test)]
 use openbudget_db::FxRate;
 use openbudget_db::Read;
 use openbudget_db::Statement;

@@ -437,7 +437,7 @@ pub async fn build_budget_month_json(
 ) -> Result<BudgetMonthResponse, ApiError> {
 	let tx = state.db.begin_serializable().await?;
 	let eid = entity.id;
-	let categories = Category::query()
+	let mut categories = Category::query()
 		.filter(|c| c.entity_id.eq(eid))
 		.order_by(|c| c.sort_order.asc())
 		.all(&tx)
@@ -453,6 +453,8 @@ pub async fn build_budget_month_json(
 		.await?;
 	let (plan, balances) = reports::single_month(&tx, eid, month).await?;
 	tx.commit().await?;
+	categories.sort_by_key(|c| (c.sort_order, c.id.uuid()));
+	let envelopes = household::plan_order(categories.clone(), envelopes);
 	let goal_by_env: HashMap<Id<Envelope>, &EnvelopeGoal> =
 		goals.iter().map(|g| (g.envelope_id, g)).collect();
 

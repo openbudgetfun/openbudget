@@ -9,6 +9,7 @@ use chrono::Months;
 use chrono::Weekday;
 use openbudget_db::Account;
 use openbudget_db::Dialect;
+use openbudget_db::EntityMember;
 use openbudget_db::Read;
 use openbudget_db::Statement;
 use openbudget_db::Value as Sql;
@@ -60,29 +61,80 @@ pub(super) fn periods(args: &Value) -> Result<Vec<Day>> {
 	Ok(days)
 }
 
-async fn scope(state: &BackendState, user: User, args: &Value) -> Result<Vec<Entity>> {
+/// Look up the requested books and all non-owner roles in two batched
+/// reads on the facts transaction. Preserve the first refusal in input order.
+pub(super) async fn authorized(tx: &Tx, user: User, ids: Vec<Id<Entity>>) -> Result<Vec<Entity>> {
+	if ids.is_empty() {
+		return Ok(vec![]);
+	}
+	let mut books: HashMap<_, _> = Entity::query()
+		.filter(|e| e.id.in_list(ids.clone()))
+		.all(tx)
+		.await?
+		.into_iter()
+		.map(|e| (e.id, e))
+		.collect();
+	let shared: Vec<_> = books
+		.values()
+		.filter(|e| e.owner_id != user)
+		.map(|e| e.id)
+		.collect();
+	let mut roles = HashMap::new();
+	if !shared.is_empty() {
+		#[cfg(test)]
+		super::tests::record("memberships");
+		for member in EntityMember::query()
+			.filter(|m| m.user_id.eq(user) & m.entity_id.in_list(shared))
+			.all(tx)
+			.await?
+		{
+			roles.insert(member.entity_id, member.role);
+		}
+	}
+	ids.into_iter()
+		.map(|id| {
+			let book = books
+				.remove(&id)
+				.ok_or_else(|| ApiError::not_found("Budget not found."))?;
+			if book.owner_id != user {
+				let role = roles
+					.get(&id)
+					.ok_or_else(|| ApiError::forbidden("You do not have access to this budget."))?;
+				if !RoleLevel::Viewer.granted_to_member(role) {
+					return Err(ApiError::forbidden(
+						"Your role on this budget does not allow this action.",
+					));
+				}
+			}
+			Ok(book)
+		})
+		.collect()
+}
+
+async fn scope(tx: &Tx, user: User, args: &Value) -> Result<Vec<Entity>> {
 	#[cfg(test)]
 	super::tests::record("scope");
-	let mut entities = vec![];
-	if args["entityIds"].is_null() {
-		entities = Entity::query()
+	let mut entities = if args["entityIds"].is_null() {
+		Entity::query()
 			.filter(|e| {
 				e.owner_id.eq(user) & e.include_in_net_worth.eq(true) & e.archived_at.is_null()
 			})
-			.all(&state.db)
-			.await?;
+			.all(tx)
+			.await?
 	} else {
 		let mut seen = HashSet::new();
+		let mut ids = vec![];
 		for raw in args["entityIds"]
 			.as_array()
 			.ok_or_else(|| ApiError::validation("Invalid entityIds"))?
 		{
 			let id = parse_id(raw.as_str().unwrap_or_default(), "entityId")?;
 			if seen.insert(id) {
-				entities.push(state.require_entity(user, id, RoleLevel::Viewer).await?.0)
+				ids.push(id);
 			}
 		}
-	}
+		authorized(tx, user, ids).await?
+	};
 	entities.sort_by_key(|e| (e.sort_order, e.id.uuid()));
 	Ok(entities)
 }
@@ -138,7 +190,7 @@ pub(super) fn facts_sql(
  ORDER BY 1,2")
 	} else {
 		format!(
-			r#"SELECT t.account_id,CASE WHEN t.date<$1 THEN NULL ELSE {day} END, CAST(SUM(t.amount_minor) AS BIGINT)
+			r#"SELECT t.account_id,CASE WHEN t.date<$1 THEN NULL ELSE {day} END, CAST(SUM(t.amount_minor) AS TEXT)
  FROM "transaction" t JOIN account a ON a.id=t.account_id AND a.entity_id=t.entity_id
  WHERE t.account_id IN ({list}) AND t.date<$2 GROUP BY 1,2 ORDER BY 1,2 NULLS FIRST"#
 		)
@@ -213,7 +265,8 @@ async fn balances(
 		});
 		let rows = tx
 			.fetch(facts_sql(tx.dialect(), ids, first, end, is_value))
-			.await?;
+			.await
+			.map_err(super::super::household::facts::aggregate_error)?;
 		#[cfg(test)]
 		if !is_value {
 			super::tests::competing_write().await;
@@ -306,13 +359,11 @@ fn point(
 			a.kind.as_str(),
 			"creditCard" | "mortgage" | "loan" | "otherLiability"
 		);
-		let c = by_code.entry(b.code).or_insert_with(|| {
-			CurrencyTotal {
-				quote: rates.select(b.code, report, day, now),
-				native: 0,
-				converted: 0,
-				count: 0,
-			}
+		let c = by_code.entry(b.code).or_insert_with(|| CurrencyTotal {
+			quote: rates.select(b.code, report, day, now),
+			native: 0,
+			converted: 0,
+			count: 0,
 		});
 		let converted = c
 			.quote
@@ -407,7 +458,8 @@ pub(super) async fn read(
 	history: bool,
 	now: Time,
 ) -> Result<Value> {
-	let entities = scope(state, user, args).await?;
+	let tx = state.db.begin_serializable().await?;
+	let entities = scope(&tx, user, args).await?;
 	let today = today(entities.first(), now)?;
 	let dates = if history {
 		periods(args)?
@@ -424,7 +476,6 @@ pub(super) async fn read(
 	};
 	let start = dates[0];
 	let end = *dates.last().unwrap();
-	let tx = state.db.begin_serializable().await?;
 	let report = reporting(&tx, user, args).await?;
 	let mut balances = balances(&tx, &entities, start, end, !history && start == today).await?;
 	let mut codes = BTreeSet::from([report.to_owned()]);
@@ -441,7 +492,7 @@ pub(super) async fn read(
 		points.push(value);
 	}
 	for d in missing {
-		fx::backfill(state, d)
+		fx::enqueue(state, d, now)
 	}
 	Ok(if history {
 		json!({"currencyCode":report,"granularity":args["granularity"],"points":points})

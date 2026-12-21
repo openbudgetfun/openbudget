@@ -11,82 +11,46 @@ impl Plan {
 		let a = b.cash("USD", 0).await;
 		let mut env = vec![];
 		for i in 0..2 {
-			let c = NewCategory {
-				entity_id: b.e.id,
-				name: format!("Category {i}"),
-				sort_order: i,
-				is_hidden: false,
-			}
-			.insert(b.db())
-			.await
-			.unwrap();
-			env.push(
-				NewEnvelope {
-					entity_id: b.e.id,
-					category_id: c.id,
-					name: format!("Envelope {i}"),
-					sort_order: 0,
-					note: None,
-					tax_category_code: None,
-					default_ledger_account_id: None,
-					is_hidden: false,
-				}
-				.insert(b.db())
-				.await
-				.unwrap()
-				.id,
-			);
+			let c = b
+				.write(
+					"category",
+					"create",
+					json!({"entityId":b.e.id,"name":format!("Category {i}")}),
+				)
+				.await;
+			let envelope = b
+				.write(
+					"envelope",
+					"create",
+					json!({"categoryId":c["id"],"name":format!("Envelope {i}")}),
+				)
+				.await;
+			env.push(parse_id(envelope["id"].as_str().unwrap(), "envelopeId").unwrap());
 		}
 		Self { b, a, env }
 	}
 
 	async fn post(&self, a: &Account, d: &str, lines: &[(usize, i64)]) -> Transaction {
-		let n = lines.iter().map(|(_, n)| n).sum();
-		let mut t = self.b.movement(a, d, n).await;
+		let n: i64 = lines.iter().map(|(_, n)| n).sum();
+		let parts: Vec<_> = lines
+			.iter()
+			.filter_map(|(i, n)| {
+				self.env
+					.get(*i)
+					.map(|id| json!({"envelopeId":id,"amountMinor":n}))
+			})
+			.collect();
+		let mut input =
+			json!({"accountId":a.id,"date":d,"amountMinor":n,"description":"Seed","lines":parts});
 		if a.currency_code == "EUR" {
-			t.base_amount_minor = n * 5 / 4;
-			t.fx_rate = "1.25".into();
-			t.fx_rate_source = "manual".into();
-			t.save(self.b.db()).await.unwrap();
+			input["fxRate"] = json!("1.25");
 		}
-		for (i, &(env, amount)) in lines.iter().enumerate() {
-			NewTransactionLine {
-				transaction_id: t.id,
-				amount_minor: amount,
-				base_amount_minor: if a.currency_code == "EUR" {
-					amount * 5 / 4
-				} else {
-					amount
-				},
-				envelope_id: self.env.get(env).copied(),
-				ledger_account_id: None,
-				tax_category_code: None,
-				business_use_percent: None,
-				sales_tax_minor: None,
-				memo: None,
-				sort_order: i as i32,
-			}
-			.insert(self.b.db())
-			.await
-			.unwrap();
-		}
-		t
+		self.b.post(input).await
 	}
 
 	async fn transfer(&self, peer: &Account, d: &str, n: i64, env: usize) {
-		let mut a = self.post(&self.a, d, &[(env, -n)]).await;
-		let mut b = self.post(peer, d, &[(2, n)]).await;
-		for t in [&mut a, &mut b] {
-			t.kind = "transfer".into();
-			t.save(self.b.db()).await.unwrap();
-		}
-		NewTransfer {
-			from_transaction_id: a.id,
-			to_transaction_id: b.id,
-		}
-		.insert(self.b.db())
-		.await
-		.unwrap();
+		let v=self.b.write("transaction","createTransfer",json!({"input":{"fromAccountId":self.a.id,"toAccountId":peer.id,"date":d,"fromAmountMinor":n,"envelopeId":self.env.get(env)}})).await;
+		assert_eq!(v.as_array().unwrap().len(), 2);
 	}
 
 	async fn age_post(&self, ago: i64, n: i64) {
@@ -101,26 +65,42 @@ impl Plan {
 	async fn reporting() -> Self {
 		let p = Self::new().await;
 		let savings = p.b.cash("USD", 0).await;
-		let brokerage = p.b.account(&p.b.e, "property", "USD", 0).await;
-		let other = entity(p.b.db(), p.b.user, 1).await;
+		let v =
+			p.b.write(
+				"account",
+				"create",
+				json!({"entityId":p.b.e.id,"name":"Brokerage","onBudget":false}),
+			)
+			.await;
+		let id = parse_id(v["id"].as_str().unwrap(), "accountId").unwrap();
+		let brokerage = Account::query()
+			.filter(|a| a.id.eq(id))
+			.one(p.b.db())
+			.await
+			.unwrap();
+		let v=p.b.write("entity","create",json!({"name":"Other book","countryCode":"US","baseCurrencyCode":"USD","timeZone":"UTC","kind":"individual"})).await;
+		let id = parse_id(v["id"].as_str().unwrap(), "entityId").unwrap();
+		let other = Entity::query()
+			.filter(|e| e.id.eq(id))
+			.one(p.b.db())
+			.await
+			.unwrap();
 		let second = p.b.account(&other, "checking", "USD", 0).await;
 		let euro = p.b.cash("EUR", 0).await;
-		let shop = NewPayee {
-			entity_id: p.b.e.id,
-			name: "Shop".into(),
-		}
-		.insert(p.b.db())
-		.await
-		.unwrap();
+		let shop =
+			p.b.write(
+				"payee",
+				"create",
+				json!({"entityId":p.b.e.id,"name":"Shop"}),
+			)
+			.await;
 		p.post(&p.a, "2026-06-01", &[(2, 10000)]).await;
 		p.post(&p.a, "2026-06-02", &[(0, -3000)]).await;
 		p.post(&p.a, "2026-06-03", &[(0, -1000), (1, -2000)]).await;
 		p.transfer(&savings, "2026-06-04", 5000, 2).await;
 		p.transfer(&brokerage, "2026-06-05", 700, 0).await;
 		p.transfer(&second, "2026-06-06", 200, 1).await;
-		let mut t = p.post(&p.a, "2026-06-07", &[(0, -900)]).await;
-		t.payee_id = Some(shop.id);
-		t.save(p.b.db()).await.unwrap();
+		p.b.post(json!({"accountId":p.a.id,"date":"2026-06-07","amountMinor":-900,"description":"Shop","payeeId":shop["id"],"lines":[{"amountMinor":-900,"envelopeId":p.env[0]}]})).await;
 		p.post(&euro, "2026-06-08", &[(0, -1000)]).await;
 		for (d, n) in [
 			("2026-06-30", -400),
@@ -142,15 +122,7 @@ impl Plan {
 		let p = Self::new().await;
 		let euro = p.b.cash("EUR", 0).await;
 		for (m, i, n) in [(202606, 0, 30000), (202607, 1, 20000), (202608, 0, 10000)] {
-			NewMonthlyAllocation {
-				entity_id: p.b.e.id,
-				envelope_id: p.env[i],
-				month: m,
-				allocated_minor: n,
-			}
-			.insert(p.b.db())
-			.await
-			.unwrap();
+			p.b.write("budget","setAllocations",json!({"entityId":p.b.e.id,"month":m,"allocations":[{"envelopeId":p.env[i],"allocatedMinor":n}]})).await;
 		}
 		for (d, i, n) in [
 			("2026-06-01", 2, 100000),
@@ -327,9 +299,12 @@ async fn summaries_match_single_month_base_amounts() {
 	assert_eq!(values(&rows, "month"), json!([202606, 202607, 202608]));
 	for (i, m) in (202606..=202608).enumerate() {
 		let v =
-			p.b.read("monthSummaries", json!({"fromMonth":m,"toMonth":m}))
+			p.b.write("budget", "getMonth", json!({"entityId":p.b.e.id,"month":m}))
 				.await;
-		assert_eq!(rows[i], v[0]);
+		assert_eq!(rows[i].as_object().unwrap().len(), 10);
+		for (key, value) in rows[i].as_object().unwrap() {
+			assert_eq!(value, &v["summary"][key], "{m} {key}");
+		}
 	}
 	for (k, want) in [
 		("incomeMinor", [100000, 50000, 0]),
@@ -415,4 +390,213 @@ async fn fiscal_boundary_refunds_and_fx_stay_in_their_calendar_month() {
 		.await;
 	assert_eq!(spending[0]["outflowMinor"], -500);
 	assert_eq!(spending[0]["inflowMinor"], 100);
+}
+
+#[tokio::test]
+async fn by_month_and_month_require_the_declared_types() {
+	let b = Book::new().await;
+	for bad in [
+		None,
+		Some(Value::Null),
+		Some(json!(0)),
+		Some(json!("false")),
+	] {
+		let mut args = json!({"fromMonth":202606,"toMonth":202606,"grouping":"category"});
+		if let Some(value) = bad {
+			args["byMonth"] = value;
+		}
+		assert_eq!(
+			b.rpc("spending", args).await.unwrap_err().code,
+			"ValidationException"
+		);
+	}
+	for value in [
+		Value::Null,
+		json!("202606"),
+		json!(4294967296_i64 + 202606),
+		json!(202613),
+	] {
+		assert_eq!(
+			b.invoke(
+				b.user,
+				"budget",
+				"getMonth",
+				json!({"entityId":b.e.id,"month":value})
+			)
+			.await
+			.unwrap_err()
+			.code,
+			"ValidationException"
+		);
+	}
+	assert_eq!(
+		b.invoke(b.user, "budget", "getMonth", json!({"entityId":b.e.id}))
+			.await
+			.unwrap_err()
+			.code,
+		"ValidationException"
+	);
+}
+
+#[tokio::test]
+async fn plan_and_report_refuse_gross_fx_outside_the_safe_range_even_when_net_is_safe() {
+	for sign in [-1, 1] {
+		let p = Plan::new().await;
+		// Revaluations are system facts. Post through the register, then mark
+		// their kind because the client cannot choose it.
+		for n in [MAX_SAFE_MINOR * sign, -MAX_SAFE_MINOR * sign, sign] {
+			let mut row = p.post(&p.a, "2026-06-01", &[(2, n)]).await;
+			row.kind = "fxRevaluation".into();
+			row.save(p.b.db()).await.unwrap();
+		}
+		let report =
+			p.b.rpc(
+				"monthSummaries",
+				json!({"fromMonth":202606,"toMonth":202606}),
+			)
+			.await
+			.unwrap_err();
+		let plan =
+			p.b.invoke(
+				p.b.user,
+				"budget",
+				"getMonth",
+				json!({"entityId":p.b.e.id,"month":202606}),
+			)
+			.await
+			.unwrap_err();
+		assert_eq!(report.code, "ValidationException");
+		assert_eq!(plan.code, report.code);
+		assert_eq!(plan.message, report.message);
+	}
+}
+
+#[tokio::test]
+async fn register_and_opening_use_the_same_long_market_legs() {
+	let b = Book::new().await;
+	b.rates(
+		"2026-06-01",
+		&[("EUR", "0.800000000000000000000000000000000000000001")],
+	)
+	.await;
+	let a=b.write("account","create",json!({"entityId":b.e.id,"name":"Euro","currencyCode":"EUR","openingDate":"2026-06-01","openingBalanceMinor":100})).await;
+	b.post(json!({"accountId":a["id"],"date":"2026-06-01","amountMinor":100,"description":"Second","lines":[]})).await;
+	let rows = Transaction::query()
+		.filter(|t| t.entity_id.eq(b.e.id))
+		.all(b.db())
+		.await
+		.unwrap();
+	assert_eq!(rows.len(), 2);
+	for row in rows {
+		assert_eq!(row.base_amount_minor, 125);
+		assert_eq!(row.fx_rate, "1.25");
+		assert_eq!(row.fx_rate_source, "market");
+		assert_eq!(row.fx_rate_date, midnight(day("2026-06-01")));
+	}
+}
+
+#[tokio::test]
+async fn plan_orders_tied_envelopes_by_category_then_id() {
+	let p = Plan::new().await;
+	let mut expected = vec![];
+	for mut c in Category::query()
+		.filter(|c| c.entity_id.eq(p.b.e.id))
+		.all(p.b.db())
+		.await
+		.unwrap()
+	{
+		p.b.write(
+			"envelope",
+			"create",
+			json!({"categoryId":c.id,"name":"Second"}),
+		)
+		.await;
+		c.sort_order = 0;
+		c.save(p.b.db()).await.unwrap();
+	}
+	for mut e in Envelope::query()
+		.filter(|e| e.entity_id.eq(p.b.e.id))
+		.all(p.b.db())
+		.await
+		.unwrap()
+	{
+		e.sort_order = 0;
+		e.save(p.b.db()).await.unwrap();
+		expected.push((e.category_id.to_string(), e.id.to_string()));
+	}
+	expected.sort();
+	assert_eq!(expected.len(), 4);
+	let plan =
+		p.b.write(
+			"budget",
+			"getMonth",
+			json!({"entityId":p.b.e.id,"month":202606}),
+		)
+		.await;
+	let planning = serde_json::to_value(
+		super::super::super::build_budget_month_json(&p.b.state, &p.b.e, 202606)
+			.await
+			.unwrap(),
+	)
+	.unwrap();
+	for v in [plan, planning] {
+		assert_eq!(
+			values(&v["categories"], "id"),
+			json!([expected[0].0, expected[2].0])
+		);
+		let ids: Vec<_> = v["envelopes"]
+			.as_array()
+			.unwrap()
+			.iter()
+			.map(|e| e["envelope"]["id"].as_str().unwrap())
+			.collect();
+		assert_eq!(
+			ids,
+			expected
+				.iter()
+				.map(|(_, id)| id.as_str())
+				.collect::<Vec<_>>()
+		);
+	}
+}
+
+pub(super) async fn overflowing_import(b: Book) {
+	let a = b.cash("USD", 0).await;
+	// Model an import with values the register would reject. The aggregate is
+	// wider than i64, even before applying the stricter minor-unit limit.
+	for _ in 0..2 {
+		let row = b.movement(&a, "2026-06-01", 1).await;
+		let mut line = TransactionLine::query()
+			.filter(|l| l.transaction_id.eq(row.id))
+			.one(b.db())
+			.await
+			.unwrap();
+		line.base_amount_minor = i64::MAX;
+		line.save(b.db()).await.unwrap();
+	}
+	for method in ["spending", "monthSummaries"] {
+		let error = b
+			.rpc(
+				method,
+				json!({"fromMonth":202606,"toMonth":202606,"grouping":"envelope","byMonth":true}),
+			)
+			.await
+			.unwrap_err();
+		assert_eq!(error.code, "ValidationException", "{error:?}");
+	}
+	let error = b
+		.invoke(
+			b.user,
+			"budget",
+			"getMonth",
+			json!({"entityId":b.e.id,"month":202606}),
+		)
+		.await
+		.unwrap_err();
+	assert_eq!(error.code, "ValidationException", "{error:?}");
+}
+
+#[tokio::test]
+async fn sqlite_integer_sum_overflow_is_a_validation_error() {
+	overflowing_import(Book::new().await).await;
 }

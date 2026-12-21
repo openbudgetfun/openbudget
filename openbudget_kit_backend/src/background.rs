@@ -110,11 +110,6 @@ const MAX_JITTER: Duration = Duration::from_secs(5 * 60);
 /// Starts every module's background work on the current Tokio runtime. A
 /// job whose settings are missing starts nothing and says so once.
 pub fn spawn(state: &BackendState) {
-	// PARITY-SEAM: the exchange-rate refresh keeps its own hourly loop and
-	// its one-second backfill queue in `api/budget/reports/provider.rs`,
-	// which this workstream may not edit. Expose `provider::scheduled` as
-	// `pub(crate)` and register it here with `start` to move it onto the
-	// runner.
 	crate::api::budget::reports::spawn_background(state);
 	crate::api::guide::spawn_background(state);
 	crate::billing::spawn_background(state);

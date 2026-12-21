@@ -40,7 +40,6 @@ use super::access;
 use super::args::Args;
 use super::catalogue::plan_order;
 use super::clock;
-use super::facts;
 use super::facts::MonthFlows;
 use super::locks;
 use super::writer::MAX_SAFE_MINOR;
@@ -171,49 +170,30 @@ pub(super) async fn get_month(
 	let entity_id = args.id::<Entity>("entityId")?;
 	let month = args.i32("month")?;
 	require_month(month)?;
-	let (entity, _) = access::require(state, user_id, entity_id, RoleLevel::Viewer).await?;
-	month_view(state, &entity, month).await
+	month_view(state, user_id, entity_id, month).await
 }
 
 /// Builds the month view from one consistent snapshot.
-pub(super) async fn month_view(state: &BackendState, entity: &Entity, month: i32) -> Result<MonthWire, ApiError> {
-	let cutoff = first_day_of_next_month(month)?;
-	let ids = [entity.id];
+async fn month_view(state: &BackendState, user_id: Id<AuthAccount>, entity_id: Id<Entity>, month: i32) -> Result<MonthWire, ApiError> {
 	let tx = state.db.begin_serializable().await?;
-	let mut activity = facts::envelope_activity(&tx, &ids, cutoff).await?;
-	let mut flows = facts::flows(&tx, &ids, cutoff).await?;
-	let allocations = MonthlyAllocation::query()
-		.filter(|m| m.entity_id.eq(entity.id))
-		.all(&tx)
-		.await?;
+	let entity = Entity::query().filter(|e| e.id.eq(entity_id)).first(&tx).await?.ok_or_else(access::hidden)?;
+	access::check(&tx, &entity, user_id, RoleLevel::Viewer).await?;
+	let (plan, balances) = super::super::reports::single_month(&tx, entity.id, month).await?;
 	let categories = Category::query().filter(|c| c.entity_id.eq(entity.id)).all(&tx).await?;
 	let envelopes = Envelope::query().filter(|e| e.entity_id.eq(entity.id)).all(&tx).await?;
 	let goals = EnvelopeGoal::query().filter(|g| g.entity_id.eq(entity.id)).all(&tx).await?;
 	tx.commit().await?;
 
-	let refs: Vec<&MonthlyAllocation> = allocations.iter().collect();
-	let folded = fold_for(month, activity.remove(&entity.id.uuid()).as_ref(), &refs, flows.get(&entity.id.uuid()))?;
-	let month_flows = flows
-		.remove(&entity.id.uuid())
-		.and_then(|mut f| f.remove(&month))
-		.unwrap_or_default();
 	let goals: HashMap<Id<Envelope>, EnvelopeGoal> = goals.into_iter().map(|g| (g.envelope_id, g)).collect();
 	let mut sorted_categories = categories.clone();
 	sorted_categories.sort_by(|a, b| a.sort_order.cmp(&b.sort_order).then_with(|| a.id.uuid().cmp(&b.id.uuid())));
 	let ordered = plan_order(categories, envelopes);
 
-	let mut allocated = 0_i64;
-	let mut activity_total = 0_i64;
-	let mut available = 0_i64;
 	let mut overspent_cash = 0_i64;
-	let mut shown: HashSet<String> = HashSet::new();
 	let mut rows = Vec::with_capacity(ordered.len());
 	for envelope in &ordered {
 		let key = envelope.id.to_string();
-		let balance = folded.envelopes.get(&key).copied().unwrap_or_default();
-		allocated = checked_sum(allocated, balance.allocated_minor, "Allocated this month")?;
-		activity_total = checked_sum(activity_total, balance.activity_minor, "Activity this month")?;
-		available = checked_sum(available, balance.available_minor, "Available this month")?;
+		let balance = balances.get(&key).copied().unwrap_or_default();
 		let goal = goals.get(&envelope.id);
 		let underfunded = goal.map_or(Ok(0), |g| require_safe(goal_underfunded(g, month, &balance), "Goal underfunded amount"))?;
 		if balance.available_minor < 0 {
@@ -229,38 +209,16 @@ pub(super) async fn month_view(state: &BackendState, entity: &Entity, month: i32
 			goal_underfunded_minor: underfunded,
 			underfunded_minor: underfunded,
 		});
-		shown.insert(key);
-	}
-	// Facts of envelopes that no longer exist still count in the totals,
-	// as they did in the earlier server.
-	let mut orphans: Vec<(&String, &EnvelopeMonthBalance)> =
-		folded.envelopes.iter().filter(|(k, _)| !shown.contains(*k)).collect();
-	orphans.sort_by(|a, b| a.0.cmp(b.0));
-	for (_, balance) in orphans {
-		allocated = checked_sum(allocated, balance.allocated_minor, "Allocated this month")?;
-		activity_total = checked_sum(activity_total, balance.activity_minor, "Activity this month")?;
-		available = checked_sum(available, balance.available_minor, "Available this month")?;
 	}
 	Ok(BudgetMonthResponse {
 		entity_id: entity.id.to_string(),
 		month,
 		currency_code: entity.base_currency_code.clone(),
 		summary: BudgetMonthSummaryWire {
-			plan: openbudget_api::BudgetSummary {
-				month,
-				income_minor: month_flows.income_minor,
-				uncategorized_minor: month_flows.uncategorized_minor,
-				fx_difference_minor: month_flows.fx_difference_minor,
-				allocated_minor: allocated,
-				activity_minor: activity_total,
-				overspent_last_month_minor: folded.overspent_last_month_minor,
-				assigned_in_future_minor: folded.assigned_in_future_minor,
-				ready_to_assign_minor: folded.ready_to_assign_minor,
-				available_minor: available,
-			},
-			total_allocated_minor: allocated,
-			total_activity_minor: activity_total,
-			total_available_minor: available,
+			total_allocated_minor: plan.allocated_minor,
+			total_activity_minor: plan.activity_minor,
+			total_available_minor: plan.available_minor,
+			plan,
 			// Overspending shown on the Plan; credit overspending is not split
 			// out, as on main.
 			overspent_cash_minor: overspent_cash,
@@ -392,7 +350,7 @@ pub(super) async fn set_allocations(
 			Ok::<_, ApiError>(entity)
 		})
 		.await?;
-	month_view(state, &entity, month).await
+	month_view(state, user_id, entity.id, month).await
 }
 
 pub(super) async fn move_money(
@@ -442,7 +400,7 @@ pub(super) async fn move_money(
 			Ok::<_, ApiError>(entity)
 		})
 		.await?;
-	month_view(state, &entity, month).await
+	month_view(state, user_id, entity.id, month).await
 }
 
 /// Replaces `toMonth`'s allocations with `fromMonth`'s. The same month is
@@ -501,7 +459,7 @@ pub(super) async fn copy_month(
 			Ok(entity)
 		})
 		.await?;
-	month_view(state, &entity, to).await
+	month_view(state, user_id, entity.id, to).await
 }
 
 #[derive(Serialize)]
@@ -714,7 +672,7 @@ pub(super) async fn apply_template(
 			Ok::<_, ApiError>(entity)
 		})
 		.await?;
-	month_view(state, &entity, month).await
+	month_view(state, user_id, entity.id, month).await
 }
 
 pub(super) async fn delete_template(

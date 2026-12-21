@@ -2,14 +2,14 @@
 
 mod assets;
 mod crypto;
-mod fx;
+pub(super) mod fx;
 mod plan;
 mod provider;
 #[cfg(test)]
 mod tests;
 mod worth;
 
-pub(super) use fx::backfill as request_rate_backfill;
+pub(crate) use fx::backfill as request_rate_backfill;
 pub(super) use plan::single_month;
 pub(super) use worth::valuation as valuation_account;
 
@@ -37,7 +37,7 @@ type User = Id<AuthAccount>;
 type Time = DateTime<Utc>;
 type Result<T> = std::result::Result<T, ApiError>;
 
-fn midnight(date: Day) -> Time {
+pub(super) fn midnight(date: Day) -> Time {
 	date.and_hms_opt(0, 0, 0).unwrap().and_utc()
 }
 
@@ -67,7 +67,7 @@ fn today(entity: Option<&Entity>, now: Time) -> Result<Day> {
 	Ok(Day::from_ymd_opt(z.year().into(), z.month() as u32, z.day() as u32).unwrap())
 }
 
-fn currency(raw: &str) -> Result<&'static openbudget_money::Currency> {
+pub(super) fn currency(raw: &str) -> Result<&'static openbudget_money::Currency> {
 	openbudget_money::currency_for_code(raw)
 		.ok_or_else(|| ApiError::validation(format!("Unsupported currency: {}", raw.trim())))
 }
@@ -76,7 +76,6 @@ async fn reporting(tx: &Tx, user: User, args: &Value) -> Result<&'static str> {
 	if !args["currencyCode"].is_null() {
 		return Ok(currency(args["currencyCode"].as_str().unwrap_or_default())?.code);
 	}
-	// PARITY-SEAM: household::reporting_currency initialises the stored setting once.
 	let code = super::household::reporting_currency(tx, user).await?;
 	Ok(currency(&code)?.code)
 }
@@ -122,8 +121,8 @@ async fn call(
 		}
 		("report", "spending" | "monthSummaries" | "ageOfMoney" | "cryptoBreakdown") => {
 			let id = parse_id(args["entityId"].as_str().unwrap_or_default(), "entityId")?;
-			let (entity, _) = state.require_entity(user, id, RoleLevel::Viewer).await?;
 			let tx = state.db.begin_serializable().await?;
+			let entity = worth::authorized(&tx, user, vec![id]).await?.remove(0);
 			let view = match method {
 				"spending" => plan::spending(&tx, id, args).await?,
 				"monthSummaries" => plan::summaries(&tx, id, args).await?,
@@ -142,7 +141,7 @@ async fn call(
 			};
 			tx.commit().await?;
 			if method == "cryptoBreakdown" && view["isComplete"] == false {
-				fx::backfill(state, today(Some(&entity), now)?)
+				fx::enqueue(state, today(Some(&entity), now)?, now)
 			}
 			view
 		}

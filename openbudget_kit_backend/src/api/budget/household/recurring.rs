@@ -504,7 +504,7 @@ pub(super) async fn post_due(state: &BackendState, user_id: Id<AuthAccount>, arg
 	let entity_id = args.id::<Entity>("entityId")?;
 	let (entity, _) = access::require(state, user_id, entity_id, RoleLevel::Editor).await?;
 	require_writable(&entity)?;
-	let report = post_due_for(&state.db, &entity, editor(user_id), false).await?;
+	let report = post_due_for(&state.db, &entity, editor(user_id), false, Some(state)).await?;
 	Ok(report.posted as i64)
 }
 
@@ -520,7 +520,7 @@ pub(super) async fn post_one(
 	if !found.is_active {
 		return Err(ApiError::validation("An inactive recurring transaction cannot post"));
 	}
-	match post_occurrence(&state.db, editor(user_id), id, found.next_date, true).await? {
+	match post_occurrence(&state.db, editor(user_id), id, found.next_date, true).await.inspect_err(|err| super::super::reports::fx::backfill_error(state,err))? {
 		Posted::Inserted(tx) => Ok(transaction_json(&tx)),
 		Posted::Skipped => Err(ApiError::validation(
 			"The recurring schedule changed while posting; retry the occurrence",
@@ -539,6 +539,10 @@ pub struct SweepReport {
 /// One schedule failing (a missing FX rate, a closed account) leaves it due
 /// and the rest still post.
 pub async fn post_due_for_every_entity(db: &Db) -> SweepReport {
+	sweep(db, None).await
+}
+
+async fn sweep(db: &Db, state: Option<&BackendState>) -> SweepReport {
 	let mut report = SweepReport::default();
 	let Ok(mut entities) = Entity::query().filter(|e| e.archived_at.is_null()).all(db).await else {
 		report.failed += 1;
@@ -546,7 +550,7 @@ pub async fn post_due_for_every_entity(db: &Db) -> SweepReport {
 	};
 	entities.sort_by_key(|e| e.id.uuid());
 	for entity in entities {
-		match post_due_for(db, &entity, locks::Actor::System, true).await {
+		match post_due_for(db, &entity, locks::Actor::System, true, state).await {
 			Ok(one) => {
 				report.posted += one.posted;
 				report.failed += one.failed;
@@ -568,7 +572,7 @@ pub fn spawn_background(state: &BackendState) {
 			SWEEP_INTERVAL,
 			Duration::from_secs(30 * 60),
 			|state, _now| async move {
-				let report = post_due_for_every_entity(&state.db).await;
+				let report = sweep(&state.db, Some(&state)).await;
 				Ok(crate::background::Report {
 					done: report.posted,
 					skipped: 0,
@@ -586,6 +590,7 @@ async fn post_due_for(
 	entity: &Entity,
 	actor: locks::Actor,
 	continue_on_error: bool,
+	state: Option<&BackendState>,
 ) -> Result<SweepReport, ApiError> {
 	let today = clock::today(entity)?;
 	let mut due = RecurringTransaction::query()
@@ -595,7 +600,11 @@ async fn post_due_for(
 	due.sort_by(|a, b| a.next_date.cmp(&b.next_date).then_with(|| a.id.uuid().cmp(&b.id.uuid())));
 	let mut report = SweepReport::default();
 	for schedule in due.into_iter().filter(|s| is_due(s, today)) {
-		match catch_up(db, actor, schedule.id, today).await {
+		match catch_up(db, actor, schedule.id, today).await.inspect_err(|err| {
+			if let Some(state) = state {
+				super::super::reports::fx::backfill_error(state, err);
+			}
+		}) {
 			Ok(posted) => report.posted += posted,
 			Err(error) if !continue_on_error => return Err(error),
 			Err(_) => report.failed += 1,

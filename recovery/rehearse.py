@@ -28,6 +28,7 @@ RACE_TESTS = (
     "api::budget::household::tests::postgres::",
     "api::guide::tests::postgres::",
     "plaid::tests::postgres::",
+    "api::budget::reports::tests::postgres::",
 )
 
 

@@ -117,7 +117,7 @@ async fn a_foreign_currency_opening_balance_is_converted_for_every_report() {
 		&token,
 		"report",
 		"spending",
-		json!({"entityId": entity, "fromMonth": 202606, "toMonth": 202606, "grouping": "envelope"}),
+		json!({"entityId": entity, "fromMonth": 202606, "toMonth": 202606, "grouping": "envelope", "byMonth": false}),
 	)
 	.await;
 	let inflow: i64 = spending.as_array().unwrap().iter().map(|r| n(r, "inflowMinor")).sum();
@@ -149,7 +149,10 @@ async fn a_foreign_currency_opening_balance_without_a_quote_creates_nothing() {
 		}),
 	)
 	.await;
-	expect_code(refused, FX_UNAVAILABLE);
+	let error = expect_code(refused, FX_UNAVAILABLE);
+	assert_eq!(error.message, "Exchange rate not available");
+	assert_eq!(json!(error.details), json!({"fromCurrencyCode":"JPY","toCurrencyCode":"USD","date":"2026-06-03T00:00:00.000Z"}));
+	assert!(state.fx_cache.read().unwrap().contains_key(&("backfill".into(), "2026-06-03".into())));
 	let accounts = rpc(&state, &token, "account", "list", json!({"entityId": entity})).await;
 	assert_eq!(accounts.as_array().unwrap().len(), 0);
 	assert_eq!(Transaction::query().count(&state.db).await.expect("count"), 0);
