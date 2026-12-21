@@ -65,11 +65,6 @@ pub const CONVERSATIONS_IN_MEDIAN: usize = 20;
 /// Rows one prune transaction deletes.
 pub const PRUNE_BATCH: usize = 1000;
 
-/// Below this much left, a chat or reader call does not start: $0.01, about
-/// one short chat turn. A call is charged what it cost, so starting one on
-/// less would spend past the allowance by nearly its whole cost.
-pub const MIN_CALL_MICRO_USD: i64 = 10_000;
-
 /// Expired holds one sweep charges.
 pub const EXPIRED_HOLD_BATCH: usize = 500;
 
@@ -322,8 +317,10 @@ async fn live_holds(
 /// Holds allowance before dispatch. Replaying an attempt returns its row.
 ///
 /// A [`Purpose::PrivateAi`] hold is `hold_micro_usd`, the most the sealed
-/// request can cost, and is taken only when that much is left. Chat and
-/// reader calls need [`MIN_CALL_MICRO_USD`] left after live holds.
+/// request can cost, capped by what is left. As on the earlier server, any
+/// positive balance allows one more call, charged what it actually cost,
+/// so the last call of a period can spend past the allowance; reader holds
+/// never block chat.
 ///
 /// # Errors
 ///
@@ -362,30 +359,19 @@ pub async fn reserve(
 			if holds.chat > 0 {
 				return Err(UsageError::ChatInFlight);
 			}
-			// Live privacy and reader holds are spoken for.
-			let remaining = balance - holds.period_micro_usd;
-			if remaining < MIN_CALL_MICRO_USD {
-				return Err(errors::allowance_exhausted().into());
-			}
-			remaining.min(chat_reservation_micro_usd())
+			balance.min(chat_reservation_micro_usd())
 		}
 		Purpose::PrivateAi => {
-			// The relay sizes the hold from the body and the output cap, so it
-			// is the most the call can cost; it starts only when that is left.
 			let remaining = balance - holds.period_micro_usd;
-			let hold = hold_micro_usd.unwrap_or(PRIVATE_RESERVATION_MICRO_USD).max(1);
-			if holds.private >= MAX_PRIVATE_HOLDS || remaining < hold {
+			if holds.private >= MAX_PRIVATE_HOLDS || remaining <= 0 {
 				return Err(errors::allowance_exhausted().into());
 			}
-			hold
+			remaining.min(hold_micro_usd.unwrap_or(PRIVATE_RESERVATION_MICRO_USD).max(1))
 		}
 		Purpose::Reader => {
 			let remaining = balance - holds.period_micro_usd;
 			let hold = reader_reservation_micro_usd();
-			if holds.reader >= max_reader_holds()
-				|| remaining < MIN_CALL_MICRO_USD
-				|| (remaining < hold && holds.period_micro_usd > 0)
-			{
+			if holds.reader >= max_reader_holds() || remaining <= 0 || (remaining < hold && holds.period_micro_usd > 0) {
 				return Err(errors::allowance_exhausted().into());
 			}
 			remaining.min(hold)

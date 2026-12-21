@@ -20,9 +20,10 @@
 //! header value, and it stores only the charge.
 //!
 //! Once a request may have reached the enclave, it is charged: what the
-//! enclave reports, or the whole hold when the answer is lost, too large or
-//! reports nothing. Only a request that never left, or one the enclave
-//! refused (4xx) without reporting usage, releases its hold.
+//! enclave reports, or the whole hold when the answer is lost, times out,
+//! is too large, or a success reports nothing. A request that never left,
+//! or one the enclave answered with an error (other than a time-out)
+//! without reporting usage, releases its hold, as on the earlier server.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -389,10 +390,11 @@ fn outcome(model: &str, result: &Result<EnclaveResponse, EnclaveError>) -> Outco
 	};
 	let reported = response.headers.get(USAGE_HEADER).and_then(|v| v.to_str().ok());
 	let usage = EnclaveUsage::parse(reported).filter(|u| u.model.as_deref().is_none_or(|m| m == model));
-	// A 4xx without usage is the enclave refusing the request before any
-	// model ran, except a time-out, which may come after.
-	let refused = (400..500).contains(&response.status) && response.status != 408;
-	if refused && usage.is_none() {
+	// A failure without usage releases the hold, as on the earlier server,
+	// except a time-out (408, 504), which may come after the model ran.
+	let ok = (200..300).contains(&response.status);
+	let timed_out = matches!(response.status, 408 | 504);
+	if !ok && !timed_out && usage.is_none() {
 		return Outcome::Release;
 	}
 	Outcome::Charge(usage)

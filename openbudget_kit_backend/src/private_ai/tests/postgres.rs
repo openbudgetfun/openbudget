@@ -158,8 +158,8 @@ async fn six_racing_sealed_requests_forward_at_most_four() {
 async fn two_racing_requests_cannot_both_hold_the_last_of_the_allowance() {
 	let (state, user, token) = subscriber().await;
 	let hold = metrics::chat_hold_micro_usd(config::CHAT_MODELS[0].1, 2000);
-	// What is left covers one whole hold, and half of a second.
-	spend_to(&state.db, user, hold + hold / 2).await;
+	// The first request may hold what is left; the second finds nothing.
+	spend_to(&state.db, user, hold / 2).await;
 	let enclave = FakeEnclave::answering(|_| sealed(None, 200));
 	let router = fake::router(&state, &enclave);
 	let gate = gate(&state.db, format!("agent-usage-owner:{user}")).await;
@@ -177,8 +177,7 @@ async fn two_racing_requests_cannot_both_hold_the_last_of_the_allowance() {
 		statuses.push(call.await.unwrap());
 	}
 	statuses.sort();
-	// The first to hold took a whole hold; the second saw it, and what was
-	// left no longer covered another.
+	// The first to hold took what was left; the second saw that hold.
 	assert_eq!(statuses, [StatusCode::OK, StatusCode::TOO_MANY_REQUESTS]);
 	assert_eq!(enclave.sent_count(), 1);
 	let charged: i64 = fake::charges(&state, user).await.iter().filter(|c| c.provider == "enclave").map(|c| c.cost_micro_usd).sum();

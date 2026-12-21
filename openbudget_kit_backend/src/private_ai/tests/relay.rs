@@ -87,11 +87,8 @@ async fn then_a_reply_without_usage_costs_the_whole_hold() {
 	assert_eq!(charges[0].cost_micro_usd, metrics::chat_hold_micro_usd(DEEPSEEK, 2000));
 }
 
-/// The earlier relay released this hold. A server error may come after the
-/// model ran, which the provider bills either way, so it now costs the
-/// whole hold; see `a_refused_call_without_usage_releases_the_hold`.
 #[tokio::test]
-async fn then_a_failed_call_without_usage_costs_the_whole_hold() {
+async fn then_a_failed_call_without_usage_releases_the_hold() {
 	let state = fake::state(true).await;
 	let (user, token) = fake::person(&state).await;
 	support::subscribe(&state, user, PRIVATE_PLAN_ID).await;
@@ -99,10 +96,10 @@ async fn then_a_failed_call_without_usage_costs_the_whole_hold() {
 	let reply = fake::send(&fake::router(&state, &enclave), fake::chat(Some(&token), &[], 2000)).await;
 
 	assert_eq!(reply.status, StatusCode::INTERNAL_SERVER_ERROR);
-	let charges = fake::charges(&state, user).await;
-	assert_eq!(charges.len(), 1);
-	assert_eq!(charges[0].cost_micro_usd, metrics::chat_hold_micro_usd(DEEPSEEK, 2000));
-	assert_eq!(fake::holds(&state, user).await[0].state, usage::SETTLED);
+	assert!(fake::charges(&state, user).await.is_empty());
+	let holds = fake::holds(&state, user).await;
+	assert_eq!(holds.len(), 1);
+	assert_eq!(holds[0].state, usage::RELEASED);
 }
 
 #[tokio::test]
@@ -121,7 +118,7 @@ async fn then_an_unreachable_enclave_releases_the_hold() {
 
 #[tokio::test]
 async fn a_refused_call_without_usage_releases_the_hold() {
-	for status in [400, 401, 413, 429] {
+	for status in [400, 401, 413, 429, 502, 503] {
 		let state = fake::state(true).await;
 		let (user, token) = fake::person(&state).await;
 		support::subscribe(&state, user, PRIVATE_PLAN_ID).await;
@@ -519,35 +516,6 @@ async fn a_spent_allowance_is_refused_before_the_enclave() {
 	let reply = fake::send(&fake::router(&state, &enclave), fake::chat(Some(&token), &[], 2000)).await;
 	assert_eq!(reply.status, StatusCode::TOO_MANY_REQUESTS);
 	assert!(reply.text().contains("allowance_exhausted"));
-	assert_eq!(enclave.sent_count(), 0);
-}
-
-/// A call starts only when what is left covers its whole hold, so one call
-/// cannot overdraw the allowance by more than the enclave exceeding its caps.
-#[tokio::test]
-async fn a_call_whose_hold_is_more_than_what_is_left_does_not_start() {
-	let state = fake::state(true).await;
-	let (user, token) = fake::person(&state).await;
-	support::subscribe(&state, user, PRIVATE_PLAN_ID).await;
-	let hold = metrics::chat_hold_micro_usd(DEEPSEEK, 2000);
-	openbudget_db::NewAgentUsageRecord {
-		user_id: user,
-		conversation_id: None,
-		provider: "enclave".into(),
-		model: "earlier".into(),
-		prompt_tokens: 0,
-		cached_tokens: 0,
-		completion_tokens: 0,
-		cost_micro_usd: crate::billing::INCLUDED_AGENT_USAGE_MICRO_USD - hold + 1,
-		allowance_period_start: None,
-		allowance_period_end: None,
-	}
-	.insert(&state.db)
-	.await
-	.unwrap();
-	let enclave = FakeEnclave::answering(|_| sealed(None, 200));
-	let reply = fake::send(&fake::router(&state, &enclave), fake::chat(Some(&token), &[], 2000)).await;
-	assert_eq!(reply.status, StatusCode::TOO_MANY_REQUESTS);
 	assert_eq!(enclave.sent_count(), 0);
 }
 

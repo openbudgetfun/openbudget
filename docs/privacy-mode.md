@@ -46,11 +46,11 @@ While the mode is on, `agent.chat` refuses, so a guide conversation can never be
 ## Metering
 
 - The hold is every request byte as an input token plus the output cap, at the ceiling rates in `private_ai::config::CHAT_MODELS`. Audio holds $0.05. At most four sealed requests per person are in flight at once.
-- A call starts only when what is left of the allowance, after other live holds, covers its whole hold. It can go past the allowance only if the enclave produces more than the caps it was given.
+- As on the earlier server, any positive balance allows one more call: its hold is capped by what is left, and it is charged what it actually cost, so the last call of a period can spend past the allowance by up to its own cost. Reader holds never block a guide turn.
 - The charge is the cost the enclave reports. Without a cost it prices the reported tokens at the ceiling rates. Without any usage, or with a report naming another model than the one asked for, it charges the whole hold, so a client that hides usage only costs itself.
-- Once a request may have reached the enclave it is charged, because the provider bills for it either way: a reply lost to a time-out or a broken connection, a reply over 4 MiB, and a server error without usage each cost the whole hold. Only a request that never left (the connection or TLS handshake failed) or one the enclave refused with a 4xx other than 408 and no usage releases its hold.
+- Once a request may have reached the enclave and the model may have run, it is charged, because the provider bills for it either way: a reply lost to a time-out or a broken connection, a time-out answer (408 or 504) without usage, and a reply over 4 MiB each cost the whole hold. A request that never left (the connection or TLS handshake failed), and an error answer without usage, release the hold, as on the earlier server.
 - The call and its settlement run on their own, so a caller who closes the page mid-call is still charged what the enclave reported. When the charge cannot be recorded, the reply is still passed back, the charge is retried, and a background job (`usage-hold-charge`, every ten minutes) charges any privacy or reader hold that expired unsettled at its whole amount.
-- Holds and charges share the Money guide's allowance with guide turns and the document reader: one plan, one allowance. A guide turn or reader job needs at least $0.01 left after live holds.
+- Holds and charges share the Money guide's allowance with guide turns and the document reader: one plan, one allowance.
 - Streaming replies carry usage in HTTP trailers, which the relay cannot read yet, so a streamed call costs its whole hold.
 
 ## Owner steps
