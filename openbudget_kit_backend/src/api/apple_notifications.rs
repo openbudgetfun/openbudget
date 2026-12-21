@@ -3,7 +3,8 @@
 //! Apple posts a signed notice when someone stops using Sign in with Apple
 //! for OpenBudget (`consent-revoked`) or deletes their Apple account
 //! (`account-delete`). Every session of the OpenBudget account linked to
-//! that Apple ID is then ended. The notice is accepted only when Apple's
+//! that Apple ID is then ended, and a deleted Apple account is unlinked,
+//! so it can never sign in again. The notice is accepted only when Apple's
 //! current key signed it, for this app, from Apple's issuer.
 //!
 //! The answer depends only on whether the notice is genuine, never on
@@ -187,15 +188,20 @@ fn payload_of(body: &[u8]) -> Option<String> {
 }
 
 /// Applies a genuine notice: a withdrawn consent or a deleted Apple account
-/// ends every session of the linked OpenBudget account.
+/// ends every session of the linked OpenBudget account, and a deleted Apple
+/// account is also unlinked. Sessions end before the link goes, so a notice
+/// that fails part-way and is sent again still finds the account.
 async fn apply(state: &BackendState, notice: &Notice) -> Result<(), ()> {
-	if !matches!(notice.kind.as_str(), "consent-revoked" | "account-delete") {
-		return Ok(());
-	}
+	let deleted = match notice.kind.as_str() {
+		"consent-revoked" => false,
+		"account-delete" => true,
+		_ => return Ok(()),
+	};
+	let system = state.db.system("openbudget-auth");
 	let subject = notice.subject.clone();
 	let linked = leptoskit_auth::Identity::query()
 		.filter(|identity| identity.provider.eq("apple".to_owned()) & identity.subject.eq(subject))
-		.all(&state.db.system("openbudget-auth"))
+		.all(&system)
 		.await
 		.map_err(|_| ())?;
 	for identity in linked {
@@ -205,6 +211,14 @@ async fn apply(state: &BackendState, notice: &Notice) -> Result<(), ()> {
 			.await
 			.map_err(|_| ())?;
 		state.invalidate_user_sessions(identity.account_id);
+		if deleted {
+			let id = identity.id;
+			leptoskit_auth::Identity::query()
+				.filter(|row| row.id.eq(id))
+				.delete(&system)
+				.await
+				.map_err(|_| ())?;
+		}
 	}
 	Ok(())
 }

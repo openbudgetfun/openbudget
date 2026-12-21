@@ -245,6 +245,42 @@ async fn a_withdrawn_consent_signs_the_linked_account_out_everywhere_body() {
 		(),
 	);
 	assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+	// A withdrawn consent keeps the link: the person may consent again.
+	let links = || {
+		let state = state.clone();
+		async move {
+			leptoskit_auth::Identity::query()
+				.filter(|identity| identity.provider.eq("apple".to_owned()))
+				.count(&state.db.system("openbudget-test"))
+				.await
+				.unwrap()
+		}
+	};
+	assert_eq!(links().await, 1);
+
+	// A deleted Apple account ends the sessions started since and removes
+	// the link, and the same notice sent again is still answered.
+	let again = state
+		.auth
+		.sign_in_with_password(
+			"apple-person@example.com",
+			"Example-password-ForTests-47!",
+			&RequestInfo::default(),
+		)
+		.await
+		.unwrap();
+	let leptoskit_auth::SignInStep::SignedIn(again) = again else {
+		panic!("expected a session");
+	};
+	let again = again.token.expose().to_owned();
+	assert!(live(&again).await);
+	let deleted = json!({"payload": notice(ACCOUNT_DELETE)}).to_string();
+	assert_eq!(post(&state, "application/json", deleted.clone()).await, StatusCode::OK);
+	assert!(!live(&again).await);
+	assert!(live(&sessions[1]).await);
+	assert_eq!(links().await, 0);
+	assert_eq!(post(&state, "application/json", deleted).await, StatusCode::OK);
 }
 
 #[test]
