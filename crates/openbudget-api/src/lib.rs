@@ -11,6 +11,7 @@ pub mod receipt;
 pub mod spending_cuts;
 pub mod tax;
 
+mod account_lifecycle;
 mod accounts;
 mod agent_connections;
 mod budget_structure;
@@ -33,6 +34,7 @@ mod url_parse;
 mod wallet;
 use std::fmt;
 
+pub use account_lifecycle::*;
 pub use accounts::*;
 pub use agent_connections::*;
 pub use billing::*;
