@@ -69,7 +69,7 @@ impl Plan {
 			p.b.write(
 				"account",
 				"create",
-				json!({"entityId":p.b.e.id,"name":"Brokerage","onBudget":false}),
+				json!({"entityId":p.b.e.id,"name":"Brokerage","kind":"checking","currencyCode":p.b.e.base_currency_code,"onBudget":false}),
 			)
 			.await;
 		let id = parse_id(v["id"].as_str().unwrap(), "accountId").unwrap();
@@ -479,7 +479,7 @@ async fn register_and_opening_use_the_same_long_market_legs() {
 		&[("EUR", "0.800000000000000000000000000000000000000001")],
 	)
 	.await;
-	let a=b.write("account","create",json!({"entityId":b.e.id,"name":"Euro","currencyCode":"EUR","openingDate":"2026-06-01","openingBalanceMinor":100})).await;
+	let a=b.write("account","create",json!({"entityId":b.e.id,"name":"Euro","kind":"checking","currencyCode":"EUR","onBudget":true,"openingDate":"2026-06-01","openingBalanceMinor":100})).await;
 	b.post(json!({"accountId":a["id"],"date":"2026-06-01","amountMinor":100,"description":"Second","lines":[]})).await;
 	let rows = Transaction::query()
 		.filter(|t| t.entity_id.eq(b.e.id))

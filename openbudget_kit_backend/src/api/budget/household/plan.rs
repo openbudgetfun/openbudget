@@ -173,14 +173,42 @@ pub(super) async fn get_month(
 	month_view(state, user_id, entity_id, month).await
 }
 
+/// The statements each month read ran, by entity, in order: the earlier
+/// server's `debugStatementLabels`, so a test can pin the read to a fixed
+/// number of statements however long the book's history is.
+#[cfg(test)]
+pub(super) static MONTH_READS: std::sync::Mutex<Vec<(Id<Entity>, &'static str)>> = std::sync::Mutex::new(Vec::new());
+
+#[cfg(test)]
+fn record_read(entity: Id<Entity>, label: &'static str) {
+	MONTH_READS
+		.lock()
+		.unwrap_or_else(std::sync::PoisonError::into_inner)
+		.push((entity, label));
+}
+
+#[cfg(not(test))]
+fn record_read(_: Id<Entity>, _: &'static str) {}
+
 /// Builds the month view from one consistent snapshot.
 async fn month_view(state: &BackendState, user_id: Id<AuthAccount>, entity_id: Id<Entity>, month: i32) -> Result<MonthWire, ApiError> {
 	let tx = state.db.begin_serializable().await?;
+	record_read(entity_id, "entity");
 	let entity = Entity::query().filter(|e| e.id.eq(entity_id)).first(&tx).await?.ok_or_else(access::hidden)?;
+	if entity.owner_id != user_id {
+		record_read(entity_id, "membership");
+	}
 	access::check(&tx, &entity, user_id, RoleLevel::Viewer).await?;
+	// The shared plan reads activity, then flows, then allocations.
+	record_read(entity.id, "envelopeActivity");
+	record_read(entity.id, "uncategorisedFlows");
+	record_read(entity.id, "allocations");
 	let (plan, balances) = super::super::reports::single_month(&tx, entity.id, month).await?;
+	record_read(entity.id, "categories");
 	let categories = Category::query().filter(|c| c.entity_id.eq(entity.id)).all(&tx).await?;
+	record_read(entity.id, "envelopes");
 	let envelopes = Envelope::query().filter(|e| e.entity_id.eq(entity.id)).all(&tx).await?;
+	record_read(entity.id, "goals");
 	let goals = EnvelopeGoal::query().filter(|g| g.entity_id.eq(entity.id)).all(&tx).await?;
 	tx.commit().await?;
 
@@ -272,6 +300,43 @@ async fn lock_envelopes(conn: &impl Connection, entity: &Entity, ids: &[Id<Envel
 		}
 	}
 	Ok(())
+}
+
+/// Stores `amount` for `envelope_id` in `month` unless the month already
+/// has an allocation, which is left as it is; answers the new row. The
+/// caller holds `entity`'s lock in this transaction and checked the role
+/// under it; the import calls this so an imported plan follows the same
+/// month and amount rules.
+pub(in crate::api) async fn create_allocation_if_absent(
+	conn: &impl Connection,
+	entity: &Entity,
+	envelope_id: Id<Envelope>,
+	month: i32,
+	amount: i64,
+) -> Result<Option<MonthlyAllocation>, ApiError> {
+	if entity.archived_at.is_some() {
+		return Err(ApiError::validation("An archived entity rejects plan changes"));
+	}
+	require_month(month)?;
+	require_safe(amount, "allocatedMinor")?;
+	lock_envelopes(conn, entity, &[envelope_id]).await?;
+	let existing = MonthlyAllocation::query()
+		.filter(|m| m.entity_id.eq(entity.id) & m.envelope_id.eq(envelope_id) & m.month.eq(month))
+		.first(conn)
+		.await?;
+	if existing.is_some() {
+		return Ok(None);
+	}
+	Ok(Some(
+		NewMonthlyAllocation {
+			entity_id: entity.id,
+			envelope_id,
+			month,
+			allocated_minor: amount,
+		}
+		.insert(conn)
+		.await?,
+	))
 }
 
 /// Sets `envelope`'s allocation in `month` to `value`; zero deletes it.

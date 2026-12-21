@@ -273,6 +273,66 @@ async fn lock_account(
 	Ok((entity, account))
 }
 
+/// A new money account, before its opening balance.
+pub(in crate::api) struct NewMoneyAccount {
+	pub(in crate::api) name: String,
+	pub(in crate::api) kind: String,
+	pub(in crate::api) currency_code: String,
+	/// `None` takes the kind's own source.
+	pub(in crate::api) balance_source: Option<String>,
+	pub(in crate::api) on_budget: bool,
+	pub(in crate::api) institution_id: Option<Id<Institution>>,
+	pub(in crate::api) note: Option<String>,
+}
+
+/// Creates an account in `entity`, whose row the caller has locked in this
+/// transaction and whose caller's role it has checked under that lock.
+///
+/// The account is validated as `account/create` validates it, placed after
+/// the book's other accounts, and, in a ledger book, linked into the chart
+/// in the same transaction, so no writer (the import included) makes an
+/// account another rule would refuse or one without its ledger link.
+pub(in crate::api) async fn create_in_transaction(
+	tx: &openbudget_db::Tx,
+	entity: &Entity,
+	user_id: Id<AuthAccount>,
+	input: NewMoneyAccount,
+) -> Result<Account, ApiError> {
+	require_writable(entity)?;
+	let name = require_name(&input.name)?;
+	let kind = require_kind(&input.kind)?;
+	let currency = require_currency(&input.currency_code)?;
+	let source = require_source(&kind, input.balance_source.as_deref())?;
+	require_budgetable(&kind, &source, input.on_budget)?;
+	require_institution(tx, input.institution_id).await?;
+	let sort_order = next_sort_order(tx, entity.id).await?;
+	let mut account = NewAccount {
+		entity_id: entity.id,
+		name,
+		kind,
+		currency_code: currency,
+		balance_source: source,
+		balance_minor: 0,
+		on_budget: input.on_budget,
+		institution_id: input.institution_id,
+		plaid_connection_id: None,
+		plaid_account_id: None,
+		reported_balance_minor: None,
+		reported_balance_at: None,
+		ledger_account_id: None,
+		reconciled_through_date: None,
+		note: trimmed(input.note.as_deref()),
+		sort_order,
+		closed_at: None,
+	}
+	.insert(tx)
+	.await?;
+	if entity.accounting_mode == "ledger" {
+		crate::api::books::attach_money_account(tx, entity, &mut account, user_id).await?;
+	}
+	Ok(account)
+}
+
 pub(super) async fn create(
 	state: &BackendState,
 	user_id: Id<AuthAccount>,
@@ -280,18 +340,13 @@ pub(super) async fn create(
 ) -> Result<AccountWire, ApiError> {
 	let entity_id = args.id::<Entity>("entityId")?;
 	let name = require_name(args.str("name")?)?;
-	// The earlier server required `kind` and `currencyCode`; native clients
-	// and main's MCP flows omit them for an everyday account, so they default
-	// to a checking account in the book's own currency.
-	let kind = require_kind(args.opt_str("kind")?.unwrap_or("checking"))?;
-	let currency = args.opt_str("currencyCode")?.map(require_currency).transpose()?;
+	// The earlier server's contract: `kind` and `currencyCode` are required,
+	// and an omitted `onBudget` is off budget, so an opening balance never
+	// lands in Ready to Assign unless the caller asked for it.
+	let kind = require_kind(args.str("kind")?)?;
+	let currency = require_currency(args.str("currencyCode")?)?;
 	let source = require_source(&kind, args.opt_str("balanceSource")?)?;
-	// Omitted, an account is on budget when it can be: a loan or a property
-	// stays off, as the earlier server left it, and an everyday account is on,
-	// as main's clients expect.
-	let on_budget = args
-		.opt_bool("onBudget")?
-		.unwrap_or_else(|| require_budgetable(&kind, &source, true).is_ok());
+	let on_budget = args.opt_bool("onBudget")?.unwrap_or(false);
 	require_budgetable(&kind, &source, on_budget)?;
 	let opening = args.opt_i64("openingBalanceMinor")?;
 	if let Some(amount) = opening {
@@ -303,8 +358,7 @@ pub(super) async fn create(
 	};
 	let institution = args.opt_id::<Institution>("institutionId")?;
 	let note = trimmed(args.opt_str("note")?);
-	let (book, _) = access::require(state, user_id, entity_id, RoleLevel::Editor).await?;
-	let currency = currency.unwrap_or(book.base_currency_code);
+	access::require(state, user_id, entity_id, RoleLevel::Editor).await?;
 
 	let account = state
 		.db
@@ -312,7 +366,6 @@ pub(super) async fn create(
 			let actor = locks::Actor::User(user_id, RoleLevel::Editor);
 			let entity = locks::entity(tx, entity_id, locks::Mode::NoKeyUpdate, actor).await?;
 			require_writable(&entity)?;
-			require_institution(tx, institution).await?;
 			let today = clock::today(&entity)?;
 			let date = opening_date.unwrap_or(today);
 			if date.year() < 1900 {
@@ -322,34 +375,21 @@ pub(super) async fn create(
 			if date > latest {
 				return Err(ApiError::validation("openingDate is after the account source allows"));
 			}
-			let sort_order = next_sort_order(tx, entity_id).await?;
-			let mut account = NewAccount {
-				entity_id,
-				name: name.clone(),
-				kind: kind.clone(),
-				currency_code: currency.clone(),
-				balance_source: source.clone(),
-				balance_minor: 0,
-				on_budget,
-				institution_id: institution,
-				plaid_connection_id: None,
-				plaid_account_id: None,
-				reported_balance_minor: None,
-				reported_balance_at: None,
-				ledger_account_id: None,
-				reconciled_through_date: None,
-				note: note.clone(),
-				sort_order,
-				closed_at: None,
-			}
-			.insert(tx)
+			let mut account = create_in_transaction(
+				tx,
+				&entity,
+				user_id,
+				NewMoneyAccount {
+					name: name.clone(),
+					kind: kind.clone(),
+					currency_code: currency.clone(),
+					balance_source: Some(source.clone()),
+					on_budget,
+					institution_id: institution,
+					note: note.clone(),
+				},
+			)
 			.await?;
-			// A ledger-mode money account mirrors into the chart in the same
-			// transaction, under the entity lock taken above, so it never
-			// exists without its ledger link and audit entry.
-			if entity.accounting_mode == "ledger" {
-				crate::api::books::attach_money_account(tx, &entity, &mut account, user_id).await?;
-			}
 			if let Some(amount) = opening {
 				if source == "transactions" {
 					if amount != 0 {
@@ -516,6 +556,10 @@ pub(super) async fn update(
 				}
 				account.kind = kind.clone();
 			}
+			// The kind's rule speaks first, as in the earlier server: a loan
+			// asked onto the budget is refused for being a loan, whatever its
+			// history.
+			require_budgetable(&account.kind, &account.balance_source, on_budget.unwrap_or(account.on_budget))?;
 			if let Some(next) = on_budget
 				&& next != account.on_budget
 			{
@@ -695,6 +739,9 @@ async fn delete_locked(
 		}
 	}
 	register.settle_balances().await?;
+	// The account's document links (and its transactions') go with it; the
+	// documents themselves stay in the inbox.
+	crate::api::books::unlink_for_account(&register.tx, entity_id, account_id).await?;
 	account.destroy(&register.tx).await?;
 	Ok(())
 }

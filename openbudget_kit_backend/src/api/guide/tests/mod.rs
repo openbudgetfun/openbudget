@@ -223,7 +223,16 @@ pub mod support {
 
 	/// An on-budget account in `entity`.
 	pub async fn account(state: &BackendState, token: &str, entity: &Entity) -> String {
-		id_of(&ok(state, token, "/account/create", serde_json::json!({"entityId": entity.id.to_string(), "name": "Checking"})).await)
+		id_of(
+			&ok(
+				state,
+				token,
+				"/account/create",
+				serde_json::json!({"entityId": entity.id.to_string(), "name": "Checking", "kind": "checking",
+					"currencyCode": entity.base_currency_code, "onBudget": true}),
+			)
+			.await,
+		)
 	}
 
 	/// A dated transaction with `lines` and its stored body.

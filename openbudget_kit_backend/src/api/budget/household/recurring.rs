@@ -54,11 +54,23 @@ pub(super) fn is_due(row: &RecurringTransaction, today: Timestamp) -> bool {
 	row.is_active && row.next_date <= today && row.end_date.is_none_or(|end| row.next_date <= end)
 }
 
+/// The last calendar year a schedule may name. Stepping a year past it
+/// still fits the calendar library, so an advance never overflows.
+const LATEST_YEAR: i32 = 9999;
+
 /// The occurrence after `date`, keeping the day of month where the month
 /// has it (31 January, then 29 February in a leap year). Matches the earlier
 /// core library's `nextOccurrence(frequency, date, date)`.
-pub(super) fn next_occurrence(frequency: &str, date: Timestamp) -> Timestamp {
-	clock::midnight(step_recurrence(date.date_naive(), frequency))
+///
+/// A date past [`LATEST_YEAR`], which only stored data from before the bound
+/// can hold, is refused rather than stepped toward the calendar's end.
+pub(super) fn next_occurrence(frequency: &str, date: Timestamp) -> Result<Timestamp, ApiError> {
+	if chrono::Datelike::year(&date) > LATEST_YEAR {
+		return Err(ApiError::validation(
+			"The recurring schedule's next date is after the supported calendar range",
+		));
+	}
+	Ok(clock::midnight(step_recurrence(date.date_naive(), frequency)))
 }
 
 fn external_id(schedule: &RecurringTransaction, date: Timestamp) -> String {
@@ -97,13 +109,17 @@ fn require_frequency(raw: &str) -> Result<String, ApiError> {
 	Ok(raw.to_owned())
 }
 
-/// A civil date no earlier than 1900.
+/// A civil date from 1900 to the end of [`LATEST_YEAR`].
 fn require_date(args: &Args<'_>, key: &str) -> Result<Option<Timestamp>, ApiError> {
 	let Some(date) = args.opt_date(key)? else {
 		return Ok(None);
 	};
-	if chrono::Datelike::year(&date) < 1900 {
+	let year = chrono::Datelike::year(&date);
+	if year < 1900 {
 		return Err(ApiError::validation(format!("{key} must be a UTC calendar date")));
+	}
+	if year > LATEST_YEAR {
+		return Err(ApiError::validation(format!("{key} is after the supported calendar range")));
 	}
 	Ok(Some(date))
 }
@@ -476,7 +492,7 @@ pub(super) async fn skip_occurrence(
 			if !row.is_active {
 				return Err(ApiError::validation("An inactive recurring transaction cannot skip"));
 			}
-			let next = next_occurrence(&row.frequency, row.next_date);
+			let next = next_occurrence(&row.frequency, row.next_date)?;
 			row.is_active = row.end_date.is_none_or(|end| next <= end);
 			row.next_date = next;
 			row.save(tx).await?;
@@ -528,11 +544,19 @@ pub(super) async fn post_one(
 	}
 }
 
-/// Counts of one sweep.
+/// Counts of one sweep, for the log line. Counts only: never names,
+/// amounts or ids.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct SweepReport {
+	/// Occurrences written.
 	pub posted: usize,
+	/// Schedules that failed and stay due (a missing rate, a closed account).
 	pub failed: usize,
+	/// Books whose schedules could not be listed at all.
+	pub failed_entities: usize,
+	/// Schedules that reached the per-run cap with occurrences still due;
+	/// the next run continues them.
+	pub capped: usize,
 }
 
 /// Posts due schedules of every live entity, the hourly system job.
@@ -554,8 +578,9 @@ async fn sweep(db: &Db, state: Option<&BackendState>) -> SweepReport {
 			Ok(one) => {
 				report.posted += one.posted;
 				report.failed += one.failed;
+				report.capped += one.capped;
 			}
-			Err(_) => report.failed += 1,
+			Err(_) => report.failed_entities += 1,
 		}
 	}
 	report
@@ -573,10 +598,19 @@ pub fn spawn_background(state: &BackendState) {
 			Duration::from_secs(30 * 60),
 			|state, _now| async move {
 				let report = sweep(&state.db, Some(&state)).await;
+				// The runner's line has the totals; this one says which kind
+				// of trouble, so a schedule left due by a missing rate or the
+				// cap is visible without naming it.
+				if report.failed + report.failed_entities + report.capped > 0 {
+					eprintln!(
+						"background: recurring-post schedule failures={} entity failures={} capped={}",
+						report.failed, report.failed_entities, report.capped
+					);
+				}
 				Ok(crate::background::Report {
 					done: report.posted,
-					skipped: 0,
-					failed: report.failed,
+					skipped: report.capped,
+					failed: report.failed + report.failed_entities,
 				})
 			},
 		),
@@ -600,35 +634,73 @@ async fn post_due_for(
 	due.sort_by(|a, b| a.next_date.cmp(&b.next_date).then_with(|| a.id.uuid().cmp(&b.id.uuid())));
 	let mut report = SweepReport::default();
 	for schedule in due.into_iter().filter(|s| is_due(s, today)) {
-		match catch_up(db, actor, schedule.id, today).await.inspect_err(|err| {
+		let run = catch_up(db, actor, schedule.id, today).await;
+		// Occurrences written before a failure stay written and counted.
+		report.posted += run.posted;
+		report.capped += usize::from(run.capped);
+		if let Some(error) = run.error {
+			// A missing rate asks for its backfill, as on main.
 			if let Some(state) = state {
-				super::super::reports::fx::backfill_error(state, err);
+				super::super::reports::fx::backfill_error(state, &error);
 			}
-		}) {
-			Ok(posted) => report.posted += posted,
-			Err(error) if !continue_on_error => return Err(error),
-			Err(_) => report.failed += 1,
+			if !continue_on_error {
+				return Err(error);
+			}
+			report.failed += 1;
 		}
 	}
 	Ok(report)
 }
 
+/// One schedule's catch-up: what it wrote, whether it stopped at the cap
+/// with more due, and the failure that stopped it, if any.
+#[derive(Default)]
+struct CatchUp {
+	posted: usize,
+	capped: bool,
+	error: Option<ApiError>,
+}
+
 /// Posts due occurrences of one schedule, up to the per-run cap.
-async fn catch_up(db: &Db, actor: locks::Actor, id: Id<RecurringTransaction>, today: Timestamp) -> Result<usize, ApiError> {
-	let mut posted = 0;
-	while posted < MAX_OCCURRENCES_PER_RUN {
-		let Some(schedule) = RecurringTransaction::query().filter(|r| r.id.eq(id)).first(db).await? else {
-			break;
+///
+/// A post that finds the schedule moved (a concurrent poster won the
+/// occurrence, or an edit or skip changed it) re-reads it and continues
+/// from where it now stands, as the earlier server did after losing a
+/// race. A schedule still unchanged after that is left for the next run.
+async fn catch_up(db: &Db, actor: locks::Actor, id: Id<RecurringTransaction>, today: Timestamp) -> CatchUp {
+	let mut run = CatchUp::default();
+	let mut tried = None;
+	while run.posted < MAX_OCCURRENCES_PER_RUN {
+		let schedule = match RecurringTransaction::query().filter(|r| r.id.eq(id)).first(db).await {
+			Ok(Some(schedule)) => schedule,
+			Ok(None) => return run,
+			Err(error) => {
+				run.error = Some(error.into());
+				return run;
+			}
 		};
 		if !is_due(&schedule, today) {
-			break;
+			return run;
 		}
-		match post_occurrence(db, actor, id, schedule.next_date, false).await? {
-			Posted::Inserted(_) => posted += 1,
-			Posted::Skipped => break,
+		let attempt = (schedule.next_date, schedule.account_id);
+		if tried == Some(attempt) {
+			return run;
+		}
+		tried = Some(attempt);
+		match post_occurrence(db, actor, id, schedule.next_date, false).await {
+			Ok(Posted::Inserted(_)) => run.posted += 1,
+			Ok(Posted::Skipped) => {}
+			Err(error) => {
+				run.error = Some(error);
+				return run;
+			}
 		}
 	}
-	Ok(posted)
+	run.capped = matches!(
+		RecurringTransaction::query().filter(|r| r.id.eq(id)).first(db).await,
+		Ok(Some(schedule)) if is_due(&schedule, today)
+	);
+	run
 }
 
 enum Posted {
@@ -668,6 +740,13 @@ async fn post_occurrence(
 			|| (!ignore_due && current.end_date.is_some_and(|end| current.next_date > end));
 		if moved {
 			return Ok(Posted::Skipped);
+		}
+		// The register's window: nothing is dated after the book's tomorrow,
+		// so posting a schedule's next occurrence early cannot reach further.
+		if date > clock::today(&entity)? + chrono::Duration::days(1) {
+			return Err(ApiError::validation(
+				"A transaction cannot be dated after the entity today plus one",
+			));
 		}
 		let external = external_id(&current, date);
 		let already = Transaction::query()
@@ -731,7 +810,7 @@ async fn post_occurrence(
 		.await?;
 		// Only the advance is written: a whole-row save would put back a payee
 		// that a concurrent merge just repointed.
-		let next = next_occurrence(&current.frequency, current.next_date);
+		let next = next_occurrence(&current.frequency, current.next_date)?;
 		let active = current.end_date.is_none_or(|end| next <= end);
 		RecurringTransaction::update()
 			.filter(|r| r.id.eq(current.id))
@@ -754,10 +833,10 @@ mod tests {
 
 	#[test]
 	fn next_occurrence_keeps_the_anchor_day_where_it_can() {
-		assert_eq!(next_occurrence("monthly", day(2024, 1, 31)), day(2024, 2, 29));
-		assert_eq!(next_occurrence("yearly", day(2024, 2, 29)), day(2025, 2, 28));
-		assert_eq!(next_occurrence("biweekly", day(2026, 1, 1)), day(2026, 1, 15));
-		assert_eq!(next_occurrence("weekly", day(2026, 12, 28)), day(2027, 1, 4));
-		assert_eq!(next_occurrence("daily", day(2026, 2, 28)), day(2026, 3, 1));
+		assert_eq!(next_occurrence("monthly", day(2024, 1, 31)).unwrap(), day(2024, 2, 29));
+		assert_eq!(next_occurrence("yearly", day(2024, 2, 29)).unwrap(), day(2025, 2, 28));
+		assert_eq!(next_occurrence("biweekly", day(2026, 1, 1)).unwrap(), day(2026, 1, 15));
+		assert_eq!(next_occurrence("weekly", day(2026, 12, 28)).unwrap(), day(2027, 1, 4));
+		assert_eq!(next_occurrence("daily", day(2026, 2, 28)).unwrap(), day(2026, 3, 1));
 	}
 }

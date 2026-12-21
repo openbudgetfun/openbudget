@@ -114,11 +114,19 @@ fn require_can_manage(actor: &str, target: &str) -> Result<(), ApiError> {
 	Ok(())
 }
 
+/// The role a member row grants. A row claiming "owner" (the owner is
+/// `entity.owner_id`, never a row) or an unknown role grants a viewer's
+/// rights, as `access::role_of` reads it, so it is shown and managed as one.
+fn member_role(stored: &str) -> &str {
+	if stored != "owner" && access::ROLES.contains(&stored) { stored } else { "viewer" }
+}
+
 fn normalize_email(raw: Option<&str>) -> Result<Option<String>, ApiError> {
 	let Some(email) = raw.map(|e| e.trim().to_lowercase()).filter(|e| !e.is_empty()) else {
 		return Ok(None);
 	};
-	let valid = email.len() <= 254
+	// The earlier server measured UTF-16 code units, as its strings did.
+	let valid = email.encode_utf16().count() <= 254
 		&& !email.chars().any(char::is_whitespace)
 		&& email
 			.split_once('@')
@@ -150,11 +158,13 @@ fn is_open(invite: &EntityInvite, now: Timestamp) -> bool {
 	invite.accepted_at.is_none() && invite.revoked_at.is_none() && invite.expires_at > now
 }
 
-/// The confirmed email addresses of `user_id`, lower-cased.
+/// The verified email addresses of `user_id`, lower-cased. An invitation
+/// bound to an address joins only someone who proved they receive mail
+/// there.
 async fn emails_of(state: &BackendState, user_id: Id<AuthAccount>) -> Result<HashSet<String>, ApiError> {
 	let system = state.db.system("openbudget-members");
 	let rows = leptoskit_auth::EmailAddress::query()
-		.filter(|e| e.account_id.eq(user_id))
+		.filter(|e| e.account_id.eq(user_id) & e.verified_at.is_not_null())
 		.all(&system)
 		.await?;
 	Ok(rows
@@ -164,7 +174,10 @@ async fn emails_of(state: &BackendState, user_id: Id<AuthAccount>) -> Result<Has
 }
 
 /// An email to show for each of `user_ids` in the people list: the primary
-/// address, else any confirmed one. People without one are left out.
+/// verified address, else any verified one. People without one are left out.
+///
+/// The earlier server showed a profile name first; native accounts hold no
+/// name, so a verified address is the only label there is.
 async fn labels_of(
 	state: &BackendState,
 	user_ids: Vec<Id<AuthAccount>>,
@@ -174,7 +187,7 @@ async fn labels_of(
 	}
 	let system = state.db.system("openbudget-members");
 	let rows = leptoskit_auth::EmailAddress::query()
-		.filter(|e| e.account_id.in_list(user_ids))
+		.filter(|e| e.account_id.in_list(user_ids) & e.verified_at.is_not_null())
 		.all(&system)
 		.await?;
 	let mut labels = HashMap::new();
@@ -214,7 +227,7 @@ pub(super) async fn list(
 	}];
 	out.extend(members.iter().map(|m| MemberWire {
 		user_id: m.user_id.to_string(),
-		role: m.role.clone(),
+		role: member_role(&m.role).to_owned(),
 		label: labels.get(&m.user_id).cloned(),
 		is_you: m.user_id == user_id,
 		joined_at: Some(m.created_at.to_rfc3339()),
@@ -294,10 +307,11 @@ pub(super) async fn invite(
 			Ok::<_, ApiError>((entity, row))
 		})
 		.await?;
-	let email_sent = match (&email, state.auth_mailer.as_ref()) {
-		(Some(to), Some(mailer)) => {
+	let link = join_link(&state.public_origin, &token);
+	let email_sent = match (&email, state.auth_mailer.as_ref(), link) {
+		(Some(to), Some(mailer), Some(link)) => {
 			let inviter = labels_of(state, vec![user_id]).await?.remove(&user_id);
-			let mail = invite_mail(state, to, &entity.name, &role, &token, inviter.as_deref());
+			let mail = invite_mail(to, &entity.name, &role, &link, inviter.as_deref());
 			// The invite stands when delivery fails; the link can still be shared.
 			mailer.send(mail).await.is_ok()
 		}
@@ -340,16 +354,23 @@ fn html_escape(value: &str) -> String {
 		.replace('\'', "&#39;")
 }
 
-fn invite_mail(
-	state: &BackendState,
-	to: &str,
-	entity_name: &str,
-	role: &str,
-	token: &str,
-	inviter: Option<&str>,
-) -> Mail {
-	let origin = state.public_origin.trim_end_matches('/');
-	let link = format!("{origin}/join?invite={token}");
+/// The join link for an email, or `None` when the configured origin is not
+/// an http(s) URL with a host, as the earlier `joinUrlFor` decided: no mail
+/// goes out with a link that cannot open the app. Only the origin is kept;
+/// the path is always `/join`.
+fn join_link(origin: &str, token: &str) -> Option<String> {
+	let origin = url::Url::parse(origin.trim()).ok()?;
+	if !matches!(origin.scheme(), "http" | "https") || origin.host_str().is_none_or(str::is_empty) {
+		return None;
+	}
+	let mut link = origin;
+	link.set_path("/join");
+	link.set_fragment(None);
+	link.query_pairs_mut().clear().append_pair("invite", token);
+	Some(link.to_string())
+}
+
+fn invite_mail(to: &str, entity_name: &str, role: &str, link: &str, inviter: Option<&str>) -> Mail {
 	let name = plain(entity_name);
 	let who = inviter.map_or_else(|| "Someone".to_owned(), plain);
 	let role = role_label(role);
@@ -480,6 +501,15 @@ pub(super) async fn accept_invite(
 			if access::role_of(tx, &entity, user_id).await?.is_some() {
 				return Ok(entity);
 			}
+			// The cap is checked again here, under the book's lock: two
+			// invitations issued while one seat was left cannot both join.
+			let members = EntityMember::query()
+				.filter(|m| m.entity_id.eq(entity.id))
+				.count(tx)
+				.await?;
+			if members + 1 >= MAX_MEMBERS {
+				return Err(ApiError::validation("This budget is full."));
+			}
 			if let Some(email) = &invite.email
 				&& !emails.contains(email)
 			{
@@ -527,7 +557,7 @@ pub(super) async fn change_role(
 				.first(tx)
 				.await?
 				.ok_or_else(|| ApiError::not_found("Member not found"))?;
-			require_can_manage(&caller_role, &member.role)?;
+			require_can_manage(&caller_role, member_role(&member.role))?;
 			require_can_manage(&caller_role, &role)?;
 			member.role = role.clone();
 			member.save(tx).await?;
@@ -572,7 +602,7 @@ pub(super) async fn remove(
 				let member = member
 					.as_ref()
 					.ok_or_else(|| ApiError::not_found("Member not found"))?;
-				require_can_manage(&caller_role, &member.role)?;
+				require_can_manage(&caller_role, member_role(&member.role))?;
 			}
 			let member = member.ok_or_else(|| ApiError::not_found("Member not found"))?;
 			member.destroy(tx).await?;

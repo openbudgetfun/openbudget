@@ -11,6 +11,7 @@ use std::collections::HashSet;
 
 use chrono::Datelike;
 use leptoskit_auth::Account as AuthAccount;
+use openbudget_db::Account;
 use openbudget_db::BudgetTemplate;
 use openbudget_db::BudgetTemplateLine;
 use openbudget_db::Category;
@@ -30,7 +31,6 @@ use openbudget_db::Transaction;
 use openbudget_db::TransactionLine;
 use openbudget_db::TransactionRule;
 use openbudget_db::Transfer;
-use serde_json::json;
 use uuid::Uuid;
 
 use super::access;
@@ -39,7 +39,6 @@ use super::args::Args;
 use super::args::is_civil;
 use super::args::trimmed;
 use super::locks;
-use super::writer;
 use super::writer::MAX_SAFE_MINOR;
 use crate::api::budget::CategoryWire;
 use crate::api::budget::EnvelopeWire;
@@ -47,6 +46,7 @@ use crate::api::budget::GoalWire;
 use crate::api::budget::category_json;
 use crate::api::budget::envelope_json;
 use crate::api::budget::goal_json;
+use crate::api::budget::register::Register;
 use crate::api::codec::ApiError;
 use crate::api::state::BackendState;
 
@@ -93,29 +93,12 @@ fn normalise_tax_code(raw: Option<&str>) -> Option<String> {
 	trimmed(raw)
 }
 
-/// Checks a tax category code against the entity's jurisdiction.
-///
-/// PARITY-SEAM: the earlier server validated codes against its full tax
-/// catalogue per country and entity kind. Native has no catalogue table
-/// yet, so this accepts a dotted code that starts with the entity's own
-/// lowercase country code (`gb.ind.employment` for a GB book) and rejects
-/// anything else with the old message.
+/// Checks a tax category code against the entity's catalogue: a universal
+/// code for its kind anywhere, otherwise a code its country's rule pack
+/// lists for its kind, as the earlier `TaxCatalogueValidation` did. The tax
+/// module owns the catalogue, so both paths share its check.
 fn require_tax_code(entity: &Entity, code: Option<&str>) -> Result<(), ApiError> {
-	let Some(code) = code else {
-		return Ok(());
-	};
-	let prefix = format!("{}.", entity.country_code.to_lowercase());
-	let parts: Vec<&str> = code.split('.').collect();
-	let shaped = code.starts_with(&prefix)
-		&& parts.len() >= 3
-		&& parts.iter().all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_'));
-	if !shaped {
-		return Err(ApiError::validation(format!(
-			"Unknown {} tax category \"{code}\" for {} books",
-			entity.country_code, entity.kind
-		)));
-	}
-	Ok(())
+	crate::api::tax::require_category_code(entity, code)
 }
 
 // ---- categories ----
@@ -149,6 +132,102 @@ async fn next_category_order(conn: &impl Connection, entity_id: Id<Entity>) -> R
 		.map_or(0, |c| c.sort_order.saturating_add(1)))
 }
 
+/// Creates a category at the end of `entity`'s plan. The caller holds the
+/// entity's lock in this transaction and checked the role under it; the
+/// import calls this so an imported group follows the same rules.
+pub(in crate::api) async fn create_category_in(
+	conn: &impl Connection,
+	entity: &Entity,
+	name: &str,
+	is_hidden: bool,
+) -> Result<Category, ApiError> {
+	require_writable(entity, "category")?;
+	let name = require_name(name)?;
+	let sort_order = next_category_order(conn, entity.id).await?;
+	Ok(NewCategory {
+		entity_id: entity.id,
+		name,
+		sort_order,
+		is_hidden,
+	}
+	.insert(conn)
+	.await?)
+}
+
+/// Creates an envelope at the end of `category`, which must belong to
+/// `entity`, under the same preconditions as [`create_category_in`]. Its tax
+/// code is checked against the book's catalogue.
+pub(in crate::api) async fn create_envelope_in(
+	conn: &impl Connection,
+	entity: &Entity,
+	category_id: Id<Category>,
+	name: &str,
+	note: Option<&str>,
+	tax_code: Option<&str>,
+	is_hidden: bool,
+) -> Result<Envelope, ApiError> {
+	require_writable(entity, "envelope")?;
+	let name = require_name(name)?;
+	lock_categories(conn, entity.id, &[category_id]).await?;
+	let tax_code = normalise_tax_code(tax_code);
+	require_tax_code(entity, tax_code.as_deref())?;
+	let sort_order = next_envelope_order(conn, category_id).await?;
+	Ok(NewEnvelope {
+		entity_id: entity.id,
+		category_id,
+		name,
+		sort_order,
+		note: trimmed(note),
+		tax_category_code: tax_code,
+		default_ledger_account_id: None,
+		is_hidden,
+	}
+	.insert(conn)
+	.await?)
+}
+
+/// Sets `envelope`'s goal, creating or replacing it, under the same
+/// preconditions as [`create_category_in`].
+pub(in crate::api) async fn set_goal_in(
+	conn: &impl Connection,
+	entity: &Entity,
+	envelope_id: Id<Envelope>,
+	kind: &str,
+	amount: i64,
+	target: Option<Timestamp>,
+) -> Result<EnvelopeGoal, ApiError> {
+	require_writable(entity, "goal")?;
+	require_goal(kind, amount, target)?;
+	let envelope = lock_envelopes(conn, entity.id, &[envelope_id]).await?.remove(&envelope_id).expect("locked");
+	if envelope.entity_id != entity.id {
+		return Err(ApiError::validation("The envelope changed concurrently; retry the goal update"));
+	}
+	let existing = EnvelopeGoal::query().filter(|g| g.envelope_id.eq(envelope_id)).first(conn).await?;
+	Ok(match existing {
+		Some(mut goal) => {
+			if goal.entity_id != entity.id {
+				return Err(ApiError::validation("The envelope goal belongs to another entity"));
+			}
+			goal.kind = kind.to_owned();
+			goal.amount_minor = amount;
+			goal.target_date = target;
+			goal.save(conn).await?;
+			goal
+		}
+		None => {
+			NewEnvelopeGoal {
+				entity_id: entity.id,
+				envelope_id,
+				kind: kind.to_owned(),
+				amount_minor: amount,
+				target_date: target,
+			}
+			.insert(conn)
+			.await?
+		}
+	})
+}
+
 pub(super) async fn category_create(
 	state: &BackendState,
 	user_id: Id<AuthAccount>,
@@ -160,18 +239,8 @@ pub(super) async fn category_create(
 	let row = state
 		.db
 		.transaction(async |tx| {
-			lock_entity(tx, user_id, entity_id, "category").await?;
-			let sort_order = next_category_order(tx, entity_id).await?;
-			Ok::<_, ApiError>(
-				NewCategory {
-					entity_id,
-					name: name.clone(),
-					sort_order,
-					is_hidden: false,
-				}
-				.insert(tx)
-				.await?,
-			)
+			let entity = lock_entity(tx, user_id, entity_id, "category").await?;
+			create_category_in(tx, &entity, &name, false).await
 		})
 		.await?;
 	Ok(category_json(&row))
@@ -398,23 +467,7 @@ pub(super) async fn envelope_create(
 		.db
 		.transaction(async |tx| {
 			let entity = lock_entity(tx, user_id, found.entity_id, "envelope").await?;
-			lock_categories(tx, entity.id, &[category_id]).await?;
-			require_tax_code(&entity, tax_code.as_deref())?;
-			let sort_order = next_envelope_order(tx, category_id).await?;
-			Ok::<_, ApiError>(
-				NewEnvelope {
-					entity_id: entity.id,
-					category_id,
-					name: name.clone(),
-					sort_order,
-					note: note.clone(),
-					tax_category_code: tax_code.clone(),
-					default_ledger_account_id: None,
-					is_hidden: false,
-				}
-				.insert(tx)
-				.await?,
-			)
+			create_envelope_in(tx, &entity, category_id, &name, note.as_deref(), tax_code.as_deref(), false).await
 		})
 		.await?;
 	Ok(envelope_json(&row))
@@ -601,6 +654,12 @@ pub(super) async fn envelope_reorder(
 /// `reassignToEnvelopeId`; its lines, allocations, goal, rules, recurring
 /// schedules and template lines then move to the destination in the same
 /// transaction. Returns the months whose allocations changed.
+///
+/// A line on a transfer's outgoing leg moves the transfer, so the book of
+/// its other leg must be writable by the caller too. Every such book is
+/// found first and locked with this one in id order, through the register,
+/// before any account or row; a transfer that appears in the meantime
+/// rolls the delete back.
 pub(super) async fn envelope_delete(
 	state: &BackendState,
 	user_id: Id<AuthAccount>,
@@ -609,169 +668,304 @@ pub(super) async fn envelope_delete(
 	let id = args.id::<Envelope>("envelopeId")?;
 	let reassign = args.opt_id::<Envelope>("reassignToEnvelopeId")?;
 	let found = find_envelope(state, user_id, id, RoleLevel::Editor).await?;
-	state
-		.db
-		.transaction(async |tx| {
-			let entity = lock_entity(tx, user_id, found.entity_id, "envelope").await?;
-			let destination = match reassign {
-				None => None,
-				Some(to) if to == id => {
-					return Err(ApiError::validation("An envelope cannot be reassigned to itself"));
-				}
-				Some(to) => {
-					let Some(dest) = Envelope::query().filter(|e| e.id.eq(to)).first(tx).await? else {
-						return Err(ApiError::not_found("Destination envelope not found"));
-					};
-					if dest.entity_id != entity.id {
-						return Err(ApiError::not_found("Destination envelope not found"));
-					}
-					Some(dest)
-				}
-			};
-			// Accounts first, then categories, then envelopes: the order every
-			// writer takes, so two writers never wait on each other in a cycle.
-			let lines = TransactionLine::query().filter(|l| l.envelope_id.eq(Some(id))).all(tx).await?;
-			let header_ids: Vec<Id<Transaction>> = lines.iter().map(|l| l.transaction_id).collect();
-			let headers = if header_ids.is_empty() {
-				Vec::new()
-			} else {
-				Transaction::query().filter(|t| t.id.in_list(header_ids.clone())).all(tx).await?
-			};
-			if destination.is_some() {
-				let accounts: Vec<Uuid> = headers.iter().map(|h| h.account_id.uuid()).collect();
-				locks::rows_in(tx, "account", entity.id, &accounts, locks::Mode::NoKeyUpdate).await?;
-			}
-			let source_category = Envelope::query().filter(|e| e.id.eq(id)).one(tx).await?.category_id;
-			let mut category_ids = vec![source_category];
-			category_ids.extend(destination.as_ref().map(|d| d.category_id));
-			lock_categories(tx, entity.id, &category_ids).await?;
-			let mut envelope_ids = vec![id];
-			envelope_ids.extend(destination.as_ref().map(|d| d.id));
-			let mut locked = lock_envelopes(tx, entity.id, &envelope_ids).await?;
-			let source = locked.remove(&id).expect("locked");
-			let destination = destination.map(|d| locked.remove(&d.id).expect("locked"));
-			let mut months = BTreeSet::new();
-			match &destination {
-				None if !lines.is_empty() => {
-					return Err(ApiError::validation(
-						"An envelope used by transaction lines needs reassignToEnvelopeId",
-					));
-				}
-				None => {
-					// The earlier schema's `ON DELETE SET NULL`: a schedule that
-					// named this envelope posts uncoded rather than against a
-					// row that is gone, which the plan would total but not show.
-					RecurringTransaction::update()
-						.filter(|r| r.entity_id.eq(entity.id) & r.envelope_id.eq(Some(id)))
-						.set(|r| r.envelope_id, None)
-						.run(tx)
-						.await?;
-				}
-				Some(dest) => {
-					reassign_lines(tx, &entity, user_id, &source, dest, headers).await?;
-					months = move_allocations(tx, &source, dest).await?;
-					move_goal(tx, &source, dest).await?;
-					move_rules(tx, &source, dest).await?;
-					move_recurring(tx, &source, dest).await?;
-					move_template_lines(tx, &source, dest).await?;
-				}
-			}
-			source.destroy(tx).await?;
-			Ok::<_, ApiError>(months)
-		})
-		.await
+	let seen = transfer_books(&state.db, id).await?;
+	let mut books: Vec<Id<Entity>> = seen.iter().copied().collect();
+	books.push(found.entity_id);
+	let mut register = Register::lock_books(state, user_id, books, RoleLevel::Editor, false).await?;
+	match delete_envelope_locked(&register, user_id, &found, id, reassign).await {
+		Ok(months) => {
+			register.settle_balances().await?;
+			register.finish().await?;
+			Ok(months)
+		}
+		Err(error) => Err(error),
+	}
 }
 
-/// Moves every line of `source` to `dest`, bumping each header's revision.
-/// A transfer moves only its from-leg's line; the destination leg never
-/// carries an envelope. Reconciled and period-locked rows reject the move.
-async fn reassign_lines(
-	conn: &impl Connection,
-	entity: &Entity,
-	actor: Id<AuthAccount>,
-	source: &Envelope,
-	dest: &Envelope,
-	mut headers: Vec<Transaction>,
-) -> Result<(), ApiError> {
-	if headers.is_empty() {
-		return Ok(());
+/// The books other than the envelope's own that hold a transfer leg paired
+/// with a line coded to `envelope`.
+async fn transfer_books(conn: &impl Connection, envelope: Id<Envelope>) -> Result<BTreeSet<Id<Entity>>, ApiError> {
+	let lines = TransactionLine::query().filter(|l| l.envelope_id.eq(Some(envelope))).all(conn).await?;
+	let ids: Vec<Id<Transaction>> = lines.iter().map(|l| l.transaction_id).collect();
+	if ids.is_empty() {
+		return Ok(BTreeSet::new());
 	}
-	headers.sort_by_key(|h| h.id.uuid());
-	if headers.iter().any(|h| h.entity_id != source.entity_id) {
-		return Err(ApiError::forbidden("An envelope line belongs to another entity"));
-	}
-	let ids: Vec<Id<Transaction>> = headers.iter().map(|h| h.id).collect();
-	let uuids: Vec<Uuid> = ids.iter().map(|id| id.uuid()).collect();
-	locks::rows(conn, "transaction", &uuids, locks::Mode::Update).await?;
-	let lock = writer::period_lock(conn, entity).await?;
 	let transfers = Transfer::query()
 		.filter(|t| t.from_transaction_id.in_list(ids.clone()) | t.to_transaction_id.in_list(ids.clone()))
 		.all(conn)
 		.await?;
-	let peer_ids: Vec<Id<Transaction>> = transfers
-		.iter()
-		.flat_map(|t| [t.from_transaction_id, t.to_transaction_id])
-		.filter(|id| !ids.contains(id))
-		.collect();
-	let peers: HashMap<Id<Transaction>, Transaction> = if peer_ids.is_empty() {
-		HashMap::new()
-	} else {
-		Transaction::query()
-			.filter(|t| t.id.in_list(peer_ids.clone()))
-			.all(conn)
-			.await?
-			.into_iter()
-			.map(|t| (t.id, t))
-			.collect()
+	let legs: Vec<Id<Transaction>> = transfers.iter().flat_map(|t| [t.from_transaction_id, t.to_transaction_id]).collect();
+	if legs.is_empty() {
+		return Ok(BTreeSet::new());
+	}
+	Ok(Transaction::query()
+		.filter(|t| t.id.in_list(legs.clone()))
+		.all(conn)
+		.await?
+		.into_iter()
+		.map(|t| t.entity_id)
+		.collect())
+}
+
+async fn delete_envelope_locked(
+	register: &Register,
+	user_id: Id<AuthAccount>,
+	found: &Envelope,
+	id: Id<Envelope>,
+	reassign: Option<Id<Envelope>>,
+) -> Result<BTreeSet<i32>, ApiError> {
+	let tx = &register.tx;
+	let entity = lock_entity(tx, user_id, found.entity_id, "envelope").await?;
+	let now = transfer_books(tx, id).await?;
+	if now.iter().any(|book| register.locked_book(*book).is_none()) {
+		return Err(ApiError::validation(
+			"A transfer was created while the envelope was being deleted; retry the delete",
+		));
+	}
+	let destination = match reassign {
+		None => None,
+		Some(to) if to == id => {
+			return Err(ApiError::validation("An envelope cannot be reassigned to itself"));
+		}
+		Some(to) => {
+			let Some(dest) = Envelope::query().filter(|e| e.id.eq(to)).first(tx).await? else {
+				return Err(ApiError::not_found("Destination envelope not found"));
+			};
+			if dest.entity_id != entity.id {
+				return Err(ApiError::not_found("Destination envelope not found"));
+			}
+			Some(dest)
+		}
 	};
-	for mut header in headers {
+	// Books, then accounts, then categories, then envelopes: the order every
+	// writer takes, so two writers never wait on each other in a cycle.
+	let lines = TransactionLine::query().filter(|l| l.envelope_id.eq(Some(id))).all(tx).await?;
+	let header_ids: Vec<Id<Transaction>> = lines.iter().map(|l| l.transaction_id).collect();
+	let headers = if header_ids.is_empty() {
+		Vec::new()
+	} else {
+		Transaction::query().filter(|t| t.id.in_list(header_ids.clone())).all(tx).await?
+	};
+	let moving = match destination {
+		Some(_) => Some(Moving::load(tx, headers).await?),
+		None => None,
+	};
+	if let Some(moving) = &moving {
+		// Every book these accounts belong to is locked above.
+		locks::rows(tx, "account", &moving.account_ids(), locks::Mode::NoKeyUpdate).await?;
+	}
+	let source_category = Envelope::query().filter(|e| e.id.eq(id)).one(tx).await?.category_id;
+	let mut category_ids = vec![source_category];
+	category_ids.extend(destination.as_ref().map(|d| d.category_id));
+	lock_categories(tx, entity.id, &category_ids).await?;
+	let mut envelope_ids = vec![id];
+	envelope_ids.extend(destination.as_ref().map(|d| d.id));
+	let mut locked = lock_envelopes(tx, entity.id, &envelope_ids).await?;
+	let source = locked.remove(&id).expect("locked");
+	let destination = destination.map(|d| locked.remove(&d.id).expect("locked"));
+	let mut months = BTreeSet::new();
+	match (&destination, moving) {
+		(None, _) if !lines.is_empty() => {
+			return Err(ApiError::validation(
+				"An envelope used by transaction lines needs reassignToEnvelopeId",
+			));
+		}
+		(None, _) => {
+			// The earlier schema's `ON DELETE SET NULL`: a schedule that
+			// named this envelope posts uncoded rather than against a
+			// row that is gone, which the plan would total but not show.
+			RecurringTransaction::update()
+				.filter(|r| r.entity_id.eq(entity.id) & r.envelope_id.eq(Some(id)))
+				.set(|r| r.envelope_id, None)
+				.run(tx)
+				.await?;
+		}
+		(Some(dest), moving) => {
+			if let Some(moving) = moving {
+				reassign_lines(register, &entity, &source, dest, moving).await?;
+			}
+			months = move_allocations(tx, &source, dest).await?;
+			move_goal(tx, &source, dest).await?;
+			move_rules(tx, &source, dest).await?;
+			move_recurring(tx, &source, dest).await?;
+			move_template_lines(tx, &source, dest).await?;
+		}
+	}
+	source.destroy(tx).await?;
+	Ok(months)
+}
+
+/// The rows a reassignment touches: the headers coded to the envelope, the
+/// transfers among them and each transfer's other leg.
+struct Moving {
+	headers: Vec<Transaction>,
+	transfers: Vec<Transfer>,
+	peers: HashMap<Id<Transaction>, Transaction>,
+	accounts: HashMap<Id<Account>, Account>,
+}
+
+impl Moving {
+	async fn load(conn: &impl Connection, mut headers: Vec<Transaction>) -> Result<Self, ApiError> {
+		headers.sort_by_key(|h| h.id.uuid());
+		let ids: Vec<Id<Transaction>> = headers.iter().map(|h| h.id).collect();
+		let transfers = if ids.is_empty() {
+			Vec::new()
+		} else {
+			Transfer::query()
+				.filter(|t| t.from_transaction_id.in_list(ids.clone()) | t.to_transaction_id.in_list(ids.clone()))
+				.all(conn)
+				.await?
+		};
+		let peer_ids: Vec<Id<Transaction>> = transfers
+			.iter()
+			.flat_map(|t| [t.from_transaction_id, t.to_transaction_id])
+			.filter(|id| !ids.contains(id))
+			.collect();
+		let peers: HashMap<Id<Transaction>, Transaction> = if peer_ids.is_empty() {
+			HashMap::new()
+		} else {
+			Transaction::query()
+				.filter(|t| t.id.in_list(peer_ids.clone()))
+				.all(conn)
+				.await?
+				.into_iter()
+				.map(|t| (t.id, t))
+				.collect()
+		};
+		let account_ids: Vec<Id<Account>> =
+			headers.iter().chain(peers.values()).map(|t| t.account_id).collect();
+		let accounts = if account_ids.is_empty() {
+			HashMap::new()
+		} else {
+			Account::query()
+				.filter(|a| a.id.in_list(account_ids.clone()))
+				.all(conn)
+				.await?
+				.into_iter()
+				.map(|a| (a.id, a))
+				.collect()
+		};
+		Ok(Self { headers, transfers, peers, accounts })
+	}
+
+	fn account_ids(&self) -> Vec<Uuid> {
+		self.accounts.keys().map(|id| id.uuid()).collect()
+	}
+}
+
+/// Moves every line of `source` to `dest` under the register's edit rules,
+/// as the earlier writer's reassignment did. A transfer moves only its
+/// outgoing leg's line; the incoming leg never carries an envelope.
+///
+/// An ordinary movement is refused when reconciled, period-locked or
+/// posted to the books from an import. A transfer is refused when either
+/// leg is reconciled, its legs disagree, either book is archived or
+/// period-locked, either account is closed, or a leg is dated past its
+/// book's tomorrow. A ledger book records each edit in its audit trail and
+/// steps the revision; an envelope-mode book does neither.
+async fn reassign_lines(
+	register: &Register,
+	entity: &Entity,
+	source: &Envelope,
+	dest: &Envelope,
+	moving: Moving,
+) -> Result<(), ApiError> {
+	let tx = &register.tx;
+	let Moving { headers, transfers, peers, accounts } = moving;
+	if headers.is_empty() {
+		return Ok(());
+	}
+	if headers.iter().any(|h| h.entity_id != source.entity_id) {
+		return Err(ApiError::forbidden("An envelope line belongs to another entity"));
+	}
+	let mut rows: Vec<Uuid> = headers.iter().chain(peers.values()).map(|t| t.id.uuid()).collect();
+	rows.sort_unstable();
+	locks::rows(tx, "transaction", &rows, locks::Mode::Update).await?;
+	for header in headers {
 		let transfer = transfers
 			.iter()
 			.find(|t| t.from_transaction_id == header.id || t.to_transaction_id == header.id);
-		if let Some(transfer) = transfer {
-			if transfer.to_transaction_id == header.id {
+		match transfer {
+			Some(transfer) if transfer.to_transaction_id == header.id => {
 				return Err(ApiError::validation("A transfer destination leg cannot carry an envelope"));
 			}
-			let peer_reconciled = peers
-				.get(&transfer.to_transaction_id)
-				.is_some_and(|p| p.status == "reconciled");
-			if header.status == "reconciled" || peer_reconciled {
-				return Err(ApiError::validation("A reconciled transfer unlocks before money can change"));
+			Some(transfer) => {
+				let peer = peers
+					.get(&transfer.to_transaction_id)
+					.ok_or_else(|| ApiError::not_found("Transfer leg not found"))?;
+				require_transfer_move(register, &accounts, &header, peer, entity, dest)?;
+				for leg in [&header, peer] {
+					register.require_transfer_leg_edit(leg).await?;
+				}
 			}
-		} else if header.status == "reconciled" {
-			return Err(ApiError::validation("A reconciled transaction unlocks before its lines change"));
+			None => {
+				if header.status == "reconciled" {
+					return Err(ApiError::validation("A reconciled transaction unlocks before its lines change"));
+				}
+				register.require_line_edit(&header).await?;
+			}
 		}
-		if lock.is_some_and(|lock| header.date <= lock) {
-			return Err(ApiError::validation("The entity period lock rejects this date"));
-		}
-		let stored = TransactionLine::query().filter(|l| l.transaction_id.eq(header.id)).all(conn).await?;
-		let before: Vec<_> = stored
-			.iter()
-			.map(|l| json!({"amountMinor": l.amount_minor, "envelopeId": l.envelope_id.map(|e| e.to_string())}))
-			.collect();
-		for mut line in stored {
+		let stored = TransactionLine::query().filter(|l| l.transaction_id.eq(header.id)).all(tx).await?;
+		for line in &stored {
 			if line.envelope_id == Some(source.id) {
-				line.envelope_id = Some(dest.id);
-				line.save(conn).await?;
+				TransactionLine::update()
+					.filter(|l| l.id.eq(line.id))
+					.set(|l| l.envelope_id, Some(dest.id))
+					.run(tx)
+					.await?;
 			}
 		}
-		header.revision += 1;
-		header.save(conn).await?;
-		if entity.accounting_mode == "ledger" {
-			writer::audit(
-				conn,
-				entity.id,
-				actor,
-				"transactionEdited",
-				"transaction",
-				header.id.uuid(),
-				json!({
-					"before": {"lines": before},
-					"after": {"fromEnvelopeId": source.id.to_string(), "toEnvelopeId": dest.id.to_string()},
-				}),
-			)
-			.await?;
+		let step = register.record_line_edit(&header, &stored).await?;
+		if step > 0 {
+			Transaction::update()
+				.filter(|t| t.id.eq(header.id))
+				.set(|t| t.revision, header.revision + step)
+				.run(tx)
+				.await?;
 		}
+	}
+	Ok(())
+}
+
+/// The earlier writer's transfer checks before its envelope moves.
+fn require_transfer_move(
+	register: &Register,
+	accounts: &HashMap<Id<Account>, Account>,
+	from: &Transaction,
+	to: &Transaction,
+	entity: &Entity,
+	dest: &Envelope,
+) -> Result<(), ApiError> {
+	if from.date != to.date || from.amount_minor >= 0 || to.amount_minor <= 0 {
+		return Err(ApiError::validation(
+			"The transfer legs are inconsistent; repair the transfer before reassigning its envelope",
+		));
+	}
+	let (Some(from_account), Some(to_account)) = (accounts.get(&from.account_id), accounts.get(&to.account_id)) else {
+		return Err(ApiError::validation("The transfer changed concurrently; retry the reassignment"));
+	};
+	if from.entity_id != from_account.entity_id
+		|| to.entity_id != to_account.entity_id
+		|| register.locked_book(to.entity_id).is_none()
+	{
+		return Err(ApiError::validation("The transfer changed concurrently; retry the reassignment"));
+	}
+	if from.status == "reconciled" || to.status == "reconciled" {
+		return Err(ApiError::validation("A reconciled transfer unlocks before money can change"));
+	}
+	for account in [from_account, to_account] {
+		if account.closed_at.is_some() {
+			return Err(ApiError::validation("A closed account rejects transfers"));
+		}
+	}
+	if !from_account.on_budget {
+		return Err(ApiError::validation("An off-budget transfer cannot use an envelope"));
+	}
+	if to.entity_id == entity.id && to_account.on_budget {
+		return Err(ApiError::validation("An internal transfer cannot use an envelope"));
+	}
+	if dest.entity_id != entity.id {
+		return Err(ApiError::not_found("Destination envelope not found"));
 	}
 	Ok(())
 }
@@ -991,35 +1185,7 @@ pub(super) async fn goal_upsert(
 		.db
 		.transaction(async |tx| {
 			let entity = lock_entity(tx, user_id, found.entity_id, "goal").await?;
-			let envelope = lock_envelopes(tx, entity.id, &[envelope_id]).await?.remove(&envelope_id).expect("locked");
-			if envelope.entity_id != entity.id {
-				return Err(ApiError::validation("The envelope changed concurrently; retry the goal update"));
-			}
-			let existing = EnvelopeGoal::query().filter(|g| g.envelope_id.eq(envelope_id)).first(tx).await?;
-			let goal = match existing {
-				Some(mut goal) => {
-					if goal.entity_id != entity.id {
-						return Err(ApiError::validation("The envelope goal belongs to another entity"));
-					}
-					goal.kind = kind.clone();
-					goal.amount_minor = amount;
-					goal.target_date = target;
-					goal.save(tx).await?;
-					goal
-				}
-				None => {
-					NewEnvelopeGoal {
-						entity_id: entity.id,
-						envelope_id,
-						kind: kind.clone(),
-						amount_minor: amount,
-						target_date: target,
-					}
-					.insert(tx)
-					.await?
-				}
-			};
-			Ok::<_, ApiError>(goal)
+			set_goal_in(tx, &entity, envelope_id, &kind, amount, target).await
 		})
 		.await?;
 	Ok(goal_json(&row))

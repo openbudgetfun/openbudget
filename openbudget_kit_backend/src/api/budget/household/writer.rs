@@ -17,16 +17,13 @@
 use std::collections::BTreeSet;
 use std::collections::HashSet;
 
-use leptoskit_auth::Account as AuthAccount;
 use openbudget_db::Account;
-use openbudget_db::AuditEvent;
 use openbudget_db::Connection;
 use openbudget_db::Dialect;
 use openbudget_db::Entity;
 use openbudget_db::Envelope;
 use openbudget_db::Id;
 use openbudget_db::LedgerPeriodLock;
-use openbudget_db::NewAuditEvent;
 use openbudget_db::NewTransaction;
 use openbudget_db::NewTransactionLine;
 use openbudget_db::Payee;
@@ -269,25 +266,3 @@ pub(super) async fn transfer_reach(
 	Ok(reach)
 }
 
-
-/// Writes one audit row, used for ledger-mode envelope reassignments.
-pub(super) async fn audit(
-	conn: &impl Connection,
-	entity_id: Id<Entity>,
-	actor: Id<AuthAccount>,
-	action: &str,
-	subject_type: &str,
-	subject_id: uuid::Uuid,
-	payload: serde_json::Value,
-) -> Result<AuditEvent, ApiError> {
-	Ok(NewAuditEvent {
-		entity_id,
-		actor_id: actor,
-		action: action.to_owned(),
-		subject_type: Some(subject_type.to_owned()),
-		subject_id: Some(subject_id),
-		payload_json: payload.to_string(),
-	}
-	.insert(conn)
-	.await?)
-}

@@ -186,7 +186,13 @@ async fn book(world_db: &openbudget_db::Db, router: &Router, who: &Owner) -> Boo
 	)
 	.await;
 	let envelope = envelope["id"].as_str().unwrap().to_owned();
-	let account = ok(router, s, "/account/create", json!({"entityId":eid,"name":"Current"})).await;
+	let account = ok(
+		router,
+		s,
+		"/account/create",
+		json!({"entityId":eid,"name":"Current","kind":"checking","currencyCode":"GBP","onBudget":true}),
+	)
+	.await;
 	let account = account["id"].as_str().unwrap().to_owned();
 	ok(
 		router,

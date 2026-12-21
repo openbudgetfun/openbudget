@@ -116,8 +116,14 @@ impl Args<'_> {
 	}
 }
 
-/// Parses `raw` and requires it to be a UTC calendar date.
+/// Parses `raw` and requires it to be a UTC calendar date: a bare
+/// `YYYY-MM-DD`, or midnight written in UTC (`Z` or `+00:00`), as the
+/// register reads dates. `01:00+01:00` names the same instant but not a UTC
+/// date, so it is refused rather than normalised.
 pub(super) fn civil_date(raw: &str, key: &str) -> Result<Timestamp, ApiError> {
+	if raw.len() != 10 && !raw.ends_with('Z') && !raw.ends_with("+00:00") {
+		return Err(ApiError::validation(format!("{key} must be a UTC calendar date")));
+	}
 	let parsed = parse_timestamp(raw)
 		.map_err(|_| ApiError::validation(format!("{key} must be a UTC calendar date")))?;
 	if !is_civil(parsed) {
