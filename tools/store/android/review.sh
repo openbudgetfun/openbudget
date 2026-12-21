@@ -102,6 +102,8 @@ check_source() {
 	tree="$(git rev-parse --verify 'HEAD^{tree}')"
 	load_lock
 	approval="$store:$tree:$PACKAGE_ID:$app_version:$build_number:$(printf '%s' "$ANDROID_REVIEW_LOCK" | digest)"
+	hex "${STORE_PLAN_SHA256:-}"
+	approval="$approval:$STORE_PLAN_SHA256"
 	binding="$approval:$EXPECTED_SHA"
 	# A replacement tree must conflict with the original versionCode reservation.
 	slot="$volume/$store-$PACKAGE_ID-$build_number"
@@ -123,19 +125,6 @@ check_source() {
 		;;
 	*) die "unknown review phase" ;;
 	esac
-}
-
-check_plan() {
-	local input="$secret_dir/plan.json"
-	jq -n --arg distribution "$distribution" --arg commit "$EXPECTED_SHA" --arg version "$app_version" \
-		--argjson build "$build_number" '
-		{app_id:"com.openbudget.app", target:"android", platform:"android", distribution:$distribution,
-		 intent:"bootstrap", candidate:{commit:$commit, version:$version, build:$build}, shipped:null}' >"$input"
-	"$lk" release plan --input "$input" | jq -es --slurpfile request "$input" '
-		length == 1 and (.[0] | .route == "store" and (.release_id | type == "string" and test("\\S"))
-		and has("shipped") and ({app_id,target,platform,distribution,intent,shipped,
-			candidate:(.candidate | {commit,version,build})} == $request[0]))
-	' >/dev/null || die "planner rejected the exact Android store release"
 }
 
 verify_artifact() {
@@ -175,7 +164,10 @@ capture() {
 
 check_source
 secret_dir="$(mktemp -d "${RUNNER_TEMP:?}/android-review.XXXXXXXX")"
-if [[ $phase == check || $phase == preflight ]]; then check_plan; fi
+if [[ $phase == check || $phase == preflight ]]; then
+	if [[ $phase == check && $(command -v lk) != "$lk" ]]; then die "signing CLI differs from protected pin"; fi
+	bash scripts/store-plan.sh android "$distribution" "$volume" "$lk"
+fi
 if [[ $phase == check ]] && absent "$slot"; then
 	mkdir "$slot"
 	printf '%s\n' "$binding" >"$slot/source"

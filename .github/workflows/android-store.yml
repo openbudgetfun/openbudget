@@ -217,7 +217,8 @@ jobs:
         if: >-
           steps.verify.outputs.signing == 'true' &&
           (vars.ANDROID_PLAY_REVIEW_ENABLED == 'true' || vars.ANDROID_SOLANA_REVIEW_ENABLED == 'true') &&
-          (vars.ANDROID_REVIEW_LOCK != '' || vars.ANDROID_REVIEW_CAPTURE != '' ||
+          (vars.LK_RELEASE_PLAN != '' || vars.STORE_PLAN_SHA256 != '' ||
+           vars.ANDROID_REVIEW_LOCK != '' || vars.ANDROID_REVIEW_CAPTURE != '' ||
            vars.ANDROID_REVIEW_DECLARATIONS != '')
         run: |
           echo "::error::Only protected environments may provide Android review settings."
@@ -278,6 +279,7 @@ jobs:
       EXPECTED_VERSION: ${{ needs.preflight.outputs.version }}
       BUILD_NUMBER: ${{ needs.preflight.outputs.build_number }}
       REVIEW_ENABLED: ${{ needs.preflight.outputs.play_review }}
+      STORE_PLAN_SHA256: ${{ vars.STORE_PLAN_SHA256 }}
       LK_RELEASE_PLAN: ${{ vars.LK_RELEASE_PLAN }}
       ANDROID_REVIEW_LOCK: ${{ needs.preflight.outputs.play_review == 'true' && vars.ANDROID_REVIEW_LOCK || '' }}
       ANDROID_REVIEW_CAPTURE: ${{ needs.preflight.outputs.play_review == 'true' && vars.ANDROID_REVIEW_CAPTURE || '' }}
@@ -327,7 +329,7 @@ jobs:
         run: bash tools/store/android/review.sh play check
 
       - name: Install pinned Rust toolchain and Android targets
-        if: needs.preflight.outputs.play_review != 'true' || steps.custody.outputs.sign == 'true'
+        if: needs.preflight.outputs.play_review != 'true'
         uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # pinned
         with:
           toolchain: 1.98.0
@@ -408,6 +410,7 @@ jobs:
       EXPECTED_VERSION: ${{ needs.preflight.outputs.version }}
       BUILD_NUMBER: ${{ needs.preflight.outputs.build_number }}
       REVIEW_ENABLED: ${{ needs.preflight.outputs.solana_review }}
+      STORE_PLAN_SHA256: ${{ vars.STORE_PLAN_SHA256 }}
       LK_RELEASE_PLAN: ${{ vars.LK_RELEASE_PLAN }}
       ANDROID_REVIEW_LOCK: ${{ needs.preflight.outputs.solana_review == 'true' && vars.ANDROID_REVIEW_LOCK || '' }}
       ANDROID_REVIEW_CAPTURE: ${{ needs.preflight.outputs.solana_review == 'true' && vars.ANDROID_REVIEW_CAPTURE || '' }}
@@ -457,7 +460,7 @@ jobs:
         run: bash tools/store/android/review.sh solana check
 
       - name: Install pinned Rust toolchain and Android targets
-        if: needs.preflight.outputs.solana_review != 'true' || steps.custody.outputs.sign == 'true'
+        if: needs.preflight.outputs.solana_review != 'true'
         uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # pinned
         with:
           toolchain: 1.98.0
@@ -538,6 +541,7 @@ jobs:
       EXPECTED_VERSION: ${{ needs.preflight.outputs.version }}
       BUILD_NUMBER: ${{ needs.preflight.outputs.build_number }}
       REVIEW_ENABLED: ${{ needs.preflight.outputs.play_review }}
+      STORE_PLAN_SHA256: ${{ vars.STORE_PLAN_SHA256 }}
       LK_RELEASE_PLAN: ${{ vars.LK_RELEASE_PLAN }}
       ANDROID_REVIEW_LOCK: ${{ vars.ANDROID_REVIEW_LOCK }}
       ANDROID_REVIEW_DECLARATIONS: ${{ vars.ANDROID_REVIEW_DECLARATIONS }}
@@ -594,6 +598,7 @@ jobs:
       EXPECTED_VERSION: ${{ needs.preflight.outputs.version }}
       BUILD_NUMBER: ${{ needs.preflight.outputs.build_number }}
       REVIEW_ENABLED: ${{ needs.preflight.outputs.solana_review }}
+      STORE_PLAN_SHA256: ${{ vars.STORE_PLAN_SHA256 }}
       LK_RELEASE_PLAN: ${{ vars.LK_RELEASE_PLAN }}
       ANDROID_REVIEW_LOCK: ${{ vars.ANDROID_REVIEW_LOCK }}
       ANDROID_REVIEW_DECLARATIONS: ${{ vars.ANDROID_REVIEW_DECLARATIONS }}

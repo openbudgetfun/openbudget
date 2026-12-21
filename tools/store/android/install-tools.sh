@@ -64,6 +64,19 @@ verify_sha256() {
 	fi
 }
 
+# Protected review runners already have the approved toolchain. Never replace
+# their pinned planner/build binary with the legacy signing-only download.
+if [[ ${REVIEW_ENABLED:-false} == true ]]; then
+	lk="$(command -v lk)"
+	[[ $lk == "$(jq -er .lk <<<"$ANDROID_REVIEW_LOCK")" ]] || die "unapproved protected build CLI"
+	verify_sha256 "$(jq -er .lk_sha256 <<<"$ANDROID_REVIEW_LOCK")" "$lk" "protected lk"
+	wrapper="$root/android/gradle/wrapper/gradle-wrapper.jar"
+	[[ ! -L $wrapper && ! -e $wrapper ]] || die "unexpected existing Gradle wrapper JAR"
+	verify_sha256 "$GRADLE_WRAPPER_SHA256" "${lk%/*}/gradle-wrapper.jar" "protected Gradle wrapper JAR"
+	install -m 0644 "${lk%/*}/gradle-wrapper.jar" "$wrapper"
+	exit 0
+fi
+
 java_version="$(java -version 2>&1 || true)"
 java_major="$(printf '%s\n' "$java_version" | sed -nE 's/.*version "1\.([0-9]+).*/\1/p' | head -n 1)"
 if [ -z "$java_major" ]; then

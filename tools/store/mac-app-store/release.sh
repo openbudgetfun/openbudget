@@ -100,6 +100,8 @@ verify_approval() {
 	local expected expires now
 	approval="macos:$EXPECTED_TREE:$bundle:$EXPECTED_VERSION:$BUILD_NUMBER:$team:$app_id"
 	approval="$approval:$category:encryption=$encryption:sandbox:network-client=$network:$(printf '%s' "$MAC_STORE_LOCK" | digest)"
+	[[ ${STORE_PLAN_SHA256:-} =~ ^[0-9a-f]{64}$ && ! $STORE_PLAN_SHA256 =~ ^0+$ ]] || die "missing approved request digest"
+	approval="$approval:$STORE_PLAN_SHA256"
 	binding="$approval:$EXPECTED_SHA"
 	case "$phase" in
 	prepare | package)
@@ -274,7 +276,9 @@ review() {
 verify_source
 verify_lock
 verify_approval
-if [[ $phase == prepare || $phase == preflight ]]; then bash scripts/store-plan.sh macos; fi
+if [[ $phase == prepare || $phase == preflight ]]; then
+	bash scripts/store-plan.sh macos mac-app-store "$volume" "$lk"
+fi
 open_slot
 work="$(mktemp -d "${RUNNER_TEMP:?}/openbudget-mac.XXXXXXXX")"
 trap 'rm -rf -- "$work"' EXIT

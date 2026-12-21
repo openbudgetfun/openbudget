@@ -153,7 +153,7 @@ four required references into `op://openbudget/ios-store/`: `IOS_TEAM_ID`,
 in that profile.
 
 The `onepassword+token://openbudget` provider shells out to the 1Password CLI (`op`), so the
-`signed-build` job installs pinned, checksum-verified 1Password CLI `2.43.0` in the credential-free
+hosted `signed-build` job installs pinned, checksum-verified 1Password CLI `2.43.0` in the credential-free
 `install pinned iOS build tools` step via `tools/store/ios/install-tools.sh --with-monosecret`
 before the step that receives `OP_SERVICE_ACCOUNT_TOKEN` or any other signing secret. The unsigned
 `dry-run` job does not install or require `op`, `monosecret`, or 1Password credentials. The workflow
@@ -200,8 +200,11 @@ Leave the repository variable `IOS_REVIEW_ENABLED` unset or false for normal sig
 Manual dispatch always stays on hosted macOS and cannot capture or submit. Before enabling delivery,
 the owner must provide the App Store Connect listing, numeric Apple app ID, team ID, approved
 declarations and all required review information. Nothing here infers compliance answers or app data.
-The current pin is for signing. First verify and pin a compatible released CLI with
-`lk release plan --input FILE` and `lk publish apple` supporting credential-free preflight,
+The hosted pin is for legacy signing. Provision both runner images with the trusted tools,
+including pinned Rust targets, Binaryen, MonoSecret, op and a read-only regular `lk` on PATH
+outside checkout and runner temp. Pin the identical
+binary digest as `IOS_REVIEW_LK_SHA256` in both environments. Require the
+[approved request contract](release-gate.md#approved-store-plans) and `lk publish apple` supporting credential-free preflight,
 digest verification, submission and upload-free resume. No runner, storage, credential or listing
 is provisioned by this change.
 
@@ -229,11 +232,12 @@ is provisioned by this change.
    `LEPTOSKIT_PUBLISH_APPLE_KEY` from `op://openbudget/ios-review/`. No signing fields belong there.
 5. **Before merging**, the account owner reviews the exact MonoChange PR head, listing and
    declarations. Obtain the tree with `git rev-parse '<reviewed-pr-head-sha>^{tree}'` and check
-   the version and build in that tree. Set `IOS_REVIEW_CAPTURE` in `ios-store` to the following
+   the version and build in that tree. Archive the request and set `STORE_PLAN_SHA256` in both
+   environments using the shared runbook. Set `IOS_REVIEW_CAPTURE` in `ios-store` to the following
    value. Only after approving the actual declarations, independently set
    `IOS_REVIEW_DECLARATIONS` in `ios-review` to the same value and set `IOS_REVIEW_MODE=submit`.
 
-   `ios:<40-hex-tree>:com.openbudget.app:<version>:<build>:<team>:<numeric-app-id>`
+   `ios:<40-hex-tree>:com.openbudget.app:<version>:<build>:<team>:<numeric-app-id>:<lk-sha256>:<request-sha256>`
 
    Enable repository routing with `IOS_REVIEW_ENABLED=true` only when ready. Never derive
    approvals from a workflow or mutable branch. A refreshed tree needs a fresh owner decision.

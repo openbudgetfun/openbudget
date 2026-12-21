@@ -54,7 +54,22 @@ MOCK
 cat >"$tmp/bin/lk" <<'MOCK'
 #!/usr/bin/env bash
 set -euo pipefail
-[[ $# == 4 && $1 == release && $2 == plan && $3 == --input ]]
+[[ $1 == release && $2 == plan && $3 == --input ]]
+if [[ $# == 8 ]]; then
+	touch "$FIXTURE/planner-called"
+	[[ $5 == --request-sha256 && $6 == "$STORE_PLAN_SHA256" && $7 == --merged-commit && $8 == "$(git rev-parse HEAD)" ]]
+	[[ $(shasum -a 256 <"$4" | awk '{print $1}') == "$6" && $4 == */"$6/request.json" ]]
+	jq -e --arg tree "tree:$(git rev-parse 'HEAD^{tree}')" '.candidate.commit==$tree' "$4" >/dev/null
+	# This fixture contains a native change, so a patch is invalid.
+	jq --arg sha "$8" '.candidate.commit=$sha |
+		if .previous == null then del(.previous) else . end |
+		if .shipped.evidence == null then del(.shipped.evidence) else . end |
+		if .previous.evidence == null then del(.previous.evidence) else . end |
+		. + {release_id:"r1",reasons:[],
+		route:(if .intent=="patch" then "reject" else "store" end)}' "$4" | jq "${MOCK_PLAN:-.}"
+	exit
+fi
+[[ $# == 4 ]]
 cp "$4" "$FIXTURE/request"
 if [[ -f $FIXTURE/response ]]; then
 	cat "$FIXTURE/response"
@@ -231,10 +246,9 @@ export EXPECTED_SHA="$sha" EXPECTED_VERSION=1.0.0 BUILD_NUMBER=2
 LK_RELEASE_PLAN=false bash "$plan" ios
 [[ ! -e $tmp/request ]]
 export LK_RELEASE_PLAN=true
-for platform in ios android macos; do
+for platform in ios android; do
 	distribution=app-store
 	if [[ $platform == android ]]; then distribution=google-play; fi
-	if [[ $platform == macos ]]; then distribution=mac-app-store; fi
 	bash "$plan" "$platform"
 	jq -e --arg target "$platform" --arg distribution "$distribution" --arg sha "$sha" '
 		. == {app_id:"com.openbudget.app",target:$target,platform:$target,distribution:$distribution,
@@ -254,6 +268,126 @@ LK_RELEASE_PLAN=typo reject bash "$plan" ios
 echo 'invalid' >"$tmp/response"
 reject bash "$plan" ios
 rm "$tmp/response"
+# Protected review plans always come from a pinned, external directory.
+volume="$(cd "$tmp" && pwd -P)/private"
+export RUNNER_TEMP="$tmp/temp" REVIEW_ENABLED=true STORE_PLAN_SHA256
+mkdir -p "$volume" "$RUNNER_TEMP"
+reject bash "$plan" ios
+reject bash "$plan" android
+for workflow in ios-store android-store mac-app-store; do
+	file="$root/.github/workflows/$workflow.yml"
+	grep -Fq "vars.LK_RELEASE_PLAN != ''" "$file"
+	grep -Fq "vars.STORE_PLAN_SHA256 != ''" "$file"
+done
+tree="$(git rev-parse 'HEAD^{tree}')"
+shipped="$(git rev-parse "$ordinary^")"
+for revision in shipped previous; do
+	mkdir -p "$tmp/$revision/native"
+	printf '{"revision":"%s"}\n' "$revision" >"$tmp/$revision/receipt.json"
+	for member in native/inputs.json host.json runtime.json app.wasm data.json codepush.json; do
+		echo synthetic >"$tmp/$revision/$member"
+	done
+done
+digest() { shasum -a 256 <"$1" | awk '{print $1}'; }
+archive() {
+	jq "$1" "$tmp/approved" >"$tmp/approved-bytes"
+	STORE_PLAN_SHA256="$(digest "$tmp/approved-bytes")"
+	dir="$volume/plans/$distribution/$STORE_PLAN_SHA256"
+	mkdir -p "$dir"
+	cp "$tmp/approved-bytes" "$dir/request.json"
+	cp -R "$tmp/shipped" "$tmp/previous" "$dir/"
+}
+reject_archive() {
+	rm -f "$tmp/planner-called"
+	reject "${protected[@]}"
+	[[ ! -e $tmp/planner-called ]] || { echo "unsafe evidence reached the planner" >&2; exit 1; }
+}
+for destination in ios:app-store macos:mac-app-store android:google-play android:solana-dapp-store; do
+	platform="${destination%:*}"
+	distribution="${destination#*:}"
+	protected=(bash "$plan" "$platform" "$distribution" "$volume" "$tmp/bin/lk")
+	jq -n --arg target "$platform" --arg distribution "$distribution" --arg tree "tree:$tree" '
+		{app_id:"com.openbudget.app",target:$target,platform:$target,distribution:$distribution,
+		intent:"bootstrap",candidate:{commit:$tree,version:"1.0.0",build:2},shipped:null}' >"$tmp/approved"
+	archive .
+	"${protected[@]}" >/dev/null
+	if [[ $platform == ios ]]; then
+		echo "$sha" >.git/shallow
+		reject "${protected[@]}"
+		grep -q 'full Git history required' "$tmp/error"
+		rm .git/shallow
+	fi
+	STORE_PLAN_SHA256='' reject "${protected[@]}"
+	LK_RELEASE_PLAN=false reject "${protected[@]}"
+	EXPECTED_SHA="$ordinary" reject "${protected[@]}"
+	reject bash "$plan" "$platform" "$distribution" "$PWD" "$tmp/bin/lk"
+	for mutation in 'del(.shipped)' '.candidate.commit="tree:abc"' '.candidate.build="2"' '.candidate.version="1.0.1"' \
+		'.platform="other"' '.target="other"' '.app_id="other"' '.distribution="other"' '.intent="minor"'; do
+		archive "$mutation"
+		reject "${protected[@]}"
+	done
+	jq --arg base "$shipped" --arg guest "$ordinary" --arg native "$(digest "$tmp/shipped/receipt.json")" \
+		--arg receipt "$(digest "$tmp/previous/receipt.json")" '
+		.intent="major" | .shipped={commit:$base,version:"0.9.0",build:1,evidence:{path:"shipped/receipt.json",sha256:$native}} |
+		.previous={commit:$guest,version:"0.9.1",evidence:{path:"previous/receipt.json",sha256:$receipt}}' \
+		"$tmp/approved" >"$tmp/next"
+	mv "$tmp/next" "$tmp/approved"
+	archive .
+	"${protected[@]}" >/dev/null
+	for mutation in '.route="ota"' '.route="reject"' '.intent="bootstrap"' '.shipped=null' '.shipped.build=2' \
+		'.previous.commit="stale"' 'del(.previous)' '.shipped.evidence.sha256="changed"' '.candidate.commit="stale"' \
+		'del(.shipped.evidence)' 'del(.previous.evidence)' '.previous.evidence.path="other/receipt.json"' \
+		'.candidate.build=99' '.candidate.version="stale"' '.reasons={}' '.release_id=""' '.,.'; do
+		MOCK_PLAN="$mutation" reject "${protected[@]}"
+	done
+	printf ' ' >>"$dir/request.json"
+	reject "${protected[@]}"
+	archive .
+	for revision in shipped previous; do
+		echo changed >"$dir/$revision/receipt.json"
+		reject_archive
+		cp "$tmp/$revision/receipt.json" "$dir/$revision/receipt.json"
+	done
+	for link in previous/receipt.json shipped previous/native; do
+		mv "$dir/$link" "$dir/$link.orig"
+		ln -s "$tmp/$link" "$dir/$link"
+		reject_archive
+		rm "$dir/$link"
+		mv "$dir/$link.orig" "$dir/$link"
+	done
+	for path in receipt.json /shipped/receipt.json ../receipt.json shipped/../receipt.json \
+		shipped//receipt.json shipped/nested/receipt.json .hidden/receipt.json shipped/other.json \
+		'shipped\receipt.json' 'shipped /receipt.json' shipped./receipt.json; do
+		archive ".shipped.evidence.path=\"${path//\\/\\\\}\""
+		reject_archive
+	done
+	archive '.previous.evidence=.shipped.evidence'
+	reject_archive
+	archive '.previous.evidence.path="SHIPPED/receipt.json"'
+	reject_archive
+	archive .
+	mv "$dir" "$dir.orig"
+	ln -s "$dir.orig" "$dir"
+	reject "${protected[@]}"
+	rm "$dir"
+	mv "$dir.orig" "$dir"
+	for mutation in '.intent="bootstrap"' '.intent="patch"' '.shipped.build=2' '.shipped.commit="main"' \
+		".shipped.commit=\"$sha\"" '.previous.evidence.path="/tmp/receipt.json"' \
+		'.shipped.commit="ffffffffffffffffffffffffffffffffffffffff"' '.shipped.evidence.sha256="bad"'; do
+		archive "$mutation"
+		reject "${protected[@]}"
+	done
+	# A planner may conservatively require store delivery with no archived evidence.
+	archive 'del(.previous,.shipped.evidence)'
+	"${protected[@]}" >/dev/null
+	archive '.previous=null | .shipped.evidence=null'
+	"${protected[@]}" >/dev/null
+	archive '.previous.evidence=null'
+	"${protected[@]}" >/dev/null
+done
+unset REVIEW_ENABLED STORE_PLAN_SHA256
+echo "Four protected destinations passed approved bootstrap, shipped ancestry, guest evidence and stale plan tests."
+echo "Separate SDK receipt archives, omitted optional fields, traversal, symlink and tampering tests passed."
 echo 'exit 1' >>"$tmp/bin/lk"
 reject bash "$plan" ios
 echo "Protected planner input, fallback and fail-closed routing tests passed."

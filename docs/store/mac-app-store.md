@@ -29,7 +29,8 @@ and platform `macos`, distribution `mac-app-store` and that commit, version and 
    and runner temp on both machines. Keep it read-only. Require support for release
    planning, unsigned Mac builds, Mac App Store packaging and Apple publishing with
    digest checks, credential-free preflight, manual release and upload-free resume.
-   No compatible pin is supplied here.
+   Require [approved request planning](release-gate.md#approved-store-plans) with the
+   final merge SHA and request digest. No compatible pin is supplied here.
 3. Protect the `mac-app-store` and `mac-app-review` environments with main-only rules
    and owner-only changes. To run unattended, permit the approved workflow to proceed
    after merge. Set `LK_RELEASE_PLAN=true` in each. Keep the lock and approvals exclusively
@@ -95,10 +96,12 @@ Before merging each MonoChange release PR, inspect the exact tree with
 `git rev-parse '<reviewed-head>^{tree}'`. Verify its marketing version, build number,
 listing, sandbox needs and category and encryption answers. Compute the lowercase lock
 digest over the exact stored bytes with `printf '%s' "$MAC_STORE_LOCK" | shasum -a 256`.
-Form the following prefix using lowercase boolean values.
+Archive the store request and set `STORE_PLAN_SHA256` in both environments using the
+[shared runbook](release-gate.md#approved-store-plans). Form the following prefix using
+lowercase boolean values.
 
 ```text
-macos:<tree>:com.openbudget.app:<version>:<build>:<team>:<app-id>:<category>:encryption=<boolean>:sandbox:network-client=<boolean>:<lock-sha256>
+macos:<tree>:com.openbudget.app:<version>:<build>:<team>:<app-id>:<category>:encryption=<boolean>:sandbox:network-client=<boolean>:<lock-sha256>:<request-sha256>
 ```
 
 - In `mac-app-store`, set `MAC_STORE_CAPTURE` to `<prefix>:sign:<expiry>` to approve signing.

@@ -69,7 +69,9 @@ jobs:
       - name: Require environment-only review settings
         if: >-
           github.event_name == 'workflow_run' && vars.IOS_REVIEW_ENABLED == 'true' &&
-          (vars.IOS_REVIEW_CAPTURE != '' || vars.IOS_REVIEW_DECLARATIONS != '' ||
+          (vars.LK_RELEASE_PLAN != '' || vars.STORE_PLAN_SHA256 != '' ||
+           vars.IOS_REVIEW_LK_SHA256 != '' ||
+           vars.IOS_REVIEW_CAPTURE != '' || vars.IOS_REVIEW_DECLARATIONS != '' ||
            vars.IOS_REVIEW_MODE != '' || vars.IOS_REVIEW_ROOT != '' ||
            vars.IOS_REVIEW_VOLUME_ID != '' || vars.IOS_REVIEW_APP_ID != '' ||
            vars.IOS_REVIEW_TEAM_ID != '')
@@ -290,6 +292,8 @@ jobs:
       IOS_REVIEW_CAPTURE: ${{ vars.IOS_REVIEW_CAPTURE }}
       IOS_REVIEW_TEAM_ID: ${{ vars.IOS_REVIEW_TEAM_ID }}
       IOS_REVIEW_APP_ID: ${{ vars.IOS_REVIEW_APP_ID }}
+      STORE_PLAN_SHA256: ${{ vars.STORE_PLAN_SHA256 }}
+      IOS_REVIEW_LK_SHA256: ${{ vars.IOS_REVIEW_LK_SHA256 }}
       LK_RELEASE_PLAN: ${{ vars.LK_RELEASE_PLAN }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -364,15 +368,17 @@ jobs:
         run: bash tools/store/ios/validate-xcode.sh
 
       - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # pinned action
+        if: needs.preflight.outputs.review != 'true'
         with:
           toolchain: 1.98.0
           targets: wasm32-unknown-unknown,aarch64-apple-ios
 
       - name: install pinned iOS build tools
+        if: needs.preflight.outputs.review != 'true'
         shell: bash
         run: bash tools/store/ios/install-tools.sh --with-monosecret
 
-      - name: Check protected store bootstrap route before signing
+      - name: Check store plan and custody before signing
         id: custody
         env:
           EXPECTED_SHA: ${{ needs.preflight.outputs.sha }}
@@ -380,9 +386,10 @@ jobs:
           BUILD_NUMBER: ${{ needs.preflight.outputs.build_number }}
         run: |
           set -euo pipefail
-          bash scripts/store-plan.sh ios
           if [[ $REVIEW_ENABLED == true ]]; then
             bash tools/store/ios/release.sh check-custody
+          else
+            bash scripts/store-plan.sh ios
           fi
 
       - name: build and validate signed IPA from isolated ios_store profile
@@ -443,6 +450,8 @@ jobs:
       EXPECTED_SHA: ${{ needs.preflight.outputs.sha }}
       EXPECTED_VERSION: ${{ needs.preflight.outputs.version }}
       BUILD_NUMBER: ${{ needs.preflight.outputs.build_number }}
+      STORE_PLAN_SHA256: ${{ vars.STORE_PLAN_SHA256 }}
+      IOS_REVIEW_LK_SHA256: ${{ vars.IOS_REVIEW_LK_SHA256 }}
       LK_RELEASE_PLAN: ${{ vars.LK_RELEASE_PLAN }}
       IOS_REVIEW_ROOT: ${{ vars.IOS_REVIEW_ROOT }}
       IOS_REVIEW_VOLUME_ID: ${{ vars.IOS_REVIEW_VOLUME_ID }}
@@ -464,9 +473,6 @@ jobs:
 
       - name: validate Xcode 26 and iPhoneOS SDK 26
         run: bash tools/store/ios/validate-xcode.sh
-
-      - name: Install pinned review tools
-        run: bash tools/store/ios/install-tools.sh --with-monosecret
 
       - name: Verify the store plan and approved IPA without credentials
         id: approval

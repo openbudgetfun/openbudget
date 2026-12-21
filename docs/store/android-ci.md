@@ -85,7 +85,7 @@ harness is [`tests/test_android_store.sh`](../../tests/test_android_store.sh).
   `release.sh` and any protected secret. Only the signed jobs run
   `install-tools.sh`, before any protected secret is exposed, so the pinned `op`
   dependency required by MonoSecret's 1Password provider is installed for
-  signed builds. Review runners must already have it. `release.sh` re-verifies the same source/tag/origin contract
+  hosted signed builds. Both private runner images must already have it. `release.sh` re-verifies the same source/tag/origin contract
   and reuses the checker.
 
 ## Separate protected profiles and keys
@@ -228,10 +228,14 @@ Never turn one on midway through a release. Manual dispatch remains a dry run.
    profile reads `API_KEY` and `KEYPAIR` from `android-solana-review` as
    `LEPTOSKIT_PUBLISH_SOLANA_API_KEY` and `LEPTOSKIT_PUBLISH_SOLANA_KEYPAIR`
    (JSON array of 64 bytes). Never use file paths or include signing fields.
-4. **Wait for trusted delivery binaries.** The installer pin is for builds.
+4. **Wait for trusted delivery binaries.** The hosted installer pin is for legacy builds.
    Pin a reviewed compatible `lk` independently in both runner images. Verify
    the planner supports `google-play` and `solana-dapp-store` as separate
-   Android distributions with the [bootstrap contract](release-gate.md).
+   Android distributions with [approved store plans](release-gate.md#approved-store-plans).
+   Protected jobs use preinstalled tools. Put the pinned `lk` first on PATH,
+   provision `shasum`, Rust targets, Binaryen, SDK, NDK and CMake in the
+   runner image and place the pinned `gradle-wrapper.jar` beside `lk` on signing
+   runners. The installer verifies the binary and wrapper and skips downloads.
    Require local preflight and safe resume for each artifact command. For
    Solana also pin the hardened Rust publisher from `pina-rs/solana_kit`
    built with `mbx build --release --locked` at the audited full revision.
@@ -254,8 +258,10 @@ Never turn one on midway through a release. Manual dispatch remains a dry run.
 Review the actual MonoChange PR. Obtain the tree with
 `git rev-parse '<reviewed-head>^{tree}'`, check its version and build, then
 hash the exact lock text with `printf '%s' "$ANDROID_REVIEW_LOCK" | sha256sum`.
+Archive the distribution's approved request and set `STORE_PLAN_SHA256` in
+both environments using the [shared runbook](release-gate.md#approved-store-plans).
 Set `ANDROID_REVIEW_CAPTURE` in the signing environment to
-`<store>:<tree>:com.openbudget.app:<version>:<build>:<lock-sha256>`, where
+`<store>:<tree>:com.openbudget.app:<version>:<build>:<lock-sha256>:<request-sha256>`, where
 `<store>` is `play` or `solana`. A refreshed tree or changed pin needs fresh approval.
 
 Independently set `ANDROID_REVIEW_DECLARATIONS` in the review environment to
