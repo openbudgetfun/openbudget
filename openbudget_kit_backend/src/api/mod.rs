@@ -13,6 +13,7 @@ pub mod codec;
 pub mod guide;
 mod history;
 pub mod institutions;
+pub mod lifecycle;
 pub mod planning;
 pub mod project;
 mod providers;
@@ -81,11 +82,25 @@ const RPC_ENDPOINTS: &[&str] = &[
 
 /// Builds the complete native LeptosKit API router (RPCs + signed blob storage
 /// + `leptoskit_auth` + `leptoskit_idp` OAuth 2.1 endpoints).
+/// The library's own account deletion URL is not served: people delete
+/// their account through `settings/deleteAccount`
+/// ([`lifecycle::handle_delete_account`]), which disconnects banks and sends
+/// the notice after the commit.
+const NOT_SERVED: &[&str] = &["/auth/account/delete"];
+
+async fn not_served(request: axum::extract::Request, next: axum::middleware::Next) -> Response {
+	if NOT_SERVED.contains(&request.uri().path()) {
+		return axum::response::IntoResponse::into_response(axum::http::StatusCode::NOT_FOUND);
+	}
+	next.run(request).await
+}
+
 pub fn router<S: Clone + Send + Sync + 'static>(state: BackendState) -> Router<S> {
 	let auth_routes = state
 		.auth
 		.router()
-		.route("/auth/native/return", get(providers::browser_return));
+		.route("/auth/native/return", get(providers::browser_return))
+		.layer(axum::middleware::from_fn(not_served));
 	let idp_routes = state.idp.router();
 
 	let mut api_routes = Router::new().route(
@@ -99,6 +114,7 @@ pub fn router<S: Clone + Send + Sync + 'static>(state: BackendState) -> Router<S
 		.route("/invoices/{file}", get(books::delivery::pdf))
 		.route("/invoices/logo/{token}", get(books::delivery::image));
 	api_routes = api_routes.route("/tax/export/{token}", get(tax::download));
+	api_routes = api_routes.route("/account/export/{token}", get(lifecycle::download));
 	for &endpoint in RPC_ENDPOINTS {
 		api_routes = api_routes.route(
 			&format!("/{endpoint}/{{method}}"),
@@ -169,6 +185,14 @@ async fn dispatch_rpc(
 		}
 		("spendingCut", "clearTarget") => {
 			Box::pin(spending_cuts::handle_clear_target(State(state), headers, body)).await
+		}
+
+		// Leaving: account deletion and the whole-account export
+		("settings", "deleteAccount") => {
+			Box::pin(lifecycle::handle_delete_account(&state, &headers)).await
+		}
+		("settings", "createExportLink") => {
+			Box::pin(lifecycle::handle_create_export_link(&state, &headers)).await
 		}
 
 		// Core budgeting, accounts, register, transfers, rules, recurring, reports, FX

@@ -11,8 +11,12 @@ use chrono::Utc;
 use hmac::Hmac;
 use hmac::Mac;
 use leptoskit_auth::Account as AuthAccount;
+use leptoskit_auth::Event as AuthEvent;
+use leptoskit_auth::EventKind as AuthEventKind;
+use openbudget_db::BillingEvent;
 use openbudget_db::Db;
 use openbudget_db::Id;
+use openbudget_db::NewBillingEvent;
 use openbudget_db::NewStripeCustomer;
 use openbudget_db::StripeCheckout;
 use openbudget_db::StripeCustomer;
@@ -28,6 +32,10 @@ use super::errors;
 use super::json;
 use super::plan;
 use crate::api::codec::ApiError;
+
+/// How long a Checkout session stays open (Stripe allows 30 minutes to 24
+/// hours). Account deletion waits this long, plus a margin, for its outcome.
+pub(crate) const CHECKOUT_OPEN_MINUTES: i64 = 60;
 
 /// Where the client sends requests unless a test points it elsewhere.
 pub const STRIPE_API_URL: &str = "https://api.stripe.com";
@@ -100,8 +108,8 @@ impl StripeClient {
 			.ok_or_else(|| errors::provider_failed(PROVIDER, "missing customer id"))
 	}
 
-	/// Creates a subscription Checkout session and returns its id and hosted
-	/// URL.
+	/// Creates a subscription Checkout session, open for
+	/// [`CHECKOUT_OPEN_MINUTES`], and returns its id and hosted URL.
 	///
 	/// # Errors
 	///
@@ -122,6 +130,10 @@ impl StripeClient {
 		if let Some(plan_id) = request.plan_id {
 			fields.push(("subscription_data[metadata][plan]", plan_id));
 		}
+		let expires_at = (Utc::now() + chrono::Duration::minutes(CHECKOUT_OPEN_MINUTES))
+			.timestamp()
+			.to_string();
+		fields.push(("expires_at", &expires_at));
 		fields.push(("success_url", request.success_url));
 		fields.push(("cancel_url", request.cancel_url));
 		if let Some(customer_id) = request.customer_id {
@@ -158,6 +170,111 @@ impl StripeClient {
 		url_from(&response, "missing portal url")
 	}
 
+	/// Cancels a subscription at once, not at its period end. A
+	/// subscription that has already ended is left as it is, and the
+	/// idempotency key makes a repeated request return the first answer.
+	///
+	/// # Errors
+	///
+	/// `BillingProviderException` when Stripe is unreachable or refuses.
+	pub async fn cancel_subscription(&self, secret_key: &str, subscription_id: &str) -> Result<(), ApiError> {
+		let path = format!("/v1/subscriptions/{}", stripe_id(subscription_id)?);
+		let subscription = self.get(&path, secret_key, &[]).await?;
+		if matches!(
+			json::string(subscription.get("status")),
+			Some("canceled" | "incomplete_expired")
+		) {
+			return Ok(());
+		}
+		let request = self
+			.http
+			.delete(format!("{}{path}", self.base_url))
+			.bearer_auth(secret_key)
+			.header("Accept", "application/json")
+			.header("Idempotency-Key", format!("openbudget-cancel-{subscription_id}"));
+		Self::decode(request.send().await).await?;
+		Ok(())
+	}
+
+	/// Refunds what an invoice took, in full. An invoice that took nothing,
+	/// or whose payment was already refunded, is left as it is.
+	///
+	/// # Errors
+	///
+	/// `BillingProviderException` when Stripe is unreachable or refuses, or
+	/// a paid invoice names no payment.
+	pub async fn refund_invoice(&self, secret_key: &str, invoice_id: &str) -> Result<(), ApiError> {
+		let path = format!("/v1/invoices/{}", stripe_id(invoice_id)?);
+		let invoice = self.get(&path, secret_key, &[]).await?;
+		let paid = json::string(invoice.get("status")) == Some("paid")
+			&& invoice.get("amount_paid").and_then(Value::as_i64).unwrap_or(0) > 0;
+		if !paid {
+			return Ok(());
+		}
+		let payment = invoice
+			.get("payments")
+			.and_then(|p| p.get("data"))
+			.and_then(Value::as_array)
+			.and_then(|data| data.first())
+			.and_then(|first| first.get("payment"));
+		let target = object_id(invoice.get("payment_intent"))
+			.map(|id| ("payment_intent", id))
+			.or_else(|| object_id(invoice.get("charge")).map(|id| ("charge", id)))
+			.or_else(|| {
+				object_id(payment.and_then(|p| p.get("payment_intent"))).map(|id| ("payment_intent", id))
+			})
+			.ok_or_else(|| errors::provider_failed(PROVIDER, "paid invoice names no payment"))?;
+		let (field, id) = (target.0, stripe_id(target.1)?);
+		let refunds = self
+			.get("/v1/refunds", secret_key, &[(field, id), ("limit", "1")])
+			.await?;
+		let refunded = refunds
+			.get("data")
+			.and_then(Value::as_array)
+			.is_some_and(|data| !data.is_empty());
+		if refunded {
+			return Ok(());
+		}
+		self.post(
+			"/v1/refunds",
+			secret_key,
+			&[(field, id)],
+			Some(&format!("openbudget-refund-{invoice_id}")),
+		)
+		.await?;
+		Ok(())
+	}
+
+	async fn get(&self, path: &str, secret_key: &str, query: &[(&str, &str)]) -> Result<Value, ApiError> {
+		let request = self
+			.http
+			.get(format!("{}{path}", self.base_url))
+			.query(query)
+			.bearer_auth(secret_key)
+			.header("Accept", "application/json");
+		Self::decode(request.send().await).await
+	}
+
+	async fn decode(sent: Result<reqwest::Response, reqwest::Error>) -> Result<Value, ApiError> {
+		let response = sent.map_err(|_| errors::provider_failed(PROVIDER, "unreachable"))?;
+		let status = response.status();
+		if !status.is_success() {
+			return Err(errors::provider_failed(
+				PROVIDER,
+				&format!("status {}", status.as_u16()),
+			));
+		}
+		let bytes = crate::provider_body::read(response)
+			.await
+			.map_err(|()| errors::provider_failed(PROVIDER, "invalid response"))?;
+		let decoded: Value = serde_json::from_slice(&bytes)
+			.map_err(|_| errors::provider_failed(PROVIDER, "invalid response"))?;
+		if !decoded.is_object() {
+			return Err(errors::provider_failed(PROVIDER, "invalid response"));
+		}
+		Ok(decoded)
+	}
+
 	async fn post_form(
 		&self,
 		path: &str,
@@ -185,28 +302,23 @@ impl StripeClient {
 		if let Some(key) = idempotency_key {
 			request = request.header("Idempotency-Key", key);
 		}
-		let response = request
-			.body(body)
-			.send()
-			.await
-			.map_err(|_| errors::provider_failed(PROVIDER, "unreachable"))?;
-		let status = response.status();
-		if !status.is_success() {
-			return Err(errors::provider_failed(
-				PROVIDER,
-				&format!("status {}", status.as_u16()),
-			));
-		}
-		let bytes = crate::provider_body::read(response)
-			.await
-			.map_err(|()| errors::provider_failed(PROVIDER, "invalid response"))?;
-		let decoded: Value = serde_json::from_slice(&bytes)
-			.map_err(|_| errors::provider_failed(PROVIDER, "invalid response"))?;
-		if !decoded.is_object() {
-			return Err(errors::provider_failed(PROVIDER, "invalid response"));
-		}
-		Ok(decoded)
+		Self::decode(request.body(body).send().await).await
 	}
+}
+
+/// A Stripe object id, checked before it goes into a URL path.
+fn stripe_id(id: &str) -> Result<&str, ApiError> {
+	if !id.is_empty() && id.len() <= 255 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {
+		Ok(id)
+	} else {
+		Err(errors::provider_failed(PROVIDER, "invalid object id"))
+	}
+}
+
+/// An object reference Stripe sends either as its id or expanded.
+fn object_id(value: Option<&Value>) -> Option<&str> {
+	let value = value?;
+	json::string(Some(value)).or_else(|| json::string(value.get("id")))
 }
 
 fn url_from(response: &Value, missing: &str) -> Result<String, ApiError> {
@@ -429,6 +541,11 @@ pub const EVENT_PROVIDER: &str = "stripe";
 pub struct WebhookConfig {
 	pub secret: Option<String>,
 	pub prices: Prices,
+	/// The secret key and API URL, used only to cancel a subscription whose
+	/// account no longer exists. Either missing answers 503 for such an
+	/// event, so Stripe retries once the server is configured.
+	pub secret_key: Option<String>,
+	pub api_url: Option<String>,
 }
 
 /// Verifies and processes one Stripe webhook delivery.
@@ -466,7 +583,9 @@ pub async fn handle_webhook(
 		return Ok((400, "invalid payload"));
 	};
 	let outcome = match kind {
-		"checkout.session.completed" => verify_checkout(db, object).await,
+		"checkout.session.completed" => {
+			verify_checkout(db, config, object, json::string(event.get("id"))).await
+		}
 		"customer.subscription.created"
 		| "customer.subscription.updated"
 		| "customer.subscription.deleted" => {
@@ -481,7 +600,7 @@ pub async fn handle_webhook(
 				id: id.to_owned(),
 				created_at,
 			};
-			record_subscription(db, object, &event, &config.prices, now).await
+			record_subscription(db, config, object, &event, now).await
 		}
 		_ => Ok(()),
 	};
@@ -500,7 +619,12 @@ pub async fn handle_webhook(
 /// was created: the session must be one this server made, for the account
 /// it names and that account's customer. A missing customer link is
 /// restored from the binding; an account's customer is never replaced.
-async fn verify_checkout(db: &Db, checkout: &Value) -> Result<(), ApiError> {
+async fn verify_checkout(
+	db: &Db,
+	config: &WebhookConfig,
+	checkout: &Value,
+	event_id: Option<&str>,
+) -> Result<(), ApiError> {
 	let (Some(session_id), Some(user_id), Some(customer_id)) = (
 		json::string(checkout.get("id")),
 		json::uuid(json::string(checkout.get("client_reference_id"))),
@@ -515,6 +639,19 @@ async fn verify_checkout(db: &Db, checkout: &Value) -> Result<(), ApiError> {
 		.first(db)
 		.await?
 	else {
+		// The binding goes with a deleted account: its payment is undone.
+		if let Some(event_id) = event_id
+			&& deleted_here(db, user_id).await?
+		{
+			return settle_for_deleted_account(
+				db,
+				config,
+				event_id,
+				object_id(checkout.get("subscription")),
+				object_id(checkout.get("invoice")),
+			)
+			.await;
+		}
 		return Err(ApiError::validation("checkout session was not created here"));
 	};
 	if binding.user_id != user_id || binding.customer_id != customer_id {
@@ -556,15 +693,16 @@ async fn verify_checkout(db: &Db, checkout: &Value) -> Result<(), ApiError> {
 }
 
 /// Records a subscription event, only for the customer bound to the account
-/// its metadata names, and only in event order.
+/// its metadata names, and only in event order. A subscription that still
+/// renews for an account deleted here is cancelled and its payment refunded.
 async fn record_subscription(
 	db: &Db,
+	config: &WebhookConfig,
 	subscription: &Value,
 	event: &ProviderEvent,
-	prices: &Prices,
 	now: DateTime<Utc>,
 ) -> Result<(), ApiError> {
-	let Some(update) = parse_subscription(subscription, now, prices) else {
+	let Some(update) = parse_subscription(subscription, now, &config.prices) else {
 		return Ok(());
 	};
 	let Some(customer_id) = json::string(subscription.get("customer")) else {
@@ -575,13 +713,82 @@ async fn record_subscription(
 		.filter(|t| t.user_id.eq(user_id))
 		.first(db)
 		.await?;
-	if bound.is_none_or(|bound| bound.customer_id != customer_id) {
+	let Some(bound) = bound else {
+		let renews = matches!(update.status, EntitlementStatus::Active | EntitlementStatus::PastDue);
+		if renews && deleted_here(db, user_id).await? {
+			return settle_for_deleted_account(
+				db,
+				config,
+				&event.id,
+				Some(&update.external_id),
+				object_id(subscription.get("latest_invoice")),
+			)
+			.await;
+		}
+		return Err(ApiError::forbidden(
+			"subscription customer is not bound to the account",
+		));
+	};
+	if bound.customer_id != customer_id {
 		return Err(ApiError::forbidden(
 			"subscription customer is not bound to the account",
 		));
 	}
 	entitlements::record_event(db, &update, event).await?;
 	Ok(())
+}
+
+/// Whether this server deleted the account: the sign-in library keeps one
+/// entry naming a deleted account's id. An id this server never knew, such
+/// as one from another deployment sharing the Stripe account, is not.
+pub(super) async fn deleted_here(db: &Db, user_id: Id<AuthAccount>) -> Result<bool, ApiError> {
+	let id = user_id.to_string();
+	Ok(AuthEvent::query()
+		.filter(|e| e.kind.eq(AuthEventKind::AccountDeleted) & e.detail.eq(Some(id)))
+		.count(&db.system("billing-webhook-deleted-account"))
+		.await?
+		> 0)
+}
+
+/// Undoes a payment that reached a deleted account: cancels its
+/// subscription at once and refunds the invoice it paid, then stores the
+/// event id, so a redelivery changes nothing. Any failure answers non-2xx
+/// so Stripe retries; nothing is recorded against the deleted account.
+async fn settle_for_deleted_account(
+	db: &Db,
+	config: &WebhookConfig,
+	event_id: &str,
+	subscription: Option<&str>,
+	invoice: Option<&str>,
+) -> Result<(), ApiError> {
+	let seen = BillingEvent::query()
+		.filter(|t| t.provider.eq(EVENT_PROVIDER.to_owned()) & t.event_id.eq(event_id.to_owned()))
+		.count(db)
+		.await?;
+	if seen > 0 {
+		return Ok(());
+	}
+	let (Some(secret_key), Some(api_url)) = (config.secret_key.as_deref(), config.api_url.as_deref()) else {
+		return Err(errors::rail_unavailable("stripe cancellation is not configured"));
+	};
+	let client = StripeClient::new(api_url);
+	if let Some(subscription) = subscription {
+		client.cancel_subscription(secret_key, subscription).await?;
+	}
+	if let Some(invoice) = invoice {
+		client.refund_invoice(secret_key, invoice).await?;
+	}
+	eprintln!("billing: stripe payment for a deleted account cancelled and refunded");
+	match (NewBillingEvent {
+		provider: EVENT_PROVIDER.to_owned(),
+		event_id: event_id.to_owned(),
+	})
+	.insert(db)
+	.await
+	{
+		Ok(_) | Err(openbudget_db::DbError::Conflict { .. }) => Ok(()),
+		Err(error) => Err(error.into()),
+	}
 }
 
 #[cfg(test)]

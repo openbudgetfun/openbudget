@@ -70,11 +70,11 @@ fn serving_rejects_a_malformed_key_without_echoing_it() {
 
 #[test]
 fn the_running_web_binary_mounts_both_reader_routes() {
-	use std::io::Read;
+	use std::io::{BufRead, BufReader, Read};
 	use std::net::TcpListener;
 	use std::net::TcpStream;
+	use std::sync::mpsc;
 	use std::time::Duration;
-	use std::time::Instant;
 
 	struct Server(std::process::Child);
 	impl Drop for Server {
@@ -93,12 +93,26 @@ fn the_running_web_binary_mounts_both_reader_routes() {
 			.env("DATABASE_URL", "sqlite::memory:")
 			.env("opencodeZenApiKey", "synthetic-startup-key")
 			.stdin(Stdio::null())
-			.stdout(Stdio::null())
+			.stdout(Stdio::piped())
 			.stderr(Stdio::null())
 			.spawn()
 			.unwrap(),
 	);
-	let start = Instant::now();
+	// A successful TCP probe can reach a transient listener on the reserved
+	// port before this child binds it. Wait for this server's bind message.
+	let output = server.0.stdout.take().unwrap();
+	let (ready, bound) = mpsc::channel();
+	std::thread::spawn(move || {
+		let listening = format!("listening on http://{address}");
+		for line in BufReader::new(output).lines().map_while(Result::ok) {
+			if line == listening {
+				let _ = ready.send(());
+			}
+		}
+	});
+	bound
+		.recv_timeout(Duration::from_secs(10))
+		.expect("web binary exited or timed out before mounting reader routes");
 	for (method, path) in [
 		(
 			"POST",
@@ -109,24 +123,7 @@ fn the_running_web_binary_mounts_both_reader_routes() {
 			"/api/reader/v1/budgets/00000000-0000-0000-0000-000000000001/jobs/00000000-0000-0000-0000-000000000002",
 		),
 	] {
-		let mut stream = loop {
-			// Until the server binds, the kernel can pick this very port as
-			// the source of the probe and connect the socket to itself.
-			if let Ok(stream) = TcpStream::connect(address)
-				&& stream.local_addr().ok() != stream.peer_addr().ok()
-			{
-				break stream;
-			}
-			assert!(
-				server.0.try_wait().unwrap().is_none(),
-				"web binary exited before mounting reader routes"
-			);
-			assert!(
-				start.elapsed() < Duration::from_secs(10),
-				"web binary did not bind"
-			);
-			std::thread::sleep(Duration::from_millis(20));
-		};
+		let mut stream = TcpStream::connect_timeout(&address, Duration::from_secs(2)).unwrap();
 		stream
 			.set_read_timeout(Some(Duration::from_secs(2)))
 			.unwrap();

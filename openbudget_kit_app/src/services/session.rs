@@ -243,13 +243,10 @@ impl Session {
 			.with_untracked(|entities| entities.keys().cloned().collect())
 	}
 
-	#[cfg(any(
-		test,
-		all(target_arch = "wasm32", any(feature = "web", feature = "native"))
-	))]
-	pub(crate) fn forget_entity(&self, id: &str) {
+	/// Drops a deleted budget from the budgets this session knows.
+	pub(crate) fn forget_entity(&self, entity_id: &str) {
 		self.entities.update(|known| {
-			known.remove(id);
+			known.remove(entity_id);
 		});
 	}
 
@@ -310,6 +307,16 @@ impl Session {
 	pub(crate) fn email(&self) -> Option<String> {
 		let state = self.lock_state();
 		state.credentials.as_ref().and(state.email.clone())
+	}
+
+	/// Whether this session's server lets people delete their own account.
+	/// Without it, deletion is a request to support.
+	pub(crate) fn self_serve_deletion(&self) -> bool {
+		let state = self.lock_state();
+		state
+			.credentials
+			.as_ref()
+			.is_some_and(|credentials| credentials.self_serve_deletion)
 	}
 
 	/// Changes whenever the signed-in account is replaced or removed.

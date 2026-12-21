@@ -55,7 +55,9 @@ pub fn request_info_from_headers(headers: &HeaderMap) -> RequestInfo {
 	}
 }
 
-pub(super) fn sign_in_to_wire(sign_in: leptoskit_auth::SignIn) -> AuthSuccessWire {
+/// `scope_names` carries [`super::lifecycle::SELF_SERVE_DELETION_SCOPE`]
+/// when this server lets people delete their own account.
+pub(super) fn sign_in_to_wire(state: &BackendState, sign_in: leptoskit_auth::SignIn) -> AuthSuccessWire {
 	AuthSuccessWire {
 		auth_strategy: "leptoskit".to_owned(),
 		token: sign_in.token.expose().to_owned(),
@@ -66,7 +68,7 @@ pub(super) fn sign_in_to_wire(sign_in: leptoskit_auth::SignIn) -> AuthSuccessWir
 			.or_else(|| Some(sign_in.session.expires_at.to_rfc3339())),
 		refresh_token: sign_in.refresh.map(|r| r.expose().to_owned()),
 		auth_user_id: sign_in.session.account_id.to_string(),
-		scope_names: Vec::new(),
+		scope_names: super::lifecycle::session_scopes(state),
 	}
 }
 
@@ -102,7 +104,7 @@ pub async fn handle_login(
 	let SignInStep::SignedIn(sign_in) = step else {
 		return Err(ApiError::auth_required());
 	};
-	Ok(encode_response(fmt, &sign_in_to_wire(*sign_in)))
+	Ok(encode_response(fmt, &sign_in_to_wire(&state, *sign_in)))
 }
 
 #[derive(Deserialize)]
@@ -351,7 +353,7 @@ pub async fn register_email_password(
 	let SignInStep::SignedIn(sign_in) = step else {
 		return Err(ApiError::auth_required());
 	};
-	Ok(sign_in_to_wire(*sign_in))
+	Ok(sign_in_to_wire(state, *sign_in))
 }
 
 pub async fn handle_finish_registration(
@@ -541,7 +543,7 @@ pub async fn handle_refresh(
 		.refresh(&token, &info)
 		.await
 		.map_err(|_| ApiError::refresh_token_expired())?;
-	Ok(encode_response(fmt, &sign_in_to_wire(refreshed)))
+	Ok(encode_response(fmt, &sign_in_to_wire(&state, refreshed)))
 }
 
 /// Initiates manual review only. Support looks up the primary contact for
@@ -1739,7 +1741,7 @@ mod tests {
 	}
 
 	#[tokio::test]
-	async fn disabled_account_deletion_refuses_authenticated_request_and_preserves_shared_budget() {
+	async fn library_deletion_route_stays_off_and_a_refused_deletion_preserves_shared_budget() {
 		use leptoskit_auth::Account;
 		use openbudget_db::Entity;
 		use openbudget_db::EntityMember;
@@ -1807,18 +1809,26 @@ mod tests {
 			)
 			.await
 			.unwrap();
-		assert_eq!(response.status(), StatusCode::NOT_IMPLEMENTED);
-		let refused: leptoskit_auth::ErrorResponse = serde_json::from_slice(
-			&to_bytes(response.into_body(), usize::MAX).await.unwrap(),
-		)
-		.expect("unsupported refusal JSON");
-		assert_eq!(refused.error, "unsupported");
-		assert_eq!(
-			refused.message,
-			"this app doesn't let accounts be deleted here"
-		);
-		assert_eq!(refused.retry_after, None);
+		// Not served: `settings/deleteAccount` is the one way in.
+		assert_eq!(response.status(), StatusCode::NOT_FOUND);
 
+		// Every deletion runs OpenBudget's erasure, which refuses while a
+		// subscription renews; a refused deletion changes nothing.
+		let now = chrono::Utc::now();
+		crate::billing::record(
+			&state.db,
+			&crate::billing::SubscriptionUpdate {
+				user_id: owner_id,
+				source: crate::billing::EntitlementSource::Stripe,
+				external_id: "sub_deletion_owner".into(),
+				status: crate::billing::EntitlementStatus::Active,
+				current_period_start: now - chrono::Duration::days(1),
+				current_period_end: now + chrono::Duration::days(29),
+				plan_id: None,
+			},
+		)
+		.await
+		.unwrap();
 		let direct_refusal = state.auth.delete_account(owner_id, &info).await;
 		assert!(matches!(direct_refusal, Err(AuthError::DeleteRefused(_))));
 

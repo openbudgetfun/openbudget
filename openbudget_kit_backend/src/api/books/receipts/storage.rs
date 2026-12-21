@@ -20,12 +20,15 @@ use axum::response::IntoResponse;
 use axum::response::Response;
 use chrono::Duration;
 use chrono::Utc;
+use openbudget_db::Dialect;
 use openbudget_db::Id;
 use openbudget_db::NewObjectBlob;
 use openbudget_db::ObjectBlob;
 use openbudget_db::Read;
 use openbudget_db::ReceiptAttachment;
+use openbudget_db::Statement;
 use openbudget_db::Tx;
+use openbudget_db::Value;
 use serde::Deserialize;
 use uuid::Uuid;
 
@@ -191,7 +194,7 @@ fn verify(state: &BackendState, q: &BlobQuery, method: &str, bound: &[&str]) -> 
 }
 
 /// The stage an upload path names, when it is still pending.
-async fn pending_stage(state: &BackendState, path: &str) -> Result<ReceiptAttachment, ApiError> {
+async fn pending_stage(db: &impl Read, path: &str) -> Result<ReceiptAttachment, ApiError> {
 	let gone = || ApiError::not_found("Receipt not found.");
 	let mut parts = path.split('/');
 	let (Some("receipts"), Some(entity), Some(receipt), None) =
@@ -203,13 +206,27 @@ async fn pending_stage(state: &BackendState, path: &str) -> Result<ReceiptAttach
 	let receipt = Uuid::parse_str(receipt).map_err(|_| gone())?;
 	let row = ReceiptAttachment::query()
 		.filter(|r| r.id.eq(Id::from_uuid(receipt)) & r.entity_id.eq(Id::from_uuid(entity)))
-		.first(&state.db)
+		.first(db)
 		.await?
 		.ok_or_else(gone)?;
 	if upload_path(&row) != path || row.expires_at.is_none_or(|at| at <= Utc::now()) {
 		return Err(gone());
 	}
 	Ok(row)
+}
+
+/// Holds the budget's row as every book write does (`FOR NO KEY UPDATE` on
+/// PostgreSQL; SQLite runs one writer at a time).
+async fn lock_budget(tx: &Tx, budget: Id<openbudget_db::Entity>) -> Result<(), ApiError> {
+	if tx.dialect() != Dialect::Postgres {
+		return Ok(());
+	}
+	tx.fetch(Statement {
+		sql: r#"SELECT "id" FROM "entity" WHERE "id" = $1 FOR NO KEY UPDATE"#.into(),
+		args: vec![Value::Uuid(budget.uuid())],
+	})
+	.await?;
+	Ok(())
 }
 
 /// `POST /api/storage/v1/blob`: one upload of one pending stage, exactly
@@ -229,7 +246,7 @@ pub async fn handle_blob_upload(
 			"The upload does not match the size it was begun with.",
 		));
 	}
-	let row = pending_stage(&state, &q.path).await?;
+	let row = pending_stage(&state.db, &q.path).await?;
 	if usize::try_from(row.size_bytes).ok() != Some(body.len()) {
 		return Err(ApiError::validation(
 			"The upload does not match the size it was begun with.",
@@ -242,23 +259,36 @@ pub async fn handle_blob_upload(
 	if blob(&state.db, &q.path).await?.is_some() {
 		return Err(already());
 	}
-	// The unique storage path decides between two uploads that race here.
-	let inserted = NewObjectBlob {
-		storage_path: q.path.clone(),
-		content_type: row.mime_type.clone(),
-		sha256: BackendState::sha256_hex(&body),
-		bytes: body.to_vec(),
-		// The stage row, not the object, carries the expiry; cleanup on the
-		// next upload removes an abandoned stage and its object together.
-		expires_at: None,
-	}
-	.insert(&state.db)
-	.await;
-	if inserted.is_err() {
+	let inserted = state
+		.db
+		.transaction(async |tx| {
+			// Deleting the budget holds its row until its files are gone, so
+			// this upload either lands first and is deleted with them, or
+			// finds its stage gone and stores nothing.
+			lock_budget(tx, row.entity_id).await?;
+			pending_stage(tx, &q.path).await?;
+			// The unique storage path decides between two uploads that race
+			// here.
+			NewObjectBlob {
+				storage_path: q.path.clone(),
+				content_type: row.mime_type.clone(),
+				sha256: BackendState::sha256_hex(&body),
+				bytes: body.to_vec(),
+				// The stage row, not the object, carries the expiry; cleanup
+				// on the next upload removes an abandoned stage and its object
+				// together.
+				expires_at: None,
+			}
+			.insert(tx)
+			.await?;
+			Ok::<_, ApiError>(())
+		})
+		.await;
+	if let Err(error) = inserted {
 		if blob(&state.db, &q.path).await?.is_some() {
 			return Err(already());
 		}
-		inserted?;
+		return Err(error);
 	}
 	Ok(StatusCode::OK.into_response())
 }

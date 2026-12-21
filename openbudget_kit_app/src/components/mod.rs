@@ -9,6 +9,7 @@ pub mod assistant_view;
 pub mod balances;
 pub(crate) mod books_admin;
 pub(crate) mod books_chrome;
+pub(crate) mod budget_delete;
 pub(crate) mod budget_navigation;
 pub(crate) mod budget_picker;
 pub(crate) mod budget_shell;

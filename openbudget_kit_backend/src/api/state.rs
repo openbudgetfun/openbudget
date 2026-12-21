@@ -188,21 +188,6 @@ pub struct BackendState {
 /// Reads one named server-held setting. Never logged, never sent to a client.
 type SecretLookup = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
 
-/// Refuses every account deletion, including direct `Auth::delete_account`
-/// calls, until OpenBudget can safely erase account-owned rows and shared data.
-struct RefuseAccountDeletion;
-
-impl leptoskit_auth::OnDeleteAccount for RefuseAccountDeletion {
-	async fn on_delete_account(
-		_tx: &openbudget_db::Tx,
-		_account: Id<AuthAccount>,
-	) -> leptoskit_auth::Result<()> {
-		Err(leptoskit_auth::AuthError::delete_refused(
-			"account deletion is disabled until data erasure is safe",
-		))
-	}
-}
-
 #[derive(Clone)]
 pub struct PendingCode {
 	pub kind: &'static str,
@@ -263,10 +248,14 @@ impl BackendState {
 			.origin(&origin)
 			.app_name("OpenBudget")
 			.mailer(mailbox.clone())
-			// Keep self-service deletion off and refuse direct deletion until app cleanup
-			// and shared-data guards are installed.
-			.account_deletion(false)
-			.on_delete_account::<RefuseAccountDeletion>()
+			// On for `Auth::delete_own_account`, which `settings/deleteAccount`
+			// calls for its recent sign-in check. The library's own
+			// `/auth/account/delete` URL is not served (`api::router`): only
+			// `settings/deleteAccount` disconnects banks and sends the notice
+			// after the commit. Every deletion, however started, runs
+			// OpenBudget's erasure in the same transaction.
+			.account_deletion(true)
+			.on_delete_account::<super::lifecycle::AccountErasure>()
 			.passwords(PasswordOptions {
 				min_length: 8,
 				breach_check: false,
@@ -382,6 +371,18 @@ impl BackendState {
 	pub fn invalidate_user_sessions(&self, user_id: Id<AuthAccount>) {
 		if let Ok(mut cache) = self.session_cache.write() {
 			cache.retain(|_, (uid, _)| *uid != user_id);
+		}
+	}
+
+	/// Forgets everything cached about a deleted account: its sessions, its
+	/// access tokens, its roles, and the budgets it owned.
+	pub(crate) fn forget_account(&self, user_id: Id<AuthAccount>, budgets: &[Id<Entity>]) {
+		self.invalidate_user_sessions(user_id);
+		if let Ok(mut cache) = self.entity_cache.write() {
+			cache.retain(|(uid, eid), _| *uid != user_id && !budgets.contains(eid));
+		}
+		if let Ok(mut cache) = self.pat_cache.write() {
+			cache.retain(|_, (pat, _)| pat.user_id != user_id);
 		}
 	}
 

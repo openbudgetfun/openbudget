@@ -231,15 +231,18 @@ impl Screen {
 					screen.navigation.replace(Budgets::new());
 					return;
 				}
-				Err(SessionError::Request(Error::Server {
-					exception: Some(ServerException::Validation),
-					..
-				})) => En.budget_delete_mismatch(),
-				Err(SessionError::Request(Error::Server {
-					exception: Some(ServerException::Forbidden),
-					..
-				})) => En.budget_delete_owner(),
-				Err(_) => En.budget_delete_failed(),
+				Err(error) => {
+					use crate::components::budget_delete;
+					match budget_delete::refusal(&error) {
+						// Already gone: nothing of it is left to show here.
+						openbudget_api::BudgetDeletionRefusal::Gone => {
+							screen.deleting.set(None);
+							screen.navigation.replace(Budgets::new());
+							return;
+						}
+						refusal => budget_delete::refusal_text(refusal),
+					}
+				}
 			};
 			screen.stage.set(Stage::Ready(before));
 			screen.error.set(Some((Part::Delete, message.to_owned())));
@@ -1096,55 +1099,23 @@ fn delete_part(screen: &Screen, entity: &Entity, busy: Option<&'static str>) -> 
 				}),
 		);
 	};
-	let matches = typed == entity.name;
-	let field = {
-		let screen = screen.clone();
-		TextInput()
-			.keyboard(Keyboard::Text)
-			.value(typed.clone())
-			.placeholder(entity.name.clone())
-			.on_change(move |text| {
-				screen.error.set(None);
-				screen.deleting.set(Some(text.to_owned()));
-			})
-	};
-	let delete = {
-		let screen = screen.clone();
-		let name = entity.name.clone();
-		SketchButton(if busy.is_some() {
-			En.budget_deleting()
-		} else {
-			En.budget_delete_confirm()
-		})
-		.class("min-[600px]:w-auto")
-		.unavailable(
-			busy.map(str::to_owned)
-				.or_else(|| (!matches).then(|| En.budget_delete_field(&entity.name))),
-		)
-		.on_press(move || screen.delete(name.clone()))
-	};
-	let keep = screen.clone();
-	Some(
-		View()
-			.role(Role::Group)
-			.aria_label(En.budget_delete_open())
-			.class("gap-3 rounded-lg p-3")
-			.class(crate::theme::BG_MIST)
-			.child(Text(En.budget_delete_warning(&entity.name)).class("text-base"))
-			.child(labeled_editor(&En.budget_delete_field(&entity.name), field, 48))
-			.children(error(screen, Part::Delete))
-			.child(
-				View()
-					.class("flex-row flex-wrap items-center gap-3")
-					.child(delete)
-					.child(
-						calm::action(En.budget_delete_keep()).on_press(move || {
-							keep.deleting.set(None);
-							keep.error.set(None);
-						}),
-					),
-			),
-	)
+	let (typing, deleting, keep) = (screen.clone(), screen.clone(), screen.clone());
+	let name = entity.name.clone();
+	Some(crate::components::budget_delete::form(
+		&entity.name,
+		&typed,
+		busy.is_some(),
+		error(screen, Part::Delete),
+		move |text| {
+			typing.error.set(None);
+			typing.deleting.set(Some(text));
+		},
+		move || deleting.delete(name.clone()),
+		move || {
+			keep.deleting.set(None);
+			keep.error.set(None);
+		},
+	))
 }
 
 fn appearance_choice() -> Element {
@@ -1234,14 +1205,49 @@ fn shortcuts_sheet(screen: &Screen) -> Element {
 
 /// Who is signed in, and signing out. From 600 points the sidebar's foot
 /// already has Sign out on every screen, so only a phone repeats it here.
-fn account(navigation: &Navigation, session: &Session) -> Element {
+fn account(navigation: &Navigation, session: &Session, entity_id: &str) -> Element {
 	let email = session.email();
 	View()
 		.class("w-full gap-3")
 		.child(calm::section_heading("Your account"))
 		.children(email.map(|email| fact("Signed in as", email)))
-		.child(crate::components::account_deletion::request(session))
-		.child(sign_out(navigation, session.clone()).class("self-start min-[600px]:hidden"))
+		.child(delete_account(navigation, session, entity_id))
+		.child(account_actions(navigation, session, entity_id))
+}
+
+/// Where the server lets people delete their own account, the way to its
+/// page; elsewhere the request to support.
+fn delete_account(navigation: &Navigation, session: &Session, entity_id: &str) -> Element {
+	if !session.self_serve_deletion() {
+		return crate::components::account_deletion::request(session);
+	}
+	let navigation = navigation.clone();
+	let route = crate::routes::DeleteAccount::new(entity_id);
+	calm::action(openbudget_messages::Messages::account_life_delete_entry(&openbudget_messages::En))
+		.class("self-start")
+		.on_press(move || navigation.navigate(route.clone()))
+}
+
+/// Account settings, and on a phone Sign out beside it on one line.
+fn account_actions(navigation: &Navigation, session: &Session, entity_id: &str) -> Element {
+	let label =
+		openbudget_messages::Messages::account_life_settings_title(&openbudget_messages::En);
+	View()
+		.class("flex-row flex-wrap items-center gap-x-3")
+		.child(
+			navigation
+				.link(crate::routes::AccountSettings::new(entity_id), label)
+				.role(Role::Link)
+				.class(BODY)
+				.class("min-h-11 min-w-11 justify-center rounded-lg px-2")
+				.class(crate::theme::HOVER_BG_MIST)
+				.child(
+					Text(label)
+						.class("text-base font-semibold")
+						.class(crate::theme::TEXT_BALLPOINT),
+				),
+		)
+		.child(sign_out(navigation, session.clone()).class("min-[600px]:hidden"))
 }
 
 #[component]
@@ -1362,7 +1368,7 @@ pub fn Page(route: &More, navigation: &Navigation) -> Element {
 						.child(appearance_choice())
 						.children(keyboard)
 						.child(ai_connections::section(ai_apps))
-						.child(account(navigation, &session))
+						.child(account(navigation, &session, &route.entity_id))
 						.child(private_mode::section(private_open))
 						.child(plans::section(navigation, &route.entity_id))
 						.child(crate::components::budget_picker::worth::settings(&session, &route.entity_id))
