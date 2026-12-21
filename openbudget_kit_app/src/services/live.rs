@@ -116,6 +116,9 @@ fn drive(session: &Session, navigation: &Navigation, id: &str, removed: impl Fn(
 	use super::foreground;
 	use super::session::SessionError;
 	let generation = session.generation();
+	if unsupported(generation) {
+		return;
+	}
 	let in_budget = crate::navigation::entity_id(&navigation.current()).is_some();
 	let key = (generation, id, in_budget, foreground::returns_seen());
 	let counters = snapshot(id);
@@ -153,12 +156,43 @@ fn drive(session: &Session, navigation: &Navigation, id: &str, removed: impl Fn(
 						delay = 5;
 					}
 					Err(SessionError::Request(Error::Server {
-						exception: Some(ServerException::Forbidden | ServerException::NotFound),
+						exception: Some(ServerException::Forbidden),
 						..
 					})) => {
 						session.forget_entity(&id);
 						removed();
 						return;
+					}
+					// A server without this route answers NotFound too. Only the
+					// budget's own read tells a deleted budget from that.
+					Err(SessionError::Request(Error::Server {
+						exception: Some(ServerException::NotFound),
+						..
+					})) => {
+						let budget = session
+							.request(|client, token| {
+								let id = id.clone();
+								async move { client.entity(&token, &id).await }
+							})
+							.await;
+						if !active() {
+							return;
+						}
+						match budget {
+							Err(SessionError::Request(Error::Server {
+								exception: Some(ServerException::Forbidden | ServerException::NotFound),
+								..
+							})) => {
+								session.forget_entity(&id);
+								removed();
+								return;
+							}
+							Ok(_) => {
+								mark_unsupported(generation);
+								return;
+							}
+							Err(_) => delay = (delay * 2).min(60),
+						}
 					}
 					Err(_) => delay = (delay * 2).min(60),
 				}
@@ -168,6 +202,32 @@ fn drive(session: &Session, navigation: &Navigation, id: &str, removed: impl Fn(
 			}
 		});
 	});
+}
+
+#[cfg(any(
+	test,
+	all(target_arch = "wasm32", any(feature = "web", feature = "native"))
+))]
+thread_local! {
+	// The session generation whose server has no change counters, plus one;
+	// zero while none is known. Signing in again asks the server afresh.
+	static UNSUPPORTED: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(any(
+	test,
+	all(target_arch = "wasm32", any(feature = "web", feature = "native"))
+))]
+fn unsupported(generation: u64) -> bool {
+	UNSUPPORTED.with(|known| known.get() == generation.wrapping_add(1))
+}
+
+#[cfg(any(
+	test,
+	all(target_arch = "wasm32", any(feature = "web", feature = "native"))
+))]
+fn mark_unsupported(generation: u64) {
+	UNSUPPORTED.with(|known| known.set(generation.wrapping_add(1)));
 }
 
 #[cfg(all(target_arch = "wasm32", feature = "native", not(feature = "web")))]
@@ -293,6 +353,83 @@ mod tests {
 				)
 				.await
 				.fail(403, json!({"code":"ForbiddenException"}));
+				api.quiet().await;
+				assert!(matches!(nav.current(), Route::Budgets(_)));
+			})
+			.await;
+	}
+
+	/// Drives the watch for "home" on the Plan screen from a fresh screen,
+	/// as opening the budget again would. The screen lives while the
+	/// returned owner does.
+	fn open_plan(api: &crate::test_api::Fixture, nav: &Navigation) -> Owner {
+		use crate::routes::Budgets;
+		let owner = Owner::new();
+		let screen = owner.with(ScreenState::new);
+		owner.with(|| {
+			screen.provide();
+			screen.build(|| {
+				let go = nav.clone();
+				drive(&api.session, nav, "home", move || go.replace(Budgets::new()));
+				View()
+			});
+		});
+		owner
+	}
+
+	fn household() -> serde_json::Value {
+		serde_json::json!({
+			"id":"home","name":"Household","ownerId":"test-user","kind":"individual","countryCode":"GB","timeZone":"UTC",
+			"accountingMode":"envelope","fiscalYearEndMonth":12,"fiscalYearEndDay":31,"baseCurrencyCode":"GBP","includeInNetWorth":true
+		})
+	}
+
+	#[tokio::test]
+	async fn a_server_without_counters_leaves_the_screen_alone_and_stops_asking() {
+		use serde_json::json;
+
+		use crate::routes::Plan;
+		use crate::routes::Route;
+		use crate::test_api::Fixture;
+		tokio::task::LocalSet::new()
+			.run_until(async {
+				let mut api = Fixture::new().await;
+				let nav = Navigation::new(Plan::new("home"));
+				let _first = open_plan(&api, &nav);
+				api.expect("entity/changes", Some("test-token"), json!({"entityId":"home","since":null}))
+					.await
+					.fail(404, json!({"code":"NotFoundException","message":"Unknown endpoint: /entity/changes"}));
+				api.expect("entity/get", Some("test-token"), json!({"entityId":"home"}))
+					.await
+					.reply(household());
+				api.quiet().await;
+				assert!(matches!(nav.current(), Route::Plan(_)));
+				// Opening the budget again asks nothing more of this server.
+				let _again = open_plan(&api, &nav);
+				api.quiet().await;
+				assert!(matches!(nav.current(), Route::Plan(_)));
+			})
+			.await;
+	}
+
+	#[tokio::test]
+	async fn a_deleted_budget_closes_its_screen() {
+		use serde_json::json;
+
+		use crate::routes::Plan;
+		use crate::routes::Route;
+		use crate::test_api::Fixture;
+		tokio::task::LocalSet::new()
+			.run_until(async {
+				let mut api = Fixture::new().await;
+				let nav = Navigation::new(Plan::new("home"));
+				let _screen = open_plan(&api, &nav);
+				api.expect("entity/changes", Some("test-token"), json!({"entityId":"home","since":null}))
+					.await
+					.fail(404, json!({"code":"NotFoundException","message":"Budget not found."}));
+				api.expect("entity/get", Some("test-token"), json!({"entityId":"home"}))
+					.await
+					.fail(404, json!({"code":"NotFoundException","message":"Budget not found."}));
 				api.quiet().await;
 				assert!(matches!(nav.current(), Route::Budgets(_)));
 			})
