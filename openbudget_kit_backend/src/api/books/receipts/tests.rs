@@ -368,7 +368,7 @@ pub(super) const DATE: &str = "2026-11-29";
 async fn person(state: &BackendState, name: &str) -> Who {
 	let registered = crate::api::auth::register_email_password(
 		state,
-		&format!("{name}@receipts.openbudget.test"),
+		&format!("{name}-{}@receipts.openbudget.test", Uuid::new_v4().simple()),
 		"Example-password-ForTests-47!",
 		&leptoskit_auth::RequestInfo::default(),
 	)
