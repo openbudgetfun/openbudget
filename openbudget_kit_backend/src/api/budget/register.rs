@@ -8,6 +8,7 @@ mod statements;
 #[cfg(test)]
 mod tests;
 mod transfers;
+pub(in crate::api) mod verify;
 mod writer;
 
 use super::*;

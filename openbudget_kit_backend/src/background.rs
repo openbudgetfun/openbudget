@@ -151,11 +151,18 @@ pub fn spawn(state: &BackendState) {
 	);
 	// The earlier server's hourly post of due recurring transactions.
 	crate::api::budget::spawn_household_background(state);
-	// PARITY-SEAM: the earlier server repaired cached balance drift daily at
-	// 03:00 UTC. The register owns how a balance is derived per account kind
-	// (`api/budget/register.rs` `apply_balances`, `reports::valuation_account`);
-	// once it exposes a `verify_balances(state, now)` function, register it
-	// here as "balance-verify".
+	// The earlier server's nightly balance check, at 03:00 UTC. The job
+	// ticks hourly and acts only in that hour; the register knows which
+	// balances it derives and leaves every other source alone.
+	start(
+		state,
+		Job::new(
+			"balance-verify",
+			HOUR,
+			Duration::from_secs(30 * 60),
+			|s, now| async move { crate::api::budget::nightly_balance_check(&s, now).await },
+		),
+	);
 }
 
 /// Says once, at start-up, that a job is off and why.
