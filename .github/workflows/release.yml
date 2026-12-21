@@ -15,13 +15,40 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: release-${{ github.ref }}
-  cancel-in-progress: false
-
 jobs:
+  classify:
+    if: github.repository == 'openbudgetfun/openbudget' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      group: ${{ steps.queue.outputs.group }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      # Pending runs can replace one another. Only PR refreshes may share
+      # a group across commits. The publication gate still authenticates HEAD.
+      - name: Select concurrency group
+        id: queue
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ $(git rev-parse HEAD) == "$GITHUB_SHA" ]]
+          records="$(git diff --no-renames --name-only HEAD^1 HEAD -- .monochange/releases)"
+          if [[ -n $records ]]; then
+            echo "group=release-publish-$GITHUB_SHA" >>"$GITHUB_OUTPUT"
+          else
+            echo "group=release-pr-refresh" >>"$GITHUB_OUTPUT"
+          fi
+
   release:
-    if: github.repository == 'openbudgetfun/openbudget'
+    needs: classify
+    if: needs.classify.outputs.group != ''
+    concurrency:
+      group: ${{ needs.classify.outputs.group }}
+      cancel-in-progress: false
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -30,8 +57,9 @@ jobs:
       # Dispatches CI for the release pull request; see the last step.
       actions: write
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
+          ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
 
@@ -50,49 +78,29 @@ jobs:
           git fetch --force --tags origin
           # A release branch left by an earlier run must be known locally, or
           # the force-with-lease push that refreshes it is rejected as stale.
-          git fetch --force origin '+refs/heads/chore/release/*:refs/remotes/origin/chore/release/*' || true
+          git fetch --force origin '+refs/heads/chore/release/*:refs/remotes/origin/chore/release/*'
         shell: bash
 
-      - name: detect a merged release commit
+      - name: authenticate the merged release PR and reconcile publication
         id: release_record
-        run: |
-          set -euo pipefail
-          error_file="$(mktemp)"
-          if is_release_commit="$(
-            monochange step release-record \
-              --from HEAD \
-              --format json \
-              --jq '.resolved_commit == .record_commit' \
-              2>"$error_file"
-          )"; then
-            echo "is_release_commit=$is_release_commit" >>"$GITHUB_OUTPUT"
-            exit 0
-          fi
-
-          if git log -1 --pretty=%B | grep -q '<!-- monochange:release-record:start -->'; then
-            echo "::error::The release record in HEAD could not be read."
-            sed -n '1,120p' "$error_file" >&2
-            exit 1
-          fi
-
-          echo "is_release_commit=false" >>"$GITHUB_OUTPUT"
-        shell: devenv shell -- bash -e {0}
-
-      - name: tag and publish the release
-        if: steps.release_record.outputs.is_release_commit == 'true'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: monochange run publish-release
+        run: bash scripts/release-gate.sh publish
         shell: devenv shell -- bash -e {0}
 
       - name: open or refresh the release PR
-        if: steps.release_record.outputs.is_release_commit != 'true'
+        if: steps.release_record.outputs.is_release_commit == 'false'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
+          git fetch --no-tags origin '+refs/heads/main:refs/remotes/origin/main'
+          if [[ $(git rev-parse origin/main) != "$GITHUB_SHA" ]]; then
+            echo "A newer main commit owns the release PR refresh."
+            exit 0
+          fi
           if ! find .changeset -type f -name '*.md' -print -quit | grep -q .; then
             echo "No pending changesets."
             exit 0
@@ -112,11 +120,11 @@ jobs:
           # pull request would never report the checks the `main` ruleset
           # requires. Dispatching CI on its branch attaches them to its head.
           release_branch="$(
-            gh pr list --state open --base main --json headRefName \
-              --jq '[.[] | select(.headRefName | startswith("chore/release/"))][0].headRefName // empty'
+            gh api 'repos/openbudgetfun/openbudget/pulls?state=open&base=main&head=openbudgetfun:chore/release/release-pr' \
+              --jq '.[] | select(.head.repo.full_name == "openbudgetfun/openbudget" and .user.id == 41898282) | .head.ref'
           )"
-          if [ -z "$release_branch" ]; then
-            echo "::error::monochange reported a release PR, but none is open on chore/release/*."
+          if [ "$release_branch" != "chore/release/release-pr" ]; then
+            echo "::error::Expected one same-repository release PR from GitHub Actions."
             exit 1
           fi
           gh workflow run ci.yml --ref "$release_branch"

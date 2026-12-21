@@ -218,6 +218,11 @@ need "$dry_run" "needs.preflight.outputs.sha" "dry-run exact checkout sha"
 
 play="$(job_block build-play-aab)"
 solana="$(job_block build-solana-apk)"
+need "$play" "bash scripts/store-plan.sh android" "Play bootstrap planner"
+need "$play" "needs.preflight.outputs.aab_pending == 'true'" "Play retry guard"
+need "$solana" "needs.preflight.outputs.apk_pending == 'true'" "independent Solana retry guard"
+forbid "$solana" "store-plan.sh" "Solana must not use a Play plan"
+forbid "$solana" "LK_RELEASE_PLAN" "Solana must not use a Play plan"
 for pair in "build-play-aab:$play" "build-solana-apk:$solana"; do
 	job="${pair%%:*}"
 	block="${pair#*:}"

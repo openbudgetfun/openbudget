@@ -153,8 +153,10 @@ remove the staging directory on failure.
 
 All workflow actions are pinned to full commit SHAs, checkout uses
 `persist-credentials: false` and `fetch-depth: 0`, top-level permissions are
-`{}`, each job requests only `contents: read`, and no step enables shell
-tracing.
+`{}` and each job requests `contents: read`. Preflight also needs
+`pull-requests: read` and `actions: read` for [release authentication and retries](release-gate.md).
+Only the Play AAB environment can opt into the Google Play planner.
+Solana APK signing remains independent. No step enables shell tracing.
 
 ## Artifact verification and staging
 
