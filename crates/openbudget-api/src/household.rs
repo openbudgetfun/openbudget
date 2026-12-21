@@ -159,3 +159,38 @@ mod tests {
 		);
 	}
 }
+
+/// Opaque per-area counters. A single operation can advance several of them,
+/// or advance the same one more than once.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct BudgetChanges {
+	pub budget: i64,
+	pub accounts: i64,
+	pub register: i64,
+	pub plan: i64,
+	pub books: i64,
+	pub members: i64,
+	pub recurring: i64,
+	pub tax: i64,
+	pub planning: i64,
+	pub proposals: i64,
+}
+
+impl Client {
+	/// Returns the current counters, or no payload when they still match.
+	pub async fn budget_changes(
+		&self,
+		token: &str,
+		entity_id: &str,
+		since: Option<BudgetChanges>,
+	) -> Result<Option<BudgetChanges>, Error> {
+		self.call(
+			"entity",
+			"changes",
+			&json!({"entityId": entity_id, "since": since}),
+			Some(token),
+		)
+		.await
+	}
+}

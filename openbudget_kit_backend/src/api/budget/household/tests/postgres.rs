@@ -41,7 +41,7 @@ async fn database() -> Db {
 }
 
 /// A new owner with a session and a GBP book in the rehearsal database.
-async fn book() -> (Book, String) {
+pub(super) async fn book() -> (Book, String) {
 	let db = database().await;
 	let state = BackendState::new(db, "https://app.openbudget.test", b"household-test-key", None).unwrap();
 	let (user, token) = signed_up(&state).await;
@@ -51,7 +51,7 @@ async fn book() -> (Book, String) {
 
 /// A transaction holding a lock, with the PostgreSQL backend it runs on,
 /// so a test can ask exactly which sessions wait behind it.
-struct Gate {
+pub(super) struct Gate {
 	tx: Tx,
 	pid: String,
 }
@@ -82,7 +82,7 @@ impl Gate {
 		self.tx.execute(Statement { sql: sql.into(), args }).await.unwrap();
 	}
 
-	async fn commit(self) {
+	pub(super) async fn commit(self) {
 		self.tx.commit().await.unwrap();
 	}
 }
@@ -90,16 +90,16 @@ impl Gate {
 /// The statement every book write starts with: the household's
 /// `locks::entity` and the register's `lock_books` both select the entity
 /// row by id for update (quotes are dropped before matching).
-const ENTITY_LOCK: &str = "FROM entity WHERE id";
+pub(super) const ENTITY_LOCK: &str = "FROM entity WHERE id";
 
 /// Holds the book's entity row until committed. Every household and
 /// register write locks that row first, so both writers queue behind it.
-async fn hold(book: &Book) -> Gate {
+pub(super) async fn hold(book: &Book) -> Gate {
 	Gate::open(book, "SELECT id FROM entity WHERE id=$1 FOR UPDATE", vec![Sql::Uuid(book.entity.id.uuid())]).await
 }
 
 /// Holds one row of `table` until committed.
-async fn hold_row(book: &Book, table: &str, id: Uuid, mode: &str) -> Gate {
+pub(super) async fn hold_row(book: &Book, table: &str, id: Uuid, mode: &str) -> Gate {
 	Gate::open(book, &format!("SELECT id FROM \"{table}\" WHERE id=$1 {mode}"), vec![Sql::Uuid(id)]).await
 }
 
@@ -107,7 +107,7 @@ async fn hold_row(book: &Book, table: &str, id: Uuid, mode: &str) -> Gate {
 // database: ask PostgreSQL on another connection until exactly `count`
 // sessions running `statement` are blocked by the gate, directly or behind
 // another session the gate blocks.
-async fn behind(book: &Book, gate: &Gate, statement: &str, count: usize) {
+pub(super) async fn behind(book: &Book, gate: &Gate, statement: &str, count: usize) {
 	let query = "SELECT pid::text, array_to_string(pg_blocking_pids(pid), ','), replace(query, '\"', '')
  FROM pg_stat_activity WHERE datname=current_database() AND pid <> pg_backend_pid()";
 	let text = |value: &Sql| match value {
@@ -156,7 +156,7 @@ fn household(book: &Book, endpoint: &'static str, method: &'static str, args: Va
 }
 
 /// A register RPC through the router with the owner's session, on its own task.
-fn routed(book: &Book, token: &str, endpoint: &'static str, method: &'static str, args: Value) -> Pending {
+pub(super) fn routed(book: &Book, token: &str, endpoint: &'static str, method: &'static str, args: Value) -> Pending {
 	let (state, token) = (book.state.clone(), token.to_owned());
 	tokio::spawn(async move { call_signed_in(&state, &token, endpoint, method, args).await })
 }

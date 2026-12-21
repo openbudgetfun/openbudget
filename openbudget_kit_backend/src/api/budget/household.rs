@@ -16,6 +16,7 @@ mod accounts;
 mod args;
 mod catalogue;
 pub(super) use catalogue::plan_order;
+mod changes;
 mod clock;
 mod countries;
 mod entities;
@@ -44,7 +45,13 @@ use crate::api::codec::encode_response;
 use crate::api::state::BackendState;
 
 pub use recurring::post_due_for_every_entity;
-pub use recurring::spawn_background;
+
+/// The household's timed work: the recurring post, and folding budget
+/// change notes into their counters.
+pub fn spawn_background(state: &BackendState) {
+	recurring::spawn_background(state);
+	changes::spawn_background(state);
+}
 pub(in crate::api::budget) use settings::reporting_currency;
 
 /// The household rules other modules create rows through, inside a
@@ -95,6 +102,7 @@ pub(super) async fn dispatch(
 		("entity", "list") => reply(fmt, &entities::list(s, u, &a).await?),
 		("entity", "listSummaries") => reply(fmt, &entities::list_summaries(s, u).await?),
 		("entity", "get") => reply(fmt, &entities::get(s, u, &a).await?),
+		("entity", "changes") => reply(fmt, &changes::read(s, u, &a).await?),
 		("entity", "update") => reply(fmt, &entities::update(s, u, &a).await?),
 		("entity", "archive") => reply(fmt, &entities::set_archived(s, u, &a, true).await?),
 		("entity", "unarchive") => reply(fmt, &entities::set_archived(s, u, &a, false).await?),

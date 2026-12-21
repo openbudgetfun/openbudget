@@ -143,6 +143,8 @@ struct MeasuredMetrics {
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	api_budget_month_2k_e2e_us: Option<f64>,
 	#[serde(default, skip_serializing_if = "Option::is_none")]
+	api_changes_e2e_us: Option<f64>,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
 	api_trial_balance_2k_e2e_us: Option<f64>,
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	api_bank_tx_200_of_2k_e2e_us: Option<f64>,
@@ -789,6 +791,34 @@ async fn run_benchmarks(
 	api_samples.sort_by(|a, b| a.total_cmp(b));
 	let api_budget_month_e2e_us = api_samples[api_samples.len() / 10];
 
+	// Polling cost with a warm session and a populated budget.
+	let changes_request =
+		leptoskit_wire::to_bytes_with(&json!({ "entityId": entity.id.to_string() }), lkw_opts)
+			.unwrap();
+	let mut changes_samples = Vec::with_capacity(35);
+	for i in 0..40 {
+		let t = Instant::now();
+		let resp = api_router
+			.clone()
+			.oneshot(
+				Request::post("/entity/changes")
+					.header(header::AUTHORIZATION, format!("Bearer {}", auth.token))
+					.header(header::CONTENT_TYPE, leptoskit_wire::CONTENT_TYPE)
+					.header(header::ACCEPT, leptoskit_wire::CONTENT_TYPE)
+					.body(Body::from(changes_request.clone()))
+					.unwrap(),
+			)
+			.await
+			.unwrap();
+		assert_eq!(resp.status(), StatusCode::OK);
+		let _ = to_bytes(resp.into_body(), usize::MAX).await.unwrap();
+		if i >= 5 {
+			changes_samples.push(t.elapsed().as_secs_f64() * 1_000_000.0);
+		}
+	}
+	changes_samples.sort_by(|a, b| a.total_cmp(b));
+	let api_changes_e2e_us = changes_samples[changes_samples.len() / 10];
+
 	// Mint PAT + benchmark in-process MCP `review_spending_cuts` (incl. AgentUi render)
 	let pat_resp = api_router
 		.clone()
@@ -1159,6 +1189,7 @@ async fn run_benchmarks(
 		knowledge_search_us: Some(knowledge_search_us),
 		codec_budget_month_lkw_us: Some(codec_budget_month_lkw_us),
 		codec_tx_500_lkw_us: Some(codec_tx_500_lkw_us),
+		api_changes_e2e_us: Some(api_changes_e2e_us),
 		api_budget_month_2k_e2e_us: Some(api_budget_month_2k_e2e_us),
 		api_trial_balance_2k_e2e_us: Some(api_trial_balance_2k_e2e_us),
 		api_bank_tx_200_of_2k_e2e_us: Some(api_bank_tx_200_of_2k_e2e_us),
@@ -1514,6 +1545,12 @@ async fn main() -> ExitCode {
 		"| End-to-end API `POST /budget/getMonth` (LKW v1) | {} | In-process Axum + SQLite, zero proxy hop |\n",
 		fmt_us(m.api_budget_month_e2e_us)
 	));
+	if let Some(us) = m.api_changes_e2e_us {
+		md.push_str(&format!(
+			"| End-to-end API `POST /entity/changes` (LKW v1) | {} | Indexed revision and membership read |\n",
+			fmt_us(us)
+		));
+	}
 	if let Some(us) = m.api_budget_month_2k_e2e_us {
 		md.push_str(&format!(
 			"| End-to-end API `POST /budget/getMonth` (2k tx, LKW v1) | {} | SQL pushdown GROUP BY + cached auth |\n",
