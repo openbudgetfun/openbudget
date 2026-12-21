@@ -196,8 +196,6 @@ pub struct BackendState {
 	pub signing_key: Arc<[u8; 32]>,
 	/// Fast in-memory FX rate cache keyed by `(currency_code, YYYY-MM-DD)`.
 	pub fx_cache: Arc<RwLock<HashMap<(String, String), String>>>,
-	/// Pending registration / password-reset codes keyed by request UUID.
-	pub pending_codes: Arc<RwLock<HashMap<Uuid, PendingCode>>>,
 	/// Shared bounded throttle for registration and password-reset sends.
 	pub(crate) auth_send_throttle: AuthSendThrottle,
 	/// Independent of code delivery so support requests cannot starve sign-in.
@@ -213,32 +211,6 @@ pub struct BackendState {
 
 /// Reads one named server-held setting. Never logged, never sent to a client.
 type SecretLookup = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
-
-#[derive(Clone)]
-pub struct PendingCode {
-	pub kind: &'static str,
-	pub email: String,
-	pub code: String,
-	pub verified_token: Option<String>,
-	pub attempts: u8,
-	pub expires_at: chrono::DateTime<chrono::Utc>,
-}
-
-impl std::fmt::Debug for PendingCode {
-	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-		f.debug_struct("PendingCode")
-			.field("kind", &self.kind)
-			.field("email", &"[redacted]")
-			.field("code", &"[redacted]")
-			.field(
-				"verified_token",
-				&self.verified_token.as_ref().map(|_| "[redacted]"),
-			)
-			.field("attempts", &self.attempts)
-			.field("expires_at", &self.expires_at)
-			.finish()
-	}
-}
 
 impl BackendState {
 	/// Builds a native LeptosKit backend wired to `db`, `public_origin`, and
@@ -310,7 +282,6 @@ impl BackendState {
 			public_origin: origin,
 			signing_key: Arc::new(key_arr),
 			fx_cache: Arc::new(RwLock::new(HashMap::new())),
-			pending_codes: Arc::new(RwLock::new(HashMap::new())),
 			auth_send_throttle: AuthSendThrottle::default(),
 			deletion_throttle: AuthSendThrottle::default(),
 			session_cache: Arc::new(RwLock::new(HashMap::new())),
