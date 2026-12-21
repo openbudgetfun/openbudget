@@ -24,8 +24,8 @@ implementation lives in [`tools/store/android/`](../../tools/store/android):
 | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `release.sh`       | Source/tag/origin verification, public dry-run, isolated key material, pinned `lk` build, AAB/APK verification, checksums and cleanup.                                                                              |
 | `install-tools.sh` | Verifies/installs pinned LeptosKit `0.5.1`, MonoSecret `0.5.4`, 1Password CLI `2.43.0` (`op` and `op.sig`), Binaryen `132`, bundletool `1.18.3`, Android SDK packages and the checksum-verified Gradle wrapper JAR. |
-| `monosecret.toml`  | Separate signing and review profiles for each store. |
-| `review.sh` | Private capture, verification, automatic submission and recovery. |
+| `monosecret.toml`  | Separate signing and review profiles for each store.                                                                                                                                                                |
+| `review.sh`        | Private capture, verification, automatic submission and recovery.                                                                                                                                                   |
 
 All helpers are concise Bash using standard Android SDK/JDK tools (`aapt2`,
 `apksigner`, `jarsigner`, `keytool`), checksum-pinned bundletool and the
@@ -193,6 +193,32 @@ with `if-no-files-found: error`, `retention-days: 7`, `overwrite: false`,
 `compression-level: 0` and `include-hidden-files: true`. No keystore, log,
 password, token, unrelated build output or store submission is uploaded.
 
+## First Play release — Closed testing only
+
+Google Play cannot [hold the first release with managed publishing](https://support.google.com/googleplay/android-developer/answer/9859654?hl=en).
+The build can reach the selected audience automatically after approval.
+**Do not create a production release or promote this build to a public track.**
+
+1. Keep the repository variable `ANDROID_PLAY_REVIEW_ENABLED` unset or
+   `false`. Do not approve the `android-play-review` environment. Use the
+   signing-only path for the verified release on `main`. The `build-play-aab`
+   job signs and verifies the bundle in the protected `android-play-aab`
+   environment. Manual dispatch is a dry run.
+2. Download the AAB and `SHA256SUMS` from that exact run. Verify the checksum,
+   manifest and upload certificate [as above](#artifact-verification-and-staging).
+   In Play Console, confirm the existing app is `com.openbudget.app` and the
+   signed `versionCode` matches `build.json`, is unused and exceeds every
+   code across all tracks. Stop on any mismatch.
+3. In Play Console, select [Closed testing](https://support.google.com/googleplay/android-developer/answer/9845334?hl=en)
+   and restrict access to the limited tester list approved by the owner.
+   If the track is unavailable or you cannot confirm the track and audience,
+   **stop**. There is no fallback. Upload only the verified AAB to that track.
+4. Check **Publishing overview** before sending for review. Confirm only the
+   intended closed test and its required listing changes are pending, with
+   no production or unrelated changes. Otherwise stop. Send for review and
+   check **Publishing overview** again. Check tester availability separately
+   after approval. Access for approved testers is not a public release.
+
 ## Private review delivery
 
 **Inactive until owner activation.** Leave repository variables
@@ -271,10 +297,11 @@ the capture value followed by the applicable suffix below. Replace `<expires>`
 with a Unix timestamp in seconds within the next seven days. Reconfirm before
 renewing. Never generate consent automatically.
 
-- **Play** requires an existing production release. Complete the first listing
-  and initial production release manually. Confirm the package, declarations
-  and version history. Turn managed publishing **ON** and keep it **ON**
-  through approval until the owner deliberately releases in Play Console.
+- **Play** requires a previously published production release verified
+  independently in Play Console. Closed testing never satisfies this gate.
+  Keep automated review off without that history. Confirm the package,
+  declarations and version history. Turn managed publishing **ON** and keep
+  it **ON** through approval until the owner deliberately releases in Play Console.
   Append `:production-existing:managed-publishing-on:declarations-confirmed:<expires>`.
   Only a temporary copy of the config beside the verified `build.json`
   adds `[publish.play]` with only `track = "production"` for `lk publish play-artifact`. Supply the
