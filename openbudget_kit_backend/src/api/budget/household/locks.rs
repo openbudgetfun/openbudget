@@ -129,8 +129,10 @@ pub(super) async fn advisory(conn: &impl Connection, key: &str) -> Result<(), Ap
 	if conn.dialect() != Dialect::Postgres {
 		return Ok(());
 	}
+	// Selected from the function so the reply is a readable column: the
+	// function itself returns `void`.
 	conn.fetch(Statement {
-		sql: "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))".to_owned(),
+		sql: "SELECT true FROM pg_advisory_xact_lock(hashtextextended($1, 0))".to_owned(),
 		args: vec![Value::Text(key.to_owned())],
 	})
 	.await?;
