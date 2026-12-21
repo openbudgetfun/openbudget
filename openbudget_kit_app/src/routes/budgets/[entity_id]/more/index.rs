@@ -1234,14 +1234,36 @@ fn shortcuts_sheet(screen: &Screen) -> Element {
 
 /// Who is signed in, and signing out. From 600 points the sidebar's foot
 /// already has Sign out on every screen, so only a phone repeats it here.
-fn account(navigation: &Navigation, session: &Session) -> Element {
+fn account(navigation: &Navigation, session: &Session, entity_id: &str) -> Element {
 	let email = session.email();
 	View()
 		.class("w-full gap-3")
 		.child(calm::section_heading("Your account"))
 		.children(email.map(|email| fact("Signed in as", email)))
 		.child(crate::components::account_deletion::request(session))
-		.child(sign_out(navigation, session.clone()).class("self-start min-[600px]:hidden"))
+		.child(account_actions(navigation, session, entity_id))
+}
+
+/// Account settings, and on a phone Sign out beside it on one line.
+fn account_actions(navigation: &Navigation, session: &Session, entity_id: &str) -> Element {
+	let label =
+		openbudget_messages::Messages::account_life_settings_title(&openbudget_messages::En);
+	View()
+		.class("flex-row flex-wrap items-center gap-x-3")
+		.child(
+			navigation
+				.link(crate::routes::AccountSettings::new(entity_id), label)
+				.role(Role::Link)
+				.class(BODY)
+				.class("min-h-11 min-w-11 justify-center rounded-lg px-2")
+				.class(crate::theme::HOVER_BG_MIST)
+				.child(
+					Text(label)
+						.class("text-base font-semibold")
+						.class(crate::theme::TEXT_BALLPOINT),
+				),
+		)
+		.child(sign_out(navigation, session.clone()).class("min-[600px]:hidden"))
 }
 
 #[component]
@@ -1362,7 +1384,7 @@ pub fn Page(route: &More, navigation: &Navigation) -> Element {
 						.child(appearance_choice())
 						.children(keyboard)
 						.child(ai_connections::section(ai_apps))
-						.child(account(navigation, &session))
+						.child(account(navigation, &session, &route.entity_id))
 						.child(private_mode::section(private_open))
 						.child(plans::section(navigation, &route.entity_id))
 						.child(crate::components::budget_picker::worth::settings(&session, &route.entity_id))

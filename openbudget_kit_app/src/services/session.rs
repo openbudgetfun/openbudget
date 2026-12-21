@@ -243,13 +243,10 @@ impl Session {
 			.with_untracked(|entities| entities.keys().cloned().collect())
 	}
 
-	#[cfg(any(
-		test,
-		all(target_arch = "wasm32", any(feature = "web", feature = "native"))
-	))]
-	pub(crate) fn forget_entity(&self, id: &str) {
+	/// Drops a deleted budget from the budgets this session knows.
+	pub(crate) fn forget_entity(&self, entity_id: &str) {
 		self.entities.update(|known| {
-			known.remove(id);
+			known.remove(entity_id);
 		});
 	}
 

@@ -1,0 +1,604 @@
+//! Account settings, deleting the account, exporting every budget and
+//! deleting one budget, against a stub server.
+//!
+//! The first nine port the earlier app's account tests with their inputs
+//! and assertions: two for the account deletion state (now the page and the
+//! session), two for the account settings screen and five for the delete
+//! account screen. Each keeps the earlier test's words in its name.
+
+use leptoskit_router::Routable;
+use leptoskit_testing::Finder;
+use leptoskit_testing::Queries;
+use leptoskit_testing::WidgetTester;
+use openbudget_messages::En;
+use openbudget_messages::Messages;
+use serde_json::Value;
+use serde_json::json;
+use tokio::task::LocalSet;
+
+use crate::components::budget_picker;
+use crate::navigation;
+use crate::routes::AccountSettings;
+use crate::routes::Budgets;
+use crate::routes::DeleteAccount;
+use crate::routes::Navigation;
+use crate::routes::Route;
+use crate::test_api::*;
+
+const RENEWING: &str = "Cancel your OpenBudget Plus subscription before deleting your account.";
+const FAILED: &str = "Could not delete your account. Please try again.";
+const NOTICE: &str =
+	"Deleting your account is permanent. It cannot be undone and your data cannot be recovered.";
+
+fn household() -> Value {
+	json!({
+		"id": "home", "name": "Household", "ownerId": "test-user", "kind": "individual",
+		"countryCode": "GB", "baseCurrencyCode": "GBP", "timeZone": "Europe/London",
+		"accountingMode": "envelope", "fiscalYearEndMonth": 12, "fiscalYearEndDay": 31,
+		"includeInNetWorth": true, "sortOrder": 0, "createdAt": "2026-01-01",
+		"updatedAt": "2026-01-01"
+	})
+}
+
+fn budget(id: &str, name: &str, owner: &str) -> Value {
+	let mut budget = household();
+	budget["id"] = json!(id);
+	budget["name"] = json!(name);
+	budget["ownerId"] = json!(owner);
+	budget
+}
+
+impl Fixture {
+	/// The next request that is not the budget shell's own read, which must
+	/// be this one exactly.
+	async fn account_call(&mut self, path: &str, body: Value) -> Request {
+		loop {
+			let request = self.next().await;
+			match request.path.as_str() {
+				"entity/list" => request.reply(json!([household()])),
+				"account/list" => request.reply(json!([])),
+				"entity/get" => request.reply(household()),
+				_ => {
+					assert_eq!(request.path, path, "{}", request.body);
+					assert_eq!(request.token.as_deref(), Some("Bearer test-token"));
+					assert_eq!(request.body, body, "body of {path}");
+					return request;
+				}
+			}
+		}
+	}
+
+	/// Answers the shell's reads until the stub is quiet, and fails on any
+	/// other request.
+	async fn only_shell(&mut self) {
+		while let Ok(Some(request)) =
+			tokio::time::timeout(std::time::Duration::from_millis(120), self.requests.recv())
+				.await
+		{
+			match request.path.as_str() {
+				"entity/list" => request.reply(json!([household()])),
+				"account/list" => request.reply(json!([])),
+				"entity/get" => request.reply(household()),
+				other => panic!("unexpected request to {other}: {}", request.body),
+			}
+		}
+	}
+}
+
+async fn open(api: &Fixture, route: impl Into<Route>) -> (WidgetTester, Navigation) {
+	let (mut tester, navigation) = mount(api.session.clone(), route);
+	resize(&mut tester, 390.0, 2200.0);
+	(tester, navigation)
+}
+
+async fn delete_page(api: &mut Fixture) -> (WidgetTester, Navigation) {
+	let (mut tester, navigation) = open(api, DeleteAccount::new("home")).await;
+	wait_for(&mut tester, NOTICE).await;
+	(tester, navigation)
+}
+
+/// Opens the confirmation and confirms.
+async fn confirm(tester: &mut WidgetTester) {
+	press(tester, &button("Delete My Account")).await;
+	wait_for(tester, "Delete your account?").await;
+	press(tester, &button("Delete Forever")).await;
+}
+
+fn disabled(tester: &WidgetTester, finder: &Finder) {
+	assert_eq!(
+		tester.find(finder).unwrap().props.enabled,
+		Some(false),
+		"{finder:?} should be disabled"
+	);
+}
+
+fn enabled(tester: &WidgetTester, finder: &Finder) {
+	assert_ne!(
+		tester.find(finder).unwrap().props.enabled,
+		Some(false),
+		"{finder:?} should be usable"
+	);
+}
+
+#[test]
+fn account_routes_round_trip_and_sit_under_more() {
+	for (path, route) in [
+		(
+			"/budgets/home/more/account",
+			Route::AccountSettings(AccountSettings::new("home")),
+		),
+		(
+			"/budgets/home/more/delete-account",
+			Route::DeleteAccount(DeleteAccount::new("home")),
+		),
+	] {
+		let parsed = Route::parse(path).unwrap();
+		assert_eq!(parsed, route);
+		assert_eq!(parsed.href().as_str(), path);
+		assert_eq!(navigation::entity_id(&parsed).as_deref(), Some("home"));
+		assert_eq!(budget_picker::section_of(&parsed), Some("more"));
+	}
+}
+
+// ── Deletion state (earlier `account_deletion_provider_test`) ───────────
+
+#[tokio::test]
+async fn delete_calls_delete_account_once_and_sets_the_state_to_unauthenticated() {
+	LocalSet::new()
+		.run_until(async {
+			let mut api = Fixture::new().await;
+			let (mut tester, navigation) = delete_page(&mut api).await;
+			confirm(&mut tester).await;
+			api.account_call("settings/deleteAccount", json!({}))
+				.await
+				.reply(Value::Null);
+			tokio::time::timeout(WAIT, async {
+				while navigation.current() != Route::Login {
+					tester.pump();
+					tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+				}
+			})
+			.await
+			.expect("the sign-in page should open");
+			assert!(!api.session.is_signed_in());
+			// The server ended every session: nothing is revoked.
+			api.only_shell().await;
+		})
+		.await;
+}
+
+#[tokio::test]
+async fn a_refused_delete_keeps_the_user_signed_in_and_holds_the_error() {
+	LocalSet::new()
+		.run_until(async {
+			let mut api = Fixture::new().await;
+			let (mut tester, navigation) = delete_page(&mut api).await;
+			confirm(&mut tester).await;
+			api.account_call("settings/deleteAccount", json!({}))
+				.await
+				.fail(
+					400,
+					json!({"className": "ValidationException", "data": {"message": RENEWING}}),
+				);
+			wait_for(&mut tester, RENEWING).await;
+			assert!(api.session.is_signed_in());
+			assert_eq!(
+				navigation.current(),
+				Route::DeleteAccount(DeleteAccount::new("home"))
+			);
+		})
+		.await;
+}
+
+// ── Account settings (earlier `account_settings_screen_test`) ───────────
+
+#[tokio::test]
+async fn account_settings_shows_read_only_notice_and_disabled_controls() {
+	LocalSet::new()
+		.run_until(async {
+			let mut api = Fixture::new().await;
+			let (mut tester, _) = open(&api, AccountSettings::new("home")).await;
+			wait_for(
+				&mut tester,
+				"Account settings are read-only in this build. Profile, login method, and security updates are unavailable.",
+			)
+			.await;
+			let first_name = tester.find(&Finder::label("First Name")).unwrap();
+			assert_eq!(first_name.props.enabled, Some(false));
+			disabled(&tester, &button("Save (Unavailable)"));
+			disabled(&tester, &button("Change Email & Password"));
+			disabled(&tester, &button("Set Up"));
+			crate::components::calm::assert_disabled_controls_say_why(&tester);
+			api.only_shell().await;
+		})
+		.await;
+}
+
+#[tokio::test]
+async fn account_settings_delete_account_opens_the_delete_page() {
+	LocalSet::new()
+		.run_until(async {
+			let mut api = Fixture::new().await;
+			let (mut tester, navigation) = open(&api, AccountSettings::new("home")).await;
+			wait_for(&mut tester, "Delete Account").await;
+			press(&mut tester, &button("Delete Account")).await;
+			wait_for(&mut tester, NOTICE).await;
+			assert_eq!(
+				navigation.current(),
+				Route::DeleteAccount(DeleteAccount::new("home"))
+			);
+			enabled(&tester, &button("Delete My Account"));
+			api.only_shell().await;
+		})
+		.await;
+}
+
+// ── Delete account (earlier `delete_account_screen_test`) ───────────────
+
+#[tokio::test]
+async fn delete_account_explains_what_is_deleted() {
+	LocalSet::new()
+		.run_until(async {
+			let mut api = Fixture::new().await;
+			let (tester, _) = delete_page(&mut api).await;
+			tester.find(&Finder::text(NOTICE)).unwrap();
+			tester.find(&Finder::text("What gets deleted")).unwrap();
+			let hint = En.account_life_subscription_hint();
+			assert!(hint.contains("cancel it first"));
+			tester.find(&Finder::text(hint)).unwrap();
+			tester.find(&button("Delete My Account")).unwrap();
+			crate::components::calm::assert_disabled_controls_say_why(&tester);
+			api.only_shell().await;
+		})
+		.await;
+}
+
+#[tokio::test]
+async fn delete_account_cancelling_the_confirmation_sends_nothing() {
+	LocalSet::new()
+		.run_until(async {
+			let mut api = Fixture::new().await;
+			let (mut tester, navigation) = delete_page(&mut api).await;
+			press(&mut tester, &button("Delete My Account")).await;
+			wait_for(&mut tester, "Delete your account?").await;
+			press(&mut tester, &button("Cancel")).await;
+			wait_gone(&mut tester, &button("Delete Forever")).await;
+			api.only_shell().await;
+			assert!(api.session.is_signed_in());
+			assert_eq!(
+				navigation.current(),
+				Route::DeleteAccount(DeleteAccount::new("home"))
+			);
+		})
+		.await;
+}
+
+#[tokio::test]
+async fn delete_account_confirming_deletes_once_and_signs_out() {
+	LocalSet::new()
+		.run_until(async {
+			let mut api = Fixture::new().await;
+			let (mut tester, navigation) = delete_page(&mut api).await;
+			confirm(&mut tester).await;
+			let request = api.account_call("settings/deleteAccount", json!({})).await;
+			// A second press while it runs sends nothing more.
+			if let Some(again) = tester.find_all(&button("Delete Forever")).first() {
+				assert_eq!(again.props.enabled, Some(false));
+			}
+			request.reply(Value::Null);
+			tokio::time::timeout(WAIT, async {
+				while navigation.current() != Route::Login {
+					tester.pump();
+					tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+				}
+			})
+			.await
+			.expect("the sign-in page should open");
+			assert!(!api.session.is_signed_in());
+			api.only_shell().await;
+		})
+		.await;
+}
+
+#[tokio::test]
+async fn delete_account_renewing_subscription_says_so_and_stays_signed_in() {
+	LocalSet::new()
+		.run_until(async {
+			let mut api = Fixture::new().await;
+			let (mut tester, _) = delete_page(&mut api).await;
+			confirm(&mut tester).await;
+			api.account_call("settings/deleteAccount", json!({}))
+				.await
+				.fail(
+					400,
+					json!({"className": "ValidationException", "data": {"message": RENEWING}}),
+				);
+			wait_for(&mut tester, RENEWING).await;
+			assert!(api.session.is_signed_in());
+			absent(&tester, &Finder::text(FAILED));
+		})
+		.await;
+}
+
+#[tokio::test]
+async fn delete_account_any_other_failure_says_it_could_not_delete() {
+	LocalSet::new()
+		.run_until(async {
+			let mut api = Fixture::new().await;
+			let (mut tester, _) = delete_page(&mut api).await;
+			confirm(&mut tester).await;
+			api.account_call("settings/deleteAccount", json!({}))
+				.await
+				.fail(500, json!({}));
+			wait_for(&mut tester, FAILED).await;
+			assert!(api.session.is_signed_in());
+			assert!(!tester.describe().contains("Exception"));
+			// It can be tried again.
+			enabled(&tester, &button("Delete My Account"));
+		})
+		.await;
+}
+
+// ── Export ──────────────────────────────────────────────────────────────
+
+#[tokio::test]
+async fn export_hands_the_signed_link_to_the_platform() {
+	LocalSet::new()
+		.run_until(async {
+			let mut api = Fixture::new().await;
+			let (mut tester, _) = open(&api, AccountSettings::new("home")).await;
+			wait_for(&mut tester, "Export all budgets").await;
+			crate::receipt_entry::TEST_OPENED.set(Some(Vec::new()));
+			press(&mut tester, &button("Export all budgets")).await;
+			let link = "https://app.openbudget.test/account/export/token.json";
+			api.account_call("settings/createExportLink", json!({}))
+				.await
+				.reply(json!(link));
+			wait_for(&mut tester, En.account_life_export_opened()).await;
+			assert_eq!(
+				crate::receipt_entry::TEST_OPENED.take().unwrap(),
+				vec![link.to_owned()]
+			);
+			api.only_shell().await;
+		})
+		.await;
+}
+
+#[tokio::test]
+async fn export_that_cannot_be_prepared_says_so() {
+	LocalSet::new()
+		.run_until(async {
+			let mut api = Fixture::new().await;
+			let (mut tester, _) = open(&api, AccountSettings::new("home")).await;
+			wait_for(&mut tester, "Export all budgets").await;
+			crate::receipt_entry::TEST_OPENED.set(Some(Vec::new()));
+			press(&mut tester, &button("Export all budgets")).await;
+			api.account_call("settings/createExportLink", json!({}))
+				.await
+				.fail(500, json!({}));
+			wait_for(&mut tester, En.account_life_export_failed()).await;
+			assert!(
+				crate::receipt_entry::TEST_OPENED
+					.take()
+					.unwrap()
+					.is_empty()
+			);
+			enabled(&tester, &button("Export all budgets"));
+		})
+		.await;
+}
+
+#[tokio::test]
+async fn export_without_a_way_to_open_files_says_this_device_cannot_save() {
+	LocalSet::new()
+		.run_until(async {
+			let mut api = Fixture::new().await;
+			let (mut tester, _) = open(&api, AccountSettings::new("home")).await;
+			wait_for(&mut tester, "Export all budgets").await;
+			// No test hook: this host has no browser to open.
+			crate::receipt_entry::TEST_OPENED.set(None);
+			press(&mut tester, &button("Export all budgets")).await;
+			api.account_call("settings/createExportLink", json!({}))
+				.await
+				.reply(json!("https://app.openbudget.test/account/export/token.json"));
+			wait_for(&mut tester, En.account_life_export_cannot_save()).await;
+		})
+		.await;
+}
+
+#[tokio::test]
+async fn more_leads_to_account_settings() {
+	LocalSet::new()
+		.run_until(async {
+			let mut api = Fixture::new().await;
+			let (mut tester, navigation) = open(
+				&api,
+				crate::routes::More {
+					entity_id: "home".into(),
+				},
+			)
+			.await;
+			api.only_shell().await;
+			wait_for(&mut tester, "Your account").await;
+			press(&mut tester, &link("Account settings")).await;
+			wait_for(&mut tester, "Export all budgets").await;
+			assert_eq!(
+				navigation.current(),
+				Route::AccountSettings(AccountSettings::new("home"))
+			);
+		})
+		.await;
+}
+
+// ── Deleting a budget from the list ─────────────────────────────────────
+
+async fn picker(api: &mut Fixture, budgets: Value) -> WidgetTester {
+	navigation::TEST_WIDTH.set(390.0);
+	let (mut tester, _) = mount(api.session.clone(), Budgets::new());
+	api.expect(
+		"entity/list",
+		Some("test-token"),
+		json!({"includeArchived": null}),
+	)
+	.await
+	.reply(budgets);
+	resize(&mut tester, 390.0, 2200.0);
+	wait_for_widget(&mut tester, &link("Household")).await;
+	tester
+}
+
+#[tokio::test]
+async fn only_owned_budgets_are_offered_and_the_name_must_match() {
+	LocalSet::new()
+		.run_until(async {
+			let mut api = Fixture::new().await;
+			let mut tester = picker(
+				&mut api,
+				json!([
+					household(),
+					budget("shared", "Shared flat", "someone-else")
+				]),
+			)
+			.await;
+			press(&mut tester, &button("Delete a budget")).await;
+			wait_for(&mut tester, En.account_life_budget_delete_intro()).await;
+			tester.find(&button("Delete Household")).unwrap();
+			absent(&tester, &button("Delete Shared flat"));
+
+			press(&mut tester, &button("Delete Household")).await;
+			wait_for(&mut tester, "Delete Household?").await;
+			let confirm = button("Delete budget");
+			disabled(&tester, &confirm);
+			wait_for(&mut tester, En.account_life_budget_name_needed()).await;
+			tester
+				.enter_text(&Finder::label("Type Household to confirm"), "household")
+				.unwrap();
+			tester.pump();
+			disabled(&tester, &confirm);
+			crate::components::calm::assert_disabled_controls_say_why(&tester);
+
+			press(&mut tester, &button("Keep it")).await;
+			wait_gone(&mut tester, &confirm).await;
+			api.quiet().await;
+		})
+		.await;
+}
+
+#[tokio::test]
+async fn a_deleted_budget_leaves_the_list_and_says_so() {
+	LocalSet::new()
+		.run_until(async {
+			let mut api = Fixture::new().await;
+			let studio = budget("studio", "Studio", "test-user");
+			let mut tester = picker(&mut api, json!([household(), studio.clone()])).await;
+			press(&mut tester, &button("Delete a budget")).await;
+			press(&mut tester, &button("Delete Studio")).await;
+			tester
+				.enter_text(&Finder::label("Type Studio to confirm"), "Studio")
+				.unwrap();
+			press(&mut tester, &button("Delete budget")).await;
+			api.expect(
+				"entity/delete",
+				Some("test-token"),
+				json!({"entityId": "studio", "confirmName": "Studio"}),
+			)
+			.await
+			.reply(Value::Null);
+			api.expect(
+				"entity/list",
+				Some("test-token"),
+				json!({"includeArchived": null}),
+			)
+			.await
+			.reply(json!([household()]));
+			wait_for(&mut tester, "Studio was deleted.").await;
+			wait_for_widget(&mut tester, &link("Household")).await;
+			absent(&tester, &link("Studio"));
+			assert!(api.session.budget_entity("studio").is_none());
+		})
+		.await;
+}
+
+#[tokio::test]
+async fn the_servers_refusals_are_said_in_plain_words() {
+	LocalSet::new()
+		.run_until(async {
+			for (status, class, message) in [
+				(
+					400,
+					"ValidationException",
+					En.account_life_budget_name_mismatch(),
+				),
+				(
+					403,
+					"ForbiddenException",
+					En.account_life_budget_not_owner(),
+				),
+				(500, "", En.account_life_budget_delete_failed()),
+			] {
+				let mut api = Fixture::new().await;
+				let mut tester = picker(&mut api, json!([household()])).await;
+				press(&mut tester, &button("Delete a budget")).await;
+				press(&mut tester, &button("Delete Household")).await;
+				tester
+					.enter_text(&Finder::label("Type Household to confirm"), "Household")
+					.unwrap();
+				press(&mut tester, &button("Delete budget")).await;
+				let request = api
+					.expect(
+						"entity/delete",
+						Some("test-token"),
+						json!({"entityId": "home", "confirmName": "Household"}),
+					)
+					.await;
+				let body = if class.is_empty() {
+					json!({})
+				} else {
+					json!({"className": class, "data": {"message": "x"}})
+				};
+				request.fail(status, body);
+				wait_for(&mut tester, message).await;
+				assert!(!tester.describe().contains("Exception"));
+				// The budget stays and can be tried again.
+				tester.find(&link("Household")).unwrap();
+				enabled(&tester, &button("Delete budget"));
+				api.quiet().await;
+			}
+		})
+		.await;
+}
+
+#[tokio::test]
+async fn a_budget_already_gone_is_said_and_the_list_reloads() {
+	LocalSet::new()
+		.run_until(async {
+			let mut api = Fixture::new().await;
+			let mut tester = picker(&mut api, json!([household()])).await;
+			press(&mut tester, &button("Delete a budget")).await;
+			press(&mut tester, &button("Delete Household")).await;
+			tester
+				.enter_text(&Finder::label("Type Household to confirm"), "Household")
+				.unwrap();
+			press(&mut tester, &button("Delete budget")).await;
+			api.expect(
+				"entity/delete",
+				Some("test-token"),
+				json!({"entityId": "home", "confirmName": "Household"}),
+			)
+			.await
+			.fail(
+				404,
+				json!({"className": "NotFoundException", "data": {"message": "x"}}),
+			);
+			wait_for(&mut tester, En.account_life_budget_gone()).await;
+			api.expect(
+				"entity/list",
+				Some("test-token"),
+				json!({"includeArchived": null}),
+			)
+			.await
+			.reply(json!([]));
+			wait_gone(&mut tester, &link("Household")).await;
+		})
+		.await;
+}

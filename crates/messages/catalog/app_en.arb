@@ -899,6 +899,92 @@
   "bankLinkBanner": "A linked bank needs attention: its last sync did not finish.",
   "bankLinkBannerOpen": "Review bank connections",
   "bankLinkFixHint": "If the bank keeps failing, sign in to it on its own site to check for messages, then choose Sync now.",
+  "accountLifeSettingsTitle": "Account settings",
+  "accountLifeReadOnlyNotice": "Account settings are read-only in this build. Profile, login method, and security updates are unavailable.",
+  "accountLifeProfileTitle": "Profile",
+  "accountLifeFirstName": "First Name",
+  "accountLifeUnavailable": "Unavailable in this build",
+  "accountLifeSaveUnavailable": "Save (Unavailable)",
+  "accountLifeSignedInAs": "Signed in as",
+  "accountLifeLoginMethodsTitle": "Login Methods",
+  "accountLifeEmailPassword": "Email & Password",
+  "accountLifeChangeEmailPassword": "Change Email & Password",
+  "accountLifeProvidersUnavailable": "Apple and Google login method changes are unavailable in this build.",
+  "accountLifeTwoStepTitle": "Two-Step Verification",
+  "accountLifeTwoStepBody": "Increase your OpenBudget login security by adding a second method of login.",
+  "accountLifeSetUp": "Set Up",
+  "accountLifeCurrentlyUnavailable": "Currently unavailable in this build.",
+  "accountLifeExportTitle": "Your data",
+  "accountLifeExportBody": "Download every budget you own as one JSON file. Amounts are whole minor units, such as pence or cents. Budgets someone else owns and shares with you are not included.",
+  "accountLifeExportButton": "Export all budgets",
+  "accountLifeExportPreparing": "Preparing your export…",
+  "accountLifeExportDownloading": "Your export is downloading.",
+  "accountLifeExportOpened": "Your export opened in your browser. Save it from there within 10 minutes, before the link stops working.",
+  "accountLifeExportCannotSave": "This device cannot save files from OpenBudget. Sign in on the web and export from Account settings there.",
+  "accountLifeExportFailed": "Could not prepare your export. Try again.",
+  "accountLifeDeleteTitle": "Delete Account",
+  "accountLifeDeleteBody": "Permanently delete your OpenBudget account and everything in it.",
+  "accountLifeDeleteNext": "You will be asked to confirm on the next page.",
+  "accountLifeDeleteNotice": "Deleting your account is permanent. It cannot be undone and your data cannot be recovered.",
+  "accountLifeWhatIsDeletedTitle": "What gets deleted",
+  "accountLifeWhatIsDeletedPlans": "Every plan, household and business you own, with their accounts, transactions, envelopes, books, documents and tax profiles. People you share them with lose them too.",
+  "accountLifeWhatIsDeletedShared": "Budgets other people own stay with them. You leave them, and what you added to them stays.",
+  "accountLifeWhatIsDeletedLinks": "Your bank and wallet connections. Linked banks are disconnected.",
+  "accountLifeWhatIsDeletedProfile": "Your sign-in, settings and Money guide conversations. AI apps and tools you connected lose access.",
+  "accountLifeExportFirst": "To keep a copy, export your budgets from Account settings first.",
+  "accountLifeSubscriptionHint": "If you have OpenBudget Plus, cancel it first so you are not charged again. Subscriptions bought in the App Store or Google Play are cancelled in the store.",
+  "accountLifeDeleteButton": "Delete My Account",
+  "accountLifeConfirmTitle": "Delete your account?",
+  "accountLifeConfirmBody": "Your account and all of its data will be deleted now. This cannot be undone.",
+  "accountLifeConfirmButton": "Delete Forever",
+  "accountLifeCancel": "Cancel",
+  "accountLifeDeleting": "Deleting your account…",
+  "accountLifeSubscriptionActive": "Cancel your OpenBudget Plus subscription before deleting your account.",
+  "accountLifeDeleteFailed": "Could not delete your account. Please try again.",
+  "accountLifeBudgetDeleteOpen": "Delete a budget",
+  "accountLifeBudgetDeleteIntro": "Only budgets you own are listed. Deleting one removes it for everyone who shares it.",
+  "accountLifeBudgetDeleteNone": "You own no budgets to delete.",
+  "accountLifeBudgetDeleteChoose": "Delete {name}",
+  "@accountLifeBudgetDeleteChoose": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "accountLifeBudgetDeleteTitle": "Delete {name}?",
+  "@accountLifeBudgetDeleteTitle": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "accountLifeBudgetDeleteBody": "Everything in this budget is deleted for everyone who shares it: accounts, transactions, envelopes, books and documents. This cannot be undone. Archiving keeps it instead.",
+  "accountLifeBudgetNameLabel": "Type {name} to confirm",
+  "@accountLifeBudgetNameLabel": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "accountLifeBudgetNameNeeded": "Type the budget's name exactly as shown.",
+  "accountLifeBudgetDeleteConfirm": "Delete budget",
+  "accountLifeBudgetKeep": "Keep it",
+  "accountLifeBudgetDeleting": "Deleting the budget…",
+  "accountLifeBudgetNameMismatch": "The name does not match. Type it exactly as shown.",
+  "accountLifeBudgetNotOwner": "Only the owner of this budget can delete it.",
+  "accountLifeBudgetGone": "This budget was already deleted.",
+  "accountLifeBudgetDeleteFailed": "Could not delete this budget. Try again.",
+  "accountLifeBudgetDeleted": "{name} was deleted.",
+  "@accountLifeBudgetDeleted": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "appTitle": "OpenBudget",
   "liveDraft": "This budget changed on another device or by another member. What you typed is kept; the latest figures appear once you save or close this.",
   "authApple": "Continue with Apple",

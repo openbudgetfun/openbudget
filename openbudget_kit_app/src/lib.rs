@@ -16,6 +16,8 @@ pub mod theme;
 mod web_security;
 
 #[cfg(test)]
+mod account_lifecycle_tests;
+#[cfg(test)]
 mod business_tests;
 #[cfg(test)]
 mod connect_tests;

@@ -5,6 +5,7 @@
 //! inside a budget keeps the screen: Accounts opens Accounts in the budget
 //! chosen, where that budget has it.
 mod badges;
+mod delete;
 #[cfg(test)]
 mod tests;
 pub(crate) mod worth;
@@ -92,7 +93,9 @@ pub(crate) fn section_of(route: &Route) -> Option<&'static str> {
 		| Route::Payees(_)
 		| Route::Plans(_)
 		| Route::Rules(_)
-		| Route::AppImport(_) => "more",
+		| Route::AppImport(_)
+		| Route::AccountSettings(_)
+		| Route::DeleteAccount(_) => "more",
 		_ => return None,
 	})
 }
@@ -432,6 +435,7 @@ pub(crate) fn page(
 				.child(header)
 				.child(body)
 				.child(archived(&session, navigation))
+				.child(delete::panel(&session, navigation, state))
 				.child(crate::components::account_deletion::request(&session))
 				.child(sign_out(navigation, session).class("self-start")),
 		)

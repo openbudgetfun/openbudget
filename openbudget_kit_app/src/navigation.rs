@@ -406,7 +406,9 @@ mod later {
 				| Route::Plans(_)
 				| Route::Rules(_)
 				| Route::AppImport(_)
-				| Route::InboxReceipts(_) => Some(Self::More),
+				| Route::InboxReceipts(_)
+				| Route::AccountSettings(_)
+				| Route::DeleteAccount(_) => Some(Self::More),
 			}
 		}
 	}
@@ -585,6 +587,13 @@ mod later {
 			Route::FinesAndFees(inner) => budgets::entity_id::more::fines::Page(inner, &navigation),
 			Route::Payees(inner) => budgets::entity_id::more::payees::Page(inner, &navigation),
 			Route::Plans(inner) => budgets::entity_id::more::plans::Page(inner, &navigation),
+
+			Route::AccountSettings(inner) => {
+				budgets::entity_id::more::account::Page(inner, &navigation)
+			}
+			Route::DeleteAccount(inner) => {
+				budgets::entity_id::more::delete_account::Page(inner, &navigation)
+			}
 			Route::Rules(inner) => budgets::entity_id::more::rules::Page(inner, &navigation),
 			Route::AppImport(inner) => budgets::entity_id::more::import::Page(inner, &navigation),
 			Route::InboxReceipts(inner) => {

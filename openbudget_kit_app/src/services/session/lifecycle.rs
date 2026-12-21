@@ -274,6 +274,15 @@ impl Session {
 			.ok();
 	}
 
+	/// Signs this device out once the account is deleted. The server ended
+	/// every session with the account, so nothing is revoked: only what
+	/// this device saved is cleared.
+	pub(crate) async fn forget_deleted_account(&self, navigation: crate::routes::Navigation) {
+		let (_, saved) = self.clear_local();
+		navigation.replace(crate::routes::Login);
+		self.clear_saved(saved).await.ok();
+	}
+
 	pub async fn logout(&self) -> Result<(), Error> {
 		self.logout_with(|| {}).await
 	}
