@@ -4,10 +4,10 @@
         <item name="android:windowBackground">@color/openbudget_ground</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:windowLightNavigationBar">true</item>
-        <item name="android:statusBarColor">@android:color/white</item>
-        <item name="android:navigationBarColor">@android:color/white</item>
+        <item name="android:statusBarColor">@color/openbudget_ground</item>
+        <item name="android:navigationBarColor">@color/openbudget_ground</item>
         <!-- The host sets a field's hint but not its colour: placeholders take
              INK_3 from openbudget_kit_app/src/theme.rs, as on the web. -->
-        <item name="android:textColorHint">#646776</item>
+        <item name="android:textColorHint">@color/openbudget_hint</item>
     </style>
 </resources>

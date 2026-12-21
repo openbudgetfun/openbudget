@@ -908,7 +908,12 @@ fn plan_results(screen: &Screen, data: &DataState, plan: &GoalPlanView) -> Eleme
 		.children(questions)
 		.children(illustrations)
 		.child(save)
-		.children(data.saved.as_deref().map(planning::status_line))
+		.children(data.saved.as_deref().map(|message| {
+			View()
+				.class("w-full flex-row items-center gap-2")
+				.child(crate::components::nest::Reaction::Hug.show("size-16"))
+				.child(planning::status_line(message).class("min-w-0 flex-1"))
+		}))
 		.children(plan.baseline_notes.iter().map(|note| hint(note)))
 		.child(planning::footer(
 			&plan.assumptions,

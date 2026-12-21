@@ -2433,7 +2433,12 @@ fn answering() -> Element {
 	View()
 		.test_id("guide-answering")
 		.class("w-full gap-1")
-		.child(calm::status(En.guide_answering()))
+		.child(
+			View()
+				.class("flex-row items-center gap-2")
+				.child(crate::components::nest::Reaction::Focus.show("size-12"))
+				.child(calm::status(En.guide_answering()).class("min-w-0 shrink")),
+		)
 		.child(
 			Text(En.guide_answering_away())
 				.class("w-full text-sm")
@@ -2513,7 +2518,7 @@ fn stream(
 		view = view.child(
 			View()
 				.class("w-full flex-row items-start gap-3")
-				.child(crate::routes::index::brand_mark("size-12 min-[900px]:size-14 mt-0.5 min-[900px]:mt-1"))
+				.child(crate::components::nest::Reaction::Hello.show("size-14 min-[900px]:size-16"))
 				.child(
 					View().class("min-w-0 flex-1").child(crate::components::sketch::sticker(
 						crate::theme::SKY,

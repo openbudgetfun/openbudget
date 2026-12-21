@@ -19,14 +19,13 @@ use crate::components::calm_forms;
 use crate::components::sketch::HandButton;
 use crate::routes::Home;
 use crate::routes::Navigation;
-use crate::routes::index::brand_mark;
+use crate::routes::index::branded_title;
 use crate::routes::index::entry_page;
 use crate::routes::index::entry_title;
 use crate::services::session;
 use crate::services::session::Session;
 use crate::services::tasks;
 use crate::theme::BODY;
-use crate::theme::LARGE_LEADING;
 use crate::theme::OPENBUDGET;
 
 #[derive(Route, Clone, Debug, PartialEq)]
@@ -102,16 +101,7 @@ pub fn Page(navigation: &Navigation) -> Element {
 
 	let intro = View()
 		.class("gap-2 md:gap-4")
-		.child(
-			View()
-				.class("flex-row items-center gap-3")
-				.child(brand_mark("size-9 md:size-12 lg:size-14"))
-				.child(
-					entry_title("Connect an AI app")
-						.class("text-3xl md:text-4xl lg:text-5xl")
-						.class(LARGE_LEADING),
-				),
-		)
+		.child(branded_title("Connect an AI app", "lg:text-5xl"))
 		.child(
 			Text(
 				"Use OpenBudget from the AI app you already pay for. You choose what it may do, \

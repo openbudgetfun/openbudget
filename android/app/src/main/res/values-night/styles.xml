@@ -9,6 +9,6 @@
         <item name="android:statusBarColor">@color/openbudget_ground</item>
         <item name="android:navigationBarColor">@color/openbudget_ground</item>
         <!-- INK_3 in dark, from theme.rs: the placeholder ink. -->
-        <item name="android:textColorHint">#9EA2B1</item>
+        <item name="android:textColorHint">@color/openbudget_hint</item>
     </style>
 </resources>

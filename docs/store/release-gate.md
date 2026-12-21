@@ -1,5 +1,7 @@
 # Store release authentication and retries
 
+Follow the [store media checklist](media.md) for Nest icons, listing artwork and fresh native screenshots from the reviewed release.
+
 The [release workflow](../../.github/workflows/release.yml) refreshes the release PR on ordinary
 main pushes. A release must add one MonoChange record on main's first-parent history.
 [The shared gate](../../scripts/release-gate.sh) checks GitHub's merged PR association for that

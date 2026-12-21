@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- The app's ground, PAPER in openbudget_kit_app/src/theme.rs: what
-         shows behind the system bars and before the first frame. -->
+    <!-- PAPER and INK_3 in openbudget_kit_app/src/theme.rs. -->
     <color name="openbudget_ground">#FFFFFF</color>
+    <color name="openbudget_hint">#5F5677</color>
 </resources>

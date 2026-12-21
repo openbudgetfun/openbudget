@@ -5,6 +5,66 @@ use leptoskit_testing::Finder;
 use leptoskit_testing::Queries;
 use leptoskit_testing::WidgetTester;
 
+// A second drawing can overflow a fixed-height parent without moving the
+// next row. Check each layer in the native layout, where CSS cannot hide it.
+fn check_mark(tester: &WidgetTester, below: &Finder) -> Result<(), Box<dyn std::error::Error>> {
+	let slot = tester.get_by_test_id("brand-mark")?.frame;
+	let next = tester.get(below)?.frame;
+	assert!(slot.width > 0.0 && slot.width == slot.height);
+	assert!(slot.y + slot.height <= next.y, "{slot:?} overlaps {next:?}");
+
+	let surface = tester.surface();
+	let mut pending = vec![(surface.root().unwrap(), false)];
+	while let Some((node, inside_mark)) = pending.pop() {
+		if inside_mark {
+			let layer = surface.frame(node).unwrap();
+			assert_eq!((layer.x, layer.y), (0.0, 0.0), "{layer:?}");
+			assert_eq!((layer.width, layer.height), (slot.width, slot.height));
+		}
+		let inside = inside_mark || surface.props(node).test_id() == Some("brand-mark");
+		for &child in surface.children(node) {
+			pending.push((child, inside));
+		}
+	}
+	Ok(())
+}
+
+#[test]
+fn iphone_entry_marks_stay_in_one_slot() -> Result<(), Box<dyn std::error::Error>> {
+	use leptoskit::native::Appearance;
+
+	for appearance in [Appearance::Light, Appearance::Dark] {
+		let screen = openbudget_kit_app::screen();
+		let mut tester = WidgetTester::new(
+			move || {
+				let mut root = screen();
+				root.props.appearance = Some(appearance);
+				root
+			},
+			390.0,
+			844.0,
+		)?;
+		for (link, below) in [
+			(
+				None,
+				Finder::aria_role(Role::Heading, "Give your money a job."),
+			),
+			(Some("I already have an account"), Finder::text("Email")),
+			(Some("Create an account"), Finder::text("Step 1 of 3")),
+		] {
+			if let Some(link) = link {
+				tester.tap(&Finder::aria_role(Role::Link, link))?;
+			}
+			assert_eq!(tester.surface().is_dark(), appearance == Appearance::Dark);
+			for (width, height) in [(320., 568.), (390., 844.), (430., 932.), (440., 956.)] {
+				tester.resize(width, height)?;
+				check_mark(&tester, &below)?;
+			}
+		}
+	}
+	Ok(())
+}
+
 #[test]
 fn signed_out_entry_offers_authentication() -> Result<(), Box<dyn std::error::Error>> {
 	let mut tester = WidgetTester::new(openbudget_kit_app::screen(), 390.0, 844.0)?;

@@ -2409,8 +2409,8 @@ pub fn Page(route: &Reflect, navigation: &Navigation) -> Element {
 		(Load::Ready(report), Some(budget)) if report.is_empty() => {
 			View()
 				.class("w-full gap-3 py-6")
-				.child(calm::empty_card(
-					Icon::Reflect,
+				.child(calm::empty_card_with_art(
+					crate::components::nest::Reaction::Sleep.show("size-20"),
 					GRAPE,
 					if report.period.last == budget.current && report.months.len() == 1 {
 						format!(

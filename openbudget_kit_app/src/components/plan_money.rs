@@ -22,6 +22,7 @@ use crate::components::balances::budget_amount;
 use crate::components::calm;
 use crate::components::calm_forms::amount_keyboard;
 use crate::components::ledger_layout;
+use crate::components::nest::Reaction;
 use crate::components::plan_inspector;
 use crate::components::plan_table;
 use crate::components::plan_table::Selection;
@@ -217,7 +218,7 @@ pub(crate) struct Money {
 	pending: RwSignal<Option<Change>>,
 	failed: RwSignal<Option<Failed>>,
 	history: ArcRwSignal<History>,
-	notice: RwSignal<String>,
+	notice: RwSignal<(String, Option<Reaction>)>,
 	progress: RwSignal<Option<(usize, usize)>>,
 	draft: RwSignal<Option<Draft>>,
 	pub(crate) read_only: bool,
@@ -243,7 +244,7 @@ impl Money {
 			history: session
 				.plan_history()
 				.for_month(&month.entity_id, month.month),
-			notice: remember_keyed(&key, String::new),
+			notice: remember_keyed(&key, Default::default),
 			progress: remember_keyed(&key, || None::<(usize, usize)>),
 			draft: remember_keyed(&key, || None::<Draft>),
 			read_only,
@@ -303,10 +304,10 @@ impl Money {
 		for transfer in &change.moves {
 			preview(&mut optimistic, transfer);
 		}
-		self.notice.set(format!(
+		self.notice.set((format!(
 			"{action}. {} ready to assign.",
 			budget_amount(optimistic.summary.ready_to_assign_minor, &self.currency)
-		));
+		), None));
 		tasks::spawn(async move {
 			let mut latest = initial.clone();
 			let mut applied = 0;
@@ -394,6 +395,19 @@ impl Money {
 					}
 				}
 			};
+			let reaction = if failure.is_none()
+				&& matches!(mode, Write::Apply)
+				&& latest.summary.ready_to_assign_minor >= 0
+				&& latest.summary.ready_to_assign_minor < initial.summary.ready_to_assign_minor
+			{
+				Some(if latest.summary.ready_to_assign_minor == 0 {
+					Reaction::Celebrate
+				} else {
+					Reaction::Save
+				})
+			} else {
+				None
+			};
 			if applied > 0 {
 				money.confirmed.try_update(|snapshot| {
 					if snapshot.as_ref().is_some_and(|month| {
@@ -408,8 +422,11 @@ impl Money {
 				.update(|history| history.record(mode, change, applied));
 			money.pending.set(None);
 			money.progress.set(None);
-			if money.notice.get_untracked() != message {
-				money.notice.set(message);
+			let notice = (message, reaction);
+			if money.notice.with_untracked(|current| {
+				(failure.is_some() || !current.0.is_empty()) && current != &notice
+			}) {
+				money.notice.set(notice);
 			}
 		});
 	}
@@ -421,14 +438,14 @@ impl Money {
 		if self.failed.with(Option::is_some) {
 			self.failed.set(None);
 			self.notice
-				.set("Put back. Nothing changed in your displayed plan.".into());
+				.set(("Put back. Nothing changed in your displayed plan.".into(), None));
 			return;
 		}
 		let entry = self.history.with(|history| history.undo.last().cloned());
 		if let Some(entry) = entry {
 			self.run(entry.reverse(), Write::Undo);
 		} else {
-			self.notice.set("Nothing to undo.".into());
+			self.notice.set(("Nothing to undo.".into(), None));
 		}
 	}
 
@@ -459,20 +476,21 @@ impl Money {
 	}
 
 	pub(crate) fn toast(&self) -> Element {
-		let message = self.notice.get();
+		let (message, reaction) = self.notice.get();
 		let pending = self.progress.get();
 		let undoable = self.history.with(|history| !history.undo.is_empty())
 			&& self.failed.with(Option::is_none)
 			&& self.pending.with(Option::is_none);
 		let undo = self.clone();
 		let dismissal = self.notice;
-		crate::components::ledger_layout::notice(
+		ledger_layout::notice_with_art(
 			message,
+			reaction.map(|nest| nest.show("size-11")),
 			pending.map(|(done, count)| {
 				Text(format!("Saving {done} of {count} changes…")).class("text-sm")
 			}),
 			undoable.then(|| calm::action("Undo").on_press(move || undo.undo())),
-			move || dismissal.set(String::new()),
+			Box::new(move || dismissal.set(Default::default())),
 		)
 	}
 

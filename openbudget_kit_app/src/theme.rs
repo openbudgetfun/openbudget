@@ -182,7 +182,7 @@ impl Hue {
 	}
 }
 
-/// Pink, from the envelope in the mark: the Plan.
+/// Pink identifies the Plan.
 pub const PINK: Hue = hue((0xb8_1a_5c, 0xff_7a_b6), (0xff_dc_ea, 0x3a_1c_44), 0xff_5c_9e);
 /// Mint: money that came in and money with a job; the accounts.
 pub const MINT: Hue = hue((0x0a_70_48, 0x5e_e6_b0), (0xcf_f5_e3, 0x14_3a_34), 0x2d_d4_a0);
@@ -194,7 +194,7 @@ pub const SUN: Hue = hue((0x94_56_0a, 0xff_d4_5c), (0xff_ed_b0, 0x3b_2b_1d), 0xf
 pub const SKY: Hue = hue((0x17_67_b8, 0x6c_c8_ff), (0xd6_ec_ff, 0x15_2d_4e), 0x4d_a8_ff);
 /// Coral: money going out, and the taxes.
 pub const CORAL: Hue = hue((0xa8_2f_1d, 0xff_8a_6b), (0xff_dc_d2, 0x42_1c_32), 0xff_7a_59);
-/// Teal, from the mark's shadow: the books.
+/// Teal identifies the books.
 pub const TEAL: Hue = hue((0x08_73_7f, 0x5a_df_e8), (0xcb_f2_f4, 0x12_36_44), 0x2c_c7_d1);
 /// Lime: a spare hue for a seventh group or chart series.
 pub const LIME: Hue = hue((0x4d_7a_00, 0xb8_eb_5a), (0xe6_f7_c4, 0x22_36_2c), 0x9b_d9_3c);
@@ -594,8 +594,6 @@ pub(crate) fn budget_chrome_css() -> String {
 		 [data-testid$=-pencil-slow]{{animation:plan-show 0s 1500ms both}}
 		 [data-testid=intake-overlay]{{position:fixed!important;inset:0;z-index:2147483000;pointer-events:none}}
 		 [data-testid=register-inline-options]{{z-index:3}}
-		 [data-testid=register-phone-recents]{{overflow-x:auto;overflow-y:hidden}}
-		 [data-testid=register-phone-recents] > *{{flex-shrink:0}}
 		 [data-testid=register-add-footer]{{padding-bottom:max(.5rem,env(safe-area-inset-bottom))}}
 		 [data-testid=register-cell-text]{{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}}
 		 @media(min-width:900px){{
@@ -614,10 +612,9 @@ pub(crate) fn budget_chrome_css() -> String {
 		 [data-testid^=register-row-] input[type=checkbox]{{
 		   color-scheme:light dark;accent-color:var(--budget-focus)
 		 }}
-		 [data-testid=brand-mark-dark]{{display:none}}
-		 @media(prefers-color-scheme:dark){{:root:not([data-lk-appearance=light]) [data-testid=brand-mark-light]{{display:none}}:root:not([data-lk-appearance=light]) [data-testid=brand-mark-dark]{{display:flex}}}}
-		 :root[data-lk-appearance=dark] [data-testid=brand-mark-light]{{display:none}}
-		 :root[data-lk-appearance=dark] [data-testid=brand-mark-dark]{{display:flex}}
+		 @media(prefers-reduced-motion:reduce){{
+		   :is([data-testid^=nest-],[data-testid=brand-mark]) *{{animation:none!important}}
+		 }}
 		 [data-testid=budget-tabs],[data-testid=guide-composer]{{box-shadow:0 -10px 14px -4px var(--budget-focus-gap)}}
 		 @media(hover:hover){{
 		   [data-testid^=register-row-]:not(:hover):not(:focus-within) [data-testid=register-check]{{opacity:0}}
@@ -1095,6 +1092,31 @@ mod source_tests {
 				.lines()
 				.find(|line| line.contains(id) && line.contains("focus-visible"));
 			assert_eq!(ringed, None, "the sheet still styles the focus of {id}");
+		}
+	}
+
+	#[test]
+	fn android_window_and_fields_follow_the_page_palette() {
+		use super::*;
+		use leptoskit_skribble::colorway::Appearance;
+
+		for (mode, xml) in [
+			(
+				Appearance::Light,
+				include_str!("../../android/app/src/main/res/values/colors.xml"),
+			),
+			(
+				Appearance::Dark,
+				include_str!("../../android/app/src/main/res/values-night/colors.xml"),
+			),
+		] {
+			for (name, tone) in [("ground", PAPER), ("hint", INK_3)] {
+				let hex = tone.get(mode).css_hex();
+				assert!(
+					xml.to_lowercase()
+						.contains(&format!("<color name=\"openbudget_{name}\">{hex}</color>"))
+				);
+			}
 		}
 	}
 

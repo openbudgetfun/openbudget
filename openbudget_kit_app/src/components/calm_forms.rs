@@ -241,7 +241,7 @@ fn choice_group_inner(label: &str, options: Vec<Choice>) -> Element {
 		});
 	radio_group_inner(
 		label.to_owned(),
-		if inline { "flex-row gap-4" } else { "gap-2" },
+		if inline { "flex-row flex-wrap gap-x-4 gap-y-2" } else { "gap-2" },
 		options,
 	)
 }
@@ -432,9 +432,13 @@ fn choice_control(label: &str, detail: Option<&str>, selected: bool, disabled: b
 	} else {
 		control
 			// The radio mark carries the state and the keyboard focus ring.
-			.class("min-h-11 flex-row items-center gap-2 rounded-lg px-3")
+			.class("min-h-11 max-w-full flex-row items-center gap-2 rounded-lg px-3 py-1")
 			.class(tone_class("bg", if selected { SELECT } else { TRANSPARENT }))
-			.child(Text(label.to_owned()).class(if selected { "font-semibold" } else { "" }))
+			.child(
+				Text(label.to_owned())
+					.class("min-w-0 shrink")
+					.class(if selected { "font-semibold" } else { "" }),
+			)
 	};
 	Choice {
 		row,
@@ -598,6 +602,20 @@ mod tests {
 			EventOutcome::Unhandled
 		);
 		assert_eq!(saves.load(Ordering::SeqCst), 1);
+	}
+
+	#[test]
+	fn long_choices_wrap_inside_the_selected_background() {
+		let label = "Professional occupations: £50,683.00 a year";
+		let tester = WidgetTester::new(
+			move || super::choice_group("Occupation", [super::choice(label, true)]),
+			320.0,
+			800.0,
+		)
+		.unwrap();
+		let text = tester.find(&Finder::text(label)).unwrap().frame;
+		// Leave space for the mark and gap at the start, and both gutters.
+		assert!(text.x >= 40.0 && text.x + text.width <= 308.5, "{text:?}");
 	}
 
 	#[test]

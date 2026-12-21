@@ -323,6 +323,7 @@ async fn a_goal_is_planned_from_spending_answered_and_saved_when_asked() {
 			)
 			.await;
 			tester.find(&Finder::test_id("your-goals")).unwrap();
+			tester.find(&Finder::test_id("nest-hug")).unwrap();
 			// The plan and the ways to earn more each say it.
 			assert_eq!(tester.find_all(&Finder::text(GUIDANCE)).len(), 2);
 			api.quiet().await;

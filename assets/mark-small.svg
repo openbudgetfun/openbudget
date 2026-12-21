@@ -1,21 +1,14 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200">
   <title>OpenBudget</title>
-  <style>
-    .line { stroke: #15131D; }
-    .halo { display: none; }
-    @media (prefers-color-scheme: dark) {
-      .halo { display: inline; }
-    }
-  </style>
-  <!-- Redrawn for 16 to 32 px: straight edges on the pixel grid, no coin rim. -->
-  <g class="halo" fill="#F2F2F5" stroke="#F2F2F5" stroke-width="3" stroke-linejoin="round">
-    <path d="M4 15.5H30.5V29.5H4Z"/>
-    <path d="M2.5 15.5L16 3L29.5 15.5Z"/>
-    <path d="M2.5 15H28.5V28H2.5Z"/>
+  <g transform="rotate(-9 100 100)">
+    <path fill="#C4411A" d="M15 104C15 51 59 11 107 11C152 11 189 44 189 100C189 149 151 188 102 188Q17 188 15 104Z"/>
+    <path fill="#FF752C" d="M69 141Q29 125 39 62Q24 21 46 21Q64 23 80 35Q98 30 117 35Q160 3 160 32L157 62Q178 89 155 124Z"/>
+    <path fill="#FFF0C6" d="M44 99Q59 78 89 89Q99 80 108 89Q141 78 151 98Q141 133 95 139Q52 129 44 99Z"/>
+    <path stroke="#321633" stroke-width="9" fill="none" stroke-linecap="round" d="M61 78Q71 90 81 78M116 78Q126 90 136 78"/>
+    <path fill="#321633" d="M89 94Q99 89 109 94Q107 102 99 104Q91 102 89 94"/>
+    <circle fill="#FFBE00" cx="106" cy="130" r="30"/>
+    <path fill="#FF7029" d="M59 114Q62 101 84 110C100 116 89 138 76 131Z"/>
+    <path fill="#FF5C20" d="M26 63Q23 138 108 142C154 144 166 114 149 108Q136 103 136 119Q122 106 136 91C159 68 202 94 181 141C168 172 135 190 98 190C28 190 -16 117 26 63Z"/>
+    <path fill="#FFAB40" d="M95 155Q143 156 151 133Q166 106 143 107Q135 108 136 119Q122 106 136 91C157 70 196 93 184 134Q178 145 156 154Q166 145 167 138Q149 164 95 155Z"/>
   </g>
-  <path d="M4 16.5H30V29.5H4Z" fill="#00C2A8"/>
-  <path class="line" d="M3 15L16 3.5L29 15Z" fill="#FFD1E4" stroke-width="1.8" stroke-linejoin="round"/>
-  <circle class="line" cx="16" cy="12" r="6.5" fill="#FFC400" stroke-width="1.8"/>
-  <path class="line" d="M2.9 15H28.1V28.1H2.9Z" fill="#FF3D8B" stroke-width="1.8" stroke-linejoin="round"/>
-  <path class="line" d="M3.5 27.5L15.5 20.5L27.5 27.5" fill="none" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>

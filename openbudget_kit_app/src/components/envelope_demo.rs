@@ -18,10 +18,7 @@ use leptoskit_skribble::Tone;
 use leptoskit_skribble::WiredHighlight;
 use leptoskit_skribble::ink::layer;
 use leptoskit_skribble::ink::tone_class;
-use leptoskit_skribble::skribble_core::Canvas;
-use leptoskit_skribble::skribble_core::Ink;
 use leptoskit_skribble::skribble_core::InkDrawing;
-use leptoskit_skribble::skribble_core::InkShape;
 use leptoskit_skribble::skribble_core::Scribble;
 use openbudget_money::currency_decimals_for_code;
 use openbudget_money::format_minor_for_code;
@@ -332,28 +329,12 @@ fn note(
 	let frame = View().class("min-h-[104px] gap-2 lg:min-h-[136px]");
 
 	if jobs.is_done() {
-		let stamp = Ink::outline(
-			InkShape::Ellipse,
-			Canvas::new(48.0, 48.0).inset(3.0),
-			6,
-			OPENBUDGET,
-		)
-		.outlined(OPENBUDGET.on_marker())
-		.filled(FillStyle::Solid, FUNDED_MARKER);
-		let tick = Ink::outline(InkShape::Check, Canvas::new(48.0, 48.0), 7, OPENBUDGET)
-			.outlined(OPENBUDGET.on_marker());
 		return frame
 			.child(
 				status.child(
 					View()
 						.class("flex-row items-center gap-3")
-						.child(
-							View()
-								.aria_hidden(true)
-								.class("size-12 shrink-0 lg:size-16")
-								.child(layer(&stamp.drawing()))
-								.child(layer(&tick.drawing())),
-						)
+						.child(crate::components::nest::Reaction::Celebrate.show("size-12 lg:size-16"))
 						.child(
 							View()
 								.class("min-w-0 flex-1 gap-0.5")
@@ -838,6 +819,7 @@ mod tests {
 			))
 			.unwrap();
 		assert!(tester.query_by_text("to give a job").unwrap().is_none());
+		tester.get(&Finder::test_id("nest-celebrate")).unwrap();
 		assert_eq!(accessible_name(&tester, "Rent"), "Rent holds £40.00.");
 		assert_eq!(accessible_name(&tester, "Food"), "Food holds £40.00.");
 		assert_eq!(accessible_name(&tester, "Fun"), "Fun holds £20.00.");
@@ -851,6 +833,7 @@ mod tests {
 			.unwrap();
 		tester.get(&status).unwrap();
 		tester.get(&nudge).unwrap();
+		assert!(tester.query(&Finder::test_id("nest-celebrate")).unwrap().is_none());
 		for name in ENVELOPES {
 			assert_eq!(
 				accessible_name(&tester, name),
