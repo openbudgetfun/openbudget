@@ -38,6 +38,7 @@ openbudget-money = { path = "../crates/money" }
 openbudget-reader-types = { path = "../crates/reader-types", features = ["server"] }
 regex = "1"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "gzip"] }
+ring = "0.17"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["raw_value"] }
 serde_urlencoded = "0.7"

@@ -32,6 +32,7 @@ RACE_TESTS = (
     "api::budget::household::tests::changes::postgres::",
     "private_ai::tests::postgres::",
     "api::lifecycle::tests::postgres::",
+    "api::access_races::",
 )
 
 

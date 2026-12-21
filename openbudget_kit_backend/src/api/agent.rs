@@ -1,6 +1,6 @@
 //! Native LeptosKit Money Guide conversations, proposals (including
-//! `setSpendingCutTarget`), MCP access tokens (`obk_`), OAuth 2.1 connections
-//! (`leptoskit_idp`), saved agent views, and Private AI API endpoints.
+//! `setSpendingCutTarget`), MCP access tokens (`obk_`), OAuth connections,
+//! saved agent views, and Private AI API endpoints.
 
 use axum::body::Bytes;
 use axum::http::HeaderMap;
@@ -14,13 +14,14 @@ use openbudget_db::AgentProposal;
 use openbudget_db::AgentView;
 use openbudget_db::Entity;
 use openbudget_db::Id;
-use openbudget_db::NewAgentAccessToken;
 use openbudget_db::NewAgentView;
 use openbudget_db::Read as _;
 use serde_json::Value;
 use serde_json::json;
-use uuid::Uuid;
 
+use crate::api::agent_oauth;
+use crate::api::agent_oauth::Level;
+use crate::api::agent_tokens;
 use crate::api::codec::ApiError;
 use crate::api::codec::WireFormat;
 use crate::api::codec::decode_body;
@@ -63,10 +64,22 @@ pub fn agent_view_json(v: &AgentView) -> Value {
 	})
 }
 
+/// How long a saved view is kept.
+pub const VIEW_LIFETIME_DAYS: i64 = 90;
+/// The most views one person keeps; the oldest go first.
+pub const MAX_VIEWS_PER_USER: usize = 200;
+/// The longest view title, in characters.
+pub const MAX_VIEW_TITLE_CHARS: usize = 120;
+/// The largest view document, in bytes.
+pub const MAX_VIEW_SOURCE_BYTES: usize = 32 * 1024;
+/// The largest view data, in bytes of JSON.
+pub const MAX_VIEW_DATA_BYTES: usize = 256 * 1024;
+
 /// Saves a rendered view in `agent_view` and returns `(view_id, url)`.
 ///
 /// A view names an entity only when the caller may read it, so a view cannot
-/// be filed under someone else's budget.
+/// be filed under someone else's budget. Views are kept for 90 days and each
+/// person keeps at most 200, oldest removed first.
 pub async fn save_agent_view(
 	state: &BackendState,
 	user_id: Id<AuthAccount>,
@@ -76,17 +89,36 @@ pub async fn save_agent_view(
 	data: &Value,
 	app_name: Option<&str>,
 ) -> Result<(Id<AgentView>, String), ApiError> {
+	let title = title.trim();
+	let title_chars = title.chars().count();
+	if title_chars == 0 || title_chars > MAX_VIEW_TITLE_CHARS {
+		return Err(ApiError::validation(format!(
+			"title must be 1 to {MAX_VIEW_TITLE_CHARS} characters."
+		)));
+	}
+	if source.trim().is_empty() || source.len() > MAX_VIEW_SOURCE_BYTES {
+		return Err(ApiError::validation(format!(
+			"document must be text of at most {MAX_VIEW_SOURCE_BYTES} bytes."
+		)));
+	}
+	let data_json = serde_json::to_string(data).unwrap_or_else(|_| "{}".to_owned());
+	if data_json.len() > MAX_VIEW_DATA_BYTES {
+		return Err(ApiError::validation(format!(
+			"data must be at most {MAX_VIEW_DATA_BYTES} bytes of JSON."
+		)));
+	}
 	if let Some(eid) = entity_id {
 		state.require_entity(user_id, eid, RoleLevel::Viewer).await?;
 	}
+	let now = Utc::now();
 	let new = NewAgentView {
 		user_id,
 		entity_id,
 		title: title.to_owned(),
 		source: source.to_owned(),
-		data_json: serde_json::to_string(data).unwrap_or_else(|_| "{}".to_owned()),
+		data_json,
 		app_name: app_name.map(str::to_owned),
-		expires_at: Utc::now() + Duration::days(30),
+		expires_at: now + Duration::days(VIEW_LIFETIME_DAYS),
 	};
 	let row = state
 		.db
@@ -110,8 +142,77 @@ pub async fn save_agent_view(
 			Ok::<_, ApiError>(new.insert(tx).await?)
 		})
 		.await?;
+	prune_agent_views(state, user_id, now).await?;
 	let url = format!("{}/views/{}", state.public_origin, row.id);
 	Ok((row.id, url))
+}
+
+/// Removes `user_id`'s expired views and any beyond the newest 200.
+async fn prune_agent_views(
+	state: &BackendState,
+	user_id: Id<AuthAccount>,
+	now: chrono::DateTime<Utc>,
+) -> Result<(), ApiError> {
+	AgentView::query()
+		.filter(|v| v.user_id.eq(user_id) & v.expires_at.lte(now))
+		.delete(&state.db)
+		.await?;
+	let mut views = AgentView::query()
+		.filter(|v| v.user_id.eq(user_id))
+		.all(&state.db)
+		.await?;
+	if views.len() <= MAX_VIEWS_PER_USER {
+		return Ok(());
+	}
+	views.sort_by(|a, b| {
+		b.created_at
+			.cmp(&a.created_at)
+			.then_with(|| b.id.uuid().cmp(&a.id.uuid()))
+	});
+	let extra: Vec<_> = views.split_off(MAX_VIEWS_PER_USER).into_iter().map(|v| v.id).collect();
+	AgentView::query()
+		.filter(|v| v.id.in_list(extra.clone()))
+		.delete(&state.db)
+		.await?;
+	Ok(())
+}
+
+/// Whether `user_id` may still read the budget `view` is filed under. A view
+/// without a budget is always readable by its owner.
+async fn view_entity_readable(
+	state: &BackendState,
+	user_id: Id<AuthAccount>,
+	view: &AgentView,
+) -> Result<bool, ApiError> {
+	let Some(eid) = view.entity_id else {
+		return Ok(true);
+	};
+	match state.require_entity(user_id, eid, RoleLevel::Viewer).await {
+		Ok(_) => Ok(true),
+		Err(error) if error.code == "ForbiddenException" || error.code == "NotFoundException" => {
+			Ok(false)
+		}
+		Err(error) => Err(error),
+	}
+}
+
+/// `user_id`'s view `id` while it is kept and its budget is still theirs to
+/// read; otherwise "not found", whatever the reason.
+pub async fn open_agent_view(
+	state: &BackendState,
+	user_id: Id<AuthAccount>,
+	id: Id<AgentView>,
+) -> Result<AgentView, ApiError> {
+	let not_found = || ApiError::not_found("View not found");
+	let view = AgentView::query()
+		.filter(|v| v.id.eq(id) & v.user_id.eq(user_id))
+		.first(&state.db)
+		.await?
+		.ok_or_else(not_found)?;
+	if view.expires_at <= Utc::now() || !view_entity_readable(state, user_id, &view).await? {
+		return Err(not_found());
+	}
+	Ok(view)
 }
 
 /// Creates a pending proposal row (used by both in-app chat and MCP `propose_*` tools).
@@ -176,272 +277,130 @@ pub async fn handle_agent_domain(
 			let out = super::guide::dispatch(state, user_id, method, &args).await?;
 			Ok(encode_response(fmt, &out))
 		}
-		("agentToken", "create") => {
-			let name = s_opt(&args, "name").unwrap_or("MCP client").to_owned();
-			let can_propose = args.get("canPropose").and_then(Value::as_bool).unwrap_or(true);
-			let can_write = args.get("canWrite").and_then(Value::as_bool).unwrap_or(false);
-			let raw_token = format!("obk_{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
-			let token_hash = BackendState::sha256_hex(raw_token.as_bytes());
-			let token_prefix = raw_token.chars().take(12).collect::<String>();
-			let row = NewAgentAccessToken {
-				user_id,
-				name,
-				token_hash,
-				token_prefix: token_prefix.clone(),
-				can_propose: can_propose || can_write,
-				can_write,
-				last_used_at: None,
-				revoked_at: None,
-			}
-			.insert(&state.db)
-			.await?;
-			Ok(encode_response(
-				fmt,
-				&json!({
-					"id": row.id.to_string(),
-					"name": row.name,
-					"token": raw_token,
-					"tokenPrefix": token_prefix,
-					"canPropose": row.can_propose,
-					"canWrite": row.can_write,
-					"createdAt": row.created_at.to_rfc3339(),
-				}),
-			))
-		}
-		("agentToken", "list") => {
-			let mut rows = AgentAccessToken::query()
-				.filter(|t| t.user_id.eq(user_id))
-				.all(&state.db)
-				.await?;
-			rows.sort_by(|a, b| b.created_at.cmp(&a.created_at));
-			let out: Vec<Value> = rows
-				.into_iter()
-				.map(|t| {
-					json!({
-						"id": t.id.to_string(),
-						"name": t.name,
-						"tokenPrefix": t.token_prefix,
-						"canPropose": t.can_propose,
-						"canWrite": t.can_write,
-						"createdAt": t.created_at.to_rfc3339(),
-						"lastUsedAt": t.last_used_at.map(|d| d.to_rfc3339()),
-						"revokedAt": t.revoked_at.map(|d| d.to_rfc3339()),
-					})
-				})
-				.collect();
+		("agentToken", "create" | "createAccessToken" | "createAccessTokenWithLevel") => {
+			let name = args.get("name").and_then(Value::as_str).unwrap_or_default();
+			let (can_propose, can_write) = if method == "createAccessTokenWithLevel" {
+				match args.get("accessLevel").and_then(Value::as_str).and_then(Level::parse) {
+					Some(Level::Write) => (true, true),
+					Some(Level::Propose) => (true, false),
+					Some(Level::Read) => (false, false),
+					None => return Err(ApiError::validation("accessLevel must be read, propose or write.")),
+				}
+			} else {
+				let can_write = args.get("canWrite").and_then(Value::as_bool).unwrap_or(false);
+				let default_propose = method == "create";
+				(
+					args.get("canPropose")
+						.and_then(Value::as_bool)
+						.unwrap_or(default_propose),
+					can_write,
+				)
+			};
+			let created =
+				agent_tokens::create(&state.db, user_id, name, can_propose, can_write).await?;
+			let view = agent_tokens::view(&created.row);
+			let mut out = view.clone();
+			out["token"] = json!(created.token);
+			out["view"] = view;
 			Ok(encode_response(fmt, &out))
 		}
-		("agentToken", "revoke") => {
-			let tid: Id<AgentAccessToken> =
-				parse_id(s_opt(&args, "tokenId").unwrap_or_default(), "tokenId")?;
-			if let Some(mut row) = AgentAccessToken::query()
-				.filter(|t| t.id.eq(tid) & t.user_id.eq(user_id))
-				.first(&state.db)
-				.await?
-			{
-				row.revoked_at = Some(Utc::now());
-				row.save(&state.db).await?;
-				state.invalidate_pat_id(tid);
-			}
-			Ok(encode_response(fmt, &json!({"ok": true})))
+		("agentToken", "list" | "listAccessTokens") => {
+			let rows = agent_tokens::list(&state.db, user_id).await?;
+			let out: Vec<Value> = rows.iter().map(agent_tokens::view).collect();
+			Ok(encode_response(fmt, &out))
+		}
+		("agentToken", "revoke" | "revokeAccessToken") => {
+			let raw = s_opt(&args, "tokenId").or_else(|| s_opt(&args, "id")).unwrap_or_default();
+			let tid: Id<AgentAccessToken> = parse_id(raw, "id")?;
+			let row = agent_tokens::revoke(&state.db, user_id, tid, Utc::now()).await?;
+			Ok(encode_response(fmt, &agent_tokens::view(&row)))
 		}
 		("agentOAuth", "listConnections") => {
-			let mut connections = Vec::new();
-			let signed_in = leptoskit_auth::SignedIn {
-				account: user_id,
-				session: Id::from_uuid(Uuid::nil()),
-				aal: leptoskit_auth::Aal::One,
-				authenticated_at: leptoskit_db::now(),
-				mfa_at: None,
-			};
-			if let Ok(apps) = state.idp.connected_apps(&signed_in).await {
-				for app in apps {
-					let level = if app.scopes.iter().any(|s| s.name == "openbudget.write") {
-						"write"
-					} else if app.scopes.iter().any(|s| s.name == "openbudget.propose") {
-						"propose"
-					} else {
-						"read"
-					};
-					connections.push(json!({
-						"id": app.app.client_id,
-						"kind": "oauth",
-						"name": app.app.name,
-						"accessLevel": level,
-						"createdAt": app.connected_at.to_rfc3339(),
-						"lastUsedAt": app.last_used_at.map(|d| d.to_rfc3339()),
-						"revokedAt": null,
-					}));
-				}
-			}
-			let tokens = AgentAccessToken::query()
-				.filter(|t| t.user_id.eq(user_id))
-				.all(&state.db)
-				.await?;
-			for t in tokens {
-				if t.revoked_at.is_some() {
-					continue;
-				}
-				let level = if t.can_write {
-					"write"
-				} else if t.can_propose {
-					"propose"
-				} else {
-					"read"
-				};
-				connections.push(json!({
-					"id": t.id.to_string(),
-					"kind": "token",
-					"name": t.name,
-					"accessLevel": level,
-					"createdAt": t.created_at.to_rfc3339(),
-					"lastUsedAt": t.last_used_at.map(|d| d.to_rfc3339()),
-					"revokedAt": null,
-				}));
-			}
+			let me = super::sessions::signed_in(state, headers).await?;
+			let connections = agent_oauth::list_connections(state, &me).await?;
 			Ok(encode_response(fmt, &connections))
 		}
 		("agentOAuth", "disconnect") => {
-			let kind = s_opt(&args, "kind").unwrap_or("token");
 			let id_raw = s_opt(&args, "id").unwrap_or_default();
-			if kind == "token" {
-				let tid: Id<AgentAccessToken> = parse_id(id_raw, "id")?;
-				if let Some(mut row) = AgentAccessToken::query()
-					.filter(|t| t.id.eq(tid) & t.user_id.eq(user_id))
-					.first(&state.db)
-					.await?
-				{
-					row.revoked_at = Some(Utc::now());
-					row.save(&state.db).await?;
-					state.invalidate_pat_id(tid);
+			match s_opt(&args, "kind") {
+				Some("token") => {
+					let tid: Id<AgentAccessToken> = parse_id(id_raw, "id")?;
+					agent_tokens::revoke(&state.db, user_id, tid, Utc::now()).await?;
 				}
-			} else if kind == "oauth" {
-				let signed_in = leptoskit_auth::SignedIn {
-					account: user_id,
-					session: Id::from_uuid(Uuid::nil()),
-					aal: leptoskit_auth::Aal::One,
-					authenticated_at: leptoskit_db::now(),
-					mfa_at: None,
-				};
-				let info = crate::api::auth::request_info_from_headers(headers);
-				let _ = state.idp.disconnect(&signed_in, id_raw, &info).await;
+				Some("oauth") => {
+					let me = super::sessions::signed_in(state, headers).await?;
+					let info = crate::api::auth::request_info_from_headers(headers);
+					agent_oauth::disconnect(state, &me, id_raw.trim(), &info).await?;
+				}
+				_ => return Err(ApiError::validation("kind must be oauth or token.")),
 			}
 			Ok(encode_response(fmt, &json!({"ok": true})))
 		}
 		("agentOAuth", "describeRequest") => {
 			let handle = s_opt(&args, "handle")
 				.ok_or_else(|| ApiError::validation("handle is required."))?;
-			let signed_in = leptoskit_auth::SignedIn {
-				account: user_id,
-				session: Id::from_uuid(Uuid::nil()),
-				aal: leptoskit_auth::Aal::One,
-				authenticated_at: leptoskit_db::now(),
-				mfa_at: None,
-			};
-			let details = state
-				.idp
-				.consent_request(&signed_in, handle)
-				.await
-				.map_err(|_| ApiError::not_found("Authorization request not found or expired."))?;
-			let req_level = if details.scopes.iter().any(|s| s.name == "openbudget.write") {
-				"write"
-			} else if details.scopes.iter().any(|s| s.name == "openbudget.propose") {
-				"propose"
-			} else {
-				"read"
-			};
-			Ok(encode_response(
-				fmt,
-				&json!({
-					"clientName": details.app.name,
-					"redirectHost": details.redirect_host,
-					"loopbackOnly": details.returns_to_device,
-					"requestedLevel": req_level,
-					"suggestedLevel": "propose",
-					"expiresAt": (Utc::now() + Duration::minutes(10)).to_rfc3339(),
-				}),
-			))
+			let me = super::sessions::signed_in(state, headers).await?;
+			let info = crate::api::auth::request_info_from_headers(headers);
+			let view = agent_oauth::describe(state, &me, handle, &info).await?;
+			Ok(encode_response(fmt, &view))
 		}
 		("agentOAuth", "approveRequest") => {
 			let handle = s_opt(&args, "handle")
 				.ok_or_else(|| ApiError::validation("handle is required."))?;
-			let level = s_opt(&args, "accessLevel").unwrap_or("propose");
-			let scopes: Vec<String> = match level {
-				"write" => vec![
-					"openbudget.read".into(),
-					"openbudget.propose".into(),
-					"openbudget.write".into(),
-				],
-				"propose" => vec!["openbudget.read".into(), "openbudget.propose".into()],
-				_ => vec!["openbudget.read".into()],
+			let level = s_opt(&args, "accessLevel")
+				.and_then(Level::parse)
+				.ok_or_else(|| ApiError::validation("accessLevel must be read, propose or write."))?;
+			let budgets = match args.get("entityIds") {
+				None | Some(Value::Null) => None,
+				Some(Value::Array(items)) => Some(
+					items
+						.iter()
+						.map(|item| parse_id(item.as_str().unwrap_or_default(), "entityIds"))
+						.collect::<Result<Vec<Id<Entity>>, ApiError>>()?,
+				),
+				Some(_) => return Err(ApiError::validation("entityIds must be a list of budget ids.")),
 			};
-			let signed_in = leptoskit_auth::SignedIn {
-				account: user_id,
-				session: Id::from_uuid(Uuid::nil()),
-				aal: leptoskit_auth::Aal::One,
-				authenticated_at: leptoskit_db::now(),
-				mfa_at: None,
-			};
+			let me = super::sessions::signed_in(state, headers).await?;
 			let info = crate::api::auth::request_info_from_headers(headers);
-			let redirect_url = state
-				.idp
-				.decide_with_scopes(&signed_in, handle, true, Some(&scopes), &info)
-				.await
-				.map_err(|e| ApiError::validation(e.to_string()))?;
+			let redirect_url =
+				agent_oauth::approve(state, &me, handle, level, budgets, &info).await?;
 			Ok(encode_response(fmt, &json!({ "redirectUrl": redirect_url })))
 		}
 		("agentOAuth", "denyRequest") => {
 			let handle = s_opt(&args, "handle")
 				.ok_or_else(|| ApiError::validation("handle is required."))?;
-			let signed_in = leptoskit_auth::SignedIn {
-				account: user_id,
-				session: Id::from_uuid(Uuid::nil()),
-				aal: leptoskit_auth::Aal::One,
-				authenticated_at: leptoskit_db::now(),
-				mfa_at: None,
-			};
+			let me = super::sessions::signed_in(state, headers).await?;
 			let info = crate::api::auth::request_info_from_headers(headers);
-			let redirect_url = state
-				.idp
-				.decide(&signed_in, handle, false, &info)
-				.await
-				.map_err(|e| ApiError::validation(e.to_string()))?;
+			let redirect_url = agent_oauth::deny(state, &me, handle, &info).await?;
 			Ok(encode_response(fmt, &json!({ "redirectUrl": redirect_url })))
 		}
 		("agentView", "get") => {
 			let vid: Id<AgentView> =
 				parse_id(s_opt(&args, "viewId").unwrap_or_default(), "viewId")?;
-			let view = AgentView::query()
-				.filter(|v| v.id.eq(vid) & v.user_id.eq(user_id))
-				.first(&state.db)
-				.await?
-				.ok_or_else(|| ApiError::not_found("View not found."))?;
-			if view.expires_at <= Utc::now() {
-				return Err(ApiError::not_found("View has expired."));
-			}
+			let view = open_agent_view(state, user_id, vid).await?;
 			Ok(encode_response(fmt, &agent_view_json(&view)))
 		}
 		("agentView", "list") => {
 			let mut views = AgentView::query()
-				.filter(|v| v.user_id.eq(user_id))
+				.filter(|v| v.user_id.eq(user_id) & v.expires_at.gt(Utc::now()))
 				.all(&state.db)
 				.await?;
-			let now = Utc::now();
-			views.retain(|v| v.expires_at > now);
+			let mut readable = Vec::with_capacity(views.len());
 			views.sort_by(|a, b| b.created_at.cmp(&a.created_at));
-			let out: Vec<Value> = views.iter().map(agent_view_json).collect();
-			Ok(encode_response(fmt, &out))
+			for view in views {
+				if view_entity_readable(state, user_id, &view).await? {
+					readable.push(agent_view_json(&view));
+				}
+			}
+			Ok(encode_response(fmt, &readable))
 		}
 		("agentView", "delete") => {
 			let vid: Id<AgentView> =
 				parse_id(s_opt(&args, "viewId").unwrap_or_default(), "viewId")?;
-			if let Some(view) = AgentView::query()
+			AgentView::query()
 				.filter(|v| v.id.eq(vid) & v.user_id.eq(user_id))
-				.first(&state.db)
-				.await?
-			{
-				view.destroy(&state.db).await?;
-			}
+				.delete(&state.db)
+				.await?;
 			Ok(encode_response(fmt, &json!({"ok": true})))
 		}
 		("privateAi", method) => {

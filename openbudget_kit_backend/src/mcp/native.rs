@@ -7,9 +7,6 @@
 
 use std::collections::BTreeMap;
 use std::collections::HashMap;
-use std::sync::Mutex;
-use std::time::Duration;
-use std::time::Instant;
 
 use async_trait::async_trait;
 use chrono::Utc;
@@ -29,7 +26,6 @@ use openbudget_core::planning::forecast_what_if;
 use openbudget_core::planning::monthly_loan_payment_minor;
 use openbudget_core::spending_cuts::SpendingCutsReview;
 use openbudget_db::Account;
-use openbudget_db::AgentAccessToken;
 use openbudget_db::AgentProposal;
 use openbudget_db::Category;
 use openbudget_db::Entity;
@@ -68,10 +64,6 @@ use crate::mcp::gateway::Gateway;
 use crate::mcp::gateway::GatewayError;
 use crate::mcp::knowledge;
 
-/// Debounce interval for `AgentAccessToken.last_used_at` writes (60s) so
-/// high-frequency read-only MCP calls incur zero DB write overhead.
-const LAST_USED_DEBOUNCE: Duration = Duration::from_secs(60);
-
 struct ResolvedCaller {
 	user_id: Id<AuthAccount>,
 	grant_id: String,
@@ -80,138 +72,91 @@ struct ResolvedCaller {
 	client_id: Option<String>,
 	client_name: Option<String>,
 	level: AccessLevel,
+	/// The budgets an OAuth connection may reach, or `None` for every one the
+	/// person can read.
+	budgets: Option<Vec<Id<Entity>>>,
 }
 
 /// In-process native LeptosKit MCP gateway backed directly by `BackendState`.
 pub struct NativeGateway {
 	state: BackendState,
-	last_used_cache: Mutex<HashMap<Id<AgentAccessToken>, Instant>>,
 }
 
 impl NativeGateway {
 	pub fn new(state: BackendState) -> Self {
-		Self {
-			state,
-			last_used_cache: Mutex::new(HashMap::new()),
-		}
+		Self { state }
 	}
 
+	/// The person and access behind an `/mcp` bearer token.
+	///
+	/// Only personal access tokens (`obk_`) and access tokens `leptoskit_idp`
+	/// issued for this MCP resource are accepted; an app session token is
+	/// not. Both are checked against the database on every call, so a
+	/// revoked token or connection stops at the next request on every
+	/// server.
 	async fn resolve_caller(&self, token: &str) -> Result<ResolvedCaller, GatewayError> {
 		let token = token.trim();
 		if token.is_empty() {
 			return Err(GatewayError::Unauthorized);
 		}
 
-		// 1. Personal Access Token (`obk_...`)
-		if token.starts_with("obk_") {
-			use sha2::Digest as _;
-			let digest: [u8; 32] = sha2::Sha256::digest(token.as_bytes()).into();
-			let cached_pat = if let Some(cached) = self.state.get_cached_pat(&digest) {
-				cached
-			} else {
-				let hash = BackendState::sha256_hex(token.as_bytes());
-				let pat = AgentAccessToken::query()
-					.filter(|t| t.token_hash.eq(hash))
-					.first(&self.state.db)
-					.await
-					.map_err(|_| GatewayError::Unavailable)?
-					.ok_or(GatewayError::Unauthorized)?;
-				if pat.revoked_at.is_some() {
-					return Err(GatewayError::Unauthorized);
-				}
-				let entry = crate::api::state::CachedPat {
-					id: pat.id,
-					user_id: pat.user_id,
-					name: pat.name,
-					can_propose: pat.can_propose,
-					can_write: pat.can_write,
-				};
-				self.state.put_cached_pat(digest, entry.clone());
-				entry
-			};
-			// 60-second debounced `last_used_at` update for read performance.
-			let should_stamp = {
-				let mut guard = self.last_used_cache.lock().unwrap();
-				let now = Instant::now();
-				match guard.get(&cached_pat.id) {
-					Some(&prev) if now.duration_since(prev) < LAST_USED_DEBOUNCE => false,
-					_ => {
-						guard.insert(cached_pat.id, now);
-						true
-					}
-				}
-			};
-			if should_stamp {
-				let _ = AgentAccessToken::update()
-					.filter(|t| t.id.eq(cached_pat.id))
-					.set(|t| t.last_used_at, Some(Utc::now()))
-					.run(&self.state.db)
-					.await;
-			}
-			let mut scopes = vec![AccessLevel::Read.as_str().to_owned()];
-			let level = if cached_pat.can_write {
-				scopes.push(AccessLevel::Propose.as_str().to_owned());
-				scopes.push(AccessLevel::Write.as_str().to_owned());
-				AccessLevel::Write
-			} else if cached_pat.can_propose {
-				scopes.push(AccessLevel::Propose.as_str().to_owned());
-				AccessLevel::Propose
-			} else {
-				AccessLevel::Read
-			};
+		if crate::api::agent_tokens::is_token(token) {
+			let pat = crate::api::agent_tokens::authenticate(&self.state.db, token, Utc::now())
+				.await
+				.map_err(|_| GatewayError::Unavailable)?
+				.ok_or(GatewayError::Unauthorized)?;
+			let level = access_level(crate::api::agent_tokens::level_of(&pat));
 			return Ok(ResolvedCaller {
-				user_id: cached_pat.user_id,
-				grant_id: cached_pat.id.to_string(),
-				scopes,
+				user_id: pat.user_id,
+				grant_id: pat.id.to_string(),
+				scopes: scopes_for(level),
 				auth: "pat",
 				client_id: Some("pat".to_owned()),
-				client_name: Some(cached_pat.name),
+				client_name: Some(pat.name),
 				level,
+				budgets: None,
 			});
 		}
 
-		// 2. OAuth 2.1 access token minted by `leptoskit_idp`
-		if let Ok(Some(verified)) = self.state.idp.verify_access_token(token).await
-			&& let Some(account_id) = verified.account
-		{
-			let scopes: Vec<String> = verified.scopes.clone();
-			let level = if scopes.iter().any(|s| s == AccessLevel::Write.as_str()) {
-				AccessLevel::Write
-			} else if scopes.iter().any(|s| s == AccessLevel::Propose.as_str()) {
-				AccessLevel::Propose
-			} else {
-				AccessLevel::Read
-			};
+		if crate::api::agent_oauth::is_access_token(token) {
+			let caller = crate::api::agent_oauth::authenticate(&self.state, token)
+				.await
+				.map_err(|_| GatewayError::Unavailable)?
+				.ok_or(GatewayError::Unauthorized)?;
+			let level = access_level(caller.level);
 			return Ok(ResolvedCaller {
-				user_id: account_id,
-				grant_id: verified.family.to_string(),
-				scopes,
+				user_id: caller.account,
+				grant_id: caller.client_id.clone(),
+				scopes: scopes_for(level),
 				auth: "oauth",
-				client_id: Some(verified.client_id.clone()),
-				client_name: Some(verified.client_id),
+				client_id: Some(caller.client_id.clone()),
+				client_name: Some(caller.client_id),
 				level,
-			});
-		}
-
-		// 3. First-party session token (useful for Private AI & internal callers)
-		if let Ok(user_id) = self.state.resolve_user_token(token).await {
-			return Ok(ResolvedCaller {
-				user_id,
-				grant_id: user_id.to_string(),
-				scopes: vec![
-					AccessLevel::Read.as_str().to_owned(),
-					AccessLevel::Propose.as_str().to_owned(),
-					AccessLevel::Write.as_str().to_owned(),
-				],
-				auth: "session",
-				client_id: Some("openbudget-app".to_owned()),
-				client_name: Some("OpenBudget".to_owned()),
-				level: AccessLevel::Write,
+				budgets: caller.budgets,
 			});
 		}
 
 		Err(GatewayError::Unauthorized)
 	}
+}
+
+fn access_level(level: crate::api::agent_oauth::Level) -> AccessLevel {
+	match level {
+		crate::api::agent_oauth::Level::Read => AccessLevel::Read,
+		crate::api::agent_oauth::Level::Propose => AccessLevel::Propose,
+		crate::api::agent_oauth::Level::Write => AccessLevel::Write,
+	}
+}
+
+fn scopes_for(level: AccessLevel) -> Vec<String> {
+	let mut scopes = vec![AccessLevel::Read.as_str().to_owned()];
+	if matches!(level, AccessLevel::Propose | AccessLevel::Write) {
+		scopes.push(AccessLevel::Propose.as_str().to_owned());
+	}
+	if matches!(level, AccessLevel::Write) {
+		scopes.push(AccessLevel::Write.as_str().to_owned());
+	}
+	scopes
 }
 
 #[async_trait]
@@ -236,12 +181,10 @@ impl Gateway for NativeGateway {
 						message: "tool name is required".to_owned(),
 					})?;
 				let arguments = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
-				let structured = run_native_tool(
-					&self.state,
-					caller.user_id,
-					caller.level,
-					name,
-					arguments,
+				let structured = crate::api::state::within_budgets(
+					caller.budgets.clone(),
+					// Boxed: the tool futures are large, and the scope wraps them.
+					Box::pin(run_native_tool(&self.state, caller.user_id, caller.level, name, arguments)),
 				)
 				.await
 				.map_err(|msg| GatewayError::Rpc {
@@ -277,7 +220,11 @@ impl Gateway for NativeGateway {
 						code: -32602,
 						message: "uri is required".to_owned(),
 					})?;
-				read_resource(&self.state, caller.user_id, uri).await
+				crate::api::state::within_budgets(
+					caller.budgets.clone(),
+					Box::pin(read_resource(&self.state, caller.user_id, uri)),
+				)
+				.await
 			}
 			other => Err(GatewayError::Rpc {
 				code: -32601,
@@ -637,7 +584,9 @@ async fn run_project_tool(
 			)
 			.await
 			.map_err(|e| e.message)?;
-			let expires_at = (Utc::now() + chrono::Duration::days(30)).to_rfc3339();
+			let expires_at = (Utc::now()
+				+ chrono::Duration::days(crate::api::agent::VIEW_LIFETIME_DAYS))
+			.to_rfc3339();
 			let cc = out["plan"]["currency"].as_str().unwrap_or("GBP").to_owned();
 			let staged_low = out["report"]["staged"]["lowMinor"].as_i64().unwrap_or(0);
 			let staged_gap = out["report"]["staged"]["gapMinor"].as_i64().unwrap_or(0);
@@ -734,6 +683,8 @@ async fn run_native_tool_inner(
 			{
 				entities.extend(shared);
 			}
+			// An AI app limited to some budgets lists only those.
+			entities.retain(|e| crate::api::state::budget_granted(e.id));
 			let items: Vec<Value> = entities
 				.iter()
 				.map(|e| {
@@ -1656,6 +1607,18 @@ async fn run_native_tool_inner(
 			let pid: Id<AgentProposal> =
 				parse_id(s_opt(&args, "proposalId").unwrap_or_default(), "proposalId")
 					.map_err(|e| e.message)?;
+			// The proposal's budget must be one this caller may reach.
+			let owned = AgentProposal::query()
+				.filter(|p| p.id.eq(pid) & p.user_id.eq(user_id))
+				.first(&state.db)
+				.await
+				.map_err(|e| e.to_string())?;
+			if let Some(owned) = owned {
+				state
+					.require_entity(user_id, owned.entity_id, RoleLevel::Viewer)
+					.await
+					.map_err(|e| e.message)?;
+			}
 			// The guide's own dismiss: only a pending proposal of the caller's
 			// changes, in one conditional update.
 			let prop = crate::api::guide::proposals::dismiss(state, user_id, pid)

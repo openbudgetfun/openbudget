@@ -1,14 +1,11 @@
 //! Verifies each `/mcp` bearer token against the gateway (`NativeGateway`
-//! checks `leptoskit_idp` OAuth 2.1 access tokens and `obk_` personal access
-//! tokens directly in-process).
+//! checks OAuth access tokens and `obk_` personal access tokens directly
+//! in-process). Nothing is remembered between requests, so a revoked token
+//! or connection is refused on its next request.
 
-use std::collections::HashMap;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
-use std::sync::Mutex;
-use std::time::Duration;
-use std::time::Instant;
 
 use leptoskit_mcp::AuthKind;
 use leptoskit_mcp::BearerVerifier;
@@ -16,19 +13,9 @@ use leptoskit_mcp::Caller;
 use leptoskit_mcp::McpError;
 use serde::Deserialize;
 use serde_json::json;
-use sha2::Digest;
-use sha2::Sha256;
 
 use super::gateway::Gateway;
 use super::gateway::GatewayError;
-
-/// How long a checked token is trusted before it is checked again. Every
-/// tool call is checked by the gateway, so a revoked token can at most still
-/// list tools for this long.
-const TRUST_FOR: Duration = Duration::from_secs(30);
-
-/// The most checked tokens remembered at once.
-const MAX_REMEMBERED: usize = 4096;
 
 /// What a verified caller carries for the handlers that serve it.
 #[derive(Clone)]
@@ -53,31 +40,18 @@ struct CallerView {
 /// The [`BearerVerifier`] that asks the gateway.
 pub struct GatewayVerifier {
 	gateway: Arc<dyn Gateway>,
-	remembered: Mutex<HashMap<[u8; 32], (Instant, Caller)>>,
 }
 
 impl GatewayVerifier {
 	pub fn new(gateway: Arc<dyn Gateway>) -> Self {
-		Self {
-			gateway,
-			remembered: Mutex::new(HashMap::new()),
-		}
+		Self { gateway }
 	}
 
 	async fn check(&self, token: &str) -> Result<Caller, McpError> {
-		let key: [u8; 32] = Sha256::digest(token.as_bytes()).into();
-		let now = Instant::now();
-		if let Some((at, caller)) = self.remembered.lock().unwrap().get(&key)
-			&& now.duration_since(*at) < TRUST_FOR
-		{
-			return Ok(caller.clone());
-		}
-
 		let view = match self.gateway.send(token, "caller/get", json!({})).await {
 			Ok(value) => serde_json::from_value::<CallerView>(value)
 				.map_err(|_| McpError::internal("the gateway described the caller oddly"))?,
 			Err(GatewayError::Unauthorized) => {
-				self.remembered.lock().unwrap().remove(&key);
 				return Err(McpError::Unauthorized("invalid bearer token".to_owned()));
 			}
 			Err(_) => return Err(McpError::internal("the gateway is unavailable")),
@@ -98,15 +72,6 @@ impl GatewayVerifier {
 			.client_id
 			.or_else(|| (!oauth).then(|| "pat".to_owned()));
 		caller.client_name = view.client_name;
-
-		let mut remembered = self.remembered.lock().unwrap();
-		if remembered.len() >= MAX_REMEMBERED {
-			remembered.retain(|_, (at, _)| now.duration_since(*at) < TRUST_FOR);
-			if remembered.len() >= MAX_REMEMBERED {
-				remembered.clear();
-			}
-		}
-		remembered.insert(key, (now, caller.clone()));
 		Ok(caller)
 	}
 }
