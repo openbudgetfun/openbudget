@@ -136,6 +136,112 @@ pub struct Deadline {
 	pub rolled_from: Option<String>,
 }
 
+/// A budget's country reference: the dated research for a country with no
+/// rule pack. The server picks the country from the budget.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CountryReferenceReply {
+	pub entity_id: String,
+	pub country_code: String,
+	pub status: ReferenceStatus,
+	pub reference: Option<CountryReference>,
+}
+
+/// `None` is a country the research does not cover, each rule-pack country
+/// among them: an answer, not a failure.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ReferenceStatus {
+	Found,
+	None,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CountryReference {
+	pub name: String,
+	pub authority: Option<Authority>,
+	pub verified_on: Option<String>,
+	#[serde(default)]
+	pub caveats: Vec<String>,
+	/// `None` when the research has not looked the country's VAT or sales
+	/// tax up yet, unlike a country without one.
+	pub indirect_tax: Option<IndirectTax>,
+	/// Sources by the number each rate and threshold cites.
+	#[serde(default)]
+	pub sources: std::collections::BTreeMap<u32, ReferenceSource>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Authority {
+	pub name: String,
+	pub url: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum IndirectTaxKind {
+	Vat,
+	Gst,
+	SalesTax,
+	ConsumptionTax,
+	None,
+	/// A kind added after this client was built.
+	#[serde(other)]
+	Other,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IndirectTax {
+	pub kind: IndirectTaxKind,
+	pub local_name: Option<String>,
+	#[serde(default)]
+	pub rates: Vec<IndirectRate>,
+	pub registration_threshold: Option<RegistrationThreshold>,
+	#[serde(default)]
+	pub subdivisions: Vec<Subdivision>,
+}
+
+/// A rate in force over `[from, to)`, in millionths (9.975% is 99,750).
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IndirectRate {
+	pub label: String,
+	pub rate_per_million: i64,
+	pub from: String,
+	pub to: Option<String>,
+	pub applies_to: Option<String>,
+	pub source: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RegistrationThreshold {
+	pub amount_minor: i64,
+	pub currency: String,
+	pub period: String,
+	pub source: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Subdivision {
+	pub code: String,
+	#[serde(default)]
+	pub rates: Vec<IndirectRate>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReferenceSource {
+	pub title: String,
+	pub url: String,
+	pub grade: String,
+	pub retrieved_on: String,
+}
+
 /// The tax code and evidence to set on one transaction line. `None` keeps
 /// the stored value; `clear_tax_category_code` removes the code.
 #[derive(Clone, Debug, Default)]
@@ -288,6 +394,28 @@ impl Client {
 			Some(token),
 		)
 		.await
+	}
+
+	/// The budget's country reference. A reply for another budget, or one
+	/// whose status and material disagree, is refused.
+	pub async fn tax_country_reference(
+		&self,
+		token: &str,
+		entity_id: &str,
+	) -> Result<CountryReferenceReply, Error> {
+		let reply: CountryReferenceReply = self
+			.call(
+				"tax",
+				"getCountryReference",
+				&json!({"entityId": entity_id}),
+				Some(token),
+			)
+			.await?;
+		let found = reply.status == ReferenceStatus::Found;
+		if reply.entity_id != entity_id || found != reply.reference.is_some() {
+			return Err(Error::InvalidPayload);
+		}
+		Ok(reply)
 	}
 
 	/// A short-lived signed URL for the year's evidence ZIP.

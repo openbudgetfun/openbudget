@@ -297,6 +297,24 @@ const DOWNLOAD: &str = "https://api.openbudget.test/tax/export?token=signed-toke
 fn summary(year: i32) -> Value {
 	json!({"entityId":"studio","countryCode":"KE","currencyCode":"KES","entityKind":"individual","startYear":year,"yearLabel":year.to_string(),"yearStart":format!("{year}-01-01"),"yearEnd":format!("{}-01-01",year+1),"totalIncomeMinor":120000000,"totalExpenseMinor":45000000,"totalTaxPaidMinor":8000000,"totalReliefMinor":0,"salesTaxCollectedMinor":0,"salesTaxPaidMinor":0,"uncategorizedCount":0})
 }
+/// The server's answer for a budget's country: the research it holds,
+/// read from the one dataset the server serves, or a typed `none`.
+fn reference(country: &str) -> Value {
+	static RESEARCH: std::sync::LazyLock<Value> = std::sync::LazyLock::new(|| {
+		serde_json::from_str(include_str!(
+			"../../../crates/openbudget-core/src/tax/reference.json"
+		))
+		.unwrap()
+	});
+	let found = RESEARCH[country].clone();
+	let status = if found.is_null() { "none" } else { "found" };
+	json!({"entityId":"studio","countryCode":country,"status":status,"reference":found})
+}
+async fn country(api: &mut Fixture, country: &str) {
+	api.taxes("tax/getCountryReference", json!({"entityId":"studio"}))
+		.await
+		.reply(reference(country));
+}
 async fn universal(
 	api: &mut Fixture,
 	t: &mut WidgetTester,
@@ -315,6 +333,7 @@ async fn universal(
 	api.taxes("entity/get", json!({"entityId":"studio"}))
 		.await
 		.reply(e);
+	self::country(api, country).await;
 	wait_for(t, "Loading your tax report").await;
 	api.taxes(
 		"tax/getSummary",
@@ -470,6 +489,7 @@ async fn regional_rates_primary_rates_and_missing_or_absent_indirect_tax() {
 			api.taxes("entity/get", json!({"entityId":"studio"}))
 				.await
 				.reply(e);
+			country(&mut api, "ZZ").await;
 			wait_for(&mut t, "We couldn't load your tax report.").await;
 			texts(&t, &["ZZ"]);
 		})

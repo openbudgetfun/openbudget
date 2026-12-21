@@ -72,6 +72,31 @@ async fn the_report_tool_matches_get_report_for_a_us_individual() {
 }
 
 #[tokio::test]
+async fn a_summary_without_a_rule_pack_carries_the_countrys_reference() {
+	let book = Book::new().await;
+	book.set_clock(Utc::now());
+	let kenya = book.add_entity(Spec::kenya()).await;
+	let id = json!({"entityId": kenya.id.to_string()});
+	let summary = tool(&book, book.user, "get_tax_summary", id.clone())
+		.await
+		.unwrap();
+	let reference = book.call("getCountryReference", id.clone()).await.unwrap();
+	assert_eq!(summary["countryReference"], reference["reference"]);
+	assert_eq!(summary["countryReference"]["name"], "Kenya");
+	let mut got = figures(summary);
+	got.as_object_mut().unwrap().remove("countryReference");
+	let mut expected = book.call("getSummary", id).await.unwrap();
+	for value in [&mut expected, &mut got] {
+		value.as_object_mut().unwrap().remove("generatedAt");
+	}
+	assert_eq!(got, expected);
+	// A rule-pack country's summary has no reference to add.
+	let gb = json!({"entityId": book.entity.id.to_string()});
+	let summary = tool(&book, book.user, "get_tax_summary", gb).await.unwrap();
+	assert!(summary.get("countryReference").is_none());
+}
+
+#[tokio::test]
 async fn the_summary_calendar_and_category_tools_match_their_methods() {
 	let book = Book::with(Spec::kind(EntityKind::SoleTrader)).await;
 	book.set_clock(Utc::now());

@@ -1,9 +1,13 @@
 //! Evidence totals come only from getSummary. Country reference material
-//! is the dated research dataset shipped with the earlier app, independent
-//! of the network and never used to calculate a liability.
+//! is the server's dated research for the budget's country, read once with
+//! the budget so it stays on screen while a summary loads or fails, and
+//! never used to calculate a liability.
 use chrono::NaiveDate;
 use leptoskit::prelude::*;
 use openbudget_api::Entity;
+use openbudget_api::tax::CountryReference;
+use openbudget_api::tax::IndirectRate;
+use openbudget_api::tax::IndirectTaxKind;
 use openbudget_messages::En;
 use openbudget_messages::Messages;
 use openbudget_money::format_minor_for_code;
@@ -159,9 +163,13 @@ fn period(v: &Value, start: &str, end: &str) -> String {
 	En.tax_universal_year_period(&date(text(v, start)), &through)
 }
 
-fn in_force(row: &Value, on: NaiveDate) -> bool {
-	civil(text(row, "from")).is_some_and(|from| on >= from)
-		&& civil(text(row, "to")).is_none_or(|to| on < to)
+/// Whether a rate covers `on`: from its first day up to, not including,
+/// its end.
+fn within(from: &str, to: Option<&str>, on: NaiveDate) -> bool {
+	civil(from).is_some_and(|from| on >= from) && civil(to.unwrap_or_default()).is_none_or(|to| on < to)
+}
+fn in_force(rate: &IndirectRate, on: NaiveDate) -> bool {
+	within(&rate.from, rate.to.as_deref(), on)
 }
 fn rate_name(raw: &str) -> String {
 	if raw.len() <= 4 {
@@ -189,46 +197,36 @@ fn short(title: &str, url: &str) -> String {
 		.trim()
 		.into()
 }
-fn tax_name(data: &Value) -> &'static str {
-	match text(&data["indirectTax"], "kind") {
-		"vat" => En.tax_indirect_kind_vat(),
-		"gst" => En.tax_indirect_kind_gst(),
-		"salesTax" => En.tax_indirect_kind_sales_tax(),
-		"consumptionTax" => En.tax_indirect_kind_consumption_tax(),
+fn tax_name(data: Option<&CountryReference>) -> &'static str {
+	match data.and_then(|d| d.indirect_tax.as_ref()).map(|t| t.kind) {
+		Some(IndirectTaxKind::Vat) => En.tax_indirect_kind_vat(),
+		Some(IndirectTaxKind::Gst) => En.tax_indirect_kind_gst(),
+		Some(IndirectTaxKind::SalesTax) => En.tax_indirect_kind_sales_tax(),
+		Some(IndirectTaxKind::ConsumptionTax) => En.tax_indirect_kind_consumption_tax(),
 		_ => En.tax_indirect_kind_none(),
 	}
 }
-fn facts(data: &Value, on: NaiveDate) -> Element {
-	let name = text(data, "name");
-	let tax = &data["indirectTax"];
-	let kind = tax_name(data);
+fn facts(data: &CountryReference, on: NaiveDate) -> Element {
+	let name = data.name.as_str();
+	let kind = tax_name(Some(data));
 	let mut secondary = 0;
-	let mut cite = |row: &Value| {
-		let info = &data["sources"][row["source"].to_string()];
-		if info.is_null() {
-			return None;
-		}
-		let title = text(info, "title");
-		let url = text(info, "url");
-		if info["grade"] == "secondary" {
+	let mut cite = |source: u32, id: String| {
+		let info = data.sources.get(&source)?;
+		let title = info.title.as_str();
+		let url = info.url.as_str();
+		if info.grade == "secondary" {
 			secondary += 1;
 		}
 		Some(
 			View()
 				.class("w-full")
-				.child(Text(grade(text(info, "grade"))).class("text-sm"))
+				.child(Text(grade(&info.grade)).class("text-sm"))
 				.child(cited_source(
 					&En.tax_rate_source(&short(title, url)),
 					url,
 					&En.tax_rate_source_open(title),
 					title,
-					&format!(
-						"tax-citation-{}",
-						row["ratePerMillion"]
-							.as_i64()
-							.map(|v| v.to_string())
-							.unwrap_or_else(|| "threshold".to_owned())
-					),
+					&format!("tax-citation-{id}"),
 				)),
 		)
 	};
@@ -242,101 +240,98 @@ fn facts(data: &Value, on: NaiveDate) -> Element {
 				En.tax_indirect_title(kind)
 			},
 		));
-	if tax.is_null() {
-		view = view.child(Text(En.tax_indirect_unknown()));
-	} else if tax["kind"] == "none" {
-		view = view.child(Text(En.tax_indirect_none(name)));
-	} else {
-		if let Some(local) = tax["localName"].as_str().filter(|s| *s != kind) {
-			view = view.child(Text(En.tax_indirect_local_name(local)));
+	match &data.indirect_tax {
+		None => view = view.child(Text(En.tax_indirect_unknown())),
+		Some(tax) if tax.kind == IndirectTaxKind::None => {
+			view = view.child(Text(En.tax_indirect_none(name)));
 		}
-		let current = rows(tax, "rates")
-			.iter()
-			.filter(|r| in_force(r, on))
-			.collect::<Vec<_>>();
-		if current.is_empty() {
-			view = view.child(Text(En.tax_indirect_no_rate_for_year()));
-		}
-		for r in current {
-			let Some(n) = r["ratePerMillion"].as_i64() else {
-				continue;
-			};
-			let label = rate_name(text(r, "label"));
-			let value = percent(n);
-			view = view.child(
-				View()
-					.test_id(format!("tax-rate-{}-{n}", text(r, "label")))
-					.class("w-full gap-1")
-					.child(calm::spoken(
-						View()
-							.class("w-full gap-1")
-							.child(Text(value.clone()).class("text-xl font-bold"))
-							.child(Text(label.clone())),
-						format!("{value} {label}"),
-					))
-					.children(
-						r["appliesTo"]
-							.as_str()
-							.map(|s| Text(En.tax_rate_applies_to(s))),
-					)
-					.child(Text(En.tax_rate_since(&date(text(r, "from")))).class("text-sm"))
-					.children(cite(r)),
-			);
-		}
-		let threshold = &tax["registrationThreshold"];
-		if let Some(n) = threshold["amountMinor"].as_i64() {
-			let period = match text(threshold, "period") {
-				"annualTurnover" => En.tax_annual(),
-				"rolling12Months" => En.tax_rolling(),
-				"calendarYear" => En.tax_calendar(),
-				"fourConsecutiveQuarters" => En.tax_quarters(),
-				"annualTurnoverGoodsOnly" => En.tax_goods(),
-				"annualTurnoverSmallBusinessExclusion" => En.tax_exclusion(),
-				_ => En.tax_turnover(),
-			};
-			view = view
-				.child(calm::section_heading(En.tax_registration_threshold_title()))
-				.child(Text(format_minor_for_code(n, text(threshold, "currency"))))
-				.child(Text(period))
-				.children(cite(threshold));
-		}
-		let regions = rows(tax, "subdivisions").to_vec();
-		if !regions.is_empty() {
-			view = view.child(toggle(En.tax_regional_rates_title(), move || {
-				View()
-					.class("w-full gap-2")
-					.children(regions.iter().filter_map(|region| {
-						let values = rows(region, "rates")
-							.iter()
-							.filter(|r| in_force(r, on))
-							.filter_map(|r| {
-								Some(format!(
-									"{} {}",
-									rate_name(text(r, "label")),
-									percent(r["ratePerMillion"].as_i64()?)
-								))
-							})
-							.collect::<Vec<_>>()
-							.join(" · ");
-						(!values.is_empty())
-							.then(|| Text(format!("{} · {values}", text(region, "code"))))
-					}))
-			}));
+		Some(tax) => {
+			if let Some(local) = tax.local_name.as_deref().filter(|s| *s != kind) {
+				view = view.child(Text(En.tax_indirect_local_name(local)));
+			}
+			let current = tax
+				.rates
+				.iter()
+				.filter(|r| in_force(r, on))
+				.collect::<Vec<_>>();
+			if current.is_empty() {
+				view = view.child(Text(En.tax_indirect_no_rate_for_year()));
+			}
+			for r in current {
+				let n = r.rate_per_million;
+				let label = rate_name(&r.label);
+				let value = percent(n);
+				view = view.child(
+					View()
+						.test_id(format!("tax-rate-{}-{n}", r.label))
+						.class("w-full gap-1")
+						.child(calm::spoken(
+							View()
+								.class("w-full gap-1")
+								.child(Text(value.clone()).class("text-xl font-bold"))
+								.child(Text(label.clone())),
+							format!("{value} {label}"),
+						))
+						.children(
+							r.applies_to
+								.as_deref()
+								.map(|s| Text(En.tax_rate_applies_to(s))),
+						)
+						.child(Text(En.tax_rate_since(&date(&r.from))).class("text-sm"))
+						.children(cite(r.source, n.to_string())),
+				);
+			}
+			if let Some(threshold) = &tax.registration_threshold {
+				let period = match threshold.period.as_str() {
+					"annualTurnover" => En.tax_annual(),
+					"rolling12Months" => En.tax_rolling(),
+					"calendarYear" => En.tax_calendar(),
+					"fourConsecutiveQuarters" => En.tax_quarters(),
+					"annualTurnoverGoodsOnly" => En.tax_goods(),
+					"annualTurnoverSmallBusinessExclusion" => En.tax_exclusion(),
+					_ => En.tax_turnover(),
+				};
+				view = view
+					.child(calm::section_heading(En.tax_registration_threshold_title()))
+					.child(Text(format_minor_for_code(
+						threshold.amount_minor,
+						&threshold.currency,
+					)))
+					.child(Text(period))
+					.children(cite(threshold.source, "threshold".to_owned()));
+			}
+			let regions = tax.subdivisions.clone();
+			if !regions.is_empty() {
+				view = view.child(toggle(En.tax_regional_rates_title(), move || {
+					View()
+						.class("w-full gap-2")
+						.children(regions.iter().filter_map(|region| {
+							let values = region
+								.rates
+								.iter()
+								.filter(|r| in_force(r, on))
+								.map(|r| format!("{} {}", rate_name(&r.label), percent(r.rate_per_million)))
+								.collect::<Vec<_>>()
+								.join(" · ");
+							(!values.is_empty()).then(|| Text(format!("{} · {values}", region.code)))
+						}))
+				}));
+			}
 		}
 	}
-	let authority = &data["authority"];
-	if let Some(label) = authority["name"].as_str() {
+	if let Some(authority) = &data.authority {
+		let label = authority.name.as_str();
 		view = view
 			.child(calm::section_heading(En.tax_authority_title()))
 			.child(cited_source(
 				label,
-				text(authority, "url"),
+				&authority.url,
 				&En.tax_authority_open(label),
 				label,
 				"tax-authority-link",
 			));
 	}
-	let notes = rows(data, "caveats").to_vec();
+	let notes = data.caveats.clone();
 	if !notes.is_empty() {
 		view = view
 			.child(calm::section_heading(En.tax_unverified_title()))
@@ -346,15 +341,12 @@ fn facts(data: &Value, on: NaiveDate) -> Element {
 			.child(toggle(En.tax_research_notes_title(), move || {
 				View()
 					.class("w-full gap-2")
-					.children(notes.iter().filter_map(|n| {
-						n.as_str()
-							.map(|s| Text(s.to_owned()).class("w-full text-sm"))
-					}))
+					.children(notes.iter().map(|s| Text(s.clone()).class("w-full text-sm")))
 			}));
 	}
 	view.children(
-		data["verifiedOn"]
-			.as_str()
+		data.verified_on
+			.as_deref()
 			.map(|d| Text(En.tax_universal_verified_on(&date(d))).class("w-full text-sm")),
 	)
 }
@@ -395,6 +387,7 @@ pub(crate) fn details(session: &Session, entity: &Entity, year: Option<i32>) -> 
 	panel(
 		session,
 		entity,
+		None,
 		year,
 		Ok(()),
 		false,
@@ -405,6 +398,7 @@ pub(crate) fn details(session: &Session, entity: &Entity, year: Option<i32>) -> 
 pub(crate) fn panel(
 	session: &Session,
 	entity: &Entity,
+	reference: Option<CountryReference>,
 	year: Option<i32>,
 	access: Result<(), &'static str>,
 	beside: bool,
@@ -414,15 +408,8 @@ pub(crate) fn panel(
 	let session = session.clone();
 	let id = entity.id.clone().unwrap_or_default();
 	let universal = !super::pack(&entity.country_code);
-	let data = if universal {
-		static RESEARCH: std::sync::LazyLock<Value> = std::sync::LazyLock::new(|| {
-			serde_json::from_str(include_str!("countries.json")).expect("country research")
-		});
-		RESEARCH[&entity.country_code].clone()
-	} else {
-		Value::Null
-	};
-	if universal && data.is_null() {
+	let data = reference.filter(|_| universal);
+	if universal && data.is_none() {
 		return View()
 			.child(Text(entity.country_code.clone()))
 			.child(Alert(En.tax_overview_load_error()));
@@ -431,7 +418,7 @@ pub(crate) fn panel(
 	let key = (&id, year);
 	let state = crate::remember_keyed(&key, || State::Loading);
 	let _started = crate::remember_keyed(&key, || load(&session, &id, year, state));
-	let name = text(&data, "name");
+	let name = data.as_ref().map_or("", |d| d.name.as_str());
 	let mut outer = View().class("w-full gap-4");
 	if universal {
 		outer = outer
@@ -474,7 +461,7 @@ pub(crate) fn panel(
 					if let Some(end) = civil(text(&v, "yearEnd")).and_then(|d| d.pred_opt()) {
 						on = Some(today.map_or(end, |d| d.min(end)));
 					}
-					totals(&v, tax_name(&data)).children(
+					totals(&v, tax_name(data.as_ref())).children(
 						v["uncategorizedCount"]
 							.as_i64()
 							.filter(|n| *n > 0)
@@ -493,10 +480,10 @@ pub(crate) fn panel(
 					"w-full gap-5"
 				})
 				.child(left)
-				.children(on.map(|d| {
+				.children(on.zip(data.as_ref()).map(|(d, data)| {
 					View()
 						.class(if beside { "min-w-0 flex-1" } else { "w-full" })
-						.child(facts(&data, d))
+						.child(facts(data, d))
 				}))
 		},
 	))
@@ -506,6 +493,10 @@ pub(crate) fn panel(
 mod tests {
 	use super::*;
 	use serde_json::json;
+
+	fn in_force(row: &Value, on: NaiveDate) -> bool {
+		within(text(row, "from"), row["to"].as_str(), on)
+	}
 
 	#[test]
 	fn band_and_sales_rates_are_exact() {
