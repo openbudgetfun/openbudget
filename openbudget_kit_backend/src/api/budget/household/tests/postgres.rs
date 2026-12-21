@@ -78,7 +78,7 @@ impl Gate {
 	}
 
 	/// Runs `sql` inside the gate, so its change commits when the gate opens.
-	async fn execute(&self, sql: &str, args: Vec<Sql>) {
+	pub(super) async fn execute(&self, sql: &str, args: Vec<Sql>) {
 		self.tx.execute(Statement { sql: sql.into(), args }).await.unwrap();
 	}
 

@@ -9,8 +9,6 @@
 //! after its transaction has started, PostgreSQL reports it waiting, and the
 //! other writer commits in the meantime.
 
-use std::time::Instant;
-
 use openbudget_db::Connection;
 use openbudget_db::NewEntityMember;
 use openbudget_db::Read;
@@ -64,30 +62,71 @@ async fn notes(book: &Book, id: uuid::Uuid) -> i64 {
 	}
 }
 
+/// Inserts one row of `table` for the book's budget inside `tx`.
+async fn write_in(tx: &impl Connection, book: &Book, table: &str) {
+	tx.execute(Statement {
+		sql: format!(
+			"INSERT INTO {table} (id, entity_id, name, created_at{more}) VALUES (gen_random_uuid(), $1, 'Open', now(){values})",
+			more = if table == "payee" { "" } else { ", updated_at" },
+			values = if table == "payee" { "" } else { ", now()" },
+		),
+		args: vec![Sql::Uuid(book.entity.id.uuid())],
+	})
+	.await
+	.unwrap();
+}
+
+/// Two transactions write to one budget at once, neither waiting for the
+/// other: the notes share no row and take no lock the other needs. While
+/// both are open, a reader on another connection sees neither; each counts
+/// once it commits, and the counters never go back.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "run by recovery/rehearse.py on disposable PostgreSQL"]
-async fn two_writers_advance_the_revision_without_intermediate_or_lost_updates() {
+async fn two_open_writers_in_one_budget_never_wait_and_count_only_once_committed() {
+	let (book, token) = book().await;
+	let before = counters(&book, &token).await;
+	let first = book.state.db.begin().await.unwrap();
+	let second = book.state.db.begin().await.unwrap();
+	let quick = std::time::Duration::from_secs(5);
+	tokio::time::timeout(quick, write_in(&first, &book, "payee")).await.expect("the first writer never waits");
+	tokio::time::timeout(quick, write_in(&second, &book, "category")).await.expect("the second writer never waits");
+	tokio::time::timeout(quick, write_in(&first, &book, "category")).await.expect("nor does the first, again");
+	assert_eq!(counters(&book, &token).await, before, "an open write is unseen");
+	second.commit().await.unwrap();
+	let middle = counters(&book, &token).await;
+	assert_eq!(moved(&before, &middle), ["plan"]);
+	first.commit().await.unwrap();
+	let after = counters(&book, &token).await;
+	assert_eq!(moved(&middle, &after), ["plan", "register"]);
+	assert_eq!(n(&after, "plan"), n(&before, "plan") + 2);
+	assert_eq!(n(&after, "register"), n(&before, "register") + 1);
+	// Folding in between changes nothing a reader sees.
+	while openbudget_db::changes::fold_budget_changes(&book.state.db).await.unwrap() > 0 {}
+	assert_eq!(counters(&book, &token).await, after);
+}
+
+/// A category created through the router while another write in the budget
+/// holds it: the counters stay put until that write commits, and then move
+/// by exactly the two writes, never skipping or going back.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "run by recovery/rehearse.py on disposable PostgreSQL"]
+async fn a_queued_write_moves_the_counters_only_after_it_commits() {
 	let (book, token) = book().await;
 	let read = || routed(&book, &token, "entity", "changes", json!({"entityId":book.eid()}));
 	let before = read().await.unwrap().unwrap();
 	let gate = hold(&book).await;
-	let create = |name: &str| {
-		routed(
-			&book,
-			&token,
-			"category",
-			"create",
-			json!({"entityId":book.eid(),"name":name}),
-		)
-	};
-	let left = create("One");
-	let right = create("Two");
-	behind(&book, &gate, ENTITY_LOCK, 2).await;
-	assert_eq!(read().await.unwrap().unwrap(), before);
+	gate.execute(
+		"INSERT INTO category (id, entity_id, name, created_at, updated_at) VALUES (gen_random_uuid(), $1, 'Gate', now(), now())",
+		vec![Sql::Uuid(book.entity.id.uuid())],
+	)
+	.await;
+	let create = routed(&book, &token, "category", "create", json!({"entityId":book.eid(),"name":"Queued"}));
+	behind(&book, &gate, ENTITY_LOCK, 1).await;
+	assert_eq!(read().await.unwrap().unwrap(), before, "neither write is committed");
 	gate.commit().await;
 	let mut last = n(&before, "plan");
 	loop {
-		let finished = left.is_finished() && right.is_finished();
+		let finished = create.is_finished();
 		let current = n(&read().await.unwrap().unwrap(), "plan");
 		assert!(current >= last);
 		last = current;
@@ -95,9 +134,8 @@ async fn two_writers_advance_the_revision_without_intermediate_or_lost_updates()
 			break;
 		}
 	}
-	left.await.unwrap().unwrap();
-	right.await.unwrap().unwrap();
-	assert_eq!(last, n(&before, "plan") + 2);
+	create.await.unwrap().unwrap();
+	assert_eq!(n(&read().await.unwrap().unwrap(), "plan"), n(&before, "plan") + 2);
 }
 
 /// A goal save runs SERIALIZABLE. While it waits on its goal row, a
@@ -222,42 +260,189 @@ async fn the_recurring_post_and_an_edit_in_its_budget_both_commit() {
 	}
 }
 
-/// Ten thousand rows in one statement cost one note, not one per row.
-/// Prints the time with and without the triggers for the report.
+/// Ten thousand rows in one statement give one note, not one per row,
+/// whether the table names its budget itself or through a parent.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "run by recovery/rehearse.py on disposable PostgreSQL"]
 async fn a_bulk_insert_writes_one_note_per_budget() {
 	let (book, token) = book().await;
-	let rows = |prefix: &str| -> Vec<openbudget_db::Payee> {
-		(0..10_000)
-			.map(|i| openbudget_db::Payee {
-				id: Id::new(),
-				entity_id: book.entity.id,
-				name: format!("{prefix} {i}"),
-				created_at: leptoskit_db::now(),
-			})
-			.collect()
-	};
+	let payees: Vec<openbudget_db::Payee> = (0..10_000)
+		.map(|i| openbudget_db::Payee {
+			id: Id::new(),
+			entity_id: book.entity.id,
+			name: format!("Payee {i}"),
+			created_at: leptoskit_db::now(),
+		})
+		.collect();
+	let template = book.add_template("Bulk").await;
+	let envelope = book.add_envelope("Bulk").await;
+	let lines: Vec<openbudget_db::BudgetTemplateLine> = (0..10_000)
+		.map(|i| openbudget_db::BudgetTemplateLine {
+			id: Id::new(),
+			template_id: template.id,
+			envelope_id: envelope.id,
+			allocated_minor: i,
+		})
+		.collect();
+	while openbudget_db::changes::fold_budget_changes(&book.state.db).await.unwrap() > 0 {}
 	let before = counters(&book, &token).await;
-	let fold = openbudget_db::changes::fold_budget_changes(&book.state.db);
-	fold.await.unwrap();
-	let started = Instant::now();
-	openbudget_db::insert_many_fast(&book.state.db, rows("noted")).await.unwrap();
-	let noted = started.elapsed();
+	openbudget_db::insert_many_fast(&book.state.db, payees).await.unwrap();
 	assert_eq!(notes(&book, book.entity.id.uuid()).await, 1);
+	openbudget_db::insert_many_fast(&book.state.db, lines).await.unwrap();
+	assert_eq!(notes(&book, book.entity.id.uuid()).await, 2);
 	let after = counters(&book, &token).await;
+	assert_eq!(moved(&before, &after), ["plan", "register"]);
 	assert_eq!(n(&after, "register"), n(&before, "register") + 1);
-	let toggle = |on: &str| Statement {
-		sql: format!("ALTER TABLE payee {on} TRIGGER budget_note_entity_id_insert"),
-		args: vec![],
+	assert_eq!(n(&after, "plan"), n(&before, "plan") + 1);
+}
+
+/// The statement a child table's trigger runs, for `rows`, read from the
+/// migration's own SQL.
+fn child_note(table: &str, key: &str) -> String {
+	let sql = openbudget_db::changes::postgres_triggers();
+	let function = sql
+		.split("CREATE FUNCTION ")
+		.find(|part| part.starts_with(&format!("public.budget_note_{table}_{key}()")))
+		.unwrap();
+	let insert = &function[function.find("INSERT INTO").unwrap()..];
+	insert[..insert.find(';').unwrap()].to_owned()
+}
+
+/// A big child insert finds each row's budget through its parent's primary
+/// key. It never reads the whole parent table, which holds every budget's
+/// rows: 20,000 new lines against 300,000 templates.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "run by recovery/rehearse.py on disposable PostgreSQL"]
+async fn a_child_rows_budget_is_found_by_its_parents_key_not_a_scan() {
+	let (book, _) = book().await;
+	let db = &book.state.db;
+	let sql = |sql: &str| Statement { sql: sql.into(), args: vec![] };
+	db.execute(Statement {
+		sql: "INSERT INTO budget_template (id, entity_id, name, created_at, updated_at)
+			SELECT gen_random_uuid(), $1, 'Template ' || g, now(), now() FROM generate_series(1, 300000) g"
+			.into(),
+		args: vec![Sql::Uuid(book.entity.id.uuid())],
+	})
+	.await
+	.unwrap();
+	db.execute(sql("ANALYZE budget_template")).await.unwrap();
+	let tx = db.begin().await.unwrap();
+	tx.execute(sql("CREATE TEMP TABLE new_rows ON COMMIT DROP AS SELECT * FROM budget_template_line WITH NO DATA"))
+		.await
+		.unwrap();
+	tx.execute(sql(
+		"INSERT INTO new_rows (id, template_id, envelope_id, allocated_minor)
+			SELECT gen_random_uuid(), id, gen_random_uuid(), 0 FROM budget_template LIMIT 20000",
+	))
+	.await
+	.unwrap();
+	tx.execute(sql("ANALYZE new_rows")).await.unwrap();
+	let plan: Vec<String> = tx
+		.fetch(sql(&format!("EXPLAIN {}", child_note("budget_template_line", "template_id"))))
+		.await
+		.unwrap()
+		.into_iter()
+		.map(|row| match &row[0] {
+			Sql::Text(line) => line.clone(),
+			other => panic!("{other:?}"),
+		})
+		.collect();
+	tx.rollback().await.unwrap();
+	let plan = plan.join("\n");
+	assert!(!plan.contains("Seq Scan on budget_template "), "{plan}");
+	assert!(plan.contains("budget_template_pkey"), "{plan}");
+	db.execute(Statement {
+		sql: "DELETE FROM budget_template WHERE entity_id = $1".into(),
+		args: vec![Sql::Uuid(book.entity.id.uuid())],
+	})
+	.await
+	.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "run by recovery/rehearse.py on disposable PostgreSQL"]
+async fn moving_rows_between_budgets_notes_both_on_postgres() {
+	let (book, _) = book().await;
+	super::moving_rows_between_budgets_notes_both(&book).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "run by recovery/rehearse.py on disposable PostgreSQL"]
+async fn a_deleted_budget_leaves_no_notes_or_counters_on_postgres() {
+	let (book, _) = book().await;
+	super::a_deleted_budget_leaves_no_notes_or_counters(&book).await;
+}
+
+/// The migration that adds the triggers on a live database. While a write
+/// holds a table it needs, the migration gives way within half a second and
+/// tries again, so other tables never stay blocked and that write is never
+/// cancelled, even when it goes on to a table the migration wanted too.
+/// Once the write commits, startup finishes the migration.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "run by recovery/rehearse.py on disposable PostgreSQL"]
+async fn the_trigger_migration_gives_way_to_running_writes_and_finishes_after() {
+	let folder = std::env::var("HISTORY_SOCKET").unwrap();
+	let name = format!("{}_live", std::env::var("HISTORY_DB").unwrap());
+	let socket = folder.replace('/', "%2F");
+	let url = |db: &str| format!("postgres://synthetic@{socket}:5432/{db}?sslmode=disable");
+	let admin = leptoskit_db::Db::connect(&url("postgres")).await.unwrap();
+	let sql = |sql: &str| Statement { sql: sql.into(), args: vec![] };
+	admin.execute(sql(&format!("CREATE DATABASE {name}"))).await.unwrap();
+	let db = leptoskit_db::Db::connect(&url(&name)).await.unwrap();
+	let earlier = &openbudget_db::MIGRATIONS[..openbudget_db::MIGRATIONS.len() - 1];
+	assert!(openbudget_db::MIGRATIONS.last().unwrap().name.ends_with("_budget_revisions"));
+	db.migrate(earlier).await.unwrap();
+	// An app transaction writing the register.
+	let writer = db.begin().await.unwrap();
+	writer.execute(sql("LOCK TABLE \"transaction\" IN ROW EXCLUSIVE MODE")).await.unwrap();
+	let migrating = {
+		let db = db.clone();
+		tokio::spawn(async move { openbudget_db::ensure_schema(&db).await })
 	};
-	book.state.db.execute(toggle("DISABLE")).await.unwrap();
-	let started = Instant::now();
-	let plain = openbudget_db::insert_many_fast(&book.state.db, rows("plain")).await;
-	let without = started.elapsed();
-	book.state.db.execute(toggle("ENABLE")).await.unwrap();
-	plain.unwrap();
-	eprintln!("10,000 payees in one call: {noted:?} with notes, {without:?} without");
+	// Wait until the migration is queued behind the writer.
+	let probe = leptoskit_db::Db::connect(&url(&name)).await.unwrap();
+	tokio::time::timeout(std::time::Duration::from_secs(30), async {
+		loop {
+			let rows = probe
+				// The migration's text, as far as PostgreSQL keeps it, starts
+				// with the tables it creates.
+				.fetch(sql("SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query LIKE '%CREATE TABLE \"budget_change\"%'"))
+				.await
+				.unwrap();
+			if matches!(rows[0][0], Sql::Int(n) if n > 0) {
+				break;
+			}
+			tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+		}
+	})
+	.await
+	.expect("the migration waits for the writer");
+	// The writer goes on to tables the migration locks before `transaction`:
+	// it waits at most for one attempt, and is never picked as a deadlock.
+	let quick = std::time::Duration::from_secs(3);
+	for table in ["account", "entity", "payee"] {
+		tokio::time::timeout(quick, writer.execute(sql(&format!("LOCK TABLE \"{table}\" IN ROW EXCLUSIVE MODE"))))
+			.await
+			.expect("the writer is not held")
+			.expect("the writer is not cancelled");
+	}
+	tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+	assert!(!migrating.is_finished(), "the migration keeps trying while the writer runs");
+	let applied = probe.fetch(sql("SELECT count(*) FROM _leptoskit_migrations")).await.unwrap();
+	assert!(matches!(applied[0][0], Sql::Int(n) if n == earlier.len() as i64));
+	writer.commit().await.unwrap();
+	tokio::time::timeout(std::time::Duration::from_secs(60), migrating)
+		.await
+		.expect("the migration finishes once the writer is done")
+		.unwrap()
+		.unwrap();
+	let triggers = probe
+		.fetch(sql("SELECT count(*) FROM pg_trigger WHERE tgname LIKE 'budget_note_%'"))
+		.await
+		.unwrap();
+	assert!(matches!(triggers[0][0], Sql::Int(144)), "{triggers:?}");
+	drop((db, probe));
+	admin.execute(sql(&format!("DROP DATABASE {name} WITH (FORCE)"))).await.unwrap();
 }
 
 /// A member removed through one server instance stops getting counters from
