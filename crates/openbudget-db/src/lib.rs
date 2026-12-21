@@ -10,12 +10,14 @@
 pub mod agent;
 pub mod billing_wallets;
 pub mod budgeting;
+pub mod changes;
 pub mod ledger;
 pub mod planning;
 
 pub use agent::*;
 pub use billing_wallets::*;
 pub use budgeting::*;
+pub use changes::*;
 pub use ledger::*;
 pub use leptoskit_db::Connection;
 pub use leptoskit_db::Db;
@@ -65,7 +67,7 @@ pub static MIGRATIONS: &[leptoskit_db::Migration] = leptoskit_db::migrations!(".
 /// moves this to its own `schema.json`; a test checks it is the last one.
 #[cfg(feature = "postgres")]
 const STARTUP_CHECKPOINT: &str =
-	include_str!("../../../migrations/20261221T011329_restore_earlier_unique_keys/schema.json");
+	include_str!("../../../migrations/20261221T052719_budget_revisions/schema.json");
 
 /// Use Kit's transactional migration history on PostgreSQL. A repeat of the
 /// initial DDL would recreate sequences, foreign keys and constraint triggers.
@@ -97,6 +99,7 @@ pub async fn ensure_schema(db: &Db) -> Result<(), OpenBudgetDbError> {
 		.await;
 	let raw_sql = initial_migration_sql(Dialect::Sqlite)?;
 	db.run_script(&sqlite_ddl(&raw_sql)).await?;
+	db.run_script(&changes::sqlite_triggers()).await?;
 	Ok(())
 }
 

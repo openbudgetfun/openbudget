@@ -29,6 +29,7 @@ RACE_TESTS = (
     "api::guide::tests::postgres::",
     "plaid::tests::postgres::",
     "api::budget::reports::tests::postgres::",
+    "api::budget::household::tests::changes::postgres::",
 )
 
 
@@ -92,7 +93,7 @@ def inventory(db, socket_dir, name, *, loaded=False):
         raise ValueError("legacy history inventory mismatch")
     native_names = set(legacy) - {"agent_oauth_client", "agent_oauth_grant", "agent_oauth_request"}
     native_names.update({"object_blob", "spending_cut_target", "purchase_decision", "purchase_reference",
-                         "billing_event", "stripe_checkout", "solana_billing_payment"})
+                         "budget_change", "budget_revision", "billing_event", "stripe_checkout", "solana_billing_payment"})
     snapshot = Path(socket_dir) / f"{name}.json"
     schema = json.loads(snapshot.read_text())
     expected = {(t["name"].get("namespace", "public"), t["name"]["name"]) for t in schema["tables"]}
@@ -106,6 +107,12 @@ def inventory(db, socket_dir, name, *, loaded=False):
     if loaded:
         verify_objects(db)
         native_names.remove("object_blob")
+        # Restored rows are written here, so each restored budget has a fresh
+        # change note (never source history); counters start from it.
+        if db.execute("""SELECT count(*) FROM entity e WHERE NOT EXISTS
+                         (SELECT 1 FROM budget_change c WHERE c.budget_id=e.id)""").fetchone() != (0,):
+            raise ValueError("restored budget without a change note")
+        native_names.remove("budget_change")
     for table in sorted(native_names - set(SPEC)):
         if db.execute(Q("SELECT 1 FROM public.{} LIMIT 1").format(ID(table))).fetchone():
             raise ValueError("unreconciled native rows in " + table)
