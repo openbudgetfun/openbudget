@@ -34,8 +34,13 @@ native = [
   "dep:leptoskit_plugin_secure_store",
   "dep:leptoskit_plugin_store",
 ]
-ios = ["native", "leptoskit/ios"]
-android = ["native", "leptoskit/android", "leptoskit_plugin_gemma/guest"]
+ios = ["native", "leptoskit/ios", "openbudget_plugin_purchases/guest"]
+android = [
+  "native",
+  "leptoskit/android",
+  "leptoskit_plugin_gemma/guest",
+  "openbudget_plugin_purchases/guest",
+]
 macos = ["native", "leptoskit/macos"]
 windows = ["native", "leptoskit/windows"]
 linux = ["native", "leptoskit/linux"]
@@ -70,6 +75,7 @@ leptoskit = { workspace = true }
 leptoskit_plugin_gemma = { path = "../crates/gemma" }
 leptoskit_router = { workspace = true }
 leptoskit_skribble = { workspace = true }
+openbudget_plugin_purchases = { path = "../crates/purchases" }
 url = "2"
 # The embedded wasm-bindgen CLI accepts exactly its matching library version.
 wasm-bindgen = { version = "=0.2.129", optional = true }

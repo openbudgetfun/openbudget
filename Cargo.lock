@@ -4764,6 +4764,7 @@ dependencies = [
  "leptoskit_plugin_store",
  "leptoskit_plugin_web_auth",
  "leptoskit_plugin_web_browser",
+ "openbudget_plugin_purchases",
 ]
 
 [[package]]
@@ -4797,6 +4798,7 @@ dependencies = [
  "openbudget-reader-client",
  "openbudget-scan",
  "openbudget_messages",
+ "openbudget_plugin_purchases",
  "serde_json",
  "sha2 0.10.9",
  "sha3",
@@ -4880,6 +4882,7 @@ dependencies = [
  "leptoskit_plugin_store",
  "leptoskit_plugin_web_auth",
  "leptoskit_plugin_web_browser",
+ "openbudget_plugin_purchases",
 ]
 
 [[package]]
@@ -4950,6 +4953,17 @@ dependencies = [
  "leptoskit_l10n",
  "leptoskit_l10n_codegen",
  "serde_json",
+]
+
+[[package]]
+name = "openbudget_plugin_purchases"
+version = "0.1.0"
+dependencies = [
+ "leptoskit_bridge",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
 ]
 
 [[package]]
