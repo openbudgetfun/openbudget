@@ -317,7 +317,7 @@ pub async fn handle_agent_domain(
 		}
 		("agentOAuth", "listConnections") => {
 			let me = super::sessions::signed_in(state, headers).await?;
-			let connections = agent_oauth::list_connections(state, &me).await?;
+			let connections = Box::pin(agent_oauth::list_connections(state, &me)).await?;
 			Ok(encode_response(fmt, &connections))
 		}
 		("agentOAuth", "disconnect") => {
@@ -330,7 +330,7 @@ pub async fn handle_agent_domain(
 				Some("oauth") => {
 					let me = super::sessions::signed_in(state, headers).await?;
 					let info = crate::api::auth::request_info_from_headers(headers);
-					agent_oauth::disconnect(state, &me, id_raw.trim(), &info).await?;
+					Box::pin(agent_oauth::disconnect(state, &me, id_raw.trim(), &info)).await?;
 				}
 				_ => return Err(ApiError::validation("kind must be oauth or token.")),
 			}
@@ -341,7 +341,7 @@ pub async fn handle_agent_domain(
 				.ok_or_else(|| ApiError::validation("handle is required."))?;
 			let me = super::sessions::signed_in(state, headers).await?;
 			let info = crate::api::auth::request_info_from_headers(headers);
-			let view = agent_oauth::describe(state, &me, handle, &info).await?;
+			let view = Box::pin(agent_oauth::describe(state, &me, handle, &info)).await?;
 			Ok(encode_response(fmt, &view))
 		}
 		("agentOAuth", "approveRequest") => {
@@ -363,7 +363,7 @@ pub async fn handle_agent_domain(
 			let me = super::sessions::signed_in(state, headers).await?;
 			let info = crate::api::auth::request_info_from_headers(headers);
 			let redirect_url =
-				agent_oauth::approve(state, &me, handle, level, budgets, &info).await?;
+				Box::pin(agent_oauth::approve(state, &me, handle, level, budgets, &info)).await?;
 			Ok(encode_response(fmt, &json!({ "redirectUrl": redirect_url })))
 		}
 		("agentOAuth", "denyRequest") => {
@@ -371,7 +371,7 @@ pub async fn handle_agent_domain(
 				.ok_or_else(|| ApiError::validation("handle is required."))?;
 			let me = super::sessions::signed_in(state, headers).await?;
 			let info = crate::api::auth::request_info_from_headers(headers);
-			let redirect_url = agent_oauth::deny(state, &me, handle, &info).await?;
+			let redirect_url = Box::pin(agent_oauth::deny(state, &me, handle, &info)).await?;
 			Ok(encode_response(fmt, &json!({ "redirectUrl": redirect_url })))
 		}
 		("agentView", "get") => {

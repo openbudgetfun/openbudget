@@ -222,8 +222,12 @@ async fn apply(state: &BackendState, notice: &Notice) -> Result<(), ()> {
 			.map_err(|_| ())?;
 		state.invalidate_user_sessions(identity.account_id);
 		if deleted {
-			crate::api::agent_oauth::end_outside_access(state, identity.account_id, &RequestInfo::default())
-				.await
+			Box::pin(crate::api::agent_oauth::end_outside_access(
+				state,
+				identity.account_id,
+				&RequestInfo::default(),
+			))
+			.await
 				.map_err(|_| ())?;
 			let id = identity.id;
 			leptoskit_auth::Identity::query()

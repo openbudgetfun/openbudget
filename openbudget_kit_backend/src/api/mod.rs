@@ -138,12 +138,9 @@ pub fn router<S: Clone + Send + Sync + 'static>(state: BackendState) -> Router<S
 				      Path(method): Path<String>,
 				      headers: HeaderMap,
 				      body: Bytes| async move {
-					if is_cached_read(&method) {
-						state::as_cached_read(dispatch_rpc(state, endpoint, method, headers, body))
-							.await
-					} else {
-						dispatch_rpc(state, endpoint, method, headers, body).await
-					}
+					let cached = is_cached_read(&method);
+					let work = Box::pin(dispatch_rpc(state, endpoint, method, headers, body));
+					if cached { state::as_cached_read(work).await } else { work.await }
 				},
 			)
 			.layer(DefaultBodyLimit::max(MAX_RPC_BODY_BYTES)),

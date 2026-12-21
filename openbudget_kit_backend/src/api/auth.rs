@@ -273,7 +273,7 @@ pub async fn handle_start_registration(
 	if !state.auth_send_throttle.try_acquire(&email) {
 		return Err(send_throttled(AuthCodeKind::Registration));
 	}
-	if email_codes::guesses_spent(&state, AuthCodeKind::Registration.pending_kind(), &email).await? {
+	if Box::pin(email_codes::guesses_spent(&state, AuthCodeKind::Registration.pending_kind(), &email)).await? {
 		return Err(guesses_spent(AuthCodeKind::Registration));
 	}
 	let code = email_codes::six_digit_code();
@@ -285,7 +285,7 @@ pub async fn handle_start_registration(
 		send_auth_code(&state, &email, AuthCodeKind::Registration, &code).await?;
 	}
 	let request_id =
-		email_codes::store(&state, AuthCodeKind::Registration.pending_kind(), &email, &code).await?;
+		Box::pin(email_codes::store(&state, AuthCodeKind::Registration.pending_kind(), &email, &code)).await?;
 	Ok(encode_response(fmt, &request_id.to_string()))
 }
 
@@ -305,12 +305,12 @@ pub async fn handle_verify_registration_code(
 	let args: VerifyRegArgs = decode_body(&headers, &body)?;
 	let req_id = Uuid::parse_str(args.account_request_id.trim())
 		.map_err(|_| ApiError::validation("Invalid registration request."))?;
-	let checked = email_codes::check(
+	let checked = Box::pin(email_codes::check(
 		&state,
 		req_id,
 		AuthCodeKind::Registration.pending_kind(),
 		args.verification_code.trim(),
-	)
+	))
 	.await?;
 	let token = match checked {
 		Checked::Matched(token) => token,
@@ -382,11 +382,11 @@ pub async fn handle_finish_registration(
 ) -> Result<Response, ApiError> {
 	let fmt = WireFormat::negotiate(&headers);
 	let args: FinishRegArgs = decode_body(&headers, &body)?;
-	let email = email_codes::finish(
+	let email = Box::pin(email_codes::finish(
 		&state,
 		AuthCodeKind::Registration.pending_kind(),
 		args.registration_token.trim(),
-	)
+	))
 	.await?
 	.ok_or_else(|| ApiError::validation("Registration token expired or invalid."))?;
 	let info = request_info_from_headers(&headers);
@@ -408,13 +408,13 @@ pub async fn handle_start_password_reset(
 	if !state.auth_send_throttle.try_acquire(&email) {
 		return Err(send_throttled(AuthCodeKind::PasswordReset));
 	}
-	if email_codes::guesses_spent(&state, AuthCodeKind::PasswordReset.pending_kind(), &email).await? {
+	if Box::pin(email_codes::guesses_spent(&state, AuthCodeKind::PasswordReset.pending_kind(), &email)).await? {
 		return Err(guesses_spent(AuthCodeKind::PasswordReset));
 	}
 	let code = email_codes::six_digit_code();
 	send_auth_code(&state, &email, AuthCodeKind::PasswordReset, &code).await?;
 	let request_id =
-		email_codes::store(&state, AuthCodeKind::PasswordReset.pending_kind(), &email, &code).await?;
+		Box::pin(email_codes::store(&state, AuthCodeKind::PasswordReset.pending_kind(), &email, &code)).await?;
 	Ok(encode_response(fmt, &request_id.to_string()))
 }
 
@@ -434,12 +434,12 @@ pub async fn handle_verify_password_reset_code(
 	let args: VerifyResetArgs = decode_body(&headers, &body)?;
 	let req_id = Uuid::parse_str(args.password_reset_request_id.trim())
 		.map_err(|_| ApiError::password_reset("invalid", "Invalid reset request."))?;
-	let checked = email_codes::check(
+	let checked = Box::pin(email_codes::check(
 		&state,
 		req_id,
 		AuthCodeKind::PasswordReset.pending_kind(),
 		args.verification_code.trim(),
-	)
+	))
 	.await?;
 	let token = match checked {
 		Checked::Matched(token) => token,
@@ -467,11 +467,11 @@ pub async fn handle_finish_password_reset(
 ) -> Result<Response, ApiError> {
 	let fmt = WireFormat::negotiate(&headers);
 	let args: FinishResetArgs = decode_body(&headers, &body)?;
-	let email = email_codes::finish(
+	let email = Box::pin(email_codes::finish(
 		&state,
 		AuthCodeKind::PasswordReset.pending_kind(),
 		args.finish_password_reset_token.trim(),
-	)
+	))
 	.await?
 	.ok_or_else(|| ApiError::password_reset("expired", "Reset token expired."))?;
 	let info = request_info_from_headers(&headers);
@@ -495,7 +495,7 @@ pub async fn handle_finish_password_reset(
 		.map_err(|e| ApiError::password_reset("policyViolation", e.to_string()))?;
 	let _ = state.auth.sign_out_everywhere(account_id, &info).await;
 	state.invalidate_user_sessions(account_id);
-	crate::api::agent_oauth::end_outside_access(&state, account_id, &info).await?;
+	Box::pin(crate::api::agent_oauth::end_outside_access(&state, account_id, &info)).await?;
 	Ok(encode_response(fmt, &serde_json::json!({ "ok": true })))
 }
 
