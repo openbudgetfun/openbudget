@@ -87,8 +87,11 @@ async fn then_a_reply_without_usage_costs_the_whole_hold() {
 	assert_eq!(charges[0].cost_micro_usd, metrics::chat_hold_micro_usd(DEEPSEEK, 2000));
 }
 
+/// The earlier relay released this hold. A server error may come after the
+/// model ran, which the provider bills either way, so it now costs the
+/// whole hold; see `a_refused_call_without_usage_releases_the_hold`.
 #[tokio::test]
-async fn then_a_failed_call_without_usage_releases_the_hold() {
+async fn then_a_failed_call_without_usage_costs_the_whole_hold() {
 	let state = fake::state(true).await;
 	let (user, token) = fake::person(&state).await;
 	support::subscribe(&state, user, PRIVATE_PLAN_ID).await;
@@ -96,10 +99,10 @@ async fn then_a_failed_call_without_usage_releases_the_hold() {
 	let reply = fake::send(&fake::router(&state, &enclave), fake::chat(Some(&token), &[], 2000)).await;
 
 	assert_eq!(reply.status, StatusCode::INTERNAL_SERVER_ERROR);
-	assert!(fake::charges(&state, user).await.is_empty());
-	let holds = fake::holds(&state, user).await;
-	assert_eq!(holds.len(), 1);
-	assert_eq!(holds[0].state, usage::RELEASED);
+	let charges = fake::charges(&state, user).await;
+	assert_eq!(charges.len(), 1);
+	assert_eq!(charges[0].cost_micro_usd, metrics::chat_hold_micro_usd(DEEPSEEK, 2000));
+	assert_eq!(fake::holds(&state, user).await[0].state, usage::SETTLED);
 }
 
 #[tokio::test]
@@ -107,13 +110,54 @@ async fn then_an_unreachable_enclave_releases_the_hold() {
 	let state = fake::state(true).await;
 	let (user, token) = fake::person(&state).await;
 	support::subscribe(&state, user, PRIVATE_PLAN_ID).await;
-	let enclave = FakeEnclave::answering(|_| Err(EnclaveError::Unreachable));
+	let enclave = FakeEnclave::answering(|_| Err(EnclaveError::NotSent));
 	let reply = fake::send(&fake::router(&state, &enclave), fake::chat(Some(&token), &[], 2000)).await;
 
 	assert_eq!(reply.status, StatusCode::BAD_GATEWAY);
 	assert!(reply.text().contains("enclave_unreachable"));
 	assert!(fake::charges(&state, user).await.is_empty());
 	assert_eq!(fake::holds(&state, user).await[0].state, usage::RELEASED);
+}
+
+#[tokio::test]
+async fn a_refused_call_without_usage_releases_the_hold() {
+	for status in [400, 401, 413, 429] {
+		let state = fake::state(true).await;
+		let (user, token) = fake::person(&state).await;
+		support::subscribe(&state, user, PRIVATE_PLAN_ID).await;
+		let enclave = FakeEnclave::answering(move |_| sealed(None, status));
+		let reply = fake::send(&fake::router(&state, &enclave), fake::chat(Some(&token), &[], 2000)).await;
+		assert_eq!(reply.status.as_u16(), status);
+		assert!(fake::charges(&state, user).await.is_empty(), "{status}");
+		assert_eq!(fake::holds(&state, user).await[0].state, usage::RELEASED, "{status}");
+	}
+}
+
+#[tokio::test]
+async fn a_call_lost_after_it_was_sent_costs_the_whole_hold() {
+	for answer in [Err(EnclaveError::Lost), sealed(None, 408), sealed(None, 504)] {
+		let state = fake::state(true).await;
+		let (user, token) = fake::person(&state).await;
+		support::subscribe(&state, user, PRIVATE_PLAN_ID).await;
+		let enclave = FakeEnclave::answering(move |_| answer.clone());
+		fake::send(&fake::router(&state, &enclave), fake::chat(Some(&token), &[], 2000)).await;
+		let charges = fake::charges(&state, user).await;
+		assert_eq!(charges.len(), 1);
+		assert_eq!(charges[0].cost_micro_usd, metrics::chat_hold_micro_usd(DEEPSEEK, 2000));
+		assert_eq!(fake::holds(&state, user).await[0].state, usage::SETTLED);
+	}
+}
+
+#[tokio::test]
+async fn a_report_for_another_model_is_no_report() {
+	let state = fake::state(true).await;
+	let (user, token) = fake::person(&state).await;
+	support::subscribe(&state, user, PRIVATE_PLAN_ID).await;
+	let enclave = FakeEnclave::answering(|_| sealed(Some("prompt=1,completion=1,model=gpt-oss-120b,cost_usd=0.000001"), 200));
+	fake::send(&fake::router(&state, &enclave), fake::chat(Some(&token), &[], 2000)).await;
+	let charges = fake::charges(&state, user).await;
+	assert_eq!(charges[0].cost_micro_usd, metrics::chat_hold_micro_usd(DEEPSEEK, 2000));
+	assert_eq!(charges[0].model, "deepseek-v4-1-flash");
 }
 
 // Given privacy mode, when the relay refuses
@@ -191,6 +235,73 @@ async fn then_another_host_or_model_is_refused() {
 	assert!(enclave.lookups.lock().unwrap().is_empty());
 }
 
+/// A real-looking provider name is still not an enclave: the key goes only
+/// to the domain a fetched attestation bundle named.
+#[tokio::test]
+async fn a_provider_subdomain_no_bundle_named_receives_nothing() {
+	let state = fake::state(true).await;
+	let (user, token) = fake::person(&state).await;
+	support::subscribe(&state, user, PRIVATE_PLAN_ID).await;
+	let enclave = FakeEnclave::answering(|_| sealed(None, 200));
+	let router = fake::router(&state, &enclave);
+	for host in ["https://docs.tinfoil.sh", "https://status.tinfoil.sh", "https://tinfoil.sh"] {
+		let reply = fake::send(&router, fake::chat(Some(&token), &[("x-tinfoil-enclave-url", host)], 2000)).await;
+		assert_eq!(reply.status, StatusCode::BAD_REQUEST, "{host}");
+		assert!(reply.text().contains("enclave_not_allowed"), "{host}");
+	}
+	assert_eq!(enclave.sent_count(), 0);
+	assert!(fake::holds(&state, user).await.is_empty());
+	assert!(!enclave.lookups.lock().unwrap().iter().any(|h| h != "atc.tinfoil.sh"));
+	// The bundle is read once for all three, and the named domain works.
+	assert_eq!(enclave.bundles.load(Ordering::SeqCst), 1);
+	let named = fake::send(&router, fake::chat(Some(&token), &[], 2000)).await;
+	assert_eq!(named.status, StatusCode::OK);
+}
+
+/// Nothing of the body is read for a caller without the plan.
+#[tokio::test]
+async fn a_caller_without_the_plan_is_refused_before_the_body_is_read() {
+	let state = fake::state(true).await;
+	let (user, token) = fake::person(&state).await;
+	support::subscribe(&state, user, PLUS_PLAN_ID).await;
+	let enclave = FakeEnclave::answering(|_| sealed(None, 200));
+	let polled = Arc::new(std::sync::atomic::AtomicBool::new(false));
+	let flag = Arc::clone(&polled);
+	let body = axum::body::Body::from_stream(futures_util::stream::poll_fn(move |_| {
+		flag.store(true, Ordering::SeqCst);
+		std::task::Poll::Ready(Some(Ok::<_, std::io::Error>(axum::body::Bytes::from_static(b"x"))))
+	}));
+	let mut request = fake::chat(Some(&token), &[], 0);
+	*request.body_mut() = body;
+	let reply = fake::send(&fake::router(&state, &enclave), request).await;
+	assert_eq!(reply.status, StatusCode::PAYMENT_REQUIRED);
+	assert!(!polled.load(Ordering::SeqCst), "the body was read");
+	assert_eq!(enclave.bundles.load(Ordering::SeqCst), 0);
+}
+
+/// A body that never finishes is given up on.
+#[tokio::test]
+async fn a_body_that_never_finishes_is_refused() {
+	let state = fake::state(true).await;
+	let (user, token) = fake::person(&state).await;
+	support::subscribe(&state, user, PRIVATE_PLAN_ID).await;
+	let enclave = FakeEnclave::answering(|_| sealed(None, 200));
+	let router = crate::private_ai::PrivateAiRelay::with_transport(
+		state.clone(),
+		Arc::clone(&enclave) as Arc<dyn crate::private_ai::transport::EnclaveTransport>,
+	)
+	.read_timeout(std::time::Duration::from_millis(50))
+	.router::<()>();
+	let body = axum::body::Body::from_stream(futures_util::stream::pending::<Result<axum::body::Bytes, std::io::Error>>());
+	let mut request = fake::chat(Some(&token), &[], 0);
+	*request.body_mut() = body;
+	let reply = fake::send(&router, request).await;
+	assert_eq!(reply.status, StatusCode::REQUEST_TIMEOUT);
+	assert!(reply.text().contains("request_timeout"));
+	assert_eq!(enclave.sent_count(), 0);
+	assert!(fake::holds(&state, user).await.is_empty());
+}
+
 #[tokio::test]
 async fn then_a_server_without_the_provider_key_says_so() {
 	let state = fake::state(false).await;
@@ -244,7 +355,7 @@ async fn only_the_headers_the_relay_chose_reach_the_enclave() {
 	assert_eq!(cap.1, "100");
 	// The pinned addresses are the ones the egress check resolved.
 	assert_eq!(request.pinned, vec!["203.0.113.7".parse::<std::net::IpAddr>().unwrap()]);
-	assert_eq!(*enclave.lookups.lock().unwrap(), vec!["inference.tinfoil.sh".to_owned()]);
+	assert_eq!(*enclave.lookups.lock().unwrap(), vec!["atc.tinfoil.sh".to_owned(), "inference.tinfoil.sh".to_owned()]);
 }
 
 #[tokio::test]
@@ -277,8 +388,9 @@ async fn a_failed_call_that_reports_usage_is_still_charged() {
 	assert_eq!(charges[0].cost_micro_usd, 3000);
 }
 
+/// The enclave produced the whole reply before it proved too large.
 #[tokio::test]
-async fn an_oversized_reply_releases_the_hold() {
+async fn an_oversized_reply_costs_the_whole_hold() {
 	let state = fake::state(true).await;
 	let (user, token) = fake::person(&state).await;
 	support::subscribe(&state, user, PRIVATE_PLAN_ID).await;
@@ -286,9 +398,58 @@ async fn an_oversized_reply_releases_the_hold() {
 	let reply = fake::send(&fake::router(&state, &enclave), fake::chat(Some(&token), &[], 2000)).await;
 	assert_eq!(reply.status, StatusCode::BAD_GATEWAY);
 	assert!(reply.text().contains("reply_too_large"));
-	assert_eq!(fake::holds(&state, user).await[0].state, usage::RELEASED);
-	assert!(fake::charges(&state, user).await.is_empty());
+	assert_eq!(fake::holds(&state, user).await[0].state, usage::SETTLED);
+	let charges = fake::charges(&state, user).await;
+	assert_eq!(charges[0].cost_micro_usd, metrics::chat_hold_micro_usd(DEEPSEEK, 2000));
 	assert_eq!(enclave.last().max_response_bytes, config::MAX_RESPONSE_BYTES);
+}
+
+/// A reply the enclave already produced is passed back even when the charge
+/// cannot be recorded at once.
+#[tokio::test]
+async fn a_reply_is_passed_back_when_the_charge_cannot_be_recorded() {
+	let state = fake::state(true).await;
+	let (user, token) = fake::person(&state).await;
+	support::subscribe(&state, user, PRIVATE_PLAN_ID).await;
+	let enclave = FakeEnclave::gated(|_| sealed(Some("prompt=1,completion=1"), 200));
+	let router = fake::router(&state, &enclave);
+	let call = tokio::spawn({
+		let router = router.clone();
+		let request = fake::chat(Some(&token), &[], 2000);
+		async move { fake::send(&router, request).await }
+	});
+	while enclave.entered.load(Ordering::SeqCst) == 0 {
+		tokio::task::yield_now().await;
+	}
+	// The hold goes away under the call, so settling it fails.
+	openbudget_db::AgentUsageReservation::query()
+		.filter(|r| r.user_id.eq(user))
+		.delete(&state.db)
+		.await
+		.unwrap();
+	enclave.open(1);
+	let reply = call.await.unwrap();
+	assert_eq!(reply.status, StatusCode::OK);
+	assert_eq!(reply.text(), "sealed-reply");
+}
+
+#[tokio::test]
+async fn relay_answers_are_never_rendered_as_a_page() {
+	let state = fake::state(true).await;
+	let (user, token) = fake::person(&state).await;
+	support::subscribe(&state, user, PRIVATE_PLAN_ID).await;
+	let enclave = FakeEnclave::answering(|_| {
+		let mut reply = sealed(None, 200).unwrap();
+		reply.headers.insert("content-type", axum::http::HeaderValue::from_static("text/html"));
+		Ok(reply)
+	});
+	let router = fake::router(&state, &enclave);
+	let reply = fake::send(&router, fake::chat(Some(&token), &[], 2000)).await;
+	assert_eq!(reply.headers["content-type"], "application/octet-stream");
+	assert_eq!(reply.headers["x-content-type-options"], "nosniff");
+	let refused = fake::send(&router, fake::chat(None, &[], 10)).await;
+	assert_eq!(refused.headers["content-type"], "application/json");
+	assert_eq!(refused.headers["x-content-type-options"], "nosniff");
 }
 
 #[tokio::test]
@@ -358,6 +519,35 @@ async fn a_spent_allowance_is_refused_before_the_enclave() {
 	let reply = fake::send(&fake::router(&state, &enclave), fake::chat(Some(&token), &[], 2000)).await;
 	assert_eq!(reply.status, StatusCode::TOO_MANY_REQUESTS);
 	assert!(reply.text().contains("allowance_exhausted"));
+	assert_eq!(enclave.sent_count(), 0);
+}
+
+/// A call starts only when what is left covers its whole hold, so one call
+/// cannot overdraw the allowance by more than the enclave exceeding its caps.
+#[tokio::test]
+async fn a_call_whose_hold_is_more_than_what_is_left_does_not_start() {
+	let state = fake::state(true).await;
+	let (user, token) = fake::person(&state).await;
+	support::subscribe(&state, user, PRIVATE_PLAN_ID).await;
+	let hold = metrics::chat_hold_micro_usd(DEEPSEEK, 2000);
+	openbudget_db::NewAgentUsageRecord {
+		user_id: user,
+		conversation_id: None,
+		provider: "enclave".into(),
+		model: "earlier".into(),
+		prompt_tokens: 0,
+		cached_tokens: 0,
+		completion_tokens: 0,
+		cost_micro_usd: crate::billing::INCLUDED_AGENT_USAGE_MICRO_USD - hold + 1,
+		allowance_period_start: None,
+		allowance_period_end: None,
+	}
+	.insert(&state.db)
+	.await
+	.unwrap();
+	let enclave = FakeEnclave::answering(|_| sealed(None, 200));
+	let reply = fake::send(&fake::router(&state, &enclave), fake::chat(Some(&token), &[], 2000)).await;
+	assert_eq!(reply.status, StatusCode::TOO_MANY_REQUESTS);
 	assert_eq!(enclave.sent_count(), 0);
 }
 

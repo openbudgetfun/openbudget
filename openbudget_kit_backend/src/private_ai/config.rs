@@ -23,7 +23,9 @@ pub const RELAY_PATH: &str = "/private-ai";
 /// Fixed: neither a caller nor a setting chooses where it is read from.
 pub const ATTESTATION_URL: &str = "https://atc.tinfoil.sh/attestation";
 
-/// Enclave URLs must be on this host or one of its subdomains.
+/// Enclave URLs must be on this host or one of its subdomains, and also be
+/// a domain an attestation bundle the relay fetched named; see
+/// [`ATTESTED_DOMAIN_GRACE`].
 pub const ENCLAVE_HOST: &str = "tinfoil.sh";
 
 /// The chat model the app asks for unless the person picks another. The
@@ -49,6 +51,10 @@ pub const MAX_RESPONSE_BYTES: usize = 4 * 1024 * 1024;
 /// How long the relay waits for the enclave.
 pub const UPSTREAM_TIMEOUT: Duration = Duration::from_secs(120);
 
+/// How long a caller may take to send a sealed body. Long enough for the
+/// largest recording on a slow connection.
+pub const REQUEST_READ_TIMEOUT: Duration = Duration::from_secs(60);
+
 /// The hold for one audio transcription: $0.05.
 pub const AUDIO_HOLD_MICRO_USD: i64 = 50_000;
 
@@ -60,6 +66,15 @@ pub const ATTESTATION_TIMEOUT: Duration = Duration::from_secs(20);
 
 /// How long a fetched attestation bundle is served from memory.
 pub const ATTESTATION_CACHE: Duration = Duration::from_secs(5 * 60);
+
+/// After a failed attestation fetch, how long the relay answers from that
+/// failure instead of calling the provider again.
+pub const ATTESTATION_RETRY: Duration = Duration::from_secs(30);
+
+/// How long an enclave domain a fetched bundle named stays one the relay
+/// forwards to, so a device holding the previous bundle keeps working
+/// across a refresh.
+pub const ATTESTED_DOMAIN_GRACE: Duration = Duration::from_secs(60 * 60);
 
 /// Ceiling rates for one enclave model, in micro-dollars per million tokens.
 ///

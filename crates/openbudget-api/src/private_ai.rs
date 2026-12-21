@@ -29,7 +29,9 @@ pub struct PrivateAiStatus {
 	pub max_output_tokens: i32,
 	/// Path of the relay on the web server, such as `/private-ai`.
 	pub relay_path: String,
-	/// The provider host the enclave must be on, or a subdomain of it.
+	/// The provider's domain, for display. The device does not check the
+	/// enclave against it: the bridge verifies the enclave named in the
+	/// attestation bundle, and the relay forwards only to that enclave.
 	#[serde(default)]
 	pub enclave_host: String,
 }

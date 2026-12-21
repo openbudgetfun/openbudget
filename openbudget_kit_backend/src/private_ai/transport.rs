@@ -57,12 +57,20 @@ pub struct EnclaveResponse {
 }
 
 /// Why a request produced no usable response.
+///
+/// The relay charges by this: a request that never left costs nothing,
+/// while one the provider may already have run is charged its whole hold.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EnclaveError {
+	/// No connection was made, so no request byte reached the provider: the
+	/// name did not resolve, the connection or the TLS handshake failed or
+	/// timed out.
+	NotSent,
+	/// The request may have reached the provider, but no complete answer
+	/// came back: it timed out or broke after the connection was made.
+	Lost,
 	/// The reply was larger than the request allowed.
 	TooLarge,
-	/// The provider could not be reached, or did not answer in time.
-	Unreachable,
 }
 
 /// Name resolution and one request to the provider.
@@ -88,6 +96,9 @@ pub async fn checked_addresses(transport: &dyn EnclaveTransport, url: &Url) -> O
 	Some(addresses)
 }
 
+/// How long making the connection may take, TLS included.
+pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+
 /// The production transport: system DNS and `reqwest` over rustls.
 pub struct HttpEnclave;
 
@@ -99,29 +110,39 @@ impl EnclaveTransport for HttpEnclave {
 	}
 
 	async fn send(&self, request: EnclaveRequest) -> Result<EnclaveResponse, EnclaveError> {
-		let host = request.url.host_str().ok_or(EnclaveError::Unreachable)?.to_owned();
+		let host = request.url.host_str().ok_or(EnclaveError::NotSent)?.to_owned();
 		let port = request.url.port_or_known_default().unwrap_or(443);
 		let sockets: Vec<SocketAddr> = request.pinned.iter().map(|ip| SocketAddr::new(*ip, port)).collect();
 		let client = reqwest::Client::builder()
 			.redirect(reqwest::redirect::Policy::none())
 			.no_proxy()
+			// A connection that cannot be made in this time fails as not
+			// sent, before the request's own time limit could charge it.
+			.connect_timeout(CONNECT_TIMEOUT.min(request.timeout))
 			.timeout(request.timeout)
 			.resolve_to_addrs(&host, &sockets)
 			.build()
-			.map_err(|_| EnclaveError::Unreachable)?;
+			.map_err(|_| EnclaveError::NotSent)?;
 		let mut outgoing = client.request(request.method.clone(), request.url.clone());
 		for (name, value) in &request.headers {
 			outgoing = outgoing.header(name, value);
 		}
 		let send = async {
-			let mut response = outgoing.body(request.body.clone()).send().await.map_err(|_| EnclaveError::Unreachable)?;
+			let mut response = outgoing.body(request.body.clone()).send().await.map_err(|error| {
+				// Only a failure to connect proves nothing was sent.
+				if error.is_connect() {
+					EnclaveError::NotSent
+				} else {
+					EnclaveError::Lost
+				}
+			})?;
 			if response.content_length().is_some_and(|length| length > request.max_response_bytes as u64) {
 				return Err(EnclaveError::TooLarge);
 			}
 			let status = response.status().as_u16();
 			let headers = response.headers().clone();
 			let mut body = Vec::new();
-			while let Some(chunk) = response.chunk().await.map_err(|_| EnclaveError::Unreachable)? {
+			while let Some(chunk) = response.chunk().await.map_err(|_| EnclaveError::Lost)? {
 				if body.len() + chunk.len() > request.max_response_bytes {
 					return Err(EnclaveError::TooLarge);
 				}
@@ -135,6 +156,6 @@ impl EnclaveTransport for HttpEnclave {
 		};
 		tokio::time::timeout(request.timeout, send)
 			.await
-			.unwrap_or(Err(EnclaveError::Unreachable))
+			.unwrap_or(Err(EnclaveError::Lost))
 	}
 }

@@ -10,11 +10,22 @@
 //! - the body size, to size the allowance hold;
 //! - the usage the enclave reports, to charge the allowance.
 //!
-//! It adds the provider key, so devices never hold it. It never logs a body
-//! or a header value, and it stores only the charge.
+//! "Sealed" here means the request carries an EHBP encapsulated key; a
+//! device that sends plain bytes under one only exposes its own request.
+//! The output cap and the single completion are headers the relay sets and
+//! the enclave applies: the relay cannot read the sealed body to check.
+//!
+//! It adds the provider key, so devices never hold it, and only for an
+//! enclave a fetched attestation bundle named. It never logs a body or a
+//! header value, and it stores only the charge.
+//!
+//! Once a request may have reached the enclave, it is charged: what the
+//! enclave reports, or the whole hold when the answer is lost, too large or
+//! reports nothing. Only a request that never left, or one the enclave
+//! refused (4xx) without reporting usage, releases its hold.
 
 use std::sync::Arc;
-use std::sync::Mutex;
+use std::time::Duration;
 use std::time::Instant;
 
 use axum::Router;
@@ -49,6 +60,7 @@ use super::transport::EnclaveResponse;
 use super::transport::EnclaveTransport;
 use super::transport::HttpEnclave;
 use super::transport::checked_addresses;
+use tokio::sync::Mutex;
 use crate::api::guide::completions::CompletionUsage;
 use crate::api::guide::usage;
 use crate::api::guide::usage::Charge;
@@ -77,15 +89,28 @@ pub struct PrivateAiRelay(Arc<Relay>);
 struct Relay {
 	state: BackendState,
 	transport: Arc<dyn EnclaveTransport>,
-	attestation: Mutex<Option<Bundle>>,
+	/// Held across a fetch, so concurrent misses make one provider call.
+	attestation: Mutex<Attestation>,
+	read_timeout: Duration,
+}
+
+#[derive(Default)]
+struct Attestation {
+	bundle: Option<Bundle>,
+	/// When the last fetch failed; answered from until it is old enough.
+	failed_at: Option<Instant>,
+	/// Enclave domains fetched bundles named, with when each was last named.
+	domains: Vec<(String, Instant)>,
 }
 
 #[derive(Clone)]
 struct Bundle {
 	at: Instant,
 	body: Bytes,
-	content_type: HeaderValue,
 }
+
+/// Settlement attempts after a call, and the pause before each retry.
+const SETTLE_RETRY_DELAYS: [Duration; 3] = [Duration::from_millis(200), Duration::from_secs(1), Duration::from_secs(5)];
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Kind {
@@ -122,7 +147,19 @@ impl PrivateAiRelay {
 		Self(Arc::new(Relay {
 			state,
 			transport,
-			attestation: Mutex::new(None),
+			attestation: Mutex::new(Attestation::default()),
+			read_timeout: config::REQUEST_READ_TIMEOUT,
+		}))
+	}
+
+	/// The same relay, giving callers `timeout` to send a body.
+	#[cfg(test)]
+	#[must_use]
+	pub(crate) fn read_timeout(self, timeout: Duration) -> Self {
+		let relay = Arc::try_unwrap(self.0).unwrap_or_else(|_| panic!("a relay not yet shared"));
+		Self(Arc::new(Relay {
+			read_timeout: timeout,
+			..relay
 		}))
 	}
 
@@ -201,16 +238,8 @@ impl PrivateAiRelay {
 			// readable here, which is exactly what the person paid to avoid.
 			return refusal(StatusCode::BAD_REQUEST, "sealed_body_required");
 		}
-		let body = match Limited::new(body, kind.max_request_bytes()).collect().await {
-			Ok(collected) => collected.to_bytes(),
-			Err(error) if error.downcast_ref::<LengthLimitError>().is_some() => {
-				return refusal(StatusCode::PAYLOAD_TOO_LARGE, "request_too_large");
-			}
-			Err(_) => return refusal(StatusCode::BAD_REQUEST, "request_unreadable"),
-		};
-		if body.is_empty() {
-			return refusal(StatusCode::PAYLOAD_TOO_LARGE, "request_too_large");
-		}
+		// Nothing of the body is read until the caller is known to be on the
+		// plan and names an enclave the relay attested.
 		match crate::billing::includes_privacy(&state.db, user_id, Utc::now()).await {
 			Ok(true) => {}
 			Ok(false) => return refusal(StatusCode::PAYMENT_REQUIRED, "private_plan_required"),
@@ -218,6 +247,21 @@ impl PrivateAiRelay {
 				eprintln!("private-ai: the plan could not be read");
 				return refusal(StatusCode::SERVICE_UNAVAILABLE, "metering_unavailable");
 			}
+		}
+		if !self.attested(&enclave).await {
+			return refusal(StatusCode::BAD_REQUEST, "enclave_not_allowed");
+		}
+		let read = Limited::new(body, kind.max_request_bytes()).collect();
+		let body = match tokio::time::timeout(self.0.read_timeout, read).await {
+			Ok(Ok(collected)) => collected.to_bytes(),
+			Ok(Err(error)) if error.downcast_ref::<LengthLimitError>().is_some() => {
+				return refusal(StatusCode::PAYLOAD_TOO_LARGE, "request_too_large");
+			}
+			Ok(Err(_)) => return refusal(StatusCode::BAD_REQUEST, "request_unreadable"),
+			Err(_) => return refusal(StatusCode::REQUEST_TIMEOUT, "request_timeout"),
+		};
+		if body.is_empty() {
+			return refusal(StatusCode::PAYLOAD_TOO_LARGE, "request_too_large");
 		}
 		let Some(pinned) = checked_addresses(self.0.transport.as_ref(), &enclave).await else {
 			return refusal(StatusCode::BAD_GATEWAY, "enclave_unreachable");
@@ -323,27 +367,64 @@ struct Call {
 	hold: i64,
 }
 
+/// What a finished call costs the person.
+#[derive(Debug, PartialEq, Eq)]
+enum Outcome {
+	/// Nothing ran: the hold goes back.
+	Release,
+	/// Charge what the enclave reported, or the whole hold without a report.
+	Charge(Option<EnclaveUsage>),
+}
+
+/// Decides the charge for what came back from the enclave.
+///
+/// A request the enclave may have run is charged even when its answer never
+/// arrives, because the provider bills OpenBudget for it either way. A
+/// usage report naming another model than the one asked for is no report.
+fn outcome(model: &str, result: &Result<EnclaveResponse, EnclaveError>) -> Outcome {
+	let response = match result {
+		Err(EnclaveError::NotSent) => return Outcome::Release,
+		Err(EnclaveError::Lost | EnclaveError::TooLarge) => return Outcome::Charge(None),
+		Ok(response) => response,
+	};
+	let reported = response.headers.get(USAGE_HEADER).and_then(|v| v.to_str().ok());
+	let usage = EnclaveUsage::parse(reported).filter(|u| u.model.as_deref().is_none_or(|m| m == model));
+	// A 4xx without usage is the enclave refusing the request before any
+	// model ran, except a time-out, which may come after.
+	let refused = (400..500).contains(&response.status) && response.status != 408;
+	if refused && usage.is_none() {
+		return Outcome::Release;
+	}
+	Outcome::Charge(usage)
+}
+
 impl Call {
-	async fn finish(self, outcome: Result<EnclaveResponse, EnclaveError>) -> Response {
-		let response = match outcome {
-			Ok(response) => response,
-			Err(error) => {
-				self.release().await;
-				return match error {
-					EnclaveError::TooLarge => refusal(StatusCode::BAD_GATEWAY, "reply_too_large"),
-					EnclaveError::Unreachable => refusal(StatusCode::BAD_GATEWAY, "enclave_unreachable"),
-				};
+	async fn finish(self, result: Result<EnclaveResponse, EnclaveError>) -> Response {
+		match outcome(&self.model, &result) {
+			Outcome::Release => self.release().await,
+			Outcome::Charge(usage) => {
+				if !self.settle(usage.as_ref()).await {
+					// The enclave has already answered: the person gets the
+					// reply and the charge keeps being retried, then the
+					// expired-hold sweep charges the whole hold.
+					tokio::spawn(self.settle_later(usage));
+				}
 			}
-		};
-		let reported = response.headers.get(USAGE_HEADER).and_then(|v| v.to_str().ok());
-		let usage = EnclaveUsage::parse(reported);
-		let ok = (200..300).contains(&response.status);
-		if !ok && usage.is_none() {
-			self.release().await;
-		} else if !self.settle(usage.as_ref()).await {
-			return refusal(StatusCode::SERVICE_UNAVAILABLE, "metering_unavailable");
 		}
-		reply(response)
+		match result {
+			Ok(response) => reply(response),
+			Err(EnclaveError::TooLarge) => refusal(StatusCode::BAD_GATEWAY, "reply_too_large"),
+			Err(EnclaveError::NotSent | EnclaveError::Lost) => refusal(StatusCode::BAD_GATEWAY, "enclave_unreachable"),
+		}
+	}
+
+	async fn settle_later(self, usage: Option<EnclaveUsage>) {
+		for delay in SETTLE_RETRY_DELAYS {
+			tokio::time::sleep(delay).await;
+			if self.settle(usage.as_ref()).await {
+				return;
+			}
+		}
 	}
 
 	async fn settle(&self, usage: Option<&EnclaveUsage>) -> bool {
@@ -374,21 +455,19 @@ impl Call {
 }
 
 /// The enclave's answer, passed back with only the headers the device needs.
+/// The body is sealed bytes, served as such whatever the enclave labelled
+/// it, so a browser never renders it on OpenBudget's origin.
 fn reply(response: EnclaveResponse) -> Response {
-	let content_type = response
-		.headers
-		.get(header::CONTENT_TYPE)
-		.cloned()
-		.unwrap_or_else(|| HeaderValue::from_static("application/octet-stream"));
 	let nonce = response.headers.get(NONCE_HEADER).cloned();
 	let mut out = Response::new(Body::from(response.body));
 	*out.status_mut() = StatusCode::from_u16(response.status).unwrap_or(StatusCode::BAD_GATEWAY);
 	let headers = out.headers_mut();
-	headers.insert(header::CONTENT_TYPE, content_type);
+	headers.insert(header::CONTENT_TYPE, HeaderValue::from_static("application/octet-stream"));
 	if let Some(nonce) = nonce {
 		headers.insert(HeaderName::from_static(NONCE_HEADER), nonce);
 	}
 	headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+	headers.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
 	cors(headers);
 	out
 }
@@ -408,18 +487,44 @@ impl PrivateAiRelay {
 		if config::api_key(&self.0.state).is_none() {
 			return refusal(StatusCode::SERVICE_UNAVAILABLE, "private_ai_unavailable");
 		}
-		let cached = self.0.attestation.lock().ok().and_then(|slot| slot.clone());
-		if let Some(bundle) = cached
+		match self.bundle().await {
+			Some(bundle) => bundle_response(bundle),
+			None => refusal(StatusCode::BAD_GATEWAY, "attestation_unavailable"),
+		}
+	}
+
+	/// The current bundle: from memory while it is fresh, else fetched once
+	/// for every caller waiting. A failed fetch is remembered for
+	/// [`config::ATTESTATION_RETRY`], so an outage is not turned into a
+	/// provider call per request.
+	async fn bundle(&self) -> Option<Bundle> {
+		let mut slot = self.0.attestation.lock().await;
+		if let Some(bundle) = &slot.bundle
 			&& bundle.at.elapsed() < config::ATTESTATION_CACHE
 		{
-			return bundle_response(bundle);
+			return Some(bundle.clone());
 		}
-		let Ok(url) = Url::parse(config::ATTESTATION_URL) else {
-			return refusal(StatusCode::BAD_GATEWAY, "attestation_unavailable");
+		if slot.failed_at.is_some_and(|at| at.elapsed() < config::ATTESTATION_RETRY) {
+			return None;
+		}
+		let Some(fetched) = self.fetch_bundle().await else {
+			slot.failed_at = Some(Instant::now());
+			return None;
 		};
-		let Some(pinned) = checked_addresses(self.0.transport.as_ref(), &url).await else {
-			return refusal(StatusCode::BAD_GATEWAY, "attestation_unavailable");
-		};
+		slot.failed_at = None;
+		let now = Instant::now();
+		slot.domains.retain(|(_, at)| at.elapsed() < config::ATTESTED_DOMAIN_GRACE);
+		if let Some(domain) = bundle_domain(&fetched.body) {
+			slot.domains.retain(|(known, _)| *known != domain);
+			slot.domains.push((domain, now));
+		}
+		slot.bundle = Some(fetched.clone());
+		Some(fetched)
+	}
+
+	async fn fetch_bundle(&self) -> Option<Bundle> {
+		let url = Url::parse(config::ATTESTATION_URL).ok()?;
+		let pinned = checked_addresses(self.0.transport.as_ref(), &url).await?;
 		let request = EnclaveRequest {
 			method: Method::GET,
 			url,
@@ -429,30 +534,45 @@ impl PrivateAiRelay {
 			max_response_bytes: config::MAX_ATTESTATION_BYTES,
 			pinned,
 		};
-		let response = match self.0.transport.send(request).await {
-			Ok(response) if response.status == 200 => response,
-			_ => return refusal(StatusCode::BAD_GATEWAY, "attestation_unavailable"),
-		};
-		let bundle = Bundle {
-			at: Instant::now(),
-			content_type: response
-				.headers
-				.get(header::CONTENT_TYPE)
-				.cloned()
-				.unwrap_or_else(|| HeaderValue::from_static("application/json")),
-			body: response.body,
-		};
-		if let Ok(mut slot) = self.0.attestation.lock() {
-			*slot = Some(bundle.clone());
+		match self.0.transport.send(request).await {
+			Ok(response) if response.status == 200 => Some(Bundle {
+				at: Instant::now(),
+				body: response.body,
+			}),
+			_ => None,
 		}
-		bundle_response(bundle)
 	}
+
+	/// Whether `enclave` is a domain a bundle the relay fetched named, the
+	/// only hosts the provider key is sent to. Reads the bundle first when
+	/// none is fresh, as the device did before it sealed anything.
+	async fn attested(&self, enclave: &Url) -> bool {
+		let Some(host) = enclave.host_str().map(str::to_ascii_lowercase) else {
+			return false;
+		};
+		let _ = self.bundle().await;
+		let slot = self.0.attestation.lock().await;
+		slot.domains
+			.iter()
+			.any(|(domain, at)| *domain == host && at.elapsed() < config::ATTESTED_DOMAIN_GRACE)
+	}
+}
+
+/// The enclave domain a bundle names, when it is one the relay may call.
+fn bundle_domain(body: &[u8]) -> Option<String> {
+	let value: serde_json::Value = serde_json::from_slice(body).ok()?;
+	let domain = value.get("domain")?.as_str()?.trim().to_ascii_lowercase();
+	config::enclave_url(&format!("https://{domain}"))?;
+	Some(domain)
 }
 
 fn bundle_response(bundle: Bundle) -> Response {
 	let mut response = Response::new(Body::from(bundle.body));
 	let headers = response.headers_mut();
-	headers.insert(header::CONTENT_TYPE, bundle.content_type);
+	// The bundle is JSON whatever the provider labelled it, so a browser
+	// opening this URL never renders it.
+	headers.insert(header::CONTENT_TYPE, HeaderValue::from_static("application/json"));
+	headers.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
 	headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("public, max-age=300"));
 	cors(headers);
 	response
@@ -465,6 +585,7 @@ fn refusal(status: StatusCode, code: &'static str) -> Response {
 	let headers = response.headers_mut();
 	headers.insert(header::CONTENT_TYPE, HeaderValue::from_static("application/json"));
 	headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+	headers.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
 	cors(headers);
 	response
 }
