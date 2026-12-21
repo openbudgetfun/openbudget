@@ -24,7 +24,7 @@ use crate::components::charts::Series;
 use crate::remember_keyed;
 use crate::services::session::Session;
 
-pub(super) fn note(view: &NetWorthView) -> Option<String> {
+pub(crate) fn note(view: &NetWorthView) -> Option<String> {
 	let mut lines = vec![];
 	match view.accounts.len() {
 		0 => {}
@@ -347,7 +347,7 @@ fn breakdown(view: &NetWorthView, tab: usize) -> Vec<String> {
 	rows.into_iter().map(|(_, line)| line).collect()
 }
 
-pub(super) fn panel(session: &Session, view: &NetWorthView) -> Element {
+pub(crate) fn panel(session: &Session, view: &NetWorthView) -> Element {
 	let key = (session.generation(), &view.currency_code);
 	let open = remember_keyed(&key, || false);
 	let tab = remember_keyed(&key, || 0usize);
