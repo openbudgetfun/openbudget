@@ -47,6 +47,10 @@ enum Command {
 	Target(String, EnvelopeGoalKind, i64, Option<String>),
 	RemoveTarget(String),
 	DeleteCategory(String, Option<String>),
+	/// A category's note; an empty one removes it.
+	Note(String, String),
+	/// Every group of the budget, hidden ones included, in their new order.
+	ReorderGroups(Vec<String>),
 }
 
 impl Command {
@@ -100,6 +104,18 @@ impl Command {
 			}
 			Self::RemoveTarget(id) => client.delete_envelope_goal(token, id).await,
 			Self::DeleteCategory(id, to) => client.delete_envelope(token, id, to.as_deref()).await,
+			Self::Note(id, note) => {
+				let mut input = UpdateEnvelope::new(id);
+				input.note = Some(note);
+				client.update_envelope(token, &input).await.map(drop)
+			}
+			Self::ReorderGroups(ids) => {
+				let ids: Vec<_> = ids.iter().map(String::as_str).collect();
+				client
+					.reorder_categories(token, entity, &ids)
+					.await
+					.map(drop)
+			}
 		}
 	}
 }
@@ -281,10 +297,11 @@ impl Structure {
 							}),
 						)
 					}
-					_ => (group.name.clone(), self.group(group)),
+					_ => (group.name.clone(), self.group(month, group)),
 				}
 			}
-			"manage" | "rename-category" | "target" | "delete-category" | "change-group" => {
+			"manage" | "rename-category" | "target" | "delete-category" | "change-group"
+			| "note" => {
 				let row = find_row(month, id?)?;
 				let id = row.envelope.id.as_deref()?;
 				match kind {
@@ -303,6 +320,7 @@ impl Structure {
 						)
 					}
 					"target" => ("Target".into(), self.target(month, row)),
+					"note" => (En.plan_note_title(&row.envelope.name), self.note(row)),
 					"delete-category" => {
 						(
 							format!("Delete {}", row.envelope.name),
@@ -346,7 +364,7 @@ impl Structure {
 		// sheet, clear of the keyboard.
 		let sheet = if matches!(
 			kind,
-			"new-group" | "new-category" | "rename-group" | "rename-category" | "target"
+			"new-group" | "new-category" | "rename-group" | "rename-category" | "target" | "note"
 		) {
 			plan_inspector::tall_sheet
 		} else {
@@ -567,13 +585,67 @@ fn ideas(label: &str, initial: &str, taken: &[String], draft: RwSignal<String>) 
 }
 
 impl Structure {
-	fn group(&self, group: &Category) -> Element {
+	fn group(&self, month: &BudgetMonth, group: &Category) -> Element {
 		let Some(id) = group.id.as_deref() else {
 			return View();
 		};
-		View()
+		let mut view = View()
 			.child(self.menu("Add a category", "new-category", id))
-			.child(self.menu("Rename group", "rename-group", id))
+			.child(self.menu("Rename group", "rename-group", id));
+		for (label, order) in group_moves(month, id) {
+			let action = self.clone();
+			let name = group.name.clone();
+			view = view.child(calm::action(label).on_press(move || {
+				action.submit(
+					Command::ReorderGroups(order.clone()),
+					En.plan_group_moved(&name),
+				);
+			}));
+		}
+		view
+	}
+
+	/// A category's note, typed in full and saved as it reads; saving it
+	/// empty removes it.
+	fn note(&self, row: &EnvelopeMonth) -> Element {
+		let Some(id) = row.envelope.id.clone() else {
+			return View();
+		};
+		let draft = remember_keyed(&(&id, "plan-note"), || {
+			row.envelope.note.clone().unwrap_or_default()
+		});
+		let text = draft.get();
+		let action = self.clone();
+		let name = row.envelope.name.clone();
+		let save = std::sync::Arc::new(move || {
+			let note = draft.get_untracked().trim().to_owned();
+			let label = if note.is_empty() {
+				En.plan_note_cleared(&name)
+			} else {
+				En.plan_note_saved(&name)
+			};
+			action.submit(Command::Note(id.clone(), note), label);
+		});
+		View()
+			.class("gap-4")
+			.child(sketch::labeled_editor(
+				En.plan_note_heading(),
+				TextArea()
+					.placeholder(En.plan_note_hint())
+					.class("min-h-24")
+					.value(text)
+					.on_change(move |value| draft.set(value.to_owned())),
+				68,
+			))
+			.child(
+				sketch::SketchPrimary(En.plan_note_save())
+					.test_id("plan-note-save")
+					.on_press({
+						let save = save.clone();
+						move || save()
+					}),
+			)
+			.on_key(move |key| command_enter(key, &*save))
 	}
 
 	fn manage(&self, month: &BudgetMonth, row: &EnvelopeMonth) -> Element {
@@ -613,6 +685,22 @@ impl Structure {
 		let mut view = View()
 			.child(tax)
 			.child(self.menu("Rename category", "rename-category", &id))
+			.child(
+				self.menu(
+					if row
+						.envelope
+						.note
+						.as_deref()
+						.is_some_and(|note| !note.trim().is_empty())
+					{
+						En.plan_note_edit()
+					} else {
+						En.plan_note_add()
+					},
+					"note",
+					&id,
+				),
+			)
 			.child(self.menu(
 				if row.goal.is_some() {
 					"Change target"
@@ -878,6 +966,49 @@ impl Structure {
 				.then(|| "Choose a category to keep the money or history.".into()),
 		))
 	}
+}
+
+/// The moves a group can make: up past the shown group before it and down
+/// past the shown group after it, each with every group of the budget,
+/// hidden ones included, in the order the move leaves them. The server
+/// takes the whole list.
+pub(crate) fn group_moves(month: &BudgetMonth, id: &str) -> Vec<(&'static str, Vec<String>)> {
+	let ids: Vec<String> = month
+		.categories
+		.iter()
+		.filter_map(|group| group.id.clone())
+		.collect();
+	// Positions in `month.categories` and in `ids` agree only when every
+	// group has an id; a group without one cannot be ordered.
+	if ids.len() != month.categories.len() {
+		return Vec::new();
+	}
+	let shown: Vec<usize> = month
+		.categories
+		.iter()
+		.enumerate()
+		.filter(|(_, group)| !group.is_hidden)
+		.map(|(index, _)| index)
+		.collect();
+	let Some(at) = shown.iter().position(|&index| ids[index] == id) else {
+		return Vec::new();
+	};
+	let mut moves = Vec::new();
+	for (label, other) in [
+		(En.plan_group_move_up(), at.checked_sub(1)),
+		(
+			En.plan_group_move_down(),
+			(at + 1 < shown.len()).then_some(at + 1),
+		),
+	] {
+		if let Some(other) = other {
+			let mut order = ids.clone();
+			let item = order.remove(shown[at]);
+			order.insert(shown[other], item);
+			moves.push((label, order));
+		}
+	}
+	moves
 }
 
 /// Cmd-Enter or Ctrl-Enter anywhere in a sheet's form does what its primary

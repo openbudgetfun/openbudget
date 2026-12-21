@@ -259,7 +259,7 @@ fn parse_month(input: &str) -> Option<i32> {
 	month_date(key).map(|_| key)
 }
 
-fn adjacent(key: i32, direction: i32) -> Option<i32> {
+pub(crate) fn adjacent(key: i32, direction: i32) -> Option<i32> {
 	let index = (key / 100) * 12 + (key % 100) - 1 + direction;
 	let next = (index / 12) * 100 + (index % 12) + 1;
 	month_date(next).map(|_| next)
@@ -624,6 +624,7 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 		}
 	}
 	let structure = Structure::new(&session, &selection, state.snapshot);
+	let depth = crate::components::plan_depth::Depth::new(&session, &selection, state.snapshot);
 	let mut detail = None;
 	let mut money_controls = None;
 	let mut action_sheet = None;
@@ -884,7 +885,11 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 								}
 							})
 					}
-					_ => structure.sheet(&month, kind, id),
+					_ => {
+						depth
+							.sheet(&month, &money, kind, id)
+							.or_else(|| structure.sheet(&month, kind, id))
+					}
 				}
 			}
 			None => None,
@@ -907,6 +912,8 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 					banner(&month, this_month, &money, &selection, can_fill)
 						.test_id("plan-banner"),
 				)
+				.child(depth.line(&month))
+				.children(crate::components::plan_depth::cards::section(&session, navigation, &month))
 				.children(plan_coach::first_payday(&month, &selection))
 				.children((month.summary.uncategorized_minor < 0).then(|| {
 					// Something to sort, so it wears the sun wash of things to
@@ -1045,6 +1052,7 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 				));
 		}
 		content = content.children(structure.notice());
+		content = content.children(route.sheet.is_none().then(|| depth.notice()).flatten());
 		content = content.child(money.toast());
 		money_controls = Some((money, can_fill));
 	} else {

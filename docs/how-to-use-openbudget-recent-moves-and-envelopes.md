@@ -1,37 +1,30 @@
-# Recent Moves And Envelope Details Flow (iOS)
+# Category Details Flow
 
-Use this flow to audit movement between envelopes and inspect category-level
-activity.
+Use this flow to check a category's activity, target and note, and to assign
+money from figures OpenBudget already has.
 
-## 1. Open Recent Moves
+Every change to where money sits can be undone from the Plan screen while it
+stays open. OpenBudget keeps the amounts assigned each month, not a separate
+history of every move.
 
-From the Plan menu, open **Recent Moves** to view assignment and movement
-history.
+## 1. Inspect category details
 
-![OpenBudget iOS recent moves list](https://f002.backblazeb2.com/file/openbudget/screenshots/2026-02-22-step7/recent-moves-screen.png)
-
-## 2. Filter for moved activity
-
-Switch views to inspect movement-specific events and quickly validate why
-balances changed.
-
-![OpenBudget iOS recent moves filtered](https://f002.backblazeb2.com/file/openbudget/screenshots/2026-02-22-step7/recent-moves-moved-screen.png)
-
-## 3. Drill into envelope move history
-
-Tap an envelope to open its move history and verify where money came from or
-where it was reassigned.
-
-![OpenBudget iOS envelope moves](https://f002.backblazeb2.com/file/openbudget/screenshots/2026-02-22-step7/envelope-moves-screen.png)
-
-## 4. Inspect category details
-
-From Plan, open category details to review balance, goal settings, and related
-configuration.
+From Plan, open a category to review its balance, target, this month's
+breakdown and recent activity.
 
 ![OpenBudget iOS category detail](https://f002.backblazeb2.com/file/openbudget/screenshots/2026-02-22-step7/category-detail-screen.png)
 
-## 5. Use inline envelope editing
+## 2. Keep a note
+
+The **Note** section shows the category's note. Choose **Add a note** or
+**Edit note** to write one, and save an empty note to remove it.
+
+## 3. Quick budget
+
+Choose **Quick budget** to see what was assigned and spent last month, and the
+average of the last three months. Pick one to assign that amount this month.
+
+## 4. Use inline envelope editing
 
 Tap an envelope row in Plan for quick edits without leaving the budget context.
 
@@ -44,6 +37,6 @@ Tap an envelope row in Plan for quick edits without leaving the budget context.
 - [Guide home](./how-to-use-openbudget.md)
 - [Plan and priorities flow](./how-to-use-openbudget-plan-and-priorities.md)
 - [Transaction review flow](./how-to-use-openbudget-transaction-review.md)
-- [Recent moves and envelope details flow](./how-to-use-openbudget-recent-moves-and-envelopes.md)
+- [Category details flow](./how-to-use-openbudget-recent-moves-and-envelopes.md)
 
 <!-- {/iosGuideCompanionWorkflows} -->

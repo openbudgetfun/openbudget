@@ -25,7 +25,8 @@ Use Spotlight to surface top priorities for the month and keep your plan tight.
 ## 4. Use the Plan actions menu
 
 Use the overflow menu (`...`) for quick controls such as visibility toggles,
-undo actions, and fast navigation into recent moves.
+undo actions, and month tools such as copying last month's plan and budget
+templates.
 
 ![OpenBudget iOS plan actions menu](https://f002.backblazeb2.com/file/openbudget/screenshots/2026-02-24-ios-guide/plan-menu.png)
 
@@ -36,6 +37,6 @@ undo actions, and fast navigation into recent moves.
 - [Guide home](./how-to-use-openbudget.md)
 - [Plan and priorities flow](./how-to-use-openbudget-plan-and-priorities.md)
 - [Transaction review flow](./how-to-use-openbudget-transaction-review.md)
-- [Recent moves and envelope details flow](./how-to-use-openbudget-recent-moves-and-envelopes.md)
+- [Category details flow](./how-to-use-openbudget-recent-moves-and-envelopes.md)
 
 <!-- {/iosGuideCompanionWorkflows} -->

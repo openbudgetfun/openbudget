@@ -1965,6 +1965,147 @@ async fn category_calls_use_group_ids_and_exact_order() {
 	.await;
 	assert_eq!(updated.name, "Bills");
 	assert!(updated.is_hidden);
+
+	let mut other = category_wire();
+	other["id"] = json!(OTHER_CATEGORY_ID);
+	other["sortOrder"] = json!(0);
+	let mut first = category_wire();
+	first["sortOrder"] = json!(1);
+	let reordered = wire_call(
+		"category/reorder",
+		Some("token"),
+		json!({"entityId": ENTITY_ID, "categoryIds": [OTHER_CATEGORY_ID, CATEGORY_ID]}),
+		json!([other, first]),
+		async |client| {
+			client
+				.reorder_categories("token", ENTITY_ID, &[OTHER_CATEGORY_ID, CATEGORY_ID])
+				.await
+		},
+	)
+	.await;
+	assert_eq!(reordered[0].id.as_deref(), Some(OTHER_CATEGORY_ID));
+	assert_eq!(reordered[1].id.as_deref(), Some(CATEGORY_ID));
+}
+
+/// A month as the plan writes answer it, in a zero-decimal currency so a
+/// figure cannot pass through a fractional conversion unnoticed.
+fn plan_month_wire(month: i32, allocated: i64) -> Value {
+	json!({
+		"entityId": ENTITY_ID, "month": month, "currencyCode": "JPY",
+		"summary": {"month": month, "incomeMinor": 0, "uncategorizedMinor": 0, "fxDifferenceMinor": 0,
+			"allocatedMinor": allocated, "activityMinor": 0, "overspentLastMonthMinor": 0,
+			"assignedInFutureMinor": 0, "readyToAssignMinor": -allocated, "availableMinor": allocated},
+		"categories": [category_wire()],
+		"envelopes": [{"envelope": envelope_wire(), "carryoverMinor": 0, "allocatedMinor": allocated,
+			"activityMinor": 0, "availableMinor": allocated, "goalUnderfundedMinor": 0}],
+	})
+}
+
+#[tokio::test]
+async fn copy_month_names_both_months_and_returns_the_target() {
+	let copied = wire_call(
+		"budget/copyMonth",
+		Some("token"),
+		json!({"entityId": ENTITY_ID, "fromMonth": 202611, "toMonth": 202612}),
+		plan_month_wire(202612, 9_007_199_254_740_991),
+		async |client| client.copy_month("token", ENTITY_ID, 202611, 202612).await,
+	)
+	.await;
+	assert_eq!(copied.month, 202612);
+	assert_eq!(copied.envelopes[0].allocated_minor, 9_007_199_254_740_991);
+}
+
+#[tokio::test]
+async fn budget_templates_save_list_read_apply_and_delete() {
+	const TEMPLATE_ID: &str = "01951234-0000-7000-8000-000000000012";
+	let template = json!({
+		"id": TEMPLATE_ID, "entityId": ENTITY_ID, "name": "Standard month",
+		"createdAt": DATE, "updatedAt": DATE,
+	});
+	let saved = wire_call(
+		"budget/saveTemplate",
+		Some("token"),
+		json!({"entityId": ENTITY_ID, "month": 202611, "name": "Standard month"}),
+		template.clone(),
+		async |client| {
+			client
+				.save_budget_template("token", ENTITY_ID, 202611, "Standard month")
+				.await
+		},
+	)
+	.await;
+	assert_eq!(saved.id, TEMPLATE_ID);
+	assert_eq!(saved.name, "Standard month");
+
+	let listed = wire_call(
+		"budget/listTemplates",
+		Some("token"),
+		json!({"entityId": ENTITY_ID}),
+		json!([template]),
+		async |client| client.list_budget_templates("token", ENTITY_ID).await,
+	)
+	.await;
+	assert_eq!(listed.len(), 1);
+	assert_eq!(listed[0].entity_id, ENTITY_ID);
+
+	let lines = wire_call(
+		"budget/getTemplateLines",
+		Some("token"),
+		json!({"templateId": TEMPLATE_ID}),
+		json!([{"id": GOAL_ID, "templateId": TEMPLATE_ID, "envelopeId": ENVELOPE_ID, "allocatedMinor": 120_000}]),
+		async |client| client.budget_template_lines("token", TEMPLATE_ID).await,
+	)
+	.await;
+	assert_eq!(lines[0].envelope_id, ENVELOPE_ID);
+	assert_eq!(lines[0].allocated_minor, 120_000);
+
+	let applied = wire_call(
+		"budget/applyTemplate",
+		Some("token"),
+		json!({"templateId": TEMPLATE_ID, "month": 202612}),
+		plan_month_wire(202612, 120_000),
+		async |client| {
+			client
+				.apply_budget_template("token", TEMPLATE_ID, 202612)
+				.await
+		},
+	)
+	.await;
+	assert_eq!(applied.month, 202612);
+	assert_eq!(applied.summary.allocated_minor, 120_000);
+
+	wire_call(
+		"budget/deleteTemplate",
+		Some("token"),
+		json!({"templateId": TEMPLATE_ID}),
+		Value::Null,
+		async |client| client.delete_budget_template("token", TEMPLATE_ID).await,
+	)
+	.await;
+}
+
+#[tokio::test]
+async fn age_of_money_reads_days_or_too_little_history() {
+	// Ported from the earlier app's age of money provider tests: the figure
+	// comes straight from `report.ageOfMoney`, and null stays null.
+	let days = wire_call(
+		"report/ageOfMoney",
+		Some("token"),
+		json!({"entityId": ENTITY_ID}),
+		json!(42),
+		async |client| client.report_age_of_money("token", ENTITY_ID).await,
+	)
+	.await;
+	assert_eq!(days, Some(42));
+	let none = wire_call(
+		"report/ageOfMoney",
+		Some("token"),
+		json!({"entityId": ENTITY_ID}),
+		Value::Null,
+		async |client| client.report_age_of_money("token", ENTITY_ID).await,
+	)
+	.await;
+	assert_eq!(none, None);
 }
 
 #[tokio::test]
