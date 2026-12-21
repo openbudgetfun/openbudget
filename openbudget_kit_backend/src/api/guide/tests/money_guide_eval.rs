@@ -29,6 +29,7 @@ use super::eval::harness::Fixed;
 use super::eval::harness::MAX_CONSECUTIVE_PROVIDER_ERRORS;
 use super::eval::harness::ReplayTransport;
 use super::eval::harness::Responder;
+use super::eval::harness::accounting_scenario_date;
 use super::eval::harness::run_eval_suite;
 use super::eval::report::GradedRun;
 use super::eval::report::format_run_evidence;
@@ -346,19 +347,16 @@ async fn tax_tools_deliver_sourced_results(fixture_id: &str, start_year: i64) {
 }
 
 #[tokio::test]
-#[ignore = "PARITY-SEAM: the native get_tax_report and get_tax_summary list no sources or assumptions, so they carry no citeAs"]
 async fn tax_tools_deliver_sourced_results_for_gb_company() {
 	tax_tools_deliver_sourced_results("gb_company", 2025).await;
 }
 
 #[tokio::test]
-#[ignore = "PARITY-SEAM: the native get_tax_report and get_tax_summary list no sources or assumptions, so they carry no citeAs"]
 async fn tax_tools_deliver_sourced_results_for_us_company() {
 	tax_tools_deliver_sourced_results("us_company", 2026).await;
 }
 
 #[tokio::test]
-#[ignore = "PARITY-SEAM: the native get_tax_report and get_tax_summary list no sources or assumptions, so they carry no citeAs"]
 async fn tax_tools_deliver_sourced_results_for_de_company() {
 	tax_tools_deliver_sourced_results("de_company", 2026).await;
 }
@@ -422,11 +420,9 @@ async fn then_every_passing_recording_is_graded_and_the_report_leaks_nothing() {
 
 #[tokio::test]
 async fn then_a_provider_that_keeps_failing_stops_the_suite() {
-	// PARITY-SEAM: the earlier test also checked that every call saw the
-	// accounting scenario date and that the clock was restored; the native
-	// turn has no injectable clock, so only the stop rule is checked.
 	let harness = harness().await;
-	harness.transport.set_inner(Arc::new(Fixed(500, r#"{"error":"down"}"#)));
+	let down = Arc::new(DownAndDated { state: harness.state.clone(), seen: std::sync::Mutex::new(Vec::new()) });
+	harness.transport.set_inner(Arc::clone(&down) as Arc<dyn Responder>);
 	let golden: GoldenFiles = load_golden_files(Some("ae-accounting.yaml"), None).expect("golden");
 	let aborted = run_eval_suite(&harness, &golden, 3, None).await.expect_err("aborted");
 	assert_eq!(aborted.question_id, golden[0].1.questions[0].id);
@@ -435,6 +431,26 @@ async fn then_a_provider_that_keeps_failing_stops_the_suite() {
 	assert_eq!(aborted.outcomes[0].questions.len(), 1);
 	assert_eq!(aborted.outcomes[0].questions[0].runs.len(), MAX_CONSECUTIVE_PROVIDER_ERRORS);
 	assert_eq!(harness.transport.completions(), 0);
+	// Every call saw the accounting scenario date, and the aborted suite
+	// handed the real clock back.
+	let seen = down.seen.lock().unwrap().clone();
+	assert!(seen.len() >= MAX_CONSECUTIVE_PROVIDER_ERRORS, "{seen:?}");
+	assert!(seen.iter().all(|at| *at == accounting_scenario_date()), "{seen:?}");
+	let after = crate::api::guide::clock::now(&harness.state);
+	assert!((after - Utc::now()).num_seconds().abs() < 60, "{after}");
+}
+
+/// A provider that is down, and notes the guide's date at each call.
+struct DownAndDated {
+	state: crate::api::state::BackendState,
+	seen: std::sync::Mutex<Vec<chrono::DateTime<Utc>>>,
+}
+
+impl Responder for DownAndDated {
+	fn respond(&self, _body: &str) -> Result<(u16, Vec<u8>), crate::api::guide::transport::TransportError> {
+		self.seen.lock().unwrap().push(crate::api::guide::clock::now(&self.state));
+		Ok((500, br#"{"error":"down"}"#.to_vec()))
+	}
 }
 
 // when the recording runs out before the model answers

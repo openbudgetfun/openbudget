@@ -26,6 +26,7 @@ mod prompt_privacy;
 mod reader_usage;
 mod search_knowledge;
 mod start_year;
+mod tax_proposals;
 
 pub mod support {
 	//! A fresh in-memory backend, people, budgets and a scripted provider.
@@ -162,6 +163,7 @@ pub mod support {
 			plan_id: Some(plan_id.to_owned()),
 			current_period_start: now - Duration::days(1),
 			current_period_end: now + Duration::days(29),
+			provider_event_at: None,
 		}
 		.insert(&state.db)
 		.await

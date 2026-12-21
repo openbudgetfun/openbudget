@@ -23,7 +23,6 @@ use openbudget_db::TransactionLine;
 use serde_json::Value;
 use serde_json::json;
 
-use super::guidance;
 use super::jurisdiction;
 use super::jurisdiction::EntityShape;
 use super::jurisdiction::Jurisdiction;
@@ -90,7 +89,6 @@ const PROPOSE_TOOLS: [&str; 6] = [
 /// Tools that default `entityId` to the conversation's entity.
 const SCOPED_DEFAULTS: [&str; 1] = ["search_knowledge"];
 
-const TAX_TOOLS: [&str; 4] = ["get_tax_report", "get_tax_summary", "get_tax_calendar", "list_tax_categories"];
 
 fn tool(name: &str, description: &str, properties: Value, required: Vec<&str>) -> Value {
 	json!({
@@ -269,14 +267,10 @@ async fn dispatch(state: &BackendState, context: ToolContext, name: &str, mut ar
 			if target.as_deref().is_some_and(|raw| uuid::Uuid::parse_str(raw.trim()).is_err()) {
 				return Err("Argument \"entityId\" must be a UUID.".to_owned());
 			}
-			// PARITY-SEAM: the tax tools run through the native MCP
-			// implementations until the tax workstream merges; they use the
-			// self-employment totals only and list no `sources`.
-			let mut out = run_native_tool(state, user, AccessLevel::Propose, name, args).await?;
-			if TAX_TOOLS.contains(&name) {
-				with_guidance(state, user, target.as_deref(), name, &mut out).await?;
+			if super::tax::TOOLS.contains(&name) {
+				return Box::pin(super::tax::call(state, user, name, &args)).await.map_err(api);
 			}
-			Ok(out)
+			run_native_tool(state, user, AccessLevel::Propose, name, args).await
 		}
 	}
 }
@@ -313,55 +307,6 @@ async fn attach_conversation(state: &BackendState, out: &Value, context: ToolCon
 		row.conversation_id = Some(conversation);
 		let _ = row.save(&state.db).await;
 	}
-}
-
-/// Guardrails travel with the data: every tax result carries the guidance
-/// block, and a country without a pack answers with a pointer to the
-/// country-neutral summary instead of a computed report.
-async fn with_guidance(
-	state: &BackendState,
-	user: Id<AuthAccount>,
-	entity: Option<&str>,
-	name: &str,
-	out: &mut Value,
-) -> Result<(), String> {
-	let Some(raw) = entity else { return Ok(()) };
-	let id = crate::api::state::parse_id::<Entity>(raw, "entityId").map_err(|e| e.message)?;
-	let (row, _) = state.require_entity(user, id, RoleLevel::Viewer).await.map_err(|e| e.message)?;
-	let shape = EntityShape::from(&row);
-	let year = jurisdiction::start_year_for(&shape, super::clock::now(state)).ok();
-	let block = guidance::block(
-		&row.country_code,
-		year.and_then(|y| guidance::rules_version_for(&row.country_code, y)).as_deref(),
-		None,
-		false,
-	);
-	if name == "get_tax_report" && Jurisdiction::from_country_code(&row.country_code).is_none() {
-		*out = json!({
-			"jurisdictionState": "universal",
-			"use": "get_tax_summary",
-			"note": "No rule pack serves this country. Read get_tax_summary for the country-neutral totals.",
-			"guidance": block,
-		});
-		return Ok(());
-	}
-	if let Some(object) = out.as_object_mut() {
-		object.insert("guidance".into(), block);
-		// A report or summary is citable only with authority pages to cite.
-		// PARITY-SEAM: the native tax tools do not list `sources` yet, so
-		// until they do neither result carries a `citeAs`.
-		let prefix = match name {
-			"get_tax_report" => Some("report"),
-			"get_tax_summary" => Some("summary"),
-			_ => None,
-		};
-		let has_sources = object.get("sources").and_then(Value::as_array).is_some_and(|s| !s.is_empty());
-		let start_year = object.get("startYear").and_then(Value::as_i64);
-		if let (Some(prefix), true, Some(year)) = (prefix, has_sources, start_year) {
-			object.insert("citeAs".into(), json!(format!("{prefix}-{year}")));
-		}
-	}
-	Ok(())
 }
 
 async fn search_knowledge(state: &BackendState, context: ToolContext, args: &Value) -> Result<Value, ApiError> {
@@ -464,15 +409,15 @@ pub fn tax_rules_version(entity: &Entity) -> Result<String, ApiError> {
 }
 
 async fn require_tax_category(state: &BackendState, user: Id<AuthAccount>, entity: Id<Entity>, code: &str) -> Result<(), ApiError> {
-	// PARITY-SEAM: the tax category list belongs to the tax workstream; the
-	// native list_tax_categories tool does not return codes yet, so a code
-	// is checked only when the list carries one.
-	let listed = run_native_tool(state, user, AccessLevel::Read, "list_tax_categories", json!({"entityId": entity.to_string()}))
+	// The tax screen's own list. A pack country without a saved tax profile
+	// has no list yet; the tax writer checks the code again when the
+	// proposal is applied.
+	let listed = crate::api::tax::call(state, user, "listCategories", &json!({"entityId": entity.to_string()}))
 		.await
 		.ok();
 	let codes: Vec<String> = listed
 		.as_ref()
-		.and_then(|v| v.get("categories").and_then(Value::as_array))
+		.and_then(Value::as_array)
 		.map(|items| items.iter().filter_map(|c| c.get("code").and_then(Value::as_str)).map(str::to_owned).collect())
 		.unwrap_or_default();
 	if !codes.is_empty() && !codes.iter().any(|c| c == code) {

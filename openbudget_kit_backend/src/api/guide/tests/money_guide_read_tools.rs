@@ -153,7 +153,6 @@ async fn ownership_each_read_tool_refuses_another_user_entity() {
 }
 
 #[tokio::test]
-#[ignore = "PARITY-SEAM: the native get_tax_calendar returns the shallow tax report, not the pack's deadline list"]
 async fn get_tax_calendar_gb_deadlines_equal_first_10_of_tax_service_list_deadlines() {
 	let owner = owner().await;
 	let entity = owner.entity("GB").await;
@@ -165,7 +164,6 @@ async fn get_tax_calendar_gb_deadlines_equal_first_10_of_tax_service_list_deadli
 }
 
 #[tokio::test]
-#[ignore = "PARITY-SEAM: the native get_tax_calendar has no universal tax-year answer for a country without a pack"]
 async fn get_tax_calendar_ke_returns_universal_tax_year_end() {
 	let owner = owner().await;
 	let entity = support::entity_row(&owner.state, owner.user, "Nairobi books", "individual", "KE").await;

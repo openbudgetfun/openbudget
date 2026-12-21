@@ -124,7 +124,12 @@ async fn then_a_gb_entity_report_carries_a_guidance_block() {
 		&book.state,
 		&book.token,
 		"/tax/saveProfile",
-		json!({"entityId": book.entity.id.to_string(), "profileJson": json!({"entityKind": "individual"}).to_string()}),
+		json!({
+			"entityId": book.entity.id.to_string(),
+			"jurisdiction": "GB",
+			"entityKind": "individual",
+			"profileJson": json!({"entityKind": "individual"}).to_string(),
+		}),
 	)
 	.await;
 	let decoded = tool(&book, "get_tax_report", json!({"entityId": book.entity.id.to_string()})).await;

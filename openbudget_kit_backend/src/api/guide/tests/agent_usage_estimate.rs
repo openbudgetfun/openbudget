@@ -87,6 +87,7 @@ async fn subscriber() -> Subscriber {
 		plan_id: Some(crate::billing::PLUS_PLAN_ID.to_owned()),
 		current_period_start: at(2026, 11, 1),
 		current_period_end: at(2026, 12, 1),
+		provider_event_at: None,
 	}
 	.insert(&state.db)
 	.await

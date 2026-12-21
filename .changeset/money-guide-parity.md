@@ -18,6 +18,11 @@ openbudget: feat
   planning module, `search_transactions` reads the register's own query (date
   range, text, lines and base currency again), and `get_spending_summary`
   is built from the spending report.
+- The guide's tax report, summary, calendar and category tools read the tax
+  screen's own methods. A report or summary lists its sources and can be
+  cited, and the calendar lists the next ten deadlines. Tax coding proposals
+  are applied through the tax writer, which checks the code and writes the
+  audit.
 - The system prompt, knowledge cards, citations and the context budget match
   the earlier server byte for byte.
 - `openbudget-api` gains `guide_chat`, `guide_usage`, the provider settings

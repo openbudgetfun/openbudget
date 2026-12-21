@@ -75,6 +75,7 @@ impl Reader {
 			plan_id: Some(crate::billing::PLUS_PLAN_ID.to_owned()),
 			current_period_start: starts,
 			current_period_end: self.now + Duration::days(30),
+			provider_event_at: None,
 		}
 		.insert(&self.state.db)
 		.await

@@ -17,7 +17,6 @@ use openbudget_db::Id;
 use openbudget_db::MonthlyAllocation;
 use openbudget_db::NewAgentProposal;
 use openbudget_db::NewMonthlyAllocation;
-use openbudget_db::Transaction;
 use openbudget_db::TransactionLine;
 use openbudget_db::Tx;
 use openbudget_money::MAX_SAFE_MINOR;
@@ -28,6 +27,8 @@ use serde_json::json;
 use crate::api::codec::ApiError;
 use crate::api::state::BackendState;
 use crate::api::state::RoleLevel;
+use crate::api::state::envelope_in;
+use crate::api::state::transaction_line_with_header;
 
 pub const PENDING: &str = "pending";
 pub const APPLIED: &str = "applied";
@@ -150,6 +151,9 @@ pub async fn apply(state: &BackendState, user_id: Id<AuthAccount>, id: Id<AgentP
 		// claims first and hands the proposal back if the writer refuses.
 		return apply_spending_cut(state, user_id, &entity, &proposal, &payload).await;
 	}
+	if matches!(proposal.kind.as_str(), "setTransactionTaxCategory" | "setEnvelopeTaxCategory") {
+		return apply_tax(state, user_id, &entity, &proposal, &payload).await;
+	}
 	if matches!(proposal.kind.as_str(), "setGoal" | "rememberPreference") {
 		// Goals and preferences are saved by the planning module's own
 		// scoped writers, the ones `goal/save` and `purchase/savePreference`
@@ -160,8 +164,6 @@ pub async fn apply(state: &BackendState, user_id: Id<AuthAccount>, id: Id<AgentP
 	claim(&tx, id).await?;
 	match proposal.kind.as_str() {
 		"moveMoney" => move_money(&tx, &entity, &payload).await?,
-		"setTransactionTaxCategory" => transaction_tax(&tx, &entity, &payload).await?,
-		"setEnvelopeTaxCategory" => envelope_tax(&tx, &entity, &payload).await?,
 		other => return Err(ApiError::validation(format!("Unsupported proposal kind: {other}"))),
 	}
 	tx.commit().await?;
@@ -285,50 +287,54 @@ async fn move_money(tx: &Tx, entity: &Entity, payload: &Map<String, Value>) -> R
 	Ok(())
 }
 
-/// Codes one line of a transaction in the proposal's budget. A missing
-/// business-use share keeps the line's stored value.
-///
-/// PARITY-SEAM: the earlier server went through the tax writer, which also
-/// checked the code against the budget's category list; the tax workstream
-/// owns that writer.
-async fn transaction_tax(tx: &Tx, entity: &Entity, payload: &Map<String, Value>) -> Result<(), ApiError> {
-	let line_id: Id<TransactionLine> = required_id(payload, "transactionLineId")?;
-	let code = required_string(payload, "code")?.to_owned();
-	let business_use = optional_int(payload, "businessUsePercent")?;
-	if business_use.is_some_and(|p| !(0..=100).contains(&p)) {
-		return Err(ApiError::validation("businessUsePercent must be between 0 and 100."));
+/// Codes a line or an envelope through the tax writer, the one the tax
+/// screen uses: it checks the code against the budget's category list,
+/// takes the register's locks and writes the audit; nothing here writes
+/// `tax_category_code` directly. The line or envelope must
+/// belong to the proposal's budget; one from another budget answers as
+/// missing. The writer opens its own transaction, so the proposal is claimed
+/// first and handed back as pending if the writer refuses.
+async fn apply_tax(
+	state: &BackendState,
+	user_id: Id<AuthAccount>,
+	entity: &Entity,
+	proposal: &AgentProposal,
+	payload: &Map<String, Value>,
+) -> Result<AgentProposal, ApiError> {
+	let (method, input) = if proposal.kind == "setTransactionTaxCategory" {
+		let line_id: Id<TransactionLine> = required_id(payload, "transactionLineId")?;
+		let business_use = optional_int(payload, "businessUsePercent")?;
+		if business_use.is_some_and(|p| !(0..=100).contains(&p)) {
+			return Err(ApiError::validation("businessUsePercent must be between 0 and 100."));
+		}
+		let (_, header) = transaction_line_with_header(&state.db, line_id)
+			.await
+			.map_err(|_| ApiError::not_found("Transaction line not found."))?;
+		if header.entity_id != entity.id {
+			return Err(ApiError::not_found("Transaction line not found."));
+		}
+		let mut input = json!({"transactionLineId": line_id.to_string(), "businessUsePercent": business_use});
+		match payload.get("code").and_then(Value::as_str).filter(|c| !c.trim().is_empty()) {
+			Some(code) => input["taxCategoryCode"] = json!(code),
+			None => input["clearTaxCategoryCode"] = json!(true),
+		}
+		("setLineTax", input)
+	} else {
+		let envelope_id: Id<Envelope> = required_id(payload, "envelopeId")?;
+		envelope_in(&state.db, entity.id, envelope_id)
+			.await
+			.map_err(|_| ApiError::not_found("Envelope not found."))?;
+		let code = payload.get("code").cloned().unwrap_or(Value::Null);
+		("setEnvelopeTaxCategory", json!({"envelopeId": envelope_id.to_string(), "code": code}))
+	};
+	let tx = state.db.begin().await?;
+	claim(&tx, proposal.id).await?;
+	tx.commit().await?;
+	if let Err(error) = Box::pin(crate::api::tax::call(state, user_id, method, &input)).await {
+		unclaim(state, proposal.id).await;
+		return Err(error);
 	}
-	let mut line = TransactionLine::query()
-		.filter(|l| l.id.eq(line_id))
-		.first(tx)
-		.await?
-		.ok_or_else(|| ApiError::not_found("Transaction line not found."))?;
-	let header = Transaction::query()
-		.filter(|t| t.id.eq(line.transaction_id))
-		.first(tx)
-		.await?;
-	if header.is_none_or(|h| h.entity_id != entity.id) {
-		return Err(ApiError::not_found("Transaction line not found."));
-	}
-	line.tax_category_code = Some(code);
-	if let Some(percent) = business_use {
-		line.business_use_percent = i32::try_from(percent).ok();
-	}
-	line.save(tx).await?;
-	Ok(())
-}
-
-async fn envelope_tax(tx: &Tx, entity: &Entity, payload: &Map<String, Value>) -> Result<(), ApiError> {
-	let envelope_id: Id<Envelope> = required_id(payload, "envelopeId")?;
-	let code = required_string(payload, "code")?.to_owned();
-	let mut envelope = Envelope::query()
-		.filter(|e| e.id.eq(envelope_id) & e.entity_id.eq(entity.id))
-		.first(tx)
-		.await?
-		.ok_or_else(|| ApiError::not_found("Envelope not found."))?;
-	envelope.tax_category_code = Some(code);
-	envelope.save(tx).await?;
-	Ok(())
+	require_owned(state, user_id, proposal.id).await
 }
 
 /// Proves an envelope belongs to the budget. Reads through the claim's

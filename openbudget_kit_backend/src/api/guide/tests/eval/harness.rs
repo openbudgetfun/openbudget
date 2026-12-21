@@ -378,7 +378,12 @@ impl EvalHarness {
 				&self.state,
 				&self.token,
 				"/tax/saveProfile",
-				json!({"entityId": id, "profileJson": profile.to_string()}),
+				json!({
+					"entityId": id,
+					"jurisdiction": fixture.country_code,
+					"entityKind": fixture.kind,
+					"profileJson": profile.to_string(),
+				}),
 			)
 			.await;
 		}

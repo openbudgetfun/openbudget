@@ -20,6 +20,7 @@ pub mod proposals;
 pub mod provider;
 pub mod search;
 pub mod spending;
+pub mod tax;
 #[cfg(test)]
 pub mod testing;
 pub mod tools;

@@ -35,7 +35,12 @@ async fn save_gb_profile(guide: &Guide) {
 		&guide.state,
 		&guide.token,
 		"/tax/saveProfile",
-		json!({"entityId": guide.entity.id.to_string(), "profileJson": json!({"entityKind": "individual"}).to_string()}),
+		json!({
+			"entityId": guide.entity.id.to_string(),
+			"jurisdiction": "GB",
+			"entityKind": "individual",
+			"profileJson": json!({"entityKind": "individual"}).to_string(),
+		}),
 	)
 	.await;
 }
@@ -124,7 +129,6 @@ async fn then_a_reply_with_no_tool_results_has_every_key_stripped() {
 // when the reply cites a tax report
 
 #[tokio::test]
-#[ignore = "PARITY-SEAM: the native get_tax_report lists no sources, so it carries no citeAs to resolve"]
 async fn then_report_2026_resolves_to_the_report_sources() {
 	let guide = guide().await;
 	save_gb_profile(&guide).await;
@@ -156,7 +160,6 @@ async fn then_report_2026_resolves_to_the_report_sources() {
 }
 
 #[tokio::test]
-#[ignore = "PARITY-SEAM: the native get_tax_summary lists no sources, so it carries no citeAs to resolve"]
 async fn then_the_summary_of_a_pack_country_can_be_cited() {
 	let guide = guide().await;
 	save_gb_profile(&guide).await;

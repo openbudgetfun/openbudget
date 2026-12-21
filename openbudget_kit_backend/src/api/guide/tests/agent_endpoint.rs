@@ -791,21 +791,21 @@ async fn then_a_search_finds_transactions_by_text() {
 	.await;
 	support::transaction(&world.state, &world.token, &account, "2026-04-10", -400, "Coffee", json!([])).await;
 
-	// PARITY-SEAM: the native search_transactions tool has no fromDate and
-	// toDate filter and no base amounts or lines; the earlier test's date
-	// half waits on the tool's owner.
 	let decoded = tool(
 		&world,
 		context(&world, true),
 		"search_transactions",
-		json!({"query": "market", "fromDate": "2026-03-01", "toDate": "2026-03-31"}),
+		json!({"entityId": world.entity.id.to_string(), "query": "market", "fromDate": "2026-03-01", "toDate": "2026-03-31"}),
 	)
 	.await;
+	assert_eq!(decoded["baseCurrencyCode"], "GBP");
 	let rows = decoded["transactions"].as_array().unwrap_or_else(|| panic!("{decoded}"));
 	assert_eq!(rows.len(), 1);
 	assert_eq!(rows[0]["description"], "Tesco Supermarket");
 	assert_eq!(rows[0]["amountMinor"], -2500);
 	assert_eq!(rows[0]["currencyCode"], "GBP");
+	assert_eq!(rows[0]["baseAmountMinor"], -2500);
+	assert_eq!(rows[0]["lines"].as_array().map(Vec::len), Some(1));
 }
 
 // when reading tax through the registry
