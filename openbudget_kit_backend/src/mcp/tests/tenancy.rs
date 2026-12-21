@@ -400,27 +400,27 @@ async fn mcp_transaction_writes_refuse_accounts_and_envelopes_of_another_budget_
 	for (name, args) in [
 		(
 			"create_transaction",
-			json!({"entityId":bob,"accountId":w.alices.account,"amountMinor":-1}),
+			json!({"entityId":bob,"accountId":w.alices.account,"date":"2026-03-10","amountMinor":-1}),
 		),
 		(
 			"create_transaction",
-			json!({"entityId":bob,"accountId":w.bobs.account,"amountMinor":-1,"envelopeId":w.alices.envelope}),
+			json!({"entityId":bob,"accountId":w.bobs.account,"date":"2026-03-10","amountMinor":-1,"envelopeId":w.alices.envelope}),
 		),
 		(
 			"create_transfer",
-			json!({"entityId":bob,"fromAccountId":w.bobs.account,"toAccountId":w.alices.account,"amountMinor":500}),
+			json!({"entityId":bob,"fromAccountId":w.bobs.account,"toAccountId":w.alices.account,"date":"2026-03-10","amountMinor":500}),
 		),
 		(
 			"create_transfer",
-			json!({"entityId":bob,"fromAccountId":w.alices.account,"toAccountId":w.bobs.account,"amountMinor":500}),
+			json!({"entityId":bob,"fromAccountId":w.alices.account,"toAccountId":w.bobs.account,"date":"2026-03-10","amountMinor":500}),
 		),
 		(
 			"create_recurring",
-			json!({"entityId":bob,"accountId":w.alices.account,"amountMinor":-1}),
+			json!({"entityId":bob,"accountId":w.alices.account,"description":"Rent","amountMinor":-1,"frequency":"monthly","nextDate":"2027-01-01"}),
 		),
 		(
 			"create_recurring",
-			json!({"entityId":bob,"accountId":w.bobs.account,"amountMinor":-1,"envelopeId":w.alices.envelope}),
+			json!({"entityId":bob,"accountId":w.bobs.account,"description":"Rent","amountMinor":-1,"frequency":"monthly","nextDate":"2027-01-01","envelopeId":w.alices.envelope}),
 		),
 	] {
 		let res = tool(&w.mcp, &w.bob.token, name, args.clone()).await;
@@ -433,7 +433,7 @@ async fn mcp_transaction_writes_refuse_accounts_and_envelopes_of_another_budget_
 		&w.mcp,
 		&w.bob.token,
 		"create_transaction",
-		json!({"entityId":bob,"accountId":w.bobs.account,"amountMinor":-1,"envelopeId":w.bobs.envelope}),
+		json!({"entityId":bob,"accountId":w.bobs.account,"date":"2026-03-10","amountMinor":-1,"envelopeId":w.bobs.envelope}),
 	)
 	.await;
 	assert!(accepted(&own), "{own}");
@@ -469,7 +469,7 @@ async fn mcp_allocations_refuse_envelopes_of_another_budget_body() {
 	for (name, args) in [
 		(
 			"assign_money",
-			json!({"entityId":bob,"envelopeId":w.alices.envelope,"month":202612,"allocatedMinor":100}),
+			json!({"entityId":bob,"month":202612,"allocations":[{"envelopeId":w.alices.envelope,"assignedMinor":100}]}),
 		),
 		(
 			"move_money",
@@ -493,7 +493,7 @@ async fn mcp_set_envelope_goal_cannot_rewrite_another_owners_goal_body() {
 		&w.mcp,
 		&w.alice.token,
 		"set_envelope_goal",
-		json!({"entityId":w.alice.entity,"envelopeId":w.alices.envelope,"amountMinor":5000}),
+		json!({"entityId":w.alice.entity,"envelopeId":w.alices.envelope,"kind":"targetBalance","amountMinor":5000}),
 	)
 	.await;
 	assert!(accepted(&alice_goal), "{alice_goal}");
@@ -501,7 +501,7 @@ async fn mcp_set_envelope_goal_cannot_rewrite_another_owners_goal_body() {
 		&w.mcp,
 		&w.bob.token,
 		"set_envelope_goal",
-		json!({"entityId":w.bob.entity,"envelopeId":w.alices.envelope,"amountMinor":1}),
+		json!({"entityId":w.bob.entity,"envelopeId":w.alices.envelope,"kind":"targetBalance","amountMinor":1}),
 	)
 	.await;
 	assert!(refused(&res), "{res}");
@@ -946,3 +946,5 @@ async fn mcp_create_account_follows_the_household_rules_and_defaults_body() {
 	}
 	assert_eq!(openbudget_db::Account::query().all(&w.db).await.unwrap().len(), before);
 }
+
+mod writers;

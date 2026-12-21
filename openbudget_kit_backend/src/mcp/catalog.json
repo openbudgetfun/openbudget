@@ -2118,7 +2118,7 @@
               "uncleared",
               "cleared"
             ],
-            "description": "cleared once it shows on the statement."
+            "description": "cleared once it shows on the statement. Omitted, it is uncleared."
           },
           "flag": {
             "type": "string",
