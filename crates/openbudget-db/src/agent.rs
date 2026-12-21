@@ -151,7 +151,7 @@ pub struct AgentUsageRecord {
 	name = "agent_usage_reservation",
 	index(user_id, state, expires_at),
 	index(expires_at),
-	index(usage_record_id)
+	unique(usage_record_id)
 )]
 #[derive(Clone)]
 pub struct AgentUsageReservation {

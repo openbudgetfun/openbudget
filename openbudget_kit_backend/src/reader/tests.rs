@@ -2343,6 +2343,39 @@ async fn native_db_meter_reserves_and_settles_against_openbudget_db() {
 	meter.settle(second, Settlement::Released).await.unwrap();
 }
 
+/// The earlier server's "pruning retains recent replay IDs and all settled
+/// spend", final step: once the hourly prune has removed a hold, settling
+/// that attempt fails as a missing reservation instead of passing silently.
+#[tokio::test]
+async fn settling_a_pruned_reservation_fails_as_missing() {
+	let db = openbudget_db::open_in_memory().await.unwrap();
+	let email = leptoskit_db::Email::parse("reader-prune@example.com").unwrap();
+	let owner = leptoskit_auth::ensure_verified_email_account(&db.system("reader-test"), &email)
+		.await
+		.unwrap()
+		.uuid();
+	let state = crate::BackendState::new(db.clone(), "https://openbudget.test", b"synthetic-reader-prune-key", None)
+		.unwrap();
+	let meter = DbMeter::new(db);
+	let attempt = Attempt {
+		owner,
+		id: Uuid::new_v4(),
+	};
+	meter.reserve(attempt).await.unwrap();
+	meter.settle(attempt, Settlement::Charged(USAGE)).await.unwrap();
+	let later = chrono::Utc::now() + chrono::TimeDelta::days(31);
+	assert_eq!(crate::background::prune_usage_holds(&state, later).await.unwrap().done, 1);
+	assert_eq!(
+		meter.settle(attempt, Settlement::Charged(USAGE)).await,
+		Err(ReservationMissing)
+	);
+	let never = Attempt {
+		owner,
+		id: Uuid::new_v4(),
+	};
+	assert_eq!(meter.settle(never, Settlement::Released).await, Err(ReservationMissing));
+}
+
 #[test]
 fn a_letter_sends_its_front_then_its_back() {
 	let payload = Prompt::new(

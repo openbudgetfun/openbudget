@@ -97,6 +97,90 @@ async fn two_runners_send_one_notice_reminder() {
 	assert_eq!(stamped.last_reminded_on, Some(day("2026-12-11")));
 }
 
+// Count sessions blocked on any lock while touching the notice table: the
+// edit waits either on its own row lock or, without one, on its UPDATE.
+async fn waiting_on_notice(db: &Db, count: i64) {
+	let query = "SELECT count(*) FROM pg_stat_activity
+ WHERE datname=current_database() AND wait_event_type='Lock'
+ AND query LIKE '%notice%'";
+	tokio::time::timeout(std::time::Duration::from_secs(30), async {
+		loop {
+			let rows = db
+				.fetch(Statement {
+					sql: query.into(),
+					args: vec![],
+				})
+				.await
+				.unwrap();
+			if matches!(&rows[0][0], openbudget_db::Value::Int(n) if *n == count) {
+				break;
+			}
+			tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+		}
+	})
+	.await
+	.expect("the runner and the edit never waited on the notice");
+}
+
+/// A reminder and a `notice/update` racing on one notice: the reminder is
+/// queued first, the edit second. The edit must keep the reminder's
+/// `last_reminded_on` (or the next sweep would email again the same day)
+/// and the reminder must keep the edit's note.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "run by recovery/rehearse.py on disposable PostgreSQL"]
+async fn a_notice_edit_during_a_reminder_keeps_its_stamp() {
+	let out = Arc::new(Recorder::default());
+	let s = state(database().await, Some(out.clone()));
+	let owner = person(&s.db, Some("race-edit@example.com")).await;
+	let e = budget(&s.db, owner, "Race edit", "Europe/London").await;
+	let n = notice(&s, owner, &e, "Edit Council", "EDIT-1").await;
+	let now = at("2026-12-11T09:00:00Z");
+
+	let held = gate(&s.db, "notice", n.id.uuid()).await;
+	let a = s.clone();
+	let runner = tokio::spawn(async move { notice_reminders(&a, now).await });
+	waiting_on_notice(&s.db, 1).await;
+	let b = s.clone();
+	let id = n.id.to_string();
+	let edit = tokio::spawn(async move {
+		crate::api::planning::service_call(
+			&b,
+			owner,
+			"notice",
+			"update",
+			&json!({"noticeId": id, "update": {"note": "Appeal posted"}}),
+		)
+		.await
+	});
+	waiting_on_notice(&s.db, 2).await;
+	held.commit().await.unwrap();
+	assert_eq!(runner.await.unwrap().unwrap().done, 1);
+	let edited = edit.await.unwrap().unwrap();
+	assert_eq!(edited["note"], "Appeal posted");
+
+	let stored = Notice::query()
+		.filter(|r| r.id.eq(n.id))
+		.one(&s.db)
+		.await
+		.unwrap();
+	assert_eq!(stored.last_reminded_on, Some(day("2026-12-11")));
+	assert_eq!(stored.note.as_deref(), Some("Appeal posted"));
+	// The next hourly sweep the same day sends nothing more.
+	assert_eq!(
+		notice_reminders(&s, at("2026-12-11T10:00:00Z"))
+			.await
+			.unwrap()
+			.done,
+		0
+	);
+	let mine = out
+		.keyed()
+		.into_iter()
+		.filter(|(m, _)| m.to == "race-edit@example.com")
+		.count();
+	assert_eq!(mine, 1);
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "run by recovery/rehearse.py on disposable PostgreSQL"]
 async fn two_runners_send_one_invoice_reminder() {

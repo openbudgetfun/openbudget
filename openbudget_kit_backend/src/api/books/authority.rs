@@ -95,6 +95,20 @@ pub(super) async fn write(
 	Ok((tx, e))
 }
 
+/// Answers a write a unique key refused with `message` (a validation error
+/// the person can act on) instead of a server error. Every caller checks the
+/// key first under the budget lock; this keeps the answer clear if a stored
+/// row or another writer gets there first anyway.
+pub(crate) fn taken(message: impl Into<String>) -> impl FnOnce(openbudget_db::DbError) -> Error {
+	move |error| {
+		if error.is_conflict() {
+			Error::validation(message)
+		} else {
+			error.into()
+		}
+	}
+}
+
 pub(super) async fn lock(tx: &Tx, table: &'static str, key: Uuid) -> Outcome<()> {
 	if tx.dialect() == Dialect::Postgres {
 		tx.execute(Statement {

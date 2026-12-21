@@ -15,7 +15,7 @@ use crate::budgeting::Transaction;
 #[table(
 	name = "ledger_account",
 	unique(entity_id, code),
-	index(entity_id, system_role)
+	unique(entity_id, system_role)
 )]
 #[derive(Clone)]
 pub struct LedgerAccount {
@@ -39,7 +39,7 @@ pub struct LedgerAccount {
 	index(entity_id, date),
 	index(entity_id, status),
 	index(entity_id, status, date),
-	index(source_transaction_id, source_revision),
+	unique(source_transaction_id, source_revision),
 	index(reversal_of_journal_id)
 )]
 #[derive(Clone)]
@@ -119,7 +119,7 @@ pub struct LedgerPeriodLock {
 #[table(
 	name = "contact",
 	index(entity_id, name),
-	index(entity_id, source_id)
+	unique(entity_id, source_id)
 )]
 #[derive(Clone)]
 pub struct Contact {
@@ -148,7 +148,7 @@ pub struct Contact {
 }
 
 /// Business invoicing branding, numbering series, and default terms.
-#[table(name = "invoice_profile", index(logo_token))]
+#[table(name = "invoice_profile", unique(logo_token))]
 #[derive(Clone)]
 pub struct InvoiceProfile {
 	pub id: Id<Self>,
@@ -195,9 +195,9 @@ pub struct InvoiceProfile {
 #[table(
 	name = "invoice",
 	index(entity_id, status, due_date),
-	index(entity_id, number),
-	index(public_token),
-	index(entity_id, source_id),
+	unique(entity_id, number),
+	unique(public_token),
+	unique(entity_id, source_id),
 	index(contact_id)
 )]
 #[derive(Clone)]

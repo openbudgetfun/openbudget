@@ -259,7 +259,10 @@ pub(super) async fn resolve(tx: &Tx, e: &Entity, user: User, v: &Value) -> Outco
 		reversal_of_journal_id: None,
 	}
 	.insert(tx)
-	.await?;
+	.await
+	.map_err(taken(
+		"This bank movement is already in the books. Select it again.",
+	))?;
 	let n = t
 		.amount_minor
 		.checked_abs()

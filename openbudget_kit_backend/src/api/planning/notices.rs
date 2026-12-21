@@ -15,12 +15,17 @@ use openbudget_core::notices::TrackedNotice;
 use openbudget_core::notices::fee_saving_assumption;
 use openbudget_core::notices::review_fines_and_fees;
 use openbudget_db::Account;
+use openbudget_db::Connection;
+use openbudget_db::Dialect;
 use openbudget_db::Entity;
+use openbudget_db::Id;
 use openbudget_db::Json;
 use openbudget_db::NewNotice;
 use openbudget_db::Notice;
 use openbudget_db::Payee;
+use openbudget_db::Statement;
 use openbudget_db::Transaction;
+use openbudget_db::Tx;
 use openbudget_money::MAX_SAFE_MINOR;
 use openbudget_money::currency_for_code;
 use openbudget_money::format_minor_units;
@@ -216,6 +221,11 @@ async fn create(s: &BackendState, e: &Entity, d: &Value) -> Result<Value> {
 				}
 			}
 	}) {
+		// Same letter again: update it under the reminder's row lock.
+		let tx = s.db.begin().await?;
+		let Some(mut n) = locked(&tx, n.id, e.id).await? else {
+			return Err(ApiError::validation("The notice changed. Try again."));
+		};
 		n.issuer = issuer;
 		n.reference = reference.or(n.reference);
 		n.currency_code = currency_code;
@@ -226,7 +236,8 @@ async fn create(s: &BackendState, e: &Entity, d: &Value) -> Result<Value> {
 		n.deadlines = Json(json!(deadlines));
 		n.appeal_to = appeal_to.or(n.appeal_to);
 		n.steps = steps.or(n.steps);
-		n.save(&s.db).await?;
+		n.save(&tx).await?;
+		tx.commit().await?;
 		return Ok(view(&n));
 	}
 	let n = NewNotice {
@@ -263,7 +274,7 @@ pub(super) async fn edit(s: &BackendState, user: User, m: &str, v: &Value) -> Re
 		s.require_entity(user, scope, RoleLevel::Editor).await?;
 		Some(scope)
 	};
-	let mut n = Notice::query()
+	let n = Notice::query()
 		.filter(|n| n.id.eq(id))
 		.first(&s.db)
 		.await?
@@ -276,9 +287,12 @@ pub(super) async fn edit(s: &BackendState, user: User, m: &str, v: &Value) -> Re
 		}
 		_ => {}
 	}
+	let tx = s.db.begin().await?;
+	let mut n = locked(&tx, n.id, n.entity_id).await?.ok_or_else(missing)?;
 	if m == "delete" {
 		let out = view(&n);
-		n.destroy(&s.db).await?;
+		n.destroy(&tx).await?;
+		tx.commit().await?;
 		return Ok(out);
 	}
 	let v = v.get("update").unwrap_or(v);
@@ -303,8 +317,27 @@ pub(super) async fn edit(s: &BackendState, user: User, m: &str, v: &Value) -> Re
 	} else {
 		optional(v, "note", 2000)?.or(n.note)
 	};
-	n.save(&s.db).await?;
+	n.save(&tx).await?;
+	tx.commit().await?;
 	Ok(view(&n))
+}
+
+/// Re-reads a notice under the row lock the reminder sweep takes
+/// (`background/notice_reminders.rs`), so a whole-row save made here can
+/// never put back a `last_reminded_on` the sweep stamped in between, which
+/// would let a second reminder go out the same day. SQLite has one writer.
+async fn locked(tx: &Tx, id: Id<Notice>, entity: Id<Entity>) -> Result<Option<Notice>> {
+	if tx.dialect() == Dialect::Postgres {
+		tx.execute(Statement {
+			sql: "SELECT id FROM notice WHERE id=$1 FOR UPDATE".into(),
+			args: vec![openbudget_db::Value::Uuid(id.uuid())],
+		})
+		.await?;
+	}
+	Ok(Notice::query()
+		.filter(|n| n.id.eq(id) & n.entity_id.eq(entity))
+		.first(tx)
+		.await?)
 }
 pub(super) async fn handle(s: &BackendState, e: &Entity, m: &str, v: &Value) -> Result<Value> {
 	if m == "create" {

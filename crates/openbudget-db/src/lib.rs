@@ -65,7 +65,7 @@ pub static MIGRATIONS: &[leptoskit_db::Migration] = leptoskit_db::migrations!(".
 /// moves this to its own `schema.json`; a test checks it is the last one.
 #[cfg(feature = "postgres")]
 const STARTUP_CHECKPOINT: &str =
-	include_str!("../../../migrations/20261220T210859_billing_payments_and_events/schema.json");
+	include_str!("../../../migrations/20261221T011329_restore_earlier_unique_keys/schema.json");
 
 /// Use Kit's transactional migration history on PostgreSQL. A repeat of the
 /// initial DDL would recreate sequences, foreign keys and constraint triggers.
@@ -253,6 +253,133 @@ mod tests {
 			schemas.last().unwrap() == &checkpoint,
 			"point STARTUP_CHECKPOINT at the last migration's schema.json"
 		);
+	}
+
+	/// The earlier server's unique keys that
+	/// `20261221T011329_restore_earlier_unique_keys` restores: a second row
+	/// with the same key is refused as a conflict, and rows with no value for
+	/// the key (NULL) never collide.
+	#[tokio::test]
+	async fn restored_unique_keys_refuse_a_second_row_and_let_empty_keys_repeat() {
+		use leptoskit_db::Value;
+		let db = open_in_memory().await.unwrap();
+		let email = leptoskit_db::Email::parse("unique-keys@example.com").unwrap();
+		let owner = leptoskit_auth::ensure_verified_email_account(&db.system("openbudget-test"), &email)
+			.await
+			.unwrap();
+		let mut budgets = Vec::new();
+		for n in 0..5 {
+			let e = NewEntity {
+				owner_id: owner,
+				name: format!("Budget {n}"),
+				kind: "soleTrader".into(),
+				country_code: "GB".into(),
+				base_currency_code: "GBP".into(),
+				time_zone: "Europe/London".into(),
+				accounting_mode: "ledger".into(),
+				fiscal_year_end_month: 4,
+				fiscal_year_end_day: 5,
+				include_in_net_worth: true,
+				linked_personal_entity_id: None,
+				sort_order: 0,
+				archived_at: None,
+			}
+			.insert(&db)
+			.await
+			.unwrap();
+			budgets.push(e.id.uuid());
+		}
+		// ?1 a fresh id, ?2 a fresh uuid, ?3 the shared budget, ?4 a budget of
+		// its own, ?5 now, then the key's own values.
+		let cases: [(&str, &str, Vec<Value>, Vec<Value>); 10] = [
+			(
+				"account (plaid_connection_id, plaid_account_id)",
+				"INSERT INTO account (id, entity_id, name, kind, currency_code, balance_source, created_at, updated_at, plaid_connection_id, plaid_account_id) VALUES (?1, ?3, 'A', 'checking', 'GBP', 'transactions', ?5, ?5, ?6, ?7)",
+				vec![Value::Uuid(uuid::Uuid::from_u128(1)), Value::Text("plaid-a".into())],
+				vec![Value::Null, Value::Null],
+			),
+			(
+				"account (ledger_account_id)",
+				"INSERT INTO account (id, entity_id, name, kind, currency_code, balance_source, created_at, updated_at, ledger_account_id) VALUES (?1, ?3, 'A', 'checking', 'GBP', 'transactions', ?5, ?5, ?6)",
+				vec![Value::Uuid(uuid::Uuid::from_u128(2))],
+				vec![Value::Null],
+			),
+			(
+				"agent_usage_reservation (usage_record_id)",
+				"INSERT INTO agent_usage_reservation (id, attempt_id, user_id, purpose, period_start, period_end, reserved_micro_usd, state, reserved_at, expires_at, updated_at, usage_record_id) VALUES (?1, ?2, ?8, 'reader', ?5, ?5, 1, 'settled', ?5, ?5, ?5, ?6)",
+				vec![Value::Uuid(uuid::Uuid::from_u128(3)), Value::Null, Value::Uuid(owner.uuid())],
+				vec![Value::Null, Value::Null, Value::Uuid(owner.uuid())],
+			),
+			(
+				"contact (entity_id, source_id)",
+				"INSERT INTO contact (id, entity_id, name, created_at, updated_at, source_id) VALUES (?1, ?3, 'C', ?5, ?5, ?6)",
+				vec![Value::Text("contact-1".into())],
+				vec![Value::Null],
+			),
+			(
+				"invoice (entity_id, number)",
+				"INSERT INTO invoice (id, entity_id, currency_code, issue_date, due_date, created_at, updated_at, number) VALUES (?1, ?3, 'GBP', ?5, ?5, ?5, ?5, ?6)",
+				vec![Value::Text("INV-0001".into())],
+				vec![Value::Null],
+			),
+			(
+				"invoice (public_token)",
+				"INSERT INTO invoice (id, entity_id, currency_code, issue_date, due_date, created_at, updated_at, public_token) VALUES (?1, ?4, 'GBP', ?5, ?5, ?5, ?5, ?6)",
+				vec![Value::Text("token-1".into())],
+				vec![Value::Null],
+			),
+			(
+				"invoice (entity_id, source_id)",
+				"INSERT INTO invoice (id, entity_id, currency_code, issue_date, due_date, created_at, updated_at, source_id) VALUES (?1, ?3, 'GBP', ?5, ?5, ?5, ?5, ?6)",
+				vec![Value::Text("invoice-1".into())],
+				vec![Value::Null],
+			),
+			(
+				"invoice_profile (logo_token)",
+				"INSERT INTO invoice_profile (id, entity_id, trading_name, created_at, updated_at, logo_token) VALUES (?1, ?4, 'T', ?5, ?5, ?6)",
+				vec![Value::Text("logo-1".into())],
+				vec![Value::Null],
+			),
+			(
+				"journal (source_transaction_id, source_revision)",
+				"INSERT INTO journal (id, entity_id, date, created_at, source_transaction_id, source_revision) VALUES (?1, ?3, ?5, ?5, ?6, ?7)",
+				vec![Value::Uuid(uuid::Uuid::from_u128(4)), Value::Int(0)],
+				vec![Value::Null, Value::Null],
+			),
+			(
+				"ledger_account (entity_id, system_role)",
+				"INSERT INTO ledger_account (id, entity_id, code, name, kind, created_at, system_role) VALUES (?1, ?3, ?7, 'L', 'asset', ?5, ?6)",
+				vec![Value::Text("bank".into()), Value::Null],
+				vec![Value::Null, Value::Null],
+			),
+		];
+		let mut own = budgets[1..].iter().cycle();
+		let mut code = 0;
+		for (key, sql, taken, empty) in cases {
+			let mut write = |values: &[Value]| {
+				code += 1;
+				let mut args = vec![
+					Value::Uuid(uuid::Uuid::new_v4()),
+					Value::Uuid(uuid::Uuid::new_v4()),
+					Value::Uuid(budgets[0]),
+					Value::Uuid(*own.next().unwrap()),
+					Value::Timestamp(leptoskit_db::now()),
+				];
+				args.extend(values.iter().cloned());
+				// A distinct ledger code for each row, wherever ?7 is the code.
+				if key.starts_with("ledger_account") {
+					args[6] = Value::Text(format!("{}", 9000 + code));
+				}
+				let db = db.clone();
+				let sql = sql.to_owned();
+				async move { db.execute(Statement { sql, args }).await }
+			};
+			write(&taken).await.unwrap_or_else(|e| panic!("{key}: {e}"));
+			let error = write(&taken).await.expect_err(key);
+			assert!(error.is_conflict(), "{key}: {error}");
+			write(&empty).await.unwrap_or_else(|e| panic!("{key} empty: {e}"));
+			write(&empty).await.unwrap_or_else(|e| panic!("{key} empty again: {e}"));
+		}
 	}
 
 	#[tokio::test]

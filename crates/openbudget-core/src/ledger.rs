@@ -49,8 +49,17 @@ pub struct JournalLineDraft {
 /// Validates double-entry invariants:
 /// - at least 2 lines
 /// - no negative or zero-only lines, and no line with both debit and credit
-/// - debits == credits in functional currency and in currencies used on both sides
-pub fn validate_journal_lines(lines: &[JournalLineDraft]) -> Result<(), String> {
+/// - debits == credits in the functional currency, in a journal's only
+///   currency when that is foreign, and in every currency used on both sides
+///
+/// Balance failures are all reported at once, each as `code: message` and
+/// joined with `"; "`, with the side totals per currency so the person can see
+/// which side is short and by how much (`unbalancedTransactionCurrency`,
+/// `unbalancedFunctional`), in the earlier server's wording.
+pub fn validate_journal_lines(
+	lines: &[JournalLineDraft],
+	functional_currency: &str,
+) -> Result<(), String> {
 	if lines.len() < 2 {
 		return Err("a journal must have at least two lines".into());
 	}
@@ -90,19 +99,37 @@ pub fn validate_journal_lines(lines: &[JournalLineDraft]) -> Result<(), String> 
 		entry.1 += i128::from(line.credit_minor);
 	}
 
+	let mut issues = Vec::new();
+	let unbalanced = |ccy: &str, d: i128, c: i128| {
+		format!("unbalancedTransactionCurrency: Lines in {ccy} do not balance: {d} Dr vs {c} Cr.")
+	};
+	// One foreign currency throughout must balance natively, so a rate cannot
+	// hide an imbalance.
+	let only_foreign = match by_ccy.iter().collect::<Vec<_>>().as_slice() {
+		[(ccy, (d, c))] if **ccy != functional_currency && d != c => Some(unbalanced(ccy, *d, *c)),
+		_ => None,
+	};
+	let flagged = only_foreign.is_some();
+	issues.extend(only_foreign);
 	if base_debit != base_credit {
-		return Err(format!(
-			"journal does not balance in functional currency (debits {base_debit} != credits {base_credit})"
+		issues.push(format!(
+			"unbalancedFunctional: Journal does not balance in {functional_currency}: {base_debit} Dr vs {base_credit} Cr."
 		));
 	}
-	for (ccy, (d, c)) in by_ccy {
-		if d > 0 && c > 0 && d != c {
-			return Err(format!(
-				"journal does not balance in {ccy} (debits {d} != credits {c})"
-			));
+	// Then any currency used on both sides must balance in that currency,
+	// the functional one included, in the earlier server's order.
+	if !flagged {
+		for (ccy, (d, c)) in &by_ccy {
+			if *d > 0 && *c > 0 && d != c {
+				issues.push(unbalanced(ccy, *d, *c));
+			}
 		}
 	}
-	Ok(())
+	if issues.is_empty() {
+		Ok(())
+	} else {
+		Err(issues.join("; "))
+	}
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -706,6 +733,118 @@ pub fn chart_for_books(country: &str, kind: &str) -> Option<Vec<StarterLedgerAcc
 mod tests {
 	use super::*;
 
+	fn line(ccy: &str, debit: bool, amount: i64, base: i64) -> JournalLineDraft {
+		JournalLineDraft {
+			ledger_account_id: "a".into(),
+			currency_code: ccy.into(),
+			debit_minor: if debit { amount } else { 0 },
+			credit_minor: if debit { 0 } else { amount },
+			base_debit_minor: if debit { base } else { 0 },
+			base_credit_minor: if debit { 0 } else { base },
+		}
+	}
+
+	fn gbp(debit: bool, amount: i64) -> JournalLineDraft {
+		line("GBP", debit, amount, amount)
+	}
+
+	/// Earlier server: "rejects debits that do not equal credits (T1)".
+	#[test]
+	fn rejects_debits_that_do_not_equal_credits_naming_each_side() {
+		let error = validate_journal_lines(&[gbp(true, 10_000), gbp(false, 9_999)], "GBP")
+			.expect_err("unbalanced");
+		assert_eq!(
+			error,
+			"unbalancedFunctional: Journal does not balance in GBP: 10000 Dr vs 9999 Cr.; \
+			 unbalancedTransactionCurrency: Lines in GBP do not balance: 10000 Dr vs 9999 Cr."
+		);
+	}
+
+	/// Earlier server: "rejects when the opening journal does not balance".
+	#[test]
+	fn rejects_when_the_opening_journal_does_not_balance() {
+		let lines = [
+			gbp(true, 500_000),
+			gbp(true, 200_000),
+			gbp(false, 150_000),
+			gbp(false, 10_000),
+			gbp(false, 540_001),
+		];
+		assert_eq!(
+			validate_journal_lines(&lines, "GBP").expect_err("unbalanced"),
+			"unbalancedFunctional: Journal does not balance in GBP: 700000 Dr vs 700001 Cr.; \
+			 unbalancedTransactionCurrency: Lines in GBP do not balance: 700000 Dr vs 700001 Cr."
+		);
+		let balanced = [
+			gbp(true, 500_000),
+			gbp(true, 200_000),
+			gbp(false, 150_000),
+			gbp(false, 10_000),
+			gbp(false, 540_000),
+		];
+		assert_eq!(validate_journal_lines(&balanced, "GBP"), Ok(()));
+	}
+
+	/// Earlier server: "rejects a single foreign currency that does not
+	/// balance" reports both the currency and the functional imbalance.
+	#[test]
+	fn rejects_a_single_foreign_currency_that_does_not_balance() {
+		let lines = [line("USD", true, 5_000, 4_000), line("USD", false, 4_000, 3_200)];
+		assert_eq!(
+			validate_journal_lines(&lines, "GBP").expect_err("unbalanced"),
+			"unbalancedTransactionCurrency: Lines in USD do not balance: 5000 Dr vs 4000 Cr.; \
+			 unbalancedFunctional: Journal does not balance in GBP: 4000 Dr vs 3200 Cr."
+		);
+		let balanced = [line("USD", true, 5_000, 4_000), line("USD", false, 5_000, 4_000)];
+		assert_eq!(validate_journal_lines(&balanced, "GBP"), Ok(()));
+	}
+
+	/// A rate cannot hide a native imbalance: the functional sides agree, the
+	/// one foreign currency does not.
+	#[test]
+	fn rejects_a_single_foreign_currency_hidden_by_its_rates() {
+		let lines = [line("USD", true, 10_000, 8_000), line("USD", false, 9_900, 8_000)];
+		assert_eq!(
+			validate_journal_lines(&lines, "GBP").expect_err("unbalanced"),
+			"unbalancedTransactionCurrency: Lines in USD do not balance: 10000 Dr vs 9900 Cr."
+		);
+	}
+
+	/// Earlier server: "accepts the T6.1 realised-loss journal" and "accepts
+	/// the T6.4 three-line rounding split" (mixed journals owe only the
+	/// functional balance where a currency sits on one side).
+	#[test]
+	fn accepts_mixed_currency_settlements_that_balance_in_the_functional_currency() {
+		let loss = [
+			line("USD", true, 100_000, 76_923),
+			gbp(true, 3_077),
+			line("USD", false, 100_000, 80_000),
+		];
+		assert_eq!(validate_journal_lines(&loss, "GBP"), Ok(()));
+		let split = [
+			line("USD", true, 3_333, 2_666),
+			line("USD", true, 3_333, 2_666),
+			line("USD", true, 3_333, 2_666),
+			gbp(false, 7_998),
+		];
+		assert_eq!(validate_journal_lines(&split, "GBP"), Ok(()));
+	}
+
+	/// The earlier server's mixed-journal rule: a currency used on both sides
+	/// must balance in that currency, even when the functional total does.
+	#[test]
+	fn rejects_a_currency_on_both_sides_of_a_mixed_journal_that_does_not_balance() {
+		let lines = [
+			line("USD", true, 10_000, 8_000),
+			line("USD", false, 9_000, 7_200),
+			gbp(false, 800),
+		];
+		assert_eq!(
+			validate_journal_lines(&lines, "GBP").expect_err("unbalanced"),
+			"unbalancedTransactionCurrency: Lines in USD do not balance: 10000 Dr vs 9000 Cr."
+		);
+	}
+
 	#[test]
 	fn enforces_double_entry_balance_and_computes_trial_balance() {
 		let ok = validate_journal_lines(&[
@@ -725,7 +864,7 @@ mod tests {
 				base_debit_minor: 0,
 				base_credit_minor: 10_000,
 			},
-		]);
+		], "GBP");
 		assert!(ok.is_ok());
 
 		let unbalanced = validate_journal_lines(&[
@@ -745,7 +884,7 @@ mod tests {
 				base_debit_minor: 0,
 				base_credit_minor: 9_900,
 			},
-		]);
+		], "GBP");
 		assert!(unbalanced.is_err());
 
 		let tb = compute_trial_balance(&[

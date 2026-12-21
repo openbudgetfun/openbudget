@@ -94,7 +94,9 @@ pub(crate) async fn insert(tx: &Tx, e: &Entity, contacts: &[Value], invoices: &[
 			c.save(tx).await?;
 			updated += 1;
 		} else {
-			insert_many_fast(tx, vec![c]).await?;
+			insert_many_fast(tx, vec![c]).await.map_err(taken(
+				"A customer in this file is already imported. Import the file again.",
+			))?;
 			created += 1;
 		}
 	}
@@ -210,7 +212,9 @@ pub(crate) async fn insert(tx: &Tx, e: &Entity, contacts: &[Value], invoices: &[
 		}
 		i.tax_registered = i.tax_minor != 0;
 		let k = i.id;
-		insert_many_fast(tx, vec![i]).await?;
+		insert_many_fast(tx, vec![i]).await.map_err(taken(
+			"An invoice in this file is already imported, or its number is already used in this budget. Import the file again.",
+		))?;
 		insert_many_fast(tx, rows).await?;
 		if status == "issued" && paid > 0 {
 			NewInvoicePayment {

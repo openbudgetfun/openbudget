@@ -363,7 +363,8 @@ async fn views(db: &impl Read, eid: Id<Entity>, links: &[DocumentLink]) -> Outco
 
 /// Reads a document once and names the transactions it probably belongs to.
 ///
-/// Later calls reuse what the first read found, even when it found nothing.
+/// Later calls reuse what the first read found, even when it found nothing;
+/// a reading that failed for a passing reason (see `retryable`) is retried.
 /// Transactions the document is already attached to are left out.
 async fn suggest(state: &BackendState, user: User, v: &Value) -> Outcome<Value> {
 	let eid = id(v, "entityId")?;
@@ -374,10 +375,23 @@ async fn suggest(state: &BackendState, user: User, v: &Value) -> Outcome<Value> 
 		let Some(slot) = extract::Slot::take(&extract::ACTIVE_READS) else {
 			return Err(Error::validation("Reading is busy. Try again in a moment."));
 		};
-		let read = extract::extract_receipt(bytes, &row.mime_type, &e.base_currency_code)
-			.await
-			.ok();
+		let read = extract::extract_receipt(bytes, &row.mime_type, &e.base_currency_code).await;
 		drop(slot);
+		let read = match read {
+			Ok(read) => Some(read),
+			// Nothing was learned about the document: leave it unread so a
+			// later call reads it again, and answer with nothing found.
+			Err(error) if retryable(&error) => {
+				return Ok(json!({
+					"supplier": null,
+					"date": null,
+					"totalMinor": null,
+					"currencyCode": null,
+					"suggestions": [],
+				}));
+			}
+			Err(_) => None,
+		};
 		row.read = true;
 		row.read_date = read
 			.as_ref()
@@ -426,6 +440,18 @@ async fn suggest(state: &BackendState, user: User, v: &Value) -> Outcome<Value> 
 		"currencyCode": currency,
 		"suggestions": suggestions,
 	}))
+}
+
+/// A reading that failed for a reason outside the document (out of time,
+/// or this server cannot recognise its kind of page yet) says nothing about
+/// it and is tried again. A document that is itself unreadable (wrong type,
+/// too large, a damaged or empty PDF) is marked read once, as before.
+// PARITY-SEAM: `ExtractionError` carries only its message; match a typed
+// kind here once `receipts/extract.rs` exposes one.
+fn retryable(error: &extract::ExtractionError) -> bool {
+	["Receipt recognition timed out", "Receipt recognition is unavailable"]
+		.iter()
+		.any(|p| error.0.starts_with(p))
 }
 
 /// What a suggestion pass read from one document.

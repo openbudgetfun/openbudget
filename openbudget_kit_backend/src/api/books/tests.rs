@@ -621,6 +621,72 @@ async fn rejects_single_unbalanced_both_sides_zero_negative_unsafe_and_invalid_e
 	assert_eq!(f.ok("listJournals", json!({})).await, json!([]));
 }
 
+/// Earlier server: "then an unbalanced draft is rejected", with the message
+/// naming the currency and each side's total.
+#[tokio::test]
+async fn an_unbalanced_draft_is_rejected_naming_each_side_per_currency() {
+	let f = F::new().await;
+	let chart = f.chart().await;
+	let (bank, income) = (account(&chart, "1001"), account(&chart, "4000"));
+	let short = json!({"date":D,"source":"manual","lines":[line(&bank,10000),line(&income,-9999)]});
+	let error = f.call("saveDraftJournal", short).await.unwrap_err();
+	assert_eq!(error.code, BAD);
+	assert_eq!(
+		error.message,
+		"unbalancedFunctional: Journal does not balance in GBP: 10000 Dr vs 9999 Cr.; \
+		 unbalancedTransactionCurrency: Lines in GBP do not balance: 10000 Dr vs 9999 Cr."
+	);
+	let usd = |n: i64, base: i64| {
+		merge(
+			line(if n > 0 { &bank } else { &income }, n),
+			json!({"currencyCode":"USD","fxRate":"0.8","fxRateSource":"manual","baseDebitMinor":if n>0{base}else{0},"baseCreditMinor":if n<0{base}else{0}}),
+		)
+	};
+	let foreign = json!({"date":D,"source":"manual","lines":[usd(5000,4000),usd(-4000,3200)]});
+	let error = f.call("saveDraftJournal", foreign).await.unwrap_err();
+	assert_eq!(error.code, BAD);
+	assert_eq!(
+		error.message,
+		"unbalancedTransactionCurrency: Lines in USD do not balance: 5000 Dr vs 4000 Cr.; \
+		 unbalancedFunctional: Journal does not balance in GBP: 4000 Dr vs 3200 Cr."
+	);
+	assert_eq!(f.ok("listJournals", json!({})).await, json!([]));
+}
+
+/// A write a restored unique key refuses is answered as a validation error
+/// the person can act on, never as a server error; other database errors
+/// keep their general answer.
+#[tokio::test]
+async fn a_taken_unique_key_is_a_validation_error_not_a_server_error() {
+	let f = F::new().await;
+	let contact = || NewContact {
+		entity_id: f.k,
+		name: "Imported customer".into(),
+		email: None,
+		phone: None,
+		tax_number: None,
+		address_lines: None,
+		city: None,
+		region: None,
+		postal_code: None,
+		country_code: None,
+		is_customer: true,
+		is_supplier: false,
+		source_id: Some("xero-contact-1".into()),
+		archived_at: None,
+	};
+	contact().insert(f.db()).await.unwrap();
+	let conflict = contact().insert(f.db()).await.unwrap_err();
+	assert!(conflict.is_conflict());
+	let answer = taken("A customer in this file is already imported.")(conflict);
+	assert_eq!(answer.code, BAD);
+	assert_eq!(answer.message, "A customer in this file is already imported.");
+	let other = taken("unused")(openbudget_db::DbError::Stale {
+		table: "contact".into(),
+	});
+	assert_eq!(other.status, StatusCode::INTERNAL_SERVER_ERROR);
+}
+
 #[tokio::test]
 async fn lines_keep_input_order_over_twenty_saves() {
 	let f = F::new().await;

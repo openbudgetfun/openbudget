@@ -60,7 +60,9 @@ pub(crate) async fn attach_money_account(
 	.await?;
 	record(tx, e, user, &a, Some(account.id)).await?;
 	account.ledger_account_id = Some(a.id.uuid());
-	account.save(tx).await?;
+	account.save(tx).await.map_err(taken(
+		"This account is already linked to the books. Try again.",
+	))?;
 	Ok(())
 }
 
@@ -93,7 +95,8 @@ pub(super) async fn enable(tx: &Tx, e: &mut Entity, user: User) -> Outcome<Value
 			archived_at: None,
 		}
 		.insert(tx)
-		.await?;
+		.await
+		.map_err(taken("The books are already set up for this budget."))?;
 	}
 	let mut accounts = Account::query()
 		.filter(|a| a.entity_id.eq(e.id) & a.balance_source.eq("transactions".to_owned()))
@@ -212,7 +215,8 @@ pub(super) async fn mutate(tx: &Tx, e: &Entity, user: User, m: &str, v: &Value) 
 		archived_at: None,
 	}
 	.insert(tx)
-	.await?;
+	.await
+	.map_err(taken("That account code or role is already in use."))?;
 	record(tx, e, user, &a, None).await?;
 	Ok(json!(ledger_account_json(&a)))
 }
