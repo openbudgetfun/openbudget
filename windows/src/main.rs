@@ -60,7 +60,8 @@ mod application {
 		super::generated::configure(&mut app);
 		let wake = PluginWake::new()?;
 		let mut plugins = PluginHost::new(wake.notify());
-		http::install(&mut plugins, &mut app)?;
+		http::register_links();
+		http::install(&mut plugins, &mut app, parent(&window))?;
 		let (width, height) = window.client_size()?;
 		app.start(width, height)?;
 		plugins.pump(&mut app)?;
@@ -103,7 +104,7 @@ mod application {
 		host.replace_guest(wasm)?;
 		plugins.reset();
 		super::generated::configure(host);
-		http::install(plugins, host)?;
+		http::install(plugins, host, parent(window))?;
 		let (width, height) = window.client_size()?;
 		host.start(width, height)?;
 		host.pump_timers()?;
@@ -273,6 +274,11 @@ mod application {
 		}
 
 		host.set_viewport(width, height);
+	}
+
+	/// The window's handle, as the file dialog's parent.
+	fn parent(window: &WindowsWindow) -> isize {
+		window.handle().0 as isize
 	}
 
 	fn close_failed(window: &WindowsWindow) {

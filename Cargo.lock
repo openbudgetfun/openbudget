@@ -3433,6 +3433,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "leptoskit_plugin_deep_link"
+version = "0.5.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4dbefbc224e3495bf9e92b80e01d271e5145ac46da3991f643af0558cf453797"
+dependencies = [
+ "leptoskit_bridge",
+ "thiserror 2.0.21",
+ "url",
+]
+
+[[package]]
 name = "leptoskit_plugin_devtools"
 version = "0.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4644,6 +4655,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "openbudget-desktop-host"
+version = "0.1.0"
+dependencies = [
+ "futures",
+ "leptoskit_bridge",
+ "leptoskit_plugin_deep_link",
+ "leptoskit_plugin_document_picker",
+ "raw-window-handle",
+ "windows 0.61.3",
+]
+
+[[package]]
 name = "openbudget-intake"
 version = "0.1.0"
 dependencies = [
@@ -4864,6 +4887,7 @@ dependencies = [
  "leptoskit_plugin_store",
  "leptoskit_plugin_web_auth",
  "leptoskit_plugin_web_browser",
+ "openbudget-desktop-host",
 ]
 
 [[package]]
@@ -4901,9 +4925,11 @@ dependencies = [
  "leptoskit_bridge_ffi",
  "leptoskit_config",
  "leptoskit_plugin_http",
+ "leptoskit_plugin_linking",
  "leptoskit_plugin_secure_store",
  "leptoskit_plugin_store",
  "leptoskit_plugin_web_auth",
+ "openbudget-desktop-host",
  "serde_json",
  "windows 0.61.3",
 ]

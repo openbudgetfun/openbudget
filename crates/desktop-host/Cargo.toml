@@ -1,0 +1,21 @@
+[package]
+name = "openbudget-desktop-host"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Host-side pieces the Windows runner installs itself: the document picker, the inbound link queue and the openbudget: protocol registration."
+
+[dependencies]
+leptoskit_bridge = { workspace = true }
+leptoskit_plugin_deep_link = { workspace = true }
+
+[target.'cfg(any(target_os = "windows", target_os = "macos", all(target_os = "linux", not(target_env = "ohos"))))'.dependencies]
+futures = { version = "0.3", default-features = false, features = ["std", "executor"] }
+leptoskit_plugin_document_picker = { workspace = true }
+
+[dev-dependencies]
+raw-window-handle = "0.6"
+
+[target.'cfg(target_os = "windows")'.dependencies]
+raw-window-handle = "0.6"
+windows = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Registry"] }

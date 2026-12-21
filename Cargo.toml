@@ -9,6 +9,7 @@ resolver = "2"
 members = [
   "android",
   "crates/agent-views",
+  "crates/desktop-host",
   "crates/gemma",
   "crates/intake",
   "crates/messages",
@@ -48,6 +49,7 @@ leptoskit_l10n = { version = "0.5.1", default-features = false }
 leptoskit_l10n_codegen = { version = "0.5.1", default-features = false }
 leptoskit_mcp = { version = "0.5.1", default-features = false }
 leptoskit_native = { version = "0.5.1", default-features = false }
+leptoskit_plugin_deep_link = { version = "0.5.1", default-features = false }
 leptoskit_plugin_document_picker = { version = "0.5.1", default-features = false }
 leptoskit_plugin_http = { version = "0.5.1", default-features = false }
 leptoskit_plugin_linking = { version = "0.5.1", default-features = false }

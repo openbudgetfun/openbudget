@@ -12,9 +12,11 @@ crate-type = ["staticlib"]
 leptoskit_bridge_ffi = { workspace = true, features = ["async-host"] }
 leptoskit = { workspace = true, features = ["wasm", "rive", "windows", "codepush-http"] }
 leptoskit_plugin_http = { workspace = true, features = ["async-host"] }
+leptoskit_plugin_linking = { workspace = true }
 leptoskit_plugin_secure_store = { workspace = true }
 leptoskit_plugin_store = { workspace = true }
 leptoskit_plugin_web_auth = { workspace = true }
+openbudget-desktop-host = { path = "../crates/desktop-host" }
 windows = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging"] }
 
 [build-dependencies]
