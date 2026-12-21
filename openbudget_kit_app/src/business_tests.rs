@@ -155,6 +155,7 @@ fn answer(path: &str, body: &Value) -> Value {
 		"receipt/listForJournal" => receipts(journal),
 		"tax/getProfile" => json!({"entityId": "book", "profileJson": "{}"}),
 		"tax/getReport" => report(),
+		"tax/listDeadlines" => json!([]),
 		"agent/listConversations" => {
 			json!([{"id": "c1", "entityId": "book", "title": "Holiday money"}])
 		}

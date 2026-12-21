@@ -109,6 +109,8 @@ pub enum ServerException {
 	RefreshTokenNotFound,
 	RefreshTokenMalformed,
 	RefreshTokenInvalidSecret,
+	TaxRulesUnavailable,
+	TaxWrite(tax::WriteProblem),
 	FxRateUnavailable,
 	JournalDraftChanged,
 	/// More wallet previews than the server allows in an hour.
@@ -597,7 +599,8 @@ impl Client {
 			.send_post_raw(url, req_content_type, accept, payload, token, 8 * 1024 * 1024)
 			.await?;
 		if status != 200 {
-			let mut exception = parse_server_exception(content_type.as_deref(), &response_body);
+			let mut exception =
+				parse_server_exception(endpoint, content_type.as_deref(), &response_body);
 			if matches!(endpoint, "ledger" | "invoice")
 				&& exception == Some(ServerException::Validation)
 			{
@@ -1031,7 +1034,7 @@ fn decode_payload_value(
 	}
 }
 
-fn parse_server_exception(content_type: Option<&str>, body: &[u8]) -> Option<ServerException> {
+fn parse_server_exception(endpoint: &str, content_type: Option<&str>, body: &[u8]) -> Option<ServerException> {
 	let v = decode_payload_value(content_type, body).ok()?;
 	let name = v
 		.get("code")
@@ -1042,6 +1045,7 @@ fn parse_server_exception(content_type: Option<&str>, body: &[u8]) -> Option<Ser
 		"RefreshTokenNotFoundException" => ServerException::RefreshTokenNotFound,
 		"RefreshTokenMalformedException" => ServerException::RefreshTokenMalformed,
 		"RefreshTokenInvalidSecretException" => ServerException::RefreshTokenInvalidSecret,
+		"TaxRulesUnavailableException" => ServerException::TaxRulesUnavailable,
 		"FxRateUnavailableException" => ServerException::FxRateUnavailable,
 		"JournalDraftChangedException" => ServerException::JournalDraftChanged,
 		"WalletPreviewRateLimitedException" => ServerException::WalletPreviewRateLimited,
@@ -1056,6 +1060,10 @@ fn parse_server_exception(content_type: Option<&str>, body: &[u8]) -> Option<Ser
 				.unwrap_or(PasswordResetReason::Unknown);
 			ServerException::PasswordReset(reason)
 		}
+		"ValidationException" if endpoint == "tax" => v.get("message").and_then(serde_json::Value::as_str)
+			.and_then(tax::write_problem)
+			.map(ServerException::TaxWrite)
+			.unwrap_or(ServerException::Validation),
 		"ValidationException" => ServerException::Validation,
 		"NotFoundException" => ServerException::NotFound,
 		"ForbiddenException" => ServerException::Forbidden,

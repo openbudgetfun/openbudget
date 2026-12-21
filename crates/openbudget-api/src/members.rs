@@ -48,6 +48,7 @@ pub struct EntityMember {
 	/// A name or email to show, when the server knows one.
 	#[serde(default)]
 	pub label: Option<String>,
+	#[serde(default)]
 	pub is_you: bool,
 }
 
@@ -228,6 +229,14 @@ mod tests {
 		assert!(EntityRole::Admin.can_manage(EntityRole::Viewer));
 		assert!(!EntityRole::Editor.can_manage(EntityRole::Viewer));
 		assert!(!EntityRole::Owner.can_manage(EntityRole::Owner));
+	}
+
+	#[test]
+	fn member_identity_can_be_matched_by_id_without_is_you() {
+		let member: super::EntityMember =
+			serde_json::from_str(r#"{"userId":"a","role":"accountant"}"#).unwrap();
+		assert!(!member.is_you);
+		assert_eq!(member.user_id, "a");
 	}
 
 	#[test]

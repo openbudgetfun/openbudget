@@ -42,7 +42,7 @@ tui = ["native", "leptoskit/tui"]
 csr = ["web", "leptoskit/csr"]
 extension = ["csr", "leptoskit/extension"]
 hydrate = ["web", "leptoskit/hydrate"]
-ssr = ["web", "leptoskit/ssr", "leptoskit/server", "leptoskit_router/ssr", "dep:url"]
+ssr = ["web", "leptoskit/ssr", "leptoskit/server", "leptoskit_router/ssr"]
 # The DevTools agents; `leptoskit dev` turns this on, `leptoskit build` never does.
 devtools = ["leptoskit/devtools"]
 
@@ -69,7 +69,7 @@ leptoskit = { workspace = true }
 leptoskit_plugin_gemma = { path = "../crates/gemma" }
 leptoskit_router = { workspace = true }
 leptoskit_skribble = { workspace = true }
-url = { version = "2", optional = true }
+url = "2"
 # The embedded wasm-bindgen CLI accepts exactly its matching library version.
 wasm-bindgen = { version = "=0.2.129", optional = true }
 

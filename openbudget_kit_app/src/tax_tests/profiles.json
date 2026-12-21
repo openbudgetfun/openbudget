@@ -1,0 +1,503 @@
+[
+  {
+    "answers": [
+      [
+        "salesTaxRegistered",
+        true
+      ],
+      [
+        "taxResident",
+        false
+      ],
+      [
+        "usPerson",
+        true
+      ],
+      [
+        "scottishTaxpayer",
+        true
+      ],
+      [
+        "studentLoanPlan",
+        "plan5"
+      ],
+      [
+        "postgraduateLoan",
+        true
+      ]
+    ],
+    "expected": {
+      "jurisdiction": "GB",
+      "entityKind": "individual",
+      "salesTaxRegistered": true,
+      "taxResident": false,
+      "usPerson": true,
+      "scottishTaxpayer": true,
+      "studentLoanPlan": "plan5",
+      "postgraduateLoan": true
+    }
+  },
+  {
+    "answers": [
+      [
+        "salesTaxRegistered",
+        true
+      ],
+      [
+        "taxResident",
+        true
+      ],
+      [
+        "usPerson",
+        true
+      ],
+      [
+        "scottishTaxpayer",
+        true
+      ],
+      [
+        "studentLoanPlan",
+        "plan4"
+      ],
+      [
+        "postgraduateLoan",
+        true
+      ],
+      [
+        "associatedCompanies",
+        "3"
+      ]
+    ],
+    "expected": {
+      "jurisdiction": "GB",
+      "entityKind": "company",
+      "salesTaxRegistered": true,
+      "taxResident": true,
+      "usPerson": true,
+      "scottishTaxpayer": true,
+      "studentLoanPlan": "plan4",
+      "postgraduateLoan": true,
+      "associatedCompanies": 3,
+      "accountingPeriodEndMonth": 5,
+      "accountingPeriodEndDay": 30
+    }
+  },
+  {
+    "answers": [
+      [
+        "salesTaxRegistered",
+        true
+      ],
+      [
+        "taxResident",
+        true
+      ],
+      [
+        "usPerson",
+        true
+      ],
+      [
+        "filingStatus",
+        "marriedFilingJointly"
+      ],
+      [
+        "taxpayerHasSsn",
+        false
+      ],
+      [
+        "spouseHasSsn",
+        false
+      ],
+      [
+        "taxpayer65OrOlder",
+        true
+      ],
+      [
+        "spouse65OrOlder",
+        true
+      ],
+      [
+        "dependentsUnder17",
+        "2"
+      ],
+      [
+        "dependents17OrOlder",
+        "1"
+      ],
+      [
+        "dependentsHaveSsn",
+        true
+      ],
+      [
+        "foreignEarnedIncomeExclusionMinor",
+        "5,000.50"
+      ]
+    ],
+    "expected": {
+      "jurisdiction": "US",
+      "entityKind": "individual",
+      "filingStatus": "marriedFilingJointly",
+      "homeOfficeMethod": "simplified",
+      "specifiedServiceTrade": false,
+      "foreignEarnedIncomeExclusionMinor": 500050,
+      "taxpayer65OrOlder": true,
+      "spouse65OrOlder": true,
+      "taxpayerHasSsn": false,
+      "spouseHasSsn": false,
+      "dependents": [
+        {
+          "underSeventeen": true,
+          "hasValidSsn": true
+        },
+        {
+          "underSeventeen": true,
+          "hasValidSsn": true
+        },
+        {
+          "underSeventeen": false,
+          "hasValidSsn": true
+        }
+      ],
+      "salesTaxRegistered": true,
+      "taxResident": true,
+      "usPerson": true
+    }
+  },
+  {
+    "answers": [
+      [
+        "salesTaxRegistered",
+        true
+      ],
+      [
+        "taxResident",
+        true
+      ],
+      [
+        "usPerson",
+        true
+      ],
+      [
+        "filingStatus",
+        "headOfHousehold"
+      ],
+      [
+        "specifiedServiceTrade",
+        true
+      ],
+      [
+        "homeOfficeMethod",
+        "regular"
+      ]
+    ],
+    "expected": {
+      "jurisdiction": "US",
+      "entityKind": "soleTrader",
+      "filingStatus": "headOfHousehold",
+      "homeOfficeMethod": "regular",
+      "specifiedServiceTrade": true,
+      "foreignEarnedIncomeExclusionMinor": 0,
+      "taxpayer65OrOlder": false,
+      "spouse65OrOlder": false,
+      "taxpayerHasSsn": true,
+      "spouseHasSsn": true,
+      "dependents": [],
+      "salesTaxRegistered": true,
+      "taxResident": true,
+      "usPerson": true
+    }
+  },
+  {
+    "answers": [
+      [
+        "salesTaxRegistered",
+        true
+      ],
+      [
+        "taxResident",
+        true
+      ],
+      [
+        "usPerson",
+        true
+      ],
+      [
+        "filingStatus",
+        "marriedFilingSeparately"
+      ]
+    ],
+    "expected": {
+      "jurisdiction": "US",
+      "entityKind": "company",
+      "filingStatus": "marriedFilingSeparately",
+      "homeOfficeMethod": "simplified",
+      "specifiedServiceTrade": false,
+      "foreignEarnedIncomeExclusionMinor": 0,
+      "taxpayer65OrOlder": false,
+      "spouse65OrOlder": false,
+      "taxpayerHasSsn": true,
+      "spouseHasSsn": true,
+      "dependents": [],
+      "salesTaxRegistered": true,
+      "taxResident": true,
+      "usPerson": true
+    }
+  },
+  {
+    "answers": [
+      [
+        "salesTaxRegistered",
+        true
+      ],
+      [
+        "taxResident",
+        true
+      ],
+      [
+        "usPerson",
+        true
+      ],
+      [
+        "annualRentMinor",
+        "1,200,000.50"
+      ],
+      [
+        "smallCompanyCeiling",
+        "ntaaIntended"
+      ],
+      [
+        "mneGroupMember",
+        true
+      ]
+    ],
+    "expected": {
+      "jurisdiction": "NG",
+      "entityKind": "individual",
+      "smallCompanyCeiling": "ntaaIntended",
+      "mneGroupMember": true,
+      "annualRentMinor": 120000050,
+      "salesTaxRegistered": true,
+      "taxResident": true,
+      "usPerson": true
+    }
+  },
+  {
+    "answers": [
+      [
+        "salesTaxRegistered",
+        true
+      ],
+      [
+        "taxResident",
+        true
+      ],
+      [
+        "usPerson",
+        true
+      ],
+      [
+        "annualRentMinor",
+        "250000"
+      ],
+      [
+        "smallCompanyCeiling",
+        "ntaGazette"
+      ],
+      [
+        "mneGroupMember",
+        true
+      ]
+    ],
+    "expected": {
+      "jurisdiction": "NG",
+      "entityKind": "company",
+      "smallCompanyCeiling": "ntaGazette",
+      "mneGroupMember": true,
+      "annualRentMinor": 25000000,
+      "salesTaxRegistered": true,
+      "taxResident": true,
+      "usPerson": true
+    }
+  },
+  {
+    "answers": [
+      [
+        "salesTaxRegistered",
+        true
+      ],
+      [
+        "taxResident",
+        true
+      ],
+      [
+        "usPerson",
+        true
+      ],
+      [
+        "jointAssessment",
+        true
+      ],
+      [
+        "spouseEmployed",
+        true
+      ],
+      [
+        "churchTax",
+        true
+      ],
+      [
+        "churchTaxState",
+        "bayern"
+      ],
+      [
+        "children",
+        "2"
+      ],
+      [
+        "statutoryPensionMinor",
+        "4800.25"
+      ],
+      [
+        "commuteKmOneWay",
+        "25"
+      ],
+      [
+        "commuteDays",
+        "220"
+      ],
+      [
+        "smallBusinessExemption",
+        false
+      ]
+    ],
+    "expected": {
+      "jurisdiction": "DE",
+      "entityKind": "individual",
+      "jointAssessment": true,
+      "churchTax": true,
+      "smallBusinessExemption": false,
+      "einkunftsArt": "gewerblich",
+      "children": 2,
+      "spouseEmployed": true,
+      "statutoryPensionMinor": 480025,
+      "previousYearTurnoverMinor": 0,
+      "commuteKmOneWay": 25,
+      "commuteDays": 220,
+      "salesTaxRegistered": true,
+      "taxResident": true,
+      "usPerson": true,
+      "churchTaxState": "bayern"
+    }
+  },
+  {
+    "answers": [
+      [
+        "salesTaxRegistered",
+        true
+      ],
+      [
+        "taxResident",
+        true
+      ],
+      [
+        "usPerson",
+        true
+      ],
+      [
+        "jointAssessment",
+        true
+      ],
+      [
+        "churchTax",
+        true
+      ],
+      [
+        "churchTaxState",
+        "nordrheinWestfalen"
+      ],
+      [
+        "einkunftsArt",
+        "freiberuflich"
+      ],
+      [
+        "previousYearTurnoverMinor",
+        "17500"
+      ],
+      [
+        "smallBusinessExemption",
+        false
+      ]
+    ],
+    "expected": {
+      "jurisdiction": "DE",
+      "entityKind": "soleTrader",
+      "jointAssessment": true,
+      "churchTax": true,
+      "smallBusinessExemption": false,
+      "einkunftsArt": "freiberuflich",
+      "children": 0,
+      "spouseEmployed": false,
+      "statutoryPensionMinor": 0,
+      "previousYearTurnoverMinor": 1750000,
+      "commuteKmOneWay": 0,
+      "commuteDays": 0,
+      "salesTaxRegistered": true,
+      "taxResident": true,
+      "usPerson": true,
+      "churchTaxState": "nordrheinWestfalen"
+    }
+  },
+  {
+    "answers": [
+      [
+        "salesTaxRegistered",
+        true
+      ],
+      [
+        "taxResident",
+        true
+      ],
+      [
+        "usPerson",
+        null
+      ],
+      [
+        "jointAssessment",
+        true
+      ],
+      [
+        "churchTax",
+        true
+      ],
+      [
+        "churchTaxState",
+        "hessen"
+      ],
+      [
+        "previousYearTurnoverMinor",
+        "90000.50"
+      ],
+      [
+        "smallBusinessExemption",
+        false
+      ]
+    ],
+    "expected": {
+      "jurisdiction": "DE",
+      "entityKind": "company",
+      "jointAssessment": true,
+      "churchTax": true,
+      "smallBusinessExemption": false,
+      "einkunftsArt": "gewerblich",
+      "children": 0,
+      "spouseEmployed": false,
+      "statutoryPensionMinor": 0,
+      "previousYearTurnoverMinor": 9000050,
+      "commuteKmOneWay": 0,
+      "commuteDays": 0,
+      "salesTaxRegistered": true,
+      "taxResident": true,
+      "churchTaxState": "hessen"
+    }
+  }
+]

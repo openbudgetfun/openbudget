@@ -33,6 +33,7 @@ use crate::components::calm_forms;
 use crate::components::ledger_icons::Icon;
 use crate::components::ledger_layout;
 use crate::components::sketch::SketchPrimary;
+use crate::components::tax::coding;
 use crate::routes::Accounts;
 use crate::services::register;
 use crate::services::tasks;
@@ -175,6 +176,15 @@ impl Ledger {
 			})
 			.cloned()
 			.collect();
+		let tax = if rows.len() != checked.len() || rows.iter().any(|row| row.lines.is_empty()) {
+			Text(En.tax_missing_row())
+		} else if rows.iter().any(locked) {
+			Text(En.tax_reconciled())
+		} else if rows.iter().any(|r| r.transfer_peer.is_some()) {
+			Text(En.tax_transfer())
+		} else {
+			self.tax_control(rows.iter().flat_map(|r| r.lines.clone()).collect())
+		};
 		let clear = self.clone();
 		let unclear = self.clone();
 		let cleared = rows.clone();
@@ -248,7 +258,8 @@ impl Ledger {
 							done.set(Selected::default())
 						})),
 				)
-				.children(choices),
+				.children(choices)
+				.child(ScrollView().class("max-h-80 w-full px-4").child(tax)),
 		)
 	}
 
@@ -626,6 +637,33 @@ impl Ledger {
 
 	/// A transaction's details: a header naming it, with its close control,
 	/// and the body below it.
+	fn tax_control(&self, lines: Vec<openbudget_api::TransactionLine>) -> Element {
+		if self.busy() {
+			return calm::disabled_reason(WAIT_FOR_CHANGE);
+		}
+		if lines
+			.iter()
+			.any(|line| line.id.is_none() || line.amount_minor.is_none())
+		{
+			return Text(En.tax_missing_row());
+		}
+		let ledger = self.clone();
+		coding::control(
+			&self.ctx.session,
+			&self.ctx.navigation,
+			&self.ctx.route.entity_id,
+			coding::Target::Lines(lines, self.account.currency_code.clone()),
+			move |_| {
+				ledger
+					.ctx
+					.memory
+					.update(|state| state.announce(En.tax_category_sheet_saved().into()));
+				ledger.selected.try_set(Selected::default());
+				ledger.load(false);
+			},
+		)
+	}
+
 	pub(super) fn details(&self, row: &TransactionView) -> (Element, Element) {
 		let name = table::title(row);
 		let transaction = &row.transaction;
@@ -795,6 +833,25 @@ impl Ledger {
 		}
 		if !self.writable() {
 			return (header, detail);
+		}
+		if row.transfer_peer.is_none() {
+			for (index, line) in row.lines.iter().enumerate() {
+				let amount = line
+					.amount_minor
+					.map(|n| budget_amount(n, &row.account_currency_code))
+					.unwrap_or_default();
+				let label = En.tax_line(&(index + 1).to_string());
+				let code = line
+					.tax_category_code
+					.as_deref()
+					.unwrap_or(En.tax_category_not_set());
+				detail = detail.child(
+					View()
+						.class("w-full gap-1")
+						.child(Text(format!("{label} · {amount} · {code}")).class("w-full text-sm"))
+						.child(self.tax_control(vec![line.clone()])),
+				);
+			}
 		}
 		let body = detail
 			.child(
