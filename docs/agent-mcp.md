@@ -88,15 +88,39 @@ clients such as Claude Code sign in with OAuth 2.1:
    (RFC 8414).
 3. It identifies itself with a client ID metadata document (Claude, ChatGPT) or
    registers dynamically at `POST /oauth/register` (RFC 7591, Gemini).
-4. `GET /oauth/authorize` enforces PKCE `S256` and RFC 8707 `resource`, sends
-   the browser to `/connect?request=<handle>`, and lets the person pick an
-   access level.
+4. `GET /oauth/authorize` enforces PKCE `S256` and RFC 8707 `resource`. A
+   browser that is not signed in to the server goes through `/oauth/continue`,
+   which only accepts an authorization request and sends it on to
+   `/connect?request=<handle>`. The handle is signed, expires after ten
+   minutes and carries no account. The `/connect` page signs the person in,
+   shows the app and its redirect host (`agentOAuth/describeRequest`), and
+   lets them pick an access level (`agentOAuth/approveRequest` or
+   `agentOAuth/denyRequest`). The level must be one the app asked for: an app
+   that asks for no `openbudget.*` scope is offered `read` or `propose`.
 5. `POST /oauth/token` issues access and refresh tokens (supporting both
    rotating public-client refresh tokens and Google's non-rotating refresh
    tokens). `POST /oauth/revoke` revokes grants cleanly.
 
+`approveRequest` also takes `entityIds`, a list of budget IDs the person can
+see. A connection given a list reaches only those budgets on every MCP call:
+other budgets are left out of `list_entities` and refused everywhere else. A
+connection approved without a list reaches every budget the person belongs to,
+and approving again without a list keeps the list chosen earlier. Membership
+is checked again on every call, so leaving a budget ends an app's access to
+it straight away.
+
 People see and disconnect connected AI apps under **Settings → AI apps**
-(`POST /agentOAuth/listConnections` and `POST /agentOAuth/disconnect`).
+(`POST /agentOAuth/listConnections` and `POST /agentOAuth/disconnect`). Both
+answer `NotFound` for an app that is not connected. Disconnecting revokes the
+app's tokens, so the next MCP call is refused.
+
+Two optional settings tune the sign-in. Each stops the server from starting
+when its value is malformed, rather than falling back to a default:
+
+| Setting                               | Purpose                                                                                                                                  |
+| ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `OPENBUDGET_AGENT_OAUTH_APP_SCHEMES`  | Comma-separated extra custom URL schemes desktop apps may redirect to (lowercase; `http`, `javascript`, `data` and similar are refused). |
+| `OPENBUDGET_OAUTH_TRUSTED_PROXY_HOPS` | Number of `X-Forwarded-For` entries your proxies append, from `0` to `10` (see Limits).                                                  |
 
 ## Protocol versions
 
@@ -403,7 +427,7 @@ from their own servers, so one address can stand for many people, and the
 limits only stop a single source flooding the server.
 
 Behind a load balancer every request comes from the balancer, so set
-`oauthTrustedProxyHops` to the number of `X-Forwarded-For` entries your proxies
+`OPENBUDGET_OAUTH_TRUSTED_PROXY_HOPS` to the number of `X-Forwarded-For` entries your proxies
 append. Google Cloud's external HTTPS load balancer appends the client's
 address and its own, so it is `2` there. Entries further left are written by
 the client and never trusted. Leave it unset when the server is reached
