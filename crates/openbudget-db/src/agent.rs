@@ -201,7 +201,13 @@ pub struct AgentView {
 /// person approved it. `leptoskit_idp` keeps the grant and its scopes; this
 /// narrows it to budgets. With no row, the app reaches every budget the
 /// person can read. Removed when the app is disconnected.
-#[table(name = "agent_connection_budget", unique(user_id, client_id))]
+// An account merge neither moves a budget choice to another person nor drops
+// it, which would widen the app's reach: the operator reconciles it.
+#[table(
+	name = "agent_connection_budget",
+	unique(user_id, client_id),
+	on_account_merge = custom
+)]
 #[derive(Clone)]
 pub struct AgentConnectionBudget {
 	pub id: Id<Self>,
@@ -224,7 +230,8 @@ pub struct AgentConnectionBudget {
 #[table(
 	name = "agent_connect_handoff",
 	unique(handle_hash, user_id),
-	index(expires_at)
+	index(expires_at),
+	on_account_merge = custom
 )]
 #[derive(Clone)]
 pub struct AgentConnectHandoff {

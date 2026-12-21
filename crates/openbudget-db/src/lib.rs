@@ -225,6 +225,8 @@ mod tests {
 		assert_eq!(
 			sensitive,
 			[
+				"agent_connect_handoff",
+				"agent_connection_budget",
 				"agent_provider_settings",
 				"entity_member",
 				"purchase_reference",
