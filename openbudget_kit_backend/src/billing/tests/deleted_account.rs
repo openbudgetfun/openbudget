@@ -137,7 +137,16 @@ async fn stripe_state_with(url: &str) -> BackendState {
 async fn deleted_account(state: &BackendState, name: &str) -> Id<AuthAccount> {
 	let user_id = user(state, name).await;
 	bind_customer(state, user_id).await;
-	checkout_binding(state, &format!("cs_{name}"), user_id, &customer_for(user_id)).await;
+	let session = format!("cs_{name}");
+	checkout_binding(state, &session, user_id, &customer_for(user_id)).await;
+	// The webhook is late enough that the checkout no longer blocks deletion.
+	// A fresh checkout must still block it (covered by lifecycle::tests::guards).
+	StripeCheckout::update()
+		.filter(|c| c.session_id.eq(session))
+		.set(|c| c.created_at, Utc::now() - Duration::days(1))
+		.run(&state.db)
+		.await
+		.unwrap();
 	state
 		.auth
 		.delete_account(user_id, &leptoskit_auth::RequestInfo::default())

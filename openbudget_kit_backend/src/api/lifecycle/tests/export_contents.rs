@@ -504,26 +504,35 @@ async fn every_table_that_names_a_budget_or_person_is_exported_or_says_why_not()
 	let _ = export::PAGE;
 }
 
-/// Columns naming a budget or a person that no foreign key deletes with
-/// it; account and budget deletion remove these rows themselves.
-const ERASED_BY_HAND: &[(&str, &str, &str)] = &[(
-	"agent_view",
-	"entity_id",
-	"saved views name their budget without a foreign key; `erase_budget` deletes them",
-)];
+/// References explicitly removed by erase_budget or cleared by account erasure.
+/// The shared-budget deletion test checks all three invitation references.
+const ERASED_BY_HAND: &[(&str, &str)] = &[
+	("agent_view", "entity_id"),
+	("entity_member", "invited_by_id"),
+	("entity_invite", "invited_by_id"),
+	("entity_invite", "accepted_by_id"),
+];
+
+/// These record who acted in a budget, not who owns the row. Deleting a
+/// member must preserve another owner's books and import history. Deleting
+/// the budget must cascade to each of these tables.
+const BUDGET_HISTORY: &[(&str, &str)] = &[
+	("audit_event", "actor_id"),
+	("data_import", "user_id"),
+	("journal", "posted_by"),
+	("ledger_period_lock", "set_by"),
+];
 
 /// The one foreign key allowed to refuse a deletion: a posted journal line
 /// keeps its ledger account, and erasing a budget deletes journals first.
 const RESTRICT_ALLOWED: &[(&str, &str)] = &[("journal_line", "ledger_account_id")];
 
 fn names_a_budget_or_person_column(column: &str) -> bool {
-	matches!(column, "entity_id" | "user_id" | "owner_id") || column.ends_with("_by") || column.ends_with("_by_id")
+	matches!(column, "entity_id" | "user_id" | "owner_id" | "actor_id") || column.ends_with("_by") || column.ends_with("_by_id")
 }
 
-/// Deleting an account or a budget leaves nothing of either behind: every
-/// column that names one goes with it through its foreign key (deleted, or
-/// cleared for a column that only records who did something), or is erased
-/// by hand. No foreign key refuses the deletion except the one listed.
+/// Every ownership reference must be removed. References to a past actor
+/// can outlive that member only in the budget's own history.
 #[tokio::test]
 async fn every_column_naming_a_budget_or_person_goes_with_it() {
 	let state = new_state().await;
@@ -541,8 +550,14 @@ async fn every_column_naming_a_budget_or_person_goes_with_it() {
 					&& is_budget_or_person(to)
 					&& (on_delete == "CASCADE" || (on_delete == "SET NULL" && column != "entity_id" && column != "user_id"))
 			});
-			let by_hand = ERASED_BY_HAND.iter().any(|(t, c, _)| t == table && c == column);
-			if !goes && !by_hand {
+			let key = (table.as_str(), column.as_str());
+			if BUDGET_HISTORY.contains(&key) {
+				assert!(shape.keys.iter().any(|(from, to, action)| {
+					from == "entity_id" && to == "entity" && action == "CASCADE"
+				}), "{table}.{column} must go with its budget");
+				assert!(!shape.keys.iter().any(|(from, _, _)| from == column),
+					"{table}.{column} must remain independent of the actor's account");
+			} else if !goes && !ERASED_BY_HAND.contains(&key) {
 				left_behind.push(format!("{table}.{column}"));
 			}
 		}
@@ -557,7 +572,7 @@ async fn every_column_naming_a_budget_or_person_goes_with_it() {
 		"give these a cascading foreign key, or erase them by hand and list them in ERASED_BY_HAND: {left_behind:?}"
 	);
 	assert!(refusing.is_empty(), "these foreign keys would refuse a deletion: {refusing:?}");
-	for (table, column, _) in ERASED_BY_HAND {
+	for (table, column) in ERASED_BY_HAND.iter().chain(BUDGET_HISTORY) {
 		assert!(tables[*table].columns.contains(*column), "{table}.{column} is not a column");
 	}
 	for (table, column) in RESTRICT_ALLOWED {

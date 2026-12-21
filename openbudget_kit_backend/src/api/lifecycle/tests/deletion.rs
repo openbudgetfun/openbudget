@@ -552,6 +552,47 @@ async fn join(state: &BackendState, owner: &Person, member: &Person, name: &str)
 }
 
 #[tokio::test]
+async fn a_departing_editor_cannot_remove_another_owners_lock_or_import_history() {
+	let state = new_state().await;
+	let editor = sign_up(&state).await;
+	let owner = sign_up(&state).await;
+	let shared = join(&state, &owner, &editor, "Shared records").await;
+	let budget: Id<Entity> = id_of(&shared);
+	let lock = openbudget_db::NewLedgerPeriodLock {
+		entity_id: budget,
+		lock_date: Utc::now() - Duration::days(1),
+		set_by: editor.user,
+	}
+	.insert(&state.db)
+	.await
+	.unwrap();
+	let import = openbudget_db::NewDataImport {
+		entity_id: budget,
+		user_id: editor.user,
+		source: "csv".into(),
+		status: "applied".into(),
+		file_names: openbudget_db::Json(vec!["statement.csv".into()]),
+		summary: None,
+		progress: None,
+		error: None,
+		applied_at: Some(Utc::now()),
+	}
+	.insert(&state.db)
+	.await
+	.unwrap();
+
+	ok(delete(&state, &editor).await);
+	let locks = openbudget_db::LedgerPeriodLock::query().filter(|row| row.id.eq(lock.id));
+	let imports = openbudget_db::DataImport::query().filter(|row| row.id.eq(import.id));
+	assert_eq!(locks.count(&state.db).await.unwrap(), 1);
+	assert_eq!(imports.count(&state.db).await.unwrap(), 1);
+
+	ok(delete(&state, &owner).await);
+	assert_eq!(openbudget_db::LedgerPeriodLock::query().count(&state.db).await.unwrap(), 0);
+	assert_eq!(openbudget_db::DataImport::query().count(&state.db).await.unwrap(), 0);
+}
+
+#[tokio::test]
 async fn a_shared_budget_the_person_owns_goes_and_their_memberships_elsewhere_end() {
 	let state = new_state().await;
 	let leaver = sign_up(&state).await;
