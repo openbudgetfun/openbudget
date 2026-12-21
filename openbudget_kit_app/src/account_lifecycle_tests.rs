@@ -27,6 +27,8 @@ use crate::test_api::*;
 
 const RENEWING: &str = "Cancel your OpenBudget Plus subscription before deleting your account.";
 const FAILED: &str = "Could not delete your account. Please try again.";
+const UNKNOWN: &str =
+	"Could not confirm whether your account was deleted. Check your connection, then open this page again.";
 /// What the stub server says in a refusal: never shown as it is.
 const SERVER_WORDS: &str = "The server's own wording for this refusal.";
 const PAYING: &str = "A payment you started for OpenBudget Plus may still be in progress. Try again once it shows as paid, or in two hours.";
@@ -114,10 +116,23 @@ async fn delete_page(api: &mut Fixture) -> (WidgetTester, Navigation) {
 	(tester, navigation)
 }
 
-/// Opens the confirmation and confirms.
+/// Types what the final button asks for: the fixture's session has no
+/// remembered email, so the page asks for the fixed word.
+pub(crate) fn type_confirmation(tester: &mut WidgetTester) {
+	tester
+		.enter_text(
+			&Finder::label(En.account_life_confirm_type_word()),
+			En.account_life_confirm_word(),
+		)
+		.unwrap();
+	tester.pump();
+}
+
+/// Opens the confirmation, types the confirmation and confirms.
 async fn confirm(tester: &mut WidgetTester) {
 	press(tester, &button("Delete My Account")).await;
 	wait_for(tester, "Delete your account?").await;
+	type_confirmation(tester);
 	press(tester, &button("Delete Forever")).await;
 }
 
@@ -475,8 +490,46 @@ async fn a_lost_reply_finds_the_account_gone_and_signs_out() {
 		.await;
 }
 
+/// Answers the page's checks after a lost reply: the account is still
+/// there for the first `there` checks, then gone. Returns how many checks
+/// came once the page settles (on the sign-in page, or `wait_text`).
+async fn answer_checks(
+	api: &mut Fixture,
+	tester: &mut WidgetTester,
+	navigation: &Navigation,
+	there: usize,
+	wait_text: &str,
+) -> usize {
+	let mut checks = 0;
+	tokio::time::timeout(WAIT, async {
+		while navigation.current() != Route::Login && tester.find_all(&Finder::text(wait_text)).is_empty() {
+			tester.pump();
+			if let Ok(Some(request)) =
+				tokio::time::timeout(std::time::Duration::from_millis(5), api.requests.recv()).await
+			{
+				match request.path.as_str() {
+					"entity/list" if checks < there => {
+						checks += 1;
+						request.reply(json!([household()]));
+					}
+					"entity/list" => {
+						checks += 1;
+						request.fail(401, json!({"className": "AuthenticationRequiredException"}));
+					}
+					"account/list" => request.reply(json!([])),
+					"entity/get" => request.reply(household()),
+					other => panic!("unexpected request to {other}: {}", request.body),
+				}
+			}
+		}
+	})
+	.await
+	.expect("the page should settle");
+	checks
+}
+
 #[tokio::test]
-async fn a_lost_reply_finds_the_account_still_there_and_says_it_was_not_deleted() {
+async fn a_lost_reply_and_a_deletion_still_committing_finds_the_account_gone_on_a_later_check() {
 	LocalSet::new()
 		.run_until(async {
 			let mut api = Fixture::new().await;
@@ -485,36 +538,61 @@ async fn a_lost_reply_finds_the_account_still_there_and_says_it_was_not_deleted(
 			api.account_call("settings/deleteAccount", json!({}))
 				.await
 				.hang_up();
-			// The page asks whether the account is still there, and speaks
-			// only once the server answers.
-			let mut checked = false;
-			tokio::time::timeout(WAIT, async {
-				while tester.find_all(&Finder::text(FAILED)).is_empty() {
-					tester.pump();
-					if let Ok(Some(request)) =
-						tokio::time::timeout(std::time::Duration::from_millis(10), api.requests.recv()).await
-					{
-						match request.path.as_str() {
-							"entity/list" => {
-								checked = true;
-								request.reply(json!([household()]));
-							}
-							"account/list" => request.reply(json!([])),
-							"entity/get" => request.reply(household()),
-							other => panic!("unexpected request to {other}: {}", request.body),
-						}
-					}
-				}
-			})
-			.await
-			.expect("the page should say the account was not deleted");
-			assert!(checked, "the page asked the server first");
-			wait_for(&mut tester, FAILED).await;
+			// The first check runs before the deletion commits; a later one
+			// finds the account gone.
+			let checks = answer_checks(&mut api, &mut tester, &navigation, 1, UNKNOWN).await;
+			assert_eq!(navigation.current(), Route::Login);
+			assert_eq!(checks, 2);
+			assert!(!api.session.is_signed_in());
+			absent(&tester, &Finder::text(FAILED));
+		})
+		.await;
+}
+
+#[tokio::test]
+async fn a_lost_reply_with_the_account_still_there_says_it_could_not_be_confirmed() {
+	LocalSet::new()
+		.run_until(async {
+			let mut api = Fixture::new().await;
+			let (mut tester, navigation) = delete_page(&mut api).await;
+			confirm(&mut tester).await;
+			api.account_call("settings/deleteAccount", json!({}))
+				.await
+				.hang_up();
+			let checks = answer_checks(&mut api, &mut tester, &navigation, usize::MAX, UNKNOWN).await;
+			assert_eq!(checks, 4, "the page asks a few times before it speaks");
+			wait_for(&mut tester, UNKNOWN).await;
+			absent(&tester, &Finder::text(FAILED));
 			assert!(api.session.is_signed_in());
 			assert_eq!(
 				navigation.current(),
 				Route::DeleteAccount(DeleteAccount::new("home"))
 			);
+		})
+		.await;
+}
+
+#[tokio::test]
+async fn the_final_button_waits_for_the_accounts_email() {
+	LocalSet::new()
+		.run_until(async {
+			let mut api = Fixture::new().await;
+			api.session.remember_email("person@example.test");
+			let (mut tester, _) = delete_page(&mut api).await;
+			press(&mut tester, &button("Delete My Account")).await;
+			wait_for(&mut tester, "Delete your account?").await;
+			let label = En.account_life_confirm_type_email("person@example.test");
+			let forever = button("Delete Forever");
+			disabled(&tester, &forever);
+			crate::components::calm::assert_disabled_controls_say_why(&tester);
+
+			tester.enter_text(&Finder::label(&label), "someone@example.test").unwrap();
+			tester.pump();
+			disabled(&tester, &forever);
+			tester.enter_text(&Finder::label(&label), " Person@Example.test ").unwrap();
+			tester.pump();
+			enabled(&tester, &forever);
+			api.only_shell().await;
 		})
 		.await;
 }

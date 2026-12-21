@@ -2,6 +2,8 @@ use std::future::ready;
 
 use leptoskit_testing::Finder;
 use leptoskit_testing::Queries;
+use openbudget_messages::En;
+use openbudget_messages::Messages;
 use leptoskit::reactive::GetUntracked;
 use serde_json::json;
 use tokio::task::LocalSet;
@@ -543,6 +545,13 @@ async fn a_deleted_account_leaves_no_saved_sign_in_on_the_device() {
 						if asked == step && ready {
 							crate::test_api::press(&mut tester, &crate::test_api::button(label)).await;
 							asked += 1;
+						}
+						if asked == 1
+							&& !tester
+								.find_all(&Finder::label(En.account_life_confirm_type_word()))
+								.is_empty()
+						{
+							crate::account_lifecycle_tests::type_confirmation(&mut tester);
 						}
 					}
 					if let Ok(Some(request)) =

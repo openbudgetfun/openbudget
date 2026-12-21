@@ -1,14 +1,16 @@
-//! Deleting the account: what goes, one confirmation, and the server's
-//! answer in plain words.
+//! Deleting the account: what goes, one confirmation with the account's
+//! email typed out, and the server's answer in plain words.
 //!
 //! The server refuses while an OpenBudget Plus subscription renews or a
 //! payment may still complete, and the page says so. It asks for a sign-in
 //! from the last ten minutes: then the page offers to sign in again, and
-//! the sign-in sheet returns here. When no answer comes back, the page asks
-//! the server whether the account still exists before saying anything. On
+//! the sign-in sheet returns here. When no answer comes back, the deletion
+//! may still be running: the page asks a few times, a few seconds apart,
+//! whether the account still exists, and never says it failed. On
 //! success this device forgets the sign-in and opens the sign-in page; the
 //! server has already ended every session.
 
+use leptoskit::native::Keyboard;
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
 use leptoskit_router::Route;
@@ -21,6 +23,7 @@ use crate::components::calm;
 use crate::components::calm::Unavailable;
 use crate::components::sketch::SketchButton;
 use crate::components::sketch::SketchPrimary;
+use crate::components::sketch::labeled_editor;
 use crate::navigation;
 use crate::remember_keyed;
 use crate::routes::Login;
@@ -67,6 +70,16 @@ pub fn Page(route: &DeleteAccount, navigation: &Navigation) -> Element {
 	}
 	let generation = session.generation();
 	let stage = remember_keyed(&(&route.entity_id, generation, "delete-account"), Stage::default);
+	let typed = remember_keyed(&(&route.entity_id, generation, "delete-account-typed"), String::new);
+	// The account's email when this device knows it; otherwise a fixed word.
+	let email = session.email();
+	let (expected, prompt) = match &email {
+		Some(email) => (email.clone(), En.account_life_confirm_type_email(email)),
+		None => (
+			En.account_life_confirm_word().to_owned(),
+			En.account_life_confirm_type_word().to_owned(),
+		),
+	};
 
 	let back = {
 		let navigation = navigation.clone();
@@ -132,11 +145,11 @@ pub fn Page(route: &DeleteAccount, navigation: &Navigation) -> Element {
 					AccountDeletionRefusal::Other => Stage::Refused(En.account_life_delete_failed()),
 					AccountDeletionRefusal::NoAnswer => {
 						stage.try_set(Stage::Checking);
-						match still_exists(&session).await {
-							Some(true) => Stage::Refused(En.account_life_delete_failed()),
-							Some(false) => return session.forget_deleted_account(navigation).await,
-							None => Stage::Refused(En.account_life_delete_unknown()),
+						if gone_after_waiting(&session, generation).await {
+							return session.forget_deleted_account(navigation).await;
 						}
+						// It may still be deleting: never say it failed.
+						Stage::Refused(En.account_life_delete_unknown())
 					}
 				};
 				if session.generation() == generation {
@@ -173,6 +186,13 @@ pub fn Page(route: &DeleteAccount, navigation: &Navigation) -> Element {
 				Stage::Checking => Some(En.account_life_delete_checking()),
 				_ => None,
 			};
+			let matches = typed_matches(&typed.get(), &expected);
+			let field = TextInput()
+				.keyboard(Keyboard::Email)
+				.value(typed.get())
+				.placeholder(expected.clone())
+				.on_change(move |text| typed.set(text.to_owned()));
+			let reason = waiting.map(str::to_owned).or_else(|| (!matches).then(|| prompt.clone()));
 			View()
 				.role(Role::Group)
 				.aria_label(En.account_life_confirm_title())
@@ -180,19 +200,23 @@ pub fn Page(route: &DeleteAccount, navigation: &Navigation) -> Element {
 				.class(crate::theme::BG_MIST)
 				.child(Text(En.account_life_confirm_title()).class("text-lg font-semibold"))
 				.child(Text(En.account_life_confirm_body()).class("text-base"))
+				.child(labeled_editor(&prompt, field, 48))
 				.child(
 					View()
 						.class("flex-row flex-wrap items-center gap-3")
 						.child(
 							SketchPrimary(En.account_life_confirm_button())
 								.class("min-[600px]:w-auto")
-								.unavailable(waiting)
+								.unavailable(reason)
 								.on_press(delete),
 						)
 						.child(
 							calm::action(En.account_life_cancel())
 								.unavailable(waiting)
-								.on_press(move || keep.set(Stage::Reading)),
+								.on_press(move || {
+									typed.set(String::new());
+									keep.set(Stage::Reading);
+								}),
 						),
 				)
 				.children(waiting.map(calm::status))
@@ -235,6 +259,39 @@ pub fn Page(route: &DeleteAccount, navigation: &Navigation) -> Element {
 				.child(action),
 		),
 	)
+}
+
+/// Whether what was typed confirms: the email ignoring case and spaces
+/// around it, or the fixed word exactly.
+fn typed_matches(typed: &str, expected: &str) -> bool {
+	let typed = typed.trim();
+	if expected.contains('@') {
+		typed.eq_ignore_ascii_case(expected)
+	} else {
+		typed == expected
+	}
+}
+
+/// How many times, and how far apart, the page asks after a lost reply.
+const CHECKS: u32 = 4;
+const BETWEEN_CHECKS_MS: u32 = 3_000;
+
+/// Whether the account turned out to be gone, asking up to [`CHECKS`]
+/// times: a deletion that waited on a lock can commit after its reply was
+/// lost, so one "still there" settles nothing.
+async fn gone_after_waiting(session: &session::Session, generation: u64) -> bool {
+	for check in 0..CHECKS {
+		if session.generation() != generation {
+			return false;
+		}
+		if still_exists(session).await == Some(false) {
+			return true;
+		}
+		if check + 1 < CHECKS {
+			crate::services::reader::wait(BETWEEN_CHECKS_MS).await;
+		}
+	}
+	false
 }
 
 /// Whether the account still exists, asked after a deletion got no answer:
