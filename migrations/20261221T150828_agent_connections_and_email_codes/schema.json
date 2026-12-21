@@ -2052,6 +2052,173 @@
     },
     {
       "name": {
+        "name": "budget_change"
+      },
+      "comment": "One transaction's writes to one budget on PostgreSQL, waiting to be folded\ninto budget_revision. Bit n of areas is set when area n changed. No foreign\nkey, so writers never lock the budget row for it.",
+      "columns": [
+        {
+          "name": "id",
+          "type": {
+            "kind": "uuid"
+          },
+          "nullable": false
+        },
+        {
+          "name": "budget_id",
+          "type": {
+            "kind": "uuid"
+          },
+          "nullable": false
+        },
+        {
+          "name": "tx",
+          "type": {
+            "kind": "int64"
+          },
+          "nullable": false
+        },
+        {
+          "name": "areas",
+          "type": {
+            "kind": "int64"
+          },
+          "nullable": false
+        }
+      ],
+      "primary_key": [
+        "id"
+      ],
+      "indexes": [
+        {
+          "name": "budget_change_budget_id_tx_key",
+          "columns": [
+            "budget_id",
+            "tx"
+          ],
+          "unique": true
+        }
+      ]
+    },
+    {
+      "name": {
+        "name": "budget_revision"
+      },
+      "comment": "Folded counters, one row per budget that has changed, keyed by the\nbudget's UUID. A budget without a row reads as zero.",
+      "columns": [
+        {
+          "name": "id",
+          "type": {
+            "kind": "uuid"
+          },
+          "nullable": false
+        },
+        {
+          "name": "budget",
+          "type": {
+            "kind": "int64"
+          },
+          "nullable": false,
+          "default": {
+            "integer": 0
+          }
+        },
+        {
+          "name": "accounts",
+          "type": {
+            "kind": "int64"
+          },
+          "nullable": false,
+          "default": {
+            "integer": 0
+          }
+        },
+        {
+          "name": "register",
+          "type": {
+            "kind": "int64"
+          },
+          "nullable": false,
+          "default": {
+            "integer": 0
+          }
+        },
+        {
+          "name": "plan",
+          "type": {
+            "kind": "int64"
+          },
+          "nullable": false,
+          "default": {
+            "integer": 0
+          }
+        },
+        {
+          "name": "books",
+          "type": {
+            "kind": "int64"
+          },
+          "nullable": false,
+          "default": {
+            "integer": 0
+          }
+        },
+        {
+          "name": "members",
+          "type": {
+            "kind": "int64"
+          },
+          "nullable": false,
+          "default": {
+            "integer": 0
+          }
+        },
+        {
+          "name": "recurring",
+          "type": {
+            "kind": "int64"
+          },
+          "nullable": false,
+          "default": {
+            "integer": 0
+          }
+        },
+        {
+          "name": "tax",
+          "type": {
+            "kind": "int64"
+          },
+          "nullable": false,
+          "default": {
+            "integer": 0
+          }
+        },
+        {
+          "name": "planning",
+          "type": {
+            "kind": "int64"
+          },
+          "nullable": false,
+          "default": {
+            "integer": 0
+          }
+        },
+        {
+          "name": "proposals",
+          "type": {
+            "kind": "int64"
+          },
+          "nullable": false,
+          "default": {
+            "integer": 0
+          }
+        }
+      ],
+      "primary_key": [
+        "id"
+      ]
+    },
+    {
+      "name": {
         "name": "budget_template"
       },
       "comment": "Reusable monthly allocation template.",
