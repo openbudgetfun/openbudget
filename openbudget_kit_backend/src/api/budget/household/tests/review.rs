@@ -117,7 +117,7 @@ async fn a_foreign_currency_opening_balance_is_converted_for_every_report() {
 		&token,
 		"report",
 		"spending",
-		json!({"entityId": entity, "fromMonth": 202606, "toMonth": 202606, "grouping": "envelope"}),
+		json!({"entityId": entity, "fromMonth": 202606, "toMonth": 202606, "grouping": "envelope", "byMonth": false}),
 	)
 	.await;
 	let inflow: i64 = spending.as_array().unwrap().iter().map(|r| n(r, "inflowMinor")).sum();
