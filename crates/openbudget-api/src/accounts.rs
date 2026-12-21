@@ -187,6 +187,36 @@ pub struct Institution {
 	pub website: Option<String>,
 }
 
+/// The whole account as `account/get` answers it.
+///
+/// The bank link's identifiers are not part of it: a linked bank is
+/// managed, refreshed and removed through the bank-link calls, which name
+/// the connection themselves, and an account shows only what the bank
+/// last reported (`reported_balance_minor`, `reported_balance_at`).
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AccountView {
+	pub id: String,
+	pub entity_id: String,
+	pub name: String,
+	pub kind: AccountKind,
+	pub currency_code: String,
+	pub balance_source: AccountBalanceSource,
+	/// Account minor units.
+	pub balance_minor: i64,
+	pub on_budget: bool,
+	pub institution_id: Option<String>,
+	pub reported_balance_minor: Option<i64>,
+	pub reported_balance_at: Option<String>,
+	pub ledger_account_id: Option<String>,
+	pub reconciled_through_date: Option<String>,
+	pub note: Option<String>,
+	pub sort_order: i32,
+	pub closed_at: Option<String>,
+	pub created_at: String,
+	pub updated_at: String,
+}
+
 /// Fetch notes only when editing, keeping the register's lightweight rows.
 #[derive(Clone, Debug, Deserialize)]
 pub struct AccountNote {
@@ -210,6 +240,34 @@ impl Client {
 			.await?;
 		rows.retain(|row| row.closed_at.is_some() && row.entity_id == entity_id);
 		Ok(rows)
+	}
+
+	/// Loads one account in full.
+	pub async fn account(&self, token: &str, id: &str) -> Result<AccountView, Error> {
+		let row: AccountView = self
+			.call("account", "get", &serde_json::json!({"accountId": id}), Some(token))
+			.await?;
+		if row.id != id {
+			return Err(Error::InvalidPayload);
+		}
+		Ok(row)
+	}
+
+	/// Sets the order of a book's accounts. Supply every open account of
+	/// the book exactly once.
+	pub async fn reorder_accounts(
+		&self,
+		token: &str,
+		entity_id: &str,
+		account_ids: &[&str],
+	) -> Result<Vec<AccountView>, Error> {
+		self.call(
+			"account",
+			"reorder",
+			&serde_json::json!({"entityId": entity_id, "accountIds": account_ids}),
+			Some(token),
+		)
+		.await
 	}
 
 	pub async fn account_note(&self, token: &str, id: &str) -> Result<AccountNote, Error> {

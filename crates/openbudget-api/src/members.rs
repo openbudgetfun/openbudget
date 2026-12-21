@@ -71,6 +71,11 @@ pub struct EntityInviteCreated {
 	pub invite: EntityInvite,
 	/// Goes in the join link as `/join?invite=<token>`.
 	pub token: String,
+	/// Whether the server mailed the link to the invite's address. False
+	/// without an address, without mail set up, or when delivery failed:
+	/// the invite stands and the link can still be shared by hand.
+	#[serde(default)]
+	pub email_sent: bool,
 }
 
 /// What the join screen shows before someone accepts.

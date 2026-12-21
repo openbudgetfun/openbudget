@@ -3567,3 +3567,103 @@ async fn billing_reads_the_offer_and_classifies_rail_and_payment_refusals() {
 		}
 	}
 }
+
+/// Asserts one captured household request: its path, the caller's token
+/// and the exact body.
+async fn assert_call(capture: tokio::task::JoinHandle<(String, Value)>, path: &str, expected: Value) {
+	let (headers, body) = capture.await.unwrap();
+	assert!(headers.starts_with(&format!("POST /api/{path} ")), "{headers}");
+	assert!(headers.to_lowercase().contains("authorization: bearer test-token"));
+	assert_eq!(body, expected);
+}
+
+const ACCOUNT_VIEW: &str = r#"{"id":"account","entityId":"entity","name":"Current","kind":"checking","currencyCode":"GBP","balanceSource":"transactions","balanceMinor":-1250,"onBudget":true,"institutionId":null,"reportedBalanceMinor":4200,"reportedBalanceAt":"2026-12-01T08:00:00.000Z","ledgerAccountId":null,"reconciledThroughDate":null,"note":"Joint","sortOrder":2,"closedAt":null,"createdAt":"2026-01-01T00:00:00.000Z","updatedAt":"2026-12-01T08:00:00.000Z"}"#;
+
+#[tokio::test]
+async fn an_account_loads_in_full_and_accounts_reorder() {
+	let (url, capture) = server(200, ACCOUNT_VIEW).await;
+	let client = Client::new(Environment::Dev, Some(&url)).unwrap();
+	let account = client.account("test-token", "account").await.unwrap();
+	assert_eq!(account.kind, openbudget_api::AccountKind::Checking);
+	assert_eq!(account.balance_source, openbudget_api::AccountBalanceSource::Transactions);
+	assert_eq!((account.balance_minor, account.reported_balance_minor), (-1250, Some(4200)));
+	assert_eq!((account.note.as_deref(), account.sort_order), (Some("Joint"), 2));
+	assert_call(capture, "account/get", json!({"accountId": "account"})).await;
+
+	// An answer for another account is refused, as for the note.
+	let (url, _) = server(200, ACCOUNT_VIEW).await;
+	let client = Client::new(Environment::Dev, Some(&url)).unwrap();
+	assert!(matches!(client.account("test-token", "other").await, Err(Error::InvalidPayload)));
+
+	let (url, capture) = server(200, &format!("[{ACCOUNT_VIEW}]")).await;
+	let client = Client::new(Environment::Dev, Some(&url)).unwrap();
+	let ordered = client.reorder_accounts("test-token", "entity", &["account"]).await.unwrap();
+	assert_eq!(ordered[0].id, "account");
+	assert_call(capture, "account/reorder", json!({"entityId": "entity", "accountIds": ["account"]})).await;
+}
+
+#[tokio::test]
+async fn plan_groups_load_reorder_and_delete_and_an_envelope_loads() {
+	let group = json!({"id": "group", "entityId": "entity", "name": "Bills", "isHidden": false, "sortOrder": 0});
+	let (url, capture) = server(200, &group.to_string()).await;
+	let client = Client::new(Environment::Dev, Some(&url)).unwrap();
+	assert_eq!(client.category("test-token", "group").await.unwrap().name, "Bills");
+	assert_call(capture, "category/get", json!({"categoryId": "group"})).await;
+
+	let (url, capture) = server(200, &json!([group]).to_string()).await;
+	let client = Client::new(Environment::Dev, Some(&url)).unwrap();
+	let groups = client.reorder_categories("test-token", "entity", &["group"]).await.unwrap();
+	assert_eq!(groups[0].id.as_deref(), Some("group"));
+	assert_call(capture, "category/reorder", json!({"entityId": "entity", "categoryIds": ["group"]})).await;
+
+	let (url, capture) = server(200, "null").await;
+	let client = Client::new(Environment::Dev, Some(&url)).unwrap();
+	client.delete_category("test-token", "group").await.unwrap();
+	assert_call(capture, "category/delete", json!({"categoryId": "group"})).await;
+
+	let envelope = json!({"id": "rent", "entityId": "entity", "categoryId": "group", "name": "Rent",
+		"sortOrder": 0, "note": null, "taxCategoryCode": null, "isHidden": false});
+	let (url, capture) = server(200, &envelope.to_string()).await;
+	let client = Client::new(Environment::Dev, Some(&url)).unwrap();
+	assert_eq!(client.envelope("test-token", "rent").await.unwrap().category_id, "group");
+	assert_call(capture, "envelope/get", json!({"envelopeId": "rent"})).await;
+}
+
+#[tokio::test]
+async fn a_schedule_moves_account_and_pauses_through_update() {
+	let schedule = json!({
+		"id": "schedule", "entityId": "entity", "accountId": "savings", "description": "Rent",
+		"amountMinor": -12345, "frequency": "monthly", "nextDate": "2027-01-31T00:00:00.000Z", "isActive": true
+	});
+	let (url, capture) = server(200, &schedule.to_string()).await;
+	let client = Client::new(Environment::Dev, Some(&url)).unwrap();
+	let moved = client.move_recurring_to_account("test-token", "schedule", "savings").await.unwrap();
+	assert_eq!(moved.account_id, "savings");
+	assert_recurring_request(capture, "update", json!({"recurringTransactionId": "schedule", "accountId": "savings"})).await;
+
+	let mut paused = schedule.clone();
+	paused["isActive"] = json!(false);
+	let (url, capture) = server(200, &paused.to_string()).await;
+	let client = Client::new(Environment::Dev, Some(&url)).unwrap();
+	assert!(!client.set_recurring_active("test-token", "schedule", false).await.unwrap().is_active);
+	assert_recurring_request(capture, "update", json!({"recurringTransactionId": "schedule", "isActive": false})).await;
+}
+
+#[tokio::test]
+async fn an_invite_reports_whether_its_link_was_mailed() {
+	let created = json!({
+		"invite": {"id": "invite", "entityId": "entity", "email": "guest@example.test", "role": "viewer",
+			"expiresAt": "2026-12-13T10:00:00.000Z", "createdAt": "2026-12-06T10:00:00.000Z"},
+		"token": "obi_abc",
+		"emailSent": true
+	});
+	let (url, capture) = server(200, &created.to_string()).await;
+	let client = Client::new(Environment::Dev, Some(&url)).unwrap();
+	let invite = client
+		.invite_member("test-token", "entity", openbudget_api::EntityRole::Viewer, Some("guest@example.test"))
+		.await
+		.unwrap();
+	assert!(invite.email_sent);
+	assert_eq!(invite.token, "obi_abc");
+	assert_call(capture, "member/invite", json!({"entityId": "entity", "role": "viewer", "email": "guest@example.test"})).await;
+}

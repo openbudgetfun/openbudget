@@ -106,6 +106,40 @@ impl Client {
 			.await
 	}
 
+	/// Moves a schedule to another account of the same book. Its future
+	/// occurrences post there; past ones stay where they were posted.
+	pub async fn move_recurring_to_account(
+		&self,
+		token: &str,
+		recurring_id: &str,
+		account_id: &str,
+	) -> Result<RecurringTransaction, Error> {
+		self.call(
+			"recurringTransaction",
+			"update",
+			&json!({"recurringTransactionId": recurring_id, "accountId": account_id}),
+			Some(token),
+		)
+		.await
+	}
+
+	/// Pauses (`false`) or resumes (`true`) a schedule. A paused schedule
+	/// is never posted by the hourly sweep.
+	pub async fn set_recurring_active(
+		&self,
+		token: &str,
+		recurring_id: &str,
+		active: bool,
+	) -> Result<RecurringTransaction, Error> {
+		self.call(
+			"recurringTransaction",
+			"update",
+			&json!({"recurringTransactionId": recurring_id, "isActive": active}),
+			Some(token),
+		)
+		.await
+	}
+
 	pub async fn update_recurring(
 		&self,
 		token: &str,

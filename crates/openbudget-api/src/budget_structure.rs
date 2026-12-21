@@ -127,6 +127,17 @@ impl Client {
 		.await
 	}
 
+	/// Loads one Plan group.
+	pub async fn category(&self, token: &str, category_id: &str) -> Result<Category, Error> {
+		self.call(
+			"category",
+			"get",
+			&serde_json::json!({"categoryId": category_id}),
+			Some(token),
+		)
+		.await
+	}
+
 	/// Sets the order of the entity's Plan groups. Supply every group ID of
 	/// the entity exactly once, including hidden groups.
 	pub async fn reorder_categories(
@@ -139,6 +150,29 @@ impl Client {
 			"category",
 			"reorder",
 			&serde_json::json!({"entityId": entity_id, "categoryIds": category_ids}),
+			Some(token),
+		)
+		.await
+	}
+
+	/// Deletes an empty Plan group. A group that still holds envelopes is
+	/// refused; move or delete them first.
+	pub async fn delete_category(&self, token: &str, category_id: &str) -> Result<(), Error> {
+		self.call(
+			"category",
+			"delete",
+			&serde_json::json!({"categoryId": category_id}),
+			Some(token),
+		)
+		.await
+	}
+
+	/// Loads one Plan category (server envelope).
+	pub async fn envelope(&self, token: &str, envelope_id: &str) -> Result<Envelope, Error> {
+		self.call(
+			"envelope",
+			"get",
+			&serde_json::json!({"envelopeId": envelope_id}),
 			Some(token),
 		)
 		.await
