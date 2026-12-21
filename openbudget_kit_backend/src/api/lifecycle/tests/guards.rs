@@ -48,7 +48,7 @@ async fn mail_state(outbox: Arc<Outbox>) -> BackendState {
 		"https://app.openbudget.test",
 		b"account-lifecycle-test-key",
 		Some(mail),
-		|_| None,
+		super::with_self_serve(|_| None),
 	)
 	.unwrap()
 }

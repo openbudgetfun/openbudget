@@ -142,6 +142,8 @@ pub enum ServerException {
 	ReauthenticationRequired,
 	/// A payment the person started may still complete; nothing changed.
 	PaymentInProgress,
+	/// This server does not let people delete their own account.
+	SelfServeDeletionUnavailable,
 	PasswordReset(PasswordResetReason),
 	Validation,
 	NotFound,
@@ -1128,6 +1130,7 @@ fn parse_server_exception(endpoint: &str, content_type: Option<&str>, body: &[u8
 		"StateError" if endpoint == "agent" => ServerException::Guide(guide::GuideProblem::TurnIncomplete),
 		"ReauthenticationRequiredException" => ServerException::ReauthenticationRequired,
 		"PaymentInProgressException" => ServerException::PaymentInProgress,
+		"SelfServeDeletionUnavailableException" => ServerException::SelfServeDeletionUnavailable,
 		"PasswordResetException" => {
 			let reason = v.get("data").unwrap_or(&v).get("reason");
 			let reason = reason

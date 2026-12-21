@@ -12,6 +12,7 @@ mod deletion;
 mod export;
 mod export_contents;
 mod guards;
+mod self_serve;
 #[cfg(feature = "history-rehearsal")]
 mod postgres;
 
@@ -52,7 +53,8 @@ pub(super) async fn new_state() -> BackendState {
 	state_in(openbudget_db::open_in_memory().await.expect("in-memory db"), |_| None)
 }
 
-/// A state over `db` whose provider settings come from `settings`.
+/// A state over `db` whose provider settings come from `settings`, with
+/// self-serve deletion on unless `settings` names it.
 pub(super) fn state_in(
 	db: Db,
 	settings: impl Fn(&str) -> Option<String> + Send + Sync + 'static,
@@ -62,9 +64,19 @@ pub(super) fn state_in(
 		"https://app.openbudget.test",
 		b"account-lifecycle-test-key",
 		None,
-		settings,
+		with_self_serve(settings),
 	)
 	.expect("state")
+}
+
+/// `settings`, with [`super::SELF_SERVE_ACCOUNT_DELETION`] `true` unless it
+/// says otherwise.
+pub(super) fn with_self_serve(
+	settings: impl Fn(&str) -> Option<String> + Send + Sync + 'static,
+) -> impl Fn(&str) -> Option<String> + Send + Sync + 'static {
+	move |name| {
+		settings(name).or_else(|| (name == super::SELF_SERVE_ACCOUNT_DELETION).then(|| "true".to_owned()))
+	}
 }
 
 /// A person who signed up with a password, with a session.

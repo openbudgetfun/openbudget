@@ -168,7 +168,7 @@ pub(super) async fn dispatch(
 			};
 			match state.auth.finish_native_provider(&finish, &info).await {
 				Ok(ProviderResult::SignedIn(login)) => {
-					Ok(encode_response(fmt, &sign_in_to_wire(*login)))
+					Ok(encode_response(fmt, &sign_in_to_wire(state, *login)))
 				}
 				Ok(ProviderResult::Outcome(ProviderOutcome::EmailInUse)) => {
 					Err(ApiError {

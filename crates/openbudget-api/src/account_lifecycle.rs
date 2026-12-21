@@ -7,6 +7,20 @@ use crate::Client;
 use crate::Error;
 use crate::ServerException;
 
+/// The scope a sign-in carries when its server lets people delete their own
+/// account. Without it the app sends a deletion request to support instead.
+pub const SELF_SERVE_DELETION_SCOPE: &str = "account.deleteSelf";
+
+impl crate::AuthSuccess {
+	/// Whether the server that signed this in lets people delete their own
+	/// account.
+	pub fn allows_self_serve_deletion(&self) -> bool {
+		self.scope_names
+			.iter()
+			.any(|scope| scope == SELF_SERVE_DELETION_SCOPE)
+	}
+}
+
 /// Why the server did not delete the account.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AccountDeletionRefusal {
@@ -16,6 +30,9 @@ pub enum AccountDeletionRefusal {
 	PaymentInProgress,
 	/// The session's sign-in is too old: sign in again, then retry.
 	SignInAgain,
+	/// This server does not let people delete their own account; a deletion
+	/// request to support is the way.
+	Unavailable,
 	/// No answer came back, so the account may or may not be deleted.
 	NoAnswer,
 	/// Anything else: the server refused or failed, and nothing changed.
@@ -51,6 +68,10 @@ impl AccountDeletionRefusal {
 				exception: Some(ServerException::ReauthenticationRequired),
 				..
 			} => Self::SignInAgain,
+			Error::Server {
+				exception: Some(ServerException::SelfServeDeletionUnavailable),
+				..
+			} => Self::Unavailable,
 			// The request may have reached the server and the reply been
 			// lost on the way back, or a gateway gave up waiting.
 			Error::Transport | Error::InvalidPayload => Self::NoAnswer,
@@ -121,6 +142,10 @@ mod tests {
 			AccountDeletionRefusal::of(&server(Some(ServerException::ReauthenticationRequired))),
 			AccountDeletionRefusal::SignInAgain
 		);
+		assert_eq!(
+			AccountDeletionRefusal::of(&server(Some(ServerException::SelfServeDeletionUnavailable))),
+			AccountDeletionRefusal::Unavailable
+		);
 		assert_eq!(AccountDeletionRefusal::of(&server(None)), AccountDeletionRefusal::Other);
 		assert_eq!(
 			AccountDeletionRefusal::of(&Error::Server {
@@ -134,6 +159,17 @@ mod tests {
 			AccountDeletionRefusal::of(&Error::Server { status: 504, exception: None }),
 			AccountDeletionRefusal::NoAnswer
 		);
+	}
+
+	#[test]
+	fn the_deletion_scope_turns_self_serve_on() {
+		let mut auth: crate::AuthSuccess = serde_json::from_value(json!({
+			"authStrategy": "jwt", "token": "t", "authUserId": "u", "scopeNames": [],
+		}))
+		.unwrap();
+		assert!(!auth.allows_self_serve_deletion());
+		auth.scope_names.push(SELF_SERVE_DELETION_SCOPE.to_owned());
+		assert!(auth.allows_self_serve_deletion());
 	}
 
 	#[test]
