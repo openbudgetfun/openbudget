@@ -525,13 +525,13 @@ cmd_build() {
 	keystore_b64=""
 
 	local list_file="$secret_dir/keytool-list.txt" list_err="$secret_dir/keytool-list.err"
-	if ! env LC_ALL=C LEPTOSKIT_ANDROID_KEYSTORE_PASSWORD="$keystore_password" \
+	if ! LC_ALL=C LEPTOSKIT_ANDROID_KEYSTORE_PASSWORD="$keystore_password" \
 		"$keytool_path" -list -v -keystore "$keystore_path" \
 		-storepass:env LEPTOSKIT_ANDROID_KEYSTORE_PASSWORD >"$list_file" 2>"$list_err"; then
 		die "could not read the signing keystore with the supplied password"
 	fi
 	local expected_fp
-	expected_fp="$(LC_ALL=C awk -v alias="$key_alias" '
+	expected_fp="$(LC_ALL=C KEY_ALIAS="$key_alias" awk '
 		function normalize(s) { gsub(/[:\r\n \t]/, "", s); return tolower(s) }
 		function finish() {
 			if (active) {
@@ -542,7 +542,7 @@ cmd_build() {
 			}
 			active = 0; entry_ok = 0; fp_count = 0; fp_val = ""
 		}
-		BEGIN { in_block = 0; active = 0; want = tolower(alias); hits = 0; entry_bad = 0; fp_bad = 0 }
+		BEGIN { in_block = 0; active = 0; want = tolower(ENVIRON["KEY_ALIAS"]); hits = 0; entry_bad = 0; fp_bad = 0 }
 		/^Alias name: / {
 			if (in_block) finish()
 			in_block = 1
@@ -577,7 +577,7 @@ cmd_build() {
 	[ -n "$expected_fp" ] || die "could not verify the signing key alias and certificate fingerprint"
 
 	local build_log="$secret_dir/lk-build.log"
-	if ! env LEPTOSKIT_ANDROID_KEYSTORE="$keystore_path" \
+	if ! LEPTOSKIT_ANDROID_KEYSTORE="$keystore_path" \
 		LEPTOSKIT_ANDROID_KEYSTORE_PASSWORD="$keystore_password" \
 		LEPTOSKIT_ANDROID_KEY_ALIAS="$key_alias" \
 		LEPTOSKIT_ANDROID_KEY_PASSWORD="$key_password" \
@@ -641,6 +641,8 @@ cmd_build() {
 		"$kind" "$PACKAGE_ID" "$app_version" "$build_number" "$staged_name" "$STAGE_REL"
 }
 
+# The private review path reuses the exact signing-time source and artifact checks.
+if [[ ${BASH_SOURCE[0]} != "$0" ]]; then return; fi
 command="${1:-}"
 if [ "$#" -gt 0 ]; then shift; fi
 case "$command" in

@@ -13,17 +13,17 @@ The `release` workflow runs on every push to `main`, so its `workflow_run`
 event reaches this workflow for every completed release run. Job gates
 skip cleanly when that run is unsuccessful or unrelated, and normal successful
 `main` pushes without a matching tag skip signing cleanly without failing the
-workflow. The workflow never calls the Google Play or Solana dApp Store APIs,
-never uploads a store draft, never submits for review and never
-performs a public rollout. Verified signed artifacts are uploaded only as
-short-lived GitHub Actions artifacts for an operator to handle manually. The
+workflow. By default, signing ends with short-lived GitHub Actions artifacts
+for manual handling. [Private review delivery](#private-review-delivery)
+is inactive for both stores until the owner provisions and approves it. The
 implementation lives in [`tools/store/android/`](../../tools/store/android):
 
 | File               | Purpose                                                                                                                                                                                                             |
 | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `release.sh`       | Source/tag/origin verification, public dry-run, isolated key material, pinned `lk` build, AAB/APK verification, checksums and cleanup.                                                                              |
 | `install-tools.sh` | Verifies/installs pinned LeptosKit `0.5.1`, MonoSecret `0.5.4`, 1Password CLI `2.43.0` (`op` and `op.sig`), Binaryen `132`, bundletool `1.18.3`, Android SDK packages and the checksum-verified Gradle wrapper JAR. |
-| `monosecret.toml`  | Standalone `play_aab` and `solana_apk` profiles pointing at separate 1Password items and keys.                                                                                                                      |
+| `monosecret.toml`  | Separate signing and review profiles for each store. |
+| `review.sh` | Private capture, verification, automatic submission and recovery. |
 
 All helpers are concise Bash using standard Android SDK/JDK tools (`aapt2`,
 `apksigner`, `jarsigner`, `keytool`), checksum-pinned bundletool and the
@@ -84,16 +84,16 @@ harness is [`tests/test_android_store.sh`](../../tests/test_android_store.sh).
   with expected version/build values and before `install-tools.sh` or
   `release.sh` and any protected secret. Only the signed jobs run
   `install-tools.sh`, before any protected secret is exposed, so the pinned `op`
-  dependency required by MonoSecret's 1Password provider is installed only for
-  signed builds. `release.sh` re-verifies the same source/tag/origin contract
+  dependency required by MonoSecret's 1Password provider is installed for
+  signed builds. Review runners must already have it. `release.sh` re-verifies the same source/tag/origin contract
   and reuses the checker.
 
 ## Separate protected profiles and keys
 
 Signing jobs use two distinct protected GitHub Environments, each with its own
 secret `OP_SERVICE_ACCOUNT_TOKEN` (use a service account scoped to the matching
-1Password item) and required reviewers/deployment branches restricted to
-`main`:
+1Password item). Restrict deployment branches to `main` and require owner
+approval as described below.
 
 | Environment          | MonoSecret profile | 1Password item in `openbudget` | Allowed fields                                                      |
 | -------------------- | ------------------ | ------------------------------ | ------------------------------------------------------------------- |
@@ -155,8 +155,9 @@ All workflow actions are pinned to full commit SHAs, checkout uses
 `persist-credentials: false` and `fetch-depth: 0`, top-level permissions are
 `{}` and each job requests `contents: read`. Preflight also needs
 `pull-requests: read` and `actions: read` for [release authentication and retries](release-gate.md).
-Only the Play AAB environment can opt into the Google Play planner.
-Solana APK signing remains independent. No step enables shell tracing.
+Review jobs also reauthenticate with these read permissions. Default Play signing
+can opt into the Google Play planner. Private delivery always requires the plan
+for its own store. No step enables shell tracing.
 
 ## Artifact verification and staging
 
@@ -184,11 +185,120 @@ under `.leptoskit/android-store-artifacts/`:
 
 `SHA256SUMS` contains the single artifact line, is checked with
 `sha256sum --check --strict --status`, and the staging directory must contain
-exactly the artifact and `SHA256SUMS`. The upload step uses pinned
+exactly the artifact and `SHA256SUMS`. The default signing-only upload uses pinned
 `actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02` (v4.6.2)
 with `if-no-files-found: error`, `retention-days: 7`, `overwrite: false`,
 `compression-level: 0` and `include-hidden-files: true`. No keystore, log,
 password, token, unrelated build output or store submission is uploaded.
+
+## Private review delivery
+
+**Inactive until owner activation.** Leave repository variables
+`ANDROID_PLAY_REVIEW_ENABLED` and `ANDROID_SOLANA_REVIEW_ENABLED` unset or false.
+Each switch applies only to its store on a successful automatic release.
+Never turn one on midway through a release. Manual dispatch remains a dry run.
+
+### Provision once per store
+
+1. Restrict dedicated ephemeral Linux runners to this workflow on protected
+   main. Only the signing group may advertise `openbudget-android-play-custody`
+   or `openbudget-android-solana-custody` for its store. The corresponding review
+   group is `openbudget-android-play-review` or `openbudget-android-solana-review`
+   with the `Linux` label. Deny PRs and other workflows access. Destroy runners
+   and workspaces after each job. Use trusted images with Bash, Git, gh, jq,
+   GNU coreutils, pinned MonoSecret and op, JDK jarsigner and keytool, bundletool,
+   Android SDK build tools (`ANDROID_HOME`, aapt, aapt2 and apksigner on PATH).
+2. Supply authenticated durable private storage shared only by the matching
+   signing and review runners. Mount it at a canonical absolute path outside
+   checkout and runner temp on its own device. Provision a read-only
+   `.openbudget-android-volume` containing the random 32-lowercase-hex volume
+   ID and a newline. Enforce mount authentication, atomic exclusive creation,
+   immutable custody, anti-rollback backups and least privilege on the storage
+   service. The marker detects a missing or wrong mount. Support mode 0700
+   directories and 0400 artifacts with a shared service UID and storage ACLs.
+   Give review read access to custody and write access only to attempt state
+   and completion records. Never mount storage for public or PR jobs.
+3. Protect each signing environment and its separate `android-play-review` or
+   `android-solana-review` environment. Allow only main and owner-controlled
+   settings. For unattended handoff, use rules that accept the owner's pre-merge
+   approval without another prompt. Each review environment supplies only its
+   own item-scoped `OP_SERVICE_ACCOUNT_TOKEN`. The `play_review` profile reads
+   `SERVICE_ACCOUNT` from `android-play-review` as
+   `LEPTOSKIT_PUBLISH_PLAY_SERVICE_ACCOUNT` (JSON contents). The `solana_review`
+   profile reads `API_KEY` and `KEYPAIR` from `android-solana-review` as
+   `LEPTOSKIT_PUBLISH_SOLANA_API_KEY` and `LEPTOSKIT_PUBLISH_SOLANA_KEYPAIR`
+   (JSON array of 64 bytes). Never use file paths or include signing fields.
+4. **Wait for trusted delivery binaries.** The installer pin is for builds.
+   Pin a reviewed compatible `lk` independently in both runner images. Verify
+   the planner supports `google-play` and `solana-dapp-store` as separate
+   Android distributions with the [bootstrap contract](release-gate.md).
+   Require local preflight and safe resume for each artifact command. For
+   Solana also pin the hardened Rust publisher from `pina-rs/solana_kit`
+   built with `mbx build --release --locked` at the audited full revision.
+   Install immutable binaries outside the checkout and runner temp. No delivery
+   binaries, credentials, volume or approvals are provisioned by this change.
+5. Set `LK_RELEASE_PLAN=true` and an identical single JSON object in
+   `ANDROID_REVIEW_LOCK` in both protected environments for that store. Use
+   strings for all fields. Include `root`, `volume_id`, `lk` (canonical absolute
+   path), `lk_revision`, `lk_sha256`, `play_upload_sha256`. For Solana also
+   include `certificate_sha256` (APK signer, distinct from both Play certs),
+   `play_app_signing_sha256`, `app_mint`, `publisher` (address), `whats_new`
+   (public single-line notes), `publisher_bin` (canonical absolute path),
+   `publisher_sha256`, `publisher_version` (X.Y.Z), `publisher_revision`.
+   Use 40 lowercase hex digits for revisions and 64 for SHA-256 digests.
+   Obtain pins from trusted build provenance. The runner hashes both binaries
+   before use. Keep locks, capture and declarations out of repo and org variables.
+
+### Owner approval before each merge
+
+Review the actual MonoChange PR. Obtain the tree with
+`git rev-parse '<reviewed-head>^{tree}'`, check its version and build, then
+hash the exact lock text with `printf '%s' "$ANDROID_REVIEW_LOCK" | sha256sum`.
+Set `ANDROID_REVIEW_CAPTURE` in the signing environment to
+`<store>:<tree>:com.openbudget.app:<version>:<build>:<lock-sha256>`, where
+`<store>` is `play` or `solana`. A refreshed tree or changed pin needs fresh approval.
+
+Independently set `ANDROID_REVIEW_DECLARATIONS` in the review environment to
+the capture value followed by the applicable suffix below. Replace `<expires>`
+with a Unix timestamp in seconds within the next seven days. Reconfirm before
+renewing. Never generate consent automatically.
+
+- **Play** requires an existing production release. Confirm the package,
+  declarations, version history and that managed publishing is ON and stays
+  ON. Append `:production-existing:managed-publishing-on:declarations-confirmed:<expires>`.
+  Only a temporary copy of the config beside the verified `build.json`
+  adds `[publish.play]` with only `track = "production"` for `lk publish play-artifact`. Supply the
+  `bundletool` executable on PATH. Submission to production is for review only.
+  Require a CLI that exits zero only for IN_REVIEW, APPROVED_NOT_PUBLISHED
+  or an already PUBLISHED build. The owner controls publication in Play Console.
+- **Solana** requires the first listing, KYB, funded wallet and app NFT.
+  Verify the publisher, mint and public notes. Approve spend for this exact
+  release and understand that **approval makes it public automatically**.
+  Append `:first-listing:kyb:wallet-funded:spend-approved:app-nft:release-approved:public-on-approval:<expires>`
+  to authorize `lk publish solana-artifact`.
+
+Only then set the corresponding repository switch to `true`. Remove it after
+delivery. On merge the authenticated tree binds to one final commit. The
+signing job verifies the signed bytes and SHA256SUMS before private capture
+in `<root>/<store>-<package>-<build>/custody`. A different tree or commit
+cannot reuse that store's reserved versionCode. Both preflight and submission
+set `LEPTOSKIT_APP_TARGET=android`. Signing skips GitHub artifact upload. The
+independent review job reauthenticates the release, checks the store plan,
+binding, digest, signer and manifest and runs credential-free `--preflight`.
+Only a matching receipt for this run and attempt permits one MonoSecret call.
+
+### Recovery
+
+Rerun the original release with the same lock and valid declarations. Completed
+signing jobs can be skipped. The captured bytes remain authoritative across
+run IDs. Failures before credential validation leave the first attempt available.
+The resolved child creates `attempted/state` exclusively before `--submit`.
+After an uncertain result only `--resume` on the identical digest and persistent
+state is permitted. A matching `submitted` record suppresses duplicate delivery.
+An incomplete capture, missing binding or damaged attempt stops the job. Reconcile
+with the store and restore the exact authenticated snapshot if necessary.
+Never clear state, replace signed bytes or retry a spend as a fresh submission.
+Use a new release and build if safe recovery is impossible.
 
 ## Version synchronization and build counter
 
