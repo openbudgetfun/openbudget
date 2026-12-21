@@ -621,6 +621,38 @@ async fn rejects_single_unbalanced_both_sides_zero_negative_unsafe_and_invalid_e
 	assert_eq!(f.ok("listJournals", json!({})).await, json!([]));
 }
 
+/// Earlier server: "then an unbalanced draft is rejected", with the message
+/// naming the currency and each side's total.
+#[tokio::test]
+async fn an_unbalanced_draft_is_rejected_naming_each_side_per_currency() {
+	let f = F::new().await;
+	let chart = f.chart().await;
+	let (bank, income) = (account(&chart, "1001"), account(&chart, "4000"));
+	let short = json!({"date":D,"source":"manual","lines":[line(&bank,10000),line(&income,-9999)]});
+	let error = f.call("saveDraftJournal", short).await.unwrap_err();
+	assert_eq!(error.code, BAD);
+	assert_eq!(
+		error.message,
+		"unbalancedFunctional: Journal does not balance in GBP: 10000 Dr vs 9999 Cr.; \
+		 unbalancedTransactionCurrency: Lines in GBP do not balance: 10000 Dr vs 9999 Cr."
+	);
+	let usd = |n: i64, base: i64| {
+		merge(
+			line(if n > 0 { &bank } else { &income }, n),
+			json!({"currencyCode":"USD","fxRate":"0.8","fxRateSource":"manual","baseDebitMinor":if n>0{base}else{0},"baseCreditMinor":if n<0{base}else{0}}),
+		)
+	};
+	let foreign = json!({"date":D,"source":"manual","lines":[usd(5000,4000),usd(-4000,3200)]});
+	let error = f.call("saveDraftJournal", foreign).await.unwrap_err();
+	assert_eq!(error.code, BAD);
+	assert_eq!(
+		error.message,
+		"unbalancedTransactionCurrency: Lines in USD do not balance: 5000 Dr vs 4000 Cr.; \
+		 unbalancedFunctional: Journal does not balance in GBP: 4000 Dr vs 3200 Cr."
+	);
+	assert_eq!(f.ok("listJournals", json!({})).await, json!([]));
+}
+
 #[tokio::test]
 async fn lines_keep_input_order_over_twenty_saves() {
 	let f = F::new().await;

@@ -412,7 +412,7 @@ pub(super) async fn validate(
 			base_credit_minor: l.base_credit_minor,
 		});
 	}
-	validate_journal_lines(&drafts).map_err(Error::validation)?;
+	validate_journal_lines(&drafts, &e.base_currency_code).map_err(Error::validation)?;
 	Ok(total)
 }
 
