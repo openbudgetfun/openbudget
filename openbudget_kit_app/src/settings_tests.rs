@@ -59,6 +59,16 @@ impl Fixture {
 			return request;
 		}
 	}
+
+	/// Asserts nothing is sent but the wide sidebar's account read.
+	async fn idle(&mut self) {
+		while let Ok(request) =
+			tokio::time::timeout(std::time::Duration::from_millis(150), self.next()).await
+		{
+			assert_eq!(request.path, "account/list", "unexpected request");
+			request.reply(json!([]));
+		}
+	}
 }
 
 /// Mounts Settings at this width and answers its read.
@@ -69,7 +79,7 @@ async fn ready(api: &mut Fixture, width: f32, entity: Value) -> (WidgetTester, N
 			entity_id: "home".into(),
 		},
 	);
-	resize(&mut tester, width, 2200.0);
+	resize(&mut tester, width, 2800.0);
 	api.entity("get", json!({"entityId": "home"}))
 		.await
 		.reply(entity);
@@ -224,7 +234,7 @@ async fn archiving_asks_first_and_can_be_brought_back() {
 
 			tester.tap(&button("Archive this budget")).unwrap();
 			tester.tap(&button("Archive budget")).unwrap();
-			api.entity("update", json!({"entityId": "home","archived":true}))
+			api.entity("archive", json!({"entityId": "home"}))
 				.await
 				.reply(with(household(), "archivedAt", json!("2026-12-03")));
 			wait_for(
@@ -239,7 +249,7 @@ async fn archiving_asks_first_and_can_be_brought_back() {
 				.unwrap();
 
 			press(&mut tester, &button("Bring it back")).await;
-			api.entity("update", json!({"entityId": "home","archived":false}))
+			api.entity("unarchive", json!({"entityId": "home"}))
 				.await
 				.reply(household());
 			wait_for(&mut tester, "Brought back Household.").await;
@@ -730,6 +740,170 @@ async fn privacy_mode_stays_off_when_the_enclave_cannot_be_verified() {
 			.await;
 			tester.find(&Finder::text("Privacy mode is off.")).unwrap();
 			api.quiet().await;
+		})
+		.await;
+}
+
+fn company() -> Value {
+	let mut entity = with(household(), "kind", json!("company"));
+	entity["name"] = json!("Studio");
+	entity["fiscalYearEndMonth"] = json!(3);
+	entity["fiscalYearEndDay"] = json!(31);
+	entity
+}
+
+/// The owner picks the time zone from the budget's country, once, with an
+/// Undo; at phone and desktop widths.
+#[tokio::test]
+async fn the_owner_changes_the_time_zone_from_the_country_list_with_undo() {
+	for width in [390.0, 1440.0] {
+		LocalSet::new()
+			.run_until(async {
+				let mut api = Fixture::new().await;
+				let (mut tester, _) = ready(&mut api, width, household()).await;
+				tester.find(&Finder::label("Time zone: Europe/London")).unwrap();
+				press(&mut tester, &button("Change time zone")).await;
+				api.idle().await;
+				// The country's zone, and UTC.
+				tester.find(&Finder::aria_role(Role::Radio, "Europe/London, selected")).unwrap();
+				press(&mut tester, &Finder::aria_role(Role::Radio, "UTC")).await;
+				api.entity("update", json!({"entityId": "home", "timeZone": "UTC"}))
+					.await
+					.reply(with(household(), "timeZone", json!("UTC")));
+				wait_for(&mut tester, "Household now keeps time in UTC.").await;
+				tester.find(&Finder::label("Time zone: UTC")).unwrap();
+				press(&mut tester, &button("Undo")).await;
+				api.entity("update", json!({"entityId": "home", "timeZone": "Europe/London"}))
+					.await
+					.reply(household());
+				wait_for(&mut tester, "Household now keeps time in Europe/London.").await;
+				api.idle().await;
+			})
+			.await;
+	}
+}
+
+/// A company's fiscal year end is typed as MM-DD and checked before it is
+/// sent; a personal budget's follows its country and is not editable.
+#[tokio::test]
+async fn a_company_fiscal_year_end_is_checked_then_saved_once() {
+	LocalSet::new()
+		.run_until(async {
+			let mut api = Fixture::new().await;
+			let (mut tester, _) = ready(&mut api, 390.0, company()).await;
+			absent(&tester, &button("Save year end"));
+			tester.enter_text(&Finder::label("Fiscal year end"), "02-30").unwrap();
+			press(&mut tester, &button("Save year end")).await;
+			wait_for(&mut tester, "Enter a valid month and day.").await;
+			api.idle().await;
+
+			tester.enter_text(&Finder::label("Fiscal year end"), "02-29").unwrap();
+			press(&mut tester, &button("Save year end")).await;
+			api.entity(
+				"update",
+				json!({"entityId": "home", "fiscalYearEndMonth": 2, "fiscalYearEndDay": 29}),
+			)
+			.await
+			.reply({
+				let mut saved = company();
+				saved["fiscalYearEndMonth"] = json!(2);
+				saved["fiscalYearEndDay"] = json!(29);
+				saved
+			});
+			wait_for(&mut tester, "Studio’s fiscal year now ends on 29 February.").await;
+			tester.find(&Finder::label("Fiscal year starts: 01 March")).unwrap();
+			api.idle().await;
+		})
+		.await;
+
+	LocalSet::new()
+		.run_until(async {
+			let mut api = Fixture::new().await;
+			let (tester, _) = ready(&mut api, 390.0, household()).await;
+			tester.find(&Finder::label("Fiscal year end: 12-31")).unwrap();
+			tester
+				.find(&Finder::text("A personal budget follows its country’s tax year."))
+				.unwrap();
+			assert!(tester.query(&Finder::label("Fiscal year end")).unwrap().is_none());
+		})
+		.await;
+}
+
+/// Deleting says what goes, waits for the exact name, sends it once and
+/// leaves for the list of budgets; a refusal is said beside the question.
+#[tokio::test]
+async fn deleting_a_budget_needs_its_name_typed_and_says_what_goes() {
+	LocalSet::new()
+		.run_until(async {
+			let mut api = Fixture::new().await;
+			let (mut tester, navigation) = ready(&mut api, 390.0, household()).await;
+			press(&mut tester, &button("Delete this budget")).await;
+			api.idle().await;
+			tester
+				.find(&Finder::text(
+					"Deleting Household removes the budget and all its data for everyone it is shared with: accounts, transactions, the plan, goals, recurring schedules, documents and books. This cannot be undone. Archiving keeps everything instead.",
+				))
+				.unwrap();
+			let delete = button("Delete budget for good");
+			assert_eq!(tester.find(&delete).unwrap().props.enabled, Some(false));
+			// Close is not enough: the name must match exactly.
+			tester.enter_text(&Finder::label("Type Household to confirm"), "household").unwrap();
+			tester.pump();
+			assert_eq!(tester.find(&delete).unwrap().props.enabled, Some(false));
+			tester.tap(&delete).ok();
+			api.idle().await;
+			crate::components::calm::assert_disabled_controls_say_why(&tester);
+
+			tester.enter_text(&Finder::label("Type Household to confirm"), "Household").unwrap();
+			press(&mut tester, &delete).await;
+			api.entity("delete", json!({"entityId": "home", "confirmName": "Household"}))
+				.await
+				.fail(
+					400,
+					json!({"code":"ValidationException","message":"Type the exact entity name to confirm deletion"}),
+				);
+			wait_for(&mut tester, "The name does not match. Type it exactly as shown.").await;
+			assert_eq!(navigation.current().href().as_str(), PATH);
+
+			press(&mut tester, &delete).await;
+			api.entity("delete", json!({"entityId": "home", "confirmName": "Household"}))
+				.await
+				.reply(Value::Null);
+			tokio::time::timeout(WAIT, async {
+				while navigation.current().href().as_str() == PATH {
+					tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+					tester.pump();
+				}
+			})
+			.await
+			.unwrap();
+			assert_eq!(navigation.current().href().as_str(), "/budgets");
+		})
+		.await;
+}
+
+/// Keeping the budget closes the question and sends nothing; a budget
+/// shared with the signed-in person offers neither delete nor edits.
+#[tokio::test]
+async fn keeping_a_budget_or_viewing_a_shared_one_sends_nothing() {
+	LocalSet::new()
+		.run_until(async {
+			let mut api = Fixture::new().await;
+			let (mut tester, _) = ready(&mut api, 1440.0, household()).await;
+			press(&mut tester, &button("Delete this budget")).await;
+			press(&mut tester, &button("Keep it")).await;
+			absent(&tester, &button("Delete budget for good"));
+			api.idle().await;
+		})
+		.await;
+	LocalSet::new()
+		.run_until(async {
+			let mut api = Fixture::new().await;
+			let shared = with(household(), "ownerId", json!("someone-else"));
+			let (tester, _) = ready(&mut api, 1440.0, shared).await;
+			absent(&tester, &button("Delete this budget"));
+			absent(&tester, &button("Change time zone"));
+			tester.find(&Finder::label("Time zone: Europe/London")).unwrap();
 		})
 		.await;
 }

@@ -488,6 +488,58 @@
   "prefsMonth": "Year end month",
   "prefsDay": "Year end day",
   "prefsInvalid": "Enter a valid month and day.",
+  "budgetZoneChange": "Change time zone",
+  "budgetZoneChoose": "Choose a time zone",
+  "budgetZoneHint": "Today’s date, months and due dates follow this time zone.",
+  "budgetZoneChanged": "{name} now keeps time in {zone}.",
+  "@budgetZoneChanged": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "zone": {
+        "type": "String"
+      }
+    }
+  },
+  "budgetYearSave": "Save year end",
+  "budgetYearHint": "Each fiscal year ends on this day. Reports and books count years from the day after.",
+  "budgetYearPersonal": "A personal budget follows its country’s tax year.",
+  "budgetYearChanged": "{name}’s fiscal year now ends on {date}.",
+  "@budgetYearChanged": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "budgetChangeOwner": "Only the budget’s owner can change this.",
+  "budgetDeleteOpen": "Delete this budget",
+  "budgetDeleteWarning": "Deleting {name} removes the budget and all its data for everyone it is shared with: accounts, transactions, the plan, goals, recurring schedules, documents and books. This cannot be undone. Archiving keeps everything instead.",
+  "@budgetDeleteWarning": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "budgetDeleteField": "Type {name} to confirm",
+  "@budgetDeleteField": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "budgetDeleteConfirm": "Delete budget for good",
+  "budgetDeleteKeep": "Keep it",
+  "budgetDeleteMismatch": "The name does not match. Type it exactly as shown.",
+  "budgetDeleteOwner": "Only the budget’s owner can delete it.",
+  "budgetDeleteFailed": "Could not confirm the budget was deleted. Check your connection, then open your budgets to see whether it is still there.",
+  "budgetDeleting": "Deleting the budget…",
   "prefsCountry": "Find a country",
   "prefsZone": "Find a time zone",
   "prefsCurrency": "Find a currency",

@@ -27,7 +27,54 @@ pub struct UpdateSettings<'a> {
 	pub private_guide: Option<bool>,
 }
 
+/// Changes to a book's own settings, for `entity/update`. A `None` field
+/// keeps its value; only the owner may send any of them.
+#[derive(Clone, Debug, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateEntity<'a> {
+	#[serde(skip_serializing_if = "Option::is_none")]
+	pub name: Option<&'a str>,
+	/// An IANA zone, such as `Europe/London`.
+	#[serde(skip_serializing_if = "Option::is_none")]
+	pub time_zone: Option<&'a str>,
+	/// Sent together with `fiscal_year_end_day`; the server checks the pair
+	/// as a calendar day (29 February allowed).
+	#[serde(skip_serializing_if = "Option::is_none")]
+	pub fiscal_year_end_month: Option<i32>,
+	#[serde(skip_serializing_if = "Option::is_none")]
+	pub fiscal_year_end_day: Option<i32>,
+	#[serde(skip_serializing_if = "Option::is_none")]
+	pub include_in_net_worth: Option<bool>,
+	/// The caller's own personal book this one is linked to.
+	#[serde(skip_serializing_if = "Option::is_none")]
+	pub linked_personal_entity_id: Option<&'a str>,
+	/// Removes the link; wins over `linked_personal_entity_id`.
+	#[serde(skip_serializing_if = "std::ops::Not::not")]
+	pub clear_linked_personal_entity: bool,
+	#[serde(skip_serializing_if = "Option::is_none")]
+	pub sort_order: Option<i32>,
+	/// Refused once the book has a transaction.
+	#[serde(skip_serializing_if = "Option::is_none")]
+	pub base_currency_code: Option<&'a str>,
+}
+
 impl Client {
+	/// Changes a book's settings and returns the book as saved.
+	pub async fn update_entity(
+		&self,
+		token: &str,
+		entity_id: &str,
+		changes: &UpdateEntity<'_>,
+	) -> Result<Entity, Error> {
+		let mut body = serde_json::to_value(changes).map_err(|_| Error::InvalidPayload)?;
+		body["entityId"] = json!(entity_id);
+		let entity: Entity = self.call("entity", "update", &body, Some(token)).await?;
+		if entity.id.as_deref() != Some(entity_id) {
+			return Err(Error::InvalidPayload);
+		}
+		Ok(entity)
+	}
+
 	/// Archives a book. It drops out of lists and rejects writes until
 	/// restored.
 	pub async fn archive_entity(&self, token: &str, entity_id: &str) -> Result<Entity, Error> {

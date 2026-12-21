@@ -3,9 +3,10 @@
 //! More tab does, and it starts with the screens the tab bar has no room
 //! for.
 //!
-//! Renaming, changing the currency and archiving are sent once each and can
-//! be undone. The server keeps the base currency fixed once the budget has a
-//! transaction, and a budget's kind and time zone are set when it is made.
+//! Renaming, changing the currency, time zone or fiscal year end and
+//! archiving are sent once each and can be undone. The server keeps the base
+//! currency fixed once the budget has a transaction, and a budget's kind is
+//! set when it is made. Deleting asks for the budget's name, typed, first.
 
 use leptoskit::appearance::Appearance;
 use leptoskit::native::Keyboard;
@@ -20,7 +21,7 @@ use openbudget_api::Client;
 use openbudget_api::Entity;
 use openbudget_api::Error;
 use openbudget_api::ServerException;
-use serde_json::json;
+use openbudget_api::UpdateEntity;
 
 use crate::components::account_register::REGISTER_SHORTCUTS;
 use crate::components::ai_connections;
@@ -95,6 +96,9 @@ enum Stage {
 enum Change {
 	Name(String),
 	Currency(String),
+	TimeZone(String),
+	/// Month and day.
+	YearEnd(i32, i32),
 	Archived(bool),
 }
 
@@ -103,7 +107,10 @@ enum Change {
 enum Part {
 	Name,
 	Currency,
+	Zone,
+	Year,
 	Archive,
+	Delete,
 }
 
 #[derive(Clone)]
@@ -127,6 +134,12 @@ struct Screen {
 	/// Whether the currency choices are open; until then the currency reads
 	/// as a fact, since it rarely changes after the first transaction.
 	changing_currency: RwSignal<bool>,
+	/// Whether the time zone choices are open.
+	changing_zone: RwSignal<bool>,
+	/// The fiscal year end as typed (`MM-DD`), before it is saved.
+	year: RwSignal<Option<String>>,
+	/// The name typed to confirm deletion, while the question is open.
+	deleting: RwSignal<Option<String>>,
 	shortcuts: RwSignal<bool>,
 }
 
@@ -175,6 +188,64 @@ impl Screen {
 		});
 	}
 
+	fn save_year(&self) {
+		let Some(text) = self.year.get_untracked() else {
+			return;
+		};
+		match parse_year_end(&text) {
+			Some((month, day)) => self.apply(Change::YearEnd(month, day), false),
+			None => {
+				self.error
+					.set(Some((Part::Year, En.prefs_invalid().to_owned())))
+			}
+		}
+	}
+
+	/// Deletes the budget once the typed name matches, then leaves for the
+	/// list of budgets. The server checks the name again.
+	fn delete(&self, name: String) {
+		let Stage::Ready(before) = self.stage.get_untracked() else {
+			return;
+		};
+		if self.deleting.get_untracked().as_deref() != Some(name.as_str()) || before.name != name {
+			return;
+		}
+		self.stage.set(Stage::Saving(before.clone()));
+		self.error.set(None);
+		self.toast.set(None);
+		let screen = self.clone();
+		tasks::spawn(async move {
+			let id = screen.route.entity_id.clone();
+			let result = screen
+				.session
+				.request_once(screen.generation, move |client, token| {
+					async move { client.delete_entity(&token, &id, &name).await }
+				})
+				.await;
+			if !screen.active() {
+				return;
+			}
+			let message = match result {
+				Ok(()) => {
+					screen.deleting.set(None);
+					screen.navigation.replace(Budgets::new());
+					return;
+				}
+				Err(SessionError::Request(Error::Server {
+					exception: Some(ServerException::Validation),
+					..
+				})) => En.budget_delete_mismatch(),
+				Err(SessionError::Request(Error::Server {
+					exception: Some(ServerException::Forbidden),
+					..
+				})) => En.budget_delete_owner(),
+				Err(_) => En.budget_delete_failed(),
+			};
+			screen.stage.set(Stage::Ready(before));
+			screen.error.set(Some((Part::Delete, message.to_owned())));
+		});
+	}
+
 	/// Sends a change once; an undo carries no undo of its own.
 	fn apply(&self, change: Change, undoing: bool) {
 		let Stage::Ready(before) = self.stage.get_untracked() else {
@@ -208,6 +279,8 @@ impl Screen {
 			let part = match change {
 				Change::Name(_) => Part::Name,
 				Change::Currency(_) => Part::Currency,
+				Change::TimeZone(_) => Part::Zone,
+				Change::YearEnd(..) => Part::Year,
 				Change::Archived(_) => Part::Archive,
 			};
 			let entity = match result {
@@ -226,6 +299,22 @@ impl Screen {
 					)));
 					return;
 				}
+				Err(SessionError::Request(Error::Server {
+					exception: Some(ServerException::Validation),
+					..
+				})) if part == Part::Year => {
+					screen.stage.set(Stage::Ready(before.clone()));
+					screen.error.set(Some((Part::Year, En.prefs_invalid().to_owned())));
+					return;
+				}
+				Err(SessionError::Request(Error::Server {
+					exception: Some(ServerException::Forbidden),
+					..
+				})) => {
+					screen.stage.set(Stage::Ready(before.clone()));
+					screen.error.set(Some((part, En.budget_change_owner().to_owned())));
+					return;
+				}
 				_ => {
 					// Whether it happened is unknown: say so, and show the
 					// budget as it is saved now.
@@ -241,6 +330,8 @@ impl Screen {
 			};
 			screen.session.remember_entities([entity.clone()]);
 			screen.name.set(None);
+			screen.year.set(None);
+			screen.changing_zone.set(false);
 			screen.confirming.set(false);
 			let (message, undo) = said(&before, &entity, &change);
 			screen.toast.set(Some(Toast {
@@ -253,12 +344,51 @@ impl Screen {
 }
 
 async fn send(client: Client, token: String, id: String, change: Change) -> Result<Entity, Error> {
-	let (method, body) = match change {
-		Change::Name(name) => ("update", json!({"entityId": id, "name": name.trim()})),
-		Change::Currency(code) => ("update", json!({"entityId": id, "baseCurrencyCode": code})),
-		Change::Archived(archived) => ("update", json!({"entityId": id, "archived":archived})),
+	let changes = match &change {
+		// Archiving has its own methods; `entity/update` does not archive.
+		Change::Archived(true) => return client.archive_entity(&token, &id).await,
+		Change::Archived(false) => return client.unarchive_entity(&token, &id).await,
+		Change::Name(name) => {
+			UpdateEntity {
+				name: Some(name.trim()),
+				..Default::default()
+			}
+		}
+		Change::Currency(code) => {
+			UpdateEntity {
+				base_currency_code: Some(code),
+				..Default::default()
+			}
+		}
+		Change::TimeZone(zone) => {
+			UpdateEntity {
+				time_zone: Some(zone),
+				..Default::default()
+			}
+		}
+		Change::YearEnd(month, day) => {
+			UpdateEntity {
+				fiscal_year_end_month: Some(*month),
+				fiscal_year_end_day: Some(*day),
+				..Default::default()
+			}
+		}
 	};
-	client.call("entity", method, &body, Some(&token)).await
+	client.update_entity(&token, &id, &changes).await
+}
+
+/// `MM-DD` as a month and day, checked against a leap year so 29 February
+/// can end a fiscal year, as the server allows.
+fn parse_year_end(text: &str) -> Option<(i32, i32)> {
+	let (month, day) = text.trim().split_once('-')?;
+	let (month, day) = (month.trim().parse::<u32>().ok()?, day.trim().parse::<u32>().ok()?);
+	chrono::NaiveDate::from_ymd_opt(2000, month, day)?;
+	Some((month as i32, day as i32))
+}
+
+fn year_end_label(month: i32, day: i32) -> String {
+	chrono::NaiveDate::from_ymd_opt(2000, month as u32, day as u32)
+		.map_or_else(|| format!("{month:02}-{day:02}"), |end| end.format("%-d %B").to_string())
 }
 
 /// What a change did, in words, and the change that undoes it.
@@ -278,6 +408,21 @@ fn said(before: &Entity, after: &Entity, change: &Change) -> (String, Change) {
 					currency_name(&after.base_currency_code)
 				),
 				Change::Currency(before.base_currency_code.clone()),
+			)
+		}
+		Change::TimeZone(_) => {
+			(
+				En.budget_zone_changed(&after.name, &after.time_zone.replace('_', " ")),
+				Change::TimeZone(before.time_zone.clone()),
+			)
+		}
+		Change::YearEnd(..) => {
+			(
+				En.budget_year_changed(
+					&after.name,
+					&year_end_label(after.fiscal_year_end_month, after.fiscal_year_end_day),
+				),
+				Change::YearEnd(before.fiscal_year_end_month, before.fiscal_year_end_day),
 			)
 		}
 		Change::Archived(true) => {
@@ -799,24 +944,8 @@ fn budget(screen: &Screen, entity: &Entity, busy: Option<&'static str>) -> Eleme
 		.child(
 			View()
 				.child(fact("Kind", kind_name(entity.kind).to_owned()))
-				// PARITY-SEAM: entity.update only accepts name, currency and archived.
-				.child(fact("Time zone", entity.time_zone.replace('_', " ")))
-				.child(fact(
-					En.prefs_year(),
-					format!(
-						"{:02}-{:02}",
-						entity.fiscal_year_end_month, entity.fiscal_year_end_day
-					),
-				))
-				.children(
-					chrono::NaiveDate::from_ymd_opt(
-						2000,
-						entity.fiscal_year_end_month as u32,
-						entity.fiscal_year_end_day as u32,
-					)
-					.and_then(|end| end.succ_opt())
-					.map(|start| fact(En.prefs_start(), start.format("%d %B").to_string())),
-				),
+				.child(zone_part(screen, entity, busy))
+				.child(year_part(screen, entity, busy)),
 		)
 		.child(navigation_row(
 			&screen.navigation,
@@ -831,6 +960,191 @@ fn budget(screen: &Screen, entity: &Entity, busy: Option<&'static str>) -> Eleme
 				.child(archive)
 				.children(error(screen, Part::Archive)),
 		)
+		.children(delete_part(screen, entity, busy))
+}
+
+/// Whether the signed-in person owns this budget: only the owner may change
+/// its settings or delete it, so others see the facts alone.
+fn owns(screen: &Screen, entity: &Entity) -> bool {
+	screen.session.is_account(&entity.owner_id)
+}
+
+/// The time zone as a fact, and for the owner its country's zones to choose
+/// from, as at setup.
+fn zone_part(screen: &Screen, entity: &Entity, busy: Option<&'static str>) -> Element {
+	let shown = entity.time_zone.replace('_', " ");
+	let mut part = View()
+		.class("gap-2")
+		.child(fact("Time zone", shown));
+	if !owns(screen, entity) {
+		return part;
+	}
+	if screen.changing_zone.get() {
+		let zones = crate::services::setup::location::zones_for(&entity.country_code, &entity.time_zone);
+		part = part.child(calm_forms::choice_group(
+			En.budget_zone_choose(),
+			zones.into_iter().map(|zone| {
+				let chosen = zone == entity.time_zone;
+				let screen = screen.clone();
+				let label = zone.replace('_', " ");
+				calm_forms::choice_disabled(&label, chosen, busy.is_some()).on_press(move || {
+					if chosen {
+						screen.changing_zone.set(false);
+					} else {
+						screen.apply(Change::TimeZone(zone.clone()), false);
+					}
+				})
+			}),
+		));
+	} else {
+		let open = screen.clone();
+		part = part.child(
+			calm::action(En.budget_zone_change())
+				.class("self-start")
+				.unavailable(busy)
+				.on_press(move || open.changing_zone.set(true)),
+		);
+	}
+	part.child(
+		Text(En.budget_zone_hint())
+			.class("text-sm")
+			.class(crate::theme::TEXT_INK_2),
+	)
+	.children(error(screen, Part::Zone))
+}
+
+/// The fiscal year end. A personal budget follows its country's tax year;
+/// the owner of any other budget can type a new end as `MM-DD`.
+fn year_part(screen: &Screen, entity: &Entity, busy: Option<&'static str>) -> Element {
+	let (month, day) = (entity.fiscal_year_end_month, entity.fiscal_year_end_day);
+	let starts = chrono::NaiveDate::from_ymd_opt(2000, month as u32, day as u32)
+		.and_then(|end| end.succ_opt())
+		.map(|start| fact(En.prefs_start(), start.format("%d %B").to_string()));
+	let saved = format!("{month:02}-{day:02}");
+	let mut part = View().class("gap-2");
+	if entity.kind == openbudget_api::EntityKind::Individual || !owns(screen, entity) {
+		part = part.child(fact(En.prefs_year(), saved)).children(starts);
+		if entity.kind == openbudget_api::EntityKind::Individual {
+			part = part.child(
+				Text(En.budget_year_personal())
+					.class("text-sm")
+					.class(crate::theme::TEXT_INK_2),
+			);
+		}
+		return part;
+	}
+	let typed = screen.year.get();
+	let draft = typed.clone().unwrap_or_else(|| saved.clone());
+	let changed = typed.is_some_and(|text| text.trim() != saved);
+	let field = {
+		let screen = screen.clone();
+		let submit = screen.clone();
+		let input = TextInput()
+			.keyboard(Keyboard::Text)
+			.value(draft.clone())
+			.placeholder(En.prefs_month_day())
+			.on_change(move |text| {
+				screen.error.set(None);
+				screen.year.set(Some(text.to_owned()));
+			});
+		labeled_editor(
+			En.prefs_year(),
+			calm_forms::submits(input, move || submit.save_year()),
+			47,
+		)
+	};
+	let save = changed.then(|| {
+		let screen = screen.clone();
+		SketchButton(En.budget_year_save())
+			.class("self-start min-[600px]:w-auto")
+			.unavailable(busy)
+			.on_press(move || screen.save_year())
+	});
+	part.child(field)
+		.children(starts)
+		.child(
+			Text(En.budget_year_hint())
+				.class("text-sm")
+				.class(crate::theme::TEXT_INK_2),
+		)
+		.children(error(screen, Part::Year))
+		.children(save)
+}
+
+/// Deleting asks first: what goes, that it cannot be undone, and the
+/// budget's name typed exactly before the button can be pressed.
+fn delete_part(screen: &Screen, entity: &Entity, busy: Option<&'static str>) -> Option<Element> {
+	if !owns(screen, entity) {
+		return None;
+	}
+	let Some(typed) = screen.deleting.get() else {
+		let open = screen.clone();
+		return Some(
+			Pressable(En.budget_delete_open())
+				.class(BODY)
+				.class("self-start min-h-11 min-w-11 justify-center rounded-lg px-2")
+				.class(tone_class("hover:bg", CORAL.wash))
+				.unavailable(busy)
+				.child(
+					Text(En.budget_delete_open())
+						.class("text-base font-semibold")
+						.class(crate::theme::TEXT_OVERSPENT_PEN),
+				)
+				.on_press(move || {
+					open.error.set(None);
+					open.deleting.set(Some(String::new()));
+				}),
+		);
+	};
+	let matches = typed == entity.name;
+	let field = {
+		let screen = screen.clone();
+		TextInput()
+			.keyboard(Keyboard::Text)
+			.value(typed.clone())
+			.placeholder(entity.name.clone())
+			.on_change(move |text| {
+				screen.error.set(None);
+				screen.deleting.set(Some(text.to_owned()));
+			})
+	};
+	let delete = {
+		let screen = screen.clone();
+		let name = entity.name.clone();
+		SketchButton(if busy.is_some() {
+			En.budget_deleting()
+		} else {
+			En.budget_delete_confirm()
+		})
+		.class("min-[600px]:w-auto")
+		.unavailable(
+			busy.map(str::to_owned)
+				.or_else(|| (!matches).then(|| En.budget_delete_field(&entity.name))),
+		)
+		.on_press(move || screen.delete(name.clone()))
+	};
+	let keep = screen.clone();
+	Some(
+		View()
+			.role(Role::Group)
+			.aria_label(En.budget_delete_open())
+			.class("gap-3 rounded-lg p-3")
+			.class(crate::theme::BG_MIST)
+			.child(Text(En.budget_delete_warning(&entity.name)).class("text-base"))
+			.child(labeled_editor(&En.budget_delete_field(&entity.name), field, 48))
+			.children(error(screen, Part::Delete))
+			.child(
+				View()
+					.class("flex-row flex-wrap items-center gap-3")
+					.child(delete)
+					.child(
+						calm::action(En.budget_delete_keep()).on_press(move || {
+							keep.deleting.set(None);
+							keep.error.set(None);
+						}),
+					),
+			),
+	)
 }
 
 fn appearance_choice() -> Element {
@@ -957,6 +1271,9 @@ pub fn Page(route: &More, navigation: &Navigation) -> Element {
 		toast: remember_keyed(&(key.clone(), "toast"), || None),
 		confirming: remember_keyed(&(key.clone(), "confirming"), || false),
 		changing_currency: remember_keyed(&(key.clone(), "changing-currency"), || false),
+		changing_zone: remember_keyed(&(key.clone(), "changing-zone"), || false),
+		year: remember_keyed(&(key.clone(), "year"), || None),
+		deleting: remember_keyed(&(key.clone(), "deleting"), || None),
 		shortcuts: remember_keyed(&(key.clone(), "shortcuts"), || false),
 	};
 	{

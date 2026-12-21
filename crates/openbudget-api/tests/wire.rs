@@ -3397,3 +3397,83 @@ async fn a_wallet_reader_that_is_not_set_up_is_named_without_its_text() {
 	));
 	assert!(!format!("{error:?}").contains("not set up"));
 }
+
+/// `entity/update` carries only the settings being changed, beside the
+/// budget's id, and returns the budget as saved.
+#[tokio::test]
+async fn updating_a_budget_sends_only_the_changed_settings() {
+	use openbudget_api::UpdateEntity;
+	let saved = r#"{"id":"home","ownerId":"user","name":"Home","kind":"company","countryCode":"GB",
+		"baseCurrencyCode":"GBP","timeZone":"Europe/Dublin","accountingMode":"cash",
+		"fiscalYearEndMonth":3,"fiscalYearEndDay":31,"includeInNetWorth":false,"sortOrder":0}"#;
+	for (changes, expected) in [
+		(
+			UpdateEntity { time_zone: Some("Europe/Dublin"), ..Default::default() },
+			json!({"entityId":"home","timeZone":"Europe/Dublin"}),
+		),
+		(
+			UpdateEntity {
+				fiscal_year_end_month: Some(3),
+				fiscal_year_end_day: Some(31),
+				..Default::default()
+			},
+			json!({"entityId":"home","fiscalYearEndMonth":3,"fiscalYearEndDay":31}),
+		),
+		(
+			UpdateEntity {
+				include_in_net_worth: Some(false),
+				clear_linked_personal_entity: true,
+				..Default::default()
+			},
+			json!({"entityId":"home","includeInNetWorth":false,"clearLinkedPersonalEntity":true}),
+		),
+		(
+			UpdateEntity {
+				linked_personal_entity_id: Some("me"),
+				base_currency_code: Some("EUR"),
+				name: Some("Shop"),
+				sort_order: Some(2),
+				..Default::default()
+			},
+			json!({"entityId":"home","linkedPersonalEntityId":"me","baseCurrencyCode":"EUR","name":"Shop","sortOrder":2}),
+		),
+	] {
+		let (url, capture) = server(200, saved).await;
+		let client = Client::new_json(Environment::Dev, Some(&url)).unwrap();
+		let entity = client.update_entity("test-token", "home", &changes).await.unwrap();
+		assert_eq!(entity.time_zone, "Europe/Dublin");
+		let (headers, body) = capture.await.unwrap();
+		assert!(headers.starts_with("POST /api/entity/update "), "{headers}");
+		assert_eq!(body, expected);
+	}
+	// A reply for another budget is not taken as this one saved.
+	let (url, _capture) = server(200, &saved.replace("\"home\"", "\"other\"")).await;
+	let client = Client::new_json(Environment::Dev, Some(&url)).unwrap();
+	assert!(matches!(
+		client.update_entity("test-token", "home", &UpdateEntity::default()).await,
+		Err(Error::InvalidPayload)
+	));
+}
+
+/// Deleting a budget names it, and a name that does not match is refused
+/// as a validation error the screen can explain.
+#[tokio::test]
+async fn deleting_a_budget_sends_the_typed_name() {
+	let (url, capture) = server(200, "null").await;
+	let client = Client::new_json(Environment::Dev, Some(&url)).unwrap();
+	client.delete_entity("test-token", "home", "Home").await.unwrap();
+	let (headers, body) = capture.await.unwrap();
+	assert!(headers.starts_with("POST /api/entity/delete "), "{headers}");
+	assert_eq!(body, json!({"entityId":"home","confirmName":"Home"}));
+
+	let (url, _capture) = server(
+		400,
+		r#"{"code":"ValidationException","message":"Type the exact entity name to confirm deletion"}"#,
+	)
+	.await;
+	let client = Client::new_json(Environment::Dev, Some(&url)).unwrap();
+	assert!(matches!(
+		client.delete_entity("test-token", "home", "home").await,
+		Err(Error::Server { status: 400, exception: Some(ServerException::Validation) })
+	));
+}

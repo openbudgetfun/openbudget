@@ -242,7 +242,6 @@ pub(crate) fn page(
 		_ => (None, None),
 	};
 
-	// PARITY-SEAM: add typed-name confirmation when entity.delete is available.
 	let new_budget = {
 		let navigation = navigation.clone();
 		// The page's one action, filled and lifted like every other.
