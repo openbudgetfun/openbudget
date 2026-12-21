@@ -1011,6 +1011,18 @@
   "documentsSuggesting": "Looking for the transaction this belongs to…",
   "documentsTooLarge": "This scan is as large as one file can be. Save it and start another.",
   "documentsTooManyPages": "A scan can have up to 40 pages. Save this one and start another.",
+  "linkedDocumentsTitle": "Documents",
+  "linkedDocumentsOpen": "Open",
+  "linkedDocumentsOpenNamed": "Open {name}",
+  "@linkedDocumentsOpenNamed": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "linkedDocumentsTransactionFailed": "Could not load the documents attached to this transaction.",
+  "linkedDocumentsAccountFailed": "Could not load the documents attached to this account.",
   "documentsTurn": "Turn page {number}",
   "@documentsTurn": {
     "placeholders": {

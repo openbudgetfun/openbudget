@@ -1276,6 +1276,11 @@ fn register_frame(ctx: &Context, account: &Account, wide: bool) -> Element {
 				.child(balance_strip(ctx, account, balances))
 				.children(valuation::loan(account))
 				.children(valuation::detail(ctx, account))
+				.children(crate::components::linked_documents::section(
+					&ctx.session,
+					&ctx.route.entity_id,
+					crate::components::linked_documents::Owner::Account(id.clone()),
+				))
 				.children((!wide && writable && !adding).then(|| {
 					SketchPrimary("Add transaction")
 						.focus_on(add_focus)

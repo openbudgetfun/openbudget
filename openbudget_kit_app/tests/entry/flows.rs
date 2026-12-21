@@ -482,6 +482,11 @@ async fn resting_routes_keep_actions_quiet() {
 				),
 				register_balance("bank", "GBP"),
 				ok("envelope/list", json!({"entityId":"company"}), json!([])),
+				ok(
+					"document/listForAccount",
+					json!({"entityId":"company","accountId":"bank"}),
+					json!([]),
+				),
 			],
 		),
 		(
@@ -1322,6 +1327,17 @@ async fn mixed_budgets_keep_their_names_and_record_exact_yen_spending() {
 				"envelope/list",
 				json!({"entityId":"home"}),
 				json!([{"id":"groceries","entityId":"home","name":"Groceries"}]),
+			),
+			// Each account the register opens reads its documents.
+			ok(
+				"document/listForAccount",
+				json!({"entityId":"home","accountId":"bank"}),
+				json!([]),
+			),
+			ok(
+				"document/listForAccount",
+				json!({"entityId":"home","accountId":"travel"}),
+				json!([]),
 			),
 			ok("payee/list", json!({"entityId":"home"}), json!([])),
 			ok(

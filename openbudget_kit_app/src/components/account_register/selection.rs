@@ -820,6 +820,13 @@ impl Ledger {
 					),
 			);
 		}
+		if let Some(id) = &transaction.id {
+			detail = detail.children(crate::components::linked_documents::section(
+				&self.ctx.session,
+				&self.ctx.route.entity_id,
+				crate::components::linked_documents::Owner::Transaction(id.clone()),
+			));
+		}
 		if locked(row) {
 			return (
 				header,
