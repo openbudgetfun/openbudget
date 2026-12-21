@@ -2,7 +2,7 @@
 
 mod assets;
 mod crypto;
-mod fx;
+pub(super) mod fx;
 mod plan;
 mod provider;
 #[cfg(test)]
@@ -37,7 +37,7 @@ type User = Id<AuthAccount>;
 type Time = DateTime<Utc>;
 type Result<T> = std::result::Result<T, ApiError>;
 
-fn midnight(date: Day) -> Time {
+pub(super) fn midnight(date: Day) -> Time {
 	date.and_hms_opt(0, 0, 0).unwrap().and_utc()
 }
 
@@ -67,7 +67,7 @@ fn today(entity: Option<&Entity>, now: Time) -> Result<Day> {
 	Ok(Day::from_ymd_opt(z.year().into(), z.month() as u32, z.day() as u32).unwrap())
 }
 
-fn currency(raw: &str) -> Result<&'static openbudget_money::Currency> {
+pub(super) fn currency(raw: &str) -> Result<&'static openbudget_money::Currency> {
 	openbudget_money::currency_for_code(raw)
 		.ok_or_else(|| ApiError::validation(format!("Unsupported currency: {}", raw.trim())))
 }
@@ -141,7 +141,7 @@ async fn call(
 			};
 			tx.commit().await?;
 			if method == "cryptoBreakdown" && view["isComplete"] == false {
-				fx::backfill(state, today(Some(&entity), now)?)
+				fx::enqueue(state, today(Some(&entity), now)?, now)
 			}
 			view
 		}

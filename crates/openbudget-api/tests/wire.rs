@@ -3508,4 +3508,20 @@ async fn budget_summaries_carry_home_counts_when_the_server_sends_them() {
 	assert_eq!(old.overspent_envelope_count, None);
 	assert_eq!(old.due_recurring_count, None);
 	assert_eq!(old.role, None);
+
+#[tokio::test]
+async fn quote_metadata_and_structured_miss() {
+	let (url, capture) = server(200, r#"{"fromCurrencyCode":"JPY","toCurrencyCode":"KWD","rate":"0.00204666666667","rateDate":"2026-03-09","source":"market","fetchedAt":"2026-03-09T02:00:00Z","isStale":false}"#).await;
+	let client = Client::new(Environment::Dev, Some(&url)).unwrap();
+	let reply = client.fx_quote_with_metadata("token", "JPY", "KWD", "2026-03-09").await.unwrap();
+	assert_eq!(reply.fetched_at.as_deref(), Some("2026-03-09T02:00:00Z"));
+	assert_eq!(reply.quote.rate, "0.00204666666667");
+	assert_eq!(capture.await.unwrap().1["date"], "2026-03-09");
+	let (url, capture) = server(400, r#"{"className":"FxRateUnavailableException","code":"FxRateUnavailableException","message":"Exchange rate not available","fromCurrencyCode":"EUR","toCurrencyCode":"JPY","date":"2026-03-09T00:00:00.000Z"}"#).await;
+	let client = Client::new(Environment::Dev, Some(&url)).unwrap();
+	assert!(matches!(
+		client.fx_quote("token", "EUR", "JPY", "2026-03-09").await,
+		Err(Error::Server { status: 400, exception: Some(ServerException::FxRateUnavailable) })
+	));
+	capture.await.unwrap();
 }

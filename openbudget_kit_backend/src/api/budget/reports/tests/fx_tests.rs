@@ -437,10 +437,21 @@ async fn endpoint_unavailable_exception() {
 	let s = state(false).await;
 	let e = quote(&s, " eur ", "JPY", D).await.unwrap_err();
 	assert_eq!(e.code, "FxRateUnavailableException");
-	for part in ["EUR", "JPY", D] {
-		assert!(e.message.contains(part))
-	}
+	assert_eq!(e.message, "Exchange rate not available");
+	let response = axum::response::IntoResponse::into_response(e);
+	assert_eq!(response.status(), 400);
+	let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+		.await
+		.unwrap();
+	assert_eq!(
+		serde_json::from_slice::<Value>(&bytes).unwrap(),
+		json!({
+		"code":"FxRateUnavailableException","className":"FxRateUnavailableException","message":"Exchange rate not available",
+		"fromCurrencyCode":"EUR","toCurrencyCode":"JPY","date":"2026-03-09T00:00:00.000Z"
+		})
+	);
 	assert_eq!(fx::pending(&s), Some(day(D)));
+	assert_eq!(fx::pending(&s), None);
 }
 
 #[tokio::test]

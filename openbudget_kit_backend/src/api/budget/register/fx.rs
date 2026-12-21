@@ -10,10 +10,7 @@ pub(super) fn exponent(code: &str) -> Result<u8> {
 		.map(|c| c.decimals)
 		.ok_or_else(|| invalid(format!("Unsupported currency \"{code}\"")))
 }
-pub(super) fn convert(amount: i64, rate: &str, from: &str, to: &str) -> Result<i64> {
-	convert_minor_units(amount, rate, exponent(from)?, exponent(to)?)
-		.ok_or_else(|| invalid("Converted amount exceeds the safe minor-unit range"))
-}
+pub(super) use super::super::reports::fx::{convert, missing_day};
 pub(super) fn decimal(raw: &str) -> Result<String> {
 	let raw = raw.trim();
 	if convert_minor_units(0, raw, 0, 0).is_none() || !raw.bytes().any(|b| matches!(b, b'1'..=b'9'))
@@ -55,46 +52,9 @@ fn ratio(n: BigUint, d: BigUint) -> String {
 	digits.insert(digits.len() - scale as usize, '.');
 	simplified(&digits).to_owned()
 }
-fn parts(raw: &str) -> Option<(BigUint, BigUint)> {
-	let s = decimal(raw).ok()?;
-	Some((
-		s.replace('.', "").parse().ok()?,
-		power(s.split_once('.').map_or(0, |(_, f)| f.len()) as u32),
-	))
-}
 pub(super) async fn market(tx: &Tx, from: &str, to: &str, date: Day) -> Result<(String, Day)> {
-	let start = date
-		.checked_sub_days(Days::new(7))
-		.ok_or_else(|| invalid("Invalid rate date"))?;
-	let rows = FxRate::query()
-		.filter(|r| {
-			r.currency_code
-				.in_list(vec![from.to_owned(), to.to_owned()])
-				& r.rate_date.lte(date)
-				& r.rate_date.gt(start)
-		})
-		.order_by(|r| r.rate_date.desc())
-		.all(tx)
-		.await?;
-	// Each currency can have a different latest usable day. Carry the
-	// older day through to the posting so its stated age is conservative.
-	let best = |code: &str| {
-		rows.iter()
-			.filter(|r| r.currency_code == code)
-			.find_map(|r| parts(&r.rate).map(|fraction| (fraction, r.rate_date)))
-	};
-	if let (Some(((a, b), from_date)), Some(((c, d), to_date))) = (best(from), best(to)) {
-		return Ok((ratio(c * b, a * d), from_date.min(to_date)));
-	}
-	Err(ApiError::fx_rate_unavailable(from, to, date))
-}
-/// The day a missing market rate was needed for, read back from the error.
-pub(super) fn missing_day(err: &ApiError) -> Option<Day> {
-	if err.code != "FxRateUnavailableException" {
-		return None;
-	}
-	let raw = err.details.as_ref()?.get("date")?.as_str()?;
-	parse_timestamp(raw).ok()
+	let q = super::super::reports::fx::require_rate(tx, from, to, date, chrono::Utc::now()).await?;
+	Ok((q.rate, super::super::reports::midnight(q.rate_date)))
 }
 pub(super) struct Price {
 	pub rate: String,

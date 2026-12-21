@@ -404,6 +404,15 @@ pub struct FxQuoteView {
 	pub is_stale: bool,
 }
 
+/// Full wire response, including provider time. Identity quotes have no fetch.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FxQuoteResponse {
+	#[serde(flatten)]
+	pub quote: FxQuoteView,
+	pub fetched_at: Option<String>,
+}
+
 impl Client {
 	/// Imports one ordered batch. Missing external IDs are derived by the server.
 	pub async fn import_rows(
@@ -445,6 +454,17 @@ impl Client {
 		to_currency_code: &str,
 		date: &str,
 	) -> Result<FxQuoteView, Error> {
+		Ok(self.fx_quote_with_metadata(token, from_currency_code, to_currency_code, date).await?.quote)
+	}
+
+	/// Includes the earlier fetch timestamp of the two legs of a market quote.
+	pub async fn fx_quote_with_metadata(
+		&self,
+		token: &str,
+		from_currency_code: &str,
+		to_currency_code: &str,
+		date: &str,
+	) -> Result<FxQuoteResponse, Error> {
 		self.call(
 			"fxRate",
 			"quote",

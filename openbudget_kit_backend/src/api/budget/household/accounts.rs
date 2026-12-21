@@ -387,7 +387,8 @@ pub(super) async fn create(
 			}
 			Ok::<_, ApiError>(account)
 		})
-		.await?;
+		.await
+		.inspect_err(|err| super::super::reports::fx::backfill_error(state, err))?;
 	Ok(wire(&account))
 }
 

@@ -639,7 +639,7 @@ pub(super) async fn summaries_at(
 	}
 	let earliest = today.values().min().copied().unwrap_or(now);
 	let latest = today.values().max().copied().unwrap_or(now);
-	let rates = fx::rows_for(&tx, needed.into_iter().collect(), earliest, latest).await?;
+	let rates = fx::Rates::load(&tx, needed.into_iter().collect(), earliest.date_naive(), latest.date_naive()).await?;
 	let activity = facts::envelope_activity(&tx, &ids, cutoff).await?;
 	let allocations = MonthlyAllocation::query()
 		.filter(|a| a.entity_id.in_list(ids.clone()))
@@ -684,9 +684,14 @@ pub(super) async fn summaries_at(
 			if account.balance_minor == 0 {
 				continue;
 			}
-			let Some(quote) = fx::select(&rates, &account.currency_code, &entity.base_currency_code, day)
+			let Some(quote) = rates.select(
+				super::super::reports::currency(&account.currency_code)?.code,
+				super::super::reports::currency(&entity.base_currency_code)?.code,
+				day.date_naive(), now,
+			)
 			else {
 				complete = false;
+				super::super::reports::fx::enqueue(state, day.date_naive(), now);
 				continue;
 			};
 			let converted = fx::convert(

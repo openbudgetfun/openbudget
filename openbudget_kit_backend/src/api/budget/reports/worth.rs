@@ -492,7 +492,7 @@ pub(super) async fn read(
 		points.push(value);
 	}
 	for d in missing {
-		fx::backfill(state, d)
+		fx::enqueue(state, d, now)
 	}
 	Ok(if history {
 		json!({"currencyCode":report,"granularity":args["granularity"],"points":points})

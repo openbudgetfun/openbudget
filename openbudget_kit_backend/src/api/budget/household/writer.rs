@@ -158,7 +158,7 @@ pub(super) async fn insert(
 	}
 	require_open_period(conn, entity, draft.date).await?;
 	let base = &entity.base_currency_code;
-	let quote = fx::require_rate(conn, &account.currency_code, base, draft.date).await?;
+	let quote = fx::require_rate(conn, &account.currency_code, base, draft.date, chrono::Utc::now()).await?;
 	let base_amount = fx::convert(draft.amount_minor, &quote.rate, &account.currency_code, base)?;
 	let row = NewTransaction {
 		entity_id: entity.id,
@@ -167,7 +167,7 @@ pub(super) async fn insert(
 		amount_minor: draft.amount_minor,
 		base_amount_minor: base_amount,
 		fx_rate: quote.rate.clone(),
-		fx_rate_date: quote.rate_date,
+		fx_rate_date: super::clock::midnight(quote.rate_date),
 		fx_rate_source: quote.source.to_owned(),
 		kind: draft.kind.to_owned(),
 		status: "uncleared".to_owned(),
