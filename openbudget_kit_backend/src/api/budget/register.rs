@@ -8,6 +8,7 @@ mod statements;
 #[cfg(test)]
 mod tests;
 mod transfers;
+pub(in crate::api) mod verify;
 mod writer;
 
 use super::*;
@@ -538,6 +539,31 @@ impl Register {
 	/// they would otherwise land on.
 	pub(in crate::api) async fn settle_balances(&mut self) -> Result<()> {
 		self.apply_balances().await
+	}
+	/// The register's refusals before a line of an ordinary movement `t`
+	/// changes in place: its book's period lock and a posted import's
+	/// journal. Envelope reassignment in `household` calls this, so a line
+	/// moves under the same rules as an edit.
+	pub(in crate::api) async fn require_line_edit(&self, t: &Transaction) -> Result<()> {
+		self.open_period(self.book(t.entity_id)?, t.date).await?;
+		self.unposted(t).await
+	}
+	/// The register's refusals before a transfer leg `t` changes: its book
+	/// is locked here, not archived, the date is inside the writable window
+	/// and after the period lock.
+	pub(in crate::api) async fn require_transfer_leg_edit(&self, t: &Transaction) -> Result<()> {
+		let e = self.book(t.entity_id)?;
+		if e.archived_at.is_some() {
+			return Err(invalid("An archived entity rejects transfers"));
+		}
+		writable_date(e, t.date, false)?;
+		self.open_period(e, t.date).await
+	}
+	/// Records a line edit of `t`, as the register does: a ledger book's
+	/// audit entry. Answers the revision step, one in ledger mode and zero
+	/// in envelope mode.
+	pub(in crate::api) async fn record_line_edit(&self, t: &Transaction, before: &[TransactionLine]) -> Result<i64> {
+		self.audit(t, before, t.entity_id, "transactionEdited").await
 	}
 	/// The import service already owns the entity lock and checked the caller’s role.
 	pub(in crate::api) fn for_import(tx: Tx, user: User, e: Entity) -> Self {

@@ -137,7 +137,13 @@ async fn then_the_link_works_only_once() {
 #[tokio::test]
 async fn then_an_expired_or_cancelled_link_is_refused() {
 	let crew = Crew::new().await;
+	let before = leptoskit_db::now();
 	let expired = crew.invite(crew.owner, "viewer").await.expect("invite");
+	// The issued lifetime is seven days: the link is still open a minute
+	// before that and closed a minute after.
+	let issued = at(&expired["invite"], "expiresAt");
+	assert!(issued >= before + chrono::Duration::days(7) - chrono::Duration::minutes(1), "{issued}");
+	assert!(issued <= leptoskit_db::now() + chrono::Duration::days(7) + chrono::Duration::minutes(1), "{issued}");
 	// The old test moved the service clock past the invite lifetime; the
 	// native clock is the database's, so the stored expiry moves instead.
 	let expired_id = Id::<EntityInvite>::from_uuid(s(&expired["invite"], "id").parse().unwrap());

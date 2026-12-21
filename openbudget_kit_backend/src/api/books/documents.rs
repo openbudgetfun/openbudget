@@ -211,15 +211,36 @@ pub(crate) async fn unlink_for_transactions(tx: &Tx, eid: Id<Entity>, ids: &[Id<
 	Ok(())
 }
 
+/// Removes the document links of an account being deleted, both those
+/// naming the account and those naming one of its transactions, inside the
+/// caller's transaction, as the earlier server's cascade did. The kept
+/// documents stay in the inbox. The household account delete calls this
+/// before the account's rows go.
+pub(crate) async fn unlink_for_account(tx: &Tx, eid: Id<Entity>, account: Id<Account>) -> Outcome<()> {
+	let ids: Vec<Id<Transaction>> = Transaction::query()
+		.filter(|t| t.entity_id.eq(eid) & t.account_id.eq(account))
+		.all(tx)
+		.await?
+		.into_iter()
+		.map(|t| t.id)
+		.collect();
+	for chunk in ids.chunks(400) {
+		unlink_for_transactions(tx, eid, chunk).await?;
+	}
+	DocumentLink::query()
+		.filter(|l| l.entity_id.eq(eid) & l.account_id.eq(Some(account)))
+		.delete(tx)
+		.await?;
+	Ok(())
+}
+
 /// The links whose transaction or account still exists in this budget.
 ///
 /// Links carry no foreign key to their target here, so a link left behind
 /// by a deleted transaction or account counts for nothing and is never
-/// shown, as the earlier server's cascade made sure.
-// PARITY-SEAM: deleting an account should also delete its `document_link`
-// rows with an `unlink_for_account(tx, entity_id, account_id)` beside
-// `unlink_for_transactions`, called from the account delete in
-// `api/budget.rs` (under review elsewhere); until then reads skip them.
+/// shown, as the earlier server's cascade made sure. Transaction and
+/// account deletes remove theirs (`unlink_for_transactions`,
+/// `unlink_for_account`); this keeps reads right for rows from before.
 async fn live(
 	db: &impl Read,
 	eid: Id<Entity>,

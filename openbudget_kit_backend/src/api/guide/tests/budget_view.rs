@@ -146,7 +146,7 @@ async fn foreign_currency_activity_resolves_in_the_base_currency() {
 			&book.state,
 			&book.token,
 			"/account/create",
-			json!({"entityId": book.entity.id.to_string(), "name": "Dollars", "currencyCode": "USD"}),
+			json!({"entityId": book.entity.id.to_string(), "name": "Dollars", "kind": "checking", "currencyCode": "USD", "onBudget": true}),
 		)
 		.await,
 	);

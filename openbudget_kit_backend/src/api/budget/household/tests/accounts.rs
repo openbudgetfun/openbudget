@@ -85,6 +85,11 @@ async fn archive(book: &Book) {
 #[tokio::test]
 async fn stores_a_signed_opening_transaction_and_the_cached_balance() {
 	let book = Book::new().await;
+	expect_code(
+		anonymous(&book.state, "account", "create", json!({"entityId": book.eid(), "name": "Current", "kind": "checking", "currencyCode": "GBP"})).await,
+		AUTH_REQUIRED,
+	);
+	assert_eq!(Account::query().filter(|a| a.entity_id.eq(book.entity.id)).count(&book.state.db).await.unwrap(), 0);
 	let account = created(&book, json!({"openingBalanceMinor": 12500, "onBudget": true, "note": "  main current account  "})).await;
 	let rows = transactions_of(&book, &account).await;
 	assert_eq!(account.balance_source, "transactions");
@@ -109,6 +114,8 @@ async fn keeps_a_liability_opening_balance_signed() {
 	let rows = transactions_of(&book, &account).await;
 	assert_eq!(account.balance_minor, -250000);
 	assert!(!account.on_budget);
+	assert_eq!(rows.len(), 1);
+	assert_eq!(rows[0].kind, "openingBalance");
 	assert_eq!(rows[0].amount_minor, -250000);
 	book.expect_balances_consistent().await;
 }
@@ -162,6 +169,7 @@ async fn stores_the_real_market_rate_for_a_foreign_opening() {
 	.await;
 	let rows = transactions_of(&book, &account).await;
 	assert_eq!(account.balance_minor, 1000);
+	assert_eq!(rows.len(), 1);
 	assert_eq!(rows[0].fx_rate_source, "market");
 	assert_ne!(rows[0].fx_rate, "1");
 	assert_eq!(rows[0].base_amount_minor, 727);

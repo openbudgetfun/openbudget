@@ -153,7 +153,10 @@ impl Book {
 	}
 
 	async fn account(&self, e: &Entity, kind: &str, code: &str, n: i64) -> Account {
-		let args = json!({"entityId":e.id,"name":format!("{code} {kind}"),"kind":kind,"currencyCode":code});
+		// An omitted `onBudget` is off budget; these books keep the kinds
+		// that may sit on budget there, as the earlier default by kind did.
+		let on_budget = ["cash", "checking", "savings", "creditCard"].contains(&kind);
+		let args = json!({"entityId":e.id,"name":format!("{code} {kind}"),"kind":kind,"currencyCode":code,"onBudget":on_budget});
 		let created = self
 			.invoke(e.owner_id, "account", "create", args)
 			.await

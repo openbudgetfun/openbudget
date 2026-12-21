@@ -393,7 +393,7 @@ impl EvalHarness {
 					&self.state,
 					&self.token,
 					"/account/create",
-					json!({"entityId": id, "name": "Operating account", "currencyCode": fixture.currency_code}),
+					json!({"entityId": id, "name": "Operating account", "kind": "checking", "currencyCode": fixture.currency_code, "onBudget": true}),
 				)
 				.await,
 			);

@@ -120,7 +120,7 @@ async fn recomputed_balance(book: &Book, account: &Account) -> i64 {
 
 /// The old `nextOccurrence(frequency, nextDate, nextDate)`.
 fn next_after(schedule: &Value) -> Timestamp {
-	recurring::next_occurrence(&s(schedule, "frequency"), at(schedule, "nextDate"))
+	recurring::next_occurrence(&s(schedule, "frequency"), at(schedule, "nextDate")).expect("next date")
 }
 
 // ---- recurring_transaction_test ----
@@ -502,7 +502,10 @@ async fn when_no_envelope_is_stored_then_the_payee_rule_codes_the_line() {
 	.await;
 	assert_eq!(post_due(&book).await.expect("post"), 1);
 	let posted = posted_for(&book, &created).await;
-	assert_eq!(lines_of(&book, posted[0].id).await[0].envelope_id, Some(rule_envelope.id));
+	assert_eq!(posted.len(), 1);
+	let lines = lines_of(&book, posted[0].id).await;
+	assert_eq!(lines.len(), 1);
+	assert_eq!(lines[0].envelope_id, Some(rule_envelope.id));
 }
 
 #[tokio::test]
@@ -526,7 +529,10 @@ async fn when_an_explicit_envelope_exists_then_it_overrides_the_payee_rule() {
 	.await;
 	assert_eq!(post_due(&book).await.expect("post"), 1);
 	let posted = posted_for(&book, &created).await;
-	assert_eq!(lines_of(&book, posted[0].id).await[0].envelope_id, Some(explicit.id));
+	assert_eq!(posted.len(), 1);
+	let lines = lines_of(&book, posted[0].id).await;
+	assert_eq!(lines.len(), 1);
+	assert_eq!(lines[0].envelope_id, Some(explicit.id));
 }
 
 #[tokio::test]
@@ -720,7 +726,8 @@ async fn when_manual_and_automatic_posters_run_in_either_order_then_one_occurren
 	let account = book.add_account(|_| {}).await;
 	let schedule = create_due(&book, &account, json!({})).await;
 	let (first, second) = tokio::join!(post_due(&book), post_due(&book));
-	let total: i64 = [first, second].into_iter().map(|r| r.unwrap_or(0)).sum();
+	// Neither poster fails: the second finds the occurrence posted.
+	let total: i64 = [first, second].into_iter().map(|r| r.expect("a poster never fails here")).sum();
 	assert_eq!(posted_for(&book, &schedule).await.len(), 1);
 	assert_eq!(total, 1);
 	book.expect_balances_consistent().await;
@@ -731,8 +738,11 @@ async fn when_a_manual_poster_and_the_hourly_sweep_run_in_either_order_then_one_
 	let book = Book::new().await;
 	let account = book.add_account(|_| {}).await;
 	let schedule = create_due(&book, &account, json!({})).await;
-	let (manual, _) = tokio::join!(post_due(&book), recurring::post_due_for_every_entity(&book.state.db));
-	let _ = manual;
+	let (manual, sweep) = tokio::join!(post_due(&book), recurring::post_due_for_every_entity(&book.state.db));
+	// This book is the database's only one, so the sweep's counts are its.
+	let manual = manual.expect("the manual post never fails here");
+	assert_eq!((sweep.failed, sweep.failed_entities, sweep.capped), (0, 0, 0));
+	assert_eq!(manual + i64::try_from(sweep.posted).unwrap(), 1);
 	assert_eq!(posted_for(&book, &schedule).await.len(), 1);
 	assert_eq!(count_due(&book).await, 0);
 	book.expect_balances_consistent().await;
@@ -778,8 +788,9 @@ async fn when_two_clients_skip_the_same_confirmed_date_in_either_order_then_only
 	assert_eq!(posted_count(&book).await, 0);
 }
 
-/// `payee.merge` is routed by the register workstream, so this race goes
-/// through the full router with a real session.
+/// `payee.merge` is routed by the register workstream, so these two calls
+/// go through the full router with a real session. SQLite runs them in
+/// turn: this pins both orders, not a race.
 #[tokio::test]
 async fn when_a_payee_merge_and_posting_run_in_either_order_then_the_merge_and_payee_survive() {
 	let (book, token) = Book::signed_in().await;
@@ -844,8 +855,17 @@ async fn when_an_account_delete_and_posting_run_in_either_order_then_no_orphan_s
 	let account = book.add_account(|_| {}).await;
 	let schedule = create_due(&book, &account, json!({})).await;
 	let delete = book.call("account", "delete", json!({"accountId": account.id.to_string()}));
-	let (_, deleted) = tokio::join!(post_due(&book), delete);
+	let (posted, deleted) = tokio::join!(post_due(&book), delete);
 	deleted.expect("delete");
+	// Posted first and deleted with the account, or ran second and was
+	// refused because the account is gone.
+	match posted {
+		Ok(count) => assert!([0, 1].contains(&count)),
+		Err(error) => {
+			assert_eq!(error.code, "NotFoundException");
+			assert_eq!(error.message, "Account not found");
+		}
+	}
 	let account_left = Account::query().filter(|a| a.id.eq(account.id)).first(&book.state.db).await.expect("account");
 	assert!(account_left.is_none());
 	let schedule_left = RecurringTransaction::query()
@@ -863,18 +883,18 @@ async fn when_a_schedule_edit_and_posting_run_in_either_order_then_neither_write
 	let account = book.add_account(|_| {}).await;
 	let schedule = create_due(&book, &account, json!({})).await;
 	let edit = update(&book, &schedule, json!({"description": "Edited rent", "amountMinor": -2000}));
-	let (_, edited) = tokio::join!(post_due(&book), edit);
+	let (posted, edited) = tokio::join!(post_due(&book), edit);
 	edited.expect("edit");
+	// The edit changes the amount, not the date: the occurrence posts either way.
+	assert_eq!(posted.expect("the poster never fails here"), 1);
 	let stored = get(&book, &schedule).await;
 	assert_eq!(s(&stored, "description"), "Edited rent");
 	assert_eq!(n(&stored, "amountMinor"), -2000);
 	let rows = posted_for(&book, &schedule).await;
-	assert!(rows.len() <= 1);
-	if let Some(row) = rows.first() {
-		assert!(
-			(row.amount_minor == -1000 && row.description == "Rent")
-				|| (row.amount_minor == -2000 && row.description == "Edited rent")
-		);
-	}
+	assert_eq!(rows.len(), 1);
+	assert!(
+		(rows[0].amount_minor == -1000 && rows[0].description == "Rent")
+			|| (rows[0].amount_minor == -2000 && rows[0].description == "Edited rent")
+	);
 	book.expect_balances_consistent().await;
 }

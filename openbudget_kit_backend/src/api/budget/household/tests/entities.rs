@@ -589,15 +589,39 @@ async fn given_two_entities_at_different_offsets_when_summaries_load_then_each_c
 	assert_eq!(n(west_summary, "readyToAssignMinor"), 2000);
 }
 
-/// The old test counted statements with a debug counter. The native
-/// summary has no counter; what it promises is that every fact kind is one
-/// batched read over all entities, so adding entities changes no figure of
-/// the first one and every added entity gets its own row.
+/// The statements one summary read ran for `user`, taken from the
+/// test-only recorder (the earlier server's debug counter).
+fn reads_of(user: Id<AuthAccount>) -> Vec<&'static str> {
+	let mut reads = super::super::entities::SUMMARY_READS.lock().unwrap();
+	let mine = reads.iter().filter(|(who, _)| *who == user).map(|(_, label)| *label).collect();
+	reads.retain(|(who, _)| *who != user);
+	mine
+}
+
+/// Every fact kind is one batched read over all the caller's books, so the
+/// statement count is the same for one book and for four, adding books
+/// changes no figure of the first, and every added book gets its own row.
 #[tokio::test]
 async fn given_more_entities_when_summaries_load_then_the_statement_count_stays_fixed() {
 	let (book, account, _) = usd_book().await;
 	book.write(&account, today(), 1000, &[]).await;
+	reads_of(book.user);
 	let alone = summaries(&book, now()).await;
+	let one_book = reads_of(book.user);
+	assert_eq!(
+		one_book,
+		[
+			"memberships",
+			"entities",
+			"accounts",
+			"envelopeActivity",
+			"allocations",
+			"uncategorisedFlows",
+			"uncategorisedCount",
+			"proposals",
+			"recurring",
+		]
+	);
 	for index in 0..3 {
 		let entity = book
 			.add_entity(|e| {
@@ -610,6 +634,7 @@ async fn given_more_entities_when_summaries_load_then_the_statement_count_stays_
 		row.insert(&book.state.db).await.expect("account");
 	}
 	let many = summaries(&book, now()).await;
+	assert_eq!(reads_of(book.user), one_book);
 	assert_eq!(many.len(), 4);
 	assert_eq!(summary_of(&many, &book.entity), &alone[0]);
 }
@@ -618,5 +643,6 @@ async fn given_more_entities_when_summaries_load_then_the_statement_count_stays_
 async fn given_the_entity_endpoint_when_summaries_load_then_it_delegates_to_the_service() {
 	let (book, _, _) = usd_book().await;
 	let rows = book.ok("entity", "listSummaries", json!({})).await;
+	assert_eq!(rows.as_array().expect("list").len(), 1);
 	assert_eq!(s(&rows[0]["entity"], "id"), book.eid());
 }

@@ -42,7 +42,6 @@ use openbudget_db::Id;
 use openbudget_db::LifeGoal;
 use openbudget_db::LifePreference;
 use openbudget_db::MonthlyAllocation;
-use openbudget_db::NewAccount;
 use openbudget_db::NewAccountValuation;
 use openbudget_db::NewCategory;
 use openbudget_db::NewEnvelope;
@@ -1890,37 +1889,16 @@ async fn run_native_tool_inner(
 
 		"create_account" => {
 			require_write()?;
-			let eid = parse_id(s_opt(&args, "entityId").unwrap_or_default(), "entityId")
-				.map_err(|e| e.message)?;
-			let (entity, _) = state
-				.require_entity(user_id, eid, RoleLevel::Editor)
+			// The household's own create: its validation, lock, role check,
+			// opening balance and defaults, so a tool call makes the same
+			// account the app would.
+			let account = crate::api::budget::create_household_account(state, user_id, &args)
 				.await
 				.map_err(|e| e.message)?;
-			let acc = NewAccount {
-				entity_id: eid,
-				name: s_opt(&args, "name").unwrap_or("Account").to_owned(),
-				kind: s_opt(&args, "kind").unwrap_or("checking").to_owned(),
-				currency_code: s_opt(&args, "currencyCode")
-					.unwrap_or(&entity.base_currency_code)
-					.to_owned(),
-				balance_source: "transactions".to_owned(),
-				balance_minor: 0,
-				on_budget: args.get("onBudget").and_then(Value::as_bool).unwrap_or(true),
-				institution_id: None,
-				plaid_connection_id: None,
-				plaid_account_id: None,
-				reported_balance_minor: None,
-				reported_balance_at: None,
-				ledger_account_id: None,
-				reconciled_through_date: None,
-				note: s_opt(&args, "note").map(str::to_owned),
-				sort_order: 0,
-				closed_at: None,
-			}
-			.insert(&state.db)
-			.await
-			.map_err(|e| e.to_string())?;
-			Ok(json!({ "id": acc.id.to_string(), "summaryText": format!("Created account '{}'.", acc.name) }))
+			Ok(json!({
+				"id": account["id"],
+				"summaryText": format!("Created account '{}'.", account["name"].as_str().unwrap_or_default()),
+			}))
 		}
 
 		"update_account" | "close_account" | "reopen_account" => {

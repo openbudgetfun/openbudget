@@ -858,8 +858,12 @@ async fn given_a_failure_after_mutation_when_the_transaction_rolls_back_then_no_
 	fixture.expect_invariant(&view).await;
 }
 
+/// Twenty moves started together. SQLite runs one writer at a time, so they
+/// land one after another and this checks the sum of their deltas; the
+/// race itself, two moves held behind one lock, is
+/// `postgres::month::racing_moves_between_two_envelopes_lose_no_update`.
 #[tokio::test]
-async fn given_concurrent_moves_when_they_race_then_every_move_lands_and_no_update_is_lost() {
+async fn given_twenty_moves_started_together_when_sqlite_runs_them_in_turn_then_every_move_lands_and_no_update_is_lost() {
 	let fixture = Fixture::create("GBP", 3).await;
 	let (first, second) = (fixture.env(0), fixture.env(1));
 	fixture.allocate(202610, &[(first, 1000), (second, 1000)]).await;
@@ -899,9 +903,12 @@ async fn given_concurrent_moves_when_they_race_then_every_move_lands_and_no_upda
 }
 
 /// The old test paused the month read after its first aggregate and posted
-/// a split from another session. The native read is one serializable
-/// transaction, so the same race is driven by running the split write and
-/// the plan write together; either order must give a coherent view.
+/// a split from another session. Here the split write and the plan write
+/// are started together and SQLite runs them in turn, so this pins that
+/// either order gives a coherent view; it is not a race. The paused read
+/// itself is `postgres::coverage::a_removal_committing_mid_summary_never_mixes_snapshots`
+/// for the summaries and `postgres::month::given_a_competing_write_after_the_first_aggregate_when_read_then_the_view_still_comes_from_one_snapshot`
+/// for the month.
 #[tokio::test]
 async fn given_a_split_posted_beside_a_plan_write_when_the_write_returns_its_view_then_the_view_is_one_coherent_snapshot() {
 	let fixture = Fixture::new().await;

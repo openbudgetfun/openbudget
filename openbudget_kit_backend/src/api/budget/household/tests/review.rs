@@ -202,6 +202,7 @@ async fn valuation_accounts_keep_current_and_historical_net_worth_in_step() {
 			"entityId": entity,
 			"name": "Home",
 			"kind": "property",
+			"currencyCode": "GBP",
 			"openingBalanceMinor": 30_000_000,
 			"openingDate": "2026-02-01",
 		}),
@@ -354,6 +355,7 @@ async fn the_plan_month_and_the_month_summary_report_agree() {
 			"entityId": entity,
 			"name": "Current",
 			"kind": "checking",
+			"currencyCode": "GBP",
 			"onBudget": true,
 			"openingBalanceMinor": 200_000,
 			"openingDate": "2026-05-01",
@@ -472,7 +474,7 @@ async fn a_ledger_book_links_new_money_accounts_but_not_valued_assets() {
 		&token,
 		"account",
 		"create",
-		json!({"entityId": company, "name": "Business current", "kind": "checking"}),
+		json!({"entityId": company, "name": "Business current", "kind": "checking", "currencyCode": "GBP"}),
 	)
 	.await;
 	let link = s(&current, "ledgerAccountId");
@@ -500,7 +502,7 @@ async fn a_ledger_book_links_new_money_accounts_but_not_valued_assets() {
 		&token,
 		"account",
 		"create",
-		json!({"entityId": company, "name": "Office", "kind": "property", "openingBalanceMinor": 1_000_000, "openingDate": "2026-03-01"}),
+		json!({"entityId": company, "name": "Office", "kind": "property", "currencyCode": "GBP", "openingBalanceMinor": 1_000_000, "openingDate": "2026-03-01"}),
 	)
 	.await;
 	assert!(property["ledgerAccountId"].is_null());

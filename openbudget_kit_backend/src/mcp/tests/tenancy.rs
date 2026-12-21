@@ -186,7 +186,13 @@ async fn book(world_db: &openbudget_db::Db, router: &Router, who: &Owner) -> Boo
 	)
 	.await;
 	let envelope = envelope["id"].as_str().unwrap().to_owned();
-	let account = ok(router, s, "/account/create", json!({"entityId":eid,"name":"Current"})).await;
+	let account = ok(
+		router,
+		s,
+		"/account/create",
+		json!({"entityId":eid,"name":"Current","kind":"checking","currencyCode":"GBP","onBudget":true}),
+	)
+	.await;
 	let account = account["id"].as_str().unwrap().to_owned();
 	ok(
 		router,
@@ -888,4 +894,55 @@ async fn a_stranger_cannot_see_the_people_list_body() {
 	)
 	.await;
 	assert_eq!(status, StatusCode::FORBIDDEN);
+}
+
+#[test]
+fn mcp_create_account_follows_the_household_rules_and_defaults() {
+	big_stack(mcp_create_account_follows_the_household_rules_and_defaults_body);
+}
+
+/// `create_account` goes through `account/create`: an omitted `onBudget`
+/// is off budget, the opening balance is posted, a loan cannot go on
+/// budget, a missing currency is refused, and another owner's budget is
+/// refused, each leaving no row behind. The account it makes matches the
+/// one the route makes from the same arguments.
+async fn mcp_create_account_follows_the_household_rules_and_defaults_body() {
+	let w = world().await;
+	let args = json!({"entityId":w.alice.entity,"name":"Savings","kind":"savings","currencyCode":"GBP","openingBalanceMinor":50000});
+	let res = tool(&w.mcp, &w.alice.token, "create_account", args.clone()).await;
+	assert!(accepted(&res), "{res}");
+	let routed = ok(&w.api, &w.alice.session, "/account/create", args).await;
+	let made = openbudget_db::Account::query()
+		.filter(|a| a.name.eq("Savings".to_owned()))
+		.all(&w.db)
+		.await
+		.unwrap();
+	assert_eq!(made.len(), 2);
+	for account in &made {
+		assert_eq!(account.entity_id, uuid(&w.alice.entity));
+		assert_eq!(account.kind, "savings");
+		assert_eq!(account.currency_code, "GBP");
+		assert!(!account.on_budget, "an omitted onBudget is off budget");
+		assert_eq!(account.balance_minor, 50000);
+		assert_eq!(account.balance_source, "transactions");
+		let opening = Transaction::query()
+			.filter(|t| t.account_id.eq(account.id))
+			.all(&w.db)
+			.await
+			.unwrap();
+		assert_eq!(opening.len(), 1);
+		assert_eq!(opening[0].amount_minor, 50000);
+	}
+	assert!(made.iter().any(|a| a.id.to_string() == routed["id"].as_str().unwrap()));
+
+	let before = openbudget_db::Account::query().all(&w.db).await.unwrap().len();
+	for (who, args) in [
+		(&w.alice.token, json!({"entityId":w.alice.entity,"name":"Mortgage","kind":"loan","currencyCode":"GBP","onBudget":true})),
+		(&w.alice.token, json!({"entityId":w.alice.entity,"name":"No currency","kind":"checking"})),
+		(&w.bob.token, json!({"entityId":w.alice.entity,"name":"Sneaky","kind":"checking","currencyCode":"GBP"})),
+	] {
+		let res = tool(&w.mcp, who, "create_account", args.clone()).await;
+		assert!(refused(&res), "{args}: {res}");
+	}
+	assert_eq!(openbudget_db::Account::query().all(&w.db).await.unwrap().len(), before);
 }

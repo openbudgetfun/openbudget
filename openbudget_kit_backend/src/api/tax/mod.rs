@@ -45,6 +45,13 @@ use crate::api::state::parse_id;
 
 pub use export::download;
 
+/// Refuses a tax category code the entity's catalogue does not hold for its
+/// kind, with the earlier server's messages. Household category and envelope
+/// writes check their codes here, so the catalogue has one gate.
+pub(in crate::api) fn require_category_code(entity: &Entity, code: Option<&str>) -> Result<()> {
+	profile::require_code(entity, code)
+}
+
 type User = Id<AuthAccount>;
 type Result<T> = std::result::Result<T, ApiError>;
 

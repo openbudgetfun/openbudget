@@ -591,6 +591,24 @@ pub(super) async fn list_summaries(
 	summaries_at(state, user_id, Utc::now()).await
 }
 
+/// The statements each summary read ran, by caller, in order: the earlier
+/// server's `debugStatementLabels`, so a test can pin the count as books
+/// are added.
+#[cfg(test)]
+pub(super) static SUMMARY_READS: std::sync::Mutex<Vec<(Id<AuthAccount>, &'static str)>> =
+	std::sync::Mutex::new(Vec::new());
+
+#[cfg(test)]
+fn record_read(user_id: Id<AuthAccount>, label: &'static str) {
+	SUMMARY_READS
+		.lock()
+		.unwrap_or_else(std::sync::PoisonError::into_inner)
+		.push((user_id, label));
+}
+
+#[cfg(not(test))]
+fn record_read(_: Id<AuthAccount>, _: &'static str) {}
+
 /// Every summary as of `now`. Each fact kind is one statement batched over
 /// all the caller's entities, so the cost does not grow per entity, and all
 /// of them read one snapshot.
@@ -602,6 +620,9 @@ pub(super) async fn summaries_at(
 	// Membership and books are read in the same snapshot as the figures, so a
 	// removal that commits mid-read never leaves a book's new data visible.
 	let tx = state.db.begin_serializable().await?;
+	// `visible_entities` is two statements: memberships, then books.
+	record_read(user_id, "memberships");
+	record_read(user_id, "entities");
 	let (entities, roles) = visible_entities(&tx, user_id, false).await?;
 	if entities.is_empty() {
 		return Ok(Vec::new());
@@ -623,6 +644,7 @@ pub(super) async fn summaries_at(
 		.max()
 		.unwrap_or_else(Utc::now);
 
+	record_read(user_id, "accounts");
 	let accounts = Account::query()
 		.filter(|a| a.entity_id.in_list(ids.clone()))
 		.all(&tx)
@@ -639,20 +661,30 @@ pub(super) async fn summaries_at(
 	}
 	let earliest = today.values().min().copied().unwrap_or(now);
 	let latest = today.values().max().copied().unwrap_or(now);
+	// The rate read runs only when two currencies meet.
+	if needed.len() >= 2 {
+		record_read(user_id, "rates");
+	}
 	let rates = fx::Rates::load(&tx, needed.into_iter().collect(), earliest.date_naive(), latest.date_naive()).await?;
+	record_read(user_id, "envelopeActivity");
 	let activity = facts::envelope_activity(&tx, &ids, cutoff).await?;
+	record_read(user_id, "allocations");
 	let allocations = MonthlyAllocation::query()
 		.filter(|a| a.entity_id.in_list(ids.clone()))
 		.all(&tx)
 		.await?;
+	record_read(user_id, "uncategorisedFlows");
 	let flows = facts::flows(&tx, &ids, cutoff).await?;
+	record_read(user_id, "uncategorisedCount");
 	let uncategorized = facts::uncategorized_counts(&tx, &ids, cutoff).await?;
+	record_read(user_id, "proposals");
 	let proposals = AgentProposal::query()
 		.filter(|p| {
 			p.entity_id.in_list(ids.clone()) & p.user_id.eq(user_id) & p.status.eq("pending".to_owned())
 		})
 		.all(&tx)
 		.await?;
+	record_read(user_id, "recurring");
 	let schedules = RecurringTransaction::query()
 		.filter(|r| r.entity_id.in_list(ids.clone()))
 		.all(&tx)
@@ -700,9 +732,7 @@ pub(super) async fn summaries_at(
 				&account.currency_code,
 				&entity.base_currency_code,
 			)?;
-			net_worth = net_worth
-				.checked_add(converted)
-				.ok_or_else(|| ApiError::validation("Entity net worth exceeds the safe minor-unit range"))?;
+			net_worth = facts::checked_add(net_worth, converted, "Entity net worth")?;
 		}
 		let due = schedules
 			.iter()

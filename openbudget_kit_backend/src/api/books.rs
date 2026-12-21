@@ -45,6 +45,7 @@ use openbudget_db::JournalLine;
 use openbudget_db::Json;
 use openbudget_db::LedgerAccount;
 use openbudget_db::LedgerPeriodLock;
+#[cfg(test)]
 use openbudget_db::NewAccount;
 use openbudget_db::NewContact;
 use openbudget_db::NewDataImport;
@@ -231,6 +232,7 @@ mod documents;
 
 use authority::*;
 pub(crate) use chart::attach_money_account;
+pub(crate) use documents::unlink_for_account;
 pub(crate) use documents::unlink_for_transactions;
 pub use invoice::handle_invoice;
 pub use journal::handle_ledger;

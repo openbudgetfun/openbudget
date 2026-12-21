@@ -3,15 +3,11 @@ use openbudget_core::migration::fold;
 use openbudget_db::Category;
 use openbudget_db::Envelope;
 use openbudget_db::EnvelopeGoal;
-use openbudget_db::MonthlyAllocation;
-use openbudget_db::NewCategory;
-use openbudget_db::NewEnvelope;
-use openbudget_db::NewEnvelopeGoal;
-use openbudget_db::NewMonthlyAllocation;
 use sha2::Digest;
 use sha2::Sha256;
 
 use super::*;
+use crate::api::budget::household_writes;
 use crate::api::budget::register::Register;
 mod documents;
 struct Run<'a> {
@@ -64,7 +60,9 @@ impl Run<'_> {
 		self.progress[key] = json!(self.progress[key].as_u64().unwrap_or(0) + 1)
 	}
 
-	// PARITY-SEAM: replace with household::create_account_in_transaction.
+	/// Accounts are made by the household's creator, so an imported account
+	/// is validated, ordered and (in a ledger book) linked into the chart
+	/// exactly like one made on screen.
 	async fn accounts(&mut self) -> Outcome<()> {
 		let mut rows = Account::query()
 			.filter(|a| a.entity_id.eq(self.e.id))
@@ -90,26 +88,20 @@ impl Run<'_> {
 			if rows.iter().any(|x| fold(&x.name) == fold(&name)) {
 				name = format!("{name} ({})", self.r.source)
 			}
-			let row = NewAccount {
-				entity_id: self.e.id,
-				name: name.chars().take(100).collect(),
-				kind: a.kind.clone(),
-				currency_code: a.currency.clone(),
-				balance_source: "transactions".into(),
-				balance_minor: 0,
-				on_budget: a.on_budget,
-				institution_id: None,
-				plaid_connection_id: None,
-				plaid_account_id: None,
-				reported_balance_minor: None,
-				reported_balance_at: None,
-				ledger_account_id: None,
-				reconciled_through_date: None,
-				note: a.note.clone(),
-				sort_order: rows.len() as i32,
-				closed_at: None,
-			}
-			.insert(self.tx())
+			let row = household_writes::create_account(
+				self.tx(),
+				self.e,
+				self.user,
+				household_writes::NewMoneyAccount {
+					name: name.chars().take(100).collect(),
+					kind: a.kind.clone(),
+					currency_code: a.currency.clone(),
+					balance_source: Some("transactions".into()),
+					on_budget: a.on_budget,
+					institution_id: None,
+					note: a.note.clone(),
+				},
+			)
 			.await?;
 			self.link("account", &a.id, Some(row.id.uuid())).await?;
 			rows.push(row);
@@ -118,7 +110,8 @@ impl Run<'_> {
 		Ok(())
 	}
 
-	// PARITY-SEAM: household::create_category, create_envelope and set_envelope_goal in this transaction.
+	/// Categories, envelopes and goals go through the household's creators
+	/// in this transaction, under the book lock the import already holds.
 	async fn plan(&mut self) -> Outcome<()> {
 		let eid = self.e.id;
 		let mut groups = Category::query()
@@ -144,19 +137,7 @@ impl Run<'_> {
 			let k = if let Some(old) = groups.iter().find(|x| fold(&x.name) == fold(&name)) {
 				old.id
 			} else {
-				let row = NewCategory {
-					entity_id: eid,
-					name,
-					sort_order: groups
-						.iter()
-						.map(|g| g.sort_order)
-						.max()
-						.unwrap_or(-1)
-						.saturating_add(1),
-					is_hidden: g.hidden,
-				}
-				.insert(self.tx())
-				.await?;
+				let row = household_writes::create_category(self.tx(), self.e, &name, g.hidden).await?;
 				let k = row.id;
 				groups.push(row);
 				k
@@ -182,24 +163,15 @@ impl Run<'_> {
 			{
 				old.id
 			} else {
-				let order = envs
-					.iter()
-					.filter(|e| e.category_id == group)
-					.map(|e| e.sort_order)
-					.max()
-					.unwrap_or(-1)
-					.saturating_add(1);
-				let row = NewEnvelope {
-					entity_id: eid,
-					category_id: group,
-					name,
-					sort_order: order,
-					note: x.note.clone(),
-					tax_category_code: None,
-					default_ledger_account_id: None,
-					is_hidden: x.hidden,
-				}
-				.insert(self.tx())
+				let row = household_writes::create_envelope(
+					self.tx(),
+					self.e,
+					group,
+					&name,
+					x.note.as_deref(),
+					None,
+					x.hidden,
+				)
 				.await?;
 				self.inc("envelopesCreated");
 				let k = row.id;
@@ -221,15 +193,8 @@ impl Run<'_> {
 			{
 				None
 			} else {
-				let goal = NewEnvelopeGoal {
-					entity_id: eid,
-					envelope_id: k,
-					kind: g.kind.clone(),
-					amount_minor: g.amount,
-					target_date: g.date.map(|d| d.and_time(chrono::NaiveTime::MIN).and_utc()),
-				}
-				.insert(self.tx())
-				.await?;
+				let date = g.date.map(|d| d.and_time(chrono::NaiveTime::MIN).and_utc());
+				let goal = household_writes::set_goal(self.tx(), self.e, k, &g.kind, g.amount, date).await?;
 				self.inc("goalsCreated");
 				Some(goal.id.uuid())
 			};
@@ -297,7 +262,8 @@ impl Run<'_> {
 		Ok(())
 	}
 
-	// PARITY-SEAM: household::create_monthly_allocation_if_absent.
+	/// Allocations go through the household's creator, which leaves a month
+	/// that already has one untouched.
 	async fn allocations(&mut self, range: std::ops::Range<usize>) -> Outcome<()> {
 		for a in &self.b.allocations[range] {
 			let key = format!("{}@{}", a.envelope, a.month);
@@ -313,25 +279,17 @@ impl Run<'_> {
 			{
 				return Err(Error::validation("Imported envelope no longer exists"));
 			}
-			let target = if MonthlyAllocation::query()
-				.filter(|r| r.envelope_id.eq(k) & r.month.eq(a.month))
-				.first(self.tx())
-				.await?
-				.is_some()
-			{
-				self.inc("skippedDuplicates");
-				None
-			} else {
-				let row = NewMonthlyAllocation {
-					entity_id: self.e.id,
-					envelope_id: k,
-					month: a.month,
-					allocated_minor: a.amount,
+			let created =
+				household_writes::create_allocation_if_absent(self.tx(), self.e, k, a.month, a.amount).await?;
+			let target = match created {
+				None => {
+					self.inc("skippedDuplicates");
+					None
 				}
-				.insert(self.tx())
-				.await?;
-				self.inc("allocationsCreated");
-				Some(row.id.uuid())
+				Some(row) => {
+					self.inc("allocationsCreated");
+					Some(row.id.uuid())
+				}
 			};
 			self.link("allocation", &key, target).await?;
 		}

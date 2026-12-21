@@ -18,8 +18,12 @@ use openbudget_db::Tx;
 use openbudget_db::Value as Sql;
 use serde_json::Value;
 use serde_json::json;
+use uuid::Uuid;
 
 use super::*;
+
+mod coverage;
+mod month;
 
 async fn database() -> Db {
 	// The harness's private Unix socket is the only transport.
@@ -45,44 +49,102 @@ async fn book() -> (Book, String) {
 	(Book { state, user, entity }, token)
 }
 
-/// Holds the book's entity row until committed. Every household and
-/// register write locks that row first, so both writers queue behind it.
-async fn hold(book: &Book) -> Tx {
-	let tx = book.state.db.begin().await.unwrap();
-	tx.execute(Statement {
-		sql: "SELECT id FROM entity WHERE id=$1 FOR UPDATE".into(),
-		args: vec![Sql::Uuid(book.entity.id.uuid())],
-	})
-	.await
-	.unwrap();
-	tx
+/// A transaction holding a lock, with the PostgreSQL backend it runs on,
+/// so a test can ask exactly which sessions wait behind it.
+struct Gate {
+	tx: Tx,
+	pid: String,
 }
 
-// A delay proves nothing. Ask PostgreSQL on another connection until it
-// reports `count` sessions waiting on a row lock.
-async fn waiting(book: &Book, count: i64) {
-	let query = "SELECT count(*) FROM pg_stat_activity
- WHERE datname=current_database() AND wait_event_type='Lock'
- AND query LIKE '%FOR%UPDATE%' AND query NOT LIKE '%pg_stat_activity%'";
-	tokio::time::timeout(std::time::Duration::from_secs(30), async {
+impl Gate {
+	/// Begins a transaction and runs `sql` in it, so its locks stay held
+	/// until [`Gate::commit`].
+	async fn open(book: &Book, sql: &str, args: Vec<Sql>) -> Gate {
+		let tx = book.state.db.begin().await.unwrap();
+		let rows = tx
+			.fetch(Statement {
+				sql: "SELECT pg_backend_pid()::text".into(),
+				args: vec![],
+			})
+			.await
+			.unwrap();
+		let pid = match &rows[0][0] {
+			Sql::Text(pid) => pid.clone(),
+			other => panic!("backend pid {other:?}"),
+		};
+		let gate = Gate { tx, pid };
+		gate.execute(sql, args).await;
+		gate
+	}
+
+	/// Runs `sql` inside the gate, so its change commits when the gate opens.
+	async fn execute(&self, sql: &str, args: Vec<Sql>) {
+		self.tx.execute(Statement { sql: sql.into(), args }).await.unwrap();
+	}
+
+	async fn commit(self) {
+		self.tx.commit().await.unwrap();
+	}
+}
+
+/// The statement every book write starts with: the household's
+/// `locks::entity` and the register's `lock_books` both select the entity
+/// row by id for update (quotes are dropped before matching).
+const ENTITY_LOCK: &str = "FROM entity WHERE id";
+
+/// Holds the book's entity row until committed. Every household and
+/// register write locks that row first, so both writers queue behind it.
+async fn hold(book: &Book) -> Gate {
+	Gate::open(book, "SELECT id FROM entity WHERE id=$1 FOR UPDATE", vec![Sql::Uuid(book.entity.id.uuid())]).await
+}
+
+/// Holds one row of `table` until committed.
+async fn hold_row(book: &Book, table: &str, id: Uuid, mode: &str) -> Gate {
+	Gate::open(book, &format!("SELECT id FROM \"{table}\" WHERE id=$1 {mode}"), vec![Sql::Uuid(id)]).await
+}
+
+// A delay proves nothing, and nor does a count of any lock wait in the
+// database: ask PostgreSQL on another connection until exactly `count`
+// sessions running `statement` are blocked by the gate, directly or behind
+// another session the gate blocks.
+async fn behind(book: &Book, gate: &Gate, statement: &str, count: usize) {
+	let query = "SELECT pid::text, array_to_string(pg_blocking_pids(pid), ','), replace(query, '\"', '')
+ FROM pg_stat_activity WHERE datname=current_database() AND pid <> pg_backend_pid()";
+	let text = |value: &Sql| match value {
+		Sql::Text(text) => text.clone(),
+		Sql::Null => String::new(),
+		other => panic!("pg_stat_activity {other:?}"),
+	};
+	let mut seen = Vec::new();
+	let found = tokio::time::timeout(std::time::Duration::from_secs(30), async {
 		loop {
-			let rows = book
-				.state
-				.db
-				.fetch(Statement {
-					sql: query.into(),
-					args: vec![],
-				})
-				.await
-				.unwrap();
-			if matches!(&rows[0][0], Sql::Int(n) if *n == count) {
+			let rows = book.state.db.fetch(Statement { sql: query.into(), args: vec![] }).await.unwrap();
+			seen = rows.iter().map(|row| (text(&row[0]), text(&row[1]), text(&row[2]))).collect::<Vec<_>>();
+			// Every session whose wait leads back to the gate.
+			let mut chain = std::collections::HashSet::from([gate.pid.clone()]);
+			loop {
+				let before = chain.len();
+				for (pid, blockers, _) in &seen {
+					if !blockers.is_empty() && blockers.split(',').any(|b| chain.contains(b)) {
+						chain.insert(pid.clone());
+					}
+				}
+				if chain.len() == before {
+					break;
+				}
+			}
+			let waiting = seen
+				.iter()
+				.filter(|(pid, _, sql)| *pid != gate.pid && chain.contains(pid) && sql.contains(statement))
+				.count();
+			if waiting == count {
 				break;
 			}
 			tokio::time::sleep(std::time::Duration::from_millis(10)).await;
 		}
 	})
-	.await
-	.expect("the writers never waited on the entity row");
+	.await;
+	assert!(found.is_ok(), "never {count} sessions waiting on `{statement}` behind {}: {seen:?}", gate.pid);
 }
 
 type Pending = tokio::task::JoinHandle<Result<Value, ApiError>>;
@@ -100,9 +162,9 @@ fn routed(book: &Book, token: &str, endpoint: &'static str, method: &'static str
 }
 
 /// Releases two queued writers and answers both results.
-async fn release(book: &Book, gate: Tx, left: Pending, right: Pending) -> (Result<Value, ApiError>, Result<Value, ApiError>) {
-	waiting(book, 2).await;
-	gate.commit().await.unwrap();
+async fn release(book: &Book, gate: Gate, left: Pending, right: Pending) -> (Result<Value, ApiError>, Result<Value, ApiError>) {
+	behind(book, &gate, ENTITY_LOCK, 2).await;
+	gate.commit().await;
 	(left.await.unwrap(), right.await.unwrap())
 }
 
@@ -150,6 +212,9 @@ async fn an_account_delete_racing_a_transfer_into_it_leaves_no_orphan_leg() {
 	let (book, token) = book().await;
 	let doomed = book.add_account(|a| a.name = "Closing".into()).await;
 	let source = book.add_account(|a| a.name = "Current".into()).await;
+	// Counted across the database before the race: the legs of a transfer
+	// that lost are gone, so a count by their ids would always be zero.
+	let links_before = Transfer::query().count(&book.state.db).await.unwrap();
 	let gate = hold(&book).await;
 	let delete = household(&book, "account", "delete", json!({"accountId": doomed.id.to_string()}));
 	let transfer = routed(
@@ -170,12 +235,7 @@ async fn an_account_delete_racing_a_transfer_into_it_leaves_no_orphan_leg() {
 		.all(&book.state.db)
 		.await
 		.unwrap();
-	let legs: Vec<Id<Transaction>> = left.iter().map(|t| t.id).collect();
-	let transfers = Transfer::query()
-		.filter(|t| t.from_transaction_id.in_list(legs.clone()) | t.to_transaction_id.in_list(legs))
-		.count(&book.state.db)
-		.await
-		.unwrap();
+	let transfers = Transfer::query().count(&book.state.db).await.unwrap() - links_before;
 	let gone = Account::query().filter(|a| a.id.eq(doomed.id)).first(&book.state.db).await.unwrap().is_none();
 	match (deleted, moved) {
 		// The delete took the book first: the transfer finds no account.
@@ -212,15 +272,17 @@ async fn racing_sweeps_post_a_due_occurrence_once() {
 	let account = book.add_account(|_| {}).await;
 	let schedule = book.add_recurring(&account, None, |_| {}).await;
 	let gate = hold(&book).await;
-	let args = json!({"entityId": book.eid()});
-	let left = household(&book, "recurringTransaction", "postDue", args.clone());
-	let right = household(&book, "recurringTransaction", "postDue", args);
-	let (left, right) = release(&book, gate, left, right).await;
-	let posted = [left, right]
-		.into_iter()
-		.map(|r| r.expect("a sweep never fails on a race").as_i64().expect("count"))
-		.sum::<i64>();
-	assert_eq!(posted, 1);
+	// The hourly job and a person's "post due" at once, as in production.
+	let db = book.state.db.clone();
+	let job: Pending = tokio::spawn(async move {
+		let report = crate::api::budget::post_due_for_every_entity(&db).await;
+		Ok(json!({"failed": report.failed + report.failed_entities}))
+	});
+	let manual = household(&book, "recurringTransaction", "postDue", json!({"entityId": book.eid()}));
+	let (job, manual) = release(&book, gate, job, manual).await;
+	assert_eq!(job.expect("the job never errors")["failed"], json!(0));
+	let manual = manual.expect("a sweep never fails on a race").as_i64().expect("count");
+	assert!([0, 1].contains(&manual), "{manual}");
 	let rows = Transaction::query()
 		.filter(|t| t.recurring_transaction_id.eq(Some(schedule.id)))
 		.all(&book.state.db)
@@ -229,9 +291,75 @@ async fn racing_sweeps_post_a_due_occurrence_once() {
 	assert_eq!(rows.len(), 1);
 	assert_eq!(rows[0].date, schedule.next_date);
 	let stored = RecurringTransaction::query().filter(|r| r.id.eq(schedule.id)).one(&book.state.db).await.unwrap();
-	assert!(stored.next_date > schedule.next_date);
+	assert_eq!(stored.next_date, super::super::recurring::next_occurrence("monthly", schedule.next_date).unwrap());
 	assert_eq!(book.reload(account.id).await.balance_minor, -1000);
 	book.expect_balances_consistent().await;
+}
+
+// The entity gate above serialises both writers before they reach their
+// own rows, so it cannot show those later locks matter. These hold only
+// the downstream row, change it in the gate, and require the writer to
+// wait on that row's own statement and then see the change.
+
+/// An allocation waits on its envelope's row (not the book's) while the
+/// envelope is deleted, then finds it gone and writes nothing.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "run by recovery/rehearse.py on disposable PostgreSQL"]
+async fn an_allocation_waits_on_its_envelope_row_and_sees_the_envelope_deleted() {
+	let (book, token) = book().await;
+	let envelope = book.add_envelope("Rent").await;
+	let gate = hold_row(&book, "envelope", envelope.id.uuid(), "FOR UPDATE").await;
+	gate.execute("DELETE FROM envelope WHERE id=$1", vec![Sql::Uuid(envelope.id.uuid())]).await;
+	let write = routed(
+		&book,
+		&token,
+		"budget",
+		"setAllocations",
+		json!({"entityId": book.eid(), "month": 202612, "allocations": [{"envelopeId": envelope.id.to_string(), "allocatedMinor": 500}]}),
+	);
+	behind(&book, &gate, "SELECT id FROM envelope WHERE entity_id = $1 AND id IN ($2) ORDER BY id FOR UPDATE", 1).await;
+	gate.commit().await;
+	let error = write.await.unwrap().unwrap_err();
+	assert_eq!((error.code, error.message.as_str()), (NOT_FOUND, "Envelope not found"));
+	let rows = MonthlyAllocation::query().filter(|m| m.envelope_id.eq(envelope.id)).count(&book.state.db).await.unwrap();
+	assert_eq!(rows, 0);
+}
+
+/// A sweep waits on the schedule's row (not the book's) while another
+/// writer advances it, then re-reads it, posts nothing and leaves the new
+/// date exactly as written.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "run by recovery/rehearse.py on disposable PostgreSQL"]
+async fn a_sweep_waits_on_the_schedule_row_and_posts_nothing_once_it_has_moved() {
+	let (book, token) = book().await;
+	let account = book.add_account(|_| {}).await;
+	let schedule = book.add_recurring(&account, None, |_| {}).await;
+	let moved_to = super::super::recurring::next_occurrence("monthly", schedule.next_date).unwrap();
+	let gate = hold_row(&book, "recurring_transaction", schedule.id.uuid(), "FOR UPDATE").await;
+	gate.execute(
+		"UPDATE recurring_transaction SET next_date=$2 WHERE id=$1",
+		vec![Sql::Uuid(schedule.id.uuid()), Sql::Timestamp(moved_to)],
+	)
+	.await;
+	let sweep = routed(&book, &token, "recurringTransaction", "postDue", json!({"entityId": book.eid()}));
+	behind(
+		&book,
+		&gate,
+		"SELECT id FROM recurring_transaction WHERE entity_id = $1 AND id IN ($2) ORDER BY id FOR UPDATE",
+		1,
+	)
+	.await;
+	gate.commit().await;
+	assert_eq!(sweep.await.unwrap().unwrap(), json!(0));
+	let posted = Transaction::query()
+		.filter(|t| t.recurring_transaction_id.eq(Some(schedule.id)))
+		.count(&book.state.db)
+		.await
+		.unwrap();
+	assert_eq!(posted, 0);
+	let stored = RecurringTransaction::query().filter(|r| r.id.eq(schedule.id)).one(&book.state.db).await.unwrap();
+	assert_eq!(stored.next_date, moved_to);
+	assert_eq!(book.reload(account.id).await.balance_minor, 0);
 }
 
 /// A register write to an envelope racing that envelope's delete with
@@ -244,6 +372,9 @@ async fn an_envelope_reassign_racing_a_write_to_it_leaves_no_line_behind() {
 	let account = book.add_account(|_| {}).await;
 	let source = book.add_envelope("Groceries").await;
 	let destination = book.add_envelope("Food").await;
+	// A line already on the envelope, which the reassignment must move
+	// whichever writer wins.
+	let earlier = book.write(&account, book.day(0), -700, &[(-700, Some(&source))]).await;
 	let gate = hold(&book).await;
 	let delete = household(
 		&book,
@@ -279,14 +410,15 @@ async fn an_envelope_reassign_racing_a_write_to_it_leaves_no_line_behind() {
 		.all(&book.state.db)
 		.await
 		.unwrap();
+	assert!(lines.iter().all(|l| l.envelope_id == Some(destination.id)), "{lines:?}");
+	assert!(lines.iter().any(|l| l.transaction_id == earlier.id && l.amount_minor == -700));
 	match written {
-		Ok(_) => {
-			assert_eq!(lines.len(), 1);
-			assert_eq!(lines[0].envelope_id, Some(destination.id));
-		}
+		// The write ran first: both lines were on the envelope and moved.
+		Ok(_) => assert_eq!(lines.len(), 2),
+		// The delete ran first: the write names an envelope that is gone.
 		Err(error) => {
-			assert!([NOT_FOUND, VALIDATION, FORBIDDEN].contains(&error.code), "{} {}", error.code, error.message);
-			assert!(lines.is_empty());
+			assert_eq!((error.code, error.message.as_str()), (NOT_FOUND, "Envelope not found"));
+			assert_eq!(lines.len(), 1);
 		}
 	}
 	assert!(Envelope::query().filter(|e| e.id.eq(source.id)).first(&book.state.db).await.unwrap().is_none());
@@ -294,23 +426,6 @@ async fn an_envelope_reassign_racing_a_write_to_it_leaves_no_line_behind() {
 }
 
 // ---- review findings 1, 2 and 4 on real locks ----
-
-/// Waits until PostgreSQL reports `count` sessions waiting on any lock.
-async fn waiting_for_any(book: &Book, count: i64) {
-	let query = "SELECT count(*) FROM pg_stat_activity
- WHERE datname=current_database() AND wait_event_type='Lock' AND query NOT LIKE '%pg_stat_activity%'";
-	tokio::time::timeout(std::time::Duration::from_secs(30), async {
-		loop {
-			let rows = book.state.db.fetch(Statement { sql: query.into(), args: vec![] }).await.unwrap();
-			if matches!(&rows[0][0], Sql::Int(n) if *n == count) {
-				break;
-			}
-			tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-		}
-	})
-	.await
-	.expect("the writers never waited");
-}
 
 /// A household RPC as `user`, on its own task.
 fn as_user(book: &Book, user: Id<AuthAccount>, endpoint: &'static str, method: &'static str, args: Value) -> Pending {
@@ -320,9 +435,9 @@ fn as_user(book: &Book, user: Id<AuthAccount>, endpoint: &'static str, method: &
 
 /// Holds the book's entity row and, in the same transaction, runs
 /// `change`, so the change commits exactly when the gate opens.
-async fn hold_with(book: &Book, sql: &str, args: Vec<Sql>) -> Tx {
+async fn hold_with(book: &Book, sql: &str, args: Vec<Sql>) -> Gate {
 	let gate = hold(book).await;
-	gate.execute(Statement { sql: sql.into(), args }).await.unwrap();
+	gate.execute(sql, args).await;
 	gate
 }
 
@@ -351,8 +466,8 @@ async fn removed_while_waiting(book: &Book, role: &str, endpoint: &'static str, 
 	)
 	.await;
 	let write = as_user(book, user, endpoint, method, args);
-	waiting(book, 1).await;
-	gate.commit().await.unwrap();
+	behind(book, &gate, ENTITY_LOCK, 1).await;
+	gate.commit().await;
 	write.await.unwrap()
 }
 
@@ -413,8 +528,8 @@ async fn an_invite_queued_behind_the_callers_demotion_is_refused() {
 	)
 	.await;
 	let invite = as_user(&book, admin, "member", "invite", json!({"entityId": book.eid(), "role": "viewer"}));
-	waiting(&book, 1).await;
-	gate.commit().await.unwrap();
+	behind(&book, &gate, ENTITY_LOCK, 1).await;
+	gate.commit().await;
 	assert_eq!(invite.await.unwrap().unwrap_err().code, FORBIDDEN);
 	let invites = openbudget_db::EntityInvite::query().filter(|i| i.entity_id.eq(book.entity.id)).count(&book.state.db).await.unwrap();
 	assert_eq!(invites, 0);
@@ -426,8 +541,8 @@ async fn an_entity_update_queued_behind_the_entitys_deletion_finds_it_gone() {
 	let (book, _) = book().await;
 	let gate = hold_with(&book, "DELETE FROM entity WHERE id=$1", vec![Sql::Uuid(book.entity.id.uuid())]).await;
 	let update = household(&book, "entity", "update", json!({"entityId": book.eid(), "name": "Renamed"}));
-	waiting(&book, 1).await;
-	gate.commit().await.unwrap();
+	behind(&book, &gate, ENTITY_LOCK, 1).await;
+	gate.commit().await;
 	assert_eq!(update.await.unwrap().unwrap_err().code, NOT_FOUND);
 	assert!(Entity::query().filter(|e| e.id.eq(book.entity.id)).first(&book.state.db).await.unwrap().is_none());
 }
@@ -442,13 +557,7 @@ async fn a_transfer_committing_while_an_account_delete_waits_fails_the_delete_an
 	let (book, token) = book().await;
 	let target = book.add_account(|a| a.name = "Target".into()).await;
 	let peer = book.add_account(|a| a.name = "Peer".into()).await;
-	let gate = book.state.db.begin().await.unwrap();
-	gate.execute(Statement {
-		sql: "SELECT id FROM account WHERE id=$1 FOR UPDATE".into(),
-		args: vec![Sql::Uuid(peer.id.uuid())],
-	})
-	.await
-	.unwrap();
+	let gate = hold_row(&book, "account", peer.id.uuid(), "FOR UPDATE").await;
 	let create = routed(
 		&book,
 		&token,
@@ -461,10 +570,12 @@ async fn a_transfer_committing_while_an_account_delete_waits_fails_the_delete_an
 			"fromAmountMinor": 400,
 		}}),
 	);
-	waiting_for_any(&book, 1).await;
+	// The transfer holds the book and waits on the peer's balance row...
+	behind(&book, &gate, "account", 1).await;
 	let delete = household(&book, "account", "delete", json!({"accountId": target.id.to_string()}));
-	waiting_for_any(&book, 2).await;
-	gate.commit().await.unwrap();
+	// ...and the delete waits on the book the transfer holds.
+	behind(&book, &gate, ENTITY_LOCK, 1).await;
+	gate.commit().await;
 	create.await.unwrap().expect("the transfer commits");
 	let error = delete.await.unwrap().expect_err("the delete reports the new transfer");
 	assert_eq!(error.code, VALIDATION);
@@ -596,5 +707,83 @@ async fn revoking_an_invite_while_it_is_accepted_leaves_one_outcome() {
 			assert!(row.accepted_at.is_none());
 			assert!(row.revoked_at.is_some());
 		}
+	}
+}
+
+// ---- the old catalogue and entity-lock concurrency suites ----
+
+/// The old lock contract: a book write holds the entity `FOR NO KEY
+/// UPDATE`, which a transaction insert's foreign-key check (a key share)
+/// does not wait for. A stronger lock here would stall every insert.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "run by recovery/rehearse.py on disposable PostgreSQL"]
+async fn a_transaction_insert_commits_while_a_book_write_holds_the_entity() {
+	let (book, _) = book().await;
+	let account = book.add_account(|_| {}).await;
+	let gate = hold_row(&book, "entity", book.entity.id.uuid(), "FOR NO KEY UPDATE").await;
+	let written = tokio::time::timeout(std::time::Duration::from_secs(10), book.write(&account, book.day(0), 300, &[]))
+		.await
+		.expect("the insert waited on a no-key-update lock");
+	gate.commit().await;
+	assert_eq!(written.amount_minor, 300);
+	assert_eq!(book.reload(account.id).await.balance_minor, 300);
+}
+
+/// Two category creates queued behind the book get distinct positions.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "run by recovery/rehearse.py on disposable PostgreSQL"]
+async fn concurrent_category_creates_get_distinct_positions() {
+	let (book, _) = book().await;
+	let gate = hold(&book).await;
+	let left = household(&book, "category", "create", json!({"entityId": book.eid(), "name": "Bills"}));
+	let right = household(&book, "category", "create", json!({"entityId": book.eid(), "name": "Fun"}));
+	let (left, right) = release(&book, gate, left, right).await;
+	let mut orders = [n(&left.unwrap(), "sortOrder"), n(&right.unwrap(), "sortOrder")];
+	orders.sort_unstable();
+	assert_eq!(orders, [0, 1]);
+}
+
+/// Two envelope creates in one group queued behind the book get distinct
+/// positions.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "run by recovery/rehearse.py on disposable PostgreSQL"]
+async fn concurrent_envelope_creates_get_distinct_positions() {
+	let (book, _) = book().await;
+	let category = book.add_category("Bills", 0).await;
+	let args = |name: &str| json!({"categoryId": category.id.to_string(), "name": name});
+	let gate = hold(&book).await;
+	let left = household(&book, "envelope", "create", args("Rent"));
+	let right = household(&book, "envelope", "create", args("Power"));
+	let (left, right) = release(&book, gate, left, right).await;
+	let mut orders = [n(&left.unwrap(), "sortOrder"), n(&right.unwrap(), "sortOrder")];
+	orders.sort_unstable();
+	assert_eq!(orders, [0, 1]);
+}
+
+/// A group delete and an envelope create in that group, queued behind the
+/// book: exactly one lands and no envelope is left without its group.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "run by recovery/rehearse.py on disposable PostgreSQL"]
+async fn a_category_delete_and_an_envelope_create_never_orphan() {
+	let (book, _) = book().await;
+	let category = book.add_category("Bills", 0).await;
+	let gate = hold(&book).await;
+	let delete = household(&book, "category", "delete", json!({"categoryId": category.id.to_string()}));
+	let create = household(&book, "envelope", "create", json!({"categoryId": category.id.to_string(), "name": "Rent"}));
+	let (deleted, created) = release(&book, gate, delete, create).await;
+	let group = Category::query().filter(|c| c.id.eq(category.id)).first(&book.state.db).await.unwrap();
+	let envelopes = Envelope::query().filter(|e| e.category_id.eq(category.id)).count(&book.state.db).await.unwrap();
+	match (deleted, created) {
+		(Ok(_), Err(error)) => {
+			assert_eq!(error.code, NOT_FOUND, "{}", error.message);
+			assert!(group.is_none());
+			assert_eq!(envelopes, 0);
+		}
+		(Err(error), Ok(_)) => {
+			assert_eq!((error.code, error.message.as_str()), (VALIDATION, "A category with envelopes cannot be deleted"));
+			assert!(group.is_some());
+			assert_eq!(envelopes, 1);
+		}
+		other => panic!("exactly one lands: {other:?}"),
 	}
 }
