@@ -2,9 +2,9 @@
 //!
 //! Everything here runs on this server: nothing read from a receipt is sent
 //! to an outside service. A PDF's text layer is read in process with the
-//! reader's bounded PDF parser. Photos and scanned pages need optical
-//! character recognition, which this server does not have, so they fail
-//! closed and the person enters the details themselves.
+//! reader's bounded PDF parser. Photos and scanned pages are read with
+//! local optical character recognition when the server has the tools, and
+//! otherwise fail closed so the person enters the details themselves.
 //!
 //! The field rules are the earlier server's: a field is filled only from
 //! explicit printed evidence, amounts are exact minor units of one explicit
@@ -16,7 +16,6 @@ use std::collections::HashSet;
 use std::sync::LazyLock;
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
-use std::time::Duration;
 
 use chrono::NaiveDate;
 use num_bigint::BigInt;
@@ -24,6 +23,9 @@ use openbudget_reader_types::ProblemCode;
 use regex::Regex;
 
 use super::media;
+use super::ocr::OUTPUT_LIMIT;
+use super::ocr::TIME_LIMIT;
+use super::ocr::TIMED_OUT;
 
 /// Fields read from a receipt. `None` is missing or ambiguous evidence.
 /// Amounts are minor units of `currency_code`.
@@ -48,20 +50,26 @@ pub(crate) struct Extraction {
 pub(crate) struct ExtractionError(pub String);
 
 impl ExtractionError {
-	fn new(message: &str) -> Self {
+	pub(super) fn new(message: &str) -> Self {
 		Self(message.to_owned())
 	}
 }
 
 const MAX_PDF_PAGES: usize = 5;
 const MAX_TEXT_BYTES: usize = 256 * 1024;
-const TIME_LIMIT: Duration = Duration::from_secs(25);
+/// A photo is shrunk to this side before reading; Tesseract needs no more.
+const READING_SIDE: u32 = 2600;
+const READING_QUALITY: u8 = 90;
 
-const UNAVAILABLE: &str = "Receipt recognition is unavailable for photos and scanned pages on this server. Enter the details yourself.";
-const OUTPUT_LIMIT: &str = "Receipt recognition exceeded its output limit. Try a smaller document.";
-const TIMED_OUT: &str = "Receipt recognition timed out. Try a smaller or clearer document.";
+const UNREADABLE_PDF: &str = "Could not read the receipt PDF. Try a valid, clearer copy.";
+const NO_TEXT: &str = "No readable receipt text was found. Try a clearer image or PDF.";
 
 /// Reads one receipt: the earlier server's `extractReceipt`.
+///
+/// A PDF page with a text layer is read in process. A photo, and a PDF page
+/// without text, are read with local OCR when the server has it (see
+/// [`super::ocr`]); without it they fail closed. Every step shares one
+/// deadline.
 pub(crate) async fn extract_receipt(
 	bytes: Vec<u8>,
 	mime: &str,
@@ -84,22 +92,28 @@ pub(crate) async fn extract_receipt(
 		return Err(ExtractionError::new("Upload a PNG, JPEG or PDF receipt."));
 	}
 	validate_file(&bytes, &mime)?;
-	if mime != "application/pdf" {
-		// PARITY-SEAM: photos were read with local OCR (Tesseract) on the
-		// earlier server. Connect an OCR engine, or the AI reader in
-		// `crate::reader` behind its allowance and settings, here.
-		return Err(ExtractionError::new(UNAVAILABLE));
+	let deadline = std::time::Instant::now() + TIME_LIMIT;
+	let raw = if mime == "application/pdf" {
+		read_pdf(bytes, deadline).await?
+	} else {
+		read_photo(bytes, mime, deadline).await?
+	};
+	if !READABLE.is_match(&raw) {
+		return Err(ExtractionError::new(NO_TEXT));
 	}
 	let base = base_currency_code.to_owned();
-	let work = tokio::task::spawn_blocking(move || {
-		let text = read_pdf(&bytes)?;
-		Ok(read_fields(&text, &base))
-	});
-	match tokio::time::timeout(TIME_LIMIT, work).await {
+	blocking(deadline, move || Ok(read_fields(&raw, &base))).await
+}
+
+/// Runs bounded CPU work off the async threads, within the deadline.
+async fn blocking<T: Send + 'static>(
+	deadline: std::time::Instant,
+	work: impl FnOnce() -> Result<T, ExtractionError> + Send + 'static,
+) -> Result<T, ExtractionError> {
+	let left = deadline.saturating_duration_since(std::time::Instant::now());
+	match tokio::time::timeout(left, tokio::task::spawn_blocking(work)).await {
 		Ok(Ok(result)) => result,
-		Ok(Err(_)) => Err(ExtractionError::new(
-			"Could not read the receipt PDF. Try a valid, clearer copy.",
-		)),
+		Ok(Err(_)) => Err(ExtractionError::new(UNREADABLE_PDF)),
 		Err(_) => Err(ExtractionError::new(TIMED_OUT)),
 	}
 }
@@ -122,35 +136,58 @@ fn validate_file(bytes: &[u8], mime: &str) -> Result<(), ExtractionError> {
 		})
 }
 
-/// Each page's text joined by form feeds. A page with no readable text
-/// would need OCR, which this server does not have.
-fn read_pdf(bytes: &[u8]) -> Result<String, ExtractionError> {
-	let pages = crate::reader::receipt_pdf_pages(bytes, MAX_PDF_PAGES).map_err(|code| {
-		ExtractionError::new(match code {
-			ProblemCode::TooManyPages => "Receipt PDF must contain at most 5 pages.",
-			ProblemCode::InputTooLarge => OUTPUT_LIMIT,
-			_ => "Could not read the receipt PDF. Try a valid, clearer copy.",
+/// A photo, shrunk for reading as the earlier server did: a bounded JPEG
+/// rather than a full camera frame, and a WebP as a transient PNG.
+async fn read_photo(bytes: Vec<u8>, mime: String, deadline: std::time::Instant) -> Result<String, ExtractionError> {
+	if super::ocr::tools().is_none() {
+		return Err(ExtractionError::new(super::ocr::UNAVAILABLE));
+	}
+	let (prepared, extension) = blocking(deadline, move || {
+		let problem = |p: media::ImageProblem| ExtractionError::new(p.0);
+		if mime == "image/webp" {
+			return Ok((media::image_for_reader(&bytes, &mime).map_err(problem)?, "png"));
+		}
+		let extension = if mime == "image/png" { "png" } else { "jpg" };
+		Ok(match media::optimize_with(&bytes, &mime, READING_SIDE, READING_QUALITY) {
+			Ok(Some(smaller)) => (smaller.bytes, "jpg"),
+			Ok(None) => (bytes, extension),
+			Err(_) => {
+				return Err(ExtractionError::new(
+					"Could not prepare this receipt photo. Try a different JPEG or PNG.",
+				));
+			}
 		})
-	})?;
+	})
+	.await?;
+	super::ocr::read_image(&prepared, extension, deadline).await
+}
+
+/// Each page's text joined by form feeds. A page whose text layer holds no
+/// letter or digit is rendered and read with OCR.
+async fn read_pdf(bytes: Vec<u8>, deadline: std::time::Instant) -> Result<String, ExtractionError> {
+	let bytes = std::sync::Arc::new(bytes);
+	let source = bytes.clone();
+	let mut pages = blocking(deadline, move || {
+		crate::reader::receipt_pdf_pages(&source, MAX_PDF_PAGES).map_err(|code| {
+			ExtractionError::new(match code {
+				ProblemCode::TooManyPages => "Receipt PDF must contain at most 5 pages.",
+				ProblemCode::InputTooLarge => OUTPUT_LIMIT,
+				_ => UNREADABLE_PDF,
+			})
+		})
+	})
+	.await?;
 	let mut text_bytes = 0;
-	for page in &pages {
+	for (index, page) in pages.iter_mut().enumerate() {
 		if !READABLE.is_match(page) {
-			// PARITY-SEAM: the earlier server rendered such a page and ran
-			// OCR on it; see `extract_receipt`.
-			return Err(ExtractionError::new(UNAVAILABLE));
+			*page = super::ocr::read_pdf_page(&bytes, index + 1, deadline).await?;
 		}
 		text_bytes += page.len() + 1;
 		if text_bytes > MAX_TEXT_BYTES {
 			return Err(ExtractionError::new(OUTPUT_LIMIT));
 		}
 	}
-	let raw = pages.join("\u{c}");
-	if !READABLE.is_match(&raw) {
-		return Err(ExtractionError::new(
-			"No readable receipt text was found. Try a clearer image or PDF.",
-		));
-	}
-	Ok(raw)
+	Ok(pages.join("\u{c}"))
 }
 
 /// At most two readings at a time across the server, as before; a third

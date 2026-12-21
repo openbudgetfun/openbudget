@@ -3,6 +3,7 @@
 
 use super::media::DURABLE_PIXELS;
 use super::media::DURABLE_SIDE;
+use super::media::image_for_reader;
 use super::media::image_size;
 use super::media::is_receipt_media;
 use super::media::optimize;
@@ -132,8 +133,42 @@ fn rejects_malformed_and_oversized_images() {
 	header.extend_from_slice(&7000u32.to_be_bytes());
 	header.extend_from_slice(&[8, 0, 0, 0, 0, 0, 0, 0, 0]);
 	assert!(optimize(&header, "image/png").is_err());
-	// The earlier reader path refused a malformed WebP; the framing check
-	// every kept file passes refuses it here.
+	// The earlier reader path refused a malformed WebP, and so does this one.
+	assert!(image_for_reader(&[1, 2, 3], "image/webp").is_err());
 	assert!(!is_receipt_media(&[1, 2, 3], "image/webp"));
 	assert!(media::bounded_size(&[1, 2, 3], "image/webp").is_err());
+}
+
+#[test]
+fn decodes_a_durable_webp_to_a_transient_png_for_ocr() {
+	let optimized = optimize(&jpeg(&photo(3024, 4032, 16), 92), "image/jpeg").unwrap().unwrap();
+	// The durable copy the earlier server kept was a WebP of this size.
+	let mut webp = Vec::new();
+	decode_jpeg(&optimized.bytes)
+		.write_to(&mut Cursor::new(&mut webp), image::ImageFormat::WebP)
+		.unwrap();
+	let png = image_for_reader(&webp, "image/webp").unwrap();
+	assert_eq!(image_size(&png, "image/png"), Some((optimized.width, optimized.height)));
+	let decoded = image::load_from_memory_with_format(&png, image::ImageFormat::Png).unwrap();
+	assert_eq!((decoded.width(), decoded.height()), (optimized.width, optimized.height));
+}
+
+#[test]
+fn returns_jpeg_and_png_bytes_unchanged_to_a_reader() {
+	let bytes = png(&photo(1200, 800, 0));
+	assert_eq!(image_for_reader(&bytes, "image/png").unwrap(), bytes);
+	let bytes = jpeg(&photo(1200, 800, 0), 75);
+	assert_eq!(image_for_reader(&bytes, "image/jpeg").unwrap(), bytes);
+}
+
+/// Not in the earlier suite: a WebP larger than the durable size is read
+/// at that size, so OCR never sees a full camera frame.
+#[test]
+fn shrinks_a_large_webp_for_the_reader() {
+	let mut webp = Vec::new();
+	image::DynamicImage::ImageRgb8(photo(3000, 1000, 0))
+		.write_to(&mut Cursor::new(&mut webp), image::ImageFormat::WebP)
+		.unwrap();
+	let png = image_for_reader(&webp, "image/webp").unwrap();
+	assert_eq!(image_size(&png, "image/png"), Some((DURABLE_SIDE, 800)));
 }

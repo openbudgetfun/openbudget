@@ -417,6 +417,8 @@ async fn serve() -> Result<(), Box<dyn std::error::Error>> {
 	// sends traffic to an instance that can serve it. Add a check with
 	// `readiness.check("name")` for work that has to finish first.
 	let readiness = Readiness::new();
+	// Says once whether receipt photos and scanned pages can be read here.
+	openbudget_kit_backend::api::books::announce_receipt_reading();
 	let reader = Reader::from_state(state.clone())?;
 	// `/mcp` for Claude, ChatGPT, Gemini, Grok and other AI apps, running
 	// natively in-process against `BackendState`.

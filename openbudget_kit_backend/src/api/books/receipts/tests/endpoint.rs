@@ -185,12 +185,13 @@ fn uploads_real_receipt_bytes_above_the_json_request_limit() {
 	});
 }
 
-/// The earlier server read these with OCR. A photo, and a PDF whose page is
-/// only a picture, are not read on this server: extraction fails closed and
-/// the person enters the details, which are saved with the original exactly.
+/// A photo, and a PDF whose page is only a picture, are read with the real
+/// tools when they are installed, as the earlier server read them. Without
+/// them extraction fails closed and the person enters the details. Either
+/// way the original is kept exactly.
 #[test]
 fn reads_and_keeps_the_original() {
-	let phone_photo = || {
+	let phone_photo = |receipt: &RgbImage| {
 		let mut image = RgbImage::from_pixel(1800, 2400, Rgb([255, 255, 255]));
 		let mut noise = Noise::new();
 		for y in 2000..2400 {
@@ -200,28 +201,36 @@ fn reads_and_keeps_the_original() {
 			}
 		}
 		let mut paper = RgbImage::from_pixel(1480, 1180, Rgb([255, 255, 255]));
-		paste(&mut paper, &receipt_image(), 1400, 40, 40);
+		paste(&mut paper, receipt, 1400, 40, 40);
 		image::imageops::replace(&mut image, &paper, 60, 120);
 		let bytes = jpeg(&image, 75);
 		assert!((524_289..=2 * 1024 * 1024).contains(&bytes.len()), "{}", bytes.len());
 		bytes
 	};
-	for (file_name, mime, original) in [
-		("Phone photo.jpg", "image/jpeg", phone_photo()),
-		("Scanned receipt.pdf", "application/pdf", scanned_pdf()),
-	] {
+	for (file_name, mime) in [("Phone photo.jpg", "image/jpeg"), ("Scanned receipt.pdf", "application/pdf")] {
 		run(|| async {
+			let tools = ocr::installed("reads_and_keeps_the_original");
+			let receipt = tools.as_ref().map_or_else(receipt_image, printed_receipt);
+			let original = if mime == "image/jpeg" {
+				phone_photo(&receipt)
+			} else {
+				scanned_pdf_of(&jpeg(&receipt, 75), 500, 400)
+			};
 			let t = T::new().await;
 			let pending = t.stage(t.book, false, &original, mime, file_name).await;
 			let suggestions = t
 				.ok(&t.me, "receipt/extract", json!({"entityId":t.book,"receiptId":pending["receiptId"]}))
 				.await;
-			// PARITY-SEAM: with OCR the earlier server read 2400 GBP here.
-			assert_eq!(suggestions["details"]["totalMinor"], Value::Null);
-			assert_eq!(
-				suggestions["message"],
-				"We could not read this receipt. You can enter the details yourself."
-			);
+			if tools.is_some() {
+				assert_eq!(suggestions["details"]["totalMinor"], 2400, "{suggestions}");
+				assert_eq!(suggestions["details"]["currencyCode"], "GBP");
+			} else {
+				assert_eq!(suggestions["details"]["totalMinor"], Value::Null);
+				assert_eq!(
+					suggestions["message"],
+					"We could not read this receipt. You can enter the details yourself."
+				);
+			}
 			let draft = t
 				.ok(
 					&t.me,
@@ -526,8 +535,12 @@ fn pages_saved_originals_and_excludes_journal_orphans() {
 #[test]
 fn keeps_a_5_to_8_mb_phone_photo_as_one_compact_photo() {
 	run(|| async {
+		let tools = ocr::installed("keeps_a_5_to_8_mb_phone_photo_as_one_compact_photo");
 		let t = T::new().await;
-		let bytes = large_phone_photo();
+		let bytes = match &tools {
+			Some(tools) => large_phone_photo_of(&printed_receipt(tools)),
+			None => large_phone_photo(),
+		};
 		assert!((5 * 1024 * 1024..=8 * 1024 * 1024).contains(&bytes.len()), "{}", bytes.len());
 		let upload = t.stage(t.personal, true, &bytes, "image/jpeg", "Camera photo.jpg").await;
 		let source = url_path(&upload_url(&upload));
@@ -554,8 +567,11 @@ fn keeps_a_5_to_8_mb_phone_photo_as_one_compact_photo() {
 		assert!(decoded.width() <= media::DURABLE_SIDE);
 		assert!(decoded.height() <= media::DURABLE_SIDE);
 		assert!(u64::from(decoded.width()) * u64::from(decoded.height()) <= media::DURABLE_PIXELS);
-		// PARITY-SEAM: the earlier server read 2400 GBP back from this copy
-		// with OCR; this server does not read photos.
+		// The earlier server read 2400 GBP back from this copy.
+		if tools.is_some() {
+			let read = extract::extract_receipt(download.bytes.clone(), "image/jpeg", "GBP").await.unwrap();
+			assert_eq!(read.total_minor, Some(2400), "{}", read.raw_text);
+		}
 
 		let stored = t.row(&kept["id"]).await.unwrap();
 		assert!(stored.optimized);

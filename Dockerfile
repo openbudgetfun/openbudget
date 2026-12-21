@@ -68,9 +68,11 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
 
 FROM debian:bookworm-slim
 # curl answers the health check, and `app` is the unprivileged user the
-# server runs as, with uid and gid 10001.
+# server runs as, with uid and gid 10001. pdftoppm (poppler-utils) and
+# tesseract with its English data read receipt photos and scanned pages on
+# the server; without them that reading is off.
 RUN apt-get update \
- && apt-get install --yes --no-install-recommends curl \
+ && apt-get install --yes --no-install-recommends curl poppler-utils tesseract-ocr tesseract-ocr-eng \
  && rm -rf /var/lib/apt/lists/* \
  && groupadd --system --gid 10001 app \
  && useradd --system --uid 10001 --gid app --no-create-home app

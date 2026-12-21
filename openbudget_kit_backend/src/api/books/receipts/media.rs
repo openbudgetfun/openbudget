@@ -223,6 +223,40 @@ pub(crate) fn optimize_with(
 	}
 }
 
+/// The most bytes a transient image handed to the reader may take.
+const MAX_READABLE_BYTES: usize = 32 * 1024 * 1024;
+
+/// An image a reader can open: a WebP becomes a transient PNG no larger
+/// than the durable size, since Tesseract builds vary in WebP support.
+/// JPEG and PNG come back unchanged. Nothing extra is kept.
+pub(crate) fn image_for_reader(bytes: &[u8], mime: &str) -> Result<Vec<u8>, ImageProblem> {
+	if mime != "image/webp" {
+		return Ok(bytes.to_vec());
+	}
+	bounded_size(bytes, mime)?;
+	let mut reader = ImageReader::with_format(Cursor::new(bytes), ImageFormat::WebP);
+	let mut limits = Limits::default();
+	limits.max_image_width = Some(MAX_IMAGE_SIDE);
+	limits.max_image_height = Some(MAX_IMAGE_SIDE);
+	limits.max_alloc = Some(MAX_DECODE_ALLOC);
+	reader.limits(limits);
+	let malformed = ImageProblem("The WebP receipt is malformed.");
+	let image = reader.decode().map_err(|_| malformed)?;
+	let image = if image.width().max(image.height()) > DURABLE_SIDE {
+		image.resize(DURABLE_SIDE, DURABLE_SIDE, FilterType::Triangle)
+	} else {
+		image
+	};
+	let mut png = Vec::new();
+	DynamicImage::ImageRgb8(flatten(image))
+		.write_to(&mut Cursor::new(&mut png), ImageFormat::Png)
+		.map_err(|_| UNPREPARED)?;
+	if png.len() > MAX_READABLE_BYTES {
+		return Err(ImageProblem("The receipt photo is too large to read."));
+	}
+	Ok(png)
+}
+
 /// Flattens any transparency onto white, so a transparent PNG keeps a white
 /// page rather than turning black.
 fn flatten(image: DynamicImage) -> RgbImage {

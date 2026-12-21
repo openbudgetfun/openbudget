@@ -4842,6 +4842,7 @@ dependencies = [
  "reqwest",
  "ring",
  "rlimit",
+ "rustix",
  "serde",
  "serde_json",
  "serde_urlencoded",
