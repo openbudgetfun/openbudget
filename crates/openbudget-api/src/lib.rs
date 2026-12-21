@@ -130,6 +130,8 @@ pub enum ServerException {
 	/// A wallet reader is not set up on this server or could not read the
 	/// chain; nothing was changed.
 	WalletProvider,
+	/// A Money Guide refusal the app explains in its own words.
+	Guide(guide::GuideProblem),
 	PasswordReset(PasswordResetReason),
 	Validation,
 	NotFound,
@@ -399,6 +401,9 @@ pub struct AgentConversation {
 	pub id: Option<String>,
 	pub entity_id: String,
 	pub title: String,
+	/// When the conversation was last used, as RFC 3339.
+	#[serde(default)]
+	pub updated_at: Option<String>,
 }
 
 /// A retained visible conversation message.
@@ -413,6 +418,9 @@ pub struct AgentMessage {
 	pub citations_json: Option<String>,
 	#[serde(default)]
 	pub touches_tax_or_investment: bool,
+	/// When the message was stored, as RFC 3339.
+	#[serde(default)]
+	pub created_at: Option<String>,
 }
 
 /// An independent client. Requests accept credentials explicitly to prevent
@@ -1082,6 +1090,10 @@ fn parse_server_exception(endpoint: &str, content_type: Option<&str>, body: &[u8
 		"BillingRailUnavailableException" => ServerException::BillingRailUnavailable,
 		"BillingProviderException" => ServerException::BillingProvider,
 		"WalletProviderException" => ServerException::WalletProvider,
+		"AgentAllowanceExhaustedException" | "AgentProviderUnavailableException" | "AgentProviderException" => {
+			ServerException::Guide(guide::problem(name, v.get("message").and_then(serde_json::Value::as_str)))
+		}
+		"StateError" if endpoint == "agent" => ServerException::Guide(guide::GuideProblem::TurnIncomplete),
 		"PasswordResetException" => {
 			let reason = v.get("data").unwrap_or(&v).get("reason");
 			let reason = reason
@@ -1092,6 +1104,10 @@ fn parse_server_exception(endpoint: &str, content_type: Option<&str>, body: &[u8
 		"ValidationException" if endpoint == "tax" => v.get("message").and_then(serde_json::Value::as_str)
 			.and_then(tax::write_problem)
 			.map(ServerException::TaxWrite)
+			.unwrap_or(ServerException::Validation),
+		"ValidationException" if endpoint == "agent" => v.get("message").and_then(serde_json::Value::as_str)
+			.and_then(guide::validation_problem)
+			.map(ServerException::Guide)
 			.unwrap_or(ServerException::Validation),
 		"ValidationException" => ServerException::Validation,
 		"NotFoundException" => ServerException::NotFound,

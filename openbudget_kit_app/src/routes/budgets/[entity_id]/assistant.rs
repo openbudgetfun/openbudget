@@ -2,9 +2,11 @@
 //! now with a composer pinned under it, and the changes the guide suggests,
 //! each waiting for an explicit yes.
 //!
-//! Every reply arrives after an await. The screen may have gone by then, and
-//! its state with it, so replies reach the state only through `try_` reads
-//! and writes and only while the page is still the one on screen.
+//! The server answers a turn whole, after reading the budget and calling the
+//! model. The turn runs in [`turns`], outside this screen's state, so the
+//! person can leave and find the reply waiting when they come back. Every
+//! other reply reaches the state only through `try_` reads and writes and
+//! only while the page is still the one on screen.
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -24,8 +26,12 @@ use openbudget_api::AgentProposalPayload;
 use openbudget_api::AgentProposalStatus;
 use openbudget_api::BudgetMonth;
 use openbudget_api::Error;
+use openbudget_api::GuideCitation;
+use openbudget_api::GuideEvent;
 use openbudget_api::PrivateAiStatus;
 use openbudget_api::PrivateGuide;
+use openbudget_messages::En;
+use openbudget_messages::Messages;
 use serde_json::Value;
 
 use crate::components::assistant_view;
@@ -34,8 +40,20 @@ use crate::components::budget_navigation::back_to_more;
 use crate::components::calm;
 use crate::components::calm::Rule;
 use crate::components::calm::Unavailable;
+use crate::components::guide::cited;
+use crate::components::guide::failure;
+use crate::components::guide::failure::Failure;
+use crate::components::guide::failure::Step;
+use crate::components::guide::mask;
+use crate::components::guide::provider;
+use crate::components::guide::sources;
+use crate::components::guide::turns;
+use crate::components::guide::usage;
+use crate::components::guide::usage::Usage;
+use crate::components::guide::words;
 use crate::components::ledger_icons::Icon;
 use crate::components::ledger_layout;
+use crate::components::plans;
 use crate::components::sketch::SketchButton;
 use crate::components::sketch::SketchPrimary;
 use crate::components::sketch::sketch_input;
@@ -80,6 +98,10 @@ const PRIVATE_NOTE: &str = "Privacy mode is on. Questions are sealed on this dev
 const OFFLINE: &str =
 	"Could not reach OpenBudget. Check your connection, then refresh conversations.";
 
+/// The server titles a new conversation with the start of its first
+/// question; a lost turn's conversation is found by it.
+const TITLE_CHARS: usize = 60;
+
 fn empty_arc_slice<T>() -> Arc<[T]> {
 	Arc::from(Vec::new())
 }
@@ -123,8 +145,11 @@ struct ParsedMessage {
 	assistant: bool,
 	content: String,
 	views: Vec<(usize, assistant_view::ValidatedView)>,
-	has_citations: bool,
-	citations: Vec<String>,
+	/// A reply split at its citation markers, with its numbered sources.
+	cited: Option<cited::Cited>,
+	/// What the guide looked at for this reply, known only for a turn this
+	/// device saw run.
+	tools: Vec<&'static str>,
 	touches_tax_or_investment: bool,
 }
 
@@ -147,50 +172,36 @@ fn parse_views(
 		.collect()
 }
 
-fn parse_citations(raw_citations: &[Value]) -> (bool, Vec<String>) {
-	let has_citations = !raw_citations.is_empty();
-	let citations = raw_citations
-		.iter()
-		.take(50)
-		.filter_map(|citation| {
-			let key = citation.get("key").and_then(Value::as_str)?;
-			let title = citation.get("title").and_then(Value::as_str)?;
-			let url = citation.get("url").and_then(Value::as_str)?;
-			Some(format!("[{key}] {title} — {url}"))
-		})
-		.collect();
-	(has_citations, citations)
+fn parse_views_json(json: Option<&str>, context: Option<&ViewContext>) -> Vec<(usize, assistant_view::ValidatedView)> {
+	json.and_then(|json| serde_json::from_str::<Vec<Value>>(json).ok())
+		.map_or_else(Vec::new, |raw| parse_views(&raw, context))
+}
+
+fn cite(content: &str, citations: Vec<GuideCitation>) -> cited::Cited {
+	let sources: Vec<cited::Source> = citations.into_iter().take(50).map(cited::Source::from).collect();
+	cited::parse(content, &sources)
 }
 
 impl ParsedMessage {
 	fn from_agent_message(message: AgentMessage, context: Option<&ViewContext>) -> Self {
 		let assistant = message.role == "assistant";
 		let views = if assistant {
-			message
-				.views_json
-				.as_deref()
-				.and_then(|json| serde_json::from_str::<Vec<Value>>(json).ok())
-				.map_or_else(Vec::new, |raw| parse_views(&raw, context))
+			parse_views_json(message.views_json.as_deref(), context)
 		} else {
 			Vec::new()
 		};
-		let (has_citations, citations) = if assistant {
-			message
-				.citations_json
-				.as_deref()
-				.and_then(|json| serde_json::from_str::<Vec<Value>>(json).ok())
-				.map_or_else(|| (false, Vec::new()), |raw| parse_citations(&raw))
-		} else {
-			(false, Vec::new())
-		};
+		let cited = assistant.then(|| {
+			let citations = GuideCitation::list_from_json(message.citations_json.as_deref()).unwrap_or_default();
+			cite(&message.content, citations)
+		});
 		Self {
 			id: message.id,
 			conversation_id: message.conversation_id,
 			assistant,
 			content: message.content,
 			views,
-			has_citations,
-			citations,
+			cited,
+			tools: Vec::new(),
 			touches_tax_or_investment: message.touches_tax_or_investment,
 		}
 	}
@@ -202,10 +213,45 @@ impl ParsedMessage {
 			assistant: false,
 			content,
 			views: Vec::new(),
-			has_citations: false,
-			citations: Vec::new(),
+			cited: None,
+			tools: Vec::new(),
 			touches_tax_or_investment: false,
 		}
+	}
+
+	/// The reply a turn's events carry, with the tools it ran.
+	fn from_events(turn: u64, events: &[GuideEvent], context: Option<&ViewContext>) -> Option<Self> {
+		let mut tools: Vec<&'static str> = Vec::new();
+		let mut reply = None;
+		for event in events {
+			match event {
+				GuideEvent::ToolCall { tool_name, .. } => {
+					let label = words::tool(tool_name);
+					if !tools.contains(&label) {
+						tools.push(label);
+					}
+				}
+				GuideEvent::TextDelta {
+					conversation_id,
+					text,
+					views_json,
+					citations,
+					touches_tax_or_investment,
+				} => reply = Some((conversation_id, text, views_json, citations, *touches_tax_or_investment)),
+				_ => {}
+			}
+		}
+		let (conversation_id, text, views_json, citations, touches) = reply?;
+		Some(Self {
+			id: Some(format!("turn-{turn}")),
+			conversation_id: conversation_id.clone(),
+			assistant: true,
+			content: text.clone(),
+			views: parse_views_json(views_json.as_deref(), context),
+			cited: Some(cite(text, citations.clone())),
+			tools,
+			touches_tax_or_investment: touches,
+		})
 	}
 
 	fn private_assistant(
@@ -214,15 +260,20 @@ impl ParsedMessage {
 		context: Option<&ViewContext>,
 	) -> Self {
 		let views = parse_views(&reply.views, context);
-		let (has_citations, citations) = parse_citations(&reply.citations);
+		let citations = reply
+			.citations
+			.iter()
+			.filter_map(|raw| serde_json::from_value::<GuideCitation>(raw.clone()).ok())
+			.collect();
+		let cited = Some(cite(&reply.content, citations));
 		Self {
 			id: Some(id),
 			conversation_id: DEVICE.into(),
 			assistant: true,
 			content: reply.content,
 			views,
-			has_citations,
-			citations,
+			cited,
+			tools: Vec::new(),
 			touches_tax_or_investment: reply.touches_tax_or_investment,
 		}
 	}
@@ -241,9 +292,33 @@ struct ConversationState {
 	selected: Option<String>,
 	/// A message on its way, shown in the conversation until the reply.
 	pending: Option<String>,
+	/// Reading conversations or messages.
 	busy: bool,
-	uncertain: bool,
+	/// A guide turn is running for this budget.
+	asking: bool,
+	/// The turn this page sent, whose reply it may add in place.
+	sent: Option<u64>,
+	/// A conversation to open once the read in flight ends.
+	reopen: Option<String>,
 	generation: u64,
+}
+
+/// A turn that did not end in a reply, with what was asked.
+#[derive(Clone)]
+struct Failed {
+	failure: Failure,
+	ask: turns::Ask,
+	/// The conversation the question was found in, once checked.
+	found: Option<String>,
+	checking: bool,
+}
+
+/// Deleting a conversation: the one waiting for a yes, and how it went.
+#[derive(Clone, Default)]
+struct Deleting {
+	confirm: Option<(String, String)>,
+	busy: bool,
+	notice: Option<&'static str>,
 }
 
 /// Loaded proposals and the budget months their moves reference (`Arc`-backed
@@ -284,6 +359,8 @@ struct Guide {
 	session: session::Session,
 	nav: Navigation,
 	entity: String,
+	/// The account generation the page was built for.
+	account: u64,
 	entity_meta: RwSignal<Option<Arc<EntityMeta>>>,
 	conversations: RwSignal<Arc<[AgentConversation]>>,
 	messages: RwSignal<Arc<[Arc<ParsedMessage>]>>,
@@ -301,6 +378,16 @@ struct Guide {
 	private_enabled: RwSignal<bool>,
 	/// Non-reactive privacy mode runtime state (read/updated untracked only).
 	private: RwSignal<Option<Private>>,
+	failure: RwSignal<Option<Failed>>,
+	usage: RwSignal<Usage>,
+	sources: RwSignal<Option<sources::Open>>,
+	source_problem: RwSignal<bool>,
+	plans_open: RwSignal<bool>,
+	provider_open: RwSignal<bool>,
+	provider: provider::Sheet,
+	deleting: RwSignal<Deleting>,
+	/// The reply last copied, by message id.
+	copied: RwSignal<Option<String>>,
 }
 
 impl Guide {
@@ -311,27 +398,23 @@ impl Guide {
 			})
 	}
 
+	/// Whether the page's state is still there to write to.
+	fn alive(&self) -> bool {
+		self.turn.try_with_untracked(|_| ()).is_some()
+	}
+
+	fn key(&self) -> turns::Key {
+		(self.account, self.entity.clone())
+	}
+
 	/// Whether a reply to the request numbered `generation` may still land:
-	/// the page is on screen and nothing newer was asked. A page left
-	/// mid-request marks its state interrupted when the state outlives it.
+	/// the page is on screen and nothing newer was asked.
 	fn current(&self, generation: u64) -> bool {
 		let ours = self
 			.turn
 			.try_with_untracked(|t| t.generation == generation)
 			.unwrap_or(false);
-		let here = self.here();
-		if ours && !here {
-			batch(|| {
-				self.turn.try_update(|t| {
-					t.busy = false;
-					t.uncertain = true;
-					t.pending = None;
-				});
-				self.status
-					.try_set("Request interrupted. Refresh conversations to continue.".into());
-			});
-		}
-		ours && here
+		ours && self.here()
 	}
 
 	fn view_context_untracked(&self) -> Option<ViewContext> {
@@ -371,6 +454,9 @@ fn refresh(page: Guide) {
 	}) else {
 		return;
 	};
+	// Usage is its own read, so a failing one never holds up the rest.
+	#[cfg(not(test))]
+	load_usage(&page);
 	let account_generation = page.session.generation();
 	tasks::spawn(async move {
 		let session = page.session.clone();
@@ -423,12 +509,12 @@ fn refresh(page: Guide) {
 					async move { client.agent_conversations(&token, &id).await }
 				})
 				.await;
-			let proposals = if conversations.is_ok() && has_entity {
+			let proposals = if has_entity {
 				Some(read_proposals(&session, &entity).await)
 			} else {
 				None
 			};
-			let private = if conversations.is_ok() && private_ai::reads_status() {
+			let private = if has_entity && private_ai::reads_status() {
 				session
 					.request(|client, token| async move { client.private_ai_status(&token).await })
 					.await
@@ -448,45 +534,33 @@ fn refresh(page: Guide) {
 			.ok()
 			.and_then(|items| items.into_iter().find(|e| e.id.as_deref() == Some(&entity)))
 			.map(|e| (e.base_currency_code, e.country_code));
-		batch(|| {
-			match (entity_info, conversations) {
-				(Some((currency, country)), Ok(items))
-					if items.iter().all(|item| item.entity_id == entity) =>
-				{
-					page.entity_meta
-						.try_set(Some(Arc::new(EntityMeta { currency, country })));
+		let loaded = batch(|| {
+			let Some((currency, country)) = entity_info else {
+				page.entity_meta.try_set(None);
+				page.conversations.try_set(empty_arc_slice());
+				page.messages.try_set(empty_arc_slice());
+				page.turn.try_update(|t| {
+					t.busy = false;
+					t.selected = None;
+				});
+				page.status.try_set(if away {
+					OFFLINE.into()
+				} else {
+					"Could not load conversations. Try again.".into()
+				});
+				return false;
+			};
+			page.entity_meta
+				.try_set(Some(Arc::new(EntityMeta { currency, country })));
+			page.turn.try_update(|t| t.busy = false);
+			// Without the list the guide still answers; only the earlier
+			// conversations wait for a refresh.
+			match conversations {
+				Ok(items) if items.iter().all(|item| item.entity_id == entity) => {
 					page.conversations.try_set(Arc::from(items));
-					page.turn.try_update(|t| {
-						t.busy = false;
-						t.uncertain = false;
-					});
 					page.status.try_set(String::new());
-					if let Some((listed, months)) = proposals {
-						store_proposals(&page, listed, months);
-					}
-					let enabled = private.is_some();
-					page.private.try_update(|slot| {
-						*slot = match (private, slot.take()) {
-							(Some(status), Some(kept)) => Some(Private { status, ..kept }),
-							(Some(status), None) => Some(Private {
-								status,
-								guide: None,
-								history: Vec::new(),
-								count: 0,
-							}),
-							(None, _) => None,
-						};
-					});
-					page.private_enabled.try_set(enabled);
 				}
 				_ => {
-					page.entity_meta.try_set(None);
-					page.conversations.try_set(empty_arc_slice());
-					page.messages.try_set(empty_arc_slice());
-					page.turn.try_update(|t| {
-						t.busy = false;
-						t.selected = None;
-					});
 					page.status.try_set(if away {
 						OFFLINE.into()
 					} else {
@@ -494,12 +568,89 @@ fn refresh(page: Guide) {
 					});
 				}
 			}
+			if let Some((listed, months)) = proposals {
+				store_proposals(&page, listed, months);
+			}
+			let enabled = private.is_some();
+			page.private.try_update(|slot| {
+				*slot = match (private, slot.take()) {
+					(Some(status), Some(kept)) => Some(Private { status, ..kept }),
+					(Some(status), None) => Some(Private {
+						status,
+						guide: None,
+						history: Vec::new(),
+						count: 0,
+					}),
+					(None, _) => None,
+				};
+			});
+			page.private_enabled.try_set(enabled);
+			true
+		});
+		if loaded {
+			#[cfg(test)]
+			load_usage(&page);
+			resume(&page);
+		}
+	});
+}
+
+/// Reads this period's usage. A reading already shown stays while the next
+/// one loads.
+fn load_usage(page: &Guide) {
+	page.usage.try_update(|usage| {
+		if matches!(usage, Usage::Failed) {
+			*usage = Usage::Loading;
+		}
+	});
+	let page = page.clone();
+	tasks::spawn(async move {
+		let result = page
+			.session
+			.request(|client, token| async move { client.guide_usage(&token).await })
+			.await;
+		if page.session.generation() != page.account {
+			return;
+		}
+		page.usage.try_update(|usage| {
+			*usage = match result {
+				Ok(read) => Usage::Ready(read),
+				// A failed read keeps the last good one.
+				Err(_) if matches!(usage, Usage::Ready(_)) => return,
+				Err(_) => Usage::Failed,
+			};
 		});
 	});
 }
 
+/// Reads the conversation list again, after a turn may have started one.
+fn load_conversations(page: &Guide) {
+	let page = page.clone();
+	tasks::spawn(async move {
+		let entity = page.entity.clone();
+		let result = page
+			.session
+			.request(move |client, token| {
+				let id = entity.clone();
+				async move { client.agent_conversations(&token, &id).await }
+			})
+			.await;
+		if page.session.generation() != page.account || !page.here() {
+			return;
+		}
+		if let Ok(items) = result
+			&& items.iter().all(|item| item.entity_id == page.entity)
+		{
+			page.conversations.try_set(Arc::from(items));
+		}
+	});
+}
+
 fn open(page: Guide, conversation: String) {
-	if page.turn.try_with_untracked(|t| t.busy).unwrap_or(true) {
+	let Some(busy) = page.turn.try_with_untracked(|t| t.busy) else {
+		return;
+	};
+	if busy {
 		return;
 	}
 	let Some(generation) = batch(|| {
@@ -511,6 +662,7 @@ fn open(page: Guide, conversation: String) {
 		});
 		page.listing.try_set(false);
 		page.messages.try_set(empty_arc_slice());
+		page.sources.try_set(None);
 		forget_device_conversation(&page);
 		page.status.try_set("Loading messages…".into());
 		next
@@ -568,8 +720,14 @@ fn open(page: Guide, conversation: String) {
 			_ => Err("Could not load messages. Try opening this conversation again."),
 		};
 		let entity = page.entity.clone();
-		batch(|| {
-			page.turn.try_update(|t| t.busy = false);
+		let reopen = batch(|| {
+			let reopen = page
+				.turn
+				.try_update(|t| {
+					t.busy = false;
+					t.reopen.take()
+				})
+				.flatten();
 			match parsed {
 				Ok(messages) => {
 					page.messages.try_set(messages);
@@ -584,22 +742,44 @@ fn open(page: Guide, conversation: String) {
 					page.status.try_set(message.into());
 				}
 			}
+			reopen
 		});
+		// A reply landed while these messages were on their way; read them
+		// again so it shows.
+		if let Some(conversation) = reopen {
+			open(page, conversation);
+		}
 	});
 }
 
+/// Picks up a turn this budget has running or finished, for a page built
+/// after it was asked.
+fn resume(page: &Guide) {
+	let key = page.key();
+	if let Some(ask) = turns::running(&key) {
+		let conversation = ask.conversation.clone();
+		page.turn.try_update(|t| {
+			t.asking = true;
+			t.pending = Some(ask.message.clone());
+			t.selected = conversation.clone();
+		});
+		if let Some(conversation) = conversation {
+			open(page.clone(), conversation);
+		}
+		return;
+	}
+	deliver(page);
+}
+
 fn send(page: Guide) {
-	let Some((busy, uncertain)) = page
-		.turn
-		.try_with_untracked(|t| (t.busy, t.uncertain))
-	else {
+	let Some((busy, asking)) = page.turn.try_with_untracked(|t| (t.busy, t.asking)) else {
 		return;
 	};
 	let has_currency = page
 		.entity_meta
 		.try_with_untracked(Option::is_some)
 		.unwrap_or(false);
-	if busy || uncertain || !has_currency {
+	if busy || asking || !has_currency {
 		return;
 	}
 	let message = page
@@ -631,17 +811,14 @@ fn answer(page: Guide, text: String) {
 			.try_set("That answer is too long. Type a shorter one.".into());
 		return;
 	}
-	let Some((busy, uncertain)) = page
-		.turn
-		.try_with_untracked(|t| (t.busy, t.uncertain))
-	else {
+	let Some((busy, asking)) = page.turn.try_with_untracked(|t| (t.busy, t.asking)) else {
 		return;
 	};
 	let has_currency = page
 		.entity_meta
 		.try_with_untracked(Option::is_some)
 		.unwrap_or(false);
-	if busy || uncertain || !has_currency {
+	if busy || asking || !has_currency {
 		page.status
 			.try_set("Wait for the current reply before sending another message.".into());
 		return;
@@ -649,73 +826,459 @@ fn answer(page: Guide, text: String) {
 	transmit(page, text.to_owned());
 }
 
-/// Sends one message through the existing turn, retaining it when the reply
-/// cannot be confirmed. The caller has already checked that it may send.
+/// Sends one message in the conversation open now. The caller has already
+/// checked that it may send.
 fn transmit(page: Guide, message: String) {
 	if page.private_enabled.try_get_untracked().unwrap_or(false) {
 		transmit_private(page, message);
 		return;
 	}
-	let Some((selected, generation)) = batch(|| {
-		let info = page.turn.try_update(|t| {
-			let selected = t.selected.clone();
-			t.generation += 1;
-			t.busy = true;
-			t.pending = Some(message.clone());
-			(selected, t.generation)
-		});
-		page.status.try_set(String::new());
-		info
-	}) else {
+	let Some(selected) = page.turn.try_with_untracked(|t| t.selected.clone()) else {
 		return;
 	};
-	let account_generation = page.session.generation();
+	ask(&page, message, selected);
+}
+
+/// Starts a guide turn. It runs outside the page, so leaving does not stop
+/// it, and a second one cannot start for this budget while it runs.
+fn ask(page: &Guide, message: String, conversation: Option<String>) {
+	let key = page.key();
+	let known = page
+		.conversations
+		.try_with_untracked(|items| items.iter().filter_map(|item| item.id.clone()).collect())
+		.unwrap_or_default();
+	let ask = turns::Ask {
+		id: turns::next_id(),
+		message: message.clone(),
+		conversation,
+		known,
+	};
+	if !turns::begin(&key, ask.clone()) {
+		page.status
+			.try_set("Wait for the current reply before sending another message.".into());
+		return;
+	}
+	batch(|| {
+		page.turn.try_update(|t| {
+			t.asking = true;
+			t.sent = Some(ask.id);
+			t.pending = Some(message);
+		});
+		page.failure.try_set(None);
+		page.sources.try_set(None);
+		page.status.try_set(String::new());
+	});
+	let session = page.session.clone();
+	let entity = page.entity.clone();
 	tasks::spawn(async move {
-		let session = page.session.clone();
-		let id = page.entity.clone();
-		let sent = message.clone();
+		let sent = ask.clone();
 		let result = session
 			.request(move |client, token| {
-				let id = id.clone();
-				let selected = selected.clone();
-				let message = sent.clone();
+				let (entity, sent) = (entity.clone(), sent.clone());
 				async move {
 					client
-						.agent_chat(&token, &id, selected.as_deref(), &message)
+						.guide_chat(&token, &entity, sent.conversation.as_deref(), &sent.message)
 						.await
 				}
 			})
 			.await;
-		if session.generation() != account_generation || !page.current(generation) {
+		let outcome = match result {
+			Ok(events) => turns::Outcome::Answered(events),
+			Err(error) => turns::Outcome::Failed(Failure::from(&error)),
+		};
+		turns::finish(&key, ask.id, outcome);
+	});
+}
+
+/// Shows a finished turn: its reply in place when this page sent it and
+/// still shows its conversation, otherwise the conversation read again.
+fn deliver(page: &Guide) {
+	if !page.alive() || !page.here() || page.session.generation() != page.account {
+		return;
+	}
+	let Some((ask, outcome)) = turns::take_finished(&page.key()) else {
+		return;
+	};
+	let Some(state) = page.turn.try_with_untracked(Clone::clone) else {
+		return;
+	};
+	page.turn.try_update(|t| {
+		t.asking = false;
+		t.pending = None;
+		t.sent = None;
+	});
+	match outcome {
+		turns::Outcome::Answered(events) => {
+			let conversation = events
+				.iter()
+				.find_map(|event| match event {
+					GuideEvent::Done { conversation_id }
+					| GuideEvent::TextDelta { conversation_id, .. }
+					| GuideEvent::ToolCall { conversation_id, .. }
+					| GuideEvent::Usage { conversation_id, .. }
+					| GuideEvent::Proposal { conversation_id, .. } => Some(conversation_id.clone()),
+				})
+				.or_else(|| ask.conversation.clone());
+			let Some(conversation) = conversation else {
+				page.failure.try_set(Some(Failed {
+					failure: Failure::Incomplete,
+					ask,
+					found: None,
+					checking: false,
+				}));
+				return;
+			};
+			let live = state.sent == Some(ask.id) && state.selected == ask.conversation && !state.busy;
+			if live {
+				let context = page.view_context_untracked();
+				let reply = ParsedMessage::from_events(ask.id, &events, context.as_ref());
+				batch(|| {
+					page.turn.try_update(|t| t.selected = Some(conversation.clone()));
+					page.messages.try_update(|existing| {
+						let mut next: Vec<_> = existing.iter().cloned().collect();
+						let asked_already = next
+							.last()
+							.is_some_and(|last| !last.assistant && last.content.trim() == ask.message.trim());
+						if !asked_already {
+							next.push(Arc::new(ParsedMessage::user(
+								format!("asked-{}", ask.id),
+								conversation.clone(),
+								ask.message.clone(),
+							)));
+						}
+						if let Some(reply) = reply {
+							next.push(Arc::new(reply));
+						}
+						*existing = Arc::from(next);
+					});
+				});
+				load_conversations(page);
+			} else if state.busy {
+				page.turn.try_update(|t| t.reopen = Some(conversation));
+			} else {
+				open(page.clone(), conversation);
+			}
+			load_proposals(page.clone());
+			load_usage(page);
+		}
+		turns::Outcome::Failed(failure) => {
+			batch(|| {
+				if failure.returns_words() {
+					page.draft.try_set(ask.message.clone());
+					page.draft_version.try_update(|v| *v += 1);
+				}
+				page.failure.try_set(Some(Failed {
+					failure,
+					ask: ask.clone(),
+					found: None,
+					checking: false,
+				}));
+			});
+			// A turn that failed after storing the question started its
+			// conversation; list it so it can be found.
+			let maybe_stored = matches!(
+				failure,
+				Failure::ProviderFailed | Failure::Incomplete | Failure::OwnProviderUnusable
+			);
+			if maybe_stored && ask.conversation.is_none() {
+				load_conversations(page);
+			}
+			if matches!(failure, Failure::AllowanceExhausted | Failure::EntitlementRequired) {
+				load_usage(page);
+			}
+		}
+	}
+}
+
+/// The conversation a turn went into: the one it continued, or the one it
+/// started, found by its title among those not listed when it was asked.
+async fn find_conversation(page: &Guide, ask: &turns::Ask) -> Result<Option<String>, SessionError> {
+	if let Some(conversation) = &ask.conversation {
+		return Ok(Some(conversation.clone()));
+	}
+	let entity = page.entity.clone();
+	let listed = page
+		.session
+		.request(move |client, token| {
+			let id = entity.clone();
+			async move { client.agent_conversations(&token, &id).await }
+		})
+		.await?;
+	let title: String = ask.message.trim().chars().take(TITLE_CHARS).collect();
+	Ok(listed
+		.into_iter()
+		.filter(|item| item.entity_id == page.entity)
+		.filter_map(|item| item.id.map(|id| (id, item.title)))
+		.find(|(id, listed_title)| !ask.known.contains(id) && listed_title.trim() == title.trim())
+		.map(|(id, _)| id))
+}
+
+/// What the server kept of a turn whose reply never reached the device.
+enum Kept {
+	/// Nothing: the question can be sent as if for the first time.
+	Nothing,
+	/// The question, with no reply after it yet.
+	Question(String),
+	/// The question and its reply.
+	Answered(String, Vec<AgentMessage>),
+}
+
+async fn kept(page: &Guide, ask: &turns::Ask) -> Result<Kept, SessionError> {
+	let Some(conversation) = find_conversation(page, ask).await? else {
+		return Ok(Kept::Nothing);
+	};
+	let id = conversation.clone();
+	let messages = page
+		.session
+		.request(move |client, token| {
+			let id = id.clone();
+			async move { client.agent_messages(&token, &id).await }
+		})
+		.await?;
+	let asked = messages
+		.iter()
+		.rposition(|message| message.role == "user" && message.content.trim() == ask.message.trim());
+	Ok(match asked {
+		None => Kept::Nothing,
+		Some(index) if messages[index + 1..].iter().any(|message| message.role == "assistant") => {
+			Kept::Answered(conversation, messages)
+		}
+		Some(_) => Kept::Question(conversation),
+	})
+}
+
+/// Follows a failure panel's step.
+fn act(page: &Guide, step: Step) {
+	match step {
+		Step::Plans => {
+			page.plans_open.try_set(true);
+		}
+		Step::Provider(_) => open_provider(page),
+		Step::NewConversation => {
+			page.failure.try_set(None);
+			new_conversation(page);
+		}
+		Step::Retry => retry(page),
+		Step::Check => check(page, false),
+		Step::AskAgain => {
+			let Some(failed) = page.failure.try_get_untracked().flatten() else {
+				return;
+			};
+			let conversation = failed.found.or(failed.ask.conversation);
+			ask(page, failed.ask.message, conversation);
+		}
+	}
+}
+
+/// Tries a failed turn again without ever sending a question twice by
+/// accident: a turn whose fate is unknown is checked first.
+fn retry(page: &Guide) {
+	let Some(failed) = page.failure.try_get_untracked().flatten() else {
+		return;
+	};
+	if failed.checking {
+		return;
+	}
+	if failed.failure.outcome_unknown() {
+		check(page, true);
+		return;
+	}
+	let maybe_stored = matches!(
+		failed.failure,
+		Failure::ProviderFailed | Failure::Incomplete | Failure::OwnProviderUnusable
+	);
+	if !maybe_stored || failed.ask.conversation.is_some() {
+		ask(page, failed.ask.message, failed.ask.conversation);
+		return;
+	}
+	// The turn may have started a conversation before it failed; ask in
+	// that one rather than start a second.
+	page.failure.try_update(|slot| {
+		if let Some(failed) = slot {
+			failed.checking = true;
+		}
+	});
+	let page = page.clone();
+	tasks::spawn(async move {
+		let found = find_conversation(&page, &failed.ask).await;
+		if !page.here() || !page.alive() {
 			return;
 		}
-		match result {
-			Ok(conversation) => {
-				page.turn.try_update(|t| {
-					t.busy = false;
-					t.pending = None;
-				});
-				open(page.clone(), conversation);
-				// A reply may have suggested a change.
-				load_proposals(page);
-			}
-			Err(_) => {
-				// The words go back in the composer: the message may or may
-				// not have been saved, so nothing is lost either way.
-				batch(|| {
-					page.draft.try_set(message);
-					page.draft_version.try_update(|v| *v += 1);
-					page.turn.try_update(|t| {
-						t.busy = false;
-						t.pending = None;
-						t.uncertain = true;
-					});
-					page.status.try_set("Could not confirm the reply. Refresh conversations before sending again; your message may have been saved.".into());
-				});
+		match found {
+			Ok(conversation) => ask(&page, failed.ask.message, conversation),
+			Err(error) => {
+				page.failure.try_set(Some(Failed {
+					failure: Failure::from(&error),
+					checking: false,
+					..failed
+				}));
 			}
 		}
 	});
 }
+
+/// Looks for what the server kept of a lost turn. Shows the reply when it
+/// is there; says the question arrived when only it is; and, when `resend`,
+/// asks again only when nothing arrived.
+fn check(page: &Guide, resend: bool) {
+	let Some(failed) = page.failure.try_get_untracked().flatten() else {
+		return;
+	};
+	if failed.checking {
+		return;
+	}
+	page.failure.try_update(|slot| {
+		if let Some(failed) = slot {
+			failed.checking = true;
+		}
+	});
+	let page = page.clone();
+	tasks::spawn(async move {
+		let result = kept(&page, &failed.ask).await;
+		if !page.here() || !page.alive() || page.session.generation() != page.account {
+			return;
+		}
+		match result {
+			Ok(Kept::Answered(conversation, messages)) => {
+				let context = page.view_context_untracked();
+				let parsed: Vec<Arc<ParsedMessage>> = messages
+					.into_iter()
+					.filter(|message| message.conversation_id == conversation)
+					.map(|message| Arc::new(ParsedMessage::from_agent_message(message, context.as_ref())))
+					.collect();
+				batch(|| {
+					page.failure.try_set(None);
+					page.turn.try_update(|t| t.selected = Some(conversation));
+					page.messages.try_set(Arc::from(parsed));
+				});
+				load_conversations(&page);
+				load_proposals(page.clone());
+				load_usage(&page);
+			}
+			Ok(Kept::Question(conversation)) => {
+				page.failure.try_set(Some(Failed {
+					failure: Failure::StoredWithoutReply,
+					found: Some(conversation),
+					checking: false,
+					..failed
+				}));
+				load_conversations(&page);
+			}
+			Ok(Kept::Nothing) if resend => ask(&page, failed.ask.message, failed.ask.conversation),
+			Ok(Kept::Nothing) => {
+				page.failure.try_update(|slot| {
+					if let Some(failed) = slot {
+						failed.checking = false;
+					}
+				});
+			}
+			Err(error) => {
+				let failure = match Failure::from(&error) {
+					// Still lost: keep saying what is known.
+					Failure::Network | Failure::Unknown if failed.failure == Failure::StoredWithoutReply => {
+						failed.failure
+					}
+					other => other,
+				};
+				page.failure.try_set(Some(Failed {
+					failure,
+					checking: false,
+					..failed
+				}));
+			}
+		}
+	});
+}
+
+fn open_provider(page: &Guide) {
+	page.provider.load(&page.session);
+	page.provider_open.try_set(true);
+}
+
+/// Deletes the conversation waiting for a yes. Its suggestions stay.
+fn delete(page: &Guide) {
+	let Some(Deleting {
+		confirm: Some((id, _)),
+		busy: false,
+		..
+	}) = page.deleting.try_get_untracked()
+	else {
+		return;
+	};
+	page.deleting.try_update(|d| {
+		d.busy = true;
+		d.notice = None;
+	});
+	let page = page.clone();
+	let generation = page.session.generation();
+	tasks::spawn(async move {
+		let asked = id.clone();
+		let result = page
+			.session
+			.request_once(generation, move |client, token| async move {
+				client.delete_agent_conversation(&token, &asked).await
+			})
+			.await;
+		if !page.here() || !page.alive() || page.session.generation() != page.account {
+			return;
+		}
+		let open_now = page
+			.turn
+			.try_with_untracked(|t| t.selected.as_deref() == Some(id.as_str()))
+			.unwrap_or(false);
+		batch(|| match result {
+			Ok(()) => {
+				page.deleting.try_set(Deleting {
+					confirm: None,
+					busy: false,
+					notice: Some(En.guide_conversation_deleted()),
+				});
+				page.conversations.try_update(|items| {
+					let kept: Vec<_> = items
+						.iter()
+						.filter(|item| item.id.as_deref() != Some(id.as_str()))
+						.cloned()
+						.collect();
+					*items = Arc::from(kept);
+				});
+				if open_now {
+					new_conversation(&page);
+				}
+			}
+			Err(_) => {
+				page.deleting.try_update(|d| {
+					d.busy = false;
+					d.notice = Some(En.guide_conversation_delete_error());
+				});
+			}
+		});
+	});
+}
+
+/// Copies a reply as text, with amounts hidden when they are.
+fn copy_reply(page: &Guide, id: String, text: String) {
+	let text = mask::amounts(&text);
+	copy_text(&text);
+	page.copied.try_set(Some(id));
+}
+
+#[cfg(test)]
+thread_local! {
+	/// What the last copy put on the clipboard, for tests.
+	pub(crate) static COPIED: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+}
+
+fn copy_text(text: &str) {
+	#[cfg(all(target_arch = "wasm32", feature = "web"))]
+	crate::components::intake::copy_text(text);
+	#[cfg(test)]
+	COPIED.with_borrow_mut(|copied| *copied = Some(text.to_owned()));
+	#[cfg(not(any(test, all(target_arch = "wasm32", feature = "web"))))]
+	let _ = text;
+}
+
+/// Whether this host can copy, which only the web gives the app so far.
+const CAN_COPY: bool = cfg!(any(test, all(target_arch = "wasm32", feature = "web")));
 
 /// Forgets the device conversation: privacy mode keeps it only while it is
 /// open.
@@ -1251,44 +1814,82 @@ fn undo(page: Guide) {
 	});
 }
 
+/// The person's own message.
+fn you(content: &str) -> Element {
+	View()
+		.test_id("guide-message-you")
+		.class("max-w-[85%] gap-1 self-end items-end")
+		.child(
+			Text(En.guide_you())
+				.class("text-[0.8125rem] font-semibold")
+				.class(crate::theme::TEXT_INK_2),
+		)
+		.child(
+			View()
+				.class("rounded-2xl px-4 py-2.5")
+				.class(crate::theme::BG_SELECT)
+				.child(Text(mask::amounts(content)).class("text-base")),
+		)
+}
+
+/// The tools the guide ran for a reply, as quiet chips.
+fn tool_chips(tools: &[&'static str]) -> Element {
+	let mut row = View()
+		.role(Role::List)
+		.aria_label(En.guide_tools_label())
+		.test_id("guide-tools")
+		.class("w-full flex-row flex-wrap gap-1.5");
+	for tool in tools {
+		row = row.child(
+			Text(*tool)
+				.role(Role::ListItem)
+				.class("rounded-lg px-2.5 py-0.5 text-[0.8125rem]")
+				.class(crate::theme::BG_MIST)
+				.class(crate::theme::TEXT_INK_2),
+		);
+	}
+	row
+}
+
+/// A reply's words, each citation written in place as its number. The
+/// words stay text, never markup, so nothing in a reply is read as layout.
+fn reply_text(cited: Option<&cited::Cited>, content: &str) -> Element {
+	let text = cited
+		.filter(|cited| !cited.sources.is_empty())
+		.map_or_else(|| content.to_owned(), cited::Cited::plain);
+	Text(mask::amounts(&text)).class("w-full text-base")
+}
+
 fn parsed_message_view(
+	page: &Guide,
 	message: &ParsedMessage,
-	entity_id: &str,
 	country: &str,
-	session_generation: u64,
 	ask: &assistant_view::Ask,
+	copied: Option<&str>,
 ) -> Element {
 	let reply_key = message.id.as_deref().map(|id| {
 		format!(
 			"{}:{}:{}:{}",
-			session_generation, entity_id, message.conversation_id, id
+			page.account, page.entity, message.conversation_id, id
 		)
 	});
 	if !message.assistant {
-		return View()
-			.test_id("guide-message-you")
-			.class("max-w-[85%] gap-1 self-end items-end")
-			.child(
-				Text("You")
-					.class("text-[0.8125rem] font-semibold")
-					.class(crate::theme::TEXT_INK_2),
-			)
-			.child(
-				View()
-					.class("rounded-2xl px-4 py-2.5")
-					.class(crate::theme::BG_SELECT)
-					.child(Text(message.content.clone()).class("text-base")),
-			);
+		return you(&message.content);
 	}
 	let mut card = View()
+		.role(Role::Article)
+		.aria_label(En.guide_name())
 		.test_id("guide-message")
 		.class("w-full gap-2")
 		.child(
-			Text("Money Guide")
+			Text(En.guide_name())
 				.class("text-[0.8125rem] font-semibold")
 				.class(crate::theme::TEXT_INK_2),
-		)
-		.child(Text(message.content.clone()).class("w-full text-base"));
+		);
+	if !message.tools.is_empty() {
+		card = card.child(tool_chips(&message.tools));
+	}
+	card = card.child(reply_text(message.cited.as_ref(), &message.content));
 	if let Some(key) = &reply_key {
 		for (index, view) in &message.views {
 			card = card.child(assistant_view::render_ref(
@@ -1298,22 +1899,47 @@ fn parsed_message_view(
 			));
 		}
 	}
-	if message.has_citations {
-		card = card.child(Text("Sources").class(DISPLAY).class("text-base"));
-		for line in &message.citations {
-			card = card.child(
-				Text(line.clone())
-					.class("w-full text-sm")
-					.class(crate::theme::TEXT_INK_2),
-			);
-		}
+	if let Some(cited) = message.cited.as_ref().filter(|cited| !cited.sources.is_empty()) {
+		let all: Arc<[cited::Numbered]> = Arc::from(cited.sources.clone());
+		let numbers = cited.numbers();
+		let open = page.sources;
+		card = card.child(sources::controls(&numbers, cited.source_count(), move |focus| {
+			open.set(Some(sources::Open {
+				sources: Arc::clone(&all),
+				focus,
+			}));
+		}));
 	}
 	if message.touches_tax_or_investment {
 		card = card.child(
-			Text(disclosure(country))
+			Text(words::disclaimer(country))
 				.test_id("guide-disclosure")
 				.class("w-full text-sm")
 				.class(crate::theme::TEXT_INK_2),
+		);
+	}
+	if CAN_COPY && let Some(id) = message.id.clone() {
+		let text = message
+			.cited
+			.as_ref()
+			.map_or_else(|| message.content.clone(), cited::Cited::plain);
+		let done = copied == Some(id.as_str());
+		let copy_page = page.clone();
+		card = card.child(
+			View()
+				.class("w-full flex-row flex-wrap items-center gap-x-3")
+				.child(
+					calm::action(En.guide_copy_reply())
+						.on_press(move || copy_reply(&copy_page, id.clone(), text.clone())),
+				)
+				.children(done.then(|| {
+					Status(if mask::hidden() {
+						En.guide_copied_hidden()
+					} else {
+						En.guide_copied()
+					})
+					.class("text-sm")
+				})),
 		);
 	}
 	card
@@ -1324,43 +1950,23 @@ fn message_view(
 	message: AgentMessage,
 	context: &ViewContext,
 	country: &str,
-	session_generation: u64,
+	_session_generation: u64,
 	ask: &assistant_view::Ask,
 ) -> Element {
 	let parsed = ParsedMessage::from_agent_message(message, Some(context));
-	parsed_message_view(
-		&parsed,
-		&context.entity_id,
-		country,
-		session_generation,
-		ask,
-	)
-}
-
-/// The information-only line under a reply that touches tax or
-/// investments, in the words for the entity's country.
-fn disclosure(country: &str) -> &'static str {
-	match country {
-		"GB" => {
-			"Information only, not tax, legal or investment advice, and it doesn't recommend any investment, pension or ISA product. Rules change, so check with a qualified professional."
-		}
-		"US" => {
-			"Information only, not tax, legal or investment advice. A general educational calculation, not a written federal tax opinion. Rules change, so check with a qualified professional."
-		}
-		"DE" => {
-			"General information, not tax advice for your individual case. Rules change. For your situation, ask a Steuerberater or a Lohnsteuerhilfeverein."
-		}
-		"NG" => {
-			"Information only, not tax, legal or investment advice. Rules change, so confirm with a registered tax practitioner and the tax authority before relying on this."
-		}
-		_ => {
-			"Information only, not tax, legal or investment advice. Rules change, so check with a qualified professional before you act on it."
-		}
+	let mut card = View().class("w-full gap-2").child(reply_text(parsed.cited.as_ref(), &parsed.content));
+	for (index, view) in &parsed.views {
+		card = card.child(assistant_view::render_ref(view, &format!("test:{index}"), ask));
 	}
+	if parsed.touches_tax_or_investment {
+		card = card.child(Text(words::disclaimer(country)));
+	}
+	card
 }
 
 /// One row of a suggestion's Now → After table, read as one phrase.
 fn change_row(name: &str, now: &str, after: &str) -> Element {
+	let (name, now, after) = (&mask::amounts(name), &mask::amounts(now), &mask::amounts(after));
 	calm::spoken(
 		View()
 			.role(Role::Row)
@@ -1523,7 +2129,7 @@ fn proposal_card(
 	});
 	View()
 		.role(Role::Article)
-		.aria_label(format!("Suggested change: {}", proposal.summary))
+		.aria_label(format!("Suggested change: {}", mask::amounts(&proposal.summary)))
 		.test_id("guide-proposal")
 		.class("w-full gap-2 min-[900px]:gap-3 rounded-lg border-2 px-3.5 py-2.5 min-[900px]:px-4 min-[900px]:py-3.5")
 		.class(tone_class("border", crate::theme::GRAPE.pen))
@@ -1533,7 +2139,7 @@ fn proposal_card(
 				.class("text-[0.8125rem] font-bold tracking-wider")
 				.class(tone_class("text", crate::theme::GRAPE.pen)),
 		)
-		.child(Text(proposal.summary.clone()).class("w-full text-base font-semibold"))
+		.child(Text(mask::amounts(&proposal.summary)).class("w-full text-base font-semibold"))
 		.children(caption.map(|caption| {
 			Text(caption)
 				.class("text-[0.8125rem]")
@@ -1541,7 +2147,7 @@ fn proposal_card(
 		}))
 		.child(rows)
 		.children(reason.map(|reason| {
-			Text(reason)
+			Text(mask::amounts(&reason))
 				.class("w-full text-sm")
 				.class(crate::theme::TEXT_INK_2)
 		}))
@@ -1552,7 +2158,7 @@ fn proposal_card(
 					View()
 						.class("shrink-0")
 						.child(
-							SketchButton(apply_label.clone())
+							SketchButton(mask::amounts(&apply_label))
 								.class("w-auto px-4 py-2")
 								.unavailable(waiting)
 								.on_press(move || apply(apply_page.clone(), Arc::clone(&apply_proposal))),
@@ -1560,7 +2166,7 @@ fn proposal_card(
 				}))
 				.child(
 					calm::action("Not now")
-						.aria_label(format!("Not now: {}", proposal.summary))
+						.aria_label(format!("Not now: {}", mask::amounts(&proposal.summary)))
 						.unavailable(waiting)
 						.on_press(move || {
 							dismiss(dismiss_page.clone(), Arc::clone(&dismiss_proposal))
@@ -1583,7 +2189,7 @@ fn proposals(page: &Guide, beside: bool) -> Element {
 		.test_id("guide-proposals")
 		.class("w-full gap-3")
 		.child(
-			Status(action.notice.clone())
+			Status(mask::amounts(&action.notice))
 				.class("w-full text-sm")
 				.class(if action.notice.is_empty() {
 					"hidden"
@@ -1668,15 +2274,27 @@ fn limits() -> Element {
 		)
 }
 
+
 fn conversation_list(page: &Guide) -> Element {
 	let conversations = page.conversations.get();
 	let has_currency = page.entity_meta.with(Option::is_some);
-	let (selected, busy) = page.turn.with(|t| (t.selected.clone(), t.busy));
+	let (selected, busy, asking_in) = page.turn.with(|t| {
+		(
+			t.selected.clone(),
+			t.busy,
+			// The conversation a running turn is in cannot go while it runs.
+			t.asking.then(|| t.selected.clone()).flatten(),
+		)
+	});
+	let notice = page.deleting.with(|d| d.notice);
 	let mut list = View()
 		.role(Role::List)
 		.aria_label("Conversations")
 		.test_id("guide-conversations")
 		.class("w-full gap-1");
+	if let Some(notice) = notice {
+		list = list.child(Status(notice.to_owned()).class("w-full px-3 text-sm"));
+	}
 	if conversations.is_empty() && has_currency {
 		list = list.child(
 			Text("No conversations yet. Ask a question to start one.")
@@ -1689,43 +2307,126 @@ fn conversation_list(page: &Guide) -> Element {
 			continue;
 		};
 		let chosen = selected.as_deref() == Some(id.as_str());
-		let page = page.clone();
+		let title = mask::amounts(&conversation.title);
+		let open_page = page.clone();
+		let delete_page = page.clone();
+		let open_id = id.clone();
+		let confirm = (id.clone(), title.clone());
+		let running = asking_in.as_deref() == Some(id.as_str());
 		list = list.child(
-			Pressable(conversation.title.clone())
-				.role(Role::Button)
-				.aria_pressed(chosen)
-				.unavailable(busy.then_some("Wait for the current request to finish."))
-				.class("min-h-11 w-full justify-center rounded-lg px-3 py-2")
+			View()
+				.role(Role::ListItem)
+				.class("w-full flex-row items-center gap-1 rounded-lg")
 				.class(tone_class("bg", if chosen { SELECT } else { PAPER }))
-				.class(tone_class("hover:bg", if chosen { SELECT } else { MIST }))
-				.on_press(move || open(page.clone(), id.clone()))
-				.child(Text(conversation.title.clone()).class("w-full text-sm")),
+				.child(
+					Pressable(title.clone())
+						.role(Role::Button)
+						.aria_pressed(chosen)
+						.unavailable(busy.then_some("Wait for the current request to finish."))
+						.class("min-h-11 min-w-0 flex-1 justify-center rounded-lg px-3 py-2")
+						.class(tone_class("hover:bg", if chosen { SELECT } else { MIST }))
+						.on_press(move || {
+							open_page.failure.set(None);
+							open(open_page.clone(), open_id.clone());
+						})
+						.child(Text(title.clone()).class("w-full text-sm")),
+				)
+				.child(
+					ledger_layout::icon_button(&En.guide_conversation_delete(&title), Icon::Close)
+						.unavailable(running.then_some(En.guide_conversation_delete_busy()))
+						.on_press(move || {
+							delete_page.deleting.update(|d| {
+								d.confirm = Some(confirm.clone());
+								d.notice = None;
+							});
+						}),
+				),
 		);
 	}
 	list
+}
+
+/// The yes a deletion waits for.
+fn delete_sheet(page: &Guide) -> Element {
+	let deleting = page.deleting.get();
+	let Some((_, title)) = deleting.confirm else {
+		return View();
+	};
+	let keep_page = page.clone();
+	let close_page = page.clone();
+	let delete_page = page.clone();
+	let body = View()
+		.test_id("guide-delete")
+		.class("w-full gap-3")
+		.child(calm::sheet_title(En.guide_conversation_delete_title()))
+		.child(Text(En.guide_conversation_delete_message(&title)).class("w-full text-base"))
+		.children(deleting.notice.map(|notice| crate::components::entry_form::error_text(notice.to_owned())))
+		.child(
+			View()
+				.class("w-full flex-row flex-wrap items-center gap-3")
+				.child(
+					SketchPrimary(if deleting.busy {
+						En.guide_conversation_deleting()
+					} else {
+						En.guide_conversation_delete_confirm()
+					})
+					.class("w-auto px-4")
+					.enabled(!deleting.busy)
+					.on_press(move || delete(&delete_page)),
+				)
+				.child(calm::action(En.guide_conversation_keep()).on_press(move || {
+					keep_page.deleting.update(|d| d.confirm = None);
+				})),
+		);
+	ledger_layout::sheet(
+		En.guide_conversation_delete_title(),
+		"guide-delete-sheet",
+		ledger_layout::Form::Dialog,
+		ledger_layout::Parts::new(ledger_layout::pane(body)),
+		move || close_page.deleting.update(|d| d.confirm = None),
+	)
 }
 
 fn new_conversation(page: &Guide) {
 	batch(|| {
 		page.draft.try_set(String::new());
 		page.draft_version.try_update(|v| *v += 1);
-		let uncertain = page
+		let asking = page
 			.turn
 			.try_update(|t| {
+				if !t.asking {
+					t.selected = None;
+					t.pending = None;
+				}
 				t.generation += 1;
-				t.selected = None;
-				t.pending = None;
 				t.busy = false;
-				t.uncertain
+				t.asking
 			})
 			.unwrap_or(false);
+		if asking {
+			return;
+		}
 		forget_device_conversation(page);
 		page.listing.try_set(false);
 		page.messages.try_set(empty_arc_slice());
-		if !uncertain {
-			page.status.try_set(String::new());
-		}
+		page.sources.try_set(None);
+		page.failure.try_set(None);
+		page.status.try_set(String::new());
 	});
+}
+
+/// What the guide is doing while a reply is on its way, said plainly: it
+/// arrives whole, so there is no partial reply to show.
+fn answering() -> Element {
+	View()
+		.test_id("guide-answering")
+		.class("w-full gap-1")
+		.child(calm::status(En.guide_answering()))
+		.child(
+			Text(En.guide_answering_away())
+				.class("w-full text-sm")
+				.class(crate::theme::TEXT_INK_2),
+		)
 }
 
 /// The conversation open now, or the questions to start one. A chosen
@@ -1735,19 +2436,21 @@ fn new_conversation(page: &Guide) {
 /// Send instead.
 fn stream(
 	page: &Guide,
-	session_generation: u64,
 	focus: Option<FocusRequest>,
 	inline: bool,
 ) -> Element {
 	let meta = page.entity_meta.get();
-	let (selected, pending) = page.turn.with(|t| (t.selected.clone(), t.pending.clone()));
+	let (selected, pending, asking) = page.turn.with(|t| (t.selected.clone(), t.pending.clone(), t.asking));
 	let messages = page.messages.get();
+	let failed = page.failure.get();
+	let copied = page.copied.get();
+	let own = page.usage.with(Usage::own);
 	let has_proposals = if inline {
 		page.proposals.with(|p| !p.items.is_empty())
 	} else {
 		false
 	};
-	let empty_start = selected.is_none() && pending.is_none() && meta.is_some();
+	let empty_start = selected.is_none() && pending.is_none() && failed.is_none() && meta.is_some();
 	let mut view = View()
 		.test_id("guide-stream")
 		.class("w-full gap-3.5 min-[900px]:gap-6")
@@ -1822,32 +2525,39 @@ fn stream(
 		let ask = assistant_view::Ask::new(move |text| answer(answer_page.clone(), text));
 		for message in messages.iter() {
 			view = view.child(parsed_message_view(
+				page,
 				message,
-				&page.entity,
 				&meta.country,
-				session_generation,
 				&ask,
+				copied.as_deref(),
 			));
 		}
 	}
 	if let Some(pending) = pending {
-		view = view
-			.child(
-				View()
-					.class("max-w-[85%] gap-1 self-end items-end")
-					.child(
-						Text("You")
-							.class("text-[0.8125rem] font-semibold")
-							.class(crate::theme::TEXT_INK_2),
-					)
-					.child(
-						View()
-							.class("rounded-2xl px-4 py-2.5")
-							.class(crate::theme::BG_SELECT)
-							.child(Text(pending).class("text-base")),
-					),
-			)
-			.child(calm::status("Money Guide is responding…"));
+		// A conversation read while the turn runs may already hold the
+		// question; it is said once.
+		let shown = messages
+			.last()
+			.is_some_and(|last| !last.assistant && last.content.trim() == pending.trim());
+		if !shown {
+			view = view.child(you(&pending));
+		}
+		if asking {
+			view = view.child(answering());
+		} else {
+			view = view.child(calm::status("Money Guide is responding…"));
+		}
+	}
+	if let Some(failed) = failed {
+		if failed.ask.conversation.is_none() && selected.is_none() && messages.is_empty() {
+			view = view.child(you(&failed.ask.message));
+		}
+		if failed.checking {
+			view = view.child(calm::status(En.guide_checking()));
+		} else {
+			let act_page = page.clone();
+			view = view.child(failure::panel(failed.failure, own, move |step| act(&act_page, step)));
+		}
 	}
 	let inline_shown_above = inline && empty_start && has_proposals;
 	if inline && !inline_shown_above {
@@ -1859,7 +2569,7 @@ fn stream(
 
 fn composer(page: &Guide, focus: FocusRequest) -> Element {
 	let has_currency = page.entity_meta.with(Option::is_some);
-	let (busy, uncertain) = page.turn.with(|t| (t.busy, t.uncertain));
+	let (busy, asking) = page.turn.with(|t| (t.busy, t.asking));
 	let status = page.status.get();
 	let _draft_version = page.draft_version.get();
 	let private = page.private_enabled.get();
@@ -1870,8 +2580,8 @@ fn composer(page: &Guide, focus: FocusRequest) -> Element {
 	let draft = page.draft;
 	let blocked = if !has_currency {
 		Some("Conversations have not loaded yet.")
-	} else if uncertain {
-		Some("Refresh conversations before sending again.")
+	} else if asking {
+		Some("Wait for the current reply before sending another message.")
 	} else if busy {
 		Some("Wait for the current request to finish.")
 	} else {
@@ -1939,6 +2649,52 @@ fn composer(page: &Guide, focus: FocusRequest) -> Element {
 		)
 }
 
+/// This period's usage and the way to the provider settings.
+fn usage_meter(page: &Guide) -> Element {
+	let usage = page.usage.get();
+	let retry_page = page.clone();
+	let settings_page = page.clone();
+	usage::meter(
+		&usage,
+		move || load_usage(&retry_page),
+		move || open_provider(&settings_page),
+	)
+}
+
+/// The sheets over the guide: sources, the plans, the provider settings,
+/// and a deletion's yes. They are the page's own children, so the budget
+/// shell can lift them above its header and tab bar.
+fn sheets(page: &Guide) -> Vec<Element> {
+	let mut sheets = Vec::new();
+	if let Some(open) = page.sources.get() {
+		let close = page.sources;
+		sheets.push(sources::sheet(&open, page.source_problem, move || close.set(None)));
+	}
+	if page.provider_open.get() {
+		let close_page = page.clone();
+		let changed_page = page.clone();
+		sheets.push(provider::sheet(
+			page.provider,
+			&page.session,
+			move || {
+				close_page.provider.close();
+				close_page.provider_open.set(false);
+			},
+			move || {
+				changed_page.failure.set(None);
+				load_usage(&changed_page);
+			},
+		));
+	}
+	if page.plans_open.get() {
+		sheets.push(plans::sheet(&page.session, &page.entity, page.plans_open));
+	}
+	if page.deleting.with(|d| d.confirm.is_some()) {
+		sheets.push(delete_sheet(page));
+	}
+	sheets
+}
+
 #[component]
 pub fn Page(route: &Assistant, navigation: &Navigation) -> Element {
 	let Some(session) = session::current() else {
@@ -1959,10 +2715,20 @@ pub fn Page(route: &Assistant, navigation: &Navigation) -> Element {
 	let proposal_action = remember_keyed(&state_key, ProposalActionState::default);
 	let private_enabled = remember_keyed(&state_key, || false);
 	let private = remember_keyed(&state_key, || None::<Private>);
+	let failure = remember_keyed(&state_key, || None::<Failed>);
+	let usage = remember_keyed(&state_key, || Usage::Loading);
+	let sources = remember_keyed(&state_key, || None::<sources::Open>);
+	let source_problem = remember_keyed(&state_key, || false);
+	let plans_open = remember_keyed(&state_key, || false);
+	let provider_open = remember_keyed(&state_key, || false);
+	let deleting = remember_keyed(&state_key, Deleting::default);
+	let copied = remember_keyed(&state_key, || None::<String>);
 	let page = Guide {
+		provider: provider::Sheet::remember(&session),
 		session,
 		nav: navigation.clone(),
 		entity,
+		account: session_generation,
 		entity_meta,
 		conversations,
 		messages,
@@ -1975,7 +2741,20 @@ pub fn Page(route: &Assistant, navigation: &Navigation) -> Element {
 		proposal_action,
 		private_enabled,
 		private,
+		failure,
+		usage,
+		sources,
+		source_problem,
+		plans_open,
+		provider_open,
+		deleting,
+		copied,
 	};
+	// The newest build is the one told when a turn ends.
+	{
+		let told = page.clone();
+		turns::listen(&page.key(), move || deliver(&told));
+	}
 	let init = page.clone();
 	let _started = remember_keyed(&state_key, move || {
 		refresh(init);
@@ -2012,14 +2791,18 @@ pub fn Page(route: &Assistant, navigation: &Navigation) -> Element {
 					"New conversation".to_owned()
 				}
 			},
-			|item| item.title.clone(),
+			|item| mask::amounts(&item.title),
 		);
 
 	let showing = !wide && page.listing.get();
 	let main_content = if showing {
-		conversation_list(&page)
+		let usage_page = page.clone();
+		View()
+			.class("w-full gap-4")
+			.child(Show(|| true, move || usage_meter(&usage_page)).class("w-full"))
+			.child(conversation_list(&page))
 	} else {
-		stream(&page, session_generation, wide.then_some(focus), !beside)
+		stream(&page, wide.then_some(focus), !beside)
 	};
 	let header = if wide {
 		View()
@@ -2081,6 +2864,7 @@ pub fn Page(route: &Assistant, navigation: &Navigation) -> Element {
 		.class(crate::theme::BG_PAPER);
 	if wide {
 		let sidebar_page = page.clone();
+		let usage_page = page.clone();
 		root = root.child(
 			View()
 				.role(Role::Navigation)
@@ -2106,7 +2890,8 @@ pub fn Page(route: &Assistant, navigation: &Navigation) -> Element {
 					ScrollView()
 						.class("min-h-0 w-full flex-1")
 						.child(Show(|| true, move || conversation_list(&sidebar_page)).class("w-full")),
-				),
+				)
+				.child(Show(|| true, move || usage_meter(&usage_page)).class("w-full px-3")),
 		);
 	}
 	root = root.child(center);
@@ -2133,7 +2918,7 @@ pub fn Page(route: &Assistant, navigation: &Navigation) -> Element {
 				),
 		);
 	}
-	root
+	root.children(sheets(&page))
 }
 
 #[cfg(test)]
@@ -2172,6 +2957,7 @@ mod tests {
 						views_json: None,
 						citations_json: None,
 						touches_tax_or_investment: false,
+						created_at: None,
 					},
 					&ViewContext {
 						entity_id: "entity".into(),
@@ -2203,7 +2989,7 @@ mod tests {
 			let ask = assistant_view::Ask::new(|_| {});
 			let mut tester = WidgetTester::new(move || screen.build(|| {
 				let view = serde_json::json!({"version":1,"dataset":"envelope_funding","source":{"type":"budget_month","entityId":"entity"},"period":{"month":202611},"currencyCode":"GBP","documentTrust":"model","fields":["assignedMinor"],"truncated":false,"textFallback":"Groceries: assigned £50.00.","document":"<Var name=\"extra\" value={0} />\n\n<Stepper bind=\"extra\" min={0} max={2} step={1} label=\"Extra\" />\n\nHypothetical extra: {extra}\n","data":{"envelopes":[{"id":"1","name":"Groceries","assignedMinor":"5000","assignedDisplay":"£50.00"}]}});
-				message_view(AgentMessage { id: Some("reply".into()), conversation_id: "conversation".into(), role: "assistant".into(), content: "Here's your plan.".into(), views_json: Some(serde_json::json!([view]).to_string()), citations_json: None, touches_tax_or_investment: false }, &ViewContext { entity_id: "entity".into(), currency: "GBP".into() }, "GB", 1, &ask)
+				message_view(AgentMessage { id: Some("reply".into()), conversation_id: "conversation".into(), role: "assistant".into(), content: "Here's your plan.".into(), views_json: Some(serde_json::json!([view]).to_string()), citations_json: None, touches_tax_or_investment: false, created_at: None }, &ViewContext { entity_id: "entity".into(), currency: "GBP".into() }, "GB", 1, &ask)
 			}), 390.0, 844.0)?;
 			tester.get_by_text("Assigned")?;
 			tester.get_by_text("£50.00")?;

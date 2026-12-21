@@ -15,6 +15,9 @@ use crate::routes::More;
 use crate::routes::Navigation;
 use crate::test_api::*;
 
+pub(crate) const ANSWERING: &str =
+	"The Money Guide is reading your budget and writing a reply. This can take up to a minute.";
+
 const GUIDANCE: &str = "Guidance, not advice. The guide reads your budget to answer and can be wrong. Check before you act; it never moves money without your yes.";
 
 fn studio() -> Value {
@@ -70,6 +73,7 @@ fn question_view(entity: &str) -> Value {
 	})
 }
 
+#[allow(dead_code)]
 fn message(id: &str, conversation: &str, role: &str, content: &str, views: Option<Value>) -> Value {
 	json!({
 		"id": id, "conversationId": conversation, "role": role, "content": content,
@@ -113,6 +117,30 @@ fn december(groceries: i64, holidays: i64) -> Value {
 		"categories": [],
 		"envelopes": [envelope("groceries", "Groceries", groceries), envelope("holidays", "Holidays", holidays)],
 	})
+}
+
+/// This period's usage, as the server reads it.
+pub(crate) fn usage() -> Value {
+	json!({
+		"provider": "zen", "allowanceMicroUsd": 5_000_000, "usedMicroUsd": 1_250_000,
+		"periodEnd": "2026-12-31T00:00:00Z", "conversationsLeft": 42
+	})
+}
+
+/// A whole turn as `agent/chat` returns it: the tools, the reply, done.
+pub(crate) fn turn(conversation: &str, tools: &[&str], text: &str, views: Option<Value>) -> Value {
+	let mut events: Vec<Value> = tools
+		.iter()
+		.map(|tool| json!({"kind": "toolCall", "conversationId": conversation, "toolName": tool}))
+		.collect();
+	events.push(json!({"kind": "usage", "conversationId": conversation, "costMicroUsd": 1200}));
+	events.push(json!({
+		"kind": "textDelta", "conversationId": conversation, "text": text,
+		"viewsJson": views.map(|views| views.to_string()), "citations": [],
+		"touchesTaxOrInvestment": false
+	}));
+	events.push(json!({"kind": "done", "conversationId": conversation}));
+	Value::Array(events)
 }
 
 impl Fixture {
@@ -170,6 +198,7 @@ async fn ready(api: &mut Fixture, waiting: bool) -> (WidgetTester, Navigation) {
 		.await
 		.reply(json!([{"id": "c1", "entityId": "studio", "title": "Holiday money"}]));
 	api.suggestions(waiting).await;
+	api.guide("agent/getUsage", json!({})).await.reply(usage());
 	wait_for(&mut tester, "What’s overspent?").await;
 	(tester, navigation)
 }
@@ -272,7 +301,8 @@ async fn not_now_dismisses_exactly_and_a_refused_apply_says_nothing_changed() {
 }
 
 /// The reported panic: a reply that lands after the page has gone used to
-/// read the page's disposed state. Leaving mid-request is now quiet.
+/// read the page's disposed state. Leaving mid-request is now quiet: the
+/// reply waits, and nothing is read until the guide is open again.
 #[tokio::test]
 async fn leaving_mid_request_drops_the_reply_without_a_panic() {
 	// Replies run in spawned tasks, whose panics the runtime catches; a hook
@@ -298,17 +328,17 @@ async fn leaving_mid_request_drops_the_reply_without_a_panic() {
 			tester.tap(&button("Send")).unwrap();
 			let chat = api
 				.guide(
-					"agent/chatComplete",
+					"agent/chat",
 					json!({"entityId": "studio", "conversationId": null, "message": "What’s overspent?"}),
 				)
 				.await;
-			wait_for(&mut tester, "Money Guide is responding…").await;
+			wait_for(&mut tester, ANSWERING).await;
 			navigation.navigate(More {
 				entity_id: "studio".into(),
 			});
 			// The page is gone, and with its last build its state.
-			wait_gone(&mut tester, &Finder::text("Money Guide is responding…")).await;
-			chat.reply(json!("c2"));
+			wait_gone(&mut tester, &Finder::text(ANSWERING)).await;
+			chat.reply(turn("c2", &[], "Nothing is overspent.", None));
 			for _ in 0..20 {
 				tokio::time::sleep(std::time::Duration::from_millis(5)).await;
 				tester.pump();
@@ -366,10 +396,10 @@ async fn phones_keep_the_conversations_behind_a_control() {
 		.await;
 }
 
-/// Answers the two reads a completed turn starts together: the refreshed
-/// conversation list and the pending suggestions, in either order.
-async fn settle(api: &mut Fixture, entity: &str, conversations: Value) {
-	for _ in 0..2 {
+/// Answers the three reads a completed turn starts together: the refreshed
+/// conversation list, the pending suggestions and the usage, in any order.
+pub(crate) async fn settle(api: &mut Fixture, entity: &str, conversations: Value) {
+	for _ in 0..3 {
 		let request = api.next().await;
 		match request.path.as_str() {
 			"agent/listConversations" => {
@@ -383,6 +413,7 @@ async fn settle(api: &mut Fixture, entity: &str, conversations: Value) {
 				);
 				request.reply(json!([]));
 			}
+			"agent/getUsage" => request.reply(usage()),
 			other => panic!("unexpected {other} after a reply"),
 		}
 	}
@@ -408,27 +439,20 @@ async fn a_chart_asks_one_question_and_keeps_each_budget_currency() {
 			tester.tap(&button("Send")).unwrap();
 			let chat = api
 				.guide(
-					"agent/chatComplete",
+					"agent/chat",
 					json!({
 						"entityId": "studio", "conversationId": null,
 						"message": "Show me a chart of my budget"
 					}),
 				)
 				.await;
-			wait_for(&mut tester, "Money Guide is responding…").await;
-			chat.reply(json!("c2"));
-			api.guide("agent/getMessages", json!({"conversationId": "c2"}))
-				.await
-				.reply(json!([
-					message("m1", "c2", "user", "Show me a chart of my budget", None),
-					message(
-						"m2",
-						"c2",
-						"assistant",
-						"Which month should I chart?",
-						Some(json!([question_view("studio")]))
-					)
-				]));
+			wait_for(&mut tester, ANSWERING).await;
+			chat.reply(turn(
+				"c2",
+				&["get_budget_month"],
+				"Which month should I chart?",
+				Some(json!([question_view("studio")])),
+			));
 			settle(
 				&mut api,
 				"studio",
@@ -439,55 +463,43 @@ async fn a_chart_asks_one_question_and_keeps_each_budget_currency() {
 			)
 			.await;
 			wait_for_widget(&mut tester, &button("November 2026")).await;
+			// The question stays in the conversation, said once.
+			assert_eq!(
+				tester
+					.find_all(&Finder::text("Show me a chart of my budget"))
+					.len(),
+				1
+			);
 
 			// One press answers; the composer is untouched and no other
 			// action is offered.
 			tester.tap(&button("November 2026")).unwrap();
 			let chart = api
 				.guide(
-					"agent/chatComplete",
+					"agent/chat",
 					json!({
 						"entityId": "studio", "conversationId": "c2",
 						"message": "2026-11"
 					}),
 				)
 				.await;
-			chart.reply(json!("c2"));
-			api.guide("agent/getMessages", json!({"conversationId": "c2"}))
-				.await
-				.reply(json!([
-					message("m1", "c2", "user", "Show me a chart of my budget", None),
-					message(
-						"m2",
-						"c2",
-						"assistant",
-						"Which month should I chart?",
-						Some(json!([question_view("studio")]))
-					),
-					message("m3", "c2", "user", "2026-11", None),
-					message(
-						"m4",
-						"c2",
-						"assistant",
-						"Here is November.",
-						Some(json!([chart_view("studio", "GBP")]))
-					),
-					message(
-						"m5",
-						"c2",
-						"assistant",
-						"One more thing?",
-						Some(json!([{
-							"version": 1,
-							"dataset": "budget_question",
-							"source": {"type": "budget_conversation", "entityId": "studio"},
-							"question": "Which one?",
-							"textFallback": "I can only ask, so type your answer.",
-							"documentTrust": "model",
-							"document": "<Button action=\"delete\" value=\"everything\">Delete everything</Button>"
-						}]))
-					)
-				]));
+			chart.reply(turn(
+				"c2",
+				&["compose_view"],
+				"Here is November.",
+				Some(json!([
+					chart_view("studio", "GBP"),
+					{
+						"version": 1,
+						"dataset": "budget_question",
+						"source": {"type": "budget_conversation", "entityId": "studio"},
+						"question": "Which one?",
+						"textFallback": "I can only ask, so type your answer.",
+						"documentTrust": "model",
+						"document": "<Button action=\"delete\" value=\"everything\">Delete everything</Button>"
+					}
+				])),
+			));
 			settle(
 				&mut api,
 				"studio",
@@ -522,6 +534,7 @@ async fn a_chart_asks_one_question_and_keeps_each_budget_currency() {
 			)
 			.await
 			.reply(json!([]));
+			api.guide("agent/getUsage", json!({})).await.reply(usage());
 			wait_for(&mut tester, "What’s overspent?").await;
 			absent(&tester, &Finder::text("Assigned (GBP minor units)"));
 
@@ -531,26 +544,19 @@ async fn a_chart_asks_one_question_and_keeps_each_budget_currency() {
 			tester.tap(&button("Send")).unwrap();
 			let chart = api
 				.guide(
-					"agent/chatComplete",
+					"agent/chat",
 					json!({
 						"entityId": "home", "conversationId": null,
 						"message": "Show me the chart"
 					}),
 				)
 				.await;
-			chart.reply(json!("c3"));
-			api.guide("agent/getMessages", json!({"conversationId": "c3"}))
-				.await
-				.reply(json!([
-					message("h1", "c3", "user", "Show me the chart", None),
-					message(
-						"h2",
-						"c3",
-						"assistant",
-						"Here is the chart.",
-						Some(json!([chart_view("home", "USD")]))
-					)
-				]));
+			chart.reply(turn(
+				"c3",
+				&[],
+				"Here is the chart.",
+				Some(json!([chart_view("home", "USD")])),
+			));
 			settle(
 				&mut api,
 				"home",
@@ -650,6 +656,7 @@ async fn ready_private(api: &mut Fixture) -> (WidgetTester, Navigation) {
 			"transcriptionModel": "whisper-large-v3-turbo", "maxOutputTokens": 8192,
 			"relayPath": "/private-ai", "enclaveHost": "tinfoil.sh"
 		}));
+	api.guide("agent/getUsage", json!({})).await.reply(usage());
 	wait_for(&mut tester, "What’s overspent?").await;
 	(tester, navigation)
 }
@@ -734,6 +741,7 @@ async fn unavailable_private_mode_status_keeps_standard_guide_working() {
 					"transcriptionModel": "whisper-large-v3-turbo", "maxOutputTokens": 8192,
 					"relayPath": "/private-ai", "enclaveHost": "tinfoil.sh"
 				}));
+			api.guide("agent/getUsage", json!({})).await.reply(usage());
 			wait_for(&mut tester, "What’s overspent?").await;
 			resize(&mut tester, 390.0, 2000.0);
 			absent(
@@ -748,20 +756,14 @@ async fn unavailable_private_mode_status_keeps_standard_guide_working() {
 			tester.tap(&button("Send")).unwrap();
 			let chat = api
 				.guide(
-					"agent/chatComplete",
+					"agent/chat",
 					json!({
 						"entityId": "studio", "conversationId": null,
 						"message": "What’s overspent?"
 					}),
 				)
 				.await;
-			chat.reply(json!("c2"));
-			api.guide("agent/getMessages", json!({"conversationId": "c2"}))
-				.await
-				.reply(json!([
-					message("m1", "c2", "user", "What’s overspent?", None),
-					message("m2", "c2", "assistant", "Nothing is overspent.", None)
-				]));
+			chat.reply(turn("c2", &[], "Nothing is overspent.", None));
 			settle(
 				&mut api,
 				"studio",
