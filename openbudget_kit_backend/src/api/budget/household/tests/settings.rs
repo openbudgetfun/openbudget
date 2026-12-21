@@ -53,7 +53,16 @@ async fn set_reporting_currency_normalises_and_rejects_unsupported_codes() {
 
 #[tokio::test]
 async fn update_changes_only_the_named_fields() {
-	let book = Book::new().await;
+	// Turning privacy mode on needs what its own switch needs: a provider
+	// key on the server and the Private plan.
+	let state = crate::api::guide::tests::support::state_with(|name| {
+		(name == crate::private_ai::config::API_KEY).then(|| "synthetic-provider-key".to_owned())
+	})
+	.await;
+	let user = super::new_user(&state).await;
+	crate::api::guide::tests::support::subscribe(&state, user, crate::billing::PRIVATE_PLAN_ID).await;
+	let entity = super::entity_row(user).insert(&state.db).await.expect("entity");
+	let book = Book { state, user, entity };
 	let guided = book.ok("settings", "update", json!({"privateGuide": true})).await;
 	assert_eq!(guided["privateGuide"], json!(true));
 	assert_eq!(s(&guided, "reportingCurrencyCode"), "GBP");

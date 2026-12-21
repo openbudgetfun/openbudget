@@ -8,17 +8,23 @@ use leptoskit::native::Role;
 use leptoskit::prelude::*;
 use crate::remember_keyed;
 use leptoskit_skribble::ink::tone_class;
+use openbudget_api::Error;
 use openbudget_api::PrivateAiStatus;
+use openbudget_messages::En;
+use openbudget_messages::Messages;
 
 use crate::components::calm::Unavailable;
 use crate::components::calm::{self};
 use crate::components::ledger_icons::Icon;
 use crate::components::ledger_layout::icon_button;
 use crate::components::ledger_layout::{self};
+use crate::components::plans;
 use crate::components::sketch::SketchPrimary;
+use crate::routes::Navigation;
 use crate::services::private_ai;
 use crate::services::private_ai::Attested;
 use crate::services::session::Session;
+use crate::services::session::SessionError;
 use crate::services::tasks;
 use crate::theme::*;
 
@@ -115,6 +121,20 @@ async fn switch(session: Session, sheet: Sheet, enabled: bool) {
 	sheet.busy.set(false);
 	match result {
 		Ok(status) => sheet.mode.set(Mode::Ready(status)),
+		// The server refused to turn it on: the plan does not include
+		// privacy mode (the sheet then leads to the plans), or the server
+		// has no enclave provider.
+		Err(SessionError::Request(Error::Server { status: 403, .. })) if enabled => {
+			if let Mode::Ready(status) = sheet.mode.get_untracked() {
+				sheet.mode.set(Mode::Ready(PrivateAiStatus {
+					entitled: false,
+					..status
+				}));
+			}
+		}
+		Err(SessionError::Request(Error::Server { status: 400, .. })) if enabled => {
+			sheet.problem.set(Some(En.private_mode_unavailable().to_string()));
+		}
 		Err(_) => sheet.problem.set(Some(if enabled {
 			"Could not turn on privacy mode. Check your connection and try again.".into()
 		} else {
@@ -190,9 +210,14 @@ fn verified(attested: &Attested) -> Element {
 	block
 }
 
-fn controls(session: &Session, sheet: Sheet, status: &PrivateAiStatus) -> Element {
+struct Place<'a> {
+	navigation: &'a Navigation,
+	entity_id: &'a str,
+}
+
+fn controls(session: &Session, place: &Place<'_>, sheet: Sheet, status: &PrivateAiStatus) -> Element {
 	if !status.available {
-		return calm::empty("Privacy mode isn't offered on this server yet.", None);
+		return calm::empty(En.private_mode_unavailable(), None);
 	}
 	let device = private_ai::relay(status).err();
 	let busy = sheet.busy.get();
@@ -207,11 +232,11 @@ fn controls(session: &Session, sheet: Sheet, status: &PrivateAiStatus) -> Elemen
 		.class("text-base font-semibold"),
 	);
 	if !status.entitled {
-		block = block.child(
-			Text("Privacy mode comes with the Private plan.")
-				.class("text-sm")
-				.class(crate::theme::TEXT_INK_2),
-		);
+		block = block.child(plans::needs_plan(
+			place.navigation,
+			place.entity_id,
+			En.plan_needs_plan_privacy(),
+		));
 	}
 	if let Some(problem) = &device {
 		block = block.child(
@@ -259,7 +284,12 @@ fn controls(session: &Session, sheet: Sheet, status: &PrivateAiStatus) -> Elemen
 }
 
 /// The sheet: what stays private, what doesn't, and the switch.
-pub(crate) fn sheet(session: &Session, open: RwSignal<bool>) -> Element {
+pub(crate) fn sheet(
+	session: &Session,
+	navigation: &Navigation,
+	entity_id: &str,
+	open: RwSignal<bool>,
+) -> Element {
 	let generation = session.generation();
 	let sheet = Sheet {
 		mode: remember_keyed(&(generation, "private-mode"), || Mode::Loading),
@@ -286,7 +316,15 @@ pub(crate) fn sheet(session: &Session, open: RwSignal<bool>) -> Element {
 				load(session.clone(), sheet)
 			})
 		}
-		Mode::Ready(status) => controls(session, sheet, &status),
+		Mode::Ready(status) => controls(
+			session,
+			&Place {
+				navigation,
+				entity_id,
+			},
+			sheet,
+			&status,
+		),
 	};
 	let body = View()
 		.class("gap-5")
@@ -313,12 +351,18 @@ pub(crate) fn sheet(session: &Session, open: RwSignal<bool>) -> Element {
 			Icon::Right,
 			INK_2,
 			&[
-				"Your budget, as always. The guide reads it with the same tools the app uses, \
-				 so OpenBudget sees which figures it looked up.",
+				"Your budget, as always.",
+				En.private_mode_sees_brief(),
+				En.private_mode_sees_tools(),
+				En.private_mode_sees_suggestions(),
 				"What each answer cost, to count it against your plan's AI allowance.",
-				"Suggested changes, which wait in OpenBudget for your yes as usual.",
 			],
 		))
+		.child(
+			Text(En.private_mode_no_preferences())
+				.class("text-sm")
+				.class(crate::theme::TEXT_INK_2),
+		)
 		.child(
 			Text("Web search is off in privacy mode.")
 				.class("text-sm")

@@ -1,6 +1,7 @@
 //! Tests ported from the earlier server's guide suites, each under its old
 //! file's name.
 
+mod abandoned_turn;
 mod agent_chat_complete;
 mod agent_endpoint;
 mod agent_usage_estimate;
