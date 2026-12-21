@@ -82,11 +82,25 @@ const RPC_ENDPOINTS: &[&str] = &[
 
 /// Builds the complete native LeptosKit API router (RPCs + signed blob storage
 /// + `leptoskit_auth` + `leptoskit_idp` OAuth 2.1 endpoints).
+/// The library's own account deletion URL is not served: people delete
+/// their account through `settings/deleteAccount`
+/// ([`lifecycle::handle_delete_account`]), which disconnects banks and sends
+/// the notice after the commit.
+const NOT_SERVED: &[&str] = &["/auth/account/delete"];
+
+async fn not_served(request: axum::extract::Request, next: axum::middleware::Next) -> Response {
+	if NOT_SERVED.contains(&request.uri().path()) {
+		return axum::response::IntoResponse::into_response(axum::http::StatusCode::NOT_FOUND);
+	}
+	next.run(request).await
+}
+
 pub fn router<S: Clone + Send + Sync + 'static>(state: BackendState) -> Router<S> {
 	let auth_routes = state
 		.auth
 		.router()
-		.route("/auth/native/return", get(providers::browser_return));
+		.route("/auth/native/return", get(providers::browser_return))
+		.layer(axum::middleware::from_fn(not_served));
 	let idp_routes = state.idp.router();
 
 	let mut api_routes = Router::new().route(

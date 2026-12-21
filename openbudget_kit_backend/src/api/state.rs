@@ -248,11 +248,13 @@ impl BackendState {
 			.origin(&origin)
 			.app_name("OpenBudget")
 			.mailer(mailbox.clone())
-			// The library's own `/auth/account/delete` stays off: people delete
-			// their account through `settings/deleteAccount`, which disconnects
-			// linked banks after the commit. Every deletion, however started,
-			// runs OpenBudget's erasure in the same transaction.
-			.account_deletion(false)
+			// On for `Auth::delete_own_account`, which `settings/deleteAccount`
+			// calls for its recent sign-in check. The library's own
+			// `/auth/account/delete` URL is not served (`api::router`): only
+			// `settings/deleteAccount` disconnects banks and sends the notice
+			// after the commit. Every deletion, however started, runs
+			// OpenBudget's erasure in the same transaction.
+			.account_deletion(true)
 			.on_delete_account::<super::lifecycle::AccountErasure>()
 			.passwords(PasswordOptions {
 				min_length: 8,

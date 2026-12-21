@@ -1807,17 +1807,8 @@ mod tests {
 			)
 			.await
 			.unwrap();
-		assert_eq!(response.status(), StatusCode::NOT_IMPLEMENTED);
-		let refused: leptoskit_auth::ErrorResponse = serde_json::from_slice(
-			&to_bytes(response.into_body(), usize::MAX).await.unwrap(),
-		)
-		.expect("unsupported refusal JSON");
-		assert_eq!(refused.error, "unsupported");
-		assert_eq!(
-			refused.message,
-			"this app doesn't let accounts be deleted here"
-		);
-		assert_eq!(refused.retry_after, None);
+		// Not served: `settings/deleteAccount` is the one way in.
+		assert_eq!(response.status(), StatusCode::NOT_FOUND);
 
 		// Every deletion runs OpenBudget's erasure, which refuses while a
 		// subscription renews; a refused deletion changes nothing.

@@ -7,10 +7,16 @@
 //! in-memory SQLite runs one writer at a time, so the SQLite tests here
 //! prove sequential outcomes and are named so.
 
+mod budget;
 mod deletion;
 mod export;
+mod export_contents;
+mod guards;
 #[cfg(feature = "history-rehearsal")]
 mod postgres;
+
+use std::sync::Arc;
+use std::sync::Mutex;
 
 use axum::body::Body;
 use axum::body::to_bytes;
@@ -19,7 +25,10 @@ use axum::http::StatusCode;
 use axum::http::header;
 use leptoskit_auth::Account as AuthAccount;
 use openbudget_db::Db;
+use openbudget_db::Entity;
 use openbudget_db::Id;
+use openbudget_db::NewPlaidConnection;
+use openbudget_db::PlaidConnection;
 use serde_json::Value;
 use serde_json::json;
 use tower::ServiceExt;
@@ -63,6 +72,7 @@ pub(super) fn state_in(
 pub(super) struct Person {
 	pub user: Id<AuthAccount>,
 	pub token: String,
+	pub email: String,
 }
 
 pub(super) async fn sign_up(state: &BackendState) -> Person {
@@ -70,7 +80,7 @@ pub(super) async fn sign_up(state: &BackendState) -> Person {
 	let auth = crate::api::auth::register_email_password(
 		state,
 		&address,
-		"SyntheticPassphrase1!",
+		PASSWORD,
 		&leptoskit_auth::RequestInfo::default(),
 	)
 	.await
@@ -79,7 +89,62 @@ pub(super) async fn sign_up(state: &BackendState) -> Person {
 	Person {
 		user,
 		token: auth.token,
+		email: address,
 	}
+}
+
+/// The password every [`sign_up`] person uses.
+pub(super) const PASSWORD: &str = "SyntheticPassphrase1!";
+
+/// `person`'s session as the library resolves it, with when it signed in.
+pub(super) async fn signed_in(state: &BackendState, person: &Person) -> leptoskit_auth::SignedIn {
+	state
+		.auth
+		.resolve(&leptoskit_auth::SessionToken::new(person.token.as_str()))
+		.await
+		.expect("resolve")
+		.expect("signed in")
+}
+
+/// Moves every session of `person`'s sign-in `minutes` into the past. The
+/// library keeps its session table's writes to itself, so this is SQL.
+pub(super) async fn signed_in_minutes_ago(state: &BackendState, person: &Person, minutes: i64) {
+	use openbudget_db::Connection;
+	use openbudget_db::Read;
+	use openbudget_db::Statement;
+	use openbudget_db::Value as Sql;
+
+	let system = &state.db;
+	let table = if state.db.dialect() == openbudget_db::Dialect::Postgres {
+		"\"auth\".\"sessions\"".to_owned()
+	} else {
+		let rows = system
+			.fetch(Statement {
+				sql: "SELECT name FROM sqlite_master WHERE type='table' AND name LIKE '%sessions' \
+				      AND name LIKE '%auth%'"
+					.into(),
+				args: vec![],
+			})
+			.await
+			.expect("session table");
+		let [row] = rows.as_slice() else {
+			panic!("one session table: {rows:?}");
+		};
+		let Sql::Text(name) = &row[0] else {
+			panic!("a table name: {row:?}");
+		};
+		format!("\"{name}\"")
+	};
+	system
+		.execute(Statement {
+			sql: format!("UPDATE {table} SET \"authenticated_at\" = $1 WHERE \"account_id\" = $2"),
+			args: vec![
+				Sql::Timestamp(chrono::Utc::now() - chrono::Duration::minutes(minutes)),
+				Sql::Uuid(person.user.uuid()),
+			],
+		})
+		.await
+		.expect("age the sign-in");
 }
 
 /// One RPC through the router, as `token` (or signed out).
@@ -207,3 +272,62 @@ pub(super) async fn account_exists(state: &BackendState, user: Id<AuthAccount>) 
 		.expect("count")
 		> 0
 }
+
+/// A local Plaid stand-in that records the body of each `/item/remove`.
+pub(super) async fn plaid_server() -> (String, Arc<Mutex<Vec<String>>>) {
+	let removals = Arc::new(Mutex::new(Vec::new()));
+	let seen = removals.clone();
+	let app = axum::Router::new().route(
+		"/item/remove",
+		axum::routing::post(move |body: String| {
+			let seen = seen.clone();
+			async move {
+				seen.lock().unwrap().push(body);
+				axum::Json(json!({}))
+			}
+		}),
+	);
+	let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+	let address = listener.local_addr().unwrap();
+	tokio::spawn(async move {
+		axum::serve(listener, app).await.unwrap();
+	});
+	(format!("http://{address}"), removals)
+}
+
+/// A state over in-memory SQLite whose Plaid settings point at `base`.
+pub(super) async fn plaid_state(base: String) -> BackendState {
+	plaid_state_in(openbudget_db::open_in_memory().await.unwrap(), base)
+}
+
+/// A state over `db` whose Plaid settings point at `base`.
+pub(super) fn plaid_state_in(db: Db, base: String) -> BackendState {
+	state_in(db, move |name| match name {
+		"PLAID_CLIENT_ID" => Some("test-client".into()),
+		"PLAID_SECRET" => Some("test-secret".into()),
+		"PLAID_BASE_URL" => Some(base.clone()),
+		"PLAID_TOKEN_ENCRYPTION_KEY" => Some(PLAID_KEY.into()),
+		_ => None,
+	})
+}
+
+/// A second Plaid item whose token the server can actually open.
+pub(super) async fn add_linked_item(state: &BackendState, entity: Id<Entity>, token: &str) -> PlaidConnection {
+	let sealed = crate::secret_box::seal(token, PLAID_KEY).unwrap();
+	NewPlaidConnection {
+		entity_id: entity,
+		plaid_item_id: format!("item-linked-{}", uuid::Uuid::new_v4()),
+		access_token_ciphertext: Some(sealed.ciphertext),
+		access_token_nonce: Some(sealed.nonce),
+		plaid_institution_id: None,
+		institution_name: None,
+		transactions_cursor: None,
+		sync_status: "pending".into(),
+		last_synced_at: None,
+		last_sync_error: None,
+	}
+	.insert(&state.db)
+	.await
+	.unwrap()
+}
+

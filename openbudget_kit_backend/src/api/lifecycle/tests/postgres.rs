@@ -53,31 +53,71 @@ async fn hold(state: &BackendState, sql: &str, id: uuid::Uuid) -> Tx {
 	tx
 }
 
-// A delay proves nothing. Ask PostgreSQL on another connection until it
-// reports `count` sessions waiting on a lock while running a statement like
-// `pattern`.
-async fn waiting(state: &BackendState, pattern: &str, count: i64) {
-	let query = "SELECT count(*) FROM pg_stat_activity
- WHERE datname=current_database() AND wait_event_type='Lock'
- AND query LIKE $1 AND query NOT LIKE '%pg_stat_activity%'";
-	tokio::time::timeout(std::time::Duration::from_secs(30), async {
-		loop {
-			let rows = state
-				.db
-				.fetch(Statement {
-					sql: query.into(),
-					args: vec![Sql::Text(pattern.to_owned())],
-				})
-				.await
-				.unwrap();
-			if matches!(&rows[0][0], Sql::Int(n) if *n == count) {
-				break;
-			}
-			tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+/// Whether `text` matches a SQL `LIKE` pattern made of `%` and literals.
+fn like(text: &str, pattern: &str) -> bool {
+	let parts: Vec<&str> = pattern.split('%').collect();
+	let mut rest = text;
+	for (i, part) in parts.iter().enumerate() {
+		if part.is_empty() {
+			continue;
 		}
-	})
-	.await
-	.expect("the requests never waited on the held row");
+		if i == 0 {
+			let Some(after) = rest.strip_prefix(part) else {
+				return false;
+			};
+			rest = after;
+		} else if let Some(at) = rest.find(part) {
+			rest = &rest[at + part.len()..];
+		} else {
+			return false;
+		}
+	}
+	parts.last().is_some_and(|last| last.is_empty() || text.ends_with(last))
+}
+
+// A delay proves nothing. Ask PostgreSQL on another connection until, for
+// each `(pattern, count)`, exactly `count` sessions wait on a lock while
+// running a statement like `pattern`. A request in `pending` that finishes
+// first fails the test at once: it never waited on the held lock.
+async fn waiting<T>(state: &BackendState, expected: &[(&str, usize)], pending: &[&tokio::task::JoinHandle<T>]) {
+	let query = "SELECT query FROM pg_stat_activity
+ WHERE datname=current_database() AND wait_event_type='Lock'
+ AND query NOT LIKE '%pg_stat_activity%'";
+	let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+	loop {
+		for request in pending {
+			assert!(
+				!request.is_finished(),
+				"a request finished while the lock was held: it did not wait for it"
+			);
+		}
+		let rows = state
+			.db
+			.fetch(Statement {
+				sql: query.into(),
+				args: vec![],
+			})
+			.await
+			.unwrap();
+		let queries: Vec<String> = rows
+			.iter()
+			.filter_map(|row| match &row[0] {
+				Sql::Text(text) => Some(text.clone()),
+				_ => None,
+			})
+			.collect();
+		if expected
+			.iter()
+			.all(|(pattern, count)| queries.iter().filter(|q| like(q, pattern)).count() == *count)
+		{
+			return;
+		}
+		assert!(
+			std::time::Instant::now() < deadline,
+			"the requests never waited as expected {expected:?}; waiting now: {queries:?}"
+		);
+		tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+	}
 }
 
 type Pending = tokio::task::JoinHandle<Result<Value, Refusal>>;
@@ -92,6 +132,9 @@ fn delete(state: &BackendState, person: &Person) -> Pending {
 }
 
 const ENTITY_LOCK: &str = "SELECT id FROM entity WHERE id=$1 FOR UPDATE";
+
+/// The Money guide's per-owner lock, which a deletion takes first.
+const GUIDE_LOCK: &str = "%pg_advisory_xact_lock%";
 
 async fn transactions_in(state: &BackendState, entity: Id<Entity>) -> Vec<Transaction> {
 	Transaction::query()
@@ -139,7 +182,15 @@ async fn two_deletions_racing_both_end_with_the_account_deleted() {
 	let gate = hold(&state, ENTITY_LOCK, mine_id.uuid()).await;
 	let first = delete(&state, &leaver);
 	let second = delete(&state, &leaver);
-	waiting(&state, "%FROM \"entity\"%FOR UPDATE%", 2).await;
+	// One deletion waits on the budget, the other behind it on the
+	// person's own lock: neither has removed anything yet.
+	waiting(
+		&state,
+		&[(GUIDE_LOCK, 1), ("%FROM \"entity\"%FOR UPDATE%", 1)],
+		&[&first, &second],
+	)
+	.await;
+	assert!(account_exists(&state, leaver.user).await);
 	gate.commit().await.unwrap();
 
 	assert_eq!(ok(first.await.unwrap()), Value::Null);
@@ -180,7 +231,8 @@ async fn a_deletion_racing_a_write_to_an_owned_budget_leaves_nothing_behind() {
 		}}),
 	);
 	let deletion = delete(&state, &leaver);
-	waiting(&state, "%FOR%UPDATE%", 2).await;
+	waiting(&state, &[("%FOR%UPDATE%", 2)], &[&write, &deletion]).await;
+	assert!(account_exists(&state, leaver.user).await);
 	gate.commit().await.unwrap();
 
 	let written = write.await.unwrap();
@@ -242,7 +294,8 @@ async fn a_deletion_racing_a_write_in_a_shared_budget_keeps_the_other_owners_dat
 		}}),
 	);
 	let deletion = delete(&state, &leaver);
-	waiting(&state, "%FOR%UPDATE%", 2).await;
+	waiting(&state, &[("%FOR%UPDATE%", 2)], &[&write, &deletion]).await;
+	assert!(account_exists(&state, leaver.user).await);
 	gate.commit().await.unwrap();
 
 	let written = write.await.unwrap();
@@ -319,7 +372,7 @@ async fn a_renewal_landing_during_the_deletion_refuses_it() {
 		.await
 		.unwrap();
 	let deletion = delete(&state, &leaver);
-	waiting(&state, "%FROM \"entitlement\"%FOR UPDATE%", 1).await;
+	waiting(&state, &[("%FROM \"entitlement\"%FOR UPDATE%", 1)], &[&deletion]).await;
 	renewal.commit().await.unwrap();
 
 	let refused = deletion.await.unwrap().unwrap_err();
@@ -334,4 +387,199 @@ async fn a_renewal_landing_during_the_deletion_refuses_it() {
 			.unwrap(),
 		1
 	);
+}
+
+/// `entity/delete` on PostgreSQL, through the real route: the books, a
+/// posted journal, the stored files, another member's saved view and the
+/// bank link all go, and the link is revoked once after the commit.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "run by recovery/rehearse.py on disposable PostgreSQL"]
+async fn deleting_a_budget_on_postgres_removes_its_books_files_views_and_bank_links() {
+	let (base, removals) = plaid_server().await;
+	let state = plaid_state_in(database().await, base);
+	let owner = sign_up(&state).await;
+	let member = sign_up(&state).await;
+	let full = super::budget::full_budget(&state, &owner, &member).await;
+
+	assert_eq!(ok(super::budget::delete_budget(&state, &owner, &full).await), Value::Null);
+
+	let removals = removals.lock().unwrap().clone();
+	super::budget::assert_erased(&state, &full, &removals).await;
+}
+
+/// A Money guide turn holding the person's usage lock finishes metering
+/// before the deletion erases anything: the deletion waits on the same
+/// lock, then removes the account and the turn's reservation with it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "run by recovery/rehearse.py on disposable PostgreSQL"]
+async fn a_deletion_racing_a_guide_turn_waits_for_its_usage_lock() {
+	let state = pg_state().await;
+	let leaver = sign_up(&state).await;
+	create_book(&state, &leaver, "Mine", "individual").await;
+
+	let turn = state.db.begin().await.unwrap();
+	turn.fetch(Statement {
+		sql: "SELECT true FROM pg_advisory_xact_lock(hashtextextended($1, 0))".into(),
+		args: vec![Sql::Text(crate::api::guide::usage::owner_lock_key(leaver.user))],
+	})
+	.await
+	.unwrap();
+	let deletion = delete(&state, &leaver);
+	waiting(&state, &[(GUIDE_LOCK, 1)], &[&deletion]).await;
+
+	// The turn reserves usage while it holds the lock, as `reserve` does.
+	// The account is still there, so the row is accepted.
+	let now = chrono::Utc::now();
+	openbudget_db::NewAgentUsageReservation {
+		attempt_id: uuid::Uuid::new_v4(),
+		user_id: leaver.user,
+		purpose: "chat".into(),
+		period_start: now - chrono::Duration::days(1),
+		period_end: now + chrono::Duration::days(29),
+		reserved_micro_usd: 1_000,
+		state: crate::api::guide::usage::RESERVED.into(),
+		reserved_at: now,
+		expires_at: now + chrono::Duration::minutes(10),
+		usage_record_id: None,
+	}
+	.insert(&turn)
+	.await
+	.expect("the account is still there while the turn holds its lock");
+	assert!(account_exists(&state, leaver.user).await);
+	turn.commit().await.unwrap();
+
+	assert_eq!(ok(deletion.await.unwrap()), Value::Null);
+	assert!(!account_exists(&state, leaver.user).await);
+	assert_eq!(
+		openbudget_db::AgentUsageReservation::query()
+			.filter(|r| r.user_id.eq(leaver.user))
+			.count(&state.db)
+			.await
+			.unwrap(),
+		0
+	);
+}
+
+/// A first subscription a webhook records while the deletion runs: the
+/// webhook's row names the account, so the deletion waits on the account's
+/// lock until it commits, then sees the plan and refuses.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "run by recovery/rehearse.py on disposable PostgreSQL"]
+async fn a_first_subscription_recorded_during_the_deletion_refuses_it() {
+	let state = pg_state().await;
+	let leaver = sign_up(&state).await;
+	create_book(&state, &leaver, "Mine", "individual").await;
+	// The checkout the webhook completes started long enough ago that only
+	// the subscription row can refuse this deletion.
+	openbudget_db::NewStripeCheckout {
+		session_id: format!("cs_{}", uuid::Uuid::new_v4().simple()),
+		user_id: leaver.user,
+		customer_id: format!("cus_{}", uuid::Uuid::new_v4().simple()),
+		plan_id: crate::billing::PLUS_PLAN_ID.into(),
+	}
+	.insert(&state.db)
+	.await
+	.unwrap();
+	state
+		.db
+		.execute(Statement {
+			sql: "UPDATE stripe_checkout SET created_at = now() - interval '1 day' WHERE user_id=$1".into(),
+			args: vec![Sql::Uuid(leaver.user.uuid())],
+		})
+		.await
+		.unwrap();
+
+	let now = chrono::Utc::now();
+	let webhook = state.db.begin().await.unwrap();
+	openbudget_db::NewEntitlement {
+		user_id: leaver.user,
+		source: crate::billing::EntitlementSource::Stripe.as_str().into(),
+		external_id: format!("sub_{}", uuid::Uuid::new_v4().simple()),
+		status: crate::billing::EntitlementStatus::Active.as_str().into(),
+		plan_id: None,
+		current_period_start: now,
+		current_period_end: now + chrono::Duration::days(30),
+		provider_event_at: Some(now),
+	}
+	.insert(&webhook)
+	.await
+	.unwrap();
+	let deletion = delete(&state, &leaver);
+	waiting(&state, &[("%\"auth\".\"accounts\"%FOR UPDATE%", 1)], &[&deletion]).await;
+	webhook.commit().await.unwrap();
+
+	let refused = deletion.await.unwrap().unwrap_err();
+	assert_eq!(refused.code, VALIDATION);
+	assert_eq!(refused.message, RENEWING_SUBSCRIPTION);
+	assert!(account_exists(&state, leaver.user).await);
+}
+
+async fn stored(state: &BackendState, path: &str) -> bool {
+	ObjectBlob::query()
+		.filter(|b| b.storage_path.eq(path.to_owned()))
+		.count(&state.db)
+		.await
+		.unwrap()
+		> 0
+}
+
+/// A receipt upload reaching a budget part way through its deletion waits
+/// for it, then finds its stage gone and stores nothing.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "run by recovery/rehearse.py on disposable PostgreSQL"]
+async fn a_receipt_upload_racing_a_budget_deletion_leaves_no_file() {
+	let state = pg_state().await;
+	let owner = sign_up(&state).await;
+	let budget: Id<Entity> = id_of(&create_book(&state, &owner, "Mine", "individual").await);
+	let (signed, bytes, path) = super::budget::begin_receipt(&state, &owner, budget).await;
+
+	// The deletion, part way: the budget's files and rows are gone but not
+	// yet committed.
+	let deletion = hold(&state, ENTITY_LOCK, budget.uuid()).await;
+	crate::api::lifecycle::budget::erase_budget(&deletion, budget).await.unwrap();
+	let upload = {
+		let state = state.clone();
+		tokio::spawn(async move { super::budget::upload_status(&state, &signed, bytes).await })
+	};
+	waiting(&state, &[("%FOR NO KEY UPDATE%", 1)], &[&upload]).await;
+	deletion.commit().await.unwrap();
+
+	assert_eq!(upload.await.unwrap(), axum::http::StatusCode::NOT_FOUND);
+	assert!(!stored(&state, &path).await);
+}
+
+/// A receipt upload that reaches the budget first lands, and the deletion
+/// queued behind it deletes the file with the budget.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "run by recovery/rehearse.py on disposable PostgreSQL"]
+async fn a_receipt_upload_ahead_of_a_budget_deletion_is_deleted_with_it() {
+	let state = pg_state().await;
+	let owner = sign_up(&state).await;
+	let book = create_book(&state, &owner, "Mine", "individual").await;
+	let budget: Id<Entity> = id_of(&book);
+	let (signed, bytes, path) = super::budget::begin_receipt(&state, &owner, budget).await;
+
+	// Another writer of the budget holds it; the upload queues first, the
+	// deletion after it.
+	let writer = hold(&state, ENTITY_LOCK, budget.uuid()).await;
+	let upload = {
+		let state = state.clone();
+		tokio::spawn(async move { super::budget::upload_status(&state, &signed, bytes).await })
+	};
+	waiting(&state, &[("%FOR NO KEY UPDATE%", 1)], &[&upload]).await;
+	let deletion = start(
+		&state,
+		&owner.token,
+		"entity",
+		"delete",
+		json!({"entityId": budget, "confirmName": "Mine"}),
+	);
+	waiting(&state, &[("%FOR NO KEY UPDATE%", 1), ("%FOR UPDATE%", 1)], &[&deletion]).await;
+	assert!(!upload.is_finished());
+	writer.commit().await.unwrap();
+
+	assert_eq!(upload.await.unwrap(), axum::http::StatusCode::OK);
+	assert_eq!(ok(deletion.await.unwrap()), Value::Null);
+	assert!(!stored(&state, &path).await);
+	assert!(Entity::query().filter(|e| e.id.eq(budget)).first(&state.db).await.unwrap().is_none());
 }

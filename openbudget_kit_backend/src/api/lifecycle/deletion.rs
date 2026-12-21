@@ -10,6 +10,8 @@
 //!
 //! Order inside the transaction:
 //!
+//! 0. Take the Money guide's usage lock for the person, as every metered
+//!    turn does, so a turn in flight settles before anything is erased.
 //! 1. Lock every budget the person owns (`FOR UPDATE`, so no row can be added
 //!    to it) or belongs to (`FOR NO KEY UPDATE`, so a write they started
 //!    there finishes first and a later one re-checks their role and finds
@@ -17,15 +19,21 @@
 //! 2. Lock the account row, so nothing new can name the person, and re-read
 //!    the budgets in case one was created or joined in between.
 //! 3. Refuse while a subscription renews, with its rows locked so a renewal
-//!    cannot land in between.
-//! 4. Queue a revocation for every linked bank of an owned budget (the
-//!    sealed token is kept only until the provider confirms the removal).
-//! 5. Remove stored files of owned budgets, Money guide views others made of
-//!    them, and the person's name from invitations and memberships in other
+//!    cannot land in between, or while a checkout started recently may
+//!    still complete (see [`renewing`] and [`checkout_open`]).
+//! 4. Remove the person's name from invitations and memberships in other
 //!    people's budgets.
-//! 6. Delete journals and transactions of owned budgets, then the budgets.
+//! 5. Erase each owned budget as `entity/delete` does
+//!    ([`super::budget::erase_budget`]): queue its bank revocations, remove
+//!    its stored files and saved views, then its rows.
 //!
-//! After the commit the linked banks are disconnected at the provider. A
+//! The request goes through `Auth::delete_own_account`, which first asks
+//! for a recent sign-in (or a recent second factor on an account with one)
+//! and refuses a session an operator opened as the person. A direct
+//! `Auth::delete_account` call skips that check but still runs the erasure.
+//!
+//! After the commit the linked banks are disconnected at the provider and
+//! the person's confirmed address is told the account was deleted. A
 //! provider that is down leaves the revocation queued for the hourly retry
 //! job; it never holds up or undoes the deletion.
 
@@ -34,21 +42,21 @@ use std::sync::Arc;
 use std::sync::Mutex;
 
 use axum::http::HeaderMap;
+use axum::http::StatusCode;
 use leptoskit_auth::Account as AuthAccount;
 use leptoskit_auth::AuthError;
-use openbudget_db::AgentView;
-use openbudget_db::Connection;
+use leptoskit_auth::SignedIn;
 use openbudget_db::DbError;
 use openbudget_db::Dialect;
+use openbudget_db::Entitlement;
 use openbudget_db::Entity;
 use openbudget_db::EntityInvite;
 use openbudget_db::EntityMember;
 use openbudget_db::Id;
-use openbudget_db::Journal;
 use openbudget_db::PlaidConnection;
 use openbudget_db::Read;
 use openbudget_db::Statement;
-use openbudget_db::Transaction;
+use openbudget_db::StripeCheckout;
 use openbudget_db::Tx;
 use openbudget_db::Value;
 use uuid::Uuid;
@@ -56,11 +64,34 @@ use uuid::Uuid;
 use crate::api::auth::request_info_from_headers;
 use crate::api::codec::ApiError;
 use crate::api::state::BackendState;
+use crate::billing::EntitlementStatus;
 
 /// What the person is told while a subscription renews: the payment rail
 /// would keep charging someone whose account no longer exists.
 pub const RENEWING_SUBSCRIPTION: &str =
 	"Cancel your OpenBudget Plus subscription before deleting your account.";
+
+/// What the person is told while a checkout they started may still
+/// complete: a payment landing after the deletion would start a
+/// subscription for an account that no longer exists.
+pub const PAYMENT_IN_PROGRESS: &str = "A payment you started for OpenBudget Plus may still be in progress. \
+	 Try again once it shows as paid, or in two hours.";
+
+/// What the person is told when their last sign-in is too old to delete the
+/// account.
+pub const SIGN_IN_AGAIN: &str = "Sign in again to confirm it's you, then delete your account.";
+
+/// A renewing row whose period ended longer ago than this no longer counts:
+/// every rail moves the period on at each renewal (Stripe even while a
+/// payment is retried), Apple's billing retry lasts at most 60 days and
+/// Google's account hold at most 30, and webhook retries end within days.
+/// A row this stale only lost its final event.
+pub(crate) const RENEWAL_GRACE_DAYS: i64 = 60;
+
+/// How long after a Stripe checkout starts a deletion waits for its
+/// outcome: the session closes after [`crate::billing::stripe::CHECKOUT_OPEN_MINUTES`],
+/// and the margin covers the completion webhook's delivery.
+pub(crate) const CHECKOUT_WAIT_MINUTES: i64 = crate::billing::stripe::CHECKOUT_OPEN_MINUTES + 60;
 
 /// The reason given to a caller of `Auth::delete_account` when the account
 /// was already deleted, for example by a deletion that raced this one.
@@ -68,10 +99,6 @@ const ALREADY_DELETED: &str = "This account was already deleted.";
 
 /// The reason given when the account's data could not be removed.
 const NOT_REMOVED: &str = "The account's data could not be removed. Nothing was deleted.";
-
-/// Path prefixes of the files a budget stores in `object_blob`. The rows
-/// that point at them cascade with the budget; the files do not.
-const FILE_PREFIXES: &[&str] = &["receipts", "invoice-logos", "invoices"];
 
 /// `leptoskit_auth`'s deletion hook for OpenBudget's rows.
 pub struct AccountErasure;
@@ -82,7 +109,9 @@ impl leptoskit_auth::OnDeleteAccount for AccountErasure {
 		let reason = match &outcome {
 			Ok(_) => None,
 			Err(Stop::Renewing) => Some(RENEWING_SUBSCRIPTION),
+			Err(Stop::PaymentInProgress) => Some(PAYMENT_IN_PROGRESS),
 			Err(Stop::Gone) => Some(ALREADY_DELETED),
+			Err(Stop::Changed) => Some(NOT_REMOVED),
 			Err(Stop::Failed(_)) => Some(NOT_REMOVED),
 		};
 		let _ = OUTCOME.try_with(|slot| {
@@ -114,9 +143,16 @@ pub(crate) struct Erased {
 /// Why the hook stopped the deletion.
 enum Stop {
 	Renewing,
+	PaymentInProgress,
 	Gone,
+	/// A budget appeared between the two locking passes; nothing was
+	/// erased and the attempt runs again.
+	Changed,
 	Failed(ApiError),
 }
+
+/// Attempts a deletion makes when budgets keep appearing under it.
+const ATTEMPTS: usize = 3;
 
 impl From<DbError> for Stop {
 	fn from(error: DbError) -> Self {
@@ -130,21 +166,33 @@ impl From<ApiError> for Stop {
 	}
 }
 
-/// Deletes `user`'s account and data, then disconnects their banks.
+/// Deletes the signed-in person's account and data, then disconnects their
+/// banks and tells their confirmed address.
 ///
-/// Succeeds when the account is already gone, so a retry after a lost reply
-/// and a second deletion racing the first both end with the account deleted.
+/// Refuses with [`reauthenticate`] unless `me` signed in recently. A retry
+/// after a lost reply finds the session gone with the account.
 pub(crate) async fn delete_account(
 	state: &BackendState,
-	user: Id<AuthAccount>,
+	me: &SignedIn,
 	headers: &HeaderMap,
 ) -> Result<(), ApiError> {
+	let user = me.account;
 	let info = request_info_from_headers(headers);
-	let slot = Arc::new(Mutex::new(None));
-	let result = OUTCOME
-		.scope(slot.clone(), state.auth.delete_account(user, &info))
-		.await;
-	let outcome = slot.lock().ok().and_then(|mut slot| slot.take());
+	// Read before the deletion removes it; only a confirmed address is told.
+	let notify = crate::mail::reminders::recipient(&state.db, user).await;
+	let mut attempt = 0;
+	let (result, outcome) = loop {
+		attempt += 1;
+		let slot = Arc::new(Mutex::new(None));
+		let result = OUTCOME
+			.scope(slot.clone(), state.auth.delete_own_account(me, &info))
+			.await;
+		let outcome = slot.lock().ok().and_then(|mut slot| slot.take());
+		if matches!(outcome, Some(Err(Stop::Changed))) && attempt < ATTEMPTS {
+			continue;
+		}
+		break (result, outcome);
+	};
 	match (result, outcome) {
 		(Ok(()), outcome) => {
 			let erased = match outcome {
@@ -152,15 +200,23 @@ pub(crate) async fn delete_account(
 				_ => Erased::default(),
 			};
 			state.forget_account(user, &erased.budgets);
-			crate::plaid::revoke_items(state, &erased.connections).await;
+			super::budget::revoke_after_commit(state, &erased.connections).await;
+			let told = match notify {
+				Some(to) => tell(state, to).await,
+				None => false,
+			};
 			eprintln!(
-				"account deleted: budgets={} bank_links={} files={}",
+				"account deleted: budgets={} bank_links={} files={} notice_sent={told}",
 				erased.budgets.len(),
 				erased.connections.len(),
 				erased.files
 			);
 			Ok(())
 		}
+		(Err(AuthError::Reauthenticate | AuthError::StepUpRequired), None) => {
+			Err(reauthenticate())
+		}
+		(Err(AuthError::OperatorRefused(reason)), None) => Err(ApiError::forbidden(reason)),
 		(Err(_), Some(Err(Stop::Gone))) => {
 			state.forget_account(user, &[]);
 			eprintln!("account deletion: already deleted");
@@ -169,6 +225,16 @@ pub(crate) async fn delete_account(
 		(Err(_), Some(Err(Stop::Renewing))) => {
 			eprintln!("account deletion refused: renewing subscription");
 			Err(ApiError::validation(RENEWING_SUBSCRIPTION))
+		}
+		(Err(_), Some(Err(Stop::PaymentInProgress))) => {
+			eprintln!("account deletion refused: checkout may still complete");
+			Err(payment_in_progress())
+		}
+		(Err(_), Some(Err(Stop::Changed))) => {
+			eprintln!("account deletion failed: budgets kept changing");
+			Err(ApiError::internal(
+				"Something went wrong on the server. Try again.",
+			))
 		}
 		(Err(_), Some(Err(Stop::Failed(error)))) => {
 			eprintln!("account deletion failed: nothing was deleted");
@@ -187,11 +253,64 @@ pub(crate) async fn delete_account(
 	}
 }
 
+/// `ReauthenticationRequiredException`: the session's sign-in is too old to
+/// delete the account. Not `AuthenticationRequiredException`, which would
+/// sign the app out before it can explain why.
+pub(crate) fn reauthenticate() -> ApiError {
+	ApiError {
+		status: StatusCode::FORBIDDEN,
+		code: "ReauthenticationRequiredException",
+		message: SIGN_IN_AGAIN.to_owned(),
+		reason: None,
+		details: None,
+	}
+}
+
+/// `PaymentInProgressException`: a checkout may still complete.
+pub(crate) fn payment_in_progress() -> ApiError {
+	ApiError {
+		status: StatusCode::CONFLICT,
+		code: "PaymentInProgressException",
+		message: PAYMENT_IN_PROGRESS.to_owned(),
+		reason: None,
+		details: None,
+	}
+}
+
+/// Tells `to` that the account was deleted, through the server's mail
+/// sender. A server without one, or a provider that refuses, leaves the
+/// deletion standing; only the outcome is logged.
+async fn tell(state: &BackendState, to: String) -> bool {
+	let Some(mailer) = state.auth_mailer.as_ref() else {
+		return false;
+	};
+	let mail = crate::mail::reminders::notice_reminder(to, NOTICE_SUBJECT, NOTICE_TEXT);
+	mailer.send(mail).await.is_ok()
+}
+
+/// The deletion notice's subject.
+pub(crate) const NOTICE_SUBJECT: &str = "Your OpenBudget account was deleted";
+
+/// The deletion notice: fixed wording, nothing from the account.
+pub(crate) const NOTICE_TEXT: &str = "Your OpenBudget account and every budget you owned were deleted, \
+	 and every device signed in to it was signed out.\n\
+	 If you did not delete it, someone else could sign in as you. Check that only you can read \
+	 this email, and reply to this message to tell us.";
+
 /// Removes everything of `user`'s that the account row's own cascades do
 /// not, inside the deletion's transaction.
 async fn erase(tx: &Tx, user: Id<AuthAccount>) -> Result<Erased, Stop> {
+	// A Money guide turn meters under this lock: one in flight settles
+	// first, and one after finds the account gone.
+	if tx.dialect() == Dialect::Postgres {
+		tx.fetch(Statement {
+			sql: "SELECT true FROM pg_advisory_xact_lock(hashtextextended($1, 0))".to_owned(),
+			args: vec![Value::Text(crate::api::guide::usage::owner_lock_key(user))],
+		})
+		.await?;
+	}
 	let mut held = BTreeMap::new();
-	lock_budgets(tx, user, &mut held).await?;
+	let _ = lock_budgets(tx, user, &mut held).await?;
 	if tx.dialect() == Dialect::Postgres {
 		tx.fetch(Statement {
 			sql: "SELECT true FROM \"auth\".\"accounts\" WHERE \"id\" = $1 FOR UPDATE".to_owned(),
@@ -206,9 +325,12 @@ async fn erase(tx: &Tx, user: Id<AuthAccount>) -> Result<Erased, Stop> {
 	if exists == 0 {
 		return Err(Stop::Gone);
 	}
-	// Nothing new can name the account now; take any budget created or
-	// joined before the lock was granted.
-	lock_budgets(tx, user, &mut held).await?;
+	// Nothing new can name the account now. A budget created or joined
+	// before the lock was granted would be locked out of id order, so the
+	// attempt starts again from the top instead.
+	if lock_budgets(tx, user, &mut held).await? {
+		return Err(Stop::Changed);
+	}
 
 	if tx.dialect() == Dialect::Postgres {
 		tx.fetch(Statement {
@@ -218,8 +340,12 @@ async fn erase(tx: &Tx, user: Id<AuthAccount>) -> Result<Erased, Stop> {
 		})
 		.await?;
 	}
-	if crate::billing::has_renewing_subscription(tx, user).await? {
+	let now = chrono::Utc::now();
+	if renewing(tx, user, now).await? {
 		return Err(Stop::Renewing);
+	}
+	if checkout_open(tx, user, now).await? {
+		return Err(Stop::PaymentInProgress);
 	}
 
 	let budgets: Vec<Id<Entity>> = Entity::query()
@@ -229,32 +355,6 @@ async fn erase(tx: &Tx, user: Id<AuthAccount>) -> Result<Erased, Stop> {
 		.into_iter()
 		.map(|e| e.id)
 		.collect();
-
-	// The sealed tokens are queued in this transaction and revoked only
-	// after it commits: a rolled-back deletion never breaks a bank link.
-	let connections = crate::plaid::items_for_deletion(tx, user).await?;
-
-	let mut files = 0;
-	for budget in &budgets {
-		for prefix in FILE_PREFIXES {
-			files += tx
-				.execute(Statement {
-					sql: "DELETE FROM \"object_blob\" WHERE \"storage_path\" LIKE $1".to_owned(),
-					args: vec![Value::Text(format!("{prefix}/{budget}/%"))],
-				})
-				.await?;
-		}
-		// The earlier schema cascaded these from the budget.
-		AgentView::query()
-			.filter(|v| v.entity_id.eq(Some(*budget)))
-			.delete(tx)
-			.await?;
-		Entity::update()
-			.filter(|e| e.linked_personal_entity_id.eq(Some(*budget)))
-			.set(|e| e.linked_personal_entity_id, None)
-			.run(tx)
-			.await?;
-	}
 
 	// The earlier schema set these to null when the person was deleted; the
 	// memberships and invitations themselves belong to other people's budgets.
@@ -274,22 +374,12 @@ async fn erase(tx: &Tx, user: Id<AuthAccount>) -> Result<Erased, Stop> {
 		.run(tx)
 		.await?;
 
-	if !budgets.is_empty() {
-		// Journal lines restrict the deletion of the ledger accounts they
-		// post to, so the movements go before the budgets do; deleting a
-		// journal or a transaction cascades its own lines.
-		Journal::query()
-			.filter(|j| j.entity_id.in_list(budgets.clone()))
-			.delete(tx)
-			.await?;
-		Transaction::query()
-			.filter(|t| t.entity_id.in_list(budgets.clone()))
-			.delete(tx)
-			.await?;
-		Entity::query()
-			.filter(|e| e.owner_id.eq(user))
-			.delete(tx)
-			.await?;
+	let mut connections = Vec::new();
+	let mut files = 0;
+	for budget in &budgets {
+		let erased = super::budget::erase_budget(tx, *budget).await?;
+		connections.extend(erased.connections);
+		files += erased.files;
 	}
 
 	Ok(Erased {
@@ -300,15 +390,17 @@ async fn erase(tx: &Tx, user: Id<AuthAccount>) -> Result<Erased, Stop> {
 }
 
 /// Locks every budget `user` owns or belongs to that is not yet in `held`,
-/// in id order. PostgreSQL only: SQLite runs one writer at a time.
+/// in id order, and says whether it had to lock any. PostgreSQL only:
+/// SQLite runs one writer at a time.
 async fn lock_budgets(
 	tx: &Tx,
 	user: Id<AuthAccount>,
 	held: &mut BTreeMap<Uuid, &'static str>,
-) -> Result<(), DbError> {
+) -> Result<bool, DbError> {
 	if tx.dialect() != Dialect::Postgres {
-		return Ok(());
+		return Ok(false);
 	}
+	let mut added = false;
 	let mut wanted: BTreeMap<Uuid, &'static str> = BTreeMap::new();
 	for membership in EntityMember::query()
 		.filter(|m| m.user_id.eq(user))
@@ -334,6 +426,57 @@ async fn lock_budgets(
 		})
 		.await?;
 		held.insert(id, clause);
+		added = true;
 	}
-	Ok(())
+	Ok(added)
+}
+
+/// Whether `user` holds a subscription that still renews: an `active` or
+/// `pastDue` row whose period ended no more than [`RENEWAL_GRACE_DAYS`] ago.
+pub(crate) async fn renewing(
+	db: &impl Read,
+	user: Id<AuthAccount>,
+	now: chrono::DateTime<chrono::Utc>,
+) -> Result<bool, DbError> {
+	let cutoff = now - chrono::Duration::days(RENEWAL_GRACE_DAYS);
+	let rows = Entitlement::query()
+		.filter(|e| e.user_id.eq(user))
+		.all(db)
+		.await?;
+	Ok(rows.iter().any(|row| {
+		[EntitlementStatus::Active, EntitlementStatus::PastDue]
+			.iter()
+			.any(|status| status.as_str() == row.status)
+			&& row.current_period_end >= cutoff
+	}))
+}
+
+/// Whether a Stripe checkout `user` started in the last
+/// [`CHECKOUT_WAIT_MINUTES`] has no outcome yet: no Stripe subscription row
+/// of theirs was written since it started.
+pub(crate) async fn checkout_open(
+	db: &impl Read,
+	user: Id<AuthAccount>,
+	now: chrono::DateTime<chrono::Utc>,
+) -> Result<bool, DbError> {
+	let since = now - chrono::Duration::minutes(CHECKOUT_WAIT_MINUTES);
+	let Some(latest) = StripeCheckout::query()
+		.filter(|c| c.user_id.eq(user))
+		.all(db)
+		.await?
+		.into_iter()
+		.map(|c| c.created_at)
+		.filter(|at| *at >= since)
+		.max()
+	else {
+		return Ok(false);
+	};
+	let stripe = crate::billing::EntitlementSource::Stripe.as_str();
+	let settled = Entitlement::query()
+		.filter(|e| e.user_id.eq(user))
+		.all(db)
+		.await?
+		.iter()
+		.any(|e| e.source == stripe && e.updated_at >= latest);
+	Ok(!settled)
 }

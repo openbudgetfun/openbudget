@@ -1405,6 +1405,17 @@ async fn checkout_sends_only_the_required_fields() {
 	assert_eq!(path, "/v1/checkout/sessions");
 	assert_eq!(headers["authorization"], "Bearer sk_test");
 	assert_eq!(headers["content-type"], "application/x-www-form-urlencoded");
+	let mut sent = form(body);
+	let expires_at: i64 = sent
+		.remove("expires_at")
+		.expect("a checkout closes on its own")
+		.parse()
+		.unwrap();
+	let open_for = expires_at - chrono::Utc::now().timestamp();
+	assert!(
+		(55 * 60..=60 * 60).contains(&open_for),
+		"open for {open_for} seconds"
+	);
 	let expected: HashMap<String, String> = [
 		("mode", "subscription"),
 		("line_items[0][price]", "price_123"),
@@ -1417,7 +1428,7 @@ async fn checkout_sends_only_the_required_fields() {
 	.into_iter()
 	.map(|(k, v)| (k.to_owned(), v.to_owned()))
 	.collect();
-	assert_eq!(form(body), expected);
+	assert_eq!(sent, expected);
 }
 
 #[tokio::test]

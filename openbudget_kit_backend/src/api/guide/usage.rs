@@ -179,12 +179,20 @@ async fn lock(tx: &openbudget_db::Tx, key: &str) -> Result<()> {
 	Ok(())
 }
 
+/// The advisory lock key that serializes one owner's metering. Account
+/// deletion takes it first too.
+pub(crate) fn owner_lock_key(user_id: Id<AuthAccount>) -> String {
+	format!("agent-usage-owner:{user_id}")
+}
+
 async fn lock_owner(tx: &openbudget_db::Tx, user_id: Id<AuthAccount>) -> Result<bool> {
-	lock(tx, &format!("agent-usage-owner:{user_id}")).await?;
+	lock(tx, &owner_lock_key(user_id)).await?;
 	// The auth pack's account table is not readable from an app connection.
-	// A racing reserve for an owner that is gone still cannot write: the
-	// reservation's foreign key refuses the row, and account deletion is
-	// refused outright on this server.
+	// Account deletion takes this same lock before it erases anything, so a
+	// reserve, settle or release either finishes before the deletion starts
+	// or runs after it: then the hold is gone with the account, a settle
+	// answers that the reservation is missing, and a reserve finds no plan
+	// (its foreign key would refuse the row in any case).
 	Ok(true)
 }
 

@@ -29,6 +29,10 @@ use super::json;
 use super::plan;
 use crate::api::codec::ApiError;
 
+/// How long a Checkout session stays open (Stripe allows 30 minutes to 24
+/// hours). Account deletion waits this long, plus a margin, for its outcome.
+pub(crate) const CHECKOUT_OPEN_MINUTES: i64 = 60;
+
 /// Where the client sends requests unless a test points it elsewhere.
 pub const STRIPE_API_URL: &str = "https://api.stripe.com";
 
@@ -100,8 +104,8 @@ impl StripeClient {
 			.ok_or_else(|| errors::provider_failed(PROVIDER, "missing customer id"))
 	}
 
-	/// Creates a subscription Checkout session and returns its id and hosted
-	/// URL.
+	/// Creates a subscription Checkout session, open for
+	/// [`CHECKOUT_OPEN_MINUTES`], and returns its id and hosted URL.
 	///
 	/// # Errors
 	///
@@ -122,6 +126,10 @@ impl StripeClient {
 		if let Some(plan_id) = request.plan_id {
 			fields.push(("subscription_data[metadata][plan]", plan_id));
 		}
+		let expires_at = (Utc::now() + chrono::Duration::minutes(CHECKOUT_OPEN_MINUTES))
+			.timestamp()
+			.to_string();
+		fields.push(("expires_at", &expires_at));
 		fields.push(("success_url", request.success_url));
 		fields.push(("cancel_url", request.cancel_url));
 		if let Some(customer_id) = request.customer_id {

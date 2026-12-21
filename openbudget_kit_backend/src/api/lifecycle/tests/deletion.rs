@@ -1,8 +1,6 @@
 //! Ports `settings/account_deletion_test` (9 tests) and adds the native
 //! guarantees: one transaction, retries, shared budgets and stored files.
 
-use std::sync::Arc;
-use std::sync::Mutex;
 
 use axum::http::StatusCode;
 use chrono::Duration;
@@ -46,40 +44,6 @@ use crate::billing::EntitlementSource;
 use crate::billing::EntitlementStatus;
 use crate::billing::SubscriptionUpdate;
 
-/// A local Plaid stand-in that records the body of each `/item/remove`.
-async fn plaid_server() -> (String, Arc<Mutex<Vec<String>>>) {
-	let removals = Arc::new(Mutex::new(Vec::new()));
-	let seen = removals.clone();
-	let app = axum::Router::new().route(
-		"/item/remove",
-		axum::routing::post(move |body: String| {
-			let seen = seen.clone();
-			async move {
-				seen.lock().unwrap().push(body);
-				axum::Json(json!({}))
-			}
-		}),
-	);
-	let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-	let address = listener.local_addr().unwrap();
-	tokio::spawn(async move {
-		axum::serve(listener, app).await.unwrap();
-	});
-	(format!("http://{address}"), removals)
-}
-
-/// A state whose Plaid settings point at `base`.
-async fn plaid_state(base: String) -> BackendState {
-	let db = openbudget_db::open_in_memory().await.unwrap();
-	state_in(db, move |name| match name {
-		"PLAID_CLIENT_ID" => Some("test-client".into()),
-		"PLAID_SECRET" => Some("test-secret".into()),
-		"PLAID_BASE_URL" => Some(base.clone()),
-		"PLAID_TOKEN_ENCRYPTION_KEY" => Some(PLAID_KEY.into()),
-		_ => None,
-	})
-}
-
 /// The earlier `createBook` also inserted a Plaid item with placeholder
 /// credentials.
 async fn book_with_link(state: &BackendState, person: &Person, name: &str, kind: &str) -> Value {
@@ -100,26 +64,6 @@ async fn book_with_link(state: &BackendState, person: &Person, name: &str, kind:
 	.await
 	.unwrap();
 	entity
-}
-
-/// A second Plaid item whose token the server can actually open.
-async fn add_linked_item(state: &BackendState, entity: Id<Entity>, token: &str) -> PlaidConnection {
-	let sealed = crate::secret_box::seal(token, PLAID_KEY).unwrap();
-	NewPlaidConnection {
-		entity_id: entity,
-		plaid_item_id: "item-linked".into(),
-		access_token_ciphertext: Some(sealed.ciphertext),
-		access_token_nonce: Some(sealed.nonce),
-		plaid_institution_id: None,
-		institution_name: None,
-		transactions_cursor: None,
-		sync_status: "pending".into(),
-		last_synced_at: None,
-		last_sync_error: None,
-	}
-	.insert(&state.db)
-	.await
-	.unwrap()
 }
 
 async fn record_entitlement(state: &BackendState, user: Id<AuthAccount>, status: EntitlementStatus) {
@@ -906,13 +850,14 @@ async fn a_second_deletion_after_the_first_succeeds_too() {
 	let leaver = sign_up(&state).await;
 	create_book(&state, &leaver, "Mine", "individual").await;
 	let headers = axum::http::HeaderMap::new();
+	let me = signed_in(&state, &leaver).await;
 
-	crate::api::lifecycle::deletion::delete_account(&state, leaver.user, &headers)
+	crate::api::lifecycle::deletion::delete_account(&state, &me, &headers)
 		.await
 		.unwrap();
 	// The second request authenticated before the first committed; it finds
 	// the account gone and answers as if it had deleted it.
-	crate::api::lifecycle::deletion::delete_account(&state, leaver.user, &headers)
+	crate::api::lifecycle::deletion::delete_account(&state, &me, &headers)
 		.await
 		.unwrap();
 	assert!(!account_exists(&state, leaver.user).await);
@@ -953,7 +898,7 @@ async fn the_library_route_stays_off_and_a_direct_deletion_runs_the_erasure() {
 			.unwrap();
 		(response.status(), (), ())
 	};
-	assert_eq!(status, StatusCode::NOT_IMPLEMENTED);
+	assert_eq!(status, StatusCode::NOT_FOUND);
 	assert!(account_exists(&state, leaver.user).await);
 
 	state
