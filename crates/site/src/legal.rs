@@ -138,6 +138,7 @@ pub fn privacy() -> Page {
 			blocks: vec![
 				p().text("We keep your data while you have an account, so your budget is there when you come back."),
 				p().text("Choose Delete my OpenBudget account in More or Your budgets, then Send deletion request, or email ").child(email()).child(" from your account address. We review requests and verify your identity before taking action. See ").child(a().attr("href", "/delete-account").child("Deleting your account")).child(" for details."),
+				p().text(disclosures::SHARED_HISTORY),
 				p().text("Some records may need to be kept. Payment providers may retain purchase records, and service providers may keep request logs under their own policies. Contact us about backups and timing."),
 			],
 		},
@@ -391,6 +392,7 @@ pub fn delete_account() -> Page {
 					"Payment and subscription records that the law requires us to keep.",
 					"Purchase records that Apple, Google, RevenueCat and Stripe hold under their own policies.",
 					"Request logs that banking, blockchain and AI services keep under their own retention rules.",
+					disclosures::SHARED_HISTORY,
 					"Copies in backups. Contact us to discuss timing and limitations.",
 				]),
 				p().text("Our ").child(a().attr("href", "/privacy").child("privacy policy")).child(" has the details, and ").child(deletion_email()).child(" can answer any question."),

@@ -442,6 +442,7 @@ fn privacy() -> (String, Vec<Section>) {
 				p(
 					"We keep your data while your account is open so your budgets are there when you come back.",
 				),
+				p(disclosures::SHARED_HISTORY),
 				p(format!(
 					"You can ask us to delete your account and its data in More or Your budgets by choosing Delete my OpenBudget account, then Send deletion request. This sends your account ID to support for manual review. You can also email {} from the address on your account. We review each request and verify your identity before taking any action. Sending an email does not delete anything by itself.",
 					email_link()
@@ -706,9 +707,12 @@ fn delete_account() -> (String, Vec<Section>) {
 		Section::new(
 			"shared-budgets",
 			"Shared budgets",
-			&[p(
-				"If you share a budget with other people, its data also involves them. A deletion request does not by itself delete a shared budget, remove other members’ data, or transfer ownership. Tell us in your email what you want to happen to shared budgets; we will discuss the options and any constraints with you before taking any action.",
-			)],
+			&[
+				p(
+					"A deletion request does not by itself delete a shared budget, remove other members’ data, or transfer ownership. Tell us what you want to happen to budgets you own so we can discuss the options with you.",
+				),
+				p(disclosures::SHARED_HISTORY),
+			],
 		),
 		Section::new(
 			"what-is-kept",
@@ -991,6 +995,7 @@ mod tests {
 			"Tinfoil",
 			"tool requests and results",
 			"without saving a chat transcript",
+			"period locks and activity records can still contain your account ID",
 		] {
 			assert!(html.contains(expected), "missing {expected:?}");
 		}
