@@ -1229,7 +1229,7 @@ mod tests {
 	}
 
 	#[tokio::test]
-	async fn store_pages_match_the_current_support_and_email_deletion_paths() {
+	async fn store_pages_explain_in_app_and_email_deletion_requests() {
 		let (address, server) = spawn_test_router().await;
 
 		let (_, privacy) = get_page(address, "/privacy").await;
@@ -1273,7 +1273,7 @@ mod tests {
 			"https://github.com/openbudgetfun/openbudget/issues",
 			"Keep secrets out of email",
 			"Privacy mode",
-			"Account deletion is handled by email, not in the app.",
+			"In More or Your budgets, choose Delete my OpenBudget account, then Send deletion request.",
 			"verify your identity before taking any action",
 			"sending an email does not delete anything by itself",
 		] {
@@ -1293,7 +1293,7 @@ mod tests {
 		for expected in [
 			"href=\"mailto:support@kickjump.co?subject=Delete%20my%20OpenBudget%20account\"",
 			"The button opens a new email with the subject “Delete my OpenBudget account”",
-			"In-app account deletion is not available.",
+			"In More or Your budgets, choose Delete my OpenBudget account, then Send deletion request.",
 			"from the email address on your OpenBudget account",
 			"verify your identity before taking any action",
 			"Sending an email does not delete your account or data by itself.",
