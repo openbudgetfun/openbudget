@@ -213,6 +213,8 @@ pub(super) fn title(row: &TransactionView) -> String {
 
 #[derive(Clone, Default)]
 struct Page {
+	/// Only a reload started after an uncertain save counts toward review.
+	review: Option<Arc<()>>,
 	rows: Arc<Vec<TransactionView>>,
 	cursor: Option<String>,
 	loading: bool,
@@ -383,6 +385,17 @@ impl Ledger {
 				.any(|field| field.to_lowercase().contains(&self.search_lower))
 	}
 
+	pub(super) fn fresh_for(&self, epoch: &Arc<()>) -> bool {
+		!self.narrowed()
+			&& self.page.try_with_untracked(|page| {
+				let current = page
+					.review
+					.as_ref()
+					.is_some_and(|id| Arc::ptr_eq(id, epoch));
+				current && !page.loading && !page.failed
+			}) == Some(true)
+	}
+
 	pub(super) fn load(&self, append: bool) {
 		self.read(append, false);
 	}
@@ -412,16 +425,28 @@ impl Ledger {
 		}
 		let request = previous.request + 1;
 		let pages = if quiet { previous.pages.max(1) } else { 1 };
+		let review = if append {
+			previous.review
+		} else if self.narrowed() {
+			None
+		} else {
+			self.creates()
+				.review()
+				.filter(|(account, _)| account == id)
+				.map(|(_, epoch)| epoch)
+		};
 		#[cfg(all(target_arch = "wasm32", feature = "web"))]
 		let started = js_sys::Date::now();
 		self.page.update(|page| {
 			page.request = request;
+			// A failed or in-flight quiet read cannot validate an earlier page.
+			page.review = None;
 			page.loading = !quiet;
 			page.failed = false;
 		});
 		let ledger = self.clone();
+		let generation = ledger.ctx.session.generation();
 		tasks::spawn(async move {
-			let generation = ledger.ctx.session.generation();
 			let result = ledger
 				.ctx
 				.session
@@ -453,12 +478,23 @@ impl Ledger {
 			}
 			match result {
 				Ok((result, loaded)) => {
+					let review = review.filter(|_| {
+						result.items.iter().all(|row| {
+							Some(&row.transaction.account_id) == ledger.account.id.as_ref()
+								&& row
+									.transaction
+									.id
+									.as_ref()
+									.is_some_and(|id| !id.trim().is_empty())
+						})
+					});
 					let rows: Vec<_> = result
 						.items
 						.into_iter()
 						.filter(|row| ledger.matches(row))
 						.collect();
 					ledger.page.update(|page| {
+						page.review = review;
 						if !append {
 							page.rows = Arc::new(rows);
 						} else {

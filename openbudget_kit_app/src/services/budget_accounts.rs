@@ -37,6 +37,14 @@ impl BudgetAccounts {
 		self.0.get()
 	}
 
+	/// A deferred save must fail closed if its account list has been disposed.
+	pub(crate) fn current_account(self, id: &str) -> Option<Account> {
+		let AccountsState::Ready(accounts) = self.0.try_get_untracked()? else {
+			return None;
+		};
+		accounts.into_iter().find(|a| a.id.as_deref() == Some(id))
+	}
+
 	pub(crate) fn ensure(self, session: &Session, navigation: &Navigation, entity_id: &str) {
 		if self
 			.0

@@ -16,6 +16,7 @@ use openbudget_api::ledger::SaveDraftJournal;
 
 use self::model::Chart;
 use self::model::Draft;
+use crate::admission;
 use crate::components::calendar::DatePicker;
 use crate::components::sketch::SketchButton;
 use crate::routes::JournalDetail;
@@ -37,6 +38,21 @@ use crate::services::tasks;
 const UNKNOWN_CREATE: &str = "The earlier draft creation may have succeeded. Check Entries before creating another entry. New drafts for this entity are paused for this session.";
 const DRAFT_CHANGED: &str =
 	"This draft changed before posting. Open the journal to review the latest version.";
+const ACCESS_CHANGED: &str = "Budget access changed. Check Entries before making any more changes.";
+
+// The same intent owns every stage of this submission, including a direct
+// save on platforms without a mobile check.
+struct Submission {
+	owner: Option<String>,
+}
+
+impl Submission {
+	fn access_unchanged(&self, session: &Session, entity_id: &str) -> bool {
+		let budget = session.budget_entity(entity_id);
+		budget.as_ref().map(|entity| &entity.owner_id) == self.owner.as_ref()
+			&& !budget.is_some_and(|entity| entity.archived_at.is_some())
+	}
+}
 
 #[derive(Clone)]
 enum Stage {
@@ -45,9 +61,21 @@ enum Stage {
 	ReadOnly(String),
 	Editing(Arc<Chart>),
 	Confirming(Arc<Chart>),
-	Saving,
-	Posting,
+	Checking(Arc<Chart>, Arc<Submission>),
+	Saving(Arc<Submission>),
+	Posting(Arc<Submission>),
 	Recovery(&'static str),
+}
+
+impl Stage {
+	fn submission(&self) -> Option<&Arc<Submission>> {
+		match self {
+			Self::Checking(_, intent) | Self::Saving(intent) | Self::Posting(intent) => {
+				Some(intent)
+			}
+			_ => None,
+		}
+	}
 }
 
 enum Loaded {
@@ -80,7 +108,28 @@ struct Screen {
 /// "Keep for later" or by leaving for another page, does not lose it. It
 /// comes back the next time a new entry is started in the same budget.
 #[derive(Clone)]
-pub(crate) struct KeptDraft(Draft);
+pub(crate) struct KeptDraft {
+	draft: Draft,
+	#[cfg(any(test, feature = "ios", feature = "android"))]
+	_marker: std::sync::Weak<()>,
+}
+
+// A draft may outlive the visible budget list. Tie the local readiness
+// guard to the draft itself so saving, discarding or clearing it releases
+// the guard without maintaining another list of budgets or entries.
+#[cfg(any(test, feature = "ios", feature = "android"))]
+#[derive(Clone, Default)]
+struct Drafts(Arc<()>);
+
+#[cfg(any(test, feature = "ios", feature = "android"))]
+impl session::SessionSlot for Drafts {
+	fn on_sign_out(&self) {}
+}
+
+#[cfg(any(test, feature = "ios", feature = "android"))]
+pub(crate) fn has_kept_draft(session: &Session) -> bool {
+	Arc::weak_count(&session.slot::<Drafts>().0) != 0
+}
 
 impl std::fmt::Debug for KeptDraft {
 	fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -90,7 +139,8 @@ impl std::fmt::Debug for KeptDraft {
 
 impl Screen {
 	fn is_current(&self) -> bool {
-		self.navigation.current() == self.route && self.stage.try_get_untracked().is_some()
+		// The recovery page retains the stage, but unmounts the editor.
+		self.navigation.current() == self.route && self.dirty.try_get_untracked().is_some()
 	}
 
 	fn active(&self) -> bool {
@@ -250,7 +300,7 @@ impl Screen {
 			.books_memory()
 			.for_budget(&self.entity_id)
 			.with_untracked(|state| state.kept.clone())
-			.map(|KeptDraft(mut draft)| {
+			.map(|KeptDraft { mut draft, .. }| {
 				draft.picking = None;
 				draft
 			})
@@ -266,10 +316,15 @@ impl Screen {
 			.get_untracked()
 			.filter(|draft| draft.id.is_none())
 		{
+			let kept = KeptDraft {
+				draft,
+				#[cfg(any(test, feature = "ios", feature = "android"))]
+				_marker: Arc::downgrade(&self.session.slot::<Drafts>().0),
+			};
 			self.session
 				.books_memory()
 				.for_budget(&self.entity_id)
-				.update(|state| state.kept = Some(KeptDraft(draft)));
+				.update(|state| state.kept = Some(kept));
 		}
 	}
 
@@ -326,17 +381,25 @@ impl Screen {
 	}
 
 	fn exit_enabled(&self) -> bool {
-		!matches!(self.stage.get(), Stage::Saving | Stage::Posting) || !self.active()
+		!matches!(self.stage.get(), Stage::Saving(_) | Stage::Posting(_)) || !self.active()
 	}
 
 	fn request_exit(&self) {
 		if !self.is_current()
 			|| (self.active()
-				&& matches!(self.stage.get_untracked(), Stage::Saving | Stage::Posting))
-		{
+				&& matches!(
+					self.stage.get_untracked(),
+					Stage::Saving(_) | Stage::Posting(_)
+				)) {
 			return;
 		}
 		if self.dismiss_date_picker() {
+			return;
+		}
+		if self.active()
+			&& let Stage::Checking(chart, _) = self.stage.get_untracked()
+		{
+			self.stage.set(Stage::Editing(chart));
 			return;
 		}
 
@@ -407,6 +470,31 @@ impl Screen {
 		}
 	}
 
+	fn checking(&self, intent: &Arc<Submission>) -> bool {
+		self.active()
+			&& matches!(self.stage.get_untracked(), Stage::Checking(_, current) if Arc::ptr_eq(&current, intent))
+			&& !self.discard_open.get_untracked()
+	}
+
+	fn owns_submission(&self, intent: &Arc<Submission>) -> bool {
+		if !self.active()
+			|| !self.session.is_signed_in()
+			|| !self
+				.stage
+				.get_untracked()
+				.submission()
+				.is_some_and(|current| Arc::ptr_eq(current, intent))
+			|| self.discard_open.get_untracked()
+		{
+			return false;
+		}
+		if !intent.access_unchanged(&self.session, &self.entity_id) {
+			self.stage.set(Stage::Recovery(ACCESS_CHANGED));
+			return false;
+		}
+		true
+	}
+
 	fn submit(&self, post: bool) {
 		if !self.active() || self.discard_open.get_untracked() {
 			return;
@@ -426,18 +514,56 @@ impl Screen {
 		// An explicit Save replaces even an unchanged draft. Posting an
 		// already reviewed draft still avoids a second write.
 		let save_first = !post || !draft.saved;
-		self.stage.set(if !save_first {
-			Stage::Posting
-		} else {
-			Stage::Saving
+		if !save_first && draft.id.is_none() {
+			return;
+		}
+		if draft.id.is_none()
+			&& self
+				.session
+				.journal_create_blocked(self.generation, &self.entity_id)
+		{
+			self.stage.set(Stage::Recovery(UNKNOWN_CREATE));
+			return;
+		}
+		// A cancelled check can finish after a second confirmation on this same screen.
+		let intent = Arc::new(Submission {
+			owner: self
+				.session
+				.budget_entity(&self.entity_id)
+				.map(|e| e.owner_id),
+		});
+		let check = admission::check();
+		self.stage.set(match &check {
+			Some(_) => Stage::Checking(chart.clone(), intent.clone()),
+			None if save_first => Stage::Saving(intent.clone()),
+			None => Stage::Posting(intent.clone()),
 		});
 		self.message.set(None);
 		let screen = self.clone();
 
 		tasks::spawn(async move {
-			if !screen.active() {
+			if !screen.owns_submission(&intent) {
 				return;
 			}
+			let permit = if let Some(check) = check {
+				let admission = check.await;
+				if !screen.owns_submission(&intent) {
+					if let Ok(unused) = admission {
+						unused.settle().await;
+					}
+					return;
+				}
+				match admission {
+					Ok(permit) => permit,
+					Err(message) => {
+						screen.message.set(Some(message));
+						screen.stage.set(Stage::Editing(chart));
+						return;
+					}
+				}
+			} else {
+				admission::Permit::disabled()
+			};
 
 			let date = wire_date(prepared.date);
 			let confirmation = JournalDraftConfirmation {
@@ -448,6 +574,9 @@ impl Screen {
 				lines: &prepared.lines,
 			};
 			let mut id = draft.id;
+			// request_once can reject a stale session before calling its closure.
+			// After the first dispatch, interruptions must leave the token open.
+			let mut dispatched = false;
 			if save_first {
 				let creating = id.is_none();
 				if creating
@@ -455,13 +584,18 @@ impl Screen {
 						.session
 						.begin_journal_create(screen.generation, &screen.entity_id)
 				{
-					screen.stage.set(Stage::Recovery(UNKNOWN_CREATE));
+					if screen.owns_submission(&intent) {
+						screen.stage.set(Stage::Recovery(UNKNOWN_CREATE));
+					}
+					permit.settle().await;
 					return;
 				}
 
+				screen.stage.set(Stage::Saving(intent.clone()));
 				let result = screen
 					.session
 					.request_once(screen.generation, |client, token| {
+						dispatched = true;
 						let expected_id = id.as_deref();
 						let screen = &screen;
 						let confirmation = &confirmation;
@@ -498,13 +632,27 @@ impl Screen {
 					})
 					.await;
 
-				if creating && (result.is_ok() || result.as_ref().is_err_and(refused)) {
+				if !dispatched {
+					if creating {
+						screen
+							.session
+							.finish_journal_create(screen.generation, &screen.entity_id);
+					}
+					permit.settle().await;
+					return;
+				}
+
+				// A detached editor cannot replace its kept new entry with the
+				// returned ID. Do not let reopening that entry create a duplicate.
+				let current = screen.owns_submission(&intent);
+				let definitive_refusal = result.as_ref().is_err_and(refused);
+				if creating && ((current && result.is_ok()) || definitive_refusal) {
 					screen
 						.session
 						.finish_journal_create(screen.generation, &screen.entity_id);
 				}
 
-				if !screen.active() {
+				if !current {
 					return;
 				}
 
@@ -521,6 +669,9 @@ impl Screen {
 					}
 					Err(error) => {
 						screen.mutation_error(error, chart, false, creating);
+						if definitive_refusal {
+							permit.settle().await;
+						}
 						return;
 					}
 				}
@@ -529,13 +680,21 @@ impl Screen {
 			let Some(id) = id else { return };
 			if !post {
 				screen.open_journal(id);
+				permit.settle().await;
 				return;
 			}
 
-			screen.stage.set(Stage::Posting);
+			if !screen.owns_submission(&intent) {
+				if !dispatched {
+					permit.settle().await;
+				}
+				return;
+			}
+			screen.stage.set(Stage::Posting(intent.clone()));
 			let result = screen
 				.session
 				.request_once(screen.generation, |client, token| {
+					dispatched = true;
 					let screen = &screen;
 					let id = &id;
 					let confirmation = &confirmation;
@@ -555,21 +714,35 @@ impl Screen {
 				})
 				.await;
 
-			if screen.active() {
-				match result {
-					Ok(()) => screen.open_journal(id),
-					Err(SessionError::Request(Error::Server {
-						status: 400,
-						exception: Some(ServerException::JournalDraftChanged),
-					})) => screen.stage.set(Stage::Recovery(DRAFT_CHANGED)),
-					Err(error) => screen.mutation_error(error, chart, true, false),
+			if !dispatched {
+				permit.settle().await;
+				return;
+			}
+			if !screen.owns_submission(&intent) {
+				return;
+			}
+			match result {
+				Ok(()) => screen.open_journal(id),
+				Err(SessionError::Request(Error::Server {
+					status: 400 | 409,
+					exception: Some(ServerException::JournalDraftChanged),
+				})) => screen.stage.set(Stage::Recovery(DRAFT_CHANGED)),
+				Err(error) => {
+					let definitive = refused(&error);
+					screen.mutation_error(error, chart, true, false);
+					if !definitive {
+						return;
+					}
 				}
 			}
+			permit.settle().await;
 		});
 	}
 
 	fn mutation_error(&self, error: SessionError, chart: Arc<Chart>, post: bool, create: bool) {
-		if let Some(message) = crate::services::books::refusal(&error) {
+		if refused(&error)
+			&& let Some(message) = crate::services::books::refusal(&error)
+		{
 			self.message.set(Some(message));
 			self.stage.set(Stage::Editing(chart));
 		} else if refused(&error) {
@@ -634,7 +807,7 @@ fn leave_editor(navigation: &Navigation, entity_id: &str, journal_id: Option<&st
 // the API returns 400 for a serialized validation failure and 401/403
 // before endpoint dispatch. A transport failure, 5xx or malformed success
 // can happen after the write and must never reopen the submit controls.
-fn refused(error: &SessionError) -> bool {
+pub(crate) fn refused(error: &SessionError) -> bool {
 	matches!(
 		error,
 		SessionError::Request(
@@ -656,9 +829,6 @@ fn refused(error: &SessionError) -> bool {
 }
 
 pub(super) fn page(entity_id: &str, journal_id: Option<&str>, navigation: &Navigation) -> Element {
-	if let Err(reason) = crate::services::books::access(entity_id) {
-		return Text(reason).class("p-4");
-	}
 	let title = if journal_id.is_some() {
 		"Edit entry"
 	} else {
@@ -699,6 +869,22 @@ pub(super) fn page(entity_id: &str, journal_id: Option<&str>, navigation: &Navig
 	};
 	let generation = session.generation();
 	let key = (entity_id, journal_id, generation);
+	let stage = remember_keyed(&key, || Stage::Loading);
+	// Access can change while admission is pending, before its task resumes.
+	// Show only the exit and recovery notice, without loading membership or
+	// rendering any of the old budget's data.
+	if let Some(intent) = stage.get().submission()
+		&& session.is_signed_in()
+		&& !intent.access_unchanged(&session, entity_id)
+	{
+		stage.set(Stage::Recovery(ACCESS_CHANGED));
+	}
+	if matches!(stage.get_untracked(), Stage::Recovery(ACCESS_CHANGED)) {
+		return fallback(Status(ACCESS_CHANGED));
+	}
+	if let Err(reason) = crate::services::books::access(entity_id) {
+		return Text(reason).class("p-4");
+	}
 	let screen = Screen {
 		navigation: navigation.clone(),
 		route,
@@ -706,7 +892,7 @@ pub(super) fn page(entity_id: &str, journal_id: Option<&str>, navigation: &Navig
 		journal_id: journal_id.map(str::to_owned),
 		session,
 		generation,
-		stage: remember_keyed(&key, || Stage::Loading),
+		stage,
 		draft: remember_keyed(&key, || None),
 		date_picker: DatePicker::new(&key),
 		keypad: remember_keyed(&key, || None),

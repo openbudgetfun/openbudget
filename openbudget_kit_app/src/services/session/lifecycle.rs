@@ -374,10 +374,13 @@ impl Session {
 		let previous = {
 			let mut state = self.lock_state();
 			let generation = state.generation.wrapping_add(1);
+			// Detached requests can outlive sign-out and still own their guards.
+			let active_requests = state.active_requests;
 			let previous = std::mem::replace(
 				&mut *state,
 				State {
 					generation,
+					active_requests,
 					..State::default()
 				},
 			);

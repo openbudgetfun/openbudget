@@ -1,5 +1,6 @@
 //! One application shared by the browser, server, and native runners.
 
+mod admission;
 #[cfg(any(test, all(target_arch = "wasm32", feature = "native")))]
 mod commands;
 pub mod components;

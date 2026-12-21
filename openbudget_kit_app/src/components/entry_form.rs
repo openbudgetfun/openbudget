@@ -16,6 +16,8 @@
 	)
 ))]
 mod providers;
+#[cfg(test)]
+mod tests;
 
 use std::sync::Arc;
 
@@ -28,6 +30,7 @@ use openbudget_api::AuthSuccess;
 use openbudget_api::Error;
 use openbudget_api::ServerException;
 
+use crate::admission;
 use crate::components::calm;
 use crate::components::calm_forms;
 use crate::components::sketch::HandButton;
@@ -275,21 +278,187 @@ pub(crate) enum After {
 	Stay,
 }
 
+// One intent owns the form across admission, the interactive exchange and
+// saving the session. A cancelled callback cannot unlock its replacement.
+type Busy = RwSignal<Option<Arc<()>>>;
+
+const CREATION_PAUSED: &str =
+	"Account creation paused. Check for an app update or sign in to an existing account.";
+
+#[derive(Clone)]
+struct Entry {
+	session: Session,
+	navigation: Navigation,
+	route: Route,
+	generation: u64,
+	busy: Busy,
+	problem: RwSignal<Problem>,
+}
+
+impl Entry {
+	fn new(
+		session: &Session,
+		navigation: &Navigation,
+		busy: Busy,
+		problem: RwSignal<Problem>,
+	) -> Self {
+		Self {
+			session: session.clone(),
+			navigation: navigation.clone(),
+			route: navigation.current(),
+			generation: session.generation(),
+			busy,
+			problem,
+		}
+	}
+
+	fn same_screen(&self) -> bool {
+		self.navigation.current() == self.route && self.session.generation() == self.generation
+	}
+
+	fn ready(&self) -> bool {
+		self.same_screen() && self.busy.try_get_untracked() == Some(None)
+	}
+
+	fn start(&self) -> Option<Interaction> {
+		if !self.ready() {
+			return None;
+		}
+		let ticket = Arc::new(());
+		self.busy.set(Some(ticket.clone()));
+		self.problem.set(None);
+		Some(Interaction {
+			entry: self.clone(),
+			ticket,
+			permit: None,
+		})
+	}
+}
+
+struct Interaction {
+	entry: Entry,
+	ticket: Arc<()>,
+	permit: Option<admission::Permit>,
+}
+
+impl Interaction {
+	fn owns(&self) -> bool {
+		self.entry.busy.try_with_untracked(|slot| {
+			slot.as_ref()
+				.is_some_and(|id| Arc::ptr_eq(id, &self.ticket))
+		}) == Some(true)
+	}
+
+	fn current(&self) -> bool {
+		self.owns() && self.entry.same_screen()
+	}
+
+	async fn admit(&mut self, creating: bool) -> bool {
+		if !self.current() {
+			return false;
+		}
+		let check = if creating {
+			admission::check()
+		} else {
+			admission::recovery()
+		};
+		if let Some(check) = check {
+			match check.await {
+				Ok(permit) => self.permit = Some(permit),
+				Err(_) if creating => {
+					if self.current() {
+						self.entry
+							.problem
+							.set(Some((Part::Form, CREATION_PAUSED.into())));
+					}
+					return false;
+				}
+				// Missing rollout support must never lock someone out of their account.
+				Err(_) => {}
+			}
+		}
+		if !self.current() {
+			self.finish();
+			return false;
+		}
+		true
+	}
+
+	fn finish(&mut self) {
+		if let Some(permit) = self.permit.take() {
+			tasks::spawn(permit.settle());
+		}
+	}
+
+	fn failed(&mut self, error: &Error) {
+		// Timeouts and disconnected clients do not prove refusal.
+		if let Error::Server { status, .. } = *error
+			&& (400..500).contains(&status)
+			&& !matches!(status, 408 | 499)
+		{
+			self.finish();
+		}
+	}
+
+	// A stale, successful reply needs no further work. A lost reply may
+	// have changed the account, so leave its hold outstanding.
+	fn received<T>(&mut self, result: &Result<T, Error>) -> bool {
+		let current = self.current();
+		match result {
+			Err(error) => self.failed(error),
+			Ok(_) if !current => self.finish(),
+			Ok(_) => {}
+		}
+		current
+	}
+
+	// A successful save advances the generation exactly once. Only the
+	// accepted account may continue on this route.
+	async fn save(&mut self, credentials: AuthSuccess) -> Result<bool, ()> {
+		if !self.current() {
+			self.finish();
+			return Ok(false);
+		}
+		let account = credentials.auth_user_id.clone();
+		let generation = self.entry.generation;
+		self.entry
+			.session
+			.sign_in_persisted(credentials, generation)
+			.await
+			.map_err(|_| ())?;
+		self.finish();
+		Ok(self.owns()
+			&& self.entry.navigation.current() == self.entry.route
+			&& self.entry.session.generation() == generation.wrapping_add(1)
+			&& self.entry.session.account_id().as_ref() == Some(&account))
+	}
+}
+
+impl Drop for Interaction {
+	fn drop(&mut self) {
+		// Interrupted or ambiguous work has no proof of completion.
+		if self.owns() {
+			self.entry.busy.try_set(None);
+		}
+	}
+}
+
 /// What the sign-in form holds between renders.
 #[derive(Clone, Copy)]
 pub(crate) struct SignIn {
 	password: RwSignal<String>,
-	busy: RwSignal<bool>,
+	busy: Busy,
 	problem: RwSignal<Problem>,
 	fields: Fields,
 }
 
 impl SignIn {
 	pub(crate) fn remembered(key: &str) -> Self {
+		let key = (key, session::current().map(|session| session.generation()));
 		Self {
-			password: remember_keyed(&(key.to_owned(), "password"), String::new),
-			busy: remember_keyed(&(key.to_owned(), "busy"), || false),
-			problem: remember_keyed(&(key.to_owned(), "problem"), || None),
+			password: remember_keyed(&(key, "password"), String::new),
+			busy: remember_keyed(&(key, "busy"), || None),
+			problem: remember_keyed(&(key, "problem"), || None),
 			fields: Fields::new(),
 		}
 	}
@@ -334,15 +503,13 @@ pub(crate) fn sign_in_form(
 	state: SignIn,
 	after: After,
 ) -> Element {
+	let entry = Entry::new(session, navigation, state.busy, state.problem);
 	let providers = matches!(after, After::Home)
-		.then(|| provider_buttons(navigation, session, state.busy, state.problem))
+		.then(|| provider_buttons(&entry))
 		.flatten();
-	let submit: Arc<dyn Fn() + Send + Sync> = {
-		let navigation = navigation.clone();
-		let session = session.clone();
-		Arc::new(move || sign_in(&navigation, &session, state, after.clone()))
-	};
-	let busy = state.busy.get();
+	let submit: Arc<dyn Fn() + Send + Sync> =
+		{ Arc::new(move || sign_in(&entry, state, after.clone())) };
+	let busy = state.busy.get().is_some();
 	let form_error = error_for(&state.problem.get(), Part::Form);
 	View()
 		.class("gap-4")
@@ -373,28 +540,23 @@ pub(crate) fn sign_in_form(
 		.children(providers)
 }
 
-fn provider_buttons(
-	_navigation: &Navigation,
-	_session: &Session,
-	_busy: RwSignal<bool>,
-	_problem: RwSignal<Problem>,
-) -> Option<Element> {
+fn provider_buttons(_entry: &Entry) -> Option<Element> {
 	#[cfg(all(
 		target_arch = "wasm32",
 		not(feature = "extension"),
 		any(feature = "native", feature = "web")
 	))]
-	if !_session.restoring() {
-		return providers::buttons(_navigation, _session, _busy, _problem);
+	if !_entry.session.restoring() {
+		return providers::buttons(_entry);
 	}
 	None
 }
 
-fn sign_in(navigation: &Navigation, session: &Session, state: SignIn, after: After) {
-	if state.busy.get_untracked() {
+fn sign_in(entry: &Entry, state: SignIn, after: After) {
+	if !entry.ready() {
 		return;
 	}
-	let email = session.entry_email.get_untracked().trim().to_owned();
+	let email = entry.session.entry_email.get_untracked().trim().to_owned();
 	let password = state.password.get_untracked();
 	if let Some(message) = check_email(&email) {
 		state.fields.report(state.problem, Part::Email, message);
@@ -406,26 +568,36 @@ fn sign_in(navigation: &Navigation, session: &Session, state: SignIn, after: Aft
 			.report(state.problem, Part::Password, "Enter your password.".into());
 		return;
 	}
-	state.busy.set(true);
-	state.problem.set(None);
-	let navigation = navigation.clone();
-	let session = session.clone();
-	let route = navigation.current();
-	let generation = session.generation();
+	let Some(mut interaction) = entry.start() else {
+		return;
+	};
+	let session = entry.session.clone();
+	let navigation = entry.navigation.clone();
 	tasks::spawn(async move {
-		let result = session.client().sign_in(&email, &password).await;
-		let current = || {
-			navigation.current() == route
-				&& session.generation() == generation
-				&& state.busy.try_get_untracked() == Some(true)
+		if !interaction.admit(false).await {
+			return;
+		}
+		let unchanged = || {
+			session.entry_email.get_untracked().trim() == email
+				&& state.password.try_with_untracked(|text| text == &password) == Some(true)
 		};
-		if !current() {
+		if !unchanged() {
+			interaction.finish();
+			return;
+		}
+		let result = session.client().sign_in(&email, &password).await;
+		if !interaction.received(&result) {
+			return;
+		}
+		if !unchanged() {
+			if result.is_ok() {
+				interaction.finish();
+			}
 			return;
 		}
 		let credentials = match result {
 			Ok(credentials) => credentials,
 			Err(error) => {
-				state.busy.set(false);
 				let (part, message) = match failure(&error) {
 					Failure::Away(message) => (Part::Form, message.into()),
 					Failure::Refused(_) => {
@@ -448,7 +620,8 @@ fn sign_in(navigation: &Navigation, session: &Session, state: SignIn, after: Aft
 					.entity(&credentials.token, entity_id)
 					.await
 					.ok();
-				if !current() {
+				if !interaction.current() || !unchanged() {
+					interaction.finish();
 					return;
 				}
 				entity.map(|entity| (route.clone(), entity))
@@ -457,25 +630,18 @@ fn sign_in(navigation: &Navigation, session: &Session, state: SignIn, after: Aft
 		};
 		let same_account = session.is_account(&credentials.auth_user_id);
 		state.password.set(String::new());
-		if session
-			.sign_in_persisted(credentials, generation)
-			.await
-			.is_err()
-		{
-			if current() {
-				state.busy.set(false);
+		match interaction.save(credentials).await {
+			Ok(true) => {}
+			Err(()) if interaction.current() => {
 				state.fields.report(
 					state.problem,
 					Part::Form,
 					"OpenBudget could not save your session. Try again.".into(),
 				);
+				return;
 			}
-			return;
+			_ => return,
 		}
-		if navigation.current() != route || state.busy.try_get_untracked() != Some(true) {
-			return;
-		}
-		state.busy.set(false);
 		session.remember_email(&email);
 		match (after, destination) {
 			(After::Route { .. }, Some((route, entity))) => {
@@ -566,7 +732,7 @@ pub(crate) struct EmailCodeFlow {
 	password: RwSignal<String>,
 	request_id: RwSignal<String>,
 	token: RwSignal<String>,
-	busy: RwSignal<bool>,
+	busy: Busy,
 	problem: RwSignal<Problem>,
 	/// Said quietly after a new code is sent.
 	notice: RwSignal<Option<String>>,
@@ -574,14 +740,14 @@ pub(crate) struct EmailCodeFlow {
 }
 
 impl EmailCodeFlow {
-	fn remembered(key: &'static str) -> Self {
+	fn remembered(key: (&'static str, u64)) -> Self {
 		Self {
 			step: remember_keyed(&(key, "step"), || EmailCodeStep::Email),
 			code: remember_keyed(&(key, "code"), String::new),
 			password: remember_keyed(&(key, "password"), String::new),
 			request_id: remember_keyed(&(key, "request_id"), String::new),
 			token: remember_keyed(&(key, "token"), String::new),
-			busy: remember_keyed(&(key, "busy"), || false),
+			busy: remember_keyed(&(key, "busy"), || None),
 			problem: remember_keyed(&(key, "problem"), || None),
 			notice: remember_keyed(&(key, "notice"), || None),
 			fields: Fields::new(),
@@ -603,35 +769,49 @@ impl EmailCodeFlow {
 	}
 
 	/// Sends this step, or a new code when `resend` is set.
-	fn send(self, session: &Session, navigation: &Navigation, config: EmailCodeConfig, resend: bool) {
-		if self.busy.get_untracked() {
+	fn send(self, entry: &Entry, config: EmailCodeConfig, shown: EmailCodeStep, resend: bool) {
+		if !entry.ready()
+			|| entry.route != config.kind.route()
+			|| self.step.try_get_untracked() != Some(shown)
+		{
 			return;
 		}
-		let step = if resend {
-			EmailCodeStep::Email
-		} else {
-			self.step.get_untracked()
-		};
+		let step = if resend { EmailCodeStep::Email } else { shown };
 		if step == EmailCodeStep::Changed {
 			return;
 		}
+		let session = entry.session.clone();
 		let email = session.entry_email.get_untracked().trim().to_owned();
 		if let Some((part, message)) = self.problem(step, &email, config.missing_password) {
 			self.fields.report(self.problem, part, message);
 			return;
 		}
-		self.busy.set(true);
-		self.problem.set(None);
+		let Some(mut interaction) = entry.start() else {
+			return;
+		};
 		self.notice.set(None);
-		let session = session.clone();
-		let navigation = navigation.clone();
+		let navigation = entry.navigation.clone();
 		let code = self.code.get_untracked().trim().to_owned();
 		let password = self.password.get_untracked();
 		let request = self.request_id.get_untracked();
 		let token = self.token.get_untracked();
-		let generation = session.generation();
-		let expected_route = config.kind.route();
 		tasks::spawn(async move {
+			// Verifying an existing challenge and resetting access are recovery.
+			// Starting a registration or creating the account is new work.
+			let creating = config.kind == EmailCodeKind::Register && step != EmailCodeStep::Code;
+			if !interaction.admit(creating).await {
+				return;
+			}
+			if self.step.try_get_untracked() != Some(shown)
+				|| session.entry_email.get_untracked().trim() != email
+				|| self.request_id.get_untracked() != request
+				|| self.token.get_untracked() != token
+				|| self.code.get_untracked().trim() != code
+				|| self.password.get_untracked() != password
+			{
+				interaction.finish();
+				return;
+			}
 			let client = session.client();
 			let result = match (config.kind, step) {
 				(EmailCodeKind::Register, EmailCodeStep::Email) => {
@@ -671,82 +851,74 @@ impl EmailCodeFlow {
 						.map(|()| EmailCodeOutcome::PasswordChanged)
 				}
 			};
-			let here = || {
-				navigation.current() == expected_route
-					&& self.busy.try_get_untracked() == Some(true)
-			};
-			if !here() {
+			if !interaction.received(&result) {
 				return;
 			}
-			match result {
+			let credentials = match result {
 				Ok(EmailCodeOutcome::CodeSent(id)) => {
-					self.busy.set(false);
+					interaction.finish();
+					if session.entry_email.get_untracked().trim() != email {
+						return;
+					}
 					self.request_id.set(id);
+					self.token.set(String::new());
 					self.code.set(String::new());
 					if resend {
 						self.notice.set(Some((config.resend_notice)(&email)));
 					}
 					self.step.set(EmailCodeStep::Code);
+					return;
 				}
 				Ok(EmailCodeOutcome::Verified(token)) => {
-					self.busy.set(false);
+					interaction.finish();
 					self.token.set(token);
 					self.code.set(String::new());
 					self.step.set(EmailCodeStep::Password);
+					return;
 				}
-				Ok(EmailCodeOutcome::Registered(credentials)) => {
-					self.busy.set(false);
-					self.password.set(String::new());
-					self.token.set(String::new());
-					if session
-						.sign_in_persisted(credentials, generation)
-						.await
-						.is_err()
-					{
-						self.fields.report(
-							self.problem,
-							Part::Form,
-							"OpenBudget could not save your session. Sign in to continue.".into(),
-						);
-						return;
-					}
-					session.remember_email(&email);
-					navigation.replace(Home);
-				}
+				Ok(EmailCodeOutcome::Registered(credentials)) => credentials,
 				Ok(EmailCodeOutcome::PasswordChanged) => {
-					// Sign in with the new password, so the next screen is
-					// the budget rather than another form.
-					let signed_in = client.sign_in(&email, &password).await;
-					if !here() {
+					// Keep the same permit through the existing one-time sign-in.
+					let login = client.sign_in(&email, &password).await;
+					if !interaction.received(&login) {
 						return;
 					}
-					self.busy.set(false);
-					self.password.set(String::new());
-					self.token.set(String::new());
-					match signed_in {
-						Ok(credentials) => {
-							if session
-								.sign_in_persisted(credentials, generation)
-								.await
-								.is_err()
-							{
-								self.step.set(EmailCodeStep::Changed);
-								return;
-							}
-							session.remember_email(&email);
-							navigation.replace(Home);
-						}
-						Err(_) => self.step.set(EmailCodeStep::Changed),
-					}
+					let Ok(credentials) = login else {
+						self.password.set(String::new());
+						self.token.set(String::new());
+						self.step.set(EmailCodeStep::Changed);
+						return;
+					};
+					credentials
 				}
 				Err(error) => {
-					self.busy.set(false);
 					let (part, message) = match failure(&error) {
 						Failure::Away(message) => (Part::Form, message.into()),
 						Failure::Refused(exception) => (config.refused)(step, exception),
 					};
 					self.fields.report(self.problem, part, message);
+					return;
 				}
+			};
+			self.password.set(String::new());
+			self.token.set(String::new());
+			match interaction.save(credentials).await {
+				Ok(true) => {
+					session.remember_email(&email);
+					navigation.replace(Home);
+				}
+				Err(()) if interaction.current() => {
+					if config.kind == EmailCodeKind::ResetPassword {
+						self.step.set(EmailCodeStep::Changed);
+					} else {
+						self.fields.report(
+							self.problem,
+							Part::Form,
+							"OpenBudget could not save your session. Sign in to continue.".into(),
+						);
+					}
+				}
+				_ => {}
 			}
 		});
 	}
@@ -757,15 +929,15 @@ impl EmailCodeFlow {
 		let Some(session) = session::current() else {
 			return Alert(session::unavailable_message()).class("p-6");
 		};
-		let form = Self::remembered(config.kind.key());
+		let form = Self::remembered((config.kind.key(), session.generation()));
 		let step = form.step.get();
-		let busy = form.busy.get();
+		let busy = form.busy.get().is_some();
 		let problem = form.problem.get();
 		let email = session.entry_email.get();
+		let entry = Entry::new(&session, navigation, form.busy, form.problem);
 		let submit: Arc<dyn Fn() + Send + Sync> = {
-			let session = session.clone();
-			let navigation = navigation.clone();
-			Arc::new(move || form.send(&session, &navigation, config, false))
+			let entry = entry.clone();
+			Arc::new(move || form.send(&entry, config, step, false))
 		};
 
 		let (number, hint) = match step {
@@ -841,22 +1013,26 @@ impl EmailCodeFlow {
 		};
 		let again = (step != EmailCodeStep::Email).then(|| {
 			let resend = {
-				let session = session.clone();
-				let navigation = navigation.clone();
-				move || form.send(&session, &navigation, config, true)
+				let entry = entry.clone();
+				move || form.send(&entry, config, step, true)
 			};
 			View()
 				.class("gap-1 md:flex-row md:flex-wrap md:gap-x-6")
 				.child(onward("Send a new code").on_press(resend))
 				.child(onward("Use a different email").on_press(move || {
+					form.busy.set(None);
 					form.problem.set(None);
 					form.notice.set(None);
+					form.request_id.set(String::new());
+					form.code.set(String::new());
+					form.token.set(String::new());
+					form.password.set(String::new());
 					form.step.set(EmailCodeStep::Email);
 				}))
 		});
 		let to_login = navigation.clone();
 		let providers = (config.kind == EmailCodeKind::Register && step == EmailCodeStep::Email)
-			.then(|| provider_buttons(navigation, &session, form.busy, form.problem))
+			.then(|| provider_buttons(&entry))
 			.flatten();
 		let show_persistence = config.show_browser_persistence
 			&& (step == EmailCodeStep::Password || providers.is_some());

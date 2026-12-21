@@ -1308,6 +1308,7 @@ async fn mixed_budgets_keep_their_names_and_record_exact_yen_spending() {
 	purchase["input"]["payeeName"] = json!("Market");
 	let mut posted_purchase = posted("travel", "Travel card", "JPY", -1200, "Market");
 	posted_purchase["transaction"]["date"] = json!(older_wire);
+	posted_purchase["lines"] = purchase["input"]["lines"].clone();
 	let (session, server) = fixture_requests(
 		vec![
 			login_request(),

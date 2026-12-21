@@ -7,6 +7,8 @@
 //! wide window the entry sits beside the register it was chosen from; on a
 //! phone it has the page to itself.
 use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
+use std::sync::atomic::Ordering;
 
 use chrono::NaiveDate;
 use leptoskit::native::FocusRequest;
@@ -28,6 +30,7 @@ use openbudget_api::ledger::LedgerAccount;
 use openbudget_api::ledger::LedgerPeriodLock;
 use openbudget_api::receipt::ReceiptSummary;
 
+use crate::admission;
 use crate::components::books_chrome;
 use crate::components::books_chrome::Segment;
 use crate::components::calm::Rule;
@@ -97,17 +100,62 @@ enum ReceiptLoad {
 	Failed,
 }
 
-/// What the entry's actions are doing.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// The account and budget that offered this confirmation. Access for a
+/// non-owner is still decided by books::access when offering the action.
+#[derive(Clone)]
+struct Access {
+	generation: u64,
+	account: String,
+	owner: Option<String>,
+	// The task must remember a loss of access even after the view is disposed.
+	invalidated: Arc<AtomicBool>,
+}
+
+impl Access {
+	fn unchanged(&self, session: &session::Session, route: &JournalDetail) -> bool {
+		// Deep links can have verified membership without a cached budget.
+		// Always bind the owner from the entry load and reject conflicting
+		// session metadata, including an archive while admission is pending.
+		let Some(owner) = &self.owner else {
+			return false;
+		};
+		!self.invalidated.load(Ordering::Relaxed)
+			&& session.generation() == self.generation
+			&& session.is_signed_in()
+			&& session.is_account(&self.account)
+			&& !owner.is_empty()
+			&& session
+				.budget_entity(&route.entity_id)
+				.is_none_or(|entity| &entity.owner_id == owner && entity.archived_at.is_none())
+	}
+}
+
+#[derive(Clone)]
 enum Act {
 	Idle,
-	ConfirmPost,
+	ConfirmPost(Access),
 	ConfirmDelete,
 	Deleting,
-	ConfirmReverse,
-	Posting,
-	Reversing,
+	ConfirmReverse(Access),
+	Checking(Access),
+	Posting(Access),
+	Reversing(Access),
 	Failed(&'static str),
+	Recovery(&'static str),
+	AccessChanged,
+}
+
+impl Act {
+	fn access(&self) -> Option<&Access> {
+		match self {
+			Self::ConfirmPost(access)
+			| Self::ConfirmReverse(access)
+			| Self::Checking(access)
+			| Self::Posting(access)
+			| Self::Reversing(access) => Some(access),
+			_ => None,
+		}
+	}
 }
 
 fn detail_row(label: &str, value: &str, figures: bool) -> Element {
@@ -269,45 +317,113 @@ struct Entry {
 	incomplete: RwSignal<bool>,
 	calendar: crate::components::calendar::DatePicker,
 	data: RwSignal<Option<DetailData>>,
+	loaded_owner: RwSignal<Option<String>>,
 	receipts: RwSignal<ReceiptLoad>,
 	status: RwSignal<String>,
-	busy: RwSignal<bool>,
+	loading: RwSignal<Option<Arc<()>>>,
 	/// The budget's today, for dating a reversal.
 	today: RwSignal<Option<NaiveDate>>,
-	act: RwSignal<Act>,
+	act: RwSignal<Arc<Act>>,
 	/// Whether this entry was posted from this page, so focus can follow
 	/// the confirmation it replaces instead of falling to the page.
 	posted_here: RwSignal<bool>,
 }
 
-fn load(session: session::Session, navigation: Navigation, route: JournalDetail, entry: Entry, quiet: bool) {
+impl Entry {
+	// A delayed event may still name the same button on a different
+	// confirmation. Only the exact action which rendered it can advance.
+	fn current(self, expected: &Arc<Act>) -> bool {
+		self.act
+			.try_get_untracked()
+			.is_some_and(|act| Arc::ptr_eq(&act, expected))
+	}
+
+	fn active(
+		self,
+		expected: &Arc<Act>,
+		session: &session::Session,
+		navigation: &Navigation,
+		route: &JournalDetail,
+	) -> bool {
+		let Some(access) = expected.access() else {
+			return false;
+		};
+		if !self.current(expected)
+			|| navigation.current() != crate::routes::Route::JournalDetail(route.clone())
+			|| session.generation() != access.generation
+			|| !session.is_signed_in()
+		{
+			return false;
+		}
+		if !access.unchanged(session, route) {
+			self.act.set(Arc::new(Act::AccessChanged));
+			return false;
+		}
+		true
+	}
+
+	fn transition(self, from: &Arc<Act>, to: Act) -> impl Fn() + Send + Sync + 'static {
+		let from = from.clone();
+		move || {
+			if self.current(&from) {
+				self.act.set(Arc::new(to.clone()));
+			}
+		}
+	}
+}
+
+fn load(
+	session: session::Session,
+	navigation: Navigation,
+	route: JournalDetail,
+	entry: Entry,
+	quiet: bool,
+) {
 	let Entry {
 		data,
 		receipts,
 		status,
-		busy,
+		loading,
 		today,
 		act,
 		..
 	} = entry;
-	if busy.get_untracked() {
+	if loading.get_untracked().is_some() {
 		return;
 	}
-	busy.set(true);
+	// A post can supersede a quiet read, including its pending receipt read.
+	let request = Arc::new(());
+	loading.set(Some(request.clone()));
+	let owns_read = move || {
+		loading
+			.try_get_untracked()
+			.flatten()
+			.is_some_and(|id| Arc::ptr_eq(&id, &request))
+	};
 	if !quiet || data.get_untracked().is_none() {
 		data.set(None);
-		act.set(Act::Idle);
+		act.set(Arc::new(Act::Idle));
 		receipts.set(ReceiptLoad::Loading);
 		status.set("Loading book entry…".into());
 	}
+	let initial = act.get_untracked();
 	let generation = session.generation();
 	let memory = session.books_memory();
 	tasks::spawn(async move {
 		let expected = route.clone();
+		let keep = |page: &[Journal]| {
+			if owns_read()
+				&& entry.current(&initial)
+				&& session.generation() == generation
+				&& navigation.current() == crate::routes::Route::JournalDetail(expected.clone())
+			{
+				memory.offer(&expected.entity_id, page);
+			}
+		};
 		let result = session
-			.request(move |client, token| {
+			.request(|client, token| {
 				let route = route.clone();
-				let memory = memory.clone();
+				let keep = &keep;
 				async move {
 					// Locate the journal in this entity before requesting its lines.
 					let Some(journal) = find_journal_keeping(
@@ -315,7 +431,7 @@ fn load(session: session::Session, navigation: Navigation, route: JournalDetail,
 						&token,
 						&route.entity_id,
 						&route.journal_id,
-						|page| memory.offer(&route.entity_id, page),
+						keep,
 					)
 					.await?
 					else {
@@ -356,11 +472,12 @@ fn load(session: session::Session, navigation: Navigation, route: JournalDetail,
 						},
 						entity_today(&entity.time_zone),
 						incomplete,
+						entity.archived_at.is_none().then_some(entity.owner_id),
 					)))
 				}
 			})
 			.await;
-		if busy.try_get_untracked().is_none()
+		if !owns_read()
 			|| navigation.current() != crate::routes::Route::JournalDetail(expected.clone())
 		{
 			return;
@@ -371,11 +488,23 @@ fn load(session: session::Session, navigation: Navigation, route: JournalDetail,
 			}
 			return;
 		}
+		// An action may have started (and even been cancelled) during the read.
+		// Never replace the entry or reversal date under that confirmation.
+		if quiet && !entry.current(&initial) {
+			loading.set(None);
+			return;
+		}
+		if quiet && result.is_ok() {
+			// Callbacks from the previous entry must not open a confirmation
+			// against newly displayed data.
+			act.set(Arc::new(Act::Idle));
+		}
 		match result {
-			Ok(Some((value, day, incomplete))) => {
+			Ok(Some((value, day, incomplete, owner))) => {
 				entry.incomplete.set(incomplete);
+				entry.loaded_owner.set(owner);
 				data.set(Some(value));
-				if act.get_untracked() == Act::Idle {
+				if matches!(act.get_untracked().as_ref(), Act::Idle) {
 					today.set(day);
 				}
 				status.set(String::new());
@@ -389,7 +518,7 @@ fn load(session: session::Session, navigation: Navigation, route: JournalDetail,
 				} else {
 					"Could not load book entry.".into()
 				});
-				busy.set(false);
+				loading.set(None);
 				return;
 			}
 		}
@@ -407,11 +536,11 @@ fn load(session: session::Session, navigation: Navigation, route: JournalDetail,
 				}
 			})
 			.await;
-		if busy.try_get_untracked().is_some()
+		if owns_read()
 			&& session.generation() == generation
 			&& navigation.current() == crate::routes::Route::JournalDetail(expected.clone())
 		{
-			busy.set(false);
+			loading.set(None);
 			if let Ok(list) = &result {
 				session
 					.books_memory()
@@ -427,148 +556,222 @@ fn load(session: session::Session, navigation: Navigation, route: JournalDetail,
 	});
 }
 
-/// Why a server refused or failed a change, in words.
-fn mutation_message(error: &SessionError, posting: bool) -> &'static str {
-	if let Some(message) = crate::services::books::refusal(error) {
-		return message;
+enum Change {
+	Post(Arc<crate::journal_editor::Reviewed>),
+	Reverse(NaiveDate),
+}
+
+impl Change {
+	fn sending(&self, access: &Access) -> Act {
+		match self {
+			Self::Post(_) => Act::Posting(access.clone()),
+			Self::Reverse(_) => Act::Reversing(access.clone()),
+		}
 	}
-	match error {
-		SessionError::Request(Error::Server {
-			exception: Some(ServerException::JournalDraftChanged),
-			..
-		}) => "This draft changed since it was opened. Reload it to review the latest version.",
-		SessionError::Request(Error::Server { .. }) if posting => {
-			"The server refused to post this entry. Review it and try again."
+
+	// A stale draft is a proved refusal, but requires a fresh read.
+	fn refusal(&self, error: &SessionError) -> Option<Act> {
+		if matches!(self, Self::Post(_))
+			&& matches!(
+				error,
+				SessionError::Request(Error::Server {
+					status: 400 | 409,
+					exception: Some(ServerException::JournalDraftChanged),
+				})
+			) {
+			return Some(Act::Recovery(
+				"This draft changed since it was opened. Reload it to review the latest version.",
+			));
 		}
-		SessionError::Request(Error::Server { .. }) => {
-			"The server refused to reverse this entry. Review it and try again."
+		if crate::journal_editor::refused(error) {
+			return Some(Act::Failed(
+				crate::services::books::refusal(error).unwrap_or(match self {
+					Self::Post(_) => {
+						"The server refused to post this entry. Review it and try again."
+					}
+					Self::Reverse(_) => {
+						"The server refused to reverse this entry. Review it and try again."
+					}
+				}),
+			));
 		}
-		_ if posting => "Could not post the entry. Check your connection and try again.",
-		_ => "Could not reverse the entry. Check your connection and try again.",
+		None
+	}
+
+	fn uncertain(&self) -> Act {
+		Act::Recovery(match self {
+			Self::Post(_) => {
+				"Posting could not be confirmed. Return to Entries and check the journal’s status."
+			}
+			Self::Reverse(_) => {
+				"Reversal could not be confirmed. Return to Entries and check for a reversal."
+			}
+		})
+	}
+
+	async fn send(
+		&self,
+		client: openbudget_api::Client,
+		token: String,
+		route: &JournalDetail,
+	) -> Result<Journal, Error> {
+		let id = &route.journal_id;
+		let journal = match self {
+			Self::Post(reviewed) => {
+				client
+					.post_reviewed_journal(&token, id, &reviewed.confirmation())
+					.await?
+			}
+			Self::Reverse(day) => client.reverse_journal(&token, id, &wire_date(*day)).await?,
+		};
+		let Some(actual) = journal.id.as_ref().filter(|id| !id.trim().is_empty()) else {
+			return Err(Error::InvalidPayload);
+		};
+		let matches = match self {
+			Self::Post(_) => actual == id,
+			Self::Reverse(day) => {
+				actual != id
+					&& journal.reversal_of_journal_id.as_ref() == Some(id)
+					&& stored_date(&journal.date) == Some(*day)
+			}
+		};
+		if matches && journal.entity_id == route.entity_id && journal.status == "posted" {
+			Ok(journal)
+		} else {
+			Err(Error::InvalidPayload)
+		}
 	}
 }
 
-/// Post the draft on screen with the confirmation the editor would send.
-fn post(
+fn submit(
 	session: &session::Session,
 	navigation: &Navigation,
 	route: &JournalDetail,
 	entry: Entry,
-	reviewed: Arc<crate::journal_editor::Reviewed>,
+	confirmation: &Arc<Act>,
+	change: Change,
 ) {
-	if entry.act.get_untracked() != Act::ConfirmPost {
+	let access = match (confirmation.as_ref(), &change) {
+		(Act::ConfirmPost(access), Change::Post(_))
+		| (Act::ConfirmReverse(access), Change::Reverse(_)) => access.clone(),
+		_ => return,
+	};
+	if !entry.active(confirmation, session, navigation, route) {
 		return;
 	}
-	entry.act.set(Act::Posting);
 	let (session, navigation, route) = (session.clone(), navigation.clone(), route.clone());
-	let generation = session.generation();
-	tasks::spawn(async move {
-		let id = route.journal_id.clone();
-		let result = session
-			.request_once(generation, |client, token| {
-				let (id, reviewed, entity) = (&id, &reviewed, &route.entity_id);
-				async move {
-					let journal = client
-						.post_reviewed_journal(&token, id, &reviewed.confirmation())
-						.await?;
-					if &journal.entity_id == entity
-						&& journal.id.as_ref() == Some(id)
-						&& journal.status == "posted"
-					{
-						Ok(journal)
-					} else {
-						Err(Error::InvalidPayload)
-					}
-				}
-			})
-			.await;
-		if entry.act.try_get_untracked().is_none()
-			|| navigation.current() != crate::routes::Route::JournalDetail(route.clone())
-		{
-			return;
-		}
-		match result {
-			Ok(journal) => {
-				session
-					.books_memory()
-					.for_budget(&route.entity_id)
-					.update(|state| {
-						for kept in &mut state.journals {
-							if kept.id == journal.id {
-								*kept = journal.clone();
-							}
-						}
-					});
-				entry.busy.set(false);
-				entry.posted_here.set(true);
-				load(session, navigation, route, entry, false);
-			}
-			Err(error) => entry.act.set(Act::Failed(mutation_message(&error, true))),
-		}
+	let check = admission::check();
+	let mut active = Arc::new(if check.is_some() {
+		Act::Checking(access.clone())
+	} else {
+		change.sending(&access)
 	});
-}
-
-/// Reverse the posted entry on screen with a new entry dated `date`, then
-/// open the reversal.
-fn reverse(
-	session: &session::Session,
-	navigation: &Navigation,
-	route: &JournalDetail,
-	entry: Entry,
-	date: NaiveDate,
-) {
-	if entry.act.get_untracked() != Act::ConfirmReverse {
-		return;
-	}
-	entry.act.set(Act::Reversing);
-	let (session, navigation, route) = (session.clone(), navigation.clone(), route.clone());
-	let generation = session.generation();
+	entry.act.set(active.clone());
 	tasks::spawn(async move {
-		let id = route.journal_id.clone();
-		let result = session
-			.request_once(generation, |client, token| {
-				let (id, entity) = (&id, &route.entity_id);
-				async move {
-					let journal = client.reverse_journal(&token, id, &wire_date(date)).await?;
-					if &journal.entity_id == entity
-						&& journal.id.is_some()
-						&& journal.reversal_of_journal_id.as_ref() == Some(id)
-					{
-						Ok(journal)
-					} else {
-						Err(Error::InvalidPayload)
-					}
+		if !entry.active(&active, &session, &navigation, &route) {
+			return;
+		}
+		let permit = if let Some(check) = check {
+			let answer = check.await;
+			if !entry.active(&active, &session, &navigation, &route) {
+				if let Ok(unused) = answer {
+					unused.settle().await;
 				}
+				return;
+			}
+			let permit = match answer {
+				Ok(permit) => permit,
+				Err(message) => {
+					let message = match change {
+						Change::Post(_) => message,
+						Change::Reverse(_) => {
+							"Reversal paused. Nothing was sent. Check for an app update before trying again."
+						}
+					};
+					entry.act.set(Arc::new(Act::Failed(message)));
+					return;
+				}
+			};
+			active = Arc::new(change.sending(&access));
+			entry.act.set(active.clone());
+			permit
+		} else {
+			admission::Permit::disabled()
+		};
+
+		let mut dispatched = false;
+		let result = session
+			.request_once(access.generation, |client, token| {
+				dispatched = true;
+				change.send(client, token, &route)
 			})
 			.await;
-		if entry.act.try_get_untracked().is_none()
-			|| navigation.current() != crate::routes::Route::JournalDetail(route.clone())
-		{
+		if !dispatched {
+			permit.settle().await;
+			return;
+		}
+		if !entry.active(&active, &session, &navigation, &route) {
+			// Leaving can dispose the screen without invalidating a proven
+			// outcome. A replaced action or lost access still requires recovery.
+			let unchanged = entry
+				.act
+				.try_get_untracked()
+				.is_none_or(|act| Arc::ptr_eq(&act, &active));
+			let known = match &result {
+				Ok(_) => true,
+				Err(error) => change.refusal(error).is_some(),
+			};
+			if unchanged && known && access.unchanged(&session, &route) {
+				permit.settle().await;
+			}
 			return;
 		}
 		match result {
 			Ok(journal) => {
-				let reversal = journal.id.clone().unwrap_or_default();
-				session
-					.books_memory()
-					.for_budget(&route.entity_id)
-					.update(|state| {
-						if let Some(old) = state
-							.journals
-							.iter_mut()
-							.find(|j| j.id.as_ref() == Some(&id))
-						{
-							old.status = "reversed".into();
-						}
-						state.journals.insert(0, journal)
-					});
-				navigation.replace(JournalDetail {
-					entity_id: route.entity_id.clone(),
-					journal_id: reversal,
-				});
+				let memory = session.books_memory().for_budget(&route.entity_id);
+				match change {
+					Change::Post(_) => {
+						memory.update(|state| {
+							for kept in &mut state.journals {
+								if kept.id == journal.id {
+									*kept = journal.clone();
+								}
+							}
+						});
+						entry.loading.set(None);
+						entry.posted_here.set(true);
+						load(session, navigation, route, entry, false);
+					}
+					Change::Reverse(_) => {
+						let Some(reversal) = journal.id.clone() else {
+							return;
+						};
+						memory.update(|state| {
+							if let Some(old) = state
+								.journals
+								.iter_mut()
+								.find(|j| j.id.as_ref() == Some(&route.journal_id))
+							{
+								old.status = "reversed".into();
+							}
+							state.journals.insert(0, journal)
+						});
+						navigation.replace(JournalDetail {
+							entity_id: route.entity_id,
+							journal_id: reversal,
+						});
+					}
+				}
 			}
-			Err(error) => entry.act.set(Act::Failed(mutation_message(&error, false))),
+			Err(error) => {
+				let Some(refusal) = change.refusal(&error) else {
+					entry.act.set(Arc::new(change.uncertain()));
+					return;
+				};
+				entry.act.set(Arc::new(refusal));
+			}
 		}
+		permit.settle().await;
 	});
 }
 
@@ -593,10 +796,10 @@ fn delete_draft(
 	route: &JournalDetail,
 	entry: Entry,
 ) {
-	if entry.act.get_untracked() != Act::ConfirmDelete {
+	if !matches!(entry.act.get_untracked().as_ref(), Act::ConfirmDelete) {
 		return;
 	}
-	entry.act.set(Act::Deleting);
+	entry.act.set(Arc::new(Act::Deleting));
 	let (session, navigation, route) = (session.clone(), navigation.clone(), route.clone());
 	let generation = session.generation();
 	tasks::spawn(async move {
@@ -625,9 +828,9 @@ fn delete_draft(
 					});
 				navigation.replace(Journals::new(route.entity_id));
 			}
-			Err(error) => entry.act.set(Act::Failed(
+			Err(error) => entry.act.set(Arc::new(Act::Failed(
 				crate::services::books::refusal(&error).unwrap_or(En.books_remove_failed()),
-			)),
+			))),
 		}
 	});
 }
@@ -653,14 +856,34 @@ fn actions(
 	if entry.incomplete.get() {
 		return View();
 	}
+	let act = entry.act.get();
+	let mut view = View().class("gap-3").test_id("journal-actions");
+	match act.as_ref() {
+		Act::Checking(_) => {
+			return view
+				.child(Status("Checking whether this entry can be submitted…"))
+				.child(SketchButton("Cancel").on_press(entry.transition(&act, Act::Idle)));
+		}
+		Act::Posting(_) => return view.child(Status("Posting…")),
+		Act::Reversing(_) => return view.child(Status("Reversing…")),
+		Act::Recovery(message) => return view.child(Alert(*message)),
+		_ => {}
+	}
 	if let Err(reason) = crate::services::books::access(&route.entity_id) {
 		return calm::status(reason);
 	}
-	let act = entry.act.get();
+	let Some(account) = session.account_id() else {
+		return View();
+	};
+	let access = Access {
+		generation: session.generation(),
+		account,
+		owner: entry.loaded_owner.get(),
+		invalidated: Arc::default(),
+	};
 	let journal = &data.journal;
 	let lock = data.lock_date();
 	let lock_words = |lock: NaiveDate| lock.format("%-d %b %Y").to_string();
-	let mut view = View().class("gap-3").test_id("journal-actions");
 	if journal.status == "draft" {
 		let reviewed = crate::journal_editor::review_draft(
 			journal,
@@ -669,7 +892,7 @@ fn actions(
 			lock,
 			&data.base_currency,
 		);
-		match act {
+		match act.as_ref() {
 			Act::ConfirmDelete | Act::Deleting => {
 				let (session, navigation, route) =
 					(session.clone(), navigation.clone(), route.clone());
@@ -677,30 +900,39 @@ fn actions(
 					En.books_delete_title(),
 					En.books_delete_warning(),
 					En.books_confirm_delete(),
-					act == Act::Deleting,
+					matches!(act.as_ref(), Act::Deleting),
 					move || delete_draft(&session, &navigation, &route, entry),
-					move || entry.act.set(Act::Idle),
+					entry.transition(&act, Act::Idle),
 				));
 			}
-			Act::ConfirmPost | Act::Posting => {
+			Act::ConfirmPost(_) => {
 				let Ok(reviewed) = reviewed else {
-					entry.act.set(Act::Idle);
+					entry.act.set(Arc::new(Act::Idle));
 					return view;
 				};
-				let busy = act == Act::Posting;
 				let reviewed = Arc::new(reviewed);
 				let confirm = {
+					let act = act.clone();
 					let (session, navigation, route) =
 						(session.clone(), navigation.clone(), route.clone());
-					move || post(&session, &navigation, &route, entry, reviewed.clone())
+					move || {
+						submit(
+							&session,
+							&navigation,
+							&route,
+							entry,
+							&act,
+							Change::Post(reviewed.clone()),
+						)
+					}
 				};
 				return view.child(confirmation(
 					"Post this entry?",
 					"Posting locks it. You can reverse it later, never edit it.",
-					if busy { "Posting…" } else { "Confirm post" },
-					busy,
+					"Confirm post",
+					false,
 					confirm,
-					move || entry.act.set(Act::Idle),
+					entry.transition(&act, Act::Idle),
 				));
 			}
 			_ => {}
@@ -713,7 +945,8 @@ fn actions(
 			};
 			SketchButton("Edit entry").on_press(move || navigation.navigate(target.clone()))
 		};
-		let post = SketchPrimary("Post entry").on_press(move || entry.act.set(Act::ConfirmPost));
+		let post =
+			SketchPrimary("Post entry").on_press(entry.transition(&act, Act::ConfirmPost(access)));
 		let reason = reviewed.err().map(|reason| {
 			if reason.starts_with("The period is locked") {
 				format!("{reason} Edit the draft to move it out of the locked period.")
@@ -726,7 +959,7 @@ fn actions(
 			.child(edit)
 			.children((!data.locked()).then(|| {
 				calm::action(En.books_delete_draft())
-					.on_press(move || entry.act.set(Act::ConfirmDelete))
+					.on_press(entry.transition(&act, Act::ConfirmDelete))
 			}));
 	} else if journal.status == "posted" {
 		if let Some(original) = &journal.reversal_of_journal_id {
@@ -770,14 +1003,33 @@ fn actions(
 			);
 		} else {
 			let today = entry.today.get();
-			if matches!(act, Act::ConfirmReverse | Act::Reversing)
+			if matches!(act.as_ref(), Act::ConfirmReverse(_))
 				&& let Some(day) = today
 			{
-				let busy = act == Act::Reversing;
 				let confirm = {
+					let act = act.clone();
 					let (session, navigation, route) =
 						(session.clone(), navigation.clone(), route.clone());
-					move || reverse(&session, &navigation, &route, entry, day)
+					move || {
+						submit(
+							&session,
+							&navigation,
+							&route,
+							entry,
+							&act,
+							Change::Reverse(day),
+						)
+					}
+				};
+				let choose_day = {
+					let act = act.clone();
+					move || {
+						if entry.current(&act) {
+							// Invalidate the old date's confirmation even if the picker is dismissed.
+							entry.act.set(Arc::new((*act).clone()));
+							entry.calendar.open(day);
+						}
+					}
 				};
 				let view = view.child(
 					SketchButton(format!(
@@ -785,13 +1037,12 @@ fn actions(
 						En.books_reversal_day(),
 						day.format("%-d %b %Y")
 					))
-					.enabled(!busy)
-					.on_press(move || entry.calendar.open(day)),
+					.on_press(choose_day),
 				);
 				if lock.is_some_and(|lock| day <= lock) {
 					return view.child(Alert(En.books_issue_locked())).child(
 						SketchButton(En.books_cancel_action())
-							.on_press(move || entry.act.set(Act::Idle)),
+							.on_press(entry.transition(&act, Act::Idle)),
 					);
 				}
 				return view.child(Text(En.books_mirror())).child(confirmation(
@@ -800,10 +1051,10 @@ fn actions(
 						"A new posted entry dated {} swaps every debit and credit, so the two cancel out. This entry stays as it is.",
 						day.format("%-d %b %Y")
 					),
-					if busy { "Reversing…" } else { "Confirm reversal" },
-					busy,
+					"Confirm reversal",
+					false,
 					confirm,
-					move || entry.act.set(Act::Idle),
+					entry.transition(&act, Act::Idle),
 				));
 			}
 			let reason = match (today, lock) {
@@ -824,7 +1075,7 @@ fn actions(
 			};
 			let mut button = SketchButton("Reverse entry")
 				.class("self-start")
-				.on_press(move || entry.act.set(Act::ConfirmReverse));
+				.on_press(entry.transition(&act, Act::ConfirmReverse(access)));
 			if let Some(reason) = &reason
 				&& today.is_none()
 			{
@@ -848,8 +1099,8 @@ fn actions(
 				.children(reason.map(calm::disabled_reason));
 		}
 	}
-	if let Act::Failed(message) = act {
-		view = view.child(Alert(message.to_owned()).class("text-sm"));
+	if let Act::Failed(message) = act.as_ref() {
+		view = view.child(Alert(*message).class("text-sm"));
 	}
 	view
 }
@@ -1056,11 +1307,12 @@ pub fn Page(route: &JournalDetail, navigation: &Navigation) -> Element {
 		incomplete: remember_keyed(&("incomplete", key), || false),
 		calendar: crate::components::calendar::DatePicker::new(&key),
 		data: remember_keyed(&key, || None::<DetailData>),
+		loaded_owner: remember_keyed(&key, || None),
 		receipts: remember_keyed(&key, || ReceiptLoad::Loading),
 		status: remember_keyed(&key, String::new),
-		busy: remember_keyed(&key, || false),
+		loading: remember_keyed(&key, || None),
 		today: remember_keyed(&key, || None::<NaiveDate>),
-		act: remember_keyed(&key, || Act::Idle),
+		act: remember_keyed(&key, || Arc::new(Act::Idle)),
 		posted_here: remember_keyed(&key, || false),
 	};
 	{
@@ -1070,29 +1322,68 @@ pub fn Page(route: &JournalDetail, navigation: &Navigation) -> Element {
 			true
 		});
 	}
+	let act = entry.act.get();
 	let reload = {
 		let (session, navigation, route) = (session.clone(), navigation.clone(), route.clone());
+		let act = act.clone();
 		move || {
-			if !entry.busy.get_untracked() {
-				load(session.clone(), navigation.clone(), route.clone(), entry, false)
+			if entry.current(&act)
+				&& entry.loading.get_untracked().is_none()
+				&& matches!(act.as_ref(), Act::Idle | Act::Failed(_) | Act::Recovery(_))
+			{
+				load(
+					session.clone(),
+					navigation.clone(),
+					route.clone(),
+					entry,
+					false,
+				)
 			}
 		}
 	};
+	// A redraw can notice a lost budget before the waiting task resumes.
+	// Invalidate the action once and show no data from the old budget.
+	if let Some(access) = act.access()
+		&& !access.unchanged(&session, route)
+	{
+		access.invalidated.store(true, Ordering::Relaxed);
+		entry.act.set(Arc::new(Act::AccessChanged));
+	}
+	if matches!(entry.act.get_untracked().as_ref(), Act::AccessChanged) {
+		return View()
+			.class("gap-3 p-4")
+			.child(calm::back(
+				navigation,
+				"Entries",
+				Journals::new(route.entity_id.clone()),
+			))
+			.child(Alert(
+				"Budget access changed. Return to Entries and check the journal’s status.",
+			));
+	}
 	let update = live::observe(
 		&route.entity_id,
 		&key,
 		Area::Books,
-		entry.busy.get() || !matches!(entry.act.get(), Act::Idle),
+		entry.loading.get().is_some() || !matches!(act.as_ref(), Act::Idle),
 	);
 	if update == LiveUpdate::Refresh {
-		load(session.clone(), navigation.clone(), route.clone(), entry, true);
+		load(
+			session.clone(),
+			navigation.clone(),
+			route.clone(),
+			entry,
+			true,
+		);
 	}
 	if let Some(day) = entry.today.get()
 		&& let Some(picker) =
 			entry
 				.calendar
 				.render_calm(En.books_reversal_day(), day, move |date| {
-					entry.today.set(Some(date))
+					if entry.current(&act) {
+						entry.today.set(Some(date))
+					}
 				}) {
 		return picker;
 	}
@@ -1109,7 +1400,7 @@ pub fn Page(route: &JournalDetail, navigation: &Navigation) -> Element {
 		.as_ref()
 		.map(|data| heading(data, wide.then(close), None));
 	let mut body = View().class("gap-6").children(update.notice());
-	if entry.busy.get() && !message.is_empty() {
+	if entry.loading.get().is_some() && !message.is_empty() {
 		body = body.child(calm::status(message.clone()));
 	} else if !message.is_empty() && data.is_some() {
 		body = body.child(JournalStatus(message.clone()));
@@ -1133,7 +1424,7 @@ pub fn Page(route: &JournalDetail, navigation: &Navigation) -> Element {
 			reload.clone(),
 		));
 	}
-	if !entry.busy.get() && !message.is_empty() && data.is_none() {
+	if entry.loading.get().is_none() && !message.is_empty() && data.is_none() {
 		body = body.child(calm::error_retry(message, reload.clone()));
 	}
 

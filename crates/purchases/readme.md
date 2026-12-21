@@ -128,7 +128,15 @@ Run the Rust wire tests with `mbx test --locked -p openbudget_plugin_purchases -
 
 ## Device verification
 
-The Swift and Kotlin handlers have not been compiled or run on this machine.
-Before a store submission, build both apps, buy and restore with a sandbox
-account and confirm that RevenueCat's webhook reaches the server with the
-account id as `app_user_id`. Pin the RevenueCat versions you tested.
+Complete these checks before submitting to either store.
+
+1. Build the iOS and Android hosts. Verify that each resolves the exact
+   RevenueCat SDK version pinned for the release.
+2. On each platform, use a sandbox account to buy a subscription and restore
+   it. Confirm that the server receives the RevenueCat purchase webhook at
+   `/webhooks/revenuecat` with the signed-in OpenBudget account ID as
+   `app_user_id`. Verify that the correct account receives plan access.
+3. Interrupt a sandbox purchase and reopen the app. Verify that it never
+   replays the purchase automatically. Use **Check plan status** on the
+   original account and [reconcile the interrupted attempt](#checking-one-interrupted-attempt)
+   before any retry. If the outcome is unclear, do not buy again.

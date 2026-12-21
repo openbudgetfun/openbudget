@@ -200,6 +200,7 @@ pub(crate) fn pad(
 		return None;
 	};
 	if pad.generation != session.generation() || pad.entity_id != entity_id {
+		jot.park();
 		jot.pad.try_update(|pad| *pad = None);
 		jot.mark(None);
 		return None;
@@ -291,10 +292,36 @@ pub(crate) fn pad(
 		note.sentence = vec![Piece::Words(En.jot_names_failed().into())];
 	}
 
+	let creates = session.register_memory().creates(entity_id);
 	let run = {
 		let session = session.clone();
 		let navigation = navigation.clone();
-		move |act: Act| act::run(&session, &navigation, accounts, act)
+		let origin = route.clone();
+		let id = pad.id.clone();
+		let edits = pad.edits.clone();
+		let typed = pad.typed;
+		let reading = pad.reading;
+		let gate = creates.clone();
+		let intent = creates.intent(&session, entity_id);
+		move |act: Act| {
+			let entry = matches!(act, Act::Add(_) | Act::Form(_));
+			let current = session.jot().pad.with_untracked(|now| {
+				now.as_ref().is_some_and(|now| {
+					std::sync::Arc::ptr_eq(&now.id, &id)
+						&& !now.busy && (!entry
+						|| (now.typed == typed && now.edits == edits && now.reading == reading))
+				})
+			});
+			if !current
+				|| entry
+					&& (navigation.current() != origin
+						|| !intent.is_latest()
+						|| gate.blocked().is_some())
+			{
+				return;
+			}
+			act::run(&session, &navigation, accounts, &intent, act);
+		}
 	};
 	// Opened from the phone's tab, the sheet offers the camera and a file
 	// until something is written.
@@ -310,7 +337,43 @@ pub(crate) fn pad(
 		input_focus.request();
 	}
 	let input = input_row(session, &pad, &note, input_focus, run.clone());
-	let body = if let Some(capture) = &pad.receipt {
+	let body = if let Some((account, _)) = creates
+		.review()
+		.filter(|_| note.entry().is_some() || pad.unconfirmed)
+	{
+		let navigation = navigation.clone();
+		let closing = jot.clone();
+		let entity = entity_id.to_owned();
+		let id = pad.id.clone();
+		let intent = creates.intent(session, entity_id);
+		let origin = route.clone();
+		let session = session.clone();
+		View()
+			.id("jot-note")
+			.test_id("jot-note")
+			.class("gap-2")
+			.child(Alert(register::UNKNOWN).test_id("jot-error"))
+			.child(calm::action("Check register").on_press(move || {
+				if intent.is_latest()
+					&& intent.current(&session)
+					&& navigation.current() == origin
+					&& closing.pad.with_untracked(|now| {
+						now.as_ref()
+							.is_some_and(|p| std::sync::Arc::ptr_eq(&id, &p.id))
+					}) {
+					closing.change(|p| p.unconfirmed = true);
+					closing.close();
+					navigation.navigate(crate::routes::Accounts::for_account(
+						&entity,
+						Some(account.clone()),
+					));
+				}
+			}))
+	} else if creates.busy() && note.entry().is_some() && !pad.busy {
+		View().id("jot-note").test_id("jot-note").child(Status(
+			"A transaction is being saved. Keep this draft until it finishes.",
+		))
+	} else if let Some(capture) = &pad.receipt {
 		let status = capture.status(run.clone());
 		if capture.saved() {
 			View().class("gap-2").child(status).child(body(
@@ -622,7 +685,7 @@ fn input_row(
 		underline.drawing()
 	};
 	let field = TextInput()
-		.enabled(!saving_receipt)
+		.enabled(!saving_receipt && !pad.busy && !pad.unconfirmed)
 		.draws_own_focus()
 		.id("jot-input")
 		.test_id("jot-input")

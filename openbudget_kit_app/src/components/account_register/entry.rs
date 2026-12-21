@@ -205,6 +205,7 @@ pub(crate) fn hand_over_input(
 #[derive(Clone)]
 struct Entry {
 	ledger: Ledger,
+	intent: register::Intent,
 	account: Arc<Account>,
 	month: Option<Arc<BudgetMonth>>,
 	quote: Option<Arc<FxQuoteView>>,
@@ -251,6 +252,9 @@ impl Entry {
 	}
 
 	fn change(&self, edit: impl FnOnce(&mut Draft)) {
+		if self.ledger.creates().review().is_some() {
+			return;
+		}
 		self.ledger
 			.ctx
 			.memory
@@ -338,6 +342,9 @@ impl Entry {
 				})
 				.or(local);
 			ledger.ctx.memory.update(|state| {
+				if state.creates.blocked().is_some() {
+					return;
+				}
 				let draft = &mut state.draft;
 				if draft.payee_id.as_ref() != Some(&id) || draft.inflow {
 					return;
@@ -515,6 +522,16 @@ impl Entry {
 
 	fn save(&self, another: bool) {
 		let draft = self.draft();
+		if self.picker.try_get_untracked().is_none()
+			|| (!draft.date.is_empty() && self.day != draft.date)
+			|| draft
+				.account
+				.as_ref()
+				.is_some_and(|id| Some(id) != self.account.id.as_ref())
+			|| self.ledger.creates().blocked().is_some()
+		{
+			return;
+		}
 		let Ok(input) = self.build(&draft) else {
 			return;
 		};
@@ -593,31 +610,18 @@ impl Entry {
 			suggested_journal_id: None,
 			suggested_journal_reference: None,
 		};
-		self.ledger
-			.ctx
-			.memory
-			.update(|state| state.last_account = self.account.id.clone());
-		self.ledger.commit(Change {
-			mutation: Mutation::Create(input),
-			inverse: None,
-			preview: Some(preview),
-			message: notice,
-			submitted: Some(draft),
-			cover,
-		});
-		if !another {
-			let ctx = &self.ledger.ctx;
-			if ctx.route.initial_account_id.is_some()
-				&& ctx.route.initial_account_id == self.account.id
-			{
-				ctx.close_sheet();
-			} else {
-				ctx.navigation.replace(crate::routes::Accounts::for_account(
-					&ctx.route.entity_id,
-					self.account.id.clone(),
-				));
-			}
-		}
+		self.ledger.create(
+			Change {
+				mutation: Mutation::Create(input),
+				inverse: None,
+				preview: Some(preview),
+				message: notice,
+				submitted: Some(draft),
+				cover,
+			},
+			&self.intent,
+			another,
+		);
 	}
 
 	fn payee_field(&self, inline: bool) -> Element {
@@ -1360,6 +1364,19 @@ impl Entry {
 			}))
 	}
 
+	fn save_reason(&self, validation: Option<String>) -> Option<String> {
+		self.ledger
+			.creates()
+			.blocked()
+			.map(String::from)
+			.or(validation)
+			.or_else(|| {
+				self.ledger
+					.busy()
+					.then(|| "Resolve the pending transaction first.".into())
+			})
+	}
+
 	fn phone_footer(&self) -> Element {
 		let validation = self.build(&self.draft());
 		let label = validation.as_ref().map_or_else(
@@ -1374,11 +1391,7 @@ impl Entry {
 				)
 			},
 		);
-		let reason = validation.err().or_else(|| {
-			self.ledger
-				.busy()
-				.then(|| "Resolve the pending transaction first.".into())
-		});
+		let reason = self.save_reason(validation.err());
 		let save = self.clone();
 		let another = self.clone();
 		let keypad = self.keypad_open;
@@ -1413,11 +1426,7 @@ impl Entry {
 	fn inline(&self) -> Element {
 		let close = self.ledger.ctx.clone();
 		let draft = self.draft();
-		let reason = self.build(&draft).err().or_else(|| {
-			self.ledger
-				.busy()
-				.then(|| "Resolve the pending transaction first.".into())
-		});
+		let reason = self.save_reason(self.build(&draft).err());
 		let save = self.clone();
 		let another = self.clone();
 		let advanced = self.advanced;
@@ -1936,6 +1945,7 @@ pub(super) fn form(ledger: &Ledger, wide: bool) -> Element {
 	);
 	let entry = Entry {
 		ledger: ledger.clone(),
+		intent: ledger.create_intent(),
 		account,
 		month: snapshot,
 		quote,

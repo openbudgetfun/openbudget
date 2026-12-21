@@ -914,6 +914,7 @@ mod screen {
 
 	#[derive(Default)]
 	struct Captured {
+		create_reply: Option<(&'static str, Value)>,
 		requests: Vec<(String, Value)>,
 		uploads: Vec<Vec<u8>>,
 	}
@@ -1387,16 +1388,24 @@ mod screen {
 						"/transaction/findDuplicates" => ("200 OK", json!([])),
 						"/transaction/create" => {
 							let input = &body["input"];
-							(
-								"200 OK",
-								json!({
-									"transaction":{"id":"jotted","accountId":input["accountId"],
-										"date":input["date"],"description":input["description"],
-										"amountMinor":input["amountMinor"],"status":"uncleared"},
-									"accountCurrencyCode":"GBP","accountName":"Everyday",
-									"lines":input["lines"],
-								}),
-							)
+							capture
+								.lock()
+								.unwrap()
+								.create_reply
+								.take()
+								.unwrap_or_else(|| {
+									(
+										"200 OK",
+										json!({
+											"transaction":{"id":"jotted","accountId":input["accountId"],
+												"date":input["date"],"description":input["description"],
+												"payeeId":input["payeeId"],"memo":input["memo"],
+												"amountMinor":input["amountMinor"],"status":"uncleared"},
+											"accountCurrencyCode":"GBP","accountName":"Everyday",
+											"lines":input["lines"],
+										}),
+									)
+								})
 						}
 						"/transaction/delete" => ("200 OK", Value::Null),
 						_ => receipts.respond(&path, &body).await,
@@ -2665,4 +2674,5 @@ mod screen {
 	mod documents;
 	mod fines;
 	mod reading;
+	mod transaction_create;
 }

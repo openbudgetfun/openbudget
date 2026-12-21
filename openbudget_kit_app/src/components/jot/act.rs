@@ -162,7 +162,9 @@ pub(super) fn reload_facts(session: &Session, entity_id: &str) {
 pub(super) fn type_text(jot: &Jot, text: &str) {
 	let mut typed = 0;
 	jot.change(|pad| {
-		if pad.text == text
+		if pad.busy
+			|| pad.unconfirmed
+			|| pad.text == text
 			|| pad
 				.receipt
 				.as_ref()
@@ -213,10 +215,16 @@ fn settle(jot: Jot, typed: u64) {
 }
 
 /// Does what a note's button, answer or row says.
-pub(super) fn run(session: &Session, navigation: &Navigation, accounts: BudgetAccounts, act: Act) {
+pub(super) fn run(
+	session: &Session,
+	navigation: &Navigation,
+	accounts: BudgetAccounts,
+	intent: &register::Intent,
+	act: Act,
+) {
 	let jot = session.jot();
 	match act {
-		Act::Add(entry) => add(session, navigation, accounts, entry),
+		Act::Add(entry) => add(session, navigation, accounts, intent, entry),
 		Act::Form(entry) => form(session, navigation, entry),
 		Act::Go { to, said, other } => {
 			jot.pad.set(None);
@@ -743,22 +751,28 @@ fn form(session: &Session, navigation: &Navigation, entry: Option<HandOver>) {
 }
 
 /// Adds the note's entry, then says so with Undo.
-fn add(session: &Session, navigation: &Navigation, accounts: BudgetAccounts, entry: HandOver) {
+fn add(
+	session: &Session,
+	navigation: &Navigation,
+	accounts: BudgetAccounts,
+	intent: &register::Intent,
+	entry: HandOver,
+) {
 	let jot = session.jot();
 	let Some(pad) = jot.pad.get_untracked() else {
 		return;
 	};
-	if pad.busy {
+	let route = navigation.current();
+	if pad.busy
+		|| pad.generation != session.generation()
+		|| crate::navigation::entity_id(&route).as_deref() != Some(pad.entity_id.as_str())
+	{
 		return;
 	}
-	let AccountsState::Ready(list) = accounts.state() else {
-		return;
-	};
-	let Some(account) = list
-		.iter()
-		.find(|account| account.id.as_deref() == Some(entry.account.as_str()))
-		.cloned()
-	else {
+	let Some(account) = accounts.current_account(&entry.account).filter(|account| {
+		account.currency_code == entry.currency && register::is_writable(account, &pad.entity_id)
+	}) else {
+		jot.change(|pad| pad.error = Some(register::CHANGED.into()));
 		return;
 	};
 	let (has_categories, category) = jot.facts.with_untracked(|facts| {
@@ -783,19 +797,60 @@ fn add(session: &Session, navigation: &Navigation, accounts: BudgetAccounts, ent
 			return;
 		}
 	};
+	let Some(attempt) = intent.claim(session) else {
+		if intent.is_latest() {
+			jot.change(|pad| pad.error = Some(register::CHANGED.into()));
+		}
+		return;
+	};
 	jot.change(|pad| {
 		pad.busy = true;
 		pad.error = None;
 	});
 	let session = session.clone();
 	let navigation = navigation.clone();
-	let generation = pad.generation;
 	let entity_id = pad.entity_id.clone();
 	tasks::spawn(async move {
-		let saved = register::save(&session, generation, input).await;
 		let jot = session.jot();
+		let active = || {
+			jot.pad.with_untracked(|current| {
+				current.as_ref().is_some_and(|current| {
+					std::sync::Arc::ptr_eq(&current.id, &pad.id) && current.busy
+				})
+			})
+		};
+		let saved = register::save(&session, attempt, accounts, &input, &entry.currency, || {
+			active()
+				&& navigation.current() == route
+				&& jot.pad.with_untracked(|current| {
+					current.as_ref().is_some_and(|current| {
+						current.typed == pad.typed
+							&& current.edits == pad.edits
+							&& current.reading == pad.reading
+					})
+				})
+		})
+		.await;
+		if !active() {
+			if saved.is_ok() {
+				jot.kept.update(|kept| {
+					if kept
+						.get(&entity_id)
+						.is_some_and(|p| std::sync::Arc::ptr_eq(&p.id, &pad.id))
+					{
+						kept.remove(&entity_id);
+					}
+				});
+			}
+			return;
+		}
+		jot.change(|pad| pad.busy = false);
 		match saved {
 			Ok(view) => {
+				if navigation.current() != route {
+					jot.pad.set(None);
+					return;
+				}
 				let amount = amount_name(entry.minor, &entry.currency);
 				let message = match (&category, entry.inflow) {
 					(_, true) if account.on_budget => En.jot_added_ready(&amount),
@@ -840,10 +895,14 @@ fn add(session: &Session, navigation: &Navigation, accounts: BudgetAccounts, ent
 				}));
 				changed(&session, &entity_id, accounts);
 			}
-			Err(_) => {
+			Err(error) => {
 				jot.change(|pad| {
-					pad.busy = false;
-					pad.error = Some(En.jot_add_failed().into());
+					pad.unconfirmed = matches!(error, register::Failure::Unknown);
+					pad.error = Some(match error {
+						register::Failure::Blocked(reason) => reason.into(),
+						register::Failure::Refused => En.jot_add_failed().into(),
+						register::Failure::Unknown => register::UNKNOWN.into(),
+					});
 				});
 			}
 		}

@@ -203,8 +203,18 @@ fn content(screen: &Screen) -> (Element, Option<Element>) {
 			footer = Some(confirmation_footer(screen));
 			confirmation(chart, draft)
 		}
-		Stage::Saving => calm::status("Saving draft…"),
-		Stage::Posting => calm::status("Posting book entry…"),
+		Stage::Checking(_, intent) => {
+			let cancel = screen.clone();
+			let intent = intent.clone();
+			footer = Some(SketchButton("Cancel").on_press(move || {
+				if cancel.checking(&intent) {
+					cancel.request_exit();
+				}
+			}));
+			status("Checking whether this entry can be submitted…")
+		}
+		Stage::Saving(_) => calm::status("Saving draft…"),
+		Stage::Posting(_) => calm::status("Posting book entry…"),
 		Stage::Recovery(message) => {
 			can_open = true;
 			status(*message)
