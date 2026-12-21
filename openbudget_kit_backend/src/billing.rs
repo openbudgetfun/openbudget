@@ -308,6 +308,15 @@ fn require_setting(state: &BackendState, name: &str) -> Result<String, ApiError>
 		.ok_or_else(|| errors::rail_unavailable(format!("{name} is not configured")))
 }
 
+/// The Stripe API URL, or `None` when it is not HTTPS (plain HTTP is
+/// accepted only for a loopback mock).
+fn stripe_client_url(state: &BackendState) -> Option<String> {
+	let base = state
+		.secret(settings::STRIPE_API_URL)
+		.unwrap_or_else(|| stripe::STRIPE_API_URL.to_owned());
+	urls::is_secure_endpoint(&base).then_some(base)
+}
+
 /// The Stripe client, refusing an API URL that is not HTTPS (plain HTTP is
 /// accepted only for a loopback mock).
 fn stripe_client(state: &BackendState) -> Result<stripe::StripeClient, ApiError> {
@@ -343,6 +352,8 @@ fn stripe_webhook_config(state: &BackendState) -> stripe::WebhookConfig {
 			plus: state.secret(settings::STRIPE_PRICE_ID),
 			private: state.secret(settings::STRIPE_PRIVATE_PRICE_ID),
 		},
+		secret_key: state.secret(settings::STRIPE_SECRET_KEY),
+		api_url: stripe_client_url(state),
 	}
 }
 

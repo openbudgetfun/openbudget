@@ -49,6 +49,7 @@ use super::solana::service::SolanaBillingService;
 use super::*;
 use crate::api::state::BackendState;
 
+mod deleted_account;
 mod offer;
 #[cfg(feature = "history-rehearsal")]
 mod postgres;
