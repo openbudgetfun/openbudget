@@ -74,6 +74,17 @@ read only, suggest changes (applied in OpenBudget), or full control. The
 screen starts at suggest changes even when an app asks for more. Deletes are
 marked destructive, so Claude, ChatGPT and Muse confirm them every time.
 
+## Hosting the connection endpoints
+
+The OAuth endpoints apps connect through are rate limited per caller
+address. The hosted deployment sits behind Google Cloud's external HTTPS
+load balancer, which appends the caller's address and its own to
+`X-Forwarded-For`, so it sets `OPENBUDGET_OAUTH_TRUSTED_PROXY_HOPS=2`.
+Left unset, the server trusts no forwarded address: every caller behind the
+balancer then shares one limit, and the server logs a warning the first time
+a forwarded request arrives. A server reached directly leaves it unset. See
+[the MCP guide](agent-mcp.md) for the limits themselves.
+
 ## Bring your own model
 
 The server already resolves the in-app guide's model through

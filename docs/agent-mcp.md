@@ -93,7 +93,8 @@ clients such as Claude Code sign in with OAuth 2.1:
    which only accepts an authorization request and sends it on to
    `/connect?request=<handle>`. The handle is signed, expires after ten
    minutes and carries no account. The `/connect` page signs the person in,
-   shows the app and its redirect host (`agentOAuth/describeRequest`), and
+   shows the app, the site that vouches for its name when it has one
+   (`clientSite`), and its redirect host (`agentOAuth/describeRequest`), and
    lets them pick an access level (`agentOAuth/approveRequest` or
    `agentOAuth/denyRequest`). The level must be one the app asked for: an app
    that asks for no `openbudget.*` scope is offered `read` or `propose`.
@@ -102,12 +103,22 @@ clients such as Claude Code sign in with OAuth 2.1:
    tokens). `POST /oauth/revoke` revokes grants cleanly.
 
 `approveRequest` also takes `entityIds`, a list of budget IDs the person can
-see. A connection given a list reaches only those budgets on every MCP call:
-other budgets are left out of `list_entities` and refused everywhere else. A
-connection approved without a list reaches every budget the person belongs to,
-and approving again without a list keeps the list chosen earlier. Membership
-is checked again on every call, so leaving a budget ends an app's access to
-it straight away.
+see; the app's connect screen does not offer it yet. The choice is stored
+before the grant is decided. A connection given a list reaches only those
+budgets: they are the only ones `list_entities` shows, and the membership
+checks that every tool call and resource read goes through, including the
+writes they make in process, refuse the others. A connection approved without
+a list reaches every budget the person belongs to, approving again without a
+list keeps the list chosen earlier, and a connection with no stored choice
+reaches nothing. Membership is checked again on every call, so leaving a
+budget ends an app's access to it straight away.
+
+Approving a lower level than an app already holds disconnects it first: its
+earlier access and refresh tokens stop, and the new grant holds only the new
+level. Signing out everywhere, resetting the password and an Apple
+account-deleted notice also disconnect every AI app and revoke every personal
+access token; signing one device out does not. A personal access token stops
+working when its account is disabled.
 
 People see and disconnect connected AI apps under **Settings → AI apps**
 (`POST /agentOAuth/listConnections` and `POST /agentOAuth/disconnect`). Both
