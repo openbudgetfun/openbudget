@@ -27,6 +27,7 @@ use super::index::More;
 use crate::components::calendar::date_label;
 use crate::components::calm;
 use crate::components::calm::Rule;
+use crate::components::calm::Unavailable;
 use crate::components::ledger_icons::Icon;
 use crate::components::sketch::SketchButton;
 use crate::components::sketch::SketchPrimary;
@@ -173,7 +174,7 @@ impl Screen {
 	}
 
 	fn open(&self, receipt_id: String) {
-		if !self.active() {
+		if !self.active() || crate::services::display::originals_withheld().is_some() {
 			return;
 		}
 		let started = self
@@ -784,6 +785,11 @@ pub fn Page(route: &InboxReceipts, navigation: &Navigation) -> Element {
 					.as_ref()
 					.map(|name| Status(En.documents_saved(name)).class("text-base")),
 			)
+			.children(
+				crate::services::display::originals_withheld()
+					.filter(|_| !state.rows.is_empty())
+					.map(|reason| Text(reason).class("text-sm").class(crate::theme::TEXT_INK_2)),
+			)
 			.children((!state.rows.is_empty()).then_some(list))
 			.children(paging),
 	)
@@ -1069,6 +1075,7 @@ fn row(
 					calm::action(En.receipt_inbox_open())
 						.aria_label(En.receipt_inbox_open_named(&receipt.file_name))
 						.enabled(!busy)
+						.unavailable(crate::services::display::originals_withheld())
 						.on_press(move || opener.open(id.clone())),
 				)
 				.children(writable.then_some(manage)),

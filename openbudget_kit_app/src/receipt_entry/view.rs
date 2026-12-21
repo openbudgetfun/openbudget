@@ -157,7 +157,12 @@ fn original(file: &files::SelectedFile, wide: bool) -> Element {
 						),
 				),
 		);
-	if let Some(source) = file.preview() {
+	// The photo shows its figures outside the app's masking, so it waits
+	// while amounts are hidden.
+	if let Some(source) = file
+		.preview()
+		.filter(|_| crate::services::display::originals_withheld().is_none())
+	{
 		card = card.child(Image(source).aria_label("Selected receipt").class(if wide {
 			"h-[28rem] w-full rounded-lg"
 		} else {
@@ -434,12 +439,25 @@ fn review(screen: &Screen, state: &State) -> Element {
 			.child(amount(screen, review, "Tax", |r| &mut r.tax))
 			.child(labeled_editor(
 				"Receipt text",
-				TextArea()
-					.class("h-28")
-					.value(&review.lines)
-					.on_change(move |value| {
-						update_notes.change_review(|r| r.lines = value.to_owned());
-					}),
+				// Read text can carry figures with no currency mark, so it is
+				// masked whole while amounts are hidden, as an amount field is.
+				match crate::services::display::originals_withheld() {
+					Some(reason) => {
+						TextArea()
+							.class("h-28")
+							.value("••••")
+							.enabled(false)
+							.aria_description(reason)
+					}
+					None => {
+						TextArea()
+							.class("h-28")
+							.value(&review.lines)
+							.on_change(move |value| {
+								update_notes.change_review(|r| r.lines = value.to_owned());
+							})
+					}
+				},
 				3,
 			));
 	}

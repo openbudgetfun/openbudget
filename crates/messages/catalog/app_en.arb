@@ -482,6 +482,7 @@
   "prefsDevice": "These choices apply on this device.",
   "prefsStorage": "Could not save on this device. Changes last until the app closes.",
   "prefsExport": "Show amounts to export or copy financial data.",
+  "prefsOriginals": "Show amounts to open originals and PDFs, which can include figures.",
   "prefsYear": "Fiscal year end",
   "prefsStart": "Fiscal year starts",
   "prefsMonth": "Year end month",
