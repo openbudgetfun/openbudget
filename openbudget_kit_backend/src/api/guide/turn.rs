@@ -271,6 +271,11 @@ async fn private_guide(state: &BackendState, user_id: Id<AuthAccount>) -> Result
 
 /// Each provider round trip claims its own hold. A call to the person's own
 /// provider only records usage and never enters the allowance.
+///
+/// The hold, the call and its settlement run as one task of their own: a
+/// person who closes the page while the provider is answering drops this
+/// turn, but not the call, so what the provider billed is still charged
+/// (or the hold released) instead of the hold lingering until it expires.
 async fn complete(
 	state: &BackendState,
 	user_id: Id<AuthAccount>,
@@ -279,6 +284,35 @@ async fn complete(
 	messages: &[Value],
 	tools: &[Value],
 ) -> Result<Completion, ApiError> {
+	let call = call_provider(
+		state.clone(),
+		user_id,
+		conversation_id,
+		Selection {
+			kind: selection.kind,
+			endpoint: selection.endpoint.clone(),
+			model: selection.model.clone(),
+			api_key: selection.api_key.clone(),
+			pinned: selection.pinned.clone(),
+		},
+		messages.to_vec(),
+		tools.to_vec(),
+	);
+	tokio::spawn(call).await.unwrap_or_else(|_| {
+		eprintln!("guide: a provider call stopped");
+		Err(errors::provider_failed("The assistant could not answer."))
+	})
+}
+
+async fn call_provider(
+	state: BackendState,
+	user_id: Id<AuthAccount>,
+	conversation_id: Id<AgentConversation>,
+	selection: Selection,
+	messages: Vec<Value>,
+	tools: Vec<Value>,
+) -> Result<Completion, ApiError> {
+	let state = &state;
 	let attempt = selection.metered().then(Uuid::new_v4);
 	if let Some(attempt) = attempt {
 		usage::reserve_chat(&state.db, attempt, user_id).await?;
@@ -294,8 +328,8 @@ async fn complete(
 			pinned: selection.pinned.clone(),
 			timeout: completions::REQUEST_TIMEOUT,
 		},
-		messages,
-		tools,
+		&messages,
+		&tools,
 	)
 	.await;
 	let mut result = outcome.result;
