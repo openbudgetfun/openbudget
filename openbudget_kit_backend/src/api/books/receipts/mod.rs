@@ -10,6 +10,7 @@
 
 pub(super) mod extract;
 pub(super) mod media;
+pub(super) mod ocr;
 pub(super) mod storage;
 
 #[cfg(test)]
@@ -21,6 +22,7 @@ use openbudget_db::Read;
 use openbudget_db::Tx;
 pub use storage::handle_blob_download;
 pub use storage::handle_blob_upload;
+pub use ocr::announce as announce_receipt_reading;
 
 use super::*;
 

@@ -1,11 +1,14 @@
-//! `receipt_extractor_test.dart`. The earlier tests that drew text on a
-//! picture checked OCR and the field rules together; here the field rules
-//! run on the same printed lines, and the picture itself is shown to fail
-//! closed, because this server reads no photos.
+//! `receipt_extractor_test.dart`. The tests that draw text on a picture
+//! read it with the real `pdftoppm` and `tesseract` when both are on
+//! `PATH`, as the earlier ones did. Without them each says it skipped that
+//! part, reads the same printed lines as text, and shows the picture
+//! failing closed.
 
 use super::extract::Extraction;
 use super::extract::extract_receipt;
 use super::extract::read_fields;
+use super::ocr;
+use super::ocr::Tools;
 use super::*;
 
 async fn read(bytes: Vec<u8>, mime: &str, base: &str) -> Result<Extraction, String> {
@@ -16,7 +19,7 @@ async fn read_pdf(bytes: Vec<u8>, base: &str) -> Extraction {
 	read(bytes, "application/pdf", base).await.unwrap()
 }
 
-const UNAVAILABLE: &str = "Receipt recognition is unavailable for photos and scanned pages on this server. Enter the details yourself.";
+use super::ocr::UNAVAILABLE;
 
 /// Text pages with real text streams, and JPEG-backed scanned pages, as the
 /// earlier `_pdf` builder made them.
@@ -93,12 +96,49 @@ fn png_header(width: u32, height: u32) -> Vec<u8> {
 	bytes
 }
 
+/// The lines as the earlier `_picture` drew them: black text on a white
+/// 1100 by 700 picture, 86 pixels apart.
+fn picture_of(tools: &Tools, lines: &[&str]) -> RgbImage {
+	printed(tools, lines, (1100, 700), (55, 85), 44, 86)
+}
+
+fn webp(image: &RgbImage) -> Vec<u8> {
+	let mut webp = Vec::new();
+	image::DynamicImage::ImageRgb8(image.clone())
+		.write_to(&mut Cursor::new(&mut webp), image::ImageFormat::WebP)
+		.unwrap();
+	webp
+}
+
+/// Reads `lines` the way the earlier test did when the tools are here:
+/// drawn on a picture, encoded by `encode`, through OCR. Without them it
+/// reads the same lines as text and shows the picture failing closed.
+async fn read_picture(
+	test: &str,
+	lines: &[&str],
+	mime: &str,
+	base: &str,
+	encode: impl Fn(&RgbImage) -> Vec<u8>,
+) -> Extraction {
+	match ocr::installed(test) {
+		Some(tools) => read(encode(&picture_of(&tools, lines)), mime, base).await.unwrap(),
+		None => {
+			assert_eq!(read(encode(&picture()), mime, base).await.unwrap_err(), UNAVAILABLE);
+			read_fields(&format!("{}\n", lines.join("\n")), base)
+		}
+	}
+}
+
 #[tokio::test]
 async fn reads_a_png_receipts_lines_with_explicit_net_and_vat() {
-	let receipt = read_fields(
-		"Linden Market\nDate: 2026-11-29\nPaper notebook\nNet: GBP 41.25\nVAT: GBP 8.25\nTotal: GBP 49.50\n",
+	let receipt = read_picture(
+		"reads_a_png_receipts_lines_with_explicit_net_and_vat",
+		&["Linden Market", "Date: 2026-11-29", "Paper notebook", "Net: GBP 41.25", "VAT: GBP 8.25", "Total: GBP 49.50"],
+		"image/png",
 		"EUR",
-	);
+		png,
+	)
+	.await;
 	assert_eq!(receipt.supplier.as_deref(), Some("Linden Market"));
 	assert_eq!(receipt.date.as_deref(), Some("2026-11-29"));
 	assert_eq!(receipt.currency_code.as_deref(), Some("GBP"));
@@ -107,38 +147,41 @@ async fn reads_a_png_receipts_lines_with_explicit_net_and_vat() {
 	assert_eq!(receipt.total_minor, Some(4950));
 	assert!(receipt.lines.contains(&"Paper notebook".to_owned()));
 	assert!(receipt.raw_text.contains("Paper notebook\n"));
-	// PARITY-SEAM: the picture itself needs OCR.
-	assert_eq!(read(png(&picture()), "image/png", "EUR").await.unwrap_err(), UNAVAILABLE);
 }
 
 #[tokio::test]
 async fn reads_jpeg_lines_and_keeps_explicitly_printed_zero_tax() {
-	let receipt = read_fields(
-		"Beacon Books\nDate: 29 November 2026\nNet: CAD 18.00\nVAT: CAD 0.00\nTotal: CAD 18.00\n",
+	let receipt = read_picture(
+		"reads_jpeg_lines_and_keeps_explicitly_printed_zero_tax",
+		&["Beacon Books", "Date: 29 November 2026", "Net: CAD 18.00", "VAT: CAD 0.00", "Total: CAD 18.00"],
+		"image/jpeg",
 		"GBP",
-	);
+		|image| jpeg(image, 90),
+	)
+	.await;
 	assert_eq!(receipt.supplier.as_deref(), Some("Beacon Books"));
 	assert_eq!(receipt.date.as_deref(), Some("2026-11-29"));
 	assert_eq!(receipt.currency_code.as_deref(), Some("CAD"));
 	assert_eq!(receipt.net_minor, Some(1800));
 	assert_eq!(receipt.tax_minor, Some(0));
 	assert_eq!(receipt.total_minor, Some(1800));
-	assert_eq!(read(jpeg(&picture(), 90), "image/jpeg", "GBP").await.unwrap_err(), UNAVAILABLE);
 }
 
 #[tokio::test]
-async fn reads_durable_webp_lines() {
-	let receipt = read_fields("Juniper Market\nDate: 2026-12-01\nNet: GBP 20.00\nTotal: GBP 24.00\n", "GBP");
+async fn reads_a_durable_webp_through_a_transient_png() {
+	let receipt = read_picture(
+		"reads_a_durable_webp_through_a_transient_png",
+		&["Juniper Market", "Date: 2026-12-01", "Net: GBP 20.00", "Total: GBP 24.00"],
+		"image/webp",
+		"GBP",
+		webp,
+	)
+	.await;
 	assert_eq!(receipt.supplier.as_deref(), Some("Juniper Market"));
 	assert_eq!(receipt.date.as_deref(), Some("2026-12-01"));
 	assert_eq!(receipt.currency_code.as_deref(), Some("GBP"));
 	assert_eq!(receipt.net_minor, Some(2000));
 	assert_eq!(receipt.total_minor, Some(2400));
-	let mut webp = Vec::new();
-	image::DynamicImage::ImageRgb8(picture())
-		.write_to(&mut Cursor::new(&mut webp), image::ImageFormat::WebP)
-		.unwrap();
-	assert_eq!(read(webp, "image/webp", "GBP").await.unwrap_err(), UNAVAILABLE);
 }
 
 #[tokio::test]
@@ -164,12 +207,19 @@ async fn reads_text_layer_pdf_pages_in_document_order() {
 }
 
 #[tokio::test]
-async fn a_scanned_page_after_a_searchable_page_fails_closed() {
-	// The fields the earlier server found once OCR read the second page.
-	let receipt = read_fields(
-		"Willow Cafe\nDate: 2026-11-30\nLunch\n\u{c}Net: EUR 10.00\nVAT: EUR 1.90\nTotal: EUR 11.90\n",
-		"GBP",
-	);
+async fn ocrs_a_scanned_page_after_a_searchable_page() {
+	let scan = ["Net: EUR 10.00", "VAT: EUR 1.90", "Total: EUR 11.90"];
+	let receipt = match ocr::installed("ocrs_a_scanned_page_after_a_searchable_page") {
+		Some(tools) => {
+			let bytes = pages_pdf(&[&["Willow Cafe", "Date: 2026-11-30", "Lunch"]], &[picture_of(&tools, &scan)], 612, 792);
+			read_pdf(bytes, "GBP").await
+		}
+		None => {
+			let bytes = pages_pdf(&[&["Willow Cafe", "Date: 2026-11-30", "Lunch"]], &[picture()], 612, 792);
+			assert_eq!(read(bytes, "application/pdf", "GBP").await.unwrap_err(), UNAVAILABLE);
+			read_fields(&format!("Willow Cafe\nDate: 2026-11-30\nLunch\n\u{c}{}\n", scan.join("\n")), "GBP")
+		}
+	};
 	assert_eq!(receipt.supplier.as_deref(), Some("Willow Cafe"));
 	assert_eq!(receipt.date.as_deref(), Some("2026-11-30"));
 	assert_eq!(receipt.currency_code.as_deref(), Some("EUR"));
@@ -177,21 +227,24 @@ async fn a_scanned_page_after_a_searchable_page_fails_closed() {
 	assert_eq!(receipt.tax_minor, Some(190));
 	assert_eq!(receipt.total_minor, Some(1190));
 	assert!(receipt.raw_text.split('\u{c}').nth(1).unwrap().contains("Total: EUR 11.90"));
-	// PARITY-SEAM: the scanned page needs OCR.
-	let bytes = pages_pdf(&[&["Willow Cafe", "Date: 2026-11-30", "Lunch"]], &[picture()], 612, 792);
-	assert_eq!(read(bytes, "application/pdf", "GBP").await.unwrap_err(), UNAVAILABLE);
 }
 
 #[tokio::test]
-async fn a_pdf_whose_only_page_is_a_scan_fails_closed() {
-	let receipt = read_fields("Juniper Cafe\nDate: 2026-11-28\nTotal: EUR 27.08\n", "GBP");
+async fn ocrs_a_pdf_whose_only_page_is_a_scan() {
+	let scan = ["Juniper Cafe", "Date: 2026-11-28", "Total: EUR 27.08"];
+	let receipt = match ocr::installed("ocrs_a_pdf_whose_only_page_is_a_scan") {
+		Some(tools) => read_pdf(pages_pdf(&[], &[picture_of(&tools, &scan)], 612, 792), "GBP").await,
+		None => {
+			let bytes = pages_pdf(&[], &[picture()], 612, 792);
+			assert_eq!(read(bytes, "application/pdf", "GBP").await.unwrap_err(), UNAVAILABLE);
+			read_fields(&format!("{}\n", scan.join("\n")), "GBP")
+		}
+	};
 	assert_eq!(receipt.supplier.as_deref(), Some("Juniper Cafe"));
 	assert_eq!(receipt.date.as_deref(), Some("2026-11-28"));
 	assert_eq!(receipt.total_minor, Some(2708));
 	assert_eq!(receipt.tax_minor, None);
 	assert_eq!(receipt.net_minor, None);
-	let bytes = pages_pdf(&[], &[picture()], 612, 792);
-	assert_eq!(read(bytes, "application/pdf", "GBP").await.unwrap_err(), UNAVAILABLE);
 }
 
 #[tokio::test]
@@ -295,16 +348,21 @@ async fn rejects_mismatched_mime_types_and_malformed_pdfs() {
 }
 
 #[tokio::test]
-async fn reports_blank_pages_as_unreadable() {
-	// The earlier test read a blank picture with OCR and found no text; a
-	// picture fails closed here, and a PDF page with no text does the same.
+async fn reports_blank_images_as_unreadable() {
+	const NO_TEXT: &str = "No readable receipt text was found. Try a clearer image or PDF.";
+	// Without the tools a picture and a page with no text fail closed, and
+	// text that holds no letter or digit is no receipt text.
 	assert_eq!(read(png(&picture()), "image/png", "GBP").await.unwrap_err(), UNAVAILABLE);
 	assert_eq!(read(text_pages(&[&[]]), "application/pdf", "GBP").await.unwrap_err(), UNAVAILABLE);
-	// Text that holds no letter or digit is no receipt text.
 	assert_eq!(
 		read(text_pages(&[&["Alder"], &["-- ** --"]]), "application/pdf", "GBP").await.unwrap_err(),
 		UNAVAILABLE
 	);
+	// With them, as in the earlier test, OCR finds nothing on a blank picture.
+	if ocr::installed("reports_blank_images_as_unreadable").is_some() {
+		assert_eq!(read(png(&picture()), "image/png", "GBP").await.unwrap_err(), NO_TEXT);
+		assert_eq!(read(text_pages(&[&[]]), "application/pdf", "GBP").await.unwrap_err(), NO_TEXT);
+	}
 }
 
 #[tokio::test]

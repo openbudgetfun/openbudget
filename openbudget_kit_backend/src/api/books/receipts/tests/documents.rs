@@ -372,3 +372,40 @@ fn score_match_weighs_amount_then_name_then_date() {
 	let m = score_match(undated, -5, "GBP", at, &[]).unwrap();
 	assert_eq!((m.score, m.days_apart), (6, None));
 }
+
+/// The earlier server's cascade: deleting a transaction in the register
+/// removes its document links, and the document and its other links stay.
+#[test]
+fn deleting_a_linked_transaction_removes_its_links_and_keeps_the_document() {
+	run(|| async {
+		let d = D::new().await;
+		let t = &d.t;
+		let scan = d.keep(&scanned_pdf(), json!({"title":"Laptop invoice"})).await.unwrap();
+		let bought = t.spend(&d.card, 89900, day(2026, 11, 20), "", Some("Laptop Shop")).await;
+		let other = t.spend(&d.card, 1200, day(2026, 11, 21), "", None).await;
+		d.doc("link", json!({"documentId":scan["id"],"transactionId":bought.id})).await;
+		let kept = d.doc("link", json!({"documentId":scan["id"],"transactionId":other.id})).await;
+		let on_account = d.doc("link", json!({"documentId":scan["id"],"accountId":d.card.id})).await;
+
+		t.ok(&t.me, "transaction/delete", json!({"transactionId":bought.id})).await;
+
+		// The row itself is gone, not only hidden.
+		let rows = DocumentLink::query()
+			.filter(|l| l.entity_id.eq(t.personal))
+			.all(t.db())
+			.await
+			.unwrap();
+		assert_eq!(rows.len(), 2);
+		assert!(rows.iter().all(|l| l.transaction_id != Some(bought.id)));
+		let links = d.doc("listLinks", json!({"documentId":scan["id"]})).await;
+		let mut listed = ids(&links, "id");
+		listed.sort();
+		let mut expected = vec![str_id(&kept["id"]), str_id(&on_account["id"])];
+		expected.sort();
+		assert_eq!(listed, expected);
+		let inbox = t.ok(&t.me, "receipt/listInbox", json!({"entityId":t.personal})).await;
+		assert_eq!(ids(&inbox, "id"), [str_id(&scan["id"])]);
+		assert_eq!(inbox[0]["linkCount"], 2);
+		assert_eq!(d.doc("listForTransaction", json!({"transactionId":other.id})).await[0]["id"], scan["id"]);
+	});
+}

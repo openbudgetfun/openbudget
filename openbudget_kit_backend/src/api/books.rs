@@ -231,8 +231,10 @@ mod documents;
 
 use authority::*;
 pub(crate) use chart::attach_money_account;
+pub(crate) use documents::unlink_for_transactions;
 pub use invoice::handle_invoice;
 pub use journal::handle_ledger;
+pub use receipts::announce_receipt_reading;
 pub use receipts::handle_blob_download;
 pub use receipts::handle_blob_upload;
 pub use receipts::handle_receipt_or_document;

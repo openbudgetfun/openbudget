@@ -26,6 +26,7 @@ mod documents;
 mod endpoint;
 mod extractor;
 mod images;
+mod reading;
 mod tenancy;
 
 #[cfg(feature = "history-rehearsal")]
@@ -426,6 +427,47 @@ pub(super) fn receipt_image() -> RgbImage {
 	image
 }
 
+/// Black Helvetica lines on a white `width` by `height` picture, drawn by
+/// the real `pdftoppm` (this server has no font rasterizer of its own):
+/// `size` points high, `leading` apart, the first baseline at (`left`,
+/// `baseline`) from the top-left corner.
+pub(super) fn printed(
+	tools: &super::ocr::Tools,
+	lines: &[&str],
+	(width, height): (u32, u32),
+	(left, baseline): (u32, u32),
+	size: u32,
+	leading: u32,
+) -> RgbImage {
+	let mut commands = format!("BT /F1 {size} Tf {left} {} Td {leading} TL ", height - baseline);
+	for line in lines {
+		commands.push_str(&format!("({line}) Tj T* "));
+	}
+	commands.push_str("ET");
+	let page = pdf(&[
+		b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+		b"<< /Type /Pages /Count 1 /Kids [3 0 R] >>".to_vec(),
+		format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {width} {height}] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>").into_bytes(),
+		b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_vec(),
+		stream("", commands.as_bytes()),
+	]);
+	let dir = tempfile::tempdir().unwrap();
+	let file = dir.path().join("picture.pdf");
+	std::fs::write(&file, page).unwrap();
+	let output = std::process::Command::new(&tools.pdftoppm)
+		.args(["-png", "-r", "72", "-singlefile"])
+		.arg(&file)
+		.output()
+		.unwrap();
+	assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+	image::load_from_memory(&output.stdout).unwrap().to_rgb8()
+}
+
+/// The earlier `_receiptImage`: "Total: GBP 24.00" on a 500 by 400 picture.
+pub(super) fn printed_receipt(tools: &super::ocr::Tools) -> RgbImage {
+	printed(tools, &["Total: GBP 24.00"], (500, 400), (20, 90), 44, 0)
+}
+
 pub(super) fn jpeg(image: &RgbImage, quality: u8) -> Vec<u8> {
 	let mut out = Vec::new();
 	JpegEncoder::new_with_quality(&mut out, quality)
@@ -469,8 +511,12 @@ pub(super) fn retriable_photo() -> Vec<u8> {
 
 /// A 12-megapixel photo in the 5 to 8 MB range ordinary phones produce.
 pub(super) fn large_phone_photo() -> Vec<u8> {
+	large_phone_photo_of(&receipt_image())
+}
+
+pub(super) fn large_phone_photo_of(receipt: &RgbImage) -> Vec<u8> {
 	let mut image = noisy(3024, 4032, 25, 12);
-	paste(&mut image, &receipt_image(), 2000, 120, 240);
+	paste(&mut image, receipt, 2000, 120, 240);
 	jpeg(&image, 92)
 }
 

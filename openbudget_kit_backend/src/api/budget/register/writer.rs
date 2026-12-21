@@ -444,6 +444,9 @@ impl Register {
 		if let Some(p) = pair {
 			p.destroy(&self.tx).await?;
 		}
+		for t in &rows {
+			crate::api::books::unlink_for_transactions(&self.tx, t.entity_id, &[t.id]).await?;
+		}
 		for t in rows {
 			self.delta(t.account_id, -t.amount_minor);
 			self.changed(&t, None);

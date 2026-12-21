@@ -12,6 +12,27 @@ use crate::ledger::JournalLineInput;
 
 pub const MAX_RECEIPT_BYTES: usize = 12 * 1024 * 1024;
 pub const INBOX_PAGE_SIZE: usize = 50;
+/// Enough of a refused upload's reply to read its error code.
+const MAX_UPLOAD_ERROR_BYTES: usize = 4096;
+
+/// What a storage capability's reply means. A refusal is a server error
+/// with its status, so a caller can tell a capability that expired or was
+/// refused (403), a stage that already holds its bytes (409) and a size
+/// that does not match (400) from a network failure.
+///
+/// A 401 stays a transport failure: the capability's authorization is
+/// independent of the login token, so it must not start Session's token
+/// refresh and replay.
+fn upload_outcome(status: u16, body: &[u8]) -> Result<(), Error> {
+	match status {
+		200 | 204 => Ok(()),
+		401 => Err(Error::Transport),
+		_ => Err(Error::Server {
+			status,
+			exception: crate::parse_server_exception("receipt", None, body),
+		}),
+	}
+}
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -67,6 +88,12 @@ pub struct InboxReceipt {
 	/// How many transactions and accounts it is attached to.
 	#[serde(default)]
 	pub link_count: Option<u32>,
+	/// True when the server kept a compact copy of a large photo.
+	#[serde(default)]
+	pub optimized: bool,
+	/// The uploaded size before the compact copy, when `optimized` is true.
+	#[serde(default)]
+	pub original_size_bytes: Option<usize>,
 }
 
 impl InboxReceipt {
@@ -340,22 +367,48 @@ impl Client {
 		if !parsed.is_https_or_local_http() {
 			return Err(Error::InvalidPayload);
 		}
-		let (status, _) = self
+		let (status, body) = self
 			.send_post(
 				url.to_owned(),
 				"application/octet-stream",
 				bytes.to_vec(),
 				None,
-				0,
+				MAX_UPLOAD_ERROR_BYTES,
 			)
 			.await?;
+		upload_outcome(status, &body)
+	}
 
-		if !matches!(status, 200 | 204) {
-			// A storage capability's authorization is independent of the login
-			// token. Keep this out of Session's token refresh and replay path.
-			return Err(Error::Transport);
-		}
-		Ok(())
+	/// The documents attached to one transaction, oldest attachment first.
+	pub async fn transaction_documents(
+		&self,
+		token: &str,
+		entity_id: &str,
+		transaction_id: &str,
+	) -> Result<Vec<InboxReceipt>, Error> {
+		self.call(
+			"document",
+			"listForTransaction",
+			&json!({"entityId": entity_id, "transactionId": transaction_id}),
+			Some(token),
+		)
+		.await
+	}
+
+	/// The documents attached to one account, oldest attachment first.
+	pub async fn account_documents(
+		&self,
+		token: &str,
+		entity_id: &str,
+		account_id: &str,
+	) -> Result<Vec<InboxReceipt>, Error> {
+		self.call(
+			"document",
+			"listForAccount",
+			&json!({"entityId": entity_id, "accountId": account_id}),
+			Some(token),
+		)
+		.await
 	}
 
 	pub async fn extract_receipt(
