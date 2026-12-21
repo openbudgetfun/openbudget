@@ -70,7 +70,8 @@ async fn then_the_server_refuses_guide_chats_and_hands_the_device_the_guide() {
 	assert_eq!(guide["canPropose"], true);
 	assert_eq!(guide["model"], "deepseek-v4-1-flash");
 	let system: Value = serde_json::from_str(guide["systemMessagesJson"].as_str().unwrap()).unwrap();
-	assert_eq!(system.as_array().unwrap().len(), 2);
+	assert_eq!(system.as_array().unwrap().len(), 3);
+	assert!(system[2]["content"].as_str().unwrap().starts_with("Privacy mode:"));
 	let tools = tool_names(&guide);
 	assert!(tools.contains(&"list_envelopes".to_owned()));
 	assert!(tools.contains(&"propose_move_money".to_owned()));
@@ -219,6 +220,64 @@ async fn only_the_guides_own_tools_run() {
 		let out = run(&state, &token, &eid, name, "{}").await;
 		assert!(out.contains("Unknown tool"), "{name}: {out}");
 	}
+}
+
+/// The person's own words about themselves stay sealed: privacy mode does
+/// not offer, or run, the tool that would store them on the server.
+#[tokio::test]
+async fn privacy_mode_never_stores_a_preference_in_the_persons_words() {
+	let state = fake::state(true).await;
+	let (entity, token) = switched_on(&state).await;
+	let eid = entity.id.to_string();
+	let guide = support::ok(&state, &token, "/privateAi/guide", json!({"entityId": eid})).await;
+	let tools = tool_names(&guide);
+	assert!(!tools.contains(&"propose_remember_preference".to_owned()));
+	assert!(tools.contains(&"list_preferences".to_owned()));
+	assert!(tools.contains(&"propose_set_goal".to_owned()));
+	let out = run(
+		&state,
+		&token,
+		&eid,
+		"propose_remember_preference",
+		r#"{"topic":"travel","statement":"I visit clients every week","importance":4}"#,
+	)
+	.await;
+	assert_eq!(out, r#"{"error":"This tool is not available in privacy mode."}"#);
+	assert_eq!(openbudget_db::AgentProposal::query().count(&state.db).await.unwrap(), 0);
+}
+
+/// `settings.update` turns privacy mode on only as its own switch would,
+/// so someone who cannot use it never loses the ordinary guide.
+#[tokio::test]
+async fn settings_turn_privacy_mode_on_only_with_the_plan_and_the_provider() {
+	let state = fake::state(true).await;
+	let (user, token) = fake::person(&state).await;
+	let entity = support::entity_row(&state, user, "Household", "individual", "GB").await;
+	support::subscribe(&state, user, PLUS_PLAN_ID).await;
+	let (code, body) = support::call(&state, &token, "/settings/update", json!({"privateGuide": true})).await;
+	assert_eq!(code, StatusCode::FORBIDDEN, "{body}");
+	assert_eq!(body["message"], "Privacy mode needs the Private plan.");
+	let settings = UserSettings::query().filter(|s| s.user_id.eq(user)).first(&state.db).await.unwrap();
+	assert!(!settings.is_some_and(|s| s.private_guide));
+	// The ordinary guide still answers rather than asking for privacy mode.
+	let (code, body) = support::rpc(&state, &token, "chat", json!({"entityId": entity.id.to_string(), "message": "Hi"})).await;
+	assert_ne!(body["message"], crate::api::guide::turn::PRIVACY_MODE_MESSAGE, "{code} {body}");
+	// Off always works; the currency still changes alongside.
+	let off = support::ok(&state, &token, "/settings/update", json!({"privateGuide": false, "reportingCurrencyCode": "EUR"})).await;
+	assert_eq!(off["reportingCurrencyCode"], "EUR");
+
+	let without_provider = fake::state(false).await;
+	let (user, token) = fake::person(&without_provider).await;
+	support::subscribe(&without_provider, user, PRIVATE_PLAN_ID).await;
+	let (code, body) = support::call(&without_provider, &token, "/settings/update", json!({"privateGuide": true})).await;
+	assert_eq!(code, StatusCode::BAD_REQUEST, "{body}");
+	assert_eq!(body["message"], "Privacy mode is not available on this server.");
+
+	let state = fake::state(true).await;
+	let (user, token) = fake::person(&state).await;
+	support::subscribe(&state, user, PRIVATE_PLAN_ID).await;
+	let on = support::ok(&state, &token, "/settings/update", json!({"privateGuide": true})).await;
+	assert_eq!(on["privateGuide"], true);
 }
 
 #[tokio::test]

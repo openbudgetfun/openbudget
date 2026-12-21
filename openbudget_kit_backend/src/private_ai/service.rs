@@ -2,8 +2,16 @@
 //!
 //! In privacy mode the guide's loop runs on the device. The device asks the
 //! enclave through the relay, and runs the tools the model asks for here,
-//! one call at a time. The server answers tool calls from the ledger as it
-//! always does, but it never receives the conversation, so it stores none.
+//! one call at a time. The server never receives the conversation, so it
+//! stores none, but it does see, in the clear:
+//!
+//! - the budget brief it builds for the device;
+//! - each tool call's arguments and result, since the tools run here;
+//! - a suggestion the guide makes, which is stored until the person accepts
+//!   or dismisses it, as outside privacy mode.
+//!
+//! The tool that stores the person's own words as a preference is left out
+//! of privacy mode, so what they say about themselves stays sealed.
 
 use chrono::Utc;
 use leptoskit_auth::Account as AuthAccount;
@@ -38,6 +46,14 @@ pub const MAX_ARGUMENTS_BYTES: usize = 64 * 1024;
 pub const UNAVAILABLE_MESSAGE: &str = "Privacy mode is not available on this server.";
 pub const PLAN_MESSAGE: &str = "Privacy mode needs the Private plan.";
 pub const OFF_MESSAGE: &str = "Turn on privacy mode first.";
+
+/// Guide tools privacy mode does not offer: each would store the person's
+/// own words from the sealed conversation on the server.
+pub const WITHHELD_TOOLS: [&str; 1] = ["propose_remember_preference"];
+
+/// Told to the model, so it does not offer what it cannot do here.
+const PRIVACY_NOTE: &str = "Privacy mode: remembering preferences is not available. Do not offer to \
+	remember anything; list_preferences still reads what was saved before.";
 
 /// Answers one authenticated `privateAi/*` method.
 ///
@@ -96,6 +112,23 @@ pub async fn status(state: &BackendState, user_id: Id<AuthAccount>) -> Result<Va
 	}))
 }
 
+/// Whether the person may turn privacy mode on: the server has a provider
+/// and their plan includes it. Every way of turning it on checks this.
+///
+/// # Errors
+///
+/// `ValidationException` without a provider, `ForbiddenException` without
+/// the plan.
+pub async fn may_enable(state: &BackendState, user_id: Id<AuthAccount>) -> Result<(), ApiError> {
+	if config::api_key(state).is_none() {
+		return Err(ApiError::validation(UNAVAILABLE_MESSAGE));
+	}
+	if !crate::billing::includes_privacy(&state.db, user_id, Utc::now()).await? {
+		return Err(ApiError::forbidden(PLAN_MESSAGE));
+	}
+	Ok(())
+}
+
 /// Turns privacy mode on or off for the signed-in person.
 ///
 /// Turning it on needs the Private plan and a configured provider. Turning
@@ -103,16 +136,10 @@ pub async fn status(state: &BackendState, user_id: Id<AuthAccount>) -> Result<Va
 ///
 /// # Errors
 ///
-/// `ValidationException` without a provider, `ForbiddenException` without
-/// the plan.
+/// As [`may_enable`] when turning it on.
 pub async fn set_enabled(state: &BackendState, user_id: Id<AuthAccount>, enabled: bool) -> Result<Value, ApiError> {
 	if enabled {
-		if config::api_key(state).is_none() {
-			return Err(ApiError::validation(UNAVAILABLE_MESSAGE));
-		}
-		if !crate::billing::includes_privacy(&state.db, user_id, Utc::now()).await? {
-			return Err(ApiError::forbidden(PLAN_MESSAGE));
-		}
+		may_enable(state, user_id).await?;
 	}
 	state
 		.db
@@ -181,10 +208,15 @@ async fn scoped_entity(state: &BackendState, user_id: Id<AuthAccount>, entity_id
 pub async fn guide(state: &BackendState, user_id: Id<AuthAccount>, entity_id: Id<Entity>) -> Result<Value, ApiError> {
 	require_private(state, user_id).await?;
 	let (entity, can_propose) = scoped_entity(state, user_id, entity_id).await?;
-	let system = prompt::system_messages(&turn::entity_brief(state, &entity).await?);
+	let mut system = prompt::system_messages(&turn::entity_brief(state, &entity).await?);
+	system.push(json!({"role": "system", "content": PRIVACY_NOTE}));
+	let offered: Vec<Value> = tools::definitions(can_propose)
+		.into_iter()
+		.filter(|tool| !tool["function"]["name"].as_str().is_some_and(|name| WITHHELD_TOOLS.contains(&name)))
+		.collect();
 	Ok(json!({
 		"systemMessagesJson": Value::Array(system).to_string(),
-		"toolsJson": Value::Array(tools::definitions(can_propose)).to_string(),
+		"toolsJson": Value::Array(offered).to_string(),
 		"canPropose": can_propose,
 		"model": config::DEFAULT_MODEL,
 	}))
@@ -214,6 +246,9 @@ pub async fn run_tool(
 ) -> Result<String, ApiError> {
 	require_private(state, user_id).await?;
 	let (_, can_propose) = scoped_entity(state, user_id, entity_id).await?;
+	if WITHHELD_TOOLS.contains(&name) {
+		return Ok(error_json("This tool is not available in privacy mode."));
+	}
 	if arguments_json.len() > MAX_ARGUMENTS_BYTES {
 		return Err(ApiError::validation("The tool arguments are too long."));
 	}

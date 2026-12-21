@@ -3,10 +3,12 @@
 //! Each question is sealed in the browser, by Tinfoil's SDK, to an enclave
 //! whose hardware report and published code were checked first. OpenBudget's
 //! relay passes the sealed bytes on and meters the call, but holds no key
-//! that opens them, and the conversation is kept only in this page. When the
-//! model asks for a tool, the tool runs on OpenBudget as it does for the app
-//! itself, one call at a time; the questions and answers around it are never
-//! sent there.
+//! that opens them, and the conversation is kept only in this page. What
+//! does reach OpenBudget in the clear: the budget brief it builds for the
+//! guide, each tool call and its result (the tools run on OpenBudget, one
+//! call at a time, as they do for the app itself), and any suggestion the
+//! guide makes, which is stored until the person handles it. The questions
+//! and answers around them are never sent there.
 //!
 //! The SDK is a pinned bundle served from the app's own origin
 //! (`public/private-ai/`, served at `/private-ai/`), loaded only when privacy

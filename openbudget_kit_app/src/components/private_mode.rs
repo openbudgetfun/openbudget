@@ -351,12 +351,18 @@ pub(crate) fn sheet(
 			Icon::Right,
 			INK_2,
 			&[
-				"Your budget, as always. The guide reads it with the same tools the app uses, \
-				 so OpenBudget sees which figures it looked up.",
+				"Your budget, as always.",
+				En.private_mode_sees_brief(),
+				En.private_mode_sees_tools(),
+				En.private_mode_sees_suggestions(),
 				"What each answer cost, to count it against your plan's AI allowance.",
-				"Suggested changes, which wait in OpenBudget for your yes as usual.",
 			],
 		))
+		.child(
+			Text(En.private_mode_no_preferences())
+				.class("text-sm")
+				.class(crate::theme::TEXT_INK_2),
+		)
 		.child(
 			Text("Web search is off in privacy mode.")
 				.class("text-sm")

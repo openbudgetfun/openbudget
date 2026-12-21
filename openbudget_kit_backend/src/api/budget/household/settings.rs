@@ -119,6 +119,12 @@ pub(super) async fn update(
 		.map(require_currency)
 		.transpose()?;
 	let private_guide = args.opt_bool("privateGuide")?;
+	// Turning privacy mode on here needs what its own switch needs, so the
+	// ordinary guide never refuses someone who cannot use privacy mode.
+	// Turning it off always works.
+	if private_guide == Some(true) {
+		crate::private_ai::service::may_enable(state, user_id).await?;
+	}
 	let row = state
 		.db
 		.transaction(async |tx| {
