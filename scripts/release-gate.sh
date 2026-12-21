@@ -7,14 +7,14 @@ die() {
 	exit 1
 }
 
-mode="${1:?expected publish, ios, macos or android}"
+mode="${1:?expected publish, ios, macos, android or internal}"
 repo=openbudgetfun/openbudget
 [[ $GITHUB_REPOSITORY == "$repo" && $GITHUB_REF == refs/heads/main ]] || die "expected OpenBudget main"
 case "$mode:$GITHUB_EVENT_NAME" in
 publish:push | publish:workflow_dispatch | ios:workflow_dispatch)
 	sha="$GITHUB_SHA"
 	;;
-ios:workflow_run | macos:workflow_run | android:workflow_run)
+ios:workflow_run | macos:workflow_run | android:workflow_run | internal:workflow_run)
 	sha="$(jq -er --arg repo "$repo" '
 		select(.action == "completed" and .repository.full_name == $repo)
 		| .workflow_run
@@ -36,7 +36,7 @@ fi
 # A normal push inherits old records. Only a single newly added record can
 # authorize a release, never a marker in a commit message or an ancestor.
 record="$(git diff --no-renames --name-only HEAD^1 HEAD -- .monochange/releases)"
-if [[ -z $record && ( $mode == publish || $mode == macos ) ]]; then
+if [[ -z $record && ( $mode == publish || $mode == macos || $mode == internal ) ]]; then
 	message="$(git log -1 --format=%B)"
 	[[ $message != *'<!-- monochange:release-record:start -->'* ]] || die "marker without release record"
 	echo 'is_release_commit=false' >>"$GITHUB_OUTPUT"
@@ -126,8 +126,8 @@ fi
 [[ $state == published ]] || die "release was not published"
 printf 'Verified %s build %s at %s.\n' "$tag" "$build" "$sha"
 
-# Mac App Store retries rely on the private, per-build signing reservation.
-if [[ $mode == macos ]]; then
+# These destinations use private durable reservations for retries.
+if [[ $mode == macos || $mode == internal ]]; then
 	printf 'is_release_commit=true\nsha=%s\ntree=%s\nversion=%s\nbuild_number=%s\n' \
 		"$sha" "$(git rev-parse 'HEAD^{tree}')" "$version" "$build" >>"$GITHUB_OUTPUT"
 	exit 0

@@ -1,0 +1,185 @@
+name: internal-codepush
+run-name: Internal CodePush ${{ github.event.workflow_run.head_sha }}
+
+on:
+  workflow_run:
+    workflows: [release]
+    types: [completed]
+    branches: [main]
+
+permissions: {}
+
+jobs:
+  release:
+    if: >-
+      (vars.INTERNAL_IOS_ENABLED == 'true' || vars.INTERNAL_ANDROID_ENABLED == 'true') &&
+      github.repository == 'openbudgetfun/openbudget' && github.ref == 'refs/heads/main' &&
+      github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.path == '.github/workflows/release.yml' &&
+      github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.repository.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions: &read
+      contents: read
+      pull-requests: read
+    outputs:
+      eligible: ${{ steps.gate.outputs.is_release_commit }}
+      sha: ${{ steps.gate.outputs.sha }}
+      tree: ${{ steps.gate.outputs.tree }}
+      version: ${{ steps.gate.outputs.version }}
+      build: ${{ steps.gate.outputs.build_number }}
+    steps:
+      - name: Reject inherited owner settings
+        if: vars.INTERNAL_LOCK != '' || vars.INTERNAL_APPROVAL_SHA256 != ''
+        run: |
+          echo "::error::Only the protected target environments may supply approval and runner pins."
+          exit 1
+      - &checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+      - &gate
+        name: Authenticate the exact published main release
+        id: gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/release-gate.sh internal
+
+  prepare_ios:
+    needs: release
+    if: >-
+      vars.INTERNAL_IOS_ENABLED == 'true' && needs.release.outputs.eligible == 'true' &&
+      needs.release.outputs.sha == github.event.workflow_run.head_sha
+    concurrency:
+      group: internal-codepush-ios
+      cancel-in-progress: false
+    environment: ios-internal-prepare
+    runs-on:
+      group: openbudget-ios-internal-prepare
+      labels: Linux
+    timeout-minutes: 90
+    permissions: *read
+    env:
+      TARGET: ios-internal
+      INTERNAL_ENABLED: ${{ vars.INTERNAL_IOS_ENABLED }}
+      INTERNAL_LOCK: ${{ vars.INTERNAL_LOCK }}
+      INTERNAL_APPROVAL_SHA256: ${{ vars.INTERNAL_APPROVAL_SHA256 }}
+      EXPECTED_SHA: ${{ needs.release.outputs.sha }}
+      EXPECTED_TREE: ${{ needs.release.outputs.tree }}
+      EXPECTED_VERSION: ${{ needs.release.outputs.version }}
+      BUILD_NUMBER: ${{ needs.release.outputs.build }}
+    outputs:
+      handoff: ${{ steps.prepare.outputs.handoff }}
+    steps: &prepare
+      - *checkout
+      - *gate
+      - name: Require the same authenticated release
+        env:
+          VERIFIED: ${{ steps.gate.outputs.is_release_commit }}
+          TREE: ${{ steps.gate.outputs.tree }}
+        run: '[[ $VERIFIED == true && $TREE == "$EXPECTED_TREE" ]]'
+      - name: Prepare and reserve the candidate on private storage
+        id: prepare
+        run: bash tools/store/internal/release.sh prepare
+
+  prepare_android:
+    needs: release
+    if: >-
+      vars.INTERNAL_ANDROID_ENABLED == 'true' && needs.release.outputs.eligible == 'true' &&
+      needs.release.outputs.sha == github.event.workflow_run.head_sha
+    concurrency:
+      group: internal-codepush-android
+      cancel-in-progress: false
+    environment: android-internal-prepare
+    runs-on:
+      group: openbudget-android-internal-prepare
+      labels: Linux
+    timeout-minutes: 90
+    permissions: *read
+    env:
+      TARGET: android-internal
+      INTERNAL_ENABLED: ${{ vars.INTERNAL_ANDROID_ENABLED }}
+      INTERNAL_LOCK: ${{ vars.INTERNAL_LOCK }}
+      INTERNAL_APPROVAL_SHA256: ${{ vars.INTERNAL_APPROVAL_SHA256 }}
+      EXPECTED_SHA: ${{ needs.release.outputs.sha }}
+      EXPECTED_TREE: ${{ needs.release.outputs.tree }}
+      EXPECTED_VERSION: ${{ needs.release.outputs.version }}
+      BUILD_NUMBER: ${{ needs.release.outputs.build }}
+    outputs:
+      handoff: ${{ steps.prepare.outputs.handoff }}
+    steps: *prepare
+
+  sign_ios:
+    needs: [release, prepare_ios]
+    if: >-
+      vars.INTERNAL_IOS_ENABLED == 'true' && needs.release.outputs.eligible == 'true' &&
+      needs.release.outputs.sha == github.event.workflow_run.head_sha &&
+      needs.prepare_ios.result == 'success' && needs.prepare_ios.outputs.handoff != ''
+    concurrency:
+      group: internal-codepush-ios
+      cancel-in-progress: false
+    environment: ios-internal-sign
+    runs-on:
+      group: openbudget-ios-internal-sign
+      labels: Linux
+    timeout-minutes: 30
+    permissions: *read
+    env:
+      TARGET: ios-internal
+      INTERNAL_ENABLED: ${{ vars.INTERNAL_IOS_ENABLED }}
+      INTERNAL_LOCK: ${{ vars.INTERNAL_LOCK }}
+      INTERNAL_APPROVAL_SHA256: ${{ vars.INTERNAL_APPROVAL_SHA256 }}
+      EXPECTED_SHA: ${{ needs.release.outputs.sha }}
+      EXPECTED_TREE: ${{ needs.release.outputs.tree }}
+      EXPECTED_VERSION: ${{ needs.release.outputs.version }}
+      BUILD_NUMBER: ${{ needs.release.outputs.build }}
+      HANDOFF_SHA256: ${{ needs.prepare_ios.outputs.handoff }}
+    steps: &sign
+      - *checkout
+      - *gate
+      - name: Require the same authenticated release
+        env:
+          VERIFIED: ${{ steps.gate.outputs.is_release_commit }}
+          TREE: ${{ steps.gate.outputs.tree }}
+        run: '[[ $VERIFIED == true && $TREE == "$EXPECTED_TREE" ]]'
+      - name: Reconstruct and verify the approved internal update without signing credentials
+        id: check
+        run: bash tools/store/internal/release.sh check
+      - name: Deliver the exact update to the private mounted ReleaseStore
+        if: steps.check.outputs.permit != ''
+        env:
+          PERMIT: ${{ steps.check.outputs.permit }}
+          OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
+        run: bash tools/store/internal/release.sh deliver
+
+  sign_android:
+    needs: [release, prepare_android]
+    if: >-
+      vars.INTERNAL_ANDROID_ENABLED == 'true' && needs.release.outputs.eligible == 'true' &&
+      needs.release.outputs.sha == github.event.workflow_run.head_sha &&
+      needs.prepare_android.result == 'success' && needs.prepare_android.outputs.handoff != ''
+    concurrency:
+      group: internal-codepush-android
+      cancel-in-progress: false
+    environment: android-internal-sign
+    runs-on:
+      group: openbudget-android-internal-sign
+      labels: Linux
+    timeout-minutes: 30
+    permissions: *read
+    env:
+      TARGET: android-internal
+      INTERNAL_ENABLED: ${{ vars.INTERNAL_ANDROID_ENABLED }}
+      INTERNAL_LOCK: ${{ vars.INTERNAL_LOCK }}
+      INTERNAL_APPROVAL_SHA256: ${{ vars.INTERNAL_APPROVAL_SHA256 }}
+      EXPECTED_SHA: ${{ needs.release.outputs.sha }}
+      EXPECTED_TREE: ${{ needs.release.outputs.tree }}
+      EXPECTED_VERSION: ${{ needs.release.outputs.version }}
+      BUILD_NUMBER: ${{ needs.release.outputs.build }}
+      HANDOFF_SHA256: ${{ needs.prepare_android.outputs.handoff }}
+    steps: *sign
