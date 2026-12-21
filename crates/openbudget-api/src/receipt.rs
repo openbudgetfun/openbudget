@@ -29,7 +29,7 @@ fn upload_outcome(status: u16, body: &[u8]) -> Result<(), Error> {
 		401 => Err(Error::Transport),
 		_ => Err(Error::Server {
 			status,
-			exception: crate::parse_server_exception(None, body),
+			exception: crate::parse_server_exception("receipt", None, body),
 		}),
 	}
 }
