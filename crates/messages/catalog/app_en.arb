@@ -684,6 +684,17 @@
   "plaidDone": "Bank connected.",
   "plaidRemoved": "Bank disconnected. Imported history is still here.",
   "plaidUpdated": "Bank synced.",
+  "bankLinkLastError": "Last sync problem: {problem}",
+  "@bankLinkLastError": {
+    "placeholders": {
+      "problem": {
+        "type": "String"
+      }
+    }
+  },
+  "bankLinkBanner": "A linked bank needs attention: its last sync did not finish.",
+  "bankLinkBannerOpen": "Review bank connections",
+  "bankLinkFixHint": "If the bank keeps failing, sign in to it on its own site to check for messages, then choose Sync now.",
   "appTitle": "OpenBudget",
   "authApple": "Continue with Apple",
   "authGoogle": "Continue with Google",

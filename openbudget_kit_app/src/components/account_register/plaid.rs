@@ -13,6 +13,7 @@ use crate::components::ledger_icons::Icon;
 use crate::components::ledger_layout;
 use crate::components::sketch::SketchPrimary;
 use crate::remember_keyed;
+use crate::services::foreground;
 use crate::services::session::Session;
 use crate::services::tasks;
 
@@ -41,6 +42,99 @@ enum ResultData {
 	Link(HostedLink),
 	Updated(PlaidConnection),
 	Removed(String),
+}
+
+/// Whether a linked bank of this budget needs attention, shared by the bank
+/// sheet and the accounts list while signed in: `None` until read.
+#[derive(Clone, Copy)]
+struct Health(RwSignal<Option<bool>>);
+
+impl Health {
+	fn for_budget(session: &Session, entity: &str) -> Self {
+		Self(remember_keyed(
+			&(session.generation(), entity, "bank-health"),
+			|| None,
+		))
+	}
+
+	fn note(self, rows: &[PlaidConnection]) {
+		let _ = self.0.try_set(Some(rows.iter().any(needs_attention)));
+	}
+}
+
+fn needs_attention(row: &PlaidConnection) -> bool {
+	!matches!(row.sync_status.as_str(), "synced" | "pending")
+}
+
+/// The longest part of the server's sync problem shown: it is the bank's
+/// words, and a long one says no more than its start.
+const MAX_PROBLEM_CHARS: usize = 160;
+
+#[cfg(test)]
+thread_local! {
+	/// The accounts list's own read of bank connections. Screens tested
+	/// against the strict stub server answer each read in turn, so only the
+	/// tests of the banner switch it on.
+	pub(crate) static TEST_BANK_HEALTH: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+fn health_reads() -> bool {
+	#[cfg(test)]
+	return TEST_BANK_HEALTH.get();
+	#[cfg(not(test))]
+	true
+}
+
+/// A line over the accounts list when a linked bank's last sync failed,
+/// opening the bank sheet. Read once per budget while signed in, and again
+/// when the person comes back to the app; nothing is shown while the read
+/// is out or when it fails.
+pub(super) fn attention(ctx: &Context) -> Option<Element> {
+	let health = Health::for_budget(&ctx.session, &ctx.route.entity_id);
+	let back = foreground::came_back(&(
+		ctx.session.generation(),
+		&ctx.route.entity_id,
+		"bank-health",
+	));
+	if health_reads() && (back || health.0.get_untracked().is_none()) {
+		// Marked read before it goes out, so a rebuild sends no second one.
+		if health.0.get_untracked().is_none() {
+			health.0.set(Some(false));
+		}
+		let session = ctx.session.clone();
+		let generation = session.generation();
+		let entity = ctx.route.entity_id.clone();
+		tasks::spawn(async move {
+			let rows = session
+				.request(move |client, token| {
+					let entity = entity.clone();
+					async move { client.plaid_list_connections(&token, &entity).await }
+				})
+				.await;
+			if let Ok(rows) = rows
+				&& session.generation() == generation
+			{
+				health.note(&rows);
+			}
+		});
+	}
+	if health.0.get() != Some(true) {
+		return None;
+	}
+	let nav = ctx.navigation.clone();
+	let route = ctx.route.clone().with_sheet("banks");
+	Some(
+		View()
+			.test_id("bank-attention")
+			.class("w-full flex-row flex-wrap items-center justify-between gap-x-4 gap-y-2.5 rounded-xl border-2 px-4 py-3")
+			.class(crate::theme::BORDER_SUN_PEN)
+			.class(crate::theme::BG_SUN_WASH)
+			.child(Text(En.bank_link_banner()).class("min-w-0 flex-1 basis-[16rem] text-base"))
+			.child(
+				calm::action(En.bank_link_banner_open())
+					.on_press(move || nav.navigate(route.clone())),
+			),
+	)
 }
 
 pub(super) fn entry(ctx: &Context) -> Element {
@@ -134,7 +228,7 @@ pub(super) fn return_message() -> Element {
 	calm::empty(En.plaid_missing(), None)
 }
 
-fn run(ctx: &Context, state: RwSignal<State>, action: Action) {
+fn run(ctx: &Context, state: RwSignal<State>, health: Health, action: Action) {
 	if state.get_untracked().busy {
 		return;
 	}
@@ -190,7 +284,7 @@ fn run(ctx: &Context, state: RwSignal<State>, action: Action) {
 				if configured && ctx.route.sheet.as_deref() == Some("bank-return") {
 					if let Some(ticket) = next.continuation.clone() {
 						let _ = state.try_set(next);
-						run(&ctx, state, Action::Complete(ticket));
+						run(&ctx, state, health, Action::Complete(ticket));
 						return;
 					}
 					next.notice = Some(En.plaid_missing());
@@ -240,6 +334,9 @@ fn run(ctx: &Context, state: RwSignal<State>, action: Action) {
 				});
 			}
 		}
+		if next.configured == Some(true) {
+			health.note(&next.rows);
+		}
 		let _ = state.try_set(next);
 	});
 }
@@ -251,21 +348,27 @@ pub(super) fn sheet(ctx: &Context) -> Element {
 		&ctx.route.sheet,
 		"plaid",
 	);
+	let health = Health::for_budget(&ctx.session, &ctx.route.entity_id);
 	let state = remember_keyed(&key, || State {
 		continuation: continuation(&ctx.session, &ctx.route.entity_id),
 		..State::default()
 	});
 	remember_keyed(&key, || {
-		run(ctx, state, Action::Load);
+		run(ctx, state, health, Action::Load);
 		true
 	});
+	// Back from the bank's page or another app: the connections may have
+	// changed there. A finished link is still completed by Finish linking.
+	if foreground::came_back(&key) && !state.get_untracked().busy {
+		run(ctx, state, health, Action::Load);
+	}
 	let shown = state.get();
 	let busy = shown.busy.then_some(En.plaid_busy());
 	let button = |label: &'static str, action: Action| {
 		let ctx = ctx.clone();
 		calm::action(label)
 			.unavailable(busy)
-			.on_press(move || run(&ctx, state, action.clone()))
+			.on_press(move || run(&ctx, state, health, action.clone()))
 	};
 	let close = ctx.clone();
 	let mut body = View()
@@ -290,7 +393,7 @@ pub(super) fn sheet(ctx: &Context) -> Element {
 			body = body.child(Text(En.plaid_intro())).child(
 				SketchPrimary(En.plaid_start())
 					.unavailable(busy)
-					.on_press(move || run(&start, state, Action::Start)),
+					.on_press(move || run(&start, state, health, Action::Start)),
 			);
 			if let Some(ticket) = shown.continuation {
 				body = body.child(button(En.plaid_finish(), Action::Complete(ticket)));
@@ -307,6 +410,8 @@ pub(super) fn sheet(ctx: &Context) -> Element {
 			"pending" => En.plaid_pending(),
 			_ => En.plaid_attention(),
 		};
+		let attention = needs_attention(&row);
+		let problem = row.last_sync_error.clone();
 		let mut bank = View()
 			.class("gap-1")
 			.child(
@@ -319,6 +424,23 @@ pub(super) fn sheet(ctx: &Context) -> Element {
 			.child(Text(status));
 		if let Some(date) = row.last_synced_at.as_deref().and_then(|d| d.get(..10)) {
 			bank = bank.child(Text(date.to_owned()));
+		}
+		if attention
+			&& let Some(problem) = problem
+				.as_deref()
+				.map(str::trim)
+				.filter(|problem| !problem.is_empty())
+		{
+			let problem: String = problem.chars().take(MAX_PROBLEM_CHARS).collect();
+			bank = bank.child(Text(En.bank_link_last_error(&problem)));
+		}
+		if attention && shown.configured == Some(true) {
+			// PARITY-SEAM: the server's createLinkToken has no update mode
+			// (no access token for an existing item), so a bank that needs a
+			// fresh sign-in cannot be re-linked in place; a second link
+			// would make a second connection. Until it has one, the sheet
+			// says how to clear it and offers Sync now.
+			bank = bank.child(Text(En.bank_link_fix_hint()));
 		}
 		if shown.configured == Some(true) {
 			let id = row.id;

@@ -619,6 +619,7 @@ fn overview(ctx: &Context, accounts: &[Account]) -> Element {
 					),
 			)
 			.children(notice)
+			.children(plaid::attention(ctx))
 			.children(total)
 			.children(valuation::overview(ctx, accounts))
 			.child(list)
