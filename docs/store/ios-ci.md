@@ -239,7 +239,9 @@ workflow.
 
 ## Pinned tools and isolation
 
-- Workflow permissions are `permissions: {}`; every job requests only `contents: read`. There is no
+- Workflow permissions are `permissions: {}`. Each job requests `contents: read`. Preflight also
+  needs `pull-requests: read` and `actions: read` for [release authentication and retries](release-gate.md).
+  The protected `ios-store` environment can opt into the store planner described there. There is no
   `contents: write`, no `id-token`, no artifact upload, no commit/tag push, and no store upload or
   submission step.
 - All actions are pinned to full commit SHAs: `actions/checkout@11d5960a326750d5838078e36cf38b85af677262`

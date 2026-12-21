@@ -129,7 +129,8 @@ expect_check_fail "expected build mismatch" \
 # GITHUB_TOKEN release publication cannot start tag/release event workflows:
 # store signing stays on the single guarded main workflow_run at exact head_sha.
 file_has "$ROOT/.github/workflows/release.yml" "GITHUB_TOKEN: \${{ secrets.GITHUB_TOKEN }}" "release publication token"
-file_has "$ROOT/.github/workflows/release.yml" "monochange run publish-release" "release publication command"
+file_has "$ROOT/.github/workflows/release.yml" "bash scripts/release-gate.sh publish" "release publication gate"
+file_has "$ROOT/scripts/release-gate.sh" "monochange run publish-release" "release publication command"
 for workflow in ios-store android-store; do
 	path="$ROOT/.github/workflows/$workflow.yml"
 	file_has "$path" "  workflow_run:" "$workflow workflow_run trigger"
@@ -138,6 +139,9 @@ for workflow in ios-store android-store; do
 	file_has "$path" "    branches: [main]" "$workflow main branch trigger"
 	file_has "$path" "github.event.workflow_run.head_sha" "$workflow exact head_sha checkout"
 	file_has "$path" "github.event.workflow_run.head_branch == 'main'" "$workflow main branch guard"
+	file_has "$path" "github.event.workflow_run.path == '.github/workflows/release.yml'" "$workflow release file guard"
+	file_has "$path" "bash scripts/release-gate.sh ${workflow%-store}" "$workflow release authentication"
+	file_has "$path" "bash scripts/store-plan.sh ${workflow%-store}" "$workflow protected bootstrap plan"
 	file_has "$path" "scripts/check-release-version.sh" "$workflow centralized metadata checker"
 	file_lacks "$path" "github.run_number" "$workflow checked-in counter instead of run number"
 	file_lacks "$path" "read_build_number" "$workflow must reuse checked-in build parser"
@@ -344,4 +348,5 @@ else
 	printf 'monochange 0.26.0 not available; skipping disposable preview/prepare fixture.\n'
 fi
 
+bash "$ROOT/tests/test_release_gate.sh"
 echo "Release version synchronization tests passed."
