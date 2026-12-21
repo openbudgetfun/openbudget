@@ -16,10 +16,18 @@ pub struct PrivateAiStatus {
 	pub entitled: bool,
 	/// The person turned privacy mode on.
 	pub enabled: bool,
+	/// The chat model the app asks for by default.
+	pub default_model: String,
+	/// Chat models the relay forwards.
 	pub models: Vec<String>,
+	/// The speech-to-text model for spoken notes.
+	pub transcription_model: String,
+	/// The most output tokens one request may ask for.
 	pub max_output_tokens: i32,
 	/// Path of the relay on the web server, such as `/private-ai`.
 	pub relay_path: String,
+	/// The provider host the enclave must be on, or a subdomain of it.
+	pub enclave_host: String,
 }
 
 /// What the device needs to run the guide itself.
@@ -30,6 +38,9 @@ pub struct PrivateGuide {
 	pub system_messages_json: String,
 	/// The function tools, a JSON array in the chat completions format.
 	pub tools_json: String,
+	/// Whether the caller's role lets the guide propose changes.
+	pub can_propose: bool,
+	/// The chat model to ask for unless the person picked another.
 	pub model: String,
 }
 
@@ -125,6 +136,9 @@ mod tests {
 		let status = status();
 		assert!(status.available);
 		assert_eq!(status.models.len(), 2);
+		assert_eq!(status.default_model, "deepseek-v4-1-flash");
+		assert_eq!(status.transcription_model, "whisper-large-v3-turbo");
+		assert_eq!(status.enclave_host, "tinfoil.sh");
 	}
 
 	#[test]
@@ -137,6 +151,7 @@ mod tests {
 		}))
 		.unwrap();
 		assert_eq!(guide.model, "deepseek-v4-1-flash");
+		assert!(!guide.can_propose);
 	}
 
 	#[test]

@@ -8,7 +8,10 @@ use leptoskit::native::Role;
 use leptoskit::prelude::*;
 use crate::remember_keyed;
 use leptoskit_skribble::ink::tone_class;
+use openbudget_api::Error;
 use openbudget_api::PrivateAiStatus;
+use openbudget_messages::En;
+use openbudget_messages::Messages;
 
 use crate::components::calm::Unavailable;
 use crate::components::calm::{self};
@@ -19,6 +22,7 @@ use crate::components::sketch::SketchPrimary;
 use crate::services::private_ai;
 use crate::services::private_ai::Attested;
 use crate::services::session::Session;
+use crate::services::session::SessionError;
 use crate::services::tasks;
 use crate::theme::*;
 
@@ -115,6 +119,14 @@ async fn switch(session: Session, sheet: Sheet, enabled: bool) {
 	sheet.busy.set(false);
 	match result {
 		Ok(status) => sheet.mode.set(Mode::Ready(status)),
+		// The server refused to turn it on: it has no enclave provider, or
+		// the plan does not include privacy mode.
+		Err(SessionError::Request(Error::Server { status: 403, .. })) if enabled => {
+			sheet.problem.set(Some(En.private_mode_needs_plan().to_string()));
+		}
+		Err(SessionError::Request(Error::Server { status: 400, .. })) if enabled => {
+			sheet.problem.set(Some(En.private_mode_unavailable().to_string()));
+		}
 		Err(_) => sheet.problem.set(Some(if enabled {
 			"Could not turn on privacy mode. Check your connection and try again.".into()
 		} else {
@@ -192,7 +204,7 @@ fn verified(attested: &Attested) -> Element {
 
 fn controls(session: &Session, sheet: Sheet, status: &PrivateAiStatus) -> Element {
 	if !status.available {
-		return calm::empty("Privacy mode isn't offered on this server yet.", None);
+		return calm::empty(En.private_mode_unavailable(), None);
 	}
 	let device = private_ai::relay(status).err();
 	let busy = sheet.busy.get();
