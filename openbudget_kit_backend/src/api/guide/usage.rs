@@ -6,12 +6,10 @@
 //! included allowance of the active plan period. Bring-your-own calls are
 //! recorded at zero for display and never count.
 //!
-//! PARITY-SEAM: the document reader meters through its own
-//! `reader::meter::db::DbMeter` (a rolling $5 window, its own hold size and
-//! the `active`/`anomaly` states). The earlier server charged reader jobs
-//! through this same service. [`reserve`] with [`Purpose::Reader`] and
-//! [`settle`] are ready for the reader to call; until it does, chat holds
-//! still count reader holds in either state, so one balance is shared.
+//! The document reader (`reader::meter::db::DbMeter`) and the privacy relay
+//! (`private_ai::relay`) hold and settle here too, so one plan has one
+//! allowance. Rows an earlier native reader meter left in its `active`
+//! state still count as live holds until they expire.
 
 use std::time::Duration as StdDuration;
 
@@ -66,6 +64,12 @@ pub const CONVERSATIONS_IN_MEDIAN: usize = 20;
 
 /// Rows one prune transaction deletes.
 pub const PRUNE_BATCH: usize = 1000;
+
+/// Expired holds one sweep charges.
+pub const EXPIRED_HOLD_BATCH: usize = 500;
+
+/// The model recorded for an expired hold charged without a report.
+pub const UNREPORTED_MODEL: &str = "unreported";
 
 /// The live state of a hold. The reader's own meter writes `active`.
 pub const RESERVED: &str = "reserved";
@@ -321,7 +325,10 @@ async fn live_holds(
 /// Holds allowance before dispatch. Replaying an attempt returns its row.
 ///
 /// A [`Purpose::PrivateAi`] hold is `hold_micro_usd`, the most the sealed
-/// request can cost, capped by what is left.
+/// request can cost, capped by what is left. As on the earlier server, any
+/// positive balance allows one more call, charged what it actually cost,
+/// so the last call of a period can spend past the allowance; reader holds
+/// never block chat.
 ///
 /// # Errors
 ///
@@ -419,7 +426,8 @@ pub struct Charge<'a> {
 	/// `zen` unless the privacy enclave reports its own cost.
 	pub provider: &'a str,
 	pub model: Option<&'a str>,
-	/// The enclave's reported cost; the built-in provider is priced here.
+	/// The cost to record. The built-in provider is priced here when this is
+	/// `None`; an expired hold is charged its reserved amount.
 	pub cost_micro_usd: Option<i64>,
 }
 
@@ -452,6 +460,25 @@ pub async fn settle(
 	charge: Charge<'_>,
 	now: DateTime<Utc>,
 ) -> Result<AgentUsageReservation> {
+	settle_once(db, attempt_id, user_id, purpose, charge, now).await.map(|(row, _)| row)
+}
+
+/// As [`settle`], and whether this call wrote the charge (`false` for a
+/// replay of a charge already recorded). The hold is read again under the
+/// owner's lock in the transaction that charges it, so of several calls
+/// racing to settle one hold exactly one returns `true`.
+///
+/// # Errors
+///
+/// As [`settle`].
+pub async fn settle_once(
+	db: &Db,
+	attempt_id: Uuid,
+	user_id: Id<AuthAccount>,
+	purpose: Purpose,
+	charge: Charge<'_>,
+	now: DateTime<Utc>,
+) -> Result<(AgentUsageReservation, bool)> {
 	let tx = db.begin().await?;
 	if !lock_owner(&tx, user_id).await? {
 		return Err(UsageError::Failure(ReservationFailure::ReservationMissing));
@@ -473,7 +500,7 @@ pub async fn settle(
 			return Err(UsageError::Failure(ReservationFailure::AttemptConflict));
 		}
 		tx.commit().await?;
-		return Ok(reservation);
+		return Ok((reservation, false));
 	}
 	if reservation.state == RELEASED {
 		return Err(UsageError::Failure(ReservationFailure::AttemptConflict));
@@ -485,10 +512,13 @@ pub async fn settle(
 		None => None,
 	};
 	let cost = match charge.provider {
-		"zen" => charge
-			.usage
-			.cost_micro_usd()
-			.map_err(|_| errors::provider_failed("The provider reported invalid usage."))?,
+		"zen" => match charge.cost_micro_usd {
+			Some(cost) => cost,
+			None => charge
+				.usage
+				.cost_micro_usd()
+				.map_err(|_| errors::provider_failed("The provider reported invalid usage."))?,
+		},
 		"enclave" => charge.cost_micro_usd.unwrap_or(0),
 		_ => 0,
 	};
@@ -511,7 +541,7 @@ pub async fn settle(
 	let _ = now;
 	reservation.save(&tx).await?;
 	tx.commit().await?;
-	Ok(reservation)
+	Ok((reservation, true))
 }
 
 /// Discards an unused hold without affecting a completed charge.
@@ -535,6 +565,57 @@ pub async fn release(db: &Db, attempt_id: Uuid, user_id: Id<AuthAccount>, purpos
 	reservation.save(&tx).await?;
 	tx.commit().await?;
 	Ok(reservation)
+}
+
+/// Charges privacy and reader holds that expired unsettled at their whole
+/// reserved amount, so work the provider may have done is never free: a
+/// call whose settlement kept failing, or a reader job that reported no
+/// usage. Chat holds are not swept: a chat turn settles or releases its own
+/// hold before it answers.
+///
+/// Each hold is charged through [`settle`], under the owner's lock and only
+/// while still reserved, so a sweep racing a late settlement, or another
+/// sweep, charges it once. Returns how many holds this run itself charged:
+/// a hold another call charged first is not counted.
+///
+/// # Errors
+///
+/// When the database cannot be read.
+pub async fn charge_expired_holds(db: &Db, now: DateTime<Utc>) -> Result<usize, ApiError> {
+	let expired = AgentUsageReservation::query()
+		.filter(|r| {
+			r.state.eq(RESERVED.to_owned())
+				& r.expires_at.lt(now)
+				& r.purpose.in_list(vec![Purpose::PrivateAi.as_str().to_owned(), Purpose::Reader.as_str().to_owned()])
+		})
+		.order_by(|r| r.expires_at.asc())
+		.limit(EXPIRED_HOLD_BATCH as u64)
+		.all(db)
+		.await?;
+	let mut charged = 0;
+	for hold in expired {
+		let purpose = if hold.purpose == Purpose::PrivateAi.as_str() {
+			Purpose::PrivateAi
+		} else {
+			Purpose::Reader
+		};
+		let charge = Charge {
+			usage: CompletionUsage::default(),
+			conversation_id: None,
+			provider: if purpose == Purpose::PrivateAi { "enclave" } else { "zen" },
+			model: Some(UNREPORTED_MODEL),
+			cost_micro_usd: Some(hold.reserved_micro_usd),
+		};
+		// The list was read before waiting on the owner's lock; `settle_once`
+		// reads the hold again under it and says whether this call charged.
+		match settle_once(db, hold.attempt_id, hold.user_id, purpose, charge, now).await {
+			Ok((_, true)) => charged += 1,
+			// Settled or released meanwhile, by its call or another sweep.
+			Ok((_, false)) | Err(UsageError::Failure(_) | UsageError::ChatInFlight) => {}
+			Err(UsageError::Api(error)) => return Err(error),
+		}
+	}
+	Ok(charged)
 }
 
 /// Removes attempt ids that expired more than the retention window ago, in

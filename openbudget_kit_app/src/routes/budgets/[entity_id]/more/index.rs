@@ -1401,7 +1401,7 @@ pub fn Page(route: &More, navigation: &Navigation) -> Element {
 		.children(
 			private_open
 				.get()
-				.then(|| private_mode::sheet(&session, private_open)),
+				.then(|| private_mode::sheet(&session, navigation, &route.entity_id, private_open)),
 		)
 		.children(
 			people_open
