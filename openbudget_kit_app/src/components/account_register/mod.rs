@@ -152,6 +152,14 @@ pub(crate) fn page(route: &Accounts, navigation: &Navigation) -> Element {
 	let wide = wide_register();
 	let accounts = BudgetAccounts::for_budget(&session, &route.entity_id);
 	accounts.ensure(&session, navigation, &route.entity_id);
+	// Back from another app or tab: balances may have moved there.
+	if crate::services::foreground::came_back(&(
+		session.generation(),
+		&route.entity_id,
+		"accounts",
+	)) {
+		accounts.refresh(&session, &route.entity_id);
+	}
 	let memory = session.register_memory().for_budget(&route.entity_id);
 	let ctx = Context {
 		route: route.clone(),
@@ -611,6 +619,7 @@ fn overview(ctx: &Context, accounts: &[Account]) -> Element {
 					),
 			)
 			.children(notice)
+			.children(plaid::attention(ctx))
 			.children(total)
 			.children(valuation::overview(ctx, accounts))
 			.child(list)

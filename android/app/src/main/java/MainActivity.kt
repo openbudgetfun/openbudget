@@ -68,6 +68,9 @@ class MainActivity :
             }
         noteAppShortcutLaunch(intent)
         noteDeepLink(intent)
+        // A recreated activity (rotation, process restore) holds the intent
+        // that started it; that link was already followed.
+        if (state == null) DeepLinkPlugin.note(intent)
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             // Android 13 and later deliver Back only here: the manifest opts in
@@ -166,6 +169,7 @@ class MainActivity :
         setIntent(intent)
         noteAppShortcutLaunch(intent)
         noteDeepLink(intent)
+        DeepLinkPlugin.note(intent)
     }
 
     override fun onSaveInstanceState(state: Bundle) {
@@ -225,6 +229,7 @@ private fun applicationView(activity: MainActivity): LeptosKitApplicationView {
     return LeptosKitApplicationView(activity, embedded, configuration) { bridge, dispatcher ->
         GeneratedPlugins.register(activity, bridge, dispatcher)
         dispatcher.register(bridge, AuthTabSupport(activity))
+        dispatcher.register(bridge, DeepLinkPlugin())
         dispatcher.register(bridge, ReceiptCameraPlugin(activity, activity, activity))
         dispatcher.register(bridge, ReceiptFilePlugin(activity, activity))
     }

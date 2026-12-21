@@ -2635,6 +2635,28 @@ mod screen {
 			.await;
 	}
 
+	#[tokio::test]
+	async fn the_plan_reads_its_month_again_when_the_person_comes_back() {
+		tokio::task::LocalSet::new()
+			.run_until(async {
+				let (session, requests) = server().await;
+				let (_navigation, mut tester) =
+					mount(crate::routes::Plan::new(HOME).into(), session, 1440.0);
+				appeared(&mut tester, &Finder::test_id("plan-row-coffee")).await;
+				let before = requests_for(&requests, "/budget/getMonth").len();
+				tester.pump();
+				assert_eq!(requests_for(&requests, "/budget/getMonth").len(), before);
+				crate::services::foreground::note_return();
+				until(&mut tester, "the month is read again", |_| {
+					requests_for(&requests, "/budget/getMonth").len() == before + 1
+				})
+				.await;
+				// What was on screen stays while the read is out: no pencil.
+				tester.get(&Finder::test_id("plan-row-coffee")).unwrap();
+			})
+			.await;
+	}
+
 	mod documents;
 	mod fines;
 	mod reading;

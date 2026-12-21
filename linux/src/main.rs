@@ -48,6 +48,7 @@ mod application {
 		super::generated::configure(&mut host);
 		let mut plugins = PluginHost::new(wake_from_plugin);
 		super::generated::plugins(&mut plugins, &mut host)?;
+		install_links(&mut plugins, &mut host)?;
 		host.start(INITIAL_WIDTH as f32, INITIAL_HEIGHT as f32)?;
 
 		let host = Rc::new(RefCell::new(host));
@@ -91,6 +92,18 @@ mod application {
 			return Err(error);
 		}
 
+		Ok(())
+	}
+
+	/// Queues the `openbudget:` link the desktop entry started this copy
+	/// with (`Exec=… %u`), for the guest to open. The generated registrant
+	/// has no deep-link queue; LeptosKit leaves it to the host.
+	fn install_links(
+		plugins: &mut PluginHost,
+		host: &mut WasmHost<GtkBackend>,
+	) -> runtime::AppResult<()> {
+		let links = openbudget_desktop_host::links::from_args(std::env::args());
+		plugins.install(host, Box::new(links))?;
 		Ok(())
 	}
 
@@ -188,6 +201,7 @@ mod application {
 		plugins.reset();
 		super::generated::configure(host);
 		super::generated::plugins(plugins, host)?;
+		install_links(plugins, host)?;
 		let viewport = host.surface().viewport();
 		host.start(viewport.width, viewport.height)?;
 		host.pump_timers()?;

@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=OpenBudget
+Comment=Envelope budgeting, books and tax preparation
+Exec=openbudget-kit-linux %u
+Icon=com.openbudget.app
+Terminal=false
+Categories=Office;Finance;
+MimeType=x-scheme-handler/openbudget;
+StartupWMClass=openbudget-kit-linux

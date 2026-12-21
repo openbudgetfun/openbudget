@@ -5,6 +5,10 @@ use chrono::NaiveDate;
 pub(crate) mod appearance;
 pub(crate) mod display;
 pub(crate) mod books;
+// Only native hosts hand the app links; the browser opens them as pages.
+#[cfg(any(test, all(target_arch = "wasm32", feature = "native", not(feature = "web"))))]
+pub(crate) mod deep_link;
+pub(crate) mod foreground;
 pub(crate) mod import_csv;
 pub(crate) mod intake;
 pub(crate) mod notices;

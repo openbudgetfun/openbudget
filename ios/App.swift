@@ -108,6 +108,13 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         self.window = window
         window.makeKeyAndVisible()
 
+        for context in options.urlContexts {
+            DeepLinkPlugin.note(context.url)
+        }
+        for activity in options.userActivities {
+            noteWebPage(activity)
+        }
+
         #if canImport(LeptosKitAppShortcuts)
 
             if let shortcut = options.shortcutItem {
@@ -115,6 +122,25 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
             }
 
         #endif
+    }
+
+    func scene(_: UIScene, openURLContexts contexts: Set<UIOpenURLContext>) {
+        for context in contexts {
+            DeepLinkPlugin.note(context.url)
+        }
+    }
+
+    func scene(_: UIScene, continue activity: NSUserActivity) {
+        noteWebPage(activity)
+    }
+
+    /// A Universal Link: only reaches the app once a signed build carries
+    /// the associated domains entitlement.
+    private func noteWebPage(_ activity: NSUserActivity) {
+        guard activity.activityType == NSUserActivityTypeBrowsingWeb,
+              let url = activity.webpageURL
+        else { return }
+        DeepLinkPlugin.note(url)
     }
 
     func windowScene(
@@ -157,6 +183,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
             register: { bridge, dispatcher, context in
                 try GeneratedPlugins.register(bridge, dispatcher, context)
                 try dispatcher.register(SessionInstallPlugin(), on: bridge)
+                try dispatcher.register(DeepLinkPlugin(), on: bridge)
                 try dispatcher.register(ReceiptCameraPlugin(context: context), on: bridge)
                 try dispatcher.register(ReceiptFilePlugin(context: context), on: bridge)
             }
@@ -1399,5 +1426,86 @@ private final class SessionInstallPlugin: NativePlugin {
         default:
             throw PluginError.invalidArgument
         }
+    }
+}
+
+/// Links the system opens the app with: `openbudget:` links and, once the
+/// web domains are associated with a signed build, the app's own https
+/// pages. LeptosKit's deep-link plugin has no Apple side, so this answers
+/// its wire format: method 0 drains the queue, 1 lists the scheme, and 2
+/// answers once a link is queued, so a link that arrives while the app is
+/// open is read at once. The guest decides which links open anything.
+/// Nothing here logs a link: an invite link carries its token.
+@MainActor
+final class DeepLinkPlugin: NativePlugin {
+    let name = "deep-link"
+    let methods: [UInt32] = [0, 1, 2]
+
+    private static var queued: [String] = []
+    private static var lost: UInt64 = 0
+    private static var waiting: CheckedContinuation<Data, any Error>?
+
+    /// The bounds LeptosKit's own queue keeps.
+    private static let maxQueued = 64
+    private static let maxBytes = 8192
+
+    /// Queues a link from the system; anything but the app's scheme or an
+    /// https page is dropped here, the rest is checked by the guest.
+    static func note(_ url: URL) {
+        let text = url.absoluteString
+        guard let scheme = url.scheme?.lowercased(),
+              scheme == "openbudget" || scheme == "https",
+              !text.isEmpty, text.utf8.count <= maxBytes
+        else { return }
+        queued.append(text)
+        if queued.count > maxQueued {
+            queued.removeFirst()
+            lost += 1
+        }
+        if let waiting {
+            self.waiting = nil
+            waiting.resume(returning: Data())
+        }
+    }
+
+    func invoke(method: UInt32, payload: NativeBuffer) async throws -> Data {
+        guard payload.count == 0 else { throw PluginError.invalidArgument }
+        switch method {
+        case 0:
+            var reply = Data()
+            Self.append(UInt32(truncatingIfNeeded: Self.lost >> 32), to: &reply)
+            Self.append(UInt32(truncatingIfNeeded: Self.lost), to: &reply)
+            Self.append(UInt32(Self.queued.count), to: &reply)
+            for link in Self.queued {
+                var activation = Data()
+                Self.append(UInt32(1), to: &activation)
+                Self.append(Data(link.utf8), to: &activation)
+                Self.append(activation, to: &reply)
+            }
+            Self.queued.removeAll()
+            Self.lost = 0
+            return reply
+        case 1:
+            var reply = Data()
+            Self.append(UInt32(1), to: &reply)
+            Self.append(Data("openbudget".utf8), to: &reply)
+            return reply
+        case 2:
+            if !Self.queued.isEmpty { return Data() }
+            // A reloaded guest asks again: the older request is let go.
+            Self.waiting?.resume(throwing: PluginError.cancelled)
+            return try await withCheckedThrowingContinuation { Self.waiting = $0 }
+        default:
+            throw PluginError.unavailable
+        }
+    }
+
+    private static func append(_ value: UInt32, to data: inout Data) {
+        withUnsafeBytes(of: value.littleEndian) { data.append(contentsOf: $0) }
+    }
+
+    private static func append(_ bytes: Data, to data: inout Data) {
+        append(UInt32(bytes.count), to: &data)
+        data.append(bytes)
     }
 }

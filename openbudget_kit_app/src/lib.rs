@@ -166,6 +166,7 @@ fn browser_app() -> (
 			let navigation = navigation.clone();
 			services::tasks::spawn(navigation::restore_session(session, navigation));
 		}
+		services::foreground::watch();
 		(state, navigation, session)
 	});
 	let initial_navigation = navigation.clone();
@@ -298,6 +299,10 @@ pub extern "C" fn leptoskit_main() {
 	}
 	#[cfg(not(feature = "web"))]
 	services::tasks::spawn(commands::listen(navigation.clone(), session.clone().ok()));
+	// Links the host was opened with, and each one after.
+	#[cfg(not(feature = "web"))]
+	services::tasks::spawn(services::deep_link::listen(navigation.clone()));
+	services::foreground::watch();
 	leptoskit::guest::mount(move || {
 		services::session::install(session.clone());
 		crate::navigation::render(&navigation)

@@ -828,7 +828,20 @@ impl Screen {
 	/// Reads the schedules. A page already on show stays while they are
 	/// read again after a change; anything else is sketched in pencil.
 	fn load(&self) {
-		if !matches!(self.stage.get_untracked(), Stage::Saving(_)) {
+		self.read(false);
+	}
+
+	/// Reads the schedules again behind a page on show, as when the person
+	/// comes back to the app: the page stays, and stays as it was if the
+	/// read fails or a change starts meanwhile.
+	fn refresh(&self) {
+		if matches!(self.stage.get_untracked(), Stage::Ready(_)) {
+			self.read(true);
+		}
+	}
+
+	fn read(&self, quiet: bool) {
+		if !quiet && !matches!(self.stage.get_untracked(), Stage::Saving(_)) {
 			self.stage.set(Stage::Loading);
 		}
 		let screen = self.clone();
@@ -843,7 +856,16 @@ impl Screen {
 					async move {
 						let (rows, due, accounts, month, payees) = futures::try_join!(
 							client.list_recurring(&token, &entity),
-							client.count_recurring_due(&token, &entity),
+							// The due count only adds a banner: without it the
+							// schedules still read, and nothing says "due".
+							async {
+								Ok::<_, Error>(
+									client
+										.count_recurring_due(&token, &entity)
+										.await
+										.unwrap_or(0),
+								)
+							},
 							client.list_accounts(&token, &entity),
 							// Funding is extra: without it the rows still read.
 							async {
@@ -889,6 +911,9 @@ impl Screen {
 			if screen.session.generation() != screen.generation {
 				return;
 			}
+			if quiet && !matches!(screen.stage.get_untracked(), Stage::Ready(_)) {
+				return;
+			}
 			match result {
 				Ok((schedules, due, accounts, month, payees)) => {
 					screen.budget_accounts.publish(accounts.clone());
@@ -911,6 +936,7 @@ impl Screen {
 						payees,
 					))));
 				}
+				Err(_) if quiet => {}
 				Err(_) => screen.stage.set(Stage::Unavailable),
 			}
 		});
@@ -2851,6 +2877,9 @@ pub fn Page(route: &Recurring, navigation: &Navigation) -> Element {
 	{
 		let initial = screen.clone();
 		remember_keyed(&key, move || initial.load());
+	}
+	if crate::services::foreground::came_back(&key) {
+		screen.refresh();
 	}
 	let add_focus = FocusRequest::new();
 
