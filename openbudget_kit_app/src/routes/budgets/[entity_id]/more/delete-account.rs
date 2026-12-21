@@ -1,9 +1,13 @@
 //! Deleting the account: what goes, one confirmation, and the server's
 //! answer in plain words.
 //!
-//! The server refuses while an OpenBudget Plus subscription renews, and
-//! the page says so. On success this device forgets the sign-in and opens
-//! the sign-in page; the server has already ended every session.
+//! The server refuses while an OpenBudget Plus subscription renews or a
+//! payment may still complete, and the page says so. It asks for a sign-in
+//! from the last ten minutes: then the page offers to sign in again, and
+//! the sign-in sheet returns here. When no answer comes back, the page asks
+//! the server whether the account still exists before saying anything. On
+//! success this device forgets the sign-in and opens the sign-in page; the
+//! server has already ended every session.
 
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
@@ -45,6 +49,10 @@ enum Stage {
 	Reading,
 	Confirming,
 	Deleting,
+	/// No answer came back: asking whether the account still exists.
+	Checking,
+	/// The sign-in is too old to delete the account.
+	SignInAgain,
 	Refused(&'static str),
 }
 
@@ -106,28 +114,65 @@ pub fn Page(route: &DeleteAccount, navigation: &Navigation) -> Element {
 				if session.generation() != generation {
 					return;
 				}
-				match result {
-					Ok(()) => session.forget_deleted_account(navigation).await,
-					Err(error) => {
-						let message = match error {
-							SessionError::Request(error)
-								if AccountDeletionRefusal::of(&error)
-									== AccountDeletionRefusal::SubscriptionRenews =>
-							{
-								En.account_life_subscription_active()
-							}
-							_ => En.account_life_delete_failed(),
-						};
-						stage.try_set(Stage::Refused(message));
+				let refusal = match result {
+					Ok(()) => return session.forget_deleted_account(navigation).await,
+					Err(SessionError::Request(error)) => AccountDeletionRefusal::of(&error),
+					// The session ended or changed: the sign-in sheet or the
+					// new session's screen takes over.
+					Err(_) => return,
+				};
+				let next = match refusal {
+					AccountDeletionRefusal::SubscriptionRenews => {
+						Stage::Refused(En.account_life_subscription_active())
 					}
+					AccountDeletionRefusal::PaymentInProgress => {
+						Stage::Refused(En.account_life_payment_in_progress())
+					}
+					AccountDeletionRefusal::SignInAgain => Stage::SignInAgain,
+					AccountDeletionRefusal::Other => Stage::Refused(En.account_life_delete_failed()),
+					AccountDeletionRefusal::NoAnswer => {
+						stage.try_set(Stage::Checking);
+						match still_exists(&session).await {
+							Some(true) => Stage::Refused(En.account_life_delete_failed()),
+							Some(false) => return session.forget_deleted_account(navigation).await,
+							None => Stage::Refused(En.account_life_delete_unknown()),
+						}
+					}
+				};
+				if session.generation() == generation {
+					stage.try_set(next);
 				}
 			});
 		}
 	};
 	let action = match current {
-		Stage::Confirming | Stage::Deleting => {
+		Stage::SignInAgain => {
+			let session = session.clone();
+			View()
+				.role(Role::Group)
+				.aria_label(En.account_life_sign_in_again_title())
+				.class("w-full gap-3 rounded-lg p-3")
+				.class(crate::theme::BG_MIST)
+				.child(Text(En.account_life_sign_in_again_title()).class("text-lg font-semibold"))
+				.child(Text(En.account_life_sign_in_again_body()).class("text-base"))
+				.child(
+					View()
+						.class("flex-row flex-wrap items-center gap-3")
+						.child(
+							SketchPrimary(En.account_life_sign_in_again_button())
+								.class("min-[600px]:w-auto")
+								.on_press(move || session.ask_to_sign_in_again()),
+						)
+						.child(calm::action(En.account_life_cancel()).on_press(move || stage.set(Stage::Reading))),
+				)
+		}
+		Stage::Confirming | Stage::Deleting | Stage::Checking => {
 			let keep = stage;
-			let waiting = (current == Stage::Deleting).then_some(En.account_life_deleting());
+			let waiting = match current {
+				Stage::Deleting => Some(En.account_life_deleting()),
+				Stage::Checking => Some(En.account_life_delete_checking()),
+				_ => None,
+			};
 			View()
 				.role(Role::Group)
 				.aria_label(En.account_life_confirm_title())
@@ -180,6 +225,7 @@ pub fn Page(route: &DeleteAccount, navigation: &Navigation) -> Element {
 				)
 				.child(deleted)
 				.child(Text(En.account_life_export_first()).class("text-base"))
+				.child(Text(En.account_life_delete_emailed()).class("text-base"))
 				.child(
 					Text(En.account_life_subscription_hint())
 						.class("text-base")
@@ -189,4 +235,18 @@ pub fn Page(route: &DeleteAccount, navigation: &Navigation) -> Element {
 				.child(action),
 		),
 	)
+}
+
+/// Whether the account still exists, asked after a deletion got no answer:
+/// `Some(false)` when the server no longer knows the session, `None` when
+/// it could not be asked.
+async fn still_exists(session: &session::Session) -> Option<bool> {
+	match session
+		.request(|client, token| async move { client.list_entities(&token, None).await })
+		.await
+	{
+		Ok(_) => Some(true),
+		Err(SessionError::SignedOut) => Some(false),
+		Err(_) => None,
+	}
 }

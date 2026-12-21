@@ -1,10 +1,8 @@
 //! Deleting a budget for good, from the list of budgets.
 //!
-//! Only budgets the signed-in person owns are offered. The budget's name
-//! must be typed exactly, as the server also checks, and the server's
-//! refusals are shown in plain words.
+//! Only budgets the signed-in person owns are offered. The confirmation is
+//! [`budget_delete::form`], the same one the budget's Settings show.
 
-use leptoskit::native::Keyboard;
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
 use openbudget_api::BudgetDeletionRefusal;
@@ -13,14 +11,11 @@ use openbudget_messages::Messages;
 
 use super::BudgetsState;
 use super::load;
+use crate::components::budget_delete;
 use crate::components::calm;
-use crate::components::calm::Unavailable;
-use crate::components::sketch::SketchPrimary;
-use crate::components::sketch::labeled_editor;
 use crate::remember_keyed;
 use crate::routes::Navigation;
 use crate::services::session;
-use crate::services::session::SessionError;
 use crate::services::tasks;
 
 /// The budget being deleted and what was typed for it.
@@ -120,31 +115,15 @@ fn confirm(
 	chosen: Chosen,
 ) -> Element {
 	let generation = session.generation();
-	let field = TextInput()
-		.keyboard(Keyboard::Text)
-		.value(chosen.typed.clone())
-		.on_change(move |text| {
-			let text = text.to_owned();
-			panel.update(|panel| {
-				if let Some(chosen) = panel.chosen.as_mut() {
-					chosen.typed = text;
-				}
-				panel.error = None;
-			});
-		});
-	let reason = if current.busy {
-		Some(En.account_life_budget_deleting())
-	} else if chosen.typed != chosen.name {
-		Some(En.account_life_budget_name_needed())
-	} else {
-		None
-	};
 	let delete = {
 		let session = session.clone();
 		let navigation = navigation.clone();
-		let chosen = chosen.clone();
 		move || {
-			if panel.get_untracked().busy {
+			let now = panel.get_untracked();
+			let Some(chosen) = now.chosen.filter(|_| !now.busy) else {
+				return;
+			};
+			if chosen.typed != chosen.name {
 				return;
 			}
 			panel.update(|panel| {
@@ -153,7 +132,6 @@ fn confirm(
 			});
 			let session = session.clone();
 			let navigation = navigation.clone();
-			let chosen = chosen.clone();
 			tasks::spawn(async move {
 				let (id, typed) = (chosen.id.clone(), chosen.typed.clone());
 				let result = session
@@ -165,11 +143,7 @@ fn confirm(
 				if session.generation() != generation {
 					return;
 				}
-				let refusal = match &result {
-					Ok(()) => None,
-					Err(SessionError::Request(error)) => Some(BudgetDeletionRefusal::of(error)),
-					Err(_) => Some(BudgetDeletionRefusal::Other),
-				};
+				let refusal = result.as_ref().err().map(budget_delete::refusal);
 				let gone = matches!(refusal, None | Some(BudgetDeletionRefusal::Gone));
 				panel.try_update(|panel| {
 					panel.busy = false;
@@ -184,17 +158,7 @@ fn confirm(
 							panel.open = false;
 							panel.notice = Some(En.account_life_budget_gone().to_owned());
 						}
-						Some(refusal) => {
-							panel.error = Some(match refusal {
-								BudgetDeletionRefusal::NameMismatch => {
-									En.account_life_budget_name_mismatch()
-								}
-								BudgetDeletionRefusal::NotOwner => En.account_life_budget_not_owner(),
-								BudgetDeletionRefusal::Gone | BudgetDeletionRefusal::Other => {
-									En.account_life_budget_delete_failed()
-								}
-							});
-						}
+						Some(refusal) => panel.error = Some(budget_delete::refusal_text(refusal)),
 					}
 				});
 				if gone {
@@ -204,40 +168,25 @@ fn confirm(
 			});
 		}
 	};
-	View()
-		.role(Role::Group)
-		.aria_label(En.account_life_budget_delete_title(&chosen.name))
-		.class("w-full gap-3 rounded-lg p-3")
-		.class(crate::theme::BG_MIST)
-		.child(
-			Text(En.account_life_budget_delete_title(&chosen.name))
-				.class("text-lg font-semibold"),
-		)
-		.child(Text(En.account_life_budget_delete_body()).class("text-base"))
-		.child(labeled_editor(
-			&En.account_life_budget_name_label(&chosen.name),
-			field,
-			29,
-		))
-		.children(current.error.map(|error| Alert(error).class("text-base")))
-		.child(
-			View()
-				.class("flex-row flex-wrap items-center gap-3")
-				.child(calm::primary_with_reason(
-					SketchPrimary(En.account_life_budget_delete_confirm())
-						.class("min-[600px]:w-auto")
-						.on_press(delete),
-					reason.map(str::to_owned),
-				))
-				.child(
-					calm::action(En.account_life_budget_keep())
-						.unavailable(current.busy.then_some(En.account_life_budget_deleting()))
-						.on_press(move || {
-							panel.update(|panel| {
-								panel.chosen = None;
-								panel.error = None;
-							})
-						}),
-				),
-		)
+	budget_delete::form(
+		&chosen.name,
+		&chosen.typed,
+		current.busy,
+		current.error.map(|error| Alert(error).class("text-base")),
+		move |text| {
+			panel.update(|panel| {
+				if let Some(chosen) = panel.chosen.as_mut() {
+					chosen.typed = text;
+				}
+				panel.error = None;
+			})
+		},
+		delete,
+		move || {
+			panel.update(|panel| {
+				panel.chosen = None;
+				panel.error = None;
+			})
+		},
+	)
 }

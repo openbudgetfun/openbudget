@@ -510,3 +510,66 @@ async fn a_reinstall_discards_surviving_native_credentials_before_restore() {
 	assert!(store.test_contents().is_none());
 	api.quiet().await;
 }
+
+#[tokio::test]
+async fn a_deleted_account_leaves_no_saved_sign_in_on_the_device() {
+	LocalSet::new()
+		.run_until(async {
+			let mut api = Fixture::signed_out().await;
+			let store = Store::test();
+			// Signed in on this device and done restoring, as after a launch.
+			let session = Session::with_store(api.session.client().clone(), store.clone(), false);
+			session.sign_in_persisted(login(1, "first"), 0).await.unwrap();
+			assert!(store.read().await.unwrap().is_some());
+			let budget = json!({
+				"id": "home", "name": "Household", "ownerId": "first", "kind": "individual",
+				"countryCode": "GB", "baseCurrencyCode": "GBP", "timeZone": "Europe/London",
+				"accountingMode": "envelope", "fiscalYearEndMonth": 12, "fiscalYearEndDay": 31,
+				"includeInNetWorth": true, "sortOrder": 0, "createdAt": "2026-01-01",
+				"updatedAt": "2026-01-01"
+			});
+			let (mut tester, navigation) =
+				mount(session.clone(), crate::routes::DeleteAccount::new("home"));
+			crate::test_api::resize(&mut tester, 390.0, 2200.0);
+			let mut asked = 0;
+			tokio::time::timeout(crate::test_api::WAIT, async {
+				while navigation.current() != crate::routes::Route::Login {
+					tester.pump();
+					for (label, step) in [("Delete My Account", 0), ("Delete Forever", 1)] {
+						let ready = tester
+							.find_all(&crate::test_api::button(label))
+							.first()
+							.is_some_and(|found| found.props.enabled != Some(false));
+						if asked == step && ready {
+							crate::test_api::press(&mut tester, &crate::test_api::button(label)).await;
+							asked += 1;
+						}
+					}
+					if let Ok(Some(request)) =
+						tokio::time::timeout(std::time::Duration::from_millis(10), api.requests.recv()).await
+					{
+						match request.path.as_str() {
+							"entity/list" => request.reply(json!([budget.clone()])),
+							"account/list" => request.reply(json!([])),
+							"entity/get" => request.reply(budget.clone()),
+							"settings/deleteAccount" => request.reply(serde_json::Value::Null),
+							other => panic!("unexpected request to {other}"),
+						}
+					}
+				}
+			})
+			.await
+			.unwrap_or_else(|_| panic!("the sign-in page should open (asked {asked})\n{}", tester.describe()));
+
+			assert!(!session.is_signed_in());
+			assert!(
+				store.read().await.unwrap().is_none(),
+				"the saved sign-in is gone from the device"
+			);
+			let reopened = guest(&api, &store);
+			restore(reopened.clone()).await.unwrap();
+			assert!(!reopened.is_signed_in());
+			api.quiet().await;
+		})
+		.await;
+}

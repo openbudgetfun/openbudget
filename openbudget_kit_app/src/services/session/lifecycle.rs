@@ -274,6 +274,13 @@ impl Session {
 			.ok();
 	}
 
+	/// Ends this device's session as an expired one: the screen stays under
+	/// the sign-in sheet, and a fresh sign-in returns to it. For an action
+	/// the server allows only shortly after signing in.
+	pub(crate) fn ask_to_sign_in_again(&self) {
+		self.expire(self.generation());
+	}
+
 	/// Signs this device out once the account is deleted. The server ended
 	/// every session with the account, so nothing is revoked: only what
 	/// this device saved is cleared.

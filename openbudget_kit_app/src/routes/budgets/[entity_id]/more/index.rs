@@ -231,15 +231,18 @@ impl Screen {
 					screen.navigation.replace(Budgets::new());
 					return;
 				}
-				Err(SessionError::Request(Error::Server {
-					exception: Some(ServerException::Validation),
-					..
-				})) => En.budget_delete_mismatch(),
-				Err(SessionError::Request(Error::Server {
-					exception: Some(ServerException::Forbidden),
-					..
-				})) => En.budget_delete_owner(),
-				Err(_) => En.budget_delete_failed(),
+				Err(error) => {
+					use crate::components::budget_delete;
+					match budget_delete::refusal(&error) {
+						// Already gone: nothing of it is left to show here.
+						openbudget_api::BudgetDeletionRefusal::Gone => {
+							screen.deleting.set(None);
+							screen.navigation.replace(Budgets::new());
+							return;
+						}
+						refusal => budget_delete::refusal_text(refusal),
+					}
+				}
 			};
 			screen.stage.set(Stage::Ready(before));
 			screen.error.set(Some((Part::Delete, message.to_owned())));
@@ -1096,55 +1099,23 @@ fn delete_part(screen: &Screen, entity: &Entity, busy: Option<&'static str>) -> 
 				}),
 		);
 	};
-	let matches = typed == entity.name;
-	let field = {
-		let screen = screen.clone();
-		TextInput()
-			.keyboard(Keyboard::Text)
-			.value(typed.clone())
-			.placeholder(entity.name.clone())
-			.on_change(move |text| {
-				screen.error.set(None);
-				screen.deleting.set(Some(text.to_owned()));
-			})
-	};
-	let delete = {
-		let screen = screen.clone();
-		let name = entity.name.clone();
-		SketchButton(if busy.is_some() {
-			En.budget_deleting()
-		} else {
-			En.budget_delete_confirm()
-		})
-		.class("min-[600px]:w-auto")
-		.unavailable(
-			busy.map(str::to_owned)
-				.or_else(|| (!matches).then(|| En.budget_delete_field(&entity.name))),
-		)
-		.on_press(move || screen.delete(name.clone()))
-	};
-	let keep = screen.clone();
-	Some(
-		View()
-			.role(Role::Group)
-			.aria_label(En.budget_delete_open())
-			.class("gap-3 rounded-lg p-3")
-			.class(crate::theme::BG_MIST)
-			.child(Text(En.budget_delete_warning(&entity.name)).class("text-base"))
-			.child(labeled_editor(&En.budget_delete_field(&entity.name), field, 48))
-			.children(error(screen, Part::Delete))
-			.child(
-				View()
-					.class("flex-row flex-wrap items-center gap-3")
-					.child(delete)
-					.child(
-						calm::action(En.budget_delete_keep()).on_press(move || {
-							keep.deleting.set(None);
-							keep.error.set(None);
-						}),
-					),
-			),
-	)
+	let (typing, deleting, keep) = (screen.clone(), screen.clone(), screen.clone());
+	let name = entity.name.clone();
+	Some(crate::components::budget_delete::form(
+		&entity.name,
+		&typed,
+		busy.is_some(),
+		error(screen, Part::Delete),
+		move |text| {
+			typing.error.set(None);
+			typing.deleting.set(Some(text));
+		},
+		move || deleting.delete(name.clone()),
+		move || {
+			keep.deleting.set(None);
+			keep.error.set(None);
+		},
+	))
 }
 
 fn appearance_choice() -> Element {

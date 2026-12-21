@@ -915,7 +915,8 @@
   "accountLifeSetUp": "Set Up",
   "accountLifeCurrentlyUnavailable": "Currently unavailable in this build.",
   "accountLifeExportTitle": "Your data",
-  "accountLifeExportBody": "Download every budget you own as one JSON file. Amounts are whole minor units, such as pence or cents. Budgets someone else owns and shares with you are not included.",
+  "accountLifeExportBody": "Download every budget you own, with your settings and Money guide conversations, as one JSON file. Amounts are whole minor units, such as pence or cents. Budgets someone else owns and shares with you are not included.",
+  "accountLifeExportFiles": "Stored files are not in the export: receipts and scanned documents, invoice PDFs and invoice logos. Open receipts and scans from Documents in each budget, and each invoice's PDF with Open PDF in Invoices.",
   "accountLifeExportButton": "Export all budgets",
   "accountLifeExportPreparing": "Preparing your export…",
   "accountLifeExportDownloading": "Your export is downloading.",
@@ -941,6 +942,13 @@
   "accountLifeDeleting": "Deleting your account…",
   "accountLifeSubscriptionActive": "Cancel your OpenBudget Plus subscription before deleting your account.",
   "accountLifeDeleteFailed": "Could not delete your account. Please try again.",
+  "accountLifePaymentInProgress": "A payment you started for OpenBudget Plus may still be in progress. Try again once it shows as paid, or in two hours.",
+  "accountLifeSignInAgainTitle": "Confirm it's you",
+  "accountLifeSignInAgainBody": "Deleting your account needs a sign-in from the last ten minutes. Sign in again, then delete your account from this page.",
+  "accountLifeSignInAgainButton": "Sign in again",
+  "accountLifeDeleteChecking": "Checking whether your account was deleted…",
+  "accountLifeDeleteUnknown": "Could not confirm whether your account was deleted. Check your connection, then open this page again.",
+  "accountLifeDeleteEmailed": "When it is done, OpenBudget emails your confirmed address to say so.",
   "accountLifeBudgetDeleteOpen": "Delete a budget",
   "accountLifeBudgetDeleteIntro": "Only budgets you own are listed. Deleting one removes it for everyone who shares it.",
   "accountLifeBudgetDeleteNone": "You own no budgets to delete.",
@@ -952,31 +960,7 @@
       }
     }
   },
-  "accountLifeBudgetDeleteTitle": "Delete {name}?",
-  "@accountLifeBudgetDeleteTitle": {
-    "placeholders": {
-      "name": {
-        "type": "String"
-      }
-    }
-  },
-  "accountLifeBudgetDeleteBody": "Everything in this budget is deleted for everyone who shares it: accounts, transactions, envelopes, books and documents. This cannot be undone. Archiving keeps it instead.",
-  "accountLifeBudgetNameLabel": "Type {name} to confirm",
-  "@accountLifeBudgetNameLabel": {
-    "placeholders": {
-      "name": {
-        "type": "String"
-      }
-    }
-  },
-  "accountLifeBudgetNameNeeded": "Type the budget's name exactly as shown.",
-  "accountLifeBudgetDeleteConfirm": "Delete budget",
-  "accountLifeBudgetKeep": "Keep it",
-  "accountLifeBudgetDeleting": "Deleting the budget…",
-  "accountLifeBudgetNameMismatch": "The name does not match. Type it exactly as shown.",
-  "accountLifeBudgetNotOwner": "Only the owner of this budget can delete it.",
   "accountLifeBudgetGone": "This budget was already deleted.",
-  "accountLifeBudgetDeleteFailed": "Could not delete this budget. Try again.",
   "accountLifeBudgetDeleted": "{name} was deleted.",
   "@accountLifeBudgetDeleted": {
     "placeholders": {

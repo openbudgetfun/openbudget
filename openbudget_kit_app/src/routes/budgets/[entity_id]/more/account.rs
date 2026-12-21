@@ -212,6 +212,7 @@ fn export_section(
 	};
 	section(En.account_life_export_title())
 		.child(note(En.account_life_export_body()))
+		.child(note(En.account_life_export_files()))
 		.child(
 			SketchButton(En.account_life_export_button())
 				.class("self-start min-[600px]:w-auto")
