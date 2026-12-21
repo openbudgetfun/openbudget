@@ -374,6 +374,7 @@ pub(crate) fn page(
 				.child(header)
 				.child(body)
 				.child(archived(&session, navigation))
+				.child(crate::components::account_deletion::request(&session))
 				.child(sign_out(navigation, session).class("self-start")),
 		)
 }

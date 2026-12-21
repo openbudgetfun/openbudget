@@ -155,6 +155,9 @@ async fn dispatch_rpc(
 		("auth", "providerOptions" | "startProvider" | "finishProvider") => {
 			Box::pin(providers::dispatch(&state, &method, &headers, &body)).await
 		}
+		("auth", "requestAccountDeletion") => {
+			auth::request_account_deletion(&state, &headers, &body).await
+		}
 		("auth", "signOut") => auth::handle_sign_out(State(state), headers).await,
 
 		// Monthly Spending Cuts ("Saved from spending")

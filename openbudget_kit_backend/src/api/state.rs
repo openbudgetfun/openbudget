@@ -172,6 +172,8 @@ pub struct BackendState {
 	pub pending_codes: Arc<RwLock<HashMap<Uuid, PendingCode>>>,
 	/// Shared bounded throttle for registration and password-reset sends.
 	pub(crate) auth_send_throttle: AuthSendThrottle,
+	/// Independent of code delivery so support requests cannot starve sign-in.
+	pub(crate) deletion_throttle: AuthSendThrottle,
 	/// Bounded short-TTL cache of verified session tokens (`sha256(token) -> (user_id, at)`).
 	session_cache: Arc<RwLock<HashMap<[u8; 32], (Id<AuthAccount>, Instant)>>>,
 	/// Bounded short-TTL cache of verified entity memberships (`(user_id, entity_id) -> (Entity, role, at)`).
@@ -300,6 +302,7 @@ impl BackendState {
 			fx_cache: Arc::new(RwLock::new(HashMap::new())),
 			pending_codes: Arc::new(RwLock::new(HashMap::new())),
 			auth_send_throttle: AuthSendThrottle::default(),
+			deletion_throttle: AuthSendThrottle::default(),
 			session_cache: Arc::new(RwLock::new(HashMap::new())),
 			entity_cache: Arc::new(RwLock::new(HashMap::new())),
 			pat_cache: Arc::new(RwLock::new(HashMap::new())),
