@@ -236,7 +236,7 @@ pub(super) fn snapshot(
 		.collect();
 	json!({"baseCurrencyCode":"USD","rateDate":day,"fetchedAt":fetched,"isStale":stale,"rates":rates})
 }
-async fn latest(state: &BackendState, now: Time) -> Result<Value> {
+pub(super) async fn latest(state: &BackendState, now: Time) -> Result<Value> {
 	let today = now.date_naive();
 	let tx = state.db.begin_serializable().await?;
 	let row = FxRate::query()
@@ -279,7 +279,7 @@ async fn latest(state: &BackendState, now: Time) -> Result<Value> {
 
 // The cache belongs to this backend instance. Pending days have a reserved
 // key so simultaneous misses for different pairs coalesce into one request.
-pub(in crate::api::budget) fn backfill(state: &BackendState, day: Day) {
+pub(crate) fn backfill(state: &BackendState, day: Day) {
 	enqueue(state, day, Utc::now());
 }
 pub(in crate::api::budget) fn enqueue(state: &BackendState, day: Day, now: Time) {
@@ -287,20 +287,54 @@ pub(in crate::api::budget) fn enqueue(state: &BackendState, day: Day, now: Time)
 		return;
 	}
 	if let Ok(mut cache) = state.fx_cache.write()
-		&& cache.len() < 8192
+		&& cache.keys().filter(|(tag, _)| tag == "backfill").count() < QUEUE_LIMIT
 	{
-		cache.insert(("backfill".into(), day.to_string()), String::new());
+		cache
+			.entry(("backfill".into(), day.to_string()))
+			.or_default();
 	}
 }
+
+// One maximum-length history response can fit. A claimed day keeps its
+// slot through the fetch, including while the network future is suspended.
+pub(super) const QUEUE_LIMIT: usize = 400;
+pub(super) fn next(state: &BackendState) -> Option<Day> {
+	let cache = state.fx_cache.read().ok()?;
+	cache
+		.iter()
+		.filter(|((tag, _), status)| tag == "backfill" && status.is_empty())
+		.filter_map(|((_, date), _)| date.parse().ok())
+		.min()
+}
+
+pub(super) struct Flight<'a> {
+	state: &'a BackendState,
+	key: (String, String),
+}
+impl<'a> Flight<'a> {
+	pub fn claim(state: &'a BackendState, day: Day) -> Option<Self> {
+		let key = ("backfill".into(), day.to_string());
+		let mut cache = state.fx_cache.write().ok()?;
+		if cache.get(&key).is_some_and(|s| !s.is_empty()) {
+			return None;
+		}
+		cache.insert(key.clone(), "fetching".into());
+		Some(Self { state, key })
+	}
+}
+impl Drop for Flight<'_> {
+	fn drop(&mut self) {
+		if let Ok(mut cache) = self.state.fx_cache.write() {
+			cache.remove(&self.key);
+		}
+	}
+}
+
+#[cfg(test)]
 pub(super) fn pending(state: &BackendState) -> Option<Day> {
-	let mut cache = state.fx_cache.write().ok()?;
-	let k = cache
-		.keys()
-		.filter(|(tag, _)| tag == "backfill")
-		.min()?
-		.clone();
-	cache.remove(&k);
-	k.1.parse().ok()
+	let date = next(state)?;
+	drop(Flight::claim(state, date)?);
+	Some(date)
 }
 async fn quote(
 	state: &BackendState,

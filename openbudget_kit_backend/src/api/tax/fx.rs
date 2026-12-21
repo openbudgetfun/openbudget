@@ -203,11 +203,7 @@ fn iso(at: DateTime<Utc>) -> String {
 pub(super) fn backfill_and_fail(state: &BackendState, missing: &[Request]) -> ApiError {
 	let days: BTreeSet<_> = missing.iter().map(|r| r.date).collect();
 	for day in days {
-		if let Ok(mut cache) = state.fx_cache.write()
-			&& cache.len() < 8192
-		{
-			cache.insert(("backfill".into(), day.to_string()), String::new());
-		}
+		crate::api::budget::reports::request_rate_backfill(state, day);
 	}
 	unavailable(&missing[0])
 }

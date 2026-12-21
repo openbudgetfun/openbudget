@@ -10,6 +10,11 @@ use url::Url;
 use uuid::Uuid;
 
 use super::*;
+use crate::background;
+use crate::background::JobLock;
+use openbudget_db::Read;
+use sha2::Digest;
+use sha2::Sha256;
 
 const BASE: &str = "https://api.currencyapi.com/v3";
 
@@ -64,7 +69,7 @@ pub(super) fn url(base: &str, key: &str, day: Option<Day>, codes: &[&str]) -> Re
 
 type Map<'a> = BTreeMap<String, &'a RawValue>;
 
-pub(super) fn parse(body: &str, now: Time) -> Result<(Time, BTreeMap<String, String>)> {
+fn decode(body: &str, now: Time) -> Result<(Time, BTreeMap<String, String>)> {
 	let payload: Map = serde_json::from_str(body)
 		.map_err(|_| ApiError::validation("FX provider returned invalid payload"))?;
 	let data: Map = payload
@@ -95,10 +100,42 @@ pub(super) fn parse(body: &str, now: Time) -> Result<(Time, BTreeMap<String, Str
 			rates.insert(c.code.to_owned(), rate);
 		}
 	}
+	Ok((fetched, rates))
+}
+
+pub(super) fn parse(body: &str, now: Time) -> Result<(Time, BTreeMap<String, String>)> {
+	let (fetched, rates) = decode(body, now)?;
 	if rates.len() == 1 {
 		return Err(ApiError::validation("FX provider returned no usable rates"));
 	}
 	Ok((fetched, rates))
+}
+
+// The provider timestamp may be old even on success. Record attempts
+// separately, including failures, using the existing shared limit table.
+// The conflict predicate makes the window atomic across server instances.
+async fn reserve_latest(state: &BackendState, now: Time) -> Result<bool> {
+	let (table, marks, cutoff) = match state.db.dialect() {
+		Dialect::Postgres => ("auth.rate_limits", "$1,$2,$3", "$4"),
+		Dialect::Sqlite => ("auth_rate_limits", "?1,?2,?3", "?4"),
+	};
+	let changed = state
+		.db
+		.execute(Statement {
+			sql: format!(
+				"INSERT INTO {table} AS quota (id,key,window_start,count) VALUES ({marks},1)
+ ON CONFLICT(key) DO UPDATE SET window_start=excluded.window_start,count=1
+ WHERE quota.window_start <= {cutoff}"
+			),
+			args: vec![
+				Sql::Uuid(Uuid::new_v4()),
+				Sql::Bytes(Sha256::digest(b"openbudget.fx.latest").to_vec()),
+				Sql::Timestamp(now),
+				Sql::Timestamp(now - chrono::Duration::minutes(10)),
+			],
+		})
+		.await?;
+	Ok(changed == 1)
 }
 
 pub(super) async fn refresh(
@@ -111,11 +148,48 @@ pub(super) async fn refresh(
 		ApiError::validation("Missing currency provider credentials (CURRENCY_API_KEY).")
 	})?;
 	let base = state.secret("CURRENCY_API_BASE_URL");
-	let body = source
-		.fetch(url(base.as_deref().unwrap_or(BASE), &key, day, &[])?)
-		.await?;
-	let (fetched, rates) = parse(&body, now)?;
 	let date = day.unwrap_or(now.date_naive());
+	if date > now.date_naive() {
+		return Err(ApiError::validation("Cannot backfill a future date"));
+	}
+	let Some(_flight) = fx::Flight::claim(state, date) else {
+		return fx::latest(state, now).await;
+	};
+	let Some(lock) = JobLock::acquire(state, &format!("fx-day-{date}"))
+		.await
+		.map_err(ApiError::internal)?
+	else {
+		return fx::latest(state, now).await;
+	};
+	let result = async {
+		if day.is_none() && !reserve_latest(state, now).await? {
+			return fx::latest(state, now).await;
+		}
+		let body = source
+			.fetch(url(base.as_deref().unwrap_or(BASE), &key, day, &[])?)
+			.await?;
+		let (fetched, rates) = if day.is_some() {
+			let response = decode(&body, now)?;
+			if response.1.len() == 1 {
+				return Ok(Value::Null);
+			}
+			response
+		} else {
+			parse(&body, now)?
+		};
+		store(state, date, fetched, rates).await
+	}
+	.await;
+	lock.release().await;
+	result
+}
+
+async fn store(
+	state: &BackendState,
+	date: Day,
+	fetched: Time,
+	rates: BTreeMap<String, String>,
+) -> Result<Value> {
 	let tx = state.db.begin().await?;
 	let params = match tx.dialect() {
 		Dialect::Postgres => "$1,$2,$3,$4,$5",
@@ -159,25 +233,38 @@ pub(super) async fn scheduled(
 }
 
 pub(super) fn spawn(state: &BackendState) {
+	const NAME: &str = "fx-refresh";
 	if state.secret("CURRENCY_API_KEY").is_none() {
+		background::off(NAME, "currency provider is not configured");
 		return;
 	}
+	background::start(
+		state,
+		background::Job::new(
+			NAME,
+			Duration::from_secs(3600),
+			Duration::from_secs(60),
+			|s, now| async move {
+				scheduled(&s, &CurrencyApi, None, now)
+					.await
+					.map_err(|error| error.code)?;
+				Ok(background::Report {
+					done: 1,
+					..Default::default()
+				})
+			},
+		),
+	);
 	let state = state.clone();
 	tokio::spawn(async move {
-		let mut hourly = tokio::time::interval(Duration::from_secs(3600));
-		hourly.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-		hourly.tick().await;
 		let mut queue = tokio::time::interval(Duration::from_secs(1));
+		queue.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
 		loop {
-			let day = tokio::select! {
-				_ = hourly.tick() => None,
-				_ = queue.tick() => match fx::pending(&state) {
-					Some(day) => Some(day),
-					None => continue,
-				},
-			};
-			if let Err(error) = scheduled(&state, &CurrencyApi, day, Utc::now()).await {
-				eprintln!("FX refresh failed ({})", error.code);
+			queue.tick().await;
+			if let Some(day) = fx::next(&state)
+				&& let Err(error) = scheduled(&state, &CurrencyApi, Some(day), Utc::now()).await
+			{
+				eprintln!("background: fx-backfill failed ({})", error.code);
 			}
 		}
 	});
