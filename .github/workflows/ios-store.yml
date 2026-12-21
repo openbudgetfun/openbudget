@@ -1,4 +1,5 @@
 name: ios-store
+run-name: ios-store ${{ github.event.workflow_run.head_sha || github.sha }}
 
 # Builds and validates the exact OpenBudget iOS source after the existing
 # `release` workflow publishes a stable main release.
@@ -31,7 +32,7 @@ permissions: {}
 
 # Serialize automatic and manual runs so duplicate builds cannot overlap.
 concurrency:
-  group: ios-store-release
+  group: ios-store-release-${{ github.event.workflow_run.head_sha || github.sha }}
   cancel-in-progress: false
 
 jobs:
@@ -42,6 +43,7 @@ jobs:
       github.ref == 'refs/heads/main' &&
       ((github.event_name == 'workflow_run' &&
         github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.path == '.github/workflows/release.yml' &&
         github.event.workflow_run.event == 'push' &&
         github.event.workflow_run.head_branch == 'main' &&
         github.event.workflow_run.head_repository.full_name == 'openbudgetfun/openbudget') ||
@@ -50,7 +52,10 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
+      pull-requests: read
+      actions: read
     outputs:
+      ipa_pending: ${{ steps.release.outputs.ipa_pending }}
       sha: ${{ steps.source.outputs.sha }}
       version: ${{ steps.source.outputs.version }}
       build_number: ${{ steps.source.outputs.build_number }}
@@ -192,6 +197,13 @@ jobs:
           printf 'Verified immutable main commit %s (stable version %s, build %s, release tag: %s).\n' \
             "$sha" "$app_version" "$build_number" "$is_release"
 
+      - name: Authenticate merged PR and check prior successful builds
+        if: steps.source.outputs.is_release == 'true'
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/release-gate.sh ios
+
   dry-run:
     name: Manual credential-free iOS dry run
     needs: preflight
@@ -248,6 +260,7 @@ jobs:
       github.repository == 'openbudgetfun/openbudget' &&
       github.ref == 'refs/heads/main' &&
       needs.preflight.outputs.is_release == 'true' &&
+      needs.preflight.outputs.ipa_pending == 'true' &&
       (github.event_name == 'workflow_run' ||
        (github.event_name == 'workflow_dispatch' && inputs.dry_run == false))
     runs-on: macos-15
@@ -336,6 +349,14 @@ jobs:
       - name: install pinned iOS build tools
         shell: bash
         run: bash tools/store/ios/install-tools.sh --with-monosecret
+
+      - name: Check protected store bootstrap route before signing
+        env:
+          LK_RELEASE_PLAN: ${{ vars.LK_RELEASE_PLAN }}
+          EXPECTED_SHA: ${{ needs.preflight.outputs.sha }}
+          EXPECTED_VERSION: ${{ needs.preflight.outputs.version }}
+          BUILD_NUMBER: ${{ needs.preflight.outputs.build_number }}
+        run: bash scripts/store-plan.sh ios
 
       - name: build and validate signed IPA from isolated ios_store profile
         shell: bash

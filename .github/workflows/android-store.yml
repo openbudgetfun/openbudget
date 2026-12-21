@@ -1,4 +1,5 @@
 name: android-store
+run-name: android-store ${{ github.event.workflow_run.head_sha || github.sha }}
 
 # Protected Android signing verification:
 # - the `release` workflow runs on every main push, so its `workflow_run` event
@@ -41,7 +42,7 @@ on:
 permissions: {}
 
 concurrency:
-  group: android-store-release
+  group: android-store-release-${{ github.event.workflow_run.head_sha || github.sha }}
   cancel-in-progress: false
 
 jobs:
@@ -53,6 +54,7 @@ jobs:
       (github.event_name == 'workflow_dispatch' ||
        (github.event_name == 'workflow_run' &&
         github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.path == '.github/workflows/release.yml' &&
         github.event.workflow_run.event == 'push' &&
         github.event.workflow_run.head_branch == 'main' &&
         github.event.workflow_run.head_repository.full_name == 'openbudgetfun/openbudget'))
@@ -60,7 +62,11 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
+      pull-requests: read
+      actions: read
     outputs:
+      aab_pending: ${{ steps.release.outputs.aab_pending }}
+      apk_pending: ${{ steps.release.outputs.apk_pending }}
       sha: ${{ steps.verify.outputs.sha }}
       version: ${{ steps.verify.outputs.version }}
       build_number: ${{ steps.verify.outputs.build_number }}
@@ -200,6 +206,13 @@ jobs:
           printf 'Verified %s source: commit=%s version=%s build=%s signing=%s.\n' \
             "$EVENT_NAME" "$expected_sha" "$version" "$build_number" "$signing"
 
+      - name: Authenticate merged PR and check prior successful builds
+        if: steps.verify.outputs.signing == 'true'
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/release-gate.sh android
+
   dry-run:
     name: Public unsigned credential-free dry run
     needs: preflight
@@ -242,7 +255,8 @@ jobs:
       github.event.workflow_run.head_branch == 'main' &&
       github.event.workflow_run.head_repository.full_name == 'openbudgetfun/openbudget' &&
       needs.preflight.result == 'success' &&
-      needs.preflight.outputs.signing == 'true'
+      needs.preflight.outputs.signing == 'true' &&
+      needs.preflight.outputs.aab_pending == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     environment:
@@ -303,6 +317,11 @@ jobs:
         shell: bash
         run: bash tools/store/android/install-tools.sh
 
+      - name: Check protected store bootstrap route before signing
+        env:
+          LK_RELEASE_PLAN: ${{ vars.LK_RELEASE_PLAN }}
+        run: bash scripts/store-plan.sh android
+
       - name: Build and verify signed Play AAB with isolated Play profile
         shell: bash
         env:
@@ -350,7 +369,8 @@ jobs:
       github.event.workflow_run.head_branch == 'main' &&
       github.event.workflow_run.head_repository.full_name == 'openbudgetfun/openbudget' &&
       needs.preflight.result == 'success' &&
-      needs.preflight.outputs.signing == 'true'
+      needs.preflight.outputs.signing == 'true' &&
+      needs.preflight.outputs.apk_pending == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     environment:
@@ -410,6 +430,11 @@ jobs:
       - name: Install pinned Android release tools, 1Password CLI, SDK packages and bundletool
         shell: bash
         run: bash tools/store/android/install-tools.sh
+
+      - name: Check protected store bootstrap route before signing
+        env:
+          LK_RELEASE_PLAN: ${{ vars.LK_RELEASE_PLAN }}
+        run: bash scripts/store-plan.sh android
 
       - name: Build and verify signed Solana APK with isolated Solana profile
         shell: bash
