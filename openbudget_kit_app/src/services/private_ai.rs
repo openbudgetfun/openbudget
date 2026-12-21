@@ -123,7 +123,7 @@ impl Problem {
 			}
 			Problem::SignedOut => "Your sign-in changed. Sign in again to keep going.".into(),
 			Problem::Refused(_, code) => match code.as_str() {
-				"private_plan_required" => En.private_mode_needs_plan().to_string(),
+				"private_plan_required" => En.plan_needs_plan_privacy().to_string(),
 				"allowance_exhausted" => "This month's AI allowance is used up.".into(),
 				"private_ai_unavailable" => En.private_mode_unavailable().to_string(),
 				"request_too_large" => {
@@ -947,7 +947,7 @@ mod tests {
 		let mut history = Vec::new();
 		let refused = ask(&signed_in.session, "studio", &status, &guide, &mut history, "What is left?").await;
 		assert_eq!(refused, Err(Problem::Refused(402, "private_plan_required".to_owned())));
-		assert_eq!(refused.unwrap_err().message(), "Privacy mode needs the Private plan.");
+		assert_eq!(refused.unwrap_err().message(), En.plan_needs_plan_privacy());
 		assert_eq!(
 			Problem::Refused(503, "private_ai_unavailable".to_owned()).message(),
 			"Privacy mode is not available on this server or plan."

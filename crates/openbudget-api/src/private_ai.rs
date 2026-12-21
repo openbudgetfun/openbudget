@@ -16,17 +16,21 @@ pub struct PrivateAiStatus {
 	pub entitled: bool,
 	/// The person turned privacy mode on.
 	pub enabled: bool,
-	/// The chat model the app asks for by default.
+	/// The chat model the app asks for by default. Empty from a server
+	/// that does not say.
+	#[serde(default)]
 	pub default_model: String,
 	/// Chat models the relay forwards.
 	pub models: Vec<String>,
 	/// The speech-to-text model for spoken notes.
+	#[serde(default)]
 	pub transcription_model: String,
 	/// The most output tokens one request may ask for.
 	pub max_output_tokens: i32,
 	/// Path of the relay on the web server, such as `/private-ai`.
 	pub relay_path: String,
 	/// The provider host the enclave must be on, or a subdomain of it.
+	#[serde(default)]
 	pub enclave_host: String,
 }
 
@@ -139,6 +143,17 @@ mod tests {
 		assert_eq!(status.default_model, "deepseek-v4-1-flash");
 		assert_eq!(status.transcription_model, "whisper-large-v3-turbo");
 		assert_eq!(status.enclave_host, "tinfoil.sh");
+	}
+
+	#[test]
+	fn a_status_without_the_model_and_host_names_still_reads() {
+		let status: PrivateAiStatus = serde_json::from_value(serde_json::json!({
+			"available": false, "entitled": false, "enabled": false, "models": [],
+			"maxOutputTokens": 0, "relayPath": "/private-ai"
+		}))
+		.unwrap();
+		assert!(!status.available);
+		assert_eq!(status.enclave_host, "");
 	}
 
 	#[test]

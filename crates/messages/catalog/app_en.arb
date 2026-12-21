@@ -3088,7 +3088,6 @@
   "planBenefitPrivacyTitle": "Privacy mode, with Private",
   "planBenefitPrivacyBody": "Money guide questions are sealed on your device for a verified enclave that OpenBudget can't read.",
   "privateModeUnavailable": "Privacy mode is not available on this server or plan.",
-  "privateModeNeedsPlan": "Privacy mode needs the Private plan.",
   "planChooseRail": "Choose how to pay",
   "planStripeButton": "Pay with card",
   "planStripeNote": "Secure checkout opens in your browser.",

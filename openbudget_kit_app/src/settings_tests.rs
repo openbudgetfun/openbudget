@@ -717,7 +717,8 @@ async fn privacy_mode_checks_the_enclave_before_it_turns_on() {
 		.await;
 }
 
-/// Without the plan there is nothing to turn on.
+/// Without the plan there is nothing to turn on, and the sheet leads to
+/// the plans.
 #[tokio::test]
 async fn privacy_mode_needs_the_plan() {
 	use crate::services::private_ai::TestBridge;
@@ -725,7 +726,7 @@ async fn privacy_mode_needs_the_plan() {
 		.run_until(async {
 			TestBridge::default().install();
 			let mut api = Fixture::new().await;
-			let (mut tester, _) = ready(&mut api, 390.0, household()).await;
+			let (mut tester, navigation) = ready(&mut api, 390.0, household()).await;
 			api.quiet().await;
 
 			press(&mut tester, &button("Privacy mode")).await;
@@ -734,7 +735,8 @@ async fn privacy_mode_needs_the_plan() {
 				.reply(private_status(false, false));
 			wait_for(&mut tester, "Privacy mode comes with the Private plan.").await;
 			absent(&tester, &button("Turn on privacy mode"));
-			api.quiet().await;
+			tester.tap(&button("See plans")).unwrap();
+			assert_eq!(navigation.current(), crate::routes::Plans::new("home").into());
 		})
 		.await;
 }
