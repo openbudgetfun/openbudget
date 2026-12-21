@@ -26,8 +26,10 @@
 //!
 //! The document is built for the one response and never stored. It is
 //! written in pages of [`PAGE`] transactions, so a large budget never sits in
-//! memory whole, and at most [`CONCURRENT`] exports run at once on a server;
-//! another request is told to try again shortly. Each page is read on its own,
+//! memory whole, and at most [`CONCURRENT`] exports run at once on a server,
+//! one per account; another request is told to try again shortly. An export
+//! still running after [`DEADLINE_MINUTES`] ends early, so a stalled download
+//! cannot keep its place. Each page is read on its own,
 //! so a write made during a long download may appear in a later page.
 //!
 //! The link names the person and an expiry ten minutes ahead, signed with a
@@ -36,6 +38,7 @@
 //! budget is never exported.
 
 use std::collections::HashMap;
+use std::collections::HashSet;
 use std::io;
 use std::sync::Arc;
 use std::sync::LazyLock;
@@ -93,7 +96,33 @@ const LINK_TTL_MINUTES: i64 = 10;
 /// Separates this key from every other use of the server signing key.
 const KEY_CONTEXT: &[u8] = b"openbudget.account-export.v1";
 
+/// The longest one export may run.
+pub(crate) const DEADLINE_MINUTES: i64 = 15;
+
 static SLOTS: LazyLock<Arc<Semaphore>> = LazyLock::new(|| Arc::new(Semaphore::new(CONCURRENT)));
+
+/// Accounts with an export running on this server.
+static RUNNING: LazyLock<std::sync::Mutex<HashSet<Uuid>>> =
+	LazyLock::new(|| std::sync::Mutex::new(HashSet::new()));
+
+/// One account's running export; the account is free again when it drops.
+struct Running(Uuid);
+
+impl Running {
+	fn claim(user: Id<AuthAccount>) -> Option<Self> {
+		let mut running = RUNNING.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+		running.insert(user.uuid()).then(|| Self(user.uuid()))
+	}
+}
+
+impl Drop for Running {
+	fn drop(&mut self) {
+		RUNNING
+			.lock()
+			.unwrap_or_else(std::sync::PoisonError::into_inner)
+			.remove(&self.0);
+	}
+}
 
 /// A link to the caller's export, valid for ten minutes from `now`.
 pub(crate) fn create_link(state: &BackendState, user: Id<AuthAccount>, now: DateTime<Utc>) -> String {
@@ -134,16 +163,13 @@ pub(crate) async fn download_at(
 		Ok(_) => {}
 		Err(_) => return unavailable(),
 	}
+	let Some(running) = Running::claim(payload.user) else {
+		eprintln!("account export deferred: already running");
+		return busy("Your export is already downloading. Try again once it finishes.");
+	};
 	let Ok(permit) = slots.try_acquire_owned() else {
 		eprintln!("account export deferred: busy");
-		let mut response = plain(
-			StatusCode::SERVICE_UNAVAILABLE,
-			"Other exports are running. Try again in a minute.",
-		);
-		response
-			.headers_mut()
-			.insert(header::RETRY_AFTER, HeaderValue::from_static("60"));
-		return response;
+		return busy("Other exports are running. Try again in a minute.");
 	};
 	let budgets = match Entity::query()
 		.filter(|e| e.owner_id.eq(payload.user))
@@ -161,7 +187,9 @@ pub(crate) async fn download_at(
 		exported_at: iso(now),
 		step: Step::Open,
 		written: 0,
+		deadline: now + Duration::minutes(DEADLINE_MINUTES),
 		_permit: permit,
+		_running: running,
 	};
 	let body = Body::from_stream(futures_util::stream::unfold(run, |mut run| async move {
 		let chunk = run.advance().await?;
@@ -184,6 +212,14 @@ pub(crate) async fn download_at(
 		header::X_CONTENT_TYPE_OPTIONS,
 		HeaderValue::from_static("nosniff"),
 	);
+	response
+}
+
+fn busy(text: &'static str) -> Response {
+	let mut response = plain(StatusCode::SERVICE_UNAVAILABLE, text);
+	response
+		.headers_mut()
+		.insert(header::RETRY_AFTER, HeaderValue::from_static("60"));
 	response
 }
 
@@ -229,7 +265,10 @@ struct Run {
 	step: Step,
 	/// Budgets written so far.
 	written: usize,
+	/// When the export gives up its place and ends unfinished.
+	deadline: DateTime<Utc>,
 	_permit: OwnedSemaphorePermit,
+	_running: Running,
 }
 
 impl Run {
@@ -237,6 +276,11 @@ impl Run {
 	/// database failure ends the body early, which the client sees as an
 	/// incomplete download.
 	async fn advance(&mut self) -> Option<Result<Bytes, io::Error>> {
+		if !matches!(self.step, Step::Done) && Utc::now() > self.deadline {
+			self.step = Step::Done;
+			eprintln!("account export ended: over time after {} budgets", self.written);
+			return Some(Err(io::Error::new(io::ErrorKind::TimedOut, "export ran too long")));
+		}
 		loop {
 			match std::mem::replace(&mut self.step, Step::Done) {
 				Step::Open => {

@@ -299,3 +299,64 @@ async fn a_busy_server_asks_to_try_again() {
 		.unwrap();
 	assert_eq!(one.available_permits(), 1);
 }
+
+#[tokio::test]
+async fn one_account_runs_one_export_at_a_time() {
+	let state = new_state().await;
+	let owner = sign_up(&state).await;
+	let token_of = |link: &str| {
+		path(link)
+			.strip_prefix("/account/export/")
+			.unwrap()
+			.to_owned()
+	};
+	let first = token_of(&link(&state, &owner).await);
+	let second = token_of(&link(&state, &owner).await);
+	let slots = Arc::new(Semaphore::new(export::CONCURRENT));
+
+	let running = export::download_at(&state, &first, Utc::now(), slots.clone()).await;
+	assert_eq!(running.status(), StatusCode::OK);
+	let again = export::download_at(&state, &second, Utc::now(), slots.clone()).await;
+	assert_eq!(again.status(), StatusCode::SERVICE_UNAVAILABLE);
+	assert_eq!(again.headers()[header::RETRY_AFTER], "60");
+	// The refusal took no slot from anyone else.
+	assert_eq!(slots.available_permits(), export::CONCURRENT - 1);
+
+	// Someone else's export still runs beside it.
+	let other = sign_up(&state).await;
+	let theirs = token_of(&link(&state, &other).await);
+	let beside = export::download_at(&state, &theirs, Utc::now(), slots.clone()).await;
+	assert_eq!(beside.status(), StatusCode::OK);
+	drop(beside);
+
+	axum::body::to_bytes(running.into_body(), usize::MAX)
+		.await
+		.unwrap();
+	let after = export::download_at(&state, &second, Utc::now(), slots.clone()).await;
+	assert_eq!(after.status(), StatusCode::OK);
+	drop(after);
+	assert_eq!(slots.available_permits(), export::CONCURRENT);
+}
+
+#[tokio::test]
+async fn an_export_past_its_deadline_ends_unfinished_and_frees_its_place() {
+	let state = new_state().await;
+	let owner = sign_up(&state).await;
+	create_book(&state, &owner, "Household", "individual").await;
+	// Started long enough ago that the deadline has passed.
+	let started = Utc::now() - Duration::minutes(export::DEADLINE_MINUTES + 1);
+	let token = Payload {
+		user: owner.user,
+		expires_at: started + Duration::minutes(5),
+	}
+	.mint(&export::testing::key(&state));
+	let slots = Arc::new(Semaphore::new(1));
+	let response = export::download_at(&state, &token, started, slots.clone()).await;
+	assert_eq!(response.status(), StatusCode::OK);
+	assert!(
+		axum::body::to_bytes(response.into_body(), usize::MAX)
+			.await
+			.is_err()
+	);
+	assert_eq!(slots.available_permits(), 1);
+}
