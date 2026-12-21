@@ -12,8 +12,6 @@ use std::time::Duration;
 use std::time::Instant;
 
 use async_trait::async_trait;
-use chrono::DateTime;
-use chrono::NaiveDate;
 use chrono::Utc;
 use leptoskit_auth::Account as AuthAccount;
 use openbudget_core::budgeting::EnvelopeMonthAmounts;
@@ -42,15 +40,6 @@ use openbudget_db::Id;
 use openbudget_db::LifeGoal;
 use openbudget_db::LifePreference;
 use openbudget_db::MonthlyAllocation;
-use openbudget_db::NewAccountValuation;
-use openbudget_db::NewCategory;
-use openbudget_db::NewEnvelope;
-use openbudget_db::NewEnvelopeGoal;
-use openbudget_db::NewMonthlyAllocation;
-use openbudget_db::NewRecurringTransaction;
-use openbudget_db::NewTransaction;
-use openbudget_db::NewTransactionLine;
-use openbudget_db::NewTransfer;
 use openbudget_db::Notice;
 use openbudget_db::Payee;
 use openbudget_db::RecurringTransaction;
@@ -66,12 +55,12 @@ use crate::api::project::ProjectRunError;
 use crate::api::project::run_project;
 
 mod purchases;
+mod writes;
 use crate::api::spending_cuts::compute_review_for_entity;
 use crate::api::spending_cuts::set_target_for_entity;
 use crate::api::state::BackendState;
 use crate::api::state::RoleLevel;
 use crate::api::state::account_in;
-use crate::api::state::category_in;
 use crate::api::state::envelope_in;
 use crate::api::state::parse_id;
 use crate::mcp::AccessLevel;
@@ -303,19 +292,6 @@ fn s_opt<'a>(v: &'a Value, k: &str) -> Option<&'a str> {
 		.and_then(Value::as_str)
 		.map(str::trim)
 		.filter(|s| !s.is_empty())
-}
-
-fn parse_ts(raw: Option<&str>) -> DateTime<Utc> {
-	let Some(s) = raw.map(str::trim).filter(|s| !s.is_empty()) else {
-		return Utc::now();
-	};
-	if let Ok(dt) = DateTime::parse_from_rfc3339(s) {
-		return dt.with_timezone(&Utc);
-	}
-	if let Ok(d) = NaiveDate::parse_from_str(s, "%Y-%m-%d") {
-		return d.and_hms_opt(12, 0, 0).unwrap().and_utc();
-	}
-	Utc::now()
 }
 
 fn currency_symbol(code: &str) -> &'static str {
@@ -1680,211 +1656,21 @@ async fn run_native_tool_inner(
 			let pid: Id<AgentProposal> =
 				parse_id(s_opt(&args, "proposalId").unwrap_or_default(), "proposalId")
 					.map_err(|e| e.message)?;
-			let mut prop = AgentProposal::query()
-				.filter(|p| p.id.eq(pid) & p.user_id.eq(user_id))
-				.first(&state.db)
+			// The guide's own dismiss: only a pending proposal of the caller's
+			// changes, in one conditional update.
+			let prop = crate::api::guide::proposals::dismiss(state, user_id, pid)
 				.await
-				.map_err(|e| e.to_string())?
-				.ok_or_else(|| "Proposal not found.".to_owned())?;
-			prop.status = "dismissed".to_owned();
-			prop.resolved_at = Some(Utc::now());
-			prop.save(&state.db).await.map_err(|e| e.to_string())?;
+				.map_err(|e| e.message)?;
 			Ok(json!({ "proposal": proposal_json(&prop), "summaryText": "Dismissed proposal." }))
 		}
 
 		// ================================================================
 		// DIRECT WRITE TOOLS
 		// ================================================================
-		"create_transaction" => {
+		// Every other budget write runs the route's own handler.
+		name if writes::TOOLS.contains(&name) => {
 			require_write()?;
-			let eid = parse_id(s_opt(&args, "entityId").unwrap_or_default(), "entityId")
-				.map_err(|e| e.message)?;
-			let _ = state
-				.require_entity(user_id, eid, RoleLevel::Editor)
-				.await
-				.map_err(|e| e.message)?;
-			let aid: Id<Account> = parse_id(s_opt(&args, "accountId").unwrap_or_default(), "accountId")
-				.map_err(|e| e.message)?;
-			account_in(&state.db, eid, aid).await.map_err(|e| e.message)?;
-			let envelope = match s_opt(&args, "envelopeId")
-				.and_then(|raw| parse_id::<Envelope>(raw, "envelopeId").ok())
-			{
-				Some(env_id) => Some(
-					envelope_in(&state.db, eid, env_id)
-						.await
-						.map_err(|e| e.message)?
-						.id,
-				),
-				None => None,
-			};
-			let amount = args.get("amountMinor").and_then(Value::as_i64).unwrap_or(0);
-			let date = parse_ts(s_opt(&args, "date"));
-			let tx = NewTransaction {
-				entity_id: eid,
-				account_id: aid,
-				date,
-				amount_minor: amount,
-				base_amount_minor: amount,
-				fx_rate: "1".to_owned(),
-				fx_rate_date: date,
-				fx_rate_source: "identity".to_owned(),
-				kind: "standard".to_owned(),
-				status: s_opt(&args, "status").unwrap_or("cleared").to_owned(),
-				flag: None,
-				payee_id: None,
-				description: s_opt(&args, "description").unwrap_or_default().to_owned(),
-				memo: s_opt(&args, "memo").map(str::to_owned),
-				external_id: None,
-				recurring_transaction_id: None,
-				revision: 0,
-			}
-			.insert(&state.db)
-			.await
-			.map_err(|e| e.to_string())?;
-			if let Some(env_id) = envelope {
-				let _ = NewTransactionLine {
-					transaction_id: tx.id,
-					amount_minor: amount,
-					base_amount_minor: amount,
-					envelope_id: Some(env_id),
-					ledger_account_id: None,
-					tax_category_code: None,
-					business_use_percent: None,
-					sales_tax_minor: None,
-					memo: None,
-					sort_order: 0,
-				}
-				.insert(&state.db)
-				.await;
-			}
-			Ok(json!({ "id": tx.id.to_string(), "summaryText": "Created transaction." }))
-		}
-
-		"update_transaction" | "set_transaction_status" => {
-			require_write()?;
-			let tid: Id<Transaction> = parse_id(
-				s_opt(&args, "transactionId").unwrap_or_default(),
-				"transactionId",
-			)
-			.map_err(|e| e.message)?;
-			let mut tx = Transaction::query()
-				.filter(|x| x.id.eq(tid))
-				.first(&state.db)
-				.await
-				.map_err(|e| e.to_string())?
-				.ok_or_else(|| "Transaction not found.".to_owned())?;
-			let _ = state
-				.require_entity(user_id, tx.entity_id, RoleLevel::Editor)
-				.await
-				.map_err(|e| e.message)?;
-			if let Some(st) = s_opt(&args, "status") {
-				tx.status = st.to_owned();
-			}
-			if let Some(d) = s_opt(&args, "description") {
-				tx.description = d.to_owned();
-			}
-			if let Some(a) = args.get("amountMinor").and_then(Value::as_i64) {
-				tx.amount_minor = a;
-				tx.base_amount_minor = a;
-			}
-			tx.save(&state.db).await.map_err(|e| e.to_string())?;
-			Ok(json!({ "id": tid.to_string(), "summaryText": "Updated transaction." }))
-		}
-
-		"delete_transaction" => {
-			require_write()?;
-			let tid: Id<Transaction> = parse_id(
-				s_opt(&args, "transactionId").unwrap_or_default(),
-				"transactionId",
-			)
-			.map_err(|e| e.message)?;
-			if let Some(tx) = Transaction::query()
-				.filter(|x| x.id.eq(tid))
-				.first(&state.db)
-				.await
-				.map_err(|e| e.to_string())?
-			{
-				let _ = state
-					.require_entity(user_id, tx.entity_id, RoleLevel::Editor)
-					.await
-					.map_err(|e| e.message)?;
-				tx.destroy(&state.db).await.map_err(|e| e.to_string())?;
-			}
-			Ok(json!({ "ok": true, "summaryText": "Deleted transaction." }))
-		}
-
-		"create_transfer" => {
-			require_write()?;
-			let eid = parse_id(s_opt(&args, "entityId").unwrap_or_default(), "entityId")
-				.map_err(|e| e.message)?;
-			let _ = state
-				.require_entity(user_id, eid, RoleLevel::Editor)
-				.await
-				.map_err(|e| e.message)?;
-			let from_acc: Id<Account> =
-				parse_id(s_opt(&args, "fromAccountId").unwrap_or_default(), "fromAccountId")
-					.map_err(|e| e.message)?;
-			let to_acc: Id<Account> =
-				parse_id(s_opt(&args, "toAccountId").unwrap_or_default(), "toAccountId")
-					.map_err(|e| e.message)?;
-			for account in [from_acc, to_acc] {
-				account_in(&state.db, eid, account).await.map_err(|e| e.message)?;
-			}
-			let amount = args.get("amountMinor").and_then(Value::as_i64).unwrap_or(0).abs();
-			let date = parse_ts(s_opt(&args, "date"));
-			let memo = s_opt(&args, "note").map(str::to_owned);
-			let from_tx = NewTransaction {
-				entity_id: eid,
-				account_id: from_acc,
-				date,
-				amount_minor: -amount,
-				base_amount_minor: -amount,
-				fx_rate: "1".to_owned(),
-				fx_rate_date: date,
-				fx_rate_source: "identity".to_owned(),
-				kind: "transfer".to_owned(),
-				status: "cleared".to_owned(),
-				flag: None,
-				payee_id: None,
-				description: "Transfer".to_owned(),
-				memo: memo.clone(),
-				external_id: None,
-				recurring_transaction_id: None,
-				revision: 0,
-			}
-			.insert(&state.db)
-			.await
-			.map_err(|e| e.to_string())?;
-			let to_tx = NewTransaction {
-				entity_id: eid,
-				account_id: to_acc,
-				date,
-				amount_minor: amount,
-				base_amount_minor: amount,
-				fx_rate: "1".to_owned(),
-				fx_rate_date: date,
-				fx_rate_source: "identity".to_owned(),
-				kind: "transfer".to_owned(),
-				status: "cleared".to_owned(),
-				flag: None,
-				payee_id: None,
-				description: "Transfer".to_owned(),
-				memo,
-				external_id: None,
-				recurring_transaction_id: None,
-				revision: 0,
-			}
-			.insert(&state.db)
-			.await
-			.map_err(|e| e.to_string())?;
-			let tr = NewTransfer {
-				from_transaction_id: from_tx.id,
-				to_transaction_id: to_tx.id,
-			}
-			.insert(&state.db)
-			.await
-			.map_err(|e| e.to_string())?;
-			Ok(json!({ "id": tr.id.to_string(), "summaryText": "Created transfer." }))
+			Box::pin(writes::run(state, user_id, name, &args)).await
 		}
 
 		"create_account" => {
@@ -1901,106 +1687,6 @@ async fn run_native_tool_inner(
 			}))
 		}
 
-		"update_account" | "close_account" | "reopen_account" => {
-			require_write()?;
-			let aid: Id<Account> = parse_id(s_opt(&args, "accountId").unwrap_or_default(), "accountId")
-				.map_err(|e| e.message)?;
-			let mut acc = Account::query()
-				.filter(|x| x.id.eq(aid))
-				.first(&state.db)
-				.await
-				.map_err(|e| e.to_string())?
-				.ok_or_else(|| "Account not found.".to_owned())?;
-			let _ = state
-				.require_entity(user_id, acc.entity_id, RoleLevel::Editor)
-				.await
-				.map_err(|e| e.message)?;
-			if name == "close_account" {
-				acc.closed_at = Some(Utc::now());
-			} else if name == "reopen_account" {
-				acc.closed_at = None;
-			} else if let Some(n) = s_opt(&args, "name") {
-				acc.name = n.to_owned();
-			}
-			acc.save(&state.db).await.map_err(|e| e.to_string())?;
-			Ok(json!({ "id": aid.to_string(), "summaryText": "Updated account." }))
-		}
-
-		"set_account_valuation" => {
-			require_write()?;
-			let aid: Id<Account> = parse_id(s_opt(&args, "accountId").unwrap_or_default(), "accountId")
-				.map_err(|e| e.message)?;
-			let acc = Account::query()
-				.filter(|x| x.id.eq(aid))
-				.first(&state.db)
-				.await
-				.map_err(|e| e.to_string())?
-				.ok_or_else(|| "Account not found.".to_owned())?;
-			let _ = state
-				.require_entity(user_id, acc.entity_id, RoleLevel::Editor)
-				.await
-				.map_err(|e| e.message)?;
-			let val = args.get("balanceMinor").and_then(Value::as_i64).unwrap_or(0);
-			let date = parse_ts(s_opt(&args, "date"));
-			let row = NewAccountValuation {
-				account_id: aid,
-				valuation_date: date,
-				value_minor: val,
-				source: "manual".to_owned(),
-				note: s_opt(&args, "note").map(str::to_owned),
-			}
-			.insert(&state.db)
-			.await
-			.map_err(|e| e.to_string())?;
-			Ok(json!({ "id": row.id.to_string(), "summaryText": "Recorded account valuation." }))
-		}
-
-		"create_category" => {
-			require_write()?;
-			let eid = parse_id(s_opt(&args, "entityId").unwrap_or_default(), "entityId")
-				.map_err(|e| e.message)?;
-			let _ = state
-				.require_entity(user_id, eid, RoleLevel::Editor)
-				.await
-				.map_err(|e| e.message)?;
-			let cat = NewCategory {
-				entity_id: eid,
-				name: s_opt(&args, "name").unwrap_or("Category").to_owned(),
-				sort_order: 0,
-				is_hidden: false,
-			}
-			.insert(&state.db)
-			.await
-			.map_err(|e| e.to_string())?;
-			Ok(json!({ "id": cat.id.to_string(), "summaryText": format!("Created category '{}'.", cat.name) }))
-		}
-
-		"create_envelope" => {
-			require_write()?;
-			let eid = parse_id(s_opt(&args, "entityId").unwrap_or_default(), "entityId")
-				.map_err(|e| e.message)?;
-			let _ = state
-				.require_entity(user_id, eid, RoleLevel::Editor)
-				.await
-				.map_err(|e| e.message)?;
-			let cid: Id<Category> = parse_id(s_opt(&args, "categoryId").unwrap_or_default(), "categoryId")
-				.map_err(|e| e.message)?;
-			category_in(&state.db, eid, cid).await.map_err(|e| e.message)?;
-			let env = NewEnvelope {
-				entity_id: eid,
-				category_id: cid,
-				name: s_opt(&args, "name").unwrap_or("Envelope").to_owned(),
-				sort_order: 0,
-				note: s_opt(&args, "note").map(str::to_owned),
-				tax_category_code: s_opt(&args, "taxCategoryCode").map(str::to_owned),
-				default_ledger_account_id: None,
-				is_hidden: false,
-			}
-			.insert(&state.db)
-			.await
-			.map_err(|e| e.to_string())?;
-			Ok(json!({ "id": env.id.to_string(), "summaryText": format!("Created envelope '{}'.", env.name) }))
-		}
 
 		"set_envelope_tax_category" => {
 			require_write()?;
@@ -2023,275 +1709,6 @@ async fn run_native_tool_inner(
 			}))
 		}
 
-		"update_envelope" => {
-			require_write()?;
-			let env_id: Id<Envelope> =
-				parse_id(s_opt(&args, "envelopeId").unwrap_or_default(), "envelopeId")
-					.map_err(|e| e.message)?;
-			let mut env = Envelope::query()
-				.filter(|x| x.id.eq(env_id))
-				.first(&state.db)
-				.await
-				.map_err(|e| e.to_string())?
-				.ok_or_else(|| "Envelope not found.".to_owned())?;
-			let _ = state
-				.require_entity(user_id, env.entity_id, RoleLevel::Editor)
-				.await
-				.map_err(|e| e.message)?;
-			if let Some(n) = s_opt(&args, "name") {
-				env.name = n.to_owned();
-			}
-			env.save(&state.db).await.map_err(|e| e.to_string())?;
-			// A tax code is never written here with editor rights: it goes
-			// through the tax writer, which needs the books permission.
-			if let Some(code) = s_opt(&args, "code").or_else(|| s_opt(&args, "taxCategoryCode")) {
-				crate::api::tax::call(
-					state,
-					user_id,
-					"setEnvelopeTaxCategory",
-					&json!({ "envelopeId": env_id.to_string(), "code": code }),
-				)
-				.await
-				.map_err(|e| e.message)?;
-			}
-			Ok(json!({ "id": env_id.to_string(), "summaryText": "Updated envelope." }))
-		}
-
-		"delete_envelope" => {
-			require_write()?;
-			let env_id: Id<Envelope> =
-				parse_id(s_opt(&args, "envelopeId").unwrap_or_default(), "envelopeId")
-					.map_err(|e| e.message)?;
-			if let Some(env) = Envelope::query()
-				.filter(|x| x.id.eq(env_id))
-				.first(&state.db)
-				.await
-				.map_err(|e| e.to_string())?
-			{
-				let _ = state
-					.require_entity(user_id, env.entity_id, RoleLevel::Editor)
-					.await
-					.map_err(|e| e.message)?;
-				env.destroy(&state.db).await.map_err(|e| e.to_string())?;
-			}
-			Ok(json!({ "ok": true, "summaryText": "Deleted envelope." }))
-		}
-
-		"assign_money" => {
-			require_write()?;
-			let eid = parse_id(s_opt(&args, "entityId").unwrap_or_default(), "entityId")
-				.map_err(|e| e.message)?;
-			let _ = state
-				.require_entity(user_id, eid, RoleLevel::Editor)
-				.await
-				.map_err(|e| e.message)?;
-			let env_id: Id<Envelope> =
-				parse_id(s_opt(&args, "envelopeId").unwrap_or_default(), "envelopeId")
-					.map_err(|e| e.message)?;
-			envelope_in(&state.db, eid, env_id).await.map_err(|e| e.message)?;
-			let month = args.get("month").and_then(Value::as_i64).unwrap_or(202612) as i32;
-			let amount = args.get("allocatedMinor").and_then(Value::as_i64).unwrap_or(0);
-			if let Some(mut existing) = MonthlyAllocation::query()
-				.filter(|a| a.entity_id.eq(eid) & a.envelope_id.eq(env_id) & a.month.eq(month))
-				.first(&state.db)
-				.await
-				.map_err(|e| e.to_string())?
-			{
-				existing.allocated_minor = amount;
-				existing.save(&state.db).await.map_err(|e| e.to_string())?;
-			} else {
-				NewMonthlyAllocation {
-					entity_id: eid,
-					envelope_id: env_id,
-					month,
-					allocated_minor: amount,
-				}
-				.insert(&state.db)
-				.await
-				.map_err(|e| e.to_string())?;
-			}
-			Ok(json!({ "ok": true, "summaryText": "Updated envelope allocation." }))
-		}
-
-		"move_money" => {
-			require_write()?;
-			let eid = parse_id(s_opt(&args, "entityId").unwrap_or_default(), "entityId")
-				.map_err(|e| e.message)?;
-			let _ = state
-				.require_entity(user_id, eid, RoleLevel::Editor)
-				.await
-				.map_err(|e| e.message)?;
-			let from_id: Id<Envelope> = parse_id(
-				s_opt(&args, "fromEnvelopeId").unwrap_or_default(),
-				"fromEnvelopeId",
-			)
-			.map_err(|e| e.message)?;
-			let to_id: Id<Envelope> = parse_id(
-				s_opt(&args, "toEnvelopeId").unwrap_or_default(),
-				"toEnvelopeId",
-			)
-			.map_err(|e| e.message)?;
-			for env_id in [from_id, to_id] {
-				envelope_in(&state.db, eid, env_id).await.map_err(|e| e.message)?;
-			}
-			let month = args.get("month").and_then(Value::as_i64).unwrap_or(202612) as i32;
-			let amount = args.get("amountMinor").and_then(Value::as_i64).unwrap_or(0);
-			for (env_id, delta) in [(from_id, -amount), (to_id, amount)] {
-				if let Some(mut existing) = MonthlyAllocation::query()
-					.filter(|a| a.entity_id.eq(eid) & a.envelope_id.eq(env_id) & a.month.eq(month))
-					.first(&state.db)
-					.await
-					.map_err(|e| e.to_string())?
-				{
-					existing.allocated_minor += delta;
-					existing.save(&state.db).await.map_err(|e| e.to_string())?;
-				} else {
-					NewMonthlyAllocation {
-						entity_id: eid,
-						envelope_id: env_id,
-						month,
-						allocated_minor: delta,
-					}
-					.insert(&state.db)
-					.await
-					.map_err(|e| e.to_string())?;
-				}
-			}
-			Ok(json!({ "ok": true, "summaryText": "Moved money between envelopes." }))
-		}
-
-		"set_envelope_goal" => {
-			require_write()?;
-			let eid = parse_id(s_opt(&args, "entityId").unwrap_or_default(), "entityId")
-				.map_err(|e| e.message)?;
-			let _ = state
-				.require_entity(user_id, eid, RoleLevel::Editor)
-				.await
-				.map_err(|e| e.message)?;
-			let env_id: Id<Envelope> =
-				parse_id(s_opt(&args, "envelopeId").unwrap_or_default(), "envelopeId")
-					.map_err(|e| e.message)?;
-			envelope_in(&state.db, eid, env_id).await.map_err(|e| e.message)?;
-			let amount_minor = args
-				.get("amountMinor")
-				.or_else(|| args.get("targetMinor"))
-				.and_then(Value::as_i64)
-				.unwrap_or(0);
-			let kind = s_opt(&args, "kind").unwrap_or("monthlyAllocation").to_owned();
-			let target_date = s_opt(&args, "targetDate").map(|s| parse_ts(Some(s))).or_else(|| {
-				args.get("targetMonth").and_then(Value::as_i64).and_then(|ym| {
-					let y = (ym / 100) as i32;
-					let m = (ym % 100) as u32;
-					NaiveDate::from_ymd_opt(y, m, 1)
-						.and_then(|d| d.and_hms_opt(0, 0, 0))
-						.map(|dt| dt.and_utc())
-				})
-			});
-			if let Some(mut g) = EnvelopeGoal::query()
-				.filter(|g| g.entity_id.eq(eid) & g.envelope_id.eq(env_id))
-				.first(&state.db)
-				.await
-				.map_err(|e| e.to_string())?
-			{
-				g.kind = kind;
-				g.amount_minor = amount_minor;
-				g.target_date = target_date;
-				g.save(&state.db).await.map_err(|e| e.to_string())?;
-			} else {
-				NewEnvelopeGoal {
-					entity_id: eid,
-					envelope_id: env_id,
-					kind,
-					amount_minor,
-					target_date,
-				}
-				.insert(&state.db)
-				.await
-				.map_err(|e| e.to_string())?;
-			}
-			Ok(json!({ "ok": true, "summaryText": "Saved envelope goal." }))
-		}
-
-		"delete_envelope_goal" => {
-			require_write()?;
-			let env_id: Id<Envelope> =
-				parse_id(s_opt(&args, "envelopeId").unwrap_or_default(), "envelopeId")
-					.map_err(|e| e.message)?;
-			if let Some(g) = EnvelopeGoal::query()
-				.filter(|g| g.envelope_id.eq(env_id))
-				.first(&state.db)
-				.await
-				.map_err(|e| e.to_string())?
-			{
-				let _ = state
-					.require_entity(user_id, g.entity_id, RoleLevel::Editor)
-					.await
-					.map_err(|e| e.message)?;
-				g.destroy(&state.db).await.map_err(|e| e.to_string())?;
-			}
-			Ok(json!({ "ok": true, "summaryText": "Removed envelope goal." }))
-		}
-
-		"create_recurring" => {
-			require_write()?;
-			let eid = parse_id(s_opt(&args, "entityId").unwrap_or_default(), "entityId")
-				.map_err(|e| e.message)?;
-			let _ = state
-				.require_entity(user_id, eid, RoleLevel::Editor)
-				.await
-				.map_err(|e| e.message)?;
-			let aid: Id<Account> = parse_id(s_opt(&args, "accountId").unwrap_or_default(), "accountId")
-				.map_err(|e| e.message)?;
-			account_in(&state.db, eid, aid).await.map_err(|e| e.message)?;
-			let envelope = match s_opt(&args, "envelopeId")
-				.and_then(|s| parse_id::<Envelope>(s, "envelopeId").ok())
-			{
-				Some(env_id) => Some(
-					envelope_in(&state.db, eid, env_id)
-						.await
-						.map_err(|e| e.message)?
-						.id,
-				),
-				None => None,
-			};
-			let rec = NewRecurringTransaction {
-				entity_id: eid,
-				account_id: aid,
-				payee_id: None,
-				envelope_id: envelope,
-				description: s_opt(&args, "description").unwrap_or_default().to_owned(),
-				memo: s_opt(&args, "memo").map(str::to_owned),
-				amount_minor: args.get("amountMinor").and_then(Value::as_i64).unwrap_or(0),
-				frequency: s_opt(&args, "frequency").unwrap_or("monthly").to_owned(),
-				next_date: parse_ts(s_opt(&args, "nextDate")),
-				end_date: None,
-				is_active: true,
-			}
-			.insert(&state.db)
-			.await
-			.map_err(|e| e.to_string())?;
-			Ok(json!({ "id": rec.id.to_string(), "summaryText": "Created recurring schedule." }))
-		}
-
-		"delete_recurring" => {
-			require_write()?;
-			let rid: Id<RecurringTransaction> =
-				parse_id(s_opt(&args, "recurringId").unwrap_or_default(), "recurringId")
-					.map_err(|e| e.message)?;
-			if let Some(rec) = RecurringTransaction::query()
-				.filter(|r| r.id.eq(rid))
-				.first(&state.db)
-				.await
-				.map_err(|e| e.to_string())?
-			{
-				let _ = state
-					.require_entity(user_id, rec.entity_id, RoleLevel::Editor)
-					.await
-					.map_err(|e| e.message)?;
-				rec.destroy(&state.db).await.map_err(|e| e.to_string())?;
-			}
-			Ok(json!({ "ok": true, "summaryText": "Deleted recurring schedule." }))
-		}
 
 		"set_transaction_tax_category" => {
 			require_write()?;
