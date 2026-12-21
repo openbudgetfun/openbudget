@@ -2333,20 +2333,7 @@ async fn native_db_meter_reserves_and_settles_against_openbudget_db() {
 	};
 	// Reading is part of a paid plan's included allowance.
 	assert_eq!(meter.reserve(first).await.unwrap_err(), ProblemCode::EntitlementRequired);
-	let now = chrono::Utc::now();
-	openbudget_db::NewEntitlement {
-		user_id: account_id,
-		source: "stripe".into(),
-		external_id: "sub_reader_meter".into(),
-		status: "active".into(),
-		plan_id: Some(crate::billing::PLUS_PLAN_ID.to_owned()),
-		current_period_start: now - chrono::TimeDelta::days(1),
-		current_period_end: now + chrono::TimeDelta::days(29),
-		provider_event_at: None,
-	}
-	.insert(&db)
-	.await
-	.unwrap();
+	give_plan(&db, owner).await;
 	let lease = meter.reserve(first).await.unwrap();
 	assert!(!lease.expired());
 	meter.settle(first, Settlement::Charged(USAGE)).await.unwrap();
@@ -2357,6 +2344,24 @@ async fn native_db_meter_reserves_and_settles_against_openbudget_db() {
 	let lease2 = meter.reserve(second).await.unwrap();
 	assert!(!lease2.expired());
 	meter.settle(second, Settlement::Released).await.unwrap();
+}
+
+/// An active Plus plan for `owner`, for 30 days from yesterday.
+async fn give_plan(db: &openbudget_db::Db, owner: Uuid) {
+	let now = chrono::Utc::now();
+	openbudget_db::NewEntitlement {
+		user_id: openbudget_db::Id::from_uuid(owner),
+		source: "stripe".into(),
+		external_id: format!("sub_{}", owner.simple()),
+		status: "active".into(),
+		plan_id: Some(crate::billing::PLUS_PLAN_ID.to_owned()),
+		current_period_start: now - chrono::TimeDelta::days(1),
+		current_period_end: now + chrono::TimeDelta::days(29),
+		provider_event_at: None,
+	}
+	.insert(db)
+	.await
+	.unwrap();
 }
 
 /// The earlier server's "pruning retains recent replay IDs and all settled
@@ -2372,6 +2377,7 @@ async fn settling_a_pruned_reservation_fails_as_missing() {
 		.uuid();
 	let state = crate::BackendState::new(db.clone(), "https://openbudget.test", b"synthetic-reader-prune-key", None)
 		.unwrap();
+	give_plan(&db, owner).await;
 	let meter = DbMeter::new(db);
 	let attempt = Attempt {
 		owner,
