@@ -91,7 +91,11 @@ jobs:
 
   store-artwork:
     name: Export store artwork for the release candidate
-    if: github.head_ref == 'chore/release/release-pr' && github.event.pull_request.head.repo.full_name == github.repository
+    # release.yml dispatches CI explicitly after the bot refreshes its branch.
+    if: >-
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/chore/release/release-pr') ||
+      (github.event_name == 'pull_request' && github.head_ref == 'chore/release/release-pr' &&
+       github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -99,7 +103,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
       - name: render the store icons and Google Play feature graphic
         run: |
@@ -107,7 +111,7 @@ jobs:
           NODE_PATH="$RUNNER_TEMP/renderer/node_modules" node tools/store/media.cjs export "$RUNNER_TEMP/store"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: store-artwork-${{ github.event.pull_request.head.sha }}
+          name: store-artwork-${{ github.event.pull_request.head.sha || github.sha }}
           path: ${{ runner.temp }}/store/
           if-no-files-found: error
 
