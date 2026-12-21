@@ -241,6 +241,194 @@ async fn documents_keep_titles_and_pages_and_attach_through_the_document_endpoin
 	}
 }
 
+#[tokio::test]
+async fn documents_attached_to_a_transaction_or_an_account_list_through_the_document_endpoint() {
+	const KEPT: &str = r#"[{"id":"scan","fileName":"Camera photo.jpg","mimeType":"image/jpeg","sizeBytes":4096,"keptAt":"2026-12-06T09:00:00.000Z","optimized":true,"originalSizeBytes":6291456,"title":null,"pageCount":null,"linkCount":2}]"#;
+	let (url, capture) = server(200, KEPT).await;
+	let client = Client::new(Environment::Dev, Some(&url)).unwrap();
+	let listed = client
+		.transaction_documents("test-token", "home", "tx")
+		.await
+		.unwrap();
+	assert_eq!(listed[0].id, "scan");
+	assert_eq!(listed[0].link_count, Some(2));
+	assert!(listed[0].optimized);
+	assert_eq!(listed[0].original_size_bytes, Some(6_291_456));
+	assert_document_request(
+		capture,
+		"listForTransaction",
+		json!({"entityId":"home","transactionId":"tx"}),
+	)
+	.await;
+
+	let (url, capture) = server(200, "[]").await;
+	let client = Client::new(Environment::Dev, Some(&url)).unwrap();
+	assert!(
+		client
+			.account_documents("test-token", "home", "card")
+			.await
+			.unwrap()
+			.is_empty()
+	);
+	assert_document_request(
+		capture,
+		"listForAccount",
+		json!({"entityId":"home","accountId":"card"}),
+	)
+	.await;
+}
+
+/// A refused upload reaches the caller as the server's status, and the
+/// stage it began is discarded.
+#[tokio::test]
+async fn a_refused_upload_keeps_its_status_and_discards_the_stage() {
+	for (status, reply, expected) in [
+		(
+			409,
+			r#"{"code":"ValidationException","message":"This receipt was already uploaded."}"#,
+			Some(ServerException::Validation),
+		),
+		(
+			403,
+			r#"{"code":"ForbiddenException","message":"Invalid storage capability."}"#,
+			Some(ServerException::Forbidden),
+		),
+		(
+			400,
+			r#"{"code":"ValidationException","message":"The upload does not match the size it was begun with."}"#,
+			Some(ServerException::Validation),
+		),
+	] {
+		let (url, requests) = exchange(vec![
+			(200, BEGUN.to_owned()),
+			(status, reply.to_owned()),
+			(200, "null".to_owned()),
+		])
+		.await;
+		let client = Client::new(Environment::Dev, Some(&url)).unwrap();
+		let result = client
+			.upload_inbox_receipt("test-token", "home", "lunch.png", "image/png", b"png bytes")
+			.await;
+		match result {
+			Err(Error::Server { status: got, exception }) => {
+				assert_eq!(got, status);
+				assert_eq!(exception, expected);
+			}
+			other => panic!("{status}: {other:?}"),
+		}
+		let requests = requests.await.unwrap();
+		assert!(requests[1].0.starts_with("POST /api/storage/v1/blob?"), "{}", requests[1].0);
+		// The capability, not the login token, authorizes the bytes.
+		assert!(!requests[1].0.to_lowercase().contains("authorization"));
+		assert_eq!(requests[1].1, b"png bytes");
+		assert!(requests[2].0.starts_with("POST /api/receipt/discardInboxUpload "));
+		assert_eq!(
+			decoded(&requests[2]),
+			json!({"entityId":"home","receiptId":"stage"})
+		);
+	}
+}
+
+/// A 401 from a storage capability is not the login expiring, so it stays
+/// out of the token refresh path.
+#[tokio::test]
+async fn an_unauthorized_upload_is_a_transport_failure() {
+	let (url, requests) = exchange(vec![
+		(200, BEGUN.to_owned()),
+		(401, r#"{"code":"AuthenticationRequiredException"}"#.to_owned()),
+		(200, "null".to_owned()),
+	])
+	.await;
+	let client = Client::new(Environment::Dev, Some(&url)).unwrap();
+	let result = client
+		.upload_receipt("test-token", "home", "lunch.png", "image/png", b"png bytes")
+		.await;
+	assert!(matches!(result, Err(Error::Transport)), "{result:?}");
+	let requests = requests.await.unwrap();
+	assert!(requests[2].0.starts_with("POST /api/receipt/discard "));
+}
+
+#[tokio::test]
+async fn an_accepted_upload_returns_its_stage() {
+	let (url, requests) = exchange(vec![(200, BEGUN.to_owned()), (200, String::new())]).await;
+	let client = Client::new(Environment::Dev, Some(&url)).unwrap();
+	assert_eq!(
+		client
+			.upload_inbox_receipt("test-token", "home", "lunch.png", "image/png", b"png bytes")
+			.await
+			.unwrap(),
+		"stage"
+	);
+	let requests = requests.await.unwrap();
+	assert!(requests[0].0.starts_with("POST /api/receipt/beginInboxUpload "));
+	assert_eq!(
+		decoded(&requests[0]),
+		json!({"entityId":"home","fileName":"lunch.png","mimeType":"image/png","sizeBytes":9})
+	);
+}
+
+/// A captured RPC body, in whichever wire format the client chose.
+fn decoded((headers, body): &(String, Vec<u8>)) -> Value {
+	let wire = headers.lines().any(|line| {
+		line.split_once(':').is_some_and(|(key, value)| {
+			key.eq_ignore_ascii_case("content-type") && value.trim().starts_with(leptoskit_wire::CONTENT_TYPE)
+		})
+	});
+	if wire {
+		leptoskit_wire::to_json_value(body).unwrap()
+	} else {
+		serde_json::from_slice(body).unwrap()
+	}
+}
+
+const BEGUN: &str = r#"{"receiptId":"stage","uploadDescription":"{\"url\":\"https://upstream.invalid/api/storage/v1/blob?method=upload&storage=private&key=opaque\",\"type\":\"binary\",\"method\":\"POST\"}"}"#;
+
+/// Answers one request per reply, in order, and returns each request's
+/// head and raw body.
+async fn exchange(replies: Vec<(u16, String)>) -> (String, tokio::task::JoinHandle<Vec<(String, Vec<u8>)>>) {
+	let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+	let url = format!("http://{}/api", listener.local_addr().unwrap());
+	let task = tokio::spawn(async move {
+		let mut seen = Vec::new();
+		for (status, response) in replies {
+			let (mut stream, _) = listener.accept().await.unwrap();
+			let mut data = Vec::new();
+			let header_end = loop {
+				let mut buf = [0; 4096];
+				let count = stream.read(&mut buf).await.unwrap();
+				assert!(count > 0);
+				data.extend_from_slice(&buf[..count]);
+				if let Some(pos) = data.windows(4).position(|s| s == b"\r\n\r\n") {
+					break pos + 4;
+				}
+			};
+			let headers = String::from_utf8(data[..header_end].to_vec()).unwrap();
+			let length: usize = headers
+				.lines()
+				.find_map(|line| {
+					let (key, value) = line.split_once(':')?;
+					key.eq_ignore_ascii_case("content-length")
+						.then(|| value.trim().parse().unwrap())
+				})
+				.unwrap_or(0);
+			while data.len() - header_end < length {
+				let mut buf = [0; 4096];
+				let count = stream.read(&mut buf).await.unwrap();
+				assert!(count > 0);
+				data.extend_from_slice(&buf[..count]);
+			}
+			let reply = format!(
+				"HTTP/1.1 {status} response\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{response}",
+				response.len()
+			);
+			stream.write_all(reply.as_bytes()).await.unwrap();
+			seen.push((headers, data[header_end..header_end + length].to_vec()));
+		}
+		seen
+	});
+	(url, task)
+}
+
 async fn assert_document_request(
 	capture: tokio::task::JoinHandle<(String, Value)>,
 	method: &str,
