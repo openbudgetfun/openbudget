@@ -36,6 +36,9 @@ thread_local! {
 	static RULE: std::cell::Cell<Option<&'static str>> = const { std::cell::Cell::new(None) };
 	/// The category Corner Fresh was last used with.
 	static LAST_USED: std::cell::Cell<&'static str> = const { std::cell::Cell::new("food") };
+	/// The documents each list answers with, by path; none by default.
+	static LINKED: std::cell::RefCell<std::collections::HashMap<String, Value>> =
+		std::cell::RefCell::new(std::collections::HashMap::new());
 }
 
 #[path = "depth_tests.rs"]
@@ -236,6 +239,9 @@ async fn fixture(reject_first_create: bool) -> (session::Session, Requests) {
 						"skippedDuplicateCount":0,"errors":[]})
 				}
 				"/transaction/get" => row("first", "Corner Fresh", -400),
+				"/document/listForTransaction" | "/document/listForAccount" => {
+					LINKED.with_borrow(|linked| linked.get(&path).cloned()).unwrap_or_else(|| json!([]))
+				}
 				"/envelope/list" => {
 					json!([
 						{"id":"food","entityId":"budget","name":"Groceries"},
@@ -1747,4 +1753,90 @@ async fn a_phone_overview_pictures_the_money_too() {
 			tester.get_by_text("Net worth since Jan").unwrap();
 		})
 		.await;
+}
+
+/// A transaction's details and an account's header list the kept documents
+/// linked to them, each with a named way to open its original; an account
+/// whose list cannot be read says so beside a retry and keeps the register.
+#[tokio::test(flavor = "current_thread")]
+async fn linked_documents_show_on_the_transaction_and_the_account() {
+	let document = |id: &str, name: &str| {
+		json!({"id":id,"fileName":name,"mimeType":"application/pdf","sizeBytes":4096,
+			"keptAt":"2026-12-06T09:00:00.000Z","title":null,"pageCount":2,"linkCount":1})
+	};
+	for (width, height) in [(390.0, 2200.0), (1440.0, 900.0)] {
+		tokio::task::LocalSet::new()
+			.run_until(async {
+				LINKED.with_borrow_mut(|linked| {
+					linked.clear();
+					linked.insert(
+						"/document/listForTransaction".into(),
+						json!([document("receipt", "Corner Fresh.pdf")]),
+					);
+				});
+				let (session, requests) = fixture(false).await;
+				let (_, mut tester) = mount(path(), session, width, height);
+				let selection = Finder::test_id("register-row-first");
+				appeared(&mut tester, &selection).await;
+				// Nothing is linked to the account, so its header adds nothing.
+				assert!(tester.query(&Finder::test_id("linked-documents")).unwrap().is_none());
+				tester.tap(&selection).unwrap();
+				let open = Finder::aria_role(Role::Button, "Open Corner Fresh.pdf");
+				appeared(&mut tester, &open).await;
+				assert!(tester.query(&Finder::text("6 Dec 2026 · 2 pages")).unwrap().is_some());
+				assert_eq!(
+					requests_for(&requests, "/document/listForTransaction"),
+					[json!({"entityId":"budget","transactionId":"first"})]
+				);
+				assert_eq!(
+					requests_for(&requests, "/document/listForAccount"),
+					[json!({"entityId":"budget","accountId":"bank"})]
+				);
+			})
+			.await;
+	}
+
+	tokio::task::LocalSet::new()
+		.run_until(async {
+			LINKED.with_borrow_mut(|linked| {
+				linked.clear();
+				linked.insert(
+					"/document/listForAccount".into(),
+					json!([document("statement", "Loan agreement.pdf")]),
+				);
+			});
+			let (session, _) = fixture(false).await;
+			let (_, mut tester) = mount(path(), session, 1440.0, 900.0);
+			appeared(&mut tester, &Finder::aria_role(Role::Button, "Open Loan agreement.pdf")).await;
+			appeared(&mut tester, &Finder::test_id("register-row-first")).await;
+		})
+		.await;
+
+	tokio::task::LocalSet::new()
+		.run_until(async {
+			LINKED.with_borrow_mut(|linked| {
+				linked.clear();
+				// Not a list: the read fails on its own.
+				linked.insert("/document/listForAccount".into(), json!({"broken":true}));
+			});
+			let (session, requests) = fixture(false).await;
+			let (_, mut tester) = mount(path(), session, 1440.0, 900.0);
+			appeared(
+				&mut tester,
+				&Finder::text("Could not load the documents attached to this account."),
+			)
+			.await;
+			appeared(&mut tester, &Finder::test_id("register-row-first")).await;
+			LINKED.with_borrow_mut(|linked| {
+				linked.insert(
+					"/document/listForAccount".into(),
+					json!([document("statement", "Loan agreement.pdf")]),
+				);
+			});
+			tap(&mut tester, "Retry");
+			appeared(&mut tester, &Finder::aria_role(Role::Button, "Open Loan agreement.pdf")).await;
+			assert_eq!(requests_for(&requests, "/document/listForAccount").len(), 2);
+		})
+		.await;
+	LINKED.with_borrow_mut(std::collections::HashMap::clear);
 }

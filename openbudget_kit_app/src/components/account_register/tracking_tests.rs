@@ -591,10 +591,11 @@ async fn account_row_opens_the_register_with_split_balances_reported_line_and_pa
 		wait_for_widget(&mut t,&button("Add account")).await;
 		press(&mut t,&button("Daily")).await;
 		assert_eq!(nav.current(),Accounts::for_account("home",Some("a".into())).into());
-		for _ in 0..3{
+		for _ in 0..4{
 			let req=api.next().await;
 			match req.path.as_str(){
 				"account/getBalances"=>req.reply(json!({"balanceMinor":5202000,"clearedMinor":5000000,"unclearedMinor":202000,"reportedBalanceMinor":5199000})),
+				"document/listForAccount"=>req.reply(json!([])),
 				"envelope/list"=>req.reply(json!([])),
 				"transaction/list"=>req.reply(json!({"items":[transaction("rent","Rent",-50000)],"nextCursor":"older"})),
 				path=>panic!("{path}"),

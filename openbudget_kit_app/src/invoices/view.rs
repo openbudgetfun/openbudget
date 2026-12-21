@@ -11,6 +11,7 @@ use openbudget_messages::Messages;
 use openbudget_money::currency_decimals_for_code;
 use openbudget_money::format_minor_for_code;
 use openbudget_money::format_minor_units;
+use crate::components::calm::Unavailable;
 use openbudget_api::invoice::InvoiceDeliveryKind;
 use openbudget_api::invoice::InvoiceDetail;
 use openbudget_api::invoice::InvoiceLineTaxKind;
@@ -1519,7 +1520,9 @@ fn issued(screen: &Screen, state: &State, detail: &InvoiceDetail, write: bool) -
 					let detail_text = format!(
 						"{} × {}{}",
 						quantity_text(line.quantity_thousandths),
-						format_minor_units(line.unit_price_minor, decimals),
+						// Through the shared formatter, so the price is masked
+						// with every other figure while amounts are hidden.
+						openbudget_money::format_minor_for_code(line.unit_price_minor, &code),
 						match line.tax_kind {
 							InvoiceLineTaxKind::Standard if invoice.tax_registered => {
 								format!(
@@ -1567,7 +1570,11 @@ fn issued(screen: &Screen, state: &State, detail: &InvoiceDetail, write: bool) -
 		actions = actions.child(
 			View()
 				.class("min-w-[12rem] flex-1")
-				.child(SketchButton(En.invoices_open_pdf()).on_press(move || pdf.open_pdf())),
+				.child(
+					SketchButton(En.invoices_open_pdf())
+						.unavailable(crate::services::display::originals_withheld())
+						.on_press(move || pdf.open_pdf()),
+				),
 		);
 	}
 	if write && !void {

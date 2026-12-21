@@ -955,9 +955,15 @@ pub(crate) fn download(
 		entity_id.to_owned(),
 		receipt.id.clone(),
 	);
+	use crate::components::calm::Unavailable;
 	calm::action("Download")
 		.aria_label(format!("Download {}", receipt.file_name))
+		.unavailable(crate::services::display::originals_withheld())
 		.on_press(move || {
+			if let Some(reason) = crate::services::display::originals_withheld() {
+				status.set(reason.into());
+				return;
+			}
 			let (here, receipt_id, session, navigation, entity_id) = (
 				here.clone(),
 				receipt_id.clone(),

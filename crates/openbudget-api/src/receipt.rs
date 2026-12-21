@@ -54,6 +54,47 @@ pub struct ReceiptSuggestions {
 	pub message: Option<String>,
 }
 
+/// The note the server sends instead of suggestions when both of its
+/// reading slots are taken. Matched whole, so other notes are never shown.
+const READER_BUSY: &str = "Receipt reading is busy. Try again or enter the details yourself.";
+
+impl ReceiptSuggestions {
+	/// True when the server did not read the receipt because its reader was
+	/// busy: trying again shortly can succeed, unlike an unreadable file.
+	pub fn reader_busy(&self) -> bool {
+		self.message.as_deref() == Some(READER_BUSY)
+	}
+}
+
+/// Why a storage capability refused a file's bytes, read from its status.
+/// Only meaningful for an error from [`Client::send_upload`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UploadRefusal {
+	/// The capability or its stage expired, or was not accepted (403, 404).
+	Expired,
+	/// The stage already holds a file (409).
+	AlreadyUploaded,
+	/// The bytes do not match the size the stage was begun with (400).
+	SizeChanged,
+	/// The bytes are larger than the server takes (413).
+	TooLarge,
+}
+
+impl UploadRefusal {
+	pub fn of(error: &Error) -> Option<Self> {
+		let Error::Server { status, .. } = error else {
+			return None;
+		};
+		Some(match status {
+			403 | 404 => Self::Expired,
+			409 => Self::AlreadyUploaded,
+			400 => Self::SizeChanged,
+			413 => Self::TooLarge,
+			_ => return None,
+		})
+	}
+}
+
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ReceiptSummary {
@@ -377,6 +418,17 @@ impl Client {
 			)
 			.await?;
 		upload_outcome(status, &body)
+	}
+
+	/// Sends a file's bytes to the capability [`Client::begin_upload`] or
+	/// [`Client::begin_inbox_upload`] returned. Kept apart from the begin
+	/// call so a caller can tell a refused file ([`UploadRefusal`]) from a
+	/// refused request; the caller discards the stage when this fails.
+	pub async fn send_upload(&self, staging: &ReceiptStaging, bytes: &[u8]) -> Result<(), Error> {
+		if bytes.is_empty() || bytes.len() > MAX_RECEIPT_BYTES {
+			return Err(Error::InvalidPayload);
+		}
+		self.transfer_receipt_url(&staging.upload_url, bytes).await
 	}
 
 	/// The documents attached to one transaction, oldest attachment first.

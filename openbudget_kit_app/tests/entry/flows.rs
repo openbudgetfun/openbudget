@@ -482,6 +482,11 @@ async fn resting_routes_keep_actions_quiet() {
 				),
 				register_balance("bank", "GBP"),
 				ok("envelope/list", json!({"entityId":"company"}), json!([])),
+				ok(
+					"document/listForAccount",
+					json!({"entityId":"company","accountId":"bank"}),
+					json!([]),
+				),
 			],
 		),
 		(
@@ -1323,6 +1328,17 @@ async fn mixed_budgets_keep_their_names_and_record_exact_yen_spending() {
 				json!({"entityId":"home"}),
 				json!([{"id":"groceries","entityId":"home","name":"Groceries"}]),
 			),
+			// Each account the register opens reads its documents.
+			ok(
+				"document/listForAccount",
+				json!({"entityId":"home","accountId":"bank"}),
+				json!([]),
+			),
+			ok(
+				"document/listForAccount",
+				json!({"entityId":"home","accountId":"travel"}),
+				json!([]),
+			),
 			ok("payee/list", json!({"entityId":"home"}), json!([])),
 			ok(
 				"budget/getMonth",
@@ -1519,7 +1535,7 @@ async fn mixed_budgets_keep_their_names_and_record_exact_yen_spending() {
 			wait_for(&mut tester, &Finder::aria_role(Role::Link, "Books")).await;
 			// Settings puts the budget and appearance above the account, so
 			// Sign out is further down a phone's page.
-			tester.resize(390.0, 2200.0).unwrap();
+			tester.resize(390.0, 2800.0).unwrap();
 			tester.tap(&button("Sign out")).unwrap();
 			tokio::time::timeout(Duration::from_secs(5), async {
 				while navigation.current() != Route::Login {

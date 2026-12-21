@@ -299,9 +299,16 @@ async fn overspent_uncategorized_recurring_and_pending_counts_are_independent() 
         let (mut t,_)=mount(api.session.clone(),Budgets::new());
         api.expect("entity/list",Some("test-token"),json!({"includeArchived":null})).await.reply(json!([home()]));
         wait_for(&mut t,"Household").await;
-        for _ in 0..4{
-            let request=api.next().await;
+        // The summaries read fails first, so each count is read on its own.
+        let (mut answered,mut waits)=(0,0);
+        while answered<5{
+            waits+=1;
+            assert!(waits<100,"only {answered} reads arrived");
+            t.pump();
+            let Ok(request)=tokio::time::timeout(std::time::Duration::from_millis(50),api.next()).await else{continue};
+            answered+=1;
             match request.path.as_str(){
+                "entity/listSummaries"=>request.fail(500,json!({"error":"internal"})),
                 "budget/getMonth"=>request.reply(json!({
                     "entityId":"home","month":202612,"currencyCode":"GBP",
                     "summary":{"month":202612,"incomeMinor":0,"uncategorizedMinor":0,"allocatedMinor":0,"activityMinor":0,"readyToAssignMinor":0,"availableMinor":-50},
@@ -328,6 +335,44 @@ async fn overspent_uncategorized_recurring_and_pending_counts_are_independent() 
         }
         api.quiet().await;
     t.find(&Finder::test_id("overspent-warning")).unwrap();
+    }).await;
+}
+
+/// One summaries read covers every card's overspent, due and pending counts,
+/// so a budget list does not cost three reads per budget.
+#[tokio::test]
+async fn one_summaries_read_gives_every_card_its_counts() {
+	LocalSet::new().run_until(async{
+        crate::navigation::TEST_WIDTH.set(390.);
+        super::badges::ENABLED.set(true);
+        let mut api=Fixture::new().await;
+        let (mut t,_)=mount(api.session.clone(),Budgets::new());
+        let mut studio=home();
+        studio["id"]=json!("studio");
+        studio["name"]=json!("Studio");
+        api.expect("entity/list",Some("test-token"),json!({"includeArchived":null})).await.reply(json!([home(),studio]));
+        wait_for(&mut t,"Household").await;
+        let mut uncategorized=0;
+        for _ in 0..3{
+            let request=api.next().await;
+            match request.path.as_str(){
+                "entity/listSummaries"=>request.reply(json!([
+                    {"entity":home(),"month":202612,"overspentEnvelopeCount":2,"dueRecurringCount":1,"pendingProposalCount":3,"uncategorizedCount":9},
+                    {"entity":studio.clone(),"month":202612,"overspentEnvelopeCount":0,"dueRecurringCount":4,"pendingProposalCount":0}
+                ])),
+                "transaction/list"=>{
+                    uncategorized+=1;
+                    let transaction=json!({"transaction":{"accountId":"bank","date":"2026-01-01","amountMinor":-100},"accountCurrencyCode":"GBP","accountName":"Bank","lines":[]});
+                    request.reply(json!({"items":[transaction]}));
+                }
+                path=>panic!("{path}"),
+            }
+        }
+        assert_eq!(uncategorized,2);
+        for label in ["2 overspent","3 proposals","4 recurring due","1 uncategorized"]{
+            wait_for(&mut t,label).await;
+        }
+        api.quiet().await;
     }).await;
 }
 

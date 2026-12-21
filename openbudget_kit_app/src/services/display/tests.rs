@@ -236,12 +236,23 @@ async fn appearance_hydrates_the_saved_theme_and_keeps_updates() {
 
 #[test]
 fn embedded_server_amounts_do_not_reach_text_or_accessibility_labels() {
-	for sentence in ["10 trips at £800.00 each.", "USD -123.45", "1.234,56 €"] {
+	// Only the amount is masked, so the rest of a sentence stays readable.
+	for (sentence, masked) in [
+		("10 trips at £800.00 each.", "10 trips at •••• each."),
+		("USD -123.45", "••••"),
+		("1.234,56 €", "••••"),
+		("Rent £1,200.00 and bills USD 85.50 due 2026-01-02.", "Rent •••• and bills •••• due 2026-01-02."),
+		("Groceries: 1 234,56 € this month", "Groceries: •••• this month"),
+	] {
 		let mut row = Text(sentence).aria_label(sentence);
 		mask_amounts(&mut row);
-		assert_eq!(row.props.text.as_deref(), Some("••••"));
-		assert_eq!(row.props.accessibility_label.as_deref(), Some("••••"));
+		assert_eq!(row.props.text.as_deref(), Some(masked), "{sentence}");
+		assert_eq!(row.props.accessibility_label.as_deref(), Some(masked), "{sentence}");
+		for digit in ["800", "123", "234", "1,200", "85"] {
+			assert!(!masked.contains(digit), "{sentence}");
+		}
 	}
 	assert!(!contains_money("3 uncategorized"));
 	assert!(!contains_money("2026-01-02"));
+	assert_eq!(mask_money("3 uncategorized"), None);
 }

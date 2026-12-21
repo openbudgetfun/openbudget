@@ -6,6 +6,12 @@ use openbudget_api::receipt::MAX_RECEIPT_BYTES;
 use crate::services::intake::Receipt;
 use crate::services::intake::StagedFile;
 use crate::services::session::Session;
+use crate::services::session::SessionError;
+use openbudget_api::Error;
+use openbudget_api::ServerException;
+use openbudget_api::receipt::UploadRefusal;
+use openbudget_messages::En;
+use openbudget_messages::Messages;
 
 #[cfg(any(
 	test,
@@ -252,59 +258,30 @@ pub(crate) enum Upload {
 	Inbox,
 }
 
-/// Uploads `file` and returns its stage ID. Small files travel through the
-/// regular authenticated client. A staged file asks the server for one
-/// private capability, then lets the native picker stream the copied file
-/// straight to storage, so no large bytes cross the bridge.
+/// Uploads `file` and returns its stage ID. The server is first asked for
+/// one private capability; small files then send their bytes through the
+/// client, and a staged file lets the native picker stream the copied file
+/// straight to storage, so no large bytes cross the bridge. Keeping the two
+/// steps apart lets the message say which one failed and why.
 pub(crate) async fn upload(
 	session: &Session,
 	entity_id: &str,
 	file: &SelectedFile,
 	destination: Upload,
 ) -> Result<String, &'static str> {
-	const FAILED: &str = "Could not upload this receipt. Try again or choose a different file.";
 	let generation = session.generation();
-	if let Some(bytes) = &file.bytes {
-		let bytes = Arc::clone(bytes);
-		let name = file.name.clone();
-		let mime = file.mime;
-		let entity_id = entity_id.to_owned();
-		return session
-			.request(move |client, token| {
-				let bytes = Arc::clone(&bytes);
-				let entity_id = entity_id.clone();
-				let name = name.clone();
-				async move {
-					match destination {
-						Upload::Books => {
-							client
-								.upload_receipt(&token, &entity_id, &name, mime, &bytes)
-								.await
-						}
-						Upload::Inbox => {
-							client
-								.upload_inbox_receipt(&token, &entity_id, &name, mime, &bytes)
-								.await
-						}
-					}
-				}
-			})
-			.await
-			.map_err(|_| FAILED);
-	}
-
-	let staged = file.staged.as_ref().ok_or(FAILED)?;
-	let entity_id = entity_id.to_owned();
-	let begin_entity_id = entity_id.clone();
+	let size = match (&file.bytes, &file.staged) {
+		(Some(bytes), _) => bytes.len() as u64,
+		(None, Some(staged)) => staged.size,
+		(None, None) => return Err(En.receipt_upload_failed()),
+	};
+	let begin_entity_id = entity_id.to_owned();
 	let name = file.name.clone();
-	let begin_name = name.clone();
 	let mime = file.mime;
-	let size = staged.size;
-	let origin = session.client().api_origin();
 	let staging = session
 		.request(move |client, token| {
 			let entity_id = begin_entity_id.clone();
-			let name = begin_name.clone();
+			let name = name.clone();
 			async move {
 				match destination {
 					Upload::Books => {
@@ -321,24 +298,71 @@ pub(crate) async fn upload(
 			}
 		})
 		.await
-		.map_err(|_| FAILED)?;
+		.map_err(|error| begin_refusal(&error))?;
 
-	let sent = native_upload(&origin, &staging.upload_url, &staged.token, size).await;
-	let same_session = session.generation() == generation;
-	if sent.is_err() || !same_session {
-		if same_session {
-			discard_stage(
-				session,
-				generation,
-				entity_id,
-				&staging.receipt_id,
-				destination,
-			)
-			.await;
+	let sent = match (&file.bytes, &file.staged) {
+		(Some(bytes), _) => {
+			session
+				.client()
+				.send_upload(&staging, bytes)
+				.await
+				.map_err(|error| sent_refusal(&error))
 		}
-		return Err(FAILED);
+		(None, Some(staged)) => {
+			let origin = session.client().api_origin();
+			native_upload(&origin, &staging.upload_url, &staged.token, size).await
+		}
+		(None, None) => Err(En.receipt_upload_failed()),
+	};
+	let same_session = session.generation() == generation;
+	if !same_session {
+		return Err(En.receipt_upload_signed_out());
+	}
+	if let Err(message) = sent {
+		discard_stage(
+			session,
+			generation,
+			entity_id.to_owned(),
+			&staging.receipt_id,
+			destination,
+		)
+		.await;
+		return Err(message);
 	}
 	Ok(staging.receipt_id)
+}
+
+/// Why the server would not open an upload, in words that say what to do.
+pub(crate) fn begin_refusal(error: &SessionError) -> &'static str {
+	match error {
+		SessionError::SignedOut | SessionError::Changed => En.receipt_upload_signed_out(),
+		SessionError::Request(Error::Transport) => En.receipt_upload_offline(),
+		SessionError::Request(Error::Server {
+			exception: Some(ServerException::Forbidden),
+			..
+		}) => En.receipt_upload_role(),
+		SessionError::Request(Error::Server {
+			exception: Some(ServerException::Validation),
+			..
+		}) => En.receipt_upload_rejected(),
+		SessionError::Request(Error::Server {
+			exception: Some(ServerException::NotFound),
+			..
+		}) => En.receipt_upload_budget_gone(),
+		_ => En.receipt_upload_failed(),
+	}
+}
+
+/// Why storage refused the bytes, from the capability's status.
+pub(crate) fn sent_refusal(error: &Error) -> &'static str {
+	match UploadRefusal::of(error) {
+		Some(UploadRefusal::Expired) => En.receipt_upload_expired(),
+		Some(UploadRefusal::AlreadyUploaded) => En.receipt_upload_already_sent(),
+		Some(UploadRefusal::SizeChanged) => En.receipt_upload_size_changed(),
+		Some(UploadRefusal::TooLarge) => En.receipt_upload_too_large(),
+		None if matches!(error, Error::Transport) => En.receipt_upload_offline(),
+		None => En.receipt_upload_failed(),
+	}
 }
 
 async fn discard_stage(
@@ -383,12 +407,14 @@ async fn native_upload(
 	use leptoskit_bridge::guest::Client;
 
 	const UPLOAD: u32 = 1;
-	const INVALID: &str = "Could not upload this receipt. Try again or choose a different file.";
+	// The native hosts report a refused status as a native failure, so
+	// this path cannot name the refusal the way `sent_refusal` does.
+	let invalid = En.receipt_upload_failed();
 
-	let client = Client::new("receipt-file").map_err(|_| INVALID)?;
+	let client = Client::new("receipt-file").map_err(|_| invalid)?;
 	let mut payload = Vec::with_capacity(origin.len() + url.len() + token.len() + 24);
 	for text in [origin, url, token] {
-		let length = u32::try_from(text.len()).map_err(|_| INVALID)?;
+		let length = u32::try_from(text.len()).map_err(|_| invalid)?;
 		payload.extend_from_slice(&length.to_le_bytes());
 		payload.extend_from_slice(text.as_bytes());
 	}
@@ -396,22 +422,22 @@ async fn native_upload(
 	payload.extend_from_slice(&((size >> 32) as u32).to_le_bytes());
 	let reply = client
 		.call(MethodId(UPLOAD), &payload)
-		.map_err(|_| INVALID)?
+		.map_err(|_| invalid)?
 		.await
 		.map_err(|error| {
 			match error {
-				Error::TooLarge => "This receipt is larger than the server accepts.",
-				Error::PermissionDenied => "Uploading this receipt was blocked. Check permissions.",
-				Error::Cancelled => "The receipt upload was cancelled. Try again.",
-				_ => INVALID,
+				Error::TooLarge => En.receipt_upload_too_large(),
+				Error::PermissionDenied => En.receipt_upload_blocked(),
+				Error::Cancelled => En.receipt_upload_cancelled(),
+				_ => invalid,
 			}
 		})?;
 	if reply.len() != 8 {
-		return Err(INVALID);
+		return Err(invalid);
 	}
-	let sent = u64::from_le_bytes(reply[..8].try_into().map_err(|_| INVALID)?);
+	let sent = u64::from_le_bytes(reply[..8].try_into().map_err(|_| invalid)?);
 	if sent != size {
-		return Err(INVALID);
+		return Err(invalid);
 	}
 	Ok(())
 }
@@ -436,7 +462,7 @@ async fn native_upload(
 	_token: &str,
 	_size: u64,
 ) -> Result<(), &'static str> {
-	Err("Uploading a large receipt is unavailable here.")
+	Err(En.receipt_upload_unavailable())
 }
 
 /// The native picker's reply as the file door receives it. A file too large

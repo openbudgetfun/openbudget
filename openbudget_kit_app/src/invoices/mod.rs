@@ -833,6 +833,10 @@ impl Screen {
 	}
 
 	pub(crate) fn open_pdf(&self) {
+		if let Some(reason) = crate::services::display::originals_withheld() {
+			self.change(|state| state.failure = Some(reason.to_owned()));
+			return;
+		}
 		let Some(url) = self
 			.state
 			.with_untracked(|state| state.detail.as_ref()?.pdf_url.clone())

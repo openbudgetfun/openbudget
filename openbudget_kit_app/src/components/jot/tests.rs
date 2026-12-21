@@ -1333,6 +1333,9 @@ mod screen {
 							("200 OK", progress)
 						}
 						"/account/list" => ("200 OK", accounts),
+						"/document/listForAccount" | "/document/listForTransaction" => {
+							("200 OK", json!([]))
+						}
 						"/account/getBalances" => {
 							(
 								"200 OK",

@@ -482,11 +482,64 @@
   "prefsDevice": "These choices apply on this device.",
   "prefsStorage": "Could not save on this device. Changes last until the app closes.",
   "prefsExport": "Show amounts to export or copy financial data.",
+  "prefsOriginals": "Show amounts to open originals and PDFs, which can include figures.",
   "prefsYear": "Fiscal year end",
   "prefsStart": "Fiscal year starts",
   "prefsMonth": "Year end month",
   "prefsDay": "Year end day",
   "prefsInvalid": "Enter a valid month and day.",
+  "budgetZoneChange": "Change time zone",
+  "budgetZoneChoose": "Choose a time zone",
+  "budgetZoneHint": "Today’s date, months and due dates follow this time zone.",
+  "budgetZoneChanged": "{name} now keeps time in {zone}.",
+  "@budgetZoneChanged": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "zone": {
+        "type": "String"
+      }
+    }
+  },
+  "budgetYearSave": "Save year end",
+  "budgetYearHint": "Each fiscal year ends on this day. Reports and books count years from the day after.",
+  "budgetYearPersonal": "A personal budget follows its country’s tax year.",
+  "budgetYearChanged": "{name}’s fiscal year now ends on {date}.",
+  "@budgetYearChanged": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "budgetChangeOwner": "Only the budget’s owner can change this.",
+  "budgetDeleteOpen": "Delete this budget",
+  "budgetDeleteWarning": "Deleting {name} removes the budget and all its data for everyone it is shared with: accounts, transactions, the plan, goals, recurring schedules, documents and books. This cannot be undone. Archiving keeps everything instead.",
+  "@budgetDeleteWarning": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "budgetDeleteField": "Type {name} to confirm",
+  "@budgetDeleteField": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "budgetDeleteConfirm": "Delete budget for good",
+  "budgetDeleteKeep": "Keep it",
+  "budgetDeleteMismatch": "The name does not match. Type it exactly as shown.",
+  "budgetDeleteOwner": "Only the budget’s owner can delete it.",
+  "budgetDeleteFailed": "Could not confirm the budget was deleted. Check your connection, then open your budgets to see whether it is still there.",
+  "budgetDeleting": "Deleting the budget…",
   "prefsCountry": "Find a country",
   "prefsZone": "Find a time zone",
   "prefsCurrency": "Find a currency",
@@ -1010,6 +1063,18 @@
   "documentsSuggesting": "Looking for the transaction this belongs to…",
   "documentsTooLarge": "This scan is as large as one file can be. Save it and start another.",
   "documentsTooManyPages": "A scan can have up to 40 pages. Save this one and start another.",
+  "linkedDocumentsTitle": "Documents",
+  "linkedDocumentsOpen": "Open",
+  "linkedDocumentsOpenNamed": "Open {name}",
+  "@linkedDocumentsOpenNamed": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "linkedDocumentsTransactionFailed": "Could not load the documents attached to this transaction.",
+  "linkedDocumentsAccountFailed": "Could not load the documents attached to this account.",
   "documentsTurn": "Turn page {number}",
   "@documentsTurn": {
     "placeholders": {
@@ -2550,6 +2615,28 @@
   "receiptSaving": "Saving your receipt…",
   "receiptScanSave": "Scan and save receipt",
   "receiptUploadFailed": "Could not upload this receipt. Try again to save it.",
+  "receiptUploadExpired": "The upload link expired before the file arrived. Choose the file again to send it.",
+  "receiptUploadAlreadySent": "This upload already holds a file. Choose the file again to send a fresh copy.",
+  "receiptUploadSizeChanged": "The file changed size while it was being sent. Choose the file again.",
+  "receiptUploadTooLarge": "This receipt is larger than the server accepts. Choose a file up to 12 MB.",
+  "receiptUploadOffline": "Could not reach the server, so the receipt was not sent. Check the connection and try again.",
+  "receiptUploadRole": "Your role in this budget can’t add receipts. Ask an owner for bookkeeping access.",
+  "receiptUploadRejected": "The server did not accept this file. Choose a JPEG, PNG or PDF up to 12 MB.",
+  "receiptUploadBudgetGone": "This budget is no longer available. Go back and choose another budget.",
+  "receiptUploadSignedOut": "You signed out or switched account before the receipt was sent. Sign in and choose the file again.",
+  "receiptUploadBlocked": "Uploading this receipt was blocked. Check the app’s file permissions.",
+  "receiptUploadCancelled": "The receipt upload was cancelled. Try again.",
+  "receiptUploadUnavailable": "Uploading a large receipt is unavailable here.",
+  "receiptReaderBusy": "The receipt reader is busy with other receipts. Try again shortly, or enter the details yourself.",
+  "receiptReadFailed": "Could not read this receipt. Try again or enter the details yourself.",
+  "receiptReadOffline": "Could not reach the server to read this receipt. Check the connection, or enter the details yourself.",
+  "receiptNoSuggestions": "No suggestions are available. Enter the details you can read.",
+  "receiptSaveUnconfirmed": "The connection dropped before the server answered, so the save is unconfirmed. Check Journals for this entry before saving again.",
+  "receiptSaveUnreadable": "The server’s answer could not be read, so the save is unconfirmed. Check Journals for this entry before saving again.",
+  "receiptSaveInvalid": "Could not save this receipt. Check the details, file type or journal date.",
+  "receiptSaveRole": "Your role in this budget can’t keep the books. Ask an owner for bookkeeping access.",
+  "receiptSaveGone": "This receipt or its journal no longer exists. Go back and start again.",
+  "receiptSaveRefused": "The server could not save this receipt. Try again in a moment.",
   "registerBatchPartial": "{done} of {total} changes saved; the rest were not. Check the register before trying again.",
   "@registerBatchPartial": {
     "placeholders": {

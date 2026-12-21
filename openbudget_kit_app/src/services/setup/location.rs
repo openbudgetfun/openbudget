@@ -40,6 +40,25 @@ fn countries() -> impl Iterator<Item = Country> {
 	})
 }
 
+/// The time zones a budget in `country` can keep, as at setup, with
+/// `current` kept first when the catalogue does not list it.
+pub(crate) fn zones_for(country: &str, current: &str) -> Vec<String> {
+	let mut zones: Vec<String> = countries()
+		.find(|c| c.code.eq_ignore_ascii_case(country.trim()))
+		.map_or("UTC", |c| c.zones)
+		.split(',')
+		.filter(|zone| !zone.is_empty())
+		.map(str::to_owned)
+		.collect();
+	if !zones.iter().any(|zone| zone == "UTC") {
+		zones.push("UTC".to_owned());
+	}
+	if !zones.iter().any(|zone| zone == current) {
+		zones.insert(0, current.to_owned());
+	}
+	zones
+}
+
 impl SetupDraft {
 	fn location(&self) -> Option<Country> {
 		countries().find(|c| c.code.eq_ignore_ascii_case(self.country.trim()))

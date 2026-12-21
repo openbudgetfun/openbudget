@@ -210,21 +210,10 @@ pub(crate) fn render(navigation: &Navigation) -> Element {
 		return notes;
 	}
 	let hidden = crate::services::display::get().money.hidden;
-	// These routes can display unstructured text or original documents
-	// containing amounts that never pass through a money formatter.
-	if hidden
-		&& matches!(
-			navigation.current(),
-			Route::Assistant(_)
-				| Route::SavedView(_)
-				| Route::JournalDetail(_)
-				| Route::JournalReceipt(_)
-				| Route::Receipts(_)
-				| Route::InboxReceipts(_)
-				| Route::Import(_)
-				| Route::AppImport(_)
-				| Route::Invoices(_)
-		) {
+	// Every other screen stays usable with its figures masked below. A
+	// saved view exists only to show figures, drawn by the server inside a
+	// sandboxed frame the masking cannot reach, so it waits instead.
+	if hidden && matches!(navigation.current(), Route::SavedView(_)) {
 		use openbudget_messages::Messages;
 		return View()
 			.class("h-screen items-center justify-center gap-4")

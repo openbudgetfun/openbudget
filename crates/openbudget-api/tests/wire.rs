@@ -367,6 +367,57 @@ async fn an_accepted_upload_returns_its_stage() {
 	);
 }
 
+/// Bytes sent apart from the begin call name why the capability refused
+/// them, and nothing is discarded by the client: the caller owns the stage.
+#[tokio::test]
+async fn a_sent_upload_names_why_the_capability_refused_it() {
+	use openbudget_api::receipt::UploadRefusal;
+	for (status, expected) in [
+		(403, Some(UploadRefusal::Expired)),
+		(404, Some(UploadRefusal::Expired)),
+		(409, Some(UploadRefusal::AlreadyUploaded)),
+		(400, Some(UploadRefusal::SizeChanged)),
+		(413, Some(UploadRefusal::TooLarge)),
+		(500, None),
+	] {
+		let (url, requests) = exchange(vec![
+			(200, BEGUN.to_owned()),
+			(status, r#"{"code":"ValidationException"}"#.to_owned()),
+		])
+		.await;
+		let client = Client::new(Environment::Dev, Some(&url)).unwrap();
+		let staging = client
+			.begin_inbox_upload("test-token", "home", "lunch.png", "image/png", 9)
+			.await
+			.unwrap();
+		let error = client.send_upload(&staging, b"png bytes").await.unwrap_err();
+		assert!(matches!(error, Error::Server { status: got, .. } if got == status), "{error:?}");
+		assert_eq!(UploadRefusal::of(&error), expected, "{status}");
+		let requests = requests.await.unwrap();
+		assert_eq!(requests.len(), 2);
+		assert!(!requests[1].0.to_lowercase().contains("authorization"));
+		assert_eq!(requests[1].1, b"png bytes");
+	}
+	assert_eq!(UploadRefusal::of(&Error::Transport), None);
+	assert_eq!(UploadRefusal::of(&Error::InvalidPayload), None);
+}
+
+/// Only the server's own busy note marks a read as busy; any other note,
+/// or none, is an unread receipt.
+#[test]
+fn only_the_busy_note_marks_the_reader_busy() {
+	use openbudget_api::receipt::ReceiptSuggestions;
+	let read = |message: Value| {
+		serde_json::from_value::<ReceiptSuggestions>(json!({
+			"details": {}, "date": null, "rawText": null, "message": message,
+		}))
+		.unwrap()
+	};
+	assert!(read(json!("Receipt reading is busy. Try again or enter the details yourself.")).reader_busy());
+	assert!(!read(json!("We could not read this receipt. You can enter the details yourself.")).reader_busy());
+	assert!(!read(Value::Null).reader_busy());
+}
+
 /// A captured RPC body, in whichever wire format the client chose.
 fn decoded((headers, body): &(String, Vec<u8>)) -> Value {
 	let wire = headers.lines().any(|line| {
@@ -3345,4 +3396,116 @@ async fn a_wallet_reader_that_is_not_set_up_is_named_without_its_text() {
 		}
 	));
 	assert!(!format!("{error:?}").contains("not set up"));
+}
+
+/// `entity/update` carries only the settings being changed, beside the
+/// budget's id, and returns the budget as saved.
+#[tokio::test]
+async fn updating_a_budget_sends_only_the_changed_settings() {
+	use openbudget_api::UpdateEntity;
+	let saved = r#"{"id":"home","ownerId":"user","name":"Home","kind":"company","countryCode":"GB",
+		"baseCurrencyCode":"GBP","timeZone":"Europe/Dublin","accountingMode":"cash",
+		"fiscalYearEndMonth":3,"fiscalYearEndDay":31,"includeInNetWorth":false,"sortOrder":0}"#;
+	for (changes, expected) in [
+		(
+			UpdateEntity { time_zone: Some("Europe/Dublin"), ..Default::default() },
+			json!({"entityId":"home","timeZone":"Europe/Dublin"}),
+		),
+		(
+			UpdateEntity {
+				fiscal_year_end_month: Some(3),
+				fiscal_year_end_day: Some(31),
+				..Default::default()
+			},
+			json!({"entityId":"home","fiscalYearEndMonth":3,"fiscalYearEndDay":31}),
+		),
+		(
+			UpdateEntity {
+				include_in_net_worth: Some(false),
+				clear_linked_personal_entity: true,
+				..Default::default()
+			},
+			json!({"entityId":"home","includeInNetWorth":false,"clearLinkedPersonalEntity":true}),
+		),
+		(
+			UpdateEntity {
+				linked_personal_entity_id: Some("me"),
+				base_currency_code: Some("EUR"),
+				name: Some("Shop"),
+				sort_order: Some(2),
+				..Default::default()
+			},
+			json!({"entityId":"home","linkedPersonalEntityId":"me","baseCurrencyCode":"EUR","name":"Shop","sortOrder":2}),
+		),
+	] {
+		let (url, capture) = server(200, saved).await;
+		let client = Client::new_json(Environment::Dev, Some(&url)).unwrap();
+		let entity = client.update_entity("test-token", "home", &changes).await.unwrap();
+		assert_eq!(entity.time_zone, "Europe/Dublin");
+		let (headers, body) = capture.await.unwrap();
+		assert!(headers.starts_with("POST /api/entity/update "), "{headers}");
+		assert_eq!(body, expected);
+	}
+	// A reply for another budget is not taken as this one saved.
+	let (url, _capture) = server(200, &saved.replace("\"home\"", "\"other\"")).await;
+	let client = Client::new_json(Environment::Dev, Some(&url)).unwrap();
+	assert!(matches!(
+		client.update_entity("test-token", "home", &UpdateEntity::default()).await,
+		Err(Error::InvalidPayload)
+	));
+}
+
+/// Deleting a budget names it, and a name that does not match is refused
+/// as a validation error the screen can explain.
+#[tokio::test]
+async fn deleting_a_budget_sends_the_typed_name() {
+	let (url, capture) = server(200, "null").await;
+	let client = Client::new_json(Environment::Dev, Some(&url)).unwrap();
+	client.delete_entity("test-token", "home", "Home").await.unwrap();
+	let (headers, body) = capture.await.unwrap();
+	assert!(headers.starts_with("POST /api/entity/delete "), "{headers}");
+	assert_eq!(body, json!({"entityId":"home","confirmName":"Home"}));
+
+	let (url, _capture) = server(
+		400,
+		r#"{"code":"ValidationException","message":"Type the exact entity name to confirm deletion"}"#,
+	)
+	.await;
+	let client = Client::new_json(Environment::Dev, Some(&url)).unwrap();
+	assert!(matches!(
+		client.delete_entity("test-token", "home", "home").await,
+		Err(Error::Server { status: 400, exception: Some(ServerException::Validation) })
+	));
+}
+
+/// One summaries read carries each budget's counts and figures for Home;
+/// a server that sends only the budget and month leaves them unknown.
+#[tokio::test]
+async fn budget_summaries_carry_home_counts_when_the_server_sends_them() {
+	let reply = r#"[{"entity":{"id":"home","ownerId":"user","name":"Home","kind":"individual","countryCode":"GB",
+		"baseCurrencyCode":"GBP","timeZone":"Europe/London","accountingMode":"envelope",
+		"fiscalYearEndMonth":4,"fiscalYearEndDay":5},
+		"month":202612,"readyToAssignMinor":9007199254740991,"overspentEnvelopeCount":2,"netWorthMinor":-150,
+		"netWorthComplete":false,"uncategorizedCount":3,"pendingProposalCount":1,"dueRecurringCount":4,"role":"owner"},
+		{"entity":{"id":"old","ownerId":"user","name":"Old","kind":"individual","countryCode":"GB",
+		"baseCurrencyCode":"GBP","timeZone":"Europe/London","accountingMode":"envelope",
+		"fiscalYearEndMonth":4,"fiscalYearEndDay":5},"month":202612}]"#;
+	let (url, capture) = server(200, reply).await;
+	let client = Client::new_json(Environment::Dev, Some(&url)).unwrap();
+	let summaries = client.list_entity_summaries("test-token").await.unwrap();
+	let (headers, body) = capture.await.unwrap();
+	assert!(headers.starts_with("POST /api/entity/listSummaries "), "{headers}");
+	assert_eq!(body, json!({}));
+	let home = &summaries[0];
+	assert_eq!(home.ready_to_assign_minor, Some(9_007_199_254_740_991));
+	assert_eq!(home.overspent_envelope_count, Some(2));
+	assert_eq!(home.uncategorized_count, Some(3));
+	assert_eq!(home.pending_proposal_count, Some(1));
+	assert_eq!(home.due_recurring_count, Some(4));
+	assert_eq!(home.net_worth_minor, Some(-150));
+	assert_eq!(home.net_worth_complete, Some(false));
+	let old = &summaries[1];
+	assert_eq!(old.overspent_envelope_count, None);
+	assert_eq!(old.due_recurring_count, None);
+	assert_eq!(old.role, None);
 }

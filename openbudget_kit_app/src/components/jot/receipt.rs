@@ -37,7 +37,9 @@ enum Step {
 	Picking,
 	PickFailed(&'static str),
 	Saving,
-	Retry(SelectedFile, Option<String>),
+	/// The file, the kept stage when the upload got that far, and what the
+	/// upload's refusal said when it did not.
+	Retry(SelectedFile, Option<String>, &'static str),
 	Saved(String),
 }
 
@@ -66,12 +68,12 @@ impl Capture {
 				)
 			}
 			Step::Saving => calm::status(En.receipt_saving()),
-			Step::Retry(_, stage) => {
+			Step::Retry(_, stage, refusal) => {
 				calm::error_retry(
 					if stage.is_some() {
 						En.receipt_keep_failed()
 					} else {
-						En.receipt_upload_failed()
+						*refusal
 					},
 					move || run(Act::RetryReceipt),
 				)
@@ -187,9 +189,12 @@ impl Scope {
 					return;
 				}
 				let uploaded = upload(&self.session, &self.entity_id, &file, Upload::Inbox).await;
-				let Ok(id) = uploaded else {
-					self.show(Some(Step::Retry(file, None)));
-					return;
+				let id = match uploaded {
+					Ok(id) => id,
+					Err(refusal) => {
+						self.show(Some(Step::Retry(file, None, refusal)));
+						return;
+					}
 				};
 				if !self.in_budget() {
 					let entity_id = self.entity_id.clone();
@@ -223,7 +228,7 @@ impl Scope {
 			})
 			.await;
 		let Ok(kept) = kept else {
-			self.show(Some(Step::Retry(file, Some(receipt_id))));
+			self.show(Some(Step::Retry(file, Some(receipt_id), En.receipt_keep_failed())));
 			return;
 		};
 		file.forget_staged().await;
@@ -332,7 +337,7 @@ pub(super) fn retry(session: &Session, navigation: &Navigation) {
 	let Some((scope, file, stage)) = session.jot().pad.with_untracked(|pad| {
 		let pad = pad.as_ref()?;
 		let capture = pad.receipt.as_ref()?;
-		let Step::Retry(file, stage) = &capture.step else {
+		let Step::Retry(file, stage, _) = &capture.step else {
 			return None;
 		};
 		let scope = Scope {

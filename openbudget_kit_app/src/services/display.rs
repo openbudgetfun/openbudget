@@ -327,29 +327,114 @@ mod tests;
 /// Server-authored explanations can contain formatted amounts even when
 /// the local formatter has masked every structured field.
 fn contains_money(text: &str) -> bool {
-	text.match_indices(|c: char| c.is_ascii_digit())
-		.any(|(i, _)| {
-			let left = text[..i].trim_end_matches([' ', '\u{a0}', '-', '−']);
-			let right = text[i + 1..].trim_start_matches([' ', '\u{a0}']);
-			if left.ends_with(|c: char| c.is_ascii_digit())
-				&& right.starts_with(|c: char| c.is_ascii_digit())
-			{
-				return false;
+	!money_spans(text).is_empty()
+}
+
+/// Where a currency mark meets a number, as byte ranges covering the mark,
+/// any sign and the number: `£800.00`, `USD -123.45`, `1.234,56 €`. A bare
+/// count (`3 uncategorized`) or date (`2026-01-02`) names no currency.
+fn money_spans(text: &str) -> Vec<(usize, usize)> {
+	let bytes = text.as_bytes();
+	let mut spans: Vec<(usize, usize)> = Vec::new();
+	let mut at = 0;
+	while at < bytes.len() {
+		if !bytes[at].is_ascii_digit() {
+			at += 1;
+			continue;
+		}
+		// One number: digits joined by grouping and decimal marks.
+		let start = at;
+		let mut end = at;
+		while end < bytes.len() {
+			if bytes[end].is_ascii_digit() {
+				end += 1;
+				continue;
 			}
-			openbudget_money::CURRENCIES.iter().any(|currency| {
-				[currency.code, currency.symbol.trim()]
-					.into_iter()
-					.any(|mark| {
-						!mark.is_empty() && (left.ends_with(mark) || right.starts_with(mark))
-					})
-			})
-		})
+			let rest = &text[end..];
+			let joiner = [",", ".", "'", " ", "\u{a0}", "\u{202f}"]
+				.into_iter()
+				.find(|joiner| rest.starts_with(joiner));
+			match joiner {
+				Some(joiner)
+					if rest[joiner.len()..].starts_with(|c: char| c.is_ascii_digit()) =>
+				{
+					end += joiner.len();
+				}
+				_ => break,
+			}
+		}
+		at = end;
+		let before = &text[..start];
+		let left = before.trim_end_matches([' ', '\u{a0}', '-', '−']);
+		let after = &text[end..];
+		let right = after.trim_start_matches([' ', '\u{a0}']);
+		let mut span = None;
+		for currency in openbudget_money::CURRENCIES {
+			for mark in [currency.code, currency.symbol.trim()] {
+				if mark.is_empty() {
+					continue;
+				}
+				if left.ends_with(mark) {
+					let from = left.len() - mark.len();
+					let (low, high) = span.unwrap_or((from, end));
+					span = Some((low.min(from), high));
+				} else if right.starts_with(mark) {
+					let to = text.len() - right.len() + mark.len();
+					let (low, high) = span.unwrap_or((start, to));
+					span = Some((low, high.max(to)));
+				}
+			}
+		}
+		if let Some(span) = span {
+			match spans.last_mut() {
+				Some(last) if last.1 >= span.0 => last.1 = last.1.max(span.1),
+				_ => spans.push(span),
+			}
+		}
+	}
+	spans
+}
+
+/// `text` with each amount in it replaced, so the words around it stay
+/// readable: "10 trips at •••• each."
+fn mask_money(text: &str) -> Option<String> {
+	let spans = money_spans(text);
+	if spans.is_empty() {
+		return None;
+	}
+	let mut masked = String::with_capacity(text.len());
+	let mut from = 0;
+	for (start, end) in spans {
+		masked.push_str(&text[from..start]);
+		masked.push_str("••••");
+		from = end;
+	}
+	masked.push_str(&text[from..]);
+	Some(masked)
 }
 
 fn redact(value: &mut Option<String>) {
-	if value.as_deref().is_some_and(contains_money) {
-		*value = Some("••••".into());
+	if let Some(masked) = value.as_deref().and_then(mask_money) {
+		*value = Some(masked);
 	}
+}
+
+#[cfg(test)]
+pub(crate) fn hide_amounts_for_test(hidden: bool) {
+	apply(Preferences {
+		money: openbudget_money::DisplayStyle {
+			hidden,
+			..get().money
+		},
+		..get()
+	});
+}
+
+/// While amounts are hidden, an original (a receipt, a scan, an invoice
+/// PDF) would show its figures outside the app's masking, so the controls
+/// that open one wait and say why.
+pub(crate) fn originals_withheld() -> Option<&'static str> {
+	get().money.hidden.then(|| En.prefs_originals())
 }
 
 /// An editable decimal is intentionally unformatted. Keep the draft in
