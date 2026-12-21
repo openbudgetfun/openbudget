@@ -391,14 +391,11 @@ impl BackendState {
 	}
 
 	/// Forgets everything cached about a deleted account: its sessions, its
-	/// access tokens, its roles, and the budgets it owned.
+	/// roles, and the budgets it owned. Access tokens are not cached.
 	pub(crate) fn forget_account(&self, user_id: Id<AuthAccount>, budgets: &[Id<Entity>]) {
 		self.invalidate_user_sessions(user_id);
 		if let Ok(mut cache) = self.entity_cache.write() {
 			cache.retain(|(uid, eid), _| *uid != user_id && !budgets.contains(eid));
-		}
-		if let Ok(mut cache) = self.pat_cache.write() {
-			cache.retain(|_, (pat, _)| pat.user_id != user_id);
 		}
 	}
 
