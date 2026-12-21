@@ -7,6 +7,18 @@ and `refs/heads/main` before doing any work. A dispatch from another branch is s
 workflow serializes production runs with `cancel-in-progress: false`, so duplicate in-progress
 deployments cannot overlap.
 
+## Installed client support
+
+Keep accepting headerless JSON, explicit JSON and LKW v1. Preserve field names, types, signed
+minor units, pagination and structured JSON error codes and HTTP statuses. Give new request
+fields safe defaults when omitted. Run `cargo test --locked -p openbudget_kit_backend legacy_v1`
+before deploying API changes. Keep the legacy fixtures independent of current client types.
+
+For a breaking change, deploy a server that supports both contracts first. Ship and announce
+the client migration and support deadline. Retire the old contract in a separate review only
+after the support and rollback windows close and adoption data confirms no supported client
+still needs it.
+
 ## Resend SMTP setup
 
 Resend is the preferred production email provider, connected through standard SMTP. Verify the
