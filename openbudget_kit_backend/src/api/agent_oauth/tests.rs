@@ -37,7 +37,6 @@ const CLAUDE_CALLBACK: &str = "https://claude.ai/api/mcp/auth_callback";
 const GEMINI_CALLBACK: &str = "https://oauth-redirect.googleusercontent.com/r/openbudget";
 
 struct World {
-	state: BackendState,
 	api: Router,
 	mcp: Router,
 	session: String,
@@ -86,7 +85,6 @@ impl World {
 		let api = crate::api::router::<()>(state.clone());
 		let mcp = crate::mcp::Mcp::from_state(state.clone()).unwrap().router();
 		Self {
-			state,
 			api,
 			mcp,
 			session: registered.token,

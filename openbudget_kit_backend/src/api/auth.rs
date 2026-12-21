@@ -24,7 +24,6 @@ use crate::api::codec::decode_body;
 use crate::api::codec::encode_response;
 use crate::api::state::BackendState;
 use crate::mail::Mail;
-use crate::mail::Sender;
 use crate::mail::valid_recipient;
 
 pub(crate) mod email_codes;
@@ -583,6 +582,7 @@ mod tests {
 	use tower::ServiceExt;
 
 	use super::*;
+	use crate::mail::Sender;
 	use openbudget_db::AuthEmailCode;
 	use crate::InvoiceMail;
 	use crate::mail::Outbox;
