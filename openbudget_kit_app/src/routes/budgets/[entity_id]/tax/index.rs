@@ -14,6 +14,7 @@ use leptoskit_router::Route;
 use leptoskit_skribble::ink::tone_class;
 use openbudget_api::Entity;
 use openbudget_api::tax::Caveat;
+use openbudget_api::tax::CountryReference;
 use openbudget_api::tax::Report;
 use openbudget_messages::En;
 use openbudget_messages::Messages;
@@ -46,7 +47,9 @@ pub struct Tax {
 enum State {
 	Loading,
 	Missing(Entity, Option<SoFar>),
-	Universal(Entity, Option<i32>),
+	/// A country without a rule pack, with the server's reference material
+	/// for it, if the research covers it.
+	Universal(Entity, Option<CountryReference>, Option<i32>),
 	Ready(Entity, Report),
 	Error(Option<i32>, &'static str),
 }
@@ -655,7 +658,8 @@ fn load(
 				async move {
 					let entity = client.entity(&token, &entity_id).await?;
 					if !tax::pack(&entity.country_code) {
-						return Ok(State::Universal(entity, year));
+						let found = client.tax_country_reference(&token, &entity_id).await?;
+						return Ok(State::Universal(entity, found.reference, year));
 					}
 					if client.tax_profile(&token, &entity_id).await?.is_none() {
 						// A company's books already know this year's profit,
@@ -692,7 +696,7 @@ fn load(
 		}
 		let result = result
 			.unwrap_or_else(|e| State::Error(year, tax::problem(&e, En.tax_profile_load_error())));
-		if let State::Missing(entity, _) | State::Ready(entity, _) | State::Universal(entity, _) =
+		if let State::Missing(entity, _) | State::Ready(entity, _) | State::Universal(entity, ..) =
 			&result
 		{
 			let allowed = tax::books(&session, entity).await;
@@ -703,7 +707,7 @@ fn load(
 			}
 			access.set(allowed);
 		}
-		if let State::Error(Some(start), _) | State::Universal(_, Some(start)) = &result {
+		if let State::Error(Some(start), _) | State::Universal(_, _, Some(start)) = &result {
 			shown.set(Some(Year {
 				start: *start,
 				label: start.to_string(),
@@ -942,12 +946,13 @@ pub fn Page(route: &Tax, navigation: &Navigation) -> Element {
 							)
 						}))
 				}
-				State::Universal(entity, year) => {
+				State::Universal(entity, reference, year) => {
 					let review = navigation.clone();
 					let id = entity_id.clone();
 					summary::panel(
 						&session,
 						&entity,
+						reference,
 						year,
 						access.get(),
 						beside,
