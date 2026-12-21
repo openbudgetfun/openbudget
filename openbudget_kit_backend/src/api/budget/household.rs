@@ -72,6 +72,42 @@ pub(crate) async fn create_account(state: &BackendState, user_id: Id<AuthAccount
 	serde_json::to_value(&created).map_err(|error| ApiError::internal(error.to_string()))
 }
 
+/// One household write for a caller outside the router, the MCP tools and
+/// guide proposals: the route's own handler, so validation, the book lock,
+/// the role recheck under it, the archived-book check and defaults are the
+/// app's, answering the value the route would encode. Only the writes those
+/// callers make are listed; anything else is a validation error.
+pub(crate) async fn call(
+	state: &BackendState,
+	user_id: Id<AuthAccount>,
+	endpoint: &str,
+	method: &str,
+	args: &Value,
+) -> Result<Value, ApiError> {
+	fn value<T: Serialize>(out: &T) -> Result<Value, ApiError> {
+		serde_json::to_value(out).map_err(|error| ApiError::internal(error.to_string()))
+	}
+	let a = Args(args);
+	let (s, u) = (state, user_id);
+	match (endpoint, method) {
+		("account", "update") => value(&accounts::update(s, u, &a).await?),
+		("account", "close") => value(&accounts::set_closed(s, u, &a, true).await?),
+		("account", "reopen") => value(&accounts::set_closed(s, u, &a, false).await?),
+		("account", "setValuation") => value(&accounts::set_valuation(s, u, &a).await?),
+		("category", "create") => value(&catalogue::category_create(s, u, &a).await?),
+		("envelope", "create") => value(&catalogue::envelope_create(s, u, &a).await?),
+		("envelope", "update") => value(&catalogue::envelope_update(s, u, &a).await?),
+		("envelope", "delete") => value(&catalogue::envelope_delete(s, u, &a).await?),
+		("envelopeGoal", "upsert") => value(&catalogue::goal_upsert(s, u, &a).await?),
+		("envelopeGoal", "delete") => value(&catalogue::goal_delete(s, u, &a).await?),
+		("budget", "setAllocations") => value(&plan::set_allocations(s, u, &a).await?),
+		("budget", "moveMoney") => value(&plan::move_money(s, u, &a).await?),
+		("recurringTransaction", "create") => value(&recurring::create(s, u, &a).await?),
+		("recurringTransaction", "delete") => value(&recurring::delete(s, u, &a).await?),
+		_ => Err(ApiError::validation(format!("{endpoint}/{method} is not a household write"))),
+	}
+}
+
 /// Encodes one handler result in the negotiated wire format.
 fn reply<T: Serialize + 'static>(fmt: WireFormat, value: &T) -> Option<Response> {
 	Some(encode_response(fmt, value))

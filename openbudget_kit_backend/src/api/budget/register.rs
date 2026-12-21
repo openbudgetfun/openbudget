@@ -505,6 +505,17 @@ pub(super) async fn dispatch(
 	) {
 		return Ok(None);
 	}
+	Ok(Some(encode_response(fmt, &call(state, user, endpoint, m, v).await?)))
+}
+
+/// One register method for an in-process caller, the MCP tools: the same
+/// lookup, book locks, role recheck, rules, pricing, balances and audit as
+/// the route, answering the value the route would encode.
+///
+/// # Errors
+///
+/// Whatever the route answers for the same arguments.
+pub(crate) async fn call(state: &BackendState, user: User, endpoint: &str, m: &str, v: &Value) -> Result<Value> {
 	let mut r = Register::start(state, user, endpoint, m, v).await?;
 	let result = Box::pin(r.run(endpoint, m, v)).await;
 	let mut missing = std::mem::take(&mut r.missing_rates);
@@ -522,7 +533,7 @@ pub(super) async fn dispatch(
 	for d in missing {
 		super::reports::request_rate_backfill(state, d.date_naive());
 	}
-	Ok(Some(encode_response(fmt, &result?)))
+	result
 }
 
 impl Register {

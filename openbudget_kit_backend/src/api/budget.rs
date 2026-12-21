@@ -14,6 +14,8 @@ pub mod reports;
 pub use household::post_due_for_every_entity;
 pub(in crate::api) use household::creators as household_writes;
 pub(crate) use household::create_account as create_household_account;
+pub(crate) use household::call as household_call;
+pub(crate) use register::call as register_call;
 pub(crate) use register::verify::nightly as nightly_balance_check;
 pub use household::spawn_background as spawn_household_background;
 
