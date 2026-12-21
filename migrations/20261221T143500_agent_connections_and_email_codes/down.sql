@@ -3,5 +3,8 @@
 --
 -- loses data: every row in `agent_connect_handoff` is deleted
 -- loses data: every row in `agent_connection_budget` is deleted
+-- loses data: every row in `apple_notice` is deleted
+-- loses data: every row in `auth_email_code` is deleted
+-- loses data: every row in `auth_email_guess` is deleted
 
-DROP TABLE "agent_connect_handoff", "agent_connection_budget";
+DROP TABLE "agent_connect_handoff", "agent_connection_budget", "apple_notice", "auth_email_code", "auth_email_guess";

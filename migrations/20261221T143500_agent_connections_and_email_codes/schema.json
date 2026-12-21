@@ -695,7 +695,7 @@
       "name": {
         "name": "agent_connection_budget"
       },
-      "comment": "The budgets an outside AI app may reach for one person, chosen when the\nperson approved it. `leptoskit_idp` keeps the grant and its scopes; this\nnarrows it to budgets. With no row, the app reaches every budget the\nperson can read. Removed when the app is disconnected.",
+      "comment": "The budgets an outside AI app may reach for one person, chosen when the\nperson approved it. `leptoskit_idp` keeps the grant and its scopes; this\nnarrows it to budgets. Written before the grant is decided; with no row,\nthe app reaches no budget. Removed when the app is disconnected.",
       "columns": [
         {
           "name": "id",
@@ -720,12 +720,20 @@
           "comment": "The app's OAuth `client_id`."
         },
         {
+          "name": "all_budgets",
+          "type": {
+            "kind": "bool"
+          },
+          "nullable": false,
+          "comment": "Whether the app reaches every budget the person can read, rather than\nonly `entity_ids`."
+        },
+        {
           "name": "entity_ids",
           "type": {
             "kind": "json"
           },
           "nullable": false,
-          "comment": "The budgets chosen on the connect screen."
+          "comment": "The budgets chosen on the connect screen; empty with `all_budgets`."
         },
         {
           "name": "created_at",
@@ -1579,6 +1587,62 @@
     },
     {
       "name": {
+        "name": "apple_notice"
+      },
+      "comment": "A Sign in with Apple server-to-server notice already applied, by the\nhash of its signed payload, kept while a notice that old is still\naccepted, so the same notice delivered again is answered without being\napplied again.",
+      "columns": [
+        {
+          "name": "id",
+          "type": {
+            "kind": "uuid"
+          },
+          "nullable": false
+        },
+        {
+          "name": "payload_hash",
+          "type": {
+            "kind": "text"
+          },
+          "nullable": false,
+          "comment": "SHA-256 of the signed payload, hex."
+        },
+        {
+          "name": "created_at",
+          "type": {
+            "kind": "timestamp"
+          },
+          "nullable": false
+        },
+        {
+          "name": "expires_at",
+          "type": {
+            "kind": "timestamp"
+          },
+          "nullable": false,
+          "comment": "When a notice issued with it is refused as too old."
+        }
+      ],
+      "primary_key": [
+        "id"
+      ],
+      "indexes": [
+        {
+          "name": "apple_notice_payload_hash_key",
+          "columns": [
+            "payload_hash"
+          ],
+          "unique": true
+        },
+        {
+          "name": "apple_notice_expires_at_idx",
+          "columns": [
+            "expires_at"
+          ]
+        }
+      ]
+    },
+    {
+      "name": {
         "name": "asset_price"
       },
       "comment": "Cached on-chain token / coin spot price.",
@@ -1765,7 +1829,7 @@
       "name": {
         "name": "auth_email_code"
       },
-      "comment": "One emailed code. The code and the token that finishes the flow are\nstored only as hashes, and `Debug` hides them and the address; the row\nis used once and expires.",
+      "comment": "One emailed code. The code and the token that finishes the flow are\nstored only as hashes, the address only as a keyed hash and sealed, and\n`Debug` hides them; the row is used once and expires. A newer code for\nthe same address and kind replaces it.",
       "columns": [
         {
           "name": "id",
@@ -1784,12 +1848,20 @@
           "comment": "`register` or `reset`."
         },
         {
-          "name": "email",
+          "name": "email_hash",
           "type": {
             "kind": "text"
           },
           "nullable": false,
-          "comment": "The normalised address the code was sent to."
+          "comment": "Keyed hash of the normalised address the code was sent to."
+        },
+        {
+          "name": "email_sealed",
+          "type": {
+            "kind": "text"
+          },
+          "nullable": false,
+          "comment": "The normalised address, encrypted, read only to finish the flow."
         },
         {
           "name": "code_hash",
@@ -1846,6 +1918,86 @@
           "columns": [
             "expires_at"
           ]
+        },
+        {
+          "name": "auth_email_code_email_hash_kind_idx",
+          "columns": [
+            "email_hash",
+            "kind"
+          ]
+        }
+      ]
+    },
+    {
+      "name": {
+        "name": "auth_email_guess"
+      },
+      "comment": "Wrong guesses at emailed codes for one address and kind, across all of\nits codes, within a window that starts at the first wrong guess. Once the\nbudget is spent no code for that address and kind is checked until the\nwindow ends.",
+      "columns": [
+        {
+          "name": "id",
+          "type": {
+            "kind": "uuid"
+          },
+          "nullable": false
+        },
+        {
+          "name": "kind",
+          "type": {
+            "kind": "text"
+          },
+          "nullable": false,
+          "comment": "`register` or `reset`."
+        },
+        {
+          "name": "email_hash",
+          "type": {
+            "kind": "text"
+          },
+          "nullable": false,
+          "comment": "Keyed hash of the normalised address."
+        },
+        {
+          "name": "failures",
+          "type": {
+            "kind": "int32"
+          },
+          "nullable": false,
+          "comment": "Wrong guesses in the current window."
+        },
+        {
+          "name": "window_ends_at",
+          "type": {
+            "kind": "timestamp"
+          },
+          "nullable": false,
+          "comment": "When the current window ends and the count starts again."
+        },
+        {
+          "name": "created_at",
+          "type": {
+            "kind": "timestamp"
+          },
+          "nullable": false
+        }
+      ],
+      "primary_key": [
+        "id"
+      ],
+      "indexes": [
+        {
+          "name": "auth_email_guess_window_ends_at_idx",
+          "columns": [
+            "window_ends_at"
+          ]
+        },
+        {
+          "name": "auth_email_guess_email_hash_kind_key",
+          "columns": [
+            "email_hash",
+            "kind"
+          ],
+          "unique": true
         }
       ]
     },

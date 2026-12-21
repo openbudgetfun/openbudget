@@ -199,8 +199,8 @@ pub struct AgentView {
 
 /// The budgets an outside AI app may reach for one person, chosen when the
 /// person approved it. `leptoskit_idp` keeps the grant and its scopes; this
-/// narrows it to budgets. With no row, the app reaches every budget the
-/// person can read. Removed when the app is disconnected.
+/// narrows it to budgets. Written before the grant is decided; with no row,
+/// the app reaches no budget. Removed when the app is disconnected.
 // An account merge neither moves a budget choice to another person nor drops
 // it, which would widen the app's reach: the operator reconciles it.
 #[table(
@@ -215,7 +215,10 @@ pub struct AgentConnectionBudget {
 	pub user_id: Id<AuthAccount>,
 	/// The app's OAuth `client_id`.
 	pub client_id: String,
-	/// The budgets chosen on the connect screen.
+	/// Whether the app reaches every budget the person can read, rather than
+	/// only `entity_ids`.
+	pub all_budgets: bool,
+	/// The budgets chosen on the connect screen; empty with `all_budgets`.
 	pub entity_ids: Json<Vec<Id<Entity>>>,
 	#[db(created_at)]
 	pub created_at: Timestamp,
