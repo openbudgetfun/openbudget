@@ -14,6 +14,10 @@ pub enum AgentProposalKind {
 	RememberPreference,
 	SetGoal,
 	SetSpendingCutTarget,
+	/// A kind this client does not know yet. The proposal still lists and
+	/// can be dismissed, and one unknown row never fails a whole list or turn.
+	#[serde(other)]
+	Unknown,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
@@ -144,6 +148,7 @@ impl AgentProposal {
 			AgentProposalKind::SetSpendingCutTarget => {
 				serde_json::from_str(payload).map(AgentProposalPayload::SetSpendingCutTarget)
 			}
+			AgentProposalKind::Unknown => return Err(Error::InvalidPayload),
 		}
 		.map_err(|_| Error::InvalidPayload)
 	}
@@ -236,5 +241,16 @@ mod tests {
 		assert_eq!(target.baseline_window_days, Some(90));
 		assert_eq!(target.reset_baseline, Some(true));
 		assert_eq!(target.note.as_deref(), Some("Trim subscriptions"));
+	}
+
+	#[test]
+	fn an_unknown_kind_lists_without_a_payload() {
+		let listed: Vec<AgentProposal> = serde_json::from_value(serde_json::json!([{
+			"id": "p3", "userId": "u", "entityId": "e", "kind": "somethingNew",
+			"payloadJson": "{}", "summary": "A new kind of change", "status": "pending"
+		}]))
+		.unwrap();
+		assert_eq!(listed[0].kind, AgentProposalKind::Unknown);
+		assert!(matches!(listed[0].payload(), Err(Error::InvalidPayload)));
 	}
 }

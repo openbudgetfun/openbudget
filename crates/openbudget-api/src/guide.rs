@@ -10,7 +10,7 @@ use crate::Client;
 use crate::Error;
 
 /// One source the reply cites, as the server resolved it.
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GuideCitation {
 	pub key: String,
@@ -28,6 +28,98 @@ pub struct GuideCitation {
 	/// An announced rule that is not yet law.
 	#[serde(default)]
 	pub announced: bool,
+}
+
+impl GuideCitation {
+	/// The sources a stored message keeps in its `citationsJson`. A message
+	/// stored without citations has none.
+	///
+	/// # Errors
+	///
+	/// `Error::InvalidPayload` when the JSON is not a list of citations.
+	pub fn list_from_json(raw: Option<&str>) -> Result<Vec<Self>, Error> {
+		match raw.map(str::trim) {
+			None | Some("") => Ok(Vec::new()),
+			Some(raw) => serde_json::from_str(raw).map_err(|_| Error::InvalidPayload),
+		}
+	}
+}
+
+/// Why the guide refused a request or could not finish one, read from the
+/// error class and the server's fixed wording. The app explains each in its
+/// own words; the server's text is never shown.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GuideProblem {
+	/// The included usage for this period is spent.
+	AllowanceExhausted,
+	/// OpenBudget's own provider is not available on the server. Nothing was
+	/// sent or stored.
+	ProviderUnavailable,
+	/// The server cannot seal or read provider keys at all.
+	KeyStorageUnavailable,
+	/// The person's own provider cannot be used as saved: its key cannot be
+	/// read, or its host does not resolve to a public address.
+	OwnProviderUnusable,
+	/// The provider answered with an error or with nothing usable. The
+	/// question was stored before the provider was called.
+	ProviderFailed,
+	/// The turn ended without a reply.
+	TurnIncomplete,
+	/// The message was empty.
+	MessageEmpty,
+	/// The message was longer than one turn takes.
+	MessageTooLong,
+	/// The conversation is too long to continue.
+	ConversationTooLong,
+	/// Privacy mode is on, so the standard guide refuses.
+	PrivacyModeOn,
+	/// The base URL is not an HTTPS URL without credentials.
+	BaseUrlInvalid,
+	/// The base URL names an internal host.
+	BaseUrlNotPublic,
+	/// No model name.
+	ModelMissing,
+	/// No API key.
+	KeyMissing,
+	/// The proposal was already applied or dismissed.
+	ProposalResolved,
+	/// Another refusal of this class, with wording the app does not know.
+	Other,
+}
+
+/// The problem an `Agent*` error class names.
+pub(crate) fn problem(code: &str, message: Option<&str>) -> GuideProblem {
+	match (code, message.unwrap_or_default()) {
+		("AgentAllowanceExhaustedException", _) => GuideProblem::AllowanceExhausted,
+		("AgentProviderUnavailableException", "agentKeyEncryptionKey is not configured.") => {
+			GuideProblem::KeyStorageUnavailable
+		}
+		(
+			"AgentProviderUnavailableException",
+			"The saved provider key could not be read."
+			| "The agent provider host could not be resolved."
+			| "The agent provider host is not a public address.",
+		) => GuideProblem::OwnProviderUnusable,
+		("AgentProviderUnavailableException", _) => GuideProblem::ProviderUnavailable,
+		("AgentProviderException", _) => GuideProblem::ProviderFailed,
+		_ => GuideProblem::Other,
+	}
+}
+
+/// The guide's validation refusals, by the server's fixed wording.
+pub(crate) fn validation_problem(message: &str) -> Option<GuideProblem> {
+	Some(match message {
+		"Message must not be empty." => GuideProblem::MessageEmpty,
+		"Message is too long." => GuideProblem::MessageTooLong,
+		"This conversation is too long to continue. Start a new one." => GuideProblem::ConversationTooLong,
+		"baseUrl must be an HTTPS URL without credentials." => GuideProblem::BaseUrlInvalid,
+		"baseUrl must point at a public host." => GuideProblem::BaseUrlNotPublic,
+		"model must not be empty." => GuideProblem::ModelMissing,
+		"apiKey must not be empty." => GuideProblem::KeyMissing,
+		"This proposal has already been resolved." => GuideProblem::ProposalResolved,
+		message if message.starts_with("Privacy mode is on") => GuideProblem::PrivacyModeOn,
+		_ => return None,
+	})
 }
 
 /// One step of a guide turn, in the order the server produced it.
@@ -180,5 +272,112 @@ mod tests {
 		}))
 		.unwrap();
 		assert_eq!(byo.provider, "byo");
+	}
+
+	fn refusal(code: &str, message: &str) -> Option<crate::ServerException> {
+		let body = serde_json::to_vec(&serde_json::json!({"code": code, "message": message})).unwrap();
+		crate::parse_server_exception("agent", Some("application/json"), &body)
+	}
+
+	/// Each refusal body exactly as `api/guide/errors.rs`, `provider.rs`,
+	/// `egress.rs`, `turn.rs` and `billing/errors.rs` write it.
+	#[test]
+	fn every_guide_refusal_is_recognised() {
+		use crate::ServerException::Guide;
+		let cases = [
+			("AgentAllowanceExhaustedException", "The included OpenBudget Plus agent usage is used up", Guide(GuideProblem::AllowanceExhausted)),
+			("AgentProviderUnavailableException", "The built-in agent provider is not configured.", Guide(GuideProblem::ProviderUnavailable)),
+			("AgentProviderUnavailableException", "agentKeyEncryptionKey is not configured.", Guide(GuideProblem::KeyStorageUnavailable)),
+			("AgentProviderUnavailableException", "The saved provider key could not be read.", Guide(GuideProblem::OwnProviderUnusable)),
+			("AgentProviderUnavailableException", "The agent provider host could not be resolved.", Guide(GuideProblem::OwnProviderUnusable)),
+			("AgentProviderUnavailableException", "The agent provider host is not a public address.", Guide(GuideProblem::OwnProviderUnusable)),
+			("AgentProviderException", "The assistant returned an empty reply.", Guide(GuideProblem::ProviderFailed)),
+			("StateError", "Assistant turn ended before completion.", Guide(GuideProblem::TurnIncomplete)),
+			("ValidationException", "Message must not be empty.", Guide(GuideProblem::MessageEmpty)),
+			("ValidationException", "Message is too long.", Guide(GuideProblem::MessageTooLong)),
+			("ValidationException", "This conversation is too long to continue. Start a new one.", Guide(GuideProblem::ConversationTooLong)),
+			("ValidationException", "Privacy mode is on, so the guide runs on your device. Turn privacy mode off to use the standard guide.", Guide(GuideProblem::PrivacyModeOn)),
+			("ValidationException", "baseUrl must be an HTTPS URL without credentials.", Guide(GuideProblem::BaseUrlInvalid)),
+			("ValidationException", "baseUrl must point at a public host.", Guide(GuideProblem::BaseUrlNotPublic)),
+			("ValidationException", "model must not be empty.", Guide(GuideProblem::ModelMissing)),
+			("ValidationException", "apiKey must not be empty.", Guide(GuideProblem::KeyMissing)),
+			("ValidationException", "This proposal has already been resolved.", Guide(GuideProblem::ProposalResolved)),
+			("ValidationException", "Something the app has not seen.", crate::ServerException::Validation),
+			("EntitlementRequiredException", "OpenBudget Plus is required", crate::ServerException::EntitlementRequired),
+			("NotFoundException", "Conversation not found", crate::ServerException::NotFound),
+		];
+		for (code, message, expected) in cases {
+			assert_eq!(refusal(code, message), Some(expected), "{code}: {message}");
+		}
+	}
+
+	/// The same class names from another endpoint keep their old meaning, and
+	/// a name hidden in a message is never read as a class.
+	#[test]
+	fn guide_wording_is_read_only_for_the_guide() {
+		let body = serde_json::to_vec(&serde_json::json!({"code": "ValidationException", "message": "Message is too long."})).unwrap();
+		assert_eq!(
+			crate::parse_server_exception("tax", Some("application/json"), &body),
+			Some(crate::ServerException::Validation)
+		);
+		assert_eq!(
+			refusal("Exception", "EntitlementRequiredException"),
+			Some(crate::ServerException::Other)
+		);
+	}
+
+	/// A turn's proposal event carries the row as `proposals::json` writes it.
+	#[test]
+	fn a_proposal_event_decodes_with_the_server_row() {
+		let raw = serde_json::json!([
+			{"kind": "proposal", "conversationId": "c", "proposal": {
+				"id": "p", "userId": "u", "entityId": "e", "conversationId": "c",
+				"kind": "moveMoney",
+				"payloadJson": "{\"entityId\":\"e\",\"fromEnvelopeId\":\"a\",\"toEnvelopeId\":\"b\",\"amountMinor\":5000,\"month\":202612}",
+				"summary": "Move 50.00 GBP", "status": "pending", "rulesVersion": null,
+				"createdAt": "2026-12-03T09:00:00+00:00", "resolvedAt": null
+			}},
+			{"kind": "textDelta", "conversationId": "c", "text": "Done.", "viewsJson": null, "citations": [], "touchesTaxOrInvestment": false},
+			{"kind": "done", "conversationId": "c"},
+		]);
+		let events: Vec<GuideEvent> = serde_json::from_value(raw).unwrap();
+		let GuideEvent::Proposal { proposal, .. } = &events[0] else {
+			panic!("not a proposal");
+		};
+		assert_eq!(proposal.id.as_deref(), Some("p"));
+		assert!(matches!(proposal.payload(), Ok(crate::AgentProposalPayload::MoveMoney(_))));
+	}
+
+	/// Conversations and messages carry their times, as `turn.rs` writes them.
+	#[test]
+	fn conversations_and_messages_keep_their_times() {
+		let conversation: crate::AgentConversation = serde_json::from_value(serde_json::json!({
+			"id": "c", "userId": "u", "entityId": "e", "title": "Holiday money",
+			"createdAt": "2026-12-01T09:00:00+00:00", "updatedAt": "2026-12-02T09:00:00+00:00"
+		}))
+		.unwrap();
+		assert_eq!(conversation.updated_at.as_deref(), Some("2026-12-02T09:00:00+00:00"));
+		let message: crate::AgentMessage = serde_json::from_value(serde_json::json!({
+			"id": "m", "conversationId": "c", "role": "assistant", "content": "Hi",
+			"viewsJson": null, "citationsJson": "[{\"key\":\"a\",\"title\":\"A\",\"url\":\"https://www.gov.uk/a\",\"authority\":\"gov.uk\",\"verifiedOn\":\"2026-11-02\",\"grade\":\"secondary\",\"announced\":true}]",
+			"touchesTaxOrInvestment": true, "createdAt": "2026-12-02T09:00:00+00:00"
+		}))
+		.unwrap();
+		assert_eq!(message.created_at.as_deref(), Some("2026-12-02T09:00:00+00:00"));
+		let sources = GuideCitation::list_from_json(message.citations_json.as_deref()).unwrap();
+		assert_eq!(sources[0].grade.as_deref(), Some("secondary"));
+		assert!(sources[0].announced);
+		assert_eq!(sources[0].verified_on.as_deref(), Some("2026-11-02"));
+	}
+
+	/// Ported from the earlier app's `assistantSourcesFromJson` tests.
+	#[test]
+	fn stored_citations_are_a_list_or_nothing() {
+		assert!(GuideCitation::list_from_json(None).unwrap().is_empty());
+		assert!(GuideCitation::list_from_json(Some("")).unwrap().is_empty());
+		assert!(matches!(
+			GuideCitation::list_from_json(Some("{\"key\": \"a\"}")),
+			Err(Error::InvalidPayload)
+		));
 	}
 }
