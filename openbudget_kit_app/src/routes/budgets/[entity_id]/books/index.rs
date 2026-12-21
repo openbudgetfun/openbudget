@@ -16,6 +16,9 @@ use std::sync::Arc;
 use chrono::NaiveDate;
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
+use crate::services::live;
+use crate::services::live::Area;
+use crate::services::live::Update as LiveUpdate;
 use openbudget_messages::En;
 use openbudget_messages::Messages;
 use crate::remember_keyed;
@@ -559,7 +562,13 @@ fn monthly_chart(
 		&("books-months", session.generation(), &entity, today),
 		|| None::<Vec<(i64, i64)>>,
 	);
-	let read_key = ("books-months-read", session.generation(), entity.clone(), today);
+	let read_key = (
+		"books-months-read",
+		session.generation(),
+		entity.clone(),
+		today,
+		live::stamp(entity_id, Area::Books),
+	);
 	remember_keyed(&read_key, move || {
 		tasks::spawn(async move {
 			let read = session
@@ -1528,6 +1537,30 @@ pub fn Page(route: &Books, navigation: &Navigation) -> Element {
 	};
 	let initial = screen.clone();
 	remember_keyed(&key, move || initial.load(None));
+	if live::observe(
+		&route.entity_id,
+		&key,
+		Area::Books,
+		matches!(
+			screen.state.get(),
+			State::Loading | State::Ready(_, ReportRequest::Loading)
+		),
+	) == LiveUpdate::Refresh
+	{
+		let reader = screen.clone();
+		tasks::spawn(async move {
+			let result = reader
+				.session
+				.request(|client, token| reader.read(client, token, None))
+				.await;
+			if reader.active()
+				&& reader.navigation.current() == crate::routes::Route::Books(reader.route.clone())
+				&& let Ok(state) = result
+			{
+				reader.state.set(state);
+			}
+		});
+	}
 	if let Some(day) = route.day() {
 		let follow = screen.clone();
 		remember_keyed(&(key.clone(), day), move || follow.fetch(day));

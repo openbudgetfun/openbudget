@@ -162,12 +162,26 @@ impl Screen {
 
 	/// Reads what this page shows.
 	pub(crate) fn load(&self) {
+		self.read(false);
+	}
+
+	/// Reads the invoice list again in the background. A read that fails
+	/// keeps the list on screen and says nothing.
+	pub(crate) fn refresh(&self) {
+		self.read(true);
+	}
+
+	fn read(&self, quiet: bool) {
 		if !self.active() {
 			return;
 		}
 		self.state.update(|state| {
-			state.load = Load::Pending;
-			state.failure = None;
+			if state.list.is_none() {
+				state.load = Load::Pending;
+			}
+			if !quiet {
+				state.failure = None;
+			}
 		});
 		let screen = self.clone();
 		tasks::spawn(async move {
@@ -180,7 +194,7 @@ impl Screen {
 				})
 				.await;
 			let profile = profile.ok();
-			if profile.is_none() {
+			if profile.is_none() && !quiet {
 				screen.change(|state| state.failure = Some(En.books_profile_failed().into()));
 			}
 			let business = screen.business_name();
@@ -205,12 +219,15 @@ impl Screen {
 					})
 					.await;
 				screen.change(|state| {
-					state.profile = profile;
+					if profile.is_some() || !quiet {
+						state.profile = profile;
+					}
 					match list {
 						Ok(list) => {
 							state.list = Some(list);
 							state.load = Load::Ready;
 						}
+						Err(_) if quiet && state.list.is_some() => {}
 						Err(_) => state.load = Load::Failed,
 					}
 				});

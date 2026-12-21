@@ -8,6 +8,9 @@
 use leptoskit::native::Keyboard;
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
+use crate::services::live;
+use crate::services::live::Area;
+use crate::services::live::Update as LiveUpdate;
 use crate::remember_keyed;
 use leptoskit_skribble::ButtonVariant;
 use openbudget_api::EntityInvite;
@@ -136,8 +139,23 @@ fn app_origin() -> String {
 
 impl Sheet {
 	fn load(&self) {
+		self.read(false);
+	}
+
+	/// Reads the people again. A quiet read that fails keeps the list on
+	/// screen.
+	fn read(&self, quiet: bool) {
 		let sheet = self.clone();
-		sheet.people.set(People::Loading);
+		let failed = move || {
+			let keep = quiet && matches!(sheet.people.try_get_untracked(), Some(People::Ready { .. }));
+			if !keep && sheet.people.try_get_untracked().is_some() {
+				sheet.people.set(People::Failed);
+			}
+		};
+		let sheet = self.clone();
+		if !matches!(sheet.people.get_untracked(), People::Ready { .. }) {
+			sheet.people.set(People::Loading);
+		}
 		tasks::spawn(async move {
 			let entity_id = sheet.entity_id.clone();
 			let members = sheet
@@ -148,9 +166,7 @@ impl Sheet {
 				})
 				.await;
 			let Ok(members) = members else {
-				if sheet.people.try_get_untracked().is_some() {
-					sheet.people.set(People::Failed);
-				}
+				failed();
 				return;
 			};
 			let manages = members
@@ -168,9 +184,7 @@ impl Sheet {
 				{
 					Ok(invites) => invites,
 					Err(_) => {
-						if sheet.people.try_get_untracked().is_some() {
-							sheet.people.set(People::Failed);
-						}
+						failed();
 						return;
 					}
 				}
@@ -557,6 +571,18 @@ pub(crate) fn sheet(
 			true
 		});
 	}
+	let newer = live::observe(
+		entity_id,
+		&generation,
+		Area::Members,
+		sheet.busy.get()
+			|| sheet.editing.get().is_some()
+			|| !sheet.email.get().is_empty()
+			|| matches!(sheet.people.get(), People::Loading),
+	);
+	if newer == LiveUpdate::Refresh {
+		sheet.read(true);
+	}
 	let header = View()
 		.class("flex-row items-center justify-between gap-2")
 		.child(Heading(2, "People").class(DISPLAY).class("text-xl"))
@@ -618,6 +644,7 @@ pub(crate) fn sheet(
 			.class("text-sm")
 			.class(crate::theme::TEXT_INK_2),
 		)
+		.children(newer.notice())
 		.children(sheet.problem.get().map(entry_form::error_text))
 		.child(list);
 	ledger_layout::sheet(

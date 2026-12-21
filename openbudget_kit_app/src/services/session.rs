@@ -243,6 +243,16 @@ impl Session {
 			.with_untracked(|entities| entities.keys().cloned().collect())
 	}
 
+	#[cfg(any(
+		test,
+		all(target_arch = "wasm32", any(feature = "web", feature = "native"))
+	))]
+	pub(crate) fn forget_entity(&self, id: &str) {
+		self.entities.update(|known| {
+			known.remove(id);
+		});
+	}
+
 	pub(crate) fn remember_entities(&self, entities: impl IntoIterator<Item = Entity>) {
 		self.entities.update(|known| {
 			known.extend(

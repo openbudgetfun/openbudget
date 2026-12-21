@@ -1642,6 +1642,15 @@ impl Entry {
 			);
 		let panel = View()
 			.class("gap-2")
+			.children(
+				crate::services::live::observe(
+					&self.ledger.ctx.route.entity_id,
+					&"entry",
+					crate::services::live::Area::Register,
+					true,
+				)
+				.notice(),
+			)
 			.child(
 				Pressable(format!("Amount {digits}"))
 					.id("register-amount-display")

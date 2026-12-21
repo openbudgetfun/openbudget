@@ -13,7 +13,9 @@ use openbudget_messages::En;
 use openbudget_messages::Messages;
 
 use super::worth::Read;
-use super::worth::read;
+use super::worth::read_at;
+use crate::services::live::Area;
+use crate::services::live::stamp;
 use crate::services::entity_today;
 use crate::services::session::Session;
 
@@ -33,7 +35,9 @@ fn from_summary(summaries: &[EntitySummary], id: &str) -> Option<[usize; 3]> {
 	])
 }
 
-pub(super) fn counts(session: &Session, budget: &Entity) -> Option<Element> {
+/// `revision` covers every listed budget's plan, recurring and proposal
+/// counters, so one change re-reads the one shared summary.
+pub(super) fn counts(session: &Session, budget: &Entity, revision: &[[i64; 5]]) -> Option<Element> {
 	#[cfg(test)]
 	if !ENABLED.get() {
 		return None;
@@ -41,7 +45,7 @@ pub(super) fn counts(session: &Session, budget: &Entity) -> Option<Element> {
 	let id = budget.id.clone()?;
 	let today = entity_today(&budget.time_zone)?;
 	let month = today.year() * 100 + today.month() as i32;
-	let (summaries, _) = read("summaries", session, async |client, token| {
+	let (summaries, _) = read_at("summaries", session, revision, async |client, token| {
 		client.list_entity_summaries(&token).await
 	});
 	let [overspent, due, pending] = match &summaries {
@@ -52,9 +56,10 @@ pub(super) fn counts(session: &Session, budget: &Entity) -> Option<Element> {
 		},
 		Read::Failed => own_counts(session, &id, month, today),
 	};
-	let (unassigned, _) = read(
+	let (unassigned, _) = read_at(
 		("unassigned", id.clone()),
 		session,
+		stamp(&id, Area::Register),
 		async move |client, token| {
 			let mut query = TransactionQuery::new(id.clone());
 			query.uncategorized_only = true;
@@ -107,7 +112,7 @@ fn own_counts(
 	month: i32,
 	today: chrono::NaiveDate,
 ) -> [Read<usize>; 3] {
-	let (overspent, _) = read(("overspent", id, month), session, {
+	let (overspent, _) = read_at(("overspent", id, month), session, stamp(id, Area::Plan), {
 		let id = id.to_owned();
 		async move |client, token| {
 			Ok(client
@@ -119,7 +124,7 @@ fn own_counts(
 				.count())
 		}
 	});
-	let (due, _) = read(("due", id, today), session, {
+	let (due, _) = read_at(("due", id, today), session, stamp(id, Area::Recurring), {
 		let id = id.to_owned();
 		async move |client, token| {
 			let date =
@@ -141,7 +146,7 @@ fn own_counts(
 				.count())
 		}
 	});
-	let (pending, _) = read(("pending", id), session, {
+	let (pending, _) = read_at(("pending", id), session, stamp(id, Area::Proposals), {
 		let id = id.to_owned();
 		async move |client, token| Ok(client.list_agent_proposals(&token, &id, true).await?.len())
 	});

@@ -1,17 +1,14 @@
-//! Coming back to the app. There is no live channel from the server yet, so
-//! a screen that is open while the person is away (in their bank's page, in
-//! another app, in another tab) reads its data again when they come back.
-//!
-//! The browser says so through `document.visibilityState`; native hosts
-//! through their lifecycle. A host that reports no lifecycle (the desktop
-//! runners at this LeptosKit release) never counts a return, and screens
-//! keep what they read.
+//! Track visibility for live reads and count returns for screens that also
+//! refresh on foreground. Hosts without lifecycle events stay visible.
 //!
 //! Only a return from the background counts: a notification shade or the
 //! app switcher passing over the app does not send every screen's reads
 //! again.
 
-#[cfg(all(target_arch = "wasm32", any(feature = "web", feature = "native")))]
+#[cfg(any(
+	test,
+	all(target_arch = "wasm32", any(feature = "web", feature = "native"))
+))]
 use std::cell::Cell;
 use std::cell::RefCell;
 
@@ -24,6 +21,8 @@ thread_local! {
 	static RETURNS: RefCell<Option<ArcRwSignal<u64>>> = const { RefCell::new(None) };
 	#[cfg(all(target_arch = "wasm32", any(feature = "web", feature = "native")))]
 	static WATCHING: Cell<bool> = const { Cell::new(false) };
+	#[cfg(any(test, all(target_arch = "wasm32", any(feature = "web", feature = "native"))))]
+	pub(super) static VISIBLE: Cell<bool> = const { Cell::new(true) };
 }
 
 fn returns() -> ArcRwSignal<u64> {
@@ -72,7 +71,9 @@ pub(crate) fn watch() {
 		let Ok(mut last) = app_state().await else {
 			return;
 		};
+		VISIBLE.set(last.is_visible());
 		while let Ok(next) = app_state_change(last).await {
+			VISIBLE.set(next.is_visible());
 			let back = last == AppState::Background && next.is_visible();
 			last = next;
 			if back {

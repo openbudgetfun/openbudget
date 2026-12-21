@@ -57,7 +57,9 @@ pub(crate) fn section(session: &Session, entity_id: &str, owner: Owner) -> Optio
 	let key = ("linked-documents", session.generation(), entity_id, &owner);
 	let state = remember_keyed(&key, Linked::default);
 	let first = (session.clone(), entity_id.to_owned(), owner.clone());
-	remember_keyed(&("load", &key), move || {
+	// Read again when another device or member links or removes a document.
+	let books = crate::services::live::stamp(entity_id, crate::services::live::Area::Books);
+	remember_keyed(&("load", &key, books), move || {
 		let (session, entity_id, owner) = first;
 		load(session, entity_id, owner, state);
 		true
@@ -129,6 +131,7 @@ fn load(session: Session, entity_id: String, owner: Owner, state: RwSignal<Linke
 		let _ = state.try_update(|linked| {
 			linked.list = match read {
 				Ok(documents) => Fetch::Ready(documents),
+				Err(_) if matches!(linked.list, Fetch::Ready(_)) => return,
 				Err(_) => Fetch::Failed,
 			};
 		});

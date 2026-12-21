@@ -12,6 +12,9 @@ use leptoskit::native::NativeEvent;
 use leptoskit::native::NativeEventSlot;
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
+use crate::services::live;
+use crate::services::live::Area;
+use crate::services::live::Update as LiveUpdate;
 use crate::remember_keyed;
 use leptoskit_skribble::ink::tone_class;
 use openbudget_api::Account;
@@ -215,6 +218,7 @@ struct Page {
 	loading: bool,
 	failed: bool,
 	loaded: bool,
+	pages: usize,
 	request: u64,
 }
 
@@ -289,12 +293,19 @@ impl Ledger {
 		// read again.
 		let revision = ctx.session.jot().revision();
 		let seen = remember_keyed(&key, || revision);
-		if seen.get_untracked() != revision {
+		let newer = live::observe(
+			&ctx.route.entity_id,
+			&key,
+			Area::Register,
+			ctx.route.sheet.is_some() || ledger.busy() || ledger.page.with(|p| p.loading),
+		);
+		if seen.get_untracked() != revision || newer == LiveUpdate::Refresh {
 			seen.set(revision);
-			ledger.load(false);
+			ledger.read(false, newer == LiveUpdate::Refresh);
 			ledger.refresh_balances();
 		}
-		remember_keyed(&scope, || {
+		let categories_at = live::stamp(&ctx.route.entity_id, Area::Plan);
+		remember_keyed(&(&scope, categories_at), || {
 			let categories = ledger.categories;
 			let session = ctx.session.clone();
 			let entity = ctx.route.entity_id.clone();
@@ -373,6 +384,10 @@ impl Ledger {
 	}
 
 	pub(super) fn load(&self, append: bool) {
+		self.read(append, false);
+	}
+
+	fn read(&self, append: bool, quiet: bool) {
 		let Some(previous) = self.page.try_get_untracked() else {
 			return;
 		};
@@ -396,11 +411,12 @@ impl Ledger {
 			query.cursor = previous.cursor;
 		}
 		let request = previous.request + 1;
+		let pages = if quiet { previous.pages.max(1) } else { 1 };
 		#[cfg(all(target_arch = "wasm32", feature = "web"))]
 		let started = js_sys::Date::now();
 		self.page.update(|page| {
 			page.request = request;
-			page.loading = true;
+			page.loading = !quiet;
 			page.failed = false;
 		});
 		let ledger = self.clone();
@@ -410,8 +426,19 @@ impl Ledger {
 				.ctx
 				.session
 				.request(move |client, token| {
-					let query = query.clone();
-					async move { client.list_transactions(&token, &query).await }
+					let mut query = query.clone();
+					async move {
+						let mut result = client.list_transactions(&token, &query).await?;
+						let mut loaded = 1;
+						while loaded < pages && result.next_cursor.is_some() {
+							query.cursor = result.next_cursor.take();
+							let next = client.list_transactions(&token, &query).await?;
+							result.items.extend(next.items);
+							result.next_cursor = next.next_cursor;
+							loaded += 1;
+						}
+						Ok((result, loaded))
+					}
 				})
 				.await;
 			#[cfg(all(target_arch = "wasm32", feature = "web"))]
@@ -425,7 +452,7 @@ impl Ledger {
 				return;
 			}
 			match result {
-				Ok(result) => {
+				Ok((result, loaded)) => {
 					let rows: Vec<_> = result
 						.items
 						.into_iter()
@@ -437,6 +464,7 @@ impl Ledger {
 						} else {
 							Arc::make_mut(&mut page.rows).extend(rows);
 						}
+						page.pages = if append { page.pages + 1 } else { loaded };
 						page.cursor = result.next_cursor;
 						page.loading = false;
 						page.loaded = true;
@@ -445,7 +473,7 @@ impl Ledger {
 				Err(_) => {
 					ledger.page.update(|page| {
 						page.loading = false;
-						page.failed = true;
+						page.failed = !quiet;
 					})
 				}
 			}
@@ -463,6 +491,10 @@ impl Ledger {
 			return;
 		}
 		self.page.update(|page| {
+			// An earlier background read cannot overwrite this local edit.
+			if !page.loading {
+				page.request += 1;
+			}
 			let rows = Arc::make_mut(&mut page.rows);
 			match mutation {
 				Mutation::Account(_) | Mutation::Batch(_) => {}

@@ -1,6 +1,9 @@
 //! The navigation and viewport shared by signed-in budget routes.
 
 use leptoskit::prelude::*;
+use crate::services::live;
+use crate::services::live::Area;
+use crate::services::live::Update as LiveUpdate;
 
 use crate::components::budget_shell::Shell;
 use crate::navigation::entity_id;
@@ -23,7 +26,16 @@ pub fn Layout(route: &Route, navigation: &Navigation, children: Children) -> Ele
 		return View().children(children);
 	};
 	let entity_id = entity_id(route).expect("a budget layout has an entity parameter");
+	let nav = navigation.clone();
+	live::watch(&session, navigation, &entity_id, move || {
+		nav.replace(crate::routes::Budgets::new())
+	});
 	let entity = session.budget_entity(&entity_id);
+	if live::observe(&entity_id, &session.generation(), Area::Header, false) == LiveUpdate::Refresh
+	{
+		ASKED.with_borrow_mut(|asked| asked.remove(&(session.generation(), entity_id.clone())));
+		read_entity(&session, &entity_id);
+	}
 	if entity.is_none() && reads_entity_for_header() {
 		// Every screen's header names its budget. Plan reads the budget with
 		// its month, but a screen opened directly, or after a reload, reads
@@ -47,6 +59,15 @@ pub fn Layout(route: &Route, navigation: &Navigation, children: Children) -> Ele
 		&& !session.sidebar_collapsed.get()
 	{
 		accounts.ensure(&session, navigation, &entity_id);
+		if live::observe(
+			&entity_id,
+			&session.generation(),
+			Area::Accounts,
+			accounts.is_loading(),
+		) == LiveUpdate::Refresh
+		{
+			accounts.refresh(&session, &entity_id);
+		}
 	}
 
 	Shell {

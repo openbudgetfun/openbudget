@@ -12,6 +12,9 @@ use chrono::NaiveDate;
 use leptoskit::native::FocusRequest;
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
+use crate::services::live;
+use crate::services::live::Area;
+use crate::services::live::Update as LiveUpdate;
 use openbudget_messages::En;
 use openbudget_messages::Messages;
 use crate::remember_keyed;
@@ -277,7 +280,7 @@ struct Entry {
 	posted_here: RwSignal<bool>,
 }
 
-fn load(session: session::Session, navigation: Navigation, route: JournalDetail, entry: Entry) {
+fn load(session: session::Session, navigation: Navigation, route: JournalDetail, entry: Entry, quiet: bool) {
 	let Entry {
 		data,
 		receipts,
@@ -291,10 +294,12 @@ fn load(session: session::Session, navigation: Navigation, route: JournalDetail,
 		return;
 	}
 	busy.set(true);
-	data.set(None);
-	act.set(Act::Idle);
-	receipts.set(ReceiptLoad::Loading);
-	status.set("Loading book entry…".into());
+	if !quiet || data.get_untracked().is_none() {
+		data.set(None);
+		act.set(Act::Idle);
+		receipts.set(ReceiptLoad::Loading);
+		status.set("Loading book entry…".into());
+	}
 	let generation = session.generation();
 	let memory = session.books_memory();
 	tasks::spawn(async move {
@@ -370,10 +375,15 @@ fn load(session: session::Session, navigation: Navigation, route: JournalDetail,
 			Ok(Some((value, day, incomplete))) => {
 				entry.incomplete.set(incomplete);
 				data.set(Some(value));
-				today.set(day);
+				if act.get_untracked() == Act::Idle {
+					today.set(day);
+				}
 				status.set(String::new());
 			}
 			Ok(None) | Err(_) => {
+				if result.is_ok() {
+					data.set(None);
+				}
 				status.set(if result.is_ok() {
 					"Journal not found in this entity.".into()
 				} else {
@@ -491,7 +501,7 @@ fn post(
 					});
 				entry.busy.set(false);
 				entry.posted_here.set(true);
-				load(session, navigation, route, entry);
+				load(session, navigation, route, entry, false);
 			}
 			Err(error) => entry.act.set(Act::Failed(mutation_message(&error, true))),
 		}
@@ -1056,7 +1066,7 @@ pub fn Page(route: &JournalDetail, navigation: &Navigation) -> Element {
 	{
 		let (session, navigation, route) = (session.clone(), navigation.clone(), route.clone());
 		let _started = remember_keyed(&key, move || {
-			load(session, navigation, route, entry);
+			load(session, navigation, route, entry, false);
 			true
 		});
 	}
@@ -1064,10 +1074,19 @@ pub fn Page(route: &JournalDetail, navigation: &Navigation) -> Element {
 		let (session, navigation, route) = (session.clone(), navigation.clone(), route.clone());
 		move || {
 			if !entry.busy.get_untracked() {
-				load(session.clone(), navigation.clone(), route.clone(), entry)
+				load(session.clone(), navigation.clone(), route.clone(), entry, false)
 			}
 		}
 	};
+	let update = live::observe(
+		&route.entity_id,
+		&key,
+		Area::Books,
+		entry.busy.get() || !matches!(entry.act.get(), Act::Idle),
+	);
+	if update == LiveUpdate::Refresh {
+		load(session.clone(), navigation.clone(), route.clone(), entry, true);
+	}
 	if let Some(day) = entry.today.get()
 		&& let Some(picker) =
 			entry
@@ -1089,7 +1108,7 @@ pub fn Page(route: &JournalDetail, navigation: &Navigation) -> Element {
 	let header = data
 		.as_ref()
 		.map(|data| heading(data, wide.then(close), None));
-	let mut body = View().class("gap-6");
+	let mut body = View().class("gap-6").children(update.notice());
 	if entry.busy.get() && !message.is_empty() {
 		body = body.child(calm::status(message.clone()));
 	} else if !message.is_empty() && data.is_some() {

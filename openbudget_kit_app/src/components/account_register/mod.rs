@@ -45,6 +45,9 @@ use leptoskit::native::Role;
 use leptoskit::native::shortcut::Shortcut;
 use leptoskit::native::shortcut::use_shortcut;
 use leptoskit::prelude::*;
+use crate::services::live;
+use crate::services::live::Area;
+use crate::services::live::Update as LiveUpdate;
 use crate::remember_keyed;
 use leptoskit_skribble::ink::tone_class;
 use openbudget_api::Account;
@@ -152,12 +155,18 @@ pub(crate) fn page(route: &Accounts, navigation: &Navigation) -> Element {
 	let wide = wide_register();
 	let accounts = BudgetAccounts::for_budget(&session, &route.entity_id);
 	accounts.ensure(&session, navigation, &route.entity_id);
+	let newer = live::observe(
+		&route.entity_id,
+		&session.generation(),
+		Area::Register,
+		route.sheet.is_some() || accounts.is_loading(),
+	);
 	// Back from another app or tab: balances may have moved there.
 	if crate::services::foreground::came_back(&(
 		session.generation(),
 		&route.entity_id,
 		"accounts",
-	)) {
+	)) || newer == LiveUpdate::Refresh {
 		accounts.refresh(&session, &route.entity_id);
 	}
 	let memory = session.register_memory().for_budget(&route.entity_id);
@@ -278,6 +287,7 @@ pub(crate) fn page(route: &Accounts, navigation: &Navigation) -> Element {
 		.class(BODY)
 		.class(paper_ground())
 		.class("min-h-0 h-full w-full")
+		.children(newer.notice())
 		.child(body)
 }
 
@@ -667,7 +677,12 @@ fn net_worth_trend(ctx: &Context) -> Option<Element> {
 		&("net-worth", session.generation(), &entity),
 		|| None::<openbudget_api::NetWorthHistory>,
 	);
-	let read_key = ("net-worth-read", session.generation(), entity.clone());
+	let read_key = (
+		"net-worth-read",
+		session.generation(),
+		entity.clone(),
+		live::stamp(&entity, Area::Accounts),
+	);
 	remember_keyed(&read_key, move || {
 		tasks::spawn(async move {
 			let (from, to) = (from.to_string(), today.to_string());
@@ -1038,7 +1053,9 @@ fn load_balances(ctx: &Context, account_id: &str, balances: RwSignal<Balances>) 
 	let session = ctx.session.clone();
 	let account_id = account_id.to_owned();
 	let generation = session.generation();
-	balances.set(Balances::Loading);
+	if !matches!(balances.get_untracked(), Balances::Ready(_)) {
+		balances.set(Balances::Loading);
+	}
 	tasks::spawn(async move {
 		let result = session
 			.request(move |client, token| {
@@ -1049,6 +1066,8 @@ fn load_balances(ctx: &Context, account_id: &str, balances: RwSignal<Balances>) 
 		if balances.try_get_untracked().is_some() && session.generation() == generation {
 			balances.set(match result {
 				Ok(value) => Balances::Ready(value),
+				// Balances already shown stay when a re-read fails.
+				Err(_) if matches!(balances.get_untracked(), Balances::Ready(_)) => return,
 				Err(_) => Balances::Failed,
 			});
 		}

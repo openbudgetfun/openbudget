@@ -900,6 +900,7 @@
   "bankLinkBannerOpen": "Review bank connections",
   "bankLinkFixHint": "If the bank keeps failing, sign in to it on its own site to check for messages, then choose Sync now.",
   "appTitle": "OpenBudget",
+  "liveDraft": "This budget changed on another device or by another member. What you typed is kept; the latest figures appear once you save or close this.",
   "authApple": "Continue with Apple",
   "authGoogle": "Continue with Google",
   "authProviderConflict": "This email already belongs to an account. Sign in the way you did before.",

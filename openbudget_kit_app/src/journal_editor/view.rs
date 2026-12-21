@@ -96,7 +96,14 @@ pub(super) fn render(screen: &Screen, title: &str) -> Element {
 		"New entry"
 	};
 	let leave = screen.clone();
+	let changes = crate::services::live::observe(
+		&screen.entity_id,
+		&screen.journal_id,
+		crate::services::live::Area::Books,
+		true,
+	);
 	let header = View()
+		.children(changes.notice())
 		.class("gap-1")
 		.child(
 			calm::back_action(label)

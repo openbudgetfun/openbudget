@@ -17,6 +17,9 @@ use leptoskit::native::Role;
 use leptoskit::native::reactive::Show;
 use leptoskit::prelude::*;
 use crate::remember_keyed;
+use crate::services::live;
+use crate::services::live::Area;
+use crate::services::live::Update as LiveUpdate;
 use leptoskit::reactive::batch;
 use leptoskit_router::Route;
 use leptoskit_skribble::ink::tone_class;
@@ -1439,6 +1442,16 @@ fn transmit_private(page: Guide, message: String) {
 /// Reads the suggestions waiting for a yes, and the budget months their
 /// moves touch, so each card can say what changes.
 fn load_proposals(page: Guide) {
+	read_proposals_into(page, false);
+}
+
+/// Reads the suggestions again because the budget changed elsewhere. A read
+/// that fails keeps the cards on screen and says nothing.
+fn refresh_proposals(page: Guide) {
+	read_proposals_into(page, true);
+}
+
+fn read_proposals_into(page: Guide, quiet: bool) {
 	let Some(generation) = page.proposals.try_update(|p| {
 		p.generation += 1;
 		p.generation
@@ -1454,6 +1467,9 @@ fn load_proposals(page: Guide) {
 			.try_with_untracked(|p| p.generation == generation)
 			.unwrap_or(false);
 		if session.generation() != account_generation || !ours || !page.here() {
+			return;
+		}
+		if quiet && listed.is_err() {
 			return;
 		}
 		store_proposals(&page, listed, months);
@@ -2751,6 +2767,12 @@ pub fn Page(route: &Assistant, navigation: &Navigation) -> Element {
 		refresh(init);
 		true
 	});
+	// Suggestions another device, member or connected AI app wrote appear
+	// without a reload; while one is being applied or undone they wait.
+	let acting = page.proposal_action.with(|a| a.acting.is_some() || a.undoing);
+	if live::observe(&page.entity, &state_key, Area::Proposals, acting) == LiveUpdate::Refresh {
+		refresh_proposals(page.clone());
+	}
 	let wide = navigation::table_width();
 	let beside = navigation::inspector_docks();
 	let focus = FocusRequest::new();

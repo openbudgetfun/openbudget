@@ -21,6 +21,9 @@ use chrono::Months;
 use chrono::NaiveDate;
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
+use crate::services::live;
+use crate::services::live::Area;
+use crate::services::live::Update as LiveUpdate;
 use crate::remember_keyed;
 use leptoskit_router::Route;
 use leptoskit_skribble::FillStyle;
@@ -468,9 +471,21 @@ struct Screen {
 
 impl Screen {
 	fn load(self, session: session::Session, navigation: Navigation, route: Reflect) {
+		self.read_report(session, navigation, route, false);
+	}
+
+	fn read_report(
+		self,
+		session: session::Session,
+		navigation: Navigation,
+		route: Reflect,
+		quiet: bool,
+	) {
 		let request = self.request.get_untracked().wrapping_add(1);
 		self.request.set(request);
-		self.report.set(Load::Loading);
+		if !quiet {
+			self.report.set(Load::Loading);
+		}
 		let known = self.budget.get_untracked();
 
 		tasks::spawn(async move {
@@ -516,6 +531,7 @@ impl Screen {
 			}
 			match result {
 				Ok(report) => self.report.set(Load::Ready(Arc::new(report))),
+				Err(_) if quiet => {}
 				Err(_) => self.report.set(Load::Failed),
 			}
 		});
@@ -712,7 +728,7 @@ fn pace(session: &session::Session, entity_id: &str, budget: &Budget) -> Option<
 	let current = budget.current;
 	let scope = (session.generation(), entity_id.to_owned(), month_key(current));
 	let result = remember_keyed(&scope, || None::<Option<Arc<Pace>>>);
-	let _started = remember_keyed(&scope, {
+	let _started = remember_keyed(&(&scope, live::stamp(entity_id, Area::Reports)), {
 		let session = session.clone();
 		let entity_id = entity_id.to_owned();
 		let currency = budget.currency.clone();
@@ -741,6 +757,10 @@ fn pace(session: &session::Session, entity_id: &str, budget: &Budget) -> Option<
 						})
 						.await
 					else {
+						// A re-read that fails keeps the pace already shown.
+						if result.try_get_untracked().flatten().flatten().is_some() {
+							return;
+						}
 						break;
 					};
 					items.extend(page.items);
@@ -2282,6 +2302,9 @@ pub fn Page(route: &Reflect, navigation: &Navigation) -> Element {
 			screen.load(session, navigation, route);
 			true
 		});
+	}
+	if live::observe(&route.entity_id, &want, Area::Reports, false) == LiveUpdate::Refresh {
+		screen.read_report(session.clone(), navigation.clone(), route.clone(), true);
 	}
 	let as_table = remember_keyed(&key, || false);
 	let show_all = remember_keyed(&want, || false);

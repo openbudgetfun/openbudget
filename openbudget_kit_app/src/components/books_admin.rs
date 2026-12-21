@@ -10,6 +10,9 @@ use crate::services::session::Session;
 use crate::services::tasks;
 use chrono::NaiveDate;
 use leptoskit::prelude::*;
+use crate::services::live;
+use crate::services::live::Area;
+use crate::services::live::Update as LiveUpdate;
 use openbudget_api::Error;
 use openbudget_api::ledger::AuditEvent;
 use openbudget_api::ledger::CreateLedgerAccount;
@@ -39,7 +42,9 @@ struct Panel {
 impl Panel {
 	fn read_lock(&self) {
 		let panel = self.clone();
-		panel.lock.set(None);
+		if !matches!(panel.lock.get_untracked(), Some(Ok(_))) {
+			panel.lock.set(None);
+		}
 		tasks::spawn(async move {
 			let result = panel
 				.session
@@ -59,6 +64,10 @@ impl Panel {
 					}
 				})
 				.await;
+			// A lock date already shown stays when a re-read fails.
+			if result.is_err() && matches!(panel.lock.try_get_untracked(), Some(Some(Ok(_)))) {
+				return;
+			}
 			let _ = panel.lock.try_set(Some(result.map_err(|_| ())));
 		});
 	}
@@ -266,6 +275,15 @@ pub(crate) fn controls(
 	};
 	let initial = panel.clone();
 	remember_keyed(&("read", key), move || initial.read_lock());
+	if live::observe(
+		id,
+		&key,
+		Area::Books,
+		panel.busy.get() || panel.lock.get().is_none(),
+	) == LiveUpdate::Refresh
+	{
+		panel.read_lock();
+	}
 	let problem = |field| {
 		panel
 			.error
@@ -353,6 +371,13 @@ pub(crate) fn controls(
 		let code = remember_keyed(&("code", key), String::new);
 		let name = remember_keyed(&("name", key), String::new);
 		let kind = remember_keyed(&("kind", key), || "asset");
+		let newer = live::observe(
+			id,
+			&key,
+			Area::Books,
+			!code.get().is_empty() || !name.get().is_empty(),
+		);
+		view = view.children(newer.notice());
 		let archive = remember_keyed(&("archive", key), || None::<String>);
 		let error = panel.error;
 		view = view.child(

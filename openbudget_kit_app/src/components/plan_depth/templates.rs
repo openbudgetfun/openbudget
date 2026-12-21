@@ -18,6 +18,9 @@ use crate::components::calm_forms::submits;
 use crate::components::plan_money::Money;
 use crate::components::sketch;
 use crate::remember_keyed;
+use crate::services::live;
+use crate::services::live::Area;
+use crate::services::live::Update as LiveUpdate;
 use crate::services::tasks;
 use crate::theme::TEXT_INK_2;
 
@@ -30,9 +33,13 @@ fn list_state(depth: &Depth, entity: &str) -> RwSignal<List> {
 	)
 }
 
-/// Reads the budget's templates into `state`.
+/// Reads the budget's templates into `state`. A list already shown stays
+/// in place while it is read again, and stays if that read fails.
 fn load(depth: &Depth, entity: &str, state: RwSignal<List>) {
-	state.set(Read::Reading);
+	let shown = matches!(state.get_untracked(), Read::Done(_));
+	if !shown {
+		state.set(Read::Reading);
+	}
 	let session = depth.session.clone();
 	let entity = entity.to_owned();
 	tasks::spawn(async move {
@@ -44,6 +51,7 @@ fn load(depth: &Depth, entity: &str, state: RwSignal<List>) {
 			.await;
 		let _ = state.try_set(match result {
 			Ok(rows) => Read::Done(std::sync::Arc::new(rows)),
+			Err(_) if shown => return,
 			Err(_) => Read::Failed,
 		});
 	});
@@ -119,6 +127,12 @@ pub(super) fn sheet(depth: &Depth, month: &BudgetMonth, money: &Money) -> Elemen
 	);
 	let busy = depth.busy.get();
 	let name = draft.get().trim().to_owned();
+	// Another device or member changed the plan: read the list again, unless
+	// a name is being typed or a write is running, which wait and say so.
+	let newer = live::observe(&entity, "plan-templates", Area::Plan, busy || !name.is_empty());
+	if newer == LiveUpdate::Refresh {
+		load(depth, &entity, state);
+	}
 	let reason = if name.is_empty() {
 		Some(En.plan_template_name_needed().to_owned())
 	} else if busy {
@@ -240,6 +254,7 @@ pub(super) fn sheet(depth: &Depth, month: &BudgetMonth, money: &Money) -> Elemen
 			reason,
 		))
 		.children(depth.notice())
+		.children(newer.notice())
 		.child(calm::rule(calm::Rule::Light))
 		.child(list)
 }
