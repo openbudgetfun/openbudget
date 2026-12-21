@@ -331,10 +331,15 @@ impl Drop for Flight<'_> {
 }
 
 #[cfg(test)]
-pub(super) fn pending(state: &BackendState) -> Option<Day> {
-	let date = next(state)?;
-	drop(Flight::claim(state, date)?);
-	Some(date)
+pub(super) fn pending(state: &BackendState) -> Vec<Day> {
+	let cache = state.fx_cache.read().unwrap();
+	let mut dates: Vec<Day> = cache
+		.iter()
+		.filter(|((tag, _), status)| tag == "backfill" && status.is_empty())
+		.map(|((_, date), _)| date.parse().unwrap())
+		.collect();
+	dates.sort();
+	dates
 }
 async fn quote(
 	state: &BackendState,

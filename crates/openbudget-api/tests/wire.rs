@@ -3508,6 +3508,7 @@ async fn budget_summaries_carry_home_counts_when_the_server_sends_them() {
 	assert_eq!(old.overspent_envelope_count, None);
 	assert_eq!(old.due_recurring_count, None);
 	assert_eq!(old.role, None);
+}
 
 #[tokio::test]
 async fn quote_metadata_and_structured_miss() {

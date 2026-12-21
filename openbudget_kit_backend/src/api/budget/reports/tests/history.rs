@@ -73,9 +73,9 @@ async fn two_fact_sources_one_fx_query() {
 	b.rates("2024-01-31", &[("EUR", "0.9"), ("GBP", "0.8")])
 		.await;
 	let p = measured(history(&b, "2024-01-01", "2024-01-31", "month"), BOTH).await;
-	assert_eq!(p[0]["netWorthMinor"], 265556);
-	assert_eq!(p[0]["assetsMinor"], 265556);
-	assert_eq!(p[0]["isComplete"], true);
+	assert_eq!(single(&p)["netWorthMinor"], 265556);
+	assert_eq!(single(&p)["assetsMinor"], 265556);
+	assert_eq!(single(&p)["isComplete"], true);
 }
 #[tokio::test]
 async fn seven_days_exclusive_backfill() {
@@ -87,8 +87,7 @@ async fn seven_days_exclusive_backfill() {
 	assert_eq!(values(&p, "date"), json!(["2024-01-09", "2024-01-10"]));
 	assert_eq!(values(&p, "netWorthMinor"), json!([1111, 0]));
 	assert_eq!(values(&p, "isComplete"), json!([true, false]));
-	assert_eq!(fx::pending(&b.state), Some(day("2024-01-10")));
-	assert!(fx::pending(&b.state).is_none());
+	assert_eq!(fx::pending(&b.state), [day("2024-01-10")]);
 }
 #[tokio::test]
 async fn two_missing_one_backfill() {
@@ -98,45 +97,41 @@ async fn two_missing_one_backfill() {
 		b.movement(&a, OPEN, 1000).await;
 	}
 	let p = history(&b, "2024-01-05", "2024-01-05", "day").await;
-	assert_eq!(p[0]["netWorthMinor"], 0);
-	assert_eq!(p[0]["isComplete"], false);
-	assert_eq!(fx::pending(&b.state), Some(day("2024-01-05")));
-	assert!(fx::pending(&b.state).is_none());
+	assert_eq!(single(&p)["netWorthMinor"], 0);
+	assert_eq!(single(&p)["isComplete"], false);
+	assert_eq!(fx::pending(&b.state), [day("2024-01-05")]);
 }
 #[tokio::test]
 async fn edit_delete_late_import_follow_live_facts() {
 	let b = Book::new().await;
 	let a = b.cash("USD", 0).await;
-	let mut opening = b.movement(&a, OPEN, 1000).await;
+	let opening = b.movement(&a, OPEN, 1000).await;
 	let mid = b.movement(&a, "2024-01-02", 500).await;
-	let read = || {
-		async {
-			values(
-				&history(&b, "2024-01-01", "2024-01-03", "day").await,
-				"netWorthMinor",
-			)
-		}
+	let read = || async {
+		values(
+			&history(&b, "2024-01-01", "2024-01-03", "day").await,
+			"netWorthMinor",
+		)
 	};
 	assert_eq!(read().await, json!([1000, 1500, 1500]));
-	opening.amount_minor = 1200;
-	opening.save(b.db()).await.unwrap();
+	b.write("transaction","update",json!({"transactionId":opening.id,"input":{"accountId":a.id,"date":OPEN,"amountMinor":1200,"description":"Edited","lines":[]}})).await;
 	assert_eq!(read().await, json!([1200, 1700, 1700]));
-	mid.destroy(b.db()).await.unwrap();
+	b.write("transaction", "delete", json!({"transactionId":mid.id}))
+		.await;
 	assert_eq!(read().await, json!([1200, 1200, 1200]));
-	let mut import = b.movement(&a, "2024-01-03", 300).await;
-	import.external_id = Some("import:1".into());
-	import.save(b.db()).await.unwrap();
+	let result=b.write("transaction","importRows",json!({"accountId":a.id,"rows":[{"date":"2024-01-03","description":"Imported","externalId":"import:1","amountMinor":300}]})).await;
+	assert_eq!(result["insertedCount"], 1);
 	assert_eq!(read().await, json!([1200, 1200, 1500]));
 }
 #[tokio::test]
 async fn current_and_one_point_agree() {
 	let b = Book::new().await;
-	let a = b.cash("USD", 700).await;
+	let a = b.cash("USD", 0).await;
 	b.movement(&a, "2026-01-01", 1000).await;
 	b.movement(&a, "2026-02-01", -300).await;
-	let eur = b.cash("EUR", 500).await;
+	let eur = b.cash("EUR", 0).await;
 	b.movement(&eur, "2026-03-01", 500).await;
-	let house = property(&b, "GBP", 200000).await;
+	let house = property(&b, "GBP", 0).await;
 	b.value(&house, "2026-04-01", 200000).await;
 	b.rates(TODAY, &[("EUR", "0.9"), ("GBP", "0.8")]).await;
 	let v = b.current().await;
@@ -148,18 +143,17 @@ async fn current_and_one_point_agree() {
 		"netWorthMinor",
 		"isComplete",
 	] {
-		assert_eq!(v[k], p[0][k])
+		assert_eq!(v[k], single(&p)[k])
 	}
 	assert_eq!(v["netWorthMinor"], 251256);
 }
 #[tokio::test]
-async fn competing_valuation_uses_one_snapshot() {
+async fn sqlite_writer_commits_after_the_reader() {
 	// Kit starts SQLite transactions with BEGIN IMMEDIATE. The competing
 	// write starts between the two reads and commits once the reader exits.
 	let dir = tempfile::tempdir().unwrap();
 	let url = format!("sqlite://{}", dir.path().join("history.db").display());
 	let db = connect_and_migrate(&url, 2).await.unwrap();
-	let writer = Db::connect(&url).await.unwrap();
 	let user = user(&db).await;
 	let e = entity(&db, user, 0).await;
 	let b = Book {
@@ -181,18 +175,16 @@ async fn competing_valuation_uses_one_snapshot() {
 	let signal = std::sync::Arc::new(tokio::sync::Notify::new());
 	let write = async {
 		signal.notified().await;
-		NewAccountValuation {
-			account_id: house.id,
-			valuation_date: midnight(day("2024-01-05")),
-			value_minor: 999999,
-			source: "manual".into(),
-			note: None,
-		}
-		.insert(&writer)
-		.await
-		.unwrap()
+		b.value(&house, "2024-01-05", 999999).await;
+		AccountValuation::query()
+			.filter(|v| {
+				v.account_id.eq(house.id) & v.valuation_date.eq(midnight(day("2024-01-05")))
+			})
+			.one(b.db())
+			.await
+			.unwrap()
 	};
-	let (first, committed) = tokio::join!(WRITER.scope(signal.clone(), read()), write);
+	let (first, committed) = tokio::join!(WRITER.scope((signal.clone(), None), read()), write);
 	assert_eq!(committed.value_minor, 999999);
 	assert_eq!(values(&first, "netWorthMinor"), json!([100100, 100100]));
 	assert_eq!(

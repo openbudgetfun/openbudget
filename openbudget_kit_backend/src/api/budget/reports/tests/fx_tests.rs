@@ -4,6 +4,7 @@ use url::Url;
 
 use super::*;
 
+const FIRST: &str = "2026-03-01";
 const D: &str = "2026-03-09";
 const TODAY: &str = "2026-03-10";
 fn clock() -> Time {
@@ -65,6 +66,11 @@ async fn stored(s: &BackendState) -> Vec<FxRate> {
 
 #[test]
 fn positive_and_exponents() {
+	let (_, rates) = provider::parse(r#"{"data":{"AUD":1,"GBP":0.9,"EUR":1e-7,"KWD":"0.307","JPY":"150","CHF":"1e-7","CAD":" 123456.789 "}}"#, clock()).unwrap();
+	assert_eq!(
+		json!(rates),
+		json!({"USD":"1","AUD":"1","GBP":"0.9","EUR":"0.0000001","KWD":"0.307","JPY":"150","CHF":"0.0000001","CAD":"123456.789"})
+	);
 	for (s, want) in [
 		("1", "1"),
 		("0.9", "0.9"),
@@ -172,10 +178,10 @@ fn latest_without_filter() {
 
 #[tokio::test]
 async fn identity_only_for_same_currency() {
-	let s = state(false).await;
+	let s = state(true).await;
 	assert_eq!(
-		quote(&s, " gbp ", "GBP", D).await.unwrap(),
-		json!({"fromCurrencyCode":"GBP","toCurrencyCode":"GBP","rate":"1","rateDate":D,"source":"identity","fetchedAt":null,"isStale":false})
+		quote(&s, " gbp ", "GBP", FIRST).await.unwrap(),
+		json!({"fromCurrencyCode":"GBP","toCurrencyCode":"GBP","rate":"1","rateDate":FIRST,"source":"identity","fetchedAt":null,"isStale":false})
 	);
 }
 #[tokio::test]
@@ -259,8 +265,7 @@ async fn exclusive_cutoff() {
 			.code,
 		"FxRateUnavailableException"
 	);
-	assert_eq!(fx::pending(&s), Some(day("2026-02-08")));
-	assert_eq!(fx::pending(&s), None);
+	assert_eq!(fx::pending(&s), [day("2026-02-08")]);
 }
 #[tokio::test]
 async fn stale_after_two_days_or_48_hours() {
@@ -282,37 +287,40 @@ async fn stale_after_two_days_or_48_hours() {
 }
 #[tokio::test]
 async fn missing_side_requests_backfill() {
-	let s = state(false).await;
-	rows(&s, D, &[("EUR", "0.9")]).await;
+	let s = state(true).await;
+	rows(&s, FIRST, &[("EUR", "0.9")]).await;
 	assert_eq!(
-		quote(&s, "EUR", "JPY", D).await.unwrap_err().code,
+		quote(&s, "EUR", "JPY", FIRST).await.unwrap_err().code,
 		"FxRateUnavailableException"
 	);
-	assert_eq!(fx::pending(&s), Some(day(D)));
-	assert_eq!(fx::pending(&s), None);
+	assert_eq!(fx::pending(&s), [day(FIRST)]);
 	assert!(stored(&s).await.iter().all(|x| x.currency_code != "JPY"));
 }
 #[tokio::test]
 async fn backfill_exact_day() {
 	let s = state(true).await;
-	rows(&s, D, &[("EUR", "0.9")]).await;
+	rows(&s, FIRST, &[("EUR", "0.9")]).await;
 	let fake = Fake::new(
 		r#"{"meta":{"last_updated_at":"2026-03-10T09:00:00Z"},"data":{"USD":"1","EUR":"0.9","JPY":"150"}}"#,
 	);
-	provider::refresh(&s, &fake, Some(day(D)), clock())
+	provider::refresh(&s, &fake, Some(day(FIRST)), clock())
 		.await
 		.unwrap();
-	let q = quote(&s, "EUR", "JPY", D).await.unwrap();
+	let q = quote(&s, "EUR", "JPY", FIRST).await.unwrap();
 	assert_eq!(q["rate"], "166.666666667");
-	assert_eq!(q["rateDate"], D);
+	assert_eq!(q["rateDate"], FIRST);
 	let calls = fake.calls.lock().unwrap();
 	assert_eq!(calls.len(), 1);
-	assert!(calls[0].query_pairs().any(|(k, v)| k == "date" && v == D));
+	assert!(
+		calls[0]
+			.query_pairs()
+			.any(|(k, v)| k == "date" && v == FIRST)
+	);
 }
 #[tokio::test]
 async fn failed_history_writes_nothing() {
 	let s = state(true).await;
-	let err = provider::refresh(&s, &Fake::new(""), Some(day(D)), clock())
+	let err = provider::refresh(&s, &Fake::new(""), Some(day(FIRST)), clock())
 		.await
 		.unwrap_err();
 	assert_eq!(err.code, "ValidationException");
@@ -322,8 +330,10 @@ async fn failed_history_writes_nothing() {
 #[tokio::test]
 async fn unusable_backfill_never_fabricates() {
 	let s = state(true).await;
-	let fake = Fake::new(r#"{"data":{"USD":"1","JPY":"0","EUR":"not-a-rate"}}"#);
-	provider::refresh(&s, &fake, Some(day(D)), clock())
+	let fake = Fake::new(
+		r#"{"meta":{"last_updated_at":"2026-03-10T09:00:00Z"},"data":{"USD":"1","JPY":"0","EUR":"not-a-rate"}}"#,
+	);
+	provider::refresh(&s, &fake, Some(day(FIRST)), clock())
 		.await
 		.unwrap();
 	assert!(stored(&s).await.is_empty());
@@ -398,9 +408,9 @@ async fn cached_by_pair_and_day() {
 #[tokio::test]
 async fn unsupported_and_non_civil() {
 	let s = state(false).await;
-	for (c, d) in [("ZZZ", D), ("GBP", "2026-03-09T12:00:00Z")] {
+	for (c, t, d) in [("ZZZ", "USD", D), ("USD", "GBP", "2026-03-09T12:00:00Z")] {
 		assert_eq!(
-			quote(&s, c, "USD", d).await.unwrap_err().code,
+			quote(&s, c, t, d).await.unwrap_err().code,
 			"ValidationException"
 		)
 	}
@@ -453,17 +463,23 @@ async fn scheduled_refresh_needs_credentials() {
 #[tokio::test]
 async fn scheduled_backfill_requested_day() {
 	let s = state(true).await;
-	let fake = Fake::new(r#"{"data":{"GBP":"0.8"}}"#);
-	provider::scheduled(&s, &fake, Some(day(D)), clock())
+	let fake = Fake::new(
+		r#"{"meta":{"last_updated_at":"2026-03-10T09:00:00Z"},"data":{"USD":"1","GBP":"0.8"}}"#,
+	);
+	provider::scheduled(&s, &fake, Some(day(FIRST)), clock())
 		.await
 		.unwrap();
 	let rows = stored(&s).await;
 	assert_eq!(rows.len(), 2);
-	assert!(rows.iter().all(|r| r.rate_date == midnight(day(D))));
+	assert!(rows.iter().all(|r| r.rate_date == midnight(day(FIRST))));
 	let calls = fake.calls.lock().unwrap();
 	assert_eq!(calls.len(), 1);
 	assert_eq!(calls[0].path(), "/v3/historical");
-	assert!(calls[0].query_pairs().any(|(k, v)| k == "date" && v == D));
+	assert!(
+		calls[0]
+			.query_pairs()
+			.any(|(k, v)| k == "date" && v == FIRST)
+	);
 }
 #[tokio::test]
 async fn endpoint_refresh_latest_quote() {
@@ -482,8 +498,8 @@ async fn endpoint_refresh_latest_quote() {
 }
 #[tokio::test]
 async fn endpoint_unavailable_exception() {
-	let s = state(false).await;
-	let e = quote(&s, " eur ", "JPY", D).await.unwrap_err();
+	let s = state(true).await;
+	let e = quote(&s, " eur ", "JPY", FIRST).await.unwrap_err();
 	assert_eq!(e.code, "FxRateUnavailableException");
 	assert_eq!(e.message, "Exchange rate not available");
 	let response = axum::response::IntoResponse::into_response(e);
@@ -495,11 +511,10 @@ async fn endpoint_unavailable_exception() {
 		serde_json::from_slice::<Value>(&bytes).unwrap(),
 		json!({
 		"code":"FxRateUnavailableException","className":"FxRateUnavailableException","message":"Exchange rate not available",
-		"fromCurrencyCode":"EUR","toCurrencyCode":"JPY","date":"2026-03-09T00:00:00.000Z"
+		"fromCurrencyCode":"EUR","toCurrencyCode":"JPY","date":"2026-03-01T00:00:00.000Z"
 		})
 	);
-	assert_eq!(fx::pending(&s), Some(day(D)));
-	assert_eq!(fx::pending(&s), None);
+	assert_eq!(fx::pending(&s), [day(FIRST)]);
 }
 
 #[tokio::test]
@@ -547,7 +562,7 @@ async fn refresh_window_counts_failures_and_serves_the_stored_snapshot() {
 }
 
 #[tokio::test]
-async fn queue_is_bounded_and_never_admits_future_dates() {
+async fn queue_never_admits_future_dates() {
 	let s = state(true).await;
 	assert_eq!(
 		quote(&s, "GBP", "EUR", "2026-03-11")
@@ -557,10 +572,14 @@ async fn queue_is_bounded_and_never_admits_future_dates() {
 		"FxRateUnavailableException"
 	);
 	assert_eq!(fx::next(&s), None);
+}
+#[tokio::test]
+async fn backfill_queue_is_bounded() {
+	let s = state(true).await;
 	for i in 0..=fx::QUEUE_LIMIT {
 		fx::enqueue(&s, day(TODAY) - Duration::days(i as i64), clock());
 	}
-	let actual: Vec<_> = std::iter::from_fn(|| fx::pending(&s)).collect();
+	let actual: Vec<_> = fx::pending(&s);
 	let expected: Vec<_> = (0..400)
 		.rev()
 		.map(|i| day(TODAY) - Duration::days(i))
@@ -570,8 +589,8 @@ async fn queue_is_bounded_and_never_admits_future_dates() {
 
 #[derive(Default)]
 pub(super) struct Paused {
-	entered: tokio::sync::Notify,
-	release: tokio::sync::Notify,
+	pub(super) entered: tokio::sync::Notify,
+	pub(super) release: tokio::sync::Notify,
 }
 impl provider::Source for Paused {
 	async fn fetch(&self, _url: Url) -> Result<String> {
@@ -596,7 +615,11 @@ pub(super) async fn one_fetch(a: &BackendState, b: &BackendState) {
 		assert!(other.calls.lock().unwrap().is_empty());
 		paused.release.notify_one();
 	};
-	let (result, ()) = tokio::join!(fetch, attempt);
+	let (result, ()) = tokio::time::timeout(std::time::Duration::from_secs(15), async {
+		tokio::join!(fetch, attempt)
+	})
+	.await
+	.unwrap();
 	result.unwrap();
 	assert_eq!(fx::next(a), None);
 	assert_eq!(

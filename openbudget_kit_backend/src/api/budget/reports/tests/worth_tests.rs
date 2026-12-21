@@ -14,7 +14,10 @@ pub(super) async fn history(b: &Book, a: &str, z: &str, g: &str) -> Value {
 	v["points"].clone()
 }
 fn find<'a>(rows: &'a Value, k: &str, v: &str) -> &'a Value {
-	rows.as_array().unwrap().iter().find(|r| r[k] == v).unwrap()
+	let mut found = rows.as_array().unwrap().iter().filter(|r| r[k] == v);
+	let row = found.next().unwrap();
+	assert!(found.next().is_none());
+	row
 }
 pub(super) async fn property(b: &Book, c: &str, n: i64) -> Account {
 	b.account(&b.e, "property", c, n).await
@@ -89,17 +92,22 @@ async fn current_converts_every_exponent_once() {
 		"netWorthMinor",
 		"isComplete",
 	] {
-		assert_eq!(v["entities"][0][k], v[k])
+		assert_eq!(single(&v["entities"])[k], v[k])
 	}
 }
 #[tokio::test]
 async fn per_account_rounding_residue() {
 	let b = Book::new().await;
-	for _ in 0..2 {
-		b.cash("GBP", 3333).await;
-	}
+	let first = b.cash("GBP", 3333).await;
+	let second = b.cash("GBP", 3333).await;
 	b.rates(TODAY, &[("GBP", "0.8")]).await;
 	let v = b.current().await;
+	for id in [first.id, second.id] {
+		assert_eq!(
+			find(&v["accounts"], "accountId", &id.to_string())["convertedMinor"],
+			4166
+		);
+	}
 	assert_eq!(
 		values(&v["accounts"], "convertedMinor"),
 		json!([4166, 4166])
@@ -109,7 +117,7 @@ async fn per_account_rounding_residue() {
 		Some(8333)
 	);
 	assert_eq!(v["netWorthMinor"], 8332);
-	let r = &v["currencies"][0];
+	let r = single(&v["currencies"]);
 	assert_eq!(r["nativeMinor"], 6666);
 	assert_eq!(r["convertedMinor"], 8332);
 	assert_eq!(r["accountCount"], 2);
@@ -123,8 +131,8 @@ async fn kind_decides_side_overpaid_and_negative() {
 	assert_eq!(v["assetsMinor"], -800);
 	assert_eq!(v["liabilitiesMinor"], 1500);
 	assert_eq!(v["netWorthMinor"], 700);
-	assert_eq!(v["entities"][0]["liabilitiesMinor"], 1500);
-	assert_eq!(v["currencies"][0]["nativeMinor"], 700);
+	assert_eq!(single(&v["entities"])["liabilitiesMinor"], 1500);
+	assert_eq!(single(&v["currencies"])["nativeMinor"], 700);
 	assert_eq!(
 		find(&v["accounts"], "kind", "creditCard")["isLiability"],
 		true
@@ -144,7 +152,7 @@ async fn default_explicit_archived_duplicates_and_ownership() {
 	excluded.save(b.db()).await.unwrap();
 	let mut archived = entity(b.db(), b.user, 3).await;
 	archived.archived_at = Some(now());
-	archived.save(b.db()).await.unwrap();
+
 	let foreign = b.foreign().await;
 	let mut ids = vec![];
 	for (e, n) in [
@@ -156,6 +164,7 @@ async fn default_explicit_archived_duplicates_and_ownership() {
 	] {
 		ids.push(b.account(e, "checking", "USD", n).await.id.to_string());
 	}
+	archived.save(b.db()).await.unwrap();
 	let v = b.current().await;
 	let first = b.e.id.to_string();
 	assert_eq!(
@@ -237,22 +246,21 @@ async fn closed_nonzero_only() {
 		values(&v["accounts"], "accountId"),
 		json!([a.id.to_string()])
 	);
-	assert_eq!(v["accounts"][0]["balanceMinor"], 500);
-	assert_eq!(v["currencies"][0]["accountCount"], 1);
+	assert_eq!(single(&v["accounts"])["balanceMinor"], 500);
+	assert_eq!(single(&v["currencies"])["accountCount"], 1);
 	assert_eq!(v["netWorthMinor"], 500);
-	assert_eq!(v["entities"][0]["isComplete"], true);
+	assert_eq!(single(&v["entities"])["isComplete"], true);
 }
 #[tokio::test]
 async fn corrected_valuations_today_cache_past_facts() {
 	let b = Book::new().await;
-	let a = property(&b, "USD", 120000).await;
-	let mut old = b.value(&a, "2026-06-10", 100000).await;
+	let a = property(&b, "USD", 0).await;
+	b.value(&a, "2026-06-10", 100000).await;
 	b.value(&a, "2026-06-12", 120000).await;
 	let v = b.current().await;
 	assert_eq!(v["netWorthMinor"], 120000);
-	assert_eq!(v["accounts"][0]["valuationDate"], "2026-06-12");
-	old.value_minor = 110000;
-	old.save(b.db()).await.unwrap();
+	assert_eq!(single(&v["accounts"])["valuationDate"], "2026-06-12");
+	b.value(&a, "2026-06-10", 110000).await;
 	let v = b
 		.read(
 			"netWorth",
@@ -261,10 +269,10 @@ async fn corrected_valuations_today_cache_past_facts() {
 		.await;
 	assert_eq!(v["asOf"], "2026-06-11");
 	assert_eq!(v["netWorthMinor"], 110000);
-	assert_eq!(v["accounts"][0]["valuationDate"], "2026-06-10");
-	assert_eq!(v["accounts"][0]["balanceMinor"], 110000);
-	assert_eq!(v["currencies"][0]["convertedMinor"], 110000);
-	assert_eq!(v["entities"][0]["netWorthMinor"], 110000);
+	assert_eq!(single(&v["accounts"])["valuationDate"], "2026-06-10");
+	assert_eq!(single(&v["accounts"])["balanceMinor"], 110000);
+	assert_eq!(single(&v["currencies"])["convertedMinor"], 110000);
+	assert_eq!(single(&v["entities"])["netWorthMinor"], 110000);
 }
 #[tokio::test]
 async fn missing_rate_nulls_and_excluded() {
@@ -279,13 +287,13 @@ async fn missing_rate_nulls_and_excluded() {
 	assert_eq!(v["hasStaleRates"], false);
 	assert_eq!(v["missingCurrencyCodes"], json!(["EUR"]));
 	assert_eq!(
-		v["currencies"][0],
-		json!({"currencyCode":"EUR","nativeMinor":1000,"convertedMinor":null,"fxRate":null,"fxRateDate":null,"fxRateSource":null,"isStale":false,"accountCount":1})
+		find(&v["currencies"], "currencyCode", "EUR"),
+		&json!({"currencyCode":"EUR","nativeMinor":1000,"convertedMinor":null,"fxRate":null,"fxRateDate":null,"fxRateSource":null,"isStale":false,"accountCount":1})
 	);
 	assert!(find(&v["accounts"], "currencyCode", "EUR")["convertedMinor"].is_null());
-	assert_eq!(v["entities"][0]["isComplete"], false);
-	assert_eq!(v["entities"][0]["netWorthMinor"], 5000);
-	assert_eq!(fx::pending(&b.state), Some(day(TODAY)));
+	assert_eq!(single(&v["entities"])["isComplete"], false);
+	assert_eq!(single(&v["entities"])["netWorthMinor"], 5000);
+	assert_eq!(fx::pending(&b.state), [day(TODAY)]);
 }
 #[tokio::test]
 async fn sorted_missing_one_backfill() {
@@ -296,8 +304,7 @@ async fn sorted_missing_one_backfill() {
 	let v = b.current().await;
 	assert_eq!(v["missingCurrencyCodes"], json!(["EUR", "JPY"]));
 	assert_eq!(v["isComplete"], false);
-	assert_eq!(fx::pending(&b.state), Some(day(TODAY)));
-	assert!(fx::pending(&b.state).is_none());
+	assert_eq!(fx::pending(&b.state), [day(TODAY)]);
 }
 #[tokio::test]
 async fn stale_date_and_old_fetch_still_convert() {
@@ -311,8 +318,8 @@ async fn stale_date_and_old_fetch_still_convert() {
 		assert_eq!(v["netWorthMinor"], 1250);
 		assert_eq!(v["hasStaleRates"], true);
 		assert_eq!(v["isComplete"], true);
-		assert_eq!(v["currencies"][0]["isStale"], true);
-		assert_eq!(v["currencies"][0]["fxRateDate"], d);
+		assert_eq!(single(&v["currencies"])["isStale"], true);
+		assert_eq!(single(&v["currencies"])["fxRateDate"], d);
 	}
 }
 #[tokio::test]
@@ -326,12 +333,12 @@ async fn identity_no_fx_or_backfill() {
 	.await;
 	assert_eq!(v["isComplete"], true);
 	assert_eq!(v["netWorthMinor"], 1000);
-	let c = &v["currencies"][0];
+	let c = single(&v["currencies"]);
 	assert_eq!(c["fxRate"], "1");
 	assert_eq!(c["fxRateDate"], TODAY);
 	assert_eq!(c["fxRateSource"], "identity");
 	assert_eq!(c["isStale"], false);
-	assert!(fx::pending(&b.state).is_none());
+	assert!(fx::pending(&b.state).is_empty());
 }
 #[tokio::test]
 async fn current_bad_dates_unsupported_and_anonymous() {
@@ -346,7 +353,10 @@ async fn current_bad_dates_unsupported_and_anonymous() {
 			"ValidationException"
 		)
 	}
-	b.cash("ZZZ", 100).await;
+	// The account RPC rejects unknown currencies. Simulate a corrupt legacy row.
+	let mut bad = b.cash("USD", 100).await;
+	bad.currency_code = "ZZZ".into();
+	bad.save(b.db()).await.unwrap();
 	assert_eq!(
 		b.rpc("netWorth", json!({"currencyCode":"USD"}))
 			.await
@@ -374,14 +384,16 @@ async fn first_entity_civil_today() {
 #[tokio::test]
 async fn endpoint_current_and_history() {
 	let b = Book::new().await;
-	let a = b.cash("USD", 1000).await;
+	let a = b.cash("USD", 0).await;
 	b.movement(&a, TODAY, 1000).await;
 	b.rates(TODAY, &[("EUR", "0.9")]).await;
-	let v = b.current().await;
+	let v = b
+		.read("netWorth", json!({"currencyCode":"USD","asOf":TODAY}))
+		.await;
 	assert_eq!(v["netWorthMinor"], 1000);
-	assert_eq!(v["accounts"][0]["accountId"], a.id.to_string());
+	assert_eq!(single(&v["accounts"])["accountId"], a.id.to_string());
 	assert_eq!(
-		history(&b, TODAY, TODAY, "day").await[0]["netWorthMinor"],
+		single(&history(&b, TODAY, TODAY, "day").await)["netWorthMinor"],
 		1000
 	);
 }

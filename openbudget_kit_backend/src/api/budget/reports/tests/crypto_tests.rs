@@ -100,7 +100,7 @@ async fn two_wallets_two_currencies_by_chain() {
 async fn valued_wallet_matches_net_worth() {
 	let b = Book::new().await;
 	b.rates(TODAY, &[("GBP", "0.8")]).await;
-	let w = wallet(&b, &b.e, SOL, 19348).await;
+	let w = wallet(&b, &b.e, SOL, 0).await;
 	for h in [
 		holding(&w, SOL, "native", 12347),
 		holding(&w, SOL, S_USDC, 7001),
@@ -120,7 +120,7 @@ async fn valued_wallet_matches_net_worth() {
 			json!({"entityIds":[b.e.id.to_string()],"currencyCode":"GBP"}),
 		)
 		.await;
-	assert_eq!(net["accounts"][0]["convertedMinor"], 15478);
+	assert_eq!(single(&net["accounts"])["convertedMinor"], 15478);
 	assert_eq!(v["totalMinor"], 15478);
 }
 #[tokio::test]
@@ -140,6 +140,14 @@ async fn usdc_merges_three_networks() {
 	assert_eq!(
 		values(rows, "key"),
 		json!(["asset:USDC", "asset:ETH", "asset:SOL"])
+	);
+	assert_eq!(
+		rows.as_array()
+			.unwrap()
+			.iter()
+			.filter(|r| r["symbol"] == "USDC")
+			.count(),
+		1
 	);
 	assert_eq!(rows[0]["symbol"], "USDC");
 	assert_eq!(rows[0]["holdingCount"], 3);
@@ -304,7 +312,7 @@ async fn missing_rate_omitted_and_backfilled() {
 	assert_eq!(v["missingCurrencyCodes"], json!(["JPY"]));
 	assert_eq!(values(&v["rows"], "key"), json!([ETH]));
 	assert_eq!(v["totalMinor"], 8000);
-	assert_eq!(fx::pending(&b.state), Some(day(TODAY)));
+	assert_eq!(fx::pending(&b.state), [day(TODAY)]);
 }
 #[tokio::test]
 async fn old_rates_flagged() {
