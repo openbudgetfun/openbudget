@@ -8,8 +8,6 @@ use axum::response::Response;
 use chrono::Duration;
 use chrono::Utc;
 use leptoskit_auth::Account as AuthAccount;
-use openbudget_core::guidance::GUIDANCE_DISCLAIMER;
-use openbudget_core::guidance::SPENDING_CUTS_EMAIL_PRIVACY_NOTE;
 use openbudget_db::AgentAccessToken;
 use openbudget_db::AgentConversation;
 use openbudget_db::AgentProposal;
@@ -425,71 +423,14 @@ pub async fn handle_agent_domain(
 			}
 			Ok(encode_response(fmt, &json!({"ok": true})))
 		}
-		("privateAi", "status" | "setEnabled") => {
-			Ok(encode_response(fmt, &private_ai_unavailable_status()))
-		}
-		("privateAi", "guide") => {
-			let eid = parse_id(s_opt(&args, "entityId").unwrap_or_default(), "entityId")?;
-			let (entity, _) = state.require_entity(user_id, eid, RoleLevel::Viewer).await?;
-			let system = json!([
-				{
-					"role": "system",
-					"content": format!(
-						"You are OpenBudget's Money guide for {} ({}). {}\n{}",
-						entity.name,
-						entity.base_currency_code,
-						GUIDANCE_DISCLAIMER,
-						SPENDING_CUTS_EMAIL_PRIVACY_NOTE
-					)
-				}
-			]);
-			Ok(encode_response(
-				fmt,
-				&json!({
-					"systemMessagesJson": system.to_string(),
-					"toolsJson": "[]",
-					"canPropose": true,
-					"model": "deepseek-v4-1-flash",
-				}),
-			))
-		}
-		("privateAi", "runTool") => {
-			let name = s_opt(&args, "name").unwrap_or_default();
-			let raw_args = s_opt(&args, "argumentsJson").unwrap_or("{}");
-			let tool_args: Value = serde_json::from_str(raw_args).unwrap_or_else(|_| json!({}));
-			let result = crate::mcp::native::run_native_tool(
-				state,
-				user_id,
-				crate::mcp::AccessLevel::Propose,
-				name,
-				tool_args,
-			)
-			.await
-			.map_err(|e| ApiError::validation(e.to_string()))?;
-			Ok(encode_response(fmt, &result.to_string()))
+		("privateAi", method) => {
+			let out = crate::private_ai::service::dispatch(state, user_id, method, &args).await?;
+			Ok(encode_response(fmt, &out))
 		}
 		_ => Err(ApiError::not_found(format!(
 			"Unknown {endpoint} method: {method}"
 		))),
 	}
-}
-
-/// Private AI fails closed as unavailable until the native relay verifies
-/// OpenBudget sessions locally, checks Private-plan entitlement and metering,
-/// and authenticates to the enclave provider with separate server-held
-/// credentials.
-fn private_ai_unavailable_status() -> Value {
-	json!({
-		"available": false,
-		"entitled": false,
-		"enabled": false,
-		"defaultModel": "deepseek-v4-1-flash",
-		"models": ["deepseek-v4-1-flash", "gpt-oss-120b"],
-		"transcriptionModel": "whisper-large-v3-turbo",
-		"maxOutputTokens": 8192,
-		"relayPath": "/private-ai",
-		"enclaveHost": "tinfoil.sh",
-	})
 }
 
 #[cfg(test)]
@@ -518,6 +459,8 @@ mod tests {
 
 	#[tokio::test]
 	async fn private_ai_status_and_set_enabled_fail_closed_as_unavailable() {
+		// Without the enclave provider setting, the status says privacy mode
+		// is unavailable and turning it on is refused.
 		let state = test_state().await;
 		let auth = crate::api::auth::register_email_password(
 			&state,
@@ -529,9 +472,10 @@ mod tests {
 		.unwrap();
 		let app = crate::api::router::<()>(state);
 
-		for (path, payload) in [
-			("/privateAi/status", json!({})),
-			("/privateAi/setEnabled", json!({ "enabled": true })),
+		for (path, payload, expected) in [
+			("/privateAi/status", json!({}), StatusCode::OK),
+			("/privateAi/setEnabled", json!({ "enabled": true }), StatusCode::BAD_REQUEST),
+			("/privateAi/status", json!({}), StatusCode::OK),
 		] {
 			let response = app
 				.clone()
@@ -545,13 +489,17 @@ mod tests {
 				)
 				.await
 				.unwrap();
-			assert_eq!(response.status(), StatusCode::OK, "{path}");
+			assert_eq!(response.status(), expected, "{path}");
 			let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
-			let status: Value = serde_json::from_slice(&bytes).unwrap();
-			assert_eq!(status["available"], json!(false), "{path}");
-			assert_eq!(status["entitled"], json!(false), "{path}");
-			assert_eq!(status["enabled"], json!(false), "{path}");
-			let parsed: openbudget_api::PrivateAiStatus = serde_json::from_value(status).unwrap();
+			let body: Value = serde_json::from_slice(&bytes).unwrap();
+			if expected != StatusCode::OK {
+				assert_eq!(body["code"], json!("ValidationException"), "{path}");
+				continue;
+			}
+			assert_eq!(body["available"], json!(false), "{path}");
+			assert_eq!(body["entitled"], json!(false), "{path}");
+			assert_eq!(body["enabled"], json!(false), "{path}");
+			let parsed: openbudget_api::PrivateAiStatus = serde_json::from_value(body).unwrap();
 			assert!(!parsed.available);
 			assert!(!parsed.entitled);
 			assert!(!parsed.enabled);

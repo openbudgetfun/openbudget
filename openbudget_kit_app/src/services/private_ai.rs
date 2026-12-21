@@ -1,15 +1,24 @@
 //! Privacy mode on this device: the Money guide's loop runs here.
 //!
-//! Sealed chat currently fails closed (`private_ai_unavailable`) and does not
-//! pass OpenBudget session tokens into the third-party bridge until the relay
-//! enforces local session authorization and uses separate server-held provider
-//! credentials. Only unauthenticated enclave attestation verification remains
-//! wired to the pinned SDK bundle (`public/private-ai/`, served at
-//! `/private-ai/`).
+//! Each question is sealed in the browser, by Tinfoil's SDK, to an enclave
+//! whose hardware report and published code were checked first. OpenBudget's
+//! relay passes the sealed bytes on and meters the call, but holds no key
+//! that opens them, and the conversation is kept only in this page. What
+//! does reach OpenBudget in the clear: the budget brief it builds for the
+//! guide, each tool call and its result (the tools run on OpenBudget, one
+//! call at a time, as they do for the app itself), and any suggestion the
+//! guide makes, which is stored until the person handles it. The questions
+//! and answers around them are never sent there.
+//!
+//! The SDK is a pinned bundle served from the app's own origin
+//! (`public/private-ai/`, served at `/private-ai/`), loaded only when privacy
+//! mode is used.
 
 use openbudget_api::Error;
 use openbudget_api::PrivateAiStatus;
 use openbudget_api::PrivateGuide;
+use openbudget_messages::En;
+use openbudget_messages::Messages;
 use serde_json::Value;
 use serde_json::json;
 
@@ -116,9 +125,9 @@ impl Problem {
 			}
 			Problem::SignedOut => "Your sign-in changed. Sign in again to keep going.".into(),
 			Problem::Refused(_, code) => match code.as_str() {
-				"private_plan_required" => "Privacy mode needs the Private plan.".into(),
+				"private_plan_required" => En.plan_needs_plan_privacy().to_string(),
 				"allowance_exhausted" => "This month's AI allowance is used up.".into(),
-				"private_ai_unavailable" => "Privacy mode isn't available right now.".into(),
+				"private_ai_unavailable" => En.private_mode_unavailable().to_string(),
 				"request_too_large" => {
 					"This conversation is too long to continue. Start a new one.".into()
 				}
@@ -140,6 +149,8 @@ pub(crate) enum BridgeError {
 	Unsupported,
 	/// Attestation or verification failed.
 	Unverified,
+	/// The request could not be sent or its reply opened.
+	Network,
 }
 
 /// The relay's base URL and attestation URL on this app's own origin.
@@ -173,12 +184,20 @@ thread_local! {
 		const { std::cell::RefCell::new(None) };
 }
 
-/// A scripted stand-in for the SDK's enclave verification step.
+/// What the stand-in answers one chat with: a status and the opened body.
+#[cfg(test)]
+pub(crate) type TestReply = Result<(u16, String), BridgeError>;
+
+/// A scripted stand-in for the SDK. Each chat takes the next reply.
 #[cfg(test)]
 #[derive(Default)]
 pub(crate) struct TestBridge {
 	pub verify: std::cell::RefCell<Option<Result<String, BridgeError>>>,
+	/// How many times the enclave was checked.
 	pub verify_calls: std::cell::Cell<usize>,
+	pub replies: std::cell::RefCell<std::collections::VecDeque<TestReply>>,
+	/// Every chat sent: the token, the model and the plain body.
+	pub sent: std::cell::RefCell<Vec<(String, String, Value)>>,
 }
 
 #[cfg(test)]
@@ -199,6 +218,31 @@ impl TestBridge {
 			"securityVerified": true
 		})
 		.to_string())
+	}
+
+	/// A chat completion that answers in words.
+	pub(crate) fn says(text: &str) -> TestReply {
+		Ok((
+			200,
+			json!({"choices": [{"message": {"role": "assistant", "content": text}}]}).to_string(),
+		))
+	}
+
+	/// A chat completion that asks for one tool.
+	pub(crate) fn calls(id: &str, name: &str, arguments: Value) -> TestReply {
+		Ok((
+			200,
+			json!({"choices": [{"message": {
+				"role": "assistant",
+				"content": null,
+				"tool_calls": [{
+					"id": id,
+					"type": "function",
+					"function": {"name": name, "arguments": arguments.to_string()}
+				}]
+			}}]})
+			.to_string(),
+		))
 	}
 }
 
@@ -231,9 +275,6 @@ mod js {
 
 	// Loads the bundle the first time privacy mode is used, from the app's
 	// own origin, so the page's script policy stays `'self'`.
-	// Only unauthenticated enclave attestation verification is bound here;
-	// OpenBudget session credentials are never passed into the third-party
-	// bridge.
 	#[wasm_bindgen(inline_js = r#"
 let bridge;
 const load = url => (bridge ??= import(url).catch(err => {
@@ -243,9 +284,22 @@ const load = url => (bridge ??= import(url).catch(err => {
 export function private_verify(url, base, attestation) {
 	return load(url).then(b => b.verify(base, attestation));
 }
+export function private_chat(url, base, attestation, token, model, maxTokens, body) {
+	return load(url).then(b => b.chat(base, attestation, token, model, maxTokens, body));
+}
 "#)]
 	extern "C" {
 		pub(super) fn private_verify(url: &str, base: &str, attestation: &str) -> js_sys::Promise;
+		#[allow(clippy::too_many_arguments)]
+		pub(super) fn private_chat(
+			url: &str,
+			base: &str,
+			attestation: &str,
+			token: &str,
+			model: &str,
+			max_tokens: f64,
+			body: &str,
+		) -> js_sys::Promise;
 	}
 
 	pub(super) async fn settle(promise: js_sys::Promise) -> Result<String, ()> {
@@ -292,6 +346,73 @@ async fn bridge_verify(base: &str, attestation: &str) -> Result<String, BridgeEr
 	}
 }
 
+#[allow(clippy::needless_return)]
+async fn bridge_chat(
+	base: &str,
+	attestation: &str,
+	token: &str,
+	model: &str,
+	max_tokens: i32,
+	body: &str,
+) -> Result<(u16, String), BridgeError> {
+	#[cfg(test)]
+	{
+		let _ = (base, attestation, max_tokens);
+		let Some(bridge) = TEST_BRIDGE.with(|slot| slot.borrow().clone()) else {
+			return Err(BridgeError::Unsupported);
+		};
+		bridge.sent.borrow_mut().push((
+			token.to_owned(),
+			model.to_owned(),
+			serde_json::from_str(body).unwrap_or(Value::Null),
+		));
+		return bridge
+			.replies
+			.borrow_mut()
+			.pop_front()
+			.unwrap_or(Err(BridgeError::Network));
+	}
+	#[cfg(all(
+		not(test),
+		target_arch = "wasm32",
+		feature = "web",
+		not(feature = "extension")
+	))]
+	{
+		let text = js::settle(js::private_chat(
+			BRIDGE,
+			base,
+			attestation,
+			token,
+			model,
+			f64::from(max_tokens),
+			body,
+		))
+		.await
+		.map_err(|()| BridgeError::Network)?;
+		let reply: Value = serde_json::from_str(&text).map_err(|_| BridgeError::Network)?;
+		let status = reply
+			.get("status")
+			.and_then(Value::as_u64)
+			.and_then(|status| u16::try_from(status).ok())
+			.ok_or(BridgeError::Network)?;
+		let body = reply
+			.get("body")
+			.and_then(Value::as_str)
+			.unwrap_or_default()
+			.to_owned();
+		return Ok((status, body));
+	}
+	#[cfg(all(
+		not(test),
+		not(all(target_arch = "wasm32", feature = "web", not(feature = "extension")))
+	))]
+	{
+		let _ = (base, attestation, token, model, max_tokens, body);
+		Err(BridgeError::Unsupported)
+	}
+}
+
 /// Checks the enclave from this device and says what was checked.
 pub(crate) async fn verify(status: &PrivateAiStatus) -> Result<Attested, Problem> {
 	if !status.available {
@@ -302,7 +423,7 @@ pub(crate) async fn verify(status: &PrivateAiStatus) -> Result<Attested, Problem
 		.await
 		.map_err(|error| match error {
 			BridgeError::Unsupported => Problem::Unsupported,
-			BridgeError::Unverified => Problem::Unverified,
+			_ => Problem::Unverified,
 		})?;
 	let document: Value = serde_json::from_str(&text).map_err(|_| Problem::Unverified)?;
 	let text = |key: &str| {
@@ -408,7 +529,8 @@ pub(crate) async fn ask(
 
 	for _ in 0..MAX_MODEL_CALLS {
 		let body = request.to_string();
-		let mut reply = sealed_chat(&base, &attestation, &guide.model, status, &body)?;
+		let mut reply =
+			sealed_chat(session, &base, &attestation, &guide.model, status, &body).await?;
 		let mut message = reply
 			.pointer_mut("/choices/0/message")
 			.map(Value::take)
@@ -506,18 +628,50 @@ pub(crate) async fn ask(
 	Err(Problem::TooManySteps)
 }
 
-/// Fails closed: private AI chat is disabled until the relay supports local
-/// session authorization and separate server-held provider credentials.
-/// Takes no [`Session`] so OpenBudget session credentials can never be read
-/// or forwarded into the third-party bridge or sealed payloads.
-fn sealed_chat(
-	_base: &str,
-	_attestation: &str,
-	_model: &str,
-	_status: &PrivateAiStatus,
-	_body: &str,
+/// Sends one sealed request, signing in again once if the relay asks.
+async fn sealed_chat(
+	session: &Session,
+	base: &str,
+	attestation: &str,
+	model: &str,
+	status: &PrivateAiStatus,
+	body: &str,
 ) -> Result<Value, Problem> {
-	Err(Problem::Refused(503, "private_ai_unavailable".to_owned()))
+	let max_tokens = status.max_output_tokens;
+	let result = session
+		.request(|_, token| async move {
+			match bridge_chat(base, attestation, &token, model, max_tokens, body).await {
+				// The session renews its token and asks once more.
+				Ok((401, _)) => Err(Error::Server {
+					status: 401,
+					exception: None,
+				}),
+				other => Ok(other),
+			}
+		})
+		.await
+		.map_err(|error| match error {
+			SessionError::Request(Error::Transport) => Problem::Offline,
+			_ => Problem::SignedOut,
+		})?;
+	let (code, text) = result.map_err(|error| match error {
+		BridgeError::Unsupported => Problem::Unsupported,
+		BridgeError::Unverified => Problem::Unverified,
+		BridgeError::Network => Problem::Offline,
+	})?;
+	if code != 200 {
+		let reason = serde_json::from_str::<Value>(&text)
+			.ok()
+			.and_then(|value| {
+				value
+					.get("error")
+					.and_then(Value::as_str)
+					.map(str::to_owned)
+			})
+			.unwrap_or_default();
+		return Err(Problem::Refused(code, reason));
+	}
+	serde_json::from_str(&text).map_err(|_| Problem::BadReply)
 }
 
 /// Runs one tool on OpenBudget. A tool OpenBudget refuses comes back to the
@@ -748,73 +902,6 @@ mod tests {
 	}
 
 	#[tokio::test]
-	async fn ask_and_sealed_chat_fail_closed_without_touching_session_or_bridge() {
-		let bridge = TestBridge::default().install();
-		let mut signed_in = crate::test_api::Fixture::new().await;
-		let mut signed_out = crate::test_api::Fixture::signed_out().await;
-		let status: PrivateAiStatus = serde_json::from_value(json!({
-			"available": true,
-			"entitled": true,
-			"enabled": true,
-			"defaultModel": "deepseek-v4-1-flash",
-			"models": ["deepseek-v4-1-flash"],
-			"transcriptionModel": "whisper-large-v3-turbo",
-			"maxOutputTokens": 8192,
-			"relayPath": "/private-ai",
-			"enclaveHost": "tinfoil.sh"
-		}))
-		.unwrap();
-		let guide: PrivateGuide = serde_json::from_value(json!({
-			"systemMessagesJson": json!([{"role": "system", "content": "You are the Money guide."}]).to_string(),
-			"toolsJson": "[]",
-			"canPropose": true,
-			"model": "deepseek-v4-1-flash"
-		}))
-		.unwrap();
-
-		assert_eq!(
-			sealed_chat(
-				"https://openbudget.test/private-ai/v1/",
-				"https://openbudget.test/private-ai",
-				&guide.model,
-				&status,
-				"{}",
-			),
-			Err(Problem::Refused(503, "private_ai_unavailable".to_owned()))
-		);
-
-		let mut history = Vec::new();
-		assert_eq!(
-			ask(
-				&signed_in.session,
-				"studio",
-				&status,
-				&guide,
-				&mut history,
-				"What is left in groceries?",
-			)
-			.await,
-			Err(Problem::Refused(503, "private_ai_unavailable".to_owned()))
-		);
-		assert_eq!(
-			ask(
-				&signed_out.session,
-				"studio",
-				&status,
-				&guide,
-				&mut history,
-				"What is left in groceries?",
-			)
-			.await,
-			Err(Problem::Refused(503, "private_ai_unavailable".to_owned()))
-		);
-		assert!(history.is_empty());
-		assert_eq!(bridge.verify_calls.get(), 0);
-		signed_in.quiet().await;
-		signed_out.quiet().await;
-	}
-
-	#[tokio::test]
 	async fn verify_fails_closed_when_server_reports_unavailable() {
 		let bridge = TestBridge::default().install();
 		*bridge.verify.borrow_mut() = Some(TestBridge::verified());
@@ -835,5 +922,44 @@ mod tests {
 			Err(Problem::Refused(503, "private_ai_unavailable".to_owned()))
 		);
 		assert_eq!(bridge.verify_calls.get(), 0);
+	}
+
+	#[tokio::test]
+	async fn a_sealed_question_carries_the_session_and_reads_the_relays_refusal() {
+		let bridge = TestBridge::default().install();
+		bridge.replies.borrow_mut().push_back(Ok((
+			402,
+			json!({"error": "private_plan_required"}).to_string(),
+		)));
+		let mut signed_in = crate::test_api::Fixture::new().await;
+		let status: PrivateAiStatus = serde_json::from_value(json!({
+			"available": true, "entitled": true, "enabled": true,
+			"defaultModel": "deepseek-v4-1-flash", "models": ["deepseek-v4-1-flash"],
+			"transcriptionModel": "whisper-large-v3-turbo", "maxOutputTokens": 8192,
+			"relayPath": "/private-ai", "enclaveHost": "tinfoil.sh"
+		}))
+		.unwrap();
+		let guide: PrivateGuide = serde_json::from_value(json!({
+			"systemMessagesJson": json!([{"role": "system", "content": "You are the Money guide."}]).to_string(),
+			"toolsJson": "[]",
+			"canPropose": true,
+			"model": "deepseek-v4-1-flash"
+		}))
+		.unwrap();
+		let mut history = Vec::new();
+		let refused = ask(&signed_in.session, "studio", &status, &guide, &mut history, "What is left?").await;
+		assert_eq!(refused, Err(Problem::Refused(402, "private_plan_required".to_owned())));
+		assert_eq!(refused.unwrap_err().message(), En.plan_needs_plan_privacy());
+		assert_eq!(
+			Problem::Refused(503, "private_ai_unavailable".to_owned()).message(),
+			"Privacy mode is not available on this server or plan."
+		);
+		assert!(history.is_empty());
+		let sent = bridge.sent.borrow().clone();
+		assert_eq!(sent.len(), 1);
+		assert_eq!(sent[0].0, "test-token");
+		assert_eq!(sent[0].2["stream"], false);
+		assert_eq!(sent[0].2["max_tokens"], 8192);
+		signed_in.quiet().await;
 	}
 }

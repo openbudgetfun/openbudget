@@ -423,9 +423,9 @@ async fn serve() -> Result<(), Box<dyn std::error::Error>> {
 	// `/mcp` for Claude, ChatGPT, Gemini, Grok and other AI apps, running
 	// natively in-process against `BackendState`.
 	let mcp = openbudget_kit_backend::mcp::Mcp::from_state(state.clone())?;
-	// Privacy mode's sealed requests reach the enclave upstream through the
-	// app's own address; see `openbudget_kit_backend::PrivateAiRelay`.
-	let private_ai = PrivateAiRelay::from_env()?;
+	// Privacy mode's sealed requests reach the enclave through the app's own
+	// address; see `openbudget_kit_backend::PrivateAiRelay`.
+	let private_ai = PrivateAiRelay::from_state(state.clone());
 	// Wallet refreshes, subscription collection and bank feed upkeep. Each
 	// starts only when its provider settings are present.
 	openbudget_kit_backend::background::spawn(&state);

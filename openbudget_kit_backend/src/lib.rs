@@ -31,7 +31,6 @@ pub use mail::InvoiceMail;
 pub use mail::MailStartupError;
 
 pub use private_ai::PrivateAiRelay;
-pub use private_ai::PrivateAiStartupError;
 
 pub use reader::DOCUMENT_WORKER_ARGUMENT;
 pub use reader::Reader;

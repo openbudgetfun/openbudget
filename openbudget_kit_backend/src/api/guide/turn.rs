@@ -71,9 +71,7 @@ pub async fn chat(
 	message: &str,
 ) -> Result<Vec<Value>, ApiError> {
 	// In privacy mode the conversation must never reach the server: the
-	// device runs the guide against the enclave instead.
-	// PARITY-SEAM: the enclave relay (`privateAi.*`) is a separate slice; this
-	// only keeps the preflight refusal.
+	// device runs the guide against the enclave through `private_ai`.
 	if private_guide(state, user_id).await? {
 		return Err(ApiError::validation(PRIVACY_MODE_MESSAGE));
 	}
@@ -271,6 +269,13 @@ async fn private_guide(state: &BackendState, user_id: Id<AuthAccount>) -> Result
 
 /// Each provider round trip claims its own hold. A call to the person's own
 /// provider only records usage and never enters the allowance.
+///
+/// The hold is taken here, while the person is still waiting: a person who
+/// leaves before it is taken leaves nothing behind. The call and its
+/// settlement then run as one task of their own, so a person who closes
+/// the page while the provider is answering drops this turn but not the
+/// call, and what the provider billed is still charged (or the hold
+/// released) instead of the hold lingering until it expires.
 async fn complete(
 	state: &BackendState,
 	user_id: Id<AuthAccount>,
@@ -283,6 +288,37 @@ async fn complete(
 	if let Some(attempt) = attempt {
 		usage::reserve_chat(&state.db, attempt, user_id).await?;
 	}
+	let call = call_provider(
+		state.clone(),
+		user_id,
+		conversation_id,
+		attempt,
+		Selection {
+			kind: selection.kind,
+			endpoint: selection.endpoint.clone(),
+			model: selection.model.clone(),
+			api_key: selection.api_key.clone(),
+			pinned: selection.pinned.clone(),
+		},
+		messages.to_vec(),
+		tools.to_vec(),
+	);
+	tokio::spawn(call).await.unwrap_or_else(|_| {
+		eprintln!("guide: a provider call stopped");
+		Err(errors::provider_failed("The assistant could not answer."))
+	})
+}
+
+async fn call_provider(
+	state: BackendState,
+	user_id: Id<AuthAccount>,
+	conversation_id: Id<AgentConversation>,
+	attempt: Option<Uuid>,
+	selection: Selection,
+	messages: Vec<Value>,
+	tools: Vec<Value>,
+) -> Result<Completion, ApiError> {
+	let state = &state;
 	let transport = transport::for_state(state);
 	let outcome = completions::complete(
 		transport.as_ref(),
@@ -294,8 +330,8 @@ async fn complete(
 			pinned: selection.pinned.clone(),
 			timeout: completions::REQUEST_TIMEOUT,
 		},
-		messages,
-		tools,
+		&messages,
+		&tools,
 	)
 	.await;
 	let mut result = outcome.result;
