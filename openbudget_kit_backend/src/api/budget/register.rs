@@ -235,6 +235,9 @@ impl Register {
 		let Some(e) = Entity::query().filter(|e| e.id.eq(k)).first(&self.tx).await? else {
 			return Ok(false);
 		};
+		if !crate::api::state::budget_granted(k) {
+			return Ok(false);
+		}
 		Ok(e.owner_id == self.user
 			|| EntityMember::query()
 				.filter(|r| r.user_id.eq(self.user) & r.entity_id.eq(k))
@@ -420,6 +423,9 @@ impl Register {
 				.await?;
 			}
 			let e = Entity::query().filter(|e| e.id.eq(k)).one(&tx).await?;
+			if !crate::api::state::budget_granted(k) {
+				return Err(crate::api::state::outside_reach());
+			}
 			if e.owner_id != user
 				&& !EntityMember::query()
 					.filter(|r| r.user_id.eq(user) & r.entity_id.eq(k))

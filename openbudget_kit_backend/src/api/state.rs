@@ -92,30 +92,50 @@ pub async fn as_cached_read<F: std::future::Future>(work: F) -> F::Output {
 	CACHED_READ.scope((), work).await
 }
 
-tokio::task_local! {
-	/// Set while an outside AI app limited to some budgets is served: every
-	/// budget check inside it refuses the others.
-	static GRANTED_BUDGETS: Arc<Vec<Id<Entity>>>;
+/// The budgets an outside caller, an AI app or a personal access token, may
+/// reach on top of the person's own roles.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Reach {
+	/// Every budget the person can reach.
+	Every,
+	/// Only these budgets.
+	Only(Arc<Vec<Id<Entity>>>),
 }
 
-/// Runs `work` for an AI app that may reach only `budgets`, or every budget
-/// the person can read when `None`.
-pub async fn within_budgets<F: std::future::Future>(
-	budgets: Option<Vec<Id<Entity>>>,
-	work: F,
-) -> F::Output {
-	match budgets {
-		Some(budgets) => GRANTED_BUDGETS.scope(Arc::new(budgets), work).await,
-		None => work.await,
+impl Reach {
+	#[must_use]
+	pub fn allows(&self, entity_id: Id<Entity>) -> bool {
+		match self {
+			Self::Every => true,
+			Self::Only(budgets) => budgets.contains(&entity_id),
+		}
 	}
 }
 
-/// Whether the AI app being served, if any, may reach `entity_id`.
+tokio::task_local! {
+	/// Set while an outside caller is served: every budget check inside it,
+	/// in any handler it reaches in process, refuses budgets outside it.
+	static CONNECTION_REACH: Reach;
+}
+
+/// Runs `work` for an outside caller that may reach `reach`.
+pub async fn as_connection<F: std::future::Future>(reach: Reach, work: F) -> F::Output {
+	CONNECTION_REACH.scope(reach, work).await
+}
+
+/// Whether the outside caller being served, if any, may reach `entity_id`.
+/// The person's own requests are limited only by their roles.
 #[must_use]
 pub fn budget_granted(entity_id: Id<Entity>) -> bool {
-	GRANTED_BUDGETS
-		.try_with(|budgets| budgets.contains(&entity_id))
+	CONNECTION_REACH
+		.try_with(|reach| reach.allows(entity_id))
 		.unwrap_or(true)
+}
+
+/// The answer for a budget outside the outside caller's reach.
+#[must_use]
+pub fn outside_reach() -> ApiError {
+	ApiError::forbidden("This connection does not include this budget.")
 }
 
 /// The kind of action an endpoint performs on an entity, checked against the
@@ -395,9 +415,7 @@ impl BackendState {
 		min_role: RoleLevel,
 	) -> Result<(Entity, String), ApiError> {
 		if !budget_granted(entity_id) {
-			return Err(ApiError::forbidden(
-				"This connection does not include this budget.",
-			));
+			return Err(outside_reach());
 		}
 		let key = (user_id, entity_id);
 		let now = Instant::now();

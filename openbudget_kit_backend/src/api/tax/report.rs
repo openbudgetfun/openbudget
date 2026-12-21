@@ -98,6 +98,11 @@ pub(super) async fn snapshot(
 	let jurisdiction = require_jurisdiction(&entity)?;
 	let pack = env.pack(jurisdiction);
 	let linked = linked_entities(tx, &entity).await?;
+	// The report carries the linked books' figures: an outside caller needs
+	// each of them in reach too.
+	if linked.iter().any(|e| !crate::api::state::budget_granted(e.id)) {
+		return Err(crate::api::state::outside_reach());
+	}
 	let mut all = vec![&entity];
 	all.extend(linked.iter());
 	let mut profiles = profile::load_many(tx, &all).await?;

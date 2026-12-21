@@ -184,7 +184,8 @@ pub async fn revoke(
 		.ok_or_else(not_found)
 }
 
-/// The unrevoked token whose secret is `secret`, or `None`.
+/// The unrevoked token whose secret is `secret`, of a person who can still
+/// sign in, or `None`.
 ///
 /// The row is read on every call, so a revocation applies to the next
 /// request on every server. The stored hash is compared in constant time,
@@ -208,6 +209,15 @@ pub async fn authenticate(
 	if !constant_time_eq(token.token_hash.as_bytes(), digest.as_bytes())
 		|| token.revoked_at.is_some()
 	{
+		return Ok(None);
+	}
+	// A token speaks for its person only while they can sign in.
+	let user = token.user_id;
+	let active = leptoskit_auth::Account::query()
+		.filter(|a| a.id.eq(user) & a.disabled_at.is_null())
+		.count(db)
+		.await?;
+	if active == 0 {
 		return Ok(None);
 	}
 	if token

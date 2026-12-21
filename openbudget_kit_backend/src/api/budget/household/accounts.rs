@@ -500,6 +500,7 @@ pub(super) async fn list_all(
 	user_id: Id<AuthAccount>,
 ) -> Result<Vec<AccountWire>, ApiError> {
 	let mut entities = Entity::query().filter(|e| e.owner_id.eq(user_id)).all(&state.db).await?;
+	entities.retain(|e| crate::api::state::budget_granted(e.id));
 	if entities.is_empty() {
 		return Ok(Vec::new());
 	}

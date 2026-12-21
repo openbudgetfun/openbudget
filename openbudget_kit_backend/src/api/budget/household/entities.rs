@@ -246,6 +246,7 @@ async fn visible_entities(
 	if !include_archived {
 		rows.retain(|e| e.archived_at.is_none());
 	}
+	rows.retain(|e| crate::api::state::budget_granted(e.id));
 	rows.sort_by(|a, b| {
 		a.sort_order
 			.cmp(&b.sort_order)

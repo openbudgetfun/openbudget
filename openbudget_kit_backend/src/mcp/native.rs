@@ -72,9 +72,8 @@ struct ResolvedCaller {
 	client_id: Option<String>,
 	client_name: Option<String>,
 	level: AccessLevel,
-	/// The budgets an OAuth connection may reach, or `None` for every one the
-	/// person can read.
-	budgets: Option<Vec<Id<Entity>>>,
+	/// The budgets the caller may reach, set around everything it runs.
+	reach: crate::api::state::Reach,
 }
 
 /// In-process native LeptosKit MCP gateway backed directly by `BackendState`.
@@ -114,7 +113,7 @@ impl NativeGateway {
 				client_id: Some("pat".to_owned()),
 				client_name: Some(pat.name),
 				level,
-				budgets: None,
+				reach: crate::api::state::Reach::Every,
 			});
 		}
 
@@ -132,7 +131,7 @@ impl NativeGateway {
 				client_id: Some(caller.client_id.clone()),
 				client_name: Some(caller.client_id),
 				level,
-				budgets: caller.budgets,
+				reach: caller.reach,
 			});
 		}
 
@@ -181,8 +180,8 @@ impl Gateway for NativeGateway {
 						message: "tool name is required".to_owned(),
 					})?;
 				let arguments = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
-				let structured = crate::api::state::within_budgets(
-					caller.budgets.clone(),
+				let structured = crate::api::state::as_connection(
+					caller.reach.clone(),
 					// Boxed: the tool futures are large, and the scope wraps them.
 					Box::pin(run_native_tool(&self.state, caller.user_id, caller.level, name, arguments)),
 				)
@@ -210,7 +209,10 @@ impl Gateway for NativeGateway {
 					.and_then(Value::as_str)
 					.unwrap_or("money_guide");
 				let arguments = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
-				Ok(render_prompt(name, &arguments))
+				crate::api::state::as_connection(caller.reach.clone(), async {
+					Ok(render_prompt(name, &arguments))
+				})
+				.await
 			}
 			"resources/read" => {
 				let uri = params
@@ -220,8 +222,8 @@ impl Gateway for NativeGateway {
 						code: -32602,
 						message: "uri is required".to_owned(),
 					})?;
-				crate::api::state::within_budgets(
-					caller.budgets.clone(),
+				crate::api::state::as_connection(
+					caller.reach.clone(),
 					Box::pin(read_resource(&self.state, caller.user_id, uri)),
 				)
 				.await
@@ -683,7 +685,7 @@ async fn run_native_tool_inner(
 			{
 				entities.extend(shared);
 			}
-			// An AI app limited to some budgets lists only those.
+			// An outside caller limited to some budgets lists only those.
 			entities.retain(|e| crate::api::state::budget_granted(e.id));
 			let items: Vec<Value> = entities
 				.iter()

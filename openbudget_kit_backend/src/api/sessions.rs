@@ -112,6 +112,7 @@ pub(super) async fn dispatch(
 				.await
 				.map_err(failed)?;
 			state.invalidate_user_sessions(me.account);
+			crate::api::agent_oauth::end_outside_access(&state, me.account, &info).await?;
 			Ok(encode_response(fmt, &json!({"ended": ended})))
 		}
 		_ => Err(ApiError::not_found("Unknown session action.")),

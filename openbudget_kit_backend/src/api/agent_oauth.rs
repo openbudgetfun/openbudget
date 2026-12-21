@@ -13,6 +13,7 @@
 //! - the routes, mounted so that `/mcp` keeps taking personal access tokens.
 
 use std::collections::BTreeSet;
+use std::sync::Arc;
 
 use axum::Router;
 use axum::body::Body;
@@ -59,6 +60,7 @@ use sha2::Sha256;
 
 use super::codec::ApiError;
 use super::state::BackendState;
+use super::state::Reach;
 use super::state::RoleLevel;
 
 #[cfg(test)]
@@ -306,11 +308,34 @@ pub fn router<S: Clone + Send + Sync + 'static>(state: BackendState) -> Router<S
 	for path in ENDPOINT_PATHS {
 		router = router.route_service(path, endpoints.clone());
 	}
-	router.merge(
-		Router::new()
-			.route(HANDOFF_PATH, get(handoff))
-			.with_state(state),
-	)
+	let hops = trusted_proxy_hops(&|name| state.secret(name)).unwrap_or(0);
+	router
+		.merge(
+			Router::new()
+				.route(HANDOFF_PATH, get(handoff))
+				.with_state(state),
+		)
+		.layer(from_fn(move |request: Request, next: Next| {
+			warn_untrusted_forwarding(request, next, hops)
+		}))
+}
+
+/// Warns once, when a forwarded address reaches the OAuth routes while no
+/// proxy is trusted: the rate limits then key on the nearest proxy, which
+/// all callers share.
+async fn warn_untrusted_forwarding(request: Request, next: Next, hops: u8) -> Response {
+	static WARNED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+	if hops == 0
+		&& request.headers().contains_key("x-forwarded-for")
+		&& !WARNED.swap(true, std::sync::atomic::Ordering::Relaxed)
+	{
+		eprintln!(
+			"warning: OAuth requests carry X-Forwarded-For but {TRUSTED_PROXY_HOPS_SETTING} is unset, so \
+			 their rate limits count every caller behind the proxy together; set it to the number of \
+			 proxies that append the header (2 behind Google's HTTPS load balancer)"
+		);
+	}
+	next.run(request).await
 }
 
 /// Gives a registering app that names no scopes the OpenBudget scopes, so it
@@ -632,6 +657,7 @@ pub async fn describe(
 	};
 	Ok(json!({
 		"clientName": details.app.name,
+		"clientSite": details.app.site,
 		"redirectHost": details.redirect_host,
 		"loopbackOnly": details.returns_to_device,
 		"requestedLevel": requested.name(),
@@ -644,7 +670,10 @@ pub async fn describe(
 /// returns where to send the browser.
 ///
 /// Without `budgets`, a connection that was limited to some budgets keeps
-/// that limit; a new one reaches every budget the person can read.
+/// that limit; a new one reaches every budget the person can read. The
+/// budgets are saved before the grant is decided, and approving a level
+/// lower than the app holds first disconnects it, so its earlier tokens stop
+/// and the new grant holds only the new level.
 ///
 /// # Errors
 ///
@@ -690,15 +719,36 @@ pub async fn approve(
 			.filter(|scope| !scope.starts_with("openbudget."))
 			.map(|scope| (*scope).to_owned()),
 	);
+	let client_id = details.app.client_id.clone();
+	let reach = match budgets {
+		Some(budgets) => Reach::Only(Arc::new(budgets)),
+		None => budgets_of(state, me.account, &client_id).await?.unwrap_or(Reach::Every),
+	};
+	let held: BTreeSet<String> = state
+		.idp
+		.connected_apps(me)
+		.await
+		.map_err(|_| ApiError::internal("Could not read your connected apps."))?
+		.into_iter()
+		.filter(|app| app.app.client_id == client_id)
+		.flat_map(|app| app.scopes.into_iter().map(|scope| scope.name))
+		.collect();
+	let lowered = held
+		.iter()
+		.any(|scope| scope.starts_with("openbudget.") && !chosen.contains(scope));
+	if lowered {
+		state
+			.idp
+			.disconnect(me, &client_id, info)
+			.await
+			.map_err(|_| ApiError::internal("Could not change the app's access."))?;
+	}
+	save_budgets(state, me, &client_id, reach).await?;
 	let redirect = state
 		.idp
 		.decide_with_scopes(me, &consent, true, Some(&chosen), info)
 		.await
 		.map_err(|_| expired())?;
-	let client_id = details.app.client_id.clone();
-	if let Some(budgets) = budgets {
-		save_budgets(state, me, &client_id, budgets).await?;
-	}
 	forget_handoff(state, handle).await?;
 	Ok(redirect)
 }
@@ -741,18 +791,25 @@ async fn save_budgets(
 	state: &BackendState,
 	me: &SignedIn,
 	client_id: &str,
-	budgets: Vec<Id<Entity>>,
+	reach: Reach,
 ) -> Result<(), ApiError> {
 	let account = me.account;
-	let mut unique: Vec<Id<Entity>> = Vec::with_capacity(budgets.len());
-	for entity in budgets {
-		if !unique.contains(&entity) {
-			unique.push(entity);
+	let (all_budgets, unique) = match reach {
+		Reach::Every => (true, Vec::new()),
+		Reach::Only(budgets) => {
+			let mut unique: Vec<Id<Entity>> = Vec::with_capacity(budgets.len());
+			for entity in budgets.iter() {
+				if !unique.contains(entity) {
+					unique.push(*entity);
+				}
+			}
+			(false, unique)
 		}
-	}
+	};
 	let client = client_id.to_owned();
 	let updated = AgentConnectionBudget::update()
 		.filter(|b| b.user_id.eq(account) & b.client_id.eq(client.clone()))
+		.set(|b| b.all_budgets, all_budgets)
 		.set(|b| b.entity_ids, Json(unique.clone()))
 		.run(&state.db)
 		.await?;
@@ -760,6 +817,7 @@ async fn save_budgets(
 		NewAgentConnectionBudget {
 			user_id: account,
 			client_id: client,
+			all_budgets,
 			entity_ids: Json(unique),
 		}
 		.insert(&state.db)
@@ -768,19 +826,25 @@ async fn save_budgets(
 	Ok(())
 }
 
-/// The budgets `client_id` may reach for `account`, or `None` for every
-/// budget the person can read.
+/// The budgets `client_id` may reach for `account`, or `None` when no choice
+/// is stored, which reaches nothing.
 async fn budgets_of(
 	state: &BackendState,
 	account: Id<leptoskit_auth::Account>,
 	client_id: &str,
-) -> Result<Option<Vec<Id<Entity>>>, ApiError> {
+) -> Result<Option<Reach>, ApiError> {
 	let client = client_id.to_owned();
 	Ok(AgentConnectionBudget::query()
 		.filter(|b| b.user_id.eq(account) & b.client_id.eq(client))
 		.first(&state.db)
 		.await?
-		.map(|row| row.entity_ids.0))
+		.map(|row| {
+			if row.all_budgets {
+				Reach::Every
+			} else {
+				Reach::Only(Arc::new(row.entity_ids.0))
+			}
+		}))
 }
 
 // Connections ----------------------------------------------------------------
@@ -813,7 +877,11 @@ pub async fn list_connections(state: &BackendState, me: &SignedIn) -> Result<Vec
 				"kind": "oauth",
 				"name": app.app.name,
 				"accessLevel": level.name(),
-				"entityIds": budgets.map(|ids| ids.iter().map(ToString::to_string).collect::<Vec<_>>()),
+				"entityIds": match budgets {
+					Some(Reach::Every) => Value::Null,
+					Some(Reach::Only(ids)) => json!(ids.iter().map(ToString::to_string).collect::<Vec<_>>()),
+					None => json!([]),
+				},
 				"createdAt": app.connected_at.to_rfc3339(),
 				"lastUsedAt": app.last_used_at.map(|d| d.to_rfc3339()),
 				"revokedAt": Value::Null,
@@ -867,6 +935,46 @@ pub async fn disconnect(
 	}
 }
 
+/// Ends every outside access to `account`: each connected AI app is
+/// disconnected, with its tokens and budget choice, and each personal access
+/// token is revoked. Used when all of the person's sessions end.
+///
+/// # Errors
+///
+/// When the database fails; access ended before the failure stays ended.
+pub async fn end_outside_access(
+	state: &BackendState,
+	account: Id<leptoskit_auth::Account>,
+	info: &RequestInfo,
+) -> Result<(), ApiError> {
+	let failed = |_| ApiError::internal("Could not end the access of your connected apps.");
+	let now = Utc::now();
+	AgentAccessToken::update()
+		.filter(|t| t.user_id.eq(account) & t.revoked_at.is_null())
+		.set(|t| t.revoked_at, Some(now))
+		.run(&state.db)
+		.await?;
+	let me = SignedIn {
+		account,
+		session: Id::from_uuid(uuid::Uuid::nil()),
+		aal: leptoskit_auth::Aal::One,
+		authenticated_at: leptoskit_db::now(),
+		mfa_at: None,
+	};
+	for app in state.idp.connected_apps(&me).await.map_err(failed)? {
+		state
+			.idp
+			.disconnect(&me, &app.app.client_id, info)
+			.await
+			.map_err(failed)?;
+	}
+	AgentConnectionBudget::query()
+		.filter(|b| b.user_id.eq(account))
+		.delete(&state.db)
+		.await?;
+	Ok(())
+}
+
 // MCP ------------------------------------------------------------------------
 
 /// The person and access behind an OAuth access token at `/mcp`.
@@ -875,8 +983,8 @@ pub struct OAuthCaller {
 	pub account: Id<leptoskit_auth::Account>,
 	pub client_id: String,
 	pub level: Level,
-	/// The budgets it may reach, or `None` for every one the person can read.
-	pub budgets: Option<Vec<Id<Entity>>>,
+	/// The budgets it may reach.
+	pub reach: Reach,
 }
 
 /// Whether `token` has the shape of an OAuth access token.
@@ -910,12 +1018,15 @@ pub async fn authenticate(state: &BackendState, token: &str) -> Result<Option<OA
 	let Some(level) = Level::granted_by(access.scopes.iter().map(String::as_str)) else {
 		return Ok(None);
 	};
-	let budgets = budgets_of(state, account, &access.client_id).await?;
+	// A connection without a stored budget choice reaches nothing.
+	let Some(reach) = budgets_of(state, account, &access.client_id).await? else {
+		return Ok(None);
+	};
 	Ok(Some(OAuthCaller {
 		account,
 		client_id: access.client_id,
 		level,
-		budgets,
+		reach,
 	}))
 }
 

@@ -37,6 +37,8 @@ const CLAUDE_CALLBACK: &str = "https://claude.ai/api/mcp/auth_callback";
 const GEMINI_CALLBACK: &str = "https://oauth-redirect.googleusercontent.com/r/openbudget";
 
 struct World {
+	state: BackendState,
+	owner: Id<AuthAccount>,
 	api: Router,
 	mcp: Router,
 	session: String,
@@ -85,6 +87,8 @@ impl World {
 		let api = crate::api::router::<()>(state.clone());
 		let mcp = crate::mcp::Mcp::from_state(state.clone()).unwrap().router();
 		Self {
+			state,
+			owner,
 			api,
 			mcp,
 			session: registered.token,
@@ -128,8 +132,13 @@ impl World {
 
 	/// An RPC as the signed-in owner, from the OpenBudget app.
 	async fn rpc(&self, path: &str, args: Value) -> (StatusCode, Value) {
+		self.rpc_as(&self.session, path, args).await
+	}
+
+	/// An RPC with session `session`.
+	async fn rpc_as(&self, session: &str, path: &str, args: Value) -> (StatusCode, Value) {
 		let request = Request::post(path)
-			.header(header::AUTHORIZATION, format!("Bearer {}", self.session))
+			.header(header::AUTHORIZATION, format!("Bearer {session}"))
 			.header(header::CONTENT_TYPE, "application/json")
 			.body(Body::from(args.to_string()))
 			.unwrap();
@@ -572,4 +581,554 @@ fn levels_follow_the_scopes() {
 	assert_eq!(Level::requested_by("openbudget.read openbudget.write"), Level::Write);
 	assert_eq!(Level::granted_by(["openid"]), None);
 	assert_eq!(Level::granted_by(["openbudget.propose"]), Some(Level::Propose));
+}
+
+// Reach and level ------------------------------------------------------------
+
+impl World {
+	/// A new app, connected at `level` to `budgets`: its client ID and its
+	/// access and refresh tokens.
+	async fn connect(&self, name: &str, level: &str, budgets: Option<Vec<Id<Entity>>>) -> (String, String, String) {
+		let (status, registered) = self
+			.json(
+				"/oauth/register",
+				json!({
+					"client_name": name,
+					"redirect_uris": [CLAUDE_CALLBACK],
+					"token_endpoint_auth_method": "none",
+					"grant_types": ["authorization_code", "refresh_token"],
+					"response_types": ["code"],
+				}),
+			)
+			.await;
+		assert_eq!(status, StatusCode::CREATED, "{registered}");
+		let client_id = registered["client_id"].as_str().unwrap().to_owned();
+		let handle = self.connect_link(&client_id, CLAUDE_CALLBACK, &[]).await;
+		let code = self.approve(&handle, level, budgets).await;
+		let tokens = self
+			.exchange(&[("client_id", client_id.as_str())], CLAUDE_CALLBACK, &code)
+			.await;
+		(
+			client_id,
+			tokens["access_token"].as_str().unwrap().to_owned(),
+			tokens["refresh_token"].as_str().unwrap().to_owned(),
+		)
+	}
+
+	/// A tool call's structured result, or the message it was refused with.
+	async fn outcome(&self, token: &str, name: &str, args: Value) -> (Result<Value, String>, String) {
+		let (status, body) = self.tool(token, name, args).await;
+		let text = body.to_string();
+		if !refused(status, &body) {
+			return (Ok(body["result"]["structuredContent"].clone()), text);
+		}
+		let message = body["error"]["message"]
+			.as_str()
+			.or_else(|| body["result"]["content"][0]["text"].as_str())
+			.map_or_else(|| status.to_string(), str::to_owned);
+		(Err(message), text)
+	}
+
+	/// Every row of every budget table, to show nothing was written.
+	async fn budget_rows(&self) -> String {
+		use openbudget_db::Read as _;
+		let statement = |sql: String| openbudget_db::Statement { sql, args: vec![] };
+		let tables = self
+			.state
+			.db
+			.fetch(statement(
+				"SELECT m.name FROM sqlite_master m WHERE m.type = 'table' AND (m.name = 'entity' \
+				 OR EXISTS (SELECT 1 FROM pragma_table_info(m.name) p WHERE p.name = 'entity_id')) \
+				 ORDER BY m.name"
+					.to_owned(),
+			))
+			.await
+			.unwrap();
+		assert!(tables.len() > 10, "{tables:?}");
+		let mut out = String::new();
+		for row in tables {
+			let name = match &row[0] {
+				openbudget_db::Value::Text(name) => name.clone(),
+				other => panic!("{other:?}"),
+			};
+			let rows = self
+				.state
+				.db
+				.fetch(statement(format!("SELECT * FROM \"{name}\" ORDER BY 1")))
+				.await
+				.unwrap();
+			out.push_str(&format!("{name}: {rows:?}\n"));
+		}
+		out
+	}
+}
+
+/// The first `id` inside the first `lines` array of `value`.
+fn first_line_id(value: &Value) -> Option<Value> {
+	match value {
+		Value::Object(map) => {
+			if let Some(Value::Array(lines)) = map.get("lines")
+				&& let Some(id) = lines.first().and_then(|line| line.get("id"))
+			{
+				return Some(id.clone());
+			}
+			map.values().find_map(first_line_id)
+		}
+		Value::Array(items) => items.iter().find_map(first_line_id),
+		_ => None,
+	}
+}
+
+/// One budget's rows for the tool calls, made through a connection that
+/// reaches every budget, named with `tag`.
+async fn fixtures(world: &World, token: &str, entity: Id<Entity>, tag: &str) -> serde_json::Map<String, Value> {
+	let today = chrono::Utc::now().date_naive();
+	let month = today.format("%Y%m").to_string().parse::<i64>().unwrap();
+	let mut f = serde_json::Map::new();
+	f.insert("entity".into(), json!(entity.to_string()));
+	f.insert("today".into(), json!(today.to_string()));
+	f.insert("later".into(), json!((today + chrono::Duration::days(7)).to_string()));
+	f.insert("month".into(), json!(month));
+	let make = async |name: &str, args: Value| -> Value {
+		let (result, text) = world.outcome(token, name, args).await;
+		let result = result.unwrap_or_else(|message| panic!("{name}: {message} {text}"));
+		result
+			.get("id")
+			.or_else(|| result.get("proposal").and_then(|p| p.get("id")))
+			.cloned()
+			.unwrap_or_else(|| panic!("{name} gave no id: {text}"))
+	};
+	let e = entity.to_string();
+	let account = make(
+		"create_account",
+		json!({"entityId": e, "name": format!("Checking {tag}"), "kind": "checking", "currencyCode": "GBP", "onBudget": true, "openingBalanceMinor": 500000}),
+	)
+	.await;
+	let account2 = make(
+		"create_account",
+		json!({"entityId": e, "name": format!("Savings {tag}"), "kind": "savings", "currencyCode": "GBP", "onBudget": true}),
+	)
+	.await;
+	let category = make("create_category", json!({"entityId": e, "name": format!("Bills {tag}")})).await;
+	let envelope = make(
+		"create_envelope",
+		json!({"entityId": e, "categoryId": category, "name": format!("Rent {tag}")}),
+	)
+	.await;
+	let envelope2 = make(
+		"create_envelope",
+		json!({"entityId": e, "categoryId": category, "name": format!("Fun {tag}")}),
+	)
+	.await;
+	let transaction = make(
+		"create_transaction",
+		json!({"accountId": account, "date": today.to_string(), "amountMinor": -1234, "envelopeId": envelope, "payeeName": format!("Shop {tag}")}),
+	)
+	.await;
+	let (got, text) = world.outcome(token, "get_transaction", json!({"transactionId": transaction})).await;
+	let line = first_line_id(&got.unwrap()).unwrap_or_else(|| panic!("no line: {text}"));
+	let goal = make(
+		"set_envelope_goal",
+		json!({"envelopeId": envelope2, "kind": "targetBalance", "amountMinor": 5000}),
+	)
+	.await;
+	let recurring = make(
+		"create_recurring",
+		json!({"accountId": account, "description": format!("Gym {tag}"), "amountMinor": -2500, "frequency": "monthly", "nextDate": (today + chrono::Duration::days(7)).to_string(), "envelopeId": envelope}),
+	)
+	.await;
+	let propose = json!({"entityId": e, "fromEnvelopeId": envelope, "toEnvelopeId": envelope2, "amountMinor": 100, "month": month, "reason": format!("Move {tag}")});
+	let proposal = make("propose_move_money", propose.clone()).await;
+	let proposal2 = make("propose_move_money", propose).await;
+	for (key, value) in [
+		("account", account),
+		("account2", account2),
+		("category", category),
+		("envelope", envelope),
+		("envelope2", envelope2),
+		("transaction", transaction),
+		("line", line),
+		("goal", goal),
+		("recurring", recurring),
+		("proposal", proposal),
+		("proposal2", proposal2),
+	] {
+		f.insert(key.into(), value);
+	}
+	f
+}
+
+/// `template` with every `"{name}"` string replaced by fixture `name`.
+fn fill(template: &Value, f: &serde_json::Map<String, Value>) -> Value {
+	match template {
+		Value::String(text) => text
+			.strip_prefix('{')
+			.and_then(|rest| rest.strip_suffix('}'))
+			.and_then(|name| f.get(name))
+			.cloned()
+			.unwrap_or_else(|| template.clone()),
+		Value::Array(items) => Value::Array(items.iter().map(|item| fill(item, f)).collect()),
+		Value::Object(map) => Value::Object(map.iter().map(|(k, v)| (k.clone(), fill(v, f))).collect()),
+		other => other.clone(),
+	}
+}
+
+/// Arguments for every tool in the catalog, against one budget's fixtures.
+/// A tool missing here fails the reach test.
+fn tool_arguments() -> std::collections::BTreeMap<&'static str, Value> {
+	let offer = json!({
+		"productId": "p1", "product": "Laptop", "variantId": "v1", "model": "M1", "size": "14in",
+		"colour": "Grey", "spec": "16GB", "offerId": "o1", "seller": "Shop",
+		"capturedAt": "2026-12-01T10:00:00Z", "url": "https://shop.example/laptop", "currency": "GBP",
+		"priceMinor": 100000, "shippingMinor": 0,
+		"plans": [{"planId": "now", "kind": "upfront", "purchaseDate": "{today}",
+			"payments": [{"kind": "charge", "due": "{today}", "date": "{today}", "principalMinor": 100000}]}],
+	});
+	let decision = json!({"title": "Laptop", "currency": "GBP", "offers": [offer]});
+	let plan = json!({
+		"title": "Kitchen", "currency": "GBP", "start": "{today}", "openingMinor": 100000, "bufferMinor": 0,
+		"scenario": "Base",
+		"flows": [{"phase": "Build", "label": "Deposit", "date": "{later}", "amountMinor": 5000, "kind": "cost", "months": 1, "optional": false}],
+	});
+	let entries = [
+		("list_entities", json!({})),
+		("list_envelopes", json!({"entityId": "{entity}"})),
+		("search_transactions", json!({"entityId": "{entity}", "query": "Shop"})),
+		("get_tax_report", json!({"entityId": "{entity}"})),
+		("list_tax_categories", json!({"entityId": "{entity}"})),
+		("search_knowledge", json!({"entityId": "{entity}", "query": "budget"})),
+		("get_net_worth", json!({"entityId": "{entity}"})),
+		("get_spending_summary", json!({"entityId": "{entity}"})),
+		("get_tax_calendar", json!({"entityId": "{entity}"})),
+		("list_notices", json!({"entityId": "{entity}"})),
+		("review_fines_and_fees", json!({"entityId": "{entity}"})),
+		("get_tax_summary", json!({"entityId": "{entity}"})),
+		(
+			"plan_home_purchase",
+			json!({"entityId": "{entity}", "priceMinor": 30_000_000, "depositMinor": 3_000_000, "termMonths": 300, "initialRateBps": 450, "initialMonths": 24, "repayment": "repayment", "buyerType": "firstTime"}),
+		),
+		(
+			"plan_car_purchase",
+			json!({"entityId": "{entity}", "options": [{"label": "Cash", "type": "cash", "priceMinor": 1_000_000}], "used": true, "horizonMonths": 36}),
+		),
+		("get_house_price_trend", json!({"regionSlug": "london"})),
+		("list_preferences", json!({"entityId": "{entity}"})),
+		(
+			"propose_remember_preference",
+			json!({"entityId": "{entity}", "topic": "travel", "statement": "Trips matter", "importance": 3}),
+		),
+		("list_goal_templates", json!({"entityId": "{entity}"})),
+		("plan_goal", json!({"entityId": "{entity}", "kind": "custom", "title": "Trip", "targetMinor": 100_000, "months": 12})),
+		("list_life_goals", json!({"entityId": "{entity}"})),
+		("get_income_ideas", json!({"entityId": "{entity}"})),
+		("propose_set_goal", json!({"entityId": "{entity}", "kind": "custom", "title": "Trip", "targetMinor": 100_000, "months": 12})),
+		("list_imagine_ideas", json!({"entityId": "{entity}"})),
+		("imagine_future", json!({"entityId": "{entity}", "title": "Later"})),
+		("estimate_take_home", json!({"entityId": "{entity}", "grossAnnualMinor": 4_000_000})),
+		(
+			"propose_move_money",
+			json!({"entityId": "{entity}", "fromEnvelopeId": "{envelope}", "toEnvelopeId": "{envelope2}", "amountMinor": 100, "month": "{month}", "reason": "Move"}),
+		),
+		(
+			"propose_transaction_tax_category",
+			json!({"entityId": "{entity}", "transactionLineId": "{line}", "code": "office", "reason": "Work"}),
+		),
+		(
+			"propose_envelope_tax_category",
+			json!({"entityId": "{entity}", "envelopeId": "{envelope}", "code": "office", "reason": "Work"}),
+		),
+		("list_accounts", json!({"entityId": "{entity}"})),
+		("get_account", json!({"accountId": "{account}"})),
+		("list_categories", json!({"entityId": "{entity}"})),
+		("list_payees", json!({"entityId": "{entity}"})),
+		("get_transaction", json!({"transactionId": "{transaction}"})),
+		("list_goals", json!({"entityId": "{entity}"})),
+		("list_recurring", json!({"entityId": "{entity}"})),
+		("list_proposals", json!({"entityId": "{entity}"})),
+		("dismiss_proposal", json!({"proposalId": "{proposal2}"})),
+		("apply_proposal", json!({"proposalId": "{proposal}"})),
+		(
+			"create_transaction",
+			json!({"accountId": "{account}", "date": "{today}", "amountMinor": -500, "envelopeId": "{envelope}"}),
+		),
+		("update_transaction", json!({"transactionId": "{transaction}", "memo": "Changed"})),
+		("delete_transaction", json!({"transactionId": "{transaction}"})),
+		("set_transaction_status", json!({"transactionIds": ["{transaction}"], "status": "cleared"})),
+		(
+			"create_transfer",
+			json!({"fromAccountId": "{account}", "toAccountId": "{account2}", "date": "{today}", "amountMinor": 100}),
+		),
+		(
+			"create_account",
+			json!({"entityId": "{entity}", "name": "Another", "kind": "checking", "currencyCode": "GBP"}),
+		),
+		("update_account", json!({"accountId": "{account}", "name": "Renamed"})),
+		("close_account", json!({"accountId": "{account2}"})),
+		("reopen_account", json!({"accountId": "{account2}"})),
+		("set_account_valuation", json!({"accountId": "{account2}", "date": "{today}", "valueMinor": 1000})),
+		("create_category", json!({"entityId": "{entity}", "name": "More"})),
+		("create_envelope", json!({"entityId": "{entity}", "categoryId": "{category}", "name": "More"})),
+		("update_envelope", json!({"envelopeId": "{envelope}", "name": "Renamed"})),
+		("delete_envelope", json!({"envelopeId": "{envelope2}", "reassignToEnvelopeId": "{envelope}"})),
+		(
+			"assign_money",
+			json!({"entityId": "{entity}", "month": "{month}", "allocations": [{"envelopeId": "{envelope}", "assignedMinor": 1000}]}),
+		),
+		(
+			"move_money",
+			json!({"entityId": "{entity}", "month": "{month}", "fromEnvelopeId": "{envelope}", "toEnvelopeId": "{envelope2}", "amountMinor": 1}),
+		),
+		("set_envelope_goal", json!({"envelopeId": "{envelope}", "kind": "monthlyFunding", "amountMinor": 1000})),
+		("delete_envelope_goal", json!({"goalId": "{goal}"})),
+		(
+			"create_recurring",
+			json!({"accountId": "{account}", "description": "Paper", "amountMinor": -100, "frequency": "weekly", "nextDate": "{later}"}),
+		),
+		("delete_recurring", json!({"recurringId": "{recurring}"})),
+		("set_transaction_tax_category", json!({"transactionLineId": "{line}"})),
+		("set_envelope_tax_category", json!({"envelopeId": "{envelope}"})),
+		("list_purchase_decisions", json!({"entityId": "{entity}"})),
+		("compare_purchase", json!({"entityId": "{entity}", "decision": decision.clone()})),
+		("save_purchase_decision", json!({"entityId": "{entity}", "decision": decision})),
+		("project_baseline", json!({"entityId": "{entity}"})),
+		("forecast_project", json!({"entityId": "{entity}", "plan": plan.clone()})),
+		("save_project", json!({"entityId": "{entity}", "plan": plan})),
+		("show_view", json!({"entityId": "{entity}", "title": "View", "document": "# Budget"})),
+		(
+			"forecast_what_if",
+			json!({"entityId": "{entity}", "scenarios": [{"label": "Win", "events": [{"label": "Prize", "kind": "oneOff", "amountMinor": 1000}]}]}),
+		),
+		("review_spending_cuts", json!({"entityId": "{entity}"})),
+		("propose_set_spending_cut_target", json!({"entityId": "{entity}", "monthlyTargetMinor": 5000})),
+		("set_spending_cut_target", json!({"entityId": "{entity}", "monthlyTargetMinor": 5000})),
+	];
+	entries.into_iter().collect()
+}
+
+/// Tools that name no budget: they are checked only for what they show.
+const UNSCOPED_TOOLS: [&str; 2] = ["list_entities", "get_house_price_trend"];
+
+/// Tools that change or remove a fixture: run last on the reachable budget.
+const LAST_TOOLS: [&str; 8] = [
+	"apply_proposal",
+	"dismiss_proposal",
+	"delete_envelope_goal",
+	"delete_recurring",
+	"delete_transaction",
+	"delete_envelope",
+	"close_account",
+	"reopen_account",
+];
+
+#[test]
+fn every_tool_refuses_a_budget_outside_the_connection() {
+	big_stack(every_tool_refuses_body);
+}
+
+async fn every_tool_refuses_body() {
+	let world = World::new().await;
+	let (_, every, _) = world.connect("Fixtures", "write", None).await;
+	let home = fixtures(&world, &every, world.home, "Aplain").await;
+	let company = fixtures(&world, &every, world.company, "Bsecret").await;
+	let (_, limited, _) = world.connect("Limited", "write", Some(vec![world.home])).await;
+
+	let catalog: Value = serde_json::from_str(include_str!("../../mcp/catalog.json")).unwrap();
+	let tools: Vec<String> = catalog["tools"]
+		.as_array()
+		.unwrap()
+		.iter()
+		.map(|tool| tool["name"].as_str().unwrap().to_owned())
+		.collect();
+	let arguments = tool_arguments();
+	let untested: Vec<&String> = tools.iter().filter(|name| !arguments.contains_key(name.as_str())).collect();
+	assert!(untested.is_empty(), "add reach arguments for {untested:?}");
+
+	// On the budget outside the connection every tool is refused, shows
+	// nothing of it and writes nothing.
+	let company_id = world.company.to_string();
+	let mut refusals = std::collections::BTreeMap::new();
+	for name in &tools {
+		let before = world.budget_rows().await;
+		let args = fill(&arguments[name.as_str()], &company);
+		let (result, text) = world.outcome(&limited, name, args).await;
+		assert!(!text.contains("Bsecret"), "{name} showed the other budget: {text}");
+		if UNSCOPED_TOOLS.contains(&name.as_str()) {
+			assert!(!text.contains(&company_id), "{name} showed the other budget: {text}");
+		} else {
+			let message = result.err().unwrap_or_else(|| panic!("{name} reached the other budget: {text}"));
+			refusals.insert(name.clone(), message);
+		}
+		assert_eq!(world.budget_rows().await, before, "{name} wrote to a budget");
+	}
+
+	// The same calls on the connection's own budget are not refused for the
+	// same reason, so the refusals above are the budget's.
+	let (first, last): (Vec<&String>, Vec<&String>) =
+		tools.iter().partition(|name| !LAST_TOOLS.contains(&name.as_str()));
+	let last_ordered = LAST_TOOLS.iter().filter_map(|name| last.iter().find(|t| t.as_str() == *name).copied());
+	for name in first.into_iter().chain(last_ordered) {
+		let Some(refusal) = refusals.get(name) else { continue };
+		let args = fill(&arguments[name.as_str()], &home);
+		let (result, text) = world.outcome(&limited, name, args).await;
+		if let Err(message) = result {
+			assert_ne!(&message, refusal, "{name} is refused on its own budget too: {text}");
+		}
+	}
+}
+
+#[test]
+fn lowering_an_apps_access_ends_its_earlier_tokens() {
+	big_stack(lowering_body);
+}
+
+async fn lowering_body() {
+	let world = World::new().await;
+	let (client_id, access, refresh) = world.connect("Lowered", "write", None).await;
+	let client = [("client_id", client_id.as_str())];
+	let category = json!({"entityId": world.home.to_string(), "name": "Groceries"});
+	let (result, text) = world.outcome(&access, "create_category", category.clone()).await;
+	assert!(result.is_ok(), "{text}");
+
+	let handle = world.connect_link(&client_id, CLAUDE_CALLBACK, &[]).await;
+	let code = world.approve(&handle, "read", None).await;
+	let (status, body) = world.tool(&access, "list_entities", json!({})).await;
+	assert!(refused(status, &body), "{body}");
+	let (status, _) = world.refresh(&client, &refresh).await;
+	assert_eq!(status, StatusCode::BAD_REQUEST);
+
+	let tokens = world.exchange(&client, CLAUDE_CALLBACK, &code).await;
+	let access = tokens["access_token"].as_str().unwrap().to_owned();
+	let (result, text) = world.outcome(&access, "create_category", category).await;
+	assert!(result.is_err(), "{text}");
+	assert_eq!(world.listed(&access).await.len(), 2);
+	let (_, listed) = world.rpc("/agentOAuth/listConnections", json!({})).await;
+	let connection = listed
+		.as_array()
+		.unwrap()
+		.iter()
+		.find(|c| c["id"] == client_id.as_str())
+		.unwrap()
+		.clone();
+	assert_eq!(connection["accessLevel"], "read");
+	assert_eq!(connection["entityIds"], Value::Null);
+
+	// Raising it again keeps the earlier tokens.
+	let refresh = tokens["refresh_token"].as_str().unwrap().to_owned();
+	let handle = world.connect_link(&client_id, CLAUDE_CALLBACK, &[]).await;
+	world.approve(&handle, "write", None).await;
+	let (status, body) = world.refresh(&client, &refresh).await;
+	assert_eq!(status, StatusCode::OK, "{body}");
+}
+
+#[test]
+fn a_connection_without_a_budget_choice_reaches_nothing() {
+	big_stack(no_choice_body);
+}
+
+async fn no_choice_body() {
+	let world = World::new().await;
+	let (client_id, access, _) = world.connect("Unchosen", "read", None).await;
+	assert_eq!(world.listed(&access).await.len(), 2);
+	openbudget_db::AgentConnectionBudget::query()
+		.filter(|b| b.client_id.eq(client_id.clone()))
+		.delete(&world.state.db)
+		.await
+		.unwrap();
+	let (status, body) = world.tool(&access, "list_entities", json!({})).await;
+	assert!(refused(status, &body), "{body}");
+}
+
+#[test]
+fn ending_every_session_ends_every_outside_access() {
+	big_stack(ending_every_session_body);
+}
+
+async fn ending_every_session_body() {
+	for way in ["signOutEverywhere", "passwordReset"] {
+		let world = World::new().await;
+		let (client_id, access, refresh) = world.connect("App", "read", None).await;
+		let client = [("client_id", client_id.as_str())];
+		let (status, created) = world
+			.rpc("/agentToken/createAccessTokenWithLevel", json!({"name": "cli", "accessLevel": "read"}))
+			.await;
+		assert_eq!(status, StatusCode::OK, "{created}");
+		let pat = created["token"].as_str().unwrap().to_owned();
+
+		// Signing one device out ends nothing else.
+		let (status, signed_in) = world
+			.json(
+				"/emailIdp/login",
+				json!({"email": "owner@example.com", "password": "Example-password-ForTests-47!"}),
+			)
+			.await;
+		assert_eq!(status, StatusCode::OK, "{signed_in}");
+		let device = signed_in["token"].as_str().unwrap().to_owned();
+		let (status, _) = world.rpc_as(&device, "/auth/signOut", json!({})).await;
+		assert_eq!(status, StatusCode::OK);
+		assert_eq!(world.listed(&access).await.len(), 2, "{way}");
+		assert_eq!(world.listed(&pat).await.len(), 2, "{way}");
+
+		if way == "signOutEverywhere" {
+			let (status, body) = world.rpc("/auth/signOutEverywhere", json!({})).await;
+			assert_eq!(status, StatusCode::OK, "{body}");
+		} else {
+			let id = crate::api::auth::email_codes::store(&world.state, "reset", "owner@example.com", "123456")
+				.await
+				.unwrap();
+			let crate::api::auth::email_codes::Checked::Matched(token) =
+				crate::api::auth::email_codes::check(&world.state, id, "reset", "123456").await.unwrap()
+			else {
+				panic!("the code matches");
+			};
+			let (status, body) = world
+				.json(
+					"/emailIdp/finishPasswordReset",
+					json!({"finishPasswordResetToken": token, "newPassword": "Another-password-ForTests-48!"}),
+				)
+				.await;
+			assert_eq!(status, StatusCode::OK, "{body}");
+		}
+		for token in [&access, &pat] {
+			let (status, body) = world.tool(token, "list_entities", json!({})).await;
+			assert!(refused(status, &body), "{way}: {body}");
+		}
+		let (status, _) = world.refresh(&client, &refresh).await;
+		assert_eq!(status, StatusCode::BAD_REQUEST, "{way}");
+		assert!(
+			openbudget_db::AgentConnectionBudget::query()
+				.count(&world.state.db)
+				.await
+				.unwrap() == 0,
+			"{way}"
+		);
+	}
+}
+
+#[test]
+fn a_personal_access_token_stops_with_its_account() {
+	big_stack(a_personal_access_token_stops_body);
+}
+
+async fn a_personal_access_token_stops_body() {
+	use openbudget_db::Connection as _;
+	let world = World::new().await;
+	let (_, created) = world
+		.rpc("/agentToken/createAccessTokenWithLevel", json!({"name": "cli", "accessLevel": "read"}))
+		.await;
+	let pat = created["token"].as_str().unwrap().to_owned();
+	assert_eq!(world.listed(&pat).await.len(), 2);
+	world
+		.state
+		.db
+		.execute(openbudget_db::Statement::new(
+			"UPDATE auth_accounts SET disabled_at = $1 WHERE id = $2",
+			vec![
+				openbudget_db::Value::Timestamp(chrono::Utc::now()),
+				openbudget_db::Value::Uuid(world.owner.uuid()),
+			],
+		))
+		.await
+		.unwrap();
+	let (status, body) = world.tool(&pat, "list_entities", json!({})).await;
+	assert!(refused(status, &body), "{body}");
 }

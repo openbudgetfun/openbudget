@@ -245,6 +245,9 @@ async fn lock_entity(tx: &Tx, user: User, id: Id<Entity>, level: RoleLevel) -> R
 		.first(tx)
 		.await?
 		.ok_or_else(|| ApiError::not_found("Budget not found."))?;
+	if !crate::api::state::budget_granted(id) {
+		return Err(crate::api::state::outside_reach());
+	}
 	if entity.owner_id != user
 		&& !EntityMember::query()
 			.filter(|m| m.user_id.eq(user) & m.entity_id.eq(id))

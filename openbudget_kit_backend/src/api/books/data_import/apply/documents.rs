@@ -1,6 +1,9 @@
 use super::*;
 impl Run<'_> {
 	pub(super) async fn documents(&mut self) -> Outcome<()> {
+		if !crate::api::state::budget_granted(self.e.id) {
+			return Err(crate::api::state::outside_reach().into());
+		}
 		if self.e.owner_id != self.user
 			&& !openbudget_db::EntityMember::query()
 				.filter(|m| m.entity_id.eq(self.e.id) & m.user_id.eq(self.user))
