@@ -3070,29 +3070,20 @@
   "spendingCutsAssumptionsHeading": "How these figures are worked out",
   "spendingCutsGuidance": "Guidance, not advice. These figures come from your recorded spending and illustrate possible reductions. Review any charge or subscription directly before cancelling.",
   "planSectionHeading": "Your plan",
-  "planSectionBody": "Plus adds tax reports and the Money guide. Private adds privacy mode.",
+  "planSectionBody": "Plus includes Money guide usage and reads your wallets more often. Private adds privacy mode.",
   "planTitle": "OpenBudget Plus",
-  "planClose": "Close OpenBudget Plus",
   "planLoading": "Loading your plan…",
   "planLoadError": "Could not load your plan. Check your connection, then try again.",
   "planHeroHeadline": "Get more from every envelope",
-  "planHeroBody": "Tax reports, a Money guide that knows your budget, and room to bring your own agent.",
+  "planHeroBody": "A Money guide that knows your budget, with usage included, and wallets that stay up to date.",
   "planChooseHeading": "Choose a plan",
   "planPlusName": "Plus",
-  "planPlusPrice": "$20 a month",
-  "planPlusSummary": "Tax reports, the Money guide and room to bring your own agent.",
+  "planPlusSummary": "The Money guide with usage included, and wallets read four times a day.",
   "planPrivateName": "Private",
-  "planPrivatePrice": "$30 a month",
   "planPrivateSummary": "Everything in Plus, with privacy mode for the Money guide.",
-  "planIncludedUsage": "$5 of Money guide usage included every month",
-  "planPriceNote": "Cancel whenever you like.",
+  "planPriceNote": "Cancel whenever you like. Using your own AI provider's key needs no plan.",
   "planBenefitsTitle": "What you get",
-  "planBenefitTaxTitle": "Tax reports",
-  "planBenefitTaxBody": "UK, US, Nigeria and Germany, built from your own transactions.",
   "planBenefitAssistantTitle": "The Money guide",
-  "planBenefitAssistantBody": "Ask questions about your money, with $5 of usage included each month.",
-  "planBenefitAgentTitle": "Bring your own agent",
-  "planBenefitAgentBody": "Connect an OpenAI-compatible provider and use your own key.",
   "planBenefitPrivacyTitle": "Privacy mode, with Private",
   "planBenefitPrivacyBody": "Money guide questions are sealed on your device for a verified enclave that OpenBudget can't read.",
   "planChooseRail": "Choose how to pay",
@@ -3102,7 +3093,6 @@
   "planSolanaUnavailable": "Paying from a Solana wallet isn't in this version of the app yet.",
   "planStoreAppleButton": "Subscribe in the App Store",
   "planStoreGoogleButton": "Subscribe on Google Play",
-  "planStoreUnavailable": "Store purchases are unavailable in this build.",
   "planRefreshButton": "I've paid, refresh",
   "planRefreshNote": "After checkout, come back and check your plan.",
   "planCardTitlePlus": "Your OpenBudget Plus plan",
@@ -3156,7 +3146,80 @@
   "planBusy": "Wait for the current step to finish.",
   "planFailureUnavailable": "That payment method is not available right now.",
   "planFailureFailed": "That did not work. Try again.",
-  "planPriceCurrencyNote": "OpenBudget Plus is billed in US dollars.",
+  "planIncludedUsage": "{amount} of Money guide usage included every month",
+  "@planIncludedUsage": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "planPricePerMonth": "{price} a month",
+  "@planPricePerMonth": {
+    "placeholders": {
+      "price": {
+        "type": "String"
+      }
+    }
+  },
+  "planBenefitAssistantBody": "Ask about your money, with {amount} of usage included each month.",
+  "@planBenefitAssistantBody": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "planBenefitReadingTitle": "Reading receipts and notes",
+  "planBenefitReadingBody": "Photos, scans and notes read with AI, from the same included usage.",
+  "planBenefitWalletsTitle": "Wallets kept up to date",
+  "planBenefitWalletsBody": "Connected crypto wallets are read four times a day instead of once.",
+  "planPriceCurrencyNote": "Billed in {currency}.",
+  "@planPriceCurrencyNote": {
+    "placeholders": {
+      "currency": {
+        "type": "String"
+      }
+    }
+  },
+  "planBack": "More",
+  "planOfferFailed": "Could not check how this server takes payment. Nothing can be bought until it answers.",
+  "planServerNoPurchases": "Purchases are not available on this server.",
+  "planPrivateNotYet": "Privacy mode isn't available on this server yet, so Private can't be bought here yet.",
+  "planCardNotSetUp": "Paying by card is not set up on this server.",
+  "planUsdcNotSetUp": "Paying with USDC is not set up on this server.",
+  "planUsdcNoWallet": "No Solana wallet was found in this browser.",
+  "planUsdcRejected": "The wallet request was cancelled.",
+  "planUsdcSent": "Payment sent. It's waiting to be confirmed on chain; check again in a few minutes.",
+  "planUsdcExpired": "The signing request expired. Start again.",
+  "planStoreNotSetUp": "Store purchases are not set up on this server.",
+  "planStoreLoading": "Reading the store's prices…",
+  "planStoreCannotPay": "This store account can't make purchases. Check the store's settings and restrictions.",
+  "planStoreNoProduct": "The store doesn't offer this plan here.",
+  "planStorePriceNote": "Charged by {store} in your store account's currency.",
+  "@planStorePriceNote": {
+    "placeholders": {
+      "store": {
+        "type": "String"
+      }
+    }
+  },
+  "planRestore": "Restore purchases",
+  "planRestoreNote": "Bought a plan before with this store account? Restore it here.",
+  "planRestoreNothing": "No purchases to restore on this store account.",
+  "planRestored": "Purchases restored. Checking your plan…",
+  "planPurchased": "Purchase complete. Checking your plan…",
+  "planPurchasePending": "The store is waiting for approval. The plan starts once it's approved.",
+  "planPurchaseCancelled": "The purchase was cancelled. Nothing was charged.",
+  "planCheckoutSuccess": "Payment received. Checking your plan…",
+  "planCheckoutCancelled": "Checkout cancelled. Nothing was charged.",
+  "planStillWaiting": "Your plan hasn't arrived yet. The payment can take a minute to reach it; use I've paid, refresh.",
+  "planNowActive": "Your plan is active.",
+  "planManageOnWeb": "Change or cancel this plan from OpenBudget on the web.",
+  "planNeedsPlan": "This needs OpenBudget Plus",
+  "planNeedsPlanGuide": "The included Money guide comes with a plan. Using your own AI provider's key needs no plan.",
+  "planNeedsPlanPrivacy": "Privacy mode comes with the Private plan.",
+  "planSeePlans": "See plans",
   "walletSettingsOpen": "Wallet settings",
   "walletSettingsTitle": "Wallet settings",
   "walletSettingsClose": "Close wallet settings",

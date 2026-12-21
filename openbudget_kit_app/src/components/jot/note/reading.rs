@@ -30,6 +30,7 @@ use super::Kind;
 use super::Note;
 use crate::components::jot::ReadState;
 use crate::components::jot::Tracked;
+use crate::routes::Plans;
 use crate::services::reader::Intake;
 use crate::services::reader::Material;
 use crate::services::reader::MediaType;
@@ -52,7 +53,7 @@ pub(crate) fn note(
 		ReadState::Checking | ReadState::Reading => reading(material),
 		ReadState::Asking => disclosure(material),
 		ReadState::Read(intake) => read(material, intake, tracked, edits, budget),
-		ReadState::Refused(refusal) => refused(*refusal),
+		ReadState::Refused(refusal) => refused(*refusal, budget.entity_id),
 	}
 }
 
@@ -89,7 +90,7 @@ fn reading(material: &Material) -> Note {
 		.quiet(Button::new(En.jot_stop(), Act::StopRead))
 }
 
-fn refused(refusal: Refusal) -> Note {
+fn refused(refusal: Refusal, entity_id: &str) -> Note {
 	let note = Note::new(Kind::Cant, En.jot_label_not_read());
 	let by_hand = Button::new(En.jot_add_it_by_hand(), Act::Form(None));
 	let again = Button::new(En.jot_try_again(), Act::ReadAgain);
@@ -100,8 +101,15 @@ fn refused(refusal: Refusal) -> Note {
 				.quiet(by_hand)
 		}
 		Refusal::NoPlan => {
+			// The server refused; the plans page says what a plan adds.
+			let plans = Act::Go {
+				to: Plans::new(entity_id).into(),
+				said: En.plan_title().to_owned(),
+				other: None,
+			};
 			note.words(En.jot_refused_no_plan())
 				.line(En.jot_refused_local_still_works())
+				.primary(Button::new(En.plan_see_plans(), plans))
 				.quiet(by_hand)
 		}
 		Refusal::OwnKey => {

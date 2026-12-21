@@ -15,6 +15,7 @@ leptoskit_plugin_secure_store = { workspace = true }
 leptoskit_plugin_store = { workspace = true }
 leptoskit_plugin_web_auth = { workspace = true }
 leptoskit_plugin_gemma = { path = "../crates/gemma" }
+openbudget_plugin_purchases = { path = "../crates/purchases" }
 leptoskit_plugin_document_picker = { workspace = true }
 leptoskit_plugin_linking = { workspace = true }
 leptoskit_plugin_web_browser = { workspace = true }

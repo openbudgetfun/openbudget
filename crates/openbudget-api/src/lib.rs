@@ -127,6 +127,10 @@ pub enum ServerException {
 	BillingRailUnavailable,
 	/// The payment provider did not complete the request.
 	BillingProvider,
+	/// A USDC payment was sent and waits for confirmation on chain.
+	BillingPaymentPending,
+	/// Another request is already collecting this subscription's payment.
+	BillingPaymentInProgress,
 	/// A wallet reader is not set up on this server or could not read the
 	/// chain; nothing was changed.
 	WalletProvider,
@@ -1089,6 +1093,8 @@ fn parse_server_exception(endpoint: &str, content_type: Option<&str>, body: &[u8
 		"EntitlementRequiredException" => ServerException::EntitlementRequired,
 		"BillingRailUnavailableException" => ServerException::BillingRailUnavailable,
 		"BillingProviderException" => ServerException::BillingProvider,
+		"BillingPaymentPendingException" => ServerException::BillingPaymentPending,
+		"BillingPaymentInProgressException" => ServerException::BillingPaymentInProgress,
 		"WalletProviderException" => ServerException::WalletProvider,
 		"AgentAllowanceExhaustedException" | "AgentProviderUnavailableException" | "AgentProviderException" => {
 			ServerException::Guide(guide::problem(name, v.get("message").and_then(serde_json::Value::as_str)))

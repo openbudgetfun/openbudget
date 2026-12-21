@@ -103,6 +103,76 @@ impl Entitlement {
 	}
 }
 
+/// One plan and the ways this server can take payment for it, as
+/// `billing/getOffer` answers. Prices come from the server, never the app.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlanOffer {
+	pub plan_id: String,
+	/// The price in minor units of `currency_code`, every `interval`.
+	pub price_minor: i64,
+	pub currency_code: String,
+	/// `month` for every plan sold today.
+	pub interval: String,
+	/// Money guide usage included each period, in minor units of
+	/// `currency_code`.
+	#[serde(default)]
+	pub included_guide_usage_minor: i64,
+	#[serde(default)]
+	pub includes_privacy: bool,
+	/// Card checkout can be started and recorded.
+	#[serde(default)]
+	pub card: bool,
+	/// The Solana USDC subscription can be confirmed and collected.
+	#[serde(default)]
+	pub usdc: bool,
+	/// Store products that grant this plan; empty when a store purchase would
+	/// not be recorded.
+	#[serde(default)]
+	pub store_products: Vec<String>,
+}
+
+impl PlanOffer {
+	/// The plan this offer sells, or `None` for one this app does not know.
+	#[must_use]
+	pub fn plan(&self) -> Option<Plan> {
+		match self.plan_id.as_str() {
+			PLUS_PLAN_ID => Some(Plan::Plus),
+			PRIVATE_PLAN_ID => Some(Plan::Private),
+			_ => None,
+		}
+	}
+}
+
+/// The store's public app keys. They identify the app to RevenueCat and are
+/// made to ship inside an app; `None` when this server would not record a
+/// purchase from that store.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StoreKeys {
+	#[serde(default)]
+	pub apple_api_key: Option<String>,
+	#[serde(default)]
+	pub google_api_key: Option<String>,
+}
+
+/// What this server can sell.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Offer {
+	pub plans: Vec<PlanOffer>,
+	#[serde(default)]
+	pub store: StoreKeys,
+}
+
+impl Offer {
+	/// The offer for `plan`, when the server sells it.
+	#[must_use]
+	pub fn plan(&self, plan: Plan) -> Option<&PlanOffer> {
+		self.plans.iter().find(|offer| offer.plan() == Some(plan))
+	}
+}
+
 /// The terms and addresses a wallet needs to build the subscribe
 /// transaction.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -117,6 +187,13 @@ pub struct SolanaPlanView {
 }
 
 impl Client {
+	/// The plans this server sells, their prices and the ways to pay it can
+	/// take and record.
+	pub async fn billing_offer(&self, token: &str) -> Result<Offer, Error> {
+		self.call("billing", "getOffer", &serde_json::json!({}), Some(token))
+			.await
+	}
+
 	/// The entitlement granting a paid plan now, or `None` on the free plan.
 	pub async fn entitlement(&self, token: &str) -> Result<Option<Entitlement>, Error> {
 		self.call("billing", "getEntitlement", &serde_json::json!({}), Some(token))
@@ -263,5 +340,30 @@ mod tests {
 		assert_eq!(Plan::Private.id(), "openbudget_private_monthly");
 		assert_eq!(Plan::Plus.monthly_price_usd_cents(), 2000);
 		assert_eq!(Plan::Private.monthly_price_usd_cents(), 3000);
+	}
+
+	#[test]
+	fn an_offer_reads_the_server_shape() {
+		let offer: Offer = serde_json::from_value(serde_json::json!({
+			"plans": [
+				{"planId": PLUS_PLAN_ID, "priceMinor": 2000, "currencyCode": "USD",
+				 "interval": "month", "includedGuideUsageMinor": 500, "includesPrivacy": false,
+				 "card": true, "usdc": false, "storeProducts": ["ob_plus"]},
+				{"planId": "openbudget_gold", "priceMinor": 9900, "currencyCode": "USD",
+				 "interval": "month"}
+			],
+			"store": {"appleApiKey": "appl_x", "googleApiKey": null}
+		}))
+		.unwrap();
+		let plus = offer.plan(Plan::Plus).unwrap();
+		assert_eq!(plus.price_minor, 2000);
+		assert!(plus.card && !plus.usdc);
+		assert_eq!(plus.store_products, ["ob_plus"]);
+		assert!(offer.plan(Plan::Private).is_none());
+		// A plan added on the server later reads, and offers nothing it lacks.
+		assert_eq!(offer.plans[1].plan(), None);
+		assert!(!offer.plans[1].card);
+		assert_eq!(offer.store.apple_api_key.as_deref(), Some("appl_x"));
+		assert_eq!(offer.store.google_api_key, None);
 	}
 }

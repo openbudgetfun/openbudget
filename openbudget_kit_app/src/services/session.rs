@@ -281,6 +281,13 @@ impl Session {
 		self.lock_state().identity.as_deref() == Some(user)
 	}
 
+	/// The signed-in account's id, for a store purchase to name the account
+	/// the server credits. `None` while nobody is signed in.
+	pub(crate) fn account_id(&self) -> Option<String> {
+		let state = self.lock_state();
+		state.credentials.as_ref().and(state.identity.clone())
+	}
+
 	/// Keeps the address the signed-in account used, for Settings to show.
 	pub(crate) fn remember_email(&self, email: &str) {
 		let mut state = self.lock_state();

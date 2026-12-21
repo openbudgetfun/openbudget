@@ -12,6 +12,7 @@ use crate::routes::Accounts;
 use crate::routes::Connect;
 use crate::routes::Join;
 use crate::routes::More;
+use crate::routes::Plans;
 use crate::routes::Route;
 
 /// The app's own URL scheme, as the native hosts register it.
@@ -83,6 +84,19 @@ pub(crate) fn route_for(link: &str, origins: &[String]) -> Option<Route> {
 				entity_id: entity.to_owned(),
 			})
 		}),
+		// Checkout's return. The page reads the plan from the server; the
+		// link proves nothing, so only the two known words pass through.
+		["budgets", entity, "more", "plans"] => {
+			let entity = id(entity)?;
+			let checkout = match param(query, "checkout") {
+				Some(word @ ("success" | "cancelled")) => Some(word.to_owned()),
+				_ => None,
+			};
+			Some(Route::Plans(Plans {
+				entity_id: entity.to_owned(),
+				checkout,
+			}))
+		}
 		_ => None,
 	}
 }
@@ -328,6 +342,29 @@ mod tests {
 			href("openbudget://budgets/0b6f-12/more").as_deref(),
 			Some("/budgets/0b6f-12/more")
 		);
+	}
+
+	#[test]
+	fn checkout_returns_open_the_plan_page_with_only_the_known_words() {
+		assert_eq!(
+			href("https://app.openbudget.app/budgets/0b6f-12/more/plans?checkout=success").as_deref(),
+			Some("/budgets/0b6f-12/more/plans?checkout=success")
+		);
+		assert_eq!(
+			href("openbudget://budgets/0b6f-12/more/plans?checkout=cancelled").as_deref(),
+			Some("/budgets/0b6f-12/more/plans?checkout=cancelled")
+		);
+		for link in [
+			"openbudget://budgets/0b6f-12/more/plans",
+			"openbudget://budgets/0b6f-12/more/plans?checkout=paid",
+			"openbudget://budgets/0b6f-12/more/plans?checkout=success&checkout=success",
+		] {
+			assert_eq!(
+				href(link).as_deref(),
+				Some("/budgets/0b6f-12/more/plans"),
+				"{link}"
+			);
+		}
 	}
 
 	#[test]

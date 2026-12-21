@@ -1,0 +1,46 @@
+[package]
+name = "openbudget_plugin_purchases"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "App Store and Google Play subscriptions through RevenueCat, for the LeptosKit native hosts."
+
+# The Swift and Kotlin handlers wrap RevenueCat's SDK. The account id is set
+# as RevenueCat's app user id so the server's webhook credits the purchase to
+# the right account. No key is built into the app: the server serves the
+# store's public RevenueCat key with its offer.
+[package.metadata.leptoskit.runtime]
+name = "purchases"
+apple-module = "OpenBudgetPurchases"
+apple-type = "PurchasesPlugin"
+android-type = "app.openbudget.purchases.PurchasesPlugin"
+android-context = true
+android-dependencies = ["com.revenuecat.purchases:purchases:8.10.0"]
+
+# Store purchases are for the phone apps only. The Mac, Windows and Linux
+# apps take a card, as the stores' rules allow there.
+[package.metadata.leptoskit.runtime.macos]
+unavailable = true
+
+[package.metadata.leptoskit.runtime.windows]
+unavailable = true
+
+[package.metadata.leptoskit.runtime.linux]
+unavailable = true
+
+[package.metadata.leptoskit.runtime.tui]
+unavailable = true
+
+[features]
+guest = ["dep:leptoskit_bridge"]
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+leptoskit_bridge = { workspace = true, features = ["guest"], optional = true }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt"] }

@@ -100,8 +100,9 @@ plugins = [
   "web-browser",
   "secure-store",
   "store",
+  "purchases",
 ]
-optional-plugins = ["gemma"]
+optional-plugins = ["gemma", "purchases"]
 
 [native.plugin-options.http]
 origins = ["https://openbudget-ifiok.leptoskit.dev", "https://api-staging.openbudget.app"]

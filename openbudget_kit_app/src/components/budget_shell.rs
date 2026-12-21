@@ -99,6 +99,7 @@ impl Section {
 			| Route::CutSpending(_)
 			| Route::FinesAndFees(_)
 			| Route::Payees(_)
+			| Route::Plans(_)
 			| Route::Rules(_)
 			| Route::AppImport(_)
 			| Route::Goals(_)

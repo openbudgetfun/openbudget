@@ -60,6 +60,7 @@
 mod entitlements;
 mod errors;
 mod json;
+pub mod offer;
 pub mod plan;
 pub mod revenuecat;
 pub mod solana;
@@ -212,6 +213,10 @@ pub async fn dispatch(
 ) -> Result<Response, ApiError> {
 	let fmt = WireFormat::negotiate(headers);
 	match method {
+		"getOffer" => {
+			state.authenticate(headers).await?;
+			Ok(encode_response(fmt, &offer::offer(state)))
+		}
 		"getEntitlement" => {
 			let user_id = state.authenticate(headers).await?;
 			let entitlement = active_for(&state.db, user_id, Utc::now()).await?;

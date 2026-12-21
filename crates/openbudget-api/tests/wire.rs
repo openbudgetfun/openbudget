@@ -3526,3 +3526,44 @@ async fn quote_metadata_and_structured_miss() {
 	));
 	capture.await.unwrap();
 }
+
+#[tokio::test]
+async fn billing_reads_the_offer_and_classifies_rail_and_payment_refusals() {
+	let (url, capture) = server(
+		200,
+		r#"{"plans":[{"planId":"openbudget_plus_monthly","priceMinor":2000,"currencyCode":"USD","interval":"month","includedGuideUsageMinor":500,"includesPrivacy":false,"card":true,"usdc":false,"storeProducts":[]}],"store":{"appleApiKey":null,"googleApiKey":null}}"#,
+	)
+	.await;
+	let client = Client::new(Environment::Dev, Some(&url)).unwrap();
+	let offer = client.billing_offer("test-token").await.unwrap();
+	assert_eq!(offer.plans[0].price_minor, 2000);
+	assert!(offer.plans[0].card);
+	let (headers, body) = capture.await.unwrap();
+	assert!(headers.starts_with("POST /api/billing/getOffer "));
+	assert!(
+		headers
+			.to_lowercase()
+			.contains("authorization: bearer test-token")
+	);
+	assert_eq!(body, json!({}));
+
+	for (code, expected) in [
+		("BillingRailUnavailableException", ServerException::BillingRailUnavailable),
+		("BillingPaymentPendingException", ServerException::BillingPaymentPending),
+		(
+			"BillingPaymentInProgressException",
+			ServerException::BillingPaymentInProgress,
+		),
+		("EntitlementRequiredException", ServerException::EntitlementRequired),
+	] {
+		let (url, _capture) = server(503, &format!(r#"{{"code":"{code}","message":"x"}}"#)).await;
+		let client = Client::new(Environment::Dev, Some(&url)).unwrap();
+		match client
+			.confirm_solana_subscription("test-token", "wallet", "message", "signature")
+			.await
+		{
+			Err(Error::Server { exception, .. }) => assert_eq!(exception, Some(expected), "{code}"),
+			other => panic!("{code}: {other:?}"),
+		}
+	}
+}
