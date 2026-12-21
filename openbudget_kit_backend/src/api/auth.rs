@@ -544,6 +544,55 @@ pub async fn handle_refresh(
 	Ok(encode_response(fmt, &sign_in_to_wire(refreshed)))
 }
 
+/// Initiates manual review only. Support looks up the primary contact for
+/// this account and verifies ownership before handling any shared data.
+pub(super) async fn request_account_deletion(
+	state: &BackendState,
+	headers: &HeaderMap,
+	body: &Bytes,
+) -> Result<Response, ApiError> {
+	#[derive(Deserialize)]
+	#[serde(deny_unknown_fields)]
+	struct Request {
+		confirm: bool,
+	}
+
+	let account = state.authenticate(headers).await?;
+	let request: Request = decode_body(headers, body)?;
+	if !request.confirm {
+		return Err(ApiError::validation(
+			"Confirm the account deletion request.",
+		));
+	}
+	let mailer = state
+		.auth_mailer
+		.as_ref()
+		.ok_or_else(delivery_unavailable)?;
+	if !state.deletion_throttle.try_acquire(&account.to_string()) {
+		return Err(ApiError {
+			status: axum::http::StatusCode::TOO_MANY_REQUESTS,
+			..ApiError::validation("Wait a minute before sending another request.")
+		});
+	}
+	let text = format!(
+		"OpenBudget account {account} requested deletion of the account and associated data. Verify ownership through the registered address and review shared budgets before taking action."
+	);
+	mailer
+		.send(Mail {
+			to: "support@kickjump.co".into(),
+			reply_to: None,
+			subject: "OpenBudget account deletion request".into(),
+			html: format!("<p>{text}</p>"),
+			text,
+		})
+		.await
+		.map_err(|_| delivery_unavailable())?;
+	Ok(encode_response(
+		WireFormat::negotiate(headers),
+		&serde_json::json!({"submitted": true}),
+	))
+}
+
 pub async fn handle_sign_out(
 	State(state): State<BackendState>,
 	headers: HeaderMap,
@@ -615,6 +664,94 @@ mod tests {
 		let status = response.status();
 		let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
 		(status, body.to_vec())
+	}
+
+	async fn deletion_rpc(state: &BackendState, token: &str, args: Value) -> (StatusCode, Value) {
+		let response = crate::api::router::<()>(state.clone())
+			.oneshot(
+				Request::post("/auth/requestAccountDeletion")
+					.header(header::AUTHORIZATION, format!("Bearer {token}"))
+					.header(header::CONTENT_TYPE, "application/json")
+					.header(header::ACCEPT, "application/json")
+					.body(Body::from(args.to_string()))
+					.unwrap(),
+			)
+			.await
+			.unwrap();
+		let status = response.status();
+		let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+		(status, serde_json::from_slice(&bytes).unwrap())
+	}
+
+	async fn deletion_user(state: &BackendState) -> AuthSuccessWire {
+		register_email_password(
+			state,
+			"owner@example.com",
+			"CorrectHorseBatteryStaple1!",
+			&request_info_from_headers(&HeaderMap::new()),
+		)
+		.await
+		.unwrap()
+	}
+
+	#[tokio::test]
+	async fn account_deletion_request_requires_confirmation_and_only_uses_session_identity() {
+		let outbox = Arc::new(Outbox::default());
+		let state = state_with_sender(outbox.clone()).await;
+		let user = deletion_user(&state).await;
+		let confirm = json!({"confirm":true});
+		assert_eq!(
+			deletion_rpc(&state, "invalid", confirm.clone()).await.0,
+			StatusCode::UNAUTHORIZED
+		);
+		for args in [
+			json!({}),
+			json!({"confirm":false}),
+			json!({"confirm":true, "to":"other@example.com", "account":"foreign"}),
+		] {
+			assert_eq!(
+				deletion_rpc(&state, &user.token, args).await.0,
+				StatusCode::BAD_REQUEST
+			);
+		}
+		assert!(outbox.messages().is_empty());
+		assert_eq!(
+			deletion_rpc(&state, &user.token, confirm.clone()).await,
+			(StatusCode::OK, json!({"submitted":true}))
+		);
+		assert_eq!(
+			deletion_rpc(&state, &user.token, confirm).await.0,
+			StatusCode::TOO_MANY_REQUESTS
+		);
+		let messages = outbox.messages();
+		assert_eq!(messages.len(), 1);
+		let mail = &messages[0];
+		assert_eq!(mail.to, "support@kickjump.co");
+		assert_eq!(mail.reply_to, None);
+		assert!(mail.text.contains(&user.auth_user_id));
+		assert!(!mail.text.contains(&user.token));
+		assert_eq!(
+			state
+				.resolve_user_token(&user.token)
+				.await
+				.unwrap()
+				.to_string(),
+			user.auth_user_id
+		);
+	}
+
+	#[tokio::test]
+	async fn account_deletion_request_never_claims_success_without_mail() {
+		for state in [
+			state_without_mail().await,
+			state_with_sender(Arc::new(FailingSender::default())).await,
+		] {
+			let user = deletion_user(&state).await;
+			let (status, error) = deletion_rpc(&state, &user.token, json!({"confirm":true})).await;
+			assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
+			assert!(!error.to_string().contains(&user.auth_user_id));
+			assert!(error.get("submitted").is_none());
+		}
 	}
 
 	fn pending_count(state: &BackendState) -> usize {

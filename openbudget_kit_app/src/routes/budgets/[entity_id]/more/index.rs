@@ -1238,13 +1238,9 @@ fn account(navigation: &Navigation, session: &Session) -> Element {
 	let email = session.email();
 	View()
 		.class("w-full gap-3")
-		.class(if email.is_some() {
-			""
-		} else {
-			"min-[600px]:hidden"
-		})
 		.child(calm::section_heading("Your account"))
 		.children(email.map(|email| fact("Signed in as", email)))
+		.child(crate::components::account_deletion::request(session))
 		.child(sign_out(navigation, session.clone()).class("self-start min-[600px]:hidden"))
 }
 

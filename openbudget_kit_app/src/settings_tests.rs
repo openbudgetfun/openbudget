@@ -933,3 +933,57 @@ async fn keeping_a_budget_or_viewing_a_shared_one_sends_nothing() {
 		})
 		.await;
 }
+
+async fn confirm_deletion(api: &mut Fixture, tester: &mut WidgetTester) -> Request {
+	tester.tap(&button("Delete my OpenBudget account")).unwrap();
+	tester.tap(&button("Send deletion request")).unwrap();
+	let request = api
+		.expect(
+			"auth/requestAccountDeletion",
+			Some("test-token"),
+			json!({"confirm":true}),
+		)
+		.await;
+	absent(tester, &button("Send deletion request"));
+	request
+}
+
+#[tokio::test]
+async fn account_deletion_requires_confirmation_and_receipt_and_never_replays() {
+	LocalSet::new()
+		.run_until(async {
+			let mut api = Fixture::new().await;
+			let (mut tester, _) = ready(&mut api, 390.0, household()).await;
+			let open = button("Delete my OpenBudget account");
+			tester.tap(&open).unwrap();
+			tester.tap(&button("Cancel deletion request")).unwrap();
+			api.idle().await;
+
+			let uncertain = "We couldn’t confirm delivery. Check your connection and sign-in, or email support@kickjump.co.";
+			confirm_deletion(&mut api, &mut tester).await.hang_up();
+			wait_for(&mut tester, uncertain).await;
+			api.idle().await;
+
+			confirm_deletion(&mut api, &mut tester).await.fail(500, json!({}));
+			wait_for(
+				&mut tester,
+				"Support mail is unavailable. Please try later or email support@kickjump.co.",
+			)
+			.await;
+			api.idle().await;
+			confirm_deletion(&mut api, &mut tester).await.reply(json!({"submitted":false}));
+			wait_for(&mut tester, uncertain).await;
+			api.idle().await;
+
+			confirm_deletion(&mut api, &mut tester).await.reply(json!({"submitted":true}));
+			wait_for(
+				&mut tester,
+				"Request sent to support. Watch your email for verification. Your account is still active.",
+			)
+			.await;
+			absent(&tester, &open);
+			assert!(api.session.is_signed_in());
+			api.idle().await;
+		})
+		.await;
+}
