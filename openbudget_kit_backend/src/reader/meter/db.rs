@@ -117,7 +117,9 @@ impl Meter for DbMeter {
 			.await
 			.map_err(|_| ProblemCode::MeteringUnavailable)?
 		else {
-			return Ok(());
+			// As before: an attempt with no hold (never reserved, or pruned
+			// after its retention window) cannot be charged or released.
+			return Err(ProblemCode::ReservationMissing);
 		};
 		if res.state != "active" {
 			return Ok(());
