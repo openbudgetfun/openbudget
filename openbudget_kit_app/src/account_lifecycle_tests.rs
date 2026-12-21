@@ -91,7 +91,7 @@ impl Fixture {
 	}
 }
 
-/// What #555's request to support says once it is sent.
+/// What the request to support says once it is sent.
 const REQUEST_SENT: &str =
 	"Request sent to support. Watch your email for verification. Your account is still active.";
 
@@ -499,29 +499,43 @@ async fn a_lost_reply_finds_the_account_gone_and_signs_out() {
 						tokio::time::timeout(std::time::Duration::from_millis(10), api.requests.recv()).await
 					{
 						assert_ne!(request.path, "settings/deleteAccount", "deletion is never sent twice");
-						request.fail(401, json!({"className": "AuthenticationRequiredException"}));
+						let class = if request.path == REFRESH_PATH {
+							REFRESH_GONE.1
+						} else {
+							"AuthenticationRequiredException"
+						};
+						request.fail(401, json!({"className": class}));
 					}
 				}
 			})
 			.await
 			.expect("the sign-in page should open");
 			assert!(!api.session.is_signed_in());
+			assert!(!api.session.credentials_expired());
 			absent(&tester, &Finder::text(FAILED));
 		})
 		.await;
 }
 
+/// The answer the server gives a refresh once the account is deleted: its
+/// refresh tokens went with it.
+const REFRESH_GONE: (u16, &str) = (401, "RefreshTokenExpiredException");
+const REFRESH_PATH: &str = "jwtRefresh/refreshAccessToken";
+
 /// Answers the page's checks after a lost reply: the account is still
-/// there for the first `there` checks, then gone. Returns how many checks
-/// came once the page settles (on the sign-in page, or `wait_text`).
+/// there for the first `there` checks, then gone, when the check is
+/// refused and so is the refresh the session then tries, as the server
+/// does for a deleted account. Returns the checks and the refreshes asked
+/// for once the page settles (on the sign-in page, or `wait_text`).
 async fn answer_checks(
 	api: &mut Fixture,
 	tester: &mut WidgetTester,
 	navigation: &Navigation,
 	there: usize,
 	wait_text: &str,
-) -> usize {
+) -> (usize, usize) {
 	let mut checks = 0;
+	let mut refreshes = 0;
 	tokio::time::timeout(WAIT, async {
 		while navigation.current() != Route::Login && tester.find_all(&Finder::text(wait_text)).is_empty() {
 			tester.pump();
@@ -537,6 +551,11 @@ async fn answer_checks(
 						checks += 1;
 						request.fail(401, json!({"className": "AuthenticationRequiredException"}));
 					}
+					REFRESH_PATH => {
+						refreshes += 1;
+						assert_eq!(request.body, json!({"refreshToken": "refresh-token"}));
+						request.fail(REFRESH_GONE.0, json!({"className": REFRESH_GONE.1}));
+					}
 					"account/list" => request.reply(json!([])),
 					"entity/get" => request.reply(household()),
 					other => panic!("unexpected request to {other}: {}", request.body),
@@ -546,7 +565,7 @@ async fn answer_checks(
 	})
 	.await
 	.expect("the page should settle");
-	checks
+	(checks, refreshes)
 }
 
 #[tokio::test]
@@ -561,11 +580,15 @@ async fn a_lost_reply_and_a_deletion_still_committing_finds_the_account_gone_on_
 				.hang_up();
 			// The first check runs before the deletion commits; a later one
 			// finds the account gone.
-			let checks = answer_checks(&mut api, &mut tester, &navigation, 1, UNKNOWN).await;
+			let (checks, refreshes) = answer_checks(&mut api, &mut tester, &navigation, 1, UNKNOWN).await;
+			// Refused, and its refresh refused too: the account is gone. The
+			// device signs out for good, with no sheet asking to sign in again.
 			assert_eq!(navigation.current(), Route::Login);
-			assert_eq!(checks, 2);
+			assert_eq!((checks, refreshes), (2, 1));
 			assert!(!api.session.is_signed_in());
+			assert!(!api.session.credentials_expired());
 			absent(&tester, &Finder::text(FAILED));
+			absent(&tester, &Finder::text(UNKNOWN));
 		})
 		.await;
 }
@@ -580,8 +603,9 @@ async fn a_lost_reply_with_the_account_still_there_says_it_could_not_be_confirme
 			api.account_call("settings/deleteAccount", json!({}))
 				.await
 				.hang_up();
-			let checks = answer_checks(&mut api, &mut tester, &navigation, usize::MAX, UNKNOWN).await;
-			assert_eq!(checks, 4, "the page asks a few times before it speaks");
+			let (checks, refreshes) =
+				answer_checks(&mut api, &mut tester, &navigation, usize::MAX, UNKNOWN).await;
+			assert_eq!((checks, refreshes), (4, 0), "the page asks a few times before it speaks");
 			wait_for(&mut tester, UNKNOWN).await;
 			absent(&tester, &Finder::text(FAILED));
 			assert!(api.session.is_signed_in());
