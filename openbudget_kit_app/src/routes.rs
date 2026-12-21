@@ -45,8 +45,12 @@ pub mod budgets {
         pub mod layout;
         #[path = "more"]
         pub mod more {
+            #[path = "account.rs"]
+            pub mod account;
             #[path = "cut-spending.rs"]
             pub mod cut_spending;
+            #[path = "delete-account.rs"]
+            pub mod delete_account;
             #[path = "fines.rs"]
             pub mod fines;
             #[path = "goals.rs"]
@@ -143,7 +147,9 @@ pub use budgets::entity_id::tax::index::Tax;
 pub use budgets::entity_id::transfer::Transfer;
 pub use budgets::entity_id::books::journals::index::Journals;
 pub use budgets::entity_id::books::receipts::Receipts;
+pub use budgets::entity_id::more::account::AccountSettings;
 pub use budgets::entity_id::more::cut_spending::CutSpending;
+pub use budgets::entity_id::more::delete_account::DeleteAccount;
 pub use budgets::entity_id::more::fines::FinesAndFees;
 pub use budgets::entity_id::more::goals::Goals;
 pub use budgets::entity_id::more::imagine::Imagine;
@@ -210,8 +216,12 @@ pub enum Route {
     Journals(Journals),
     /// `/budgets/:entity_id/books/receipts`
     Receipts(Receipts),
+    /// `/budgets/:entity_id/more/account`
+    AccountSettings(AccountSettings),
     /// `/budgets/:entity_id/more/cut-spending`
     CutSpending(CutSpending),
+    /// `/budgets/:entity_id/more/delete-account`
+    DeleteAccount(DeleteAccount),
     /// `/budgets/:entity_id/more/fines`
     FinesAndFees(FinesAndFees),
     /// `/budgets/:entity_id/more/goals`
@@ -358,9 +368,19 @@ impl ::core::convert::From<Receipts> for Route {
         Self::Receipts(route)
     }
 }
+impl ::core::convert::From<AccountSettings> for Route {
+    fn from(route: AccountSettings) -> Self {
+        Self::AccountSettings(route)
+    }
+}
 impl ::core::convert::From<CutSpending> for Route {
     fn from(route: CutSpending) -> Self {
         Self::CutSpending(route)
+    }
+}
+impl ::core::convert::From<DeleteAccount> for Route {
+    fn from(route: DeleteAccount) -> Self {
+        Self::DeleteAccount(route)
     }
 }
 impl ::core::convert::From<FinesAndFees> for Route {
@@ -524,9 +544,19 @@ const _: () = ::leptoskit_router::__private::require_field(
     "`Receipts` needs a field named `entity_id`",
 );
 const _: () = ::leptoskit_router::__private::require_field(
+    <AccountSettings as ::leptoskit_router::RouteParams>::FIELDS,
+    "entity_id",
+    "`AccountSettings` needs a field named `entity_id`",
+);
+const _: () = ::leptoskit_router::__private::require_field(
     <CutSpending as ::leptoskit_router::RouteParams>::FIELDS,
     "entity_id",
     "`CutSpending` needs a field named `entity_id`",
+);
+const _: () = ::leptoskit_router::__private::require_field(
+    <DeleteAccount as ::leptoskit_router::RouteParams>::FIELDS,
+    "entity_id",
+    "`DeleteAccount` needs a field named `entity_id`",
 );
 const _: () = ::leptoskit_router::__private::require_field(
     <FinesAndFees as ::leptoskit_router::RouteParams>::FIELDS,
@@ -635,7 +665,7 @@ const _: () = ::leptoskit_router::__private::require_field(
 );
 /// Each route's pattern, in the order of the variants: what its href
 /// writes.
-const PATTERNS: [::leptoskit_router::Pattern; 42] = [
+const PATTERNS: [::leptoskit_router::Pattern; 44] = [
     ::leptoskit_router::Pattern::new(&[]),
     ::leptoskit_router::Pattern::new(&[::leptoskit_router::Segment::Static("budgets")]),
     ::leptoskit_router::Pattern::new(&[::leptoskit_router::Segment::Static("connect")]),
@@ -748,7 +778,23 @@ const PATTERNS: [::leptoskit_router::Pattern; 42] = [
             ::leptoskit_router::Segment::Static("budgets"),
             ::leptoskit_router::Segment::Param("entity_id"),
             ::leptoskit_router::Segment::Static("more"),
+            ::leptoskit_router::Segment::Static("account"),
+        ],
+    ),
+    ::leptoskit_router::Pattern::new(
+        &[
+            ::leptoskit_router::Segment::Static("budgets"),
+            ::leptoskit_router::Segment::Param("entity_id"),
+            ::leptoskit_router::Segment::Static("more"),
             ::leptoskit_router::Segment::Static("cut-spending"),
+        ],
+    ),
+    ::leptoskit_router::Pattern::new(
+        &[
+            ::leptoskit_router::Segment::Static("budgets"),
+            ::leptoskit_router::Segment::Param("entity_id"),
+            ::leptoskit_router::Segment::Static("more"),
+            ::leptoskit_router::Segment::Static("delete-account"),
         ],
     ),
     ::leptoskit_router::Pattern::new(
@@ -924,7 +970,7 @@ const PATTERNS: [::leptoskit_router::Pattern; 42] = [
 const ROUTES: [(
     ::leptoskit_router::__private::Shape,
     ::leptoskit_router::__private::ReadRoute<Route>,
-); 42] = [
+); 44] = [
     (
         ::leptoskit_router::__private::Shape::new(&[], &[]),
         |_, _| ::core::option::Option::Some(Route::Home),
@@ -1179,6 +1225,22 @@ const ROUTES: [(
                 ::leptoskit_router::Segment::Static("budgets"),
                 ::leptoskit_router::Segment::Param("entity_id"),
                 ::leptoskit_router::Segment::Static("more"),
+                ::leptoskit_router::Segment::Static("account"),
+            ],
+            &[],
+        ),
+        |captures, url| {
+            ::leptoskit_router::__private::decode(captures, url)
+                .ok()
+                .map(Route::AccountSettings)
+        },
+    ),
+    (
+        ::leptoskit_router::__private::Shape::new(
+            &[
+                ::leptoskit_router::Segment::Static("budgets"),
+                ::leptoskit_router::Segment::Param("entity_id"),
+                ::leptoskit_router::Segment::Static("more"),
                 ::leptoskit_router::Segment::Static("cut-spending"),
             ],
             &[],
@@ -1187,6 +1249,22 @@ const ROUTES: [(
             ::leptoskit_router::__private::decode(captures, url)
                 .ok()
                 .map(Route::CutSpending)
+        },
+    ),
+    (
+        ::leptoskit_router::__private::Shape::new(
+            &[
+                ::leptoskit_router::Segment::Static("budgets"),
+                ::leptoskit_router::Segment::Param("entity_id"),
+                ::leptoskit_router::Segment::Static("more"),
+                ::leptoskit_router::Segment::Static("delete-account"),
+            ],
+            &[],
+        ),
+        |captures, url| {
+            ::leptoskit_router::__private::decode(captures, url)
+                .ok()
+                .map(Route::DeleteAccount)
         },
     ),
     (
@@ -1536,27 +1614,29 @@ impl ::leptoskit_router::Routable for Route {
             Self::Transfer(route) => PATTERNS[18].href(route),
             Self::Journals(route) => PATTERNS[19].href(route),
             Self::Receipts(route) => PATTERNS[20].href(route),
-            Self::CutSpending(route) => PATTERNS[21].href(route),
-            Self::FinesAndFees(route) => PATTERNS[22].href(route),
-            Self::Goals(route) => PATTERNS[23].href(route),
-            Self::Imagine(route) => PATTERNS[24].href(route),
-            Self::AppImport(route) => PATTERNS[25].href(route),
-            Self::Invoices(route) => PATTERNS[26].href(route),
-            Self::Payees(route) => PATTERNS[27].href(route),
-            Self::Plans(route) => PATTERNS[28].href(route),
-            Self::InboxReceipts(route) => PATTERNS[29].href(route),
-            Self::Recurring(route) => PATTERNS[30].href(route),
-            Self::Rules(route) => PATTERNS[31].href(route),
-            Self::WhatIf(route) => PATTERNS[32].href(route),
-            Self::TaxProfile(route) => PATTERNS[33].href(route),
-            Self::JournalNew(route) => PATTERNS[34].href(route),
-            Self::RecurringCalendar(route) => PATTERNS[35].href(route),
-            Self::JournalBank(route) => PATTERNS[36].href(route),
-            Self::JournalManual(route) => PATTERNS[37].href(route),
-            Self::JournalReceipt(route) => PATTERNS[38].href(route),
-            Self::JournalDetail(route) => PATTERNS[39].href(route),
-            Self::JournalEdit(route) => PATTERNS[40].href(route),
-            Self::NotFound(route) => PATTERNS[41].href(route),
+            Self::AccountSettings(route) => PATTERNS[21].href(route),
+            Self::CutSpending(route) => PATTERNS[22].href(route),
+            Self::DeleteAccount(route) => PATTERNS[23].href(route),
+            Self::FinesAndFees(route) => PATTERNS[24].href(route),
+            Self::Goals(route) => PATTERNS[25].href(route),
+            Self::Imagine(route) => PATTERNS[26].href(route),
+            Self::AppImport(route) => PATTERNS[27].href(route),
+            Self::Invoices(route) => PATTERNS[28].href(route),
+            Self::Payees(route) => PATTERNS[29].href(route),
+            Self::Plans(route) => PATTERNS[30].href(route),
+            Self::InboxReceipts(route) => PATTERNS[31].href(route),
+            Self::Recurring(route) => PATTERNS[32].href(route),
+            Self::Rules(route) => PATTERNS[33].href(route),
+            Self::WhatIf(route) => PATTERNS[34].href(route),
+            Self::TaxProfile(route) => PATTERNS[35].href(route),
+            Self::JournalNew(route) => PATTERNS[36].href(route),
+            Self::RecurringCalendar(route) => PATTERNS[37].href(route),
+            Self::JournalBank(route) => PATTERNS[38].href(route),
+            Self::JournalManual(route) => PATTERNS[39].href(route),
+            Self::JournalReceipt(route) => PATTERNS[40].href(route),
+            Self::JournalDetail(route) => PATTERNS[41].href(route),
+            Self::JournalEdit(route) => PATTERNS[42].href(route),
+            Self::NotFound(route) => PATTERNS[43].href(route),
         }
     }
 }
@@ -1635,7 +1715,17 @@ pub fn axum_route_list() -> ::std::vec::Vec<::std::string::String> {
         [::leptoskit_router::Segment::Static("budgets"),
         ::leptoskit_router::Segment::Param("entity_id"),
         ::leptoskit_router::Segment::Static("more"),
+        ::leptoskit_router::Segment::Static("account")]).axum_path(),
+        ::leptoskit_router::Pattern::new(&
+        [::leptoskit_router::Segment::Static("budgets"),
+        ::leptoskit_router::Segment::Param("entity_id"),
+        ::leptoskit_router::Segment::Static("more"),
         ::leptoskit_router::Segment::Static("cut-spending")]).axum_path(),
+        ::leptoskit_router::Pattern::new(&
+        [::leptoskit_router::Segment::Static("budgets"),
+        ::leptoskit_router::Segment::Param("entity_id"),
+        ::leptoskit_router::Segment::Static("more"),
+        ::leptoskit_router::Segment::Static("delete-account")]).axum_path(),
         ::leptoskit_router::Pattern::new(&
         [::leptoskit_router::Segment::Static("budgets"),
         ::leptoskit_router::Segment::Param("entity_id"),
@@ -2047,9 +2137,43 @@ impl ::leptoskit_router::Render for Route {
                     ),
                 )
             }
+            Self::AccountSettings(route) => {
+                let view = ::leptoskit_router::__private::IntoView::into_view(
+                    budgets::entity_id::more::account::Page(route, navigation),
+                );
+                let view = ::leptoskit_router::__private::IntoView::into_view(
+                    budgets::entity_id::layout::Layout(
+                        self,
+                        navigation,
+                        ::leptoskit_router::__private::Fragment::new().with(view),
+                    ),
+                );
+                ::leptoskit_router::__private::IntoView::into_view(
+                    layout::Layout(
+                        ::leptoskit_router::__private::Fragment::new().with(view),
+                    ),
+                )
+            }
             Self::CutSpending(route) => {
                 let view = ::leptoskit_router::__private::IntoView::into_view(
                     budgets::entity_id::more::cut_spending::Page(route, navigation),
+                );
+                let view = ::leptoskit_router::__private::IntoView::into_view(
+                    budgets::entity_id::layout::Layout(
+                        self,
+                        navigation,
+                        ::leptoskit_router::__private::Fragment::new().with(view),
+                    ),
+                );
+                ::leptoskit_router::__private::IntoView::into_view(
+                    layout::Layout(
+                        ::leptoskit_router::__private::Fragment::new().with(view),
+                    ),
+                )
+            }
+            Self::DeleteAccount(route) => {
+                let view = ::leptoskit_router::__private::IntoView::into_view(
+                    budgets::entity_id::more::delete_account::Page(route, navigation),
                 );
                 let view = ::leptoskit_router::__private::IntoView::into_view(
                     budgets::entity_id::layout::Layout(

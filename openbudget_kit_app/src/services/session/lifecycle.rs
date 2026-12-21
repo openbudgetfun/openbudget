@@ -14,11 +14,16 @@ pub(super) struct Credentials {
 	pub(super) auth_user_id: String,
 	refresh: Option<Secret>,
 	expires_at: Option<i64>,
+	/// Whether the server that signed this in lets people delete their own
+	/// account. Learned from each sign-in and refresh; a token restored
+	/// without one says no until its next refresh.
+	pub(super) self_serve_deletion: bool,
 }
 
 impl From<AuthSuccess> for Credentials {
 	fn from(auth: AuthSuccess) -> Self {
 		Self {
+			self_serve_deletion: auth.allows_self_serve_deletion(),
 			token: Secret::new(auth.token),
 			auth_user_id: auth.auth_user_id,
 			refresh: auth.refresh_token.map(Secret::new),
@@ -170,6 +175,7 @@ impl Session {
 					auth_user_id: access.account,
 					refresh: Some(refresh),
 					expires_at: Some(access.expires_at),
+					self_serve_deletion: false,
 				}
 			}
 			access => {
@@ -272,6 +278,22 @@ impl Session {
 		self.logout_with(|| navigation.replace(crate::routes::Login))
 			.await
 			.ok();
+	}
+
+	/// Ends this device's session as an expired one: the screen stays under
+	/// the sign-in sheet, and a fresh sign-in returns to it. For an action
+	/// the server allows only shortly after signing in.
+	pub(crate) fn ask_to_sign_in_again(&self) {
+		self.expire(self.generation());
+	}
+
+	/// Signs this device out once the account is deleted. The server ended
+	/// every session with the account, so nothing is revoked: only what
+	/// this device saved is cleared.
+	pub(crate) async fn forget_deleted_account(&self, navigation: crate::routes::Navigation) {
+		let (_, saved) = self.clear_local();
+		navigation.replace(crate::routes::Login);
+		self.clear_saved(saved).await.ok();
 	}
 
 	pub async fn logout(&self) -> Result<(), Error> {

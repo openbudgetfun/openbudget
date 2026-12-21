@@ -192,11 +192,28 @@ pub async fn handle_webhook(
 		id: id.to_owned(),
 		created_at,
 	};
+	// An account that is gone gets nothing recorded, and the event is
+	// acknowledged so it is not resent. A store subscription can only be
+	// cancelled by the person, in the App Store or Google Play.
+	if !account_exists(db, update.user_id).await? {
+		if super::stripe::deleted_here(db, update.user_id).await? {
+			eprintln!("billing: store purchase event for a deleted account acknowledged");
+		}
+		return Ok((200, "ok"));
+	}
 	match entitlements::record_event(db, &update, &provider_event).await {
 		Ok(_) => Ok((200, "ok")),
 		Err(error) if error.code == "ValidationException" => Ok((200, "ok")),
 		Err(error) => Err(error),
 	}
+}
+
+async fn account_exists(db: &Db, user_id: openbudget_db::Id<leptoskit_auth::Account>) -> Result<bool, ApiError> {
+	Ok(leptoskit_auth::Account::query()
+		.filter(|a| a.id.eq(user_id))
+		.count(&db.system("billing-webhook-account"))
+		.await?
+		> 0)
 }
 
 #[cfg(test)]

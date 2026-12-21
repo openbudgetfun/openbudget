@@ -387,7 +387,7 @@ pub(super) async fn delete(
 	let entity_id = args.id::<Entity>("entityId")?;
 	let confirm = args.str("confirmName")?.to_owned();
 	access::require(state, user_id, entity_id, RoleLevel::Owner).await?;
-	state
+	let erased = state
 		.db
 		.transaction(async |tx| {
 			let entity = locks::entity(tx, entity_id, locks::Mode::Update, owner(user_id)).await?;
@@ -396,18 +396,13 @@ pub(super) async fn delete(
 					"Type the exact entity name to confirm deletion",
 				));
 			}
-			// The column has no foreign key natively; this is the earlier
-			// schema's `ON DELETE SET NULL` for books linked to this one.
-			Entity::update()
-				.filter(|e| e.linked_personal_entity_id.eq(Some(entity_id)))
-				.set(|e| e.linked_personal_entity_id, None)
-				.run(tx)
-				.await?;
-			entity.destroy(tx).await?;
-			Ok::<_, ApiError>(())
+			// The same erasure as account deletion: bank revocations queued,
+			// stored files and saved views removed, then the rows.
+			Ok::<_, ApiError>(crate::api::lifecycle::budget::erase_budget(tx, entity_id).await?)
 		})
 		.await?;
 	state.invalidate_entity(entity_id);
+	crate::api::lifecycle::budget::revoke_after_commit(state, &erased.connections).await;
 	Ok(())
 }
 
