@@ -2499,7 +2499,7 @@
           },
           "onBudget": {
             "type": "boolean",
-            "description": "Whether spending from it comes out of envelopes. Defaults by kind."
+            "description": "Whether spending from it comes out of envelopes. Off budget unless set; only cash, checking, savings and credit card accounts with transaction balances can be on budget."
           },
           "balanceSource": {
             "type": "string",

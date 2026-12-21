@@ -63,6 +63,15 @@ pub(in crate::api) mod creators {
 
 use self::args::Args;
 
+/// `account/create` for a caller outside the router, the MCP tool: the
+/// route's validation, entity lock, role check and defaults (`kind` and
+/// `currencyCode` required, off budget unless `onBudget` says otherwise),
+/// answering the account as the route does.
+pub(crate) async fn create_account(state: &BackendState, user_id: Id<AuthAccount>, args: &Value) -> Result<Value, ApiError> {
+	let created = accounts::create(state, user_id, &Args(args)).await?;
+	serde_json::to_value(&created).map_err(|error| ApiError::internal(error.to_string()))
+}
+
 /// Encodes one handler result in the negotiated wire format.
 fn reply<T: Serialize + 'static>(fmt: WireFormat, value: &T) -> Option<Response> {
 	Some(encode_response(fmt, value))
