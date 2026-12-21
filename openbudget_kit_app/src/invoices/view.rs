@@ -90,7 +90,7 @@ pub(crate) fn page(route: &Invoices, navigation: &Navigation) -> Element {
 			|| matches!(state.load, Load::Pending),
 	);
 	if newer == LiveUpdate::Refresh {
-		screen.load();
+		screen.refresh();
 	}
 	let back = back(&screen);
 	let access = crate::services::books::access(&route.entity_id);

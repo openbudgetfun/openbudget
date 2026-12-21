@@ -139,6 +139,19 @@ fn app_origin() -> String {
 
 impl Sheet {
 	fn load(&self) {
+		self.read(false);
+	}
+
+	/// Reads the people again. A quiet read that fails keeps the list on
+	/// screen.
+	fn read(&self, quiet: bool) {
+		let sheet = self.clone();
+		let failed = move || {
+			let keep = quiet && matches!(sheet.people.try_get_untracked(), Some(People::Ready { .. }));
+			if !keep && sheet.people.try_get_untracked().is_some() {
+				sheet.people.set(People::Failed);
+			}
+		};
 		let sheet = self.clone();
 		if !matches!(sheet.people.get_untracked(), People::Ready { .. }) {
 			sheet.people.set(People::Loading);
@@ -153,9 +166,7 @@ impl Sheet {
 				})
 				.await;
 			let Ok(members) = members else {
-				if sheet.people.try_get_untracked().is_some() {
-					sheet.people.set(People::Failed);
-				}
+				failed();
 				return;
 			};
 			let manages = members
@@ -173,9 +184,7 @@ impl Sheet {
 				{
 					Ok(invites) => invites,
 					Err(_) => {
-						if sheet.people.try_get_untracked().is_some() {
-							sheet.people.set(People::Failed);
-						}
+						failed();
 						return;
 					}
 				}
@@ -572,7 +581,7 @@ pub(crate) fn sheet(
 			|| matches!(sheet.people.get(), People::Loading),
 	);
 	if newer == LiveUpdate::Refresh {
-		sheet.load();
+		sheet.read(true);
 	}
 	let header = View()
 		.class("flex-row items-center justify-between gap-2")

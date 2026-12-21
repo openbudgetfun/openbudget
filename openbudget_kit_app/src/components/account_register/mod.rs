@@ -1066,6 +1066,8 @@ fn load_balances(ctx: &Context, account_id: &str, balances: RwSignal<Balances>) 
 		if balances.try_get_untracked().is_some() && session.generation() == generation {
 			balances.set(match result {
 				Ok(value) => Balances::Ready(value),
+				// Balances already shown stay when a re-read fails.
+				Err(_) if matches!(balances.get_untracked(), Balances::Ready(_)) => return,
 				Err(_) => Balances::Failed,
 			});
 		}

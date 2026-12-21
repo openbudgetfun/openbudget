@@ -64,6 +64,10 @@ impl Panel {
 					}
 				})
 				.await;
+			// A lock date already shown stays when a re-read fails.
+			if result.is_err() && matches!(panel.lock.try_get_untracked(), Some(Some(Ok(_)))) {
+				return;
+			}
 			let _ = panel.lock.try_set(Some(result.map_err(|_| ())));
 		});
 	}

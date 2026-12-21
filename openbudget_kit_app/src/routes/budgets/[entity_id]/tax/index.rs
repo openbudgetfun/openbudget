@@ -652,11 +652,12 @@ fn load(
 	let session_generation = session.generation();
 	let next = generation.get_untracked().wrapping_add(1);
 	generation.set(next);
-	if !matches!(
+	// Re-reading the year on screen keeps it there, also when the read fails.
+	let quiet = matches!(
 		state.get_untracked(),
 		State::Ready(..) | State::Universal(..)
-	) || year != shown.get_untracked().map(|current| current.start)
-	{
+	) && year == shown.get_untracked().map(|current| current.start);
+	if !quiet {
 		state.set(State::Loading);
 	}
 	tasks::spawn(async move {
@@ -705,6 +706,9 @@ fn load(
 		}
 		let result = result
 			.unwrap_or_else(|e| State::Error(year, tax::problem(&e, En.tax_profile_load_error())));
+		if quiet && matches!(result, State::Error(..)) {
+			return;
+		}
 		if let State::Missing(entity, _) | State::Ready(entity, _) | State::Universal(entity, ..) =
 			&result
 		{

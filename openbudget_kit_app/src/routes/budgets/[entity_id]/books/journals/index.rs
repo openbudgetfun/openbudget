@@ -493,6 +493,8 @@ pub(crate) fn load(
 				state.update(|state| state.receive(page, append));
 				request.set(Request::Idle);
 			}
+			// A re-read of entries already on screen keeps them.
+			_ if quiet => request.set(Request::Idle),
 			_ => {
 				request.set(Request::Failed(if append {
 					"Could not load more book entries."

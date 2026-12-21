@@ -757,6 +757,10 @@ fn pace(session: &session::Session, entity_id: &str, budget: &Budget) -> Option<
 						})
 						.await
 					else {
+						// A re-read that fails keeps the pace already shown.
+						if result.try_get_untracked().flatten().flatten().is_some() {
+							return;
+						}
 						break;
 					};
 					items.extend(page.items);
