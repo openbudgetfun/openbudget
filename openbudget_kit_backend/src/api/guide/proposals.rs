@@ -2,10 +2,11 @@
 //! applies or dismisses.
 //!
 //! Applying claims the proposal with a conditional update (pending to
-//! applied) inside the same database transaction as its financial effect,
-//! so two concurrent applies cannot both move the money and a failed effect
-//! leaves the proposal pending. Every id in a payload is checked against
-//! the proposal's own budget.
+//! applied), then runs the effect through the writer the app's own route
+//! uses (the plan, the tax writer, spending cuts, planning). Only the call
+//! that claimed goes on, so two concurrent applies cannot both move the
+//! money, and a refused effect hands the proposal back as pending. Every id
+//! in a payload is checked against the proposal's own budget.
 
 use chrono::Utc;
 use leptoskit_auth::Account as AuthAccount;
@@ -14,12 +15,9 @@ use openbudget_db::AgentProposal;
 use openbudget_db::Entity;
 use openbudget_db::Envelope;
 use openbudget_db::Id;
-use openbudget_db::MonthlyAllocation;
 use openbudget_db::NewAgentProposal;
-use openbudget_db::NewMonthlyAllocation;
 use openbudget_db::TransactionLine;
 use openbudget_db::Tx;
-use openbudget_money::MAX_SAFE_MINOR;
 use serde_json::Map;
 use serde_json::Value;
 use serde_json::json;
@@ -160,14 +158,10 @@ pub async fn apply(state: &BackendState, user_id: Id<AuthAccount>, id: Id<AgentP
 		// use, so a guide proposal lands exactly as the RPC would.
 		return apply_planning(state, user_id, &proposal).await;
 	}
-	let tx = state.db.begin().await?;
-	claim(&tx, id).await?;
 	match proposal.kind.as_str() {
-		"moveMoney" => move_money(&tx, &entity, &payload).await?,
-		other => return Err(ApiError::validation(format!("Unsupported proposal kind: {other}"))),
+		"moveMoney" => apply_move_money(state, user_id, &entity, &proposal, &payload).await,
+		other => Err(ApiError::validation(format!("Unsupported proposal kind: {other}"))),
 	}
-	tx.commit().await?;
-	require_owned(state, user_id, id).await
 }
 
 /// Only the call that flips the row from pending goes on to apply it.
@@ -226,15 +220,19 @@ fn required_int(payload: &Map<String, Value>, key: &str) -> Result<i64, ApiError
 	optional_int(payload, key)?.ok_or_else(|| ApiError::validation(format!("The proposal payload is missing \"{key}\".")))
 }
 
-/// Moves money between two envelopes of the proposal's budget in one
-/// month, deleting an allocation that reaches zero.
-///
-/// PARITY-SEAM: the plan's own move-money writer is being rewritten in
-/// `api/budget.rs` by the household workstream and does not yet check that
-/// both envelopes belong to the budget, so this applies the same rules
-/// itself inside the claim's transaction. Swap in the scoped writer, with
-/// its transaction, once it exists.
-async fn move_money(tx: &Tx, entity: &Entity, payload: &Map<String, Value>) -> Result<(), ApiError> {
+/// Moves money between two envelopes of the proposal's budget in one month
+/// through the plan's own writer, the one `budget/moveMoney` uses: it locks
+/// the book and both envelopes, rechecks the caller's role under the lock,
+/// refuses an archived book and an envelope of another budget, and checks
+/// the sums. The writer opens its own transaction, so the proposal is
+/// claimed first and handed back as pending if the writer refuses.
+async fn apply_move_money(
+	state: &BackendState,
+	user_id: Id<AuthAccount>,
+	entity: &Entity,
+	proposal: &AgentProposal,
+	payload: &Map<String, Value>,
+) -> Result<AgentProposal, ApiError> {
 	let from: Id<Envelope> = required_id(payload, "fromEnvelopeId")?;
 	let to: Id<Envelope> = required_id(payload, "toEnvelopeId")?;
 	let amount = required_int(payload, "amountMinor")?;
@@ -245,46 +243,21 @@ async fn move_money(tx: &Tx, entity: &Entity, payload: &Map<String, Value>) -> R
 		return Err(ApiError::validation("The proposal must move money between two envelopes."));
 	}
 	let month = required_int(payload, "month")?;
-	let month = i32::try_from(month)
-		.ok()
-		.filter(|m| openbudget_core::budgeting::validate_month_key(*m).is_ok())
-		.ok_or_else(|| ApiError::validation("Month must be a valid yyyymm calendar month"))?;
-	if amount > MAX_SAFE_MINOR {
-		return Err(ApiError::validation("amountMinor exceeds the safe minor-unit range"));
+	let input = json!({
+		"entityId": entity.id.to_string(),
+		"month": month,
+		"fromEnvelopeId": from.to_string(),
+		"toEnvelopeId": to.to_string(),
+		"amountMinor": amount,
+	});
+	let tx = state.db.begin().await?;
+	claim(&tx, proposal.id).await?;
+	tx.commit().await?;
+	if let Err(error) = Box::pin(crate::api::budget::household_call(state, user_id, "budget", "moveMoney", &input)).await {
+		unclaim(state, proposal.id).await;
+		return Err(error);
 	}
-	let mut ordered = [(from, -amount), (to, amount)];
-	ordered.sort_by_key(|(id, _)| id.uuid());
-	for (envelope, delta) in ordered {
-		envelope_in_tx(tx, entity.id, envelope).await?;
-		let existing = MonthlyAllocation::query()
-			.filter(|a| a.entity_id.eq(entity.id) & a.envelope_id.eq(envelope) & a.month.eq(month))
-			.first(tx)
-			.await?;
-		let current = existing.as_ref().map_or(0, |a| a.allocated_minor);
-		let next = current
-			.checked_add(delta)
-			.filter(|n| n.unsigned_abs() <= MAX_SAFE_MINOR.unsigned_abs())
-			.ok_or_else(|| ApiError::validation(format!("Allocation for envelope {envelope} exceeds the safe minor-unit range")))?;
-		match existing {
-			Some(row) if next == 0 => row.destroy(tx).await?,
-			Some(mut row) => {
-				row.allocated_minor = next;
-				row.save(tx).await?;
-			}
-			None if next == 0 => {}
-			None => {
-				NewMonthlyAllocation {
-					entity_id: entity.id,
-					envelope_id: envelope,
-					month,
-					allocated_minor: next,
-				}
-				.insert(tx)
-				.await?;
-			}
-		}
-	}
-	Ok(())
+	require_owned(state, user_id, proposal.id).await
 }
 
 /// Codes a line or an envelope through the tax writer, the one the tax
@@ -335,18 +308,6 @@ async fn apply_tax(
 		return Err(error);
 	}
 	require_owned(state, user_id, proposal.id).await
-}
-
-/// Proves an envelope belongs to the budget. Reads through the claim's
-/// transaction: a second connection would wait on the transaction's own
-/// write lock on SQLite and never return.
-async fn envelope_in_tx(tx: &Tx, entity_id: Id<Entity>, envelope_id: Id<Envelope>) -> Result<(), ApiError> {
-	Envelope::query()
-		.filter(|e| e.id.eq(envelope_id) & e.entity_id.eq(entity_id))
-		.first(tx)
-		.await?
-		.map(|_| ())
-		.ok_or_else(|| ApiError::not_found("Envelope not found."))
 }
 
 async fn apply_spending_cut(
