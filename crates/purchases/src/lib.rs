@@ -17,6 +17,8 @@
 //! | 3 `purchase` | `{"productId"}` | `Purchase` |
 //! | 4 `restore` | `{}` | `Customer` |
 //! | 5 `customer` | `{}` | `Customer` |
+//! | 6 `reconcile` | `{"appUserId", "expectedAttempt"?}` | [`Reconciliation`] |
+//! | 7 `has_pending_purchases` | `{}` | `true` or `false` |
 //!
 //! A person closing the store sheet answers the bridge's `Cancelled`. A
 //! store that refuses payments (parental controls, an unsupported country)
@@ -25,6 +27,11 @@
 
 use serde::Deserialize;
 use serde::Serialize;
+
+mod reconciliation;
+pub use reconciliation::Attempt;
+pub use reconciliation::Reconciliation;
+pub use reconciliation::reconcile;
 
 /// The bridge name the Swift and Kotlin handlers register.
 pub const PLUGIN: &str = "purchases";
@@ -37,6 +44,8 @@ pub mod method {
 	pub const PURCHASE: u32 = 3;
 	pub const RESTORE: u32 = 4;
 	pub const CUSTOMER: u32 = 5;
+	pub const RECONCILE: u32 = 6;
+	pub const HAS_PENDING_PURCHASES: u32 = 7;
 }
 
 /// The longest request any method accepts. Real ones are under 1 KiB.
@@ -277,6 +286,24 @@ pub async fn customer() -> Result<Customer, Error> {
 	decode(&host::call(method::CUSTOMER, &encode(&serde_json::json!({}))?).await?)
 }
 
+/// Checks all local purchase claims without configuring or contacting the store.
+/// Only `Ok(false)` establishes absence at the time of this check.
+///
+/// # Errors
+///
+/// A busy, unsupported or unreadable host cannot establish absence.
+pub async fn has_pending_purchases() -> Result<bool, Error> {
+	claim_presence(&host::call(method::HAS_PENDING_PURCHASES, b"{}").await?)
+}
+
+fn claim_presence(reply: &[u8]) -> Result<bool, Error> {
+	match reply {
+		b"true" => Ok(true),
+		b"false" => Ok(false),
+		_ => Err(Error::Store),
+	}
+}
+
 #[cfg(all(feature = "guest", target_arch = "wasm32"))]
 mod host {
 	use leptoskit_bridge::MethodId;
@@ -377,6 +404,29 @@ mod tests {
 		assert!(product("ob_plus", 0).matches("ob_plus"));
 		assert!(product("ob_plus:monthly", 0).matches("ob_plus"));
 		assert!(!product("ob_plus_x:monthly", 0).matches("ob_plus"));
+	}
+
+	#[tokio::test]
+	async fn only_an_explicit_boolean_reports_local_claim_presence() {
+		assert_eq!(method::RECONCILE, 6);
+		assert_eq!(method::HAS_PENDING_PURCHASES, 7);
+		assert_eq!(claim_presence(b"true"), Ok(true));
+		assert_eq!(claim_presence(b"false"), Ok(false));
+		for reply in [
+			"",
+			"0",
+			"null",
+			"{}",
+			"[]",
+			r#""false""#,
+			"false true",
+			"false\n",
+			r#"{"noClaim":{}}"#,
+		] {
+			assert_eq!(claim_presence(reply.as_bytes()), Err(Error::Store));
+		}
+		assert_eq!(has_pending_purchases().await, Err(Error::Unavailable));
+		assert_eq!(host::call(8, b"{}").await, Err(Error::Unavailable));
 	}
 
 	#[tokio::test]

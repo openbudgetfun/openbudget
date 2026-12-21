@@ -12,47 +12,94 @@ import RevenueCat
 @MainActor
 public final class PurchasesPlugin: NativePlugin {
     public let name = "purchases"
-    public let methods: [UInt32] = [0, 1, 2, 3, 4, 5]
+    public let methods: [UInt32] = [0, 1, 2, 3, 4, 5, 6, 7]
 
     private static let maxRequestBytes = 4096
     private static let maxProducts = 8
 
-    private var busy = false
-    private var closed = false
+    private let session = PurchaseSession(claims: .application) {
+        Purchases.isConfigured ? Purchases.shared.appUserID : nil
+    }
 
     public init() {}
 
     public func close() {
-        closed = true
+        session.close()
     }
 
     public func invoke(method: UInt32, payload: NativeBuffer) async throws -> Data {
-        guard !closed else { throw PluginError.cancelled }
         let request = payload.withUnsafeBytes { Data($0) }
         guard request.count <= Self.maxRequestBytes else { throw PluginError.tooLarge }
 
-        switch method {
-        case 0:
-            return try encode(StatusReply(canPay: Purchases.canMakePayments()))
-        case 1:
-            try await configure(decode(ConfigureRequest.self, request))
-            return try encode(Empty())
-        case 2:
-            return try await products(decode(ProductsRequest.self, request))
-        case 3:
-            return try await exclusive { try await self.purchase(decode(PurchaseRequest.self, request)) }
-        case 4:
-            return try await exclusive { try await self.restore() }
-        case 5:
-            do {
-                return try encode(customer(try await configured().customerInfo()))
-            } catch let error as PluginError {
-                throw error
-            } catch {
-                throw Self.pluginError(error)
+        do {
+            switch method {
+            case 0:
+                let canPay = try await session.status { Purchases.canMakePayments() }
+                return try encode(StatusReply(canPay: canPay))
+            case 1:
+                try await session.configure {
+                    let input = try self.decode(ConfigureRequest.self, request)
+                    try await self.configure(input)
+                    return input.appUserId
+                }
+                return try encode(Empty())
+            case 2:
+                return try await session.withAccount {
+                    try await self.products(self.decode(ProductsRequest.self, request))
+                }
+            case 3:
+                let input = try decode(PurchaseRequest.self, request)
+                return try await session.purchase(
+                    lookup: {
+                        let found = try await self.configured().products([input.productId])
+                        guard let product = found.first(where: { $0.productIdentifier == input.productId }) else {
+                            throw PluginError.unavailable
+                        }
+                        return product
+                    },
+                    identifier: { $0.productIdentifier },
+                    refused: { error in
+                        switch (error as? PluginError) ?? Self.pluginError(error) {
+                        case .cancelled, .permissionDenied: true
+                        default: false
+                        }
+                    },
+                    dispatch: { product in try await self.purchase(product) }
+                )
+            case 4, 5:
+                return try await session.customer { fresh in
+                    let purchases = try self.configured()
+                    let info: CustomerInfo
+                    if method == 4 {
+                        info = try await purchases.restorePurchases()
+                    } else if fresh {
+                        info = try await purchases.customerInfo(fetchPolicy: .fetchCurrent)
+                    } else {
+                        info = try await purchases.customerInfo()
+                    }
+                    return try (self.encode(self.customer(info)), info.originalAppUserId, Self.evidence(info))
+                }
+            case 6:
+                let input = try decode(ReconcileRequest.self, request)
+                let result = try await session.reconcile(user: input.appUserId, expected: input.expectedAttempt) {
+                    let info = try await self.configured().customerInfo(fetchPolicy: .fetchCurrent)
+                    return (info.originalAppUserId, Self.evidence(info))
+                }
+                return try encode(result)
+            case 7:
+                guard request == Data("{}".utf8) else { throw PluginError.invalidArgument }
+                return try encode(await session.hasPendingPurchases())
+            default:
+                throw PluginError.unavailable
             }
-        default:
+        } catch PurchaseSession.Failure.busy {
+            throw PluginError.busy
+        } catch PurchaseSession.Failure.unavailable {
             throw PluginError.unavailable
+        } catch let error as PluginError {
+            throw error
+        } catch {
+            throw Self.pluginError(error)
         }
     }
 
@@ -80,38 +127,23 @@ public final class PurchasesPlugin: NativePlugin {
         guard !request.productIds.isEmpty, request.productIds.count <= Self.maxProducts else {
             throw PluginError.invalidArgument
         }
-        let found = await configured().products(request.productIds)
+        let found = try await configured().products(request.productIds)
         return try encode(ProductsReply(products: found.map(Self.product)))
     }
 
-    private func purchase(_ request: PurchaseRequest) async throws -> Data {
+    private func purchase(_ product: StoreProduct) async throws -> Data {
         let purchases = try configured()
-        guard let product = await purchases.products([request.productId]).first else {
-            throw PluginError.unavailable
-        }
         do {
             let result = try await purchases.purchase(product: product)
-            if result.userCancelled { throw PluginError.cancelled }
+            if result.userCancelled {
+                throw PluginError.cancelled
+            }
             return try encode(PurchaseReply(outcome: "purchased", customer: customer(result.customerInfo)))
-        } catch let error as PluginError {
-            throw error
         } catch RevenueCat.ErrorCode.paymentPendingError {
             // Ask to Buy or a slow payment method: the plan arrives when the
             // store approves it, through the same webhook.
             let pending = CustomerReply(activeProducts: [], managementUrl: nil)
             return try encode(PurchaseReply(outcome: "pending", customer: pending))
-        } catch {
-            throw Self.pluginError(error)
-        }
-    }
-
-    private func restore() async throws -> Data {
-        do {
-            return try encode(customer(try await configured().restorePurchases()))
-        } catch let error as PluginError {
-            throw error
-        } catch {
-            throw Self.pluginError(error)
         }
     }
 
@@ -123,12 +155,12 @@ public final class PurchasesPlugin: NativePlugin {
         return Purchases.shared
     }
 
-    /// One purchase or restore at a time: the store shows one sheet.
-    private func exclusive(_ step: () async throws -> Data) async throws -> Data {
-        guard !busy else { throw PluginError.busy }
-        busy = true
-        defer { busy = false }
-        return try await step()
+    /// Offline grants and failed verification cannot settle a claim.
+    private static func evidence(_ info: CustomerInfo) -> Set<String> {
+        switch info.entitlements.verification {
+        case .notRequested, .verified: info.activeSubscriptions
+        default: []
+        }
     }
 
     private func customer(_ info: CustomerInfo) -> CustomerReply {
@@ -206,6 +238,11 @@ private struct ProductsRequest: Decodable {
 
 private struct PurchaseRequest: Decodable {
     let productId: String
+}
+
+private struct ReconcileRequest: Decodable {
+    let appUserId: String
+    let expectedAttempt: String?
 }
 
 private struct ProductReply: Encodable {
