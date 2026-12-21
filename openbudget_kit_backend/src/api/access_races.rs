@@ -1,7 +1,9 @@
-//! PostgreSQL lock tests for agent access and membership, run serially in a
-//! disposable rehearsal database: the access-token cap holds under
-//! concurrent creation, and a removed member's write is refused even by a
-//! server whose cache still holds the membership.
+//! PostgreSQL lock tests for agent access, membership and emailed codes,
+//! run serially in a disposable rehearsal database: the access-token cap
+//! holds under concurrent creation, a removed member's write is refused even
+//! by a server whose cache still holds the membership, concurrent guesses at
+//! an emailed code compare at most five codes and match once, and a finish
+//! token works once.
 
 use axum::body::Body;
 use axum::http::Request;
@@ -208,3 +210,121 @@ async fn a_removed_member_cannot_write_through_a_server_that_cached_the_membersh
 	);
 }
 
+async fn code_request(state: &BackendState, code: &str) -> uuid::Uuid {
+	let email = format!("race-{}@example.com", uuid::Uuid::new_v4().simple());
+	crate::api::auth::email_codes::store(state, "register", &email, code)
+		.await
+		.unwrap()
+}
+
+/// Holds the request's row lock until `racers` checks wait behind it.
+async fn guesses(
+	db: &Db,
+	state: &BackendState,
+	id: uuid::Uuid,
+	guess: &'static str,
+	racers: usize,
+) -> Vec<crate::api::auth::email_codes::Checked> {
+	let gate = db.begin().await.unwrap();
+	gate.fetch(Statement::new(
+		"SELECT id FROM \"auth_email_code\" WHERE id=$1 FOR UPDATE",
+		vec![Value::Uuid(id)],
+	))
+	.await
+	.unwrap();
+	let checks: Vec<_> = (0..racers)
+		.map(|_| {
+			let state = state.clone();
+			tokio::spawn(async move {
+				crate::api::auth::email_codes::check(&state, id, "register", guess).await
+			})
+		})
+		.collect();
+	waiting(db, "%auth_email_code%FOR UPDATE%", i64::try_from(racers).unwrap()).await;
+	gate.commit().await.unwrap();
+	let mut results = Vec::new();
+	for check in checks {
+		results.push(check.await.unwrap().unwrap());
+	}
+	results
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "run by recovery/rehearse.py on disposable PostgreSQL"]
+async fn concurrent_wrong_guesses_never_compare_more_than_five_codes() {
+	use crate::api::auth::email_codes::Checked;
+	let db = database().await;
+	let state = state(&db);
+	let id = code_request(&state, "123456").await;
+	let results = guesses(&db, &state, id, "000000", 8).await;
+	let wrong = results.iter().filter(|r| **r == Checked::Wrong).count();
+	let exhausted = results.iter().filter(|r| **r == Checked::Exhausted).count();
+	let unknown = results.iter().filter(|r| **r == Checked::Unknown).count();
+	assert_eq!(wrong, 4, "{results:?}");
+	assert_eq!(exhausted, 1, "{results:?}");
+	assert_eq!(unknown, 3, "{results:?}");
+	let key: Id<openbudget_db::AuthEmailCode> = Id::from_uuid(id);
+	let left = openbudget_db::AuthEmailCode::query()
+		.filter(|r| r.id.eq(key))
+		.count(&db)
+		.await
+		.unwrap();
+	assert_eq!(left, 0);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "run by recovery/rehearse.py on disposable PostgreSQL"]
+async fn concurrent_right_guesses_match_only_once() {
+	use crate::api::auth::email_codes::Checked;
+	let db = database().await;
+	let state = state(&db);
+	let id = code_request(&state, "654321").await;
+	let results = guesses(&db, &state, id, "654321", 4).await;
+	let matched = results
+		.iter()
+		.filter(|r| matches!(r, Checked::Matched(_)))
+		.count();
+	let used = results.iter().filter(|r| **r == Checked::Used).count();
+	assert_eq!(matched, 1, "{results:?}");
+	assert_eq!(used, 3, "{results:?}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "run by recovery/rehearse.py on disposable PostgreSQL"]
+async fn a_finish_token_used_concurrently_finishes_once() {
+	use crate::api::auth::email_codes::Checked;
+	let db = database().await;
+	let state = state(&db);
+	let id = code_request(&state, "777777").await;
+	let Checked::Matched(token) = crate::api::auth::email_codes::check(&state, id, "register", "777777")
+		.await
+		.unwrap()
+	else {
+		panic!("the code should match");
+	};
+	let gate = db.begin().await.unwrap();
+	gate.fetch(Statement::new(
+		"SELECT id FROM \"auth_email_code\" WHERE id=$1 FOR UPDATE",
+		vec![Value::Uuid(id)],
+	))
+	.await
+	.unwrap();
+	let finishers: Vec<_> = (0..3)
+		.map(|_| {
+			let state = state.clone();
+			let token = token.clone();
+			tokio::spawn(async move {
+				crate::api::auth::email_codes::finish(&state, "register", &token).await
+			})
+		})
+		.collect();
+	waiting(&db, "%DELETE%auth_email_code%", 3).await;
+	gate.commit().await.unwrap();
+	let mut finished = 0;
+	for finisher in finishers {
+		if finisher.await.unwrap().unwrap().is_some() {
+			finished += 1;
+		}
+	}
+	assert_eq!(finished, 1);
+}
