@@ -10,6 +10,8 @@ use chrono::Utc;
 use leptoskit_db::Tx;
 use openbudget_db::Account;
 use openbudget_db::AccountValuation;
+use openbudget_db::Connection;
+use openbudget_db::Dialect;
 use openbudget_db::Entity;
 use openbudget_db::Id;
 use openbudget_db::Institution;
@@ -21,6 +23,7 @@ use openbudget_db::NewTransaction;
 use openbudget_db::NewTransactionLine;
 use openbudget_db::Payee;
 use openbudget_db::PlaidConnection;
+use openbudget_db::Statement;
 use openbudget_db::Transaction;
 use openbudget_db::TransactionRule;
 use openbudget_money::MAX_SAFE_MINOR;
@@ -137,6 +140,17 @@ async fn institution(tx: &Tx, row: &PlaidConnection) -> Result<Option<Id<Institu
 		.map(|i| i.id))
 }
 
+/// Another sync of the same connection, or a stored row, got there first:
+/// a unique account or movement key was taken, or PostgreSQL gave up on this
+/// transaction for the other one. Nothing was written; the person can retry.
+fn changed(error: openbudget_db::DbError) -> ApiError {
+	if error.is_conflict() || error.is_contended() {
+		invalid("The bank connection changed. Try again.")
+	} else {
+		error.into()
+	}
+}
+
 pub(super) async fn refresh(
 	state: &BackendState,
 	provider: &dyn Provider,
@@ -193,6 +207,17 @@ pub(super) async fn refresh(
 	// Seed the directory before the transaction opens so the lookup below sees it.
 	crate::api::institutions::ensure_catalog_seeded(&state.db).await?;
 	let tx = state.db.begin_serializable().await?;
+	// One sync of a connection at a time: a second one waits here and, once
+	// the first commits, is answered as changed rather than writing the same
+	// accounts and movements again.
+	if tx.dialect() == Dialect::Postgres {
+		tx.execute(Statement {
+			sql: "SELECT id FROM plaid_connection WHERE id=$1 FOR UPDATE".into(),
+			args: vec![openbudget_db::Value::Uuid(original.id.uuid())],
+		})
+		.await
+		.map_err(changed)?;
+	}
 	let mut row = PlaidConnection::query()
 		.filter(|r| r.id.eq(original.id) & r.entity_id.eq(entity.id))
 		.one(&tx)
@@ -267,9 +292,9 @@ pub(super) async fn refresh(
 	row.sync_status = "synced".into();
 	row.last_synced_at = Some(leptoskit_db::now());
 	row.last_sync_error = None;
-	row.save(&tx).await?;
+	row.save(&tx).await.map_err(changed)?;
 	let skipped = batch.skipped;
-	tx.commit().await?;
+	tx.commit().await.map_err(changed)?;
 	// PARITY-SEAM: Publish committed account changes and imported transaction months.
 	if skipped > 0 {
 		eprintln!("Plaid import skipped {skipped} rows");
@@ -363,7 +388,8 @@ impl Batch<'_> {
 					closed_at: None,
 				}
 				.insert(self.tx)
-				.await?
+				.await
+				.map_err(changed)?
 			}
 		};
 		if account.currency_code != code {
@@ -572,7 +598,8 @@ impl Batch<'_> {
 			revision: 0,
 		}
 		.insert(tx)
-		.await?;
+		.await
+		.map_err(changed)?;
 		let envelope_id = if account.on_budget
 			&& amount < 0
 			&& let Some(p) = payee

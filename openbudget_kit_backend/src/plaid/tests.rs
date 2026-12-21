@@ -11,6 +11,9 @@ use uuid::Uuid;
 
 use super::*;
 
+#[cfg(feature = "history-rehearsal")]
+mod postgres;
+
 const KEY: &str = "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=";
 
 #[derive(Default)]
@@ -93,8 +96,12 @@ async fn budget(state: &BackendState, user: Id<AuthAccount>) -> Id<Entity> {
 
 impl Book {
 	async fn new(env: &'static str) -> Self {
+		Self::in_db(openbudget_db::open_in_memory().await.unwrap(), env).await
+	}
+
+	async fn in_db(db: openbudget_db::Db, env: &'static str) -> Self {
 		let state = BackendState::new_with_providers(
-			openbudget_db::open_in_memory().await.unwrap(),
+			db,
 			"https://app.openbudget.test",
 			b"synthetic-plaid-test-signing-key",
 			None,
