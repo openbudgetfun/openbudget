@@ -389,3 +389,54 @@ async fn endpoint_current_and_history() {
 async fn endpoint_no_login() {
 	anonymous("report", "netWorth").await
 }
+
+#[tokio::test]
+async fn combined_reads_batch_memberships_and_every_report_refuses_a_cached_revoked_role() {
+	let b = Book::new().await;
+	let shared = b.foreign().await;
+	let other = b.foreign().await;
+	let mut members = vec![];
+	for e in [&shared, &other] {
+		members.push(
+			NewEntityMember {
+				entity_id: e.id,
+				user_id: b.user,
+				role: "viewer".into(),
+				invited_by_id: Some(e.owner_id),
+			}
+			.insert(b.db())
+			.await
+			.unwrap(),
+		);
+		b.state
+			.require_entity(b.user, e.id, RoleLevel::Viewer)
+			.await
+			.unwrap();
+	}
+	let args = json!({"entityIds":[b.e.id.to_string(),shared.id.to_string(),other.id.to_string(),shared.id.to_string()],"entityId":shared.id.to_string(),"currencyCode":"USD","fromDate":TODAY,"toDate":TODAY,"granularity":"day","fromMonth":202606,"toMonth":202606,"grouping":"envelope","byMonth":false});
+	let v = measured(
+		b.read("netWorth", args.clone()),
+		&["scope", "memberships", "accounts"],
+	)
+	.await;
+	assert_eq!(v["entities"].as_array().unwrap().len(), 3);
+	members.remove(0).destroy(b.db()).await.unwrap();
+	for m in [
+		"netWorth",
+		"netWorthHistory",
+		"spending",
+		"ageOfMoney",
+		"monthSummaries",
+		"cryptoBreakdown",
+	] {
+		let mut a = args.clone();
+		if m == "cryptoBreakdown" {
+			a["grouping"] = json!("byChain");
+		}
+		assert_eq!(
+			b.rpc(m, a).await.unwrap_err().code,
+			"ForbiddenException",
+			"{m}"
+		);
+	}
+}

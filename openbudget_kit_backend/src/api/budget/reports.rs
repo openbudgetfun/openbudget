@@ -76,7 +76,6 @@ async fn reporting(tx: &Tx, user: User, args: &Value) -> Result<&'static str> {
 	if !args["currencyCode"].is_null() {
 		return Ok(currency(args["currencyCode"].as_str().unwrap_or_default())?.code);
 	}
-	// PARITY-SEAM: household::reporting_currency initialises the stored setting once.
 	let code = super::household::reporting_currency(tx, user).await?;
 	Ok(currency(&code)?.code)
 }
@@ -122,8 +121,8 @@ async fn call(
 		}
 		("report", "spending" | "monthSummaries" | "ageOfMoney" | "cryptoBreakdown") => {
 			let id = parse_id(args["entityId"].as_str().unwrap_or_default(), "entityId")?;
-			let (entity, _) = state.require_entity(user, id, RoleLevel::Viewer).await?;
 			let tx = state.db.begin_serializable().await?;
+			let entity = worth::authorized(&tx, user, vec![id]).await?.remove(0);
 			let view = match method {
 				"spending" => plan::spending(&tx, id, args).await?,
 				"monthSummaries" => plan::summaries(&tx, id, args).await?,
