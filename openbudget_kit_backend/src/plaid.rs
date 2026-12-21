@@ -103,6 +103,28 @@ pub async fn items_for_deletion(
 	Ok(rows)
 }
 
+/// Queue a revocation for every bank item of `budgets` before they are
+/// deleted in the same transaction; the caller already decided who may.
+///
+/// # Errors
+/// Returns the database error if the items cannot be read or queued.
+pub(crate) async fn items_for_budgets(
+	tx: &leptoskit_db::Tx,
+	budgets: &[Id<Entity>],
+) -> Result<Vec<PlaidConnection>, openbudget_db::DbError> {
+	if budgets.is_empty() {
+		return Ok(Vec::new());
+	}
+	let rows = PlaidConnection::query()
+		.filter(|p| p.entity_id.in_list(budgets.to_vec()))
+		.all(tx)
+		.await?;
+	for row in &rows {
+		revoke::enqueue(tx, row).await?;
+	}
+	Ok(rows)
+}
+
 /// Attempt the queued revocations only after the deletion commits.
 pub async fn revoke_items(state: &BackendState, connections: &[PlaidConnection]) {
 	if let Ok(config) = Config::load(state) {
