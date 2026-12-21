@@ -1739,7 +1739,7 @@ mod tests {
 	}
 
 	#[tokio::test]
-	async fn disabled_account_deletion_refuses_authenticated_request_and_preserves_shared_budget() {
+	async fn library_deletion_route_stays_off_and_a_refused_deletion_preserves_shared_budget() {
 		use leptoskit_auth::Account;
 		use openbudget_db::Entity;
 		use openbudget_db::EntityMember;
@@ -1819,6 +1819,23 @@ mod tests {
 		);
 		assert_eq!(refused.retry_after, None);
 
+		// Every deletion runs OpenBudget's erasure, which refuses while a
+		// subscription renews; a refused deletion changes nothing.
+		let now = chrono::Utc::now();
+		crate::billing::record(
+			&state.db,
+			&crate::billing::SubscriptionUpdate {
+				user_id: owner_id,
+				source: crate::billing::EntitlementSource::Stripe,
+				external_id: "sub_deletion_owner".into(),
+				status: crate::billing::EntitlementStatus::Active,
+				current_period_start: now - chrono::Duration::days(1),
+				current_period_end: now + chrono::Duration::days(29),
+				plan_id: None,
+			},
+		)
+		.await
+		.unwrap();
 		let direct_refusal = state.auth.delete_account(owner_id, &info).await;
 		assert!(matches!(direct_refusal, Err(AuthError::DeleteRefused(_))));
 

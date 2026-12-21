@@ -13,6 +13,7 @@ pub mod codec;
 pub mod guide;
 mod history;
 pub mod institutions;
+pub mod lifecycle;
 pub mod planning;
 pub mod project;
 mod providers;
@@ -99,6 +100,7 @@ pub fn router<S: Clone + Send + Sync + 'static>(state: BackendState) -> Router<S
 		.route("/invoices/{file}", get(books::delivery::pdf))
 		.route("/invoices/logo/{token}", get(books::delivery::image));
 	api_routes = api_routes.route("/tax/export/{token}", get(tax::download));
+	api_routes = api_routes.route("/account/export/{token}", get(lifecycle::download));
 	for &endpoint in RPC_ENDPOINTS {
 		api_routes = api_routes.route(
 			&format!("/{endpoint}/{{method}}"),
@@ -169,6 +171,14 @@ async fn dispatch_rpc(
 		}
 		("spendingCut", "clearTarget") => {
 			Box::pin(spending_cuts::handle_clear_target(State(state), headers, body)).await
+		}
+
+		// Leaving: account deletion and the whole-account export
+		("settings", "deleteAccount") => {
+			Box::pin(lifecycle::handle_delete_account(&state, &headers)).await
+		}
+		("settings", "createExportLink") => {
+			Box::pin(lifecycle::handle_create_export_link(&state, &headers)).await
 		}
 
 		// Core budgeting, accounts, register, transfers, rules, recurring, reports, FX
