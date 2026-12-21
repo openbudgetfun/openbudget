@@ -30,27 +30,27 @@ use crate::api::codec::ApiError;
 
 /// Flows for one entity and month.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(super) struct MonthFlows {
+pub(in crate::api::budget) struct MonthFlows {
 	/// Unassigned inflows, excluding FX revaluation.
-	pub(super) income_minor: i64,
+	pub(in crate::api::budget) income_minor: i64,
 	/// Unassigned outflows (negative), excluding FX revaluation.
-	pub(super) uncategorized_minor: i64,
+	pub(in crate::api::budget) uncategorized_minor: i64,
 	/// Net FX revaluation.
-	pub(super) fx_difference_minor: i64,
+	pub(in crate::api::budget) fx_difference_minor: i64,
 }
 
 impl MonthFlows {
 	/// The net amount the fold treats as money arriving to assign.
-	pub(super) fn net(self) -> i64 {
+	pub(in crate::api::budget) fn net(self) -> i64 {
 		self.income_minor + self.uncategorized_minor + self.fx_difference_minor
 	}
 }
 
 /// Envelope activity keyed `entity -> envelope -> month`.
-pub(super) type Activity = HashMap<Uuid, HashMap<Uuid, BTreeMap<i32, i64>>>;
+pub(in crate::api::budget) type Activity = HashMap<Uuid, HashMap<Uuid, BTreeMap<i32, i64>>>;
 
 /// Flows keyed `entity -> month`.
-pub(super) type Flows = HashMap<Uuid, BTreeMap<i32, MonthFlows>>;
+pub(in crate::api::budget) type Flows = HashMap<Uuid, BTreeMap<i32, MonthFlows>>;
 
 fn ph(dialect: Dialect, index: usize) -> String {
 	match dialect {
@@ -76,12 +76,24 @@ fn parse_ym(raw: &str) -> Option<i32> {
 	(1..=12).contains(&month).then_some(year * 100 + month)
 }
 
-fn int(value: &Value) -> i64 {
-	match value {
-		Value::Int(n) => *n,
-		Value::Text(text) => text.parse().unwrap_or(0),
-		_ => 0,
+// PostgreSQL sums bigint columns as arbitrary-precision numerics. Read
+// their decimal text before narrowing. SQLite signals overflow inside SUM.
+fn amount(value: &Value, field: &str) -> Result<i64, ApiError> {
+	let n = match value {
+		Value::Text(text) => text.parse::<i128>().ok(),
+		Value::Int(n) => Some(i128::from(*n)),
+		_ => None,
+	};
+	n.filter(|v| v.unsigned_abs() <= openbudget_money::MAX_SAFE_MINOR as u128)
+		.map(|v| v as i64)
+		.ok_or_else(|| ApiError::validation(format!("{field} exceeds the safe minor-unit range")))
+}
+
+pub(in crate::api::budget) fn aggregate_error(error: openbudget_db::DbError) -> ApiError {
+	if std::error::Error::source(&error).is_some_and(|e| e.to_string().contains("integer overflow")) {
+		return ApiError::validation("Total exceeds the safe minor-unit range");
 	}
+	error.into()
 }
 
 fn uuid(value: &Value) -> Option<Uuid> {
@@ -115,7 +127,7 @@ fn checked_add(total: i64, amount: i64, context: &str) -> Result<i64, ApiError> 
 }
 
 /// Envelope activity for `entities` dated before `cutoff`.
-pub(super) async fn envelope_activity(
+pub(in crate::api::budget) async fn envelope_activity(
 	conn: &impl Read,
 	entities: &[Id<Entity>],
 	cutoff: Timestamp,
@@ -130,14 +142,15 @@ pub(super) async fn envelope_activity(
 	args.insert(0, Value::Timestamp(cutoff));
 	let sql = format!(
 		"SELECT tx.\"entity_id\", tl.\"envelope_id\", {ym} AS ym, \
-		 CAST(COALESCE(SUM(tl.\"base_amount_minor\"), 0) AS BIGINT) \
+		 CAST(COALESCE(SUM(tl.\"base_amount_minor\"), 0) AS TEXT) \
 		 FROM \"transaction\" tx \
 		 JOIN \"transaction_line\" tl ON tl.\"transaction_id\" = tx.\"id\" \
+		 JOIN account a ON a.id = tx.account_id AND a.entity_id = tx.entity_id \
 		 WHERE tx.\"entity_id\" IN ({ids}) AND tx.\"date\" < {cutoff_mark} \
 		 AND tl.\"envelope_id\" IS NOT NULL \
 		 GROUP BY tx.\"entity_id\", tl.\"envelope_id\", ym"
 	);
-	let rows = conn.fetch(Statement { sql, args }).await?;
+	let rows = conn.fetch(Statement { sql, args }).await.map_err(aggregate_error)?;
 	let mut out: Activity = HashMap::new();
 	for row in rows {
 		let (Some(entity), Some(envelope), Some(m)) = (uuid(&row[0]), uuid(&row[1]), month(&row[2]))
@@ -151,7 +164,7 @@ pub(super) async fn envelope_activity(
 			.or_default()
 			.entry(m)
 			.or_insert(0);
-		*slot = checked_add(*slot, int(&row[3]), "Envelope activity")?;
+		*slot = checked_add(*slot, amount(&row[3], "Envelope activity")?, "Envelope activity")?;
 	}
 	Ok(out)
 }
@@ -162,7 +175,7 @@ fn unassigned_from(dialect: Dialect, ids: &str, cutoff_mark: &str, true_mark: &s
 	let _ = dialect;
 	format!(
 		"FROM \"transaction\" tx \
-		 JOIN \"account\" a ON a.\"id\" = tx.\"account_id\" AND a.\"on_budget\" = {true_mark} \
+		 JOIN \"account\" a ON a.\"id\" = tx.\"account_id\" AND a.\"entity_id\" = tx.\"entity_id\" AND a.\"on_budget\" = {true_mark} \
 		 LEFT JOIN \"transaction_line\" tl ON tl.\"transaction_id\" = tx.\"id\" \
 		 LEFT JOIN \"transfer\" tf ON tf.\"from_transaction_id\" = tx.\"id\" OR tf.\"to_transaction_id\" = tx.\"id\" \
 		 LEFT JOIN \"transaction\" peer ON peer.\"id\" = CASE WHEN tf.\"from_transaction_id\" = tx.\"id\" \
@@ -176,7 +189,7 @@ fn unassigned_from(dialect: Dialect, ids: &str, cutoff_mark: &str, true_mark: &s
 }
 
 /// Unassigned flows for `entities` dated before `cutoff`.
-pub(super) async fn flows(
+pub(in crate::api::budget) async fn flows(
 	conn: &impl Read,
 	entities: &[Id<Entity>],
 	cutoff: Timestamp,
@@ -194,13 +207,13 @@ pub(super) async fn flows(
 	let amount = "CASE WHEN tl.\"id\" IS NULL THEN tx.\"base_amount_minor\" ELSE tl.\"base_amount_minor\" END";
 	let sql = format!(
 		"SELECT tx.\"entity_id\", {ym} AS ym, tx.\"kind\", \
-		 CAST(COALESCE(SUM(CASE WHEN {amount} > 0 THEN {amount} ELSE 0 END), 0) AS BIGINT), \
-		 CAST(COALESCE(SUM(CASE WHEN {amount} < 0 THEN {amount} ELSE 0 END), 0) AS BIGINT) \
+		 CAST(COALESCE(SUM(CASE WHEN {amount} > 0 THEN {amount} ELSE 0 END), 0) AS TEXT), \
+		 CAST(COALESCE(SUM(CASE WHEN {amount} < 0 THEN {amount} ELSE 0 END), 0) AS TEXT) \
 		 {} \
 		 GROUP BY tx.\"entity_id\", ym, tx.\"kind\"",
 		unassigned_from(dialect, &ids, &cutoff_mark, &true_mark)
 	);
-	let rows = conn.fetch(Statement { sql, args }).await?;
+	let rows = conn.fetch(Statement { sql, args }).await.map_err(aggregate_error)?;
 	let mut out: Flows = HashMap::new();
 	for row in rows {
 		let (Some(entity), Some(m)) = (uuid(&row[0]), month(&row[1])) else {
@@ -210,8 +223,8 @@ pub(super) async fn flows(
 			Value::Text(kind) => kind.as_str(),
 			_ => "",
 		};
-		let inflow = int(&row[3]);
-		let outflow = int(&row[4]);
+		let inflow = amount(&row[3], "Uncategorised inflow")?;
+		let outflow = amount(&row[4], "Uncategorised outflow")?;
 		let slot = out.entry(entity).or_default().entry(m).or_default();
 		if kind == "fxRevaluation" {
 			let net = checked_add(inflow, outflow, "FX difference")?;
@@ -243,17 +256,17 @@ pub(super) async fn uncategorized_counts(
 	let mut args = vec![Value::Timestamp(cutoff), Value::Bool(true)];
 	args.extend(ids_args);
 	let sql = format!(
-		"SELECT tx.\"entity_id\", {ym} AS ym, CAST(COUNT(DISTINCT tx.\"id\") AS BIGINT) \
+		"SELECT tx.\"entity_id\", {ym} AS ym, CAST(COUNT(DISTINCT tx.\"id\") AS TEXT) \
 		 {} \
 		 AND (CASE WHEN tl.\"id\" IS NULL THEN tx.\"base_amount_minor\" ELSE tl.\"base_amount_minor\" END) < 0 \
 		 GROUP BY tx.\"entity_id\", ym",
 		unassigned_from(dialect, &ids, &cutoff_mark, &true_mark)
 	);
-	let rows = conn.fetch(Statement { sql, args }).await?;
+	let rows = conn.fetch(Statement { sql, args }).await.map_err(aggregate_error)?;
 	let mut out: HashMap<Uuid, BTreeMap<i32, i64>> = HashMap::new();
 	for row in rows {
 		if let (Some(entity), Some(m)) = (uuid(&row[0]), month(&row[1])) {
-			out.entry(entity).or_default().insert(m, int(&row[2]));
+			out.entry(entity).or_default().insert(m, amount(&row[2], "Uncategorised count")?);
 		}
 	}
 	Ok(out)

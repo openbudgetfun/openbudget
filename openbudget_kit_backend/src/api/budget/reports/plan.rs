@@ -16,6 +16,7 @@ use openbudget_db::Statement;
 use openbudget_db::Value as Sql;
 use uuid::Uuid;
 
+use super::super::household::facts;
 use super::*;
 
 fn months(args: &Value) -> Result<(i32, i32, Day, Day)> {
@@ -51,22 +52,19 @@ const LINES: &str = r#"
 const COUNTED: &str =
 	"a.on_budget AND NOT COALESCE(pa.on_budget AND peer.entity_id=t.entity_id,false)";
 const AMOUNT: &str = "COALESCE(l.base_amount_minor,t.base_amount_minor)";
-const SUMS: &str = "CAST(SUM(CASE WHEN @amount<0 THEN @amount ELSE 0 END) AS BIGINT),
- CAST(SUM(CASE WHEN @amount>0 THEN @amount ELSE 0 END) AS BIGINT)";
+const SUMS: &str = "CAST(SUM(CASE WHEN @amount<0 THEN @amount ELSE 0 END) AS TEXT),
+ CAST(SUM(CASE WHEN @amount>0 THEN @amount ELSE 0 END) AS TEXT)";
 
 fn statement(tx: &Tx, sql: String, args: Vec<Sql>) -> Statement {
 	let sql = sql.replace("@amount", AMOUNT);
 	let sql = match tx.dialect() {
-		Dialect::Postgres => {
-			sql.replace(
-				"@month",
-				"CAST(to_char(t.date AT TIME ZONE 'UTC','YYYYMM') AS BIGINT)",
-			)
-		}
-		Dialect::Sqlite => {
-			sql.replace("@month", "CAST(strftime('%Y%m',t.date) AS INTEGER)")
-				.replace('$', "?")
-		}
+		Dialect::Postgres => sql.replace(
+			"@month",
+			"CAST(to_char(t.date AT TIME ZONE 'UTC','YYYYMM') AS BIGINT)",
+		),
+		Dialect::Sqlite => sql
+			.replace("@month", "CAST(strftime('%Y%m',t.date) AS INTEGER)")
+			.replace('$', "?"),
 	};
 	Statement { sql, args }
 }
@@ -76,11 +74,9 @@ fn invalid() -> ApiError {
 pub(super) fn id(v: &Sql) -> Result<Option<String>> {
 	match v {
 		Sql::Uuid(u) => Ok(Some(u.to_string())),
-		Sql::Bytes(b) => {
-			Ok(Some(
-				Uuid::from_slice(b).map_err(|_| invalid())?.to_string(),
-			))
-		}
+		Sql::Bytes(b) => Ok(Some(
+			Uuid::from_slice(b).map_err(|_| invalid())?.to_string(),
+		)),
 		Sql::Null => Ok(None),
 		_ => Err(invalid()),
 	}
@@ -88,6 +84,9 @@ pub(super) fn id(v: &Sql) -> Result<Option<String>> {
 pub(super) fn int(v: &Sql) -> Result<i64> {
 	match v {
 		Sql::Int(n) => Ok(*n),
+		Sql::Text(s) => s
+			.parse()
+			.map_err(|_| ApiError::validation("Total exceeds the safe minor-unit range")),
 		_ => Err(invalid()),
 	}
 }
@@ -95,27 +94,24 @@ pub(super) fn int(v: &Sql) -> Result<i64> {
 pub(super) async fn spending(tx: &Tx, eid: Id<Entity>, args: &Value) -> Result<Value> {
 	let (_, _, start, end) = months(args)?;
 	let (join, fallback) = match args["grouping"].as_str() {
-		Some("category") => {
-			(
-				"LEFT JOIN envelope e ON e.id=l.envelope_id AND e.entity_id=t.entity_id LEFT JOIN category g ON g.id=e.category_id AND g.entity_id=t.entity_id",
-				"No category",
-			)
-		}
-		Some("envelope") => {
-			(
-				"LEFT JOIN envelope g ON g.id=l.envelope_id AND g.entity_id=t.entity_id",
-				"No envelope",
-			)
-		}
-		Some("payee") => {
-			(
-				"LEFT JOIN payee g ON g.id=t.payee_id AND g.entity_id=t.entity_id",
-				"No payee",
-			)
-		}
+		Some("category") => (
+			"LEFT JOIN envelope e ON e.id=l.envelope_id AND e.entity_id=t.entity_id LEFT JOIN category g ON g.id=e.category_id AND g.entity_id=t.entity_id",
+			"No category",
+		),
+		Some("envelope") => (
+			"LEFT JOIN envelope g ON g.id=l.envelope_id AND g.entity_id=t.entity_id",
+			"No envelope",
+		),
+		Some("payee") => (
+			"LEFT JOIN payee g ON g.id=t.payee_id AND g.entity_id=t.entity_id",
+			"No payee",
+		),
 		_ => return Err(ApiError::validation("Invalid report grouping")),
 	};
-	let month = if args["byMonth"] == true {
+	let month = if args["byMonth"]
+		.as_bool()
+		.ok_or_else(|| ApiError::validation("byMonth must be a boolean"))?
+	{
 		"@month"
 	} else {
 		"CAST(NULL AS BIGINT)"
@@ -134,7 +130,8 @@ pub(super) async fn spending(tx: &Tx, eid: Id<Entity>, args: &Value) -> Result<V
 				Sql::Timestamp(midnight(end)),
 			],
 		))
-		.await?;
+		.await
+		.map_err(facts::aggregate_error)?;
 	let mut out = Vec::new();
 	for r in rows {
 		let name = match &r[1] {
@@ -193,8 +190,17 @@ async fn monthly_plan(
 	end: Day,
 ) -> Result<(Vec<BudgetSummary>, HashMap<String, EnvelopeMonthBalance>)> {
 	let mut sparse: HashMap<String, BTreeMap<i32, EnvelopeMonthAmounts>> = HashMap::new();
-	let mut flows = BTreeMap::new();
-	let mut details: BTreeMap<i32, [i64; 3]> = BTreeMap::new();
+	let cutoff = midnight(end);
+	let mut activity = facts::envelope_activity(tx, &[eid], cutoff).await?;
+	let mut flows = facts::flows(tx, &[eid], cutoff).await?;
+	let mut details = flows.remove(&eid.uuid()).unwrap_or_default();
+	let net = details.iter().map(|(&m, flow)| (m, flow.net())).collect();
+	for (id, months) in activity.remove(&eid.uuid()).unwrap_or_default() {
+		let row = sparse.entry(id.to_string()).or_default();
+		for (month, value) in months {
+			row.entry(month).or_default().activity_minor = value;
+		}
+	}
 	for a in MonthlyAllocation::query()
 		.filter(|a| a.entity_id.eq(eid))
 		.all(tx)
@@ -207,56 +213,16 @@ async fn monthly_plan(
 			.or_default()
 			.allocated_minor = safe(a.allocated_minor.into(), "Allocation")?;
 	}
-	let sql = format!(
-		"SELECT l.envelope_id,@month,t.kind,{SUMS} {LINES} WHERE t.entity_id=$1 AND t.date<$2 AND (l.envelope_id IS NOT NULL OR ({COUNTED})) GROUP BY 1,2,3"
-	);
-	for r in tx
-		.fetch(statement(
-			tx,
-			sql,
-			vec![Sql::Uuid(eid.uuid()), Sql::Timestamp(midnight(end))],
-		))
-		.await?
-	{
-		let m = int(&r[1])? as i32;
-		let out = int(&r[3])?;
-		let income = int(&r[4])?;
-		let net = add(out, income, "Activity")?;
-		if let Some(key) = id(&r[0])? {
-			let a = sparse.entry(key).or_default().entry(m).or_default();
-			a.activity_minor = add(a.activity_minor, net, "Envelope activity")?;
-		} else {
-			let flow = flows.entry(m).or_default();
-			*flow = add(*flow, net, "Uncategorised flow")?;
-			let d = details.entry(m).or_default();
-			if matches!(&r[2],Sql::Text(k) if k == "fxRevaluation") {
-				d[2] = add(d[2], net, "FX difference")?
-			} else {
-				d[0] = add(d[0], income, "Income")?;
-				d[1] = add(d[1], out, "Uncategorised outflow")?;
-			}
-		}
-	}
 	let folded =
-		fold_envelope_month_range(from, to, &sparse, &flows).map_err(ApiError::validation)?;
+		fold_envelope_month_range(from, to, &sparse, &net).map_err(ApiError::validation)?;
 	let mut rows = vec![];
 	for (m, t) in folded.months {
-		let [income, out, fx] = details.remove(&m).unwrap_or_default();
-		for n in [
-			t.allocated_minor,
-			t.activity_minor,
-			t.overspent_last_month_minor,
-			t.assigned_in_future_minor,
-			t.ready_to_assign_minor,
-			t.available_minor,
-		] {
-			safe(n.into(), "Month summary")?;
-		}
+		let flow = details.remove(&m).unwrap_or_default();
 		rows.push(BudgetSummary {
 			month: m,
-			income_minor: income,
-			uncategorized_minor: out,
-			fx_difference_minor: fx,
+			income_minor: flow.income_minor,
+			uncategorized_minor: flow.uncategorized_minor,
+			fx_difference_minor: flow.fx_difference_minor,
 			allocated_minor: t.allocated_minor,
 			activity_minor: t.activity_minor,
 			overspent_last_month_minor: t.overspent_last_month_minor,
