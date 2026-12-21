@@ -5,6 +5,16 @@ There are no internal targets in the app today. This workflow only writes to a
 private, mounted ReleaseStore. It never deploys a server or sends Wasm to a
 public store. The four native review paths operate independently.
 
+## Ship the native host first
+
+Bootstrap each platform with a reviewed native build that pairs the app with
+the purchases plugin (methods 6 and 7) and the rollout SDK with single-use
+recovery receipts. Pin immutable revisions and verify interruption and recovery
+on devices before rollout. Device checks are still pending. Never enable this
+guest on older hosts or try to add native capabilities through a guest update.
+Archive the shipped build. Before enabling delivery, verify signing trust and
+obtain fresh owner approval for the exact release and native track below.
+
 ## Owner setup before enabling either target
 
 1. Review a compatible SDK revision, the internal distribution policy, audience
@@ -119,3 +129,31 @@ No automatic fallback, bootstrap or remote publication is available.
 Run `bash tests/test_internal_codepush.sh` and `bash tests/test_release_gate.sh`
 offline. They simulate storage, SDK, signing and GitHub responses. They do not
 validate the production runner isolation, native client or a real SDK build.
+
+## After an interruption on a phone
+
+While offline, keep drafts open and preserve unsaved work before closing a
+window or restarting. A lost reply can mean a change succeeded. Once connected,
+sign in to the original account and check what was saved before acting again.
+
+- Refresh the account register and check Entries for a saved draft, posting
+  or reversal. Never resend an uncertain write to find out what happened.
+- For recurring changes, use **Check schedules**. Undo may restore a deleted
+  schedule but fail to pause it. Check its next date and whether it is active
+  before making a correction.
+- For each affected account, check store subscriptions. On the plan page,
+  choose **Check plan status**. Use **Restore purchases** only to recover an
+  existing purchase with the original store account. A missing claim or an
+  unavailable reply cannot tell you whether you were charged. If unsure,
+  contact support. Do not pay again or erase app data.
+
+On an enabled host, open **Your budgets** and choose **Check update readiness**
+above **Sign out**. Review saved entries, purchases, sign-ins and drafts in
+every window, including work from before a restart. Confirm only when all work
+is saved or reconciled. **Not now** discards just this review receipt. The
+check never confirms recovery automatically or resends a write.
+
+If work is still active, let it finish. If an interrupted operation remains
+open, preserve your work before restarting and review it again afterwards.
+Disabled or unsupported hosts hide the control. You can still inspect saved
+work and restore purchases without confirming readiness.

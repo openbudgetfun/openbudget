@@ -16,11 +16,14 @@ use tokio::task::LocalSet;
 
 use crate::components::plans::Platform;
 use crate::components::plans::Stub;
+use crate::components::plans::TEST_CALLBACK;
 use crate::components::plans::TEST_PLATFORM;
 use crate::components::plans::TEST_STORE;
 use crate::routes::More;
 use crate::routes::Plans;
 use crate::test_api::*;
+
+mod native_admission;
 
 const PAGE: &str = "https://app.openbudget.test/budgets/home/more/plans";
 const PLUS: &str = "openbudget_plus_monthly";
@@ -511,6 +514,7 @@ async fn a_phone_offers_only_its_store_at_the_stores_price() {
 				store_calls(),
 				[
 					"configure appl_public test-user",
+					"peek",
 					"status",
 					"products ob_plus_monthly,ob_private_monthly"
 				]
@@ -570,6 +574,11 @@ async fn a_store_that_cannot_sell_says_why() {
 			let mut tester = offered(&mut api, Platform::Ios, EVERY_RAIL, false).await;
 			wait_for(&mut tester, "Store purchases are not set up on this server.").await;
 			off(&tester, "Subscribe in the App Store");
+			press(&mut tester, &button("Check plan status")).await;
+			expect(&mut api, "billing/getEntitlement", json!({}))
+				.await
+				.reply(entitlement("appStore", "active", PLUS));
+			wait_for(&mut tester, "Paid with App Store").await;
 			drop(tester);
 
 			TEST_STORE.set(Some(Stub {
@@ -621,9 +630,10 @@ async fn a_store_purchase_waits_for_the_plan() {
 			let mut api = Fixture::new().await;
 			let mut tester = offered(&mut api, Platform::Ios, EVERY_RAIL, false).await;
 			wait_enabled(&mut tester, &button("Subscribe in the App Store")).await;
+			crate::admission::next(async { Ok(crate::admission::Permit::disabled()) });
 			press(&mut tester, &button("Subscribe in the App Store")).await;
 			wait_for(&mut tester, "Purchase complete. Checking your plan…").await;
-			assert_eq!(store_calls().last().unwrap(), "purchase ob_plus_monthly");
+			assert!(store_calls().ends_with(&["purchase ob_plus_monthly".into(), "peek".into()]));
 			expect(&mut api, "billing/getEntitlement", json!({}))
 				.await
 				.reply(entitlement("appStore", "active", PLUS));
@@ -647,7 +657,10 @@ async fn a_store_purchase_that_does_not_finish_says_why() {
 			"This store account can't make purchases. Check the store's settings and \
 			 restrictions.",
 		),
-		(Err(StoreError::Store), "That did not work. Try again."),
+		(
+			Err(StoreError::Store),
+			"Store result unconfirmed. Check your subscriptions and plan status before making another purchase.",
+		),
 		(
 			Ok(Purchase {
 				outcome: Outcome::Pending,
@@ -659,13 +672,26 @@ async fn a_store_purchase_that_does_not_finish_says_why() {
 	for (purchase, said) in cases {
 		LocalSet::new()
 			.run_until(async {
-				TEST_STORE.set(Some(Stub { purchase, ..store() }));
+				let refused = matches!(
+					purchase,
+					Err(StoreError::Cancelled | StoreError::NotAllowed)
+				);
+				TEST_STORE.set(Some(Stub {
+					purchase,
+					..store()
+				}));
 				let mut api = Fixture::new().await;
 				let mut tester = offered(&mut api, Platform::Ios, EVERY_RAIL, false).await;
 				wait_enabled(&mut tester, &button("Subscribe in the App Store")).await;
 				press(&mut tester, &button("Subscribe in the App Store")).await;
 				wait_for(&mut tester, said).await;
-				wait_enabled(&mut tester, &button("Subscribe in the App Store")).await;
+				if refused {
+					wait_enabled(&mut tester, &button("Subscribe in the App Store")).await;
+				} else {
+					off(&tester, "Subscribe in the App Store");
+					on(&tester, "Restore purchases");
+					on(&tester, "Check plan status");
+				}
 				api.quiet().await;
 			})
 			.await;

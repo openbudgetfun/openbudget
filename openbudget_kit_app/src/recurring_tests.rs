@@ -13,8 +13,11 @@ use leptoskit_testing::WidgetTester;
 use openbudget_money::format_minor_for_code;
 use serde_json::Value;
 use serde_json::json;
+use tokio::sync::oneshot;
 use tokio::task::LocalSet;
+use tokio::time::timeout;
 
+use crate::admission;
 use crate::components::calm;
 use crate::routes::Login;
 use crate::routes::Navigation;
@@ -533,8 +536,7 @@ async fn a_bill_already_paid_this_month_says_so_instead_of_asking_again() {
 				envelope("bills", "Phone and internet", 1_000),
 				envelope("travel", "Travel", 5_000),
 			]);
-			let (mut tester, _) =
-				ready(&mut api, Recurring::new("home"), 1440.0, &household).await;
+			let (tester, _) = ready(&mut api, Recurring::new("home"), 1440.0, &household).await;
 			let back = next.checked_sub_months(Months::new(1)).unwrap();
 			let words = format!("Paid {}", day(back));
 			assert_eq!(tester.query_all_by_text(&words).len(), 1);
@@ -555,6 +557,127 @@ async fn a_bill_already_paid_this_month_says_so_instead_of_asking_again() {
 			assert_eq!(tester.query_all_by_text("Needs £900.00").len(), 1);
 			assert!(tester.query_all_by_text(&words).is_empty());
 			api.quiet().await;
+		})
+		.await;
+}
+
+fn admit_next() -> oneshot::Receiver<()> {
+	let (settle, settled) = oneshot::channel();
+	admission::next(async move { Ok(admission::grant(async move { settle.send(()).unwrap() })) });
+	settled
+}
+
+#[tokio::test]
+async fn denied_or_stale_admission_never_posts_due_schedules() {
+	LocalSet::new()
+		.run_until(async {
+			for replace_login in [false, true] {
+				let mut api = Fixture::new().await;
+				let household = Household {
+					due: 1,
+					..Household::full()
+				};
+				let (mut tester, navigation) =
+					ready(&mut api, Recurring::new("home"), 1440.0, &household).await;
+				let add = button("Add 1 now");
+				admission::next(async { Err(admission::feedback::DENIED) });
+				tester.tap(&add).unwrap();
+				wait_for(&mut tester, admission::feedback::DENIED).await;
+				api.quiet().await;
+
+				let (start, started) = oneshot::channel();
+				let (allow, wait) = oneshot::channel();
+				let (complete, settled) = oneshot::channel();
+				admission::next(async move {
+					start.send(()).unwrap();
+					wait.await.unwrap();
+					Ok(admission::grant(async move { complete.send(()).unwrap() }))
+				});
+				tester.tap(&add).unwrap();
+				timeout(WAIT, started).await.unwrap().unwrap();
+				tester.pump();
+				assert!(tester.tap(&add).is_err());
+				if replace_login {
+					api.session.sign_in(credentials("replacement"));
+				} else {
+					navigation.replace(at(Some("rent"), None));
+				}
+				let destination = navigation.current();
+				allow.send(()).unwrap();
+				timeout(WAIT, settled).await.unwrap().unwrap();
+				assert_eq!(navigation.current(), destination);
+				if !replace_login {
+					wait_enabled(&mut tester, &add).await;
+				}
+				api.quiet().await;
+			}
+		})
+		.await;
+}
+
+#[tokio::test]
+async fn a_late_foreground_read_cannot_offer_a_completed_recurring_write_again() {
+	LocalSet::new()
+		.run_until(async {
+			let mut api = Fixture::new().await;
+			let mut household = Household::full();
+			household.due = 1;
+			let (mut tester, _) = ready(&mut api, Recurring::new("home"), 390.0, &household).await;
+			crate::services::foreground::note_return();
+			tester.pump();
+			let old = api.load("test-token", "home").await;
+
+			let settled = admit_next();
+			press(&mut tester, &button("Add 1 now")).await;
+			let post = api.recurring("postDue", json!({"entityId": "home"})).await;
+			crate::services::foreground::note_return();
+			tester.pump();
+			api.quiet().await;
+			post.reply(json!(1));
+			timeout(WAIT, settled).await.unwrap().unwrap();
+			api.load("test-token", "home").await.reply(&Household {
+				due: 0,
+				..household.clone()
+			});
+			wait_gone(&mut tester, &Finder::test_id("recurring-due")).await;
+
+			old.reply(&household);
+			timeout(WAIT, async {
+				while api.session.quiescent_requests().is_none() {
+					tokio::task::yield_now().await;
+				}
+			})
+			.await
+			.unwrap();
+			tester.pump();
+			absent(&tester, &button("Add 1 now"));
+			absent(&tester, &Finder::test_id("recurring-due"));
+			api.quiet().await;
+		})
+		.await;
+}
+
+#[tokio::test]
+async fn post_due_can_fail_after_some_occurrences_were_already_written() {
+	LocalSet::new()
+		.run_until(async {
+			for (status, code) in [(400, "ValidationException"), (403, "ForbiddenException")] {
+				let mut api = Fixture::new().await;
+				let household = Household {
+					due: 2,
+					..Household::full()
+				};
+				let (mut tester, _) =
+					ready(&mut api, Recurring::new("home"), 390.0, &household).await;
+				let outcome = admit_next();
+				tester.tap(&button("Add 2 now")).unwrap();
+				api.recurring("postDue", json!({"entityId": "home"}))
+					.await
+					.fail(status, json!({"code": code}));
+				wait_for(&mut tester, UNCERTAIN).await;
+				assert!(timeout(WAIT, outcome).await.unwrap().is_err());
+				api.quiet().await;
+			}
 		})
 		.await;
 }
@@ -590,6 +713,7 @@ async fn adding_what_is_due_is_sent_once_and_a_lost_reply_waits_for_a_fresh_read
 				)))
 				.unwrap();
 
+			let lost = admit_next();
 			tester.tap(&button("Add 1 now")).unwrap();
 			let post = api.recurring("postDue", json!({"entityId": "home"})).await;
 			tester.pump();
@@ -600,6 +724,7 @@ async fn adding_what_is_due_is_sent_once_and_a_lost_reply_waits_for_a_fresh_read
 
 			post.fail(500, Value::Null);
 			wait_for(&mut tester, UNCERTAIN).await;
+			assert!(timeout(WAIT, lost).await.unwrap().is_err());
 			api.quiet().await;
 			absent(&tester, &button("Add 1 now"));
 			assert!(tester.tap(&button("Add schedule")).is_err());
@@ -613,10 +738,12 @@ async fn adding_what_is_due_is_sent_once_and_a_lost_reply_waits_for_a_fresh_read
 			api.load("test-token", "home").await.reply(&due);
 			wait_for_widget(&mut tester, &button("Add 1 now")).await;
 
+			let admitted = admit_next();
 			press(&mut tester, &button("Add 1 now")).await;
 			api.recurring("postDue", json!({"entityId": "home"}))
 				.await
 				.reply(json!(1));
+			timeout(WAIT, admitted).await.unwrap().unwrap();
 			let mut moved = due.row("veg");
 			moved["nextDate"] = json!(wire(later(7)));
 			api.load("test-token", "home").await.reply(&Household {
@@ -719,6 +846,7 @@ async fn an_expired_session_never_replays_a_change_but_refreshes_the_read_after_
 				ready(&mut api, at(Some("phone"), None), 1440.0, &household).await;
 			let skip = button(&format!("Skip Phone on {}", full_day(later(3))));
 			wait_for_widget(&mut tester, &skip).await;
+			let refused = admit_next();
 			tester.tap(&skip).unwrap();
 			api.recurring(
 				"skipOccurrence",
@@ -727,24 +855,32 @@ async fn an_expired_session_never_replays_a_change_but_refreshes_the_read_after_
 			.await
 			.fail(401, Value::Null);
 			wait_for(&mut tester, UNCERTAIN).await;
-			// Neither a refresh nor the skip again: it may have happened.
+			timeout(WAIT, refused).await.unwrap().unwrap();
+			// No replay or automatic refresh, even after a definitive refusal.
 			api.quiet().await;
 
+			let before = api.session.quiescent_requests().unwrap();
 			tester.tap(&button("Check schedules")).unwrap();
 			let stale = api.load("test-token", "home").await;
 			stale.list.unwrap().fail(401, Value::Null);
-			api.expect(
-				"jwtRefresh/refreshAccessToken",
-				None,
-				json!({"refreshToken": "refresh-token"}),
-			)
-			.await
-			.reply(auth("fresh-token"));
+			let refresh = api
+				.expect(
+					"jwtRefresh/refreshAccessToken",
+					None,
+					json!({"refreshToken": "refresh-token"}),
+				)
+				.await;
+			assert!(api.session.quiescent_requests().is_none());
+			refresh.reply(auth("fresh-token"));
 			for request in [stale.due, stale.accounts, stale.month, stale.payees] {
 				request.unwrap().fail(401, Value::Null);
 			}
-			api.load("fresh-token", "home").await.reply(&household);
+			let retry = api.load("fresh-token", "home").await;
+			assert!(api.session.quiescent_requests().is_none());
+			retry.reply(&household);
 			wait_for_widget(&mut tester, &skip).await;
+			assert!(api.session.quiescent_requests().is_some());
+			assert!(!api.session.requests_unchanged(&before));
 			api.quiet().await;
 		})
 		.await;
@@ -827,6 +963,50 @@ async fn pausing_and_deleting_each_say_what_happened_and_undo() {
 			wait_for(&mut tester, "Brought back Phone.").await;
 			assert_eq!(href(navigation.current()), href(at(Some("phone-2"), None)));
 			api.quiet().await;
+		})
+		.await;
+}
+
+#[tokio::test]
+async fn recreating_a_paused_schedule_keeps_the_hold_if_the_pause_cannot_finish() {
+	LocalSet::new()
+		.run_until(async {
+			for leave in [false, true] {
+				let mut api = Fixture::new().await;
+				let household = Household::full();
+				let (mut tester, navigation) =
+					ready(&mut api, at(Some("gym"), None), 1440.0, &household).await;
+				press(&mut tester, &button("Delete Gym")).await;
+				api.recurring("delete", json!({"recurringTransactionId": "gym"}))
+					.await
+					.reply(household.row("gym"));
+				api.load("test-token", "home")
+					.await
+					.reply(&household.clone().with("gym", None));
+
+				let outcome = admit_next();
+				press(&mut tester, &button("Undo")).await;
+				let create = api.next().await;
+				assert_eq!(create.path, "recurringTransaction/create");
+				if leave {
+					navigation.replace(Login);
+				}
+				let mut created = household.row("gym");
+				created["id"] = json!("new-gym");
+				created["isActive"] = json!(true);
+				create.reply(created);
+				if !leave {
+					api.recurring(
+						"update",
+						json!({"recurringTransactionId": "new-gym", "isActive": false}),
+					)
+					.await
+					.fail(403, Value::Null);
+					wait_for(&mut tester, UNCERTAIN).await;
+				}
+				assert!(timeout(WAIT, outcome).await.unwrap().is_err());
+				api.quiet().await;
+			}
 		})
 		.await;
 }
@@ -1169,6 +1349,7 @@ async fn late_replies_from_another_budget_or_session_change_nothing() {
 			away.month.unwrap().reply(Value::Null);
 			away.payees.unwrap().reply(json!([]));
 			wait_for(&mut tester, "Nothing repeats yet. Add rent, pay or a subscription once and OpenBudget adds it on each date.").await;
+			assert!(api.session.quiescent_requests().is_none());
 			let mut renewed = household.row("rent");
 			renewed["description"] = json!("Rent renewal");
 			update.reply(renewed);
@@ -1176,6 +1357,7 @@ async fn late_replies_from_another_budget_or_session_change_nothing() {
 			tester.pump();
 			assert_eq!(href(navigation.current()), href(Recurring::new("away")));
 			assert!(tester.query_all_by_text("Saved Rent renewal").is_empty());
+			assert!(api.session.quiescent_requests().is_some());
 
 			// Back home, adding what is due is still on its way when someone
 			// else signs in.

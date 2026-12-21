@@ -427,18 +427,25 @@ pub(crate) fn page(
 	if matches!(state.get_untracked(), BudgetsState::Ready(ref budgets) if has_both(budgets)) {
 		column = column.class("min-[1210px]:max-w-[80rem]");
 	}
+	let column = column
+		.child(header)
+		.child(body)
+		.child(archived(&session, navigation))
+		.child(delete::panel(&session, navigation, state))
+		.child(delete::account(&session, navigation, state));
+	#[cfg(any(
+		test,
+		all(
+			target_arch = "wasm32",
+			any(feature = "ios", feature = "android"),
+			not(feature = "web")
+		)
+	))]
+	let column = column.children(crate::admission::readiness::section(&session, navigation));
 	ScrollView()
 		.class("h-screen w-full shrink-0")
 		.class(paper_ground())
-		.child(
-			column
-				.child(header)
-				.child(body)
-				.child(archived(&session, navigation))
-				.child(delete::panel(&session, navigation, state))
-				.child(delete::account(&session, navigation, state))
-				.child(sign_out(navigation, session).class("self-start")),
-		)
+		.child(column.child(sign_out(navigation, session).class("self-start")))
 }
 
 fn has_both(budgets: &[Entity]) -> bool {

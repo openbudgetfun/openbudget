@@ -2993,8 +2993,7 @@ dependencies = [
 [[package]]
 name = "leptoskit_bridge"
 version = "0.5.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1e0503a1769dca7cac76c647f3b6b9ba4492e7e8e66ded48f03fcf493d5fecb6"
+source = "git+https://github.com/leptoskit/leptoskit?rev=52f547cbefdeea0d6eef3ba3a0398b11e6f63ed3#52f547cbefdeea0d6eef3ba3a0398b11e6f63ed3"
 dependencies = [
  "bytes",
  "futures",
@@ -3163,8 +3162,7 @@ dependencies = [
 [[package]]
 name = "leptoskit_devtools_protocol"
 version = "0.5.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8e5fb410f5ec59b8d6c298be6233cef8f191664695f43d7278d3ad57208bf4b0"
+source = "git+https://github.com/leptoskit/leptoskit?rev=52f547cbefdeea0d6eef3ba3a0398b11e6f63ed3#52f547cbefdeea0d6eef3ba3a0398b11e6f63ed3"
 dependencies = [
  "serde",
  "serde_json",
@@ -3299,8 +3297,7 @@ dependencies = [
 [[package]]
 name = "leptoskit_log"
 version = "0.5.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5119364da3a81aeba0b2ac192eb5e63640a06755229620deba0866e62b3775d9"
+source = "git+https://github.com/leptoskit/leptoskit?rev=52f547cbefdeea0d6eef3ba3a0398b11e6f63ed3#52f547cbefdeea0d6eef3ba3a0398b11e6f63ed3"
 dependencies = [
  "cc",
  "leptoskit_reactive",
@@ -3691,8 +3688,7 @@ dependencies = [
 [[package]]
 name = "leptoskit_reactive"
 version = "0.5.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9409d2e31b8a06741610e5e6cd799deebb0e021b832a603518f671224ecc5123"
+source = "git+https://github.com/leptoskit/leptoskit?rev=52f547cbefdeea0d6eef3ba3a0398b11e6f63ed3#52f547cbefdeea0d6eef3ba3a0398b11e6f63ed3"
 dependencies = [
  "parking_lot",
  "tokio",

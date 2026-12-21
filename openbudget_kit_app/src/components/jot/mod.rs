@@ -47,6 +47,8 @@ use crate::services::session::Session;
 #[derive(Clone)]
 pub(crate) struct Jot {
 	pad: ArcRwSignal<Option<Pad>>,
+	/// Move the open draft aside while its owner checks the register.
+	kept: ArcRwSignal<std::collections::HashMap<String, Pad>>,
 	facts: ArcRwSignal<Option<Facts>>,
 	toast: ArcRwSignal<Option<Toast>>,
 	/// Which of Jot's controls has focus, which draws its own outline.
@@ -131,6 +133,7 @@ impl Default for Jot {
 	fn default() -> Self {
 		Self {
 			pad: ArcRwSignal::new(None),
+			kept: ArcRwSignal::default(),
 			facts: ArcRwSignal::new(None),
 			toast: ArcRwSignal::new(None),
 			focus: ArcRwSignal::new(None),
@@ -150,8 +153,13 @@ impl crate::services::session::SessionSlot for Jot {
 		self.clear();
 	}
 
-	fn on_accept(&self, _switched: bool, _reauthenticated: bool) {
-		self.clear();
+	fn on_accept(&self, switched: bool, _reauthenticated: bool) {
+		if switched {
+			self.clear();
+		} else {
+			self.park();
+			self.clear_active();
+		}
 	}
 }
 
@@ -166,6 +174,7 @@ impl Session {
 /// focus goes back to when it closes.
 #[derive(Clone)]
 struct Pad {
+	id: std::sync::Arc<()>,
 	generation: u64,
 	entity_id: String,
 	text: String,
@@ -177,6 +186,7 @@ struct Pad {
 	opener: Option<FocusRequest>,
 	/// Whether the note's action is under way.
 	busy: bool,
+	unconfirmed: bool,
 	error: Option<String>,
 	/// Counts the keystrokes, so only the last one's pause is announced.
 	typed: u64,
@@ -242,8 +252,21 @@ enum Undo {
 }
 
 impl Jot {
+	#[cfg(any(test, feature = "ios", feature = "android"))]
+	pub(crate) fn has_unfinished_work(&self) -> bool {
+		self.pad.with_untracked(Option::is_some)
+			|| self.kept.with_untracked(|kept| !kept.is_empty())
+			|| self.request.with_untracked(Option::is_some)
+			|| self.read.with_untracked(Option::is_some)
+	}
+
 	/// Forgets everything, as when someone else signs in.
 	pub(crate) fn clear(&self) {
+		self.kept.update(|drafts| drafts.clear());
+		self.clear_active();
+	}
+
+	fn clear_active(&self) {
 		self.pad.set(None);
 		self.facts.set(None);
 		self.toast.set(None);
@@ -310,6 +333,16 @@ impl Jot {
 		self.pad.with(Option::is_some)
 	}
 
+	fn park(&self) {
+		self.pad.update(|pad| {
+			if let Some(draft) = pad.take_if(|p| p.busy || p.unconfirmed) {
+				self.kept.update(|drafts| {
+					drafts.insert(draft.entity_id.clone(), draft);
+				});
+			}
+		});
+	}
+
 	fn close(&self) {
 		let opener = self
 			.pad
@@ -320,6 +353,7 @@ impl Jot {
 		if from_tab {
 			crate::components::budget_shell::focus_add_tab();
 		}
+		self.park();
 		self.pad.set(None);
 		self.focus.set(None);
 		if let (Some(opener), false) = (opener, from_tab) {
@@ -378,6 +412,44 @@ fn start(
 	let Some(entity_id) = crate::navigation::entity_id(&navigation.current()) else {
 		return;
 	};
+	let jot = session.jot();
+	jot.park();
+	if jot
+		.kept
+		.with_untracked(|drafts| drafts.contains_key(&entity_id))
+	{
+		// Closing while the response is in flight cannot turn a successful
+		// save into a second editable copy of the same entry.
+		let creates = session.register_memory().creates(&entity_id);
+		if creates.busy() {
+			jot.toast.set(Some(Toast {
+				message: "Save pending. Check the register before recording this entry again."
+					.into(),
+				undo: None,
+				show: None,
+				other: None,
+				check: None,
+			}));
+			return;
+		}
+		jot.toast.set(None);
+		let Some(mut kept) = jot
+			.kept
+			.try_update(|drafts| drafts.remove(&entity_id))
+			.flatten()
+		else {
+			return;
+		};
+		kept.id = std::sync::Arc::new(());
+		kept.generation = session.generation();
+		kept.busy = false;
+		kept.unconfirmed = creates.review().is_some();
+		kept.error = None;
+		kept.opener = opener;
+		kept.focus_input = true;
+		jot.pad.set(Some(kept));
+		return;
+	}
 	// The month may have changed since it was read, on the Plan above all,
 	// and a move is worked out from it.
 	let read = session.jot().facts.with_untracked(|facts| {
@@ -390,6 +462,7 @@ fn start(
 	}
 	session.jot().toast.set(None);
 	session.jot().pad.set(Some(Pad {
+		id: std::sync::Arc::new(()),
 		generation: session.generation(),
 		entity_id,
 		text: text.to_owned(),
@@ -398,6 +471,7 @@ fn start(
 		highlight: 0,
 		opener,
 		busy: false,
+		unconfirmed: false,
 		error: None,
 		typed: 0,
 		settled: 0,

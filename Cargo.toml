@@ -65,6 +65,12 @@ leptoskit_testing = { version = "0.5.1", default-features = false }
 leptoskit_web = { version = "0.5.1", default-features = false }
 leptoskit_wire = { version = "0.5.1", default-features = false }
 
+[patch.crates-io]
+leptoskit_bridge = { git = "https://github.com/leptoskit/leptoskit", rev = "52f547cbefdeea0d6eef3ba3a0398b11e6f63ed3" }
+leptoskit_devtools_protocol = { git = "https://github.com/leptoskit/leptoskit", rev = "52f547cbefdeea0d6eef3ba3a0398b11e6f63ed3" }
+leptoskit_log = { git = "https://github.com/leptoskit/leptoskit", rev = "52f547cbefdeea0d6eef3ba3a0398b11e6f63ed3" }
+leptoskit_reactive = { git = "https://github.com/leptoskit/leptoskit", rev = "52f547cbefdeea0d6eef3ba3a0398b11e6f63ed3" }
+
 [features]
 default = ["ssr"]
 ssr = ["openbudget_kit_app/web", "openbudget_kit_app/ssr", "leptoskit/ssr", "leptoskit_router/ssr"]

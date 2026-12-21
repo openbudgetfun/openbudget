@@ -154,6 +154,18 @@ fn storage() -> Option<web_sys::Storage> {
 #[derive(Clone, Default)]
 struct Pending(std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, String>>>);
 
+#[cfg(all(
+	any(test, feature = "ios", feature = "android"),
+	not(all(target_arch = "wasm32", feature = "web"))
+))]
+pub(super) fn has_continuation(session: &Session) -> bool {
+	session
+		.slot::<Pending>()
+		.0
+		.lock()
+		.map_or(true, |tickets| !tickets.is_empty())
+}
+
 #[cfg(not(all(target_arch = "wasm32", feature = "web")))]
 impl crate::services::session::SessionSlot for Pending {
 	fn on_sign_out(&self) {

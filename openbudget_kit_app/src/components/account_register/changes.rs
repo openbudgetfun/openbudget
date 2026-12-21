@@ -23,6 +23,31 @@ use crate::services::tasks;
 pub(crate) struct RegisterMemory(Arc<Mutex<HashMap<String, ArcRwSignal<RegisterState>>>>);
 
 impl RegisterMemory {
+	#[cfg(all(
+		any(test, feature = "ios", feature = "android"),
+		not(all(target_arch = "wasm32", feature = "web"))
+	))]
+	pub(crate) fn has_unfinished_work(&self, session: &crate::services::session::Session) -> bool {
+		super::plaid::has_continuation(session)
+			|| self.0.lock().map_or(true, |budgets| {
+				budgets.values().any(|budget| {
+					budget.with_untracked(|state| {
+						state.draft != Draft::default()
+							|| state.pending.is_some()
+							|| state.category_batch.is_some()
+							|| state.waiting_for_network
+							|| state.dropped_csv.is_some()
+							|| state.creates.blocked().is_some()
+					})
+				})
+			})
+	}
+
+	pub(crate) fn creates(&self, id: &str) -> register::Creates {
+		self.for_budget(id)
+			.with_untracked(|state| state.creates.clone())
+	}
+
 	pub(crate) fn has_draft(&self, id: &str) -> bool {
 		let state = self
 			.0
@@ -69,6 +94,9 @@ impl RegisterMemory {
 	/// the add sheet opens with: Jot's "Open the form".
 	pub(crate) fn hand_over_entry(&self, entity_id: &str, entry: &super::entry::HandOver) {
 		self.for_budget(entity_id).update(|state| {
+			if state.creates.blocked().is_some() {
+				return;
+			}
 			state.draft = Draft::from_hand_over(entry);
 			state.last_account = Some(entry.account.clone());
 		});
@@ -92,6 +120,7 @@ impl RegisterMemory {
 
 #[derive(Clone, Default)]
 pub(super) struct RegisterState {
+	pub(super) creates: register::Creates,
 	pub(super) draft: Draft,
 	pub(super) last_account: Option<String>,
 	notice: String,
@@ -179,12 +208,83 @@ pub(super) struct Change {
 
 #[derive(Clone)]
 struct Pending {
+	id: Arc<()>,
+	create: Option<register::Intent>,
 	change: Change,
 	failed: bool,
 	undoing: bool,
 }
 
 impl Ledger {
+	pub(super) fn creates(&self) -> register::Creates {
+		self.ctx
+			.memory
+			.with_untracked(|state| state.creates.clone())
+	}
+
+	pub(super) fn create_intent(&self) -> register::Intent {
+		self.creates()
+			.intent(&self.ctx.session, &self.ctx.route.entity_id)
+	}
+
+	fn review_save(&self, account: String, epoch: Arc<()>) -> Element {
+		let ledger = self.clone();
+		let intent = self.create_intent();
+		let action = if self.account.id.as_ref() != Some(&account)
+			|| self.ctx.route.sheet.is_some()
+			|| self.narrowed()
+		{
+			calm::action("Show full register").on_press(move || {
+				if ledger.on_route() && intent.current(&ledger.ctx.session) && intent.is_latest() {
+					if ledger.account.id.as_ref() == Some(&account) && ledger.narrowed() {
+						let _ = ledger.view.try_set(Default::default());
+					}
+					ledger
+						.ctx
+						.navigation
+						.navigate(crate::routes::Accounts::for_account(
+							&ledger.ctx.route.entity_id,
+							Some(account.clone()),
+						));
+				}
+			})
+		} else if self.fresh_for(&epoch) {
+			calm::action("I checked the latest entries").on_press(move || {
+				if ledger.on_route()
+					&& intent.current(&ledger.ctx.session)
+					&& intent.is_latest()
+					&& ledger.fresh_for(&epoch)
+				{
+					ledger.creates().reviewed(&epoch);
+					ledger.ctx.memory.update(|state| {
+						if state
+							.pending
+							.as_ref()
+							.is_some_and(|p| p.create.is_some() && !p.failed)
+						{
+							state.pending = None;
+						}
+						if state.notice.is_empty() {
+							state.announce(
+								"Draft kept. Only save it if the entry is missing.".into(),
+							);
+						}
+					});
+				}
+			})
+		} else {
+			calm::action("Reload register").on_press(move || {
+				if ledger.on_route() && intent.current(&ledger.ctx.session) && intent.is_latest() {
+					ledger.load(false);
+				}
+			})
+		};
+		View()
+			.class("gap-1 px-4")
+			.child(Alert(register::UNKNOWN))
+			.child(action)
+	}
+
 	pub(super) fn busy(&self) -> bool {
 		self.ctx
 			.memory
@@ -230,7 +330,7 @@ impl Ledger {
 			.children(cover.map(|cover| {
 				calm::action("Cover it").on_press(move || navigation.navigate(cover.clone()))
 			}));
-		ledger_layout::notice(
+		let notice = ledger_layout::notice(
 			message,
 			waiting
 				.then(|| calm::status("Offline · 1 change waiting"))
@@ -243,7 +343,12 @@ impl Ledger {
 				}),
 			(!actions.children.is_empty()).then_some(actions),
 			move || signal.update(|state| state.announce(String::new())),
-		)
+		);
+		if let Some((account, epoch)) = self.creates().review() {
+			notice.child(self.review_save(account, epoch))
+		} else {
+			notice
+		}
 	}
 
 	/// Whether [`Self::undo`] has something to undo now, for the Edit menu.
@@ -282,7 +387,7 @@ impl Ledger {
 				.flatten()
 		});
 		if let Some(change) = change {
-			self.run(change, true);
+			self.run(change, true, None);
 		}
 	}
 
@@ -291,6 +396,10 @@ impl Ledger {
 		mut rows: std::sync::Arc<Vec<TransactionView>>,
 	) -> std::sync::Arc<Vec<TransactionView>> {
 		let pending = self.ctx.memory.with(|state| state.pending.clone());
+		if pending.as_ref().is_some_and(|p| p.create.is_some()) && self.creates().review().is_some()
+		{
+			return rows;
+		}
 		let Some(Pending { change, failed, .. }) = pending else {
 			return rows;
 		};
@@ -380,6 +489,11 @@ impl Ledger {
 	fn recovery_buttons(&self) -> Element {
 		let retry = self.clone();
 		let signal = self.ctx.memory.clone();
+		let Some(id) = signal.with(|state| state.pending.as_ref().map(|p| p.id.clone())) else {
+			return View();
+		};
+		let retry_id = id.clone();
+		let intent = self.create_intent();
 		View()
 			.class("flex-row flex-wrap gap-x-2")
 			.child(calm::action("Try again").on_press(move || {
@@ -387,13 +501,37 @@ impl Ledger {
 					.ctx
 					.memory
 					.with_untracked(|state| state.pending.clone());
-				if let Some(failed) = failed.filter(|pending| pending.failed) {
-					retry.ctx.memory.update(|state| state.pending = None);
-					retry.run(failed.change, failed.undoing);
-				}
+				let Some(failed) = failed.filter(|p| p.failed && Arc::ptr_eq(&p.id, &retry_id))
+				else {
+					return;
+				};
+				let create = if let Some(original) = failed.create {
+					if !original.current(&retry.ctx.session)
+						|| !retry.on_route()
+						|| !retry.same_draft(&failed.change)
+					{
+						retry.stop_create(&retry_id, register::CHANGED);
+						return;
+					}
+					let Some(attempt) = intent.claim(&retry.ctx.session) else {
+						return;
+					};
+					Some((intent.clone(), attempt))
+				} else {
+					None
+				};
+				retry.ctx.memory.update(|state| state.pending = None);
+				retry.run(failed.change, failed.undoing, create);
 			}))
 			.child(calm::action("Undo").on_press(move || {
 				signal.update(|state| {
+					if !state
+						.pending
+						.as_ref()
+						.is_some_and(|p| p.failed && Arc::ptr_eq(&p.id, &id))
+					{
+						return;
+					}
 					state.pending = None;
 					state.announce("Undone. The register is back as it was.".into());
 				})
@@ -401,10 +539,80 @@ impl Ledger {
 	}
 
 	pub(super) fn commit(&self, change: Change) {
-		self.run(change, false);
+		self.run(change, false, None);
 	}
 
-	fn run(&self, change: Change, undoing: bool) {
+	fn on_route(&self) -> bool {
+		self.ctx.navigation.current() == crate::routes::Route::Accounts(self.ctx.route.clone())
+	}
+
+	fn same_draft(&self, change: &Change) -> bool {
+		self.ctx
+			.memory
+			.with_untracked(|state| change.submitted.as_ref() == Some(&state.draft))
+	}
+
+	fn pending(&self, id: &Arc<()>) -> bool {
+		self.ctx.memory.with_untracked(|state| {
+			state
+				.pending
+				.as_ref()
+				.is_some_and(|p| Arc::ptr_eq(&p.id, id))
+		})
+	}
+
+	fn stop_create(&self, id: &Arc<()>, message: &str) {
+		if self.pending(id) {
+			self.ctx.memory.update(|state| {
+				state.pending = None;
+				state.waiting_for_network = false;
+				state.announce(message.into());
+			});
+		}
+	}
+
+	pub(super) fn create(&self, change: Change, intent: &register::Intent, another: bool) {
+		if self.busy() || !self.on_route() || !self.same_draft(&change) {
+			return;
+		}
+		let Some(attempt) = intent.claim(&self.ctx.session) else {
+			if intent.is_latest() {
+				self.ctx
+					.memory
+					.update(|state| state.announce(register::CHANGED.into()));
+			}
+			return;
+		};
+		let Mutation::Create(input) = &change.mutation else {
+			return;
+		};
+		let account = Some(input.account_id.clone());
+		self.ctx
+			.memory
+			.update(|state| state.last_account = account.clone());
+		// A normal Save closes the add sheet itself. Bind the queued action
+		// to that destination, not to a later screen chosen by the user.
+		if !another {
+			if self.ctx.route.initial_account_id == account {
+				self.ctx.close_sheet();
+			} else {
+				self.ctx
+					.navigation
+					.replace(crate::routes::Accounts::for_account(
+						&self.ctx.route.entity_id,
+						account,
+					));
+			}
+		}
+		self.run(change, false, Some((intent.clone(), attempt)));
+	}
+
+	fn run(
+		&self,
+		change: Change,
+		undoing: bool,
+		create: Option<(register::Intent, register::Attempt)>,
+	) {
 		if self
 			.ctx
 			.memory
@@ -412,8 +620,12 @@ impl Ledger {
 		{
 			return;
 		}
+		let id = Arc::new(());
+		let (origin, attempt) = create.unzip();
 		self.ctx.memory.update(|state| {
 			state.pending = Some(Pending {
+				id: id.clone(),
+				create: origin,
 				change: change.clone(),
 				failed: false,
 				undoing,
@@ -423,8 +635,12 @@ impl Ledger {
 		});
 		let ledger = self.clone();
 		let generation = ledger.ctx.session.generation();
+		let destination = ledger.ctx.navigation.current();
 		tasks::spawn(async move {
 			let session = &ledger.ctx.session;
+			if !ledger.pending(&id) {
+				return;
+			}
 			let queued = wait_for_network(|| {
 				ledger
 					.ctx
@@ -432,6 +648,9 @@ impl Ledger {
 					.update(|state| state.waiting_for_network = true)
 			})
 			.await;
+			if !ledger.pending(&id) {
+				return;
+			}
 			if queued {
 				ledger
 					.ctx
@@ -441,15 +660,55 @@ impl Ledger {
 			// An expired session opens the sign-in sheet over the register;
 			// the draft stays, and the change is not sent again by itself.
 			if session.generation() != generation {
+				if attempt.is_some() {
+					ledger.stop_create(&id, register::CHANGED);
+				}
 				return;
 			}
 			let result = match change.mutation.clone() {
+				Mutation::Create(input) if !undoing => {
+					let (Some(attempt), Some(preview)) = (attempt, &change.preview) else {
+						ledger.stop_create(&id, register::CHANGED);
+						return;
+					};
+					let result = register::save(
+						session,
+						attempt,
+						ledger.ctx.accounts,
+						&input,
+						&preview.account_currency_code,
+						|| {
+							ledger.pending(&id)
+								&& ledger.same_draft(&change)
+								&& ledger.ctx.navigation.current() == destination
+						},
+					)
+					.await;
+					if !ledger.pending(&id) {
+						return;
+					}
+					match result {
+						Ok(row) => Ok(vec![row]),
+						Err(register::Failure::Blocked(reason)) => {
+							ledger.stop_create(&id, reason);
+							return;
+						}
+						Err(register::Failure::Unknown) => {
+							ledger.stop_create(&id, "");
+							return;
+						}
+						Err(register::Failure::Refused) => {
+							ledger.refused();
+							return;
+						}
+					}
+				}
 				Mutation::Batch(parts) => {
 					let total = parts.len();
 					let mut rows = Vec::new();
 					let mut failure = None;
 					for (done, part) in parts.into_iter().enumerate() {
-						match send(&ledger, generation, part).await {
+						match send(&ledger, generation, part, undoing).await {
 							Ok(mut sent) => rows.append(&mut sent),
 							Err(error) => {
 								failure = Some((done, error));
@@ -478,7 +737,7 @@ impl Ledger {
 						None => Ok(rows),
 					}
 				}
-				mutation => send(&ledger, generation, mutation).await,
+				mutation => send(&ledger, generation, mutation, undoing).await,
 			};
 			// An expired session opens the sign-in sheet over the register;
 			// the draft stays, and the change is not sent again by itself.
@@ -551,6 +810,15 @@ impl Ledger {
 		});
 	}
 
+	fn refused(&self) {
+		self.ctx.memory.update(|state| {
+			if let Some(pending) = &mut state.pending {
+				pending.failed = true;
+			}
+			state.announce("Not saved. Try again, or undo it.".into());
+		});
+	}
+
 	fn mark_failure(&self, error: SessionError) {
 		let uncertain = matches!(
 			error,
@@ -559,19 +827,16 @@ impl Ledger {
 					| openbudget_api::Error::InvalidPayload
 			)
 		);
+		if !uncertain {
+			self.refused();
+			return;
+		}
 		self.ctx.memory.update(|state| {
-			if let Some(pending) = &mut state.pending {
-				pending.failed = !uncertain;
-				if uncertain {
-					state.pending = None;
-				}
-			}
-			state.announce(if uncertain {
+			state.pending = None;
+			state.announce(
 				"Save unconfirmed. Check the register before trying again. Your draft is kept."
-					.into()
-			} else {
-				"Not saved. Try again, or undo it.".into()
-			});
+					.into(),
+			);
 		});
 	}
 }
@@ -581,6 +846,7 @@ async fn send(
 	ledger: &Ledger,
 	generation: u64,
 	mutation: Mutation,
+	undoing: bool,
 ) -> Result<Vec<TransactionView>, SessionError> {
 	let session = &ledger.ctx.session;
 	match mutation {
@@ -604,11 +870,10 @@ async fn send(
 				.await
 				.map(Vec::from)
 		}
-		Mutation::Create(input) => {
-			register::save(session, generation, input)
-				.await
-				.map(|row| vec![row])
-		}
+		Mutation::Create(input) if undoing => register::restore_deleted(session, generation, input)
+			.await
+			.map(|row| vec![row]),
+		Mutation::Create(_) => Err(SessionError::Changed),
 		Mutation::Update { id, input } => {
 			session
 				.request(move |client, token| {

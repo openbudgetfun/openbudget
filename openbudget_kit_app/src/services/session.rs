@@ -135,12 +135,36 @@ pub struct Session {
 #[derive(Default)]
 struct State {
 	generation: u64,
+	active_requests: usize,
+	request_epoch: Arc<()>,
 	credentials: Option<Credentials>,
 	binding: Option<SavedLogin>,
 	identity: Option<String>,
 	/// The address this account signed in with, which no endpoint returns.
 	email: Option<String>,
 	journal_creates: HashSet<String>,
+}
+
+/// Local to one Session and its clones. Only an unchanged live counter poll
+/// can finish without invalidating a snapshot. Unsaved edits, other windows
+/// and interrupted writes require separate checks.
+pub(crate) struct RequestSnapshot(Arc<()>);
+
+struct ActiveRequest<'a> {
+	session: &'a Session,
+	unchanged_poll: bool,
+}
+
+impl Drop for ActiveRequest<'_> {
+	fn drop(&mut self) {
+		let mut state = self.session.lock_state();
+		// No snapshot is usable while a request is active. Decide on exit so
+		// a no-op poll never has to restore an epoch invalidated by other work.
+		if !self.unchanged_poll {
+			state.request_epoch = Arc::new(());
+		}
+		state.active_requests -= 1;
+	}
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -340,6 +364,7 @@ impl Session {
 			let reauthenticated =
 				state.credentials.is_none() && state.identity.is_some() && !switched;
 			state.generation = state.generation.wrapping_add(1);
+			state.request_epoch = Arc::new(());
 			if switched {
 				state.email = None;
 			}
@@ -382,6 +407,25 @@ impl Session {
 		}
 	}
 
+	fn track_request(&self) -> ActiveRequest<'_> {
+		self.lock_state().active_requests += 1;
+		ActiveRequest {
+			session: self,
+			unchanged_poll: false,
+		}
+	}
+
+	pub(crate) fn quiescent_requests(&self) -> Option<RequestSnapshot> {
+		let state = self.lock_state();
+		(state.credentials.is_some() && state.active_requests == 0)
+			.then(|| RequestSnapshot(state.request_epoch.clone()))
+	}
+
+	pub(crate) fn requests_unchanged(&self, snapshot: &RequestSnapshot) -> bool {
+		self.quiescent_requests()
+			.is_some_and(|now| Arc::ptr_eq(&snapshot.0, &now.0))
+	}
+
 	#[inline(never)]
 	fn begin_request(&self) -> Result<(u64, Secret, String), SessionError> {
 		let state = self.lock_state();
@@ -412,7 +456,16 @@ impl Session {
 		generation: u64,
 		initial_token: &Secret,
 		retry_state: Option<(futures::lock::MutexGuard<'a, ()>, Option<SavedLogin>)>,
-	) -> Result<(futures::lock::MutexGuard<'a, ()>, Option<SavedLogin>, String), SessionError> {
+	) -> Result<
+		(
+			futures::lock::MutexGuard<'a, ()>,
+			Option<SavedLogin>,
+			String,
+		),
+		SessionError,
+	> {
+		// Even an unchanged counter reply after a retry involved authentication.
+		self.lock_state().request_epoch = Arc::new(());
 		if let Some((guard, binding)) = retry_state {
 			let _ = self.clear_saved(binding).await;
 			self.expire(generation);
@@ -481,6 +534,7 @@ impl Session {
 		F: FnOnce(Client, String) -> Fut,
 		Fut: Future<Output = Result<T, Error>>,
 	{
+		let _active = self.track_request();
 		#[cfg(target_arch = "wasm32")]
 		{
 			let token = self.begin_request_for(generation)?;
@@ -512,6 +566,38 @@ impl Session {
 		F: Fn(Client, String) -> Fut,
 		Fut: Future<Output = Result<T, Error>>,
 	{
+		self.track_request().send(operation).await
+	}
+
+	/// Only a successful poll against a known baseline can preserve review.
+	/// The first read, failures and cancellations invalidate it like any request.
+	#[cfg(any(
+		test,
+		all(target_arch = "wasm32", any(feature = "web", feature = "native"))
+	))]
+	pub(crate) async fn poll_budget_changes(
+		&self,
+		id: &str,
+		since: Option<openbudget_api::BudgetChanges>,
+	) -> Result<Option<openbudget_api::BudgetChanges>, SessionError> {
+		let mut active = self.track_request();
+		let next = active
+			.send(|client, token| async move { client.budget_changes(&token, id, since).await })
+			.await?;
+		active.unchanged_poll = since.is_some() && (next.is_none() || next == since);
+		Ok(next)
+	}
+}
+
+impl ActiveRequest<'_> {
+	// One guard spans every attempt, including the wait for refresh.
+	async fn send<T, F, Fut>(&self, operation: F) -> Result<T, SessionError>
+	where
+		T: 'static,
+		F: Fn(Client, String) -> Fut,
+		Fut: Future<Output = Result<T, Error>>,
+	{
+		let session = self.session;
 		#[cfg(target_arch = "wasm32")]
 		{
 			let mut run = move |client, token| {
@@ -519,23 +605,23 @@ impl Session {
 				Box::pin(async move { fut.await.map(|v| Box::new(v) as Box<dyn Any>) })
 					as std::pin::Pin<Box<dyn Future<Output = Result<Box<dyn Any>, Error>>>>
 			};
-			let boxed = self.request_erased(&mut run).await?;
+			let boxed = session.request_erased(&mut run).await?;
 			Ok(*boxed
 				.downcast::<T>()
 				.expect("request_erased preserves output type"))
 		}
 		#[cfg(not(target_arch = "wasm32"))]
 		{
-			let (generation, initial_token, mut token) = self.begin_request()?;
+			let (generation, initial_token, mut token) = session.begin_request()?;
 			let mut retry_state = None;
 
 			loop {
-				let result = operation(self.client.clone(), token).await;
-				self.finish_request(generation)?;
+				let result = operation(session.client.clone(), token).await;
+				session.finish_request(generation)?;
 				if !matches!(result, Err(Error::Server { status: 401, .. })) {
 					return result.map_err(Into::into);
 				}
-				let (guard, binding, next_token) = self
+				let (guard, binding, next_token) = session
 					.retry_after_unauthorized(generation, &initial_token, retry_state.take())
 					.await?;
 				retry_state = Some((guard, binding));
@@ -543,7 +629,9 @@ impl Session {
 			}
 		}
 	}
+}
 
+impl Session {
 	fn ensure_current(&self, generation: u64) -> Result<(), SessionError> {
 		let state = self.lock_state();
 		if state.generation == generation && state.credentials.is_some() {
@@ -572,10 +660,13 @@ impl Session {
 
 #[cfg(test)]
 mod tests {
-	use openbudget_api::Environment;
 	use leptoskit::reactive::GetUntracked;
+	use openbudget_api::BudgetChanges;
+	use openbudget_api::Environment;
+	use serde_json::json;
 
 	use super::*;
+	use crate::test_api::Fixture;
 
 	fn credentials(token: &str) -> AuthSuccess {
 		serde_json::from_value(serde_json::json!({
@@ -595,6 +686,130 @@ mod tests {
 		first.sign_in(credentials("first"));
 		assert!(first.is_signed_in());
 		assert!(!second.is_signed_in());
+	}
+
+	#[tokio::test]
+	async fn completed_requests_and_reauthentication_invalidate_quiescence() {
+		let app = session();
+		assert!(app.quiescent_requests().is_none());
+		app.sign_in(credentials("first"));
+		let before = app.quiescent_requests().unwrap();
+		assert!(app.clone().requests_unchanged(&before));
+		app.request(|_, _| async { Ok(()) }).await.unwrap();
+		assert!(!app.requests_unchanged(&before));
+		let after_read = app.quiescent_requests().unwrap();
+		let failed = app
+			.request_once(app.generation(), |_, _| async {
+				Err::<(), _>(Error::InvalidPayload)
+			})
+			.await;
+		assert!(failed.is_err());
+		assert!(!app.requests_unchanged(&after_read));
+		let before_login = app.quiescent_requests().unwrap();
+		app.sign_in(credentials("second"));
+		assert!(!app.requests_unchanged(&before_login));
+		let other = session();
+		other.sign_in(credentials("second"));
+		assert!(!other.requests_unchanged(&app.quiescent_requests().unwrap()));
+	}
+
+	#[tokio::test]
+	async fn cancelling_overlapping_requests_releases_only_their_own_guards() {
+		let app = session();
+		app.sign_in(credentials("first"));
+		let before = app.quiescent_requests().unwrap();
+		let never = |_, _| std::future::pending::<Result<(), Error>>();
+		let mut read = Box::pin(app.request(never));
+		let mut write = Box::pin(app.request_once(app.generation(), never));
+		assert!(futures::poll!(&mut read).is_pending());
+		assert!(futures::poll!(&mut write).is_pending());
+		assert!(app.quiescent_requests().is_none());
+		drop(read);
+		assert!(app.quiescent_requests().is_none());
+		drop(write);
+		assert!(app.quiescent_requests().is_some());
+		assert!(!app.requests_unchanged(&before));
+	}
+
+	#[tokio::test]
+	async fn unchanged_poll_cannot_undo_overlapping_work_or_cancellation() {
+		let mut api = Fixture::new().await;
+		let app = api.session.clone();
+		let since = Some(BudgetChanges::default());
+		let before = app.quiescent_requests().unwrap();
+		let (reply, ()) = futures::join!(app.poll_budget_changes("home", since), async {
+			let poll = api.next().await;
+			assert!(app.quiescent_requests().is_none());
+			app.request_once(app.generation(), |_, _| async { Ok(()) })
+				.await
+				.unwrap();
+			assert!(app.quiescent_requests().is_none());
+			poll.reply(json!(null));
+		});
+		assert_eq!(reply.unwrap(), None);
+		assert!(!app.requests_unchanged(&before));
+
+		let before = app.quiescent_requests().unwrap();
+		let mut cancelled = Box::pin(app.poll_budget_changes("home", since));
+		assert!(futures::poll!(&mut cancelled).is_pending());
+		assert!(app.quiescent_requests().is_none());
+		drop(cancelled);
+		assert!(app.quiescent_requests().is_some());
+		assert!(!app.requests_unchanged(&before));
+	}
+
+	#[tokio::test]
+	async fn refreshing_during_a_poll_invalidates_review_even_if_the_retry_is_unchanged() {
+		let mut api = Fixture::new().await;
+		let app = api.session.clone();
+		let before = app.quiescent_requests().unwrap();
+		let since = Some(BudgetChanges::default());
+		let body = json!({"entityId": "home", "since": since});
+		let (reply, ()) = futures::join!(app.poll_budget_changes("home", since), async {
+			api.expect("entity/changes", Some("test-token"), body.clone())
+				.await
+				.fail(401, json!(null));
+			let refresh = api
+				.expect(
+					"jwtRefresh/refreshAccessToken",
+					None,
+					json!({"refreshToken": "refresh-token"}),
+				)
+				.await;
+			assert!(app.quiescent_requests().is_none());
+			refresh.reply(crate::test_api::auth("fresh-token"));
+			let retry = api
+				.expect("entity/changes", Some("fresh-token"), body)
+				.await;
+			assert!(app.quiescent_requests().is_none());
+			retry.reply(json!(null));
+		});
+		assert_eq!(reply.unwrap(), None);
+		assert!(app.quiescent_requests().is_some());
+		assert!(!app.requests_unchanged(&before));
+	}
+
+	#[tokio::test]
+	async fn a_poll_from_a_replaced_session_cannot_return_counters() {
+		let mut api = Fixture::new().await;
+		let app = api.session.clone();
+		let before = app.quiescent_requests().unwrap();
+		let since = Some(BudgetChanges::default());
+		let (reply, ()) = futures::join!(app.poll_budget_changes("home", since), async {
+			let poll = api.next().await;
+			let mut replacement = credentials("replacement");
+			replacement.auth_user_id = "other".into();
+			app.sign_in(replacement);
+			assert!(app.quiescent_requests().is_none());
+			poll.reply(json!(BudgetChanges {
+				budget: 1,
+				..Default::default()
+			}));
+		});
+		assert!(matches!(reply, Err(SessionError::Changed)));
+		assert!(app.is_account("other"));
+		assert!(app.quiescent_requests().is_some());
+		assert!(!app.requests_unchanged(&before));
 	}
 
 	#[tokio::test]
@@ -645,9 +860,12 @@ mod tests {
 				.await
 		});
 		started_rx.await.unwrap();
+		assert!(session.quiescent_requests().is_none());
 		session.sign_in(credentials("second"));
+		assert!(session.quiescent_requests().is_none());
 		release_tx.send(()).unwrap();
 		assert!(matches!(task.await.unwrap(), Err(SessionError::Changed)));
 		assert!(session.is_signed_in());
+		assert!(session.quiescent_requests().is_some());
 	}
 }

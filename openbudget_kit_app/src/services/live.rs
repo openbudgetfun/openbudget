@@ -139,12 +139,7 @@ fn drive(session: &Session, navigation: &Navigation, id: &str, removed: impl Fn(
 			let mut delay = 5;
 			while active() && foreground::VISIBLE.get() {
 				let since = counters.get_untracked();
-				let result = session
-					.request(|client, token| {
-						let id = id.clone();
-						async move { client.budget_changes(&token, &id, since).await }
-					})
-					.await;
+				let result = session.poll_budget_changes(&id, since).await;
 				if !active() {
 					return;
 				}
@@ -321,6 +316,57 @@ mod tests {
 	}
 
 	#[tokio::test]
+	async fn only_a_successful_watch_with_unchanged_counters_preserves_review() {
+		use serde_json::json;
+
+		use crate::routes::Budgets;
+		use crate::test_api::Fixture;
+		tokio::task::LocalSet::new()
+			.run_until(async {
+				let mut api = Fixture::new().await;
+				let nav = Navigation::new(Budgets::new());
+				let counters = BudgetChanges::default();
+				for (since, success) in [
+					(None, true),
+					(Some(counters), true),
+					(Some(counters), false),
+				] {
+					let before = api.session.quiescent_requests().unwrap();
+					let owner = Owner::new();
+					let screen = owner.with(ScreenState::new);
+					owner.with(|| {
+						screen.provide();
+						screen.build(|| {
+							snapshot("home").set(since);
+							drive(&api.session, &nav, "home", || {});
+							View()
+						});
+					});
+					let body = json!({"entityId": "home", "since": since});
+					let request = api.expect("entity/changes", Some("test-token"), body).await;
+					assert!(api.session.quiescent_requests().is_none());
+					if success {
+						request.reply(json!(null));
+					} else {
+						request.fail(503, json!(null));
+					}
+					tokio::time::timeout(crate::test_api::WAIT, async {
+						while api.session.quiescent_requests().is_none() {
+							tokio::task::yield_now().await;
+						}
+					})
+					.await
+					.unwrap();
+					assert_eq!(
+						api.session.requests_unchanged(&before),
+						success && since.is_some()
+					);
+				}
+			})
+			.await;
+	}
+
+	#[tokio::test]
 	async fn one_watch_per_budget_and_a_revocation_closes_the_screen() {
 		use serde_json::json;
 
@@ -334,6 +380,7 @@ mod tests {
 				let owner = Owner::new();
 				let screen = owner.with(ScreenState::new);
 				let nav = Navigation::new(Plan::new("home"));
+				let before = api.session.quiescent_requests().unwrap();
 				for _ in 0..3 {
 					owner.with(|| {
 						screen.provide();
@@ -355,6 +402,7 @@ mod tests {
 				.fail(403, json!({"code":"ForbiddenException"}));
 				api.quiet().await;
 				assert!(matches!(nav.current(), Route::Budgets(_)));
+				assert!(!api.session.requests_unchanged(&before));
 			})
 			.await;
 	}
@@ -423,6 +471,7 @@ mod tests {
 			.run_until(async {
 				let mut api = Fixture::new().await;
 				let nav = Navigation::new(Plan::new("home"));
+				let before = api.session.quiescent_requests().unwrap();
 				let _screen = open_plan(&api, &nav);
 				api.expect("entity/changes", Some("test-token"), json!({"entityId":"home","since":null}))
 					.await
@@ -432,6 +481,7 @@ mod tests {
 					.fail(404, json!({"code":"NotFoundException","message":"Budget not found."}));
 				api.quiet().await;
 				assert!(matches!(nav.current(), Route::Budgets(_)));
+				assert!(!api.session.requests_unchanged(&before));
 			})
 			.await;
 	}

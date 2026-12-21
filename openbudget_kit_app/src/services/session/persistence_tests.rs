@@ -376,6 +376,7 @@ async fn sign_out_clears_during_a_pending_refresh_and_never_installs_its_result(
 	});
 	let rotation = api.next().await;
 	check_refresh(&rotation, 1);
+	assert!(session.quiescent_requests().is_none());
 	let pending = store.test_contents().unwrap();
 	assert!(!pending.expose().contains(&test_secret(1, "refresh")));
 
@@ -390,6 +391,7 @@ async fn sign_out_clears_during_a_pending_refresh_and_never_installs_its_result(
 	assert!(store.test_contents().is_none());
 	first_logout.reply(json!(null));
 	logout.await.unwrap().unwrap();
+	assert_eq!(session.lock_state().active_requests, 1);
 
 	rotation.reply(serde_json::to_value(login(2, "first")).unwrap());
 	let late_logout = api.next().await;
@@ -397,6 +399,7 @@ async fn sign_out_clears_during_a_pending_refresh_and_never_installs_its_result(
 	late_logout.reply(json!(null));
 
 	assert!(inflight.await.unwrap().is_err());
+	assert_eq!(session.lock_state().active_requests, 0);
 	assert!(!session.is_signed_in());
 	assert!(store.test_contents().is_none());
 }

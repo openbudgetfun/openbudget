@@ -3,7 +3,6 @@
 
 use openbudget_messages::En;
 use openbudget_messages::Messages;
-#[cfg(target_arch = "wasm32")]
 use serde_json::Value;
 use serde_json::json;
 
@@ -23,7 +22,7 @@ struct Pending {
 }
 
 impl Pending {
-	async fn finish(self, session: &Session, query: &str) -> Result<AuthSuccess, String> {
+	async fn finish(self, session: &Session, query: &str) -> Result<AuthSuccess, Error> {
 		session
 			.client()
 			.call(
@@ -35,12 +34,13 @@ impl Pending {
 				None,
 			)
 			.await
-			.map_err(|error| {
-				match error {
-					Error::Server { status: 409, .. } => En.auth_provider_conflict().into(),
-					_ => failed(),
-				}
-			})
+	}
+}
+
+fn message(error: Error) -> String {
+	match error {
+		Error::Server { status: 409, .. } => En.auth_provider_conflict().into(),
+		_ => failed(),
 	}
 }
 
@@ -48,29 +48,17 @@ fn failed() -> String {
 	En.auth_provider_failed().into()
 }
 
-#[cfg(target_arch = "wasm32")]
 #[derive(Clone)]
 struct Form {
-	session: Session,
-	navigation: Navigation,
-	busy: RwSignal<bool>,
-	problem: RwSignal<Problem>,
+	entry: Entry,
 	options: RwSignal<Vec<String>>,
 }
 
 #[cfg(target_arch = "wasm32")]
-pub(super) fn buttons(
-	navigation: &Navigation,
-	session: &Session,
-	busy: RwSignal<bool>,
-	problem: RwSignal<Problem>,
-) -> Option<Element> {
-	let key = (navigation.current() == Route::Login, session.generation());
+pub(super) fn buttons(entry: &Entry) -> Option<Element> {
+	let key = (entry.route == Route::Login, entry.generation);
 	let form = Form {
-		session: session.clone(),
-		navigation: navigation.clone(),
-		busy,
-		problem,
+		entry: entry.clone(),
 		options: remember_keyed(&key, Vec::new),
 	};
 	let _started = remember_keyed(&key, {
@@ -78,13 +66,15 @@ pub(super) fn buttons(
 		move || {
 			tasks::spawn(async move {
 				#[cfg(feature = "web")]
-				if form.navigation.current() == Route::Login
+				if form.entry.navigation.current() == Route::Login
 					&& let Some(reply) = platform::take_return()
 				{
 					form.clone().run(Action::Return(reply));
 				}
 				if let Ok(return_to) = platform::available().await
+					&& form.entry.same_screen()
 					&& let Ok(ids) = form
+						.entry
 						.session
 						.client()
 						.call::<_, Vec<String>>(
@@ -93,7 +83,7 @@ pub(super) fn buttons(
 							&json!({"returnTo": return_to}),
 							None,
 						)
-						.await
+						.await && form.entry.same_screen()
 				{
 					form.options.try_set(ids);
 				}
@@ -101,7 +91,7 @@ pub(super) fn buttons(
 			true
 		}
 	});
-	controls(&form.options.get(), busy.get(), move |id| {
+	controls(&form.options.get(), entry.busy.get().is_some(), move |id| {
 		form.clone().run(Action::Start(id))
 	})
 }
@@ -126,37 +116,47 @@ fn controls(
 	})))
 }
 
-#[cfg(target_arch = "wasm32")]
 enum Action {
 	Start(&'static str),
-	#[cfg(feature = "web")]
+	#[cfg(all(target_arch = "wasm32", feature = "web"))]
 	Return(Result<(Pending, String, bool), String>),
 }
 
-#[cfg(target_arch = "wasm32")]
 impl Form {
+	fn offered(&self, provider: &str) -> bool {
+		self.options
+			.try_with_untracked(|ids| choices(ids).any(|id| id == provider))
+			== Some(true)
+	}
+
 	fn run(self, action: Action) {
-		if self.busy.try_get_untracked() != Some(false) {
+		let Some(mut interaction) = self.entry.start() else {
 			return;
-		}
-		let route = self.navigation.current();
-		let generation = self.session.generation();
-		self.busy.set(true);
-		self.problem.set(None);
+		};
 		tasks::spawn(async move {
-			let current = || {
-				self.navigation.current() == route
-					&& self.busy.try_get_untracked() == Some(true)
-					&& self.session.generation() == generation
-			};
+			let session = &self.entry.session;
 			let result = async {
 				let (pending, query, keep) = match action {
-					#[cfg(feature = "web")]
+					#[cfg(all(target_arch = "wasm32", feature = "web"))]
 					Action::Return(reply) => reply?,
 					Action::Start(provider) => {
-						let launch = platform::prepare().await?;
-						let start: Value = self
-							.session
+						if !self.offered(provider)
+							|| !interaction.admit(self.entry.route == Route::Register).await
+						{
+							return Ok(());
+						}
+						if !self.offered(provider) {
+							interaction.finish();
+							return Ok(());
+						}
+						let launch = platform::prepare()
+							.await
+							.inspect_err(|_| interaction.finish())?;
+						if !interaction.current() || !self.offered(provider) {
+							interaction.finish();
+							return Ok(());
+						}
+						let start: Value = session
 							.client()
 							.call(
 								"auth",
@@ -165,8 +165,12 @@ impl Form {
 								None,
 							)
 							.await
-							.map_err(|_| failed())?;
-						if !current() {
+							.map_err(|error| {
+								interaction.failed(&error);
+								failed()
+							})?;
+						if !interaction.current() || !self.offered(provider) {
+							interaction.finish();
 							return Ok(());
 						}
 						let pending = Pending {
@@ -174,39 +178,45 @@ impl Form {
 							token: start["token"].as_str().ok_or_else(failed)?.to_owned(),
 						};
 						let url = start["url"].as_str().ok_or_else(failed)?;
-						let keep = self.session.keep_signed_in.get_untracked();
+						let keep = session.keep_signed_in.get_untracked();
 						let Some(reply) =
-							platform::open(launch, url, pending, keep, self.options).await?
+							platform::open(launch, url, pending, keep, &self, &mut interaction)
+								.await?
 						else {
+							interaction.finish();
 							return Ok(());
 						};
 						reply
 					}
 				};
-				if !current() {
+				if !interaction.current() {
+					interaction.finish();
 					return Ok(());
 				}
-				let credentials = pending.finish(&self.session, &query).await?;
-				if !current() {
+				let credentials = pending.finish(session, &query).await.map_err(|error| {
+					interaction.failed(&error);
+					message(error)
+				})?;
+				if !interaction.current() {
+					interaction.finish();
 					return Ok(());
 				}
-				self.session.keep_signed_in.set(keep);
-				self.session
-					.sign_in_persisted(credentials, generation)
+				session.keep_signed_in.set(keep);
+				if interaction
+					.save(credentials)
 					.await
-					.map_err(|_| En.auth_provider_save_failed().to_owned())?;
-				if self.navigation.current() == route {
-					self.navigation.replace(Home);
+					.map_err(|_| En.auth_provider_save_failed().to_owned())?
+				{
+					self.entry.navigation.replace(Home);
 				}
 				Ok::<_, String>(())
 			}
 			.await;
 			if let Err(message) = result
-				&& current()
+				&& interaction.current()
 			{
-				self.problem.set(Some((Part::Form, message)));
+				self.entry.problem.set(Some((Part::Form, message)));
 			}
-			self.busy.try_set(false);
 		});
 	}
 }
@@ -248,7 +258,8 @@ mod platform {
 		url: &str,
 		pending: Pending,
 		keep: bool,
-		_: RwSignal<Vec<String>>,
+		_: &Form,
+		_: &mut Interaction,
 	) -> Result<Option<(Pending, String, bool)>, String> {
 		let window = web_sys::window().ok_or_else(failed)?;
 		if !url.starts_with("https://") {
@@ -323,9 +334,13 @@ mod platform {
 		url: &str,
 		pending: Pending,
 		keep: bool,
-		options: RwSignal<Vec<String>>,
+		form: &Form,
+		interaction: &mut Interaction,
 	) -> Result<Option<(Pending, String, bool)>, String> {
-		let browser = WebAuth::new().map_err(|_| failed())?;
+		let browser = WebAuth::new().map_err(|_| {
+			interaction.finish();
+			failed()
+		})?;
 		match browser.authenticate(&launch, url).await {
 			Ok(address) => {
 				let (_, query) = address.split_once('?').ok_or_else(failed)?;
@@ -333,11 +348,58 @@ mod platform {
 			}
 			Err(leptoskit_bridge::Error::Cancelled) => Ok(None),
 			Err(leptoskit_bridge::Error::Unavailable) => {
-				options.try_set(Vec::new());
+				if interaction.current() {
+					form.options.try_set(Vec::new());
+				}
 				Err(failed())
 			}
 			Err(_) => Err(failed()),
 		}
+	}
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod platform {
+	use tokio::sync::oneshot;
+
+	use super::*;
+
+	pub(super) struct Launch {
+		pub return_to: &'static str,
+	}
+
+	thread_local! {
+		static SHEET: std::cell::RefCell<Option<(oneshot::Sender<()>, oneshot::Receiver<Option<String>>)>> = const { std::cell::RefCell::new(None) };
+	}
+
+	pub(super) fn sheet() -> (oneshot::Receiver<()>, oneshot::Sender<Option<String>>) {
+		let (started, opened) = oneshot::channel();
+		let (send, reply) = oneshot::channel();
+		assert!(SHEET.replace(Some((started, reply))).is_none());
+		(opened, send)
+	}
+
+	pub(super) async fn prepare() -> Result<Launch, String> {
+		Ok(Launch {
+			return_to: "fixture:/return",
+		})
+	}
+
+	pub(super) async fn open(
+		_: Launch,
+		url: &str,
+		pending: Pending,
+		keep: bool,
+		_: &Form,
+		_: &mut Interaction,
+	) -> Result<Option<(Pending, String, bool)>, String> {
+		assert_eq!(url, "https://provider.test/start");
+		let (started, reply) = SHEET.take().expect("unexpected sheet");
+		started.send(()).unwrap();
+		Ok(reply
+			.await
+			.map_err(|_| failed())?
+			.map(|query| (pending, query, keep)))
 	}
 }
 
@@ -346,6 +408,114 @@ mod tests {
 	use super::*;
 	use crate::test_api::Fixture;
 	use crate::test_api::auth;
+
+	#[cfg(not(target_arch = "wasm32"))]
+	#[tokio::test]
+	async fn provider_hold_spans_one_sheet_redirect_and_save_or_explicit_cancellation() {
+		use std::cell::Cell;
+		use std::rc::Rc;
+
+		use leptoskit::reactive::Owner;
+		use tokio::task::LocalSet;
+		use tokio::time::timeout;
+
+		use super::super::tests::grant;
+		use super::super::tests::settled;
+		use crate::test_api::WAIT;
+		use crate::test_api::credentials;
+
+		LocalSet::new()
+			.run_until(async {
+				for outcome in [
+					"success", "cancel", "route", "account", "lost", "conflict", "late",
+				] {
+					let mut api = Fixture::signed_out().await;
+					let navigation = Navigation::new(Route::Login);
+					let owner = Owner::new();
+					let form = owner.with(|| Form {
+						entry: Entry::new(
+							&api.session,
+							&navigation,
+							RwSignal::new(None),
+							RwSignal::new(None),
+						),
+						options: RwSignal::new(vec!["apple".into()]),
+					});
+					let (opened, callback) = platform::sheet();
+					let count = Rc::new(Cell::new(0));
+					let permit = grant(&count);
+					admission::next(async move { Ok(permit) });
+					form.clone().run(Action::Start("apple"));
+					form.clone().run(Action::Start("apple"));
+					api.expect(
+						"auth/startProvider",
+						None,
+						json!({"provider":"apple","returnTo":"fixture:/return"}),
+					)
+					.await
+					.reply(json!({"token":"binding","url":"https://provider.test/start"}));
+					assert_eq!(admission::LAST_SENSITIVE.get(), Some(false));
+					timeout(WAIT, opened).await.unwrap().unwrap();
+					assert_eq!(count.get(), 0);
+					form.clone().run(Action::Start("apple"));
+					let query = "state=fixture&code=example";
+					match outcome {
+						"cancel" => callback.send(None).unwrap(),
+						"lost" => drop(callback),
+						"route" => {
+							navigation.navigate(crate::routes::ResetPassword);
+							callback.send(Some(query.into())).unwrap();
+						}
+						"account" => {
+							let mut replacement = credentials("replacement");
+							replacement.auth_user_id = "other".into();
+							api.session.sign_in(replacement);
+							callback.send(Some(query.into())).unwrap();
+						}
+						_ => {
+							callback.send(Some(query.into())).unwrap();
+							let response = api
+								.expect(
+									"auth/finishProvider",
+									None,
+									json!({
+										"provider":"apple","token":"binding","query":query
+									}),
+								)
+								.await;
+							assert_eq!(count.get(), 0);
+							if outcome == "late" {
+								navigation.navigate(crate::routes::ResetPassword);
+							}
+							if outcome == "conflict" {
+								response.fail(409, json!({}));
+							} else {
+								response.reply(auth("access"));
+							}
+						}
+					}
+					settled(&count, u32::from(outcome != "lost")).await;
+					assert!(form.entry.busy.get_untracked().is_none());
+					if outcome == "account" {
+						assert!(api.session.is_account("other"));
+					}
+					assert_eq!(
+						api.session.is_signed_in(),
+						matches!(outcome, "account" | "success")
+					);
+					assert_eq!(
+						navigation.current(),
+						match outcome {
+							"success" => Route::Home,
+							"route" | "late" => Route::ResetPassword,
+							_ => Route::Login,
+						}
+					);
+					api.quiet().await;
+				}
+			})
+			.await;
+	}
 
 	#[test]
 	fn choices_are_limited_to_recognized_available_methods() {
@@ -412,7 +582,7 @@ mod tests {
 			};
 			let (result, ()) = futures::join!(pending.finish(&session, query), reply);
 			if conflict {
-				assert_eq!(result.unwrap_err(), En.auth_provider_conflict());
+				assert_eq!(message(result.unwrap_err()), En.auth_provider_conflict());
 				assert!(!session.is_signed_in());
 			} else {
 				let login = result.unwrap();

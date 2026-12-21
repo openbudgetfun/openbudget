@@ -46,10 +46,12 @@ use openbudget_api::RecurrenceFrequency;
 use openbudget_api::RecurringField;
 use openbudget_api::RecurringReference;
 use openbudget_api::RecurringTransaction;
+use openbudget_api::ServerException;
 use openbudget_api::UpdateRecurring;
 use serde_json::json;
 
 use super::calendar::Schedule;
+use crate::admission;
 use crate::components::amount_pad::AmountPad;
 use crate::components::amount_pad::{self};
 use crate::components::budget_navigation::back_to_more;
@@ -501,7 +503,7 @@ enum Chooser {
 	Payee,
 }
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 struct Draft {
 	target: Option<Target>,
 	account_id: Option<String>,
@@ -801,9 +803,9 @@ impl Screen {
 	/// the same signed-in account.
 	fn active(&self) -> bool {
 		self.session.generation() == self.generation
+			&& self.session.is_signed_in()
 			&& self.stage.try_get_untracked().is_some()
-			&& matches!(self.navigation.current(), AppRoute::Recurring(route)
-				if route.entity_id == self.route.entity_id)
+			&& self.navigation.current() == AppRoute::Recurring(self.route.clone())
 	}
 
 	fn today(&self) -> NaiveDate {
@@ -831,19 +833,22 @@ impl Screen {
 	/// Reads the schedules. A page already on show stays while they are
 	/// read again after a change; anything else is sketched in pencil.
 	fn load(&self) {
-		self.read(false);
+		self.read(None);
 	}
 
 	/// Reads the schedules again behind a page on show, as when the person
 	/// comes back to the app: the page stays, and stays as it was if the
 	/// read fails or a change starts meanwhile.
 	fn refresh(&self) {
-		if matches!(self.stage.get_untracked(), Stage::Ready(_)) {
-			self.read(true);
+		if self.route.sheet.is_none()
+			&& let Some(snapshot) = self.snapshot()
+		{
+			self.read(Some(snapshot));
 		}
 	}
 
-	fn read(&self, quiet: bool) {
+	fn read(&self, baseline: Option<Arc<Snapshot>>) {
+		let quiet = baseline.is_some();
 		if !quiet && !matches!(self.stage.get_untracked(), Stage::Saving(_)) {
 			self.stage.set(Stage::Loading);
 		}
@@ -914,7 +919,13 @@ impl Screen {
 			if screen.session.generation() != screen.generation {
 				return;
 			}
-			if quiet && !matches!(screen.stage.get_untracked(), Stage::Ready(_)) {
+			// A mutation can finish its own reload before an older quiet read.
+			// Only replace the snapshot that was on screen when this read began.
+			if let Some(before) = baseline
+				&& (!screen.active()
+					|| !matches!(screen.stage.get_untracked(), Stage::Ready(ref current)
+						if Arc::ptr_eq(current, &before)))
+			{
 				return;
 			}
 			match result {
@@ -1053,50 +1064,48 @@ impl Screen {
 			.and_then(|id| snapshot.accounts.get(&id))
 			.map(|account| account.currency_code.clone())
 			.unwrap_or_default();
-		self.mutate(move |client, token| {
-			async move {
-				match save {
-					Save::Add(input) => {
-						let created = client.create_recurring(&token, &input).await?;
-						let id = created
-							.id
-							.clone()
-							.filter(|id| !id.is_empty())
-							.ok_or(Error::InvalidPayload)?;
-						if created.entity_id != entity || created.account_id != input.account_id {
-							return Err(Error::InvalidPayload);
-						}
-						let first = super::calendar::wire_date(&created.next_date)?;
-						Ok(Done {
-							message: format!(
-								"Added {}: {} {}, first on {}.",
-								name(&created),
-								format_minor_for_code(created.amount_minor, &code),
-								frequency_label(created.frequency).to_lowercase(),
-								full_day(first),
-							),
-							undo: Some(Undo::Remove(id.clone())),
-							open: Some(id),
-							saved: true,
-						})
+		self.mutate(Mutation::Schedule, move |client, token| async move {
+			match save {
+				Save::Add(input) => {
+					let created = client.create_recurring(&token, &input).await?;
+					let id = created
+						.id
+						.clone()
+						.filter(|id| !id.is_empty())
+						.ok_or(Error::InvalidPayload)?;
+					if created.entity_id != entity || created.account_id != input.account_id {
+						return Err(Error::InvalidPayload);
 					}
-					Save::Edit { id, before, input } => {
-						let updated = client.update_recurring(&token, &id, &input).await?;
-						if updated.id.as_ref() != Some(&id) || updated.entity_id != entity {
-							return Err(Error::InvalidPayload);
-						}
-						Ok(Done {
-							message: format!(
-								"Saved {}: {} {}.",
-								name(&updated),
-								format_minor_for_code(updated.amount_minor, &code),
-								frequency_label(updated.frequency).to_lowercase(),
-							),
-							undo: Some(Undo::Restore(before)),
-							open: Some(id),
-							saved: true,
-						})
+					let first = super::calendar::wire_date(&created.next_date)?;
+					Ok(Done {
+						message: format!(
+							"Added {}: {} {}, first on {}.",
+							name(&created),
+							format_minor_for_code(created.amount_minor, &code),
+							frequency_label(created.frequency).to_lowercase(),
+							full_day(first),
+						),
+						undo: Some(Undo::Remove(id.clone())),
+						open: Some(id),
+						saved: true,
+					})
+				}
+				Save::Edit { id, before, input } => {
+					let updated = client.update_recurring(&token, &id, &input).await?;
+					if updated.id.as_ref() != Some(&id) || updated.entity_id != entity {
+						return Err(Error::InvalidPayload);
 					}
+					Ok(Done {
+						message: format!(
+							"Saved {}: {} {}.",
+							name(&updated),
+							format_minor_for_code(updated.amount_minor, &code),
+							frequency_label(updated.frequency).to_lowercase(),
+						),
+						undo: Some(Undo::Restore(before)),
+						open: Some(id),
+						saved: true,
+					})
 				}
 			}
 		});
@@ -1105,10 +1114,9 @@ impl Screen {
 	fn post_due(&self) {
 		let entity = self.route.entity_id.clone();
 		let open = self.current().id;
-		self.mutate(move |client, token| {
-			async move {
-				let posted = client.post_recurring_due(&token, &entity).await?;
-				Ok(Done {
+		self.mutate(Mutation::PostDue, move |client, token| async move {
+			let posted = client.post_recurring_due(&token, &entity).await?;
+			Ok(Done {
 					message: match posted {
 						0 => "Nothing needed adding: the due dates were already in.".into(),
 						1 => {
@@ -1125,7 +1133,6 @@ impl Screen {
 					open,
 					saved: false,
 				})
-			}
 		});
 	}
 
@@ -1137,34 +1144,32 @@ impl Screen {
 		let skipped = schedule.next;
 		let label = name(&schedule.row).to_owned();
 		let entity = self.route.entity_id.clone();
-		self.mutate(move |client, token| {
-			async move {
-				let updated = client.skip_recurring_occurrence(&token, &id, &date).await?;
-				if updated.id.as_ref() != Some(&id) || updated.entity_id != entity {
-					return Err(Error::InvalidPayload);
-				}
-				let next = super::calendar::wire_date(&updated.next_date)?;
-				Ok(Done {
-					message: if updated.is_active {
-						format!(
-							"Skipped {label} on {}. Next is {}.",
-							day(skipped),
-							day(next)
-						)
-					} else {
-						format!(
-							"Skipped {label} on {}. That was its last date, so it has ended.",
-							day(skipped)
-						)
-					},
-					undo: Some(Undo::Unskip {
-						id: id.clone(),
-						date,
-					}),
-					open: Some(id),
-					saved: false,
-				})
+		self.mutate(Mutation::Schedule, move |client, token| async move {
+			let updated = client.skip_recurring_occurrence(&token, &id, &date).await?;
+			if updated.id.as_ref() != Some(&id) || updated.entity_id != entity {
+				return Err(Error::InvalidPayload);
 			}
+			let next = super::calendar::wire_date(&updated.next_date)?;
+			Ok(Done {
+				message: if updated.is_active {
+					format!(
+						"Skipped {label} on {}. Next is {}.",
+						day(skipped),
+						day(next)
+					)
+				} else {
+					format!(
+						"Skipped {label} on {}. That was its last date, so it has ended.",
+						day(skipped)
+					)
+				},
+				undo: Some(Undo::Unskip {
+					id: id.clone(),
+					date,
+				}),
+				open: Some(id),
+				saved: false,
+			})
 		});
 	}
 
@@ -1175,32 +1180,28 @@ impl Screen {
 		let label = name(&schedule.row).to_owned();
 		let entity = self.route.entity_id.clone();
 		let missed = active && schedule.next <= self.today();
-		self.mutate(move |client, token| {
-			async move {
-				let updated = set_active(&client, &token, &id, active).await?;
-				if updated.entity_id != entity {
-					return Err(Error::InvalidPayload);
-				}
-				Ok(Done {
-					message: match (active, missed) {
-						(false, _) => {
-							format!("Paused {label}. Nothing is added until you resume it.")
-						}
-						(true, true) => {
-							format!(
-								"Resumed {label}. The dates it missed are added within the hour."
-							)
-						}
-						(true, false) => format!("Resumed {label}."),
-					},
-					undo: Some(Undo::Activate {
-						id: id.clone(),
-						active: !active,
-					}),
-					open: Some(id),
-					saved: false,
-				})
+		self.mutate(Mutation::Schedule, move |client, token| async move {
+			let updated = set_active(&client, &token, &id, active).await?;
+			if updated.entity_id != entity {
+				return Err(Error::InvalidPayload);
 			}
+			Ok(Done {
+				message: match (active, missed) {
+					(false, _) => {
+						format!("Paused {label}. Nothing is added until you resume it.")
+					}
+					(true, true) => {
+						format!("Resumed {label}. The dates it missed are added within the hour.")
+					}
+					(true, false) => format!("Resumed {label}."),
+				},
+				undo: Some(Undo::Activate {
+					id: id.clone(),
+					active: !active,
+				}),
+				open: Some(id),
+				saved: false,
+			})
 		});
 	}
 
@@ -1209,32 +1210,36 @@ impl Screen {
 			return;
 		};
 		let before = Box::new(Kept::from(&schedule.row));
-		self.mutate(move |client, token| {
-			async move {
-				let deleted: RecurringTransaction = client
-					.call(
-						"recurringTransaction",
-						"delete",
-						&json!({"recurringTransactionId": id}),
-						Some(&token),
-					)
-					.await?;
-				Ok(Done {
-					message: format!(
-						"Deleted {}. What it already added stays in Accounts.",
-						name(&deleted)
-					),
-					undo: Some(Undo::Recreate(before)),
-					open: None,
-					saved: false,
-				})
+		let entity = self.route.entity_id.clone();
+		self.mutate(Mutation::Schedule, move |client, token| async move {
+			let deleted: RecurringTransaction = client
+				.call(
+					"recurringTransaction",
+					"delete",
+					&json!({"recurringTransactionId": id}),
+					Some(&token),
+				)
+				.await?;
+			if deleted.id.as_ref() != Some(&id) || deleted.entity_id != entity {
+				return Err(Error::InvalidPayload);
 			}
+			Ok(Done {
+				message: format!(
+					"Deleted {}. What it already added stays in Accounts.",
+					name(&deleted)
+				),
+				undo: Some(Undo::Recreate(before)),
+				open: None,
+				saved: false,
+			})
 		});
 	}
 
 	fn undo(&self, undo: Arc<Undo>) {
-		self.mutate(move |client, token| {
+		let screen = self.clone();
+		self.mutate(Mutation::Schedule, move |client, token| {
 			async move {
+				let entity = &screen.route.entity_id;
 				let (message, open) = match undo.as_ref() {
 					Undo::Remove(id) => {
 						let removed: RecurringTransaction = client
@@ -1245,6 +1250,9 @@ impl Screen {
 								Some(&token),
 							)
 							.await?;
+						if removed.id.as_ref() != Some(id) || &removed.entity_id != entity {
+							return Err(Error::InvalidPayload);
+						}
 						(format!("Removed {} again.", name(&removed)), None)
 					}
 					Undo::Restore(before) => {
@@ -1269,6 +1277,9 @@ impl Screen {
 								.map_or(RecurringField::Clear, RecurringField::Set),
 						};
 						let restored = client.update_recurring(&token, &id, &input).await?;
+						if restored.id.as_ref() != Some(&id) || &restored.entity_id != entity {
+							return Err(Error::InvalidPayload);
+						}
 						(format!("Put {} back as it was.", name(&restored)), Some(id))
 					}
 					Undo::Unskip { id, date } => {
@@ -1280,6 +1291,9 @@ impl Screen {
 								Some(&token),
 							)
 							.await?;
+						if restored.id.as_ref() != Some(id) || &restored.entity_id != entity {
+							return Err(Error::InvalidPayload);
+						}
 						let next = super::calendar::wire_date(&restored.next_date)?;
 						(
 							format!("{} lands on {} again.", name(&restored), day(next)),
@@ -1288,6 +1302,9 @@ impl Screen {
 					}
 					Undo::Activate { id, active } => {
 						let restored = set_active(&client, &token, id, *active).await?;
+						if &restored.entity_id != entity {
+							return Err(Error::InvalidPayload);
+						}
 						(
 							format!(
 								"{} is {} again.",
@@ -1314,9 +1331,26 @@ impl Screen {
 								},
 							)
 							.await?;
-						let id = created.id.clone().ok_or(Error::InvalidPayload)?;
+						let id = created
+							.id
+							.clone()
+							.filter(|id| !id.is_empty())
+							.ok_or(Error::InvalidPayload)?;
+						if &created.entity_id != entity || created.account_id != before.account_id {
+							return Err(Error::InvalidPayload);
+						}
 						if !before.is_active {
-							set_active(&client, &token, &id, false).await?;
+							// Creation already succeeded. Even a refusal of the second
+							// write is a partial outcome, never a refused undo.
+							if !screen.active() {
+								return Err(Error::InvalidPayload);
+							}
+							let paused = set_active(&client, &token, &id, false)
+								.await
+								.map_err(|_| Error::InvalidPayload)?;
+							if &paused.entity_id != entity {
+								return Err(Error::InvalidPayload);
+							}
 						}
 						(format!("Brought back {}.", name(&created)), Some(id))
 					}
@@ -1335,37 +1369,96 @@ impl Screen {
 	/// schedules again; a lost reply asks for a fresh read before anything
 	/// else is sent.
 	#[inline]
-	fn mutate<F, Fut>(&self, operation: F)
+	fn mutate<F, Fut>(&self, mutation: Mutation, operation: F)
 	where
 		F: FnOnce(Client, String) -> Fut + 'static,
 		Fut: Future<Output = Result<Done, Error>> + 'static,
 	{
-		self.mutate_boxed(Box::new(move |client, token| {
-			Box::pin(operation(client, token)) as MutationFuture
-		}));
+		self.mutate_boxed(
+			mutation,
+			Box::new(move |client, token| Box::pin(operation(client, token))),
+		);
 	}
 
 	#[inline(never)]
-	fn mutate_boxed(&self, operation: MutationOp) {
+	fn mutate_boxed(&self, mutation: Mutation, operation: MutationOp) {
+		if !self.active() {
+			return;
+		}
 		let Stage::Ready(snapshot) = self.stage.get_untracked() else {
 			return;
 		};
-		self.stage.set(Stage::Saving(snapshot));
-		self.toast.set(None);
+		let draft = self.draft.get_untracked();
+		let check = admission::check();
+		self.stage.set(Stage::Saving(snapshot.clone()));
 		let screen = self.clone();
 		tasks::spawn(async move {
+			let answer = match check {
+				Some(check) => check.await,
+				None => Ok(admission::Permit::disabled()),
+			};
+			// Month, selection and sheet share the budget's stage signal. A
+			// different address must not dispatch the old screen's operation.
+			let owns = || {
+				screen.session.generation() == screen.generation
+					&& screen.here()
+					&& matches!(screen.stage.try_get_untracked(), Some(Stage::Saving(ref current))
+						if Arc::ptr_eq(current, &snapshot))
+			};
+			let still_ours = owns();
+			if !still_ours || !screen.active() || screen.draft.get_untracked() != draft {
+				if still_ours {
+					screen.stage.set(Stage::Ready(snapshot));
+				}
+				if let Ok(unused) = answer {
+					unused.settle().await;
+				}
+				return;
+			}
+			let permit = match answer {
+				Ok(permit) => permit,
+				Err(message) => {
+					screen.stage.set(Stage::Ready(snapshot));
+					if screen.route.sheet.is_some() {
+						screen.draft.update(|draft| {
+							draft.error = Some((Field::Form, message.into()));
+						});
+					} else {
+						screen.toast.set(Some(Toast {
+							message: message.into(),
+							undo: None,
+						}));
+					}
+					return;
+				}
+			};
+			screen.toast.set(None);
+			let mut dispatched = false;
 			let result = screen
 				.session
-				.request_once(screen.generation, operation)
+				.request_once(screen.generation, |client, token| {
+					dispatched = true;
+					operation(client, token)
+				})
 				.await;
-			screen.finish_mutation(result);
+			let settle = !dispatched || mutation.definitive(&result);
+			if owns() {
+				if screen.active() && screen.draft.get_untracked() == draft {
+					screen.finish_mutation(result);
+				} else if result.is_ok() {
+					// Keep the new selection and any edits. Only refresh the list.
+					screen.load();
+				} else {
+					screen.stage.set(Stage::Uncertain);
+				}
+			}
+			if settle {
+				permit.settle().await;
+			}
 		});
 	}
 
 	fn finish_mutation(&self, result: Result<Done, SessionError>) {
-		if !self.active() {
-			return;
-		}
 		match result {
 			Ok(done) => {
 				self.toast.set(Some(Toast {
@@ -1397,6 +1490,28 @@ impl Screen {
 
 type MutationFuture = Pin<Box<dyn Future<Output = Result<Done, Error>>>>;
 type MutationOp = Box<dyn FnOnce(Client, String) -> MutationFuture>;
+
+enum Mutation {
+	Schedule,
+	PostDue,
+}
+
+impl Mutation {
+	fn definitive(self, result: &Result<Done, SessionError>) -> bool {
+		match result {
+			Ok(_) | Err(SessionError::Request(Error::Server { status: 401, .. })) => true,
+			// postDue commits each occurrence separately. After authentication,
+			// even a validation or access error can follow earlier writes.
+			Err(_) if matches!(self, Self::PostDue) => false,
+			Err(SessionError::Request(Error::Server { status: 403, .. })) => true,
+			Err(SessionError::Request(Error::Server {
+				status: 400,
+				exception: Some(ServerException::Validation),
+			})) => true,
+			_ => false,
+		}
+	}
+}
 
 async fn set_active(
 	client: &Client,

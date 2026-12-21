@@ -33,13 +33,16 @@ use openbudget_api::PlanOffer;
 use openbudget_api::ServerException;
 use openbudget_messages::En;
 use openbudget_messages::Messages;
-use openbudget_plugin_purchases::Outcome as StoreOutcome;
 
 use self::store::Store;
 #[cfg(test)]
 pub(crate) use self::store::Stub;
 #[cfg(test)]
+pub(crate) use self::store::TEST_CALLBACK;
+#[cfg(test)]
 pub(crate) use self::store::TEST_STORE;
+#[cfg(any(test, feature = "ios", feature = "android"))]
+pub(crate) use self::store::has_unfinished_purchase;
 use crate::components::calm::Unavailable;
 use crate::components::calm::{self};
 use crate::components::ledger_icons::Icon;
@@ -199,6 +202,7 @@ enum Action {
 
 #[derive(Clone, Copy)]
 struct Page {
+	phone: Option<RwSignal<store::Screen>>,
 	mode: RwSignal<Mode>,
 	offering: RwSignal<Offering>,
 	/// Whether the server reports privacy mode available, which Private needs.
@@ -208,6 +212,14 @@ struct Page {
 	running: RwSignal<Option<Action>>,
 	problem: RwSignal<Option<String>>,
 	notice: RwSignal<Option<String>>,
+}
+
+impl Page {
+	fn current(self, session: &Session) -> bool {
+		self.phone.is_none_or(|screen| {
+			screen.try_with_untracked(|screen| screen.current(session)) == Some(true)
+		})
+	}
 }
 
 /// The Settings section that opens the page.
@@ -260,6 +272,33 @@ fn failure(error: &SessionError) -> String {
 }
 
 async fn read_plan(session: &Session) -> Result<Option<Entitlement>, SessionError> {
+	if platform().phone() {
+		// The shared display type discards userId. Validate the returned owner
+		// before using this mobile read as evidence for an interrupted purchase.
+		let owner = session.account_id().ok_or(SessionError::SignedOut)?;
+		return session
+			.request(move |client, token| {
+				let owner = owner.clone();
+				async move {
+					let value: serde_json::Value = client
+						.call(
+							"billing",
+							"getEntitlement",
+							&serde_json::json!({}),
+							Some(&token),
+						)
+						.await?;
+					if !value.is_null()
+						&& value.get("userId").and_then(serde_json::Value::as_str)
+							!= Some(owner.as_str())
+					{
+						return Err(Error::InvalidPayload);
+					}
+					serde_json::from_value(value).map_err(|_| Error::InvalidPayload)
+				}
+			})
+			.await;
+	}
 	session
 		.request(|client, token| async move { client.entitlement(&token).await })
 		.await
@@ -269,10 +308,17 @@ async fn read_plan(session: &Session) -> Result<Option<Entitlement>, SessionErro
 /// sold, one after another. After a checkout comes back paid, it keeps
 /// reading the plan for a little while.
 fn load(session: Session, page: Page, returned: Option<String>) {
+	if !page.current(&session) {
+		return;
+	}
 	page.mode.set(Mode::Loading);
 	page.running.set(Some(Action::Load));
 	tasks::spawn(async move {
+		if !page.current(&session) {
+			return;
+		}
 		let held = match read_plan(&session).await {
+			_ if !page.current(&session) => return,
 			Ok(held) => held,
 			Err(_) => {
 				page.mode.try_set(Mode::Failed);
@@ -285,6 +331,9 @@ fn load(session: Session, page: Page, returned: Option<String>) {
 		if !holds {
 			read_offer(&session, page).await;
 		}
+		if !page.current(&session) {
+			return;
+		}
 		page.running.try_set(None);
 		if !holds && returned.as_deref() == Some(CHECKOUT_SUCCESS) {
 			wait_for_plan(session, page);
@@ -293,10 +342,16 @@ fn load(session: Session, page: Page, returned: Option<String>) {
 }
 
 async fn read_offer(session: &Session, page: Page) {
+	if !page.current(session) {
+		return;
+	}
 	page.offering.try_set(Offering::Loading);
 	let offer = session
 		.request(|client, token| async move { client.billing_offer(&token).await })
 		.await;
+	if !page.current(session) {
+		return;
+	}
 	let Ok(offer) = offer else {
 		page.offering.try_set(Offering::Failed);
 		return;
@@ -307,13 +362,20 @@ async fn read_offer(session: &Session, page: Page) {
 		.request(|client, token| async move { client.private_ai_status(&token).await })
 		.await
 		.is_ok_and(|status| status.available);
+	if !page.current(session) {
+		return;
+	}
 	page.privacy.try_set(privacy);
 	let platform = platform();
 	if platform.phone() {
 		page.store.try_set(Store::Loading);
 		page.offering.try_set(Offering::Ready(offer.clone()));
-		let prepared = store::prepare(&offer, platform, session.account_id()).await;
-		page.store.try_set(prepared);
+		let prepared = store::prepare(&offer, platform, session, page).await;
+		if page.current(session)
+			&& page.offering.try_get_untracked() == Some(Offering::Ready(offer))
+		{
+			page.store.try_set(prepared);
+		}
 	} else {
 		page.offering.try_set(Offering::Ready(offer));
 	}
@@ -343,13 +405,29 @@ fn wait_for_plan(session: Session, page: Page) {
 	run(page, Action::Checking, async move {
 		for _ in 0..POLL_READS {
 			crate::services::reader::wait(POLL_WAIT_MS).await;
-			if let Ok(Some(held)) = read_plan(&session).await {
+			if !page.current(&session) {
+				return Ok(());
+			}
+			let result = read_plan(&session).await;
+			if !page.current(&session) {
+				return Ok(());
+			}
+			if let Ok(Some(held)) = result {
+				let notice = if page.phone.is_none() || store::matches_plan(&session, &held) {
+					En.plan_now_active()
+				} else {
+					"Store purchase not confirmed. Check your subscriptions and plan status."
+				};
 				page.mode.try_set(Mode::Ready(Some(held)));
-				page.notice.try_set(Some(En.plan_now_active().to_owned()));
+				page.notice.try_set(Some(notice.to_owned()));
 				return Ok(());
 			}
 		}
-		page.notice.try_set(Some(En.plan_still_waiting().to_owned()));
+		page.notice.try_set(Some(if page.phone.is_some() {
+			"Your plan hasn't arrived yet. Use Check plan status to refresh it.".into()
+		} else {
+			En.plan_still_waiting().to_owned()
+		}));
 		Ok(())
 	});
 }
@@ -387,10 +465,13 @@ fn manage(session: Session, page: Page, entity_id: String, source: EntitlementSo
 			// The store's own page for this subscription, when the store on
 			// this phone names one; its general page otherwise.
 			let own = if platform().phone() {
-				store::management_url().await
+				store::management_url(&session, page).await
 			} else {
 				None
 			};
+			if !page.current(&session) {
+				return Ok(());
+			}
 			let url = own
 				.filter(|url| url.starts_with("https://"))
 				.unwrap_or_else(|| fallback.to_owned());
@@ -409,79 +490,31 @@ fn manage(session: Session, page: Page, entity_id: String, source: EntitlementSo
 }
 
 fn refresh(session: Session, page: Page) {
+	if !page.current(&session) || page.phone.is_some() && store::busy(&session) {
+		return;
+	}
 	run(page, Action::Refresh, async move {
-		let held = read_plan(&session)
-			.await
-			.map_err(|_| En.plan_load_error().to_owned())?;
+		if !page.current(&session) {
+			return Ok(());
+		}
+		let result = read_plan(&session).await;
+		if !page.current(&session) {
+			return Ok(());
+		}
+		let held = result.map_err(|_| En.plan_load_error().to_owned())?;
 		let holds = held.is_some();
+		let active = page.phone.is_some()
+			&& held
+				.as_ref()
+				.is_some_and(|plan| store::matches_plan(&session, plan));
 		page.mode.try_set(Mode::Ready(held));
+		if active && !store::phase(&session).recovery() {
+			page.notice.try_set(Some(En.plan_now_active().to_owned()));
+		}
 		if !holds && matches!(page.offering.get_untracked(), Offering::Failed) {
 			read_offer(&session, page).await;
 		}
 		Ok(())
-	});
-}
-
-fn purchase(session: Session, page: Page, product_id: String) {
-	page.notice.set(None);
-	let after = session.clone();
-	run(page, Action::Purchase, async move {
-		match store::purchase(&product_id).await {
-			Ok(bought) if bought.outcome == StoreOutcome::Purchased => {
-				page.notice.try_set(Some(En.plan_purchased().to_owned()));
-			}
-			Ok(_) => {
-				page.notice
-					.try_set(Some(En.plan_purchase_pending().to_owned()));
-				return Ok(());
-			}
-			Err(openbudget_plugin_purchases::Error::Cancelled) => {
-				return Err(En.plan_purchase_cancelled().to_owned());
-			}
-			Err(openbudget_plugin_purchases::Error::NotAllowed) => {
-				return Err(En.plan_store_cannot_pay().to_owned());
-			}
-			Err(_) => return Err(En.plan_failure_failed().to_owned()),
-		}
-		Ok(())
-	});
-	after_step(after, page, Action::Purchase);
-}
-
-fn restore(session: Session, page: Page) {
-	page.notice.set(None);
-	let after = session.clone();
-	run(page, Action::Restore, async move {
-		let owned = store::restore()
-			.await
-			.map_err(|_| En.plan_failure_failed().to_owned())?;
-		if owned.active_products.is_empty() {
-			page.notice
-				.try_set(Some(En.plan_restore_nothing().to_owned()));
-		} else {
-			page.notice.try_set(Some(En.plan_restored().to_owned()));
-		}
-		Ok(())
-	});
-	after_step(after, page, Action::Restore);
-}
-
-/// Once a store step that may have granted a plan ends, reads the plan until
-/// it arrives.
-fn after_step(session: Session, page: Page, action: Action) {
-	tasks::spawn(async move {
-		while page.running.try_get_untracked() == Some(Some(action)) {
-			crate::services::reader::wait(50).await;
-		}
-		let checking = [En.plan_purchased(), En.plan_restored()];
-		if page
-			.notice
-			.try_get_untracked()
-			.flatten()
-			.is_some_and(|notice| checking.contains(&notice.as_str()))
-		{
-			wait_for_plan(session, page);
-		}
 	});
 }
 
@@ -637,8 +670,14 @@ fn choose(page: Page, offer: &Offer, store: &Store) -> Element {
 				.children(sold.iter().map(|plan| {
 					let plan = *plan;
 					let name = plan_name(plan);
-					chip(name, name.to_owned(), chosen == plan, None)
-						.on_press(move || page.choice.set(plan))
+					chip(name, name.to_owned(), chosen == plan, None).on_press(move || {
+						if let Some(screen) = page.phone {
+							if page.choice.try_get_untracked() != Some(plan) {
+								screen.try_update(store::Screen::changed);
+							}
+						}
+						page.choice.set(plan);
+					})
 				})),
 		);
 	let Some(sold) = offer.plan(chosen) else {
@@ -757,8 +796,10 @@ fn store_rail(
 	waiting: Option<&'static str>,
 ) -> Element {
 	let chosen = page.choice.get();
-	let running = page.running.get();
-	let product = store.product(chosen).map(|product| product.id.clone());
+	let phase = store::phase(session);
+	let running = page.running.get().or(phase.running());
+	let waiting = waiting.or_else(|| running.map(|_| En.plan_busy()));
+	let product = store.product(chosen).cloned();
 	let reason = match store {
 		Store::Idle | Store::Loading => Some(En.plan_store_loading()),
 		Store::NotSetUp => Some(En.plan_store_not_set_up()),
@@ -766,7 +807,7 @@ fn store_rail(
 		Store::Ready(_) if product.is_none() => Some(En.plan_store_no_product()),
 		Store::Ready(_) => None,
 	};
-	let off = blocked.or(reason).or(waiting);
+	let off = blocked.or(reason).or(waiting).or_else(|| phase.blocked());
 	let store_name = if platform == Platform::Ios {
 		En.plan_source_app_store()
 	} else {
@@ -780,36 +821,47 @@ fn store_rail(
 		En.plan_store_google_button()
 	};
 	let buy = {
-		let session = session.clone();
+		let intent = product
+			.and_then(|product| store::Intent::new(session, page, Some(product), off.is_none()));
 		SketchPrimary(label)
 			.class("max-w-[16rem]")
 			.unavailable(off)
 			.on_press(move || {
-				if let Some(product) = product.clone() {
-					purchase(session.clone(), page, product);
+				if let Some(intent) = &intent {
+					intent.start();
 				}
 			})
 	};
-	let mut block = View()
-		.class("w-full gap-1")
-		.child(buy)
-		.child(note(
-			off.filter(|_| running.is_none())
-				.map_or_else(|| En.plan_store_price_note(store_name), str::to_owned),
-		));
+	let mut block = View().class("w-full gap-1").child(buy).child(note(
+		off.filter(|_| running.is_none() && !phase.recovery())
+			.map_or_else(|| En.plan_store_price_note(store_name), str::to_owned),
+	));
+	if let Some(message) = phase.blocked().filter(|_| phase.recovery()) {
+		block = block.child(Status(message));
+	}
 	// Restoring needs the store set up, not a product for the chosen plan.
 	if matches!(store, Store::Ready(_)) {
-		let session = session.clone();
+		let intent = store::Intent::new(session, page, None, waiting.is_none());
 		block = block
 			.child(
 				SketchButton(En.plan_restore())
 					.class("mt-2 max-w-[16rem]")
 					.unavailable(waiting)
-					.on_press(move || restore(session.clone(), page)),
+					.on_press(move || {
+						if let Some(intent) = &intent {
+							intent.start();
+						}
+					}),
 			)
 			.child(note(En.plan_restore_note()));
 	}
-	block
+	let session = session.clone();
+	block.child(
+		SketchButton("Check plan status")
+			.class("mt-2 max-w-[16rem]")
+			.unavailable(running.map(|_| En.plan_busy()))
+			.on_press(move || store::check_status(session.clone(), page)),
+	)
 }
 
 fn status_word(status: EntitlementStatus) -> (&'static str, Hue) {
@@ -906,9 +958,19 @@ fn held(session: &Session, page: Page, entity_id: &str, entitlement: &Entitlemen
 	}
 	let session = session.clone();
 	actions = actions.child(
-		SketchButton(En.plan_refresh_button())
-			.unavailable(waiting)
-			.on_press(move || refresh(session.clone(), page)),
+		SketchButton(if platform.phone() {
+			"Check plan status"
+		} else {
+			En.plan_refresh_button()
+		})
+		.unavailable(waiting)
+		.on_press(move || {
+			if platform.phone() {
+				store::check_status(session.clone(), page);
+			} else {
+				refresh(session.clone(), page);
+			}
+		}),
 	);
 	View()
 		.class("w-full gap-4")
@@ -928,6 +990,12 @@ fn offer(session: &Session, page: Page, entity_id: &str) -> Element {
 			let session = session.clone();
 			calm::error_retry(En.plan_offer_failed(), move || {
 				let session = session.clone();
+				// Recovery must still reach the entitlement endpoint when
+				// the store catalogue is offline.
+				if page.phone.is_some() && store::phase(&session).recovery() {
+					store::check_status(session, page);
+					return;
+				}
 				tasks::spawn(async move { read_offer(&session, page).await });
 			})
 		}
@@ -964,12 +1032,23 @@ pub(crate) fn page(route: &Plans, navigation: &Navigation) -> Element {
 		return View();
 	}
 	let generation = session.generation();
-	let key = (&route.entity_id, generation, "plans");
+	let phone = platform().phone();
+	let key = (
+		&route.entity_id,
+		generation,
+		"plans",
+		phone.then_some(&route.checkout),
+	);
 	let returned = route
 		.checkout
 		.clone()
 		.filter(|checkout| [CHECKOUT_SUCCESS, CHECKOUT_CANCELLED].contains(&checkout.as_str()));
 	let page = Page {
+		phone: phone.then(|| {
+			remember_keyed(&(key, "phone"), || {
+				store::Screen::new(&session, navigation, route)
+			})
+		}),
 		mode: remember_keyed(&(key, "mode"), || Mode::Loading),
 		offering: remember_keyed(&(key, "offer"), || Offering::Loading),
 		privacy: remember_keyed(&(key, "privacy"), || false),
