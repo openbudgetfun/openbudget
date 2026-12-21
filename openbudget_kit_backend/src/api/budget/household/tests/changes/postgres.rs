@@ -260,8 +260,8 @@ async fn the_recurring_post_and_an_edit_in_its_budget_both_commit() {
 	}
 }
 
-/// Ten thousand rows in one statement give one note, not one per row,
-/// whether the table names its budget itself or through a parent.
+/// Ten thousand rows in one call give one note, not one per row, whether
+/// the table names its budget itself or through a parent.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "run by recovery/rehearse.py on disposable PostgreSQL"]
 async fn a_bulk_insert_writes_one_note_per_budget() {
@@ -274,16 +274,25 @@ async fn a_bulk_insert_writes_one_note_per_budget() {
 			created_at: leptoskit_db::now(),
 		})
 		.collect();
-	let template = book.add_template("Bulk").await;
-	let envelope = book.add_envelope("Bulk").await;
-	let lines: Vec<openbudget_db::BudgetTemplateLine> = (0..10_000)
-		.map(|i| openbudget_db::BudgetTemplateLine {
+	// Many child rows under few parents: 100 templates, each with a line for
+	// each of 100 envelopes (a template holds one line per envelope).
+	let mut templates = Vec::new();
+	let mut envelopes = Vec::new();
+	for i in 0..100 {
+		templates.push(book.add_template(&format!("Bulk {i}")).await);
+		envelopes.push(book.add_envelope(&format!("Bulk {i}")).await);
+	}
+	let lines: Vec<openbudget_db::BudgetTemplateLine> = templates
+		.iter()
+		.flat_map(|template| envelopes.iter().map(move |envelope| (template, envelope)))
+		.map(|(template, envelope)| openbudget_db::BudgetTemplateLine {
 			id: Id::new(),
 			template_id: template.id,
 			envelope_id: envelope.id,
-			allocated_minor: i,
+			allocated_minor: 100,
 		})
 		.collect();
+	assert_eq!(lines.len(), 10_000);
 	while openbudget_db::changes::fold_budget_changes(&book.state.db).await.unwrap() > 0 {}
 	let before = counters(&book, &token).await;
 	openbudget_db::insert_many_fast(&book.state.db, payees).await.unwrap();
