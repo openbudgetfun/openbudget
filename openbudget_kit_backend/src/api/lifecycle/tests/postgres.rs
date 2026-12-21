@@ -514,11 +514,6 @@ async fn a_first_subscription_recorded_during_the_deletion_refuses_it() {
 	assert!(account_exists(&state, leaver.user).await);
 }
 
-/// Receipts belong to a budget's books.
-async fn books_on(state: &BackendState, owner: &Person, budget: Id<Entity>) {
-	ok(rpc(state, Some(&owner.token), "ledger", "enableLedger", json!({"entityId": budget})).await);
-}
-
 async fn stored(state: &BackendState, path: &str) -> bool {
 	ObjectBlob::query()
 		.filter(|b| b.storage_path.eq(path.to_owned()))
@@ -535,8 +530,7 @@ async fn stored(state: &BackendState, path: &str) -> bool {
 async fn a_receipt_upload_racing_a_budget_deletion_leaves_no_file() {
 	let state = pg_state().await;
 	let owner = sign_up(&state).await;
-	let budget: Id<Entity> = id_of(&create_book(&state, &owner, "Mine", "individual").await);
-	books_on(&state, &owner, budget).await;
+	let budget = super::budget::company_with_books(&state, &owner, "Mine").await;
 	let (signed, bytes, path) = super::budget::begin_receipt(&state, &owner, budget).await;
 
 	// The deletion, part way: the budget's files and rows are gone but not
@@ -561,9 +555,7 @@ async fn a_receipt_upload_racing_a_budget_deletion_leaves_no_file() {
 async fn a_receipt_upload_ahead_of_a_budget_deletion_is_deleted_with_it() {
 	let state = pg_state().await;
 	let owner = sign_up(&state).await;
-	let book = create_book(&state, &owner, "Mine", "individual").await;
-	let budget: Id<Entity> = id_of(&book);
-	books_on(&state, &owner, budget).await;
+	let budget = super::budget::company_with_books(&state, &owner, "Mine").await;
 	let (signed, bytes, path) = super::budget::begin_receipt(&state, &owner, budget).await;
 
 	// Another writer of the budget holds it; the upload queues first, the

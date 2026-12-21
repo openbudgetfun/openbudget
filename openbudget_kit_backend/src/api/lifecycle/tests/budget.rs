@@ -85,7 +85,6 @@ fn png() -> Vec<u8> {
 }
 
 /// One raw request through the router: a signed upload URL takes bytes.
-#[cfg_attr(not(feature = "history-rehearsal"), allow(dead_code))]
 pub(super) async fn upload_status(state: &BackendState, path: &str, bytes: Vec<u8>) -> axum::http::StatusCode {
 	use axum::body::Body;
 	use axum::http::Request;
@@ -109,7 +108,6 @@ async fn upload(state: &BackendState, path: &str, bytes: Vec<u8>) {
 
 /// Begins a receipt upload in `budget`: the signed upload path, the bytes
 /// to send, and the path the file would be stored at.
-#[cfg_attr(not(feature = "history-rehearsal"), allow(dead_code))]
 pub(super) async fn begin_receipt(state: &BackendState, owner: &Person, budget: Id<Entity>) -> (String, Vec<u8>, String) {
 	let image = png();
 	let begun = ok(rpc(
@@ -133,7 +131,6 @@ pub(super) async fn begin_receipt(state: &BackendState, owner: &Person, budget: 
 	(signed, image, stored)
 }
 
-
 /// The files stored under `budget`'s own path prefixes.
 async fn files_of(state: &BackendState, budget: Id<Entity>) -> Vec<String> {
 	let mut paths: Vec<String> = ObjectBlob::query()
@@ -152,12 +149,19 @@ async fn files_of(state: &BackendState, budget: Id<Entity>) -> Vec<String> {
 	paths
 }
 
+/// Receipt uploads require a ledger, which personal budgets cannot enable.
+pub(super) async fn company_with_books(state: &BackendState, owner: &Person, name: &str) -> Id<Entity> {
+	let book = create_book(state, owner, name, "company").await;
+	let budget: Id<Entity> = id_of(&book);
+	ok(rpc(state, Some(&owner.token), "ledger", "enableLedger", json!({"entityId": budget})).await);
+	budget
+}
+
 /// Builds the budget through the app's own routes, as a person would: the
 /// books, a posted journal, a receipt upload, a logo and an issued invoice.
 pub(super) async fn full_budget(state: &BackendState, owner: &Person, member: &Person) -> Full {
 	let name = format!("Studio {}", uuid::Uuid::new_v4().simple());
-	let book = create_book(state, owner, &name, "company").await;
-	let budget: Id<Entity> = id_of(&book);
+	let budget = company_with_books(state, owner, &name).await;
 	let call = |path: &'static str, args: Value| {
 		let (state, token) = (state.clone(), owner.token.clone());
 		async move {
@@ -165,7 +169,6 @@ pub(super) async fn full_budget(state: &BackendState, owner: &Person, member: &P
 			ok(rpc(&state, Some(&token), endpoint, method, args).await)
 		}
 	};
-	call("ledger/enableLedger", json!({"entityId": budget})).await;
 
 	// A journal posted to the company chart.
 	let chart = call("ledger/listAccounts", json!({"entityId": budget})).await;
@@ -194,16 +197,8 @@ pub(super) async fn full_budget(state: &BackendState, owner: &Person, member: &P
 	let journal: Id<Journal> = id_of(&posted);
 
 	// A receipt scan, uploaded through its signed URL.
-	let image = png();
-	let begun = call(
-		"receipt/beginUpload",
-		json!({"entityId": budget, "fileName": "receipt.png", "mimeType": "image/png", "sizeBytes": image.len()}),
-	)
-	.await;
-	let described: Value =
-		serde_json::from_str(begun["uploadDescription"].as_str().expect("description")).expect("json");
-	let url = described["url"].as_str().expect("url");
-	upload(state, &url[url.find("/api/").expect("path")..], image.clone()).await;
+	let (signed, image, receipt_path) = begin_receipt(state, owner, budget).await;
+	upload(state, &signed, image.clone()).await;
 
 	// A logo, and an issued invoice whose PDF is kept from the day it issued.
 	use base64::Engine;
@@ -237,6 +232,7 @@ pub(super) async fn full_budget(state: &BackendState, owner: &Person, member: &P
 	call("invoice/issue", json!({"entityId": budget, "invoiceId": invoice["invoice"]["id"]})).await;
 
 	let files = files_of(state, budget).await;
+	assert!(files.contains(&receipt_path));
 	for prefix in crate::api::lifecycle::budget::FILE_PREFIXES {
 		assert!(
 			files.iter().any(|p| p.starts_with(&format!("{prefix}/{budget}/"))),
