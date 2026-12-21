@@ -231,6 +231,7 @@ mod documents;
 
 use authority::*;
 pub(crate) use chart::attach_money_account;
+pub(crate) use documents::unlink_for_account;
 pub(crate) use documents::unlink_for_transactions;
 pub use invoice::handle_invoice;
 pub use journal::handle_ledger;
