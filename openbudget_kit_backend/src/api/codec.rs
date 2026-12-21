@@ -307,6 +307,8 @@ impl IntoResponse for ApiError {
 
 #[cfg(test)]
 mod tests {
+	mod legacy_v1;
+
 	use super::*;
 	use crate::api::budget::{
 		BudgetMonthResponse, BudgetMonthSummaryWire, CategoryWire, EnvelopeMonthWire, EnvelopeWire,
@@ -428,9 +430,8 @@ mod tests {
 		assert_eq!(decoded_val, expected_val);
 	}
 
-	#[test]
-	fn typed_transaction_page_roundtrips_directly_into_api_enums() {
-		let page = TransactionListResponse {
+	fn transaction_page() -> TransactionListResponse {
+		TransactionListResponse {
 			items: vec![TransactionListItemWire {
 				transaction: TransactionWire {
 					id: "tx-1".into(),
@@ -471,8 +472,12 @@ mod tests {
 				}],
 			}],
 			next_cursor: None,
-		};
+		}
+	}
 
+	#[test]
+	fn typed_transaction_page_roundtrips_directly_into_api_enums() {
+		let page = transaction_page();
 		let lkw_bytes = encode_lkw_bytes(&page).expect("encode TransactionListResponse");
 		let decoded: openbudget_api::TransactionPage =
 			decode_body(&lkw_headers(), &Bytes::from(lkw_bytes))
