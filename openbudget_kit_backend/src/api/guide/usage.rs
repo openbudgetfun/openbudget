@@ -6,12 +6,10 @@
 //! included allowance of the active plan period. Bring-your-own calls are
 //! recorded at zero for display and never count.
 //!
-//! PARITY-SEAM: the document reader meters through its own
-//! `reader::meter::db::DbMeter` (a rolling $5 window, its own hold size and
-//! the `active`/`anomaly` states). The earlier server charged reader jobs
-//! through this same service. [`reserve`] with [`Purpose::Reader`] and
-//! [`settle`] are ready for the reader to call; until it does, chat holds
-//! still count reader holds in either state, so one balance is shared.
+//! The document reader (`reader::meter::db::DbMeter`) and the privacy relay
+//! (`private_ai::relay`) hold and settle here too, so one plan has one
+//! allowance. Rows an earlier native reader meter left in its `active`
+//! state still count as live holds until they expire.
 
 use std::time::Duration as StdDuration;
 

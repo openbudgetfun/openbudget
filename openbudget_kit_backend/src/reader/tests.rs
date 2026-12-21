@@ -2326,11 +2326,27 @@ async fn native_db_meter_reserves_and_settles_against_openbudget_db() {
 			.await
 			.unwrap();
 	let owner = account_id.uuid();
-	let meter = Arc::new(DbMeter::new(db));
+	let meter = Arc::new(DbMeter::new(db.clone()));
 	let first = Attempt {
 		owner,
 		id: Uuid::new_v4(),
 	};
+	// Reading is part of a paid plan's included allowance.
+	assert_eq!(meter.reserve(first).await.unwrap_err(), ProblemCode::EntitlementRequired);
+	let now = chrono::Utc::now();
+	openbudget_db::NewEntitlement {
+		user_id: account_id,
+		source: "stripe".into(),
+		external_id: "sub_reader_meter".into(),
+		status: "active".into(),
+		plan_id: Some(crate::billing::PLUS_PLAN_ID.to_owned()),
+		current_period_start: now - chrono::TimeDelta::days(1),
+		current_period_end: now + chrono::TimeDelta::days(29),
+		provider_event_at: None,
+	}
+	.insert(&db)
+	.await
+	.unwrap();
 	let lease = meter.reserve(first).await.unwrap();
 	assert!(!lease.expired());
 	meter.settle(first, Settlement::Charged(USAGE)).await.unwrap();
