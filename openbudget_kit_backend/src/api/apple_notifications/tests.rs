@@ -132,6 +132,11 @@ async fn anything_apple_did_not_sign_for_this_app_is_refused_body() {
 	}
 	// Issued in the future.
 	assert!(verify(&keys, &notice(CONSENT_REVOKED), &audiences(), 1_764_000_000).await.is_none());
+	// Too old: a day after it was issued it is no longer read.
+	let issued = 1_765_000_000;
+	let last = issued + super::MAX_NOTICE_AGE_SECONDS;
+	assert!(verify(&keys, &notice(CONSENT_REVOKED), &audiences(), last).await.is_some());
+	assert!(verify(&keys, &notice(CONSENT_REVOKED), &audiences(), last + 1).await.is_none());
 }
 
 async fn state_with_apple() -> BackendState {
@@ -145,6 +150,7 @@ async fn state_with_apple() -> BackendState {
 	)
 	.unwrap();
 	state.apple_keys = Arc::new(TestKeys::default());
+	crate::api::guide::clock::pin(&state, chrono::DateTime::from_timestamp(NOW, 0));
 	state
 }
 
@@ -225,10 +231,26 @@ async fn a_withdrawn_consent_signs_the_linked_account_out_everywhere_body() {
 	assert_eq!(post(&state, "text/plain", "nonsense".into()).await, StatusCode::BAD_REQUEST);
 	assert!(live(&sessions[0]).await);
 
-	// Apple's JSON body works as well as a form.
+	// Apple's JSON body works as well as a form. A withdrawn consent ends
+	// sessions but leaves personal access tokens.
+	let pat = crate::api::agent_tokens::create(&state.db, account.unwrap(), "cli", false, false)
+		.await
+		.unwrap()
+		.token;
+	let pat_works = || {
+		let state = state.clone();
+		let pat = pat.clone();
+		async move {
+			crate::api::agent_tokens::authenticate(&state.db, &pat, chrono::Utc::now())
+				.await
+				.unwrap()
+				.is_some()
+		}
+	};
 	let body = json!({"payload": notice(CONSENT_REVOKED)}).to_string();
-	assert_eq!(post(&state, "application/json", body).await, StatusCode::OK);
+	assert_eq!(post(&state, "application/json", body.clone()).await, StatusCode::OK);
 	assert!(!live(&sessions[0]).await);
+	assert!(pat_works().await);
 	assert!(live(&sessions[1]).await);
 	let (status, _) = (
 		crate::api::router::<()>(state.clone())
@@ -275,12 +297,21 @@ async fn a_withdrawn_consent_signs_the_linked_account_out_everywhere_body() {
 	};
 	let again = again.token.expose().to_owned();
 	assert!(live(&again).await);
+	// The same notice delivered again is answered but not applied again.
+	assert_eq!(post(&state, "application/json", body).await, StatusCode::OK);
+	assert!(live(&again).await);
 	let deleted = json!({"payload": notice(ACCOUNT_DELETE)}).to_string();
 	assert_eq!(post(&state, "application/json", deleted.clone()).await, StatusCode::OK);
 	assert!(!live(&again).await);
+	assert!(!pat_works().await);
 	assert!(live(&sessions[1]).await);
 	assert_eq!(links().await, 0);
 	assert_eq!(post(&state, "application/json", deleted).await, StatusCode::OK);
+
+	// A day after it was issued, a notice is refused.
+	crate::api::guide::clock::pin(&state, chrono::DateTime::from_timestamp(1_765_000_000 + super::MAX_NOTICE_AGE_SECONDS + 1, 0));
+	let late = json!({"payload": notice(ACCOUNT_DELETE)}).to_string();
+	assert_eq!(post(&state, "application/json", late).await, StatusCode::BAD_REQUEST);
 }
 
 #[test]

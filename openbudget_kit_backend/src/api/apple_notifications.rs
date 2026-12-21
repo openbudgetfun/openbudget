@@ -28,6 +28,9 @@ use ring::signature::RSA_PKCS1_2048_8192_SHA256;
 use ring::signature::RsaPublicKeyComponents;
 use serde_json::Value;
 
+use openbudget_db::AppleNotice;
+use openbudget_db::NewAppleNotice;
+
 use super::state::BackendState;
 
 /// The issuer of Apple's notices.
@@ -40,6 +43,9 @@ pub const SERVICES_ID_SETTING: &str = "APPLE_SERVICES_ID";
 pub const MAX_BODY_BYTES: usize = 16 * 1024;
 const KEYS_KEPT_FOR: Duration = Duration::from_secs(60 * 60);
 const ALLOWED_CLOCK_SKEW_SECONDS: i64 = 5 * 60;
+/// How old a notice may be: older ones are refused, and applied ones are
+/// remembered this long, so each is applied at most once.
+pub const MAX_NOTICE_AGE_SECONDS: i64 = 24 * 60 * 60;
 
 /// Apple's published signing keys (a JWKS document). Tests replace it.
 #[async_trait]
@@ -92,10 +98,13 @@ impl AppleKeys for FetchAppleKeys {
 pub struct Notice {
 	pub kind: String,
 	pub subject: String,
+	/// When Apple issued it, in seconds since the epoch.
+	pub issued: i64,
 }
 
 /// The notice `payload` carries, when Apple signed it for one of
-/// `audiences`; otherwise `None`.
+/// `audiences` no more than [`MAX_NOTICE_AGE_SECONDS`] before `now`;
+/// otherwise `None`.
 pub async fn verify(
 	keys: &dyn AppleKeys,
 	payload: &str,
@@ -141,7 +150,7 @@ pub async fn verify(
 		return None;
 	}
 	let issued = claims.get("iat").and_then(Value::as_i64)?;
-	if issued > now + ALLOWED_CLOCK_SKEW_SECONDS {
+	if issued > now + ALLOWED_CLOCK_SKEW_SECONDS || issued < now - MAX_NOTICE_AGE_SECONDS {
 		return None;
 	}
 	let events = match claims.get("events")? {
@@ -151,6 +160,7 @@ pub async fn verify(
 	Some(Notice {
 		kind: events.get("type").and_then(Value::as_str)?.to_owned(),
 		subject: events.get("sub").and_then(Value::as_str)?.to_owned(),
+		issued,
 	})
 }
 
@@ -212,6 +222,9 @@ async fn apply(state: &BackendState, notice: &Notice) -> Result<(), ()> {
 			.map_err(|_| ())?;
 		state.invalidate_user_sessions(identity.account_id);
 		if deleted {
+			crate::api::agent_oauth::end_outside_access(state, identity.account_id, &RequestInfo::default())
+				.await
+				.map_err(|_| ())?;
 			let id = identity.id;
 			leptoskit_auth::Identity::query()
 				.filter(|row| row.id.eq(id))
@@ -238,14 +251,59 @@ pub async fn handle(State(state): State<BackendState>, body: Bytes) -> Response 
 		return StatusCode::BAD_REQUEST.into_response();
 	};
 	let keys: Arc<dyn AppleKeys> = state.apple_keys.clone();
-	let Some(notice) = verify(keys.as_ref(), &payload, &audiences, chrono::Utc::now().timestamp()).await
-	else {
+	let now = crate::api::guide::clock::now(&state);
+	let Some(notice) = verify(keys.as_ref(), &payload, &audiences, now.timestamp()).await else {
 		return StatusCode::BAD_REQUEST.into_response();
 	};
+	let payload_hash = BackendState::sha256_hex(payload.trim().as_bytes());
+	match first_delivery(&state, &payload_hash, &notice, now).await {
+		Ok(true) => {}
+		Ok(false) => return StatusCode::OK.into_response(),
+		Err(()) => return StatusCode::SERVICE_UNAVAILABLE.into_response(),
+	}
 	match apply(&state, &notice).await {
 		Ok(()) => StatusCode::OK.into_response(),
-		Err(()) => StatusCode::SERVICE_UNAVAILABLE.into_response(),
+		Err(()) => {
+			// Not applied: let Apple's retry apply it.
+			let _ = AppleNotice::query()
+				.filter(|n| n.payload_hash.eq(payload_hash))
+				.delete(&state.db)
+				.await;
+			StatusCode::SERVICE_UNAVAILABLE.into_response()
+		}
 	}
+}
+
+/// Records the notice as handled, removing records past their window, and
+/// says whether this is its first delivery.
+async fn first_delivery(
+	state: &BackendState,
+	payload_hash: &str,
+	notice: &Notice,
+	now: chrono::DateTime<chrono::Utc>,
+) -> Result<bool, ()> {
+	AppleNotice::query()
+		.filter(|n| n.expires_at.lte(now))
+		.delete(&state.db)
+		.await
+		.map_err(|_| ())?;
+	let expires_at = chrono::DateTime::from_timestamp(notice.issued + MAX_NOTICE_AGE_SECONDS, 0).ok_or(())?;
+	let seen = AppleNotice::query()
+		.filter(|n| n.payload_hash.eq(payload_hash.to_owned()))
+		.count(&state.db)
+		.await
+		.map_err(|_| ())?;
+	if seen > 0 {
+		return Ok(false);
+	}
+	// A concurrent delivery that recorded it first fails this insert.
+	Ok(NewAppleNotice {
+		payload_hash: payload_hash.to_owned(),
+		expires_at,
+	}
+	.insert(&state.db)
+	.await
+	.is_ok())
 }
 
 #[cfg(test)]
