@@ -693,7 +693,10 @@ async fn goal_unauthenticated_calls_fail_before_any_write() {
 		AUTH_REQUIRED,
 	);
 	expect_code(anonymous(state, "envelopeGoal", "delete", json!({"goalId": goal.id.to_string()})).await, AUTH_REQUIRED);
-	assert_eq!(goals_of(&book, &book.entity).await.len(), 1);
+	let goals = goals_of(&book, &book.entity).await;
+	assert_eq!(goals.len(), 1);
+	assert_eq!(goals[0].id, goal.id);
+	assert_eq!(goals[0].amount_minor, 1000);
 }
 
 // ---- envelope_reassign_test ----

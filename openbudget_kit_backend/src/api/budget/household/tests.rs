@@ -13,6 +13,7 @@
 
 mod accounts;
 mod boundaries;
+mod followup;
 mod budget;
 mod catalogue;
 mod entities;
