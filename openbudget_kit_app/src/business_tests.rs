@@ -160,6 +160,10 @@ fn answer(path: &str, body: &Value) -> Value {
 			json!([{"id": "c1", "entityId": "book", "title": "Holiday money"}])
 		}
 		"agent/listProposals" => json!([]),
+		"agent/getUsage" => json!({
+			"provider": "zen", "allowanceMicroUsd": 5_000_000, "usedMicroUsd": 0,
+			"periodEnd": null, "conversationsLeft": null
+		}),
 		_ => panic!("unexpected request to {path}: {body}"),
 	}
 }
