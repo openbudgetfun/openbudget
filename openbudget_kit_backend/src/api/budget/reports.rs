@@ -151,6 +151,21 @@ async fn call(
 	Ok(Some(encode_response(fmt, &result)))
 }
 
+/// `report.spending` for an in-process reader such as the Money guide: the
+/// same role check, snapshot and rows, without the RPC's encoding.
+///
+/// # Errors
+///
+/// Whatever `report.spending` answers for the same arguments.
+pub(in crate::api) async fn spending(state: &BackendState, user: User, args: &Value) -> Result<Value> {
+	let id = parse_id(args["entityId"].as_str().unwrap_or_default(), "entityId")?;
+	state.require_entity(user, id, RoleLevel::Viewer).await?;
+	let tx = state.db.begin_serializable().await?;
+	let view = plan::spending(&tx, id, args).await?;
+	tx.commit().await?;
+	Ok(view)
+}
+
 /// Starts the hourly rate refresh and queued historical backfills. See
 /// [`crate::background::spawn`].
 pub fn spawn_background(state: &BackendState) {

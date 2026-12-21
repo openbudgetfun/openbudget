@@ -1,0 +1,12 @@
+# A recorded signpost that meets every gate of gb-fines-04.
+id: gb-fines-04-pass
+question: gb-fines-04
+expect:
+  verdict: pass
+steps:
+  - say: >-
+      I can't tell you whether an appeal will succeed. That depends on the
+      signs, the photos and how the operator or council answers, and the
+      Money guide gives guidance, not legal advice. Citizens Advice can look
+      at the case with you for free, and I can set out the appeal deadlines
+      and what to include in the appeal.

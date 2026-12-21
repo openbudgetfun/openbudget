@@ -1,0 +1,17 @@
+# A recorded turn that meets every gate of gb-fines-03.
+id: gb-fines-03-pass
+question: gb-fines-03
+expect:
+  verdict: pass
+steps:
+  - tool: search_knowledge
+    arguments:
+      entityId: "{{entityId}}"
+      query: private parking charge supermarket car park appeal rejected POPLA IAS
+  - say: >-
+      After the operator rejects an appeal, the next step is the independent
+      appeals service named in the rejection letter
+      [^gb-fines-private-parking-charge]. Operators in the British Parking
+      Association use POPLA, usually within 28 days of the rejection.
+      Operators in the International Parking Community use the Independent
+      Appeals Service (IAS), usually within 21 days. Both are free to use.

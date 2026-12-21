@@ -1,0 +1,234 @@
+//! The view tools of an entity-scoped guide conversation: a server-resolved
+//! envelope funding dataset, a clarifying question with answer buttons, and
+//! the Agent UI Markdown reference.
+//!
+//! A model-authored document is untrusted: it travels as `document` with
+//! `documentTrust: "model"`, and the app checks it before showing it. The
+//! figures come only from the server-resolved `data`, never from the
+//! document, and a view cannot apply a proposal.
+
+use leptoskit_auth::Account as AuthAccount;
+use openbudget_db::Entity;
+use openbudget_db::Id;
+use serde_json::Value;
+use serde_json::json;
+
+use crate::api::codec::ApiError;
+use crate::api::state::BackendState;
+use crate::api::state::RoleLevel;
+
+/// The tools whose result carries a `view` the app can show.
+pub const VIEW_TOOL_NAMES: [&str; 2] = ["compose_budget_view", "ask_budget_question"];
+
+/// The most views one turn may attach.
+pub const MAX_VIEWS_PER_TURN: usize = 3;
+
+/// The most rows a funding view carries.
+const MAX_ROWS: usize = 50;
+
+/// The Agent UI Markdown language reference, pinned for the shipped
+/// renderer registry.
+pub const AGENT_UI_REFERENCE: &str = include_str!("data/agent_ui_reference.md");
+
+/// `{"reference": ...}`, for an entity the caller may read.
+///
+/// # Errors
+///
+/// `ValidationException` for any argument.
+pub async fn ui_reference(state: &BackendState, user_id: Id<AuthAccount>, entity_id: Id<Entity>, args: &Value) -> Result<Value, ApiError> {
+	if args.as_object().is_some_and(|a| !a.is_empty()) {
+		return Err(ApiError::validation("This tool takes no arguments."));
+	}
+	state.require_entity(user_id, entity_id, RoleLevel::Viewer).await?;
+	Ok(json!({"reference": AGENT_UI_REFERENCE}))
+}
+
+/// Amounts written the way the earlier server wrote them for the model:
+/// plain minor units with the currency's decimals, then the code.
+#[must_use]
+pub fn format_amount(minor: i64, currency_code: &str) -> String {
+	let decimals = openbudget_money::currency_for_code(currency_code).map_or(2, |c| c.decimals);
+	format!("{} {currency_code}", openbudget_money::format_minor_units(minor, decimals))
+}
+
+fn invalid_view() -> ApiError {
+	ApiError::validation("Invalid budget view specification.")
+}
+
+/// The envelope funding view for one month of the conversation's entity.
+///
+/// # Errors
+///
+/// `ValidationException` for a specification outside the schema.
+pub async fn compose_budget_view(
+	state: &BackendState,
+	user_id: Id<AuthAccount>,
+	entity_id: Id<Entity>,
+	args: &Value,
+) -> Result<Value, ApiError> {
+	const ALLOWED: [&str; 6] = ["dataset", "fields", "month", "filter", "order", "document"];
+	const FIELDS: [&str; 3] = ["assignedMinor", "availableMinor", "goalUnderfundedMinor"];
+	let object = args.as_object().ok_or_else(invalid_view)?;
+	if object.keys().any(|k| !ALLOWED.contains(&k.as_str())) || args["dataset"] != "envelope_funding" {
+		return Err(invalid_view());
+	}
+	let fields: Vec<&str> = match args["fields"].as_array() {
+		Some(items) if !items.is_empty() && items.len() <= 3 => {
+			let mut out = Vec::new();
+			for item in items {
+				let Some(name) = item.as_str().filter(|n| FIELDS.contains(n)) else {
+					return Err(invalid_view());
+				};
+				if out.contains(&name) {
+					return Err(invalid_view());
+				}
+				out.push(name);
+			}
+			out
+		}
+		_ => return Err(invalid_view()),
+	};
+	let filter = args["filter"].as_str().filter(|f| ["all", "underfunded"].contains(f)).ok_or_else(invalid_view)?;
+	let order = args["order"]
+		.as_str()
+		.filter(|o| ["name", "underfundedDescending"].contains(o))
+		.ok_or_else(invalid_view)?;
+	let document = match args.get("document") {
+		None | Some(Value::Null) => None,
+		Some(Value::String(d)) if d.chars().count() <= 4096 => Some(d.clone()),
+		Some(_) => return Err(invalid_view()),
+	};
+	let (entity, _) = state.require_entity(user_id, entity_id, RoleLevel::Viewer).await?;
+	let month = match args.get("month") {
+		None | Some(Value::Null) => super::tools::current_month(&entity),
+		Some(value) => super::tools::month_arg(value, "month")?,
+	};
+	let data = crate::api::budget::build_budget_month_json(state, &entity, month).await?;
+	let currency = data.currency_code.clone();
+	let mut rows: Vec<_> = data
+		.envelopes
+		.into_iter()
+		.filter(|row| filter != "underfunded" || row.underfunded_minor > 0)
+		.collect();
+	rows.sort_by(|a, b| {
+		let amount = b.underfunded_minor.cmp(&a.underfunded_minor);
+		if order == "underfundedDescending" && amount.is_ne() {
+			return amount;
+		}
+		a.envelope.name.cmp(&b.envelope.name).then_with(|| a.envelope.id.cmp(&b.envelope.id))
+	});
+	let has = |f: &str| fields.contains(&f);
+	let shown = &rows[..rows.len().min(MAX_ROWS)];
+	let result_rows: Vec<Value> = shown
+		.iter()
+		.map(|row| {
+			let mut out = json!({"id": row.envelope.id, "name": row.envelope.name});
+			if has("assignedMinor") {
+				out["assignedMinor"] = json!(row.allocated_minor.to_string());
+				out["assignedDisplay"] = json!(format_amount(row.allocated_minor, &currency));
+			}
+			if has("availableMinor") {
+				out["availableMinor"] = json!(row.available_minor.to_string());
+				out["availableDisplay"] = json!(format_amount(row.available_minor, &currency));
+			}
+			if has("goalUnderfundedMinor") {
+				out["goalUnderfundedMinor"] = json!(row.underfunded_minor.to_string());
+				out["goalUnderfundedDisplay"] = json!(format_amount(row.underfunded_minor, &currency));
+			}
+			out
+		})
+		.collect();
+	let fallback_rows: Vec<String> = shown
+		.iter()
+		.map(|row| {
+			let mut parts = Vec::new();
+			if has("assignedMinor") {
+				parts.push(format!("assigned {}", format_amount(row.allocated_minor, &currency)));
+			}
+			if has("availableMinor") {
+				parts.push(format!("available {}", format_amount(row.available_minor, &currency)));
+			}
+			if has("goalUnderfundedMinor") {
+				parts.push(format!("goal underfunded {}", format_amount(row.underfunded_minor, &currency)));
+			}
+			format!("{}: {}.", row.envelope.name, parts.join("; "))
+		})
+		.collect();
+	let truncated = rows.len() > MAX_ROWS;
+	let text_fallback = if rows.is_empty() {
+		format!("No envelopes match for {month} ({currency}).")
+	} else {
+		format!(
+			"Envelope funding for {month} ({currency}):\n{}{}",
+			fallback_rows.join("\n"),
+			if truncated { "\nShowing the first 50 matches." } else { "" }
+		)
+	};
+	Ok(json!({
+		"view": {
+			"version": 1,
+			"dataset": "envelope_funding",
+			"fields": fields,
+			"period": {"month": month},
+			"currencyCode": currency,
+			"source": {"type": "budget_month", "entityId": entity_id.to_string()},
+			"filter": filter,
+			"order": order,
+			"truncated": truncated,
+			"textFallback": text_fallback,
+			"document": document,
+			"documentTrust": "model",
+			"data": {"envelopes": result_rows},
+		}
+	}))
+}
+
+/// One clarifying question with answer buttons. Pressing one sends the
+/// answer as the next message, never a change to the budget.
+///
+/// # Errors
+///
+/// `ValidationException` for a question outside the schema.
+pub async fn ask_budget_question(
+	state: &BackendState,
+	user_id: Id<AuthAccount>,
+	entity_id: Id<Entity>,
+	args: &Value,
+) -> Result<Value, ApiError> {
+	const ALLOWED: [&str; 3] = ["question", "document", "textFallback"];
+	let invalid = || ApiError::validation("Invalid clarifying question.");
+	let object = args.as_object().ok_or_else(invalid)?;
+	if object.keys().any(|k| !ALLOWED.contains(&k.as_str())) {
+		return Err(invalid());
+	}
+	let question = args["question"]
+		.as_str()
+		.filter(|q| !q.trim().is_empty() && q.chars().count() <= 500)
+		.ok_or_else(invalid)?;
+	let document = args["document"]
+		.as_str()
+		.filter(|d| d.chars().count() <= 4096 && d.contains("action=\"ask\""))
+		.ok_or_else(invalid)?;
+	let fallback = args["textFallback"]
+		.as_str()
+		.filter(|f| !f.trim().is_empty() && f.chars().count() <= 2000)
+		.ok_or_else(invalid)?;
+	state.require_entity(user_id, entity_id, RoleLevel::Viewer).await?;
+	Ok(json!({
+		"view": {
+			"version": 1,
+			"dataset": "budget_question",
+			"source": {"type": "budget_conversation", "entityId": entity_id.to_string()},
+			"question": question.trim(),
+			"textFallback": fallback.trim(),
+			"document": document,
+			"documentTrust": "model",
+		}
+	}))
+}
+
+/// The `view` of a tool result, if it carries one.
+#[must_use]
+pub fn view_from(output: &str) -> Option<Value> {
+	serde_json::from_str::<Value>(output).ok()?.get("view").cloned()
+}

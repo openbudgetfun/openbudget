@@ -12,22 +12,12 @@ use openbudget_core::guidance::GUIDANCE_DISCLAIMER;
 use openbudget_core::guidance::SPENDING_CUTS_EMAIL_PRIVACY_NOTE;
 use openbudget_db::AgentAccessToken;
 use openbudget_db::AgentConversation;
-use openbudget_db::AgentMessage;
 use openbudget_db::AgentProposal;
 use openbudget_db::AgentView;
 use openbudget_db::Entity;
-use openbudget_db::Envelope;
 use openbudget_db::Id;
-use openbudget_db::MonthlyAllocation;
 use openbudget_db::NewAgentAccessToken;
-use openbudget_db::NewAgentConversation;
-use openbudget_db::NewAgentMessage;
-use openbudget_db::NewAgentProposal;
 use openbudget_db::NewAgentView;
-use openbudget_db::NewLifeGoal;
-use openbudget_db::NewLifePreference;
-use openbudget_db::NewMonthlyAllocation;
-use openbudget_db::TransactionLine;
 use serde_json::Value;
 use serde_json::json;
 use uuid::Uuid;
@@ -36,12 +26,9 @@ use crate::api::codec::ApiError;
 use crate::api::codec::WireFormat;
 use crate::api::codec::decode_body;
 use crate::api::codec::encode_response;
-use crate::api::spending_cuts::set_target_for_entity;
 use crate::api::state::BackendState;
 use crate::api::state::RoleLevel;
-use crate::api::state::envelope_in;
 use crate::api::state::parse_id;
-use crate::api::state::transaction_line_with_header;
 
 fn s_opt<'a>(v: &'a Value, k: &str) -> Option<&'a str> {
 	v.get(k).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty())
@@ -109,6 +96,7 @@ pub async fn save_agent_view(
 }
 
 /// Creates a pending proposal row (used by both in-app chat and MCP `propose_*` tools).
+/// Tax kinds record the rules version of the budget's pack for this tax year.
 pub async fn create_proposal(
 	state: &BackendState,
 	user_id: Id<AuthAccount>,
@@ -118,209 +106,34 @@ pub async fn create_proposal(
 	payload: &Value,
 	summary: &str,
 ) -> Result<AgentProposal, ApiError> {
-	Ok(NewAgentProposal {
+	let rules_version = match kind {
+		"setTransactionTaxCategory" | "setEnvelopeTaxCategory" => {
+			let (entity, _) = state.require_entity(user_id, entity_id, RoleLevel::Viewer).await?;
+			super::guide::tools::tax_rules_version(&entity).ok()
+		}
+		_ => None,
+	};
+	super::guide::proposals::create(
+		state,
 		user_id,
 		entity_id,
 		conversation_id,
-		kind: kind.to_owned(),
-		payload_json: serde_json::to_string(payload).unwrap_or_else(|_| "{}".to_owned()),
-		summary: summary.to_owned(),
-		status: "pending".to_owned(),
-		rules_version: Some("2026.1".to_owned()),
-		resolved_at: None,
-	}
-	.insert(&state.db)
-	.await?)
+		kind,
+		payload,
+		summary,
+		rules_version,
+	)
+	.await
 }
 
-/// Applies a pending proposal's mutation cleanly against `openbudget_db`.
+/// Applies a pending proposal: the claim and its effect commit together, so
+/// two concurrent applies cannot both move the money.
 pub async fn apply_proposal_record(
 	state: &BackendState,
 	user_id: Id<AuthAccount>,
-	mut proposal: AgentProposal,
+	proposal: AgentProposal,
 ) -> Result<AgentProposal, ApiError> {
-	if proposal.status != "pending" {
-		return Err(ApiError::validation("Proposal is already resolved."));
-	}
-	// Tax coding is a books task; every other kind moves money or edits the
-	// plan. This follows the services each kind went through in the earlier
-	// server.
-	let needed = match proposal.kind.as_str() {
-		"setTransactionTaxCategory" | "setEnvelopeTaxCategory" => RoleLevel::Books,
-		_ => RoleLevel::Editor,
-	};
-	let (entity, _) = state
-		.require_entity(user_id, proposal.entity_id, needed)
-		.await?;
-	let payload: Value = serde_json::from_str(&proposal.payload_json)
-		.map_err(|_| ApiError::validation("Proposal payload is invalid JSON."))?;
-
-	match proposal.kind.as_str() {
-		"moveMoney" => {
-			let from_id: Id<Envelope> = parse_id(
-				s_opt(&payload, "fromEnvelopeId").unwrap_or_default(),
-				"fromEnvelopeId",
-			)?;
-			let to_id: Id<Envelope> = parse_id(
-				s_opt(&payload, "toEnvelopeId").unwrap_or_default(),
-				"toEnvelopeId",
-			)?;
-			let month = payload
-				.get("month")
-				.and_then(Value::as_i64)
-				.ok_or_else(|| ApiError::validation("month is required"))? as i32;
-			let amount = payload
-				.get("amountMinor")
-				.and_then(Value::as_i64)
-				.ok_or_else(|| ApiError::validation("amountMinor is required"))?;
-			for env_id in [from_id, to_id] {
-				envelope_in(&state.db, proposal.entity_id, env_id).await?;
-			}
-			adjust_allocation(state, proposal.entity_id, from_id, month, -amount).await?;
-			adjust_allocation(state, proposal.entity_id, to_id, month, amount).await?;
-		}
-		"setTransactionTaxCategory" => {
-			let line_id: Id<TransactionLine> = parse_id(
-				s_opt(&payload, "transactionLineId").unwrap_or_default(),
-				"transactionLineId",
-			)?;
-			// The line must belong to the proposal's budget; one from another
-			// budget answers as missing.
-			let (_, header) = transaction_line_with_header(&state.db, line_id).await?;
-			if header.entity_id != proposal.entity_id {
-				return Err(ApiError::not_found("Transaction line not found."));
-			}
-			// The tax writer checks the code, takes the register's locks and
-			// writes the audit, exactly as coding the line in the app does.
-			let mut input = json!({
-				"transactionLineId": line_id.to_string(),
-				"businessUsePercent": payload.get("businessUsePercent").cloned().unwrap_or(Value::Null),
-			});
-			match s_opt(&payload, "code") {
-				Some(code) => input["taxCategoryCode"] = json!(code),
-				None => input["clearTaxCategoryCode"] = json!(true),
-			}
-			crate::api::tax::call(state, user_id, "setLineTax", &input).await?;
-		}
-		"setEnvelopeTaxCategory" => {
-			let env_id: Id<Envelope> = parse_id(
-				s_opt(&payload, "envelopeId").unwrap_or_default(),
-				"envelopeId",
-			)?;
-			envelope_in(&state.db, proposal.entity_id, env_id).await?;
-			crate::api::tax::call(
-				state,
-				user_id,
-				"setEnvelopeTaxCategory",
-				&json!({
-					"envelopeId": env_id.to_string(),
-					"code": payload.get("code").cloned().unwrap_or(Value::Null),
-				}),
-			)
-			.await?;
-		}
-		"rememberPreference" => {
-			let topic = s_opt(&payload, "topic").unwrap_or("spending").to_owned();
-			let statement = s_opt(&payload, "statement")
-				.unwrap_or(&proposal.summary)
-				.to_owned();
-			let importance = payload
-				.get("importance")
-				.and_then(Value::as_i64)
-				.unwrap_or(50) as i32;
-			NewLifePreference {
-				entity_id: proposal.entity_id,
-				topic,
-				statement,
-				importance,
-				question_key: s_opt(&payload, "questionKey").map(str::to_owned),
-			}
-			.insert(&state.db)
-			.await?;
-		}
-		"setGoal" => {
-			let req = payload.get("request").unwrap_or(&payload);
-			let kind = s_opt(req, "kind").unwrap_or("custom").to_owned();
-			let title = s_opt(req, "title").unwrap_or(&proposal.summary).to_owned();
-			let target_minor = req.get("targetMinor").and_then(Value::as_i64).unwrap_or(0);
-			let months = req.get("months").and_then(Value::as_i64).unwrap_or(12) as i32;
-			let target_date = Utc::now() + Duration::days(i64::from(months.max(1)) * 30);
-			NewLifeGoal {
-				entity_id: proposal.entity_id,
-				envelope_id: None,
-				kind,
-				title,
-				target_minor,
-				currency_code: entity.base_currency_code.clone(),
-				target_date,
-				answers_json: req.to_string(),
-				growth_bps: 0,
-			}
-			.insert(&state.db)
-			.await?;
-		}
-		"setSpendingCutTarget" => {
-			let monthly_target_minor = payload
-				.get("monthlyTargetMinor")
-				.and_then(Value::as_i64)
-				.ok_or_else(|| ApiError::validation("monthlyTargetMinor is required."))?;
-			let baseline_window_days = payload
-				.get("baselineWindowDays")
-				.and_then(Value::as_i64)
-				.map(|v| v as i32);
-			let reset_baseline = payload
-				.get("resetBaseline")
-				.and_then(Value::as_bool)
-				.unwrap_or(false);
-			let note = s_opt(&payload, "note").map(str::to_owned);
-			let _ = set_target_for_entity(
-				state,
-				&entity,
-				monthly_target_minor,
-				baseline_window_days,
-				reset_baseline,
-				note,
-			)
-			.await?;
-		}
-		other => {
-			return Err(ApiError::validation(format!(
-				"Unsupported proposal kind: {other}"
-			)));
-		}
-	}
-
-	proposal.status = "applied".to_owned();
-	proposal.resolved_at = Some(Utc::now());
-	proposal.save(&state.db).await?;
-	Ok(proposal)
-}
-
-async fn adjust_allocation(
-	state: &BackendState,
-	entity_id: Id<Entity>,
-	envelope_id: Id<Envelope>,
-	month: i32,
-	delta: i64,
-) -> Result<(), ApiError> {
-	if let Some(mut existing) = MonthlyAllocation::query()
-		.filter(|a| a.entity_id.eq(entity_id) & a.envelope_id.eq(envelope_id) & a.month.eq(month))
-		.first(&state.db)
-		.await?
-	{
-		existing.allocated_minor += delta;
-		existing.save(&state.db).await?;
-	} else {
-		NewMonthlyAllocation {
-			entity_id,
-			envelope_id,
-			month,
-			allocated_minor: delta,
-		}
-		.insert(&state.db)
-		.await?;
-	}
-	Ok(())
+	super::guide::proposals::apply(state, user_id, proposal.id).await
 }
 
 /// Dispatches `agent/*`, `agentToken/*`, `agentOAuth/*`, `agentView/*`, `privateAi/*`.
@@ -340,173 +153,9 @@ pub async fn handle_agent_domain(
 			let report = super::history::usage(state, user_id, &args).await?;
 			Ok(encode_response(fmt, &report))
 		}
-		("agent", "listConversations") => {
-			let eid = parse_id(s_opt(&args, "entityId").unwrap_or_default(), "entityId")?;
-			let _ = state.require_entity(user_id, eid, RoleLevel::Viewer).await?;
-			let mut rows = AgentConversation::query()
-				.filter(|c| c.entity_id.eq(eid) & c.user_id.eq(user_id))
-				.all(&state.db)
-				.await?;
-			rows.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
-			let out: Vec<Value> = rows
-				.into_iter()
-				.map(|c| {
-					json!({
-						"id": c.id.to_string(),
-						"userId": c.user_id.to_string(),
-						"entityId": c.entity_id.to_string(),
-						"title": c.title,
-						"createdAt": c.created_at.to_rfc3339(),
-						"updatedAt": c.updated_at.to_rfc3339(),
-					})
-				})
-				.collect();
+		("agent", method) if super::guide::handles(method) => {
+			let out = super::guide::dispatch(state, user_id, method, &args).await?;
 			Ok(encode_response(fmt, &out))
-		}
-		("agent", "getMessages") => {
-			let cid: Id<AgentConversation> = parse_id(
-				s_opt(&args, "conversationId").unwrap_or_default(),
-				"conversationId",
-			)?;
-			let conv = AgentConversation::query()
-				.filter(|c| c.id.eq(cid) & c.user_id.eq(user_id))
-				.first(&state.db)
-				.await?
-				.ok_or_else(|| ApiError::not_found("Conversation not found."))?;
-			// A member removed from the budget no longer reads its guide history.
-			state.require_entity(user_id, conv.entity_id, RoleLevel::Viewer).await?;
-			let mut msgs = AgentMessage::query()
-				.filter(|m| m.conversation_id.eq(conv.id))
-				.all(&state.db)
-				.await?;
-			msgs.sort_by_key(|m| m.created_at);
-			let out: Vec<Value> = msgs
-				.into_iter()
-				.map(|m| {
-					json!({
-						"id": m.id.to_string(),
-						"conversationId": m.conversation_id.to_string(),
-						"role": m.role,
-						"content": m.content,
-						"citationsJson": m.citations_json,
-						"touchesTaxOrInvestment": m.touches_tax_or_investment,
-						"createdAt": m.created_at.to_rfc3339(),
-					})
-				})
-				.collect();
-			Ok(encode_response(fmt, &out))
-		}
-		("agent", "chatComplete") => {
-			let eid = parse_id(s_opt(&args, "entityId").unwrap_or_default(), "entityId")?;
-			let (entity, _) = state.require_entity(user_id, eid, RoleLevel::Viewer).await?;
-			let text = s_opt(&args, "message").unwrap_or_default();
-			let conv = if let Some(cid_raw) = s_opt(&args, "conversationId") {
-				let cid: Id<AgentConversation> = parse_id(cid_raw, "conversationId")?;
-				AgentConversation::query()
-					.filter(|c| c.id.eq(cid) & c.user_id.eq(user_id) & c.entity_id.eq(eid))
-					.first(&state.db)
-					.await?
-					.ok_or_else(|| ApiError::not_found("Conversation not found."))?
-			} else {
-				let title: String = text.chars().take(60).collect();
-				NewAgentConversation {
-					user_id,
-					entity_id: eid,
-					title: if title.is_empty() {
-						"Money guide".to_owned()
-					} else {
-						title
-					},
-				}
-				.insert(&state.db)
-				.await?
-			};
-			NewAgentMessage {
-				conversation_id: conv.id,
-				role: "user".to_owned(),
-				content: text.to_owned(),
-				tool_calls_json: None,
-				tool_call_id: None,
-				citations_json: None,
-				touches_tax_or_investment: false,
-			}
-			.insert(&state.db)
-			.await?;
-			let reply = format!(
-				"OpenBudget's native LeptosKit backend is ready for {} ({}). You can also connect Claude, ChatGPT, or Gemini over MCP at {}/mcp to review spending cuts or cross-check email receipts.\n\n{}",
-				entity.name, entity.base_currency_code, state.public_origin, GUIDANCE_DISCLAIMER
-			);
-			let assistant_msg = NewAgentMessage {
-				conversation_id: conv.id,
-				role: "assistant".to_owned(),
-				content: reply.clone(),
-				tool_calls_json: None,
-				tool_call_id: None,
-				citations_json: None,
-				touches_tax_or_investment: false,
-			}
-			.insert(&state.db)
-			.await?;
-			Ok(encode_response(
-				fmt,
-				&json!({
-					"conversationId": conv.id.to_string(),
-					"message": {
-						"id": assistant_msg.id.to_string(),
-						"conversationId": conv.id.to_string(),
-						"role": "assistant",
-						"content": reply,
-						"touchesTaxOrInvestment": false,
-						"createdAt": assistant_msg.created_at.to_rfc3339(),
-					},
-					"proposals": [],
-				}),
-			))
-		}
-		("agent", "listProposals") => {
-			let eid = parse_id(s_opt(&args, "entityId").unwrap_or_default(), "entityId")?;
-			let _ = state.require_entity(user_id, eid, RoleLevel::Viewer).await?;
-			let pending_only = args
-				.get("pendingOnly")
-				.and_then(Value::as_bool)
-				.unwrap_or(true);
-			let mut rows = AgentProposal::query()
-				.filter(|p| p.entity_id.eq(eid) & p.user_id.eq(user_id))
-				.all(&state.db)
-				.await?;
-			if pending_only {
-				rows.retain(|p| p.status == "pending");
-			}
-			rows.sort_by(|a, b| b.created_at.cmp(&a.created_at));
-			let out: Vec<Value> = rows.iter().map(proposal_json).collect();
-			Ok(encode_response(fmt, &out))
-		}
-		("agent", "applyProposal") => {
-			let pid: Id<AgentProposal> =
-				parse_id(s_opt(&args, "proposalId").unwrap_or_default(), "proposalId")?;
-			let proposal = AgentProposal::query()
-				.filter(|p| p.id.eq(pid) & p.user_id.eq(user_id))
-				.first(&state.db)
-				.await?
-				.ok_or_else(|| ApiError::not_found("Proposal not found."))?;
-			let resolved = apply_proposal_record(state, user_id, proposal).await?;
-			Ok(encode_response(fmt, &proposal_json(&resolved)))
-		}
-		("agent", "dismissProposal") => {
-			let pid: Id<AgentProposal> =
-				parse_id(s_opt(&args, "proposalId").unwrap_or_default(), "proposalId")?;
-			let mut proposal = AgentProposal::query()
-				.filter(|p| p.id.eq(pid) & p.user_id.eq(user_id))
-				.first(&state.db)
-				.await?
-				.ok_or_else(|| ApiError::not_found("Proposal not found."))?;
-			if proposal.status != "pending" {
-				return Err(ApiError::validation("Proposal is already resolved."));
-			}
-			proposal.status = "dismissed".to_owned();
-			proposal.resolved_at = Some(Utc::now());
-			proposal.save(&state.db).await?;
-			Ok(encode_response(fmt, &proposal_json(&proposal)))
 		}
 		("agentToken", "create") => {
 			let name = s_opt(&args, "name").unwrap_or("MCP client").to_owned();

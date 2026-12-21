@@ -1,0 +1,140 @@
+//! The guide's four tax reads, through the same tax methods the app calls
+//! (`api::tax::call`), so an answer in chat and the tax screen agree.
+//!
+//! On top of the figures each result carries the guidance block (rule
+//! version, maturity, perimeter), and a report or summary that lists the
+//! authority pages behind it names itself with `citeAs` so the reply can
+//! cite it. A country without a rule pack gets the universal answer.
+
+use leptoskit_auth::Account as AuthAccount;
+use openbudget_core::tax::model::TaxJurisdiction;
+use openbudget_db::Entity;
+use openbudget_db::Id;
+use serde_json::Value;
+use serde_json::json;
+
+use super::guidance;
+use super::jurisdiction;
+use super::jurisdiction::EntityShape;
+use super::jurisdiction::Jurisdiction;
+use crate::api::codec::ApiError;
+use crate::api::state::BackendState;
+use crate::api::state::RoleLevel;
+
+/// The tool names this module answers.
+pub const TOOLS: [&str; 4] = ["get_tax_report", "get_tax_summary", "get_tax_calendar", "list_tax_categories"];
+
+/// The calendar lists at most this many upcoming deadlines.
+const CALENDAR_LIMIT: usize = 10;
+
+/// Runs one of [`TOOLS`] for `user` on the budget in `args.entityId`.
+///
+/// # Errors
+///
+/// Whatever the tax method refuses with, including not found for a budget
+/// the caller cannot see.
+pub async fn call(state: &BackendState, user: Id<AuthAccount>, name: &str, args: &Value) -> Result<Value, ApiError> {
+	let raw = args.get("entityId").and_then(Value::as_str).unwrap_or_default();
+	let id = crate::api::state::parse_id::<Entity>(raw, "entityId")?;
+	let (entity, _) = state.require_entity(user, id, RoleLevel::Viewer).await?;
+	let pack = Jurisdiction::from_country_code(&entity.country_code);
+	let input = tax_input(name, &entity, args);
+	match name {
+		"get_tax_report" => {
+			let Some(_) = pack else {
+				return Ok(json!({
+					"jurisdictionState": "universal",
+					"use": "get_tax_summary",
+					"note": "No rule pack serves this country. Read get_tax_summary for the country-neutral totals.",
+					"guidance": today_block(state, &entity),
+				}));
+			};
+			let mut out = Box::pin(crate::api::tax::call(state, user, "getReport", &input)).await?;
+			let block = guidance::block(
+				&entity.country_code,
+				out.get("rulesVersion").and_then(Value::as_str),
+				out.get("maturity").and_then(Value::as_str),
+				false,
+			);
+			finish(&mut out, block, "report");
+			Ok(out)
+		}
+		"get_tax_summary" => {
+			let mut out = Box::pin(crate::api::tax::call(state, user, "getSummary", &input)).await?;
+			let rules_version = out.get("rulesVersion").and_then(Value::as_str).map(str::to_owned);
+			let block = guidance::block(&entity.country_code, rules_version.as_deref(), None, false);
+			// The summary's figures follow the pack's rule set for its year,
+			// so its sources are that rule set's; a universal summary has
+			// no pack and nothing to cite.
+			let start_year = out.get("startYear").and_then(Value::as_i64).and_then(|y| i32::try_from(y).ok());
+			if let (Some(_), Some(year), Some(jurisdiction)) =
+				(rules_version, start_year, TaxJurisdiction::from_country_code(&entity.country_code))
+				&& let Ok(rule_set) = openbudget_core::tax::rules::pack_for(jurisdiction).rule_set(year)
+				&& let Some(object) = out.as_object_mut()
+			{
+				object.insert("sources".into(), json!(rule_set.sources));
+			}
+			finish(&mut out, block, "summary");
+			Ok(out)
+		}
+		"get_tax_calendar" => {
+			let block = today_block(state, &entity);
+			if pack.is_none() {
+				let shape = EntityShape::from(&entity);
+				let year_end = jurisdiction::current_period(&shape, super::clock::now(state)).map(|p| p.last_day.to_string()).ok();
+				return Ok(json!({
+					"jurisdictionState": "universal",
+					"deadlines": [],
+					"taxYearEnd": year_end,
+					"guidance": block,
+				}));
+			}
+			let out = crate::api::tax::call(state, user, "listDeadlines", &input).await?;
+			let deadlines: Vec<Value> = out.as_array().map(|d| d.iter().take(CALENDAR_LIMIT).cloned().collect()).unwrap_or_default();
+			Ok(json!({
+				"jurisdictionState": block["jurisdictionState"].clone(),
+				"deadlines": deadlines,
+				"guidance": block,
+			}))
+		}
+		_ => {
+			let out = crate::api::tax::call(state, user, "listCategories", &input).await?;
+			Ok(json!({"categories": out, "guidance": today_block(state, &entity)}))
+		}
+	}
+}
+
+/// The tax method's input: the budget, and for a report or summary the
+/// tax year the model asked about (`startYear`, or the older `taxYear`).
+fn tax_input(name: &str, entity: &Entity, args: &Value) -> Value {
+	let mut input = json!({"entityId": entity.id.to_string()});
+	if matches!(name, "get_tax_report" | "get_tax_summary")
+		&& let Some(year) = args.get("startYear").or_else(|| args.get("taxYear")).filter(|v| !v.is_null())
+	{
+		input["startYear"] = year.clone();
+	}
+	input
+}
+
+/// The guidance block for the tax year today falls in.
+fn today_block(state: &BackendState, entity: &Entity) -> Value {
+	let shape = EntityShape::from(entity);
+	let year = jurisdiction::start_year_for(&shape, super::clock::now(state)).ok();
+	guidance::block(
+		&entity.country_code,
+		year.and_then(|y| guidance::rules_version_for(&entity.country_code, y)).as_deref(),
+		None,
+		false,
+	)
+}
+
+/// Adds the guidance block and, when the result lists sources, the key a
+/// reply cites it by (`report-2026`, `summary-2026`).
+fn finish(out: &mut Value, block: Value, prefix: &str) {
+	let Some(object) = out.as_object_mut() else { return };
+	object.insert("guidance".into(), block);
+	let has_sources = object.get("sources").and_then(Value::as_array).is_some_and(|s| !s.is_empty());
+	if let (true, Some(year)) = (has_sources, object.get("startYear").and_then(Value::as_i64)) {
+		object.insert("citeAs".into(), json!(format!("{prefix}-{year}")));
+	}
+}
