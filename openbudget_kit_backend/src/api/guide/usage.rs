@@ -65,6 +65,17 @@ pub const CONVERSATIONS_IN_MEDIAN: usize = 20;
 /// Rows one prune transaction deletes.
 pub const PRUNE_BATCH: usize = 1000;
 
+/// Below this much left, a chat or reader call does not start: $0.01, about
+/// one short chat turn. A call is charged what it cost, so starting one on
+/// less would spend past the allowance by nearly its whole cost.
+pub const MIN_CALL_MICRO_USD: i64 = 10_000;
+
+/// Expired holds one sweep charges.
+pub const EXPIRED_HOLD_BATCH: usize = 500;
+
+/// The model recorded for an expired hold charged without a report.
+pub const UNREPORTED_MODEL: &str = "unreported";
+
 /// The live state of a hold. The reader's own meter writes `active`.
 pub const RESERVED: &str = "reserved";
 pub const SETTLED: &str = "settled";
@@ -311,7 +322,8 @@ async fn live_holds(
 /// Holds allowance before dispatch. Replaying an attempt returns its row.
 ///
 /// A [`Purpose::PrivateAi`] hold is `hold_micro_usd`, the most the sealed
-/// request can cost, capped by what is left.
+/// request can cost, and is taken only when that much is left. Chat and
+/// reader calls need [`MIN_CALL_MICRO_USD`] left after live holds.
 ///
 /// # Errors
 ///
@@ -350,19 +362,30 @@ pub async fn reserve(
 			if holds.chat > 0 {
 				return Err(UsageError::ChatInFlight);
 			}
-			balance.min(chat_reservation_micro_usd())
-		}
-		Purpose::PrivateAi => {
+			// Live privacy and reader holds are spoken for.
 			let remaining = balance - holds.period_micro_usd;
-			if holds.private >= MAX_PRIVATE_HOLDS || remaining <= 0 {
+			if remaining < MIN_CALL_MICRO_USD {
 				return Err(errors::allowance_exhausted().into());
 			}
-			remaining.min(hold_micro_usd.unwrap_or(PRIVATE_RESERVATION_MICRO_USD).max(1))
+			remaining.min(chat_reservation_micro_usd())
+		}
+		Purpose::PrivateAi => {
+			// The relay sizes the hold from the body and the output cap, so it
+			// is the most the call can cost; it starts only when that is left.
+			let remaining = balance - holds.period_micro_usd;
+			let hold = hold_micro_usd.unwrap_or(PRIVATE_RESERVATION_MICRO_USD).max(1);
+			if holds.private >= MAX_PRIVATE_HOLDS || remaining < hold {
+				return Err(errors::allowance_exhausted().into());
+			}
+			hold
 		}
 		Purpose::Reader => {
 			let remaining = balance - holds.period_micro_usd;
 			let hold = reader_reservation_micro_usd();
-			if holds.reader >= max_reader_holds() || remaining <= 0 || (remaining < hold && holds.period_micro_usd > 0) {
+			if holds.reader >= max_reader_holds()
+				|| remaining < MIN_CALL_MICRO_USD
+				|| (remaining < hold && holds.period_micro_usd > 0)
+			{
 				return Err(errors::allowance_exhausted().into());
 			}
 			remaining.min(hold)
@@ -409,7 +432,8 @@ pub struct Charge<'a> {
 	/// `zen` unless the privacy enclave reports its own cost.
 	pub provider: &'a str,
 	pub model: Option<&'a str>,
-	/// The enclave's reported cost; the built-in provider is priced here.
+	/// The cost to record. The built-in provider is priced here when this is
+	/// `None`; an expired hold is charged its reserved amount.
 	pub cost_micro_usd: Option<i64>,
 }
 
@@ -475,10 +499,13 @@ pub async fn settle(
 		None => None,
 	};
 	let cost = match charge.provider {
-		"zen" => charge
-			.usage
-			.cost_micro_usd()
-			.map_err(|_| errors::provider_failed("The provider reported invalid usage."))?,
+		"zen" => match charge.cost_micro_usd {
+			Some(cost) => cost,
+			None => charge
+				.usage
+				.cost_micro_usd()
+				.map_err(|_| errors::provider_failed("The provider reported invalid usage."))?,
+		},
 		"enclave" => charge.cost_micro_usd.unwrap_or(0),
 		_ => 0,
 	};
@@ -525,6 +552,55 @@ pub async fn release(db: &Db, attempt_id: Uuid, user_id: Id<AuthAccount>, purpos
 	reservation.save(&tx).await?;
 	tx.commit().await?;
 	Ok(reservation)
+}
+
+/// Charges privacy and reader holds that expired unsettled at their whole
+/// reserved amount, so work the provider may have done is never free: a
+/// call whose settlement kept failing, or a reader job that reported no
+/// usage. Chat holds are not swept: a chat turn settles or releases its own
+/// hold before it answers.
+///
+/// Each hold is charged through [`settle`], under the owner's lock and only
+/// while still reserved, so a sweep racing a late settlement, or another
+/// sweep, charges it once. Returns how many holds this run charged.
+///
+/// # Errors
+///
+/// When the database cannot be read.
+pub async fn charge_expired_holds(db: &Db, now: DateTime<Utc>) -> Result<usize, ApiError> {
+	let expired = AgentUsageReservation::query()
+		.filter(|r| {
+			r.state.eq(RESERVED.to_owned())
+				& r.expires_at.lt(now)
+				& r.purpose.in_list(vec![Purpose::PrivateAi.as_str().to_owned(), Purpose::Reader.as_str().to_owned()])
+		})
+		.order_by(|r| r.expires_at.asc())
+		.limit(EXPIRED_HOLD_BATCH as u64)
+		.all(db)
+		.await?;
+	let mut charged = 0;
+	for hold in expired {
+		let purpose = if hold.purpose == Purpose::PrivateAi.as_str() {
+			Purpose::PrivateAi
+		} else {
+			Purpose::Reader
+		};
+		let charge = Charge {
+			usage: CompletionUsage::default(),
+			conversation_id: None,
+			provider: if purpose == Purpose::PrivateAi { "enclave" } else { "zen" },
+			model: Some(UNREPORTED_MODEL),
+			cost_micro_usd: Some(hold.reserved_micro_usd),
+		};
+		match settle(db, hold.attempt_id, hold.user_id, purpose, charge, now).await {
+			Ok(row) if row.state == SETTLED => charged += 1,
+			// Settled or released meanwhile, by its call or another sweep.
+			Ok(_) | Err(UsageError::Failure(_)) => {}
+			Err(UsageError::Api(error)) => return Err(error),
+			Err(UsageError::ChatInFlight) => {}
+		}
+	}
+	Ok(charged)
 }
 
 /// Removes attempt ids that expired more than the retention window ago, in

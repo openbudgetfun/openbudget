@@ -889,6 +889,93 @@ async fn pruning_retains_recent_replay_ids_and_all_settled_spend() {
 	assert_eq!(records[0].cost_micro_usd, 393);
 }
 
+// ---- Charging expired usage holds ----
+
+/// An unsettled privacy or reader hold, `minutes` past its expiry at `now`
+/// (negative: still live), as a call whose charge never landed leaves it.
+async fn unsettled_hold(
+	db: &Db,
+	owner: Id<AuthAccount>,
+	attempt: u128,
+	purpose: &str,
+	state: &str,
+	expired_minutes: i64,
+	now: DateTime<Utc>,
+) {
+	openbudget_db::NewAgentUsageReservation {
+		attempt_id: uuid::Uuid::from_u128(attempt),
+		user_id: owner,
+		purpose: purpose.into(),
+		period_start: now - chrono::Duration::days(1),
+		period_end: now + chrono::Duration::days(29),
+		reserved_micro_usd: 1_000 * i64::try_from(attempt).unwrap(),
+		state: state.into(),
+		reserved_at: now - chrono::Duration::minutes(expired_minutes + 5),
+		expires_at: now - chrono::Duration::minutes(expired_minutes),
+		usage_record_id: None,
+	}
+	.insert(db)
+	.await
+	.unwrap();
+}
+
+#[tokio::test]
+async fn expired_privacy_and_reader_holds_are_charged_once_at_their_whole_amount() {
+	use openbudget_db::AgentUsageRecord;
+	use openbudget_db::AgentUsageReservation;
+	let s = state(openbudget_db::open_in_memory().await.unwrap(), None);
+	let owner = person(&s.db, None).await;
+	let now = at("2026-12-20T12:00:00Z");
+	unsettled_hold(&s.db, owner, 1, "privateAi", "reserved", 1, now).await;
+	unsettled_hold(&s.db, owner, 2, "reader", "reserved", 60, now).await;
+	// Still live, already finished, a chat turn, or the earlier meter's rows.
+	unsettled_hold(&s.db, owner, 3, "privateAi", "reserved", -2, now).await;
+	unsettled_hold(&s.db, owner, 4, "privateAi", "released", 10, now).await;
+	unsettled_hold(&s.db, owner, 5, "chat", "reserved", 10, now).await;
+	unsettled_hold(&s.db, owner, 6, "reader", "active", 10, now).await;
+
+	assert_eq!(charge_expired_holds(&s, now).await.unwrap().done, 2);
+	assert_eq!(charge_expired_holds(&s, now).await.unwrap().done, 0, "charged once");
+
+	let mut records: Vec<(String, String, i64)> = AgentUsageRecord::query()
+		.all(&s.db)
+		.await
+		.unwrap()
+		.into_iter()
+		.map(|r| (r.provider, r.model, r.cost_micro_usd))
+		.collect();
+	records.sort();
+	assert_eq!(
+		records,
+		vec![
+			("enclave".to_owned(), "unreported".to_owned(), 1_000),
+			("zen".to_owned(), "unreported".to_owned(), 2_000),
+		]
+	);
+	let states: Vec<(u128, String)> = {
+		let mut rows: Vec<_> = AgentUsageReservation::query()
+			.all(&s.db)
+			.await
+			.unwrap()
+			.into_iter()
+			.map(|r| (r.attempt_id.as_u128(), r.state))
+			.collect();
+		rows.sort();
+		rows
+	};
+	assert_eq!(
+		states,
+		vec![
+			(1, "settled".to_owned()),
+			(2, "settled".to_owned()),
+			(3, "reserved".to_owned()),
+			(4, "released".to_owned()),
+			(5, "reserved".to_owned()),
+			(6, "active".to_owned()),
+		]
+	);
+}
+
 // ---- Invitations ----
 
 #[tokio::test]

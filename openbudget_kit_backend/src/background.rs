@@ -1,6 +1,6 @@
 //! Work the server does on its own clock rather than for a request: exchange
 //! rate refreshes, wallet refreshes, subscription collection, bank feed
-//! upkeep, reminder emails and pruning.
+//! upkeep, reminder emails, charging expired usage holds and pruning.
 //!
 //! Only the application server calls [`spawn`]. Embedded backends and tests
 //! never start timers, so they stay deterministic: tests call a job's run
@@ -22,6 +22,7 @@
 //!   Jobs whose effects must happen once (reminder emails) also lock each
 //!   row they act on, so the guarantee does not rest on this lock alone.
 
+mod expired_holds;
 mod invoice_reminders;
 mod notice_reminders;
 mod prune;
@@ -35,6 +36,7 @@ use std::time::Duration;
 
 use chrono::DateTime;
 use chrono::Utc;
+pub(crate) use expired_holds::run as charge_expired_holds;
 pub(crate) use invoice_reminders::run as invoice_reminders;
 pub(crate) use notice_reminders::run as notice_reminders;
 use openbudget_db::Dialect;
@@ -140,6 +142,15 @@ pub fn spawn(state: &BackendState) {
 		off("notice-reminders", "mail is not configured");
 		off("invoice-reminders", "mail is not configured");
 	}
+	start(
+		state,
+		Job::new(
+			"usage-hold-charge",
+			expired_holds::EVERY,
+			Duration::from_secs(5 * 60),
+			|s, now| async move { charge_expired_holds(&s, now).await },
+		),
+	);
 	start(
 		state,
 		Job::new(

@@ -260,3 +260,82 @@ async fn two_instances_never_run_one_job_at_once() {
 		.expect("released");
 	again.release().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "run by recovery/rehearse.py on disposable PostgreSQL"]
+async fn two_sweeps_and_a_late_settlement_charge_an_expired_hold_once() {
+	use crate::api::guide::completions::CompletionUsage;
+	use crate::api::guide::usage;
+	let db = database().await;
+	let first = state(db.clone(), None);
+	let second = state(database().await, None);
+	let owner = person(&first.db, Some("race-expired-hold@example.com")).await;
+	let now = chrono::Utc::now();
+	let attempt = uuid::Uuid::new_v4();
+	openbudget_db::NewAgentUsageReservation {
+		attempt_id: attempt,
+		user_id: owner,
+		purpose: "privateAi".into(),
+		period_start: now - chrono::Duration::days(1),
+		period_end: now + chrono::Duration::days(29),
+		reserved_micro_usd: 7_000,
+		state: "reserved".into(),
+		reserved_at: now - chrono::Duration::minutes(10),
+		expires_at: now - chrono::Duration::minutes(5),
+		usage_record_id: None,
+	}
+	.insert(&db)
+	.await
+	.unwrap();
+
+	// Hold the owner's metering lock so all three wait on it together.
+	let held = db.begin().await.unwrap();
+	held.execute(Statement {
+		sql: "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))".into(),
+		args: vec![openbudget_db::Value::Text(format!("agent-usage-owner:{owner}"))],
+	})
+	.await
+	.unwrap();
+	let (a, b) = (first.clone(), second.clone());
+	let left = tokio::spawn(async move { charge_expired_holds(&a, now).await });
+	let right = tokio::spawn(async move { charge_expired_holds(&b, now).await });
+	let late_db = first.db.clone();
+	let late = tokio::spawn(async move {
+		let charge = usage::Charge {
+			usage: CompletionUsage {
+				prompt_tokens: 3,
+				cached_tokens: 0,
+				completion_tokens: 4,
+			},
+			conversation_id: None,
+			provider: "enclave",
+			model: Some("deepseek-v4-1-flash"),
+			cost_micro_usd: Some(42),
+		};
+		usage::settle(&late_db, attempt, owner, usage::Purpose::PrivateAi, charge, chrono::Utc::now()).await
+	});
+	let query = "SELECT count(*) FROM pg_stat_activity
+ WHERE datname=current_database() AND wait_event_type='Lock'
+ AND query LIKE '%pg_advisory_xact_lock%'";
+	tokio::time::timeout(std::time::Duration::from_secs(30), async {
+		loop {
+			let rows = db.fetch(Statement { sql: query.into(), args: vec![] }).await.unwrap();
+			if matches!(&rows[0][0], openbudget_db::Value::Int(n) if *n >= 3) {
+				break;
+			}
+			tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+		}
+	})
+	.await
+	.expect("the sweeps and the settlement never waited on the owner's lock");
+	held.commit().await.unwrap();
+	let swept = left.await.unwrap().unwrap().done + right.await.unwrap().unwrap().done;
+	let _ = late.await.unwrap();
+	assert!(swept <= 1, "{swept}");
+	let records = openbudget_db::AgentUsageRecord::query()
+		.filter(|r| r.user_id.eq(owner))
+		.all(&db)
+		.await
+		.unwrap();
+	assert_eq!(records.len(), 1, "one charge, whoever won");
+}
