@@ -4,8 +4,8 @@ run-name: ios-store ${{ github.event.workflow_run.head_sha || github.sha }}
 # Builds and validates the exact OpenBudget iOS source after the existing
 # `release` workflow publishes a stable main release.
 #
-# This workflow stops at a signed, verified IPA. App Store Connect upload and
-# App Store submission live in a separate layer and are intentionally absent.
+# Signing only by default. Automatic review requires private custody and
+# separate protected approval of this exact IPA. Never publish it as an artifact.
 #
 # The existing release workflow tags and publishes with GITHUB_TOKEN, and
 # GitHub does not start new workflows from those token-made events. This
@@ -55,6 +55,7 @@ jobs:
       pull-requests: read
       actions: read
     outputs:
+      review: ${{ github.event_name == 'workflow_run' && vars.IOS_REVIEW_ENABLED == 'true' }}
       ipa_pending: ${{ steps.release.outputs.ipa_pending }}
       sha: ${{ steps.source.outputs.sha }}
       version: ${{ steps.source.outputs.version }}
@@ -63,6 +64,19 @@ jobs:
       bundle_id: ${{ steps.source.outputs.bundle_id }}
       is_release: ${{ steps.source.outputs.is_release }}
     steps:
+      # This job has no environment. Reject repository/organization fallbacks
+      # for approvals and storage pins before either protected job can run.
+      - name: Require environment-only review settings
+        if: >-
+          github.event_name == 'workflow_run' && vars.IOS_REVIEW_ENABLED == 'true' &&
+          (vars.IOS_REVIEW_CAPTURE != '' || vars.IOS_REVIEW_DECLARATIONS != '' ||
+           vars.IOS_REVIEW_MODE != '' || vars.IOS_REVIEW_ROOT != '' ||
+           vars.IOS_REVIEW_VOLUME_ID != '' || vars.IOS_REVIEW_APP_ID != '' ||
+           vars.IOS_REVIEW_TEAM_ID != '')
+        run: |
+          echo "::error::Keep iOS approvals, identities and storage pins in protected environments only."
+          exit 1
+
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           # Automatic runs use the triggering release run's immutable head_sha.
@@ -263,12 +277,20 @@ jobs:
       needs.preflight.outputs.ipa_pending == 'true' &&
       (github.event_name == 'workflow_run' ||
        (github.event_name == 'workflow_dispatch' && inputs.dry_run == false))
-    runs-on: macos-15
+    runs-on: ${{ needs.preflight.outputs.review == 'true' && 'openbudget-ios-custody' || 'macos-15' }}
     timeout-minutes: 120
     permissions:
       contents: read
     environment:
       name: ios-store
+    env:
+      REVIEW_ENABLED: ${{ needs.preflight.outputs.review }}
+      IOS_REVIEW_ROOT: ${{ vars.IOS_REVIEW_ROOT }}
+      IOS_REVIEW_VOLUME_ID: ${{ vars.IOS_REVIEW_VOLUME_ID }}
+      IOS_REVIEW_CAPTURE: ${{ vars.IOS_REVIEW_CAPTURE }}
+      IOS_REVIEW_TEAM_ID: ${{ vars.IOS_REVIEW_TEAM_ID }}
+      IOS_REVIEW_APP_ID: ${{ vars.IOS_REVIEW_APP_ID }}
+      LK_RELEASE_PLAN: ${{ vars.LK_RELEASE_PLAN }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -351,14 +373,20 @@ jobs:
         run: bash tools/store/ios/install-tools.sh --with-monosecret
 
       - name: Check protected store bootstrap route before signing
+        id: custody
         env:
-          LK_RELEASE_PLAN: ${{ vars.LK_RELEASE_PLAN }}
           EXPECTED_SHA: ${{ needs.preflight.outputs.sha }}
           EXPECTED_VERSION: ${{ needs.preflight.outputs.version }}
           BUILD_NUMBER: ${{ needs.preflight.outputs.build_number }}
-        run: bash scripts/store-plan.sh ios
+        run: |
+          set -euo pipefail
+          bash scripts/store-plan.sh ios
+          if [[ $REVIEW_ENABLED == true ]]; then
+            bash tools/store/ios/release.sh check-custody
+          fi
 
       - name: build and validate signed IPA from isolated ios_store profile
+        if: needs.preflight.outputs.review != 'true' || steps.custody.outputs.sign == 'true'
         shell: bash
         env:
           OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
@@ -386,3 +414,67 @@ jobs:
               --app-name "$EXPECTED_APP_NAME" \
               --bundle-id "$EXPECTED_BUNDLE_ID" \
               --build-number "$BUILD_NUMBER"
+
+  review:
+    name: Submit the approved iOS build for review
+    needs: [preflight, signed-build]
+    if: >-
+      !cancelled() &&
+      github.repository == 'openbudgetfun/openbudget' && github.ref == 'refs/heads/main' &&
+      github.event_name == 'workflow_run' && github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.head_repository.full_name == 'openbudgetfun/openbudget' &&
+      needs.preflight.result == 'success' && needs.preflight.outputs.is_release == 'true' &&
+      vars.IOS_REVIEW_ENABLED == 'true' && needs.preflight.outputs.review == 'true' &&
+      (needs.signed-build.result == 'success' ||
+       (needs.signed-build.result == 'skipped' && needs.preflight.outputs.ipa_pending != 'true'))
+    environment:
+      name: ios-review
+    runs-on:
+      group: openbudget-ios-review
+      labels: macOS
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read
+    env:
+      EXPECTED_SHA: ${{ needs.preflight.outputs.sha }}
+      EXPECTED_VERSION: ${{ needs.preflight.outputs.version }}
+      BUILD_NUMBER: ${{ needs.preflight.outputs.build_number }}
+      LK_RELEASE_PLAN: ${{ vars.LK_RELEASE_PLAN }}
+      IOS_REVIEW_ROOT: ${{ vars.IOS_REVIEW_ROOT }}
+      IOS_REVIEW_VOLUME_ID: ${{ vars.IOS_REVIEW_VOLUME_ID }}
+      IOS_REVIEW_MODE: ${{ vars.IOS_REVIEW_MODE }}
+      IOS_REVIEW_APP_ID: ${{ vars.IOS_REVIEW_APP_ID }}
+      IOS_REVIEW_TEAM_ID: ${{ vars.IOS_REVIEW_TEAM_ID }}
+      IOS_REVIEW_DECLARATIONS: ${{ vars.IOS_REVIEW_DECLARATIONS }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ needs.preflight.outputs.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Reauthenticate the exact published release on every review attempt
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/release-gate.sh ios
+
+      - name: validate Xcode 26 and iPhoneOS SDK 26
+        run: bash tools/store/ios/validate-xcode.sh
+
+      - name: Install pinned review tools
+        run: bash tools/store/ios/install-tools.sh --with-monosecret
+
+      - name: Verify the store plan and approved IPA without credentials
+        id: approval
+        run: bash tools/store/ios/release.sh review-preflight
+
+      - name: Deliver only the preflighted IPA through the isolated review profile
+        if: steps.approval.outputs.receipt != ''
+        env:
+          REVIEW_RECEIPT: ${{ steps.approval.outputs.receipt }}
+          OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
+        run: bash tools/store/ios/release.sh review-submit
