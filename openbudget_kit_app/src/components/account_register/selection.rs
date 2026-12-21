@@ -1345,6 +1345,15 @@ pub(super) fn editor(ledger: &Ledger, row: &TransactionView, inline: bool) -> El
 		View()
 			.class("gap-2")
 			.child(calm::sheet_title("Edit transaction"))
+			.children(
+				crate::services::live::observe(
+					&ledger.ctx.route.entity_id,
+					&key,
+					crate::services::live::Area::Register,
+					true,
+				)
+				.notice(),
+			)
 			.child(labeled("Payee", payee))
 			.child(category)
 			.child(labeled("Memo", memo))

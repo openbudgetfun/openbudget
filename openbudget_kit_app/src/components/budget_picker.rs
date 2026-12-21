@@ -11,6 +11,9 @@ pub(crate) mod worth;
 use crate::remember_keyed;
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
+use crate::services::live;
+use crate::services::live::Area;
+use crate::services::live::Update as LiveUpdate;
 use leptoskit_skribble::ink::tone_class;
 use openbudget_api::Entity;
 use openbudget_api::EntityKind;
@@ -312,6 +315,58 @@ pub(crate) fn page(
 			})
 		}
 		BudgetsState::Ready(budgets) => {
+			let mut worth_at = Vec::new();
+			let mut summary_at = Vec::new();
+			for budget in &budgets {
+				let Some(id) = budget.id.as_deref() else {
+					continue;
+				};
+				let removed = id.to_owned();
+				live::watch(&session, navigation, id, move || {
+					state.update(|list| {
+						if let BudgetsState::Ready(list) = list {
+							list.retain(|b| b.id.as_ref() != Some(&removed));
+						}
+					});
+					figures.update(|months| {
+						months.remove(&removed);
+					});
+				});
+				worth_at.push((id.to_owned(), live::stamp(id, Area::Accounts)));
+				summary_at.extend([Area::Plan, Area::Recurring, Area::Proposals].map(|area| live::stamp(id, area)));
+				if live::observe(id, &generation, Area::Reports, false) == LiveUpdate::Refresh
+					&& reads_figures()
+				{
+					load_figures(session.clone(), vec![budget.clone()], figures);
+				}
+				if live::observe(id, &generation, Area::Header, false) == LiveUpdate::Refresh {
+					let session = session.clone();
+					let id = id.to_owned();
+					tasks::spawn(async move {
+						let result = session
+							.request(|client, token| {
+								let id = id.clone();
+								async move { client.entity(&token, &id).await }
+							})
+							.await;
+						if let Ok(entity) = result
+							&& session.generation() == generation
+						{
+							session.remember_entities([entity.clone()]);
+							let _ = state.try_update(|list| {
+								if let BudgetsState::Ready(list) = list {
+									if let Some(row) =
+										list.iter_mut().find(|row| row.id == entity.id)
+									{
+										*row = entity;
+									}
+									list.retain(|row| row.archived_at.is_none());
+								}
+							});
+						}
+					});
+				}
+			}
 			if reads_figures() && !asked.get_untracked() {
 				asked.set(true);
 				load_figures(session.clone(), budgets.clone(), figures);
@@ -335,6 +390,7 @@ pub(crate) fn page(
 						current.as_deref(),
 						section.as_deref(),
 						&figures,
+						&summary_at,
 					)
 				})
 			};
@@ -352,7 +408,9 @@ pub(crate) fn page(
 				.children(empty);
 			View()
 				.class("w-full gap-8")
-				.children((!no_budgets && reads_worth()).then(|| worth::combined(&session)))
+				.children(
+					(!no_budgets && reads_worth()).then(|| worth::combined(&session, worth_at)),
+				)
 				.children(totals)
 				.child(sections)
 		}
@@ -397,6 +455,7 @@ fn list(
 	current: Option<&str>,
 	section: Option<&str>,
 	figures: &Figures,
+	summary_at: &[[i64; 5]],
 ) -> Element {
 	let wide = navigation::table_width();
 	// The section already says "Personal", so a kind column earns its place
@@ -422,7 +481,7 @@ fn list(
 		};
 		let described = format!("{kind}, counted in {currency}, {zone}");
 		let name = View()
-			.children(badges::counts(session, &budget))
+			.children(badges::counts(session, &budget, summary_at))
 			.class("min-w-[11rem] flex-1 gap-0.5")
 			.child(
 				View()

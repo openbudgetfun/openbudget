@@ -24,6 +24,9 @@ use leptoskit::native::FocusRequest;
 use leptoskit::native::Keyboard;
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
+use crate::services::live;
+use crate::services::live::Area;
+use crate::services::live::Update as LiveUpdate;
 use crate::remember_keyed;
 use leptoskit_router::Route;
 use leptoskit_skribble::ink::tone_class;
@@ -2878,7 +2881,13 @@ pub fn Page(route: &Recurring, navigation: &Navigation) -> Element {
 		let initial = screen.clone();
 		remember_keyed(&key, move || initial.load());
 	}
-	if crate::services::foreground::came_back(&key) {
+	let newer = live::observe(
+		&route.entity_id,
+		&key,
+		Area::Recurring,
+		route.sheet.is_some() || matches!(screen.stage.get(), Stage::Loading | Stage::Saving(_)),
+	);
+	if crate::services::foreground::came_back(&key) || newer == LiveUpdate::Refresh {
 		screen.refresh();
 	}
 	let add_focus = FocusRequest::new();
@@ -3131,6 +3140,7 @@ pub fn Page(route: &Recurring, navigation: &Navigation) -> Element {
 		&& screen.draft.with(|draft| draft.target.is_some())
 	{
 		let (header, body, footer) = form(&screen, snapshot, wide, busy);
+		let header = header.children(newer.notice());
 		let close = screen.clone();
 		let mut parts = ledger_layout::Parts::new(ledger_layout::pane(body)).header(header);
 		if let Some(footer) = footer {

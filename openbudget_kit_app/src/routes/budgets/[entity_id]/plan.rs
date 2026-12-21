@@ -6,6 +6,9 @@ use chrono::NaiveDate;
 use leptoskit::native::Invalid;
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
+use crate::services::live;
+use crate::services::live::Area;
+use crate::services::live::Update as LiveUpdate;
 use crate::remember_keyed;
 use leptoskit_router::Route;
 use leptoskit_skribble::ButtonVariant;
@@ -1062,6 +1065,7 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 		} else {
 			let navigation = navigation.clone();
 			let route = route.clone();
+			let session = session.clone();
 			content = content.child(calm::error_retry(
 				format!("{status} Your plan is safe."),
 				move || {
@@ -1145,12 +1149,28 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 		let money = money.clone();
 		crate::navigation::on_edit_back(move || money.cancel_edit());
 	}
+	let newer = live::observe(
+		&route.entity_id,
+		&scope,
+		Area::Plan,
+		busy || editing.get()
+			|| route.sheet.is_some()
+			|| money_controls
+				.as_ref()
+				.is_some_and(|(money, _)| money.editing()),
+	);
+	if newer == LiveUpdate::Refresh
+		&& let Some(key) = current_month
+	{
+		state.refresh(session.clone(), route.entity_id.clone(), key);
+	}
 	let keyboard_money = money_controls.clone();
 	let keyboard_selection = selection.clone();
 	View()
 		.class(crate::theme::BODY)
 		.class("relative h-full min-h-0 w-full")
 		.class(BG_PAPER)
+		.children(newer.notice())
 		.on_key(move |key| {
 			use leptoskit::native::EventOutcome;
 			if web_text_input_focused() {

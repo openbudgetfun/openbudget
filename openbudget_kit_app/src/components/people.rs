@@ -8,6 +8,9 @@
 use leptoskit::native::Keyboard;
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
+use crate::services::live;
+use crate::services::live::Area;
+use crate::services::live::Update as LiveUpdate;
 use crate::remember_keyed;
 use leptoskit_skribble::ButtonVariant;
 use openbudget_api::EntityInvite;
@@ -137,7 +140,9 @@ fn app_origin() -> String {
 impl Sheet {
 	fn load(&self) {
 		let sheet = self.clone();
-		sheet.people.set(People::Loading);
+		if !matches!(sheet.people.get_untracked(), People::Ready { .. }) {
+			sheet.people.set(People::Loading);
+		}
 		tasks::spawn(async move {
 			let entity_id = sheet.entity_id.clone();
 			let members = sheet
@@ -557,6 +562,18 @@ pub(crate) fn sheet(
 			true
 		});
 	}
+	let newer = live::observe(
+		entity_id,
+		&generation,
+		Area::Members,
+		sheet.busy.get()
+			|| sheet.editing.get().is_some()
+			|| !sheet.email.get().is_empty()
+			|| matches!(sheet.people.get(), People::Loading),
+	);
+	if newer == LiveUpdate::Refresh {
+		sheet.load();
+	}
 	let header = View()
 		.class("flex-row items-center justify-between gap-2")
 		.child(Heading(2, "People").class(DISPLAY).class("text-xl"))
@@ -618,6 +635,7 @@ pub(crate) fn sheet(
 			.class("text-sm")
 			.class(crate::theme::TEXT_INK_2),
 		)
+		.children(newer.notice())
 		.children(sheet.problem.get().map(entry_form::error_text))
 		.child(list);
 	ledger_layout::sheet(

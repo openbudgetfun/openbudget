@@ -3,6 +3,9 @@
 use leptoskit::native::Keyboard;
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
+use crate::services::live;
+use crate::services::live::Area;
+use crate::services::live::Update as LiveUpdate;
 use crate::remember_keyed;
 use leptoskit_skribble::Tone;
 use leptoskit_skribble::ink::tone_class;
@@ -77,6 +80,18 @@ pub(crate) fn page(route: &Invoices, navigation: &Navigation) -> Element {
 	remember_keyed(&key, move || initial.load());
 	let state = screen.state.get();
 
+	let newer = live::observe(
+		&route.entity_id,
+		&key,
+		Area::Books,
+		route.view.is_some()
+			|| route.invoice.is_some()
+			|| state.busy.is_some()
+			|| matches!(state.load, Load::Pending),
+	);
+	if newer == LiveUpdate::Refresh {
+		screen.load();
+	}
 	let back = back(&screen);
 	let access = crate::services::books::access(&route.entity_id);
 	let body = match state.load {
@@ -218,6 +233,7 @@ pub(crate) fn page(route: &Invoices, navigation: &Navigation) -> Element {
 							.child(title_block),
 					)
 					.children(state.notice.clone().map(calm::status))
+					.children(newer.notice())
 					.child(body)
 					.children(state.failure.clone()
 						.filter(|_| matches!(state.panel, Panel::None) && !state.editing_contact && !state.archiving_contact)

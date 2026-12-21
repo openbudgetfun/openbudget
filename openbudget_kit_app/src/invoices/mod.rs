@@ -166,7 +166,9 @@ impl Screen {
 			return;
 		}
 		self.state.update(|state| {
-			state.load = Load::Pending;
+			if state.list.is_none() {
+				state.load = Load::Pending;
+			}
 			state.failure = None;
 		});
 		let screen = self.clone();

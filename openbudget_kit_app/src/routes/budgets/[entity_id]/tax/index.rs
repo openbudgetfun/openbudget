@@ -10,6 +10,9 @@ use chrono::Datelike;
 use chrono::NaiveDate;
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
+use crate::services::live;
+use crate::services::live::Area;
+use crate::services::live::Update as LiveUpdate;
 use leptoskit_router::Route;
 use leptoskit_skribble::ink::tone_class;
 use openbudget_api::Entity;
@@ -649,7 +652,13 @@ fn load(
 	let session_generation = session.generation();
 	let next = generation.get_untracked().wrapping_add(1);
 	generation.set(next);
-	state.set(State::Loading);
+	if !matches!(
+		state.get_untracked(),
+		State::Ready(..) | State::Universal(..)
+	) || year != shown.get_untracked().map(|current| current.start)
+	{
+		state.set(State::Loading);
+	}
 	tasks::spawn(async move {
 		let entity_id = id.clone();
 		let result = session
@@ -756,6 +765,24 @@ pub fn Page(route: &Tax, navigation: &Navigation) -> Element {
 		);
 		true
 	});
+	if live::observe(
+		&route.entity_id,
+		&session.generation(),
+		Area::Tax,
+		matches!(state.get(), State::Loading),
+	) == LiveUpdate::Refresh
+	{
+		load(
+			session.clone(),
+			navigation.clone(),
+			route.entity_id.clone(),
+			shown.get_untracked().map(|current| current.start),
+			state,
+			generation,
+			shown,
+			access,
+		);
+	}
 	let wide = navigation::table_width();
 	// The summary sits beside the calculation only where both keep room:
 	// the width that docks an inspector elsewhere.

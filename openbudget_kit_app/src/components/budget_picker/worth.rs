@@ -26,16 +26,31 @@ pub(crate) fn read<T: Clone + Send + Sync + 'static>(
 	session: &Session,
 	load: impl AsyncFn(openbudget_api::Client, String) -> Result<T, openbudget_api::Error> + 'static,
 ) -> (Read<T>, RwSignal<u32>) {
+	read_at(key, session, (), load)
+}
+
+#[track_caller]
+pub(super) fn read_at<T: Clone + Send + Sync + 'static>(
+	key: impl std::hash::Hash,
+	session: &Session,
+	revision: impl std::hash::Hash,
+	load: impl AsyncFn(openbudget_api::Client, String) -> Result<T, openbudget_api::Error> + 'static,
+) -> (Read<T>, RwSignal<u32>) {
 	let key = (session.generation(), key);
 	let retry = remember_keyed(&key, || 0u32);
 	let attempt = (key, retry.get());
 	let state = remember_keyed(&attempt, || Read::Loading);
 	let session = session.clone();
-	remember_keyed(&attempt, move || {
+	let current = remember_keyed(&(&attempt, &revision), || ());
+	remember_keyed(&(&attempt, revision), move || {
 		tasks::spawn(async move {
 			let result = session.request(|client, token| load(client, token)).await;
+			if current.try_get_untracked().is_none() {
+				return;
+			}
 			let _ = state.try_set(match result {
 				Ok(value) => Read::Ready(value),
+				Err(_) if matches!(state.get_untracked(), Read::Ready(_)) => return,
 				Err(_) => Read::Failed,
 			});
 		});
@@ -86,8 +101,8 @@ pub(crate) fn summary(view: &NetWorthView, title: &str) -> Element {
 		)
 }
 
-pub(super) fn combined(session: &Session) -> Element {
-	let (state, retry) = read("combined", session, async |client, token| {
+pub(super) fn combined(session: &Session, revision: impl std::hash::Hash) -> Element {
+	let (state, retry) = read_at("combined", session, revision, async |client, token| {
 		client.report_net_worth(&token, None, None, None).await
 	});
 	match state {
@@ -243,9 +258,10 @@ fn inclusion(session: &Session, id: &str) -> Element {
 pub(super) fn badge(session: &Session, budget: &openbudget_api::Entity) -> Option<Element> {
 	let ids = [budget.id.clone()?];
 	let code = budget.base_currency_code.clone();
-	let (state, _) = read(
+	let (state, _) = read_at(
 		("badge", ids.clone(), code.clone()),
 		session,
+		crate::services::live::stamp(&ids[0], crate::services::live::Area::Accounts),
 		async move |client, token| {
 			client
 				.report_net_worth(&token, Some(&ids), Some(&code), None)

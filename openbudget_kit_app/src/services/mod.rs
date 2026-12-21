@@ -11,6 +11,7 @@ pub(crate) mod deep_link;
 pub(crate) mod foreground;
 pub(crate) mod import_csv;
 pub(crate) mod intake;
+pub(crate) mod live;
 pub(crate) mod notices;
 pub(crate) mod private_ai;
 pub(crate) mod reader;

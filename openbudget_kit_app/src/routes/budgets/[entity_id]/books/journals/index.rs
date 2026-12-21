@@ -6,6 +6,9 @@
 //! A phone lists the entries and opens one on its own page.
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
+use crate::services::live;
+use crate::services::live::Area;
+use crate::services::live::Update as LiveUpdate;
 use crate::remember_keyed;
 use leptoskit_router::Route;
 use leptoskit_skribble::ink::tone_class;
@@ -428,6 +431,7 @@ pub(crate) fn narrowed(state: &BooksState, shown: usize) -> Option<Element> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Request {
 	Idle,
+	Refreshing,
 	Busy,
 	Failed(&'static str),
 }
@@ -443,7 +447,7 @@ pub(crate) fn load(
 	request: RwSignal<Request>,
 	here: crate::routes::Route,
 ) {
-	if matches!(request.get_untracked(), Request::Busy) {
+	if matches!(request.get_untracked(), Request::Busy | Request::Refreshing) {
 		return;
 	}
 	let next = if append {
@@ -455,7 +459,12 @@ pub(crate) fn load(
 		request.set(Request::Failed("Could not load more book entries."));
 		return;
 	}
-	request.set(Request::Busy);
+	let quiet = !append && state.with_untracked(|s| s.loaded);
+	request.set(if quiet {
+		Request::Refreshing
+	} else {
+		Request::Busy
+	});
 	let generation = session.generation();
 	tasks::spawn(async move {
 		let expected = entity_id.clone();
@@ -607,6 +616,15 @@ pub fn Page(route: &Journals, navigation: &Navigation) -> Element {
 			true
 		});
 	}
+	if live::observe(
+		&route.entity_id,
+		&key,
+		Area::Books,
+		matches!(request.get(), Request::Busy | Request::Refreshing),
+	) == LiveUpdate::Refresh
+	{
+		reload(false);
+	}
 	let wide = navigation::table_width();
 	let current = state.get();
 	let header = books_chrome::header(
@@ -628,7 +646,7 @@ pub fn Page(route: &Journals, navigation: &Navigation) -> Element {
 					let reload = reload.clone();
 					Some(calm::error_retry(message, move || reload(true)))
 				}
-				Request::Idle => {
+				Request::Idle | Request::Refreshing => {
 					current.more.then(|| {
 						let reload = reload.clone();
 						ledger_layout::quiet_action(
