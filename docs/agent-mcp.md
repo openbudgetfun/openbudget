@@ -38,7 +38,7 @@ sync (verified with `--check` in CI).
 | `OPENBUDGET_SIGNING_KEY`         | dev default              | Secret key used by `leptoskit_auth`, `leptoskit_idp`, and blob capabilities. |
 | `OPENBUDGET_MCP_PUBLIC_URL`      | `<origin>/mcp`           | The exact `/mcp` URL people paste into an AI app.                            |
 | `OPENBUDGET_MCP_ALLOWED_ORIGINS` | none                     | Comma-separated browser origins allowed to call `/mcp`.                      |
-| `OPENBUDGET_PRIVATE_AI_URL`      | `https://api.tinfoil.sh` | Upstream origin for `/private-ai/*` sealed enclave relay.                    |
+| `TINFOIL_API_KEY`                | none                     | Enclave provider key for privacy mode; without it `/private-ai/*` refuses.   |
 
 ## Access levels
 
