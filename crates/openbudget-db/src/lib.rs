@@ -69,7 +69,7 @@ pub static MIGRATIONS: &[leptoskit_db::Migration] = leptoskit_db::migrations!(".
 /// moves this to its own `schema.json`; a test checks it is the last one.
 #[cfg(feature = "postgres")]
 const STARTUP_CHECKPOINT: &str =
-	include_str!("../../../migrations/20261221T150828_agent_connections_and_email_codes/schema.json");
+	include_str!("../../../migrations/20261221T194452_agent_connections_and_email_codes/schema.json");
 
 /// Use Kit's transactional migration history on PostgreSQL. A repeat of the
 /// initial DDL would recreate sequences, foreign keys and constraint triggers.

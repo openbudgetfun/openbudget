@@ -268,7 +268,7 @@ async fn lock_guesses(
 ) -> Result<AuthEmailGuess, ApiError> {
 	if tx.dialect() == Dialect::Postgres {
 		tx.execute(Statement {
-			sql: "SELECT id FROM \"auth_email_guess\" WHERE email_hash = $1 AND kind = $2 FOR UPDATE".into(),
+			sql: "SELECT id FROM \"email_code_guess\" WHERE email_hash = $1 AND kind = $2 FOR UPDATE".into(),
 			args: vec![
 				openbudget_db::Value::Text(email_hash.to_owned()),
 				openbudget_db::Value::Text(kind.to_owned()),
@@ -300,12 +300,12 @@ async fn lock_guesses(
 async fn lock_request(tx: &Tx, key: Id<AuthEmailCode>) -> Result<(), ApiError> {
 	let statement = if tx.dialect() == Dialect::Postgres {
 		Statement {
-			sql: "SELECT id FROM \"auth_email_code\" WHERE id = $1 FOR UPDATE".into(),
+			sql: "SELECT id FROM \"email_code\" WHERE id = $1 FOR UPDATE".into(),
 			args: vec![openbudget_db::Value::Uuid(key.uuid())],
 		}
 	} else {
 		Statement {
-			sql: "UPDATE \"auth_email_code\" SET id = id WHERE 0".into(),
+			sql: "UPDATE \"email_code\" SET id = id WHERE 0".into(),
 			args: vec![],
 		}
 	};

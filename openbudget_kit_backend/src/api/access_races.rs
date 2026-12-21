@@ -233,7 +233,7 @@ async fn guesses(
 ) -> Vec<crate::api::auth::email_codes::Checked> {
 	let gate = db.begin().await.unwrap();
 	gate.fetch(Statement::new(
-		"SELECT id FROM \"auth_email_code\" WHERE id=$1 FOR UPDATE",
+		"SELECT id FROM \"email_code\" WHERE id=$1 FOR UPDATE",
 		vec![Value::Uuid(id)],
 	))
 	.await
@@ -246,7 +246,7 @@ async fn guesses(
 			})
 		})
 		.collect();
-	waiting(db, "%auth_email_code%", i64::try_from(racers).unwrap()).await;
+	waiting(db, "%email_code%", i64::try_from(racers).unwrap()).await;
 	gate.commit().await.unwrap();
 	let mut results = Vec::new();
 	for check in checks {
@@ -310,7 +310,7 @@ async fn a_finish_token_used_concurrently_finishes_once() {
 	};
 	let gate = db.begin().await.unwrap();
 	gate.fetch(Statement::new(
-		"SELECT id FROM \"auth_email_code\" WHERE id=$1 FOR UPDATE",
+		"SELECT id FROM \"email_code\" WHERE id=$1 FOR UPDATE",
 		vec![Value::Uuid(id)],
 	))
 	.await
@@ -324,7 +324,7 @@ async fn a_finish_token_used_concurrently_finishes_once() {
 			})
 		})
 		.collect();
-	waiting(&db, "%DELETE%auth_email_code%", 3).await;
+	waiting(&db, "%DELETE%email_code%", 3).await;
 	gate.commit().await.unwrap();
 	let mut finished = 0;
 	for finisher in finishers {
@@ -373,7 +373,7 @@ async fn concurrent_wrong_guesses_on_two_codes_of_one_address_stop_at_its_budget
 
 	let gate = db.begin().await.unwrap();
 	gate.fetch(Statement::new(
-		"SELECT id FROM \"auth_email_guess\" WHERE email_hash=$1 FOR UPDATE",
+		"SELECT id FROM \"email_code_guess\" WHERE email_hash=$1 FOR UPDATE",
 		vec![Value::Text(email_hash.clone())],
 	))
 	.await

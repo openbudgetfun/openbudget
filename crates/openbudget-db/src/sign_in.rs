@@ -8,7 +8,7 @@ use leptoskit_db::table;
 /// stored only as hashes, the address only as a keyed hash and sealed, and
 /// `Debug` hides them; the row is used once and expires. A newer code for
 /// the same address and kind replaces it.
-#[table(name = "auth_email_code", index(expires_at), index(email_hash, kind))]
+#[table(name = "email_code", index(expires_at), index(email_hash, kind))]
 #[derive(Clone)]
 pub struct AuthEmailCode {
 	/// The request ID the client sends back with the code.
@@ -38,7 +38,7 @@ pub struct AuthEmailCode {
 /// its codes, within a window that starts at the first wrong guess. Once the
 /// budget is spent no code for that address and kind is checked until the
 /// window ends.
-#[table(name = "auth_email_guess", unique(email_hash, kind), index(window_ends_at))]
+#[table(name = "email_code_guess", unique(email_hash, kind), index(window_ends_at))]
 #[derive(Clone)]
 pub struct AuthEmailGuess {
 	pub id: Id<Self>,

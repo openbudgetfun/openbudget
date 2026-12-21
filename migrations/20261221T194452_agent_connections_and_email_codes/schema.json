@@ -1827,182 +1827,6 @@
     },
     {
       "name": {
-        "name": "auth_email_code"
-      },
-      "comment": "One emailed code. The code and the token that finishes the flow are\nstored only as hashes, the address only as a keyed hash and sealed, and\n`Debug` hides them; the row is used once and expires. A newer code for\nthe same address and kind replaces it.",
-      "columns": [
-        {
-          "name": "id",
-          "type": {
-            "kind": "uuid"
-          },
-          "nullable": false,
-          "comment": "The request ID the client sends back with the code."
-        },
-        {
-          "name": "kind",
-          "type": {
-            "kind": "text"
-          },
-          "nullable": false,
-          "comment": "`register` or `reset`."
-        },
-        {
-          "name": "email_hash",
-          "type": {
-            "kind": "text"
-          },
-          "nullable": false,
-          "comment": "Keyed hash of the normalised address the code was sent to."
-        },
-        {
-          "name": "email_sealed",
-          "type": {
-            "kind": "text"
-          },
-          "nullable": false,
-          "comment": "The normalised address, encrypted, read only to finish the flow."
-        },
-        {
-          "name": "code_hash",
-          "type": {
-            "kind": "text"
-          },
-          "nullable": false,
-          "comment": "Keyed hash of the code, bound to this request and kind."
-        },
-        {
-          "name": "attempts",
-          "type": {
-            "kind": "int32"
-          },
-          "nullable": false,
-          "comment": "Wrong and right guesses made so far; at most five are checked."
-        },
-        {
-          "name": "finish_hash",
-          "type": {
-            "kind": "text"
-          },
-          "nullable": true,
-          "comment": "Hash of the token that finishes the flow, set once the code matched."
-        },
-        {
-          "name": "created_at",
-          "type": {
-            "kind": "timestamp"
-          },
-          "nullable": false
-        },
-        {
-          "name": "expires_at",
-          "type": {
-            "kind": "timestamp"
-          },
-          "nullable": false
-        }
-      ],
-      "primary_key": [
-        "id"
-      ],
-      "indexes": [
-        {
-          "name": "auth_email_code_finish_hash_key",
-          "columns": [
-            "finish_hash"
-          ],
-          "unique": true
-        },
-        {
-          "name": "auth_email_code_expires_at_idx",
-          "columns": [
-            "expires_at"
-          ]
-        },
-        {
-          "name": "auth_email_code_email_hash_kind_idx",
-          "columns": [
-            "email_hash",
-            "kind"
-          ]
-        }
-      ]
-    },
-    {
-      "name": {
-        "name": "auth_email_guess"
-      },
-      "comment": "Wrong guesses at emailed codes for one address and kind, across all of\nits codes, within a window that starts at the first wrong guess. Once the\nbudget is spent no code for that address and kind is checked until the\nwindow ends.",
-      "columns": [
-        {
-          "name": "id",
-          "type": {
-            "kind": "uuid"
-          },
-          "nullable": false
-        },
-        {
-          "name": "kind",
-          "type": {
-            "kind": "text"
-          },
-          "nullable": false,
-          "comment": "`register` or `reset`."
-        },
-        {
-          "name": "email_hash",
-          "type": {
-            "kind": "text"
-          },
-          "nullable": false,
-          "comment": "Keyed hash of the normalised address."
-        },
-        {
-          "name": "failures",
-          "type": {
-            "kind": "int32"
-          },
-          "nullable": false,
-          "comment": "Wrong guesses in the current window."
-        },
-        {
-          "name": "window_ends_at",
-          "type": {
-            "kind": "timestamp"
-          },
-          "nullable": false,
-          "comment": "When the current window ends and the count starts again."
-        },
-        {
-          "name": "created_at",
-          "type": {
-            "kind": "timestamp"
-          },
-          "nullable": false
-        }
-      ],
-      "primary_key": [
-        "id"
-      ],
-      "indexes": [
-        {
-          "name": "auth_email_guess_window_ends_at_idx",
-          "columns": [
-            "window_ends_at"
-          ]
-        },
-        {
-          "name": "auth_email_guess_email_hash_kind_key",
-          "columns": [
-            "email_hash",
-            "kind"
-          ],
-          "unique": true
-        }
-      ]
-    },
-    {
-      "name": {
         "name": "billing_event"
       },
       "comment": "One billing provider webhook event that has been applied. A redelivery of\nthe same event id is acknowledged without being applied again.",
@@ -3047,6 +2871,182 @@
             "id"
           ],
           "on_delete": "cascade"
+        }
+      ]
+    },
+    {
+      "name": {
+        "name": "email_code"
+      },
+      "comment": "One emailed code. The code and the token that finishes the flow are\nstored only as hashes, the address only as a keyed hash and sealed, and\n`Debug` hides them; the row is used once and expires. A newer code for\nthe same address and kind replaces it.",
+      "columns": [
+        {
+          "name": "id",
+          "type": {
+            "kind": "uuid"
+          },
+          "nullable": false,
+          "comment": "The request ID the client sends back with the code."
+        },
+        {
+          "name": "kind",
+          "type": {
+            "kind": "text"
+          },
+          "nullable": false,
+          "comment": "`register` or `reset`."
+        },
+        {
+          "name": "email_hash",
+          "type": {
+            "kind": "text"
+          },
+          "nullable": false,
+          "comment": "Keyed hash of the normalised address the code was sent to."
+        },
+        {
+          "name": "email_sealed",
+          "type": {
+            "kind": "text"
+          },
+          "nullable": false,
+          "comment": "The normalised address, encrypted, read only to finish the flow."
+        },
+        {
+          "name": "code_hash",
+          "type": {
+            "kind": "text"
+          },
+          "nullable": false,
+          "comment": "Keyed hash of the code, bound to this request and kind."
+        },
+        {
+          "name": "attempts",
+          "type": {
+            "kind": "int32"
+          },
+          "nullable": false,
+          "comment": "Wrong and right guesses made so far; at most five are checked."
+        },
+        {
+          "name": "finish_hash",
+          "type": {
+            "kind": "text"
+          },
+          "nullable": true,
+          "comment": "Hash of the token that finishes the flow, set once the code matched."
+        },
+        {
+          "name": "created_at",
+          "type": {
+            "kind": "timestamp"
+          },
+          "nullable": false
+        },
+        {
+          "name": "expires_at",
+          "type": {
+            "kind": "timestamp"
+          },
+          "nullable": false
+        }
+      ],
+      "primary_key": [
+        "id"
+      ],
+      "indexes": [
+        {
+          "name": "email_code_finish_hash_key",
+          "columns": [
+            "finish_hash"
+          ],
+          "unique": true
+        },
+        {
+          "name": "email_code_expires_at_idx",
+          "columns": [
+            "expires_at"
+          ]
+        },
+        {
+          "name": "email_code_email_hash_kind_idx",
+          "columns": [
+            "email_hash",
+            "kind"
+          ]
+        }
+      ]
+    },
+    {
+      "name": {
+        "name": "email_code_guess"
+      },
+      "comment": "Wrong guesses at emailed codes for one address and kind, across all of\nits codes, within a window that starts at the first wrong guess. Once the\nbudget is spent no code for that address and kind is checked until the\nwindow ends.",
+      "columns": [
+        {
+          "name": "id",
+          "type": {
+            "kind": "uuid"
+          },
+          "nullable": false
+        },
+        {
+          "name": "kind",
+          "type": {
+            "kind": "text"
+          },
+          "nullable": false,
+          "comment": "`register` or `reset`."
+        },
+        {
+          "name": "email_hash",
+          "type": {
+            "kind": "text"
+          },
+          "nullable": false,
+          "comment": "Keyed hash of the normalised address."
+        },
+        {
+          "name": "failures",
+          "type": {
+            "kind": "int32"
+          },
+          "nullable": false,
+          "comment": "Wrong guesses in the current window."
+        },
+        {
+          "name": "window_ends_at",
+          "type": {
+            "kind": "timestamp"
+          },
+          "nullable": false,
+          "comment": "When the current window ends and the count starts again."
+        },
+        {
+          "name": "created_at",
+          "type": {
+            "kind": "timestamp"
+          },
+          "nullable": false
+        }
+      ],
+      "primary_key": [
+        "id"
+      ],
+      "indexes": [
+        {
+          "name": "email_code_guess_window_ends_at_idx",
+          "columns": [
+            "window_ends_at"
+          ]
+        },
+        {
+          "name": "email_code_guess_email_hash_kind_key",
+          "columns": [
+            "email_hash",
+            "kind"
+          ],
+          "unique": true
         }
       ]
     },

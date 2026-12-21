@@ -70,7 +70,7 @@ COMMENT ON COLUMN "apple_notice"."payload_hash" IS 'SHA-256 of the signed payloa
 
 COMMENT ON COLUMN "apple_notice"."expires_at" IS 'When a notice issued with it is refused as too old.';
 
-CREATE TABLE "auth_email_code" (
+CREATE TABLE "email_code" (
 	"id" uuid NOT NULL,
 	"kind" text NOT NULL,
 	"email_hash" text NOT NULL,
@@ -80,60 +80,60 @@ CREATE TABLE "auth_email_code" (
 	"finish_hash" text,
 	"created_at" timestamptz NOT NULL,
 	"expires_at" timestamptz NOT NULL,
-	CONSTRAINT "auth_email_code_pkey" PRIMARY KEY ("id")
+	CONSTRAINT "email_code_pkey" PRIMARY KEY ("id")
 );
 
-CREATE UNIQUE INDEX "auth_email_code_finish_hash_key" ON "auth_email_code" ("finish_hash");
+CREATE UNIQUE INDEX "email_code_finish_hash_key" ON "email_code" ("finish_hash");
 
-CREATE INDEX "auth_email_code_expires_at_idx" ON "auth_email_code" ("expires_at");
+CREATE INDEX "email_code_expires_at_idx" ON "email_code" ("expires_at");
 
-CREATE INDEX "auth_email_code_email_hash_kind_idx" ON "auth_email_code" ("email_hash", "kind");
+CREATE INDEX "email_code_email_hash_kind_idx" ON "email_code" ("email_hash", "kind");
 
-COMMENT ON TABLE "auth_email_code" IS 'One emailed code. The code and the token that finishes the flow are
+COMMENT ON TABLE "email_code" IS 'One emailed code. The code and the token that finishes the flow are
 stored only as hashes, the address only as a keyed hash and sealed, and
 `Debug` hides them; the row is used once and expires. A newer code for
 the same address and kind replaces it.';
 
-COMMENT ON COLUMN "auth_email_code"."id" IS 'The request ID the client sends back with the code.';
+COMMENT ON COLUMN "email_code"."id" IS 'The request ID the client sends back with the code.';
 
-COMMENT ON COLUMN "auth_email_code"."kind" IS '`register` or `reset`.';
+COMMENT ON COLUMN "email_code"."kind" IS '`register` or `reset`.';
 
-COMMENT ON COLUMN "auth_email_code"."email_hash" IS 'Keyed hash of the normalised address the code was sent to.';
+COMMENT ON COLUMN "email_code"."email_hash" IS 'Keyed hash of the normalised address the code was sent to.';
 
-COMMENT ON COLUMN "auth_email_code"."email_sealed" IS 'The normalised address, encrypted, read only to finish the flow.';
+COMMENT ON COLUMN "email_code"."email_sealed" IS 'The normalised address, encrypted, read only to finish the flow.';
 
-COMMENT ON COLUMN "auth_email_code"."code_hash" IS 'Keyed hash of the code, bound to this request and kind.';
+COMMENT ON COLUMN "email_code"."code_hash" IS 'Keyed hash of the code, bound to this request and kind.';
 
-COMMENT ON COLUMN "auth_email_code"."attempts" IS 'Wrong and right guesses made so far; at most five are checked.';
+COMMENT ON COLUMN "email_code"."attempts" IS 'Wrong and right guesses made so far; at most five are checked.';
 
-COMMENT ON COLUMN "auth_email_code"."finish_hash" IS 'Hash of the token that finishes the flow, set once the code matched.';
+COMMENT ON COLUMN "email_code"."finish_hash" IS 'Hash of the token that finishes the flow, set once the code matched.';
 
-CREATE TABLE "auth_email_guess" (
+CREATE TABLE "email_code_guess" (
 	"id" uuid NOT NULL,
 	"kind" text NOT NULL,
 	"email_hash" text NOT NULL,
 	"failures" integer NOT NULL,
 	"window_ends_at" timestamptz NOT NULL,
 	"created_at" timestamptz NOT NULL,
-	CONSTRAINT "auth_email_guess_pkey" PRIMARY KEY ("id")
+	CONSTRAINT "email_code_guess_pkey" PRIMARY KEY ("id")
 );
 
-CREATE INDEX "auth_email_guess_window_ends_at_idx" ON "auth_email_guess" ("window_ends_at");
+CREATE INDEX "email_code_guess_window_ends_at_idx" ON "email_code_guess" ("window_ends_at");
 
-CREATE UNIQUE INDEX "auth_email_guess_email_hash_kind_key" ON "auth_email_guess" ("email_hash", "kind");
+CREATE UNIQUE INDEX "email_code_guess_email_hash_kind_key" ON "email_code_guess" ("email_hash", "kind");
 
-COMMENT ON TABLE "auth_email_guess" IS 'Wrong guesses at emailed codes for one address and kind, across all of
+COMMENT ON TABLE "email_code_guess" IS 'Wrong guesses at emailed codes for one address and kind, across all of
 its codes, within a window that starts at the first wrong guess. Once the
 budget is spent no code for that address and kind is checked until the
 window ends.';
 
-COMMENT ON COLUMN "auth_email_guess"."kind" IS '`register` or `reset`.';
+COMMENT ON COLUMN "email_code_guess"."kind" IS '`register` or `reset`.';
 
-COMMENT ON COLUMN "auth_email_guess"."email_hash" IS 'Keyed hash of the normalised address.';
+COMMENT ON COLUMN "email_code_guess"."email_hash" IS 'Keyed hash of the normalised address.';
 
-COMMENT ON COLUMN "auth_email_guess"."failures" IS 'Wrong guesses in the current window.';
+COMMENT ON COLUMN "email_code_guess"."failures" IS 'Wrong guesses in the current window.';
 
-COMMENT ON COLUMN "auth_email_guess"."window_ends_at" IS 'When the current window ends and the count starts again.';
+COMMENT ON COLUMN "email_code_guess"."window_ends_at" IS 'When the current window ends and the count starts again.';
 
 ALTER TABLE "agent_connect_handoff" ADD CONSTRAINT "agent_connect_handoff_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "auth"."accounts" ("id") ON DELETE CASCADE;
 
