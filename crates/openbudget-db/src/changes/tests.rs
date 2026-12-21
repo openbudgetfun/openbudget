@@ -185,3 +185,18 @@ async fn sqlite_creates_every_trigger_once_and_counts_each_area() {
 	let read = waiting_counts("NULL");
 	assert!(db.fetch(Statement { sql: read, args: vec![] }).await.unwrap().is_empty());
 }
+
+/// The migration takes every noted table's lock first, in one statement and
+/// name order, and waits less than PostgreSQL's one-second deadlock check.
+#[test]
+fn the_trigger_migration_locks_every_table_up_front_with_a_short_wait() {
+	let sql = postgres_triggers();
+	let mut lines = sql.lines();
+	assert_eq!(lines.next(), Some("SET LOCAL lock_timeout = '500ms';"));
+	let lock = lines.next().unwrap();
+	let tables = noted_tables();
+	assert_eq!(tables.len(), 47);
+	let listed = tables.iter().map(|t| format!("public.\"{t}\"")).collect::<Vec<_>>().join(", ");
+	assert_eq!(lock, format!("LOCK TABLE {listed} IN SHARE ROW EXCLUSIVE MODE;"));
+	assert!(!sql[sql.find("CREATE FUNCTION").unwrap()..].contains("LOCK TABLE"));
+}

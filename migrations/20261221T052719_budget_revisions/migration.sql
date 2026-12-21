@@ -38,6 +38,10 @@ budget''s UUID. A budget without a row reads as zero.';
 -- per operation (PostgreSQL allows transition tables on one event only).
 -- Each transaction adds one budget_change row per budget it writes, so
 -- writers never update a shared row, wait for each other or conflict.
+-- The locks come first, all at once, with a short wait: on a live database
+-- the migration gives way to running writes and startup tries it again.
+SET LOCAL lock_timeout = '500ms';
+LOCK TABLE public."account", public."account_valuation", public."agent_proposal", public."budget_template", public."budget_template_line", public."category", public."contact", public."data_import", public."data_import_blob", public."data_import_link", public."document_link", public."entity", public."entity_invite", public."entity_member", public."envelope", public."envelope_goal", public."imagined_scenario", public."invoice", public."invoice_delivery", public."invoice_line", public."invoice_payment", public."invoice_profile", public."journal", public."journal_line", public."ledger_account", public."ledger_period_lock", public."life_goal", public."life_preference", public."monthly_allocation", public."notice", public."payee", public."plaid_connection", public."project_draft", public."purchase_decision", public."purchase_reference", public."receipt_attachment", public."recurring_transaction", public."spending_cut_target", public."tax_profile", public."transaction", public."transaction_line", public."transaction_rule", public."transfer", public."wallet", public."wallet_holding", public."wallet_network_state", public."wallet_transaction" IN SHARE ROW EXCLUSIVE MODE;
 
 CREATE FUNCTION public.budget_note_entity_id() RETURNS trigger
 LANGUAGE plpgsql SET search_path = pg_catalog, public AS $$
@@ -49,11 +53,10 @@ BEGIN
         ON CONFLICT (budget_id, tx) DO UPDATE SET areas = budget_change.areas | EXCLUDED.areas
         WHERE budget_change.areas & EXCLUDED.areas <> EXCLUDED.areas;
     ELSIF TG_OP = 'DELETE' THEN
-        INSERT INTO public.budget_change (id, budget_id, tx, areas)
-        SELECT gen_random_uuid(), b.id, pg_current_xact_id()::text::bigint, 1
-        FROM (SELECT DISTINCT c.id AS id FROM old_rows c) b WHERE b.id IS NOT NULL
-        ON CONFLICT (budget_id, tx) DO UPDATE SET areas = budget_change.areas | EXCLUDED.areas
-        WHERE budget_change.areas & EXCLUDED.areas <> EXCLUDED.areas;
+        DELETE FROM public.budget_change WHERE id IN (
+            SELECT id FROM public.budget_change WHERE budget_id IN (SELECT id FROM old_rows)
+            FOR UPDATE SKIP LOCKED);
+        DELETE FROM public.budget_revision WHERE id IN (SELECT id FROM old_rows);
     ELSE
         INSERT INTO public.budget_change (id, budget_id, tx, areas)
         SELECT gen_random_uuid(), b.id, pg_current_xact_id()::text::bigint, 1
@@ -83,7 +86,8 @@ BEGIN
     ELSIF TG_OP = 'DELETE' THEN
         INSERT INTO public.budget_change (id, budget_id, tx, areas)
         SELECT gen_random_uuid(), b.id, pg_current_xact_id()::text::bigint, 2
-        FROM (SELECT DISTINCT c.entity_id AS id FROM old_rows c) b WHERE b.id IS NOT NULL
+        FROM (SELECT DISTINCT c.entity_id AS id FROM old_rows c
+            WHERE EXISTS (SELECT 1 FROM public.entity e WHERE e.id = c.entity_id)) b WHERE b.id IS NOT NULL
         ON CONFLICT (budget_id, tx) DO UPDATE SET areas = budget_change.areas | EXCLUDED.areas
         WHERE budget_change.areas & EXCLUDED.areas <> EXCLUDED.areas;
     ELSE
@@ -115,7 +119,8 @@ BEGIN
     ELSIF TG_OP = 'DELETE' THEN
         INSERT INTO public.budget_change (id, budget_id, tx, areas)
         SELECT gen_random_uuid(), b.id, pg_current_xact_id()::text::bigint, 2
-        FROM (SELECT DISTINCT c.entity_id AS id FROM old_rows c) b WHERE b.id IS NOT NULL
+        FROM (SELECT DISTINCT c.entity_id AS id FROM old_rows c
+            WHERE EXISTS (SELECT 1 FROM public.entity e WHERE e.id = c.entity_id)) b WHERE b.id IS NOT NULL
         ON CONFLICT (budget_id, tx) DO UPDATE SET areas = budget_change.areas | EXCLUDED.areas
         WHERE budget_change.areas & EXCLUDED.areas <> EXCLUDED.areas;
     ELSE
@@ -147,7 +152,8 @@ BEGIN
     ELSIF TG_OP = 'DELETE' THEN
         INSERT INTO public.budget_change (id, budget_id, tx, areas)
         SELECT gen_random_uuid(), b.id, pg_current_xact_id()::text::bigint, 2
-        FROM (SELECT DISTINCT c.entity_id AS id FROM old_rows c) b WHERE b.id IS NOT NULL
+        FROM (SELECT DISTINCT c.entity_id AS id FROM old_rows c
+            WHERE EXISTS (SELECT 1 FROM public.entity e WHERE e.id = c.entity_id)) b WHERE b.id IS NOT NULL
         ON CONFLICT (budget_id, tx) DO UPDATE SET areas = budget_change.areas | EXCLUDED.areas
         WHERE budget_change.areas & EXCLUDED.areas <> EXCLUDED.areas;
     ELSE
@@ -179,7 +185,8 @@ BEGIN
     ELSIF TG_OP = 'DELETE' THEN
         INSERT INTO public.budget_change (id, budget_id, tx, areas)
         SELECT gen_random_uuid(), b.id, pg_current_xact_id()::text::bigint, 4
-        FROM (SELECT DISTINCT c.entity_id AS id FROM old_rows c) b WHERE b.id IS NOT NULL
+        FROM (SELECT DISTINCT c.entity_id AS id FROM old_rows c
+            WHERE EXISTS (SELECT 1 FROM public.entity e WHERE e.id = c.entity_id)) b WHERE b.id IS NOT NULL
         ON CONFLICT (budget_id, tx) DO UPDATE SET areas = budget_change.areas | EXCLUDED.areas
         WHERE budget_change.areas & EXCLUDED.areas <> EXCLUDED.areas;
     ELSE
@@ -211,7 +218,8 @@ BEGIN
     ELSIF TG_OP = 'DELETE' THEN
         INSERT INTO public.budget_change (id, budget_id, tx, areas)
         SELECT gen_random_uuid(), b.id, pg_current_xact_id()::text::bigint, 4
-        FROM (SELECT DISTINCT c.entity_id AS id FROM old_rows c) b WHERE b.id IS NOT NULL
+        FROM (SELECT DISTINCT c.entity_id AS id FROM old_rows c
+            WHERE EXISTS (SELECT 1 FROM public.entity e WHERE e.id = c.entity_id)) b WHERE b.id IS NOT NULL
         ON CONFLICT (budget_id, tx) DO UPDATE SET areas = budget_change.areas | EXCLUDED.areas
         WHERE budget_change.areas & EXCLUDED.areas <> EXCLUDED.areas;
     ELSE
@@ -243,7 +251,8 @@ BEGIN
     ELSIF TG_OP = 'DELETE' THEN
         INSERT INTO public.budget_change (id, budget_id, tx, areas)
         SELECT gen_random_uuid(), b.id, pg_current_xact_id()::text::bigint, 4
-        FROM (SELECT DISTINCT c.entity_id AS id FROM old_rows c) b WHERE b.id IS NOT NULL
+        FROM (SELECT DISTINCT c.entity_id AS id FROM old_rows c
+            WHERE EXISTS (SELECT 1 FROM public.entity e WHERE e.id = c.entity_id)) b WHERE b.id IS NOT NULL
         ON CONFLICT (budget_id, tx) DO UPDATE SET areas = budget_change.areas | EXCLUDED.areas
         WHERE budget_change.areas & EXCLUDED.areas <> EXCLUDED.areas;
     ELSE
@@ -275,7 +284,8 @@ BEGIN
     ELSIF TG_OP = 'DELETE' THEN
         INSERT INTO public.budget_change (id, budget_id, tx, areas)
         SELECT gen_random_uuid(), b.id, pg_current_xact_id()::text::bigint, 8
-        FROM (SELECT DISTINCT c.entity_id AS id FROM old_rows c) b WHERE b.id IS NOT NULL
+        FROM (SELECT DISTINCT c.entity_id AS id FROM old_rows c
+            WHERE EXISTS (SELECT 1 FROM public.entity e WHERE e.id = c.entity_id)) b WHERE b.id IS NOT NULL
         ON CONFLICT (budget_id, tx) DO UPDATE SET areas = budget_change.areas | EXCLUDED.areas
         WHERE budget_change.areas & EXCLUDED.areas <> EXCLUDED.areas;
     ELSE
@@ -307,7 +317,8 @@ BEGIN
     ELSIF TG_OP = 'DELETE' THEN
         INSERT INTO public.budget_change (id, budget_id, tx, areas)
         SELECT gen_random_uuid(), b.id, pg_current_xact_id()::text::bigint, 8
-        FROM (SELECT DISTINCT c.entity_id AS id FROM old_rows c) b WHERE b.id IS NOT NULL
+        FROM (SELECT DISTINCT c.entity_id AS id FROM old_rows c
+            WHERE EXISTS (SELECT 1 FROM public.entity e WHERE e.id = c.entity_id)) b WHERE b.id IS NOT NULL
         ON CONFLICT (budget_id, tx) DO UPDATE SET areas = budget_change.areas | EXCLUDED.areas
         WHERE budget_change.areas & EXCLUDED.areas <> EXCLUDED.areas;
     ELSE
@@ -339,7 +350,8 @@ BEGIN
     ELSIF TG_OP = 'DELETE' THEN
         INSERT INTO public.budget_change (id, budget_id, tx, areas)
         SELECT gen_random_uuid(), b.id, pg_current_xact_id()::text::bigint, 8
-        FROM (SELECT DISTINCT c.entity_id AS id FROM old_rows c) b WHERE b.id IS NOT NULL
+        FROM (SELECT DISTINCT c.entity_id AS id FROM old_rows c
+            WHERE EXISTS (SELECT 1 FROM public.entity e WHERE e.id = c.entity_id)) b WHERE b.id IS NOT NULL
         ON CONFLICT (budget_id, tx) DO UPDATE SET areas = budget_change.areas | EXCLUDED.areas
         WHERE budget_change.areas & EXCLUDED.areas <> EXCLUDED.areas;
     ELSE
@@ -371,7 +383,8 @@ BEGIN
     ELSIF TG_OP = 'DELETE' THEN
         INSERT INTO public.budget_change (id, budget_id, tx, areas)
         SELECT gen_random_uuid(), b.id, pg_current_xact_id()::text::bigint, 8
-        FROM (SELECT DISTINCT c.entity_id AS id FROM old_rows c) b WHERE b.id IS NOT NULL
+        FROM (SELECT DISTINCT c.entity_id AS id FROM old_rows c
+            WHERE EXISTS (SELECT 1 FROM public.entity e WHERE e.id = c.entity_id)) b WHERE b.id IS NOT NULL
         ON CONFLICT (budget_id, tx) DO UPDATE SET areas = budget_change.areas | EXCLUDED.areas
         WHERE budget_change.areas & EXCLUDED.areas <> EXCLUDED.areas;
     ELSE
@@ -403,7 +416,8 @@ BEGIN
     ELSIF TG_OP = 'DELETE' THEN
         INSERT INTO public.budget_change (id, budget_id, tx, areas)
         SELECT gen_random_uuid(), b.id, pg_current_xact_id()::text::bigint, 8
-        FROM (SELECT DISTINCT c.entity_id AS id FROM old_rows c) b WHERE b.id IS NOT NULL
+        FROM (SELECT DISTINCT c.entity_id AS id FROM old_rows c
+            WHERE EXISTS (SELECT 1 FROM public.entity e WHERE e.id = c.entity_id)) b WHERE b.id IS NOT NULL
         ON CONFLICT (budget_id, tx) DO UPDATE SET areas = budget_change.areas | EXCLUDED.areas
         WHERE budget_change.areas & EXCLUDED.areas <> EXCLUDED.areas;
     ELSE
@@ -435,7 +449,8 @@ BEGIN
     ELSIF TG_OP = 'DELETE' THEN
         INSERT INTO public.budget_change (id, budget_id, tx, areas)
         SELECT gen_random_uuid(), b.id, pg_current_xact_id()::text::bigint, 16
-        FROM (SELECT DISTINCT c.entity_id AS id FROM old_rows c) b WHERE b.id IS NOT NULL
+        FROM (SELECT DISTINCT c.entity_id AS id FROM old_rows c
+            WHERE EXISTS (SELECT 1 FROM public.entity e WHERE e.id = c.entity_id)) b WHERE b.id IS NOT NULL
         ON CONFLICT (budget_id, tx) DO UPDATE SET areas = budget_change.areas | EXCLUDED.areas
         WHERE budget_change.areas & EXCLUDED.areas <> EXCLUDED.areas;
     ELSE
@@ -467,7 +482,8 @@ BEGIN
     ELSIF TG_OP = 'DELETE' THEN
         INSERT INTO public.budget_change (id, budget_id, tx, areas)
         SELECT gen_random_uuid(), b.id, pg_current_xact_id()::text::bigint, 16
-        FROM (SELECT DISTINCT c.entity_id AS id FROM old_rows c) b WHERE b.id IS NOT NULL
+        FROM (SELECT DISTINCT c.entity_id AS id FROM old_rows c
+            WHERE EXISTS (SELECT 1 FROM public.entity e WHERE e.id = c.entity_id)) b WHERE b.id IS NOT NULL
         ON CONFLICT (budget_id, tx) DO UPDATE SET areas = budget_change.areas | EXCLUDED.areas
         WHERE budget_change.areas & EXCLUDED.areas <> EXCLUDED.areas;
     ELSE
@@ -499,7 +515,8 @@ BEGIN
     ELSIF TG_OP = 'DELETE' THEN
         INSERT INTO public.budget_change (id, budget_id, tx, areas)
         SELECT gen_random_uuid(), b.id, pg_current_xact_id()::text::bigint, 16
-        FROM (SELECT DISTINCT c.entity_id AS id FROM old_rows c) b WHERE b.id IS NOT NULL
+        FROM (SELECT DISTINCT c.entity_id AS id FROM old_rows c
+            WHERE EXISTS (SELECT 1 FROM public.entity e WHERE e.id = c.entity_id)) b WHERE b.id IS NOT NULL
         ON CONFLICT (budget_id, tx) DO UPDATE SET areas = budget_change.areas | EXCLUDED.areas
         WHERE budget_change.areas & EXCLUDED.areas <> EXCLUDED.areas;
     ELSE
@@ -531,7 +548,8 @@ BEGIN
     ELSIF TG_OP = 'DELETE' THEN
         INSERT INTO public.budget_change (id, budget_id, tx, areas)
         SELECT gen_random_uuid(), b.id, pg_current_xact_id()::text::bigint, 16
-        FROM (SELECT DISTINCT c.entity_id AS id FROM old_rows c) b WHERE b.id IS NOT NULL
+        FROM (SELECT DISTINCT c.entity_id AS id FROM old_rows c
+            WHERE EXISTS (SELECT 1 FROM public.entity e WHERE e.id = c.entity_id)) b WHERE b.id IS NOT NULL
         ON CONFLICT (budget_id, tx) DO UPDATE SET areas = budget_change.areas | EXCLUDED.areas
         WHERE budget_change.areas & EXCLUDED.areas <> EXCLUDED.areas;
     ELSE
@@ -563,7 +581,8 @@ BEGIN
     ELSIF TG_OP = 'DELETE' THEN
         INSERT INTO public.budget_change (id, budget_id, tx, areas)
         SELECT gen_random_uuid(), b.id, pg_current_xact_id()::text::bigint, 16
-        FROM (SELECT DISTINCT c.entity_id AS id FROM old_rows c) b WHERE b.id IS NOT NULL
+        FROM (SELECT DISTINCT c.entity_id AS id FROM old_rows c
+            WHERE EXISTS (SELECT 1 FROM public.entity e WHERE e.id = c.entity_id)) b WHERE b.id IS NOT NULL
         ON CONFLICT (budget_id, tx) DO UPDATE SET areas = budget_change.areas | EXCLUDED.areas
         WHERE budget_change.areas & EXCLUDED.areas <> EXCLUDED.areas;
     ELSE
@@ -595,7 +614,8 @@ BEGIN
     ELSIF TG_OP = 'DELETE' THEN
         INSERT INTO public.budget_change (id, budget_id, tx, areas)
         SELECT gen_random_uuid(), b.id, pg_current_xact_id()::text::bigint, 16
-        FROM (SELECT DISTINCT c.entity_id AS id FROM old_rows c) b WHERE b.id IS NOT NULL
+        FROM (SELECT DISTINCT c.entity_id AS id FROM old_rows c
+            WHERE EXISTS (SELECT 1 FROM public.entity e WHERE e.id = c.entity_id)) b WHERE b.id IS NOT NULL
         ON CONFLICT (budget_id, tx) DO UPDATE SET areas = budget_change.areas | EXCLUDED.areas
         WHERE budget_change.areas & EXCLUDED.areas <> EXCLUDED.areas;
     ELSE
@@ -627,7 +647,8 @@ BEGIN
     ELSIF TG_OP = 'DELETE' THEN
         INSERT INTO public.budget_change (id, budget_id, tx, areas)
         SELECT gen_random_uuid(), b.id, pg_current_xact_id()::text::bigint, 16
-        FROM (SELECT DISTINCT c.entity_id AS id FROM old_rows c) b WHERE b.id IS NOT NULL
+        FROM (SELECT DISTINCT c.entity_id AS id FROM old_rows c
+            WHERE EXISTS (SELECT 1 FROM public.entity e WHERE e.id = c.entity_id)) b WHERE b.id IS NOT NULL
         ON CONFLICT (budget_id, tx) DO UPDATE SET areas = budget_change.areas | EXCLUDED.areas
         WHERE budget_change.areas & EXCLUDED.areas <> EXCLUDED.areas;
     ELSE
@@ -659,7 +680,8 @@ BEGIN
     ELSIF TG_OP = 'DELETE' THEN
         INSERT INTO public.budget_change (id, budget_id, tx, areas)
         SELECT gen_random_uuid(), b.id, pg_current_xact_id()::text::bigint, 16
-        FROM (SELECT DISTINCT c.entity_id AS id FROM old_rows c) b WHERE b.id IS NOT NULL
+        FROM (SELECT DISTINCT c.entity_id AS id FROM old_rows c
+            WHERE EXISTS (SELECT 1 FROM public.entity e WHERE e.id = c.entity_id)) b WHERE b.id IS NOT NULL
         ON CONFLICT (budget_id, tx) DO UPDATE SET areas = budget_change.areas | EXCLUDED.areas
         WHERE budget_change.areas & EXCLUDED.areas <> EXCLUDED.areas;
     ELSE
@@ -691,7 +713,8 @@ BEGIN
     ELSIF TG_OP = 'DELETE' THEN
         INSERT INTO public.budget_change (id, budget_id, tx, areas)
         SELECT gen_random_uuid(), b.id, pg_current_xact_id()::text::bigint, 16
-        FROM (SELECT DISTINCT c.entity_id AS id FROM old_rows c) b WHERE b.id IS NOT NULL
+        FROM (SELECT DISTINCT c.entity_id AS id FROM old_rows c
+            WHERE EXISTS (SELECT 1 FROM public.entity e WHERE e.id = c.entity_id)) b WHERE b.id IS NOT NULL
         ON CONFLICT (budget_id, tx) DO UPDATE SET areas = budget_change.areas | EXCLUDED.areas
         WHERE budget_change.areas & EXCLUDED.areas <> EXCLUDED.areas;
     ELSE
@@ -723,7 +746,8 @@ BEGIN
     ELSIF TG_OP = 'DELETE' THEN
         INSERT INTO public.budget_change (id, budget_id, tx, areas)
         SELECT gen_random_uuid(), b.id, pg_current_xact_id()::text::bigint, 16
-        FROM (SELECT DISTINCT c.entity_id AS id FROM old_rows c) b WHERE b.id IS NOT NULL
+        FROM (SELECT DISTINCT c.entity_id AS id FROM old_rows c
+            WHERE EXISTS (SELECT 1 FROM public.entity e WHERE e.id = c.entity_id)) b WHERE b.id IS NOT NULL
         ON CONFLICT (budget_id, tx) DO UPDATE SET areas = budget_change.areas | EXCLUDED.areas
         WHERE budget_change.areas & EXCLUDED.areas <> EXCLUDED.areas;
     ELSE
@@ -755,7 +779,8 @@ BEGIN
     ELSIF TG_OP = 'DELETE' THEN
         INSERT INTO public.budget_change (id, budget_id, tx, areas)
         SELECT gen_random_uuid(), b.id, pg_current_xact_id()::text::bigint, 32
-        FROM (SELECT DISTINCT c.entity_id AS id FROM old_rows c) b WHERE b.id IS NOT NULL
+        FROM (SELECT DISTINCT c.entity_id AS id FROM old_rows c
+            WHERE EXISTS (SELECT 1 FROM public.entity e WHERE e.id = c.entity_id)) b WHERE b.id IS NOT NULL
         ON CONFLICT (budget_id, tx) DO UPDATE SET areas = budget_change.areas | EXCLUDED.areas
         WHERE budget_change.areas & EXCLUDED.areas <> EXCLUDED.areas;
     ELSE
@@ -787,7 +812,8 @@ BEGIN
     ELSIF TG_OP = 'DELETE' THEN
         INSERT INTO public.budget_change (id, budget_id, tx, areas)
         SELECT gen_random_uuid(), b.id, pg_current_xact_id()::text::bigint, 32
-        FROM (SELECT DISTINCT c.entity_id AS id FROM old_rows c) b WHERE b.id IS NOT NULL
+        FROM (SELECT DISTINCT c.entity_id AS id FROM old_rows c
+            WHERE EXISTS (SELECT 1 FROM public.entity e WHERE e.id = c.entity_id)) b WHERE b.id IS NOT NULL
         ON CONFLICT (budget_id, tx) DO UPDATE SET areas = budget_change.areas | EXCLUDED.areas
         WHERE budget_change.areas & EXCLUDED.areas <> EXCLUDED.areas;
     ELSE
@@ -819,7 +845,8 @@ BEGIN
     ELSIF TG_OP = 'DELETE' THEN
         INSERT INTO public.budget_change (id, budget_id, tx, areas)
         SELECT gen_random_uuid(), b.id, pg_current_xact_id()::text::bigint, 64
-        FROM (SELECT DISTINCT c.entity_id AS id FROM old_rows c) b WHERE b.id IS NOT NULL
+        FROM (SELECT DISTINCT c.entity_id AS id FROM old_rows c
+            WHERE EXISTS (SELECT 1 FROM public.entity e WHERE e.id = c.entity_id)) b WHERE b.id IS NOT NULL
         ON CONFLICT (budget_id, tx) DO UPDATE SET areas = budget_change.areas | EXCLUDED.areas
         WHERE budget_change.areas & EXCLUDED.areas <> EXCLUDED.areas;
     ELSE
@@ -851,7 +878,8 @@ BEGIN
     ELSIF TG_OP = 'DELETE' THEN
         INSERT INTO public.budget_change (id, budget_id, tx, areas)
         SELECT gen_random_uuid(), b.id, pg_current_xact_id()::text::bigint, 128
-        FROM (SELECT DISTINCT c.entity_id AS id FROM old_rows c) b WHERE b.id IS NOT NULL
+        FROM (SELECT DISTINCT c.entity_id AS id FROM old_rows c
+            WHERE EXISTS (SELECT 1 FROM public.entity e WHERE e.id = c.entity_id)) b WHERE b.id IS NOT NULL
         ON CONFLICT (budget_id, tx) DO UPDATE SET areas = budget_change.areas | EXCLUDED.areas
         WHERE budget_change.areas & EXCLUDED.areas <> EXCLUDED.areas;
     ELSE
@@ -883,7 +911,8 @@ BEGIN
     ELSIF TG_OP = 'DELETE' THEN
         INSERT INTO public.budget_change (id, budget_id, tx, areas)
         SELECT gen_random_uuid(), b.id, pg_current_xact_id()::text::bigint, 256
-        FROM (SELECT DISTINCT c.entity_id AS id FROM old_rows c) b WHERE b.id IS NOT NULL
+        FROM (SELECT DISTINCT c.entity_id AS id FROM old_rows c
+            WHERE EXISTS (SELECT 1 FROM public.entity e WHERE e.id = c.entity_id)) b WHERE b.id IS NOT NULL
         ON CONFLICT (budget_id, tx) DO UPDATE SET areas = budget_change.areas | EXCLUDED.areas
         WHERE budget_change.areas & EXCLUDED.areas <> EXCLUDED.areas;
     ELSE
@@ -915,7 +944,8 @@ BEGIN
     ELSIF TG_OP = 'DELETE' THEN
         INSERT INTO public.budget_change (id, budget_id, tx, areas)
         SELECT gen_random_uuid(), b.id, pg_current_xact_id()::text::bigint, 256
-        FROM (SELECT DISTINCT c.entity_id AS id FROM old_rows c) b WHERE b.id IS NOT NULL
+        FROM (SELECT DISTINCT c.entity_id AS id FROM old_rows c
+            WHERE EXISTS (SELECT 1 FROM public.entity e WHERE e.id = c.entity_id)) b WHERE b.id IS NOT NULL
         ON CONFLICT (budget_id, tx) DO UPDATE SET areas = budget_change.areas | EXCLUDED.areas
         WHERE budget_change.areas & EXCLUDED.areas <> EXCLUDED.areas;
     ELSE
@@ -947,7 +977,8 @@ BEGIN
     ELSIF TG_OP = 'DELETE' THEN
         INSERT INTO public.budget_change (id, budget_id, tx, areas)
         SELECT gen_random_uuid(), b.id, pg_current_xact_id()::text::bigint, 256
-        FROM (SELECT DISTINCT c.entity_id AS id FROM old_rows c) b WHERE b.id IS NOT NULL
+        FROM (SELECT DISTINCT c.entity_id AS id FROM old_rows c
+            WHERE EXISTS (SELECT 1 FROM public.entity e WHERE e.id = c.entity_id)) b WHERE b.id IS NOT NULL
         ON CONFLICT (budget_id, tx) DO UPDATE SET areas = budget_change.areas | EXCLUDED.areas
         WHERE budget_change.areas & EXCLUDED.areas <> EXCLUDED.areas;
     ELSE
@@ -979,7 +1010,8 @@ BEGIN
     ELSIF TG_OP = 'DELETE' THEN
         INSERT INTO public.budget_change (id, budget_id, tx, areas)
         SELECT gen_random_uuid(), b.id, pg_current_xact_id()::text::bigint, 256
-        FROM (SELECT DISTINCT c.entity_id AS id FROM old_rows c) b WHERE b.id IS NOT NULL
+        FROM (SELECT DISTINCT c.entity_id AS id FROM old_rows c
+            WHERE EXISTS (SELECT 1 FROM public.entity e WHERE e.id = c.entity_id)) b WHERE b.id IS NOT NULL
         ON CONFLICT (budget_id, tx) DO UPDATE SET areas = budget_change.areas | EXCLUDED.areas
         WHERE budget_change.areas & EXCLUDED.areas <> EXCLUDED.areas;
     ELSE
@@ -1011,7 +1043,8 @@ BEGIN
     ELSIF TG_OP = 'DELETE' THEN
         INSERT INTO public.budget_change (id, budget_id, tx, areas)
         SELECT gen_random_uuid(), b.id, pg_current_xact_id()::text::bigint, 256
-        FROM (SELECT DISTINCT c.entity_id AS id FROM old_rows c) b WHERE b.id IS NOT NULL
+        FROM (SELECT DISTINCT c.entity_id AS id FROM old_rows c
+            WHERE EXISTS (SELECT 1 FROM public.entity e WHERE e.id = c.entity_id)) b WHERE b.id IS NOT NULL
         ON CONFLICT (budget_id, tx) DO UPDATE SET areas = budget_change.areas | EXCLUDED.areas
         WHERE budget_change.areas & EXCLUDED.areas <> EXCLUDED.areas;
     ELSE
@@ -1043,7 +1076,8 @@ BEGIN
     ELSIF TG_OP = 'DELETE' THEN
         INSERT INTO public.budget_change (id, budget_id, tx, areas)
         SELECT gen_random_uuid(), b.id, pg_current_xact_id()::text::bigint, 256
-        FROM (SELECT DISTINCT c.entity_id AS id FROM old_rows c) b WHERE b.id IS NOT NULL
+        FROM (SELECT DISTINCT c.entity_id AS id FROM old_rows c
+            WHERE EXISTS (SELECT 1 FROM public.entity e WHERE e.id = c.entity_id)) b WHERE b.id IS NOT NULL
         ON CONFLICT (budget_id, tx) DO UPDATE SET areas = budget_change.areas | EXCLUDED.areas
         WHERE budget_change.areas & EXCLUDED.areas <> EXCLUDED.areas;
     ELSE
@@ -1075,7 +1109,8 @@ BEGIN
     ELSIF TG_OP = 'DELETE' THEN
         INSERT INTO public.budget_change (id, budget_id, tx, areas)
         SELECT gen_random_uuid(), b.id, pg_current_xact_id()::text::bigint, 256
-        FROM (SELECT DISTINCT c.entity_id AS id FROM old_rows c) b WHERE b.id IS NOT NULL
+        FROM (SELECT DISTINCT c.entity_id AS id FROM old_rows c
+            WHERE EXISTS (SELECT 1 FROM public.entity e WHERE e.id = c.entity_id)) b WHERE b.id IS NOT NULL
         ON CONFLICT (budget_id, tx) DO UPDATE SET areas = budget_change.areas | EXCLUDED.areas
         WHERE budget_change.areas & EXCLUDED.areas <> EXCLUDED.areas;
     ELSE
@@ -1107,7 +1142,8 @@ BEGIN
     ELSIF TG_OP = 'DELETE' THEN
         INSERT INTO public.budget_change (id, budget_id, tx, areas)
         SELECT gen_random_uuid(), b.id, pg_current_xact_id()::text::bigint, 256
-        FROM (SELECT DISTINCT c.entity_id AS id FROM old_rows c) b WHERE b.id IS NOT NULL
+        FROM (SELECT DISTINCT c.entity_id AS id FROM old_rows c
+            WHERE EXISTS (SELECT 1 FROM public.entity e WHERE e.id = c.entity_id)) b WHERE b.id IS NOT NULL
         ON CONFLICT (budget_id, tx) DO UPDATE SET areas = budget_change.areas | EXCLUDED.areas
         WHERE budget_change.areas & EXCLUDED.areas <> EXCLUDED.areas;
     ELSE
@@ -1139,7 +1175,8 @@ BEGIN
     ELSIF TG_OP = 'DELETE' THEN
         INSERT INTO public.budget_change (id, budget_id, tx, areas)
         SELECT gen_random_uuid(), b.id, pg_current_xact_id()::text::bigint, 512
-        FROM (SELECT DISTINCT c.entity_id AS id FROM old_rows c) b WHERE b.id IS NOT NULL
+        FROM (SELECT DISTINCT c.entity_id AS id FROM old_rows c
+            WHERE EXISTS (SELECT 1 FROM public.entity e WHERE e.id = c.entity_id)) b WHERE b.id IS NOT NULL
         ON CONFLICT (budget_id, tx) DO UPDATE SET areas = budget_change.areas | EXCLUDED.areas
         WHERE budget_change.areas & EXCLUDED.areas <> EXCLUDED.areas;
     ELSE
@@ -1165,19 +1202,22 @@ BEGIN
     IF TG_OP = 'INSERT' THEN
         INSERT INTO public.budget_change (id, budget_id, tx, areas)
         SELECT gen_random_uuid(), b.id, pg_current_xact_id()::text::bigint, 2
-        FROM (SELECT DISTINCT p.entity_id AS id FROM new_rows c JOIN public."account" p ON p.id = c.account_id) b WHERE b.id IS NOT NULL
+        FROM (SELECT DISTINCT p.entity_id AS id FROM (SELECT DISTINCT c.account_id AS k FROM new_rows c) c
+            CROSS JOIN LATERAL (SELECT entity_id FROM public."account" WHERE id = c.k OFFSET 0) p) b WHERE b.id IS NOT NULL
         ON CONFLICT (budget_id, tx) DO UPDATE SET areas = budget_change.areas | EXCLUDED.areas
         WHERE budget_change.areas & EXCLUDED.areas <> EXCLUDED.areas;
     ELSIF TG_OP = 'DELETE' THEN
         INSERT INTO public.budget_change (id, budget_id, tx, areas)
         SELECT gen_random_uuid(), b.id, pg_current_xact_id()::text::bigint, 2
-        FROM (SELECT DISTINCT p.entity_id AS id FROM old_rows c JOIN public."account" p ON p.id = c.account_id) b WHERE b.id IS NOT NULL
+        FROM (SELECT DISTINCT p.entity_id AS id FROM (SELECT DISTINCT c.account_id AS k FROM old_rows c) c
+            CROSS JOIN LATERAL (SELECT entity_id FROM public."account" WHERE id = c.k OFFSET 0) p) b WHERE b.id IS NOT NULL
         ON CONFLICT (budget_id, tx) DO UPDATE SET areas = budget_change.areas | EXCLUDED.areas
         WHERE budget_change.areas & EXCLUDED.areas <> EXCLUDED.areas;
     ELSE
         INSERT INTO public.budget_change (id, budget_id, tx, areas)
         SELECT gen_random_uuid(), b.id, pg_current_xact_id()::text::bigint, 2
-        FROM (SELECT DISTINCT p.entity_id AS id FROM (SELECT account_id FROM old_rows UNION ALL SELECT account_id FROM new_rows) c JOIN public."account" p ON p.id = c.account_id) b WHERE b.id IS NOT NULL
+        FROM (SELECT DISTINCT p.entity_id AS id FROM (SELECT DISTINCT c.account_id AS k FROM (SELECT account_id FROM old_rows UNION ALL SELECT account_id FROM new_rows) c) c
+            CROSS JOIN LATERAL (SELECT entity_id FROM public."account" WHERE id = c.k OFFSET 0) p) b WHERE b.id IS NOT NULL
         ON CONFLICT (budget_id, tx) DO UPDATE SET areas = budget_change.areas | EXCLUDED.areas
         WHERE budget_change.areas & EXCLUDED.areas <> EXCLUDED.areas;
     END IF;
@@ -1197,19 +1237,22 @@ BEGIN
     IF TG_OP = 'INSERT' THEN
         INSERT INTO public.budget_change (id, budget_id, tx, areas)
         SELECT gen_random_uuid(), b.id, pg_current_xact_id()::text::bigint, 2
-        FROM (SELECT DISTINCT p.entity_id AS id FROM new_rows c JOIN public."wallet" p ON p.id = c.wallet_id) b WHERE b.id IS NOT NULL
+        FROM (SELECT DISTINCT p.entity_id AS id FROM (SELECT DISTINCT c.wallet_id AS k FROM new_rows c) c
+            CROSS JOIN LATERAL (SELECT entity_id FROM public."wallet" WHERE id = c.k OFFSET 0) p) b WHERE b.id IS NOT NULL
         ON CONFLICT (budget_id, tx) DO UPDATE SET areas = budget_change.areas | EXCLUDED.areas
         WHERE budget_change.areas & EXCLUDED.areas <> EXCLUDED.areas;
     ELSIF TG_OP = 'DELETE' THEN
         INSERT INTO public.budget_change (id, budget_id, tx, areas)
         SELECT gen_random_uuid(), b.id, pg_current_xact_id()::text::bigint, 2
-        FROM (SELECT DISTINCT p.entity_id AS id FROM old_rows c JOIN public."wallet" p ON p.id = c.wallet_id) b WHERE b.id IS NOT NULL
+        FROM (SELECT DISTINCT p.entity_id AS id FROM (SELECT DISTINCT c.wallet_id AS k FROM old_rows c) c
+            CROSS JOIN LATERAL (SELECT entity_id FROM public."wallet" WHERE id = c.k OFFSET 0) p) b WHERE b.id IS NOT NULL
         ON CONFLICT (budget_id, tx) DO UPDATE SET areas = budget_change.areas | EXCLUDED.areas
         WHERE budget_change.areas & EXCLUDED.areas <> EXCLUDED.areas;
     ELSE
         INSERT INTO public.budget_change (id, budget_id, tx, areas)
         SELECT gen_random_uuid(), b.id, pg_current_xact_id()::text::bigint, 2
-        FROM (SELECT DISTINCT p.entity_id AS id FROM (SELECT wallet_id FROM old_rows UNION ALL SELECT wallet_id FROM new_rows) c JOIN public."wallet" p ON p.id = c.wallet_id) b WHERE b.id IS NOT NULL
+        FROM (SELECT DISTINCT p.entity_id AS id FROM (SELECT DISTINCT c.wallet_id AS k FROM (SELECT wallet_id FROM old_rows UNION ALL SELECT wallet_id FROM new_rows) c) c
+            CROSS JOIN LATERAL (SELECT entity_id FROM public."wallet" WHERE id = c.k OFFSET 0) p) b WHERE b.id IS NOT NULL
         ON CONFLICT (budget_id, tx) DO UPDATE SET areas = budget_change.areas | EXCLUDED.areas
         WHERE budget_change.areas & EXCLUDED.areas <> EXCLUDED.areas;
     END IF;
@@ -1229,19 +1272,22 @@ BEGIN
     IF TG_OP = 'INSERT' THEN
         INSERT INTO public.budget_change (id, budget_id, tx, areas)
         SELECT gen_random_uuid(), b.id, pg_current_xact_id()::text::bigint, 2
-        FROM (SELECT DISTINCT p.entity_id AS id FROM new_rows c JOIN public."wallet" p ON p.id = c.wallet_id) b WHERE b.id IS NOT NULL
+        FROM (SELECT DISTINCT p.entity_id AS id FROM (SELECT DISTINCT c.wallet_id AS k FROM new_rows c) c
+            CROSS JOIN LATERAL (SELECT entity_id FROM public."wallet" WHERE id = c.k OFFSET 0) p) b WHERE b.id IS NOT NULL
         ON CONFLICT (budget_id, tx) DO UPDATE SET areas = budget_change.areas | EXCLUDED.areas
         WHERE budget_change.areas & EXCLUDED.areas <> EXCLUDED.areas;
     ELSIF TG_OP = 'DELETE' THEN
         INSERT INTO public.budget_change (id, budget_id, tx, areas)
         SELECT gen_random_uuid(), b.id, pg_current_xact_id()::text::bigint, 2
-        FROM (SELECT DISTINCT p.entity_id AS id FROM old_rows c JOIN public."wallet" p ON p.id = c.wallet_id) b WHERE b.id IS NOT NULL
+        FROM (SELECT DISTINCT p.entity_id AS id FROM (SELECT DISTINCT c.wallet_id AS k FROM old_rows c) c
+            CROSS JOIN LATERAL (SELECT entity_id FROM public."wallet" WHERE id = c.k OFFSET 0) p) b WHERE b.id IS NOT NULL
         ON CONFLICT (budget_id, tx) DO UPDATE SET areas = budget_change.areas | EXCLUDED.areas
         WHERE budget_change.areas & EXCLUDED.areas <> EXCLUDED.areas;
     ELSE
         INSERT INTO public.budget_change (id, budget_id, tx, areas)
         SELECT gen_random_uuid(), b.id, pg_current_xact_id()::text::bigint, 2
-        FROM (SELECT DISTINCT p.entity_id AS id FROM (SELECT wallet_id FROM old_rows UNION ALL SELECT wallet_id FROM new_rows) c JOIN public."wallet" p ON p.id = c.wallet_id) b WHERE b.id IS NOT NULL
+        FROM (SELECT DISTINCT p.entity_id AS id FROM (SELECT DISTINCT c.wallet_id AS k FROM (SELECT wallet_id FROM old_rows UNION ALL SELECT wallet_id FROM new_rows) c) c
+            CROSS JOIN LATERAL (SELECT entity_id FROM public."wallet" WHERE id = c.k OFFSET 0) p) b WHERE b.id IS NOT NULL
         ON CONFLICT (budget_id, tx) DO UPDATE SET areas = budget_change.areas | EXCLUDED.areas
         WHERE budget_change.areas & EXCLUDED.areas <> EXCLUDED.areas;
     END IF;
@@ -1261,19 +1307,22 @@ BEGIN
     IF TG_OP = 'INSERT' THEN
         INSERT INTO public.budget_change (id, budget_id, tx, areas)
         SELECT gen_random_uuid(), b.id, pg_current_xact_id()::text::bigint, 2
-        FROM (SELECT DISTINCT p.entity_id AS id FROM new_rows c JOIN public."wallet" p ON p.id = c.wallet_id) b WHERE b.id IS NOT NULL
+        FROM (SELECT DISTINCT p.entity_id AS id FROM (SELECT DISTINCT c.wallet_id AS k FROM new_rows c) c
+            CROSS JOIN LATERAL (SELECT entity_id FROM public."wallet" WHERE id = c.k OFFSET 0) p) b WHERE b.id IS NOT NULL
         ON CONFLICT (budget_id, tx) DO UPDATE SET areas = budget_change.areas | EXCLUDED.areas
         WHERE budget_change.areas & EXCLUDED.areas <> EXCLUDED.areas;
     ELSIF TG_OP = 'DELETE' THEN
         INSERT INTO public.budget_change (id, budget_id, tx, areas)
         SELECT gen_random_uuid(), b.id, pg_current_xact_id()::text::bigint, 2
-        FROM (SELECT DISTINCT p.entity_id AS id FROM old_rows c JOIN public."wallet" p ON p.id = c.wallet_id) b WHERE b.id IS NOT NULL
+        FROM (SELECT DISTINCT p.entity_id AS id FROM (SELECT DISTINCT c.wallet_id AS k FROM old_rows c) c
+            CROSS JOIN LATERAL (SELECT entity_id FROM public."wallet" WHERE id = c.k OFFSET 0) p) b WHERE b.id IS NOT NULL
         ON CONFLICT (budget_id, tx) DO UPDATE SET areas = budget_change.areas | EXCLUDED.areas
         WHERE budget_change.areas & EXCLUDED.areas <> EXCLUDED.areas;
     ELSE
         INSERT INTO public.budget_change (id, budget_id, tx, areas)
         SELECT gen_random_uuid(), b.id, pg_current_xact_id()::text::bigint, 2
-        FROM (SELECT DISTINCT p.entity_id AS id FROM (SELECT wallet_id FROM old_rows UNION ALL SELECT wallet_id FROM new_rows) c JOIN public."wallet" p ON p.id = c.wallet_id) b WHERE b.id IS NOT NULL
+        FROM (SELECT DISTINCT p.entity_id AS id FROM (SELECT DISTINCT c.wallet_id AS k FROM (SELECT wallet_id FROM old_rows UNION ALL SELECT wallet_id FROM new_rows) c) c
+            CROSS JOIN LATERAL (SELECT entity_id FROM public."wallet" WHERE id = c.k OFFSET 0) p) b WHERE b.id IS NOT NULL
         ON CONFLICT (budget_id, tx) DO UPDATE SET areas = budget_change.areas | EXCLUDED.areas
         WHERE budget_change.areas & EXCLUDED.areas <> EXCLUDED.areas;
     END IF;
@@ -1293,19 +1342,22 @@ BEGIN
     IF TG_OP = 'INSERT' THEN
         INSERT INTO public.budget_change (id, budget_id, tx, areas)
         SELECT gen_random_uuid(), b.id, pg_current_xact_id()::text::bigint, 4
-        FROM (SELECT DISTINCT p.entity_id AS id FROM new_rows c JOIN public."transaction" p ON p.id = c.transaction_id) b WHERE b.id IS NOT NULL
+        FROM (SELECT DISTINCT p.entity_id AS id FROM (SELECT DISTINCT c.transaction_id AS k FROM new_rows c) c
+            CROSS JOIN LATERAL (SELECT entity_id FROM public."transaction" WHERE id = c.k OFFSET 0) p) b WHERE b.id IS NOT NULL
         ON CONFLICT (budget_id, tx) DO UPDATE SET areas = budget_change.areas | EXCLUDED.areas
         WHERE budget_change.areas & EXCLUDED.areas <> EXCLUDED.areas;
     ELSIF TG_OP = 'DELETE' THEN
         INSERT INTO public.budget_change (id, budget_id, tx, areas)
         SELECT gen_random_uuid(), b.id, pg_current_xact_id()::text::bigint, 4
-        FROM (SELECT DISTINCT p.entity_id AS id FROM old_rows c JOIN public."transaction" p ON p.id = c.transaction_id) b WHERE b.id IS NOT NULL
+        FROM (SELECT DISTINCT p.entity_id AS id FROM (SELECT DISTINCT c.transaction_id AS k FROM old_rows c) c
+            CROSS JOIN LATERAL (SELECT entity_id FROM public."transaction" WHERE id = c.k OFFSET 0) p) b WHERE b.id IS NOT NULL
         ON CONFLICT (budget_id, tx) DO UPDATE SET areas = budget_change.areas | EXCLUDED.areas
         WHERE budget_change.areas & EXCLUDED.areas <> EXCLUDED.areas;
     ELSE
         INSERT INTO public.budget_change (id, budget_id, tx, areas)
         SELECT gen_random_uuid(), b.id, pg_current_xact_id()::text::bigint, 4
-        FROM (SELECT DISTINCT p.entity_id AS id FROM (SELECT transaction_id FROM old_rows UNION ALL SELECT transaction_id FROM new_rows) c JOIN public."transaction" p ON p.id = c.transaction_id) b WHERE b.id IS NOT NULL
+        FROM (SELECT DISTINCT p.entity_id AS id FROM (SELECT DISTINCT c.transaction_id AS k FROM (SELECT transaction_id FROM old_rows UNION ALL SELECT transaction_id FROM new_rows) c) c
+            CROSS JOIN LATERAL (SELECT entity_id FROM public."transaction" WHERE id = c.k OFFSET 0) p) b WHERE b.id IS NOT NULL
         ON CONFLICT (budget_id, tx) DO UPDATE SET areas = budget_change.areas | EXCLUDED.areas
         WHERE budget_change.areas & EXCLUDED.areas <> EXCLUDED.areas;
     END IF;
@@ -1325,19 +1377,22 @@ BEGIN
     IF TG_OP = 'INSERT' THEN
         INSERT INTO public.budget_change (id, budget_id, tx, areas)
         SELECT gen_random_uuid(), b.id, pg_current_xact_id()::text::bigint, 4
-        FROM (SELECT DISTINCT p.entity_id AS id FROM new_rows c JOIN public."transaction" p ON p.id = c.from_transaction_id) b WHERE b.id IS NOT NULL
+        FROM (SELECT DISTINCT p.entity_id AS id FROM (SELECT DISTINCT c.from_transaction_id AS k FROM new_rows c) c
+            CROSS JOIN LATERAL (SELECT entity_id FROM public."transaction" WHERE id = c.k OFFSET 0) p) b WHERE b.id IS NOT NULL
         ON CONFLICT (budget_id, tx) DO UPDATE SET areas = budget_change.areas | EXCLUDED.areas
         WHERE budget_change.areas & EXCLUDED.areas <> EXCLUDED.areas;
     ELSIF TG_OP = 'DELETE' THEN
         INSERT INTO public.budget_change (id, budget_id, tx, areas)
         SELECT gen_random_uuid(), b.id, pg_current_xact_id()::text::bigint, 4
-        FROM (SELECT DISTINCT p.entity_id AS id FROM old_rows c JOIN public."transaction" p ON p.id = c.from_transaction_id) b WHERE b.id IS NOT NULL
+        FROM (SELECT DISTINCT p.entity_id AS id FROM (SELECT DISTINCT c.from_transaction_id AS k FROM old_rows c) c
+            CROSS JOIN LATERAL (SELECT entity_id FROM public."transaction" WHERE id = c.k OFFSET 0) p) b WHERE b.id IS NOT NULL
         ON CONFLICT (budget_id, tx) DO UPDATE SET areas = budget_change.areas | EXCLUDED.areas
         WHERE budget_change.areas & EXCLUDED.areas <> EXCLUDED.areas;
     ELSE
         INSERT INTO public.budget_change (id, budget_id, tx, areas)
         SELECT gen_random_uuid(), b.id, pg_current_xact_id()::text::bigint, 4
-        FROM (SELECT DISTINCT p.entity_id AS id FROM (SELECT from_transaction_id FROM old_rows UNION ALL SELECT from_transaction_id FROM new_rows) c JOIN public."transaction" p ON p.id = c.from_transaction_id) b WHERE b.id IS NOT NULL
+        FROM (SELECT DISTINCT p.entity_id AS id FROM (SELECT DISTINCT c.from_transaction_id AS k FROM (SELECT from_transaction_id FROM old_rows UNION ALL SELECT from_transaction_id FROM new_rows) c) c
+            CROSS JOIN LATERAL (SELECT entity_id FROM public."transaction" WHERE id = c.k OFFSET 0) p) b WHERE b.id IS NOT NULL
         ON CONFLICT (budget_id, tx) DO UPDATE SET areas = budget_change.areas | EXCLUDED.areas
         WHERE budget_change.areas & EXCLUDED.areas <> EXCLUDED.areas;
     END IF;
@@ -1357,19 +1412,22 @@ BEGIN
     IF TG_OP = 'INSERT' THEN
         INSERT INTO public.budget_change (id, budget_id, tx, areas)
         SELECT gen_random_uuid(), b.id, pg_current_xact_id()::text::bigint, 4
-        FROM (SELECT DISTINCT p.entity_id AS id FROM new_rows c JOIN public."transaction" p ON p.id = c.to_transaction_id) b WHERE b.id IS NOT NULL
+        FROM (SELECT DISTINCT p.entity_id AS id FROM (SELECT DISTINCT c.to_transaction_id AS k FROM new_rows c) c
+            CROSS JOIN LATERAL (SELECT entity_id FROM public."transaction" WHERE id = c.k OFFSET 0) p) b WHERE b.id IS NOT NULL
         ON CONFLICT (budget_id, tx) DO UPDATE SET areas = budget_change.areas | EXCLUDED.areas
         WHERE budget_change.areas & EXCLUDED.areas <> EXCLUDED.areas;
     ELSIF TG_OP = 'DELETE' THEN
         INSERT INTO public.budget_change (id, budget_id, tx, areas)
         SELECT gen_random_uuid(), b.id, pg_current_xact_id()::text::bigint, 4
-        FROM (SELECT DISTINCT p.entity_id AS id FROM old_rows c JOIN public."transaction" p ON p.id = c.to_transaction_id) b WHERE b.id IS NOT NULL
+        FROM (SELECT DISTINCT p.entity_id AS id FROM (SELECT DISTINCT c.to_transaction_id AS k FROM old_rows c) c
+            CROSS JOIN LATERAL (SELECT entity_id FROM public."transaction" WHERE id = c.k OFFSET 0) p) b WHERE b.id IS NOT NULL
         ON CONFLICT (budget_id, tx) DO UPDATE SET areas = budget_change.areas | EXCLUDED.areas
         WHERE budget_change.areas & EXCLUDED.areas <> EXCLUDED.areas;
     ELSE
         INSERT INTO public.budget_change (id, budget_id, tx, areas)
         SELECT gen_random_uuid(), b.id, pg_current_xact_id()::text::bigint, 4
-        FROM (SELECT DISTINCT p.entity_id AS id FROM (SELECT to_transaction_id FROM old_rows UNION ALL SELECT to_transaction_id FROM new_rows) c JOIN public."transaction" p ON p.id = c.to_transaction_id) b WHERE b.id IS NOT NULL
+        FROM (SELECT DISTINCT p.entity_id AS id FROM (SELECT DISTINCT c.to_transaction_id AS k FROM (SELECT to_transaction_id FROM old_rows UNION ALL SELECT to_transaction_id FROM new_rows) c) c
+            CROSS JOIN LATERAL (SELECT entity_id FROM public."transaction" WHERE id = c.k OFFSET 0) p) b WHERE b.id IS NOT NULL
         ON CONFLICT (budget_id, tx) DO UPDATE SET areas = budget_change.areas | EXCLUDED.areas
         WHERE budget_change.areas & EXCLUDED.areas <> EXCLUDED.areas;
     END IF;
@@ -1389,19 +1447,22 @@ BEGIN
     IF TG_OP = 'INSERT' THEN
         INSERT INTO public.budget_change (id, budget_id, tx, areas)
         SELECT gen_random_uuid(), b.id, pg_current_xact_id()::text::bigint, 8
-        FROM (SELECT DISTINCT p.entity_id AS id FROM new_rows c JOIN public."budget_template" p ON p.id = c.template_id) b WHERE b.id IS NOT NULL
+        FROM (SELECT DISTINCT p.entity_id AS id FROM (SELECT DISTINCT c.template_id AS k FROM new_rows c) c
+            CROSS JOIN LATERAL (SELECT entity_id FROM public."budget_template" WHERE id = c.k OFFSET 0) p) b WHERE b.id IS NOT NULL
         ON CONFLICT (budget_id, tx) DO UPDATE SET areas = budget_change.areas | EXCLUDED.areas
         WHERE budget_change.areas & EXCLUDED.areas <> EXCLUDED.areas;
     ELSIF TG_OP = 'DELETE' THEN
         INSERT INTO public.budget_change (id, budget_id, tx, areas)
         SELECT gen_random_uuid(), b.id, pg_current_xact_id()::text::bigint, 8
-        FROM (SELECT DISTINCT p.entity_id AS id FROM old_rows c JOIN public."budget_template" p ON p.id = c.template_id) b WHERE b.id IS NOT NULL
+        FROM (SELECT DISTINCT p.entity_id AS id FROM (SELECT DISTINCT c.template_id AS k FROM old_rows c) c
+            CROSS JOIN LATERAL (SELECT entity_id FROM public."budget_template" WHERE id = c.k OFFSET 0) p) b WHERE b.id IS NOT NULL
         ON CONFLICT (budget_id, tx) DO UPDATE SET areas = budget_change.areas | EXCLUDED.areas
         WHERE budget_change.areas & EXCLUDED.areas <> EXCLUDED.areas;
     ELSE
         INSERT INTO public.budget_change (id, budget_id, tx, areas)
         SELECT gen_random_uuid(), b.id, pg_current_xact_id()::text::bigint, 8
-        FROM (SELECT DISTINCT p.entity_id AS id FROM (SELECT template_id FROM old_rows UNION ALL SELECT template_id FROM new_rows) c JOIN public."budget_template" p ON p.id = c.template_id) b WHERE b.id IS NOT NULL
+        FROM (SELECT DISTINCT p.entity_id AS id FROM (SELECT DISTINCT c.template_id AS k FROM (SELECT template_id FROM old_rows UNION ALL SELECT template_id FROM new_rows) c) c
+            CROSS JOIN LATERAL (SELECT entity_id FROM public."budget_template" WHERE id = c.k OFFSET 0) p) b WHERE b.id IS NOT NULL
         ON CONFLICT (budget_id, tx) DO UPDATE SET areas = budget_change.areas | EXCLUDED.areas
         WHERE budget_change.areas & EXCLUDED.areas <> EXCLUDED.areas;
     END IF;
@@ -1421,19 +1482,22 @@ BEGIN
     IF TG_OP = 'INSERT' THEN
         INSERT INTO public.budget_change (id, budget_id, tx, areas)
         SELECT gen_random_uuid(), b.id, pg_current_xact_id()::text::bigint, 16
-        FROM (SELECT DISTINCT p.entity_id AS id FROM new_rows c JOIN public."invoice" p ON p.id = c.invoice_id) b WHERE b.id IS NOT NULL
+        FROM (SELECT DISTINCT p.entity_id AS id FROM (SELECT DISTINCT c.invoice_id AS k FROM new_rows c) c
+            CROSS JOIN LATERAL (SELECT entity_id FROM public."invoice" WHERE id = c.k OFFSET 0) p) b WHERE b.id IS NOT NULL
         ON CONFLICT (budget_id, tx) DO UPDATE SET areas = budget_change.areas | EXCLUDED.areas
         WHERE budget_change.areas & EXCLUDED.areas <> EXCLUDED.areas;
     ELSIF TG_OP = 'DELETE' THEN
         INSERT INTO public.budget_change (id, budget_id, tx, areas)
         SELECT gen_random_uuid(), b.id, pg_current_xact_id()::text::bigint, 16
-        FROM (SELECT DISTINCT p.entity_id AS id FROM old_rows c JOIN public."invoice" p ON p.id = c.invoice_id) b WHERE b.id IS NOT NULL
+        FROM (SELECT DISTINCT p.entity_id AS id FROM (SELECT DISTINCT c.invoice_id AS k FROM old_rows c) c
+            CROSS JOIN LATERAL (SELECT entity_id FROM public."invoice" WHERE id = c.k OFFSET 0) p) b WHERE b.id IS NOT NULL
         ON CONFLICT (budget_id, tx) DO UPDATE SET areas = budget_change.areas | EXCLUDED.areas
         WHERE budget_change.areas & EXCLUDED.areas <> EXCLUDED.areas;
     ELSE
         INSERT INTO public.budget_change (id, budget_id, tx, areas)
         SELECT gen_random_uuid(), b.id, pg_current_xact_id()::text::bigint, 16
-        FROM (SELECT DISTINCT p.entity_id AS id FROM (SELECT invoice_id FROM old_rows UNION ALL SELECT invoice_id FROM new_rows) c JOIN public."invoice" p ON p.id = c.invoice_id) b WHERE b.id IS NOT NULL
+        FROM (SELECT DISTINCT p.entity_id AS id FROM (SELECT DISTINCT c.invoice_id AS k FROM (SELECT invoice_id FROM old_rows UNION ALL SELECT invoice_id FROM new_rows) c) c
+            CROSS JOIN LATERAL (SELECT entity_id FROM public."invoice" WHERE id = c.k OFFSET 0) p) b WHERE b.id IS NOT NULL
         ON CONFLICT (budget_id, tx) DO UPDATE SET areas = budget_change.areas | EXCLUDED.areas
         WHERE budget_change.areas & EXCLUDED.areas <> EXCLUDED.areas;
     END IF;
@@ -1453,19 +1517,22 @@ BEGIN
     IF TG_OP = 'INSERT' THEN
         INSERT INTO public.budget_change (id, budget_id, tx, areas)
         SELECT gen_random_uuid(), b.id, pg_current_xact_id()::text::bigint, 16
-        FROM (SELECT DISTINCT p.entity_id AS id FROM new_rows c JOIN public."invoice" p ON p.id = c.invoice_id) b WHERE b.id IS NOT NULL
+        FROM (SELECT DISTINCT p.entity_id AS id FROM (SELECT DISTINCT c.invoice_id AS k FROM new_rows c) c
+            CROSS JOIN LATERAL (SELECT entity_id FROM public."invoice" WHERE id = c.k OFFSET 0) p) b WHERE b.id IS NOT NULL
         ON CONFLICT (budget_id, tx) DO UPDATE SET areas = budget_change.areas | EXCLUDED.areas
         WHERE budget_change.areas & EXCLUDED.areas <> EXCLUDED.areas;
     ELSIF TG_OP = 'DELETE' THEN
         INSERT INTO public.budget_change (id, budget_id, tx, areas)
         SELECT gen_random_uuid(), b.id, pg_current_xact_id()::text::bigint, 16
-        FROM (SELECT DISTINCT p.entity_id AS id FROM old_rows c JOIN public."invoice" p ON p.id = c.invoice_id) b WHERE b.id IS NOT NULL
+        FROM (SELECT DISTINCT p.entity_id AS id FROM (SELECT DISTINCT c.invoice_id AS k FROM old_rows c) c
+            CROSS JOIN LATERAL (SELECT entity_id FROM public."invoice" WHERE id = c.k OFFSET 0) p) b WHERE b.id IS NOT NULL
         ON CONFLICT (budget_id, tx) DO UPDATE SET areas = budget_change.areas | EXCLUDED.areas
         WHERE budget_change.areas & EXCLUDED.areas <> EXCLUDED.areas;
     ELSE
         INSERT INTO public.budget_change (id, budget_id, tx, areas)
         SELECT gen_random_uuid(), b.id, pg_current_xact_id()::text::bigint, 16
-        FROM (SELECT DISTINCT p.entity_id AS id FROM (SELECT invoice_id FROM old_rows UNION ALL SELECT invoice_id FROM new_rows) c JOIN public."invoice" p ON p.id = c.invoice_id) b WHERE b.id IS NOT NULL
+        FROM (SELECT DISTINCT p.entity_id AS id FROM (SELECT DISTINCT c.invoice_id AS k FROM (SELECT invoice_id FROM old_rows UNION ALL SELECT invoice_id FROM new_rows) c) c
+            CROSS JOIN LATERAL (SELECT entity_id FROM public."invoice" WHERE id = c.k OFFSET 0) p) b WHERE b.id IS NOT NULL
         ON CONFLICT (budget_id, tx) DO UPDATE SET areas = budget_change.areas | EXCLUDED.areas
         WHERE budget_change.areas & EXCLUDED.areas <> EXCLUDED.areas;
     END IF;
@@ -1485,19 +1552,22 @@ BEGIN
     IF TG_OP = 'INSERT' THEN
         INSERT INTO public.budget_change (id, budget_id, tx, areas)
         SELECT gen_random_uuid(), b.id, pg_current_xact_id()::text::bigint, 16
-        FROM (SELECT DISTINCT p.entity_id AS id FROM new_rows c JOIN public."invoice" p ON p.id = c.invoice_id) b WHERE b.id IS NOT NULL
+        FROM (SELECT DISTINCT p.entity_id AS id FROM (SELECT DISTINCT c.invoice_id AS k FROM new_rows c) c
+            CROSS JOIN LATERAL (SELECT entity_id FROM public."invoice" WHERE id = c.k OFFSET 0) p) b WHERE b.id IS NOT NULL
         ON CONFLICT (budget_id, tx) DO UPDATE SET areas = budget_change.areas | EXCLUDED.areas
         WHERE budget_change.areas & EXCLUDED.areas <> EXCLUDED.areas;
     ELSIF TG_OP = 'DELETE' THEN
         INSERT INTO public.budget_change (id, budget_id, tx, areas)
         SELECT gen_random_uuid(), b.id, pg_current_xact_id()::text::bigint, 16
-        FROM (SELECT DISTINCT p.entity_id AS id FROM old_rows c JOIN public."invoice" p ON p.id = c.invoice_id) b WHERE b.id IS NOT NULL
+        FROM (SELECT DISTINCT p.entity_id AS id FROM (SELECT DISTINCT c.invoice_id AS k FROM old_rows c) c
+            CROSS JOIN LATERAL (SELECT entity_id FROM public."invoice" WHERE id = c.k OFFSET 0) p) b WHERE b.id IS NOT NULL
         ON CONFLICT (budget_id, tx) DO UPDATE SET areas = budget_change.areas | EXCLUDED.areas
         WHERE budget_change.areas & EXCLUDED.areas <> EXCLUDED.areas;
     ELSE
         INSERT INTO public.budget_change (id, budget_id, tx, areas)
         SELECT gen_random_uuid(), b.id, pg_current_xact_id()::text::bigint, 16
-        FROM (SELECT DISTINCT p.entity_id AS id FROM (SELECT invoice_id FROM old_rows UNION ALL SELECT invoice_id FROM new_rows) c JOIN public."invoice" p ON p.id = c.invoice_id) b WHERE b.id IS NOT NULL
+        FROM (SELECT DISTINCT p.entity_id AS id FROM (SELECT DISTINCT c.invoice_id AS k FROM (SELECT invoice_id FROM old_rows UNION ALL SELECT invoice_id FROM new_rows) c) c
+            CROSS JOIN LATERAL (SELECT entity_id FROM public."invoice" WHERE id = c.k OFFSET 0) p) b WHERE b.id IS NOT NULL
         ON CONFLICT (budget_id, tx) DO UPDATE SET areas = budget_change.areas | EXCLUDED.areas
         WHERE budget_change.areas & EXCLUDED.areas <> EXCLUDED.areas;
     END IF;
@@ -1517,19 +1587,22 @@ BEGIN
     IF TG_OP = 'INSERT' THEN
         INSERT INTO public.budget_change (id, budget_id, tx, areas)
         SELECT gen_random_uuid(), b.id, pg_current_xact_id()::text::bigint, 16
-        FROM (SELECT DISTINCT p.entity_id AS id FROM new_rows c JOIN public."journal" p ON p.id = c.journal_id) b WHERE b.id IS NOT NULL
+        FROM (SELECT DISTINCT p.entity_id AS id FROM (SELECT DISTINCT c.journal_id AS k FROM new_rows c) c
+            CROSS JOIN LATERAL (SELECT entity_id FROM public."journal" WHERE id = c.k OFFSET 0) p) b WHERE b.id IS NOT NULL
         ON CONFLICT (budget_id, tx) DO UPDATE SET areas = budget_change.areas | EXCLUDED.areas
         WHERE budget_change.areas & EXCLUDED.areas <> EXCLUDED.areas;
     ELSIF TG_OP = 'DELETE' THEN
         INSERT INTO public.budget_change (id, budget_id, tx, areas)
         SELECT gen_random_uuid(), b.id, pg_current_xact_id()::text::bigint, 16
-        FROM (SELECT DISTINCT p.entity_id AS id FROM old_rows c JOIN public."journal" p ON p.id = c.journal_id) b WHERE b.id IS NOT NULL
+        FROM (SELECT DISTINCT p.entity_id AS id FROM (SELECT DISTINCT c.journal_id AS k FROM old_rows c) c
+            CROSS JOIN LATERAL (SELECT entity_id FROM public."journal" WHERE id = c.k OFFSET 0) p) b WHERE b.id IS NOT NULL
         ON CONFLICT (budget_id, tx) DO UPDATE SET areas = budget_change.areas | EXCLUDED.areas
         WHERE budget_change.areas & EXCLUDED.areas <> EXCLUDED.areas;
     ELSE
         INSERT INTO public.budget_change (id, budget_id, tx, areas)
         SELECT gen_random_uuid(), b.id, pg_current_xact_id()::text::bigint, 16
-        FROM (SELECT DISTINCT p.entity_id AS id FROM (SELECT journal_id FROM old_rows UNION ALL SELECT journal_id FROM new_rows) c JOIN public."journal" p ON p.id = c.journal_id) b WHERE b.id IS NOT NULL
+        FROM (SELECT DISTINCT p.entity_id AS id FROM (SELECT DISTINCT c.journal_id AS k FROM (SELECT journal_id FROM old_rows UNION ALL SELECT journal_id FROM new_rows) c) c
+            CROSS JOIN LATERAL (SELECT entity_id FROM public."journal" WHERE id = c.k OFFSET 0) p) b WHERE b.id IS NOT NULL
         ON CONFLICT (budget_id, tx) DO UPDATE SET areas = budget_change.areas | EXCLUDED.areas
         WHERE budget_change.areas & EXCLUDED.areas <> EXCLUDED.areas;
     END IF;
@@ -1549,19 +1622,22 @@ BEGIN
     IF TG_OP = 'INSERT' THEN
         INSERT INTO public.budget_change (id, budget_id, tx, areas)
         SELECT gen_random_uuid(), b.id, pg_current_xact_id()::text::bigint, 16
-        FROM (SELECT DISTINCT p.entity_id AS id FROM new_rows c JOIN public."data_import" p ON p.id = c.data_import_id) b WHERE b.id IS NOT NULL
+        FROM (SELECT DISTINCT p.entity_id AS id FROM (SELECT DISTINCT c.data_import_id AS k FROM new_rows c) c
+            CROSS JOIN LATERAL (SELECT entity_id FROM public."data_import" WHERE id = c.k OFFSET 0) p) b WHERE b.id IS NOT NULL
         ON CONFLICT (budget_id, tx) DO UPDATE SET areas = budget_change.areas | EXCLUDED.areas
         WHERE budget_change.areas & EXCLUDED.areas <> EXCLUDED.areas;
     ELSIF TG_OP = 'DELETE' THEN
         INSERT INTO public.budget_change (id, budget_id, tx, areas)
         SELECT gen_random_uuid(), b.id, pg_current_xact_id()::text::bigint, 16
-        FROM (SELECT DISTINCT p.entity_id AS id FROM old_rows c JOIN public."data_import" p ON p.id = c.data_import_id) b WHERE b.id IS NOT NULL
+        FROM (SELECT DISTINCT p.entity_id AS id FROM (SELECT DISTINCT c.data_import_id AS k FROM old_rows c) c
+            CROSS JOIN LATERAL (SELECT entity_id FROM public."data_import" WHERE id = c.k OFFSET 0) p) b WHERE b.id IS NOT NULL
         ON CONFLICT (budget_id, tx) DO UPDATE SET areas = budget_change.areas | EXCLUDED.areas
         WHERE budget_change.areas & EXCLUDED.areas <> EXCLUDED.areas;
     ELSE
         INSERT INTO public.budget_change (id, budget_id, tx, areas)
         SELECT gen_random_uuid(), b.id, pg_current_xact_id()::text::bigint, 16
-        FROM (SELECT DISTINCT p.entity_id AS id FROM (SELECT data_import_id FROM old_rows UNION ALL SELECT data_import_id FROM new_rows) c JOIN public."data_import" p ON p.id = c.data_import_id) b WHERE b.id IS NOT NULL
+        FROM (SELECT DISTINCT p.entity_id AS id FROM (SELECT DISTINCT c.data_import_id AS k FROM (SELECT data_import_id FROM old_rows UNION ALL SELECT data_import_id FROM new_rows) c) c
+            CROSS JOIN LATERAL (SELECT entity_id FROM public."data_import" WHERE id = c.k OFFSET 0) p) b WHERE b.id IS NOT NULL
         ON CONFLICT (budget_id, tx) DO UPDATE SET areas = budget_change.areas | EXCLUDED.areas
         WHERE budget_change.areas & EXCLUDED.areas <> EXCLUDED.areas;
     END IF;

@@ -171,31 +171,81 @@ fn bit(area: &str) -> i64 {
 	1 << index.expect("every source names a known area")
 }
 
+/// Every noted table once, in name order: the order the migration locks
+/// them in.
+pub fn noted_tables() -> Vec<&'static str> {
+	let mut tables: Vec<_> = sources().map(|(_, table, _, _)| table).collect();
+	tables.sort_unstable();
+	tables.dedup();
+	tables
+}
+
 /// The PostgreSQL functions and triggers, exactly as the migration that adds
 /// them must contain them. Each function's statements are planned once per
 /// session, which a shared dynamic-SQL function could not offer.
+///
+/// Creating a trigger blocks writes to its table until the migration
+/// commits. So the migration first takes every table's lock in one
+/// statement, in [`noted_tables`] order, and gives up after half a second:
+/// shorter than PostgreSQL's one-second deadlock check, so a running write
+/// never waits long and is never the one cancelled. Startup then tries the
+/// migration again (`ensure_schema`).
 pub fn postgres_triggers() -> String {
 	use std::fmt::Write;
-	let mut sql = String::new();
+	let tables = noted_tables()
+		.iter()
+		.map(|table| format!("public.\"{table}\""))
+		.collect::<Vec<_>>()
+		.join(", ");
+	let mut sql = format!(
+		"SET LOCAL lock_timeout = '500ms';\nLOCK TABLE {tables} IN SHARE ROW EXCLUSIVE MODE;\n"
+	);
 	for (area, table, parent, key) in sources() {
 		let name = format!("budget_note_{table}_{key}");
-		let (select, join) = if parent.is_empty() {
-			(format!("c.{key}"), String::new())
-		} else {
-			(
-				"p.entity_id".to_owned(),
-				format!(" JOIN public.\"{parent}\" p ON p.id = c.{key}"),
-			)
+		// A child row's budget is its parent's: one primary-key lookup per
+		// distinct parent. OFFSET 0 keeps PostgreSQL from turning the lookups
+		// into a join over the whole parent table.
+		let budgets = |rows: &str| {
+			if parent.is_empty() && rows == "old_rows" {
+				// A row deleted along with its budget notes nothing: the
+				// budget's own trigger has removed its notes, and cascades
+				// run after it.
+				format!(
+					"SELECT DISTINCT c.{key} AS id FROM {rows} c
+            WHERE EXISTS (SELECT 1 FROM public.entity e WHERE e.id = c.{key})"
+				)
+			} else if parent.is_empty() {
+				format!("SELECT DISTINCT c.{key} AS id FROM {rows} c")
+			} else {
+				format!(
+					"SELECT DISTINCT p.entity_id AS id FROM (SELECT DISTINCT c.{key} AS k FROM {rows} c) c
+            CROSS JOIN LATERAL (SELECT entity_id FROM public.\"{parent}\" WHERE id = c.k OFFSET 0) p"
+				)
+			}
 		};
 		let note = |rows: &str| {
 			format!(
 				"INSERT INTO public.budget_change (id, budget_id, tx, areas)
         SELECT gen_random_uuid(), b.id, pg_current_xact_id()::text::bigint, {bit}
-        FROM (SELECT DISTINCT {select} AS id FROM {rows} c{join}) b WHERE b.id IS NOT NULL
+        FROM ({budgets}) b WHERE b.id IS NOT NULL
         ON CONFLICT (budget_id, tx) DO UPDATE SET areas = budget_change.areas | EXCLUDED.areas
         WHERE budget_change.areas & EXCLUDED.areas <> EXCLUDED.areas;",
-				bit = bit(area)
+				bit = bit(area),
+				budgets = budgets(rows),
 			)
+		};
+		// A deleted budget takes its notes and counters with it; the rows
+		// its delete cascades to note nothing (see `budgets`). Notes a
+		// running fold is removing are skipped rather than waited for: the
+		// fold waits for this delete instead.
+		let delete = if table == "entity" {
+			"DELETE FROM public.budget_change WHERE id IN (
+            SELECT id FROM public.budget_change WHERE budget_id IN (SELECT id FROM old_rows)
+            FOR UPDATE SKIP LOCKED);
+        DELETE FROM public.budget_revision WHERE id IN (SELECT id FROM old_rows);"
+				.to_owned()
+		} else {
+			note("old_rows")
 		};
 		writeln!(
 			sql,
@@ -214,7 +264,6 @@ BEGIN
 END;
 $$;",
 			insert = note("new_rows"),
-			delete = note("old_rows"),
 			update = note(&format!(
 				"(SELECT {key} FROM old_rows UNION ALL SELECT {key} FROM new_rows)"
 			)),
@@ -246,6 +295,7 @@ pub fn postgres_triggers_down() -> String {
 }
 
 /// The SQLite triggers, created on every start like the rest of its schema.
+/// SQLite writes one at a time, so each row adds to the counters directly.
 pub(super) fn sqlite_triggers() -> String {
 	use std::fmt::Write;
 	let mut sql = String::from(
@@ -253,19 +303,45 @@ pub(super) fn sqlite_triggers() -> String {
 		BEGIN DELETE FROM budget_revision WHERE id = OLD.id; END;\n",
 	);
 	for (area, table, parent, key) in sources() {
-		for (op, row) in [("INSERT", "NEW"), ("UPDATE", "NEW"), ("DELETE", "OLD")] {
-			let id = if parent.is_empty() {
-				format!("{row}.{key}")
+		// The budget a row belongs to. A written row's foreign key already
+		// says its budget exists; a deleted row's budget may be going in the
+		// same cascade, so that one is looked up.
+		let written = |row: &str| {
+			if parent.is_empty() {
+				format!("SELECT {row}.{key} AS id WHERE {row}.{key} IS NOT NULL")
 			} else {
-				format!("(SELECT entity_id FROM \"{parent}\" WHERE id = {row}.{key})")
-			};
+				format!("SELECT entity_id AS id FROM \"{parent}\" WHERE id = {row}.{key}")
+			}
+		};
+		let add = |budgets: &str| {
+			format!(
+				r#"INSERT INTO budget_revision (id, "{area}") SELECT id, 1 FROM ({budgets}) WHERE true
+				ON CONFLICT (id) DO UPDATE SET "{area}" = "{area}" + 1;"#
+			)
+		};
+		let deleted = if parent.is_empty() {
+			format!("SELECT id FROM entity WHERE id = OLD.{key}")
+		} else {
+			format!(
+				"SELECT id FROM entity WHERE id = (SELECT entity_id FROM \"{parent}\" WHERE id = OLD.{key})"
+			)
+		};
+		// A row moved to another budget changes both.
+		let moved = format!(
+			"SELECT id FROM ({old}) WHERE id IS NOT (SELECT id FROM ({new}))",
+			old = written("OLD"),
+			new = written("NEW"),
+		);
+		for (op, body) in [
+			("INSERT", add(&written("NEW"))),
+			("UPDATE", format!("{}\n\t\t\t\t{}", add(&written("NEW")), add(&moved))),
+			("DELETE", add(&deleted)),
+		] {
 			writeln!(
 				sql,
 				r#"CREATE TRIGGER IF NOT EXISTS budget_note_{table}_{key}_{lower}
 				AFTER {op} ON "{table}" BEGIN
-				INSERT INTO budget_revision (id, "{area}")
-				SELECT id, 1 FROM entity WHERE id = {id}
-				ON CONFLICT (id) DO UPDATE SET "{area}" = "{area}" + 1;
+				{body}
 			END;"#,
 				lower = op.to_lowercase(),
 			)
@@ -302,8 +378,11 @@ const FOLD_BATCH: i64 = 5_000;
 /// Moves committed notes into `budget_revision`, at most [`FOLD_BATCH`] per
 /// call, and returns how many it moved. Each note leaves the log and adds to
 /// the counters in one statement, so a reader sees it either way. Notes for
-/// a deleted budget are dropped, and so are folded counters for one. Runs
-/// one instance at a time (the job runner's lock); on SQLite it does nothing.
+/// a deleted budget are dropped, and so are folded counters for one. Each
+/// budget it adds to is held against deletion until it commits, and a
+/// budget being deleted is waited for, so no counter outlives its budget.
+/// Runs one instance at a time (the job runner's lock); on SQLite it does
+/// nothing.
 pub async fn fold_budget_changes(db: &impl Connection) -> Result<u64, DbError> {
 	if db.dialect() != Dialect::Postgres {
 		return Ok(0);
@@ -330,6 +409,7 @@ pub async fn fold_budget_changes(db: &impl Connection) -> Result<u64, DbError> {
 				), added AS (
 					INSERT INTO budget_revision (id, {columns})
 					SELECT s.budget_id, {picked} FROM sums s JOIN entity e ON e.id = s.budget_id
+					FOR KEY SHARE OF e
 					ON CONFLICT (id) DO UPDATE SET {add}
 				)
 				SELECT count(*) FROM gone"

@@ -75,15 +75,7 @@ const STARTUP_CHECKPOINT: &str =
 pub async fn ensure_schema(db: &Db) -> Result<(), OpenBudgetDbError> {
 	if db.dialect() == Dialect::Postgres {
 		#[cfg(feature = "postgres")]
-		{
-			db.migrate_startup(
-				MIGRATIONS,
-				Some(STARTUP_CHECKPOINT),
-			)
-			.await
-			.map_err(|e| OpenBudgetDbError::Schema(e.to_string()))?;
-			return Ok(());
-		}
+		return migrate_postgres(db).await;
 		#[cfg(not(feature = "postgres"))]
 		return Err(OpenBudgetDbError::Schema(
 			"PostgreSQL support is disabled".into(),
@@ -101,6 +93,53 @@ pub async fn ensure_schema(db: &Db) -> Result<(), OpenBudgetDbError> {
 	db.run_script(&sqlite_ddl(&raw_sql)).await?;
 	db.run_script(&changes::sqlite_triggers()).await?;
 	Ok(())
+}
+
+/// How many times startup tries a migration that gave way to running
+/// writes before it stops.
+#[cfg(feature = "postgres")]
+const MIGRATION_ATTEMPTS: u32 = 20;
+
+/// Applies pending migrations, trying again when one gave way to running
+/// writes. A migration that changes busy tables (the budget change triggers)
+/// limits how long it waits for their locks, rolls back if it cannot get
+/// them all, and is tried again here after a pause.
+#[cfg(feature = "postgres")]
+async fn migrate_postgres(db: &Db) -> Result<(), OpenBudgetDbError> {
+	let mut pause = std::time::Duration::from_millis(250);
+	for attempt in 1.. {
+		match db.migrate_startup(MIGRATIONS, Some(STARTUP_CHECKPOINT)).await {
+			Ok(_) => return Ok(()),
+			Err(error) if attempt < MIGRATION_ATTEMPTS && gave_way(&error) => {
+				tracing::warn!(attempt, "a migration waited too long for table locks; trying again");
+				tokio::time::sleep(pause).await;
+				pause = (pause * 2).min(std::time::Duration::from_secs(5));
+			}
+			Err(error) => return Err(OpenBudgetDbError::Schema(error.to_string())),
+		}
+	}
+	unreachable!("the loop returns")
+}
+
+/// Whether a migration stopped because a lock it needed was busy: its lock
+/// wait ran out, or PostgreSQL picked it to break a deadlock. Both roll it
+/// back whole.
+#[cfg(feature = "postgres")]
+fn gave_way(error: &leptoskit_db::MigrationError) -> bool {
+	let leptoskit_db::MigrationError::Failed { source, .. } = error else {
+		return false;
+	};
+	if source.is_contended() {
+		return true;
+	}
+	let mut cause: Option<&(dyn std::error::Error + 'static)> = Some(source);
+	while let Some(error) = cause {
+		if error.to_string().contains("lock timeout") {
+			return true;
+		}
+		cause = error.source();
+	}
+	false
 }
 
 /// Creates a fresh in-memory SQLite database already migrated with the full
