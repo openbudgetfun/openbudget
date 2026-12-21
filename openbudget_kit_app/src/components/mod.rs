@@ -29,6 +29,7 @@ pub(crate) mod private_mode;
 
 pub mod move_money;
 pub(crate) mod plan_coach;
+pub(crate) mod plan_depth;
 #[cfg(all(target_arch = "wasm32", feature = "web", not(feature = "extension")))]
 pub(crate) mod plan_drag;
 pub(crate) mod plan_inspector;

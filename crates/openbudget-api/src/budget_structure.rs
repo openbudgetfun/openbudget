@@ -127,6 +127,23 @@ impl Client {
 		.await
 	}
 
+	/// Sets the order of the entity's Plan groups. Supply every group ID of
+	/// the entity exactly once, including hidden groups.
+	pub async fn reorder_categories(
+		&self,
+		token: &str,
+		entity_id: &str,
+		category_ids: &[&str],
+	) -> Result<Vec<Category>, Error> {
+		self.call(
+			"category",
+			"reorder",
+			&serde_json::json!({"entityId": entity_id, "categoryIds": category_ids}),
+			Some(token),
+		)
+		.await
+	}
+
 	/// Appends a Plan category (server envelope) to its group.
 	pub async fn create_envelope(
 		&self,

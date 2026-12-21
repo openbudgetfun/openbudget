@@ -7,6 +7,8 @@ use openbudget_api::BudgetMonth;
 use openbudget_api::EnvelopeMonth;
 use openbudget_api::TransactionQuery;
 use openbudget_api::TransactionView;
+use openbudget_messages::En;
+use openbudget_messages::Messages;
 
 use crate::components::balances::budget_amount;
 use crate::components::calm::Rule;
@@ -328,6 +330,14 @@ pub(crate) fn inspector(
 					}
 				})
 		});
+		let quick = selection.clone();
+		let quick_id = row.envelope.id.clone();
+		let quick_budget = (!money.blocked()).then(|| {
+			SketchButton(En.plan_quick_open())
+				.test_id("plan-quick-open")
+				.class("w-auto px-3 py-1")
+				.on_press(move || quick.open_sheet("quick", quick_id.as_deref()))
+		});
 		let assign = money.clone();
 		let selected = row.clone();
 		let assign_to_target = (row.goal_underfunded_minor > 0 && !money.blocked()).then(|| {
@@ -362,7 +372,9 @@ pub(crate) fn inspector(
 							),
 					)
 					.child(money.edit_cell(row, month, !selection.table_layout, |_, _| {})),
-			);
+			)
+			// Below the assigned field, so a phone's keypad keeps its place.
+			.children(quick_budget.map(|button| button.class("self-start")));
 	}
 	let body = details
 		.child(calm::rule(Rule::Light))
@@ -394,19 +406,51 @@ pub(crate) fn inspector(
 				.class("text-lg"),
 		)
 		.child(activity(session, month, row))
-		.children(
-			row.envelope
-				.note
-				.as_ref()
-				.filter(|note| !note.trim().is_empty())
-				.map(|note| {
-					View()
-						.class("gap-1")
-						.child(Heading(3, "Note").class(DISPLAY).class("text-lg"))
-						.child(Text(note.clone()).class("text-sm"))
-				}),
-		);
+		.child(calm::rule(Rule::Light))
+		.child(note(row, selection, money));
 	(Some(header), body)
+}
+
+/// The category's note with the control that edits it, as the earlier
+/// app's category screen had: the note, or a hint when there is none.
+fn note(row: &EnvelopeMonth, selection: &Selection, money: &Money) -> Element {
+	let written = row
+		.envelope
+		.note
+		.as_ref()
+		.map(|note| note.trim())
+		.filter(|note| !note.is_empty());
+	let edit = (!money.read_only).then(|| {
+		let open = selection.clone();
+		let id = row.envelope.id.clone();
+		pill(if written.is_some() {
+			En.plan_note_edit()
+		} else {
+			En.plan_note_add()
+		})
+		.test_id("plan-note-edit")
+		.on_press(move || open.open_sheet("note", id.as_deref()))
+	});
+	View()
+		.class("gap-1")
+		.child(
+			View()
+				.class("flex-row items-center justify-between gap-2")
+				.child(
+					Heading(3, En.plan_note_heading())
+						.class(DISPLAY)
+						.class("text-lg"),
+				)
+				.children(edit),
+		)
+		.child(match written {
+			Some(note) => Text(note.to_owned()).test_id("plan-note").class("text-sm"),
+			None => {
+				Text(En.plan_note_empty())
+					.class("text-sm")
+					.class(TEXT_INK_2)
+			}
+		})
 }
 
 /// The target in words: how much, and by when or how often.

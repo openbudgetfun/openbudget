@@ -9,7 +9,7 @@ what you are trying to do.
 
 - [Plan and priorities flow](./how-to-use-openbudget-plan-and-priorities.md)
 - [Transaction review flow](./how-to-use-openbudget-transaction-review.md)
-- [Recent moves and envelope details flow](./how-to-use-openbudget-recent-moves-and-envelopes.md)
+- [Category details flow](./how-to-use-openbudget-recent-moves-and-envelopes.md)
 
 <!-- {/iosGuideFlowPages} -->
 
@@ -21,6 +21,6 @@ what you are trying to do.
 2. Assign money to key categories.
 3. Review and approve new transactions.
 4. Check Spotlight priorities.
-5. Use recent moves and envelope detail screens to validate category activity.
+5. Open a category's details to check its activity, target and note.
 
 <!-- {/iosGuideRecommendedDailyFlow} -->
