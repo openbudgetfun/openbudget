@@ -19,6 +19,7 @@ pub mod model;
 pub mod ng;
 pub mod pack;
 pub mod profile;
+pub mod reference;
 pub mod rules;
 pub mod universal;
 pub mod us;
