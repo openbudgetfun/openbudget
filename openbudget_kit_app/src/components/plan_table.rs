@@ -247,7 +247,10 @@ pub(crate) fn status(row: &EnvelopeMonth, currency: &str) -> String {
 				.and_then(|date| date.get(..10))
 				.and_then(|date| chrono::NaiveDate::parse_from_str(date, "%Y-%m-%d").ok());
 			match due {
-				Some(due) => format!("{amount} more by {}", due.format("%-d %b")),
+				Some(due) => format!(
+					"{amount} more by {}",
+					crate::components::calendar::day_month(due)
+				),
 				None => format!("{amount} more this month"),
 			}
 		}
@@ -454,7 +457,24 @@ fn cell(class: &str, value: Option<Element>) -> Element {
 /// category shows a tick in place of the bar. The words take a fixed share
 /// of the row, so every bar starts and ends at the same place.
 fn progress(row: &EnvelopeMonth, currency: &str, class: &str, mark: Option<&str>) -> Element {
-	let test_id = format!("plan-bar-{}", row.envelope.id.as_deref().unwrap_or_default());
+	let prefs = crate::services::display::get();
+	if prefs.contrast || prefs.bars || prefs.money.hidden {
+		let mut words = status(row, currency);
+		if prefs.contrast && state(row) == MoneyState::NeedsMoney {
+			use openbudget_messages::Messages;
+			words = format!("{} · {words}", openbudget_messages::En.prefs_need());
+		}
+		return View()
+			.role(Role::Cell)
+			.test_id("plan-cell-target")
+			.class(class)
+			.children(mark.map(|m| Text(m.to_owned()).test_id("plan-mark")))
+			.child(Text(words).test_id("plan-status"));
+	}
+	let test_id = format!(
+		"plan-bar-{}",
+		row.envelope.id.as_deref().unwrap_or_default()
+	);
 	if paid(row) && mark.is_none() {
 		return View()
 			.role(Role::Cell)
@@ -545,6 +565,10 @@ pub(crate) fn bar_parts(row: &EnvelopeMonth) -> (f64, f64) {
 /// holds, solid ink for the part already spent, and the empty track for what
 /// the target still needs. An overspent category is cross-hatched end to end.
 pub(crate) fn bar(row: &EnvelopeMonth) -> Element {
+	let style = crate::services::display::get();
+	if style.bars || style.money.hidden {
+		return View();
+	}
 	use std::fmt::Write;
 	let mut drawing = InkDrawing::new(100.0, 9.0, InkScaling::Stretch);
 	let track = "M1 1.7 Q51 2.4 99 1.4 L98.8 7.6 Q49 6.8 1.3 7.7 Z";

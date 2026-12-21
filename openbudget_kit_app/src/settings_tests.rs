@@ -224,7 +224,7 @@ async fn archiving_asks_first_and_can_be_brought_back() {
 
 			tester.tap(&button("Archive this budget")).unwrap();
 			tester.tap(&button("Archive budget")).unwrap();
-			api.entity("archive", json!({"entityId": "home"}))
+			api.entity("update", json!({"entityId": "home","archived":true}))
 				.await
 				.reply(with(household(), "archivedAt", json!("2026-12-03")));
 			wait_for(
@@ -239,7 +239,7 @@ async fn archiving_asks_first_and_can_be_brought_back() {
 				.unwrap();
 
 			press(&mut tester, &button("Bring it back")).await;
-			api.entity("unarchive", json!({"entityId": "home"}))
+			api.entity("update", json!({"entityId": "home","archived":false}))
 				.await
 				.reply(household());
 			wait_for(&mut tester, "Brought back Household.").await;

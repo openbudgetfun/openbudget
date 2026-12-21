@@ -338,3 +338,35 @@ async fn money_guide_displays_set_spending_cut_target_proposal() {
 		})
 		.await;
 }
+
+#[tokio::test]
+async fn hidden_amounts_remove_copy_actions_and_their_source_text_until_revealed() {
+	LocalSet::new()
+		.run_until(async {
+			let mut api = Fixture::new().await;
+			let (mut tester, _) = mount(api.session.clone(), CutSpending::new("home"));
+			resize(&mut tester, 390., 8000.);
+			api.expect(
+				"spendingCut/review",
+				Some("test-token"),
+				json!({"entityId": "home", "lookbackDays": 90}),
+			)
+			.await
+			.reply(sample_review(true, "cutFirst"));
+			wait_for_widget(&mut tester, &button("Copy prompt")).await;
+			tester.find(&button("Copy")).unwrap();
+			assert!(tester.describe().contains("from:netflix"));
+			press(&mut tester, &button("Hide amounts")).await;
+			wait_for(&mut tester, En.prefs_export()).await;
+			absent(&tester, &button("Copy prompt"));
+			absent(&tester, &button("Copy"));
+			let hidden = tester.describe();
+			for sensitive in ["from:netflix", "cut_spending", "£2.00"] {
+				assert!(!hidden.contains(sensitive), "{sensitive} in {hidden}");
+			}
+			press(&mut tester, &button("Show amounts")).await;
+			wait_for_widget(&mut tester, &button("Copy prompt")).await;
+			assert!(tester.describe().contains("from:netflix"));
+		})
+		.await;
+}

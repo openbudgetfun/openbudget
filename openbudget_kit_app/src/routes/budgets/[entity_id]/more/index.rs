@@ -256,8 +256,7 @@ async fn send(client: Client, token: String, id: String, change: Change) -> Resu
 	let (method, body) = match change {
 		Change::Name(name) => ("update", json!({"entityId": id, "name": name.trim()})),
 		Change::Currency(code) => ("update", json!({"entityId": id, "baseCurrencyCode": code})),
-		Change::Archived(true) => ("archive", json!({"entityId": id})),
-		Change::Archived(false) => ("unarchive", json!({"entityId": id})),
+		Change::Archived(archived) => ("update", json!({"entityId": id, "archived":archived})),
 	};
 	client.call("entity", method, &body, Some(&token)).await
 }
@@ -800,7 +799,24 @@ fn budget(screen: &Screen, entity: &Entity, busy: Option<&'static str>) -> Eleme
 		.child(
 			View()
 				.child(fact("Kind", kind_name(entity.kind).to_owned()))
-				.child(fact("Time zone", entity.time_zone.replace('_', " "))),
+				// PARITY-SEAM: entity.update only accepts name, currency and archived.
+				.child(fact("Time zone", entity.time_zone.replace('_', " ")))
+				.child(fact(
+					En.prefs_year(),
+					format!(
+						"{:02}-{:02}",
+						entity.fiscal_year_end_month, entity.fiscal_year_end_day
+					),
+				))
+				.children(
+					chrono::NaiveDate::from_ymd_opt(
+						2000,
+						entity.fiscal_year_end_month as u32,
+						entity.fiscal_year_end_day as u32,
+					)
+					.and_then(|end| end.succ_opt())
+					.map(|start| fact(En.prefs_start(), start.format("%d %B").to_string())),
+				),
 		)
 		.child(navigation_row(
 			&screen.navigation,
@@ -1003,6 +1019,7 @@ pub fn Page(route: &More, navigation: &Navigation) -> Element {
 			)
 	});
 
+	let notes_open = remember_keyed(&(key.clone(), "release-notes"), || false);
 	let ai_apps = remember_keyed(&(key.clone(), "ai-apps"), || false);
 	let people_open = remember_keyed(&(key.clone(), "people"), || false);
 	let private_open = remember_keyed(&(key.clone(), "private-mode"), || false);
@@ -1036,7 +1053,8 @@ pub fn Page(route: &More, navigation: &Navigation) -> Element {
 						.child(account(navigation, &session))
 						.child(private_mode::section(private_open))
 						.child(plans::section(plan_open))
-						.child(crate::components::budget_picker::worth::settings(&session, &route.entity_id)),
+						.child(crate::components::budget_picker::worth::settings(&session, &route.entity_id))
+						.child(crate::services::display::options(notes_open)),
 				),
 		);
 
@@ -1055,6 +1073,7 @@ pub fn Page(route: &More, navigation: &Navigation) -> Element {
 		.class("relative h-full min-h-0 w-full")
 		.class(crate::theme::BG_PAPER)
 		.child(page)
+		.children(notes_open.get().then(|| crate::services::display::sheet(notes_open)))
 		.children(screen.shortcuts.get().then(|| shortcuts_sheet(&screen)))
 		.children(
 			ai_apps

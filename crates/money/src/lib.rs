@@ -242,12 +242,7 @@ pub fn money_input_error<'a>(
 
 /// Format an unsigned minor-unit magnitude right-to-left into a 64-byte stack
 /// buffer. Caller must guarantee `decimals <= 62` so the ASCII output fits.
-fn format_unsigned_to_buf(
-	mut abs: u128,
-	decimals: u8,
-	grouping: bool,
-	buf: &mut [u8; 64],
-) -> &str {
+fn format_unsigned_to_buf(mut abs: u128, decimals: u8, grouping: bool, buf: &mut [u8; 64]) -> &str {
 	let mut pos = buf.len();
 	if decimals > 0 {
 		for _ in 0..decimals {
@@ -332,6 +327,60 @@ fn format_amount(minor: i128, decimals: u8, grouping: bool) -> String {
 	format_signed_amount(minor, "", decimals, grouping)
 }
 
+/// Presentation on the current UI thread. Wire amounts and editable decimal
+/// strings always retain their original syntax.
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
+pub struct DisplayStyle {
+	pub hidden: bool,
+	pub european: bool,
+	pub suffix: bool,
+}
+
+thread_local! {
+	static STYLE: std::cell::Cell<DisplayStyle> = Default::default();
+}
+
+pub fn set_display_style(style: DisplayStyle) {
+	STYLE.set(style);
+}
+
+/// Apply the same presentation to compact chart labels and token quantities.
+pub fn present_quantity(text: String, code: Option<&str>) -> String {
+	present(text, code.and_then(currency_for_code))
+}
+
+fn present(text: String, currency: Option<&Currency>) -> String {
+	let style = STYLE.get();
+	if style.hidden {
+		return "••••".into();
+	}
+	if style == DisplayStyle::default() {
+		return text;
+	}
+	let Some(start) = text.find(|c: char| c.is_ascii_digit()) else {
+		return text;
+	};
+	let (prefix, digits) = text.split_at(start);
+	let mut output = String::with_capacity(text.len() + 1);
+	let suffix =
+		currency.filter(|c| style.suffix && !c.symbol.is_empty() && prefix.ends_with(c.symbol));
+	output.push_str(suffix.map_or(prefix, |c| &prefix[..prefix.len() - c.symbol.len()]));
+	if style.european {
+		output.extend(digits.chars().map(|c| match c {
+			',' => '.',
+			'.' => ',',
+			c => c,
+		}));
+	} else {
+		output.push_str(digits);
+	}
+	if let Some(c) = suffix {
+		output.push(' ');
+		output.push_str(c.symbol.trim());
+	}
+	output
+}
+
 /// Format minor units for editing, without a symbol or grouping.
 pub fn format_minor_units(minor: i64, decimals: u8) -> String {
 	format_amount(minor.into(), decimals, false)
@@ -339,7 +388,10 @@ pub fn format_minor_units(minor: i64, decimals: u8) -> String {
 
 /// Format a supported currency with its symbol and grouping.
 pub fn format_minor(minor: i64, currency: &Currency) -> String {
-	format_currency_amount(minor.into(), currency)
+	present(
+		format_currency_amount(minor.into(), currency),
+		Some(currency),
+	)
 }
 
 fn format_currency_amount(minor: i128, currency: &Currency) -> String {
@@ -348,7 +400,7 @@ fn format_currency_amount(minor: i128, currency: &Currency) -> String {
 
 /// Format a grouped, two-decimal amount without a currency symbol.
 pub fn format_plain_minor(minor: i64) -> String {
-	format_amount(minor.into(), 2, true)
+	present(format_amount(minor.into(), 2, true), None)
 }
 
 /// Format a code, retaining unsupported codes rather than substituting USD.
@@ -359,11 +411,11 @@ pub fn format_minor_for_code(minor: i64, code: &str) -> String {
 /// Format a total of minor units that may exceed a single signed 64-bit amount.
 pub fn format_minor_total_for_code(minor: i128, code: &str) -> String {
 	if let Some(currency) = currency_for_code(code) {
-		return format_currency_amount(minor, currency);
+		return present(format_currency_amount(minor, currency), Some(currency));
 	}
 	let trimmed = code.trim();
 	if trimmed.is_empty() {
-		return format_amount(minor, 2, true);
+		return present(format_amount(minor, 2, true), None);
 	}
 	let neg = minor < 0;
 	let mut buf = [0u8; 64];
@@ -375,10 +427,14 @@ pub fn format_minor_total_for_code(minor: i128, code: &str) -> String {
 		output.push('-');
 	}
 	output.push_str(digits);
-	output
+	present(output, None)
 }
 
-fn format_prefixed_currency_amount(prefix: Option<&str>, minor: i128, currency: &Currency) -> String {
+fn format_prefixed_currency_amount(
+	prefix: Option<&str>,
+	minor: i128,
+	currency: &Currency,
+) -> String {
 	let neg = minor < 0;
 	let abs = minor.unsigned_abs();
 	let mut buf = [0u8; 64];
@@ -412,7 +468,10 @@ fn format_prefixed_currency_amount(prefix: Option<&str>, minor: i128, currency: 
 pub fn format_budget_minor_for_code(minor: i64, code: &str) -> String {
 	if let Some(currency) = currency_for_code(code) {
 		let prefix = currency.ambiguous_symbol.then_some(code);
-		return format_prefixed_currency_amount(prefix, minor.into(), currency);
+		return present(
+			format_prefixed_currency_amount(prefix, minor.into(), currency),
+			Some(currency),
+		);
 	}
 	format_minor_total_for_code(minor.into(), code)
 }
@@ -422,10 +481,13 @@ pub fn format_budget_minor_for_code(minor: i64, code: &str) -> String {
 pub fn format_named_minor_for_code(minor: i64, code: &str) -> String {
 	if let Some(currency) = currency_for_code(code) {
 		let prefix = (!currency.symbol.contains(code)).then_some(code);
-		return format_prefixed_currency_amount(prefix, minor.into(), currency);
+		return present(
+			format_prefixed_currency_amount(prefix, minor.into(), currency),
+			Some(currency),
+		);
 	}
 	let amount = format_minor_total_for_code(minor.into(), code);
-	if amount.contains(code) {
+	if STYLE.get().hidden || amount.contains(code) {
 		amount
 	} else {
 		format!("{code} {amount}")
@@ -468,50 +530,60 @@ pub fn format_currency_breakdown(
 	if totals.is_empty() {
 		return String::new();
 	}
-	let mut output = String::with_capacity(totals.len() * (16 + separator.len()));
-	let mut buf = [0u8; 64];
-	for (index, (code, &minor)) in totals.iter().enumerate() {
-		if index > 0 {
-			output.push_str(separator);
-		}
-		if let Some(currency) = currency_for_code(code) {
-			if include_currency_code && !code.is_empty() {
-				output.push_str(code);
-				output.push(' ');
+	totals
+		.iter()
+		.map(|(code, &minor)| {
+			let amount = format_minor_for_code(minor, code);
+			if include_currency_code && currency_for_code(code).is_some() && !STYLE.get().hidden {
+				format!("{code} {amount}")
+			} else {
+				amount
 			}
-			if minor < 0 {
-				output.push('-');
-			}
-			output.push_str(currency.symbol);
-			output.push_str(format_unsigned_to_buf(
-				minor.unsigned_abs().into(),
-				currency.decimals,
-				true,
-				&mut buf,
-			));
-		} else {
-			let trimmed = code.trim();
-			if !trimmed.is_empty() {
-				push_uppercase(&mut output, trimmed);
-				output.push(' ');
-			}
-			if minor < 0 {
-				output.push('-');
-			}
-			output.push_str(format_unsigned_to_buf(
-				minor.unsigned_abs().into(),
-				2,
-				true,
-				&mut buf,
-			));
-		}
-	}
-	output
+		})
+		.collect::<Vec<_>>()
+		.join(separator)
 }
 
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[test]
+	fn masking_covers_named_values_breakdowns_and_charts_but_preserves_wire_input() {
+		set_display_style(DisplayStyle {
+			hidden: true,
+			..Default::default()
+		});
+		for code in ["GBP", "JPY", "XYZ"] {
+			assert_eq!(format_minor_total_for_code(i128::MIN, code), "••••");
+			assert_eq!(format_budget_minor_for_code(i64::MAX, code), "••••");
+			assert_eq!(format_named_minor_for_code(-123, code), "••••");
+		}
+		let totals = BTreeMap::from([("EUR".into(), 100), ("GBP".into(), -500)]);
+		assert_eq!(
+			format_currency_breakdown(&totals, true, " / "),
+			"•••• / ••••"
+		);
+		assert_eq!(present_quantity("£1.5k".into(), Some("GBP")), "••••");
+		assert_eq!(format_minor_units(-123, 2), "-1.23");
+		set_display_style(DisplayStyle::default());
+	}
+
+	#[test]
+	fn separators_and_symbol_placement_preserve_currency_sign_and_precision() {
+		set_display_style(DisplayStyle {
+			european: true,
+			suffix: true,
+			hidden: false,
+		});
+		assert_eq!(
+			format_named_minor_for_code(-123456, "GBP"),
+			"GBP -1.234,56 £"
+		);
+		assert_eq!(format_minor_for_code(-1234, "JPY"), "-1.234 ¥");
+		assert_eq!(format_named_minor_for_code(1234, "SEK"), "SEK 12,34 kr");
+		set_display_style(DisplayStyle::default());
+	}
 
 	#[test]
 	fn precomputed_ambiguous_symbol_matches_full_scan_for_all_currencies() {
@@ -531,11 +603,17 @@ mod tests {
 	fn budget_and_named_formatters_match_expected_output() {
 		assert_eq!(format_budget_minor_for_code(1234, "GBP"), "£12.34");
 		assert_eq!(format_budget_minor_for_code(-1234, "JPY"), "-¥1,234");
-		assert_eq!(format_budget_minor_for_code(1234, "SEK"), "SEK kr\u{a0}12.34");
+		assert_eq!(
+			format_budget_minor_for_code(1234, "SEK"),
+			"SEK kr\u{a0}12.34"
+		);
 		assert_eq!(format_budget_minor_for_code(1234, "USD"), "$12.34");
 		assert_eq!(format_budget_minor_for_code(1234, "XYZ"), "XYZ 12.34");
 		assert_eq!(format_named_minor_for_code(124_000, "GBP"), "GBP £1,240.00");
-		assert_eq!(format_named_minor_for_code(1234, "SEK"), "SEK kr\u{a0}12.34");
+		assert_eq!(
+			format_named_minor_for_code(1234, "SEK"),
+			"SEK kr\u{a0}12.34"
+		);
 		for currency in CURRENCIES {
 			let legacy = {
 				let formatted = format_minor_for_code(-123_456, currency.code);

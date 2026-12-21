@@ -264,7 +264,10 @@ fn refresh(session: Session, sheet: Sheet) {
 /// The day a period ends, such as 1 December 2026.
 fn day(rfc3339: &str) -> String {
 	chrono::DateTime::parse_from_rfc3339(rfc3339)
-		.map(|at| at.format("%-d %B %Y").to_string())
+		.map(|at| {
+			crate::services::display::date(at.date_naive())
+				.unwrap_or_else(|| at.format("%-d %B %Y").to_string())
+		})
 		.unwrap_or_else(|_| rfc3339.to_owned())
 }
 

@@ -333,9 +333,7 @@ fn day(at: Option<&str>) -> String {
 		.map_or_else(
 			|| En.wallet_transaction_undated().to_owned(),
 			|at| {
-				at.with_timezone(&chrono::Utc)
-					.format("%-d %b %Y")
-					.to_string()
+				crate::components::calendar::date_label(at.with_timezone(&chrono::Utc).date_naive())
 			},
 		)
 }

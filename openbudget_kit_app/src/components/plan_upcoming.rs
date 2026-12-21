@@ -162,7 +162,8 @@ pub(crate) fn tile(month: &BudgetMonth, session: &Session, today: Option<NaiveDa
 				.aria_label(format!(
 					"{} on {}, {}{}",
 					bill.name,
-					bill.date.format("%-d %B"),
+					crate::services::display::date(bill.date)
+						.unwrap_or_else(|| bill.date.format("%-d %B").to_string()),
 					budget_amount(bill.amount_minor, &bill.currency),
 					note.as_ref().map(|(words, _)| format!(", {words}")).unwrap_or_default(),
 				))
@@ -178,7 +179,7 @@ pub(crate) fn tile(month: &BudgetMonth, session: &Session, today: Option<NaiveDa
 								.class(crate::theme::TEXT_SUN_PEN),
 						)
 						.child(
-							Text(bill.date.format("%-d %b").to_string())
+							Text(crate::components::calendar::day_month(bill.date))
 								.class("text-[0.8125rem] font-bold")
 								.class(crate::theme::TEXT_SUN_PEN),
 						),

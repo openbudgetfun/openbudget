@@ -365,6 +365,9 @@ impl Screen {
 	}
 
 	fn copy(&self, key: String, text: String) {
+		if crate::services::display::get().money.hidden {
+			return;
+		}
 		copy_to_clipboard(&text);
 		self.state.update(|state| {
 			state.copied = Some(key);
@@ -1350,6 +1353,9 @@ fn mcp_email_card(
 	state: &State,
 	ai_apps: RwSignal<bool>,
 ) -> Element {
+	if crate::services::display::get().money.hidden {
+		return Text(En.prefs_export());
+	}
 	let privacy_note = if review.email_privacy_note.trim().is_empty() {
 		En.spending_cuts_mcp_privacy().to_owned()
 	} else {

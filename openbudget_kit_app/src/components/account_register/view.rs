@@ -208,6 +208,9 @@ pub(super) fn flag_chip(flag: TransactionFlag, selected: bool) -> Element {
 /// each amount as an exact decimal in the account's currency, written
 /// from its minor units.
 pub(super) fn csv(rows: &[TransactionView]) -> String {
+	if crate::services::display::get().money.hidden {
+		return String::new();
+	}
 	let mut out = String::from("Date,Description,Amount,Memo,Status\n");
 	for row in rows {
 		let transaction = &row.transaction;
@@ -303,6 +306,12 @@ impl Ledger {
 	}
 
 	fn export(&self) {
+		if crate::services::display::get().money.hidden {
+			self.ctx
+				.memory
+				.update(|state| state.announce(En.prefs_export().to_owned()));
+			return;
+		}
 		let rows = self.visible();
 		if rows.is_empty() {
 			self.ctx
@@ -386,25 +395,29 @@ impl Ledger {
 				flag_chip(flag, options.flag == Some(flag))
 					.on_press(move || view.update(|view| view.flag = Some(flag)))
 			}));
-		let exported = self.exported.get().map(|text| {
-			let hide = self.exported;
-			View()
-				.class("gap-1")
-				.child(Text(En.register_export_copy()).class("text-sm"))
-				.child(
-					TextArea()
-						.aria_label(En.register_export())
-						.test_id("register-export-text")
-						.class("min-h-32 rounded-lg border px-3 py-2 text-sm")
-						.class(BORDER_CONTROL)
-						.value(text),
-				)
-				.child(
-					calm::action(En.register_export_close())
-						.class("self-start")
-						.on_press(move || hide.set(None)),
-				)
-		});
+		let exported = self
+			.exported
+			.get()
+			.filter(|_| !crate::services::display::get().money.hidden)
+			.map(|text| {
+				let hide = self.exported;
+				View()
+					.class("gap-1")
+					.child(Text(En.register_export_copy()).class("text-sm"))
+					.child(
+						TextArea()
+							.aria_label(En.register_export())
+							.test_id("register-export-text")
+							.class("min-h-32 rounded-lg border px-3 py-2 text-sm")
+							.class(BORDER_CONTROL)
+							.value(text),
+					)
+					.child(
+						calm::action(En.register_export_close())
+							.class("self-start")
+							.on_press(move || hide.set(None)),
+					)
+			});
 		let ledger = self.clone();
 		let title = View()
 			.class("flex-row items-center justify-between gap-2")
@@ -468,11 +481,13 @@ impl Ledger {
 						options.hide_reconciled,
 						move |hide| view.update(|view| view.hide_reconciled = hide),
 					))
-					.child(
+					.child(if crate::services::display::get().money.hidden {
+						Text(En.prefs_export())
+					} else {
 						calm::action(En.register_export())
 							.class("self-start")
-							.on_press(move || ledger.export()),
-					)
+							.on_press(move || ledger.export())
+					})
 			}
 		};
 		ledger_layout::sheet(

@@ -258,6 +258,13 @@ pub(super) fn badge(session: &Session, budget: &openbudget_api::Entity) -> Optio
 	Some(
 		View()
 			.class("gap-1")
+			.children((!view.is_complete).then(|| {
+				crate::components::ledger_icons::Icon::Alert
+					.draw("size-4 shrink-0", crate::theme::NEEDS_MONEY_PEN)
+					.aria_hidden(false)
+					.aria_label(En.prefs_incomplete())
+					.test_id("incomplete-net-worth")
+			}))
 			.child(Text(format!(
 				"{} · {}",
 				En.worth_title(),

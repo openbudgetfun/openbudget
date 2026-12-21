@@ -4,12 +4,13 @@
 //! Optional figures can arrive later or fail independently. Switching from
 //! inside a budget keeps the screen: Accounts opens Accounts in the budget
 //! chosen, where that budget has it.
+mod badges;
 #[cfg(test)]
 mod tests;
 pub(crate) mod worth;
+use crate::remember_keyed;
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
-use crate::remember_keyed;
 use leptoskit_skribble::ink::tone_class;
 use openbudget_api::Entity;
 use openbudget_api::EntityKind;
@@ -119,8 +120,12 @@ fn reads_figures() -> bool {
 fn load_figures(session: session::Session, budgets: Vec<Entity>, figures: RwSignal<Figures>) {
 	use chrono::Datelike;
 	for budget in budgets {
-		let Some(id) = budget.id.clone() else { continue };
-		let Some(today) = crate::services::entity_today(&budget.time_zone) else { continue };
+		let Some(id) = budget.id.clone() else {
+			continue;
+		};
+		let Some(today) = crate::services::entity_today(&budget.time_zone) else {
+			continue;
+		};
 		let key = |date: chrono::NaiveDate| date.year() * 100 + date.month() as i32;
 		let first = today
 			.with_day(1)
@@ -133,7 +138,11 @@ fn load_figures(session: session::Session, budgets: Vec<Entity>, figures: RwSign
 			let result = session
 				.request(move |client, token| {
 					let entity = entity.clone();
-					async move { client.report_month_summaries(&token, &entity, first, last).await }
+					async move {
+						client
+							.report_month_summaries(&token, &entity, first, last)
+							.await
+					}
 				})
 				.await;
 			if let Ok(mut months) = result {
@@ -233,6 +242,7 @@ pub(crate) fn page(
 		_ => (None, None),
 	};
 
+	// PARITY-SEAM: add typed-name confirmation when entity.delete is available.
 	let new_budget = {
 		let navigation = navigation.clone();
 		// The page's one action, filled and lifted like every other.
@@ -255,8 +265,14 @@ pub(crate) fn page(
 				.class("min-w-0 gap-2")
 				.child(
 					View()
-						.class("flex-row items-center gap-3")
+						.class("flex-row flex-wrap items-center gap-3")
 						.child(brand_mark("size-8 md:size-10"))
+						.child(
+							Text(openbudget_messages::Messages::app_title(
+								&openbudget_messages::En,
+							))
+							.class("text-sm font-semibold"),
+						)
 						.child(
 							Heading(1, "Your budgets")
 								.class(DISPLAY)
@@ -278,17 +294,16 @@ pub(crate) fn page(
 					.class(crate::theme::TEXT_INK_2),
 				),
 		)
+		.child(crate::services::display::toggle())
 		.child(new_budget.class("w-full md:w-auto"));
 
 	let body = match state.get() {
-		BudgetsState::Loading => {
-			ledger_layout::sketch(
-				"picker",
-				"Loading budgets",
-				"Sketching your budgets while they arrive…",
-				ledger_layout::sketch_rows(3),
-			)
-		}
+		BudgetsState::Loading => ledger_layout::sketch(
+			"picker",
+			"Loading budgets",
+			"Sketching your budgets while they arrive…",
+			ledger_layout::sketch_rows(3),
+		),
 		BudgetsState::Failed => {
 			let retry = session.clone();
 			let nav = navigation.clone();
@@ -358,6 +373,7 @@ pub(crate) fn page(
 			column
 				.child(header)
 				.child(body)
+				.child(archived(&session, navigation))
 				.child(sign_out(navigation, session).class("self-start")),
 		)
 }
@@ -405,6 +421,7 @@ fn list(
 		};
 		let described = format!("{kind}, counted in {currency}, {zone}");
 		let name = View()
+			.children(badges::counts(session, &budget))
 			.class("min-w-[11rem] flex-1 gap-0.5")
 			.child(
 				View()
@@ -453,7 +470,11 @@ fn list(
 					.collect();
 				let figure = |label: &str, value: String, ink: leptoskit_skribble::Tone| {
 					View()
-						.class(if wide { "items-end gap-0.5" } else { "items-start gap-0.5" })
+						.class(if wide {
+							"items-end gap-0.5"
+						} else {
+							"items-start gap-0.5"
+						})
 						.child(
 							Text(label.to_owned())
 								.class("text-[0.8125rem] font-bold tracking-wider")
@@ -466,9 +487,10 @@ fn list(
 								.class(tone_class("text", ink)),
 						)
 				};
-				let month = chrono::NaiveDate::from_ymd_opt(now.month / 100, (now.month % 100) as u32, 1)
-					.map(|day| day.format("%b").to_string().to_uppercase())
-					.map_or_else(|| "SPENT".to_owned(), |name| format!("SPENT IN {name}"));
+				let month =
+					chrono::NaiveDate::from_ymd_opt(now.month / 100, (now.month % 100) as u32, 1)
+						.map(|day| day.format("%b").to_string().to_uppercase())
+						.map_or_else(|| "SPENT".to_owned(), |name| format!("SPENT IN {name}"));
 				View()
 					.aria_hidden(true)
 					.class("flex-row items-center gap-5")
@@ -485,7 +507,10 @@ fn list(
 					.children(wide.then(|| {
 						figure(
 							"CAME IN",
-							crate::components::balances::budget_amount(now.income_minor.max(0), code),
+							crate::components::balances::budget_amount(
+								now.income_minor.max(0),
+								code,
+							),
 							MINT.pen,
 						)
 					}))
@@ -534,7 +559,10 @@ fn list(
 			.class("flex-row flex-wrap gap-x-1 gap-y-1 px-2")
 			.children(places.into_iter().map(|(section, label, icon)| {
 				navigation
-					.link(section_route(Some(section), &budget), format!("{label} for {}", budget.name))
+					.link(
+						section_route(Some(section), &budget),
+						format!("{label} for {}", budget.name),
+					)
 					.role(Role::Link)
 					.class("min-h-9 flex-row items-center gap-1.5 rounded-lg px-2")
 					.class(crate::theme::HOVER_BG_MIST_2)
@@ -573,7 +601,10 @@ fn totals(budgets: &[Entity], figures: &Figures) -> Option<Element> {
 		return None;
 	}
 	let code = budgets.first()?.base_currency_code.clone();
-	if budgets.iter().any(|budget| budget.base_currency_code != code) {
+	if budgets
+		.iter()
+		.any(|budget| budget.base_currency_code != code)
+	{
 		return None;
 	}
 	let mut ready = 0_i64;
@@ -589,7 +620,10 @@ fn totals(budgets: &[Entity], figures: &Figures) -> Option<Element> {
 	}
 	let month = month
 		.and_then(|month| chrono::NaiveDate::from_ymd_opt(month / 100, (month % 100) as u32, 1))
-		.map_or_else(|| "this month".to_owned(), |day| day.format("%B").to_string());
+		.map_or_else(
+			|| "this month".to_owned(),
+			|day| day.format("%B").to_string(),
+		);
 	let count = budgets.len();
 	let tile = |label: String, minor: i64, hue: Hue, seed: i64| {
 		let figure = crate::components::balances::budget_amount(minor, &code);
@@ -607,14 +641,24 @@ fn totals(budgets: &[Entity], figures: &Figures) -> Option<Element> {
 							.class("text-sm font-bold")
 							.class(crate::theme::TEXT_INK_2),
 					)
-					.child(Text(figure).aria_hidden(true).class(FIGURES).class("text-2xl")),
+					.child(
+						Text(figure)
+							.aria_hidden(true)
+							.class(FIGURES)
+							.class("text-2xl"),
+					),
 			))
 	};
 	Some(
 		View()
 			.test_id("budgets-totals")
 			.class("w-full flex-row items-stretch gap-4")
-			.child(tile(format!("To assign across {count} {side} budgets"), ready, GRAPE, 7))
+			.child(tile(
+				format!("To assign across {count} {side} budgets"),
+				ready,
+				GRAPE,
+				7,
+			))
 			.child(tile(format!("Came in during {month}"), income, MINT, 11))
 			.child(tile(format!("Spent in {month}"), spent, SUN, 13)),
 	)
@@ -664,4 +708,49 @@ pub(crate) fn reads_worth() -> bool {
 	{
 		true
 	}
+}
+
+/// The ordinary list omits archived budgets. Fetch them only on demand,
+/// and take the owner to the same settings action used to undo an archive.
+fn archived(session: &session::Session, navigation: &Navigation) -> Element {
+	use openbudget_messages::En;
+	use openbudget_messages::Messages;
+
+	let open = remember_keyed(&("archived", session.generation()), || false);
+	let mut panel = View().class("gap-2").child(
+		calm::action(En.prefs_archived())
+			.class("self-start")
+			.aria_expanded(open.get())
+			.on_press(move || open.update(|visible| *visible = !*visible)),
+	);
+	if open.get() {
+		let (state, retry) = worth::read("archived", session, async |client, token| {
+			client.list_entities(&token, Some(true)).await
+		});
+		panel = panel.child(match state {
+			worth::Read::Loading => calm::status(En.prefs_archived()),
+			worth::Read::Failed => {
+				calm::error_retry(En.prefs_archive_error(), move || retry.update(|n| *n += 1))
+			}
+			worth::Read::Ready(items) => {
+				let rows: Vec<_> = items
+					.into_iter()
+					.filter(|e| e.archived_at.is_some())
+					.filter_map(|e| {
+						Some(crate::components::budget_navigation::navigation_row(
+							navigation,
+							e.name,
+							More { entity_id: e.id? },
+						))
+					})
+					.collect();
+				if rows.is_empty() {
+					Text(En.prefs_no_archived())
+				} else {
+					View().children(rows)
+				}
+			}
+		});
+	}
+	panel
 }

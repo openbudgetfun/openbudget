@@ -1,0 +1,247 @@
+use leptoskit::native::Role;
+use leptoskit_testing::Finder;
+use leptoskit_testing::WidgetTester;
+use tokio::task::LocalSet;
+
+use super::*;
+use crate::routes::More;
+use crate::test_api::*;
+
+const SOURCE: &str = include_str!("2.4.0.json");
+
+async fn settings() -> (Fixture, WidgetTester) {
+	let mut api = Fixture::new().await;
+	let (mut t, _) = mount(
+		api.session.clone(),
+		More {
+			entity_id: "home".into(),
+		},
+	);
+	resize(&mut t, 390., 5500.);
+	if !get().prompt {
+		api.expect("entity/get",Some("test-token"),json!({"entityId":"home"})).await.reply(json!({
+            "id":"home","name":"Sam's Plan","ownerId":"test-user","kind":"individual","countryCode":"GB","timeZone":"Europe/London","accountingMode":"envelope","fiscalYearEndMonth":4,"fiscalYearEndDay":5,"baseCurrencyCode":"GBP","includeInNetWorth":true
+        }));
+		wait_for(&mut t, "This budget").await;
+	}
+	(api, t)
+}
+
+fn stored() -> Value {
+	TEST_STORE.with(|s| s.borrow().clone().unwrap_or_default())
+}
+
+async fn install(source: Option<&'static str>) {
+	TEST_NOTES.set(Some(("2.4.0", source)));
+	assert!(save(&json!({"seen":"2.3.0"})).await);
+	restore().await;
+}
+
+#[tokio::test]
+async fn theme_balance_style_privacy_and_progress_choices() {
+	LocalSet::new()
+		.run_until(async {
+			let (_api, t) = settings().await;
+			for label in [
+				"Display options",
+				"Light",
+				"Balance style",
+				"Default",
+				"Differentiate without colour",
+				"Privacy",
+				"Hide amounts",
+				"Hide progress bars",
+				"Currency placement",
+				"Number format",
+				"Date format",
+				"Fiscal year end",
+				"04-05",
+			] {
+				assert!(!t.find_all(&Finder::text(label)).is_empty(), "{label}");
+			}
+		})
+		.await;
+}
+
+#[tokio::test]
+async fn changing_choices_updates_display_and_survives_restore() {
+	LocalSet::new()
+		.run_until(async {
+			let (_api, mut t) = settings().await;
+			press(&mut t, &button("Dark")).await;
+			for label in [
+				"Differentiate without colour",
+				"1.234,56",
+				"After the amount",
+				"DD/MM/YYYY",
+			] {
+				press(&mut t, &Finder::aria_role(Role::Radio, label)).await;
+			}
+			assert_eq!(
+				leptoskit::appearance::get_untracked(),
+				leptoskit::appearance::Appearance::Dark
+			);
+			assert!(get().contrast);
+			assert_eq!(
+				openbudget_money::format_minor_for_code(-123456, "GBP"),
+				"-1.234,56 £"
+			);
+			assert_eq!(
+				crate::components::calm_forms::display_date("2026-12-03"),
+				"03/12/2026"
+			);
+			for label in ["Hide amounts", "Hide progress bars"] {
+				press(&mut t, &Finder::aria_role(Role::Checkbox, label)).await;
+			}
+			tokio::task::yield_now().await;
+			assert!(get().money.hidden && get().bars);
+			assert_eq!(
+				openbudget_money::format_minor_for_code(-123456, "GBP"),
+				"••••"
+			);
+			let before = get();
+			apply(Preferences::default());
+			restore().await;
+			assert_eq!(before, get());
+		})
+		.await;
+}
+
+#[tokio::test]
+async fn persisted_toggles_hydrate_then_write_false() {
+	LocalSet::new()
+		.run_until(async {
+			save(&json!({"hidden":true,"bars":true})).await;
+			restore().await;
+			assert!(get().money.hidden && get().bars);
+			let (_api, mut t) = settings().await;
+			for label in ["Hide amounts", "Hide progress bars"] {
+				press(&mut t, &Finder::aria_role(Role::Checkbox, label)).await;
+			}
+			tokio::task::yield_now().await;
+			assert_eq!(stored()["hidden"], false);
+			assert_eq!(stored()["bars"], false);
+		})
+		.await;
+}
+
+#[tokio::test]
+async fn first_launch_records_version_without_prompt() {
+	LocalSet::new()
+		.run_until(async {
+			TEST_NOTES.set(Some(("2.4.0", Some(SOURCE))));
+			restore().await;
+			assert_eq!(stored()["seen"], "2.4.0");
+			let (_api, t) = settings().await;
+			absent(&t, &Finder::test_id("release-notes"));
+		})
+		.await;
+}
+
+#[tokio::test]
+async fn update_shows_every_section_once_got_it_records_version_and_settings_reopens() {
+	LocalSet::new()
+		.run_until(async {
+			install(Some(SOURCE)).await;
+			assert_eq!(stored()["seen"], "2.3.0");
+			let (mut api, mut t) = settings().await;
+			for text in [
+				"App version 2.4.0",
+				"New",
+				"See what changed after each update",
+				"Every update.",
+				"Improved",
+				"Envelope notes read better",
+			] {
+				t.find(&Finder::text(text)).unwrap();
+			}
+			press(&mut t, &button("Got it")).await;
+			t.pump();
+			api.next().await.fail(500, json!({}));
+			tokio::task::yield_now().await;
+			assert_eq!(stored()["seen"], "2.4.0");
+			restore().await;
+			t.pump();
+			absent(&t, &Finder::test_id("release-notes"));
+			press(&mut t, &button("What's new")).await;
+			wait_for(&mut t, "See what changed after each update").await;
+		})
+		.await;
+}
+
+async fn unavailable(source: Option<&'static str>, message: &str) {
+	install(source).await;
+	assert_eq!(stored()["seen"], "2.4.0");
+	let (_api, mut t) = settings().await;
+	absent(&t, &Finder::test_id("release-notes"));
+	press(&mut t, &button("What's new")).await;
+	wait_for(&mut t, message).await;
+	press(&mut t, &button("Got it")).await;
+	t.pump();
+	absent(&t, &Finder::test_id("release-notes"));
+}
+
+#[tokio::test]
+async fn missing_notes_skip_prompt_and_show_empty_state() {
+	LocalSet::new()
+		.run_until(unavailable(None, "Nothing new to read"))
+		.await;
+}
+#[tokio::test]
+async fn malformed_notes_skip_prompt_and_show_problem() {
+	LocalSet::new()
+		.run_until(unavailable(
+			Some("{not json"),
+			"We couldn't read these notes",
+		))
+		.await;
+}
+#[tokio::test]
+async fn settings_displays_installed_version() {
+	LocalSet::new()
+		.run_until(async {
+			TEST_NOTES.set(Some(("1.4.2", None)));
+			let (_api, t) = settings().await;
+			t.find(&Finder::text("App version 1.4.2")).unwrap();
+		})
+		.await;
+}
+#[test]
+fn current_notes_load_from_version() {
+	TEST_NOTES.set(Some(("2.4.0", Some(SOURCE))));
+	let notes::Notes::Available(data) = notes::current() else {
+		panic!()
+	};
+	assert_eq!(release(), "2.4.0");
+	assert_eq!(data["sections"].as_array().unwrap().len(), 2);
+}
+
+#[tokio::test]
+async fn appearance_hydrates_the_saved_theme_and_keeps_updates() {
+	LocalSet::new()
+		.run_until(async {
+			save(&json!({"appearance":"dark"})).await;
+			restore().await;
+			let (_api, mut t) = settings().await;
+			assert_eq!(
+				leptoskit::appearance::get_untracked(),
+				leptoskit::appearance::Appearance::Dark
+			);
+			press(&mut t, &button("Light")).await;
+			tokio::task::yield_now().await;
+			assert_eq!(stored()["appearance"], "light");
+		})
+		.await;
+}
+
+#[test]
+fn embedded_server_amounts_do_not_reach_text_or_accessibility_labels() {
+	for sentence in ["10 trips at £800.00 each.", "USD -123.45", "1.234,56 €"] {
+		let mut row = Text(sentence).aria_label(sentence);
+		mask_amounts(&mut row);
+		assert_eq!(row.props.text.as_deref(), Some("••••"));
+		assert_eq!(row.props.accessibility_label.as_deref(), Some("••••"));
+	}
+	assert!(!contains_money("3 uncategorized"));
+	assert!(!contains_money("2026-01-02"));
+}

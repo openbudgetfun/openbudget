@@ -67,11 +67,17 @@ pub(crate) fn full_weekday(date: NaiveDate) -> &'static str {
 
 /// Short day and month (`%-d %b`), e.g. `"14 Mar"`.
 pub(crate) fn day_month(date: NaiveDate) -> String {
+	if let Some(label) = crate::services::display::date(date) {
+		return label;
+	}
 	format!("{} {}", date.day(), short_month(date))
 }
 
 /// Short date (`%-d %b %Y`), e.g. `"14 Mar 2026"`.
 pub(crate) fn date_label(date: NaiveDate) -> String {
+	if let Some(label) = crate::services::display::date(date) {
+		return label;
+	}
 	format!("{} {} {:04}", date.day(), short_month(date), date.year())
 }
 
@@ -97,11 +103,17 @@ pub(crate) fn year_month(date: NaiveDate) -> String {
 
 /// Full weekday, day, and month (`%A %-d %B`), e.g. `"Saturday 14 March"`.
 pub(crate) fn weekday_day_month(date: NaiveDate) -> String {
+	if let Some(label) = crate::services::display::date(date) {
+		return label;
+	}
 	format!("{} {} {}", full_weekday(date), date.day(), full_month(date))
 }
 
 /// Full accessible date (`%A, %-d %B %Y`), e.g. `"Saturday, 14 March 2026"`.
 pub(crate) fn full_date_label(date: NaiveDate) -> String {
+	if let Some(label) = crate::services::display::date(date) {
+		return label;
+	}
 	format!(
 		"{}, {} {} {:04}",
 		full_weekday(date),

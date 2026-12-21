@@ -193,6 +193,9 @@ pub(crate) fn action_how(action: NoticeAction) -> &'static str {
 /// How a date to act by is said: "today", "tomorrow", else the weekday,
 /// day and month, with the year when it is not this one.
 pub(crate) fn due_name(day: NaiveDate, today: NaiveDate) -> String {
+	if let Some(date) = super::display::date(day) {
+		return date;
+	}
 	match (day - today).num_days() {
 		0 => En.jot_today().into(),
 		1 => En.jot_tomorrow().into(),

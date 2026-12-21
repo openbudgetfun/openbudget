@@ -3,6 +3,7 @@
 use chrono::NaiveDate;
 
 pub(crate) mod appearance;
+pub(crate) mod display;
 pub(crate) mod books;
 pub(crate) mod import_csv;
 pub(crate) mod intake;

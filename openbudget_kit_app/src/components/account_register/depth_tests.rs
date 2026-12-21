@@ -460,3 +460,51 @@ async fn a_foreign_entry_can_be_saved_at_a_typed_rate() {
 		})
 		.await;
 }
+
+#[tokio::test(flavor = "current_thread")]
+async fn hidden_register_masks_rendered_and_spoken_amounts_and_blocks_csv() {
+	tokio::task::LocalSet::new()
+		.run_until(async {
+			let (session, _) = fixture(false).await;
+			let (_, mut t) = mount(path(), session, 1440., 1100.);
+			appeared(&mut t, &Finder::test_id("register-row-first")).await;
+			assert!(t.describe().contains("4.00"));
+			tap(&mut t, "Hide amounts");
+			t.pump();
+			let surface = t.surface();
+			let mut stack = vec![surface.root().unwrap()];
+			let mut masks = 0;
+			while let Some(id) = stack.pop() {
+				let props = surface.props(id);
+				for text in [
+					props.text.as_deref(),
+					props.accessibility_label.as_deref(),
+					props.value.as_deref(),
+					props.aria().description.as_deref(),
+					props.aria().value_text.as_deref(),
+				]
+				.into_iter()
+				.flatten()
+				{
+					assert!(!text.contains("4.00") && !text.contains("5.00"), "{text}");
+					masks += usize::from(text.contains("••••"));
+				}
+				stack.extend_from_slice(surface.children(id));
+			}
+			assert!(masks >= 2);
+			tap(&mut t, "Sort and filter");
+			appeared(
+				&mut t,
+				&Finder::text("Show amounts to export or copy financial data."),
+			)
+			.await;
+			assert!(t.find_all(&button("Export CSV")).is_empty());
+			assert!(
+				t.find_all(&Finder::test_id("register-export-text"))
+					.is_empty()
+			);
+			let row = serde_json::from_value(row("first", "Corner Fresh", -400)).unwrap();
+			assert!(crate::components::account_register::view::csv(&[row]).is_empty());
+		})
+		.await;
+}

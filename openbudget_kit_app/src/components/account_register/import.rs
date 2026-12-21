@@ -1011,7 +1011,7 @@ fn preview_table(
 		.children(review.preview.rows.iter().map(|row| {
 			let line = row.line;
 			let money = budget_amount(row.input.amount_minor, &ledger.account.currency_code);
-			let date = row.date.format("%-d %b").to_string();
+			let date = crate::components::calendar::day_month(row.date);
 			let name = review.name(row).to_owned();
 			let raw = (name != row.input.description).then(|| row.input.description.clone());
 			let key = name.trim().to_lowercase();
