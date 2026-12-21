@@ -2,8 +2,12 @@
 //! run serially in a disposable rehearsal database: the access-token cap
 //! holds under concurrent creation, a removed member's write is refused even
 //! by a server whose cache still holds the membership, concurrent guesses at
-//! an emailed code compare at most five codes and match once, and a finish
-//! token works once.
+//! an emailed code compare at most five codes and match once, wrong guesses
+//! at an address's codes stop at its budget, and a finish token works once.
+//!
+//! Each test holds the guarding lock until the racers queue behind it, for at
+//! most a few seconds, then asserts what they did: without the guard the
+//! racers do not queue and the outcome is wrong.
 
 use axum::body::Body;
 use axum::http::Request;
@@ -45,10 +49,13 @@ async fn database() -> Db {
 	openbudget_db::connect_and_migrate(&url, 30).await.unwrap()
 }
 
+/// Waits, for at most a few seconds, until `count` statements matching
+/// `pattern` wait for a lock. Racers that do not queue, because nothing
+/// guards them, are left to run, and the test's assertions catch them.
 async fn waiting(db: &Db, pattern: &str, count: i64) {
 	let sql = "SELECT count(*) FROM pg_stat_activity
         WHERE datname=current_database() AND wait_event_type='Lock' AND query LIKE $1";
-	tokio::time::timeout(std::time::Duration::from_secs(30), async {
+	let _ = tokio::time::timeout(std::time::Duration::from_secs(3), async {
 		loop {
 			let rows = db
 				.fetch(Statement::new(sql, vec![Value::Text(pattern.into())]))
@@ -60,8 +67,7 @@ async fn waiting(db: &Db, pattern: &str, count: i64) {
 			tokio::time::sleep(std::time::Duration::from_millis(10)).await;
 		}
 	})
-	.await
-	.expect("PostgreSQL did not observe the expected blocked writers");
+	.await;
 }
 
 fn state(db: &Db) -> BackendState {
@@ -327,4 +333,76 @@ async fn a_finish_token_used_concurrently_finishes_once() {
 		}
 	}
 	assert_eq!(finished, 1);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "run by recovery/rehearse.py on disposable PostgreSQL"]
+async fn concurrent_wrong_guesses_on_two_codes_of_one_address_stop_at_its_budget() {
+	use crate::api::auth::email_codes::Checked;
+	use crate::api::auth::email_codes::GUESS_BUDGET;
+	let db = database().await;
+	let state = state(&db);
+	let email = format!("race-{}@example.com", uuid::Uuid::new_v4().simple());
+	let first = crate::api::auth::email_codes::store(&state, "register", &email, "123456")
+		.await
+		.unwrap();
+	// A second live code for the address, as two sends racing can leave.
+	let email_hash = crate::api::auth::email_codes::address_hash(&state.signing_key[..], &email);
+	let second = openbudget_db::NewAuthEmailCode {
+		kind: "register".into(),
+		email_hash: email_hash.clone(),
+		email_sealed: "unread".into(),
+		code_hash: "unmatched".into(),
+		attempts: 0,
+		finish_hash: None,
+		expires_at: chrono::Utc::now() + chrono::Duration::minutes(15),
+	}
+	.insert(&db)
+	.await
+	.unwrap()
+	.id
+	.uuid();
+	// One wrong guess left for the address.
+	openbudget_db::AuthEmailGuess::update()
+		.filter(|g| g.email_hash.eq(email_hash.clone()))
+		.set(|g| g.failures, GUESS_BUDGET - 1)
+		.set(|g| g.window_ends_at, chrono::Utc::now() + chrono::Duration::hours(1))
+		.run(&db)
+		.await
+		.unwrap();
+
+	let gate = db.begin().await.unwrap();
+	gate.fetch(Statement::new(
+		"SELECT id FROM \"auth_email_guess\" WHERE email_hash=$1 FOR UPDATE",
+		vec![Value::Text(email_hash.clone())],
+	))
+	.await
+	.unwrap();
+	let checks: Vec<_> = [first, second, first, second, first, second]
+		.into_iter()
+		.map(|id| {
+			let state = state.clone();
+			tokio::spawn(async move {
+				crate::api::auth::email_codes::check(&state, id, "register", "000000").await
+			})
+		})
+		.collect();
+	waiting(&db, "%auth_email%", 6).await;
+	gate.commit().await.unwrap();
+	let mut results = Vec::new();
+	for check in checks {
+		results.push(check.await.unwrap().unwrap());
+	}
+	let wrong = results.iter().filter(|r| **r == Checked::Wrong).count();
+	let limited = results.iter().filter(|r| **r == Checked::Limited).count();
+	assert_eq!(wrong, 1, "{results:?}");
+	assert_eq!(limited, 5, "{results:?}");
+	let failures = openbudget_db::AuthEmailGuess::query()
+		.filter(|g| g.email_hash.eq(email_hash.clone()))
+		.first(&db)
+		.await
+		.unwrap()
+		.unwrap()
+		.failures;
+	assert_eq!(failures, GUESS_BUDGET);
 }

@@ -198,6 +198,16 @@ fn too_many_attempts(kind: AuthCodeKind) -> ApiError {
 	}
 }
 
+/// The answer once an address has no wrong guesses left for a while: the
+/// same whether or not it has an account.
+fn guesses_spent(kind: AuthCodeKind) -> ApiError {
+	let message = "Too many incorrect codes for this address. Try again tomorrow.";
+	match kind {
+		AuthCodeKind::Registration => ApiError::validation(message),
+		AuthCodeKind::PasswordReset => ApiError::password_reset("tooManyAttempts", message),
+	}
+}
+
 async fn send_auth_code(
 	state: &BackendState,
 	email: &str,
@@ -263,6 +273,9 @@ pub async fn handle_start_registration(
 	if !state.auth_send_throttle.try_acquire(&email) {
 		return Err(send_throttled(AuthCodeKind::Registration));
 	}
+	if email_codes::guesses_spent(&state, AuthCodeKind::Registration.pending_kind(), &email).await? {
+		return Err(guesses_spent(AuthCodeKind::Registration));
+	}
 	let code = email_codes::six_digit_code();
 	if has_account(&state, &email).await? {
 		// The request looks the same to the caller, but the code is never
@@ -307,6 +320,7 @@ pub async fn handle_verify_registration_code(
 		}
 		Checked::Wrong => return Err(ApiError::validation("Incorrect verification code.")),
 		Checked::Exhausted => return Err(too_many_attempts(AuthCodeKind::Registration)),
+		Checked::Limited => return Err(guesses_spent(AuthCodeKind::Registration)),
 	};
 	Ok(encode_response(fmt, &token))
 }
@@ -394,6 +408,9 @@ pub async fn handle_start_password_reset(
 	if !state.auth_send_throttle.try_acquire(&email) {
 		return Err(send_throttled(AuthCodeKind::PasswordReset));
 	}
+	if email_codes::guesses_spent(&state, AuthCodeKind::PasswordReset.pending_kind(), &email).await? {
+		return Err(guesses_spent(AuthCodeKind::PasswordReset));
+	}
 	let code = email_codes::six_digit_code();
 	send_auth_code(&state, &email, AuthCodeKind::PasswordReset, &code).await?;
 	let request_id =
@@ -431,6 +448,7 @@ pub async fn handle_verify_password_reset_code(
 		}
 		Checked::Wrong => return Err(ApiError::password_reset("invalid", "Incorrect reset code.")),
 		Checked::Exhausted => return Err(too_many_attempts(AuthCodeKind::PasswordReset)),
+		Checked::Limited => return Err(guesses_spent(AuthCodeKind::PasswordReset)),
 	};
 	Ok(encode_response(fmt, &token))
 }
@@ -477,6 +495,7 @@ pub async fn handle_finish_password_reset(
 		.map_err(|e| ApiError::password_reset("policyViolation", e.to_string()))?;
 	let _ = state.auth.sign_out_everywhere(account_id, &info).await;
 	state.invalidate_user_sessions(account_id);
+	crate::api::agent_oauth::end_outside_access(&state, account_id, &info).await?;
 	Ok(encode_response(fmt, &serde_json::json!({ "ok": true })))
 }
 
@@ -882,7 +901,8 @@ mod tests {
 			let pending = pending_row(&state, &request_id).await.expect("pending registration");
 			assert_eq!(pending.id.uuid(), parsed_request_id);
 			assert_eq!(pending.kind, "register");
-			assert_eq!(pending.email, "new.user@example.com");
+			assert_eq!(pending.email_hash, email_codes::address_hash(&state.signing_key[..], "new.user@example.com"));
+			assert!(!pending.email_sealed.contains("new.user"));
 			assert_eq!(pending.code_hash, stored_hash(&state, &request_id, "register", &code));
 			assert!(!pending.code_hash.contains(code.as_str()));
 			let debug = format!("{pending:?}");
@@ -970,7 +990,8 @@ mod tests {
 			let pending = pending_row(&state, &request_id).await.expect("pending reset");
 			assert_eq!(pending.id.uuid(), parsed_request_id);
 			assert_eq!(pending.kind, "reset");
-			assert_eq!(pending.email, "reset.user@example.com");
+			assert_eq!(pending.email_hash, email_codes::address_hash(&state.signing_key[..], "reset.user@example.com"));
+			assert!(!pending.email_sealed.contains("reset.user"));
 			assert_eq!(pending.code_hash, stored_hash(&state, &request_id, "reset", &code));
 			assert!(!pending.code_hash.contains(code.as_str()));
 		}
@@ -1890,6 +1911,105 @@ mod tests {
 		assert_ne!(row.code_hash, other);
 		let wrong_kind = stored_hash(&state, &request_id, "reset", &code);
 		assert_ne!(row.code_hash, wrong_kind);
+	}
+
+	#[tokio::test]
+	async fn a_new_code_cancels_the_older_codes_of_its_address_and_kind() {
+		let state = state_without_mail().await;
+		let first = email_codes::store(&state, "register", "again@example.com", "111111").await.unwrap();
+		let reset = email_codes::store(&state, "reset", "again@example.com", "222222").await.unwrap();
+		let other = email_codes::store(&state, "register", "other@example.com", "333333").await.unwrap();
+		let second = email_codes::store(&state, "register", "again@example.com", "444444").await.unwrap();
+		assert_eq!(pending_count(&state).await, 3);
+		assert_eq!(
+			email_codes::check(&state, first, "register", "111111").await.unwrap(),
+			Checked::Unknown
+		);
+		assert!(matches!(
+			email_codes::check(&state, reset, "reset", "222222").await.unwrap(),
+			Checked::Matched(_)
+		));
+		assert!(matches!(
+			email_codes::check(&state, other, "register", "333333").await.unwrap(),
+			Checked::Matched(_)
+		));
+		assert!(matches!(
+			email_codes::check(&state, second, "register", "444444").await.unwrap(),
+			Checked::Matched(_)
+		));
+	}
+
+	#[tokio::test]
+	async fn wrong_guesses_share_one_budget_per_address_across_new_codes() {
+		let outbox = Arc::new(Outbox::default());
+		let state = state_with_sender(outbox.clone()).await;
+		let email = "guessed@example.com";
+		let mut wrong = 0;
+		let mut last = None;
+		while wrong < email_codes::GUESS_BUDGET {
+			let code = email_codes::six_digit_code();
+			let id = email_codes::store(&state, "reset", email, &code).await.unwrap();
+			for _ in 0..email_codes::MAX_ATTEMPTS {
+				if wrong == email_codes::GUESS_BUDGET {
+					break;
+				}
+				let guess = if code == "000000" { "000001" } else { "000000" };
+				let checked = email_codes::check(&state, id, "reset", guess).await.unwrap();
+				assert!(matches!(checked, Checked::Wrong | Checked::Exhausted), "{checked:?}");
+				wrong += 1;
+			}
+			last = Some((id, code));
+		}
+		// The right code of a live request is no longer compared.
+		let (id, code) = last.unwrap();
+		if pending_row(&state, &id.to_string()).await.is_some() {
+			assert_eq!(email_codes::check(&state, id, "reset", &code).await.unwrap(), Checked::Limited);
+		}
+		let fresh = email_codes::store(&state, "reset", email, "555555").await.unwrap();
+		assert_eq!(email_codes::check(&state, fresh, "reset", "555555").await.unwrap(), Checked::Limited);
+		assert_eq!(pending_row(&state, &fresh.to_string()).await.unwrap().attempts, 0);
+
+		// No new code is sent for the address; the answer is the same as for
+		// an address with no account, and other addresses and kinds are
+		// unaffected.
+		let sent = outbox.messages().len();
+		let (status, body) = rpc(&state, "startPasswordReset", json!({ "email": email })).await;
+		assert_eq!(status, StatusCode::BAD_REQUEST);
+		let error: Value = serde_json::from_slice(&body).unwrap();
+		assert_eq!(error["reason"].as_str(), Some("tooManyAttempts"));
+		assert_eq!(outbox.messages().len(), sent);
+		let id = email_codes::store(&state, "register", email, "666666").await.unwrap();
+		assert!(matches!(email_codes::check(&state, id, "register", "666666").await.unwrap(), Checked::Matched(_)));
+		let id = email_codes::store(&state, "reset", "fine@example.com", "777777").await.unwrap();
+		assert!(matches!(email_codes::check(&state, id, "reset", "777777").await.unwrap(), Checked::Matched(_)));
+
+		// The window ends a day after its first wrong guess.
+		let hash = email_codes::address_hash(&state.signing_key[..], email);
+		openbudget_db::AuthEmailGuess::update()
+			.filter(|g| g.email_hash.eq(hash.clone()))
+			.set(|g| g.window_ends_at, chrono::Utc::now() - chrono::Duration::seconds(1))
+			.run(&state.db)
+			.await
+			.unwrap();
+		let id = email_codes::store(&state, "reset", email, "888888").await.unwrap();
+		assert_eq!(email_codes::check(&state, id, "reset", "000000").await.unwrap(), Checked::Wrong);
+		assert!(matches!(email_codes::check(&state, id, "reset", "888888").await.unwrap(), Checked::Matched(_)));
+	}
+
+	#[tokio::test]
+	async fn the_address_is_stored_only_hashed_and_sealed() {
+		let state = state_without_mail().await;
+		let id = email_codes::store(&state, "reset", "sealed@example.com", "123456").await.unwrap();
+		let row = pending_row(&state, &id.to_string()).await.unwrap();
+		assert!(!row.email_hash.contains("sealed"));
+		assert!(!row.email_sealed.contains("sealed"));
+		let Checked::Matched(token) = email_codes::check(&state, id, "reset", "123456").await.unwrap() else {
+			panic!("the code matches");
+		};
+		assert_eq!(
+			email_codes::finish(&state, "reset", &token).await.unwrap().as_deref(),
+			Some("sealed@example.com")
+		);
 	}
 
 	#[tokio::test]
