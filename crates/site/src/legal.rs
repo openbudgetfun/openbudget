@@ -1,8 +1,11 @@
 use crate::{Page, SOURCE};
 use leptoskit_web::html::*;
 
-const SUPPORT: &str = "support@openbudget.app";
-const UPDATED: &str = "18 November 2026";
+#[path = "../../../src/feature_disclosures.rs"]
+mod disclosures;
+
+const SUPPORT: &str = "support@kickjump.co";
+const UPDATED: &str = "21 December 2026";
 
 fn email() -> HtmlElement {
 	a().attr("href", format!("mailto:{SUPPORT}")).text(SUPPORT)
@@ -56,7 +59,7 @@ fn legal(title: &str, intro: Vec<HtmlElement>, sections: Vec<Section>) -> HtmlEl
 pub fn privacy() -> Page {
 	let title = "Privacy policy";
 	let intro = vec![
-		p().text("OpenBudget is an envelope budgeting app for iPhone, iPad, Android, the web and desktop. This policy explains what we collect when you use it, why, who it goes to, and the choices you have. \"We\" means the team that runs OpenBudget."),
+		p().text("OpenBudget is an envelope budgeting app for iPhone, iPad, Android, the web and desktop. This policy explains what we collect when you use it, why, who it goes to, and the choices you have. KickJump Limited operates OpenBudgetFun, which we call OpenBudget here."),
 		p().text("The short version: we store what you put into OpenBudget so it works on every device, we never sell it, we show no ads, and we do not track you across other apps or websites."),
 		p().text("OpenBudget's code is ").child(a().attr("href", SOURCE).attr("rel", "noopener").child("open source")).child(", so you can check every statement on this page against what the app and server actually do."),
 	];
@@ -78,32 +81,23 @@ pub fn privacy() -> Page {
 					"A history of changes to your books, so you can see who changed what and undo mistakes.",
 					"Your tax profile answers, such as where you are tax resident, your filing status and the allowances that apply to you. We never ask for a tax identification or social security number.",
 				]),
-				p().text("Bank connections (optional)"),
+				p().text("Linked bank accounts"),
+				bullets([disclosures::BANKS, disclosures::DISCONNECT]),
+				p().text("Crypto wallets"),
+				p().text(disclosures::WALLETS),
+				p().text("Money guide and Privacy mode"),
 				bullets([
-					"When you link a bank, our banking partner Plaid shares the account names, balances and transactions you allow. We store the access token Plaid gives us encrypted, and never see your bank login.",
+					disclosures::GUIDE,
+					disclosures::PRIVATE,
+					disclosures::VISIBLE,
+					"When you use the AI document reader, OpenCode Zen receives the content you submit and context such as account and category names, currency, locale and date.",
+					"If you create access tokens for AI apps, we store a one-way hash of each token.",
 				]),
-				p().text("Crypto wallets (optional)"),
-				bullets([
-					"The public address or extended public key you add, the chains it is on, and the holdings and transactions we read from those public blockchains. Extended public keys are stored encrypted.",
-					"We never ask for a private key or recovery phrase. If you paste one, the app clears it immediately and sends nothing.",
-				]),
-				p().text("The Money guide (OpenBudget Plus)"),
-				bullets([
-					"Your conversations with the Money guide, the suggestions it makes and whether you applied them, and how much of your monthly allowance you have used.",
-					"If you connect your own AI provider, its address, model name and API key. The key is stored encrypted.",
-					"If you create access tokens for your own agents, a one-way hash of each token, so we can check it but cannot read it back.",
-				]),
-				p().text("Subscriptions"),
-				bullets([
-					"Whether you have OpenBudget Plus, how you pay for it, and when it renews or ends.",
-					"For purchases through the App Store or Google Play, the store transaction details our billing partner RevenueCat passes on. For card payments, the customer reference Stripe gives us. For USDC payments, the Solana wallet address you subscribe from and the payment transactions.",
-					"We never see or store your card number.",
-				]),
+				p().text("Paid plans"),
+				p().text(disclosures::PLANS),
 				p().text("Usage and technical data"),
 				bullets([
 					"Server logs that record which features were called, when, how long they took and any errors, linked to your account so we can fix problems.",
-					"In the released apps, product analytics through PostHog, such as app opens and which features are used. Analytics use a random identifier, are not linked to your account, name or email, and never include the contents of your budget. We do not record your screen.",
-					"The phone apps check our update service, Shorebird, for small updates. That check sends the app version and platform, not anything about you.",
 				]),
 			],
 		},
@@ -130,12 +124,11 @@ pub fn privacy() -> Page {
 					.child(li().text("Cloud hosting providers, which run our servers and database."))
 					.child(li().text("An email delivery provider, which sends sign-in codes and service emails."))
 					.child(li().child(a().attr("href", "https://plaid.com/legal/#end-user-privacy-policy").attr("rel", "noopener").child("Plaid")).child(", when you link a bank."))
-					.child(li().text("Blockchain data services, when you add a wallet. They receive the wallet address and network only, never your name, email or account. Today these are Helius (Solana), mempool.space and Blockstream (Bitcoin), and the XRP Ledger public servers (xrplcluster.com and Ripple)."))
-					.child(li().text("Price services CoinGecko, DefiLlama, Jupiter and Magic Eden, which receive the names of the coins and tokens to price, never your addresses. Exchange rates come from currencyapi.com, which receives no data about you."))
-					.child(li().text("The AI provider behind the Money guide. By default this is ").child(a().attr("href", "https://opencode.ai").attr("rel", "noopener").child("OpenCode Zen")).child(", which receives your messages and the budget figures the guide looks up to answer them. If you connect your own provider, that data goes to the provider you chose instead, under its terms."))
-					.child(li().child(a().attr("href", "https://www.revenuecat.com/privacy/").attr("rel", "noopener").child("RevenueCat")).child(", Apple and Google for in-app subscriptions, and ").child(a().attr("href", "https://stripe.com/privacy").attr("rel", "noopener").child("Stripe")).child(" for card payments. Payments made in USDC are recorded on the public Solana blockchain."))
-					.child(li().child(a().attr("href", "https://posthog.com/privacy").attr("rel", "noopener").child("PostHog")).child(" for the anonymous product analytics described above."))
-					.child(li().text("Agents you connect with an access token, which can read your budgets and tax reports until you revoke the token.")),
+					.child(li().text(disclosures::WALLET_PROVIDERS))
+					.child(li().text(disclosures::PRICES))
+					.child(li().text(disclosures::BILLING))
+					.child(li().text("OpenCode Zen, your chosen AI provider or Tinfoil, depending on the feature you use and your Money guide settings."))
+					.child(li().text("AI apps you connect can read budget data and make changes within the permissions you grant until you disconnect them.")),
 				p().text("We may also disclose data if the law requires it, to protect people's safety, or as part of a merger or sale of OpenBudget, in which case this policy continues to apply."),
 			],
 		},
@@ -144,8 +137,9 @@ pub fn privacy() -> Page {
 			title: "Keeping it and deleting it",
 			blocks: vec![
 				p().text("We keep your data while you have an account, so your budget is there when you come back."),
-				p().text("You can delete your account at any time in the app under Settings, Account settings, Delete account, or by emailing ").child(email()).child(". Deleting your account deletes your sign-in details and the books you own, with their accounts, transactions, wallets, bank connections, tax profiles and Money guide conversations. ").child(a().attr("href", "/delete-account").child("Deleting your account")).child(" explains the steps and what is kept."),
-				p().text("Some records stay after deletion: payment records we must keep for tax and accounting law, purchase records held by Apple, Google, RevenueCat and Stripe under their own policies, and request logs the services above keep under their own retention rules. Copies in our backups are overwritten as backups expire."),
+				p().text("Choose Delete my OpenBudget account in More or Your budgets, then Send deletion request, or email ").child(email()).child(" from your account address. We review requests and verify your identity before taking action. See ").child(a().attr("href", "/delete-account").child("Deleting your account")).child(" for details."),
+				p().text(disclosures::SHARED_HISTORY),
+				p().text("Some records may need to be kept. Payment providers may retain purchase records, and service providers may keep request logs under their own policies. Contact us about backups and timing."),
 			],
 		},
 		Section {
@@ -155,8 +149,8 @@ pub fn privacy() -> Page {
 				bullets([
 					"See and export your data: Settings, Export Budget copies all of your budget data, and the Taxes screen exports your tax summary.",
 					"Correct it: edit or delete anything you have entered at any time.",
-					"Disconnect: unlink a bank or remove a wallet, and revoke agent access tokens, from Settings.",
-					"Delete it: delete your account as described above.",
+					"You can disconnect a bank, remove a wallet or revoke access for a connected AI app.",
+					"Request account deletion as described above.",
 				]),
 				p().text("Depending on where you live, including the UK, the European Economic Area and California, you may also have the right to request a copy of your data, object to or restrict how we use it, and complain to your data protection authority. Email ").child(email()).child(" and we will respond within one month. We will not treat you differently for using these rights. We do not sell or share personal information for cross-context behavioural advertising."),
 			],
@@ -165,7 +159,7 @@ pub fn privacy() -> Page {
 			id: "security",
 			title: "Security",
 			blocks: vec![
-				p().text("Data travels to and from OpenBudget over encrypted connections. Bank tokens, AI provider keys and wallet keys are encrypted in our database, and agent access tokens are stored only as one-way hashes. No system is perfectly secure, so if we learn of a breach that affects you, we will tell you and the authorities as the law requires."),
+				p().text("Data travels to and from OpenBudget over encrypted connections. Bank tokens, AI provider keys and extended Bitcoin public key descriptors are encrypted in our database, and agent access tokens are stored only as one-way hashes. No system is perfectly secure, so if we learn of a breach that affects you, we will tell you and the authorities as the law requires."),
 			],
 		},
 		Section {
@@ -201,7 +195,7 @@ pub fn privacy() -> Page {
 pub fn terms() -> Page {
 	let title = "Terms of service";
 	let intro = vec![
-		p().text("These terms are the agreement between you and the team that runs OpenBudget (\"we\") when you use the OpenBudget apps, the web app, the API and OpenBudget Plus (together, \"the service\"). By creating an account or using the service, you agree to them."),
+		p().text("These terms are the agreement between you and the team that runs OpenBudget (\"we\") when you use the OpenBudget apps, the web app, the API and paid plans (together, \"the service\"). By creating an account or using the service, you agree to them."),
 	];
 	let sections = vec![
 		Section {
@@ -211,7 +205,7 @@ pub fn terms() -> Page {
 				bullets([
 					"You must be at least 16, or the age of digital consent where you live if that is higher, to use OpenBudget.",
 					"Give accurate sign-in details and keep them, and any access tokens you create, private. You are responsible for what happens under your account and its tokens.",
-					"You can stop using OpenBudget and delete your account at any time.",
+					"You can stop using OpenBudget and request account deletion at any time.",
 				]),
 			],
 		},
@@ -232,14 +226,13 @@ pub fn terms() -> Page {
 		},
 		Section {
 			id: "openbudget-plus",
-			title: "OpenBudget Plus",
+			title: "OpenBudget Plus and Private",
 			blocks: vec![
 				bullets([
-					"OpenBudget Plus costs $20 a month, billed in US dollars, and includes $5 of Money guide usage each month. Unused usage does not carry over. We will tell you before the price or the included usage changes.",
+					"OpenBudget Plus costs US$20 a month and Private costs US$30 a month. Each includes US$5 of Money guide usage per billing period. Your store may show a local price. Unused usage does not carry over. We will tell you before the price or the included usage changes.",
 					"If you subscribe through the App Store or Google Play, that store bills you, your subscription renews automatically until you cancel it in your store account, and refunds follow the store's rules.",
-					"If you subscribe by card, Stripe bills you each month until you cancel with Manage on the OpenBudget Plus screen.",
-					"If you subscribe with USDC, you approve a monthly payment from your Solana wallet. Each payment covers 30 days, and you cancel from the wallet that approved the subscription. Blockchain payments cannot be reversed.",
-					"When you cancel, Plus stays active until the end of the period you have paid for. Except where the law or a store requires otherwise, payments are not refunded.",
+					"If you subscribe by card, Stripe bills you each month until you cancel through the billing portal on the web.",
+					"When you cancel, your plan stays active until the end of the period you have paid for. Except where the law or a store requires otherwise, payments are not refunded.",
 				]),
 			],
 		},
@@ -296,7 +289,7 @@ pub fn terms() -> Page {
 	Page {
 		path: "/terms",
 		title: format!("{title} | OpenBudget"),
-		description: "The agreement between you and OpenBudget when you use the apps, the web app and OpenBudget Plus.",
+		description: "The agreement between you and OpenBudget when you use the apps, the web app and paid plans.",
 		content: legal(title, intro, sections),
 	}
 }
@@ -320,11 +313,12 @@ pub fn support() -> Page {
 			id: "your-subscription",
 			title: "Your subscription",
 			blocks: vec![
+				p().text(disclosures::AVAILABILITY),
+				p().text(disclosures::PRIVATE_HELP),
 				bullets([
 					"App Store: open Settings on your iPhone or iPad, tap your name, then Subscriptions.",
 					"Google Play: open the Play Store, tap your profile, then Payments and subscriptions.",
-					"Card: open OpenBudget Plus in the app and tap Manage.",
-					"USDC: cancel from the Solana wallet that approved the subscription.",
+					"For card payments, open your plan on the web and choose Manage.",
 				]),
 			],
 		},
@@ -357,7 +351,7 @@ pub fn support() -> Page {
 pub fn delete_account() -> Page {
 	let title = "Deleting your account";
 	let intro = vec![
-		p().text("You can delete your OpenBudget account and its data whenever you like. Export anything you want to keep first, because deletion cannot be undone."),
+		p().text("You can request deletion of your OpenBudget account and its data. Export anything you want to keep first. Deletion cannot be undone."),
 	];
 	let sections = vec![
 		Section {
@@ -366,26 +360,25 @@ pub fn delete_account() -> Page {
 			blocks: vec![
 				ul()
 					.child(li().text("Open OpenBudget on your phone, computer or at ").child(a().attr("href", crate::APP).attr("rel", "noopener").child("app.openbudget.app")).child(" and sign in."))
-					.child(li().text("Go to Settings, then Account settings."))
-					.child(li().text("Tap Delete account and confirm.")),
-				p().text("If you have OpenBudget Plus, cancel it first: in your App Store or Google Play account, with Manage on the OpenBudget Plus screen for card payments, or from your Solana wallet for USDC. OpenBudget will not delete an account while its subscription is still set to renew, so that you are never billed for an account that no longer exists. A cancelled plan that is running to the end of its period does not stop you."),
+					.child(li().text("In More or Your budgets, choose Delete my OpenBudget account, then Send deletion request.")),
+				p().text("We review requests and verify your identity before taking action. Tell us about any shared budgets. A request does not cancel a subscription. Cancel separately in the App Store, Google Play or the card billing portal."),
 			],
 		},
 		Section {
 			id: "by-email",
 			title: "By email",
 			blocks: vec![
-				p().text("If you cannot sign in, email ").child(deletion_email()).child(" from the address on your account. We will confirm the request with you and delete the account within 30 days."),
+				p().text("If you cannot sign in, email ").child(deletion_email()).child(" from the address on your account. We will review your request and verify your identity before taking action."),
 			],
 		},
 		Section {
 			id: "what-is-deleted",
-			title: "What is deleted",
+			title: "What a request can cover",
 			blocks: vec![
 				bullets([
 					"Your sign-in details and settings.",
 					"The books you own, with their accounts, transactions, envelopes, goals, recurring transactions, rules, journals and change history.",
-					"Linked bank connections and crypto wallets, including the encrypted tokens and keys behind them. We also ask Plaid to revoke access to your linked banks.",
+					"Linked bank connections and crypto wallets, including encrypted bank tokens and wallet descriptors.",
 					"Tax profiles and categories.",
 					"Money guide conversations and suggestions, your AI provider settings, and every agent access token.",
 				]),
@@ -393,13 +386,14 @@ pub fn delete_account() -> Page {
 		},
 		Section {
 			id: "what-is-kept",
-			title: "What is kept",
+			title: "What may be kept",
 			blocks: vec![
 				bullets([
-					"Payment and subscription records we must keep for tax and accounting law, usually for six to ten years.",
-					"Purchase records that Apple, Google, RevenueCat and Stripe hold under their own policies, and USDC payments, which stay on the public Solana blockchain.",
+					"Payment and subscription records that the law requires us to keep.",
+					"Purchase records that Apple, Google, RevenueCat and Stripe hold under their own policies.",
 					"Request logs that banking, blockchain and AI services keep under their own retention rules.",
-					"Copies in our backups, until those backups expire.",
+					disclosures::SHARED_HISTORY,
+					"Copies in backups. Contact us to discuss timing and limitations.",
 				]),
 				p().text("Our ").child(a().attr("href", "/privacy").child("privacy policy")).child(" has the details, and ").child(deletion_email()).child(" can answer any question."),
 			],
@@ -408,7 +402,7 @@ pub fn delete_account() -> Page {
 	Page {
 		path: "/delete-account",
 		title: format!("{title} | OpenBudget"),
-		description: "How to delete your OpenBudget account and data, in the app or by email, and what is kept afterwards.",
+		description: "How to request account deletion in the app or by email and what may be kept afterwards.",
 		content: legal(title, intro, sections),
 	}
 }

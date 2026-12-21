@@ -7,11 +7,14 @@
 
 use std::fmt::Write as _;
 
+#[path = "feature_disclosures.rs"]
+mod disclosures;
+
 /// The approved public support address for OpenBudget.
 pub const SUPPORT_EMAIL: &str = "support@kickjump.co";
 
-const UPDATED: &str = "20 December 2026";
-const UPDATED_ISO: &str = "2026-12-20";
+const UPDATED: &str = "21 December 2026";
+const UPDATED_ISO: &str = "2026-12-21";
 const REPOSITORY: &str = "https://github.com/openbudgetfun/openbudget";
 const ISSUES: &str = "https://github.com/openbudgetfun/openbudget/issues";
 const OPENCODE: &str = "https://opencode.ai";
@@ -343,7 +346,7 @@ fn privacy() -> (String, Vec<Section>) {
 						"Planning preferences, what-if scenarios, goals, fines and fees notices, spending-cut targets, project forecasts, saved purchase comparisons, and the files and records of any data import.",
 					),
 					li(
-						"Money guide conversations and messages, suggested changes and their status, saved views, and usage records.",
+						"Standard Money guide conversations, suggested changes and their status, saved views, and usage records.",
 					),
 				]),
 				h3("Connected AI apps"),
@@ -359,12 +362,17 @@ fn privacy() -> (String, Vec<Section>) {
 						"Basic technical data needed to serve requests and deliver email, which our hosting and email providers may log under their own policies.",
 					),
 				]),
-				note(
-					"Not available yet",
-					&[p(
-						"OpenBudgetFun does not currently offer linked bank accounts, crypto wallet syncing, paid plans or Privacy mode. The app does not ask for bank logins, card numbers or wallet recovery phrases. If any of these features is added, we will update this policy.",
-					)],
-				),
+				h3("Linked bank accounts"),
+				p(disclosures::BANKS),
+				p(disclosures::DISCONNECT),
+				h3("Crypto wallets"),
+				p(disclosures::WALLETS),
+				h3("Paid plans"),
+				p(disclosures::PLANS),
+				h3("Money guide and Privacy mode"),
+				p(disclosures::GUIDE),
+				p(disclosures::PRIVATE),
+				p(disclosures::VISIBLE),
 			],
 		),
 		Section::new(
@@ -408,8 +416,11 @@ fn privacy() -> (String, Vec<Section>) {
 					li(
 						"Google or Apple, when you choose to sign in with Google or Apple where that option is offered. They receive the sign-in request and give us the account identifier, email address and, if you share it, your name.",
 					),
+					li(disclosures::WALLET_PROVIDERS),
+					li(disclosures::PRICES),
+					li(disclosures::BILLING),
 					li(format!(
-						"{} (opencode.ai), when you use the reader to read a receipt, document or sentence. The text, image or PDF you submit, together with the currency, locale, date and the names of your accounts and categories that OpenBudget includes so the result can be matched to your budget, is sent to OpenCode Zen for processing.",
+						"{} (opencode.ai), when you use the AI reader to read a receipt, document or sentence. The text, image or PDF you submit, together with the currency, locale, date and the names of your accounts and categories that OpenBudget includes so the result can be matched to your budget, is sent to OpenCode Zen for processing.",
 						external(OPENCODE, "OpenCode Zen")
 					)),
 					li(
@@ -431,6 +442,7 @@ fn privacy() -> (String, Vec<Section>) {
 				p(
 					"We keep your data while your account is open so your budgets are there when you come back.",
 				),
+				p(disclosures::SHARED_HISTORY),
 				p(format!(
 					"You can ask us to delete your account and its data in More or Your budgets by choosing Delete my OpenBudget account, then Send deletion request. This sends your account ID to support for manual review. You can also email {} from the address on your account. We review each request and verify your identity before taking any action. Sending an email does not delete anything by itself.",
 					email_link()
@@ -578,11 +590,13 @@ fn support() -> (String, Vec<Section>) {
 			))],
 		),
 		Section::new(
-			"not-available",
-			"Features not available yet",
-			&[p(
-				"Some features are not available yet. If a screen says a feature is not set up or not offered, it is not available yet. This currently includes linked bank accounts, crypto wallet syncing, paid plans and Privacy mode.",
-			)],
+			"optional-features",
+			"Bank accounts, wallets and paid plans",
+			&[
+				p(disclosures::AVAILABILITY),
+				p(disclosures::DISCONNECT),
+				p(disclosures::PRIVATE_HELP),
+			],
 		),
 		Section::new(
 			"bugs-and-ideas",
@@ -678,18 +692,27 @@ fn delete_account() -> (String, Vec<Section>) {
 					),
 					li("Files and records from data imports."),
 					li(
+						"Bank connections, wallet addresses, imported activity and subscription records.",
+					),
+					li(
 						"Money guide conversations, messages, suggested changes, saved views, usage records, and connected AI app access and tokens.",
 					),
 				]),
 				p("The scope is part of what we review with you before any action is taken."),
+				p(
+					"A deletion request does not cancel a subscription. Cancel it separately with the store or through the card billing portal. Payment providers may retain their own purchase records. Public blockchain records remain public.",
+				),
 			],
 		),
 		Section::new(
 			"shared-budgets",
 			"Shared budgets",
-			&[p(
-				"If you share a budget with other people, its data also involves them. A deletion request does not by itself delete a shared budget, remove other members’ data, or transfer ownership. Tell us in your email what you want to happen to shared budgets; we will discuss the options and any constraints with you before taking any action.",
-			)],
+			&[
+				p(
+					"A deletion request does not by itself delete a shared budget, remove other members’ data, or transfer ownership. Tell us what you want to happen to budgets you own so we can discuss the options with you.",
+				),
+				p(disclosures::SHARED_HISTORY),
+			],
 		),
 		Section::new(
 			"what-is-kept",
@@ -962,18 +985,25 @@ mod tests {
 			"Connected AI apps",
 			"verify your identity before taking any action",
 			"Sending an email does not delete anything by itself",
-			"Not available yet",
+			"Plaid",
+			"RevenueCat",
+			"CoinGecko",
+			"DefiLlama",
+			"Stripe",
+			"Wallet sync is read-only",
+			"Privacy mode",
+			"Tinfoil",
+			"tool requests and results",
+			"without saving a chat transcript",
+			"period locks and activity records can still contain your account ID",
 		] {
 			assert!(html.contains(expected), "missing {expected:?}");
 		}
 		for obsolete in [
-			"Plaid",
-			"RevenueCat",
+			"Not available yet",
+			"does not currently offer",
 			"PostHog",
 			"Shorebird",
-			"CoinGecko",
-			"DefiLlama",
-			"Stripe",
 			"USDC",
 			"Deleting the account within 30 days",
 			"we will respond within one month",
@@ -997,7 +1027,9 @@ mod tests {
 			"In More or Your budgets, choose Delete my OpenBudget account, then Send deletion request.",
 			"verify your identity before taking any action",
 			"sending an email does not delete anything by itself",
-			"Features not available yet",
+			"Bank accounts, wallets and paid plans",
+			"Privacy mode",
+			"Disconnecting a bank stops future imports",
 			"Keep secrets out of email",
 		] {
 			assert!(support.contains(expected), "support missing {expected:?}");

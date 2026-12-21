@@ -334,7 +334,7 @@ mod tests {
 			assert!(sitemap.contains(&format!("<loc>{SITE}{path}</loc>")));
 			assert!(page.contains(&format!("<title>{headline} | OpenBudget</title>")));
 			assert!(page.contains(&format!(r#"rel="canonical" href="{SITE}{path}""#)));
-			assert!(page.contains("mailto:support@openbudget.app"));
+			assert!(page.contains("mailto:support@kickjump.co"));
 			assert!(page.contains("class=\"legal-section\""));
 			assert!(!page.contains("/site.js"));
 		}
@@ -357,6 +357,31 @@ mod tests {
 			fs::read_to_string(out.join("favicon.svg")).unwrap(),
 			include_str!("../../../brand/mark-small.svg")
 		);
+	}
+
+	#[test]
+	fn optional_features_are_described_consistently() {
+		let privacy = render(legal::privacy());
+		for expected in [
+			"Plaid",
+			"Wallet sync is read-only",
+			"RevenueCat",
+			"Stripe",
+			"Tinfoil",
+			"tool requests and results",
+			"without saving a chat transcript",
+		] {
+			assert!(privacy.contains(expected), "missing {expected}");
+		}
+		let support = render(legal::support());
+		assert!(support.contains("Privacy mode"));
+		let deletion = render(legal::delete_account());
+		assert!(deletion.contains("Send deletion request"));
+		for page in [privacy, support, deletion, render(legal::terms())] {
+			for stale in ["PostHog", "Shorebird", "USDC", "within 30 days"] {
+				assert!(!page.contains(stale), "obsolete claim about {stale}");
+			}
+		}
 	}
 
 	#[test]
