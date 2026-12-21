@@ -219,6 +219,9 @@ async fn require_linked_entity(tx: &Tx, user: User, entity: &Entity) -> Result<(
 		.first(tx)
 		.await?
 		.ok_or_else(|| ApiError::not_found("Budget not found."))?;
+	if !crate::api::state::budget_granted(linked_id) {
+		return Err(crate::api::state::outside_reach());
+	}
 	if linked.owner_id != user {
 		let member = EntityMember::query()
 			.filter(|m| m.entity_id.eq(linked_id) & m.user_id.eq(user))

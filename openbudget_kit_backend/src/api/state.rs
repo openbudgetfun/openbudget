@@ -21,11 +21,8 @@ use leptoskit_auth::Keys;
 use leptoskit_auth::Mailbox;
 use leptoskit_auth::PasswordOptions;
 use leptoskit_auth::SessionToken;
-use leptoskit_idp::ClientDocuments;
 use leptoskit_idp::Idp;
-use leptoskit_idp::Registration;
 use openbudget_db::Account;
-use openbudget_db::AgentAccessToken;
 use openbudget_db::Category;
 use openbudget_db::Contact;
 use openbudget_db::DataImport;
@@ -82,14 +79,63 @@ impl AuthSendThrottle {
 	}
 }
 
-/// Cached verified Personal Access Token metadata for in-process MCP auth.
-#[derive(Clone, Debug)]
-pub struct CachedPat {
-	pub id: Id<AgentAccessToken>,
-	pub user_id: Id<AuthAccount>,
-	pub name: String,
-	pub can_propose: bool,
-	pub can_write: bool,
+tokio::task_local! {
+	/// Set while serving an RPC that only reads. Inside it a read-level
+	/// membership check may use the short-lived cache; everywhere else, and
+	/// for every check above reading, membership is read from the database.
+	static CACHED_READ: ();
+}
+
+/// Runs `work` as a read-only request, whose read-level membership checks
+/// may be answered from the short-lived cache.
+pub async fn as_cached_read<F: std::future::Future>(work: F) -> F::Output {
+	CACHED_READ.scope((), work).await
+}
+
+/// The budgets an outside caller, an AI app or a personal access token, may
+/// reach on top of the person's own roles.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Reach {
+	/// Every budget the person can reach.
+	Every,
+	/// Only these budgets.
+	Only(Arc<Vec<Id<Entity>>>),
+}
+
+impl Reach {
+	#[must_use]
+	pub fn allows(&self, entity_id: Id<Entity>) -> bool {
+		match self {
+			Self::Every => true,
+			Self::Only(budgets) => budgets.contains(&entity_id),
+		}
+	}
+}
+
+tokio::task_local! {
+	/// Set while an outside caller is served: every budget check inside it,
+	/// in any handler it reaches in process, refuses budgets outside it.
+	static CONNECTION_REACH: Reach;
+}
+
+/// Runs `work` for an outside caller that may reach `reach`.
+pub async fn as_connection<F: std::future::Future>(reach: Reach, work: F) -> F::Output {
+	CONNECTION_REACH.scope(reach, work).await
+}
+
+/// Whether the outside caller being served, if any, may reach `entity_id`.
+/// The person's own requests are limited only by their roles.
+#[must_use]
+pub fn budget_granted(entity_id: Id<Entity>) -> bool {
+	CONNECTION_REACH
+		.try_with(|reach| reach.allows(entity_id))
+		.unwrap_or(true)
+}
+
+/// The answer for a budget outside the outside caller's reach.
+#[must_use]
+pub fn outside_reach() -> ApiError {
+	ApiError::forbidden("This connection does not include this budget.")
 }
 
 /// The kind of action an endpoint performs on an entity, checked against the
@@ -159,6 +205,8 @@ pub struct BackendState {
 	pub auth: Auth,
 	pub(super) provider_package: &'static str,
 	pub idp: Idp,
+	/// Apple's published keys, for its server-to-server notices.
+	pub apple_keys: Arc<dyn super::apple_notifications::AppleKeys>,
 	pub mailbox: Mailbox,
 	pub mail: Option<InvoiceMail>,
 	/// Configured real or injected sender for registration and password-reset
@@ -168,8 +216,6 @@ pub struct BackendState {
 	pub signing_key: Arc<[u8; 32]>,
 	/// Fast in-memory FX rate cache keyed by `(currency_code, YYYY-MM-DD)`.
 	pub fx_cache: Arc<RwLock<HashMap<(String, String), String>>>,
-	/// Pending registration / password-reset codes keyed by request UUID.
-	pub pending_codes: Arc<RwLock<HashMap<Uuid, PendingCode>>>,
 	/// Shared bounded throttle for registration and password-reset sends.
 	pub(crate) auth_send_throttle: AuthSendThrottle,
 	/// Independent of code delivery so support requests cannot starve sign-in.
@@ -178,8 +224,6 @@ pub struct BackendState {
 	session_cache: Arc<RwLock<HashMap<[u8; 32], (Id<AuthAccount>, Instant)>>>,
 	/// Bounded short-TTL cache of verified entity memberships (`(user_id, entity_id) -> (Entity, role, at)`).
 	entity_cache: Arc<RwLock<HashMap<(Id<AuthAccount>, Id<Entity>), (Entity, String, Instant)>>>,
-	/// Bounded short-TTL cache of verified non-revoked PATs (`sha256(token) -> (CachedPat, at)`).
-	pat_cache: Arc<RwLock<HashMap<[u8; 32], (CachedPat, Instant)>>>,
 	/// Server-held provider configuration (billing rails, bank links, wallet
 	/// data sources, enclave keys). Only the application server supplies it.
 	secrets: SecretLookup,
@@ -187,32 +231,6 @@ pub struct BackendState {
 
 /// Reads one named server-held setting. Never logged, never sent to a client.
 type SecretLookup = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
-
-#[derive(Clone)]
-pub struct PendingCode {
-	pub kind: &'static str,
-	pub email: String,
-	pub code: String,
-	pub verified_token: Option<String>,
-	pub attempts: u8,
-	pub expires_at: chrono::DateTime<chrono::Utc>,
-}
-
-impl std::fmt::Debug for PendingCode {
-	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-		f.debug_struct("PendingCode")
-			.field("kind", &self.kind)
-			.field("email", &"[redacted]")
-			.field("code", &"[redacted]")
-			.field(
-				"verified_token",
-				&self.verified_token.as_ref().map(|_| "[redacted]"),
-			)
-			.field("attempts", &self.attempts)
-			.field("expires_at", &self.expires_at)
-			.finish()
-	}
-}
 
 impl BackendState {
 	/// Builds a native LeptosKit backend wired to `db`, `public_origin`, and
@@ -268,13 +286,7 @@ impl BackendState {
 
 		let auth_mailer = mail.as_ref().and_then(InvoiceMail::auth_sender);
 
-		let idp = Idp::builder(&db, &auth)
-			.issuer(&origin)
-			.sign_in_page("/login")
-			.consent_page("/connect")
-			.dynamic_registration(Registration::default())
-			.client_documents(ClientDocuments::from_anywhere())
-			.resource("/mcp")
+		let idp = super::agent_oauth::configure(Idp::builder(&db, &auth).issuer(&origin), &lookup)?
 			.build()
 			.map_err(|e| format!("failed to initialize leptoskit_idp: {e}"))?;
 
@@ -283,18 +295,17 @@ impl BackendState {
 			auth,
 			provider_package,
 			idp,
+			apple_keys: Arc::new(super::apple_notifications::FetchAppleKeys::default()),
 			mailbox,
 			mail,
 			auth_mailer,
 			public_origin: origin,
 			signing_key: Arc::new(key_arr),
 			fx_cache: Arc::new(RwLock::new(HashMap::new())),
-			pending_codes: Arc::new(RwLock::new(HashMap::new())),
 			auth_send_throttle: AuthSendThrottle::default(),
 			deletion_throttle: AuthSendThrottle::default(),
 			session_cache: Arc::new(RwLock::new(HashMap::new())),
 			entity_cache: Arc::new(RwLock::new(HashMap::new())),
-			pat_cache: Arc::new(RwLock::new(HashMap::new())),
 			secrets: Arc::new(lookup),
 		})
 	}
@@ -327,12 +338,17 @@ impl BackendState {
 		self.resolve_user_token(raw).await
 	}
 
-	/// Resolves a raw session bearer token into the signed-in account ID,
-	/// using a bounded 10-second positive cache invalidated on sign-out / password reset.
+	/// Resolves a raw session bearer token into the signed-in account ID.
+	///
+	/// Only a read-only request (see [`as_cached_read`]) may be answered from
+	/// the bounded 10-second cache; every other request reads the session
+	/// from the database, so a session ended on any server cannot change
+	/// anything afterwards.
 	pub async fn resolve_user_token(&self, raw: &str) -> Result<Id<AuthAccount>, ApiError> {
 		let key: [u8; 32] = Sha256::digest(raw.as_bytes()).into();
 		let now = Instant::now();
-		if let Ok(cache) = self.session_cache.read()
+		if CACHED_READ.try_with(|()| ()).is_ok()
+			&& let Ok(cache) = self.session_cache.read()
 			&& let Some(&(account_id, cached_at)) = cache.get(&key)
 			&& now.duration_since(cached_at) < AUTH_CACHE_TTL
 		{
@@ -375,27 +391,35 @@ impl BackendState {
 	}
 
 	/// Forgets everything cached about a deleted account: its sessions, its
-	/// access tokens, its roles, and the budgets it owned.
+	/// roles, and the budgets it owned. Access tokens are not cached.
 	pub(crate) fn forget_account(&self, user_id: Id<AuthAccount>, budgets: &[Id<Entity>]) {
 		self.invalidate_user_sessions(user_id);
 		if let Ok(mut cache) = self.entity_cache.write() {
 			cache.retain(|(uid, eid), _| *uid != user_id && !budgets.contains(eid));
 		}
-		if let Ok(mut cache) = self.pat_cache.write() {
-			cache.retain(|_, (pat, _)| pat.user_id != user_id);
-		}
 	}
 
 	/// Checks that `user_id` is owner or a member with at least `min_role` on `entity_id`.
+	///
+	/// Only a read-level check inside [`as_cached_read`] may be answered from
+	/// the short-lived cache. Every other check reads the membership from the
+	/// database, so a removed or demoted member cannot write, manage the
+	/// budget or act through an AI app once the change commits, on any server.
 	pub async fn require_entity(
 		&self,
 		user_id: Id<AuthAccount>,
 		entity_id: Id<Entity>,
 		min_role: RoleLevel,
 	) -> Result<(Entity, String), ApiError> {
+		if !budget_granted(entity_id) {
+			return Err(outside_reach());
+		}
 		let key = (user_id, entity_id);
 		let now = Instant::now();
-		if let Ok(cache) = self.entity_cache.read()
+		let may_use_cache =
+			matches!(min_role, RoleLevel::Viewer) && CACHED_READ.try_with(|()| ()).is_ok();
+		if may_use_cache
+			&& let Ok(cache) = self.entity_cache.read()
 			&& let Some((entity, role, cached_at)) = cache.get(&key)
 			&& now.duration_since(*cached_at) < AUTH_CACHE_TTL
 		{
@@ -453,36 +477,6 @@ impl BackendState {
 	pub fn invalidate_entity(&self, entity_id: Id<Entity>) {
 		if let Ok(mut cache) = self.entity_cache.write() {
 			cache.retain(|(_, eid), _| *eid != entity_id);
-		}
-	}
-
-	/// Looks up a verified non-revoked PAT in the bounded short-TTL cache.
-	#[must_use]
-	pub fn get_cached_pat(&self, token_digest: &[u8; 32]) -> Option<CachedPat> {
-		let now = Instant::now();
-		let cache = self.pat_cache.read().ok()?;
-		let (pat, cached_at) = cache.get(token_digest)?;
-		(now.duration_since(*cached_at) < AUTH_CACHE_TTL).then(|| pat.clone())
-	}
-
-	/// Caches a verified non-revoked PAT.
-	pub fn put_cached_pat(&self, token_digest: [u8; 32], pat: CachedPat) {
-		let now = Instant::now();
-		if let Ok(mut cache) = self.pat_cache.write() {
-			if cache.len() >= AUTH_CACHE_MAX && !cache.contains_key(&token_digest) {
-				cache.retain(|_, (_, at)| now.duration_since(*at) < AUTH_CACHE_TTL);
-				if cache.len() >= AUTH_CACHE_MAX {
-					cache.clear();
-				}
-			}
-			cache.insert(token_digest, (pat, now));
-		}
-	}
-
-	/// Immediately evicts a revoked PAT from the MCP auth cache.
-	pub fn invalidate_pat_id(&self, pat_id: Id<AgentAccessToken>) {
-		if let Ok(mut cache) = self.pat_cache.write() {
-			cache.retain(|_, (pat, _)| pat.id != pat_id);
 		}
 	}
 

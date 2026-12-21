@@ -6,6 +6,7 @@
 
 use leptoskit_auth::Account as AuthAccount;
 use leptoskit_db::Id;
+use leptoskit_db::Json;
 use leptoskit_db::Timestamp;
 use leptoskit_db::table;
 
@@ -191,6 +192,59 @@ pub struct AgentView {
 	pub source: String,
 	pub data_json: String,
 	pub app_name: Option<String>,
+	#[db(created_at)]
+	pub created_at: Timestamp,
+	pub expires_at: Timestamp,
+}
+
+/// The budgets an outside AI app may reach for one person, chosen when the
+/// person approved it. `leptoskit_idp` keeps the grant and its scopes; this
+/// narrows it to budgets. Written before the grant is decided; with no row,
+/// the app reaches no budget. Removed when the app is disconnected.
+// An account merge neither moves a budget choice to another person nor drops
+// it, which would widen the app's reach: the operator reconciles it.
+#[table(
+	name = "agent_connection_budget",
+	unique(user_id, client_id),
+	on_account_merge = custom
+)]
+#[derive(Clone)]
+pub struct AgentConnectionBudget {
+	pub id: Id<Self>,
+	#[db(on_delete = cascade)]
+	pub user_id: Id<AuthAccount>,
+	/// The app's OAuth `client_id`.
+	pub client_id: String,
+	/// Whether the app reaches every budget the person can read, rather than
+	/// only `entity_ids`.
+	pub all_budgets: bool,
+	/// The budgets chosen on the connect screen; empty with `all_budgets`.
+	pub entity_ids: Json<Vec<Id<Entity>>>,
+	#[db(created_at)]
+	pub created_at: Timestamp,
+	#[db(updated_at)]
+	pub updated_at: Timestamp,
+}
+
+/// A connect-screen request that a signed-in person opened: the hash of the
+/// handle in the connect URL, and the `leptoskit_idp` consent request it
+/// started for that person, encrypted. Lets approving or denying reuse the
+/// one consent request. Expires with it.
+#[table(
+	name = "agent_connect_handoff",
+	unique(handle_hash, user_id),
+	index(expires_at),
+	on_account_merge = custom
+)]
+#[derive(Clone)]
+pub struct AgentConnectHandoff {
+	pub id: Id<Self>,
+	/// SHA-256 of the handle in the connect URL.
+	pub handle_hash: String,
+	#[db(on_delete = cascade)]
+	pub user_id: Id<AuthAccount>,
+	/// The consent request's handle, sealed with a server key.
+	pub consent: String,
 	#[db(created_at)]
 	pub created_at: Timestamp,
 	pub expires_at: Timestamp,

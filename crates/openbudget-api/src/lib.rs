@@ -13,6 +13,7 @@ pub mod tax;
 
 mod account_lifecycle;
 mod accounts;
+mod agent_access;
 mod agent_connections;
 mod budget_structure;
 mod data_import;
@@ -36,6 +37,7 @@ use std::fmt;
 
 pub use account_lifecycle::*;
 pub use accounts::*;
+pub use agent_access::*;
 pub use agent_connections::*;
 pub use billing::*;
 pub use budget_structure::BudgetTemplate;

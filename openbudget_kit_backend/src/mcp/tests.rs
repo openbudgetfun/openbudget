@@ -240,10 +240,11 @@ async fn tokens_are_checked_with_the_gateway() {
 	assert_eq!(status, StatusCode::OK);
 	assert_eq!(headers[header::CACHE_CONTROL], "no-store");
 
-	// A checked token is trusted briefly, so a burst costs one check.
+	// Every request checks the token again, so a revoked token or a lost
+	// budget stops the next call.
 	let _ = post(&router, Some(READ), ping, &[]).await;
 	let checks = gateway.calls("caller/get");
-	assert_eq!(checks.iter().filter(|(token, _)| token == READ).count(), 1);
+	assert_eq!(checks.iter().filter(|(token, _)| token == READ).count(), 2);
 }
 
 #[tokio::test]

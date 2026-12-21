@@ -96,6 +96,9 @@ pub(super) async fn authorized(tx: &Tx, user: User, ids: Vec<Id<Entity>>) -> Res
 			let book = books
 				.remove(&id)
 				.ok_or_else(|| ApiError::not_found("Budget not found."))?;
+			if !crate::api::state::budget_granted(id) {
+				return Err(crate::api::state::outside_reach());
+			}
 			if book.owner_id != user {
 				let role = roles
 					.get(&id)
@@ -135,6 +138,7 @@ async fn scope(tx: &Tx, user: User, args: &Value) -> Result<Vec<Entity>> {
 		}
 		authorized(tx, user, ids).await?
 	};
+	entities.retain(|e| crate::api::state::budget_granted(e.id));
 	entities.sort_by_key(|e| (e.sort_order, e.id.uuid()));
 	Ok(entities)
 }

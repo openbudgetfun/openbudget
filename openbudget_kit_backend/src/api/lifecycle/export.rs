@@ -1501,6 +1501,8 @@ pub(crate) const NOT_EXPORTED: &[(&str, &str)] = &[
 	("audit_event", "the server's change log, which names other members"),
 	("agent_view", "saved chart views expire within days and show data exported elsewhere; another member's are theirs"),
 	("agent_access_token", "credentials for connected AI apps"),
+	("agent_connection_budget", "which budgets a connected AI app reaches, part of the app's grant"),
+	("agent_connect_handoff", "short-lived hand-offs while an AI app's access is approved"),
 	("agent_usage_reservation", "short holds that settle into the exported usage records"),
 	("data_import", "the record of an import; the rows it imported are exported"),
 	("data_import_blob", "copies of files the person imported"),

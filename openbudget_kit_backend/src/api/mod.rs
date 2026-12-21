@@ -5,7 +5,14 @@
 //! LeptosKit Auth routes, and LeptosKit IDP OAuth 2.1 routes directly in-process
 //! with zero external proxy hops.
 
+#[cfg(all(test, feature = "history-rehearsal"))]
+mod access_races;
+#[cfg(test)]
+mod access_tests;
 pub mod agent;
+pub mod agent_oauth;
+pub mod agent_tokens;
+pub mod apple_notifications;
 pub mod auth;
 pub mod books;
 pub mod budget;
@@ -17,6 +24,7 @@ pub mod lifecycle;
 pub mod planning;
 pub mod project;
 mod providers;
+mod sessions;
 pub mod spending_cuts;
 pub mod sql_agg;
 pub mod state;
@@ -40,6 +48,8 @@ const MAX_BLOB_BODY_BYTES: usize = 13 * 1024 * 1024;
 
 const RPC_ENDPOINTS: &[&str] = &[
 	"emailIdp",
+	"googleIdp",
+	"appleIdp",
 	"jwtRefresh",
 	"auth",
 	"spendingCut",
@@ -101,7 +111,7 @@ pub fn router<S: Clone + Send + Sync + 'static>(state: BackendState) -> Router<S
 		.router()
 		.route("/auth/native/return", get(providers::browser_return))
 		.layer(axum::middleware::from_fn(not_served));
-	let idp_routes = state.idp.router();
+	let oauth_routes = agent_oauth::router(state.clone());
 
 	let mut api_routes = Router::new().route(
 		"/api/storage/v1/blob",
@@ -115,6 +125,11 @@ pub fn router<S: Clone + Send + Sync + 'static>(state: BackendState) -> Router<S
 		.route("/invoices/logo/{token}", get(books::delivery::image));
 	api_routes = api_routes.route("/tax/export/{token}", get(tax::download));
 	api_routes = api_routes.route("/account/export/{token}", get(lifecycle::download));
+	api_routes = api_routes.route(
+		"/hooks/apple-notification",
+		post(apple_notifications::handle)
+			.layer(DefaultBodyLimit::max(apple_notifications::MAX_BODY_BYTES)),
+	);
 	for &endpoint in RPC_ENDPOINTS {
 		api_routes = api_routes.route(
 			&format!("/{endpoint}/{{method}}"),
@@ -123,7 +138,9 @@ pub fn router<S: Clone + Send + Sync + 'static>(state: BackendState) -> Router<S
 				      Path(method): Path<String>,
 				      headers: HeaderMap,
 				      body: Bytes| async move {
-					dispatch_rpc(state, endpoint, method, headers, body).await
+					let cached = is_cached_read(&method);
+					let work = Box::pin(dispatch_rpc(state, endpoint, method, headers, body));
+					if cached { state::as_cached_read(work).await } else { work.await }
 				},
 			)
 			.layer(DefaultBodyLimit::max(MAX_RPC_BODY_BYTES)),
@@ -131,10 +148,25 @@ pub fn router<S: Clone + Send + Sync + 'static>(state: BackendState) -> Router<S
 	}
 	Router::new()
 		.merge(auth_routes)
-		.merge(idp_routes)
+		.merge(oauth_routes)
 		.merge(crate::billing::router(state.clone()))
 		.merge(crate::plaid::router(state.clone()))
 		.merge(api_routes.with_state(state))
+}
+
+/// Whether `method` only reads, so its read-level membership checks may use
+/// the short-lived cache. A method is a read only by name; anything else,
+/// downloads included, checks membership in the database.
+fn is_cached_read(method: &str) -> bool {
+	const READS: [&str; 6] = ["get", "list", "search", "review", "summary", "report"];
+	if matches!(method, "getDownload" | "getInboxDownload") {
+		return false;
+	}
+	READS.iter().any(|prefix| {
+		method
+			.strip_prefix(prefix)
+			.is_some_and(|rest| rest.is_empty() || rest.starts_with(|c: char| c.is_ascii_uppercase()))
+	})
 }
 
 async fn dispatch_rpc(
@@ -175,6 +207,12 @@ async fn dispatch_rpc(
 			auth::request_account_deletion(&state, &headers, &body).await
 		}
 		("auth", "signOut") => auth::handle_sign_out(State(state), headers).await,
+		("auth", "listSessions" | "revokeSession" | "signOutOthers" | "signOutEverywhere") => {
+			Box::pin(sessions::dispatch(&state, &method, &headers, &body)).await
+		}
+		("emailIdp", "hasAccount") => sessions::has_account(&state, "email", &headers).await,
+		("googleIdp", "hasAccount") => sessions::has_account(&state, "google", &headers).await,
+		("appleIdp", "hasAccount") => sessions::has_account(&state, "apple", &headers).await,
 
 		// Monthly Spending Cuts ("Saved from spending")
 		("spendingCut", "review") => {

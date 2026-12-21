@@ -32,6 +32,7 @@ RACE_TESTS = (
     "api::budget::household::tests::changes::postgres::",
     "private_ai::tests::postgres::",
     "api::lifecycle::tests::postgres::",
+    "api::access_races::",
 )
 
 
@@ -95,7 +96,9 @@ def inventory(db, socket_dir, name, *, loaded=False):
         raise ValueError("legacy history inventory mismatch")
     native_names = set(legacy) - {"agent_oauth_client", "agent_oauth_grant", "agent_oauth_request"}
     native_names.update({"object_blob", "spending_cut_target", "purchase_decision", "purchase_reference",
-                         "budget_change", "budget_revision", "billing_event", "stripe_checkout", "solana_billing_payment"})
+                         "budget_change", "budget_revision", "billing_event", "stripe_checkout", "solana_billing_payment",
+                         "agent_connection_budget", "agent_connect_handoff",
+                         "email_code", "email_code_guess", "apple_notice"})
     snapshot = Path(socket_dir) / f"{name}.json"
     schema = json.loads(snapshot.read_text())
     expected = {(t["name"].get("namespace", "public"), t["name"]["name"]) for t in schema["tables"]}

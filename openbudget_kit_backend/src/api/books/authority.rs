@@ -79,6 +79,9 @@ pub(super) async fn write(
 	state.require_entity(user, eid, role).await?;
 	let tx = begin_locked(state, eid).await?;
 	let e = Entity::query().filter(|e| e.id.eq(eid)).one(&tx).await?;
+	if !crate::api::state::budget_granted(eid) {
+		return Err(crate::api::state::outside_reach().into());
+	}
 	if e.owner_id != user
 		&& !EntityMember::query()
 			.filter(|r| r.user_id.eq(user) & r.entity_id.eq(eid))

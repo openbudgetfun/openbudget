@@ -340,3 +340,70 @@ async fn apple_post_and_google_get_create_bound_rotating_sessions_without_email_
 		assert_ne!(next["refreshToken"], refresh);
 	}
 }
+
+/// The earlier server's `idp_settings_test`: a provider is on only when
+/// every one of its settings is present, a blank or whitespace value counts
+/// as missing, and nothing missing ever stops startup.
+#[tokio::test]
+async fn a_provider_is_on_only_with_every_setting_and_blank_values_are_missing() {
+	let db = openbudget_db::open_in_memory().await.unwrap();
+	let apple_key = STANDARD.encode(
+		EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, &SystemRandom::new())
+			.unwrap()
+			.as_ref(),
+	);
+	let all: HashMap<&str, String> = HashMap::from([
+		("GOOGLE_CLIENT_ID", "client".to_owned()),
+		("GOOGLE_CLIENT_SECRET", "test-only".to_owned()),
+		("APPLE_SERVICES_ID", "app.openbudget.signin".to_owned()),
+		("APPLE_TEAM_ID", "TEAMID1234".to_owned()),
+		("APPLE_KEY_ID", "KEYID1234".to_owned()),
+		("APPLE_PRIVATE_KEY", apple_key),
+	]);
+	let enabled = |values: HashMap<&'static str, String>| {
+		let db = db.clone();
+		async move {
+			let state = BackendState::new_with_providers(db, ORIGIN, &[1; 32], None, move |key| {
+				values.get(key).cloned()
+			})
+			.expect("missing provider settings never stop startup");
+			let mut ids: Vec<String> = state.auth.providers().into_iter().map(|p| p.id).collect();
+			ids.sort();
+			ids
+		}
+	};
+
+	assert!(enabled(HashMap::new()).await.is_empty());
+	assert_eq!(enabled(all.clone()).await, ["apple", "google"]);
+	let only_google: HashMap<_, _> = all
+		.iter()
+		.filter(|(key, _)| key.starts_with("GOOGLE"))
+		.map(|(k, v)| (*k, v.clone()))
+		.collect();
+	assert_eq!(enabled(only_google).await, ["google"]);
+
+	for missing in all.keys() {
+		for blank in [None, Some(""), Some("   ")] {
+			let mut values = all.clone();
+			match blank {
+				None => {
+					values.remove(missing);
+				}
+				Some(text) => {
+					values.insert(missing, text.to_owned());
+				}
+			}
+			let ids = enabled(values).await;
+			let provider = if missing.starts_with("GOOGLE") { "google" } else { "apple" };
+			assert!(
+				!ids.iter().any(|id| id == provider),
+				"{provider} must be off without {missing} ({blank:?})"
+			);
+			assert_eq!(ids.len(), 1, "the other provider stays on without {missing}");
+		}
+	}
+	// Values are trimmed before use.
+	let mut padded = all.clone();
+	padded.insert("GOOGLE_CLIENT_ID", "  client  ".to_owned());
+	assert_eq!(enabled(padded).await, ["apple", "google"]);
+}

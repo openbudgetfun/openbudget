@@ -58,6 +58,10 @@ pub(super) async fn role_of(
 	entity: &Entity,
 	user_id: Id<AuthAccount>,
 ) -> Result<Option<String>, ApiError> {
+	// An outside caller limited to other budgets has no role here.
+	if !crate::api::state::budget_granted(entity.id) {
+		return Ok(None);
+	}
 	if entity.owner_id == user_id {
 		return Ok(Some("owner".to_owned()));
 	}

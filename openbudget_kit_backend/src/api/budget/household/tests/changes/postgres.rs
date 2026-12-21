@@ -398,9 +398,12 @@ async fn the_trigger_migration_gives_way_to_running_writes_and_finishes_after() 
 	let sql = |sql: &str| Statement { sql: sql.into(), args: vec![] };
 	admin.execute(sql(&format!("CREATE DATABASE {name}"))).await.unwrap();
 	let db = leptoskit_db::Db::connect(&url(&name)).await.unwrap();
-	let earlier = &openbudget_db::MIGRATIONS[..openbudget_db::MIGRATIONS.len() - 1];
-	assert!(openbudget_db::MIGRATIONS.last().unwrap().name.ends_with("_budget_revisions"));
-	db.migrate(earlier).await.unwrap();
+	let migrations = openbudget_db::MIGRATIONS;
+	let before_triggers = migrations
+		.iter()
+		.position(|migration| migration.name.ends_with("_budget_revisions"))
+		.expect("budget revisions migration");
+	db.migrate(&migrations[..before_triggers]).await.unwrap();
 	// An app transaction writing the register.
 	let writer = db.begin().await.unwrap();
 	writer.execute(sql("LOCK TABLE \"transaction\" IN ROW EXCLUSIVE MODE")).await.unwrap();
@@ -438,13 +441,15 @@ async fn the_trigger_migration_gives_way_to_running_writes_and_finishes_after() 
 	tokio::time::sleep(std::time::Duration::from_secs(1)).await;
 	assert!(!migrating.is_finished(), "the migration keeps trying while the writer runs");
 	let applied = probe.fetch(sql("SELECT count(*) FROM _leptoskit_migrations")).await.unwrap();
-	assert!(matches!(applied[0][0], Sql::Int(n) if n == earlier.len() as i64));
+	assert!(matches!(applied[0][0], Sql::Int(n) if n == before_triggers as i64));
 	writer.commit().await.unwrap();
 	tokio::time::timeout(std::time::Duration::from_secs(60), migrating)
 		.await
 		.expect("the migration finishes once the writer is done")
 		.unwrap()
 		.unwrap();
+	let applied = probe.fetch(sql("SELECT count(*) FROM _leptoskit_migrations")).await.unwrap();
+	assert!(matches!(applied[0][0], Sql::Int(n) if n == migrations.len() as i64));
 	let triggers = probe
 		.fetch(sql("SELECT count(*) FROM pg_trigger WHERE tgname LIKE 'budget_note_%'"))
 		.await
