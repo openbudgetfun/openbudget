@@ -25,6 +25,7 @@ native = [
   "openbudget-api/leptoskit-guest",
   "openbudget-reader-client/leptoskit-guest",
   "dep:jiff",
+  "dep:leptoskit_plugin_deep_link",
   "dep:leptoskit_plugin_linking",
   "dep:leptoskit_plugin_web_auth",
   "dep:leptoskit_plugin_web_browser",
@@ -108,6 +109,11 @@ optional = true
 features = ["guest"]
 
 [target.'cfg(target_arch = "wasm32")'.dependencies.leptoskit_plugin_store]
+workspace = true
+optional = true
+features = ["guest"]
+
+[target.'cfg(target_arch = "wasm32")'.dependencies.leptoskit_plugin_deep_link]
 workspace = true
 optional = true
 features = ["guest"]

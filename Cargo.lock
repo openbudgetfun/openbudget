@@ -4772,6 +4772,7 @@ dependencies = [
  "leptoskit",
  "leptoskit_bridge",
  "leptoskit_build",
+ "leptoskit_plugin_deep_link",
  "leptoskit_plugin_document_picker",
  "leptoskit_plugin_gemma",
  "leptoskit_plugin_linking",

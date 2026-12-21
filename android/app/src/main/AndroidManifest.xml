@@ -15,6 +15,23 @@
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
+            <!-- The app's own links: invites, AI app connections, and the pages bank linking and checkout come back to. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="openbudget"/>
+            </intent-filter>
+            <!-- App Links for the web app's invite and connect pages. They open the app only once each host serves assetlinks.json naming the release signing certificate; until then they stay in the browser. -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="https"/>
+                <data android:host="app.openbudget.app"/>
+                <data android:pathPrefix="/join"/>
+                <data android:pathPrefix="/connect"/>
+            </intent-filter>
         </activity>
     </application>
 </manifest>
