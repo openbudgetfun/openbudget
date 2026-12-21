@@ -197,14 +197,29 @@ async fn link(state: &BackendState, user: User, v: &Value) -> Outcome<Value> {
 		.ok_or_else(|| Error::not_found("Attachment not found."))
 }
 
+/// Removes the document links of transactions being deleted, inside the
+/// caller's transaction, as the earlier server's cascade did. The kept
+/// documents stay in the inbox.
+pub(crate) async fn unlink_for_transactions(tx: &Tx, eid: Id<Entity>, ids: &[Id<Transaction>]) -> Outcome<()> {
+	if ids.is_empty() {
+		return Ok(());
+	}
+	DocumentLink::query()
+		.filter(|l| l.entity_id.eq(eid) & l.transaction_id.in_list(ids.to_vec()))
+		.delete(tx)
+		.await?;
+	Ok(())
+}
+
 /// The links whose transaction or account still exists in this budget.
 ///
 /// Links carry no foreign key to their target here, so a link left behind
 /// by a deleted transaction or account counts for nothing and is never
 /// shown, as the earlier server's cascade made sure.
-// PARITY-SEAM: deleting a transaction or an account should also delete its
-// `document_link` rows (the register and household workstreams own those
-// deletes); until then reads skip them.
+// PARITY-SEAM: deleting an account should also delete its `document_link`
+// rows with an `unlink_for_account(tx, entity_id, account_id)` beside
+// `unlink_for_transactions`, called from the account delete in
+// `api/budget.rs` (under review elsewhere); until then reads skip them.
 async fn live(
 	db: &impl Read,
 	eid: Id<Entity>,
