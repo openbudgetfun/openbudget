@@ -10,7 +10,7 @@ fail() { echo "FAIL: $*" >&2; exit 1; }
 digest() { shasum -a 256 "$@" | awk '{print $1}'; }
 for required in 'workflow_run:' "vars.MAC_APP_STORE_ENABLED == 'true'" "github.event.workflow_run.path == '.github/workflows/release.yml'" \
 	"needs.preflight.outputs.release == 'true'" 'environment: mac-app-store' 'environment: mac-app-review' \
-	'group: openbudget-mac-app-store' 'group: openbudget-mac-app-review' "vars.MAC_STORE_DECLARATIONS != ''" \
+	'group: openbudget-mac-app-store' 'group: openbudget-mac-app-review' "vars.MAC_STORE_DECLARATIONS != ''" "vars.STORE_PLAN_SHA256 != ''" "vars.LK_RELEASE_PLAN != ''" \
 	'release.sh prepare' 'release.sh package' 'release.sh preflight' 'release.sh submit'; do
 	grep -Fq "$required" "$wf" || fail "missing $required"
 done
@@ -101,9 +101,10 @@ set -euo pipefail
 [[ -z ${OP_SERVICE_ACCOUNT_TOKEN:-} && -z ${MAC_STORE_PROFILE_BASE64:-} && -z ${MAC_STORE_ENTITLEMENTS_BASE64:-} ]]
 echo "$*" >>"$FIXTURE/argv"
 if [[ $1 == release ]]; then
-	[[ $# == 4 && $2 == plan && $3 == --input && -z ${!LEPTOSKIT_PUBLISH_@} ]]
+	[[ $# == 8 && $5 == --request-sha256 && $6 == "$STORE_PLAN_SHA256" && $7 == --merged-commit && $8 == "$EXPECTED_SHA" &&
+		$2 == plan && $3 == --input && -z ${!LEPTOSKIT_PUBLISH_@} ]]
 	jq -e '.platform=="macos" and .target=="macos" and .distribution=="mac-app-store"' "$4" >/dev/null
-	jq --arg store "${PLAN:-mac-app-store}" '. + {distribution:$store,route:"store",release_id:"fixture"}' "$4"
+	jq --arg sha "$8" --arg store "${PLAN:-mac-app-store}" '.candidate.commit=$sha | . + {distribution:$store,route:"store",release_id:"fixture",reasons:[]}' "$4"
 	exit
 fi
 echo RAW_LK_SECRET >&2
@@ -209,6 +210,15 @@ PLIST
 sed 's/network.client/network.server/' "$tmp/entitlements" >"$tmp/bad"
 touch "$tmp/events" "$tmp/profiles" "$tmp/argv"
 export MAC_APP_STORE_ENABLED=true LK_RELEASE_PLAN=true MAC_STORE_LOCK MAC_STORE_CAPTURE MAC_STORE_DECLARATIONS MAC_STORE_RECEIPT
+approve_plan() {
+	jq -n --arg tree "tree:$EXPECTED_TREE" --arg version "$EXPECTED_VERSION" '
+		{app_id:"com.openbudget.app",target:"macos",platform:"macos",distribution:"mac-app-store",
+		candidate:{commit:$tree,version:$version,build:42},shipped:null,intent:"bootstrap"}' >"$tmp/request"
+	STORE_PLAN_SHA256="$(digest "$tmp/request")"
+	export STORE_PLAN_SHA256
+	mkdir -p "$volume/plans/mac-app-store/$STORE_PLAN_SHA256"
+	mv "$tmp/request" "$volume/plans/mac-app-store/$STORE_PLAN_SHA256/request.json"
+}
 setup() {
 	volume="$tmp/$1"
 	mkdir "$volume"
@@ -219,7 +229,8 @@ setup() {
 		$ARGS.named + {volume_id:"11111111111111111111111111111111",team_id:"TEAM123456",app_id:"123456",
 		category:"public.app-category.finance",non_exempt_encryption:false,network_client:true,
 		app_identity:"Apple Distribution: Example (TEAM123456)",installer_identity:"3rd Party Mac Developer Installer: Example (TEAM123456)"}')"
-	approval="macos:$EXPECTED_TREE:com.openbudget.app:$EXPECTED_VERSION:42:TEAM123456:123456:public.app-category.finance:encryption=false:sandbox:network-client=true:$(printf '%s' "$MAC_STORE_LOCK" | digest)"
+	approve_plan
+	approval="macos:$EXPECTED_TREE:com.openbudget.app:$EXPECTED_VERSION:42:TEAM123456:123456:public.app-category.finance:encryption=false:sandbox:network-client=true:$(printf '%s' "$MAC_STORE_LOCK" | digest):$STORE_PLAN_SHA256"
 	expires="$(($(date +%s) + 3600))"
 	MAC_STORE_CAPTURE="$approval:sign:$expires"
 	MAC_STORE_DECLARATIONS="$approval:declarations-confirmed:mac-screenshots:manual-release:$expires"
@@ -249,6 +260,8 @@ approved() {
 setup private
 run failed prepare MAC_APP_STORE_ENABLED=false
 run failed prepare LK_RELEASE_PLAN=false
+run failed prepare STORE_PLAN_SHA256=
+run failed prepare STORE_PLAN_SHA256="$(digest "$tmp/profile")"
 run failed prepare PLAN=app-store
 run failed prepare GITHUB_EVENT_NAME=workflow_dispatch
 run failed prepare GITHUB_RUN_ATTEMPT=
@@ -290,6 +303,19 @@ run ok prepare
 [[ $(cat "$tmp/events") == sign ]] || fail "unexpected signing count"
 echo "Mac source, lock, owner approval, isolated plist, sandbox and signing tests passed."
 
+run failed preflight STORE_PLAN_SHA256=
+# The same tree and even semantically identical JSON cannot change the
+# owner-approved bytes once custody is bound.
+jq -c . "$volume/plans/mac-app-store/$STORE_PLAN_SHA256/request.json" >"$tmp/reformatted"
+new_pin="$(digest "$tmp/reformatted")"
+mkdir "$volume/plans/mac-app-store/$new_pin"
+mv "$tmp/reformatted" "$volume/plans/mac-app-store/$new_pin/request.json"
+for step in prepare preflight; do
+	run failed "$step" STORE_PLAN_SHA256="$new_pin" \
+		MAC_STORE_CAPTURE="${MAC_STORE_CAPTURE/$STORE_PLAN_SHA256/$new_pin}" \
+		MAC_STORE_DECLARATIONS="${MAC_STORE_DECLARATIONS/$STORE_PLAN_SHA256/$new_pin}"
+	grep -q 'conflicting release binding' "$tmp/log" || fail "request digest not bound to custody"
+done
 run failed preflight MAC_STORE_DECLARATIONS=
 run failed preflight MAC_STORE_DECLARATIONS="${MAC_STORE_DECLARATIONS%:*}:1000000000"
 run failed preflight MAC_STORE_DECLARATIONS="${MAC_STORE_DECLARATIONS/manual-release/automatic}"
@@ -328,7 +354,7 @@ echo "Mac installer, declarations, interruption, resume and duplicate tests pass
 # Even a newly approved tree cannot open a second slot for the same build.
 conflicting_release() {
 	local old_tree="$EXPECTED_TREE" parent="$EXPECTED_SHA"
-	local EXPECTED_TREE EXPECTED_SHA
+	local EXPECTED_TREE EXPECTED_SHA old_pin="$STORE_PLAN_SHA256" STORE_PLAN_SHA256 MAC_STORE_CAPTURE="$MAC_STORE_CAPTURE"
 	export EXPECTED_TREE EXPECTED_SHA
 	echo replacement >replacement
 	git add replacement
@@ -339,6 +365,8 @@ conflicting_release() {
 	git update-ref refs/remotes/origin/main HEAD
 	git update-ref "refs/tags/v$EXPECTED_VERSION" HEAD
 	jq --arg sha "$EXPECTED_SHA" '.workflow_run.head_sha=$sha' "$tmp/event" >"$tmp/replacement"
+	approve_plan
+	MAC_STORE_CAPTURE="${MAC_STORE_CAPTURE/$old_pin/$STORE_PLAN_SHA256}"
 	run failed prepare GITHUB_EVENT_PATH="$tmp/replacement" MAC_STORE_CAPTURE="${MAC_STORE_CAPTURE/$old_tree/$EXPECTED_TREE}"
 	grep -q 'conflicting release binding' "$tmp/log" || fail "same-build collision did not reach custody"
 }

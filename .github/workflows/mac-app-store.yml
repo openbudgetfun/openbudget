@@ -50,7 +50,8 @@ jobs:
       - name: Reject approvals and pins inherited from outside protected environments
         if: >-
           steps.gate.outputs.is_release_commit == 'true' &&
-          (vars.MAC_STORE_LOCK != '' || vars.MAC_STORE_CAPTURE != '' ||
+          (vars.LK_RELEASE_PLAN != '' || vars.STORE_PLAN_SHA256 != '' ||
+           vars.MAC_STORE_LOCK != '' || vars.MAC_STORE_CAPTURE != '' ||
            vars.MAC_STORE_DECLARATIONS != '')
         run: |
           echo "::error::Keep Mac App Store settings in the corresponding protected environments."
@@ -76,6 +77,7 @@ jobs:
       EXPECTED_VERSION: ${{ needs.preflight.outputs.version }}
       BUILD_NUMBER: ${{ needs.preflight.outputs.build }}
       MAC_APP_STORE_ENABLED: ${{ vars.MAC_APP_STORE_ENABLED }}
+      STORE_PLAN_SHA256: ${{ vars.STORE_PLAN_SHA256 }}
       LK_RELEASE_PLAN: ${{ vars.LK_RELEASE_PLAN }}
       MAC_STORE_LOCK: ${{ vars.MAC_STORE_LOCK }}
       MAC_STORE_CAPTURE: ${{ vars.MAC_STORE_CAPTURE }}
@@ -129,6 +131,7 @@ jobs:
       EXPECTED_VERSION: ${{ needs.preflight.outputs.version }}
       BUILD_NUMBER: ${{ needs.preflight.outputs.build }}
       MAC_APP_STORE_ENABLED: ${{ vars.MAC_APP_STORE_ENABLED }}
+      STORE_PLAN_SHA256: ${{ vars.STORE_PLAN_SHA256 }}
       LK_RELEASE_PLAN: ${{ vars.LK_RELEASE_PLAN }}
       MAC_STORE_LOCK: ${{ vars.MAC_STORE_LOCK }}
       MAC_STORE_DECLARATIONS: ${{ vars.MAC_STORE_DECLARATIONS }}

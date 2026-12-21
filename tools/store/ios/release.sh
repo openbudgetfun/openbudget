@@ -432,6 +432,14 @@ review_slot() {
 	[[ $tree =~ ^[0-9a-f]{40}$ && ${IOS_REVIEW_TEAM_ID:-} =~ ^[A-Z0-9]{10}$ &&
 		${IOS_REVIEW_APP_ID:-} =~ ^[1-9][0-9]*$ ]] || die "invalid release tree, team or Apple app ID"
 	approval="ios:$tree:$BUNDLE_ID_VALUE:$COMMON_VERSION:$COMMON_BUILD_NUMBER:$IOS_REVIEW_TEAM_ID:$IOS_REVIEW_APP_ID"
+	[[ ${STORE_PLAN_SHA256:-} =~ ^[0-9a-f]{64}$ && ! $STORE_PLAN_SHA256 =~ ^0+$ &&
+		${IOS_REVIEW_LK_SHA256:-} =~ ^[0-9a-f]{64}$ && ! $IOS_REVIEW_LK_SHA256 =~ ^0+$ ]] ||
+		die "missing request or LeptosKit pin"
+	review_lk="$(command -v lk)" || die "missing protected LeptosKit"
+	[[ $review_lk == /* && -f $review_lk && ! -L $review_lk &&
+		$review_lk != "$root/"* && $review_lk != "${RUNNER_TEMP:?}/"* &&
+		$(ipa_digest "$review_lk") == "$IOS_REVIEW_LK_SHA256" ]] || die "untrusted LeptosKit binary"
+	approval="$approval:$IOS_REVIEW_LK_SHA256:$STORE_PLAN_SHA256"
 	release_key="$approval:$COMMON_SHA"
 	verify_volume
 	# One reviewed tree can bind to only one final commit and Apple identity.
@@ -439,6 +447,7 @@ review_slot() {
 	custody="$slot/custody"
 	if [[ ${1:-} == capture ]]; then
 		[[ ${IOS_REVIEW_CAPTURE:-} == "$approval" ]] || die "capture not approved for this release tree"
+		bash scripts/store-plan.sh ios app-store "$IOS_REVIEW_ROOT" "$review_lk"
 		if [[ ! -e $slot && ! -L $slot ]]; then
 			umask 077
 			mkdir "$slot" || die "could not reserve private release directory"
@@ -525,7 +534,7 @@ cmd_review() {
 	local args=(publish apple --platform ios --artifact "$ipa" --sha256 "$digest" --team-id "$team"
 		--app-id "$app" --bundle-id "$BUNDLE_ID_VALUE" --marketing-version "$COMMON_VERSION" --build-number "$COMMON_BUILD_NUMBER")
 	if [[ $phase == review-preflight ]]; then
-		bash scripts/store-plan.sh ios
+		bash scripts/store-plan.sh ios app-store "$IOS_REVIEW_ROOT" "$review_lk"
 		work_dir="$(mktemp -d "${RUNNER_TEMP:?}/openbudget-ios.XXXXXXXX")"
 		verify_ipa "$ipa" "$BUNDLE_ID_VALUE" "$COMMON_VERSION" "$COMMON_BUILD_NUMBER"
 		ditto -x -k "$ipa" "$work_dir/export" >/dev/null 2>&1 || die "IPA extraction failed"
@@ -543,7 +552,7 @@ cmd_review() {
 		if plutil -extract ProvisionsAllDevices raw -o - "$work_dir/export.plist" >/dev/null 2>&1; then
 			die "enterprise profile cannot be submitted for review"
 		fi
-		lk "${args[@]}" --preflight >/dev/null 2>&1 || die "credential-free Apple preflight failed"
+		"$review_lk" "${args[@]}" --preflight >/dev/null 2>&1 || die "credential-free Apple preflight failed"
 		echo "receipt=$receipt" >>"$GITHUB_OUTPUT"
 		return
 	fi
@@ -575,8 +584,8 @@ cmd_review() {
 					[[ $(cat "$slot/attempted/identity") == "$identity" ]]
 				fi
 			)
-			exec lk "$@"
-		' ios-review "$slot" "$identity" "$mode" "${args[@]}" >/dev/null 2>&1 || {
+			exec "$@"
+		' ios-review "$slot" "$identity" "$mode" "$review_lk" "${args[@]}" >/dev/null 2>&1 || {
 			[[ -e $slot/attempted ]] || die "review credentials or preparation failed before upload"
 			die "review outcome uncertain, reruns can only resume"
 		}

@@ -29,22 +29,110 @@ and skips each successful signing job independently while GitHub retains its his
 Keep the workflow run title and signing job names in sync with the gate. A manual iOS
 signed rebuild still requires the current main release. Android dispatch remains dry-run only.
 
-## Optional LeptosKit planner
+## Approved store plans
 
-Leave `LK_RELEASE_PLAN` unset or set it to `false` for the existing store bootstrap.
-Once the pinned CLI supports the planner, set this environment variable in GitHub Actions
-under the protected environment's **Variables** for `ios-store` or `android-play-aab`
-to `true`. Each job runs [the planner](../../scripts/store-plan.sh)
-after installing the pinned CLI and before passing credentials to MonoSecret.
+**Keep review disabled until onboarding is complete.** Each destination needs a
+reviewed, pinned runner CLI supporting the command below, full Git history, the
+store-specific signing and publishing tools and authenticated private storage.
+Never download or replace the CLI during a protected run. The existing optional
+signing-only bootstrap check on hosted iOS and Play runners remains separate.
+It cannot approve a submission.
 
-`lk release plan --input FILE` receives `com.openbudget.app`, the platform and target
-(`ios` or `android`), distribution (`app-store` or `google-play`), intent `bootstrap`,
-the verified commit, version and numeric build, and `shipped: null`. A single JSON response
-must echo all these fields and include a nonblank `release_id` and route `store`.
-The Solana APK keeps its independent signing guard and never uses a Google Play plan.
-A missing command, invalid setting, malformed response, `ota` or `reject` stops the job.
-The plan alone cannot authorize delivery. [Optional iOS review](ios-ci.md#optional-automatic-review-handoff)
-requires separate protected owner approval of the exact release tree and declarations.
-Each attempt checks the final commit and original signed IPA digest against private storage.
+| Platform and target | Distribution | Signing environment | Review environment |
+| --- | --- | --- | --- |
+| `ios` | `app-store` | `ios-store` | `ios-review` |
+| `macos` | `mac-app-store` | `mac-app-store` | `mac-app-review` |
+| `android` | `google-play` | `android-play-aab` | `android-play-review` |
+| `android` | `solana-dapp-store` | `android-solana-apk` | `android-solana-review` |
+
+### Before each merge
+
+1. Check what users of **this distribution** actually received. Record the full Git
+   commit, marketing version and build of the shipped native app. Include the previous
+   delivered guest when applicable. Verify the ancestry from native through guest to
+   the candidate using a full repository. A tag, signed package, successful upload,
+   pending review or approval awaiting manual publication cannot establish shipment.
+   Never promote the latest job or another store's baseline automatically.
+2. Review the exact MonoChange PR and use `git rev-parse '<reviewed-head>^{tree}'`.
+   Prepare one ordinary planner request per destination with that tree, the approved
+   version and numeric build. Select the intended change (`patch`, `minor`, `major`
+   or `breaking`). Only for a confirmed first release, explicitly choose
+   `"intent":"bootstrap"`, `"shipped":null` and omit `previous`. Missing history,
+   evidence or approvals never trigger a reset to bootstrap.
+3. Preserve the complete directory produced by `lk release evidence --out shipped`
+   for the shipped revision. If the previous guest has evidence, use a separate
+   directory such as `previous`. Keep both directories beside `request.json`.
+   Each contains `receipt.json` and the original SDK inputs, including
+   `native/inputs.json`, `host.json`, `runtime.json`, `app.wasm`, `data.json` and
+   `codepush.json`. Copy the SDK's relative path and lowercase receipt SHA-256
+   into each revision's evidence object. The gate checks the receipt bytes and
+   rejects links throughout the archive. The pinned CLI verifies the other files
+   against the receipt.
+
+   Use one directory component followed by literal `/receipt.json`. Start each
+   dot-separated part of the directory name with an ASCII letter or digit.
+   Use only ASCII letters, digits, underscores and hyphens within each part.
+   Names must differ even when compared without regard to case. Omit unavailable
+   optional evidence and omit `previous` when no guest has shipped. The SDK may
+   omit optional fields supplied as null. A supplied receipt pin must survive
+   planning unchanged. Unknown compatibility can still require a store release.
+
+Example for a subsequent native release, with placeholder values to replace.
+
+```json
+{
+  "app_id": "com.openbudget.app",
+  "target": "android",
+  "platform": "android",
+  "distribution": "google-play",
+  "intent": "minor",
+  "candidate": {"commit": "tree:<40-hex-approved-tree>", "version": "1.3.0", "build": 47},
+  "shipped": {
+    "commit": "<40-hex-shipped-native-commit>",
+    "version": "1.2.0",
+    "build": 42,
+    "evidence": {"path": "shipped/receipt.json", "sha256": "<64-hex-native-receipt-digest>"}
+  },
+  "previous": {
+    "commit": "<40-hex-previous-guest-commit>",
+    "version": "1.2.1",
+    "evidence": {"path": "previous/receipt.json", "sha256": "<64-hex-guest-receipt-digest>"}
+  }
+}
+```
+
+4. Hash the final request with `shasum -a 256 <request.json`. Provision it at
+   `<private-volume>/plans/<distribution>/<request-sha256>/request.json` with its
+   complete evidence directories. Enforce read-only, immutable access for both runners. Use the verified
+   custody mount outside the checkout and runner temp. No symlinks, network URLs,
+   mutable aliases or directory traversal are allowed.
+5. Set `LK_RELEASE_PLAN=true` and `STORE_PLAN_SHA256` to the appropriate values in
+   **both protected environments** for this destination. Keep them out of organization
+   and repository defaults. Include the digest in the matching signing approval and
+   review declarations as described for [iOS](ios-ci.md#optional-automatic-review-handoff),
+   [Mac](mac-app-store.md#exact-owner-approval) and [Android](android-ci.md#owner-approval-before-each-merge).
+   The app owner still approves the actual store declarations separately.
+
+### Verification and retries
+
+Each protected signing and review job rechecks the release and runs
+[the shared gate](../../scripts/store-plan.sh) before resolving store credentials.
+
+```sh
+lk release plan --input "$request" --request-sha256 "$STORE_PLAN_SHA256" --merged-commit "$EXPECTED_SHA"
+```
+
+The CLI verifies the approved bytes and substitutes the authenticated final merge
+SHA for the PR tree. Accept exactly one `store` plan with matching request fields,
+a nonblank release ID and a reasons array. The planner decides compatibility,
+including whether a proposed patch is invalid. Rejection, OTA routing, a stale
+candidate or different baseline stops submission. No automatic OTA action follows.
+
+The digest is part of the existing private source binding, artifact identity and
+attempt receipt. Rerun only with the same approved request, pins and original custody.
+A changed request requires new approval and cannot replace an existing reservation.
+If the actual baseline changes while a release is pending, disable delivery and
+reconcile the old attempt before approving a new release. Never clear private state
+to force a retry. Only advance the baseline after confirming real availability.
 
 Run `bash tests/test_release_gate.sh` for the offline event, publication and planner fixtures.

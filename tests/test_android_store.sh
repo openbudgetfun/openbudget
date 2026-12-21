@@ -229,6 +229,9 @@ for store in play solana; do
 	build="$(job_block build-$store-$ext)"
 	review="$(job_block review-$store)"
 	need "$preflight" "vars.$flag == 'true'" "separate review switch"
+	need "$preflight" "vars.STORE_PLAN_SHA256 != ''" "reject inherited request digest"
+	need "$build" "STORE_PLAN_SHA256: \${{ vars.STORE_PLAN_SHA256 }}" "signing request pin"
+	need "$review" "STORE_PLAN_SHA256: \${{ vars.STORE_PLAN_SHA256 }}" "review request pin"
 	need "$preflight" "vars.ANDROID_REVIEW_DECLARATIONS != ''" "reject inherited declarations"
 	for needle in "openbudget-android-$store-custody" "review.sh $store check" "review.sh $store capture" \
 		"if: needs.preflight.outputs.${store}_review != 'true'" "steps.custody.outputs.sign == 'true'"; do
@@ -648,6 +651,19 @@ run_installer() {
 			bash tools/store/android/install-tools.sh
 	)
 }
+
+# Protected jobs must not run the legacy download code or change PATH.
+make_install_scenario private
+mkdir -p "$TMP/install-fixture-private/android/gradle/wrapper"
+printf '#!/bin/sh\nexit 7\n' >"$install_bin/lk"
+chmod +x "$install_bin/lk"
+echo fixture >"$install_bin/gradle-wrapper.jar"
+private_lock="$(jq -cn --arg lk "$install_bin/lk" --arg lk_sha256 "$(sha256sum "$install_bin/lk" | cut -d' ' -f1)" '$ARGS.named')"
+run_installer "$TMP/install-fixture-private" "$TMP/install-sdk-private" private \
+	REVIEW_ENABLED=true ANDROID_REVIEW_LOCK="$private_lock"
+cmp "$install_bin/gradle-wrapper.jar" "$TMP/install-fixture-private/android/gradle/wrapper/gradle-wrapper.jar"
+[[ ! -e $TMP/curl-log-private && ! -e $TMP/github-path-private ]] || fail "protected job downloaded a CLI"
+rm "$install_bin/lk" "$install_bin/gradle-wrapper.jar"
 
 make_install_scenario ok
 run_installer "$TMP/install-fixture-ok" "$TMP/install-sdk-ok" ok >"$TMP/install-ok.out" 2>&1 ||
@@ -1790,7 +1806,8 @@ volume="$TMP/volume"
 volume_id=1234567890abcdef1234567890abcdef
 printf '%s\n' "$volume_id" >"$volume/.openbudget-android-volume"
 printf '{"build":41}\n' >"$build_repo/build.json"
-git -C "$build_repo" add build.json
+cp "$ROOT/scripts/store-plan.sh" "$build_repo/scripts/"
+git -C "$build_repo" add build.json scripts/store-plan.sh
 fixture_snapshot "$build_repo"
 printf '{"build":42}\n' >"$build_repo/build.json"
 record=.monochange/releases/deadbeef/release.json
@@ -1886,14 +1903,15 @@ echo RAW_MONO_SECRET >&2
 unset LEPTOSKIT_APP_TARGET
 exec "$@"
 EOF
-cat >"$review_bin/locked-lk" <<'EOF'
+cat >"$review_bin/lk" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
 [[ -z ${OP_SERVICE_ACCOUNT_TOKEN:-} && -z ${!PLAY_KEY@} && -z ${!SOLANA_KEY@} ]]
 if [[ $1 == release ]]; then
 	[[ -z ${!LEPTOSKIT_PUBLISH_@} && $2 == plan && $3 == --input ]]
+	[[ $# == 8 && $5 == --request-sha256 && $6 == "$STORE_PLAN_SHA256" && $7 == --merged-commit && $8 == "$EXPECTED_SHA" ]]
 	cp "$4" "$PROOF/request"
-	jq --arg route "${MOCK_ROUTE:-store}" '. + {route:$route,release_id:"fixture"}' "$4" |
+	jq --arg sha "$8" --arg route "${MOCK_ROUTE:-store}" '.candidate.commit=$sha | . + {route:$route,release_id:"fixture",reasons:[]}' "$4" |
 		jq "${MOCK_REPLY:-.}"
 	exit
 fi
@@ -1940,7 +1958,7 @@ mint=11111111111111111111111111111111
 publisher=22222222222222222222222222222222
 notes="Fixture release with spaces"
 lock="$(jq -cn --arg root "$volume" --arg volume_id "$volume_id" \
-	--arg lk "$review_bin/locked-lk" --arg lk_sha256 "$(review_digest "$review_bin/locked-lk")" \
+	--arg lk "$review_bin/lk" --arg lk_sha256 "$(review_digest "$review_bin/lk")" \
 	--arg lk_revision "$build_sha" --arg play_upload_sha256 "$CERT_FP" --arg certificate_sha256 "$ALT_FP" \
 	--arg play_app_signing_sha256 "$app_signing" --arg app_mint "$mint" --arg publisher "$publisher" \
 	--arg whats_new "$notes" --arg publisher_bin "$review_bin/publisher" --arg publisher_sha256 "$publisher_sha" \
@@ -1964,7 +1982,7 @@ run_review() {
 			GITHUB_WORKSPACE="$build_repo" GITHUB_OUTPUT="$proof/output" GITHUB_EVENT_PATH="$TMP/event" \
 			GITHUB_REPOSITORY=openbudgetfun/openbudget GITHUB_REF=refs/heads/main GITHUB_EVENT_NAME=workflow_run \
 			GITHUB_RUN_ID=23 GITHUB_RUN_ATTEMPT=1 EXPECTED_SHA="$build_sha" EXPECTED_VERSION="$APP_VERSION" \
-			BUILD_NUMBER=42 REVIEW_ENABLED=true LK_RELEASE_PLAN=true ANDROID_REVIEW_LOCK="$lock" LEPTOSKIT_APP_TARGET=web \
+			BUILD_NUMBER=42 REVIEW_ENABLED=true LK_RELEASE_PLAN=true STORE_PLAN_SHA256="$plan_digest" ANDROID_REVIEW_LOCK="$lock" LEPTOSKIT_APP_TARGET=web \
 			ANDROID_REVIEW_CAPTURE="$approval" ANDROID_REVIEW_DECLARATIONS="$declarations" \
 			REVIEW_RECEIPT="$receipt" "$@" "${command[@]}"
 	) >"$proof/log" 2>&1
@@ -1992,6 +2010,18 @@ review_preflight() {
 		check_args publish solana-artifact --preflight "${common[@]}"
 	fi
 }
+approve_request() {
+	jq -n --arg tree "tree:$1" --arg store "$distribution" --arg version "$APP_VERSION" \
+		--arg shipped "$(git -C "$build_repo" rev-parse HEAD^)" '
+		{app_id:"com.openbudget.app",target:"android",platform:"android",distribution:$store,
+		intent:"minor",shipped:{commit:$shipped,version:"0.0.9",build:41},
+		candidate:{commit:$tree,version:$version,build:42}}' >"$proof/approved"
+	plan_digest="$(review_digest "$proof/approved")"
+	mkdir -p "$volume/plans/$distribution/$plan_digest"
+	mv "$proof/approved" "$volume/plans/$distribution/$plan_digest/request.json"
+	approval="$store:$1:com.openbudget.app:$APP_VERSION:42:$(printf '%s' "$lock" | review_digest):$plan_digest"
+	declarations="$approval:$consent:$(($(date +%s) + 3600))"
+}
 for store in play solana; do
 	proof="$TMP/review-$store"
 	mkdir "$proof"
@@ -1999,17 +2029,16 @@ for store in play solana; do
 	receipt=""
 	slot="$volume/$store-com.openbudget.app-42"
 	state="$slot/attempted/state"
-	approval="$store:$tree:com.openbudget.app:$APP_VERSION:42:$(printf '%s' "$lock" | review_digest)"
 	if [[ $store == play ]]; then
 		ext=aab
 		distribution=google-play
 		consent=production-existing:managed-publishing-on:declarations-confirmed
 	else
 		ext=apk
-		distribution=solana-dapp-store
+		distribution="solana-dapp-store"
 		consent=first-listing:kyb:wallet-funded:spend-approved:app-nft:release-approved:public-on-approval
 	fi
-	declarations="$approval:$consent:$(($(date +%s) + 3600))"
+	approve_request "$tree"
 	review_case failed gate MOCK_TREE=unrelated
 	review_case ok gate
 	[[ $(cat "$proof/output") == apk_pending=true ]] || fail "independent prior build handling"
@@ -2017,6 +2046,9 @@ for store in play solana; do
 	review_case failed check GITHUB_EVENT_PATH="$TMP/fork"
 	review_case failed check REVIEW_ENABLED=false
 	review_case failed check LK_RELEASE_PLAN=false
+	review_case failed check STORE_PLAN_SHA256=
+	review_case failed check MOCK_REPLY='.shipped=null'
+	review_case failed check MOCK_REPLY='.intent="bootstrap"'
 	review_case failed check ANDROID_REVIEW_LOCK=
 	review_case failed check MOCK_UNMOUNTED=yes
 	review_case failed check BUILD_NUMBER=43
@@ -2070,6 +2102,8 @@ for store in play solana; do
 			--publisher-version 1.2.3 --publisher-revision "$publisher_revision" --first-listing-confirmed
 			--kyb-confirmed --wallet-funded --spend-approved --app-nft-confirmed --release-approved --public-on-approval-confirmed)
 	fi
+	review_case failed preflight STORE_PLAN_SHA256=
+	review_case failed preflight MOCK_REPLY='.shipped.build=40'
 	review_case failed preflight ANDROID_REVIEW_DECLARATIONS=
 	review_case failed preflight ANDROID_REVIEW_DECLARATIONS="$approval:$consent:1000000000"
 	review_case failed preflight ANDROID_REVIEW_DECLARATIONS="${declarations/$tree/obsolete}"
@@ -2101,8 +2135,7 @@ for store in play solana; do
 		build_repo="$conflict_repo"
 		build_sha="$(git -C "$build_repo" rev-parse HEAD)"
 		other_tree="$(git -C "$build_repo" rev-parse 'HEAD^{tree}')"
-		approval="${approval/$tree/$other_tree}"
-		declarations="${declarations/$tree/$other_tree}"
+		approve_request "$other_tree"
 		jq --arg sha "$build_sha" '.workflow_run.head_sha = $sha' "$TMP/event" >"$proof/conflict"
 		review_case ok gate GITHUB_EVENT_PATH="$proof/conflict"
 		for phase in check preflight submit; do

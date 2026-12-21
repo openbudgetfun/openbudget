@@ -125,14 +125,20 @@ file_has "$WORKFLOW" "dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad56
 file_has "$WORKFLOW" "toolchain: 1.98.0" "pinned Rust toolchain"
 file_has "$WORKFLOW" "targets: wasm32-unknown-unknown,aarch64-apple-ios" "iOS and Wasm targets"
 file_has "$WORKFLOW" "runs-on: macos-15" "macOS runner"
-[ "$(grep -Fc "bash tools/store/ios/install-tools.sh" "$WORKFLOW")" -eq 3 ] || fail "all macOS jobs must use the pinned installer"
+[ "$(grep -Fc "bash tools/store/ios/install-tools.sh" "$WORKFLOW")" -eq 2 ] || fail "only legacy jobs install the signing-only CLI"
 
 preflight_job="$(job_block preflight)"
 dry_run_job="$(job_block dry-run)"
 signed_job="$(job_block signed-build)"
 review_job="$(job_block review)"
 need "$preflight_job" "github.event_name == 'workflow_run' && vars.IOS_REVIEW_ENABLED == 'true'" "automatic opt-in only"
-for setting in CAPTURE DECLARATIONS ROOT VOLUME_ID TEAM_ID APP_ID MODE; do
+need "$preflight_job" "vars.STORE_PLAN_SHA256 != ''" "reject inherited request pin"
+for job in "$signed_job" "$review_job"; do
+	need "$job" "STORE_PLAN_SHA256: \${{ vars.STORE_PLAN_SHA256 }}" "protected request digest"
+	need "$job" "IOS_REVIEW_LK_SHA256: \${{ vars.IOS_REVIEW_LK_SHA256 }}" "protected CLI pin"
+done
+forbid "$review_job" 'install-tools.sh' "no review CLI download"
+for setting in CAPTURE DECLARATIONS ROOT VOLUME_ID TEAM_ID APP_ID MODE LK_SHA256; do
 	need "$preflight_job" "vars.IOS_REVIEW_$setting != ''" "reject repo-level approval or storage fallback"
 done
 forbid "$preflight_job" "environment:" "environment-free variable scope check"
@@ -1046,7 +1052,8 @@ if [[ $1 == release || $1 == publish ]]; then
 	printf '%s\n' "$*" >>"$REVIEW_LOG"
 	if [[ $1 == release ]]; then
 		[[ -z ${LEPTOSKIT_PUBLISH_APPLE_KEY:-} && $2 == plan && $3 == --input ]] || exit 91
-		jq --arg route "${MOCK_ROUTE:-store}" '. + {route:$route,release_id:"fixture"}' "$4"
+		[[ $# == 8 && $5 == --request-sha256 && $6 == "$STORE_PLAN_SHA256" && $7 == --merged-commit && $8 == "$EXPECTED_SHA" ]]
+		jq --arg sha "$8" --arg route "${MOCK_ROUTE:-store}" '.candidate.commit=$sha | . + {route:$route,release_id:"fixture",reasons:[]}' "$4"
 		exit
 	fi
 	if [[ ${!#} == --preflight ]]; then
@@ -1736,12 +1743,23 @@ git -C "$repo" add .
 # Approve the reviewed tree before creating the final merge commit or run ID.
 tree="$(git -C "$repo" write-tree)"
 export IOS_REVIEW_MODE=submit IOS_REVIEW_TEAM_ID="$TEAM_ID" IOS_REVIEW_APP_ID=123456789
-export IOS_REVIEW_CAPTURE="ios:$tree:com.openbudget.app:0.1.0:42:$TEAM_ID:$IOS_REVIEW_APP_ID"
-export IOS_REVIEW_DECLARATIONS="$IOS_REVIEW_CAPTURE" REVIEW_LOG="$TMP/review.log"
+export REVIEW_LOG="$TMP/review.log"
 mkdir "$TMP/private"
 IOS_REVIEW_ROOT="$(cd "$TMP/private" && pwd -P)"
 export IOS_REVIEW_ROOT SLOT="$IOS_REVIEW_ROOT/ios-$tree"
 export IOS_REVIEW_VOLUME_ID=0123456789abcdef0123456789abcdef
+approve_plan() {
+	jq -n --arg tree "tree:$tree" '{app_id:"com.openbudget.app",platform:"ios",target:"ios",distribution:"app-store",
+		intent:"bootstrap",shipped:null,candidate:{commit:$tree,version:"0.1.0",build:42}}' >"$TMP/request"
+	STORE_PLAN_SHA256="$(shasum -a 256 <"$TMP/request" | awk '{print $1}')"
+	IOS_REVIEW_LK_SHA256="$(shasum -a 256 <"$TMP/release-bin/lk" | awk '{print $1}')"
+	export STORE_PLAN_SHA256 IOS_REVIEW_LK_SHA256
+	mkdir -p "$IOS_REVIEW_ROOT/plans/app-store/$STORE_PLAN_SHA256"
+	mv "$TMP/request" "$IOS_REVIEW_ROOT/plans/app-store/$STORE_PLAN_SHA256/request.json"
+	export IOS_REVIEW_CAPTURE="ios:$tree:com.openbudget.app:0.1.0:42:$TEAM_ID:$IOS_REVIEW_APP_ID:$IOS_REVIEW_LK_SHA256:$STORE_PLAN_SHA256"
+	export IOS_REVIEW_DECLARATIONS="$IOS_REVIEW_CAPTURE"
+}
+approve_plan
 git -C "$repo" commit -qm "synthetic review fixture"
 git -C "$repo" update-ref refs/remotes/origin/main HEAD
 git -C "$repo" update-ref refs/tags/v0.1.0 HEAD
@@ -1781,6 +1799,9 @@ IOS_REVIEW_APP_ID=222 reject_review check-custody
 IOS_REVIEW_TEAM_ID=XXXXXXXXXX reject_review check-custody
 GITHUB_EVENT_NAME=workflow_dispatch reject_review check-custody
 LK_RELEASE_PLAN=false reject_review check-custody
+STORE_PLAN_SHA256='' reject_review check-custody
+IOS_REVIEW_LK_SHA256="$STORE_PLAN_SHA256" reject_review check-custody
+MOCK_ROUTE=ota reject_review check-custody
 [[ ! -e $SLOT ]] || fail "unapproved capture created release state"
 review check-custody
 [[ $(cat "$SLOT/source") == "$IOS_REVIEW_CAPTURE:$sha" ]] || fail "wrong final commit binding"
@@ -1812,6 +1833,7 @@ IOS_REVIEW_DECLARATIONS="${exact%:*}:wrong" reject_review review-preflight
 IOS_REVIEW_APP_ID=invalid reject_review review-preflight
 BUILD_NUMBER=41 reject_review review-preflight
 LK_RELEASE_PLAN=false reject_review review-preflight
+STORE_PLAN_SHA256='' reject_review review-preflight
 GITHUB_EVENT_NAME=workflow_dispatch reject_review review-preflight
 OP_SERVICE_ACCOUNT_TOKEN=TOKEN_FIXTURE reject_review review-preflight
 LEPTOSKIT_PUBLISH_APPLE_KEY=PRIVATE_FIXTURE reject_review review-preflight
@@ -1884,8 +1906,8 @@ printf 'Private IPA custody, declaration, preflight, credential and cross-run re
 printf 'another approved release\n' >"$repo/notes"
 git -C "$repo" add notes
 tree="$(git -C "$repo" write-tree)"
-export IOS_REVIEW_CAPTURE="ios:$tree:com.openbudget.app:0.1.0:42:$TEAM_ID:$IOS_REVIEW_APP_ID"
-export IOS_REVIEW_DECLARATIONS="$IOS_REVIEW_CAPTURE" SLOT="$IOS_REVIEW_ROOT/ios-$tree"
+approve_plan
+export SLOT="$IOS_REVIEW_ROOT/ios-$tree"
 [[ ! -e $SLOT ]] || fail "expected a fresh tree"
 git -C "$repo" commit -qm "preapproved synthetic merge"
 sha="$(git -C "$repo" rev-parse HEAD)"
