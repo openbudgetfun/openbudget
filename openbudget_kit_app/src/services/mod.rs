@@ -6,6 +6,7 @@ pub(crate) mod appearance;
 pub(crate) mod display;
 pub(crate) mod books;
 pub(crate) mod deep_link;
+pub(crate) mod foreground;
 pub(crate) mod import_csv;
 pub(crate) mod intake;
 pub(crate) mod notices;

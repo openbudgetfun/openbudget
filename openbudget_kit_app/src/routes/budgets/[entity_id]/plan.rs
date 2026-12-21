@@ -647,9 +647,11 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 	}
 	// Jot added or took back a transaction: the month is read again in
 	// place, without the pencil.
+	// So is a month the person comes back to from another app or tab.
 	let revision = session.jot().revision();
 	let seen = remember_keyed(&scope, || revision);
-	if seen.get_untracked() != revision {
+	let back = crate::services::foreground::came_back(&scope);
+	if seen.get_untracked() != revision || back {
 		seen.set(revision);
 		if let Some(key) = current_month
 			&& !state.busy.get_untracked()

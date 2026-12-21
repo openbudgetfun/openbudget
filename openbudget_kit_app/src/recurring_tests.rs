@@ -469,6 +469,53 @@ async fn a_failed_due_count_still_shows_every_schedule_without_a_due_banner() {
 }
 
 #[tokio::test]
+async fn coming_back_reads_the_schedules_again_behind_the_page_on_show() {
+	LocalSet::new()
+		.run_until(async {
+			let mut api = Fixture::new().await;
+			let mut household = Household::full();
+			let (mut tester, _) = mount(api.session.clone(), Recurring::new("home"));
+			resize(&mut tester, 390.0, 2600.0);
+			api.load("test-token", "home").await.reply(&household);
+			wait_for_widget(&mut tester, &Finder::test_id("primary-action")).await;
+			absent(&tester, &Finder::test_id("recurring-due"));
+			api.quiet().await;
+
+			// Two dates fell due while the person was away.
+			crate::services::foreground::note_return();
+			tester.pump();
+			let load = api.load("test-token", "home").await;
+			// The page stays while the read is out.
+			tester.get(&Finder::test_id("primary-action")).unwrap();
+			household.due = 2;
+			load.reply(&household);
+			wait_for_widget(&mut tester, &Finder::test_id("recurring-due")).await;
+
+			// A failed read on the next return keeps what was read.
+			crate::services::foreground::note_return();
+			tester.pump();
+			let load = api.load("test-token", "home").await;
+			load.list.unwrap().fail(503, json!({}));
+			load.due.unwrap().reply(json!(0));
+			load.accounts.unwrap().reply(household.accounts.clone());
+			load.month.unwrap().reply(household.month.clone());
+			load.payees.unwrap().reply(household.payees.clone());
+			api.quiet().await;
+			tester.pump();
+			tester.get(&Finder::test_id("recurring-due")).unwrap();
+			tester.get(&Finder::test_id("primary-action")).unwrap();
+			absent(
+				&tester,
+				&Finder::text(
+					"Could not load your schedules. Nothing has changed. Check your connection \
+					 and try again.",
+				),
+			);
+		})
+		.await;
+}
+
+#[tokio::test]
 async fn a_bill_already_paid_this_month_says_so_instead_of_asking_again() {
 	LocalSet::new()
 		.run_until(async {
