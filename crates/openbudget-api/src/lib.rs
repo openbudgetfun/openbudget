@@ -216,6 +216,29 @@ pub struct EntitySummary {
 	/// every listed budget is the caller's own.
 	#[serde(default)]
 	pub role: Option<EntityRole>,
+	/// Ready to Assign this month, in base minor units; `None` without an
+	/// on-budget account, or from a server that does not send it.
+	#[serde(default)]
+	pub ready_to_assign_minor: Option<i64>,
+	/// Envelopes below zero this month. Like the counts below, `None` from a
+	/// server that does not send it.
+	#[serde(default)]
+	pub overspent_envelope_count: Option<i64>,
+	/// This month's uncategorized outflows.
+	#[serde(default)]
+	pub uncategorized_count: Option<i64>,
+	/// The caller's own pending Money guide proposals.
+	#[serde(default)]
+	pub pending_proposal_count: Option<i64>,
+	/// Active recurring schedules due on or before today.
+	#[serde(default)]
+	pub due_recurring_count: Option<i64>,
+	/// Account balances in base minor units at today's rates.
+	#[serde(default)]
+	pub net_worth_minor: Option<i64>,
+	/// False when an account had no rate and was left out of the net worth.
+	#[serde(default)]
+	pub net_worth_complete: Option<bool>,
 }
 
 #[derive(Debug, Serialize)]

@@ -3477,3 +3477,35 @@ async fn deleting_a_budget_sends_the_typed_name() {
 		Err(Error::Server { status: 400, exception: Some(ServerException::Validation) })
 	));
 }
+
+/// One summaries read carries each budget's counts and figures for Home;
+/// a server that sends only the budget and month leaves them unknown.
+#[tokio::test]
+async fn budget_summaries_carry_home_counts_when_the_server_sends_them() {
+	let reply = r#"[{"entity":{"id":"home","ownerId":"user","name":"Home","kind":"individual","countryCode":"GB",
+		"baseCurrencyCode":"GBP","timeZone":"Europe/London","accountingMode":"envelope",
+		"fiscalYearEndMonth":4,"fiscalYearEndDay":5},
+		"month":202612,"readyToAssignMinor":9007199254740991,"overspentEnvelopeCount":2,"netWorthMinor":-150,
+		"netWorthComplete":false,"uncategorizedCount":3,"pendingProposalCount":1,"dueRecurringCount":4,"role":"owner"},
+		{"entity":{"id":"old","ownerId":"user","name":"Old","kind":"individual","countryCode":"GB",
+		"baseCurrencyCode":"GBP","timeZone":"Europe/London","accountingMode":"envelope",
+		"fiscalYearEndMonth":4,"fiscalYearEndDay":5},"month":202612}]"#;
+	let (url, capture) = server(200, reply).await;
+	let client = Client::new_json(Environment::Dev, Some(&url)).unwrap();
+	let summaries = client.list_entity_summaries("test-token").await.unwrap();
+	let (headers, body) = capture.await.unwrap();
+	assert!(headers.starts_with("POST /api/entity/listSummaries "), "{headers}");
+	assert_eq!(body, json!({}));
+	let home = &summaries[0];
+	assert_eq!(home.ready_to_assign_minor, Some(9_007_199_254_740_991));
+	assert_eq!(home.overspent_envelope_count, Some(2));
+	assert_eq!(home.uncategorized_count, Some(3));
+	assert_eq!(home.pending_proposal_count, Some(1));
+	assert_eq!(home.due_recurring_count, Some(4));
+	assert_eq!(home.net_worth_minor, Some(-150));
+	assert_eq!(home.net_worth_complete, Some(false));
+	let old = &summaries[1];
+	assert_eq!(old.overspent_envelope_count, None);
+	assert_eq!(old.due_recurring_count, None);
+	assert_eq!(old.role, None);
+}
