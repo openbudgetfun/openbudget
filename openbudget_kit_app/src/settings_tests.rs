@@ -284,6 +284,32 @@ async fn an_unconfirmed_change_says_so_and_shows_the_budget_as_saved() {
 		.await;
 }
 
+/// While the budget is on its way Settings sketches its rows, offers no
+/// budget action yet, and keeps the device choices usable.
+#[tokio::test]
+async fn settings_sketches_the_budget_while_it_loads() {
+	LocalSet::new()
+		.run_until(async {
+			let mut api = Fixture::new().await;
+			let (mut tester, _) = mount(
+				api.session.clone(),
+				More {
+					entity_id: "home".into(),
+				},
+			);
+			resize(&mut tester, 390.0, 2800.0);
+			let read = api.entity("get", json!({"entityId": "home"})).await;
+			wait_for(&mut tester, "Sketching your settings while they arrive…").await;
+			absent(&tester, &Finder::label("Name"));
+			absent(&tester, &button("Delete this budget"));
+			tester.find(&button("Dark")).unwrap();
+			read.reply(household());
+			wait_for(&mut tester, "This budget").await;
+			absent(&tester, &Finder::text("Sketching your settings while they arrive…"));
+		})
+		.await;
+}
+
 #[tokio::test]
 async fn a_failed_read_offers_one_retry() {
 	LocalSet::new()
