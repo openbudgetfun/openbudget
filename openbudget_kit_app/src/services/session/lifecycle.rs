@@ -14,11 +14,16 @@ pub(super) struct Credentials {
 	pub(super) auth_user_id: String,
 	refresh: Option<Secret>,
 	expires_at: Option<i64>,
+	/// Whether the server that signed this in lets people delete their own
+	/// account. Learned from each sign-in and refresh; a token restored
+	/// without one says no until its next refresh.
+	pub(super) self_serve_deletion: bool,
 }
 
 impl From<AuthSuccess> for Credentials {
 	fn from(auth: AuthSuccess) -> Self {
 		Self {
+			self_serve_deletion: auth.allows_self_serve_deletion(),
 			token: Secret::new(auth.token),
 			auth_user_id: auth.auth_user_id,
 			refresh: auth.refresh_token.map(Secret::new),
@@ -170,6 +175,7 @@ impl Session {
 					auth_user_id: access.account,
 					refresh: Some(refresh),
 					expires_at: Some(access.expires_at),
+					self_serve_deletion: false,
 				}
 			}
 			access => {

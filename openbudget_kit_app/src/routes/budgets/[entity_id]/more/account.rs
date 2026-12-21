@@ -99,7 +99,7 @@ pub fn Page(route: &AccountSettings, navigation: &Navigation) -> Element {
 				.child(login_methods())
 				.child(two_step())
 				.child(export_section(&session, route, navigation, export))
-				.child(delete_section(route, navigation)),
+				.child(delete_section(&session, route, navigation)),
 		),
 	)
 }
@@ -222,7 +222,13 @@ fn export_section(
 		.children(message)
 }
 
-fn delete_section(route: &AccountSettings, navigation: &Navigation) -> Element {
+/// Where the server lets people delete their own account, the way to its
+/// page; elsewhere the request to support.
+fn delete_section(session: &session::Session, route: &AccountSettings, navigation: &Navigation) -> Element {
+	if !session.self_serve_deletion() {
+		return section(En.account_life_delete_title())
+			.child(crate::components::account_deletion::request(session));
+	}
 	let open = {
 		let navigation = navigation.clone();
 		let entity_id = route.entity_id.clone();

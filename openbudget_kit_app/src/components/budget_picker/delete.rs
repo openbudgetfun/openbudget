@@ -190,3 +190,25 @@ fn confirm(
 		},
 	)
 }
+
+/// Deleting the whole account. Where the server lets people do it
+/// themselves, the way to its page, which sits under a budget; elsewhere,
+/// or with no budget to open it under, the request to support.
+pub(super) fn account(
+	session: &session::Session,
+	navigation: &Navigation,
+	budgets: RwSignal<BudgetsState>,
+) -> Element {
+	let under = match budgets.get() {
+		BudgetsState::Ready(list) => list.into_iter().find_map(|budget| budget.id),
+		_ => None,
+	};
+	let (true, Some(entity_id)) = (session.self_serve_deletion(), under) else {
+		return crate::components::account_deletion::request(session);
+	};
+	let navigation = navigation.clone();
+	let route = crate::routes::DeleteAccount::new(entity_id);
+	calm::action(En.account_life_delete_entry())
+		.class("self-start")
+		.on_press(move || navigation.navigate(route.clone()))
+}

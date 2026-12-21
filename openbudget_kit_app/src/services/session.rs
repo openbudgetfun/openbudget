@@ -309,6 +309,16 @@ impl Session {
 		state.credentials.as_ref().and(state.email.clone())
 	}
 
+	/// Whether this session's server lets people delete their own account.
+	/// Without it, deletion is a request to support.
+	pub(crate) fn self_serve_deletion(&self) -> bool {
+		let state = self.lock_state();
+		state
+			.credentials
+			.as_ref()
+			.is_some_and(|credentials| credentials.self_serve_deletion)
+	}
+
 	/// Changes whenever the signed-in account is replaced or removed.
 	pub fn generation(&self) -> u64 {
 		self.lock_state().generation

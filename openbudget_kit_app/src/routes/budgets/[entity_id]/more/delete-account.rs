@@ -9,6 +9,11 @@
 //! whether the account still exists, and never says it failed. On
 //! success this device forgets the sign-in and opens the sign-in page; the
 //! server has already ended every session.
+//!
+//! All of that only where the server allows self-serve deletion (its
+//! sign-in says so). Elsewhere, or once the server refuses it, the page
+//! offers [`account_deletion::request`] instead, which asks support. A
+//! refusal also offers that request, so nobody is left without a way.
 
 use leptoskit::native::Keyboard;
 use leptoskit::native::Role;
@@ -19,6 +24,7 @@ use openbudget_messages::En;
 use openbudget_messages::Messages;
 
 use super::account::AccountSettings;
+use crate::components::account_deletion;
 use crate::components::calm;
 use crate::components::calm::Unavailable;
 use crate::components::sketch::SketchButton;
@@ -57,6 +63,8 @@ enum Stage {
 	/// The sign-in is too old to delete the account.
 	SignInAgain,
 	Refused(&'static str),
+	/// The server does not let people delete their own account.
+	Unavailable,
 }
 
 #[component]
@@ -88,6 +96,28 @@ pub fn Page(route: &DeleteAccount, navigation: &Navigation) -> Element {
 			navigation::return_to(&navigation, AccountSettings::new(entity_id.clone()))
 		})
 	};
+	let header = View()
+		.class("w-full gap-1.5")
+		.child(back.class("self-start"))
+		.child(calm::title(En.account_life_delete_title()));
+	let page = move |body: Element| {
+		View().class("h-full w-full").child(
+			ScrollView().class("h-full w-full shrink-0").child(
+				calm::column("max-w-[44rem]")
+					.class("gap-6 pb-6")
+					.child(header)
+					.child(body),
+			),
+		)
+	};
+	if !session.self_serve_deletion() || stage.get() == Stage::Unavailable {
+		return page(
+			View()
+				.class("w-full gap-3")
+				.child(Text(En.account_life_delete_unavailable()).class("text-base"))
+				.child(account_deletion::request(&session)),
+		);
+	}
 	let point = |text: &str| {
 		View()
 			.role(Role::ListItem)
@@ -142,6 +172,7 @@ pub fn Page(route: &DeleteAccount, navigation: &Navigation) -> Element {
 						Stage::Refused(En.account_life_payment_in_progress())
 					}
 					AccountDeletionRefusal::SignInAgain => Stage::SignInAgain,
+					AccountDeletionRefusal::Unavailable => Stage::Unavailable,
 					AccountDeletionRefusal::Other => Stage::Refused(En.account_life_delete_failed()),
 					AccountDeletionRefusal::NoAnswer => {
 						stage.try_set(Stage::Checking);
@@ -221,43 +252,44 @@ pub fn Page(route: &DeleteAccount, navigation: &Navigation) -> Element {
 				)
 				.children(waiting.map(calm::status))
 		}
-		Stage::Reading | Stage::Refused(_) => {
+		Stage::Reading | Stage::Refused(_) | Stage::Unavailable => {
 			SketchButton(En.account_life_delete_button())
 				.class("self-start min-[600px]:w-auto")
 				.on_press(move || stage.set(Stage::Confirming))
 		}
 	};
+	// A refusal keeps the request to support within reach.
 	let refused = match current {
-		Stage::Refused(message) => Some(Alert(message).class("text-base")),
+		Stage::Refused(message) => {
+			Some(
+				View()
+					.class("w-full gap-3")
+					.child(Alert(message).class("text-base"))
+					.child(Text(En.account_life_ask_support_instead()).class("text-base"))
+					.child(account_deletion::request(&session)),
+			)
+		}
 		_ => None,
 	};
 
-	View().class("h-full w-full").child(
-		ScrollView().class("h-full w-full shrink-0").child(
-			calm::column("max-w-[44rem]")
-				.class("gap-6 pb-6")
-				.child(
-					View()
-						.class("w-full gap-1.5")
-						.child(back.class("self-start"))
-						.child(calm::title(En.account_life_delete_title())),
-				)
-				.child(
-					Text(En.account_life_delete_notice())
-						.class("text-lg font-semibold")
-						.class(crate::theme::TEXT_OVERSPENT_PEN),
-				)
-				.child(deleted)
-				.child(Text(En.account_life_export_first()).class("text-base"))
-				.child(Text(En.account_life_delete_emailed()).class("text-base"))
-				.child(
-					Text(En.account_life_subscription_hint())
-						.class("text-base")
-						.class(crate::theme::TEXT_INK_2),
-				)
-				.children(refused)
-				.child(action),
-		),
+	page(
+		View()
+			.class("w-full gap-6")
+			.child(
+				Text(En.account_life_delete_notice())
+					.class("text-lg font-semibold")
+					.class(crate::theme::TEXT_OVERSPENT_PEN),
+			)
+			.child(deleted)
+			.child(Text(En.account_life_export_first()).class("text-base"))
+			.child(Text(En.account_life_delete_emailed()).class("text-base"))
+			.child(
+				Text(En.account_life_subscription_hint())
+					.class("text-base")
+					.class(crate::theme::TEXT_INK_2),
+			)
+			.children(refused)
+			.child(action),
 	)
 }
 

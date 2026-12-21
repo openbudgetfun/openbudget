@@ -91,6 +91,27 @@ impl Fixture {
 	}
 }
 
+/// What #555's request to support says once it is sent.
+const REQUEST_SENT: &str =
+	"Request sent to support. Watch your email for verification. Your account is still active.";
+
+/// A sign-in from a server that lets people delete their own account.
+pub(crate) fn self_serve(token: &str) -> openbudget_api::AuthSuccess {
+	let mut auth = credentials(token);
+	auth.scope_names
+		.push(openbudget_api::SELF_SERVE_DELETION_SCOPE.to_owned());
+	auth
+}
+
+/// A stub server and a session signed in to a server that lets people
+/// delete their own account, which every test here assumes unless it says
+/// otherwise.
+async fn self_serve_fixture() -> Fixture {
+	let api = Fixture::new().await;
+	api.session.sign_in(self_serve("test-token"));
+	api
+}
+
 async fn open(api: &Fixture, route: impl Into<Route>) -> (WidgetTester, Navigation) {
 	let (mut tester, navigation) = mount(api.session.clone(), route);
 	resize(&mut tester, 390.0, 2200.0);
@@ -178,7 +199,7 @@ fn account_routes_round_trip_and_sit_under_more() {
 async fn delete_calls_delete_account_once_and_sets_the_state_to_unauthenticated() {
 	LocalSet::new()
 		.run_until(async {
-			let mut api = Fixture::new().await;
+			let mut api = self_serve_fixture().await;
 			let (mut tester, navigation) = delete_page(&mut api).await;
 			confirm(&mut tester).await;
 			api.account_call("settings/deleteAccount", json!({}))
@@ -203,7 +224,7 @@ async fn delete_calls_delete_account_once_and_sets_the_state_to_unauthenticated(
 async fn a_refused_delete_keeps_the_user_signed_in_and_holds_the_error() {
 	LocalSet::new()
 		.run_until(async {
-			let mut api = Fixture::new().await;
+			let mut api = self_serve_fixture().await;
 			let (mut tester, navigation) = delete_page(&mut api).await;
 			confirm(&mut tester).await;
 			api.account_call("settings/deleteAccount", json!({}))
@@ -228,7 +249,7 @@ async fn a_refused_delete_keeps_the_user_signed_in_and_holds_the_error() {
 async fn account_settings_shows_read_only_notice_and_disabled_controls() {
 	LocalSet::new()
 		.run_until(async {
-			let mut api = Fixture::new().await;
+			let mut api = self_serve_fixture().await;
 			let (mut tester, _) = open(&api, AccountSettings::new("home")).await;
 			wait_for(
 				&mut tester,
@@ -250,7 +271,7 @@ async fn account_settings_shows_read_only_notice_and_disabled_controls() {
 async fn account_settings_delete_account_opens_the_delete_page() {
 	LocalSet::new()
 		.run_until(async {
-			let mut api = Fixture::new().await;
+			let mut api = self_serve_fixture().await;
 			let (mut tester, navigation) = open(&api, AccountSettings::new("home")).await;
 			wait_for(&mut tester, "Delete Account").await;
 			press(&mut tester, &button("Delete Account")).await;
@@ -271,7 +292,7 @@ async fn account_settings_delete_account_opens_the_delete_page() {
 async fn delete_account_explains_what_is_deleted() {
 	LocalSet::new()
 		.run_until(async {
-			let mut api = Fixture::new().await;
+			let mut api = self_serve_fixture().await;
 			let (tester, _) = delete_page(&mut api).await;
 			tester.find(&Finder::text(NOTICE)).unwrap();
 			tester.find(&Finder::text("What gets deleted")).unwrap();
@@ -289,7 +310,7 @@ async fn delete_account_explains_what_is_deleted() {
 async fn delete_account_cancelling_the_confirmation_sends_nothing() {
 	LocalSet::new()
 		.run_until(async {
-			let mut api = Fixture::new().await;
+			let mut api = self_serve_fixture().await;
 			let (mut tester, navigation) = delete_page(&mut api).await;
 			press(&mut tester, &button("Delete My Account")).await;
 			wait_for(&mut tester, "Delete your account?").await;
@@ -309,7 +330,7 @@ async fn delete_account_cancelling_the_confirmation_sends_nothing() {
 async fn delete_account_confirming_deletes_once_and_signs_out() {
 	LocalSet::new()
 		.run_until(async {
-			let mut api = Fixture::new().await;
+			let mut api = self_serve_fixture().await;
 			let (mut tester, navigation) = delete_page(&mut api).await;
 			confirm(&mut tester).await;
 			let request = api.account_call("settings/deleteAccount", json!({})).await;
@@ -336,7 +357,7 @@ async fn delete_account_confirming_deletes_once_and_signs_out() {
 async fn delete_account_renewing_subscription_says_so_and_stays_signed_in() {
 	LocalSet::new()
 		.run_until(async {
-			let mut api = Fixture::new().await;
+			let mut api = self_serve_fixture().await;
 			let (mut tester, _) = delete_page(&mut api).await;
 			confirm(&mut tester).await;
 			// The server's own words differ, so seeing RENEWING proves the
@@ -359,7 +380,7 @@ async fn delete_account_renewing_subscription_says_so_and_stays_signed_in() {
 async fn delete_account_any_other_failure_says_it_could_not_delete() {
 	LocalSet::new()
 		.run_until(async {
-			let mut api = Fixture::new().await;
+			let mut api = self_serve_fixture().await;
 			let (mut tester, _) = delete_page(&mut api).await;
 			confirm(&mut tester).await;
 			api.account_call("settings/deleteAccount", json!({}))
@@ -400,7 +421,7 @@ async fn until_route(api: &mut Fixture, tester: &mut WidgetTester, navigation: &
 async fn delete_account_asks_to_confirm_its_you_then_deletes_after_signing_in_again() {
 	LocalSet::new()
 		.run_until(async {
-			let mut api = Fixture::new().await;
+			let mut api = self_serve_fixture().await;
 			let (mut tester, navigation) = delete_page(&mut api).await;
 			confirm(&mut tester).await;
 			api.account_call("settings/deleteAccount", json!({}))
@@ -425,7 +446,7 @@ async fn delete_account_asks_to_confirm_its_you_then_deletes_after_signing_in_ag
 			);
 
 			// A fresh sign-in returns to the page, which deletes this time.
-			api.session.sign_in(credentials("test-token"));
+			api.session.sign_in(self_serve("test-token"));
 			wait_for(&mut tester, NOTICE).await;
 			confirm(&mut tester).await;
 			api.account_call("settings/deleteAccount", json!({}))
@@ -441,7 +462,7 @@ async fn delete_account_asks_to_confirm_its_you_then_deletes_after_signing_in_ag
 async fn delete_account_while_a_payment_may_complete_says_so_in_its_own_words() {
 	LocalSet::new()
 		.run_until(async {
-			let mut api = Fixture::new().await;
+			let mut api = self_serve_fixture().await;
 			let (mut tester, _) = delete_page(&mut api).await;
 			confirm(&mut tester).await;
 			api.account_call("settings/deleteAccount", json!({}))
@@ -462,7 +483,7 @@ async fn delete_account_while_a_payment_may_complete_says_so_in_its_own_words() 
 async fn a_lost_reply_finds_the_account_gone_and_signs_out() {
 	LocalSet::new()
 		.run_until(async {
-			let mut api = Fixture::new().await;
+			let mut api = self_serve_fixture().await;
 			let (mut tester, navigation) = delete_page(&mut api).await;
 			confirm(&mut tester).await;
 			// The deletion went through, but its reply never arrives.
@@ -532,7 +553,7 @@ async fn answer_checks(
 async fn a_lost_reply_and_a_deletion_still_committing_finds_the_account_gone_on_a_later_check() {
 	LocalSet::new()
 		.run_until(async {
-			let mut api = Fixture::new().await;
+			let mut api = self_serve_fixture().await;
 			let (mut tester, navigation) = delete_page(&mut api).await;
 			confirm(&mut tester).await;
 			api.account_call("settings/deleteAccount", json!({}))
@@ -553,7 +574,7 @@ async fn a_lost_reply_and_a_deletion_still_committing_finds_the_account_gone_on_
 async fn a_lost_reply_with_the_account_still_there_says_it_could_not_be_confirmed() {
 	LocalSet::new()
 		.run_until(async {
-			let mut api = Fixture::new().await;
+			let mut api = self_serve_fixture().await;
 			let (mut tester, navigation) = delete_page(&mut api).await;
 			confirm(&mut tester).await;
 			api.account_call("settings/deleteAccount", json!({}))
@@ -576,7 +597,7 @@ async fn a_lost_reply_with_the_account_still_there_says_it_could_not_be_confirme
 async fn the_final_button_waits_for_the_accounts_email() {
 	LocalSet::new()
 		.run_until(async {
-			let mut api = Fixture::new().await;
+			let mut api = self_serve_fixture().await;
 			api.session.remember_email("person@example.test");
 			let (mut tester, _) = delete_page(&mut api).await;
 			press(&mut tester, &button("Delete My Account")).await;
@@ -601,7 +622,7 @@ async fn the_final_button_waits_for_the_accounts_email() {
 async fn settings_lead_to_a_confirmed_deletion_and_the_sign_in_page() {
 	LocalSet::new()
 		.run_until(async {
-			let mut api = Fixture::new().await;
+			let mut api = self_serve_fixture().await;
 			let (mut tester, navigation) = open_more(&api).await;
 			api.only_shell().await;
 			wait_for(&mut tester, "Your account").await;
@@ -628,7 +649,7 @@ async fn settings_lead_to_a_confirmed_deletion_and_the_sign_in_page() {
 async fn export_hands_the_signed_link_to_the_platform() {
 	LocalSet::new()
 		.run_until(async {
-			let mut api = Fixture::new().await;
+			let mut api = self_serve_fixture().await;
 			let (mut tester, _) = open(&api, AccountSettings::new("home")).await;
 			wait_for(&mut tester, "Export all budgets").await;
 			crate::receipt_entry::TEST_OPENED.set(Some(Vec::new()));
@@ -651,7 +672,7 @@ async fn export_hands_the_signed_link_to_the_platform() {
 async fn export_that_cannot_be_prepared_says_so() {
 	LocalSet::new()
 		.run_until(async {
-			let mut api = Fixture::new().await;
+			let mut api = self_serve_fixture().await;
 			let (mut tester, _) = open(&api, AccountSettings::new("home")).await;
 			wait_for(&mut tester, "Export all budgets").await;
 			crate::receipt_entry::TEST_OPENED.set(Some(Vec::new()));
@@ -675,7 +696,7 @@ async fn export_that_cannot_be_prepared_says_so() {
 async fn export_without_a_way_to_open_files_says_this_device_cannot_save() {
 	LocalSet::new()
 		.run_until(async {
-			let mut api = Fixture::new().await;
+			let mut api = self_serve_fixture().await;
 			let (mut tester, _) = open(&api, AccountSettings::new("home")).await;
 			wait_for(&mut tester, "Export all budgets").await;
 			// No test hook: this host has no browser to open.
@@ -693,7 +714,7 @@ async fn export_without_a_way_to_open_files_says_this_device_cannot_save() {
 async fn more_leads_to_account_settings() {
 	LocalSet::new()
 		.run_until(async {
-			let mut api = Fixture::new().await;
+			let mut api = self_serve_fixture().await;
 			let (mut tester, navigation) = open_more(&api).await;
 			api.only_shell().await;
 			wait_for(&mut tester, "Your account").await;
@@ -710,8 +731,12 @@ async fn more_leads_to_account_settings() {
 // ── Deleting a budget from the list ─────────────────────────────────────
 
 async fn picker(api: &mut Fixture, budgets: Value) -> WidgetTester {
+	picker_and_navigation(api, budgets).await.0
+}
+
+async fn picker_and_navigation(api: &mut Fixture, budgets: Value) -> (WidgetTester, Navigation) {
 	navigation::TEST_WIDTH.set(390.0);
-	let (mut tester, _) = mount(api.session.clone(), Budgets::new());
+	let (mut tester, navigation) = mount(api.session.clone(), Budgets::new());
 	api.expect(
 		"entity/list",
 		Some("test-token"),
@@ -721,14 +746,14 @@ async fn picker(api: &mut Fixture, budgets: Value) -> WidgetTester {
 	.reply(budgets);
 	resize(&mut tester, 390.0, 2200.0);
 	wait_for_widget(&mut tester, &link("Household")).await;
-	tester
+	(tester, navigation)
 }
 
 #[tokio::test]
 async fn only_owned_budgets_are_offered_and_the_name_must_match() {
 	LocalSet::new()
 		.run_until(async {
-			let mut api = Fixture::new().await;
+			let mut api = self_serve_fixture().await;
 			let mut tester = picker(
 				&mut api,
 				json!([
@@ -765,7 +790,7 @@ async fn only_owned_budgets_are_offered_and_the_name_must_match() {
 async fn a_deleted_budget_leaves_the_list_and_says_so() {
 	LocalSet::new()
 		.run_until(async {
-			let mut api = Fixture::new().await;
+			let mut api = self_serve_fixture().await;
 			let studio = budget("studio", "Studio", "test-user");
 			let mut tester = picker(&mut api, json!([household(), studio.clone()])).await;
 			press(&mut tester, &button("Delete a budget")).await;
@@ -813,7 +838,7 @@ async fn the_servers_refusals_are_said_in_plain_words() {
 				),
 				(500, "", En.budget_delete_failed()),
 			] {
-				let mut api = Fixture::new().await;
+				let mut api = self_serve_fixture().await;
 				let mut tester = picker(&mut api, json!([household()])).await;
 				press(&mut tester, &button("Delete a budget")).await;
 				press(&mut tester, &button("Delete Household")).await;
@@ -849,7 +874,7 @@ async fn the_servers_refusals_are_said_in_plain_words() {
 async fn a_budget_already_gone_is_said_and_the_list_reloads() {
 	LocalSet::new()
 		.run_until(async {
-			let mut api = Fixture::new().await;
+			let mut api = self_serve_fixture().await;
 			let mut tester = picker(&mut api, json!([household()])).await;
 			press(&mut tester, &button("Delete a budget")).await;
 			press(&mut tester, &button("Delete Household")).await;
@@ -878,4 +903,153 @@ async fn a_budget_already_gone_is_said_and_the_list_reloads() {
 			wait_gone(&mut tester, &link("Household")).await;
 		})
 		.await;
+}
+
+// ── Which way to delete the account: the server's setting ───────────────
+
+#[tokio::test]
+async fn with_self_serve_deletion_more_and_your_budgets_open_the_delete_page() {
+	LocalSet::new()
+		.run_until(async {
+			let mut api = self_serve_fixture().await;
+			let (mut tester, navigation) = open_more(&api).await;
+			api.only_shell().await;
+			wait_for(&mut tester, "Your account").await;
+			let entry = button(En.account_life_delete_entry());
+			assert_eq!(tester.find_all(&entry).len(), 1, "one entry");
+			press(&mut tester, &entry).await;
+			absent(&tester, &button("Send deletion request"));
+			until_route(
+				&mut api,
+				&mut tester,
+				&navigation,
+				Route::DeleteAccount(DeleteAccount::new("home")),
+			)
+			.await;
+			wait_for(&mut tester, NOTICE).await;
+
+			let mut api = self_serve_fixture().await;
+			let (mut tester, navigation) = picker_and_navigation(&mut api, json!([household()])).await;
+			let entry = button(En.account_life_delete_entry());
+			assert_eq!(tester.find_all(&entry).len(), 1, "one entry");
+			press(&mut tester, &entry).await;
+			absent(&tester, &button("Send deletion request"));
+			until_route(
+				&mut api,
+				&mut tester,
+				&navigation,
+				Route::DeleteAccount(DeleteAccount::new("home")),
+			)
+			.await;
+		})
+		.await;
+}
+
+#[tokio::test]
+async fn a_refusal_offers_the_request_to_support() {
+	LocalSet::new()
+		.run_until(async {
+			let mut api = self_serve_fixture().await;
+			let (mut tester, _) = delete_page(&mut api).await;
+			absent(&tester, &button("Send deletion request"));
+			confirm(&mut tester).await;
+			api.account_call("settings/deleteAccount", json!({}))
+				.await
+				.fail(
+					400,
+					json!({"className": "ValidationException", "data": {"message": SERVER_WORDS}}),
+				);
+			wait_for(&mut tester, RENEWING).await;
+			wait_for(&mut tester, En.account_life_ask_support_instead()).await;
+			press(&mut tester, &button("Delete my OpenBudget account")).await;
+			press(&mut tester, &button("Send deletion request")).await;
+			api.account_call("auth/requestAccountDeletion", json!({"confirm": true}))
+				.await
+				.reply(json!({"submitted": true}));
+			wait_for(&mut tester, REQUEST_SENT).await;
+			assert!(api.session.is_signed_in());
+		})
+		.await;
+}
+
+#[tokio::test]
+async fn when_the_server_says_self_serve_is_off_the_page_turns_to_the_request() {
+	LocalSet::new()
+		.run_until(async {
+			let mut api = self_serve_fixture().await;
+			let (mut tester, _) = delete_page(&mut api).await;
+			confirm(&mut tester).await;
+			api.account_call("settings/deleteAccount", json!({}))
+				.await
+				.fail(
+					403,
+					json!({"className": "SelfServeDeletionUnavailableException", "data": {"message": SERVER_WORDS}}),
+				);
+			wait_for(&mut tester, En.account_life_delete_unavailable()).await;
+			absent(&tester, &Finder::text(SERVER_WORDS));
+			absent(&tester, &button("Delete My Account"));
+			press(&mut tester, &button("Delete my OpenBudget account")).await;
+			press(&mut tester, &button("Send deletion request")).await;
+			api.account_call("auth/requestAccountDeletion", json!({"confirm": true}))
+				.await
+				.reply(json!({"submitted": true}));
+			wait_for(&mut tester, REQUEST_SENT).await;
+		})
+		.await;
+}
+
+#[tokio::test]
+async fn without_self_serve_deletion_every_way_in_is_the_request_to_support() {
+	LocalSet::new()
+		.run_until(async {
+			// A sign-in without the scope, as from a server with the setting
+			// off: the delete page opened by its address offers the request.
+			let mut api = Fixture::new().await;
+			assert!(!api.session.self_serve_deletion());
+			let (mut tester, _) = open(&api, DeleteAccount::new("home")).await;
+			wait_for(&mut tester, En.account_life_delete_unavailable()).await;
+			absent(&tester, &Finder::text(NOTICE));
+			absent(&tester, &button("Delete My Account"));
+			press(&mut tester, &button("Delete my OpenBudget account")).await;
+			press(&mut tester, &button("Send deletion request")).await;
+			api.account_call("auth/requestAccountDeletion", json!({"confirm": true}))
+				.await
+				.reply(json!({"submitted": true}));
+			wait_for(&mut tester, REQUEST_SENT).await;
+			api.only_shell().await;
+
+			// Account settings: the export, and the request instead of a way
+			// to the delete page.
+			let mut api = Fixture::new().await;
+			let (mut tester, navigation) = open(&api, AccountSettings::new("home")).await;
+			wait_for(&mut tester, "Export all budgets").await;
+			tester.find(&button("Delete my OpenBudget account")).unwrap();
+			absent(&tester, &button(En.account_life_delete_title()));
+			press(&mut tester, &button("Delete my OpenBudget account")).await;
+			wait_for(&mut tester, "Send deletion request").await;
+			api.only_shell().await;
+			assert_eq!(
+				navigation.current(),
+				Route::AccountSettings(AccountSettings::new("home"))
+			);
+
+			// Your budgets: the request, as before.
+			let mut api = Fixture::new().await;
+			let (mut tester, navigation) = picker_and_navigation(&mut api, json!([household()])).await;
+			press(&mut tester, &button("Delete my OpenBudget account")).await;
+			wait_for(&mut tester, "Send deletion request").await;
+			assert_eq!(navigation.current(), Route::Budgets(Budgets::new()));
+			api.only_shell().await;
+		})
+		.await;
+}
+
+#[tokio::test]
+async fn each_sign_in_carries_the_servers_setting() {
+	let api = Fixture::new().await;
+	assert!(!api.session.self_serve_deletion());
+	api.session.sign_in(self_serve("test-token"));
+	assert!(api.session.self_serve_deletion());
+	api.session.sign_in(credentials("test-token"));
+	assert!(!api.session.self_serve_deletion());
 }

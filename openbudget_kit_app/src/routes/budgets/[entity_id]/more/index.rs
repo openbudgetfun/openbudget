@@ -1211,8 +1211,21 @@ fn account(navigation: &Navigation, session: &Session, entity_id: &str) -> Eleme
 		.class("w-full gap-3")
 		.child(calm::section_heading("Your account"))
 		.children(email.map(|email| fact("Signed in as", email)))
-		.child(crate::components::account_deletion::request(session))
+		.child(delete_account(navigation, session, entity_id))
 		.child(account_actions(navigation, session, entity_id))
+}
+
+/// Where the server lets people delete their own account, the way to its
+/// page; elsewhere the request to support.
+fn delete_account(navigation: &Navigation, session: &Session, entity_id: &str) -> Element {
+	if !session.self_serve_deletion() {
+		return crate::components::account_deletion::request(session);
+	}
+	let navigation = navigation.clone();
+	let route = crate::routes::DeleteAccount::new(entity_id);
+	calm::action(openbudget_messages::Messages::account_life_delete_entry(&openbudget_messages::En))
+		.class("self-start")
+		.on_press(move || navigation.navigate(route.clone()))
 }
 
 /// Account settings, and on a phone Sign out beside it on one line.

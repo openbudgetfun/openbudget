@@ -521,7 +521,12 @@ async fn a_deleted_account_leaves_no_saved_sign_in_on_the_device() {
 			let store = Store::test();
 			// Signed in on this device and done restoring, as after a launch.
 			let session = Session::with_store(api.session.client().clone(), store.clone(), false);
-			session.sign_in_persisted(login(1, "first"), 0).await.unwrap();
+			// From a server that lets people delete their own account.
+			let mut first = login(1, "first");
+			first
+				.scope_names
+				.push(openbudget_api::SELF_SERVE_DELETION_SCOPE.to_owned());
+			session.sign_in_persisted(first, 0).await.unwrap();
 			assert!(store.read().await.unwrap().is_some());
 			let budget = json!({
 				"id": "home", "name": "Household", "ownerId": "first", "kind": "individual",
