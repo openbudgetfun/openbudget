@@ -267,6 +267,46 @@ fn a_document_that_cannot_be_read_suggests_nothing_and_is_not_read_again() {
 	});
 }
 
+/// A reading that ran out of time, or a page this server cannot recognise
+/// yet, leaves the document unread: the next call reads it again and a
+/// successful reading is then kept.
+#[test]
+fn a_failed_reading_leaves_the_document_unread_until_one_succeeds() {
+	for failure in [
+		"Receipt recognition timed out. Try a smaller or clearer document.",
+		"Receipt recognition is unavailable for photos and scanned pages on this server. Enter the details yourself.",
+	] {
+		run(move || async move {
+			let d = D::new().await;
+			let scan = d.keep(&scanned_pdf(), json!({})).await.unwrap();
+			let spent = d.t.spend(&d.card, 2450, Utc::now(), "", None).await;
+			let reads = Rc::new(Cell::new(0));
+			let counted = reads.clone();
+			read_as(move |_, _, _| {
+				counted.set(counted.get() + 1);
+				if counted.get() < 3 {
+					Err(extract::ExtractionError(failure.into()))
+				} else {
+					Ok(reading(Some("Corner Cafe"), None, Some("GBP"), Some(2450)))
+				}
+			});
+			for _ in 0..2 {
+				let failed = d.doc("suggest", json!({"documentId":scan["id"]})).await;
+				assert_eq!(failed["suggestions"], json!([]));
+				assert_eq!(failed["totalMinor"], Value::Null);
+			}
+			let stored = d.t.row(&scan["id"]).await.unwrap();
+			assert!(!stored.read && stored.review.is_none(), "{failure}");
+			let found = d.doc("suggest", json!({"documentId":scan["id"]})).await;
+			assert_eq!(found["totalMinor"], 2450);
+			assert_eq!(ids(&found["suggestions"], "transactionId"), [spent.id.to_string()]);
+			// Read once it succeeded: the reading is reused from now on.
+			d.doc("suggest", json!({"documentId":scan["id"]})).await;
+			assert_eq!(reads.get(), 3, "{failure}");
+		});
+	}
+}
+
 #[test]
 fn an_undated_total_looks_back_over_recent_spending() {
 	run(|| async {
