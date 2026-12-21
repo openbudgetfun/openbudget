@@ -61,6 +61,8 @@ pub mod budgets {
             pub mod invoices;
             #[path = "payees.rs"]
             pub mod payees;
+            #[path = "plans.rs"]
+            pub mod plans;
             #[path = "receipts.rs"]
             pub mod receipts;
             #[path = "recurring"]
@@ -148,6 +150,7 @@ pub use budgets::entity_id::more::imagine::Imagine;
 pub use budgets::entity_id::more::import::AppImport;
 pub use budgets::entity_id::more::invoices::Invoices;
 pub use budgets::entity_id::more::payees::Payees;
+pub use budgets::entity_id::more::plans::Plans;
 pub use budgets::entity_id::more::receipts::InboxReceipts;
 pub use budgets::entity_id::more::recurring::index::Recurring;
 pub use budgets::entity_id::more::rules::Rules;
@@ -221,6 +224,8 @@ pub enum Route {
     Invoices(Invoices),
     /// `/budgets/:entity_id/more/payees`
     Payees(Payees),
+    /// `/budgets/:entity_id/more/plans`
+    Plans(Plans),
     /// `/budgets/:entity_id/more/receipts`
     InboxReceipts(InboxReceipts),
     /// `/budgets/:entity_id/more/recurring`
@@ -388,6 +393,11 @@ impl ::core::convert::From<Payees> for Route {
         Self::Payees(route)
     }
 }
+impl ::core::convert::From<Plans> for Route {
+    fn from(route: Plans) -> Self {
+        Self::Plans(route)
+    }
+}
 impl ::core::convert::From<InboxReceipts> for Route {
     fn from(route: InboxReceipts) -> Self {
         Self::InboxReceipts(route)
@@ -549,6 +559,11 @@ const _: () = ::leptoskit_router::__private::require_field(
     "`Payees` needs a field named `entity_id`",
 );
 const _: () = ::leptoskit_router::__private::require_field(
+    <Plans as ::leptoskit_router::RouteParams>::FIELDS,
+    "entity_id",
+    "`Plans` needs a field named `entity_id`",
+);
+const _: () = ::leptoskit_router::__private::require_field(
     <InboxReceipts as ::leptoskit_router::RouteParams>::FIELDS,
     "entity_id",
     "`InboxReceipts` needs a field named `entity_id`",
@@ -620,7 +635,7 @@ const _: () = ::leptoskit_router::__private::require_field(
 );
 /// Each route's pattern, in the order of the variants: what its href
 /// writes.
-const PATTERNS: [::leptoskit_router::Pattern; 41] = [
+const PATTERNS: [::leptoskit_router::Pattern; 42] = [
     ::leptoskit_router::Pattern::new(&[]),
     ::leptoskit_router::Pattern::new(&[::leptoskit_router::Segment::Static("budgets")]),
     ::leptoskit_router::Pattern::new(&[::leptoskit_router::Segment::Static("connect")]),
@@ -894,6 +909,14 @@ const PATTERNS: [::leptoskit_router::Pattern; 41] = [
     ::leptoskit_router::Pattern::new(
         &[::leptoskit_router::Segment::OptionalRest("path")],
     ),
+    ::leptoskit_router::Pattern::new(
+        &[
+            ::leptoskit_router::Segment::Static("budgets"),
+            ::leptoskit_router::Segment::Param("entity_id"),
+            ::leptoskit_router::Segment::Static("more"),
+            ::leptoskit_router::Segment::Static("plans"),
+        ],
+    ),
 ];
 /// Each shape of URL a route matches, with each optional segment
 /// present or absent, and how to read the route from it: most specific
@@ -901,7 +924,7 @@ const PATTERNS: [::leptoskit_router::Pattern; 41] = [
 const ROUTES: [(
     ::leptoskit_router::__private::Shape,
     ::leptoskit_router::__private::ReadRoute<Route>,
-); 41] = [
+); 42] = [
     (
         ::leptoskit_router::__private::Shape::new(&[], &[]),
         |_, _| ::core::option::Option::Some(Route::Home),
@@ -1262,6 +1285,20 @@ const ROUTES: [(
                 ::leptoskit_router::Segment::Static("budgets"),
                 ::leptoskit_router::Segment::Param("entity_id"),
                 ::leptoskit_router::Segment::Static("more"),
+                ::leptoskit_router::Segment::Static("plans"),
+            ],
+            &[],
+        ),
+        |captures, url| {
+            ::leptoskit_router::__private::decode(captures, url).ok().map(Route::Plans)
+        },
+    ),
+    (
+        ::leptoskit_router::__private::Shape::new(
+            &[
+                ::leptoskit_router::Segment::Static("budgets"),
+                ::leptoskit_router::Segment::Param("entity_id"),
+                ::leptoskit_router::Segment::Static("more"),
                 ::leptoskit_router::Segment::Static("receipts"),
             ],
             &[],
@@ -1506,6 +1543,7 @@ impl ::leptoskit_router::Routable for Route {
             Self::AppImport(route) => PATTERNS[25].href(route),
             Self::Invoices(route) => PATTERNS[26].href(route),
             Self::Payees(route) => PATTERNS[27].href(route),
+            Self::Plans(route) => PATTERNS[41].href(route),
             Self::InboxReceipts(route) => PATTERNS[28].href(route),
             Self::Recurring(route) => PATTERNS[29].href(route),
             Self::Rules(route) => PATTERNS[30].href(route),
@@ -1628,6 +1666,11 @@ pub fn axum_route_list() -> ::std::vec::Vec<::std::string::String> {
         ::leptoskit_router::Segment::Param("entity_id"),
         ::leptoskit_router::Segment::Static("more"),
         ::leptoskit_router::Segment::Static("payees")]).axum_path(),
+        ::leptoskit_router::Pattern::new(&
+        [::leptoskit_router::Segment::Static("budgets"),
+        ::leptoskit_router::Segment::Param("entity_id"),
+        ::leptoskit_router::Segment::Static("more"),
+        ::leptoskit_router::Segment::Static("plans")]).axum_path(),
         ::leptoskit_router::Pattern::new(&
         [::leptoskit_router::Segment::Static("budgets"),
         ::leptoskit_router::Segment::Param("entity_id"),
@@ -2109,6 +2152,23 @@ impl ::leptoskit_router::Render for Route {
             Self::Payees(route) => {
                 let view = ::leptoskit_router::__private::IntoView::into_view(
                     budgets::entity_id::more::payees::Page(route, navigation),
+                );
+                let view = ::leptoskit_router::__private::IntoView::into_view(
+                    budgets::entity_id::layout::Layout(
+                        self,
+                        navigation,
+                        ::leptoskit_router::__private::Fragment::new().with(view),
+                    ),
+                );
+                ::leptoskit_router::__private::IntoView::into_view(
+                    layout::Layout(
+                        ::leptoskit_router::__private::Fragment::new().with(view),
+                    ),
+                )
+            }
+            Self::Plans(route) => {
+                let view = ::leptoskit_router::__private::IntoView::into_view(
+                    budgets::entity_id::more::plans::Page(route, navigation),
                 );
                 let view = ::leptoskit_router::__private::IntoView::into_view(
                     budgets::entity_id::layout::Layout(

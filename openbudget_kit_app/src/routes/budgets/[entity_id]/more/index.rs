@@ -1340,7 +1340,6 @@ pub fn Page(route: &More, navigation: &Navigation) -> Element {
 	let ai_apps = remember_keyed(&(key.clone(), "ai-apps"), || false);
 	let people_open = remember_keyed(&(key.clone(), "people"), || false);
 	let private_open = remember_keyed(&(key.clone(), "private-mode"), || false);
-	let plan_open = remember_keyed(&(key.clone(), "plan"), || false);
 
 	let content = View()
 		.class("w-full gap-8")
@@ -1369,7 +1368,7 @@ pub fn Page(route: &More, navigation: &Navigation) -> Element {
 						.child(ai_connections::section(ai_apps))
 						.child(account(navigation, &session))
 						.child(private_mode::section(private_open))
-						.child(plans::section(plan_open))
+						.child(plans::section(navigation, &route.entity_id))
 						.child(crate::components::budget_picker::worth::settings(&session, &route.entity_id))
 						.child(crate::services::display::options(notes_open)),
 				),
@@ -1401,11 +1400,6 @@ pub fn Page(route: &More, navigation: &Navigation) -> Element {
 			private_open
 				.get()
 				.then(|| private_mode::sheet(&session, private_open)),
-		)
-		.children(
-			plan_open
-				.get()
-				.then(|| plans::sheet(&session, &route.entity_id, plan_open)),
 		)
 		.children(
 			people_open

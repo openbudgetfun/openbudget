@@ -1,15 +1,24 @@
-//! OpenBudget Plus, under Settings: the plan a person holds and how it
-//! renews, or the two plans and the ways to pay for them.
+//! OpenBudget Plus: the plan a person holds and how it renews, or the plans
+//! this server sells and the ways to pay for them here.
 //!
-//! The plan is read only when the sheet opens, so Settings itself sends
-//! nothing more. Card checkout and the Stripe billing portal open in the
-//! browser and come back to Settings.
+//! Everything sold, and every price, comes from the server's offer
+//! (`billing/getOffer`): the page offers a way to pay only when the server
+//! says it can take that payment and record it. A plan is never granted by
+//! the page: after a checkout, a store purchase or a wallet payment the page
+//! reads the plan from the server again, a few times, because the provider's
+//! notice to the server can land after the person is back.
 //!
-//! The payment rails follow the stores' rules, as the earlier app did: on a
-//! phone only the App Store or Google Play is offered, never a card; the
-//! web offers a card or USDC; desktop apps offer a card. LeptosKit has no
-//! in-app purchase plugin yet, so a phone build says store purchases are
-//! unavailable, and the wallet subscription is not in this app yet.
+//! The ways to pay follow the stores' rules, as the earlier app did: on a
+//! phone only the App Store or Google Play, never a card, USDC or a link to
+//! them; the web offers a card or USDC; desktop apps offer a card. Private is
+//! offered only once the server reports privacy mode available.
+//!
+//! Checkout comes back to this page as `…/more/plans?checkout=success` (or
+//! `cancelled`), on the web and through a deep link. That address is never
+//! taken as proof of payment.
+
+mod store;
+pub(crate) mod wallet;
 
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
@@ -18,26 +27,38 @@ use openbudget_api::Entitlement;
 use openbudget_api::EntitlementSource;
 use openbudget_api::EntitlementStatus;
 use openbudget_api::Error;
+use openbudget_api::Offer;
 use openbudget_api::Plan;
+use openbudget_api::PlanOffer;
 use openbudget_api::ServerException;
 use openbudget_messages::En;
 use openbudget_messages::Messages;
+use openbudget_plugin_purchases::Outcome as StoreOutcome;
 
+use self::store::Store;
+#[cfg(test)]
+pub(crate) use self::store::Stub;
+#[cfg(test)]
+pub(crate) use self::store::TEST_STORE;
 use crate::components::calm::Unavailable;
 use crate::components::calm::{self};
 use crate::components::ledger_icons::Icon;
 use crate::components::ledger_layout::chip;
-use crate::components::ledger_layout::icon_button;
-use crate::components::ledger_layout::{self};
 use crate::components::sketch::SketchButton;
 use crate::components::sketch::SketchPrimary;
+use crate::navigation;
 use crate::remember_keyed;
+use crate::routes::Login;
+use crate::routes::More;
+use crate::routes::Navigation;
+use crate::routes::Plans;
+use crate::services::session;
 use crate::services::session::Session;
 use crate::services::session::SessionError;
 use crate::services::tasks;
 use crate::theme::*;
 
-/// Where the app runs, which decides the payment rails it may offer.
+/// Where the app runs, which decides the ways to pay it may offer.
 /// A build constructs only its own platform, so the others look unused.
 #[cfg_attr(not(test), allow(dead_code))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -48,6 +69,12 @@ pub(crate) enum Platform {
 	Desktop,
 }
 
+impl Platform {
+	fn phone(self) -> bool {
+		matches!(self, Self::Ios | Self::Android)
+	}
+}
+
 /// One way to pay.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Rail {
@@ -56,7 +83,7 @@ pub(crate) enum Rail {
 	Solana,
 }
 
-/// The rails a platform may offer, in the order the sheet shows them.
+/// The ways a platform may offer, in the order the page shows them.
 /// Store purchases never appear beside a card or USDC.
 pub(crate) fn rails_for(platform: Platform) -> &'static [Rail] {
 	match platform {
@@ -115,9 +142,17 @@ fn web_origin() -> String {
 		.to_owned();
 }
 
-/// Settings for this budget, where checkout and the portal return.
-fn return_url(entity_id: &str) -> String {
-	format!("{}/budgets/{entity_id}/more", web_origin())
+/// What checkout says when it sends the person back.
+pub(crate) const CHECKOUT_SUCCESS: &str = "success";
+pub(crate) const CHECKOUT_CANCELLED: &str = "cancelled";
+
+/// This page on the web app, where checkout and the portal return.
+fn page_url(entity_id: &str, checkout: Option<&str>) -> String {
+	let base = format!("{}/budgets/{entity_id}/more/plans", web_origin());
+	match checkout {
+		Some(checkout) => format!("{base}?checkout={checkout}"),
+		None => base,
+	}
 }
 
 /// The store's own subscriptions page, where a store plan is changed.
@@ -129,6 +164,11 @@ fn store_management_url(source: EntitlementSource) -> Option<&'static str> {
 	}
 }
 
+/// How many times the page reads the plan after a payment, and how long it
+/// waits before each read.
+const POLL_READS: usize = 5;
+const POLL_WAIT_MS: u32 = 2000;
+
 #[derive(Clone, Debug, PartialEq)]
 enum Mode {
 	Loading,
@@ -136,24 +176,44 @@ enum Mode {
 	Ready(Option<Entitlement>),
 }
 
+/// The server's offer. A failed read sells nothing.
+#[derive(Clone, Debug, PartialEq)]
+enum Offering {
+	Loading,
+	Failed,
+	Ready(Offer),
+}
+
 /// The step that is running.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Action {
+	Load,
 	Checkout,
 	Manage,
 	Refresh,
+	Purchase,
+	Restore,
+	Usdc,
+	Checking,
 }
 
 #[derive(Clone, Copy)]
-struct Sheet {
+struct Page {
 	mode: RwSignal<Mode>,
+	offering: RwSignal<Offering>,
+	/// Whether the server reports privacy mode available, which Private needs.
+	privacy: RwSignal<bool>,
+	store: RwSignal<Store>,
 	choice: RwSignal<Plan>,
 	running: RwSignal<Option<Action>>,
 	problem: RwSignal<Option<String>>,
+	notice: RwSignal<Option<String>>,
 }
 
-/// The Settings section that opens the sheet.
-pub(crate) fn section(open: RwSignal<bool>) -> Element {
+/// The Settings section that opens the page.
+pub(crate) fn section(navigation: &Navigation, entity_id: &str) -> Element {
+	let navigation = navigation.clone();
+	let entity_id = entity_id.to_owned();
 	View()
 		.class("w-full gap-1")
 		.child(calm::section_heading(&En.plan_section_heading()))
@@ -162,20 +222,30 @@ pub(crate) fn section(open: RwSignal<bool>) -> Element {
 				.class("text-sm")
 				.class(TEXT_INK_2),
 		)
-		.child(calm::navigation_row(En.plan_title()).on_press(move || open.set(true)))
+		.child(
+			calm::navigation_row(En.plan_title())
+				.on_press(move || navigation.navigate(Plans::new(entity_id.clone()))),
+		)
 }
 
-fn load(session: Session, sheet: Sheet) {
-	sheet.mode.set(Mode::Loading);
-	tasks::spawn(async move {
-		let result = session
-			.request(|client, token| async move { client.entitlement(&token).await })
-			.await;
-		sheet.mode.try_set(match result {
-			Ok(entitlement) => Mode::Ready(entitlement),
-			Err(_) => Mode::Failed,
-		});
-	});
+/// A gated feature's explanation, with the way to the plans. Show it where
+/// the server refused with `EntitlementRequiredException`; the server is
+/// what gates, never this panel.
+#[allow(dead_code)]
+pub(crate) fn needs_plan(navigation: &Navigation, entity_id: &str, why: &str) -> Element {
+	let navigation = navigation.clone();
+	let entity_id = entity_id.to_owned();
+	View()
+		.test_id("needs-plan")
+		.class("w-full gap-2 rounded-lg px-3 py-3")
+		.class(tone_class("bg", GRAPE.wash))
+		.child(Heading(3, En.plan_needs_plan()).class(DISPLAY).class("text-base"))
+		.child(note(why.to_owned()))
+		.child(
+			SketchButton(En.plan_see_plans())
+				.class("self-start")
+				.on_press(move || navigation.navigate(Plans::new(entity_id.clone()))),
+		)
 }
 
 /// What to say when a step fails, without the server's own words.
@@ -189,22 +259,98 @@ fn failure(error: &SessionError) -> String {
 	}
 }
 
+async fn read_plan(session: &Session) -> Result<Option<Entitlement>, SessionError> {
+	session
+		.request(|client, token| async move { client.entitlement(&token).await })
+		.await
+}
+
+/// Reads the plan, then what the server sells and whether Private can be
+/// sold, one after another. After a checkout comes back paid, it keeps
+/// reading the plan for a little while.
+fn load(session: Session, page: Page, returned: Option<String>) {
+	page.mode.set(Mode::Loading);
+	page.running.set(Some(Action::Load));
+	tasks::spawn(async move {
+		let held = match read_plan(&session).await {
+			Ok(held) => held,
+			Err(_) => {
+				page.mode.try_set(Mode::Failed);
+				page.running.try_set(None);
+				return;
+			}
+		};
+		let holds = held.is_some();
+		page.mode.try_set(Mode::Ready(held));
+		if !holds {
+			read_offer(&session, page).await;
+		}
+		page.running.try_set(None);
+		if !holds && returned.as_deref() == Some(CHECKOUT_SUCCESS) {
+			wait_for_plan(session, page);
+		}
+	});
+}
+
+async fn read_offer(session: &Session, page: Page) {
+	page.offering.try_set(Offering::Loading);
+	let offer = session
+		.request(|client, token| async move { client.billing_offer(&token).await })
+		.await;
+	let Ok(offer) = offer else {
+		page.offering.try_set(Offering::Failed);
+		return;
+	};
+	// Privacy mode's own answer decides whether Private can be sold. A failed
+	// read leaves it unavailable.
+	let privacy = session
+		.request(|client, token| async move { client.private_ai_status(&token).await })
+		.await
+		.is_ok_and(|status| status.available);
+	page.privacy.try_set(privacy);
+	let platform = platform();
+	if platform.phone() {
+		page.store.try_set(Store::Loading);
+		page.offering.try_set(Offering::Ready(offer.clone()));
+		let prepared = store::prepare(&offer, platform, session.account_id()).await;
+		page.store.try_set(prepared);
+	} else {
+		page.offering.try_set(Offering::Ready(offer));
+	}
+}
+
 /// Runs one step at a time; a second press while one runs does nothing.
-fn run(sheet: Sheet, action: Action, step: impl Future<Output = Result<(), String>> + 'static) {
-	if sheet.running.get_untracked().is_some() {
+fn run(page: Page, action: Action, step: impl Future<Output = Result<(), String>> + 'static) {
+	if page.running.get_untracked().is_some() {
 		return;
 	}
-	sheet.running.set(Some(action));
-	sheet.problem.set(None);
+	page.running.set(Some(action));
+	page.problem.set(None);
 	tasks::spawn(async move {
 		let outcome = step.await;
-		if sheet.running.try_get_untracked().is_none() {
+		if page.running.try_get_untracked().is_none() {
 			return;
 		}
-		sheet.running.set(None);
+		page.running.set(None);
 		if let Err(problem) = outcome {
-			sheet.problem.set(Some(problem));
+			page.problem.set(Some(problem));
 		}
+	});
+}
+
+/// Reads the plan a few times, waiting between reads, until it arrives.
+fn wait_for_plan(session: Session, page: Page) {
+	run(page, Action::Checking, async move {
+		for _ in 0..POLL_READS {
+			crate::services::reader::wait(POLL_WAIT_MS).await;
+			if let Ok(Some(held)) = read_plan(&session).await {
+				page.mode.try_set(Mode::Ready(Some(held)));
+				page.notice.try_set(Some(En.plan_now_active().to_owned()));
+				return Ok(());
+			}
+		}
+		page.notice.try_set(Some(En.plan_still_waiting().to_owned()));
+		Ok(())
 	});
 }
 
@@ -214,16 +360,18 @@ async fn open(url: &str) -> Result<(), String> {
 		.map_err(|()| En.plan_failure_failed().to_owned())
 }
 
-fn checkout(session: Session, sheet: Sheet, entity_id: String) {
-	let plan = sheet.choice.get_untracked();
-	run(sheet, Action::Checkout, async move {
-		let back = return_url(&entity_id);
+fn checkout(session: Session, page: Page, entity_id: String) {
+	let plan = page.choice.get_untracked();
+	page.notice.set(None);
+	run(page, Action::Checkout, async move {
+		let success = page_url(&entity_id, Some(CHECKOUT_SUCCESS));
+		let cancel = page_url(&entity_id, Some(CHECKOUT_CANCELLED));
 		let url = session
 			.request(move |client, token| {
-				let back = back.clone();
+				let (success, cancel) = (success.clone(), cancel.clone());
 				async move {
 					client
-						.create_stripe_checkout_for_plan(&token, plan, &back, &back)
+						.create_stripe_checkout_for_plan(&token, plan, &success, &cancel)
 						.await
 				}
 			})
@@ -233,12 +381,22 @@ fn checkout(session: Session, sheet: Sheet, entity_id: String) {
 	});
 }
 
-fn manage(session: Session, sheet: Sheet, entity_id: String, source: EntitlementSource) {
-	run(sheet, Action::Manage, async move {
-		if let Some(url) = store_management_url(source) {
-			return open(url).await;
+fn manage(session: Session, page: Page, entity_id: String, source: EntitlementSource) {
+	run(page, Action::Manage, async move {
+		if let Some(fallback) = store_management_url(source) {
+			// The store's own page for this subscription, when the store on
+			// this phone names one; its general page otherwise.
+			let own = if platform().phone() {
+				store::management_url().await
+			} else {
+				None
+			};
+			let url = own
+				.filter(|url| url.starts_with("https://"))
+				.unwrap_or_else(|| fallback.to_owned());
+			return open(&url).await;
 		}
-		let back = return_url(&entity_id);
+		let back = page_url(&entity_id, None);
 		let url = session
 			.request(move |client, token| {
 				let back = back.clone();
@@ -250,15 +408,118 @@ fn manage(session: Session, sheet: Sheet, entity_id: String, source: Entitlement
 	});
 }
 
-fn refresh(session: Session, sheet: Sheet) {
-	run(sheet, Action::Refresh, async move {
-		let entitlement = session
-			.request(|client, token| async move { client.entitlement(&token).await })
+fn refresh(session: Session, page: Page) {
+	run(page, Action::Refresh, async move {
+		let held = read_plan(&session)
 			.await
 			.map_err(|_| En.plan_load_error().to_owned())?;
-		sheet.mode.try_set(Mode::Ready(entitlement));
+		let holds = held.is_some();
+		page.mode.try_set(Mode::Ready(held));
+		if !holds && matches!(page.offering.get_untracked(), Offering::Failed) {
+			read_offer(&session, page).await;
+		}
 		Ok(())
 	});
+}
+
+fn purchase(session: Session, page: Page, product_id: String) {
+	page.notice.set(None);
+	let after = session.clone();
+	run(page, Action::Purchase, async move {
+		match store::purchase(&product_id).await {
+			Ok(bought) if bought.outcome == StoreOutcome::Purchased => {
+				page.notice.try_set(Some(En.plan_purchased().to_owned()));
+			}
+			Ok(_) => {
+				page.notice
+					.try_set(Some(En.plan_purchase_pending().to_owned()));
+				return Ok(());
+			}
+			Err(openbudget_plugin_purchases::Error::Cancelled) => {
+				return Err(En.plan_purchase_cancelled().to_owned());
+			}
+			Err(openbudget_plugin_purchases::Error::NotAllowed) => {
+				return Err(En.plan_store_cannot_pay().to_owned());
+			}
+			Err(_) => return Err(En.plan_failure_failed().to_owned()),
+		}
+		Ok(())
+	});
+	after_step(after, page, Action::Purchase);
+}
+
+fn restore(session: Session, page: Page) {
+	page.notice.set(None);
+	let after = session.clone();
+	run(page, Action::Restore, async move {
+		let owned = store::restore()
+			.await
+			.map_err(|_| En.plan_failure_failed().to_owned())?;
+		if owned.active_products.is_empty() {
+			page.notice
+				.try_set(Some(En.plan_restore_nothing().to_owned()));
+		} else {
+			page.notice.try_set(Some(En.plan_restored().to_owned()));
+		}
+		Ok(())
+	});
+	after_step(after, page, Action::Restore);
+}
+
+/// Once a store step that may have granted a plan ends, reads the plan until
+/// it arrives.
+fn after_step(session: Session, page: Page, action: Action) {
+	tasks::spawn(async move {
+		while page.running.try_get_untracked() == Some(Some(action)) {
+			crate::services::reader::wait(50).await;
+		}
+		let checking = [En.plan_purchased(), En.plan_restored()];
+		if page
+			.notice
+			.try_get_untracked()
+			.flatten()
+			.is_some_and(|notice| checking.contains(&notice.as_str()))
+		{
+			wait_for_plan(session, page);
+		}
+	});
+}
+
+#[allow(dead_code)]
+fn pay_with_usdc(session: Session, page: Page) {
+	page.notice.set(None);
+	run(page, Action::Usdc, async move {
+		#[cfg(all(target_arch = "wasm32", feature = "web"))]
+		let outcome = wallet::subscribe(&session, &wallet::Injected).await;
+		#[cfg(not(all(target_arch = "wasm32", feature = "web")))]
+		let outcome = {
+			let _ = &session;
+			wallet::Outcome::Unavailable
+		};
+		usdc_outcome(&session, page, outcome).await
+	});
+}
+
+async fn usdc_outcome(session: &Session, page: Page, outcome: wallet::Outcome) -> Result<(), String> {
+	use wallet::Outcome;
+	match outcome {
+		Outcome::Confirmed => {
+			if let Ok(held) = read_plan(session).await {
+				page.mode.try_set(Mode::Ready(held));
+			}
+			page.notice.try_set(Some(En.plan_now_active().to_owned()));
+			Ok(())
+		}
+		Outcome::Sent => {
+			page.notice.try_set(Some(En.plan_usdc_sent().to_owned()));
+			Ok(())
+		}
+		Outcome::NoWallet => Err(En.plan_usdc_no_wallet().to_owned()),
+		Outcome::Rejected => Err(En.plan_usdc_rejected().to_owned()),
+		Outcome::Expired => Err(En.plan_usdc_expired().to_owned()),
+		Outcome::Unavailable => Err(En.plan_failure_unavailable().to_owned()),
+		Outcome::Failed => Err(En.plan_failure_failed().to_owned()),
+	}
 }
 
 /// The day a period ends, such as 1 December 2026.
@@ -271,24 +532,42 @@ fn day(rfc3339: &str) -> String {
 		.unwrap_or_else(|_| rfc3339.to_owned())
 }
 
-/// A list of short headed lines, each behind a mark.
-fn benefits(include_privacy: bool) -> Element {
-	let mut items = vec![
-		(En.plan_benefit_tax_title(), En.plan_benefit_tax_body()),
+/// An amount the server or store priced, masked while amounts are hidden.
+fn money(minor: i64, currency_code: &str) -> String {
+	openbudget_money::format_minor_for_code(minor, currency_code)
+}
+
+/// The included Money guide usage, from the offer.
+fn included(offer: &PlanOffer) -> String {
+	money(offer.included_guide_usage_minor, &offer.currency_code)
+}
+
+/// A list of short headed lines, each behind a mark. What each line claims
+/// is what the server gates: the included Money guide and AI reading draw on
+/// the plan's usage, and wallets are read more often.
+fn benefits(include_privacy: bool, usage: Option<&str>) -> Element {
+	let assistant = usage.map_or_else(
+		|| En.plan_plus_summary().to_owned(),
+		|usage| En.plan_benefit_assistant_body(usage),
+	);
+	let mut items: Vec<(String, String)> = vec![
+		(En.plan_benefit_assistant_title().to_owned(), assistant),
 		(
-			En.plan_benefit_assistant_title(),
-			En.plan_benefit_assistant_body(),
+			En.plan_benefit_reading_title().to_owned(),
+			En.plan_benefit_reading_body().to_owned(),
 		),
-		(En.plan_benefit_agent_title(), En.plan_benefit_agent_body()),
+		(
+			En.plan_benefit_wallets_title().to_owned(),
+			En.plan_benefit_wallets_body().to_owned(),
+		),
 	];
 	if include_privacy {
 		items.push((
-			En.plan_benefit_privacy_title(),
-			En.plan_benefit_privacy_body(),
+			En.plan_benefit_privacy_title().to_owned(),
+			En.plan_benefit_privacy_body().to_owned(),
 		));
 	}
 	let title = En.plan_benefits_title();
-	let items: Vec<(&str, &str)> = items;
 	View()
 		.class("w-full gap-2")
 		.child(Heading(3, title).class(DISPLAY).class("text-base"))
@@ -321,14 +600,33 @@ fn note(text: impl Into<String>) -> Element {
 	Text(text.into()).class("text-sm").class(TEXT_INK_2)
 }
 
-/// The two plans, chosen with a pair of chips.
-fn choose(sheet: Sheet) -> Element {
-	let chosen = sheet.choice.get();
-	let (summary, price) = match chosen {
-		Plan::Plus => (En.plan_plus_summary(), En.plan_plus_price()),
-		Plan::Private => (En.plan_private_summary(), En.plan_private_price()),
+fn plan_name(plan: Plan) -> &'static str {
+	match plan {
+		Plan::Plus => En.plan_plus_name(),
+		Plan::Private => En.plan_private_name(),
+	}
+}
+
+/// Why `plan` cannot be bought here at all, before looking at a way to pay.
+fn plan_blocked(page: Page, plan: Plan) -> Option<&'static str> {
+	(plan == Plan::Private && !page.privacy.get()).then(|| En.plan_private_not_yet())
+}
+
+/// The plans the server sells, chosen with a pair of chips, with the
+/// chosen plan's price: the store's own on a phone, the server's elsewhere.
+fn choose(page: Page, offer: &Offer, store: &Store) -> Element {
+	let platform = platform();
+	let sold: Vec<Plan> = [Plan::Plus, Plan::Private]
+		.into_iter()
+		.filter(|plan| offer.plan(*plan).is_some())
+		.collect();
+	let chosen = page.choice.get();
+	let chosen = if sold.contains(&chosen) {
+		chosen
+	} else {
+		sold.first().copied().unwrap_or(Plan::Plus)
 	};
-	View()
+	let mut block = View()
 		.class("w-full gap-2")
 		.child(calm::section_heading(&En.plan_choose_heading()))
 		.child(
@@ -336,34 +634,63 @@ fn choose(sheet: Sheet) -> Element {
 				.role(Role::Group)
 				.aria_label(En.plan_choose_heading())
 				.class("flex-row flex-wrap gap-2")
-				.children([Plan::Plus, Plan::Private].map(|plan| {
-					let name = match plan {
-						Plan::Plus => En.plan_plus_name(),
-						Plan::Private => En.plan_private_name(),
-					};
+				.children(sold.iter().map(|plan| {
+					let plan = *plan;
+					let name = plan_name(plan);
 					chip(name, name.to_owned(), chosen == plan, None)
-						.on_press(move || sheet.choice.set(plan))
+						.on_press(move || page.choice.set(plan))
 				})),
-		)
+		);
+	let Some(sold) = offer.plan(chosen) else {
+		return block;
+	};
+	let store_price = platform
+		.phone()
+		.then(|| store.product(chosen))
+		.flatten()
+		.and_then(|product| {
+			let decimals = openbudget_money::currency_decimals_for_code(&product.currency_code);
+			Some(money(product.price_minor(decimals)?, &product.currency_code))
+		});
+	let price = store_price.unwrap_or_else(|| money(sold.price_minor, &sold.currency_code));
+	let summary = match chosen {
+		Plan::Plus => En.plan_plus_summary(),
+		Plan::Private => En.plan_private_summary(),
+	};
+	block = block
 		.child(
-			Text(price)
+			Text(En.plan_price_per_month(&price))
 				.test_id("plan-price")
 				.class(FIGURES)
 				.class("text-2xl"),
 		)
 		.child(note(summary))
-		.child(note(En.plan_included_usage()))
-		.child(note(En.plan_price_note()))
+		.child(note(En.plan_included_usage(&included(sold))))
+		.child(note(En.plan_price_note()));
+	if let Some(why) = plan_blocked(page, chosen) {
+		block = block.child(note(why));
+	}
+	block
 }
 
-/// The ways to pay on this platform, each a button with a plain note.
-fn rails(session: &Session, sheet: Sheet, entity_id: &str) -> Element {
+/// The ways to pay on this platform, each a button with a plain note. A
+/// way the server cannot take stays visible, switched off with its reason.
+fn rails(session: &Session, page: Page, entity_id: &str, offer: &Offer, store: &Store) -> Element {
 	let platform = platform();
-	let running = sheet.running.get();
+	let running = page.running.get();
 	let waiting = running.map(|_| En.plan_busy());
+	let chosen = page.choice.get();
+	let sold = offer.plan(chosen);
+	let blocked = plan_blocked(page, chosen);
 	let mut block = View()
 		.class("w-full gap-3")
 		.child(calm::section_heading(&En.plan_choose_rail()));
+	let nothing_sold = sold.is_none_or(|sold| {
+		!sold.card && !sold.usdc && sold.store_products.is_empty()
+	});
+	if nothing_sold && blocked.is_none() {
+		block = block.child(note(En.plan_server_no_purchases()));
+	}
 	for rail in rails_for(platform) {
 		block = block.child(match rail {
 			Rail::Card => {
@@ -374,48 +701,113 @@ fn rails(session: &Session, sheet: Sheet, entity_id: &str) -> Element {
 				} else {
 					En.plan_stripe_button()
 				};
+				let off = blocked
+					.or_else(|| (!sold.is_some_and(|sold| sold.card)).then(|| En.plan_card_not_set_up()))
+					.or(waiting);
 				View()
 					.class("w-full gap-1")
 					.child(
 						SketchPrimary(label)
 							.class("max-w-[16rem]")
-							.unavailable(waiting.clone())
-							.on_press(move || checkout(session.clone(), sheet, entity_id.clone())),
+							.unavailable(off)
+							.on_press(move || checkout(session.clone(), page, entity_id.clone())),
 					)
-					.child(note(En.plan_stripe_note()))
+					.child(note(off.filter(|_| running.is_none()).unwrap_or(En.plan_stripe_note())))
 			}
-			Rail::Solana => View()
-				.class("w-full gap-1")
-				.child(
-					SketchButton(En.plan_solana_button())
-						.class("max-w-[16rem]")
-						.unavailable(Some(En.plan_solana_unavailable())),
-				)
-				.child(note(En.plan_solana_unavailable())),
-			Rail::Store => View()
-				.class("w-full gap-1")
-				.child(
-					SketchPrimary(if platform == Platform::Ios {
-						En.plan_store_apple_button()
-					} else {
-						En.plan_store_google_button()
-					})
-					.class("max-w-[16rem]")
-					.unavailable(Some(En.plan_store_unavailable())),
-				)
-				.child(note(En.plan_store_unavailable())),
+			Rail::Solana => {
+				let session = session.clone();
+				let off = blocked
+					.or_else(|| (!sold.is_some_and(|sold| sold.usdc)).then(|| En.plan_usdc_not_set_up()))
+					.or_else(|| (!wallet::present()).then(|| En.plan_usdc_no_wallet()))
+					.or_else(|| (!wallet::SUBSCRIBE_BUILT).then(|| En.plan_solana_unavailable()))
+					.or(waiting);
+				View()
+					.class("w-full gap-1")
+					.child(
+						SketchButton(En.plan_solana_button())
+							.class("max-w-[16rem]")
+							.unavailable(off)
+							.on_press(move || pay_with_usdc(session.clone(), page)),
+					)
+					.children(off.filter(|_| running.is_none()).map(note))
+			}
+			Rail::Store => store_rail(session, page, platform, store, blocked, waiting),
 		});
 	}
-	if platform == Platform::Desktop {
+	if platform == Platform::Desktop || (platform == Platform::Web && sold.is_some_and(|sold| sold.card)) {
 		let session = session.clone();
 		block = block
 			.child(
 				SketchButton(En.plan_refresh_button())
 					.class("max-w-[16rem]")
 					.unavailable(waiting)
-					.on_press(move || refresh(session.clone(), sheet)),
+					.on_press(move || refresh(session.clone(), page)),
 			)
 			.child(note(En.plan_refresh_note()));
+	}
+	block
+}
+
+fn store_rail(
+	session: &Session,
+	page: Page,
+	platform: Platform,
+	store: &Store,
+	blocked: Option<&'static str>,
+	waiting: Option<&'static str>,
+) -> Element {
+	let chosen = page.choice.get();
+	let running = page.running.get();
+	let product = store.product(chosen).map(|product| product.id.clone());
+	let reason = match store {
+		Store::Idle | Store::Loading => Some(En.plan_store_loading()),
+		Store::NotSetUp => Some(En.plan_store_not_set_up()),
+		Store::CannotPay => Some(En.plan_store_cannot_pay()),
+		Store::Ready(_) if product.is_none() => Some(En.plan_store_no_product()),
+		Store::Ready(_) => None,
+	};
+	let off = blocked.or(reason).or(waiting);
+	let store_name = if platform == Platform::Ios {
+		En.plan_source_app_store()
+	} else {
+		En.plan_source_play_store()
+	};
+	let label = if running == Some(Action::Purchase) {
+		En.plan_opening()
+	} else if platform == Platform::Ios {
+		En.plan_store_apple_button()
+	} else {
+		En.plan_store_google_button()
+	};
+	let buy = {
+		let session = session.clone();
+		SketchPrimary(label)
+			.class("max-w-[16rem]")
+			.unavailable(off)
+			.on_press(move || {
+				if let Some(product) = product.clone() {
+					purchase(session.clone(), page, product);
+				}
+			})
+	};
+	let mut block = View()
+		.class("w-full gap-1")
+		.child(buy)
+		.child(note(
+			off.filter(|_| running.is_none())
+				.map_or_else(|| En.plan_store_price_note(store_name), str::to_owned),
+		));
+	// Restoring needs the store set up, not a product for the chosen plan.
+	if matches!(store, Store::Ready(_)) {
+		let session = session.clone();
+		block = block
+			.child(
+				SketchButton(En.plan_restore())
+					.class("mt-2 max-w-[16rem]")
+					.unavailable(waiting)
+					.on_press(move || restore(session.clone(), page)),
+			)
+			.child(note(En.plan_restore_note()));
 	}
 	block
 }
@@ -439,10 +831,22 @@ fn source_name(source: EntitlementSource) -> &'static str {
 	}
 }
 
+/// How a held plan is changed or cancelled from here: the Stripe portal,
+/// the store's own page, or nothing for a wallet plan. A phone never links
+/// out to card billing.
+fn manage_here(platform: Platform, source: EntitlementSource) -> bool {
+	match source {
+		EntitlementSource::Stripe => !platform.phone(),
+		EntitlementSource::AppStore | EntitlementSource::PlayStore => true,
+		EntitlementSource::Solana | EntitlementSource::Unknown => false,
+	}
+}
+
 /// The plan already held: its status, when it renews or ends, and where it
 /// is managed.
-fn held(session: &Session, sheet: Sheet, entity_id: &str, entitlement: &Entitlement) -> Element {
-	let running = sheet.running.get();
+fn held(session: &Session, page: Page, entity_id: &str, entitlement: &Entitlement) -> Element {
+	let platform = platform();
+	let running = page.running.get();
 	let waiting = running.map(|_| En.plan_busy());
 	let (word, hue) = status_word(entitlement.status);
 	let end = day(&entitlement.current_period_end);
@@ -479,13 +883,13 @@ fn held(session: &Session, sheet: Sheet, entity_id: &str, entitlement: &Entitlem
 		EntitlementSource::AppStore | EntitlementSource::PlayStore => {
 			card = card.child(note(En.plan_manage_store_body()));
 		}
+		EntitlementSource::Stripe if platform.phone() => {
+			card = card.child(note(En.plan_manage_on_web()));
+		}
 		_ => {}
 	}
 	let mut actions = View().class("flex-row flex-wrap gap-2");
-	if matches!(
-		entitlement.source,
-		EntitlementSource::Stripe | EntitlementSource::AppStore | EntitlementSource::PlayStore
-	) {
+	if manage_here(platform, entitlement.source) {
 		let session = session.clone();
 		let entity_id = entity_id.to_owned();
 		let source = entitlement.source;
@@ -496,86 +900,151 @@ fn held(session: &Session, sheet: Sheet, entity_id: &str, entitlement: &Entitlem
 		};
 		actions = actions.child(
 			SketchPrimary(label)
-				.unavailable(waiting.clone())
-				.on_press(move || manage(session.clone(), sheet, entity_id.clone(), source)),
+				.unavailable(waiting)
+				.on_press(move || manage(session.clone(), page, entity_id.clone(), source)),
 		);
 	}
 	let session = session.clone();
 	actions = actions.child(
 		SketchButton(En.plan_refresh_button())
 			.unavailable(waiting)
-			.on_press(move || refresh(session.clone(), sheet)),
+			.on_press(move || refresh(session.clone(), page)),
 	);
 	View()
 		.class("w-full gap-4")
 		.child(card)
 		.child(actions)
-		.child(benefits(entitlement.plan() == Plan::Private))
+		.child(benefits(entitlement.plan() == Plan::Private, None))
 }
 
-fn offer(session: &Session, sheet: Sheet, entity_id: &str) -> Element {
-	View()
-		.class("w-full gap-5")
-		.child(
+fn offer(session: &Session, page: Page, entity_id: &str) -> Element {
+	let head = View()
+		.class("w-full gap-1")
+		.child(Heading(3, En.plan_hero_headline()).class(DISPLAY).class("text-xl"))
+		.child(note(En.plan_hero_body()));
+	let body = match page.offering.get() {
+		Offering::Loading => calm::status(En.plan_loading()),
+		Offering::Failed => {
+			let session = session.clone();
+			calm::error_retry(En.plan_offer_failed(), move || {
+				let session = session.clone();
+				tasks::spawn(async move { read_offer(&session, page).await });
+			})
+		}
+		Offering::Ready(offer) => {
+			let store = page.store.get();
+			let chosen = page.choice.get();
+			let usage = offer.plan(chosen).map(included);
+			let card_or_usdc = offer
+				.plan(chosen)
+				.filter(|_| !platform().phone())
+				.map(|sold| sold.currency_code.clone());
 			View()
-				.class("w-full gap-1")
-				.child(Heading(3, En.plan_hero_headline()).class(DISPLAY).class("text-xl"))
-				.child(note(En.plan_hero_body())),
-		)
-		.child(choose(sheet))
-		.child(benefits(sheet.choice.get() == Plan::Private))
-		.child(rails(session, sheet, entity_id))
+				.class("w-full gap-5")
+				.child(choose(page, &offer, &store))
+				.child(benefits(chosen == Plan::Private, usage.as_deref()))
+				.child(rails(session, page, entity_id, &offer, &store))
+				.children(card_or_usdc.map(|currency| {
+					Text(En.plan_price_currency_note(&currency))
+						.class("text-sm")
+						.class(TEXT_INK_3)
+				}))
+		}
+	};
+	View().class("w-full gap-5").child(head).child(body)
 }
 
-/// The sheet: the plan held, or the plans and the ways to pay.
-pub(crate) fn sheet(session: &Session, entity_id: &str, open: RwSignal<bool>) -> Element {
+/// The plan page.
+pub(crate) fn page(route: &Plans, navigation: &Navigation) -> Element {
+	let Some(session) = session::current() else {
+		return Alert(session::unavailable_message()).class(GUTTER);
+	};
+	if !session.is_signed_in() && !session.credentials_expired() {
+		navigation.replace(Login);
+		return View();
+	}
 	let generation = session.generation();
-	let sheet = Sheet {
-		mode: remember_keyed(&(generation, "plan"), || Mode::Loading),
-		choice: remember_keyed(&(generation, "plan-choice"), || Plan::Plus),
-		running: remember_keyed(&(generation, "plan-running"), || None::<Action>),
-		problem: remember_keyed(&(generation, "plan-problem"), || None::<String>),
+	let key = (&route.entity_id, generation, "plans");
+	let returned = route
+		.checkout
+		.clone()
+		.filter(|checkout| [CHECKOUT_SUCCESS, CHECKOUT_CANCELLED].contains(&checkout.as_str()));
+	let page = Page {
+		mode: remember_keyed(&(key, "mode"), || Mode::Loading),
+		offering: remember_keyed(&(key, "offer"), || Offering::Loading),
+		privacy: remember_keyed(&(key, "privacy"), || false),
+		store: remember_keyed(&(key, "store"), || Store::Idle),
+		choice: remember_keyed(&(key, "choice"), || Plan::Plus),
+		running: remember_keyed(&(key, "running"), || None::<Action>),
+		problem: remember_keyed(&(key, "problem"), || None::<String>),
+		notice: remember_keyed(&(key, "notice"), || {
+			returned.as_deref().map(|checkout| {
+				if checkout == CHECKOUT_SUCCESS {
+					En.plan_checkout_success().to_owned()
+				} else {
+					En.plan_checkout_cancelled().to_owned()
+				}
+			})
+		}),
 	};
 	{
 		let session = session.clone();
-		remember_keyed(&(generation, "plan-load"), move || {
-			load(session, sheet);
+		let returned = returned.clone();
+		remember_keyed(&(key, "load"), move || {
+			load(session, page, returned);
 			true
 		});
 	}
-	let header = View()
-		.class("flex-row items-center justify-between gap-2")
-		.child(Heading(2, En.plan_title()).class(DISPLAY).class("text-xl"))
-		.child(icon_button(&En.plan_close(), Icon::Close).on_press(move || open.set(false)));
-	let state = match sheet.mode.get() {
+	// Back from the browser or the store: read the plan again.
+	if crate::services::foreground::came_back(&(key, "back")) && page.running.get_untracked().is_none() {
+		refresh(session.clone(), page);
+	}
+
+	let back = {
+		let navigation = navigation.clone();
+		let entity_id = route.entity_id.clone();
+		calm::back_action(En.plan_back()).on_press(move || {
+			navigation::return_to(
+				&navigation,
+				More {
+					entity_id: entity_id.clone(),
+				},
+			)
+		})
+	};
+	let state = match page.mode.get() {
 		Mode::Loading => calm::status(En.plan_loading()),
 		Mode::Failed => {
 			let session = session.clone();
-			calm::error_retry(En.plan_load_error(), move || load(session.clone(), sheet))
+			let returned = returned.clone();
+			calm::error_retry(En.plan_load_error(), move || {
+				load(session.clone(), page, returned.clone());
+			})
 		}
-		Mode::Ready(None) => offer(session, sheet, entity_id),
-		Mode::Ready(Some(entitlement)) => held(session, sheet, entity_id, &entitlement),
+		Mode::Ready(None) => offer(&session, page, &route.entity_id),
+		Mode::Ready(Some(entitlement)) => held(&session, page, &route.entity_id, &entitlement),
 	};
-	let body = View()
-		.class("gap-5")
-		.children(sheet.problem.get().map(|message| {
+	let body = calm::column("max-w-[44rem]")
+		.class("gap-5 pb-6")
+		.class(GUTTER)
+		.child(back.class("self-start"))
+		.child(calm::title_in(En.plan_title(), GRAPE))
+		.children(page.notice.get().map(|message| {
+			Text(message)
+				.role(Role::Status)
+				.test_id("plan-notice")
+				.class("text-sm font-semibold")
+		}))
+		.children(page.problem.get().map(|message| {
 			Alert(message)
 				.class("text-sm")
 				.class(TEXT_OVERSPENT_PEN)
 		}))
-		.child(state)
-		.child(
-			Text(En.plan_price_currency_note())
-				.class("text-sm")
-				.class(TEXT_INK_3),
-		);
-	ledger_layout::sheet(
-		&En.plan_title(),
-		"settings-plan",
-		ledger_layout::Form::Full,
-		ledger_layout::Parts::new(ledger_layout::pane(body)).header(header),
-		move || open.set(false),
-	)
+		.child(state);
+	View()
+		.class("h-full w-full")
+		.class(BG_PAPER)
+		.child(ScrollView().class("h-full w-full shrink-0").child(body))
 }
 
 #[cfg(test)]
@@ -601,5 +1070,27 @@ mod tests {
 		assert!(store_management_url(EntitlementSource::AppStore).is_some());
 		assert!(store_management_url(EntitlementSource::PlayStore).is_some());
 		assert!(store_management_url(EntitlementSource::Stripe).is_none());
+	}
+
+	#[test]
+	fn a_card_plan_is_never_managed_by_a_link_out_from_a_phone() {
+		assert!(!manage_here(Platform::Ios, EntitlementSource::Stripe));
+		assert!(!manage_here(Platform::Android, EntitlementSource::Stripe));
+		assert!(manage_here(Platform::Web, EntitlementSource::Stripe));
+		assert!(manage_here(Platform::Desktop, EntitlementSource::Stripe));
+		assert!(manage_here(Platform::Ios, EntitlementSource::AppStore));
+		assert!(!manage_here(Platform::Web, EntitlementSource::Solana));
+	}
+
+	#[test]
+	fn checkout_comes_back_to_this_page() {
+		assert_eq!(
+			page_url("home", Some(CHECKOUT_SUCCESS)),
+			"https://app.openbudget.test/budgets/home/more/plans?checkout=success"
+		);
+		assert_eq!(
+			page_url("home", None),
+			"https://app.openbudget.test/budgets/home/more/plans"
+		);
 	}
 }

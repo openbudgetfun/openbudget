@@ -1,20 +1,30 @@
-//! OpenBudget Plus under Settings against a stub server: the plans and the
-//! ways to pay each platform may offer, card checkout and the billing portal
-//! opened in the browser, a store plan managed in its store, and every state
-//! a held plan can be in.
+//! The plan page against a stub server and a stub store: what the server
+//! sells and how each platform may pay for it, card checkout and its return,
+//! the phone stores, the USDC rail kept off, and every state a held plan can
+//! be in.
 
 use leptoskit_testing::Finder;
 use leptoskit_testing::WidgetTester;
+use openbudget_plugin_purchases::Customer;
+use openbudget_plugin_purchases::Error as StoreError;
+use openbudget_plugin_purchases::Outcome;
+use openbudget_plugin_purchases::Product;
+use openbudget_plugin_purchases::Purchase;
 use serde_json::Value;
 use serde_json::json;
 use tokio::task::LocalSet;
 
 use crate::components::plans::Platform;
+use crate::components::plans::Stub;
 use crate::components::plans::TEST_PLATFORM;
+use crate::components::plans::TEST_STORE;
 use crate::routes::More;
+use crate::routes::Plans;
 use crate::test_api::*;
 
-const BACK: &str = "https://app.openbudget.test/budgets/home/more";
+const PAGE: &str = "https://app.openbudget.test/budgets/home/more/plans";
+const PLUS: &str = "openbudget_plus_monthly";
+const PRIVATE: &str = "openbudget_private_monthly";
 
 fn household() -> Value {
 	json!({
@@ -36,28 +46,133 @@ fn entitlement(source: &str, status: &str, plan: &str) -> Value {
 	})
 }
 
-/// Mounts Settings on a phone-sized window on this platform, opens the plan
-/// sheet and answers its one read.
-async fn opened(api: &mut Fixture, platform: Platform, held: Value) -> WidgetTester {
+/// How a test server is set up to take payment.
+#[derive(Clone, Copy, Default)]
+struct Rails {
+	card: bool,
+	usdc: bool,
+	store: bool,
+}
+
+const EVERY_RAIL: Rails = Rails {
+	card: true,
+	usdc: true,
+	store: true,
+};
+
+fn plan_offer(plan_id: &str, price_minor: i64, rails: Rails, product: &str) -> Value {
+	json!({
+		"planId": plan_id, "priceMinor": price_minor, "currencyCode": "USD",
+		"interval": "month", "includedGuideUsageMinor": 500,
+		"includesPrivacy": plan_id == PRIVATE,
+		"card": rails.card, "usdc": rails.usdc && plan_id == PLUS,
+		"storeProducts": if rails.store { json!([product]) } else { json!([]) },
+	})
+}
+
+fn offer(rails: Rails) -> Value {
+	json!({
+		"plans": [
+			plan_offer(PLUS, 2000, rails, "ob_plus_monthly"),
+			plan_offer(PRIVATE, 3000, rails, "ob_private_monthly"),
+		],
+		"store": if rails.store {
+			json!({"appleApiKey": "appl_public", "googleApiKey": "goog_public"})
+		} else {
+			json!({})
+		},
+	})
+}
+
+fn privacy(available: bool) -> Value {
+	json!({
+		"available": available, "entitled": false, "enabled": false, "models": [],
+		"maxOutputTokens": 0, "relayPath": "/private-ai"
+	})
+}
+
+fn product(id: &str, price_micros: i64, currency_code: &str) -> Product {
+	Product {
+		id: id.into(),
+		price_micros,
+		currency_code: currency_code.into(),
+		price_text: String::new(),
+		period: Some("P1M".into()),
+	}
+}
+
+/// A store account that may pay, selling both plans in pounds.
+fn store() -> Stub {
+	Stub {
+		products: vec![
+			product("ob_plus_monthly", 19_990_000, "GBP"),
+			product("ob_private_monthly:monthly", 29_990_000, "GBP"),
+		],
+		..Stub::default()
+	}
+}
+
+fn store_calls() -> Vec<String> {
+	TEST_STORE.with_borrow(|store| store.as_ref().map(|store| store.calls.clone()).unwrap_or_default())
+}
+
+/// The next request that is not the budget's own read, which is answered.
+async fn next(api: &mut Fixture) -> Request {
+	loop {
+		let request = api.next().await;
+		if request.path == "entity/get" {
+			request.reply(household());
+			continue;
+		}
+		return request;
+	}
+}
+
+async fn expect(api: &mut Fixture, path: &str, body: Value) -> Request {
+	let request = next(api).await;
+	assert_eq!(request.path, path);
+	assert_eq!(request.token.as_deref(), Some("Bearer test-token"));
+	assert_eq!(request.body, body, "body of {path}");
+	request
+}
+
+/// Opens the plan page on this platform, coming back from checkout when
+/// `checkout` says so, and answers its plan read.
+async fn opened_with(
+	api: &mut Fixture,
+	platform: Platform,
+	checkout: Option<&str>,
+	held: Value,
+) -> WidgetTester {
 	TEST_PLATFORM.set(platform);
 	let (mut tester, _) = mount(
 		api.session.clone(),
-		More {
+		Plans {
 			entity_id: "home".into(),
+			checkout: checkout.map(str::to_owned),
 		},
 	);
 	resize(&mut tester, 390.0, 3200.0);
-	api.expect("entity/get", Some("test-token"), json!({"entityId": "home"}))
-		.await
-		.reply(household());
-	wait_for(&mut tester, "Your plan").await;
-	api.quiet().await;
-
-	press(&mut tester, &button("OpenBudget Plus")).await;
-	api.expect("billing/getEntitlement", Some("test-token"), json!({}))
-		.await
-		.reply(held);
+	expect(api, "billing/getEntitlement", json!({})).await.reply(held);
 	tester
+}
+
+/// Opens the page without a plan and answers what the server sells.
+async fn offered(api: &mut Fixture, platform: Platform, rails: Rails, private: bool) -> WidgetTester {
+	let tester = opened_with(api, platform, None, Value::Null).await;
+	answer_offer(api, rails, private).await;
+	tester
+}
+
+async fn answer_offer(api: &mut Fixture, rails: Rails, private: bool) {
+	expect(api, "billing/getOffer", json!({})).await.reply(offer(rails));
+	expect(api, "privateAi/status", json!({}))
+		.await
+		.reply(privacy(private));
+}
+
+async fn opened(api: &mut Fixture, platform: Platform, held: Value) -> WidgetTester {
+	opened_with(api, platform, None, held).await
 }
 
 /// Waits for the browser to be asked to open a page, and returns the pages.
@@ -75,40 +190,83 @@ async fn opened_pages(tester: &mut WidgetTester) -> Vec<String> {
 	crate::receipt_entry::TEST_OPENED.take().unwrap()
 }
 
-/// Without a plan the web shows both plans, card checkout and the USDC rail
-/// this app cannot use yet. Choosing Private checks out that plan and comes
-/// back to Settings.
+fn off(tester: &WidgetTester, name: &str) {
+	let control = tester.find(&button(name)).unwrap();
+	assert_eq!(control.props.enabled, Some(false), "{name} should be off");
+}
+
+fn on(tester: &WidgetTester, name: &str) {
+	let control = tester.find(&button(name)).unwrap();
+	assert_ne!(control.props.enabled, Some(false), "{name} should be on");
+}
+
+/// More's plan section opens the page, which reads the plan.
 #[tokio::test]
-async fn the_web_offers_both_plans_and_checks_out_the_chosen_one() {
+async fn more_opens_the_plan_page() {
 	LocalSet::new()
 		.run_until(async {
 			let mut api = Fixture::new().await;
-			let mut tester = opened(&mut api, Platform::Web, Value::Null).await;
+			let (mut tester, navigation) = mount(
+				api.session.clone(),
+				More {
+					entity_id: "home".into(),
+				},
+			);
+			resize(&mut tester, 390.0, 3200.0);
+			wait_for(&mut tester, "Your plan").await;
+			press(&mut tester, &button("OpenBudget Plus")).await;
+			expect(&mut api, "billing/getEntitlement", json!({}))
+				.await
+				.reply(Value::Null);
+			answer_offer(&mut api, Rails::default(), false).await;
 			wait_for(&mut tester, "Get more from every envelope").await;
-			tester.find(&Finder::text("$20 a month")).unwrap();
-			absent(&tester, &Finder::text("Privacy mode, with Private"));
+			assert_eq!(navigation.current(), Plans::new("home").into());
+			press(&mut tester, &button("Back to More")).await;
+			wait_gone(&mut tester, &Finder::text("Get more from every envelope")).await;
+		})
+		.await;
+}
+
+/// The web shows the server's prices and benefits, and both plans when
+/// privacy mode is available. Choosing Private checks out that plan, and
+/// checkout comes back to this page.
+#[tokio::test]
+async fn the_web_sells_the_servers_plans_and_checks_out_the_chosen_one() {
+	LocalSet::new()
+		.run_until(async {
+			let mut api = Fixture::new().await;
+			let mut tester = offered(&mut api, Platform::Web, EVERY_RAIL, true).await;
+			wait_for(&mut tester, "$20.00 a month").await;
 			tester
-				.find(&Finder::text("OpenBudget Plus is billed in US dollars."))
+				.find(&Finder::text("$5.00 of Money guide usage included every month"))
 				.unwrap();
-			let usdc = tester.find(&button("Pay with USDC")).unwrap();
-			assert_eq!(usdc.props.enabled, Some(false));
+			tester
+				.find(&Finder::text(
+					"Ask about your money, with $5.00 of usage included each month.",
+				))
+				.unwrap();
+			tester.find(&Finder::text("Billed in USD.")).unwrap();
+			absent(&tester, &Finder::text("Privacy mode, with Private"));
+			on(&tester, "Pay with card");
+			// The wallet transaction is not built, so USDC stays off even here.
+			off(&tester, "Pay with USDC");
 			crate::components::calm::assert_disabled_controls_say_why(&tester);
 
 			press(&mut tester, &button("Private")).await;
-			wait_for(&mut tester, "$30 a month").await;
+			wait_for(&mut tester, "$30.00 a month").await;
 			tester
 				.find(&Finder::text("Privacy mode, with Private"))
 				.unwrap();
 
 			crate::receipt_entry::TEST_OPENED.set(Some(Vec::new()));
 			press(&mut tester, &button("Pay with card")).await;
-			api.expect(
+			expect(
+				&mut api,
 				"billing/createStripeCheckoutForPlan",
-				Some("test-token"),
 				json!({
-					"planId": "openbudget_private_monthly",
-					"successUrl": BACK,
-					"cancelUrl": BACK,
+					"planId": PRIVATE,
+					"successUrl": format!("{PAGE}?checkout=success"),
+					"cancelUrl": format!("{PAGE}?checkout=cancelled"),
 				}),
 			)
 			.await
@@ -122,18 +280,85 @@ async fn the_web_offers_both_plans_and_checks_out_the_chosen_one() {
 		.await;
 }
 
-/// A rail the server has not set up says so, and nothing opens.
+/// Private is not sold until the server reports privacy mode available.
+#[tokio::test]
+async fn private_waits_for_privacy_mode() {
+	LocalSet::new()
+		.run_until(async {
+			let mut api = Fixture::new().await;
+			let mut tester = offered(&mut api, Platform::Web, EVERY_RAIL, false).await;
+			wait_for(&mut tester, "$20.00 a month").await;
+			press(&mut tester, &button("Private")).await;
+			wait_for(
+				&mut tester,
+				"Privacy mode isn't available on this server yet, so Private can't be bought here \
+				 yet.",
+			)
+			.await;
+			off(&tester, "Pay with card");
+			crate::components::calm::assert_disabled_controls_say_why(&tester);
+			api.quiet().await;
+		})
+		.await;
+}
+
+/// A server with no way to take payment says so, and nothing can be pressed
+/// to buy.
+#[tokio::test]
+async fn a_server_without_payments_sells_nothing() {
+	LocalSet::new()
+		.run_until(async {
+			let mut api = Fixture::new().await;
+			let mut tester = offered(&mut api, Platform::Web, Rails::default(), true).await;
+			wait_for(&mut tester, "Purchases are not available on this server.").await;
+			tester.find(&Finder::text("$20.00 a month")).unwrap();
+			off(&tester, "Pay with card");
+			off(&tester, "Pay with USDC");
+			absent(&tester, &button("I've paid, refresh"));
+			tester
+				.find(&Finder::text("Paying by card is not set up on this server."))
+				.unwrap();
+			crate::components::calm::assert_disabled_controls_say_why(&tester);
+			api.quiet().await;
+		})
+		.await;
+}
+
+/// A failed read of the offer sells nothing and offers a retry.
+#[tokio::test]
+async fn a_failed_offer_sells_nothing_until_it_answers() {
+	LocalSet::new()
+		.run_until(async {
+			let mut api = Fixture::new().await;
+			let mut tester = opened(&mut api, Platform::Web, Value::Null).await;
+			next(&mut api).await.fail(500, json!({}));
+			wait_for(
+				&mut tester,
+				"Could not check how this server takes payment. Nothing can be bought until it \
+				 answers.",
+			)
+			.await;
+			absent(&tester, &button("Pay with card"));
+			press(&mut tester, &button("Retry")).await;
+			answer_offer(&mut api, EVERY_RAIL, false).await;
+			wait_enabled(&mut tester, &button("Pay with card")).await;
+			api.quiet().await;
+		})
+		.await;
+}
+
+/// A rail the server turns down at checkout says so, and nothing opens.
 #[tokio::test]
 async fn a_rail_the_server_cannot_use_says_so() {
 	LocalSet::new()
 		.run_until(async {
 			let mut api = Fixture::new().await;
-			let mut tester = opened(&mut api, Platform::Web, Value::Null).await;
-			wait_for(&mut tester, "Get more from every envelope").await;
+			let mut tester = offered(&mut api, Platform::Web, EVERY_RAIL, false).await;
+			wait_for(&mut tester, "$20.00 a month").await;
 
 			crate::receipt_entry::TEST_OPENED.set(Some(Vec::new()));
 			press(&mut tester, &button("Pay with card")).await;
-			api.next().await.fail(
+			next(&mut api).await.fail(
 				503,
 				json!({
 					"code": "BillingRailUnavailableException",
@@ -153,22 +378,97 @@ async fn a_rail_the_server_cannot_use_says_so() {
 		.await;
 }
 
-/// A phone offers only its own store, never a card or USDC.
+/// A browser with a wallet still keeps USDC off with its reason; one without
+/// says no wallet was found.
 #[tokio::test]
-async fn a_phone_offers_only_its_store() {
+async fn usdc_stays_off_with_its_reason() {
 	LocalSet::new()
 		.run_until(async {
 			let mut api = Fixture::new().await;
-			let mut tester = opened(&mut api, Platform::Ios, Value::Null).await;
-			wait_for(&mut tester, "Get more from every envelope").await;
-			let store = tester
-				.find(&button("Subscribe in the App Store"))
-				.unwrap();
-			assert_eq!(store.props.enabled, Some(false));
-			absent(&tester, &button("Pay with card"));
-			absent(&tester, &button("Pay with USDC"));
-			absent(&tester, &button("Subscribe on Google Play"));
-			crate::components::calm::assert_disabled_controls_say_why(&tester);
+			let mut tester = offered(&mut api, Platform::Web, EVERY_RAIL, false).await;
+			wait_for(&mut tester, "No Solana wallet was found in this browser.").await;
+			off(&tester, "Pay with USDC");
+			drop(tester);
+
+			crate::components::plans::wallet::TEST_WALLET_PRESENT.set(true);
+			let mut api = Fixture::new().await;
+			let mut tester = offered(&mut api, Platform::Web, EVERY_RAIL, false).await;
+			wait_for(
+				&mut tester,
+				"Paying from a Solana wallet isn't in this version of the app yet.",
+			)
+			.await;
+			off(&tester, "Pay with USDC");
+			api.quiet().await;
+		})
+		.await;
+}
+
+/// Coming back paid reads the plan again until it arrives.
+#[tokio::test]
+async fn a_paid_checkout_return_waits_for_the_plan() {
+	LocalSet::new()
+		.run_until(async {
+			let mut api = Fixture::new().await;
+			let mut tester = opened_with(&mut api, Platform::Web, Some("success"), Value::Null).await;
+			answer_offer(&mut api, EVERY_RAIL, false).await;
+			wait_for(&mut tester, "Payment received. Checking your plan…").await;
+			expect(&mut api, "billing/getEntitlement", json!({}))
+				.await
+				.reply(Value::Null);
+			expect(&mut api, "billing/getEntitlement", json!({}))
+				.await
+				.reply(entitlement("stripe", "active", PLUS));
+			wait_for(&mut tester, "Your plan is active.").await;
+			tester.find(&Finder::text("Your OpenBudget Plus plan")).unwrap();
+			api.quiet().await;
+		})
+		.await;
+}
+
+/// A plan that has not arrived after a few reads says so and stops reading.
+#[tokio::test]
+async fn a_paid_checkout_return_stops_waiting_and_says_so() {
+	LocalSet::new()
+		.run_until(async {
+			let mut api = Fixture::new().await;
+			let mut tester = opened_with(&mut api, Platform::Web, Some("success"), Value::Null).await;
+			answer_offer(&mut api, EVERY_RAIL, false).await;
+			for _ in 0..5 {
+				expect(&mut api, "billing/getEntitlement", json!({}))
+					.await
+					.reply(Value::Null);
+			}
+			wait_for(
+				&mut tester,
+				"Your plan hasn't arrived yet. The payment can take a minute to reach it; use I've \
+				 paid, refresh.",
+			)
+			.await;
+			api.quiet().await;
+		})
+		.await;
+}
+
+/// A cancelled checkout says nothing was charged and reads nothing more; a
+/// word the page does not know is ignored.
+#[tokio::test]
+async fn a_cancelled_checkout_says_nothing_was_charged() {
+	LocalSet::new()
+		.run_until(async {
+			let mut api = Fixture::new().await;
+			let mut tester =
+				opened_with(&mut api, Platform::Web, Some("cancelled"), Value::Null).await;
+			answer_offer(&mut api, EVERY_RAIL, false).await;
+			wait_for(&mut tester, "Checkout cancelled. Nothing was charged.").await;
+			api.quiet().await;
+			drop(tester);
+
+			let mut api = Fixture::new().await;
+			let mut tester = opened_with(&mut api, Platform::Web, Some("paid"), Value::Null).await;
+			answer_offer(&mut api, EVERY_RAIL, false).await;
+			wait_for(&mut tester, "$20.00 a month").await;
+			absent(&tester, &Finder::test_id("plan-notice"));
 			api.quiet().await;
 		})
 		.await;
@@ -181,15 +481,15 @@ async fn a_desktop_app_offers_a_card_and_refreshes_after_paying() {
 	LocalSet::new()
 		.run_until(async {
 			let mut api = Fixture::new().await;
-			let mut tester = opened(&mut api, Platform::Desktop, Value::Null).await;
-			wait_for(&mut tester, "Get more from every envelope").await;
-			tester.find(&button("Pay with card")).unwrap();
+			let mut tester = offered(&mut api, Platform::Desktop, EVERY_RAIL, false).await;
+			wait_for(&mut tester, "$20.00 a month").await;
+			on(&tester, "Pay with card");
 			absent(&tester, &button("Pay with USDC"));
 
 			press(&mut tester, &button("I've paid, refresh")).await;
-			api.expect("billing/getEntitlement", Some("test-token"), json!({}))
+			expect(&mut api, "billing/getEntitlement", json!({}))
 				.await
-				.reply(entitlement("stripe", "active", "openbudget_plus_monthly"));
+				.reply(entitlement("stripe", "active", PLUS));
 			wait_for(&mut tester, "Your OpenBudget Plus plan").await;
 			absent(&tester, &button("Pay with card"));
 			api.quiet().await;
@@ -197,19 +497,236 @@ async fn a_desktop_app_offers_a_card_and_refreshes_after_paying() {
 		.await;
 }
 
+/// A phone offers only its own store, priced by the store, for the signed-in
+/// account; never a card, USDC or a link out to them.
+#[tokio::test]
+async fn a_phone_offers_only_its_store_at_the_stores_price() {
+	LocalSet::new()
+		.run_until(async {
+			TEST_STORE.set(Some(store()));
+			let mut api = Fixture::new().await;
+			let mut tester = offered(&mut api, Platform::Ios, EVERY_RAIL, true).await;
+			wait_for(&mut tester, "£19.99 a month").await;
+			assert_eq!(
+				store_calls(),
+				[
+					"configure appl_public test-user",
+					"status",
+					"products ob_plus_monthly,ob_private_monthly"
+				]
+			);
+			on(&tester, "Subscribe in the App Store");
+			absent(&tester, &button("Pay with card"));
+			absent(&tester, &button("Pay with USDC"));
+			absent(&tester, &button("Subscribe on Google Play"));
+			absent(&tester, &button("I've paid, refresh"));
+			absent(&tester, &Finder::text("Billed in USD."));
+			tester
+				.find(&Finder::text("Charged by App Store in your store account's currency."))
+				.unwrap();
+			// Google Play's base plan form still matches its product.
+			press(&mut tester, &button("Private")).await;
+			wait_for(&mut tester, "£29.99 a month").await;
+			api.quiet().await;
+		})
+		.await;
+}
+
+/// Android uses its own key and button.
+#[tokio::test]
+async fn android_uses_google_play() {
+	LocalSet::new()
+		.run_until(async {
+			TEST_STORE.set(Some(store()));
+			let mut api = Fixture::new().await;
+			let mut tester = offered(&mut api, Platform::Android, EVERY_RAIL, false).await;
+			wait_enabled(&mut tester, &button("Subscribe on Google Play")).await;
+			assert_eq!(store_calls()[0], "configure goog_public test-user");
+			absent(&tester, &button("Subscribe in the App Store"));
+			api.quiet().await;
+		})
+		.await;
+}
+
+/// A server that would not record a store purchase, a build without the
+/// store and an account that may not pay each keep the button off and say
+/// why.
+#[tokio::test]
+async fn a_store_that_cannot_sell_says_why() {
+	LocalSet::new()
+		.run_until(async {
+			TEST_STORE.set(Some(store()));
+			let mut api = Fixture::new().await;
+			let mut tester = offered(&mut api, Platform::Ios, Rails::default(), false).await;
+			wait_for(&mut tester, "Store purchases are not set up on this server.").await;
+			off(&tester, "Subscribe in the App Store");
+			absent(&tester, &button("Restore purchases"));
+			assert!(store_calls().is_empty(), "the store is not started");
+			crate::components::calm::assert_disabled_controls_say_why(&tester);
+			drop(tester);
+
+			TEST_STORE.set(None);
+			let mut api = Fixture::new().await;
+			let mut tester = offered(&mut api, Platform::Ios, EVERY_RAIL, false).await;
+			wait_for(&mut tester, "Store purchases are not set up on this server.").await;
+			off(&tester, "Subscribe in the App Store");
+			drop(tester);
+
+			TEST_STORE.set(Some(Stub {
+				can_pay: false,
+				..store()
+			}));
+			let mut api = Fixture::new().await;
+			let mut tester = offered(&mut api, Platform::Ios, EVERY_RAIL, false).await;
+			wait_for(
+				&mut tester,
+				"This store account can't make purchases. Check the store's settings and \
+				 restrictions.",
+			)
+			.await;
+			off(&tester, "Subscribe in the App Store");
+			drop(tester);
+
+			TEST_STORE.set(Some(Stub {
+				products: vec![product("ob_private_monthly", 29_990_000, "GBP")],
+				..store()
+			}));
+			let mut api = Fixture::new().await;
+			let mut tester = offered(&mut api, Platform::Ios, EVERY_RAIL, false).await;
+			wait_for(&mut tester, "The store doesn't offer this plan here.").await;
+			off(&tester, "Subscribe in the App Store");
+			// The server's price stands in for the one the store did not give.
+			tester.find(&Finder::text("$20.00 a month")).unwrap();
+			on(&tester, "Restore purchases");
+			api.quiet().await;
+		})
+		.await;
+}
+
+/// Buying in the store reads the plan until the server records it.
+#[tokio::test]
+async fn a_store_purchase_waits_for_the_plan() {
+	LocalSet::new()
+		.run_until(async {
+			TEST_STORE.set(Some(Stub {
+				purchase: Ok(Purchase {
+					outcome: Outcome::Purchased,
+					customer: Customer {
+						active_products: vec!["ob_plus_monthly".into()],
+						management_url: None,
+					},
+				}),
+				..store()
+			}));
+			let mut api = Fixture::new().await;
+			let mut tester = offered(&mut api, Platform::Ios, EVERY_RAIL, false).await;
+			wait_enabled(&mut tester, &button("Subscribe in the App Store")).await;
+			press(&mut tester, &button("Subscribe in the App Store")).await;
+			wait_for(&mut tester, "Purchase complete. Checking your plan…").await;
+			assert_eq!(store_calls().last().unwrap(), "purchase ob_plus_monthly");
+			expect(&mut api, "billing/getEntitlement", json!({}))
+				.await
+				.reply(entitlement("appStore", "active", PLUS));
+			wait_for(&mut tester, "Your plan is active.").await;
+			tester.find(&Finder::text("Paid with App Store")).unwrap();
+			api.quiet().await;
+		})
+		.await;
+}
+
+/// A cancelled, refused or pending store purchase says so and reads nothing.
+#[tokio::test]
+async fn a_store_purchase_that_does_not_finish_says_why() {
+	let cases = [
+		(
+			Err(StoreError::Cancelled),
+			"The purchase was cancelled. Nothing was charged.",
+		),
+		(
+			Err(StoreError::NotAllowed),
+			"This store account can't make purchases. Check the store's settings and \
+			 restrictions.",
+		),
+		(Err(StoreError::Store), "That did not work. Try again."),
+		(
+			Ok(Purchase {
+				outcome: Outcome::Pending,
+				customer: Customer::default(),
+			}),
+			"The store is waiting for approval. The plan starts once it's approved.",
+		),
+	];
+	for (purchase, said) in cases {
+		LocalSet::new()
+			.run_until(async {
+				TEST_STORE.set(Some(Stub { purchase, ..store() }));
+				let mut api = Fixture::new().await;
+				let mut tester = offered(&mut api, Platform::Ios, EVERY_RAIL, false).await;
+				wait_enabled(&mut tester, &button("Subscribe in the App Store")).await;
+				press(&mut tester, &button("Subscribe in the App Store")).await;
+				wait_for(&mut tester, said).await;
+				wait_enabled(&mut tester, &button("Subscribe in the App Store")).await;
+				api.quiet().await;
+			})
+			.await;
+	}
+}
+
+/// Restoring with nothing to restore says so; restoring a plan reads it.
+#[tokio::test]
+async fn restoring_reads_the_plan_only_when_something_came_back() {
+	LocalSet::new()
+		.run_until(async {
+			TEST_STORE.set(Some(store()));
+			let mut api = Fixture::new().await;
+			let mut tester = offered(&mut api, Platform::Android, EVERY_RAIL, false).await;
+			wait_enabled(&mut tester, &button("Restore purchases")).await;
+			press(&mut tester, &button("Restore purchases")).await;
+			wait_for(&mut tester, "No purchases to restore on this store account.").await;
+			api.quiet().await;
+
+			TEST_STORE.with_borrow_mut(|store| {
+				store.as_mut().unwrap().restore = Ok(Customer {
+					active_products: vec!["ob_plus_monthly:monthly".into()],
+					management_url: None,
+				});
+			});
+			wait_enabled(&mut tester, &button("Restore purchases")).await;
+			press(&mut tester, &button("Restore purchases")).await;
+			wait_for(&mut tester, "Purchases restored. Checking your plan…").await;
+			expect(&mut api, "billing/getEntitlement", json!({}))
+				.await
+				.reply(entitlement("playStore", "active", PLUS));
+			wait_for(&mut tester, "Paid with Google Play").await;
+			api.quiet().await;
+		})
+		.await;
+}
+
+/// Hidden amounts mask the price without closing the page.
+#[tokio::test]
+async fn hidden_amounts_mask_the_price() {
+	LocalSet::new()
+		.run_until(async {
+			crate::services::display::hide_amounts_for_test(true);
+			let mut api = Fixture::new().await;
+			let mut tester = offered(&mut api, Platform::Web, EVERY_RAIL, false).await;
+			wait_for(&mut tester, "•••• a month").await;
+			absent(&tester, &Finder::text("$20.00 a month"));
+			on(&tester, "Pay with card");
+			api.quiet().await;
+		})
+		.await;
+}
+
 /// A card plan says when it renews and opens the Stripe billing portal,
-/// which comes back to Settings.
+/// which comes back to this page.
 #[tokio::test]
 async fn a_card_plan_says_when_it_renews_and_opens_the_billing_portal() {
 	LocalSet::new()
 		.run_until(async {
 			let mut api = Fixture::new().await;
-			let mut tester = opened(
-				&mut api,
-				Platform::Web,
-				entitlement("stripe", "active", "openbudget_plus_monthly"),
-			)
-			.await;
+			let mut tester = opened(&mut api, Platform::Web, entitlement("stripe", "active", PLUS)).await;
 			wait_for(&mut tester, "Your OpenBudget Plus plan").await;
 			tester.find(&Finder::text("Active")).unwrap();
 			tester.find(&Finder::text("Paid with card")).unwrap();
@@ -220,10 +737,10 @@ async fn a_card_plan_says_when_it_renews_and_opens_the_billing_portal() {
 
 			crate::receipt_entry::TEST_OPENED.set(Some(Vec::new()));
 			press(&mut tester, &button("Manage")).await;
-			api.expect(
+			expect(
+				&mut api,
 				"billing/createStripePortal",
-				Some("test-token"),
-				json!({"returnUrl": BACK}),
+				json!({"returnUrl": PAGE}),
 			)
 			.await
 			.reply(json!("https://billing.stripe.test/p/1"));
@@ -236,17 +753,38 @@ async fn a_card_plan_says_when_it_renews_and_opens_the_billing_portal() {
 		.await;
 }
 
+/// On a phone a card plan is managed on the web, never by a link out.
+#[tokio::test]
+async fn a_card_plan_on_a_phone_is_managed_on_the_web() {
+	LocalSet::new()
+		.run_until(async {
+			let mut api = Fixture::new().await;
+			let mut tester =
+				opened(&mut api, Platform::Android, entitlement("stripe", "active", PLUS)).await;
+			wait_for(
+				&mut tester,
+				"Change or cancel this plan from OpenBudget on the web.",
+			)
+			.await;
+			absent(&tester, &button("Manage"));
+			api.quiet().await;
+		})
+		.await;
+}
+
 /// A cancelled store plan says when it ends and is managed in the store,
-/// without asking OpenBudget for anything.
+/// without asking OpenBudget for anything; the store's own page wins when
+/// it names one.
 #[tokio::test]
 async fn a_cancelled_store_plan_is_managed_in_its_store() {
 	LocalSet::new()
 		.run_until(async {
+			TEST_STORE.set(Some(store()));
 			let mut api = Fixture::new().await;
 			let mut tester = opened(
 				&mut api,
 				Platform::Ios,
-				entitlement("appStore", "canceled", "openbudget_private_monthly"),
+				entitlement("appStore", "canceled", PRIVATE),
 			)
 			.await;
 			wait_for(&mut tester, "Your OpenBudget Private plan").await;
@@ -263,6 +801,18 @@ async fn a_cancelled_store_plan_is_managed_in_its_store() {
 				opened_pages(&mut tester).await,
 				["https://apps.apple.com/account/subscriptions"]
 			);
+
+			TEST_STORE.with_borrow_mut(|store| {
+				store.as_mut().unwrap().customer.management_url =
+					Some("https://apps.apple.com/account/subscriptions?id=1".into());
+			});
+			crate::receipt_entry::TEST_OPENED.set(Some(Vec::new()));
+			wait_enabled(&mut tester, &button("Manage")).await;
+			press(&mut tester, &button("Manage")).await;
+			assert_eq!(
+				opened_pages(&mut tester).await,
+				["https://apps.apple.com/account/subscriptions?id=1"]
+			);
 			api.quiet().await;
 		})
 		.await;
@@ -275,12 +825,7 @@ async fn a_past_due_wallet_plan_says_what_happens_next() {
 	LocalSet::new()
 		.run_until(async {
 			let mut api = Fixture::new().await;
-			let mut tester = opened(
-				&mut api,
-				Platform::Web,
-				entitlement("solana", "pastDue", "openbudget_plus_monthly"),
-			)
-			.await;
+			let mut tester = opened(&mut api, Platform::Web, entitlement("solana", "pastDue", PLUS)).await;
 			wait_for(&mut tester, "Past due").await;
 			tester.find(&Finder::text("Paid with Solana")).unwrap();
 			tester
@@ -307,12 +852,7 @@ async fn an_expired_plan_says_when_it_ended() {
 	LocalSet::new()
 		.run_until(async {
 			let mut api = Fixture::new().await;
-			let mut tester = opened(
-				&mut api,
-				Platform::Web,
-				entitlement("stripe", "expired", "openbudget_plus_monthly"),
-			)
-			.await;
+			let mut tester = opened(&mut api, Platform::Web, entitlement("stripe", "expired", PLUS)).await;
 			wait_for(&mut tester, "Ended on 20 January 2027").await;
 			tester.find(&Finder::text("Expired")).unwrap();
 			api.quiet().await;
@@ -327,21 +867,9 @@ async fn a_failed_read_offers_a_retry() {
 		.run_until(async {
 			let mut api = Fixture::new().await;
 			TEST_PLATFORM.set(Platform::Web);
-			let (mut tester, _) = mount(
-				api.session.clone(),
-				More {
-					entity_id: "home".into(),
-				},
-			);
+			let (mut tester, _) = mount(api.session.clone(), Plans::new("home"));
 			resize(&mut tester, 390.0, 3200.0);
-			api.expect("entity/get", Some("test-token"), json!({"entityId": "home"}))
-				.await
-				.reply(household());
-			wait_for(&mut tester, "Your plan").await;
-			api.quiet().await;
-
-			press(&mut tester, &button("OpenBudget Plus")).await;
-			api.next().await.fail(500, json!({}));
+			next(&mut api).await.fail(500, json!({}));
 			wait_for(
 				&mut tester,
 				"Could not load your plan. Check your connection, then try again.",
@@ -349,13 +877,83 @@ async fn a_failed_read_offers_a_retry() {
 			.await;
 
 			press(&mut tester, &button("Retry")).await;
-			api.expect("billing/getEntitlement", Some("test-token"), json!({}))
+			expect(&mut api, "billing/getEntitlement", json!({}))
 				.await
 				.reply(Value::Null);
+			answer_offer(&mut api, EVERY_RAIL, false).await;
 			wait_for(&mut tester, "Get more from every envelope").await;
+			api.quiet().await;
+		})
+		.await;
+}
 
-			press(&mut tester, &button("Close OpenBudget Plus")).await;
-			wait_gone(&mut tester, &Finder::text("Get more from every envelope")).await;
+/// The page passes the screen checks every screen does.
+#[tokio::test]
+async fn the_plan_page_is_accessible() {
+	LocalSet::new()
+		.run_until(async {
+			let mut api = Fixture::new().await;
+			let mut tester = offered(&mut api, Platform::Web, EVERY_RAIL, true).await;
+			wait_for(&mut tester, "$20.00 a month").await;
+			assert_accessible(&tester, "plans");
+			api.quiet().await;
+		})
+		.await;
+}
+
+/// A browser that will not open says so, and the step can be tried again.
+#[tokio::test]
+async fn a_page_that_will_not_open_says_so() {
+	LocalSet::new()
+		.run_until(async {
+			let mut api = Fixture::new().await;
+			let mut tester = offered(&mut api, Platform::Web, EVERY_RAIL, false).await;
+			wait_for(&mut tester, "$20.00 a month").await;
+			// No browser in this test, so opening fails.
+			crate::receipt_entry::TEST_OPENED.set(None);
+			press(&mut tester, &button("Pay with card")).await;
+			expect(
+				&mut api,
+				"billing/createStripeCheckoutForPlan",
+				json!({
+					"planId": PLUS,
+					"successUrl": format!("{PAGE}?checkout=success"),
+					"cancelUrl": format!("{PAGE}?checkout=cancelled"),
+				}),
+			)
+			.await
+			.reply(json!("https://checkout.stripe.test/c/1"));
+			wait_for(&mut tester, "That did not work. Try again.").await;
+			wait_enabled(&mut tester, &button("Pay with card")).await;
+			api.quiet().await;
+		})
+		.await;
+}
+
+/// The page says it is loading first; a failed refresh keeps the plan on
+/// screen and says the read failed.
+#[tokio::test]
+async fn loading_comes_first_and_a_failed_refresh_says_so() {
+	LocalSet::new()
+		.run_until(async {
+			let mut api = Fixture::new().await;
+			TEST_PLATFORM.set(Platform::Web);
+			let (mut tester, _) = mount(api.session.clone(), Plans::new("home"));
+			resize(&mut tester, 390.0, 3200.0);
+			wait_for(&mut tester, "Loading your plan…").await;
+			expect(&mut api, "billing/getEntitlement", json!({}))
+				.await
+				.reply(entitlement("solana", "active", PLUS));
+			wait_for(&mut tester, "Your OpenBudget Plus plan").await;
+
+			press(&mut tester, &button("I've paid, refresh")).await;
+			next(&mut api).await.fail(500, json!({}));
+			wait_for(
+				&mut tester,
+				"Could not load your plan. Check your connection, then try again.",
+			)
+			.await;
+			tester.find(&Finder::text("Your OpenBudget Plus plan")).unwrap();
 			api.quiet().await;
 		})
 		.await;

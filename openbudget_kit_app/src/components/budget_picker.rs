@@ -87,6 +87,7 @@ pub(crate) fn section_of(route: &Route) -> Option<&'static str> {
 		| Route::CutSpending(_)
 		| Route::FinesAndFees(_)
 		| Route::Payees(_)
+		| Route::Plans(_)
 		| Route::Rules(_)
 		| Route::AppImport(_) => "more",
 		_ => return None,
