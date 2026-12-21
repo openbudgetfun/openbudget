@@ -875,6 +875,26 @@ impl Client {
 		.await
 	}
 
+	/// Request manual review without deleting any account or budget data.
+	pub async fn request_account_deletion(&self, token: &str) -> Result<(), Error> {
+		#[derive(Deserialize)]
+		struct Receipt {
+			submitted: bool,
+		}
+		let receipt: Receipt = self
+			.call(
+				"auth",
+				"requestAccountDeletion",
+				&serde_json::json!({"confirm": true}),
+				Some(token),
+			)
+			.await?;
+		if !receipt.submitted {
+			return Err(Error::InvalidPayload);
+		}
+		Ok(())
+	}
+
 	pub async fn logout(&self, token: &str) -> Result<(), Error> {
 		self.request("auth", "signOut", &serde_json::json!({}), Some(token))
 			.await?;

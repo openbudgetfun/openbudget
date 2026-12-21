@@ -65,7 +65,7 @@ impl StorePage {
 				"Get help with OpenBudgetFun (OpenBudget): contact support, manage connected AI apps, or ask about account deletion."
 			}
 			Self::DeleteAccount => {
-				"How to ask us to delete your OpenBudgetFun (OpenBudget) account and data by email, what to include, and what to discuss first."
+				"How to ask us to delete your OpenBudgetFun (OpenBudget) account and data in the app or by email, what to include, and what to discuss first."
 			}
 		}
 	}
@@ -432,7 +432,7 @@ fn privacy() -> (String, Vec<Section>) {
 					"We keep your data while your account is open so your budgets are there when you come back.",
 				),
 				p(format!(
-					"You can ask us to delete your account and its data at any time by emailing {} from the address on your account. We review each request and verify your identity before taking any action. Sending an email does not delete anything by itself.",
+					"You can ask us to delete your account and its data in More or Your budgets by choosing Delete my OpenBudget account, then Send deletion request. This sends your account ID to support for manual review. You can also email {} from the address on your account. We review each request and verify your identity before taking any action. Sending an email does not delete anything by itself.",
 					email_link()
 				)),
 				p(format!(
@@ -560,7 +560,7 @@ fn support() -> (String, Vec<Section>) {
 			"Delete your account or data",
 			&[
 				p(format!(
-					"Account deletion is handled by email, not in the app. Email {} from the address on your account to ask for your account and data to be deleted. We review each request and verify your identity before taking any action; sending an email does not delete anything by itself.",
+					"In More or Your budgets, choose Delete my OpenBudget account, then Send deletion request. Alternatively, email {} from the address on your account to ask for your account and data to be deleted. We review each request and verify your identity before taking any action; sending an email does not delete anything by itself.",
 					email_link()
 				)),
 				p(format!(
@@ -612,11 +612,11 @@ fn support() -> (String, Vec<Section>) {
 fn delete_account() -> (String, Vec<Section>) {
 	let intro = [
 		p("OpenBudgetFun is the budgeting, bookkeeping and tax-preparation app (OpenBudget for short), operated by KickJump Limited."),
-		p("You can ask us to delete your OpenBudget account and its data by email. Email alone does not delete anything: we review every request and verify your identity before taking any action. Deletion cannot be undone, so ask us for a copy of anything you want to keep first."),
+		p("You can ask us to delete your OpenBudget account and its data in the app or by email. Email alone does not delete anything: we review every request and verify your identity before taking any action. Deletion cannot be undone, so ask us for a copy of anything you want to keep first."),
 		note(
-			"Account deletion is handled by email",
+			"Request deletion in the app or by email",
 			&[p(format!(
-				"In-app account deletion is not available. Send your request from the email address on your OpenBudget account to {}.",
+				"In More or Your budgets, choose Delete my OpenBudget account, then Send deletion request. The app sends your account ID to support for manual review. If you cannot use the app or your version lacks this option, send your request from the email address on your OpenBudget account to {}.",
 				email_link()
 			))],
 		),
@@ -625,7 +625,7 @@ fn delete_account() -> (String, Vec<Section>) {
 	let sections = vec![
 		Section::new(
 			"how-to-ask",
-			"How to ask and verify",
+			"How to ask by email and verify",
 			&[
 				p(format!(
 					"Email {} from the email address on your OpenBudget account.",
@@ -917,7 +917,9 @@ mod tests {
 			.unwrap();
 		assert_eq!(render(alias, "nonce"), canonical);
 		assert!(canonical.contains(r#"<link rel="canonical" href="/delete-account">"#));
-		assert!(canonical.contains("In-app account deletion is not available."));
+		assert!(canonical.contains(
+			"In More or Your budgets, choose Delete my OpenBudget account, then Send deletion request."
+		));
 		assert!(canonical.contains(DELETE_SUBJECT));
 		assert!(canonical.contains(
 			"The button opens a new email with the subject “Delete my OpenBudget account”"
@@ -992,7 +994,7 @@ mod tests {
 	fn support_and_delete_copy_state_review_verification_and_constraints() {
 		let support = render(StorePage::Support, "nonce");
 		for expected in [
-			"Account deletion is handled by email, not in the app.",
+			"In More or Your budgets, choose Delete my OpenBudget account, then Send deletion request.",
 			"verify your identity before taking any action",
 			"sending an email does not delete anything by itself",
 			"Features not available yet",
