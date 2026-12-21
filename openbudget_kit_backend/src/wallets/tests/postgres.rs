@@ -272,13 +272,12 @@ async fn manual_valuation_and_sync_settle_on_one_daily_balance() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "run by recovery/rehearse.py on disposable PostgreSQL"]
-async fn delete_after_discovery_before_account_lock_returns_not_found_without_replacement() {
+async fn a_reconnect_waits_for_an_account_delete_and_then_makes_one_replacement() {
 	let book = Arc::new(Book::with_db(database().await).await);
 	let wallet = book.connect_as(WALLET_A, None).await.unwrap();
 	book.clear_events();
 	let gate = hold(&book.db, "wallet", wallet.id.uuid()).await;
-	// The cascade owns the account and waits on the wallet. Discovery can
-	// still see the old pair until the delete commits.
+	// The delete holds the budget and waits on the wallet row for its cascade.
 	let first = book.clone();
 	let delete = tokio::spawn(async move {
 		super::lock_order::call(
@@ -289,32 +288,33 @@ async fn delete_after_discovery_before_account_lock_returns_not_found_without_re
 		.await
 	});
 	waiting(&book.db, "%", 1).await;
+	// A connect looks the wallet up only once it holds the budget, so it
+	// cannot find the pair the delete is about to remove.
 	let second = book.clone();
 	let reconnect = tokio::spawn(async move { second.connect_as(WALLET_A, Some("Updated")).await });
-	waiting(&book.db, "%FROM \"account\"%FOR UPDATE%", 1).await;
+	waiting(&book.db, "%FROM \"entity\"%FOR UPDATE%", 1).await;
 	gate.commit().await.unwrap();
 	delete.await.unwrap().unwrap();
-	let error = reconnect
+	let replacement = reconnect.await.unwrap().unwrap();
+	assert_ne!(replacement.id, wallet.id);
+	assert_ne!(replacement.account_id, wallet.account_id);
+	for (_, account) in book.events() {
+		if let Some(account) = account {
+			assert_eq!(account, replacement.account_id);
+		}
+	}
+	let accounts = Account::query()
+		.filter(|a| a.entity_id.eq(book.entity.id))
+		.all(&book.db)
 		.await
-		.unwrap()
-		.err()
-		.expect("the discovered account was removed");
-	assert_eq!(error.code, "NotFoundException");
-	assert!(book.events().is_empty());
-	assert!(
-		Account::query()
-			.filter(|a| a.entity_id.eq(book.entity.id))
-			.all(&book.db)
-			.await
-			.unwrap()
-			.is_empty()
-	);
-	assert!(
-		Wallet::query()
-			.filter(|w| w.entity_id.eq(book.entity.id))
-			.all(&book.db)
-			.await
-			.unwrap()
-			.is_empty()
-	);
+		.unwrap();
+	assert_eq!(accounts.len(), 1);
+	assert_eq!(accounts[0].id, replacement.account_id);
+	let wallets = Wallet::query()
+		.filter(|w| w.entity_id.eq(book.entity.id))
+		.all(&book.db)
+		.await
+		.unwrap();
+	assert_eq!(wallets.len(), 1);
+	assert_eq!(wallets[0].id, replacement.id);
 }

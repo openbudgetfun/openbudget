@@ -2,8 +2,10 @@
 //!
 //! A server category is a Plan group. A server envelope is a Plan category.
 
+use serde::Deserialize;
 use serde::Serialize;
 
+use crate::BudgetMonth;
 use crate::Category;
 use crate::Client;
 use crate::Envelope;
@@ -55,6 +57,25 @@ impl<'a> UpdateEnvelope<'a> {
 			clear_default_ledger_account: None,
 		}
 	}
+}
+
+/// A saved set of allocations that can fill any month.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BudgetTemplate {
+	pub id: String,
+	pub entity_id: String,
+	pub name: String,
+}
+
+/// One envelope's amount in a template, in base minor units.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BudgetTemplateLine {
+	pub id: String,
+	pub template_id: String,
+	pub envelope_id: String,
+	pub allocated_minor: i64,
 }
 
 impl Client {
@@ -188,6 +209,102 @@ impl Client {
 			"envelopeGoal",
 			"delete",
 			&serde_json::json!({"goalId": goal_id}),
+			Some(token),
+		)
+		.await
+	}
+
+	/// Lists the entity's envelope goals.
+	pub async fn list_envelope_goals(&self, token: &str, entity_id: &str) -> Result<Vec<EnvelopeGoal>, Error> {
+		self.call(
+			"envelopeGoal",
+			"list",
+			&serde_json::json!({"entityId": entity_id}),
+			Some(token),
+		)
+		.await
+	}
+
+	/// Replaces `to_month`'s allocations with `from_month`'s and returns the
+	/// target month.
+	pub async fn copy_month(
+		&self,
+		token: &str,
+		entity_id: &str,
+		from_month: i32,
+		to_month: i32,
+	) -> Result<BudgetMonth, Error> {
+		self.call(
+			"budget",
+			"copyMonth",
+			&serde_json::json!({"entityId": entity_id, "fromMonth": from_month, "toMonth": to_month}),
+			Some(token),
+		)
+		.await
+	}
+
+	/// Lists the entity's saved templates by name.
+	pub async fn list_budget_templates(&self, token: &str, entity_id: &str) -> Result<Vec<BudgetTemplate>, Error> {
+		self.call(
+			"budget",
+			"listTemplates",
+			&serde_json::json!({"entityId": entity_id}),
+			Some(token),
+		)
+		.await
+	}
+
+	/// Loads one template's lines.
+	pub async fn budget_template_lines(&self, token: &str, template_id: &str) -> Result<Vec<BudgetTemplateLine>, Error> {
+		self.call(
+			"budget",
+			"getTemplateLines",
+			&serde_json::json!({"templateId": template_id}),
+			Some(token),
+		)
+		.await
+	}
+
+	/// Saves `month`'s non-zero allocations as a new template. A name already
+	/// in use makes a second template rather than replacing the first.
+	pub async fn save_budget_template(
+		&self,
+		token: &str,
+		entity_id: &str,
+		month: i32,
+		name: &str,
+	) -> Result<BudgetTemplate, Error> {
+		self.call(
+			"budget",
+			"saveTemplate",
+			&serde_json::json!({"entityId": entity_id, "month": month, "name": name}),
+			Some(token),
+		)
+		.await
+	}
+
+	/// Replaces `month`'s allocations with the template's and returns the month.
+	pub async fn apply_budget_template(
+		&self,
+		token: &str,
+		template_id: &str,
+		month: i32,
+	) -> Result<BudgetMonth, Error> {
+		self.call(
+			"budget",
+			"applyTemplate",
+			&serde_json::json!({"templateId": template_id, "month": month}),
+			Some(token),
+		)
+		.await
+	}
+
+	/// Deletes a template and its lines.
+	pub async fn delete_budget_template(&self, token: &str, template_id: &str) -> Result<(), Error> {
+		self.call(
+			"budget",
+			"deleteTemplate",
+			&serde_json::json!({"templateId": template_id}),
 			Some(token),
 		)
 		.await

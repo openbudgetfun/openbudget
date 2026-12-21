@@ -189,9 +189,10 @@ async fn verify_full_parity(client: Client, origin: &str) {
 	let balances = client.account_balances(&beta, account).await.unwrap();
 	assert_eq!(balances.balance_minor, 1435);
 	assert_eq!((balances.cleared_minor, balances.uncleared_minor), (0, 0));
+	// A row in a budget the caller cannot see answers like a missing row.
 	assert!(matches!(
 		client.account_balances(&alpha, account).await,
-		Err(Error::Server { status: 403, .. })
+		Err(Error::Server { status: 404, .. })
 	));
 	let valuations: Vec<Value> = client
 		.call(

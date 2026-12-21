@@ -348,7 +348,7 @@ fn archived_budgets_reopen_a_kept_compact_photo_exactly() {
 		assert_eq!(kept["mimeType"], "image/jpeg");
 		assert_eq!(kept["optimized"], true);
 		let stored = t.row(&kept["id"]).await.unwrap();
-		t.ok(&t.me, "entity/update", json!({"entityId":t.personal,"archived":true})).await;
+		t.ok(&t.me, "entity/archive", json!({"entityId":t.personal})).await;
 
 		let listed = t.ok(&t.me, "receipt/listInbox", json!({"entityId":t.personal})).await;
 		assert_eq!(listed, json!([kept]));
@@ -374,7 +374,7 @@ fn archived_budgets_let_their_owner_reopen_kept_receipts() {
 		let saved = t.stage(t.personal, true, &bytes, "application/pdf", "Saved.pdf").await["receiptId"].clone();
 		let pending = t.stage(t.personal, true, &bytes, "application/pdf", "Staged.pdf").await["receiptId"].clone();
 		t.ok(&t.me, "receipt/keepInInbox", json!({"entityId":t.personal,"receiptId":saved})).await;
-		t.ok(&t.me, "entity/update", json!({"entityId":t.personal,"archived":true})).await;
+		t.ok(&t.me, "entity/archive", json!({"entityId":t.personal})).await;
 
 		let receipts = t.ok(&t.me, "receipt/listInbox", json!({"entityId":t.personal})).await;
 		assert_eq!(receipts.as_array().unwrap().len(), 1);

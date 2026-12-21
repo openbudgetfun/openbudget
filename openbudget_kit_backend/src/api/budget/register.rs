@@ -378,6 +378,22 @@ impl Register {
 			}
 			state.require_entity(user, k, role).await?;
 		}
+		Self::lock_books(state, user, ids, role, read).await
+	}
+	/// Begins the register transaction and locks `ids` in id order, checking
+	/// the caller's `role` on each again under its lock. Account deletion in
+	/// `household` opens its transaction here, so a transfer's other book is
+	/// locked and checked the way a register delete does it.
+	pub(in crate::api) async fn lock_books(
+		state: &BackendState,
+		user: User,
+		mut ids: Vec<Book>,
+		role: RoleLevel,
+		read: bool,
+	) -> Result<Self> {
+		let db = &state.db;
+		ids.sort_by_key(Id::uuid);
+		ids.dedup();
 		let tx = if read {
 			db.begin_serializable().await?
 		} else {
@@ -493,6 +509,20 @@ pub(super) async fn dispatch(
 }
 
 impl Register {
+	/// The books this register holds, locked and checked.
+	pub(in crate::api) fn locked_book(&self, k: Book) -> Option<&Entity> {
+		self.books.get(&k)
+	}
+	/// Deletes one transaction, and its transfer pair, under each leg's own
+	/// book rules.
+	pub(in crate::api) async fn delete_transaction(&mut self, k: Tid) -> Result<()> {
+		self.delete(k).await.map(|_| ())
+	}
+	/// Writes the balance changes made so far, before a caller removes a row
+	/// they would otherwise land on.
+	pub(in crate::api) async fn settle_balances(&mut self) -> Result<()> {
+		self.apply_balances().await
+	}
 	/// The import service already owns the entity lock and checked the caller’s role.
 	pub(in crate::api) fn for_import(tx: Tx, user: User, e: Entity) -> Self {
 		Self {

@@ -44,6 +44,7 @@ const RPC_ENDPOINTS: &[&str] = &[
 	"entity",
 	"member",
 	"userSettings",
+	"settings",
 	"account",
 	"category",
 	"envelope",
@@ -168,7 +169,7 @@ async fn dispatch_rpc(
 
 		// Core budgeting, accounts, register, transfers, rules, recurring, reports, FX
 		(
-			"entity" | "member" | "userSettings" | "account" | "category" | "envelope"
+			"entity" | "member" | "userSettings" | "settings" | "account" | "category" | "envelope"
 			| "envelopeGoal" | "budget" | "payee" | "transaction" | "transactionRule"
 			| "recurringTransaction" | "report" | "fxRate",
 			_,

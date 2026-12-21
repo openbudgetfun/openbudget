@@ -153,10 +153,8 @@ pub fn spawn(state: &BackendState) {
 			|s, now| async move { prune_usage_holds(&s, now).await },
 		),
 	);
-	// PARITY-SEAM: the earlier server posted due recurring transactions for
-	// every budget hourly. The household workstream owns recurring rules in
-	// `api/budget.rs`; once it exposes a `post_due(state, now)` function,
-	// register it here as "recurring-post" with `start`.
+	// The earlier server's hourly post of due recurring transactions.
+	crate::api::budget::spawn_household_background(state);
 	// PARITY-SEAM: the earlier server repaired cached balance drift daily at
 	// 03:00 UTC. The register owns how a balance is derived per account kind
 	// (`api/budget/register.rs` `apply_balances`, `reports::valuation_account`);
