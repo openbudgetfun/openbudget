@@ -252,7 +252,7 @@ enum Undo {
 }
 
 impl Jot {
-	#[cfg(any(test, feature = "ios", feature = "android"))]
+	#[cfg(any(test, phone_rollout))]
 	pub(crate) fn has_unfinished_work(&self) -> bool {
 		self.pad.with_untracked(Option::is_some)
 			|| self.kept.with_untracked(|kept| !kept.is_empty())

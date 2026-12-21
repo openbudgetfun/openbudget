@@ -5,6 +5,14 @@ There are no internal targets in the app today. This workflow only writes to a
 private, mounted ReleaseStore. It never deploys a server or sends Wasm to a
 public store. The four native review paths operate independently.
 
+The public `ios` and `android` guests omit rollout admission and readiness
+when the selected target inherits or repeats the exact inert shared policy.
+This keeps them usable on 0.5.1 hosts without a rollout plugin. Build with
+`--app-target` so the SDK passes `LEPTOSKIT_APP_TARGET` to Cargo. Without a
+selector, the exemption requires an entirely disabled public fleet. Internal
+or ambiguous builds require a live grant for protected actions. A disabled
+host reply cannot grant permission.
+
 ## Ship the native host first
 
 Bootstrap each platform with a reviewed native build that pairs the app with

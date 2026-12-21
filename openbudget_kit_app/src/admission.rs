@@ -3,15 +3,10 @@
 
 use futures::future::LocalBoxFuture;
 
-#[cfg(any(
-	test,
-	all(
-		target_arch = "wasm32",
-		any(feature = "ios", feature = "android"),
-		not(feature = "web")
-	)
-))]
+#[cfg(any(test, phone_rollout))]
 pub(crate) mod readiness;
+#[cfg(test)]
+mod rollout_config;
 
 pub(crate) struct Permit(Option<LocalBoxFuture<'static, ()>>);
 type Check = LocalBoxFuture<'static, Result<Permit, &'static str>>;
@@ -38,13 +33,7 @@ pub(crate) fn recovery() -> Option<Check> {
 	begin(false)
 }
 
-#[cfg(all(
-	target_arch = "wasm32",
-	feature = "native",
-	any(feature = "ios", feature = "android"),
-	not(feature = "web"),
-	not(test)
-))]
+#[cfg(all(phone_rollout, not(test)))]
 fn begin(sensitive: bool) -> Option<Check> {
 	use leptoskit_bridge::guest::rollout;
 	use leptoskit_bridge::guest::rollout::Admission;
@@ -55,27 +44,21 @@ fn begin(sensitive: bool) -> Option<Check> {
 		// The app has no verified network or store reachability signal.
 		let connectivity = Connectivity::Offline;
 		match rollout::begin(Work::InFlight, sensitive, connectivity).await {
-			Ok(Admission::Disabled) => Ok(Permit::disabled()),
 			Ok(Admission::Denied(_)) => Err(feedback::DENIED),
-			Err(_) => Err(feedback::UNAVAILABLE),
-			Ok(Admission::Granted { token, .. }) => Ok(Permit(Some(Box::pin(async move {
-				// The host retains outstanding work on failure. Never retry a
-				// financial operation or acknowledge other work from this operation.
-				let _ = rollout::complete(&token, connectivity).await;
-			})))),
+			// A governed guest needs a live grant even if its host opted out.
+			Ok(Admission::Disabled) | Err(_) => Err(feedback::UNAVAILABLE),
+			Ok(Admission::Granted { token, .. }) => {
+				Ok(Permit(Some(Box::pin(async move {
+					// The host retains outstanding work on failure. Never retry a
+					// financial operation or acknowledge other work from this operation.
+					let _ = rollout::complete(&token, connectivity).await;
+				}))))
+			}
 		}
 	}))
 }
 
-#[cfg(any(
-	test,
-	not(all(
-		target_arch = "wasm32",
-		feature = "native",
-		any(feature = "ios", feature = "android"),
-		not(feature = "web")
-	))
-))]
+#[cfg(any(test, not(phone_rollout)))]
 fn begin(_sensitive: bool) -> Option<Check> {
 	#[cfg(test)]
 	{
@@ -88,15 +71,7 @@ fn begin(_sensitive: bool) -> Option<Check> {
 	}
 }
 
-#[cfg(any(
-	test,
-	all(
-		target_arch = "wasm32",
-		feature = "native",
-		any(feature = "ios", feature = "android"),
-		not(feature = "web")
-	)
-))]
+#[cfg(any(test, phone_rollout))]
 pub(super) mod feedback {
 	pub const DENIED: &str =
 		"Submission paused. Keep your draft and check for an app update before trying again.";

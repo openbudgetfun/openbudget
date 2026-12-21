@@ -135,7 +135,7 @@ pub(super) fn phase(session: &Session) -> Arc<Phase> {
 	session.slot::<Billing>().phase.get()
 }
 
-#[cfg(any(test, feature = "ios", feature = "android"))]
+#[cfg(any(test, phone_rollout))]
 pub(crate) fn has_unfinished_purchase(session: &Session) -> bool {
 	let billing = session.slot::<Billing>();
 	billing

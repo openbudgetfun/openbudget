@@ -155,7 +155,7 @@ fn storage() -> Option<web_sys::Storage> {
 struct Pending(std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, String>>>);
 
 #[cfg(all(
-	any(test, feature = "ios", feature = "android"),
+	any(test, phone_rollout),
 	not(all(target_arch = "wasm32", feature = "web"))
 ))]
 pub(super) fn has_continuation(session: &Session) -> bool {
