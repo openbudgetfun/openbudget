@@ -514,6 +514,11 @@ async fn a_first_subscription_recorded_during_the_deletion_refuses_it() {
 	assert!(account_exists(&state, leaver.user).await);
 }
 
+/// Receipts belong to a budget's books.
+async fn books_on(state: &BackendState, owner: &Person, budget: Id<Entity>) {
+	ok(rpc(state, Some(&owner.token), "ledger", "enableLedger", json!({"entityId": budget})).await);
+}
+
 async fn stored(state: &BackendState, path: &str) -> bool {
 	ObjectBlob::query()
 		.filter(|b| b.storage_path.eq(path.to_owned()))
@@ -531,6 +536,7 @@ async fn a_receipt_upload_racing_a_budget_deletion_leaves_no_file() {
 	let state = pg_state().await;
 	let owner = sign_up(&state).await;
 	let budget: Id<Entity> = id_of(&create_book(&state, &owner, "Mine", "individual").await);
+	books_on(&state, &owner, budget).await;
 	let (signed, bytes, path) = super::budget::begin_receipt(&state, &owner, budget).await;
 
 	// The deletion, part way: the budget's files and rows are gone but not
@@ -557,6 +563,7 @@ async fn a_receipt_upload_ahead_of_a_budget_deletion_is_deleted_with_it() {
 	let owner = sign_up(&state).await;
 	let book = create_book(&state, &owner, "Mine", "individual").await;
 	let budget: Id<Entity> = id_of(&book);
+	books_on(&state, &owner, budget).await;
 	let (signed, bytes, path) = super::budget::begin_receipt(&state, &owner, budget).await;
 
 	// Another writer of the budget holds it; the upload queues first, the
@@ -582,4 +589,38 @@ async fn a_receipt_upload_ahead_of_a_budget_deletion_is_deleted_with_it() {
 	assert_eq!(ok(deletion.await.unwrap()), Value::Null);
 	assert!(!stored(&state, &path).await);
 	assert!(Entity::query().filter(|e| e.id.eq(budget)).first(&state.db).await.unwrap().is_none());
+}
+
+/// A saved view of a budget written while the budget is being deleted
+/// waits for the deletion, then finds the budget gone and saves nothing.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "run by recovery/rehearse.py on disposable PostgreSQL"]
+async fn a_view_saved_during_a_budget_deletion_does_not_outlive_it() {
+	let state = pg_state().await;
+	let owner = sign_up(&state).await;
+	let budget: Id<Entity> = id_of(&create_book(&state, &owner, "Mine", "individual").await);
+
+	let deletion = hold(&state, ENTITY_LOCK, budget.uuid()).await;
+	crate::api::lifecycle::budget::erase_budget(&deletion, budget).await.unwrap();
+	let saving = {
+		let (state, user) = (state.clone(), owner.user);
+		tokio::spawn(async move {
+			crate::api::agent::save_agent_view(&state, user, Some(budget), "Plan", "chart", &json!({}), None)
+				.await
+				.map(|(id, _)| id)
+		})
+	};
+	waiting(&state, &[("%FOR KEY SHARE%", 1)], &[&saving]).await;
+	deletion.commit().await.unwrap();
+
+	let refused = saving.await.unwrap().expect_err("the budget is gone");
+	assert_eq!(refused.status, axum::http::StatusCode::NOT_FOUND);
+	assert_eq!(
+		openbudget_db::AgentView::query()
+			.filter(|v| v.entity_id.eq(Some(budget)))
+			.count(&state.db)
+			.await
+			.unwrap(),
+		0
+	);
 }

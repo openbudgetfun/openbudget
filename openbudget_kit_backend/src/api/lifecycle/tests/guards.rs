@@ -268,3 +268,47 @@ async fn a_checkout_older_than_its_wait_no_longer_blocks() {
 	ok(delete(&state, &leaver).await);
 	assert!(!account_exists(&state, leaver.user).await);
 }
+
+/// A Solana charge in flight may still take the person's money: deletion
+/// waits until it settles.
+#[tokio::test]
+async fn an_unsettled_solana_charge_blocks_until_it_settles() {
+	use crate::billing::solana::payments;
+
+	let state = new_state().await;
+	let leaver = sign_up(&state).await;
+	let now = chrono::Utc::now();
+	let charge = openbudget_db::NewSolanaBillingPayment {
+		user_id: leaver.user,
+		kind: payments::FIRST.to_owned(),
+		subscription_address: "SubscriptionAddress1111111111111111111111111".into(),
+		subscriber_address: "SubscriberAddress11111111111111111111111111".into(),
+		period_start: now,
+		period_end: now + chrono::Duration::days(30),
+		status: payments::SUBMITTED.to_owned(),
+		open_key: Some("SubscriptionAddress1111111111111111111111111".into()),
+		signature: None,
+		transaction_base64: None,
+		last_valid_block_height: None,
+		lease_holder: None,
+		lease_until: None,
+	}
+	.insert(&state.db)
+	.await
+	.unwrap();
+
+	let refused = delete(&state, &leaver).await.unwrap_err();
+	assert_eq!(refused.code, PAYING);
+	assert_eq!(refused.message, PAYMENT_IN_PROGRESS);
+	assert!(account_exists(&state, leaver.user).await);
+
+	openbudget_db::SolanaBillingPayment::update()
+		.filter(|p| p.id.eq(charge.id))
+		.set(|p| p.status, payments::FAILED.to_owned())
+		.set(|p| p.open_key, None::<String>)
+		.run(&state.db)
+		.await
+		.unwrap();
+	ok(delete(&state, &leaver).await);
+	assert!(!account_exists(&state, leaver.user).await);
+}

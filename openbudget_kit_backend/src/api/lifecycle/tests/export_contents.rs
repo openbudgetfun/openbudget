@@ -339,6 +339,9 @@ fn no_section_reads_a_secret_column() {
 struct Shape {
 	columns: BTreeSet<String>,
 	references: BTreeSet<String>,
+	/// Each foreign key: its column, the table it names and what deleting
+	/// that table's row does (`CASCADE`, `SET NULL`, `RESTRICT`, …).
+	keys: Vec<(String, String, String)>,
 }
 
 async fn text_rows(state: &BackendState, sql: String) -> Vec<Vec<String>> {
@@ -381,19 +384,26 @@ async fn schema(state: &BackendState) -> BTreeMap<String, Shape> {
 			.into_iter()
 			.map(|row| row[0].clone())
 			.collect();
-			let references = text_rows(
+			let keys: Vec<(String, String, String)> = text_rows(
 				state,
-				format!("SELECT \"table\" FROM pragma_foreign_key_list('{table}', '{schema}')"),
+				format!(
+					"SELECT \"from\", \"table\", on_delete FROM pragma_foreign_key_list('{table}', '{schema}')"
+				),
 			)
 			.await
 			.into_iter()
-			.map(|row| row[0].clone())
+			.map(|row| (row[0].clone(), row[1].clone(), row[2].to_uppercase()))
 			.collect();
+			let references = keys.iter().map(|(_, to, _)| to.clone()).collect();
 			let name = if schema == "main" { table.clone() } else { format!("{schema}.{table}") };
-			tables.insert(name, Shape { columns, references });
+			tables.insert(name, Shape { columns, references, keys });
 		}
 	}
 	tables
+}
+
+fn is_budget_or_person(table: &str) -> bool {
+	table == "entity" || table == "accounts" || table.ends_with(".accounts") || table.ends_with("_accounts")
 }
 
 /// Whether a table has a column that names a budget or a person.
@@ -401,10 +411,30 @@ fn names_a_budget_or_person(shape: &Shape) -> bool {
 	["entity_id", "user_id", "owner_id"]
 		.iter()
 		.any(|c| shape.columns.contains(*c))
-		|| shape
-			.references
+		|| shape.references.iter().any(|t| is_budget_or_person(t))
+}
+
+/// The tables that name a budget or a person, directly or through the
+/// foreign keys of the tables they belong to, such as an invoice's lines.
+fn reaching_a_budget_or_person(tables: &BTreeMap<String, Shape>) -> BTreeSet<String> {
+	let mut reached: BTreeSet<String> = tables
+		.iter()
+		.filter(|(_, shape)| names_a_budget_or_person(shape))
+		.map(|(name, _)| name.clone())
+		.collect();
+	loop {
+		let more: Vec<String> = tables
 			.iter()
-			.any(|t| t == "entity" || t == "accounts" || t.ends_with(".accounts") || t.ends_with("_accounts"))
+			.filter(|(name, shape)| {
+				!reached.contains(*name) && shape.references.iter().any(|t| reached.contains(t) && t != *name)
+			})
+			.map(|(name, _)| name.clone())
+			.collect();
+		if more.is_empty() {
+			return reached;
+		}
+		reached.extend(more);
+	}
 }
 
 /// The sign-in library's packs, whose tables are listed by pack.
@@ -434,8 +464,9 @@ async fn every_table_that_names_a_budget_or_person_is_exported_or_says_why_not()
 		.collect();
 
 	let mut unaccounted = Vec::new();
-	for (table, shape) in &tables {
-		if !names_a_budget_or_person(shape) {
+	let reached = reaching_a_budget_or_person(&tables);
+	for table in tables.keys() {
+		if !reached.contains(table) {
 			continue;
 		}
 		let listed = exported.contains(table.as_str());
@@ -471,6 +502,93 @@ async fn every_table_that_names_a_budget_or_person_is_exported_or_says_why_not()
 		);
 	}
 	let _ = export::PAGE;
+}
+
+/// Columns naming a budget or a person that no foreign key deletes with
+/// it; account and budget deletion remove these rows themselves.
+const ERASED_BY_HAND: &[(&str, &str, &str)] = &[(
+	"agent_view",
+	"entity_id",
+	"saved views name their budget without a foreign key; `erase_budget` deletes them",
+)];
+
+/// The one foreign key allowed to refuse a deletion: a posted journal line
+/// keeps its ledger account, and erasing a budget deletes journals first.
+const RESTRICT_ALLOWED: &[(&str, &str)] = &[("journal_line", "ledger_account_id")];
+
+fn names_a_budget_or_person_column(column: &str) -> bool {
+	matches!(column, "entity_id" | "user_id" | "owner_id") || column.ends_with("_by") || column.ends_with("_by_id")
+}
+
+/// Deleting an account or a budget leaves nothing of either behind: every
+/// column that names one goes with it through its foreign key (deleted, or
+/// cleared for a column that only records who did something), or is erased
+/// by hand. No foreign key refuses the deletion except the one listed.
+#[tokio::test]
+async fn every_column_naming_a_budget_or_person_goes_with_it() {
+	let state = new_state().await;
+	let tables = schema(&state).await;
+
+	let mut left_behind = Vec::new();
+	let mut refusing = Vec::new();
+	for (table, shape) in &tables {
+		if not_exported_reason(table).is_some_and(|_| PACKS.iter().any(|p| table.starts_with(p))) {
+			continue;
+		}
+		for column in shape.columns.iter().filter(|c| names_a_budget_or_person_column(c)) {
+			let goes = shape.keys.iter().any(|(from, to, on_delete)| {
+				from == column
+					&& is_budget_or_person(to)
+					&& (on_delete == "CASCADE" || (on_delete == "SET NULL" && column != "entity_id" && column != "user_id"))
+			});
+			let by_hand = ERASED_BY_HAND.iter().any(|(t, c, _)| t == table && c == column);
+			if !goes && !by_hand {
+				left_behind.push(format!("{table}.{column}"));
+			}
+		}
+		for (from, _, on_delete) in &shape.keys {
+			if on_delete == "RESTRICT" && !RESTRICT_ALLOWED.iter().any(|(t, c)| t == table && c == from) {
+				refusing.push(format!("{table}.{from}"));
+			}
+		}
+	}
+	assert!(
+		left_behind.is_empty(),
+		"give these a cascading foreign key, or erase them by hand and list them in ERASED_BY_HAND: {left_behind:?}"
+	);
+	assert!(refusing.is_empty(), "these foreign keys would refuse a deletion: {refusing:?}");
+	for (table, column, _) in ERASED_BY_HAND {
+		assert!(tables[*table].columns.contains(*column), "{table}.{column} is not a column");
+	}
+	for (table, column) in RESTRICT_ALLOWED {
+		assert!(
+			tables[*table].keys.iter().any(|(from, _, on_delete)| from == column && on_delete == "RESTRICT"),
+			"{table}.{column} no longer restricts; drop it from RESTRICT_ALLOWED"
+		);
+	}
+}
+
+/// The prefixes above excuse a library pack's tables. Each pack declares how
+/// many tables it owns, so an OpenBudget table that happened to share a
+/// prefix would show up here as one too many.
+#[tokio::test]
+async fn a_pack_prefix_names_only_that_packs_own_tables() {
+	let state = new_state().await;
+	let tables = schema(&state).await;
+	for pack in [
+		leptoskit_auth::__LEPTOSKIT_PACK,
+		leptoskit_idp::__LEPTOSKIT_PACK,
+		leptoskit_mcp::__LEPTOSKIT_PACK,
+	] {
+		let prefix = format!("{}_", pack.name);
+		let named: Vec<&String> = tables.keys().filter(|t| t.starts_with(&prefix)).collect();
+		assert_eq!(
+			named.len(),
+			pack.tables.len(),
+			"tables named {prefix}* other than the {} pack's own: {named:?}",
+			pack.name
+		);
+	}
 }
 
 #[tokio::test]

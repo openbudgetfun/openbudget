@@ -10,8 +10,12 @@
 //!
 //! Order inside the transaction:
 //!
-//! 0. Take the Money guide's usage lock for the person, as every metered
-//!    turn does, so a turn in flight settles before anything is erased.
+//! 0. Take the Money guide's usage lock for the person, the lock each of a
+//!    turn's metering steps (reserve, settle, release) takes in its own
+//!    short transaction, so none of those steps is part way through. The
+//!    lock is not held across the model provider's call: a turn whose call
+//!    is running when the deletion commits still costs what it costs, and
+//!    its later settle finds the reservation gone and records nothing.
 //! 1. Lock every budget the person owns (`FOR UPDATE`, so no row can be added
 //!    to it) or belongs to (`FOR NO KEY UPDATE`, so a write they started
 //!    there finishes first and a later one re-checks their role and finds
@@ -451,14 +455,26 @@ pub(crate) async fn renewing(
 	}))
 }
 
-/// Whether a Stripe checkout `user` started in the last
-/// [`CHECKOUT_WAIT_MINUTES`] has no outcome yet: no Stripe subscription row
-/// of theirs was written since it started.
+/// Whether a payment `user` started may still complete: a Solana charge
+/// reserved or sent and not yet settled, or a Stripe checkout started in the
+/// last [`CHECKOUT_WAIT_MINUTES`] with no outcome yet (no Stripe
+/// subscription row of theirs was written since it started).
 pub(crate) async fn checkout_open(
 	db: &impl Read,
 	user: Id<AuthAccount>,
 	now: chrono::DateTime<chrono::Utc>,
 ) -> Result<bool, DbError> {
+	use crate::billing::solana::payments;
+	let charging = openbudget_db::SolanaBillingPayment::query()
+		.filter(|p| {
+			p.user_id.eq(user)
+				& p.status.in_list(vec![payments::RESERVED.to_owned(), payments::SUBMITTED.to_owned()])
+		})
+		.count(db)
+		.await?;
+	if charging > 0 {
+		return Ok(true);
+	}
 	let since = now - chrono::Duration::minutes(CHECKOUT_WAIT_MINUTES);
 	let Some(latest) = StripeCheckout::query()
 		.filter(|c| c.user_id.eq(user))

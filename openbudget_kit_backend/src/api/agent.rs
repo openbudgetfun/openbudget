@@ -18,6 +18,7 @@ use openbudget_db::Entity;
 use openbudget_db::Id;
 use openbudget_db::NewAgentAccessToken;
 use openbudget_db::NewAgentView;
+use openbudget_db::Read as _;
 use serde_json::Value;
 use serde_json::json;
 use uuid::Uuid;
@@ -80,7 +81,7 @@ pub async fn save_agent_view(
 	if let Some(eid) = entity_id {
 		state.require_entity(user_id, eid, RoleLevel::Viewer).await?;
 	}
-	let row = NewAgentView {
+	let new = NewAgentView {
 		user_id,
 		entity_id,
 		title: title.to_owned(),
@@ -88,9 +89,29 @@ pub async fn save_agent_view(
 		data_json: serde_json::to_string(data).unwrap_or_else(|_| "{}".to_owned()),
 		app_name: app_name.map(str::to_owned),
 		expires_at: Utc::now() + Duration::days(30),
-	}
-	.insert(&state.db)
-	.await?;
+	};
+	let row = state
+		.db
+		.transaction(async |tx| {
+			// The view names its budget without a foreign key. Holding the
+			// budget's row (`FOR KEY SHARE`, which no book write waits on)
+			// makes a view saved while the budget is deleted wait, then find
+			// it gone, instead of outliving it.
+			if let Some(eid) = entity_id {
+				if tx.dialect() == openbudget_db::Dialect::Postgres {
+					tx.fetch(openbudget_db::Statement {
+						sql: r#"SELECT "id" FROM "entity" WHERE "id" = $1 FOR KEY SHARE"#.into(),
+						args: vec![openbudget_db::Value::Uuid(eid.uuid())],
+					})
+					.await?;
+				}
+				if Entity::query().filter(|e| e.id.eq(eid)).count(tx).await? == 0 {
+					return Err(ApiError::not_found("Budget not found."));
+				}
+			}
+			Ok::<_, ApiError>(new.insert(tx).await?)
+		})
+		.await?;
 	let url = format!("{}/views/{}", state.public_origin, row.id);
 	Ok((row.id, url))
 }
