@@ -663,22 +663,6 @@ impl World {
 	}
 }
 
-/// The first `id` inside the first `lines` array of `value`.
-fn first_line_id(value: &Value) -> Option<Value> {
-	match value {
-		Value::Object(map) => {
-			if let Some(Value::Array(lines)) = map.get("lines")
-				&& let Some(id) = lines.first().and_then(|line| line.get("id"))
-			{
-				return Some(id.clone());
-			}
-			map.values().find_map(first_line_id)
-		}
-		Value::Array(items) => items.iter().find_map(first_line_id),
-		_ => None,
-	}
-}
-
 /// One budget's rows for the tool calls, made through a connection that
 /// reaches every budget, named with `tag`.
 async fn fixtures(world: &World, token: &str, entity: Id<Entity>, tag: &str) -> serde_json::Map<String, Value> {
@@ -725,8 +709,15 @@ async fn fixtures(world: &World, token: &str, entity: Id<Entity>, tag: &str) -> 
 		json!({"accountId": account, "date": today.to_string(), "amountMinor": -1234, "envelopeId": envelope, "payeeName": format!("Shop {tag}")}),
 	)
 	.await;
-	let (got, text) = world.outcome(token, "get_transaction", json!({"transactionId": transaction})).await;
-	let line = first_line_id(&got.unwrap()).unwrap_or_else(|| panic!("no line: {text}"));
+	let transaction_id: Id<openbudget_db::Transaction> =
+		Id::from_uuid(uuid::Uuid::parse_str(transaction.as_str().unwrap()).unwrap());
+	let line = openbudget_db::TransactionLine::query()
+		.filter(|l| l.transaction_id.eq(transaction_id))
+		.first(&world.state.db)
+		.await
+		.unwrap()
+		.map(|l| json!(l.id.to_string()))
+		.unwrap();
 	let goal = make(
 		"set_envelope_goal",
 		json!({"envelopeId": envelope2, "kind": "targetBalance", "amountMinor": 5000}),
@@ -947,18 +938,29 @@ async fn every_tool_refuses_body() {
 	// nothing of it and writes nothing.
 	let company_id = world.company.to_string();
 	let mut refusals = std::collections::BTreeMap::new();
+	let mut problems = Vec::new();
 	for name in &tools {
 		let before = world.budget_rows().await;
 		let args = fill(&arguments[name.as_str()], &company);
 		let (result, text) = world.outcome(&limited, name, args).await;
-		assert!(!text.contains("Bsecret"), "{name} showed the other budget: {text}");
-		if UNSCOPED_TOOLS.contains(&name.as_str()) {
-			assert!(!text.contains(&company_id), "{name} showed the other budget: {text}");
-		} else {
-			let message = result.err().unwrap_or_else(|| panic!("{name} reached the other budget: {text}"));
-			refusals.insert(name.clone(), message);
+		if text.contains("Bsecret") {
+			problems.push(format!("{name} showed the other budget: {text}"));
 		}
-		assert_eq!(world.budget_rows().await, before, "{name} wrote to a budget");
+		if UNSCOPED_TOOLS.contains(&name.as_str()) {
+			if text.contains(&company_id) {
+				problems.push(format!("{name} showed the other budget: {text}"));
+			}
+		} else {
+			match result {
+				Err(message) => {
+					refusals.insert(name.clone(), message);
+				}
+				Ok(_) => problems.push(format!("{name} reached the other budget: {text}")),
+			}
+		}
+		if world.budget_rows().await != before {
+			problems.push(format!("{name} wrote to a budget"));
+		}
 	}
 
 	// The same calls on the connection's own budget are not refused for the
@@ -970,10 +972,13 @@ async fn every_tool_refuses_body() {
 		let Some(refusal) = refusals.get(name) else { continue };
 		let args = fill(&arguments[name.as_str()], &home);
 		let (result, text) = world.outcome(&limited, name, args).await;
-		if let Err(message) = result {
-			assert_ne!(&message, refusal, "{name} is refused on its own budget too: {text}");
+		if let Err(message) = result
+			&& &message == refusal
+		{
+			problems.push(format!("{name} is refused on its own budget too: {text}"));
 		}
 	}
+	assert!(problems.is_empty(), "{}", problems.join("\n\n"));
 }
 
 #[test]
@@ -1131,4 +1136,43 @@ async fn a_personal_access_token_stops_body() {
 		.unwrap();
 	let (status, body) = world.tool(&pat, "list_entities", json!({})).await;
 	assert!(refused(status, &body), "{body}");
+}
+
+#[test]
+fn the_shared_checks_refuse_a_budget_outside_the_reach() {
+	big_stack(shared_checks_body);
+}
+
+async fn shared_checks_body() {
+	use crate::api::budget::create_household_account;
+	use crate::api::budget::household_call;
+	use crate::api::state::Reach;
+	use crate::api::state::RoleLevel;
+	use crate::api::state::as_connection;
+
+	let world = World::new().await;
+	let state = &world.state;
+	let owner = world.owner;
+	let account = |entity: Id<Entity>| {
+		json!({"entityId": entity.to_string(), "name": "Current", "kind": "checking", "currencyCode": "GBP"})
+	};
+	let category = |entity: Id<Entity>| json!({"entityId": entity.to_string(), "name": "Bills"});
+	let reach = Reach::Only(std::sync::Arc::new(vec![world.home]));
+	as_connection(reach, async {
+		assert!(state.require_entity(owner, world.home, RoleLevel::Viewer).await.is_ok());
+		assert!(state.require_entity(owner, world.company, RoleLevel::Viewer).await.is_err());
+		assert!(household_call(state, owner, "category", "create", &category(world.home)).await.is_ok());
+		assert!(household_call(state, owner, "category", "create", &category(world.company)).await.is_err());
+		assert!(create_household_account(state, owner, &account(world.home)).await.is_ok());
+		assert!(create_household_account(state, owner, &account(world.company)).await.is_err());
+	})
+	.await;
+	// The person's own requests are limited only by their roles.
+	assert!(create_household_account(state, owner, &account(world.company)).await.is_ok());
+	let accounts = openbudget_db::Account::query()
+		.filter(|a| a.entity_id.eq(world.company))
+		.count(&state.db)
+		.await
+		.unwrap();
+	assert_eq!(accounts, 1);
 }

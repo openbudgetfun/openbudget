@@ -698,7 +698,7 @@ pub async fn approve(
 				.await?;
 		}
 	}
-	let (consent, _, _) = consent_for(state, me, handle, info).await?;
+	let (consent, request, _) = consent_for(state, me, handle, info).await?;
 	let details = state
 		.idp
 		.consent_request(me, &consent)
@@ -736,13 +736,20 @@ pub async fn approve(
 	let lowered = held
 		.iter()
 		.any(|scope| scope.starts_with("openbudget.") && !chosen.contains(scope));
-	if lowered {
+	// Disconnecting also removes the pending request, so the same request
+	// is asked again for the new grant. A request the app pushed works once:
+	// then the app stays disconnected and is connected again from the app.
+	let consent = if lowered {
 		state
 			.idp
 			.disconnect(me, &client_id, info)
 			.await
 			.map_err(|_| ApiError::internal("Could not change the app's access."))?;
-	}
+		let request = request.ok_or_else(expired)?;
+		start_consent(state, me, &request, info).await?
+	} else {
+		consent
+	};
 	save_budgets(state, me, &client_id, reach).await?;
 	let redirect = state
 		.idp

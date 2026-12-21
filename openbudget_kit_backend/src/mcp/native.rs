@@ -649,6 +649,13 @@ async fn run_native_tool_inner(
 	name: &str,
 	args: Value,
 ) -> Result<Value, String> {
+	// A call naming a budget outside an outside caller's reach is refused
+	// before any tool runs, whether or not the tool reads it.
+	if let Some(entity_id) = s_opt(&args, "entityId").and_then(|id| parse_id::<Entity>(id, "entityId").ok())
+		&& !crate::api::state::budget_granted(entity_id)
+	{
+		return Err(crate::api::state::outside_reach().message);
+	}
 	let require_propose = || {
 		if matches!(level, AccessLevel::Read) {
 			Err("This tool requires Propose or Write access.".to_owned())

@@ -215,7 +215,7 @@ pub async fn authenticate(
 	let user = token.user_id;
 	let active = leptoskit_auth::Account::query()
 		.filter(|a| a.id.eq(user) & a.disabled_at.is_null())
-		.count(db)
+		.count(&db.system("openbudget-agent-tokens"))
 		.await?;
 	if active == 0 {
 		return Ok(None);
