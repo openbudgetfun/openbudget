@@ -436,6 +436,9 @@ async fn each_refusal_says_one_honest_sentence() {
 				assert!(note.contains(then), "{code}: {note}");
 				// No refusal is a dead end.
 				tester.get(&button("Add it by hand")).unwrap();
+				if code == "entitlement_required" {
+					tester.get(&button("See plans")).unwrap();
+				}
 			})
 			.await;
 	}
