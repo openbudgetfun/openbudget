@@ -1,5 +1,7 @@
 # OpenBudget protected Android release CI
 
+Follow the [store media checklist](media.md) for Nest icons, listing artwork and fresh native screenshots from the reviewed release.
+
 The workflow [`.github/workflows/android-store.yml`](../../.github/workflows/android-store.yml)
 builds and verifies two separately signed Android artifacts when the existing
 [`release` workflow](../../.github/workflows/release.yml) succeeds on `main`

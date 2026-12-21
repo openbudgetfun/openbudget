@@ -1,10 +1,12 @@
 # OpenBudget Brand Guide
 
-OpenBudget is printed, not painted. It looks like a two-colour zine about money: a sunny cream page, white sheets, one deep violet ink, and saturated spot inks laid down flat and a few points off-register. Everything is drawn by hand with the Skribble pen. Envelopes fill with ink, full ones are sealed with wax, and the one number to act on gets a highlighter swipe.
+OpenBudget looks like a two-colour zine about money. Use cream paper, white sheets, deep violet ink and flat spot colours. Draw interface details with the Skribble pen. Envelopes fill with ink, full ones are sealed with wax, and the one number to act on gets a highlighter swipe.
 
 ## The Mark
 
-Nest is the OpenBudget squirrel. The curved orange tail wraps around a gold coin, with the front paw resting on its edge. Keep the sleeping pose for app icons, headers and sign-in screens. Envelopes still represent categories in the budget.
+Nest is the OpenBudget squirrel. The curved orange tail wraps around a gold coin, with the front paw resting on its edge. Keep the sleeping pose for app icons, headers and sign-in screens. Envelopes represent budget categories. Retire the pink envelope and teal shadow from every product logo, including favicons, social cards and store listings. Nest is the character’s name. The product name stays OpenBudget.
+
+Choose one mark per placement. Keep both appearances in the same layout slot. Native views must render a single drawing because they can lay out both copies of a pair hidden with browser CSS. When the product name is already visible, make the logo decorative. Give a standalone home link the accessible name “OpenBudget home”.
 
 | File | Use |
 | --- | --- |
@@ -31,13 +33,15 @@ When editing the paths or timing, review the descent, contact and tuck as stills
 
 ## Clear Space and Size
 
-- **Clear space:** keep at least a quarter of the mark's height clear on every side. The lockup takes the same margin around its whole box.
-- **Minimum size:** the full mark from 40 px up. From 16 to 40 px use `mark-small.svg`. The lockup needs at least 140 px of width; below that, use the mark alone.
-- **App icons:** the mark spans 64% of the tile on iOS, web, Windows and macOS, and 52% of the Android adaptive canvas, so it stays inside every platform's safe zone.
+- Leave at least a quarter of the mark’s height clear on each side of a standalone mark or lockup.
+- Use the full SVG at 40 px and above, the small SVG at 16–39 px and the lockup at 140 px or wider. Use the built-in component sizes for native headers.
+- Keep the supplied padding in app icons. Let each platform apply its own mask. Check the circle, rounded square and squircle crops before shipping.
 
 ## Colour
 
-The application palette lives in `openbudget_kit_app/src/theme.rs`. The public website defines its colours in `crates/site/public/styles.css`.
+Nest uses orange fur `#FF752C`, a gold coin `#FFBE00`, cream cheeks `#FFF0C6` and dark ink `#321633`. Preserve the separate night artwork on plum `#1A1530`. Never tint Nest to communicate a balance or an error.
+
+The application palette lives in `openbudget_kit_app/src/theme.rs`. The following print colours are for the public website in `crates/site/public/styles.css`.
 
 | Role                  | Day                           | Night     | Notes                                                |
 | --------------------- | ----------------------------- | --------- | ---------------------------------------------------- |
@@ -77,6 +81,12 @@ Flourishes are decoration on a screen that is already complete at rest. Every on
 ## Platform Assets
 
 LeptosKit reads `brand/mark.svg` from the app configuration for the non-Apple platforms. The iOS and macOS app icons use `[app.icons]` in `leptoskit.toml`: `brand/app-icon-ios.svg` is a full-bleed opaque plum night tile, and `brand/app-icon-macos.svg` is the 824pt macOS squircle with its shadow, both carrying the official `brand/mark-night.svg` at 64% of the tile. The public website keeps its social preview and touch icon in `crates/site/public/`.
+
+### Changing the logo
+
+1. Update the master SVGs in `brand/`, the matching lockups and Apple icon wrappers. Preserve the outlined wordmark and the 200 × 200 mark coordinate system.
+2. Update the shared native drawing in `openbudget_kit_app/src/components/nest/art.rs` and both copies of the small mark. Refresh the 180 × 180 touch icon and 1200 × 630 social card, including the card description in `crates/site/src/main.rs`.
+3. Run `node tools/store/media.cjs check`. Inspect the app at small and large text sizes in both appearances, with motion on and off. Follow the [store media checklist](store/media.md) to replace artwork and captures for the same release.
 
 ## Voice
 

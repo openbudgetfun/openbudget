@@ -1,5 +1,7 @@
 # OpenBudget iOS CI and optional App Store review
 
+Follow the [store media checklist](media.md) for Nest icons, listing artwork and fresh native screenshots from the reviewed release.
+
 The protected workflow [`.github/workflows/ios-store.yml`](../../.github/workflows/ios-store.yml)
 defaults to the exact stable source gate, a credential-free manual dry run and signing with
 no upload. App Store Connect delivery is a separate layer for automatic releases only.
