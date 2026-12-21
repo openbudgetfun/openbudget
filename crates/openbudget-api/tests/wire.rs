@@ -367,6 +367,57 @@ async fn an_accepted_upload_returns_its_stage() {
 	);
 }
 
+/// Bytes sent apart from the begin call name why the capability refused
+/// them, and nothing is discarded by the client: the caller owns the stage.
+#[tokio::test]
+async fn a_sent_upload_names_why_the_capability_refused_it() {
+	use openbudget_api::receipt::UploadRefusal;
+	for (status, expected) in [
+		(403, Some(UploadRefusal::Expired)),
+		(404, Some(UploadRefusal::Expired)),
+		(409, Some(UploadRefusal::AlreadyUploaded)),
+		(400, Some(UploadRefusal::SizeChanged)),
+		(413, Some(UploadRefusal::TooLarge)),
+		(500, None),
+	] {
+		let (url, requests) = exchange(vec![
+			(200, BEGUN.to_owned()),
+			(status, r#"{"code":"ValidationException"}"#.to_owned()),
+		])
+		.await;
+		let client = Client::new(Environment::Dev, Some(&url)).unwrap();
+		let staging = client
+			.begin_inbox_upload("test-token", "home", "lunch.png", "image/png", 9)
+			.await
+			.unwrap();
+		let error = client.send_upload(&staging, b"png bytes").await.unwrap_err();
+		assert!(matches!(error, Error::Server { status: got, .. } if got == status), "{error:?}");
+		assert_eq!(UploadRefusal::of(&error), expected, "{status}");
+		let requests = requests.await.unwrap();
+		assert_eq!(requests.len(), 2);
+		assert!(!requests[1].0.to_lowercase().contains("authorization"));
+		assert_eq!(requests[1].1, b"png bytes");
+	}
+	assert_eq!(UploadRefusal::of(&Error::Transport), None);
+	assert_eq!(UploadRefusal::of(&Error::InvalidPayload), None);
+}
+
+/// Only the server's own busy note marks a read as busy; any other note,
+/// or none, is an unread receipt.
+#[test]
+fn only_the_busy_note_marks_the_reader_busy() {
+	use openbudget_api::receipt::ReceiptSuggestions;
+	let read = |message: Value| {
+		serde_json::from_value::<ReceiptSuggestions>(json!({
+			"details": {}, "date": null, "rawText": null, "message": message,
+		}))
+		.unwrap()
+	};
+	assert!(read(json!("Receipt reading is busy. Try again or enter the details yourself.")).reader_busy());
+	assert!(!read(json!("We could not read this receipt. You can enter the details yourself.")).reader_busy());
+	assert!(!read(Value::Null).reader_busy());
+}
+
 /// A captured RPC body, in whichever wire format the client chose.
 fn decoded((headers, body): &(String, Vec<u8>)) -> Value {
 	let wire = headers.lines().any(|line| {

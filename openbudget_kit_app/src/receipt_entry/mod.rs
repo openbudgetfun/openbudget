@@ -55,6 +55,8 @@ use crate::routes::Login;
 use crate::routes::Navigation;
 use crate::routes::Route;
 use crate::services::books;
+use openbudget_messages::En;
+use openbudget_messages::Messages;
 use crate::services::entity_today;
 use crate::services::session;
 use crate::services::tasks;
@@ -78,6 +80,46 @@ enum Busy {
 	Saving,
 	Finding,
 	Installing,
+}
+
+/// Why reading or saving stopped: the upload's own refusal, or the
+/// request after it.
+enum Failure {
+	Upload(&'static str),
+	Request(session::SessionError),
+}
+
+/// What failed when a receipt could not be saved, and what to do next.
+fn save_failure(failure: &Failure) -> &'static str {
+	let request = match failure {
+		Failure::Upload(message) => return message,
+		Failure::Request(request) => request,
+	};
+	if let Some(refusal) = books::refusal(request) {
+		return refusal;
+	}
+	let session::SessionError::Request(error) = request else {
+		return En.receipt_upload_signed_out();
+	};
+	match error {
+		// The save was sent once and its answer was lost: it may have
+		// been kept, so say so rather than invite a duplicate.
+		Error::Transport => En.receipt_save_unconfirmed(),
+		Error::InvalidPayload => En.receipt_save_unreadable(),
+		Error::Server {
+			exception: Some(ServerException::Validation),
+			..
+		} => En.receipt_save_invalid(),
+		Error::Server {
+			exception: Some(ServerException::Forbidden),
+			..
+		} => En.receipt_save_role(),
+		Error::Server {
+			exception: Some(ServerException::NotFound),
+			..
+		} => En.receipt_save_gone(),
+		_ => En.receipt_save_refused(),
+	}
 }
 
 #[derive(Default)]
@@ -400,15 +442,15 @@ impl Screen {
 			.await;
 	}
 
-	async fn ensure_upload(&self) -> Result<String, session::SessionError> {
+	async fn ensure_upload(&self) -> Result<String, Failure> {
 		let (staged, selected) = self
 			.state
 			.try_with_untracked(|state| (state.staged.clone(), state.selected.clone()))
-			.ok_or(session::SessionError::Changed)?;
+			.ok_or(Failure::Request(session::SessionError::Changed))?;
 		if let Some(id) = staged {
 			return Ok(id);
 		}
-		let selected = selected.ok_or(Error::InvalidPayload)?;
+		let selected = selected.ok_or(Failure::Upload(En.receipt_upload_failed()))?;
 		let id = upload(
 			&self.session,
 			&self.route.entity_id,
@@ -416,10 +458,10 @@ impl Screen {
 			Upload::Books,
 		)
 		.await
-		.map_err(|_| Error::InvalidPayload)?;
+		.map_err(Failure::Upload)?;
 		if !self.active() {
 			self.discard(id).await;
-			return Err(session::SessionError::Changed);
+			return Err(Failure::Request(session::SessionError::Changed));
 		}
 		self.state.update(|state| state.staged = Some(id.clone()));
 		Ok(id)
@@ -433,11 +475,17 @@ impl Screen {
 		tasks::spawn(async move {
 			let upload = screen.ensure_upload().await;
 			let result = async {
-				let receipt_id = upload.as_ref().map_err(|_| Error::InvalidPayload)?.clone();
+				let receipt_id = match &upload {
+					Ok(id) => id.clone(),
+					Err(Failure::Upload(message)) => return Err(Failure::Upload(message)),
+					Err(Failure::Request(_)) => {
+						return Err(Failure::Request(session::SessionError::Changed));
+					}
+				};
 				if !screen.active()
 					|| screen.state.with_untracked(|state| state.busy) != Busy::Reading
 				{
-					return Err(session::SessionError::Changed);
+					return Err(Failure::Request(session::SessionError::Changed));
 				}
 				let entity_id = screen.route.entity_id.clone();
 				screen
@@ -451,6 +499,7 @@ impl Screen {
 						}
 					})
 					.await
+					.map_err(Failure::Request)
 			}
 			.await;
 			if !screen.active() {
@@ -465,11 +514,11 @@ impl Screen {
 			}
 			match result {
 				Ok(suggestions) => screen.show_suggestions(suggestions),
-				Err(_) => {
-					screen.finish(Some(
-						"Could not read this receipt. Try again or enter the details yourself.",
-					))
+				Err(Failure::Upload(message)) => screen.finish(Some(message)),
+				Err(Failure::Request(session::SessionError::Request(Error::Transport))) => {
+					screen.finish(Some(En.receipt_read_offline()))
 				}
+				Err(Failure::Request(_)) => screen.finish(Some(En.receipt_read_failed())),
 			}
 		});
 	}
@@ -573,6 +622,12 @@ impl Screen {
 	}
 
 	fn show_suggestions(&self, suggestions: ReceiptSuggestions) {
+		if suggestions.reader_busy() {
+			// Stay on the choice, with the file kept, so reading again is
+			// one press away.
+			self.finish(Some(En.receipt_reader_busy()));
+			return;
+		}
 		let details = &suggestions.details;
 		let empty = suggestions.date.is_none()
 			&& details.supplier.is_none()
@@ -582,7 +637,7 @@ impl Screen {
 			&& details.tax_minor.is_none()
 			&& details.lines.as_ref().is_none_or(Vec::is_empty);
 		let message = (empty || suggestions.message.is_some())
-			.then_some("No suggestions are available. Enter the details you can read.");
+			.then_some(En.receipt_no_suggestions());
 		self.state.update(|state| {
 			state.busy = Busy::Idle;
 			state.abort_local = None;
@@ -683,7 +738,7 @@ impl Screen {
 			let result = async {
 				let receipt_id = screen.ensure_upload().await?;
 				if !screen.active() {
-					return Err(session::SessionError::Changed);
+					return Err(Failure::Request(session::SessionError::Changed));
 				}
 				let entity_id = screen.route.entity_id.clone();
 				screen
@@ -714,6 +769,7 @@ impl Screen {
 						}
 					})
 					.await
+					.map_err(Failure::Request)
 			}
 			.await;
 			if !screen.active() {
@@ -729,19 +785,7 @@ impl Screen {
 						},
 					)
 				}
-				Err(session::SessionError::Request(Error::Server {
-					exception: Some(ServerException::Validation),
-					..
-				})) => {
-					screen.finish(Some(
-						"Could not save this receipt. Check the details, file type or journal date.",
-					));
-				}
-				Err(_) => {
-					screen.finish(Some(
-						"Could not confirm the save. Try again with this receipt.",
-					))
-				}
+				Err(failure) => screen.finish(Some(save_failure(&failure))),
 			}
 		});
 	}

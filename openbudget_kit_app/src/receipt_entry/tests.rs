@@ -495,6 +495,18 @@ async fn respond_before_reply(
 	rpc: bool,
 	before_reply: impl FnOnce(),
 ) {
+	respond_with(api, path, expected, 200, response, rpc, before_reply).await;
+}
+
+async fn respond_with(
+	api: &TcpListener,
+	path: &str,
+	expected: &[u8],
+	status: u16,
+	response: &[u8],
+	rpc: bool,
+	before_reply: impl FnOnce(),
+) {
 	timeout(WAIT, async {
 		let (socket, _) = api.accept().await.unwrap();
 		let mut reader = BufReader::new(socket);
@@ -534,7 +546,7 @@ async fn respond_before_reply(
 		socket
 			.write_all(
 				format!(
-					"HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+					"HTTP/1.1 {status} Reply\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
 					response.len()
 				)
 				.as_bytes(),
@@ -633,4 +645,158 @@ async fn an_eight_megabyte_photo_is_streamed_into_the_editable_review() {
 			assert!(ui.query_by_text("Receipt text").unwrap().is_none());
 		})
 		.await;
+}
+
+/// Each refusal of a receipt's bytes says what happened and what to do,
+/// and the stage the refused upload began is discarded.
+#[tokio::test(flavor = "current_thread")]
+async fn a_refused_upload_says_why_and_discards_its_stage() {
+	for (status, code, message) in [
+		(
+			403,
+			"ForbiddenException",
+			"The upload link expired before the file arrived. Choose the file again to send it.",
+		),
+		(
+			409,
+			"ValidationException",
+			"This upload already holds a file. Choose the file again to send a fresh copy.",
+		),
+		(
+			400,
+			"ValidationException",
+			"The file changed size while it was being sent. Choose the file again.",
+		),
+	] {
+		LocalSet::new()
+			.run_until(async {
+				let (mut ui, _, api) = mount().await;
+				load_books(&api).await;
+				shown(&mut ui, "Choose a file").await;
+				let pdf = b"%PDF-1.4\n% Synthetic receipt\n%%EOF\n".to_vec();
+				selected(SelectedFile::new("Receipt.pdf".into(), pdf.clone()).map(Some));
+				press(&mut ui, "Choose a file");
+				shown(&mut ui, "Receipt.pdf").await;
+				press(&mut ui, "Read with OpenBudget server");
+				rpc(&api, "/receipt/beginUpload", json!({"entityId":"book", "fileName":"Receipt.pdf", "mimeType":"application/pdf", "sizeBytes":pdf.len()}), json!({"receiptId":"original", "uploadDescription":json!({"type":"binary", "url":format!("http://localhost{UPLOAD}")}).to_string()})).await;
+				let reply = json!({"code": code, "message": "Server words are never shown."}).to_string();
+				respond_with(&api, UPLOAD, &pdf, status, reply.as_bytes(), false, || {}).await;
+				rpc(&api, "/receipt/discard", json!({"entityId":"book", "receiptId":"original"}), Value::Null).await;
+				shown(&mut ui, message).await;
+				assert!(ui.query_by_text("Server words are never shown.").unwrap().is_none());
+				// The file stays chosen, so trying again is one press away.
+				shown(&mut ui, "Read with OpenBudget server").await;
+			})
+			.await;
+	}
+}
+
+/// A server that cannot open an upload for this person says so, rather
+/// than blaming the file.
+#[tokio::test(flavor = "current_thread")]
+async fn an_upload_the_server_will_not_open_names_the_role() {
+	LocalSet::new()
+		.run_until(async {
+			let (mut ui, _, api) = mount().await;
+			load_books(&api).await;
+			shown(&mut ui, "Choose a file").await;
+			let pdf = b"%PDF-1.4\n% Synthetic receipt\n%%EOF\n".to_vec();
+			selected(SelectedFile::new("Receipt.pdf".into(), pdf.clone()).map(Some));
+			press(&mut ui, "Choose a file");
+			shown(&mut ui, "Receipt.pdf").await;
+			press(&mut ui, "Read with OpenBudget server");
+			let expected = json!({"entityId":"book", "fileName":"Receipt.pdf", "mimeType":"application/pdf", "sizeBytes":pdf.len()});
+			let reply = json!({"code":"ForbiddenException","message":"No."}).to_string();
+			respond_with(&api, "/receipt/beginUpload", &serde_json::to_vec(&expected).unwrap(), 403, reply.as_bytes(), true, || {}).await;
+			shown(
+				&mut ui,
+				"Your role in this budget can’t add receipts. Ask an owner for bookkeeping access.",
+			)
+			.await;
+			// Nothing was staged, so nothing is discarded.
+			assert!(timeout(Duration::from_millis(35), api.accept()).await.is_err());
+		})
+		.await;
+}
+
+/// The server's busy answer is shown, and the file stays ready to read
+/// again instead of opening an empty review.
+#[tokio::test(flavor = "current_thread")]
+async fn a_busy_reader_is_shown_and_reading_again_reuses_the_upload() {
+	LocalSet::new()
+		.run_until(async {
+			let (mut ui, _, api) = mount().await;
+			load_books(&api).await;
+			shown(&mut ui, "Choose a file").await;
+			let pdf = b"%PDF-1.4\n% Synthetic receipt\n%%EOF\n".to_vec();
+			selected(SelectedFile::new("Receipt.pdf".into(), pdf.clone()).map(Some));
+			press(&mut ui, "Choose a file");
+			shown(&mut ui, "Receipt.pdf").await;
+			press(&mut ui, "Read with OpenBudget server");
+			complete_upload(&api, &pdf).await;
+			rpc(&api, "/receipt/extract", json!({"entityId":"book", "receiptId":"original"}), json!({
+				"details":{}, "date":null, "rawText":null,
+				"message":"Receipt reading is busy. Try again or enter the details yourself.",
+			})).await;
+			shown(
+				&mut ui,
+				"The receipt reader is busy with other receipts. Try again shortly, or enter the details yourself.",
+			)
+			.await;
+			assert!(ui.query_by_text("Review receipt details").unwrap().is_none());
+			assert!(ui.query_by_text("No suggestions are available. Enter the details you can read.").unwrap().is_none());
+			press(&mut ui, "Read with OpenBudget server");
+			// The kept stage is read again; nothing is uploaded twice.
+			rpc(&api, "/receipt/extract", json!({"entityId":"book", "receiptId":"original"}), json!({
+				"date":"2026-11-29", "details":{"currencyCode":"GBP", "totalMinor":2400}
+			})).await;
+			shown(&mut ui, "Review receipt details").await;
+		})
+		.await;
+}
+
+/// A save the server refuses says what failed: a missing receipt or
+/// journal, the person's role, or an answer that never arrived.
+#[tokio::test(flavor = "current_thread")]
+async fn a_failed_save_says_what_failed() {
+	for (status, code, message) in [
+		(
+			404,
+			"NotFoundException",
+			"This receipt or its journal no longer exists. Go back and start again.",
+		),
+		(
+			403,
+			"ForbiddenException",
+			"Your role in this budget can’t keep the books. Ask an owner for bookkeeping access.",
+		),
+		(
+			500,
+			"InternalServerError",
+			"The server could not save this receipt. Try again in a moment.",
+		),
+	] {
+		LocalSet::new()
+			.run_until(async {
+				let (mut ui, _, api) = mount_at(DETAIL).await;
+				load_recorded_entry(&api, json!([])).await;
+				shown(&mut ui, "Attach a receipt").await;
+				press(&mut ui, "Attach a receipt");
+				rpc(&api, "/entity/get", json!({"entityId":"book"}), book()).await;
+				rpc(&api, "/receipt/listForJournal", json!({"entityId":"book", "journalId":"recorded"}), json!([])).await;
+				shown(&mut ui, "Choose a file").await;
+				let pdf = b"%PDF-1.4\n% Synthetic receipt\n%%EOF\n".to_vec();
+				selected(SelectedFile::new("Receipt.pdf".into(), pdf.clone()).map(Some));
+				press(&mut ui, "Choose a file");
+				shown(&mut ui, "Receipt.pdf").await;
+				press(&mut ui, "Attach receipt");
+				complete_upload(&api, &pdf).await;
+				let expected = json!({"entityId":"book", "journalId":"recorded", "receiptId":"original"});
+				let reply = json!({"code": code, "message": "Server words are never shown."}).to_string();
+				respond_with(&api, "/receipt/attach", &serde_json::to_vec(&expected).unwrap(), status, reply.as_bytes(), true, || {}).await;
+				shown(&mut ui, message).await;
+				assert!(ui.query_by_text("Could not confirm the save. Try again with this receipt.").unwrap().is_none());
+			})
+			.await;
+	}
 }
