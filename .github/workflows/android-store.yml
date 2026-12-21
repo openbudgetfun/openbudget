@@ -20,11 +20,9 @@ run-name: android-store ${{ github.event.workflow_run.head_sha || github.sha }}
 # - on manual workflow_dispatch from main, run only a public, credential-free,
 #   unsigned dry-run contract validation.
 #
-# This workflow never uploads to Google Play or the Solana dApp Store, never
-# submits for review and never performs a public rollout. Verified signed
-# artifacts are kept as short-lived GitHub Actions artifacts for manual
-# operator handling. Signing material stays in separate protected environments
-# and separate MonoSecret profiles/keys.
+# Signing only by default. Each store can switch to private custody and
+# separately authorized review. Play requires managed publishing. Solana
+# approval makes the app public and requires explicit spend approval.
 
 on:
   workflow_run:
@@ -65,6 +63,8 @@ jobs:
       pull-requests: read
       actions: read
     outputs:
+      play_review: ${{ github.event_name == 'workflow_run' && vars.ANDROID_PLAY_REVIEW_ENABLED == 'true' }}
+      solana_review: ${{ github.event_name == 'workflow_run' && vars.ANDROID_SOLANA_REVIEW_ENABLED == 'true' }}
       aab_pending: ${{ steps.release.outputs.aab_pending }}
       apk_pending: ${{ steps.release.outputs.apk_pending }}
       sha: ${{ steps.verify.outputs.sha }}
@@ -213,6 +213,16 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: bash scripts/release-gate.sh android
 
+      - name: Reject inherited approval or tool and storage settings
+        if: >-
+          steps.verify.outputs.signing == 'true' &&
+          (vars.ANDROID_PLAY_REVIEW_ENABLED == 'true' || vars.ANDROID_SOLANA_REVIEW_ENABLED == 'true') &&
+          (vars.ANDROID_REVIEW_LOCK != '' || vars.ANDROID_REVIEW_CAPTURE != '' ||
+           vars.ANDROID_REVIEW_DECLARATIONS != '')
+        run: |
+          echo "::error::Only protected environments may provide Android review settings."
+          exit 1
+
   dry-run:
     name: Public unsigned credential-free dry run
     needs: preflight
@@ -257,7 +267,7 @@ jobs:
       needs.preflight.result == 'success' &&
       needs.preflight.outputs.signing == 'true' &&
       needs.preflight.outputs.aab_pending == 'true'
-    runs-on: ubuntu-24.04
+    runs-on: ${{ needs.preflight.outputs.play_review == 'true' && 'openbudget-android-play-custody' || 'ubuntu-24.04' }}
     timeout-minutes: 180
     environment:
       name: android-play-aab
@@ -267,6 +277,10 @@ jobs:
       EXPECTED_SHA: ${{ needs.preflight.outputs.sha }}
       EXPECTED_VERSION: ${{ needs.preflight.outputs.version }}
       BUILD_NUMBER: ${{ needs.preflight.outputs.build_number }}
+      REVIEW_ENABLED: ${{ needs.preflight.outputs.play_review }}
+      LK_RELEASE_PLAN: ${{ vars.LK_RELEASE_PLAN }}
+      ANDROID_REVIEW_LOCK: ${{ needs.preflight.outputs.play_review == 'true' && vars.ANDROID_REVIEW_LOCK || '' }}
+      ANDROID_REVIEW_CAPTURE: ${{ needs.preflight.outputs.play_review == 'true' && vars.ANDROID_REVIEW_CAPTURE || '' }}
     steps:
       - name: Checkout verified immutable release commit without persisted credentials
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -307,22 +321,29 @@ jobs:
             --expect-build "$EXPECTED_BUILD_NUMBER"
           printf 'Re-verified immutable release commit %s tag v%s build %s before repository scripts.\n' "$EXPECTED_SHA" "$EXPECTED_VERSION" "$EXPECTED_BUILD_NUMBER"
 
+      - name: Require approved Play AAB capture and store plan
+        id: custody
+        if: needs.preflight.outputs.play_review == 'true'
+        run: bash tools/store/android/review.sh play check
+
       - name: Install pinned Rust toolchain and Android targets
+        if: needs.preflight.outputs.play_review != 'true' || steps.custody.outputs.sign == 'true'
         uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # pinned
         with:
           toolchain: 1.98.0
           targets: wasm32-unknown-unknown,aarch64-linux-android
 
       - name: Install pinned Android release tools, 1Password CLI, SDK packages and bundletool
+        if: needs.preflight.outputs.play_review != 'true' || steps.custody.outputs.sign == 'true'
         shell: bash
         run: bash tools/store/android/install-tools.sh
 
       - name: Check protected store bootstrap route before signing
-        env:
-          LK_RELEASE_PLAN: ${{ vars.LK_RELEASE_PLAN }}
+        if: needs.preflight.outputs.play_review != 'true'
         run: bash scripts/store-plan.sh android
 
       - name: Build and verify signed Play AAB with isolated Play profile
+        if: needs.preflight.outputs.play_review != 'true' || steps.custody.outputs.sign == 'true'
         shell: bash
         env:
           OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
@@ -344,7 +365,12 @@ jobs:
               --version "$EXPECTED_VERSION" \
               --build-number "$BUILD_NUMBER"
 
+      - name: Retain the verified Play AAB in private custody
+        if: needs.preflight.outputs.play_review == 'true' && steps.custody.outputs.sign == 'true'
+        run: bash tools/store/android/review.sh play capture
+
       - name: Upload verified signed Play AAB and SHA-256 checksum
+        if: needs.preflight.outputs.play_review != 'true'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: openbudget-android-play-aab-${{ needs.preflight.outputs.version }}-build-${{ needs.preflight.outputs.build_number }}-${{ needs.preflight.outputs.sha }}
@@ -371,7 +397,7 @@ jobs:
       needs.preflight.result == 'success' &&
       needs.preflight.outputs.signing == 'true' &&
       needs.preflight.outputs.apk_pending == 'true'
-    runs-on: ubuntu-24.04
+    runs-on: ${{ needs.preflight.outputs.solana_review == 'true' && 'openbudget-android-solana-custody' || 'ubuntu-24.04' }}
     timeout-minutes: 180
     environment:
       name: android-solana-apk
@@ -381,6 +407,10 @@ jobs:
       EXPECTED_SHA: ${{ needs.preflight.outputs.sha }}
       EXPECTED_VERSION: ${{ needs.preflight.outputs.version }}
       BUILD_NUMBER: ${{ needs.preflight.outputs.build_number }}
+      REVIEW_ENABLED: ${{ needs.preflight.outputs.solana_review }}
+      LK_RELEASE_PLAN: ${{ vars.LK_RELEASE_PLAN }}
+      ANDROID_REVIEW_LOCK: ${{ needs.preflight.outputs.solana_review == 'true' && vars.ANDROID_REVIEW_LOCK || '' }}
+      ANDROID_REVIEW_CAPTURE: ${{ needs.preflight.outputs.solana_review == 'true' && vars.ANDROID_REVIEW_CAPTURE || '' }}
     steps:
       - name: Checkout verified immutable release commit without persisted credentials
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -421,17 +451,25 @@ jobs:
             --expect-build "$EXPECTED_BUILD_NUMBER"
           printf 'Re-verified immutable release commit %s tag v%s build %s before repository scripts.\n' "$EXPECTED_SHA" "$EXPECTED_VERSION" "$EXPECTED_BUILD_NUMBER"
 
+      - name: Require approved Solana APK capture and store plan
+        id: custody
+        if: needs.preflight.outputs.solana_review == 'true'
+        run: bash tools/store/android/review.sh solana check
+
       - name: Install pinned Rust toolchain and Android targets
+        if: needs.preflight.outputs.solana_review != 'true' || steps.custody.outputs.sign == 'true'
         uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # pinned
         with:
           toolchain: 1.98.0
           targets: wasm32-unknown-unknown,aarch64-linux-android
 
       - name: Install pinned Android release tools, 1Password CLI, SDK packages and bundletool
+        if: needs.preflight.outputs.solana_review != 'true' || steps.custody.outputs.sign == 'true'
         shell: bash
         run: bash tools/store/android/install-tools.sh
 
       - name: Build and verify signed Solana APK with isolated Solana profile
+        if: needs.preflight.outputs.solana_review != 'true' || steps.custody.outputs.sign == 'true'
         shell: bash
         env:
           OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
@@ -453,7 +491,12 @@ jobs:
               --version "$EXPECTED_VERSION" \
               --build-number "$BUILD_NUMBER"
 
+      - name: Retain the verified Solana APK in private custody
+        if: needs.preflight.outputs.solana_review == 'true' && steps.custody.outputs.sign == 'true'
+        run: bash tools/store/android/review.sh solana capture
+
       - name: Upload verified signed Solana APK and SHA-256 checksum
+        if: needs.preflight.outputs.solana_review != 'true'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: openbudget-android-solana-apk-${{ needs.preflight.outputs.version }}-build-${{ needs.preflight.outputs.build_number }}-${{ needs.preflight.outputs.sha }}
@@ -465,3 +508,115 @@ jobs:
           overwrite: false
           compression-level: 0
           include-hidden-files: true
+
+  review-play:
+    name: Submit the approved Play AAB for review
+    needs: [preflight, build-play-aab]
+    if: >-
+      !cancelled() &&
+      github.repository == 'openbudgetfun/openbudget' && github.ref == 'refs/heads/main' &&
+      github.event_name == 'workflow_run' && github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.path == '.github/workflows/release.yml' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.head_repository.full_name == 'openbudgetfun/openbudget' &&
+      needs.preflight.result == 'success' && needs.preflight.outputs.signing == 'true' &&
+      vars.ANDROID_PLAY_REVIEW_ENABLED == 'true' && needs.preflight.outputs.play_review == 'true' &&
+      (needs.build-play-aab.result == 'success' ||
+       (needs.build-play-aab.result == 'skipped' && needs.preflight.outputs.aab_pending != 'true'))
+    environment: android-play-review
+    runs-on:
+      group: openbudget-android-play-review
+      labels: Linux
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read
+    env:
+      EXPECTED_SHA: ${{ needs.preflight.outputs.sha }}
+      EXPECTED_VERSION: ${{ needs.preflight.outputs.version }}
+      BUILD_NUMBER: ${{ needs.preflight.outputs.build_number }}
+      REVIEW_ENABLED: ${{ needs.preflight.outputs.play_review }}
+      LK_RELEASE_PLAN: ${{ vars.LK_RELEASE_PLAN }}
+      ANDROID_REVIEW_LOCK: ${{ vars.ANDROID_REVIEW_LOCK }}
+      ANDROID_REVIEW_DECLARATIONS: ${{ vars.ANDROID_REVIEW_DECLARATIONS }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ needs.preflight.outputs.sha }}
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+
+      - name: Reauthenticate the merged release and published tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/release-gate.sh android
+
+      - name: Check owner declarations, plan and private artifact without credentials
+        id: approval
+        run: bash tools/store/android/review.sh play preflight
+
+      - name: Submit the exact preflighted Play AAB or resume its attempt
+        if: steps.approval.outputs.receipt != ''
+        env:
+          REVIEW_RECEIPT: ${{ steps.approval.outputs.receipt }}
+          OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
+        run: bash tools/store/android/review.sh play submit
+
+  review-solana:
+    name: Submit the approved Solana APK for review
+    needs: [preflight, build-solana-apk]
+    if: >-
+      !cancelled() &&
+      github.repository == 'openbudgetfun/openbudget' && github.ref == 'refs/heads/main' &&
+      github.event_name == 'workflow_run' && github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.path == '.github/workflows/release.yml' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.head_repository.full_name == 'openbudgetfun/openbudget' &&
+      needs.preflight.result == 'success' && needs.preflight.outputs.signing == 'true' &&
+      vars.ANDROID_SOLANA_REVIEW_ENABLED == 'true' && needs.preflight.outputs.solana_review == 'true' &&
+      (needs.build-solana-apk.result == 'success' ||
+       (needs.build-solana-apk.result == 'skipped' && needs.preflight.outputs.apk_pending != 'true'))
+    environment: android-solana-review
+    runs-on:
+      group: openbudget-android-solana-review
+      labels: Linux
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read
+    env:
+      EXPECTED_SHA: ${{ needs.preflight.outputs.sha }}
+      EXPECTED_VERSION: ${{ needs.preflight.outputs.version }}
+      BUILD_NUMBER: ${{ needs.preflight.outputs.build_number }}
+      REVIEW_ENABLED: ${{ needs.preflight.outputs.solana_review }}
+      LK_RELEASE_PLAN: ${{ vars.LK_RELEASE_PLAN }}
+      ANDROID_REVIEW_LOCK: ${{ vars.ANDROID_REVIEW_LOCK }}
+      ANDROID_REVIEW_DECLARATIONS: ${{ vars.ANDROID_REVIEW_DECLARATIONS }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ needs.preflight.outputs.sha }}
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+
+      - name: Reauthenticate the merged release and published tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/release-gate.sh android
+
+      - name: Check owner declarations, plan and private artifact without credentials
+        id: approval
+        run: bash tools/store/android/review.sh solana preflight
+
+      - name: Submit the exact preflighted Solana APK or resume its attempt
+        if: steps.approval.outputs.receipt != ''
+        env:
+          REVIEW_RECEIPT: ${{ steps.approval.outputs.receipt }}
+          OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
+        run: bash tools/store/android/review.sh solana submit

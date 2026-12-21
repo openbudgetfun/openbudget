@@ -5,10 +5,12 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 WORKFLOW="$ROOT/.github/workflows/android-store.yml"
 TOOLS="$ROOT/tools/store/android"
 RELEASE="$TOOLS/release.sh"
+REVIEW="$TOOLS/review.sh"
 INSTALLER="$TOOLS/install-tools.sh"
 MONOSECRET="$TOOLS/monosecret.toml"
 DOCS="$ROOT/docs/store/android-ci.md"
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/openbudget-android-store-test.XXXXXXXX")"
+TMP="$(cd "$TMP" && pwd -P)"
 BASE_PATH="$PATH"
 trap 'rm -rf "$TMP"' EXIT
 
@@ -108,9 +110,9 @@ for path in "$WORKFLOW" "$RELEASE" "$INSTALLER" "$MONOSECRET" "$DOCS" "$ROOT/tes
 	[ -f "$path" ] || fail "missing required file: $path"
 done
 tool_files="$(list_regular_files "$TOOLS" | LC_ALL=C sort | paste -sd, -)"
-[ "$tool_files" = "install-tools.sh,monosecret.toml,release.sh" ] ||
+[ "$tool_files" = "install-tools.sh,monosecret.toml,release.sh,review.sh" ] ||
 	fail "unexpected files in tools/store/android: $tool_files"
-for script in "$RELEASE" "$INSTALLER"; do
+for script in "$RELEASE" "$INSTALLER" "$REVIEW"; do
 	[ "$(head -n 1 "$script")" = "#!/usr/bin/env bash" ] ||
 		fail "tool script must be Bash: $script"
 done
@@ -132,10 +134,10 @@ for bad in "contents: write" "actions: write" "packages: write" "id-token:" \
 	"github.run_number" "RUN_NUMBER"; do
 	file_lacks "$WORKFLOW" "$bad" "no write/store/trace scope"
 done
-[ "$(grep -Fc "      contents: read" "$WORKFLOW")" -eq 4 ] || fail "each job must request only contents: read"
-[ "$(grep -Fc "persist-credentials: false" "$WORKFLOW")" -eq 4 ] || fail "all checkouts must disable credential persistence"
-[ "$(grep -Fc "fetch-depth: 0" "$WORKFLOW")" -eq 4 ] || fail "all checkouts must fetch full history"
-[ "$(grep -Fc "actions/checkout@11d5960a326750d5838078e36cf38b85af677262" "$WORKFLOW")" -eq 4 ] ||
+[ "$(grep -Fc "      contents: read" "$WORKFLOW")" -eq 6 ] || fail "each job must request only contents: read"
+[ "$(grep -Fc "persist-credentials: false" "$WORKFLOW")" -eq 6 ] || fail "all checkouts must disable credential persistence"
+[ "$(grep -Fc "fetch-depth: 0" "$WORKFLOW")" -eq 6 ] || fail "all checkouts must fetch full history"
+[ "$(grep -Fc "actions/checkout@11d5960a326750d5838078e36cf38b85af677262" "$WORKFLOW")" -eq 6 ] ||
 	fail "all checkouts must use the pinned checkout action"
 [ "$(grep -Fc "actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02" "$WORKFLOW")" -eq 2 ] ||
 	fail "both signed artifact uploads must use the pinned upload action"
@@ -147,8 +149,8 @@ while IFS= read -r line; do
 	esac
 	printf '%s\n' "$line" | grep -Eq '@[0-9a-f]{40}([[:space:]]|$)' || fail "unpinned action: $line"
 done < <(grep -E '^[[:space:]]+uses:' "$WORKFLOW" || true)
-[ "$(grep -Fc "secrets.OP_SERVICE_ACCOUNT_TOKEN" "$WORKFLOW")" -eq 2 ] ||
-	fail "only the two signing jobs may reference the protected environment token"
+[ "$(grep -Fc "secrets.OP_SERVICE_ACCOUNT_TOKEN" "$WORKFLOW")" -eq 4 ] ||
+	fail "one protected environment token per signing or review job"
 [ "$(grep -Fc "run: bash tools/store/android/install-tools.sh" "$WORKFLOW")" -eq 2 ] ||
 	fail "only the two signed jobs may install pinned tools and 1Password CLI"
 file_has "$WORKFLOW" "github.event.workflow_run.conclusion == 'success'" "successful release guard"
@@ -222,7 +224,28 @@ need "$play" "bash scripts/store-plan.sh android" "Play bootstrap planner"
 need "$play" "needs.preflight.outputs.aab_pending == 'true'" "Play retry guard"
 need "$solana" "needs.preflight.outputs.apk_pending == 'true'" "independent Solana retry guard"
 forbid "$solana" "store-plan.sh" "Solana must not use a Play plan"
-forbid "$solana" "LK_RELEASE_PLAN" "Solana must not use a Play plan"
+for store in play solana; do
+	if [[ $store == play ]]; then ext=aab; flag=ANDROID_PLAY_REVIEW_ENABLED; else ext=apk; flag=ANDROID_SOLANA_REVIEW_ENABLED; fi
+	build="$(job_block build-$store-$ext)"
+	review="$(job_block review-$store)"
+	need "$preflight" "vars.$flag == 'true'" "separate review switch"
+	need "$preflight" "vars.ANDROID_REVIEW_DECLARATIONS != ''" "reject inherited declarations"
+	for needle in "openbudget-android-$store-custody" "review.sh $store check" "review.sh $store capture" \
+		"if: needs.preflight.outputs.${store}_review != 'true'" "steps.custody.outputs.sign == 'true'"; do
+		need "$build" "$needle" "private signing"
+	done
+	for needle in "needs: [preflight, build-$store-$ext]" "needs.preflight.outputs.${ext}_pending != 'true'" \
+		"github.event_name == 'workflow_run'" "github.event.workflow_run.path == '.github/workflows/release.yml'" \
+		"needs.preflight.outputs.signing == 'true'" "vars.$flag == 'true'" "needs.preflight.outputs.${store}_review == 'true'" \
+		"environment: android-$store-review" "group: openbudget-android-$store-review" \
+		'ref: ${{ needs.preflight.outputs.sha }}' "scripts/release-gate.sh android" "review.sh $store preflight" \
+		"if: steps.approval.outputs.receipt != ''" "review.sh $store submit"; do
+		need "$review" "$needle" "protected $store delivery"
+	done
+	forbid "$review" "download-artifact" "private custody only"
+	forbid "$review" "KEYSTORE" "no signing secrets in review"
+done
+file_lacks "$ROOT/leptoskit.toml" "[publish.play]" "ordinary publish must stay unchanged"
 for pair in "build-play-aab:$play" "build-solana-apk:$solana"; do
 	job="${pair%%:*}"
 	block="${pair#*:}"
@@ -296,7 +319,7 @@ for needle in "workflow_run" "conclusion == 'success'" "head_sha" "refs/heads/ma
 	"bundletool validate --bundle=" "bundletool dump manifest" "aapt2 dump badging" \
 	"apksigner verify" "jarsigner -verify" "keytool -printcert" "SHA256SUMS" \
 	"lk build --app-target android --release --platform android --build-number" \
-	"never calls the Google Play or Solana dApp Store APIs" "never submits for review" \
+	"ANDROID_PLAY_REVIEW_ENABLED" "ANDROID_SOLANA_REVIEW_ENABLED" "public-on-approval" "managed-publishing-on" \
 	'runs on every push to `main`' "skip cleanly" "skip signing" \
 	'peeled tag' 'exact `HEAD`' 'root `Cargo.toml` `[package].version`' \
 	"published, non-draft and non-prerelease" "fail closed" \
@@ -314,23 +337,23 @@ done
 file_lacks "$DOCS" "without requiring a release tag, root \`Cargo.toml\` match check" \
 	"docs must require version agreement in manual dry-run"
 file_lacks "$DOCS" "github.run_number\", a monotonically" "docs must use checked-in counter"
-for bad in "lk publish" "lk cloud" "--submit" "standard upload to Google Play"; do
+for bad in "lk cloud" "standard upload to Google Play"; do
 	file_lacks "$DOCS" "$bad" "docs no store publishing"
 done
 
 file_has "$MONOSECRET" "[providers.openbudget_1password]" "1Password provider"
 file_has "$MONOSECRET" 'uri = "onepassword+token://openbudget"' "1Password vault target"
-[ "$(awk -F'[][]' '/^\[profiles\./ { split($2, a, "."); if (a[1] == "profiles") print a[2] }' "$MONOSECRET" | sort -u | paste -sd, -)" = "play_aab,solana_apk" ] ||
-	fail "MonoSecret must declare exactly play_aab and solana_apk profiles"
-[ "$(grep -Ec '^inherit = false$' "$MONOSECRET")" -eq 2 ] || fail "both profiles must be standalone"
-[ "$(grep -Fc "ephemeral = true" "$MONOSECRET")" -eq 2 ] || fail "service token must be ephemeral in both profiles"
+[ "$(awk -F'[][]' '/^\[profiles\./ { split($2, a, "."); if (a[1] == "profiles") print a[2] }' "$MONOSECRET" | sort -u | paste -sd, -)" = "play_aab,play_review,solana_apk,solana_review" ] ||
+	fail "unexpected Android profiles"
+[ "$(grep -Ec '^inherit = false$' "$MONOSECRET")" -eq 4 ] || fail "all profiles must be standalone"
+[ "$(grep -Fc "ephemeral = true" "$MONOSECRET")" -eq 4 ] || fail "service token must be ephemeral"
 for item in android-play-aab android-solana-apk; do
 	for field in KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
 		file_has "$MONOSECRET" "ref = { item = \"$item\", field = \"$field\" }" "1Password ref $item/$field"
 	done
 done
 play_profile="$(awk '/^\[profiles\.play_aab\./{ f = 1 } /^\[profiles\.solana_apk\./{ f = 0 } f { print }' "$MONOSECRET")"
-solana_profile="$(awk '/^\[profiles\.solana_apk\./{ f = 1 } f { print }' "$MONOSECRET")"
+solana_profile="$(awk '/^\[profiles\.solana_apk\./{ f = 1 } /^\[profiles\.play_review\./{ f = 0 } f { print }' "$MONOSECRET")"
 [ "$(printf '%s\n' "$play_profile" | grep -Fc 'ref = {')" -eq 4 ] || fail "Play profile must resolve exactly four refs"
 [ "$(printf '%s\n' "$solana_profile" | grep -Fc 'ref = {')" -eq 4 ] || fail "Solana profile must resolve exactly four refs"
 need "$play_profile" 'item = "android-play-aab"' "Play item isolation"
@@ -339,7 +362,7 @@ forbid "$play_profile" "SOLANA" "Play profile key isolation"
 need "$solana_profile" 'item = "android-solana-apk"' "Solana item isolation"
 forbid "$solana_profile" "android-play-aab" "Solana profile item isolation"
 forbid "$solana_profile" "PLAY_" "Solana profile key isolation"
-for profile in play_aab solana_apk; do
+for profile in play_aab solana_apk play_review solana_review; do
 	for needle in "[profiles.$profile.defaults]" "inherit = false" \
 		"[profiles.$profile.OP_SERVICE_ACCOUNT_TOKEN]" "providers = [\"env\"]"; do
 		file_has "$MONOSECRET" "$needle" "isolated profile $profile"
@@ -349,8 +372,11 @@ if command -v monosecret >/dev/null 2>&1; then
 	monosecret --file "$MONOSECRET" manifest >"$TMP/manifest.json" ||
 		fail "monosecret rejected the isolated Android config"
 	if command -v jq >/dev/null 2>&1; then
-		[ "$(jq -r '.profiles | keys | sort | join(",")' "$TMP/manifest.json")" = "play_aab,solana_apk" ] ||
+		[ "$(jq -r '.profiles | keys | sort | join(",")' "$TMP/manifest.json")" = "play_aab,play_review,solana_apk,solana_review" ] ||
 			fail "MonoSecret manifest profiles mismatch"
+		jq -e '(.profiles.play_review.secrets | keys) == ["LEPTOSKIT_PUBLISH_PLAY_SERVICE_ACCOUNT","OP_SERVICE_ACCOUNT_TOKEN"]
+			and (.profiles.solana_review.secrets | keys) == ["LEPTOSKIT_PUBLISH_SOLANA_API_KEY","LEPTOSKIT_PUBLISH_SOLANA_KEYPAIR","OP_SERVICE_ACCOUNT_TOKEN"]' \
+			"$TMP/manifest.json" >/dev/null || fail "unexpected submission credentials"
 		[ "$(jq -r '.profiles.play_aab.secrets | keys | sort | join(",")' "$TMP/manifest.json")" = \
 			"OP_SERVICE_ACCOUNT_TOKEN,PLAY_KEYSTORE_BASE64,PLAY_KEYSTORE_PASSWORD,PLAY_KEY_ALIAS,PLAY_KEY_PASSWORD" ] ||
 			fail "MonoSecret Play manifest fields mismatch"
@@ -760,14 +786,32 @@ CARGO_VERSION="$(awk '/^\[package\]$/ { f = 1; next } /^\[/ { f = 0 } f && /^ver
 [ "$CARGO_VERSION" = "$APP_VERSION" ] ||
 	fail "root Cargo.toml [package].version $CARGO_VERSION must match leptoskit.toml [app].version $APP_VERSION"
 
+# Create synthetic history without invoking a developer's signing agent or hooks.
+fixture_snapshot() {
+	local repo="$1" parent object
+	parent="$(git -C "$repo" rev-parse --verify -q HEAD || true)"
+	object="$({
+		printf 'tree %s\n' "$(git -C "$repo" write-tree)"
+		if [[ -n $parent ]]; then printf 'parent %s\n' "$parent"; fi
+		printf '%s Test <test@openbudget.invalid> 1700000000 +0000\n' author committer
+		printf '\nfixture\n'
+	} | git -C "$repo" hash-object -w -t commit --stdin)"
+	git -C "$repo" update-ref HEAD "$object"
+}
+
+fixture_release_tag() {
+	local repo="$1" sha="$2" object
+	object="$(printf 'object %s\ntype commit\ntag v%s\ntagger Test <test@openbudget.invalid> 1700000000 +0000\n\nRelease\n' \
+		"$sha" "$APP_VERSION" | git -C "$repo" hash-object -w -t tag --stdin)"
+	git -C "$repo" update-ref "refs/tags/v$APP_VERSION" "$object"
+}
+
 make_repo() {
 	local dir="$1"
 	rm -rf "$dir"
 	mkdir -p "$dir/scripts"
 	git init -q "$dir"
 	git -C "$dir" symbolic-ref HEAD refs/heads/main
-	git -C "$dir" config user.name "OpenBudget Test"
-	git -C "$dir" config user.email "test@openbudget.invalid"
 	cp "$ROOT/leptoskit.toml" "$dir/leptoskit.toml"
 	cp "$ROOT/Cargo.toml" "$dir/Cargo.toml"
 	cp "$ROOT/scripts/check-release-version.sh" "$dir/scripts/check-release-version.sh"
@@ -785,14 +829,14 @@ version = "0.1.0"
 EOF
 	printf '{\n  "build": 42\n}\n' >"$dir/build.json"
 	git -C "$dir" add leptoskit.toml Cargo.toml Cargo.lock build.json scripts/check-release-version.sh
-	git -C "$dir" commit -q -m "fixture"
+	fixture_snapshot "$dir"
 	git -C "$dir" update-ref refs/remotes/origin/main HEAD
 }
 
 source_repo="$TMP/source-repo"
 make_repo "$source_repo"
 source_sha="$(git -C "$source_repo" rev-parse HEAD)"
-git -C "$source_repo" tag "v$APP_VERSION" "$source_sha"
+git -C "$source_repo" update-ref "refs/tags/v$APP_VERSION" "$source_sha"
 (cd "$source_repo" && bash "$RELEASE" source-check --sha "$source_sha" --mode workflow_run \
 	--build-number 42 --output-file "$TMP/source.out") >"$TMP/source.log" 2>&1 ||
 	{
@@ -840,7 +884,7 @@ cp -a "$source_repo" "$feature"
 git -C "$feature" checkout -q -b feature
 printf 'feature\n' >"$feature/feature.txt"
 git -C "$feature" add feature.txt
-git -C "$feature" commit -q -m feature
+fixture_snapshot "$feature"
 feature_sha="$(git -C "$feature" rev-parse HEAD)"
 expect_source_fail "non-main commit" "not on origin/main" "$feature" \
 	bash "$RELEASE" source-check --sha "$feature_sha" --mode workflow_run --build-number 1
@@ -849,7 +893,7 @@ untagged="$TMP/source-untagged"
 cp -a "$source_repo" "$untagged"
 printf 'next\n' >"$untagged/next.txt"
 git -C "$untagged" add next.txt
-git -C "$untagged" commit -q -m untagged
+fixture_snapshot "$untagged"
 git -C "$untagged" update-ref refs/remotes/origin/main HEAD
 untagged_sha="$(git -C "$untagged" rev-parse HEAD)"
 expect_source_fail "untagged main commit" "not the tagged stable release v$APP_VERSION" "$untagged" \
@@ -859,10 +903,10 @@ prerelease="$TMP/source-prerelease"
 cp -a "$source_repo" "$prerelease"
 replace_in_file "s/version = \"$APP_VERSION\"/version = \"$APP_VERSION-beta.1\"/" "$prerelease/leptoskit.toml"
 git -C "$prerelease" add leptoskit.toml
-git -C "$prerelease" commit -q -m prerelease
+fixture_snapshot "$prerelease"
 git -C "$prerelease" update-ref refs/remotes/origin/main HEAD
 prerelease_sha="$(git -C "$prerelease" rev-parse HEAD)"
-git -C "$prerelease" tag "v$APP_VERSION-beta.1" "$prerelease_sha"
+git -C "$prerelease" update-ref "refs/tags/v$APP_VERSION-beta.1" "$prerelease_sha"
 expect_source_fail "prerelease version" "stable X.Y.Z" "$prerelease" \
 	bash "$RELEASE" source-check --sha "$prerelease_sha" --mode workflow_run --build-number 1
 
@@ -870,10 +914,10 @@ package_repo="$TMP/source-package"
 cp -a "$source_repo" "$package_repo"
 replace_in_file 's/com\.openbudget\.app/com.openbudget.wrong/' "$package_repo/leptoskit.toml"
 git -C "$package_repo" add leptoskit.toml
-git -C "$package_repo" commit -q -m wrong-package
+fixture_snapshot "$package_repo"
 git -C "$package_repo" update-ref refs/remotes/origin/main HEAD
 package_sha="$(git -C "$package_repo" rev-parse HEAD)"
-git -C "$package_repo" tag -f "v$APP_VERSION" "$package_sha" >/dev/null 2>&1
+git -C "$package_repo" update-ref "refs/tags/v$APP_VERSION" "$package_sha"
 expect_source_fail "wrong package" "package_id must be com.openbudget.app" "$package_repo" \
 	bash "$RELEASE" source-check --sha "$package_sha" --mode workflow_run --build-number 1
 
@@ -890,10 +934,10 @@ bad_lock_repo="$TMP/source-lock-mismatch"
 cp -a "$source_repo" "$bad_lock_repo"
 replace_lock_root_version "$bad_lock_repo/Cargo.lock" 9.9.9
 git -C "$bad_lock_repo" add Cargo.lock
-git -C "$bad_lock_repo" commit -q -m "lock mismatch"
+fixture_snapshot "$bad_lock_repo"
 git -C "$bad_lock_repo" update-ref refs/remotes/origin/main HEAD
 bad_lock_sha="$(git -C "$bad_lock_repo" rev-parse HEAD)"
-git -C "$bad_lock_repo" tag -f "v$APP_VERSION" "$bad_lock_sha" >/dev/null 2>&1
+git -C "$bad_lock_repo" update-ref "refs/tags/v$APP_VERSION" "$bad_lock_sha"
 expect_source_fail "lockfile mismatch" "Cargo.lock openbudget_kit version 9.9.9" "$bad_lock_repo" \
 	bash "$RELEASE" source-check --sha "$bad_lock_sha" --mode workflow_run --build-number 42
 
@@ -901,10 +945,10 @@ cargo_mismatch_repo="$TMP/source-cargo-mismatch"
 cp -a "$source_repo" "$cargo_mismatch_repo"
 replace_in_file "s/^version = \"$CARGO_VERSION\"/version = \"9.9.9\"/" "$cargo_mismatch_repo/Cargo.toml"
 git -C "$cargo_mismatch_repo" add Cargo.toml
-git -C "$cargo_mismatch_repo" commit -q -m "cargo mismatch"
+fixture_snapshot "$cargo_mismatch_repo"
 git -C "$cargo_mismatch_repo" update-ref refs/remotes/origin/main HEAD
 cargo_mismatch_sha="$(git -C "$cargo_mismatch_repo" rev-parse HEAD)"
-git -C "$cargo_mismatch_repo" tag -f "v$APP_VERSION" "$cargo_mismatch_sha" >/dev/null 2>&1
+git -C "$cargo_mismatch_repo" update-ref "refs/tags/v$APP_VERSION" "$cargo_mismatch_sha"
 expect_source_fail "Cargo version mismatch" "leptoskit.toml [app].version $APP_VERSION does not match root Cargo.toml [package].version 9.9.9" \
 	"$cargo_mismatch_repo" \
 	bash "$RELEASE" source-check --sha "$cargo_mismatch_sha" --mode workflow_run --build-number 42
@@ -912,10 +956,10 @@ expect_source_fail "Cargo version mismatch" "leptoskit.toml [app].version $APP_V
 missing_build_repo="$TMP/source-missing-build"
 cp -a "$source_repo" "$missing_build_repo"
 git -C "$missing_build_repo" rm -q build.json
-git -C "$missing_build_repo" commit -q -m "missing build"
+fixture_snapshot "$missing_build_repo"
 git -C "$missing_build_repo" update-ref refs/remotes/origin/main HEAD
 missing_build_sha="$(git -C "$missing_build_repo" rev-parse HEAD)"
-git -C "$missing_build_repo" tag -f "v$APP_VERSION" "$missing_build_sha" >/dev/null 2>&1
+git -C "$missing_build_repo" update-ref "refs/tags/v$APP_VERSION" "$missing_build_sha"
 expect_source_fail "missing build.json" "build.json is missing" "$missing_build_repo" \
 	bash "$RELEASE" source-check --sha "$missing_build_sha" --mode workflow_run --build-number 42
 
@@ -923,10 +967,10 @@ bad_build_repo="$TMP/source-bad-build"
 cp -a "$source_repo" "$bad_build_repo"
 printf '{"build":0}\n' >"$bad_build_repo/build.json"
 git -C "$bad_build_repo" add build.json
-git -C "$bad_build_repo" commit -q -m "bad build"
+fixture_snapshot "$bad_build_repo"
 git -C "$bad_build_repo" update-ref refs/remotes/origin/main HEAD
 bad_build_sha="$(git -C "$bad_build_repo" rev-parse HEAD)"
-git -C "$bad_build_repo" tag -f "v$APP_VERSION" "$bad_build_sha" >/dev/null 2>&1
+git -C "$bad_build_repo" update-ref "refs/tags/v$APP_VERSION" "$bad_build_sha"
 expect_source_fail "invalid build.json" "build.json must contain a single positive integer build field" \
 	"$bad_build_repo" \
 	bash "$RELEASE" source-check --sha "$bad_build_sha" --mode workflow_run --build-number 42
@@ -1085,10 +1129,10 @@ need "$(cat "$TMP/preflight-no-tag.log")" "skipping signed Android build" "prefl
 stale_tag_repo="$TMP/preflight-stale-tag-repo"
 make_repo "$stale_tag_repo"
 stale_tag_sha="$(git -C "$stale_tag_repo" rev-parse HEAD)"
-git -C "$stale_tag_repo" tag "v$APP_VERSION" "$stale_tag_sha"
+git -C "$stale_tag_repo" update-ref "refs/tags/v$APP_VERSION" "$stale_tag_sha"
 printf 'next\n' >"$stale_tag_repo/next.txt"
 git -C "$stale_tag_repo" add next.txt
-git -C "$stale_tag_repo" commit -q -m next
+fixture_snapshot "$stale_tag_repo"
 git -C "$stale_tag_repo" update-ref refs/remotes/origin/main HEAD
 stale_head_sha="$(git -C "$stale_tag_repo" rev-parse HEAD)"
 preflight_ok stale-tag "$stale_tag_repo" HEAD_SHA="$stale_head_sha"
@@ -1099,7 +1143,7 @@ need "$(cat "$TMP/preflight-stale-tag.log")" "skipping signed Android build" "pr
 valid_release_repo="$TMP/preflight-valid-release-repo"
 make_repo "$valid_release_repo"
 valid_sha="$(git -C "$valid_release_repo" rev-parse HEAD)"
-git -C "$valid_release_repo" tag -a "v$APP_VERSION" -m "Release v$APP_VERSION" "$valid_sha"
+fixture_release_tag "$valid_release_repo" "$valid_sha"
 [ "$(git -C "$valid_release_repo" cat-file -t "v$APP_VERSION")" = tag ] ||
 	fail "preflight fixture did not create an annotated tag to peel"
 preflight_ok valid-release "$valid_release_repo" HEAD_SHA="$valid_sha" MOCK_RELEASE_JSON="$valid_release_json"
@@ -1133,10 +1177,10 @@ cargo_repo="$TMP/preflight-cargo-mismatch-repo"
 make_repo "$cargo_repo"
 replace_in_file "s/^version = \"$CARGO_VERSION\"/version = \"9.9.9\"/" "$cargo_repo/Cargo.toml"
 git -C "$cargo_repo" add Cargo.toml
-git -C "$cargo_repo" commit -q -m cargo-mismatch
+fixture_snapshot "$cargo_repo"
 git -C "$cargo_repo" update-ref refs/remotes/origin/main HEAD
 cargo_sha="$(git -C "$cargo_repo" rev-parse HEAD)"
-git -C "$cargo_repo" tag -a "v$APP_VERSION" -m "Release v$APP_VERSION" "$cargo_sha"
+fixture_release_tag "$cargo_repo" "$cargo_sha"
 preflight_fail cargo-mismatch "$cargo_repo" "leptoskit.toml [app].version $APP_VERSION does not match root Cargo.toml [package].version 9.9.9" \
 	HEAD_SHA="$cargo_sha" MOCK_RELEASE_JSON="$valid_release_json"
 [ ! -s "$TMP/preflight-gh-log-cargo-mismatch" ] || fail "preflight queried release API before Cargo.toml mismatch rejection"
@@ -1145,10 +1189,10 @@ preflight_lock_repo="$TMP/preflight-lock-mismatch-repo"
 make_repo "$preflight_lock_repo"
 replace_lock_root_version "$preflight_lock_repo/Cargo.lock" 9.9.9
 git -C "$preflight_lock_repo" add Cargo.lock
-git -C "$preflight_lock_repo" commit -q -m "lock mismatch"
+fixture_snapshot "$preflight_lock_repo"
 git -C "$preflight_lock_repo" update-ref refs/remotes/origin/main HEAD
 preflight_lock_sha="$(git -C "$preflight_lock_repo" rev-parse HEAD)"
-git -C "$preflight_lock_repo" tag -a "v$APP_VERSION" -m "Release v$APP_VERSION" "$preflight_lock_sha"
+fixture_release_tag "$preflight_lock_repo" "$preflight_lock_sha"
 preflight_fail lock-mismatch "$preflight_lock_repo" "Cargo.lock openbudget_kit version 9.9.9 does not match root Cargo.toml [package].version $APP_VERSION" \
 	HEAD_SHA="$preflight_lock_sha" MOCK_RELEASE_JSON="$valid_release_json"
 [ ! -s "$TMP/preflight-gh-log-lock-mismatch" ] || fail "preflight queried release API before Cargo.lock mismatch rejection"
@@ -1156,10 +1200,10 @@ preflight_fail lock-mismatch "$preflight_lock_repo" "Cargo.lock openbudget_kit v
 preflight_missing_build="$TMP/preflight-missing-build-repo"
 make_repo "$preflight_missing_build"
 git -C "$preflight_missing_build" rm -q build.json
-git -C "$preflight_missing_build" commit -q -m "missing build"
+fixture_snapshot "$preflight_missing_build"
 git -C "$preflight_missing_build" update-ref refs/remotes/origin/main HEAD
 preflight_missing_build_sha="$(git -C "$preflight_missing_build" rev-parse HEAD)"
-git -C "$preflight_missing_build" tag -a "v$APP_VERSION" -m "Release v$APP_VERSION" "$preflight_missing_build_sha"
+fixture_release_tag "$preflight_missing_build" "$preflight_missing_build_sha"
 preflight_fail missing-build "$preflight_missing_build" "build.json is missing" \
 	HEAD_SHA="$preflight_missing_build_sha" MOCK_RELEASE_JSON="$valid_release_json"
 [ ! -s "$TMP/preflight-gh-log-missing-build" ] || fail "preflight queried release API before missing build.json rejection"
@@ -1171,10 +1215,10 @@ for bad_build in '{"build":0}' '{"build":-1}' '{"build":"42"}' '{"build":42.5}' 
 	make_repo "$preflight_bad_build"
 	printf '%s\n' "$bad_build" >"$preflight_bad_build/build.json"
 	git -C "$preflight_bad_build" add build.json
-	git -C "$preflight_bad_build" commit -q -m "bad build"
+	fixture_snapshot "$preflight_bad_build"
 	git -C "$preflight_bad_build" update-ref refs/remotes/origin/main HEAD
 	preflight_bad_build_sha="$(git -C "$preflight_bad_build" rev-parse HEAD)"
-	git -C "$preflight_bad_build" tag -a "v$APP_VERSION" -m "Release v$APP_VERSION" "$preflight_bad_build_sha"
+	fixture_release_tag "$preflight_bad_build" "$preflight_bad_build_sha"
 	preflight_fail "bad-build-$bad_build" "$preflight_bad_build" "build.json must contain a single positive integer build field" \
 		HEAD_SHA="$preflight_bad_build_sha" MOCK_RELEASE_JSON="$valid_release_json"
 	[ ! -s "$TMP/preflight-gh-log-bad-build-$bad_build" ] || fail "preflight queried release API before invalid build.json rejection $bad_build"
@@ -1395,7 +1439,7 @@ chmod +x "$TMP/mock-bin/lk" "$TMP/mock-bin/keytool" "$TMP/mock-bin/jarsigner" \
 build_repo="$TMP/build-repo"
 make_repo "$build_repo"
 build_sha="$(git -C "$build_repo" rev-parse HEAD)"
-git -C "$build_repo" tag "v$APP_VERSION" "$build_sha"
+git -C "$build_repo" update-ref "refs/tags/v$APP_VERSION" "$build_sha"
 BUILD_NUM=42
 KEYSTORE_BYTES="synthetic archive signing bytes"
 printf '%s' "$KEYSTORE_BYTES" >"$TMP/expected-keystore"
@@ -1737,5 +1781,358 @@ expect_build_fail solana-apk solana-lk-missing MOCK_LK_SKIP_ARTIFACTS=1 \
 printf '\n# dirty\n' >>"$build_repo/leptoskit.toml"
 expect_build_fail play-aab dirty-build "working tree has tracked modifications"
 git -C "$build_repo" checkout -- leptoskit.toml
+
+# Run the same gate and custody/review commands as the workflow. All release
+# history, service responses, credentials, signed bytes and tools are synthetic.
+review_bin="$TMP/review-bin"
+mkdir "$review_bin" "$TMP/review-temp" "$TMP/volume"
+volume="$TMP/volume"
+volume_id=1234567890abcdef1234567890abcdef
+printf '%s\n' "$volume_id" >"$volume/.openbudget-android-volume"
+printf '{"build":41}\n' >"$build_repo/build.json"
+git -C "$build_repo" add build.json
+fixture_snapshot "$build_repo"
+printf '{"build":42}\n' >"$build_repo/build.json"
+record=.monochange/releases/deadbeef/release.json
+mkdir -p "$build_repo/${record%/*}"
+cat >"$build_repo/$record" <<EOF
+{"kind":"monochange.releaseRecord","command":"release-pr",
+ "provider":{"kind":"github","owner":"openbudgetfun","repo":"openbudget","host":null},
+ "version":"$APP_VERSION","versions":{"openbudget":"$APP_VERSION"},"values":{"openbudget_kit.build":"42"},
+ "release_targets":[{"id":"openbudget","version":"$APP_VERSION","tag":true,"release":true,"tag_name":"v$APP_VERSION"}]}
+EOF
+git -C "$build_repo" add build.json "$record"
+# A competing release has the same parent, package, version and versionCode.
+conflict_repo="$TMP/conflicting-release"
+cp -a "$build_repo" "$conflict_repo"
+printf 'different tree\n' >"$conflict_repo/other.txt"
+git -C "$conflict_repo" add other.txt
+fixture_snapshot "$conflict_repo"
+git -C "$conflict_repo" update-ref refs/remotes/origin/main HEAD
+git -C "$conflict_repo" update-ref "refs/tags/v$APP_VERSION" HEAD
+fixture_snapshot "$build_repo"
+git -C "$build_repo" update-ref refs/remotes/origin/main HEAD
+git -C "$build_repo" update-ref "refs/tags/v$APP_VERSION" HEAD
+build_sha="$(git -C "$build_repo" rev-parse HEAD)"
+tree="$(git -C "$build_repo" rev-parse 'HEAD^{tree}')"
+cat >"$TMP/event" <<EOF
+{"action":"completed","repository":{"full_name":"openbudgetfun/openbudget"},
+ "workflow_run":{"path":".github/workflows/release.yml","event":"push","conclusion":"success",
+ "head_branch":"main","head_sha":"$build_sha","head_repository":{"full_name":"openbudgetfun/openbudget"},
+ "repository":{"full_name":"openbudgetfun/openbudget"}}}
+EOF
+jq '.workflow_run.head_repository.full_name = "fork/repo"' "$TMP/event" >"$TMP/fork"
+cat >"$review_bin/gh" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+case "${!#}" in
+*/pulls)
+	echo "[[{\"merge_commit_sha\":\"$EXPECTED_SHA\",\"merged_at\":\"date\",\"state\":\"closed\",
+	\"user\":{\"login\":\"github-actions[bot]\",\"id\":41898282},
+	\"base\":{\"ref\":\"main\",\"repo\":{\"full_name\":\"$GITHUB_REPOSITORY\"}},
+	\"head\":{\"ref\":\"chore/release/release-pr\",\"sha\":\"$EXPECTED_SHA\",\"repo\":{\"full_name\":\"$GITHUB_REPOSITORY\"}}}]]"
+	;;
+*/git/commits/*)
+	echo "{\"tree\":{\"sha\":\"${MOCK_TREE:-$(git rev-parse 'HEAD^{tree}')}\"},\"parents\":[{\"sha\":\"$(git rev-parse HEAD^1)\"}]}"
+	;;
+*/releases\?*)
+	echo "[[{\"tag_name\":\"v$EXPECTED_VERSION\",\"target_commitish\":\"$EXPECTED_SHA\",\"draft\":false,\"prerelease\":false,
+	\"published_at\":\"date\",\"author\":{\"id\":41898282}}]]"
+	;;
+*/runs\?*) echo "[{\"workflow_runs\":[{\"event\":\"workflow_run\",\"id\":4,\"display_title\":\"android-store $EXPECTED_SHA\"}]}]" ;;
+*/jobs\?*) echo '[{"jobs":[{"conclusion":"success","name":"Build and verify signed Play AAB"}]}]' ;;
+*) exit 1 ;;
+esac
+EOF
+cat >"$review_bin/stat" <<'EOF'
+#!/usr/bin/env bash
+set -eu
+if [[ $2 == %d ]]; then
+	if [[ $3 == */.. || ${MOCK_UNMOUNTED:-} == yes ]]; then echo 1; else echo 2; fi
+elif [[ $2 == %a ]]; then
+	/usr/bin/stat -c %a "$3" 2>/dev/null || /usr/bin/stat -f %Lp "$3"
+else
+	exit 1
+fi
+EOF
+cat >"$review_bin/monosecret" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+[[ $OP_SERVICE_ACCOUNT_TOKEN == synthetic-op-token-sentinel ]]
+printf '%s\n' "$*" >>"$PROOF/mono"
+echo resolved >>"$PROOF/resolutions"
+[[ $1 == --file && $2 == */android/monosecret.toml && $3 == --reason && $5 == run && $6 == --profile ]]
+shift 6
+case "$1" in
+play_review)
+	[[ $2 == --include && $3 == LEPTOSKIT_PUBLISH_PLAY_SERVICE_ACCOUNT && $4 == -- ]]
+	export LEPTOSKIT_PUBLISH_PLAY_SERVICE_ACCOUNT='{"type":"service_account","client_email":"fixture","private_key":"synthetic-json-secret"}'
+	if [[ ${MOCK_INVALID:-} == yes ]]; then export LEPTOSKIT_PUBLISH_PLAY_SERVICE_ACCOUNT=/path; fi
+	shift 4
+	;;
+solana_review)
+	[[ $2 == --include && $3 == LEPTOSKIT_PUBLISH_SOLANA_API_KEY &&
+		$4 == --include && $5 == LEPTOSKIT_PUBLISH_SOLANA_KEYPAIR && $6 == -- ]]
+	export LEPTOSKIT_PUBLISH_SOLANA_API_KEY=synthetic-api-secret
+	export LEPTOSKIT_PUBLISH_SOLANA_KEYPAIR="$(jq -cn '[range(64)]')"
+	if [[ ${MOCK_INVALID:-} == yes ]]; then export LEPTOSKIT_PUBLISH_SOLANA_KEYPAIR='[256]'; fi
+	shift 6
+	;;
+*) exit 1 ;;
+esac
+echo RAW_MONO_SECRET >&2
+[[ ${MOCK_MONO_FAIL:-} != yes ]]
+# The isolated profile need not forward ambient target selection.
+unset LEPTOSKIT_APP_TARGET
+exec "$@"
+EOF
+cat >"$review_bin/locked-lk" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+[[ -z ${OP_SERVICE_ACCOUNT_TOKEN:-} && -z ${!PLAY_KEY@} && -z ${!SOLANA_KEY@} ]]
+if [[ $1 == release ]]; then
+	[[ -z ${!LEPTOSKIT_PUBLISH_@} && $2 == plan && $3 == --input ]]
+	cp "$4" "$PROOF/request"
+	jq --arg route "${MOCK_ROUTE:-store}" '. + {route:$route,release_id:"fixture"}' "$4" |
+		jq "${MOCK_REPLY:-.}"
+	exit
+fi
+[[ $1 == publish && $PWD != "$GITHUB_WORKSPACE" && ${LEPTOSKIT_APP_TARGET:-} == android ]]
+if [[ $2 == play-artifact ]]; then
+	cmp -s build.json "$GITHUB_WORKSPACE/build.json"
+	[[ -x $(command -v bundletool) ]]
+	{ cat "$GITHUB_WORKSPACE/leptoskit.toml"; printf '\n[publish.play]\ntrack = "production"\n'; } |
+		cmp -s - leptoskit.toml
+else
+	! grep -Fq '[publish.play]' leptoskit.toml || exit 1
+fi
+printf '%s\n' "$@" >"$PROOF/args"
+if [[ " $* " == *' --preflight '* ]]; then
+	[[ -z ${!LEPTOSKIT_PUBLISH_@} && ${MOCK_PREFLIGHT_FAIL:-} != yes ]]
+	exit
+fi
+if [[ $2 == play-artifact ]]; then
+	[[ ${LEPTOSKIT_PUBLISH_PLAY_SERVICE_ACCOUNT:-} == *synthetic-json-secret* && -z ${!LEPTOSKIT_PUBLISH_SOLANA_@} ]]
+else
+	[[ ${LEPTOSKIT_PUBLISH_SOLANA_API_KEY:-} == synthetic-api-secret && -n ${LEPTOSKIT_PUBLISH_SOLANA_KEYPAIR:-} &&
+		-z ${LEPTOSKIT_PUBLISH_PLAY_SERVICE_ACCOUNT:-} ]]
+fi
+while [[ $1 != --state-dir ]]; do shift; done
+[[ $2 == /* && $(stat -c %a "$2") == 700 ]]
+if [[ -e $2/started ]]; then
+	grep -Fxq -- --resume "$PROOF/args"
+else
+	! grep -Fxq -- --resume "$PROOF/args" || exit 1
+	touch "$2/started"
+fi
+echo submitted >>"$PROOF/calls"
+echo "RAW_LK_SECRET ${LEPTOSKIT_PUBLISH_PLAY_SERVICE_ACCOUNT:-} ${LEPTOSKIT_PUBLISH_SOLANA_API_KEY:-}" >&2
+[[ ${MOCK_RESULT:-IN_REVIEW} =~ ^(IN_REVIEW|APPROVED_NOT_PUBLISHED|PUBLISHED)$ ]]
+EOF
+printf '#!/bin/sh\nexit 9\n' >"$review_bin/publisher"
+cp "$review_bin/publisher" "$review_bin/aapt"
+chmod +x "$review_bin"/*
+review_digest() { sha256sum "$@" | cut -d' ' -f1; }
+publisher_sha="$(review_digest "$review_bin/publisher")"
+publisher_revision=1111111111111111111111111111111111111111
+app_signing=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+mint=11111111111111111111111111111111
+publisher=22222222222222222222222222222222
+notes="Fixture release with spaces"
+lock="$(jq -cn --arg root "$volume" --arg volume_id "$volume_id" \
+	--arg lk "$review_bin/locked-lk" --arg lk_sha256 "$(review_digest "$review_bin/locked-lk")" \
+	--arg lk_revision "$build_sha" --arg play_upload_sha256 "$CERT_FP" --arg certificate_sha256 "$ALT_FP" \
+	--arg play_app_signing_sha256 "$app_signing" --arg app_mint "$mint" --arg publisher "$publisher" \
+	--arg whats_new "$notes" --arg publisher_bin "$review_bin/publisher" --arg publisher_sha256 "$publisher_sha" \
+	--arg publisher_version "1.2.3" --arg publisher_revision "$publisher_revision" '$ARGS.named')"
+
+run_review() {
+	local phase="$1"
+	shift
+	local -a command=(bash "$REVIEW" "$store" "$phase")
+	if [[ $phase == gate ]]; then command=(bash "$ROOT/scripts/release-gate.sh" android); fi
+	: >"$proof/output"
+	(
+		cd "$build_repo"
+		unset GH_TOKEN OP_SERVICE_ACCOUNT_TOKEN
+		if [[ $phase == submit ]]; then export OP_SERVICE_ACCOUNT_TOKEN="$OP_TOKEN"; fi
+		env PATH="$review_bin:$TMP/mock-sdk/build-tools/36.0.0:$TMP/mock-bin:$BASE_PATH" \
+			RUNNER_TEMP="$TMP/review-temp" ANDROID_HOME="$TMP/mock-sdk" \
+			MOCK_LIB="$TMP/mock-lib.sh" MOCK_RECORD="$TMP/record" PROOF="$proof" \
+			MOCK_KEYSTORE_FP="$CERT_FP" MOCK_AAB_CODE=42 MOCK_APK_CODE=42 MOCK_APK_CERT_FP="$ALT_FP" \
+			MOCK_APK_VERSION="$APP_VERSION" MOCK_AAB_VERSION="$APP_VERSION" \
+			GITHUB_WORKSPACE="$build_repo" GITHUB_OUTPUT="$proof/output" GITHUB_EVENT_PATH="$TMP/event" \
+			GITHUB_REPOSITORY=openbudgetfun/openbudget GITHUB_REF=refs/heads/main GITHUB_EVENT_NAME=workflow_run \
+			GITHUB_RUN_ID=23 GITHUB_RUN_ATTEMPT=1 EXPECTED_SHA="$build_sha" EXPECTED_VERSION="$APP_VERSION" \
+			BUILD_NUMBER=42 REVIEW_ENABLED=true LK_RELEASE_PLAN=true ANDROID_REVIEW_LOCK="$lock" LEPTOSKIT_APP_TARGET=web \
+			ANDROID_REVIEW_CAPTURE="$approval" ANDROID_REVIEW_DECLARATIONS="$declarations" \
+			REVIEW_RECEIPT="$receipt" "$@" "${command[@]}"
+	) >"$proof/log" 2>&1
+}
+review_case() {
+	local expected="$1" status=ok
+	shift
+	run_review "$@" || status=failed
+	for secret in "$OP_TOKEN" synthetic-json-secret synthetic-api-secret RAW_MONO_SECRET RAW_LK_SECRET; do
+		forbid "$(cat "$proof/log" "$proof/mono")" "$secret" "review logs or argv"
+	done
+	[[ $status == "$expected" ]] || { cat "$proof/log" >&2; fail "$store $1 expected $expected, got $status"; }
+}
+check_args() {
+	printf '%s\n' "$@" >"$proof/expected"
+	diff -u "$proof/expected" "$proof/args" || fail "$store publish argv"
+}
+review_preflight() {
+	review_case ok preflight
+	receipt="$(sed -n 's/^receipt=//p' "$proof/output")"
+	[[ $receipt =~ ^[a-f0-9]{64}$ ]] || fail "missing preflight receipt"
+	if [[ $store == play ]]; then
+		check_args "${common[@]}" --preflight --track production
+	else
+		check_args publish solana-artifact --preflight "${common[@]}"
+	fi
+}
+for store in play solana; do
+	proof="$TMP/review-$store"
+	mkdir "$proof"
+	touch "$proof/mono"
+	receipt=""
+	slot="$volume/$store-com.openbudget.app-42"
+	state="$slot/attempted/state"
+	approval="$store:$tree:com.openbudget.app:$APP_VERSION:42:$(printf '%s' "$lock" | review_digest)"
+	if [[ $store == play ]]; then
+		ext=aab
+		distribution=google-play
+		consent=production-existing:managed-publishing-on:declarations-confirmed
+	else
+		ext=apk
+		distribution=solana-dapp-store
+		consent=first-listing:kyb:wallet-funded:spend-approved:app-nft:release-approved:public-on-approval
+	fi
+	declarations="$approval:$consent:$(($(date +%s) + 3600))"
+	review_case failed gate MOCK_TREE=unrelated
+	review_case ok gate
+	[[ $(cat "$proof/output") == apk_pending=true ]] || fail "independent prior build handling"
+	review_case failed check GITHUB_EVENT_NAME=workflow_dispatch
+	review_case failed check GITHUB_EVENT_PATH="$TMP/fork"
+	review_case failed check REVIEW_ENABLED=false
+	review_case failed check LK_RELEASE_PLAN=false
+	review_case failed check ANDROID_REVIEW_LOCK=
+	review_case failed check MOCK_UNMOUNTED=yes
+	review_case failed check BUILD_NUMBER=43
+	review_case failed check ANDROID_REVIEW_CAPTURE="$approval:stale"
+	review_case failed check MOCK_ROUTE=ota
+	review_case failed check MOCK_REPLY='.distribution="unrelated"'
+	review_case failed check MOCK_REPLY='.candidate.commit="wrong"'
+	review_case failed check MOCK_REPLY='.candidate.build=43'
+	review_case failed check MOCK_REPLY='.app_id="other"'
+	review_case failed check MOCK_REPLY='.,.'
+	review_case failed check ANDROID_REVIEW_LOCK="$(jq -c '.lk_sha256=.certificate_sha256' <<<"$lock")"
+	file_has "$proof/log" "untrusted runner binary" "lk digest"
+	if [[ $store == solana ]]; then
+		review_case failed check MOCK_REPLY='.distribution="google-play"'
+		for field in play_upload_sha256 play_app_signing_sha256; do
+			review_case failed check ANDROID_REVIEW_LOCK="$(jq -c ".certificate_sha256=.$field" <<<"$lock")"
+			file_has "$proof/log" "separate certificate" "cross-store certificate collision"
+		done
+		review_case failed check ANDROID_REVIEW_LOCK="$(jq -c '.publisher_revision="main"' <<<"$lock")"
+		file_has "$proof/log" "untrusted runner binary" "publisher revision"
+	fi
+	[[ ! -e $slot ]] || fail "ineligible run reserved custody"
+	review_case ok check
+	[[ $(cat "$proof/output") == sign=true ]] || fail "approved build not reachable"
+	[[ $(jq -r .distribution "$proof/request") == "$distribution" ]] || fail "wrong store planner"
+	if [[ $store == play ]]; then
+		run_build play-aab custody-play || fail "Play fixture build"
+	else
+		run_build solana-apk custody-solana MOCK_KEYSTORE_FP="$ALT_FP" MOCK_APK_CERT_FP="$ALT_FP" || fail "Solana fixture build"
+	fi
+	stage="$build_repo/.leptoskit/android-store-artifacts"
+	cp "$stage/SHA256SUMS" "$proof/sums"
+	echo tamper >"$stage/SHA256SUMS"
+	review_case failed capture
+	cp "$proof/sums" "$stage/SHA256SUMS"
+	review_case ok capture
+	review_case failed capture
+	review_case ok check
+	[[ $(cat "$proof/output") == sign=false ]] || fail "must reuse signed bytes"
+	artifact="$slot/custody/signed.$ext"
+	sha="$(review_digest "$artifact")"
+	if [[ $store == play ]]; then
+		common=(publish play-artifact --artifact "$artifact" --sha256 "$sha" --bundle-id com.openbudget.app
+			--marketing-version "$APP_VERSION" --build-number 42)
+		extra=(--track production --declarations-confirmed --managed-publishing-confirmed --state-dir "$state")
+	else
+		common=(--artifact "$artifact" --package com.openbudget.app --version-name "$APP_VERSION" --version-code 42
+			--sha256 "$sha" --certificate-sha256 "$ALT_FP" --play-upload-sha256 "$CERT_FP"
+			--play-app-signing-sha256 "$app_signing" --app-mint "$mint" --publisher "$publisher" --whats-new "$notes")
+		extra=(--state-dir "$state" --publisher-bin "$review_bin/publisher" --publisher-sha256 "$publisher_sha"
+			--publisher-version 1.2.3 --publisher-revision "$publisher_revision" --first-listing-confirmed
+			--kyb-confirmed --wallet-funded --spend-approved --app-nft-confirmed --release-approved --public-on-approval-confirmed)
+	fi
+	review_case failed preflight ANDROID_REVIEW_DECLARATIONS=
+	review_case failed preflight ANDROID_REVIEW_DECLARATIONS="$approval:$consent:1000000000"
+	review_case failed preflight ANDROID_REVIEW_DECLARATIONS="${declarations/$tree/obsolete}"
+	review_case failed preflight ANDROID_REVIEW_DECLARATIONS="${declarations/${consent##*:}/missing}"
+	if [[ $store == solana ]]; then
+		review_case failed preflight ANDROID_REVIEW_DECLARATIONS="${declarations/spend-approved/no-spend}"
+	else
+		review_case failed preflight ANDROID_REVIEW_DECLARATIONS="${declarations/managed-publishing-on/off}"
+	fi
+	review_case failed preflight LEPTOSKIT_PUBLISH_SOLANA_API_KEY=ambient
+	review_case failed preflight MOCK_KEYSTORE_FP="$ALT_FP" MOCK_APK_CERT_FP="$CERT_FP"
+	review_case failed preflight MOCK_PREFLIGHT_FAIL=yes
+	review_case failed submit
+	review_preflight
+	review_case failed submit GITHUB_RUN_ATTEMPT=2
+	review_case failed submit ANDROID_REVIEW_DECLARATIONS="$approval:$consent:1000000000"
+	mv "$artifact" "$artifact.original"
+	echo replacement >"$artifact"
+	review_case failed submit
+	mv -f "$artifact.original" "$artifact"
+	[[ ! -s $proof/mono ]] || fail "premature secret resolution"
+	review_case failed submit MOCK_MONO_FAIL=yes
+	review_case failed submit MOCK_INVALID=yes
+	[[ ! -e $slot/attempted ]] || fail "credential failure consumed upload"
+	review_case failed submit MOCK_RESULT=DRAFT
+	[[ -f $state/started && ! -e $slot/submitted ]] || fail "unconfirmed submission marked complete"
+	# A newly approved tree must not open a second attempt while the first is uncertain.
+	(
+		build_repo="$conflict_repo"
+		build_sha="$(git -C "$build_repo" rev-parse HEAD)"
+		other_tree="$(git -C "$build_repo" rev-parse 'HEAD^{tree}')"
+		approval="${approval/$tree/$other_tree}"
+		declarations="${declarations/$tree/$other_tree}"
+		jq --arg sha "$build_sha" '.workflow_run.head_sha = $sha' "$TMP/event" >"$proof/conflict"
+		review_case ok gate GITHUB_EVENT_PATH="$proof/conflict"
+		for phase in check preflight submit; do
+			review_case failed "$phase" GITHUB_EVENT_PATH="$proof/conflict"
+			file_has "$proof/log" "conflicting private release binding" "immutable versionCode reservation"
+		done
+	)
+	if [[ $store == play ]]; then
+		check_args "${common[@]}" --submit "${extra[@]}"
+	else
+		check_args publish solana-artifact --submit "${common[@]}" "${extra[@]}"
+	fi
+	review_case failed submit
+	mv "$slot/attempted/identity" "$proof/identity"
+	review_case failed preflight
+	mv "$proof/identity" "$slot/attempted/identity"
+	review_preflight
+	if [[ $store == play ]]; then
+		review_case ok submit MOCK_RESULT=APPROVED_NOT_PUBLISHED
+	else
+		review_case ok submit MOCK_RESULT=IN_REVIEW
+	fi
+	if [[ $store == play ]]; then
+		check_args "${common[@]}" --submit "${extra[@]}" --resume
+	else
+		check_args publish solana-artifact --submit --resume "${common[@]}" "${extra[@]}"
+	fi
+	review_case ok preflight GITHUB_RUN_ID=99
+	[[ ! -s $proof/output && $(wc -l <"$proof/resolutions") -eq 4 && $(wc -l <"$proof/calls") -eq 2 ]] ||
+		fail "duplicate credential resolution or delivery"
+done
 
 echo "Android store offline tests passed."
