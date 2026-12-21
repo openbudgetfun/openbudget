@@ -240,7 +240,7 @@ async fn guesses(
 			})
 		})
 		.collect();
-	waiting(db, "%auth_email_code%FOR UPDATE%", i64::try_from(racers).unwrap()).await;
+	waiting(db, "%auth_email_code%", i64::try_from(racers).unwrap()).await;
 	gate.commit().await.unwrap();
 	let mut results = Vec::new();
 	for check in checks {
