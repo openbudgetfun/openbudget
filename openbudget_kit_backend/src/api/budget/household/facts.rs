@@ -78,7 +78,7 @@ fn parse_ym(raw: &str) -> Option<i32> {
 
 // PostgreSQL sums bigint columns as arbitrary-precision numerics. Read
 // their decimal text before narrowing. SQLite signals overflow inside SUM.
-fn amount(value: &Value, field: &str) -> Result<i64, ApiError> {
+fn minor_amount(value: &Value, field: &str) -> Result<i64, ApiError> {
 	let n = match value {
 		Value::Text(text) => text.parse::<i128>().ok(),
 		Value::Int(n) => Some(i128::from(*n)),
@@ -164,7 +164,7 @@ pub(in crate::api::budget) async fn envelope_activity(
 			.or_default()
 			.entry(m)
 			.or_insert(0);
-		*slot = checked_add(*slot, amount(&row[3], "Envelope activity")?, "Envelope activity")?;
+		*slot = checked_add(*slot, minor_amount(&row[3], "Envelope activity")?, "Envelope activity")?;
 	}
 	Ok(out)
 }
@@ -223,8 +223,8 @@ pub(in crate::api::budget) async fn flows(
 			Value::Text(kind) => kind.as_str(),
 			_ => "",
 		};
-		let inflow = amount(&row[3], "Uncategorised inflow")?;
-		let outflow = amount(&row[4], "Uncategorised outflow")?;
+		let inflow = minor_amount(&row[3], "Uncategorised inflow")?;
+		let outflow = minor_amount(&row[4], "Uncategorised outflow")?;
 		let slot = out.entry(entity).or_default().entry(m).or_default();
 		if kind == "fxRevaluation" {
 			let net = checked_add(inflow, outflow, "FX difference")?;
@@ -266,7 +266,7 @@ pub(super) async fn uncategorized_counts(
 	let mut out: HashMap<Uuid, BTreeMap<i32, i64>> = HashMap::new();
 	for row in rows {
 		if let (Some(entity), Some(m)) = (uuid(&row[0]), month(&row[1])) {
-			out.entry(entity).or_default().insert(m, amount(&row[2], "Uncategorised count")?);
+			out.entry(entity).or_default().insert(m, minor_amount(&row[2], "Uncategorised count")?);
 		}
 	}
 	Ok(out)
