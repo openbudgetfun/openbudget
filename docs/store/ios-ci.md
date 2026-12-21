@@ -1,18 +1,18 @@
-# OpenBudget iOS CI: source gate, dry run, and signed IPA
+# OpenBudget iOS CI and optional App Store review
 
 The protected workflow [`.github/workflows/ios-store.yml`](../../.github/workflows/ios-store.yml)
-covers three things only: the exact stable source gate, a credential-free manual dry run, and
-building and validating a signed IPA. App Store Connect upload and submission are a separate layer
-and are intentionally not part of this workflow.
+defaults to the exact stable source gate, a credential-free manual dry run and signing with
+no upload. App Store Connect delivery is a separate layer for automatic releases only.
+Keep it disabled until the private infrastructure and owner approvals below are in place.
 
 The implementation lives in [`tools/store/ios/`](../../tools/store/ios):
 
 | File                | Purpose                                                                                                                          |
 | ------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| `release.sh`        | Unsigned dry-run build, signed IPA build orchestration, ephemeral keychain lifecycle, validation, cleanup.                       |
+| `release.sh`        | Dry run, signing, ephemeral keychain cleanup, private IPA custody, review preflight and guarded delivery.                        |
 | `install-tools.sh`  | Installs pinned, checksum-verified `lk`, `monosecret` and 1Password CLI release binaries when requested and verifies `wasm-opt`. |
-| `monosecret.toml`   | Isolated `ios_store` profile sourced only from the `openbudget` 1Password vault's `ios-store` item.                              |
-| `validate-xcode.sh` | Shared credential-free Xcode `>= 26` and `iPhoneOS` SDK `>= 26` validation and selection for both macOS jobs.                    |
+| `monosecret.toml`   | Separate `ios_store` signing and `ios_review` submission profiles.                                                               |
+| `validate-xcode.sh` | Shared credential-free Xcode `>= 26` and `iPhoneOS` SDK `>= 26` validation and selection for all macOS jobs.                     |
 
 ## Actual lk 0.5.1 build layout
 
@@ -142,10 +142,10 @@ workflow artifact.
 
 The `signed-build` job requires `needs.preflight.outputs.is_release == 'true'` and either an automatic
 `workflow_run` or a manual dispatch with `dry_run: false`. It runs in the protected GitHub Environment
-named `ios-store`; configure required reviewers and deployment branches limited to `main`. The only
-workflow secret is `OP_SERVICE_ACCOUNT_TOKEN`, mapped to the one signing step's `env:`.
+named `ios-store`. Limit deployment branches to `main` and use the protection rules for the
+selected approval mode below. Only the signing step receives this environment's `OP_SERVICE_ACCOUNT_TOKEN`.
 
-`tools/store/ios/monosecret.toml` is standalone: it defines only the `ios_store` profile with
+`tools/store/ios/monosecret.toml` defines the isolated `ios_store` signing profile with
 `inherit = false`, the `openbudget_1password` provider at `onepassword+token://openbudget`, and exactly
 four required references into `op://openbudget/ios-store/`: `IOS_TEAM_ID`,
 `IOS_DISTRIBUTION_CERTIFICATE_P12`, `IOS_DISTRIBUTION_CERTIFICATE_PASSWORD`, and
@@ -192,8 +192,79 @@ traps on any failure. It restores the original keychain search list with
 `security list-keychains -d user -s` and default keychain with `security default-keychain -d user -s`,
 deletes the ephemeral keychain with `security delete-keychain`, removes the installed profile only if
 this run installed it, removes decoded `.p12`/profile files/plists, and removes the private temporary
-directory. Cleanup failures never print secret output; no upload or submission occurs in this
-workflow.
+directory. Cleanup failures suppress secret output and prevent the private copy becoming ready.
+
+## Optional automatic review handoff
+
+Leave the repository variable `IOS_REVIEW_ENABLED` unset or false for normal signing.
+Manual dispatch always stays on hosted macOS and cannot capture or submit. Before enabling delivery,
+the owner must provide the App Store Connect listing, numeric Apple app ID, team ID, approved
+declarations and all required review information. Nothing here infers compliance answers or app data.
+The current pin is for signing. First verify and pin a compatible released CLI with
+`lk release plan --input FILE` and `lk publish apple` supporting credential-free preflight,
+digest verification, submission and upload-free resume. No runner, storage, credential or listing
+is provisioned by this change.
+
+1. Restrict two isolated, ephemeral macOS runner groups to this workflow on protected main.
+   Only the signing group may advertise the unique `openbudget-ios-custody` label. The review
+   group must be named `openbudget-ios-review` and advertise `macOS`. Deny PR workflows,
+   arbitrary branches and unrelated jobs access. Destroy each runner and workspace after use.
+2. Mount the same authenticated, durable private filesystem on both runners. Use its canonical
+   absolute mount point outside checkout and runner temp as `IOS_REVIEW_ROOT`. Once per volume,
+   have the storage owner provision an immutable `.openbudget-ios-volume` file at its root with
+   a unique 32-character lowercase hexadecimal identifier. Pin that value as `IOS_REVIEW_VOLUME_ID`
+   in both environments. The script rejects missing or symlinked roots, a matching device number
+   with the parent directory, and missing or mismatched pins. The pin identifies the mount.
+   Storage authentication, access control, immutability and rollback protection must be enforced
+   by the storage service. Never mount this volume for PR or unsigned jobs.
+3. Protect `ios-store` and `ios-review` with main-only deployment rules and owner-only changes to
+   approval variables. For unattended delivery, use protection rules that allow the reviewed
+   workflow to proceed without a post-merge prompt. Configure the root and pin above,
+   `LK_RELEASE_PLAN=true`, `IOS_REVIEW_TEAM_ID` and numeric `IOS_REVIEW_APP_ID` in both environments.
+   The environment-free preflight rejects repository or organization fallback values for
+   `IOS_REVIEW_*` settings except the routing switch `IOS_REVIEW_ENABLED`.
+4. Scope the `ios-review` environment's own `OP_SERVICE_ACCOUNT_TOKEN` to the review item only.
+   The non-inheriting `ios_review` MonoSecret profile reads only
+   `LEPTOSKIT_PUBLISH_APPLE_ISSUER_ID`, `LEPTOSKIT_PUBLISH_APPLE_KEY_ID` and
+   `LEPTOSKIT_PUBLISH_APPLE_KEY` from `op://openbudget/ios-review/`. No signing fields belong there.
+5. **Before merging**, the account owner reviews the exact MonoChange PR head, listing and
+   declarations. Obtain the tree with `git rev-parse '<reviewed-pr-head-sha>^{tree}'` and check
+   the version and build in that tree. Set `IOS_REVIEW_CAPTURE` in `ios-store` to the following
+   value. Only after approving the actual declarations, independently set
+   `IOS_REVIEW_DECLARATIONS` in `ios-review` to the same value and set `IOS_REVIEW_MODE=submit`.
+
+   `ios:<40-hex-tree>:com.openbudget.app:<version>:<build>:<team>:<numeric-app-id>`
+
+   Enable repository routing with `IOS_REVIEW_ENABLED=true` only when ready. Never derive
+   approvals from a workflow or mutable branch. A refreshed tree needs a fresh owner decision.
+
+The original trusted PR, main, SHA, stable tag and release checks still apply. Signing also
+requires a store plan and compares `git rev-parse 'HEAD^{tree}'` with the approved tree.
+The signing runner creates `ios-<tree>` exclusively on the verified mount, binds its `source`
+to the approval and final SHA, copies the verified IPA and its digest into `custody` **before**
+cleanup, then marks it ready after signing cleanup. No per-release setup is needed after merge.
+Allow the review runner to read custody and create only `attempted` and `submitted` records.
+Use storage ACLs or shared ownership compatible with private file modes and immutable, append-only
+state. Require atomic exclusive directory creation. Never reuse, reset or roll back a slot.
+
+Review reauthenticates the release, checks the original digest, plan, signature, team, profile
+and bundle, then runs credential-free Apple preflight. Its receipt is specific to this attempt.
+Only after MonoSecret resolves all three fields does the child claim `attempted`, record the
+identity and invoke Apple. A credential failure before the claim leaves the first upload available.
+After a claim, a retry with unchanged approval can only resume the same digest without uploading.
+An incomplete or conflicting record stops delivery. The `submitted` marker suppresses duplicate
+events across run IDs. If Apple has no matching upload after reconciliation, prepare a new release
+with a new build number.
+
+For stricter operator-controlled recovery, verify the original private IPA independently.
+Set `IOS_REVIEW_MODE=resume` and append `:<final-sha>:<lowercase-ipa-sha256>` to the owner-approved
+declaration string. This mode requires a matching prior attempt and cannot initiate an upload.
+
+If storage becomes unavailable, stop. Recovery requires the owner's existing signed IPA and
+independently trusted digest, original immutable identity and intact attempt history.
+Restore the exact private snapshot before retrying. Never reconstruct a fresh empty slot for
+a previously attempted release. Without trusted bytes and state, use a new release.
+Remove the opt-ins after delivery. No signed IPA or signing material goes to GitHub artifacts.
 
 ## Version synchronization and build counter
 
@@ -241,16 +312,15 @@ workflow.
 
 - Workflow permissions are `permissions: {}`. Each job requests `contents: read`. Preflight also
   needs `pull-requests: read` and `actions: read` for [release authentication and retries](release-gate.md).
-  The protected `ios-store` environment can opt into the store planner described there. There is no
-  `contents: write`, no `id-token`, no artifact upload, no commit/tag push, and no store upload or
-  submission step.
+  Review also needs these read permissions to repeat release authentication.
+  There is no `contents: write`, `id-token`, artifact upload or commit/tag push.
 - All actions are pinned to full commit SHAs: `actions/checkout@11d5960a326750d5838078e36cf38b85af677262`
   and `dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87` (Rust `1.98.0`, targets
   `wasm32-unknown-unknown,aarch64-apple-ios`). All checkouts use `persist-credentials: false` and full
   history. No unpinned action installs `op`; the 1Password CLI comes from the pinned verified installer
   below.
 - `install-tools.sh` selects the arm64 or x86_64 macOS release asset for `leptoskit` `0.5.1` and, only
-  with `--with-monosecret` for the signing job, `monosecret` `0.5.4` plus the 1Password CLI `2.43.0`
+  with `--with-monosecret` for signing or review, `monosecret` `0.5.4` plus the 1Password CLI `2.43.0`
   prerequisite for the `onepassword+token://openbudget` provider. `lk` and `monosecret` are downloaded
   from their pinned GitHub release URLs, verified against the `.sha256` checksum published for that
   exact release asset, checked for the expected top-level archive member, and verified with their
@@ -274,9 +344,9 @@ workflow.
    - `IOS_PROVISIONING_PROFILE`: base64 of the App Store distribution `.mobileprovision` for explicit
      App ID `com.openbudget.app` (matching team, no `ProvisionedDevices`, `get-task-allow = false`, not
      expired).
-2. Configure GitHub Environment `ios-store` with required reviewers, deployment branches limited to
-   `main`, and environment secret `OP_SERVICE_ACCOUNT_TOKEN` whose service account can read only that
-   vault item.
+2. Configure GitHub Environment `ios-store` for `main` with an `OP_SERVICE_ACCOUNT_TOKEN`
+   that can read only that vault item. Use required reviewers for operator-gated signing or
+   the [pre-merge approval procedure](#optional-automatic-review-handoff) for unattended review.
 3. Never commit certificates, profiles, `.p12`/`.p8` files, or decoded signing material. Rotate or
    revoke credentials in the respective console if exposed.
 
@@ -306,9 +376,8 @@ and failure. It requires no network, credentials, installs, or real iOS builds.
 
 Limitations:
 
-- This layer ends at a locally validated signed IPA. It does not upload an IPA, create App Store
-  Connect builds, or submit for review; a separate layer must add upload/submission with its own
-  protected credentials and artifact handoff.
+- Offline tests cover fake review preflight, declarations, private custody, failed upload,
+  duplicate events and resume. They do not exercise live Apple delivery or runner storage ACLs.
 - The signed IPA is intentionally not uploaded as a workflow artifact. Only validation evidence in the
   job log is emitted, and it contains no fixture or real secret material.
 - Monochange releases bump the root `Cargo.toml` version and stamp `Cargo.lock`, `leptoskit.toml`

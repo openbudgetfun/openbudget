@@ -42,7 +42,9 @@ after installing the pinned CLI and before passing credentials to MonoSecret.
 the verified commit, version and numeric build, and `shipped: null`. A single JSON response
 must echo all these fields and include a nonblank `release_id` and route `store`.
 The Solana APK keeps its independent signing guard and never uses a Google Play plan.
-A missing command, invalid setting,
-malformed response, `ota` or `reject` stops the job. No route uploads or submits an app.
+A missing command, invalid setting, malformed response, `ota` or `reject` stops the job.
+The plan alone cannot authorize delivery. [Optional iOS review](ios-ci.md#optional-automatic-review-handoff)
+requires separate protected owner approval of the exact release tree and declarations.
+Each attempt checks the final commit and original signed IPA digest against private storage.
 
 Run `bash tests/test_release_gate.sh` for the offline event, publication and planner fixtures.

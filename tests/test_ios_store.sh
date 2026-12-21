@@ -104,11 +104,11 @@ for bad in "  push:" "  release:" "  pull_request:" "  schedule:" \
 	"--upload-app" "--submit" "APP_STORE_CONNECT" "releaseType"; do
 	file_lacks "$WORKFLOW" "$bad" "workflow scope guard"
 done
-[ "$(grep -Fc "permissions:" "$WORKFLOW")" -eq 4 ] || fail "expected top-level plus three job permission blocks"
-[ "$(grep -Fc "      contents: read" "$WORKFLOW")" -eq 3 ] || fail "each job must request only contents: read"
-[ "$(grep -Fc "persist-credentials: false" "$WORKFLOW")" -eq 3 ] || fail "all checkouts must disable credential persistence"
-[ "$(grep -Fc "fetch-depth: 0" "$WORKFLOW")" -eq 3 ] || fail "all checkouts must fetch full history and tags"
-[ "$(grep -Fc "secrets." "$WORKFLOW")" -eq 1 ] || fail "workflow must reference exactly one protected environment secret"
+[ "$(grep -Fc "permissions:" "$WORKFLOW")" -eq 5 ] || fail "expected top-level plus four job permission blocks"
+[ "$(grep -Fc "      contents: read" "$WORKFLOW")" -eq 4 ] || fail "each job must request read-only contents"
+[ "$(grep -Fc "persist-credentials: false" "$WORKFLOW")" -eq 4 ] || fail "all checkouts must disable credential persistence"
+[ "$(grep -Fc "fetch-depth: 0" "$WORKFLOW")" -eq 4 ] || fail "all checkouts must fetch full history and tags"
+[ "$(grep -Fc "secrets." "$WORKFLOW")" -eq 2 ] || fail "only signing and review can use protected tokens"
 while IFS= read -r line; do
 	case "$line" in
 	*": \${{ secrets."*) ;;
@@ -125,11 +125,33 @@ file_has "$WORKFLOW" "dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad56
 file_has "$WORKFLOW" "toolchain: 1.98.0" "pinned Rust toolchain"
 file_has "$WORKFLOW" "targets: wasm32-unknown-unknown,aarch64-apple-ios" "iOS and Wasm targets"
 file_has "$WORKFLOW" "runs-on: macos-15" "macOS runner"
-[ "$(grep -Fc "bash tools/store/ios/install-tools.sh" "$WORKFLOW")" -eq 2 ] || fail "both macOS jobs must use the pinned installer"
+[ "$(grep -Fc "bash tools/store/ios/install-tools.sh" "$WORKFLOW")" -eq 3 ] || fail "all macOS jobs must use the pinned installer"
 
 preflight_job="$(job_block preflight)"
 dry_run_job="$(job_block dry-run)"
 signed_job="$(job_block signed-build)"
+review_job="$(job_block review)"
+need "$preflight_job" "github.event_name == 'workflow_run' && vars.IOS_REVIEW_ENABLED == 'true'" "automatic opt-in only"
+for setting in CAPTURE DECLARATIONS ROOT VOLUME_ID TEAM_ID APP_ID MODE; do
+	need "$preflight_job" "vars.IOS_REVIEW_$setting != ''" "reject repo-level approval or storage fallback"
+done
+forbid "$preflight_job" "environment:" "environment-free variable scope check"
+need "$signed_job" "openbudget-ios-custody" "private custody runner"
+need "$signed_job" "steps.custody.outputs.sign == 'true'" "no replacement signing"
+for needle in "needs: [preflight, signed-build]" "needs.preflight.outputs.review == 'true'" \
+	"needs.preflight.outputs.is_release == 'true'" "github.event_name == 'workflow_run'" \
+	"needs.signed-build.result == 'success'" "needs.preflight.outputs.ipa_pending != 'true'" \
+	"name: ios-review" "group: openbudget-ios-review" "bash scripts/release-gate.sh ios" \
+	"steps.approval.outputs.receipt != ''" "secrets.OP_SERVICE_ACCOUNT_TOKEN" \
+	"bash tools/store/ios/release.sh review-preflight" "bash tools/store/ios/release.sh review-submit"; do
+	need "$review_job" "$needle" "review job gate"
+done
+for bad in workflow_dispatch "run --profile ios_store" IOS_DISTRIBUTION_CERTIFICATE_P12 "lk build"; do
+	forbid "$review_job" "$bad" "review must not dispatch or sign"
+done
+for block in "$dry_run_job" "$signed_job" "$preflight_job"; do
+	forbid "$block" "review-submit" "no submission outside review"
+done
 need "$preflight_job" "github.repository == 'openbudgetfun/openbudget'" "repository guard"
 need "$preflight_job" "github.ref == 'refs/heads/main'" "main ref guard"
 need "$preflight_job" "github.event.workflow_run.conclusion == 'success'" "successful release run guard"
@@ -186,10 +208,10 @@ for forbid_signed in "APP_STORE_CONNECT" "altool" "--upload-app" "--submit" "IOS
 	forbid "$signed_job" "$forbid_signed" "signed job store upload scope"
 done
 
-[ "$(grep -Fc "      - name: $XCODE_VALIDATION_STEP" "$WORKFLOW")" -eq 2 ] ||
-	fail "both macOS jobs must validate Xcode 26 and iPhoneOS SDK 26"
+[ "$(grep -Fc "      - name: $XCODE_VALIDATION_STEP" "$WORKFLOW")" -eq 3 ] ||
+	fail "all macOS jobs must validate Xcode 26 and iPhoneOS SDK 26"
 [ -x "$XCODE_SCRIPT" ] || fail "shared Xcode validation script must exist and be executable"
-for job_label in dry_run_job signed_job; do
+for job_label in dry_run_job signed_job review_job; do
 	job_text="${!job_label}"
 	need "$job_text" "$XCODE_VALIDATION_STEP" "$job_label Xcode validation step"
 	need "$job_text" "bash tools/store/ios/validate-xcode.sh" "$job_label shared Xcode validation script"
@@ -240,9 +262,18 @@ for needle in "Host.xcodeproj" "App.xcscheme" "-scheme App" "PRODUCT_BUNDLE_IDEN
 	"GITHUB_TOKEN" "exact \`head_sha\`" "duplicate signing" "reset = \"never\""; do
 	file_has "$DOCS" "$needle" "docs generated build and security checklist"
 done
-file_lacks "$DOCS" 'The build number is `github.run_number`' "docs must not use run_number build counter"
+file_lacks "$DOCS" "The build number is \`github.run_number\`" "docs must not use run_number build counter"
 
-profile_section="$(awk '/^\[profiles\.ios_store\.defaults\]$/ { f = 1 } f { print }' "$MONOSECRET")"
+profile_section="$(awk '/^\[profiles\.ios_store\.defaults\]$/ { f = 1 } /^\[profiles\.ios_review\./ { exit } f { print }' "$MONOSECRET")"
+review_profile="$(sed -n '/^\[profiles\.ios_review\.defaults\]/,$p' "$MONOSECRET")"
+need "$review_profile" "inherit = false" "isolated review profile"
+forbid "$review_profile" "ios-store" "review cannot inherit signing credentials"
+forbid "$profile_section" "LEPTOSKIT_PUBLISH_APPLE" "no Apple API credentials during signing"
+[[ $(grep -Fc 'ref = {' <<<"$review_profile") == 3 ]] || fail "review requires exactly three fields"
+for field in LEPTOSKIT_PUBLISH_APPLE_ISSUER_ID LEPTOSKIT_PUBLISH_APPLE_KEY_ID LEPTOSKIT_PUBLISH_APPLE_KEY; do
+	need "$review_profile" "ref = { item = \"ios-review\", field = \"$field\" }" "isolated review field"
+	file_has "$RELEASE" "--include $field" "review include"
+done
 need "$profile_section" "inherit = false" "ios_store isolation"
 need "$profile_section" "required = true" "iOS profile required fields"
 need "$profile_section" "providers = [\"openbudget_1password\"]" "1Password provider"
@@ -290,9 +321,11 @@ for needle in "trap 'cleanup_all' EXIT" "trap 'exit 130' INT" "trap 'exit 143' T
 done
 [ "$(grep -Fc -- "--app-target ios" "$RELEASE")" -eq 2 ] ||
 	fail "release script must pass --app-target ios to both dry and signed lk builds"
-for bad in "altool" "xcrun" "--upload-app" "--submit" "APP_STORE_CONNECT" "releaseType"; do
+for bad in "altool" "xcrun" "--upload-app" "APP_STORE_CONNECT" "releaseType"; do
 	file_lacks "$RELEASE" "$bad" "release script store upload scope"
 done
+[[ $(grep -Fc -- "--submit" "$RELEASE") == 1 ]] || fail "expected one submission path"
+file_has "$RELEASE" 'args+=(--submit --declarations-confirmed)' "explicit declarations"
 
 # ---------------------------------------------------------------------------
 # Shared Xcode 26 / iPhoneOS SDK 26 validation script tests with mocked tools.
@@ -1008,6 +1041,24 @@ EOF
 cat >"$TMP/release-bin/lk" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
+if [[ $1 == release || $1 == publish ]]; then
+	[[ -z ${OP_SERVICE_ACCOUNT_TOKEN:-}${IOS_DISTRIBUTION_CERTIFICATE_P12:-}${IOS_PROVISIONING_PROFILE:-} ]] || exit 90
+	printf '%s\n' "$*" >>"$REVIEW_LOG"
+	if [[ $1 == release ]]; then
+		[[ -z ${LEPTOSKIT_PUBLISH_APPLE_KEY:-} && $2 == plan && $3 == --input ]] || exit 91
+		jq --arg route "${MOCK_ROUTE:-store}" '. + {route:$route,release_id:"fixture"}' "$4"
+		exit
+	fi
+	if [[ ${!#} == --preflight ]]; then
+		[[ -z ${LEPTOSKIT_PUBLISH_APPLE_KEY:-} && ${MOCK_PREFLIGHT_FAIL:-0} == 0 ]]
+		exit
+	fi
+	[[ $LEPTOSKIT_PUBLISH_APPLE_KEY == PRIVATE_FIXTURE && $LEPTOSKIT_PUBLISH_APPLE_ISSUER_ID == issuer &&
+		$LEPTOSKIT_PUBLISH_APPLE_KEY_ID == key && -d $SLOT/attempted ]] || exit 92
+	echo "RAW_APPLE_SENTINEL $LEPTOSKIT_PUBLISH_APPLE_KEY" >&2
+	[[ ${MOCK_UPLOAD_FAIL:-0} == 0 ]]
+	exit
+fi
 {
 	printf 'BEGIN lk\n'
 	for arg in "$@"; do printf 'ARG %s\n' "$arg"; done
@@ -1227,6 +1278,10 @@ cat >"$TMP/release-bin/codesign" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
 printf '%s\n' "$*" >>"${MOCK_CODESIGN_LOG:?}"
+if [[ $1 == --display ]]; then
+	echo "TeamIdentifier=${MOCK_TEAM:-ABCDE12345}" >&2
+	echo "Authority=${MOCK_AUTHORITY:-Apple Distribution}: Fixture" >&2
+fi
 if [ "${MOCK_CODESIGN_FAIL:-0}" = 1 ]; then
 	printf 'RAW_CODESIGN_SENTINEL\n' >&2
 	exit 7
@@ -1240,7 +1295,7 @@ shift || true
 case "$mode" in
 -Z1)
 	ipa="${1:?}"
-	sidecar="$(dirname "$ipa")/.ipa-fixture"
+	sidecar="${MOCK_IPA_FIXTURE:-$(dirname "$ipa")/.ipa-fixture}"
 	printf '%s\n' 'Payload/App.app/Info.plist'
 	if [ -f "$sidecar/Payload/App.app/App" ]; then printf '%s\n' 'Payload/App.app/App'; fi
 	if [ "${MOCK_IPA_UNSAFE_PATH:-0}" = 1 ]; then printf '%s\n' '/etc/passwd'; fi
@@ -1248,7 +1303,7 @@ case "$mode" in
 -p)
 	ipa="${1:?}"
 	member="${2:?}"
-	sidecar="$(dirname "$ipa")/.ipa-fixture"
+	sidecar="${MOCK_IPA_FIXTURE:-$(dirname "$ipa")/.ipa-fixture}"
 	cat "$sidecar/$member"
 	;;
 *)
@@ -1638,4 +1693,240 @@ for mode in zero development two; do
 	assert_clean_run_dir "identity failure $mode"
 done
 
+# Private review custody, using only disposable files and fake CLI commands.
+cat >"$TMP/release-bin/stat" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+[[ $1 == -f && $2 == %d && -d $3 ]]
+if [[ $3 == "$IOS_REVIEW_ROOT" && ${MOCK_UNMOUNTED:-0} == 0 ]]; then echo 2; else echo 1; fi
+EOF
+cat >"$TMP/release-bin/ditto" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+[[ $1 == -x && $2 == -k && -f $3 ]]
+mkdir -p "$4/Payload/App.app"
+EOF
+cat >"$TMP/release-bin/monosecret" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+[[ $OP_SERVICE_ACCOUNT_TOKEN == TOKEN_FIXTURE && $* == *"run --profile ios_review "* ]]
+echo "resolve review" >>"$REVIEW_LOG"
+[[ ${MOCK_RESOLVE_FAIL:-0} == 0 ]] || exit 7
+while [[ $1 != -- ]]; do shift; done
+shift
+export LEPTOSKIT_PUBLISH_APPLE_ISSUER_ID=issuer LEPTOSKIT_PUBLISH_APPLE_KEY_ID=key LEPTOSKIT_PUBLISH_APPLE_KEY=PRIVATE_FIXTURE
+if [[ ${MOCK_EMPTY_KEY:-0} == 1 ]]; then unset LEPTOSKIT_PUBLISH_APPLE_KEY; fi
+if [[ -n ${TEST_MONOSECRET:-} ]]; then
+	# A disposable env-only profile, no inherited settings, network providers or real credentials.
+	exec env -i PATH="$PATH" HOME="$HOME" REVIEW_LOG="$REVIEW_LOG" SLOT="$SLOT" \
+		OP_SERVICE_ACCOUNT_TOKEN=TOKEN_FIXTURE LEPTOSKIT_PUBLISH_APPLE_ISSUER_ID=issuer \
+		LEPTOSKIT_PUBLISH_APPLE_KEY_ID=key LEPTOSKIT_PUBLISH_APPLE_KEY=PRIVATE_FIXTURE \
+		"$TEST_MONOSECRET" --file "$HOME/fixture.toml" --reason "offline environment isolation test" \
+		run --profile ios_review --include LEPTOSKIT_PUBLISH_APPLE_ISSUER_ID \
+		--include LEPTOSKIT_PUBLISH_APPLE_KEY_ID --include LEPTOSKIT_PUBLISH_APPLE_KEY -- "$@"
+fi
+exec "$@"
+EOF
+chmod +x "$TMP/release-bin/"{ditto,monosecret,stat}
+repo="$TMP/review"
+make_release_repo "$repo" 42 >/dev/null
+cp "$ROOT/scripts/store-plan.sh" "$repo/scripts/"
+printf 'CFBundleIdentifier=com.openbudget.app\n' >"$repo/ios/Info.plist"
+git -C "$repo" add .
+# Approve the reviewed tree before creating the final merge commit or run ID.
+tree="$(git -C "$repo" write-tree)"
+export IOS_REVIEW_MODE=submit IOS_REVIEW_TEAM_ID="$TEAM_ID" IOS_REVIEW_APP_ID=123456789
+export IOS_REVIEW_CAPTURE="ios:$tree:com.openbudget.app:0.1.0:42:$TEAM_ID:$IOS_REVIEW_APP_ID"
+export IOS_REVIEW_DECLARATIONS="$IOS_REVIEW_CAPTURE" REVIEW_LOG="$TMP/review.log"
+mkdir "$TMP/private"
+IOS_REVIEW_ROOT="$(cd "$TMP/private" && pwd -P)"
+export IOS_REVIEW_ROOT SLOT="$IOS_REVIEW_ROOT/ios-$tree"
+export IOS_REVIEW_VOLUME_ID=0123456789abcdef0123456789abcdef
+git -C "$repo" commit -qm "synthetic review fixture"
+git -C "$repo" update-ref refs/remotes/origin/main HEAD
+git -C "$repo" update-ref refs/tags/v0.1.0 HEAD
+sha="$(git -C "$repo" rev-parse HEAD)"
+export EXPECTED_SHA="$sha" EXPECTED_VERSION=0.1.0 BUILD_NUMBER=42 REVIEW_ENABLED=true LK_RELEASE_PLAN=true
+export GITHUB_REF=refs/heads/main GITHUB_EVENT_NAME=workflow_run GITHUB_REPOSITORY=openbudgetfun/openbudget
+export GITHUB_RUN_ID=1 GITHUB_RUN_ATTEMPT=1 GITHUB_OUTPUT="$TMP/outputs" GITHUB_EVENT_PATH="$TMP/automatic"
+jq -n --arg sha "$sha" --arg repo "$GITHUB_REPOSITORY" '
+	{action:"completed",repository:{full_name:$repo},workflow_run:{path:".github/workflows/release.yml",event:"push",
+	head_sha:$sha,head_branch:"main",conclusion:"success",head_repository:{full_name:$repo},repository:{full_name:$repo}}}' >"$GITHUB_EVENT_PATH"
+review() {
+	: >"$GITHUB_OUTPUT"
+	run_release "$repo" "$TMP/review.out" "$@"
+}
+reject_review() {
+	if review "$@"; then fail "unexpected review success for $1"; fi
+	for bad in RAW_APPLE_SENTINEL TOKEN_FIXTURE PRIVATE_FIXTURE; do file_lacks "$TMP/review.out" "$bad" "review redaction"; done
+	assert_clean_run_dir "failed $1"
+}
+review_sign() {
+	IOS_TEAM_ID="$TEAM_ID" IOS_DISTRIBUTION_CERTIFICATE_P12="$P12_B64" \
+		IOS_DISTRIBUTION_CERTIFICATE_PASSWORD="$P12_PASSWORD" IOS_PROVISIONING_PROFILE="$PROFILE_B64" \
+		review signed-build --sha "$sha" --version 0.1.0 --app-name openbudget_kit --bundle-id com.openbudget.app --build-number 42
+}
+IOS_REVIEW_ROOT="$TMP/absent" reject_review check-custody
+[[ ! -e $TMP/absent ]] || fail "missing root was recreated"
+reject_review check-custody
+printf '%s\n' "$IOS_REVIEW_VOLUME_ID" >"$IOS_REVIEW_ROOT/.openbudget-ios-volume"
+MOCK_UNMOUNTED=1 reject_review check-custody
+IOS_REVIEW_VOLUME_ID=ffffffffffffffffffffffffffffffff reject_review check-custody
+ln -s "$IOS_REVIEW_ROOT" "$TMP/linked-volume"
+IOS_REVIEW_ROOT="$TMP/linked-volume" reject_review check-custody
+IOS_REVIEW_CAPTURE="${IOS_REVIEW_CAPTURE/$tree/$sha}" reject_review check-custody
+IOS_REVIEW_CAPTURE="${IOS_REVIEW_CAPTURE/ios:/android:}" reject_review check-custody
+IOS_REVIEW_CAPTURE="${IOS_REVIEW_CAPTURE/:42:/:43:}" reject_review check-custody
+IOS_REVIEW_APP_ID=222 reject_review check-custody
+IOS_REVIEW_TEAM_ID=XXXXXXXXXX reject_review check-custody
+GITHUB_EVENT_NAME=workflow_dispatch reject_review check-custody
+LK_RELEASE_PLAN=false reject_review check-custody
+[[ ! -e $SLOT ]] || fail "unapproved capture created release state"
+review check-custody
+[[ $(cat "$SLOT/source") == "$IOS_REVIEW_CAPTURE:$sha" ]] || fail "wrong final commit binding"
+file_has "$GITHUB_OUTPUT" "sign=true" "initial capture"
+review_sign || {
+	cat "$TMP/review.out" >&2
+	fail "private signing failed"
+}
+assert_clean_run_dir "private signing"
+ipa="$SLOT/custody/signed.ipa"
+cmp "$ipa" "$repo/.leptoskit/release/ios/openbudget_kit-0.1.0.ipa"
+[[ -d $SLOT/custody/ready ]] || fail "missing private ready marker"
+if review_sign; then fail "signed replacement bytes"; fi
+[[ ! -s $TMP/lk.log ]] || fail "duplicate signing invoked lk"
+review check-custody
+file_has "$GITHUB_OUTPUT" "sign=false" "duplicate capture"
+export MOCK_IPA_FIXTURE="$repo/.leptoskit/release/ios/.ipa-fixture"
+digest="$(shasum -a 256 "$ipa" | awk '{print $1}')"
+exact="$IOS_REVIEW_CAPTURE:$sha:$digest"
+[[ $(cat "$SLOT/custody/identity") == "$exact" ]] || fail "missing final SHA or original digest"
+: >"$REVIEW_LOG"
+IOS_REVIEW_MODE=off reject_review review-preflight
+IOS_REVIEW_MODE=resume reject_review review-preflight
+IOS_REVIEW_DECLARATIONS=wrong reject_review review-preflight
+IOS_REVIEW_DECLARATIONS="${IOS_REVIEW_CAPTURE/$tree/$sha}" reject_review review-preflight
+IOS_REVIEW_DECLARATIONS="${IOS_REVIEW_CAPTURE/com.openbudget.app/wrong}" reject_review review-preflight
+IOS_REVIEW_DECLARATIONS="${IOS_REVIEW_CAPTURE/0.1.0/0.1.1}" reject_review review-preflight
+IOS_REVIEW_DECLARATIONS="${exact%:*}:wrong" reject_review review-preflight
+IOS_REVIEW_APP_ID=invalid reject_review review-preflight
+BUILD_NUMBER=41 reject_review review-preflight
+LK_RELEASE_PLAN=false reject_review review-preflight
+GITHUB_EVENT_NAME=workflow_dispatch reject_review review-preflight
+OP_SERVICE_ACCOUNT_TOKEN=TOKEN_FIXTURE reject_review review-preflight
+LEPTOSKIT_PUBLISH_APPLE_KEY=PRIVATE_FIXTURE reject_review review-preflight
+[[ ! -s $REVIEW_LOG ]] || fail "disabled or unapproved review reached CLI"
+MOCK_ROUTE=ota reject_review review-preflight
+MOCK_ROUTE=reject reject_review review-preflight
+MOCK_CODESIGN_FAIL=1 reject_review review-preflight
+MOCK_TEAM=wrong reject_review review-preflight
+MOCK_AUTHORITY=Development reject_review review-preflight
+MOCK_PREFLIGHT_FAIL=1 reject_review review-preflight
+file_lacks "$REVIEW_LOG" "resolve review" "failed preflight cannot read credentials"
+preflight_review() {
+	review review-preflight || {
+		cat "$TMP/review.out" >&2
+		fail "review preflight failed"
+	}
+	REVIEW_RECEIPT="$(sed -n 's/^receipt=//p' "$GITHUB_OUTPUT")"
+	[[ $REVIEW_RECEIPT =~ ^[0-9a-f]{64}$ ]] || fail "missing review receipt"
+	export REVIEW_RECEIPT
+	assert_clean_run_dir "review preflight"
+}
+preflight_review
+expected="publish apple --platform ios --artifact $ipa --sha256 $digest --team-id $TEAM_ID --app-id $IOS_REVIEW_APP_ID --bundle-id com.openbudget.app --marketing-version 0.1.0 --build-number 42"
+file_has "$REVIEW_LOG" "$expected --preflight" "exact credential-free Apple arguments"
+reject_review review-submit
+GITHUB_RUN_ATTEMPT=2 OP_SERVICE_ACCOUNT_TOKEN=TOKEN_FIXTURE reject_review review-submit
+chmod 600 "$ipa"
+printf 'replaced bytes\n' >"$ipa"
+OP_SERVICE_ACCOUNT_TOKEN=TOKEN_FIXTURE reject_review review-submit
+cp "$repo/.leptoskit/release/ios/openbudget_kit-0.1.0.ipa" "$ipa"
+chmod 400 "$ipa"
+[[ ! -e $SLOT/attempted ]] || fail "claim before digest and receipt verification"
+file_lacks "$REVIEW_LOG" "resolve review" "secret read before complete approval"
+MOCK_RESOLVE_FAIL=1 OP_SERVICE_ACCOUNT_TOKEN=TOKEN_FIXTURE reject_review review-submit
+MOCK_EMPTY_KEY=1 OP_SERVICE_ACCOUNT_TOKEN=TOKEN_FIXTURE reject_review review-submit
+[[ ! -e $SLOT/attempted ]] || fail "missing credentials stranded the initial upload"
+file_lacks "$REVIEW_LOG" "--submit" "failed resolution cannot reach Apple"
+OP_SERVICE_ACCOUNT_TOKEN=TOKEN_FIXTURE MOCK_UPLOAD_FAIL=1 reject_review review-submit
+file_has "$REVIEW_LOG" "$expected --submit --declarations-confirmed" "first delivery"
+[[ -d $SLOT/attempted && ! -e $SLOT/submitted ]] || fail "lost ambiguous upload claim"
+[[ $(cat "$SLOT/attempted/identity") == "$exact" ]] || fail "missing original attempt digest"
+OP_SERVICE_ACCOUNT_TOKEN=TOKEN_FIXTURE reject_review review-submit # stale initial receipt cannot upload twice
+export GITHUB_RUN_ID=2
+chmod 600 "$ipa"
+printf 'different bytes\n' >"$ipa"
+reject_review review-preflight
+cp "$repo/.leptoskit/release/ios/openbudget_kit-0.1.0.ipa" "$ipa"
+chmod 400 "$ipa"
+review check-custody
+file_has "$GITHUB_OUTPUT" "sign=false" "no signing after ambiguous upload"
+IOS_REVIEW_APP_ID=222 IOS_REVIEW_DECLARATIONS="${IOS_REVIEW_DECLARATIONS%:*}:222" reject_review review-preflight
+IOS_REVIEW_MODE=resume reject_review review-preflight
+IOS_REVIEW_MODE=resume IOS_REVIEW_DECLARATIONS="$exact" preflight_review
+MOCK_RESOLVE_FAIL=1 OP_SERVICE_ACCOUNT_TOKEN=TOKEN_FIXTURE reject_review review-submit
+file_lacks "$REVIEW_LOG" "--resume" "credential failure must stop before calling Apple"
+export GITHUB_RUN_ATTEMPT=2
+preflight_review
+OP_SERVICE_ACCOUNT_TOKEN=TOKEN_FIXTURE review review-submit
+file_has "$REVIEW_LOG" "$expected --submit --declarations-confirmed --resume" "resume without upload"
+[[ -d $SLOT/submitted ]] || fail "missing submission marker"
+export GITHUB_RUN_ID=3
+review review-preflight
+[[ ! -s $GITHUB_OUTPUT ]] || fail "duplicate review received authorization"
+[[ $(grep -Fc 'resolve review' "$REVIEW_LOG") == 5 ]] || fail "duplicate credential read"
+[[ $(grep -c -- '--declarations-confirmed$' "$REVIEW_LOG") == 1 ]] || fail "duplicate upload"
+printf 'Private IPA custody, declaration, preflight, credential and cross-run resume tests passed.\n'
+
+# A separate reviewed tree goes straight from merge to delivery. The owner
+# inputs are final before commit and the volume contains no per-release state.
+printf 'another approved release\n' >"$repo/notes"
+git -C "$repo" add notes
+tree="$(git -C "$repo" write-tree)"
+export IOS_REVIEW_CAPTURE="ios:$tree:com.openbudget.app:0.1.0:42:$TEAM_ID:$IOS_REVIEW_APP_ID"
+export IOS_REVIEW_DECLARATIONS="$IOS_REVIEW_CAPTURE" SLOT="$IOS_REVIEW_ROOT/ios-$tree"
+[[ ! -e $SLOT ]] || fail "expected a fresh tree"
+git -C "$repo" commit -qm "preapproved synthetic merge"
+sha="$(git -C "$repo" rev-parse HEAD)"
+git -C "$repo" update-ref refs/remotes/origin/main HEAD
+git -C "$repo" update-ref refs/tags/v0.1.0 HEAD
+export EXPECTED_SHA="$sha" GITHUB_RUN_ID=4 GITHUB_RUN_ATTEMPT=1
+jq --arg sha "$sha" '.workflow_run.head_sha=$sha' "$GITHUB_EVENT_PATH" >"$TMP/event.new"
+mv "$TMP/event.new" "$GITHUB_EVENT_PATH"
+: >"$REVIEW_LOG"
+review check-custody
+review_sign
+preflight_review
+if command -v monosecret >/dev/null 2>&1; then
+	# Replace all remote providers with a disposable environment-only profile.
+	{
+		printf '[project]\nname = "offline_review"\nrevision = "1.0"\n'
+		sed -e '/^ref =/d' -e 's/providers = \["openbudget_1password"\]/providers = ["env"]/' <<<"$review_profile"
+	} >"$TMP/home/fixture.toml"
+	file_lacks "$TMP/home/fixture.toml" '1password' "no live backend in smoke test"
+	TEST_MONOSECRET="$(command -v monosecret)" OP_SERVICE_ACCOUNT_TOKEN=TOKEN_FIXTURE review review-submit ||
+		{
+			cat "$TMP/review.out" >&2
+			fail "env-only MonoSecret child failed"
+		}
+	printf 'Real %s env-only fixture passed with scrubbed provider token and mock Apple CLI.\n' "$(monosecret --version)"
+else
+	OP_SERVICE_ACCOUNT_TOKEN=TOKEN_FIXTURE review review-submit
+fi
+[[ -d $SLOT/submitted && $(grep -c -- '--declarations-confirmed$' "$REVIEW_LOG") == 1 ]] ||
+	fail "expected one automatic delivery"
+file_lacks "$REVIEW_LOG" "--resume" "fresh preapproved upload"
+file_lacks "$TMP/review.out" "PRIVATE_FIXTURE" "credential scrubbing"
+file_lacks "$TMP/review.out" "TOKEN_FIXTURE" "token scrubbing"
+# The same reviewed tree cannot reopen its slot under another final commit.
+git -C "$repo" commit --allow-empty -qm "replayed reviewed tree"
+git -C "$repo" update-ref refs/remotes/origin/main HEAD
+git -C "$repo" update-ref refs/tags/v0.1.0 HEAD
+EXPECTED_SHA="$(git -C "$repo" rev-parse HEAD)"
+jq --arg sha "$EXPECTED_SHA" '.workflow_run.head_sha=$sha' "$GITHUB_EVENT_PATH" >"$TMP/event.new"
+mv "$TMP/event.new" "$GITHUB_EVENT_PATH"
+reject_review check-custody
+file_has "$TMP/review.out" "conflicting release binding" "same-tree replay"
+printf 'Pre-merge tree approval, automatic private capture, submission and replay tests passed.\n'
 printf 'iOS store tests passed\n'

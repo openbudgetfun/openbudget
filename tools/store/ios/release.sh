@@ -6,6 +6,23 @@
 # and IPA, and cleans up. Neither command uploads or submits to any store.
 set -euo pipefail
 
+# Never pass the service token to source checks, the planner or Apple.
+case "${1:-}" in
+review-submit | review-preflight | check-custody)
+	if [[ $1 != review-submit && -n ${OP_SERVICE_ACCOUNT_TOKEN:-} ]]; then
+		echo "preflight must be credential-free" >&2
+		exit 1
+	fi
+	review_token="${OP_SERVICE_ACCOUNT_TOKEN:-}"
+	unset OP_SERVICE_ACCOUNT_TOKEN
+	if [[ -n ${IOS_TEAM_ID:-}${IOS_DISTRIBUTION_CERTIFICATE_P12:-}${IOS_DISTRIBUTION_CERTIFICATE_PASSWORD:-}${IOS_PROVISIONING_PROFILE:-} ||
+		-n ${LEPTOSKIT_PUBLISH_APPLE_ISSUER_ID:-}${LEPTOSKIT_PUBLISH_APPLE_KEY_ID:-}${LEPTOSKIT_PUBLISH_APPLE_KEY:-} ]]; then
+		echo "unexpected ambient signing or Apple credentials" >&2
+		exit 1
+	fi
+	;;
+esac
+
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 root="$(git rev-parse --show-toplevel 2>/dev/null || true)"
 if [ -z "$root" ]; then
@@ -37,6 +54,7 @@ usage() {
 	cat >&2 <<'EOF'
 usage: release.sh dry-run --sha <40-hex> --version <X.Y.Z> --app-name <name> --bundle-id <id> --build-number <n>
        release.sh signed-build --sha <40-hex> --version <X.Y.Z> --app-name <name> --bundle-id <id> --build-number <n>
+       release.sh check-custody | review-preflight | review-submit
 EOF
 }
 
@@ -379,6 +397,193 @@ cmd_dry_run() {
 		"$COMMON_VERSION" "$COMMON_BUNDLE_ID" "$COMMON_BUILD_NUMBER"
 }
 
+# Validate the owner-provisioned mount before creating any release state.
+# A leftover directory at an unmounted path must never become a new store.
+verify_volume() {
+	local volume="${IOS_REVIEW_ROOT:?missing protected review volume}" device parent pin
+	[[ $volume == /* && -d $volume && $(cd "$volume" && pwd -P) == "$volume" &&
+		$volume != "$root" && $volume != "$root/"* && $volume != / ]] ||
+		die "missing or unsafe private review volume"
+	device="$(stat -f %d "$volume")"
+	parent="$(stat -f %d "$volume/..")"
+	[[ $device =~ ^[0-9]+$ && $parent =~ ^[0-9]+$ && $device != "$parent" ]] ||
+		die "private review volume is not mounted"
+	pin="$volume/.openbudget-ios-volume"
+	[[ ${IOS_REVIEW_VOLUME_ID:-} =~ ^[0-9a-f]{32}$ && -f $pin && ! -L $pin &&
+		$(cat "$pin") == "$IOS_REVIEW_VOLUME_ID" ]] || die "private review volume identity mismatch"
+}
+
+review_slot() {
+	local tree
+	[[ ${GITHUB_REPOSITORY:-} == openbudgetfun/openbudget && ${GITHUB_REF:-} == refs/heads/main &&
+		${GITHUB_EVENT_NAME:-} == workflow_run && ${LK_RELEASE_PLAN:-} == true ]] ||
+		die "review requires a trusted automatic release with planning enabled"
+	jq -e --arg sha "$COMMON_SHA" --arg repo "$GITHUB_REPOSITORY" '
+		.action == "completed" and .repository.full_name == $repo and
+		(.workflow_run | .path == ".github/workflows/release.yml" and .event == "push"
+			and .conclusion == "success" and .head_branch == "main" and .head_sha == $sha
+			and .head_repository.full_name == $repo and .repository.full_name == $repo)
+	' "$GITHUB_EVENT_PATH" >/dev/null || die "invalid review workflow origin"
+	git merge-base --is-ancestor "$COMMON_SHA" refs/remotes/origin/main ||
+		die "review requires a main commit"
+	[[ $(git rev-parse --verify "refs/tags/v$COMMON_VERSION^{commit}") == "$COMMON_SHA" ]] ||
+		die "review tag mismatch"
+	tree="$(git rev-parse --verify 'HEAD^{tree}')"
+	[[ $tree =~ ^[0-9a-f]{40}$ && ${IOS_REVIEW_TEAM_ID:-} =~ ^[A-Z0-9]{10}$ &&
+		${IOS_REVIEW_APP_ID:-} =~ ^[1-9][0-9]*$ ]] || die "invalid release tree, team or Apple app ID"
+	approval="ios:$tree:$BUNDLE_ID_VALUE:$COMMON_VERSION:$COMMON_BUILD_NUMBER:$IOS_REVIEW_TEAM_ID:$IOS_REVIEW_APP_ID"
+	release_key="$approval:$COMMON_SHA"
+	verify_volume
+	# One reviewed tree can bind to only one final commit and Apple identity.
+	slot="$IOS_REVIEW_ROOT/ios-$tree"
+	custody="$slot/custody"
+	if [[ ${1:-} == capture ]]; then
+		[[ ${IOS_REVIEW_CAPTURE:-} == "$approval" ]] || die "capture not approved for this release tree"
+		if [[ ! -e $slot && ! -L $slot ]]; then
+			umask 077
+			mkdir "$slot" || die "could not reserve private release directory"
+			printf '%s\n' "$release_key" >"$slot/source"
+			chmod 400 "$slot/source"
+		fi
+	fi
+	[[ -d $slot && ! -L $slot && -f $slot/source && ! -L $slot/source &&
+		$(cat "$slot/source") == "$release_key" ]] || die "missing or conflicting release binding"
+}
+
+review_source() {
+	COMMON_SHA="${EXPECTED_SHA:?}"
+	COMMON_VERSION="${EXPECTED_VERSION:?}"
+	COMMON_BUILD_NUMBER="${BUILD_NUMBER:?}"
+	COMMON_BUNDLE_ID="$BUNDLE_ID_VALUE"
+	COMMON_APP_NAME=openbudget_kit
+	validate_common_args
+	verify_source
+}
+
+cmd_check_custody() {
+	review_source
+	review_slot capture
+	if [[ -d $custody/ready && ! -L $custody && -f $custody/signed.ipa && -f $custody/identity ]]; then
+		echo "Reusing the private signed IPA. Review will verify its approved digest."
+		echo 'sign=false' >>"$GITHUB_OUTPUT"
+	else
+		[[ ! -e $custody && ! -L $custody && ! -e $slot/attempted && ! -e $slot/submitted ]] ||
+			die "incomplete custody or previous attempt, refusing to sign replacement bytes"
+		echo 'sign=true' >>"$GITHUB_OUTPUT"
+	fi
+}
+
+ipa_digest() {
+	shasum -a 256 "$1" | awk '{print $1}'
+}
+
+capture_ipa() {
+	local ipa="$1" digest
+	review_slot
+	[[ -s $ipa && ! -L $ipa ]] || die "missing signed IPA"
+	digest="$(ipa_digest "$ipa")"
+	[[ $digest =~ ^[a-f0-9]{64}$ ]] || die "invalid IPA digest"
+	mkdir -m 700 "$custody" || die "refusing to overwrite private custody"
+	cp "$ipa" "$custody/signed.ipa"
+	[[ $(ipa_digest "$custody/signed.ipa") == "$digest" ]] || die "private IPA copy mismatch"
+	printf '%s:%s\n' "$release_key" "$digest" >"$custody/identity"
+	chmod 400 "$custody/signed.ipa" "$custody/identity"
+}
+
+cmd_review() {
+	local phase="$1" mode="${IOS_REVIEW_MODE:-}" team="${IOS_REVIEW_TEAM_ID:-}" app="${IOS_REVIEW_APP_ID:-}"
+	local ipa digest identity receipt
+	umask 077
+	review_source
+	review_slot
+	[[ $mode == submit || $mode == resume ]] || die "review is disabled or mode is invalid"
+	ipa="$custody/signed.ipa"
+	[[ -d $custody/ready && ! -L $custody && ! -L $custody/ready && -s $ipa && ! -L $ipa &&
+		-f $custody/identity && ! -L $custody/identity ]] || die "incomplete private custody"
+	digest="$(ipa_digest "$ipa")"
+	identity="$release_key:$digest"
+	[[ $digest =~ ^[a-f0-9]{64}$ && $(cat "$custody/identity") == "$identity" ]] ||
+		die "digest or signed release identity mismatch"
+	[[ ${IOS_REVIEW_DECLARATIONS:-} == "$identity" ||
+		($mode == submit && ${IOS_REVIEW_DECLARATIONS:-} == "$approval") ]] ||
+		die "owner declarations do not match the reviewed tree or exact IPA"
+	if [[ -e $slot/attempted || -L $slot/attempted ]]; then
+		[[ -d $slot/attempted && ! -L $slot/attempted && -f $slot/attempted/identity &&
+			! -L $slot/attempted/identity && $(cat "$slot/attempted/identity") == "$identity" ]] ||
+			die "incomplete or mismatched attempt record"
+		if [[ -d $slot/submitted && ! -L $slot/submitted ]]; then
+			echo "Review was already submitted. No credentials or upload needed."
+			return
+		fi
+		# A rerun with unchanged tree approval can only resume the original upload.
+		mode=resume
+	else
+		[[ $mode == submit ]] || die "resume requires a recorded attempt"
+	fi
+	[[ ! -e $slot/submitted && ! -L $slot/submitted ]] || die "inconsistent submission record"
+	receipt="$(printf '%s' "$GITHUB_RUN_ID:$GITHUB_RUN_ATTEMPT:$mode:$identity:$IOS_REVIEW_VOLUME_ID" | shasum -a 256 | awk '{print $1}')"
+	local args=(publish apple --platform ios --artifact "$ipa" --sha256 "$digest" --team-id "$team"
+		--app-id "$app" --bundle-id "$BUNDLE_ID_VALUE" --marketing-version "$COMMON_VERSION" --build-number "$COMMON_BUILD_NUMBER")
+	if [[ $phase == review-preflight ]]; then
+		bash scripts/store-plan.sh ios
+		work_dir="$(mktemp -d "${RUNNER_TEMP:?}/openbudget-ios.XXXXXXXX")"
+		verify_ipa "$ipa" "$BUNDLE_ID_VALUE" "$COMMON_VERSION" "$COMMON_BUILD_NUMBER"
+		ditto -x -k "$ipa" "$work_dir/export" >/dev/null 2>&1 || die "IPA extraction failed"
+		local exported="$work_dir/export/Payload/App.app"
+		codesign --verify --deep --strict "$exported" >/dev/null 2>&1 || die "IPA signature verification failed"
+		local signer
+		signer="$(codesign --display --verbose=4 "$exported" 2>&1)" || die "IPA signer unavailable"
+		grep -Fxq "TeamIdentifier=$team" <<<"$signer" ||
+			die "IPA signing team mismatch"
+		grep -Eq '^Authority=(Apple Distribution|iPhone Distribution): ' <<<"$signer" ||
+			die "IPA must carry an Apple Distribution signature"
+		security cms -D -i "$exported/embedded.mobileprovision" >"$work_dir/export.plist" 2>/dev/null ||
+			die "IPA profile verification failed"
+		verify_profile "$work_dir/export.plist" "$team" "$BUNDLE_ID_VALUE" "IPA profile" >/dev/null
+		if plutil -extract ProvisionsAllDevices raw -o - "$work_dir/export.plist" >/dev/null 2>&1; then
+			die "enterprise profile cannot be submitted for review"
+		fi
+		lk "${args[@]}" --preflight >/dev/null 2>&1 || die "credential-free Apple preflight failed"
+		echo "receipt=$receipt" >>"$GITHUB_OUTPUT"
+		return
+	fi
+
+	[[ ${REVIEW_RECEIPT:-} == "$receipt" && -n $review_token ]] || die "missing matching preflight or review token"
+	args+=(--submit --declarations-confirmed)
+	if [[ $mode == resume ]]; then
+		args+=(--resume)
+	fi
+	# Only MonoSecret's successfully resolved child may claim an upload.
+	# Scrub the provider token before the shell starts and keep key material
+	# out of the filesystem helpers. Expand variables only in the child shell.
+	# shellcheck disable=SC2016
+	OP_SERVICE_ACCOUNT_TOKEN="$review_token" monosecret --file tools/store/ios/monosecret.toml \
+		--reason "OpenBudget iOS review $mode for $release_key" run --profile ios_review \
+		--include LEPTOSKIT_PUBLISH_APPLE_ISSUER_ID --include LEPTOSKIT_PUBLISH_APPLE_KEY_ID \
+		--include LEPTOSKIT_PUBLISH_APPLE_KEY -- env -u OP_SERVICE_ACCOUNT_TOKEN bash -euc '
+			: "${LEPTOSKIT_PUBLISH_APPLE_ISSUER_ID:?}" "${LEPTOSKIT_PUBLISH_APPLE_KEY_ID:?}" "${LEPTOSKIT_PUBLISH_APPLE_KEY:?}"
+			slot=$1 identity=$2 mode=$3
+			shift 3
+			(
+				unset LEPTOSKIT_PUBLISH_APPLE_ISSUER_ID LEPTOSKIT_PUBLISH_APPLE_KEY_ID LEPTOSKIT_PUBLISH_APPLE_KEY
+				umask 077
+				[[ ! -e $slot/submitted && ! -L $slot/submitted ]]
+				if [[ $mode == submit ]]; then
+					mkdir "$slot/attempted"
+					printf "%s\n" "$identity" >"$slot/attempted/identity"
+				else
+					[[ $(cat "$slot/attempted/identity") == "$identity" ]]
+				fi
+			)
+			exec lk "$@"
+		' ios-review "$slot" "$identity" "$mode" "${args[@]}" >/dev/null 2>&1 || {
+			[[ -e $slot/attempted ]] || die "review credentials or preparation failed before upload"
+			die "review outcome uncertain, reruns can only resume"
+		}
+	mkdir "$slot/submitted"
+	echo "Review submission completed."
+}
+
 cmd_signed_build() {
 	parse_common_args "$@"
 	local team_id="${IOS_TEAM_ID:-}"
@@ -403,6 +608,13 @@ cmd_signed_build() {
 	[[ "$team_id" =~ ^[A-Z0-9]{10}$ ]] ||
 		die "IOS_TEAM_ID must be a 10-character Apple team ID"
 	verify_source
+	if [[ ${REVIEW_ENABLED:-false} == true ]]; then
+		review_slot
+		[[ ${IOS_REVIEW_CAPTURE:-} == "$approval" && $team_id == "$IOS_REVIEW_TEAM_ID" ]] ||
+			die "signing identity or tree differs from approved capture"
+		[[ ! -e $custody && ! -L $custody && ! -e $slot/attempted && ! -e $slot/submitted ]] ||
+			die "refusing to replace a captured or attempted release"
+	fi
 
 	umask 077
 	work_dir="$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/openbudget-ios.XXXXXXXX")" ||
@@ -548,8 +760,14 @@ EOF
 	rm -f "$embedded_profile_plist_file"
 	embedded_profile_plist_file=""
 
+	if [[ ${REVIEW_ENABLED:-false} == true ]]; then
+		capture_ipa "$ipa_path"
+	fi
 	if ! cleanup_signing; then
 		die "could not clean up the ephemeral signing keychain and profile"
+	fi
+	if [[ ${REVIEW_ENABLED:-false} == true ]]; then
+		mkdir "$custody/ready"
 	fi
 	printf 'Signed IPA verified: OpenBudget %s (%s) build %s; no upload performed.\n' \
 		"$COMMON_VERSION" "$COMMON_BUNDLE_ID" "$COMMON_BUILD_NUMBER"
@@ -564,6 +782,8 @@ if [ "$#" -gt 0 ]; then shift; fi
 case "$command" in
 dry-run) cmd_dry_run "$@" ;;
 signed-build) cmd_signed_build "$@" ;;
+check-custody) cmd_check_custody ;;
+review-preflight | review-submit) cmd_review "$command" ;;
 *)
 	usage
 	exit 2
