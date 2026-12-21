@@ -15,6 +15,7 @@ mod mcp;
 #[cfg(feature = "history-rehearsal")]
 mod postgres;
 mod profile;
+mod reference;
 mod report;
 mod summary;
 mod units;

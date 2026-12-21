@@ -1357,7 +1357,19 @@ async fn run_native_tool_inner(
 			let out = crate::api::tax::call(state, user_id, method, &input)
 				.await
 				.map_err(|e| e.message)?;
-			Ok(tax_tool_result(method, out))
+			let mut result = tax_tool_result(method, out);
+			// A country without a rule pack gets the dated reference the tax
+			// screen shows beside its totals: public research, never advice.
+			if method == "getSummary" && result["isUniversal"] == true {
+				let entity = json!({ "entityId": input["entityId"].clone() });
+				let found = crate::api::tax::call(state, user_id, "getCountryReference", &entity)
+					.await
+					.map_err(|e| e.message)?;
+				if found["status"] == "found" {
+					result["countryReference"] = found["reference"].clone();
+				}
+			}
+			Ok(result)
 		}
 
 		"search_knowledge" => {

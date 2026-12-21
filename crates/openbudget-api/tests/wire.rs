@@ -1005,6 +1005,69 @@ async fn tax_report_uses_api_year_and_preserves_minor_units() {
 }
 
 #[tokio::test]
+async fn country_reference_reads_the_research_and_a_typed_none() {
+	let reply = json!({"entityId":"entity-id","countryCode":"CA","status":"found","reference":{
+		"name":"Canada","authority":{"name":"Canada Revenue Agency","url":"https://www.canada.ca"},
+		"verifiedOn":"2026-11-13","caveats":["Provincial rates vary."],
+		"indirectTax":{"kind":"gst","localName":"GST/HST","rates":[{"label":"gst","ratePerMillion":50000,"from":"2008-01-01","to":null,"appliesTo":null,"source":6}],
+			"registrationThreshold":{"amountMinor":3000000,"currency":"CAD","period":"fourConsecutiveQuarters","source":6},
+			"subdivisions":[{"code":"QC","rates":[{"label":"qst","ratePerMillion":99750,"from":"2013-01-01","to":null,"appliesTo":null,"source":6}]}]},
+		"sources":{"6":{"title":"CRA","url":"https://www.canada.ca/gst","grade":"primary","retrievedOn":"2026-11-13"}}}});
+	let (url, capture) = server(200, &reply.to_string()).await;
+	let found = Client::new(Environment::Dev, Some(&url))
+		.unwrap()
+		.tax_country_reference("token", "entity-id")
+		.await
+		.unwrap();
+	assert_eq!(found.status, openbudget_api::tax::ReferenceStatus::Found);
+	assert_eq!(found.country_code, "CA");
+	let reference = found.reference.unwrap();
+	let tax = reference.indirect_tax.unwrap();
+	assert_eq!(tax.kind, openbudget_api::tax::IndirectTaxKind::Gst);
+	assert_eq!(tax.rates[0].rate_per_million, 50_000);
+	assert_eq!(tax.subdivisions[0].rates[0].rate_per_million, 99_750);
+	assert_eq!(tax.registration_threshold.unwrap().amount_minor, 3_000_000);
+	assert_eq!(reference.sources[&6].grade, "primary");
+	assert_eq!(reference.verified_on.as_deref(), Some("2026-11-13"));
+	let (headers, body) = capture.await.unwrap();
+	assert!(headers.starts_with("POST /api/tax/getCountryReference "));
+	assert!(
+		headers
+			.to_lowercase()
+			.contains("authorization: bearer token")
+	);
+	assert_eq!(body, json!({"entityId":"entity-id"}));
+
+	let none = json!({"entityId":"entity-id","countryCode":"GB","status":"none","reference":null});
+	let (url, capture) = server(200, &none.to_string()).await;
+	let answer = Client::new(Environment::Dev, Some(&url))
+		.unwrap()
+		.tax_country_reference("token", "entity-id")
+		.await
+		.unwrap();
+	assert_eq!(answer.status, openbudget_api::tax::ReferenceStatus::None);
+	assert!(answer.reference.is_none());
+	capture.await.unwrap();
+
+	// Another budget's answer, or a status that contradicts the material,
+	// is refused rather than shown.
+	for wrong in [
+		json!({"entityId":"other","countryCode":"GB","status":"none","reference":null}),
+		json!({"entityId":"entity-id","countryCode":"GB","status":"found","reference":null}),
+	] {
+		let (url, capture) = server(200, &wrong.to_string()).await;
+		assert!(matches!(
+			Client::new(Environment::Dev, Some(&url))
+				.unwrap()
+				.tax_country_reference("token", "entity-id")
+				.await,
+			Err(Error::InvalidPayload)
+		));
+		capture.await.unwrap();
+	}
+}
+
+#[tokio::test]
 async fn missing_tax_profile_is_a_null_response() {
 	let (url, capture) = server(200, "null").await;
 	assert!(

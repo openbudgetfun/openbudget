@@ -1,4 +1,5 @@
-//! Tax profiles, line coding, reports, summaries, deadlines and exports.
+//! Tax profiles, line coding, reports, summaries, country reference,
+//! deadlines and exports.
 //!
 //! Every handler authenticates, then proves the caller's role on the entity
 //! before it reads or writes. Figures come from the rule packs in
@@ -11,6 +12,7 @@ mod export;
 mod fx;
 mod lines;
 mod profile;
+mod reference;
 mod report;
 mod summary;
 #[cfg(test)]
@@ -120,6 +122,7 @@ pub async fn handle(
 		"getReport" => Box::pin(report::get(state, env, user, v)).await?,
 		"listDeadlines" => report::deadlines(state, env, user, v).await?,
 		"getSummary" => Box::pin(summary::get(state, env, user, v)).await?,
+		"getCountryReference" => reference::get(state, user, v).await?,
 		"createExportLink" => Box::pin(export::create_link(state, env, user, v)).await?,
 		_ => return Ok(None),
 	}))
