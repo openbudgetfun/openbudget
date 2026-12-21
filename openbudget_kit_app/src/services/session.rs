@@ -148,6 +148,7 @@ struct State {
 /// Local to one Session and its clones. Only an unchanged live counter poll
 /// can finish without invalidating a snapshot. Unsaved edits, other windows
 /// and interrupted writes require separate checks.
+#[cfg(any(test, phone_rollout))]
 pub(crate) struct RequestSnapshot(Arc<()>);
 
 struct ActiveRequest<'a> {
@@ -415,12 +416,14 @@ impl Session {
 		}
 	}
 
+	#[cfg(any(test, phone_rollout))]
 	pub(crate) fn quiescent_requests(&self) -> Option<RequestSnapshot> {
 		let state = self.lock_state();
 		(state.credentials.is_some() && state.active_requests == 0)
 			.then(|| RequestSnapshot(state.request_epoch.clone()))
 	}
 
+	#[cfg(any(test, phone_rollout))]
 	pub(crate) fn requests_unchanged(&self, snapshot: &RequestSnapshot) -> bool {
 		self.quiescent_requests()
 			.is_some_and(|now| Arc::ptr_eq(&snapshot.0, &now.0))

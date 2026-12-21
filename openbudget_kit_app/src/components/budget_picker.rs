@@ -433,14 +433,7 @@ pub(crate) fn page(
 		.child(archived(&session, navigation))
 		.child(delete::panel(&session, navigation, state))
 		.child(delete::account(&session, navigation, state));
-	#[cfg(any(
-		test,
-		all(
-			target_arch = "wasm32",
-			any(feature = "ios", feature = "android"),
-			not(feature = "web")
-		)
-	))]
+	#[cfg(any(test, phone_rollout))]
 	let column = column.children(crate::admission::readiness::section(&session, navigation));
 	ScrollView()
 		.class("h-screen w-full shrink-0")

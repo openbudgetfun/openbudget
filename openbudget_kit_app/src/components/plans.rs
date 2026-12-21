@@ -41,7 +41,7 @@ pub(crate) use self::store::Stub;
 pub(crate) use self::store::TEST_CALLBACK;
 #[cfg(test)]
 pub(crate) use self::store::TEST_STORE;
-#[cfg(any(test, feature = "ios", feature = "android"))]
+#[cfg(any(test, phone_rollout))]
 pub(crate) use self::store::has_unfinished_purchase;
 use crate::components::calm::Unavailable;
 use crate::components::calm::{self};

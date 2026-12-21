@@ -24,7 +24,7 @@ pub(crate) struct RegisterMemory(Arc<Mutex<HashMap<String, ArcRwSignal<RegisterS
 
 impl RegisterMemory {
 	#[cfg(all(
-		any(test, feature = "ios", feature = "android"),
+		any(test, phone_rollout),
 		not(all(target_arch = "wasm32", feature = "web"))
 	))]
 	pub(crate) fn has_unfinished_work(&self, session: &crate::services::session::Session) -> bool {

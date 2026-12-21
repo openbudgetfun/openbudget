@@ -97,11 +97,13 @@ jiff = { version = "0.2.46", default-features = false, features = ["tzdb-bundle-
 
 [build-dependencies]
 leptoskit_build = { workspace = true }
+toml = "1.2"
 
 [dev-dependencies]
 leptoskit_bridge = { workspace = true }
 leptoskit_testing = { workspace = true }
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync"] }
+toml = "1.2"
 
 [target.'cfg(target_arch = "wasm32")'.dependencies.leptoskit_bridge]
 workspace = true

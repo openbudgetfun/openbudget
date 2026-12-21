@@ -118,7 +118,7 @@ pub(crate) enum Drag {
 }
 
 impl Door {
-	#[cfg(any(test, feature = "ios", feature = "android"))]
+	#[cfg(any(test, phone_rollout))]
 	pub(crate) fn has_unfinished_work(&self) -> bool {
 		self.drag.with_untracked(|drag| *drag != Drag::Away)
 			|| self.offer.with_untracked(Option::is_some)

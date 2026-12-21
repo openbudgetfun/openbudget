@@ -126,7 +126,7 @@ impl session::SessionSlot for Drafts {
 	fn on_sign_out(&self) {}
 }
 
-#[cfg(any(test, feature = "ios", feature = "android"))]
+#[cfg(any(test, phone_rollout))]
 pub(crate) fn has_kept_draft(session: &Session) -> bool {
 	Arc::weak_count(&session.slot::<Drafts>().0) != 0
 }
