@@ -12,7 +12,6 @@ use uuid::Uuid;
 use super::*;
 use crate::background;
 use crate::background::JobLock;
-use openbudget_db::Read;
 use sha2::Digest;
 use sha2::Sha256;
 
