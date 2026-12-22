@@ -527,11 +527,7 @@ fn progress(row: &EnvelopeMonth, currency: &str, class: &str, mark: Option<&str>
 					.test_id("plan-status"),
 			);
 	}
-	// On a wide table every bar is the same fixed length, so the bars line
-	// up, and the words take what is left of the column.
-	let visual = bar(row)
-		.test_id(test_id)
-		.class("min-w-12 flex-1 min-[900px]:w-20 min-[900px]:flex-none min-[900px]:shrink-0");
+	let visual = bar(row).test_id(test_id).class("min-w-12 flex-1");
 	View()
 		.role(Role::Cell)
 		.test_id("plan-cell-target")
@@ -552,7 +548,7 @@ fn progress(row: &EnvelopeMonth, currency: &str, class: &str, mark: Option<&str>
 			} else {
 				"plan-status"
 			})
-			.class("w-auto max-w-[60%] shrink-0 items-end min-[900px]:w-auto min-[900px]:min-w-0 min-[900px]:flex-1 min-[900px]:shrink min-[900px]:max-w-none min-[900px]:items-start"),
+			.class("w-auto max-w-[60%] shrink-0 items-end min-[900px]:w-[11.5rem] min-[900px]:max-w-none min-[900px]:items-start"),
 		)
 }
 
