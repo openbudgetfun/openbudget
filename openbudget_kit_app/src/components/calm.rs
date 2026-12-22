@@ -16,7 +16,6 @@ use crate::components::ledger_icons::Icon;
 use crate::navigation::return_to;
 use crate::routes::Navigation;
 use crate::routes::Route;
-use crate::theme::BALLPOINT_MIST;
 use crate::theme::BG_CONTROL;
 use crate::theme::BG_PAPER;
 use crate::theme::BG_RULE;
@@ -433,14 +432,12 @@ pub(crate) fn section_heading(label: &str) -> Element {
 /// hand leaves on what matters, and an ink rule beneath. Long figures step
 /// down a size so they stay on one line on a phone.
 pub(crate) fn headline(label: &str, figure: &str) -> Element {
-	let marked = WiredHighlight::builder()
-		.theme(OPENBUDGET)
-		.kind(HighlightKind::Marker)
-		.color(BALLPOINT_MIST)
-		.seed(23)
-		.class("self-start")
-		.children(Fragment::new().with(Heading(2, label).class("text-base").class(DISPLAY)))
-		.build();
+	// The label is a quiet heading: a marker stroke behind it read as a
+	// text selection, and the figure under it is what the eye should find.
+	let marked = Heading(2, label)
+		.class("self-start text-base")
+		.class(DISPLAY)
+		.class(crate::theme::TEXT_INK_2);
 	headline_parts(
 		marked,
 		Text(figure.to_owned())
