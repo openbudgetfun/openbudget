@@ -269,7 +269,7 @@ pub(crate) fn page(
 		.child(
 			View()
 				.class("min-w-0 gap-2")
-				.child(lockup())
+				.child(lockup().class("mb-2 md:mb-3"))
 				.child(
 					Heading(1, "Your budgets")
 						.class(DISPLAY)
