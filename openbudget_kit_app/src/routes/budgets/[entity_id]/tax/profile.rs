@@ -890,7 +890,7 @@ pub fn Page(route: &TaxProfile, navigation: &Navigation) -> Element {
 				}
 			};
 			let save = SketchPrimary(En.tax_save())
-				.class("w-full min-[600px]:w-auto")
+				.class("w-full min-[600px]:w-auto min-[600px]:min-w-[10rem]")
 				// Kept enabled so focus stays on it; a press while saving waits.
 				.on_press(move || {
 					if saving.get_untracked() == Save::Pending
@@ -974,7 +974,7 @@ pub fn Page(route: &TaxProfile, navigation: &Navigation) -> Element {
 				// The bar keeps to the form's column, so Save sits under it.
 				.child(
 					View()
-						.class("w-full max-w-[36rem] gap-2 self-center min-[900px]:self-start min-[600px]:flex-row min-[600px]:items-center min-[600px]:justify-end min-[600px]:gap-4")
+						.class("w-full max-w-[36rem] gap-2 self-center min-[900px]:self-start min-[600px]:flex-row min-[600px]:items-center min-[600px]:justify-between min-[600px]:gap-4")
 						.class(crate::theme::GUTTER)
 						.child(
 							Status(words)
