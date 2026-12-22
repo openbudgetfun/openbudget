@@ -667,7 +667,7 @@ fn idea_look(id: &str) -> (Icon, crate::theme::Hue, &'static str) {
 		"million" => (Icon::Wallet, crate::theme::MINT, "Pay after tax, and your month on it"),
 		"raise" => (Icon::Up, crate::theme::SUN, "Your new take-home pay and your month"),
 		"dreamJob" => (Icon::Books, crate::theme::SKY, "Another job's pay against your spending"),
-		"footballer" => (Icon::Circle, crate::theme::LIME, "A player's pay at each level, after tax"),
+		"footballer" => (Icon::Trophy, crate::theme::LIME, "A player's pay at each level, after tax"),
 		"fourDayWeek" => (Icon::Recurring, crate::theme::TEAL, "Four days' pay against your spending"),
 		"yearOff" => (Icon::Lock, crate::theme::GRAPE, "Months without pay against your savings"),
 		"buildHouse" => (Icon::House, crate::theme::ORANGE, "Building costs against your savings"),
