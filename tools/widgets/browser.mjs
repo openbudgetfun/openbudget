@@ -225,6 +225,16 @@ await step("change it, undo, redo and keep it", async () => {
 });
 
 await step("add widgets from the gallery", async () => {
+  // Tab moves from card to card, never into the controls a card's picture draws.
+  await me.go("more/gallery");
+  await id("gallery-card").first().waitFor();
+  for (let press = 0; press < 16; press++) {
+    await page.keyboard.press("Tab");
+    const inside = await page.evaluate(
+      () => !!document.activeElement?.closest('[data-testid="gallery-look-widget"]'),
+    );
+    if (inside) throw new Error("Tab reached a control inside a card's picture");
+  }
   for (const title of ["Plan the month", "Where it went", "Left for each day"]) {
     await me.go("more/gallery");
     await id("gallery-card").filter({ hasText: title }).first().click();

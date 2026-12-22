@@ -564,12 +564,11 @@ pub(crate) fn look_at(
 		.test_id("gallery-look")
 		.class("relative h-48 w-full overflow-hidden rounded-xl px-3 pt-3")
 		.class(tone_class("bg", hue.wash))
-		.child(canvas(
+		.child(crate::components::widgets::picture(
 			desk,
 			&format!("gallery-look-{id}"),
-			Subject::Look,
 			&preview.spec,
-			Some(&figures),
+			&figures,
 		)
 		// Only the open entry's widget answers to `widget-canvas`.
 		.test_id("gallery-look-widget"))

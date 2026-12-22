@@ -11,3 +11,4 @@ openbudget: user_feat
 - Adding a transaction on a phone shows one row of payees while the keypad is up, so the rows under them stay in view.
 - Taxes puts its setup on a card with the budget's country and filing type.
 - The Plan's credit card payments take less room, and bank line descriptions wrap instead of being cut off on a phone.
+- The widget pictures on gallery and starter cards switch their own controls off, so the Tab key moves from card to card.

@@ -56,14 +56,24 @@ fn theme() -> Theme {
 }
 
 /// A renderer with OpenBudget's look and the app's own size of control.
-fn view(currency_code: &str) -> WidgetView {
+/// A picture (`look`) keeps its controls out of reach, so the Tab key moves
+/// from card to card rather than through every control it draws.
+fn view(currency_code: &str, look: bool) -> WidgetView {
 	// A thumb needs 44 points, which a document cannot take away.
 	const CONTROL: &str = "min-h-11";
-	["Button", "Select", "DateField", "Tab"].into_iter().fold(
-		WidgetView::new(currency_code, theme(), Widgets::All)
-			.pickers(cfg!(all(target_arch = "wasm32", feature = "web"))),
-		|view, name| view.finish(name, |control, _| control.class(CONTROL)),
-	)
+	const SIZED: [&str; 4] = ["Button", "Select", "DateField", "Tab"];
+	const REACHABLE: [&str; 9] = [
+		"Button", "Select", "DateField", "Tab", "Slider", "NumberField", "TextField", "Toggle", "Stepper",
+	];
+	let view = WidgetView::new(currency_code, theme(), Widgets::All)
+		.pickers(cfg!(all(target_arch = "wasm32", feature = "web")));
+	REACHABLE.into_iter().fold(view, move |view, name| {
+		let sized = SIZED.contains(&name);
+		view.finish(name, move |control, _| {
+			let control = if sized { control.class(CONTROL) } else { control };
+			if look { control.enabled(false).tab_index(-1) } else { control }
+		})
+	})
 }
 
 /// Draws `spec` with `figures`, or says why it cannot be drawn.
@@ -78,6 +88,25 @@ pub(crate) fn canvas(
 	subject: Subject,
 	spec: &WidgetSpec,
 	figures: Option<&Figures>,
+) -> Element {
+	drawn_canvas(desk, key, subject, spec, figures, false)
+}
+
+/// A card's picture of a widget: drawn like [`canvas`], with its controls
+/// switched off and out of the Tab order, since the card is what is pressed.
+#[track_caller]
+pub(crate) fn picture(desk: &Desk, key: &str, spec: &WidgetSpec, figures: &Figures) -> Element {
+	drawn_canvas(desk, key, Subject::Look, spec, Some(figures), true)
+}
+
+#[track_caller]
+fn drawn_canvas(
+	desk: &Desk,
+	key: &str,
+	subject: Subject,
+	spec: &WidgetSpec,
+	figures: Option<&Figures>,
+	inert: bool,
 ) -> Element {
 	let Some(figures) = figures else {
 		return instead(Icon::Refresh, En.widgets_too_new(), None);
@@ -97,7 +126,7 @@ pub(crate) fn canvas(
 	let kept = remember_keyed(&(key, &spec.source, currency, can_edit), || {
 		let desk = desk.clone();
 		let place = key.to_owned();
-		let view = view(currency).on_press(move |action, value| {
+		let view = view(currency, inert).on_press(move |action, value| {
 			desk.press(&place, &subject, can_edit, decimals, action, value);
 		});
 		(view, Map::<String, Value>::new(), made)
