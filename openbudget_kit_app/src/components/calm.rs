@@ -778,31 +778,29 @@ fn hero_in(
 	let disc = Ink::outline(InkShape::Ellipse, Canvas::new(112.0, 112.0), 83, OPENBUDGET)
 		.outlined(hue.pen)
 		.filled(FillStyle::Hachure, hue.pen);
-	// A phone sets a smaller disc beside the headline, so the headline
-	// keeps the card's width instead of wrapping under a large picture.
-	let phone = !strip && crate::navigation::phone_width();
-	let small = strip || phone;
+	// A phone sets a smaller disc beside the words rather than above them,
+	// in classes only, so a page drawn on the server matches the browser's.
 	let art = View()
-		.class(if small {
+		.class(if strip {
 			"relative size-16 shrink-0 items-center justify-center"
 		} else {
-			"relative size-24 shrink-0 items-center justify-center min-[600px]:size-28"
+			"relative size-16 shrink-0 items-center justify-center min-[600px]:size-28"
 		})
 		.aria_hidden(true)
 		.child(layer(&disc.drawing()))
 		.child(
 			View()
-				.class(if small {
+				.class(if strip {
 					"relative size-11 items-center justify-center rounded-[22px]"
 				} else {
-					"relative size-16 items-center justify-center rounded-[32px] min-[600px]:size-[4.5rem]"
+					"relative size-11 items-center justify-center rounded-[22px] min-[600px]:size-[4.5rem] min-[600px]:rounded-[32px]"
 				})
 				.class(BG_PAPER)
 				.child(icon.draw(
-					if small {
+					if strip {
 						"size-6"
 					} else {
-						"size-9 min-[600px]:size-10"
+						"size-6 min-[600px]:size-10"
 					},
 					hue.pen,
 				)),
@@ -814,23 +812,6 @@ fn hero_in(
 	let sentence = Text(sentence)
 		.class("text-base")
 		.class(crate::theme::LARGE_LEADING);
-	if phone {
-		let content = View()
-			.class("gap-3 px-5 py-5")
-			.child(
-				View()
-					.class("w-full flex-row items-center gap-4")
-					.child(art)
-					.child(heading.class("min-w-0 flex-1")),
-			)
-			.child(sentence)
-			.children(fix.map(|fix| View().class("mt-1 items-start").child(fix)));
-		return View()
-			.class("w-full gap-5 py-2")
-			.class(width)
-			.child(crate::components::sketch::sticker(hue, 79, content))
-			.children((!previews.is_empty()).then(|| self::previews(hue, previews)));
-	}
 	let words = View().class("min-w-0 flex-1 gap-2").child(heading).child(sentence);
 	// A strip keeps its action at the right end of the same row.
 	let content = if strip {
@@ -841,7 +822,7 @@ fn hero_in(
 			.children(fix.map(|fix| View().class("shrink-0 items-end").child(fix)))
 	} else {
 		View()
-			.class("gap-4 px-5 py-6 min-[600px]:flex-row min-[600px]:items-center min-[600px]:gap-7 min-[600px]:px-8 min-[600px]:py-8")
+			.class("flex-row items-start gap-4 px-5 py-5 min-[600px]:items-center min-[600px]:gap-7 min-[600px]:px-8 min-[600px]:py-8")
 			.child(art)
 			.child(words.children(fix.map(|fix| View().class("mt-2 items-start").child(fix))))
 	};

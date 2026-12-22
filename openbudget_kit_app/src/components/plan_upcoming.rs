@@ -121,7 +121,7 @@ fn tax_dates(month: &BudgetMonth, session: &Session) -> Option<Element> {
 				.child(
 					View()
 						.aria_hidden(true)
-						.class("w-12 shrink-0 items-center rounded-md px-1 py-0.5")
+						.class("w-14 shrink-0 items-center rounded-md px-1 py-0.5")
 						.class(tone_class("bg", ORANGE.wash))
 						.child(
 							Text(day.format("%a").to_string())
