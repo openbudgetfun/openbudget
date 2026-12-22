@@ -35,7 +35,7 @@ use crate::components::guide::provider;
 use crate::components::ledger_icons::Icon;
 use crate::components::ledger_layout::Form;
 use crate::components::ledger_layout::Parts;
-use crate::components::ledger_layout::chip;
+use leptoskit_skribble::ink::tone_class;
 use crate::components::ledger_layout::icon_button;
 use crate::components::ledger_layout::pane;
 use crate::components::ledger_layout::quiet_action;
@@ -664,9 +664,62 @@ fn provider_sheet(screen: &Screen) -> Element {
 	)
 }
 
-/// Where the widget will be, before there is one.
+/// One idea to start from: a full-width row with its icon in its own hue,
+/// the words on the left.
+fn idea(words: &str, icon: Icon, hue: crate::theme::Hue) -> Element {
+	Pressable(words.to_owned())
+		.class("min-h-12 w-full flex-row items-center gap-3 rounded-xl border-2 px-3 py-2")
+		.class(tone_class("border", hue.pen))
+		.class(tone_class("bg", hue.wash))
+		.child(
+			View()
+				.aria_hidden(true)
+				.class("size-8 shrink-0 items-center justify-center rounded-lg")
+				.class(tone_class("bg", PAPER))
+				.child(icon.draw("size-5", hue.pen)),
+		)
+		.child(
+			Text(words.to_owned())
+				.class("min-w-0 flex-1 text-[0.9375rem] font-semibold")
+				.class(TEXT_INK),
+		)
+}
+
+/// Where the widget will be, before there is one: a tall drawn card with a
+/// faint chart in it, as tall as the box beside it.
 fn nothing_yet() -> Element {
-	calm::empty_card(Icon::Reflect, HUE, En.widgets_preview_empty(), None)
+	let bars = [
+		("h-[45%]", SUN),
+		("h-[80%]", PINK),
+		("h-[60%]", GRAPE),
+		("h-[95%]", MINT),
+		("h-[35%]", TEAL),
+		("h-[70%]", SKY),
+	];
+	let ghost = View()
+		.aria_hidden(true)
+		.class("h-48 w-full flex-row items-end gap-3 px-2")
+		.children(bars.into_iter().map(|(height, hue)| {
+			View()
+				.class("min-w-0 flex-1 rounded-t-md border-2")
+				.class(height)
+				.class(tone_class("border", hue.pen))
+				.class(tone_class("bg", hue.wash))
+		}));
+	crate::components::sketch::sticker(
+		HUE,
+		52,
+		View()
+			.class("min-h-[26rem] w-full justify-center gap-6 px-6 py-8")
+			.child(ghost)
+			.child(calm::rule(calm::Rule::Light))
+			.child(
+				Text(En.widgets_preview_empty())
+					.class("w-full text-center text-base")
+					.class(LARGE_LEADING)
+					.class(TEXT_INK_2),
+			),
+	)
 }
 
 /// The version on screen, with this budget's own figures.
@@ -804,19 +857,18 @@ fn talk(screen: &Screen, state: &State, new: bool) -> Element {
 					.class(TEXT_INK_2),
 			)
 			.child(
-				View().class("w-full flex-row flex-wrap gap-2").children(
+				View().class("w-full gap-2").children(
 					[
-						En.widgets_suggest_week(),
-						En.widgets_suggest_bills(),
-						En.widgets_suggest_move(),
-						En.widgets_suggest_goal(),
-						En.widgets_suggest_split(),
+						(En.widgets_suggest_week(), Icon::Recurring, SUN),
+						(En.widgets_suggest_bills(), Icon::Invoice, PINK),
+						(En.widgets_suggest_move(), Icon::Transfer, GRAPE),
+						(En.widgets_suggest_goal(), Icon::PiggyBank, MINT),
+						(En.widgets_suggest_split(), Icon::Reflect, TEAL),
 					]
 					.into_iter()
-					.map(|words| {
+					.map(|(words, icon, hue)| {
 						let screen = screen.clone();
-						chip(words, words.to_owned(), false, None)
-							.on_press(move || screen.suggest(words))
+						idea(words, icon, hue).on_press(move || screen.suggest(words))
 					}),
 				),
 			)
