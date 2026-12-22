@@ -200,7 +200,7 @@ fn so_far(so_far: &SoFar) -> Element {
 	let hue = if loss {
 		crate::theme::ORANGE
 	} else {
-		crate::theme::SUN
+		crate::theme::MINT
 	};
 	let face = View()
 		.class("gap-1 px-4 py-3")
@@ -219,7 +219,7 @@ fn so_far(so_far: &SoFar) -> Element {
 				.class(crate::theme::TEXT_INK_2),
 		);
 	View()
-		.class("w-full max-w-[56rem]")
+		.class("w-full")
 		.test_id("tax-profit-so-far")
 		.child(crate::components::sketch::sticker(hue, 331, face))
 }

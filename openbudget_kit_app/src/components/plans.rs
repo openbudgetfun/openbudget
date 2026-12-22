@@ -767,11 +767,15 @@ fn choose(page: Page, offer: &Offer, store: &Store) -> Element {
 			.child(price_text)
 			.children(billed)
 			.child(note(summary));
-		let card = crate::components::sketch::sticker(hue, 81 + index as i64, face);
+		// Side by side, both cards are as tall as the taller one.
+		let card = if crate::navigation::full_sidebar_width() {
+			crate::components::sketch::tall_sticker(hue, 81 + index as i64, face)
+		} else {
+			crate::components::sketch::sticker(hue, 81 + index as i64, face)
+		};
 		Pressable(name.to_owned())
 			.aria_pressed(here)
 			.class("w-full min-w-0 rounded-xl min-[600px]:w-auto min-[600px]:flex-1")
-			.class(if here { "" } else { "opacity-75" })
 			.child(card)
 			.on_press(move || {
 				if let Some(screen) = page.phone {
@@ -828,6 +832,16 @@ fn rails(session: &Session, page: Page, entity_id: &str, offer: &Offer, store: &
 	// When the server sells nothing, that one line says so; each way to pay
 	// then shows only its switched-off button, not the same reason again.
 	let quiet = nothing_sold && blocked.is_none();
+	// A server that sells nothing has nothing to press: it says so once,
+	// instead of showing ways to pay that are all switched off. A phone's
+	// store says for itself why it cannot sell.
+	if quiet && !platform.phone() {
+		return View()
+			.class("w-full gap-2")
+			.test_id("plans-not-on-sale")
+			.child(calm::section_heading(En.plan_not_on_sale()))
+			.child(Text(En.plan_server_no_purchases()).class("w-full"));
+	}
 	if quiet {
 		block = block.child(
 			View()

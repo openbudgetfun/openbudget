@@ -252,8 +252,16 @@ fn editor_input(field: Element) -> Element {
 		.class(tone_class("text", OPENBUDGET.ink()))
 }
 
-/// Labelled fields need only a single baseline at rest. Keep the full
-/// Skribble outline for focus, including on native hosts.
+/// Every typed-in field is the same white box with a firm edge, on any
+/// card colour, so a place to type never reads as a line of text. The
+/// full Skribble outline is drawn round it on focus, also on native hosts.
+fn field_box() -> Element {
+	View()
+		.class("relative w-full rounded-lg border-2")
+		.class(crate::theme::BORDER_CONTROL)
+		.class(crate::theme::BG_PAPER)
+}
+
 pub fn labeled_editor(label: &str, field: Element, seed: i64) -> Element {
 	let ink = components::input(seed, INPUT_THEME);
 	let focus = FocusOutline::new(&ink, BALLPOINT, FocusIndicator::WhileFocused, (seed, label));
@@ -261,9 +269,8 @@ pub fn labeled_editor(label: &str, field: Element, seed: i64) -> Element {
 		.class("gap-1")
 		.child(Text(label).class("text-base font-semibold"))
 		.child(
-			View()
-				.class("relative w-full px-2")
-				.child(super::calm::row_rule(super::calm::Rule::Strong))
+			field_box()
+				.class("px-3")
 				.child(focus.indicator())
 				.child(focus.control(editor_input(field.aria_label(label)))),
 		)
@@ -284,9 +291,8 @@ pub fn labeled_money_editor(label: &str, symbol: &str, field: Element, seed: i64
 		.class("gap-1")
 		.child(Text(label).class("text-base font-semibold"))
 		.child(
-			View()
-				.class("relative w-full flex-row items-center gap-1.5 px-2")
-				.child(super::calm::row_rule(super::calm::Rule::Strong))
+			field_box()
+				.class("flex-row items-center gap-1.5 px-3")
 				.child(focus.indicator())
 				.child(
 					Text(symbol.to_owned())

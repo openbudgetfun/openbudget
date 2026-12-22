@@ -572,6 +572,24 @@ pub(crate) fn look_at(
 		)
 		// Only the open entry's widget answers to `widget-canvas`.
 		.test_id("gallery-look-widget"))
+		.child(fade(hue))
+}
+
+/// The foot of a cropped picture fades into its card, so a control cut in
+/// half reads as more below rather than as a broken one.
+fn fade(hue: Hue) -> Element {
+	let band = |opacity: &str| {
+		View()
+			.class("h-3 w-full")
+			.class(opacity)
+			.class(tone_class("bg", hue.wash))
+	};
+	View()
+		.class("absolute inset-x-0 bottom-0 w-full")
+		.child(band("opacity-30"))
+		.child(band("opacity-60"))
+		.child(band("opacity-90"))
+		.child(band("opacity-100"))
 }
 
 /// Who shared it. A name is the author's own choice, so it is always

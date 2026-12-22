@@ -733,11 +733,11 @@ pub(crate) fn empty_hero(
 	fix: Option<Element>,
 	previews: &[Preview],
 ) -> Element {
-	hero_in("max-w-4xl", icon, hue, headline, sentence.into(), fix, previews)
+	hero_in("max-w-4xl", false, icon, hue, headline, sentence.into(), fix, previews)
 }
 
-/// [`empty_hero`] across the whole column, for a screen that sets more
-/// cards under it at full width.
+/// [`empty_hero`] as a low strip across the whole column, for a screen
+/// that sets more cards under it at full width: the cards are the news.
 pub(crate) fn empty_hero_full(
 	icon: Icon,
 	hue: crate::theme::Hue,
@@ -745,11 +745,13 @@ pub(crate) fn empty_hero_full(
 	sentence: impl Into<String>,
 	fix: Option<Element>,
 ) -> Element {
-	hero_in("", icon, hue, headline, sentence.into(), fix, &[])
+	hero_in("", true, icon, hue, headline, sentence.into(), fix, &[])
 }
 
+#[allow(clippy::too_many_arguments)]
 fn hero_in(
 	width: &str,
+	strip: bool,
 	icon: Icon,
 	hue: crate::theme::Hue,
 	headline: &str,
@@ -765,34 +767,56 @@ fn hero_in(
 		.outlined(hue.pen)
 		.filled(FillStyle::Hachure, hue.pen);
 	let art = View()
-		.class("relative size-24 shrink-0 items-center justify-center min-[600px]:size-28")
+		.class(if strip {
+			"relative size-16 shrink-0 items-center justify-center"
+		} else {
+			"relative size-24 shrink-0 items-center justify-center min-[600px]:size-28"
+		})
 		.aria_hidden(true)
 		.child(layer(&disc.drawing()))
 		.child(
 			View()
-				.class("relative size-16 items-center justify-center rounded-[32px] min-[600px]:size-[4.5rem]")
+				.class(if strip {
+					"relative size-11 items-center justify-center rounded-[22px]"
+				} else {
+					"relative size-16 items-center justify-center rounded-[32px] min-[600px]:size-[4.5rem]"
+				})
 				.class(BG_PAPER)
-				.child(icon.draw("size-9 min-[600px]:size-10", hue.pen)),
+				.child(icon.draw(
+					if strip {
+						"size-6"
+					} else {
+						"size-9 min-[600px]:size-10"
+					},
+					hue.pen,
+				)),
 		);
-	let content = View()
-		.class("gap-4 px-5 py-6 min-[600px]:flex-row min-[600px]:items-center min-[600px]:gap-7 min-[600px]:px-8 min-[600px]:py-8")
-		.child(art)
+	let words = View()
+		.class("min-w-0 flex-1 gap-2")
 		.child(
-			View()
-				.class("min-w-0 flex-1 gap-2")
-				.child(
-					Heading(2, headline)
-						.class(DISPLAY)
-						.class("text-2xl")
-						.class(crate::theme::LEADING),
-				)
-				.child(
-					Text(sentence)
-						.class("text-base")
-						.class(crate::theme::LARGE_LEADING),
-				)
-				.children(fix.map(|fix| View().class("mt-2 items-start").child(fix))),
+			Heading(2, headline)
+				.class(DISPLAY)
+				.class("text-2xl")
+				.class(crate::theme::LEADING),
+		)
+		.child(
+			Text(sentence)
+				.class("text-base")
+				.class(crate::theme::LARGE_LEADING),
 		);
+	// A strip keeps its action at the right end of the same row.
+	let content = if strip {
+		View()
+			.class("flex-row items-center gap-5 px-6 py-4")
+			.child(art)
+			.child(words)
+			.children(fix.map(|fix| View().class("shrink-0 items-end").child(fix)))
+	} else {
+		View()
+			.class("gap-4 px-5 py-6 min-[600px]:flex-row min-[600px]:items-center min-[600px]:gap-7 min-[600px]:px-8 min-[600px]:py-8")
+			.child(art)
+			.child(words.children(fix.map(|fix| View().class("mt-2 items-start").child(fix))))
+	};
 	View()
 		.class("w-full gap-5 py-2")
 		.class(width)

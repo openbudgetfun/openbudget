@@ -36,6 +36,8 @@ thread_local! {
 	static RULE: std::cell::Cell<Option<&'static str>> = const { std::cell::Cell::new(None) };
 	/// The category Corner Fresh was last used with.
 	static LAST_USED: std::cell::Cell<&'static str> = const { std::cell::Cell::new("food") };
+	/// Whether the payee list also has an employer that only ever pays in.
+	static PAYER: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 	/// The documents each list answers with, by path; none by default.
 	static LINKED: std::cell::RefCell<std::collections::HashMap<String, Value>> =
 		std::cell::RefCell::new(std::collections::HashMap::new());
@@ -248,7 +250,15 @@ async fn fixture(reject_first_create: bool) -> (session::Session, Requests) {
 						{"id":"transport","entityId":"budget","name":"Transport"}
 					])
 				}
+				"/payee/list" if PAYER.get() => json!([
+					{"id":"market","entityId":"budget","name":"Corner Fresh"},
+					{"id":"work","entityId":"budget","name":"Acme payroll"}
+				]),
 				"/payee/list" => json!([{"id":"market","entityId":"budget","name":"Corner Fresh"}]),
+				"/payee/stats" => json!([
+					{"payeeId":"market","count":4,"outMinor":-2400,"inMinor":0,"lastDate":"2026-12-01"},
+					{"payeeId":"work","count":2,"outMinor":0,"inMinor":500000,"lastDate":"2026-11-28"}
+				]),
 				"/payee/lastUsedEnvelopeId" => json!(LAST_USED.get()),
 				"/budget/getMonth" => month(),
 				// Nothing held in the first month, then two months of money.
@@ -441,6 +451,33 @@ fn expected_create(date: &str, value: i64, payee_id: Option<&str>) -> Value {
 		body["input"]["payeeName"] = json!("Corner Fresh");
 	}
 	body
+}
+
+/// Money spent suggests the shops it usually goes to, not the employer that
+/// pays in; money received suggests the employer.
+#[tokio::test(flavor = "current_thread")]
+async fn suggested_payees_follow_which_way_the_money_goes() {
+	tokio::task::LocalSet::new()
+		.run_until(async {
+			PAYER.set(true);
+			super::entry::READS_PAYEE_SIDES.set(true);
+			let (session, _requests) = fixture(false).await;
+			let (_nav, mut tester) = mount(path(), session, 390.0, 844.0);
+			appeared(&mut tester, &Finder::test_id("register-row-first")).await;
+			tap(&mut tester, "Add transaction");
+			appeared(&mut tester, &button("Corner Fresh")).await;
+			for _ in 0..50 {
+				tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+				tester.pump();
+			}
+			assert!(tester.query(&button("Acme payroll")).unwrap().is_none());
+			tester.tap(&Finder::aria_role(Role::Radio, "Received")).unwrap();
+			appeared(&mut tester, &button("Acme payroll")).await;
+			assert!(tester.query(&button("Corner Fresh")).unwrap().is_none());
+			super::entry::READS_PAYEE_SIDES.set(false);
+			PAYER.set(false);
+		})
+		.await;
 }
 
 #[tokio::test(flavor = "current_thread")]

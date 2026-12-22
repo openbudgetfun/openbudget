@@ -202,6 +202,20 @@ pub(crate) fn hand_over_input(
 	input(&draft, account, &draft.date, has_categories)
 }
 
+#[cfg(test)]
+thread_local! {
+	/// Tests that answer the payees' year opt in; the rest never see it.
+	pub(crate) static READS_PAYEE_SIDES: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Whether the sheet asks which way each payee's money usually goes.
+fn reads_payee_sides() -> bool {
+	#[cfg(test)]
+	return READS_PAYEE_SIDES.get();
+	#[cfg(not(test))]
+	true
+}
+
 #[derive(Clone)]
 struct Entry {
 	ledger: Ledger,
@@ -210,6 +224,9 @@ struct Entry {
 	month: Option<Arc<BudgetMonth>>,
 	quote: Option<Arc<FxQuoteView>>,
 	payees: Arc<Vec<(String, String)>>,
+	/// Which payees mostly take money and which mostly send it, from the
+	/// year so far, so a spend suggests shops and a receipt suggests payers.
+	sides: Arc<std::collections::HashMap<String, (usize, bool)>>,
 	day: String,
 	picker: RwSignal<Option<Picker>>,
 	advanced: RwSignal<bool>,
@@ -727,8 +744,21 @@ impl Entry {
 		// With the keypad up there is room for one row of payees, so the
 		// rows under them stay in view.
 		let room = if self.keypad_open.get() { 3 } else { 5 };
-		let choices: Vec<_> = self
+		// Payees who mostly pay in come first for money received and are
+		// left out for money spent; the most used come first either way.
+		let mut matching: Vec<_> = self
 			.matching_payees()
+			.filter(|(id, _)| {
+				self.sides
+					.get(id)
+					.is_none_or(|(_, takes)| *takes == draft.inflow)
+			})
+			.collect();
+		matching.sort_by_key(|(id, _)| {
+			std::cmp::Reverse(self.sides.get(id).map_or(0, |(count, _)| *count))
+		});
+		let choices: Vec<_> = matching
+			.into_iter()
 			.take(room)
 			.map(|(id, name)| {
 				let (id, name) = (id.clone(), name.clone());
@@ -1889,6 +1919,9 @@ pub(super) fn form(ledger: &Ledger, wide: bool) -> Element {
 		))
 	});
 	let payees = remember_keyed(&scope, || Arc::new(Vec::<(String, String)>::new()));
+	let sides = remember_keyed(&scope, || {
+		Arc::new(std::collections::HashMap::<String, (usize, bool)>::new())
+	});
 	let picker = remember_keyed(&scope, || None::<Picker>);
 	let advanced = remember_keyed(&scope, || false);
 	let calendar = crate::components::calendar::DatePicker::new(&scope);
@@ -1952,6 +1985,32 @@ pub(super) fn form(ledger: &Ledger, wide: bool) -> Element {
 		});
 		true
 	});
+	if reads_payee_sides() {
+		remember_keyed(&(&scope, "sides"), || {
+			let session = ledger.ctx.session.clone();
+			let entity = ledger.ctx.route.entity_id.clone();
+			tasks::spawn(async move {
+				let stats = session
+					.request(move |client, token| {
+						let entity = entity.clone();
+						async move { client.payee_stats(&token, &entity).await }
+					})
+					.await;
+				if let Ok(stats) = stats {
+					let _ = sides.try_set(Arc::new(
+						stats
+							.into_iter()
+							.map(|row| {
+								let takes = row.in_minor.saturating_abs() > row.out_minor.saturating_abs();
+								(row.payee_id, (row.count, takes))
+							})
+							.collect(),
+					));
+				}
+			});
+			true
+		});
+	}
 	let snapshot = month.get().get();
 	let quote = load_quote(
 		ledger,
@@ -1966,6 +2025,7 @@ pub(super) fn form(ledger: &Ledger, wide: bool) -> Element {
 		month: snapshot,
 		quote,
 		payees: payees.get(),
+		sides: sides.get(),
 		day,
 		picker,
 		advanced,

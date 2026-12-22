@@ -102,12 +102,37 @@ fn value(
 	if size == Sample::Empty && maybe {
 		return Json::Null;
 	}
-	// Spread out, positive, and not round, so a chart has a shape.
+	// Spread out, positive, and not round, so a chart has a shape. Each
+	// field starts somewhere else, so one row's figures differ.
+	let salt = match field {
+		"spent" => 1,
+		"available" => 2,
+		"assigned" => 3,
+		"carried" => 4,
+		"needed" => 5,
+		_ => 0,
+	};
 	let amount = if size == Sample::Empty {
 		0.0
 	} else {
-		f64::from(u32::try_from((at * 7919 + 1237) % 500).unwrap_or(0)) + 12.5
+		f64::from(u32::try_from((at * 7919 + 1237 + salt * 2741) % 500).unwrap_or(0)) + 12.5
 	};
+	// One month of a whole budget hangs together: what came in covers what
+	// was given to envelopes, and a little is still waiting for a job.
+	if matches!(query, Query::Budget { .. }) && size != Sample::Empty {
+		let month = match field {
+			"income" => Some(2_450.0),
+			"assigned" => Some(2_180.0),
+			"readyToAssign" => Some(270.0),
+			"spent" => Some(1_318.4),
+			"available" => Some(861.6),
+			"overspent" => Some(42.75),
+			_ => None,
+		};
+		if let Some(month) = month {
+			return json!(month);
+		}
+	}
 	match (field, kind) {
 		("name", _) => json!(match query {
 			Query::Groups { .. } => pick(&GROUPS, at),

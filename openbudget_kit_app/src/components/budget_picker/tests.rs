@@ -414,7 +414,7 @@ async fn family_card_and_combined_assets_and_liabilities() {
         }
         wait_for(&mut t,En.worth_combined()).await;
         wait_for(&mut t,"TO ASSIGN").await;
-        wait_for(&mut t,"Net worth · EUR €12,500.00").await;
+        wait_for(&mut t,"Net worth · €12,500.00").await;
         let rendered=t.describe();
         for expected in ["EUR","€2,000.00","Assets USD $10,000.00","Liabilities USD -$2,500.00"]{
             assert!(rendered.contains(expected),"{expected} in {rendered}");
