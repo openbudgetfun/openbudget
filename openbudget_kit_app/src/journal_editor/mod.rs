@@ -832,7 +832,7 @@ pub(super) fn page(entity_id: &str, journal_id: Option<&str>, navigation: &Navig
 	let title = if journal_id.is_some() {
 		"Edit entry"
 	} else {
-		"New entry"
+		"Write an entry"
 	};
 	let fallback = |body| {
 		let navigation = navigation.clone();

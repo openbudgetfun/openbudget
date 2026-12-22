@@ -645,7 +645,7 @@ async fn new_journal_keeps_long_forms_and_post_review_in_the_scroll_viewport() {
 			press(&mut tester, "Account for line 2");
 			assert_scroll_targets(
 				&mut tester,
-				"New entry",
+				"Write an entry",
 				"Back to New entry",
 				&[
 					(Some(Role::Radio), "100 Cash"),
@@ -670,7 +670,7 @@ async fn new_journal_keeps_long_forms_and_post_review_in_the_scroll_viewport() {
 			shown(&mut tester, "Balanced").await;
 			assert_scroll_targets(
 				&mut tester,
-				"New entry",
+				"Write an entry",
 				"Back to New entry",
 				&[
 					(Some(Role::Button), "Save draft"),
@@ -688,7 +688,7 @@ async fn new_journal_keeps_long_forms_and_post_review_in_the_scroll_viewport() {
 			tester.get_by_text("3 lines").unwrap();
 			assert_scroll_targets(
 				&mut tester,
-				"New entry",
+				"Write an entry",
 				"Back to New entry",
 				&[
 					(Some(Role::Heading), "Post this journal?"),
