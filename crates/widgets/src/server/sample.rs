@@ -137,7 +137,7 @@ fn value(
 		("weekday", _) => json!(at % 7),
 		("daysLeft", _) => json!(12),
 		("available" | "readyToAssign" | "net" | "kept", _) if at % 6 == 5 => json!(-amount),
-		("amount", _) if at % 4 != 0 => json!(-amount),
+		("amount", _) if !at.is_multiple_of(4) => json!(-amount),
 		("month", _) => json!(month(at)),
 		(_, FieldKind::Id) => json!(format!("{field}-{at}")),
 		(_, FieldKind::Text) => json!("Sample"),
@@ -149,7 +149,7 @@ fn value(
 			0.5 / (at as f64 + 1.0)
 		}),
 		(_, FieldKind::Date) => json!(day(at)),
-		(_, FieldKind::Flag) => json!(at % 2 == 0),
+		(_, FieldKind::Flag) => json!(at.is_multiple_of(2)),
 	}
 }
 

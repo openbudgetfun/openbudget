@@ -53,6 +53,12 @@ async function open(person, name) {
     page,
     id: (id) => page.getByTestId(id),
     button: (label) => page.getByRole("button", { name: label }),
+    /** Types key by key, since setting a box at once hides one that forgets. */
+    async type(box, words) {
+      await box.click();
+      await box.pressSequentially(words, { delay: 15 });
+      if ((await box.inputValue()) !== words) throw new Error(`the box shows "${await box.inputValue()}"`);
+    },
     card: (title) => page.getByTestId("widget-card").filter({ hasText: title }).first(),
     go: (screen) => page.goto(`${url}/budgets/${person.entity}/${screen}`),
     /** Checks that the page fits, and keeps a picture of it. */
@@ -169,7 +175,7 @@ await step("sign in", me.signIn);
 
 await step("describe a widget", async () => {
   await me.go("more/widget");
-  await page.getByRole("textbox").first().fill("Move money between two envelopes with a slider");
+  await me.type(page.getByRole("textbox").first(), "Move money between two envelopes with a slider");
   await id("widget-ask").click();
   await id("widget-canvas").waitFor();
   await me.look("made");
@@ -201,7 +207,7 @@ await step("press its button, say no, then yes", async () => {
 });
 
 await step("change it, undo, redo and keep it", async () => {
-  await page.getByRole("textbox").last().fill("Add a chart");
+  await me.type(page.getByRole("textbox").last(), "Add a chart");
   await id("widget-ask").click();
   await page.getByText("Move and compare").first().waitFor();
   if (await page.getByRole("textbox").last().inputValue()) throw new Error("the box kept its words");
@@ -233,7 +239,7 @@ await step("add widgets from the gallery", async () => {
 await step("keep a widget from the Money guide", async () => {
   await me.go("assistant");
   const box = page.getByLabel("Message Money Guide");
-  await box.fill("Give me something to move money with");
+  await me.type(box, "Give me something to move money with");
   await button("Send").click();
   await id("widget-canvas").waitFor();
   await me.look("guide");
@@ -260,7 +266,7 @@ await step("a widget that writes to the guide cannot be shared", async () => {
 
 await step("share a widget", async () => {
   await share("Move and compare");
-  await page.getByLabel("Name to share under").fill("Ada");
+  await me.type(page.getByLabel("Name to share under"), "Ada");
   await me.look("share");
   await id("gallery-share-go").click();
   await button("Done").click();
@@ -274,7 +280,7 @@ await step("someone else adds it and uses it in euros", async () => {
   const other = await open(bo, "Bo");
   await other.signIn();
   await other.go("more/gallery");
-  await other.page.getByRole("textbox").first().fill("compare");
+  await other.type(other.page.getByRole("textbox").first(), "compare");
   await other.button("Search").click();
   await other.id("gallery-card").filter({ hasText: "Move and compare" }).first().click();
   await other.id("widget-canvas").waitFor();

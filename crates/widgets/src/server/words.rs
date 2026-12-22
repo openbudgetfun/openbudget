@@ -186,7 +186,7 @@ fn has_phone(text: &str) -> bool {
 	let mut close = |run: &mut String| {
 		let started = run.trim_start();
 		let digits = started.chars().filter(char::is_ascii_digit).count();
-		found |= digits >= 9 && digits <= 15 && started.starts_with(['+', '0', '(']);
+		found |= (9..=15).contains(&digits) && started.starts_with(['+', '0', '(']);
 		run.clear();
 	};
 	for character in text.chars() {

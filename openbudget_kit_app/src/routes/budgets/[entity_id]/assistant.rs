@@ -2649,7 +2649,7 @@ fn composer(page: &Guide, focus: FocusRequest) -> Element {
 										25..=48 => "h-[4.25rem] min-[600px]:h-11",
 										_ => "h-28 min-[900px]:h-[4.25rem]",
 									})
-									.value(draft.get_untracked())
+									.bind_value(move || draft.get())
 									.focus_on(focus)
 									.on_change(move |value| type_page.draft.set(value.to_owned()))
 									.on_key(move |press| {

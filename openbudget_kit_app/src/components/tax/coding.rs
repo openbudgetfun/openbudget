@@ -285,7 +285,7 @@ fn form(editor: Editor, items: Vec<Category>) -> Element {
 		.child(sketch_input(
 			TextInput()
 				.aria_label(En.tax_category_sheet_search())
-				.value(search.get_untracked())
+				.bind_value(move || search.get())
 				.on_change(move |v| search.set(v.to_owned())),
 		))
 		.child(ScrollView().class("w-full h-52").child(For(
@@ -307,7 +307,7 @@ fn form(editor: Editor, items: Vec<Category>) -> Element {
 				TextInput()
 					.aria_label(En.tax_transaction_business_use())
 					.keyboard(Keyboard::Number)
-					.value(business.get_untracked())
+					.bind_value(move || business.get())
 					.on_change(move |v| business.set(v.to_owned())),
 			));
 		if lines.len() == 1 {
@@ -320,7 +320,7 @@ fn form(editor: Editor, items: Vec<Category>) -> Element {
 					TextInput()
 						.aria_label(En.tax_transaction_sales_tax())
 						.keyboard(calm_forms::amount_keyboard(currency))
-						.value(sales.get_untracked())
+						.bind_value(move || sales.get())
 						.on_change(move |v| sales.set(v.to_owned())),
 				));
 		}

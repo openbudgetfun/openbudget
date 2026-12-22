@@ -772,7 +772,7 @@ fn talk(screen: &Screen, state: &State, new: bool) -> Element {
 				"h-28 min-h-28 max-h-56 py-2.5 font-[var(--body)]",
 				"!"
 			))
-			.value(text.get_untracked())
+			.bind_value(move || text.get())
 			.on_change(move |value| text.set(value.to_owned()))
 			.on_key(move |press| {
 				if press.key == "Enter" && !press.shift && !press.alt {

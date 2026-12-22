@@ -1023,6 +1023,21 @@ mod source_tests {
 		assert!(offenders.is_empty(), "{offenders:#?}");
 	}
 
+	/// A browser sets a text box back to the value last drawn whenever it
+	/// changes, so a box drawn from an untracked read forgets every key.
+	/// `bind_value` follows the signal without drawing the screen again.
+	#[test]
+	fn every_text_box_follows_its_value() {
+		let offenders: Vec<_> = app_source()
+			.into_iter()
+			.filter(|(_, line)| {
+				line.contains(concat!(".val", "ue(")) && line.contains("get_untracked")
+			})
+			.map(|(location, _)| location)
+			.collect();
+		assert!(offenders.is_empty(), "{offenders:#?}");
+	}
+
 	/// Every colour literal in the app source belongs in the palette.
 	#[test]
 	fn colours_live_in_the_theme() {
