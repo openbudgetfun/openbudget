@@ -137,7 +137,28 @@ fn reply<T: Serialize + 'static>(fmt: WireFormat, value: &T) -> Option<Response>
 }
 
 /// Answers one RPC, or `None` when the method is not handled here.
+///
+/// An unoptimised `match` over handlers makes room on the stack for the
+/// futures of all its arms at once, so the handlers are in two halves, each
+/// on the heap.
 pub(super) async fn dispatch(
+	state: &BackendState,
+	user_id: Id<AuthAccount>,
+	endpoint: &str,
+	method: &str,
+	fmt: WireFormat,
+	args: &Value,
+) -> Result<Option<Response>, ApiError> {
+	match endpoint {
+		"entity" | "member" | "settings" | "userSettings" | "account" => {
+			Box::pin(budget_and_accounts(state, user_id, endpoint, method, fmt, args)).await
+		}
+		_ => Box::pin(catalogue_and_plan(state, user_id, endpoint, method, fmt, args)).await,
+	}
+}
+
+/// The budget itself, its members, the caller's settings and its accounts.
+async fn budget_and_accounts(
 	state: &BackendState,
 	user_id: Id<AuthAccount>,
 	endpoint: &str,
@@ -204,6 +225,24 @@ pub(super) async fn dispatch(
 			accounts::delete_valuation(s, u, &a).await?;
 			reply(fmt, &())
 		}
+		_ => None,
+	})
+}
+
+/// Categories, envelopes and their goals, the monthly plan and recurring
+/// transactions.
+async fn catalogue_and_plan(
+	state: &BackendState,
+	user_id: Id<AuthAccount>,
+	endpoint: &str,
+	method: &str,
+	fmt: WireFormat,
+	args: &Value,
+) -> Result<Option<Response>, ApiError> {
+	let a = Args(args);
+	let s = state;
+	let u = user_id;
+	Ok(match (endpoint, method) {
 		// ---- category ----
 		("category", "create") => reply(fmt, &catalogue::category_create(s, u, &a).await?),
 		("category", "list") => reply(fmt, &catalogue::category_list(s, u, &a).await?),

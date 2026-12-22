@@ -30,6 +30,8 @@ pub mod sql_agg;
 pub mod state;
 pub mod tax;
 
+use std::pin::Pin;
+
 use axum::Router;
 use axum::body::Bytes;
 use axum::extract::DefaultBodyLimit;
@@ -169,6 +171,14 @@ fn is_cached_read(method: &str) -> bool {
 	})
 }
 
+/// Puts a handler's future on the heap from a stack frame of its own. An
+/// unoptimised `match` otherwise makes room for the futures of all its arms
+/// at once, and a test or development server runs out of stack.
+#[inline(never)]
+fn boxed<F: Future>(handler: impl FnOnce() -> F) -> Pin<Box<F>> {
+	Box::pin(handler())
+}
+
 async fn dispatch_rpc(
 	State(state): State<BackendState>,
 	endpoint: &'static str,
@@ -178,59 +188,59 @@ async fn dispatch_rpc(
 ) -> Result<Response, ApiError> {
 	match (endpoint, method.as_str()) {
 		// Native LeptosKit Auth
-		("emailIdp", "login") => auth::handle_login(State(state), headers, body).await,
+		("emailIdp", "login") => boxed(|| auth::handle_login(State(state), headers, body)).await,
 		("emailIdp", "startRegistration") => {
-			auth::handle_start_registration(State(state), headers, body).await
+			boxed(|| auth::handle_start_registration(State(state), headers, body)).await
 		}
 		("emailIdp", "verifyRegistrationCode") => {
-			auth::handle_verify_registration_code(State(state), headers, body).await
+			boxed(|| auth::handle_verify_registration_code(State(state), headers, body)).await
 		}
 		("emailIdp", "finishRegistration") => {
-			auth::handle_finish_registration(State(state), headers, body).await
+			boxed(|| auth::handle_finish_registration(State(state), headers, body)).await
 		}
 		("emailIdp", "startPasswordReset") => {
-			auth::handle_start_password_reset(State(state), headers, body).await
+			boxed(|| auth::handle_start_password_reset(State(state), headers, body)).await
 		}
 		("emailIdp", "verifyPasswordResetCode") => {
-			auth::handle_verify_password_reset_code(State(state), headers, body).await
+			boxed(|| auth::handle_verify_password_reset_code(State(state), headers, body)).await
 		}
 		("emailIdp", "finishPasswordReset") => {
-			auth::handle_finish_password_reset(State(state), headers, body).await
+			boxed(|| auth::handle_finish_password_reset(State(state), headers, body)).await
 		}
 		("jwtRefresh", "refreshAccessToken") => {
-			auth::handle_refresh(State(state), headers, body).await
+			boxed(|| auth::handle_refresh(State(state), headers, body)).await
 		}
 		("auth", "providerOptions" | "startProvider" | "finishProvider") => {
-			Box::pin(providers::dispatch(&state, &method, &headers, &body)).await
+			boxed(|| providers::dispatch(&state, &method, &headers, &body)).await
 		}
 		("auth", "requestAccountDeletion") => {
-			auth::request_account_deletion(&state, &headers, &body).await
+			boxed(|| auth::request_account_deletion(&state, &headers, &body)).await
 		}
-		("auth", "signOut") => auth::handle_sign_out(State(state), headers).await,
+		("auth", "signOut") => boxed(|| auth::handle_sign_out(State(state), headers)).await,
 		("auth", "listSessions" | "revokeSession" | "signOutOthers" | "signOutEverywhere") => {
-			Box::pin(sessions::dispatch(&state, &method, &headers, &body)).await
+			boxed(|| sessions::dispatch(&state, &method, &headers, &body)).await
 		}
-		("emailIdp", "hasAccount") => sessions::has_account(&state, "email", &headers).await,
-		("googleIdp", "hasAccount") => sessions::has_account(&state, "google", &headers).await,
-		("appleIdp", "hasAccount") => sessions::has_account(&state, "apple", &headers).await,
+		("emailIdp", "hasAccount") => boxed(|| sessions::has_account(&state, "email", &headers)).await,
+		("googleIdp", "hasAccount") => boxed(|| sessions::has_account(&state, "google", &headers)).await,
+		("appleIdp", "hasAccount") => boxed(|| sessions::has_account(&state, "apple", &headers)).await,
 
 		// Monthly Spending Cuts ("Saved from spending")
 		("spendingCut", "review") => {
-			Box::pin(spending_cuts::handle_review(State(state), headers, body)).await
+			boxed(|| spending_cuts::handle_review(State(state), headers, body)).await
 		}
 		("spendingCut", "setTarget") => {
-			Box::pin(spending_cuts::handle_set_target(State(state), headers, body)).await
+			boxed(|| spending_cuts::handle_set_target(State(state), headers, body)).await
 		}
 		("spendingCut", "clearTarget") => {
-			Box::pin(spending_cuts::handle_clear_target(State(state), headers, body)).await
+			boxed(|| spending_cuts::handle_clear_target(State(state), headers, body)).await
 		}
 
 		// Leaving: account deletion and the whole-account export
 		("settings", "deleteAccount") => {
-			Box::pin(lifecycle::handle_delete_account(&state, &headers)).await
+			boxed(|| lifecycle::handle_delete_account(&state, &headers)).await
 		}
 		("settings", "createExportLink") => {
-			Box::pin(lifecycle::handle_create_export_link(&state, &headers)).await
+			boxed(|| lifecycle::handle_create_export_link(&state, &headers)).await
 		}
 
 		// Core budgeting, accounts, register, transfers, rules, recurring, reports, FX
@@ -239,48 +249,48 @@ async fn dispatch_rpc(
 			| "envelopeGoal" | "budget" | "payee" | "transaction" | "transactionRule"
 			| "recurringTransaction" | "report" | "fxRate",
 			_,
-		) => Box::pin(budget::dispatch(&state, endpoint, &method, &headers, &body))
+		) => boxed(|| budget::dispatch(&state, endpoint, &method, &headers, &body))
 			.await?
 			.ok_or_else(|| ApiError::not_found(format!("Unknown endpoint: /{endpoint}/{method}"))),
 
 		// Read-only blockchain wallets
-		("wallet", _) => Box::pin(crate::wallets::dispatch(&state, &method, &headers, &body)).await,
+		("wallet", _) => boxed(|| crate::wallets::dispatch(&state, &method, &headers, &body)).await,
 
 		// Planning, goals, preferences, imagine, fines & fees notices, tax, institutions
 		("goal" | "purchase" | "imagine" | "notice" | "tax" | "institution", _) => {
-			Box::pin(planning::dispatch(&state, endpoint, &method, &headers, &body))
+			boxed(|| planning::dispatch(&state, endpoint, &method, &headers, &body))
 				.await?
 				.ok_or_else(|| ApiError::not_found(format!("Unknown endpoint: /{endpoint}/{method}")))
 		}
 
 		// Private dated project forecasts
 		("project", "forecast") => {
-			Box::pin(project::handle_forecast(&state, &headers, &body)).await
+			boxed(|| project::handle_forecast(&state, &headers, &body)).await
 		}
 
 		// Double-entry ledger, invoicing, receipts, documents, and data imports
-		("ledger", _) => Box::pin(books::handle_ledger(&state, &method, &headers, &body)).await,
-		("invoice", _) => Box::pin(books::handle_invoice(&state, &method, &headers, &body)).await,
+		("ledger", _) => boxed(|| books::handle_ledger(&state, &method, &headers, &body)).await,
+		("invoice", _) => boxed(|| books::handle_invoice(&state, &method, &headers, &body)).await,
 		("receipt" | "document", _) => {
-			Box::pin(books::handle_receipt_or_document(
+			boxed(|| books::handle_receipt_or_document(
 				&state, endpoint, &method, &headers, &body,
 			))
 			.await
 		}
 		("dataImport", _) => {
-			Box::pin(books::handle_data_import(&state, &method, &headers, &body)).await
+			boxed(|| books::handle_data_import(&state, &method, &headers, &body)).await
 		}
 
 		// Money Guide conversations, proposals, PATs, OAuth consent, views, Private AI
 		("agent" | "agentToken" | "agentOAuth" | "agentView" | "privateAi", _) => {
-			Box::pin(agent::handle_agent_domain(&state, endpoint, &method, &headers, &body)).await
+			boxed(|| agent::handle_agent_domain(&state, endpoint, &method, &headers, &body)).await
 		}
 
 		// Paid plans and entitlements
-		("billing", _) => Box::pin(crate::billing::dispatch(&state, &method, &headers, &body)).await,
+		("billing", _) => boxed(|| crate::billing::dispatch(&state, &method, &headers, &body)).await,
 
 		// Linked bank accounts
-		("plaid", _) => Box::pin(crate::plaid::dispatch(&state, &method, &headers, &body)).await,
+		("plaid", _) => boxed(|| crate::plaid::dispatch(&state, &method, &headers, &body)).await,
 
 		_ => Err(ApiError::not_found(format!(
 			"Unknown endpoint: /{endpoint}/{method}"
