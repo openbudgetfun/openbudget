@@ -188,14 +188,19 @@ pub(super) fn combined(
 			if !crate::navigation::full_sidebar_width() {
 				return summary_in(&view, title, plain).child(counted(&view));
 			}
-			crate::components::sketch::tall_sticker(
+			// The figure on the left, and on the right what it is made of.
+			crate::components::sketch::sticker(
 				crate::theme::SKY,
 				37,
 				View()
-					.class("w-full gap-2 px-5 py-4")
-					.child(summary_in(&view, title, plain))
-					.child(held_and_owed(&view))
-					.child(counted(&view)),
+					.class("w-full flex-row items-center gap-8 px-5 py-4")
+					.child(summary_in(&view, title, plain).class("flex-1"))
+					.child(
+						View()
+							.class("flex-1 gap-2")
+							.child(held_and_owed(&view))
+							.child(counted(&view)),
+					),
 			)
 		}
 	}
@@ -373,7 +378,7 @@ pub(super) fn badge(session: &Session, budget: &openbudget_api::Entity) -> Optio
 			.child(Text(format!(
 				"{} · {}",
 				En.worth_title(),
-				named_amount(view.net_worth_minor, &view.currency_code)
+				crate::components::balances::budget_amount(view.net_worth_minor, &view.currency_code)
 			)))
 			.children(
 				warnings(&view)

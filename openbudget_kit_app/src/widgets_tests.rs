@@ -164,6 +164,54 @@ async fn an_empty_budget_offers_to_make_one() {
 
 /// On a wide screen with no dashboard yet, OpenBudget's own widgets are
 /// shown drawn, and one opens in the gallery rather than being added.
+/// On a phone the starters are listed without pictures under the stacked
+/// hero, and everything fits the window.
+#[tokio::test]
+async fn a_phone_empty_budget_lists_starters_that_fit() {
+	LocalSet::new()
+		.run_until(async {
+			crate::routes::budgets::entity_id::more::dashboards::READS_STARTERS.with(|on| on.set(true));
+			let mut api = Fixture::new().await;
+			let (mut tester, _nav) = mount(api.session.clone(), Dashboards::new("home"));
+			resize(&mut tester, 390.0, 6000.0);
+			let starters = json!({
+				"entries": [entry(None)], "next": null, "canShare": true,
+				"previews": {"list-1": {"spec": mover(), "data": figures(12.5)["data"]}},
+			});
+			let mut listed = false;
+			while !listed {
+				let request = api.next().await;
+				match request.path.as_str() {
+					"dashboard/get" => request.reply(json!({
+						"dashboards": [], "open": null, "widgets": [], "library": [], "canEdit": true,
+					})),
+					"gallery/list" => {
+						request.reply(starters.clone());
+						listed = true;
+					}
+					_ => request.hang_up(),
+				}
+				settle(&mut tester).await;
+			}
+			// The test renderer stretches the drawn hero on a phone, so the
+			// list may sit below the window: look in the whole tree.
+			for _ in 0..200 {
+				if tester.describe().contains(En.dashboards_starters_title()) {
+					break;
+				}
+				settle(&mut tester).await;
+			}
+			let tree = tester.describe();
+			assert!(tree.contains(En.dashboards_starters_title()), "{tree}");
+			assert!(tree.contains("Moves money to one envelope."), "{tree}");
+			assert!(!tree.contains("Move £20"), "no pictures on a phone: {tree}");
+			let headline = tester.find(&Finder::text(En.dashboards_empty_title())).unwrap();
+			assert!(headline.frame.width > 200.0, "{:?}", headline.frame);
+			crate::routes::budgets::entity_id::more::dashboards::READS_STARTERS.with(|on| on.set(false));
+		})
+		.await;
+}
+
 #[tokio::test]
 async fn a_wide_empty_budget_shows_starters_that_open_in_the_gallery() {
 	LocalSet::new()

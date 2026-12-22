@@ -1498,7 +1498,9 @@ impl StageStrip {
 				format_minor_total_for_code(stage.minor.into(), &self.currency)
 			);
 			View()
-				.class("min-w-0 flex-1 items-center gap-0.5 rounded-lg px-1.5 py-1.5")
+				// Narrow columns on one baseline read as bars of a chart,
+				// so a price twice the size looks twice as tall.
+				.class("min-w-0 max-w-[10rem] flex-1 items-center gap-0.5 rounded-lg px-1.5 py-1.5")
 				.class(if now {
 					crate::theme::BG_SUN_WASH
 				} else {

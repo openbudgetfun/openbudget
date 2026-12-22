@@ -506,9 +506,9 @@ pub fn Page(route: &WhatIf, navigation: &Navigation) -> Element {
 		Some("car") => Tab::Car,
 		_ => Tab::Home,
 	};
-	// A wide screen opens on an example home already worked out, so its
-	// answer side shows a real answer from the first look.
-	let example = initial_tab == Tab::Home && planning::chart_width_band() == 2 && reads_example();
+	// The screen opens on an example home already worked out, so it shows
+	// a real answer from the first look.
+	let example = initial_tab == Tab::Home && reads_example();
 	let screen = Screen {
 		base: ScreenBase::new(&route.entity_id, navigation, &session, currency),
 		form: remember_keyed(&key, move || FormState {
@@ -588,6 +588,33 @@ pub fn Page(route: &WhatIf, navigation: &Navigation) -> Element {
 		);
 	}
 	let width_band = planning::chart_width_band();
+	// On a narrow screen the answer sits below the questions, so its one
+	// figure is also given above them.
+	let summary = (width_band != 2 && tab == Tab::Home)
+		.then(|| {
+			screen.plans.with(|plans| {
+				plans
+					.home_plan
+					.as_ref()
+					.map(|plan| screen.base.money(plan.initial_payment_minor))
+			})
+		})
+		.flatten()
+		.map(|payment| {
+			crate::components::sketch::sticker(
+				crate::theme::GRAPE,
+				223,
+				View()
+					.test_id("what-if-summary")
+					.class("w-full flex-row flex-wrap items-center justify-between gap-x-3 gap-y-1 px-4 py-3")
+					.child(Text("You'd pay").class("text-base font-semibold"))
+					.child(
+						Text(format!("{payment} a month"))
+							.class(crate::theme::FIGURES)
+							.class("text-2xl font-bold"),
+					),
+			)
+		});
 	let (run_btn, failed, results) = screen.plans.with(|plans| {
 		let run_btn = {
 			let screen = screen.clone();
@@ -660,6 +687,7 @@ pub fn Page(route: &WhatIf, navigation: &Navigation) -> Element {
 	} else {
 		[
 			Some(tabs),
+			summary,
 			Some(form_view),
 			problem,
 			Some(run_btn),

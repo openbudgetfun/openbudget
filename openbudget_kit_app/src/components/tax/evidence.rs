@@ -231,7 +231,7 @@ fn leaf(raw: &str) -> Element {
 /// How soon, in the colour of how pressing: two weeks or less is coral,
 /// two months sun, later mint.
 fn countdown(days_left: i64) -> Element {
-	let hue = if days_left <= 14 {
+	let hue = if days_left <= 1 {
 		crate::theme::CORAL
 	} else if days_left <= 60 {
 		crate::theme::SUN
@@ -270,7 +270,7 @@ fn calendar(items: &[Deadline], all: RwSignal<bool>) -> Element {
 						let kind_hue = match d.kind.as_str() {
 							"payment" => crate::theme::MINT,
 							"filingAndPayment" => crate::theme::GRAPE,
-							_ => crate::theme::SKY,
+							_ => crate::theme::TEAL,
 						};
 						let tags = View()
 							.class("w-full flex-row flex-wrap gap-1.5")
@@ -324,11 +324,16 @@ fn calendar(items: &[Deadline], all: RwSignal<bool>) -> Element {
 							))
 							.child(leaf(&d.due_date))
 							.child(body);
-						crate::components::sketch::tall_card_sticker(
-							crate::theme::ORANGE,
-							71 + index as i64,
-							card,
-						)
+						// Only how soon it is colours a card: today in red, the
+						// next fortnight in yellow, the rest a calm blue.
+						let urgency = if d.days_left <= 1 {
+							crate::theme::CORAL
+						} else if d.days_left <= 14 {
+							crate::theme::SUN
+						} else {
+							crate::theme::SKY
+						};
+						crate::components::sketch::tall_card_sticker(urgency, 71 + index as i64, card)
 					}),
 			),
 		)

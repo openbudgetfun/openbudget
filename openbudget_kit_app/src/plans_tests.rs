@@ -318,8 +318,9 @@ async fn a_server_without_payments_sells_nothing() {
 			let mut tester = offered(&mut api, Platform::Web, Rails::default(), true).await;
 			wait_for(&mut tester, "Purchases are not available on this server.").await;
 			tester.find(&Finder::text("$20.00 a month")).unwrap();
-			off(&tester, "Pay with card");
-			off(&tester, "Pay with USDC");
+			tester.find(&Finder::text("Not on sale here yet")).unwrap();
+			absent(&tester, &button("Pay with card"));
+			absent(&tester, &button("Pay with USDC"));
 			absent(&tester, &button("I've paid, refresh"));
 			// The one line above says why; each button doesn't repeat it.
 			absent(&tester, &Finder::text("Paying by card is not set up on this server."));
