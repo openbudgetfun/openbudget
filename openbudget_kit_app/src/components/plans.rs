@@ -687,6 +687,103 @@ fn benefits(include_privacy: bool, usage: Option<&str>) -> Element {
 		)
 }
 
+/// On a wide screen, what each plan gives side by side: one row per thing,
+/// one column per plan, each cell a tick, a dash or a short figure. Every
+/// row is something the server gates.
+fn compare(offer: &Offer) -> Element {
+	#[derive(Clone)]
+	enum Cell {
+		Yes,
+		No,
+		Words(String),
+	}
+	let usage = |plan: Plan| offer.plan(plan).map(included);
+	let sold: Vec<Plan> = [Plan::Plus, Plan::Private]
+		.into_iter()
+		.filter(|plan| offer.plan(*plan).is_some())
+		.collect();
+	let plan_cells = |pick: &dyn Fn(Plan) -> Cell| sold.iter().map(|plan| pick(*plan)).collect::<Vec<_>>();
+	let rows: Vec<(&str, Cell, Vec<Cell>)> = vec![
+		(En.plan_compare_budgets(), Cell::Yes, plan_cells(&|_| Cell::Yes)),
+		(En.plan_compare_own_key(), Cell::Yes, plan_cells(&|_| Cell::Yes)),
+		(
+			En.plan_compare_usage(),
+			Cell::No,
+			plan_cells(&|plan| usage(plan).map_or(Cell::Yes, Cell::Words)),
+		),
+		(En.plan_compare_reading(), Cell::No, plan_cells(&|_| Cell::Yes)),
+		(
+			En.plan_compare_wallets(),
+			Cell::Words(En.plan_compare_wallets_once().to_owned()),
+			plan_cells(&|_| Cell::Words(En.plan_compare_wallets_often().to_owned())),
+		),
+		(
+			En.plan_compare_privacy(),
+			Cell::No,
+			plan_cells(&|plan| if plan == Plan::Private { Cell::Yes } else { Cell::No }),
+		),
+	];
+	let mark = |cell: &Cell| -> Element {
+		let inner = match cell {
+			Cell::Yes => View()
+				.aria_label(En.plan_compare_yes())
+				.child(Icon::Check.draw("size-5", MINT.pen)),
+			Cell::No => Text("—").aria_label(En.plan_compare_no()).class(TEXT_INK_3),
+			Cell::Words(words) => Text(words.clone()).class("text-sm font-semibold"),
+		};
+		View()
+			.role(Role::Cell)
+			.class("min-w-0 flex-1 basis-0 items-center justify-center px-2 py-2.5")
+			.child(inner)
+	};
+	let head = |name: &str, hue: Hue| {
+		View()
+			.role(Role::ColumnHeader)
+			.class("min-w-0 flex-1 basis-0 items-center px-2 py-2")
+			.child(
+				Text(name.to_owned())
+					.class("rounded-md px-2 py-0.5 text-sm font-bold")
+					.class(tone_class("bg", hue.wash))
+					.class(tone_class("text", hue.pen)),
+			)
+	};
+	let hue_of = |plan: Plan| match plan {
+		Plan::Plus => GRAPE,
+		Plan::Private => INDIGO,
+	};
+	let header = View()
+		.role(Role::Row)
+		.class("relative w-full flex-row items-end")
+		.child(View().role(Role::ColumnHeader).class("min-w-0 flex-[2] basis-0"))
+		.child(head(En.plan_free_name(), MINT))
+		.children(sold.iter().map(|plan| head(plan_name(*plan), hue_of(*plan))))
+		.child(calm::row_rule(calm::Rule::Light));
+	let body = rows.into_iter().map(|(label, free, plans)| {
+		View()
+			.role(Role::Row)
+			.class("relative w-full flex-row items-center")
+			.child(
+				Text(label.to_owned())
+					.role(Role::RowHeader)
+					.class("min-w-0 flex-[2] basis-0 py-2.5 pr-3 text-sm"),
+			)
+			.child(mark(&free))
+			.children(plans.iter().map(mark))
+			.child(calm::row_rule(calm::Rule::Light))
+	});
+	View()
+		.class("w-full gap-2")
+		.child(Heading(3, En.plan_compare_title()).class(DISPLAY).class("text-base"))
+		.child(
+			View()
+				.role(Role::Table)
+				.aria_label(En.plan_compare_title())
+				.class("w-full")
+				.child(header)
+				.children(body),
+		)
+}
+
 fn note(text: impl Into<String>) -> Element {
 	Text(text.into()).class("text-sm").class(TEXT_INK_2)
 }
@@ -1247,7 +1344,13 @@ fn offer(session: &Session, page: Page, entity_id: &str) -> Element {
 			let chosen = page.choice.get();
 			let usage = offer.plan(chosen).map(included);
 			let choose = choose(page, &offer, &store);
-			let benefits = benefits(chosen == Plan::Private, usage.as_deref());
+			// A wide screen compares the plans side by side; a phone lists
+			// what the chosen one gives.
+			let benefits = if navigation::full_sidebar_width() {
+				compare(&offer)
+			} else {
+				benefits(chosen == Plan::Private, usage.as_deref())
+			};
 			let rails = rails(session, page, entity_id, &offer, &store);
 			if navigation::full_sidebar_width() && !platform().phone() && sells_nothing(page, &offer) {
 				// Nothing to pay with: the notice leads, above the plans it
