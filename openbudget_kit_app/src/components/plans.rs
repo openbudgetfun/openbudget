@@ -802,9 +802,22 @@ fn choose(page: Page, offer: &Offer, store: &Store) -> Element {
 		.and_then(|plan| offer.plan(*plan))
 		.map(|sold| sold.currency_code.clone());
 	let free = currency.map(|code| {
+		// Choosing a plan is offered only to someone without one, so Free
+		// is what they have now.
 		let face = View()
 			.class("w-full gap-2 px-4 py-4")
-			.child(Text(En.plan_free_name()).class(DISPLAY).class("text-xl"))
+			.child(
+				View()
+					.class("w-full flex-row items-center justify-between gap-2")
+					.child(Text(En.plan_free_name()).class(DISPLAY).class("text-xl"))
+					.child(
+						Text(En.plan_free_current())
+							.class("rounded-md border px-2 py-0.5 text-[0.8125rem] font-semibold")
+							.class(crate::theme::BG_PAPER)
+							.class(tone_class("border", crate::theme::MINT.pen))
+							.class(tone_class("text", crate::theme::MINT.pen)),
+					),
+			)
 			.child(
 				Text(En.plan_price_per_month(&money(0, &code)))
 					.class(FIGURES)
