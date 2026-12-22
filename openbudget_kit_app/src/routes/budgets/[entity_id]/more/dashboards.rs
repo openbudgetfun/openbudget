@@ -445,14 +445,23 @@ pub fn Page(route: &Dashboards, navigation: &Navigation) -> Element {
 				)
 				.child({
 					let screen = screen.clone();
-					SketchButton(En.gallery_title())
-						.test_id("open-gallery")
-						.class("w-auto! shrink-0 px-4")
-						.on_press(move || {
-							screen
-								.navigation
-								.navigate(Gallery::new(&screen.route.entity_id));
-						})
+					let go = move || {
+						screen
+							.navigation
+							.navigate(Gallery::new(&screen.route.entity_id));
+					};
+					// A phone has no room beside the title, and a button alone
+					// on its own row reads as the page's main action: a link.
+					if navigation::phone_width() {
+						calm::action(En.gallery_title())
+							.test_id("open-gallery")
+							.on_press(go)
+					} else {
+						SketchButton(En.gallery_title())
+							.test_id("open-gallery")
+							.class("w-auto! shrink-0 px-4")
+							.on_press(go)
+					}
 				}),
 		);
 
