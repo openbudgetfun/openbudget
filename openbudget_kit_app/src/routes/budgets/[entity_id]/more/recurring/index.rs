@@ -2383,8 +2383,7 @@ fn detail(
 				}
 			})
 		});
-		let delete = calm::action("Delete schedule")
-			.class(crate::theme::TEXT_OVERSPENT_PEN)
+		let delete = calm::danger_action("Delete schedule")
 			.aria_label(format!("Delete {label}"))
 			.unavailable(reason)
 			.on_press({

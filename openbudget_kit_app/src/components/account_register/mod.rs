@@ -1153,7 +1153,19 @@ fn balance_strip(ctx: &Context, account: &Account, balances: RwSignal<Balances>)
 	{
 		strip = strip.child(figure(En.tracking_reported(), Some(reported), false));
 	}
-	if !matches!(state, Balances::Failed) {
+	if uncleared == Some(0) {
+		// Nothing waiting to clear: the cleared figure is the balance again.
+		strip = strip.child(
+			View()
+				.class("flex-row items-center gap-1.5 pb-0.5")
+				.child(Icon::Check.draw("size-5 shrink-0", on))
+				.child(
+					Text("All cleared")
+						.class("text-base font-semibold")
+						.class(tone_class("text", on)),
+				),
+		);
+	} else if !matches!(state, Balances::Failed) {
 		strip = strip.child(
 			View()
 				.class("flex-row flex-wrap items-end gap-x-6 min-[900px]:gap-x-8 gap-y-1")
@@ -1300,14 +1312,16 @@ fn register_frame(ctx: &Context, account: &Account, wide: bool) -> Element {
 					&ctx.route.entity_id,
 					crate::components::linked_documents::Owner::Account(id.clone()),
 				))
-				.children((!wide && writable && !adding).then(|| {
-					SketchPrimary("Add transaction")
-						.focus_on(add_focus)
-						.on_press(move || add.open_sheet(add_route.clone(), add_focus))
-				}))
 				.children(writable.then(|| {
+					// On a phone, adding is one of the row's actions: Jot
+					// is the big button there.
 					View()
 						.class("flex-row flex-wrap gap-x-2")
+						.children((!wide && !adding).then(|| {
+							ledger_layout::quiet_action("Add transaction", Icon::Add)
+								.focus_on(add_focus)
+								.on_press(move || add.open_sheet(add_route.clone(), add_focus))
+						}))
 						.child(
 							ledger_layout::quiet_action("Reconcile", Icon::Check)
 								.focus_on(reconcile_focus)

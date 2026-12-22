@@ -736,7 +736,9 @@ impl Ledger {
 			.child(
 				View()
 					.test_id("register-filters")
-					.class("flex-row flex-wrap gap-x-2 gap-y-1.5")
+					// One row that scrolls sideways on a phone, so the list
+					// starts high on the screen; wider screens wrap.
+					.class("flex-row flex-wrap gap-x-2 gap-y-1.5 max-[600px]:flex-nowrap max-[600px]:overflow-x-scroll max-[600px]:pb-1")
 					.children(Filter::ALL.map(|choice| {
 						let ledger = self.clone();
 						let label = match choice {
@@ -751,6 +753,7 @@ impl Ledger {
 							_ => choice.label().to_owned(),
 						};
 						ledger_layout::chip(&label, label.clone(), choice == self.filter, None)
+							.class("shrink-0")
 							.on_press(move || {
 								let mut next = ledger.ctx.route.clone();
 								next.f = choice.address().map(str::to_owned);
