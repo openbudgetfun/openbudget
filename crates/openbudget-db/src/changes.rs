@@ -145,6 +145,7 @@ pub const EXEMPT: &[(&str, &str)] = &[
 		"written beside a write another table already notes",
 	),
 	("budget_change", "the notes themselves"),
+	("budget_month_change", "the notes of which months moved"),
 	("budget_revision", "the counters themselves"),
 ];
 
@@ -361,15 +362,16 @@ pub fn counter_columns() -> String {
 		.join(", ")
 }
 
-/// The waiting notes for the budget bound at `budget`, one column per area.
-pub fn waiting_counts(budget: &str) -> String {
+/// The waiting notes that match `budgets`, a condition on `budget_id`: one
+/// row per budget, one column per area.
+pub fn waiting_counts(budgets: &str) -> String {
 	let sums = AREAS
 		.iter()
 		.enumerate()
 		.map(|(n, area)| format!("CAST(SUM((areas >> {n}) & 1) AS BIGINT) AS \"{area}\""))
 		.collect::<Vec<_>>()
 		.join(", ");
-	format!("SELECT budget_id, {sums} FROM budget_change WHERE budget_id = {budget} GROUP BY budget_id")
+	format!("SELECT budget_id, {sums} FROM budget_change WHERE {budgets} GROUP BY budget_id")
 }
 
 /// Most notes one statement folds, so one run's transaction stays short.

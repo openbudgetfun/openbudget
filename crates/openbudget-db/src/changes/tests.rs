@@ -182,7 +182,7 @@ async fn sqlite_creates_every_trigger_once_and_counts_each_area() {
 		assert!(created.contains(&format!("budget_note_{table}_{key}_{op}")));
 	}
 	assert_eq!(fold_budget_changes(&db).await.unwrap(), 0);
-	let read = waiting_counts("NULL");
+	let read = waiting_counts("budget_id = NULL");
 	assert!(db.fetch(Statement { sql: read, args: vec![] }).await.unwrap().is_empty());
 }
 
