@@ -391,6 +391,15 @@ pub(crate) fn move_sheet(
 		.role(Role::List)
 		.aria_label("Move destinations")
 		.class("gap-1");
+	// Destinations sit under their plan group's name, as on the Plan.
+	let group_name = |id: &str| {
+		month
+			.categories
+			.iter()
+			.find(|group| group.id.as_deref() == Some(id))
+			.map(|group| group.name.clone())
+	};
+	let mut previous_group: Option<String> = None;
 	for row in candidates
 		.into_iter()
 		.filter(|row| row.envelope.name.to_lowercase().contains(&search))
@@ -401,9 +410,21 @@ pub(crate) fn move_sheet(
 		let choose = choose.clone();
 		let selected = draft.destination.as_ref() == Some(&to);
 		let name = &row.envelope.name;
+		let group = row.envelope.category_id.clone();
+		let heading = (previous_group.as_deref() != Some(group.as_str()))
+			.then(|| group_name(&group))
+			.flatten()
+			.map(|group| {
+				Text(group)
+					.role(Role::Heading)
+					.class("px-2 pt-3 pb-1 text-[0.8125rem] font-bold")
+					.class(crate::theme::TEXT_INK_3)
+			});
+		previous_group = Some(group);
 		options = options.child(
 			View()
 				.role(Role::ListItem)
+				.children(heading)
 				.child(
 					Pressable(name.clone())
 						.test_id(format!("destination-{to}"))
@@ -431,6 +452,24 @@ pub(crate) fn move_sheet(
 				.child(calm::rule(Rule::Light)),
 		);
 	}
+	// Moving all of it is the commonest amount, so it is one tap.
+	let everything = (from.available_minor > 0).then(|| {
+		let id = id.clone();
+		let decimals = u32::from(currency_decimals_for_code(code));
+		let whole = from.available_minor;
+		let text = if decimals == 0 {
+			whole.to_string()
+		} else {
+			let unit = 10_i64.pow(decimals);
+			format!("{}.{:0width$}", whole / unit, whole % unit, width = decimals as usize)
+		};
+		calm::action(format!("Move all {}", budget_amount(whole, code)))
+			.test_id("plan-move-all")
+			.class("self-start")
+			.on_press(move || {
+				drafts.update(|drafts| drafts.entry(id.clone()).or_default().amount = text.clone())
+			})
+	});
 	let content = View()
 		.class("gap-3")
 		.child(calm::data_row(
@@ -438,6 +477,7 @@ pub(crate) fn move_sheet(
 			None,
 			&budget_amount(from.available_minor, code),
 		))
+		.children(everything)
 		.child(if navigation::table_width() {
 			sketch::labeled_editor("Move amount", amount, 53)
 		} else {

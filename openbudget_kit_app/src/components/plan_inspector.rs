@@ -795,7 +795,7 @@ pub(crate) fn jump(month: &BudgetMonth, selection: &Selection) -> Element {
 				.map(|name| {
 					Text(name)
 						.role(leptoskit::native::Role::Heading)
-						.class("px-2 pt-2 text-[0.8125rem] font-bold")
+						.class("px-2 pt-4 pb-1.5 text-[0.8125rem] font-bold")
 						.class(TEXT_INK_3)
 				});
 			previous_group = Some(group);
