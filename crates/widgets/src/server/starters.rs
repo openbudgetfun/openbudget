@@ -146,7 +146,7 @@ pub const STARTERS: &[Starter] = &[
 		slug: "plan-the-month",
 		taught: false,
 		title: "Plan the month",
-		summary: "Every envelope's amount in one list to edit, with what is left to assign as you type.",
+		summary: "Every envelope's amount in one list to edit, all saved in one go.",
 		source: r#"
 <Var name="changes" value={{}} />
 
