@@ -149,7 +149,7 @@ remove the staging directory on failure.
   `3b8a25775a69158b5ad2b1d17a80a88dc7b40a352a73eb27d06c612a7ce68e98`
   (existing file verified, or scaffolded by pinned `lk` and verified);
 - Android SDK `platforms;android-36`, `build-tools;36.0.0`,
-  `ndk;27.1.12297006`, `cmake;3.31.11`, Java 17+, `keytool`, `jarsigner` and
+  `ndk;27.1.12297006`, `cmake;3.31.6`, Java 17+, `keytool`, `jarsigner` and
   Rust `1.98.0` targets `wasm32-unknown-unknown` and
   `aarch64-linux-android`.
 
