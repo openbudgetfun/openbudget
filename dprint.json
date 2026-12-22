@@ -63,6 +63,7 @@
     "integrations/openbudget/TOOLS.md",
     "benchmarks/latest-report.md",
     "public/private-ai/*.js",
+    "assets/splash.json",
     "target/**",
     "dist/**",
     ".leptoskit/**"

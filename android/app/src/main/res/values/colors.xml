@@ -3,4 +3,7 @@
     <!-- PAPER and INK_3 in openbudget_kit_app/src/theme.rs. -->
     <color name="openbudget_ground">#FFFFFF</color>
     <color name="openbudget_hint">#5F5677</color>
+    <!-- The ground of the launch screen, the splash and the app icon, in either
+         appearance: app.launch_screen.background in leptoskit.toml. -->
+    <color name="openbudget_splash">#1A1530</color>
 </resources>

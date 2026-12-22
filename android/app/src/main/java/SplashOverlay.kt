@@ -1,0 +1,284 @@
+package com.openbudget.app
+
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.animation.ValueAnimator
+import android.annotation.SuppressLint
+import android.app.Activity
+import android.graphics.Color
+import android.graphics.drawable.Animatable
+import android.graphics.drawable.ColorDrawable
+import android.os.Build
+import android.os.SystemClock
+import android.view.Gravity
+import android.view.View
+import android.view.ViewAnimationUtils
+import android.view.ViewGroup
+import android.view.ViewTreeObserver
+import android.view.WindowInsetsController
+import android.view.animation.PathInterpolator
+import android.widget.FrameLayout
+import android.widget.ImageView
+import dev.leptoskit.bridge.NativePlugin
+import dev.leptoskit.bridge.PluginException
+import java.nio.ByteBuffer
+import kotlin.math.hypot
+
+/**
+ * Nest's arrival, over the app while it starts.
+ *
+ * The system's launch screen is the resting mark on the same ground, so the
+ * first frame here continues it. Nest wakes, tosses the coin, catches it and
+ * the name appears. The render thread plays both drawables, so they stay
+ * smooth while the main thread loads the app underneath. The overlay leaves
+ * once the guest has a screen to show and the mark is complete, or after
+ * [PATIENCE_MS] when the guest never answers.
+ *
+ * The artwork and its timing come from tools/brand/splash.cjs.
+ */
+@SuppressLint("ViewConstructor")
+internal class SplashOverlay private constructor(
+    private val activity: Activity,
+    /** The whole animation plays once per process. Later starts only cover the load. */
+    private val first: Boolean,
+    private val startApp: (SplashOverlay) -> View?,
+) : FrameLayout(activity) {
+    private val animated = first && ValueAnimator.areAnimatorsEnabled()
+    private val density = resources.displayMetrics.density
+    private val ground = FrameLayout(activity)
+    private val nest = artwork(R.drawable.splash_nest, NEST_BELOW_CENTER_DP)
+    private val word =
+        artwork(if (animated) R.drawable.splash_word else R.drawable.splash_word_still, WORD_BELOW_CENTER_DP)
+    private val bars = SplashBars(activity)
+    private val hold =
+        ViewTreeObserver.OnPreDrawListener {
+            bars.hold()
+            if (!appStarted) {
+                appStarted = true
+                // Behind the frame about to be drawn: creating the app blocks
+                // this thread, and Nest is already moving by then.
+                post { if (isAttachedToWindow) app = startApp(this) }
+            }
+            true
+        }
+
+    /** The app's view, which paints its page colour as its background. */
+    private var app: View? = null
+    private var startedAt = 0L
+    private var appStarted = false
+    private var appReady = false
+    private var leaving = false
+
+    init {
+        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        isClickable = true
+        ground.setBackgroundColor(activity.getColor(R.color.openbudget_splash))
+        addView(ground, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        if (first) ground.addView(word)
+        addView(nest)
+    }
+
+    private fun artwork(
+        drawable: Int,
+        belowCenterDp: Float,
+    ) = ImageView(activity).apply {
+        setImageResource(drawable)
+        translationY = belowCenterDp * density
+        layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER)
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        viewTreeObserver.addOnPreDrawListener(hold)
+        startedAt = SystemClock.uptimeMillis()
+        if (animated) {
+            (nest.drawable as Animatable).start()
+            (word.drawable as Animatable).start()
+        }
+        postDelayed(::leave, PATIENCE_MS)
+    }
+
+    override fun onDetachedFromWindow() {
+        viewTreeObserver.removeOnPreDrawListener(hold)
+        super.onDetachedFromWindow()
+    }
+
+    /** The guest's first screen is on its way: let it draw, and let Nest finish. */
+    private fun ready() {
+        if (appReady) return
+        appReady = true
+        val remaining = if (animated) startedAt + COMPLETE_MS - SystemClock.uptimeMillis() else 0L
+        postDelayed(::leave, remaining.coerceAtLeast(SETTLE_MS))
+    }
+
+    /** The ground closes around Nest, who is left on the app for a moment and then gone. */
+    private fun leave() {
+        if (leaving || !isAttachedToWindow) return
+        leaving = true
+        viewTreeObserver.removeOnPreDrawListener(hold)
+        bars.release((app?.background as? ColorDrawable)?.color)
+        isClickable = false
+        if (!ValueAnimator.areAnimatorsEnabled()) return remove()
+
+        val lifted = if (animated) NEST_RISE_DP * density else 0f
+        val x = width / 2f
+        val y = height / 2f - lifted
+        nest.pivotX = nest.width / 2f
+        nest.pivotY = y - nest.top - nest.translationY
+        ViewAnimationUtils.createCircularReveal(ground, x.toInt(), y.toInt(), hypot(x, height - y), 0f).apply {
+            duration = CLOSE_MS
+            interpolator = PathInterpolator(0.6f, 0f, 0.3f, 1f)
+            addListener(
+                object : AnimatorListenerAdapter() {
+                    // Without this the ground is whole again when its clip ends.
+                    override fun onAnimationEnd(animation: Animator) {
+                        ground.visibility = INVISIBLE
+                    }
+                },
+            )
+            start()
+        }
+        nest
+            .animate()
+            .scaleX(NEST_SWELL)
+            .scaleY(NEST_SWELL)
+            .setDuration(SWELL_MS)
+            .withEndAction {
+                nest
+                    .animate()
+                    .scaleX(0f)
+                    .scaleY(0f)
+                    .setDuration(VANISH_MS)
+                    .setInterpolator(PathInterpolator(0.6f, 0f, 0.9f, 0.5f))
+                    .withEndAction(::remove)
+            }
+    }
+
+    private fun remove() {
+        (nest.drawable as? Animatable)?.stop()
+        (word.drawable as? Animatable)?.stop()
+        // The parent may be laying out or drawing.
+        post { (parent as? ViewGroup)?.removeView(this) }
+    }
+
+    /** What the guest calls, once, when a real screen has replaced its loading one. */
+    private inner class ReadyPlugin : NativePlugin {
+        override val name = "splash"
+        override val methods = intArrayOf(0)
+
+        override suspend fun invoke(
+            method: Int,
+            payload: ByteBuffer,
+        ): ByteArray {
+            if (method != 0 || payload.hasRemaining()) throw PluginException(PluginException.INVALID_ARGUMENT)
+            ready()
+            return ByteArray(0)
+        }
+    }
+
+    fun plugin(): NativePlugin = ReadyPlugin()
+
+    companion object {
+        // Where the drawables' boxes sit against the mark's centre, and how far
+        // Nest rises for the name. See BOARD in tools/brand/splash.cjs.
+        private const val NEST_BELOW_CENTER_DP = -52.8f
+        private const val WORD_BELOW_CENTER_DP = 148.8f
+        private const val NEST_RISE_DP = 23.04f
+
+        private const val COMPLETE_MS = 1240L
+        private const val SETTLE_MS = 50L
+        private const val PATIENCE_MS = 8_000L
+        private const val CLOSE_MS = 320L
+        private const val SWELL_MS = 190L
+        private const val VANISH_MS = 190L
+        private const val NEST_SWELL = 1.07f
+
+        private var played = false
+
+        /**
+         * Covers the whole window, bars included, until the app is ready.
+         * [startApp] creates the app and puts it under the overlay.
+         */
+        fun show(
+            activity: Activity,
+            startApp: (SplashOverlay) -> View?,
+        ) {
+            val overlay = SplashOverlay(activity, first = !played, startApp)
+            played = true
+            (activity.window.decorView as ViewGroup).addView(
+                overlay,
+                LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT),
+            )
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                // The same picture is already underneath. The system's own fade
+                // would show it twice.
+                activity.splashScreen.setOnExitAnimationListener { it.remove() }
+            }
+        }
+    }
+}
+
+/**
+ * Keeps the system bars on the splash's ground. The app paints them for its
+ * own screen as soon as it draws, which is while the splash still covers it,
+ * so they are handed over when the splash leaves.
+ */
+@Suppress("DEPRECATION")
+private class SplashBars(
+    activity: Activity,
+) {
+    private val window = activity.window
+    private val ground = activity.getColor(R.color.openbudget_splash)
+
+    // Android 15 draws edge to edge and ignores both colours.
+    private val coloured = Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM
+    private var status = window.statusBarColor
+    private var navigation = window.navigationBarColor
+
+    fun hold() {
+        if (coloured && window.statusBarColor != ground) {
+            status = window.statusBarColor
+            window.statusBarColor = ground
+        }
+        if (coloured && window.navigationBarColor != ground) {
+            navigation = window.navigationBarColor
+            window.navigationBarColor = ground
+        }
+        if (hasDarkIcons()) useDarkIcons(false)
+    }
+
+    /** [canvas] is the colour the app paints behind the bars, when it has one. */
+    fun release(canvas: Int?) {
+        if (coloured) {
+            window.statusBarColor = status
+            window.navigationBarColor = navigation
+        }
+        useDarkIcons(canvas == null || Color.luminance(canvas) > LIGHT_LUMINANCE)
+    }
+
+    private fun hasDarkIcons(): Boolean =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            (window.insetsController?.systemBarsAppearance ?: 0) and LIGHT_BARS != 0
+        } else {
+            window.decorView.systemUiVisibility and LIGHT_FLAGS != 0
+        }
+
+    private fun useDarkIcons(dark: Boolean) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            window.insetsController?.setSystemBarsAppearance(if (dark) LIGHT_BARS else 0, LIGHT_BARS)
+        } else {
+            val others = window.decorView.systemUiVisibility and LIGHT_FLAGS.inv()
+            window.decorView.systemUiVisibility = if (dark) others or LIGHT_FLAGS else others
+        }
+    }
+
+    private companion object {
+        const val LIGHT_BARS =
+            WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
+                WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+        const val LIGHT_FLAGS = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+
+        /** The point LeptosKit itself switches the icons at. */
+        const val LIGHT_LUMINANCE = 0.5f
+    }
+}

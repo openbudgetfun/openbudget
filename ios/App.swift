@@ -95,6 +95,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
 
 final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     var window: UIWindow?
+    private var splash: SplashController?
 
     func scene(
         _ scene: UIScene,
@@ -104,9 +105,13 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         guard let scene = scene as? UIWindowScene else { return }
 
         let window = UIWindow(windowScene: scene)
-        installController(in: window)
         self.window = window
+        window.rootViewController = UIViewController()
         window.makeKeyAndVisible()
+        splash = SplashController(over: window, in: scene) { [weak self] in
+            guard let self, let window = self.window else { return }
+            installController(in: window)
+        }
 
         for context in options.urlContexts {
             DeepLinkPlugin.note(context.url)
@@ -180,8 +185,9 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
         return try LeptosKitApplicationController(
             embedded: Data(contentsOf: embedded), configuration: Data(contentsOf: configuration),
-            register: { bridge, dispatcher, context in
+            register: { [weak splash] bridge, dispatcher, context in
                 try GeneratedPlugins.register(bridge, dispatcher, context)
+                try dispatcher.register(SplashPlugin { splash?.ready() }, on: bridge)
                 try dispatcher.register(SessionInstallPlugin(), on: bridge)
                 try dispatcher.register(DeepLinkPlugin(), on: bridge)
                 try dispatcher.register(ReceiptCameraPlugin(context: context), on: bridge)
@@ -192,7 +198,364 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
     func sceneDidDisconnect(_: UIScene) {
         (window?.rootViewController as? LeptosKitApplicationController)?.close()
+        splash?.close()
+        splash = nil
         window = nil
+    }
+}
+
+/// Nest's arrival, in a window over the app while it starts.
+///
+/// The launch screen is the resting mark on the same ground, so the first frame
+/// here continues it. Nest wakes, tosses the coin, catches it and the name
+/// appears. The render server plays the layers, so they stay smooth while the
+/// main thread loads the app underneath. The window leaves once the guest has a
+/// screen to show and the mark is complete, or after `patience` when the guest
+/// never answers.
+///
+/// The artwork and its timing are assets/splash.json, which
+/// tools/brand/splash.cjs writes for this player and for Android.
+@MainActor
+private final class SplashController: UIViewController {
+    private static let ground = UIColor(red: 26 / 255, green: 21 / 255, blue: 48 / 255, alpha: 1)
+    private static let patience: TimeInterval = 8
+    private static let headStart: TimeInterval = 0.034
+    private static let settle: TimeInterval = 0.05
+    private static let rest: TimeInterval = 0.09
+    private static let closing: TimeInterval = 0.32
+    private static let farewell: TimeInterval = 0.38
+    /// The whole animation plays once per process. Later scenes only cover the load.
+    private static var played = false
+
+    private let first: Bool
+    private let animated: Bool
+    private let art: SplashArt?
+    private let floor = UIView()
+    private let nest = UIView()
+    private let word = UIView()
+    private var window: UIWindow?
+    private weak var app: UIWindow?
+    private var startApp: (() -> Void)?
+    private var started: CFTimeInterval = 0
+    private var appReady = false
+    private var leaving = false
+
+    init(over app: UIWindow, in scene: UIWindowScene, startApp: @escaping () -> Void) {
+        first = !Self.played
+        animated = first && !UIAccessibility.isReduceMotionEnabled
+        art = SplashArt.load()
+        self.app = app
+        self.startApp = startApp
+        super.init(nibName: nil, bundle: nil)
+        Self.played = true
+
+        let window = UIWindow(windowScene: scene)
+        window.windowLevel = .normal + 1
+        window.backgroundColor = .clear
+        window.accessibilityElementsHidden = true
+        window.rootViewController = self
+        window.isHidden = false
+        self.window = window
+    }
+
+    required init?(coder _: NSCoder) { nil }
+
+    /// Light on the ground, then whatever the app asks for as it is uncovered.
+    override var preferredStatusBarStyle: UIStatusBarStyle {
+        leaving ? app?.rootViewController?.preferredStatusBarStyle ?? .default : .lightContent
+    }
+
+    override var supportedInterfaceOrientations: UIInterfaceOrientationMask {
+        app?.rootViewController?.supportedInterfaceOrientations ?? super.supportedInterfaceOrientations
+    }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        floor.backgroundColor = Self.ground
+        floor.frame = view.bounds
+        floor.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        view.addSubview(floor)
+        for (part, parent) in [(word, floor), (nest, view as UIView)] {
+            parent.addSubview(part)
+            part.autoresizingMask = [
+                .flexibleTopMargin, .flexibleBottomMargin, .flexibleLeftMargin, .flexibleRightMargin,
+            ]
+        }
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        guard started == 0, view.bounds.width > 0 else { return }
+        started = CACurrentMediaTime()
+        play()
+        after(Self.patience) { $0.leave() }
+        // Behind the first frames: creating the app blocks this thread, and
+        // Nest is already moving by then.
+        after(Self.headStart) {
+            $0.startApp?()
+            $0.startApp = nil
+        }
+    }
+
+    private func after(_ seconds: TimeInterval, _ step: @escaping @MainActor (SplashController) -> Void) {
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(seconds))
+            if let self { step(self) }
+        }
+    }
+
+    /// The guest's first screen is on its way: let it draw, and let Nest finish.
+    func ready() {
+        guard !appReady else { return }
+        appReady = true
+        let complete = animated ? started + (art?.duration ?? 0) + Self.rest - CACurrentMediaTime() : 0
+        after(max(complete, Self.settle)) { $0.leave() }
+    }
+
+    func close() {
+        startApp = nil
+        window?.isHidden = true
+        window?.rootViewController = nil
+        window = nil
+    }
+
+    private func play() {
+        guard let art else { return }
+        for part in [nest, word] {
+            // The mark's box, in the middle of the screen like the launch image.
+            part.bounds = CGRect(x: 0, y: 0, width: art.markPoints, height: art.markPoints)
+            part.center = CGPoint(x: view.bounds.midX, y: view.bounds.midY)
+        }
+        let scale = art.markPoints / SplashArt.mark
+        let place = CGAffineTransform(scaleX: scale, y: scale)
+        for (part, layers) in [(nest, art.nest), (word, first ? art.word : [])] {
+            let board = CALayer()
+            board.anchorPoint = .zero
+            board.setAffineTransform(place)
+            for layer in layers { board.addSublayer(layer.make(at: animated ? started : nil)) }
+            part.layer.addSublayer(board)
+        }
+    }
+
+    /// The ground closes around Nest, who is left on the app for a moment and then gone.
+    private func leave() {
+        guard !leaving, let window else { return }
+        leaving = true
+        window.isUserInteractionEnabled = false
+        setNeedsStatusBarAppearanceUpdate()
+        guard !UIAccessibility.isReduceMotionEnabled, let art else {
+            UIView.animate(withDuration: 0.2, animations: { window.alpha = 0 }, completion: { _ in self.close() })
+            return
+        }
+
+        let risen = animated ? art.lift * art.markPoints / SplashArt.mark : 0
+        let middle = CGPoint(x: view.bounds.midX, y: view.bounds.midY - risen)
+        let reach = hypot(middle.x, view.bounds.height - middle.y)
+        let circle = { (radius: CGFloat) in
+            UIBezierPath(ovalIn: CGRect(
+                x: middle.x - radius, y: middle.y - radius, width: radius * 2, height: radius * 2
+            )).cgPath
+        }
+        let mask = CAShapeLayer()
+        mask.path = circle(0.01)
+        floor.layer.mask = mask
+        let shut = CABasicAnimation(keyPath: "path")
+        shut.fromValue = circle(reach)
+        shut.toValue = circle(0.01)
+        shut.duration = Self.closing
+        shut.timingFunction = CAMediaTimingFunction(controlPoints: 0.6, 0, 0.3, 1)
+        mask.add(shut, forKey: "shut")
+
+        nest.layer.anchorPoint = CGPoint(x: 0.5, y: 0.5 - risen / art.markPoints)
+        nest.layer.position = middle
+        let vanish = CAKeyframeAnimation(keyPath: "transform.scale")
+        vanish.values = [1, 1.07, 0]
+        vanish.keyTimes = [0, 0.5, 1]
+        vanish.timingFunctions = [
+            CAMediaTimingFunction(controlPoints: 0.45, 0, 0.55, 1),
+            CAMediaTimingFunction(controlPoints: 0.6, 0, 0.9, 0.5),
+        ]
+        vanish.duration = Self.farewell
+        vanish.fillMode = .forwards
+        vanish.isRemovedOnCompletion = false
+        nest.layer.add(vanish, forKey: "vanish")
+        after(Self.farewell) { $0.close() }
+    }
+}
+
+/// What assets/splash.json holds: layers in the mark's own units, each with its
+/// pivot, its tracks and its paths. `make` turns one into Core Animation layers.
+private struct SplashArt: Decodable {
+    /// The mark's box is 200 units square at the origin.
+    static let mark: CGFloat = 200
+
+    let markPoints: CGFloat
+    /// Milliseconds until the mark, the name and the underline are complete.
+    let end: Double
+    /// How far Nest rises to make room for the name, in the mark's units.
+    let lift: CGFloat
+    let nest: [Layer]
+    let word: [Layer]
+
+    var duration: TimeInterval { end / 1000 }
+
+    static func load() -> SplashArt? {
+        guard let url = Bundle.main.url(forResource: "splash", withExtension: "json", subdirectory: "assets"),
+              let data = try? Data(contentsOf: url)
+        else { return nil }
+        return try? JSONDecoder().decode(SplashArt.self, from: data)
+    }
+
+    struct Idle: Decodable {
+        let from: Double
+        let half: Double
+        let scaleY: Double
+    }
+
+    struct Path: Decodable {
+        let d: String
+        let fill: String?
+        let stroke: String?
+        let width: CGFloat?
+    }
+
+    struct Layer: Decodable {
+        let id: String
+        let pivot: [Double]?
+        /// Each step is its time in milliseconds, its value, and the four
+        /// control points of the easing towards it.
+        let tracks: [String: [[Double]]]
+        let idle: Idle?
+        let paths: [Path]
+        let children: [Layer]
+
+        /// Moves and turns on one layer and scales on another inside it, so a
+        /// coin seen edge on never loses its angle. `start` is nil at rest.
+        @MainActor
+        func make(at start: CFTimeInterval?) -> CALayer {
+            let (x, y) = (self.pivot?[0] ?? 0, self.pivot?[1] ?? 0)
+            let mover = CALayer()
+            let scaler = CALayer()
+            for layer in [mover, scaler] {
+                layer.anchorPoint = .zero
+                layer.name = id
+            }
+            mover.position = CGPoint(x: x, y: y)
+            scaler.bounds.origin = mover.position
+            mover.addSublayer(scaler)
+
+            let shapes = paths.map(\.shape)
+            shapes.forEach(scaler.addSublayer)
+            for child in children { scaler.addSublayer(child.make(at: start)) }
+
+            guard let start else {
+                mover.opacity = Float(tracks["alpha"]?.last?[1] ?? 1)
+                if tracks["scaleX"]?.last?[1] == 0 { mover.isHidden = true }
+                return mover
+            }
+
+            animate(mover, "position.x", "x", from: start) { $0 + x }
+            animate(mover, "position.y", "y", from: start) { $0 + y }
+            animate(mover, "transform.rotation.z", "rotation", from: start) { $0 * .pi / 180 }
+            animate(mover, "opacity", "alpha", from: start) { $0 }
+            animate(scaler, "transform.scale.x", "scaleX", from: start) { $0 }
+            animate(scaler, "transform.scale.y", "scaleY", from: start) { $0 }
+            for shape in shapes { animate(shape, "strokeEnd", "draw", from: start) { $0 } }
+
+            if let idle {
+                let breath = CABasicAnimation(keyPath: "transform.scale.y")
+                breath.fromValue = 1
+                breath.toValue = idle.scaleY
+                breath.duration = idle.half / 1000
+                breath.beginTime = start + idle.from / 1000
+                breath.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                breath.autoreverses = true
+                breath.repeatCount = .infinity
+                scaler.add(breath, forKey: "idle")
+            }
+            return mover
+        }
+
+        private func animate(
+            _ layer: CALayer, _ keyPath: String, _ track: String,
+            from start: CFTimeInterval, _ value: (Double) -> Double
+        ) {
+            guard let steps = tracks[track], let first = steps.first?[0], let last = steps.last?[0], last > first
+            else { return }
+            let animation = CAKeyframeAnimation(keyPath: keyPath)
+            animation.values = steps.map { value($0[1]) }
+            animation.keyTimes = steps.map { NSNumber(value: ($0[0] - first) / (last - first)) }
+            animation.timingFunctions = steps.dropFirst().map {
+                CAMediaTimingFunction(controlPoints: Float($0[2]), Float($0[3]), Float($0[4]), Float($0[5]))
+            }
+            animation.beginTime = start + first / 1000
+            animation.duration = (last - first) / 1000
+            animation.fillMode = .both
+            animation.isRemovedOnCompletion = false
+            layer.add(animation, forKey: keyPath)
+        }
+    }
+}
+
+private extension SplashArt.Path {
+    @MainActor
+    var shape: CAShapeLayer {
+        let layer = CAShapeLayer()
+        layer.path = outline
+        layer.fillColor = fill.flatMap(Self.color)
+        layer.strokeColor = stroke.flatMap(Self.color)
+        layer.lineWidth = width ?? 0
+        layer.lineCap = .round
+        layer.contentsScale = UITraitCollection.current.displayScale
+        return layer
+    }
+
+    /// The generator writes a letter for every segment: absolute M, L, Q, C and Z.
+    private var outline: CGPath {
+        let path = CGMutablePath()
+        var rest = d[...]
+        while let command = rest.popFirst() {
+            let end = rest.firstIndex(where: \.isLetter) ?? rest.endIndex
+            let numbers = rest[..<end].split(separator: " ").compactMap { Double($0) }
+            rest = rest[end...]
+            let points = stride(from: 0, to: numbers.count - 1, by: 2).map {
+                CGPoint(x: numbers[$0], y: numbers[$0 + 1])
+            }
+            switch (command, points.count) {
+            case ("M", 1): path.move(to: points[0])
+            case ("L", 1): path.addLine(to: points[0])
+            case ("Q", 2): path.addQuadCurve(to: points[1], control: points[0])
+            case ("C", 3): path.addCurve(to: points[2], control1: points[0], control2: points[1])
+            default: path.closeSubpath()
+            }
+        }
+        return path
+    }
+
+    private static func color(_ hex: String) -> CGColor? {
+        guard let value = UInt32(hex.dropFirst(), radix: 16) else { return nil }
+        return UIColor(
+            red: CGFloat(value >> 16 & 0xFF) / 255, green: CGFloat(value >> 8 & 0xFF) / 255,
+            blue: CGFloat(value & 0xFF) / 255, alpha: 1
+        ).cgColor
+    }
+}
+
+/// What the guest calls, once, when a real screen has replaced its loading one.
+@MainActor
+private final class SplashPlugin: NativePlugin {
+    let name = "splash"
+    let methods: [UInt32] = [0]
+    private let ready: () -> Void
+
+    init(ready: @escaping () -> Void) {
+        self.ready = ready
+    }
+
+    func invoke(method: UInt32, payload: NativeBuffer) async throws -> Data {
+        guard method == 0, payload.count == 0 else { throw PluginError.invalidArgument }
+        ready()
+        return Data()
     }
 }
 

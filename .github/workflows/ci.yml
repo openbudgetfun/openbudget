@@ -86,6 +86,8 @@ jobs:
         run: bash scripts/check-release-version.sh
       - name: check app icons, lockups and favicons against the Nest masters
         run: node tools/store/media.cjs check
+      - name: check the launch animation against the Nest masters
+        run: node tools/brand/splash.cjs check
       - name: run release version synchronization tests
         run: bash tests/test_release_versioning.sh
 

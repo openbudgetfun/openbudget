@@ -15,7 +15,7 @@ out="$HOME/Artifacts/OpenBudget/store"
 node tools/store/media.cjs export "$out"
 ```
 
-The output folder includes the version, build number and full commit. The App Store takes the icon from the binary built with `brand/app-icon-ios.svg`. Compare it with `ios-icon.png` (1024 × 1024). Use `play-icon.png` (512 × 512) and `play-feature.png` (1024 × 500) in Play Console. The Android launcher uses the adaptive assets generated from `brand/mark.svg`. Check the launcher on a clean install.
+The output folder includes the version, build number and full commit. The App Store takes the icon from the binary built with `brand/app-icon-ios.svg`. Compare it with `ios-icon.png` (1024 × 1024). Use `play-icon.png` (512 × 512) and `play-feature.png` (1024 × 500) in Play Console. The Android launcher uses the adaptive assets generated from `brand/app-icon-android.svg` and `brand/app-icon-android-mono.svg` on plum. Check the launcher on a clean install.
 
 ## Capture each platform separately
 

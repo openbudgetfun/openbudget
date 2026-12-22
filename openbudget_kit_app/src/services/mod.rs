@@ -20,6 +20,13 @@ pub(crate) mod register;
 pub(crate) mod budget_accounts;
 pub mod session;
 pub(crate) mod setup;
+// Only the phone apps open with an animation.
+#[cfg(all(
+	target_arch = "wasm32",
+	any(feature = "ios", feature = "android"),
+	not(feature = "web")
+))]
+pub(crate) mod splash;
 pub mod tasks;
 pub(crate) mod wallet_address;
 

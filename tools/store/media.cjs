@@ -20,12 +20,17 @@ function checkBrand() {
     const art = compact(mark.slice(mark.indexOf("</title>") + 8, mark.lastIndexOf("</svg>")));
     assert.ok(art.includes("rotate(-9 100 100)"), "Missing Nest");
     const copies = [`brand/lockup${variant}.svg`];
+    if (variant === "-mono") copies.push("brand/app-icon-android-mono.svg");
     if (variant === "-night") {
       for (const platform of ["ios", "macos"]) {
         const file = `brand/app-icon-${platform}.svg`;
         assert.ok(config.includes(`[app.icons.${platform}]\nimage = "${file}"`));
         copies.push(file);
       }
+      copies.push("brand/app-icon-android.svg");
+    }
+    for (const file of copies) {
+      if (file.includes("android")) assert.ok(config.includes(`"${file}"`), `${file} is not in leptoskit.toml`);
     }
     for (const file of copies) assert.ok(compact(read(file)).includes(art), `Stale mark in ${file}`);
   }

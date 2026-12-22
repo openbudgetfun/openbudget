@@ -1,13 +1,13 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
   <title>OpenBudget app icon for macOS</title>
-  <!-- Apple's 824pt squircle (radius 185pt) on a 1024pt canvas, filled with the opaque plum night tile (#1A1530); brand/mark-night.svg spans 64% of the tile. -->
+  <!-- Apple's 824pt squircle (radius 185pt) on a 1024pt canvas, filled with the opaque plum night tile (#1A1530); brand/mark-night.svg spans 76% of the tile. -->
   <defs>
     <filter id="shadow" x="-10%" y="-10%" width="120%" height="130%" color-interpolation-filters="sRGB">
       <feDropShadow dx="0" dy="10" stdDeviation="10" flood-color="#000" flood-opacity=".28"/>
     </filter>
   </defs>
   <rect x="100" y="100" width="824" height="824" rx="185" fill="#1A1530" filter="url(#shadow)"/>
-  <svg x="248.32" y="248.32" width="527.36" height="527.36" viewBox="0 0 200 200">
+  <svg x="198.88" y="198.88" width="626.24" height="626.24" viewBox="0 0 200 200">
     <g transform="rotate(-9 100 100)">
       <path fill="#D0491F" d="M15 104C15 51 59 11 107 11C152 11 189 44 189 100C189 149 151 188 102 188Q17 188 15 104Z"/>
       <path fill="#FF752C" d="M69 141Q29 125 39 62Q24 21 46 21Q64 23 80 35Q98 30 117 35Q160 3 160 32L157 62Q178 89 155 124Z"/>

@@ -6,8 +6,8 @@
         <item name="android:windowBackground">@color/openbudget_ground</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowLightNavigationBar">false</item>
-        <item name="android:statusBarColor">@color/openbudget_ground</item>
-        <item name="android:navigationBarColor">@color/openbudget_ground</item>
+        <item name="android:statusBarColor">@color/openbudget_splash</item>
+        <item name="android:navigationBarColor">@color/openbudget_splash</item>
         <!-- INK_3 in dark, from theme.rs: the placeholder ink. -->
         <item name="android:textColorHint">@color/openbudget_hint</item>
     </style>

@@ -18,14 +18,33 @@ platforms = [
 ]
 render = "ssr"
 
-# Apple app icons: the official night mark on the opaque plum night tile
-# (#1A1530), with the mark spanning 64% of the tile. Other platforms keep
-# deriving their icons from brand/mark.svg.
+# Phone and web icons: the official night mark on the opaque plum night tile
+# (#1A1530), the same size to the eye on each. Windows and Linux keep deriving
+# theirs from brand/mark.svg.
 [app.icons.ios]
+image = "brand/app-icon-ios.svg"
+
+[app.icons.android]
+image = "brand/app-icon-ios.svg"
+adaptive_background = "#1A1530"
+adaptive_foreground = "brand/app-icon-android.svg"
+adaptive_monochrome = "brand/app-icon-android-mono.svg"
+
+[app.icons.web]
 image = "brand/app-icon-ios.svg"
 
 [app.icons.macos]
 image = "brand/app-icon-macos.svg"
+
+# What the system shows from the tap to the app's first frame. The animated
+# splash in ios/App.swift and SplashOverlay.kt starts from this exact picture;
+# `node tools/brand/splash.cjs check` keeps the two in step. The web renders
+# its first screen on the server and needs none.
+[app.launch_screen]
+background = "#1A1530"
+image = "brand/mark-night.svg"
+image_size = 192
+web = false
 
 [serve]
 address = "127.0.0.1"

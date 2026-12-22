@@ -62,6 +62,7 @@ async fn restore_defers_the_sign_in_gate_and_renders_the_original_deep_link() {
 			let route = Plan::new("studio");
 			let (mut tester, navigation) = mount(session.clone(), route.clone());
 			assert!(tester.get_by_text("Opening OpenBudget…").is_ok());
+			assert!(tester.get_by_test_id("brand-mark").is_ok());
 			assert!(tester.find_all(&Finder::label("Password")).is_empty());
 
 			let restoring = restore(session.clone());

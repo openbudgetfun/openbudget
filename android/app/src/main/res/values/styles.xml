@@ -2,10 +2,11 @@
 <resources>
     <style name="LeptosKitTheme" parent="android:style/Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/openbudget_ground</item>
-        <item name="android:windowLightStatusBar">true</item>
-        <item name="android:windowLightNavigationBar">true</item>
-        <item name="android:statusBarColor">@color/openbudget_ground</item>
-        <item name="android:navigationBarColor">@color/openbudget_ground</item>
+        <!-- The bars over the launch screen. MainActivity repaints them for the app. -->
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:statusBarColor">@color/openbudget_splash</item>
+        <item name="android:navigationBarColor">@color/openbudget_splash</item>
         <!-- The host sets a field's hint but not its colour: placeholders take
              INK_3 from openbudget_kit_app/src/theme.rs, as on the web. -->
         <item name="android:textColorHint">@color/openbudget_hint</item>
