@@ -183,8 +183,8 @@ impl Change {
 		)
 	}
 }
-// PARITY-SEAM: subscribe the native entity realtime transport to committed
-// transaction scopes when that transport is available.
+/// What each commit touched, as tests observe it. Connected apps learn of
+/// changes from the database's own triggers (`openbudget_db::changes`).
 static CHANGES: LazyLock<broadcast::Sender<Change>> = LazyLock::new(|| broadcast::channel(1024).0);
 
 pub(in crate::api) struct Register {

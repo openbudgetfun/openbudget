@@ -11,6 +11,14 @@
 //! saves; a missing one, a returning visitor briefly seeing the home page.
 
 /// The cookie's name.
+#[cfg_attr(
+	not(any(
+		test,
+		all(target_arch = "wasm32", feature = "web", not(feature = "extension")),
+		all(not(target_arch = "wasm32"), feature = "ssr")
+	)),
+	allow(dead_code)
+)]
 pub(crate) const COOKIE: &str = "openbudget_signed_in";
 
 /// How long the cookie lasts for a sign-in kept on this browser: the 400
@@ -20,6 +28,14 @@ pub(crate) const COOKIE: &str = "openbudget_signed_in";
 const KEPT_SECONDS: u32 = 400 * 24 * 60 * 60;
 
 /// Whether a `Cookie` header or `document.cookie` carries the hint.
+#[cfg_attr(
+	not(any(
+		test,
+		all(target_arch = "wasm32", feature = "web", not(feature = "extension")),
+		all(not(target_arch = "wasm32"), feature = "ssr")
+	)),
+	allow(dead_code)
+)]
 pub(crate) fn holds(cookies: &str) -> bool {
 	cookies
 		.split(';')

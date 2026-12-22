@@ -78,7 +78,7 @@ fn kinds(events: &[Value]) -> Vec<&str> {
 fn context(world: &World, can_propose: bool) -> ToolContext {
 	ToolContext {
 		user_id: world.user,
-		entity_id: world.entity.id,
+		entity_id: Some(world.entity.id),
 		conversation_id: None,
 		can_propose,
 	}
@@ -683,7 +683,7 @@ async fn then_every_entity_bound_tool_refuses_the_entity() {
 	let other_entity = support::entity_row(&world.state, other, "Theirs", "individual", "GB").await;
 	let theirs = ToolContext {
 		user_id: other,
-		entity_id: other_entity.id,
+		entity_id: Some(other_entity.id),
 		conversation_id: None,
 		can_propose: true,
 	};
@@ -753,9 +753,8 @@ async fn then_envelopes_carry_this_months_assigned_and_available_amounts_and_pro
 	assert_eq!(envelopes.len(), 1);
 	let first = &envelopes[0];
 	assert_eq!(first["name"], "Groceries");
-	assert_eq!(first["currencyCode"], "GBP");
-	// The native tool names the assigned amount `allocatedMinor`.
-	assert_eq!(first["allocatedMinor"], 10_000);
+	assert_eq!(decoded["currencyCode"], "GBP");
+	assert_eq!(first["assignedMinor"], 10_000);
 	assert_eq!(first["activityMinor"], -2500);
 	assert_eq!(first["availableMinor"], 7500);
 

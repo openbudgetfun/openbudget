@@ -96,12 +96,12 @@ fn schedule(
 	issued: Time,
 	full: i64,
 ) -> Result<(Vec<Stage>, Vec<Deadline>)> {
-	let reduced: Option<i64> = decode(&d["reducedAmountMinor"])?;
+	let reduced: Option<i64> = field(d, "reducedAmountMinor")?;
 	if let Some(r) = reduced {
 		range(r, "reducedAmountMinor", 0, full)?;
 	}
-	let mut stages: Vec<Stage> = decode::<Option<_>>(&d["stages"])?.unwrap_or_default();
-	let mut dates: Vec<Deadline> = decode::<Option<_>>(&d["deadlines"])?.unwrap_or_default();
+	let mut stages: Vec<Stage> = field::<Option<_>>(d, "stages")?.unwrap_or_default();
+	let mut dates: Vec<Deadline> = field::<Option<_>>(d, "deadlines")?.unwrap_or_default();
 	if stages.len() > 12 || dates.len() > 12 {
 		return Err(ApiError::validation("Too many stages or deadlines"));
 	}
@@ -138,7 +138,7 @@ fn schedule(
 	let increased = full + (full + 1) / 2;
 	match kind {
 		NoticeKind::CouncilPcn => {
-			let days = if decode::<Option<bool>>(&d["byPost"])?.unwrap_or(false) {
+			let days = if field::<Option<bool>>(d, "byPost")?.unwrap_or(false) {
 				21
 			} else {
 				14
@@ -183,19 +183,19 @@ async fn create(s: &BackendState, e: &Entity, d: &Value) -> Result<Value> {
 	let reference = optional(d, "reference", 64)?;
 	let appeal_to = optional(d, "appealTo", 200)?;
 	let note = optional(d, "note", 2000)?;
-	let kind: NoticeKind = decode(&d["kind"])?;
+	let kind: NoticeKind = field(d, "kind")?;
 	let currency_code = currency_for_code(text(d, "currencyCode")?)
 		.ok_or_else(|| ApiError::validation("Unsupported currency"))?
 		.code
 		.to_owned();
-	let full_amount_minor = amount(decode(&d["fullAmountMinor"])?)?;
+	let full_amount_minor = amount(field(d, "fullAmountMinor")?)?;
 	let issued_on = civil(text(d, "issuedOn")?)?;
-	let offence_on = decode::<Option<String>>(&d["offenceOn"])?
+	let offence_on = field::<Option<String>>(d, "offenceOn")?
 		.as_deref()
 		.map(civil)
 		.transpose()?;
 	let (stages, deadlines) = schedule(d, kind, issued_on, full_amount_minor)?;
-	let mut steps = decode::<Option<Vec<String>>>(&d["steps"])?.unwrap_or_default();
+	let mut steps = field::<Option<Vec<String>>>(d, "steps")?.unwrap_or_default();
 	if steps.len() > 8 {
 		return Err(ApiError::validation("Too many steps"));
 	}
@@ -211,7 +211,7 @@ async fn create(s: &BackendState, e: &Entity, d: &Value) -> Result<Value> {
 		.filter(|n| n.entity_id.eq(e.id) & n.kind.eq(kind.clone()))
 		.all(&s.db)
 		.await?;
-	if let Some(mut n) = rows.into_iter().find(|n| {
+	if let Some(n) = rows.into_iter().find(|n| {
 		active(n)
 			&& match (&reference, &n.reference) {
 				(Some(a), Some(b)) => a.to_lowercase() == b.trim().to_lowercase(),
@@ -256,7 +256,7 @@ async fn create(s: &BackendState, e: &Entity, d: &Value) -> Result<Value> {
 		steps,
 		paid_minor: None,
 		paid_on: None,
-		remind_by_email: decode::<Option<bool>>(&d["remindByEmail"])?.unwrap_or(true),
+		remind_by_email: field::<Option<bool>>(d, "remindByEmail")?.unwrap_or(true),
 		last_reminded_on: None,
 		note,
 	}
@@ -297,11 +297,11 @@ pub(super) async fn edit(s: &BackendState, user: User, m: &str, v: &Value) -> Re
 	}
 	let v = v.get("update").unwrap_or(v);
 	if !v["status"].is_null() {
-		let _: NoticeStatus = decode(&v["status"])?;
+		let _: NoticeStatus = field(v, "status")?;
 		n.status = text(v, "status")?.into()
 	}
 	if !v["paidMinor"].is_null() {
-		n.paid_minor = Some(amount(decode(&v["paidMinor"])?)?)
+		n.paid_minor = Some(amount(field(v, "paidMinor")?)?)
 	}
 	if n.status == "paid" && n.paid_minor.is_none() {
 		return Err(ApiError::validation("A paid notice needs paidMinor"));
@@ -310,7 +310,7 @@ pub(super) async fn edit(s: &BackendState, user: User, m: &str, v: &Value) -> Re
 		n.paid_on = Some(civil(text(v, "paidOn")?)?)
 	}
 	if !v["remindByEmail"].is_null() {
-		n.remind_by_email = decode(&v["remindByEmail"])?
+		n.remind_by_email = field(v, "remindByEmail")?
 	}
 	n.note = if v["clearNote"] == true {
 		None

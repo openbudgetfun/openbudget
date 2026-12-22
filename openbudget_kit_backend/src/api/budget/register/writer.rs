@@ -97,9 +97,8 @@ pub(super) fn new_header(
 		fx_rate_date: p.date,
 		fx_rate_source: p.source,
 		kind: "standard".into(),
-		// PARITY-SEAM: the earlier server also let create and update set
-		// "reconciled" directly, outside reconciliation and the setStatus
-		// guard. Kept for parity; decide whether only reconcile may set it.
+		// As in the earlier server, create and update may set "reconciled"
+		// directly, outside reconciliation and the setStatus guard.
 		status: status(v)?,
 		flag: flag(v)?,
 		payee_id: None,

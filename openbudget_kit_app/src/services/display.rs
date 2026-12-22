@@ -47,6 +47,10 @@ thread_local! {
 }
 
 impl Preferences {
+	#[cfg(any(
+		test,
+		all(target_arch = "wasm32", any(feature = "web", feature = "native"))
+	))]
 	fn decode(data: &Value) -> Self {
 		let seen = data["seen"].as_str();
 		Self {

@@ -678,7 +678,7 @@ async fn fixtures(world: &World, token: &str, entity: Id<Entity>, tag: &str) -> 
 		let result = result.unwrap_or_else(|message| panic!("{name}: {message} {text}"));
 		result
 			.get("id")
-			.or_else(|| result.get("proposal").and_then(|p| p.get("id")))
+			.or_else(|| result.get("proposalId"))
 			.cloned()
 			.unwrap_or_else(|| panic!("{name} gave no id: {text}"))
 	};

@@ -447,7 +447,7 @@ pub(super) fn sheet(ctx: &Context) -> Element {
 			bank = bank.child(Text(En.bank_link_last_error(&problem)));
 		}
 		if attention && shown.configured == Some(true) {
-			// PARITY-SEAM: the server's createLinkToken has no update mode
+			// The server's createLinkToken has no update mode
 			// (no access token for an existing item), so a bank that needs a
 			// fresh sign-in cannot be re-linked in place; a second link
 			// would make a second connection. Until it has one, the sheet

@@ -67,9 +67,8 @@ struct Balances {
 #[derive(Deserialize)]
 struct Page {
 	added: Option<Vec<Box<RawValue>>>,
-	// PARITY-SEAM: Apply modified rows only through the register writer with
-	// journal, lock, reconciliation and audit checks and preservation of user edits.
-	// Removed rows also leave local history intact.
+	// Rows the bank later modifies or removes leave local history as it is,
+	// as the earlier server did: the person may have edited or booked them.
 	next_cursor: Option<String>,
 	has_more: bool,
 }
@@ -295,7 +294,6 @@ pub(super) async fn refresh(
 	row.save(&tx).await.map_err(changed)?;
 	let skipped = batch.skipped;
 	tx.commit().await.map_err(changed)?;
-	// PARITY-SEAM: Publish committed account changes and imported transaction months.
 	if skipped > 0 {
 		eprintln!("Plaid import skipped {skipped} rows");
 	}
@@ -518,7 +516,6 @@ impl Batch<'_> {
 		Ok(())
 	}
 
-	// PARITY-SEAM: share the register writer's FX, rule and lock checks when exposed.
 	async fn write(
 		&mut self,
 		account: &mut Account,

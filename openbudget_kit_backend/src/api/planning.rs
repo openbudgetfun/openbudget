@@ -32,6 +32,7 @@ mod preferences;
 mod tests;
 
 pub use notices::Reminder;
+pub(crate) use baseline::what_if as what_if_baseline;
 pub(crate) use notices::select as notice_reminder;
 #[cfg(test)]
 pub(crate) use service::call as service_call;

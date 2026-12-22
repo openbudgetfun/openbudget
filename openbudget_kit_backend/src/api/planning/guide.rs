@@ -34,8 +34,8 @@ pub fn guide_names(can_propose: bool) -> impl Iterator<Item = &'static str> {
 		.copied()
 }
 
-// PARITY-SEAM: call from the guide and MCP after checking the token's tool
-// permissions and entity scope. No mutation is applied by a tool.
+/// Runs a planning tool for the guide and MCP, which check the token's tool
+/// permissions and entity scope first. No tool applies a change.
 pub async fn guide_call(
 	s: &BackendState,
 	user: openbudget_db::Id<leptoskit_auth::Account>,
@@ -111,12 +111,12 @@ pub async fn guide_call(
 				),
 			)
 		} else {
-			let _: openbudget_api::LifePreferenceTopic = decode(&args["topic"])?;
+			let _: openbudget_api::LifePreferenceTopic = field(args, "topic")?;
 			let statement = text(args, "statement")?.trim();
 			if !(1..=280).contains(&statement.encode_utf16().count()) {
 				return Err(ApiError::validation("Invalid statement."));
 			}
-			let importance = range(decode(&args["importance"])?, "importance", 0, 5)?;
+			let importance = range(field(args, "importance")?, "importance", 0, 5)?;
 			(
 				"rememberPreference",
 				json!({"topic":args["topic"],"statement":statement,"importance":importance}),
@@ -195,8 +195,8 @@ pub async fn guide_call(
 	Ok(out)
 }
 
-// PARITY-SEAM: agent::apply_proposal_record owns the pending-to-applied
-// transition. Use this mutation for its setGoal and rememberPreference arms.
+/// The `setGoal` and `rememberPreference` arms of applying a proposal. The
+/// caller, `agent::apply_proposal_record`, owns the pending-to-applied step.
 pub async fn apply_planning_proposal(
 	s: &BackendState,
 	user: openbudget_db::Id<leptoskit_auth::Account>,

@@ -97,8 +97,6 @@ pub(super) async fn save(state: &BackendState, user: User, v: &Value) -> Result<
 		}
 	};
 	tx.commit().await?;
-	// PARITY-SEAM: the earlier server published an entity change event after
-	// this commit. The native realtime channel is private to the register.
 	Ok(Stored { row, profile }.view())
 }
 

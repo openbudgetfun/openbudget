@@ -19,3 +19,4 @@ pub mod planning;
 pub mod project;
 pub mod spending_cuts;
 pub mod tax;
+pub mod what_if;

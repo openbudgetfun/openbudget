@@ -32,7 +32,7 @@ use crate::api::budget::EntityWire;
 use crate::api::budget::entity_json;
 use crate::api::codec::ApiError;
 use crate::api::state::BackendState;
-use crate::mail::Mail;
+use crate::mail::reminders;
 
 /// How long an invitation link works.
 const INVITE_LIFETIME_DAYS: i64 = 7;
@@ -310,10 +310,15 @@ pub(super) async fn invite(
 	let link = join_link(&state.public_origin, &token);
 	let email_sent = match (&email, state.auth_mailer.as_ref(), link) {
 		(Some(to), Some(mailer), Some(link)) => {
-			let inviter = labels_of(state, vec![user_id]).await?.remove(&user_id);
-			let mail = invite_mail(to, &entity.name, &role, &link, inviter.as_deref());
-			// The invite stands when delivery fails; the link can still be shared.
-			mailer.send(mail).await.is_ok()
+			// The invite is saved by now, so nothing here may fail the call:
+			// its reply is the only place the link is ever shown.
+			let inviter = labels_of(state, vec![user_id]).await.ok().and_then(|mut l| l.remove(&user_id));
+			let mail = reminders::invite(to.clone(), &entity.name, &role, &link, inviter.as_deref());
+			let sent = mailer.send(mail).await.is_ok();
+			if !sent {
+				eprintln!("mail: an invitation could not be sent");
+			}
+			sent
 		}
 		_ => false,
 	};
@@ -322,36 +327,6 @@ pub(super) async fn invite(
 		token,
 		email_sent,
 	})
-}
-
-/// The word for a role in invitations.
-fn role_label(role: &str) -> &'static str {
-	match role {
-		"admin" => "an admin",
-		"editor" => "an editor",
-		"accountant" => "the accountant",
-		"viewer" => "a viewer",
-		_ => "a member",
-	}
-}
-
-/// Keeps user text on one line, then escapes it for HTML.
-fn plain(value: &str) -> String {
-	value
-		.chars()
-		.map(|c| if c.is_control() { ' ' } else { c })
-		.collect::<String>()
-		.trim()
-		.to_owned()
-}
-
-fn html_escape(value: &str) -> String {
-	value
-		.replace('&', "&amp;")
-		.replace('<', "&lt;")
-		.replace('>', "&gt;")
-		.replace('"', "&quot;")
-		.replace('\'', "&#39;")
 }
 
 /// The join link for an email, or `None` when the configured origin is not
@@ -368,28 +343,6 @@ fn join_link(origin: &str, token: &str) -> Option<String> {
 	link.set_fragment(None);
 	link.query_pairs_mut().clear().append_pair("invite", token);
 	Some(link.to_string())
-}
-
-fn invite_mail(to: &str, entity_name: &str, role: &str, link: &str, inviter: Option<&str>) -> Mail {
-	let name = plain(entity_name);
-	let who = inviter.map_or_else(|| "Someone".to_owned(), plain);
-	let role = role_label(role);
-	let text = format!(
-		"{who} invited you to join \"{name}\" on OpenBudget as {role}.\n\nOpen this link to accept. It works once and expires in 7 days:\n{link}\n"
-	);
-	let html = format!(
-		"<p>{} invited you to join <strong>{}</strong> on OpenBudget as {role}.</p><p><a href=\"{}\">Accept the invitation</a>. The link works once and expires in 7 days.</p>",
-		html_escape(&who),
-		html_escape(&name),
-		html_escape(&link)
-	);
-	Mail {
-		to: to.to_owned(),
-		reply_to: None,
-		subject: format!("Join {name} on OpenBudget"),
-		text,
-		html,
-	}
 }
 
 pub(super) async fn revoke_invite(

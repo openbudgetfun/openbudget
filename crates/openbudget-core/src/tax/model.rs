@@ -161,13 +161,6 @@ impl TaxPackManifest {
 			sections: sections.iter().copied().collect(),
 		}
 	}
-
-	pub fn coverage_of(&self, section: TaxSection) -> TaxSectionCoverage {
-		self.sections
-			.get(&section)
-			.copied()
-			.unwrap_or(TaxSectionCoverage::NotBuilt)
-	}
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

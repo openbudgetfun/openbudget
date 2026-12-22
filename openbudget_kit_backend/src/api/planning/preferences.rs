@@ -156,7 +156,7 @@ pub(super) async fn handle(s: &BackendState, e: &Entity, m: &str, v: &Value) -> 
 		}
 		"answer" => {
 			let key = text(v, "questionKey")?;
-			let yes: bool = decode(&v["yes"])?;
+			let yes: bool = field(v, "yes")?;
 			let (topic, statement, key) = if let Some(id) = key.strip_prefix("income.") {
 				let idea = IDEAS.iter().find(|i| i["id"] == id).ok_or_else(|| {
 					ApiError::validation(format!("Unknown income idea \"{id}\"."))
@@ -219,11 +219,11 @@ pub(super) async fn handle(s: &BackendState, e: &Entity, m: &str, v: &Value) -> 
 				}
 				existing = Some(p);
 			}
-			let _: openbudget_api::LifePreferenceTopic = decode(&v["topic"])?;
+			let _: openbudget_api::LifePreferenceTopic = field(v, "topic")?;
 			(
 				text(v, "topic")?.into(),
 				text(v, "statement")?.trim().into(),
-				range(decode(&v["importance"])?, "importance", 0, 5)
+				range(field(v, "importance")?, "importance", 0, 5)
 					.map_err(|_| ApiError::validation("importance must be 0 to 5."))?
 					as i32,
 				None,

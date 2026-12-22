@@ -277,6 +277,39 @@ impl From<openbudget_db::DbError> for ApiError {
 	}
 }
 
+/// What a sign-in failure says to the app. Only a session that really ended
+/// answers "sign in again": the app forgets its saved sign-in on that, so a
+/// failing database must not say it.
+impl From<leptoskit_auth::AuthError> for ApiError {
+	fn from(err: leptoskit_auth::AuthError) -> Self {
+		use leptoskit_auth::AuthError;
+		match err {
+			AuthError::Db(error) => error.into(),
+			AuthError::SignedOut => Self::auth_required(),
+			AuthError::Disabled => Self::forbidden("This account is disabled."),
+			AuthError::Locked { .. } => {
+				Self::forbidden("This account is locked. Try again later.")
+			}
+			AuthError::NotAllowed => Self::forbidden("This account can't sign in here."),
+			AuthError::RateLimited { .. } => {
+				Self {
+					status: StatusCode::TOO_MANY_REQUESTS,
+					..Self::validation("Too many attempts. Try again shortly.")
+				}
+			}
+			other => {
+				// A mail error can name the address it was for.
+				if matches!(other, AuthError::Mail(_)) {
+					eprintln!("sign-in error: an email couldn't be sent");
+				} else {
+					eprintln!("sign-in error: {other}");
+				}
+				Self::internal("Something went wrong on the server. Try again.")
+			}
+		}
+	}
+}
+
 impl IntoResponse for ApiError {
 	fn into_response(self) -> Response {
 		let mut body = serde_json::json!({
@@ -312,8 +345,7 @@ mod tests {
 	use super::*;
 	use crate::api::budget::{
 		BudgetMonthResponse, BudgetMonthSummaryWire, CategoryWire, EnvelopeMonthWire, EnvelopeWire,
-		GoalWire, TransactionLineWire, TransactionListItemWire, TransactionListResponse,
-		TransactionWire,
+		GoalWire,
 	};
 
 	fn lkw_headers() -> HeaderMap {
@@ -430,55 +462,51 @@ mod tests {
 		assert_eq!(decoded_val, expected_val);
 	}
 
-	fn transaction_page() -> TransactionListResponse {
-		TransactionListResponse {
-			items: vec![TransactionListItemWire {
-				transaction: TransactionWire {
-					id: "tx-1".into(),
-					entity_id: "ent-1".into(),
-					account_id: "acc-1".into(),
-					date: "2026-12-01T00:00:00Z".into(),
-					amount_minor: -1_250,
-					base_amount_minor: -1_250,
-					fx_rate: "1".into(),
-					fx_rate_date: "2026-12-01T00:00:00Z".into(),
-					fx_rate_source: "identity".into(),
-					kind: "standard".into(),
-					status: "cleared".into(),
-					flag: Some("blue".into()),
-					payee_id: Some("payee-1".into()),
-					description: "Tesco".into(),
-					memo: Some("Milk".into()),
-					revision: 2,
-					created_at: "2026-12-01T00:00:00Z".into(),
-					updated_at: "2026-12-01T00:00:00Z".into(),
+	/// A register page as the register answers it: a JSON value.
+	fn transaction_page() -> serde_json::Value {
+		serde_json::json!({
+			"items": [{
+				"transaction": {
+					"id": "tx-1",
+					"entityId": "ent-1",
+					"accountId": "acc-1",
+					"date": "2026-12-01T00:00:00Z",
+					"amountMinor": -1_250,
+					"baseAmountMinor": -1_250,
+					"fxRate": "1",
+					"fxRateDate": "2026-12-01T00:00:00Z",
+					"fxRateSource": "identity",
+					"kind": "standard",
+					"status": "cleared",
+					"flag": "blue",
+					"payeeId": "payee-1",
+					"description": "Tesco",
+					"memo": "Milk",
+					"revision": 2,
+					"createdAt": "2026-12-01T00:00:00Z",
+					"updatedAt": "2026-12-01T00:00:00Z",
 				},
-				account_currency_code: "GBP".into(),
-				account_name: "Current".into(),
-				payee_name: Some("Tesco".into()),
-				transfer_peer: None,
-				lines: vec![TransactionLineWire {
-					id: "line-1".into(),
-					transaction_id: "tx-1".into(),
-					amount_minor: -1_250,
-					base_amount_minor: -1_250,
-					envelope_id: Some("env-1".into()),
-					ledger_account_id: None,
-					tax_category_code: None,
-					business_use_percent: None,
-					sales_tax_minor: None,
-					memo: None,
-					sort_order: 0,
+				"accountCurrencyCode": "GBP",
+				"accountName": "Current",
+				"payeeName": "Tesco",
+				"transferPeer": null,
+				"lines": [{
+					"id": "line-1",
+					"transactionId": "tx-1",
+					"amountMinor": -1_250,
+					"baseAmountMinor": -1_250,
+					"envelopeId": "env-1",
+					"sortOrder": 0,
 				}],
 			}],
-			next_cursor: None,
-		}
+			"nextCursor": null,
+		})
 	}
 
 	#[test]
-	fn typed_transaction_page_roundtrips_directly_into_api_enums() {
+	fn a_register_page_decodes_into_the_api_enums() {
 		let page = transaction_page();
-		let lkw_bytes = encode_lkw_bytes(&page).expect("encode TransactionListResponse");
+		let lkw_bytes = encode_lkw_bytes(&page).expect("encode the page");
 		let decoded: openbudget_api::TransactionPage =
 			decode_body(&lkw_headers(), &Bytes::from(lkw_bytes))
 				.expect("decode into openbudget_api::TransactionPage");

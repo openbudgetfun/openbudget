@@ -37,7 +37,7 @@ async fn tool(book: &Book, name: &str, args: Value) -> Value {
 	let state = book.state.clone();
 	let context = ToolContext {
 		user_id: book.user,
-		entity_id: book.entity.id,
+		entity_id: Some(book.entity.id),
 		conversation_id: None,
 		can_propose: false,
 	};

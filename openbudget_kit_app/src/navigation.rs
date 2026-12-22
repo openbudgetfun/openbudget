@@ -194,8 +194,10 @@ pub(crate) async fn restore_session(session: session::Session, navigation: Navig
 	session
 		.restore(|outcome| {
 			async move {
-				if matches!(outcome, session::Restoration::Rejected)
-					&& navigation.current() == Route::Home
+				if matches!(
+					outcome,
+					session::Restoration::Rejected | session::Restoration::Unreachable
+				) && navigation.current() == Route::Home
 				{
 					navigation.replace(crate::routes::Login);
 				}

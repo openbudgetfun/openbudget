@@ -130,7 +130,13 @@ impl Pages {
 		let user_id = state
 			.resolve_user_token(token)
 			.await
-			.map_err(|_| Failure::SignIn)?;
+			.map_err(|error| {
+				if error.status.is_server_error() {
+					Failure::Unavailable
+				} else {
+					Failure::SignIn
+				}
+			})?;
 		let vid: Id<AgentView> = Id::from_uuid(id);
 		let view = AgentView::query()
 			.filter(|v| v.id.eq(vid) & v.user_id.eq(user_id))

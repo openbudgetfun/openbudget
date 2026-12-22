@@ -2,6 +2,7 @@
 use std::collections::HashMap;
 use std::sync::LazyLock;
 use std::sync::Mutex;
+use std::sync::PoisonError;
 
 use chrono::Datelike;
 use chrono::Duration;
@@ -75,7 +76,7 @@ pub(super) async fn latest(s: &BackendState, raw: &str) -> Result<Value> {
 pub(super) async fn fetch(index: &impl Index, base: &str, raw: &str, now: Time) -> Result<Value> {
 	let slug = slug(raw)?;
 	let key = (base.to_owned(), slug.clone());
-	if let Some((at, v)) = CACHE.lock().unwrap().get(&key)
+	if let Some((at, v)) = CACHE.lock().unwrap_or_else(PoisonError::into_inner).get(&key)
 		&& *at <= now
 		&& now - *at < Duration::hours(24)
 	{
@@ -99,7 +100,7 @@ pub(super) async fn fetch(index: &impl Index, base: &str, raw: &str, now: Time) 
 			)));
 		}
 		if let Some(v) = parse(&body, &slug, &month, now) {
-			let mut cache = CACHE.lock().unwrap();
+			let mut cache = CACHE.lock().unwrap_or_else(PoisonError::into_inner);
 			cache.retain(|_, (t, _)| now - *t < Duration::hours(24));
 			if cache.len() >= 1024 {
 				cache.clear()

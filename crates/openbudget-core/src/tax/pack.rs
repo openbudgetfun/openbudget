@@ -136,7 +136,9 @@ pub fn apply_tax_bands(base_minor: i64, bands: &[TaxBand], start_minor: i64) -> 
 				label: band.label.to_string(),
 				base_minor: slice,
 				rate_basis_points: band.rate_basis_points,
-				tax_minor: slice * band.rate_basis_points / 10_000,
+				// Wide, so no amount a budget can hold overflows.
+				tax_minor: (i128::from(slice) * i128::from(band.rate_basis_points) / 10_000)
+					as i64,
 			});
 		}
 		remaining -= slice;

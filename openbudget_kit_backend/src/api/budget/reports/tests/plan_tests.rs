@@ -534,7 +534,7 @@ async fn plan_orders_tied_envelopes_by_category_then_id() {
 		)
 		.await;
 	let planning = serde_json::to_value(
-		super::super::super::build_budget_month_json(&p.b.state, &p.b.e, 202606)
+		super::super::super::month_for(&p.b.state, &p.b.e, 202606)
 			.await
 			.unwrap(),
 	)

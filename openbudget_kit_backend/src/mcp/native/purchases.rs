@@ -1,61 +1,44 @@
 //! MCP is limited to reading, simulating and versioned draft saves.
 //! All variable strings (including seller data) stay in bound view data.
-use super::{
-	AccessLevel, AuthAccount, BackendState, Entity, Id, parse_id, project_err, run_project,
-	save_agent_view,
-};
-use chrono::{Duration, Utc};
+use super::{Call, entity_arg};
+use crate::api::codec::ApiError;
+use crate::api::project::run_project;
 use openbudget_money::format_minor_for_code;
 use serde_json::{Value, json};
 use std::fmt::Write;
 
-pub(super) async fn run(
-	state: &BackendState,
-	user: Id<AuthAccount>,
-	level: AccessLevel,
-	name: &str,
-	mut args: Value,
-) -> Result<Value, String> {
-	let request = args.as_object_mut().ok_or("Expected purchase arguments.")?;
-	let entity = request.remove("entityId").ok_or("Missing entityId.")?;
-	let eid = parse_id::<Entity>(entity.as_str().unwrap_or_default(), "entityId")
-		.map_err(|e| e.message)?;
+pub(super) const TOOLS: [&str; 3] = [
+	"list_purchase_decisions",
+	"compare_purchase",
+	"save_purchase_decision",
+];
+
+pub(super) async fn run(call: &Call<'_>, name: &str, mut args: Value) -> Result<Value, ApiError> {
+	let id = entity_arg(&args)?;
+	let request = args
+		.as_object_mut()
+		.ok_or_else(|| ApiError::validation("Expected purchase arguments."))?;
+	request.remove("entityId");
 	let action = match name {
 		"list_purchase_decisions" => "purchase.list",
 		"compare_purchase" if request.contains_key("decision") => "purchase.simulate",
 		"compare_purchase" => "purchase.open",
-		"save_purchase_decision" if matches!(level, AccessLevel::Read) => {
-			return Err("This tool requires Propose or Write access.".into());
+		_ => {
+			call.require_propose()?;
+			"purchase.save"
 		}
-		"save_purchase_decision" => "purchase.save",
-		_ => return Err("Unknown purchase operation.".into()),
 	};
-	let mut out = run_project(state, user, eid, action, args)
-		.await
-		.map_err(project_err)?;
+	let mut out = run_project(call.state, call.user, id, action, args).await?;
 	if name == "compare_purchase" && out["report"].is_object() {
 		let title = out["decision"]["title"]
 			.as_str()
-			.ok_or("Missing title.")?
+			.ok_or_else(|| ApiError::internal("Missing title."))?
 			.to_owned();
-		let (document, data) = view(&out["decision"], &out["report"])?;
-		let (id, url) = save_agent_view(
-			state,
-			user,
-			Some(eid),
-			&title,
-			&document,
-			&data,
-			Some("MCP"),
-		)
-		.await
-		.map_err(|e| e.message)?;
-		out["view"] = json!({"title":title,"document":document,"data":data});
-		out["viewId"] = json!(id.to_string());
-		out["url"] = json!(url);
-		out["expiresAt"] = json!((Utc::now() + Duration::days(30)).to_rfc3339());
+		let (document, data) = view(&out["decision"], &out["report"]).map_err(ApiError::internal)?;
+		call.show(&mut out, Some(id), &title, document, data).await?;
 		out["summaryText"] = json!(format!(
-			"Compare payment schedules for {title}. Unverified illustrations. View: {url}"
+			"Compare payment schedules for {title}. Unverified illustrations. View: {}",
+			out["url"].as_str().unwrap_or_default(),
 		));
 	}
 	Ok(out)

@@ -467,8 +467,8 @@ async fn suggest(state: &BackendState, user: User, v: &Value) -> Outcome<Value> 
 /// or this server cannot recognise its kind of page yet) says nothing about
 /// it and is tried again. A document that is itself unreadable (wrong type,
 /// too large, a damaged or empty PDF) is marked read once, as before.
-// PARITY-SEAM: `ExtractionError` carries only its message; match a typed
-// kind here once `receipts/extract.rs` exposes one.
+/// Whether a later try can succeed. `ExtractionError` carries only its
+/// message, so this reads the message.
 fn retryable(error: &extract::ExtractionError) -> bool {
 	["Receipt recognition timed out", "Receipt recognition is unavailable"]
 		.iter()

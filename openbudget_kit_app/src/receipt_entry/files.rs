@@ -88,6 +88,13 @@ fn clean_name(name: &str, mime: &str) -> String {
 }
 
 impl SelectedFile {
+	#[cfg_attr(
+		not(any(
+			test,
+			all(target_arch = "wasm32", any(feature = "web", feature = "native"))
+		)),
+		allow(dead_code)
+	)]
 	pub(crate) fn new(name: String, bytes: Vec<u8>) -> Result<Self, &'static str> {
 		Self::from_bytes(name, Arc::new(bytes))
 	}

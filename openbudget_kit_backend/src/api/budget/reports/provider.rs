@@ -260,10 +260,19 @@ pub(super) fn spawn(state: &BackendState) {
 		queue.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
 		loop {
 			queue.tick().await;
-			if let Some(day) = fx::next(&state)
-				&& let Err(error) = scheduled(&state, &CurrencyApi, Some(day), Utc::now()).await
-			{
-				eprintln!("background: fx-backfill failed ({})", error.code);
+			let Some(day) = fx::next(&state) else {
+				continue;
+			};
+			// A panic inside the fetch ends only this spawned task, not the loop.
+			let s = state.clone();
+			let fetched = tokio::spawn(async move {
+				scheduled(&s, &CurrencyApi, Some(day), Utc::now()).await
+			})
+			.await;
+			match fetched {
+				Ok(Ok(())) => {}
+				Ok(Err(error)) => eprintln!("background: fx-backfill failed ({})", error.code),
+				Err(_) => eprintln!("background: fx-backfill failed (panicked)"),
 			}
 		}
 	});

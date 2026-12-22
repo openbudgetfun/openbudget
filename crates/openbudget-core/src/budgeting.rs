@@ -1,6 +1,6 @@
 //! Zero-sum envelope budgeting math: `MonthKey`, sparse single-pass envelope
-//! folding (`fold_envelope_months` / `fold_envelope_month_range`), envelope
-//! goal funding math, and recurring date stepping.
+//! folding (`fold_envelope_months` / `fold_envelope_month_range`) and recurring
+//! date stepping.
 
 use std::collections::BTreeMap;
 use std::collections::HashMap;
@@ -43,29 +43,6 @@ pub fn next_month(month: i32) -> i32 {
 	} else {
 		year * 100 + m + 1
 	}
-}
-
-/// Previous calendar month before `YYYYMM`, or `None` at 190001.
-#[must_use]
-pub fn prev_month(month: i32) -> Option<i32> {
-	if month <= 190_001 {
-		return None;
-	}
-	let year = month / 100;
-	let m = month % 100;
-	if m <= 1 {
-		Some((year - 1) * 100 + 12)
-	} else {
-		Some(year * 100 + m - 1)
-	}
-}
-
-/// Whole months from `from` to `to` (inclusive when `to >= from`).
-#[must_use]
-pub fn months_between(from: i32, to: i32) -> i32 {
-	let (fy, fm) = (from / 100, from % 100);
-	let (ty, tm) = (to / 100, to % 100);
-	(ty - fy) * 12 + (tm - fm)
 }
 
 /// One sparse month's allocation and activity for an envelope.
@@ -344,38 +321,6 @@ fn range_checks_envelopes_and_totals_before_narrowing() {
 		)
 		.is_err()
 	);
-}
-
-/// Computes the underfunded minor units for an envelope goal in `month`.
-#[must_use]
-pub fn underfunded_for_goal(
-	kind: &str,
-	target_minor: i64,
-	target_month: Option<i32>,
-	current_month: i32,
-	balance: EnvelopeMonthBalance,
-) -> i64 {
-	if target_minor <= 0 {
-		return 0;
-	}
-	match kind {
-		"monthlyAllocation" | "monthly" => (target_minor - balance.allocated_minor).max(0),
-		"monthlySpending" | "neededForSpending" => {
-			let funded = balance.carryover_minor.max(0) + balance.allocated_minor;
-			(target_minor - funded).max(0)
-		}
-		"targetBalance" => (target_minor - balance.available_minor).max(0),
-		"targetBalanceByDate" => {
-			let remaining = (target_minor - balance.carryover_minor.max(0)).max(0);
-			let months_left = target_month
-				.map(|tm| (months_between(current_month, tm) + 1).max(1))
-				.unwrap_or(1) as i64;
-			// Ceiling division so the goal finishes on time.
-			let monthly_needed = (remaining + months_left - 1) / months_left;
-			(monthly_needed - balance.allocated_minor).max(0)
-		}
-		_ => (target_minor - balance.allocated_minor).max(0),
-	}
 }
 
 /// Steps a recurring schedule date forward by one interval.

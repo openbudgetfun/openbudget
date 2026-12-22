@@ -91,26 +91,6 @@ pub(crate) fn role_label(role: &str) -> &'static str {
 	}
 }
 
-/// The link that accepts an invitation, as the app reads it
-/// (`components/people.rs`).
-pub(crate) fn join_url(public_origin: &str, token: &str) -> String {
-	let token: String = token
-		.bytes()
-		.map(|b| {
-			match b {
-				b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
-					(b as char).to_string()
-				}
-				_ => format!("%{b:02X}"),
-			}
-		})
-		.collect();
-	format!(
-		"{}/join?invite={token}",
-		public_origin.trim_end_matches('/')
-	)
-}
-
 /// An invitation to join a shared budget, worded as the earlier server's.
 ///
 /// `budget` and `inviter` are names people typed: they are reduced to one
@@ -144,55 +124,6 @@ pub(crate) fn invite(
 		reply_to: None,
 		subject,
 		text: format!("{}\n", lines.join("\n")),
-	}
-}
-
-// PARITY-SEAM: `api/budget.rs` ("member", "createInvite") belongs to the
-// household workstream. After the invite row is inserted, when the request
-// named an email, it should call:
-//
-//     let sent = crate::mail::reminders::send_invite(state, email, &entity.name, &role, &raw_token, inviter).await;
-//
-// and answer `"emailSent": sent`, as the earlier server did. A failed or
-// unconfigured send leaves the invite in place (the inviter can still share
-// the link).
-/// Sends an invitation. `false` when mail is not configured, the address is
-/// not one, or the provider refused: the invite stands either way.
-#[cfg_attr(
-	not(test),
-	allow(
-		dead_code,
-		reason = "called once the household seam above is connected"
-	)
-)]
-pub(crate) async fn send_invite(
-	state: &crate::BackendState,
-	email: &str,
-	budget: &str,
-	role: &str,
-	token: &str,
-	inviter: Option<&str>,
-) -> bool {
-	let Some(mailer) = state.auth_mailer.as_ref() else {
-		return false;
-	};
-	let to = email.trim().to_ascii_lowercase();
-	if !valid_recipient(&to) {
-		return false;
-	}
-	let mail = invite(
-		to,
-		budget,
-		role,
-		&join_url(&state.public_origin, token),
-		inviter,
-	);
-	match mailer.send(mail).await {
-		Ok(()) => true,
-		Err(_) => {
-			eprintln!("mail: an invitation could not be sent");
-			false
-		}
 	}
 }
 
@@ -232,18 +163,6 @@ mod tests {
 		);
 		assert!(nobody.subject.starts_with("Someone invited you"));
 		assert!(nobody.text.contains("as an editor."));
-	}
-
-	#[test]
-	fn join_links_match_the_app_and_encode_the_token() {
-		assert_eq!(
-			join_url("https://openbudget.test/", "obi_abc"),
-			"https://openbudget.test/join?invite=obi_abc"
-		);
-		assert_eq!(
-			join_url("https://x.example", "a&b=c"),
-			"https://x.example/join?invite=a%26b%3Dc"
-		);
 	}
 
 	#[test]

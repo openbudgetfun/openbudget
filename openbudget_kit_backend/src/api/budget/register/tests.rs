@@ -4,8 +4,14 @@ use super::*;
 use futures_util::future::join_all;
 use openbudget_db::AuditEvent;
 use openbudget_db::Db;
+use openbudget_db::NewAccount;
+use openbudget_db::NewCategory;
+use openbudget_db::NewEntity;
+use openbudget_db::NewEntityMember;
+use openbudget_db::NewEnvelope;
 use openbudget_db::NewFxRate;
 use openbudget_db::NewLedgerPeriodLock;
+use openbudget_db::NewRecurringTransaction;
 
 const DATE: &str = "2026-03-10";
 const MAX: i64 = MAX_SAFE_MINOR;
@@ -578,7 +584,7 @@ async fn register_updates_envelope_activity_in_base_units() {
 			json!({"lines":[coded(-1000,f.env)]}),
 		))
 		.await;
-	let month = build_budget_month_json(&f.state, &e, 202603).await.unwrap();
+	let month = month_for(&f.state, &e, 202603).await.unwrap();
 	assert_eq!(month.envelopes[0].activity_minor, -800);
 	f.tx(
 		"update",
@@ -591,10 +597,10 @@ async fn register_updates_envelope_activity_in_base_units() {
 		),
 	)
 	.await;
-	let month = build_budget_month_json(&f.state, &e, 202603).await.unwrap();
+	let month = month_for(&f.state, &e, 202603).await.unwrap();
 	assert_eq!(month.envelopes[0].activity_minor, -200);
 	f.tx("delete", txid(tid(&t))).await;
-	let month = build_budget_month_json(&f.state, &e, 202603).await.unwrap();
+	let month = month_for(&f.state, &e, 202603).await.unwrap();
 	assert_eq!(month.envelopes[0].activity_minor, 0);
 	f.balance(usd, 0).await;
 }

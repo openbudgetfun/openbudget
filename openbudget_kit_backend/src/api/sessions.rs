@@ -29,8 +29,7 @@ pub(super) async fn signed_in(state: &BackendState, headers: &HeaderMap) -> Resu
 	state
 		.auth
 		.resolve(&SessionToken::new(raw))
-		.await
-		.map_err(|_| ApiError::auth_required())?
+		.await?
 		.ok_or_else(ApiError::auth_required)
 }
 

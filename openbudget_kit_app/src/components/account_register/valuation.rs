@@ -79,7 +79,6 @@ pub(super) fn preview(ctx: &Context, code: &str, minor: i64, date: String) -> Op
 			calm::error_retry(En.tracking_quote_error(), move || retry.update(|n| *n += 1))
 		}
 	};
-	// PARITY-SEAM: account.create must convert the opening transaction at the dated rate.
 	Some(
 		View()
 			.class("gap-1")
@@ -412,7 +411,7 @@ pub(super) fn page(ctx: &Context, account: &Account, id: &str) -> Element {
 			if rows.is_empty() {
 				panel = panel.child(Text(En.tracking_empty()))
 			}
-			// PARITY-SEAM: setValuation and deleteValuation should refresh the cached balance from the newest date.
+			// The newest valuation is the balance; say so while the two differ.
 			if rows.first().map_or(0, |r| r.value_minor) != account.balance_minor {
 				panel = panel.child(
 					Text(if rows.is_empty() {

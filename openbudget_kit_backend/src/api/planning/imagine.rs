@@ -450,7 +450,7 @@ fn simulate(
 			.find(|i| i["id"] == *id)
 			.ok_or_else(|| ApiError::validation(format!("There is no idea \"{id}\".")))?;
 		fallback = Some(text(idea, "question")?.to_string());
-		ids = decode::<Vec<String>>(&idea["sourceIds"])?;
+		ids = field::<Vec<String>>(idea, "sourceIds")?;
 		changes.push(idea_change(idea, r, rates, &mut notes)?);
 	}
 	changes.extend_from_slice(&r.changes);
@@ -701,8 +701,8 @@ pub(super) async fn handle(s: &BackendState, e: &Entity, m: &str, v: &Value) -> 
 		scottish: false,
 	};
 	if matches!(m, "takeHome" | "estimateTakeHome") {
-		let n = range(decode(&v["grossAnnualMinor"])?, "Pay", 0, MAX)?;
-		let w = decode::<Option<Work>>(&v["work"])?.unwrap_or_default();
+		let n = range(field(v, "grossAnnualMinor")?, "Pay", 0, MAX)?;
+		let w = field::<Option<Work>>(v, "work")?.unwrap_or_default();
 		return Ok(pay_view(
 			e,
 			rules,
@@ -752,7 +752,7 @@ pub(super) async fn handle(s: &BackendState, e: &Entity, m: &str, v: &Value) -> 
 	if !matches!(m, "future" | "save") {
 		return Err(ApiError::not_found("Unknown imagine method"));
 	}
-	let mut request: ImagineRequest = decode(&v["request"])?;
+	let mut request: ImagineRequest = field(v, "request")?;
 	rules.scottish = request.scottish.unwrap_or(false);
 	let result = simulate(e, &b, &request, rules, &rates)?;
 	if m == "future" {

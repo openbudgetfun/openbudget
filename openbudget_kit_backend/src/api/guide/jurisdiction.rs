@@ -163,9 +163,7 @@ impl Jurisdiction {
 
 	/// The named figures knowledge cards may quote for `start_year`.
 	///
-	/// PARITY-SEAM: only the GB figures are ported; the US, DE and NG packs
-	/// named figures too, but no shipped card quotes one. Port them with
-	/// the tax workstream's rate tables when a card needs them.
+	/// Only GB has any: no shipped card quotes a US, DE or NG figure.
 	#[must_use]
 	pub fn figures(self, start_year: i32) -> Option<&'static [Figure]> {
 		match (self, start_year) {

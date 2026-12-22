@@ -1,68 +1,47 @@
-//! 100% native LeptosKit in-process MCP gateway — zero external proxy hops.
+//! The in-process gateway behind `/mcp`: every tool, prompt and resource of
+//! `catalog.json`, answered from [`BackendState`] with no proxy hop.
 //!
-//! Runs directly inside OpenBudget's Rust binary against `BackendState`
-//! (`openbudget_db`, `openbudget_core`, `leptoskit_auth`, `leptoskit_idp`),
-//! serving all 65 MCP tools, 7 prompts (including `cut_spending`), and
-//! 22 knowledge & brief resources in sub-millisecond in-process latency.
-
-use std::collections::BTreeMap;
-use std::collections::HashMap;
+//! An outside AI app gets the figures, checks and guardrails the app and its
+//! Money guide get, because the tools run the same code: the guide's shared
+//! tools ([`crate::api::guide::tools::shared`]), the routes' own handlers for
+//! reads and writes, and the planning, tax and project engines. Nothing here
+//! works a figure out for itself.
 
 use async_trait::async_trait;
+use chrono::Duration;
 use chrono::Utc;
 use leptoskit_auth::Account as AuthAccount;
-use openbudget_core::budgeting::EnvelopeMonthAmounts;
-use openbudget_core::budgeting::fold_envelope_months;
-use openbudget_core::budgeting::month_key_of;
-use openbudget_core::guidance::GUIDANCE_DISCLAIMER;
-use openbudget_core::guidance::SPENDING_CUTS_EMAIL_PRIVACY_NOTE;
-use openbudget_core::notices::FeePayment;
-use openbudget_core::notices::NoticeKind;
-use openbudget_core::notices::NoticeStatus;
-use openbudget_core::notices::TrackedNotice;
-use openbudget_core::notices::review_fines_and_fees;
-use openbudget_core::planning::estimate_monthly_take_home_minor;
-use openbudget_core::planning::forecast_what_if;
-use openbudget_core::planning::monthly_loan_payment_minor;
-use openbudget_core::spending_cuts::SpendingCutsReview;
-use openbudget_db::Account;
 use openbudget_db::AgentProposal;
-use openbudget_db::Category;
 use openbudget_db::Entity;
-use openbudget_db::EntityMember;
-use openbudget_db::Envelope;
-use openbudget_db::EnvelopeGoal;
 use openbudget_db::Id;
-use openbudget_db::LifeGoal;
-use openbudget_db::LifePreference;
-use openbudget_db::MonthlyAllocation;
-use openbudget_db::Notice;
-use openbudget_db::Payee;
-use openbudget_db::RecurringTransaction;
-use openbudget_db::Transaction;
 use serde_json::Value;
 use serde_json::json;
 
-use crate::api::agent::apply_proposal_record;
-use crate::api::agent::create_proposal;
-use crate::api::agent::proposal_json;
+use crate::api::agent::MAX_VIEW_TITLE_CHARS;
+use crate::api::agent::VIEW_LIFETIME_DAYS;
 use crate::api::agent::save_agent_view;
-use crate::api::project::ProjectRunError;
-use crate::api::project::run_project;
-
-mod purchases;
-mod writes;
-use crate::api::spending_cuts::compute_review_for_entity;
-use crate::api::spending_cuts::set_target_for_entity;
+use crate::api::codec::ApiError;
+use crate::api::guide;
+use crate::api::guide::tools::ToolContext;
 use crate::api::state::BackendState;
+use crate::api::state::Reach;
 use crate::api::state::RoleLevel;
-use crate::api::state::account_in;
-use crate::api::state::envelope_in;
+use crate::api::state::as_connection;
+use crate::api::state::budget_granted;
+use crate::api::state::outside_reach;
 use crate::api::state::parse_id;
 use crate::mcp::AccessLevel;
 use crate::mcp::gateway::Gateway;
 use crate::mcp::gateway::GatewayError;
-use crate::mcp::knowledge;
+
+mod imagine;
+mod projects;
+mod prompts;
+mod purchases;
+mod reads;
+mod spending_cuts;
+mod what_if;
+mod writes;
 
 struct ResolvedCaller {
 	user_id: Id<AuthAccount>,
@@ -73,7 +52,44 @@ struct ResolvedCaller {
 	client_name: Option<String>,
 	level: AccessLevel,
 	/// The budgets the caller may reach, set around everything it runs.
-	reach: crate::api::state::Reach,
+	reach: Reach,
+}
+
+impl ResolvedCaller {
+	/// The app to credit on what this caller saves.
+	fn app(&self) -> Option<App<'_>> {
+		match self.auth {
+			"oauth" => self.client_id.as_deref().map(App::OAuth),
+			_ => self.client_name.as_deref().map(App::Token),
+		}
+	}
+}
+
+/// The AI app behind a call, for the label on a saved view.
+#[derive(Clone, Copy, Debug)]
+pub enum App<'a> {
+	/// A personal access token, by the name the person gave it.
+	Token(&'a str),
+	/// A connected app, by its OAuth client id.
+	OAuth(&'a str),
+}
+
+impl App<'_> {
+	/// The name the person knows the app by. A connected app's registered
+	/// name is read only when something is saved, so other calls do not pay
+	/// for it.
+	async fn name(self, state: &BackendState) -> Option<String> {
+		match self {
+			Self::Token(name) => Some(name.to_owned()),
+			Self::OAuth(client_id) => leptoskit_idp::Client::query()
+				.filter(|client| client.client_id.eq(client_id.to_owned()))
+				.first(&state.db)
+				.await
+				.ok()
+				.flatten()
+				.map(|client| client.name),
+		}
+	}
 }
 
 /// In-process native LeptosKit MCP gateway backed directly by `BackendState`.
@@ -158,13 +174,73 @@ fn scopes_for(level: AccessLevel) -> Vec<String> {
 	scopes
 }
 
+fn bad_params(message: &str) -> GatewayError {
+	GatewayError::Rpc {
+		code: -32602,
+		message: message.to_owned(),
+	}
+}
+
+fn text_param<'a>(params: &'a Value, key: &str) -> Result<&'a str, GatewayError> {
+	params
+		.get(key)
+		.and_then(Value::as_str)
+		.ok_or_else(|| bad_params(&format!("{key} is required")))
+}
+
+/// A tool's answer. The text block carries the same JSON as
+/// `structuredContent`, which clients that read only text need, less the
+/// `view`: its document and data are drawn in the widget and would only
+/// repeat the figures.
+fn tool_answer(structured: Value) -> Value {
+	let text = match structured.as_object() {
+		Some(fields) if fields.contains_key("view") => {
+			let mut brief = fields.clone();
+			brief.remove("view");
+			Value::Object(brief).to_string()
+		}
+		_ => structured.to_string(),
+	};
+	json!({
+		"content": [{ "type": "text", "text": text }],
+		"structuredContent": structured,
+		"isError": false,
+	})
+}
+
+/// A tool that refused or failed, as a result the model can read and correct
+/// rather than a protocol error. What went wrong inside the server stays in
+/// its log.
+fn tool_failure(name: &str, error: &ApiError) -> Value {
+	let message = if error.status.is_server_error() {
+		eprintln!("MCP tool {name} failed: {}", error.message);
+		"Something went wrong on the server. Try again."
+	} else {
+		error.message.as_str()
+	};
+	json!({
+		"content": [{ "type": "text", "text": message }],
+		"isError": true,
+	})
+}
+
+/// A prompt or resource error in protocol terms.
+fn rpc_error(error: ApiError) -> GatewayError {
+	if error.status.is_server_error() {
+		eprintln!("MCP read failed: {}", error.message);
+		return GatewayError::Unavailable;
+	}
+	bad_params(&error.message)
+}
+
 #[async_trait]
 impl Gateway for NativeGateway {
 	async fn send(&self, token: &str, method: &str, params: Value) -> Result<Value, GatewayError> {
 		let caller = self.resolve_caller(token).await?;
+		let (state, user, level) = (&self.state, caller.user_id, caller.level);
 		match method {
 			"caller/get" => Ok(json!({
-				"userId": caller.user_id.to_string(),
+				"userId": user.to_string(),
 				"scopes": caller.scopes,
 				"grantId": caller.grant_id,
 				"auth": caller.auth,
@@ -172,61 +248,45 @@ impl Gateway for NativeGateway {
 				"clientName": caller.client_name,
 			})),
 			"tools/call" => {
-				let name = params
-					.get("name")
-					.and_then(Value::as_str)
-					.ok_or_else(|| GatewayError::Rpc {
-						code: -32602,
-						message: "tool name is required".to_owned(),
-					})?;
+				let name = text_param(&params, "name")?;
 				let arguments = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
-				let structured = crate::api::state::as_connection(
+				let answer = as_connection(
 					caller.reach.clone(),
-					// Boxed: the tool futures are large, and the scope wraps them.
-					Box::pin(run_native_tool(&self.state, caller.user_id, caller.level, name, arguments)),
+					run_native_tool(state, user, level, caller.app(), name, arguments),
 				)
-				.await
-				.map_err(|msg| GatewayError::Rpc {
-					code: -32602,
-					message: msg,
-				})?;
-				let summary_text = structured
-					.get("summaryText")
-					.and_then(Value::as_str)
-					.map(str::to_owned)
-					.unwrap_or_else(|| {
-						serde_json::to_string_pretty(&structured).unwrap_or_default()
-					});
-				Ok(json!({
-					"content": [{ "type": "text", "text": summary_text }],
-					"structuredContent": structured,
-					"isError": false,
-				}))
+				.await;
+				Ok(match answer {
+					Ok(structured) => tool_answer(structured),
+					Err(error) => tool_failure(name, &error),
+				})
 			}
 			"prompts/get" => {
-				let name = params
-					.get("name")
-					.and_then(Value::as_str)
-					.unwrap_or("money_guide");
+				let name = text_param(&params, "name")?;
 				let arguments = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
-				crate::api::state::as_connection(caller.reach.clone(), async {
-					Ok(render_prompt(name, &arguments))
-				})
-				.await
-			}
-			"resources/read" => {
-				let uri = params
-					.get("uri")
-					.and_then(Value::as_str)
-					.ok_or_else(|| GatewayError::Rpc {
-						code: -32602,
-						message: "uri is required".to_owned(),
-					})?;
-				crate::api::state::as_connection(
+				as_connection(
 					caller.reach.clone(),
-					Box::pin(read_resource(&self.state, caller.user_id, uri)),
+					Box::pin(prompts::render(state, user, level, name, &arguments)),
 				)
 				.await
+				.map_err(rpc_error)
+			}
+			"resources/read" => {
+				let uri = text_param(&params, "uri")?;
+				let not_found = || GatewayError::Rpc {
+					code: -32002,
+					message: format!("Resource not found: {uri}"),
+				};
+				as_connection(
+					caller.reach.clone(),
+					Box::pin(prompts::read(state, user, level, uri)),
+				)
+				.await
+				.map_err(|error| {
+					// Someone else's budget reads as missing, like one that
+					// does not exist.
+					if error.status.is_server_error() { rpc_error(error) } else { not_found() }
+				})?
+				.ok_or_else(not_found)
 			}
 			other => Err(GatewayError::Rpc {
 				code: -32601,
@@ -243,1610 +303,200 @@ fn s_opt<'a>(v: &'a Value, k: &str) -> Option<&'a str> {
 		.filter(|s| !s.is_empty())
 }
 
-fn currency_symbol(code: &str) -> &'static str {
-	match code.to_uppercase().as_str() {
-		"GBP" => "£",
-		"USD" => "$",
-		"EUR" => "€",
-		"NGN" => "₦",
-		"JPY" => "¥",
-		_ => "",
-	}
+fn entity_arg(args: &Value) -> Result<Id<Entity>, ApiError> {
+	guide::tools::require_uuid(args, "entityId")
 }
 
-/// Shapes a tax method's answer as a tool result: the same figures, plus
-/// the guidance disclaimer and a one-line summary.
-fn tax_tool_result(method: &str, out: Value) -> Value {
-	match method {
-		"getReport" | "getSummary" => {
-			let mut out = out;
-			let currency = out["currencyCode"].as_str().unwrap_or_default().to_owned();
-			let summary = if method == "getReport" {
-				format!(
-					"Tax estimate ({} {}): total liability {}. {}",
-					out["jurisdiction"].as_str().unwrap_or_default(),
-					out["yearLabel"].as_str().unwrap_or_default(),
-					format_minor(out["totalLiabilityMinor"].as_i64().unwrap_or(0), &currency),
-					GUIDANCE_DISCLAIMER
-				)
-			} else {
-				format!(
-					"Tax summary ({}): income {}, expenses {}. {}",
-					out["yearLabel"].as_str().unwrap_or_default(),
-					format_minor(out["totalIncomeMinor"].as_i64().unwrap_or(0), &currency),
-					format_minor(out["totalExpenseMinor"].as_i64().unwrap_or(0), &currency),
-					GUIDANCE_DISCLAIMER
-				)
-			};
-			if let Value::Object(map) = &mut out {
-				map.insert("disclaimer".into(), json!(GUIDANCE_DISCLAIMER));
-				map.insert("summaryText".into(), json!(summary));
-			}
-			out
+/// `title` cut to what a saved view allows.
+fn clip(title: &str) -> String {
+	title.trim().chars().take(MAX_VIEW_TITLE_CHARS).collect()
+}
+
+/// One tool call: whose it is, what it may do and which app made it.
+#[derive(Clone, Copy)]
+struct Call<'a> {
+	state: &'a BackendState,
+	user: Id<AuthAccount>,
+	level: AccessLevel,
+	app: Option<App<'a>>,
+}
+
+impl Call<'_> {
+	fn require_propose(&self) -> Result<(), ApiError> {
+		if matches!(self.level, AccessLevel::Read) {
+			return Err(ApiError::forbidden("This tool requires Propose or Write access."));
 		}
-		"listDeadlines" => {
-			let count = out.as_array().map_or(0, Vec::len);
-			json!({
-				"deadlines": out,
-				"disclaimer": GUIDANCE_DISCLAIMER,
-				"summaryText": format!("{count} tax deadline(s) in the next twelve months."),
-			})
+		Ok(())
+	}
+
+	fn require_write(&self) -> Result<(), ApiError> {
+		if !matches!(self.level, AccessLevel::Write) {
+			return Err(ApiError::forbidden("This tool requires Write access."));
 		}
-		_ => {
-			let count = out.as_array().map_or(0, Vec::len);
-			json!({
-				"categories": out,
-				"summaryText": format!("{count} tax categories are available."),
-			})
-		}
+		Ok(())
+	}
+
+	/// Saves a view and adds its id, link, expiry and content to `out`.
+	async fn show(
+		&self,
+		out: &mut Value,
+		entity: Option<Id<Entity>>,
+		title: &str,
+		document: String,
+		data: Value,
+	) -> Result<(), ApiError> {
+		let app = match self.app {
+			Some(app) => app.name(self.state).await,
+			None => None,
+		};
+		let (id, url) = save_agent_view(
+			self.state,
+			self.user,
+			entity,
+			title,
+			&document,
+			&data,
+			app.as_deref(),
+		)
+		.await?;
+		let expires = Utc::now() + Duration::days(VIEW_LIFETIME_DAYS);
+		out["viewId"] = json!(id.to_string());
+		out["url"] = json!(url);
+		out["expiresAt"] = json!(expires.to_rfc3339());
+		out["view"] = json!({ "title": title, "document": document, "data": data });
+		Ok(())
 	}
 }
 
-fn format_minor(amount_minor: i64, currency_code: &str) -> String {
-	let sym = currency_symbol(currency_code);
-	let sign = if amount_minor < 0 { "-" } else { "" };
-	let abs = amount_minor.unsigned_abs();
-	if currency_code.eq_ignore_ascii_case("JPY") {
-		if sym.is_empty() {
-			format!("{sign}{abs} {currency_code}")
-		} else {
-			format!("{sign}{sym}{abs}")
-		}
-	} else if sym.is_empty() {
-		format!("{sign}{}.{:02} {currency_code}", abs / 100, abs % 100)
-	} else {
-		format!("{sign}{sym}{}.{:02}", abs / 100, abs % 100)
-	}
-}
-
-/// Builds the interactive `leptoskit_agent_ui` view for `review_spending_cuts`.
-/// All user-supplied strings stay inside `data` (never interpolated into markdown).
-fn build_spending_cuts_view(review: &SpendingCutsReview) -> (String, Value) {
-	let sym = currency_symbol(&review.currency_code);
-	let sym_attr = if sym.is_empty() { "" } else { sym };
-	let document = format!(
-		r#"# Monthly Spending Cuts — {{entityName}}
-
-Amounts in {{currencyCode}}.
-
-<Row equal>
-
-<Stat label="Saved from spending / mo" value={{savedPerMonth}} format="money" symbol="{sym_attr}" />
-<Stat label="Monthly cut target" value={{monthlyTarget}} format="money" symbol="{sym_attr}" />
-<Stat label="Remaining gap / mo" value={{remainingGap}} format="money" symbol="{sym_attr}" />
-<Stat label="Potential cuts surfaced" value={{potentialCuts}} format="money" symbol="{sym_attr}" />
-
-</Row>
-
-<Chart type="bar" title="Baseline vs recent 30-day spending" labels={{barLabels}} format="money" symbol="{sym_attr}">
-  <Series name="Monthly spend" values={{barValues}} />
-</Chart>
-
-<Callout kind="note" title="Findings summary">
-
-Recurring charges spotted: {{recurringCount}}. Possible duplicate or overlapping charges: {{duplicateCount}}. Frequent habit merchants: {{frequentCount}}.
-
-</Callout>
-
-<Callout kind="note" title="Email privacy boundary">
-
-OpenBudget never connects to your email or reads your inbox. An email-enabled AI app connected over MCP can cross-check the returned merchant names and dates against your inbox on your side. This is guidance, not regulated financial advice.
-
-</Callout>
-"#
-	);
-
-	let scale = if review.currency_code.eq_ignore_ascii_case("JPY") {
-		1.0
-	} else {
-		100.0
-	};
-	let to_major = |m: i64| (m as f64) / scale;
-	let target_minor = review
-		.progress
-		.target
-		.as_ref()
-		.map_or(0, |t| t.monthly_target_minor);
-
-	let data = json!({
-		"entityName": review.entity_name,
-		"currencyCode": review.currency_code,
-		"savedPerMonth": to_major(review.progress.saved_per_month_minor),
-		"monthlyTarget": to_major(target_minor),
-		"remainingGap": to_major(review.progress.remaining_gap_minor),
-		"potentialCuts": to_major(review.progress.potential_monthly_cuts_minor),
-		"barLabels": ["Baseline / mo", "Recent 30d"],
-		"barValues": [
-			to_major(review.progress.baseline_monthly_spend_minor),
-			to_major(review.progress.recent_monthly_spend_minor),
-		],
-		"recurringCount": review.recurring_charges.len(),
-		"duplicateCount": review.possible_duplicates.len(),
-		"frequentCount": review.frequent_spend.len(),
-	});
-
-	(document, data)
-}
-
-fn project_err(err: ProjectRunError) -> String {
-	match err {
-		ProjectRunError::NotFound(m) => m.to_owned(),
-		ProjectRunError::Forbidden(m)
-		| ProjectRunError::Validation(m)
-		| ProjectRunError::Internal(m) => m,
-	}
-}
-
-/// Builds the interactive `leptoskit_agent_ui` view for `forecast_project`.
-/// Only fixed identifiers enter the document; labels, currency and figures live in `data`.
-fn build_project_report_view(plan: &Value, report: &Value) -> Result<(String, String, Value), String> {
-	let title = plan["title"]
-		.as_str()
-		.ok_or_else(|| "Missing project title.".to_owned())?
-		.to_owned();
-	let currency = plan["currency"]
-		.as_str()
-		.ok_or_else(|| "Missing project currency.".to_owned())?;
-	let unit = openbudget_money::currency_for_code(currency)
-		.ok_or_else(|| "Unsupported project currency.".to_owned())?;
-	let scale = 10_f64.powi(i32::from(unit.decimals));
-	let major = |v: &Value| -> f64 { (v.as_i64().unwrap_or_default() as f64) / scale };
-
-	let mut paths = vec!["baseline", "staged"];
-	let mut names = vec![
-		json!("Baseline"),
-		plan["scenario"].clone(),
-	];
-	if report.get("cash").is_some_and(Value::is_object) {
-		paths.push("cash");
-		names.push(json!("Cash now"));
-	}
-	if report.get("deferred").is_some_and(Value::is_object) {
-		paths.push("deferred");
-		names.push(json!("Deferred"));
-	}
-
-	let mut data = serde_json::Map::new();
-	data.insert("title".to_owned(), json!(title));
-	data.insert("currency".to_owned(), json!(currency));
-	data.insert("symbol".to_owned(), json!(unit.symbol));
-	data.insert("options".to_owned(), json!(paths));
-	data.insert("names".to_owned(), Value::Array(names));
-	data.insert("buffer".to_owned(), json!(major(&plan["bufferMinor"])));
-	data.insert("review".to_owned(), json!(report["openingReview"].as_str().unwrap_or("")));
-	data.insert(
-		"warning".to_owned(),
-		json!(report.get("warning").and_then(Value::as_str).unwrap_or("")),
-	);
-
-	if let Some(payoff) = report.get("deferred").and_then(Value::as_object) {
-		data.insert("due".to_owned(), plan["deferred"]["due"].clone());
-		data.insert("clear".to_owned(), plan["deferred"]["clear"].clone());
-		data.insert(
-			"fee".to_owned(),
-			json!(major(&plan["deferred"]["feeMinor"])),
-		);
-		data.insert("interest".to_owned(), json!(major(&payoff["interestMinor"])));
-		data.insert("payoff".to_owned(), json!(major(&payoff["payoffMinor"])));
-	}
-
-	let mut doc = String::from(
-		"# {title}\n\n<Var name=\"path\" value=\"staged\" />\n\n<Choice bind=\"path\" options={options} labels={names} label=\"Compare assumptions\" />\n\n",
-	);
-
-	for key in &paths {
-		let path = &report[*key];
-		let rows = path["rows"].as_array().map(Vec::as_slice).unwrap_or_default();
-		let mut dates = Vec::with_capacity(rows.len() + 1);
-		dates.push(plan["start"].clone());
-		let mut cash = Vec::with_capacity(rows.len() + 1);
-		cash.push(json!(major(&plan["openingMinor"])));
-		for r in rows {
-			dates.push(r["date"].clone());
-			cash.push(json!(major(&r["cashMinor"])));
-		}
-		let deadline = path
-			.get("firstBreach")
-			.filter(|v| !v.is_null())
-			.unwrap_or(&path["lowDate"])
-			.clone();
-		data.insert(
-			(*key).to_owned(),
-			json!({
-				"low": major(&path["lowMinor"]),
-				"date": path["lowDate"],
-				"gap": major(&path["gapMinor"]),
-				"end": major(&path["endMinor"]),
-				"deadline": deadline,
-				"dates": dates,
-				"cash": cash,
-			}),
-		);
-		doc.push_str(&format!(
-			"<Show when={{path == \"{key}\"}}>\n\n\
-			 <Row equal>\n\n\
-			 <Stat label=\"Lowest cash\" value={{{key}.low}} format=\"money\" symbol={{symbol}} />\n\n\
-			 <Stat label=\"Buffer shortfall\" value={{{key}.gap}} format=\"money\" symbol={{symbol}} />\n\n\
-			 <Stat label=\"Closing cash\" value={{{key}.end}} format=\"money\" symbol={{symbol}} />\n\n\
-			 </Row>\n\n\
-			 Low on {{{key}.date}} · Buffer {{money(buffer, symbol)}} · {{currency}}\n\n\
-			 <Show when={{{key}.gap > 0}}>\n\n\
-			 <Callout kind=\"warning\">\n\n\
-			 Bring in {{money({key}.gap, symbol)}} more or reduce costs by that amount before the first gap on {{{key}.deadline}}.\n\n\
-			 </Callout>\n\n\
-			 </Show>\n\n\
-			 <Chart type=\"line\" title=\"Cash after each payment\" labels={{{key}.dates}} format=\"money\" symbol={{symbol}}>\n  \
-			 <Series name=\"Running cash\" values={{{key}.cash}} />\n\
-			 </Chart>\n\n\
-			 </Show>\n\n"
-		));
-	}
-
-	if report.get("deferred").is_some_and(Value::is_object) {
-		doc.push_str(
-			"Deferred payment due {due}, clearing {clear}. Payoff {money(payoff, symbol)} includes {money(fee, symbol)} fees and {money(interest, symbol)} late interest.\n\n",
-		);
-	}
-	doc.push_str(
-		"{review}\n\n{warning}\n\nGuidance only. Costs clear before same-day income. Switching here leaves the project and budget unchanged.\n",
-	);
-
-	Ok((title, doc, Value::Object(data)))
-}
-
-/// Runs any of OpenBudget's native MCP tools directly against `BackendState`.
-/// Heap-pins the large tool-dispatch future so debug-mode Tokio test threads
-/// (2 MiB stack) never overflow when invoking MCP tools through Axum.
+/// Runs one tool of the catalogue for `user_id` at `level`. `app` is the AI
+/// app that asked; the in-app guide has none.
+///
+/// The dispatch future is boxed: it is large, and debug-build test threads
+/// have a small stack.
+///
+/// # Errors
+///
+/// A refusal the model can act on (a bad argument, a missing record, not
+/// enough access), or a server error.
 pub async fn run_native_tool(
 	state: &BackendState,
 	user_id: Id<AuthAccount>,
 	level: AccessLevel,
+	app: Option<App<'_>>,
 	name: &str,
 	args: Value,
-) -> Result<Value, String> {
-	Box::pin(run_native_tool_inner(state, user_id, level, name, args)).await
+) -> Result<Value, ApiError> {
+	let call = Call {
+		state,
+		user: user_id,
+		level,
+		app,
+	};
+	Box::pin(dispatch(call, name, args)).await
 }
 
-async fn run_project_tool(
-	state: &BackendState,
-	user_id: Id<AuthAccount>,
-	level: AccessLevel,
-	name: &str,
-	args: Value,
-) -> Result<Value, String> {
-	match name {
-		"project_baseline" => {
-			let eid = parse_id::<Entity>(s_opt(&args, "entityId").unwrap_or_default(), "entityId")
-				.map_err(|e| e.message)?;
-			let mut out = run_project(state, user_id, eid, "baseline", json!({}))
-				.await
-				.map_err(project_err)?;
-			let cc = out["currency"].as_str().unwrap_or("GBP").to_owned();
-			let opening = out["openingMinor"].as_i64().unwrap_or(0);
-			let start = out["start"].as_str().unwrap_or("").to_owned();
-			let count = out["projects"].as_array().map_or(0, Vec::len);
-			if let Some(obj) = out.as_object_mut() {
-				obj.insert(
-					"summaryText".to_owned(),
-					json!(format!(
-						"Starting cash: {} on {start}. {count} private draft(s).",
-						format_minor(opening, &cc)
-					)),
-				);
-			}
-			Ok(out)
-		}
-		"forecast_project" => {
-			let mut request = args
-				.as_object()
-				.cloned()
-				.ok_or_else(|| "Expected an arguments object.".to_owned())?;
-			let raw_eid = request
-				.remove("entityId")
-				.and_then(|v| v.as_str().map(str::to_owned))
-				.unwrap_or_default();
-			let eid = parse_id::<Entity>(&raw_eid, "entityId").map_err(|e| e.message)?;
-			let op = if request.contains_key("projectId") {
-				"open"
-			} else {
-				"simulate"
-			};
-			let mut out = run_project(state, user_id, eid, op, Value::Object(request))
-				.await
-				.map_err(project_err)?;
-			let (title, doc, data) = build_project_report_view(&out["plan"], &out["report"])?;
-			let (vid, url) = save_agent_view(
-				state,
-				user_id,
-				Some(eid),
-				&title,
-				&doc,
-				&data,
-				Some("MCP"),
-			)
-			.await
-			.map_err(|e| e.message)?;
-			let expires_at = (Utc::now()
-				+ chrono::Duration::days(crate::api::agent::VIEW_LIFETIME_DAYS))
-			.to_rfc3339();
-			let cc = out["plan"]["currency"].as_str().unwrap_or("GBP").to_owned();
-			let staged_low = out["report"]["staged"]["lowMinor"].as_i64().unwrap_or(0);
-			let staged_gap = out["report"]["staged"]["gapMinor"].as_i64().unwrap_or(0);
-			if let Some(obj) = out.as_object_mut() {
-				obj.insert(
-					"view".to_owned(),
-					json!({ "title": title, "document": doc, "data": data }),
-				);
-				obj.insert("viewId".to_owned(), json!(vid.to_string()));
-				obj.insert("url".to_owned(), json!(url));
-				obj.insert("expiresAt".to_owned(), json!(expires_at));
-				obj.insert(
-					"summaryText".to_owned(),
-					json!(format!(
-						"Project forecast '{title}': lowest cash {}, buffer shortfall {}. View: {url}",
-						format_minor(staged_low, &cc),
-						format_minor(staged_gap, &cc)
-					)),
-				);
-			}
-			Ok(out)
-		}
-		"save_project" => {
-			if matches!(level, AccessLevel::Read) {
-				return Err("This tool requires Propose or Write access.".to_owned());
-			}
-			let mut request = args
-				.as_object()
-				.cloned()
-				.ok_or_else(|| "Expected an arguments object.".to_owned())?;
-			let raw_eid = request
-				.remove("entityId")
-				.and_then(|v| v.as_str().map(str::to_owned))
-				.unwrap_or_default();
-			let eid = parse_id::<Entity>(&raw_eid, "entityId").map_err(|e| e.message)?;
-			let mut out = run_project(state, user_id, eid, "save", Value::Object(request))
-				.await
-				.map_err(project_err)?;
-			let pid = out["projectId"].as_str().unwrap_or("").to_owned();
-			let rev = out["revision"].as_i64().unwrap_or(1);
-			let title = out["plan"]["title"].as_str().unwrap_or("Project").to_owned();
-			if let Some(obj) = out.as_object_mut() {
-				obj.insert(
-					"summaryText".to_owned(),
-					json!(format!("Saved private project '{title}' (id {pid}, revision {rev}).")),
-				);
-			}
-			Ok(out)
-		}
-		other => Err(format!("Unknown project tool: {other}")),
+async fn dispatch(call: Call<'_>, name: &str, mut args: Value) -> Result<Value, ApiError> {
+	if args.is_null() {
+		args = json!({});
 	}
-}
-
-async fn run_native_tool_inner(
-	state: &BackendState,
-	user_id: Id<AuthAccount>,
-	level: AccessLevel,
-	name: &str,
-	args: Value,
-) -> Result<Value, String> {
+	if !args.is_object() {
+		return Err(ApiError::validation("Expected an arguments object."));
+	}
 	// A call naming a budget outside an outside caller's reach is refused
 	// before any tool runs, whether or not the tool reads it.
-	if let Some(entity_id) = s_opt(&args, "entityId").and_then(|id| parse_id::<Entity>(id, "entityId").ok())
-		&& !crate::api::state::budget_granted(entity_id)
+	if let Some(id) = s_opt(&args, "entityId").and_then(|id| parse_id::<Entity>(id, "entityId").ok())
+		&& !budget_granted(id)
 	{
-		return Err(crate::api::state::outside_reach().message);
+		return Err(outside_reach());
 	}
-	let require_propose = || {
-		if matches!(level, AccessLevel::Read) {
-			Err("This tool requires Propose or Write access.".to_owned())
-		} else {
-			Ok(())
-		}
-	};
-	let require_write = || {
-		if !matches!(level, AccessLevel::Write) {
-			Err("This tool requires Write access.".to_owned())
-		} else {
-			Ok(())
-		}
-	};
-
 	match name {
-		"list_entities" => {
-			let (owned, memberships) = tokio::try_join!(
-				Entity::query().filter(|e| e.owner_id.eq(user_id)).all(&state.db),
-				EntityMember::query().filter(|m| m.user_id.eq(user_id)).all(&state.db),
-			)
-			.map_err(|e| e.to_string())?;
-			let mut entities = owned;
-			let member_ids: Vec<Id<Entity>> = memberships
-				.into_iter()
-				.map(|m| m.entity_id)
-				.filter(|id| !entities.iter().any(|e| e.id == *id))
-				.collect();
-			if !member_ids.is_empty()
-				&& let Ok(shared) = Entity::query()
-					.filter(|e| e.id.in_list(member_ids))
-					.all(&state.db)
-					.await
-			{
-				entities.extend(shared);
-			}
-			// An outside caller limited to some budgets lists only those.
-			entities.retain(|e| crate::api::state::budget_granted(e.id));
-			let items: Vec<Value> = entities
-				.iter()
-				.map(|e| {
-					json!({
-						"id": e.id.to_string(),
-						"name": e.name,
-						"kind": e.kind,
-						"countryCode": e.country_code,
-						"baseCurrencyCode": e.base_currency_code,
-						"accountingMode": e.accounting_mode,
-					})
-				})
-				.collect();
-			Ok(json!({
-				"entities": items,
-				"summaryText": format!("Found {} budget(s).", items.len()),
-			}))
+		_ if guide::tools::is_shared(name) => shared(&call, name, args).await,
+		_ if reads::TOOLS.contains(&name) => Box::pin(reads::run(&call, name, &args)).await,
+		_ if spending_cuts::TOOLS.contains(&name) => {
+			Box::pin(spending_cuts::run(&call, name, &args)).await
 		}
-
-		// ================================================================
-		// MONTHLY SPENDING CUTS ("Saved from spending") + TANDEM EMAIL MCP
-		// ================================================================
-		"review_spending_cuts" => {
-			let eid = parse_id(s_opt(&args, "entityId").unwrap_or_default(), "entityId")
-				.map_err(|e| e.message)?;
-			let (entity, _) = state
-				.require_entity(user_id, eid, RoleLevel::Viewer)
-				.await
-				.map_err(|e| e.message)?;
-			let lookback = args
-				.get("lookbackDays")
-				.and_then(Value::as_i64)
-				.map(|v| v as i32);
-			let review = compute_review_for_entity(state, &entity, lookback)
-				.await
-				.map_err(|e| e.message)?;
-			let (doc, data) = build_spending_cuts_view(&review);
-			let (view_id, view_url) = save_agent_view(
-				state,
-				user_id,
-				Some(eid),
-				&format!("Spending cuts — {}", entity.name),
-				&doc,
-				&data,
-				Some("MCP"),
-			)
-			.await
-			.map_err(|e| e.message)?;
-
-			let saved_str = format_minor(review.progress.saved_per_month_minor, &review.currency_code);
-			let pot_str = format_minor(review.progress.potential_monthly_cuts_minor, &review.currency_code);
-			let summary_text = format!(
-				"Spending cuts review for {} ({}): saved {} / month vs baseline; {} / month of potential cuts surfaced ({} recurring charges, {} possible duplicates, {} frequent-spend habits). View in OpenBudget: {}\n\n{}\n{}",
-				review.entity_name,
-				review.currency_code,
-				saved_str,
-				pot_str,
-				review.recurring_charges.len(),
-				review.possible_duplicates.len(),
-				review.frequent_spend.len(),
-				view_url,
-				review.email_privacy_note,
-				review.disclaimer,
-			);
-			let mut out = serde_json::to_value(&review).map_err(|e| e.to_string())?;
-			if let Value::Object(ref mut map) = out {
-				map.insert("viewId".into(), json!(view_id.to_string()));
-				map.insert("url".into(), json!(view_url));
-				map.insert("view".into(), json!({ "document": doc, "data": data }));
-				map.insert("summaryText".into(), json!(summary_text));
-			}
-			Ok(out)
+		_ if projects::TOOLS.contains(&name) => Box::pin(projects::run(&call, name, args)).await,
+		_ if purchases::TOOLS.contains(&name) => Box::pin(purchases::run(&call, name, args)).await,
+		_ if writes::TOOLS.contains(&name) => {
+			call.require_write()?;
+			Box::pin(writes::run(call.state, call.user, name, &args)).await
 		}
-
-		"propose_set_spending_cut_target" => {
-			require_propose()?;
-			let eid = parse_id(s_opt(&args, "entityId").unwrap_or_default(), "entityId")
-				.map_err(|e| e.message)?;
-			let (entity, _) = state
-				.require_entity(user_id, eid, RoleLevel::Editor)
-				.await
-				.map_err(|e| e.message)?;
-			let target_minor = args
-				.get("monthlyTargetMinor")
-				.and_then(Value::as_i64)
-				.filter(|&v| v > 0)
-				.ok_or_else(|| "monthlyTargetMinor must be positive.".to_owned())?;
-			let target_fmt = format_minor(target_minor, &entity.base_currency_code);
-			let summary = format!(
-				"Set monthly spending-cut target to {target_fmt}/month ({})",
-				entity.base_currency_code
-			);
-			let proposal = create_proposal(
-				state,
-				user_id,
-				eid,
-				None,
-				"setSpendingCutTarget",
-				&args,
-				&summary,
-			)
-			.await
-			.map_err(|e| e.message)?;
-			Ok(json!({
-				"proposal": proposal_json(&proposal),
-				"summaryText": format!("Created pending proposal: {summary}. Review and apply it in OpenBudget."),
-				"disclaimer": GUIDANCE_DISCLAIMER,
-				"emailPrivacyNote": SPENDING_CUTS_EMAIL_PRIVACY_NOTE,
-			}))
-		}
-
-		"set_spending_cut_target" => {
-			require_write()?;
-			let eid = parse_id(s_opt(&args, "entityId").unwrap_or_default(), "entityId")
-				.map_err(|e| e.message)?;
-			let (entity, _) = state
-				.require_entity(user_id, eid, RoleLevel::Editor)
-				.await
-				.map_err(|e| e.message)?;
-			let target_minor = args
-				.get("monthlyTargetMinor")
-				.and_then(Value::as_i64)
-				.filter(|&v| v > 0)
-				.ok_or_else(|| "monthlyTargetMinor must be positive.".to_owned())?;
-			let window = args
-				.get("baselineWindowDays")
-				.and_then(Value::as_i64)
-				.map(|v| v as i32);
-			let reset = args
-				.get("resetBaseline")
-				.and_then(Value::as_bool)
-				.unwrap_or(false);
-			let review = set_target_for_entity(
-				state,
-				&entity,
-				target_minor,
-				window,
-				reset,
-				s_opt(&args, "note").map(str::to_owned),
-			)
-			.await
-			.map_err(|e| e.message)?;
-			let mut out = serde_json::to_value(&review).map_err(|e| e.to_string())?;
-			if let Value::Object(ref mut map) = out {
-				map.insert(
-					"summaryText".into(),
-					json!(format!(
-						"Saved monthly spending-cut target of {}/month for {}.",
-						format_minor(target_minor, &entity.base_currency_code),
-						entity.name
-					)),
-				);
-			}
-			Ok(out)
-		}
-
-		// ================================================================
-		// CORE READ TOOLS
-		// ================================================================
-		"list_accounts" => {
-			let eid = parse_id(s_opt(&args, "entityId").unwrap_or_default(), "entityId")
-				.map_err(|e| e.message)?;
-			let _ = state
-				.require_entity(user_id, eid, RoleLevel::Viewer)
-				.await
-				.map_err(|e| e.message)?;
-			let (accounts, bals) = tokio::try_join!(
-				Account::query().filter(|a| a.entity_id.eq(eid)).all(&state.db),
-				crate::api::sql_agg::account_totals_for_entity(&state.db, eid),
-			)
-			.map_err(|e| e.to_string())?;
-			let items: Vec<Value> = accounts
-				.iter()
-				.map(|a| {
-					json!({
-						"id": a.id.to_string(),
-						"name": a.name,
-						"kind": a.kind,
-						"currencyCode": a.currency_code,
-						"onBudget": a.on_budget,
-						"balanceMinor": bals.get(&a.id).copied().unwrap_or(0),
-						"closedAt": a.closed_at.map(|d| d.to_rfc3339()),
-					})
-				})
-				.collect();
-			Ok(json!({ "accounts": items, "summaryText": format!("{} account(s).", items.len()) }))
-		}
-
-		"get_account" => {
-			let aid: Id<Account> = parse_id(s_opt(&args, "accountId").unwrap_or_default(), "accountId")
-				.map_err(|e| e.message)?;
-			let a = Account::query()
-				.filter(|x| x.id.eq(aid))
-				.first(&state.db)
-				.await
-				.map_err(|e| e.to_string())?
-				.ok_or_else(|| "Account not found.".to_owned())?;
-			let _ = state
-				.require_entity(user_id, a.entity_id, RoleLevel::Viewer)
-				.await
-				.map_err(|e| e.message)?;
-			Ok(json!({
-				"id": a.id.to_string(),
-				"entityId": a.entity_id.to_string(),
-				"name": a.name,
-				"kind": a.kind,
-				"currencyCode": a.currency_code,
-				"onBudget": a.on_budget,
-			}))
-		}
-
-		"list_categories" => {
-			let eid = parse_id(s_opt(&args, "entityId").unwrap_or_default(), "entityId")
-				.map_err(|e| e.message)?;
-			let _ = state
-				.require_entity(user_id, eid, RoleLevel::Viewer)
-				.await
-				.map_err(|e| e.message)?;
-			let cats = Category::query()
-				.filter(|c| c.entity_id.eq(eid))
-				.all(&state.db)
-				.await
-				.map_err(|e| e.to_string())?;
-			let items: Vec<Value> = cats
-				.into_iter()
-				.map(|c| {
-					json!({
-						"id": c.id.to_string(),
-						"name": c.name,
-						"sortOrder": c.sort_order,
-						"isHidden": c.is_hidden,
-					})
-				})
-				.collect();
-			Ok(json!({ "categories": items, "summaryText": format!("{} categories.", items.len()) }))
-		}
-
-		"list_envelopes" => {
-			let eid = parse_id(s_opt(&args, "entityId").unwrap_or_default(), "entityId")
-				.map_err(|e| e.message)?;
-			let (entity, _) = state
-				.require_entity(user_id, eid, RoleLevel::Viewer)
-				.await
-				.map_err(|e| e.message)?;
-			let month = args
-				.get("month")
-				.and_then(Value::as_i64)
-				.map(|v| v as i32)
-				.unwrap_or_else(|| month_key_of(Utc::now().date_naive()));
-			let (envelopes, allocs, activity_aggs) = tokio::try_join!(
-				Envelope::query().filter(|e| e.entity_id.eq(eid)).all(&state.db),
-				MonthlyAllocation::query().filter(|a| a.entity_id.eq(eid)).all(&state.db),
-				crate::api::sql_agg::envelope_activity_and_flows(&state.db, eid, false, true),
-			)
-			.map_err(|e| e.to_string())?;
-			let mut env_id_strs: HashMap<Id<Envelope>, String> =
-				HashMap::with_capacity(envelopes.len());
-			let mut env_sparse: HashMap<String, BTreeMap<i32, EnvelopeMonthAmounts>> =
-				HashMap::with_capacity(envelopes.len());
-			for e in &envelopes {
-				let key = e.id.to_string();
-				env_id_strs.insert(e.id, key.clone());
-				env_sparse.insert(key, BTreeMap::new());
-			}
-			for a in &allocs {
-				let key = env_id_strs
-					.entry(a.envelope_id)
-					.or_insert_with(|| a.envelope_id.to_string());
-				env_sparse
-					.entry(key.clone())
-					.or_default()
-					.entry(a.month)
-					.or_default()
-					.allocated_minor += a.allocated_minor;
-			}
-			let mut flows: BTreeMap<i32, i64> = BTreeMap::new();
-			for (env_opt, m, amount) in activity_aggs {
-				if let Some(env_id) = env_opt {
-					let key = env_id_strs
-						.entry(env_id)
-						.or_insert_with(|| env_id.to_string());
-					env_sparse
-						.entry(key.clone())
-						.or_default()
-						.entry(m)
-						.or_default()
-						.activity_minor += amount;
-				} else {
-					*flows.entry(m).or_default() += amount;
-				}
-			}
-			let folded = fold_envelope_months(month, &env_sparse, &flows)?;
-			let items: Vec<Value> = envelopes
-				.iter()
-				.map(|e| {
-					let id = env_id_strs
-						.get(&e.id)
-						.cloned()
-						.unwrap_or_else(|| e.id.to_string());
-					let bal = folded.envelopes.get(&id).copied().unwrap_or_default();
-					json!({
-						"id": id,
-						"name": e.name,
-						"categoryId": e.category_id.to_string(),
-						"taxCategoryCode": e.tax_category_code,
-						"allocatedMinor": bal.allocated_minor,
-						"activityMinor": bal.activity_minor,
-						"availableMinor": bal.available_minor,
-						"currencyCode": entity.base_currency_code,
-					})
-				})
-				.collect();
-			Ok(json!({
-				"month": month,
-				"readyToAssignMinor": folded.ready_to_assign_minor,
-				"envelopes": items,
-				"summaryText": format!("{} envelope(s) for {month}.", items.len()),
-			}))
-		}
-
-		"list_payees" => {
-			let eid = parse_id(s_opt(&args, "entityId").unwrap_or_default(), "entityId")
-				.map_err(|e| e.message)?;
-			let _ = state
-				.require_entity(user_id, eid, RoleLevel::Viewer)
-				.await
-				.map_err(|e| e.message)?;
-			let payees = Payee::query()
-				.filter(|p| p.entity_id.eq(eid))
-				.all(&state.db)
-				.await
-				.map_err(|e| e.to_string())?;
-			let items: Vec<Value> = payees
-				.into_iter()
-				.map(|p| json!({ "id": p.id.to_string(), "name": p.name }))
-				.collect();
-			Ok(json!({ "payees": items, "summaryText": format!("{} payee(s).", items.len()) }))
-		}
-
-		"search_transactions" => {
-			let eid = parse_id(s_opt(&args, "entityId").unwrap_or_default(), "entityId")
-				.map_err(|e| e.message)?;
-			let (entity, _) = state
-				.require_entity(user_id, eid, RoleLevel::Viewer)
-				.await
-				.map_err(|e| e.message)?;
-			let q = s_opt(&args, "query").map(str::to_lowercase);
-			let limit = args.get("limit").and_then(Value::as_u64).unwrap_or(50).min(200);
-			let can_sql_ilike = q
-				.as_deref()
-				.is_none_or(|needle| !needle.contains(['%', '_', '\\']));
-			let mut tx_query = Transaction::query()
-				.filter(|t| t.entity_id.eq(eid))
-				.order_by(|t| t.date.desc());
-			if can_sql_ilike {
-				if let Some(ref needle) = q {
-					let pattern = format!("%{needle}%");
-					tx_query = tx_query.filter(|t| t.description.ilike(&pattern));
-				}
-				tx_query = tx_query.limit(limit);
-			}
-			let (mut txs, accounts) = tokio::try_join!(
-				tx_query.all(&state.db),
-				Account::query().filter(|a| a.entity_id.eq(eid)).all(&state.db),
-			)
-			.map_err(|e| e.to_string())?;
-			let acc_ccy: HashMap<Id<Account>, &str> = accounts
-				.iter()
-				.map(|a| (a.id, a.currency_code.as_str()))
-				.collect();
-			if !can_sql_ilike
-				&& let Some(q) = q
-			{
-				txs.retain(|t| t.description.to_lowercase().contains(&q));
-			}
-			let items: Vec<Value> = txs
-				.into_iter()
-				.take(limit as usize)
-				.map(|t| {
-					let ccy = acc_ccy
-						.get(&t.account_id)
-						.copied()
-						.unwrap_or(&entity.base_currency_code);
-					json!({
-						"id": t.id.to_string(),
-						"accountId": t.account_id.to_string(),
-						"date": t.date.format("%Y-%m-%d").to_string(),
-						"amountMinor": t.amount_minor,
-						"currencyCode": ccy,
-						"description": t.description,
-						"status": t.status,
-					})
-				})
-				.collect();
-			Ok(json!({ "transactions": items, "summaryText": format!("{} transaction(s).", items.len()) }))
-		}
-
-		"get_transaction" => {
-			let tid: Id<Transaction> = parse_id(
-				s_opt(&args, "transactionId").unwrap_or_default(),
-				"transactionId",
-			)
-			.map_err(|e| e.message)?;
-			let t = Transaction::query()
-				.filter(|x| x.id.eq(tid))
-				.first(&state.db)
-				.await
-				.map_err(|e| e.to_string())?
-				.ok_or_else(|| "Transaction not found.".to_owned())?;
-			let (entity, _) = state
-				.require_entity(user_id, t.entity_id, RoleLevel::Viewer)
-				.await
-				.map_err(|e| e.message)?;
-			let ccy = Account::query()
-				.filter(|a| a.id.eq(t.account_id))
-				.first(&state.db)
-				.await
-				.ok()
-				.flatten()
-				.map(|a| a.currency_code)
-				.unwrap_or(entity.base_currency_code);
-			Ok(json!({
-				"id": t.id.to_string(),
-				"entityId": t.entity_id.to_string(),
-				"accountId": t.account_id.to_string(),
-				"date": t.date.format("%Y-%m-%d").to_string(),
-				"amountMinor": t.amount_minor,
-				"currencyCode": ccy,
-				"description": t.description,
-				"status": t.status,
-			}))
-		}
-
-		"get_net_worth" => {
-			let eid = parse_id(s_opt(&args, "entityId").unwrap_or_default(), "entityId")
-				.map_err(|e| e.message)?;
-			let (entity, _) = state
-				.require_entity(user_id, eid, RoleLevel::Viewer)
-				.await
-				.map_err(|e| e.message)?;
-			let net = Transaction::query()
-				.filter(|t| t.entity_id.eq(eid))
-				.aggregate(|t| leptoskit_db::Sum(t.base_amount_minor), &state.db)
-				.await
-				.map_err(|e| e.to_string())?
-				.unwrap_or(0);
-			Ok(json!({
-				"currencyCode": entity.base_currency_code,
-				"netWorthMinor": net,
-				"summaryText": format!("Net worth for {}: {}", entity.name, format_minor(net, &entity.base_currency_code)),
-			}))
-		}
-
-		"get_spending_summary" => {
-			let eid = parse_id(s_opt(&args, "entityId").unwrap_or_default(), "entityId")
-				.map_err(|e| e.message)?;
-			let (entity, _) = state
-				.require_entity(user_id, eid, RoleLevel::Viewer)
-				.await
-				.map_err(|e| e.message)?;
-			let (inflow, outflow) =
-				crate::api::sql_agg::spending_inflow_outflow(&state.db, eid, None, None, true)
-					.await
-					.map_err(|e| e.to_string())?;
-			Ok(json!({
-				"currencyCode": entity.base_currency_code,
-				"inflowMinor": inflow,
-				"outflowMinor": outflow,
-				"netMinor": inflow - outflow,
-				"summaryText": format!(
-					"Spending summary ({}): inflow {}, outflow {}",
-					entity.base_currency_code,
-					format_minor(inflow, &entity.base_currency_code),
-					format_minor(outflow, &entity.base_currency_code)
-				),
-			}))
-		}
-
-		"list_notices" => {
-			let eid = parse_id(s_opt(&args, "entityId").unwrap_or_default(), "entityId")
-				.map_err(|e| e.message)?;
-			let _ = state
-				.require_entity(user_id, eid, RoleLevel::Viewer)
-				.await
-				.map_err(|e| e.message)?;
-			let rows = Notice::query()
-				.filter(|n| n.entity_id.eq(eid))
-				.all(&state.db)
-				.await
-				.map_err(|e| e.to_string())?;
-			let items: Vec<Value> = rows
-				.into_iter()
-				.map(|n| {
-					json!({
-						"id": n.id.to_string(),
-						"kind": n.kind,
-						"status": n.status,
-						"issuer": n.issuer,
-						"reference": n.reference,
-						"fullAmountMinor": n.full_amount_minor,
-						"paidMinor": n.paid_minor,
-						"currencyCode": n.currency_code,
-						"issuedOn": n.issued_on.format("%Y-%m-%d").to_string(),
-						"stages": n.stages.0,
-						"deadlines": n.deadlines.0,
-					})
-				})
-				.collect();
-			Ok(json!({ "notices": items, "summaryText": format!("{} notice(s).", items.len()) }))
-		}
-
-		"review_fines_and_fees" => {
-			let eid = parse_id(s_opt(&args, "entityId").unwrap_or_default(), "entityId")
-				.map_err(|e| e.message)?;
-			let (entity, _) = state
-				.require_entity(user_id, eid, RoleLevel::Viewer)
-				.await
-				.map_err(|e| e.message)?;
-			let months = args.get("months").and_then(Value::as_i64).unwrap_or(12).clamp(1, 36);
-			let to = Utc::now().date_naive();
-			let from = to - chrono::Duration::days(months * 30);
-			let from_ts = from.and_hms_opt(0, 0, 0).expect("midnight").and_utc();
-			let to_excl = (to + chrono::Duration::days(1))
-				.and_hms_opt(0, 0, 0)
-				.expect("midnight")
-				.and_utc();
-			let (txs, rows) = tokio::try_join!(
-				Transaction::query()
-					.filter(|t| {
-						t.entity_id.eq(eid)
-							& t.date.gte(from_ts)
-							& t.date.lt(to_excl)
-							& t.base_amount_minor.lt(0)
-					})
-					.all(&state.db),
-				Notice::query().filter(|n| n.entity_id.eq(eid)).all(&state.db),
-			)
-			.map_err(|e| e.to_string())?;
-			let payments: Vec<FeePayment> = txs
-				.into_iter()
-				.map(|t| FeePayment {
-					date: t.date.date_naive(),
-					amount_minor: t.base_amount_minor.abs(),
-					currency_code: entity.base_currency_code.clone(),
-					text: t.description,
-				})
-				.collect();
-			let tracked: Vec<TrackedNotice> = rows
-				.into_iter()
-				.map(|n| TrackedNotice {
-					kind: NoticeKind::parse(&n.kind),
-					status: NoticeStatus::parse(&n.status),
-					currency_code: n.currency_code,
-					full_amount_minor: n.full_amount_minor,
-					paid_minor: n.paid_minor,
-					issued_on: n.issued_on.date_naive(),
-					paid_on: n.paid_on.map(|d| d.date_naive()),
-				})
-				.collect();
-			let by_currency = review_fines_and_fees(&payments, &tracked, from, to);
-			let summary = if let Some(first) = by_currency.first() {
-				format!(
-					"Fines & fees review ({}): spent {}, could have saved up to {}, kept {}.",
-					first.currency_code,
-					format_minor(first.spent_minor, &first.currency_code),
-					format_minor(first.could_have_saved_up_to_minor, &first.currency_code),
-					format_minor(first.has_saved_minor, &first.currency_code)
-				)
-			} else {
-				format!("No fines or avoidable fees detected in the last {months} months.")
-			};
-			Ok(json!({
-				"months": months,
-				"byCurrency": by_currency,
-				"disclaimer": GUIDANCE_DISCLAIMER,
-				"summaryText": summary,
-			}))
-		}
-
-		"get_tax_report" | "get_tax_summary" | "get_tax_calendar" | "list_tax_categories" => {
-			// The same tax methods the app calls, so an assistant answer and
-			// the tax screen always agree.
-			let method = match name {
-				"get_tax_report" => "getReport",
-				"get_tax_summary" => "getSummary",
-				"get_tax_calendar" => "listDeadlines",
-				_ => "listCategories",
-			};
-			let mut input =
-				json!({ "entityId": args.get("entityId").cloned().unwrap_or(Value::Null) });
-			if matches!(method, "getReport" | "getSummary")
-				&& let Some(year) = args.get("startYear").or_else(|| args.get("taxYear"))
-			{
-				input["startYear"] = year.clone();
-			}
-			let out = crate::api::tax::call(state, user_id, method, &input)
-				.await
-				.map_err(|e| e.message)?;
-			let mut result = tax_tool_result(method, out);
-			// A country without a rule pack gets the dated reference the tax
-			// screen shows beside its totals: public research, never advice.
-			if method == "getSummary" && result["isUniversal"] == true {
-				let entity = json!({ "entityId": input["entityId"].clone() });
-				let found = crate::api::tax::call(state, user_id, "getCountryReference", &entity)
-					.await
-					.map_err(|e| e.message)?;
-				if found["status"] == "found" {
-					result["countryReference"] = found["reference"].clone();
-				}
-			}
-			Ok(result)
-		}
-
-		"search_knowledge" => {
-			let query = s_opt(&args, "query").unwrap_or_default();
-			let jur = s_opt(&args, "jurisdiction");
-			let limit = args.get("limit").and_then(Value::as_u64).unwrap_or(5) as usize;
-			let hits = knowledge::search(query, jur, limit);
-			Ok(json!({
-				"results": hits,
-				"summaryText": format!("Found {} matching knowledge card(s).", hits.len()),
-			}))
-		}
-
-		"list_preferences" => {
-			let eid = parse_id(s_opt(&args, "entityId").unwrap_or_default(), "entityId")
-				.map_err(|e| e.message)?;
-			let _ = state
-				.require_entity(user_id, eid, RoleLevel::Viewer)
-				.await
-				.map_err(|e| e.message)?;
-			let prefs = LifePreference::query()
-				.filter(|p| p.entity_id.eq(eid))
-				.all(&state.db)
-				.await
-				.map_err(|e| e.to_string())?;
-			let items: Vec<Value> = prefs
-				.into_iter()
-				.map(|p| {
-					json!({
-						"id": p.id.to_string(),
-						"topic": p.topic,
-						"statement": p.statement,
-						"importance": p.importance,
-						"questionKey": p.question_key,
-					})
-				})
-				.collect();
-			Ok(json!({ "preferences": items, "summaryText": format!("{} preference(s).", items.len()) }))
-		}
-
-		"list_goals" => {
-			let eid = parse_id(s_opt(&args, "entityId").unwrap_or_default(), "entityId")
-				.map_err(|e| e.message)?;
-			let _ = state
-				.require_entity(user_id, eid, RoleLevel::Viewer)
-				.await
-				.map_err(|e| e.message)?;
-			let goals = EnvelopeGoal::query()
-				.filter(|g| g.entity_id.eq(eid))
-				.all(&state.db)
-				.await
-				.map_err(|e| e.to_string())?;
-			let items: Vec<Value> = goals
-				.into_iter()
-				.map(|g| {
-					json!({
-						"id": g.id.to_string(),
-						"envelopeId": g.envelope_id.to_string(),
-						"kind": g.kind,
-						"amountMinor": g.amount_minor,
-						"targetDate": g.target_date.map(|d| d.to_rfc3339()),
-					})
-				})
-				.collect();
-			Ok(json!({ "goals": items, "summaryText": format!("{} envelope goal(s).", items.len()) }))
-		}
-
-		"list_life_goals" => {
-			let eid = parse_id(s_opt(&args, "entityId").unwrap_or_default(), "entityId")
-				.map_err(|e| e.message)?;
-			let _ = state
-				.require_entity(user_id, eid, RoleLevel::Viewer)
-				.await
-				.map_err(|e| e.message)?;
-			let goals = LifeGoal::query()
-				.filter(|g| g.entity_id.eq(eid))
-				.all(&state.db)
-				.await
-				.map_err(|e| e.to_string())?;
-			let items: Vec<Value> = goals
-				.into_iter()
-				.map(|g| {
-					json!({
-						"id": g.id.to_string(),
-						"kind": g.kind,
-						"title": g.title,
-						"targetMinor": g.target_minor,
-						"currencyCode": g.currency_code,
-						"targetDate": g.target_date.to_rfc3339(),
-						"growthBps": g.growth_bps,
-					})
-				})
-				.collect();
-			Ok(json!({ "goals": items, "summaryText": format!("{} life goal(s).", items.len()) }))
-		}
-
-		"list_recurring" => {
-			let eid = parse_id(s_opt(&args, "entityId").unwrap_or_default(), "entityId")
-				.map_err(|e| e.message)?;
-			let _ = state
-				.require_entity(user_id, eid, RoleLevel::Viewer)
-				.await
-				.map_err(|e| e.message)?;
-			let recs = RecurringTransaction::query()
-				.filter(|r| r.entity_id.eq(eid))
-				.all(&state.db)
-				.await
-				.map_err(|e| e.to_string())?;
-			let items: Vec<Value> = recs
-				.into_iter()
-				.map(|r| {
-					json!({
-						"id": r.id.to_string(),
-						"description": r.description,
-						"amountMinor": r.amount_minor,
-						"frequency": r.frequency,
-						"nextDate": r.next_date.format("%Y-%m-%d").to_string(),
-						"isActive": r.is_active,
-					})
-				})
-				.collect();
-			Ok(json!({ "recurring": items, "summaryText": format!("{} recurring item(s).", items.len()) }))
-		}
-
-		"list_proposals" => {
-			let eid = parse_id(s_opt(&args, "entityId").unwrap_or_default(), "entityId")
-				.map_err(|e| e.message)?;
-			let _ = state
-				.require_entity(user_id, eid, RoleLevel::Viewer)
-				.await
-				.map_err(|e| e.message)?;
-			let rows = AgentProposal::query()
-				.filter(|p| p.entity_id.eq(eid) & p.user_id.eq(user_id))
-				.all(&state.db)
-				.await
-				.map_err(|e| e.to_string())?;
-			let items: Vec<Value> = rows.iter().map(proposal_json).collect();
-			Ok(json!({ "proposals": items, "summaryText": format!("{} proposal(s).", items.len()) }))
-		}
-
-		"plan_home_purchase" | "plan_car_purchase" => {
-			let price = args.get("priceMinor").and_then(Value::as_i64).unwrap_or(30_000_000);
-			let deposit = args.get("depositMinor").and_then(Value::as_i64).unwrap_or(price / 5);
-			let rate_bps = args.get("annualRateBps").and_then(Value::as_i64).unwrap_or(500) as i32;
-			let term = args
-				.get("termMonths")
-				.and_then(Value::as_i64)
-				.unwrap_or(if name == "plan_home_purchase" { 300 } else { 48 }) as i32;
-			let principal = (price - deposit).max(0);
-			let monthly_payment = monthly_loan_payment_minor(principal, rate_bps, term);
-			let total_paid = monthly_payment * i64::from(term.max(0));
-			Ok(json!({
-				"plan": {
-					"principalMinor": principal,
-					"annualRateBps": rate_bps,
-					"termMonths": term,
-					"monthlyPaymentMinor": monthly_payment,
-					"totalInterestMinor": (total_paid - principal).max(0),
-				},
-				"disclaimer": GUIDANCE_DISCLAIMER,
-				"summaryText": format!("Estimated monthly payment: {monthly_payment} minor units over {term} months."),
-			}))
-		}
-
-		"estimate_take_home" => {
-			let gross = args.get("grossAnnualMinor").and_then(Value::as_i64).unwrap_or(5_000_000);
-			let jur = s_opt(&args, "jurisdiction").unwrap_or("GB");
-			let cc = s_opt(&args, "currencyCode").unwrap_or("GBP");
-			let monthly = estimate_monthly_take_home_minor(jur, cc, gross);
-			Ok(json!({
-				"estimate": {
-					"jurisdiction": jur,
-					"currencyCode": cc,
-					"grossAnnualMinor": gross,
-					"monthlyTakeHomeMinor": monthly,
-				},
-				"disclaimer": GUIDANCE_DISCLAIMER,
-				"summaryText": format!("Estimated monthly take-home: {}.", format_minor(monthly, cc)),
-			}))
-		}
-
-		"forecast_what_if" => {
-			let cc = s_opt(&args, "currencyCode").unwrap_or("GBP");
-			let start = args.get("startingBalanceMinor").and_then(Value::as_i64).unwrap_or(0);
-			let monthly = args.get("monthlyNetMinor").and_then(Value::as_i64).unwrap_or(50_000);
-			let return_bps = args.get("annualReturnBps").and_then(Value::as_i64).unwrap_or(500) as i32;
-			let months = args.get("months").and_then(Value::as_i64).unwrap_or(36) as i32;
-			let points_raw = forecast_what_if(
-				start,
-				monthly.max(0),
-				(-monthly).max(0),
-				0,
-				return_bps,
-				months,
-			);
-			let ending = points_raw
-				.last()
-				.map_or(start, |p| p.cumulative_balance_minor);
-			let sym = currency_symbol(cc);
-			let doc = format!(
-				"# What-if Forecast\n\n<Chart type=\"line\" title=\"Projected balance\" labels={{labels}} format=\"money\" symbol=\"{sym}\">\n  <Series name=\"Balance\" values={{balances}} />\n</Chart>\n"
-			);
-			let labels: Vec<String> = points_raw
-				.iter()
-				.map(|p| format!("M{}", p.month_index))
-				.collect();
-			let balances: Vec<f64> = points_raw
-				.iter()
-				.map(|p| (p.cumulative_balance_minor as f64) / 100.0)
-				.collect();
-			let data = json!({ "labels": labels, "balances": balances });
-			let (vid, url) = save_agent_view(state, user_id, None, "What-if forecast", &doc, &data, Some("MCP"))
-				.await
-				.map_err(|e| e.message)?;
-			Ok(json!({
-				"forecast": {
-					"currencyCode": cc,
-					"endingBalanceMinor": ending,
-					"points": points_raw,
-				},
-				"viewId": vid.to_string(),
-				"url": url,
-				"view": { "document": doc, "data": data },
-				"notes": ["Month ends can hide a shortfall before payday. Use forecast_project for dated payments."],
-				"disclaimer": GUIDANCE_DISCLAIMER,
-				"summaryText": format!("Projected balance after {months} months: {}. View: {url}", format_minor(ending, cc)),
-			}))
-		}
-
-		"list_purchase_decisions" | "compare_purchase" | "save_purchase_decision" => {
-			Box::pin(purchases::run(state, user_id, level, name, args)).await
-		}
-		"project_baseline" | "forecast_project" | "save_project" => {
-			Box::pin(run_project_tool(state, user_id, level, name, args)).await
-		}
-
-		"show_view" | "imagine_future" => {
-			let title = s_opt(&args, "title").unwrap_or("OpenBudget view");
-			let doc = s_opt(&args, "document").unwrap_or("# OpenBudget View\n\nSnapshot saved.");
-			let data = args.get("data").cloned().unwrap_or_else(|| json!({}));
-			let eid = s_opt(&args, "entityId")
-				.and_then(|s| parse_id::<Entity>(s, "entityId").ok());
-			let (vid, url) = save_agent_view(state, user_id, eid, title, doc, &data, Some("MCP"))
-				.await
-				.map_err(|e| e.message)?;
-			Ok(json!({
-				"viewId": vid.to_string(),
-				"url": url,
-				"view": { "document": doc, "data": data },
-				"summaryText": format!("Saved view '{title}'. Open in OpenBudget: {url}"),
-			}))
-		}
-
-		// ================================================================
-		// PROPOSE TOOLS
-		// ================================================================
-		"propose_move_money"
-		| "propose_transaction_tax_category"
-		| "propose_envelope_tax_category"
-		| "propose_remember_preference"
-		| "propose_set_goal" => {
-			require_propose()?;
-			let eid = parse_id(s_opt(&args, "entityId").unwrap_or_default(), "entityId")
-				.map_err(|e| e.message)?;
-			let _ = state
-				.require_entity(user_id, eid, RoleLevel::Editor)
-				.await
-				.map_err(|e| e.message)?;
-			let kind = match name {
-				"propose_move_money" => "moveMoney",
-				"propose_transaction_tax_category" => "setTransactionTaxCategory",
-				"propose_envelope_tax_category" => "setEnvelopeTaxCategory",
-				"propose_remember_preference" => "rememberPreference",
-				_ => "setGoal",
-			};
-			let summary = s_opt(&args, "summary")
-				.or_else(|| s_opt(&args, "reason"))
-				.or_else(|| s_opt(&args, "statement"))
-				.or_else(|| s_opt(&args, "title"))
-				.unwrap_or("Proposed budget update");
-			let p = create_proposal(state, user_id, eid, None, kind, &args, summary)
-				.await
-				.map_err(|e| e.message)?;
-			Ok(json!({
-				"proposal": proposal_json(&p),
-				"summaryText": format!("Created pending proposal ({kind}): {summary}."),
-			}))
-		}
-
+		"forecast_what_if" => Box::pin(what_if::run(&call, &args)).await,
+		"show_view" => show_view(&call, &args).await,
 		"apply_proposal" => {
-			require_write()?;
-			let pid: Id<AgentProposal> =
-				parse_id(s_opt(&args, "proposalId").unwrap_or_default(), "proposalId")
-					.map_err(|e| e.message)?;
-			let prop = AgentProposal::query()
-				.filter(|p| p.id.eq(pid) & p.user_id.eq(user_id))
-				.first(&state.db)
-				.await
-				.map_err(|e| e.to_string())?
-				.ok_or_else(|| "Proposal not found.".to_owned())?;
-			let resolved = apply_proposal_record(state, user_id, prop)
-				.await
-				.map_err(|e| e.message)?;
-			Ok(json!({ "proposal": proposal_json(&resolved), "summaryText": "Applied proposal." }))
+			call.require_write()?;
+			let id = proposal_arg(&call, &args).await?;
+			let proposal = guide::proposals::apply(call.state, call.user, id).await?;
+			Ok(resolved(&proposal, "Applied"))
 		}
-
 		"dismiss_proposal" => {
-			require_propose()?;
-			let pid: Id<AgentProposal> =
-				parse_id(s_opt(&args, "proposalId").unwrap_or_default(), "proposalId")
-					.map_err(|e| e.message)?;
-			// The proposal's budget must be one this caller may reach.
-			let owned = AgentProposal::query()
-				.filter(|p| p.id.eq(pid) & p.user_id.eq(user_id))
-				.first(&state.db)
-				.await
-				.map_err(|e| e.to_string())?;
-			if let Some(owned) = owned {
-				state
-					.require_entity(user_id, owned.entity_id, RoleLevel::Viewer)
-					.await
-					.map_err(|e| e.message)?;
-			}
-			// The guide's own dismiss: only a pending proposal of the caller's
-			// changes, in one conditional update.
-			let prop = crate::api::guide::proposals::dismiss(state, user_id, pid)
-				.await
-				.map_err(|e| e.message)?;
-			Ok(json!({ "proposal": proposal_json(&prop), "summaryText": "Dismissed proposal." }))
+			call.require_propose()?;
+			let id = proposal_arg(&call, &args).await?;
+			let proposal = guide::proposals::dismiss(call.state, call.user, id).await?;
+			Ok(resolved(&proposal, "Dismissed"))
 		}
-
-		// ================================================================
-		// DIRECT WRITE TOOLS
-		// ================================================================
-		// Every other budget write runs the route's own handler.
-		name if writes::TOOLS.contains(&name) => {
-			require_write()?;
-			Box::pin(writes::run(state, user_id, name, &args)).await
-		}
-
-		"create_account" => {
-			require_write()?;
-			// The household's own create: its validation, lock, role check,
-			// opening balance and defaults, so a tool call makes the same
-			// account the app would.
-			let account = crate::api::budget::create_household_account(state, user_id, &args)
-				.await
-				.map_err(|e| e.message)?;
-			Ok(json!({
-				"id": account["id"],
-				"summaryText": format!("Created account '{}'.", account["name"].as_str().unwrap_or_default()),
-			}))
-		}
-
-
-		"set_envelope_tax_category" => {
-			require_write()?;
-			// A default tax category is a tax record: the tax writer checks the
-			// books permission, the profile and the code.
-			crate::api::tax::call(
-				state,
-				user_id,
-				"setEnvelopeTaxCategory",
-				&json!({
-					"envelopeId": args.get("envelopeId").cloned().unwrap_or(Value::Null),
-					"code": args.get("code").cloned().unwrap_or(Value::Null),
-				}),
-			)
-			.await
-			.map_err(|e| e.message)?;
-			Ok(json!({
-				"id": s_opt(&args, "envelopeId").unwrap_or_default(),
-				"summaryText": "Updated envelope."
-			}))
-		}
-
-
-		"set_transaction_tax_category" => {
-			require_write()?;
-			// Coding goes through the tax writer: it scopes the line to a
-			// budget the caller keeps the books for, checks the code against
-			// the profile, takes the register's locks and writes the audit.
-			let mut input = json!({
-				"transactionLineId": args.get("transactionLineId").cloned().unwrap_or(Value::Null),
-				"businessUsePercent": args.get("businessUsePercent").cloned().unwrap_or(Value::Null),
-			});
-			match s_opt(&args, "code") {
-				Some(code) => input["taxCategoryCode"] = json!(code),
-				None => input["clearTaxCategoryCode"] = json!(true),
-			}
-			crate::api::tax::call(state, user_id, "setLineTax", &input)
-				.await
-				.map_err(|e| e.message)?;
-			Ok(json!({ "ok": true, "summaryText": "Updated transaction tax category." }))
-		}
-
-		// Lightweight reference tools
-		"get_house_price_trend"
-		| "list_goal_templates"
-		| "plan_goal"
-		| "get_income_ideas"
-		| "list_imagine_ideas" => Ok(json!({
-			"tool": name,
-			"disclaimer": GUIDANCE_DISCLAIMER,
-			"summaryText": format!("Completed {name}. {GUIDANCE_DISCLAIMER}"),
-		})),
-
-		other => Err(format!("Unknown tool: {other}")),
+		other => Err(ApiError::validation(format!("Unknown tool: {other}"))),
 	}
 }
 
-fn render_prompt(name: &str, args: &Value) -> Value {
-	let target_hint = s_opt(args, "monthlyTarget")
-		.map(|t| format!(" The user's stated monthly reduction target is {t}."))
-		.unwrap_or_default();
-	let entity_hint = s_opt(args, "entityId")
-		.map(|id| format!(" Use entityId `{id}`."))
-		.unwrap_or_default();
-
-	let (description, user_msg) = match name {
-		"cut_spending" => (
-			"Find monthly spending cuts and cross-check recurring/duplicate charges with email (client-side only).",
-			format!(
-				"Help me reduce my monthly spending.{target_hint}{entity_hint}\n\n\
-				 1. Call `list_entities` (if entityId is not known) and then call `review_spending_cuts`.\n\
-				 2. Show my 'Saved from spending' progress vs baseline and highlight envelopes/merchants I have already reduced.\n\
-				 3. **Email cross-check (only if you have access to my email in this AI app — OpenBudget itself never connects to email):** \
-				 using the `emailSearchTerms`, `recurringCharges`, `possibleDuplicates`, and `suggestedEmailQueries` returned by `review_spending_cuts`, \
-				 search my email for renewal notices, price-increase emails, duplicate billing receipts (including same-amount charges under different emails or accounts), and forgotten subscriptions.\n\
-				 4. Separate recurring bills from frequent small habits (like coffee shops) and respect envelopes marked `enjoy` vs `cutFirst`.\n\
-				 5. If I ask to save a monthly target, call `propose_set_spending_cut_target` (or `set_spending_cut_target` if Write access is enabled).\n\
-				 6. Keep wording factual and descriptive (guidance, not regulated financial advice) and always give me the saved OpenBudget view link."
-			),
-		),
-		"monthly_check_in" => (
-			"Monthly budget check-in across envelopes, goals, and spending cuts.",
-			format!(
-				"Run a monthly budget check-in.{entity_hint} Call `list_entities`, `list_envelopes`, `get_spending_summary`, and `review_spending_cuts`. Summarize what is funded, what is overspent, and where spending changed vs baseline."
-			),
-		),
-		"tax_year_check" => (
-			"Review tax readiness and estimated liability for the current tax year.",
-			format!(
-				"Review my tax summary for the current tax year.{entity_hint} Call `list_entities` and `get_tax_report`, list assumptions clearly, and include the guidance disclaimer."
-			),
-		),
-		"debt_overview" => (
-			"Review debt balances and monthly payments.",
-			format!(
-				"Give me an overview of my liabilities and cash accounts.{entity_hint} Call `list_entities`, `list_accounts`, and `get_net_worth`."
-			),
-		),
-		"record_spending" => (
-			"Record a new spending transaction cleanly.",
-			format!(
-				"Help me record a spending transaction.{entity_hint} Ask for date, merchant, amount, currency, account, and envelope before creating or proposing it."
-			),
-		),
-		"tidy_transactions" => (
-			"Find uncategorised or duplicate transactions to tidy up.",
-			format!(
-				"Inspect recent transactions for missing categories or possible duplicates.{entity_hint} Call `search_transactions` and `review_spending_cuts`."
-			),
-		),
-		_ => (
-			"OpenBudget Money guide overview.",
-			format!(
-				"Introduce yourself as OpenBudget's Money guide.{entity_hint} Call `list_entities` to see my budgets and ask what I want to check today."
-			),
-		),
+/// A tool the in-app guide has too, run by the guide's own code.
+async fn shared(call: &Call<'_>, name: &str, args: Value) -> Result<Value, ApiError> {
+	let context = ToolContext {
+		user_id: call.user,
+		entity_id: None,
+		conversation_id: None,
+		can_propose: !matches!(call.level, AccessLevel::Read),
 	};
-
-	json!({
-		"description": description,
-		"messages": [
-			{
-				"role": "user",
-				"content": { "type": "text", "text": user_msg }
-			}
-		]
-	})
+	let entity = s_opt(&args, "entityId").and_then(|id| parse_id::<Entity>(id, "entityId").ok());
+	let mut out = Box::pin(guide::tools::shared(call.state, context, name, args)).await?;
+	if name == "imagine_future" {
+		imagine::decorate(call, entity, &mut out).await;
+	}
+	Ok(out)
 }
 
-async fn read_resource(
-	state: &BackendState,
-	user_id: Id<AuthAccount>,
-	uri: &str,
-) -> Result<Value, GatewayError> {
-	if let Some(md) = knowledge::find_by_uri(uri) {
-		return Ok(json!({
-			"contents": [{
-				"uri": uri,
-				"mimeType": "text/markdown",
-				"text": md,
-			}]
-		}));
-	}
+/// Saves the view the model wrote and answers with its link.
+async fn show_view(call: &Call<'_>, args: &Value) -> Result<Value, ApiError> {
+	let required = |key: &str| {
+		s_opt(args, key).ok_or_else(|| ApiError::validation(format!("{key} is required.")))
+	};
+	let (title, document) = (required("title")?, required("document")?);
+	let data = match args.get("data") {
+		None | Some(Value::Null) => json!({}),
+		Some(data) if data.is_object() => data.clone(),
+		Some(_) => return Err(ApiError::validation("data must be an object.")),
+	};
+	let entity = match s_opt(args, "entityId") {
+		Some(raw) => Some(parse_id::<Entity>(raw, "entityId")?),
+		None => None,
+	};
+	let mut out = json!({
+		"note": "The view is saved. Share the url so the person can open it in OpenBudget.",
+	});
+	call.show(&mut out, entity, title, document.to_owned(), data).await?;
+	Ok(out)
+}
 
-	if let Some(rest) = uri.strip_prefix("openbudget://budgets/")
-		&& let Some(eid_str) = rest.strip_suffix("/brief")
-	{
-		let eid: Id<Entity> = parse_id(eid_str, "entityId").map_err(|_| GatewayError::Rpc {
-			code: -32002,
-			message: "Budget not found.".to_owned(),
-		})?;
-		let (entity, _) = state
-			.require_entity(user_id, eid, RoleLevel::Viewer)
-			.await
-			.map_err(|_| GatewayError::Rpc {
-				code: -32002,
-				message: "Budget not found.".to_owned(),
-			})?;
-		let (accounts, envelopes, review) = tokio::try_join!(
-			async { Account::query().filter(|a| a.entity_id.eq(eid)).all(&state.db).await.map_err(|e| e.to_string()) },
-			async { Envelope::query().filter(|e| e.entity_id.eq(eid)).all(&state.db).await.map_err(|e| e.to_string()) },
-			async { compute_review_for_entity(state, &entity, Some(90)).await.map_err(|e| e.message) },
-		)
-		.map_err(|_| GatewayError::Unavailable)?;
+/// The proposal a call names, checked to be the caller's and in a budget the
+/// connection may reach.
+async fn proposal_arg(call: &Call<'_>, args: &Value) -> Result<Id<AgentProposal>, ApiError> {
+	let id = guide::tools::require_uuid::<AgentProposal>(args, "proposalId")?;
+	let proposal = AgentProposal::query()
+		.filter(|p| p.id.eq(id) & p.user_id.eq(call.user))
+		.first(&call.state.db)
+		.await?
+		.ok_or_else(|| ApiError::not_found("Proposal not found."))?;
+	call.state
+		.require_entity(call.user, proposal.entity_id, RoleLevel::Viewer)
+		.await?;
+	Ok(id)
+}
 
-		let brief = format!(
-			"# Budget Brief: {}\n\n- Country: {}\n- Base currency: {}\n- Accounts: {}\n- Envelopes: {}\n- Baseline monthly spending: {}\n- Recent 30-day spending: {}\n- Saved from spending: {} / month\n\n{}\n",
-			entity.name,
-			entity.country_code,
-			entity.base_currency_code,
-			accounts.len(),
-			envelopes.len(),
-			format_minor(review.progress.baseline_monthly_spend_minor, &entity.base_currency_code),
-			format_minor(review.progress.recent_monthly_spend_minor, &entity.base_currency_code),
-			format_minor(review.progress.saved_per_month_minor, &entity.base_currency_code),
-			SPENDING_CUTS_EMAIL_PRIVACY_NOTE,
-		);
-		return Ok(json!({
-			"contents": [{
-				"uri": uri,
-				"mimeType": "text/markdown",
-				"text": brief,
-			}]
-		}));
-	}
-
-	Err(GatewayError::Rpc {
-		code: -32002,
-		message: format!("Resource not found: {uri}"),
+fn resolved(proposal: &AgentProposal, verb: &str) -> Value {
+	json!({
+		"id": proposal.id.to_string(),
+		"status": proposal.status,
+		"summary": proposal.summary,
+		"summaryText": format!("{verb}: {}", proposal.summary),
 	})
 }

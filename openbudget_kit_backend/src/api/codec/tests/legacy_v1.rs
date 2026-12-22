@@ -99,8 +99,8 @@ async fn read_page(response: Response, content_type: &str) -> Page {
 #[tokio::test]
 async fn transaction_page_survives_additive_fields() {
 	let mut page = transaction_page();
-	page.next_cursor = Some("opaque-next".into());
-	let mut extended = serde_json::to_value(&page).unwrap();
+	page["nextCursor"] = json!("opaque-next");
+	let mut extended = page.clone();
 	extended["items"][0]["bookedJournalId"] = json!("journal-1");
 	extended["items"][0]["transaction"]["externalId"] = json!("external-1");
 

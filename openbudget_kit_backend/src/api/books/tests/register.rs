@@ -615,9 +615,9 @@ async fn proposal_workflow(apply: bool) {
 	r.rpc("budget","setAllocations",json!({"entityId":f.k,"month":202606,"allocations":[{"envelopeId":ids[0],"allocatedMinor":10000},{"envelopeId":ids[1],"allocatedMinor":1000}]})).await.unwrap();
 	let original = [10000, 1000];
 	r.allocations(&ids, original).await;
-	let proposed=crate::mcp::native::run_native_tool(&f.state,f.user,crate::mcp::AccessLevel::Propose,"propose_move_money",json!({"entityId":f.k,"fromEnvelopeId":ids[0],"toEnvelopeId":ids[1],"amountMinor":2500,"month":202606,"reason":"Set aside more of the existing office funding."})).await.unwrap();
-	let key = &proposed["proposal"]["id"];
-	assert_eq!(proposed["proposal"]["status"], "pending");
+	let proposed=crate::mcp::native::run_native_tool(&f.state,f.user,crate::mcp::AccessLevel::Propose,None,"propose_move_money",json!({"entityId":f.k,"fromEnvelopeId":ids[0],"toEnvelopeId":ids[1],"amountMinor":2500,"month":202606,"reason":"Set aside more of the existing office funding."})).await.unwrap();
+	let key = &proposed["proposalId"];
+	assert_eq!(proposed["status"], "pending");
 	let pending = r
 		.agent("listProposals", json!({"entityId":f.k}))
 		.await

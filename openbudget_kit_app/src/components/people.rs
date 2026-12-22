@@ -492,7 +492,7 @@ fn invite_form(sheet: &Sheet, mine: EntityRole) -> Element {
 							.class("min-w-0 flex-1 text-sm")
 							.test_id("invite-link"),
 					)
-					.children(copy_button(&link)),
+					.children(copy_button("Copy the invite link", &link)),
 			)
 	});
 	View()
@@ -526,19 +526,19 @@ fn invite_form(sheet: &Sheet, mine: EntityRole) -> Element {
 		.children(link)
 }
 
-/// Copies the link, where the host gives the app a clipboard.
-fn copy_button(link: &str) -> Option<Element> {
+/// Copies `text`, where the host gives the app a clipboard.
+pub(crate) fn copy_button(label: &str, text: &str) -> Option<Element> {
 	#[cfg(all(target_arch = "wasm32", feature = "web"))]
 	{
-		let link = link.to_owned();
+		let text = text.to_owned();
 		Some(
-			icon_button("Copy the invite link", Icon::Copy)
-				.on_press(move || crate::components::intake::copy_text(&link)),
+			icon_button(label, Icon::Copy)
+				.on_press(move || crate::components::intake::copy_text(&text)),
 		)
 	}
 	#[cfg(not(all(target_arch = "wasm32", feature = "web")))]
 	{
-		let _ = link;
+		let _ = (label, text);
 		None
 	}
 }

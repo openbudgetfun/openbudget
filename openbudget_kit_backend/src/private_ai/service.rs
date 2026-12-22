@@ -271,7 +271,7 @@ pub async fn run_tool(
 		state,
 		ToolContext {
 			user_id,
-			entity_id,
+			entity_id: Some(entity_id),
 			conversation_id: None,
 			can_propose,
 		},

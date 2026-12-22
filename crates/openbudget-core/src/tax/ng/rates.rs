@@ -138,17 +138,6 @@ pub fn ng_table(start_year: i32) -> Option<NgTaxTable> {
 	}
 }
 
-/// The Nigeria Tax Act personal bands for `start_year`, carrying the latest
-/// table forward; `None` before the Act.
-pub fn ng_nta_personal_bands_for(start_year: i32) -> Option<&'static [TaxBand]> {
-	if start_year < 2026 {
-		return None;
-	}
-	let latest = *NG_SUPPORTED_START_YEARS.iter().max().expect("a table");
-	let table = ng_table(start_year.min(latest))?;
-	(table.regime == NgRegime::Nta).then_some(table.bands)
-}
-
 pub fn ng_rules_verified_on() -> NaiveDate {
 	ymd(2026, 11, 5)
 }

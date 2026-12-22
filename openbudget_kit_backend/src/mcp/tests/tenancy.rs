@@ -536,6 +536,16 @@ fn apply_proposal_refuses_rows_of_another_budget() {
 	big_stack(apply_proposal_refuses_rows_of_another_budget_body);
 }
 
+/// A pending proposal of Bob's stored as it is, past the propose tools' own
+/// checks, so applying it is what has to refuse.
+async fn pending(w: &World, kind: &str, payload: Value) -> String {
+	crate::api::agent::create_proposal(&w.state, uuid(&w.bob.user), uuid(&w.bob.entity), None, kind, &payload, "Stored")
+		.await
+		.unwrap()
+		.id
+		.to_string()
+}
+
 async fn apply_proposal_refuses_rows_of_another_budget_body() {
 	let w = world().await;
 	let bob = &w.bob.entity;
@@ -546,8 +556,13 @@ async fn apply_proposal_refuses_rows_of_another_budget_body() {
 		json!({"entityId":bob,"transactionLineId":w.alices.line,"code":"gb.ind.employment"}),
 	)
 	.await;
-	assert!(accepted(&tax), "{tax}");
-	let tax_id = tax["result"]["structuredContent"]["proposal"]["id"].clone();
+	assert!(refused(&tax), "{tax}");
+	let tax_id = pending(
+		&w,
+		"setTransactionTaxCategory",
+		json!({"transactionLineId":w.alices.line,"code":"gb.ind.employment"}),
+	)
+	.await;
 	let (status, _) = api(&w.api, &w.bob.session, "/agent/applyProposal", json!({"proposalId":tax_id})).await;
 	assert_eq!(status, StatusCode::NOT_FOUND);
 	assert_eq!(line_code(&w.db, &w.alices.line).await, None);
@@ -559,7 +574,13 @@ async fn apply_proposal_refuses_rows_of_another_budget_body() {
 		json!({"entityId":bob,"fromEnvelopeId":w.bobs.envelope,"toEnvelopeId":w.alices.envelope,"month":202612,"amountMinor":100}),
 	)
 	.await;
-	let move_id = moved["result"]["structuredContent"]["proposal"]["id"].clone();
+	assert!(refused(&moved), "{moved}");
+	let move_id = pending(
+		&w,
+		"moveMoney",
+		json!({"fromEnvelopeId":w.bobs.envelope,"toEnvelopeId":w.alices.envelope,"month":202612,"amountMinor":100}),
+	)
+	.await;
 	let (status, _) = api(&w.api, &w.bob.session, "/agent/applyProposal", json!({"proposalId":move_id})).await;
 	assert_eq!(status, StatusCode::NOT_FOUND);
 	assert!(MonthlyAllocation::query().all(&w.db).await.unwrap().is_empty());
@@ -947,4 +968,5 @@ async fn mcp_create_account_follows_the_household_rules_and_defaults_body() {
 	assert_eq!(openbudget_db::Account::query().all(&w.db).await.unwrap().len(), before);
 }
 
+mod figures;
 mod writers;

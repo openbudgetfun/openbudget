@@ -69,7 +69,10 @@ impl AuthSendThrottle {
 	}
 
 	fn try_acquire_at(&self, recipient: &str, now: TokioInstant) -> bool {
-		let mut recipients = self.recipients.lock().expect("auth throttle lock");
+		let mut recipients = self
+			.recipients
+			.lock()
+			.unwrap_or_else(std::sync::PoisonError::into_inner);
 		recipients.retain(|_, expires_at| *expires_at > now);
 		if recipients.contains_key(recipient) || recipients.len() >= AUTH_SEND_LIMIT {
 			return false;
@@ -359,8 +362,7 @@ impl BackendState {
 		let signed_in = self
 			.auth
 			.resolve(&token)
-			.await
-			.map_err(|_| ApiError::auth_required())?
+			.await?
 			.ok_or_else(ApiError::auth_required)?;
 
 		if let Ok(mut cache) = self.session_cache.write() {

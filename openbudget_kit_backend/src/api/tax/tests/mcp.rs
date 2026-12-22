@@ -20,20 +20,28 @@ async fn tool(
 	user: super::User,
 	name: &'static str,
 	args: Value,
-) -> Result<Value, String> {
+) -> Result<Value, crate::api::codec::ApiError> {
 	let state = book.state.clone();
 	super::on_big_stack(async move {
-		crate::mcp::native::run_native_tool(&state, user, AccessLevel::Write, name, args).await
+		crate::mcp::native::run_native_tool(&state, user, AccessLevel::Write, None, name, args).await
 	})
 	.await
 }
 
-/// The tool result less the two fields only the tool adds.
+/// The tool result less what only the tool adds: the guidance block every
+/// tax answer carries, and the key its sources are cited by.
 fn figures(mut tool_result: Value) -> Value {
 	let map = tool_result.as_object_mut().unwrap();
-	assert!(map.remove("summaryText").is_some());
-	assert!(map.remove("disclaimer").is_some());
+	let guidance = map.remove("guidance").expect("a tax answer carries its guidance");
+	assert!(guidance["jurisdictionState"].is_string(), "{guidance}");
+	map.remove("citeAs");
 	tool_result
+}
+
+/// The summary tool lists the rule set's sources beside the figures.
+fn without_sources(mut summary: Value) -> Value {
+	summary.as_object_mut().unwrap().remove("sources");
+	summary
 }
 
 async fn assert_report_agrees(book: &Book) {
@@ -47,8 +55,10 @@ async fn assert_report_agrees(book: &Book) {
 		.any(|line| line["amountMinor"].as_i64().unwrap() != 0);
 	assert!(figures_present, "{rpc}");
 	let mcp = tool(book, book.user, "get_tax_report", args).await.unwrap();
-	let summary = mcp["summaryText"].as_str().unwrap().to_owned();
-	assert!(summary.starts_with("Tax estimate"), "{summary}");
+	assert_eq!(mcp["citeAs"], "report-2026");
+	for key in ["rulesVersion", "disclaimerKey", "professional"] {
+		assert!(mcp["guidance"][key].is_string(), "{key}: {mcp}");
+	}
 	assert_eq!(figures(mcp), rpc);
 }
 
@@ -110,7 +120,8 @@ async fn the_summary_calendar_and_category_tools_match_their_methods() {
 		.await
 		.unwrap();
 	let mut expected = book.call("getSummary", year).await.unwrap();
-	let mut got = figures(summary);
+	assert!(!summary["sources"].as_array().unwrap().is_empty(), "{summary}");
+	let mut got = without_sources(figures(summary));
 	// Each call stamps its own generation time.
 	for value in [&mut expected, &mut got] {
 		value.as_object_mut().unwrap().remove("generatedAt");
@@ -120,10 +131,10 @@ async fn the_summary_calendar_and_category_tools_match_their_methods() {
 	let calendar = tool(&book, book.user, "get_tax_calendar", id.clone())
 		.await
 		.unwrap();
-	assert_eq!(
-		calendar["deadlines"],
-		book.call("listDeadlines", id.clone()).await.unwrap()
-	);
+	let deadlines = book.call("listDeadlines", id.clone()).await.unwrap();
+	let next: Vec<Value> = deadlines.as_array().unwrap().iter().take(10).cloned().collect();
+	assert!(!next.is_empty());
+	assert_eq!(calendar["deadlines"], json!(next));
 
 	let categories = tool(&book, book.user, "list_tax_categories", id.clone())
 		.await

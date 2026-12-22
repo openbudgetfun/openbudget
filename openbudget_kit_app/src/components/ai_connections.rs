@@ -9,6 +9,7 @@ use crate::remember_keyed;
 use openbudget_api::AgentAccessLevel;
 use openbudget_api::AgentConnection;
 
+use crate::components::access_tokens;
 use crate::components::calm::Rule;
 use crate::components::calm::Unavailable;
 use crate::components::calm::{self};
@@ -221,7 +222,11 @@ pub(crate) fn sheet(session: &Session, open: RwSignal<bool>) -> Element {
 				.class("text-sm")
 				.class(crate::theme::TEXT_OVERSPENT_PEN)
 		}))
-		.child(list);
+		.child(list)
+		.child(access_tokens::section(session, {
+			let session = session.clone();
+			move || load(session.clone(), apps)
+		}));
 	ledger_layout::sheet(
 		"Connected AI apps",
 		"settings-ai-apps",

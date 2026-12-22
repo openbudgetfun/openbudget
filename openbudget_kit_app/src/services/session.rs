@@ -120,6 +120,7 @@ pub struct Session {
 	pub(crate) keep_signed_in: ArcRwSignal<bool>,
 	logout_notice: ArcRwSignal<Option<&'static str>>,
 	restoring: ArcRwSignal<bool>,
+	unreachable: ArcRwSignal<bool>,
 	memory_only: ArcRwSignal<bool>,
 	entities: ArcRwSignal<HashMap<String, Entity>>,
 	/// True from the moment a refresh is refused until someone signs in or
@@ -190,6 +191,7 @@ impl Session {
 			keep_signed_in: ArcRwSignal::new(true),
 			logout_notice: ArcRwSignal::new(None),
 			restoring: ArcRwSignal::new(restoring),
+			unreachable: ArcRwSignal::new(false),
 			client,
 			state: Arc::new(Mutex::new(State::default())),
 			refresh: Arc::new(futures::lock::Mutex::new(())),
@@ -382,6 +384,7 @@ impl Session {
 		self.sidebar_collapsed.set(false);
 		self.accept_slots(switched, reauthenticated);
 		self.expired.set(false);
+		self.unreachable.set(false);
 		self.logout_notice.set(None);
 		#[cfg(all(target_arch = "wasm32", feature = "hydrate"))]
 		crate::navigation::load_screens();

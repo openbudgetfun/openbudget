@@ -8,6 +8,7 @@ use openbudget_api::Account;
 use openbudget_api::AccountBalanceSource;
 use openbudget_api::AccountKind;
 use openbudget_api::CreateAccount;
+use openbudget_api::ServerException;
 use openbudget_api::UpdateAccount;
 
 use super::Context;
@@ -224,7 +225,7 @@ fn run(ctx: &Context, action: Save, busy: RwSignal<bool>, error: RwSignal<String
 		} = &action
 		{
 			let (date, balance) = (date.clone(), *balance);
-			// PARITY-SEAM: older account.create responses can lack the opening valuation.
+			// Older account.create responses can lack the opening valuation.
 			// Check before writing so an atomic create never gets a duplicate.
 			if draft.source() == AccountBalanceSource::Valuations
 				&& balance != 0
@@ -1074,10 +1075,6 @@ fn deletion(
 				.unavailable(busy.get().then_some(SAVING))
 				.on_press(move || confirm.set(false)),
 		);
-	// PARITY-SEAM: account.delete needs the journal-line refusal before linked accounts can be deleted safely.
-	if account.ledger_account_id.is_some() {
-		return panel.child(Text(En.tracking_refused()).role(Role::Alert));
-	}
 	let ctx = ctx.clone();
 	let id = id.to_owned();
 	panel = panel.child(Text(En.tracking_warning()));
@@ -1092,45 +1089,30 @@ fn deletion(
 				let (ctx, id) = (ctx.clone(), id.clone());
 				tasks::spawn(async move {
 					let generation = ctx.session.generation();
-					let entity = ctx.route.entity_id.clone();
+					// The server takes both sides of each transfer, and refuses
+					// an account the books or a locked month still need.
 					let result = ctx
 						.session
 						.request_once(generation, |client, token| async move {
-							// PARITY-SEAM: account.delete needs to reverse the surviving transfer legs in the same transaction.
-							let mut query = openbudget_api::TransactionQuery::new(entity);
-							query.account_id = Some(id.clone());
-							query.limit = 200;
-							loop {
-								let page = client.list_transactions(&token, &query).await?;
-								if page.items.iter().any(|row| row.transfer_peer.is_some()) {
-									return Ok(false);
-								}
-								let Some(cursor) = page.next_cursor else {
-									break;
-								};
-								if query.cursor.as_ref() == Some(&cursor) {
-									return Err(openbudget_api::Error::InvalidPayload);
-								}
-								query.cursor = Some(cursor);
-							}
-							client.delete_account(&token, &id).await?;
-							Ok(true)
+							client.delete_account(&token, &id).await
 						})
 						.await;
 					if ctx.session.generation() != generation {
 						return;
 					}
 					let _ = busy.try_set(false);
-					match result {
-						Ok(true) => {}
-						Ok(false) => {
-							let _ = error.try_set(En.tracking_transfer_refused().into());
-							return;
-						}
-						Err(_) => {
-							let _ = error.try_set(En.tracking_delete_error().into());
-							return;
-						}
+					if let Err(problem) = result {
+						let refused =
+							crate::components::tax::exception(&problem) == Some(ServerException::Validation);
+						let _ = error.try_set(
+							if refused {
+								En.tracking_refused()
+							} else {
+								En.tracking_delete_error()
+							}
+							.into(),
+						);
+						return;
 					}
 					ctx.accounts
 						.load(&ctx.session, &ctx.navigation, &ctx.route.entity_id);

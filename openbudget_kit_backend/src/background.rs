@@ -113,7 +113,6 @@ const MAX_JITTER: Duration = Duration::from_secs(5 * 60);
 /// job whose settings are missing starts nothing and says so once.
 pub fn spawn(state: &BackendState) {
 	crate::api::budget::reports::spawn_background(state);
-	crate::api::guide::spawn_background(state);
 	crate::billing::spawn_background(state);
 	crate::plaid::spawn_background(state);
 	crate::wallets::spawn_background(state);

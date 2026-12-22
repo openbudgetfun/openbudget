@@ -77,19 +77,8 @@ pub struct InvoiceLineAmounts {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct InvoiceTaxSummaryRow {
-	pub tax_kind: InvoiceTaxKind,
-	pub rate_basis_points: i32,
-	pub net_minor: i64,
-	pub tax_minor: i64,
-	pub gross_minor: i64,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct InvoiceTotals {
 	pub lines: Vec<InvoiceLineAmounts>,
-	pub summary: Vec<InvoiceTaxSummaryRow>,
 	pub subtotal_minor: i64,
 	pub tax_minor: i64,
 	pub total_minor: i64,
@@ -138,7 +127,7 @@ fn tax_on(amount_minor: i64, rate_bps: i32, tax_inclusive: bool) -> i64 {
 	}
 }
 
-/// Computes exact integer-minor-unit invoice line totals and tax summary.
+/// Computes exact integer-minor-unit invoice line amounts and totals.
 pub fn compute_invoice_totals(
 	inputs: &[InvoiceLineInput],
 	tax_inclusive: bool,
@@ -194,27 +183,11 @@ pub fn compute_invoice_totals(
 		})
 		.collect();
 
-	let summary: Vec<InvoiceTaxSummaryRow> = groups
-		.into_iter()
-		.map(|((tax_kind, rate_basis_points), indexes)| {
-			let net: i64 = indexes.iter().map(|&i| lines[i].net_minor).sum();
-			let tax: i64 = indexes.iter().map(|&i| lines[i].tax_minor).sum();
-			InvoiceTaxSummaryRow {
-				tax_kind,
-				rate_basis_points,
-				net_minor: net,
-				tax_minor: tax,
-				gross_minor: net + tax,
-			}
-		})
-		.collect();
-
 	let subtotal_minor: i64 = lines.iter().map(|l| l.net_minor).sum();
 	let tax_minor: i64 = lines.iter().map(|l| l.tax_minor).sum();
 
 	Ok(InvoiceTotals {
 		lines,
-		summary,
 		subtotal_minor,
 		tax_minor,
 		total_minor: subtotal_minor + tax_minor,
@@ -241,7 +214,8 @@ pub fn derive_invoice_status(
 		"draft" => "draft",
 		"voided" => "voided",
 		_ => {
-			if total_minor > 0 && paid_minor >= total_minor {
+			// Nothing left to pay, an invoice for nothing included.
+			if paid_minor >= total_minor {
 				"paid"
 			} else if paid_minor > 0 {
 				if due_date < today {

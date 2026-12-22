@@ -1,139 +1,22 @@
-//! Financial planning calculators: life goals, home & car purchase planners,
-//! mortgage amortization, rent-vs-buy, what-if cashflow forecasting, and
-//! imagine-future take-home estimates.
+//! Planning calculators shared by goals, purchases and imagined futures:
+//! loan payments, growth and take-home pay. What-if forecasts live in
+//! [`crate::what_if`].
 
-use serde::Deserialize;
-use serde::Serialize;
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct GoalPlanResult {
-	pub target_minor: i64,
-	pub current_saved_minor: i64,
-	pub remaining_minor: i64,
-	pub months_remaining: i32,
-	pub monthly_needed_minor: i64,
-	pub projected_at_current_pace_minor: i64,
-	pub on_track: bool,
-}
-
-/// Computes integer-minor-unit monthly saving needed for a life goal.
-#[must_use]
-pub fn compute_goal_plan(
-	target_minor: i64,
-	current_saved_minor: i64,
-	months_remaining: i32,
-	current_monthly_contribution_minor: i64,
-	annual_growth_bps: i32,
-) -> GoalPlanResult {
-	let months = months_remaining.max(1);
-	let remaining = (target_minor - current_saved_minor).max(0);
-	let monthly_needed = (remaining + i64::from(months) - 1) / i64::from(months);
-
-	// Simple monthly compounding projection in integer minor units.
-	let mut balance = current_saved_minor.max(0);
-	for _ in 0..months {
-		let interest =
-			(i128::from(balance) * i128::from(annual_growth_bps.max(0)) / (12 * 10_000)) as i64;
-		balance = balance
-			.saturating_add(interest)
-			.saturating_add(current_monthly_contribution_minor.max(0));
-	}
-
-	GoalPlanResult {
-		target_minor,
-		current_saved_minor,
-		remaining_minor: remaining,
-		months_remaining: months,
-		monthly_needed_minor: monthly_needed,
-		projected_at_current_pace_minor: balance,
-		on_track: balance >= target_minor,
-	}
-}
-
-/// Computes fixed-rate monthly mortgage/loan repayment in minor units.
-#[must_use]
-pub fn monthly_loan_payment_minor(
-	principal_minor: i64,
-	annual_rate_bps: i32,
-	term_months: i32,
-) -> i64 {
-	if principal_minor <= 0 || term_months <= 0 {
-		return 0;
-	}
-	if annual_rate_bps <= 0 {
-		return (principal_minor + i64::from(term_months) - 1) / i64::from(term_months);
-	}
-	level_payment(
-		principal_minor,
-		annual_rate_bps.into(),
-		term_months as usize,
-	)
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ForecastPoint {
-	pub month_index: i32,
-	pub net_cashflow_minor: i64,
-	pub cumulative_balance_minor: i64,
-}
-
-/// Projects a simple what-if monthly balance trajectory.
-#[must_use]
-pub fn forecast_what_if(
-	starting_balance_minor: i64,
-	monthly_income_minor: i64,
-	monthly_expenses_minor: i64,
-	monthly_spending_cut_minor: i64,
-	annual_return_bps: i32,
-	months: i32,
-) -> Vec<ForecastPoint> {
-	let count = months.clamp(1, 360);
-	let mut balance = starting_balance_minor;
-	let mut points = Vec::with_capacity(count as usize);
-	let net_monthly =
-		monthly_income_minor - (monthly_expenses_minor - monthly_spending_cut_minor).max(0);
-	for m in 1..=count {
-		let growth = if balance > 0 && annual_return_bps > 0 {
-			(i128::from(balance) * i128::from(annual_return_bps) / (12 * 10_000)) as i64
-		} else {
-			0
-		};
-		balance = balance.saturating_add(net_monthly).saturating_add(growth);
-		points.push(ForecastPoint {
-			month_index: m,
-			net_cashflow_minor: net_monthly + growth,
-			cumulative_balance_minor: balance,
-		});
-	}
-	points
-}
-
-/// Estimates monthly take-home pay for "Imagine future" scenarios using the
-/// jurisdiction's tax pack.
-#[must_use]
-pub fn estimate_monthly_take_home_minor(
-	country_code: &str,
-	currency_code: &str,
-	annual_gross_minor: i64,
-) -> i64 {
-	let profile = crate::tax::TaxProfileConfig {
-		jurisdiction: country_code.to_owned(),
-		entity_kind: "individual".into(),
-		..Default::default()
-	};
-	let report = crate::tax::compute_tax_report(
-		&profile,
-		currency_code,
-		2026,
-		&crate::tax::TaxCategoryTotals {
-			employment_income_minor: annual_gross_minor.max(0),
-			..Default::default()
-		},
-	);
-	((annual_gross_minor - report.total_liability_minor).max(0)) / 12
-}
+use crate::tax::de::tables::DE_SUPPORTED_START_YEARS;
+use crate::tax::de::tables::de_table;
+use crate::tax::de::tariff::de_income_tax_minor;
+use crate::tax::de::tariff::de_solidarity_surcharge_minor;
+use crate::tax::gb::rates::GB_SUPPORTED_START_YEARS;
+use crate::tax::gb::rates::compute_gb_income_tax;
+use crate::tax::gb::rates::gb_rates;
+use crate::tax::ng::rates::NG_SUPPORTED_START_YEARS;
+use crate::tax::ng::rates::ng_table;
+use crate::tax::pack::TaxBand;
+use crate::tax::pack::apply_tax_bands;
+use crate::tax::pack::sum_band_tax;
+use crate::tax::profile::UsFilingStatus;
+use crate::tax::us::tables::US_SUPPORTED_START_YEARS;
+use crate::tax::us::tables::us_table;
 
 /// Principal and payment are in the same currency. Keep the annuity ratio
 /// exact until rounding the regular payment to the nearest minor unit.
@@ -276,19 +159,24 @@ impl Pay {
 fn share(n: i64, bps: i64) -> i64 {
 	(i128::from(n.max(0)) * i128::from(bps) / 10000) as i64
 }
-fn band_tax(taxable: i64, ceilings: &[i64], rates: &[i64]) -> i64 {
-	let mut lower = 0;
-	let mut tax = 0;
-	for (i, &bps) in rates.iter().enumerate() {
-		let top = ceilings.get(i).copied().unwrap_or(taxable).min(taxable);
-		tax += share(top - lower, bps);
-		if top >= taxable {
-			break;
-		}
-		lower = top;
-	}
-	tax
+fn band_tax(taxable: i64, bands: &[TaxBand]) -> i64 {
+	sum_band_tax(&apply_tax_bands(taxable, bands, 0))
 }
+
+/// The first and last year `country` has rules for. An estimate for any other
+/// year uses the nearest one.
+fn rule_years(country: &str) -> (i32, i32) {
+	let years = match country {
+		"GB" => GB_SUPPORTED_START_YEARS,
+		"US" => US_SUPPORTED_START_YEARS,
+		"DE" => DE_SUPPORTED_START_YEARS,
+		// The Nigeria Tax Act's bands start in 2026. An imagined future looks
+		// ahead, so an earlier year uses them too.
+		_ => return (2026, NG_SUPPORTED_START_YEARS[NG_SUPPORTED_START_YEARS.len() - 1]),
+	};
+	(years[0], years[years.len() - 1])
+}
+
 impl PayRules<'_> {
 	pub fn supported(self) -> bool {
 		matches!(
@@ -297,8 +185,11 @@ impl PayRules<'_> {
 		)
 	}
 
+	/// Reads every rate and allowance from the tax packs' own tables, so an
+	/// estimate here and the tax report agree.
 	pub fn estimate(self, gross: i64, independent: bool) -> Pay {
-		let year = self.year.clamp(2025, 2026);
+		let (first, last) = rule_years(self.country);
+		let year = self.year.clamp(first, last);
 		let mut p = Pay {
 			gross,
 			year: year.to_string(),
@@ -315,26 +206,25 @@ impl PayRules<'_> {
 		let lines = &mut p.lines;
 		match self.country {
 			"GB" => {
-				let allowance = (1257000 - (gross - 10000000).max(0) / 200 * 100).max(0);
-				let taxable = (gross - allowance).max(0) / 100 * 100;
-				let tax = if self.scottish {
-					let (starter, basic) = if year == 2025 {
-						(282700, 1492100)
-					} else {
-						(396700, 1695600)
-					};
-					band_tax(
-						taxable,
-						&[starter, basic, 3109200, 6243000, 12514000],
-						&[1900, 2000, 2100, 4200, 4500, 4800],
+				let rates = gb_rates(year).expect("a table for every supported year");
+				let tax = compute_gb_income_tax(&rates, self.scottish, gross, 0, 0, 0, 0)
+					.total_tax_minor();
+				let (from, to, main, upper) = if independent {
+					(
+						rates.class4_lower_profits_limit_minor,
+						rates.class4_upper_profits_limit_minor,
+						rates.class4_lower_rate_basis_points,
+						rates.class4_upper_rate_basis_points,
 					)
 				} else {
-					band_tax(taxable, &[3770000, 12514000], &[2000, 4000, 4500])
+					(
+						rates.class1_primary_threshold_minor,
+						rates.class1_upper_earnings_limit_minor,
+						rates.class1_employee_rate_basis_points,
+						rates.class1_employee_upper_rate_basis_points,
+					)
 				};
-				let nic = share(
-					gross.min(5027000) - 1257000,
-					if independent { 600 } else { 800 },
-				) + share(gross - 5027000, 200);
+				let nic = share(gross.min(to) - from, main) + share(gross - to, upper);
 				lines.push((
 					if self.scottish {
 						"Income tax (Scottish rates)"
@@ -353,7 +243,7 @@ impl PayRules<'_> {
 					"contribution",
 					nic,
 				));
-				p.year = format!("{year}/{}", year % 100 + 1);
+				p.year = rates.label.to_owned();
 				p.notes = vec![
 					format!("Uses {} rates.", p.year),
 					"One earner with no pension, student loan or other income.".into(),
@@ -365,26 +255,17 @@ impl PayRules<'_> {
 				];
 			}
 			"US" => {
-				let (base, deduction, ceilings) = if year == 2025 {
-					(
-						17610000,
-						1575000,
-						[1192500, 4847500, 10335000, 19730000, 25052500, 62635000],
-					)
-				} else {
-					(
-						18450000,
-						1610000,
-						[1240000, 5040000, 10570000, 20177500, 25622500, 64060000],
-					)
-				};
-				let mut taxable = gross - deduction;
+				let table = us_table(year).expect("a table for every supported year");
+				let single = UsFilingStatus::Single;
+				let base = table.social_security_wage_base_minor;
+				let medicare_threshold = table.additional_medicare_threshold_for(single);
+				let mut taxable = gross - table.standard_deduction_for(single);
 				if independent {
 					let earnings = share(gross, 9235);
 					let se = share(earnings.min(base), 1240) + share(earnings, 290);
 					taxable -= se / 2;
 					lines.push(("Self-employment tax", "contribution", se));
-					let additional = share(earnings - 20000000, 90);
+					let additional = share(earnings - medicare_threshold, 90);
 					if additional > 0 {
 						lines.push(("Additional Medicare", "contribution", additional))
 					}
@@ -399,7 +280,7 @@ impl PayRules<'_> {
 					lines.push((
 						"Medicare",
 						"contribution",
-						share(gross, 145) + share(gross - 20000000, 90),
+						share(gross, 145) + share(gross - medicare_threshold, 90),
 					));
 				}
 				lines.insert(
@@ -407,11 +288,7 @@ impl PayRules<'_> {
 					(
 						"Federal income tax",
 						"tax",
-						band_tax(
-							taxable,
-							&ceilings,
-							&[1000, 1200, 2200, 2400, 3200, 3500, 3700],
-						),
+						band_tax(taxable, table.ordinary_brackets_for(single)),
 					),
 				);
 				p.notes.extend([format!("Federal tax only, filing single, for {year}."),"Uses the standard deduction and bracket estimates. State and local income taxes are not included.".into()]);
@@ -422,7 +299,8 @@ impl PayRules<'_> {
 				];
 			}
 			"DE" => {
-				let mut taxable = gross - 3600;
+				let table = de_table(year).expect("a table for every supported year");
+				let mut taxable = gross - table.allowances.sonderausgaben_pauschbetrag;
 				p.notes
 					.push(format!("Single, tax class I, no church tax, for {year}."));
 				if !independent {
@@ -439,27 +317,20 @@ impl PayRules<'_> {
 							share(gross.min(10140000), 130),
 						),
 					]);
-					taxable -= 123000 + pension + health * 96 / 100 + care;
+					taxable -= table.allowances.werbungskosten_pauschbetrag
+						+ pension + health * 96 / 100 + care;
 					p.notes.push("Social insurance uses 2026 rates and caps, the average health Zusatzbeitrag of 2.9% and the childless care surcharge.".into())
 				} else {
 					p.notes.push(
 						"Health, care and pension cover paid privately are not included.".into(),
 					)
 				}
-				let x = taxable.max(0) / 100;
-				let (start, end, coefficient, offset, limit) = if year == 2025 {
-					(17443, 68480, 17664, 101513, 1995000)
-				} else {
-					(17799, 69878, 17310, 103487, 2035000)
-				};
-				let tax = if x > start && x <= end {
-					// Retain the fractional offset until the final whole-euro floor.
-					let z = x - start;
-					((coefficient * z + 2397000000) * z + offset * 100000000) / 10000000000
-				} else {
-					crate::tax::de_estg_32a_euros(x, year)
-				} * 100;
-				let soli = share(tax, 550).min(share(tax - limit, 1190));
+				let tax = de_income_tax_minor(taxable.max(0), &table.tariff);
+				let soli = de_solidarity_surcharge_minor(
+					tax,
+					table.solidarity.freigrenze,
+					&table.solidarity,
+				);
 				lines.insert(0, ("Income tax", "tax", tax));
 				if soli > 0 {
 					lines.insert(1, ("Solidarity surcharge", "tax", soli))
@@ -471,18 +342,15 @@ impl PayRules<'_> {
 				];
 			}
 			"NG" => {
-				p.year = self.year.max(2026).to_string();
+				let table = ng_table(year).expect("a table for every supported year");
+				p.year = self.year.max(first).to_string();
 				p.notes
 					.push("Nigeria Tax Act 2025 bands. No rent relief, NHF or NHIS.".into());
 				let pension = if independent { 0 } else { share(gross, 800) };
 				lines.push((
 					"Personal income tax",
 					"tax",
-					band_tax(
-						gross - pension,
-						&[80000000, 300000000, 1200000000, 2500000000, 5000000000],
-						&[0, 1500, 1800, 2100, 2300, 2500],
-					),
+					band_tax(gross - pension, table.bands),
 				));
 				if !independent {
 					lines.push(("Pension (8%)", "contribution", pension));
@@ -496,7 +364,7 @@ impl PayRules<'_> {
 			}
 			_ => unreachable!(),
 		}
-		if self.year > 2026 {
+		if self.year > last {
 			p.notes.push("Later years may change.".into())
 		}
 		p

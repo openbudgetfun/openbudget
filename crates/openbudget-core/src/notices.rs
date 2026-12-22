@@ -1,18 +1,18 @@
-//! UK parking penalties, speeding notices, late payment / bank fees schedules,
-//! fee text classification, and fines-and-fees savings review.
+//! UK fines and fees: fee text classification and the fines-and-fees savings
+//! review. A tracked notice's dates and stages are worked out with its other
+//! facts in the server's `api/planning/notices.rs`.
 
 use std::collections::BTreeMap;
 use std::sync::LazyLock;
 
-use chrono::Duration;
 use chrono::NaiveDate;
 use serde::Deserialize;
 use serde::Serialize;
 
 /// 50% council PCN reduced share (5000 bps).
-pub const PCN_REDUCED_BPS: i64 = 5_000;
+const PCN_REDUCED_BPS: i64 = 5_000;
 /// 60% private parking reduced share (40% off within 14 days).
-pub const PRIVATE_REDUCED_BPS: i64 = 6_000;
+const PRIVATE_REDUCED_BPS: i64 = 6_000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -76,195 +76,6 @@ impl NoticeStatus {
 			"cancelled" => Self::Cancelled,
 			"closed" => Self::Closed,
 			_ => Self::Open,
-		}
-	}
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct NoticeStage {
-	pub label: String,
-	pub amount_minor: i64,
-	pub until_date: String,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct NoticeDeadline {
-	pub action: String,
-	pub label: String,
-	pub due_date: String,
-	pub note: Option<String>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct DefaultNoticeSchedule {
-	pub stages: Vec<NoticeStage>,
-	pub deadlines: Vec<NoticeDeadline>,
-	pub appeal_to: Option<String>,
-	pub steps: Vec<String>,
-}
-
-/// Conservative UK notice schedule: "within N days" ends `N - 1` days after
-/// `issued_on`. Challenge deadlines are listed before pay deadlines on the same
-/// day because paying ends the right to challenge.
-#[must_use]
-pub fn default_notice_schedule(
-	kind: NoticeKind,
-	full_amount_minor: i64,
-	issued_on: NaiveDate,
-	by_post: bool,
-) -> DefaultNoticeSchedule {
-	let fmt = |d: NaiveDate| d.format("%Y-%m-%d").to_string();
-	let round_up = |amount: i64, bps: i64| -> i64 { ((i128::from(amount) * i128::from(bps) + 9_999) / 10_000) as i64 };
-
-	match kind {
-		NoticeKind::CouncilPcn => {
-			let discount_days = if by_post { 20 } else { 13 };
-			let discount_until = issued_on + Duration::days(discount_days);
-			let full_until = issued_on + Duration::days(27);
-			let reduced = round_up(full_amount_minor, PCN_REDUCED_BPS);
-			let charge_cert = round_up(full_amount_minor, 15_000);
-			DefaultNoticeSchedule {
-				stages: vec![
-					NoticeStage {
-						label: "Reduced rate".into(),
-						amount_minor: reduced,
-						until_date: fmt(discount_until),
-					},
-					NoticeStage {
-						label: "Full charge".into(),
-						amount_minor: full_amount_minor,
-						until_date: fmt(full_until),
-					},
-					NoticeStage {
-						label: "Charge certificate (+50%)".into(),
-						amount_minor: charge_cert,
-						until_date: fmt(full_until + Duration::days(28)),
-					},
-				],
-				deadlines: vec![
-					NoticeDeadline {
-						action: "challenge".into(),
-						label: "Informal challenge while discount holds".into(),
-						due_date: fmt(discount_until),
-						note: Some("Paying ends the right to challenge.".into()),
-					},
-					NoticeDeadline {
-						action: "pay".into(),
-						label: "Pay reduced rate".into(),
-						due_date: fmt(discount_until),
-						note: None,
-					},
-					NoticeDeadline {
-						action: "challenge".into(),
-						label: "Challenge or wait for Notice to Owner".into(),
-						due_date: fmt(full_until),
-						note: None,
-					},
-					NoticeDeadline {
-						action: "pay".into(),
-						label: "Pay full charge".into(),
-						due_date: fmt(full_until),
-						note: None,
-					},
-				],
-				appeal_to: Some("London Tribunals or Traffic Penalty Tribunal".into()),
-				steps: vec![
-					"Check dates, signage photos, and location printed on the notice.".into(),
-					"Paying ends the right to challenge — submit any challenge before paying.".into(),
-					"If rejected after a Notice to Owner, appeal free to the independent tribunal within 28 days.".into(),
-				],
-			}
-		}
-		NoticeKind::PrivateParkingCharge => {
-			let discount_until = issued_on + Duration::days(13);
-			let appeal_until = issued_on + Duration::days(27);
-			let reduced = round_up(full_amount_minor, PRIVATE_REDUCED_BPS);
-			DefaultNoticeSchedule {
-				stages: vec![
-					NoticeStage {
-						label: "Reduced charge (40% off)".into(),
-						amount_minor: reduced,
-						until_date: fmt(discount_until),
-					},
-					NoticeStage {
-						label: "Full charge".into(),
-						amount_minor: full_amount_minor,
-						until_date: fmt(appeal_until),
-					},
-				],
-				deadlines: vec![
-					NoticeDeadline {
-						action: "challenge".into(),
-						label: "Appeal to operator before paying".into(),
-						due_date: fmt(discount_until),
-						note: Some("Paying usually closes the operator appeal.".into()),
-					},
-					NoticeDeadline {
-						action: "pay".into(),
-						label: "Pay reduced charge".into(),
-						due_date: fmt(discount_until),
-						note: None,
-					},
-					NoticeDeadline {
-						action: "appeal".into(),
-						label: "Standard operator appeal window".into(),
-						due_date: fmt(appeal_until),
-						note: Some("Then POPLA (28 days, BPA) or IAS (21 days, IPC).".into()),
-					},
-				],
-				appeal_to: Some("POPLA (BPA) or IAS (IPC)".into()),
-				steps: vec![
-					"Check whether the operator belongs to the BPA (POPLA) or IPC (IAS).".into(),
-					"Paying usually closes the appeal — submit evidence before paying.".into(),
-					"If a court claim arrives, contact Citizens Advice.".into(),
-				],
-			}
-		}
-		NoticeKind::SpeedingNotice => {
-			let s172_due = issued_on + Duration::days(27);
-			DefaultNoticeSchedule {
-				stages: vec![NoticeStage {
-					label: "Fixed penalty (if offered)".into(),
-					amount_minor: full_amount_minor,
-					until_date: fmt(s172_due),
-				}],
-				deadlines: vec![NoticeDeadline {
-					action: "respond".into(),
-					label: "Return Section 172 driver details".into(),
-					due_date: fmt(s172_due),
-					note: Some("Not returning Section 172 is a separate MS90 offence (6 points).".into()),
-				}],
-				appeal_to: None,
-				steps: vec![
-					"Return the Section 172 form within 28 days even if checking the notice.".into(),
-					"Check if a speed awareness course or fixed penalty (£100, 3 points) is offered.".into(),
-					"For summonses, not-guilty pleas, or a possible driving ban, speak to Citizens Advice or a solicitor.".into(),
-				],
-			}
-		}
-		_ => {
-			let due = issued_on + Duration::days(27);
-			DefaultNoticeSchedule {
-				stages: vec![NoticeStage {
-					label: "Amount stated".into(),
-					amount_minor: full_amount_minor,
-					until_date: fmt(due),
-				}],
-				deadlines: vec![NoticeDeadline {
-					action: "pay".into(),
-					label: "Due date from letter".into(),
-					due_date: fmt(due),
-					note: Some("Use the date printed on the letter if different.".into()),
-				}],
-				appeal_to: None,
-				steps: vec![
-					"Verify the due date printed on the letter.".into(),
-					"For unfair bank or card charges, complain to the firm first (8 weeks; 15 days for payment services), then the Financial Ombudsman Service within 6 months.".into(),
-				],
-			}
 		}
 	}
 }

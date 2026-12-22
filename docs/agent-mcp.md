@@ -146,16 +146,21 @@ The server is stateless and speaks two eras of MCP on the same URL:
 
 The catalog defines 71 tools, 7 prompts (`money_guide`, `monthly_check_in`,
 `cut_spending`, `record_spending`, `tidy_transactions`, `debt_overview`,
-`tax_year_check`) and 22 compile-time embedded resources: the Money guide rules
-(`openbudget://guide/rules`), the never-suggest list, every knowledge card
-(`openbudget://knowledge/{id}`) and a per-budget brief
-(`openbudget://budgets/{entityId}/brief`).
+`tax_year_check`) and 64 embedded resources: the Money guide rules
+(`openbudget://guide/rules`), the never-suggest list and every knowledge card
+(`openbudget://knowledge/{id}`). A resource template adds a brief for each
+budget (`openbudget://budgets/{entityId}/brief`).
+
+A tool's answer carries its data twice, as `structuredContent` and as the same
+JSON in a text block, because some AI apps read only one of them. A refused or
+failed tool call is a result with `isError` that says what to change; a server
+fault says only to try again.
 
 ## Create a personal access token
 
-1. Open OpenBudget and go to **Settings → AI apps**.
-2. Create a token (`POST /agentToken/create`), give it a name such as
-   `Claude Code`, and choose its access level.
+1. Open OpenBudget and go to **More → Connected AI apps**.
+2. Choose **Create an access token**, give it a name such as `Claude Code`,
+   and choose what it can do.
 3. Copy the `obk_...` token immediately. It is shown once and cannot be
    recovered; the server stores only its SHA-256 hash.
 

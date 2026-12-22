@@ -504,10 +504,13 @@ async fn run_benchmarks(
 
 	// 3c. Embedded MCP knowledge card search (62 cards, pre-indexed)
 	let knowledge_search_us = measure_median_us(30, 300, || {
-		let hits = openbudget_kit_backend::mcp::knowledge::search(
+		let hits = openbudget_kit_backend::api::guide::knowledge::SHIPPED_INDEX.search(
 			"marginal relief corporation tax",
-			Some("GB"),
-			5,
+			&openbudget_kit_backend::api::guide::knowledge::SearchOptions {
+				country: Some("GB"),
+				limit: 5,
+				..Default::default()
+			},
 		);
 		std::hint::black_box(hits.len());
 	});

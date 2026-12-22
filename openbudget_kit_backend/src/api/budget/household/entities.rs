@@ -265,6 +265,26 @@ pub(super) async fn list(
 	Ok(rows.iter().map(entity_json).collect())
 }
 
+/// Every budget the caller can open, archived ones included, in display
+/// order with the caller's role in it.
+pub(super) async fn list_with_roles(
+	state: &BackendState,
+	user_id: Id<AuthAccount>,
+) -> Result<Vec<(Entity, String)>, ApiError> {
+	let (rows, mut roles) = visible_entities(&state.db, user_id, true).await?;
+	Ok(rows
+		.into_iter()
+		.map(|entity| {
+			let role = if entity.owner_id == user_id {
+				"owner".to_owned()
+			} else {
+				roles.remove(&entity.id).unwrap_or_default()
+			};
+			(entity, role)
+		})
+		.collect())
+}
+
 pub(super) async fn get(
 	state: &BackendState,
 	user_id: Id<AuthAccount>,

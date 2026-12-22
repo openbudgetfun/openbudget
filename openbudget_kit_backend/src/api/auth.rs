@@ -8,6 +8,7 @@ use axum::http::HeaderMap;
 use axum::response::Response;
 use leptoskit_auth::Aal;
 use leptoskit_auth::AuthError;
+use leptoskit_auth::PasswordProblem;
 use leptoskit_auth::RequestInfo;
 use leptoskit_auth::SessionToken;
 use leptoskit_auth::SignInStep;
@@ -98,7 +99,7 @@ pub async fn handle_login(
 			AuthError::RateLimited { .. } => {
 				ApiError::forbidden("Too many sign-in attempts. Try again shortly.")
 			}
-			other => ApiError::validation(other.to_string()),
+			other => other.into(),
 		})?;
 
 	let SignInStep::SignedIn(sign_in) = step else {
@@ -229,15 +230,54 @@ async fn send_auth_code(
 }
 
 /// Whether `email` already belongs to an account.
+///
+/// An address whose registration stopped at a refused password has an
+/// account with no way to sign in, and may register again.
 async fn has_account(state: &BackendState, email: &str) -> Result<bool, ApiError> {
 	let Ok(address) = leptoskit_db::Email::parse(email) else {
 		return Ok(false);
 	};
-	let found = leptoskit_auth::EmailAddress::query()
+	let db = state.db.system("openbudget-auth");
+	let Some(found) = leptoskit_auth::EmailAddress::query()
 		.filter(|row| row.address.eq(address))
-		.count(&state.db.system("openbudget-auth"))
+		.first(&db)
+		.await?
+	else {
+		return Ok(false);
+	};
+	let account = found.account_id;
+	let password = leptoskit_auth::Password::query()
+		.filter(|row| row.account_id.eq(account))
+		.count(&db)
 		.await?;
-	Ok(found > 0)
+	Ok(password > 0 || !state.auth.identities(account).await?.is_empty())
+}
+
+/// The reason a refused password carries, so the app keeps its password
+/// step open.
+const POLICY_VIOLATION: &str = "policyViolation";
+
+/// Whether `error` refused the password itself, so the proof of the address
+/// still stands for another try.
+fn password_refused(error: &ApiError) -> bool {
+	error.reason == Some(POLICY_VIOLATION)
+}
+
+/// Why a new password was refused, as a sentence.
+fn password_problem(problem: PasswordProblem) -> String {
+	match problem {
+		PasswordProblem::TooShort { min } => format!("Use at least {min} characters."),
+		PasswordProblem::TooLong { max } => format!("Use at most {max} characters."),
+		PasswordProblem::Common => "That password is too common. Choose another.".into(),
+		PasswordProblem::Personal => {
+			"That password is too close to your email address or this app's name. Choose another."
+				.into()
+		}
+		PasswordProblem::Breached => {
+			"That password has appeared in a data breach. Choose another.".into()
+		}
+		_ => "Choose another password.".into(),
+	}
 }
 
 /// Tells the owner of an address that already has an account how to get
@@ -350,8 +390,7 @@ pub async fn register_email_password(
 	}
 	let account_id =
 		leptoskit_auth::ensure_verified_email_account(&state.db.system("openbudget-auth"), &parsed_email)
-			.await
-			.map_err(|e| ApiError::validation(e.to_string()))?;
+			.await?;
 	let synthetic_session = SignedIn {
 		account: account_id,
 		session: Id::from_uuid(Uuid::nil()),
@@ -363,12 +402,17 @@ pub async fn register_email_password(
 		.auth
 		.set_password(&synthetic_session, password, info)
 		.await
-		.map_err(|e| ApiError::validation(e.to_string()))?;
+		.map_err(|error| match error {
+			AuthError::WeakPassword(problem) => ApiError {
+				reason: Some(POLICY_VIOLATION),
+				..ApiError::validation(password_problem(problem))
+			},
+			other => other.into(),
+		})?;
 	let step = state
 		.auth
 		.sign_in_with_password(email, password, info)
-		.await
-		.map_err(|e| ApiError::validation(e.to_string()))?;
+		.await?;
 	let SignInStep::SignedIn(sign_in) = step else {
 		return Err(ApiError::auth_required());
 	};
@@ -382,7 +426,7 @@ pub async fn handle_finish_registration(
 ) -> Result<Response, ApiError> {
 	let fmt = WireFormat::negotiate(&headers);
 	let args: FinishRegArgs = decode_body(&headers, &body)?;
-	let email = Box::pin(email_codes::finish(
+	let proof = Box::pin(email_codes::finish(
 		&state,
 		AuthCodeKind::Registration.pending_kind(),
 		args.registration_token.trim(),
@@ -390,8 +434,11 @@ pub async fn handle_finish_registration(
 	.await?
 	.ok_or_else(|| ApiError::validation("Registration token expired or invalid."))?;
 	let info = request_info_from_headers(&headers);
-	let auth = register_email_password(&state, &email, &args.password, &info).await?;
-	Ok(encode_response(fmt, &auth))
+	let registered = register_email_password(&state, &proof.email, &args.password, &info).await;
+	if registered.as_ref().is_err_and(password_refused) {
+		Box::pin(proof.give_back(&state)).await?;
+	}
+	Ok(encode_response(fmt, &registered?))
 }
 
 pub async fn handle_start_password_reset(
@@ -467,7 +514,7 @@ pub async fn handle_finish_password_reset(
 ) -> Result<Response, ApiError> {
 	let fmt = WireFormat::negotiate(&headers);
 	let args: FinishResetArgs = decode_body(&headers, &body)?;
-	let email = Box::pin(email_codes::finish(
+	let proof = Box::pin(email_codes::finish(
 		&state,
 		AuthCodeKind::PasswordReset.pending_kind(),
 		args.finish_password_reset_token.trim(),
@@ -475,12 +522,11 @@ pub async fn handle_finish_password_reset(
 	.await?
 	.ok_or_else(|| ApiError::password_reset("expired", "Reset token expired."))?;
 	let info = request_info_from_headers(&headers);
-	let parsed_email = leptoskit_db::Email::parse(&email)
+	let parsed_email = leptoskit_db::Email::parse(&proof.email)
 		.map_err(|_| ApiError::password_reset("invalid", "Invalid email."))?;
 	let account_id =
 		leptoskit_auth::ensure_verified_email_account(&state.db.system("openbudget-auth"), &parsed_email)
-			.await
-			.map_err(|e| ApiError::password_reset("policyViolation", e.to_string()))?;
+			.await?;
 	let synthetic = SignedIn {
 		account: account_id,
 		session: Id::from_uuid(Uuid::nil()),
@@ -488,11 +534,21 @@ pub async fn handle_finish_password_reset(
 		authenticated_at: leptoskit_db::now(),
 		mfa_at: None,
 	};
-	state
+	match state
 		.auth
 		.set_password(&synthetic, &args.new_password, &info)
 		.await
-		.map_err(|e| ApiError::password_reset("policyViolation", e.to_string()))?;
+	{
+		Ok(()) => {}
+		Err(AuthError::WeakPassword(problem)) => {
+			Box::pin(proof.give_back(&state)).await?;
+			return Err(ApiError::password_reset(
+				POLICY_VIOLATION,
+				password_problem(problem),
+			));
+		}
+		Err(other) => return Err(other.into()),
+	}
 	let _ = state.auth.sign_out_everywhere(account_id, &info).await;
 	state.invalidate_user_sessions(account_id);
 	Box::pin(crate::api::agent_oauth::end_outside_access(&state, account_id, &info)).await?;
@@ -518,7 +574,11 @@ pub async fn handle_refresh(
 		.auth
 		.refresh(&token, &info)
 		.await
-		.map_err(|_| ApiError::refresh_token_expired())?;
+		.map_err(|error| match error {
+			// Unknown, already traded, or its session ended.
+			AuthError::SignedOut => ApiError::refresh_token_expired(),
+			other => other.into(),
+		})?;
 	Ok(encode_response(fmt, &sign_in_to_wire(&state, refreshed)))
 }
 
@@ -607,6 +667,7 @@ mod tests {
 	use crate::mail::Outbox;
 	use crate::mail::SendError;
 	use crate::mail::SendFuture;
+	use openbudget_db::Connection as _;
 
 	const TEST_SECRET: &str = "a-test-secret-of-some-length";
 
@@ -1809,6 +1870,128 @@ mod tests {
 	}
 
 	#[tokio::test]
+	async fn a_refused_password_keeps_the_proof_for_another_try() {
+		let outbox = Arc::new(Outbox::default());
+		let state = state_with_sender(outbox.clone()).await;
+		let error = |body: &[u8]| serde_json::from_slice::<Value>(body).unwrap();
+
+		let (id, code) = start_and_code(&state, &outbox, "startRegistration", "retry@example.com").await;
+		let (status, body) = rpc(
+			&state,
+			"verifyRegistrationCode",
+			json!({"accountRequestId": id, "verificationCode": code}),
+		)
+		.await;
+		assert_eq!(status, StatusCode::OK);
+		let token: String = serde_json::from_slice(&body).unwrap();
+		for (password, why) in [
+			("short", "Use at least 8 characters."),
+			("11111111", "That password is too common. Choose another."),
+			("Retry2026", "That password is too close to your email address or this app's name. Choose another."),
+		] {
+			let (status, body) = rpc(
+				&state,
+				"finishRegistration",
+				json!({"registrationToken": token, "password": password}),
+			)
+			.await;
+			assert_eq!(status, StatusCode::BAD_REQUEST);
+			assert_eq!(error(&body)["message"], why);
+			assert_eq!(error(&body)["reason"], "policyViolation");
+		}
+		let finish = json!({"registrationToken": token, "password": "a fine long passphrase"});
+		let (status, _) = rpc(&state, "finishRegistration", finish.clone()).await;
+		assert_eq!(status, StatusCode::OK);
+		// The token still works once.
+		let (status, body) = rpc(&state, "finishRegistration", finish).await;
+		assert_eq!(status, StatusCode::BAD_REQUEST);
+		assert_eq!(error(&body)["message"], "Registration token expired or invalid.");
+
+		tokio::time::pause();
+		tokio::time::advance(std::time::Duration::from_secs(120)).await;
+		tokio::time::resume();
+		let (id, code) = start_and_code(&state, &outbox, "startPasswordReset", "retry@example.com").await;
+		let (_, body) = rpc(
+			&state,
+			"verifyPasswordResetCode",
+			json!({"passwordResetRequestId": id, "verificationCode": code}),
+		)
+		.await;
+		let token: String = serde_json::from_slice(&body).unwrap();
+		let (status, body) = rpc(
+			&state,
+			"finishPasswordReset",
+			json!({"finishPasswordResetToken": token, "newPassword": "abc"}),
+		)
+		.await;
+		assert_eq!(status, StatusCode::BAD_REQUEST);
+		assert_eq!(error(&body)["reason"], "policyViolation");
+		assert_eq!(error(&body)["message"], "Use at least 8 characters.");
+		let (status, _) = rpc(
+			&state,
+			"finishPasswordReset",
+			json!({"finishPasswordResetToken": token, "newPassword": "another long passphrase"}),
+		)
+		.await;
+		assert_eq!(status, StatusCode::OK);
+		let (status, _) = rpc(
+			&state,
+			"login",
+			json!({"email": "retry@example.com", "password": "another long passphrase"}),
+		)
+		.await;
+		assert_eq!(status, StatusCode::OK);
+	}
+
+	#[tokio::test]
+	async fn a_registration_left_at_the_password_can_start_again() {
+		let outbox = Arc::new(Outbox::default());
+		let state = state_with_sender(outbox.clone()).await;
+		let info = request_info_from_headers(&HeaderMap::new());
+		let refused = register_email_password(&state, "later@example.com", "short", &info).await;
+		assert_eq!(refused.err().and_then(|error| error.reason), Some(POLICY_VIOLATION));
+		// The address has no way to sign in yet, so it gets a real code.
+		let (_, code) = start_and_code(&state, &outbox, "startRegistration", "later@example.com").await;
+		assert_eq!(code.len(), 6);
+	}
+
+	/// The app forgets its saved sign-in when told to sign in again, so a
+	/// database that cannot answer must never say that.
+	#[tokio::test]
+	async fn a_failing_database_never_ends_a_sign_in() {
+		let outbox = Arc::new(Outbox::default());
+		let state = state_with_sender(outbox.clone()).await;
+		let info = request_info_from_headers(&HeaderMap::new());
+		let user = register_email_password(&state, "outage@example.com", "a fine long passphrase", &info)
+			.await
+			.unwrap();
+		let mut headers = HeaderMap::new();
+		headers.insert(header::AUTHORIZATION, format!("Bearer {}", user.token).parse().unwrap());
+		assert!(crate::api::sessions::signed_in(&state, &headers).await.is_ok());
+
+		state
+			.db
+			.execute(leptoskit_db::Statement {
+				sql: "ALTER TABLE \"auth_sessions\" RENAME TO \"auth_sessions_away\"".into(),
+				args: vec![],
+			})
+			.await
+			.unwrap();
+		let unavailable = StatusCode::INTERNAL_SERVER_ERROR;
+		assert_eq!(state.resolve_user_token(&user.token).await.unwrap_err().status, unavailable);
+		let read = crate::api::sessions::signed_in(&state, &headers).await;
+		assert_eq!(read.unwrap_err().status, unavailable);
+		let request = Request::post("/jwtRefresh/refreshAccessToken")
+			.header(header::CONTENT_TYPE, "application/json")
+			.body(Body::from(json!({"refreshToken": user.refresh_token}).to_string()))
+			.unwrap();
+		let response = crate::api::router::<()>(state.clone()).oneshot(request).await.unwrap();
+		assert_eq!(response.status(), unavailable);
+		let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+		assert!(!String::from_utf8_lossy(&body).contains("auth_sessions"));
+	}
+
+	#[tokio::test]
 	async fn a_password_reset_ends_every_session_of_the_account() {
 		let outbox = Arc::new(Outbox::default());
 		let state = state_with_sender(outbox.clone()).await;
@@ -2007,7 +2190,7 @@ mod tests {
 			panic!("the code matches");
 		};
 		assert_eq!(
-			email_codes::finish(&state, "reset", &token).await.unwrap().as_deref(),
+			email_codes::finish(&state, "reset", &token).await.unwrap().map(|proof| proof.email).as_deref(),
 			Some("sealed@example.com")
 		);
 	}

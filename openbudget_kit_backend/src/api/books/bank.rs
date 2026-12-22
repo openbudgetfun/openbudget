@@ -299,7 +299,6 @@ pub(super) async fn resolve(tx: &Tx, e: &Entity, user: User, v: &Value) -> Outco
 	audit(tx,e,user,"journalPosted","journal",j.id.uuid(),json!({"status":"posted","sourceTransactionId":tid,"sourceRevision":revision,"totalBaseDebitMinor":n})).await?;
 	Ok(json!(journal_json(&j)))
 }
-// PARITY-SEAM: share register::views once its batch reader is public.
 async fn views(tx: &Tx, e: &Entity, rows: &[Transaction]) -> Outcome<Vec<Value>> {
 	if rows.is_empty() {
 		return Ok(vec![]);

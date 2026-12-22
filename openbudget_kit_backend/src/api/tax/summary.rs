@@ -542,8 +542,8 @@ fn quarter_index(date: NaiveDate, start: NaiveDate) -> usize {
 
 /// FIFO estimates already stored on wallet rows, totalled per wallet and P&L
 /// currency for the period.
-// PARITY-SEAM: wallets/** owns the wallet tables; this reads them directly as
-// the earlier server did and never recomputes cost basis.
+/// Reads the wallet tables that `wallets` owns, and never recomputes cost
+/// basis.
 async fn wallet_views(tx: &Tx, entity: &Entity, period: &Period) -> Result<Vec<Value>> {
 	let wallets = Wallet::query()
 		.filter(|w| w.entity_id.eq(entity.id))

@@ -35,7 +35,7 @@ async fn person(state: &BackendState, name: &str) -> Person {
 async fn tool(state: &BackendState, who: &Person, entity: &Entity, name: &str, args: Value) -> Value {
 	let context = ToolContext {
 		user_id: who.user,
-		entity_id: entity.id,
+		entity_id: Some(entity.id),
 		conversation_id: None,
 		can_propose: true,
 	};

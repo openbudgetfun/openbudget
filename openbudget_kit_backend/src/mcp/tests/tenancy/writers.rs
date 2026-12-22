@@ -972,10 +972,10 @@ async fn mcp_apply_proposal_moves_money_through_the_plan_writer_body() {
 		&w,
 		&w.alice.token,
 		"propose_move_money",
-		json!({"entityId":eid,"fromEnvelopeId":rent,"toEnvelopeId":food,"month":202603,"amountMinor":2500,"summary":"Feed"}),
+		json!({"entityId":eid,"fromEnvelopeId":rent,"toEnvelopeId":food,"month":202603,"amountMinor":2500,"reason":"Feed"}),
 	)
 	.await;
-	let id = proposed["proposal"]["id"].as_str().unwrap().to_owned();
+	let id = proposed["proposalId"].as_str().unwrap().to_owned();
 	archive(&w).await;
 	refused_without_writes(&w, &w.alice.token, "apply_proposal", json!({"proposalId":id})).await;
 	let pending = AgentProposal::query().filter(|p| p.id.eq(uuid(&id))).one(&w.db).await.unwrap();
@@ -1039,10 +1039,10 @@ async fn mcp_dismiss_proposal_leaves_a_resolved_proposal_alone_body() {
 		&w,
 		&w.alice.token,
 		"propose_move_money",
-		json!({"entityId":w.alice.entity,"fromEnvelopeId":w.alices.envelope,"toEnvelopeId":food,"month":202603,"amountMinor":5}),
+		json!({"entityId":w.alice.entity,"fromEnvelopeId":w.alices.envelope,"toEnvelopeId":food,"month":202603,"amountMinor":5,"reason":"Feed"}),
 	)
 	.await;
-	let id = proposed["proposal"]["id"].as_str().unwrap().to_owned();
+	let id = proposed["proposalId"].as_str().unwrap().to_owned();
 	called(&w, &w.alice.token, "apply_proposal", json!({"proposalId":id})).await;
 	let res = tool(&w.mcp, &w.alice.token, "dismiss_proposal", json!({"proposalId":id})).await;
 	assert!(refused(&res), "{res}");

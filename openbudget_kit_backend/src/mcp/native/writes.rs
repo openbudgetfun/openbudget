@@ -16,32 +16,33 @@
 //! for one assignment, `targetMinor` for a goal, `envelopeId` to find the
 //! goal to delete).
 
+use leptoskit_auth::Account as AuthAccount;
 use openbudget_db::Account;
+use openbudget_db::Entity;
 use openbudget_db::Envelope;
 use openbudget_db::EnvelopeGoal;
+use openbudget_db::Id;
 use serde_json::Map;
 use serde_json::Value;
 use serde_json::json;
 
-use super::AuthAccount;
-use super::BackendState;
-use super::Entity;
-use super::Id;
-use super::account_in;
-use super::envelope_in;
-use super::parse_id;
 use super::s_opt;
 use crate::api::budget::household_call;
 use crate::api::budget::register_call;
 use crate::api::codec::ApiError;
+use crate::api::state::BackendState;
+use crate::api::state::account_in;
+use crate::api::state::envelope_in;
+use crate::api::state::parse_id;
 
 /// The tools this module answers, all at the write level.
-pub(super) const TOOLS: [&str; 19] = [
+pub(super) const TOOLS: [&str; 22] = [
 	"create_transaction",
 	"update_transaction",
 	"set_transaction_status",
 	"delete_transaction",
 	"create_transfer",
+	"create_account",
 	"update_account",
 	"close_account",
 	"reopen_account",
@@ -56,11 +57,9 @@ pub(super) const TOOLS: [&str; 19] = [
 	"delete_envelope_goal",
 	"create_recurring",
 	"delete_recurring",
+	"set_envelope_tax_category",
+	"set_transaction_tax_category",
 ];
-
-fn message(error: ApiError) -> String {
-	error.message
-}
 
 /// Copies the named keys that are present (and not `null`) from `args`.
 fn pick(args: &Value, keys: &[&str]) -> Map<String, Value> {
@@ -76,24 +75,24 @@ fn pick(args: &Value, keys: &[&str]) -> Map<String, Value> {
 /// The optional `entityId` the first native tools required: when a caller
 /// still sends it, the account must belong to that budget, or the account
 /// answers as missing, as the scoped lookups do.
-async fn account_scope(state: &BackendState, args: &Value, key: &str) -> Result<(), String> {
+async fn account_scope(state: &BackendState, args: &Value, key: &str) -> Result<(), ApiError> {
 	let Some(raw) = s_opt(args, "entityId") else {
 		return Ok(());
 	};
-	let entity = parse_id::<Entity>(raw, "entityId").map_err(message)?;
-	let account = parse_id::<Account>(s_opt(args, key).unwrap_or_default(), key).map_err(message)?;
-	account_in(&state.db, entity, account).await.map_err(message)?;
+	let entity = parse_id::<Entity>(raw, "entityId")?;
+	let account = parse_id::<Account>(s_opt(args, key).unwrap_or_default(), key)?;
+	account_in(&state.db, entity, account).await?;
 	Ok(())
 }
 
 /// The same scope check for an envelope.
-async fn envelope_scope(state: &BackendState, args: &Value, key: &str) -> Result<(), String> {
+async fn envelope_scope(state: &BackendState, args: &Value, key: &str) -> Result<(), ApiError> {
 	let Some(raw) = s_opt(args, "entityId") else {
 		return Ok(());
 	};
-	let entity = parse_id::<Entity>(raw, "entityId").map_err(message)?;
-	let envelope = parse_id::<Envelope>(s_opt(args, key).unwrap_or_default(), key).map_err(message)?;
-	envelope_in(&state.db, entity, envelope).await.map_err(message)?;
+	let entity = parse_id::<Entity>(raw, "entityId")?;
+	let envelope = parse_id::<Envelope>(s_opt(args, key).unwrap_or_default(), key)?;
+	envelope_in(&state.db, entity, envelope).await?;
 	Ok(())
 }
 
@@ -199,12 +198,12 @@ fn with_summary(mut out: Value, summary: impl Into<String>) -> Value {
 
 /// Runs one write tool for `user`. The caller has already checked that the
 /// connection may write.
-pub(super) async fn run(state: &BackendState, user: Id<AuthAccount>, name: &str, args: &Value) -> Result<Value, String> {
+pub(super) async fn run(state: &BackendState, user: Id<AuthAccount>, name: &str, args: &Value) -> Result<Value, ApiError> {
 	let register = |method: &'static str, input: Value| async move {
-		Box::pin(register_call(state, user, "transaction", method, &input)).await.map_err(message)
+		Box::pin(register_call(state, user, "transaction", method, &input)).await
 	};
 	let household = |endpoint: &'static str, method: &'static str, input: Value| async move {
-		Box::pin(household_call(state, user, endpoint, method, &input)).await.map_err(message)
+		Box::pin(household_call(state, user, endpoint, method, &input)).await
 	};
 	match name {
 		"create_transaction" => {
@@ -251,11 +250,11 @@ pub(super) async fn run(state: &BackendState, user: Id<AuthAccount>, name: &str,
 				Some(ids) if !ids.is_null() => ids.clone(),
 				_ => match args.get("transactionId").filter(|id| !id.is_null()) {
 					Some(id) => json!([id]),
-					None => return Err("transactionIds must list 1 to 200 ids.".to_owned()),
+					None => return Err(ApiError::validation("transactionIds must list 1 to 200 ids.")),
 				},
 			};
 			if ids.as_array().is_some_and(Vec::is_empty) {
-				return Err("transactionIds must list 1 to 200 ids.".to_owned());
+				return Err(ApiError::validation("transactionIds must list 1 to 200 ids."));
 			}
 			let status = args.get("status").cloned().unwrap_or(Value::Null);
 			let count = register("setStatus", json!({ "transactionIds": ids, "status": status })).await?;
@@ -290,6 +289,15 @@ pub(super) async fn run(state: &BackendState, user: Id<AuthAccount>, name: &str,
 				"created": legs,
 				"summaryText": "Created transfer.",
 			}))
+		}
+
+		// The household's own create: its validation, lock, role check,
+		// opening balance and defaults, so a tool call makes the same account
+		// the app would.
+		"create_account" => {
+			let account = crate::api::budget::create_household_account(state, user, args).await?;
+			let summary = format!("Created account '{}'.", account["name"].as_str().unwrap_or_default());
+			Ok(json!({ "id": account["id"], "created": account, "summaryText": summary }))
 		}
 
 		"update_account" => {
@@ -346,7 +354,7 @@ pub(super) async fn run(state: &BackendState, user: Id<AuthAccount>, name: &str,
 					&json!({ "envelopeId": envelope["id"], "code": code }),
 				))
 				.await
-				.map_err(message)?;
+				?;
 				envelope["taxCategoryCode"] = json!(code);
 			}
 			Ok(json!({ "id": envelope["id"], "updated": envelope, "summaryText": "Updated envelope." }))
@@ -368,7 +376,7 @@ pub(super) async fn run(state: &BackendState, user: Id<AuthAccount>, name: &str,
 						Value::Object(item)
 					})
 					.collect(),
-				Some(_) => return Err("allocations must list at least one envelope.".to_owned()),
+				Some(_) => return Err(ApiError::validation("allocations must list at least one envelope.")),
 				None => match args.get("envelopeId").filter(|v| !v.is_null()) {
 					Some(envelope) => vec![json!({
 						"envelopeId": envelope,
@@ -378,7 +386,7 @@ pub(super) async fn run(state: &BackendState, user: Id<AuthAccount>, name: &str,
 				},
 			};
 			if allocations.is_empty() {
-				return Err("allocations must list at least one envelope.".to_owned());
+				return Err(ApiError::validation("allocations must list at least one envelope."));
 			}
 			let mut input = pick(args, &["entityId", "month"]);
 			input.insert("allocations".into(), Value::Array(allocations));
@@ -409,14 +417,12 @@ pub(super) async fn run(state: &BackendState, user: Id<AuthAccount>, name: &str,
 				Some(goal) => goal.to_owned(),
 				None => {
 					// The first native tool named the goal by its envelope.
-					let envelope = parse_id::<Envelope>(s_opt(args, "envelopeId").unwrap_or_default(), "goalId")
-						.map_err(message)?;
+					let envelope = parse_id::<Envelope>(s_opt(args, "envelopeId").unwrap_or_default(), "goalId")?;
 					EnvelopeGoal::query()
 						.filter(|g| g.envelope_id.eq(envelope))
 						.first(&state.db)
-						.await
-						.map_err(|e| message(e.into()))?
-						.ok_or_else(|| "Goal not found".to_owned())?
+						.await?
+						.ok_or_else(|| ApiError::not_found("Goal not found"))?
 						.id
 						.to_string()
 				}
@@ -451,6 +457,43 @@ pub(super) async fn run(state: &BackendState, user: Id<AuthAccount>, name: &str,
 			Ok(json!({ "ok": true, "deleted": true, "summaryText": "Deleted recurring schedule." }))
 		}
 
-		other => Err(format!("Unknown tool: {other}")),
+		// A default tax category is a tax record: the tax writer checks the
+		// books permission, the profile and the code.
+		"set_envelope_tax_category" => {
+			let envelope = args.get("envelopeId").cloned().unwrap_or(Value::Null);
+			let code = args.get("code").cloned().unwrap_or(Value::Null);
+			let summary = if code.is_null() {
+				"Cleared the envelope's tax category."
+			} else {
+				"Set the envelope's tax category."
+			};
+			let input = json!({ "envelopeId": envelope, "code": code });
+			Box::pin(crate::api::tax::call(state, user, "setEnvelopeTaxCategory", &input)).await?;
+			Ok(json!({ "id": envelope, "taxCategoryCode": code, "summaryText": summary }))
+		}
+
+		// Coding goes through the tax writer: it scopes the line to a budget
+		// the caller keeps the books for, checks the code against the
+		// profile, takes the register's locks and writes the audit.
+		"set_transaction_tax_category" => {
+			let mut input = json!({
+				"transactionLineId": args.get("transactionLineId").cloned().unwrap_or(Value::Null),
+				"businessUsePercent": args.get("businessUsePercent").cloned().unwrap_or(Value::Null),
+			});
+			let summary = match s_opt(args, "code") {
+				Some(code) => {
+					input["taxCategoryCode"] = json!(code);
+					"Set the line's tax category."
+				}
+				None => {
+					input["clearTaxCategoryCode"] = json!(true);
+					"Cleared the line's tax category."
+				}
+			};
+			Box::pin(crate::api::tax::call(state, user, "setLineTax", &input)).await?;
+			Ok(json!({ "ok": true, "summaryText": summary }))
+		}
+
+		other => Err(ApiError::validation(format!("Unknown tool: {other}"))),
 	}
 }

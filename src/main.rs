@@ -19,6 +19,7 @@ use leptoskit::server::axum::Router;
 use leptoskit::server::axum::body::Body;
 use leptoskit::server::axum::http::HeaderValue;
 use leptoskit::server::axum::http::Request;
+use leptoskit::server::axum::http::StatusCode;
 use leptoskit::server::axum::http::header;
 use leptoskit::server::axum::response::Html;
 use leptoskit::server::axum::response::IntoResponse;
@@ -525,7 +526,23 @@ fn app_router(config: &SiteConfig, readiness: &Readiness, backend: Router) -> Ro
 		);
 	}
 
-	app.merge(readiness.routes()).layer(compress_pages())
+	contain_panics(app.merge(readiness.routes()).layer(compress_pages()))
+}
+
+/// Answers a request that panicked with a plain 500, so a bug in one request
+/// neither drops its connection nor reaches anyone else's.
+fn contain_panics(app: Router) -> Router {
+	app.layer(tower_http::catch_panic::CatchPanicLayer::custom(
+		|_: Box<dyn std::any::Any + Send>| {
+			// The panic hook has already logged where and why.
+			(
+				StatusCode::INTERNAL_SERVER_ERROR,
+				[(header::CACHE_CONTROL, HeaderValue::from_static("no-store"))],
+				"Something went wrong on the server. Try again.",
+			)
+				.into_response()
+		},
+	))
 }
 
 /// Compresses server-rendered HTML and JSON responses (brotli/gzip). Built
@@ -582,6 +599,27 @@ mod tests {
 			.await;
 		});
 		(address, server)
+	}
+
+	#[tokio::test]
+	async fn a_panicking_request_answers_and_leaves_the_server_up() {
+		let app = contain_panics(
+			Router::new()
+				.route("/broken", get(|| async { panic!("a bug in one request") as &'static str }))
+				.route("/fine", get(|| async { "fine" })),
+		);
+		let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+		let address = listener.local_addr().unwrap();
+		let server = tokio::spawn(async move {
+			let _ = leptoskit::server::axum::serve(listener, app).into_future().await;
+		});
+		let (head, body) = get_page(address, "/broken").await;
+		assert!(head.starts_with("HTTP/1.1 500"), "{head}");
+		assert_eq!(body, "Something went wrong on the server. Try again.");
+		let (head, body) = get_page(address, "/fine").await;
+		assert!(head.starts_with("HTTP/1.1 200"), "{head}");
+		assert_eq!(body, "fine");
+		server.abort();
 	}
 
 	async fn raw_request(address: SocketAddr, request: &str) -> (String, String) {

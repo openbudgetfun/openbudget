@@ -2,6 +2,7 @@ use std::collections::BTreeSet;
 
 use chrono::Datelike;
 use chrono::Months;
+use openbudget_core::what_if::WhatIfBaseline;
 use openbudget_db::Account;
 use openbudget_db::Dialect;
 use openbudget_db::Entity;
@@ -11,6 +12,7 @@ use openbudget_db::Statement;
 use openbudget_db::Value as Sql;
 use openbudget_money::MAX_SAFE_MINOR;
 use serde_json::Value;
+use serde_json::json;
 
 use super::ApiError;
 use super::BackendState;
@@ -59,6 +61,25 @@ impl Baseline {
 	pub fn spare(&self) -> i64 {
 		self.income - self.spending()
 	}
+}
+/// Today's money for a what-if forecast, and how each figure was worked out.
+/// `cash` and `income` replace the account balances and the average income.
+pub(crate) async fn what_if(
+	s: &BackendState,
+	e: &Entity,
+	cash: Option<i64>,
+	income: Option<i64>,
+) -> Result<(WhatIfBaseline, Vec<String>)> {
+	let given = json!({ "cashMinor": cash, "monthlyTakeHomeMinor": income });
+	let base = read(s, e, &given).await?;
+	let baseline = WhatIfBaseline {
+		cash_minor: base.cash,
+		monthly_income_minor: base.income,
+		monthly_spending_minor: base.spending(),
+		other_assets_minor: base.assets,
+		debt_minor: base.debt,
+	};
+	Ok((baseline, base.notes))
 }
 fn classify(name: &str) -> (bool, bool, bool) {
 	let lower = name.to_lowercase();
@@ -167,7 +188,7 @@ pub(super) async fn read(s: &BackendState, e: &Entity, v: &Value) -> Result<Base
 	}
 	if !v["cashMinor"].is_null() {
 		b.cash = range(
-			decode(&v["cashMinor"])?,
+			field(v, "cashMinor")?,
 			"cashMinor",
 			-MAX_SAFE_MINOR,
 			MAX_SAFE_MINOR,
@@ -242,7 +263,7 @@ GROUP BY 1,2 ORDER BY 3 DESC,2,1"#;
 	b.income /= 3;
 	if !v["monthlyTakeHomeMinor"].is_null() {
 		b.income = range(
-			decode(&v["monthlyTakeHomeMinor"])?,
+			field(v, "monthlyTakeHomeMinor")?,
 			"monthlyTakeHomeMinor",
 			0,
 			MAX_SAFE_MINOR,

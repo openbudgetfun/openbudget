@@ -92,6 +92,12 @@ fn add(a: i64, b: i64, context: &str) -> Result<i64> {
 	safe(i128::from(a) + i128::from(b), context)
 }
 
+/// `report/netWorth` for a caller outside the router, the MCP tool: the
+/// route's own scope, conversion and completeness, as of today.
+pub(crate) async fn net_worth(state: &BackendState, user: User, args: &Value) -> Result<Value> {
+	Box::pin(worth::read(state, user, args, false, Utc::now())).await
+}
+
 pub(super) async fn dispatch(
 	state: &BackendState,
 	user: User,

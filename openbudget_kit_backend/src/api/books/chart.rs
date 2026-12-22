@@ -12,7 +12,7 @@ async fn record(
 }
 
 /// Call after inserting a money account while holding its entity write lock.
-/// PARITY-SEAM: the household account creator calls this in the same transaction.
+/// Called by the household account creator, in the same transaction.
 pub(crate) async fn attach_money_account(
 	tx: &Tx,
 	e: &Entity,
