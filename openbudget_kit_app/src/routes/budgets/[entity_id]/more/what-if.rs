@@ -156,6 +156,27 @@ struct FormState {
 	home: HomeForm,
 	car: CarForm,
 	problem: Option<String>,
+	/// The home figures are the example a wide screen opens with, not
+	/// anything typed yet.
+	example: bool,
+}
+
+#[cfg(test)]
+thread_local! {
+	/// Tests that expect the example to be worked out on opening opt in, so
+	/// others keep their requests.
+	pub(crate) static READS_EXAMPLE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+fn reads_example() -> bool {
+	#[cfg(test)]
+	{
+		READS_EXAMPLE.with(std::cell::Cell::get)
+	}
+	#[cfg(not(test))]
+	{
+		true
+	}
 }
 
 #[derive(Clone, Default)]
@@ -485,14 +506,20 @@ pub fn Page(route: &WhatIf, navigation: &Navigation) -> Element {
 		Some("car") => Tab::Car,
 		_ => Tab::Home,
 	};
+	// A wide screen opens on an example home already worked out, so its
+	// answer side shows a real answer from the first look.
+	let example = initial_tab == Tab::Home && planning::chart_width_band() == 2 && reads_example();
 	let screen = Screen {
 		base: ScreenBase::new(&route.entity_id, navigation, &session, currency),
 		form: remember_keyed(&key, move || FormState {
 			tab: initial_tab,
 			home: HomeForm {
 				tax_region: uk.then_some("GB-ENG-NI"),
+				price: if example { "350,000".into() } else { String::new() },
+				deposit: if example { "35,000".into() } else { String::new() },
 				..HomeForm::default()
 			},
+			example,
 			..FormState::default()
 		}),
 		plans: remember_keyed(&key, PlanState::default),
@@ -500,6 +527,10 @@ pub fn Page(route: &WhatIf, navigation: &Navigation) -> Element {
 	};
 	let initial = screen.clone();
 	remember_keyed(&key, move || initial.load_preferences());
+	if example {
+		let worked = screen.clone();
+		remember_keyed(&(&key, "example"), move || worked.plan());
+	}
 
 	let purchases = crate::projects::purchases::Editor::new(&session, &route.entity_id);
 	let projects = crate::projects::Editor::new(&session, &route.entity_id);
@@ -601,7 +632,20 @@ pub fn Page(route: &WhatIf, navigation: &Navigation) -> Element {
 		let form_side = [Some(tabs), Some(form_view), problem, Some(run_btn), failed, Some(prefs_view)]
 			.into_iter()
 			.flatten();
-		let answer = results.unwrap_or_else(answer_waiting);
+		let example_note = screen.form.with(|form| form.example).then(|| {
+			let unit = 10_i64.pow(u32::from(screen.base.decimals()));
+			Text(format!(
+				"Worked out for an example {} home with a {} deposit, against your own cash. Change the figures to see yours.",
+				screen.base.money(350_000 * unit),
+				screen.base.money(35_000 * unit),
+			))
+				.class("text-sm")
+				.class(crate::theme::TEXT_INK_2)
+		});
+		let answer = match results {
+			Some(results) => View().class("w-full gap-3").children(example_note).child(results),
+			None => answer_waiting(),
+		};
 		vec![
 			View()
 				.class("w-full flex-row items-start gap-8")
@@ -708,6 +752,7 @@ fn form_field(
 		state.update(|f| {
 			set(f, text);
 			f.problem = None;
+			f.example = false;
 		});
 	})
 }
@@ -728,6 +773,7 @@ fn money_field(
 		state.update(|f| {
 			set(f, text);
 			f.problem = None;
+			f.example = false;
 		});
 	})
 }
@@ -810,6 +856,7 @@ fn home_form(screen: &Screen, form: &HomeForm, uk: bool) -> Element {
 					sig.update(|f| {
 						f.home.rate = text;
 						f.problem = None;
+						f.example = false;
 					})
 				},
 			),

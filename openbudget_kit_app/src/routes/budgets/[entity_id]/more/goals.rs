@@ -13,6 +13,7 @@ use openbudget_messages::Messages;
 use leptoskit::native::Keyboard;
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
+use leptoskit_skribble::ink::tone_class;
 use crate::remember_keyed;
 use leptoskit_router::Route;
 use openbudget_money::format_minor_for_code;
@@ -584,51 +585,131 @@ fn saved_goals(screen: &Screen, data: &DataState) -> Option<Element> {
 			screen.load()
 		});
 	}
-	(data.goals_loaded && !data.goals.is_empty()).then(|| {
-		let rows: Vec<_> = data
-			.goals
-			.iter()
-			.map(|row| {
-				let goal = &row.goal;
-				let money = |minor| format_minor_for_code(minor, &goal.currency_code);
-				let detail = if row.pace == "reached" {
-					format!("{} saved. Reached.", money(row.saved_minor))
-				} else {
-					format!(
-						"{} of {} saved. {} a month for {}.",
-						money(row.saved_minor),
-						money(goal.target_minor),
-						money(row.monthly_needed_minor),
-						months_words(row.months_left),
-					)
-				};
-				let actions = goal
-					.id
-					.clone()
-					.map(|id| {
-						let screen = screen.clone();
-						planning::forget_action(&goal.title, move || screen.forget(id.clone()))
-					})
-					.into_iter()
-					.collect();
-				planning::saved_item_row(&goal.title, &detail, false, true, actions)
-			})
-			.collect();
-		let total_hint = format!(
-			"Each goal is an envelope under Goals on your plan. Assign money to it there; what’s in it counts as saved. {} a month in all.",
-			screen
-				.base
-				.money(data.goals.iter().map(|row| row.monthly_needed_minor).sum())
-		);
-		planning::titled_list(
-			Some("your-goals"),
-			"Your goals",
-			"Your goals",
-			None,
-			rows,
-			Some(&total_hint),
+	if !data.goals_loaded {
+		return None;
+	}
+	if data.goals.is_empty() {
+		return Some(no_goals_yet());
+	}
+	let wide = crate::navigation::full_sidebar_width();
+	let cards: Vec<_> = data
+		.goals
+		.iter()
+		.enumerate()
+		.map(|(index, row)| {
+			let goal = &row.goal;
+			let money = |minor| format_minor_for_code(minor, &goal.currency_code);
+			let detail = if row.pace == "reached" {
+				format!("{} saved. Reached.", money(row.saved_minor))
+			} else {
+				format!(
+					"{} of {} saved. {} a month for {}.",
+					money(row.saved_minor),
+					money(goal.target_minor),
+					money(row.monthly_needed_minor),
+					months_words(row.months_left),
+				)
+			};
+			let forget = goal.id.clone().map(|id| {
+				let screen = screen.clone();
+				planning::forget_action(&goal.title, move || screen.forget(id.clone()))
+			});
+			let (icon, hue) = goal_look(goal.kind);
+			let face = View()
+				.class("w-full gap-2 p-4")
+				.child(
+					View()
+						.class("w-full flex-row items-center gap-3")
+						.child(
+							View()
+								.aria_hidden(true)
+								.class("size-9 shrink-0 items-center justify-center rounded-lg")
+								.class(tone_class("bg", crate::theme::PAPER))
+								.child(icon.draw("size-5", hue.pen)),
+						)
+						.child(Text(goal.title.clone()).class("min-w-0 flex-1 text-base font-semibold")),
+				)
+				.child(progress(row.saved_minor, goal.target_minor, hue))
+				.child(
+					Text(detail)
+						.class("text-sm")
+						.class(crate::theme::TEXT_INK_2),
+				)
+				.children(forget.map(|forget| View().class("items-start").child(forget)));
+			let card = crate::components::sketch::sticker(hue, 61 + index as i64, face);
+			View()
+				.role(Role::ListItem)
+				.class(if wide { "min-w-0 flex-1 basis-[18rem]" } else { "w-full" })
+				.child(card)
+		})
+		.collect();
+	let total_hint = format!(
+		"Each goal is an envelope under Goals on your plan. Assign money to it there; what’s in it counts as saved. {} a month in all.",
+		screen
+			.base
+			.money(data.goals.iter().map(|row| row.monthly_needed_minor).sum())
+	);
+	Some(
+		View()
+			.test_id("your-goals")
+			.class("w-full gap-3")
+			.child(calm::section_heading("Your goals"))
+			.child(
+				View()
+					.role(Role::List)
+					.aria_label("Your goals")
+					.class("w-full flex-row flex-wrap items-stretch gap-4")
+					.children(cards),
+			)
+			.child(
+				Text(total_hint)
+					.class("text-sm")
+					.class(crate::theme::TEXT_INK_2),
+			),
+	)
+}
+
+/// How far a goal is towards its target, in twentieths of its width.
+fn progress(saved: i64, target: i64, hue: crate::theme::Hue) -> Element {
+	const WIDTHS: [&str; 21] = [
+		"w-0", "w-[5%]", "w-[10%]", "w-[15%]", "w-[20%]", "w-[25%]", "w-[30%]", "w-[35%]", "w-[40%]",
+		"w-[45%]", "w-[50%]", "w-[55%]", "w-[60%]", "w-[65%]", "w-[70%]", "w-[75%]", "w-[80%]",
+		"w-[85%]", "w-[90%]", "w-[95%]", "w-full",
+	];
+	let step = if target <= 0 {
+		20
+	} else {
+		(saved.clamp(0, target) * 20 / target) as usize
+	};
+	View()
+		.aria_hidden(true)
+		.class("h-2.5 w-full flex-row overflow-hidden rounded-sm")
+		.class(tone_class("bg", crate::theme::PAPER))
+		.child(
+			View()
+				.class("h-full rounded-sm")
+				.class(WIDTHS[step])
+				.class(tone_class("bg", hue.pen)),
 		)
-	})
+}
+
+/// Before the first goal: a faint card where goals will sit.
+fn no_goals_yet() -> Element {
+	View()
+		.test_id("no-goals-yet")
+		.class("w-full flex-row items-center gap-3 rounded-xl border-2 px-4 py-4")
+		.class(crate::theme::BORDER_RULE)
+		.child(
+			View()
+				.aria_hidden(true)
+				.class("h-2.5 w-24 shrink-0 rounded-sm")
+				.class(tone_class("bg", crate::theme::MINT.wash)),
+		)
+		.child(
+			Text("Your goals show here, each with how far along it is and what it takes a month.")
+				.class("min-w-0 flex-1 text-sm")
+				.class(crate::theme::TEXT_INK_2),
+		)
 }
 
 /// The picture and colour a goal's card wears.
