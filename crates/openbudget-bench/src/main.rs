@@ -51,6 +51,7 @@ use openbudget_db::NewPayee;
 use openbudget_db::NewTransaction;
 use openbudget_db::NewTransactionLine;
 use openbudget_db::Payee;
+use openbudget_db::TransactionLine;
 use openbudget_db::insert_many_fast;
 use openbudget_kit_backend::BackendState;
 use openbudget_kit_backend::mcp::Mcp;
@@ -142,6 +143,10 @@ struct MeasuredMetrics {
 	codec_tx_500_lkw_us: Option<f64>,
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	api_budget_month_2k_e2e_us: Option<f64>,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	api_budget_month_2k_after_edit_e2e_us: Option<f64>,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	api_summaries_after_edit_e2e_us: Option<f64>,
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	api_changes_e2e_us: Option<f64>,
 	#[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1096,6 +1101,47 @@ async fn run_benchmarks(
 	bm2k_samples.sort_by(|a, b| a.total_cmp(b));
 	let api_budget_month_2k_e2e_us = bm2k_samples[bm2k_samples.len() / 10];
 
+	// The same read, and the home screen's, when a transaction changed since,
+	// so there is no answer to reuse. SQLite notes no months, so this adds up
+	// the whole budget; PostgreSQL adds up only the edited month.
+	let edited = scale_txs[0].id;
+	let mut after_edit = Vec::with_capacity(2);
+	let everything = leptoskit_wire::to_bytes_with(&json!({}), lkw_opts).unwrap();
+	for (path, body) in [
+		("/budget/getMonth", &scale_bm_req),
+		("/entity/listSummaries", &everything),
+	] {
+		let mut samples = Vec::with_capacity(20);
+		for i in 0..24 {
+			TransactionLine::update()
+				.filter(|line| line.transaction_id.eq(edited))
+				.set(|line| line.base_amount_minor, -(1_000 + i))
+				.run(&db)
+				.await
+				.unwrap();
+			let t = Instant::now();
+			let resp = api_router
+				.clone()
+				.oneshot(
+					Request::post(path)
+						.header(header::AUTHORIZATION, format!("Bearer {}", auth.token))
+						.header(header::CONTENT_TYPE, leptoskit_wire::CONTENT_TYPE)
+						.header(header::ACCEPT, leptoskit_wire::CONTENT_TYPE)
+						.body(Body::from(body.clone()))
+						.unwrap(),
+				)
+				.await
+				.unwrap();
+			assert_eq!(resp.status(), StatusCode::OK);
+			let _ = to_bytes(resp.into_body(), usize::MAX).await.unwrap();
+			if i >= 4 {
+				samples.push(t.elapsed().as_secs_f64() * 1_000_000.0);
+			}
+		}
+		samples.sort_by(|a, b| a.total_cmp(b));
+		after_edit.push(samples[samples.len() / 10]);
+	}
+
 	// The trial balance is read as of a calendar date; the bank listing is
 	// one register's imported rows.
 	let scale_eid_req = leptoskit_wire::to_bytes_with(
@@ -1194,6 +1240,8 @@ async fn run_benchmarks(
 		codec_tx_500_lkw_us: Some(codec_tx_500_lkw_us),
 		api_changes_e2e_us: Some(api_changes_e2e_us),
 		api_budget_month_2k_e2e_us: Some(api_budget_month_2k_e2e_us),
+		api_budget_month_2k_after_edit_e2e_us: Some(after_edit[0]),
+		api_summaries_after_edit_e2e_us: Some(after_edit[1]),
 		api_trial_balance_2k_e2e_us: Some(api_trial_balance_2k_e2e_us),
 		api_bank_tx_200_of_2k_e2e_us: Some(api_bank_tx_200_of_2k_e2e_us),
 		money_budget_amount_1k_us: Some(money_budget_amount_1k_us),
@@ -1556,7 +1604,19 @@ async fn main() -> ExitCode {
 	}
 	if let Some(us) = m.api_budget_month_2k_e2e_us {
 		md.push_str(&format!(
-			"| End-to-end API `POST /budget/getMonth` (2k tx, LKW v1) | {} | SQL pushdown GROUP BY + cached auth |\n",
+			"| End-to-end API `POST /budget/getMonth` (2k tx, unchanged, LKW v1) | {} | Kept answer, checked against the change counters |\n",
+			fmt_us(us)
+		));
+	}
+	if let Some(us) = m.api_budget_month_2k_after_edit_e2e_us {
+		md.push_str(&format!(
+			"| End-to-end API `POST /budget/getMonth` (2k tx, after an edit, LKW v1) | {} | The whole budget added up again (SQLite) |\n",
+			fmt_us(us)
+		));
+	}
+	if let Some(us) = m.api_summaries_after_edit_e2e_us {
+		md.push_str(&format!(
+			"| End-to-end API `POST /entity/listSummaries` (after an edit, LKW v1) | {} | The edited budget added up again (SQLite) |\n",
 			fmt_us(us)
 		));
 	}
@@ -1694,6 +1754,16 @@ async fn main() -> ExitCode {
 			(base.metrics.api_budget_month_2k_e2e_us, m.api_budget_month_2k_e2e_us)
 		{
 			latency_checks.push(("API /budget/getMonth (2k tx) e2e", b_val, c_val, true));
+		}
+		if let (Some(b_val), Some(c_val)) =
+			(base.metrics.api_budget_month_2k_after_edit_e2e_us, m.api_budget_month_2k_after_edit_e2e_us)
+		{
+			latency_checks.push(("API /budget/getMonth (2k tx, after an edit) e2e", b_val, c_val, true));
+		}
+		if let (Some(b_val), Some(c_val)) =
+			(base.metrics.api_summaries_after_edit_e2e_us, m.api_summaries_after_edit_e2e_us)
+		{
+			latency_checks.push(("API /entity/listSummaries (after an edit) e2e", b_val, c_val, true));
 		}
 		if let (Some(b_val), Some(c_val)) =
 			(base.metrics.api_trial_balance_2k_e2e_us, m.api_trial_balance_2k_e2e_us)

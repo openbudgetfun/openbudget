@@ -36,6 +36,11 @@ cargo run --release -p openbudget-bench -- \
    spending-cuts analysis, chunked multi-row `insert_many_fast` vs single-row
    inserts, end-to-end in-process Axum `POST /budget/getMonth`, and end-to-end
    in-process MCP `review_spending_cuts` (+ interactive AgentUi render).
+   Reads that repeat are answered from memory while the budget has not
+   changed, so the `getMonth`, `listSummaries` and `trialBalance` rows measure
+   that check. The "after an edit" rows change a transaction before every
+   read and measure the work itself, on SQLite. PostgreSQL adds up less after
+   an edit: see [performance](performance.md).
 4. **Bundle & binary sizes:**
    Release `openbudget_kit_app.wasm` (raw & gzip) and stripped native
    `openbudget_kit` binary.
