@@ -1,0 +1,1881 @@
+{
+  "schema_version": "0.10",
+  "kind": "monochange.releaseRecord",
+  "created_at": "2026-12-22T16:19:00Z",
+  "command": "release-pr",
+  "version": "1.1.0",
+  "versions": {
+    "openbudget": "1.1.0"
+  },
+  "release_targets": [
+    {
+      "id": "openbudget",
+      "kind": "group",
+      "version": "1.1.0",
+      "version_format": "primary",
+      "tag": true,
+      "release": true,
+      "tag_name": "v1.1.0",
+      "rendered_title": "v1.1.0 (2026-12-22)",
+      "rendered_changelog_title": "[1.1.0](https://github.com/openbudgetfun/openbudget/releases/tag/v1.1.0) (2026-12-22)",
+      "members": [
+        "openbudget_kit"
+      ]
+    }
+  ],
+  "released_packages": [
+    "openbudget_kit"
+  ],
+  "changed_files": [
+    "CHANGELOG.md",
+    "Cargo.lock",
+    "Cargo.toml",
+    "WHATS_NEW.md",
+    "build.json",
+    "docs/release-notes/1.1.0.json",
+    "leptoskit.toml"
+  ],
+  "package_publications": [],
+  "updated_changelogs": [
+    "CHANGELOG.md",
+    "WHATS_NEW.md",
+    "docs/release-notes/1.1.0.json"
+  ],
+  "deleted_changesets": [
+    ".changeset/android-sdk-cmake.md",
+    ".changeset/bounded-release-notes.md",
+    ".changeset/design-n1-real-fixes.md",
+    ".changeset/design-n2-screens.md",
+    ".changeset/design-n3-accounts.md",
+    ".changeset/design-n3-books-entry.md",
+    ".changeset/design-n4-review-bugs.md",
+    ".changeset/design-n5-sheets.md",
+    ".changeset/design-n6-wide-layouts.md",
+    ".changeset/desktop-builds.md",
+    ".changeset/keep-what-is-typed.md",
+    ".changeset/recovery-folded-revisions.md",
+    ".changeset/requests-wait-their-turn.md",
+    ".changeset/sign-in-goes-on.md",
+    ".changeset/widgets-and-gallery-user.md",
+    ".changeset/widgets-and-gallery.md"
+  ],
+  "changesets": [
+    {
+      "path": ".changeset/android-sdk-cmake.md",
+      "summary": "Restore Android store builds with a published CMake package",
+      "details": "The Play and Solana signing jobs now install CMake 3.31.6 from the stable\nAndroid SDK channel. The previous pin was unavailable on Linux, so setup\nstopped before either job could sign a build.",
+      "targets": [
+        {
+          "id": "openbudget",
+          "kind": "group",
+          "bump": "patch",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "fix"
+        }
+      ],
+      "context": {
+        "provider": "github",
+        "host": "github.com",
+        "capabilities": {
+          "commit_web_urls": true,
+          "actor_profiles": true,
+          "review_request_lookup": true,
+          "related_issues": true,
+          "issue_comments": true
+        },
+        "introduced": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "ifiokjr",
+            "display_name": "ifiokjr",
+            "url": "https://github.com/ifiokjr",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "353d2af4f8955a870d09f3aabc61524277a1efc4",
+            "short_sha": "353d2af",
+            "url": "https://github.com/openbudgetfun/openbudget/commit/353d2af4f8955a870d09f3aabc61524277a1efc4",
+            "authored_at": "2026-12-22T13:46:34Z",
+            "committed_at": "2026-12-22T13:46:34Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#569",
+            "title": "ci: pin an available Android SDK CMake release",
+            "url": "https://github.com/openbudgetfun/openbudget/pull/569",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "ifiokjr",
+              "display_name": "ifiokjr",
+              "url": "https://github.com/ifiokjr",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "last_updated": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "ifiokjr",
+            "display_name": "ifiokjr",
+            "url": "https://github.com/ifiokjr",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "353d2af4f8955a870d09f3aabc61524277a1efc4",
+            "short_sha": "353d2af",
+            "url": "https://github.com/openbudgetfun/openbudget/commit/353d2af4f8955a870d09f3aabc61524277a1efc4",
+            "authored_at": "2026-12-22T13:46:34Z",
+            "committed_at": "2026-12-22T13:46:34Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#569",
+            "title": "ci: pin an available Android SDK CMake release",
+            "url": "https://github.com/openbudgetfun/openbudget/pull/569",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "ifiokjr",
+              "display_name": "ifiokjr",
+              "url": "https://github.com/ifiokjr",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "related_issues": []
+      }
+    },
+    {
+      "path": ".changeset/bounded-release-notes.md",
+      "summary": "Keep large GitHub releases within the notes limit",
+      "details": "The release gate links to the full developer and user notes at the released commit when the developer notes exceed 120,000 bytes. To repair the original v1.0.0 publication, dispatch the release workflow on main with `recover_1_0_0` enabled. After publication succeeds, rerun the original failed release job on the tagged push to start store preflights.",
+      "targets": [
+        {
+          "id": "openbudget",
+          "kind": "group",
+          "bump": "none",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "ci"
+        }
+      ],
+      "context": {
+        "provider": "github",
+        "host": "github.com",
+        "capabilities": {
+          "commit_web_urls": true,
+          "actor_profiles": true,
+          "review_request_lookup": true,
+          "related_issues": true,
+          "issue_comments": true
+        },
+        "introduced": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "ifiokjr",
+            "display_name": "ifiokjr",
+            "url": "https://github.com/ifiokjr",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "63d81367b4d9519cb1a35a30de4f5c0a7d83cc07",
+            "short_sha": "63d8136",
+            "url": "https://github.com/openbudgetfun/openbudget/commit/63d81367b4d9519cb1a35a30de4f5c0a7d83cc07",
+            "authored_at": "2026-12-22T13:08:28Z",
+            "committed_at": "2026-12-22T13:08:28Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#568",
+            "title": "ci: publish large releases with links to the complete notes",
+            "url": "https://github.com/openbudgetfun/openbudget/pull/568",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "ifiokjr",
+              "display_name": "ifiokjr",
+              "url": "https://github.com/ifiokjr",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "last_updated": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "ifiokjr",
+            "display_name": "ifiokjr",
+            "url": "https://github.com/ifiokjr",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "63d81367b4d9519cb1a35a30de4f5c0a7d83cc07",
+            "short_sha": "63d8136",
+            "url": "https://github.com/openbudgetfun/openbudget/commit/63d81367b4d9519cb1a35a30de4f5c0a7d83cc07",
+            "authored_at": "2026-12-22T13:08:28Z",
+            "committed_at": "2026-12-22T13:08:28Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#568",
+            "title": "ci: publish large releases with links to the complete notes",
+            "url": "https://github.com/openbudgetfun/openbudget/pull/568",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "ifiokjr",
+              "display_name": "ifiokjr",
+              "url": "https://github.com/ifiokjr",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "related_issues": []
+      }
+    },
+    {
+      "path": ".changeset/design-n1-real-fixes.md",
+      "summary": "Tax dates in UK style on dated cards, a real Account screen, and matching receipt counts",
+      "details": "- Taxes shows each upcoming deadline as a card with a calendar leaf, a\n  countdown coloured by how soon it is, and tags for its kind and year.\n  Dates read \"31 Jan 2027\" everywhere on the tax pages.\n- More > Account shows who is signed in on a card and offers \"Change\n  password\" through the emailed-code flow, in place of rows marked\n  unavailable. Deleting the account sits on a warning card, and the delete\n  page lists what goes in one red card with \"Before you go\" notes below.\n- New entry and Receipts count the same entries as needing a receipt.\n- Combined net worth names the budgets it counts.\n- The Money guide shows its allowance as a percentage, not in US dollars.\n- A chosen option is white with a violet outline, so it shows on violet\n  cards too.\n- Clearer wording on Imagine, Goals and Fines.",
+      "targets": [
+        {
+          "id": "openbudget",
+          "kind": "group",
+          "bump": "patch",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "user_fix"
+        }
+      ],
+      "context": {
+        "provider": "github",
+        "host": "github.com",
+        "capabilities": {
+          "commit_web_urls": true,
+          "actor_profiles": true,
+          "review_request_lookup": true,
+          "related_issues": true,
+          "issue_comments": true
+        },
+        "introduced": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "ifiokjr",
+            "display_name": "ifiokjr",
+            "url": "https://github.com/ifiokjr",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "68d52b5d625a39bdce1be92e2bebacff5fadb506",
+            "short_sha": "68d52b5",
+            "url": "https://github.com/openbudgetfun/openbudget/commit/68d52b5d625a39bdce1be92e2bebacff5fadb506",
+            "authored_at": "2026-12-22T14:20:14Z",
+            "committed_at": "2026-12-22T14:20:14Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#570",
+            "title": "Fix tax dates, Account screen, receipt counts and other review bugs",
+            "url": "https://github.com/openbudgetfun/openbudget/pull/570",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "ifiokjr",
+              "display_name": "ifiokjr",
+              "url": "https://github.com/ifiokjr",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "last_updated": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "ifiokjr",
+            "display_name": "ifiokjr",
+            "url": "https://github.com/ifiokjr",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "68d52b5d625a39bdce1be92e2bebacff5fadb506",
+            "short_sha": "68d52b5",
+            "url": "https://github.com/openbudgetfun/openbudget/commit/68d52b5d625a39bdce1be92e2bebacff5fadb506",
+            "authored_at": "2026-12-22T14:20:14Z",
+            "committed_at": "2026-12-22T14:20:14Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#570",
+            "title": "Fix tax dates, Account screen, receipt counts and other review bugs",
+            "url": "https://github.com/openbudgetfun/openbudget/pull/570",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "ifiokjr",
+              "display_name": "ifiokjr",
+              "url": "https://github.com/ifiokjr",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "related_issues": []
+      }
+    },
+    {
+      "path": ".changeset/design-n2-screens.md",
+      "summary": "Suggested rules from history, plan cards, and picture cards for goals, futures and imports",
+      "details": "- Rules suggests rules from the last year's spending: a payee whose\n  payments went to one category at least four times in five, three or more\n  times. Each is added with a tap, or all at once.\n- Payees have a coloured initial, a default-category chip, one ⋯ menu per\n  row and a search box with an icon.\n- OpenBudget Plus shows Plus and Private as two plan cards with the price,\n  billing currency and what each includes. A way to pay that cannot be used\n  looks the same as any other that cannot.\n- What if… picks a home, car, project or purchase from picture tiles. Price\n  and deposit sit side by side with the currency symbol and an example.\n- Goals and Imagine pick from picture cards; a goal the spending points to\n  comes first, marked Suggested, saying why. Imagine starts with today's\n  money in, money out and cash.\n- Fines and fees with nothing tracked shows a calm page with the scan\n  button and what a letter will show. Invoices opens with three steps to\n  the first invoice.\n- Import lists each app as a card, with business books on their own.\n- \"Money Guide\" is written the same way everywhere.",
+      "targets": [
+        {
+          "id": "openbudget",
+          "kind": "group",
+          "bump": "minor",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "user_feat"
+        }
+      ],
+      "context": {
+        "provider": "github",
+        "host": "github.com",
+        "capabilities": {
+          "commit_web_urls": true,
+          "actor_profiles": true,
+          "review_request_lookup": true,
+          "related_issues": true,
+          "issue_comments": true
+        },
+        "introduced": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "ifiokjr",
+            "display_name": "ifiokjr",
+            "url": "https://github.com/ifiokjr",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "b5b2db95ffb70d1c9603632e3abee2052adde28c",
+            "short_sha": "b5b2db9",
+            "url": "https://github.com/openbudgetfun/openbudget/commit/b5b2db95ffb70d1c9603632e3abee2052adde28c",
+            "authored_at": "2026-12-22T14:52:06Z",
+            "committed_at": "2026-12-22T14:52:06Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#574",
+            "title": "Redesign the lowest-scoring screens (design rounds 2 and 3)",
+            "url": "https://github.com/openbudgetfun/openbudget/pull/574",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "ifiokjr",
+              "display_name": "ifiokjr",
+              "url": "https://github.com/ifiokjr",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "last_updated": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "ifiokjr",
+            "display_name": "ifiokjr",
+            "url": "https://github.com/ifiokjr",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "b5b2db95ffb70d1c9603632e3abee2052adde28c",
+            "short_sha": "b5b2db9",
+            "url": "https://github.com/openbudgetfun/openbudget/commit/b5b2db95ffb70d1c9603632e3abee2052adde28c",
+            "authored_at": "2026-12-22T14:52:06Z",
+            "committed_at": "2026-12-22T14:52:06Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#574",
+            "title": "Redesign the lowest-scoring screens (design rounds 2 and 3)",
+            "url": "https://github.com/openbudgetfun/openbudget/pull/574",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "ifiokjr",
+              "display_name": "ifiokjr",
+              "url": "https://github.com/ifiokjr",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "related_issues": []
+      }
+    },
+    {
+      "path": ".changeset/design-n3-accounts.md",
+      "summary": "Tidy Accounts, account settings, the register and adding on a phone",
+      "details": "- Accounts no longer repeats net worth as a list of links when every account is on budget in one currency.\n- Account settings shows the balance first, and Delete account sits in the red danger box.\n- Delete actions on transactions and schedules are red.\n- The register's balance card says \"All cleared\" when nothing is waiting to clear.\n- On a phone the register's filters sit in one row that scrolls sideways, and adding is a row action beside Reconcile.\n- Adding on a phone shows the amount large and centred, in red for money out and green for money in; the keypad has a backspace key.",
+      "targets": [
+        {
+          "id": "openbudget",
+          "kind": "group",
+          "bump": "patch",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "user_fix"
+        }
+      ],
+      "context": {
+        "provider": "github",
+        "host": "github.com",
+        "capabilities": {
+          "commit_web_urls": true,
+          "actor_profiles": true,
+          "review_request_lookup": true,
+          "related_issues": true,
+          "issue_comments": true
+        },
+        "introduced": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "ifiokjr",
+            "display_name": "ifiokjr",
+            "url": "https://github.com/ifiokjr",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "b5b2db95ffb70d1c9603632e3abee2052adde28c",
+            "short_sha": "b5b2db9",
+            "url": "https://github.com/openbudgetfun/openbudget/commit/b5b2db95ffb70d1c9603632e3abee2052adde28c",
+            "authored_at": "2026-12-22T14:52:06Z",
+            "committed_at": "2026-12-22T14:52:06Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#574",
+            "title": "Redesign the lowest-scoring screens (design rounds 2 and 3)",
+            "url": "https://github.com/openbudgetfun/openbudget/pull/574",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "ifiokjr",
+              "display_name": "ifiokjr",
+              "url": "https://github.com/ifiokjr",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "last_updated": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "ifiokjr",
+            "display_name": "ifiokjr",
+            "url": "https://github.com/ifiokjr",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "b5b2db95ffb70d1c9603632e3abee2052adde28c",
+            "short_sha": "b5b2db9",
+            "url": "https://github.com/openbudgetfun/openbudget/commit/b5b2db95ffb70d1c9603632e3abee2052adde28c",
+            "authored_at": "2026-12-22T14:52:06Z",
+            "committed_at": "2026-12-22T14:52:06Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#574",
+            "title": "Redesign the lowest-scoring screens (design rounds 2 and 3)",
+            "url": "https://github.com/openbudgetfun/openbudget/pull/574",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "ifiokjr",
+              "display_name": "ifiokjr",
+              "url": "https://github.com/ifiokjr",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "related_issues": []
+      }
+    },
+    {
+      "path": ".changeset/design-n3-books-entry.md",
+      "summary": "Calmer manual entries and a friendlier receipt page in Books",
+      "details": "- A new manual entry is titled \"Write an entry\", and a line only says its amount is wrong once something is typed there, in red.\n- Reference and Note show examples of what goes in them.\n- The receipt page is a drawn card with a receipt picture, and says what happens after a receipt is added. On a phone \"Take a photo\" leads.",
+      "targets": [
+        {
+          "id": "openbudget",
+          "kind": "group",
+          "bump": "patch",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "user_fix"
+        }
+      ],
+      "context": {
+        "provider": "github",
+        "host": "github.com",
+        "capabilities": {
+          "commit_web_urls": true,
+          "actor_profiles": true,
+          "review_request_lookup": true,
+          "related_issues": true,
+          "issue_comments": true
+        },
+        "introduced": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "ifiokjr",
+            "display_name": "ifiokjr",
+            "url": "https://github.com/ifiokjr",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "b5b2db95ffb70d1c9603632e3abee2052adde28c",
+            "short_sha": "b5b2db9",
+            "url": "https://github.com/openbudgetfun/openbudget/commit/b5b2db95ffb70d1c9603632e3abee2052adde28c",
+            "authored_at": "2026-12-22T14:52:06Z",
+            "committed_at": "2026-12-22T14:52:06Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#574",
+            "title": "Redesign the lowest-scoring screens (design rounds 2 and 3)",
+            "url": "https://github.com/openbudgetfun/openbudget/pull/574",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "ifiokjr",
+              "display_name": "ifiokjr",
+              "url": "https://github.com/ifiokjr",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "last_updated": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "ifiokjr",
+            "display_name": "ifiokjr",
+            "url": "https://github.com/ifiokjr",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "b5b2db95ffb70d1c9603632e3abee2052adde28c",
+            "short_sha": "b5b2db9",
+            "url": "https://github.com/openbudgetfun/openbudget/commit/b5b2db95ffb70d1c9603632e3abee2052adde28c",
+            "authored_at": "2026-12-22T14:52:06Z",
+            "committed_at": "2026-12-22T14:52:06Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#574",
+            "title": "Redesign the lowest-scoring screens (design rounds 2 and 3)",
+            "url": "https://github.com/openbudgetfun/openbudget/pull/574",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "ifiokjr",
+              "display_name": "ifiokjr",
+              "url": "https://github.com/ifiokjr",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "related_issues": []
+      }
+    },
+    {
+      "path": ".changeset/design-n4-review-bugs.md",
+      "summary": "Fix review bugs on Account, Taxes, rules, Imagine and Fines",
+      "details": "- More › Account names who is signed in after a reload, and its monogram shows in light mode.\n- Where deleting goes through support, the page is one red card with \"Request account deletion\".\n- Tax deadline cards on a phone no longer draw their edge through the title.\n- Suggested rules on a phone are as tall as their words.\n- Imagine's three starting figures stack on a phone instead of spilling out of their cards.\n- Fines and fees keeps its title whole on a phone; the Money Guide link moves under it.\n- Choice cards keep their colour when picked, and their icons and badges show in light mode.\n- Reflect shows the spending pace chart for the running month on a phone too.\n- Plan on a phone fits age of money and both actions on one line, with the two alerts side by side.\n- Keyboard shortcuts show key symbols and stay right-aligned when they wrap.",
+      "targets": [
+        {
+          "id": "openbudget",
+          "kind": "group",
+          "bump": "patch",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "user_fix"
+        }
+      ],
+      "context": {
+        "provider": "github",
+        "host": "github.com",
+        "capabilities": {
+          "commit_web_urls": true,
+          "actor_profiles": true,
+          "review_request_lookup": true,
+          "related_issues": true,
+          "issue_comments": true
+        },
+        "introduced": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "ifiokjr",
+            "display_name": "ifiokjr",
+            "url": "https://github.com/ifiokjr",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "7c45321ab8d5b117459f26294d2a766d20b65bff",
+            "short_sha": "7c45321",
+            "url": "https://github.com/openbudgetfun/openbudget/commit/7c45321ab8d5b117459f26294d2a766d20b65bff",
+            "authored_at": "2026-12-22T16:17:17Z",
+            "committed_at": "2026-12-22T16:17:17Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#576",
+            "title": "Design rounds 4 to 6: review fixes, drawn sheets, side-by-side wide layouts",
+            "url": "https://github.com/openbudgetfun/openbudget/pull/576",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "ifiokjr",
+              "display_name": "ifiokjr",
+              "url": "https://github.com/ifiokjr",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "last_updated": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "ifiokjr",
+            "display_name": "ifiokjr",
+            "url": "https://github.com/ifiokjr",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "7c45321ab8d5b117459f26294d2a766d20b65bff",
+            "short_sha": "7c45321",
+            "url": "https://github.com/openbudgetfun/openbudget/commit/7c45321ab8d5b117459f26294d2a766d20b65bff",
+            "authored_at": "2026-12-22T16:17:17Z",
+            "committed_at": "2026-12-22T16:17:17Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#576",
+            "title": "Design rounds 4 to 6: review fixes, drawn sheets, side-by-side wide layouts",
+            "url": "https://github.com/openbudgetfun/openbudget/pull/576",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "ifiokjr",
+              "display_name": "ifiokjr",
+              "url": "https://github.com/ifiokjr",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "related_issues": []
+      }
+    },
+    {
+      "path": ".changeset/design-n5-sheets.md",
+      "summary": "Drawn tiles and cards in the add-account, import and transfer sheets",
+      "details": "- Adding an account starts with one \"Connect a bank\" card, then picture tiles for current account, savings, cash and credit card; loans, property and more sit one tap away.\n- The import sheet says what happens after a file and what a CSV needs.\n- Transfer destinations are account cards with an icon in their colour, and another budget's account carries its budget's name.",
+      "targets": [
+        {
+          "id": "openbudget",
+          "kind": "group",
+          "bump": "minor",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "user_feat"
+        }
+      ],
+      "context": {
+        "provider": "github",
+        "host": "github.com",
+        "capabilities": {
+          "commit_web_urls": true,
+          "actor_profiles": true,
+          "review_request_lookup": true,
+          "related_issues": true,
+          "issue_comments": true
+        },
+        "introduced": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "ifiokjr",
+            "display_name": "ifiokjr",
+            "url": "https://github.com/ifiokjr",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "7c45321ab8d5b117459f26294d2a766d20b65bff",
+            "short_sha": "7c45321",
+            "url": "https://github.com/openbudgetfun/openbudget/commit/7c45321ab8d5b117459f26294d2a766d20b65bff",
+            "authored_at": "2026-12-22T16:17:17Z",
+            "committed_at": "2026-12-22T16:17:17Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#576",
+            "title": "Design rounds 4 to 6: review fixes, drawn sheets, side-by-side wide layouts",
+            "url": "https://github.com/openbudgetfun/openbudget/pull/576",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "ifiokjr",
+              "display_name": "ifiokjr",
+              "url": "https://github.com/ifiokjr",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "last_updated": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "ifiokjr",
+            "display_name": "ifiokjr",
+            "url": "https://github.com/ifiokjr",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "7c45321ab8d5b117459f26294d2a766d20b65bff",
+            "short_sha": "7c45321",
+            "url": "https://github.com/openbudgetfun/openbudget/commit/7c45321ab8d5b117459f26294d2a766d20b65bff",
+            "authored_at": "2026-12-22T16:17:17Z",
+            "committed_at": "2026-12-22T16:17:17Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#576",
+            "title": "Design rounds 4 to 6: review fixes, drawn sheets, side-by-side wide layouts",
+            "url": "https://github.com/openbudgetfun/openbudget/pull/576",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "ifiokjr",
+              "display_name": "ifiokjr",
+              "url": "https://github.com/ifiokjr",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "related_issues": []
+      }
+    },
+    {
+      "path": ".changeset/design-n6-wide-layouts.md",
+      "summary": "Side-by-side What-if and Plans on wide screens, and a clearer deletion request",
+      "details": "- On a wide screen, What-if keeps its answer beside the form, and Plans puts paying in its own card beside the plans.\n- When the server sells nothing, Plans says so once instead of under every button.\n- Deleting an account through support now lists what happens next and what deletion removes, with a way to download your data first.\n- Goal and idea cards keep their choice mark at the card's edge, so titles and descriptions line up.\n- Dated tax cards on a phone keep their drawn edge clear of the words.\n- Savings on Cut spending read \"£x/mo saved\" instead of a green minus.\n- The server can now count each payee's last year: transactions, money out and in, and the latest date.",
+      "targets": [
+        {
+          "id": "openbudget",
+          "kind": "group",
+          "bump": "minor",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "user_feat"
+        }
+      ],
+      "context": {
+        "provider": "github",
+        "host": "github.com",
+        "capabilities": {
+          "commit_web_urls": true,
+          "actor_profiles": true,
+          "review_request_lookup": true,
+          "related_issues": true,
+          "issue_comments": true
+        },
+        "introduced": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "ifiokjr",
+            "display_name": "ifiokjr",
+            "url": "https://github.com/ifiokjr",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "7c45321ab8d5b117459f26294d2a766d20b65bff",
+            "short_sha": "7c45321",
+            "url": "https://github.com/openbudgetfun/openbudget/commit/7c45321ab8d5b117459f26294d2a766d20b65bff",
+            "authored_at": "2026-12-22T16:17:17Z",
+            "committed_at": "2026-12-22T16:17:17Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#576",
+            "title": "Design rounds 4 to 6: review fixes, drawn sheets, side-by-side wide layouts",
+            "url": "https://github.com/openbudgetfun/openbudget/pull/576",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "ifiokjr",
+              "display_name": "ifiokjr",
+              "url": "https://github.com/ifiokjr",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "last_updated": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "ifiokjr",
+            "display_name": "ifiokjr",
+            "url": "https://github.com/ifiokjr",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "7c45321ab8d5b117459f26294d2a766d20b65bff",
+            "short_sha": "7c45321",
+            "url": "https://github.com/openbudgetfun/openbudget/commit/7c45321ab8d5b117459f26294d2a766d20b65bff",
+            "authored_at": "2026-12-22T16:17:17Z",
+            "committed_at": "2026-12-22T16:17:17Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#576",
+            "title": "Design rounds 4 to 6: review fixes, drawn sheets, side-by-side wide layouts",
+            "url": "https://github.com/openbudgetfun/openbudget/pull/576",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "ifiokjr",
+              "display_name": "ifiokjr",
+              "url": "https://github.com/ifiokjr",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "related_issues": []
+      }
+    },
+    {
+      "path": ".changeset/desktop-builds.md",
+      "summary": "Build the macOS and Linux apps again",
+      "details": "Both hosts now name the `purchases` plugin that `leptoskit.toml` lists for every platform. Store purchases stay unavailable there.",
+      "targets": [
+        {
+          "id": "openbudget",
+          "kind": "group",
+          "bump": "patch",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "fix"
+        }
+      ],
+      "context": {
+        "provider": "github",
+        "host": "github.com",
+        "capabilities": {
+          "commit_web_urls": true,
+          "actor_profiles": true,
+          "review_request_lookup": true,
+          "related_issues": true,
+          "issue_comments": true
+        },
+        "introduced": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "ifiokjr",
+            "display_name": "ifiokjr",
+            "url": "https://github.com/ifiokjr",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "6f303c890fcba9f08576c34576966bd98a3b5760",
+            "short_sha": "6f303c8",
+            "url": "https://github.com/openbudgetfun/openbudget/commit/6f303c890fcba9f08576c34576966bd98a3b5760",
+            "authored_at": "2026-12-22T15:45:20Z",
+            "committed_at": "2026-12-22T15:45:20Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#572",
+            "title": "feat: make widgets and dashboards with AI, and share them in a gallery",
+            "url": "https://github.com/openbudgetfun/openbudget/pull/572",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "ifiokjr",
+              "display_name": "ifiokjr",
+              "url": "https://github.com/ifiokjr",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "last_updated": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "ifiokjr",
+            "display_name": "ifiokjr",
+            "url": "https://github.com/ifiokjr",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "6f303c890fcba9f08576c34576966bd98a3b5760",
+            "short_sha": "6f303c8",
+            "url": "https://github.com/openbudgetfun/openbudget/commit/6f303c890fcba9f08576c34576966bd98a3b5760",
+            "authored_at": "2026-12-22T15:45:20Z",
+            "committed_at": "2026-12-22T15:45:20Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#572",
+            "title": "feat: make widgets and dashboards with AI, and share them in a gallery",
+            "url": "https://github.com/openbudgetfun/openbudget/pull/572",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "ifiokjr",
+              "display_name": "ifiokjr",
+              "url": "https://github.com/ifiokjr",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "related_issues": []
+      }
+    },
+    {
+      "path": ".changeset/keep-what-is-typed.md",
+      "summary": "Keep what is typed in every text box on the web",
+      "details": "The Money guide's message box and the boxes for sorting tax costs forgot each key as it was typed, because a browser set them back to what was last drawn. They now follow what is typed, and a test looks for boxes that do not.",
+      "targets": [
+        {
+          "id": "openbudget",
+          "kind": "group",
+          "bump": "patch",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "fix"
+        }
+      ],
+      "context": {
+        "provider": "github",
+        "host": "github.com",
+        "capabilities": {
+          "commit_web_urls": true,
+          "actor_profiles": true,
+          "review_request_lookup": true,
+          "related_issues": true,
+          "issue_comments": true
+        },
+        "introduced": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "ifiokjr",
+            "display_name": "ifiokjr",
+            "url": "https://github.com/ifiokjr",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "6f303c890fcba9f08576c34576966bd98a3b5760",
+            "short_sha": "6f303c8",
+            "url": "https://github.com/openbudgetfun/openbudget/commit/6f303c890fcba9f08576c34576966bd98a3b5760",
+            "authored_at": "2026-12-22T15:45:20Z",
+            "committed_at": "2026-12-22T15:45:20Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#572",
+            "title": "feat: make widgets and dashboards with AI, and share them in a gallery",
+            "url": "https://github.com/openbudgetfun/openbudget/pull/572",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "ifiokjr",
+              "display_name": "ifiokjr",
+              "url": "https://github.com/ifiokjr",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "last_updated": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "ifiokjr",
+            "display_name": "ifiokjr",
+            "url": "https://github.com/ifiokjr",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "6f303c890fcba9f08576c34576966bd98a3b5760",
+            "short_sha": "6f303c8",
+            "url": "https://github.com/openbudgetfun/openbudget/commit/6f303c890fcba9f08576c34576966bd98a3b5760",
+            "authored_at": "2026-12-22T15:45:20Z",
+            "committed_at": "2026-12-22T15:45:20Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#572",
+            "title": "feat: make widgets and dashboards with AI, and share them in a gallery",
+            "url": "https://github.com/openbudgetfun/openbudget/pull/572",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "ifiokjr",
+              "display_name": "ifiokjr",
+              "url": "https://github.com/ifiokjr",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "related_issues": []
+      }
+    },
+    {
+      "path": ".changeset/recovery-folded-revisions.md",
+      "summary": "Verify restored budget counters across server startup",
+      "details": "The recovery rehearsal now checks that each budget keeps the same change\ncounts in every area when the server folds pending notes into revisions.",
+      "targets": [
+        {
+          "id": "openbudget",
+          "kind": "group",
+          "bump": "patch",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "fix"
+        }
+      ],
+      "context": {
+        "provider": "github",
+        "host": "github.com",
+        "capabilities": {
+          "commit_web_urls": true,
+          "actor_profiles": true,
+          "review_request_lookup": true,
+          "related_issues": true,
+          "issue_comments": true
+        },
+        "introduced": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "ifiokjr",
+            "display_name": "ifiokjr",
+            "url": "https://github.com/ifiokjr",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "b40084e99817e3eb34ea518bdfeeddbdc75b6939",
+            "short_sha": "b40084e",
+            "url": "https://github.com/openbudgetfun/openbudget/commit/b40084e99817e3eb34ea518bdfeeddbdc75b6939",
+            "authored_at": "2026-12-22T15:16:46Z",
+            "committed_at": "2026-12-22T15:16:46Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#575",
+            "title": "fix: verify restored budget counters across background folding",
+            "url": "https://github.com/openbudgetfun/openbudget/pull/575",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "ifiokjr",
+              "display_name": "ifiokjr",
+              "url": "https://github.com/ifiokjr",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "last_updated": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "ifiokjr",
+            "display_name": "ifiokjr",
+            "url": "https://github.com/ifiokjr",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "b40084e99817e3eb34ea518bdfeeddbdc75b6939",
+            "short_sha": "b40084e",
+            "url": "https://github.com/openbudgetfun/openbudget/commit/b40084e99817e3eb34ea518bdfeeddbdc75b6939",
+            "authored_at": "2026-12-22T15:16:46Z",
+            "committed_at": "2026-12-22T15:16:46Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#575",
+            "title": "fix: verify restored budget counters across background folding",
+            "url": "https://github.com/openbudgetfun/openbudget/pull/575",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "ifiokjr",
+              "display_name": "ifiokjr",
+              "url": "https://github.com/ifiokjr",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "related_issues": []
+      }
+    },
+    {
+      "path": ".changeset/requests-wait-their-turn.md",
+      "summary": "Fix \"Could not load accounts\" on phones and desktop apps",
+      "details": "Opening a budget asks for several things at once. The phone and desktop apps ran two of those requests and dropped the rest, so accounts or net worth could fail to load with nothing wrong. Requests now wait their turn.",
+      "targets": [
+        {
+          "id": "openbudget",
+          "kind": "group",
+          "bump": "patch",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "user_fix"
+        }
+      ],
+      "context": {
+        "provider": "github",
+        "host": "github.com",
+        "capabilities": {
+          "commit_web_urls": true,
+          "actor_profiles": true,
+          "review_request_lookup": true,
+          "related_issues": true,
+          "issue_comments": true
+        },
+        "introduced": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "ifiokjr",
+            "display_name": "ifiokjr",
+            "url": "https://github.com/ifiokjr",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "6f303c890fcba9f08576c34576966bd98a3b5760",
+            "short_sha": "6f303c8",
+            "url": "https://github.com/openbudgetfun/openbudget/commit/6f303c890fcba9f08576c34576966bd98a3b5760",
+            "authored_at": "2026-12-22T15:45:20Z",
+            "committed_at": "2026-12-22T15:45:20Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#572",
+            "title": "feat: make widgets and dashboards with AI, and share them in a gallery",
+            "url": "https://github.com/openbudgetfun/openbudget/pull/572",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "ifiokjr",
+              "display_name": "ifiokjr",
+              "url": "https://github.com/ifiokjr",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "last_updated": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "ifiokjr",
+            "display_name": "ifiokjr",
+            "url": "https://github.com/ifiokjr",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "6f303c890fcba9f08576c34576966bd98a3b5760",
+            "short_sha": "6f303c8",
+            "url": "https://github.com/openbudgetfun/openbudget/commit/6f303c890fcba9f08576c34576966bd98a3b5760",
+            "authored_at": "2026-12-22T15:45:20Z",
+            "committed_at": "2026-12-22T15:45:20Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#572",
+            "title": "feat: make widgets and dashboards with AI, and share them in a gallery",
+            "url": "https://github.com/openbudgetfun/openbudget/pull/572",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "ifiokjr",
+              "display_name": "ifiokjr",
+              "url": "https://github.com/ifiokjr",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "related_issues": []
+      }
+    },
+    {
+      "path": ".changeset/sign-in-goes-on.md",
+      "summary": "Signing in on the web opens your budget",
+      "details": "After a correct password the browser stayed on the sign-in page until it was reloaded. It now opens your budget at once. The Money guide's message box also keeps what you type.",
+      "targets": [
+        {
+          "id": "openbudget",
+          "kind": "group",
+          "bump": "patch",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "user_fix"
+        }
+      ],
+      "context": {
+        "provider": "github",
+        "host": "github.com",
+        "capabilities": {
+          "commit_web_urls": true,
+          "actor_profiles": true,
+          "review_request_lookup": true,
+          "related_issues": true,
+          "issue_comments": true
+        },
+        "introduced": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "ifiokjr",
+            "display_name": "ifiokjr",
+            "url": "https://github.com/ifiokjr",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "6f303c890fcba9f08576c34576966bd98a3b5760",
+            "short_sha": "6f303c8",
+            "url": "https://github.com/openbudgetfun/openbudget/commit/6f303c890fcba9f08576c34576966bd98a3b5760",
+            "authored_at": "2026-12-22T15:45:20Z",
+            "committed_at": "2026-12-22T15:45:20Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#572",
+            "title": "feat: make widgets and dashboards with AI, and share them in a gallery",
+            "url": "https://github.com/openbudgetfun/openbudget/pull/572",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "ifiokjr",
+              "display_name": "ifiokjr",
+              "url": "https://github.com/ifiokjr",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "last_updated": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "ifiokjr",
+            "display_name": "ifiokjr",
+            "url": "https://github.com/ifiokjr",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "6f303c890fcba9f08576c34576966bd98a3b5760",
+            "short_sha": "6f303c8",
+            "url": "https://github.com/openbudgetfun/openbudget/commit/6f303c890fcba9f08576c34576966bd98a3b5760",
+            "authored_at": "2026-12-22T15:45:20Z",
+            "committed_at": "2026-12-22T15:45:20Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#572",
+            "title": "feat: make widgets and dashboards with AI, and share them in a gallery",
+            "url": "https://github.com/openbudgetfun/openbudget/pull/572",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "ifiokjr",
+              "display_name": "ifiokjr",
+              "url": "https://github.com/ifiokjr",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "related_issues": []
+      }
+    },
+    {
+      "path": ".changeset/widgets-and-gallery-user.md",
+      "summary": "Describe a widget, use it, and share it",
+      "details": "Open Dashboards under More and say what you want: a chart of groceries this month, sliders to split what's left, a button that tops up savings. OpenBudget makes it with your own figures. Ask for changes until it is right, undo what you don't like, and keep it on a dashboard. The Money guide can make one in the middle of a conversation too.\n\nButtons on a widget always ask first and show what would change. When you make something useful, share it in the gallery: other people get the widget, never your figures or your settings.",
+      "targets": [
+        {
+          "id": "openbudget",
+          "kind": "group",
+          "bump": "minor",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "user_feat"
+        }
+      ],
+      "context": {
+        "provider": "github",
+        "host": "github.com",
+        "capabilities": {
+          "commit_web_urls": true,
+          "actor_profiles": true,
+          "review_request_lookup": true,
+          "related_issues": true,
+          "issue_comments": true
+        },
+        "introduced": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "ifiokjr",
+            "display_name": "ifiokjr",
+            "url": "https://github.com/ifiokjr",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "6f303c890fcba9f08576c34576966bd98a3b5760",
+            "short_sha": "6f303c8",
+            "url": "https://github.com/openbudgetfun/openbudget/commit/6f303c890fcba9f08576c34576966bd98a3b5760",
+            "authored_at": "2026-12-22T15:45:20Z",
+            "committed_at": "2026-12-22T15:45:20Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#572",
+            "title": "feat: make widgets and dashboards with AI, and share them in a gallery",
+            "url": "https://github.com/openbudgetfun/openbudget/pull/572",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "ifiokjr",
+              "display_name": "ifiokjr",
+              "url": "https://github.com/ifiokjr",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "last_updated": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "ifiokjr",
+            "display_name": "ifiokjr",
+            "url": "https://github.com/ifiokjr",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "6f303c890fcba9f08576c34576966bd98a3b5760",
+            "short_sha": "6f303c8",
+            "url": "https://github.com/openbudgetfun/openbudget/commit/6f303c890fcba9f08576c34576966bd98a3b5760",
+            "authored_at": "2026-12-22T15:45:20Z",
+            "committed_at": "2026-12-22T15:45:20Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#572",
+            "title": "feat: make widgets and dashboards with AI, and share them in a gallery",
+            "url": "https://github.com/openbudgetfun/openbudget/pull/572",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "ifiokjr",
+              "display_name": "ifiokjr",
+              "url": "https://github.com/ifiokjr",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "related_issues": []
+      }
+    },
+    {
+      "path": ".changeset/widgets-and-gallery.md",
+      "summary": "Add widgets, dashboards, a gallery and the grammar both ends share",
+      "details": "`crates/widgets` defines what a widget can read, show and ask for. The server writes the guide an AI reads from it, checks every document against it and reads each pressed button with it; the app draws from the same definitions and says which of them it knows. New endpoints are `widget/*`, `dashboard/*` and `gallery/*`, with a Money guide tool (`make_widget`) and MCP tools (`get_widget_guide`, `list_widgets`, `create_widget`, `update_widget`). Changes go through a preview the server writes and a confirmation the app draws. `OPENBUDGET_GALLERY` set to `review` holds new entries until they are approved, and `off` stops sharing. The migration `widgets_and_gallery` only adds tables.",
+      "targets": [
+        {
+          "id": "openbudget",
+          "kind": "group",
+          "bump": "minor",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        }
+      ],
+      "context": {
+        "provider": "github",
+        "host": "github.com",
+        "capabilities": {
+          "commit_web_urls": true,
+          "actor_profiles": true,
+          "review_request_lookup": true,
+          "related_issues": true,
+          "issue_comments": true
+        },
+        "introduced": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "ifiokjr",
+            "display_name": "ifiokjr",
+            "url": "https://github.com/ifiokjr",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "6f303c890fcba9f08576c34576966bd98a3b5760",
+            "short_sha": "6f303c8",
+            "url": "https://github.com/openbudgetfun/openbudget/commit/6f303c890fcba9f08576c34576966bd98a3b5760",
+            "authored_at": "2026-12-22T15:45:20Z",
+            "committed_at": "2026-12-22T15:45:20Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#572",
+            "title": "feat: make widgets and dashboards with AI, and share them in a gallery",
+            "url": "https://github.com/openbudgetfun/openbudget/pull/572",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "ifiokjr",
+              "display_name": "ifiokjr",
+              "url": "https://github.com/ifiokjr",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "last_updated": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "ifiokjr",
+            "display_name": "ifiokjr",
+            "url": "https://github.com/ifiokjr",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "6f303c890fcba9f08576c34576966bd98a3b5760",
+            "short_sha": "6f303c8",
+            "url": "https://github.com/openbudgetfun/openbudget/commit/6f303c890fcba9f08576c34576966bd98a3b5760",
+            "authored_at": "2026-12-22T15:45:20Z",
+            "committed_at": "2026-12-22T15:45:20Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#572",
+            "title": "feat: make widgets and dashboards with AI, and share them in a gallery",
+            "url": "https://github.com/openbudgetfun/openbudget/pull/572",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "ifiokjr",
+              "display_name": "ifiokjr",
+              "url": "https://github.com/ifiokjr",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "related_issues": []
+      }
+    }
+  ],
+  "changelogs": [
+    {
+      "owner_id": "openbudget",
+      "owner_kind": "group",
+      "output": "default",
+      "stream": "default",
+      "path": "CHANGELOG.md",
+      "format": "keep_a_changelog",
+      "notes": {
+        "title": "[1.1.0](https://github.com/openbudgetfun/openbudget/releases/tag/v1.1.0) (2026-12-22)",
+        "summary": [
+          "Grouped release for `openbudget`."
+        ],
+        "sections": [
+          {
+            "title": "Features",
+            "collapsed": false,
+            "entries": [
+              "#### Add widgets, dashboards, a gallery and the grammar both ends share\n\n_Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #572](https://github.com/openbudgetfun/openbudget/pull/572)\n\n`crates/widgets` defines what a widget can read, show and ask for. The server writes the guide an AI reads from it, checks every document against it and reads each pressed button with it; the app draws from the same definitions and says which of them it knows. New endpoints are `widget/*`, `dashboard/*` and `gallery/*`, with a Money guide tool (`make_widget`) and MCP tools (`get_widget_guide`, `list_widgets`, `create_widget`, `update_widget`). Changes go through a preview the server writes and a confirmation the app draws. `OPENBUDGET_GALLERY` set to `review` holds new entries until they are approved, and `off` stops sharing. The migration `widgets_and_gallery` only adds tables."
+            ]
+          },
+          {
+            "title": "Fixes",
+            "collapsed": false,
+            "entries": [
+              "#### Restore Android store builds with a published CMake package\n\n_Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #569](https://github.com/openbudgetfun/openbudget/pull/569)\n\nThe Play and Solana signing jobs now install CMake 3.31.6 from the stable\nAndroid SDK channel. The previous pin was unavailable on Linux, so setup\nstopped before either job could sign a build.",
+              "- **Build the macOS and Linux apps again.** Both hosts now name the `purchases` plugin that `leptoskit.toml` lists for every platform. Store purchases stay unavailable there.\n  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #572](https://github.com/openbudgetfun/openbudget/pull/572)",
+              "- **Keep what is typed in every text box on the web.** The Money guide's message box and the boxes for sorting tax costs forgot each key as it was typed, because a browser set them back to what was last drawn. They now follow what is typed, and a test looks for boxes that do not.\n  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #572](https://github.com/openbudgetfun/openbudget/pull/572)",
+              "#### Verify restored budget counters across server startup\n\n_Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #575](https://github.com/openbudgetfun/openbudget/pull/575)\n\nThe recovery rehearsal now checks that each budget keeps the same change\ncounts in every area when the server folds pending notes into revisions."
+            ]
+          },
+          {
+            "title": "Continuous integration",
+            "collapsed": false,
+            "entries": [
+              "- **Keep large GitHub releases within the notes limit.** The release gate links to the full developer and user notes at the released commit when the developer notes exceed 120,000 bytes. To repair the original v1.0.0 publication, dispatch the release workflow on main with `recover_1_0_0` enabled. After publication succeeds, rerun the original failed release job on the tagged push to start store preflights.\n  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #568](https://github.com/openbudgetfun/openbudget/pull/568)"
+            ]
+          }
+        ]
+      },
+      "rendered": "## [1.1.0](https://github.com/openbudgetfun/openbudget/releases/tag/v1.1.0) (2026-12-22)\n\nGrouped release for `openbudget`.\n\n### Features\n\n#### Add widgets, dashboards, a gallery and the grammar both ends share\n\n_Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #572](https://github.com/openbudgetfun/openbudget/pull/572)\n\n`crates/widgets` defines what a widget can read, show and ask for. The server writes the guide an AI reads from it, checks every document against it and reads each pressed button with it; the app draws from the same definitions and says which of them it knows. New endpoints are `widget/*`, `dashboard/*` and `gallery/*`, with a Money guide tool (`make_widget`) and MCP tools (`get_widget_guide`, `list_widgets`, `create_widget`, `update_widget`). Changes go through a preview the server writes and a confirmation the app draws. `OPENBUDGET_GALLERY` set to `review` holds new entries until they are approved, and `off` stops sharing. The migration `widgets_and_gallery` only adds tables.\n\n### Fixes\n\n#### Restore Android store builds with a published CMake package\n\n_Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #569](https://github.com/openbudgetfun/openbudget/pull/569)\n\nThe Play and Solana signing jobs now install CMake 3.31.6 from the stable\nAndroid SDK channel. The previous pin was unavailable on Linux, so setup\nstopped before either job could sign a build.\n\n- **Build the macOS and Linux apps again.** Both hosts now name the `purchases` plugin that `leptoskit.toml` lists for every platform. Store purchases stay unavailable there.\n  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #572](https://github.com/openbudgetfun/openbudget/pull/572)\n- **Keep what is typed in every text box on the web.** The Money guide's message box and the boxes for sorting tax costs forgot each key as it was typed, because a browser set them back to what was last drawn. They now follow what is typed, and a test looks for boxes that do not.\n  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #572](https://github.com/openbudgetfun/openbudget/pull/572)\n#### Verify restored budget counters across server startup\n\n_Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #575](https://github.com/openbudgetfun/openbudget/pull/575)\n\nThe recovery rehearsal now checks that each budget keeps the same change\ncounts in every area when the server folds pending notes into revisions.\n\n### Continuous integration\n\n- **Keep large GitHub releases within the notes limit.** The release gate links to the full developer and user notes at the released commit when the developer notes exceed 120,000 bytes. To repair the original v1.0.0 publication, dispatch the release workflow on main with `recover_1_0_0` enabled. After publication succeeds, rerun the original failed release job on the tagged push to start store preflights.\n  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #568](https://github.com/openbudgetfun/openbudget/pull/568)"
+    },
+    {
+      "owner_id": "openbudget",
+      "owner_kind": "group",
+      "output": "user",
+      "stream": "user",
+      "path": "WHATS_NEW.md",
+      "format": "monochange",
+      "notes": {
+        "title": "[1.1.0](https://github.com/openbudgetfun/openbudget/releases/tag/v1.1.0) (2026-12-22)",
+        "summary": [
+          "Grouped release for `openbudget`."
+        ],
+        "sections": [
+          {
+            "title": "New",
+            "collapsed": false,
+            "entries": [
+              "#### Suggested rules from history, plan cards, and picture cards for goals, futures and imports\n\n_Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #574](https://github.com/openbudgetfun/openbudget/pull/574)\n\n- Rules suggests rules from the last year's spending: a payee whose\n  payments went to one category at least four times in five, three or more\n  times. Each is added with a tap, or all at once.\n- Payees have a coloured initial, a default-category chip, one ⋯ menu per\n  row and a search box with an icon.\n- OpenBudget Plus shows Plus and Private as two plan cards with the price,\n  billing currency and what each includes. A way to pay that cannot be used\n  looks the same as any other that cannot.\n- What if… picks a home, car, project or purchase from picture tiles. Price\n  and deposit sit side by side with the currency symbol and an example.\n- Goals and Imagine pick from picture cards; a goal the spending points to\n  comes first, marked Suggested, saying why. Imagine starts with today's\n  money in, money out and cash.\n- Fines and fees with nothing tracked shows a calm page with the scan\n  button and what a letter will show. Invoices opens with three steps to\n  the first invoice.\n- Import lists each app as a card, with business books on their own.\n- \"Money Guide\" is written the same way everywhere.",
+              "#### Drawn tiles and cards in the add-account, import and transfer sheets\n\n_Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #576](https://github.com/openbudgetfun/openbudget/pull/576)\n\n- Adding an account starts with one \"Connect a bank\" card, then picture tiles for current account, savings, cash and credit card; loans, property and more sit one tap away.\n- The import sheet says what happens after a file and what a CSV needs.\n- Transfer destinations are account cards with an icon in their colour, and another budget's account carries its budget's name.",
+              "#### Side-by-side What-if and Plans on wide screens, and a clearer deletion request\n\n_Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #576](https://github.com/openbudgetfun/openbudget/pull/576)\n\n- On a wide screen, What-if keeps its answer beside the form, and Plans puts paying in its own card beside the plans.\n- When the server sells nothing, Plans says so once instead of under every button.\n- Deleting an account through support now lists what happens next and what deletion removes, with a way to download your data first.\n- Goal and idea cards keep their choice mark at the card's edge, so titles and descriptions line up.\n- Dated tax cards on a phone keep their drawn edge clear of the words.\n- Savings on Cut spending read \"£x/mo saved\" instead of a green minus.\n- The server can now count each payee's last year: transactions, money out and in, and the latest date.",
+              "#### Describe a widget, use it, and share it\n\n_Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #572](https://github.com/openbudgetfun/openbudget/pull/572)\n\nOpen Dashboards under More and say what you want: a chart of groceries this month, sliders to split what's left, a button that tops up savings. OpenBudget makes it with your own figures. Ask for changes until it is right, undo what you don't like, and keep it on a dashboard. The Money guide can make one in the middle of a conversation too.\n\nButtons on a widget always ask first and show what would change. When you make something useful, share it in the gallery: other people get the widget, never your figures or your settings."
+            ]
+          },
+          {
+            "title": "Fixed",
+            "collapsed": false,
+            "entries": [
+              "#### Tax dates in UK style on dated cards, a real Account screen, and matching receipt counts\n\n_Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #570](https://github.com/openbudgetfun/openbudget/pull/570)\n\n- Taxes shows each upcoming deadline as a card with a calendar leaf, a\n  countdown coloured by how soon it is, and tags for its kind and year.\n  Dates read \"31 Jan 2027\" everywhere on the tax pages.\n- More > Account shows who is signed in on a card and offers \"Change\n  password\" through the emailed-code flow, in place of rows marked\n  unavailable. Deleting the account sits on a warning card, and the delete\n  page lists what goes in one red card with \"Before you go\" notes below.\n- New entry and Receipts count the same entries as needing a receipt.\n- Combined net worth names the budgets it counts.\n- The Money guide shows its allowance as a percentage, not in US dollars.\n- A chosen option is white with a violet outline, so it shows on violet\n  cards too.\n- Clearer wording on Imagine, Goals and Fines.",
+              "#### Tidy Accounts, account settings, the register and adding on a phone\n\n_Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #574](https://github.com/openbudgetfun/openbudget/pull/574)\n\n- Accounts no longer repeats net worth as a list of links when every account is on budget in one currency.\n- Account settings shows the balance first, and Delete account sits in the red danger box.\n- Delete actions on transactions and schedules are red.\n- The register's balance card says \"All cleared\" when nothing is waiting to clear.\n- On a phone the register's filters sit in one row that scrolls sideways, and adding is a row action beside Reconcile.\n- Adding on a phone shows the amount large and centred, in red for money out and green for money in; the keypad has a backspace key.",
+              "#### Calmer manual entries and a friendlier receipt page in Books\n\n_Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #574](https://github.com/openbudgetfun/openbudget/pull/574)\n\n- A new manual entry is titled \"Write an entry\", and a line only says its amount is wrong once something is typed there, in red.\n- Reference and Note show examples of what goes in them.\n- The receipt page is a drawn card with a receipt picture, and says what happens after a receipt is added. On a phone \"Take a photo\" leads.",
+              "#### Fix review bugs on Account, Taxes, rules, Imagine and Fines\n\n_Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #576](https://github.com/openbudgetfun/openbudget/pull/576)\n\n- More › Account names who is signed in after a reload, and its monogram shows in light mode.\n- Where deleting goes through support, the page is one red card with \"Request account deletion\".\n- Tax deadline cards on a phone no longer draw their edge through the title.\n- Suggested rules on a phone are as tall as their words.\n- Imagine's three starting figures stack on a phone instead of spilling out of their cards.\n- Fines and fees keeps its title whole on a phone; the Money Guide link moves under it.\n- Choice cards keep their colour when picked, and their icons and badges show in light mode.\n- Reflect shows the spending pace chart for the running month on a phone too.\n- Plan on a phone fits age of money and both actions on one line, with the two alerts side by side.\n- Keyboard shortcuts show key symbols and stay right-aligned when they wrap.",
+              "- **Fix \"Could not load accounts\" on phones and desktop apps.** Opening a budget asks for several things at once. The phone and desktop apps ran two of those requests and dropped the rest, so accounts or net worth could fail to load with nothing wrong. Requests now wait their turn.\n  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #572](https://github.com/openbudgetfun/openbudget/pull/572)",
+              "- **Signing in on the web opens your budget.** After a correct password the browser stayed on the sign-in page until it was reloaded. It now opens your budget at once. The Money guide's message box also keeps what you type.\n  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #572](https://github.com/openbudgetfun/openbudget/pull/572)"
+            ]
+          }
+        ]
+      },
+      "rendered": "## [1.1.0](https://github.com/openbudgetfun/openbudget/releases/tag/v1.1.0) (2026-12-22)\n\nGrouped release for `openbudget`.\n\n### New\n\n#### Suggested rules from history, plan cards, and picture cards for goals, futures and imports\n\n_Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #574](https://github.com/openbudgetfun/openbudget/pull/574)\n\n- Rules suggests rules from the last year's spending: a payee whose\n  payments went to one category at least four times in five, three or more\n  times. Each is added with a tap, or all at once.\n- Payees have a coloured initial, a default-category chip, one ⋯ menu per\n  row and a search box with an icon.\n- OpenBudget Plus shows Plus and Private as two plan cards with the price,\n  billing currency and what each includes. A way to pay that cannot be used\n  looks the same as any other that cannot.\n- What if… picks a home, car, project or purchase from picture tiles. Price\n  and deposit sit side by side with the currency symbol and an example.\n- Goals and Imagine pick from picture cards; a goal the spending points to\n  comes first, marked Suggested, saying why. Imagine starts with today's\n  money in, money out and cash.\n- Fines and fees with nothing tracked shows a calm page with the scan\n  button and what a letter will show. Invoices opens with three steps to\n  the first invoice.\n- Import lists each app as a card, with business books on their own.\n- \"Money Guide\" is written the same way everywhere.\n\n#### Drawn tiles and cards in the add-account, import and transfer sheets\n\n_Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #576](https://github.com/openbudgetfun/openbudget/pull/576)\n\n- Adding an account starts with one \"Connect a bank\" card, then picture tiles for current account, savings, cash and credit card; loans, property and more sit one tap away.\n- The import sheet says what happens after a file and what a CSV needs.\n- Transfer destinations are account cards with an icon in their colour, and another budget's account carries its budget's name.\n\n#### Side-by-side What-if and Plans on wide screens, and a clearer deletion request\n\n_Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #576](https://github.com/openbudgetfun/openbudget/pull/576)\n\n- On a wide screen, What-if keeps its answer beside the form, and Plans puts paying in its own card beside the plans.\n- When the server sells nothing, Plans says so once instead of under every button.\n- Deleting an account through support now lists what happens next and what deletion removes, with a way to download your data first.\n- Goal and idea cards keep their choice mark at the card's edge, so titles and descriptions line up.\n- Dated tax cards on a phone keep their drawn edge clear of the words.\n- Savings on Cut spending read \"£x/mo saved\" instead of a green minus.\n- The server can now count each payee's last year: transactions, money out and in, and the latest date.\n\n#### Describe a widget, use it, and share it\n\n_Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #572](https://github.com/openbudgetfun/openbudget/pull/572)\n\nOpen Dashboards under More and say what you want: a chart of groceries this month, sliders to split what's left, a button that tops up savings. OpenBudget makes it with your own figures. Ask for changes until it is right, undo what you don't like, and keep it on a dashboard. The Money guide can make one in the middle of a conversation too.\n\nButtons on a widget always ask first and show what would change. When you make something useful, share it in the gallery: other people get the widget, never your figures or your settings.\n\n### Fixed\n\n#### Tax dates in UK style on dated cards, a real Account screen, and matching receipt counts\n\n_Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #570](https://github.com/openbudgetfun/openbudget/pull/570)\n\n- Taxes shows each upcoming deadline as a card with a calendar leaf, a\n  countdown coloured by how soon it is, and tags for its kind and year.\n  Dates read \"31 Jan 2027\" everywhere on the tax pages.\n- More > Account shows who is signed in on a card and offers \"Change\n  password\" through the emailed-code flow, in place of rows marked\n  unavailable. Deleting the account sits on a warning card, and the delete\n  page lists what goes in one red card with \"Before you go\" notes below.\n- New entry and Receipts count the same entries as needing a receipt.\n- Combined net worth names the budgets it counts.\n- The Money guide shows its allowance as a percentage, not in US dollars.\n- A chosen option is white with a violet outline, so it shows on violet\n  cards too.\n- Clearer wording on Imagine, Goals and Fines.\n\n#### Tidy Accounts, account settings, the register and adding on a phone\n\n_Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #574](https://github.com/openbudgetfun/openbudget/pull/574)\n\n- Accounts no longer repeats net worth as a list of links when every account is on budget in one currency.\n- Account settings shows the balance first, and Delete account sits in the red danger box.\n- Delete actions on transactions and schedules are red.\n- The register's balance card says \"All cleared\" when nothing is waiting to clear.\n- On a phone the register's filters sit in one row that scrolls sideways, and adding is a row action beside Reconcile.\n- Adding on a phone shows the amount large and centred, in red for money out and green for money in; the keypad has a backspace key.\n\n#### Calmer manual entries and a friendlier receipt page in Books\n\n_Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #574](https://github.com/openbudgetfun/openbudget/pull/574)\n\n- A new manual entry is titled \"Write an entry\", and a line only says its amount is wrong once something is typed there, in red.\n- Reference and Note show examples of what goes in them.\n- The receipt page is a drawn card with a receipt picture, and says what happens after a receipt is added. On a phone \"Take a photo\" leads.\n\n#### Fix review bugs on Account, Taxes, rules, Imagine and Fines\n\n_Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #576](https://github.com/openbudgetfun/openbudget/pull/576)\n\n- More › Account names who is signed in after a reload, and its monogram shows in light mode.\n- Where deleting goes through support, the page is one red card with \"Request account deletion\".\n- Tax deadline cards on a phone no longer draw their edge through the title.\n- Suggested rules on a phone are as tall as their words.\n- Imagine's three starting figures stack on a phone instead of spilling out of their cards.\n- Fines and fees keeps its title whole on a phone; the Money Guide link moves under it.\n- Choice cards keep their colour when picked, and their icons and badges show in light mode.\n- Reflect shows the spending pace chart for the running month on a phone too.\n- Plan on a phone fits age of money and both actions on one line, with the two alerts side by side.\n- Keyboard shortcuts show key symbols and stay right-aligned when they wrap.\n\n- **Fix \"Could not load accounts\" on phones and desktop apps.** Opening a budget asks for several things at once. The phone and desktop apps ran two of those requests and dropped the rest, so accounts or net worth could fail to load with nothing wrong. Requests now wait their turn.\n  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #572](https://github.com/openbudgetfun/openbudget/pull/572)\n- **Signing in on the web opens your budget.** After a correct password the browser stayed on the sign-in page until it was reloaded. It now opens your budget at once. The Money guide's message box also keeps what you type.\n  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #572](https://github.com/openbudgetfun/openbudget/pull/572)"
+    },
+    {
+      "owner_id": "openbudget",
+      "owner_kind": "group",
+      "output": "user_app",
+      "stream": "user",
+      "path": "docs/release-notes/1.1.0.json",
+      "format": "json",
+      "notes": {
+        "title": "[1.1.0](https://github.com/openbudgetfun/openbudget/releases/tag/v1.1.0) (2026-12-22)",
+        "summary": [
+          "Grouped release for `openbudget`."
+        ],
+        "sections": [
+          {
+            "title": "New",
+            "collapsed": false,
+            "entries": [
+              "#### Suggested rules from history, plan cards, and picture cards for goals, futures and imports\n\n_Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #574](https://github.com/openbudgetfun/openbudget/pull/574)\n\n- Rules suggests rules from the last year's spending: a payee whose\n  payments went to one category at least four times in five, three or more\n  times. Each is added with a tap, or all at once.\n- Payees have a coloured initial, a default-category chip, one ⋯ menu per\n  row and a search box with an icon.\n- OpenBudget Plus shows Plus and Private as two plan cards with the price,\n  billing currency and what each includes. A way to pay that cannot be used\n  looks the same as any other that cannot.\n- What if… picks a home, car, project or purchase from picture tiles. Price\n  and deposit sit side by side with the currency symbol and an example.\n- Goals and Imagine pick from picture cards; a goal the spending points to\n  comes first, marked Suggested, saying why. Imagine starts with today's\n  money in, money out and cash.\n- Fines and fees with nothing tracked shows a calm page with the scan\n  button and what a letter will show. Invoices opens with three steps to\n  the first invoice.\n- Import lists each app as a card, with business books on their own.\n- \"Money Guide\" is written the same way everywhere.",
+              "#### Drawn tiles and cards in the add-account, import and transfer sheets\n\n_Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #576](https://github.com/openbudgetfun/openbudget/pull/576)\n\n- Adding an account starts with one \"Connect a bank\" card, then picture tiles for current account, savings, cash and credit card; loans, property and more sit one tap away.\n- The import sheet says what happens after a file and what a CSV needs.\n- Transfer destinations are account cards with an icon in their colour, and another budget's account carries its budget's name.",
+              "#### Side-by-side What-if and Plans on wide screens, and a clearer deletion request\n\n_Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #576](https://github.com/openbudgetfun/openbudget/pull/576)\n\n- On a wide screen, What-if keeps its answer beside the form, and Plans puts paying in its own card beside the plans.\n- When the server sells nothing, Plans says so once instead of under every button.\n- Deleting an account through support now lists what happens next and what deletion removes, with a way to download your data first.\n- Goal and idea cards keep their choice mark at the card's edge, so titles and descriptions line up.\n- Dated tax cards on a phone keep their drawn edge clear of the words.\n- Savings on Cut spending read \"£x/mo saved\" instead of a green minus.\n- The server can now count each payee's last year: transactions, money out and in, and the latest date.",
+              "#### Describe a widget, use it, and share it\n\n_Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #572](https://github.com/openbudgetfun/openbudget/pull/572)\n\nOpen Dashboards under More and say what you want: a chart of groceries this month, sliders to split what's left, a button that tops up savings. OpenBudget makes it with your own figures. Ask for changes until it is right, undo what you don't like, and keep it on a dashboard. The Money guide can make one in the middle of a conversation too.\n\nButtons on a widget always ask first and show what would change. When you make something useful, share it in the gallery: other people get the widget, never your figures or your settings."
+            ]
+          },
+          {
+            "title": "Fixed",
+            "collapsed": false,
+            "entries": [
+              "#### Tax dates in UK style on dated cards, a real Account screen, and matching receipt counts\n\n_Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #570](https://github.com/openbudgetfun/openbudget/pull/570)\n\n- Taxes shows each upcoming deadline as a card with a calendar leaf, a\n  countdown coloured by how soon it is, and tags for its kind and year.\n  Dates read \"31 Jan 2027\" everywhere on the tax pages.\n- More > Account shows who is signed in on a card and offers \"Change\n  password\" through the emailed-code flow, in place of rows marked\n  unavailable. Deleting the account sits on a warning card, and the delete\n  page lists what goes in one red card with \"Before you go\" notes below.\n- New entry and Receipts count the same entries as needing a receipt.\n- Combined net worth names the budgets it counts.\n- The Money guide shows its allowance as a percentage, not in US dollars.\n- A chosen option is white with a violet outline, so it shows on violet\n  cards too.\n- Clearer wording on Imagine, Goals and Fines.",
+              "#### Tidy Accounts, account settings, the register and adding on a phone\n\n_Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #574](https://github.com/openbudgetfun/openbudget/pull/574)\n\n- Accounts no longer repeats net worth as a list of links when every account is on budget in one currency.\n- Account settings shows the balance first, and Delete account sits in the red danger box.\n- Delete actions on transactions and schedules are red.\n- The register's balance card says \"All cleared\" when nothing is waiting to clear.\n- On a phone the register's filters sit in one row that scrolls sideways, and adding is a row action beside Reconcile.\n- Adding on a phone shows the amount large and centred, in red for money out and green for money in; the keypad has a backspace key.",
+              "#### Calmer manual entries and a friendlier receipt page in Books\n\n_Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #574](https://github.com/openbudgetfun/openbudget/pull/574)\n\n- A new manual entry is titled \"Write an entry\", and a line only says its amount is wrong once something is typed there, in red.\n- Reference and Note show examples of what goes in them.\n- The receipt page is a drawn card with a receipt picture, and says what happens after a receipt is added. On a phone \"Take a photo\" leads.",
+              "#### Fix review bugs on Account, Taxes, rules, Imagine and Fines\n\n_Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #576](https://github.com/openbudgetfun/openbudget/pull/576)\n\n- More › Account names who is signed in after a reload, and its monogram shows in light mode.\n- Where deleting goes through support, the page is one red card with \"Request account deletion\".\n- Tax deadline cards on a phone no longer draw their edge through the title.\n- Suggested rules on a phone are as tall as their words.\n- Imagine's three starting figures stack on a phone instead of spilling out of their cards.\n- Fines and fees keeps its title whole on a phone; the Money Guide link moves under it.\n- Choice cards keep their colour when picked, and their icons and badges show in light mode.\n- Reflect shows the spending pace chart for the running month on a phone too.\n- Plan on a phone fits age of money and both actions on one line, with the two alerts side by side.\n- Keyboard shortcuts show key symbols and stay right-aligned when they wrap.",
+              "- **Fix \"Could not load accounts\" on phones and desktop apps.** Opening a budget asks for several things at once. The phone and desktop apps ran two of those requests and dropped the rest, so accounts or net worth could fail to load with nothing wrong. Requests now wait their turn.\n  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #572](https://github.com/openbudgetfun/openbudget/pull/572)",
+              "- **Signing in on the web opens your budget.** After a correct password the browser stayed on the sign-in page until it was reloaded. It now opens your budget at once. The Money guide's message box also keeps what you type.\n  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #572](https://github.com/openbudgetfun/openbudget/pull/572)"
+            ]
+          }
+        ]
+      },
+      "rendered": "{\n  \"title\": \"[1.1.0](https://github.com/openbudgetfun/openbudget/releases/tag/v1.1.0) (2026-12-22)\",\n  \"summary\": [\n    \"Grouped release for `openbudget`.\"\n  ],\n  \"sections\": [\n    {\n      \"title\": \"New\",\n      \"collapsed\": false,\n      \"entries\": [\n        {\n          \"summary\": \"Suggested rules from history, plan cards, and picture cards for goals, futures and imports\",\n          \"details_markdown\": \"- Rules suggests rules from the last year's spending: a payee whose\\n  payments went to one category at least four times in five, three or more\\n  times. Each is added with a tap, or all at once.\\n- Payees have a coloured initial, a default-category chip, one ⋯ menu per\\n  row and a search box with an icon.\\n- OpenBudget Plus shows Plus and Private as two plan cards with the price,\\n  billing currency and what each includes. A way to pay that cannot be used\\n  looks the same as any other that cannot.\\n- What if… picks a home, car, project or purchase from picture tiles. Price\\n  and deposit sit side by side with the currency symbol and an example.\\n- Goals and Imagine pick from picture cards; a goal the spending points to\\n  comes first, marked Suggested, saying why. Imagine starts with today's\\n  money in, money out and cash.\\n- Fines and fees with nothing tracked shows a calm page with the scan\\n  button and what a letter will show. Invoices opens with three steps to\\n  the first invoice.\\n- Import lists each app as a card, with business books on their own.\\n- \\\"Money Guide\\\" is written the same way everywhere.\",\n          \"change_type\": \"user_feat\",\n          \"bump\": \"minor\",\n          \"stream\": \"user\",\n          \"style\": \"expanded\",\n          \"provenance\": {\n            \"source_path\": \".changeset/design-n2-screens.md\",\n            \"changeset_path\": \".changeset/design-n2-screens.md\",\n            \"change_owner\": {\n              \"label\": \"@ifiokjr\",\n              \"url\": \"https://github.com/ifiokjr\"\n            },\n            \"review_request\": {\n              \"label\": \"PR #574\",\n              \"url\": \"https://github.com/openbudgetfun/openbudget/pull/574\"\n            },\n            \"introduced_commit\": {\n              \"label\": \"b5b2db9\",\n              \"url\": \"https://github.com/openbudgetfun/openbudget/commit/b5b2db95ffb70d1c9603632e3abee2052adde28c\"\n            }\n          }\n        },\n        {\n          \"summary\": \"Drawn tiles and cards in the add-account, import and transfer sheets\",\n          \"details_markdown\": \"- Adding an account starts with one \\\"Connect a bank\\\" card, then picture tiles for current account, savings, cash and credit card; loans, property and more sit one tap away.\\n- The import sheet says what happens after a file and what a CSV needs.\\n- Transfer destinations are account cards with an icon in their colour, and another budget's account carries its budget's name.\",\n          \"change_type\": \"user_feat\",\n          \"bump\": \"minor\",\n          \"stream\": \"user\",\n          \"style\": \"expanded\",\n          \"provenance\": {\n            \"source_path\": \".changeset/design-n5-sheets.md\",\n            \"changeset_path\": \".changeset/design-n5-sheets.md\",\n            \"change_owner\": {\n              \"label\": \"@ifiokjr\",\n              \"url\": \"https://github.com/ifiokjr\"\n            },\n            \"review_request\": {\n              \"label\": \"PR #576\",\n              \"url\": \"https://github.com/openbudgetfun/openbudget/pull/576\"\n            },\n            \"introduced_commit\": {\n              \"label\": \"7c45321\",\n              \"url\": \"https://github.com/openbudgetfun/openbudget/commit/7c45321ab8d5b117459f26294d2a766d20b65bff\"\n            }\n          }\n        },\n        {\n          \"summary\": \"Side-by-side What-if and Plans on wide screens, and a clearer deletion request\",\n          \"details_markdown\": \"- On a wide screen, What-if keeps its answer beside the form, and Plans puts paying in its own card beside the plans.\\n- When the server sells nothing, Plans says so once instead of under every button.\\n- Deleting an account through support now lists what happens next and what deletion removes, with a way to download your data first.\\n- Goal and idea cards keep their choice mark at the card's edge, so titles and descriptions line up.\\n- Dated tax cards on a phone keep their drawn edge clear of the words.\\n- Savings on Cut spending read \\\"£x/mo saved\\\" instead of a green minus.\\n- The server can now count each payee's last year: transactions, money out and in, and the latest date.\",\n          \"change_type\": \"user_feat\",\n          \"bump\": \"minor\",\n          \"stream\": \"user\",\n          \"style\": \"expanded\",\n          \"provenance\": {\n            \"source_path\": \".changeset/design-n6-wide-layouts.md\",\n            \"changeset_path\": \".changeset/design-n6-wide-layouts.md\",\n            \"change_owner\": {\n              \"label\": \"@ifiokjr\",\n              \"url\": \"https://github.com/ifiokjr\"\n            },\n            \"review_request\": {\n              \"label\": \"PR #576\",\n              \"url\": \"https://github.com/openbudgetfun/openbudget/pull/576\"\n            },\n            \"introduced_commit\": {\n              \"label\": \"7c45321\",\n              \"url\": \"https://github.com/openbudgetfun/openbudget/commit/7c45321ab8d5b117459f26294d2a766d20b65bff\"\n            }\n          }\n        },\n        {\n          \"summary\": \"Describe a widget, use it, and share it\",\n          \"details_markdown\": \"Open Dashboards under More and say what you want: a chart of groceries this month, sliders to split what's left, a button that tops up savings. OpenBudget makes it with your own figures. Ask for changes until it is right, undo what you don't like, and keep it on a dashboard. The Money guide can make one in the middle of a conversation too.\\n\\nButtons on a widget always ask first and show what would change. When you make something useful, share it in the gallery: other people get the widget, never your figures or your settings.\",\n          \"change_type\": \"user_feat\",\n          \"bump\": \"minor\",\n          \"stream\": \"user\",\n          \"style\": \"expanded\",\n          \"provenance\": {\n            \"source_path\": \".changeset/widgets-and-gallery-user.md\",\n            \"changeset_path\": \".changeset/widgets-and-gallery-user.md\",\n            \"change_owner\": {\n              \"label\": \"@ifiokjr\",\n              \"url\": \"https://github.com/ifiokjr\"\n            },\n            \"review_request\": {\n              \"label\": \"PR #572\",\n              \"url\": \"https://github.com/openbudgetfun/openbudget/pull/572\"\n            },\n            \"introduced_commit\": {\n              \"label\": \"6f303c8\",\n              \"url\": \"https://github.com/openbudgetfun/openbudget/commit/6f303c890fcba9f08576c34576966bd98a3b5760\"\n            }\n          }\n        }\n      ]\n    },\n    {\n      \"title\": \"Fixed\",\n      \"collapsed\": false,\n      \"entries\": [\n        {\n          \"summary\": \"Tax dates in UK style on dated cards, a real Account screen, and matching receipt counts\",\n          \"details_markdown\": \"- Taxes shows each upcoming deadline as a card with a calendar leaf, a\\n  countdown coloured by how soon it is, and tags for its kind and year.\\n  Dates read \\\"31 Jan 2027\\\" everywhere on the tax pages.\\n- More > Account shows who is signed in on a card and offers \\\"Change\\n  password\\\" through the emailed-code flow, in place of rows marked\\n  unavailable. Deleting the account sits on a warning card, and the delete\\n  page lists what goes in one red card with \\\"Before you go\\\" notes below.\\n- New entry and Receipts count the same entries as needing a receipt.\\n- Combined net worth names the budgets it counts.\\n- The Money guide shows its allowance as a percentage, not in US dollars.\\n- A chosen option is white with a violet outline, so it shows on violet\\n  cards too.\\n- Clearer wording on Imagine, Goals and Fines.\",\n          \"change_type\": \"user_fix\",\n          \"bump\": \"patch\",\n          \"stream\": \"user\",\n          \"style\": \"expanded\",\n          \"provenance\": {\n            \"source_path\": \".changeset/design-n1-real-fixes.md\",\n            \"changeset_path\": \".changeset/design-n1-real-fixes.md\",\n            \"change_owner\": {\n              \"label\": \"@ifiokjr\",\n              \"url\": \"https://github.com/ifiokjr\"\n            },\n            \"review_request\": {\n              \"label\": \"PR #570\",\n              \"url\": \"https://github.com/openbudgetfun/openbudget/pull/570\"\n            },\n            \"introduced_commit\": {\n              \"label\": \"68d52b5\",\n              \"url\": \"https://github.com/openbudgetfun/openbudget/commit/68d52b5d625a39bdce1be92e2bebacff5fadb506\"\n            }\n          }\n        },\n        {\n          \"summary\": \"Tidy Accounts, account settings, the register and adding on a phone\",\n          \"details_markdown\": \"- Accounts no longer repeats net worth as a list of links when every account is on budget in one currency.\\n- Account settings shows the balance first, and Delete account sits in the red danger box.\\n- Delete actions on transactions and schedules are red.\\n- The register's balance card says \\\"All cleared\\\" when nothing is waiting to clear.\\n- On a phone the register's filters sit in one row that scrolls sideways, and adding is a row action beside Reconcile.\\n- Adding on a phone shows the amount large and centred, in red for money out and green for money in; the keypad has a backspace key.\",\n          \"change_type\": \"user_fix\",\n          \"bump\": \"patch\",\n          \"stream\": \"user\",\n          \"style\": \"expanded\",\n          \"provenance\": {\n            \"source_path\": \".changeset/design-n3-accounts.md\",\n            \"changeset_path\": \".changeset/design-n3-accounts.md\",\n            \"change_owner\": {\n              \"label\": \"@ifiokjr\",\n              \"url\": \"https://github.com/ifiokjr\"\n            },\n            \"review_request\": {\n              \"label\": \"PR #574\",\n              \"url\": \"https://github.com/openbudgetfun/openbudget/pull/574\"\n            },\n            \"introduced_commit\": {\n              \"label\": \"b5b2db9\",\n              \"url\": \"https://github.com/openbudgetfun/openbudget/commit/b5b2db95ffb70d1c9603632e3abee2052adde28c\"\n            }\n          }\n        },\n        {\n          \"summary\": \"Calmer manual entries and a friendlier receipt page in Books\",\n          \"details_markdown\": \"- A new manual entry is titled \\\"Write an entry\\\", and a line only says its amount is wrong once something is typed there, in red.\\n- Reference and Note show examples of what goes in them.\\n- The receipt page is a drawn card with a receipt picture, and says what happens after a receipt is added. On a phone \\\"Take a photo\\\" leads.\",\n          \"change_type\": \"user_fix\",\n          \"bump\": \"patch\",\n          \"stream\": \"user\",\n          \"style\": \"expanded\",\n          \"provenance\": {\n            \"source_path\": \".changeset/design-n3-books-entry.md\",\n            \"changeset_path\": \".changeset/design-n3-books-entry.md\",\n            \"change_owner\": {\n              \"label\": \"@ifiokjr\",\n              \"url\": \"https://github.com/ifiokjr\"\n            },\n            \"review_request\": {\n              \"label\": \"PR #574\",\n              \"url\": \"https://github.com/openbudgetfun/openbudget/pull/574\"\n            },\n            \"introduced_commit\": {\n              \"label\": \"b5b2db9\",\n              \"url\": \"https://github.com/openbudgetfun/openbudget/commit/b5b2db95ffb70d1c9603632e3abee2052adde28c\"\n            }\n          }\n        },\n        {\n          \"summary\": \"Fix review bugs on Account, Taxes, rules, Imagine and Fines\",\n          \"details_markdown\": \"- More › Account names who is signed in after a reload, and its monogram shows in light mode.\\n- Where deleting goes through support, the page is one red card with \\\"Request account deletion\\\".\\n- Tax deadline cards on a phone no longer draw their edge through the title.\\n- Suggested rules on a phone are as tall as their words.\\n- Imagine's three starting figures stack on a phone instead of spilling out of their cards.\\n- Fines and fees keeps its title whole on a phone; the Money Guide link moves under it.\\n- Choice cards keep their colour when picked, and their icons and badges show in light mode.\\n- Reflect shows the spending pace chart for the running month on a phone too.\\n- Plan on a phone fits age of money and both actions on one line, with the two alerts side by side.\\n- Keyboard shortcuts show key symbols and stay right-aligned when they wrap.\",\n          \"change_type\": \"user_fix\",\n          \"bump\": \"patch\",\n          \"stream\": \"user\",\n          \"style\": \"expanded\",\n          \"provenance\": {\n            \"source_path\": \".changeset/design-n4-review-bugs.md\",\n            \"changeset_path\": \".changeset/design-n4-review-bugs.md\",\n            \"change_owner\": {\n              \"label\": \"@ifiokjr\",\n              \"url\": \"https://github.com/ifiokjr\"\n            },\n            \"review_request\": {\n              \"label\": \"PR #576\",\n              \"url\": \"https://github.com/openbudgetfun/openbudget/pull/576\"\n            },\n            \"introduced_commit\": {\n              \"label\": \"7c45321\",\n              \"url\": \"https://github.com/openbudgetfun/openbudget/commit/7c45321ab8d5b117459f26294d2a766d20b65bff\"\n            }\n          }\n        },\n        {\n          \"summary\": \"Fix \\\"Could not load accounts\\\" on phones and desktop apps\",\n          \"details_markdown\": \"Opening a budget asks for several things at once. The phone and desktop apps ran two of those requests and dropped the rest, so accounts or net worth could fail to load with nothing wrong. Requests now wait their turn.\",\n          \"change_type\": \"user_fix\",\n          \"bump\": \"patch\",\n          \"stream\": \"user\",\n          \"style\": \"compact\",\n          \"provenance\": {\n            \"source_path\": \".changeset/requests-wait-their-turn.md\",\n            \"changeset_path\": \".changeset/requests-wait-their-turn.md\",\n            \"change_owner\": {\n              \"label\": \"@ifiokjr\",\n              \"url\": \"https://github.com/ifiokjr\"\n            },\n            \"review_request\": {\n              \"label\": \"PR #572\",\n              \"url\": \"https://github.com/openbudgetfun/openbudget/pull/572\"\n            },\n            \"introduced_commit\": {\n              \"label\": \"6f303c8\",\n              \"url\": \"https://github.com/openbudgetfun/openbudget/commit/6f303c890fcba9f08576c34576966bd98a3b5760\"\n            }\n          }\n        },\n        {\n          \"summary\": \"Signing in on the web opens your budget\",\n          \"details_markdown\": \"After a correct password the browser stayed on the sign-in page until it was reloaded. It now opens your budget at once. The Money guide's message box also keeps what you type.\",\n          \"change_type\": \"user_fix\",\n          \"bump\": \"patch\",\n          \"stream\": \"user\",\n          \"style\": \"compact\",\n          \"provenance\": {\n            \"source_path\": \".changeset/sign-in-goes-on.md\",\n            \"changeset_path\": \".changeset/sign-in-goes-on.md\",\n            \"change_owner\": {\n              \"label\": \"@ifiokjr\",\n              \"url\": \"https://github.com/ifiokjr\"\n            },\n            \"review_request\": {\n              \"label\": \"PR #572\",\n              \"url\": \"https://github.com/openbudgetfun/openbudget/pull/572\"\n            },\n            \"introduced_commit\": {\n              \"label\": \"6f303c8\",\n              \"url\": \"https://github.com/openbudgetfun/openbudget/commit/6f303c890fcba9f08576c34576966bd98a3b5760\"\n            }\n          }\n        }\n      ]\n    }\n  ]\n}"
+    }
+  ],
+  "values": {
+    "openbudget_kit.build": "3"
+  },
+  "label_inputs": {
+    "date": "2026-12-22",
+    "time": "161859",
+    "of_month": 2,
+    "of_quarter": 2,
+    "of_year": 2
+  },
+  "provider": {
+    "kind": "github",
+    "owner": "openbudgetfun",
+    "repo": "openbudget",
+    "host": null
+  }
+}

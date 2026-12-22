@@ -5,7 +5,7 @@ schema_version = 0
 [app]
 name = "openbudget_kit"
 icon = "brand/mark.svg"
-version = "1.0.0"
+version = "1.1.0"
 default_platform = "web"
 platforms = [
   "web",
