@@ -878,7 +878,7 @@ pub(crate) fn previews(hue: crate::theme::Hue, previews: &[Preview]) -> Element 
 			})
 	});
 	View()
-		.class("w-full max-w-4xl gap-3")
+		.class("w-full gap-3")
 		.child(
 			Text("What you'll see here")
 				.class("text-sm font-bold tracking-wide")

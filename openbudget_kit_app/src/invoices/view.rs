@@ -521,6 +521,12 @@ fn list(screen: &Screen, state: &State, write: bool) -> Element {
 	if !saved && write && state.profile.is_some() {
 		let open = screen.clone();
 		use crate::components::ledger_icons::Icon;
+		let steps: [crate::components::calm::Preview; 3] = [
+			(Icon::Books, "1. Your business", "Name, address, logo and how customers pay"),
+			(Icon::Pen, "2. A customer", "Who the invoice is for, saved for next time"),
+			(Icon::Invoice, "3. Send it", "A PDF by email, with a reminder when it is due"),
+		];
+		let wide = navigation::table_width();
 		let hero = calm::empty_hero(
 			Icon::Invoice,
 			crate::theme::INDIGO,
@@ -531,23 +537,22 @@ fn list(screen: &Screen, state: &State, write: bool) -> Element {
 					.class("w-full min-[600px]:w-auto")
 					.on_press(move || open.go(None, Some("details"))),
 			),
-			&[
-				(Icon::Books, "1. Your business", "Name, address, logo and how customers pay"),
-				(Icon::Accounts, "2. A customer", "Who the invoice is for, saved for next time"),
-				(Icon::Invoice, "3. Send it", "A PDF by email, with a reminder when it is due"),
-			],
+			if wide { &[] } else { &steps },
 		);
-		if !navigation::table_width() {
+		if !wide {
 			return body.child(hero);
 		}
-		// A wide screen shows what an invoice will look like beside the steps.
+		// A wide screen shows what an invoice will look like beside the
+		// first step, and the three steps across the whole width under both.
 		let profile = state.profile.as_ref().map(|view| &view.profile);
-		return body.child(
-			View()
-				.class("w-full flex-row items-start gap-8")
-				.child(View().class("min-w-0 flex-[3]").child(hero))
-				.child(View().class("min-w-0 flex-[2]").child(sample_invoice(screen, profile))),
-		);
+		return body
+			.child(
+				View()
+					.class("w-full flex-row items-start gap-8")
+					.child(View().class("min-w-0 flex-[3]").child(hero))
+					.child(View().class("min-w-0 flex-[2]").child(sample_invoice(screen, profile))),
+			)
+			.child(calm::previews(crate::theme::INDIGO, &steps));
 	}
 	let Some(list) = &state.list else {
 		return body;
