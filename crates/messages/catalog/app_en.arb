@@ -908,7 +908,7 @@
   "accountLifePasswordBody": "Change it with a code sent to your email.",
   "accountLifeChangePassword": "Change password",
   "accountLifeExportTitle": "Your data",
-  "accountLifeExportBody": "Download every budget you own, with your settings and Money Guide conversations, as one JSON file. Amounts are whole minor units, such as pence or cents. Budgets someone else owns and shares with you are not included.",
+  "accountLifeExportBody": "Download every budget you own, with your settings and Money Guide conversations, as one JSON file. Budgets someone else owns and shares with you are not included.",
   "accountLifeExportFiles": "Stored files are not in the export: receipts and scanned documents, invoice PDFs and invoice logos. Open receipts and scans from Documents in each budget, and each invoice's PDF with Open PDF in Invoices.",
   "accountLifeExportButton": "Export all budgets",
   "accountLifeExportPreparing": "Preparing your export…",
