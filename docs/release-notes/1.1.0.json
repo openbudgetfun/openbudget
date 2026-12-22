@@ -1,0 +1,260 @@
+{
+  "title": "[1.1.0](https://github.com/openbudgetfun/openbudget/releases/tag/v1.1.0) (2026-12-22)",
+  "summary": [
+    "Grouped release for `openbudget`."
+  ],
+  "sections": [
+    {
+      "title": "New",
+      "collapsed": false,
+      "entries": [
+        {
+          "summary": "Suggested rules from history, plan cards, and picture cards for goals, futures and imports",
+          "details_markdown": "- Rules suggests rules from the last year's spending: a payee whose\n  payments went to one category at least four times in five, three or more\n  times. Each is added with a tap, or all at once.\n- Payees have a coloured initial, a default-category chip, one ⋯ menu per\n  row and a search box with an icon.\n- OpenBudget Plus shows Plus and Private as two plan cards with the price,\n  billing currency and what each includes. A way to pay that cannot be used\n  looks the same as any other that cannot.\n- What if… picks a home, car, project or purchase from picture tiles. Price\n  and deposit sit side by side with the currency symbol and an example.\n- Goals and Imagine pick from picture cards; a goal the spending points to\n  comes first, marked Suggested, saying why. Imagine starts with today's\n  money in, money out and cash.\n- Fines and fees with nothing tracked shows a calm page with the scan\n  button and what a letter will show. Invoices opens with three steps to\n  the first invoice.\n- Import lists each app as a card, with business books on their own.\n- \"Money Guide\" is written the same way everywhere.",
+          "change_type": "user_feat",
+          "bump": "minor",
+          "stream": "user",
+          "style": "expanded",
+          "provenance": {
+            "source_path": ".changeset/design-n2-screens.md",
+            "changeset_path": ".changeset/design-n2-screens.md",
+            "change_owner": {
+              "label": "@ifiokjr",
+              "url": "https://github.com/ifiokjr"
+            },
+            "review_request": {
+              "label": "PR #574",
+              "url": "https://github.com/openbudgetfun/openbudget/pull/574"
+            },
+            "introduced_commit": {
+              "label": "b5b2db9",
+              "url": "https://github.com/openbudgetfun/openbudget/commit/b5b2db95ffb70d1c9603632e3abee2052adde28c"
+            }
+          }
+        },
+        {
+          "summary": "Drawn tiles and cards in the add-account, import and transfer sheets",
+          "details_markdown": "- Adding an account starts with one \"Connect a bank\" card, then picture tiles for current account, savings, cash and credit card; loans, property and more sit one tap away.\n- The import sheet says what happens after a file and what a CSV needs.\n- Transfer destinations are account cards with an icon in their colour, and another budget's account carries its budget's name.",
+          "change_type": "user_feat",
+          "bump": "minor",
+          "stream": "user",
+          "style": "expanded",
+          "provenance": {
+            "source_path": ".changeset/design-n5-sheets.md",
+            "changeset_path": ".changeset/design-n5-sheets.md",
+            "change_owner": {
+              "label": "@ifiokjr",
+              "url": "https://github.com/ifiokjr"
+            },
+            "review_request": {
+              "label": "PR #576",
+              "url": "https://github.com/openbudgetfun/openbudget/pull/576"
+            },
+            "introduced_commit": {
+              "label": "7c45321",
+              "url": "https://github.com/openbudgetfun/openbudget/commit/7c45321ab8d5b117459f26294d2a766d20b65bff"
+            }
+          }
+        },
+        {
+          "summary": "Side-by-side What-if and Plans on wide screens, and a clearer deletion request",
+          "details_markdown": "- On a wide screen, What-if keeps its answer beside the form, and Plans puts paying in its own card beside the plans.\n- When the server sells nothing, Plans says so once instead of under every button.\n- Deleting an account through support now lists what happens next and what deletion removes, with a way to download your data first.\n- Goal and idea cards keep their choice mark at the card's edge, so titles and descriptions line up.\n- Dated tax cards on a phone keep their drawn edge clear of the words.\n- Savings on Cut spending read \"£x/mo saved\" instead of a green minus.\n- The server can now count each payee's last year: transactions, money out and in, and the latest date.",
+          "change_type": "user_feat",
+          "bump": "minor",
+          "stream": "user",
+          "style": "expanded",
+          "provenance": {
+            "source_path": ".changeset/design-n6-wide-layouts.md",
+            "changeset_path": ".changeset/design-n6-wide-layouts.md",
+            "change_owner": {
+              "label": "@ifiokjr",
+              "url": "https://github.com/ifiokjr"
+            },
+            "review_request": {
+              "label": "PR #576",
+              "url": "https://github.com/openbudgetfun/openbudget/pull/576"
+            },
+            "introduced_commit": {
+              "label": "7c45321",
+              "url": "https://github.com/openbudgetfun/openbudget/commit/7c45321ab8d5b117459f26294d2a766d20b65bff"
+            }
+          }
+        },
+        {
+          "summary": "Describe a widget, use it, and share it",
+          "details_markdown": "Open Dashboards under More and say what you want: a chart of groceries this month, sliders to split what's left, a button that tops up savings. OpenBudget makes it with your own figures. Ask for changes until it is right, undo what you don't like, and keep it on a dashboard. The Money guide can make one in the middle of a conversation too.\n\nButtons on a widget always ask first and show what would change. When you make something useful, share it in the gallery: other people get the widget, never your figures or your settings.",
+          "change_type": "user_feat",
+          "bump": "minor",
+          "stream": "user",
+          "style": "expanded",
+          "provenance": {
+            "source_path": ".changeset/widgets-and-gallery-user.md",
+            "changeset_path": ".changeset/widgets-and-gallery-user.md",
+            "change_owner": {
+              "label": "@ifiokjr",
+              "url": "https://github.com/ifiokjr"
+            },
+            "review_request": {
+              "label": "PR #572",
+              "url": "https://github.com/openbudgetfun/openbudget/pull/572"
+            },
+            "introduced_commit": {
+              "label": "6f303c8",
+              "url": "https://github.com/openbudgetfun/openbudget/commit/6f303c890fcba9f08576c34576966bd98a3b5760"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "title": "Fixed",
+      "collapsed": false,
+      "entries": [
+        {
+          "summary": "Tax dates in UK style on dated cards, a real Account screen, and matching receipt counts",
+          "details_markdown": "- Taxes shows each upcoming deadline as a card with a calendar leaf, a\n  countdown coloured by how soon it is, and tags for its kind and year.\n  Dates read \"31 Jan 2027\" everywhere on the tax pages.\n- More > Account shows who is signed in on a card and offers \"Change\n  password\" through the emailed-code flow, in place of rows marked\n  unavailable. Deleting the account sits on a warning card, and the delete\n  page lists what goes in one red card with \"Before you go\" notes below.\n- New entry and Receipts count the same entries as needing a receipt.\n- Combined net worth names the budgets it counts.\n- The Money guide shows its allowance as a percentage, not in US dollars.\n- A chosen option is white with a violet outline, so it shows on violet\n  cards too.\n- Clearer wording on Imagine, Goals and Fines.",
+          "change_type": "user_fix",
+          "bump": "patch",
+          "stream": "user",
+          "style": "expanded",
+          "provenance": {
+            "source_path": ".changeset/design-n1-real-fixes.md",
+            "changeset_path": ".changeset/design-n1-real-fixes.md",
+            "change_owner": {
+              "label": "@ifiokjr",
+              "url": "https://github.com/ifiokjr"
+            },
+            "review_request": {
+              "label": "PR #570",
+              "url": "https://github.com/openbudgetfun/openbudget/pull/570"
+            },
+            "introduced_commit": {
+              "label": "68d52b5",
+              "url": "https://github.com/openbudgetfun/openbudget/commit/68d52b5d625a39bdce1be92e2bebacff5fadb506"
+            }
+          }
+        },
+        {
+          "summary": "Tidy Accounts, account settings, the register and adding on a phone",
+          "details_markdown": "- Accounts no longer repeats net worth as a list of links when every account is on budget in one currency.\n- Account settings shows the balance first, and Delete account sits in the red danger box.\n- Delete actions on transactions and schedules are red.\n- The register's balance card says \"All cleared\" when nothing is waiting to clear.\n- On a phone the register's filters sit in one row that scrolls sideways, and adding is a row action beside Reconcile.\n- Adding on a phone shows the amount large and centred, in red for money out and green for money in; the keypad has a backspace key.",
+          "change_type": "user_fix",
+          "bump": "patch",
+          "stream": "user",
+          "style": "expanded",
+          "provenance": {
+            "source_path": ".changeset/design-n3-accounts.md",
+            "changeset_path": ".changeset/design-n3-accounts.md",
+            "change_owner": {
+              "label": "@ifiokjr",
+              "url": "https://github.com/ifiokjr"
+            },
+            "review_request": {
+              "label": "PR #574",
+              "url": "https://github.com/openbudgetfun/openbudget/pull/574"
+            },
+            "introduced_commit": {
+              "label": "b5b2db9",
+              "url": "https://github.com/openbudgetfun/openbudget/commit/b5b2db95ffb70d1c9603632e3abee2052adde28c"
+            }
+          }
+        },
+        {
+          "summary": "Calmer manual entries and a friendlier receipt page in Books",
+          "details_markdown": "- A new manual entry is titled \"Write an entry\", and a line only says its amount is wrong once something is typed there, in red.\n- Reference and Note show examples of what goes in them.\n- The receipt page is a drawn card with a receipt picture, and says what happens after a receipt is added. On a phone \"Take a photo\" leads.",
+          "change_type": "user_fix",
+          "bump": "patch",
+          "stream": "user",
+          "style": "expanded",
+          "provenance": {
+            "source_path": ".changeset/design-n3-books-entry.md",
+            "changeset_path": ".changeset/design-n3-books-entry.md",
+            "change_owner": {
+              "label": "@ifiokjr",
+              "url": "https://github.com/ifiokjr"
+            },
+            "review_request": {
+              "label": "PR #574",
+              "url": "https://github.com/openbudgetfun/openbudget/pull/574"
+            },
+            "introduced_commit": {
+              "label": "b5b2db9",
+              "url": "https://github.com/openbudgetfun/openbudget/commit/b5b2db95ffb70d1c9603632e3abee2052adde28c"
+            }
+          }
+        },
+        {
+          "summary": "Fix review bugs on Account, Taxes, rules, Imagine and Fines",
+          "details_markdown": "- More › Account names who is signed in after a reload, and its monogram shows in light mode.\n- Where deleting goes through support, the page is one red card with \"Request account deletion\".\n- Tax deadline cards on a phone no longer draw their edge through the title.\n- Suggested rules on a phone are as tall as their words.\n- Imagine's three starting figures stack on a phone instead of spilling out of their cards.\n- Fines and fees keeps its title whole on a phone; the Money Guide link moves under it.\n- Choice cards keep their colour when picked, and their icons and badges show in light mode.\n- Reflect shows the spending pace chart for the running month on a phone too.\n- Plan on a phone fits age of money and both actions on one line, with the two alerts side by side.\n- Keyboard shortcuts show key symbols and stay right-aligned when they wrap.",
+          "change_type": "user_fix",
+          "bump": "patch",
+          "stream": "user",
+          "style": "expanded",
+          "provenance": {
+            "source_path": ".changeset/design-n4-review-bugs.md",
+            "changeset_path": ".changeset/design-n4-review-bugs.md",
+            "change_owner": {
+              "label": "@ifiokjr",
+              "url": "https://github.com/ifiokjr"
+            },
+            "review_request": {
+              "label": "PR #576",
+              "url": "https://github.com/openbudgetfun/openbudget/pull/576"
+            },
+            "introduced_commit": {
+              "label": "7c45321",
+              "url": "https://github.com/openbudgetfun/openbudget/commit/7c45321ab8d5b117459f26294d2a766d20b65bff"
+            }
+          }
+        },
+        {
+          "summary": "Fix \"Could not load accounts\" on phones and desktop apps",
+          "details_markdown": "Opening a budget asks for several things at once. The phone and desktop apps ran two of those requests and dropped the rest, so accounts or net worth could fail to load with nothing wrong. Requests now wait their turn.",
+          "change_type": "user_fix",
+          "bump": "patch",
+          "stream": "user",
+          "style": "compact",
+          "provenance": {
+            "source_path": ".changeset/requests-wait-their-turn.md",
+            "changeset_path": ".changeset/requests-wait-their-turn.md",
+            "change_owner": {
+              "label": "@ifiokjr",
+              "url": "https://github.com/ifiokjr"
+            },
+            "review_request": {
+              "label": "PR #572",
+              "url": "https://github.com/openbudgetfun/openbudget/pull/572"
+            },
+            "introduced_commit": {
+              "label": "6f303c8",
+              "url": "https://github.com/openbudgetfun/openbudget/commit/6f303c890fcba9f08576c34576966bd98a3b5760"
+            }
+          }
+        },
+        {
+          "summary": "Signing in on the web opens your budget",
+          "details_markdown": "After a correct password the browser stayed on the sign-in page until it was reloaded. It now opens your budget at once. The Money guide's message box also keeps what you type.",
+          "change_type": "user_fix",
+          "bump": "patch",
+          "stream": "user",
+          "style": "compact",
+          "provenance": {
+            "source_path": ".changeset/sign-in-goes-on.md",
+            "changeset_path": ".changeset/sign-in-goes-on.md",
+            "change_owner": {
+              "label": "@ifiokjr",
+              "url": "https://github.com/ifiokjr"
+            },
+            "review_request": {
+              "label": "PR #572",
+              "url": "https://github.com/openbudgetfun/openbudget/pull/572"
+            },
+            "introduced_commit": {
+              "label": "6f303c8",
+              "url": "https://github.com/openbudgetfun/openbudget/commit/6f303c890fcba9f08576c34576966bd98a3b5760"
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

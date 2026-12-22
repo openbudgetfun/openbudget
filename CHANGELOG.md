@@ -5,6 +5,45 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.0](https://github.com/openbudgetfun/openbudget/releases/tag/v1.1.0) (2026-12-22)
+
+Grouped release for `openbudget`.
+
+### Features
+
+#### Add widgets, dashboards, a gallery and the grammar both ends share
+
+_Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #572](https://github.com/openbudgetfun/openbudget/pull/572)
+
+`crates/widgets` defines what a widget can read, show and ask for. The server writes the guide an AI reads from it, checks every document against it and reads each pressed button with it; the app draws from the same definitions and says which of them it knows. New endpoints are `widget/*`, `dashboard/*` and `gallery/*`, with a Money guide tool (`make_widget`) and MCP tools (`get_widget_guide`, `list_widgets`, `create_widget`, `update_widget`). Changes go through a preview the server writes and a confirmation the app draws. `OPENBUDGET_GALLERY` set to `review` holds new entries until they are approved, and `off` stops sharing. The migration `widgets_and_gallery` only adds tables.
+
+### Fixes
+
+#### Restore Android store builds with a published CMake package
+
+_Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #569](https://github.com/openbudgetfun/openbudget/pull/569)
+
+The Play and Solana signing jobs now install CMake 3.31.6 from the stable
+Android SDK channel. The previous pin was unavailable on Linux, so setup
+stopped before either job could sign a build.
+
+- **Build the macOS and Linux apps again.** Both hosts now name the `purchases` plugin that `leptoskit.toml` lists for every platform. Store purchases stay unavailable there.
+  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #572](https://github.com/openbudgetfun/openbudget/pull/572)
+- **Keep what is typed in every text box on the web.** The Money guide's message box and the boxes for sorting tax costs forgot each key as it was typed, because a browser set them back to what was last drawn. They now follow what is typed, and a test looks for boxes that do not.
+  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #572](https://github.com/openbudgetfun/openbudget/pull/572)
+
+#### Verify restored budget counters across server startup
+
+_Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #575](https://github.com/openbudgetfun/openbudget/pull/575)
+
+The recovery rehearsal now checks that each budget keeps the same change
+counts in every area when the server folds pending notes into revisions.
+
+### Continuous integration
+
+- **Keep large GitHub releases within the notes limit.** The release gate links to the full developer and user notes at the released commit when the developer notes exceed 120,000 bytes. To repair the original v1.0.0 publication, dispatch the release workflow on main with `recover_1_0_0` enabled. After publication succeeds, rerun the original failed release job on the tagged push to start store preflights.
+  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #568](https://github.com/openbudgetfun/openbudget/pull/568)
+
 ## [1.0.0](https://github.com/openbudgetfun/openbudget/releases/tag/v1.0.0) (2026-12-22)
 
 Grouped release for `openbudget`.

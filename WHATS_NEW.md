@@ -3,6 +3,122 @@
 The changes you will notice in the app, newest first. Developer notes live in
 [CHANGELOG.md](CHANGELOG.md).
 
+## [1.1.0](https://github.com/openbudgetfun/openbudget/releases/tag/v1.1.0) (2026-12-22)
+
+Grouped release for `openbudget`.
+
+### New
+
+#### Suggested rules from history, plan cards, and picture cards for goals, futures and imports
+
+_Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #574](https://github.com/openbudgetfun/openbudget/pull/574)
+
+- Rules suggests rules from the last year's spending: a payee whose
+  payments went to one category at least four times in five, three or more
+  times. Each is added with a tap, or all at once.
+- Payees have a coloured initial, a default-category chip, one ⋯ menu per
+  row and a search box with an icon.
+- OpenBudget Plus shows Plus and Private as two plan cards with the price,
+  billing currency and what each includes. A way to pay that cannot be used
+  looks the same as any other that cannot.
+- What if… picks a home, car, project or purchase from picture tiles. Price
+  and deposit sit side by side with the currency symbol and an example.
+- Goals and Imagine pick from picture cards; a goal the spending points to
+  comes first, marked Suggested, saying why. Imagine starts with today's
+  money in, money out and cash.
+- Fines and fees with nothing tracked shows a calm page with the scan
+  button and what a letter will show. Invoices opens with three steps to
+  the first invoice.
+- Import lists each app as a card, with business books on their own.
+- "Money Guide" is written the same way everywhere.
+
+#### Drawn tiles and cards in the add-account, import and transfer sheets
+
+_Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #576](https://github.com/openbudgetfun/openbudget/pull/576)
+
+- Adding an account starts with one "Connect a bank" card, then picture tiles for current account, savings, cash and credit card; loans, property and more sit one tap away.
+- The import sheet says what happens after a file and what a CSV needs.
+- Transfer destinations are account cards with an icon in their colour, and another budget's account carries its budget's name.
+
+#### Side-by-side What-if and Plans on wide screens, and a clearer deletion request
+
+_Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #576](https://github.com/openbudgetfun/openbudget/pull/576)
+
+- On a wide screen, What-if keeps its answer beside the form, and Plans puts paying in its own card beside the plans.
+- When the server sells nothing, Plans says so once instead of under every button.
+- Deleting an account through support now lists what happens next and what deletion removes, with a way to download your data first.
+- Goal and idea cards keep their choice mark at the card's edge, so titles and descriptions line up.
+- Dated tax cards on a phone keep their drawn edge clear of the words.
+- Savings on Cut spending read "£x/mo saved" instead of a green minus.
+- The server can now count each payee's last year: transactions, money out and in, and the latest date.
+
+#### Describe a widget, use it, and share it
+
+_Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #572](https://github.com/openbudgetfun/openbudget/pull/572)
+
+Open Dashboards under More and say what you want: a chart of groceries this month, sliders to split what's left, a button that tops up savings. OpenBudget makes it with your own figures. Ask for changes until it is right, undo what you don't like, and keep it on a dashboard. The Money guide can make one in the middle of a conversation too.
+
+Buttons on a widget always ask first and show what would change. When you make something useful, share it in the gallery: other people get the widget, never your figures or your settings.
+
+### Fixed
+
+#### Tax dates in UK style on dated cards, a real Account screen, and matching receipt counts
+
+_Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #570](https://github.com/openbudgetfun/openbudget/pull/570)
+
+- Taxes shows each upcoming deadline as a card with a calendar leaf, a
+  countdown coloured by how soon it is, and tags for its kind and year.
+  Dates read "31 Jan 2027" everywhere on the tax pages.
+- More > Account shows who is signed in on a card and offers "Change
+  password" through the emailed-code flow, in place of rows marked
+  unavailable. Deleting the account sits on a warning card, and the delete
+  page lists what goes in one red card with "Before you go" notes below.
+- New entry and Receipts count the same entries as needing a receipt.
+- Combined net worth names the budgets it counts.
+- The Money guide shows its allowance as a percentage, not in US dollars.
+- A chosen option is white with a violet outline, so it shows on violet
+  cards too.
+- Clearer wording on Imagine, Goals and Fines.
+
+#### Tidy Accounts, account settings, the register and adding on a phone
+
+_Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #574](https://github.com/openbudgetfun/openbudget/pull/574)
+
+- Accounts no longer repeats net worth as a list of links when every account is on budget in one currency.
+- Account settings shows the balance first, and Delete account sits in the red danger box.
+- Delete actions on transactions and schedules are red.
+- The register's balance card says "All cleared" when nothing is waiting to clear.
+- On a phone the register's filters sit in one row that scrolls sideways, and adding is a row action beside Reconcile.
+- Adding on a phone shows the amount large and centred, in red for money out and green for money in; the keypad has a backspace key.
+
+#### Calmer manual entries and a friendlier receipt page in Books
+
+_Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #574](https://github.com/openbudgetfun/openbudget/pull/574)
+
+- A new manual entry is titled "Write an entry", and a line only says its amount is wrong once something is typed there, in red.
+- Reference and Note show examples of what goes in them.
+- The receipt page is a drawn card with a receipt picture, and says what happens after a receipt is added. On a phone "Take a photo" leads.
+
+#### Fix review bugs on Account, Taxes, rules, Imagine and Fines
+
+_Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #576](https://github.com/openbudgetfun/openbudget/pull/576)
+
+- More › Account names who is signed in after a reload, and its monogram shows in light mode.
+- Where deleting goes through support, the page is one red card with "Request account deletion".
+- Tax deadline cards on a phone no longer draw their edge through the title.
+- Suggested rules on a phone are as tall as their words.
+- Imagine's three starting figures stack on a phone instead of spilling out of their cards.
+- Fines and fees keeps its title whole on a phone; the Money Guide link moves under it.
+- Choice cards keep their colour when picked, and their icons and badges show in light mode.
+- Reflect shows the spending pace chart for the running month on a phone too.
+- Plan on a phone fits age of money and both actions on one line, with the two alerts side by side.
+- Keyboard shortcuts show key symbols and stay right-aligned when they wrap.
+
+- **Fix "Could not load accounts" on phones and desktop apps.** Opening a budget asks for several things at once. The phone and desktop apps ran two of those requests and dropped the rest, so accounts or net worth could fail to load with nothing wrong. Requests now wait their turn.
+  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #572](https://github.com/openbudgetfun/openbudget/pull/572)
+- **Signing in on the web opens your budget.** After a correct password the browser stayed on the sign-in page until it was reloaded. It now opens your budget at once. The Money guide's message box also keeps what you type.
+  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #572](https://github.com/openbudgetfun/openbudget/pull/572)
+
 ## [1.0.0](https://github.com/openbudgetfun/openbudget/releases/tag/v1.0.0) (2026-12-22)
 
 Grouped release for `openbudget`.
