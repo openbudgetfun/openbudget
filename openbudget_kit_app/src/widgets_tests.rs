@@ -25,7 +25,7 @@ use crate::test_api::*;
 
 const TOKEN: Option<&str> = Some("test-token");
 
-fn mover() -> WidgetSpec {
+pub(crate) fn mover() -> WidgetSpec {
 	serde_json::from_value(json!({
 		"title": "Move some money",
 		"summary": "Moves money to one envelope.",
@@ -35,11 +35,11 @@ fn mover() -> WidgetSpec {
 	.unwrap()
 }
 
-fn permissions() -> Value {
+pub(crate) fn permissions() -> Value {
 	json!({"reads": ["envelopes"], "edits": ["move_money"], "opens": true, "asks": true})
 }
 
-fn figures(available: f64) -> Value {
+pub(crate) fn figures(available: f64) -> Value {
 	json!({
 		"currencyCode": "GBP",
 		"data": {
@@ -55,7 +55,7 @@ fn figures(available: f64) -> Value {
 	})
 }
 
-fn saved(id: &str, spec: &WidgetSpec) -> Value {
+pub(crate) fn saved(id: &str, spec: &WidgetSpec) -> Value {
 	json!({
 		"id": id, "entityId": "home", "spec": spec, "settings": {}, "revision": 1,
 		"permissions": permissions(), "fromGallery": false, "update": null,
@@ -101,7 +101,7 @@ async fn dashboards(api: &mut Fixture) -> (WidgetTester, crate::routes::Navigati
 }
 
 /// Lets answers arrive and the screen react, so its next request goes out.
-async fn settle(tester: &mut WidgetTester) {
+pub(crate) async fn settle(tester: &mut WidgetTester) {
 	for _ in 0..8 {
 		tester.pump();
 		tokio::time::sleep(std::time::Duration::from_millis(10)).await;
