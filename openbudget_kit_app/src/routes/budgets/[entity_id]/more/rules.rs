@@ -430,10 +430,23 @@ pub fn Page(route: &Rules, navigation: &Navigation) -> Element {
 		// With suggestions, they are the empty state: a short line says
 		// there are no rules yet and the cards offer the first ones.
 		_ if state.rules.is_empty() => match suggested(&screen, &state) {
+			// Under them, where the rules will be listed, a line says
+			// there are none yet, so the page shows both halves of its job.
 			Some(cards) => View()
 				.class("w-full gap-4")
 				.test_id("rule-list-empty")
-				.child(cards),
+				.child(cards)
+				.child(
+					View()
+						.class("w-full gap-2 pt-2")
+						.child(calm::section_heading(En.rules_yours_title()))
+						.child(calm::empty_card(
+							Icon::Pen,
+							crate::theme::INDIGO,
+							En.rules_empty(),
+							None,
+						)),
+				),
 			None => calm::empty_card(Icon::Pen, crate::theme::INDIGO, En.rules_empty(), None)
 				.test_id("rule-list-empty"),
 		},

@@ -562,7 +562,7 @@ pub(crate) fn look_at(
 	View()
 		.aria_hidden(true)
 		.test_id("gallery-look")
-		.class("relative h-48 w-full overflow-hidden rounded-xl px-3 pt-3")
+		.class("relative h-52 w-full overflow-hidden rounded-xl px-3 pt-3 min-[600px]:h-64")
 		.class(tone_class("bg", hue.wash))
 		.child(
 			// A browser fades this box with a mask, so the picture's foot

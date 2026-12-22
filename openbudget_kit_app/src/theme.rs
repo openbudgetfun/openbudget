@@ -558,7 +558,7 @@ pub(crate) fn budget_chrome_css() -> String {
 		 @media(min-width:600px){{[data-testid=jot-pad]:not(dialog){{left:50%!important;right:auto!important;top:12vh!important;width:min(600px,calc(100% - 2rem));transform:translateX(-50%)}}}}
 		 [data-lk-root]:has([data-testid=jot-pad]:not(dialog))::after{{content:'';position:fixed;inset:0;background:var(--budget-scrim);z-index:18;pointer-events:none}}
 		 [data-testid=jot-toast]{{animation:plan-expire 0s 9s both}}
-		 [data-testid=gallery-look-clip]{{-webkit-mask-image:linear-gradient(to bottom,#000 calc(100% - 48px),transparent);mask-image:linear-gradient(to bottom,#000 calc(100% - 48px),transparent)}}
+		 [data-testid=gallery-look-clip]{{-webkit-mask-image:linear-gradient(to bottom,#000 calc(100% - 32px),transparent);mask-image:linear-gradient(to bottom,#000 calc(100% - 32px),transparent)}}
 		 [data-testid=gallery-fade]{{display:none}}
 		 [data-testid=jot-toast]:is(:hover,:focus-within){{animation-play-state:paused}}
 		 [data-lk-root] ::placeholder{{color:var(--budget-placeholder);opacity:1;font-weight:400}}
