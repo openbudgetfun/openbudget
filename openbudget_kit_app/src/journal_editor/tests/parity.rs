@@ -728,11 +728,11 @@ async fn editor_empty_totals_validation_and_add_remove() {
 			for label in [
 				"New entry",
 				"Debits £0.00 · Credits £0.00",
-				"Difference",
-				"£0.00",
 			] {
 				assert!(!t.find_all(&Finder::text(label)).is_empty(), "{label}")
 			}
+			// Nothing differs yet, so no difference row repeats the footer.
+			absent(&t, &Finder::text("Difference"));
 			// Nothing typed yet, so no line is called wrong.
 			absent(&t, &Finder::text("Line 1 needs a positive amount on one side."));
 			absent(&t, &Finder::text("Balanced"));
@@ -764,7 +764,8 @@ async fn editor_balanced_difference_post_cancel_and_precision() {
 			);
 			t.find(&Finder::text("Debits £50.00 · Credits £50.00"))
 				.unwrap();
-			t.find(&Finder::text("£0.00")).unwrap();
+			t.find(&Finder::text("Balanced")).unwrap();
+			absent(&t, &Finder::text("Difference"));
 			assert!(!disabled(&t, "Save draft") && !disabled(&t, "Post entry"));
 			press(&mut t, "Post entry");
 			shown(&mut t, En.books_journal_permanent()).await;
@@ -774,6 +775,7 @@ async fn editor_balanced_difference_post_cancel_and_precision() {
 			shown(&mut t, "Debits are £10.00 more than credits").await;
 			t.get_by_text("Debits and credits do not match yet.")
 				.unwrap();
+			t.find(&Finder::text("Difference")).unwrap();
 			assert!(disabled(&t, "Save draft"));
 			amount(&mut t, "Credit for line 2 (GBP)", "50.00");
 			crate::test_api::resize(&mut t, 1440., 1600.);
