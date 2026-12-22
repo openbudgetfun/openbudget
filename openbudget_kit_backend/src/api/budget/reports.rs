@@ -173,6 +173,76 @@ pub(in crate::api) async fn spending(state: &BackendState, user: User, args: &Va
 	Ok(view)
 }
 
+/// The figures a widget reads, for a caller whose access to the budget is
+/// already checked, in one snapshot.
+pub(in crate::api) mod widgets {
+	use std::collections::HashMap;
+
+	use openbudget_core::budgeting::EnvelopeMonthBalance;
+	use openbudget_db::Envelope;
+
+	use super::*;
+
+	/// What was spent on each day, as positive amounts.
+	pub(in crate::api) async fn daily(
+		state: &BackendState,
+		entity: Id<Entity>,
+		from: Day,
+		to: Day,
+		envelope: Option<Id<Envelope>>,
+	) -> Result<HashMap<Day, i64>> {
+		let tx = state.db.begin_serializable().await?;
+		let days = plan::daily(&tx, entity, from, to, envelope).await?;
+		reads::finish(tx).await?;
+		Ok(days)
+	}
+
+	/// The plan's totals for each month from `from` to `to`.
+	pub(in crate::api) async fn months(
+		state: &BackendState,
+		entity: Id<Entity>,
+		from: i32,
+		to: i32,
+	) -> Result<Vec<openbudget_api::BudgetSummary>> {
+		let facts = state.month_facts.reader();
+		let tx = state.db.begin_serializable().await?;
+		let rows = plan::range(&tx, &facts, entity, from, to).await?;
+		reads::finish(tx).await?;
+		Ok(rows)
+	}
+
+	/// One envelope's figures in each of `months`.
+	pub(in crate::api) async fn envelope(
+		state: &BackendState,
+		entity: Id<Entity>,
+		envelope: Id<Envelope>,
+		months: &[i32],
+	) -> Result<Vec<EnvelopeMonthBalance>> {
+		let facts = state.month_facts.reader();
+		let tx = state.db.begin_serializable().await?;
+		let key = envelope.to_string();
+		let mut out = Vec::with_capacity(months.len());
+		for month in months {
+			let (_, balances) = plan::single_month(&tx, &facts, entity, *month).await?;
+			out.push(balances.get(&key).copied().unwrap_or_default());
+		}
+		reads::finish(tx).await?;
+		Ok(out)
+	}
+
+	/// What one budget is worth on the last day of each month from `from`.
+	pub(in crate::api) async fn worth(state: &BackendState, user: User, entity: &Entity, from: Day, to: Day) -> Result<Value> {
+		let args = json!({
+			"entityIds": [entity.id.to_string()],
+			"granularity": "month",
+			"fromDate": from.to_string(),
+			"toDate": to.to_string(),
+			"currencyCode": entity.base_currency_code,
+		});
+		Box::pin(worth::read(state, user, &args, true, Utc::now())).await
+	}
+}
+
 /// Starts the hourly rate refresh and queued historical backfills. See
 /// [`crate::background::spawn`].
 pub fn spawn_background(state: &BackendState) {

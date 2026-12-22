@@ -15,6 +15,7 @@ pub mod ledger;
 pub mod months;
 pub mod planning;
 pub mod sign_in;
+pub mod widgets;
 
 pub use agent::*;
 pub use billing_wallets::*;
@@ -38,6 +39,7 @@ pub use leptoskit_db::Tx;
 pub use leptoskit_db::Value;
 pub use planning::*;
 pub use sign_in::*;
+pub use widgets::*;
 
 leptoskit_db::packs!(leptoskit_auth, leptoskit_idp, leptoskit_mcp);
 leptoskit_db::export_schema!();
@@ -72,7 +74,7 @@ pub static MIGRATIONS: &[leptoskit_db::Migration] = leptoskit_db::migrations!(".
 /// moves this to its own `schema.json`; a test checks it is the last one.
 #[cfg(feature = "postgres")]
 const STARTUP_CHECKPOINT: &str =
-	include_str!("../../../migrations/20261222T003633_budget_month_changes/schema.json");
+	include_str!("../../../migrations/20261222T102158_widgets_and_gallery/schema.json");
 
 /// Use Kit's transactional migration history on PostgreSQL. A repeat of the
 /// initial DDL would recreate sequences, foreign keys and constraint triggers.
@@ -232,6 +234,9 @@ mod tests {
 				"agent_connection_budget",
 				"agent_provider_settings",
 				"entity_member",
+				"gallery_block",
+				"gallery_block",
+				"gallery_report",
 				"purchase_reference",
 				"stripe_customer",
 				"user_settings",

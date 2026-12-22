@@ -158,10 +158,13 @@ pub fn request_body(
 	let mut body = json!({
 		"model": model,
 		"messages": messages,
-		"tools": tools,
-		"tool_choice": "auto",
 		"stream": false,
 	});
+	// A provider refuses an empty list of tools.
+	if !tools.is_empty() {
+		body["tools"] = json!(tools);
+		body["tool_choice"] = json!("auto");
+	}
 	if let Some(max) = max_completion_tokens {
 		body["max_tokens"] = json!(max);
 	}

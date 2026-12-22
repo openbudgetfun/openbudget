@@ -23,6 +23,7 @@ members = [
   "crates/reader-types",
   "crates/scan",
   "crates/site",
+  "crates/widgets",
   "ios",
   "linux",
   "macos",
@@ -75,10 +76,80 @@ solana_kit_token = { git = "https://github.com/pina-rs/solana_kit", rev = "4dea5
 solana_kit_wallet = { git = "https://github.com/pina-rs/solana_kit", rev = "4dea5e9f7c72e028e1b609fb17b89223163dbb4d" }
 
 [patch.crates-io]
-leptoskit_bridge = { git = "https://github.com/leptoskit/leptoskit", rev = "52f547cbefdeea0d6eef3ba3a0398b11e6f63ed3" }
-leptoskit_devtools_protocol = { git = "https://github.com/leptoskit/leptoskit", rev = "52f547cbefdeea0d6eef3ba3a0398b11e6f63ed3" }
-leptoskit_log = { git = "https://github.com/leptoskit/leptoskit", rev = "52f547cbefdeea0d6eef3ba3a0398b11e6f63ed3" }
-leptoskit_reactive = { git = "https://github.com/leptoskit/leptoskit", rev = "52f547cbefdeea0d6eef3ba3a0398b11e6f63ed3" }
+leptoskit = { path = "/home/claude/leptoskit/crates/leptoskit" }
+leptoskit_3d = { path = "/home/claude/leptoskit/crates/leptoskit_3d" }
+leptoskit_agent_ui = { path = "/home/claude/leptoskit/crates/leptoskit_agent_ui" }
+leptoskit_android = { path = "/home/claude/leptoskit/crates/leptoskit_android" }
+leptoskit_animation = { path = "/home/claude/leptoskit/crates/leptoskit_animation" }
+leptoskit_apm = { path = "/home/claude/leptoskit/crates/leptoskit_apm" }
+leptoskit_appkit = { path = "/home/claude/leptoskit/crates/leptoskit_appkit" }
+leptoskit_aria = { path = "/home/claude/leptoskit/crates/leptoskit_aria" }
+leptoskit_auth = { path = "/home/claude/leptoskit/crates/leptoskit_auth" }
+leptoskit_axum = { path = "/home/claude/leptoskit/crates/leptoskit_axum" }
+leptoskit_bridge = { path = "/home/claude/leptoskit/crates/leptoskit_bridge" }
+leptoskit_bridge_ffi = { path = "/home/claude/leptoskit/crates/leptoskit_bridge_ffi" }
+leptoskit_build = { path = "/home/claude/leptoskit/crates/leptoskit_build" }
+leptoskit_canvas = { path = "/home/claude/leptoskit/crates/leptoskit_canvas" }
+leptoskit_codepush = { path = "/home/claude/leptoskit/crates/leptoskit_codepush" }
+leptoskit_config = { path = "/home/claude/leptoskit/crates/leptoskit_config" }
+leptoskit_db = { path = "/home/claude/leptoskit/crates/leptoskit_db" }
+leptoskit_db_macros = { path = "/home/claude/leptoskit/crates/leptoskit_db_macros" }
+leptoskit_db_schema = { path = "/home/claude/leptoskit/crates/leptoskit_db_schema" }
+leptoskit_devtools = { path = "/home/claude/leptoskit/crates/leptoskit_devtools" }
+leptoskit_devtools_protocol = { path = "/home/claude/leptoskit/crates/leptoskit_devtools_protocol" }
+leptoskit_email = { path = "/home/claude/leptoskit/crates/leptoskit_email" }
+leptoskit_extension = { path = "/home/claude/leptoskit/crates/leptoskit_extension" }
+leptoskit_form = { path = "/home/claude/leptoskit/crates/leptoskit_form" }
+leptoskit_gpu = { path = "/home/claude/leptoskit/crates/leptoskit_gpu" }
+leptoskit_gtk = { path = "/home/claude/leptoskit/crates/leptoskit_gtk" }
+leptoskit_idp = { path = "/home/claude/leptoskit/crates/leptoskit_idp" }
+leptoskit_l10n = { path = "/home/claude/leptoskit/crates/leptoskit_l10n" }
+leptoskit_l10n_codegen = { path = "/home/claude/leptoskit/crates/leptoskit_l10n_codegen" }
+leptoskit_log = { path = "/home/claude/leptoskit/crates/leptoskit_log" }
+leptoskit_macros = { path = "/home/claude/leptoskit/crates/leptoskit_macros" }
+leptoskit_mcp = { path = "/home/claude/leptoskit/crates/leptoskit_mcp" }
+leptoskit_mcp_macros = { path = "/home/claude/leptoskit/crates/leptoskit_mcp_macros" }
+leptoskit_native = { path = "/home/claude/leptoskit/crates/leptoskit_native" }
+leptoskit_plugin = { path = "/home/claude/leptoskit/crates/leptoskit_plugin" }
+leptoskit_plugin_android_intent = { path = "/home/claude/leptoskit/crates/leptoskit_plugin_android_intent" }
+leptoskit_plugin_app_shortcuts = { path = "/home/claude/leptoskit/crates/leptoskit_plugin_app_shortcuts" }
+leptoskit_plugin_crypto = { path = "/home/claude/leptoskit/crates/leptoskit_plugin_crypto" }
+leptoskit_plugin_deep_link = { path = "/home/claude/leptoskit/crates/leptoskit_plugin_deep_link" }
+leptoskit_plugin_devtools = { path = "/home/claude/leptoskit/crates/leptoskit_plugin_devtools" }
+leptoskit_plugin_dialog = { path = "/home/claude/leptoskit/crates/leptoskit_plugin_dialog" }
+leptoskit_plugin_document_picker = { path = "/home/claude/leptoskit/crates/leptoskit_plugin_document_picker" }
+leptoskit_plugin_filesystem = { path = "/home/claude/leptoskit/crates/leptoskit_plugin_filesystem" }
+leptoskit_plugin_home_widgets = { path = "/home/claude/leptoskit/crates/leptoskit_plugin_home_widgets" }
+leptoskit_plugin_http = { path = "/home/claude/leptoskit/crates/leptoskit_plugin_http" }
+leptoskit_plugin_linking = { path = "/home/claude/leptoskit/crates/leptoskit_plugin_linking" }
+leptoskit_plugin_live_activities = { path = "/home/claude/leptoskit/crates/leptoskit_plugin_live_activities" }
+leptoskit_plugin_passkeys = { path = "/home/claude/leptoskit/crates/leptoskit_plugin_passkeys" }
+leptoskit_plugin_posture = { path = "/home/claude/leptoskit/crates/leptoskit_plugin_posture" }
+leptoskit_plugin_secure_store = { path = "/home/claude/leptoskit/crates/leptoskit_plugin_secure_store" }
+leptoskit_plugin_store = { path = "/home/claude/leptoskit/crates/leptoskit_plugin_store" }
+leptoskit_plugin_updater = { path = "/home/claude/leptoskit/crates/leptoskit_plugin_updater" }
+leptoskit_plugin_web_auth = { path = "/home/claude/leptoskit/crates/leptoskit_plugin_web_auth" }
+leptoskit_plugin_web_browser = { path = "/home/claude/leptoskit/crates/leptoskit_plugin_web_browser" }
+leptoskit_plugin_websocket = { path = "/home/claude/leptoskit/crates/leptoskit_plugin_websocket" }
+leptoskit_query = { path = "/home/claude/leptoskit/crates/leptoskit_query" }
+leptoskit_reactive = { path = "/home/claude/leptoskit/crates/leptoskit_reactive" }
+leptoskit_rive = { path = "/home/claude/leptoskit/crates/leptoskit_rive" }
+leptoskit_rive_runtime = { path = "/home/claude/leptoskit/crates/leptoskit_rive_runtime" }
+leptoskit_router = { path = "/home/claude/leptoskit/crates/leptoskit_router" }
+leptoskit_router_macros = { path = "/home/claude/leptoskit/crates/leptoskit_router_macros" }
+leptoskit_rpc = { path = "/home/claude/leptoskit/crates/leptoskit_rpc" }
+leptoskit_rpc_codegen = { path = "/home/claude/leptoskit/crates/leptoskit_rpc_codegen" }
+leptoskit_rpc_macros = { path = "/home/claude/leptoskit/crates/leptoskit_rpc_macros" }
+leptoskit_testing = { path = "/home/claude/leptoskit/crates/leptoskit_testing" }
+leptoskit_trace = { path = "/home/claude/leptoskit/crates/leptoskit_trace" }
+leptoskit_tui = { path = "/home/claude/leptoskit/crates/leptoskit_tui" }
+leptoskit_uikit = { path = "/home/claude/leptoskit/crates/leptoskit_uikit" }
+leptoskit_use = { path = "/home/claude/leptoskit/crates/leptoskit_use" }
+leptoskit_wasm = { path = "/home/claude/leptoskit/crates/leptoskit_wasm" }
+leptoskit_web = { path = "/home/claude/leptoskit/crates/leptoskit_web" }
+leptoskit_windows = { path = "/home/claude/leptoskit/crates/leptoskit_windows" }
+leptoskit_wire = { path = "/home/claude/leptoskit/crates/leptoskit_wire" }
+leptoskit_yoga = { path = "/home/claude/leptoskit/crates/leptoskit_yoga" }
 
 [features]
 default = ["ssr"]

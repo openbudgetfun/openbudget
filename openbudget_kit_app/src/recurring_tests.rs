@@ -353,6 +353,7 @@ async fn each_schedule_says_when_it_lands_and_whether_its_category_has_the_money
 					.unwrap()
 					.props
 					.aria
+					.as_ref()
 					.unwrap()
 					.pressed,
 				Some(Tristate::True)
@@ -389,7 +390,7 @@ async fn each_schedule_says_when_it_lands_and_whether_its_category_has_the_money
 			assert!(target.frame.height >= 44.0, "{:?}", target.frame);
 			tester.tap(&cell).unwrap();
 			assert_eq!(
-				tester.find(&cell).unwrap().props.aria.unwrap().pressed,
+				tester.find(&cell).unwrap().props.aria.as_ref().unwrap().pressed,
 				Some(Tristate::True)
 			);
 			tester

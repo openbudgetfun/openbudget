@@ -90,7 +90,7 @@ async fn ready(api: &mut Fixture, width: f32, entity: Value) -> (WidgetTester, N
 }
 
 fn pressed(tester: &WidgetTester, finder: &Finder) -> bool {
-	tester.find(finder).unwrap().props.aria.unwrap().pressed == Some(Tristate::True)
+	tester.find(finder).unwrap().props.aria.as_ref().unwrap().pressed == Some(Tristate::True)
 }
 
 #[tokio::test]

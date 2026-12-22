@@ -1,0 +1,23 @@
+[package]
+name = "openbudget-widgets"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[features]
+# What only a server or a test needs: the guide an agent reads, the checks a
+# widget passes before it is saved or shared, and the widgets that ship with
+# OpenBudget. The app leaves it out, so none of it is downloaded.
+server = ["leptoskit_agent_ui/reference"]
+
+[dependencies]
+leptoskit_agent_ui = { workspace = true }
+leptoskit_native = { workspace = true }
+openbudget-money = { path = "../money" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[dev-dependencies]
+leptoskit_reactive = { workspace = true }
+leptoskit_testing = { workspace = true }
+openbudget-widgets = { path = ".", features = ["server"] }

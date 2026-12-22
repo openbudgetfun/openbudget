@@ -2783,8 +2783,6 @@ checksum = "09edd9e8b54e49e587e4f6295a7d29c3ea94d469cb40ab8ca70b288248a81db2"
 [[package]]
 name = "leptoskit"
 version = "0.5.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a64b80020703ae1082e54d8114fa7563861f7914302501991121c0dcb83d27db"
 dependencies = [
  "leptoskit_3d",
  "leptoskit_android",
@@ -2828,8 +2826,6 @@ dependencies = [
 [[package]]
 name = "leptoskit_3d"
 version = "0.5.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f82c39ff79fa1863279964596c845151e14a9ad7d71c6f425517c49ff0eb6ca9"
 dependencies = [
  "bytemuck",
  "glam",
@@ -2854,8 +2850,6 @@ dependencies = [
 [[package]]
 name = "leptoskit_agent_ui"
 version = "0.5.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "148611caee55b4918f2a62deefc7ca739790af38f181e92ea83dd6a09f4cf56b"
 dependencies = [
  "leptoskit_native",
  "leptoskit_reactive",
@@ -2866,8 +2860,6 @@ dependencies = [
 [[package]]
 name = "leptoskit_android"
 version = "0.5.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a92607c9c833c3ecf3ac5ea9aeb39de0d0eba046e1f642c701090100b7d155c9"
 dependencies = [
  "jni",
  "leptoskit_native",
@@ -2879,8 +2871,6 @@ dependencies = [
 [[package]]
 name = "leptoskit_animation"
 version = "0.5.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f27f81700b194c710a11883998cba90076683dd372f40e34531c6bc51aebf607"
 dependencies = [
  "serde",
 ]
@@ -2888,8 +2878,6 @@ dependencies = [
 [[package]]
 name = "leptoskit_apm"
 version = "0.5.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "da44e0896be44b0648a16ab94f64b514bfee44fdf54ab5f670405896de236e2b"
 dependencies = [
  "axum",
  "getrandom 0.4.3",
@@ -2908,8 +2896,6 @@ dependencies = [
 [[package]]
 name = "leptoskit_appkit"
 version = "0.5.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0fdb551424aae7e7dba8a0ad17076cf66c5e19b5cc5d978a6dac5087cebfb3ab"
 dependencies = [
  "leptoskit_native",
  "leptoskit_yoga",
@@ -2926,8 +2912,6 @@ dependencies = [
 [[package]]
 name = "leptoskit_aria"
 version = "0.5.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4999707ebbec46470d6bf39d66d357960be52680aea24aade198f4617b881df5"
 dependencies = [
  "leptoskit_native",
  "leptoskit_yoga",
@@ -2936,8 +2920,6 @@ dependencies = [
 [[package]]
 name = "leptoskit_auth"
 version = "0.5.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "57788a9521329dac66e9446950156d86569f9cfea38042875a84979dca2e72ce"
 dependencies = [
  "aes-gcm-siv",
  "argon2",
@@ -2982,8 +2964,6 @@ dependencies = [
 [[package]]
 name = "leptoskit_axum"
 version = "0.5.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "90d66e46892ab10fda9bf286274c5123ce5810f61a5314f8b5e709a6a688c266"
 dependencies = [
  "axum",
  "hyper",
@@ -3002,7 +2982,6 @@ dependencies = [
 [[package]]
 name = "leptoskit_bridge"
 version = "0.5.1"
-source = "git+https://github.com/leptoskit/leptoskit?rev=52f547cbefdeea0d6eef3ba3a0398b11e6f63ed3#52f547cbefdeea0d6eef3ba3a0398b11e6f63ed3"
 dependencies = [
  "bytes",
  "futures",
@@ -3017,8 +2996,6 @@ dependencies = [
 [[package]]
 name = "leptoskit_bridge_ffi"
 version = "0.5.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0ab52b537146fd109acf1ea37b7c83abefe4663e0f9230c5a05970b73acd9486"
 dependencies = [
  "futures",
  "leptoskit_appkit",
@@ -3038,14 +3015,10 @@ dependencies = [
 [[package]]
 name = "leptoskit_build"
 version = "0.5.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7c14cabb0d7ede490f6500eed7fd578aba6d857f2f0b70874395caf4c988161b"
 
 [[package]]
 name = "leptoskit_canvas"
 version = "0.5.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7a829a19fef76f380d20ffb3519b7166bf219f122e1b151794fae0afe0ca737d"
 dependencies = [
  "serde",
 ]
@@ -3053,8 +3026,6 @@ dependencies = [
 [[package]]
 name = "leptoskit_codepush"
 version = "0.5.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "af9a933526a62fb1628f1d57b9fa075526f5918aaf84e7ccc491bc5cbb836e23"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -3079,8 +3050,6 @@ dependencies = [
 [[package]]
 name = "leptoskit_config"
 version = "0.5.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "adf7ade1f8460a0b67a01851da5ea5bfaf75133500ab7656f609a058dffbcb65"
 dependencies = [
  "semver",
  "serde",
@@ -3093,8 +3062,6 @@ dependencies = [
 [[package]]
 name = "leptoskit_db"
 version = "0.5.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "525f2998134f610ea691e2034710b48e85479ec30b025f2b0fa4bf96d05a0036"
 dependencies = [
  "bytes",
  "chrono",
@@ -3120,8 +3087,6 @@ dependencies = [
 [[package]]
 name = "leptoskit_db_macros"
 version = "0.5.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "865106c45b3b31557ce981692ad8bdd4d5818b2ffc91da89545be522a5058c86"
 dependencies = [
  "convert_case 0.11.0",
  "proc-macro-crate",
@@ -3136,8 +3101,6 @@ dependencies = [
 [[package]]
 name = "leptoskit_db_schema"
 version = "0.5.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "dc78723f848be3a90a2488691432635c44b8ce7f5a4546da51e0d479337d9d8a"
 dependencies = [
  "serde",
  "serde_json",
@@ -3148,8 +3111,6 @@ dependencies = [
 [[package]]
 name = "leptoskit_devtools"
 version = "0.5.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6b0a7387a039f38e9d5925e68214f3afebe317d4a1dbdfa0f150f6929c49d567"
 dependencies = [
  "gloo-net",
  "gloo-timers",
@@ -3171,7 +3132,6 @@ dependencies = [
 [[package]]
 name = "leptoskit_devtools_protocol"
 version = "0.5.1"
-source = "git+https://github.com/leptoskit/leptoskit?rev=52f547cbefdeea0d6eef3ba3a0398b11e6f63ed3#52f547cbefdeea0d6eef3ba3a0398b11e6f63ed3"
 dependencies = [
  "serde",
  "serde_json",
@@ -3181,8 +3141,6 @@ dependencies = [
 [[package]]
 name = "leptoskit_email"
 version = "0.5.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "37628b6e5af2ec239e716dad05134aef7ec750c3b744d93b9c39c1f429d1e5a6"
 dependencies = [
  "markdown",
 ]
@@ -3190,8 +3148,6 @@ dependencies = [
 [[package]]
 name = "leptoskit_extension"
 version = "0.5.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e169fb1b9a178f3ae66ae5704efbc78029beff8e73cdc7f60be39e4caf82e1b1"
 dependencies = [
  "futures",
  "js-sys",
@@ -3209,8 +3165,6 @@ dependencies = [
 [[package]]
 name = "leptoskit_form"
 version = "0.5.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "de735ded9b12c0439e5646ca1ff65cc32415fb4a49a496e5098b4f4d7ca52454"
 dependencies = [
  "leptoskit_aria",
  "leptoskit_native",
@@ -3220,8 +3174,6 @@ dependencies = [
 [[package]]
 name = "leptoskit_gpu"
 version = "0.5.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3048c380c680e6d5dc6a83c4841ab9b4bf1d3c440e822e3b8dd572db23c730c1"
 dependencies = [
  "leptoskit_log",
  "log",
@@ -3233,8 +3185,6 @@ dependencies = [
 [[package]]
 name = "leptoskit_gtk"
 version = "0.5.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5af5492f6a9810e5eab9c0ce1baf83c441daf5b0e57cabb50bd7486a87af6002"
 dependencies = [
  "gtk4",
  "leptoskit_native",
@@ -3245,8 +3195,6 @@ dependencies = [
 [[package]]
 name = "leptoskit_idp"
 version = "0.5.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ea90cfd3cb3236c8fe637683a630f2cd78bdce089b4c94af1f212cf4d85c77aa"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -3276,8 +3224,6 @@ dependencies = [
 [[package]]
 name = "leptoskit_l10n"
 version = "0.5.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8dc373b3d1fe1fb15917bdcadd62e3f3db5b296c968c20a09003257ccba03b56"
 dependencies = [
  "intl_pluralrules",
  "js-sys",
@@ -3290,8 +3236,6 @@ dependencies = [
 [[package]]
 name = "leptoskit_l10n_codegen"
 version = "0.5.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f8c826597463f49192bbde6f7fbdde9b8186dfa9fa6d85dfe3ecca5a2e8dc6a6"
 dependencies = [
  "heck",
  "prettyplease",
@@ -3306,7 +3250,6 @@ dependencies = [
 [[package]]
 name = "leptoskit_log"
 version = "0.5.1"
-source = "git+https://github.com/leptoskit/leptoskit?rev=52f547cbefdeea0d6eef3ba3a0398b11e6f63ed3#52f547cbefdeea0d6eef3ba3a0398b11e6f63ed3"
 dependencies = [
  "cc",
  "leptoskit_reactive",
@@ -3318,8 +3261,6 @@ dependencies = [
 [[package]]
 name = "leptoskit_macros"
 version = "0.5.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "117b3d473f095229470792e12c8edc8a64fb1ce84c9eff2cdb7e4239be394c75"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -3329,8 +3270,6 @@ dependencies = [
 [[package]]
 name = "leptoskit_mcp"
 version = "0.5.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6e01be3ca8a30d3a906381ba9f7b3177119ad708fc567af46148cd90ef7d788c"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -3367,8 +3306,6 @@ dependencies = [
 [[package]]
 name = "leptoskit_mcp_macros"
 version = "0.5.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "339169f99ca92eb8591c2c14a7b189dd3365eb79f3976278675c6a337ad91966"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -3378,8 +3315,6 @@ dependencies = [
 [[package]]
 name = "leptoskit_native"
 version = "0.5.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f6d7250bbd87882f81e34d8670f5be2a594af6f3759825ce991186a3234f1f92"
 dependencies = [
  "futures",
  "leptoskit_3d",
@@ -3399,8 +3334,6 @@ dependencies = [
 [[package]]
 name = "leptoskit_plugin"
 version = "0.5.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "faa295daa8d1cdd6b16205591184a34cad7dc1c6f108c31754adb88c14a79e40"
 dependencies = [
  "leptoskit_config",
  "serde",
@@ -3412,8 +3345,6 @@ dependencies = [
 [[package]]
 name = "leptoskit_plugin_android_intent"
 version = "0.5.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "593a2ed602edce16e74afe20b7723a5c08e662a7a1a6af2b0352763c6a5209a6"
 dependencies = [
  "leptoskit_bridge",
 ]
@@ -3421,8 +3352,6 @@ dependencies = [
 [[package]]
 name = "leptoskit_plugin_app_shortcuts"
 version = "0.5.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9f9161db5bd17078c1d2fc2c58b4b00e2a05d408c1373f1c1beea13d1ab6738d"
 dependencies = [
  "leptoskit_bridge",
 ]
@@ -3430,8 +3359,6 @@ dependencies = [
 [[package]]
 name = "leptoskit_plugin_crypto"
 version = "0.5.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8ee11c8aeabe096dffacde0c73f8ddaa7689a99edb387614b9577cd415194d1f"
 dependencies = [
  "getrandom 0.4.3",
  "leptoskit_bridge",
@@ -3441,8 +3368,6 @@ dependencies = [
 [[package]]
 name = "leptoskit_plugin_deep_link"
 version = "0.5.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4dbefbc224e3495bf9e92b80e01d271e5145ac46da3991f643af0558cf453797"
 dependencies = [
  "leptoskit_bridge",
  "thiserror 2.0.21",
@@ -3452,8 +3377,6 @@ dependencies = [
 [[package]]
 name = "leptoskit_plugin_devtools"
 version = "0.5.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f172924f323979a91a67e374dce7f5c359390730592bcfef6de0cca82693a393"
 dependencies = [
  "leptoskit_bridge",
  "leptoskit_devtools_protocol",
@@ -3464,8 +3387,6 @@ dependencies = [
 [[package]]
 name = "leptoskit_plugin_dialog"
 version = "0.5.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f68cda04eed0ad6a981e64e7966633020258abc9949a0079c65c58e159522e83"
 dependencies = [
  "js-sys",
  "raw-window-handle",
@@ -3480,8 +3401,6 @@ dependencies = [
 [[package]]
 name = "leptoskit_plugin_document_picker"
 version = "0.5.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bb2077d82e05167958826424f92d4bd389eb9f0c656dcaf54e6e6ca41e8137cd"
 dependencies = [
  "futures",
  "js-sys",
@@ -3496,8 +3415,6 @@ dependencies = [
 [[package]]
 name = "leptoskit_plugin_filesystem"
 version = "0.5.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e13b62e187ef72c91e80e4f67681004b65d230f8b291a4ef67e5809290aafa83"
 dependencies = [
  "cap-std",
  "fs4",
@@ -3523,8 +3440,6 @@ dependencies = [
 [[package]]
 name = "leptoskit_plugin_home_widgets"
 version = "0.5.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "37c0431e94e3fe9e7d726b6bd1ac4e75216737ee9a038db70c453342596e6721"
 dependencies = [
  "leptoskit_bridge",
 ]
@@ -3532,8 +3447,6 @@ dependencies = [
 [[package]]
 name = "leptoskit_plugin_http"
 version = "0.5.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7c9875016c49e9b56aa86ac20a890c18ac3f998c80af8fe134f61bb25aea9fc8"
 dependencies = [
  "futures",
  "gloo-timers",
@@ -3553,8 +3466,6 @@ dependencies = [
 [[package]]
 name = "leptoskit_plugin_linking"
 version = "0.5.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5197018cb287f9a8ad83293cbf5029aa86e4a7c73760836bf5951423fdd9df0b"
 dependencies = [
  "leptoskit_bridge",
  "objc2-app-kit",
@@ -3567,8 +3478,6 @@ dependencies = [
 [[package]]
 name = "leptoskit_plugin_live_activities"
 version = "0.5.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c7e5700fb438b27ab1f0cb79bb24d6a5a8b6e9f7a8cc7cffc227267c77dad508"
 dependencies = [
  "leptoskit_bridge",
 ]
@@ -3576,8 +3485,6 @@ dependencies = [
 [[package]]
 name = "leptoskit_plugin_passkeys"
 version = "0.5.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d4d4d6e9fe83b5dfa10a5bb8cf3712662bb293fc71d5504bc9ecc537655ee282"
 dependencies = [
  "leptoskit_bridge",
  "serde",
@@ -3587,8 +3494,6 @@ dependencies = [
 [[package]]
 name = "leptoskit_plugin_posture"
 version = "0.5.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "93c0e391d43dc7a600dc2adcdaf8a8874be8f25a2e42327032a9d09767e67f49"
 dependencies = [
  "futures",
  "gloo-events",
@@ -3601,8 +3506,6 @@ dependencies = [
 [[package]]
 name = "leptoskit_plugin_secure_store"
 version = "0.5.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "027cad27a1f21e9d5e17040ed8f6831c5bf455e8c284283a3e991dbbd63fee20"
 dependencies = [
  "dirs",
  "fs4",
@@ -3614,8 +3517,6 @@ dependencies = [
 [[package]]
 name = "leptoskit_plugin_store"
 version = "0.5.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "09efbab0c70cc9613d0073d17c902023352aa0f1794475347496e9695956bf97"
 dependencies = [
  "cap-std",
  "leptoskit_bridge",
@@ -3629,8 +3530,6 @@ dependencies = [
 [[package]]
 name = "leptoskit_plugin_updater"
 version = "0.5.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2cd4541b01018173cd55efa4da4dc0153f071eb243352494e410c124a300d43e"
 dependencies = [
  "leptoskit_bridge",
  "thiserror 2.0.21",
@@ -3639,8 +3538,6 @@ dependencies = [
 [[package]]
 name = "leptoskit_plugin_web_auth"
 version = "0.5.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e362941565ff00b3daa17952e16cc33a90c8d2f13e7ae5cc247346d2136dc536"
 dependencies = [
  "leptoskit_bridge",
  "open",
@@ -3650,8 +3547,6 @@ dependencies = [
 [[package]]
 name = "leptoskit_plugin_web_browser"
 version = "0.5.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3c50a161ac167e25cf8311b58a9b4d73fcdf39e958a625dbff5fa6eb329b0c8c"
 dependencies = [
  "leptoskit_bridge",
  "url",
@@ -3660,8 +3555,6 @@ dependencies = [
 [[package]]
 name = "leptoskit_plugin_websocket"
 version = "0.5.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "10ec63faeaa3301baf5a77487c4c3bf7b30492e3d0ddf9770f911ca1c23675c3"
 dependencies = [
  "futures",
  "gloo-timers",
@@ -3678,8 +3571,6 @@ dependencies = [
 [[package]]
 name = "leptoskit_query"
 version = "0.5.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "37e70c0902dcdab7b42693581c26545df89db819a01bea2249490adbf94555c0"
 dependencies = [
  "futures",
  "leptoskit_bridge",
@@ -3697,7 +3588,6 @@ dependencies = [
 [[package]]
 name = "leptoskit_reactive"
 version = "0.5.1"
-source = "git+https://github.com/leptoskit/leptoskit?rev=52f547cbefdeea0d6eef3ba3a0398b11e6f63ed3#52f547cbefdeea0d6eef3ba3a0398b11e6f63ed3"
 dependencies = [
  "parking_lot",
  "tokio",
@@ -3707,8 +3597,6 @@ dependencies = [
 [[package]]
 name = "leptoskit_rive"
 version = "0.5.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f0ddc5c67e2d5d39a2efff92ef4e254101377d9d61ca408bb881776bfe4fcd18"
 dependencies = [
  "base64 0.22.1",
  "cc",
@@ -3725,8 +3613,6 @@ dependencies = [
 [[package]]
 name = "leptoskit_rive_runtime"
 version = "0.5.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8b4413a4c6b4d2d302a9f09ef718863e64084f933ad1cef5a343cf96ee9617f3"
 dependencies = [
  "cc",
  "flate2",
@@ -3737,8 +3623,6 @@ dependencies = [
 [[package]]
 name = "leptoskit_router"
 version = "0.5.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "af77e2ba14a556e510ca87331fc1bc57db05b88dcbe3dd589588cf781944bf6a"
 dependencies = [
  "http",
  "leptoskit_native",
@@ -3753,8 +3637,6 @@ dependencies = [
 [[package]]
 name = "leptoskit_router_macros"
 version = "0.5.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b021503636b42c4d66401cb02e796d39f1db9b55ce3716cb48e904a9dbecc211"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -3764,14 +3646,13 @@ dependencies = [
 [[package]]
 name = "leptoskit_rpc"
 version = "0.5.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8050339932fde67897063c3d75f8424dc9888204539a5b2708eb034258c4689f"
 dependencies = [
  "axum",
  "base64 0.22.1",
  "bytes",
  "chrono",
  "futures",
+ "getrandom 0.4.3",
  "hmac 0.12.1",
  "http",
  "inventory",
@@ -3807,8 +3688,6 @@ dependencies = [
 [[package]]
 name = "leptoskit_rpc_codegen"
 version = "0.5.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7d32f5a2f4b880b51aac9318d0dbcd7d2642f443dba0871ee86572b276a0c37e"
 dependencies = [
  "indexmap",
  "serde",
@@ -3819,8 +3698,6 @@ dependencies = [
 [[package]]
 name = "leptoskit_rpc_macros"
 version = "0.5.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "905d4c62d74c39235f9cdfa88310ba3e37b30f95a2b3a7e6648aa93ad6ff7e28"
 dependencies = [
  "convert_case 0.11.0",
  "proc-macro2",
@@ -3842,8 +3719,6 @@ dependencies = [
 [[package]]
 name = "leptoskit_testing"
 version = "0.5.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ba0c32b0b74dcced402c023869fbf658534fe9d46898336a5d9da0419deeb801"
 dependencies = [
  "leptoskit_native",
  "leptoskit_yoga",
@@ -3854,8 +3729,6 @@ dependencies = [
 [[package]]
 name = "leptoskit_trace"
 version = "0.5.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4d53add088939797c7d6ee66dd4bd26a190678ad6b8de29b3918ae8d1274edd7"
 dependencies = [
  "base64 0.22.1",
  "flate2",
@@ -3869,8 +3742,6 @@ dependencies = [
 [[package]]
 name = "leptoskit_tui"
 version = "0.5.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "156dae86508179b306e3931a71072c56a0ca37b6cbeac299d7d6f0e3ce9dffc6"
 dependencies = [
  "crossterm",
  "leptoskit_native",
@@ -3882,8 +3753,6 @@ dependencies = [
 [[package]]
 name = "leptoskit_uikit"
 version = "0.5.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "aef4116a49bb7ee9fd06036ec47e207a577553c63ea05253a2173729a6145f37"
 dependencies = [
  "leptoskit_native",
  "leptoskit_yoga",
@@ -3899,8 +3768,6 @@ dependencies = [
 [[package]]
 name = "leptoskit_use"
 version = "0.5.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "882b7b41d3944a0b0a35bf794ff5d18dfa3264d9285f70b851d9b586ab979e04"
 dependencies = [
  "futures",
  "js-sys",
@@ -3916,8 +3783,6 @@ dependencies = [
 [[package]]
 name = "leptoskit_wasm"
 version = "0.5.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "14e65ef7d41dfa135bb2b3a7884dcee8c4609ce208fc9d9264aa10a2690c02e2"
 dependencies = [
  "leptoskit_bridge",
  "leptoskit_log",
@@ -3937,8 +3802,6 @@ dependencies = [
 [[package]]
 name = "leptoskit_web"
 version = "0.5.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f87d066c23d1d55f1bf16a3dbe366f3bcf9f10c787d5875741e6172260d0c048"
 dependencies = [
  "axum",
  "js-sys",
@@ -3961,8 +3824,6 @@ dependencies = [
 [[package]]
 name = "leptoskit_windows"
 version = "0.5.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "48f763168c489fe0e96f05707a45cda8f774a202ec1a76cabd4fb3d90efa8c25"
 dependencies = [
  "image",
  "leptoskit_native",
@@ -3974,8 +3835,6 @@ dependencies = [
 [[package]]
 name = "leptoskit_wire"
 version = "0.5.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7b98c8a5f44a1fc643a58c498a6f33001b485f8dd350bf873a40c1cfb4bb6699"
 dependencies = [
  "flate2",
  "serde",
@@ -3986,8 +3845,6 @@ dependencies = [
 [[package]]
 name = "leptoskit_yoga"
 version = "0.5.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d5be50b7590f2a03c5b2cea447521ad0c297e386d583f4bc887024144e495580"
 dependencies = [
  "serde",
 ]
@@ -4742,6 +4599,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "openbudget-widgets"
+version = "0.1.0"
+dependencies = [
+ "leptoskit_agent_ui",
+ "leptoskit_native",
+ "leptoskit_reactive",
+ "leptoskit_testing",
+ "openbudget-money",
+ "openbudget-widgets",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "openbudget_kit"
 version = "0.1.0"
 dependencies = [
@@ -4855,6 +4726,7 @@ dependencies = [
  "openbudget-reader-client",
  "openbudget-reader-types",
  "openbudget-scan",
+ "openbudget-widgets",
  "regex",
  "reqwest",
  "ring",

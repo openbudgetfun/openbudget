@@ -31,7 +31,7 @@ pub(super) struct World {
 	pub(super) entity: Id<Entity>,
 }
 
-async fn person(state: &BackendState, email: &str) -> (String, Id<AuthAccount>) {
+pub(super) async fn person(state: &BackendState, email: &str) -> (String, Id<AuthAccount>) {
 	let registered = crate::api::auth::register_email_password(
 		state,
 		email,
@@ -51,6 +51,11 @@ impl World {
 		let db = openbudget_db::open_in_memory().await.unwrap();
 		let state =
 			BackendState::new(db, "https://app.openbudget.test", b"synthetic-access-key", None).unwrap();
+		Self::on(state).await
+	}
+
+	/// The same people and budget on a server set up some other way.
+	pub(super) async fn on(state: BackendState) -> Self {
 		let owner = person(&state, "owner@example.com").await;
 		let member = person(&state, "member@example.com").await;
 		let entity = NewEntity {

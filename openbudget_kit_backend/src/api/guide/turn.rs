@@ -137,7 +137,7 @@ pub async fn chat(
 		}
 		let mut messages = system.clone();
 		messages.extend(window.messages);
-		let reply = complete(state, user_id, id, &selection, &messages, &tools).await?;
+		let reply = complete(state, user_id, Some(id), &selection, &messages, &tools).await?;
 		events.push(json!({
 			"kind": "usage",
 			"conversationId": id.to_string(),
@@ -259,7 +259,9 @@ pub fn completed(events: &[Value]) -> Option<String> {
 	done.filter(|_| replied)
 }
 
-async fn private_guide(state: &BackendState, user_id: Id<AuthAccount>) -> Result<bool, ApiError> {
+/// Whether the person keeps the guide on their own device, so nothing they
+/// ask an AI may pass through the server.
+pub(in crate::api) async fn private_guide(state: &BackendState, user_id: Id<AuthAccount>) -> Result<bool, ApiError> {
 	Ok(UserSettings::query()
 		.filter(|s| s.user_id.eq(user_id))
 		.first(&state.db)
@@ -276,10 +278,10 @@ async fn private_guide(state: &BackendState, user_id: Id<AuthAccount>) -> Result
 /// the page while the provider is answering drops this turn but not the
 /// call, and what the provider billed is still charged (or the hold
 /// released) instead of the hold lingering until it expires.
-async fn complete(
+pub(in crate::api) async fn complete(
 	state: &BackendState,
 	user_id: Id<AuthAccount>,
-	conversation_id: Id<AgentConversation>,
+	conversation_id: Option<Id<AgentConversation>>,
 	selection: &Selection,
 	messages: &[Value],
 	tools: &[Value],
@@ -312,7 +314,7 @@ async fn complete(
 async fn call_provider(
 	state: BackendState,
 	user_id: Id<AuthAccount>,
-	conversation_id: Id<AgentConversation>,
+	conversation_id: Option<Id<AgentConversation>>,
 	attempt: Option<Uuid>,
 	selection: Selection,
 	messages: Vec<Value>,
@@ -356,7 +358,7 @@ async fn call_provider(
 			attempt,
 			user_id,
 			usage::Purpose::Chat,
-			usage::Charge::zen(billed, Some(conversation_id)),
+			usage::Charge::zen(billed, conversation_id),
 			Utc::now(),
 		)
 		.await
