@@ -182,6 +182,19 @@ pub(super) fn overview(ctx: &Context, accounts: &[Account]) -> Option<Element> {
 		Read::Loading => Text(En.worth_loading()),
 		Read::Failed => calm::error_retry(En.worth_error(), move || retry.update(|n| *n += 1)),
 		Read::Ready(view) => {
+			// With every account on budget in the budget's currency, net
+			// worth is the "In your budget" figure above: say it once.
+			let same = view.is_complete
+				&& !view.has_stale_rates
+				&& view.accounts.iter().all(|row| {
+					row.currency_code == view.currency_code
+						&& accounts
+							.iter()
+							.any(|account| account.id.as_deref() == Some(row.account_id.as_str()) && account.on_budget)
+				});
+			if same {
+				return None;
+			}
 			let mut card = summary(&view, En.worth_title());
 			for liability in [false, true] {
 				let rows = view
@@ -205,8 +218,14 @@ pub(super) fn overview(ctx: &Context, accounts: &[Account]) -> Option<Element> {
 					let nav = ctx.navigation.clone();
 					let target =
 						Accounts::for_account(&ctx.route.entity_id, Some(row.account_id.clone()));
-					group = group
-						.child(calm::action(label).on_press(move || nav.navigate(target.clone())));
+					group = group.child(
+						Pressable(label.clone())
+							.class("min-h-11 flex-row items-center gap-2 rounded-lg px-1")
+							.class(crate::theme::HOVER_BG_MIST)
+							.child(Text(label).class("min-w-0 flex-1 text-base"))
+							.child(calm::chevron())
+							.on_press(move || nav.navigate(target.clone())),
+					);
 				}
 				if !group.children.is_empty() {
 					card = card
@@ -221,7 +240,11 @@ pub(super) fn overview(ctx: &Context, accounts: &[Account]) -> Option<Element> {
 						.child(group);
 				}
 			}
-			card
+			crate::components::sketch::sticker(
+				crate::theme::SKY,
+				74,
+				card.class("px-4 py-3"),
+			)
 		}
 	})
 }

@@ -441,7 +441,7 @@ pub(super) async fn handle(s: &BackendState, e: &Entity, m: &str, v: &Value) -> 
 		"currencies": currencies,
 		"disclaimerKey": "guidance.general",
 		"assumptions": [
-			"Payments are found by their description and payee, so a fine or fee with an unusual description is missed.", "Savings are ceilings: a payment alone does not show whether it was already the reduced amount.", "What tracked notices kept counts reductions taken and charges cancelled, against each notice's full amount."]
+			"Payments are found by their description and payee, so a fine or fee with an unusual description is missed.", "Savings are ceilings: a payment alone does not show whether it was already the reduced amount.", "Money kept counts each reduction taken and each charge cancelled, measured against the notice's full amount."]
 	}))
 }
 

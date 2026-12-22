@@ -34,13 +34,10 @@ impl Usage {
 	}
 }
 
-/// Micro-dollars as cents, rounded half up, for the shared money formatter.
-fn cents(micro_usd: i64) -> i64 {
-	micro_usd.saturating_add(5_000).div_euclid(10_000)
-}
-
-fn dollars(micro_usd: i64) -> String {
-	openbudget_money::format_minor_for_code(cents(micro_usd), "USD")
+/// A share of the allowance in words. The allowance is priced in US
+/// dollars; a percentage reads the same beside a budget in any currency.
+fn share(percent: i64) -> String {
+	format!("{percent}%")
 }
 
 /// The day a period ends, in the reader's date style.
@@ -55,12 +52,13 @@ pub(crate) fn lines(usage: &GuideUsage) -> Vec<String> {
 	if usage.provider == "byo" {
 		return vec![En.guide_usage_own().to_owned(), En.guide_usage_own_hint().to_owned()];
 	}
-	let left = usage.allowance_micro_usd.saturating_sub(usage.used_micro_usd).max(0);
+	let used = percent(usage);
+	let left = 100 - used;
 	let mut lines = vec![
-		En.guide_usage_included(&dollars(usage.used_micro_usd), &dollars(usage.allowance_micro_usd)),
+		En.guide_usage_included(&share(used)),
 		match usage.period_end.as_deref().and_then(day) {
-			Some(date) => En.guide_usage_resets(&dollars(left), &date),
-			None => En.guide_usage_left(&dollars(left)),
+			Some(date) => En.guide_usage_resets(&share(left), &date),
+			None => En.guide_usage_left(&share(left)),
 		},
 	];
 	if let Some(count) = usage.conversations_left {
@@ -156,7 +154,7 @@ mod tests {
 	/// Ported from "shows the included usage meter for the built-in provider".
 	#[test]
 	fn says_what_is_used_and_left_of_the_allowance() {
-		assert_eq!(lines(&zen(420_000, None)), ["$0.42 of $5.00 used", "$4.58 left this period"]);
+		assert_eq!(lines(&zen(420_000, None)), ["8% of this period's AI allowance used", "92% left this period"]);
 		assert_eq!(percent(&zen(420_000, None)), 8);
 		assert_eq!(percent(&zen(9_000_000, None)), 100);
 	}
@@ -165,7 +163,7 @@ mod tests {
 	fn says_when_the_period_resets() {
 		let mut usage = zen(0, None);
 		usage.period_end = Some("2026-12-31T00:00:00+00:00".into());
-		assert_eq!(lines(&usage)[1], "$5.00 left until 31 Dec 2026");
+		assert_eq!(lines(&usage)[1], "100% left until 31 Dec 2026");
 	}
 
 	/// Ported from "says about how many conversations are left", "says when one
@@ -190,14 +188,8 @@ mod tests {
 			conversations_left: None,
 		};
 		assert_eq!(lines(&usage)[0], "Using your own provider");
-		assert!(lines(&usage).iter().all(|line| !line.contains("$0.00")));
+		assert!(lines(&usage).iter().all(|line| !line.contains('%')));
 		assert!(Usage::Ready(usage).own());
 	}
 
-	#[test]
-	fn rounds_micro_dollars_to_the_nearest_cent() {
-		assert_eq!(cents(4_999), 0);
-		assert_eq!(cents(5_000), 1);
-		assert_eq!(cents(4_995_000), 500);
-	}
 }

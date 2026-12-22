@@ -659,6 +659,16 @@ pub struct TransactionRule {
 	pub created_at: String,
 }
 
+/// A rule the year's history points to: this payee's spending went to one
+/// category `count` times.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct RuleSuggestion {
+	pub payee_id: String,
+	pub envelope_id: String,
+	pub count: usize,
+}
+
 impl Client {
 	pub async fn set_transaction_flag(
 		&self,

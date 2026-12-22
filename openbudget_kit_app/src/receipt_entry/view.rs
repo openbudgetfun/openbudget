@@ -223,27 +223,87 @@ fn choices(screen: &Screen, state: &State, attach: bool) -> Element {
 			"Choose a JPEG, PNG or PDF up to 12 MB."
 		};
 		let choose = screen.clone();
-		let mut zone = View()
+		let camera = files::can_take_photo().then(|| screen.clone());
+		// On a phone the camera is the quick way in, so it leads; elsewhere a
+		// file does, and the photo is the second way.
+		let photo_first = camera.is_some() && !crate::navigation::table_width();
+		let file_button = if photo_first {
+			crate::components::sketch::SketchButton("Choose a file")
+				.on_press(move || choose.select(Source::File))
+		} else {
+			SketchPrimary("Choose a file").on_press(move || choose.select(Source::File))
+		};
+		let photo_button = camera.map(|camera| {
+			if photo_first {
+				SketchPrimary("Take a photo").on_press(move || camera.select(Source::Camera))
+			} else {
+				crate::components::ledger_layout::quiet_action("Take a photo", Icon::Camera)
+					.on_press(move || camera.select(Source::Camera))
+			}
+		});
+		let (first, second) = if photo_first {
+			(photo_button, Some(file_button))
+		} else {
+			(Some(file_button), photo_button)
+		};
+		let hue = theme::TEAL;
+		let on = theme::OPENBUDGET.on(hue.wash);
+		let zone = View()
 			.test_id("receipt-drop")
-			.class("items-center gap-3 rounded-xl px-4 py-8")
-			.class(crate::theme::BG_MIST)
-			.child(Icon::Import.draw("size-8", BALLPOINT).aria_hidden(true))
+			.class("items-center gap-3 px-4 py-8")
+			.child(
+				View()
+					.class("size-16 items-center justify-center rounded-2xl")
+					.class(leptoskit_skribble::ink::tone_class("bg", hue.fill))
+					.child(Icon::Invoice.draw("size-9", hue.badge().1).aria_hidden(true)),
+			)
+			.child(
+				Text("Put a receipt here")
+					.role(Role::Heading)
+					.class("text-xl font-bold")
+					.class(leptoskit_skribble::ink::tone_class("text", on)),
+			)
 			.child(
 				Text(hint)
 					.role(Role::Status)
 					.class("text-center")
-					.class(crate::theme::TEXT_INK_2),
+					.class(leptoskit_skribble::ink::tone_class("text", on)),
 			)
-			.child(View().class("w-full max-w-[20rem]").child(
-				SketchPrimary("Choose a file").on_press(move || choose.select(Source::File)),
-			));
-		if files::can_take_photo() {
-			let camera = screen.clone();
-			zone = zone.child(
-				calm::action("Take a photo").on_press(move || camera.select(Source::Camera)),
+			.child(
+				View()
+					.class("w-full max-w-[20rem] items-stretch gap-2")
+					.children(first)
+					.children(second),
 			);
-		}
-		return body.child(zone);
+		// What happens after, so the page says where a receipt goes.
+		let steps = [
+			(Icon::Camera, theme::TEAL, "Add the receipt", "A photo, a scan or a PDF."),
+			(Icon::Pen, theme::SKY, "Check what was read", "The date, supplier and amount, ready to correct."),
+			(Icon::Books, theme::GRAPE, "Save it as an entry", "A draft in your books, with the receipt kept beside it."),
+		];
+		let strip = View()
+			.class("w-full gap-3 min-[900px]:flex-row")
+			.children(steps.into_iter().enumerate().map(|(index, (icon, hue, title, body))| {
+				let (fill, ink) = hue.badge();
+				View()
+					.class("min-w-0 flex-row items-start gap-3 min-[900px]:flex-1")
+					.child(
+						View()
+							.class("size-9 shrink-0 items-center justify-center rounded-lg")
+							.class(leptoskit_skribble::ink::tone_class("bg", fill))
+							.child(icon.draw("size-5", ink).aria_hidden(true)),
+					)
+					.child(
+						View()
+							.class("min-w-0 flex-1 gap-0.5")
+							.child(Text(format!("{}. {title}", index + 1)).class("text-base font-semibold"))
+							.child(Text(body).class("text-sm").class(TEXT_INK_2)),
+					)
+			}));
+		return body
+			.child(crate::components::sketch::sticker(hue, 77, zone))
+			.child(calm::section_heading("What happens next"))
+			.child(strip);
 	}
 	let choose = screen.clone();
 	body = body.child(

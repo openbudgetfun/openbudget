@@ -155,6 +155,21 @@ pub(crate) fn action(label: impl Into<String>) -> Element {
 		)
 }
 
+/// A quiet action that removes or closes something, in the danger red, so
+/// it never looks like the harmless actions beside it.
+pub(crate) fn danger_action(label: impl Into<String>) -> Element {
+	let label = label.into();
+	Pressable(label.clone())
+		.class(BODY)
+		.class("min-h-11 min-w-11 justify-center self-start rounded-lg px-2")
+		.class(HOVER_BG_MIST)
+		.child(
+			Text(label)
+				.class("text-base font-semibold")
+				.class(tone_class("text", crate::theme::CORAL.pen)),
+		)
+}
+
 /// A quiet action that ends in a drawn chevron, for one that opens more:
 /// "Open model page" and the chevron after it.
 pub(crate) fn forward_action(label: impl Into<String>) -> Element {

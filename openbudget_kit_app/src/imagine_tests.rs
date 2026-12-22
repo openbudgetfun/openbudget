@@ -54,7 +54,7 @@ fn start() -> Value {
 			},
 			{
 				"id": "footballer", "title": "Play professional football",
-				"question": "What if I was a professional footballer?",
+				"question": "What if I were a professional footballer?",
 				"inputs": [field("level", "Where you play", "choice", 0, json!([
 					{"id": "leagueTwo", "label": "League Two (average)", "amountMinor": 10_400_000,
 					 "referenceMinor": 10_400_000, "referenceCurrencyCode": "GBP",
@@ -197,11 +197,10 @@ async fn a_million_shows_its_tax_and_month_and_is_kept_when_asked() {
 			let (mut tester, _) = mount(api.session.clone(), Imagine::new("home"));
 			api.imagine_opened(json!([])).await;
 			resize(&mut tester, 390.0, 12000.0);
-			wait_for(
-				&mut tester,
-				"Today: about £3,000.00 a month comes in and £2,000.00 goes out, with £48,000.00 in the bank.",
-			)
-			.await;
+			wait_for(&mut tester, "Today, each scenario starts from").await;
+			for figure in ["£3,000.00", "£2,000.00", "£48,000.00", "In cash accounts"] {
+				tester.find(&Finder::text(figure)).unwrap();
+			}
 			api.quiet().await;
 
 			tester

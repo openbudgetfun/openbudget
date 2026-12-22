@@ -578,7 +578,7 @@ Installed packages:
   platforms;android-36  | 2             | Android SDK Platform 36          | platforms/android-36
   build-tools;36.0.0    | 36.0.0        | Android SDK Build-Tools 36       | build-tools/36.0.0
   ndk;27.1.12297006     | 27.1.12297006 | NDK (Side by side) 27.1.12297006 | ndk/27.1.12297006
-  cmake;3.31.11         | 3.31.11       | CMake 3.31.11                    | cmake/3.31.11
+  cmake;3.31.6          | 3.31.6        | CMake 3.31.6                     | cmake/3.31.6
 EOF
 cat >"$TMP/sdk-missing.txt" <<'EOF'
 Installed packages:
@@ -591,7 +591,7 @@ make_install_scenario() {
 	rm -rf "$fixture" "$sdk" "$TMP/runner-$name" "$TMP/sdk-state-$name"
 	mkdir -p "$fixture/android" "$fixture/tools/store/android" "$TMP/runner-$name" "$TMP/sdk-state-$name" \
 		"$sdk/cmdline-tools/latest/bin" "$sdk/build-tools/36.0.0" \
-		"$sdk/platforms/android-36" "$sdk/ndk/27.1.12297006" "$sdk/cmake/3.31.11"
+		"$sdk/platforms/android-36" "$sdk/ndk/27.1.12297006" "$sdk/cmake/3.31.6"
 	cp "$INSTALLER" "$fixture/tools/store/android/install-tools.sh"
 	chmod +x "$fixture/tools/store/android/install-tools.sh"
 	printf '#!/usr/bin/env bash\nexit 0\n' >"$fixture/android/gradlew"
@@ -742,7 +742,7 @@ run_installer "$TMP/install-fixture-missing-sdk" "$TMP/install-sdk-missing-sdk" 
 		fail "installer failed to install missing SDK packages"
 	}
 file_has "$TMP/sdk-log-missing-sdk" "ARG --install" "sdkmanager install call"
-for package in "platforms;android-36" "build-tools;36.0.0" "ndk;27.1.12297006" "cmake;3.31.11"; do
+for package in "platforms;android-36" "build-tools;36.0.0" "ndk;27.1.12297006" "cmake;3.31.6"; do
 	file_has "$TMP/sdk-log-missing-sdk" "ARG $package" "sdkmanager package $package"
 done
 

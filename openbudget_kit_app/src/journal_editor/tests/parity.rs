@@ -730,11 +730,11 @@ async fn editor_empty_totals_validation_and_add_remove() {
 				"Debits £0.00 · Credits £0.00",
 				"Difference",
 				"£0.00",
-				"Line 1 needs a positive amount on one side.",
-				"Line 2 needs a positive amount on one side.",
 			] {
 				assert!(!t.find_all(&Finder::text(label)).is_empty(), "{label}")
 			}
+			// Nothing typed yet, so no line is called wrong.
+			absent(&t, &Finder::text("Line 1 needs a positive amount on one side."));
 			absent(&t, &Finder::text("Balanced"));
 			assert!(disabled(&t, "Save draft") && disabled(&t, "Post entry"));
 			press(&mut t, "Add line");

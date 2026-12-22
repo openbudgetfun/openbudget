@@ -644,7 +644,7 @@ async fn a_deleted_account_leaves_no_saved_sign_in_on_the_device() {
 			tokio::time::timeout(crate::test_api::WAIT, async {
 				while navigation.current() != crate::routes::Route::Login {
 					tester.pump();
-					for (label, step) in [("Delete My Account", 0), ("Delete Forever", 1)] {
+					for (label, step) in [("Delete my account", 0), ("Delete forever", 1)] {
 						let ready = tester
 							.find_all(&crate::test_api::button(label))
 							.first()

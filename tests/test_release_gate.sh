@@ -25,6 +25,12 @@ cat >"$tmp/bin/gh" <<'MOCK'
 #!/usr/bin/env bash
 set -euo pipefail
 case "$*" in
+"release create v1.0.0 --repo openbudgetfun/openbudget --verify-tag --target "*)
+	[[ $8 == "$(git rev-parse HEAD)" && $9 == --title && ${11} == --notes ]]
+	body="${12}"
+	[[ ${#body} -lt 125000 && $body == *"/blob/$8/WHATS_NEW.md"* && $body == *"/blob/$8/CHANGELOG.md"* ]]
+	echo bounded >>"$FIXTURE/writes"
+	cp "$FIXTURE/stable" "$FIXTURE/releases" ;;
 *"commits/"*"/pulls") cat "$FIXTURE/pr" ;;
 *"git/commits/"*) cat "$FIXTURE/head" ;;
 *"releases?per_page="*) cat "$FIXTURE/releases" ;;
@@ -40,6 +46,10 @@ case "$*" in
 "step release-record --from HEAD --format json")
 	jq --arg sha "$(git rev-parse HEAD)" --arg record "$(git rev-parse "${RECORD_REF:-HEAD}")" \
 		'{resolved_commit:$sha,record_commit:$record,record:.}' "$RECORD"
+	exit ;;
+"step tag-release --from HEAD --push --format json")
+	echo tag >>"$FIXTURE/writes"
+	git tag v1.0.0
 	exit ;;
 "run publish-release")
 	echo tag >>"$FIXTURE/writes"
@@ -430,3 +440,40 @@ jq --arg sha "$GITHUB_SHA" '.[0][0].merge_commit_sha=$sha | .[0][0].head.sha=$sh
 jq --arg tree "$(git rev-parse 'HEAD^{tree}')" '.tree.sha=$tree' "$tmp/original" >"$tmp/head"
 reject bash "$gate" publish
 grep -Fq 'advance the build counter once' "$tmp/error"
+
+# Use the real launch backlog, with a disposable fixture commit in place of
+# the pinned production commit. No network access or production tag changes.
+git checkout -q --detach "$sha^"
+git checkout "$sha" -- .
+cp "$root/.monochange/releases/3139d99a18b7ad49/release.json" "$RECORD"
+commit_main "large release"
+large="$GITHUB_SHA"
+jq --arg sha "$large" '.[0][0].merge_commit_sha=$sha | .[0][0].head.sha=$sha' \
+	"$tmp/authentic" >"$tmp/pr"
+jq --arg tree "$(git rev-parse 'HEAD^{tree}')" '.tree.sha=$tree' "$tmp/original" >"$tmp/head"
+git tag -d v1.0.0 >/dev/null
+echo '[[]]' >"$tmp/releases"
+: >"$tmp/writes"
+bash "$gate" publish
+[[ $(cat "$tmp/writes") == $'tag\nbounded' ]]
+
+commit_main "later main"
+export RECOVER_1_0_0=true
+pin=4c6263d06f3a6e617d470b47300ea79f408121e8
+check_group "release-publish-$pin"
+sed "s/$pin/$large/g" "$gate" >"$tmp/recover"
+: >"$tmp/writes"
+echo '[[]]' >"$tmp/releases"
+reject bash "$tmp/recover" publish # No recovery on push.
+export GITHUB_EVENT_NAME=workflow_dispatch
+reject bash "$gate" publish # Wrong tag for the production pin.
+git tag -d v1.0.0 >/dev/null
+reject bash "$tmp/recover" publish
+[[ ! -s $tmp/writes ]]
+git tag v1.0.0 "$large"
+bash "$tmp/recover" publish
+[[ $(git rev-parse HEAD) == "$large" ]]
+git checkout -q --detach "$GITHUB_SHA"
+bash "$tmp/recover" publish
+[[ $(cat "$tmp/writes") == bounded ]]
+echo "Large release, pinned manual recovery and idempotent retry passed."

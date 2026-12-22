@@ -84,7 +84,7 @@ impl Register {
 		let rules = endpoint == "transactionRule";
 		if !matches!(
 			m,
-			"list" | "get" | "lastUsedEnvelopeId" | "findMatchingEnvelope"
+			"list" | "get" | "lastUsedEnvelopeId" | "findMatchingEnvelope" | "suggest"
 		) {
 			if self.book(k)?.archived_at.is_some() {
 				return Err(invalid(if rules {
@@ -260,8 +260,75 @@ impl Register {
 			}
 		}
 	}
+	/// Rules the year's history points to: payees without a rule whose
+	/// categorised spending of the last year went at least four times in
+	/// five to one category, at least three times. The most used first, at
+	/// most five.
+	async fn suggest(&self, k: Book) -> Result<Value> {
+		let tx = &self.tx;
+		let ruled = TransactionRule::query()
+			.filter(|r| r.entity_id.eq(k))
+			.all(tx)
+			.await?
+			.into_iter()
+			.map(|r| r.payee_id)
+			.collect::<std::collections::BTreeSet<_>>();
+		let since = chrono::Utc::now() - chrono::Duration::days(365);
+		let rows = Transaction::query()
+			.filter(|t| t.entity_id.eq(k) & t.date.gte(since))
+			.all(tx)
+			.await?;
+		let payee_of = rows
+			.iter()
+			.filter_map(|t| t.payee_id.filter(|p| !ruled.contains(p)).map(|p| (t.id, p)))
+			.collect::<std::collections::BTreeMap<_, _>>();
+		// Each transaction's category is its largest categorised line, as
+		// "last used" reads it.
+		let mut largest = std::collections::BTreeMap::new();
+		let ids = payee_of.keys().copied().collect::<Vec<_>>();
+		for chunk in ids.chunks(500) {
+			for l in TransactionLine::query()
+				.filter(|l| l.transaction_id.in_list(chunk.to_vec()))
+				.all(tx)
+				.await?
+			{
+				let Some(env) = l.envelope_id else { continue };
+				let size = l.amount_minor.unsigned_abs();
+				let entry = largest.entry(l.transaction_id).or_insert((size, env));
+				if size > entry.0 {
+					*entry = (size, env);
+				}
+			}
+		}
+		let mut counts: std::collections::BTreeMap<Pid, std::collections::BTreeMap<Env, usize>> =
+			std::collections::BTreeMap::new();
+		for (t, (_, env)) in &largest {
+			if let Some(p) = payee_of.get(t) {
+				*counts.entry(*p).or_default().entry(*env).or_default() += 1;
+			}
+		}
+		let mut found = vec![];
+		for (p, envs) in counts {
+			let total: usize = envs.values().sum();
+			let Some((env, n)) = envs.into_iter().max_by_key(|(env, n)| (*n, std::cmp::Reverse(*env))) else {
+				continue;
+			};
+			if n >= 3 && n * 5 >= total * 4 {
+				found.push((n, p, env));
+			}
+		}
+		found.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
+		Ok(json!(found
+			.into_iter()
+			.take(5)
+			.map(|(n, p, env)| json!({"payeeId": p, "envelopeId": env, "count": n}))
+			.collect::<Vec<_>>()))
+	}
 	async fn rules(&self, k: Book, m: &str, v: &Value) -> Result<Value> {
 		let tx = &self.tx;
+		if m == "suggest" {
+			return self.suggest(k).await;
+		}
 		if m == "list" {
 			let rows = TransactionRule::query()
 				.filter(|r| r.entity_id.eq(k))

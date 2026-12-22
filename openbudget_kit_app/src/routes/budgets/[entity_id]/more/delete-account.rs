@@ -122,12 +122,22 @@ pub fn Page(route: &DeleteAccount, navigation: &Navigation) -> Element {
 		View()
 			.role(Role::ListItem)
 			.class("flex-row gap-2")
-			.child(Text("•").aria_hidden(true).class("text-base"))
+			.child(
+				Text("✕")
+					.aria_hidden(true)
+					.class("text-base font-bold")
+					.class(crate::theme::TEXT_OVERSPENT_PEN),
+			)
 			.child(Text(text.to_owned()).class("min-w-0 flex-1 text-base"))
 	};
 	let deleted = View()
-		.class("w-full gap-2")
-		.child(calm::section_heading(En.account_life_what_is_deleted_title()))
+		.class("w-full gap-3 px-4 py-4")
+		.child(
+			Text(En.account_life_delete_notice())
+				.class("w-full text-lg font-bold")
+				.class(crate::theme::TEXT_OVERSPENT_PEN),
+		)
+		.child(Text(En.account_life_what_is_deleted_title()).class("text-base font-bold"))
 		.child(
 			View()
 				.role(Role::List)
@@ -275,18 +285,18 @@ pub fn Page(route: &DeleteAccount, navigation: &Navigation) -> Element {
 	page(
 		View()
 			.class("w-full gap-6")
+			.child(crate::components::sketch::sticker(crate::theme::CORAL, 43, deleted))
 			.child(
-				Text(En.account_life_delete_notice())
-					.class("text-lg font-semibold")
-					.class(crate::theme::TEXT_OVERSPENT_PEN),
-			)
-			.child(deleted)
-			.child(Text(En.account_life_export_first()).class("text-base"))
-			.child(Text(En.account_life_delete_emailed()).class("text-base"))
-			.child(
-				Text(En.account_life_subscription_hint())
-					.class("text-base")
-					.class(crate::theme::TEXT_INK_2),
+				View()
+					.class("w-full gap-2")
+					.child(calm::section_heading(En.account_life_before_you_go()))
+					.child(Text(En.account_life_export_first()).class("w-full text-base"))
+					.child(Text(En.account_life_delete_emailed()).class("w-full text-base"))
+					.child(
+						Text(En.account_life_subscription_hint())
+							.class("w-full text-base")
+							.class(crate::theme::TEXT_INK_2),
+					),
 			)
 			.children(refused)
 			.child(action),
