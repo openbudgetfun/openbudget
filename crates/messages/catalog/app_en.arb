@@ -2708,7 +2708,7 @@
       }
     }
   },
-  "payeesTileDescription": "Rename, merge and defaults",
+  "payeesTileDescription": "Rename and merge",
   "payeesTitle": "Payees",
   "payeesWait": "Wait for the current change to finish.",
   "planOnlyChanges": "Only the categories this move changes, until it is made or put away.",
@@ -3094,7 +3094,7 @@
       }
     }
   },
-  "rulesTileDescription": "Categories filled in by payee",
+  "rulesTileDescription": "Fill categories for you",
   "rulesTitle": "Transaction rules",
   "rulesToggleFailed": "Couldn't update the rule. Try again.",
   "rulesToggleNamed": "Rule for {payee} is on",
@@ -3109,7 +3109,7 @@
   "rulesUnknownPayee": "Unknown payee",
   "rulesWait": "Wait for the current change to finish.",
   "spendingCutsTitle": "Cut spending",
-  "spendingCutsTileDescription": "Saved from spending, recurring charges and trims",
+  "spendingCutsTileDescription": "Savings against a baseline",
   "spendingCutsIntro": "Track monthly spending reductions against your baseline, spot recurring charges and possible duplicates, and mark which categories you enjoy.",
   "spendingCutsLoading": "Loading spending review…",
   "spendingCutsLoadFailed": "Could not load the spending review. Check your connection and try again.",

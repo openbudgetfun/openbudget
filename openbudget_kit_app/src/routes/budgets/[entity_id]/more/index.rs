@@ -526,7 +526,7 @@ fn destinations(navigation: &Navigation, entity_id: &str, books: bool, receipts:
 				View()
 					.role(Role::Navigation)
 					.aria_label("More screens")
-					.class("w-full grid grid-cols-2 gap-3 min-[1024px]:grid-cols-3")
+					.class("w-full grid grid-cols-2 gap-3 min-[1024px]:grid-cols-3 min-[1360px]:grid-cols-4")
 					.child(tile(
 						"Goals",
 						"Targets and savings",
