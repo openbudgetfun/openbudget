@@ -348,23 +348,22 @@ impl Shell<'_> {
 		};
 		let mut link = navigation_link(self.navigation, route, label)
 			.class(mode.classes())
-			.class(if selected { TEXT_INK } else { TEXT_INK_2 })
-			.class(HOVER_BG_MIST_2);
+			.class(if selected { TEXT_INK } else { TEXT_INK_2 });
 
 		let key = (mode, label);
 		if let Some(current) = current {
-			link = link
-				.aria_current(current)
-				.class(tone_class("bg", hue.wash))
-				.class("rounded-lg");
+			link = link.aria_current(current);
 		}
 		// The current section is framed in the sidebar and rail, and that
-		// frame shows its focus; a tab, or a section not current, draws a
-		// frame only for focus.
-		link = if current.is_some() && mode != NavMode::Tab {
-			framed_link(link, hue.pen, None, 11, key)
+		// frame holds its colour and shows its focus; a tab, or a section not
+		// current, draws a frame only for focus.
+		link = if selected && mode != NavMode::Tab {
+			framed_link(link, hue.pen, Some(hue.wash), 11, key)
 		} else {
-			focus_framed(link, 11, key)
+			if selected {
+				link = link.class(tone_class("bg", hue.wash)).class("rounded-lg");
+			}
+			focus_framed(link.class(HOVER_BG_MIST_2), 11, key)
 		};
 
 		link.child(icon.draw(size, icon_ink)).child(
@@ -484,10 +483,9 @@ impl Shell<'_> {
 		match mode {
 			NavMode::Sidebar => {
 				framed_link(
-					link.class("relative min-h-12 flex-row items-center gap-2 px-3 py-2")
-						.class(BG_PAPER),
+					link.class("relative min-h-12 flex-row items-center gap-2 px-3 py-2"),
 					CONTROL,
-					None,
+					Some(PAPER),
 					15,
 					(NavMode::Sidebar, name),
 				)
@@ -526,6 +524,7 @@ impl Shell<'_> {
 					15,
 					(NavMode::Tab, name),
 				)
+				.child(nest::small_mark("size-6"))
 				.child(calm::one_line(
 					name.to_owned(),
 					calm::Line::Body,
@@ -643,9 +642,10 @@ impl Shell<'_> {
 			.test_id("budget-rail")
 			.class(SIDE)
 			.class(if collapsed { "" } else { self.rail_classes() })
-			.class("h-full w-[84px] shrink-0 gap-2 px-1.5 pt-2")
+			.class("h-full w-[84px] shrink-0 gap-2 px-1.5 pt-4")
 			.class(BG_SIDEBAR)
 			.child(calm::column_rule(calm::Rule::Light))
+			.child(nest::small_mark("size-9 self-center"))
 			.child(self.switcher(NavMode::Rail))
 			.child(self.jot_item(NavMode::Rail, FocusRequest::new()))
 			.child(
@@ -665,7 +665,7 @@ impl Shell<'_> {
 	fn sidebar(&self) -> Element {
 		View()
 			.test_id("budget-sidebar")
-			.class("h-full w-[256px] shrink-0 gap-2 pt-2 min-[1600px]:w-[272px]")
+			.class("h-full w-[256px] shrink-0 gap-3 pt-4 min-[1600px]:w-[272px]")
 			.class(self.sidebar_classes())
 			.class(BG_SIDEBAR)
 			.child(calm::column_rule(calm::Rule::Light))

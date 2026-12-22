@@ -484,6 +484,34 @@ fn the_switcher_names_the_budget_in_the_room_it_has() {
 	assert_eq!(monogram(""), "B");
 }
 
+/// Every layout opens with the logo, clear of the budget it stands beside:
+/// before the name on a phone, above the initials in the rail and above the
+/// switcher in the sidebar.
+#[test]
+fn every_layout_opens_with_the_logo() {
+	let (mut tester, _) = mount(390.0);
+	let mark = Finder::test_id("brand-mark");
+	let frame = |tester: &WidgetTester, finder: &Finder| tester.get(finder).unwrap().frame;
+
+	let logo = frame(&tester, &mark);
+	let name = tester.get_by_text("Test studio").unwrap().frame;
+	assert_eq!((logo.width, logo.height), (24.0, 24.0));
+	assert!(logo.x + logo.width < name.x, "{logo:?} {name:?}");
+
+	tester.resize(700.0, 1000.0).unwrap();
+	let logo = frame(&tester, &mark);
+	let rail = frame(&tester, &Finder::test_id("budget-rail"));
+	let initials = tester.get_by_text("TS").unwrap().frame;
+	assert_eq!(logo.x + logo.width / 2.0, rail.x + rail.width / 2.0);
+	assert!(logo.y + logo.height < initials.y, "{logo:?} {initials:?}");
+
+	tester.resize(1440.0, 1000.0).unwrap();
+	let logo = frame(&tester, &mark);
+	let name = tester.get_by_text("Test studio").unwrap().frame;
+	assert!(logo.y >= 16.0, "{logo:?}");
+	assert!(logo.y + logo.height < name.y, "{logo:?} {name:?}");
+}
+
 /// A page with its own fixed header, like the journal editor's, scrolls
 /// below that header, which takes the hairline instead of the shell's.
 #[test]
