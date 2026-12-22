@@ -724,9 +724,17 @@ pub(crate) fn jump(month: &BudgetMonth, selection: &Selection) -> Element {
 				row.envelope.name.clone(),
 				row.available_minor,
 				plan_table::state(row),
+				row.envelope.category_id.clone(),
 			))
 		})
 		.collect();
+	let group_name = |id: &str| {
+		month
+			.categories
+			.iter()
+			.find(|group| group.id.as_deref() == Some(id))
+			.map(|group| group.name.clone())
+	};
 	let go = {
 		let select = selection.clone();
 		move |id: &str| {
@@ -741,6 +749,7 @@ pub(crate) fn jump(month: &BudgetMonth, selection: &Selection) -> Element {
 		}
 	};
 	let first = rows.first().map(|(id, ..)| id.clone());
+	let mut previous_group: Option<String> = None;
 	let currency = month.currency_code.clone();
 	let follow = go.clone();
 	let field = crate::components::calm_forms::submits(
@@ -778,12 +787,23 @@ pub(crate) fn jump(month: &BudgetMonth, selection: &Selection) -> Element {
 				.class("text-sm max-[599px]:hidden")
 				.class(TEXT_INK_3),
 		)
-		.children(rows.into_iter().enumerate().map(|(index, (id, label, available, state))| {
+		.children(rows.into_iter().enumerate().map(|(index, (id, label, available, state, group))| {
+			// The plan's groups head the list, as they do on the Plan.
+			let heading = (previous_group.as_deref() != Some(group.as_str()))
+				.then(|| group_name(&group))
+				.flatten()
+				.map(|name| {
+					Text(name)
+						.role(leptoskit::native::Role::Heading)
+						.class("px-2 pt-2 text-[0.8125rem] font-bold")
+						.class(TEXT_INK_3)
+				});
+			previous_group = Some(group);
 			let go = go.clone();
 			let first = index == 0;
 			let (badge, words) = hues.get(&label).copied().unwrap_or_else(|| hue_for(&label)).badge();
 			let initial = tile_marks.get(label.as_str()).cloned().unwrap_or_default();
-			Pressable(label.clone())
+			let row = Pressable(label.clone())
 				.class("relative min-h-11 flex-row items-center gap-3 rounded-lg px-2 py-1")
 				.class(HOVER_BG_MIST_2)
 				// The match Enter opens wears the hover wash, so the hint
@@ -811,7 +831,8 @@ pub(crate) fn jump(month: &BudgetMonth, selection: &Selection) -> Element {
 							_ => TEXT_INK_2,
 						}),
 				)
-				.on_press(move || go(&id))
+				.on_press(move || go(&id));
+			View().class("w-full gap-0").children(heading).child(row)
 		}));
 	let close = selection.clone();
 	tall_sheet(
