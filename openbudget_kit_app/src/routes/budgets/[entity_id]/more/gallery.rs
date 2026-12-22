@@ -580,15 +580,14 @@ pub(crate) fn look_at(
 fn fade(hue: Hue) -> Element {
 	let band = |opacity: &str| {
 		View()
-			.class("h-3 w-full")
+			.class("h-2 w-full")
 			.class(opacity)
 			.class(tone_class("bg", hue.wash))
 	};
 	View()
 		.class("absolute inset-x-0 bottom-0 w-full")
-		.child(band("opacity-30"))
-		.child(band("opacity-60"))
-		.child(band("opacity-90"))
+		.child(band("opacity-40"))
+		.child(band("opacity-75"))
 		.child(band("opacity-100"))
 }
 
