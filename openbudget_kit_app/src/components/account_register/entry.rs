@@ -1646,7 +1646,7 @@ impl Entry {
 					.on_press(move || close_button.close_sheet()),
 			);
 		let panel = View()
-			.class("gap-2")
+			.class("gap-2 pb-6")
 			.children(
 				crate::services::live::observe(
 					&self.ledger.ctx.route.entity_id,
@@ -1659,11 +1659,24 @@ impl Entry {
 			.child(
 				Pressable(format!("Amount {digits}"))
 					.id("register-amount-display")
-					.class("min-h-11 flex-row items-center justify-between")
+					.class("min-h-11 items-center justify-center")
 					.aria_expanded(keypad.get())
 					.test_id("register-draft-amount")
-					.child(Text(digits).class(DISPLAY).class(FIGURES).class("text-3xl"))
-					.child(Icon::Down.draw("size-4", INK_3))
+					// The amount is the hero: large, centred, and in the colour
+					// of money going out or coming in once there is one.
+					.child(
+						Text(digits)
+							.class(DISPLAY)
+							.class(FIGURES)
+							.class("text-4xl")
+							.class(if draft.amount.is_empty() {
+								leptoskit_skribble::ink::tone_class("text", INK_3)
+							} else if draft.inflow {
+								leptoskit_skribble::ink::tone_class("text", crate::theme::MINT.pen)
+							} else {
+								leptoskit_skribble::ink::tone_class("text", crate::theme::CORAL.pen)
+							}),
+					)
 					.on_key(move |key| {
 						if let Some(inflow) = sign(key) {
 							amount_key.change(|draft| draft.inflow = inflow);

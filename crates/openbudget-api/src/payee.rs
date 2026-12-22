@@ -122,6 +122,19 @@ impl Client {
 		)
 		.await
 	}
+	pub async fn suggest_transaction_rules(
+		&self,
+		token: &str,
+		entity_id: &str,
+	) -> Result<Vec<crate::RuleSuggestion>, Error> {
+		self.call(
+			"transactionRule",
+			"suggest",
+			&json!({"entityId":entity_id}),
+			Some(token),
+		)
+		.await
+	}
 	pub async fn list_transaction_rules(
 		&self,
 		token: &str,

@@ -256,12 +256,29 @@ pub fn Page(route: &FinesAndFees, navigation: &Navigation) -> Element {
 			let screen = screen.clone();
 			calm::error_retry(En.notices_load_failed(), move || screen.load())
 		}
+		// Nothing tracked is good news: a calm mint page with the scan
+		// inside it and what a letter will show, never a warning.
 		_ if state.notices.is_empty() => {
-			calm::empty_card(
-				crate::components::ledger_icons::Icon::Alert,
-				crate::theme::CORAL,
+			use crate::components::ledger_icons::Icon;
+			let session = session.clone();
+			let navigation = navigation.clone();
+			calm::empty_hero(
+				Icon::Camera,
+				crate::theme::MINT,
+				En.notices_empty_headline(),
 				En.notices_empty(),
-				None,
+				Some(
+					crate::components::sketch::SketchPrimary(En.notices_scan())
+						.class("self-start")
+						.on_press(move || {
+							intake::pick(&session, &navigation, intake::Source::Camera, None);
+						}),
+				),
+				&[
+					(Icon::Recurring, "Every date", "The reply and payment dates, with a reminder"),
+					(Icon::Wallet, "What it costs", "The price now and what paying early keeps"),
+					(Icon::Check, "What to do", "The next step for each letter"),
+				],
 			)
 		}
 		_ => View()
@@ -294,9 +311,9 @@ pub fn Page(route: &FinesAndFees, navigation: &Navigation) -> Element {
 				)
 				.child(
 					View()
-						.class("flex-row flex-wrap items-center gap-3")
+						.class("flex-row flex-wrap items-center gap-3 pr-1")
 						.child(guide)
-						.child(scan),
+						.children((!state.notices.is_empty()).then_some(scan)),
 				),
 		);
 	let content = View()

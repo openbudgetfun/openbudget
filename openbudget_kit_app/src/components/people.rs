@@ -639,7 +639,7 @@ pub(crate) fn sheet(
 		.child(
 			Text(
 				"Everyone here sees this budget and nothing else of yours. Each person's \
-				 conversations with the Money guide stay their own.",
+				 conversations with the Money Guide stay their own.",
 			)
 			.class("text-sm")
 			.class(crate::theme::TEXT_INK_2),

@@ -664,7 +664,7 @@ async fn ready_private(api: &mut Fixture) -> (WidgetTester, Navigation) {
 
 fn private_guide() -> Value {
 	json!({
-		"systemMessagesJson": json!([{"role": "system", "content": "You are the Money guide."}]).to_string(),
+		"systemMessagesJson": json!([{"role": "system", "content": "You are the Money Guide."}]).to_string(),
 		"toolsJson": json!([{"type": "function", "function": {"name": "get_budget_month"}}]).to_string(),
 		"canPropose": true,
 		"model": "deepseek-v4-1-flash"

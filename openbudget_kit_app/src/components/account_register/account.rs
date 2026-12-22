@@ -515,9 +515,7 @@ pub(super) fn sheet(ctx: &Context, account: Option<&Account>) -> Element {
 			let by_value = account.balance_source == "valuations";
 			let kind = kind_name(&account.kind);
 			delete = Some(deletion(ctx, account, &id, busy, error));
-			form = form
-				.child(notes(ctx, &id, draft))
-				.child(Text(En.tracking_adjustment()).class("text-sm"));
+			let notes = notes(ctx, &id, draft);
 			// The account itself, in its own colour, as on the overview.
 			let hue = crate::theme::hue_for(&account.name);
 			let on = crate::theme::OPENBUDGET.on(hue.wash);
@@ -563,9 +561,7 @@ pub(super) fn sheet(ctx: &Context, account: Option<&Account>) -> Element {
 				&account.currency_code,
 			);
 			let control = if can_close {
-				calm::action(label)
-					.class("self-start")
-					.class(tone_class("text", danger.pen))
+				if reopen { calm::action(label) } else { calm::danger_action(label) }
 					.unavailable(busy.get().then_some(SAVING))
 					.on_press(move || {
 						run(
@@ -633,9 +629,19 @@ pub(super) fn sheet(ctx: &Context, account: Option<&Account>) -> Element {
 						})
 						.class("text-sm"),
 					)
-					.child(control),
+					.child(control)
+					.children(delete.take().map(|delete| {
+						View()
+							.class("gap-2")
+							.child(calm::rule(calm::Rule::Light))
+							.child(delete)
+					})),
 			);
-			form = form.child(facts);
+			// The balance first, then how to change it, then the notes.
+			form = form
+				.child(facts)
+				.child(Text(En.tracking_adjustment()).class("text-sm"))
+				.child(notes);
 		}
 	} else {
 		let code = openbudget_money::normalize_currency_code(&current.currency);
@@ -1063,7 +1069,7 @@ fn deletion(
 ) -> Element {
 	let confirm = remember_keyed(&(ctx.session.generation(), id), || false);
 	if !confirm.get() {
-		return calm::action(En.tracking_delete())
+		return calm::danger_action(En.tracking_delete())
 			.unavailable(busy.get().then_some(SAVING))
 			.on_press(move || confirm.set(true));
 	}
@@ -1079,7 +1085,7 @@ fn deletion(
 	let id = id.to_owned();
 	panel = panel.child(Text(En.tracking_warning()));
 	panel.child(
-		calm::action(En.tracking_confirm())
+		calm::danger_action(En.tracking_confirm())
 			.unavailable(busy.get().then_some(SAVING))
 			.on_press(move || {
 				if busy.get_untracked() {

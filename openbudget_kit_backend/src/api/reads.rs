@@ -92,6 +92,7 @@ fn scope(endpoint: &str, method: &str) -> Option<Scope> {
 			"account" | "category" | "envelope" | "envelopeGoal" | "payee" | "transaction" | "transactionRule",
 			"list",
 		)
+		| ("transactionRule", "suggest")
 		| ("budget", "getMonth" | "open" | "listTemplates")
 		| ("report", "spending" | "monthSummaries" | "ageOfMoney")
 		| ("ledger", "listAccounts" | "listJournals" | "trialBalance") => Some(Scope::Named),

@@ -277,3 +277,46 @@ async fn when_a_rule_is_created_later_then_history_keeps_its_old_coding() {
 	assert_eq!(f.add(v).await["lines"][0]["envelopeId"], json!(env));
 	f.check().await;
 }
+#[tokio::test]
+async fn suggest_offers_payees_whose_year_went_to_one_category() {
+	let f = Fixture::new().await;
+	let a = f.a;
+	let k = f.k;
+	let env = f.env;
+	let second = envelope(f.db(), k).await;
+	let recent = (chrono::Utc::now() - chrono::Duration::days(10))
+		.format("%Y-%m-%d")
+		.to_string();
+	let old = (chrono::Utc::now() - chrono::Duration::days(500))
+		.format("%Y-%m-%d")
+		.to_string();
+	let cafe = f.payee("Cafe").await;
+	let mixed = f.payee("Mixed").await;
+	let ruled = f.payee("Ruled").await;
+	let twice = f.payee("Twice").await;
+	let gone = f.payee("Long ago").await;
+	let add = async |p: &Value, env: Id<Envelope>, date: &str| {
+		f.add(with(
+			paid(a, p, -1000),
+			json!({"date": date, "lines": [coded(-1000, env)]}),
+		))
+		.await;
+	};
+	for _ in 0..4 {
+		add(&cafe, env, &recent).await;
+		add(&ruled, env, &recent).await;
+		add(&gone, env, &old).await;
+	}
+	add(&cafe, second, &recent).await;
+	for _ in 0..2 {
+		add(&mixed, env, &recent).await;
+		add(&mixed, second, &recent).await;
+		add(&twice, second, &recent).await;
+	}
+	f.rule(&ruled).await;
+	assert_eq!(
+		f.ok(R, "suggest", json!({"entityId": k})).await,
+		json!([{"payeeId": cafe, "envelopeId": env, "count": 4}])
+	);
+	f.check().await;
+}

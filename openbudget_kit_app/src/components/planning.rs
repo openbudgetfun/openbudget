@@ -202,6 +202,31 @@ fn input_boxed(
 	entry_form::field(label, field, error, seed)
 }
 
+/// An amount field with the currency symbol before it and an example
+/// figure while it is empty.
+#[inline(never)]
+pub(crate) fn money_input(
+	label: &str,
+	value: &str,
+	currency: &str,
+	example: &str,
+	keyboard: Keyboard,
+	seed: i64,
+	on_change: impl Fn(String) + Send + Sync + 'static,
+) -> Element {
+	let field = TextInput()
+		.keyboard(keyboard)
+		.placeholder(example.to_owned())
+		.value(value.to_owned())
+		.on_change(move |text| on_change(text.to_owned()));
+	crate::components::sketch::labeled_money_editor(
+		label,
+		&openbudget_money::currency_symbol_for_code(currency),
+		field,
+		seed,
+	)
+}
+
 #[inline]
 pub(crate) fn input(
 	label: &str,
@@ -339,6 +364,15 @@ pub(crate) fn labelled_wrap_radios(
 	labelled(
 		label,
 		radio_list_vec(label, "flex-row flex-wrap gap-x-4", options.into_iter().collect()),
+	)
+}
+
+/// Tiles in one row on a wide screen and two by two on a phone.
+#[inline(never)]
+pub(crate) fn labelled_tiles(label: &str, options: Vec<calm_forms::Choice>) -> Element {
+	labelled(
+		label,
+		radio_list_vec(label, "w-full flex-row flex-wrap gap-3", options),
 	)
 }
 

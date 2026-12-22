@@ -12,7 +12,9 @@ use leptoskit::native::Keyboard;
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
 use leptoskit_router::Route;
+use leptoskit_skribble::ink::tone_class;
 use openbudget_api::BudgetMonth;
+use openbudget_api::RuleSuggestion;
 use openbudget_api::TransactionRule;
 use openbudget_messages::En;
 use openbudget_messages::Messages;
@@ -34,6 +36,21 @@ use crate::services::entity_today;
 use crate::services::session;
 use crate::services::tasks;
 use crate::theme::GUTTER;
+
+#[cfg(test)]
+thread_local! {
+	/// Tests opt in to the suggestions read: the fakes of other tests
+	/// answer each request in turn.
+	pub(crate) static READS_SUGGESTIONS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Whether the screen asks for rules the history points to.
+fn reads_suggestions() -> bool {
+	#[cfg(test)]
+	return READS_SUGGESTIONS.get();
+	#[cfg(not(test))]
+	true
+}
 
 #[derive(Route, Clone, Debug, PartialEq)]
 pub struct Rules {
@@ -129,6 +146,8 @@ enum Sheet {
 #[derive(Clone, Default)]
 struct State {
 	rules: Vec<TransactionRule>,
+	/// Rules the year's history points to, read beside the rules.
+	suggestions: Vec<RuleSuggestion>,
 	/// Each payee's ID and name.
 	payees: Vec<(String, String)>,
 	categories: Categories,
@@ -165,7 +184,7 @@ impl Screen {
 		tasks::spawn(async move {
 			let entity = screen.route.entity_id.clone();
 			let session = &screen.session;
-			let (rules, payees, month) = futures::join!(
+			let (rules, payees, month, suggestions) = futures::join!(
 				session.request(|client, token| {
 					let entity = entity.clone();
 					async move { client.list_transaction_rules(&token, &entity).await }
@@ -188,6 +207,18 @@ impl Screen {
 						None => None,
 					}
 				},
+				async {
+					if !reads_suggestions() {
+						return None;
+					}
+					session
+						.request(|client, token| {
+							let entity = entity.clone();
+							async move { client.suggest_transaction_rules(&token, &entity).await }
+						})
+						.await
+						.ok()
+				},
 			);
 			if !screen.active() {
 				return;
@@ -209,6 +240,9 @@ impl Screen {
 				}
 				if let Some(month) = month {
 					state.categories = Categories::from_month(&month);
+				}
+				if let Some(suggestions) = suggestions {
+					state.suggestions = suggestions;
 				}
 			});
 		});
@@ -266,6 +300,29 @@ impl Screen {
 					client
 						.create_transaction_rule(&token, &entity, &payee, &category)
 						.await
+				}
+			},
+		);
+	}
+
+	/// Adds every suggestion in one go, stopping at the first refusal.
+	fn create_all(&self, pairs: Vec<(String, String)>) {
+		let entity = self.route.entity_id.clone();
+		self.write(
+			En.rules_created_all(),
+			En.rules_create_failed(),
+			move |client, token| {
+				let (entity, pairs) = (entity.clone(), pairs.clone());
+				async move {
+					let mut made = None;
+					for (payee, category) in &pairs {
+						made = Some(
+							client
+								.create_transaction_rule(&token, &entity, payee, category)
+								.await?,
+						);
+					}
+					made.ok_or(openbudget_api::Error::InvalidPayload)
 				}
 			},
 		);
@@ -350,7 +407,7 @@ pub fn Page(route: &Rules, navigation: &Navigation) -> Element {
 		.child(back.class("self-start"))
 		.child(
 			View()
-				.class("w-full flex-row flex-wrap items-start justify-between gap-x-6 gap-y-2")
+				.class("w-full flex-row flex-wrap items-start justify-between gap-x-6 gap-y-4")
 				.child(
 					View()
 						.class("min-w-0 flex-1 gap-1")
@@ -370,11 +427,25 @@ pub fn Page(route: &Rules, navigation: &Navigation) -> Element {
 			let screen = screen.clone();
 			calm::error_retry(En.rules_load_failed(), move || screen.load())
 		}
-		_ if state.rules.is_empty() => {
-			calm::empty_card(Icon::Check, crate::theme::INDIGO, En.rules_empty(), None)
+		// With suggestions, they are the empty state: a short line says
+		// there are no rules yet and the cards offer the first ones.
+		_ if state.rules.is_empty() => match suggested(&screen, &state) {
+			Some(cards) => View()
+				.class("w-full gap-4")
 				.test_id("rule-list-empty")
-		}
-		_ => list(&screen, &state),
+				.child(
+					Text(En.rules_empty())
+						.class("w-full text-base")
+						.class(crate::theme::TEXT_INK_2),
+				)
+				.child(cards),
+			None => calm::empty_card(Icon::Pen, crate::theme::INDIGO, En.rules_empty(), None)
+				.test_id("rule-list-empty"),
+		},
+		_ => View()
+			.class("w-full gap-4")
+			.children(suggested(&screen, &state))
+			.child(list(&screen, &state)),
 	};
 	let notice = state
 		.notice
@@ -402,6 +473,86 @@ pub fn Page(route: &Rules, navigation: &Navigation) -> Element {
 			),
 		)
 		.children(sheet)
+}
+
+/// Suggestions whose payee and category can both be named: one sticker per
+/// rule, each added with a tap, and all of them at once.
+fn suggested(screen: &Screen, state: &State) -> Option<Element> {
+	let known = state
+		.suggestions
+		.iter()
+		.filter(|s| !state.rules.iter().any(|r| r.payee_id == s.payee_id))
+		.filter_map(|s| {
+			let payee = state.payees.iter().find(|(id, _)| *id == s.payee_id)?.1.clone();
+			let category = state.categories.name(&s.envelope_id)?.to_owned();
+			Some((s.clone(), payee, category))
+		})
+		.collect::<Vec<_>>();
+	if known.is_empty() {
+		return None;
+	}
+	let wait = state.busy.then_some(En.payees_wait());
+	let cards = known.iter().enumerate().map(|(index, (s, payee, category))| {
+		let add = {
+			let screen = screen.clone();
+			let (p, c) = (s.payee_id.clone(), s.envelope_id.clone());
+			calm::action(En.rules_add_one())
+				.aria_label(En.rules_add_for(payee))
+				.unavailable(wait)
+				.on_press(move || screen.create(p.clone(), c.clone()))
+		};
+		let (fill, ink) = crate::theme::hue_for(category).badge();
+		let face = View()
+			.class("w-full gap-2 px-4 py-3")
+			.child(
+				View()
+					.class("w-full flex-row flex-wrap items-center gap-2")
+					.child(Text(payee.clone()).class("text-base font-bold"))
+					.child(Icon::ArrowRight.draw("size-4 shrink-0", crate::theme::INK_3))
+					.child(
+						Text(category.clone())
+							.class("rounded-md px-2 py-0.5 text-[0.8125rem] font-semibold")
+							.class(tone_class("bg", fill))
+							.class(tone_class("text", ink)),
+					),
+			)
+			.child(
+				Text(En.rules_suggestion_count(s.count as i64))
+					.class("text-sm")
+					.class(crate::theme::TEXT_INK_2),
+			)
+			.child(add.class("self-start"));
+		crate::components::sketch::tall_sticker(crate::theme::INDIGO, 61 + index as i64, face)
+	});
+	let pairs = known
+		.iter()
+		.map(|(s, _, _)| (s.payee_id.clone(), s.envelope_id.clone()))
+		.collect::<Vec<_>>();
+	let all = {
+		let screen = screen.clone();
+		crate::components::sketch::SketchButton(En.rules_add_all(known.len() as i64))
+			.class("self-start min-[600px]:w-auto")
+			.unavailable(wait)
+			.on_press(move || screen.create_all(pairs.clone()))
+	};
+	Some(
+		View()
+			.role(Role::Group)
+			.aria_label(En.rules_suggested_title())
+			.class("w-full gap-3")
+			.child(calm::section_heading(En.rules_suggested_title()))
+			.child(
+				Text(En.rules_suggested_hint())
+					.class("text-sm")
+					.class(crate::theme::TEXT_INK_2),
+			)
+			.child(
+				View()
+					.class("w-full gap-3 min-[900px]:grid min-[900px]:grid-cols-2")
+					.children(cards),
+			)
+			.children((known.len() > 1).then_some(all)),
+	)
 }
 
 fn list(screen: &Screen, state: &State) -> Element {
