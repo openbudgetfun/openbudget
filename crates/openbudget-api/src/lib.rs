@@ -21,6 +21,7 @@ mod goals;
 mod guide;
 mod household;
 mod imagine;
+mod kept;
 mod members;
 mod notices;
 mod payee;
@@ -34,6 +35,7 @@ mod reports;
 mod url_parse;
 mod wallet;
 use std::fmt;
+use std::sync::Arc;
 
 pub use account_lifecycle::*;
 pub use accounts::*;
@@ -49,6 +51,7 @@ pub use goals::*;
 pub use guide::*;
 pub use household::*;
 pub use imagine::*;
+pub use kept::Clock;
 pub use members::*;
 pub use notices::*;
 pub use plaid::*;
@@ -281,6 +284,16 @@ pub struct BudgetMonth {
 	pub envelopes: Vec<EnvelopeMonth>,
 }
 
+/// What the Plan screen opens with, in one reply.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OpenedPlan {
+	pub entity: Entity,
+	/// The budget month in progress in the budget's time zone.
+	pub current_month: i32,
+	pub plan: BudgetMonth,
+}
+
 /// An absolute monthly allocation in the entity's base minor units.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -443,6 +456,7 @@ pub struct AgentMessage {
 pub struct Client {
 	base_url: url_parse::BaseUrl,
 	wire_format: WireFormat,
+	kept: Option<kept::KeptReads>,
 	#[cfg(not(target_arch = "wasm32"))]
 	http: reqwest::Client,
 	#[cfg(all(target_arch = "wasm32", feature = "browser"))]
@@ -514,6 +528,22 @@ impl Client {
 		self
 	}
 
+	/// Returns a copy of this client that keeps the answers to a budget's
+	/// reads while [`Client::budget_changes`] shows it has not changed, and
+	/// shares them with its clones. `clock` tells how old they are.
+	#[must_use]
+	pub fn keeping_reads(mut self, clock: Clock) -> Self {
+		self.kept = Some(kept::KeptReads::new(clock));
+		self
+	}
+
+	/// Forgets every kept answer, for when the account changes.
+	pub fn forget_reads(&self) {
+		if let Some(kept) = &self.kept {
+			kept.forget();
+		}
+	}
+
 	/// Returns the wire format used for outgoing requests.
 	#[must_use]
 	pub fn wire_format(&self) -> WireFormat {
@@ -536,6 +566,7 @@ impl Client {
 			Ok(Self {
 				base_url,
 				wire_format,
+				kept: None,
 				http,
 			})
 		}
@@ -552,6 +583,7 @@ impl Client {
 			Ok(Self {
 				base_url,
 				wire_format,
+				kept: None,
 				http: Some(http),
 				#[cfg(feature = "leptoskit-guest")]
 				guest: None,
@@ -574,6 +606,7 @@ impl Client {
 		Ok(Self {
 			base_url,
 			wire_format: WireFormat::Lkw,
+			kept: None,
 			#[cfg(feature = "browser")]
 			http: None,
 			guest: Some(guest),
@@ -594,7 +627,7 @@ impl Client {
 		let value = self
 			.call_value(endpoint, method, &normalized, token)
 			.await?;
-		serde_json::from_value(value).map_err(|_| Error::InvalidPayload)
+		T::deserialize(&*value).map_err(|_| Error::InvalidPayload)
 	}
 
 	async fn call_value(
@@ -603,11 +636,23 @@ impl Client {
 		method: &str,
 		args: &serde_json::Value,
 		token: Option<&str>,
-	) -> Result<serde_json::Value, Error> {
+	) -> Result<Arc<serde_json::Value>, Error> {
+		let asked = match &self.kept {
+			Some(kept) => match kept.ask(endpoint, method, args, token) {
+				Some(Ok(value)) => return Ok(value),
+				Some(Err(asked)) => Some((kept, asked)),
+				None => None,
+			},
+			None => None,
+		};
 		let (content_type, bytes) = self
 			.request_value(endpoint, method, args, token)
 			.await?;
-		decode_payload_value(content_type.as_deref(), &bytes)
+		let value = Arc::new(decode_payload_value(content_type.as_deref(), &bytes)?);
+		if let Some((kept, asked)) = asked {
+			kept.keep(asked, value.clone());
+		}
+		Ok(value)
 	}
 
 	async fn request<A: Serialize + ?Sized>(
@@ -631,6 +676,10 @@ impl Client {
 		normalized: &serde_json::Value,
 		token: Option<&str>,
 	) -> Result<(Option<String>, Vec<u8>), Error> {
+		let _writing = self
+			.kept
+			.as_ref()
+			.and_then(|kept| kept.writing(endpoint, method));
 		let url = self.base_url.join_rpc(endpoint, method)?;
 		let (req_content_type, accept, payload) = match self.wire_format {
 			WireFormat::Lkw => {
@@ -956,6 +1005,23 @@ impl Client {
 			return Err(Error::InvalidPayload);
 		}
 		Ok(entity)
+	}
+
+	/// Reads a budget with its plan for `month`, or for the month in progress
+	/// by the server's clock without one.
+	pub async fn open_plan(
+		&self,
+		token: &str,
+		entity_id: &str,
+		month: Option<i32>,
+	) -> Result<OpenedPlan, Error> {
+		self.call(
+			"budget",
+			"open",
+			&serde_json::json!({"entityId": entity_id, "month": month}),
+			Some(token),
+		)
+		.await
 	}
 
 	pub async fn budget_month(

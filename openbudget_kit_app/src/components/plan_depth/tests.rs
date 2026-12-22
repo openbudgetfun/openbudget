@@ -28,14 +28,15 @@ use crate::test_api::*;
 
 const SHOWN: i32 = 202612;
 
-fn summary_row(month: i32) -> Value {
-	json!([{"entity": {
+/// What the Plan opens with when `current` is the month in progress.
+fn opened(current: i32, plan: Value) -> Value {
+	json!({"entity": {
 		"id": "home", "ownerId": "test-user", "name": "Home", "kind": "individual",
 		"countryCode": "GB", "baseCurrencyCode": "GBP", "timeZone": "Europe/London",
 		"accountingMode": "envelope", "fiscalYearEndMonth": 12, "fiscalYearEndDay": 31,
 		"includeInNetWorth": true, "sortOrder": 0,
 		"createdAt": "2026-01-01T00:00:00.000Z", "updatedAt": "2026-01-01T00:00:00.000Z"
-	}, "month": month}])
+	}, "currentMonth": current, "plan": plan})
 }
 
 fn group(id: &str, name: &str, order: i32, hidden: bool) -> Value {
@@ -88,20 +89,17 @@ fn parsed(value: Value) -> BudgetMonth {
 	serde_json::from_value(value).unwrap()
 }
 
-/// Opens the Plan on December 2026 and answers its two reads.
+/// Opens the Plan on December 2026 and answers its one read.
 async fn open(api: &mut Fixture, route: Plan) -> (WidgetTester, crate::routes::Navigation) {
 	let (mut tester, navigation) = mount(api.session.clone(), route);
 	resize(&mut tester, 390.0, 2200.0);
-	api.expect("entity/listSummaries", Some("test-token"), json!({}))
-		.await
-		.reply(summary_row(SHOWN));
 	api.expect(
-		"budget/getMonth",
+		"budget/open",
 		Some("test-token"),
-		json!({"entityId": "home", "month": SHOWN}),
+		json!({"entityId": "home", "month": null}),
 	)
 	.await
-	.reply(month(SHOWN, 120_000));
+	.reply(opened(SHOWN, month(SHOWN, 120_000)));
 	wait_for(&mut tester, "Clothing").await;
 	(tester, navigation)
 }

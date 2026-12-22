@@ -323,19 +323,15 @@ impl Report {
 }
 
 /// The budget's currency and own month, from the server, so every platform
-/// agrees on what "this month" is.
+/// agrees on what "this month" is. It is what the Plan screen opens with,
+/// so coming from there it is already at hand.
 async fn read_budget(client: Client, token: String, entity_id: String) -> Result<Budget, Error> {
-	let summary = client
-		.list_entity_summaries(&token)
-		.await?
-		.into_iter()
-		.find(|summary| summary.entity.id.as_deref() == Some(entity_id.as_str()))
-		.ok_or(Error::InvalidPayload)?;
+	let opened = client.open_plan(&token, &entity_id, None).await?;
 	Ok(Budget {
-		currency: summary.entity.base_currency_code.clone(),
-		current: month_of(summary.month).ok_or(Error::InvalidPayload)?,
-		time_zone: summary.entity.time_zone.clone(),
-		entity: summary.entity,
+		currency: opened.entity.base_currency_code.clone(),
+		current: month_of(opened.current_month).ok_or(Error::InvalidPayload)?,
+		time_zone: opened.entity.time_zone.clone(),
+		entity: opened.entity,
 	})
 }
 

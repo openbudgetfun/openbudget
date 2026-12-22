@@ -1366,11 +1366,12 @@ mod screen {
 							}
 							("200 OK", month_json(&state, &body["month"]))
 						}
-						"/entity/listSummaries" => {
+						"/budget/open" => {
+							let month = this_month();
+							let plan = month_json(&state, &json!(month));
 							(
 								"200 OK",
-								json!([{"entity": serde_json::to_value(household_json()).unwrap(),
-								"month": this_month()}]),
+								json!({"entity": household_json(), "currentMonth": month, "plan": plan}),
 							)
 						}
 						"/entity/get" => ("200 OK", household_json()),
@@ -2657,12 +2658,12 @@ mod screen {
 				let (_navigation, mut tester) =
 					mount(crate::routes::Plan::new(HOME).into(), session, 1440.0);
 				appeared(&mut tester, &Finder::test_id("plan-row-coffee")).await;
-				let before = requests_for(&requests, "/budget/getMonth").len();
+				let before = requests_for(&requests, "/budget/open").len();
 				tester.pump();
-				assert_eq!(requests_for(&requests, "/budget/getMonth").len(), before);
+				assert_eq!(requests_for(&requests, "/budget/open").len(), before);
 				crate::services::foreground::note_return();
 				until(&mut tester, "the month is read again", |_| {
-					requests_for(&requests, "/budget/getMonth").len() == before + 1
+					requests_for(&requests, "/budget/open").len() == before + 1
 				})
 				.await;
 				// What was on screen stays while the read is out: no pencil.

@@ -144,6 +144,24 @@ pub fn screen() -> impl Fn() -> leptoskit::prelude::Element {
 #[derive(Clone)]
 pub struct CspNonce(pub String);
 
+/// The built client's version, provided by the server so the page's head links
+/// files a browser may keep for good. Without one the plain links serve.
+#[cfg(feature = "ssr")]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PageAssets {
+	pub version: Option<String>,
+}
+
+#[cfg(feature = "ssr")]
+impl PageAssets {
+	fn link(&self, path: &str) -> String {
+		match &self.version {
+			Some(version) => format!("{path}?v={version}"),
+			None => path.to_owned(),
+		}
+	}
+}
+
 /// Builds the persistent browser owner, viewport watcher, router, and session
 /// once, returning the router and reactive root screen closure for hydration or
 /// CSR mount.
@@ -197,6 +215,7 @@ pub fn shell() -> leptoskit::web::HtmlNode {
 
 	web_security::install();
 	let nonce = leptoskit::reactive::use_context::<CspNonce>().map(|nonce| nonce.0);
+	let assets = leptoskit::reactive::use_context::<PageAssets>().unwrap_or_default();
 	if let Some(meta) = MetaContext::current() {
 		meta.set_title("OpenBudget");
 		meta.set_meta(
@@ -206,7 +225,7 @@ pub fn shell() -> leptoskit::web::HtmlNode {
 		meta.add_link(
 			html::link()
 				.attr("rel", "icon")
-				.attr("href", "/assets/mark-small.svg")
+				.attr("href", assets.link("/assets/mark-small.svg"))
 				.attr("type", "image/svg+xml"),
 		);
 		meta.add_link(
@@ -232,7 +251,7 @@ pub fn shell() -> leptoskit::web::HtmlNode {
 		meta.add_link(
 			html::link()
 				.attr("rel", "stylesheet")
-				.attr("href", "/assets/app.css"),
+				.attr("href", assets.link("/assets/app.css")),
 		);
 		meta.add_head_node(
 			html::style()

@@ -443,6 +443,7 @@ impl Session {
 		self.entities.set(HashMap::new());
 		self.sidebar_collapsed.set(false);
 		self.clear_slots();
+		self.client.forget_reads();
 		self.expired.set(false);
 		self.unreachable.set(false);
 		self.entry_email.set(String::new());

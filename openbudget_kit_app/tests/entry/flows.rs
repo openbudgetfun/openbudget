@@ -297,9 +297,6 @@ fn wire_date() -> String {
 	format!("{}T00:00:00.000Z", today())
 }
 
-fn summary(budget: &Value) -> Value {
-	json!([{ "entity": budget, "month": month_key() }])
-}
 
 fn month(id: &str, available: Option<i64>, uncategorized: i64) -> Value {
 	let rows: Vec<_> = available
@@ -335,6 +332,15 @@ fn month_request(id: &str, response: Value) -> (&'static str, Value, &'static st
 		"budget/getMonth",
 		json!({"entityId": id, "month": month_key()}),
 		response,
+	)
+}
+
+/// The one read the Plan screen opens with.
+fn open_request(budget: &Value, plan: Value) -> (&'static str, Value, &'static str, Value) {
+	ok(
+		"budget/open",
+		json!({"entityId": budget["id"], "month": null}),
+		json!({"entity": budget, "currentMonth": month_key(), "plan": plan}),
 	)
 }
 
@@ -398,8 +404,7 @@ async fn resting_routes_keep_actions_quiet() {
 			"Groceries",
 			None,
 			vec![
-				ok("entity/listSummaries", json!({}), summary(&company)),
-				month_request("company", plan_month("company")),
+				open_request(&company, plan_month("company")),
 			],
 		),
 		(
@@ -1313,8 +1318,7 @@ async fn mixed_budgets_keep_their_names_and_record_exact_yen_spending() {
 		vec![
 			login_request(),
 			ok("entity/list", list.clone(), mixed.clone()),
-			ok("entity/listSummaries", json!({}), summary(&home)),
-			month_request("home", before.clone()),
+			open_request(&home, before.clone()),
 			month_request("home", before.clone()),
 			// Jot reads the month and the payees as it opens.
 			month_request("home", before),
@@ -1369,8 +1373,7 @@ async fn mixed_budgets_keep_their_names_and_record_exact_yen_spending() {
 				json!([]),
 			),
 			ok("transaction/create", purchase, posted_purchase),
-			ok("entity/listSummaries", json!({}), summary(&home)),
-			month_request("home", after),
+			open_request(&home, after),
 			ok("entity/get", json!({"entityId":"home"}), home),
 			// Switching from More opens the company's More, so its Plan is
 			// never read.
@@ -1577,8 +1580,7 @@ async fn sole_personal_budget_opens_even_with_a_business_budget() {
 			json!({"includeArchived":null}),
 			json!([home, company]),
 		),
-		ok("entity/listSummaries", json!({}), summary(&home)),
-		month_request("home", month("home", Some(5000), 0)),
+		open_request(&home, month("home", Some(5000), 0)),
 	]);
 	tokio::task::LocalSet::new()
 		.run_until(async {
@@ -1747,12 +1749,7 @@ fn plan_fixture(
 	more: impl IntoIterator<Item = (&'static str, Value, &'static str, Value)>,
 ) -> (session::Session, std::thread::JoinHandle<()>) {
 	let exchanges = [
-		ok(
-			"entity/listSummaries",
-			json!({}),
-			summary(&entity("home", "Home")),
-		),
-		month_request("home", initial.clone()),
+		open_request(&entity("home", "Home"), initial.clone()),
 	]
 	.into_iter()
 	.chain(more)
@@ -2221,12 +2218,7 @@ async fn menu_search_opens_jot() {
 	let initial = plan_month("home");
 	let (session, server) = fixture_requests(
 		vec![
-			ok(
-				"entity/listSummaries",
-				json!({}),
-				summary(&entity("home", "Home")),
-			),
-			month_request("home", initial.clone()),
+			open_request(&entity("home", "Home"), initial.clone()),
 			ok("account/list", json!({"entityId":"home"}), json!([])),
 			month_request("home", initial),
 			ok("payee/list", json!({"entityId":"home"}), json!([])),

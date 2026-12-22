@@ -75,11 +75,18 @@ impl Fixture {
 		request
 	}
 
-	async fn current_month(&mut self, token: &str, entities: Value) {
+	/// The budget and its month in progress, from what the Plan opens with.
+	async fn current_month(&mut self, token: &str, entity: &Value, month: i32) {
 		let request = self.next_request(token).await;
-		assert_eq!(request.path, "entity/listSummaries");
-		assert_eq!(request.body, json!({}));
-		request.reply(entities);
+		assert_eq!(request.path, "budget/open");
+		assert_eq!(request.body, json!({"entityId": entity["id"], "month": null}));
+		request.reply(json!({"entity": entity, "currentMonth": month, "plan": {
+			"entityId": entity["id"], "month": month, "currencyCode": entity["baseCurrencyCode"],
+			"categories": [], "envelopes": [],
+			"summary": {"month": month, "incomeMinor": 0, "uncategorizedMinor": 0, "fxDifferenceMinor": 0,
+				"allocatedMinor": 0, "activityMinor": 0, "overspentLastMonthMinor": 0,
+				"assignedInFutureMinor": 0, "readyToAssignMinor": 0, "availableMinor": 0}
+		}}));
 	}
 
 	/// The four reads a period needs, in whatever order they arrive.
@@ -353,7 +360,7 @@ async fn six_month_household(api: &mut Fixture, nav: Navigation) -> WidgetTester
 	let mut tester = mount(nav, api.session.clone());
 	api.current_month(
 		"current",
-		json!([{"entity": entity("home", "Household", "GBP"), "month": 202612}]),
+		&entity("home", "Household", "GBP"), 202612,
 	)
 	.await;
 	let (rows, months) = six_months();
@@ -652,7 +659,7 @@ async fn reflect_counts_other_currencies_at_their_rate_and_names_what_it_cannot(
 			);
 			api.current_month(
 				"current",
-				json!([{"entity": entity("home", "Household", "GBP"), "month": 202612}]),
+				&entity("home", "Household", "GBP"), 202612,
 			)
 			.await;
 			api.reports("home", "current", 202612, 202612).await.reply(
@@ -698,7 +705,7 @@ async fn reflect_says_when_it_cannot_load_and_retries_quietly() {
 			tester.find(&Finder::test_id("reflect-pencil")).unwrap();
 			api.current_month(
 				"current",
-				json!([{"entity": entity("home", "Household", "GBP"), "month": 202612}]),
+				&entity("home", "Household", "GBP"), 202612,
 			)
 			.await;
 			// A month missing from the summaries cannot be trusted.
@@ -736,7 +743,7 @@ async fn reflect_never_replaces_a_newer_period_with_a_late_report() {
 			});
 			let mut tester = mount(nav, api.session.clone());
 			tester.resize(390.0, 2600.0).unwrap();
-			api.current_month("current", json!([{"entity": home, "month": 202612}]))
+			api.current_month("current", &home, 202612)
 				.await;
 			let old = api.reports("home", "current", 202612, 202612).await;
 
@@ -778,19 +785,19 @@ async fn reflect_isolates_inflight_reads_by_entity_and_session() {
 			let nav = Navigation::new(month("home"));
 			let mut tester = mount(nav.clone(), api.session.clone());
 			tester.resize(390.0, 2600.0).unwrap();
-			api.current_month("first", json!([{"entity": home, "month": 202611}]))
+			api.current_month("first", &home, 202611)
 				.await;
 			let old_entity = api.reports("home", "first", 202611, 202611).await;
 
 			nav.navigate(month("studio"));
 			tester.pump();
-			api.current_month("first", json!([{"entity": studio, "month": 202612}]))
+			api.current_month("first", &studio, 202612)
 				.await;
 			let old_session = api.reports("studio", "first", 202612, 202612).await;
 
 			sign_in(&api.session, "second");
 			tester.pump();
-			api.current_month("second", json!([{"entity": studio, "month": 202701}]))
+			api.current_month("second", &studio, 202701)
 				.await;
 			api.reports("studio", "second", 202701, 202701).await.reply(
 				json!([spending(
@@ -947,7 +954,7 @@ async fn optional_net_worth_failure_keeps_income_and_spending_visible() {
 			let mut tester = mount(Navigation::new(route("home")), api.session.clone());
 			api.current_month(
 				"current",
-				json!([{"entity":entity("home","Household","GBP"),"month":202612}]),
+				&entity("home","Household","GBP"), 202612,
 			)
 			.await;
 			let (rows, months) = six_months();
