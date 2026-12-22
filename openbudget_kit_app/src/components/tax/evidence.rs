@@ -194,7 +194,7 @@ pub(crate) fn workings(report: &Report) -> Element {
 fn tag(words: &str, hue: crate::theme::Hue) -> Element {
 	let (fill, ink) = hue.badge();
 	Text(words.to_owned())
-		.class("rounded-md px-2 py-0.5 text-[0.8125rem] font-semibold")
+		.class("rounded-md px-2 text-[0.8125rem] font-semibold")
 		.class(tone_class("bg", fill))
 		.class(tone_class("text", ink))
 }
@@ -203,12 +203,12 @@ fn tag(words: &str, hue: crate::theme::Hue) -> Element {
 /// month, in the tax pages' orange.
 fn leaf(raw: &str) -> Element {
 	let Some(day) = civil(raw) else {
-		return Text(date(raw)).class("w-16 shrink-0 text-base font-bold");
+		return Text(date(raw)).class("w-14 shrink-0 text-base font-bold");
 	};
 	let (fill, ink) = crate::theme::ORANGE.badge();
 	View()
 		.aria_hidden(true)
-		.class("w-16 shrink-0 items-center rounded-lg py-1.5")
+		.class("w-14 shrink-0 items-center rounded-lg py-1")
 		.class(tone_class("bg", fill))
 		.child(
 			Text(day.format("%a").to_string())
@@ -218,7 +218,7 @@ fn leaf(raw: &str) -> Element {
 		.child(
 			Text(day.format("%-d").to_string())
 				.class(crate::theme::FIGURES)
-				.class("text-2xl leading-tight")
+				.class("text-xl leading-tight")
 				.class(tone_class("text", ink)),
 		)
 		.child(
@@ -273,7 +273,12 @@ fn calendar(items: &[Deadline], all: RwSignal<bool>) -> Element {
 							_ => crate::theme::TEAL,
 						};
 						let tags = View()
-							.class("w-full flex-row flex-wrap gap-1.5")
+							.class("w-full flex-row flex-wrap items-center gap-1.5")
+							.child(
+								Text(date(&d.due_date))
+									.class("pr-1 text-sm font-semibold")
+									.class(tone_class("text", crate::theme::INK_2)),
+							)
 							.child(tag(kind, kind_hue))
 							.child(tag(&En.tax_upcoming_period(&d.period_label), crate::theme::SLATE))
 							.children(
@@ -291,17 +296,12 @@ fn calendar(items: &[Deadline], all: RwSignal<bool>) -> Element {
 								)
 							}));
 						let body = View()
-							.class("min-w-0 flex-1 gap-1.5")
+							.class("min-w-0 flex-1 gap-1")
 							.child(
 								View()
 									.class("w-full flex-row items-start justify-between gap-2")
 									.child(Text(d.title.clone()).class("min-w-0 flex-1 text-base font-semibold"))
 									.child(countdown(d.days_left)),
-							)
-							.child(
-								Text(date(&d.due_date))
-									.class("text-sm font-semibold")
-									.class(tone_class("text", crate::theme::INK_2)),
 							)
 							.child(tags)
 							.children(
@@ -316,7 +316,7 @@ fn calendar(items: &[Deadline], all: RwSignal<bool>) -> Element {
 							}))
 							.child(source(&En.tax_upcoming_source(&d.citation), &d.source));
 						let card = View()
-							.class("w-full flex-row items-start gap-3 px-4 pt-4 pb-3")
+							.class("w-full flex-row items-start gap-3 px-4 pt-3 pb-1")
 							.test_id(format!(
 								"tax-deadline-{}-{}",
 								d.id,
