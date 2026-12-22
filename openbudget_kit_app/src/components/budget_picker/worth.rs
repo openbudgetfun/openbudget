@@ -121,6 +121,34 @@ fn summary_in(view: &NetWorthView, title: &str, plain: bool) -> Element {
 		)
 }
 
+/// One bar split between what is held and what is owed, in twentieths.
+fn held_and_owed(view: &NetWorthView) -> Element {
+	use leptoskit_skribble::ink::tone_class;
+	const WIDTHS: [&str; 21] = [
+		"w-0", "w-[5%]", "w-[10%]", "w-[15%]", "w-[20%]", "w-[25%]", "w-[30%]", "w-[35%]", "w-[40%]",
+		"w-[45%]", "w-[50%]", "w-[55%]", "w-[60%]", "w-[65%]", "w-[70%]", "w-[75%]", "w-[80%]",
+		"w-[85%]", "w-[90%]", "w-[95%]", "w-full",
+	];
+	let held = view.assets_minor.max(0);
+	let owed = view.liabilities_minor.saturating_abs();
+	let all = held.saturating_add(owed);
+	let held_step = if all <= 0 { 20 } else { (held * 20 / all) as usize };
+	View()
+		.aria_hidden(true)
+		.class("h-3 w-full max-w-[40rem] flex-row overflow-hidden rounded-sm")
+		.child(
+			View()
+				.class("h-full")
+				.class(WIDTHS[held_step])
+				.class(tone_class("bg", crate::theme::MINT.pen)),
+		)
+		.child(
+			View()
+				.class("h-full flex-1")
+				.class(tone_class("bg", crate::theme::CORAL.pen)),
+		)
+}
+
 /// Which budgets the combined figure counts, so one left out in net worth
 /// settings is not mistaken for missing money.
 fn counted(view: &NetWorthView) -> Element {
@@ -155,7 +183,20 @@ pub(super) fn combined(
 			} else {
 				En.worth_combined()
 			};
-			summary_in(&view, title, plain).child(counted(&view))
+			// On a wide budgets page the figure gets a card of its own, with
+			// what is held set against what is owed.
+			if !crate::navigation::full_sidebar_width() {
+				return summary_in(&view, title, plain).child(counted(&view));
+			}
+			crate::components::sketch::tall_sticker(
+				crate::theme::SKY,
+				37,
+				View()
+					.class("w-full gap-2 px-5 py-4")
+					.child(summary_in(&view, title, plain))
+					.child(held_and_owed(&view))
+					.child(counted(&view)),
+			)
 		}
 	}
 }
