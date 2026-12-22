@@ -1003,17 +1003,25 @@ pub fn Page(route: &Tax, navigation: &Navigation) -> Element {
 				State::Missing(entity, profit) => {
 					let nav = navigation.clone();
 					let id = entity_id.clone();
-					View()
-						.class("w-full gap-4")
-						.child(Text(format!(
-							"{} · {}",
-							entity.name,
-							tax::country_and_currency(&entity.country_code).0
-						)))
-						.child(Text(tax::kind_label(entity.kind)))
-						.children(profit.as_ref().map(so_far))
+					// What the budget already says and the one step to take sit
+					// together on a card, above the dates that apply either way.
+					let fact = |words: String| {
+						Text(words)
+							.class("rounded-md px-2 py-0.5 text-[0.8125rem] font-semibold")
+							.class(tone_class("bg", crate::theme::PAPER))
+							.class(tone_class("text", crate::theme::ORANGE.pen))
+					};
+					let setup = View()
+						.class("w-full gap-3 p-5")
+						.child(
+							View()
+								.class("w-full flex-row flex-wrap items-center gap-2")
+								.child(Text(entity.name.clone()).class("text-base font-semibold"))
+								.child(fact(tax::country_and_currency(&entity.country_code).0.to_owned()))
+								.child(fact(tax::kind_label(entity.kind).to_owned())),
+						)
 						.child(calm::section_heading(En.tax_setup_title()))
-						.child(Text(En.tax_setup_message()).class("w-full"))
+						.child(Text(En.tax_setup_message()).class("w-full max-w-[44rem]"))
 						.child(match access.get() {
 							Ok(()) => crate::components::sketch::SketchPrimary(En.tax_start())
 								.class("max-w-xs")
@@ -1023,7 +1031,11 @@ pub fn Page(route: &Tax, navigation: &Navigation) -> Element {
 									})
 								}),
 							Err(reason) => Text(reason),
-						})
+						});
+					View()
+						.class("w-full gap-5")
+						.children(profit.as_ref().map(so_far))
+						.child(crate::components::sketch::sticker(crate::theme::ORANGE, 23, setup))
 						.child(evidence::deadlines(&session, &entity_id, dates))
 				}
 				State::Ready(entity, report) => {
