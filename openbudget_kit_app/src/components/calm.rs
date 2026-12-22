@@ -171,6 +171,22 @@ pub(crate) fn danger_action(label: impl Into<String>) -> Element {
 		)
 }
 
+/// A destructive action drawn as a button: a coral outline and label on
+/// paper, for the one place a page's main action removes something.
+pub(crate) fn danger_button(label: impl Into<String>) -> Element {
+	let label = label.into();
+	Pressable(label.clone())
+		.class(BODY)
+		.class("min-h-11 min-w-11 justify-center self-start rounded-lg border-2 px-4")
+		.class(tone_class("border", crate::theme::CORAL.pen))
+		.class(crate::theme::BG_PAPER)
+		.child(
+			Text(label)
+				.class("text-base font-bold")
+				.class(tone_class("text", crate::theme::CORAL.pen)),
+		)
+}
+
 /// Numbered steps, each with an icon in its hue: what happens after an
 /// empty page's first action. With `row`, a row on wide screens; stacked
 /// on a phone and always in a narrow sheet.

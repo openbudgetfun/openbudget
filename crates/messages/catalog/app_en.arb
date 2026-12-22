@@ -927,7 +927,7 @@
   "accountLifeDeleteNext": "You will be asked to confirm on the next page.",
   "accountLifeDeleteNotice": "Deleting your account is permanent. It cannot be undone and your data cannot be recovered.",
   "accountLifeWhatIsDeletedTitle": "What gets deleted",
-  "accountLifeWhatIsDeletedPlans": "Every plan, household and business you own, with their accounts, transactions, envelopes, books, documents and tax profiles. People you share them with lose them too.",
+  "accountLifeWhatIsDeletedPlans": "Every budget you own, household or business, with their accounts, transactions, envelopes, books, documents and tax profiles. People you share them with lose them too.",
   "accountLifeWhatIsDeletedShared": "Budgets other people own stay with them. You leave them, and what you added to them stays.",
   "accountLifeWhatIsDeletedLinks": "Your bank and wallet connections. Linked banks are disconnected.",
   "accountLifeWhatIsDeletedProfile": "Your sign-in, settings and Money Guide conversations. AI apps and tools you connected lose access.",
