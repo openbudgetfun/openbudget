@@ -171,16 +171,19 @@ pub(crate) fn danger_action(label: impl Into<String>) -> Element {
 }
 
 /// Numbered steps, each with an icon in its hue: what happens after an
-/// empty page's first action. A row on wide screens, stacked on a phone.
-pub(crate) fn steps(items: &[(Icon, crate::theme::Hue, &str, &str)]) -> Element {
+/// empty page's first action. With `row`, a row on wide screens; stacked
+/// on a phone and always in a narrow sheet.
+pub(crate) fn steps(items: &[(Icon, crate::theme::Hue, &str, &str)], row: bool) -> Element {
 	View()
 		.role(Role::List)
-		.class("w-full gap-3 min-[900px]:flex-row")
+		.class("w-full gap-3")
+		.class(if row { "min-[900px]:flex-row" } else { "" })
 		.children(items.iter().enumerate().map(|(index, (icon, hue, title, body))| {
 			let (fill, ink) = hue.badge();
 			View()
 				.role(Role::ListItem)
-				.class("min-w-0 flex-row items-start gap-3 min-[900px]:flex-1")
+				.class("min-w-0 flex-row items-start gap-3")
+				.class(if row { "min-[900px]:flex-1" } else { "" })
 				.child(
 					View()
 						.aria_hidden(true)

@@ -324,7 +324,7 @@ fn calendar(items: &[Deadline], all: RwSignal<bool>) -> Element {
 							))
 							.child(leaf(&d.due_date))
 							.child(body);
-						crate::components::sketch::tall_sticker(
+						crate::components::sketch::tall_card_sticker(
 							crate::theme::ORANGE,
 							71 + index as i64,
 							card,

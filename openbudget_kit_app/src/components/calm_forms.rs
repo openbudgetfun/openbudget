@@ -231,7 +231,7 @@ pub(crate) fn choice_tile(
 		.role(Role::Radio)
 		.aria_checked(selected)
 		.class(BODY)
-		.class("min-h-24 min-w-0 flex-1 basis-[40%] items-center justify-center gap-2 rounded-xl border-2 px-3 py-3 min-[900px]:basis-0")
+		.class("min-h-24 min-w-0 flex-1 basis-[40%] items-center justify-center gap-2 rounded-xl border-2 px-3 py-3")
 		.class(tone_class("border", if selected { BALLPOINT } else { crate::theme::RULE }))
 		.class(tone_class("bg", hue.wash))
 		.child(

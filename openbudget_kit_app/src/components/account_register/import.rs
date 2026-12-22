@@ -820,7 +820,7 @@ pub(super) fn sheet(ledger: &Ledger) -> Element {
 							(Icon::Import, crate::theme::SKY, "Add the file", "A CSV export from your bank's statements page."),
 							(Icon::Check, crate::theme::MINT, "Check the rows", "Dates, amounts and payees, with duplicates set aside."),
 							(Icon::Accounts, crate::theme::GRAPE, "Import", "The rows land in this account, ready to categorise."),
-						]))
+						], false))
 						.child(
 							Text("Reads CSV with a header row: a date, a payee or description, and an amount or money in and out columns.")
 								.class("text-sm")

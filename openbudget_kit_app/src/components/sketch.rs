@@ -415,9 +415,25 @@ pub(crate) fn tall_sticker(hue: crate::theme::Hue, seed: i64, content: Element) 
 	sticker_sized(hue, seed, content, "h-full")
 }
 
+/// A sticker for a card taller than it is wide, such as a dated card on a
+/// phone: drawn on a square canvas, so its wobbly edge stays at the rim
+/// instead of stretching into the words.
+pub(crate) fn tall_card_sticker(hue: crate::theme::Hue, seed: i64, content: Element) -> Element {
+	sticker_drawn(hue, seed, content, "h-full", Canvas::new(320.0, 320.0))
+}
+
 fn sticker_sized(hue: crate::theme::Hue, seed: i64, content: Element, size: &str) -> Element {
+	sticker_drawn(hue, seed, content, size, Canvas::new(320.0, 120.0))
+}
+
+fn sticker_drawn(
+	hue: crate::theme::Hue,
+	seed: i64,
+	content: Element,
+	size: &str,
+	canvas: Canvas,
+) -> Element {
 	use leptoskit_skribble::FillStyle;
-	let canvas = Canvas::new(320.0, 120.0);
 	let shadow = Ink::outline(InkShape::Rectangle, canvas, seed + 1, OPENBUDGET)
 		.outlined(hue.pen)
 		.filled(FillStyle::Solid, hue.fill);

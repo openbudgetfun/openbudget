@@ -281,7 +281,7 @@ fn choices(screen: &Screen, state: &State, attach: bool) -> Element {
 			(Icon::Pen, theme::SKY, "Check what was read", "The date, supplier and amount, ready to correct."),
 			(Icon::Books, theme::GRAPE, "Save it as an entry", "A draft in your books, with the receipt kept beside it."),
 		];
-		let strip = calm::steps(&steps);
+		let strip = calm::steps(&steps, true);
 		return body
 			.child(crate::components::sketch::sticker(hue, 77, zone))
 			.child(calm::section_heading("What happens next"))
