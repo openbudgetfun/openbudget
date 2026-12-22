@@ -135,9 +135,8 @@ internal class SplashOverlay private constructor(
     }
 
     /**
-     * The guest's first screen is on its way. Nest finishes, and the screen's
-     * first draws go by: they hold up every frame, so the closing circle would
-     * be skipped along with them.
+     * The guest's first screen is on its way. Nest finishes, and the main
+     * thread builds that screen: nothing can close smoothly until it has.
      */
     private fun ready() {
         if (appReady) return
@@ -155,10 +154,24 @@ internal class SplashOverlay private constructor(
                     last = at
                     val time = SystemClock.uptimeMillis()
                     val settled = steady >= STEADY_FRAMES || time >= complete + SETTLE_MS
-                    if (time >= complete && settled) leave() else if (!leaving) frames.postFrameCallback(this)
+                    if (time >= complete && settled) drawApp() else if (!leaving) frames.postFrameCallback(this)
                 }
             },
         )
+    }
+
+    /**
+     * Android draws nothing that an opaque colour covers completely, so the
+     * app's shaders would be compiled in the closing circle's first frame and
+     * take longer than the circle does. A hair short of opaque, that happens
+     * here instead, behind a mark that has come to rest.
+     */
+    private fun drawApp() {
+        if (leaving) return
+        if (!ValueAnimator.areAnimatorsEnabled()) return leave()
+        ground.background.alpha = ALMOST_OPAQUE
+        afterNextFrame(::leave)
+        postDelayed(::leave, SETTLE_MS)
     }
 
     /** The ground closes around Nest, who is left on the app for a moment and then gone. */
@@ -218,12 +231,7 @@ internal class SplashOverlay private constructor(
             val window = parent as? ViewGroup ?: return@post
             // The system changes its icons sooner than the app draws, so with
             // animations off they would go dark while the ground is still up.
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                window.viewTreeObserver.registerFrameCommitCallback(::releaseBars)
-            } else {
-                // Behind that frame's drawing.
-                window.postOnAnimation { window.post(::releaseBars) }
-            }
+            window.afterNextFrame(::releaseBars)
             window.removeView(this)
         }
     }
@@ -258,7 +266,10 @@ internal class SplashOverlay private constructor(
         private const val STEADY_NS = 40_000_000L
         private const val STEADY_FRAMES = 3
 
-        /** How long to wait for them on a phone that never gets there. */
+        /** Of 255. Too little to see. */
+        private const val ALMOST_OPAQUE = 254
+
+        /** How long to wait for either on a phone that never gets there. */
         private const val SETTLE_MS = 1_000L
         private const val PATIENCE_MS = 8_000L
 
@@ -307,6 +318,15 @@ internal class SplashOverlay private constructor(
                 }
             }
         }
+    }
+}
+
+/** Runs [action] once the next frame is on the screen or, before Android 10, on its way there. */
+private fun View.afterNextFrame(action: () -> Unit) {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        viewTreeObserver.registerFrameCommitCallback(action)
+    } else {
+        postOnAnimation { post(action) }
     }
 }
 
