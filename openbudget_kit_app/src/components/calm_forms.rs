@@ -472,12 +472,18 @@ fn roving_target(
 /// focus.
 fn choice_mark(selected: bool, focus: &FocusOutline) -> Element {
 	let ink = components::radio(selected, 3, OPENBUDGET);
+	// The ring is drawn by hand; the dot inside it is a clean disc, since a
+	// rough fill that small reads as a smudge.
 	View()
 		.aria_hidden(true)
-		.class("h-5 w-5 shrink-0")
+		.class("relative h-5 w-5 shrink-0")
 		.child(layer(&ink.ring.drawing()))
 		.child(focus.indicator())
-		.children(ink.dot.map(|dot| layer(&dot.drawing())))
+		.children(ink.dot.map(|_| {
+			View()
+				.class("absolute left-[5px] top-[5px] size-2.5 rounded-[5px]")
+				.class(tone_class("bg", BALLPOINT))
+		}))
 }
 
 /// A hand-drawn checkbox with a touch-sized target: the box is drawn at a
