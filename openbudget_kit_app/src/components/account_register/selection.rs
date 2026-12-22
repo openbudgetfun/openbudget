@@ -948,7 +948,7 @@ impl Ledger {
 			let ledger = self.clone();
 			let row = row.clone();
 			let next = (current != Some(flag)).then_some(flag);
-			super::view::flag_chip(flag, current == Some(flag))
+			super::view::flag_dot(flag, current == Some(flag))
 				.unavailable(self.busy().then_some(WAIT_FOR_CHANGE))
 				.on_press(move || ledger.flag(std::slice::from_ref(&row), next))
 		});
@@ -957,8 +957,13 @@ impl Ledger {
 			View()
 				.role(Role::Group)
 				.aria_label(En.register_flag_colour())
-				.class("flex-row flex-wrap gap-x-2 gap-y-1.5")
-				.children(chips),
+				.class("flex-row flex-wrap items-center gap-x-0.5")
+				.children(chips)
+				.children(current.map(|flag| {
+					Text(super::view::flag_label(flag))
+						.class("pl-1 text-sm font-semibold")
+						.class(crate::theme::TEXT_INK_2)
+				})),
 		)
 	}
 
