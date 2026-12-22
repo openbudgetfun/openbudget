@@ -524,7 +524,13 @@ fn suggested(screen: &Screen, state: &State) -> Option<Element> {
 					.class(crate::theme::TEXT_INK_2),
 			)
 			.child(add.class("self-start"));
-		crate::components::sketch::tall_sticker(hue, 61 + index as i64, face)
+		// In the wide grid a row of cards shares one height; in the phone's
+		// single column each card keeps its own.
+		if navigation::full_sidebar_width() {
+			crate::components::sketch::tall_sticker(hue, 61 + index as i64, face)
+		} else {
+			crate::components::sketch::sticker(hue, 61 + index as i64, face)
+		}
 	});
 	let pairs = known
 		.iter()

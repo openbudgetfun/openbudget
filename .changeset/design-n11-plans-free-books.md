@@ -2,6 +2,6 @@
 openbudget: user_feat
 ---
 
-# Plans show a Free card, Books links share one row, No target sits at the column start
+# Design round 11: Plans Free card, wider entry drawer, warm light paper, outlined options
 
-The Plans page now starts with what comes free, so Plus and Private read as what they add. On Books the lock, audit and account links share one row, and the phone Accounts tab no longer repeats the summary tiles. On the Plan, "No target" sits where "Paid" does, and gallery preview fades are shorter.
+The Plans page starts with what comes free. The Books entry drawer is wider, with account codes inline and Reverse entry after the lines, and waiting bank lines show Book as a button. Rules and Import cards are stickers in their category or method colour, Payees offers Set category, light mode uses a warm paper tone, and short options are outlined tiles with a clean radio dot.
