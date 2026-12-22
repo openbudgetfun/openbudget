@@ -389,9 +389,16 @@ pub fn Page(route: &Rules, navigation: &Navigation) -> Element {
 			)
 		})
 	};
+	// While suggestions stand in for the first rules, adding them all is
+	// the main step, so adding one by hand steps back to an outline.
+	let suggesting = state.rules.is_empty() && !state.suggestions.is_empty();
 	let add = {
 		let screen = screen.clone();
-		SketchPrimary(En.rules_add())
+		if suggesting {
+			crate::components::sketch::SketchButton(En.rules_add())
+		} else {
+			SketchPrimary(En.rules_add())
+		}
 			.class("w-full min-[600px]:w-auto shrink-0")
 			.unavailable(state.busy.then_some(En.rules_wait()))
 			.on_press(move || {
@@ -549,9 +556,16 @@ fn suggested(screen: &Screen, state: &State) -> Option<Element> {
 		.iter()
 		.map(|(s, _, _)| (s.payee_id.clone(), s.envelope_id.clone()))
 		.collect::<Vec<_>>();
+	// With no rules yet, adding the suggestions is the page's main step.
+	let lead = state.rules.is_empty();
 	let all = {
 		let screen = screen.clone();
-		crate::components::sketch::SketchButton(En.rules_add_all(known.len() as i64))
+		let label = En.rules_add_all(known.len() as i64);
+		if lead {
+			crate::components::sketch::SketchPrimary(label)
+		} else {
+			crate::components::sketch::SketchButton(label)
+		}
 			.class("w-full shrink-0 min-[600px]:w-auto")
 			.unavailable(wait)
 			.on_press(move || screen.create_all(pairs.clone()))
