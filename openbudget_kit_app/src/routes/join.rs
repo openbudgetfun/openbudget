@@ -78,7 +78,7 @@ pub fn Page(navigation: &Navigation) -> Element {
 
 	let intro = View()
 		.class("gap-2 md:gap-4")
-		.child(branded_title("Join a budget", "lg:text-5xl"))
+		.child(branded_title(None, "Join a budget", "lg:text-5xl"))
 		.child(
 			Text(
 				"Someone shared a budget with you. Nothing is shared from your own budgets, and \

@@ -101,7 +101,7 @@ pub fn Page(navigation: &Navigation) -> Element {
 
 	let intro = View()
 		.class("gap-2 md:gap-4")
-		.child(branded_title("Connect an AI app", "lg:text-5xl"))
+		.child(branded_title(None, "Connect an AI app", "lg:text-5xl"))
 		.child(
 			Text(
 				"Use OpenBudget from the AI app you already pay for. You choose what it may do, \

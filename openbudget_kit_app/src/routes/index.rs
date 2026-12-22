@@ -11,7 +11,7 @@ use crate::components::budget_picker;
 use crate::components::calm;
 use crate::components::envelope_demo::envelope_demo;
 use crate::components::nest::Reaction;
-use crate::components::nest::brand_mark;
+use crate::components::nest::lockup;
 use crate::components::nest::wordmark;
 use crate::components::sketch::HandButton;
 use crate::routes::Login;
@@ -51,16 +51,21 @@ pub(crate) fn entry_title(text: &str) -> Element {
 		.focus_on(calm::on_arrival(text, FocusRequest::new()))
 }
 
-/// The logo keeps its square. Give the heading the remaining width so
-/// long titles wrap before they reach the edge of a phone.
+/// The logo and name over the heading, as on the welcome. A phone has no
+/// height to spare above a form, so there the way back shares their row.
 #[track_caller]
-pub(crate) fn branded_title(text: &str, large: &str) -> Element {
+pub(crate) fn branded_title(back: Option<Element>, text: &str, large: &str) -> Element {
 	View()
-		.class("flex-row items-center gap-3")
-		.child(brand_mark("size-10 md:size-12 lg:size-14"))
+		.class("gap-2 md:gap-4")
+		.child(
+			View()
+				.class("flex-row items-center justify-between md:flex-col md:items-start md:gap-4")
+				.children(back)
+				.child(lockup()),
+		)
 		.child(
 			entry_title(text)
-				.class("min-w-0 flex-1 text-3xl max-[360px]:text-2xl md:text-4xl")
+				.class("text-3xl max-[360px]:text-2xl md:text-4xl")
 				.class(large)
 				.class(crate::theme::LARGE_LEADING),
 		)
