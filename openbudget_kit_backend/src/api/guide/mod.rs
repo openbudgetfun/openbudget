@@ -28,6 +28,7 @@ pub mod transport;
 pub mod turn;
 pub mod usage;
 pub mod views;
+pub mod widgets;
 
 #[cfg(test)]
 // Shared with the MCP tenancy tests, which run guide turns too.

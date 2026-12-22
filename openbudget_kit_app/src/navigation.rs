@@ -394,7 +394,11 @@ mod later {
 				| Route::JournalEdit(_)
 				| Route::Receipts(_)
 				| Route::Invoices(_) => Some(Self::Books),
-				Route::Assistant(_) => Some(Self::Assistant),
+				// They draw the documents an AI writes, as the guide does.
+				Route::Assistant(_)
+				| Route::Dashboards(_)
+				| Route::Widget(_)
+				| Route::Gallery(_) => Some(Self::Assistant),
 				Route::Tax(_) | Route::TaxProfile(_) => Some(Self::Tax),
 				Route::More(_)
 				| Route::Recurring(_)
@@ -555,6 +559,11 @@ mod later {
 	) -> Result<Element, SplitLoaderError> {
 		let screen = match &route {
 			Route::Assistant(inner) => budgets::entity_id::assistant::Page(inner, &navigation),
+			Route::Dashboards(inner) => {
+				budgets::entity_id::more::dashboards::Page(inner, &navigation)
+			}
+			Route::Widget(inner) => budgets::entity_id::more::widget::Page(inner, &navigation),
+			Route::Gallery(inner) => budgets::entity_id::more::gallery::Page(inner, &navigation),
 			_ => opening(),
 		};
 		Ok(screen)

@@ -41,6 +41,7 @@ mod purchases;
 mod reads;
 mod spending_cuts;
 mod what_if;
+mod widgets;
 mod writes;
 
 struct ResolvedCaller {
@@ -416,6 +417,7 @@ async fn dispatch(call: Call<'_>, name: &str, mut args: Value) -> Result<Value, 
 			Box::pin(spending_cuts::run(&call, name, &args)).await
 		}
 		_ if projects::TOOLS.contains(&name) => Box::pin(projects::run(&call, name, args)).await,
+		_ if widgets::TOOLS.contains(&name) => Box::pin(widgets::run(&call, name, &args)).await,
 		_ if purchases::TOOLS.contains(&name) => Box::pin(purchases::run(&call, name, args)).await,
 		_ if writes::TOOLS.contains(&name) => {
 			call.require_write()?;

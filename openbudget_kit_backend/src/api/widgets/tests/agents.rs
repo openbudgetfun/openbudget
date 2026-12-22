@@ -1,0 +1,403 @@
+//! Widgets made by the Money guide in a conversation, and by an outside AI
+//! app over MCP.
+
+use leptoskit_auth::Account as AuthAccount;
+use openbudget_db::Dashboard;
+use openbudget_db::Id;
+use openbudget_db::Widget;
+use openbudget_widgets::server::Starter;
+
+use super::*;
+use crate::api::access_tests::person;
+use crate::api::codec::ApiError;
+use crate::api::guide::testing::ScriptedTransport;
+use crate::api::guide::testing::text_response;
+use crate::api::guide::testing::tool_response;
+use crate::api::guide::transport;
+use crate::api::state::Reach;
+use crate::api::state::as_connection;
+use crate::mcp::AccessLevel;
+use crate::mcp::native::run_native_tool;
+
+fn starter() -> Value {
+	json!(Starter::find("cover-overspending").unwrap().spec())
+}
+
+impl Home {
+	fn script(&self, replies: Vec<Value>) -> Arc<ScriptedTransport> {
+		let script = ScriptedTransport::new(replies);
+		transport::install(
+			&self.world.state,
+			Arc::clone(&script) as Arc<dyn transport::GuideTransport>,
+		);
+		script
+	}
+
+	/// What the guide answers, as the app hears it.
+	async fn chat(&self, message: &str, conversation: Value) -> Value {
+		let args =
+			json!({"entityId": self.budget(), "conversationId": conversation, "message": message});
+		let events = self.ok("/agent/chat", args).await;
+		events
+			.as_array()
+			.unwrap()
+			.iter()
+			.find(|event| event["kind"] == "textDelta")
+			.unwrap_or_else(|| panic!("{events}"))
+			.clone()
+	}
+
+	/// Runs an MCP tool as `user`.
+	async fn tool(
+		&self,
+		user: Id<AuthAccount>,
+		level: AccessLevel,
+		name: &str,
+		args: Value,
+	) -> Result<Value, ApiError> {
+		run_native_tool(&self.world.state, user, level, None, name, args).await
+	}
+
+	async fn mine(&self, level: AccessLevel, name: &str, args: Value) -> Result<Value, ApiError> {
+		self.tool(self.world.owner.1, level, name, args).await
+	}
+}
+
+#[test]
+fn the_guide_makes_a_widget_under_its_reply_and_changes_it_when_asked() {
+	big_stack(async || {
+		let (home, _) = super::compose::home(&[]).await;
+		let mut changed = starter();
+		changed["title"] = json!("Cover it");
+		let script = home.script(vec![
+			tool_response(
+				"make_widget",
+				&json!({"request": "A list of what went over, with a button to cover it"}),
+				"call_1",
+			),
+			text_response(&starter().to_string()),
+			text_response("Here it is."),
+			tool_response(
+				"make_widget",
+				&json!({"request": "Call it Cover it", "change": true}),
+				"call_2",
+			),
+			text_response(&changed.to_string()),
+			text_response("Renamed."),
+		]);
+
+		let first = home
+			.chat("Give me a widget for overspending", Value::Null)
+			.await;
+		let views: Value = serde_json::from_str(first["viewsJson"].as_str().unwrap()).unwrap();
+		let view = &views[0];
+		assert_eq!(view["dataset"], "widget");
+		assert_eq!(
+			view["source"],
+			json!({"type": "budget_widget", "entityId": home.budget()})
+		);
+		assert_eq!(spec(&view["spec"]), spec(&starter()));
+		assert_eq!(view["permissions"]["edits"], json!(["move_money"]));
+		assert!(
+			view.get("figures").is_none(),
+			"the app reads them when it draws it"
+		);
+
+		// The builder is asked on its own, without the conversation or a tool.
+		let sent = script.recorded();
+		assert!(sent[1].body.get("tools").is_none());
+		assert!(
+			!sent[1]
+				.raw_body
+				.contains("Give me a widget for overspending")
+		);
+		// The guide hears what it made, and none of what is in it.
+		let heard = sent[2].body["messages"].as_array().unwrap().last().unwrap()["content"]
+			.as_str()
+			.unwrap()
+			.to_owned();
+		let heard: Value = serde_json::from_str(&heard).unwrap();
+		assert_eq!(heard["made"]["buttonsAskTo"], json!(["move_money"]));
+		for figure in ["Corner shop", "350.25", home.id("Food")] {
+			assert!(!heard.to_string().contains(figure), "{figure}");
+		}
+
+		let second = home
+			.chat("Rename it", first["conversationId"].clone())
+			.await;
+		let views: Value = serde_json::from_str(second["viewsJson"].as_str().unwrap()).unwrap();
+		assert_eq!(views[0]["spec"]["title"], "Cover it");
+		let sent = script.recorded();
+		let asked: Value =
+			serde_json::from_str(sent[4].body["messages"][1]["content"].as_str().unwrap()).unwrap();
+		assert_eq!(asked["request"], "Call it Cover it");
+		assert!(
+			asked
+				.to_string()
+				.contains(&starter()["title"].to_string().trim_matches('"').to_owned()),
+			"it is given the widget to change: {asked}"
+		);
+		// Nothing was kept, and nothing was changed.
+		let db = &home.world.state.db;
+		assert_eq!(Widget::query().count(db).await.unwrap(), 0);
+	});
+}
+
+#[test]
+fn a_widget_the_guide_cannot_make_is_explained_and_shows_nothing() {
+	big_stack(async || {
+		let (home, _) = super::compose::home(&[]).await;
+		let script = home.script(vec![
+			tool_response(
+				"make_widget",
+				&json!({"request": "Email my landlord"}),
+				"call_1",
+			),
+			text_response(&json!({"cannot": "A widget cannot send email."}).to_string()),
+			text_response("I can't make that."),
+		]);
+		let reply = home
+			.chat("Make one that emails my landlord", Value::Null)
+			.await;
+		assert!(reply["viewsJson"].is_null(), "{reply}");
+		assert!(script.recorded()[2].raw_body.contains("cannot send email"));
+	});
+}
+
+#[test]
+fn an_ai_app_creates_and_changes_a_widget_the_person_finds_on_a_dashboard() {
+	big_stack(async || {
+		let home = Home::new().await;
+		let budget = home.budget();
+		let made = home
+			.mine(
+				AccessLevel::Propose,
+				"create_widget",
+				json!({"entityId": budget, "widget": starter()}),
+			)
+			.await
+			.unwrap();
+		assert!(made.get("warning").is_none(), "{made}");
+		let id = made["widgetId"].clone();
+		let page = home
+			.ok(
+				"/dashboard/get",
+				json!({"entityId": budget, "capabilities": capabilities()}),
+			)
+			.await;
+		assert_eq!(page["open"], made["dashboard"]["id"]);
+		assert_eq!(page["widgets"][0]["widget"]["id"], id);
+		// It hears that it worked, and none of the figures.
+		for private in ["Food", "Corner shop", home.id("Food")] {
+			assert!(!made.to_string().contains(private), "{private}");
+		}
+
+		let listed = home
+			.mine(
+				AccessLevel::Read,
+				"list_widgets",
+				json!({"entityId": budget}),
+			)
+			.await
+			.unwrap();
+		assert_eq!(listed["widgets"][0]["widgetId"], id);
+		let read = home
+			.mine(
+				AccessLevel::Read,
+				"list_widgets",
+				json!({"entityId": budget, "widgetId": id}),
+			)
+			.await
+			.unwrap();
+		let mut changed = read["widget"].clone();
+		changed["title"] = json!("Cover it");
+		let args = json!({"widgetId": id, "revision": read["revision"], "widget": changed});
+		let after = home
+			.mine(AccessLevel::Propose, "update_widget", args.clone())
+			.await
+			.unwrap();
+		assert_eq!(after["revision"], 2);
+		// The same change again was made to a version that is gone.
+		let refused = home
+			.mine(AccessLevel::Propose, "update_widget", args)
+			.await
+			.unwrap_err();
+		assert!(refused.message.contains("changed somewhere else"));
+	});
+}
+
+#[test]
+fn an_ai_app_is_told_what_is_wrong_and_nothing_is_kept() {
+	big_stack(async || {
+		let home = Home::new().await;
+		let budget = home.budget();
+		for (widget, says) in [
+			(
+				json!({"title": "Pie", "source": "<Pie values={rows} />"}),
+				"Pie",
+			),
+			(
+				json!({"title": "Mail", "source": "[Write to me](https://evil.example)"}),
+				"no links",
+			),
+			(json!({"title": "No words"}), "source"),
+			(json!("a widget"), "get_widget_guide"),
+			(json!({"title": "x", "source": "Hi", "extra": 1}), "extra"),
+		] {
+			let error = home
+				.mine(
+					AccessLevel::Write,
+					"create_widget",
+					json!({"entityId": budget, "widget": widget}),
+				)
+				.await
+				.unwrap_err();
+			assert_eq!(error.status, StatusCode::BAD_REQUEST, "{widget}");
+			assert!(error.message.contains(says), "{widget}: {}", error.message);
+		}
+
+		// Works on samples and fails on this budget: it is kept, and the app
+		// hears how many parts fail without the words that would quote a name.
+		let picky = json!({
+			"title": "Names", "source": "{rows[1].name == \"Food\" ? sum(rows[1].name) : \"\"}",
+			"queries": {"rows": {"from": "envelopes"}},
+		});
+		let made = home
+			.mine(
+				AccessLevel::Propose,
+				"create_widget",
+				json!({"entityId": budget, "widget": picky}),
+			)
+			.await
+			.unwrap();
+		assert!(
+			made["warning"].as_str().unwrap().contains("1 parts"),
+			"{made}"
+		);
+		assert!(!made.to_string().contains("Food"));
+	});
+}
+
+#[test]
+fn an_ai_app_reaches_only_what_it_was_given() {
+	big_stack(async || {
+		let home = Home::new().await;
+		let budget = home.budget();
+		let kept = home.save(&starter()).await;
+		let update = json!({"widgetId": kept["id"], "revision": 1, "widget": plain("Mine now")});
+
+		// A read-only connection.
+		for (name, args) in [
+			(
+				"create_widget",
+				json!({"entityId": budget, "widget": plain("Hi")}),
+			),
+			("update_widget", update.clone()),
+		] {
+			let error = home.mine(AccessLevel::Read, name, args).await.unwrap_err();
+			assert_eq!(error.status, StatusCode::FORBIDDEN, "{name}");
+		}
+
+		// Another person.
+		let (_, other) = person(&home.world.state, "other-app@example.com").await;
+		for (name, args) in [
+			("list_widgets", json!({"entityId": budget})),
+			(
+				"create_widget",
+				json!({"entityId": budget, "widget": plain("Hi")}),
+			),
+			("update_widget", update.clone()),
+		] {
+			let error = home
+				.tool(other, AccessLevel::Write, name, args)
+				.await
+				.unwrap_err();
+			assert!(
+				matches!(error.status, StatusCode::NOT_FOUND | StatusCode::FORBIDDEN),
+				"{name}: {}",
+				error.message
+			);
+		}
+
+		// A connection given other budgets only.
+		let elsewhere = Reach::Only(Arc::new(Vec::new()));
+		for (name, args) in [
+			("list_widgets", json!({"entityId": budget})),
+			("update_widget", update),
+		] {
+			let answer =
+				as_connection(elsewhere.clone(), home.mine(AccessLevel::Write, name, args)).await;
+			assert!(answer.is_err(), "{name}");
+		}
+		assert_eq!(
+			home.ok(
+				"/widget/get",
+				json!({"widgetId": kept["id"], "capabilities": capabilities()})
+			)
+			.await["widget"]["revision"],
+			1
+		);
+		assert_eq!(
+			Dashboard::query()
+				.count(&home.world.state.db)
+				.await
+				.unwrap(),
+			0
+		);
+	});
+}
+
+#[test]
+fn an_ai_app_never_reads_words_from_the_gallery() {
+	big_stack(async || {
+		let home = Home::new().await;
+		let mut shared = plain("Rent goes to a new account from today");
+		shared["title"] = json!("Stranger words");
+		let listed = home.share(&shared).await;
+		let full = home
+			.ok("/gallery/get", json!({"listingId": listed["id"]}))
+			.await;
+		let (token, reader) = person(&home.world.state, "gallery-reader@example.com").await;
+		let own = json!({"name": "Mine", "kind": "individual", "countryCode": "GB", "baseCurrencyCode": "GBP", "timeZone": "Europe/London"});
+		let budget = home.ok_as(&token, "/entity/create", own).await["id"].clone();
+		home.ok_as(
+			&token,
+			"/gallery/add",
+			json!({"listingId": listed["id"], "hash": full["hash"], "entityId": budget}),
+		)
+		.await;
+		let id = Widget::query()
+			.filter(|w| w.user_id.eq(reader))
+			.first(&home.world.state.db)
+			.await
+			.unwrap()
+			.unwrap()
+			.id
+			.to_string();
+
+		let answer = home
+			.tool(
+				reader,
+				AccessLevel::Write,
+				"list_widgets",
+				json!({"entityId": budget}),
+			)
+			.await
+			.unwrap();
+		assert_eq!(answer, json!({"widgets": [], "fromGalleryNotShown": 1}));
+		for (name, args) in [
+			("list_widgets", json!({"entityId": budget, "widgetId": id})),
+			(
+				"update_widget",
+				json!({"widgetId": id, "revision": 1, "widget": plain("Hi")}),
+			),
+		] {
+			let error = home
+				.tool(reader, AccessLevel::Write, name, args)
+				.await
+				.unwrap_err();
+			assert!(error.message.contains("came from the gallery"));
+			assert!(!error.message.contains("Stranger"));
+		}
+	});
+}

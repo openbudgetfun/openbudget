@@ -1,0 +1,120 @@
+//! Widgets on screen: drawing one in OpenBudget's own style, hearing its
+//! buttons, and asking the person before anything changes.
+//!
+//! A widget's document is somebody else's words: an AI wrote it, and one
+//! from the gallery came from a person nobody here knows. So everything
+//! around it is the app's: the frame and its title bar, the sheet that says
+//! in the server's words what a button would change, and the button that
+//! makes it happen. A document can draw neither.
+
+mod canvas;
+mod desk;
+mod inline;
+pub(crate) mod settings;
+pub(crate) mod share;
+pub(crate) mod words;
+
+use std::sync::Mutex;
+
+use openbudget_api::DeserializeOwned;
+use openbudget_messages::En;
+use openbudget_messages::Messages;
+use openbudget_widgets::Figures;
+use openbudget_widgets::Permissions;
+use openbudget_widgets::WidgetSpec;
+use serde_json::Value;
+
+pub(crate) use self::canvas::canvas;
+pub(crate) use self::desk::Desk;
+pub(crate) use self::desk::Subject;
+pub(crate) use self::inline::Inline;
+pub(crate) use self::inline::inline;
+use crate::components::guide::failure::Failure;
+use crate::services::session::Session;
+use crate::services::session::SessionError;
+
+/// Why the server did not do something.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Refusal {
+	/// The server's own sentence about this request, written for the person.
+	Said(String),
+	/// Why it could not be asked, or why the AI could not answer.
+	Failed(Failure),
+	/// The person signed out, or someone else signed in. The screen is on
+	/// its way out, so there is nothing to say.
+	Gone,
+}
+
+impl Refusal {
+	/// What to tell the person, for a request that no AI answers.
+	pub(crate) fn words(&self) -> String {
+		match self {
+			Self::Said(sentence) => sentence.clone(),
+			Self::Failed(Failure::Network) => En.widgets_offline().to_owned(),
+			Self::Failed(_) | Self::Gone => En.widgets_failed().to_owned(),
+		}
+	}
+}
+
+/// Asks the server something about widgets.
+pub(crate) async fn call<T: DeserializeOwned + 'static>(
+	session: &Session,
+	endpoint: &'static str,
+	method: &'static str,
+	args: Value,
+) -> Result<T, Refusal> {
+	let answer = session
+		.request(move |client, token| {
+			let args = args.clone();
+			async move { client.call_or_reason(endpoint, method, &args, &token).await }
+		})
+		.await;
+	match answer {
+		Ok(Ok(answer)) => Ok(answer),
+		Ok(Err(sentence)) => Err(Refusal::Said(sentence)),
+		Err(SessionError::SignedOut | SessionError::Changed) => Err(Refusal::Gone),
+		Err(error) => Err(Refusal::Failed(Failure::from(&error))),
+	}
+}
+
+/// A question a widget's button left for the Money guide: the budget it is
+/// about, and its words.
+static QUESTION: Mutex<Option<(String, String)>> = Mutex::new(None);
+
+/// Leaves `question` for the Money guide's message box.
+pub(crate) fn leave_question(entity_id: &str, question: String) {
+	if let Ok(mut left) = QUESTION.lock() {
+		*left = Some((entity_id.to_owned(), question));
+	}
+}
+
+/// The question left for this budget's Money guide, once. The guide types it
+/// into its message box; only the person sends it.
+pub(crate) fn take_question(entity_id: &str) -> Option<String> {
+	let mut left = QUESTION.lock().ok()?;
+	let (budget, question) = left.take()?;
+	(budget == entity_id).then_some(question)
+}
+
+/// A widget the Money guide made, on its way to the screen that changes it.
+#[derive(Clone, Debug)]
+pub(crate) struct Draft {
+	pub(crate) spec: WidgetSpec,
+	pub(crate) permissions: Permissions,
+	pub(crate) figures: Figures,
+}
+
+static DRAFT: Mutex<Option<(String, Draft)>> = Mutex::new(None);
+
+/// Leaves `draft` for the Make a widget screen.
+pub(crate) fn leave_draft(entity_id: &str, draft: Draft) {
+	if let Ok(mut left) = DRAFT.lock() {
+		*left = Some((entity_id.to_owned(), draft));
+	}
+}
+
+/// The widget left to change in this budget, once.
+pub(crate) fn take_draft(entity_id: &str) -> Option<Draft> {
+	let (budget, draft) = DRAFT.lock().ok()?.take()?;
+	(budget == entity_id).then_some(draft)
+}

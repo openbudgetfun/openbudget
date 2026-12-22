@@ -11,7 +11,7 @@ use crate::api::guide::testing::ScriptedTransport;
 use crate::api::guide::testing::text_response;
 use crate::api::guide::transport;
 
-async fn home(replies: &[&str]) -> (Home, Arc<ScriptedTransport>) {
+pub(super) async fn home(replies: &[&str]) -> (Home, Arc<ScriptedTransport>) {
 	let home = Home::new().await;
 	NewEntitlement {
 		user_id: home.world.owner.1,

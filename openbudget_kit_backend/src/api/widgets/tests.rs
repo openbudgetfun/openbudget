@@ -2,6 +2,7 @@
 //!
 //! The day is pinned to Monday 15 June 2026.
 
+mod agents;
 mod compose;
 mod edits;
 mod figures;

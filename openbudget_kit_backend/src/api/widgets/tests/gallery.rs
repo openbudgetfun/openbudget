@@ -14,7 +14,7 @@ impl Home {
 		(token, budget)
 	}
 
-	async fn share(&self, spec: &Value) -> Value {
+	pub(super) async fn share(&self, spec: &Value) -> Value {
 		let kept = self.save(spec).await;
 		self.ok(
 			"/gallery/share",

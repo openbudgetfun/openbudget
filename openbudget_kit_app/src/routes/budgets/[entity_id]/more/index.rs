@@ -49,6 +49,7 @@ use crate::routes::Assistant;
 use crate::routes::Books;
 use crate::routes::Budgets;
 use crate::routes::CutSpending;
+use crate::routes::Dashboards;
 use crate::routes::FinesAndFees;
 use crate::routes::Goals;
 use crate::routes::Imagine;
@@ -534,6 +535,13 @@ fn destinations(navigation: &Navigation, entity_id: &str, books: bool, receipts:
 						LIME,
 					))
 					.child(tile(
+						En.dashboards_title(),
+						En.dashboards_tile(),
+						Dashboards::new(id()).into(),
+						Icon::Plan,
+						MAGENTA,
+					))
+					.child(tile(
 						"Imagine",
 						"Test big life changes",
 						Imagine::new(id()).into(),
@@ -619,6 +627,11 @@ fn destinations(navigation: &Navigation, entity_id: &str, books: bool, receipts:
 				.role(Role::Navigation)
 				.aria_label("More screens")
 				.child(navigation_row(navigation, "Goals", Goals::new(id())))
+				.child(navigation_row(
+					navigation,
+					En.dashboards_title(),
+					Dashboards::new(id()),
+				))
 				.child(navigation_row(navigation, "Imagine", Imagine::new(id())))
 				.child(navigation_row(
 					navigation,

@@ -53,6 +53,8 @@ mod settings_tests;
 #[cfg(test)]
 mod spending_cuts_tests;
 #[cfg(test)]
+mod widgets_tests;
+#[cfg(test)]
 mod tax_tests;
 #[cfg(test)]
 mod views_tests;

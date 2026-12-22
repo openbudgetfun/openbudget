@@ -4674,6 +4674,7 @@ dependencies = [
  "openbudget-money",
  "openbudget-reader-client",
  "openbudget-scan",
+ "openbudget-widgets",
  "openbudget_messages",
  "openbudget_plugin_purchases",
  "serde_json",

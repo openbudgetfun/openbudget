@@ -24,6 +24,7 @@ pub(crate) fn tool(name: &str) -> &'static str {
 		"compose_budget_view" => En.guide_tool_compose_view(),
 		"ask_budget_question" => En.guide_tool_ask_question(),
 		"get_agent_ui_reference" => En.guide_tool_view_reference(),
+		"make_widget" => En.guide_tool_make_widget(),
 		"list_notices" => En.guide_tool_notices(),
 		"review_fines_and_fees" => En.guide_tool_fines_and_fees(),
 		"plan_home_purchase" | "plan_car_purchase" => En.guide_tool_purchase(),
@@ -62,7 +63,7 @@ mod tests {
 	/// `openbudget_kit_backend/src/api/guide/tools.rs`.
 	#[test]
 	fn labels_every_server_tool_with_its_own_words() {
-		const SERVER_TOOLS: [&str; 34] = [
+		const SERVER_TOOLS: [&str; 35] = [
 			"project_baseline", "forecast_project", "save_project", "compose_budget_view",
 			"ask_budget_question", "get_agent_ui_reference", "list_entities", "list_envelopes",
 			"search_transactions", "get_tax_report", "list_tax_categories", "search_knowledge",
@@ -72,6 +73,7 @@ mod tests {
 			"list_goal_templates", "plan_goal", "list_life_goals", "get_income_ideas",
 			"propose_set_goal", "list_imagine_ideas", "imagine_future", "estimate_take_home",
 			"propose_move_money", "propose_transaction_tax_category", "propose_envelope_tax_category",
+			"make_widget",
 		];
 		for name in SERVER_TOOLS {
 			assert_ne!(tool(name), En.guide_tool_unknown(), "{name}");

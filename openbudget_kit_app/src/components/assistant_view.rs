@@ -11,6 +11,9 @@ use serde_json::Value;
 
 use super::assistant_document;
 use crate::components::calm;
+use crate::components::widgets::Desk;
+use crate::components::widgets::Inline;
+use crate::components::widgets::inline;
 
 /// Context in which a reply was requested.
 #[derive(Clone, Debug)]
@@ -25,19 +28,33 @@ pub struct ViewContext {
 /// message is the caller's decision, so a document can ask a question but
 /// never change a budget by itself.
 #[derive(Clone)]
-pub struct Ask(Arc<dyn Fn(String) + Send + Sync>);
+pub struct Ask {
+	handler: Arc<dyn Fn(String) + Send + Sync>,
+	/// What a widget in a reply needs around it. Without it a widget shows
+	/// only its summary.
+	desk: Option<Desk>,
+}
 
 impl Ask {
 	pub fn new(handler: impl Fn(String) + Send + Sync + 'static) -> Self {
-		Self(Arc::new(handler))
+		Self {
+			handler: Arc::new(handler),
+			desk: None,
+		}
+	}
+
+	/// Lets widgets in replies be used, with `desk` to hear their buttons.
+	pub(crate) fn with_desk(mut self, desk: Desk) -> Self {
+		self.desk = Some(desk);
+		self
 	}
 
 	fn answer(&self, text: String) {
-		(self.0)(text);
+		(self.handler)(text);
 	}
 }
 
-/// A validated view: either server-resolved budget rows or a question.
+/// A validated view: server-resolved budget rows, a question or a widget.
 pub struct ValidatedView {
 	kind: ViewKind,
 }
@@ -45,6 +62,7 @@ pub struct ValidatedView {
 enum ViewKind {
 	Budget(BudgetView),
 	Question(QuestionView),
+	Widget(Inline),
 }
 
 /// A view with server data and model-authored document kept separate.
@@ -78,6 +96,7 @@ pub fn validate(value: &Value, context: &ViewContext) -> Option<ValidatedView> {
 	let expected_source = match dataset {
 		"envelope_funding" => "budget_month",
 		"budget_question" => "budget_conversation",
+		"widget" => "budget_widget",
 		_ => return None,
 	};
 	if value.get("version")?.as_u64()? != 1
@@ -90,6 +109,7 @@ pub fn validate(value: &Value, context: &ViewContext) -> Option<ValidatedView> {
 	let kind = match dataset {
 		"envelope_funding" => ViewKind::Budget(budget(value, context)?),
 		"budget_question" => ViewKind::Question(question(value)?),
+		"widget" => ViewKind::Widget(Inline::read(value)?),
 		_ => return None,
 	};
 	Some(ValidatedView { kind })
@@ -221,6 +241,13 @@ fn document(value: &Value) -> Option<Option<String>> {
 	}
 }
 
+impl ValidatedView {
+	/// Whether this is a widget, which reads figures when it opens.
+	pub(crate) const fn is_widget(&self) -> bool {
+		matches!(self.kind, ViewKind::Widget(_))
+	}
+}
+
 /// Render trusted rows independently of a model document and its local inputs.
 pub fn render(view: ValidatedView, key: &str, ask: &Ask) -> Element {
 	render_ref(&view, key, ask)
@@ -229,9 +256,18 @@ pub fn render(view: ValidatedView, key: &str, ask: &Ask) -> Element {
 /// Render a pre-validated view by reference without re-validating or cloning
 /// its outer container.
 pub(crate) fn render_ref(view: &ValidatedView, key: &str, ask: &Ask) -> Element {
+	render_in(view, key, ask, true)
+}
+
+/// [`render_ref`], for a reply that may not be the `newest` with a widget.
+pub(crate) fn render_in(view: &ValidatedView, key: &str, ask: &Ask, newest: bool) -> Element {
 	match &view.kind {
 		ViewKind::Budget(view) => render_budget(view, key, ask),
 		ViewKind::Question(view) => render_question(view, key, ask),
+		ViewKind::Widget(view) => match &ask.desk {
+			Some(desk) => inline(desk, key, view, newest),
+			None => Text(view.summary().to_owned()),
+		},
 	}
 }
 

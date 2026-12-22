@@ -204,6 +204,7 @@ fn the_catalog_exposes_public_tools_and_hides_internal_views() {
 		"compose_budget_view",
 		"ask_budget_question",
 		"get_agent_ui_reference",
+		"make_widget",
 	] {
 		assert!(CATALOG_DATA.tools.iter().all(|tool| tool.name != hidden));
 	}
@@ -319,8 +320,9 @@ async fn tools_are_listed_by_level_and_forwarded_with_the_token() {
 		.filter(|tool| matches!(tool.level, super::catalog::CatalogLevel::Read))
 		.count();
 	assert!(read_tools >= 18);
-	// Plus the view guide and the widget's render tool, served here.
-	assert_eq!(read_names.len(), read_tools + 2);
+	// Plus the view and widget guides and the view frame's render tool, served
+	// here.
+	assert_eq!(read_names.len(), read_tools + 3);
 	assert!(read_names.contains(&"get_view_guide".to_owned()));
 	assert!(read_names.contains(&"list_accounts".to_owned()));
 	assert!(!read_names.contains(&"propose_move_money".to_owned()));
@@ -328,7 +330,7 @@ async fn tools_are_listed_by_level_and_forwarded_with_the_token() {
 
 	let (_, _, write) = post(&router, Some(WRITE), rpc("tools/list", json!({})), &[]).await;
 	let tools = write["result"]["tools"].as_array().unwrap();
-	assert_eq!(tools.len(), CATALOG_DATA.tools.len() + 2);
+	assert_eq!(tools.len(), CATALOG_DATA.tools.len() + 3);
 	let delete = tools
 		.iter()
 		.find(|tool| tool["name"] == "delete_transaction")
@@ -760,6 +762,29 @@ async fn the_view_guide_teaches_the_language_and_the_money_rules() {
 			.unwrap()
 			.contains("get_view_guide")
 	);
+}
+
+/// An AI app learns to write a widget from the same guide the app's own
+/// builder reads, and it covers what a widget can read and ask for.
+#[tokio::test]
+async fn the_widget_guide_teaches_what_the_checks_accept() {
+	let router = app(Arc::new(FakeGateway::default()), &[]);
+	let (status, _, body) = post(
+		&router,
+		Some(READ),
+		rpc("tools/call", json!({ "name": "get_widget_guide", "arguments": {} })),
+		&[],
+	)
+	.await;
+	assert_eq!(status, StatusCode::OK);
+	let text = body["result"]["content"][0]["text"].as_str().unwrap();
+	for source in openbudget_widgets::SOURCES {
+		assert!(text.contains(source.name), "{}", source.name);
+	}
+	for action in openbudget_widgets::actions() {
+		assert!(text.contains(action.name()), "{}", action.name());
+	}
+	assert!(text.contains("create_widget"));
 }
 
 #[tokio::test]

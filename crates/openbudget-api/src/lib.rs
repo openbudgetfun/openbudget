@@ -63,7 +63,7 @@ pub use register::*;
 pub use reports::*;
 use serde::Deserialize;
 use serde::Serialize;
-use serde::de::DeserializeOwned;
+pub use serde::de::DeserializeOwned;
 pub use spending_cuts::*;
 pub use wallet::*;
 
@@ -676,6 +676,22 @@ impl Client {
 		normalized: &serde_json::Value,
 		token: Option<&str>,
 	) -> Result<(Option<String>, Vec<u8>), Error> {
+		let answer = self
+			.request_answer(endpoint, method, normalized, token)
+			.await?;
+		if answer.status != 200 {
+			return Err(answer.refusal(endpoint));
+		}
+		Ok((answer.content_type, answer.body))
+	}
+
+	async fn request_answer(
+		&self,
+		endpoint: &str,
+		method: &str,
+		normalized: &serde_json::Value,
+		token: Option<&str>,
+	) -> Result<Answer, Error> {
 		let _writing = self
 			.kept
 			.as_ref()
@@ -695,28 +711,58 @@ impl Client {
 				("application/json", Some("application/json"), bytes)
 			}
 		};
-		let (status, content_type, response_body) = self
+		let (status, content_type, body) = self
 			.send_post_raw(url, req_content_type, accept, payload, token, 8 * 1024 * 1024)
 			.await?;
-		if status != 200 {
-			let mut exception =
-				parse_server_exception(endpoint, content_type.as_deref(), &response_body);
-			if matches!(endpoint, "ledger" | "invoice")
-				&& exception == Some(ServerException::Validation)
-			{
-				if let Some(issue) = decode_payload_value(content_type.as_deref(), &response_body)
-					.ok()
-					.and_then(|body| {
-						body["message"]
-							.as_str()
-							.and_then(ledger::BooksIssue::recognize)
-					}) {
-					exception = Some(ServerException::Books(issue));
-				}
-			}
-			return Err(Error::Server { status, exception });
+		Ok(Answer {
+			status,
+			content_type,
+			body,
+		})
+	}
+
+	/// Calls a method whose refusals are written for the person who asked,
+	/// and hands back that sentence as `Ok(Err(sentence))`.
+	///
+	/// [`call`](Self::call) never passes on the server's words, because most
+	/// are written for a developer. Use this only for the methods of
+	/// `widget`, `dashboard` and `gallery`, which answer a request nobody
+	/// could check before it was sent, such as moving more than an envelope
+	/// holds. The sentence is data: show it, never act on it.
+	///
+	/// # Errors
+	///
+	/// Every other failure, as [`call`](Self::call) gives it.
+	pub async fn call_or_reason<A: Serialize + ?Sized, T: DeserializeOwned>(
+		&self,
+		endpoint: &str,
+		method: &str,
+		args: &A,
+		token: &str,
+	) -> Result<Result<T, String>, Error> {
+		let normalized = serde_json::to_value(args).map_err(|_| Error::InvalidPayload)?;
+		let answer = self
+			.request_answer(endpoint, method, &normalized, Some(token))
+			.await?;
+		if answer.status == 200 {
+			let value = decode_payload_value(answer.content_type.as_deref(), &answer.body)?;
+			return T::deserialize(value)
+				.map(Ok)
+				.map_err(|_| Error::InvalidPayload);
 		}
-		Ok((content_type, response_body))
+		let refusal = answer.refusal(endpoint);
+		if matches!(
+			refusal,
+			Error::Server {
+				exception: Some(ServerException::Validation | ServerException::NotFound),
+				..
+			}
+		) {
+			if let Some(reason) = answer.reason() {
+				return Ok(Err(reason));
+			}
+		}
+		Err(refusal)
 	}
 
 	pub(crate) async fn send_post(
@@ -1142,6 +1188,60 @@ impl Client {
 			Some(token),
 		)
 		.await
+	}
+}
+
+/// What came back from the server, whatever its status.
+struct Answer {
+	status: u16,
+	content_type: Option<String>,
+	body: Vec<u8>,
+}
+
+impl Answer {
+	/// The longest sentence passed on, in characters.
+	const LONGEST_REASON: usize = 400;
+
+	fn message(&self) -> Option<String> {
+		decode_payload_value(self.content_type.as_deref(), &self.body)
+			.ok()?
+			.get("message")?
+			.as_str()
+			.map(str::to_owned)
+	}
+
+	/// The refusal as an error, without the server's words.
+	fn refusal(&self, endpoint: &str) -> Error {
+		let mut exception =
+			parse_server_exception(endpoint, self.content_type.as_deref(), &self.body);
+		if matches!(endpoint, "ledger" | "invoice")
+			&& exception == Some(ServerException::Validation)
+		{
+			if let Some(issue) = self
+				.message()
+				.and_then(|message| ledger::BooksIssue::recognize(&message))
+			{
+				exception = Some(ServerException::Books(issue));
+			}
+		}
+		Error::Server {
+			status: self.status,
+			exception,
+		}
+	}
+
+	/// The server's sentence, on one line and no longer than a paragraph.
+	fn reason(&self) -> Option<String> {
+		let message = self.message()?;
+		let line: String = message
+			.split_whitespace()
+			.collect::<Vec<_>>()
+			.join(" ")
+			.chars()
+			.filter(|character| !character.is_control())
+			.take(Self::LONGEST_REASON)
+			.collect();
+		(!line.is_empty()).then_some(line)
 	}
 }
 
