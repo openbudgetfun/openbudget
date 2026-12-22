@@ -486,7 +486,7 @@ async fn the_usage_meter_says_what_is_left() {
 			let mut api = Fixture::new().await;
 			let (mut tester, _) = ready(&mut api).await;
 			tester.tap(&button("Conversations (1)")).unwrap();
-			wait_for(&mut tester, "$1.25 of $5.00 used").await;
+			wait_for(&mut tester, "25% of this period's AI allowance used").await;
 			tester.find(&Finder::text(En.guide_conversations_left(42))).unwrap();
 			api.quiet().await;
 		})

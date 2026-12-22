@@ -151,10 +151,10 @@ pub(crate) fn type_confirmation(tester: &mut WidgetTester) {
 
 /// Opens the confirmation, types the confirmation and confirms.
 async fn confirm(tester: &mut WidgetTester) {
-	press(tester, &button("Delete My Account")).await;
+	press(tester, &button("Delete my account")).await;
 	wait_for(tester, "Delete your account?").await;
 	type_confirmation(tester);
-	press(tester, &button("Delete Forever")).await;
+	press(tester, &button("Delete forever")).await;
 }
 
 fn disabled(tester: &WidgetTester, finder: &Finder) {
@@ -246,22 +246,17 @@ async fn a_refused_delete_keeps_the_user_signed_in_and_holds_the_error() {
 // ── Account settings (earlier `account_settings_screen_test`) ───────────
 
 #[tokio::test]
-async fn account_settings_shows_read_only_notice_and_disabled_controls() {
+async fn account_settings_shows_who_is_signed_in_and_changes_the_password_by_email() {
 	LocalSet::new()
 		.run_until(async {
 			let mut api = self_serve_fixture().await;
-			let (mut tester, _) = open(&api, AccountSettings::new("home")).await;
-			wait_for(
-				&mut tester,
-				"Account settings are read-only in this build. Profile, login method, and security updates are unavailable.",
-			)
-			.await;
-			let first_name = tester.find(&Finder::label("First Name")).unwrap();
-			assert_eq!(first_name.props.enabled, Some(false));
-			disabled(&tester, &button("Save (Unavailable)"));
-			disabled(&tester, &button("Change Email & Password"));
-			disabled(&tester, &button("Set Up"));
+			let (mut tester, navigation) = open(&api, AccountSettings::new("home")).await;
+			wait_for(&mut tester, "Signs in with email and password").await;
+			tester.find(&Finder::text("Signed in as")).unwrap();
+			absent(&tester, &Finder::text("Unavailable in this build"));
 			crate::components::calm::assert_disabled_controls_say_why(&tester);
+			press(&mut tester, &button("Change password")).await;
+			assert_eq!(navigation.current(), Route::ResetPassword);
 			api.only_shell().await;
 		})
 		.await;
@@ -273,14 +268,14 @@ async fn account_settings_delete_account_opens_the_delete_page() {
 		.run_until(async {
 			let mut api = self_serve_fixture().await;
 			let (mut tester, navigation) = open(&api, AccountSettings::new("home")).await;
-			wait_for(&mut tester, "Delete Account").await;
-			press(&mut tester, &button("Delete Account")).await;
+			wait_for(&mut tester, "Delete account").await;
+			press(&mut tester, &button("Delete account")).await;
 			wait_for(&mut tester, NOTICE).await;
 			assert_eq!(
 				navigation.current(),
 				Route::DeleteAccount(DeleteAccount::new("home"))
 			);
-			enabled(&tester, &button("Delete My Account"));
+			enabled(&tester, &button("Delete my account"));
 			api.only_shell().await;
 		})
 		.await;
@@ -299,7 +294,7 @@ async fn delete_account_explains_what_is_deleted() {
 			let hint = En.account_life_subscription_hint();
 			assert!(hint.contains("cancel it first"));
 			tester.find(&Finder::text(hint)).unwrap();
-			tester.find(&button("Delete My Account")).unwrap();
+			tester.find(&button("Delete my account")).unwrap();
 			crate::components::calm::assert_disabled_controls_say_why(&tester);
 			api.only_shell().await;
 		})
@@ -312,10 +307,10 @@ async fn delete_account_cancelling_the_confirmation_sends_nothing() {
 		.run_until(async {
 			let mut api = self_serve_fixture().await;
 			let (mut tester, navigation) = delete_page(&mut api).await;
-			press(&mut tester, &button("Delete My Account")).await;
+			press(&mut tester, &button("Delete my account")).await;
 			wait_for(&mut tester, "Delete your account?").await;
 			press(&mut tester, &button("Cancel")).await;
-			wait_gone(&mut tester, &button("Delete Forever")).await;
+			wait_gone(&mut tester, &button("Delete forever")).await;
 			api.only_shell().await;
 			assert!(api.session.is_signed_in());
 			assert_eq!(
@@ -335,7 +330,7 @@ async fn delete_account_confirming_deletes_once_and_signs_out() {
 			confirm(&mut tester).await;
 			let request = api.account_call("settings/deleteAccount", json!({})).await;
 			// A second press while it runs sends nothing more.
-			if let Some(again) = tester.find_all(&button("Delete Forever")).first() {
+			if let Some(again) = tester.find_all(&button("Delete forever")).first() {
 				assert_eq!(again.props.enabled, Some(false));
 			}
 			request.reply(Value::Null);
@@ -390,7 +385,7 @@ async fn delete_account_any_other_failure_says_it_could_not_delete() {
 			assert!(api.session.is_signed_in());
 			assert!(!tester.describe().contains("Exception"));
 			// It can be tried again.
-			enabled(&tester, &button("Delete My Account"));
+			enabled(&tester, &button("Delete my account"));
 		})
 		.await;
 }
@@ -474,7 +469,7 @@ async fn delete_account_while_a_payment_may_complete_says_so_in_its_own_words() 
 			wait_for(&mut tester, PAYING).await;
 			absent(&tester, &Finder::text(SERVER_WORDS));
 			assert!(api.session.is_signed_in());
-			enabled(&tester, &button("Delete My Account"));
+			enabled(&tester, &button("Delete my account"));
 		})
 		.await;
 }
@@ -624,10 +619,10 @@ async fn the_final_button_waits_for_the_accounts_email() {
 			let mut api = self_serve_fixture().await;
 			api.session.remember_email("person@example.test");
 			let (mut tester, _) = delete_page(&mut api).await;
-			press(&mut tester, &button("Delete My Account")).await;
+			press(&mut tester, &button("Delete my account")).await;
 			wait_for(&mut tester, "Delete your account?").await;
 			let label = En.account_life_confirm_type_email("person@example.test");
-			let forever = button("Delete Forever");
+			let forever = button("Delete forever");
 			disabled(&tester, &forever);
 			crate::components::calm::assert_disabled_controls_say_why(&tester);
 
@@ -651,9 +646,9 @@ async fn settings_lead_to_a_confirmed_deletion_and_the_sign_in_page() {
 			api.only_shell().await;
 			wait_for(&mut tester, "Your account").await;
 			press(&mut tester, &link("Account settings")).await;
-			wait_for(&mut tester, "Delete Account").await;
+			wait_for(&mut tester, "Delete account").await;
 			assert!(tester.get_by_text(En.account_life_export_files()).is_ok());
-			press(&mut tester, &button("Delete Account")).await;
+			press(&mut tester, &button("Delete account")).await;
 			wait_for(&mut tester, NOTICE).await;
 			assert!(tester.get_by_text(En.account_life_delete_emailed()).is_ok());
 			confirm(&mut tester).await;
@@ -1011,7 +1006,7 @@ async fn when_the_server_says_self_serve_is_off_the_page_turns_to_the_request() 
 				);
 			wait_for(&mut tester, En.account_life_delete_unavailable()).await;
 			absent(&tester, &Finder::text(SERVER_WORDS));
-			absent(&tester, &button("Delete My Account"));
+			absent(&tester, &button("Delete my account"));
 			press(&mut tester, &button("Delete my OpenBudget account")).await;
 			press(&mut tester, &button("Send deletion request")).await;
 			api.account_call("auth/requestAccountDeletion", json!({"confirm": true}))
@@ -1033,7 +1028,7 @@ async fn without_self_serve_deletion_every_way_in_is_the_request_to_support() {
 			let (mut tester, _) = open(&api, DeleteAccount::new("home")).await;
 			wait_for(&mut tester, En.account_life_delete_unavailable()).await;
 			absent(&tester, &Finder::text(NOTICE));
-			absent(&tester, &button("Delete My Account"));
+			absent(&tester, &button("Delete my account"));
 			press(&mut tester, &button("Delete my OpenBudget account")).await;
 			press(&mut tester, &button("Send deletion request")).await;
 			api.account_call("auth/requestAccountDeletion", json!({"confirm": true}))

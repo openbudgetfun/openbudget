@@ -38,7 +38,7 @@
   {
     "kind": "savingsTarget",
     "title": "Reach a savings target",
-    "example": "Reach 1 million in savings",
+    "example": "Build savings up to a number you pick",
     "defaultMonths": 120,
     "inputs": [
       {

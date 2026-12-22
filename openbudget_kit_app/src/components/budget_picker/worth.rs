@@ -101,6 +101,20 @@ pub(crate) fn summary(view: &NetWorthView, title: &str) -> Element {
 		)
 }
 
+/// Which budgets the combined figure counts, so one left out in net worth
+/// settings is not mistaken for missing money.
+fn counted(view: &NetWorthView) -> Element {
+	let names = view
+		.entities
+		.iter()
+		.map(|e| e.name.as_str())
+		.collect::<Vec<_>>()
+		.join(" · ");
+	Text(En.worth_counts(&names))
+		.class("w-full text-sm")
+		.class(crate::theme::TEXT_INK_2)
+}
+
 pub(super) fn combined(session: &Session, revision: impl std::hash::Hash) -> Element {
 	let (state, retry) = read_at("combined", session, revision, async |client, token| {
 		client.report_net_worth(&token, None, None, None).await
@@ -108,7 +122,7 @@ pub(super) fn combined(session: &Session, revision: impl std::hash::Hash) -> Ele
 	match state {
 		Read::Loading => Text(En.worth_loading()),
 		Read::Failed => calm::error_retry(En.worth_error(), move || retry.update(|n| *n += 1)),
-		Read::Ready(view) => summary(&view, En.worth_combined()),
+		Read::Ready(view) => summary(&view, En.worth_combined()).child(counted(&view)),
 	}
 }
 

@@ -70,7 +70,7 @@ fn start(api: &Fixture) -> (WidgetTester, crate::routes::Navigation) {
 			entity_id: "studio".into(),
 		},
 	);
-	resize(&mut t, 390., 5400.);
+	resize(&mut t, 390., 8000.);
 	(t, nav)
 }
 async fn open(api: &mut Fixture, r: Value) -> WidgetTester {
@@ -134,8 +134,8 @@ async fn report_bands_opportunities_workings_and_upcoming_expand_independently()
 					"Show all 5 dates",
 				],
 			);
-			assert_eq!(t.find_all(&Finder::text("Jan 31, 2027")).len(), 3);
-			t.find(&Finder::text("Dec 30, 2026")).unwrap();
+			assert_eq!(t.find_all(&Finder::text("31 Jan 2027")).len(), 3);
+			t.find(&Finder::text("30 Dec 2026")).unwrap();
 			missing(&t, "Second payment on account");
 			t.tap(&button("Show all 5 dates")).unwrap();
 			texts(&t, &["Second payment on account", "Show fewer dates"]);
@@ -186,10 +186,10 @@ async fn deadline_errors_retry_without_losing_report_and_dates_do_not_shift() {
 					"Self Assessment online return",
 					"Due tomorrow",
 					"In 12 days",
-					"Mar 1, 2027",
+					"1 Mar 2027",
 					"Filing and payment",
 					"Based on your tax profile",
-					"Moved from Jul 31, 2027, a weekend or holiday",
+					"Moved from 31 Jul 2027, a weekend or holiday",
 					"From a secondary source",
 					"Date not confirmed by the authority",
 				],
@@ -365,7 +365,7 @@ async fn kenya_year_rates_threshold_notes_and_authority() {
 				&t,
 				&[
 					"No full tax rules for Kenya yet",
-					"Jan 1, 2026 to Dec 31, 2026",
+					"1 Jan 2026 to 31 Dec 2026",
 					"Kenya",
 					"Individual",
 					"Income this tax year",
@@ -380,7 +380,7 @@ async fn kenya_year_rates_threshold_notes_and_authority() {
 					"Registration threshold",
 					"a year in turnover",
 					"What we could not verify",
-					"Country facts checked on Nov 13, 2026",
+					"Country facts checked on 13 Nov 2026",
 					"Research notes",
 					"The notes behind these figures, as our researchers wrote them.",
 				],
@@ -506,7 +506,7 @@ async fn sales_by_rate_quarter_and_wallet_keep_separate_currencies() {
  data["wallets"]=json!([{"label":"Sample","currencyCode":"JPY","transactionCount":4,"costBasisMethod":"FIFO","proceedsMinor":12000,"costBasisMinor":16000,"gainMinor":-4000,"caveats":["Stored estimates only."]}]);
  data["uncategorizedCount"]=json!(4);
  universal(&mut api,&mut t,"KE",None).await.reply(data);wait_for(&mut t,"Your year so far").await;
- texts(&t,&["14%","Applies to temporary COVID-19 reduction","VAT collected","VAT paid","9.975%","Rate unknown","Q1 · Jan 1, 2020 to Mar 31, 2020","Sample · JPY · FIFO","Stored estimates only.","Uncategorised entries: 4",&openbudget_money::format_minor_for_code(1600000,"KES"),&openbudget_money::format_minor_for_code(-4000,"JPY")]);
+ texts(&t,&["14%","Applies to temporary COVID-19 reduction","VAT collected","VAT paid","9.975%","Rate unknown","Q1 · 1 Jan 2020 to 31 Mar 2020","Sample · JPY · FIFO","Stored estimates only.","Uncategorised entries: 4",&openbudget_money::format_minor_for_code(1600000,"KES"),&openbudget_money::format_minor_for_code(-4000,"JPY")]);
  missing(&t,"16%");
  }).await
 }
