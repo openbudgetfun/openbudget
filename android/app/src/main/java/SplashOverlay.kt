@@ -56,9 +56,8 @@ internal class SplashOverlay private constructor(
     private val word =
         artwork(if (animated) R.drawable.splash_word else R.drawable.splash_word_still, WORD_BELOW_CENTER_DP)
     private val bars = SplashBars(activity)
-    private val hold =
+    private val firstFrame =
         ViewTreeObserver.OnPreDrawListener {
-            bars.hold()
             if (begun && !appStarted) {
                 appStarted = true
                 // Behind the frame about to be drawn: creating the app blocks
@@ -66,6 +65,20 @@ internal class SplashOverlay private constructor(
                 post { if (isAttachedToWindow) app = startApp(this) }
             }
             true
+        }
+
+    /**
+     * Runs ahead of layout in every frame. Layout is what sends the bars' look
+     * to the system, so whatever the app asked for since the last frame is put
+     * back before anyone sees it.
+     */
+    private val holdBars =
+        object : Runnable {
+            override fun run() {
+                if (barsReleased || !isAttachedToWindow) return
+                bars.hold()
+                postOnAnimation(this)
+            }
         }
 
     /** The app's view, which paints its page colour as its background. */
@@ -97,7 +110,8 @@ internal class SplashOverlay private constructor(
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        viewTreeObserver.addOnPreDrawListener(hold)
+        viewTreeObserver.addOnPreDrawListener(firstFrame)
+        holdBars.run()
         if (covered) postDelayed(::begin, HANDOVER_MS) else begin()
         postDelayed(::leave, PATIENCE_MS)
     }
@@ -115,7 +129,8 @@ internal class SplashOverlay private constructor(
     }
 
     override fun onDetachedFromWindow() {
-        viewTreeObserver.removeOnPreDrawListener(hold)
+        viewTreeObserver.removeOnPreDrawListener(firstFrame)
+        removeCallbacks(holdBars)
         super.onDetachedFromWindow()
     }
 
@@ -191,7 +206,7 @@ internal class SplashOverlay private constructor(
     private fun releaseBars() {
         if (barsReleased) return
         barsReleased = true
-        viewTreeObserver.removeOnPreDrawListener(hold)
+        removeCallbacks(holdBars)
         bars.release((app?.background as? ColorDrawable)?.color)
     }
 
