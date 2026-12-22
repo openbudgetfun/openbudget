@@ -524,7 +524,7 @@ impl Shell<'_> {
 					15,
 					(NavMode::Tab, name),
 				)
-				.child(nest::small_mark("size-6"))
+				.child(nest::small_mark("size-7"))
 				.child(calm::one_line(
 					name.to_owned(),
 					calm::Line::Body,
@@ -669,7 +669,7 @@ impl Shell<'_> {
 			.class(self.sidebar_classes())
 			.class(BG_SIDEBAR)
 			.child(calm::column_rule(calm::Rule::Light))
-			.child(View().class("px-3").child(nest::small_lockup()))
+			.child(View().class("px-3.5").child(nest::small_lockup()))
 			.child(
 				ScrollView()
 					.role(Role::Navigation)

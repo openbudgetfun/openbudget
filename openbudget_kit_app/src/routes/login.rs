@@ -61,8 +61,11 @@ fn sign_in(navigation: &Navigation, route: AppRoute, after: After) -> Element {
 
 	let intro = View()
 		.class("gap-2 md:gap-4")
-		.child(calm::back(navigation, "Home", Home))
-		.child(branded_title("Sign in", "lg:text-6xl"))
+		.child(branded_title(
+			Some(calm::back(navigation, "Home", Home)),
+			"Sign in",
+			"lg:text-6xl",
+		))
 		.child(
 			Text("Welcome back. Your envelopes are where you left them.")
 				.class("hidden md:flex md:text-lg lg:text-xl"),

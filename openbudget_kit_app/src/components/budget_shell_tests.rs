@@ -495,7 +495,7 @@ fn every_layout_opens_with_the_logo() {
 
 	let logo = frame(&tester, &mark);
 	let name = tester.get_by_text("Test studio").unwrap().frame;
-	assert_eq!((logo.width, logo.height), (24.0, 24.0));
+	assert_eq!((logo.width, logo.height), (28.0, 28.0));
 	assert!(logo.x + logo.width < name.x, "{logo:?} {name:?}");
 
 	tester.resize(700.0, 1000.0).unwrap();
