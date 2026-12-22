@@ -838,7 +838,7 @@
   "trackingSaved": "Saved account changes.",
   "trackingRestored": "Restored account details.",
   "trackingKeep": "Cancel",
-  "trackingDelete": "Delete account",
+  "trackingDelete": "Delete account and its transactions",
   "trackingConfirm": "Delete permanently",
   "trackingWarning": "Delete this account and its history? Transfers with your other accounts go from both sides, which changes those balances. This cannot be undone.",
   "trackingRefused": "This account can't be deleted because the books, a locked month or a reconciled transfer still use it. You can close it instead.",
