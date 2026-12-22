@@ -220,7 +220,25 @@ pub(crate) fn line_row(
 			View()
 				.class("min-w-0 flex-1 gap-0.5")
 				.child(match code {
-					Some(code) => account_name(code, &label, "text-base"),
+					// The code sits in front of the name on one line, so a
+					// line of an entry reads "5500 · Professional fees".
+					Some(code) => {
+						View()
+							.class("flex-row flex-wrap items-center gap-x-1.5")
+							.child(
+								Text(code.to_owned())
+									.class(FIGURES)
+									.class("text-sm")
+									.class(crate::theme::TEXT_INK_3),
+							)
+							.child(
+								Text("·")
+									.aria_hidden(true)
+									.class("text-sm")
+									.class(crate::theme::TEXT_INK_3),
+							)
+							.child(Text(label).class("text-base"))
+					}
 					None => {
 						Text(label).class(if total {
 							"text-base font-bold"

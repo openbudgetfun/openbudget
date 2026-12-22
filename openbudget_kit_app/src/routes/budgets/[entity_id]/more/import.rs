@@ -705,23 +705,24 @@ fn choice_row(
 		.on_press(on_press)
 }
 
-/// One app to move from, as a card: its first letter on a tile in its own
-/// hue, its name, what it takes, and the one line that says how.
-fn source_card(source: DataImportSource, on_press: impl Fn() + Send + Sync + 'static) -> Element {
+/// One app to move from, as a sticker in the colour of how it comes over
+/// (a direct link, an export file, any CSV): its first letter on a tile in
+/// its own hue, its name, what it takes, and the one line that says how.
+fn source_card(
+	source: DataImportSource,
+	seed: i64,
+	on_press: impl Fn() + Send + Sync + 'static,
+) -> Element {
 	let name = app_name(source);
-	let hue = crate::theme::hue_for(&name);
-	let (fill, ink) = hue.badge();
-	let kind = match source {
-		DataImportSource::YnabApi => En.data_import_kind_link(),
-		DataImportSource::OtherCsv => En.data_import_kind_csv(),
-		_ => En.data_import_kind_file(),
+	let (fill, ink) = crate::theme::hue_for(&name).badge();
+	let (kind, method) = match source {
+		DataImportSource::YnabApi => (En.data_import_kind_link(), crate::theme::MINT),
+		DataImportSource::OtherCsv => (En.data_import_kind_csv(), crate::theme::SUN),
+		_ => (En.data_import_kind_file(), crate::theme::SKY),
 	};
 	let initial = name.chars().next().map(|c| c.to_string()).unwrap_or_default();
-	Pressable(name.clone())
-		.class(BODY)
-		.class("min-h-24 w-full flex-row items-start gap-3 rounded-xl border px-3 py-3 min-[600px]:w-[48%] min-[600px]:grow min-[1100px]:w-[31%]")
-		.class(crate::theme::BORDER_RULE)
-		.class(crate::theme::HOVER_BG_MIST)
+	let face = View()
+		.class("min-h-24 w-full flex-row items-start gap-3 px-3 py-3")
 		.child(
 			View()
 				.aria_hidden(true)
@@ -735,24 +736,30 @@ fn source_card(source: DataImportSource, on_press: impl Fn() + Send + Sync + 'st
 				.child(
 					View()
 						.class("w-full flex-row flex-wrap items-center gap-1.5")
-						.child(Text(name).class("text-base font-bold"))
+						.child(Text(name.clone()).class("text-base font-bold"))
 						.child(
 							Text(kind)
-								.class("rounded-md px-1.5 py-0.5 text-[0.8125rem] font-semibold")
-								.class(tone_class("bg", fill))
-								.class(tone_class("text", ink)),
+								.class("rounded-md border px-1.5 py-0.5 text-[0.8125rem] font-semibold")
+								.class(crate::theme::BG_PAPER)
+								.class(tone_class("border", method.pen))
+								.class(tone_class("text", method.pen)),
 						),
 				)
 				.child(hint(app_hint(source))),
 		)
-		.child(calm::chevron())
+		.child(calm::chevron());
+	Pressable(name)
+		.class(BODY)
+		.class("w-full min-[600px]:w-[48%] min-[600px]:grow min-[1100px]:w-[31%]")
+		.child(crate::components::sketch::tall_sticker(method, seed, face))
 		.on_press(on_press)
 }
 
 fn choose(screen: &Screen, state: &State) -> Element {
 	let card = |source: DataImportSource| {
 		let screen = screen.clone();
-		source_card(source, move || screen.choose(source))
+		let seed = 70 + SOURCES.iter().position(|s| *s == source).unwrap_or(0) as i64;
+		source_card(source, seed, move || screen.choose(source))
 	};
 	let apps = View()
 		.class("w-full gap-5")

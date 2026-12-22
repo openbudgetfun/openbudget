@@ -795,15 +795,46 @@ fn choose(page: Page, offer: &Offer, store: &Store) -> Element {
 				page.choice.set(plan);
 			})
 	});
+	// What comes without a plan sits first, so the plans read as what they
+	// add to it. It is not a choice, so it is not pressable.
+	let currency = sold
+		.first()
+		.and_then(|plan| offer.plan(*plan))
+		.map(|sold| sold.currency_code.clone());
+	let free = currency.map(|code| {
+		let face = View()
+			.class("w-full gap-2 px-4 py-4")
+			.child(Text(En.plan_free_name()).class(DISPLAY).class("text-xl"))
+			.child(
+				Text(En.plan_price_per_month(&money(0, &code)))
+					.class(FIGURES)
+					.class("text-3xl"),
+			)
+			.child(note(En.plan_free_summary()));
+		let card = if crate::navigation::full_sidebar_width() {
+			crate::components::sketch::tall_sticker(crate::theme::MINT, 80, face)
+		} else {
+			crate::components::sketch::sticker(crate::theme::MINT, 80, face)
+		};
+		View()
+			.test_id("plan-free")
+			.class("w-full min-w-0 min-[600px]:w-auto min-[600px]:flex-1")
+			.child(card)
+	});
 	let mut block = View()
 		.class("w-full gap-3")
 		.child(calm::section_heading(&En.plan_choose_heading()))
 		.child(
 			View()
-				.role(Role::Group)
-				.aria_label(En.plan_choose_heading())
 				.class("w-full gap-4 min-[600px]:flex-row min-[600px]:items-stretch")
-				.children(cards),
+				.children(free)
+				.child(
+					View()
+						.role(Role::Group)
+						.aria_label(En.plan_choose_heading())
+						.class("w-full gap-4 min-[600px]:w-auto min-[600px]:flex-[2] min-[600px]:flex-row min-[600px]:items-stretch")
+						.children(cards),
+				),
 		);
 	let Some(sold) = offer.plan(chosen) else {
 		return block;

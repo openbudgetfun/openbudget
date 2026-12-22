@@ -713,6 +713,10 @@ async fn rules_suggests_rules_from_history_and_adds_one_with_a_tap() {
 			wait_for(&mut tester, "Suggested from your history").await;
 			wait_for(&mut tester, "6 payments this year went here").await;
 			tester.get(&Finder::text("Living / Groceries")).unwrap();
+			// On a phone a card is as tall as what it says, not stretched.
+			let add = tester.get(&button("Add rule for Tesco")).unwrap().frame;
+			let name = tester.get(&Finder::text("Tesco")).unwrap().frame;
+			assert!(add.y + add.height - name.y < 160.0, "{name:?} {add:?}");
 			absent(&tester, &button("Add all 1 rules"));
 			press(&mut tester, &button("Add rule for Tesco")).await;
 			api.screen(

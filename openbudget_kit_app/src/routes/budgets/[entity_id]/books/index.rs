@@ -1683,9 +1683,11 @@ pub fn Page(route: &Books, navigation: &Navigation) -> Element {
 			let in_words = Text(format!("All figures in {}", report.currency_code))
 				.class("text-sm")
 				.class(TEXT_INK_2);
-			// The four figures lead on every width: two by two on a phone,
-			// in a row on a desk.
-			let glance = (!snapshot.chart_failed && matches!(segment, Segment::TrialBalance | Segment::Chart))
+			// The four figures lead the overview on every width: two by two
+			// on a phone, in a row on a desk. A desk repeats them over the
+			// accounts; a phone goes straight to the accounts there.
+			let glance = (!snapshot.chart_failed
+				&& (segment == Segment::TrialBalance || (segment == Segment::Chart && wide)))
 				.then(|| {
 					// The sidebar has the bank accounts already; read them
 					// rather than asking again.

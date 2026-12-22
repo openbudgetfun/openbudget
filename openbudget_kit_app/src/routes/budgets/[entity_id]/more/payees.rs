@@ -645,7 +645,22 @@ fn row(screen: &Screen, state: &State, payee: &(String, String), wide: bool) -> 
 				.class(tone_class("bg", fill))
 				.class(tone_class("text", ink))
 		}
-		None => Text(if wide { "None".to_owned() } else { En.payees_no_default().to_owned() })
+		// On a wide list the empty cell is the way to fill it.
+		None if wide => {
+			let screen = screen.clone();
+			let (id, name) = (id.clone(), name.clone());
+			calm::action(En.payees_set_category())
+				.aria_label(En.payees_default_for(&name))
+				.class("self-start")
+				.unavailable(state.busy.then_some(En.payees_wait()))
+				.on_press(move || {
+					screen.open(Some(Sheet::Default {
+						id: id.clone(),
+						name: name.clone(),
+					}))
+				})
+		}
+		None => Text(En.payees_no_default())
 			.class("text-sm")
 			.class(crate::theme::TEXT_INK_2),
 	};

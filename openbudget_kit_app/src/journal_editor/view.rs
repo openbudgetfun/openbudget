@@ -386,12 +386,15 @@ fn form(screen: &Screen, chart: &Chart, draft: &Draft) -> Element {
 	}
 	let totals = draft.totals(chart);
 	view.child(lines)
-		.children((totals.debit != totals.credit).then(|| Text(En.books_mismatch())))
-		.child(total(
-			En.books_difference(),
-			(totals.debit - totals.credit).abs(),
-			chart,
-		))
+		// The footer already says when the two sides agree, so the
+		// difference is spelled out only while they do not.
+		.children((totals.debit != totals.credit).then(|| {
+			View().class("gap-2").child(Text(En.books_mismatch())).child(total(
+				En.books_difference(),
+				(totals.debit - totals.credit).abs(),
+				chart,
+			))
+		}))
 		.child(
 			ledger_layout::quiet_action("Add line", Icon::Add)
 				.class("self-start")

@@ -357,10 +357,17 @@ pub(crate) fn controls(
 			}
 		}
 	}
-	view = view
-		.child(row)
-		.children(problem(Field::Lock))
-		.child(panel.audit());
+	// The lock date, the audit trail and managing accounts share one row of
+	// links; whichever is opened unfolds below it.
+	let mut bar = View()
+		.class("w-full flex-row flex-wrap items-center gap-x-6 gap-y-2")
+		.child(row);
+	if panel.history.get().is_some() {
+		view = view.children(problem(Field::Lock)).child(panel.audit());
+	} else {
+		bar = bar.child(panel.audit());
+		view = view.children(problem(Field::Lock));
+	}
 	if let Err(reason) = write {
 		view = view.child(calm::status(reason))
 	}
@@ -380,7 +387,7 @@ pub(crate) fn controls(
 		view = view.children(newer.notice());
 		let archive = remember_keyed(&("archive", key), || None::<String>);
 		let error = panel.error;
-		view = view.child(
+		bar = bar.child(
 			calm::action(if manage.get() {
 				En.books_hide_manage()
 			} else {
@@ -499,5 +506,5 @@ pub(crate) fn controls(
 			}
 		}
 	}
-	view
+	View().class("w-full gap-2").child(bar).child(view)
 }
