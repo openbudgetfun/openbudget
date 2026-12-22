@@ -134,26 +134,131 @@ async fn a_refused_restore_clears_storage_and_shows_one_sign_in() {
 }
 
 #[tokio::test]
-async fn an_interrupted_exchange_is_cleared_without_replay() {
+async fn a_page_closed_mid_refresh_restores_with_the_same_credential() {
 	let mut api = Fixture::signed_out().await;
 	let store = Store::test();
 	signed_in(&api, &store).await;
-	let old_session = guest(&api, &store);
-	let old_guest = restore(old_session.clone());
+	let closed = restore(guest(&api, &store));
 	let request = api.next().await;
 	check_refresh(&request, 1);
-	assert!(store.read().await.unwrap().unwrap().refresh.is_none());
+	closed.abort();
+	assert!(closed.await.unwrap_err().is_cancelled());
+	drop(request);
+
+	// The server takes a traded token once more for a few seconds.
+	let reopened = guest(&api, &store);
+	let restoring = restore(reopened.clone());
+	let request = api.next().await;
+	check_refresh(&request, 1);
+	request.reply(serde_json::to_value(login(2, "first")).unwrap());
+	restoring.await.unwrap();
+	assert!(reopened.is_signed_in());
+	assert!(
+		store
+			.read()
+			.await
+			.unwrap()
+			.unwrap()
+			.refresh
+			.is_some_and(|value| value.expose() == test_secret(2, "refresh"))
+	);
+}
+
+#[tokio::test]
+async fn a_renewal_the_device_cannot_save_leaves_the_last_one_to_try_again() {
+	let mut api = Fixture::signed_out().await;
+	let store = Store::test();
+	signed_in(&api, &store).await;
+	let session = guest(&api, &store);
+	let restoring = restore(session.clone());
+	let request = api.next().await;
+	check_refresh(&request, 1);
 	store.fail_next_credential_write();
 	request.reply(serde_json::to_value(login(2, "first")).unwrap());
-	old_guest.await.unwrap();
-	assert!(!old_session.is_signed_in());
-	assert!(store.read().await.unwrap().unwrap().refresh.is_none());
+	restoring.await.unwrap();
+	assert!(!session.is_signed_in());
+	assert!(session.unreachable());
 
 	let reopened = guest(&api, &store);
-	restore(reopened.clone()).await.unwrap();
-	assert!(!reopened.is_signed_in());
-	assert!(store.read().await.unwrap().is_none());
+	let restoring = restore(reopened.clone());
+	let request = api.next().await;
+	check_refresh(&request, 1);
+	request.reply(serde_json::to_value(login(3, "first")).unwrap());
+	restoring.await.unwrap();
+	assert!(reopened.is_signed_in());
 	api.quiet().await;
+}
+
+#[tokio::test]
+async fn a_server_that_does_not_answer_keeps_the_saved_sign_in() {
+	LocalSet::new()
+		.run_until(async {
+			let mut api = Fixture::signed_out().await;
+			let store = Store::test();
+			signed_in(&api, &store).await;
+			let session = guest(&api, &store);
+			let (mut tester, _) = mount(session.clone(), Plan::new("studio"));
+
+			let restoring = restore(session.clone());
+			let request = api.next().await;
+			check_refresh(&request, 1);
+			request.fail(500, json!({"code": "InternalError"}));
+			restoring.await.unwrap();
+			tester.pump();
+			assert!(!session.is_signed_in());
+			assert!(tester.get_by_text(En.sign_in_unreachable()).is_ok());
+			assert_eq!(tester.find_all(&Finder::label("Password")).len(), 1);
+
+			let again = crate::test_api::button(En.sign_in_restore_again());
+			crate::test_api::press(&mut tester, &again).await;
+			let request = api.next().await;
+			check_refresh(&request, 1);
+			request.hang_up();
+			crate::test_api::wait_for(&mut tester, En.sign_in_unreachable()).await;
+
+			crate::test_api::press(&mut tester, &again).await;
+			let request = api.next().await;
+			check_refresh(&request, 1);
+			request.reply(serde_json::to_value(login(2, "first")).unwrap());
+			while session.restoring() {
+				tokio::task::yield_now().await;
+			}
+			assert!(session.is_signed_in());
+			assert!(!session.unreachable());
+		})
+		.await;
+}
+
+#[tokio::test]
+async fn an_open_session_survives_a_refresh_the_server_could_not_answer() {
+	let mut api = Fixture::signed_out().await;
+	let store = Store::test();
+	let session = signed_in(&api, &store).await;
+	for outcome in [503, 429] {
+		let renewing = session.clone();
+		let inflight = tokio::spawn(async move {
+			renewing
+				.request(|_, _| {
+					async {
+						Err::<(), _>(Error::Server {
+							status: 401,
+							exception: None,
+						})
+					}
+				})
+				.await
+		});
+		let request = api.next().await;
+		check_refresh(&request, 1);
+		request.fail(outcome, json!({}));
+		assert!(matches!(
+			inflight.await.unwrap(),
+			Err(SessionError::Request(_))
+		));
+		assert!(session.is_signed_in());
+		assert!(!session.credentials_expired());
+	}
+	assert!(store.read().await.unwrap().unwrap().refresh.is_some());
 }
 
 #[tokio::test]
@@ -377,8 +482,6 @@ async fn sign_out_clears_during_a_pending_refresh_and_never_installs_its_result(
 	let rotation = api.next().await;
 	check_refresh(&rotation, 1);
 	assert!(session.quiescent_requests().is_none());
-	let pending = store.test_contents().unwrap();
-	assert!(!pending.expose().contains(&test_secret(1, "refresh")));
 
 	let logging_out = session.clone();
 	let logout = tokio::spawn(async move { logging_out.logout().await });
@@ -422,12 +525,7 @@ async fn exact_browser_record_has_only_the_refresh_secret_and_immutable_sign_in_
 	let restoring = restore(guest(&api, &store));
 	let request = api.next().await;
 	check_refresh(&request, 1);
-	let pending = store.test_contents().unwrap();
-	let wanted = json!({
-		"api": "test", "session": record.binding, "signedInAt": original_stamp, "v": 2,
-	})
-	.to_string();
-	assert!(pending.expose() == wanted);
+	assert!(store.test_contents().unwrap().expose() == wanted);
 	request.reply(serde_json::to_value(login(2, "first")).unwrap());
 	restoring.await.unwrap();
 

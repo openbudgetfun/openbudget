@@ -9,11 +9,13 @@
 
 use std::collections::BTreeMap;
 use std::collections::HashMap;
+use std::collections::HashSet;
 
 use axum::body::Bytes;
 use axum::extract::State;
 use axum::http::HeaderMap;
 use axum::response::Response;
+use chrono::DateTime;
 use chrono::Duration;
 use chrono::Utc;
 use openbudget_core::notices::NoticeKind;
@@ -28,6 +30,8 @@ use openbudget_core::spending_cuts::analyze_spending_cuts;
 use openbudget_core::spending_cuts::compute_baseline_monthly_spend;
 use openbudget_db::Account;
 use openbudget_db::Category;
+use openbudget_db::DbError;
+use openbudget_db::Dialect;
 use openbudget_db::Entity;
 use openbudget_db::Envelope;
 use openbudget_db::Id;
@@ -35,10 +39,13 @@ use openbudget_db::LifePreference;
 use openbudget_db::NewSpendingCutTarget;
 use openbudget_db::Notice;
 use openbudget_db::Payee;
+use openbudget_db::Read;
 use openbudget_db::RecurringTransaction;
 use openbudget_db::SpendingCutTarget;
+use openbudget_db::Statement;
 use openbudget_db::Transaction;
 use openbudget_db::TransactionLine;
+use openbudget_db::Value;
 use serde::Deserialize;
 
 use crate::api::codec::ApiError;
@@ -48,6 +55,9 @@ use crate::api::codec::encode_response;
 use crate::api::state::BackendState;
 use crate::api::state::RoleLevel;
 use crate::api::state::parse_id;
+
+#[cfg(test)]
+mod tests;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -74,6 +84,60 @@ pub struct SetTargetArgs {
 #[serde(rename_all = "camelCase")]
 pub struct ClearTargetArgs {
 	pub entity_id: String,
+}
+
+/// The transactions since `since` that count as spending, by the rule the
+/// reports and the planning baseline use: money leaving an on-budget account,
+/// except to another on-budget account of the same budget. Paying off a card
+/// or moving money to savings is not spending; paying into an account outside
+/// the budget is. Opening balances and adjustments moved no money.
+async fn outgoing(
+	db: &openbudget_db::Db,
+	entity_id: Id<Entity>,
+	since: DateTime<Utc>,
+) -> Result<Vec<Transaction>, DbError> {
+	const BETWEEN_OWN_ACCOUNTS: &str = r#"SELECT tf.from_transaction_id
+FROM "transaction" t
+JOIN transfer tf ON tf.from_transaction_id=t.id
+JOIN "transaction" peer ON peer.id=tf.to_transaction_id AND peer.entity_id=t.entity_id
+JOIN account pa ON pa.id=peer.account_id AND pa.entity_id=t.entity_id
+WHERE t.entity_id=$1 AND t.date >= $2 AND pa.on_budget"#;
+	let moved = async {
+		let rows = db
+			.fetch(Statement {
+				sql: match db.dialect() {
+					Dialect::Postgres => BETWEEN_OWN_ACCOUNTS.into(),
+					Dialect::Sqlite => BETWEEN_OWN_ACCOUNTS.replace('$', "?").into(),
+				},
+				args: vec![Value::Uuid(entity_id.uuid()), Value::Timestamp(since)],
+			})
+			.await?;
+		Ok(rows
+			.iter()
+			.filter_map(|row| match row.first() {
+				Some(Value::Uuid(id)) => Some(*id),
+				Some(Value::Bytes(raw)) => uuid::Uuid::from_slice(raw).ok(),
+				_ => None,
+			})
+			.map(Id::from_uuid)
+			.collect::<HashSet<Id<Transaction>>>())
+	};
+	let (moved, tracked, mut transactions) = tokio::try_join!(
+		moved,
+		Account::query()
+			.filter(|a| a.entity_id.eq(entity_id) & a.on_budget.eq(false))
+			.all(db),
+		Transaction::query()
+			.filter(|t| t.entity_id.eq(entity_id) & t.date.gte(since) & t.base_amount_minor.lt(0))
+			.all(db),
+	)?;
+	let tracked: HashSet<_> = tracked.iter().map(|a| a.id).collect();
+	transactions.retain(|t| {
+		!matches!(t.kind.as_str(), "openingBalance" | "balanceAdjustment" | "fxRevaluation")
+			&& !tracked.contains(&t.account_id)
+			&& !moved.contains(&t.id)
+	});
+	Ok(transactions)
 }
 
 /// Core reusable service computing `SpendingCutsReview` for an entity using
@@ -110,9 +174,7 @@ pub async fn compute_review_for_entity(
 		Category::query().filter(|c| c.entity_id.eq(eid)).all(db),
 		Envelope::query().filter(|e| e.entity_id.eq(eid)).all(db),
 		Payee::query().filter(|p| p.entity_id.eq(eid)).all(db),
-		Transaction::query()
-			.filter(|t| t.entity_id.eq(eid) & t.date.gte(fetch_since))
-			.all(db),
+		outgoing(db, eid, fetch_since),
 		RecurringTransaction::query()
 			.filter(|r| r.entity_id.eq(eid) & r.is_active.eq(true))
 			.all(db),
@@ -166,12 +228,9 @@ pub async fn compute_review_for_entity(
 		}
 	}
 
-	// Build outgoing spending expense records (excluding transfers & positive inflows).
+	// Build outgoing spending expense records, one for each line.
 	let mut expenses = Vec::with_capacity(transactions.len());
 	for tx in &transactions {
-		if tx.base_amount_minor >= 0 || tx.kind == "openingBalance" || tx.kind == "balanceAdjustment" {
-			continue;
-		}
 		let Some(acc) = account_map.get(&tx.account_id) else {
 			continue;
 		};
@@ -317,13 +376,9 @@ pub async fn set_target_for_entity(
 		let baseline_from_tx = {
 			// Compute clean baseline average over `window_days`.
 			let fetch_since = Utc::now() - Duration::days(i64::from(window_days));
-			let txs = Transaction::query()
-				.filter(|t| t.entity_id.eq(entity.id) & t.date.gte(fetch_since))
-				.all(&state.db)
-				.await?;
-			let exps: Vec<SpendingExpense> = txs
+			let exps: Vec<SpendingExpense> = outgoing(&state.db, entity.id, fetch_since)
+				.await?
 				.iter()
-				.filter(|t| t.base_amount_minor < 0 && t.kind == "standard")
 				.map(|t| SpendingExpense {
 					id: t.id.to_string(),
 					date: t.date.date_naive(),

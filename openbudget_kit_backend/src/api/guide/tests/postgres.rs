@@ -252,8 +252,8 @@ async fn pruning_during_blocked_reserves_never_removes_a_live_hold() {
 		period_end: live.period_end,
 		reserved_micro_usd: 1,
 		state: usage::RESERVED.into(),
-		reserved_at: now - Duration::days(usage::RESERVATION_RETENTION_DAYS + 2),
-		expires_at: now - Duration::days(usage::RESERVATION_RETENTION_DAYS + 1),
+		reserved_at: now - Duration::days(32),
+		expires_at: now - Duration::days(31),
 		usage_record_id: None,
 	}
 	.insert(&state.db)
@@ -265,7 +265,7 @@ async fn pruning_during_blocked_reserves_never_removes_a_live_hold() {
 	let contended = blocked(&state.db, 1, || reader.is_finished()).await;
 	// The prune runs to completion while a reserve for the same owner is
 	// mid-flight, and takes no lock the reserve holds.
-	let pruned = usage::prune_reservations(&state.db, Utc::now()).await.expect("prune");
+	let pruned = crate::background::prune_usage_holds(&state, Utc::now()).await.expect("prune").done;
 	gate.commit().await.unwrap();
 	let fresh = reader.await.unwrap().expect("reader hold");
 	assert!(pruned >= 1);

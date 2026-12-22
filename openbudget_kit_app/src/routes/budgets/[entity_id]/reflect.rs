@@ -614,7 +614,11 @@ fn chart_words(report: &Report, budget: &Budget) -> String {
 					" Every full month, less went out than came in. {} is still under way, with more out than in so far.",
 					calendar::full_month(month.date)
 				)),
-				None => words.push_str(" Every month, less went out than came in."),
+				// A month with nothing in it kept nothing.
+				None if report.months.iter().all(|month| month.income > month.spent) => {
+					words.push_str(" Every month, less went out than came in.")
+				}
+				None => {}
 			}
 		}
 		[] => {}
@@ -1929,17 +1933,23 @@ fn category_months(
 	Some(chart.render())
 }
 
-/// `total` over `count`, rounded half away from zero to the minor unit, so
-/// £13,942.72 over six months reads £2,323.79, not a truncated £2,323.78.
 /// The months an average counts: all of them, or all but the last when
-/// the last is still running.
+/// the last is still running. Months before any money moved are left out:
+/// the budget had not started, so they would pull the average down.
 fn full_months(months: &[MonthFigures], open: bool) -> &[MonthFigures] {
-	match (open, months.split_last()) {
+	let full = match (open, months.split_last()) {
 		(true, Some((_, full))) => full,
 		_ => months,
-	}
+	};
+	let started = full
+		.iter()
+		.position(|month| month.income != 0 || month.spent != 0)
+		.unwrap_or(full.len());
+	&full[started..]
 }
 
+/// `total` over `count`, rounded half away from zero to the minor unit, so
+/// £13,942.72 over six months reads £2,323.79, not a truncated £2,323.78.
 fn rounded_average(total: i128, count: i128) -> i128 {
 	if count == 0 {
 		return 0;
@@ -2632,6 +2642,9 @@ mod pace_tests {
 		let months = [month(300), month(100), month(20)];
 		assert_eq!(full_months(&months, true).len(), 2, "the running month is left out");
 		assert_eq!(full_months(&months, false).len(), 3);
+		let new = [month(0), month(0), month(300), month(0), month(20)];
+		assert_eq!(full_months(&new, true).len(), 2, "months before the budget started are left out");
+		assert!(full_months(&[month(0), month(20)], true).is_empty());
 	}
 
 	#[test]

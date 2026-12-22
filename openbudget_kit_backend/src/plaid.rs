@@ -206,7 +206,6 @@ async fn handle(
 				.delete(&tx)
 				.await?;
 			tx.commit().await?;
-			// PARITY-SEAM: Publish account changes after the disconnect commits.
 			revoke::after_commit(db, provider, &config.key, &[row]).await;
 			return Ok(encode_response(fmt, &()));
 		}

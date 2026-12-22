@@ -52,12 +52,19 @@ pub(crate) fn came_back<K: std::hash::Hash + ?Sized>(key: &K) -> bool {
 }
 
 /// Counts one return and builds the open screen again.
+#[cfg(any(
+	test,
+	all(target_arch = "wasm32", any(feature = "web", feature = "native"))
+))]
+// A popup closes when it loses focus, so it never comes back.
+#[cfg_attr(feature = "extension", allow(dead_code))]
 pub(crate) fn note_return() {
 	returns().update(|count| *count = count.wrapping_add(1));
 }
 
 /// Starts following the app's lifecycle, once.
 #[cfg(all(target_arch = "wasm32", any(feature = "web", feature = "native")))]
+#[cfg_attr(feature = "extension", allow(dead_code))]
 pub(crate) fn watch() {
 	use leptoskit::lifecycle::AppState;
 	use leptoskit::lifecycle::app_state;

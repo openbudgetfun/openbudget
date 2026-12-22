@@ -237,7 +237,7 @@ fn inclusion(session: &Session, id: &str) -> Element {
 				saving.set(true);
 				let (session, id) = (session.clone(), id.clone());
 				tasks::spawn(async move {
-					// PARITY-SEAM: entity.update must persist includeInNetWorth. Verify the reply before changing the label.
+					// The reply says what was kept, so the label changes only after it.
 					let result = session
 						.request(|client, token| {
 							let id = id.clone();

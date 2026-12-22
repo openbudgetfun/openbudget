@@ -350,7 +350,7 @@ pub(crate) fn controls(
 								.on_press(move || chosen.set(None)),
 						);
 				}
-				// PARITY-SEAM: setLockDate requires a date. The server has no clear operation.
+				// The server can move the lock date but has no way to clear it.
 				if current.is_some() {
 					row = row.child(Text(En.books_cannot_clear()).class("text-sm"))
 				}

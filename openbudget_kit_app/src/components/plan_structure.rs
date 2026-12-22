@@ -39,6 +39,8 @@ use crate::theme::DISPLAY;
 enum Command {
 	AddGroup(String),
 	RenameGroup(String, String),
+	/// Only a group with no categories left can go.
+	DeleteGroup(String),
 	AddCategory(String, String),
 	RenameCategory(String, String),
 	HideCategory(String, bool),
@@ -63,6 +65,7 @@ impl Command {
 					.await
 					.map(drop)
 			}
+			Self::DeleteGroup(id) => client.delete_category(token, id).await,
 			Self::AddCategory(group, name) => {
 				client
 					.create_envelope(
@@ -602,7 +605,17 @@ impl Structure {
 				);
 			}));
 		}
-		view
+		if month.envelopes.iter().any(|row| row.envelope.category_id == id) {
+			return view.child(Text(En.plan_group_delete_blocked()).class("text-sm"));
+		}
+		let action = self.clone();
+		let (id, name) = (id.to_owned(), group.name.clone());
+		view.child(calm::action(En.plan_group_delete()).on_press(move || {
+			action.submit(
+				Command::DeleteGroup(id.clone()),
+				En.plan_group_deleted(&name),
+			);
+		}))
 	}
 
 	/// A category's note, typed in full and saved as it reads; saving it

@@ -29,7 +29,8 @@ pub fn main(surface: Surface) -> impl Fn() -> Element + Send + Sync + 'static {
 					let session = session.clone();
 					async move {
 						match outcome {
-							session::Restoration::Rejected => {
+							session::Restoration::Rejected
+							| session::Restoration::Unreachable => {
 								navigation.replace(crate::routes::Login)
 							}
 							session::Restoration::Restored => {

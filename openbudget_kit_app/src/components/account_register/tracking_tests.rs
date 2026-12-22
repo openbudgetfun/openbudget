@@ -271,10 +271,6 @@ async fn delete_names_the_account_keeps_a_failed_dialog_and_returns_after_succes
 			api.quiet().await;
 			for failed in [true, false] {
 				press(&mut t, &button(En.tracking_confirm())).await;
-				let check = api.next().await;
-				assert_eq!(check.path, "transaction/list");
-				assert_eq!(check.body["query"]["accountId"], "a");
-				check.reply(json!({"items":[]}));
 				let request = api
 					.expect(
 						"account/delete",
@@ -499,7 +495,7 @@ async fn account_list_loads_retries_and_opens_add_from_the_empty_state() {
 }
 
 #[tokio::test]
-async fn a_link_to_the_books_blocks_an_unverifiable_deletion() {
+async fn an_account_the_books_still_need_says_why_it_was_not_deleted() {
 	LocalSet::new()
 		.run_until(async {
 			let mut api = Fixture::new().await;
@@ -512,8 +508,19 @@ async fn a_link_to_the_books_blocks_an_unverifiable_deletion() {
 			)
 			.await;
 			press(&mut t, &button(En.tracking_delete())).await;
+			press(&mut t, &button(En.tracking_confirm())).await;
+			api.expect(
+				"account/delete",
+				Some("test-token"),
+				json!({"accountId":"a"}),
+			)
+			.await
+			.fail(
+				400,
+				json!({"code":"ValidationException","message":"A ledger account with journal lines cannot be deleted"}),
+			);
 			wait_for(&mut t, En.tracking_refused()).await;
-			absent(&t, &button(En.tracking_confirm()));
+			wait_for_widget(&mut t, &button(En.tracking_confirm())).await;
 			api.quiet().await;
 		})
 		.await;
@@ -613,33 +620,6 @@ async fn account_row_opens_the_register_with_split_balances_reported_line_and_pa
 		wait_for(&mut t,"Rent").await;
 		absent(&t,&button("Load more"));
 	}).await;
-}
-
-#[tokio::test]
-async fn deletion_checks_later_pages_for_transfers_before_any_write() {
-	LocalSet::new()
-		.run_until(async {
-			let mut api = Fixture::new().await;
-			let (mut t, _) = screen(
-				&mut api,
-				Accounts::new("home").with_sheet("account:a"),
-				json!([account()]),
-			)
-			.await;
-			press(&mut t, &button(En.tracking_delete())).await;
-			press(&mut t, &button(En.tracking_confirm())).await;
-			let first = api.next().await;
-			assert_eq!(first.path, "transaction/list");
-			first.reply(json!({"items":[transaction("rent","Rent",-50000)],"nextCursor":"older"}));
-			let second = api.next().await;
-			assert_eq!(second.body["query"]["cursor"], "older");
-			let mut transfer = transaction("move", "Transfer", -2000);
-			transfer["transferPeer"] = json!({"accountName":"Savings"});
-			second.reply(json!({"items":[transfer]}));
-			wait_for(&mut t, En.tracking_transfer_refused()).await;
-			api.quiet().await;
-		})
-		.await;
 }
 
 #[tokio::test]

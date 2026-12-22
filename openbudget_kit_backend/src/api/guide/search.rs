@@ -53,7 +53,9 @@ fn bound(args: &Value, key: &str, upper: bool) -> Result<Option<NaiveDate>, ApiE
 /// answers for a budget the caller cannot read.
 pub async fn search_transactions(state: &BackendState, context: ToolContext, args: &Value) -> Result<Value, ApiError> {
 	let entity_id = match args.get("entityId") {
-		None | Some(Value::Null) => context.entity_id,
+		None | Some(Value::Null) => context
+			.entity_id
+			.ok_or_else(|| ApiError::validation("Argument \"entityId\" is required."))?,
 		Some(Value::String(raw)) => crate::api::state::parse_id(raw.trim(), "entityId")
 			.map_err(|_| ApiError::validation("Argument \"entityId\" must be a UUID."))?,
 		Some(_) => return Err(ApiError::validation("Argument \"entityId\" must be a UUID.")),

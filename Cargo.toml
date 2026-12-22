@@ -85,8 +85,9 @@ openbudget_kit_app = { path = "openbudget_kit_app", default-features = false }
 openbudget_kit_backend = { path = "openbudget_kit_backend" }
 # LeptosKit's own copy, with the compression its server leaves out: the
 # server-rendered pages are the only responses not compressed at build time,
-# plus static file serving and Cache-Control response headers.
-tower-http = { version = "0.6", default-features = false, features = ["compression-br", "compression-gzip", "fs", "set-header"] }
+# plus static file serving, Cache-Control response headers, and a plain 500
+# for a request that panics.
+tower-http = { version = "0.6", default-features = false, features = ["catch-panic", "compression-br", "compression-gzip", "fs", "set-header"] }
 url = "2.5.9"
 uuid = { version = "1", features = ["v4"] }
 
@@ -95,7 +96,8 @@ opt-level = "z"
 lto = "thin"
 codegen-units = 1
 strip = "symbols"
-panic = "abort"
+# No `panic = "abort"`: one server answers everyone, so a panic must end only
+# the request it happened in. wasm32 aborts on panic either way.
 
 # Keep hot CPU, wire, regex, JSON, and SQLite crates optimized for throughput
 # while cold plumbing and UI crates optimize aggressively for size (`z`).

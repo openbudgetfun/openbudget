@@ -42,6 +42,16 @@ pub(super) fn text<'a>(v: &'a Value, key: &str) -> Result<&'a str> {
 pub(super) fn decode<T: serde::de::DeserializeOwned>(v: &Value) -> Result<T> {
 	serde_json::from_value(v.clone()).map_err(|e| ApiError::validation(e.to_string()))
 }
+/// One argument, decoded; what is wrong with it is said with its name.
+pub(super) fn field<T: serde::de::DeserializeOwned>(v: &Value, key: &str) -> Result<T> {
+	serde_json::from_value(v[key].clone()).map_err(|e| {
+		ApiError::validation(if v[key].is_null() {
+			format!("{key} is required.")
+		} else {
+			format!("{key} is not valid: {e}.")
+		})
+	})
+}
 pub(super) fn range(n: i64, k: &str, min: i64, max: i64) -> Result<i64> {
 	if !(min..=max).contains(&n) {
 		return Err(ApiError::validation(format!(
@@ -54,7 +64,7 @@ pub(super) fn number(v: &Value, k: &str, default: i64) -> Result<i64> {
 	if v[k].is_null() {
 		Ok(default)
 	} else {
-		decode(&v[k])
+		field(v, k)
 	}
 }
 pub(super) fn disclaimer(e: &Entity) -> &'static str {
@@ -67,8 +77,8 @@ pub(super) fn disclaimer(e: &Entity) -> &'static str {
 	}
 }
 
-// PARITY-SEAM: MCP and proposal application can use this authenticated service
-// with their verified user and entity scope. Wrap planning inputs in request.
+/// The planning endpoints for callers outside the router (MCP and applied
+/// proposals), with a user and entity scope they have already verified.
 pub(crate) async fn call(
 	s: &BackendState,
 	user: User,

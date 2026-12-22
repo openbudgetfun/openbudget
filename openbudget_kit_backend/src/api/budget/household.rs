@@ -15,7 +15,6 @@ mod access;
 mod accounts;
 mod args;
 mod catalogue;
-pub(super) use catalogue::plan_order;
 mod changes;
 mod clock;
 mod countries;
@@ -35,6 +34,7 @@ mod tests;
 
 use axum::response::Response;
 use leptoskit_auth::Account as AuthAccount;
+use openbudget_db::Entity;
 use openbudget_db::Id;
 use serde::Serialize;
 use serde_json::Value;
@@ -68,6 +68,8 @@ pub(in crate::api) mod creators {
 	pub(in crate::api) use super::plan::create_allocation_if_absent;
 }
 
+pub(crate) use plan::month_for;
+
 use self::args::Args;
 
 /// `account/create` for a caller outside the router, the MCP tool: the
@@ -79,11 +81,17 @@ pub(crate) async fn create_account(state: &BackendState, user_id: Id<AuthAccount
 	serde_json::to_value(&created).map_err(|error| ApiError::internal(error.to_string()))
 }
 
-/// One household write for a caller outside the router, the MCP tools and
-/// guide proposals: the route's own handler, so validation, the book lock,
-/// the role recheck under it, the archived-book check and defaults are the
-/// app's, answering the value the route would encode. Only the writes those
-/// callers make are listed; anything else is a validation error.
+/// Every budget the person can open, archived ones included, in display
+/// order with their role in it, for the MCP tools.
+pub(crate) async fn list_entities(state: &BackendState, user_id: Id<AuthAccount>) -> Result<Vec<(Entity, String)>, ApiError> {
+	entities::list_with_roles(state, user_id).await
+}
+
+/// One household read or write for a caller outside the router, the MCP
+/// tools and guide proposals: the route's own handler, so validation, the
+/// role check, the book lock, the archived-book check and defaults are the
+/// app's, answering the value the route would encode. Only what those
+/// callers use is listed; anything else is a validation error.
 pub(crate) async fn call(
 	state: &BackendState,
 	user_id: Id<AuthAccount>,
@@ -97,6 +105,14 @@ pub(crate) async fn call(
 	let a = Args(args);
 	let (s, u) = (state, user_id);
 	match (endpoint, method) {
+		("account", "list") => value(&accounts::list(s, u, &a).await?),
+		("account", "get") => value(&accounts::get(s, u, &a).await?),
+		("account", "getBalances") => value(&accounts::balances(s, u, &a).await?),
+		("category", "list") => value(&catalogue::category_list(s, u, &a).await?),
+		("envelope", "list") => value(&catalogue::envelope_list(s, u, &a).await?),
+		("envelopeGoal", "list") => value(&catalogue::goal_list(s, u, &a).await?),
+		("budget", "getMonth") => value(&plan::get_month(s, u, &a).await?),
+		("recurringTransaction", "list") => value(&recurring::list(s, u, &a).await?),
 		("account", "update") => value(&accounts::update(s, u, &a).await?),
 		("account", "close") => value(&accounts::set_closed(s, u, &a, true).await?),
 		("account", "reopen") => value(&accounts::set_closed(s, u, &a, false).await?),
@@ -111,7 +127,7 @@ pub(crate) async fn call(
 		("budget", "moveMoney") => value(&plan::move_money(s, u, &a).await?),
 		("recurringTransaction", "create") => value(&recurring::create(s, u, &a).await?),
 		("recurringTransaction", "delete") => value(&recurring::delete(s, u, &a).await?),
-		_ => Err(ApiError::validation(format!("{endpoint}/{method} is not a household write"))),
+		_ => Err(ApiError::validation(format!("{endpoint}/{method} is not a household method here"))),
 	}
 }
 
@@ -121,7 +137,28 @@ fn reply<T: Serialize + 'static>(fmt: WireFormat, value: &T) -> Option<Response>
 }
 
 /// Answers one RPC, or `None` when the method is not handled here.
+///
+/// An unoptimised `match` over handlers makes room on the stack for the
+/// futures of all its arms at once, so the handlers are in two halves, each
+/// on the heap.
 pub(super) async fn dispatch(
+	state: &BackendState,
+	user_id: Id<AuthAccount>,
+	endpoint: &str,
+	method: &str,
+	fmt: WireFormat,
+	args: &Value,
+) -> Result<Option<Response>, ApiError> {
+	match endpoint {
+		"entity" | "member" | "settings" | "userSettings" | "account" => {
+			Box::pin(budget_and_accounts(state, user_id, endpoint, method, fmt, args)).await
+		}
+		_ => Box::pin(catalogue_and_plan(state, user_id, endpoint, method, fmt, args)).await,
+	}
+}
+
+/// The budget itself, its members, the caller's settings and its accounts.
+async fn budget_and_accounts(
 	state: &BackendState,
 	user_id: Id<AuthAccount>,
 	endpoint: &str,
@@ -188,6 +225,24 @@ pub(super) async fn dispatch(
 			accounts::delete_valuation(s, u, &a).await?;
 			reply(fmt, &())
 		}
+		_ => None,
+	})
+}
+
+/// Categories, envelopes and their goals, the monthly plan and recurring
+/// transactions.
+async fn catalogue_and_plan(
+	state: &BackendState,
+	user_id: Id<AuthAccount>,
+	endpoint: &str,
+	method: &str,
+	fmt: WireFormat,
+	args: &Value,
+) -> Result<Option<Response>, ApiError> {
+	let a = Args(args);
+	let s = state;
+	let u = user_id;
+	Ok(match (endpoint, method) {
 		// ---- category ----
 		("category", "create") => reply(fmt, &catalogue::category_create(s, u, &a).await?),
 		("category", "list") => reply(fmt, &catalogue::category_list(s, u, &a).await?),

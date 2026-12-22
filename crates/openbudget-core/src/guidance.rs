@@ -21,15 +21,6 @@ impl std::fmt::Display for WordingIssue {
 	}
 }
 
-/// Source grade for statutory tax and financial figures.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum RuleGrade {
-	Primary,
-	Secondary,
-	Inferred,
-}
-
 /// Standard non-advice disclaimer attached to guidance tool payloads.
 pub const GUIDANCE_DISCLAIMER: &str = "OpenBudget provides general financial and tax guidance \
 	from the figures in your budget, not regulated financial, investment, legal, or tax advice. \

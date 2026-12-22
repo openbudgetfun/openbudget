@@ -5,7 +5,6 @@
 mod household;
 #[cfg(test)]
 mod onboarding_tests;
-mod peers;
 pub(super) mod register;
 // The Money guide reads the register through its own query.
 pub(in crate::api) use register::list_transactions;
@@ -15,6 +14,8 @@ pub use household::post_due_for_every_entity;
 pub(in crate::api) use household::creators as household_writes;
 pub(crate) use household::create_account as create_household_account;
 pub(crate) use household::call as household_call;
+pub(crate) use household::list_entities;
+pub(crate) use household::month_for;
 pub(crate) use register::call as register_call;
 pub(crate) use register::verify::nightly as nightly_balance_check;
 pub use household::spawn_background as spawn_household_background;
@@ -28,7 +29,6 @@ use chrono::DateTime;
 use chrono::NaiveDate;
 use chrono::Utc;
 use openbudget_core::budgeting::month_key_of;
-use openbudget_core::budgeting::underfunded_for_goal;
 use openbudget_db::Account;
 use openbudget_db::Category;
 use openbudget_db::Entity;
@@ -36,13 +36,7 @@ use openbudget_db::EntityMember;
 use openbudget_db::Envelope;
 use openbudget_db::EnvelopeGoal;
 use openbudget_db::Id;
-use openbudget_db::NewAccount;
-use openbudget_db::NewCategory;
-use openbudget_db::NewEntity;
-use openbudget_db::NewEntityMember;
-use openbudget_db::NewEnvelope;
 use openbudget_db::NewPayee;
-use openbudget_db::NewRecurringTransaction;
 use openbudget_db::NewTransaction;
 use openbudget_db::NewTransactionLine;
 use openbudget_db::NewTransactionRule;
@@ -221,32 +215,6 @@ pub struct TransactionLineWire {
 	pub sales_tax_minor: Option<i64>,
 	pub memo: Option<String>,
 	pub sort_order: i32,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct TransactionListItemWire {
-	pub(crate) transaction: TransactionWire,
-	pub(crate) account_currency_code: String,
-	pub(crate) account_name: String,
-	pub(crate) payee_name: Option<String>,
-	pub(crate) transfer_peer: Option<peers::TransferPeerWire>,
-	pub(crate) lines: Vec<TransactionLineWire>,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct TransactionListResponse {
-	pub(crate) items: Vec<TransactionListItemWire>,
-	pub(crate) next_cursor: Option<String>,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct CreateTransferWire {
-	id: String,
-	from_transaction: TransactionWire,
-	to_transaction: TransactionWire,
 }
 
 #[derive(Serialize)]
@@ -432,88 +400,6 @@ pub fn transaction_line_json(l: &TransactionLine) -> TransactionLineWire {
 		memo: l.memo.clone(),
 		sort_order: l.sort_order,
 	}
-}
-
-/// Read Plan and its report totals from one consistent budget snapshot.
-pub async fn build_budget_month_json(
-	state: &BackendState,
-	entity: &Entity,
-	month: i32,
-) -> Result<BudgetMonthResponse, ApiError> {
-	let tx = state.db.begin_serializable().await?;
-	let eid = entity.id;
-	let mut categories = Category::query()
-		.filter(|c| c.entity_id.eq(eid))
-		.order_by(|c| c.sort_order.asc())
-		.all(&tx)
-		.await?;
-	let envelopes = Envelope::query()
-		.filter(|e| e.entity_id.eq(eid))
-		.order_by(|e| e.sort_order.asc())
-		.all(&tx)
-		.await?;
-	let goals = EnvelopeGoal::query()
-		.filter(|g| g.entity_id.eq(eid))
-		.all(&tx)
-		.await?;
-	let (plan, balances) = reports::single_month(&tx, eid, month).await?;
-	tx.commit().await?;
-	categories.sort_by_key(|c| (c.sort_order, c.id.uuid()));
-	let envelopes = household::plan_order(categories.clone(), envelopes);
-	let goal_by_env: HashMap<Id<Envelope>, &EnvelopeGoal> =
-		goals.iter().map(|g| (g.envelope_id, g)).collect();
-
-	let mut overspent_cash = 0i64;
-	let env_months: Vec<EnvelopeMonthWire> = envelopes
-		.iter()
-		.map(|env| {
-			let bal = balances
-				.get(&env.id.to_string())
-				.copied()
-				.unwrap_or_default();
-			if bal.available_minor < 0 {
-				overspent_cash += bal.available_minor;
-			}
-			let goal = goal_by_env.get(&env.id).copied();
-			let underfunded = goal
-				.map(|g| {
-					underfunded_for_goal(
-						&g.kind,
-						g.amount_minor,
-						g.target_date.map(|d| month_key_of(d.date_naive())),
-						month,
-						bal,
-					)
-				})
-				.unwrap_or(0);
-			EnvelopeMonthWire {
-				envelope: envelope_json(env),
-				goal: goal.map(goal_json),
-				carryover_minor: bal.carryover_minor,
-				allocated_minor: bal.allocated_minor,
-				activity_minor: bal.activity_minor,
-				available_minor: bal.available_minor,
-				goal_underfunded_minor: underfunded,
-				underfunded_minor: underfunded,
-			}
-		})
-		.collect();
-
-	Ok(BudgetMonthResponse {
-		entity_id: entity.id.to_string(),
-		month,
-		currency_code: entity.base_currency_code.clone(),
-		summary: BudgetMonthSummaryWire {
-			total_allocated_minor: plan.allocated_minor,
-			total_activity_minor: plan.activity_minor,
-			total_available_minor: plan.available_minor,
-			overspent_cash_minor: overspent_cash,
-			overspent_credit_minor: 0,
-			plan,
-		},
-		categories: categories.iter().map(category_json).collect(),
-		envelopes: env_months,
-	})
 }
 
 /// Unified dispatcher for all core budgeting endpoints under `/{endpoint}/{method}`.

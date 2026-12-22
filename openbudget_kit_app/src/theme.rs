@@ -574,6 +574,7 @@ pub(crate) fn budget_chrome_css() -> String {
 		 :is([data-testid=plan-skip],[data-testid=register-skip]):focus{{position:relative!important;width:auto;height:auto;overflow:visible;max-width:max-content}}
 		 [data-testid=register-skip]:not(:focus){{clip-path:inset(50%)}}
 		 [data-testid=plan-drag-token]{{touch-action:none;cursor:grab;user-select:none}}
+		 [data-testid=invite-link],[data-testid=access-token-secret]{{overflow-wrap:anywhere}}
 		 @media(max-width:599px){{
 		   [data-testid=plan-ready]{{container-type:inline-size}}
 		   [data-testid=plan-ready] [data-testid^=money-]{{max-width:100cqi}}

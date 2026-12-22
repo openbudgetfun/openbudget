@@ -833,7 +833,6 @@ async fn issue(tx: &Tx, e: &Entity, i: &mut Invoice, p: &mut InvoiceProfile) -> 
 	)))?;
 	Ok(())
 }
-// PARITY-SEAM: use register::fx::market once exposed for transaction callers.
 use chrono::Days;
 use num_bigint::BigUint;
 use openbudget_db::FxRate;

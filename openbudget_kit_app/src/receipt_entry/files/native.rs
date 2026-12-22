@@ -38,6 +38,15 @@ pub(crate) enum PickedFile {
 
 impl PickedFile {
 	/// The chosen original as the rest of the app handles it.
+	#[cfg_attr(
+		not(all(
+			target_arch = "wasm32",
+			feature = "native",
+			any(feature = "ios", feature = "android"),
+			not(feature = "web")
+		)),
+		allow(dead_code)
+	)]
 	pub(crate) fn into_selected(self) -> Result<Option<SelectedFile>, &'static str> {
 		Ok(Some(match self {
 			Self::Bytes { name, bytes, .. } => SelectedFile::from_bytes(name, Arc::new(bytes))?,

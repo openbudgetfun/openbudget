@@ -10,6 +10,8 @@ use leptoskit_testing::Finder;
 use leptoskit_testing::Queries;
 use leptoskit_testing::WidgetTester;
 use openbudget_api::BudgetMonth;
+use openbudget_messages::En;
+use openbudget_messages::Messages;
 use serde_json::Value;
 use serde_json::json;
 use tokio::task::LocalSet;
@@ -599,6 +601,40 @@ async fn a_group_moves_up_with_the_whole_order_sent() {
 			.await
 			.reply(month(SHOWN, 120_000));
 			wait_for(&mut tester, "Moved Fun.").await;
+		})
+		.await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn only_an_empty_group_can_be_deleted() {
+	LocalSet::new()
+		.run_until(async {
+			let mut api = Fixture::new().await;
+			let (mut tester, navigation) = open(&mut api, Plan::new("home")).await;
+			navigation.replace(plan_with(Some("group:fun"), None));
+			wait_for(&mut tester, En.plan_group_delete_blocked()).await;
+			absent(&tester, &button(En.plan_group_delete()));
+			navigation.replace(plan_with(Some("group:old"), None));
+			press(&mut tester, &button(En.plan_group_delete())).await;
+			expect(
+				&mut api,
+				&mut tester,
+				"category/delete",
+				json!({"categoryId": "old"}),
+			)
+			.await
+			.reply(Value::Null);
+			let mut refreshed = month(SHOWN, 120_000);
+			refreshed["categories"].as_array_mut().unwrap().remove(1);
+			expect(
+				&mut api,
+				&mut tester,
+				"budget/getMonth",
+				json!({"entityId": "home", "month": SHOWN}),
+			)
+			.await
+			.reply(refreshed);
+			wait_for(&mut tester, &En.plan_group_deleted("Old")).await;
 		})
 		.await;
 }

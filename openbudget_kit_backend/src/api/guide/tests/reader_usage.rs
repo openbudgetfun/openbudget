@@ -218,8 +218,8 @@ async fn pruning_retains_recent_replay_ids_and_all_settled_spend() {
 		.await
 		.expect("recent");
 
-	crate::api::guide::prune(&r.state).await.expect("prune");
-	crate::api::guide::prune(&r.state).await.expect("prune again");
+	crate::background::prune_usage_holds(&r.state, Utc::now()).await.expect("prune");
+	crate::background::prune_usage_holds(&r.state, Utc::now()).await.expect("prune again");
 
 	let exists = |id: Id<AgentUsageReservation>| {
 		let db = r.state.db.clone();

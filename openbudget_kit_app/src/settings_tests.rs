@@ -9,6 +9,8 @@ use leptoskit_router::Routable;
 use leptoskit_testing::Finder;
 use leptoskit_testing::Queries;
 use leptoskit_testing::WidgetTester;
+use openbudget_messages::En;
+use openbudget_messages::Messages;
 use serde_json::Value;
 use serde_json::json;
 use tokio::task::LocalSet;
@@ -521,6 +523,66 @@ async fn connected_ai_apps_are_listed_and_disconnect_one_at_a_time() {
 			)
 			.await;
 			tester.find(&button("Disconnect Home server")).unwrap();
+			api.quiet().await;
+		})
+		.await;
+}
+
+/// A tool that cannot sign in gets a token with a chosen level. Its secret is
+/// on screen once and is gone when the sheet closes.
+#[tokio::test]
+async fn an_access_token_is_created_once_and_shown_once() {
+	LocalSet::new()
+		.run_until(async {
+			let mut api = Fixture::new().await;
+			let (mut tester, _) = ready(&mut api, 390.0, household()).await;
+			press(&mut tester, &button("Connected AI apps")).await;
+			let read = api.next().await;
+			assert_eq!(read.path, "agentOAuth/listConnections");
+			read.reply(json!([]));
+			press(&mut tester, &button(En.access_token_open())).await;
+			wait_for(&mut tester, En.access_token_name_missing()).await;
+			tester
+				.enter_text(&Finder::label(En.access_token_name()), " Home server ")
+				.unwrap();
+			let level = Finder::aria_role(Role::Radio, "Suggest changes");
+			wait_for_widget(&mut tester, &level).await;
+			press(&mut tester, &level).await;
+
+			press(&mut tester, &button(En.access_token_create())).await;
+			let refused = api.next().await;
+			assert_eq!(refused.path, "agentToken/createAccessTokenWithLevel");
+			assert_eq!(refused.body, json!({"name": "Home server", "accessLevel": "propose"}));
+			refused.fail(400, json!({"code": "ValidationException", "message": "A user can have at most 10"}));
+			wait_for(&mut tester, En.access_token_limit()).await;
+
+			press(&mut tester, &button(En.access_token_create())).await;
+			let made = api.next().await;
+			assert_eq!(made.path, "agentToken/createAccessTokenWithLevel");
+			made.reply(json!({
+				"token": "obk_synthetic_secret",
+				"view": {
+					"id": "token-1", "name": "Home server", "tokenPrefix": "obk_synthetic", "canPropose": true,
+					"canWrite": false, "createdAt": "2026-12-22T10:00:00.000Z"
+				}
+			}));
+			wait_for(&mut tester, "obk_synthetic_secret").await;
+			let again = api.next().await;
+			assert_eq!(again.path, "agentOAuth/listConnections");
+			again.reply(json!([{
+				"id": "token-1", "kind": "token", "name": "Home server",
+				"accessLevel": "propose", "createdAt": "2026-12-22T10:00:00.000Z"
+			}]));
+			wait_for(&mut tester, "Suggest changes, access token").await;
+
+			press(&mut tester, &button("Close connected AI apps")).await;
+			wait_gone(&mut tester, &Finder::text("obk_synthetic_secret")).await;
+			press(&mut tester, &button("Connected AI apps")).await;
+			let read = api.next().await;
+			assert_eq!(read.path, "agentOAuth/listConnections");
+			read.reply(json!([]));
+			wait_for_widget(&mut tester, &button(En.access_token_open())).await;
+			absent(&tester, &Finder::text("obk_synthetic_secret"));
 			api.quiet().await;
 		})
 		.await;

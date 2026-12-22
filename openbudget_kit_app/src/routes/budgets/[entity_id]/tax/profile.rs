@@ -569,7 +569,7 @@ fn fields(form: RwSignal<Form>, error: RwSignal<String>) -> Element {
 			_ => En.tax_as_individual(),
 		}))
 		.children(initial.read_only.map(|reason| Text(reason)));
-	// PARITY-SEAM: entity/update cannot set linkedPersonalEntityId or fiscal year end.
+	// The linked budget is shown here but cannot be chosen in the app yet.
 	if initial.kind != "individual" {
 		view = view
 			.child(Text(En.tax_linked_budget()).class("font-semibold"))

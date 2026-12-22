@@ -103,7 +103,7 @@ pub async fn compose_budget_view(
 		None | Some(Value::Null) => super::tools::current_month(&entity),
 		Some(value) => super::tools::month_arg(value, "month")?,
 	};
-	let data = crate::api::budget::build_budget_month_json(state, &entity, month).await?;
+	let data = crate::api::budget::month_for(state, &entity, month).await?;
 	let currency = data.currency_code.clone();
 	let mut rows: Vec<_> = data
 		.envelopes

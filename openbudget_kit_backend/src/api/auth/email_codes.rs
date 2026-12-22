@@ -313,12 +313,37 @@ async fn lock_request(tx: &Tx, key: Id<AuthEmailCode>) -> Result<(), ApiError> {
 	Ok(())
 }
 
+/// An address a finish token proved, with the used token's row.
+pub(crate) struct Proof {
+	pub(crate) email: String,
+	row: AuthEmailCode,
+}
+
+impl Proof {
+	/// Lets the same token finish the flow again until it expires: the
+	/// password was refused, so nothing came of it.
+	pub(crate) async fn give_back(self, state: &BackendState) -> Result<(), ApiError> {
+		NewAuthEmailCode {
+			kind: self.row.kind,
+			email_hash: self.row.email_hash,
+			email_sealed: self.row.email_sealed,
+			code_hash: self.row.code_hash,
+			attempts: self.row.attempts,
+			finish_hash: self.row.finish_hash,
+			expires_at: self.row.expires_at,
+		}
+		.insert(&state.db)
+		.await?;
+		Ok(())
+	}
+}
+
 /// Uses a finish token of `kind` once and returns the address it proved.
 pub(crate) async fn finish(
 	state: &BackendState,
 	kind: &str,
 	token: &str,
-) -> Result<Option<String>, ApiError> {
+) -> Result<Option<Proof>, ApiError> {
 	let hash = token_hash(token);
 	let Some(row) = AuthEmailCode::query()
 		.filter(|r| r.finish_hash.eq(Some(hash.clone())) & r.kind.eq(kind.to_owned()))
@@ -344,7 +369,7 @@ pub(crate) async fn finish(
 		.ok_or_else(|| ApiError::internal("Could not read the stored address."))?;
 	let email = crate::secret_box::open(ciphertext, nonce, &address_key(&state.signing_key[..]))
 		.map_err(|_| ApiError::internal("Could not read the stored address."))?;
-	Ok(Some(email))
+	Ok(Some(Proof { email, row }))
 }
 
 async fn remove(tx: &Tx, key: Id<AuthEmailCode>) -> Result<(), ApiError> {

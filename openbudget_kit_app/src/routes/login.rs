@@ -7,6 +7,8 @@ use leptoskit::native::Role;
 use leptoskit::prelude::*;
 use leptoskit_router::Routable;
 use leptoskit_router::Route;
+use openbudget_messages::En;
+use openbudget_messages::Messages;
 
 use crate::components::calm;
 use crate::components::entry_form::After;
@@ -73,6 +75,7 @@ fn sign_in(navigation: &Navigation, route: AppRoute, after: After) -> Element {
 				.logout_notice()
 				.map(|text| Text(text).role(Role::Status)),
 		)
+		.children(session.unreachable().then(|| saved_sign_in(navigation, &session)))
 		.child(sign_in_form(navigation, &session, state, after))
 		.child(
 			// Stacked for a thumb on a phone; side by side on a wider card,
@@ -92,6 +95,21 @@ fn sign_in(navigation: &Navigation, route: AppRoute, after: After) -> Element {
 		);
 
 	entry_page(intro, form, None)
+}
+
+/// Says that a sign-in is still saved here although the server did not
+/// answer, and tries it again.
+fn saved_sign_in(navigation: &Navigation, session: &Session) -> Element {
+	let session = session.clone();
+	let navigation = navigation.clone();
+	View()
+		.class("gap-1")
+		.child(Text(En.sign_in_unreachable()).role(Role::Status))
+		.child(
+			onward(En.sign_in_restore_again())
+				.role(Role::Button)
+				.on_press(move || session.restore_again(navigation.clone())),
+		)
 }
 
 /// The sheet over a screen whose session ended without anyone signing out.

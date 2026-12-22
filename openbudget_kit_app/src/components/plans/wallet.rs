@@ -39,7 +39,7 @@ use crate::services::session::Session;
 use crate::services::session::SessionError;
 
 /// Whether this app can build step 3. See the module notes.
-// PARITY-SEAM: build the subscribe transaction (create the USDC token
+// Not built yet. Build the subscribe transaction (create the USDC token
 // account and subscription authority when missing, then `subscribe`) once
 // its layout is checked against the deployed program, and turn this on.
 pub(crate) const SUBSCRIBE_BUILT: bool = false;
@@ -268,7 +268,7 @@ mod browser {
 			_plan: &openbudget_api::SolanaPlanView,
 			_subscriber: &str,
 		) -> Result<(), WalletError> {
-			// PARITY-SEAM: see `SUBSCRIBE_BUILT`.
+			// See `SUBSCRIBE_BUILT`.
 			Err(WalletError::NotBuilt)
 		}
 

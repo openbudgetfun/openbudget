@@ -254,16 +254,16 @@ pub(super) fn home(
 	months: usize,
 	trend: Option<Value>,
 ) -> Result<Value> {
-	let price = range(decode(&v["priceMinor"])?, "priceMinor", 1, MAX)?;
+	let price = range(field(v, "priceMinor")?, "priceMinor", 1, MAX)?;
 	let deposit = money(v, "depositMinor")?;
 	if deposit >= price {
 		return Err(ApiError::validation(
 			"depositMinor must be less than priceMinor.",
 		));
 	}
-	let term = range(decode(&v["termMonths"])?, "termMonths", 12, 480)? as usize;
+	let term = range(field(v, "termMonths")?, "termMonths", 12, 480)? as usize;
 	let fix = range(
-		decode(&v["initialMonths"])?,
+		field(v, "initialMonths")?,
 		"initialMonths",
 		1,
 		term as i64,
@@ -287,7 +287,7 @@ pub(super) fn home(
 	let reset = if v["reversionRateBps"].is_null() {
 		rate + 150
 	} else {
-		range(decode(&v["reversionRateBps"])?, "rate", 0, 3000)?
+		range(field(v, "reversionRateBps")?, "rate", 0, 3000)?
 	};
 	let fee = money(v, "productFeeMinor")?;
 	let added = flag(v, "feeAddedToLoan")?;
@@ -298,7 +298,7 @@ pub(super) fn home(
 		"partAndPart" => money(v, "interestOnlyMinor")?.min(loan),
 		_ => return Err(ApiError::validation("Unknown repayment method.")),
 	};
-	let _: openbudget_api::HomeBuyerType = decode(&v["buyerType"])?;
+	let _: openbudget_api::HomeBuyerType = field(v, "buyerType")?;
 	let region = v["taxRegion"].as_str().unwrap_or_default().to_uppercase();
 	let tax = (e.base_currency_code == "GBP"
 		&& matches!(region.as_str(), "GB-ENG" | "GB-NIR" | "GB-ENG-NI"))
@@ -409,7 +409,7 @@ pub(super) fn home(
 			.and_then(|t| t["annualChangeBps"].as_i64())
 			.unwrap_or(0)
 	} else {
-		range(decode(&v["growthBps"])?, "growthBps", -2000, 2000)?
+		range(field(v, "growthBps")?, "growthBps", -2000, 2000)?
 	}
 	.clamp(-500, 800);
 	let mut cases = vec![];
@@ -501,9 +501,9 @@ fn car_option(
 	running: i64,
 	alternative: Option<i64>,
 ) -> Result<(Value, Impact)> {
-	let _: openbudget_api::CarFinanceType = decode(&v["type"])?;
+	let _: openbudget_api::CarFinanceType = field(v, "type")?;
 	let kind = text(v, "type")?;
-	let price = range(decode(&v["priceMinor"])?, "priceMinor", 1, MAX)?;
+	let price = range(field(v, "priceMinor")?, "priceMinor", 1, MAX)?;
 	let deposit = money(v, "depositMinor")?;
 	if deposit > price {
 		return Err(ApiError::validation("A deposit cannot exceed the price."));
@@ -626,14 +626,14 @@ fn car(
 		.as_array()
 		.filter(|a| (1..=5).contains(&a.len()))
 		.ok_or_else(|| ApiError::validation("Give one to five car options."))?;
-	let horizon = range(decode(&v["horizonMonths"])?, "horizonMonths", 6, 180)? as usize;
+	let horizon = range(field(v, "horizonMonths")?, "horizonMonths", 6, 180)? as usize;
 	let index = range(
 		number(v, "whatIfOption", 0)?,
 		"whatIfOption",
 		0,
 		opts.len() as i64 - 1,
 	)? as usize;
-	let used: bool = decode(&v["used"])?;
+	let used: bool = field(v, "used")?;
 	let running = sum(
 		v,
 		&[
@@ -656,13 +656,13 @@ fn car(
 		options.push(row);
 		impacts.push(impact)
 	}
-	let mut reasons = decode::<Option<Vec<Value>>>(&v["reasons"])?.unwrap_or_default();
+	let mut reasons = field::<Option<Vec<Value>>>(v, "reasons")?.unwrap_or_default();
 	if reasons.len() > 12 {
 		return Err(ApiError::validation("Give at most twelve reasons."));
 	}
 	let mut stated = 0;
 	for r in &mut reasons {
-		let _: openbudget_api::LifePreferenceTopic = decode(&r["topic"])?;
+		let _: openbudget_api::LifePreferenceTopic = field(r, "topic")?;
 		let pref = prefs
 			.iter()
 			.filter(|p| r["topic"] == p.topic)
@@ -679,7 +679,7 @@ fn car(
 		});
 	}
 	reasons.sort_by_key(|r| Reverse(r["importance"].as_i64()));
-	let names = decode::<Option<Vec<String>>>(&v["replacesEnvelopes"])?.unwrap_or_default();
+	let names = field::<Option<Vec<String>>>(v, "replacesEnvelopes")?.unwrap_or_default();
 	let what = project(b, impacts.swap_remove(index), |l| {
 		names
 			.iter()

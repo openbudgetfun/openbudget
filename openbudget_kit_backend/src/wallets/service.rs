@@ -93,8 +93,9 @@ pub(super) const GENERIC_FAILURE: &str =
 /// Tells the apps that an entity's accounts or transactions changed, after
 /// the change commits. `scope` is `accounts` or `transactions`.
 ///
-/// PARITY-SEAM: the native backend has no realtime channel yet, so the
-/// production publisher does nothing; tests record the events.
+/// Connected apps learn of changes from the database's own triggers
+/// (`openbudget_db::changes`), so the production publisher does nothing;
+/// tests record the events.
 pub type Publisher = Arc<dyn Fn(Id<Entity>, &'static str, Option<Id<Account>>) + Send + Sync>;
 
 /// Whether an entity owner holds a paid plan, which reads wallets every 6

@@ -86,11 +86,56 @@ pub(crate) enum Restoration {
 	Absent,
 	Restored,
 	Rejected,
+	/// The server could not be reached or could not answer. The sign-in is
+	/// still saved, so trying again can restore it.
+	Unreachable,
 }
 
 impl Session {
 	pub(crate) fn restoring(&self) -> bool {
 		self.restoring.get()
+	}
+
+	/// Whether a saved sign-in could not be restored because the server did
+	/// not answer.
+	pub(crate) fn unreachable(&self) -> bool {
+		self.unreachable.get()
+	}
+
+	/// Tries again to restore the saved sign-in, showing the opening status
+	/// meanwhile, then leaves the sign-in page if it worked.
+	pub(crate) fn restore_again(&self, navigation: crate::routes::Navigation) {
+		if self.restoring.get_untracked() || !self.unreachable.get_untracked() {
+			return;
+		}
+		self.restoring.set(true);
+		#[cfg(any(
+			test,
+			all(target_arch = "wasm32", any(feature = "web", feature = "native"))
+		))]
+		{
+			let session = self.clone();
+			crate::services::tasks::spawn(async move {
+				session
+					.restore(|outcome| {
+						if matches!(outcome, Restoration::Restored)
+							&& navigation.current() == crate::routes::Route::Login
+						{
+							navigation.replace(crate::routes::Home);
+						}
+						std::future::ready(())
+					})
+					.await;
+			});
+		}
+		#[cfg(not(any(
+			test,
+			all(target_arch = "wasm32", any(feature = "web", feature = "native"))
+		)))]
+		{
+			let _ = navigation;
+			self.restoring.set(false);
+		}
 	}
 
 	pub(crate) fn memory_only(&self) -> bool {
@@ -121,17 +166,15 @@ impl Session {
 			.ok()
 			.and_then(Result::ok)
 			.unwrap_or(Restoration::Rejected);
-		if !matches!(restored, Restoration::Restored) {
+		let unreachable = matches!(restored, Restoration::Unreachable);
+		if !unreachable && !matches!(restored, Restoration::Restored) {
 			SavedLogin::note(None);
 		}
+		self.unreachable.set(unreachable);
 		before_render(restored).await;
 		self.restoring.set(false);
 	}
 
-	#[cfg(any(
-		test,
-		all(target_arch = "wasm32", any(feature = "web", feature = "native"))
-	))]
 	#[cfg(any(
 		test,
 		all(target_arch = "wasm32", any(feature = "web", feature = "native"))
@@ -188,7 +231,17 @@ impl Session {
 					.await
 				{
 					Ok(credentials) => credentials,
-					Err(_) => return Ok(Restoration::Rejected),
+					Err(_) => {
+						let kept = login
+							.current()
+							.await?
+							.is_some_and(|record| record.refresh.is_some());
+						return Ok(if kept {
+							Restoration::Unreachable
+						} else {
+							Restoration::Rejected
+						});
+					}
 				}
 			}
 		};
@@ -391,6 +444,7 @@ impl Session {
 		self.sidebar_collapsed.set(false);
 		self.clear_slots();
 		self.expired.set(false);
+		self.unreachable.set(false);
 		self.entry_email.set(String::new());
 		previous
 	}
@@ -514,6 +568,13 @@ impl Session {
 		Ok(refreshed)
 	}
 
+	/// Trades the saved refresh token for a new login and saves that.
+	///
+	/// The old token stays saved until the new one replaces it. The server
+	/// takes a traded token once more for a few seconds, so a page closed or
+	/// a connection lost mid-trade still restores; later than that it ends
+	/// the session, which asks for a sign-in as a missing token would. Only
+	/// a refusal clears what is saved.
 	async fn exchange(
 		&self,
 		saved: &SavedLogin,
@@ -530,25 +591,23 @@ impl Session {
 				if begin.generation() != generation {
 					return Err(SessionError::Changed);
 				}
-				// Once sent, an old refresh credential cannot safely be replayed.
-				login
-					.store
-					.write(&Record {
-						binding: login.id,
-						refresh: None,
-						access: None,
-						signed_in_at: record.signed_in_at,
-					})
-					.await?;
 				Ok((refresh, record.signed_in_at))
 			})
 			.await??;
 
-		let response = self.client.refresh(refresh.expose()).await;
-		let next = response
-			.ok()
-			.map(Credentials::from)
-			.filter(|credentials| account.is_none_or(|id| id == credentials.auth_user_id));
+		let next = match self.client.refresh(refresh.expose()).await {
+			Ok(auth) => {
+				Some(Credentials::from(auth))
+					.filter(|next| account.is_none_or(|id| id == next.auth_user_id))
+			}
+			Err(error) => {
+				let error = SessionError::Request(error);
+				if !refresh_refused(&error) {
+					return Err(error);
+				}
+				None
+			}
+		};
 		let login = saved.clone();
 		let finish = self.clone();
 		let next_for_write = next.clone();
@@ -559,7 +618,7 @@ impl Session {
 					|| !login
 						.current()
 						.await?
-						.is_some_and(|record| record.refresh.is_none())
+						.is_some_and(|record| record.refresh.as_ref() == Some(&refresh))
 				{
 					return Ok(false);
 				}
@@ -575,7 +634,7 @@ impl Session {
 			.await??;
 
 		if !installed {
-			// Logout can clear a pending record during the RPC. The response may
+			// Logout can clear the record during the RPC. The response may
 			// revoke that family, but must never recreate the local session.
 			if let Some(credentials) = next {
 				let _ = self.client.logout(credentials.token.expose()).await;

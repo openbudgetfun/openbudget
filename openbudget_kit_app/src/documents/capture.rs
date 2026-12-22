@@ -25,7 +25,10 @@ pub(crate) enum Source {
 }
 
 /// The long side of a page redrawn in the browser, in pixels.
-#[cfg_attr(not(feature = "web"), allow(dead_code))]
+#[cfg_attr(
+	not(all(target_arch = "wasm32", feature = "web")),
+	allow(dead_code)
+)]
 pub(crate) const WEB_LONG_SIDE: u32 = 2000;
 
 /// Why the camera gave no pages.

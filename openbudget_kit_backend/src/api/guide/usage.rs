@@ -53,8 +53,6 @@ pub const PRIVATE_RESERVATION_MICRO_USD: i64 = 250_000;
 /// Longer than the reader's 210-second provider deadline.
 pub const RESERVATION_LIFETIME_MINUTES: i64 = 5;
 
-/// How long a finished attempt id stays for replay before pruning.
-pub const RESERVATION_RETENTION_DAYS: i64 = 30;
 
 /// Metered conversations needed before the view estimates how many are left.
 pub const MIN_CONVERSATIONS_FOR_ESTIMATE: usize = 3;
@@ -62,8 +60,6 @@ pub const MIN_CONVERSATIONS_FOR_ESTIMATE: usize = 3;
 /// How many of the most recent metered conversations the median reads.
 pub const CONVERSATIONS_IN_MEDIAN: usize = 20;
 
-/// Rows one prune transaction deletes.
-pub const PRUNE_BATCH: usize = 1000;
 
 /// Expired holds one sweep charges.
 pub const EXPIRED_HOLD_BATCH: usize = 500;
@@ -616,35 +612,6 @@ pub async fn charge_expired_holds(db: &Db, now: DateTime<Utc>) -> Result<usize, 
 		}
 	}
 	Ok(charged)
-}
-
-/// Removes attempt ids that expired more than the retention window ago, in
-/// bounded transactions. Charges stay: only the hold rows go.
-///
-/// # Errors
-///
-/// When the database cannot be written.
-pub async fn prune_reservations(db: &Db, now: DateTime<Utc>) -> Result<u64, ApiError> {
-	let cutoff = now - Duration::days(RESERVATION_RETENTION_DAYS);
-	let mut total = 0;
-	loop {
-		let tx = db.begin().await?;
-		let batch = AgentUsageReservation::query()
-			.filter(|r| r.expires_at.lt(cutoff))
-			.order_by(|r| r.expires_at.asc())
-			.limit(PRUNE_BATCH as u64)
-			.all(&tx)
-			.await?;
-		let count = batch.len();
-		for row in batch {
-			row.destroy(&tx).await?;
-		}
-		tx.commit().await?;
-		total += count as u64;
-		if count < PRUNE_BATCH {
-			return Ok(total);
-		}
-	}
 }
 
 /// The total metered cost of each of the user's most recent built-in

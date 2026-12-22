@@ -198,12 +198,35 @@ pub fn is_guide_tool(name: &str) -> bool {
 	GUIDE_TOOLS.contains(&name)
 }
 
+/// Tools this module answers itself, for the guide and for an outside AI
+/// app alike. Every other guide tool is one of the MCP server's reads.
+const SHARED_TOOLS: [&str; 10] = [
+	"search_knowledge",
+	"search_transactions",
+	"get_spending_summary",
+	"propose_move_money",
+	"propose_transaction_tax_category",
+	"propose_envelope_tax_category",
+	"get_tax_report",
+	"get_tax_summary",
+	"get_tax_calendar",
+	"list_tax_categories",
+];
+
+/// Whether [`shared`] answers `name`.
+#[must_use]
+pub fn is_shared(name: &str) -> bool {
+	SHARED_TOOLS.contains(&name) || crate::api::planning::guide_names(true).any(|n| n == name)
+}
+
 /// What every tool may read or write for one turn. `user_id` is the only
 /// authority the tools trust.
 #[derive(Clone, Copy, Debug)]
 pub struct ToolContext {
 	pub user_id: Id<AuthAccount>,
-	pub entity_id: Id<Entity>,
+	/// The conversation's budget. An outside AI app has none and names the
+	/// budget in every call.
+	pub entity_id: Option<Id<Entity>>,
 	pub conversation_id: Option<Id<AgentConversation>>,
 	pub can_propose: bool,
 }
@@ -239,40 +262,59 @@ fn model_error(message: &str) -> &str {
 async fn dispatch(state: &BackendState, context: ToolContext, name: &str, mut args: Value) -> Result<Value, String> {
 	let api = |e: ApiError| e.message;
 	let user = context.user_id;
-	let entity = context.entity_id;
+	if is_shared(name) {
+		return shared(state, context, name, args).await.map_err(api);
+	}
+	let entity = context.entity_id.ok_or_else(|| api(no_entity()))?;
 	match name {
 		"compose_budget_view" => views::compose_budget_view(state, user, entity, &args).await.map_err(api),
 		"ask_budget_question" => views::ask_budget_question(state, user, entity, &args).await.map_err(api),
 		"get_agent_ui_reference" => views::ui_reference(state, user, entity, &args).await.map_err(api),
-		"search_knowledge" => search_knowledge(state, context, &args).await.map_err(api),
-		"search_transactions" => super::search::search_transactions(state, context, &args).await.map_err(api),
-		"get_spending_summary" => {
-			let entity_id: Id<Entity> = require_uuid(&args, "entityId").map_err(api)?;
-			super::spending::summary(state, user, entity_id, &args).await.map_err(api)
-		}
-		"propose_move_money" => propose_move_money(state, context, &args).await.map_err(api),
-		"propose_transaction_tax_category" => propose_transaction_tax(state, context, &args).await.map_err(api),
-		"propose_envelope_tax_category" => propose_envelope_tax(state, context, &args).await.map_err(api),
-		_ if crate::api::planning::guide_names(true).any(|n| n == name) => planning_tool(state, context, name, args).await.map_err(api),
 		_ => {
 			if !args.is_object() {
 				args = json!({});
 			}
-			if (SCOPED_DEFAULTS.contains(&name) || name.starts_with("project_") || name.ends_with("_project"))
-				&& args.get("entityId").is_none_or(Value::is_null)
-			{
+			if (name.starts_with("project_") || name.ends_with("_project")) && args.get("entityId").is_none_or(Value::is_null) {
 				args["entityId"] = json!(entity.to_string());
 			}
-			let target = args.get("entityId").and_then(Value::as_str).map(str::to_owned);
-			if target.as_deref().is_some_and(|raw| uuid::Uuid::parse_str(raw.trim()).is_err()) {
-				return Err("Argument \"entityId\" must be a UUID.".to_owned());
-			}
-			if super::tax::TOOLS.contains(&name) {
-				return Box::pin(super::tax::call(state, user, name, &args)).await.map_err(api);
-			}
-			run_native_tool(state, user, AccessLevel::Propose, name, args).await
+			run_native_tool(state, user, AccessLevel::Propose, None, name, args).await.map_err(api)
 		}
 	}
+}
+
+/// Answers one tool the guide and outside AI apps share, so both get the
+/// same figures, checks and guardrails. `context.entity_id` is the default
+/// budget where a tool allows one.
+///
+/// # Errors
+///
+/// `ValidationException` for a bad argument, and whatever the service
+/// behind the tool refuses.
+pub async fn shared(state: &BackendState, context: ToolContext, name: &str, mut args: Value) -> Result<Value, ApiError> {
+	if PROPOSE_TOOLS.contains(&name) && !context.can_propose {
+		return Err(ApiError::forbidden("The propose tools are not available."));
+	}
+	if !args.is_object() {
+		args = json!({});
+	}
+	let user = context.user_id;
+	match name {
+		"search_knowledge" => search_knowledge(state, context, &args).await,
+		"search_transactions" => super::search::search_transactions(state, context, &args).await,
+		"get_spending_summary" => super::spending::summary(state, user, require_uuid(&args, "entityId")?, &args).await,
+		"propose_move_money" => propose_move_money(state, context, &args).await,
+		"propose_transaction_tax_category" => propose_transaction_tax(state, context, &args).await,
+		"propose_envelope_tax_category" => propose_envelope_tax(state, context, &args).await,
+		_ if super::tax::TOOLS.contains(&name) => {
+			require_uuid::<Entity>(&args, "entityId")?;
+			Box::pin(super::tax::call(state, user, name, &args)).await
+		}
+		_ => planning_tool(state, context, name, args).await,
+	}
+}
+
+fn no_entity() -> ApiError {
+	ApiError::validation("Argument \"entityId\" is required.")
 }
 
 /// The goal, imagine, purchase and notice tools, through the planning
@@ -280,11 +322,9 @@ async fn dispatch(state: &BackendState, context: ToolContext, name: &str, mut ar
 /// `goal/plan`, `imagine/future` and the rest answer. The tool's budget
 /// defaults to the conversation's, and planning checks the caller's role.
 async fn planning_tool(state: &BackendState, context: ToolContext, name: &str, mut args: Value) -> Result<Value, ApiError> {
-	if !args.is_object() {
-		args = json!({});
-	}
-	if args.get("entityId").is_none_or(Value::is_null) {
-		args["entityId"] = json!(context.entity_id.to_string());
+	// House prices are public figures for a region, not for a budget.
+	if name != "get_house_price_trend" && args.get("entityId").is_none_or(Value::is_null) {
+		args["entityId"] = json!(context.entity_id.ok_or_else(no_entity)?.to_string());
 	}
 	let out = Box::pin(crate::api::planning::guide_call(state, context.user_id, context.can_propose, name, &args)).await?;
 	if out.get("proposalId").is_some() {
@@ -313,7 +353,7 @@ async fn search_knowledge(state: &BackendState, context: ToolContext, args: &Val
 	let entity_id = match optional_string(args, "entityId")? {
 		Some(raw) => crate::api::state::parse_id::<Entity>(&raw, "entityId")
 			.map_err(|_| ApiError::validation("Argument \"entityId\" must be a UUID."))?,
-		None => context.entity_id,
+		None => context.entity_id.ok_or_else(no_entity)?,
 	};
 	let (entity, _) = state.require_entity(context.user_id, entity_id, RoleLevel::Viewer).await?;
 	knowledge::search_knowledge_result(&EntityShape::from(&entity), args, super::clock::now(state))
@@ -362,7 +402,12 @@ fn require_int(args: &Value, key: &str) -> Result<i64, ApiError> {
 	optional_int(args, key)?.ok_or_else(|| ApiError::validation(format!("Argument \"{key}\" is required.")))
 }
 
-fn require_uuid<T>(args: &Value, key: &str) -> Result<Id<T>, ApiError> {
+/// An id argument the tool cannot run without.
+///
+/// # Errors
+///
+/// `ValidationException` naming the argument.
+pub(crate) fn require_uuid<T>(args: &Value, key: &str) -> Result<Id<T>, ApiError> {
 	let raw = optional_string(args, key)?.ok_or_else(|| ApiError::validation(format!("Argument \"{key}\" is required.")))?;
 	crate::api::state::parse_id(&raw, key).map_err(|_| ApiError::validation(format!("Argument \"{key}\" must be a UUID.")))
 }

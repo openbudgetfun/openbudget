@@ -162,6 +162,9 @@ async fn cut_spending_renders_review_updates_target_saves_enjoy_pref_and_links_f
 			let tree = tester.describe();
 			assert!(tree.contains("Saved from spending"), "{tree}");
 			assert!(tree.contains("All figures in GBP"), "{tree}");
+			// The range chips sit under the introduction on a phone, not beside it.
+			let intro = tester.get_by_text(En.spending_cuts_intro()).unwrap();
+			assert!(intro.frame.width > 300.0, "{:?}", intro.frame);
 			assert!(tree.contains("Takeaways"), "{tree}");
 			assert!(tree.contains("Deliveroo"), "{tree}");
 			assert!(tree.contains("Video streaming subscriptions"), "{tree}");

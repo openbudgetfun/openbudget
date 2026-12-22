@@ -79,7 +79,7 @@ impl Editor {
 		if let Err(reason) = super::books(session, &entity).await {
 			return State::Problem(reason);
 		}
-		// PARITY-SEAM: setEnvelopeTaxCategory requires a pack profile, even
+		// setEnvelopeTaxCategory requires a pack profile, even
 		// where listCategories and setLineTax support universal codes.
 		if matches!(self.target, Target::Envelope(..)) && !super::pack(&entity.country_code) {
 			return State::Problem(En.tax_no_envelope());

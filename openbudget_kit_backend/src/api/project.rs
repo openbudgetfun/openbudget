@@ -56,6 +56,17 @@ impl From<ApiError> for ProjectRunError {
 	}
 }
 
+impl From<ProjectRunError> for ApiError {
+	fn from(error: ProjectRunError) -> Self {
+		match error {
+			ProjectRunError::NotFound(message) => Self::not_found(message),
+			ProjectRunError::Forbidden(message) => Self::forbidden(message),
+			ProjectRunError::Validation(message) => Self::validation(message),
+			ProjectRunError::Internal(message) => Self::internal(message),
+		}
+	}
+}
+
 /// Decodes a bounded JSON object string for project endpoints and stored drafts.
 pub fn decode_project_object(raw: &str) -> Result<Value, ProjectRunError> {
 	if raw.len() <= MAX_REQUEST_LEN

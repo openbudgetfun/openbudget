@@ -118,7 +118,7 @@ impl Book {
 	fn context(&self, can_propose: bool) -> ToolContext {
 		ToolContext {
 			user_id: self.user,
-			entity_id: self.entity.id,
+			entity_id: Some(self.entity.id),
 			conversation_id: None,
 			can_propose,
 		}
@@ -173,6 +173,36 @@ async fn foreign_currency_activity_resolves_in_the_base_currency() {
 	assert_eq!(row["availableDisplay"], "42.00 GBP");
 	assert!(view["textFallback"].as_str().unwrap().contains("42.00 GBP"));
 	assert_eq!(view["period"], json!({"month": 202611}));
+}
+
+/// A goal with a date asks for this month's share, as the Plan shows it, not
+/// for everything still missing.
+#[tokio::test]
+async fn a_dated_goal_shows_the_same_shortfall_as_the_plan() {
+	let book = book("GBP").await;
+	let envelope = support::envelopes(&book.state, &book.token, &book.entity, &["Holiday"]).await.remove(0);
+	support::allocate(&book.state, &book.entity, &envelope, 202611, 10_000).await;
+	support::ok(
+		&book.state,
+		&book.token,
+		"/envelopeGoal/upsert",
+		json!({"envelopeId": envelope, "kind": "targetByDate", "amountMinor": 120_000, "targetDate": "2027-05-01"}),
+	)
+	.await;
+	let plan = support::ok(
+		&book.state,
+		&book.token,
+		"/budget/getMonth",
+		json!({"entityId": book.entity.id.to_string(), "month": 202611}),
+	)
+	.await;
+	let shortfall = &plan["envelopes"][0]["goalUnderfundedMinor"];
+	// 1,100.00 still missing over the six months to May, less this month's 100.00.
+	assert_eq!(*shortfall, 8_334);
+
+	let result = book.tool(book.context(false), "compose_budget_view", funding(&["goalUnderfundedMinor"])).await;
+	let row = &result["view"]["data"]["envelopes"][0];
+	assert_eq!(row["goalUnderfundedMinor"], shortfall.to_string().as_str(), "{result}");
 }
 
 #[tokio::test]

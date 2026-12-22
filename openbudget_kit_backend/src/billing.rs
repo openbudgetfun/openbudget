@@ -32,28 +32,23 @@
 //! `db` is `&state.db` or an open transaction; `now` is normally
 //! `chrono::Utc::now()`.
 //!
-//! # Consumers in the old server
+//! # Where a plan matters
 //!
-//! The old server read entitlements in these places; each lives in another
-//! workstream's files and connects through the API above.
-//!
-//! - PARITY-SEAM: Money guide (`agent_provider_resolver`,
-//!   `agent_usage_service`): the built-in provider needs [`require_active`]
+//! - Money guide: the built-in provider needs [`require_active`]
 //!   and meters [`INCLUDED_AGENT_USAGE_MICRO_USD`] per period from the
 //!   entitlement's `current_period_start`/`current_period_end`; the usage
 //!   view shows the allowance and period end from [`active_for`]. A saved
 //!   own provider never needs a plan.
-//! - PARITY-SEAM: Privacy mode (`private_ai_service`, `private_ai_relay`):
-//!   `privateAi/status` reports `entitled` from [`includes_privacy`];
+//! - Privacy mode: `privateAi/status` reports `entitled` from [`includes_privacy`];
 //!   `setEnabled(true)` refuses without it (`ForbiddenException`, "Privacy
 //!   mode needs the Private plan."); the relay refuses sealed requests
 //!   without it. Turning privacy mode off always works.
-//! - PARITY-SEAM: Wallets (`wallet_refresh_future_call`): the hourly refresh
+//! - Wallets: the hourly refresh
 //!   reads wallets of an owner with [`active_for`] at the Plus interval and
 //!   others at the free interval. Nothing is refused without a plan.
-//! - PARITY-SEAM: Reader (`reader_usage_route`): `EntitlementRequired` maps
+//! - Reader: `EntitlementRequired` maps
 //!   to `403 entitlement_required`; it comes from the Money guide's metering.
-//! - PARITY-SEAM: Account deletion (`account_deletion_service`): refuses with
+//! - Account deletion: refuses with
 //!   "Cancel your OpenBudget Plus subscription before deleting your
 //!   account." while [`has_renewing_subscription`] is true.
 

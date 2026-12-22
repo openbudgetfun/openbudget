@@ -30,7 +30,7 @@ use super::parse_id;
 use super::preferences::list as preferences;
 use super::preferences::sources;
 use super::service::*;
-use crate::api::budget::build_budget_month_json;
+use crate::api::budget::month_for;
 use crate::api::budget::parse_timestamp;
 
 static TEMPLATES: LazyLock<Vec<Value>> =
@@ -112,7 +112,7 @@ fn resolve(e: &Entity, b: &Baseline, v: &Value) -> Result<Target> {
 		.iter()
 		.find(|t| t["kind"] == kind)
 		.ok_or_else(|| ApiError::validation("Unknown goal kind."))?;
-	let title = decode::<Option<String>>(&v["title"])?
+	let title = field::<Option<String>>(v, "title")?
 		.unwrap_or_else(|| template["title"].as_str().unwrap().into())
 		.trim()
 		.to_owned();
@@ -121,7 +121,7 @@ fn resolve(e: &Entity, b: &Baseline, v: &Value) -> Result<Target> {
 			"The title must be 1 to 80 characters long.",
 		));
 	}
-	let answers = decode::<Option<std::collections::BTreeMap<String, i64>>>(&v["answers"])?
+	let answers = field::<Option<std::collections::BTreeMap<String, i64>>>(v, "answers")?
 		.unwrap_or_default();
 	let answer = |k: &str| -> Result<i128> {
 		let input = template["inputs"]
@@ -148,7 +148,7 @@ fn resolve(e: &Entity, b: &Baseline, v: &Value) -> Result<Target> {
 	};
 	let mut workings = vec![];
 	let amount = if !v["targetMinor"].is_null() {
-		i128::from(decode::<i64>(&v["targetMinor"])?)
+		i128::from(field::<i64>(v, "targetMinor")?)
 	} else {
 		match kind {
 			"travel" => {
@@ -383,7 +383,7 @@ async fn list(s: &BackendState, e: &Entity, b: &Baseline) -> Result<Vec<Value>> 
 		.await?;
 	goals.sort_by_key(|g| g.target_date);
 	let now = today(e)?;
-	let view = build_budget_month_json(s, e, month_key_of(now)).await?;
+	let view = month_for(s, e, month_key_of(now)).await?;
 	let mut committed = 0;
 	let mut out = vec![];
 	for g in goals {

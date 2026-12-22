@@ -37,7 +37,6 @@ use chrono::Utc;
 use leptoskit_auth::Account as AuthAccount;
 use openbudget_db::Id;
 use serde_json::Value;
-use serde_json::json;
 
 use crate::api::codec::ApiError;
 use crate::api::state::BackendState;
@@ -150,30 +149,3 @@ pub async fn dispatch(
 	}
 }
 
-/// Prunes finished usage holds; the hourly background job calls it.
-///
-/// # Errors
-///
-/// When the database cannot be written.
-/// How often stale usage holds are released.
-const PRUNE_INTERVAL: std::time::Duration = std::time::Duration::from_secs(60 * 60);
-
-/// Releases stale usage holds every hour. Only the application server calls
-/// this, through `background::spawn`; tests call [`prune`] directly.
-pub fn spawn_background(state: &BackendState) {
-	let state = state.clone();
-	tokio::spawn(async move {
-		let mut ticks = tokio::time::interval(PRUNE_INTERVAL);
-		loop {
-			ticks.tick().await;
-			if let Err(error) = prune(&state).await {
-				eprintln!("guide: usage prune stopped: {}", error.code);
-			}
-		}
-	});
-}
-
-pub async fn prune(state: &BackendState) -> Result<Value, ApiError> {
-	let pruned = usage::prune_reservations(&state.db, Utc::now()).await?;
-	Ok(json!({"pruned": pruned}))
-}

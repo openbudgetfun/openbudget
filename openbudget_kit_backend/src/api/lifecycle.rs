@@ -98,8 +98,7 @@ pub async fn handle_delete_account(
 	let me = state
 		.auth
 		.resolve(&leptoskit_auth::SessionToken::new(raw))
-		.await
-		.map_err(|_| ApiError::auth_required())?
+		.await?
 		.ok_or_else(ApiError::auth_required)?;
 	if !self_serve_deletion(state) {
 		return Err(self_serve_unavailable());

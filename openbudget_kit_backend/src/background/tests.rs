@@ -998,66 +998,48 @@ async fn expired_privacy_and_reader_holds_are_charged_once_at_their_whole_amount
 // ---- Invitations ----
 
 #[tokio::test]
-async fn an_invitation_goes_only_when_mail_is_configured_and_the_address_is_one() {
+async fn an_invitation_is_emailed_and_stands_when_the_mail_fails() {
+	use crate::api::guide::tests::support;
+
 	let out = Arc::new(Recorder::default());
 	let s = state(
 		openbudget_db::open_in_memory().await.unwrap(),
 		Some(out.clone()),
 	);
-	assert!(
-		crate::mail::reminders::send_invite(
-			&s,
-			" New@Example.com ",
-			"Home",
-			"viewer",
-			"obi_abc",
-			Some("Ada")
-		)
-		.await
-	);
+	let (owner, token) = support::person(&s, "ada@example.com").await;
+	let home = budget(&s.db, owner, "Home", "Europe/London").await;
+	let invite = async |s: &BackendState, email: &str| {
+		let args = json!({"entityId": home.id.to_string(), "role": "viewer", "email": email});
+		let (status, body) = support::call(s, &token, "/member/invite", args).await;
+		if status.is_success() { Ok(body) } else { Err(body) }
+	};
+	let made = invite(&s, " New@Example.com ").await.unwrap();
+	assert_eq!(made["emailSent"], true);
 	let mails = out.mails();
 	assert_eq!(mails.len(), 1);
-	assert_eq!(mails[0].0.to, "new@example.com");
-	assert!(
-		mails[0]
-			.0
-			.text
-			.contains("https://openbudget.test/join?invite=obi_abc")
+	let mail = &mails[0].0;
+	assert_eq!(mail.to, "new@example.com");
+	assert_eq!(
+		mail.subject,
+		"ada@example.com invited you to Home on OpenBudget"
 	);
-	assert!(
-		!crate::mail::reminders::send_invite(
-			&s,
-			"a@b, c@d.example",
-			"Home",
-			"viewer",
-			"obi_abc",
-			None
-		)
-		.await
+	let link = format!(
+		"https://openbudget.test/join?invite={}",
+		made["token"].as_str().unwrap()
 	);
+	for part in [&mail.text, &mail.html] {
+		assert!(part.contains(&link), "{part}");
+		assert!(part.contains("you can safely ignore this email"), "{part}");
+	}
+
+	assert!(invite(&s, "a@b, c@d.example").await.is_err());
+	// Without a delivered email the link can still be shared by hand.
 	out.refuse(true);
-	assert!(
-		!crate::mail::reminders::send_invite(
-			&s,
-			"new@example.com",
-			"Home",
-			"viewer",
-			"obi_abc",
-			None
-		)
-		.await
-	);
+	let refused = invite(&s, "new@example.com").await.unwrap();
+	assert_eq!(refused["emailSent"], false);
+	assert!(refused["token"].as_str().unwrap().starts_with("obi_"));
 	let off = state(s.db.clone(), None);
-	assert!(
-		!crate::mail::reminders::send_invite(
-			&off,
-			"new@example.com",
-			"Home",
-			"viewer",
-			"obi_abc",
-			None
-		)
-		.await
-	);
+	let unconfigured = invite(&off, "new@example.com").await.unwrap();
+	assert_eq!(unconfigured["emailSent"], false);
 	assert_eq!(out.mails().len(), 1);
 }

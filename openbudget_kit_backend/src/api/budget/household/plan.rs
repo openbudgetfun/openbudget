@@ -32,6 +32,7 @@ use openbudget_db::NewBudgetTemplate;
 use openbudget_db::NewBudgetTemplateLine;
 use openbudget_db::NewMonthlyAllocation;
 use openbudget_db::Timestamp;
+use openbudget_db::Tx;
 use serde::Serialize;
 use serde_json::Value;
 use uuid::Uuid;
@@ -199,18 +200,32 @@ async fn month_view(state: &BackendState, user_id: Id<AuthAccount>, entity_id: I
 		record_read(entity_id, "membership");
 	}
 	access::check(&tx, &entity, user_id, RoleLevel::Viewer).await?;
+	let view = month_of(&tx, &entity, month).await?;
+	tx.commit().await?;
+	Ok(view)
+}
+
+/// The month for a caller whose access to `entity` is already checked: the
+/// Money guide's views and the life goals read the Plan's own figures.
+pub(crate) async fn month_for(state: &BackendState, entity: &Entity, month: i32) -> Result<MonthWire, ApiError> {
+	let tx = state.db.begin_serializable().await?;
+	let view = month_of(&tx, entity, month).await?;
+	tx.commit().await?;
+	Ok(view)
+}
+
+async fn month_of(tx: &Tx, entity: &Entity, month: i32) -> Result<MonthWire, ApiError> {
 	// The shared plan reads activity, then flows, then allocations.
 	record_read(entity.id, "envelopeActivity");
 	record_read(entity.id, "uncategorisedFlows");
 	record_read(entity.id, "allocations");
-	let (plan, balances) = super::super::reports::single_month(&tx, entity.id, month).await?;
+	let (plan, balances) = super::super::reports::single_month(tx, entity.id, month).await?;
 	record_read(entity.id, "categories");
-	let categories = Category::query().filter(|c| c.entity_id.eq(entity.id)).all(&tx).await?;
+	let categories = Category::query().filter(|c| c.entity_id.eq(entity.id)).all(tx).await?;
 	record_read(entity.id, "envelopes");
-	let envelopes = Envelope::query().filter(|e| e.entity_id.eq(entity.id)).all(&tx).await?;
+	let envelopes = Envelope::query().filter(|e| e.entity_id.eq(entity.id)).all(tx).await?;
 	record_read(entity.id, "goals");
-	let goals = EnvelopeGoal::query().filter(|g| g.entity_id.eq(entity.id)).all(&tx).await?;
-	tx.commit().await?;
+	let goals = EnvelopeGoal::query().filter(|g| g.entity_id.eq(entity.id)).all(tx).await?;
 
 	let goals: HashMap<Id<Envelope>, EnvelopeGoal> = goals.into_iter().map(|g| (g.envelope_id, g)).collect();
 	let mut sorted_categories = categories.clone();

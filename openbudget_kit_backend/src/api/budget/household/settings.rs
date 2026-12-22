@@ -5,8 +5,7 @@
 //!
 //! `settings.deleteAccount` is deliberately not answered here: native
 //! account deletion lives in `auth/account/delete`, which refuses while
-//! other modules (Plaid revocation, renewing subscriptions) still need a
-//! say. PARITY-SEAM: `settings.deleteAccount` until those guards land.
+//! another module (Plaid revocation, a renewing subscription) has work left.
 
 use leptoskit_auth::Account as AuthAccount;
 use openbudget_db::Connection;

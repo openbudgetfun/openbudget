@@ -2,7 +2,7 @@
 //! balances and recurring posts. Account deletion finds its transfers here
 //! and removes them through the register's own delete.
 //!
-//! PARITY-SEAM: `register::writer` is the one writer of transactions on
+//! `register::writer` is the one writer of transactions on
 //! main, but it runs inside the register's own transaction and request
 //! state, so these narrow writes keep their own helper on the household's
 //! transaction. They follow its rules for these cases: market FX with no

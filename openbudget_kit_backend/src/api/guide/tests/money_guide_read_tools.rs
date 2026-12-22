@@ -34,7 +34,7 @@ impl Owner {
 		let state = self.state.clone();
 		let context = ToolContext {
 			user_id: user,
-			entity_id: entity.id,
+			entity_id: Some(entity.id),
 			conversation_id: None,
 			can_propose: false,
 		};
