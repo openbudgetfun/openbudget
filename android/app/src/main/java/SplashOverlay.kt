@@ -215,8 +215,16 @@ internal class SplashOverlay private constructor(
         (word.drawable as? Animatable)?.stop()
         // The parent may be laying out or drawing.
         post {
-            releaseBars()
-            (parent as? ViewGroup)?.removeView(this)
+            val window = parent as? ViewGroup ?: return@post
+            // The system changes its icons sooner than the app draws, so with
+            // animations off they would go dark while the ground is still up.
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                window.viewTreeObserver.registerFrameCommitCallback(::releaseBars)
+            } else {
+                // Behind that frame's drawing.
+                window.postOnAnimation { window.post(::releaseBars) }
+            }
+            window.removeView(this)
         }
     }
 
