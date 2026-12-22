@@ -67,9 +67,9 @@ impl Waiting {
 	fn receipt_line(&self) -> Option<(String, String)> {
 		(self.receipts > 0).then(|| {
 			let words = if self.receipts == 1 {
-				"posted entry has no receipt yet"
+				"entry needs a receipt"
 			} else {
-				"posted entries have no receipt yet"
+				"entries need a receipt"
 			};
 			(self.receipts.to_string(), words.to_owned())
 		})
@@ -126,7 +126,7 @@ fn waiting(
 	};
 	let receipts = journals
 		.iter()
-		.filter(|journal| journal.status == "posted" && journal.reversal_of_journal_id.is_none())
+		.filter(|journal| crate::routes::budgets::entity_id::books::receipts::asks_for_receipt(journal))
 		.filter(|journal| {
 			journal
 				.id
@@ -453,7 +453,7 @@ mod tests {
 		assert_eq!(now.bank_line(), None, "no figure before the bank is read");
 		assert_eq!(
 			now.receipt_line(),
-			Some(("1".to_owned(), "posted entry has no receipt yet".to_owned())),
+			Some(("1".to_owned(), "entry needs a receipt".to_owned())),
 			"only entries whose receipts were read and found empty"
 		);
 		assert_eq!(
@@ -462,7 +462,7 @@ mod tests {
 		);
 		assert_eq!(short("2", "drafts to finish"), "2 drafts");
 		assert_eq!(short("1", "draft to finish"), "1 draft");
-		assert_eq!(short("3", "posted entries have no receipt yet"), "3 missing");
+		assert_eq!(short("3", "entries need a receipt"), "3 missing");
 		assert_eq!(short("£835.00", "at the bank, not booked yet"), "£835.00");
 		let none = waiting(&AccountsState::Initial, None, &[], &BTreeMap::new());
 		assert_eq!((none.receipt_line(), none.draft_line()), (None, None));

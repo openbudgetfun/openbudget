@@ -8,6 +8,7 @@ use openbudget_api::tax::Report;
 use openbudget_messages::En;
 use openbudget_messages::Messages;
 use openbudget_money::format_minor_for_code;
+use leptoskit_skribble::ink::tone_class;
 use url::Url;
 
 use crate::components::calm;
@@ -25,7 +26,7 @@ pub(crate) fn civil(raw: &str) -> Option<NaiveDate> {
 }
 pub(crate) fn date(raw: &str) -> String {
 	civil(raw)
-		.map(|d| d.format("%b %-d, %Y").to_string())
+		.map(|d| d.format("%-d %b %Y").to_string())
 		.unwrap_or_else(|| raw.to_owned())
 }
 pub(crate) fn web_link(raw: &str) -> Option<Url> {
@@ -188,6 +189,58 @@ pub(crate) fn workings(report: &Report) -> Element {
 	}))
 }
 
+/// A small flat label in a hue's badge colours: what kind of date it is,
+/// which year it belongs to, how sure the source is.
+fn tag(words: &str, hue: crate::theme::Hue) -> Element {
+	let (fill, ink) = hue.badge();
+	Text(words.to_owned())
+		.class("rounded-md px-2 py-0.5 text-[0.8125rem] font-semibold")
+		.class(tone_class("bg", fill))
+		.class(tone_class("text", ink))
+}
+
+/// The day a deadline falls on as a paper calendar leaf: weekday, day and
+/// month, in the tax pages' orange.
+fn leaf(raw: &str) -> Element {
+	let Some(day) = civil(raw) else {
+		return Text(date(raw)).class("w-16 shrink-0 text-base font-bold");
+	};
+	let (fill, ink) = crate::theme::ORANGE.badge();
+	View()
+		.aria_hidden(true)
+		.class("w-16 shrink-0 items-center rounded-lg py-1.5")
+		.class(tone_class("bg", fill))
+		.child(
+			Text(day.format("%a").to_string())
+				.class("text-[0.8125rem] font-semibold")
+				.class(tone_class("text", ink)),
+		)
+		.child(
+			Text(day.format("%-d").to_string())
+				.class(crate::theme::FIGURES)
+				.class("text-2xl leading-tight")
+				.class(tone_class("text", ink)),
+		)
+		.child(
+			Text(day.format("%b").to_string())
+				.class("text-[0.8125rem] font-semibold")
+				.class(tone_class("text", ink)),
+		)
+}
+
+/// How soon, in the colour of how pressing: two weeks or less is coral,
+/// two months sun, later mint.
+fn countdown(days_left: i64) -> Element {
+	let hue = if days_left <= 14 {
+		crate::theme::CORAL
+	} else if days_left <= 60 {
+		crate::theme::SUN
+	} else {
+		crate::theme::MINT
+	};
+	tag(&En.tax_upcoming_days_left(days_left), hue).class("self-start")
+}
+
 fn calendar(items: &[Deadline], all: RwSignal<bool>) -> Element {
 	if items.is_empty() {
 		return Text(En.tax_upcoming_empty());
@@ -200,52 +253,84 @@ fn calendar(items: &[Deadline], all: RwSignal<bool>) -> Element {
 	};
 	View()
 		.class("w-full gap-3")
-		.children(
-			items
-				.iter()
-				.take(if shown { items.len() } else { 4 })
-				.map(|d| {
-					let kind = match d.kind.as_str() {
-						"payment" => En.tax_upcoming_kind_payment(),
-						"filingAndPayment" => En.tax_upcoming_kind_filing_and_payment(),
-						_ => En.tax_upcoming_kind_filing(),
-					};
-					View()
-						.class("w-full gap-1")
-						.test_id(format!(
-							"tax-deadline-{}-{}",
-							d.id,
-							d.due_date.replace('-', "")
-						))
-						.child(Text(date(&d.due_date)).class("text-base font-bold"))
-						.child(Text(d.title.clone()).class("w-full font-semibold"))
-						.child(Text(En.tax_upcoming_days_left(d.days_left)))
-						.child(Text(kind))
-						.child(Text(En.tax_upcoming_period(&d.period_label)))
-						.children(
-							d.depends_on_profile
-								.then(|| Text(En.tax_upcoming_depends_on_profile())),
+		.child(
+			View()
+				.class("w-full gap-3 min-[900px]:grid min-[900px]:grid-cols-2")
+				.children(
+				items
+					.iter()
+					.take(if shown { items.len() } else { 4 })
+					.enumerate()
+					.map(|(index, d)| {
+						let kind = match d.kind.as_str() {
+							"payment" => En.tax_upcoming_kind_payment(),
+							"filingAndPayment" => En.tax_upcoming_kind_filing_and_payment(),
+							_ => En.tax_upcoming_kind_filing(),
+						};
+						let kind_hue = match d.kind.as_str() {
+							"payment" => crate::theme::MINT,
+							"filingAndPayment" => crate::theme::GRAPE,
+							_ => crate::theme::SKY,
+						};
+						let tags = View()
+							.class("w-full flex-row flex-wrap gap-1.5")
+							.child(tag(kind, kind_hue))
+							.child(tag(&En.tax_upcoming_period(&d.period_label), crate::theme::SLATE))
+							.children(
+								d.depends_on_profile
+									.then(|| tag(En.tax_upcoming_depends_on_profile(), crate::theme::INDIGO)),
+							)
+							.children((d.grade != "primary").then(|| {
+								tag(
+									if d.grade == "secondary" {
+										En.tax_secondary_source_badge()
+									} else {
+										En.tax_upcoming_inferred_badge()
+									},
+									crate::theme::SUN,
+								)
+							}));
+						let body = View()
+							.class("min-w-0 flex-1 gap-1.5")
+							.child(
+								View()
+									.class("w-full flex-row items-start justify-between gap-2")
+									.child(Text(d.title.clone()).class("min-w-0 flex-1 text-base font-semibold"))
+									.child(countdown(d.days_left)),
+							)
+							.child(
+								Text(date(&d.due_date))
+									.class("text-sm font-semibold")
+									.class(tone_class("text", crate::theme::INK_2)),
+							)
+							.child(tags)
+							.children(
+								d.rolled_from
+									.as_deref()
+									.map(|s| Text(En.tax_upcoming_moved(&date(s))).class("w-full text-sm")),
+							)
+							.children(d.note.as_ref().map(|s| {
+								Text(s.clone())
+									.class("w-full text-sm")
+									.class(tone_class("text", crate::theme::INK_2))
+							}))
+							.child(source(&En.tax_upcoming_source(&d.citation), &d.source));
+						let card = View()
+							.class("w-full flex-row items-start gap-3 px-3 py-3")
+							.test_id(format!(
+								"tax-deadline-{}-{}",
+								d.id,
+								d.due_date.replace('-', "")
+							))
+							.child(leaf(&d.due_date))
+							.child(body);
+						crate::components::sketch::tall_sticker(
+							crate::theme::ORANGE,
+							71 + index as i64,
+							card,
 						)
-						.children((d.grade != "primary").then(|| {
-							Text(if d.grade == "secondary" {
-								En.tax_secondary_source_badge()
-							} else {
-								En.tax_upcoming_inferred_badge()
-							})
-						}))
-						.children(
-							d.rolled_from
-								.as_deref()
-								.map(|s| Text(En.tax_upcoming_moved(&date(s)))),
-						)
-						.children(
-							d.note
-								.as_ref()
-								.map(|s| Text(s.clone()).class("w-full text-sm")),
-						)
-						.child(source(&En.tax_upcoming_source(&d.citation), &d.source))
-						.child(calm::rule(calm::Rule::Light))
-				}),
+					}),
+			),
 		)
 		.children(
 			(items.len() > 4)

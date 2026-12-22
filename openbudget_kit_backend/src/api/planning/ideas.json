@@ -72,7 +72,7 @@
   {
     "id": "footballer",
     "title": "Play professional football",
-    "question": "What if I was a professional footballer?",
+    "question": "What if I were a professional footballer?",
     "inputs": [
       {
         "id": "level",

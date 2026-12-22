@@ -17,7 +17,6 @@ use crate::theme::BALLPOINT;
 use crate::theme::BODY;
 use crate::theme::FIGURES;
 use crate::theme::OPENBUDGET;
-use crate::theme::SELECT;
 use crate::theme::TRANSPARENT;
 
 /// A ruled row whose value wraps under its label instead of colliding with it.
@@ -410,15 +409,15 @@ fn choice_control(label: &str, detail: Option<&str>, selected: bool, disabled: b
 		.child(choice_mark(selected, &focus));
 	let control = focus.control(control);
 	// An option with a detail is a small card, outlined in the ballpoint
-	// and tinted violet when chosen, so the choice shows on any surface; a
-	// short option is a rounded chip. The chosen one is always the coloured
-	// one: a white chosen chip among tinted ones read as the odd one out.
+	// when chosen; a short option is a rounded chip. The chosen one is paper
+	// with a ballpoint outline, so it shows on a violet sticker as well as
+	// on the page: a violet tint vanished on the violet sticker.
 	let row = if let Some(detail) = detail {
 		control
 			.aria_description(detail.to_owned())
 			.class("min-h-11 flex-row items-start gap-2 rounded-xl border px-3 py-2.5")
 			.class(tone_class("border", if selected { BALLPOINT } else { crate::theme::RULE }))
-			.class(tone_class("bg", if selected { SELECT } else { TRANSPARENT }))
+			.class(tone_class("bg", if selected { crate::theme::PAPER } else { TRANSPARENT }))
 			.child(
 				View()
 					.class("min-w-0 shrink grow gap-1")
@@ -432,8 +431,9 @@ fn choice_control(label: &str, detail: Option<&str>, selected: bool, disabled: b
 	} else {
 		control
 			// The radio mark carries the state and the keyboard focus ring.
-			.class("min-h-11 max-w-full flex-row items-center gap-2 rounded-lg px-3 py-1")
-			.class(tone_class("bg", if selected { SELECT } else { TRANSPARENT }))
+			.class("min-h-11 max-w-full flex-row items-center gap-2 rounded-lg border px-3 py-1")
+			.class(tone_class("border", if selected { BALLPOINT } else { TRANSPARENT }))
+			.class(tone_class("bg", if selected { crate::theme::PAPER } else { TRANSPARENT }))
 			.child(
 				Text(label.to_owned())
 					.class("min-w-0 shrink")
