@@ -4,32 +4,66 @@ The numbers OpenBudget is held to, how to measure them again, and what each chan
 
 ## Current numbers
 
-The Rust app was measured on 2026-12-05 in a cloud session with four virtual CPUs, headless Chromium and PostgreSQL 16.
+Measured on 2026-12-22 in a cloud session with four virtual CPUs, headless Chromium and PostgreSQL 16 on the same machine.
 
-### Rust web app (`openbudget_kit`, `lk build --release --platform web`)
+### API
 
-First load of `/login` from the app's own SSR server by a browser holding no saved sign-in, with an empty cache, on slow 4G (Lighthouse's mobile preset: 150 ms round trip, 1.6 Mbps down). Medians of 5 runs.
+One budget with 18,000 transactions, 60 envelopes, 12 accounts and 6,000 journals, beside 200 smaller households (`tools/perf/large_budget.sql`). Medians of 30 calls in milliseconds. "Unchanged" repeats a read of a budget nobody has edited since, and "after an edit" changes one transaction before every read.
 
-| Metric                                               | Value                                 |
-| ---------------------------------------------------- | ------------------------------------- |
-| Bytes on the wire                                    | 2.01 MB                               |
-| Bytes after decoding                                 | 7.91 MB                               |
-| Requests                                             | 9                                     |
-| Page HTML                                            | 42.0 KB, 9.0 KB brotli                |
-| WebAssembly client, first download                   | 1.83 MiB, 547 KiB brotli              |
-| Screens behind sign-in, loaded after                 | 5.54 MiB, 1.28 MiB brotli             |
-| Fonts downloaded                                     | 2 WOFF2 slices, 85 KB                 |
-| First contentful paint                               | 380 ms                                |
-| Largest contentful paint                             | 380 ms                                |
-| Fonts downloaded (`fontsMs`)                         | 1.17 s                                |
-| Client downloaded (`wasmMs`), page interactive after | 3.49 s                                |
-| Screens behind sign-in downloaded (`laterMs`)        | 10.1 s                                |
-| TrueType faces for the native hosts                  | 3 files, 1.10 MiB                     |
-| WOFF2 slices in web builds                           | 14 files, 557 KiB, 121 KiB Latin-only |
+| Read                                         | Unchanged | After an edit |
+| -------------------------------------------- | --------- | ------------- |
+| Home screen (`entity/listSummaries`)         | 2.2       | 8.6           |
+| Plan screen (`budget/open`)                  | 3.5       | 9.9           |
+| One month (`budget/getMonth`)                | 3.0       | 9.2           |
+| Register (`transaction/list`)                | 3.0       | 11.1          |
+| Month summaries (`report/monthSummaries`)    | 2.3       | 10.2          |
+| Spending (`report/spending`)                 | 2.4       | 43.4          |
+| Age of money (`report/ageOfMoney`)           | 1.6       | 31.8          |
+| Net worth history (`report/netWorthHistory`) | 2.4       | 22.7          |
+| Trial balance (`ledger/trialBalance`)        | 2.1       | 26.9          |
+| Journals (`ledger/listJournals`)             | 3.0       | 9.0           |
 
-`/` is the same but for its HTML (115 KB, 25.9 KB brotli): largest contentful paint 392 ms. A browser holding a saved sign-in gets the "Opening OpenBudget…" status until the client has restored it and the screens behind sign-in have downloaded, because the sign-in lives in browser storage the server cannot read. Against a backend that cannot be reached, where the restore fails at once and the sign-in page follows, its largest contentful paint is 3.18 s.
+| Write                                    | Time |
+| ---------------------------------------- | ---- |
+| Assign money (`budget/setAllocations`)   | 9.3  |
+| Move money (`budget/moveMoney`)          | 10.7 |
+| Add a transaction (`transaction/create`) | 5.4  |
+
+### Rust web app (`lk build --release --platform web`)
+
+`/login` from the app's own SSR server by a browser holding no saved sign-in, on slow 4G (Lighthouse's mobile preset: 150 ms round trip, 1.6 Mbps down). Medians of 3 runs. "Reopened" is the same browser coming back 310 seconds later.
+
+| Metric                                               | First load | Reopened |
+| ---------------------------------------------------- | ---------- | -------- |
+| Bytes on the wire                                    | 527 KB     | 15 KB    |
+| Requests that reach the server                       | 10         | 1        |
+| First contentful paint                               | 492 ms     | 220 ms   |
+| Largest contentful paint                             | 492 ms     | 264 ms   |
+| Page loaded (`loadMs`)                               | 1.03 s     | 244 ms   |
+| Client downloaded (`wasmMs`), page interactive after | 2.79 s     | 233 ms   |
+
+| Download                           | Size                     |
+| ---------------------------------- | ------------------------ |
+| WebAssembly client, first download | 1.15 MiB, 401 KiB brotli |
+| Home, Plan and register screens    | 1.67 MiB, 525 KiB brotli |
+| Largest other group of screens     | 1.17 MiB, 338 KiB brotli |
+| Fonts on an English page           | 2 WOFF2 slices, 85 KB    |
+
+The screens behind sign-in download in groups once someone has signed in. A browser holding a saved sign-in gets the "Opening OpenBudget…" status until the client has restored it, because the sign-in lives in browser storage the server cannot read.
 
 ## How to measure
+
+### API
+
+Fill an empty, disposable PostgreSQL database that has every migration with a large budget, start a release server on it, and time the calls the screens make. `token` becomes the bearer token of the budget's owner.
+
+```sh
+psql "$DATABASE_URL" -v token=anything -f tools/perf/large_budget.sql
+PERF_TOKEN=anything node tools/perf/api_latency.mjs --url http://127.0.0.1:3100 \
+  --database "$DATABASE_URL" --budget d2625aed-d059-6b47-eacc-3fba8562caf7 --runs 30
+```
+
+The script edits the budget it measures, so it refuses any server that is not on this computer. With the `pg_stat_statements` extension it also counts the statements each call runs. A database on the same machine hides what a round trip costs, so that count matters as much as the time.
 
 ### Rust web app
 
@@ -43,7 +77,7 @@ opencodeZenApiKey=placeholder LEPTOS_SITE_ROOT=dist LEPTOS_SITE_PKG_DIR=pkg \
 node tools/perf/web_load.mjs --url http://127.0.0.1:3100/login --network 4g --runs 5
 ```
 
-`wasmMs` is when the first WebAssembly module finished downloading, and `laterMs` when the modules the client loads on demand (`split_*.wasm`) did. `fonts` in the output lists every font file the page downloaded. Add `--cookie openbudget_signed_in=1` to load a page as a browser holding a saved sign-in does. `python3 tools/fonts.py --check` verifies the faces are compact and the WOFF2 slices and their `@font-face` rules match the TrueType files.
+`wasmMs` is when the first WebAssembly module finished downloading, and `laterMs` when the modules the client loads on demand (`split_*.wasm`) did. `fonts` in the output lists every font file the page downloaded. Add `--cookie openbudget_signed_in=1` to load a page as a browser holding a saved sign-in does, and `--revisit 310` to time the same browser opening the page again 310 seconds later, once anything kept for five minutes has expired. `python3 tools/fonts.py --check` verifies the faces are compact and the WOFF2 slices and their `@font-face` rules match the TrueType files.
 
 ### Public website
 
@@ -55,6 +89,59 @@ node tools/perf/web_load.mjs target/site --network 4g --runs 3
 For API and bundle checks, see [benchmarks](benchmarks.md).
 
 ## History
+
+### 2026-12-22: add up only what changed, and keep what has not
+
+"Before" is `main` at `183bbf3`. Both servers ran against copies of the same seeded database. Medians of 30 calls in milliseconds, with the 95th percentile in brackets.
+
+| Call                     | Before        | After, unchanged | After, right after an edit |
+| ------------------------ | ------------- | ---------------- | -------------------------- |
+| `entity/listSummaries`   | 238.5 (300.7) | 2.2 (4.2)        | 8.6 (11.2)                 |
+| `budget/getMonth`        | 189.4 (239.8) | 3.0 (4.5)        | 9.2 (11.0)                 |
+| `report/monthSummaries`  | 162.9 (182.1) | 2.3 (2.9)        | 10.2 (11.2)                |
+| `transaction/list`       | 13.0 (15.3)   | 3.0 (6.2)        | 11.1 (13.9)                |
+| `report/spending`        | 35.8 (38.2)   | 2.4 (3.8)        | 43.4 (59.3)                |
+| `report/ageOfMoney`      | 34.4 (41.9)   | 1.6 (2.1)        | 31.8 (40.5)                |
+| `report/netWorthHistory` | 20.0 (26.6)   | 2.4 (4.1)        | 22.7 (26.7)                |
+| `ledger/trialBalance`    | 23.6 (29.5)   | 2.1 (2.6)        | 26.9 (34.3)                |
+| `ledger/listJournals`    | 6.6 (8.2)     | 3.0 (4.2)        | 9.0 (10.7)                 |
+| `report/netWorth`        | 3.0 (4.4)     | 2.4 (3.4)        | 5.8 (7.1)                  |
+| `account/list`           | 2.1 (4.1)     | 1.9 (2.8)        | 3.9 (6.1)                  |
+
+| Write                   | Before        | After       |
+| ----------------------- | ------------- | ----------- |
+| `budget/setAllocations` | 160.7 (177.6) | 9.3 (13.6)  |
+| `budget/moveMoney`      | 163.2 (177.1) | 10.7 (14.2) |
+| `transaction/create`    | 4.7 (7.2)     | 5.4 (7.7)   |
+| `transaction/delete`    | 4.3 (6.1)     | 4.5 (7.1)   |
+
+The Plan screen asked for `entity/listSummaries` and `budget/getMonth` before it could draw. It now asks once, for `budget/open`: 3.5 ms, or 9.9 ms after an edit.
+
+With a database 1 ms away in each direction, `entity/listSummaries` went from 306 ms to 5.0 ms (21 ms after an edit), `budget/getMonth` from 190 ms to 6.0 ms (19 ms), and `budget/setAllocations` from 243 ms to 46 ms. Medians of 15.
+
+| `/login` reopened after 310 seconds, slow 4G | Before | After  |
+| -------------------------------------------- | ------ | ------ |
+| Page loaded                                  | 556 ms | 244 ms |
+| First contentful paint                       | 356 ms | 220 ms |
+| Client ready to start (`wasmMs`)             | 383 ms | 233 ms |
+| Requests that reach the server               | 8      | 1      |
+
+Every read of a month added up the budget's whole history, so the cost grew with the budget's age, and an unchanged budget paid it on every visit.
+
+- Triggers note which months each write touches in `budget_month_change`. The server keeps each budget's monthly facts at a known PostgreSQL snapshot and adds up only the months noted since. SQLite notes no months, so an edit there still adds up the whole budget: on two CI runs a month of the benchmark's 2,000 transactions took 2.9 and 4.8 ms right after an edit, about what `main` took every time (3.4 ms), and 0.08 and 0.15 ms otherwise.
+- The answers of the main reads are kept in memory while the budget's change counters, the caller's role and the reporting currency stand still, for at most a quarter of an hour. Each use still checks those in the database, which is the one statement left. AI apps and access tokens never get a kept answer.
+- Statements that do not depend on each other are sent together, so a screen waits for far fewer round trips.
+- The client keeps the reads of a budget it is watching for changes, shows them at once when a screen is reopened, and forgets them on any write, sign-in or sign-out.
+- The server sends the built client under `/pkg/<version>/`, where the version names the contents, so a browser keeps it for good instead of checking every file after five minutes. A first load is the same as before: 2.79 s until interactive, 527 KB.
+- Reads that scan the register or the books, `report/spending`, `report/ageOfMoney`, `report/netWorthHistory`, `ledger/trialBalance` and `ledger/listJournals`, are no faster right after an edit and up to 8 ms slower, and adding a transaction takes 0.7 ms longer to write the notes.
+- The locked WebAssembly size rises from 8.94 to 9.25 MB because `main` had already grown to 9.30 MB. This change is 0.5% smaller than `main` uncompressed and 0.3% larger with gzip.
+
+Next steps, largest first:
+
+- Keep monthly spending, net worth and account totals the way the Plan's facts are kept, so those reports stop scanning after an edit.
+- Give SQLite the same month notes.
+- `prune_agent_views` reads all of a person's saved views on every save.
+- The first download is still 1.15 MiB of WebAssembly: the session, the reader client and the intake sheet are in it.
 
 ### 2026-12-05: the screens behind sign-in download after the page works
 

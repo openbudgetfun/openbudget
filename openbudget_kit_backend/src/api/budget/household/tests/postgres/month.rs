@@ -114,13 +114,12 @@ fn month_reads(entity: Id<Entity>) -> Vec<&'static str> {
 	mine
 }
 
-/// Ten years of history fold to the old figures, in seven statements inside
-/// the snapshot, as the earlier server counted: the entity, then the shared
-/// plan's three fact reads, then the catalogue. The owner's role needs no
-/// membership read.
+/// Ten years of history fold to the old figures, in six reads that leave
+/// together inside one snapshot: the budget and the caller's membership, the
+/// month facts, then the catalogue.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "run by recovery/rehearse.py on disposable PostgreSQL"]
-async fn given_ten_years_of_history_when_read_then_the_fold_is_exact_and_stays_bounded_to_seven_statements() {
+async fn given_ten_years_of_history_when_read_then_the_fold_is_exact_and_stays_bounded_to_six_reads() {
 	let (book, token) = book().await;
 	let (_, envelopes) = ten_years(&book).await;
 	month_reads(book.entity.id);
@@ -146,10 +145,10 @@ async fn given_ten_years_of_history_when_read_then_the_fold_is_exact_and_stays_b
 	assert_eq!(available(&envelopes[1]), 3_600_000);
 	assert_eq!(
 		month_reads(book.entity.id),
-		["entity", "envelopeActivity", "uncategorisedFlows", "allocations", "categories", "envelopes", "goals"]
+		["entity", "membership", "facts", "categories", "envelopes", "goals"]
 	);
 	// Printed so the rehearsal log records the measurement, not a claim.
-	println!("10-year plan read: {} us, 7 statements", elapsed.as_micros());
+	println!("10-year plan read: {} us, 6 reads", elapsed.as_micros());
 }
 
 /// Runs `EXPLAIN (ANALYZE, FORMAT JSON)` of `statement` in its own
@@ -208,8 +207,9 @@ async fn given_the_aggregate_shapes_when_explained_then_each_is_index_backed_and
 	ten_years(&book).await;
 	let cutoff = super::super::super::plan::first_day_of_next_month(202612).unwrap();
 	let ids = [book.entity.id];
-	let activity = || super::super::super::facts::activity_statement(Dialect::Postgres, &ids, cutoff);
-	let flows = || super::super::super::facts::flows_statement(Dialect::Postgres, &ids, cutoff);
+	let rows = super::super::super::facts::Rows::Before(&ids, cutoff);
+	let activity = || super::super::super::facts::activity_statement(Dialect::Postgres, rows).unwrap();
+	let flows = || super::super::super::facts::flows_statement(Dialect::Postgres, rows).unwrap();
 	println!("activity plan: {}", explain(&book, activity(), false).await);
 	println!("flow plan: {}", explain(&book, flows(), false).await);
 	for (shape, plan) in [("activity", explain(&book, activity(), true).await), ("flows", explain(&book, flows(), true).await)] {

@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "captured_at": "2026-12-14T12:06:59.998418992+00:00",
+  "captured_at": "2026-12-22T01:55:00+00:00",
   "notes": "Locked native LeptosKit (Rust + LKW v1 + LZ4) performance & size baseline.",
   "thresholds": {
     "max_size_regression_ratio": 0.05,
@@ -25,9 +25,11 @@
     "spending_cuts_500tx_us": 197.9,
     "db_single_insert_500_us": 66280.0,
     "db_batch_insert_500_us": 5452.92,
-    "api_budget_month_e2e_us": 950.0,
-    "api_budget_month_2k_e2e_us": 6000.0,
-    "api_trial_balance_2k_e2e_us": 3600.0,
+    "api_budget_month_e2e_us": 200.0,
+    "api_budget_month_2k_e2e_us": 200.0,
+    "api_budget_month_2k_after_edit_e2e_us": 5000.0,
+    "api_summaries_after_edit_e2e_us": 5200.0,
+    "api_trial_balance_2k_e2e_us": 200.0,
     "api_bank_tx_200_of_2k_e2e_us": 2300.0,
     "mcp_spending_cuts_e2e_us": 5448.037,
     "budget_fold_24mo_us": 24.1,
@@ -35,8 +37,8 @@
     "codec_budget_month_lkw_us": 56.8,
     "codec_tx_500_lkw_us": 1130.0,
     "money_budget_amount_1k_us": 320.0,
-    "wasm_raw_bytes": 8937652,
-    "wasm_gzip_bytes": 2567566,
+    "wasm_raw_bytes": 9252226,
+    "wasm_gzip_bytes": 2689753,
     "server_bin_bytes": 49430920
   }
 }

@@ -23,6 +23,7 @@ use uuid::Uuid;
 use super::*;
 
 mod coverage;
+mod facts;
 mod month;
 
 async fn database() -> Db {

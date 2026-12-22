@@ -381,6 +381,7 @@ impl Session {
 			self.entry_email.set(String::new());
 		}
 		self.entities.set(HashMap::new());
+		self.client.forget_reads();
 		self.sidebar_collapsed.set(false);
 		self.accept_slots(switched, reauthenticated);
 		self.expired.set(false);

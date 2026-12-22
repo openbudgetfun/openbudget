@@ -213,15 +213,16 @@ pub(crate) fn initial_date() -> String {
 pub fn client() -> Result<openbudget_api::Client, openbudget_api::Error> {
 	let url = configured_api_url();
 	#[cfg(all(target_arch = "wasm32", feature = "native", not(feature = "web")))]
-	return openbudget_api::Client::new_guest(
+	let client = openbudget_api::Client::new_guest(
 		openbudget_api::Environment::Prod,
 		Some(&url),
 	);
 	#[cfg(not(all(target_arch = "wasm32", feature = "native", not(feature = "web"))))]
-	openbudget_api::Client::new(
+	let client = openbudget_api::Client::new(
 		openbudget_api::Environment::Prod,
 		Some(&url),
-	)
+	);
+	client.map(|client| client.keeping_reads(current_unix_ms))
 }
 
 /// The production API origin.

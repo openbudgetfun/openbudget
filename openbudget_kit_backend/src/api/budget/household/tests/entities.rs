@@ -330,24 +330,17 @@ async fn when_an_entity_write_and_a_transaction_insert_run_in_either_order_then_
 #[tokio::test]
 async fn when_two_entity_writes_run_in_either_order_then_the_later_one_is_stored() {
 	let book = Book::new().await;
-	// Each reply is produced after its commit, so the call that finishes
-	// last is the write that committed last.
-	let finished = std::sync::Mutex::new(Vec::new());
-	let (book_ref, finished_ref) = (&book, &finished);
-	let rename = move |name: &'static str| {
-		let (book, finished) = (book_ref, finished_ref);
-		async move {
-			let reply = book.call("entity", "update", json!({"entityId": book.eid(), "name": name})).await;
-			finished.lock().unwrap().push(name);
-			reply
-		}
-	};
+	let rename = |name: &'static str| book.call("entity", "update", json!({"entityId": book.eid(), "name": name}));
 	let (first, second) = tokio::join!(rename("First writer"), rename("Renamed while locked"));
-	assert_eq!(s(&first.expect("first"), "name"), "First writer");
-	assert_eq!(s(&second.expect("second"), "name"), "Renamed while locked");
-	let last = *finished.lock().unwrap().last().unwrap();
+	let (first, second) = (first.expect("first"), second.expect("second"));
+	assert_eq!(s(&first, "name"), "First writer");
+	assert_eq!(s(&second, "name"), "Renamed while locked");
+	// Each write is stamped while it holds the row, so the later stamp
+	// committed last. Replies may arrive in the other order.
+	let stamp = |reply: &Value| chrono::DateTime::parse_from_rfc3339(&s(reply, "updatedAt")).unwrap();
+	let last = if stamp(&first) > stamp(&second) { &first } else { &second };
 	let stored = book.ok("entity", "get", json!({"entityId": book.eid()})).await;
-	assert_eq!(s(&stored, "name"), last);
+	assert_eq!(s(&stored, "name"), s(last, "name"));
 }
 
 #[tokio::test]
@@ -614,10 +607,7 @@ async fn given_more_entities_when_summaries_load_then_the_statement_count_stays_
 			"memberships",
 			"entities",
 			"accounts",
-			"envelopeActivity",
-			"allocations",
-			"uncategorisedFlows",
-			"uncategorisedCount",
+			"facts",
 			"proposals",
 			"recurring",
 		]

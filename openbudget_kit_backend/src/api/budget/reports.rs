@@ -29,6 +29,7 @@ use serde_json::json;
 use crate::api::codec::ApiError;
 use crate::api::codec::WireFormat;
 use crate::api::codec::encode_response;
+use crate::api::reads;
 use crate::api::state::BackendState;
 use crate::api::state::RoleLevel;
 use crate::api::state::parse_id;
@@ -127,11 +128,12 @@ async fn call(
 		}
 		("report", "spending" | "monthSummaries" | "ageOfMoney" | "cryptoBreakdown") => {
 			let id = parse_id(args["entityId"].as_str().unwrap_or_default(), "entityId")?;
+			let facts = state.month_facts.reader();
 			let tx = state.db.begin_serializable().await?;
 			let entity = worth::authorized(&tx, user, vec![id]).await?.remove(0);
 			let view = match method {
 				"spending" => plan::spending(&tx, id, args).await?,
-				"monthSummaries" => plan::summaries(&tx, id, args).await?,
+				"monthSummaries" => plan::summaries(&tx, &facts, id, args).await?,
 				"ageOfMoney" => plan::age(&tx, id, today(Some(&entity), now)?).await?,
 				_ => {
 					crypto::read(
@@ -145,7 +147,7 @@ async fn call(
 					.await?
 				}
 			};
-			tx.commit().await?;
+			reads::finish(tx).await?;
 			if method == "cryptoBreakdown" && view["isComplete"] == false {
 				fx::enqueue(state, today(Some(&entity), now)?, now)
 			}
@@ -167,7 +169,7 @@ pub(in crate::api) async fn spending(state: &BackendState, user: User, args: &Va
 	state.require_entity(user, id, RoleLevel::Viewer).await?;
 	let tx = state.db.begin_serializable().await?;
 	let view = plan::spending(&tx, id, args).await?;
-	tx.commit().await?;
+	reads::finish(tx).await?;
 	Ok(view)
 }
 

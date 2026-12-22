@@ -17,6 +17,8 @@ use leptoskit_skribble::ink::tone_class;
 use openbudget_messages::En;
 use openbudget_messages::Messages;
 use openbudget_api::BudgetMonth;
+use openbudget_api::Error;
+use openbudget_api::ServerException;
 
 use crate::components::balances::budget_amount;
 use crate::components::calm;
@@ -38,6 +40,7 @@ use crate::components::sketch::HandButton;
 use crate::routes::Login;
 use crate::routes::Navigation;
 use crate::services::session;
+use crate::services::session::SessionError;
 use crate::services::tasks;
 use crate::theme::BG_PAPER;
 use crate::theme::BODY;
@@ -108,12 +111,7 @@ impl PlanState {
 				})
 				.await;
 			#[cfg(all(target_arch = "wasm32", feature = "web"))]
-			{
-				let elapsed = js_sys::Date::now() - began;
-				if (150.0..450.0).contains(&elapsed) {
-					wait_ms((450.0 - elapsed).ceil() as i32).await;
-				}
-			}
+			settle(began).await;
 
 			if !matches!(navigation.current(), crate::routes::Route::Plan(active) if active.entity_id == route.entity_id && active.m == route.m)
 				|| self
@@ -144,15 +142,26 @@ impl PlanState {
 	}
 
 	/// Reads the month again and puts it in place of the one on screen,
-	/// which stays until it arrives.
+	/// which stays until it arrives. The month in progress is asked for the
+	/// way the screen opens, so opening it again finds it kept.
 	fn refresh(self, session: session::Session, entity_id: String, key: i32) {
 		let generation = session.generation();
+		let opening = self.current.get_untracked() == Some(key);
 		tasks::spawn(async move {
 			let entity = entity_id.clone();
 			let result = session
 				.request(move |client, token| {
 					let entity = entity.clone();
-					async move { client.budget_month(&token, &entity, key).await }
+					async move {
+						if opening {
+							let opened = client.open_plan(&token, &entity, None).await?;
+							// The month may have turned since it was drawn.
+							if opened.current_month == key {
+								return Ok(opened.plan);
+							}
+						}
+						client.budget_month(&token, &entity, key).await
+					}
 				})
 				.await;
 			if session.generation() != generation {
@@ -174,6 +183,8 @@ impl PlanState {
 		});
 	}
 
+	/// Opens the screen with one request: the budget, its month in progress
+	/// and the plan to draw.
 	fn load_current(self, session: session::Session, navigation: Navigation, route: Plan) {
 		if self.busy.get_untracked() {
 			return;
@@ -184,9 +195,18 @@ impl PlanState {
 
 		let generation = session.generation();
 		tasks::spawn(async move {
+			#[cfg(all(target_arch = "wasm32", feature = "web"))]
+			let began = js_sys::Date::now();
+			let entity_id = route.entity_id.clone();
+			let asked = route.m.as_deref().and_then(parse_month);
 			let result = session
-				.request(|client, token| async move { client.list_entity_summaries(&token).await })
+				.request(move |client, token| {
+					let entity_id = entity_id.clone();
+					async move { client.open_plan(&token, &entity_id, asked).await }
+				})
 				.await;
+			#[cfg(all(target_arch = "wasm32", feature = "web"))]
+			settle(began).await;
 
 			if navigation.current() != crate::routes::Route::Plan(route.clone())
 				|| self.busy.try_get_untracked().is_none()
@@ -200,37 +220,50 @@ impl PlanState {
 			if session.generation() != generation {
 				return;
 			}
-			self.busy.set(false);
 
-			let Ok(summaries) = result else {
-				self.output.set("Could not load the current month.".into());
-				return;
-			};
-			let Some(summary) = summaries
-				.into_iter()
-				.find(|summary| summary.entity.id.as_deref() == Some(route.entity_id.as_str()))
-			else {
-				self.output.set("This budget is unavailable.".into());
-				return;
-			};
-
-			if month_date(summary.month).is_some() {
-				session.remember_entities([summary.entity]);
-				self.current.set(Some(summary.month));
-				let key = route
-					.m
-					.as_deref()
-					.and_then(parse_month)
-					.unwrap_or(summary.month);
-				let canonical = route.for_month(key);
-				if route != canonical {
-					navigation.replace(canonical.clone());
+			let opened = match result {
+				Ok(opened)
+					if opened.plan.entity_id == route.entity_id
+						&& opened.plan.month == asked.unwrap_or(opened.current_month)
+						&& month_date(opened.current_month).is_some() =>
+				{
+					opened
 				}
-				self.load(session, navigation, canonical, key);
-			} else {
-				self.output.set("Could not load the current month.".into());
+				Err(SessionError::Request(Error::Server {
+					exception: Some(ServerException::NotFound | ServerException::Forbidden),
+					..
+				})) => {
+					self.busy.set(false);
+					self.output.set("This budget is unavailable.".into());
+					return;
+				}
+				_ => {
+					self.busy.set(false);
+					self.output.set("Could not load this month.".into());
+					return;
+				}
+			};
+			let key = opened.plan.month;
+			session.remember_entities([opened.entity]);
+			self.month.set(key.to_string());
+			self.snapshot.set(Some(opened.plan));
+			self.current.set(Some(opened.current_month));
+			let canonical = route.for_month(key);
+			if route != canonical {
+				navigation.replace(canonical);
 			}
+			self.busy.set(false);
 		});
+	}
+}
+
+/// Holds a reply that took a moment until the pencil has been up long enough
+/// to read as one, so it never flashes.
+#[cfg(all(target_arch = "wasm32", feature = "web"))]
+async fn settle(began: f64) {
+	let elapsed = js_sys::Date::now() - began;
+	if (150.0..450.0).contains(&elapsed) {
+		wait_ms((450.0 - elapsed).ceil() as i32).await;
 	}
 }
 
@@ -1069,7 +1102,7 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 			content = content.child(calm::error_retry(
 				format!("{status} Your plan is safe."),
 				move || {
-					if let Some(key) = current_month {
+					if let Some(key) = this_month.and(current_month) {
 						state.load(session.clone(), navigation.clone(), route.clone(), key);
 					} else {
 						state.load_current(session.clone(), navigation.clone(), route.clone());
@@ -1318,7 +1351,7 @@ mod tests {
 		let url = format!("http://{}/", listener.local_addr().unwrap());
 		let server = std::thread::spawn(move || {
 			let mut requests = Vec::new();
-			for index in 0..5 {
+			for index in 0..4 {
 				let (mut stream, _) = listener.accept().unwrap();
 				stream
 					.set_read_timeout(Some(Duration::from_secs(5)))
@@ -1354,20 +1387,15 @@ mod tests {
 					)
 					.unwrap(),
 				);
-				let (status, response) = if index == 0 {
-					(
-						"200 OK",
-						serde_json::json!([{"entity":{"id":"id","ownerId":"owner","name":"Home","kind":"individual","countryCode":"GB","baseCurrencyCode":"GBP","timeZone":"Europe/London","accountingMode":"envelope","fiscalYearEndMonth":12,"fiscalYearEndDay":31,"includeInNetWorth":true,"sortOrder":0,"createdAt":"2026-01-01T00:00:00.000Z","updatedAt":"2026-01-01T00:00:00.000Z"},"month":202612}]),
-					)
-				} else if index == 3 {
+				let (status, response) = if index == 2 {
 					(
 						"500 Internal Server Error",
 						serde_json::json!({"error": "unavailable"}),
 					)
 				} else {
 					let (month, name, available) = match index {
-						1 => (202612, "Current food", 1234),
-						2 => (202611, "Previous food", 5678),
+						0 => (202612, "Current food", 1234),
+						1 => (202611, "Previous food", 5678),
 						_ => (202701, "January food", 7521),
 					};
 					let mut response = serde_json::json!({
@@ -1379,7 +1407,7 @@ mod tests {
 								"carryoverMinor":0,"allocatedMinor":14,"activityMinor":-25,"availableMinor":available,"goalUnderfundedMinor":0
 							}]
 					});
-					if index == 4 {
+					if index == 3 {
 						let envelopes = response["envelopes"].as_array_mut().unwrap();
 						let template = envelopes[0].clone();
 						for index in 1..30 {
@@ -1390,6 +1418,9 @@ mod tests {
 							envelope["availableMinor"] = 0.into();
 							envelopes.push(envelope);
 						}
+					}
+					if index == 0 {
+						response = opened("Home", response);
 					}
 					("200 OK", response)
 				};
@@ -1588,10 +1619,25 @@ mod tests {
 			})
 			.await;
 		let requests = server.join().unwrap();
-		assert_eq!(requests[1]["month"], 202612);
-		assert_eq!(requests[2]["month"], 202611);
+		assert!(requests[0]["month"].is_null(), "opens the budget's own month");
+		assert_eq!(requests[1]["month"], 202611);
+		assert_eq!(requests[2]["month"], 202701);
 		assert_eq!(requests[3]["month"], 202701);
-		assert_eq!(requests[4]["month"], 202701);
+	}
+
+	/// The reply that opens Plan: the budget, called `name`, with `plan` as
+	/// its month in progress.
+	fn opened(name: &str, plan: serde_json::Value) -> serde_json::Value {
+		serde_json::json!({
+			"entity": {
+				"id":"id","ownerId":"owner","name":name,"kind":"individual","countryCode":"GB",
+				"baseCurrencyCode":"GBP","timeZone":"Europe/London","accountingMode":"envelope",
+				"fiscalYearEndMonth":12,"fiscalYearEndDay":31,"includeInNetWorth":true,"sortOrder":0,
+				"createdAt":"2026-01-01T00:00:00.000Z","updatedAt":"2026-01-01T00:00:00.000Z"
+			},
+			"currentMonth": plan["month"],
+			"plan": plan,
+		})
 	}
 
 	fn serve_json(listener: TcpListener, responses: Vec<serde_json::Value>) {
@@ -1705,8 +1751,7 @@ mod tests {
 		serve_by_path(
 			listener,
 			vec![
-				("entity/listSummaries", serde_json::json!([{"entity":{"id":"id","ownerId":"owner","name":"Home","kind":"individual","countryCode":"GB","baseCurrencyCode":"GBP","timeZone":"Europe/London","accountingMode":"envelope","fiscalYearEndMonth":12,"fiscalYearEndDay":31,"includeInNetWorth":true,"sortOrder":0,"createdAt":"2026-01-01T00:00:00.000Z","updatedAt":"2026-01-01T00:00:00.000Z"},"month":month}])),
-				("budget/", serde_json::json!({
+				("budget/open", opened("Home", serde_json::json!({
 					"entityId": "id", "month": month, "currencyCode": "GBP",
 					"categories": [{"id":"c","entityId":"id","name":"Bills","sortOrder":0,"isHidden":false,"createdAt":"now","updatedAt":"now"}],
 					"summary": {"month":month,"incomeMinor":0,"uncategorizedMinor":0,"fxDifferenceMinor":0,"allocatedMinor":0,"activityMinor":0,"overspentLastMonthMinor":0,"assignedInFutureMinor":0,"readyToAssignMinor":0,"availableMinor":0},
@@ -1714,7 +1759,7 @@ mod tests {
 						"envelope": {"id":"energy","entityId":"id","categoryId":"c","name":"Energy","sortOrder":0,"isHidden":false,"createdAt":"now","updatedAt":"now"},
 						"carryoverMinor":0,"allocatedMinor":4_000,"activityMinor":0,"availableMinor":4_000,"goalUnderfundedMinor":0
 					}]
-				})),
+				}))),
 				("recurringTransaction/list", serde_json::json!([{
 					"id":"r1","entityId":"id","accountId":"a","description":"Octopus Energy","amountMinor":-12_000,
 					"frequency":"monthly","nextDate": format!("{}T00:00:00.000Z", due.format("%Y-%m-%d")),
@@ -1766,8 +1811,7 @@ mod tests {
 		serve_json(
 			listener,
 			vec![
-				serde_json::json!([{"entity":{"id":"id","ownerId":"owner","name":"The Fixture household budget","kind":"individual","countryCode":"GB","baseCurrencyCode":"GBP","timeZone":"Europe/London","accountingMode":"envelope","fiscalYearEndMonth":12,"fiscalYearEndDay":31,"includeInNetWorth":true,"sortOrder":0,"createdAt":"2026-01-01T00:00:00.000Z","updatedAt":"2026-01-01T00:00:00.000Z"},"month":202609}]),
-				serde_json::json!({
+				opened("The Fixture household budget", serde_json::json!({
 					"entityId": "id", "month": 202609, "currencyCode": "GBP",
 					"categories": [{"id":"c","entityId":"id","name":"Essentials","sortOrder":0,"isHidden":false,"createdAt":"now","updatedAt":"now"}],
 					"summary": {"month":202609,"incomeMinor":0,"uncategorizedMinor":-1_999,"fxDifferenceMinor":0,"allocatedMinor":0,"activityMinor":0,"overspentLastMonthMinor":0,"assignedInFutureMinor":0,"readyToAssignMinor":209_877,"availableMinor":0},
@@ -1778,7 +1822,7 @@ mod tests {
 						"envelope": {"id":"rent","entityId":"id","categoryId":"c","name":"Rent for the flat on the high street","sortOrder":1,"isHidden":false,"createdAt":"now","updatedAt":"now"},
 						"carryoverMinor":0,"allocatedMinor":125_000,"activityMinor":-125_000,"availableMinor":0,"goalUnderfundedMinor":0
 					}]
-				}),
+				})),
 			],
 		);
 		tokio::task::LocalSet::new()
@@ -1830,8 +1874,7 @@ mod tests {
 		serve_json(
 			listener,
 			vec![
-				serde_json::json!([{"entity":{"id":"id","ownerId":"owner","name":"The Fixture household budget","kind":"individual","countryCode":"GB","baseCurrencyCode":"GBP","timeZone":"Europe/London","accountingMode":"envelope","fiscalYearEndMonth":12,"fiscalYearEndDay":31,"includeInNetWorth":true,"sortOrder":0,"createdAt":"2026-01-01T00:00:00.000Z","updatedAt":"2026-01-01T00:00:00.000Z"},"month":202609}]),
-				serde_json::json!({
+				opened("The Fixture household budget", serde_json::json!({
 					"entityId": "id", "month": 202609, "currencyCode": "GBP",
 					"categories": [{"id":"c","entityId":"id","name":"Essentials","sortOrder":0,"isHidden":false,"createdAt":"now","updatedAt":"now"}],
 					"summary": {"month":202609,"incomeMinor":0,"uncategorizedMinor":0,"fxDifferenceMinor":0,"allocatedMinor":0,"activityMinor":0,"overspentLastMonthMinor":0,"assignedInFutureMinor":0,"readyToAssignMinor":209_877,"availableMinor":0},
@@ -1842,7 +1885,7 @@ mod tests {
 						"envelope": {"id":"rent","entityId":"id","categoryId":"c","name":"Rent for the flat on the high street","sortOrder":1,"isHidden":false,"createdAt":"now","updatedAt":"now"},
 						"carryoverMinor":0,"allocatedMinor":125_000,"activityMinor":-130_000,"availableMinor":-5_000,"goalUnderfundedMinor":0
 					}]
-				}),
+				})),
 			],
 		);
 		tokio::task::LocalSet::new()
@@ -1887,8 +1930,7 @@ mod tests {
 		serve_json(
 			listener,
 			vec![
-				serde_json::json!([{"entity":{"id":"id","ownerId":"owner","name":"The Fixture household budget","kind":"individual","countryCode":"GB","baseCurrencyCode":"GBP","timeZone":"Europe/London","accountingMode":"envelope","fiscalYearEndMonth":12,"fiscalYearEndDay":31,"includeInNetWorth":true,"sortOrder":0,"createdAt":"2026-01-01T00:00:00.000Z","updatedAt":"2026-01-01T00:00:00.000Z"},"month":202609}]),
-				serde_json::json!({
+				opened("The Fixture household budget", serde_json::json!({
 					"entityId": "id", "month": 202609, "currencyCode": "GBP",
 					"categories": [{"id":"c","entityId":"id","name":"Essentials","sortOrder":0,"isHidden":false,"createdAt":"now","updatedAt":"now"}],
 					"summary": {"month":202609,"incomeMinor":0,"uncategorizedMinor":0,"fxDifferenceMinor":0,"allocatedMinor":0,"activityMinor":0,"overspentLastMonthMinor":0,"assignedInFutureMinor":0,"readyToAssignMinor":209_877,"availableMinor":0},
@@ -1899,7 +1941,7 @@ mod tests {
 						"envelope": {"id":"rent","entityId":"id","categoryId":"c","name":"Rent for the flat on the high street","sortOrder":1,"isHidden":false,"createdAt":"now","updatedAt":"now"},
 						"carryoverMinor":0,"allocatedMinor":125_000,"activityMinor":-125_000,"availableMinor":0,"goalUnderfundedMinor":0
 					}]
-				}),
+				})),
 			],
 		);
 		tokio::task::LocalSet::new()
@@ -2053,8 +2095,7 @@ mod tests {
 		serve_json(
 			listener,
 			vec![
-				serde_json::json!([{"entity":{"id":"id","ownerId":"owner","name":"Plan QA household","kind":"individual","countryCode":"GB","baseCurrencyCode":"GBP","timeZone":"Europe/London","accountingMode":"envelope","fiscalYearEndMonth":12,"fiscalYearEndDay":31,"includeInNetWorth":true,"sortOrder":0,"createdAt":"2026-01-01T00:00:00.000Z","updatedAt":"2026-01-01T00:00:00.000Z"},"month":202612}]),
-				household_month(),
+				opened("Plan QA household", household_month()),
 			],
 		);
 		tokio::task::LocalSet::new()
@@ -2201,8 +2242,7 @@ mod tests {
 			serve_json(
 				listener,
 				vec![
-					serde_json::json!([{"entity":{"id":"id","ownerId":"owner","name":"Plan QA household","kind":"individual","countryCode":"GB","baseCurrencyCode":"GBP","timeZone":"Europe/London","accountingMode":"envelope","fiscalYearEndMonth":12,"fiscalYearEndDay":31,"includeInNetWorth":true,"sortOrder":0,"createdAt":"2026-01-01T00:00:00.000Z","updatedAt":"2026-01-01T00:00:00.000Z"},"month":202612}]),
-					household_month(),
+					opened("Plan QA household", household_month()),
 				],
 			);
 			tokio::task::LocalSet::new()

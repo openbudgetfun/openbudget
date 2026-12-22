@@ -20,94 +20,123 @@ fn cursor(s: &str) -> Result<(Day, Tid)> {
 	Ok((d, parse_id(key, "transactionId").map_err(|_| bad())?))
 }
 
+/// What a page of rows shows beside the rows themselves.
+#[derive(Default)]
+struct Relations {
+	lines: HashMap<Tid, Vec<TransactionLineWire>>,
+	/// Each transfer leg's other leg and the transfer's id.
+	peer_ids: HashMap<Tid, (Tid, Id<Transfer>)>,
+	/// The other legs the caller may read.
+	peers: HashMap<Tid, Transaction>,
+	accounts: HashMap<Id<Account>, Account>,
+	payees: HashMap<(Book, Id<Payee>), String>,
+}
+
 impl Register {
-	// Bound relation reads per batch independently of the number of splits.
-	pub(super) async fn views(&self, rows: &[Transaction]) -> Result<Vec<Value>> {
-		if rows.is_empty() {
-			return Ok(vec![]);
-		}
+	/// Reads the relations of the transactions `ids`, whose payees are
+	/// `payees`. The number of reads does not depend on how many rows or
+	/// splits there are. Those that need nothing from another leave
+	/// together; only a page with transfers waits a second time.
+	async fn relations(&self, ids: &[Tid], payees: Vec<Id<Payee>>) -> Result<Relations> {
 		let relation = || {
 			#[cfg(test)]
 			self.view_reads
 				.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
 			&self.tx
 		};
-		let ids = rows.iter().map(|t| t.id).collect::<Vec<_>>();
-		let mut lines = HashMap::<_, Vec<_>>::new();
-		for l in TransactionLine::query()
-			.filter(|l| l.transaction_id.in_list(ids.clone()))
-			.order_by(|l| l.sort_order.asc())
-			.order_by(|l| l.id.asc())
-			.all(relation())
-			.await?
-		{
-			lines
+		let books = self.books.keys().copied().collect::<Vec<_>>();
+		let (lines, transfers, accounts, payees) = tokio::try_join!(
+			async {
+				Ok::<_, ApiError>(
+					TransactionLine::query()
+						.filter(|l| l.transaction_id.in_list(ids.to_vec()))
+						.order_by(|l| l.sort_order.asc())
+						.order_by(|l| l.id.asc())
+						.all(relation())
+						.await?,
+				)
+			},
+			async {
+				Ok(Transfer::query()
+					.filter(|p| {
+						p.from_transaction_id.in_list(ids.to_vec()) | p.to_transaction_id.in_list(ids.to_vec())
+					})
+					.all(relation())
+					.await?)
+			},
+			async { Ok(Account::query().filter(|a| a.entity_id.in_list(books.clone())).all(relation()).await?) },
+			async {
+				if payees.is_empty() {
+					return Ok(vec![]);
+				}
+				Ok(Payee::query()
+					.filter(|p| p.entity_id.in_list(books.clone()) & p.id.in_list(payees))
+					.all(relation())
+					.await?)
+			},
+		)?;
+		let mut out = Relations {
+			accounts: accounts.into_iter().map(|a| (a.id, a)).collect(),
+			payees: payees.into_iter().map(|p| ((p.entity_id, p.id), p.name)).collect(),
+			..Relations::default()
+		};
+		for l in lines {
+			out.lines
 				.entry(l.transaction_id)
 				.or_default()
 				.push(transaction_line_json(&l));
 		}
-		let mut books = self.books.keys().copied().collect::<Vec<_>>();
-		let mut peer_ids = HashMap::new();
-		for p in Transfer::query()
-			.filter(|p| {
-				p.from_transaction_id.in_list(ids.clone())
-					| p.to_transaction_id.in_list(ids.clone())
-			})
-			.all(relation())
-			.await?
-		{
+		for p in transfers {
 			let (a, b) = (p.from_transaction_id, p.to_transaction_id);
 			for (k, other) in [(a, b), (b, a)] {
-				if ids.contains(&k) && (a == b || peer_ids.insert(k, (other, p.id)).is_some()) {
+				if ids.contains(&k) && (a == b || out.peer_ids.insert(k, (other, p.id)).is_some()) {
 					return Err(invalid("Ambiguous transfer link."));
 				}
 			}
 		}
-		let mut peers = HashMap::new();
-		if !peer_ids.is_empty() {
-			let keys = peer_ids.values().map(|p| p.0).collect::<Vec<_>>();
-			for t in Transaction::query()
-				.filter(|t| t.id.in_list(keys))
-				.all(relation())
-				.await?
-			{
-				peers.insert(t.id, t);
-			}
+		if out.peer_ids.is_empty() {
+			return Ok(out);
+		}
+		let keys = out.peer_ids.values().map(|p| p.0).collect::<Vec<_>>();
+		for t in Transaction::query()
+			.filter(|t| t.id.in_list(keys))
+			.all(relation())
+			.await?
+		{
+			out.peers.insert(t.id, t);
 		}
 		// The other leg of a transfer between budgets shows when the caller
 		// can read its budget, and stays hidden otherwise.
-		let mut seen = HashMap::new();
-		for k in peers.values().map(|t| t.entity_id).collect::<HashSet<_>>() {
-			let readable = self.readable(k).await?;
-			if readable && !books.contains(&k) {
-				books.push(k)
+		let mut others = vec![];
+		for k in out.peers.values().map(|t| t.entity_id).collect::<HashSet<_>>() {
+			if !self.readable(k).await? {
+				out.peers.retain(|_, t| t.entity_id != k);
+			} else if !self.books.contains_key(&k) {
+				others.push(k);
 			}
-			seen.insert(k, readable);
 		}
-		peers.retain(|_, t| seen[&t.entity_id]);
-		let account_ids = rows
-			.iter()
-			.chain(peers.values())
-			.map(|t| t.account_id)
-			.collect::<Vec<_>>();
-		let accounts = Account::query()
-			.filter(|a| a.entity_id.in_list(books.clone()) & a.id.in_list(account_ids))
-			.all(relation())
-			.await?
-			.into_iter()
-			.map(|a| (a.id, a))
-			.collect::<HashMap<_, _>>();
-		let pids = rows.iter().filter_map(|t| t.payee_id).collect::<Vec<_>>();
-		let mut payees = HashMap::new();
-		if !pids.is_empty() {
-			for p in Payee::query()
-				.filter(|p| p.entity_id.in_list(books) & p.id.in_list(pids))
+		if !others.is_empty() {
+			let keys = out.peers.values().map(|t| t.account_id).collect::<Vec<_>>();
+			for a in Account::query()
+				.filter(|a| a.entity_id.in_list(others) & a.id.in_list(keys))
 				.all(relation())
 				.await?
 			{
-				payees.insert((p.entity_id, p.id), p.name);
+				out.accounts.insert(a.id, a);
 			}
 		}
+		Ok(out)
+	}
+	pub(super) async fn views(&self, rows: &[Transaction]) -> Result<Vec<Value>> {
+		if rows.is_empty() {
+			return Ok(vec![]);
+		}
+		let ids = rows.iter().map(|t| t.id).collect::<Vec<_>>();
+		let payees = rows.iter().filter_map(|t| t.payee_id).collect();
+		Self::shown(rows, self.relations(&ids, payees).await?)
+	}
+	fn shown(rows: &[Transaction], relations: Relations) -> Result<Vec<Value>> {
+		let Relations { mut lines, peer_ids, peers, accounts, payees } = relations;
 		rows.iter()
 			.map(|t| {
 				let a = accounts
@@ -192,7 +221,7 @@ impl Register {
 		let mut q = Page::new(db.dialect());
 		let key = q.arg(openbudget_db::Value::Uuid(k.uuid()));
 		q.sql = format!(
-			"SELECT t.id FROM \"transaction\" t JOIN account a ON a.id=t.account_id \
+			"SELECT t.id, t.payee_id FROM \"transaction\" t JOIN account a ON a.id=t.account_id \
 			 LEFT JOIN payee p ON p.id=t.payee_id AND p.entity_id=t.entity_id \
 			 WHERE t.entity_id={key}"
 		);
@@ -273,27 +302,36 @@ impl Register {
 			q.and(format!("(t.date<{d} OR (t.date={d} AND t.id<{x}))"));
 		}
 		let sql = format!("{} ORDER BY t.date DESC, t.id DESC LIMIT {}", q.sql, limit + 1);
+		let key = |value: &openbudget_db::Value| match value {
+			openbudget_db::Value::Uuid(u) => Some(*u),
+			openbudget_db::Value::Bytes(b) => Uuid::from_slice(b).ok(),
+			openbudget_db::Value::Text(t) => t.parse().ok(),
+			_ => None,
+		};
 		let mut ids = Vec::new();
-		for row in db.fetch(Statement { sql, args: q.args }).await? {
+		let mut payees = Vec::new();
+		let mut found = db.fetch(Statement { sql, args: q.args }).await?;
+		let more = found.len() > limit as usize;
+		found.truncate(limit as usize);
+		for row in found {
 			ids.push(Id::<Transaction>::from_uuid(
-				match row.into_iter().next() {
-					Some(openbudget_db::Value::Uuid(u)) => Some(u),
-					Some(openbudget_db::Value::Bytes(b)) => Uuid::from_slice(&b).ok(),
-					Some(openbudget_db::Value::Text(t)) => t.parse().ok(),
-					_ => None,
-				}
-				.ok_or_else(|| ApiError::internal("Invalid transaction id"))?,
+				key(&row[0]).ok_or_else(|| ApiError::internal("Invalid transaction id"))?,
 			));
+			payees.extend(key(&row[1]).map(Id::<Payee>::from_uuid));
 		}
-		let more = ids.len() > limit as usize;
-		ids.truncate(limit as usize);
-		let mut rows = Transaction::query()
-			.filter(|t| t.entity_id.eq(k) & t.id.in_list(ids.clone()))
-			.all(db)
-			.await?
-			.into_iter()
-			.map(|t| (t.id, t))
-			.collect::<HashMap<_, _>>();
+		if ids.is_empty() {
+			return Ok(json!({"items":[],"nextCursor":null}));
+		}
+		let (rows, relations) = tokio::try_join!(
+			async {
+				Ok(Transaction::query()
+					.filter(|t| t.entity_id.eq(k) & t.id.in_list(ids.clone()))
+					.all(db)
+					.await?)
+			},
+			self.relations(&ids, payees),
+		)?;
+		let mut rows = rows.into_iter().map(|t| (t.id, t)).collect::<HashMap<_, _>>();
 		let rows = ids
 			.iter()
 			.filter_map(|key| rows.remove(key))
@@ -302,7 +340,7 @@ impl Register {
 			.last()
 			.filter(|_| more && rows.len() == ids.len())
 			.map(|t| URL_SAFE_NO_PAD.encode(format!("{}|{}", t.date.date_naive(), t.id)));
-		Ok(json!({"items":self.views(&rows).await?,"nextCursor":next}))
+		Ok(json!({"items":Self::shown(&rows, relations)?,"nextCursor":next}))
 	}
 }
 

@@ -485,7 +485,7 @@ pub(super) async fn read(
 	let mut codes = BTreeSet::from([report.to_owned()]);
 	codes.extend(balances.iter().map(|b| b.code.to_owned()));
 	let rates = fx::Rates::load(&tx, codes.into_iter().collect(), start, end).await?;
-	tx.commit().await?;
+	crate::api::reads::finish(tx).await?;
 	let mut points = vec![];
 	let mut missing = vec![];
 	for d in dates {

@@ -185,12 +185,21 @@ impl Client {
 		entity_id: &str,
 		since: Option<BudgetChanges>,
 	) -> Result<Option<BudgetChanges>, Error> {
-		self.call(
-			"entity",
-			"changes",
-			&json!({"entityId": entity_id, "since": since}),
-			Some(token),
-		)
-		.await
+		let asked = self
+			.kept
+			.as_ref()
+			.and_then(|kept| Some((kept, kept.now()?)));
+		let next: Option<BudgetChanges> = self
+			.call(
+				"entity",
+				"changes",
+				&json!({"entityId": entity_id, "since": since}),
+				Some(token),
+			)
+			.await?;
+		if let (Some((kept, at)), Some(counters)) = (asked, next.or(since)) {
+			kept.confirm(entity_id, counters, at);
+		}
+		Ok(next)
 	}
 }

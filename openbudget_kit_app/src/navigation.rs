@@ -606,7 +606,10 @@ mod later {
 		Ok(screen)
 	}
 
-	fn spawn_preload(chunk: Chunk, state: ArcRwSignal<Load>) {
+	/// Downloads `chunk`. A page left open across a release asks for files the
+	/// server no longer has, so when a second try fails too, although the
+	/// browser is online, the page opens again with the files of the release.
+	fn spawn_preload(chunk: Chunk, state: ArcRwSignal<Load>, again: bool) {
 		crate::services::tasks::spawn(async move {
 			let loaded = match chunk {
 				Chunk::Core => __preload_core().await.is_ok(),
@@ -617,6 +620,13 @@ mod later {
 				Chunk::More => __preload_more().await.is_ok(),
 			};
 			state.set(if loaded { Load::Done } else { Load::Failed });
+			if !loaded
+				&& again
+				&& let Some(window) = web_sys::window()
+				&& window.navigator().on_line()
+			{
+				let _ = window.location().reload();
+			}
 		});
 	}
 
@@ -626,7 +636,7 @@ mod later {
 			return;
 		}
 		state.update_untracked(|current| *current = Load::Pending);
-		spawn_preload(chunk, state);
+		spawn_preload(chunk, state, false);
 	}
 
 	/// Starts downloading `chunk` (and `Chunk::Core` for the shared budget frame)
@@ -648,7 +658,7 @@ mod later {
 			return;
 		}
 		state.set(Load::Pending);
-		spawn_preload(chunk, state);
+		spawn_preload(chunk, state, true);
 	}
 
 	fn retry(chunk: Chunk) {

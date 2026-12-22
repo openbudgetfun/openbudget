@@ -24,6 +24,7 @@ pub mod lifecycle;
 pub mod planning;
 pub mod project;
 mod providers;
+mod reads;
 mod sessions;
 pub mod spending_cuts;
 pub mod sql_agg;
@@ -140,8 +141,9 @@ pub fn router<S: Clone + Send + Sync + 'static>(state: BackendState) -> Router<S
 				      Path(method): Path<String>,
 				      headers: HeaderMap,
 				      body: Bytes| async move {
-					let cached = is_cached_read(&method);
-					let work = Box::pin(dispatch_rpc(state, endpoint, method, headers, body));
+					let cached = is_cached_read(endpoint, &method);
+					let work = Box::pin(dispatch_rpc(state.clone(), endpoint, method.clone(), headers.clone(), body.clone()));
+					let work = Box::pin(reads::answer(&state, endpoint, &method, &headers, &body, work));
 					if cached { state::as_cached_read(work).await } else { work.await }
 				},
 			)
@@ -156,19 +158,21 @@ pub fn router<S: Clone + Send + Sync + 'static>(state: BackendState) -> Router<S
 		.merge(api_routes.with_state(state))
 }
 
-/// Whether `method` only reads, so its read-level membership checks may use
-/// the short-lived cache. A method is a read only by name; anything else,
-/// downloads included, checks membership in the database.
-fn is_cached_read(method: &str) -> bool {
+/// Whether `method` only reads, so its sign-in and read-level membership
+/// checks may use the short-lived cache. A method is a read by its name, or
+/// because its answers are kept ([`reads::keeps`]); anything else, downloads
+/// included, checks both in the database.
+fn is_cached_read(endpoint: &str, method: &str) -> bool {
 	const READS: [&str; 6] = ["get", "list", "search", "review", "summary", "report"];
 	if matches!(method, "getDownload" | "getInboxDownload") {
 		return false;
 	}
-	READS.iter().any(|prefix| {
-		method
-			.strip_prefix(prefix)
-			.is_some_and(|rest| rest.is_empty() || rest.starts_with(|c: char| c.is_ascii_uppercase()))
-	})
+	reads::keeps(endpoint, method)
+		|| READS.iter().any(|prefix| {
+			method
+				.strip_prefix(prefix)
+				.is_some_and(|rest| rest.is_empty() || rest.starts_with(|c: char| c.is_ascii_uppercase()))
+		})
 }
 
 /// Puts a handler's future on the heap from a stack frame of its own. An

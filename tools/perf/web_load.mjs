@@ -8,7 +8,7 @@
 //   node tools/perf/web_load.mjs <build dir> [--path /] [--network 4g|none]
 //     [--encoding br|gzip|identity] [--runs 3]
 //   node tools/perf/web_load.mjs --url http://127.0.0.1:3000/login [options]
-//     [--cookie name=value]
+//     [--cookie name=value] [--revisit <seconds>]
 //
 // `--url` measures a page a running server sends instead, such as the Rust
 // app's SSR server, which sends its own precompressed files; `--encoding`
@@ -18,6 +18,10 @@
 // `--cookie` sends a cookie
 // with every request, such as the Rust app's `openbudget_signed_in=1`, which
 // makes its server answer as it does for a browser holding a saved sign-in.
+//
+// `--revisit` keeps the browser's cache, leaves the page for that many seconds
+// and measures opening it again: past the five minutes that unversioned files
+// stay fresh for, use 310. Files that came from the cache are not counted.
 //
 // Chromium and Playwright come preinstalled in cloud sessions; elsewhere run
 // `npm i -g playwright` first. Results feed docs/performance.md.
@@ -48,6 +52,7 @@ const encoding = option("encoding", "br");
 const runs = Number(option("runs", "3"));
 const timeoutMs = Number(option("timeout", "180000"));
 const cookie = option("cookie", null);
+const revisit = args.includes("--revisit") ? Number(option("revisit", "0")) : null;
 
 // Lighthouse's mobile preset ("slow 4G"): 150 ms RTT, 1.6 Mbps down.
 const networks = {
@@ -132,7 +137,7 @@ async function measure() {
   const page = await context.newPage();
   const cdp = await context.newCDPSession(page);
   await cdp.send("Network.enable");
-  await cdp.send("Network.setCacheDisabled", { cacheDisabled: true });
+  await cdp.send("Network.setCacheDisabled", { cacheDisabled: revisit === null });
   if (networks[network]) {
     await cdp.send("Network.emulateNetworkConditions", { offline: false, ...networks[network] });
   }
@@ -140,13 +145,17 @@ async function measure() {
   // Third-party hosts are out of reach from a sandbox and outside what the
   // build controls; they are cut off and listed so the gap stays visible.
   const blocked = [];
-  await page.route((url) => new URL(url).origin !== origin, (route) => {
-    blocked.push(route.request().url());
-    return route.abort();
-  });
+  // Playwright turns the cache off for a page with routes.
+  if (revisit === null) {
+    await page.route((url) => new URL(url).origin !== origin, (route) => {
+      blocked.push(route.request().url());
+      return route.abort();
+    });
+  }
 
   const requests = new Map();
   cdp.on("Network.responseReceived", ({ requestId, response }) => {
+    if (response.fromDiskCache || response.fromPrefetchCache) return;
     requests.set(requestId, { url: response.url, type: response.mimeType, encoded: 0, decoded: 0 });
   });
   cdp.on("Network.dataReceived", ({ requestId, dataLength }) => {
@@ -165,9 +174,18 @@ async function measure() {
     }).observe({ type: "largest-contentful-paint", buffered: true });
   });
 
-  await page.goto(origin + pagePath, { waitUntil: "load", timeout: timeoutMs });
-  // Let late requests (fonts, lazy images) finish so the byte count is whole.
-  await page.waitForLoadState("networkidle", { timeout: timeoutMs }).catch(() => {});
+  const visit = async () => {
+    await page.goto(origin + pagePath, { waitUntil: "load", timeout: timeoutMs });
+    // Let late requests (fonts, lazy images) finish so the byte count is whole.
+    await page.waitForLoadState("networkidle", { timeout: timeoutMs }).catch(() => {});
+  };
+  await visit();
+  if (revisit !== null) {
+    await page.goto("about:blank");
+    await new Promise((done) => setTimeout(done, revisit * 1000));
+    requests.clear();
+    await visit();
+  }
 
   const timings = await page.evaluate(() => {
     const nav = performance.getEntriesByType("navigation")[0];
@@ -242,7 +260,7 @@ const keys = [
   "wireBytes",
   "bytes",
 ];
-const summary = { path: pagePath, network, encoding: target ? "server" : encoding, cookie, runs };
+const summary = { path: pagePath, network, encoding: target ? "server" : encoding, cookie, revisit, runs };
 for (const key of keys) summary[key] = median(results.map((r) => r[key]));
 summary.byKind = results[0].byKind;
 summary.fonts = results[0].fonts;

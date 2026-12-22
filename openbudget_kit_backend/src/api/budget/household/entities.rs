@@ -45,6 +45,7 @@ use super::settings;
 use crate::api::budget::EntityWire;
 use crate::api::budget::entity_json;
 use crate::api::codec::ApiError;
+use crate::api::reads;
 use crate::api::state::BackendState;
 
 /// The entity kinds the API accepts.
@@ -231,18 +232,14 @@ async fn visible_entities(
 	user_id: Id<AuthAccount>,
 	include_archived: bool,
 ) -> Result<(Vec<Entity>, HashMap<Id<Entity>, String>), ApiError> {
-	let roles = memberships(conn, user_id).await?;
-	let shared: Vec<Id<Entity>> = roles.keys().copied().collect();
-	let mut rows = Entity::query()
-		.filter(|e| {
-			if shared.is_empty() {
-				e.owner_id.eq(user_id)
-			} else {
-				e.owner_id.eq(user_id) | e.id.in_list(shared.clone())
-			}
-		})
-		.all(conn)
-		.await?;
+	let (roles, mut rows) = tokio::try_join!(memberships(conn, user_id), async {
+		Ok(Entity::query().filter(|e| e.owner_id.eq(user_id)).all(conn).await?)
+	})?;
+	let owned: HashSet<Id<Entity>> = rows.iter().map(|e| e.id).collect();
+	let shared: Vec<Id<Entity>> = roles.keys().copied().filter(|id| !owned.contains(id)).collect();
+	if !shared.is_empty() {
+		rows.extend(Entity::query().filter(|e| e.id.in_list(shared)).all(conn).await?);
+	}
 	if !include_archived {
 		rows.retain(|e| e.archived_at.is_none());
 	}
@@ -604,7 +601,8 @@ pub(super) async fn list_summaries(
 	state: &BackendState,
 	user_id: Id<AuthAccount>,
 ) -> Result<Vec<EntitySummaryWire>, ApiError> {
-	summaries_at(state, user_id, Utc::now()).await
+	// On the heap: see `plan::open`.
+	Box::pin(summaries_at(state, user_id, Utc::now())).await
 }
 
 /// The statements each summary read ran, by caller, in order: the earlier
@@ -635,12 +633,13 @@ pub(super) async fn summaries_at(
 ) -> Result<Vec<EntitySummaryWire>, ApiError> {
 	// Membership and books are read in the same snapshot as the figures, so a
 	// removal that commits mid-read never leaves a book's new data visible.
+	let facts = state.month_facts.reader();
 	let tx = state.db.begin_serializable().await?;
-	// `visible_entities` is two statements: memberships, then books.
 	record_read(user_id, "memberships");
 	record_read(user_id, "entities");
 	let (entities, roles) = visible_entities(&tx, user_id, false).await?;
 	if entities.is_empty() {
+		reads::finish(tx).await?;
 		return Ok(Vec::new());
 	}
 	let ids: Vec<Id<Entity>> = entities.iter().map(|e| e.id).collect();
@@ -660,11 +659,23 @@ pub(super) async fn summaries_at(
 		.max()
 		.unwrap_or_else(Utc::now);
 
-	record_read(user_id, "accounts");
-	let accounts = Account::query()
-		.filter(|a| a.entity_id.in_list(ids.clone()))
-		.all(&tx)
-		.await?;
+	// None of these depends on another, so they wait for the database once.
+	for label in ["accounts", "facts", "proposals", "recurring"] {
+		record_read(user_id, label);
+	}
+	let (accounts, facts, proposals, schedules) = tokio::try_join!(
+		async { Ok(Account::query().filter(|a| a.entity_id.in_list(ids.clone())).all(&tx).await?) },
+		facts.read(&tx, &ids, cutoff),
+		async {
+			Ok(AgentProposal::query()
+				.filter(|p| {
+					p.entity_id.in_list(ids.clone()) & p.user_id.eq(user_id) & p.status.eq("pending".to_owned())
+				})
+				.all(&tx)
+				.await?)
+		},
+		async { Ok(RecurringTransaction::query().filter(|r| r.entity_id.in_list(ids.clone())).all(&tx).await?) },
+	)?;
 	let entity_by_id: HashMap<Id<Entity>, &Entity> = entities.iter().map(|e| (e.id, e)).collect();
 	let mut needed: HashSet<String> = HashSet::new();
 	for account in &accounts {
@@ -682,30 +693,7 @@ pub(super) async fn summaries_at(
 		record_read(user_id, "rates");
 	}
 	let rates = fx::Rates::load(&tx, needed.into_iter().collect(), earliest.date_naive(), latest.date_naive()).await?;
-	record_read(user_id, "envelopeActivity");
-	let activity = facts::envelope_activity(&tx, &ids, cutoff).await?;
-	record_read(user_id, "allocations");
-	let allocations = MonthlyAllocation::query()
-		.filter(|a| a.entity_id.in_list(ids.clone()))
-		.all(&tx)
-		.await?;
-	record_read(user_id, "uncategorisedFlows");
-	let flows = facts::flows(&tx, &ids, cutoff).await?;
-	record_read(user_id, "uncategorisedCount");
-	let uncategorized = facts::uncategorized_counts(&tx, &ids, cutoff).await?;
-	record_read(user_id, "proposals");
-	let proposals = AgentProposal::query()
-		.filter(|p| {
-			p.entity_id.in_list(ids.clone()) & p.user_id.eq(user_id) & p.status.eq("pending".to_owned())
-		})
-		.all(&tx)
-		.await?;
-	record_read(user_id, "recurring");
-	let schedules = RecurringTransaction::query()
-		.filter(|r| r.entity_id.in_list(ids.clone()))
-		.all(&tx)
-		.await?;
-	tx.commit().await?;
+	reads::finish(tx).await?;
 
 	let mut out = Vec::with_capacity(entities.len());
 	for entity in &entities {
@@ -713,14 +701,8 @@ pub(super) async fn summaries_at(
 		let month = months[&id];
 		let day = today[&id];
 		let own_accounts: Vec<&Account> = accounts.iter().filter(|a| a.entity_id == id).collect();
-		let own_allocations: Vec<&MonthlyAllocation> =
-			allocations.iter().filter(|a| a.entity_id == id).collect();
-		let folded = plan::fold_for(
-			month,
-			activity.get(&id.uuid()),
-			&own_allocations,
-			flows.get(&id.uuid()),
-		)?;
+		let facts = facts.get(&id.uuid()).cloned().unwrap_or_default();
+		let folded = plan::fold_for(month, &facts)?;
 		let overspent = folded
 			.envelopes
 			.values()
@@ -764,11 +746,7 @@ pub(super) async fn summaries_at(
 			overspent_envelope_count: overspent as i64,
 			net_worth_minor: net_worth,
 			net_worth_complete: complete,
-			uncategorized_count: uncategorized
-				.get(&id.uuid())
-				.and_then(|by_month| by_month.get(&month))
-				.copied()
-				.unwrap_or(0),
+			uncategorized_count: facts.flow(month).uncategorized_count,
 			pending_proposal_count: proposals.iter().filter(|p| p.entity_id == id).count() as i64,
 			due_recurring_count: due as i64,
 			role: if entity.owner_id == user_id {
