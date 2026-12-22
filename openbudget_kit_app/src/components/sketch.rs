@@ -256,10 +256,15 @@ fn editor_input(field: Element) -> Element {
 /// card colour, so a place to type never reads as a line of text. The
 /// full Skribble outline is drawn round it on focus, also on native hosts.
 fn field_box() -> Element {
-	View()
-		.class("relative w-full rounded-lg border-2")
-		.class(crate::theme::BORDER_CONTROL)
-		.class(crate::theme::BG_PAPER)
+	// The box is drawn behind the field rather than around it, so a boxed
+	// field takes exactly the room an underlined one did.
+	View().class("relative w-full").child(
+		View()
+			.aria_hidden(true)
+			.class("absolute inset-0 rounded-lg border-2")
+			.class(crate::theme::BORDER_CONTROL)
+			.class(crate::theme::BG_PAPER),
+	)
 }
 
 pub fn labeled_editor(label: &str, field: Element, seed: i64) -> Element {
@@ -270,7 +275,7 @@ pub fn labeled_editor(label: &str, field: Element, seed: i64) -> Element {
 		.child(Text(label).class("text-base font-semibold"))
 		.child(
 			field_box()
-				.class("px-3")
+				.class("px-2")
 				.child(focus.indicator())
 				.child(focus.control(editor_input(field.aria_label(label)))),
 		)
@@ -292,7 +297,7 @@ pub fn labeled_money_editor(label: &str, symbol: &str, field: Element, seed: i64
 		.child(Text(label).class("text-base font-semibold"))
 		.child(
 			field_box()
-				.class("flex-row items-center gap-1.5 px-3")
+				.class("flex-row items-center gap-1.5 px-2")
 				.child(focus.indicator())
 				.child(
 					Text(symbol.to_owned())

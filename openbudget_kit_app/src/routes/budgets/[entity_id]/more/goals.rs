@@ -615,6 +615,23 @@ fn saved_goals(screen: &Screen, data: &DataState) -> Option<Element> {
 				planning::forget_action(&goal.title, move || screen.forget(id.clone()))
 			});
 			let (icon, hue) = goal_look(goal.kind);
+			// The share saved is the card's headline; the one thing to do
+			// next is to give the goal's envelope money on the plan.
+			let share = if goal.target_minor <= 0 {
+				100
+			} else {
+				row.saved_minor.clamp(0, goal.target_minor) * 100 / goal.target_minor
+			};
+			let assign = goal.envelope_id.clone().map(|envelope| {
+				let navigation = screen.base.navigation.clone();
+				let entity_id = screen.route.entity_id.clone();
+				crate::components::sketch::SketchButton(En.goals_assign())
+					.on_press(move || {
+						let mut plan = Plan::new(entity_id.clone());
+						plan.cat = Some(envelope.clone());
+						navigation.navigate(plan);
+					})
+			});
 			let face = View()
 				.class("w-full gap-2 p-4")
 				.child(
@@ -627,7 +644,13 @@ fn saved_goals(screen: &Screen, data: &DataState) -> Option<Element> {
 								.class(tone_class("bg", crate::theme::PAPER))
 								.child(icon.draw("size-5", hue.pen)),
 						)
-						.child(Text(goal.title.clone()).class("min-w-0 flex-1 text-base font-semibold")),
+						.child(Text(goal.title.clone()).class("min-w-0 flex-1 text-base font-semibold"))
+						.child(
+							Text(format!("{share}%"))
+								.class(crate::theme::FIGURES)
+								.class("text-2xl font-bold")
+								.class(tone_class("text", hue.pen)),
+						),
 				)
 				.child(progress(row.saved_minor, goal.target_minor, hue))
 				.child(
@@ -635,7 +658,12 @@ fn saved_goals(screen: &Screen, data: &DataState) -> Option<Element> {
 						.class("text-sm")
 						.class(crate::theme::TEXT_INK_2),
 				)
-				.children(forget.map(|forget| View().class("items-start").child(forget)));
+				.child(
+					View()
+						.class("mt-1 w-full flex-row flex-wrap items-center gap-x-4 gap-y-2")
+						.children(assign)
+						.children(forget),
+				);
 			let card = crate::components::sketch::sticker(hue, 61 + index as i64, face);
 			View()
 				.role(Role::ListItem)
@@ -683,7 +711,8 @@ fn progress(saved: i64, target: i64, hue: crate::theme::Hue) -> Element {
 	};
 	View()
 		.aria_hidden(true)
-		.class("h-2.5 w-full flex-row overflow-hidden rounded-sm")
+		.class("h-3 w-full flex-row overflow-hidden rounded-sm border")
+		.class(tone_class("border", hue.pen))
 		.class(tone_class("bg", crate::theme::PAPER))
 		.child(
 			View()

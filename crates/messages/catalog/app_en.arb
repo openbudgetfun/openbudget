@@ -2537,7 +2537,7 @@
       }
     }
   },
-  "noticesNoneFound": "No fines or fees found in the last {months} months.",
+  "noticesNoneFound": "No fines or fees paid in the last {months} months.",
   "@noticesNoneFound": {
     "placeholders": {
       "months": {
@@ -3295,6 +3295,7 @@
   "planOfferFailed": "Could not check how this server takes payment. Nothing can be bought until it answers.",
   "planServerNoPurchases": "Purchases are not available on this server.",
   "planNotOnSale": "Not on sale here yet",
+  "goalsAssign": "Assign money",
   "planPrivateNotYet": "Privacy mode isn't available on this server yet, so Private can't be bought here yet.",
   "planCardNotSetUp": "Paying by card is not set up on this server.",
   "planUsdcNotSetUp": "Paying with USDC is not set up on this server.",

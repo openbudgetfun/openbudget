@@ -545,6 +545,9 @@ fn starters(screen: &Screen, page: &openbudget_widgets::GalleryPage) -> Option<E
 	if ours.is_empty() {
 		return None;
 	}
+	// A phone lists them one under another, without pictures, so the
+	// first few fit on one screen.
+	let wide = navigation::full_sidebar_width();
 	let cards = ours.into_iter().enumerate().map(|(index, (entry, preview))| {
 		let (navigation, entity_id, id) =
 			(screen.navigation.clone(), screen.route.entity_id.clone(), entry.id.clone());
@@ -552,16 +555,19 @@ fn starters(screen: &Screen, page: &openbudget_widgets::GalleryPage) -> Option<E
 		// sits beside the card's tap target rather than inside it.
 		View()
 			.role(Role::ListItem)
-			.class("min-w-0 flex-1 basis-0 overflow-hidden rounded-2xl border-2")
+			.class(if wide { "min-w-0 flex-1 basis-0" } else { "w-full" })
+			.class("overflow-hidden rounded-2xl border-2")
 			.class(tone_class("border", GRAPE.pen))
 			.class(BG_PAPER)
-			.child(View().class("w-full px-3 pt-3").child(super::gallery::look_at(
-				&screen.desk,
-				&screen.route.entity_id,
-				&entry.id,
-				preview,
-				super::gallery::look_hue(index),
-			)))
+			.children(wide.then(|| {
+				View().class("w-full px-3 pt-3").child(super::gallery::look_at(
+					&screen.desk,
+					&screen.route.entity_id,
+					&entry.id,
+					preview,
+					super::gallery::look_hue(index),
+				))
+			}))
 			.child(
 				Pressable(entry.title.clone())
 					.test_id("dashboard-starter")
@@ -600,7 +606,11 @@ fn starters(screen: &Screen, page: &openbudget_widgets::GalleryPage) -> Option<E
 				View()
 					.role(Role::List)
 					.aria_label(En.dashboards_starters_title())
-					.class("w-full flex-row items-stretch gap-4")
+					.class(if wide {
+						"w-full flex-row items-stretch gap-4"
+					} else {
+						"w-full gap-3"
+					})
 					.children(cards),
 			),
 	)
@@ -608,8 +618,8 @@ fn starters(screen: &Screen, page: &openbudget_widgets::GalleryPage) -> Option<E
 
 fn empty(screen: &Screen, page: &OpenDashboards) -> Element {
 	let library = (!page.library.is_empty()).then(|| library(screen, &page.library));
-	// A wide screen has room to show what a widget can look like.
-	let wide = navigation::full_sidebar_width() && reads_starters();
+	// Starters show on every screen; a wide one also shows their pictures.
+	let wide = reads_starters();
 	if wide {
 		let reading = screen.clone();
 		remember_keyed(&(&screen.route.entity_id, screen.generation, "starters"), move || {

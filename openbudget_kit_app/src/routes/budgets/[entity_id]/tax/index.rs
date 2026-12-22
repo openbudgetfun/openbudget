@@ -203,7 +203,7 @@ fn so_far(so_far: &SoFar) -> Element {
 		crate::theme::MINT
 	};
 	let face = View()
-		.class("gap-1 px-4 py-3")
+		.class("gap-1 px-5 py-4")
 		.aria_label(format!("{label}: {figure}. {note}"))
 		.child(Text(label).aria_hidden(true).class("text-sm font-bold"))
 		.child(

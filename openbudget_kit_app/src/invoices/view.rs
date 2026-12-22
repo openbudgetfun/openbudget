@@ -396,12 +396,13 @@ fn sample_invoice(
 				.class("text-sm font-semibold")
 				.class(crate::theme::TEXT_INK_2),
 		)
-		.child(crate::components::sketch::tall_sticker(
+		// The card's own wash, not a paper fill over it, so its drawn edge
+		// shows on every side.
+		.child(crate::components::sketch::sticker(
 			crate::theme::INDIGO,
 			57,
 			View()
 				.class("w-full gap-1 p-5")
-				.class(crate::theme::BG_PAPER)
 				.child(
 					View()
 						.class("w-full flex-row items-start justify-between gap-3 pb-3")

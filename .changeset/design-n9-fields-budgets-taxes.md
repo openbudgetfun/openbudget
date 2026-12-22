@@ -10,3 +10,7 @@ openbudget: user_fix
 - Gallery and starter previews fade out at the foot instead of cutting controls in half, and sample figures differ from one field to the next.
 - Plans says once that nothing is on sale here instead of showing switched-off ways to pay.
 - Adding money spent suggests the payees it usually goes to, not the employer that pays in.
+- Goal cards lead with the share saved and offer "Assign money", which opens the goal's envelope on the plan.
+- Fine price steps read as a bar chart, and the side card says no fines were paid rather than found.
+- On phones, Dashboards lists the starter widgets, and What if I bought… opens on a worked example with the monthly payment above the form.
+- The sample invoice shows its full drawn edge.

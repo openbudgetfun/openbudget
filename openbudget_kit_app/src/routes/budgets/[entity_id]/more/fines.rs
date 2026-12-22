@@ -694,7 +694,7 @@ fn letter(screen: &Screen, notice: &Notice, state: &State) -> Element {
 				.child(calm::rule(Rule::Light))
 				.child(
 					View()
-						.class("flex-row flex-wrap items-center gap-2")
+						.class("flex-row flex-wrap items-center gap-x-4 gap-y-2")
 						.child(paid)
 						.children(challenged)
 						.child(act_quiet(

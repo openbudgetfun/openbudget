@@ -729,10 +729,19 @@ fn choose(page: Page, offer: &Offer, store: &Store) -> Element {
 			});
 		Some(store_price.unwrap_or_else(|| money(sold.price_minor, &sold.currency_code)))
 	};
+	// With nothing to pay with here, no plan is marked as chosen: there is
+	// nothing to choose it for.
+	let on_sale = platform.phone()
+		|| sold.iter().any(|plan| {
+			offer
+				.plan(*plan)
+				.is_some_and(|sold| sold.card || sold.usdc || !sold.store_products.is_empty())
+		});
 	let cards = sold.iter().enumerate().map(|(index, plan)| {
 		let plan = *plan;
 		let name = plan_name(plan);
 		let here = chosen == plan;
+		let marked = here && on_sale;
 		let (hue, summary) = match plan {
 			Plan::Plus => (GRAPE, En.plan_plus_summary()),
 			Plan::Private => (INDIGO, En.plan_private_summary()),
@@ -757,7 +766,7 @@ fn choose(page: Page, offer: &Offer, store: &Store) -> Element {
 				View()
 					.class("w-full flex-row items-center justify-between gap-2")
 					.child(Text(name).class(DISPLAY).class("text-xl"))
-					.children(here.then(|| {
+					.children(marked.then(|| {
 						Text(format!("✓ {}", En.plan_chosen()))
 							.class("rounded-md px-2 py-0.5 text-[0.8125rem] font-semibold")
 							.class(tone_class("bg", hue.pen))
