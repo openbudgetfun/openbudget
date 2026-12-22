@@ -452,3 +452,36 @@ async fn when_deleting_then_nulls_references_drops_the_rule_and_keeps_history() 
 	assert!(!f.events().is_empty());
 	f.check().await;
 }
+#[tokio::test]
+async fn stats_count_each_payees_year_with_money_out_and_in() {
+	let f = Fixture::new().await;
+	let a = f.a;
+	let k = f.k;
+	let env = f.env;
+	let day = |days: i64| {
+		(chrono::Utc::now() - chrono::Duration::days(days))
+			.format("%Y-%m-%d")
+			.to_string()
+	};
+	let shop = f.payee("Shop").await;
+	let quiet = f.payee("Quiet").await;
+	let gone = f.payee("Long ago").await;
+	for (amount, date) in [(-1000, day(40)), (-250, day(5)), (300, day(20))] {
+		f.add(with(
+			paid(a, &shop, amount),
+			json!({"date": date, "lines": [coded(amount, env)]}),
+		))
+		.await;
+	}
+	f.add(with(
+		paid(a, &gone, -500),
+		json!({"date": day(500), "lines": [coded(-500, env)]}),
+	))
+	.await;
+	let _ = quiet;
+	assert_eq!(
+		f.ok(P, "stats", json!({"entityId": k})).await,
+		json!([{"payeeId": shop, "count": 3, "outMinor": 1250, "inMinor": 300, "lastDate": day(5)}])
+	);
+	f.check().await;
+}

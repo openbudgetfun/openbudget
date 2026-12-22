@@ -899,7 +899,7 @@ fn reduction_rows(
 									),
 							)
 							.child(
-								Text(format!("-{saved}/mo"))
+								Text(format!("{saved}/mo saved"))
 									.class(FIGURES)
 									.class("text-base font-bold")
 									.class(tone_class("text", MINT.pen)),

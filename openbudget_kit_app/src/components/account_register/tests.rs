@@ -900,7 +900,7 @@ async fn edit_delete_restore_and_bulk_clear_use_the_register_methods() {
 async fn transfer_posts_both_amounts_and_reconcile_checks_the_statement() {
 	tokio::task::LocalSet::new().run_until(async {
 		let (session, requests) = fixture(false).await;
-		let (nav, mut tester) = mount(path(), session, 1440.0, 900.0);
+		let (nav, mut tester) = mount(path(), session, 1440.0, 1400.0);
 		appeared(&mut tester, &Finder::test_id("register-row-first")).await;
 		tap(&mut tester, "Transfer");
 		appeared(&mut tester, &Finder::test_id("register-transfer-To-usd")).await;
@@ -1194,7 +1194,7 @@ async fn a_new_account_opens_on_a_date_from_the_calendar() {
 				Accounts::new("budget").with_sheet("new-account"),
 				session,
 				1440.0,
-				900.0,
+				1400.0,
 			);
 			appeared(&mut tester, &Finder::test_id("register-account-sheet")).await;
 			// Before a name, Save says what it needs rather than what is wrong.

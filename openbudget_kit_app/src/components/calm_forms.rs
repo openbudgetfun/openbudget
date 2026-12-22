@@ -227,20 +227,19 @@ pub(crate) fn choice_tile(
 		FocusIndicator::WhileFocusVisible,
 		("tile", label),
 	);
-	let (fill, ink) = hue.badge();
 	let control = Pressable(label.to_owned())
 		.role(Role::Radio)
 		.aria_checked(selected)
 		.class(BODY)
-		.class("min-h-24 min-w-0 flex-1 basis-[40%] items-center justify-center gap-2 rounded-xl border-2 px-3 py-3 min-[900px]:basis-0")
+		.class("min-h-24 min-w-0 flex-1 basis-[40%] items-center justify-center gap-2 rounded-xl border-2 px-3 py-3")
 		.class(tone_class("border", if selected { BALLPOINT } else { crate::theme::RULE }))
-		.class(tone_class("bg", if selected { crate::theme::PAPER } else { hue.wash }))
+		.class(tone_class("bg", hue.wash))
 		.child(
 			View()
 				.aria_hidden(true)
 				.class("size-10 items-center justify-center rounded-lg")
-				.class(tone_class("bg", fill))
-				.child(icon.draw("size-5", ink)),
+				.class(tone_class("bg", crate::theme::PAPER))
+				.child(icon.draw("size-5", hue.pen)),
 		)
 		.child(
 			View()
@@ -271,6 +270,31 @@ pub(crate) fn choice_card(
 	badge: Option<&str>,
 	selected: bool,
 ) -> Choice {
+	choice_card_sized(label, detail, icon, hue, badge, selected, "w-full min-[900px]:w-[48%] min-[900px]:grow")
+}
+
+/// As [`choice_card`], one card to a row at every width: for a list in a
+/// narrow sheet.
+pub(crate) fn choice_card_row(
+	label: &str,
+	detail: &str,
+	icon: crate::components::ledger_icons::Icon,
+	hue: crate::theme::Hue,
+	badge: Option<&str>,
+	selected: bool,
+) -> Choice {
+	choice_card_sized(label, detail, icon, hue, badge, selected, "w-full")
+}
+
+fn choice_card_sized(
+	label: &str,
+	detail: &str,
+	icon: crate::components::ledger_icons::Icon,
+	hue: crate::theme::Hue,
+	badge: Option<&str>,
+	selected: bool,
+	width: &str,
+) -> Choice {
 	let ring = components::radio(selected, 3, OPENBUDGET).ring;
 	let focus = FocusOutline::new(
 		&ring,
@@ -278,39 +302,41 @@ pub(crate) fn choice_card(
 		FocusIndicator::WhileFocusVisible,
 		("card", label),
 	);
-	let (fill, ink) = hue.badge();
 	let control = Pressable(label.to_owned())
 		.role(Role::Radio)
 		.aria_checked(selected)
 		.aria_description(detail.to_owned())
 		.class(BODY)
-		.class("min-h-20 w-full flex-row items-start gap-3 rounded-xl border-2 px-3 py-3 min-[900px]:w-[48%] min-[900px]:grow")
+		.class("min-h-20 flex-row items-start gap-3 rounded-xl border-2 px-3 py-3")
+		.class(width)
 		.class(tone_class("border", if selected { BALLPOINT } else { crate::theme::RULE }))
-		.class(tone_class("bg", if selected { crate::theme::PAPER } else { hue.wash }))
+		.class(tone_class("bg", hue.wash))
 		.child(
 			View()
 				.aria_hidden(true)
 				.class("size-10 shrink-0 items-center justify-center rounded-lg")
-				.class(tone_class("bg", fill))
-				.child(icon.draw("size-5", ink)),
+				.class(tone_class("bg", crate::theme::PAPER))
+				.child(icon.draw("size-5", hue.pen)),
 		)
 		.child(
 			View()
 				.class("min-w-0 flex-1 gap-1")
 				.child(
 					View()
-						.class("w-full flex-row flex-wrap items-center gap-1.5")
-						.child(choice_mark(selected, &focus))
-						.child(Text(label.to_owned()).class("text-base font-bold"))
+						.class("w-full flex-row flex-wrap items-start gap-1.5")
+						.child(Text(label.to_owned()).class("min-w-0 shrink text-base font-bold"))
 						.children(badge.map(|badge| {
 							Text(badge.to_owned())
-								.class("rounded-md px-1.5 py-0.5 text-[0.8125rem] font-semibold")
-								.class(tone_class("bg", fill))
-								.class(tone_class("text", ink))
+								.class("shrink-0 rounded-md px-1.5 py-0.5 text-[0.8125rem] font-semibold")
+								.class(tone_class("bg", crate::theme::PAPER))
+								.class(tone_class("text", hue.pen))
 						})),
 				)
 				.child(Text(detail.to_owned()).class("w-full text-sm")),
-		);
+		)
+		// The mark sits at the card's far edge, so the title and the line
+		// under it start at the same place.
+		.child(choice_mark(selected, &focus));
 	Choice {
 		row: focus.control(control),
 		selected,

@@ -110,14 +110,6 @@ pub fn Page(route: &DeleteAccount, navigation: &Navigation) -> Element {
 			),
 		)
 	};
-	if !session.self_serve_deletion() || stage.get() == Stage::Unavailable {
-		return page(
-			View()
-				.class("w-full gap-3")
-				.child(Text(En.account_life_delete_unavailable()).class("text-base"))
-				.child(account_deletion::request(&session)),
-		);
-	}
 	let point = |text: &str| {
 		View()
 			.role(Role::ListItem)
@@ -130,6 +122,16 @@ pub fn Page(route: &DeleteAccount, navigation: &Navigation) -> Element {
 			)
 			.child(Text(text.to_owned()).class("min-w-0 flex-1 text-base"))
 	};
+	let removed_list = || {
+		View()
+			.role(Role::List)
+			.aria_label(En.account_life_what_is_deleted_title())
+			.class("w-full gap-2")
+			.child(point(En.account_life_what_is_deleted_plans()))
+			.child(point(En.account_life_what_is_deleted_shared()))
+			.child(point(En.account_life_what_is_deleted_links()))
+			.child(point(En.account_life_what_is_deleted_profile()))
+	};
 	let deleted = View()
 		.class("w-full gap-3 px-4 py-4")
 		.child(
@@ -138,17 +140,75 @@ pub fn Page(route: &DeleteAccount, navigation: &Navigation) -> Element {
 				.class(crate::theme::TEXT_OVERSPENT_PEN),
 		)
 		.child(Text(En.account_life_what_is_deleted_title()).class("text-base font-bold"))
-		.child(
-			View()
-				.role(Role::List)
-				.aria_label(En.account_life_what_is_deleted_title())
-				.class("w-full gap-2")
-				.child(point(En.account_life_what_is_deleted_plans()))
-				.child(point(En.account_life_what_is_deleted_shared()))
-				.child(point(En.account_life_what_is_deleted_links()))
-				.child(point(En.account_life_what_is_deleted_profile())),
-		);
+		.child(removed_list());
 
+	if !session.self_serve_deletion() || stage.get() == Stage::Unavailable {
+		// Deletion goes through support here: what it removes, how the
+		// request is handled, and the one button that sends it.
+		let export = {
+			let navigation = navigation.clone();
+			let entity_id = route.entity_id.clone();
+			crate::components::ledger_layout::quiet_action(
+				"Download your data first",
+				crate::components::ledger_icons::Icon::Down,
+			)
+			.on_press(move || navigation.navigate(AccountSettings::new(entity_id.clone())))
+		};
+		let steps = calm::steps(
+			&[
+				(
+					crate::components::ledger_icons::Icon::Nudge,
+					crate::theme::SKY,
+					"You send the request",
+					"It goes to support from your signed-in account.",
+				),
+				(
+					crate::components::ledger_icons::Icon::Lock,
+					crate::theme::GRAPE,
+					"Support checks it is you",
+					"They reply to your sign-in email before anything changes.",
+				),
+				(
+					crate::components::ledger_icons::Icon::Accounts,
+					crate::theme::SUN,
+					"Shared budgets are sorted",
+					"People you share a budget with hear about it first.",
+				),
+			],
+			false,
+		);
+		return page(
+			View()
+				.class("w-full gap-6")
+				.child(crate::components::sketch::sticker(
+					crate::theme::CORAL,
+					44,
+					View()
+						.class("w-full gap-3 px-5 py-5")
+						.child(
+							Text("Ask support to delete your account")
+								.role(Role::Heading)
+								.class("text-lg font-bold")
+								.class(crate::theme::TEXT_OVERSPENT_PEN),
+						)
+						.child(Text(En.account_life_delete_unavailable()).class("text-base"))
+						.child(account_deletion::request(&session))
+						.child(export.class("self-start")),
+				))
+				.child(
+					View()
+						.class("w-full gap-3")
+						.child(calm::section_heading("What happens next"))
+						.child(steps),
+				)
+				.child(
+					View()
+						.class("w-full gap-3")
+						.child(calm::section_heading(En.account_life_what_is_deleted_title()))
+						.child(removed_list()),
+				),
+		);
+	}
 	let current = stage.get();
 	let delete = {
 		let session = session.clone();

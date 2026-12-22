@@ -281,25 +281,7 @@ fn choices(screen: &Screen, state: &State, attach: bool) -> Element {
 			(Icon::Pen, theme::SKY, "Check what was read", "The date, supplier and amount, ready to correct."),
 			(Icon::Books, theme::GRAPE, "Save it as an entry", "A draft in your books, with the receipt kept beside it."),
 		];
-		let strip = View()
-			.class("w-full gap-3 min-[900px]:flex-row")
-			.children(steps.into_iter().enumerate().map(|(index, (icon, hue, title, body))| {
-				let (fill, ink) = hue.badge();
-				View()
-					.class("min-w-0 flex-row items-start gap-3 min-[900px]:flex-1")
-					.child(
-						View()
-							.class("size-9 shrink-0 items-center justify-center rounded-lg")
-							.class(leptoskit_skribble::ink::tone_class("bg", fill))
-							.child(icon.draw("size-5", ink).aria_hidden(true)),
-					)
-					.child(
-						View()
-							.class("min-w-0 flex-1 gap-0.5")
-							.child(Text(format!("{}. {title}", index + 1)).class("text-base font-semibold"))
-							.child(Text(body).class("text-sm").class(TEXT_INK_2)),
-					)
-			}));
+		let strip = calm::steps(&steps, true);
 		return body
 			.child(crate::components::sketch::sticker(hue, 77, zone))
 			.child(calm::section_heading("What happens next"))

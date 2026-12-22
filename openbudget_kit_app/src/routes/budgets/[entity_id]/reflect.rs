@@ -721,6 +721,23 @@ fn pace_from(items: &[TransactionView], currency: &str, current: NaiveDate, toda
 	}
 }
 
+#[cfg(test)]
+thread_local! {
+	/// Whether tests on a phone width answer the pace chart's register read.
+	pub(crate) static READS_PACE_ON_PHONE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+fn reads_pace_on_phone() -> bool {
+	#[cfg(test)]
+	{
+		READS_PACE_ON_PHONE.with(std::cell::Cell::get)
+	}
+	#[cfg(not(test))]
+	{
+		true
+	}
+}
+
 /// The running month's pace, read once from the register: this month's and
 /// last month's transactions. `None` until they arrive, or when they could
 /// not be read or run past one page.
@@ -842,9 +859,9 @@ fn chart(
 	let wide = navigation::table_width();
 	let full_sidebar = navigation::full_sidebar_width();
 	// The month still running reads best as a pace: how fast the money is
-	// going against last month. Wide windows read it from the register.
+	// going against last month, read from the register on every width.
 	let running = report.months.len() == 1 && report.period.last == budget.current;
-	let paced = (running && !tabular && wide)
+	let paced = (running && !tabular && (wide || reads_pace_on_phone()))
 		.then(|| pace(session, entity_id, budget))
 		.flatten();
 	let paced_id = paced.as_ref().map(|pace| pace.id);

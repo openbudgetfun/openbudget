@@ -980,7 +980,7 @@ async fn a_refusal_offers_the_request_to_support() {
 				);
 			wait_for(&mut tester, RENEWING).await;
 			wait_for(&mut tester, En.account_life_ask_support_instead()).await;
-			press(&mut tester, &button("Delete my OpenBudget account")).await;
+			press(&mut tester, &button("Request account deletion")).await;
 			press(&mut tester, &button("Send deletion request")).await;
 			api.account_call("auth/requestAccountDeletion", json!({"confirm": true}))
 				.await
@@ -1007,7 +1007,7 @@ async fn when_the_server_says_self_serve_is_off_the_page_turns_to_the_request() 
 			wait_for(&mut tester, En.account_life_delete_unavailable()).await;
 			absent(&tester, &Finder::text(SERVER_WORDS));
 			absent(&tester, &button("Delete my account"));
-			press(&mut tester, &button("Delete my OpenBudget account")).await;
+			press(&mut tester, &button("Request account deletion")).await;
 			press(&mut tester, &button("Send deletion request")).await;
 			api.account_call("auth/requestAccountDeletion", json!({"confirm": true}))
 				.await
@@ -1029,7 +1029,7 @@ async fn without_self_serve_deletion_every_way_in_is_the_request_to_support() {
 			wait_for(&mut tester, En.account_life_delete_unavailable()).await;
 			absent(&tester, &Finder::text(NOTICE));
 			absent(&tester, &button("Delete my account"));
-			press(&mut tester, &button("Delete my OpenBudget account")).await;
+			press(&mut tester, &button("Request account deletion")).await;
 			press(&mut tester, &button("Send deletion request")).await;
 			api.account_call("auth/requestAccountDeletion", json!({"confirm": true}))
 				.await
@@ -1042,9 +1042,9 @@ async fn without_self_serve_deletion_every_way_in_is_the_request_to_support() {
 			let mut api = Fixture::new().await;
 			let (mut tester, navigation) = open(&api, AccountSettings::new("home")).await;
 			wait_for(&mut tester, "Export all budgets").await;
-			tester.find(&button("Delete my OpenBudget account")).unwrap();
+			tester.find(&button("Request account deletion")).unwrap();
 			absent(&tester, &button(En.account_life_delete_title()));
-			press(&mut tester, &button("Delete my OpenBudget account")).await;
+			press(&mut tester, &button("Request account deletion")).await;
 			wait_for(&mut tester, "Send deletion request").await;
 			api.only_shell().await;
 			assert_eq!(
@@ -1055,7 +1055,7 @@ async fn without_self_serve_deletion_every_way_in_is_the_request_to_support() {
 			// Your budgets: the request, as before.
 			let mut api = Fixture::new().await;
 			let (mut tester, navigation) = picker_and_navigation(&mut api, json!([household()])).await;
-			press(&mut tester, &button("Delete my OpenBudget account")).await;
+			press(&mut tester, &button("Request account deletion")).await;
 			wait_for(&mut tester, "Send deletion request").await;
 			assert_eq!(navigation.current(), Route::Budgets(Budgets::new()));
 			api.only_shell().await;

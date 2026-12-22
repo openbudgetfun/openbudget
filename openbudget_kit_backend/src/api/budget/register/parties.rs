@@ -84,7 +84,7 @@ impl Register {
 		let rules = endpoint == "transactionRule";
 		if !matches!(
 			m,
-			"list" | "get" | "lastUsedEnvelopeId" | "findMatchingEnvelope" | "suggest"
+			"list" | "get" | "lastUsedEnvelopeId" | "findMatchingEnvelope" | "suggest" | "stats"
 		) {
 			if self.book(k)?.archived_at.is_some() {
 				return Err(invalid(if rules {
@@ -110,6 +110,9 @@ impl Register {
 		}
 		if m == "create" {
 			return Ok(json!(payee_json(&self.create_payee(k, name(v)?).await?)));
+		}
+		if m == "stats" {
+			return self.payee_stats(k).await;
 		}
 		let mut p = payee(
 			tx,
@@ -322,6 +325,39 @@ impl Register {
 			.into_iter()
 			.take(5)
 			.map(|(n, p, env)| json!({"payeeId": p, "envelopeId": env, "count": n}))
+			.collect::<Vec<_>>()))
+	}
+	/// Each payee's last year in the budget's own currency: how many
+	/// transactions, the money out and in, and the latest date. Payees with
+	/// nothing in the year are left out.
+	async fn payee_stats(&self, k: Book) -> Result<Value> {
+		let since = chrono::Utc::now() - chrono::Duration::days(365);
+		let rows = Transaction::query()
+			.filter(|t| t.entity_id.eq(k) & t.date.gte(since))
+			.all(&self.tx)
+			.await?;
+		let mut stats: std::collections::BTreeMap<Pid, (usize, i64, i64, chrono::DateTime<chrono::Utc>)> =
+			std::collections::BTreeMap::new();
+		for t in &rows {
+			let Some(p) = t.payee_id else { continue };
+			let entry = stats.entry(p).or_insert((0, 0, 0, t.date));
+			entry.0 += 1;
+			if t.base_amount_minor < 0 {
+				entry.1 = entry.1.saturating_add(t.base_amount_minor.saturating_neg());
+			} else {
+				entry.2 = entry.2.saturating_add(t.base_amount_minor);
+			}
+			entry.3 = entry.3.max(t.date);
+		}
+		Ok(json!(stats
+			.into_iter()
+			.map(|(p, (count, out, inflow, last))| json!({
+				"payeeId": p,
+				"count": count,
+				"outMinor": out,
+				"inMinor": inflow,
+				"lastDate": last.format("%Y-%m-%d").to_string(),
+			}))
 			.collect::<Vec<_>>()))
 	}
 	async fn rules(&self, k: Book, m: &str, v: &Value) -> Result<Value> {

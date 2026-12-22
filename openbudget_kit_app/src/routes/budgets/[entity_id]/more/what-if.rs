@@ -594,26 +594,71 @@ pub fn Page(route: &WhatIf, navigation: &Navigation) -> Element {
 	});
 
 	let prefs_view = screen.prefs.with(|prefs| preferences(&screen, prefs));
-	let sections = [
-		Some(tabs),
-		Some(form_view),
-		problem,
-		Some(run_btn),
-		failed,
-		results,
-		Some(prefs_view),
-	]
-	.into_iter()
-	.flatten()
-	.collect();
+	let wide = width_band == 2;
+	let sections = if wide {
+		// Wide screens keep the answer beside the questions, so changing a
+		// figure and reading its effect happen side by side.
+		let form_side = [Some(tabs), Some(form_view), problem, Some(run_btn), failed, Some(prefs_view)]
+			.into_iter()
+			.flatten();
+		let answer = results.unwrap_or_else(answer_waiting);
+		vec![
+			View()
+				.class("w-full flex-row items-start gap-8")
+				.child(View().class("min-w-0 flex-1 basis-0 gap-6").children(form_side))
+				.child(
+					View()
+						.test_id("what-if-answer")
+						.class("min-w-0 flex-1 basis-0 gap-6")
+						.child(answer),
+				),
+		]
+	} else {
+		[
+			Some(tabs),
+			Some(form_view),
+			problem,
+			Some(run_btn),
+			failed,
+			results,
+			Some(prefs_view),
+		]
+		.into_iter()
+		.flatten()
+		.collect()
+	};
 
 	planning::scroll_page(
-		"max-w-[48rem]",
+		if wide { "max-w-[80rem]" } else { "max-w-[48rem]" },
 		Some(planning::back_to_more(navigation, &route.entity_id)),
 		"What if I bought…",
 		None,
 		"Compare a home or car purchase, or plan a project by payment date. Monthly totals can hide a gap before payday.",
 		sections,
+	)
+}
+
+/// What the answer side of a wide What-if shows before the first answer:
+/// where it will appear and what it will hold.
+#[inline(never)]
+fn answer_waiting() -> Element {
+	crate::components::sketch::sticker(
+		crate::theme::SKY,
+		41,
+		View()
+			.class("gap-3 p-5")
+			.child(
+				Heading(2, "Your answer shows here")
+					.class(crate::theme::DISPLAY)
+					.class("text-xl"),
+			)
+			.child(
+				Text(
+					"Fill in the figures, then press Show what it would do. This side then shows the cash left each month, and whether a payment date lands before payday.",
+				)
+				.class("text-base")
+				.class(crate::theme::TEXT_INK_2),
+			),
 	)
 }
 

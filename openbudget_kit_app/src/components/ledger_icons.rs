@@ -85,6 +85,12 @@ pub(crate) enum Icon {
 	Bag,
 	/// Deletes the last digit typed.
 	Backspace,
+	/// A credit card.
+	Card,
+	/// Savings: a piggy bank.
+	PiggyBank,
+	/// Cash: a banknote.
+	Banknote,
 	#[cfg(all(target_arch = "wasm32", feature = "web", not(feature = "extension")))]
 	Move,
 }
@@ -92,7 +98,7 @@ pub(crate) enum Icon {
 impl Icon {
 	/// Every icon on every host, for the icon sheet and its tests.
 	#[cfg(test)]
-	pub(crate) const ALL: [Self; 41] = [
+	pub(crate) const ALL: [Self; 44] = [
 		Self::Plan,
 		Self::Accounts,
 		Self::Reflect,
@@ -134,6 +140,9 @@ impl Icon {
 		Self::Hammer,
 		Self::Bag,
 		Self::Backspace,
+		Self::Card,
+		Self::PiggyBank,
+		Self::Banknote,
 	];
 
 	fn glyph(self) -> &'static lucide::Glyph {
@@ -181,6 +190,9 @@ impl Icon {
 			Self::Hammer => &lucide::HAMMER,
 			Self::Bag => &lucide::SHOPPING_BAG,
 			Self::Backspace => &lucide::DELETE,
+			Self::Card => &lucide::CREDIT_CARD,
+			Self::PiggyBank => &lucide::PIGGY_BANK,
+			Self::Banknote => &lucide::BANKNOTE,
 			#[cfg(all(target_arch = "wasm32", feature = "web", not(feature = "extension")))]
 			Self::Move => &lucide::ARROW_RIGHT_TO_LINE,
 		}

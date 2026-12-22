@@ -311,8 +311,24 @@ fn picker(
 						|minor, code| openbudget_money::format_minor_for_code(minor, code),
 					)
 				);
+				let icon = match account.kind.as_str() {
+					"checking" => Icon::Accounts,
+					"savings" => Icon::PiggyBank,
+					"creditCard" => Icon::Card,
+					"cash" => Icon::Banknote,
+					_ => Icon::Wallet,
+				};
+				// Another budget's account says whose it is on the card.
+				let elsewhere = (account.entity_id != entity_id).then_some(choice.budget.as_str());
 				Some(
-					calm_forms::choice_detail(&account.name, &description, selected)
+					calm_forms::choice_card_row(
+						&account.name,
+						&description,
+						icon,
+						crate::theme::hue_for(&account.name),
+						elsewhere,
+						selected,
+					)
 						.test_id(format!("register-transfer-{label}-{id}"))
 						.on_press(move || {
 							pick(id.clone());
