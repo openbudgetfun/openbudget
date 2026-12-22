@@ -27,7 +27,6 @@ use crate::services::budget_accounts::AccountsState;
 use crate::services::budget_accounts::BudgetAccounts;
 use crate::services::session::Session;
 use crate::services::tasks;
-use crate::theme::DISPLAY;
 use crate::theme::FIGURES;
 use crate::theme::TEXT_INK_2;
 
@@ -199,7 +198,7 @@ pub(crate) fn section(
 						.child(
 							View()
 								.aria_hidden(true)
-								.class("min-w-0 shrink gap-0.5")
+								.class("min-w-0 shrink flex-row flex-wrap items-center gap-x-2")
 								.child(Text(card.name.clone()).class("text-base font-semibold"))
 								.child(
 									Text(En.plan_credit_owes(&owed))
@@ -223,8 +222,8 @@ pub(crate) fn section(
 			.class(crate::theme::BORDER_CONTROL)
 			.child(
 				Heading(2, En.plan_credit_title())
-					.class(DISPLAY)
-					.class("text-base"),
+					.class("text-sm font-semibold")
+					.class(TEXT_INK_2),
 			)
 			.child(body),
 	)
