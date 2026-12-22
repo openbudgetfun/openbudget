@@ -25,6 +25,7 @@ use openbudget_widgets::WidgetSpec;
 use serde_json::Value;
 
 pub(crate) use self::canvas::canvas;
+pub(crate) use self::canvas::picture;
 pub(crate) use self::desk::Desk;
 pub(crate) use self::desk::Subject;
 pub(crate) use self::inline::Inline;

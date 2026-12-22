@@ -473,7 +473,8 @@ fn bank_line(screen: &Screen, row: TransactionView, standing: Standing, busy: bo
 		.child(
 			View()
 				.class("min-w-0 flex-1 gap-0.5")
-				.child(calm::one_line(label, calm::Line::Body, "font-semibold"))
+				// A description wraps rather than lose its end on a phone.
+				.child(Text(label).class("text-base font-semibold"))
 				.child(
 					Text(date(&row))
 						.class("text-sm tabular-nums")
@@ -481,7 +482,7 @@ fn bank_line(screen: &Screen, row: TransactionView, standing: Standing, busy: bo
 				),
 		)
 		.child(
-			View().class("w-28 shrink-0 items-end pr-1").child(
+			View().class("shrink-0 items-end pr-1 min-[600px]:w-28").child(
 				Text(figure)
 					.class(theme::FIGURES)
 					.class("text-base")
@@ -490,7 +491,7 @@ fn bank_line(screen: &Screen, row: TransactionView, standing: Standing, busy: bo
 		)
 		.child(
 			View()
-				.class("min-w-[5.75rem] shrink-0 items-center justify-center rounded-md border px-2 py-1")
+				.class("min-w-[4.5rem] shrink-0 items-center justify-center rounded-md border px-2 py-1 min-[600px]:min-w-[5.75rem]")
 				.class(tone_class("bg", hue.wash))
 				.class(tone_class("border", hue.pen))
 				.aria_hidden(true)

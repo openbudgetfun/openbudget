@@ -203,6 +203,15 @@ async fn a_wide_empty_budget_shows_starters_that_open_in_the_gallery() {
 			}
 			wait_for(&mut tester, En.dashboards_starters_title()).await;
 			assert_eq!(tester.query_all(&Finder::test_id("dashboard-starter")).len(), 1);
+			// A picture's own controls are switched off, so the Tab key moves
+			// from card to card.
+			let pictured = tester.find_all(&Finder::text("Move £20"));
+			assert!(!pictured.is_empty(), "{}", tester.describe());
+			assert!(
+				pictured.iter().all(|label| label.props.enabled == Some(false)),
+				"{}",
+				tester.describe()
+			);
 			press(&mut tester, &Finder::test_id("dashboard-starter")).await;
 			assert_eq!(
 				nav.current(),

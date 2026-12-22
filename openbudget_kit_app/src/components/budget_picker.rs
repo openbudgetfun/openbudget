@@ -293,8 +293,13 @@ pub(crate) fn page(
 					.class(crate::theme::TEXT_INK_2),
 				),
 		)
-		.child(crate::services::display::toggle())
-		.child(new_budget.class("w-full md:w-auto"));
+		// The page's two controls sit together at the right edge.
+		.child(
+			View()
+				.class("w-full flex-row items-center justify-between gap-6 md:w-auto md:justify-end")
+				.child(crate::services::display::toggle())
+				.child(new_budget.class("md:w-auto")),
+		);
 
 	let body = match state.get() {
 		BudgetsState::Loading => ledger_layout::sketch(

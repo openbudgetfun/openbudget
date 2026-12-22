@@ -956,7 +956,7 @@ impl EmailCodeFlow {
 		let intro = View()
 			.class("gap-2 md:gap-4")
 			.child(calm::back(navigation, back_label, back_route))
-			.child(branded_title(config.title, "lg:text-5xl"))
+			.child(branded_title(config.title, "lg:text-[2.625rem]"))
 			.child(step_ribbon(number, config.step_names))
 			.child(Text(format!("{hint}.")).class("text-base md:text-lg lg:text-xl"));
 

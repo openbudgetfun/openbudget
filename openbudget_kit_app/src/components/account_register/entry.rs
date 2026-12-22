@@ -724,9 +724,12 @@ impl Entry {
 		if draft.payee_id.is_some() {
 			return View();
 		}
+		// With the keypad up there is room for one row of payees, so the
+		// rows under them stay in view.
+		let room = if self.keypad_open.get() { 3 } else { 5 };
 		let choices: Vec<_> = self
 			.matching_payees()
-			.take(5)
+			.take(room)
 			.map(|(id, name)| {
 				let (id, name) = (id.clone(), name.clone());
 				let entry = self.clone();

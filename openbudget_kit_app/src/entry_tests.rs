@@ -351,7 +351,7 @@ async fn a_reset_says_why_a_code_failed_then_signs_in_with_the_new_password() {
 			let mut api = Fixture::signed_out().await;
 			let (mut tester, navigation) = entry(&api, ResetPassword).await;
 			tester
-				.find(&Finder::aria_role(Role::Heading, "Reset your password"))
+				.find(&Finder::aria_role(Role::Heading, "Reset password"))
 				.unwrap();
 			type_in(&mut tester, "Email", EMAIL);
 			tester.tap(&button("Send a code")).unwrap();

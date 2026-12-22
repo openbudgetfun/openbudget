@@ -419,7 +419,7 @@ async fn resting_routes_keep_actions_quiet() {
 		),
 		(
 			"/budgets/company/tax",
-			"Studio · United Kingdom",
+			"United Kingdom",
 			Some("Back to More"),
 			vec![
 				ok("entity/get", json!({"entityId":"company"}), company.clone()),
