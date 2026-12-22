@@ -2742,15 +2742,19 @@ fn form(
 				let text = text.to_owned();
 				screen.change(|draft| draft.amount = text)
 			});
-		crate::components::sketch::labeled_editor(
-			&if code.is_empty() {
-				"Amount".to_owned()
-			} else {
-				format!("Amount ({code})")
-			},
-			calm_forms::submits(field, move || submit.save()),
-			3,
-		)
+		let field = calm_forms::submits(field, move || submit.save());
+		// The amount is what a schedule is about, so with a currency known
+		// it is the big figure of the sheet, its symbol written in.
+		if code.is_empty() {
+			crate::components::sketch::labeled_editor("Amount", field, 3)
+		} else {
+			crate::components::sketch::hero_money_editor(
+				&format!("Amount ({code})"),
+				&openbudget_money::currency_symbol_for_code(code),
+				field,
+				3,
+			)
+		}
 		.unavailable(
 			currency
 				.is_none()
@@ -2790,7 +2794,7 @@ fn form(
 			"Name",
 			calm_forms::submits(
 				TextInput()
-					.placeholder("Rent, Salary, Phone")
+					.placeholder("e.g. Rent, Salary, Phone")
 					.keyboard(Keyboard::Text)
 					.value(draft.description.clone())
 					.on_change(move |text| {
