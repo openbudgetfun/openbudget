@@ -792,7 +792,7 @@
   "trackingClosedError": "Could not load closed accounts.",
   "trackingClosedBusy": "Loading closed accounts…",
   "trackingList": "Accounts",
-  "trackingChoose": "Choose account type",
+  "trackingChoose": "Loans, property and more",
   "trackingHideKinds": "Hide account types",
   "trackingSettings": "Account settings",
   "trackingClosed": "Closed accounts",

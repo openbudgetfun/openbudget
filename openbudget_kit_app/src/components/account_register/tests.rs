@@ -1194,7 +1194,7 @@ async fn a_new_account_opens_on_a_date_from_the_calendar() {
 				Accounts::new("budget").with_sheet("new-account"),
 				session,
 				1440.0,
-				900.0,
+				1400.0,
 			);
 			appeared(&mut tester, &Finder::test_id("register-account-sheet")).await;
 			// Before a name, Save says what it needs rather than what is wrong.
