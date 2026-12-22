@@ -27,6 +27,7 @@ use crate::components::calm::{self, Rule, Unavailable};
 use crate::components::calm_forms;
 use crate::components::charts::{LineChart, Series, Stroke};
 use crate::components::entry_form;
+use crate::components::ledger_icons::Icon;
 use crate::components::planning::{
 	self, Run, ScreenBase, hint, months_words_approx as months_words, parse_percent, percent_text,
 	plain_amount, sentence_case,
@@ -659,13 +660,65 @@ fn kept(screen: &Screen, data: &DataState) -> Option<Element> {
 	})
 }
 
+/// The picture, colour and promise of an idea's card: what the card leads
+/// to, not its title again.
+fn idea_look(id: &str) -> (Icon, crate::theme::Hue, &'static str) {
+	match id {
+		"million" => (Icon::Wallet, crate::theme::MINT, "Pay after tax, and your month on it"),
+		"raise" => (Icon::Up, crate::theme::SUN, "Your new take-home pay and your month"),
+		"dreamJob" => (Icon::Books, crate::theme::SKY, "Another job's pay against your spending"),
+		"footballer" => (Icon::Circle, crate::theme::LIME, "A player's pay at each level, after tax"),
+		"fourDayWeek" => (Icon::Recurring, crate::theme::TEAL, "Four days' pay against your spending"),
+		"yearOff" => (Icon::Lock, crate::theme::GRAPE, "Months without pay against your savings"),
+		"buildHouse" => (Icon::House, crate::theme::ORANGE, "Building costs against your savings"),
+		"buildCity" => (Icon::Hammer, crate::theme::PINK, "A very big cost, and what it would take"),
+		_ => (Icon::Pen, crate::theme::INDIGO, ""),
+	}
+}
+
+/// One of today's figures on a small sticker: what it is, then the amount.
+fn today_figure(label: &str, amount: String, hue: crate::theme::Hue, seed: i64) -> Element {
+	let face = View()
+		.class("w-full gap-0.5 px-3 py-2")
+		.child(Text(label.to_owned()).class("text-sm font-semibold"))
+		.child(
+			Text(amount)
+				.class(crate::theme::FIGURES)
+				.class("text-xl"),
+		);
+	View()
+		.class("min-w-0 grow basis-[30%]")
+		.child(crate::components::sketch::sticker(hue, seed, face))
+}
+
 fn ideas(screen: &Screen, picked: Option<&str>, start: &ImagineStartView) -> Element {
-	let today = format!(
-		"Today: about {} a month comes in and {} goes out, with {} in the bank.",
-		screen.base.money(start.monthly_income_minor),
-		screen.base.money(start.monthly_spending_minor),
-		screen.base.money(start.cash_minor),
-	);
+	let today = View()
+		.role(Role::Group)
+		.aria_label("Today")
+		.class("w-full gap-2")
+		.child(Text("Today, each scenario starts from").class("text-sm font-semibold"))
+		.child(
+			View()
+				.class("w-full flex-row flex-wrap gap-3")
+				.child(today_figure(
+					"Comes in each month",
+					screen.base.money(start.monthly_income_minor),
+					crate::theme::MINT,
+					31,
+				))
+				.child(today_figure(
+					"Goes out each month",
+					screen.base.money(start.monthly_spending_minor),
+					crate::theme::PINK,
+					32,
+				))
+				.child(today_figure(
+					"In cash accounts",
+					screen.base.money(start.cash_minor),
+					crate::theme::SKY,
+					33,
+				)),
+		);
 	let tax = (!start.tax_supported)
 		.then(|| hint("There are no tax rules for your country yet, so pay is shown before tax."));
 	let options = start
@@ -673,27 +726,33 @@ fn ideas(screen: &Screen, picked: Option<&str>, start: &ImagineStartView) -> Ele
 		.iter()
 		.map(|idea| {
 			let (idea, screen) = (idea.clone(), screen.clone());
-			calm_forms::choice_detail(&idea.question, &idea.title, picked == Some(idea.id.as_str()))
+			let (icon, hue, promise) = idea_look(&idea.id);
+			let detail = if promise.is_empty() { idea.title.clone() } else { promise.to_owned() };
+			calm_forms::choice_card(&idea.question, &detail, icon, hue, None, picked == Some(idea.id.as_str()))
 				.test_id(format!("idea-{}", idea.id))
 				.on_press(move || screen.pick(Some(&idea)))
 		})
 		.chain(std::iter::once({
 			let screen = screen.clone();
-			calm_forms::choice_detail(
+			calm_forms::choice_card(
 				"What if… something else?",
 				"Build your own from pay, costs and dreams",
+				Icon::Pen,
+				crate::theme::INDIGO,
+				None,
 				picked == Some(OWN),
 			)
 			.test_id("idea-own")
 			.on_press(move || screen.pick(None))
-		}));
+		}))
+		.collect::<Vec<_>>();
 	View()
-		.class("gap-3")
+		.class("gap-4")
 		.test_id("imagine-ideas")
-		.child(calm::section_heading("What if…?"))
-		.child(hint(&today))
+		.child(today)
 		.children(tax)
-		.child(planning::radio_list("Futures to imagine", "gap-0", options))
+		.child(calm::section_heading("What if…?"))
+		.child(planning::radio_list("Futures to imagine", "w-full flex-row flex-wrap gap-3", options))
 }
 
 #[inline(never)]

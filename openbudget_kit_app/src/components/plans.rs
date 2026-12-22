@@ -46,7 +46,6 @@ pub(crate) use self::store::has_unfinished_purchase;
 use crate::components::calm::Unavailable;
 use crate::components::calm::{self};
 use crate::components::ledger_icons::Icon;
-use crate::components::ledger_layout::chip;
 use crate::components::sketch::SketchButton;
 use crate::components::sketch::SketchPrimary;
 use crate::navigation;
@@ -628,13 +627,13 @@ fn money(minor: i64, currency_code: &str) -> String {
 	openbudget_money::format_minor_for_code(minor, currency_code)
 }
 
-/// The included Money guide usage, from the offer.
+/// The included Money Guide usage, from the offer.
 fn included(offer: &PlanOffer) -> String {
 	money(offer.included_guide_usage_minor, &offer.currency_code)
 }
 
 /// A list of short headed lines, each behind a mark. What each line claims
-/// is what the server gates: the included Money guide and AI reading draw on
+/// is what the server gates: the included Money Guide and AI reading draw on
 /// the plan's usage, and wallets are read more often.
 fn benefits(include_privacy: bool, usage: Option<&str>) -> Element {
 	let assistant = usage.map_or_else(
@@ -717,51 +716,86 @@ fn choose(page: Page, offer: &Offer, store: &Store) -> Element {
 	} else {
 		sold.first().copied().unwrap_or(Plan::Plus)
 	};
+	let price_of = |plan: Plan| -> Option<String> {
+		let sold = offer.plan(plan)?;
+		let store_price = platform
+			.phone()
+			.then(|| store.product(plan))
+			.flatten()
+			.and_then(|product| {
+				let decimals = openbudget_money::currency_decimals_for_code(&product.currency_code);
+				Some(money(product.price_minor(decimals)?, &product.currency_code))
+			});
+		Some(store_price.unwrap_or_else(|| money(sold.price_minor, &sold.currency_code)))
+	};
+	let cards = sold.iter().enumerate().map(|(index, plan)| {
+		let plan = *plan;
+		let name = plan_name(plan);
+		let here = chosen == plan;
+		let (hue, summary) = match plan {
+			Plan::Plus => (GRAPE, En.plan_plus_summary()),
+			Plan::Private => (INDIGO, En.plan_private_summary()),
+		};
+		let price = price_of(plan).unwrap_or_default();
+		let mut price_text = Text(En.plan_price_per_month(&price))
+			.class(FIGURES)
+			.class("text-3xl");
+		if here {
+			price_text = price_text.test_id("plan-price");
+		}
+		// The billing currency sits under the chosen plan's price, where it
+		// is read with it; a phone's store prices in its own currency.
+		let billed = here
+			.then(|| offer.plan(plan))
+			.flatten()
+			.filter(|_| !platform.phone())
+			.map(|sold| note(En.plan_price_currency_note(&sold.currency_code)));
+		let (fill, ink) = hue.badge();
+		let face = View()
+			.class("w-full gap-2 px-4 py-4")
+			.child(
+				View()
+					.class("w-full flex-row items-center justify-between gap-2")
+					.child(Text(name).class(DISPLAY).class("text-xl"))
+					.children(here.then(|| {
+						Text(En.plan_chosen())
+							.class("rounded-md px-2 py-0.5 text-[0.8125rem] font-semibold")
+							.class(tone_class("bg", fill))
+							.class(tone_class("text", ink))
+					})),
+			)
+			.child(price_text)
+			.children(billed)
+			.child(note(summary));
+		let card = crate::components::sketch::sticker(hue, 81 + index as i64, face);
+		Pressable(name.to_owned())
+			.aria_pressed(here)
+			.class("w-full min-w-0 rounded-xl border-2 min-[600px]:w-auto min-[600px]:flex-1")
+			.class(tone_class("border", if here { BALLPOINT } else { TRANSPARENT }))
+			.child(card)
+			.on_press(move || {
+				if let Some(screen) = page.phone {
+					if page.choice.try_get_untracked() != Some(plan) {
+						screen.try_update(store::Screen::changed);
+					}
+				}
+				page.choice.set(plan);
+			})
+	});
 	let mut block = View()
-		.class("w-full gap-2")
+		.class("w-full gap-3")
 		.child(calm::section_heading(&En.plan_choose_heading()))
 		.child(
 			View()
 				.role(Role::Group)
 				.aria_label(En.plan_choose_heading())
-				.class("flex-row flex-wrap gap-2")
-				.children(sold.iter().map(|plan| {
-					let plan = *plan;
-					let name = plan_name(plan);
-					chip(name, name.to_owned(), chosen == plan, None).on_press(move || {
-						if let Some(screen) = page.phone {
-							if page.choice.try_get_untracked() != Some(plan) {
-								screen.try_update(store::Screen::changed);
-							}
-						}
-						page.choice.set(plan);
-					})
-				})),
+				.class("w-full gap-4 min-[600px]:flex-row min-[600px]:items-stretch")
+				.children(cards),
 		);
 	let Some(sold) = offer.plan(chosen) else {
 		return block;
 	};
-	let store_price = platform
-		.phone()
-		.then(|| store.product(chosen))
-		.flatten()
-		.and_then(|product| {
-			let decimals = openbudget_money::currency_decimals_for_code(&product.currency_code);
-			Some(money(product.price_minor(decimals)?, &product.currency_code))
-		});
-	let price = store_price.unwrap_or_else(|| money(sold.price_minor, &sold.currency_code));
-	let summary = match chosen {
-		Plan::Plus => En.plan_plus_summary(),
-		Plan::Private => En.plan_private_summary(),
-	};
 	block = block
-		.child(
-			Text(En.plan_price_per_month(&price))
-				.test_id("plan-price")
-				.class(FIGURES)
-				.class("text-2xl"),
-		)
-		.child(note(summary))
 		.child(note(En.plan_included_usage(&included(sold))))
 		.child(note(En.plan_price_note()));
 	if let Some(why) = plan_blocked(page, chosen) {
@@ -792,7 +826,12 @@ fn rails(session: &Session, page: Page, entity_id: &str, offer: &Offer, store: &
 		!sold.card && !sold.usdc && sold.store_products.is_empty()
 	});
 	if nothing_sold && blocked.is_none() {
-		block = block.child(note(En.plan_server_no_purchases()));
+		block = block.child(
+			View()
+				.class("w-full rounded-lg px-3 py-2.5")
+				.class(BG_MIST)
+				.child(Text(En.plan_server_no_purchases()).class("text-sm font-semibold")),
+		);
 	}
 	for rail in rails_for(platform) {
 		block = block.child(match rail {
@@ -807,10 +846,17 @@ fn rails(session: &Session, page: Page, entity_id: &str, offer: &Offer, store: &
 				let off = blocked
 					.or_else(|| (!sold.is_some_and(|sold| sold.card)).then(|| En.plan_card_not_set_up()))
 					.or(waiting);
+				// A way that cannot be used looks like every other one that
+				// cannot: the primary is kept for a way that works.
+				let button = if off.is_some() {
+					SketchButton(label)
+				} else {
+					SketchPrimary(label)
+				};
 				View()
 					.class("w-full gap-1")
 					.child(
-						SketchPrimary(label)
+						button
 							.class("max-w-[16rem]")
 							.unavailable(off)
 							.on_press(move || checkout(session.clone(), page, entity_id.clone())),
@@ -1122,20 +1168,11 @@ fn offer(session: &Session, page: Page, entity_id: &str) -> Element {
 			let store = page.store.get();
 			let chosen = page.choice.get();
 			let usage = offer.plan(chosen).map(included);
-			let card_or_usdc = offer
-				.plan(chosen)
-				.filter(|_| !platform().phone())
-				.map(|sold| sold.currency_code.clone());
 			View()
 				.class("w-full gap-5")
 				.child(choose(page, &offer, &store))
 				.child(benefits(chosen == Plan::Private, usage.as_deref()))
 				.child(rails(session, page, entity_id, &offer, &store))
-				.children(card_or_usdc.map(|currency| {
-					Text(En.plan_price_currency_note(&currency))
-						.class("text-sm")
-						.class(TEXT_INK_3)
-				}))
 		}
 	};
 	View().class("w-full gap-5").child(head).child(body)

@@ -38,6 +38,7 @@ use crate::services::session;
 use crate::services::session::SessionError;
 use crate::services::tasks;
 use crate::theme::GUTTER;
+use leptoskit_skribble::ink::tone_class;
 
 #[derive(Route, Clone, Debug, PartialEq)]
 pub struct Payees {
@@ -80,6 +81,11 @@ enum Sheet {
 		name: String,
 	},
 	Default {
+		id: String,
+		name: String,
+	},
+	/// What can be done to one payee, opened from its row's ⋯.
+	Actions {
 		id: String,
 		name: String,
 	},
@@ -392,7 +398,7 @@ pub fn Page(route: &Payees, navigation: &Navigation) -> Element {
 		.child(back.class("self-start"))
 		.child(
 			View()
-				.class("w-full flex-row flex-wrap items-start justify-between gap-x-6 gap-y-2")
+				.class("w-full flex-row flex-wrap items-start justify-between gap-x-6 gap-y-4")
 				.child(
 					View()
 						.class("min-w-0 flex-1 gap-1")
@@ -461,13 +467,23 @@ fn list(screen: &Screen, state: &State) -> Element {
 	let shown = matching(&state.payees, &state.query);
 	let search = {
 		let state = screen.state;
-		TextInput()
-			.keyboard(Keyboard::Text)
-			.value(screen.state.with(|state| state.query.clone()))
-			.on_change(move |text| {
-				let text = text.to_owned();
-				state.update(|state| state.query = text);
-			})
+		View()
+			.class("w-full flex-row items-center gap-2 rounded-lg border px-3")
+			.class(crate::theme::BORDER_CONTROL)
+			.class(crate::theme::BG_PAPER)
+			.child(Icon::Search.draw("size-5 shrink-0", crate::theme::INK_3))
+			.child(
+				TextInput()
+					.keyboard(Keyboard::Text)
+					.aria_label(En.payees_search())
+					.placeholder(En.payees_search())
+					.class("min-h-11 min-w-0 flex-1")
+					.value(screen.state.with(|state| state.query.clone()))
+					.on_change(move |text| {
+						let text = text.to_owned();
+						state.update(|state| state.query = text);
+					}),
+			)
 	};
 	let count = (!state.query.trim().is_empty()).then(|| {
 		Text(En.payees_search_count(shown.len() as i64))
@@ -485,85 +501,144 @@ fn list(screen: &Screen, state: &State) -> Element {
 	};
 	View()
 		.class("w-full gap-3")
-		.child(labeled_editor(En.payees_search(), search, 17))
+		.child(search)
 		.children(count)
 		.child(rows)
 }
 
+/// A payee's first letter on a small tile in its own hue.
+fn avatar(name: &str) -> Element {
+	let (fill, ink) = crate::theme::hue_for(name).badge();
+	let initial = name
+		.trim()
+		.chars()
+		.next()
+		.map(|c| c.to_uppercase().to_string())
+		.unwrap_or_default();
+	View()
+		.aria_hidden(true)
+		.class("size-10 shrink-0 items-center justify-center rounded-lg")
+		.class(tone_class("bg", fill))
+		.child(
+			Text(initial)
+				.class("text-base font-bold")
+				.class(tone_class("text", ink)),
+		)
+}
+
 fn row(screen: &Screen, state: &State, payee: &(String, String)) -> Element {
 	let (id, name) = payee.clone();
-	let default = state.rule(&id).map(|rule| {
-		let category = state
-			.categories
-			.name(&rule.envelope_id)
-			.unwrap_or(En.rules_unknown_category());
-		let text = if rule.enabled {
-			En.payees_default(category)
-		} else {
-			format!("{} · {}", En.payees_default(category), En.rules_disabled())
-		};
-		Text(text).class("text-sm").class(crate::theme::TEXT_INK_2)
-	});
-	let wait = state.busy.then_some(En.payees_wait());
-	let act = |label: &str, aria: String, sheet: Sheet| {
+	let default = match state.rule(&id) {
+		Some(rule) => {
+			let category = state
+				.categories
+				.name(&rule.envelope_id)
+				.unwrap_or(En.rules_unknown_category());
+			let (fill, ink) = crate::theme::hue_for(category).badge();
+			let words = if rule.enabled {
+				En.payees_default(category)
+			} else {
+				format!("{} · {}", En.payees_default(category), En.rules_disabled())
+			};
+			Text(words)
+				.class("self-start rounded-md px-2 py-0.5 text-[0.8125rem] font-semibold")
+				.class(tone_class("bg", fill))
+				.class(tone_class("text", ink))
+		}
+		None => Text(En.payees_no_default())
+			.class("text-sm")
+			.class(crate::theme::TEXT_INK_2),
+	};
+	let open = {
 		let screen = screen.clone();
-		calm::action(label.to_owned())
-			.aria_label(aria)
-			.unavailable(wait)
-			.on_press(move || screen.open(Some(sheet.clone())))
+		let (id, name) = (id.clone(), name.clone());
+		move || {
+			screen.open(Some(Sheet::Actions {
+				id: id.clone(),
+				name: name.clone(),
+			}))
+		}
 	};
 	View()
 		.role(Role::ListItem)
 		.test_id(format!("payee-{id}"))
-		.class("relative w-full flex-row flex-wrap items-center gap-x-4 gap-y-1 py-2")
+		.class("relative w-full flex-row items-center gap-3 py-2.5")
 		.child(calm::row_rule(Rule::Light))
+		.child(avatar(&name))
 		.child(
 			View()
-				.class("min-w-0 flex-1 gap-0.5")
-				.child(Text(name.clone()).class("text-base font-bold"))
-				.children(default),
+				.class("min-w-0 flex-1 gap-1")
+				.child(Text(name.clone()).class("w-full text-base font-bold"))
+				.child(default),
 		)
 		.child(
-			View()
-				.class("flex-row flex-wrap items-center gap-x-1")
-				.child(act(
-					En.rules_category(),
-					En.payees_default_for(&name),
-					Sheet::Default {
-						id: id.clone(),
-						name: name.clone(),
-					},
-				))
-				.child(act(
-					En.payees_rename(),
-					En.payees_rename_named(&name),
-					Sheet::Rename {
-						id: id.clone(),
-						name: name.clone(),
-						text: name.clone(),
-					},
-				))
-				.child(act(
-					En.payees_merge(),
-					En.payees_merge_named(&name),
-					Sheet::Merge {
-						id: id.clone(),
-						name: name.clone(),
-						target: None,
-					},
-				))
-				.child(
-					act(
-						En.payees_delete(),
-						En.payees_delete_named(&name),
-						Sheet::Delete {
-							id: id.clone(),
-							name: name.clone(),
-						},
-					)
-					.class(crate::theme::TEXT_OVERSPENT_PEN),
-				),
+			ledger_layout::icon_button(&En.payees_actions_for(&name), Icon::More)
+				.unavailable(state.busy.then_some(En.payees_wait()))
+				.on_press(open),
 		)
+}
+
+/// The things one payee can have done to it, one per line.
+fn actions(screen: &Screen, state: &State, id: &str, name: &str) -> Element {
+	let wait = state.busy.then_some(En.payees_wait());
+	let act = |label: &str, aria: String, sheet: Sheet, danger: bool| {
+		let screen = screen.clone();
+		Pressable(aria)
+			.class("min-h-12 w-full flex-row items-center rounded-lg px-3")
+			.class(crate::theme::HOVER_BG_MIST)
+			.unavailable(wait)
+			.child(
+				Text(label.to_owned())
+					.class("text-base font-semibold")
+					.class(if danger {
+						crate::theme::TEXT_OVERSPENT_PEN
+					} else {
+						crate::theme::TEXT_BALLPOINT
+					}),
+			)
+			.on_press(move || screen.open(Some(sheet.clone())))
+	};
+	let (id, name) = (id.to_owned(), name.to_owned());
+	View()
+		.class("w-full gap-1")
+		.child(act(
+			En.rules_category(),
+			En.payees_default_for(&name),
+			Sheet::Default {
+				id: id.clone(),
+				name: name.clone(),
+			},
+			false,
+		))
+		.child(act(
+			En.payees_rename(),
+			En.payees_rename_named(&name),
+			Sheet::Rename {
+				id: id.clone(),
+				name: name.clone(),
+				text: name.clone(),
+			},
+			false,
+		))
+		.child(act(
+			En.payees_merge(),
+			En.payees_merge_named(&name),
+			Sheet::Merge {
+				id: id.clone(),
+				name: name.clone(),
+				target: None,
+			},
+			false,
+		))
+		.child(act(
+			En.payees_delete(),
+			En.payees_delete_named(&name),
+			Sheet::Delete {
+				id: id.clone(),
+				name: name.clone(),
+			},
+			true,
+		))
 }
 
 fn buttons(screen: &Screen, primary: Element, reason: Option<String>, cancel: &str) -> Element {
@@ -705,6 +780,22 @@ fn sheet_for(screen: &Screen, state: &State, sheet: Sheet) -> Element {
 				.child(Text(En.payees_delete_confirm(&name)).class("text-base"))
 				.child(buttons(screen, confirm, wait.clone(), En.payees_keep()));
 			(title, ledger_layout::Form::Dialog, body)
+		}
+		Sheet::Actions { id, name } => {
+			let body = View()
+				.class("gap-3")
+				.child(
+					View()
+						.class("flex-row items-center gap-3")
+						.child(avatar(&name))
+						.child(calm::sheet_title(&name)),
+				)
+				.child(actions(screen, state, &id, &name))
+				.child(calm::action(En.payees_cancel()).on_press({
+					let close = close.clone();
+					move || close.open(None)
+				}));
+			(name.clone(), ledger_layout::Form::Dialog, body)
 		}
 		Sheet::Default { id, name } => {
 			let current = state.rule(&id).map(|rule| rule.envelope_id.clone());

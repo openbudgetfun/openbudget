@@ -1,4 +1,4 @@
-//! Privacy mode on this device: the Money guide's loop runs here.
+//! Privacy mode on this device: the Money Guide's loop runs here.
 //!
 //! Each question is sealed in the browser, by Tinfoil's SDK, to an enclave
 //! whose hardware report and published code were checked first. OpenBudget's
@@ -162,7 +162,7 @@ pub(crate) fn relay(status: &PrivateAiStatus) -> Result<(String, String), Proble
 	Ok(status.relay_urls(&origin))
 }
 
-/// Whether the Money guide reads privacy mode's status when it opens.
+/// Whether the Money Guide reads privacy mode's status when it opens.
 /// Tests opt in, so the many that never touch privacy mode keep their exact
 /// requests.
 #[allow(clippy::needless_return)]
@@ -940,7 +940,7 @@ mod tests {
 		}))
 		.unwrap();
 		let guide: PrivateGuide = serde_json::from_value(json!({
-			"systemMessagesJson": json!([{"role": "system", "content": "You are the Money guide."}]).to_string(),
+			"systemMessagesJson": json!([{"role": "system", "content": "You are the Money Guide."}]).to_string(),
 			"toolsJson": "[]",
 			"canPropose": true,
 			"model": "deepseek-v4-1-flash"

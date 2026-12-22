@@ -33,6 +33,7 @@ use crate::components::sketch::SketchButton;
 use crate::components::sketch::SketchPrimary;
 use crate::components::sketch::labeled_editor;
 use crate::navigation;
+use leptoskit_skribble::ink::tone_class;
 use crate::routes::Accounts;
 use crate::routes::Login;
 use crate::routes::Navigation;
@@ -704,16 +705,81 @@ fn choice_row(
 		.on_press(on_press)
 }
 
+/// One app to move from, as a card: its first letter on a tile in its own
+/// hue, its name, what it takes, and the one line that says how.
+fn source_card(source: DataImportSource, on_press: impl Fn() + Send + Sync + 'static) -> Element {
+	let name = app_name(source);
+	let hue = crate::theme::hue_for(&name);
+	let (fill, ink) = hue.badge();
+	let kind = match source {
+		DataImportSource::YnabApi => En.data_import_kind_link(),
+		DataImportSource::OtherCsv => En.data_import_kind_csv(),
+		_ => En.data_import_kind_file(),
+	};
+	let initial = name.chars().next().map(|c| c.to_string()).unwrap_or_default();
+	Pressable(name.clone())
+		.class(BODY)
+		.class("min-h-24 w-full flex-row items-start gap-3 rounded-xl border px-3 py-3 min-[600px]:w-[48%] min-[600px]:grow min-[1100px]:w-[31%]")
+		.class(crate::theme::BORDER_RULE)
+		.class(crate::theme::HOVER_BG_MIST)
+		.child(
+			View()
+				.aria_hidden(true)
+				.class("size-10 shrink-0 items-center justify-center rounded-lg")
+				.class(tone_class("bg", fill))
+				.child(Text(initial).class("text-lg font-bold").class(tone_class("text", ink))),
+		)
+		.child(
+			View()
+				.class("min-w-0 flex-1 gap-1")
+				.child(
+					View()
+						.class("w-full flex-row flex-wrap items-center gap-1.5")
+						.child(Text(name).class("text-base font-bold"))
+						.child(
+							Text(kind)
+								.class("rounded-md px-1.5 py-0.5 text-[0.8125rem] font-semibold")
+								.class(tone_class("bg", fill))
+								.class(tone_class("text", ink)),
+						),
+				)
+				.child(hint(app_hint(source))),
+		)
+		.child(calm::chevron())
+		.on_press(on_press)
+}
+
 fn choose(screen: &Screen, state: &State) -> Element {
+	let card = |source: DataImportSource| {
+		let screen = screen.clone();
+		source_card(source, move || screen.choose(source))
+	};
 	let apps = View()
-		.role(Role::List)
-		.aria_label(En.data_import_choose_heading().to_owned())
-		.children(SOURCES.into_iter().map(|source| {
-			let screen = screen.clone();
-			choice_row(app_name(source), Some(app_hint(source)), move || {
-				screen.choose(source)
-			})
-		}));
+		.class("w-full gap-5")
+		.child(
+			View()
+				.role(Role::List)
+				.aria_label(En.data_import_choose_heading().to_owned())
+				.class("w-full flex-row flex-wrap gap-3")
+				.children(
+					SOURCES
+						.into_iter()
+						.filter(|source| *source != DataImportSource::Xero)
+						.map(card),
+				),
+		)
+		.child(
+			View()
+				.class("w-full gap-2")
+				.child(calm::section_heading(En.data_import_business_heading()))
+				.child(
+					View()
+						.role(Role::List)
+						.aria_label(En.data_import_business_heading().to_owned())
+						.class("w-full flex-row flex-wrap gap-3")
+						.child(card(DataImportSource::Xero)),
+				),
+		);
 	let earlier = (!state.history.is_empty()).then(|| {
 		View()
 			.class("gap-1")

@@ -19,6 +19,7 @@ use crate::components::calm::{self, Rule};
 use crate::components::calm_forms;
 use crate::components::charts::{Band, BarChart, Bars, LineChart, Marker, Series, Stroke};
 use crate::components::entry_form;
+use crate::components::ledger_icons::Icon;
 use crate::components::planning::{
 	self, Run, ScreenBase, hint, months_words as years_and_months, optional_money, optional_rate,
 	parse_whole_i32 as whole, percent_text, required_money,
@@ -506,13 +507,13 @@ pub fn Page(route: &WhatIf, navigation: &Navigation) -> Element {
 		let tab = form.tab;
 		let sig = screen.form;
 		let options = [
-			(Tab::Home, "A home"),
-			(Tab::Car, "A car"),
-			(Tab::Project, "Projects"),
-			(Tab::Purchase, "Purchases"),
+			(Tab::Home, "A home", Icon::House, crate::theme::SKY),
+			(Tab::Car, "A car", Icon::Car, crate::theme::SUN),
+			(Tab::Project, "Projects", Icon::Hammer, crate::theme::TEAL),
+			(Tab::Purchase, "Purchases", Icon::Bag, crate::theme::PINK),
 		]
-		.map(|(value, label)| {
-			calm_forms::choice(label, tab == value)
+		.map(|(value, label, icon, hue)| {
+			calm_forms::choice_tile(label, icon, hue, tab == value)
 				.aria_label(format!("Plan for {label}"))
 				.on_press(move || {
 					sig.update(|f| {
@@ -529,7 +530,7 @@ pub fn Page(route: &WhatIf, navigation: &Navigation) -> Element {
 		};
 		(
 			tab,
-			planning::labelled_wrap_radios("What are you planning?", options),
+			planning::labelled_tiles("What are you planning?", options.into_iter().collect()),
 			form_view,
 			form.problem.clone().map(entry_form::error_text),
 		)
@@ -634,6 +635,26 @@ fn form_field(
 }
 
 #[inline(never)]
+#[allow(clippy::too_many_arguments)]
+fn money_field(
+	state: RwSignal<FormState>,
+	label: &str,
+	value: &str,
+	currency: &str,
+	example: &str,
+	keyboard: Keyboard,
+	seed: i64,
+	set: fn(&mut FormState, String),
+) -> Element {
+	planning::money_input(label, value, currency, example, keyboard, seed, move |text| {
+		state.update(|f| {
+			set(f, text);
+			f.problem = None;
+		});
+	})
+}
+
+#[inline(never)]
 fn car_row_field(
 	state: RwSignal<FormState>,
 	index: usize,
@@ -659,6 +680,10 @@ fn home_form(screen: &Screen, form: &HomeForm, uk: bool) -> Element {
 	let f = |label: &str, val: &str, kb: Keyboard, seed: i64, set: fn(&mut FormState, String)| {
 		form_field(sig, label, val, kb, seed, set)
 	};
+	let currency = screen.base.currency.clone();
+	let m = |label: &str, val: &str, example: &str, seed: i64, set: fn(&mut FormState, String)| {
+		money_field(sig, label, val, &currency, example, amount, seed, set)
+	};
 	let repayment = [
 		(
 			MortgageRepayment::Repayment,
@@ -676,7 +701,7 @@ fn home_form(screen: &Screen, form: &HomeForm, uk: bool) -> Element {
 			.on_press(move || sig.update(|f| f.home.repayment = value))
 	});
 	let buyer = [
-		(HomeBuyerType::FirstTime, "My first home"),
+		(HomeBuyerType::FirstTime, "First-time buyer"),
 		(HomeBuyerType::Mover, "Moving home"),
 		(HomeBuyerType::Additional, "Another property"),
 	]
@@ -686,8 +711,10 @@ fn home_form(screen: &Screen, form: &HomeForm, uk: bool) -> Element {
 	});
 	let mut view = View()
 		.class("w-full gap-4")
-		.child(f("Price", &form.price, amount, 11, |f, v| f.home.price = v))
-		.child(f("Deposit", &form.deposit, amount, 12, |f, v| f.home.deposit = v))
+		.child(planning::pair(
+			m("Price", &form.price, "350,000", 11, |f, v| f.home.price = v),
+			m("Deposit", &form.deposit, "35,000", 12, |f, v| f.home.deposit = v),
+		))
 		.child(planning::pair(
 			f("Mortgage term in years", &form.years, Keyboard::Number, 13, |f, v| f.home.years = v),
 			f("Fixed for years", &form.fixed_years, Keyboard::Number, 14, |f, v| {
@@ -699,7 +726,7 @@ fn home_form(screen: &Screen, form: &HomeForm, uk: bool) -> Element {
 			Some("Leave it blank to use a typical rate for your deposit. A typical rate is not an offer."),
 		))
 		.child(planning::labelled_radios("How it’s paid back", repayment))
-		.child(planning::labelled_choices("Who’s buying", buyer));
+		.child(planning::labelled_choices("Buyer type", buyer));
 	if uk {
 		let regions = [
 			(Some("GB-ENG-NI"), "England or Northern Ireland"),
@@ -736,9 +763,11 @@ fn home_form(screen: &Screen, form: &HomeForm, uk: bool) -> Element {
 			));
 	}
 	view.child(calm::section_heading("Optional: if your accounts don’t show it"))
-		.child(f("Rent you’d stop paying each month", &form.rent, amount, 16, |f, v| f.home.rent = v))
-		.child(f("Take-home pay each month", &form.take_home, amount, 17, |f, v| f.home.take_home = v))
-		.child(f("Yearly income before tax", &form.gross, amount, 18, |f, v| f.home.gross = v))
+		.child(m("Rent you’d stop paying each month", &form.rent, "", 16, |f, v| f.home.rent = v))
+		.child(planning::pair(
+			m("Take-home pay each month", &form.take_home, "", 17, |f, v| f.home.take_home = v),
+			m("Yearly income before tax", &form.gross, "", 18, |f, v| f.home.gross = v),
+		))
 }
 
 fn car_form(screen: &Screen, form: &CarForm) -> Element {
