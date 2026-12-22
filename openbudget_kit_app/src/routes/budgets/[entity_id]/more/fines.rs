@@ -313,7 +313,9 @@ pub fn Page(route: &FinesAndFees, navigation: &Navigation) -> Element {
 				)
 				.child(
 					View()
-						.class("flex-row flex-wrap items-center gap-3 pr-1")
+						// A phone's full-width Scan needs a full-width row to
+						// measure against, or it runs past the column.
+						.class("w-full flex-row flex-wrap items-center gap-3 pr-1 min-[600px]:w-auto")
 						.child(guide)
 						.children((!state.notices.is_empty()).then_some(scan)),
 				),
