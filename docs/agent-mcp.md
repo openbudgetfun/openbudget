@@ -279,12 +279,12 @@ investment returns are the model's stated assumptions.
 
 A view answers one question and expires. When the person wants something to keep and use in OpenBudget, such as a tracker, a calculator or a button that tops up an envelope, an AI app makes a [widget](widgets.md):
 
-| Tool               | Level   | What it does                                                                                                                                               |
-| ------------------ | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `get_widget_guide` | read    | The grammar: what a widget can read, its components, and what its buttons can ask for.                                                                     |
-| `list_widgets`     | read    | The widgets the person keeps in a budget, or one in full with `widgetId`. Widgets added from the gallery are only counted, because strangers wrote them.   |
-| `create_widget`    | propose | Checks a widget, saves it and puts it on a dashboard. A widget that fails the checks comes back with what to fix.                                          |
-| `update_widget`    | propose | Replaces one of the person's widgets. It needs the revision that was read, and the earlier version is kept.                                                |
+| Tool               | Level   | What it does                                                                                                                                             |
+| ------------------ | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `get_widget_guide` | read    | The grammar: what a widget can read, its components, and what its buttons can ask for.                                                                   |
+| `list_widgets`     | read    | The widgets the person keeps in a budget, or one in full with `widgetId`. Widgets added from the gallery are only counted, because strangers wrote them. |
+| `create_widget`    | propose | Checks a widget, saves it and puts it on a dashboard. A widget that fails the checks comes back with what to fix.                                        |
+| `update_widget`    | propose | Replaces one of the person's widgets. It needs the revision that was read, and the earlier version is kept.                                              |
 
 The result never carries the person's figures. Creating a widget changes no money, and its buttons change nothing until the person confirms in OpenBudget, so `propose` is enough.
 

@@ -43,18 +43,18 @@ serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["raw_value"] }
 serde_urlencoded = "0.7"
 sha2 = "0.10"
+sha3 = { version = "0.10", default-features = false }
 solana_kit_associated_token_account = { workspace = true, features = ["crypto"] }
 solana_kit_core = { workspace = true, features = ["crypto"] }
 solana_kit_subscriptions = { workspace = true, features = ["pda"] }
 solana_kit_token = { workspace = true }
-zip = { version = "9.10", default-features = false, features = ["deflate-flate2"] }
-sha3 = { version = "0.10", default-features = false }
 thiserror = "2"
 tokio = { version = "1", features = ["process", "io-util", "net", "rt", "sync", "time"] }
 tower = { version = "0.5", features = ["util"] }
 ttf-parser = { version = "0.25", default-features = false, features = ["std"] }
 url = "2"
 uuid = { version = "1", features = ["serde", "v4"] }
+zip = { version = "9.10", default-features = false, features = ["deflate-flate2"] }
 
 [target.'cfg(unix)'.dependencies]
 rlimit = "0.11"

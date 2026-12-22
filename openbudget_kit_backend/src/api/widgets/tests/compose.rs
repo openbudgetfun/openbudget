@@ -13,6 +13,17 @@ use crate::api::guide::transport;
 
 pub(super) async fn home(replies: &[&str]) -> (Home, Arc<ScriptedTransport>) {
 	let home = Home::new().await;
+	subscribe(&home).await;
+	let script = ScriptedTransport::new(replies.iter().map(|reply| text_response(reply)).collect());
+	transport::install(
+		&home.world.state,
+		Arc::clone(&script) as Arc<dyn transport::GuideTransport>,
+	);
+	(home, script)
+}
+
+/// Gives the owner the plan that includes the built-in AI.
+pub(super) async fn subscribe(home: &Home) {
 	NewEntitlement {
 		user_id: home.world.owner.1,
 		source: "stripe".into(),
@@ -26,12 +37,6 @@ pub(super) async fn home(replies: &[&str]) -> (Home, Arc<ScriptedTransport>) {
 	.insert(&home.world.state.db)
 	.await
 	.unwrap();
-	let script = ScriptedTransport::new(replies.iter().map(|reply| text_response(reply)).collect());
-	transport::install(
-		&home.world.state,
-		Arc::clone(&script) as Arc<dyn transport::GuideTransport>,
-	);
-	(home, script)
 }
 
 fn request(home: &Home, text: &str) -> Value {

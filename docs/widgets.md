@@ -10,13 +10,13 @@ The rule everything here follows: **an AI writes widgets, and only a person chan
 
 A widget is a `WidgetSpec`:
 
-| Part       | What it is                                                                                                                                                                                            |
-| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `title`    | Up to 60 characters.                                                                                                                                                                                  |
-| `summary`  | What it is for, in a sentence.                                                                                                                                                                        |
-| `source`   | An Agent UI document: text and components from [`leptoskit_agent_ui`](https://github.com/leptoskit/leptoskit/tree/main/crates/leptoskit_agent_ui), bound to the figures below. Up to 16 KB.            |
-| `queries`  | Up to six named reads, such as `{"pots": {"from": "envelopes", "show": "overspent"}}`. The sources are listed in [`data.rs`](../crates/widgets/src/data.rs).                                           |
-| `settings` | Up to six things the person chooses for themselves, such as which envelope it follows. A query uses one as `$pot`.                                                                                    |
+| Part       | What it is                                                                                                                                                                                  |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `title`    | Up to 60 characters.                                                                                                                                                                        |
+| `summary`  | What it is for, in a sentence.                                                                                                                                                              |
+| `source`   | An Agent UI document: text and components from [`leptoskit_agent_ui`](https://github.com/leptoskit/leptoskit/tree/main/crates/leptoskit_agent_ui), bound to the figures below. Up to 16 KB. |
+| `queries`  | Up to six named reads, such as `{"pots": {"from": "envelopes", "show": "overspent"}}`. The sources are listed in [`data.rs`](../crates/widgets/src/data.rs).                                |
+| `settings` | Up to six things the person chooses for themselves, such as which envelope it follows. A query uses one as `$pot`.                                                                          |
 
 It holds no figures, names or ids, so the same widget works in anyone's budget.
 
@@ -63,10 +63,10 @@ Adding makes a copy. The person sends back the hash of what they looked at, so w
 
 `OPENBUDGET_GALLERY` sets how sharing works:
 
-| Value    | What happens                                                       |
-| -------- | ------------------------------------------------------------------ |
-| unset    | An entry that passes the checks is listed at once.                 |
-| `review` | An entry that passes the checks waits until it is approved.        |
+| Value    | What happens                                                        |
+| -------- | ------------------------------------------------------------------- |
+| unset    | An entry that passes the checks is listed at once.                  |
+| `review` | An entry that passes the checks waits until it is approved.         |
 | `off`    | Nobody can share, and only the widgets that ship with it are shown. |
 
 Entries that wait have the status `held`. To look at them, and to approve or remove one:
@@ -88,8 +88,17 @@ The twelve widgets that ship with OpenBudget are in [`starters.rs`](../crates/wi
 
 ## Tests
 
-| What                                                                                       | Where                                                       |
-| ------------------------------------------------------------------------------------------ | ----------------------------------------------------------- |
-| The grammar, the guide's examples and hostile documents                                    | `cargo test -p openbudget-widgets --all-features`           |
-| Figures, changes, sharing, the builder, the Money guide and MCP, through the whole router   | `cargo test -p openbudget_kit_backend --lib api::widgets`   |
-| The screens, and every starter drawn in full at phone and desktop widths                   | `cargo test -p openbudget_kit_app --lib widget`             |
+| What                                                                                      | Where                                                     |
+| ----------------------------------------------------------------------------------------- | --------------------------------------------------------- |
+| The grammar, the guide's examples and hostile documents                                   | `cargo test -p openbudget-widgets --all-features`         |
+| Figures, changes, sharing, the builder, the Money guide and MCP, through the whole router | `cargo test -p openbudget_kit_backend --lib api::widgets` |
+| The screens, and every starter drawn in full at phone and desktop widths                  | `cargo test -p openbudget_kit_app --lib widget`           |
+| Two people using widgets in Chromium, on a phone and a desktop, light and dark            | `node tools/widgets/browser.mjs`                          |
+| Whether a real model can write what people describe                                       | `api::widgets::tests::live`, run by hand                  |
+
+The last two are not part of CI. `tools/widgets/people.mjs` makes the two people for the browser run, on a disposable database. The live test needs a model key and costs a few cents:
+
+```bash
+OPENCODE_ZEN_API_KEY=… cargo test -p openbudget_kit_backend --lib \
+  api::widgets::tests::live -- --ignored --nocapture
+```

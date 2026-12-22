@@ -8,6 +8,7 @@ mod edits;
 mod figures;
 mod gallery;
 mod keeping;
+mod live;
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -39,6 +40,12 @@ struct Home {
 impl Home {
 	/// The people and an empty budget.
 	async fn empty() -> Self {
+		Self::asking("zen-test-key").await
+	}
+
+	/// As [`Home::empty`], with the key the AI is asked with.
+	async fn asking(key: &str) -> Self {
+		let key = key.to_owned();
 		let gallery: Arc<Mutex<Option<&'static str>>> = Arc::default();
 		let setting = Arc::clone(&gallery);
 		let state = BackendState::new_with_providers(
@@ -47,7 +54,7 @@ impl Home {
 			b"synthetic-widget-key",
 			None,
 			move |name| match name {
-				"OPENCODE_ZEN_API_KEY" => Some("zen-test-key".to_owned()),
+				"OPENCODE_ZEN_API_KEY" => Some(key.clone()),
 				super::gallery::SETTING => setting.lock().unwrap().map(str::to_owned),
 				_ => None,
 			},
@@ -65,7 +72,12 @@ impl Home {
 	}
 
 	async fn new() -> Self {
-		let mut home = Self::empty().await;
+		Self::empty().await.filled().await
+	}
+
+	/// The budget the tests read, in place of an empty one.
+	async fn filled(self) -> Self {
+		let mut home = self;
 		let budget = home.budget();
 		let day = chrono::Utc.with_ymd_and_hms(2026, 4, 1, 0, 0, 0).unwrap();
 		for (currency, rate) in [("GBP", "0.8"), ("EUR", "0.9")] {
