@@ -16,16 +16,16 @@
 # The Rust release that builds the app. `1` is the latest stable; pin one,
 # such as 1.96, to build the same way every time.
 ARG RUST_VERSION=1.98.0
-# The leptoskit CLI that builds the app. Keep it in step with the `leptoskit`
-# version in Cargo.toml.
-ARG LEPTOSKIT_VERSION=0.5.1
+# The LeptosKit commit whose CLI builds the app. Keep it the same as `rev` under
+# `[patch.crates-io]` in Cargo.toml.
+ARG LEPTOSKIT_REV=0d53b7f37348cf7c54abb6d946279fb537a90e95
 # binaryen's wasm-opt shrinks the release client.
 ARG BINARYEN_VERSION=132
 # esbuild minifies the release client's JavaScript.
 ARG ESBUILD_VERSION=0.27.2
 
 FROM rust:${RUST_VERSION}-bookworm AS build
-ARG LEPTOSKIT_VERSION
+ARG LEPTOSKIT_REV
 ARG BINARYEN_VERSION
 RUN curl --fail --silent --show-error --location --retry 5 --retry-all-errors \
       --output /tmp/binaryen.tar.gz \
@@ -47,7 +47,8 @@ RUN case "$(uname -m)" in \
  && mv /opt/package "/opt/esbuild-${ESBUILD_VERSION}" \
  && rm /tmp/esbuild.tgz \
  && ln -s "/opt/esbuild-${ESBUILD_VERSION}/bin/esbuild" /usr/local/bin/esbuild
-RUN cargo install leptoskit_cli --version "${LEPTOSKIT_VERSION}" --locked
+RUN cargo install leptoskit_cli --locked \
+      --git https://github.com/leptoskit/leptoskit --rev "${LEPTOSKIT_REV}"
 WORKDIR /src
 # The toolchain file picks the toolchain everything below uses.
 COPY rust-toolchain.toml ./
