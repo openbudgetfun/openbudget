@@ -20,7 +20,6 @@ use crate::theme::BG_CONTROL;
 use crate::theme::BG_PAPER;
 use crate::theme::BG_RULE;
 use crate::theme::BODY;
-use crate::theme::BORDER_RULE;
 use crate::theme::DISPLAY;
 use crate::theme::FIGURES;
 use crate::theme::FUNDED_PEN;
@@ -847,17 +846,14 @@ pub(crate) fn previews(hue: crate::theme::Hue, previews: &[Preview]) -> Element 
 		.collect();
 	let cards = previews.iter().enumerate().map(|(index, (icon, name, line))| {
 		let tint = others[(index * 2 + 1) % others.len()];
-		let (wash, pen) = tint.badge();
-		View()
-			.class("min-w-0 flex-row items-start gap-3 rounded-xl border-2 px-4 py-3 min-[900px]:flex-1")
-			.class(BORDER_RULE)
-			.class(BG_PAPER)
+		let face = View()
+			.class("w-full flex-row items-start gap-3 px-4 py-3")
 			.child(
 				View()
 					.class("size-10 shrink-0 items-center justify-center rounded-xl")
-					.class(tone_class("bg", wash))
+					.class(BG_PAPER)
 					.aria_hidden(true)
-					.child(icon.draw("size-5", pen)),
+					.child(icon.draw("size-5", tint.pen)),
 			)
 			.child(
 				View()
@@ -869,7 +865,17 @@ pub(crate) fn previews(hue: crate::theme::Hue, previews: &[Preview]) -> Element 
 							.class(crate::theme::LARGE_LEADING)
 							.class(TEXT_INK_2),
 					),
-			)
+			);
+		// Drawn cards like the rest of the screen; side by side they share
+		// one height.
+		let seed = 91 + index as i64;
+		View()
+			.class("min-w-0 min-[900px]:flex-1")
+			.child(if crate::navigation::full_sidebar_width() {
+				crate::components::sketch::tall_sticker(tint, seed, face)
+			} else {
+				crate::components::sketch::sticker(tint, seed, face)
+			})
 	});
 	View()
 		.class("w-full max-w-4xl gap-3")
@@ -878,7 +884,7 @@ pub(crate) fn previews(hue: crate::theme::Hue, previews: &[Preview]) -> Element 
 				.class("text-sm font-bold tracking-wide")
 				.class(TEXT_INK_2),
 		)
-		.child(View().class("gap-3 min-[900px]:flex-row").children(cards))
+		.child(View().class("gap-4 min-[900px]:flex-row min-[900px]:items-stretch").children(cards))
 }
 
 /// A choice drawn as a sticker card in its name's hue: a badge with `icon`,
