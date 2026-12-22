@@ -2453,12 +2453,12 @@ fn detail(
 					"Category",
 					category.unwrap_or_else(|| "Not set".to_owned()),
 				))
-				.child(fact(
-					"Payee",
+				// Without a payee, the title already names who is paid.
+				.children(
 					snapshot
 						.payee(row.payee_id.as_deref())
-						.map_or_else(|| "Not set".to_owned(), str::to_owned),
-				))
+						.map(|payee| fact("Payee", payee.to_owned())),
+				)
 				.children(
 					row.memo
 						.as_deref()
