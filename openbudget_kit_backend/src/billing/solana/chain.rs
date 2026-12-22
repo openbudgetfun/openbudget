@@ -10,6 +10,11 @@
 //! the stored signature up.
 
 use async_trait::async_trait;
+use solana_kit_core::Address;
+use solana_kit_core::Hash;
+use solana_kit_core::transaction::Transaction;
+
+use super::accounts::WalletAccounts;
 
 /// The decoded state of one on-chain subscription delegation.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -20,8 +25,11 @@ pub struct SubscriptionSnapshot {
 	/// The plan is active, uses the configured mint, has the delegation's
 	/// terms and has not ended.
 	pub plan_active: bool,
-	/// The delegation has not expired.
+	/// The subscriber has not cancelled it.
 	pub subscription_active: bool,
+	/// The program would let one more payment through now. It allows one per
+	/// period, counted from when the wallet subscribed.
+	pub period_open: bool,
 	pub amount_base_units: u64,
 	pub period_seconds: i64,
 }
@@ -47,6 +55,13 @@ pub struct PreparedTransfer {
 	pub last_valid_block_height: u64,
 }
 
+/// A recent blockhash and the last block height it is valid at.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Blockhash {
+	pub hash: Hash,
+	pub last_valid_block_height: u64,
+}
+
 /// What the chain says about a signed transfer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TransferStatus {
@@ -65,7 +80,7 @@ pub enum TransferStatus {
 #[error("solana chain call failed: {0}")]
 pub struct ChainError(pub String);
 
-/// Reads subscriptions and charges them.
+/// Reads subscriptions, submits what wallets approve, and charges them.
 #[async_trait]
 pub trait SolanaBillingChain: Send + Sync {
 	/// Fetches and decodes the subscription delegation at
@@ -74,6 +89,16 @@ pub trait SolanaBillingChain: Send + Sync {
 		&self,
 		subscription_address: &str,
 	) -> Result<Option<SubscriptionSnapshot>, ChainError>;
+
+	/// Reads everything that decides what `wallet` has to approve.
+	async fn wallet_accounts(&self, wallet: &Address) -> Result<WalletAccounts, ChainError>;
+
+	/// A blockhash for a transaction a wallet is about to sign.
+	async fn latest_blockhash(&self) -> Result<Blockhash, ChainError>;
+
+	/// Submits a transaction a wallet signed and waits for its outcome.
+	/// `Err` means the outcome is unknown.
+	async fn send_signed(&self, transaction: &Transaction) -> Result<TransferStatus, ChainError>;
 
 	/// The address that receives each period's charge and signs it.
 	fn collector_address(&self) -> String;
@@ -114,6 +139,10 @@ pub(crate) mod fake {
 	/// extended to model uncertain submissions.
 	pub(crate) struct FakeChain {
 		pub(crate) subscriptions: Mutex<HashMap<String, SubscriptionSnapshot>>,
+		/// What `wallet_accounts` answers for every wallet.
+		pub(crate) accounts: Mutex<WalletAccounts>,
+		/// The signature of every wallet transaction submitted.
+		pub(crate) approvals: Mutex<Vec<String>>,
 		/// Every signed transaction, by signature.
 		pub(crate) prepared: Mutex<Vec<(String, TransferRequest)>>,
 		/// Transfers that moved money, by signature. A signature lands once.
@@ -133,6 +162,8 @@ pub(crate) mod fake {
 		fn default() -> Self {
 			Self {
 				subscriptions: Mutex::default(),
+				accounts: Mutex::default(),
+				approvals: Mutex::default(),
 				prepared: Mutex::default(),
 				landed: Mutex::default(),
 				send_mode: Mutex::new(SendMode::Confirm),
@@ -231,6 +262,32 @@ pub(crate) mod fake {
 				.unwrap()
 				.get(subscription_address)
 				.cloned())
+		}
+
+		async fn wallet_accounts(&self, _wallet: &Address) -> Result<WalletAccounts, ChainError> {
+			if let Some(error) = self.fetch_error.lock().unwrap().clone() {
+				return Err(ChainError(error));
+			}
+			Ok(self.accounts.lock().unwrap().clone())
+		}
+
+		async fn latest_blockhash(&self) -> Result<Blockhash, ChainError> {
+			Ok(Blockhash {
+				hash: Hash::from_bytes([7; 32]),
+				last_valid_block_height: 1_000,
+			})
+		}
+
+		async fn send_signed(&self, transaction: &Transaction) -> Result<TransferStatus, ChainError> {
+			let signature = transaction.signatures()[0].expect("a signed transaction");
+			self.approvals.lock().unwrap().push(signature.to_string());
+			match *self.send_mode.lock().unwrap() {
+				SendMode::Confirm => Ok(TransferStatus::Confirmed),
+				SendMode::Fail => Ok(TransferStatus::Failed),
+				SendMode::LandThenTimeout | SendMode::TimeoutBeforeLanding => {
+					Err(ChainError("confirmation timed out".into()))
+				}
+			}
 		}
 
 		fn collector_address(&self) -> String {

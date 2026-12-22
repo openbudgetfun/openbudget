@@ -210,8 +210,20 @@ struct Page {
 	store: RwSignal<Store>,
 	choice: RwSignal<Plan>,
 	running: RwSignal<Option<Action>>,
+	/// The Solana wallets in this browser, by name.
+	wallets: RwSignal<Vec<String>>,
+	/// The step waiting for the person to choose one of several wallets.
+	picking: RwSignal<Option<Approval>>,
 	problem: RwSignal<Option<String>>,
 	notice: RwSignal<Option<String>>,
+}
+
+/// What a wallet is asked to approve.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Approval {
+	/// Start the plan, or keep one that was cancelled.
+	Start,
+	Cancel,
 }
 
 impl Page {
@@ -313,6 +325,11 @@ fn load(session: Session, page: Page, returned: Option<String>) {
 	}
 	page.mode.set(Mode::Loading);
 	page.running.set(Some(Action::Load));
+	if platform() == Platform::Web {
+		wallet::watch(move |names| {
+			page.wallets.try_set(names);
+		});
+	}
 	tasks::spawn(async move {
 		if !page.current(&session) {
 			return;
@@ -518,16 +535,25 @@ fn refresh(session: Session, page: Page) {
 	});
 }
 
-#[allow(dead_code)]
-fn pay_with_usdc(session: Session, page: Page) {
+/// Goes on with the browser's only wallet, or asks which one.
+fn with_wallet(session: Session, page: Page, approval: Approval) {
+	let only = page
+		.wallets
+		.with_untracked(|wallets| (wallets.len() == 1).then(|| wallets[0].clone()));
+	match only {
+		Some(name) => approve(session, page, approval, &name),
+		None => page.picking.set(Some(approval)),
+	}
+}
+
+fn approve(session: Session, page: Page, approval: Approval, name: &str) {
+	page.picking.set(None);
 	page.notice.set(None);
+	let wallet = wallet::named(name);
 	run(page, Action::Usdc, async move {
-		#[cfg(all(target_arch = "wasm32", feature = "web"))]
-		let outcome = wallet::subscribe(&session, &wallet::Injected).await;
-		#[cfg(not(all(target_arch = "wasm32", feature = "web")))]
-		let outcome = {
-			let _ = &session;
-			wallet::Outcome::Unavailable
+		let outcome = match approval {
+			Approval::Start => wallet::subscribe(&session, &wallet).await,
+			Approval::Cancel => wallet::cancel(&session, &wallet).await,
 		};
 		usdc_outcome(&session, page, outcome).await
 	});
@@ -535,24 +561,56 @@ fn pay_with_usdc(session: Session, page: Page) {
 
 async fn usdc_outcome(session: &Session, page: Page, outcome: wallet::Outcome) -> Result<(), String> {
 	use wallet::Outcome;
-	match outcome {
-		Outcome::Confirmed => {
+	let said = match outcome {
+		Outcome::Confirmed | Outcome::Cancelled => {
 			if let Ok(held) = read_plan(session).await {
 				page.mode.try_set(Mode::Ready(held));
 			}
-			page.notice.try_set(Some(En.plan_now_active().to_owned()));
-			Ok(())
+			if outcome == Outcome::Cancelled {
+				En.plan_usdc_cancelled()
+			} else {
+				En.plan_now_active()
+			}
 		}
-		Outcome::Sent => {
-			page.notice.try_set(Some(En.plan_usdc_sent().to_owned()));
-			Ok(())
+		Outcome::Sent => En.plan_usdc_sent(),
+		Outcome::OtherWallet(address) => return Err(En.plan_usdc_other_wallet(&address)),
+		stopped => {
+			return Err(match stopped {
+				Outcome::NoWallet => En.plan_usdc_no_wallet(),
+				Outcome::Unsupported => En.plan_usdc_unsupported(),
+				Outcome::OtherAccount => En.plan_usdc_other_account(),
+				Outcome::NeedsUsdc => En.plan_usdc_needs_usdc(),
+				Outcome::NeedsSol => En.plan_usdc_needs_sol(),
+				Outcome::Reset => En.plan_usdc_reset(),
+				Outcome::Rejected => En.plan_usdc_rejected(),
+				Outcome::Expired => En.plan_usdc_expired(),
+				Outcome::Unavailable => En.plan_failure_unavailable(),
+				_ => En.plan_failure_failed(),
+			}
+			.to_owned());
 		}
-		Outcome::NoWallet => Err(En.plan_usdc_no_wallet().to_owned()),
-		Outcome::Rejected => Err(En.plan_usdc_rejected().to_owned()),
-		Outcome::Expired => Err(En.plan_usdc_expired().to_owned()),
-		Outcome::Unavailable => Err(En.plan_failure_unavailable().to_owned()),
-		Outcome::Failed => Err(En.plan_failure_failed().to_owned()),
-	}
+	};
+	page.notice.try_set(Some(said.to_owned()));
+	Ok(())
+}
+
+/// The browser's wallets to choose from, while `approval` waits for one.
+fn wallet_choice(session: &Session, page: Page, approval: Approval) -> Option<Element> {
+	(page.picking.get() == Some(approval) && page.running.get().is_none()).then(|| {
+		View()
+			.role(Role::Group)
+			.aria_label(En.plan_usdc_choose())
+			.class("w-full gap-2")
+			.child(Text(En.plan_usdc_choose()).class("text-sm font-semibold"))
+			.child(View().class("flex-row flex-wrap gap-2").children(
+				page.wallets.get().into_iter().map(|name| {
+					let session = session.clone();
+					SketchButton(name.clone())
+						.class("max-w-[16rem]")
+						.on_press(move || approve(session.clone(), page, approval, &name))
+				}),
+			))
+	})
 }
 
 /// The day a period ends, such as 1 December 2026.
@@ -712,6 +770,12 @@ fn choose(page: Page, offer: &Offer, store: &Store) -> Element {
 	block
 }
 
+fn no_wallet(page: Page) -> Option<&'static str> {
+	page.wallets
+		.with(Vec::is_empty)
+		.then(|| En.plan_usdc_no_wallet())
+}
+
 /// The ways to pay on this platform, each a button with a plain note. A
 /// way the server cannot take stays visible, switched off with its reason.
 fn rails(session: &Session, page: Page, entity_id: &str, offer: &Offer, store: &Store) -> Element {
@@ -754,21 +818,30 @@ fn rails(session: &Session, page: Page, entity_id: &str, offer: &Offer, store: &
 					.child(note(off.filter(|_| running.is_none()).unwrap_or(En.plan_stripe_note())))
 			}
 			Rail::Solana => {
-				let session = session.clone();
+				let pay = session.clone();
+				let label = if running == Some(Action::Usdc) {
+					En.plan_usdc_waiting()
+				} else {
+					En.plan_solana_button()
+				};
 				let off = blocked
 					.or_else(|| (!sold.is_some_and(|sold| sold.usdc)).then(|| En.plan_usdc_not_set_up()))
-					.or_else(|| (!wallet::present()).then(|| En.plan_usdc_no_wallet()))
-					.or_else(|| (!wallet::SUBSCRIBE_BUILT).then(|| En.plan_solana_unavailable()))
+					.or_else(|| no_wallet(page))
 					.or(waiting);
+				let price = sold.map(|sold| money(sold.price_minor, &sold.currency_code));
 				View()
 					.class("w-full gap-1")
 					.child(
-						SketchButton(En.plan_solana_button())
+						SketchButton(label)
 							.class("max-w-[16rem]")
 							.unavailable(off)
-							.on_press(move || pay_with_usdc(session.clone(), page)),
+							.on_press(move || with_wallet(pay.clone(), page, Approval::Start)),
 					)
-					.children(off.filter(|_| running.is_none()).map(note))
+					.children(wallet_choice(session, page, Approval::Start))
+					.children(match off.filter(|_| running.is_none()) {
+						Some(why) => Some(note(why)),
+						None => price.map(|price| note(En.plan_usdc_note(&price))),
+					})
 			}
 			Rail::Store => store_rail(session, page, platform, store, blocked, waiting),
 		});
@@ -883,15 +956,34 @@ fn source_name(source: EntitlementSource) -> &'static str {
 	}
 }
 
-/// How a held plan is changed or cancelled from here: the Stripe portal,
-/// the store's own page, or nothing for a wallet plan. A phone never links
-/// out to card billing.
+/// Whether a held plan is changed or cancelled on another page: the Stripe
+/// portal or the store's own. A phone never links out to card billing. A
+/// wallet plan is cancelled on this page, with [`wallet_actions`].
 fn manage_here(platform: Platform, source: EntitlementSource) -> bool {
 	match source {
 		EntitlementSource::Stripe => !platform.phone(),
 		EntitlementSource::AppStore | EntitlementSource::PlayStore => true,
 		EntitlementSource::Solana | EntitlementSource::Unknown => false,
 	}
+}
+
+/// What the paying wallet can do about a plan: cancel one that renews, or
+/// keep one it cancelled.
+fn wallet_step(status: EntitlementStatus) -> Option<(Approval, &'static str)> {
+	match status {
+		EntitlementStatus::Active | EntitlementStatus::PastDue => {
+			Some((Approval::Cancel, En.plan_usdc_cancel()))
+		}
+		EntitlementStatus::Canceled => Some((Approval::Start, En.plan_usdc_keep())),
+		EntitlementStatus::Expired | EntitlementStatus::Unknown => None,
+	}
+}
+
+fn wallet_note(status: EntitlementStatus) -> Option<&'static str> {
+	wallet_step(status).map(|(approval, _)| match approval {
+		Approval::Cancel => En.plan_manage_solana_body(),
+		Approval::Start => En.plan_usdc_keep_note(),
+	})
 }
 
 /// The plan already held: its status, when it renews or ends, and where it
@@ -931,7 +1023,10 @@ fn held(session: &Session, page: Page, entity_id: &str, entitlement: &Entitlemen
 		card = card.child(note(En.plan_past_due_note()));
 	}
 	match entitlement.source {
-		EntitlementSource::Solana => card = card.child(note(En.plan_manage_solana_body())),
+		EntitlementSource::Solana if platform == Platform::Web => {
+			card = card.children(wallet_note(entitlement.status).map(note));
+		}
+		EntitlementSource::Solana => card = card.child(note(En.plan_manage_on_web())),
 		EntitlementSource::AppStore | EntitlementSource::PlayStore => {
 			card = card.child(note(En.plan_manage_store_body()));
 		}
@@ -956,13 +1051,35 @@ fn held(session: &Session, page: Page, entity_id: &str, entitlement: &Entitlemen
 				.on_press(move || manage(session.clone(), page, entity_id.clone(), source)),
 		);
 	}
+	let wallet_step = (entitlement.source == EntitlementSource::Solana && platform == Platform::Web)
+		.then(|| wallet_step(entitlement.status))
+		.flatten();
+	if let Some((approval, label)) = wallet_step {
+		let session = session.clone();
+		let label = if running == Some(Action::Usdc) {
+			En.plan_usdc_waiting()
+		} else {
+			label
+		};
+		actions = actions.child(
+			SketchButton(label)
+				.class("max-w-[16rem]")
+				.unavailable(no_wallet(page).or(waiting))
+				.on_press(move || with_wallet(session.clone(), page, approval)),
+		);
+	}
+	let choice = wallet_step.and_then(|(approval, _)| wallet_choice(session, page, approval));
+	let missing = wallet_step.and_then(|_| no_wallet(page)).map(note);
 	let session = session.clone();
+	// A wallet's payment is confirmed before the page shows its plan.
+	let checks_status = platform.phone() || entitlement.source == EntitlementSource::Solana;
 	actions = actions.child(
-		SketchButton(if platform.phone() {
+		SketchButton(if checks_status {
 			"Check plan status"
 		} else {
 			En.plan_refresh_button()
 		})
+		.class("max-w-[16rem]")
 		.unavailable(waiting)
 		.on_press(move || {
 			if platform.phone() {
@@ -976,6 +1093,8 @@ fn held(session: &Session, page: Page, entity_id: &str, entitlement: &Entitlemen
 		.class("w-full gap-4")
 		.child(card)
 		.child(actions)
+		.children(choice)
+		.children(missing)
 		.child(benefits(entitlement.plan() == Plan::Private, None))
 }
 
@@ -1055,6 +1174,8 @@ pub(crate) fn page(route: &Plans, navigation: &Navigation) -> Element {
 		store: remember_keyed(&(key, "store"), || Store::Idle),
 		choice: remember_keyed(&(key, "choice"), || Plan::Plus),
 		running: remember_keyed(&(key, "running"), || None::<Action>),
+		wallets: remember_keyed(&(key, "wallets"), Vec::<String>::new),
+		picking: remember_keyed(&(key, "picking"), || None::<Approval>),
 		problem: remember_keyed(&(key, "problem"), || None::<String>),
 		notice: remember_keyed(&(key, "notice"), || {
 			returned.as_deref().map(|checkout| {

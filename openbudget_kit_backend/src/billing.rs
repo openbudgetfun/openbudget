@@ -181,8 +181,14 @@ struct PortalArgs {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct ChallengeArgs {
+struct SubscriberArgs {
 	subscriber_address: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SignedTransactionArgs {
+	transaction_base64: String,
 }
 
 #[derive(Deserialize)]
@@ -267,9 +273,37 @@ pub async fn dispatch(
 			state.authenticate(headers).await?;
 			Ok(encode_response(fmt, &solana::plan_view(state)?))
 		}
+		"prepareSolanaSubscription" => {
+			let user_id = state.authenticate(headers).await?;
+			let args: SubscriberArgs = decode_body(headers, body)?;
+			let view = solana::service(state)?
+				.prepare_subscription(&state.db, user_id, &args.subscriber_address, Utc::now())
+				.await?;
+			Ok(encode_response(fmt, &view))
+		}
+		"prepareSolanaCancellation" => {
+			let user_id = state.authenticate(headers).await?;
+			let view = solana::service(state)?
+				.prepare_cancellation(&state.db, user_id)
+				.await?;
+			Ok(encode_response(fmt, &view))
+		}
+		"submitSolanaTransaction" => {
+			state.authenticate(headers).await?;
+			let args: SignedTransactionArgs = decode_body(headers, body)?;
+			solana::service(state)?.submit(&args.transaction_base64).await?;
+			Ok(encode_response(fmt, &()))
+		}
+		"confirmSolanaCancellation" => {
+			let user_id = state.authenticate(headers).await?;
+			let entitlement = solana::service(state)?
+				.confirm_cancellation(&state.db, user_id)
+				.await?;
+			Ok(encode_response(fmt, &EntitlementView::from(&entitlement)))
+		}
 		"solanaSubscriptionChallenge" => {
 			let user_id = state.authenticate(headers).await?;
-			let args: ChallengeArgs = decode_body(headers, body)?;
+			let args: SubscriberArgs = decode_body(headers, body)?;
 			let message = solana::service(state)?
 				.create_challenge(&state.db, user_id, &args.subscriber_address, Utc::now())
 				.await?;

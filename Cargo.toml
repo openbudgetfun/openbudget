@@ -64,6 +64,15 @@ leptoskit_skribble = { version = "0.5.1", default-features = false }
 leptoskit_testing = { version = "0.5.1", default-features = false }
 leptoskit_web = { version = "0.5.1", default-features = false }
 leptoskit_wire = { version = "0.5.1", default-features = false }
+# The Solana subscriptions and token clients are not on crates.io, and every
+# solana_kit crate shares one core, so all of them come from one revision.
+solana_kit_associated_token_account = { git = "https://github.com/pina-rs/solana_kit", rev = "4dea5e9f7c72e028e1b609fb17b89223163dbb4d" }
+solana_kit_browser = { git = "https://github.com/pina-rs/solana_kit", rev = "4dea5e9f7c72e028e1b609fb17b89223163dbb4d", default-features = false }
+solana_kit_core = { git = "https://github.com/pina-rs/solana_kit", rev = "4dea5e9f7c72e028e1b609fb17b89223163dbb4d" }
+solana_kit_signers = { git = "https://github.com/pina-rs/solana_kit", rev = "4dea5e9f7c72e028e1b609fb17b89223163dbb4d" }
+solana_kit_subscriptions = { git = "https://github.com/pina-rs/solana_kit", rev = "4dea5e9f7c72e028e1b609fb17b89223163dbb4d" }
+solana_kit_token = { git = "https://github.com/pina-rs/solana_kit", rev = "4dea5e9f7c72e028e1b609fb17b89223163dbb4d" }
+solana_kit_wallet = { git = "https://github.com/pina-rs/solana_kit", rev = "4dea5e9f7c72e028e1b609fb17b89223163dbb4d" }
 
 [patch.crates-io]
 leptoskit_bridge = { git = "https://github.com/leptoskit/leptoskit", rev = "52f547cbefdeea0d6eef3ba3a0398b11e6f63ed3" }

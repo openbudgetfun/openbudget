@@ -10,6 +10,10 @@
 //! 3. reserves and charges each due period, at most once per period across
 //!    every server instance (see [`super::payments`]).
 //!
+//! A subscription cancelled in the wallet is recorded as cancelled and keeps
+//! its paid period. One the program would not let through yet, because its
+//! last payment was in the same on-chain period, waits for the next sweep.
+//!
 //! Only a confirmed payment failure (the delegation is gone or no longer
 //! matches the plan, or the transfer failed on chain) marks a subscription
 //! past due, and three days after its period ended, expired. An unreachable
@@ -35,7 +39,6 @@ use crate::billing::entitlements::EntitlementSource;
 use crate::billing::entitlements::EntitlementStatus;
 use crate::billing::plan::solana as terms;
 
-const LOOK_AHEAD_HOURS: i64 = 24;
 const GRACE_DAYS: i64 = 3;
 
 /// Counts for one collector sweep.
@@ -47,9 +50,11 @@ pub struct CollectionReport {
 	pub collected: usize,
 	/// Confirmed payment failures.
 	pub failed: usize,
-	/// Left for a later sweep: the chain was unreachable or answered
-	/// malformed data, a charge's outcome is still unknown, or another
-	/// instance holds it.
+	/// Found cancelled on chain, so not charged.
+	pub cancelled: usize,
+	/// Left for a later sweep: the program does not allow the payment yet,
+	/// the chain was unreachable or answered malformed data, a charge's
+	/// outcome is still unknown, or another instance holds it.
 	pub deferred: usize,
 	/// Expired challenges deleted.
 	pub challenges_deleted: u64,
@@ -103,7 +108,7 @@ pub async fn run(
 		EntitlementStatus::Active.as_str().to_owned(),
 		EntitlementStatus::PastDue.as_str().to_owned(),
 	];
-	let horizon = now + Duration::hours(LOOK_AHEAD_HOURS);
+	let horizon = now + Duration::hours(payments::COLLECTION_HOURS);
 	let due = Entitlement::query()
 		.filter(|t| {
 			t.source.eq(EntitlementSource::Solana.as_str().to_owned())
@@ -121,6 +126,7 @@ pub async fn run(
 		match collect(db, chain, &rail, entitlement, holder, now).await? {
 			Outcome::Collected => report.collected += 1,
 			Outcome::Failed => report.failed += 1,
+			Outcome::Cancelled => report.cancelled += 1,
 			Outcome::Deferred => report.deferred += 1,
 		}
 	}
@@ -130,6 +136,8 @@ pub async fn run(
 enum Outcome {
 	Collected,
 	Failed,
+	/// The subscriber cancelled it on chain.
+	Cancelled,
 	Deferred,
 }
 
@@ -147,10 +155,20 @@ async fn collect(
 		// The chain could not be read: nothing is known about the payment.
 		Err(_) => return Ok(Outcome::Deferred),
 	};
+	if snapshot.as_ref().is_some_and(|snapshot| !snapshot.subscription_active) {
+		entitlements::set_status_for_period(
+			db,
+			EntitlementSource::Solana,
+			&entitlement.external_id,
+			period_end,
+			EntitlementStatus::Canceled,
+		)
+		.await?;
+		return Ok(Outcome::Cancelled);
+	}
 	let Some(snapshot) = snapshot.filter(|snapshot| {
 		snapshot.subscription_address == entitlement.external_id
 			&& snapshot.plan_active
-			&& snapshot.subscription_active
 			&& snapshot.plan_address == rail.plan_address
 			&& snapshot.amount_base_units == terms::AMOUNT_BASE_UNITS
 			&& snapshot.period_seconds == terms::PERIOD_SECONDS
@@ -158,6 +176,9 @@ async fn collect(
 		mark_failed(db, &entitlement.external_id, period_end, now).await?;
 		return Ok(Outcome::Failed);
 	};
+	if !snapshot.period_open {
+		return Ok(Outcome::Deferred);
+	}
 
 	let Some(payment) = payments::reserve_renewal(db, entitlement, &snapshot.subscriber_address).await? else {
 		// Already paid, or another instance's charge for this subscription

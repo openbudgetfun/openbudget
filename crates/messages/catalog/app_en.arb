@@ -3176,7 +3176,6 @@
   "planStripeButton": "Pay with card",
   "planStripeNote": "Secure checkout opens in your browser.",
   "planSolanaButton": "Pay with USDC",
-  "planSolanaUnavailable": "Paying from a Solana wallet isn't in this version of the app yet.",
   "planStoreAppleButton": "Subscribe in the App Store",
   "planStoreGoogleButton": "Subscribe on Google Play",
   "planRefreshButton": "I've paid, refresh",
@@ -3226,7 +3225,7 @@
   },
   "planPastDueNote": "The last payment didn't go through. The payment method is being tried again, and the plan stays on meanwhile.",
   "planManage": "Manage",
-  "planManageSolanaBody": "Cancel from the wallet that approved this subscription. OpenBudget stops charging when the on-chain subscription ends.",
+  "planManageSolanaBody": "Cancel here with the wallet that pays, or in that wallet's own app. The plan stays until the date above.",
   "planManageStoreBody": "Change or cancel in your store account's subscriptions.",
   "planOpening": "Opening…",
   "planBusy": "Wait for the current step to finish.",
@@ -3274,7 +3273,34 @@
   "planPrivateNotYet": "Privacy mode isn't available on this server yet, so Private can't be bought here yet.",
   "planCardNotSetUp": "Paying by card is not set up on this server.",
   "planUsdcNotSetUp": "Paying with USDC is not set up on this server.",
-  "planUsdcNoWallet": "No Solana wallet was found in this browser.",
+  "planUsdcNoWallet": "No Solana wallet was found in this browser. On a phone, open OpenBudget in your wallet app's browser.",
+  "planUsdcNote": "Your wallet asks twice: to approve the plan, then to prove it's yours. It may show the approval as unlimited, but the plan only lets OpenBudget take {price} in USDC every 30 days, starting now.",
+  "@planUsdcNote": {
+    "placeholders": {
+      "price": {
+        "type": "String"
+      }
+    }
+  },
+  "planUsdcWaiting": "Waiting for your wallet…",
+  "planUsdcChoose": "Which wallet?",
+  "planUsdcUnsupported": "That wallet can't approve this plan. Try another wallet.",
+  "planUsdcOtherWallet": "Another wallet pays for this plan. Switch to {address}, then try again.",
+  "@planUsdcOtherWallet": {
+    "placeholders": {
+      "address": {
+        "type": "String"
+      }
+    }
+  },
+  "planUsdcOtherAccount": "That wallet already pays for another OpenBudget account. Try another wallet.",
+  "planUsdcNeedsUsdc": "That wallet doesn't hold enough USDC on Solana for the first month. Add some, then try again.",
+  "planUsdcNeedsSol": "That wallet needs about 0.005 SOL for Solana's deposits and fee. Add some, then try again.",
+  "planUsdcReset": "That wallet reset an earlier OpenBudget subscription, which has to be cancelled and end first. Try another wallet.",
+  "planUsdcCancel": "Cancel plan",
+  "planUsdcCancelled": "Cancelled. Nothing more is charged, and the plan stays until the date below.",
+  "planUsdcKeep": "Keep the plan",
+  "planUsdcKeepNote": "Nothing more is charged. Keep the plan before that date and it renews as before, with nothing to pay now.",
   "planUsdcRejected": "The wallet request was cancelled.",
   "planUsdcSent": "Payment sent. It's waiting to be confirmed on chain; check again in a few minutes.",
   "planUsdcExpired": "The signing request expired. Start again.",

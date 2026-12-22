@@ -1,8 +1,10 @@
-//! The Solana USDC rail: a subscriber delegates a monthly USDC allowance to
-//! the subscriptions program, proves they own the wallet by signing a
-//! one-time message, and the server pulls each period's charge.
+//! The Solana USDC rail: a wallet approves a subscription to OpenBudget's
+//! plan on the subscriptions program, proves it belongs to the person by
+//! signing a one-time message, and the server pulls each period's charge.
 
+pub mod accounts;
 pub mod address;
+pub mod approval;
 pub mod chain;
 pub mod collector;
 pub mod payments;
@@ -18,6 +20,8 @@ pub use chain::PreparedTransfer;
 pub use chain::TransferRequest;
 pub use chain::TransferStatus;
 pub use collector::CollectionReport;
+pub use service::ApprovalStatus;
+pub use service::SolanaApprovalView;
 pub use service::SolanaBillingService;
 pub use service::SolanaPlanView;
 

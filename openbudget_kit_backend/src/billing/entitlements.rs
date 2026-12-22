@@ -203,6 +203,29 @@ pub async fn has_renewing_subscription(
 	Ok(count > 0)
 }
 
+/// The subscription from `source` that will charge `user_id` again.
+///
+/// # Errors
+///
+/// When the database cannot be read.
+pub(crate) async fn renewing_from(
+	db: &impl Read,
+	user_id: Id<AuthAccount>,
+	source: EntitlementSource,
+) -> Result<Option<Entitlement>, ApiError> {
+	let renewing = names(&RENEWING);
+	Ok(Entitlement::query()
+		.filter(|t| {
+			t.user_id.eq(user_id)
+				& t.source.eq(source.as_str().to_owned())
+				& t.status.in_list(renewing)
+		})
+		.order_by(|t| t.current_period_end.desc())
+		.limit(1)
+		.first(db)
+		.await?)
+}
+
 /// Creates or updates the row for one rail subscription.
 ///
 /// Idempotent: replaying the same event writes the same values. Every rail

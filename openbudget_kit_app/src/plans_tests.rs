@@ -1,7 +1,7 @@
 //! The plan page against a stub server and a stub store: what the server
 //! sells and how each platform may pay for it, card checkout and its return,
-//! the phone stores, the USDC rail kept off, and every state a held plan can
-//! be in.
+//! the phone stores, paying and cancelling with a Solana wallet, and every
+//! state a held plan can be in.
 
 use leptoskit_testing::Finder;
 use leptoskit_testing::WidgetTester;
@@ -19,6 +19,9 @@ use crate::components::plans::Stub;
 use crate::components::plans::TEST_CALLBACK;
 use crate::components::plans::TEST_PLATFORM;
 use crate::components::plans::TEST_STORE;
+use crate::components::plans::wallet::fake::ADDRESS;
+use crate::components::plans::wallet::fake::Fake;
+use crate::components::plans::wallet::fake::TEST_WALLETS;
 use crate::routes::More;
 use crate::routes::Plans;
 use crate::test_api::*;
@@ -251,7 +254,7 @@ async fn the_web_sells_the_servers_plans_and_checks_out_the_chosen_one() {
 			tester.find(&Finder::text("Billed in USD.")).unwrap();
 			absent(&tester, &Finder::text("Privacy mode, with Private"));
 			on(&tester, "Pay with card");
-			// The wallet transaction is not built, so USDC stays off even here.
+			// This browser has no wallet.
 			off(&tester, "Pay with USDC");
 			crate::components::calm::assert_disabled_controls_say_why(&tester);
 
@@ -381,27 +384,247 @@ async fn a_rail_the_server_cannot_use_says_so() {
 		.await;
 }
 
-/// A browser with a wallet still keeps USDC off with its reason; one without
-/// says no wallet was found.
+const NO_WALLET: &str = "No Solana wallet was found in this browser. On a phone, open OpenBudget in \
+                         your wallet app's browser.";
+
+fn solana_plan() -> Value {
+	json!({
+		"chain": "solana:mainnet",
+		"planAddress": "P1an", "programAddress": "Pr0gram", "usdcMint": "Mint",
+		"amountBaseUnits": 20_000_000, "periodSeconds": 2_592_000
+	})
+}
+
+fn wallet_step(status: &str, transaction: Option<&str>) -> Value {
+	json!({"status": status, "subscriberAddress": ADDRESS, "transactionBase64": transaction})
+}
+
+/// Answers the wallet steps up to the plan being recorded.
+async fn answer_subscribing(api: &mut Fixture) {
+	expect(api, "billing/getSolanaPlan", json!({})).await.reply(solana_plan());
+	expect(api, "billing/prepareSolanaSubscription", json!({"subscriberAddress": ADDRESS}))
+		.await
+		.reply(wallet_step("approve", Some("dHg=")));
+	expect(api, "billing/submitSolanaTransaction", json!({"transactionBase64": "signed-dHg="}))
+		.await
+		.reply(Value::Null);
+	expect(api, "billing/solanaSubscriptionChallenge", json!({"subscriberAddress": ADDRESS}))
+		.await
+		.reply(json!("message"));
+	expect(
+		api,
+		"billing/confirmSolanaSubscription",
+		json!({"subscriberAddress": ADDRESS, "message": "message", "signatureBase58": "5ignature"}),
+	)
+	.await
+	.reply(entitlement("solana", "active", PLUS));
+	expect(api, "billing/getEntitlement", json!({}))
+		.await
+		.reply(entitlement("solana", "active", PLUS));
+}
+
+/// Without a wallet the button stays off and says what would help. With one,
+/// it says what the wallet will ask.
 #[tokio::test]
-async fn usdc_stays_off_with_its_reason() {
+async fn paying_with_usdc_needs_a_wallet() {
 	LocalSet::new()
 		.run_until(async {
 			let mut api = Fixture::new().await;
 			let mut tester = offered(&mut api, Platform::Web, EVERY_RAIL, false).await;
-			wait_for(&mut tester, "No Solana wallet was found in this browser.").await;
+			wait_for(&mut tester, NO_WALLET).await;
 			off(&tester, "Pay with USDC");
+			crate::components::calm::assert_disabled_controls_say_why(&tester);
 			drop(tester);
 
-			crate::components::plans::wallet::TEST_WALLET_PRESENT.set(true);
+			TEST_WALLETS.set(vec![Fake::default()]);
 			let mut api = Fixture::new().await;
 			let mut tester = offered(&mut api, Platform::Web, EVERY_RAIL, false).await;
 			wait_for(
 				&mut tester,
-				"Paying from a Solana wallet isn't in this version of the app yet.",
+				"Your wallet asks twice: to approve the plan, then to prove it's yours. It may \
+				 show the approval as unlimited, but the plan only lets OpenBudget take $20.00 in \
+				 USDC every 30 days, starting now.",
 			)
 			.await;
-			off(&tester, "Pay with USDC");
+			on(&tester, "Pay with USDC");
+			absent(&tester, &Finder::text("Which wallet?"));
+			assert_accessible(&tester, "plans with a wallet");
+			api.quiet().await;
+		})
+		.await;
+}
+
+/// The only wallet in the browser is used straight away, and the page shows
+/// the plan it paid for.
+#[tokio::test]
+async fn a_wallet_pays_for_the_plan() {
+	LocalSet::new()
+		.run_until(async {
+			let wallet = Fake::default();
+			TEST_WALLETS.set(vec![wallet.clone()]);
+			let mut api = Fixture::new().await;
+			let mut tester = offered(&mut api, Platform::Web, EVERY_RAIL, false).await;
+			wait_enabled(&mut tester, &button("Pay with USDC")).await;
+			press(&mut tester, &button("Pay with USDC")).await;
+			wait_for(&mut tester, "Waiting for your wallet…").await;
+			answer_subscribing(&mut api).await;
+			wait_for(&mut tester, "Your plan is active.").await;
+			tester.find(&Finder::text("Your OpenBudget Plus plan")).unwrap();
+			tester.find(&Finder::text("Paid with Solana")).unwrap();
+			assert_eq!(
+				*wallet.asked.borrow(),
+				["connect solana:mainnet", "approve dHg=", "sign message"]
+			);
+			api.quiet().await;
+		})
+		.await;
+}
+
+/// With several wallets the person chooses, and only that one is opened.
+#[tokio::test]
+async fn several_wallets_are_offered_by_name() {
+	LocalSet::new()
+		.run_until(async {
+			let (first, second) = (Fake::called("Phantom"), Fake::called("Solflare"));
+			TEST_WALLETS.set(vec![first.clone(), second.clone()]);
+			let mut api = Fixture::new().await;
+			let mut tester = offered(&mut api, Platform::Web, EVERY_RAIL, false).await;
+			wait_enabled(&mut tester, &button("Pay with USDC")).await;
+			press(&mut tester, &button("Pay with USDC")).await;
+			wait_for(&mut tester, "Which wallet?").await;
+			on(&tester, "Phantom");
+			assert_accessible(&tester, "choosing a wallet");
+			api.quiet().await;
+			press(&mut tester, &button("Solflare")).await;
+			answer_subscribing(&mut api).await;
+			wait_for(&mut tester, "Your plan is active.").await;
+			assert!(first.asked.borrow().is_empty());
+			assert_eq!(second.asked.borrow().len(), 3);
+			absent(&tester, &Finder::text("Which wallet?"));
+			api.quiet().await;
+		})
+		.await;
+}
+
+/// A wallet that cannot pay is told what is missing, in words a person can
+/// act on, and can try again.
+#[tokio::test]
+async fn a_wallet_that_cannot_pay_says_what_is_missing() {
+	LocalSet::new()
+		.run_until(async {
+			TEST_WALLETS.set(vec![Fake::default()]);
+			let mut api = Fixture::new().await;
+			let mut tester = offered(&mut api, Platform::Web, EVERY_RAIL, false).await;
+			for (status, said) in [
+				(
+					"needsUsdc",
+					"That wallet doesn't hold enough USDC on Solana for the first month. Add some, \
+					 then try again.",
+				),
+				(
+					"needsSol",
+					"That wallet needs about 0.005 SOL for Solana's deposits and fee. Add some, \
+					 then try again.",
+				),
+				(
+					"reset",
+					"That wallet reset an earlier OpenBudget subscription, which has to be \
+					 cancelled and end first. Try another wallet.",
+				),
+			] {
+				wait_enabled(&mut tester, &button("Pay with USDC")).await;
+				press(&mut tester, &button("Pay with USDC")).await;
+				expect(&mut api, "billing/getSolanaPlan", json!({})).await.reply(solana_plan());
+				next(&mut api).await.reply(wallet_step(status, None));
+				wait_for(&mut tester, said).await;
+			}
+			wait_enabled(&mut tester, &button("Pay with USDC")).await;
+			press(&mut tester, &button("Pay with USDC")).await;
+			expect(&mut api, "billing/getSolanaPlan", json!({})).await.reply(solana_plan());
+			next(&mut api).await.fail(
+				403,
+				json!({"code": "ForbiddenException", "message": "No."}),
+			);
+			wait_for(
+				&mut tester,
+				"That wallet already pays for another OpenBudget account. Try another wallet.",
+			)
+			.await;
+			api.quiet().await;
+		})
+		.await;
+}
+
+/// A wallet plan is cancelled here, stays until its paid month ends, and can
+/// be kept before then.
+#[tokio::test]
+async fn a_wallet_plan_is_cancelled_and_kept_from_the_page() {
+	LocalSet::new()
+		.run_until(async {
+			TEST_WALLETS.set(vec![Fake::default()]);
+			let mut api = Fixture::new().await;
+			let mut tester = opened(&mut api, Platform::Web, entitlement("solana", "active", PLUS)).await;
+			wait_for(
+				&mut tester,
+				"Cancel here with the wallet that pays, or in that wallet's own app. The plan \
+				 stays until the date above.",
+			)
+			.await;
+			press(&mut tester, &button("Cancel plan")).await;
+			expect(&mut api, "billing/getSolanaPlan", json!({})).await.reply(solana_plan());
+			expect(&mut api, "billing/prepareSolanaCancellation", json!({}))
+				.await
+				.reply(wallet_step("approve", Some("Y2FuY2Vs")));
+			expect(
+				&mut api,
+				"billing/submitSolanaTransaction",
+				json!({"transactionBase64": "signed-Y2FuY2Vs"}),
+			)
+			.await
+			.reply(Value::Null);
+			expect(&mut api, "billing/confirmSolanaCancellation", json!({}))
+				.await
+				.reply(entitlement("solana", "canceled", PLUS));
+			expect(&mut api, "billing/getEntitlement", json!({}))
+				.await
+				.reply(entitlement("solana", "canceled", PLUS));
+			wait_for(
+				&mut tester,
+				"Cancelled. Nothing more is charged, and the plan stays until the date below.",
+			)
+			.await;
+			tester.find(&Finder::text("Ends on 20 January 2027")).unwrap();
+			absent(&tester, &button("Cancel plan"));
+			assert_accessible(&tester, "a cancelled wallet plan");
+
+			press(&mut tester, &button("Keep the plan")).await;
+			answer_subscribing(&mut api).await;
+			wait_for(&mut tester, "Your plan is active.").await;
+			tester.find(&Finder::text("Renews on 20 January 2027")).unwrap();
+			api.quiet().await;
+		})
+		.await;
+}
+
+/// Cancelling with a wallet that does not pay names the one that does.
+#[tokio::test]
+async fn another_wallet_cannot_cancel_the_plan() {
+	LocalSet::new()
+		.run_until(async {
+			TEST_WALLETS.set(vec![Fake::default()]);
+			let mut api = Fixture::new().await;
+			let mut tester = opened(&mut api, Platform::Web, entitlement("solana", "active", PLUS)).await;
+			wait_enabled(&mut tester, &button("Cancel plan")).await;
+			press(&mut tester, &button("Cancel plan")).await;
+			expect(&mut api, "billing/getSolanaPlan", json!({})).await.reply(solana_plan());
+			let mut step = wallet_step("approve", Some("Y2FuY2Vs"));
+			step["subscriberAddress"] = json!("PayerAddress");
+			next(&mut api).await.reply(step);
+			wait_for(
+				&mut tester,
+				"Another wallet pays for this plan. Switch to PayerAddress, then try again.",
+			)
+			.await;
 			api.quiet().await;
 		})
 		.await;
@@ -844,8 +1067,8 @@ async fn a_cancelled_store_plan_is_managed_in_its_store() {
 		.await;
 }
 
-/// A Solana plan whose last payment failed says so, and that it is cancelled
-/// from the wallet rather than here.
+/// A Solana plan whose last payment failed says so. It is cancelled with the
+/// wallet that pays, which this browser does not have.
 #[tokio::test]
 async fn a_past_due_wallet_plan_says_what_happens_next() {
 	LocalSet::new()
@@ -860,13 +1083,18 @@ async fn a_past_due_wallet_plan_says_what_happens_next() {
 					 again, and the plan stays on meanwhile.",
 				))
 				.unwrap();
-			tester
-				.find(&Finder::text(
-					"Cancel from the wallet that approved this subscription. OpenBudget stops \
-					 charging when the on-chain subscription ends.",
-				))
-				.unwrap();
+			tester.find(&Finder::text(NO_WALLET)).unwrap();
+			off(&tester, "Cancel plan");
 			absent(&tester, &button("Manage"));
+			crate::components::calm::assert_disabled_controls_say_why(&tester);
+			api.quiet().await;
+			drop(tester);
+
+			// A phone's app never leads to a wallet payment.
+			let mut api = Fixture::new().await;
+			let mut tester = opened(&mut api, Platform::Android, entitlement("solana", "active", PLUS)).await;
+			wait_for(&mut tester, "Change or cancel this plan from OpenBudget on the web.").await;
+			absent(&tester, &button("Cancel plan"));
 			api.quiet().await;
 		})
 		.await;
@@ -972,7 +1200,7 @@ async fn loading_comes_first_and_a_failed_refresh_says_so() {
 				.reply(entitlement("solana", "active", PLUS));
 			wait_for(&mut tester, "Your OpenBudget Plus plan").await;
 
-			press(&mut tester, &button("I've paid, refresh")).await;
+			press(&mut tester, &button("Check plan status")).await;
 			next(&mut api).await.fail(500, json!({}));
 			wait_for(
 				&mut tester,

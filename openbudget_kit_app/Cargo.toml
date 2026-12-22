@@ -18,6 +18,10 @@ web = [
   "dep:wasm-bindgen-futures",
   "dep:js-sys",
   "dep:web-sys",
+  "dep:solana_kit_browser",
+  "dep:solana_kit_core",
+  "dep:solana_kit_signers",
+  "dep:solana_kit_wallet",
 ]
 native = [
   "leptoskit/guest",
@@ -84,6 +88,11 @@ wasm-bindgen = { version = "=0.2.129", optional = true }
 jiff = { version = "0.2.46", default-features = false, features = ["tzdb-bundle-always"], optional = true }
 wasm-bindgen-futures = { version = "0.4", optional = true }
 js-sys = { version = "0.3", optional = true }
+# Wallets in the browser, to pay for a plan with USDC.
+solana_kit_browser = { workspace = true, features = ["wallet"], optional = true }
+solana_kit_core = { workspace = true, optional = true }
+solana_kit_signers = { workspace = true, optional = true }
+solana_kit_wallet = { workspace = true, optional = true }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
