@@ -22,7 +22,7 @@ The public site embeds the lockups from `brand/` and copies the small mark as it
 
 ### Nest in motion
 
-Use `brand_mark` in `openbudget_kit_app/src/components/nest` for the static logo. Use `Reaction::show` for a single gesture on arrival or in response to an action. Every gesture ends at the same resting pose. The status text carries the meaning even when motion is off or the screen reader skips the art.
+Use `brand_mark` in `openbudget_kit_app/src/components/nest` for the static logo at 40 points and above, and `small_mark` below that. Where the logo and the name stand together, use `lockup`, or `small_lockup` in a tight row. The name is drawn from `brand/lockup.svg` in the text colour, never typed in the interface typeface. Use `Reaction::show` for a single gesture on arrival or in response to an action. Every gesture ends at the same resting pose. The status text carries the meaning even when motion is off or the screen reader skips the art.
 
 - Nest waves on the welcome screen and in a new Money Guide conversation, then looks up while the guide responds.
 - In Reflect, Nest takes a slow breath when the period has no spending.

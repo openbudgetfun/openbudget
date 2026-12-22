@@ -477,7 +477,7 @@ fn the_switcher_names_the_budget_in_the_room_it_has() {
 	let rail = tester.get(&Finder::test_id("budget-rail")).unwrap().frame;
 	let initials = tester.get_by_text("TS").unwrap().frame;
 	assert!(initials.x >= rail.x && initials.x + initials.width <= rail.x + rail.width);
-	assert!(tester.query_by_text("OpenBudget").unwrap().is_none());
+	assert!(tester.find_all(&Finder::label("OpenBudget")).is_empty());
 
 	assert_eq!(monogram("Plan QA household"), "PQ");
 	assert_eq!(monogram("  (my) budget"), "MB");

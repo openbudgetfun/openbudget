@@ -1413,7 +1413,7 @@ async fn mixed_budgets_keep_their_names_and_record_exact_yen_spending() {
 			tester
 				.get_by_role(Role::Heading, "Give your money a job.")
 				.unwrap();
-			tester.get_by_text("OpenBudget").unwrap();
+			tester.get_by_label("OpenBudget").unwrap();
 			tester.tap(&Finder::aria_role(Role::Link, "I already have an account")).unwrap();
 			log_in(&mut tester);
 			wait_for(

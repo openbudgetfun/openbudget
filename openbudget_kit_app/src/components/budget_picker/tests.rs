@@ -256,7 +256,7 @@ async fn picker_loading_retry_and_empty_state_are_independent_of_optional_totals
 				"No budgets yet. Start one and give your money a job.",
 			)
 			.await;
-			t.find(&Finder::text("OpenBudget")).unwrap();
+			t.find(&Finder::label("OpenBudget")).unwrap();
 			t.find(&button("Sign out")).unwrap();
 			absent(&t, &Finder::text(En.worth_combined()));
 			api.quiet().await;
