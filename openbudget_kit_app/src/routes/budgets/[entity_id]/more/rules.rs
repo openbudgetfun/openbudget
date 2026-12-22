@@ -433,11 +433,6 @@ pub fn Page(route: &Rules, navigation: &Navigation) -> Element {
 			Some(cards) => View()
 				.class("w-full gap-4")
 				.test_id("rule-list-empty")
-				.child(
-					Text(En.rules_empty())
-						.class("w-full text-base")
-						.class(crate::theme::TEXT_INK_2),
-				)
 				.child(cards),
 			None => calm::empty_card(Icon::Pen, crate::theme::INDIGO, En.rules_empty(), None)
 				.test_id("rule-list-empty"),
@@ -465,7 +460,11 @@ pub fn Page(route: &Rules, navigation: &Navigation) -> Element {
 		.class("h-full w-full")
 		.child(
 			ScrollView().class("h-full w-full shrink-0").child(
-				calm::column("max-w-[56rem]")
+				calm::column(if navigation::full_sidebar_width() {
+					"max-w-[76rem]"
+				} else {
+					"max-w-[56rem]"
+				})
 					.class("gap-4 pb-6")
 					.child(header)
 					.children(notice)
@@ -501,7 +500,9 @@ fn suggested(screen: &Screen, state: &State) -> Option<Element> {
 				.unavailable(wait)
 				.on_press(move || screen.create(p.clone(), c.clone()))
 		};
-		let (fill, ink) = crate::theme::hue_for(category).badge();
+		// Each card wears its category's colour, so a page of them reads
+		// as where the money goes; the category name sits on paper.
+		let hue = crate::theme::hue_for(category);
 		let face = View()
 			.class("w-full gap-2 px-4 py-3")
 			.child(
@@ -511,9 +512,10 @@ fn suggested(screen: &Screen, state: &State) -> Option<Element> {
 					.child(Icon::ArrowRight.draw("size-4 shrink-0", crate::theme::INK_3))
 					.child(
 						Text(category.clone())
-							.class("rounded-md px-2 py-0.5 text-[0.8125rem] font-semibold")
-							.class(tone_class("bg", fill))
-							.class(tone_class("text", ink)),
+							.class("rounded-md border px-2 py-0.5 text-[0.8125rem] font-semibold")
+							.class(crate::theme::BG_PAPER)
+							.class(tone_class("border", hue.pen))
+							.class(tone_class("text", hue.pen)),
 					),
 			)
 			.child(
@@ -522,7 +524,13 @@ fn suggested(screen: &Screen, state: &State) -> Option<Element> {
 					.class(crate::theme::TEXT_INK_2),
 			)
 			.child(add.class("self-start"));
-		crate::components::sketch::sticker(crate::theme::INDIGO, 61 + index as i64, face)
+		// In the wide grid a row of cards shares one height; in the phone's
+		// single column each card keeps its own.
+		if navigation::full_sidebar_width() {
+			crate::components::sketch::tall_sticker(hue, 61 + index as i64, face)
+		} else {
+			crate::components::sketch::sticker(hue, 61 + index as i64, face)
+		}
 	});
 	let pairs = known
 		.iter()
@@ -531,7 +539,7 @@ fn suggested(screen: &Screen, state: &State) -> Option<Element> {
 	let all = {
 		let screen = screen.clone();
 		crate::components::sketch::SketchButton(En.rules_add_all(known.len() as i64))
-			.class("self-start min-[600px]:w-auto")
+			.class("w-full shrink-0 min-[600px]:w-auto")
 			.unavailable(wait)
 			.on_press(move || screen.create_all(pairs.clone()))
 	};
@@ -540,18 +548,26 @@ fn suggested(screen: &Screen, state: &State) -> Option<Element> {
 			.role(Role::Group)
 			.aria_label(En.rules_suggested_title())
 			.class("w-full gap-3")
-			.child(calm::section_heading(En.rules_suggested_title()))
 			.child(
-				Text(En.rules_suggested_hint())
-					.class("text-sm")
-					.class(crate::theme::TEXT_INK_2),
+				View()
+					.class("w-full flex-row flex-wrap items-end justify-between gap-x-6 gap-y-3")
+					.child(
+						View()
+							.class("min-w-0 flex-1 gap-1")
+							.child(calm::section_heading(En.rules_suggested_title()))
+							.child(
+								Text(En.rules_suggested_hint())
+									.class("text-sm")
+									.class(crate::theme::TEXT_INK_2),
+							),
+					)
+					.children((known.len() > 1).then_some(all)),
 			)
 			.child(
 				View()
-					.class("w-full gap-3 min-[900px]:grid min-[900px]:grid-cols-2")
+					.class("w-full gap-3 min-[900px]:grid min-[900px]:grid-cols-2 min-[1100px]:grid-cols-3")
 					.children(cards),
-			)
-			.children((known.len() > 1).then_some(all)),
+			),
 	)
 }
 
