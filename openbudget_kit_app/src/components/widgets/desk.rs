@@ -112,6 +112,11 @@ impl Desk {
 		self.state.try_update(|state| state.notice = Some(message));
 	}
 
+	/// Takes the last message away, because the person has moved on.
+	pub(crate) fn hush(&self) {
+		self.state.try_update(|state| state.notice = None);
+	}
+
 	/// Handles the press of a button in the widget `key` stands for.
 	pub(crate) fn press(
 		&self,
@@ -221,7 +226,7 @@ impl Desk {
 				match answer {
 					Ok(done) => {
 						state.preview = None;
-						state.notice = Some(done);
+						state.notice = Some(En.widgets_made(&done));
 						state.made += 1;
 					}
 					Err(Refusal::Gone) => state.preview = None,

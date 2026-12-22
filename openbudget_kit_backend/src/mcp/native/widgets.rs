@@ -89,7 +89,8 @@ async fn mine(call: &Call<'_>, args: &Value) -> Result<Widget, ApiError> {
 	if !super::budget_granted(row.entity_id) {
 		return Err(super::outside_reach());
 	}
-	if row.listing_id.is_some() {
+	// Stays true when the listing itself is gone.
+	if row.from_gallery {
 		return Err(ApiError::validation(
 			"This widget came from the gallery. The person can change it in OpenBudget.",
 		));

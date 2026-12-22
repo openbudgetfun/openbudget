@@ -601,6 +601,10 @@ async fn every_starter_draws_in_full() {
 					assert_eq!(cards.len(), starters.len(), "{}", tester.describe());
 					let tree = tester.describe();
 					assert!(!tree.contains(En.widgets_incomplete()), "{tree}");
+					// Every formula is worked out, in a button's label too.
+					for raw in ["money(", "date(", "min(", "find(", "settings.", "}"] {
+						assert!(!tree.contains(raw), "{raw} is on screen\n{tree}");
+					}
 					assert_accessible(&tester, "every starter");
 				})
 				.await;

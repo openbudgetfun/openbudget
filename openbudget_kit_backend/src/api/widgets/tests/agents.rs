@@ -3,6 +3,7 @@
 
 use leptoskit_auth::Account as AuthAccount;
 use openbudget_db::Dashboard;
+use openbudget_db::GalleryListing;
 use openbudget_db::Id;
 use openbudget_db::Widget;
 use openbudget_widgets::server::Starter;
@@ -385,6 +386,12 @@ fn an_ai_app_never_reads_words_from_the_gallery() {
 			.await
 			.unwrap();
 		assert_eq!(answer, json!({"widgets": [], "fromGalleryNotShown": 1}));
+		// Its author leaves, and the listing goes with them. The words are
+		// still a stranger's.
+		GalleryListing::query()
+			.delete(&home.world.state.db)
+			.await
+			.unwrap();
 		for (name, args) in [
 			("list_widgets", json!({"entityId": budget, "widgetId": id})),
 			(

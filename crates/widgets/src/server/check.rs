@@ -359,7 +359,8 @@ pub fn sharing_problems(spec: &WidgetSpec) -> Vec<String> {
 	let mut problems = words::problems_in(said(spec, &found));
 	if found.actions.contains("ask") {
 		problems.push(
-			"A button asks the Money guide a question. A shared widget cannot write to an AI."
+			"A button asks the Money guide a question. A shared widget cannot write to an AI, so \
+			 change the widget to take that button out first."
 				.to_owned(),
 		);
 	}

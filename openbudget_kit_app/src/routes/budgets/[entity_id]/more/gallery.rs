@@ -479,7 +479,7 @@ fn browse(screen: &Screen, state: &State) -> Element {
 		)
 		.child(
 			SketchButton(En.gallery_search_go())
-				.class("w-auto shrink-0 px-4")
+				.class("w-auto! shrink-0 px-4")
 				.on_press(move || press.browse(0)),
 		);
 	let list = match &state.page {
@@ -493,7 +493,7 @@ fn browse(screen: &Screen, state: &State) -> Element {
 	let more = state.page.as_ref().and_then(|page| page.next).map(|next| {
 		let screen = screen.clone();
 		SketchButton(En.gallery_more())
-			.class("w-auto self-center px-4")
+			.class("w-auto! self-center px-4")
 			.on_press(move || screen.browse(next))
 	});
 	View()
@@ -565,7 +565,7 @@ fn card(screen: &Screen, entry: &ListingEntry) -> Element {
 			)
 			.child(
 				View()
-					.class("flex-row items-center gap-1.5")
+					.class("w-full flex-row items-center gap-1.5")
 					.child(
 						(if entry.permissions.edits.is_empty() {
 							Icon::Lock
@@ -574,7 +574,7 @@ fn card(screen: &Screen, entry: &ListingEntry) -> Element {
 						})
 						.draw("size-4 shrink-0", INK_2),
 					)
-					.child(Text(edits).class("min-w-0 text-sm").class(TEXT_INK_2)),
+					.child(Text(edits).class("min-w-0 flex-1 text-sm").class(TEXT_INK_2)),
 			),
 	)
 }
@@ -826,7 +826,7 @@ fn reporting(screen: &Screen, id: &str, report: &Report, busy: bool) -> Element 
 				.class("flex-row flex-wrap items-center gap-2")
 				.child(
 					SketchButton(En.gallery_report_send())
-						.class("w-auto px-4")
+						.class("w-auto! px-4")
 						.unavailable(busy.then_some(En.widgets_saving()))
 						.on_press(move || send.send_report(&id)),
 				)

@@ -315,6 +315,7 @@ impl Screen {
 			state.trouble = None;
 			state.settings = false;
 		});
+		self.desk.hush();
 		let mut args = json!({
 			"entityId": self.route.entity_id,
 			"request": request,
@@ -331,35 +332,38 @@ impl Screen {
 			if !screen.active() {
 				return;
 			}
-			let mut answered = false;
-			screen.state.update(|state| {
-				state.asking = false;
-				match answer {
-					Ok(answer) => {
-						if let Ok(made) = serde_json::from_value::<Composed>(answer["made"].clone())
-						{
-							state.push(made.spec, made.permissions, made.figures, Some(request));
-							state.typed += 1;
-							answered = true;
-						} else {
-							state.trouble = Some(Trouble::Said(
-								answer["cannot"]
-									.as_str()
-									.unwrap_or(En.widgets_failed())
-									.to_owned(),
-							));
-						}
-					}
-					Err(Refusal::Said(sentence)) => state.trouble = Some(Trouble::Said(sentence)),
-					Err(Refusal::Failed(failure)) => {
-						state.trouble = Some(Trouble::Guide(failure));
-					}
-					Err(Refusal::Gone) => {}
+			let made = match answer {
+				Ok(answer) => serde_json::from_value::<Composed>(answer["made"].clone())
+					.map_err(|_| {
+						Trouble::Said(
+							answer["cannot"]
+								.as_str()
+								.unwrap_or(En.widgets_failed())
+								.to_owned(),
+						)
+					}),
+				Err(Refusal::Said(sentence)) => Err(Trouble::Said(sentence)),
+				Err(Refusal::Failed(failure)) => Err(Trouble::Guide(failure)),
+				Err(Refusal::Gone) => {
+					screen.state.update(|state| state.asking = false);
+					return;
 				}
-			});
-			if answered {
+			};
+			// The box empties before the screen redraws, because it is drawn
+			// with the words it holds then.
+			if made.is_ok() {
 				screen.text.set(String::new());
 			}
+			screen.state.update(|state| {
+				state.asking = false;
+				match made {
+					Ok(made) => {
+						state.push(made.spec, made.permissions, made.figures, Some(request));
+						state.typed += 1;
+					}
+					Err(trouble) => state.trouble = Some(trouble),
+				}
+			});
 		});
 	}
 
@@ -727,7 +731,7 @@ fn preview(screen: &Screen, state: &State) -> Option<Element> {
 					.class("flex-row flex-wrap items-center gap-2")
 					.child(
 						SketchPrimary(En.widgets_use_settings())
-							.class("w-auto px-4")
+							.class("w-auto! px-4")
 							.on_press(move || save.save_settings()),
 					)
 					.child(calm::action(En.widgets_not_now()).on_press(move || {
@@ -787,7 +791,7 @@ fn talk(screen: &Screen, state: &State, new: bool) -> Element {
 		};
 		SketchPrimary(label)
 			.test_id("widget-ask")
-			.class("w-auto px-4")
+			.class("w-auto! px-4")
 			.unavailable(state.asking.then_some(En.widgets_making()))
 			.on_press(move || screen.ask())
 	};

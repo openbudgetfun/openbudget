@@ -3883,6 +3883,8 @@
   "widgetsPressReading": "Working out what this changes…",
   "widgetsConfirm": "Yes, do it",
   "widgetsConfirming": "Doing it…",
+  "widgetsMade": "Done: {what}",
+  "@widgetsMade": {"placeholders": {"what": {"type": "String"}}},
   "widgetsChanges": "What changes",
   "widgetsChangeRow": "{label}: from {before} to {after}",
   "@widgetsChangeRow": {"placeholders": {"label": {"type": "String"}, "before": {"type": "String"}, "after": {"type": "String"}}},

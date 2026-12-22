@@ -427,7 +427,7 @@ pub fn Page(route: &Dashboards, navigation: &Navigation) -> Element {
 					let screen = screen.clone();
 					SketchButton(En.gallery_title())
 						.test_id("open-gallery")
-						.class("w-auto shrink-0 px-4")
+						.class("w-auto! shrink-0 px-4")
 						.on_press(move || {
 							screen
 								.navigation
@@ -480,7 +480,7 @@ fn describe(screen: &Screen) -> Element {
 	let screen = screen.clone();
 	SketchPrimary(En.widgets_describe())
 		.test_id("describe-widget")
-		.class("w-auto shrink-0 px-4")
+		.class("w-auto! shrink-0 px-4")
 		.on_press(move || {
 			let onto = screen.dashboard().map(|open| open.id);
 			screen

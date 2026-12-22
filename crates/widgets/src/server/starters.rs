@@ -150,7 +150,7 @@ pub const STARTERS: &[Starter] = &[
 		source: r#"
 <Var name="changes" value={{}} />
 
-<Row equal>
+<Row equal align="stretch">
 <Stat label="Ready to assign" value={month.readyToAssign} format="money" />
 <Stat label="Changed" value={len(keys(changes))} caption={len(keys(changes)) == 1 ? "envelope" : "envelopes"} />
 </Row>
@@ -209,7 +209,7 @@ pub const STARTERS: &[Starter] = &[
 
 <Heatmap values={pluck(days, "spent")} skip={days[0].weekday} headers={["M", "T", "W", "T", "F", "S", "S"]} label="Spent each day" format="money" />
 
-<Row equal>
+<Row equal align="stretch">
 <Stat label="Days with nothing spent" value={quiet} />
 <Stat label="Biggest day" value={most.spent} format="money" caption={date(most.date, "weekday")} />
 </Row>
@@ -355,7 +355,7 @@ pub const STARTERS: &[Starter] = &[
 
 <Chart type="area" labels={date(pluck(rows, "month"), "month-short")} values={pluck(rows, "net")} format="money" height={140} />
 
-<Row equal>
+<Row equal align="stretch">
 <Stat label="Owned" value={now.assets} format="money" />
 <Stat label="Owed" value={now.debts} format="money" />
 </Row>

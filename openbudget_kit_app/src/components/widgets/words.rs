@@ -106,3 +106,26 @@ pub(crate) fn list(title: &str, permissions: &Permissions) -> Element {
 				})),
 		)
 }
+
+#[cfg(test)]
+mod tests {
+	use openbudget_widgets::SOURCES;
+	use openbudget_widgets::actions;
+	use openbudget_widgets::is_edit;
+
+	use super::*;
+
+	/// Someone deciding whether to add a widget sees everything it can do.
+	/// "Something else" is only for a widget from a newer server.
+	#[test]
+	fn every_source_and_change_has_words_of_its_own() {
+		for source in SOURCES {
+			assert_ne!(reads(source.name), En.widgets_reads_other(), "{}", source.name);
+		}
+		for action in actions() {
+			if is_edit(action.name()) {
+				assert_ne!(edits(action.name()), En.widgets_edits_other(), "{}", action.name());
+			}
+		}
+	}
+}

@@ -257,7 +257,8 @@ pub(crate) fn share_sheet(
 	);
 	let summary = labeled_editor(
 		En.gallery_summary(),
-		TextInput()
+		TextArea()
+			.class("h-16")
 			.value(state.summary.clone())
 			.on_change(move |text| {
 				let text: String = text.chars().take(limits::SUMMARY).collect();

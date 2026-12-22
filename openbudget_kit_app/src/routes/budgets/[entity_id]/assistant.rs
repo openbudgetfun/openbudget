@@ -2641,7 +2641,14 @@ fn composer(page: &Guide, focus: FocusRequest) -> Element {
 								TextArea()
 									.aria_label("Message Money Guide")
 									.placeholder("Ask about your money…")
-									.class(concat!("h-11 min-h-11 max-h-28 py-2.5 font-[var(--body)]", "!"))
+									.class(concat!("min-h-11 max-h-28 py-2.5 font-[var(--body)]", "!"))
+									// Words put here for the person are read before
+									// they are sent, so all of them show.
+									.class(match draft.with_untracked(|text| text.chars().count()) {
+										0..=24 => "h-11",
+										25..=48 => "h-[4.25rem] min-[600px]:h-11",
+										_ => "h-28 min-[900px]:h-[4.25rem]",
+									})
 									.value(draft.get_untracked())
 									.focus_on(focus)
 									.on_change(move |value| type_page.draft.set(value.to_owned()))
