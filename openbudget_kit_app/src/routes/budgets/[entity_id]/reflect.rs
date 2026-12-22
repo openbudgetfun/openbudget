@@ -721,9 +721,6 @@ fn pace_from(items: &[TransactionView], currency: &str, current: NaiveDate, toda
 	}
 }
 
-/// The running month's pace, read once from the register: this month's and
-/// last month's transactions. `None` until they arrive, or when they could
-/// not be read or run past one page.
 #[cfg(test)]
 thread_local! {
 	/// Whether tests on a phone width answer the pace chart's register read.
@@ -741,6 +738,9 @@ fn reads_pace_on_phone() -> bool {
 	}
 }
 
+/// The running month's pace, read once from the register: this month's and
+/// last month's transactions. `None` until they arrive, or when they could
+/// not be read or run past one page.
 fn pace(session: &session::Session, entity_id: &str, budget: &Budget) -> Option<Arc<Pace>> {
 	let current = budget.current;
 	let scope = (session.generation(), entity_id.to_owned(), month_key(current));

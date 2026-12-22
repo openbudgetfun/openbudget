@@ -113,8 +113,6 @@ fn note(text: &str) -> Element {
 		.class(crate::theme::TEXT_INK_2)
 }
 
-/// Who is signed in, on a grape sticker with the email's first letter as a
-/// monogram.
 #[cfg(test)]
 thread_local! {
 	/// Whether tests answer the member read that names who is signed in
@@ -169,6 +167,8 @@ fn signed_in_email(session: &session::Session, entity_id: &str) -> Option<String
 	known.get()
 }
 
+/// Who is signed in, on a grape sticker with the email's first letter as a
+/// monogram.
 fn identity(session: &session::Session, entity_id: &str) -> Element {
 	let email = signed_in_email(session, entity_id).unwrap_or_default();
 	let initial = email
