@@ -999,7 +999,7 @@ async fn keeping_a_budget_or_viewing_a_shared_one_sends_nothing() {
 }
 
 async fn confirm_deletion(api: &mut Fixture, tester: &mut WidgetTester) -> Request {
-	tester.tap(&button("Delete my OpenBudget account")).unwrap();
+	tester.tap(&button("Request account deletion")).unwrap();
 	tester.tap(&button("Send deletion request")).unwrap();
 	let request = api
 		.expect(
@@ -1018,7 +1018,7 @@ async fn account_deletion_requires_confirmation_and_receipt_and_never_replays() 
 		.run_until(async {
 			let mut api = Fixture::new().await;
 			let (mut tester, _) = ready(&mut api, 390.0, household()).await;
-			let open = button("Delete my OpenBudget account");
+			let open = button("Request account deletion");
 			tester.tap(&open).unwrap();
 			tester.tap(&button("Cancel deletion request")).unwrap();
 			api.idle().await;

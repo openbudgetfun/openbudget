@@ -751,7 +751,6 @@ fn choose(page: Page, offer: &Offer, store: &Store) -> Element {
 			.flatten()
 			.filter(|_| !platform.phone())
 			.map(|sold| note(En.plan_price_currency_note(&sold.currency_code)));
-		let (fill, ink) = hue.badge();
 		let face = View()
 			.class("w-full gap-2 px-4 py-4")
 			.child(
@@ -761,8 +760,8 @@ fn choose(page: Page, offer: &Offer, store: &Store) -> Element {
 					.children(here.then(|| {
 						Text(En.plan_chosen())
 							.class("rounded-md px-2 py-0.5 text-[0.8125rem] font-semibold")
-							.class(tone_class("bg", fill))
-							.class(tone_class("text", ink))
+							.class(tone_class("bg", crate::theme::PAPER))
+							.class(tone_class("text", hue.pen))
 					})),
 			)
 			.child(price_text)
@@ -826,7 +825,10 @@ fn rails(session: &Session, page: Page, entity_id: &str, offer: &Offer, store: &
 	let nothing_sold = sold.is_none_or(|sold| {
 		!sold.card && !sold.usdc && sold.store_products.is_empty()
 	});
-	if nothing_sold && blocked.is_none() {
+	// When the server sells nothing, that one line says so; each way to pay
+	// then shows only its switched-off button, not the same reason again.
+	let quiet = nothing_sold && blocked.is_none();
+	if quiet {
 		block = block.child(
 			View()
 				.class("w-full rounded-lg px-3 py-2.5")
@@ -862,7 +864,9 @@ fn rails(session: &Session, page: Page, entity_id: &str, offer: &Offer, store: &
 							.unavailable(off)
 							.on_press(move || checkout(session.clone(), page, entity_id.clone())),
 					)
-					.child(note(off.filter(|_| running.is_none()).unwrap_or(En.plan_stripe_note())))
+					.children((!quiet).then(|| {
+						note(off.filter(|_| running.is_none()).unwrap_or(En.plan_stripe_note()))
+					}))
 			}
 			Rail::Solana => {
 				let pay = session.clone();
@@ -885,8 +889,9 @@ fn rails(session: &Session, page: Page, entity_id: &str, offer: &Offer, store: &
 							.on_press(move || with_wallet(pay.clone(), page, Approval::Start)),
 					)
 					.children(wallet_choice(session, page, Approval::Start))
-					.children(match off.filter(|_| running.is_none()) {
+					.children(match off.filter(|_| running.is_none() && !quiet) {
 						Some(why) => Some(note(why)),
+						None if quiet => None,
 						None => price.map(|price| note(En.plan_usdc_note(&price))),
 					})
 			}
@@ -1169,11 +1174,30 @@ fn offer(session: &Session, page: Page, entity_id: &str) -> Element {
 			let store = page.store.get();
 			let chosen = page.choice.get();
 			let usage = offer.plan(chosen).map(included);
-			View()
-				.class("w-full gap-5")
-				.child(choose(page, &offer, &store))
-				.child(benefits(chosen == Plan::Private, usage.as_deref()))
-				.child(rails(session, page, entity_id, &offer, &store))
+			let choose = choose(page, &offer, &store);
+			let benefits = benefits(chosen == Plan::Private, usage.as_deref());
+			let rails = rails(session, page, entity_id, &offer, &store);
+			if navigation::full_sidebar_width() {
+				// Wide screens put paying beside the plans, in its own card,
+				// so the whole choice fits on one screen.
+				View()
+					.class("w-full flex-row items-start gap-8")
+					.child(
+						View()
+							.class("min-w-0 flex-[3] basis-0 gap-5")
+							.child(choose)
+							.child(benefits),
+					)
+					.child(
+						View().class("min-w-0 flex-[2] basis-0").child(crate::components::sketch::sticker(
+							crate::theme::SKY,
+							83,
+							View().class("w-full gap-3 p-5").child(rails),
+						)),
+					)
+			} else {
+				View().class("w-full gap-5").child(choose).child(benefits).child(rails)
+			}
 		}
 	};
 	View().class("w-full gap-5").child(head).child(body)
@@ -1262,7 +1286,11 @@ pub(crate) fn page(route: &Plans, navigation: &Navigation) -> Element {
 		Mode::Ready(None) => offer(&session, page, &route.entity_id),
 		Mode::Ready(Some(entitlement)) => held(&session, page, &route.entity_id, &entitlement),
 	};
-	let body = calm::column("max-w-[44rem]")
+	let body = calm::column(if navigation::full_sidebar_width() {
+		"max-w-[76rem]"
+	} else {
+		"max-w-[44rem]"
+	})
 		.class("gap-5 pb-6")
 		.class(GUTTER)
 		.child(back.class("self-start"))

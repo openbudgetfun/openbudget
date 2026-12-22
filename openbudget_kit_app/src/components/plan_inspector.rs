@@ -649,9 +649,31 @@ pub(crate) fn keycaps(keys: &str) -> Element {
 				.class("min-w-7 items-center rounded-md border-2 px-1.5")
 				.class(BORDER_RULE)
 				.class(BG_MIST)
-				.child(Text(key.to_owned()).class(FIGURES).class("text-[0.8125rem] leading-6"))
+				.child(Text(glyphs(key)).class(FIGURES).class("text-[0.8125rem] leading-6"))
 		});
-	View().class("flex-row flex-wrap justify-end gap-1").children(caps)
+	// When the caps wrap under their label they stay on the right edge,
+	// in line with every other row's.
+	View().class("ml-auto flex-row flex-wrap justify-end gap-1").children(caps)
+}
+
+/// A key as its cap prints it: arrows and modifiers as their symbols.
+/// The row's label still says the words for a screen reader.
+fn glyphs(key: &str) -> String {
+	key.replace("Left/Right", "← →")
+		.replace("Shift+", "⇧ ")
+		.replace("Command+", "⌘ ")
+		.replace("Ctrl+", "Ctrl ")
+		.replace("Alt+", "⌥ ")
+		.replace("Escape", "Esc")
+		.replace("Enter", "↵ Enter")
+		.split(' ')
+		.map(|word| match word {
+			"Up" => "↑",
+			"Down" => "↓",
+			other => other,
+		})
+		.collect::<Vec<_>>()
+		.join(" ")
 }
 
 pub(crate) fn shortcuts(selection: &Selection) -> Element {

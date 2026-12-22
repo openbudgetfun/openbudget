@@ -473,8 +473,33 @@ pub(super) fn sheet(ctx: &Context, account: Option<&Account>) -> Element {
 				),
 		)
 		.children((!error.get().is_empty()).then(|| Text(error.get()).role(Role::Alert)))
-		.children(account.is_none().then(|| super::plaid::entry(ctx)))
-		.children(account.is_none().then(|| banks(ctx, draft)))
+		// A bank link first, in one card; adding by hand follows it.
+		.children(account.is_none().then(|| {
+			crate::components::sketch::sticker(
+				crate::theme::SKY,
+				62,
+				View()
+					.class("w-full gap-1 px-3 py-3")
+					.child(
+						View()
+							.class("flex-row items-center gap-2")
+							.child(Icon::Accounts.draw("size-5 shrink-0", crate::theme::SKY.pen))
+							.child(
+								Text("Connect a bank")
+									.role(Role::Heading)
+									.class("text-base font-bold"),
+							),
+					)
+					.child(
+						Text("Transactions arrive on their own, ready to categorise.")
+							.class("text-sm")
+							.class(crate::theme::TEXT_INK_2),
+					)
+					.child(super::plaid::entry(ctx).class("self-start"))
+					.child(banks(ctx, draft)),
+			)
+		}))
+		.children(account.is_none().then(|| calm::section_heading("Or add it by hand")))
 		.child(labeled(
 			"Account name",
 			field("Account name", &current.name)
@@ -701,22 +726,42 @@ pub(super) fn sheet(ctx: &Context, account: Option<&Account>) -> Element {
 			.find(|(kind, ..)| *kind == current.kind)
 			.unwrap()
 			.1;
+
+		// The everyday types as picture tiles, always in view; loans,
+		// property and the rest behind one more tap.
+		let tiles = KINDS.map(|(kind, name, _)| {
+			let (icon, hue) = match kind {
+				AccountKind::Checking => (Icon::Accounts, crate::theme::LIME),
+				AccountKind::Savings => (Icon::PiggyBank, crate::theme::MINT),
+				AccountKind::Cash => (Icon::Banknote, crate::theme::SUN),
+				_ => (Icon::Card, crate::theme::SKY),
+			};
+			calm_forms::choice_tile(name, icon, hue, current.kind == kind).on_press(move || {
+				draft.update(|draft| draft.choose(kind));
+				expanded.set(false);
+			})
+		});
+		let others = !spending(current.kind);
 		form = form
-			.child(Text(selected).class("text-base font-semibold"))
-			.child(
+			.child(crate::components::planning::labelled_tiles("Account type", tiles.into()))
+			// A type from the longer list, named while the list is folded.
+			.children((others && !expanded.get()).then(|| {
+				Text(selected).class("text-base font-semibold")
+			}))
+			.children((!new_for_spending).then(|| {
 				calm::action(if expanded.get() {
 					En.tracking_hide_kinds()
 				} else {
 					En.tracking_choose()
 				})
-				.on_press(move || expanded.update(|v| *v = !*v)),
-			)
+				.on_press(move || expanded.update(|v| *v = !*v))
+			}))
 			.children(expanded.get().then(|| {
 				calm_forms::choice_group(
 					En.tracking_choose(),
 					kinds()
 						.into_iter()
-						.filter(|(kind, ..)| !new_for_spending || spending(*kind))
+						.filter(|(kind, ..)| !spending(*kind))
 						.map(|(kind, name, detail)| {
 							calm_forms::choice_detail(name, detail, current.kind == kind).on_press(
 								move || {

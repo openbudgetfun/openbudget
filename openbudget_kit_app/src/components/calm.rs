@@ -170,6 +170,36 @@ pub(crate) fn danger_action(label: impl Into<String>) -> Element {
 		)
 }
 
+/// Numbered steps, each with an icon in its hue: what happens after an
+/// empty page's first action. With `row`, a row on wide screens; stacked
+/// on a phone and always in a narrow sheet.
+pub(crate) fn steps(items: &[(Icon, crate::theme::Hue, &str, &str)], row: bool) -> Element {
+	View()
+		.role(Role::List)
+		.class("w-full gap-3")
+		.class(if row { "min-[900px]:flex-row" } else { "" })
+		.children(items.iter().enumerate().map(|(index, (icon, hue, title, body))| {
+			let (fill, ink) = hue.badge();
+			View()
+				.role(Role::ListItem)
+				.class("min-w-0 flex-row items-start gap-3")
+				.class(if row { "min-[900px]:flex-1" } else { "" })
+				.child(
+					View()
+						.aria_hidden(true)
+						.class("size-9 shrink-0 items-center justify-center rounded-lg")
+						.class(tone_class("bg", fill))
+						.child(icon.draw("size-5", ink)),
+				)
+				.child(
+					View()
+						.class("min-w-0 flex-1 gap-0.5")
+						.child(Text(format!("{}. {title}", index + 1)).class("text-base font-semibold"))
+						.child(Text((*body).to_owned()).class("text-sm").class(crate::theme::TEXT_INK_2)),
+				)
+		}))
+}
+
 /// A quiet action that ends in a drawn chevron, for one that opens more:
 /// "Open model page" and the chevron after it.
 pub(crate) fn forward_action(label: impl Into<String>) -> Element {

@@ -951,7 +951,7 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 				.child(depth.line(&month))
 				.children(crate::components::plan_depth::cards::section(&session, navigation, &month))
 				.children(plan_coach::first_payday(&month, &selection))
-				.children((month.summary.uncategorized_minor < 0).then(|| {
+				.child(View().class("flex-row flex-wrap gap-2").children((month.summary.uncategorized_minor < 0).then(|| {
 					// Something to sort, so it wears the sun wash of things to
 					// do and opens the spending that needs a category.
 					let figure = budget_amount(
@@ -976,7 +976,7 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 						.class(crate::theme::BORDER_SUN_PEN)
 						.child(Icon::Alert.draw("size-4", SUN.pen))
 						.child(
-							Text(format!("{figure} spent without a category"))
+							Text(format!("{figure} to categorise"))
 								.class("text-sm font-semibold")
 								.class(TEXT_INK),
 						)
@@ -1000,13 +1000,18 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 					let count = overspent.len();
 					let amount = budget_amount(total, &month.currency_code);
 					let summary = if count == 1 {
+						format!("1 overspent ({amount})")
+					} else {
+						format!("{count} overspent ({amount})")
+					};
+					let spoken = if count == 1 {
 						format!("1 category overspent ({amount})")
 					} else {
 						format!("{count} categories overspent ({amount})")
 					};
 					let select = selection.clone();
 					Some(
-						Pressable(format!("{summary}. Cover {name}"))
+						Pressable(format!("{spoken}. Cover {name}"))
 							.test_id("plan-phone-overspent")
 							.class("min-[900px]:hidden self-start max-w-full min-h-11 flex-row flex-wrap items-center gap-x-1.5 rounded-lg border px-2.5 py-1")
 							.class(crate::theme::BG_CORAL_WASH)
@@ -1024,7 +1029,7 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 							)
 							.on_press(move || select.cover(&id, &name)),
 					)
-				}).flatten())
+				}).flatten()))
 				.children(is_editing.then_some(month_tools));
 		}
 		if has_groups || has_categories {
@@ -1858,7 +1863,7 @@ mod tests {
 					// the screen at every width, with no minus sign.
 					let chip = tester.get(&Finder::test_id("plan-uncategorised")).unwrap().frame;
 					assert!(chip.x >= 0.0 && chip.x + chip.width <= width + 0.5, "{width}");
-					tester.find(&Finder::text("£19.99 spent without a category")).unwrap();
+					tester.find(&Finder::text("£19.99 to categorise")).unwrap();
 				}
 				tester
 					.find(&Finder::label("£19.99 spent without a category. Sort it"))

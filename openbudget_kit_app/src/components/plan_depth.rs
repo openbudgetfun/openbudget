@@ -302,22 +302,35 @@ impl Depth {
 		let tools_opener = FocusRequest::new();
 		View()
 			.test_id("plan-depth-line")
-			.class("flex-row flex-wrap items-center gap-x-2")
+			.class("flex-row flex-wrap items-center gap-x-1")
 			.children(age_of_money(&self.session, &month.entity_id))
 			.child(
-				calm::action(En.plan_breakdown_open())
+				small_action(En.plan_breakdown_open())
 					.focus_on(breakdown_opener)
 					.on_press(move || {
 						breakdown.open_sheet_from("breakdown", None, breakdown_opener)
 					}),
 			)
 			.child(
-				calm::action(En.plan_tools_open())
+				small_action(En.plan_tools_open())
 					.test_id("plan-tools")
 					.focus_on(tools_opener)
 					.on_press(move || tools.open_sheet_from("tools", None, tools_opener)),
 			)
 	}
+}
+
+/// A quiet action at the line's small size, so age of money and both
+/// actions share one line on a phone.
+fn small_action(label: &str) -> Element {
+	Pressable(label.to_owned())
+		.class("min-h-11 min-w-11 justify-center rounded-lg px-1.5")
+		.class(crate::theme::HOVER_BG_MIST)
+		.child(
+			Text(label.to_owned())
+				.class("text-sm font-semibold")
+				.class(crate::theme::TEXT_BALLPOINT),
+		)
 }
 
 #[derive(Clone, Default)]

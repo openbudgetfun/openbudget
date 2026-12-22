@@ -679,15 +679,17 @@ fn idea_look(id: &str) -> (Icon, crate::theme::Hue, &'static str) {
 /// One of today's figures on a small sticker: what it is, then the amount.
 fn today_figure(label: &str, amount: String, hue: crate::theme::Hue, seed: i64) -> Element {
 	let face = View()
-		.class("w-full gap-0.5 px-3 py-2")
+		.class("w-full flex-row flex-wrap items-center justify-between gap-x-3 gap-y-0.5 px-3 py-2 min-[600px]:flex-col min-[600px]:items-start min-[600px]:justify-start")
 		.child(Text(label.to_owned()).class("text-sm font-semibold"))
 		.child(
 			Text(amount)
 				.class(crate::theme::FIGURES)
 				.class("text-xl"),
 		);
+	// Full width on a phone, where three side by side cannot hold the
+	// figures; a row of three from there up.
 	View()
-		.class("min-w-0 grow basis-[30%]")
+		.class("w-full min-w-0 min-[600px]:w-auto min-[600px]:grow min-[600px]:basis-[30%]")
 		.child(crate::components::sketch::sticker(hue, seed, face))
 }
 
