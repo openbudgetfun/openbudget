@@ -257,6 +257,7 @@ fn entry(route: &Route) -> bool {
 fn opening() -> Element {
 	View()
 		.class("h-screen w-screen items-center justify-center gap-4 px-6")
+		.class(crate::theme::BG_PAPER)
 		.child(crate::components::nest::brand_mark("size-20"))
 		.child(
 			Text("Opening OpenBudget…")
