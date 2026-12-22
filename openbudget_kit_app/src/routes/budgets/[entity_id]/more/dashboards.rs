@@ -571,7 +571,8 @@ fn starters(screen: &Screen, page: &openbudget_widgets::GalleryPage) -> Option<E
 			.child(
 				Pressable(entry.title.clone())
 					.test_id("dashboard-starter")
-					.class("w-full flex-1 gap-2 px-3 pt-3 pb-3.5")
+					.class(if wide { "w-full flex-1" } else { "w-full" })
+					.class("gap-2 px-3 pt-3 pb-3.5")
 					.class(HOVER_BG_MIST)
 					.on_press(move || {
 						navigation.navigate(Gallery {
@@ -630,8 +631,9 @@ fn empty(screen: &Screen, page: &OpenDashboards) -> Element {
 		.then(|| screen.state.with(|state| state.starters.clone()))
 		.flatten()
 		.and_then(|page| starters(screen, &page));
-	// Beside starters the hero spans the column, so both share one edge.
-	let hero = if starters.is_some() {
+	// Beside starters on a wide screen the hero is a low strip across the
+	// column, so both share one edge; a phone keeps the stacked hero.
+	let hero = if starters.is_some() && navigation::full_sidebar_width() {
 		calm::empty_hero_full(
 			Icon::Reflect,
 			HUE,
