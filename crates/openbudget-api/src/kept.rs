@@ -61,6 +61,10 @@ fn only_reads(endpoint: &str, method: &str) -> bool {
 				| ("plaid", "configured")
 				| ("invoice", "profile" | "contacts" | "expectedIncome")
 				| ("recurringTransaction", "countDue")
+				// Writing a widget, or saying what a button would do, keeps
+				// nothing that a screen shows.
+				| ("widget", "compose" | "previewEdit")
+				| ("gallery", "check")
 		)
 }
 

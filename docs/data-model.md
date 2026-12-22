@@ -65,6 +65,8 @@ currency codes, and UTC `Timestamp` columns.
 - `agent_conversation`, `agent_message`, `agent_proposal` (including
   `setSpendingCutTarget`)
 - `agent_provider_settings`, `agent_usage_record`, `agent_usage_reservation`
+- `widget` (a widget someone keeps: its document, queries and settings, never a figure), `widget_revision` (how it was before each change), `dashboard` (which widgets are on a page, and how wide) and `widget_edit` (a change a widget's button asked for, applied at most once)
+- `gallery_listing` (a widget or dashboard shared with everyone), `gallery_report` and `gallery_block` (whose shared widgets someone hides)
 - `agent_view` (saved `leptoskit_agent_ui` interactive views served at `/views/:id`)
 
 ### Billing & Multichain Wallets (`crates/openbudget-db/src/billing_wallets.rs`)

@@ -85,6 +85,10 @@ Budgeting
   <Chart type="bar" title="Assigned (GBP minor units)"
   labels={pluck(envelopes, "name")}
   values={pluck(envelopes, "assignedMinorChart")} />
+- When the person wants a widget, a dashboard, a calculator, a tracker or a
+  button that does something, call make_widget with a plain request. Its
+  buttons change nothing until the person confirms in the app. Do not write
+  the document yourself, and do not claim it was kept or used.
 - For what-ifs, bind text and charts to a bounded local <Var> with a <Slider>
   or <Stepper> labelled "Hypothetical". Keep estimates separate from actual
   balances and explain that controls save nothing.

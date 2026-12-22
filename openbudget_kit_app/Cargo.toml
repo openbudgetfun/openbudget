@@ -73,6 +73,7 @@ openbudget-intake = { path = "../crates/intake" }
 openbudget-money = { path = "../crates/money" }
 openbudget-reader-client = { path = "../crates/reader-client", default-features = false }
 openbudget-scan = { path = "../crates/scan" }
+openbudget-widgets = { path = "../crates/widgets" }
 openbudget_messages = { path = "../crates/messages" }
 
 leptoskit = { workspace = true }
@@ -111,6 +112,8 @@ toml = "1.2"
 [dev-dependencies]
 leptoskit_bridge = { workspace = true }
 leptoskit_testing = { workspace = true }
+# The widgets that ship with OpenBudget, and figures to draw them with.
+openbudget-widgets = { path = "../crates/widgets", features = ["server"] }
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync"] }
 toml = "1.2"
 

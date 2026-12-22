@@ -93,7 +93,7 @@ pub struct EntityWire {
 	pub updated_at: String,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AccountWire {
 	pub id: String,
@@ -162,7 +162,7 @@ pub struct PayeeWire {
 	pub created_at: String,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RecurringWire {
 	pub id: String,

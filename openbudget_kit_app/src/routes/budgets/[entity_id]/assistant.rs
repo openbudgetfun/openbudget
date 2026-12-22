@@ -59,6 +59,7 @@ use crate::components::ledger_layout;
 use crate::components::sketch::SketchButton;
 use crate::components::sketch::SketchPrimary;
 use crate::components::sketch::sketch_input;
+use crate::components::widgets::Desk;
 use crate::navigation;
 use crate::routes::Navigation;
 use crate::services::private_ai;
@@ -358,6 +359,8 @@ struct ProposalActionState {
 /// Everything a request needs to find its way back to the page.
 #[derive(Clone)]
 struct Guide {
+	/// Hears the buttons of widgets in replies.
+	desk: Desk,
 	session: session::Session,
 	nav: Navigation,
 	entity: String,
@@ -1878,6 +1881,7 @@ fn parsed_message_view(
 	country: &str,
 	ask: &assistant_view::Ask,
 	copied: Option<&str>,
+	newest: bool,
 ) -> Element {
 	let reply_key = message.id.as_deref().map(|id| {
 		format!(
@@ -1904,10 +1908,11 @@ fn parsed_message_view(
 	card = card.child(reply_text(message.cited.as_ref(), &message.content));
 	if let Some(key) = &reply_key {
 		for (index, view) in &message.views {
-			card = card.child(assistant_view::render_ref(
+			card = card.child(assistant_view::render_in(
 				view,
 				&format!("{key}:{index}"),
 				ask,
+				newest,
 			));
 		}
 	}
@@ -2539,14 +2544,19 @@ fn stream(
 	}
 	if let Some(meta) = meta.as_deref() {
 		let answer_page = page.clone();
-		let ask = assistant_view::Ask::new(move |text| answer(answer_page.clone(), text));
-		for message in messages.iter() {
+		let ask = assistant_view::Ask::new(move |text| answer(answer_page.clone(), text))
+			.with_desk(page.desk.clone());
+		let newest = messages
+			.iter()
+			.rposition(|message| message.views.iter().any(|(_, view)| view.is_widget()));
+		for (index, message) in messages.iter().enumerate() {
 			view = view.child(parsed_message_view(
 				page,
 				message,
 				&meta.country,
 				&ask,
 				copied.as_deref(),
+				newest == Some(index),
 			));
 		}
 	}
@@ -2613,6 +2623,7 @@ fn composer(page: &Guide, focus: FocusRequest) -> Element {
 		.child(
 			View()
 				.class("w-full max-w-[44rem] gap-1.5 min-[900px]:gap-2 self-center px-4 min-[600px]:px-6")
+				.children(page.desk.notice())
 				.children((!status.is_empty()).then(|| {
 					View()
 						.class("w-full flex-row flex-wrap items-center gap-x-3")
@@ -2630,8 +2641,15 @@ fn composer(page: &Guide, focus: FocusRequest) -> Element {
 								TextArea()
 									.aria_label("Message Money Guide")
 									.placeholder("Ask about your money…")
-									.class(concat!("h-11 min-h-11 max-h-28 py-2.5 font-[var(--body)]", "!"))
-									.value(draft.get_untracked())
+									.class(concat!("min-h-11 max-h-28 py-2.5 font-[var(--body)]", "!"))
+									// Words put here for the person are read before
+									// they are sent, so all of them show.
+									.class(match draft.with_untracked(|text| text.chars().count()) {
+										0..=24 => "h-11",
+										25..=48 => "h-[4.25rem] min-[600px]:h-11",
+										_ => "h-28 min-[900px]:h-[4.25rem]",
+									})
+									.bind_value(move || draft.get())
 									.focus_on(focus)
 									.on_change(move |value| type_page.draft.set(value.to_owned()))
 									.on_key(move |press| {
@@ -2706,6 +2724,7 @@ fn sheets(page: &Guide) -> Vec<Element> {
 	if page.deleting.with(|d| d.confirm.is_some()) {
 		sheets.push(delete_sheet(page));
 	}
+	sheets.extend(page.desk.sheet());
 	sheets
 }
 
@@ -2722,7 +2741,11 @@ pub fn Page(route: &Assistant, navigation: &Navigation) -> Element {
 	let messages = remember_keyed(&state_key, empty_arc_slice::<Arc<ParsedMessage>>);
 	let turn = remember_keyed(&state_key, ConversationState::default);
 	let status = remember_keyed(&state_key, String::new);
-	let draft = remember_keyed(&state_key, String::new);
+	// A widget's button may have left a question. It waits in the message box
+	// for the person to send.
+	let draft = remember_keyed(&state_key, || {
+		crate::components::widgets::take_question(&route.entity_id).unwrap_or_default()
+	});
 	let draft_version = remember_keyed(&state_key, || 0_u64);
 	let listing = remember_keyed(&state_key, || false);
 	let proposals_signal = remember_keyed(&state_key, ProposalData::default);
@@ -2736,7 +2759,15 @@ pub fn Page(route: &Assistant, navigation: &Navigation) -> Element {
 	let provider_open = remember_keyed(&state_key, || false);
 	let deleting = remember_keyed(&state_key, Deleting::default);
 	let copied = remember_keyed(&state_key, || None::<String>);
+	// A question from a widget in a reply waits in the message box too.
+	let desk = Desk::remember(&session, navigation, &route.entity_id).on_ask(move |question| {
+		batch(|| {
+			draft.set(question);
+			draft_version.update(|version| *version += 1);
+		});
+	});
 	let page = Guide {
+		desk,
 		provider: provider::Sheet::remember(&session),
 		session,
 		nav: navigation.clone(),

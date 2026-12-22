@@ -29,6 +29,7 @@ pub(super) const WIDGET_URI: &str = "ui://openbudget/view";
 
 /// The tool that teaches the language, for apps that do not read resources.
 pub(super) const GUIDE_TOOL: &str = "get_view_guide";
+const WIDGET_GUIDE_TOOL: &str = "get_widget_guide";
 
 /// The same guide as a resource.
 pub(super) const GUIDE_URI: &str = "openbudget://guide/views";
@@ -102,6 +103,34 @@ pub(super) fn guide_tool() -> DynamicTool {
 	.title("Read the view guide")
 	.scope(AccessLevel::Read.as_str());
 	tool.annotations.title = Some("Read the view guide".to_owned());
+	tool.annotations.read_only_hint = Some(true);
+	tool.annotations.destructive_hint = Some(false);
+	tool.annotations.idempotent_hint = Some(true);
+	tool.annotations.open_world_hint = Some(false);
+	tool
+}
+
+/// How to write a widget, for an AI app: the same guide the app's own
+/// builder reads.
+static WIDGET_GUIDE: LazyLock<String> = LazyLock::new(|| {
+	format!(
+		"{}\n\nPass the whole JSON object as `widget` to `create_widget`, or to `update_widget` to change one.",
+		openbudget_widgets::server::guide(None)
+	)
+});
+
+/// `get_widget_guide`.
+pub(super) fn widget_guide_tool() -> DynamicTool {
+	let mut tool = DynamicTool::new(
+		WIDGET_GUIDE_TOOL,
+		"Read how to write a widget for create_widget: the figures it can read, the components, \
+		 and what its buttons can ask the person to do. Read it once before your first widget.",
+		json!({ "type": "object", "properties": {}, "additionalProperties": false }),
+		|_cx, _arguments| async move { Ok(CallToolResult::text(WIDGET_GUIDE.as_str())) },
+	)
+	.title("Read the widget guide")
+	.scope(AccessLevel::Read.as_str());
+	tool.annotations.title = Some("Read the widget guide".to_owned());
 	tool.annotations.read_only_hint = Some(true);
 	tool.annotations.destructive_hint = Some(false);
 	tool.annotations.idempotent_hint = Some(true);

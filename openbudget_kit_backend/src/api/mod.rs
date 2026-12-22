@@ -30,6 +30,7 @@ pub mod spending_cuts;
 pub mod sql_agg;
 pub mod state;
 pub mod tax;
+pub mod widgets;
 
 use std::pin::Pin;
 
@@ -88,6 +89,9 @@ const RPC_ENDPOINTS: &[&str] = &[
 	"agentToken",
 	"agentOAuth",
 	"agentView",
+	"widget",
+	"dashboard",
+	"gallery",
 	"privateAi",
 	"billing",
 	"plaid",
@@ -256,6 +260,11 @@ async fn dispatch_rpc(
 		) => boxed(|| budget::dispatch(&state, endpoint, &method, &headers, &body))
 			.await?
 			.ok_or_else(|| ApiError::not_found(format!("Unknown endpoint: /{endpoint}/{method}"))),
+
+		// Widgets, the dashboards they are on, and the gallery they are shared in
+		("widget" | "dashboard" | "gallery", _) => {
+			boxed(|| widgets::dispatch(&state, endpoint, &method, &headers, &body)).await
+		}
 
 		// Read-only blockchain wallets
 		("wallet", _) => boxed(|| crate::wallets::dispatch(&state, &method, &headers, &body)).await,

@@ -1,0 +1,180 @@
+//! Draws a widget's document in OpenBudget's colours, with the person's own
+//! figures in it.
+
+use leptoskit::native::Color;
+use leptoskit::native::Role;
+use leptoskit::prelude::*;
+use leptoskit::reactive::UpdateUntracked as _;
+use leptoskit_skribble::Tone;
+use openbudget_messages::En;
+use openbudget_messages::Messages;
+use openbudget_widgets::Figures;
+use openbudget_widgets::SettingKind;
+use openbudget_widgets::Theme;
+use openbudget_widgets::WidgetSpec;
+use openbudget_widgets::WidgetView;
+use openbudget_widgets::Widgets;
+use serde_json::Map;
+use serde_json::Value;
+
+use super::desk::Desk;
+use super::desk::Subject;
+use crate::components::ledger_icons::Icon;
+use crate::components::sketch::SketchButton;
+use crate::remember_keyed;
+use crate::theme::*;
+
+/// The colours a document's roles stand for. The series start with hues
+/// that stay apart for colour-blind readers, one light and one dark.
+fn theme() -> Theme {
+	const ROLES: [(&str, Tone); 16] = [
+		("accent", BRAND),
+		("on-accent", PAPER),
+		("positive", FUNDED_PEN),
+		("warning", NEEDS_MONEY_PEN),
+		("negative", OVERSPENT_PEN),
+		("surface", MIST),
+		("line", RULE),
+		("muted", INK_2),
+		("series-1", GRAPE.fill),
+		("series-2", SUN.fill),
+		("series-3", TEAL.fill),
+		("series-4", PINK.fill),
+		("series-5", SKY.fill),
+		("series-6", LIME.fill),
+		("series-7", CORAL.fill),
+		("series-8", SLATE.fill),
+	];
+	let colour = |ink: leptoskit_skribble::colorway::Rgba| {
+		Color::rgba(ink.red, ink.green, ink.blue, ink.alpha)
+	};
+	ROLES
+		.into_iter()
+		.fold(Theme::default(), |theme, (role, tone)| {
+			theme.color(role, colour(tone.light), colour(tone.dark), "")
+		})
+}
+
+/// A renderer with OpenBudget's look and the app's own size of control.
+fn view(currency_code: &str) -> WidgetView {
+	// A thumb needs 44 points, which a document cannot take away.
+	const CONTROL: &str = "min-h-11";
+	["Button", "Select", "DateField", "Tab"].into_iter().fold(
+		WidgetView::new(currency_code, theme(), Widgets::All)
+			.pickers(cfg!(all(target_arch = "wasm32", feature = "web"))),
+		|view, name| view.finish(name, |control, _| control.class(CONTROL)),
+	)
+}
+
+/// Draws `spec` with `figures`, or says why it cannot be drawn.
+///
+/// `key` names the widget's place on the screen. What the person typed into
+/// it is kept while that place shows the same document, and forgotten once a
+/// change it asked for is made.
+#[track_caller]
+pub(crate) fn canvas(
+	desk: &Desk,
+	key: &str,
+	subject: Subject,
+	spec: &WidgetSpec,
+	figures: Option<&Figures>,
+) -> Element {
+	let Some(figures) = figures else {
+		return instead(Icon::Refresh, En.widgets_too_new(), None);
+	};
+	if crate::services::display::get().money.hidden {
+		// The app hides amounts it wrote. In a widget an amount can be a
+		// bar's height or a number with no currency, so none of it shows.
+		return instead(Icon::Lock, En.widgets_hidden(), None);
+	}
+	if let Some(missing) = figures.missing {
+		return needs(desk, missing);
+	}
+	let currency = figures.currency_code.as_str();
+	let decimals = openbudget_money::currency_decimals_for_code(currency);
+	let can_edit = figures.can_edit;
+	let (changed, made) = desk.made();
+	let kept = remember_keyed(&(key, &spec.source, currency, can_edit), || {
+		let desk = desk.clone();
+		let place = key.to_owned();
+		let view = view(currency).on_press(move |action, value| {
+			desk.press(&place, &subject, can_edit, decimals, action, value);
+		});
+		(view, Map::<String, Value>::new(), made)
+	});
+	let view = kept.with_untracked(|(view, data, seen)| {
+		if *seen != made && changed == key {
+			view.reset();
+		}
+		if *data != figures.data {
+			view.set_data(&figures.data);
+		}
+		view.clone()
+	});
+	kept.update_untracked(|(_, data, seen)| {
+		if *data != figures.data {
+			data.clone_from(&figures.data);
+		}
+		*seen = made;
+	});
+	let drawn = view.draw(&spec.source);
+	View()
+		.test_id("widget-canvas")
+		// Where the widget's words begin and end, for someone who hears the
+		// screen rather than sees its frame.
+		.role(Role::Group)
+		.aria_label(En.widgets_canvas(&spec.title))
+		.class("w-full min-w-0 gap-3")
+		.child(drawn.element)
+		.children(drawn.incomplete.then(|| {
+			Text(En.widgets_incomplete())
+				.class("text-sm")
+				.class(TEXT_INK_2)
+		}))
+}
+
+/// What a widget needs before it can show anything.
+fn needs(desk: &Desk, missing: SettingKind) -> Element {
+	let entity_id = desk.entity_id.clone();
+	let navigation = desk.navigation.clone();
+	if missing == SettingKind::Account {
+		return instead(
+			Icon::Accounts,
+			En.widgets_needs_account(),
+			Some(SketchButton(En.widgets_open_accounts()).on_press(move || {
+				navigation.navigate(crate::routes::Accounts::new(entity_id.clone()));
+			})),
+		);
+	}
+	instead(
+		Icon::Plan,
+		En.widgets_needs_envelope(),
+		Some(SketchButton(En.widgets_open_plan()).on_press(move || {
+			navigation.navigate(crate::routes::Plan::new(entity_id.clone()));
+		})),
+	)
+}
+
+/// A sentence where the widget would be, and the step that helps.
+fn instead(icon: Icon, sentence: &str, fix: Option<Element>) -> Element {
+	View()
+		.test_id("widget-instead")
+		.class("w-full items-start gap-3 rounded-lg px-3 py-3")
+		.class(BG_MIST)
+		.child(
+			View()
+				.class("w-full flex-row items-start gap-2")
+				.child(
+					View()
+						.aria_hidden(true)
+						.class("pt-0.5")
+						.child(icon.draw("size-5 shrink-0", INK_2)),
+				)
+				.child(
+					Text(sentence.to_owned())
+						.class("min-w-0 flex-1 text-base")
+						.class(LARGE_LEADING),
+				),
+		)
+		.children(fix)
+}

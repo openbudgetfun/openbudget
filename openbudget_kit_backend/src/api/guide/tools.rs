@@ -28,6 +28,7 @@ use super::jurisdiction::EntityShape;
 use super::jurisdiction::Jurisdiction;
 use super::knowledge;
 use super::views;
+use super::widgets;
 use crate::api::codec::ApiError;
 use crate::api::state::BackendState;
 use crate::api::state::RoleLevel;
@@ -40,12 +41,13 @@ pub const CATALOG: &str = include_str!("../../mcp/catalog.json");
 
 /// The earlier server's guide tools, in its order. `save_project` and the
 /// propose tools are offered only when the conversation may propose.
-const GUIDE_TOOLS: [&str; 34] = [
+const GUIDE_TOOLS: [&str; 35] = [
 	"project_baseline",
 	"forecast_project",
 	"save_project",
 	"compose_budget_view",
 	"ask_budget_question",
+	widgets::TOOL,
 	"get_agent_ui_reference",
 	"list_entities",
 	"list_envelopes",
@@ -110,7 +112,7 @@ fn string_schema(description: &str) -> Value {
 	json!({"type": "string", "description": description})
 }
 
-fn view_tools() -> [Value; 3] {
+fn view_tools() -> [Value; 4] {
 	[
 		tool(
 			"compose_budget_view",
@@ -146,6 +148,15 @@ fn view_tools() -> [Value; 3] {
 			"Read the complete Agent UI Markdown language reference before composing a custom document.",
 			json!({}),
 			Vec::new(),
+		),
+		tool(
+			widgets::TOOL,
+			widgets::DESCRIPTION,
+			json!({
+				"request": string_schema("What it shows and does, in plain words and the person's language."),
+				"change": {"type": "boolean", "description": "Whether this changes the last widget made in this conversation."},
+			}),
+			vec!["request"],
 		),
 	]
 }
@@ -187,6 +198,7 @@ pub fn definitions(can_propose: bool) -> Vec<Value> {
 			"compose_budget_view" => Some(views[0].clone()),
 			"ask_budget_question" => Some(views[1].clone()),
 			"get_agent_ui_reference" => Some(views[2].clone()),
+			widgets::TOOL => Some(views[3].clone()),
 			other => catalog_tool(other),
 		})
 		.collect()
@@ -270,6 +282,7 @@ async fn dispatch(state: &BackendState, context: ToolContext, name: &str, mut ar
 		"compose_budget_view" => views::compose_budget_view(state, user, entity, &args).await.map_err(api),
 		"ask_budget_question" => views::ask_budget_question(state, user, entity, &args).await.map_err(api),
 		"get_agent_ui_reference" => views::ui_reference(state, user, entity, &args).await.map_err(api),
+		widgets::TOOL => Box::pin(widgets::make(state, user, entity, context.conversation_id, &args)).await.map_err(api),
 		_ => {
 			if !args.is_object() {
 				args = json!({});

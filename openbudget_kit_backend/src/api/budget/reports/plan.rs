@@ -162,10 +162,53 @@ pub(super) async fn spending(tx: &Tx, eid: Id<Entity>, args: &Value) -> Result<V
 	Ok(Value::Array(out))
 }
 
+/// What was spent on each day from `from` up to and including `to`, as
+/// positive amounts, counted as `spending` counts it. Days without any are
+/// left out.
+pub(super) async fn daily(
+	tx: &Tx,
+	eid: Id<Entity>,
+	from: Day,
+	to: Day,
+	envelope: Option<Id<openbudget_db::Envelope>>,
+) -> Result<HashMap<Day, i64>> {
+	let mut args = vec![
+		Sql::Uuid(eid.uuid()),
+		Sql::Timestamp(midnight(from)),
+		Sql::Timestamp(midnight(to + Duration::days(1))),
+	];
+	let one = if let Some(envelope) = envelope {
+		args.push(Sql::Uuid(envelope.uuid()));
+		"AND l.envelope_id=$4"
+	} else {
+		""
+	};
+	let sql = format!(
+		"SELECT t.date,{SUMS} {LINES} WHERE t.entity_id=$1 AND t.date >= $2 AND t.date < $3 AND {COUNTED} {one} GROUP BY 1"
+	);
+	let mut out = HashMap::new();
+	for r in tx.fetch(statement(tx, sql, args)).await.map_err(facts::aggregate_error)? {
+		let day = match &r[0] {
+			Sql::Timestamp(d) => d.date_naive(),
+			Sql::Text(s) => super::super::parse_timestamp(s)?.date_naive(),
+			_ => return Err(invalid()),
+		};
+		let slot = out.entry(day).or_insert(0);
+		*slot = add(*slot, -int(&r[1])?, "Spending outflow")?;
+	}
+	Ok(out)
+}
+
 pub(super) async fn summaries(tx: &Tx, facts: &facts::kept::Reader, eid: Id<Entity>, args: &Value) -> Result<Value> {
 	let (from, to, _, end) = months(args)?;
 	let (rows, _) = monthly_plan(tx, facts, eid, from, to, end).await?;
 	Ok(json!(rows))
+}
+
+/// The plan's totals for each month from `from` to `to`.
+pub(super) async fn range(tx: &Tx, facts: &facts::kept::Reader, eid: Id<Entity>, from: i32, to: i32) -> Result<Vec<BudgetSummary>> {
+	let (from, to, _, end) = months(&json!({"fromMonth": from, "toMonth": to}))?;
+	Ok(monthly_plan(tx, facts, eid, from, to, end).await?.0)
 }
 
 pub(in crate::api::budget) async fn single_month(

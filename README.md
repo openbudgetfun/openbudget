@@ -16,6 +16,7 @@ Multi-currency zero-based envelope budgeting, monthly spending cuts, business bo
 - **All your accounts & fast imports.** Bank, cash, card, loan, and public-address crypto wallets, reconciliation, CSV/YNAB/Xero migration with high-throughput batch inserts.
 - **Books for a business.** Separate books for a person, household, sole trade, or company with double-entry journals, chart of accounts, period locks, trial balance, and branded invoicing.
 - **Tax preparation.** Rule engines for the UK, US (OBBBA 2025/2026), Germany (§32a EStG), Nigeria (NTA 2025), and universal fallback — with explicit disclaimers and sources.
+- **Widgets you describe.** Say what you want to see or do and an AI writes it: charts, lists, sliders, forms and buttons, filled with your own figures. Keep them on dashboards, change them in words, and share them in a gallery. Every change a button asks for waits for your yes ([docs/widgets.md](docs/widgets.md)).
 - **Native MCP server (`/mcp`).** Connect Claude, ChatGPT, Gemini, Grok, Claude Code, or Codex via OAuth 2.1 (`leptoskit_idp`) or `obk_` personal access tokens ([docs/agent-mcp.md](docs/agent-mcp.md)).
 
 > Tax reports, spending-cut reviews, and the Money guide provide factual guidance, not regulated financial, investment, or tax advice.

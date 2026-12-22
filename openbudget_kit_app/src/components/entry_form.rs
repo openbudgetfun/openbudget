@@ -427,7 +427,13 @@ impl Interaction {
 			.await
 			.map_err(|_| ())?;
 		self.finish();
-		Ok(self.owns()
+		// The form belongs to the account that was signed in. Now that it has
+		// changed, the screen may already be built again without it, and this
+		// interaction's place in it is gone. Only a newer one takes over.
+		let replaced = self.entry.busy.try_with_untracked(|slot| {
+			!slot.as_ref().is_some_and(|id| Arc::ptr_eq(id, &self.ticket))
+		}) == Some(true);
+		Ok(!replaced
 			&& self.entry.navigation.current() == self.entry.route
 			&& self.entry.session.generation() == generation.wrapping_add(1)
 			&& self.entry.session.account_id().as_ref() == Some(&account))

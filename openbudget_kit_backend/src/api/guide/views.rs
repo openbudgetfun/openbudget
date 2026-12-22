@@ -18,7 +18,7 @@ use crate::api::state::BackendState;
 use crate::api::state::RoleLevel;
 
 /// The tools whose result carries a `view` the app can show.
-pub const VIEW_TOOL_NAMES: [&str; 2] = ["compose_budget_view", "ask_budget_question"];
+pub const VIEW_TOOL_NAMES: [&str; 3] = ["compose_budget_view", "ask_budget_question", super::widgets::TOOL];
 
 /// The most views one turn may attach.
 pub const MAX_VIEWS_PER_TURN: usize = 3;
