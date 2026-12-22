@@ -1,19 +1,21 @@
 package com.openbudget.app
 
-import android.animation.Animator
-import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.content.Context
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
 import android.graphics.drawable.Animatable
+import android.graphics.drawable.Animatable2
 import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.Drawable
 import android.os.Build
 import android.os.SystemClock
 import android.view.Choreographer
 import android.view.Gravity
 import android.view.View
-import android.view.ViewAnimationUtils
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
 import android.view.WindowInsetsController
@@ -24,6 +26,7 @@ import dev.leptoskit.bridge.NativePlugin
 import dev.leptoskit.bridge.PluginException
 import java.nio.ByteBuffer
 import kotlin.math.hypot
+import kotlin.math.max
 
 /**
  * Nest's arrival, over the app while it starts.
@@ -34,9 +37,8 @@ import kotlin.math.hypot
  * has: a busy main thread would leave the still picture on top. Then Nest
  * wakes, tosses the coin, catches it and the name appears. The render thread
  * plays both drawables, so they stay smooth while the main thread loads the
- * app underneath. The overlay leaves
- * once the guest has a screen to show and the mark is complete, or after
- * [PATIENCE_MS] when the guest never answers.
+ * app underneath. The overlay leaves once the guest has a screen to show and
+ * the mark is complete, or after [PATIENCE_MS] when the guest never answers.
  *
  * The artwork and its timing come from tools/brand/splash.cjs.
  */
@@ -51,7 +53,7 @@ internal class SplashOverlay private constructor(
 ) : FrameLayout(activity) {
     private val animated = first && ValueAnimator.areAnimatorsEnabled()
     private val density = resources.displayMetrics.density
-    private val ground = FrameLayout(activity)
+    private val ground = SplashGround(activity)
     private val nest = artwork(R.drawable.splash_nest, NEST_BELOW_CENTER_DP)
     private val word =
         artwork(if (animated) R.drawable.splash_word else R.drawable.splash_word_still, WORD_BELOW_CENTER_DP)
@@ -85,6 +87,9 @@ internal class SplashOverlay private constructor(
     private var app: View? = null
     private var begun = false
     private var startedAt = 0L
+
+    /** The name has landed: the artwork has nothing left to draw. */
+    private var complete = !animated
     private var appStarted = false
     private var appReady = false
     private var leaving = false
@@ -93,7 +98,8 @@ internal class SplashOverlay private constructor(
     init {
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         isClickable = true
-        ground.setBackgroundColor(activity.getColor(R.color.openbudget_splash))
+        // The closing disc is larger than the window.
+        clipChildren = false
         addView(ground, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         if (first) ground.addView(word)
         addView(nest)
@@ -123,7 +129,16 @@ internal class SplashOverlay private constructor(
         startedAt = SystemClock.uptimeMillis()
         if (animated) {
             (nest.drawable as Animatable).start()
-            (word.drawable as Animatable).start()
+            (word.drawable as Animatable2).apply {
+                registerAnimationCallback(
+                    object : Animatable2.AnimationCallback() {
+                        override fun onAnimationEnd(drawable: Drawable) {
+                            complete = true
+                        }
+                    },
+                )
+                start()
+            }
         }
         invalidate()
     }
@@ -141,8 +156,7 @@ internal class SplashOverlay private constructor(
     private fun ready() {
         if (appReady) return
         appReady = true
-        val now = SystemClock.uptimeMillis()
-        val complete = if (animated) maxOf(startedAt + COMPLETE_MS, now) else now
+        val limit = max(startedAt + COMPLETE_MS, SystemClock.uptimeMillis()) + SETTLE_MS
         val frames = Choreographer.getInstance()
         frames.postFrameCallback(
             object : Choreographer.FrameCallback {
@@ -152,29 +166,36 @@ internal class SplashOverlay private constructor(
                 override fun doFrame(at: Long) {
                     steady = if (last != 0L && at - last < STEADY_NS) steady + 1 else 0
                     last = at
-                    val time = SystemClock.uptimeMillis()
-                    val settled = steady >= STEADY_FRAMES || time >= complete + SETTLE_MS
-                    if (time >= complete && settled) drawApp() else if (!leaving) frames.postFrameCallback(this)
+                    val settled = complete && steady >= STEADY_FRAMES
+                    if (settled || SystemClock.uptimeMillis() >= limit) {
+                        drawApp()
+                    } else if (!leaving) {
+                        frames.postFrameCallback(this)
+                    }
                 }
             },
         )
     }
 
     /**
-     * Android draws nothing that an opaque colour covers completely, so the
-     * app's shaders would be compiled in the closing circle's first frame and
-     * take longer than the circle does. A hair short of opaque, that happens
-     * here instead, behind a mark that has come to rest.
+     * Android compiles a shader the first time it needs one, and that can take
+     * longer than the whole closing. It also draws nothing that an opaque
+     * colour covers completely, so the app has not been drawn at all yet. Both
+     * happen here, behind a mark that has come to rest: once the ground is a
+     * disc, everything the closing needs is in this one frame.
      */
     private fun drawApp() {
         if (leaving) return
         if (!ValueAnimator.areAnimatorsEnabled()) return leave()
-        ground.background.alpha = ALMOST_OPAQUE
+        ground.round(width / 2f, middle())
         afterNextFrame(::leave)
         postDelayed(::leave, SETTLE_MS)
     }
 
-    /** The ground closes around Nest, who is left on the app for a moment and then gone. */
+    /** Where Nest is, who rises a little for the name. */
+    private fun middle() = height / 2f - if (animated) NEST_RISE_DP * density else 0f
+
+    /** The ground shrinks behind Nest, who is left on the app for a moment and then gone. */
     private fun leave() {
         if (leaving || !isAttachedToWindow) return
         leaving = true
@@ -182,24 +203,15 @@ internal class SplashOverlay private constructor(
         if (!ValueAnimator.areAnimatorsEnabled()) return remove()
         postDelayed(::releaseBars, UNCOVERED_MS)
 
-        val lifted = if (animated) NEST_RISE_DP * density else 0f
-        val x = width / 2f
-        val y = height / 2f - lifted
+        ground.round(width / 2f, middle())
+        ground
+            .animate()
+            .scaleX(0f)
+            .scaleY(0f)
+            .setDuration(CLOSE_MS)
+            .setInterpolator(PathInterpolator(0.6f, 0f, 0.3f, 1f))
         nest.pivotX = nest.width / 2f
-        nest.pivotY = y - nest.top - nest.translationY
-        ViewAnimationUtils.createCircularReveal(ground, x.toInt(), y.toInt(), hypot(x, height - y), 0f).apply {
-            duration = CLOSE_MS
-            interpolator = PathInterpolator(0.6f, 0f, 0.3f, 1f)
-            addListener(
-                object : AnimatorListenerAdapter() {
-                    // Without this the ground is whole again when its clip ends.
-                    override fun onAnimationEnd(animation: Animator) {
-                        ground.visibility = INVISIBLE
-                    }
-                },
-            )
-            start()
-        }
+        nest.pivotY = middle() - nest.top - nest.translationY
         nest
             .animate()
             .scaleX(NEST_SWELL)
@@ -266,9 +278,6 @@ internal class SplashOverlay private constructor(
         private const val STEADY_NS = 40_000_000L
         private const val STEADY_FRAMES = 3
 
-        /** Of 255. Too little to see. */
-        private const val ALMOST_OPAQUE = 254
-
         /** How long to wait for either on a phone that never gets there. */
         private const val SETTLE_MS = 1_000L
         private const val PATIENCE_MS = 8_000L
@@ -318,6 +327,42 @@ internal class SplashOverlay private constructor(
                 }
             }
         }
+    }
+}
+
+/**
+ * The splash's plum: flat while Nest performs, then a disc that closes by
+ * scaling. A clip would do the same, but Android draws a clipped colour and a
+ * clipped name with shaders of their own.
+ */
+private class SplashGround(
+    context: Context,
+) : FrameLayout(context) {
+    private val plum = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = context.getColor(R.color.openbudget_splash) }
+    private var reach = 0f
+
+    init {
+        setBackgroundColor(plum.color)
+    }
+
+    /** Becomes a disc about this point that still covers the whole window. */
+    fun round(
+        x: Float,
+        y: Float,
+    ) {
+        pivotX = x
+        pivotY = y
+        reach = hypot(max(x, width - x), max(y, height - y)) + SOFT_EDGE_PX
+        setBackgroundColor(Color.TRANSPARENT)
+        invalidate()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        if (reach > 0f) canvas.drawCircle(pivotX, pivotY, reach, plum)
+    }
+
+    private companion object {
+        const val SOFT_EDGE_PX = 2f
     }
 }
 
