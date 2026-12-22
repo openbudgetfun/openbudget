@@ -427,7 +427,7 @@ impl Structure {
 			}
 		});
 		let example = match label {
-			"Group name" => "Like Home, Kids or Pets",
+			"Group name" => "Name your group",
 			"Category name" => "Like Groceries or Gym",
 			_ => "",
 		};
