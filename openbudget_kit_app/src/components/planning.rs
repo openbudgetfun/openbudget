@@ -238,6 +238,25 @@ pub(crate) fn input(
 	input_boxed(label, value, keyboard, None, seed, Box::new(on_change))
 }
 
+/// A text field that names what an empty answer means, such as "Typical
+/// rate", while nothing is typed.
+#[inline(never)]
+pub(crate) fn input_hinted(
+	label: &str,
+	value: &str,
+	keyboard: Keyboard,
+	empty: &str,
+	seed: i64,
+	on_change: impl Fn(String) + Send + Sync + 'static,
+) -> Element {
+	let field = TextInput()
+		.keyboard(keyboard)
+		.placeholder(empty.to_owned())
+		.value(value.to_owned())
+		.on_change(move |text| on_change(text.to_owned()));
+	entry_form::field(label, field, None, seed)
+}
+
 #[inline]
 pub(crate) fn input_with_error(
 	label: &str,

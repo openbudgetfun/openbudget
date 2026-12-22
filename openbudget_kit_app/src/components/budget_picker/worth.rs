@@ -78,7 +78,27 @@ pub(crate) fn warnings(view: &NetWorthView) -> Vec<String> {
 }
 
 pub(crate) fn summary(view: &NetWorthView, title: &str) -> Element {
+	summary_in(view, title, false)
+}
+
+/// The summary, with bare symbols when `plain`: every budget is in the
+/// figure's currency and nothing is left unconverted, so a code adds nothing.
+fn summary_in(view: &NetWorthView, title: &str, plain: bool) -> Element {
 	let code = &view.currency_code;
+	let named_amount = |minor: i64, code: &str| {
+		if plain {
+			crate::components::balances::budget_amount(minor, code)
+		} else {
+			named_amount(minor, code)
+		}
+	};
+	// "Liabilities" already says the money is owed, so a plain figure drops
+	// its minus sign rather than say it twice.
+	let owed = if plain {
+		view.liabilities_minor.saturating_abs()
+	} else {
+		view.liabilities_minor
+	};
 	View()
 		.class("gap-1")
 		.child(calm::section_heading(title))
@@ -92,7 +112,7 @@ pub(crate) fn summary(view: &NetWorthView, title: &str) -> Element {
 			En.worth_assets(),
 			named_amount(view.assets_minor, code),
 			En.worth_debts(),
-			named_amount(view.liabilities_minor, code)
+			named_amount(owed, code)
 		)))
 		.children(
 			warnings(view)
@@ -115,14 +135,28 @@ fn counted(view: &NetWorthView) -> Element {
 		.class(crate::theme::TEXT_INK_2)
 }
 
-pub(super) fn combined(session: &Session, revision: impl std::hash::Hash) -> Element {
+pub(super) fn combined(
+	session: &Session,
+	revision: impl std::hash::Hash,
+	one_currency: Option<String>,
+) -> Element {
 	let (state, retry) = read_at("combined", session, revision, async |client, token| {
 		client.report_net_worth(&token, None, None, None).await
 	});
 	match state {
 		Read::Loading => Text(En.worth_loading()),
 		Read::Failed => calm::error_retry(En.worth_error(), move || retry.update(|n| *n += 1)),
-		Read::Ready(view) => summary(&view, En.worth_combined()).child(counted(&view)),
+		Read::Ready(view) => {
+			let plain = one_currency.as_deref() == Some(view.currency_code.as_str())
+				&& view.missing_currency_codes.is_empty();
+			// A figure that counts one budget is that budget's, not a combined one.
+			let title = if view.entities.len() == 1 {
+				En.worth_title()
+			} else {
+				En.worth_combined()
+			};
+			summary_in(&view, title, plain).child(counted(&view))
+		}
 	}
 }
 

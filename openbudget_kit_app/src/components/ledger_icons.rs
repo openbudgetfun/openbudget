@@ -77,6 +77,8 @@ pub(crate) enum Icon {
 	Camera,
 	/// A home to buy.
 	House,
+	/// A home for family.
+	HouseHeart,
 	/// A car to buy.
 	Car,
 	/// A project to build.
@@ -91,6 +93,8 @@ pub(crate) enum Icon {
 	PiggyBank,
 	/// Cash: a banknote.
 	Banknote,
+	/// Sport and winning: a trophy.
+	Trophy,
 	#[cfg(all(target_arch = "wasm32", feature = "web", not(feature = "extension")))]
 	Move,
 }
@@ -98,7 +102,7 @@ pub(crate) enum Icon {
 impl Icon {
 	/// Every icon on every host, for the icon sheet and its tests.
 	#[cfg(test)]
-	pub(crate) const ALL: [Self; 44] = [
+	pub(crate) const ALL: [Self; 46] = [
 		Self::Plan,
 		Self::Accounts,
 		Self::Reflect,
@@ -136,6 +140,7 @@ impl Icon {
 		Self::Paperclip,
 		Self::Camera,
 		Self::House,
+		Self::HouseHeart,
 		Self::Car,
 		Self::Hammer,
 		Self::Bag,
@@ -143,6 +148,7 @@ impl Icon {
 		Self::Card,
 		Self::PiggyBank,
 		Self::Banknote,
+		Self::Trophy,
 	];
 
 	fn glyph(self) -> &'static lucide::Glyph {
@@ -186,6 +192,7 @@ impl Icon {
 			Self::Paperclip => &lucide::PAPERCLIP,
 			Self::Camera => &lucide::CAMERA,
 			Self::House => &lucide::HOUSE,
+			Self::HouseHeart => &lucide::HOUSE_HEART,
 			Self::Car => &lucide::CAR,
 			Self::Hammer => &lucide::HAMMER,
 			Self::Bag => &lucide::SHOPPING_BAG,
@@ -193,6 +200,7 @@ impl Icon {
 			Self::Card => &lucide::CREDIT_CARD,
 			Self::PiggyBank => &lucide::PIGGY_BANK,
 			Self::Banknote => &lucide::BANKNOTE,
+			Self::Trophy => &lucide::TROPHY,
 			#[cfg(all(target_arch = "wasm32", feature = "web", not(feature = "extension")))]
 			Self::Move => &lucide::ARROW_RIGHT_TO_LINE,
 		}

@@ -1088,7 +1088,7 @@ impl Ledger {
 			TransactionStatus::Cleared => "Mark uncleared",
 			TransactionStatus::Reconciled => "Reconciled",
 		})
-		.class("min-h-11 min-w-11 min-[900px]:min-h-[44px] items-center justify-center")
+		.class("min-h-11 min-w-11 min-[900px]:min-h-10 min-[900px]:min-w-10 items-center justify-center")
 		.tab_index(-1)
 		.unavailable(if status == TransactionStatus::Reconciled {
 			Some("This is reconciled and locked.")
@@ -1119,7 +1119,7 @@ impl Ledger {
 				FocusRequest::new()
 			})
 			.class(ROW)
-			.class("relative min-h-[64px] py-2 min-[900px]:min-h-[54px] min-[900px]:py-2.5")
+			.class("relative min-h-[64px] py-2 min-[900px]:min-h-[44px] min-[900px]:py-0.5")
 			.class(if selected {
 				crate::theme::HOVER_BG_SELECT
 			} else {

@@ -352,6 +352,87 @@ fn chip(state: InvoiceState) -> Element {
 		)
 }
 
+/// A made-up invoice in this budget's name and currency, drawn as paper, so
+/// the empty screen shows what setting up leads to.
+fn sample_invoice(
+	screen: &Screen,
+	profile: Option<&openbudget_api::invoice::InvoiceProfile>,
+) -> Element {
+	let entity = screen.session.budget_entity(&screen.route.entity_id);
+	let code = entity
+		.as_ref()
+		.map(|entity| entity.base_currency_code.clone())
+		.filter(|code| !code.is_empty())
+		.unwrap_or_else(|| "GBP".to_owned());
+	let name = profile
+		.map(|profile| profile.trading_name.clone())
+		.filter(|name| !name.trim().is_empty())
+		.or_else(|| entity.map(|entity| entity.name))
+		.unwrap_or_default();
+	let scale = 10_i64.pow(u32::from(currency_decimals_for_code(&code)));
+	let lines = [("Design work", 3, 150 * scale), ("Printing", 1, 85 * scale)];
+	let total: i64 = lines.iter().map(|(_, count, each)| count * each).sum();
+	let line = |words: String, figure: String, strong: bool| {
+		View()
+			.class("relative w-full flex-row items-center justify-between gap-3 py-2")
+			.child(calm::row_rule(Rule::Light))
+			.child(
+				Text(words)
+					.class("min-w-0 flex-1 text-sm")
+					.class(if strong { "font-bold" } else { "" }),
+			)
+			.child(
+				Text(figure)
+					.class(crate::theme::FIGURES)
+					.class(if strong { "text-lg font-bold" } else { "text-sm" }),
+			)
+	};
+	View()
+		.aria_hidden(true)
+		.test_id("invoice-sample")
+		.class("w-full gap-2")
+		.child(
+			Text(En.invoices_sample_caption())
+				.class("text-sm font-semibold")
+				.class(crate::theme::TEXT_INK_2),
+		)
+		.child(crate::components::sketch::tall_sticker(
+			crate::theme::INDIGO,
+			57,
+			View()
+				.class("w-full gap-1 p-5")
+				.class(crate::theme::BG_PAPER)
+				.child(
+					View()
+						.class("w-full flex-row items-start justify-between gap-3 pb-3")
+						.child(
+							View()
+								.class("min-w-0 flex-1 gap-0.5")
+								.child(Text(name).class(crate::theme::DISPLAY).class("text-xl"))
+								.child(
+									Text(En.invoices_sample_to())
+										.class("text-sm")
+										.class(crate::theme::TEXT_INK_2),
+								),
+						)
+						.child(
+							Text("INV-0001")
+								.class("rounded-md px-2 py-0.5 text-[0.8125rem] font-bold")
+								.class(tone_class("bg", crate::theme::INDIGO.wash))
+								.class(tone_class("text", crate::theme::INDIGO.pen)),
+						),
+				)
+				.children(lines.iter().map(|(words, count, each)| {
+					line(
+						format!("{words} · {count} × {}", money(*each, &code)),
+						money(count * each, &code),
+						false,
+					)
+				}))
+				.child(line(En.invoices_sample_total().to_owned(), money(total, &code), true)),
+		))
+}
+
 fn money(minor: i64, code: &str) -> String {
 	format_minor_for_code(minor, code)
 }
@@ -439,7 +520,7 @@ fn list(screen: &Screen, state: &State, write: bool) -> Element {
 	if !saved && write && state.profile.is_some() {
 		let open = screen.clone();
 		use crate::components::ledger_icons::Icon;
-		return body.child(calm::empty_hero(
+		let hero = calm::empty_hero(
 			Icon::Invoice,
 			crate::theme::INDIGO,
 			En.invoices_first_headline(),
@@ -454,7 +535,18 @@ fn list(screen: &Screen, state: &State, write: bool) -> Element {
 				(Icon::Accounts, "2. A customer", "Who the invoice is for, saved for next time"),
 				(Icon::Invoice, "3. Send it", "A PDF by email, with a reminder when it is due"),
 			],
-		));
+		);
+		if !navigation::table_width() {
+			return body.child(hero);
+		}
+		// A wide screen shows what an invoice will look like beside the steps.
+		let profile = state.profile.as_ref().map(|view| &view.profile);
+		return body.child(
+			View()
+				.class("w-full flex-row items-start gap-8")
+				.child(View().class("min-w-0 flex-[3]").child(hero))
+				.child(View().class("min-w-0 flex-[2]").child(sample_invoice(screen, profile))),
+		);
 	}
 	let Some(list) = &state.list else {
 		return body;

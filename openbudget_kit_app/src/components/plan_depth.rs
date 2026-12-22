@@ -302,7 +302,7 @@ impl Depth {
 		let tools_opener = FocusRequest::new();
 		View()
 			.test_id("plan-depth-line")
-			.class("flex-row flex-wrap items-center gap-x-1")
+			.class("flex-row flex-wrap items-center")
 			.children(age_of_money(&self.session, &month.entity_id))
 			.child(
 				small_action(En.plan_breakdown_open())
@@ -324,7 +324,7 @@ impl Depth {
 /// actions share one line on a phone.
 fn small_action(label: &str) -> Element {
 	Pressable(label.to_owned())
-		.class("min-h-11 min-w-11 justify-center rounded-lg px-1.5")
+		.class("min-h-11 min-w-11 justify-center rounded-lg px-1")
 		.class(crate::theme::HOVER_BG_MIST)
 		.child(
 			Text(label.to_owned())

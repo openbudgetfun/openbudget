@@ -985,13 +985,14 @@ pub fn Page(route: &TaxProfile, navigation: &Navigation) -> Element {
 				)
 		},
 	);
+	let wide = crate::navigation::full_sidebar_width();
 	View()
 		.class(BODY)
 		.class("relative h-full min-h-0 w-full")
 		.class(crate::theme::BG_PAPER)
 		.child(
 			ScrollView().class("min-h-0 min-w-0 flex-1").child(
-				calm::column("max-w-[36rem]")
+				calm::column(if wide { "max-w-[64rem]" } else { "max-w-[36rem]" })
 					.class("gap-4")
 					.child(calm::page_head(
 						Some(calm::back(
@@ -1004,17 +1005,70 @@ pub fn Page(route: &TaxProfile, navigation: &Navigation) -> Element {
 						calm::title_in(En.tax_profile_title(), crate::theme::ORANGE),
 					))
 					.child(
-						Text(En.tax_profile_hint())
-							.class("text-sm")
-							.class(crate::theme::TEXT_INK_2),
-					)
-					.child(content),
+						View()
+							.class("w-full flex-row items-start gap-8")
+							.child(
+								View()
+									.class("w-full max-w-[36rem] gap-4")
+									.child(
+										Text(En.tax_profile_hint())
+											.class("text-sm")
+											.class(crate::theme::TEXT_INK_2),
+									)
+									.child(content),
+							)
+							.children(wide.then(what_it_changes)),
+					),
 			),
 		)
 		.child(footer)
 }
 
 /// A day and month as "31 Mar", the app's date style.
+/// Beside the questions on a wide screen: what the answers are used for,
+/// so each one reads as worth answering.
+fn what_it_changes() -> Element {
+	let point = |icon: crate::components::ledger_icons::Icon, hue: crate::theme::Hue, words: &str| {
+		View()
+			.class("w-full flex-row items-start gap-3")
+			.child(
+				View()
+					.aria_hidden(true)
+					.class("size-8 shrink-0 items-center justify-center rounded-lg")
+					.class(leptoskit_skribble::ink::tone_class("bg", crate::theme::PAPER))
+					.child(icon.draw("size-5", hue.pen)),
+			)
+			.child(Text(words.to_owned()).class("min-w-0 flex-1 text-sm"))
+	};
+	View().class("min-w-0 flex-1 basis-0 pt-1").child(crate::components::sketch::sticker(
+		crate::theme::ORANGE,
+		91,
+		View()
+			.class("w-full gap-3 p-5")
+			.child(Heading(2, En.tax_profile_side_title()).class(crate::theme::DISPLAY).class("text-xl"))
+			.child(point(
+				crate::components::ledger_icons::Icon::Taxes,
+				crate::theme::ORANGE,
+				En.tax_profile_side_rules(),
+			))
+			.child(point(
+				crate::components::ledger_icons::Icon::Recurring,
+				crate::theme::SUN,
+				En.tax_profile_side_dates(),
+			))
+			.child(point(
+				crate::components::ledger_icons::Icon::Guide,
+				crate::theme::SKY,
+				En.tax_profile_side_guide(),
+			))
+			.child(
+				Text(En.tax_profile_side_not_sure())
+					.class("text-sm")
+					.class(crate::theme::TEXT_INK_2),
+			),
+	))
+}
+
 fn day_month(day: i32, month: i32) -> String {
 	const MONTHS: [&str; 12] = [
 		"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",

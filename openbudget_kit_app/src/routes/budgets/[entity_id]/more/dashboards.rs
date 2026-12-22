@@ -116,6 +116,26 @@ struct State {
 	problem: Option<String>,
 	/// The name being typed.
 	name: String,
+	/// OpenBudget's own widgets with their pictures, offered on a wide
+	/// screen while there is no dashboard yet.
+	starters: Option<Arc<openbudget_widgets::GalleryPage>>,
+}
+
+#[cfg(test)]
+thread_local! {
+	/// Tests that read the starters opt in, so others keep their requests.
+	pub(crate) static READS_STARTERS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+fn reads_starters() -> bool {
+	#[cfg(test)]
+	{
+		READS_STARTERS.with(std::cell::Cell::get)
+	}
+	#[cfg(not(test))]
+	{
+		true
+	}
 }
 
 #[derive(Clone)]
@@ -489,19 +509,141 @@ fn describe(screen: &Screen) -> Element {
 		})
 }
 
+impl Screen {
+	/// Reads the gallery's first page once, for OpenBudget's own entries.
+	fn read_starters(&self) {
+		let screen = self.clone();
+		tasks::spawn(async move {
+			let answer = call::<openbudget_widgets::GalleryPage>(
+				&screen.desk.session,
+				"gallery",
+				"list",
+				json!({"search": "", "page": 0}),
+			)
+			.await;
+			if !screen.active() {
+				return;
+			}
+			if let Ok(found) = answer {
+				screen.state.update(|state| state.starters = Some(Arc::new(found)));
+			}
+		});
+	}
+}
+
+/// Up to three of OpenBudget's own widgets, each drawn with made-up figures.
+/// A card opens the entry in the gallery, which lists what it can do before
+/// anything is added.
+fn starters(screen: &Screen, page: &openbudget_widgets::GalleryPage) -> Option<Element> {
+	let ours: Vec<_> = page
+		.entries
+		.iter()
+		.filter(|entry| entry.publisher.is_none() && entry.kind == ListingKind::Widget)
+		.filter_map(|entry| page.previews.get(&entry.id).map(|preview| (entry, preview)))
+		.take(3)
+		.collect();
+	if ours.is_empty() {
+		return None;
+	}
+	let cards = ours.into_iter().enumerate().map(|(index, (entry, preview))| {
+		let (navigation, entity_id, id) =
+			(screen.navigation.clone(), screen.route.entity_id.clone(), entry.id.clone());
+		// The picture holds the widget's own (switched-off) buttons, so it
+		// sits beside the card's tap target rather than inside it.
+		View()
+			.role(Role::ListItem)
+			.class("min-w-0 flex-1 basis-0 overflow-hidden rounded-2xl border-2")
+			.class(tone_class("border", GRAPE.pen))
+			.class(BG_PAPER)
+			.child(View().class("w-full px-3 pt-3").child(super::gallery::look_at(
+				&screen.desk,
+				&screen.route.entity_id,
+				&entry.id,
+				preview,
+				super::gallery::look_hue(index),
+			)))
+			.child(
+				Pressable(entry.title.clone())
+					.test_id("dashboard-starter")
+					.class("w-full flex-1 gap-2 px-3 pt-3 pb-3.5")
+					.class(HOVER_BG_MIST)
+					.on_press(move || {
+						navigation.navigate(Gallery {
+							entity_id: entity_id.clone(),
+							item: Some(id.clone()),
+						})
+					})
+					.child(Text(entry.title.clone()).class(DISPLAY).class("text-lg"))
+					.child(
+						Text(entry.summary.clone())
+							.class("text-sm")
+							.class(LARGE_LEADING)
+							.class(TEXT_INK_2),
+					)
+					.child(
+						Text(En.gallery_card_open())
+							.class("mt-auto pt-1 text-sm font-semibold")
+							.class(TEXT_BALLPOINT),
+					),
+			)
+	});
+	Some(
+		View()
+			.class("w-full gap-3")
+			.child(calm::section_heading(En.dashboards_starters_title()))
+			.child(
+				Text(En.dashboards_starters_hint())
+					.class("text-sm")
+					.class(TEXT_INK_2),
+			)
+			.child(
+				View()
+					.role(Role::List)
+					.aria_label(En.dashboards_starters_title())
+					.class("w-full flex-row items-stretch gap-4")
+					.children(cards),
+			),
+	)
+}
+
 fn empty(screen: &Screen, page: &OpenDashboards) -> Element {
 	let library = (!page.library.is_empty()).then(|| library(screen, &page.library));
-	View()
-		.class("w-full gap-5")
-		.child(calm::empty_hero(
+	// A wide screen has room to show what a widget can look like.
+	let wide = navigation::full_sidebar_width() && reads_starters();
+	if wide {
+		let reading = screen.clone();
+		remember_keyed(&(&screen.route.entity_id, screen.generation, "starters"), move || {
+			reading.read_starters()
+		});
+	}
+	let starters = wide
+		.then(|| screen.state.with(|state| state.starters.clone()))
+		.flatten()
+		.and_then(|page| starters(screen, &page));
+	// Beside starters the hero spans the column, so both share one edge.
+	let hero = if starters.is_some() {
+		calm::empty_hero_full(
+			Icon::Reflect,
+			HUE,
+			En.dashboards_empty_title(),
+			En.dashboards_empty(),
+			Some(describe(screen)),
+		)
+	} else {
+		calm::empty_hero(
 			Icon::Reflect,
 			HUE,
 			En.dashboards_empty_title(),
 			En.dashboards_empty(),
 			Some(describe(screen)),
 			&[],
-		))
+		)
+	};
+	View()
+		.class("w-full gap-5")
+		.child(hero)
 		.children(library)
+		.children(starters)
 }
 
 fn open(screen: &Screen, page: &Arc<OpenDashboards>, state: &State) -> Element {

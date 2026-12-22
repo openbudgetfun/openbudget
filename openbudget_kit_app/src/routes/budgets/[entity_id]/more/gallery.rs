@@ -209,6 +209,9 @@ impl Screen {
 								let mut entries = before.entries;
 								entries.append(&mut found.entries);
 								found.entries = entries;
+								let mut previews = before.previews;
+								previews.append(&mut found.previews);
+								found.previews = previews;
 							}
 							state.page = Some(found);
 							state.searched = search;
@@ -488,7 +491,7 @@ fn browse(screen: &Screen, state: &State) -> Element {
 		Some(page) if page.entries.is_empty() => {
 			calm::empty_card(Icon::Search, HUE, En.gallery_none(&state.searched), None)
 		}
-		Some(page) => cards(screen, &page.entries),
+		Some(page) => cards(screen, &page.entries, &page.previews),
 	};
 	let more = state.page.as_ref().and_then(|page| page.next).map(|next| {
 		let screen = screen.clone();
@@ -503,12 +506,73 @@ fn browse(screen: &Screen, state: &State) -> Element {
 		.children(more)
 }
 
-fn cards(screen: &Screen, entries: &[ListingEntry]) -> Element {
+fn cards(screen: &Screen, entries: &[ListingEntry], previews: &Previews) -> Element {
 	View()
 		.role(Role::List)
 		.aria_label(En.gallery_title())
 		.class("w-full gap-4 min-[700px]:grid min-[700px]:grid-cols-2 min-[1100px]:grid-cols-3")
-		.children(entries.iter().map(|entry| card(screen, entry)))
+		.children(
+			entries
+				.iter()
+				.enumerate()
+				.map(|(index, entry)| card(screen, entry, previews.get(&entry.id), look_hue(index))),
+		)
+}
+
+type Previews = std::collections::BTreeMap<String, openbudget_widgets::ListingPreview>;
+
+/// A card's picture: its first widget drawn with made-up figures in this
+/// budget's currency. It only looks; its buttons do nothing.
+fn look(
+	screen: &Screen,
+	entry: &ListingEntry,
+	preview: &openbudget_widgets::ListingPreview,
+	hue: Hue,
+) -> Element {
+	look_at(&screen.desk, &screen.route.entity_id, &entry.id, preview, hue)
+}
+
+/// The wash behind the `index`th picture, so a row of cards reads as
+/// different widgets rather than one colour repeated.
+pub(crate) fn look_hue(index: usize) -> Hue {
+	const LOOKS: [Hue; 5] = [SUN, PINK, MINT, SKY, TEAL];
+	LOOKS[index % LOOKS.len()]
+}
+
+/// An entry's picture anywhere it is shown: drawn with made-up figures in
+/// the budget's currency, and only to look at.
+pub(crate) fn look_at(
+	desk: &Desk,
+	entity_id: &str,
+	id: &str,
+	preview: &openbudget_widgets::ListingPreview,
+	hue: Hue,
+) -> Element {
+	let currency = desk
+		.session
+		.budget_entity(entity_id)
+		.map(|entity| entity.base_currency_code)
+		.filter(|code| !code.is_empty())
+		.unwrap_or_else(|| "GBP".to_owned());
+	let figures = Figures {
+		currency_code: currency,
+		data: preview.data.clone(),
+		..Figures::default()
+	};
+	View()
+		.aria_hidden(true)
+		.test_id("gallery-look")
+		.class("relative h-48 w-full overflow-hidden rounded-xl px-3 pt-3")
+		.class(tone_class("bg", hue.wash))
+		.child(canvas(
+			desk,
+			&format!("gallery-look-{id}"),
+			Subject::Look,
+			&preview.spec,
+			Some(&figures),
+		)
+		// Only the open entry's widget answers to `widget-canvas`.
+		.test_id("gallery-look-widget"))
 }
 
 /// Who shared it. A name is the author's own choice, so it is always
@@ -520,7 +584,12 @@ fn by(entry: &ListingEntry) -> String {
 	)
 }
 
-fn card(screen: &Screen, entry: &ListingEntry) -> Element {
+fn card(
+	screen: &Screen,
+	entry: &ListingEntry,
+	preview: Option<&openbudget_widgets::ListingPreview>,
+	wash: Hue,
+) -> Element {
 	let hue = if entry.publisher.is_none() {
 		GRAPE
 	} else {
@@ -539,44 +608,58 @@ fn card(screen: &Screen, entry: &ListingEntry) -> Element {
 		En.gallery_can_change()
 	};
 	let (go, id) = (screen.clone(), entry.id.clone());
-	View().role(Role::ListItem).class("w-full min-w-0").child(
-		Pressable(format!("{}, {}", entry.title, notes.join(", ")))
-			.test_id("gallery-card")
-			.class("h-full w-full gap-2 rounded-2xl border-2 px-4 py-3.5")
-			.class(tone_class("border", hue.pen))
-			.class(BG_PAPER)
-			.class(HOVER_BG_MIST)
-			.on_press(move || go.go(Some(id.clone())))
-			.child(
-				Text(entry.title.clone())
-					.class(DISPLAY)
-					.class("text-xl")
-					.class(LARGE_LEADING),
-			)
-			.child(
-				Text(entry.summary.clone())
-					.class("text-[0.9375rem]")
-					.class(LARGE_LEADING),
-			)
-			.child(
-				Text(notes.join(" · "))
-					.class("text-sm font-semibold")
-					.class(TEXT_INK_2),
-			)
-			.child(
-				View()
-					.class("w-full flex-row items-center gap-1.5")
-					.child(
-						(if entry.permissions.edits.is_empty() {
-							Icon::Lock
-						} else {
-							Icon::Pen
-						})
-						.draw("size-4 shrink-0", INK_2),
-					)
-					.child(Text(edits).class("min-w-0 flex-1 text-sm").class(TEXT_INK_2)),
-			),
-	)
+	let look = preview.map(|preview| look(screen, entry, preview, wash));
+	// The picture holds the widget's own (switched-off) buttons, so it sits
+	// beside the card's tap target rather than inside it.
+	View()
+		.role(Role::ListItem)
+		.class("h-full w-full min-w-0 overflow-hidden rounded-2xl border-2")
+		.class(tone_class("border", hue.pen))
+		.class(BG_PAPER)
+		.children(look.map(|look| View().class("w-full px-3 pt-3").child(look)))
+		.child(
+			Pressable(format!("{}, {}", entry.title, notes.join(", ")))
+				.test_id("gallery-card")
+				.class("w-full flex-1 gap-2 px-3 pt-3 pb-3.5")
+				.class(HOVER_BG_MIST)
+				.on_press(move || go.go(Some(id.clone())))
+				.child(
+					Text(entry.title.clone())
+						.class(DISPLAY)
+						.class("text-xl")
+						.class(LARGE_LEADING),
+				)
+				.child(
+					Text(entry.summary.clone())
+						.class("text-[0.9375rem]")
+						.class(LARGE_LEADING),
+				)
+				.child(
+					Text(notes.join(" · "))
+						.class("text-sm font-semibold")
+						.class(TEXT_INK_2),
+				)
+				.child(
+					View()
+						.class("w-full flex-row items-center gap-1.5")
+						.child(
+							(if entry.permissions.edits.is_empty() {
+								Icon::Lock
+							} else {
+								Icon::Pen
+							})
+							.draw("size-4 shrink-0", INK_2),
+						)
+						.child(Text(edits).class("min-w-0 flex-1 text-sm").class(TEXT_INK_2)),
+				)
+				// Adding starts from the closer look, which lists what it can
+				// do before anything is added.
+				.child(
+					Text(En.gallery_card_open())
+						.class("mt-auto pt-1 text-sm font-semibold")
+						.class(TEXT_BALLPOINT),
+				),
+		)
 }
 
 fn yours(screen: &Screen, state: &State) -> Element {

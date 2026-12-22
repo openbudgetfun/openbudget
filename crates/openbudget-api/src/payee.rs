@@ -122,6 +122,16 @@ impl Client {
 		)
 		.await
 	}
+	/// Each payee with transactions in the last year, and what they add up
+	/// to in the budget's own currency.
+	pub async fn payee_stats(
+		&self,
+		token: &str,
+		entity_id: &str,
+	) -> Result<Vec<crate::PayeeStats>, Error> {
+		self.call("payee", "stats", &json!({"entityId": entity_id}), Some(token))
+			.await
+	}
 	pub async fn suggest_transaction_rules(
 		&self,
 		token: &str,

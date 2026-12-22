@@ -637,7 +637,7 @@ fn goal_look(kind: LifeGoalKind) -> (Icon, crate::theme::Hue) {
 		LifeGoalKind::Travel => (Icon::ArrowRight, crate::theme::SKY),
 		LifeGoalKind::Invest => (Icon::Reflect, crate::theme::GRAPE),
 		LifeGoalKind::SavingsTarget => (Icon::Wallet, crate::theme::MINT),
-		LifeGoalKind::HomeForFamily => (Icon::House, crate::theme::PINK),
+		LifeGoalKind::HomeForFamily => (Icon::HouseHeart, crate::theme::PINK),
 		LifeGoalKind::FirstHome => (Icon::House, crate::theme::ORANGE),
 		LifeGoalKind::EmergencyFund => (Icon::Lock, crate::theme::TEAL),
 		LifeGoalKind::Custom => (Icon::Pen, crate::theme::INDIGO),

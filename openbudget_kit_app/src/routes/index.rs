@@ -142,7 +142,7 @@ pub(crate) fn entry_page(intro: Element, main: Element, actions: Option<Element>
 								crate::components::sketch::sticker(
 									crate::theme::GRAPE,
 									81,
-									main.class("px-3 pt-5 pb-4 md:px-8 md:py-8"),
+									main.class("px-5 pt-5 pb-5 md:px-8 md:py-8"),
 								)
 							}
 							.class("w-full")
@@ -271,7 +271,7 @@ pub(crate) fn signed_out_page(navigation: &Navigation) -> Element {
 		.child(marked_title(
 			"Give your money",
 			"a job.",
-			"text-[1.875rem] leading-[2.25rem] md:text-[2rem] md:leading-[2.5rem] lg:text-[2.75rem] lg:leading-[3.25rem] xl:text-[3.5rem] xl:leading-[4.25rem]",
+			"text-[1.875rem] leading-[2.625rem] md:text-[2rem] md:leading-[2.75rem] lg:text-[2.75rem] lg:leading-[3.75rem] xl:text-[3.5rem] xl:leading-[4.75rem]",
 		))
 		.child(
 			Text(

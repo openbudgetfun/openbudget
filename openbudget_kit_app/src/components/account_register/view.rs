@@ -204,6 +204,28 @@ pub(super) fn flag_chip(flag: TransactionFlag, selected: bool) -> Element {
 	)
 }
 
+/// A flag colour as a round swatch with no word, for one row of all six in
+/// the detail panel: the chosen one ringed in ballpoint.
+pub(super) fn flag_dot(flag: TransactionFlag, selected: bool) -> Element {
+	let label = flag_label(flag);
+	Pressable(En.register_flag_named(label))
+		.aria_pressed(selected)
+		.class("size-11 shrink-0 items-center justify-center rounded-lg min-[900px]:size-9")
+		.class(crate::theme::HOVER_BG_MIST)
+		.child(
+			View()
+				.aria_hidden(true)
+				.class("size-7 items-center justify-center rounded-md border-2")
+				.class(tone_class("border", if selected { BALLPOINT } else { TRANSPARENT }))
+				.child(
+					View()
+						.test_id("register-flag-swatch")
+						.class("size-4 rounded-[8px]")
+						.class(tone_class("bg", flag_hue(flag).fill)),
+				),
+		)
+}
+
 /// The rows as CSV: the earlier app's columns, newest first as shown, and
 /// each amount as an exact decimal in the account's currency, written
 /// from its minor units.

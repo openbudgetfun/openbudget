@@ -799,19 +799,22 @@ pub fn Page(route: &InboxReceipts, navigation: &Navigation) -> Element {
 fn scan_actions(screen: &Screen) -> Element {
 	let scan = screen.clone();
 	let photos = screen.clone();
+	// Side by side across a phone, each half the row; capped on wider screens.
 	View()
-		.class("flex-row flex-wrap items-center gap-3")
+		.class("w-full flex-row items-center gap-3")
 		.children(capture::has_camera().then(|| {
-			SketchPrimary(En.documents_scan_pages())
-				.class("max-w-[14rem]")
-				.test_id("documents-scan")
-				.on_press(move || scan.capture(Source::Camera, None))
+			View().class("min-w-0 flex-1 min-[600px]:max-w-[14rem]").child(
+				SketchPrimary(En.documents_scan_pages())
+					.test_id("documents-scan")
+					.on_press(move || scan.capture(Source::Camera, None)),
+			)
 		}))
 		.child(
-			SketchButton(En.documents_add_photos())
-				.class("max-w-[14rem]")
-				.test_id("documents-photos")
-				.on_press(move || photos.capture(Source::Photos, None)),
+			View().class("min-w-0 flex-1 min-[600px]:max-w-[14rem]").child(
+				SketchButton(En.documents_add_photos())
+					.test_id("documents-photos")
+					.on_press(move || photos.capture(Source::Photos, None)),
+			),
 		)
 }
 

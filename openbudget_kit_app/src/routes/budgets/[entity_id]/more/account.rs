@@ -86,17 +86,43 @@ pub fn Page(route: &AccountSettings, navigation: &Navigation) -> Element {
 		.child(back.class("self-start"))
 		.child(calm::title(En.account_life_settings_title()));
 
+	// Each part is its own drawn card; a wide screen puts them in two
+	// columns, the data card beside password and deletion.
+	let wide = navigation::full_sidebar_width();
+	let password = card(crate::theme::SKY, 71, password(navigation));
+	let data = card(
+		crate::theme::MINT,
+		72,
+		export_section(&session, route, navigation, export),
+	);
+	let delete = delete_section(&session, route, navigation);
+	let parts = if wide {
+		View()
+			.class("w-full flex-row items-start gap-6")
+			.child(
+				View()
+					.class("min-w-0 flex-1 basis-0 gap-6")
+					.child(password)
+					.child(delete),
+			)
+			.child(View().class("min-w-0 flex-1 basis-0").child(data))
+	} else {
+		View().class("w-full gap-6").child(password).child(data).child(delete)
+	};
 	View().class("h-full w-full").child(
 		ScrollView().class("h-full w-full shrink-0").child(
-			calm::column("max-w-[44rem]")
+			calm::column(if wide { "max-w-[64rem]" } else { "max-w-[44rem]" })
 				.class("gap-8 pb-6")
 				.child(header)
 				.child(identity(&session, &route.entity_id))
-				.child(password(navigation))
-				.child(export_section(&session, route, navigation, export))
-				.child(delete_section(&session, route, navigation)),
+				.child(parts),
 		),
 	)
+}
+
+/// A part of the page on its own drawn card in `hue`.
+fn card(hue: crate::theme::Hue, seed: i64, content: Element) -> Element {
+	crate::components::sketch::sticker(hue, seed, View().class("w-full p-5").child(content))
 }
 
 fn section(title: &str) -> Element {
@@ -285,8 +311,13 @@ fn export_section(
 /// page; elsewhere the request to support.
 fn delete_section(session: &session::Session, route: &AccountSettings, navigation: &Navigation) -> Element {
 	if !session.self_serve_deletion() {
-		return section(En.account_life_delete_title())
-			.child(crate::components::account_deletion::request(session));
+		return card(
+			crate::theme::CORAL,
+			73,
+			section(En.account_life_delete_title())
+				.child(note(En.account_life_delete_support_note()))
+				.child(crate::components::account_deletion::request(session)),
+		);
 	}
 	let open = {
 		let navigation = navigation.clone();

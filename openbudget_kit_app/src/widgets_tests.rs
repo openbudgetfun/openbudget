@@ -162,6 +162,60 @@ async fn an_empty_budget_offers_to_make_one() {
 		.await;
 }
 
+/// On a wide screen with no dashboard yet, OpenBudget's own widgets are
+/// shown drawn, and one opens in the gallery rather than being added.
+#[tokio::test]
+async fn a_wide_empty_budget_shows_starters_that_open_in_the_gallery() {
+	LocalSet::new()
+		.run_until(async {
+			crate::routes::budgets::entity_id::more::dashboards::READS_STARTERS.with(|on| on.set(true));
+			let mut api = Fixture::new().await;
+			let (mut tester, nav) = mount(api.session.clone(), Dashboards::new("home"));
+			resize(&mut tester, 1440.0, 6000.0);
+			// The wide shell reads its sidebar too; only these two matter here.
+			let starters = json!({
+				"entries": [entry(None), {
+					"id": "list-2", "kind": "widget", "title": "Someone else's",
+					"summary": "Not ours.", "publisher": "Sam",
+					"permissions": permissions(), "added": 1, "mine": false, "status": "listed",
+				}],
+				"next": null, "canShare": true,
+				"previews": {
+					"list-1": {"spec": mover(), "data": figures(12.5)["data"]},
+					"list-2": {"spec": mover(), "data": figures(1.0)["data"]},
+				},
+			});
+			let mut listed = false;
+			while !listed {
+				let request = api.next().await;
+				match request.path.as_str() {
+					"dashboard/get" => request.reply(json!({
+						"dashboards": [], "open": null, "widgets": [], "library": [], "canEdit": true,
+					})),
+					"gallery/list" => {
+						assert_eq!(request.body, json!({"search": "", "page": 0}));
+						request.reply(starters.clone());
+						listed = true;
+					}
+					_ => request.hang_up(),
+				}
+				settle(&mut tester).await;
+			}
+			wait_for(&mut tester, En.dashboards_starters_title()).await;
+			assert_eq!(tester.query_all(&Finder::test_id("dashboard-starter")).len(), 1);
+			press(&mut tester, &Finder::test_id("dashboard-starter")).await;
+			assert_eq!(
+				nav.current(),
+				Route::Gallery(Gallery {
+					entity_id: "home".into(),
+					item: Some("list-1".into()),
+				})
+			);
+			crate::routes::budgets::entity_id::more::dashboards::READS_STARTERS.with(|on| on.set(false));
+		})
+		.await;
+}
+
 #[tokio::test]
 async fn a_button_changes_nothing_until_the_person_says_yes() {
 	LocalSet::new()
@@ -442,7 +496,14 @@ async fn gallery(api: &mut Fixture) -> (WidgetTester, crate::routes::Navigation)
 	resize(&mut tester, 390.0, 1600.0);
 	api.expect("gallery/list", TOKEN, json!({"search": "", "page": 0}))
 		.await
-		.reply(json!({"entries": [entry(Some("Sam"))], "next": null, "canShare": true}));
+		.reply(json!({
+			"entries": [entry(Some("Sam"))], "next": null, "canShare": true,
+			"previews": {"list-1": {"spec": {
+				"title": "Move some money", "summary": "Moves money to one envelope.",
+				"source": "<Stat label=\"In the pot\" value={pots[0].available} format=\"money\" />",
+				"queries": {"pots": {"from": "envelopes"}},
+			}, "data": figures(3.0)["data"]}},
+		}));
 	wait_for(&mut tester, "Move some money").await;
 	press(&mut tester, &Finder::test_id("gallery-card")).await;
 	api.expect("gallery/get", TOKEN, json!({"listingId": "list-1"}))

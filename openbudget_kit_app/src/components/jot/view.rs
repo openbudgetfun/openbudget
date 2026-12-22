@@ -795,11 +795,19 @@ fn body(
 		// something to type.
 		// Each example is a chip that writes itself into the line, so a
 		// thumb can try one without typing.
-		let examples = [
+		let mut examples = vec![
 			("coffee 4.50", crate::theme::PINK),
 			("go to March", crate::theme::GRAPE),
 			("cover my overspending", crate::theme::MINT),
 		];
+		// A phone has the room, and no keyboard hints below: two more that
+		// show it answers questions and keeps reminders.
+		if budget.phone {
+			examples.extend([
+				("how much did I spend last month?", crate::theme::SUN),
+				("remind me when my taxes are due", crate::theme::LIME),
+			]);
+		}
 		body = body.child(
 			View()
 				.test_id("jot-try")
@@ -811,7 +819,7 @@ fn body(
 						.child(Icon::Pen.draw("size-4 shrink-0", crate::theme::SKY.pen))
 						.child(Text(if budget.phone { En.jot_try_these() } else { En.jot_try_these_desk() }).class("min-w-0 shrink text-sm font-semibold")),
 				)
-				.child(View().class("flex-row flex-wrap gap-2").children(examples.map(|(text, hue)| {
+				.child(View().class("flex-row flex-wrap gap-2").children(examples.into_iter().map(|(text, hue)| {
 					let jot = jot.clone();
 					Pressable(En.jot_try_example(text))
 						.test_id("jot-try-example")

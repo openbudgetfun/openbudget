@@ -201,6 +201,12 @@ fn starter_entry(starter: &Starter) -> ListingEntry {
 	}
 }
 
+/// A card's look: `spec` drawn with made-up figures.
+fn preview(spec: openbudget_widgets::WidgetSpec) -> openbudget_widgets::ListingPreview {
+	let data = server::sample(&spec, server::Sample::Few);
+	openbudget_widgets::ListingPreview { spec, data }
+}
+
 fn encode(widgets: &[SharedWidget]) -> Result<String> {
 	serde_json::to_string(widgets).map_err(|error| ApiError::internal(error.to_string()))
 }
@@ -255,6 +261,7 @@ pub async fn list(
 		Vec::new()
 	};
 	let mut next = None;
+	let mut rows_seen = Vec::new();
 	let shares = sharing(state);
 	if shares != Sharing::Off {
 		let pattern = format!("%{}%", literal(&search));
@@ -274,15 +281,32 @@ pub async fn list(
 			next = Some(page + 1);
 		}
 		let hidden = blocked_by(state, user).await?;
-		entries.extend(
-			rows.iter()
-				.take(usize::try_from(PAGE).unwrap_or(usize::MAX))
-				.filter(|row| !hidden.contains(&row.user_id))
-				.map(|row| entry(row, user)),
-		);
+		let shown: Vec<_> = rows
+			.into_iter()
+			.take(usize::try_from(PAGE).unwrap_or(usize::MAX))
+			.filter(|row| !hidden.contains(&row.user_id))
+			.collect();
+		entries.extend(shown.iter().map(|row| entry(row, user)));
+		rows_seen = shown;
 	}
+	let mut previews = std::collections::BTreeMap::new();
+	if page == 0 {
+		for starter in STARTERS {
+			previews.insert(format!("{STARTER}{}", starter.slug), preview(starter.spec()));
+		}
+	}
+	for row in &rows_seen {
+		let first = serde_json::from_str::<Vec<SharedWidget>>(&row.content_json)
+			.ok()
+			.and_then(|widgets| widgets.into_iter().next());
+		if let Some(widget) = first {
+			previews.insert(row.id.to_string(), preview(widget.spec));
+		}
+	}
+	previews.retain(|id, _| entries.iter().any(|entry| entry.id == *id));
 	Ok(GalleryPage {
 		entries,
+		previews,
 		next,
 		can_share: shares != Sharing::Off,
 	})

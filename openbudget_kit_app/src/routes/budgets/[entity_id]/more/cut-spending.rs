@@ -635,14 +635,14 @@ fn review_body(
 
 fn metric_tile(label: &str, value: String, tone: leptoskit_skribble::Tone) -> Element {
 	View()
-		.class("min-w-[9rem] flex-1 gap-0.5 rounded-lg border px-3 py-2.5")
+		.class("min-w-[9rem] flex-1 justify-between gap-1 rounded-lg border px-3 py-2.5")
 		.class(crate::theme::BORDER_RULE)
 		.class(crate::theme::BG_PAPER)
 		.aria_label(format!("{label}: {value}"))
 		.child(
 			Text(label.to_owned())
 				.aria_hidden(true)
-				.class("text-[0.8125rem] font-semibold")
+				.class("min-h-[2.25rem] text-[0.8125rem] font-semibold")
 				.class(crate::theme::TEXT_INK_2),
 		)
 		.child(
@@ -896,7 +896,8 @@ fn reduction_rows(
 										Text(format!("{prior}/mo → {recent}/mo"))
 											.class("text-[0.8125rem]")
 											.class(crate::theme::TEXT_INK_2),
-									),
+									)
+									.child(fall_bar(item.prior_monthly_minor, item.recent_monthly_minor)),
 							)
 							.child(
 								Text(format!("{saved}/mo saved"))
@@ -907,6 +908,32 @@ fn reduction_rows(
 					})),
 			),
 	)
+}
+
+/// A bar the width of the baseline, filled with the share that was saved,
+/// so a cut to nothing reads as a full bar.
+fn fall_bar(prior: i64, recent: i64) -> Element {
+	let filled = if prior <= 0 {
+		0
+	} else {
+		((prior - recent.clamp(0, prior)) * 20 / prior) as usize
+	};
+	// Twentieths keep the widths to classes Tailwind already has.
+	const WIDTHS: [&str; 21] = [
+		"w-0", "w-[5%]", "w-[10%]", "w-[15%]", "w-[20%]", "w-[25%]", "w-[30%]", "w-[35%]", "w-[40%]",
+		"w-[45%]", "w-[50%]", "w-[55%]", "w-[60%]", "w-[65%]", "w-[70%]", "w-[75%]", "w-[80%]",
+		"w-[85%]", "w-[90%]", "w-[95%]", "w-full",
+	];
+	View()
+		.aria_hidden(true)
+		.class("mt-1 h-2 w-full flex-row overflow-hidden rounded-sm")
+		.class(tone_class("bg", MINT.wash))
+		.child(
+			View()
+				.class("h-full rounded-sm")
+				.class(WIDTHS[filled])
+				.class(tone_class("bg", MINT.pen)),
+		)
 }
 
 fn already_reduced_section(
@@ -1449,7 +1476,7 @@ fn mcp_email_card(
 		)
 		.child(
 			Text(privacy_note)
-				.class("text-sm font-semibold")
+				.class("text-sm")
 				.class(LARGE_LEADING),
 		)
 		.child(

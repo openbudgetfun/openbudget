@@ -139,6 +139,13 @@ fn a_shared_widget_carries_nothing_of_its_author() {
 		);
 		let page = home.ok("/gallery/list", json!({})).await;
 		assert_eq!(shared(&page)[0]["added"], 1);
+		// Every card on the page has a look drawn with made-up figures,
+		// never the author's own.
+		for entry in page["entries"].as_array().unwrap() {
+			let preview = &page["previews"][entry["id"].as_str().unwrap()];
+			assert!(preview["spec"]["source"].is_string(), "{entry}");
+			assert!(preview["data"]["settings"].is_object(), "{entry}");
+		}
 	});
 }
 

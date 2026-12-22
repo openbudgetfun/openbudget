@@ -330,7 +330,7 @@ async fn overspent_uncategorized_recurring_and_pending_counts_are_independent() 
                 path=>panic!("{path}"),
             }
         }
-        for label in ["1 overspent","3 uncategorized","2 recurring due","1 proposals"]{
+        for label in ["1 overspent","3 uncategorised","2 recurring due","1 proposals"]{
             wait_for(&mut t,label).await;
         }
         api.quiet().await;
@@ -369,7 +369,7 @@ async fn one_summaries_read_gives_every_card_its_counts() {
             }
         }
         assert_eq!(uncategorized,2);
-        for label in ["2 overspent","3 proposals","4 recurring due","1 uncategorized"]{
+        for label in ["2 overspent","3 proposals","4 recurring due","1 uncategorised"]{
             wait_for(&mut t,label).await;
         }
         api.quiet().await;

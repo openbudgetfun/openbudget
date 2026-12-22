@@ -372,6 +372,11 @@ pub(crate) fn page(
 				.then(|| totals(&budgets, &figures))
 				.flatten();
 			let no_budgets = budgets.is_empty();
+			// One currency across every budget needs no code beside it.
+			let one_currency = budgets
+				.first()
+				.map(|first| first.base_currency_code.clone())
+				.filter(|code| budgets.iter().all(|budget| &budget.base_currency_code == code));
 			let (personal, business): (Vec<_>, Vec<_>) = budgets
 				.into_iter()
 				.partition(|budget| budget.kind == EntityKind::Individual);
@@ -405,7 +410,9 @@ pub(crate) fn page(
 			View()
 				.class("w-full gap-8")
 				.children(
-					(!no_budgets && reads_worth()).then(|| worth::combined(&session, worth_at)),
+					(!no_budgets && reads_worth()).then(|| {
+						worth::combined(&session, worth_at, one_currency.clone())
+					}),
 				)
 				.children(totals)
 				.child(sections)
@@ -420,18 +427,22 @@ pub(crate) fn page(
 	if matches!(state.get_untracked(), BudgetsState::Ready(ref budgets) if has_both(budgets)) {
 		column = column.class("min-[1210px]:max-w-[80rem]");
 	}
-	let column = column
-		.child(header)
-		.child(body)
+	// The rarely used ways out sit together under one rule at the foot of
+	// the page, one row on a wide screen, instead of a column of links.
+	let manage = View()
+		.class("w-full flex-row flex-wrap items-start gap-x-6 gap-y-2")
+		.child(calm::rule(calm::Rule::Light).class("w-full"))
 		.child(archived(&session, navigation))
 		.child(delete::panel(&session, navigation, state))
-		.child(delete::account(&session, navigation, state));
+		.child(delete::account(&session, navigation, state))
+		.child(sign_out(navigation, session.clone()).class("self-start"));
+	let column = column.child(header).child(body);
 	#[cfg(any(test, phone_rollout))]
 	let column = column.children(crate::admission::readiness::section(&session, navigation));
 	ScrollView()
 		.class("h-screen w-full shrink-0")
 		.class(paper_ground())
-		.child(column.child(sign_out(navigation, session).class("self-start")))
+		.child(column.child(manage))
 }
 
 fn has_both(budgets: &[Entity]) -> bool {

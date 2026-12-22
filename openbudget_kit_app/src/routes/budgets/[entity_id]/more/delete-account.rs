@@ -110,25 +110,31 @@ pub fn Page(route: &DeleteAccount, navigation: &Navigation) -> Element {
 			),
 		)
 	};
-	let point = |text: &str| {
+	// What goes is marked ✕; what stays with other people is marked →.
+	let mark = |text: &str, kept: bool| {
 		View()
 			.role(Role::ListItem)
 			.class("flex-row gap-2")
 			.child(
-				Text("✕")
+				Text(if kept { "→" } else { "✕" })
 					.aria_hidden(true)
 					.class("text-base font-bold")
-					.class(crate::theme::TEXT_OVERSPENT_PEN),
+					.class(if kept {
+						crate::theme::TEXT_INK_2
+					} else {
+						crate::theme::TEXT_OVERSPENT_PEN
+					}),
 			)
 			.child(Text(text.to_owned()).class("min-w-0 flex-1 text-base"))
 	};
+	let point = |text: &str| mark(text, false);
 	let removed_list = || {
 		View()
 			.role(Role::List)
 			.aria_label(En.account_life_what_is_deleted_title())
 			.class("w-full gap-2")
 			.child(point(En.account_life_what_is_deleted_plans()))
-			.child(point(En.account_life_what_is_deleted_shared()))
+			.child(mark(En.account_life_what_is_deleted_shared(), true))
 			.child(point(En.account_life_what_is_deleted_links()))
 			.child(point(En.account_life_what_is_deleted_profile()))
 	};

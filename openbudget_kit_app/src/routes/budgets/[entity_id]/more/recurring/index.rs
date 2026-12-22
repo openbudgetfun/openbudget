@@ -352,9 +352,10 @@ fn standing(snapshot: &Snapshot, schedule: &Schedule) -> Standing {
 		return Standing::Due { funded };
 	}
 	if row.amount_minor > 0 {
-		// Money that lands in a category is a top-up, not income to assign.
+		// Money that lands in a category is a top-up, not income to assign;
+		// the row already names the category.
 		return match snapshot.envelope(row.envelope_id.as_deref()) {
-			Some(envelope) => Standing::Unknown(format!("Into {}", envelope.envelope.name)),
+			Some(_) => Standing::Unknown("Top-up".into()),
 			None => Standing::Income,
 		};
 	}
@@ -2452,12 +2453,12 @@ fn detail(
 					"Category",
 					category.unwrap_or_else(|| "Not set".to_owned()),
 				))
-				.child(fact(
-					"Payee",
+				// Without a payee, the title already names who is paid.
+				.children(
 					snapshot
 						.payee(row.payee_id.as_deref())
-						.map_or_else(|| "Not set".to_owned(), str::to_owned),
-				))
+						.map(|payee| fact("Payee", payee.to_owned())),
+				)
 				.children(
 					row.memo
 						.as_deref()

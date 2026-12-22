@@ -758,10 +758,10 @@ fn choose(page: Page, offer: &Offer, store: &Store) -> Element {
 					.class("w-full flex-row items-center justify-between gap-2")
 					.child(Text(name).class(DISPLAY).class("text-xl"))
 					.children(here.then(|| {
-						Text(En.plan_chosen())
+						Text(format!("✓ {}", En.plan_chosen()))
 							.class("rounded-md px-2 py-0.5 text-[0.8125rem] font-semibold")
-							.class(tone_class("bg", crate::theme::PAPER))
-							.class(tone_class("text", hue.pen))
+							.class(tone_class("bg", hue.pen))
+							.class(tone_class("text", crate::theme::PAPER))
 					})),
 			)
 			.child(price_text)
@@ -770,8 +770,8 @@ fn choose(page: Page, offer: &Offer, store: &Store) -> Element {
 		let card = crate::components::sketch::sticker(hue, 81 + index as i64, face);
 		Pressable(name.to_owned())
 			.aria_pressed(here)
-			.class("w-full min-w-0 rounded-xl border-2 min-[600px]:w-auto min-[600px]:flex-1")
-			.class(tone_class("border", if here { BALLPOINT } else { TRANSPARENT }))
+			.class("w-full min-w-0 rounded-xl min-[600px]:w-auto min-[600px]:flex-1")
+			.class(if here { "" } else { "opacity-75" })
 			.child(card)
 			.on_press(move || {
 				if let Some(screen) = page.phone {
@@ -861,6 +861,7 @@ fn rails(session: &Session, page: Page, entity_id: &str, offer: &Offer, store: &
 					.child(
 						button
 							.class("max-w-[16rem]")
+							.class(if off.is_some() { "opacity-50" } else { "" })
 							.unavailable(off)
 							.on_press(move || checkout(session.clone(), page, entity_id.clone())),
 					)
@@ -885,6 +886,7 @@ fn rails(session: &Session, page: Page, entity_id: &str, offer: &Offer, store: &
 					.child(
 						SketchButton(label)
 							.class("max-w-[16rem]")
+							.class(if off.is_some() { "opacity-50" } else { "" })
 							.unavailable(off)
 							.on_press(move || with_wallet(pay.clone(), page, Approval::Start)),
 					)
