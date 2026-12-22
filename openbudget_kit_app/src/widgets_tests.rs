@@ -204,7 +204,9 @@ async fn a_phone_empty_budget_lists_starters_that_fit() {
 			let tree = tester.describe();
 			assert!(tree.contains(En.dashboards_starters_title()), "{tree}");
 			assert!(tree.contains("Moves money to one envelope."), "{tree}");
-			assert!(!tree.contains("Move £20"), "no pictures on a phone: {tree}");
+			// Each starter shows its picture on a phone too, so the page
+			// shows what a widget looks like before anything is described.
+			assert!(tree.contains("Move £20"), "a picture on a phone: {tree}");
 			let headline = tester.find(&Finder::text(En.dashboards_empty_title())).unwrap();
 			assert!(headline.frame.width > 200.0, "{:?}", headline.frame);
 			crate::routes::budgets::entity_id::more::dashboards::READS_STARTERS.with(|on| on.set(false));
