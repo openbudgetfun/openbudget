@@ -570,8 +570,10 @@ fn choice_control(label: &str, detail: Option<&str>, selected: bool, disabled: b
 	} else {
 		control
 			// The radio mark carries the state and the keyboard focus ring.
-			.class("min-h-11 max-w-full flex-row items-center gap-2 rounded-lg border px-3 py-1")
-			.class(tone_class("border", if selected { BALLPOINT } else { TRANSPARENT }))
+			// Every option is a tile, so a row of them reads as one set to
+			// pick from; the chosen one is outlined in the ballpoint.
+			.class("min-h-11 min-w-[5.5rem] max-w-full flex-row items-center gap-2 rounded-lg border px-3 py-1")
+			.class(tone_class("border", if selected { BALLPOINT } else { crate::theme::RULE }))
 			.class(tone_class("bg", if selected { crate::theme::PAPER } else { TRANSPARENT }))
 			.child(
 				Text(label.to_owned())

@@ -315,7 +315,7 @@
   "taxQCommonEntityKindSoleTrader": "Sole trader",
   "taxQCommonEntityKindCompany": "Company",
   "taxQCommonSalesTaxRegistered": "Registered for sales tax or VAT",
-  "taxQCommonSalesTaxRegisteredHelp": "Turn this on if you charge and reclaim sales tax on these books.",
+  "taxQCommonSalesTaxRegisteredHelp": "Choose Yes if you charge and reclaim sales tax on these books.",
   "taxQCommonTaxResident": "Tax resident of this country",
   "taxQCommonTaxResidentHelp": "Residence decides which rules apply to you. Tax-saving ideas wait until you answer this.",
   "taxQCommonUsPerson": "US person",
