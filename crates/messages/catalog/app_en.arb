@@ -2697,6 +2697,7 @@
   "payeesSaving": "Saving…",
   "payeesSearch": "Search payees",
   "payeesNoDefault": "No default category",
+  "payeesSetCategory": "Set category",
   "payeesActionsFor": "Change {name}",
   "@payeesActionsFor": { "placeholders": { "name": { "type": "String" } } },
   "payeesSearchCount": "{count, plural, =1{1 payee} other{{count} payees}}",
