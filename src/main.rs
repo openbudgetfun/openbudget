@@ -7,10 +7,13 @@
 //! response compression, `url` for configuration validation, and the CSP nonce
 //! crates (`base64`, `uuid`).
 
+mod package;
 mod store_pages;
 
 use std::fmt;
+use std::future::Future;
 use std::net::SocketAddr;
+use std::pin::Pin;
 
 use base64::Engine as _;
 use leptoskit::server::GracefulShutdown;
@@ -21,6 +24,8 @@ use leptoskit::server::axum::http::HeaderValue;
 use leptoskit::server::axum::http::Request;
 use leptoskit::server::axum::http::StatusCode;
 use leptoskit::server::axum::http::header;
+use leptoskit::server::axum::middleware::Next;
+use leptoskit::server::axum::middleware::from_fn;
 use leptoskit::server::axum::response::Html;
 use leptoskit::server::axum::response::IntoResponse;
 use leptoskit::server::axum::response::Response;
@@ -136,10 +141,6 @@ impl SiteConfig {
 				&defaults.output_name,
 			),
 		})
-	}
-
-	fn shell_options(&self) -> ShellOptions {
-		ShellOptions::new(&self.output_name).site_pkg_dir(&self.site_pkg_dir)
 	}
 }
 
@@ -475,7 +476,9 @@ fn app_router(config: &SiteConfig, readiness: &Readiness, backend: Router) -> Ro
 			.precompressed_gzip(),
 		),
 	);
-	let shell_options = config.shell_options();
+	let client = package::Package::read(config);
+	let shell_options = ShellOptions::new(&config.output_name).site_pkg_dir(&client.url_dir);
+	let page_assets = client.page_assets();
 
 	// The built files are served with their precompressed brotli and gzip
 	// copies when the browser accepts them.
@@ -486,16 +489,27 @@ fn app_router(config: &SiteConfig, readiness: &Readiness, backend: Router) -> Ro
 				.layer(cache_control("public, max-age=31536000, immutable")),
 		)
 		.nest_service(
-			"/pkg",
+			&format!("/{}", config.site_pkg_dir),
 			leptoskit::server::static_files(package_dir.as_ref())
 				.layer(cache_control("public, max-age=300, must-revalidate")),
 		)
 		.nest_service(
 			"/assets",
 			leptoskit::server::static_files(assets_dir.as_ref())
+				.layer(from_fn(keep_versioned(client.version.clone())))
 				.layer(cache_control("public, max-age=300, must-revalidate")),
 		)
 		.route_service("/private-ai/tinfoil-bridge-1.4.0.js", tinfoil_bridge);
+
+	// The same files under a path that names their contents. A browser never
+	// asks for them twice, and a new release is a new path.
+	if client.version.is_some() {
+		app = app.nest_service(
+			&format!("/{}", client.url_dir),
+			leptoskit::server::static_files(package_dir.as_ref())
+				.layer(cache_control("public, max-age=31536000, immutable")),
+		);
+	}
 
 	// Public privacy, support and account-deletion pages. Store listings link
 	// here, so they answer unauthenticated GET requests as plain server HTML.
@@ -506,10 +520,12 @@ fn app_router(config: &SiteConfig, readiness: &Readiness, backend: Router) -> Ro
 	for pattern in routes::axum_route_list() {
 		let axum_path = axum_route_pattern(pattern);
 		let shell_options = shell_options.clone();
+		let page_assets = page_assets.clone();
 		app = app.route(
 			&axum_path,
 			get(move |request: Request<Body>| {
 				let shell_options = shell_options.clone();
+				let page_assets = page_assets.clone();
 				async move {
 					let (parts, _) = request.into_parts();
 					let nonce = csp_nonce();
@@ -517,7 +533,10 @@ fn app_router(config: &SiteConfig, readiness: &Readiness, backend: Router) -> Ro
 					render_app_async_with_parts(
 						ssr,
 						parts,
-						move || leptoskit::reactive::provide_context(CspNonce(nonce)),
+						move || {
+							leptoskit::reactive::provide_context(CspNonce(nonce));
+							leptoskit::reactive::provide_context(page_assets);
+						},
 						shell,
 					)
 					.await
@@ -543,6 +562,27 @@ fn contain_panics(app: Router) -> Router {
 				.into_response()
 		},
 	))
+}
+
+/// Lets browsers keep an asset for good when the request names the version it
+/// belongs to, as the page's own links do (`/assets/app.css?v=…`).
+fn keep_versioned(
+	version: Option<String>,
+) -> impl Fn(Request<Body>, Next) -> Pin<Box<dyn Future<Output = Response> + Send>> + Clone {
+	let named = version.map(|version| format!("v={version}"));
+	move |request, next| {
+		let keep = named.is_some() && request.uri().query() == named.as_deref();
+		Box::pin(async move {
+			let mut response = next.run(request).await;
+			if keep && response.status().is_success() {
+				response.headers_mut().insert(
+					header::CACHE_CONTROL,
+					HeaderValue::from_static("public, max-age=31536000, immutable"),
+				);
+			}
+			response
+		})
+	}
 }
 
 /// Compresses server-rendered HTML and JSON responses (brotli/gzip). Built
