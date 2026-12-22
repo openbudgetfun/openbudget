@@ -322,11 +322,8 @@ fn choice_card_sized(
 			View()
 				.class("min-w-0 flex-1 gap-1")
 				.child(
-					// The mark stays beside the title's first line; a long
-					// title wraps beside it.
 					View()
-						.class("w-full flex-row items-start gap-1.5")
-						.child(choice_mark(selected, &focus))
+						.class("w-full flex-row flex-wrap items-start gap-1.5")
 						.child(Text(label.to_owned()).class("min-w-0 shrink text-base font-bold"))
 						.children(badge.map(|badge| {
 							Text(badge.to_owned())
@@ -336,7 +333,10 @@ fn choice_card_sized(
 						})),
 				)
 				.child(Text(detail.to_owned()).class("w-full text-sm")),
-		);
+		)
+		// The mark sits at the card's far edge, so the title and the line
+		// under it start at the same place.
+		.child(choice_mark(selected, &focus));
 	Choice {
 		row: focus.control(control),
 		selected,

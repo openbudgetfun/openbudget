@@ -948,7 +948,7 @@
   "accountLifeDeleteUnknown": "Could not confirm whether your account was deleted. Check your connection, then open this page again.",
   "accountLifeDeleteEmailed": "When it is done, OpenBudget emails your confirmed address to say so.",
   "accountLifeDeleteEntry": "Delete my OpenBudget account",
-  "accountLifeDeleteUnavailable": "This server does not delete accounts from the app. Send a deletion request, and support will verify it is you and review shared budgets first.",
+  "accountLifeDeleteUnavailable": "Account deletion here goes through support. Send a request, and support checks it is you and looks at any budgets you share before anything is removed.",
   "accountLifeAskSupportInstead": "You can also send a deletion request to support instead.",
   "accountLifeBudgetDeleteOpen": "Delete a budget",
   "accountLifeBudgetDeleteIntro": "Only budgets you own are listed. Deleting one removes it for everyone who shares it.",
