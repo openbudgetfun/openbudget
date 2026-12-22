@@ -733,6 +733,30 @@ pub(crate) fn empty_hero(
 	fix: Option<Element>,
 	previews: &[Preview],
 ) -> Element {
+	hero_in("max-w-4xl", icon, hue, headline, sentence.into(), fix, previews)
+}
+
+/// [`empty_hero`] across the whole column, for a screen that sets more
+/// cards under it at full width.
+pub(crate) fn empty_hero_full(
+	icon: Icon,
+	hue: crate::theme::Hue,
+	headline: &str,
+	sentence: impl Into<String>,
+	fix: Option<Element>,
+) -> Element {
+	hero_in("", icon, hue, headline, sentence.into(), fix, &[])
+}
+
+fn hero_in(
+	width: &str,
+	icon: Icon,
+	hue: crate::theme::Hue,
+	headline: &str,
+	sentence: String,
+	fix: Option<Element>,
+	previews: &[Preview],
+) -> Element {
 	use leptoskit_skribble::FillStyle;
 	use leptoskit_skribble::skribble_core::Canvas;
 	use leptoskit_skribble::skribble_core::Ink;
@@ -763,14 +787,15 @@ pub(crate) fn empty_hero(
 						.class(crate::theme::LEADING),
 				)
 				.child(
-					Text(sentence.into())
+					Text(sentence)
 						.class("text-base")
 						.class(crate::theme::LARGE_LEADING),
 				)
 				.children(fix.map(|fix| View().class("mt-2 items-start").child(fix))),
 		);
 	View()
-		.class("w-full max-w-4xl gap-5 py-2")
+		.class("w-full gap-5 py-2")
+		.class(width)
 		.child(crate::components::sketch::sticker(hue, 79, content))
 		.children((!previews.is_empty()).then(|| self::previews(hue, previews)))
 }

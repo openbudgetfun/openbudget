@@ -92,6 +92,13 @@ fn summary_in(view: &NetWorthView, title: &str, plain: bool) -> Element {
 			named_amount(minor, code)
 		}
 	};
+	// "Liabilities" already says the money is owed, so a plain figure drops
+	// its minus sign rather than say it twice.
+	let owed = if plain {
+		view.liabilities_minor.saturating_abs()
+	} else {
+		view.liabilities_minor
+	};
 	View()
 		.class("gap-1")
 		.child(calm::section_heading(title))
@@ -105,7 +112,7 @@ fn summary_in(view: &NetWorthView, title: &str, plain: bool) -> Element {
 			En.worth_assets(),
 			named_amount(view.assets_minor, code),
 			En.worth_debts(),
-			named_amount(view.liabilities_minor, code)
+			named_amount(owed, code)
 		)))
 		.children(
 			warnings(view)

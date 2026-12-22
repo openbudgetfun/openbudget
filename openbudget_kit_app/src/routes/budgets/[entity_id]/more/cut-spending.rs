@@ -910,13 +910,13 @@ fn reduction_rows(
 	)
 }
 
-/// A bar the width of the baseline, filled to the recent spend: the empty
-/// part is what was saved.
+/// A bar the width of the baseline, filled with the share that was saved,
+/// so a cut to nothing reads as a full bar.
 fn fall_bar(prior: i64, recent: i64) -> Element {
 	let filled = if prior <= 0 {
 		0
 	} else {
-		(recent.clamp(0, prior) * 20 / prior) as usize
+		((prior - recent.clamp(0, prior)) * 20 / prior) as usize
 	};
 	// Twentieths keep the widths to classes Tailwind already has.
 	const WIDTHS: [&str; 21] = [
@@ -926,7 +926,7 @@ fn fall_bar(prior: i64, recent: i64) -> Element {
 	];
 	View()
 		.aria_hidden(true)
-		.class("mt-1 h-2 w-full max-w-[18rem] flex-row overflow-hidden rounded-sm")
+		.class("mt-1 h-2 w-full flex-row overflow-hidden rounded-sm")
 		.class(tone_class("bg", MINT.wash))
 		.child(
 			View()

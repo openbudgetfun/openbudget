@@ -511,15 +511,32 @@ fn cards(screen: &Screen, entries: &[ListingEntry], previews: &Previews) -> Elem
 		.role(Role::List)
 		.aria_label(En.gallery_title())
 		.class("w-full gap-4 min-[700px]:grid min-[700px]:grid-cols-2 min-[1100px]:grid-cols-3")
-		.children(entries.iter().map(|entry| card(screen, entry, previews.get(&entry.id))))
+		.children(
+			entries
+				.iter()
+				.enumerate()
+				.map(|(index, entry)| card(screen, entry, previews.get(&entry.id), look_hue(index))),
+		)
 }
 
 type Previews = std::collections::BTreeMap<String, openbudget_widgets::ListingPreview>;
 
 /// A card's picture: its first widget drawn with made-up figures in this
 /// budget's currency. It only looks; its buttons do nothing.
-fn look(screen: &Screen, entry: &ListingEntry, preview: &openbudget_widgets::ListingPreview) -> Element {
-	look_at(&screen.desk, &screen.route.entity_id, &entry.id, preview)
+fn look(
+	screen: &Screen,
+	entry: &ListingEntry,
+	preview: &openbudget_widgets::ListingPreview,
+	hue: Hue,
+) -> Element {
+	look_at(&screen.desk, &screen.route.entity_id, &entry.id, preview, hue)
+}
+
+/// The wash behind the `index`th picture, so a row of cards reads as
+/// different widgets rather than one colour repeated.
+pub(crate) fn look_hue(index: usize) -> Hue {
+	const LOOKS: [Hue; 5] = [SUN, PINK, MINT, SKY, TEAL];
+	LOOKS[index % LOOKS.len()]
 }
 
 /// An entry's picture anywhere it is shown: drawn with made-up figures in
@@ -529,6 +546,7 @@ pub(crate) fn look_at(
 	entity_id: &str,
 	id: &str,
 	preview: &openbudget_widgets::ListingPreview,
+	hue: Hue,
 ) -> Element {
 	let currency = desk
 		.session
@@ -544,15 +562,17 @@ pub(crate) fn look_at(
 	View()
 		.aria_hidden(true)
 		.test_id("gallery-look")
-		.class("relative h-40 w-full overflow-hidden rounded-xl px-3 pt-3")
-		.class(tone_class("bg", HUE.wash))
+		.class("relative h-48 w-full overflow-hidden rounded-xl px-3 pt-3")
+		.class(tone_class("bg", hue.wash))
 		.child(canvas(
 			desk,
 			&format!("gallery-look-{id}"),
 			Subject::Look,
 			&preview.spec,
 			Some(&figures),
-		))
+		)
+		// Only the open entry's widget answers to `widget-canvas`.
+		.test_id("gallery-look-widget"))
 }
 
 /// Who shared it. A name is the author's own choice, so it is always
@@ -568,6 +588,7 @@ fn card(
 	screen: &Screen,
 	entry: &ListingEntry,
 	preview: Option<&openbudget_widgets::ListingPreview>,
+	wash: Hue,
 ) -> Element {
 	let hue = if entry.publisher.is_none() {
 		GRAPE
@@ -587,7 +608,7 @@ fn card(
 		En.gallery_can_change()
 	};
 	let (go, id) = (screen.clone(), entry.id.clone());
-	let look = preview.map(|preview| look(screen, entry, preview));
+	let look = preview.map(|preview| look(screen, entry, preview, wash));
 	// The picture holds the widget's own (switched-off) buttons, so it sits
 	// beside the card's tap target rather than inside it.
 	View()

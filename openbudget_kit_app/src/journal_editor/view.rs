@@ -1078,7 +1078,12 @@ fn editing_footer(screen: &Screen, chart: &Chart, draft: &Draft) -> Element {
 					),
 				)
 				.child(
-					View().class("min-w-36 flex-1 min-[900px]:flex-none").child(
+					// A post that cannot be made yet looks switched off in both
+					// themes, not only by losing its shadow.
+					View()
+						.class("min-w-36 flex-1 min-[900px]:flex-none")
+						.class(if reason.is_some() { "opacity-50" } else { "" })
+						.child(
 						SketchPrimary("Post entry")
 							.unavailable(reason.clone())
 							.on_press(move || post.confirm()),

@@ -545,7 +545,7 @@ fn starters(screen: &Screen, page: &openbudget_widgets::GalleryPage) -> Option<E
 	if ours.is_empty() {
 		return None;
 	}
-	let cards = ours.into_iter().map(|(entry, preview)| {
+	let cards = ours.into_iter().enumerate().map(|(index, (entry, preview))| {
 		let (navigation, entity_id, id) =
 			(screen.navigation.clone(), screen.route.entity_id.clone(), entry.id.clone());
 		// The picture holds the widget's own (switched-off) buttons, so it
@@ -560,6 +560,7 @@ fn starters(screen: &Screen, page: &openbudget_widgets::GalleryPage) -> Option<E
 				&screen.route.entity_id,
 				&entry.id,
 				preview,
+				super::gallery::look_hue(index),
 			)))
 			.child(
 				Pressable(entry.title.clone())
@@ -619,16 +620,28 @@ fn empty(screen: &Screen, page: &OpenDashboards) -> Element {
 		.then(|| screen.state.with(|state| state.starters.clone()))
 		.flatten()
 		.and_then(|page| starters(screen, &page));
-	View()
-		.class("w-full gap-5")
-		.child(calm::empty_hero(
+	// Beside starters the hero spans the column, so both share one edge.
+	let hero = if starters.is_some() {
+		calm::empty_hero_full(
+			Icon::Reflect,
+			HUE,
+			En.dashboards_empty_title(),
+			En.dashboards_empty(),
+			Some(describe(screen)),
+		)
+	} else {
+		calm::empty_hero(
 			Icon::Reflect,
 			HUE,
 			En.dashboards_empty_title(),
 			En.dashboards_empty(),
 			Some(describe(screen)),
 			&[],
-		))
+		)
+	};
+	View()
+		.class("w-full gap-5")
+		.child(hero)
 		.children(library)
 		.children(starters)
 }

@@ -19,3 +19,8 @@ openbudget: user_feat
 - Plans marks the selected plan once, and payment buttons that cannot be used look switched off.
 - What if I bought… shows where its answer will appear, and the interest rate box says a typical rate is used when it is left empty.
 - Cut spending lines up its figures and shows a bar for each saving.
+- Gallery and starter cards each draw on their own colour, and the gallery's last tab is called "Hidden authors".
+- Cut spending bars fill with what was saved, so a cut to nothing reads as a full bar.
+- Deleting your account marks budgets that stay with other people differently from what is removed.
+- Net worth on the budgets page shows what is owed without a minus sign.
+- A book entry that cannot be posted yet looks switched off in dark mode too.
