@@ -60,6 +60,7 @@
     ".monochange/local/**",
     ".monochange/releases/**",
     "docs/agent-views/reference.md",
+    "openbudget_kit_backend/src/api/guide/data/agent_ui_reference.md",
     "integrations/openbudget/TOOLS.md",
     "benchmarks/latest-report.md",
     "public/private-ai/*.js",

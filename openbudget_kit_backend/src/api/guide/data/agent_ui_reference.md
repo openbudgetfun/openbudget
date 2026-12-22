@@ -4,7 +4,7 @@ You can answer with an interface the user can read and use, not only with text. 
 
 ## Syntax
 
-- Markdown: headings, paragraphs, **bold**, _italic_, `code`, lists, task lists, tables, quotes, and rules. There is no HTML.
+- Markdown: headings, paragraphs, **bold**, *italic*, `code`, lists, task lists, tables, quotes, and rules. There is no HTML.
 - A component is a tag that starts with a capital letter. Close it with `/>` when it has no content: `<Stat label="Spent" value={412} />`. Put a blank line after the opening tag and before the closing tag when the content is Markdown.
 - Attributes are text in quotes, `title="May"`, or a formula in braces, `value={rent * 12}`. An attribute written alone, `equal`, is `true`.
 - `{formula}` in text shows its value: `Rent is {money(rent)} a month.`
@@ -24,44 +24,44 @@ You can answer with an interface the user can read and use, not only with text. 
 
 Formulas are small expressions, not code. They have numbers (`1800`, `0.05`), text (`"May"`), `true`, `false`, `null`, lists (`[1, 2, 3]`), records (`{from: account, amount: 20}`), arithmetic (`+ - * / %`), comparisons (`== != < <= > >=`), `&&`, `||`, `!`, and `condition ? a : b`. Read a record's field with `budget.rent`, and a list's item with `months[0]`; either gives `null` where there is nothing. Arithmetic on lists works item by item: `[100, 200] * 12` is `[1200, 2400]`, and `cumsum(repeat(saving, 12)) + balance` is a year of balances. `+` joins text. Dividing by zero gives `null`, which shows as nothing.
 
-| Function                                                                     | What it does                                                                                                                                                                                                |
-| ---------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `sum(list)`                                                                  | The total of a list of numbers. Like the next three, it leaves out `null`.                                                                                                                                  |
-| `avg(list)`                                                                  | The mean of a list of numbers.                                                                                                                                                                              |
-| `min(list) or min(a, b, …)`                                                  | The smallest number.                                                                                                                                                                                        |
-| `max(list) or max(a, b, …)`                                                  | The largest number.                                                                                                                                                                                         |
-| `len(list or text)`                                                          | How many items, or characters.                                                                                                                                                                              |
-| `round(x, digits = 0)`                                                       | Rounds to a number of decimal places.                                                                                                                                                                       |
-| `floor(x)`                                                                   | Rounds down.                                                                                                                                                                                                |
-| `ceil(x)`                                                                    | Rounds up.                                                                                                                                                                                                  |
-| `abs(x)`                                                                     | The value without its sign.                                                                                                                                                                                 |
-| `clamp(x, low, high)`                                                        | Keeps `x` between `low` and `high`.                                                                                                                                                                         |
-| `pow(x, power)`                                                              | `x` raised to a power.                                                                                                                                                                                      |
-| `if(condition, then, otherwise)`                                             | `then` when the condition holds, else `otherwise`; the same as `condition ? then : otherwise`.                                                                                                              |
-| `money(x, symbol = "$")`                                                     | Formats an amount: `money(1800)` is `$1,800`, `money(42.5, "€")` is `€42.50`.                                                                                                                               |
-| `percent(fraction, digits = 0)`                                              | Formats a fraction as a percentage: `percent(0.25)` is `25%`.                                                                                                                                               |
-| `format(x, digits = 0)`                                                      | Formats a number with thousands separators: `format(1234.5, 1)` is `1,234.5`.                                                                                                                               |
-| `text(value)`                                                                | The value as text.                                                                                                                                                                                          |
-| `number(value)`                                                              | Reads a number from text such as `"1,800"`.                                                                                                                                                                 |
-| `range(count) or range(start, end)`                                          | Whole numbers: `range(3)` is `[0, 1, 2]`.                                                                                                                                                                   |
-| `repeat(value, count)`                                                       | A list of `count` copies of `value`.                                                                                                                                                                        |
-| `cumsum(list)`                                                               | Running totals: `cumsum([1, 2, 3])` is `[1, 3, 6]`.                                                                                                                                                         |
-| `growth(start, rate, count)`                                                 | Compounding values: `growth(1000, 0.05, 3)` is `[1000, 1050, 1102.5]`.                                                                                                                                      |
-| `get(list or record, index or key)`                                          | One item, the same as `list[index]` or `record.key`.                                                                                                                                                        |
-| `pluck(list of records, "field")`                                            | One field from every record.                                                                                                                                                                                |
-| `contains(list or text, value)`                                              | Whether the list holds the value, or the text includes it.                                                                                                                                                  |
-| `join(list, separator = ", ")`                                               | The items as one text.                                                                                                                                                                                      |
-| `reverse(list)`                                                              | The list back to front.                                                                                                                                                                                     |
-| `slice(list, start, end)`                                                    | The items from `start` up to, not including, `end`.                                                                                                                                                         |
-| `take(list, count)`                                                          | The first `count` items.                                                                                                                                                                                    |
-| `where(list of records, "field", value) or where(list, "field", "<", value)` | The records whose field equals `value`, or compares to it with `==`, `!=`, `<`, `<=`, `>`, or `>=`.                                                                                                         |
-| `find(list of records, "field", value)`                                      | The first record whose field equals `value`, or `null`.                                                                                                                                                     |
-| `sort_by(list of records, "field", descending = false)`                      | The records in order of a field; pass `true` for largest first.                                                                                                                                             |
-| `totals(list of records, "by", "amount")`                                    | Adds up `amount` for each different `by`: a list of records with `name`, `total`, and `count`, largest total first.                                                                                         |
-| `keys(record)`                                                               | A record's field names.                                                                                                                                                                                     |
-| `values(record)`                                                             | A record's values, in the order of `keys`.                                                                                                                                                                  |
-| `date("2027-03-09", style = "medium")`                                       | A date as people write it: `medium` is `9 Mar 2027`, `short` is `9 Mar`, `weekday` is `Tue 9 Mar`, `month` is `March 2027`, and `month-short` is `Mar`. A list of dates gives a list, for a chart's labels. |
-| `days_between(from, to)`                                                     | Whole days from one date to another; negative when `to` is earlier.                                                                                                                                         |
+| Function | What it does |
+| --- | --- |
+| `sum(list)` | The total of a list of numbers. Like the next three, it leaves out `null`. |
+| `avg(list)` | The mean of a list of numbers. |
+| `min(list) or min(a, b, …)` | The smallest number. |
+| `max(list) or max(a, b, …)` | The largest number. |
+| `len(list or text)` | How many items, or characters. |
+| `round(x, digits = 0)` | Rounds to a number of decimal places. |
+| `floor(x)` | Rounds down. |
+| `ceil(x)` | Rounds up. |
+| `abs(x)` | The value without its sign. |
+| `clamp(x, low, high)` | Keeps `x` between `low` and `high`. |
+| `pow(x, power)` | `x` raised to a power. |
+| `if(condition, then, otherwise)` | `then` when the condition holds, else `otherwise`; the same as `condition ? then : otherwise`. |
+| `money(x, symbol = "$")` | Formats an amount: `money(1800)` is `$1,800`, `money(42.5, "€")` is `€42.50`. |
+| `percent(fraction, digits = 0)` | Formats a fraction as a percentage: `percent(0.25)` is `25%`. |
+| `format(x, digits = 0)` | Formats a number with thousands separators: `format(1234.5, 1)` is `1,234.5`. |
+| `text(value)` | The value as text. |
+| `number(value)` | Reads a number from text such as `"1,800"`. |
+| `range(count) or range(start, end)` | Whole numbers: `range(3)` is `[0, 1, 2]`. |
+| `repeat(value, count)` | A list of `count` copies of `value`. |
+| `cumsum(list)` | Running totals: `cumsum([1, 2, 3])` is `[1, 3, 6]`. |
+| `growth(start, rate, count)` | Compounding values: `growth(1000, 0.05, 3)` is `[1000, 1050, 1102.5]`. |
+| `get(list or record, index or key)` | One item, the same as `list[index]` or `record.key`. |
+| `pluck(list of records, "field")` | One field from every record. |
+| `contains(list or text, value)` | Whether the list holds the value, or the text includes it. |
+| `join(list, separator = ", ")` | The items as one text. |
+| `reverse(list)` | The list back to front. |
+| `slice(list, start, end)` | The items from `start` up to, not including, `end`. |
+| `take(list, count)` | The first `count` items. |
+| `where(list of records, "field", value) or where(list, "field", "<", value)` | The records whose field equals `value`, or compares to it with `==`, `!=`, `<`, `<=`, `>`, or `>=`. |
+| `find(list of records, "field", value)` | The first record whose field equals `value`, or `null`. |
+| `sort_by(list of records, "field", descending = false)` | The records in order of a field; pass `true` for largest first. |
+| `totals(list of records, "by", "amount")` | Adds up `amount` for each different `by`: a list of records with `name`, `total`, and `count`, largest total first. |
+| `keys(record)` | A record's field names. |
+| `values(record)` | A record's values, in the order of `keys`. |
+| `date("2027-03-09", style = "medium")` | A date as people write it: `medium` is `9 Mar 2027`, `short` is `9 Mar`, `weekday` is `Tue 9 Mar`, `month` is `March 2027`, and `month-short` is `Mar`. A list of dates gives a list, for a chart's labels. |
+| `days_between(from, to)` | Whole days from one date to another; negative when `to` is earlier. |
 
 ## Actions
 
@@ -583,24 +583,24 @@ The built-in components already match the application, so style only what they d
 - A `class` can be a formula: `class={left < 0 ? "text-negative" : "text-positive"}`.
 - Positioning (`absolute`, `fixed`, `z-…`, offsets, negative margins) and scrolling (`overflow-auto`, `overflow-scroll`) are refused, so your content stays in its own box.
 
-| Role        | For                                                   |
-| ----------- | ----------------------------------------------------- |
-| `accent`    | Primary buttons, selected options, links, and meters. |
-| `on-accent` | Text and icons on an accent background.               |
-| `positive`  | Good news, such as money left over.                   |
-| `warning`   | Something to watch, such as a budget nearly spent.    |
-| `negative`  | Bad news, such as an overspent budget.                |
-| `surface`   | Behind cards, stats, fields, and secondary buttons.   |
-| `line`      | Hairlines: dividers, chart baselines, meter tracks.   |
-| `muted`     | Secondary text: labels, captions, and axis values.    |
-| `series-1`  | The first chart series.                               |
-| `series-2`  | The second chart series.                              |
-| `series-3`  | The third chart series.                               |
-| `series-4`  | The fourth chart series.                              |
-| `series-5`  | The fifth chart series.                               |
-| `series-6`  | The sixth chart series.                               |
-| `series-7`  | The seventh chart series.                             |
-| `series-8`  | The eighth chart series.                              |
+| Role | For |
+| --- | --- |
+| `accent` | Primary buttons, selected options, links, and meters. |
+| `on-accent` | Text and icons on an accent background. |
+| `positive` | Good news, such as money left over. |
+| `warning` | Something to watch, such as a budget nearly spent. |
+| `negative` | Bad news, such as an overspent budget. |
+| `surface` | Behind cards, stats, fields, and secondary buttons. |
+| `line` | Hairlines: dividers, chart baselines, meter tracks. |
+| `muted` | Secondary text: labels, captions, and axis values. |
+| `series-1` | The first chart series. |
+| `series-2` | The second chart series. |
+| `series-3` | The third chart series. |
+| `series-4` | The fourth chart series. |
+| `series-5` | The fifth chart series. |
+| `series-6` | The sixth chart series. |
+| `series-7` | The seventh chart series. |
+| `series-8` | The eighth chart series. |
 
 ## Rules
 
