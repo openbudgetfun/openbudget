@@ -86,9 +86,19 @@ impl Fixture {
 	async fn screen_reads(&mut self, payees: Answer, rules: Answer) -> Vec<Request> {
 		let mut seen = HashSet::new();
 		let mut held = Vec::new();
-		while seen.len() < 3 {
+		let wanted = if crate::routes::budgets::entity_id::more::rules::READS_SUGGESTIONS.get() {
+			4
+		} else {
+			3
+		};
+		while seen.len() < wanted {
 			let request = self.next().await;
 			let answer = match request.path.as_str() {
+				"transactionRule/suggest" => {
+					assert!(seen.insert(request.path.clone()), "suggest twice");
+					assert_eq!(request.body["entityId"], json!("home"));
+					Answer::Reply(json!([{"payeeId": "tesco", "envelopeId": "groceries", "count": 6}]))
+				}
 				"entity/list" => Answer::Reply(json!([household()])),
 				"account/list" => Answer::Reply(json!([])),
 				"payee/list" | "transactionRule/list" | "budget/getMonth" => {
@@ -277,8 +287,9 @@ async fn payees_renders_payee_list_with_payee_names_title_search_and_add() {
 			tester.get(&Finder::text("Payees")).unwrap();
 			tester.get(&Finder::label("Search payees")).unwrap();
 			tester.get(&button("Add payee")).unwrap();
-			// Every row names its own actions.
+			// Every row opens its own actions.
 			for name in ["Whole Foods", "Amazon", "Netflix"] {
+				press(&mut tester, &button(&format!("Change {name}"))).await;
 				tester.get(&button(&format!("Rename {name}"))).unwrap();
 				tester
 					.get(&button(&format!("Merge {name} into another payee")))
@@ -287,6 +298,7 @@ async fn payees_renders_payee_list_with_payee_names_title_search_and_add() {
 				tester
 					.get(&button(&format!("Default category for {name}")))
 					.unwrap();
+				press(&mut tester, &button("Cancel")).await;
 			}
 			guard(&mut tester, "Payees");
 		})
@@ -318,6 +330,7 @@ async fn payees_rename_sends_the_trimmed_name() {
 	LocalSet::new()
 		.run_until(async {
 			let (mut api, mut tester, _) = open_payees(three_payees(), json!([])).await;
+			press(&mut tester, &button("Change Amazon")).await;
 			press(&mut tester, &button("Rename Amazon")).await;
 			wait_for_widget(&mut tester, &Finder::label("Payee name")).await;
 			tester
@@ -342,6 +355,7 @@ async fn payees_rename_failure_keeps_the_sheet_and_says_why() {
 	LocalSet::new()
 		.run_until(async {
 			let (mut api, mut tester, _) = open_payees(three_payees(), json!([])).await;
+			press(&mut tester, &button("Change Amazon")).await;
 			press(&mut tester, &button("Rename Amazon")).await;
 			tester
 				.enter_text(&Finder::label("Payee name"), "Netflix")
@@ -372,6 +386,7 @@ async fn payees_merge_moves_one_payee_into_another() {
 	LocalSet::new()
 		.run_until(async {
 			let (mut api, mut tester, _) = open_payees(three_payees(), json!([])).await;
+			press(&mut tester, &button("Change Amazon")).await;
 			press(&mut tester, &button("Merge Amazon into another payee")).await;
 			wait_for(&mut tester, "Merge Amazon into").await;
 			// The payee being merged is not offered as its own target.
@@ -404,6 +419,7 @@ async fn payees_delete_asks_first_then_offers_undo() {
 	LocalSet::new()
 		.run_until(async {
 			let (mut api, mut tester, _) = open_payees(three_payees(), json!([])).await;
+			press(&mut tester, &button("Change Netflix")).await;
 			press(&mut tester, &button("Delete Netflix")).await;
 			wait_for(
 				&mut tester,
@@ -413,6 +429,7 @@ async fn payees_delete_asks_first_then_offers_undo() {
 			// Keeping it sends nothing.
 			press(&mut tester, &button("Keep it")).await;
 			api.quiet().await;
+			press(&mut tester, &button("Change Netflix")).await;
 			press(&mut tester, &button("Delete Netflix")).await;
 			press(&mut tester, &button("Delete payee")).await;
 			api.screen("payee/delete", json!({"payeeId": "netflix"}))
@@ -451,6 +468,7 @@ async fn payees_default_category_is_the_payees_rule() {
 			wait_for(&mut tester, "Default category: Living / Groceries").await;
 
 			// Amazon has none yet: choosing one upserts its rule.
+			press(&mut tester, &button("Change Amazon")).await;
 			press(&mut tester, &button("Default category for Amazon")).await;
 			wait_for_widget(
 				&mut tester,
@@ -474,6 +492,7 @@ async fn payees_default_category_is_the_payees_rule() {
 			wait_for(&mut tester, "Default category: Fun / Eating out").await;
 
 			// "No default category" deletes Tesco's rule.
+			press(&mut tester, &button("Change Tesco")).await;
 			press(&mut tester, &button("Default category for Tesco")).await;
 			tester
 				.tap(&Finder::aria_role(Role::Radio, "No default category"))
@@ -660,6 +679,30 @@ async fn rules_shows_the_summary_card_and_filters_by_disabled() {
 			);
 			press(&mut tester, &button("Enabled")).await;
 			wait_gone(&mut tester, &Finder::text("Living / Groceries")).await;
+		})
+		.await;
+}
+
+#[tokio::test]
+async fn rules_suggests_rules_from_history_and_adds_one_with_a_tap() {
+	LocalSet::new()
+		.run_until(async {
+			crate::routes::budgets::entity_id::more::rules::READS_SUGGESTIONS.set(true);
+			let (mut api, mut tester, _) = open_rules(json!([]), tesco()).await;
+			crate::routes::budgets::entity_id::more::rules::READS_SUGGESTIONS.set(false);
+			wait_for(&mut tester, "Suggested from your history").await;
+			wait_for(&mut tester, "6 payments this year went here").await;
+			tester.get(&Finder::text("Living / Groceries")).unwrap();
+			absent(&tester, &button("Add all 1 rules"));
+			press(&mut tester, &button("Add rule for Tesco")).await;
+			api.screen(
+				"transactionRule/create",
+				json!({"entityId": "home", "payeeId": "tesco", "envelopeId": "groceries"}),
+			)
+			.await
+			.reply(tesco_rule());
+			api.reloaded(tesco(), json!([tesco_rule()])).await;
+			wait_for(&mut tester, "Rule created.").await;
 		})
 		.await;
 }

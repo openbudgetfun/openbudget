@@ -269,6 +269,35 @@ pub fn labeled_editor(label: &str, field: Element, seed: i64) -> Element {
 		)
 }
 
+/// A labelled amount field with the currency's symbol written before the
+/// figure, so an empty field already says what it holds.
+pub fn labeled_money_editor(label: &str, symbol: &str, field: Element, seed: i64) -> Element {
+	let ink = components::input(seed, INPUT_THEME);
+	let focus = FocusOutline::new(&ink, BALLPOINT, FocusIndicator::WhileFocused, (seed, label));
+	let field = field
+		.aria_label(label)
+		.class("min-h-11 min-w-0 flex-1 border-0 py-3 text-base")
+		.class(tone_class("bg", TRANSPARENT))
+		.class(BODY)
+		.class(tone_class("text", OPENBUDGET.ink()));
+	View()
+		.class("gap-1")
+		.child(Text(label).class("text-base font-semibold"))
+		.child(
+			View()
+				.class("relative w-full flex-row items-center gap-1.5 px-2")
+				.child(super::calm::row_rule(super::calm::Rule::Strong))
+				.child(focus.indicator())
+				.child(
+					Text(symbol.to_owned())
+						.aria_hidden(true)
+						.class("text-base font-semibold")
+						.class(tone_class("text", crate::theme::INK_3)),
+				)
+				.child(focus.control(field)),
+		)
+}
+
 /// The upstream hand-drawn button, with its label sized in `rem` so it grows
 /// with the reader's text size like every other label.
 #[component]

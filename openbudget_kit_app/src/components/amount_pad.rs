@@ -129,7 +129,7 @@ fn keypad_inner(test_id: &str, decimals: u8, on_key: OnKey, done: Option<Done>) 
 						.class("min-h-11 flex-1 items-center justify-center rounded-lg")
 						.class(crate::theme::BG_MIST_2)
 						.child(match key {
-							"Backspace" => Icon::Left.draw("size-5", INK_2),
+							"Backspace" => Icon::Backspace.draw("size-6", INK_2),
 							"." if !enabled => View(),
 							key => Text(key).class(FIGURES).class("text-xl leading-7"),
 						})

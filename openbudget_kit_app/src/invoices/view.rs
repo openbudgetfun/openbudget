@@ -438,15 +438,22 @@ fn list(screen: &Screen, state: &State, write: bool) -> Element {
 	let mut body = View().class("w-full gap-4 min-[600px]:gap-5");
 	if !saved && write && state.profile.is_some() {
 		let open = screen.clone();
-		return body.child(calm::empty_card(
-			crate::components::ledger_icons::Icon::Books,
+		use crate::components::ledger_icons::Icon;
+		return body.child(calm::empty_hero(
+			Icon::Invoice,
 			crate::theme::INDIGO,
+			En.invoices_first_headline(),
 			En.invoices_set_up_sentence(),
 			Some(
 				SketchPrimary(En.invoices_set_up())
 					.class("w-full min-[600px]:w-auto")
 					.on_press(move || open.go(None, Some("details"))),
 			),
+			&[
+				(Icon::Books, "1. Your business", "Name, address, logo and how customers pay"),
+				(Icon::Accounts, "2. A customer", "Who the invoice is for, saved for next time"),
+				(Icon::Invoice, "3. Send it", "A PDF by email, with a reminder when it is due"),
+			],
 		));
 	}
 	let Some(list) = &state.list else {
@@ -544,7 +551,7 @@ fn list(screen: &Screen, state: &State, write: bool) -> Element {
 	}
 	if list.items.is_empty() {
 		return body.child(calm::empty_card(
-			crate::components::ledger_icons::Icon::Books,
+			crate::components::ledger_icons::Icon::Invoice,
 			crate::theme::INDIGO,
 			En.invoices_empty(),
 			None,

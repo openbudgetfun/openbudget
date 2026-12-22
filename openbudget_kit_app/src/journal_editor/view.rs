@@ -321,7 +321,7 @@ fn form(screen: &Screen, chart: &Chart, draft: &Draft) -> Element {
 					.child(View().class("min-w-0 min-[600px]:flex-1").child(field(
 						"Reference",
 						&draft.reference,
-						TextInput(),
+						TextInput().placeholder("Such as INV-104"),
 						screen,
 						|draft| &mut draft.reference,
 					))),
@@ -329,7 +329,7 @@ fn form(screen: &Screen, chart: &Chart, draft: &Draft) -> Element {
 			.child(field(
 				"Note",
 				&draft.narration,
-				TextArea(),
+				TextArea().placeholder("What this entry is for"),
 				screen,
 				|draft| &mut draft.narration,
 			));
@@ -352,11 +352,18 @@ fn form(screen: &Screen, chart: &Chart, draft: &Draft) -> Element {
 		} else {
 			line_card(screen, chart, draft, line, place, find, reveal)
 		});
+		// A line says what is wrong with its amount once something is typed
+		// there: a fresh form is not a list of mistakes.
 		if let LineContent::Functional { amount, .. } = &line.content
+			&& !amount.trim().is_empty()
 			&& super::model::amount_minor(amount, chart.currency).is_none()
 		{
-			lines =
-				lines.child(Text(En.books_issue_amount(&(index + 1).to_string())).class("text-sm"));
+			lines = lines.child(
+				Text(En.books_issue_amount(&(index + 1).to_string()))
+					.role(Role::Alert)
+					.class("text-sm font-semibold min-[900px]:pl-9")
+					.class(crate::theme::TEXT_OVERSPENT_PEN),
+			);
 		}
 	}
 

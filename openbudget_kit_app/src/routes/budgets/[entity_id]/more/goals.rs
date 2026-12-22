@@ -25,6 +25,7 @@ use openbudget_api::{
 use crate::components::calm::{self, Rule};
 use crate::components::calm_forms;
 use crate::components::entry_form;
+use crate::components::ledger_icons::Icon;
 use crate::components::planning::{self, Run, ScreenBase, hint, months_words, percent_text};
 use crate::routes::{Navigation, Plan, Route as AppRoute};
 use crate::services::{session, tasks};
@@ -630,41 +631,51 @@ fn saved_goals(screen: &Screen, data: &DataState) -> Option<Element> {
 	})
 }
 
+/// The picture and colour a goal's card wears.
+fn goal_look(kind: LifeGoalKind) -> (Icon, crate::theme::Hue) {
+	match kind {
+		LifeGoalKind::Travel => (Icon::ArrowRight, crate::theme::SKY),
+		LifeGoalKind::Invest => (Icon::Reflect, crate::theme::GRAPE),
+		LifeGoalKind::SavingsTarget => (Icon::Wallet, crate::theme::MINT),
+		LifeGoalKind::HomeForFamily => (Icon::House, crate::theme::PINK),
+		LifeGoalKind::FirstHome => (Icon::House, crate::theme::ORANGE),
+		LifeGoalKind::EmergencyFund => (Icon::Lock, crate::theme::TEAL),
+		LifeGoalKind::Custom => (Icon::Pen, crate::theme::INDIGO),
+	}
+}
+
+/// Every goal as a card, the ones the budget's spending points to first,
+/// marked as suggested and saying why in place of the example.
 fn new_goal(screen: &Screen, picked: Option<LifeGoalKind>, start: &GoalStartView) -> Element {
-	let suggestions = (!start.suggestions.is_empty()).then(|| {
-		View()
-			.class("gap-1")
-			.child(Text("From your spending").class("text-base font-semibold"))
-			.children(start.suggestions.iter().filter_map(|suggestion| {
-				let template = start.templates.iter().find(|t| t.kind == suggestion.kind)?.clone();
-				let label = template.title.clone();
-				let screen = screen.clone();
-				Some(
-					View()
-						.class("gap-0.5 pb-2")
-						.child(
-							calm::forward_action(label.clone())
-								.aria_label(format!("{label}: {}", suggestion.sentence))
-								.class("self-start")
-								.on_press(move || screen.pick(&template)),
-						)
-						.child(hint(&suggestion.sentence)),
-				)
-			}))
-	});
-	let templates = start.templates.iter().map(|template| {
-		let (template, screen) = (template.clone(), screen.clone());
-		calm_forms::choice_detail(&template.title, &template.example, picked == Some(template.kind))
+	let suggested = |kind: LifeGoalKind| start.suggestions.iter().find(|s| s.kind == kind);
+	let mut templates = start.templates.clone();
+	templates.sort_by_key(|t| suggested(t.kind).is_none());
+	let cards = templates
+		.into_iter()
+		.map(|template| {
+			let (icon, hue) = goal_look(template.kind);
+			let suggestion = suggested(template.kind);
+			let detail = suggestion.map_or(template.example.clone(), |s| s.sentence.clone());
+			let screen = screen.clone();
+			calm_forms::choice_card(
+				&template.title,
+				&detail,
+				icon,
+				hue,
+				suggestion.map(|_| "Suggested"),
+				picked == Some(template.kind),
+			)
 			.on_press(move || screen.pick(&template))
-	});
+		})
+		.collect::<Vec<_>>();
 	View()
 		.class("gap-3")
 		.test_id("set-a-new-goal")
 		.child(calm::section_heading("Set a new goal"))
-		.children(suggestions)
-		.child(planning::labelled(
-			"Or choose one",
-			planning::radio_list("Goals to choose from", "gap-0", templates),
+		.child(planning::radio_list(
+			"Goals to choose from",
+			"w-full flex-row flex-wrap gap-3",
+			cards,
 		))
 }
 

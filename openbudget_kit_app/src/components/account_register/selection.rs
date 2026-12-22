@@ -877,7 +877,11 @@ impl Ledger {
 							} else {
 								"Mark cleared"
 							},
-							Icon::Check,
+							if status == TransactionStatus::Cleared {
+								Icon::Circle
+							} else {
+								Icon::Check
+							},
 						)
 						.unavailable(self.busy().then_some(WAIT_FOR_CHANGE))
 						.on_press(move || clear.toggle_clear(&clear_row)),
@@ -902,9 +906,7 @@ impl Ledger {
 					.class("mt-3")
 					.child(calm::rule(calm::Rule::Light))
 					.child(
-						calm::action("Delete")
-							.class("self-start")
-							.class(crate::theme::TEXT_OVERSPENT_PEN)
+						calm::danger_action("Delete")
 							.unavailable(if self.busy() {
 								Some(WAIT_FOR_CHANGE)
 							} else {

@@ -244,7 +244,7 @@ async fn the_web_sells_the_servers_plans_and_checks_out_the_chosen_one() {
 			let mut tester = offered(&mut api, Platform::Web, EVERY_RAIL, true).await;
 			wait_for(&mut tester, "$20.00 a month").await;
 			tester
-				.find(&Finder::text("$5.00 of Money guide usage included every month"))
+				.find(&Finder::text("$5.00 of Money Guide usage included every month"))
 				.unwrap();
 			tester
 				.find(&Finder::text(
