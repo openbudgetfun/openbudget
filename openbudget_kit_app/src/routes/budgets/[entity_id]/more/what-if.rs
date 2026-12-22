@@ -642,22 +642,55 @@ pub fn Page(route: &WhatIf, navigation: &Navigation) -> Element {
 /// where it will appear and what it will hold.
 #[inline(never)]
 fn answer_waiting() -> Element {
+	use crate::components::ledger_icons::Icon;
+	use crate::theme::{GRAPE, MINT, SKY, SUN};
+	use leptoskit_skribble::ink::tone_class;
+	let point = |icon: Icon, hue: crate::theme::Hue, words: &'static str| {
+		View()
+			.class("w-full flex-row items-center gap-3")
+			.child(
+				View()
+					.aria_hidden(true)
+					.class("size-8 shrink-0 items-center justify-center rounded-lg")
+					.class(tone_class("bg", crate::theme::PAPER))
+					.child(icon.draw("size-5", hue.pen)),
+			)
+			.child(Text(words).class("min-w-0 flex-1 text-base"))
+	};
+	// A faint month-by-month chart marks where the answer's chart lands.
+	let bars = ["h-[70%]", "h-[64%]", "h-[52%]", "h-[58%]", "h-[40%]", "h-[46%]", "h-[30%]", "h-[38%]", "h-[26%]", "h-[34%]", "h-[22%]", "h-[30%]"]
+		.into_iter()
+		.map(|height| {
+			View()
+				.class("flex-1 rounded-t-md")
+				.class(height)
+				.class(tone_class("bg", SKY.pen))
+				.class("opacity-25")
+		});
 	crate::components::sketch::sticker(
-		crate::theme::SKY,
+		SKY,
 		41,
 		View()
-			.class("gap-3 p-5")
+			.class("gap-4 p-5")
 			.child(
 				Heading(2, "Your answer shows here")
 					.class(crate::theme::DISPLAY)
 					.class("text-xl"),
 			)
 			.child(
-				Text(
-					"Fill in the figures, then press Show what it would do. This side then shows the cash left each month, and whether a payment date lands before payday.",
-				)
-				.class("text-base")
-				.class(crate::theme::TEXT_INK_2),
+				View()
+					.aria_hidden(true)
+					.class("h-32 w-full flex-row items-end gap-1.5 rounded-lg px-3 pt-3")
+					.class(tone_class("bg", crate::theme::PAPER))
+					.children(bars),
+			)
+			.child(point(Icon::Reflect, GRAPE, "Cash left each month, with and without it"))
+			.child(point(Icon::Recurring, SUN, "Payment dates that land before payday"))
+			.child(point(Icon::PiggyBank, MINT, "What it costs in total, and what you would own"))
+			.child(
+				Text("Fill in the figures, then press Show what it would do.")
+					.class("text-base")
+					.class(crate::theme::TEXT_INK_2),
 			),
 	)
 }
@@ -767,7 +800,19 @@ fn home_form(screen: &Screen, form: &HomeForm, uk: bool) -> Element {
 			}),
 		))
 		.child(planning::with_hint(
-			f("Interest rate %", &form.rate, Keyboard::Decimal, 15, |f, v| f.home.rate = v),
+			planning::input_hinted(
+				"Interest rate %",
+				&form.rate,
+				Keyboard::Decimal,
+				"Typical rate",
+				15,
+				move |text| {
+					sig.update(|f| {
+						f.home.rate = text;
+						f.problem = None;
+					})
+				},
+			),
 			Some("Leave it blank to use a typical rate for your deposit. A typical rate is not an offer."),
 		))
 		.child(planning::labelled_radios("How it’s paid back", repayment))

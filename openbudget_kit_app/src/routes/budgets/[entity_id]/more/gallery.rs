@@ -519,10 +519,20 @@ type Previews = std::collections::BTreeMap<String, openbudget_widgets::ListingPr
 /// A card's picture: its first widget drawn with made-up figures in this
 /// budget's currency. It only looks; its buttons do nothing.
 fn look(screen: &Screen, entry: &ListingEntry, preview: &openbudget_widgets::ListingPreview) -> Element {
-	let currency = screen
-		.desk
+	look_at(&screen.desk, &screen.route.entity_id, &entry.id, preview)
+}
+
+/// An entry's picture anywhere it is shown: drawn with made-up figures in
+/// the budget's currency, and only to look at.
+pub(crate) fn look_at(
+	desk: &Desk,
+	entity_id: &str,
+	id: &str,
+	preview: &openbudget_widgets::ListingPreview,
+) -> Element {
+	let currency = desk
 		.session
-		.budget_entity(&screen.route.entity_id)
+		.budget_entity(entity_id)
 		.map(|entity| entity.base_currency_code)
 		.filter(|code| !code.is_empty())
 		.unwrap_or_else(|| "GBP".to_owned());
@@ -537,8 +547,8 @@ fn look(screen: &Screen, entry: &ListingEntry, preview: &openbudget_widgets::Lis
 		.class("relative h-40 w-full overflow-hidden rounded-xl px-3 pt-3")
 		.class(tone_class("bg", HUE.wash))
 		.child(canvas(
-			&screen.desk,
-			&format!("gallery-look-{}", entry.id),
+			desk,
+			&format!("gallery-look-{id}"),
 			Subject::Look,
 			&preview.spec,
 			Some(&figures),
@@ -619,7 +629,7 @@ fn card(
 			// Adding starts from the closer look, which lists what it can
 			// do before anything is added.
 			.child(
-				Text("See what it does, then add it →")
+				Text(En.gallery_card_open())
 					.class("mt-auto pt-1 text-sm font-semibold")
 					.class(TEXT_BALLPOINT),
 			),

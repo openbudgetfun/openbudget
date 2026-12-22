@@ -315,7 +315,7 @@ fn delete_section(session: &session::Session, route: &AccountSettings, navigatio
 			crate::theme::CORAL,
 			73,
 			section(En.account_life_delete_title())
-				.child(note("Support checks it is you before anything is removed."))
+				.child(note(En.account_life_delete_support_note()))
 				.child(crate::components::account_deletion::request(session)),
 		);
 	}
