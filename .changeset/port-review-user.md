@@ -10,4 +10,5 @@ openbudget: user_fix
 - Invitation emails again say who invited you and to which budget.
 - An invoice with a total of zero shows as paid instead of overdue.
 - Reflect's monthly averages leave out the months before your budget started.
+- Cut spending no longer counts money you move between your own accounts as spending.
 - Cut spending reads properly on a phone, and long invite links wrap instead of running under the copy button.
