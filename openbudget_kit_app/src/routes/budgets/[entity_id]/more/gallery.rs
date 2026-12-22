@@ -564,14 +564,20 @@ pub(crate) fn look_at(
 		.test_id("gallery-look")
 		.class("relative h-48 w-full overflow-hidden rounded-xl px-3 pt-3")
 		.class(tone_class("bg", hue.wash))
-		.child(crate::components::widgets::picture(
-			desk,
-			&format!("gallery-look-{id}"),
-			&preview.spec,
-			&figures,
+		.child(
+			// A browser fades this box with a mask, so the picture's foot
+			// melts into the card while the card's colour stays whole.
+			View().test_id("gallery-look-clip").class("h-full w-full overflow-hidden").child(
+				crate::components::widgets::picture(
+					desk,
+					&format!("gallery-look-{id}"),
+					&preview.spec,
+					&figures,
+				)
+				// Only the open entry's widget answers to `widget-canvas`.
+				.test_id("gallery-look-widget"),
+			),
 		)
-		// Only the open entry's widget answers to `widget-canvas`.
-		.test_id("gallery-look-widget"))
 		.child(fade(hue))
 }
 
@@ -585,7 +591,9 @@ fn fade(hue: Hue) -> Element {
 			.class(opacity)
 			.class(tone_class("bg", hue.wash))
 	};
+	// A browser fades the picture itself with a mask, and hides these.
 	View()
+		.test_id("gallery-fade")
 		.class("absolute inset-x-0 bottom-0 w-full")
 		.children(
 			[

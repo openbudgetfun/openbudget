@@ -143,6 +143,12 @@ fn value(
 			}
 			| Query::Transactions { .. }
 			| Query::Upcoming { .. } => pick(&PAYEES, at),
+			// One envelope followed on its own is saved towards, so it is
+			// not the first list's overspent Rent.
+			Query::Envelopes {
+				envelope: Some(_), ..
+			}
+			| Query::EnvelopeMonths { .. } => "Holiday".to_owned(),
 			_ => pick(&ENVELOPES, at),
 		}),
 		("group", _) => json!(pick(&GROUPS, at % GROUPS.len())),
