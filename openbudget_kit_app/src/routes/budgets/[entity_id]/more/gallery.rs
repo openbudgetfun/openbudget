@@ -578,18 +578,31 @@ pub(crate) fn look_at(
 /// The foot of a cropped picture fades into its card, so a control cut in
 /// half reads as more below rather than as a broken one.
 fn fade(hue: Hue) -> Element {
+	// Ten one-step bands read as a smooth fade over 40 points.
 	let band = |opacity: &str| {
 		View()
-			.class("h-2 w-full")
+			.class("h-1 w-full")
 			.class(opacity)
 			.class(tone_class("bg", hue.wash))
 	};
 	View()
 		.class("absolute inset-x-0 bottom-0 w-full")
-		.child(band("opacity-25"))
-		.child(band("opacity-50"))
-		.child(band("opacity-75"))
-		.child(band("opacity-100"))
+		.children(
+			[
+				"opacity-10",
+				"opacity-20",
+				"opacity-30",
+				"opacity-40",
+				"opacity-50",
+				"opacity-60",
+				"opacity-70",
+				"opacity-80",
+				"opacity-90",
+				"opacity-100",
+			]
+			.into_iter()
+			.map(band),
+		)
 }
 
 /// Who shared it. A name is the author's own choice, so it is always

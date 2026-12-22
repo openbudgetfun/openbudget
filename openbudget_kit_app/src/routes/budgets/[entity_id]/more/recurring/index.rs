@@ -2736,6 +2736,7 @@ fn form(
 		let screen = screen.clone();
 		let field = TextInput()
 			.keyboard(calm_forms::amount_keyboard(code))
+			.placeholder("0.00")
 			.value(draft.amount.clone())
 			.class(FIGURES)
 			.on_change(move |text| {
@@ -2746,7 +2747,7 @@ fn form(
 		// The amount is what a schedule is about, so with a currency known
 		// it is the big figure of the sheet, its symbol written in.
 		if code.is_empty() {
-			crate::components::sketch::labeled_editor("Amount", field, 3)
+			crate::components::sketch::hero_money_editor("Amount", "", field, 3)
 		} else {
 			crate::components::sketch::hero_money_editor(
 				&format!("Amount ({code})"),
