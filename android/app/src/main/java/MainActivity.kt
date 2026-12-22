@@ -61,7 +61,7 @@ class MainActivity :
             window.isNavigationBarContrastEnforced = false
         }
         paintWindowGround()
-        SplashOverlay.show(this) { splash ->
+        SplashOverlay.show(this, recreated = state != null) { splash ->
             if (isDestroyed) return@show null
             applicationView(this, splash).also { view ->
                 content = view

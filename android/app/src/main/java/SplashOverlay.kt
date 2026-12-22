@@ -28,9 +28,12 @@ import kotlin.math.hypot
  * Nest's arrival, over the app while it starts.
  *
  * The system's launch screen is the resting mark on the same ground, so the
- * first frame here continues it. Nest wakes, tosses the coin, catches it and
- * the name appears. The render thread plays both drawables, so they stay
- * smooth while the main thread loads the app underneath. The overlay leaves
+ * first frame here continues it. From Android 12 the system hands that screen
+ * to the main thread before it goes, so nothing here moves or loads until it
+ * has: a busy main thread would leave the still picture on top. Then Nest
+ * wakes, tosses the coin, catches it and the name appears. The render thread
+ * plays both drawables, so they stay smooth while the main thread loads the
+ * app underneath. The overlay leaves
  * once the guest has a screen to show and the mark is complete, or after
  * [PATIENCE_MS] when the guest never answers.
  *
@@ -41,6 +44,8 @@ internal class SplashOverlay private constructor(
     private val activity: Activity,
     /** The whole animation plays once per process. Later starts only cover the load. */
     private val first: Boolean,
+    /** The system's launch screen is over this one and has to go first. */
+    private val covered: Boolean,
     private val startApp: (SplashOverlay) -> View?,
 ) : FrameLayout(activity) {
     private val animated = first && ValueAnimator.areAnimatorsEnabled()
@@ -53,7 +58,7 @@ internal class SplashOverlay private constructor(
     private val hold =
         ViewTreeObserver.OnPreDrawListener {
             bars.hold()
-            if (!appStarted) {
+            if (begun && !appStarted) {
                 appStarted = true
                 // Behind the frame about to be drawn: creating the app blocks
                 // this thread, and Nest is already moving by then.
@@ -64,6 +69,7 @@ internal class SplashOverlay private constructor(
 
     /** The app's view, which paints its page colour as its background. */
     private var app: View? = null
+    private var begun = false
     private var startedAt = 0L
     private var appStarted = false
     private var appReady = false
@@ -90,12 +96,20 @@ internal class SplashOverlay private constructor(
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         viewTreeObserver.addOnPreDrawListener(hold)
+        if (covered) postDelayed(::begin, HANDOVER_MS) else begin()
+        postDelayed(::leave, PATIENCE_MS)
+    }
+
+    /** Nothing covers the overlay any more: Nest wakes and the app starts behind the next frame. */
+    private fun begin() {
+        if (begun || !isAttachedToWindow) return
+        begun = true
         startedAt = SystemClock.uptimeMillis()
         if (animated) {
             (nest.drawable as Animatable).start()
             (word.drawable as Animatable).start()
         }
-        postDelayed(::leave, PATIENCE_MS)
+        invalidate()
     }
 
     override fun onDetachedFromWindow() {
@@ -188,6 +202,9 @@ internal class SplashOverlay private constructor(
         private const val COMPLETE_MS = 1240L
         private const val SETTLE_MS = 50L
         private const val PATIENCE_MS = 8_000L
+
+        /** How long to wait for the system's launch screen when it never says it has gone. */
+        private const val HANDOVER_MS = 700L
         private const val CLOSE_MS = 320L
         private const val SWELL_MS = 190L
         private const val VANISH_MS = 190L
@@ -197,13 +214,23 @@ internal class SplashOverlay private constructor(
 
         /**
          * Covers the whole window, bars included, until the app is ready.
-         * [startApp] creates the app and puts it under the overlay.
+         * [startApp] creates the app and puts it under the overlay. An activity
+         * [recreated] in a running process, as after a rotation, has no launch
+         * screen from the system.
          */
         fun show(
             activity: Activity,
+            recreated: Boolean,
             startApp: (SplashOverlay) -> View?,
         ) {
-            val overlay = SplashOverlay(activity, first = !played, startApp)
+            val handsOver = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+            val overlay =
+                SplashOverlay(
+                    activity,
+                    first = !played,
+                    covered = handsOver && !(played && recreated),
+                    startApp,
+                )
             played = true
             (activity.window.decorView as ViewGroup).addView(
                 overlay,
@@ -212,7 +239,10 @@ internal class SplashOverlay private constructor(
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 // The same picture is already underneath. The system's own fade
                 // would show it twice.
-                activity.splashScreen.setOnExitAnimationListener { it.remove() }
+                activity.splashScreen.setOnExitAnimationListener {
+                    it.remove()
+                    overlay.begin()
+                }
             }
         }
     }
