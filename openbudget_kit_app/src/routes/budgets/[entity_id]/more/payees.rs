@@ -98,10 +98,29 @@ struct Notice {
 	restore: Option<String>,
 }
 
+#[cfg(test)]
+thread_local! {
+	/// Tests opt in to the payees' year read: the fakes of other tests
+	/// answer each request in turn.
+	pub(crate) static READS_STATS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Whether the screen asks for each payee's year.
+fn reads_stats() -> bool {
+	#[cfg(test)]
+	return READS_STATS.get();
+	#[cfg(not(test))]
+	true
+}
+
 #[derive(Clone, Default)]
 struct State {
 	/// Each payee's ID and name, by name.
 	payees: Vec<(String, String)>,
+	/// Each payee's last year, by payee ID.
+	stats: std::collections::HashMap<String, openbudget_api::PayeeStats>,
+	/// The budget's own currency, which the year's figures are in.
+	currency: Option<String>,
 	rules: Vec<TransactionRule>,
 	categories: Categories,
 	load: Load,
@@ -154,7 +173,19 @@ impl Screen {
 		tasks::spawn(async move {
 			let entity = screen.route.entity_id.clone();
 			let session = &screen.session;
-			let (payees, rules, month) = futures::join!(
+			let stats = async {
+				if !reads_stats() {
+					return None;
+				}
+				session
+					.request(|client, token| {
+						let entity = entity.clone();
+						async move { client.payee_stats(&token, &entity).await }
+					})
+					.await
+					.ok()
+			};
+			let (payees, rules, month, stats) = futures::join!(
 				session.request(|client, token| {
 					let entity = entity.clone();
 					async move { client.list_payees(&token, &entity).await }
@@ -177,6 +208,7 @@ impl Screen {
 						None => None,
 					}
 				},
+				stats,
 			);
 			if !screen.active() {
 				return;
@@ -198,6 +230,13 @@ impl Screen {
 				}
 				if let Some(month) = month {
 					state.categories = Categories::from_month(&month);
+					state.currency = Some(month.currency_code.clone());
+				}
+				if let Some(stats) = stats {
+					state.stats = stats
+						.into_iter()
+						.map(|stat| (stat.payee_id.clone(), stat))
+						.collect();
 				}
 			});
 		});
@@ -444,7 +483,11 @@ pub fn Page(route: &Payees, navigation: &Navigation) -> Element {
 		.class("h-full w-full")
 		.child(
 			ScrollView().class("h-full w-full shrink-0").child(
-				calm::column("max-w-[56rem]")
+				calm::column(if navigation::full_sidebar_width() {
+					"max-w-[76rem]"
+				} else {
+					"max-w-[56rem]"
+				})
 					.class("gap-4 pb-6")
 					.child(header)
 					.children(notice)
@@ -485,11 +528,18 @@ fn list(screen: &Screen, state: &State) -> Element {
 					}),
 			)
 	};
-	let count = (!state.query.trim().is_empty()).then(|| {
+	let count = if state.query.trim().is_empty() {
+		Text(if state.payees.len() == 1 {
+			"1 payee".to_owned()
+		} else {
+			format!("{} payees", state.payees.len())
+		})
+	} else {
 		Text(En.payees_search_count(shown.len() as i64))
-			.class("text-sm")
-			.class(crate::theme::TEXT_INK_2)
-	});
+	}
+	.class("text-sm")
+	.class(crate::theme::TEXT_INK_2);
+	let wide = navigation::full_sidebar_width();
 	let rows = if shown.is_empty() {
 		calm::empty(En.payees_no_match(), None)
 	} else {
@@ -497,13 +547,63 @@ fn list(screen: &Screen, state: &State) -> Element {
 			.role(Role::List)
 			.aria_label(En.payees_title())
 			.class("w-full")
-			.children(shown.into_iter().map(|payee| row(screen, state, payee)))
+			.children(wide.then(header_row))
+			.children(shown.into_iter().map(|payee| row(screen, state, payee, wide)))
 	};
 	View()
 		.class("w-full gap-3")
 		.child(search)
-		.children(count)
+		.child(count)
 		.child(rows)
+}
+
+const NAME: &str = "min-w-0 flex-[3] basis-0";
+const DEFAULT: &str = "min-w-0 flex-[2] basis-0";
+const YEAR: &str = "w-[11rem] shrink-0 items-end";
+const LAST: &str = "w-[6.5rem] shrink-0 items-end";
+
+/// The column names over a wide list of payees.
+fn header_row() -> Element {
+	let heading = |label: &str, class: &str| {
+		View().role(Role::ColumnHeader).class(class).child(
+			Text(label.to_owned())
+				.class("text-[0.8125rem] font-semibold")
+				.class(crate::theme::TEXT_INK_2),
+		)
+	};
+	View()
+		.aria_hidden(true)
+		.class("relative w-full flex-row items-center gap-3 pb-2")
+		.child(calm::row_rule(Rule::Light))
+		.child(heading("Payee", NAME).class("pl-[3.25rem]"))
+		.child(heading("Default category", DEFAULT))
+		.child(heading("Last 12 months", YEAR))
+		.child(heading("Last used", LAST))
+		.child(View().class("w-11 shrink-0"))
+}
+
+/// A payee's year in words: what went out, what came in, and how often.
+fn year_words(state: &State, id: &str) -> Option<(String, String)> {
+	let stat = state.stats.get(id)?;
+	let currency = state.currency.as_deref()?;
+	let money = |minor| openbudget_money::format_minor_for_code(minor, currency);
+	let figure = match (stat.out_minor, stat.in_minor) {
+		(0, inflow) => format!("{} in", money(inflow)),
+		(out, 0) => format!("{} out", money(out)),
+		(out, inflow) => format!("{} out · {} in", money(out), money(inflow)),
+	};
+	let times = if stat.count == 1 {
+		"1 payment".to_owned()
+	} else {
+		format!("{} payments", stat.count)
+	};
+	Some((figure, times))
+}
+
+fn last_used(state: &State, id: &str) -> Option<String> {
+	let stat = state.stats.get(id)?;
+	let date = chrono::NaiveDate::parse_from_str(&stat.last_date, "%Y-%m-%d").ok()?;
+	Some(crate::components::calendar::date_label(date))
 }
 
 /// A payee's first letter on a small tile in its own hue.
@@ -526,7 +626,7 @@ fn avatar(name: &str) -> Element {
 		)
 }
 
-fn row(screen: &Screen, state: &State, payee: &(String, String)) -> Element {
+fn row(screen: &Screen, state: &State, payee: &(String, String), wide: bool) -> Element {
 	let (id, name) = payee.clone();
 	let default = match state.rule(&id) {
 		Some(rule) => {
@@ -545,10 +645,11 @@ fn row(screen: &Screen, state: &State, payee: &(String, String)) -> Element {
 				.class(tone_class("bg", fill))
 				.class(tone_class("text", ink))
 		}
-		None => Text(En.payees_no_default())
+		None => Text(if wide { "None".to_owned() } else { En.payees_no_default().to_owned() })
 			.class("text-sm")
 			.class(crate::theme::TEXT_INK_2),
 	};
+	let year = year_words(state, &id);
 	let open = {
 		let screen = screen.clone();
 		let (id, name) = (id.clone(), name.clone());
@@ -558,6 +659,49 @@ fn row(screen: &Screen, state: &State, payee: &(String, String)) -> Element {
 				name: name.clone(),
 			}))
 		}
+	};
+	let more = ledger_layout::icon_button(&En.payees_actions_for(&name), Icon::More)
+		.unavailable(state.busy.then_some(En.payees_wait()))
+		.on_press(open);
+	if wide {
+		let muted = |text: String| {
+			Text(text)
+				.class("text-sm")
+				.class(crate::theme::TEXT_INK_2)
+		};
+		let (figure, times) = year.unwrap_or_else(|| ("Nothing this year".to_owned(), String::new()));
+		return View()
+			.role(Role::ListItem)
+			.test_id(format!("payee-{id}"))
+			.class("relative min-h-14 w-full flex-row items-center gap-3 py-1.5")
+			.child(calm::row_rule(Rule::Light))
+			.child(
+				View()
+					.class(NAME)
+					.class("flex-row items-center gap-3")
+					.child(avatar(&name))
+					.child(Text(name.clone()).class("min-w-0 shrink text-base font-bold")),
+			)
+			.child(View().class(DEFAULT).child(default))
+			.child(
+				View()
+					.class(YEAR)
+					.child(Text(figure).class(crate::theme::FIGURES).class("text-sm font-semibold"))
+					.children((!times.is_empty()).then(|| muted(times))),
+			)
+			.child(
+				View()
+					.class(LAST)
+					.child(muted(last_used(state, &id).unwrap_or_else(|| "–".to_owned()))),
+			)
+			.child(more);
+	}
+	// On a phone, a payee without a default shows its year instead.
+	let second = match (state.rule(&id).is_some(), year) {
+		(false, Some((figure, times))) => Text(format!("{figure} · {times}"))
+			.class("text-sm")
+			.class(crate::theme::TEXT_INK_2),
+		_ => default,
 	};
 	View()
 		.role(Role::ListItem)
@@ -569,13 +713,9 @@ fn row(screen: &Screen, state: &State, payee: &(String, String)) -> Element {
 			View()
 				.class("min-w-0 flex-1 gap-1")
 				.child(Text(name.clone()).class("w-full text-base font-bold"))
-				.child(default),
+				.child(second),
 		)
-		.child(
-			ledger_layout::icon_button(&En.payees_actions_for(&name), Icon::More)
-				.unavailable(state.busy.then_some(En.payees_wait()))
-				.on_press(open),
-		)
+		.child(more)
 }
 
 /// The things one payee can have done to it, one per line.

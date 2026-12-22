@@ -659,6 +659,18 @@ pub struct TransactionRule {
 	pub created_at: String,
 }
 
+/// One payee's last year: how many transactions, the money out and in in
+/// the budget's own currency, and the latest date (`YYYY-MM-DD`).
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct PayeeStats {
+	pub payee_id: String,
+	pub count: usize,
+	pub out_minor: i64,
+	pub in_minor: i64,
+	pub last_date: String,
+}
+
 /// A rule the year's history points to: this payee's spending went to one
 /// category `count` times.
 #[derive(Clone, Debug, Deserialize, PartialEq)]

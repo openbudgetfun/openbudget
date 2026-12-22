@@ -86,11 +86,9 @@ impl Fixture {
 	async fn screen_reads(&mut self, payees: Answer, rules: Answer) -> Vec<Request> {
 		let mut seen = HashSet::new();
 		let mut held = Vec::new();
-		let wanted = if crate::routes::budgets::entity_id::more::rules::READS_SUGGESTIONS.get() {
-			4
-		} else {
-			3
-		};
+		let wanted = 3
+			+ usize::from(crate::routes::budgets::entity_id::more::rules::READS_SUGGESTIONS.get())
+			+ usize::from(crate::routes::budgets::entity_id::more::payees::READS_STATS.get());
 		while seen.len() < wanted {
 			let request = self.next().await;
 			let answer = match request.path.as_str() {
@@ -98,6 +96,13 @@ impl Fixture {
 					assert!(seen.insert(request.path.clone()), "suggest twice");
 					assert_eq!(request.body["entityId"], json!("home"));
 					Answer::Reply(json!([{"payeeId": "tesco", "envelopeId": "groceries", "count": 6}]))
+				}
+				"payee/stats" => {
+					assert!(seen.insert(request.path.clone()), "stats twice");
+					assert_eq!(request.body["entityId"], json!("home"));
+					Answer::Reply(json!([
+						{"payeeId": "amazon", "count": 2, "outMinor": 1000, "inMinor": 0, "lastDate": "2026-12-05"}
+					]))
 				}
 				"entity/list" => Answer::Reply(json!([household()])),
 				"account/list" => Answer::Reply(json!([])),
@@ -301,6 +306,21 @@ async fn payees_renders_payee_list_with_payee_names_title_search_and_add() {
 				press(&mut tester, &button("Cancel")).await;
 			}
 			guard(&mut tester, "Payees");
+		})
+		.await;
+}
+
+#[tokio::test]
+async fn payees_without_a_default_show_their_year_on_a_phone() {
+	LocalSet::new()
+		.run_until(async {
+			crate::routes::budgets::entity_id::more::payees::READS_STATS.set(true);
+			let (_api, mut tester, _) = open_payees(three_payees(), json!([])).await;
+			crate::routes::budgets::entity_id::more::payees::READS_STATS.set(false);
+			wait_for(&mut tester, "£10.00 out · 2 payments").await;
+			tester.get(&Finder::text("3 payees")).unwrap();
+			// A payee with nothing this year keeps the plain line.
+			assert_eq!(tester.find_all(&Finder::text("No default category")).len(), 2);
 		})
 		.await;
 }
