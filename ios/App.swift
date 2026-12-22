@@ -220,9 +220,13 @@ private final class SplashController: UIViewController {
     private static let ground = UIColor(red: 26 / 255, green: 21 / 255, blue: 48 / 255, alpha: 1)
     private static let patience: TimeInterval = 8
     private static let headStart: TimeInterval = 0.034
+    /// iOS fades its launch image into the first frame. Nest rests until it
+    /// has, or two of them show at once.
+    private static let fade: TimeInterval = 0.25
     private static let settle: TimeInterval = 0.05
-    private static let rest: TimeInterval = 0.09
     private static let closing: TimeInterval = 0.32
+    /// When the closing circle reaches the status bar.
+    private static let uncovered: TimeInterval = 0.1
     private static let farewell: TimeInterval = 0.38
     /// The whole animation plays once per process. Later scenes only cover the load.
     private static var played = false
@@ -239,6 +243,7 @@ private final class SplashController: UIViewController {
     private var started: CFTimeInterval = 0
     private var appReady = false
     private var leaving = false
+    private var showsAppBar = false
 
     init(over app: UIWindow, in scene: UIWindowScene, startApp: @escaping () -> Void) {
         first = !Self.played
@@ -262,7 +267,7 @@ private final class SplashController: UIViewController {
 
     /// Light on the ground, then whatever the app asks for as it is uncovered.
     override var preferredStatusBarStyle: UIStatusBarStyle {
-        leaving ? app?.rootViewController?.preferredStatusBarStyle ?? .default : .lightContent
+        showsAppBar ? app?.rootViewController?.preferredStatusBarStyle ?? .default : .lightContent
     }
 
     override var supportedInterfaceOrientations: UIInterfaceOrientationMask {
@@ -286,7 +291,7 @@ private final class SplashController: UIViewController {
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         guard started == 0, view.bounds.width > 0 else { return }
-        started = CACurrentMediaTime()
+        started = CACurrentMediaTime() + (animated ? Self.fade : 0)
         play()
         after(Self.patience) { $0.leave() }
         // Behind the first frames: creating the app blocks this thread, and
@@ -308,7 +313,7 @@ private final class SplashController: UIViewController {
     func ready() {
         guard !appReady else { return }
         appReady = true
-        let complete = animated ? started + (art?.duration ?? 0) + Self.rest - CACurrentMediaTime() : 0
+        let complete = animated ? started + (art?.duration ?? 0) - CACurrentMediaTime() : 0
         after(max(complete, Self.settle)) { $0.leave() }
     }
 
@@ -342,7 +347,10 @@ private final class SplashController: UIViewController {
         guard !leaving, let window else { return }
         leaving = true
         window.isUserInteractionEnabled = false
-        setNeedsStatusBarAppearanceUpdate()
+        after(Self.uncovered) {
+            $0.showsAppBar = true
+            $0.setNeedsStatusBarAppearanceUpdate()
+        }
         guard !UIAccessibility.isReduceMotionEnabled, let art else {
             UIView.animate(withDuration: 0.2, animations: { window.alpha = 0 }, completion: { _ in self.close() })
             return

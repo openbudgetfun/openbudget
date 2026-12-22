@@ -119,7 +119,7 @@ const TOSS = 170;
 const PEAK = 400;
 const CATCH = 630;
 /** When the whole mark, wordmark and underline are drawn. */
-const END = 1150;
+const END = 1040;
 
 /**
  * A track is [time, value, easing towards it]. It holds its first value before
@@ -260,7 +260,7 @@ function scene() {
     sparkle("spark-4", -14, 118, 10, "#FFF6E5", 80, -18, 4),
   ];
   const word = letters().map(({ d, x }, index) => {
-    const start = CATCH + 20 + index * 24;
+    const start = CATCH - 40 + index * 18;
     return {
       id: `letter-${index}`,
       pivot: [x, WORD_Y + 12],
@@ -275,8 +275,8 @@ function scene() {
   });
   const underline = {
     id: "underline",
-    draw: [[CATCH + 190, 0], [END, 1, "both"]],
-    alpha: [[CATCH + 180, 0], [CATCH + 190, 1, "linear"]],
+    draw: [[CATCH + 110, 0], [END, 1, "both"]],
+    alpha: [[CATCH + 100, 0], [CATCH + 110, 1, "linear"]],
     paths: [{ d: "M-6 285C32 278 74 276 110 279C142 281 174 282 206 275", stroke: "#FF5C9E", width: 5 }],
   };
   return { nest: [nest, ...burst], word: [...word, underline] };
@@ -414,6 +414,8 @@ function check() {
   assert.ok(launch.includes("image = \"brand/mark-night.svg\""), "The launch screen shows another mark");
   assert.ok(launch.includes(`image_size = ${MARK_DP}`), "The launch image and the splash differ in size");
   assert.ok(launch.includes(`background = "${GROUND}"`), "The launch screen has another ground");
+  const overlay = read("android/app/src/main/java/SplashOverlay.kt");
+  assert.ok(overlay.includes(`COMPLETE_MS = ${END}L`), "SplashOverlay.kt leaves at another moment than END");
   for (const [path, content] of Object.entries(outputs())) {
     assert.ok(existsSync(join(root, path)) && read(path) === content, `${path} is stale: run node tools/brand/splash.cjs write`);
   }

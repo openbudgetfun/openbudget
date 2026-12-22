@@ -97,7 +97,7 @@ Windows, Linux and the browser extension derive theirs from `brand/mark.svg`. Th
 
 Nest opens the app on iOS and Android. The system shows the resting night mark on plum from the tap (`[app.launch_screen]` in `leptoskit.toml`), in day and night appearance alike. The app's first frame draws the same picture in the same place, so the still image wakes up: Nest tosses the coin, catches it, the name lands letter by letter in Skribble Black and the pink squiggle underlines it. The plum then closes around Nest onto the first screen.
 
-- The mark is complete at 1.15 seconds. The splash leaves then if the app has a screen to show, and waits for it otherwise, with Nest breathing slowly. It gives up after 8 seconds and shows the app as it is.
+- The mark is complete at 1.04 seconds. The splash leaves then if the app has a screen to show, and waits for it otherwise, with Nest breathing slowly. It gives up after 8 seconds and shows the app as it is.
 - With reduced motion, the still mark covers the load and is gone when the app is ready.
 - It is silent to screen readers.
 - `ios/App.swift` and `android/app/src/main/java/SplashOverlay.kt` play it outside the app's own code, so it stays smooth while the app starts behind it. `openbudget_kit_app/src/services/splash.rs` tells them when the first screen is ready.

@@ -129,10 +129,16 @@ internal class SplashOverlay private constructor(
     private fun leave() {
         if (leaving || !isAttachedToWindow) return
         leaving = true
-        viewTreeObserver.removeOnPreDrawListener(hold)
-        bars.release((app?.background as? ColorDrawable)?.color)
+        val release = {
+            viewTreeObserver.removeOnPreDrawListener(hold)
+            bars.release((app?.background as? ColorDrawable)?.color)
+        }
         isClickable = false
-        if (!ValueAnimator.areAnimatorsEnabled()) return remove()
+        if (!ValueAnimator.areAnimatorsEnabled()) {
+            release()
+            return remove()
+        }
+        postDelayed(release, UNCOVERED_MS)
 
         val lifted = if (animated) NEST_RISE_DP * density else 0f
         val x = width / 2f
@@ -199,13 +205,16 @@ internal class SplashOverlay private constructor(
         private const val WORD_BELOW_CENTER_DP = 148.8f
         private const val NEST_RISE_DP = 23.04f
 
-        private const val COMPLETE_MS = 1240L
+        private const val COMPLETE_MS = 1040L
         private const val SETTLE_MS = 50L
         private const val PATIENCE_MS = 8_000L
 
         /** How long to wait for the system's launch screen when it never says it has gone. */
         private const val HANDOVER_MS = 700L
         private const val CLOSE_MS = 320L
+
+        /** When the closing circle reaches the status bar. */
+        private const val UNCOVERED_MS = 100L
         private const val SWELL_MS = 190L
         private const val VANISH_MS = 190L
         private const val NEST_SWELL = 1.07f

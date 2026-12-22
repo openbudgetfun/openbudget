@@ -101,7 +101,7 @@
                 <objectAnimator android:propertyName="scaleY" android:startOffset="840" android:duration="120" android:valueFrom="1.03" android:valueTo="1" android:valueType="floatType">
                     <aapt:attr name="android:interpolator"><pathInterpolator android:pathData="M0,0 C0.45,0 0.55,1 1,1"/></aapt:attr>
                 </objectAnimator>
-                <objectAnimator android:propertyName="scaleY" android:startOffset="1300" android:duration="1300" android:valueFrom="1" android:valueTo="1.025" android:valueType="floatType" android:repeatCount="infinite" android:repeatMode="reverse" android:interpolator="@android:interpolator/fast_out_slow_in"/>
+                <objectAnimator android:propertyName="scaleY" android:startOffset="1190" android:duration="1300" android:valueFrom="1" android:valueTo="1.025" android:valueType="floatType" android:repeatCount="infinite" android:repeatMode="reverse" android:interpolator="@android:interpolator/fast_out_slow_in"/>
             </set>
         </aapt:attr>
     </target>
