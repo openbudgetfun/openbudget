@@ -36,6 +36,7 @@ use crate::components::intake;
 use crate::components::jot;
 use crate::components::ledger_icons::Icon;
 use crate::components::ledger_layout;
+use crate::components::nest;
 use crate::components::widths;
 use crate::routes::*;
 use crate::services::budget_accounts::AccountsState;
@@ -668,12 +669,7 @@ impl Shell<'_> {
 			.class(self.sidebar_classes())
 			.class(BG_SIDEBAR)
 			.child(calm::column_rule(calm::Rule::Light))
-			.child(
-				View()
-					.class("flex-row items-center gap-2 px-3")
-					.child(index::brand_mark("size-8"))
-					.child(Text("OpenBudget").class(DISPLAY).class("text-xl leading-7")),
-			)
+			.child(View().class("px-3").child(nest::small_lockup()))
 			.child(
 				ScrollView()
 					.role(Role::Navigation)

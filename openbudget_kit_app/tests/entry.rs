@@ -69,7 +69,7 @@ fn iphone_entry_marks_stay_in_one_slot() -> Result<(), Box<dyn std::error::Error
 fn signed_out_entry_offers_authentication() -> Result<(), Box<dyn std::error::Error>> {
 	let mut tester = WidgetTester::new(openbudget_kit_app::screen(), 390.0, 844.0)?;
 	tester.get_by_role(Role::Heading, "Give your money a job.")?;
-	tester.get_by_text("OpenBudget")?;
+	tester.get_by_label("OpenBudget")?;
 	tester.get_by_test_id("brand-mark")?;
 	// Create account acts; the way to sign in leads to another screen, so
 	// it is a link.
@@ -117,7 +117,7 @@ fn signed_out_entry_offers_authentication() -> Result<(), Box<dyn std::error::Er
 
 	let mut other = WidgetTester::new(openbudget_kit_app::screen(), 390.0, 844.0)?;
 	other.get_by_role(Role::Heading, "Give your money a job.")?;
-	other.get_by_text("OpenBudget")?;
+	other.get_by_label("OpenBudget")?;
 	other.tap(&Finder::aria_role(Role::Button, "Create account"))?;
 	other.get_by_role(Role::Heading, "Create an account")?;
 	other.get_by_text("Email")?;

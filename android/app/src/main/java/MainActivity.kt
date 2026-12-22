@@ -61,11 +61,14 @@ class MainActivity :
             window.isNavigationBarContrastEnforced = false
         }
         paintWindowGround()
-        content =
-            applicationView(this).also { view ->
+        SplashOverlay.show(this, recreated = state != null) { splash ->
+            if (isDestroyed) return@show null
+            applicationView(this, splash).also { view ->
+                content = view
                 setContentView(view)
                 startInSystemAppearance(view)
             }
+        }
         noteAppShortcutLaunch(intent)
         noteDeepLink(intent)
         // A recreated activity (rotation, process restore) holds the intent
@@ -128,14 +131,16 @@ class MainActivity :
     }
 
     /**
-     * Paints the window and the navigation bar in the app's ground for the
-     * current appearance. The bar is drawn in the window's bar colour, which
-     * the theme sets at launch; the activity outlives a light or dark
-     * switch, so without this the bar would keep the launch appearance.
+     * Paints the window and the system bars in the app's ground for the
+     * current appearance. The bars are drawn in the window's bar colours,
+     * which the theme sets for the launch screen; the activity outlives a
+     * light or dark switch, so without this they would keep those.
      */
     private fun paintWindowGround() {
         val ground = getColor(R.color.openbudget_ground)
         window.setBackgroundDrawable(ColorDrawable(ground))
+        @Suppress("DEPRECATION")
+        window.statusBarColor = ground
         @Suppress("DEPRECATION")
         window.navigationBarColor = ground
     }
@@ -222,7 +227,10 @@ private class NativeRequests(
     }
 }
 
-private fun applicationView(activity: MainActivity): LeptosKitApplicationView {
+private fun applicationView(
+    activity: MainActivity,
+    splash: SplashOverlay,
+): LeptosKitApplicationView {
     val embedded = activity.assets.open("app.lkb").use { it.readBytes() }
     val configuration = activity.assets.open("codepush.json").use { it.readBytes() }
 
@@ -230,6 +238,7 @@ private fun applicationView(activity: MainActivity): LeptosKitApplicationView {
         GeneratedPlugins.register(activity, bridge, dispatcher)
         dispatcher.register(bridge, AuthTabSupport(activity))
         dispatcher.register(bridge, DeepLinkPlugin())
+        dispatcher.register(bridge, splash.plugin())
         dispatcher.register(bridge, ReceiptCameraPlugin(activity, activity, activity))
         dispatcher.register(bridge, ReceiptFilePlugin(activity, activity))
     }

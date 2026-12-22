@@ -48,6 +48,27 @@ fn every_reaction_settles_on_the_same_mark_as_reduced_motion() {
 	}
 }
 
+/// Every master path, in its own units, by the colour it is filled with.
+fn fills(svg: &str) -> usize {
+	svg.matches(" d=\"").count() + svg.matches("<circle").count()
+}
+
+#[test]
+fn the_logo_and_name_are_the_drawings_in_brand() {
+	let small = include_str!("../../../../brand/mark-small.svg");
+	assert_eq!(art::SMALL.paths().len(), fills(small));
+	for outline in [art::CHEEKS, art::LIDS] {
+		assert!(small.contains(outline), "{outline}");
+	}
+	// The name has one outline and takes the colour of the text around it.
+	let [name] = art::NAME.paths() else {
+		panic!("one outline");
+	};
+	assert_eq!(name.fill_paint(), Some(leptoskit::native::vector::Paint::CurrentColor));
+	let bounds = art::NAME.view_box();
+	assert_eq!((bounds.width(), bounds.height()), (530., 128.));
+}
+
 fn position(keys: &Keyframes, point: (f32, f32), time: f32) -> (f32, f32) {
 	let m = keys
 		.sample(time * keys.duration_ms, Visual::NONE)

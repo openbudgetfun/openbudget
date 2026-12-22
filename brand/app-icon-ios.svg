@@ -1,8 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
   <title>OpenBudget app icon</title>
-  <!-- brand/mark-night.svg on the opaque plum night tile (#1A1530); the mark spans 64% of the tile. -->
+  <!-- brand/mark-night.svg on the opaque plum night tile (#1A1530); the mark spans 76% of the tile. -->
   <rect width="1024" height="1024" fill="#1A1530"/>
-  <svg x="184.32" y="184.32" width="655.36" height="655.36" viewBox="0 0 200 200">
+  <svg x="122.88" y="122.88" width="778.24" height="778.24" viewBox="0 0 200 200">
     <g transform="rotate(-9 100 100)">
       <path fill="#D0491F" d="M15 104C15 51 59 11 107 11C152 11 189 44 189 100C189 149 151 188 102 188Q17 188 15 104Z"/>
       <path fill="#FF752C" d="M69 141Q29 125 39 62Q24 21 46 21Q64 23 80 35Q98 30 117 35Q160 3 160 32L157 62Q178 89 155 124Z"/>

@@ -24,6 +24,7 @@ use crate::components::budget_navigation::sign_out;
 use crate::components::calm;
 use crate::components::ledger_icons::Icon;
 use crate::components::ledger_layout;
+use crate::components::nest::lockup;
 use crate::components::sketch::HandButton;
 use crate::navigation;
 use crate::routes::Accounts;
@@ -38,7 +39,6 @@ use crate::routes::Recurring;
 use crate::routes::Reflect;
 use crate::routes::Route;
 use crate::routes::Tax;
-use crate::routes::index::brand_mark;
 use crate::services::session;
 use crate::services::setup::Step;
 use crate::services::tasks;
@@ -272,26 +272,16 @@ pub(crate) fn page(
 		.child(
 			View()
 				.class("min-w-0 gap-2")
+				.child(lockup().class("mb-2 md:mb-3"))
 				.child(
-					View()
-						.class("flex-row flex-wrap items-center gap-3")
-						.child(brand_mark("size-8 md:size-10"))
-						.child(
-							Text(openbudget_messages::Messages::app_title(
-								&openbudget_messages::En,
-							))
-							.class("text-sm font-semibold"),
-						)
-						.child(
-							Heading(1, "Your budgets")
-								.class(DISPLAY)
-								.class("text-[1.75rem] md:text-4xl")
-								.class(LARGE_LEADING)
-								.focus_on(calm::on_arrival(
-									"Your budgets",
-									leptoskit::native::FocusRequest::new(),
-								)),
-						),
+					Heading(1, "Your budgets")
+						.class(DISPLAY)
+						.class("text-[1.75rem] md:text-4xl")
+						.class(LARGE_LEADING)
+						.focus_on(calm::on_arrival(
+							"Your budgets",
+							leptoskit::native::FocusRequest::new(),
+						)),
 				)
 				.child(
 					Text(if section.is_some() {

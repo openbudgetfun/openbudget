@@ -19,6 +19,7 @@ use crate::components::calm;
 use crate::components::calm_forms;
 use crate::components::ledger_icons::Icon;
 use crate::components::ledger_layout;
+use crate::components::nest::small_mark;
 use crate::components::sketch::HandButton;
 use crate::components::sketch::labeled_editor;
 use crate::navigation;
@@ -27,7 +28,6 @@ use crate::routes::Goals;
 use crate::routes::Login;
 use crate::routes::Navigation;
 use crate::routes::Plan;
-use crate::routes::index::brand_mark;
 use crate::routes::index::entry_page;
 use crate::routes::index::entry_title;
 use crate::services::session;
@@ -265,7 +265,7 @@ fn intro(step: Step, draft: &SetupDraft) -> Element {
 		.child(
 			View()
 				.class("flex-row items-center gap-2.5")
-				.child(brand_mark("hidden size-9 md:flex"))
+				.child(small_mark("size-9"))
 				.child(steps(step, draft.progress.started)),
 		)
 		.child(

@@ -6,14 +6,13 @@ use leptoskit_router::Route;
 use leptoskit_skribble::ButtonVariant;
 use leptoskit_skribble::HighlightKind;
 use leptoskit_skribble::WiredHighlight;
-use openbudget_messages::En;
-use openbudget_messages::Messages;
 
 use crate::components::budget_picker;
 use crate::components::calm;
 use crate::components::envelope_demo::envelope_demo;
-pub(crate) use crate::components::nest::brand_mark;
 use crate::components::nest::Reaction;
+use crate::components::nest::brand_mark;
+use crate::components::nest::wordmark;
 use crate::components::sketch::HandButton;
 use crate::routes::Login;
 use crate::routes::Navigation;
@@ -58,7 +57,7 @@ pub(crate) fn entry_title(text: &str) -> Element {
 pub(crate) fn branded_title(text: &str, large: &str) -> Element {
 	View()
 		.class("flex-row items-center gap-3")
-		.child(brand_mark("size-9 md:size-12 lg:size-14"))
+		.child(brand_mark("size-10 md:size-12 lg:size-14"))
 		.child(
 			entry_title(text)
 				.class("min-w-0 flex-1 text-3xl max-[360px]:text-2xl md:text-4xl")
@@ -236,16 +235,20 @@ pub(crate) fn entry_doodle() -> Element {
 		.child(envelope(crate::theme::PINK, 95, "Fun", "Ready to spend"))
 }
 
-/// The mark and name that open the welcome.
+/// The mark and name that open the welcome. The waving mark needs room for
+/// its paw and ears, so its box is a quarter larger than the logo inside it
+/// and the name sits on the logo's baseline.
 fn masthead() -> Element {
 	View()
-		.class("flex-row items-center gap-2.5")
-		.child(Reaction::Hello.show("size-10 md:size-16").test_id("brand-mark"))
+		.class("flex-row items-end")
 		.child(
-			Text(En.app_title())
-				.class(DISPLAY)
-				.class("text-xl md:text-2xl"),
+			Reaction::Hello
+				.show("-ml-[5px] size-[50px] md:-ml-[7px] md:size-[70px]")
+				.test_id("brand-mark"),
 		)
+		.child(wordmark(
+			"-ml-[5px] mb-0.5 h-10 w-[166px] md:-ml-[7px] md:mb-[3px] md:h-14 md:w-[232px]",
+		))
 }
 
 /// The welcome screen for people who are signed out, or the session error

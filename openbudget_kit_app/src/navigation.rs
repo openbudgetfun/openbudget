@@ -208,6 +208,14 @@ pub(crate) async fn restore_session(session: session::Session, navigation: Navig
 
 /// Keeps a matched entity link in place while an unauthenticated reader signs in.
 pub(crate) fn render(navigation: &Navigation) -> Element {
+	#[cfg(all(
+		target_arch = "wasm32",
+		any(feature = "ios", feature = "android"),
+		not(feature = "web")
+	))]
+	if !waits_for_sign_in(navigation) {
+		crate::services::splash::finish();
+	}
 	if let Some(notes) = crate::services::display::watch() {
 		return notes;
 	}
@@ -248,8 +256,14 @@ fn entry(route: &Route) -> bool {
 /// What a screen shows while the app gets ready to draw it.
 fn opening() -> Element {
 	View()
-		.class("h-screen w-screen items-center justify-center")
-		.child(Text("Opening OpenBudget…").role(leptoskit::native::Role::Status))
+		.class("h-screen w-screen items-center justify-center gap-4 px-6")
+		.class(crate::theme::BG_PAPER)
+		.child(crate::components::nest::brand_mark("size-20"))
+		.child(
+			Text("Opening OpenBudget…")
+				.class(crate::theme::TEXT_INK_3)
+				.role(leptoskit::native::Role::Status),
+		)
 }
 
 /// The route's screen, or the status to show until it can be drawn.
@@ -742,14 +756,17 @@ mod later {
 	}
 }
 
-fn render_route(navigation: &Navigation) -> Element {
-	// While a saved sign-in is restored, a screen that needs one waits. A
-	// browser that holds none draws the entry screens straight away, and so
-	// does the server, which sends them drawn instead of a status that stays
-	// up until the whole client has downloaded.
-	if session::current().is_some_and(|session| session.restoring())
+/// While a saved sign-in is restored, a screen that needs one waits. A
+/// browser that holds none draws the entry screens straight away, and so
+/// does the server, which sends them drawn instead of a status that stays
+/// up until the whole client has downloaded.
+fn waits_for_sign_in(navigation: &Navigation) -> bool {
+	session::current().is_some_and(|session| session.restoring())
 		&& (session::hint::present() || !entry(&navigation.current()))
-	{
+}
+
+fn render_route(navigation: &Navigation) -> Element {
+	if waits_for_sign_in(navigation) {
 		return opening();
 	}
 

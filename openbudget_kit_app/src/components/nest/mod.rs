@@ -2,9 +2,11 @@
 //! Their base appearance is the complete sleeping logo, including the coin.
 mod art;
 
+use leptoskit::native::Role;
 use leptoskit::native::animation::{Easing, Keyframe, Keyframes, Offset, Transform};
 use leptoskit::native::vector::Drawing;
 use leptoskit::prelude::*;
+use openbudget_messages::Messages;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum Reaction {
@@ -16,15 +18,55 @@ pub(crate) enum Reaction {
 	Celebrate,
 }
 
-/// One drawing for either appearance. Native hosts lay out every child,
-/// including any alternate artwork hidden only by a browser stylesheet.
+/// The logo at 40 points and above. One drawing for either appearance.
+/// Native hosts lay out every child, including any alternate artwork hidden
+/// only by a browser stylesheet.
 pub(crate) fn brand_mark(size: &str) -> Element {
-	Vector(art::MARK.view_box())
-		.drawing(art::MARK.clone())
+	mark(&art::MARK, size)
+}
+
+/// The logo below 40 points, where the full drawing blurs.
+pub(crate) fn small_mark(size: &str) -> Element {
+	mark(&art::SMALL, size)
+}
+
+fn mark(drawing: &Drawing, size: &str) -> Element {
+	Vector(drawing.view_box())
+		.drawing(drawing.clone())
 		.class("shrink-0")
 		.class(size)
 		.aria_hidden(true)
 		.test_id("brand-mark")
+}
+
+/// The product name in its own lettering and the page's text colour. Set it
+/// directly beside a mark of the same height, with no gap, for the
+/// proportions of brand/lockup.svg: it is 4.14 times as wide as it is high.
+pub(crate) fn wordmark(size: &str) -> Element {
+	Vector(art::NAME.view_box())
+		.drawing(art::NAME.clone())
+		.class("shrink-0")
+		.class(crate::theme::TEXT_INK)
+		.class(size)
+		.role(Role::Img)
+		.aria_label(openbudget_messages::En.app_title())
+		.test_id("brand-name")
+}
+
+/// The logo and name together, for the top of a page.
+pub(crate) fn lockup() -> Element {
+	View()
+		.class("flex-row items-center self-start")
+		.child(brand_mark("size-10 md:size-12"))
+		.child(wordmark("h-10 w-[166px] md:h-12 md:w-[199px]"))
+}
+
+/// The lockup for a sidebar or another tight row.
+pub(crate) fn small_lockup() -> Element {
+	View()
+		.class("flex-row items-center self-start")
+		.child(small_mark("size-9"))
+		.child(wordmark("h-9 w-[149px]"))
 }
 
 const LAYER: &str = "absolute top-0 left-0 size-full";

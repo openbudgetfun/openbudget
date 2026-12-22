@@ -4,7 +4,7 @@ use std::sync::LazyLock;
 
 use leptoskit::native::Color;
 use leptoskit::native::vector::{
-	Affine, Drawing, PathData, Stroke, StrokeScaling, VectorPath, ViewBox,
+	Affine, Drawing, Paint, PathData, Stroke, StrokeScaling, VectorPath, ViewBox,
 };
 
 pub(super) const SIZE: f32 = 248.0;
@@ -12,6 +12,8 @@ const FUR: Color = Color::rgba(255, 117, 44, 255);
 const INK: Color = Color::rgba(50, 22, 51, 255);
 const CREAM: Color = Color::rgba(255, 240, 198, 255);
 const GOLD: Color = Color::rgba(255, 190, 0, 255);
+pub(super) const CHEEKS: &str = "M44 99Q59 78 89 89Q99 80 108 89Q141 78 151 98Q141 133 95 139Q52 129 44 99Z";
+pub(super) const LIDS: &str = "M61 78Q71 90 81 78M116 78Q126 90 136 78";
 
 fn tilt() -> Affine {
 	Affine::translate(100., 100.)
@@ -33,8 +35,12 @@ fn oval(x: f32, y: f32, rx: f32, ry: f32, fill: Color) -> VectorPath {
 }
 
 fn eyes(data: &str) -> VectorPath {
+	eyelids(data, 6.)
+}
+
+fn eyelids(data: &str, width: f32) -> VectorPath {
 	VectorPath::new(PathData::parse(data).expect("Nest eyes").transform(tilt())).stroke(
-		Stroke::new(INK, 6.)
+		Stroke::new(INK, width)
 			.unwrap()
 			.round()
 			.scaling(StrokeScaling::Drawing),
@@ -62,15 +68,12 @@ pub(super) static HEAD: LazyLock<Drawing> = LazyLock::new(|| {
 			"M47 50Q37 21 65 39ZM132 40Q159 20 148 52Z",
 			Color::rgba(163, 48, 32, 255),
 		))
-		.path(path(
-			"M44 99Q59 78 89 89Q99 80 108 89Q141 78 151 98Q141 133 95 139Q52 129 44 99Z",
-			CREAM,
-		))
+		.path(path(CHEEKS, CREAM))
 		.path(path("M90 90Q99 85 107 90Q105 96 99 98Q92 95 90 90", INK))
 });
 
 pub(super) static CLOSED: LazyLock<Drawing> =
-	LazyLock::new(|| drawing().path(eyes("M61 78Q71 90 81 78M116 78Q126 90 136 78")));
+	LazyLock::new(|| drawing().path(eyes(LIDS)));
 
 pub(super) static OPEN: LazyLock<Drawing> = LazyLock::new(|| {
 	let mut face = drawing();
@@ -136,6 +139,35 @@ pub(super) static MARK: LazyLock<Drawing> = LazyLock::new(|| {
 		}
 	}
 	mark
+});
+
+/// brand/mark-small.svg: no ears, muzzle or glint to blur, and heavier lids.
+pub(super) static SMALL: LazyLock<Drawing> = LazyLock::new(|| {
+	let mut mark = Drawing::new(ViewBox::new(0., 0., 200., 200.).unwrap());
+	for path in BACK.paths().iter().chain(&HEAD.paths()[..1]) {
+		mark.push(path.clone());
+	}
+	mark.push(path(CHEEKS, CREAM));
+	mark.push(eyelids(LIDS, 9.));
+	mark.push(path("M89 94Q99 89 109 94Q107 102 99 104Q91 102 89 94", INK));
+	mark.push(oval(106., 130., 30., 30., GOLD));
+	for path in PAW.paths().iter().chain(TAIL.paths()) {
+		mark.push(path.clone());
+	}
+	mark
+});
+
+/// The name from brand/lockup.svg, in the text colour. The box is as tall as
+/// the lockup's mark and starts at its right edge, so a mark of the same
+/// height set directly beside it makes the lockup.
+pub(super) static NAME: LazyLock<Drawing> = LazyLock::new(|| {
+	let outline = include_str!("../../../../brand/lockup.svg")
+		.rsplit_once(" d=\"")
+		.and_then(|(_, rest)| rest.split_once('"'))
+		.expect("the lockup ends with its wordmark")
+		.0;
+	Drawing::new(ViewBox::new(128., 6., 530., 128.).unwrap())
+		.path(VectorPath::new(PathData::parse(outline).expect("wordmark")).fill(Paint::CurrentColor))
 });
 
 pub(super) static PADS: LazyLock<Drawing> = LazyLock::new(|| {

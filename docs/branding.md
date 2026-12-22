@@ -22,7 +22,7 @@ The public site embeds the lockups from `brand/` and copies the small mark as it
 
 ### Nest in motion
 
-Use `brand_mark` in `openbudget_kit_app/src/components/nest` for the static logo. Use `Reaction::show` for a single gesture on arrival or in response to an action. Every gesture ends at the same resting pose. The status text carries the meaning even when motion is off or the screen reader skips the art.
+Use `brand_mark` in `openbudget_kit_app/src/components/nest` for the static logo at 40 points and above, and `small_mark` below that. Where the logo and the name stand together, use `lockup`, or `small_lockup` in a tight row. The name is drawn from `brand/lockup.svg` in the text colour, never typed in the interface typeface. Use `Reaction::show` for a single gesture on arrival or in response to an action. Every gesture ends at the same resting pose. The status text carries the meaning even when motion is off or the screen reader skips the art.
 
 - Nest waves on the welcome screen and in a new Money Guide conversation, then looks up while the guide responds.
 - In Reflect, Nest takes a slow breath when the period has no spending.
@@ -80,13 +80,36 @@ Flourishes are decoration on a screen that is already complete at rest. Every on
 
 ## Platform Assets
 
-LeptosKit reads `brand/mark.svg` from the app configuration for the non-Apple platforms. The iOS and macOS app icons use `[app.icons]` in `leptoskit.toml`: `brand/app-icon-ios.svg` is a full-bleed opaque plum night tile, and `brand/app-icon-macos.svg` is the 824pt macOS squircle with its shadow, both carrying the official `brand/mark-night.svg` at 64% of the tile. The public website keeps its social preview and touch icon in `crates/site/public/`.
+App icons use `[app.icons]` in `leptoskit.toml` and sit on the opaque plum night tile `#1A1530` on phones, tablets, Macs and saved web pages, so the app looks the same wherever it is installed.
+
+| File | Use |
+| --- | --- |
+| `brand/app-icon-ios.svg` | Full-bleed tile for iOS, the store icons and the web app's touch icon. The night mark spans 76% of the tile. |
+| `brand/app-icon-macos.svg` | The 824pt macOS squircle with its shadow and the same proportions. |
+| `brand/app-icon-android.svg` | The adaptive icon's foreground over plum. The mark spans 84% of the launcher's circle. |
+| `brand/app-icon-android-mono.svg` | The one-colour mark with the same margins, for themed icons. |
+
+Android 13 and later take the themed icon from `android/app/src/main/res/mipmap-anydpi-v33/ic_launcher.xml`, because LeptosKit 0.5.1 leaves the one-colour layer out of the icon it generates.
+
+Windows, Linux and the browser extension derive theirs from `brand/mark.svg`. The public website keeps its social preview and touch icon in `crates/site/public/`.
+
+### The splash
+
+Nest opens the app on iOS and Android. The system shows the resting night mark on plum from the tap (`[app.launch_screen]` in `leptoskit.toml`), in day and night appearance alike. The app's first frame draws the same picture in the same place, so the still image wakes up: Nest tosses the coin, catches it, the name lands letter by letter in Skribble Black and the pink squiggle underlines it. The plum then closes around Nest onto the first screen.
+
+- The mark is complete at 1.04 seconds. The splash leaves then if the app has a screen to show, and waits for it otherwise, with Nest breathing slowly. It gives up after 8 seconds and shows the app as it is.
+- With reduced motion, the still mark covers the load and is gone when the app is ready.
+- It is silent to screen readers.
+- `ios/App.swift` and `android/app/src/main/java/SplashOverlay.kt` play it outside the app's own code, so it stays smooth while the app starts behind it. `openbudget_kit_app/src/services/splash.rs` tells them when the first screen is ready.
+- `tools/brand/splash.cjs` holds the motion and draws every layer from `brand/mark-night.svg` and `brand/lockup-night.svg`. Never edit `assets/splash.json` or the `splash_*.xml` drawables by hand.
+
+While a saved sign-in is still being checked after that, and on the web, the opening screen shows the resting mark with “Opening OpenBudget…” beneath it.
 
 ### Changing the logo
 
-1. Update the master SVGs in `brand/`, the matching lockups and Apple icon wrappers. Preserve the outlined wordmark and the 200 × 200 mark coordinate system.
+1. Update the master SVGs in `brand/`, the matching lockups and app icon wrappers. Preserve the outlined wordmark and the 200 × 200 mark coordinate system.
 2. Update the shared native drawing in `openbudget_kit_app/src/components/nest/art.rs` and both copies of the small mark. Refresh the 180 × 180 touch icon and 1200 × 630 social card, including the card description in `crates/site/src/main.rs`.
-3. Run `node tools/store/media.cjs check`. Inspect the app at small and large text sizes in both appearances, with motion on and off. Follow the [store media checklist](store/media.md) to replace artwork and captures for the same release.
+3. Run `node tools/brand/splash.cjs write` to redraw the splash, then `node tools/store/media.cjs check`. Watch a cold start on an iPhone and an Android phone. Inspect the app at small and large text sizes in both appearances, with motion on and off. Follow the [store media checklist](store/media.md) to replace artwork and captures for the same release.
 
 ## Voice
 

@@ -46,6 +46,7 @@ pub(crate) use self::store::has_unfinished_purchase;
 use crate::components::calm::Unavailable;
 use crate::components::calm::{self};
 use crate::components::ledger_icons::Icon;
+use crate::components::nest::brand_mark;
 use crate::components::sketch::SketchButton;
 use crate::components::sketch::SketchPrimary;
 use crate::navigation;
@@ -1293,7 +1294,12 @@ pub(crate) fn page(route: &Plans, navigation: &Navigation) -> Element {
 		.class("gap-5 pb-6")
 		.class(GUTTER)
 		.child(back.class("self-start"))
-		.child(calm::title_in(En.plan_title(), GRAPE))
+		.child(
+			View()
+				.class("flex-row items-center gap-3")
+				.child(brand_mark("size-12"))
+				.child(calm::title_in(En.plan_title(), GRAPE)),
+		)
 		.children(page.notice.get().map(|message| {
 			Text(message)
 				.role(Role::Status)

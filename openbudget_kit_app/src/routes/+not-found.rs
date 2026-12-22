@@ -4,6 +4,7 @@ use leptoskit::prelude::*;
 
 use crate::components::calm;
 use crate::components::ledger_icons::Icon;
+use crate::components::nest;
 use crate::components::sketch::SketchPrimary;
 use crate::routes::Budgets;
 use crate::routes::Home;
@@ -18,6 +19,7 @@ pub fn Page(navigation: &Navigation) -> Element {
 		View()
 			.class("w-full max-w-2xl self-center gap-4 py-8")
 			.class(crate::theme::GUTTER)
+			.child(nest::lockup())
 			.child(calm::back(navigation, "Your budgets", Budgets::new()))
 			.child(calm::title_in("Page not found", SKY))
 			.child(calm::empty_hero(
