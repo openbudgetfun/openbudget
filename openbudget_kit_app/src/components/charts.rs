@@ -1475,7 +1475,7 @@ impl StageStrip {
 			} else {
 				CORAL
 			};
-			let share = (stage.minor as f64 / largest as f64).clamp(0.42, 1.0);
+			let share = (stage.minor as f64 / largest as f64).clamp(0.12, 1.0);
 			// Wider canvas avoids stretching short bars horizontally so edges stay upright.
 			let size = (160.0, 56.0);
 			let top = size.1 - 2.0 - (size.1 - 4.0) * share;
@@ -1506,9 +1506,11 @@ impl StageStrip {
 				} else {
 					""
 				})
+				// Every column keeps the same rows, so the bars stand on
+				// one baseline whatever the labels say.
 				.child(
-					Text(if now { "Now".to_owned() } else { String::new() })
-						.class("text-[0.8125rem] font-bold")
+					Text(if now { "Now".to_owned() } else { "\u{a0}".to_owned() })
+						.class("h-5 text-[0.8125rem] font-bold")
 						.class(crate::theme::TEXT_INK),
 				)
 				.child(
@@ -1518,6 +1520,12 @@ impl StageStrip {
 						.child(layer(&drawing)),
 				)
 				.child(
+					View()
+						.aria_hidden(true)
+						.class("h-0.5 w-full")
+						.class(tone_class("bg", INK_3)),
+				)
+				.child(
 					Text(amount)
 						.class(FIGURES)
 						.class("text-sm text-center")
@@ -1525,12 +1533,12 @@ impl StageStrip {
 				)
 				.child(
 					Text(stage.when.clone())
-						.class("text-[0.8125rem] text-center")
+						.class("min-h-[2.25rem] text-[0.8125rem] text-center")
 						.class(crate::theme::TEXT_INK_3),
 				)
 		});
 		View()
-			.class("min-w-0 flex-row items-end gap-1")
+			.class("min-w-0 flex-row items-start gap-0")
 			.test_id(&self.test_id)
 			.role(Role::Img)
 			.aria_label(self.words.clone())
