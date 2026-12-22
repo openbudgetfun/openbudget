@@ -39,7 +39,12 @@ async fn state() -> BackendState {
 async fn user(db: &Db) -> User {
 	let uuid = Uuid::new_v4();
 	db.execute(Statement {
-		sql: "INSERT INTO auth_accounts(id,created_at) VALUES (?1,?2)".into(),
+		sql: if db.dialect() == openbudget_db::Dialect::Postgres {
+			"INSERT INTO auth.accounts(id,created_at) VALUES ($1,$2)"
+		} else {
+			"INSERT INTO auth_accounts(id,created_at) VALUES (?1,?2)"
+		}
+		.into(),
 		args: vec![
 			openbudget_db::Value::Uuid(uuid),
 			openbudget_db::Value::Timestamp(now()),
