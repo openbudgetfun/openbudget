@@ -1232,7 +1232,7 @@ fn account(navigation: &Navigation, session: &Session, entity_id: &str) -> Eleme
 /// page; elsewhere the request to support.
 fn delete_account(navigation: &Navigation, session: &Session, entity_id: &str) -> Element {
 	if !session.self_serve_deletion() {
-		return crate::components::account_deletion::request(session);
+		return crate::components::account_deletion::request_quiet(session);
 	}
 	let navigation = navigation.clone();
 	let route = crate::routes::DeleteAccount::new(entity_id);

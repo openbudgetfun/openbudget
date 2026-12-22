@@ -17,11 +17,23 @@ enum Stage {
 	Failed(&'static str),
 }
 
+/// The request as a drawn danger button, for the pages about the account.
 pub(crate) fn request(session: &Session) -> Element {
+	request_drawn(session, true)
+}
+
+/// The request as a quiet coral link, for a page whose subject is something
+/// else, such as the list of budgets.
+pub(crate) fn request_quiet(session: &Session) -> Element {
+	request_drawn(session, false)
+}
+
+fn request_drawn(session: &Session, button: bool) -> Element {
 	let generation = session.generation();
 	let stage = remember_keyed(&("account-deletion", generation), || Stage::Idle);
 	let open = || {
-		calm::danger_button("Request account deletion")
+		let label = "Request account deletion";
+		if button { calm::danger_button(label) } else { calm::danger_action(label) }
 			.on_press(move || stage.set(Stage::Confirm))
 	};
 	match stage.get() {

@@ -760,6 +760,11 @@ fn choose(page: Page, offer: &Offer, store: &Store) -> Element {
 			.flatten()
 			.filter(|_| !platform.phone())
 			.map(|sold| note(En.plan_price_currency_note(&sold.currency_code)));
+		// So is the Money Guide usage the chosen plan includes.
+		let usage = here
+			.then(|| offer.plan(plan))
+			.flatten()
+			.map(|sold| note(En.plan_included_usage(&included(sold))));
 		let face = View()
 			.class("w-full gap-2 px-4 py-4")
 			.child(
@@ -775,7 +780,8 @@ fn choose(page: Page, offer: &Offer, store: &Store) -> Element {
 			)
 			.child(price_text)
 			.children(billed)
-			.child(note(summary));
+			.child(note(summary))
+			.children(usage);
 		// Side by side, both cards are as tall as the taller one.
 		let card = if crate::navigation::full_sidebar_width() {
 			crate::components::sketch::tall_sticker(hue, 81 + index as i64, face)
@@ -797,19 +803,24 @@ fn choose(page: Page, offer: &Offer, store: &Store) -> Element {
 	});
 	// What comes without a plan sits first, so the plans read as what they
 	// add to it. It is not a choice, so it is not pressable.
-	let currency = sold
-		.first()
-		.and_then(|plan| offer.plan(*plan))
-		.map(|sold| sold.currency_code.clone());
-	let free = currency.map(|code| {
+	let free = (!sold.is_empty()).then(|| {
+		// Choosing a plan is offered only to someone without one, so Free
+		// is what they have now.
 		let face = View()
 			.class("w-full gap-2 px-4 py-4")
-			.child(Text(En.plan_free_name()).class(DISPLAY).class("text-xl"))
 			.child(
-				Text(En.plan_price_per_month(&money(0, &code)))
-					.class(FIGURES)
-					.class("text-3xl"),
+				View()
+					.class("w-full flex-row items-center justify-between gap-2")
+					.child(Text(En.plan_free_name()).class(DISPLAY).class("text-xl"))
+					.child(
+						Text(En.plan_free_current())
+							.class("rounded-md border px-2 py-0.5 text-[0.8125rem] font-semibold")
+							.class(crate::theme::BG_PAPER)
+							.class(tone_class("border", crate::theme::MINT.pen))
+							.class(tone_class("text", crate::theme::MINT.pen)),
+					),
 			)
+			.child(Text(En.plan_free_price()).class(FIGURES).class("text-3xl"))
 			.child(note(En.plan_free_summary()));
 		let card = if crate::navigation::full_sidebar_width() {
 			crate::components::sketch::tall_sticker(crate::theme::MINT, 80, face)
@@ -836,16 +847,24 @@ fn choose(page: Page, offer: &Offer, store: &Store) -> Element {
 						.children(cards),
 				),
 		);
-	let Some(sold) = offer.plan(chosen) else {
+	if offer.plan(chosen).is_none() {
 		return block;
-	};
-	block = block
-		.child(note(En.plan_included_usage(&included(sold))))
-		.child(note(En.plan_price_note()));
+	}
+	block = block.child(note(En.plan_price_note()));
 	if let Some(why) = plan_blocked(page, chosen) {
 		block = block.child(note(why));
 	}
 	block
+}
+
+/// Whether the server takes no payment at all for the chosen plan, which
+/// is then said once instead of beside each way to pay.
+fn sells_nothing(page: Page, offer: &Offer) -> bool {
+	let chosen = page.choice.get();
+	plan_blocked(page, chosen).is_none()
+		&& offer.plan(chosen).is_none_or(|sold| {
+			!sold.card && !sold.usdc && sold.store_products.is_empty()
+		})
 }
 
 fn no_wallet(page: Page) -> Option<&'static str> {
@@ -866,12 +885,9 @@ fn rails(session: &Session, page: Page, entity_id: &str, offer: &Offer, store: &
 	let mut block = View()
 		.class("w-full gap-3")
 		.child(calm::section_heading(&En.plan_choose_rail()));
-	let nothing_sold = sold.is_none_or(|sold| {
-		!sold.card && !sold.usdc && sold.store_products.is_empty()
-	});
 	// When the server sells nothing, that one line says so; each way to pay
 	// then shows only its switched-off button, not the same reason again.
-	let quiet = nothing_sold && blocked.is_none();
+	let quiet = sells_nothing(page, offer);
 	// A server that sells nothing has nothing to press: it says so once,
 	// instead of showing ways to pay that are all switched off. A phone's
 	// store says for itself why it cannot sell.
@@ -1233,7 +1249,19 @@ fn offer(session: &Session, page: Page, entity_id: &str) -> Element {
 			let choose = choose(page, &offer, &store);
 			let benefits = benefits(chosen == Plan::Private, usage.as_deref());
 			let rails = rails(session, page, entity_id, &offer, &store);
-			if navigation::full_sidebar_width() {
+			if navigation::full_sidebar_width() && !platform().phone() && sells_nothing(page, &offer) {
+				// Nothing to pay with: the notice leads, above the plans it
+				// is about, and what a plan gives takes the whole width.
+				View()
+					.class("w-full gap-6")
+					.child(crate::components::sketch::sticker(
+						crate::theme::SKY,
+						83,
+						View().class("w-full gap-1 px-5 py-3").child(rails),
+					))
+					.child(choose)
+					.child(benefits)
+			} else if navigation::full_sidebar_width() {
 				// Wide screens give the plans the whole width, so each price
 				// sits on one line, and put paying beside what a plan gives,
 				// in its own card, so the whole choice fits on one screen.

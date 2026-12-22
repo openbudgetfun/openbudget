@@ -3297,6 +3297,8 @@
   "planServerNoPurchases": "Purchases are not available on this server.",
   "planNotOnSale": "Not on sale here yet",
   "planFreeName": "Free",
+  "planFreeCurrent": "Your plan",
+  "planFreePrice": "No charge",
   "planFreeSummary": "Budgets, books and taxes, and the Money Guide with your own AI provider's key.",
   "goalsAssign": "Assign money",
   "planPrivateNotYet": "Privacy mode isn't available on this server yet, so Private can't be bought here yet.",

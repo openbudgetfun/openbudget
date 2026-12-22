@@ -725,12 +725,11 @@ async fn editor_empty_totals_validation_and_add_remove() {
 			editor_settings(&f).await;
 			f.chart_with(chart()).await;
 			shown(&mut t, "Accounts").await;
-			for label in [
-				"New entry",
-				"Debits £0.00 · Credits £0.00",
-			] {
+			for label in ["New entry", "No amounts yet"] {
 				assert!(!t.find_all(&Finder::text(label)).is_empty(), "{label}")
 			}
+			// Two zero totals repeat the sentence, so they are left out.
+			absent(&t, &Finder::text("Debits £0.00 · Credits £0.00"));
 			// Nothing differs yet, so no difference row repeats the footer.
 			absent(&t, &Finder::text("Difference"));
 			// Nothing typed yet, so no line is called wrong.

@@ -1003,7 +1003,9 @@ fn editing_footer(screen: &Screen, chart: &Chart, draft: &Draft) -> Element {
 						.class(tone_class("text", tone)),
 				),
 		)
-		.child(
+		// Two zeros say nothing the sentence has not said, and the footer
+		// is pinned over the form on a phone, so they are left out.
+		.children((totals.debit != 0 || totals.credit != 0).then(|| {
 			Text(format!(
 				"Debits {} · Credits {}",
 				format_minor_total_for_code(totals.debit, code),
@@ -1011,8 +1013,8 @@ fn editing_footer(screen: &Screen, chart: &Chart, draft: &Draft) -> Element {
 			))
 			.class("text-sm")
 			.class(FIGURES)
-			.class(crate::theme::TEXT_INK_2),
-		);
+			.class(crate::theme::TEXT_INK_2)
+		}));
 
 	if let Some((key, debit, _)) = screen.keypad.get().filter(|_| !navigation::table_width())
 		&& let Some((index, line)) = draft

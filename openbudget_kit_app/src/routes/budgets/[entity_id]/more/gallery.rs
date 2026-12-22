@@ -564,32 +564,53 @@ pub(crate) fn look_at(
 		.test_id("gallery-look")
 		.class("relative h-48 w-full overflow-hidden rounded-xl px-3 pt-3")
 		.class(tone_class("bg", hue.wash))
-		.child(crate::components::widgets::picture(
-			desk,
-			&format!("gallery-look-{id}"),
-			&preview.spec,
-			&figures,
+		.child(
+			// A browser fades this box with a mask, so the picture's foot
+			// melts into the card while the card's colour stays whole.
+			View().test_id("gallery-look-clip").class("h-full w-full overflow-hidden").child(
+				crate::components::widgets::picture(
+					desk,
+					&format!("gallery-look-{id}"),
+					&preview.spec,
+					&figures,
+				)
+				// Only the open entry's widget answers to `widget-canvas`.
+				.test_id("gallery-look-widget"),
+			),
 		)
-		// Only the open entry's widget answers to `widget-canvas`.
-		.test_id("gallery-look-widget"))
 		.child(fade(hue))
 }
 
 /// The foot of a cropped picture fades into its card, so a control cut in
 /// half reads as more below rather than as a broken one.
 fn fade(hue: Hue) -> Element {
+	// Ten one-step bands read as a smooth fade over 40 points.
 	let band = |opacity: &str| {
 		View()
-			.class("h-2 w-full")
+			.class("h-1 w-full")
 			.class(opacity)
 			.class(tone_class("bg", hue.wash))
 	};
+	// A browser fades the picture itself with a mask, and hides these.
 	View()
+		.test_id("gallery-fade")
 		.class("absolute inset-x-0 bottom-0 w-full")
-		.child(band("opacity-25"))
-		.child(band("opacity-50"))
-		.child(band("opacity-75"))
-		.child(band("opacity-100"))
+		.children(
+			[
+				"opacity-10",
+				"opacity-20",
+				"opacity-30",
+				"opacity-40",
+				"opacity-50",
+				"opacity-60",
+				"opacity-70",
+				"opacity-80",
+				"opacity-90",
+				"opacity-100",
+			]
+			.into_iter()
+			.map(band),
+		)
 }
 
 /// Who shared it. A name is the author's own choice, so it is always

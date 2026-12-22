@@ -204,7 +204,7 @@ pub(super) fn account(
 		_ => None,
 	};
 	let (true, Some(entity_id)) = (session.self_serve_deletion(), under) else {
-		return crate::components::account_deletion::request(session);
+		return crate::components::account_deletion::request_quiet(session);
 	};
 	let navigation = navigation.clone();
 	let route = crate::routes::DeleteAccount::new(entity_id);
