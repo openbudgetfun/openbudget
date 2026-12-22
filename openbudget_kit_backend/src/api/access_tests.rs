@@ -256,9 +256,12 @@ async fn an_ai_app_loses_a_budget_as_soon_as_its_person_does_body() {
 }
 
 #[test]
-fn only_methods_named_as_reads_may_use_the_cache() {
+fn only_reads_may_use_the_cache() {
 	for read in ["get", "getMonth", "list", "listAccounts", "search", "review", "summary", "report", "getReport"] {
-		assert!(super::is_cached_read(read), "{read}");
+		assert!(super::is_cached_read("budget", read), "{read}");
+	}
+	for (endpoint, read) in [("budget", "open"), ("report", "spending"), ("ledger", "trialBalance")] {
+		assert!(super::is_cached_read(endpoint, read), "{endpoint}/{read}");
 	}
 	for other in [
 		"create",
@@ -272,7 +275,7 @@ fn only_methods_named_as_reads_may_use_the_cache() {
 		"forecast",
 		"getaway",
 	] {
-		assert!(!super::is_cached_read(other), "{other}");
+		assert!(!super::is_cached_read("budget", other), "{other}");
 	}
 }
 

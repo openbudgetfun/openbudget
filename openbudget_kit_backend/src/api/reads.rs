@@ -99,6 +99,11 @@ fn scope(endpoint: &str, method: &str) -> Option<Scope> {
 	}
 }
 
+/// Whether a method's answers may be kept, which only a read's may.
+pub(super) fn keeps(endpoint: &str, method: &str) -> bool {
+	scope(endpoint, method).is_some()
+}
+
 tokio::task_local! {
 	static ELSEWHERE: Cell<bool>;
 }
