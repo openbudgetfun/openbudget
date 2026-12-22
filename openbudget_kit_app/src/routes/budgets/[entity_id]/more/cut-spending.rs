@@ -488,7 +488,9 @@ pub fn Page(route: &CutSpending, navigation: &Navigation) -> Element {
 	let currency_caption = state.review.as_ref().map(|review| {
 		Text(format!(
 			"All figures in {} · {} days to {}",
-			review.currency_code, review.lookback_days, review.as_of_date
+			review.currency_code,
+			review.lookback_days,
+			crate::components::calm_forms::display_date(&review.as_of_date)
 		))
 		.class("text-sm")
 		.class(crate::theme::TEXT_INK_2)
@@ -499,10 +501,10 @@ pub fn Page(route: &CutSpending, navigation: &Navigation) -> Element {
 		.child(back.class("self-start"))
 		.child(
 			View()
-				.class("w-full flex-row flex-wrap items-start justify-between gap-x-6 gap-y-2")
+				.class("w-full items-start gap-x-6 gap-y-2 min-[600px]:flex-row min-[600px]:justify-between")
 				.child(
 					View()
-						.class("min-w-0 flex-1 gap-1")
+						.class("w-full min-w-0 gap-1 min-[600px]:flex-1")
 						.child(calm::title_in(En.spending_cuts_title(), MINT))
 						.child(
 							Text(En.spending_cuts_intro())
@@ -1442,7 +1444,7 @@ fn mcp_email_card(
 				.child(
 					Heading(2, En.spending_cuts_mcp_heading())
 						.class(DISPLAY)
-						.class("text-lg"),
+						.class("min-w-0 flex-1 text-lg"),
 				),
 		)
 		.child(
