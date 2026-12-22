@@ -4859,6 +4859,7 @@ dependencies = [
  "leptoskit_plugin_web_auth",
  "leptoskit_plugin_web_browser",
  "openbudget-desktop-host",
+ "openbudget_plugin_purchases",
 ]
 
 [[package]]
@@ -4874,6 +4875,7 @@ dependencies = [
  "leptoskit_plugin_store",
  "leptoskit_plugin_web_auth",
  "leptoskit_plugin_web_browser",
+ "openbudget_plugin_purchases",
 ]
 
 [[package]]

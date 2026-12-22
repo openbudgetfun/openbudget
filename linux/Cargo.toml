@@ -15,6 +15,7 @@ leptoskit_plugin_secure_store = { workspace = true }
 leptoskit_plugin_store = { workspace = true }
 leptoskit_plugin_web_auth = { workspace = true }
 leptoskit_plugin_gemma = { path = "../crates/gemma" }
+openbudget_plugin_purchases = { path = "../crates/purchases" }
 leptoskit = { workspace = true, features = ["wasm", "rive", "gtk", "codepush-http"] }
 
 leptoskit_plugin_document_picker = { workspace = true }

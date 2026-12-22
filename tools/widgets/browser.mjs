@@ -138,7 +138,9 @@ function widget(title, { chart = false, asks = false } = {}) {
 const me = await open(ada, "Ada");
 const { page, id, button } = me;
 
-const answers = [widget("Move some money", { asks: true }), widget("Move and compare", { chart: true })];
+// The gallery refuses a second copy of the same widget, so each run has its own.
+const compare = `Move and compare ${Date.now() % 1_000_000}`;
+const answers = [widget("Move some money", { asks: true }), widget(compare, { chart: true })];
 await page.route("**/widget/compose", async (route) => {
   const made = answers.shift();
   const figures = await call("widget/getFigures", { entityId: ada.entity, spec: made.spec, settings: {} }, token);
@@ -209,16 +211,16 @@ await step("press its button, say no, then yes", async () => {
 await step("change it, undo, redo and keep it", async () => {
   await me.type(page.getByRole("textbox").last(), "Add a chart");
   await id("widget-ask").click();
-  await page.getByText("Move and compare").first().waitFor();
+  await page.getByText(compare).first().waitFor();
   if (await page.getByRole("textbox").last().inputValue()) throw new Error("the box kept its words");
   await me.look("changed");
   await button("Undo").click();
   await page.getByText("Move some money").first().waitFor();
   await button("Redo").click();
-  await page.getByText("Move and compare").first().waitFor();
+  await page.getByText(compare).first().waitFor();
   await id("widget-save").click();
   await page.waitForURL(/more\/dashboards/);
-  await me.card("Move and compare").waitFor();
+  await me.card(compare).waitFor();
   await me.look("kept");
 });
 
@@ -265,14 +267,14 @@ await step("a widget that writes to the guide cannot be shared", async () => {
 });
 
 await step("share a widget", async () => {
-  await share("Move and compare");
+  await share(compare);
   await me.type(page.getByLabel("Name to share under"), "Ada");
   await me.look("share");
   await id("gallery-share-go").click();
   await button("Done").click();
   await me.go("more/gallery");
   await button("Shared by you").click();
-  await button("Take back Move and compare").waitFor();
+  await button(`Take back ${compare}`).waitFor();
   await me.look("shared-by-you");
 });
 
@@ -280,15 +282,15 @@ await step("someone else adds it and uses it in euros", async () => {
   const other = await open(bo, "Bo");
   await other.signIn();
   await other.go("more/gallery");
-  await other.type(other.page.getByRole("textbox").first(), "compare");
+  await other.type(other.page.getByRole("textbox").first(), compare);
   await other.button("Search").click();
-  await other.id("gallery-card").filter({ hasText: "Move and compare" }).first().click();
+  await other.id("gallery-card").filter({ hasText: compare }).first().click();
   await other.id("widget-canvas").waitFor();
   await other.look("bo-looks");
   await other.id("gallery-add").click();
   await other.id("gallery-add").waitFor({ state: "detached" });
   await other.go("more/dashboards");
-  const card = other.card("Move and compare");
+  const card = other.card(compare);
   await card.getByLabel("Take it from").selectOption({ label: "Holiday" });
   await card.getByLabel("Give it to").selectOption({ label: "Groceries" });
   await card.getByRole("button", { name: /^Move €20/ }).click();
@@ -300,9 +302,9 @@ await step("someone else adds it and uses it in euros", async () => {
 
 // Take it back, so a later run starts from the same gallery.
 await step("take it back", async () => {
-  await button("Take back Move and compare").click();
+  await button(`Take back ${compare}`).click();
   await id("gallery-withdraw-yes").click();
-  await button("Take back Move and compare").waitFor({ state: "detached" });
+  await button(`Take back ${compare}`).waitFor({ state: "detached" });
 });
 
 for (const problem of problems) console.log(`FAIL ${problem}`);
