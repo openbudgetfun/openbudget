@@ -231,9 +231,9 @@ await step("add widgets from the gallery", async () => {
   for (let press = 0; press < 16; press++) {
     await page.keyboard.press("Tab");
     const inside = await page.evaluate(
-      () => !!document.activeElement?.closest('[data-testid="gallery-look-widget"]'),
+      () => (document.activeElement?.closest('[data-testid="gallery-look-widget"]') ? document.activeElement.outerHTML.slice(0, 400) : null),
     );
-    if (inside) throw new Error("Tab reached a control inside a card's picture");
+    if (inside) throw new Error("Tab reached a control inside a card's picture: " + inside);
   }
   for (const title of ["Plan the month", "Where it went", "Left for each day"]) {
     await me.go("more/gallery");

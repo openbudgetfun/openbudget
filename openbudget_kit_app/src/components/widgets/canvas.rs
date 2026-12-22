@@ -62,8 +62,10 @@ fn view(currency_code: &str, look: bool) -> WidgetView {
 	// A thumb needs 44 points, which a document cannot take away.
 	const CONTROL: &str = "min-h-11";
 	const SIZED: [&str; 4] = ["Button", "Select", "DateField", "Tab"];
-	const REACHABLE: [&str; 9] = [
-		"Button", "Select", "DateField", "Tab", "Slider", "NumberField", "TextField", "Toggle", "Stepper",
+	// Every part of the grammar a person can press, type in or move.
+	const REACHABLE: [&str; 17] = [
+		"Button", "Pressable", "Select", "DateField", "Tabs", "Tab", "Details", "Slider", "NumberField",
+		"TextField", "Toggle", "Stepper", "Choice", "Checklist", "EditList", "Envelope", "DataTable",
 	];
 	let view = WidgetView::new(currency_code, theme(), Widgets::All)
 		.pickers(cfg!(all(target_arch = "wasm32", feature = "web")));
@@ -71,7 +73,7 @@ fn view(currency_code: &str, look: bool) -> WidgetView {
 		let sized = SIZED.contains(&name);
 		view.finish(name, move |control, _| {
 			let control = if sized { control.class(CONTROL) } else { control };
-			if look { control.enabled(false).tab_index(-1) } else { control }
+			if look { out_of_tab_order(control).enabled(false) } else { control }
 		})
 	})
 }
@@ -146,7 +148,10 @@ fn drawn_canvas(
 		}
 		*seen = made;
 	});
-	let drawn = view.draw(&spec.source);
+	let mut drawn = view.draw(&spec.source);
+	if inert {
+		drawn.element = out_of_tab_order(drawn.element);
+	}
 	View()
 		.test_id("widget-canvas")
 		// Where the widget's words begin and end, for someone who hears the
@@ -160,6 +165,13 @@ fn drawn_canvas(
 				.class("text-sm")
 				.class(TEXT_INK_2)
 		}))
+}
+
+/// Takes every part of a picture out of the Tab order, whatever the widget
+/// draws (a "How this is worked out" fold is a button too).
+fn out_of_tab_order(mut element: Element) -> Element {
+	element.children = element.children.into_iter().map(out_of_tab_order).collect();
+	element.tab_index(-1)
 }
 
 /// What a widget needs before it can show anything.
