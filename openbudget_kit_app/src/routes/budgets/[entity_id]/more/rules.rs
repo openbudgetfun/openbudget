@@ -522,7 +522,7 @@ fn suggested(screen: &Screen, state: &State) -> Option<Element> {
 					.class(crate::theme::TEXT_INK_2),
 			)
 			.child(add.class("self-start"));
-		crate::components::sketch::tall_sticker(crate::theme::INDIGO, 61 + index as i64, face)
+		crate::components::sketch::sticker(crate::theme::INDIGO, 61 + index as i64, face)
 	});
 	let pairs = known
 		.iter()

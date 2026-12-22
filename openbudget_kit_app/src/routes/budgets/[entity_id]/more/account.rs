@@ -91,7 +91,7 @@ pub fn Page(route: &AccountSettings, navigation: &Navigation) -> Element {
 			calm::column("max-w-[44rem]")
 				.class("gap-8 pb-6")
 				.child(header)
-				.child(identity(&session))
+				.child(identity(&session, &route.entity_id))
 				.child(password(navigation))
 				.child(export_section(&session, route, navigation, export))
 				.child(delete_section(&session, route, navigation)),
@@ -115,14 +115,68 @@ fn note(text: &str) -> Element {
 
 /// Who is signed in, on a grape sticker with the email's first letter as a
 /// monogram.
-fn identity(session: &session::Session) -> Element {
-	let email = session.email().unwrap_or_default();
+#[cfg(test)]
+thread_local! {
+	/// Whether tests answer the member read that names who is signed in
+	/// after a reload, when the session no longer holds the typed email.
+	pub(crate) static READS_MEMBERS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+fn reads_members() -> bool {
+	#[cfg(test)]
+	{
+		READS_MEMBERS.with(std::cell::Cell::get)
+	}
+	#[cfg(not(test))]
+	{
+		true
+	}
+}
+
+/// The signed-in email: the one typed at sign-in, or after a reload the
+/// server's name for "you" among this budget's members.
+fn signed_in_email(session: &session::Session, entity_id: &str) -> Option<String> {
+	if let Some(email) = session.email().filter(|email| !email.is_empty()) {
+		return Some(email);
+	}
+	let known = remember_keyed(
+		&(session.generation(), entity_id, "account-email"),
+		|| None::<String>,
+	);
+	let _asked = remember_keyed(&(session.generation(), entity_id, "account-email-read"), || {
+		if reads_members() {
+			let session = session.clone();
+			let entity_id = entity_id.to_owned();
+			tasks::spawn(async move {
+				let members = session
+					.request(move |client, token| {
+						let entity_id = entity_id.clone();
+						async move { client.entity_members(&token, &entity_id).await }
+					})
+					.await;
+				if let Ok(members) = members
+					&& let Some(label) = members
+						.into_iter()
+						.find(|member| member.is_you)
+						.and_then(|member| member.label)
+				{
+					let _ = known.try_set(Some(label));
+				}
+			});
+		}
+		true
+	});
+	known.get()
+}
+
+fn identity(session: &session::Session, entity_id: &str) -> Element {
+	let email = signed_in_email(session, entity_id).unwrap_or_default();
 	let initial = email
 		.chars()
 		.next()
 		.map(|c| c.to_uppercase().to_string())
-		.unwrap_or_default();
-	let (fill, ink) = crate::theme::GRAPE.badge();
+		.unwrap_or_else(|| "·".to_owned());
+	let (fill, ink) = crate::theme::SUN.badge();
 	let face = View()
 		.role(Role::Group)
 		.aria_label(format!("{}: {email}", En.account_life_signed_in_as()))

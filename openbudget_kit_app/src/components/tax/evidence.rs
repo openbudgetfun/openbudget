@@ -316,7 +316,7 @@ fn calendar(items: &[Deadline], all: RwSignal<bool>) -> Element {
 							}))
 							.child(source(&En.tax_upcoming_source(&d.citation), &d.source));
 						let card = View()
-							.class("w-full flex-row items-start gap-3 px-3 py-3")
+							.class("w-full flex-row items-start gap-3 px-4 pt-4 pb-3")
 							.test_id(format!(
 								"tax-deadline-{}-{}",
 								d.id,

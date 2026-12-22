@@ -299,8 +299,10 @@ pub fn Page(route: &FinesAndFees, navigation: &Navigation) -> Element {
 			View()
 				.class("w-full flex-row flex-wrap items-start justify-between gap-x-6 gap-y-2")
 				.child(
+					// A basis wider than a phone's half, so the actions wrap
+					// under the title there rather than squeezing it.
 					View()
-						.class("min-w-0 flex-1 gap-1")
+						.class("min-w-0 flex-1 basis-[22rem] gap-1")
 						.child(calm::title_in(En.notices_title(), crate::theme::CORAL))
 						.child(
 							Text(En.notices_intro())

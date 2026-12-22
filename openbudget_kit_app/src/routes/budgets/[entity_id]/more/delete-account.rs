@@ -111,12 +111,22 @@ pub fn Page(route: &DeleteAccount, navigation: &Navigation) -> Element {
 		)
 	};
 	if !session.self_serve_deletion() || stage.get() == Stage::Unavailable {
-		return page(
+		// Deleting goes through support here: one red card says how, and
+		// holds the request.
+		return page(crate::components::sketch::sticker(
+			crate::theme::CORAL,
+			44,
 			View()
-				.class("w-full gap-3")
+				.class("w-full gap-3 px-4 py-4")
+				.child(
+					Text("Ask support to delete your account")
+						.role(Role::Heading)
+						.class("text-lg font-bold")
+						.class(crate::theme::TEXT_OVERSPENT_PEN),
+				)
 				.child(Text(En.account_life_delete_unavailable()).class("text-base"))
 				.child(account_deletion::request(&session)),
-		);
+		));
 	}
 	let point = |text: &str| {
 		View()
