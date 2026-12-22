@@ -626,7 +626,12 @@ pub fn Page(route: &Widget, navigation: &Navigation) -> Element {
 					preview.unwrap_or_else(nothing_yet).class("min-w-0 flex-1"),
 				]
 			} else {
-				preview.into_iter().chain([talk.class("w-full")]).collect()
+				// Before anything is made, a short example leads instead.
+				preview
+					.or_else(|| new.then(nothing_yet_compact))
+					.into_iter()
+					.chain([talk.class("w-full")])
+					.collect()
 			})
 	};
 	let page = ScrollView().class("h-full w-full shrink-0").child(
@@ -689,15 +694,27 @@ fn idea(words: &str, icon: Icon, hue: crate::theme::Hue) -> Element {
 /// faint example chart in it (groceries by day, with its figures and days),
 /// as tall as the box beside it.
 fn nothing_yet() -> Element {
+	example(false)
+}
+
+/// The example chart on its own, shorter, for a phone: it leads the page
+/// so the first screen shows what a widget can be.
+fn nothing_yet_compact() -> Element {
+	example(true)
+}
+
+fn example(compact: bool) -> Element {
 	// One series in one colour: the page's hue, with the latest day drawn
 	// at full strength.
+	// The last seven days, ending today.
 	let bars = [
-		("M", "£18", "h-[45%]", false),
-		("T", "£32", "h-[80%]", false),
 		("W", "£24", "h-[60%]", false),
 		("T", "£38", "h-[95%]", false),
 		("F", "£14", "h-[35%]", false),
-		("S", "£28", "h-[70%]", true),
+		("S", "£28", "h-[70%]", false),
+		("S", "£22", "h-[55%]", false),
+		("M", "£18", "h-[45%]", false),
+		("T", "£32", "h-[80%]", true),
 	];
 	let column = |(day, figure, height, latest): (&str, &str, &str, bool)| {
 		View()
@@ -727,7 +744,7 @@ fn nothing_yet() -> Element {
 				.class("w-full flex-row items-center justify-between gap-3")
 				.child(Text(En.widgets_preview_example()).class(DISPLAY).class("text-lg"))
 				.child(
-					Text("£154")
+					Text("£176")
 						.class("text-lg")
 						.class(crate::theme::FIGURES)
 						.class(TEXT_INK),
@@ -735,9 +752,17 @@ fn nothing_yet() -> Element {
 		)
 		.child(
 			View()
-				.class("h-48 w-full flex-row items-end gap-0 px-2")
+				.class(if compact { "h-36" } else { "h-48" })
+				.class("w-full flex-row items-end gap-0 px-2")
 				.children(bars.into_iter().map(column)),
 		);
+	if compact {
+		return crate::components::sketch::sticker(
+			HUE,
+			52,
+			View().class("w-full gap-3 px-4 py-4").child(ghost),
+		);
+	}
 	crate::components::sketch::sticker(
 		HUE,
 		52,
