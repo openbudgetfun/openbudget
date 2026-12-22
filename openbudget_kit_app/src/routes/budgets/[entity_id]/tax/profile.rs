@@ -974,14 +974,16 @@ pub fn Page(route: &TaxProfile, navigation: &Navigation) -> Element {
 				// The bar keeps to the form's column, so Save sits under it.
 				.child(
 					View()
-						.class("w-full max-w-[36rem] gap-2 self-center min-[900px]:self-start min-[600px]:flex-row min-[600px]:items-center min-[600px]:justify-between min-[600px]:gap-4")
+						// Save sits under the form's left edge, where the eye
+						// finishes the questions, with what it will do beside it.
+						.class("w-full max-w-[36rem] gap-2 self-center min-[900px]:self-start min-[600px]:flex-row min-[600px]:items-center min-[600px]:gap-4")
 						.class(crate::theme::GUTTER)
+						.child(save)
 						.child(
 							Status(words)
 								.class("w-full text-sm min-[600px]:w-auto min-[600px]:min-w-0 min-[600px]:shrink")
 								.class(crate::theme::TEXT_INK_2),
-						)
-						.child(save),
+						),
 				)
 		},
 	);
