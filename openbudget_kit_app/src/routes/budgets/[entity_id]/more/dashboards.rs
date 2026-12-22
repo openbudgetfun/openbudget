@@ -548,38 +548,43 @@ fn starters(screen: &Screen, page: &openbudget_widgets::GalleryPage) -> Option<E
 	let cards = ours.into_iter().map(|(entry, preview)| {
 		let (navigation, entity_id, id) =
 			(screen.navigation.clone(), screen.route.entity_id.clone(), entry.id.clone());
-		View().role(Role::ListItem).class("min-w-0 flex-1 basis-0").child(
-			Pressable(entry.title.clone())
-				.test_id("dashboard-starter")
-				.class("h-full w-full gap-2 rounded-2xl border-2 px-3 pt-3 pb-3.5")
-				.class(tone_class("border", GRAPE.pen))
-				.class(BG_PAPER)
-				.class(HOVER_BG_MIST)
-				.on_press(move || {
-					navigation.navigate(Gallery {
-						entity_id: entity_id.clone(),
-						item: Some(id.clone()),
+		// The picture holds the widget's own (switched-off) buttons, so it
+		// sits beside the card's tap target rather than inside it.
+		View()
+			.role(Role::ListItem)
+			.class("min-w-0 flex-1 basis-0 overflow-hidden rounded-2xl border-2")
+			.class(tone_class("border", GRAPE.pen))
+			.class(BG_PAPER)
+			.child(View().class("w-full px-3 pt-3").child(super::gallery::look_at(
+				&screen.desk,
+				&screen.route.entity_id,
+				&entry.id,
+				preview,
+			)))
+			.child(
+				Pressable(entry.title.clone())
+					.test_id("dashboard-starter")
+					.class("w-full flex-1 gap-2 px-3 pt-3 pb-3.5")
+					.class(HOVER_BG_MIST)
+					.on_press(move || {
+						navigation.navigate(Gallery {
+							entity_id: entity_id.clone(),
+							item: Some(id.clone()),
+						})
 					})
-				})
-				.child(super::gallery::look_at(
-					&screen.desk,
-					&screen.route.entity_id,
-					&entry.id,
-					preview,
-				))
-				.child(Text(entry.title.clone()).class(DISPLAY).class("text-lg"))
-				.child(
-					Text(entry.summary.clone())
-						.class("text-sm")
-						.class(LARGE_LEADING)
-						.class(TEXT_INK_2),
-				)
-				.child(
-					Text(En.gallery_card_open())
-						.class("mt-auto pt-1 text-sm font-semibold")
-						.class(TEXT_BALLPOINT),
-				),
-		)
+					.child(Text(entry.title.clone()).class(DISPLAY).class("text-lg"))
+					.child(
+						Text(entry.summary.clone())
+							.class("text-sm")
+							.class(LARGE_LEADING)
+							.class(TEXT_INK_2),
+					)
+					.child(
+						Text(En.gallery_card_open())
+							.class("mt-auto pt-1 text-sm font-semibold")
+							.class(TEXT_BALLPOINT),
+					),
+			)
 	});
 	Some(
 		View()

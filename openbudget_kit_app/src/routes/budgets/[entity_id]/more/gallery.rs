@@ -588,52 +588,57 @@ fn card(
 	};
 	let (go, id) = (screen.clone(), entry.id.clone());
 	let look = preview.map(|preview| look(screen, entry, preview));
-	View().role(Role::ListItem).class("w-full min-w-0").child(
-		Pressable(format!("{}, {}", entry.title, notes.join(", ")))
-			.test_id("gallery-card")
-			.class("h-full w-full gap-2 rounded-2xl border-2 px-3 pt-3 pb-3.5")
-			.class(tone_class("border", hue.pen))
-			.class(BG_PAPER)
-			.class(HOVER_BG_MIST)
-			.on_press(move || go.go(Some(id.clone())))
-			.children(look)
-			.child(
-				Text(entry.title.clone())
-					.class(DISPLAY)
-					.class("text-xl")
-					.class(LARGE_LEADING),
-			)
-			.child(
-				Text(entry.summary.clone())
-					.class("text-[0.9375rem]")
-					.class(LARGE_LEADING),
-			)
-			.child(
-				Text(notes.join(" · "))
-					.class("text-sm font-semibold")
-					.class(TEXT_INK_2),
-			)
-			.child(
-				View()
-					.class("w-full flex-row items-center gap-1.5")
-					.child(
-						(if entry.permissions.edits.is_empty() {
-							Icon::Lock
-						} else {
-							Icon::Pen
-						})
-						.draw("size-4 shrink-0", INK_2),
-					)
-					.child(Text(edits).class("min-w-0 flex-1 text-sm").class(TEXT_INK_2)),
-			)
-			// Adding starts from the closer look, which lists what it can
-			// do before anything is added.
-			.child(
-				Text(En.gallery_card_open())
-					.class("mt-auto pt-1 text-sm font-semibold")
-					.class(TEXT_BALLPOINT),
-			),
-	)
+	// The picture holds the widget's own (switched-off) buttons, so it sits
+	// beside the card's tap target rather than inside it.
+	View()
+		.role(Role::ListItem)
+		.class("h-full w-full min-w-0 overflow-hidden rounded-2xl border-2")
+		.class(tone_class("border", hue.pen))
+		.class(BG_PAPER)
+		.children(look.map(|look| View().class("w-full px-3 pt-3").child(look)))
+		.child(
+			Pressable(format!("{}, {}", entry.title, notes.join(", ")))
+				.test_id("gallery-card")
+				.class("w-full flex-1 gap-2 px-3 pt-3 pb-3.5")
+				.class(HOVER_BG_MIST)
+				.on_press(move || go.go(Some(id.clone())))
+				.child(
+					Text(entry.title.clone())
+						.class(DISPLAY)
+						.class("text-xl")
+						.class(LARGE_LEADING),
+				)
+				.child(
+					Text(entry.summary.clone())
+						.class("text-[0.9375rem]")
+						.class(LARGE_LEADING),
+				)
+				.child(
+					Text(notes.join(" · "))
+						.class("text-sm font-semibold")
+						.class(TEXT_INK_2),
+				)
+				.child(
+					View()
+						.class("w-full flex-row items-center gap-1.5")
+						.child(
+							(if entry.permissions.edits.is_empty() {
+								Icon::Lock
+							} else {
+								Icon::Pen
+							})
+							.draw("size-4 shrink-0", INK_2),
+						)
+						.child(Text(edits).class("min-w-0 flex-1 text-sm").class(TEXT_INK_2)),
+				)
+				// Adding starts from the closer look, which lists what it can
+				// do before anything is added.
+				.child(
+					Text(En.gallery_card_open())
+						.class("mt-auto pt-1 text-sm font-semibold")
+						.class(TEXT_BALLPOINT),
+				),
+		)
 }
 
 fn yours(screen: &Screen, state: &State) -> Element {

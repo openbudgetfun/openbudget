@@ -14,3 +14,8 @@ openbudget: user_feat
 - Make a widget offers its ideas as full-width rows with an icon each, and shows a tall drawn card where the widget will appear.
 - Account settings puts password, your data and deletion on their own drawn cards, in two columns on a wide screen.
 - Text links line up with the text around them, and big headings leave room for letters like "y" on iPhone.
+- Dashboards with nothing on them yet show three of OpenBudget's own widgets, drawn, on a wide screen. Each opens in the gallery first.
+- Tax profile shows what your answers change beside the questions on a wide screen.
+- Plans marks the selected plan once, and payment buttons that cannot be used look switched off.
+- What if I bought… shows where its answer will appear, and the interest rate box says a typical rate is used when it is left empty.
+- Cut spending lines up its figures and shows a bar for each saving.
