@@ -82,7 +82,27 @@ ID = sql.Identifier
 Q = sql.SQL
 
 
-def inventory(db, socket_dir, name, *, loaded=False):
+def budget_counts(db):
+    # Bit order matches AREAS in openbudget-db/src/changes.rs. Read both
+    # representations in one snapshot so a concurrent fold cannot double count.
+    rows = db.execute("""
+        SELECT e.id, array_agg(c.areas) FILTER (WHERE c.areas IS NOT NULL),
+               ARRAY[r.budget, r.accounts, r.register, r.plan, r.books,
+                     r.members, r.recurring, r.tax, r.planning, r.proposals], r.id
+        FROM entity e FULL JOIN budget_revision r ON r.id = e.id
+        LEFT JOIN budget_change c ON c.budget_id = e.id
+        GROUP BY e.id, r.id
+    """)
+    totals = {}
+    for budget, notes, counters, revision in rows:
+        if revision is not None and (budget is None or min(counters) < 0 or not any(counters)):
+            raise ValueError("invalid restored budget revision")
+        totals[budget] = tuple((count or 0) + sum((mask >> bit) & 1 for mask in notes or ())
+                               for bit, count in enumerate(counters))
+    return totals
+
+
+def inventory(db, socket_dir, name, *, loaded=False, before_start=None):
     migrations = HERE.parent / "migrations"
     expected_history = {
         path.parent.name: hashlib.sha256(path.read_bytes()).hexdigest()
@@ -116,7 +136,11 @@ def inventory(db, socket_dir, name, *, loaded=False):
         native_names.remove("object_blob")
         # Restored rows are written here, so each restored budget has fresh
         # change notes (never source history); counters start from them.
-        if db.execute("""SELECT count(*) FROM entity e WHERE NOT EXISTS
+        if before_start is not None:
+            if budget_counts(db) != before_start:
+                raise ValueError("cold restart changed restored budget counters")
+            native_names.remove("budget_revision")
+        elif db.execute("""SELECT count(*) FROM entity e WHERE NOT EXISTS
                          (SELECT 1 FROM budget_change c WHERE c.budget_id=e.id)""").fetchone() != (0,):
             raise ValueError("restored budget without a change note")
         native_names -= {"budget_change", "budget_month_change"}
@@ -495,12 +519,14 @@ def isolated_cluster(probe, server_bin):
                 inventory(db, folder, name, loaded=True)
                 if reverse(db) != projection["rows"]:
                     raise ValueError("cold copy records differ")
+                before_start = None
                 if server_bin:
                     from application import verify_server
+                    before_start = budget_counts(db)
                     verify_server(server_bin, folder, name)
                 else:
                     native(folder, name, "restart")
-                inventory(db, folder, name, loaded=True)
+                inventory(db, folder, name, loaded=True, before_start=before_start)
                 if reverse(db) != projection["rows"]:
                     raise ValueError("cold restart changed restored history")
                 print("Verified offline cluster copy, migration history, identity bindings and private objects")
