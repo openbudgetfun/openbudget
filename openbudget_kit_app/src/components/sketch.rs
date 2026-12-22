@@ -284,13 +284,24 @@ pub fn labeled_editor(label: &str, field: Element, seed: i64) -> Element {
 /// A labelled amount field with the currency's symbol written before the
 /// figure, so an empty field already says what it holds.
 pub fn labeled_money_editor(label: &str, symbol: &str, field: Element, seed: i64) -> Element {
+	money_editor(label, symbol, field, seed, false)
+}
+
+/// As [`labeled_money_editor`], drawn as the one big figure a form is
+/// about: a taller field with large figures.
+pub fn hero_money_editor(label: &str, symbol: &str, field: Element, seed: i64) -> Element {
+	money_editor(label, symbol, field, seed, true)
+}
+
+fn money_editor(label: &str, symbol: &str, field: Element, seed: i64, hero: bool) -> Element {
 	let ink = components::input(seed, INPUT_THEME);
 	let focus = FocusOutline::new(&ink, BALLPOINT, FocusIndicator::WhileFocused, (seed, label));
 	let field = field
 		.aria_label(label)
-		.class("min-h-11 min-w-0 flex-1 border-0 py-3 text-base")
+		.class("min-w-0 flex-1 border-0")
+		.class(if hero { "min-h-14 py-2 text-2xl" } else { "min-h-11 py-3 text-base" })
 		.class(tone_class("bg", TRANSPARENT))
-		.class(BODY)
+		.class(if hero { crate::theme::FIGURES } else { BODY })
 		.class(tone_class("text", OPENBUDGET.ink()));
 	View()
 		.class("gap-1")
@@ -302,7 +313,7 @@ pub fn labeled_money_editor(label: &str, symbol: &str, field: Element, seed: i64
 				.child(
 					Text(symbol.to_owned())
 						.aria_hidden(true)
-						.class("text-base font-semibold")
+						.class(if hero { "text-2xl font-semibold" } else { "text-base font-semibold" })
 						.class(tone_class("text", crate::theme::INK_3)),
 				)
 				.child(focus.control(field)),

@@ -1234,22 +1234,25 @@ fn offer(session: &Session, page: Page, entity_id: &str) -> Element {
 			let benefits = benefits(chosen == Plan::Private, usage.as_deref());
 			let rails = rails(session, page, entity_id, &offer, &store);
 			if navigation::full_sidebar_width() {
-				// Wide screens put paying beside the plans, in its own card,
-				// so the whole choice fits on one screen.
+				// Wide screens give the plans the whole width, so each price
+				// sits on one line, and put paying beside what a plan gives,
+				// in its own card, so the whole choice fits on one screen.
 				View()
-					.class("w-full flex-row items-start gap-8")
+					.class("w-full gap-6")
+					.child(choose)
 					.child(
 						View()
-							.class("min-w-0 flex-[3] basis-0 gap-5")
-							.child(choose)
-							.child(benefits),
-					)
-					.child(
-						View().class("min-w-0 flex-[2] basis-0").child(crate::components::sketch::sticker(
-							crate::theme::SKY,
-							83,
-							View().class("w-full gap-3 p-5").child(rails),
-						)),
+							.class("w-full flex-row items-start gap-8")
+							.child(View().class("min-w-0 flex-[3] basis-0 gap-5").child(benefits))
+							.child(
+								View().class("min-w-0 flex-[2] basis-0").child(
+									crate::components::sketch::sticker(
+										crate::theme::SKY,
+										83,
+										View().class("w-full gap-3 p-5").child(rails),
+									),
+								),
+							),
 					)
 			} else {
 				View().class("w-full gap-5").child(choose).child(benefits).child(rails)

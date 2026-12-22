@@ -21,7 +21,7 @@ pub(crate) fn request(session: &Session) -> Element {
 	let generation = session.generation();
 	let stage = remember_keyed(&("account-deletion", generation), || Stage::Idle);
 	let open = || {
-		calm::danger_action("Request account deletion")
+		calm::danger_button("Request account deletion")
 			.on_press(move || stage.set(Stage::Confirm))
 	};
 	match stage.get() {
@@ -31,7 +31,7 @@ pub(crate) fn request(session: &Session) -> Element {
 			let cancel = calm::action("Cancel deletion request")
 				.class("self-start")
 				.on_press(move || stage.set(Stage::Idle));
-			let send = calm::danger_action("Send deletion request")
+			let send = calm::danger_button("Send deletion request")
 				.on_press(move || {
 					if stage.get_untracked() != Stage::Confirm {
 						return;

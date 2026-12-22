@@ -927,7 +927,7 @@
   "accountLifeDeleteNext": "You will be asked to confirm on the next page.",
   "accountLifeDeleteNotice": "Deleting your account is permanent. It cannot be undone and your data cannot be recovered.",
   "accountLifeWhatIsDeletedTitle": "What gets deleted",
-  "accountLifeWhatIsDeletedPlans": "Every plan, household and business you own, with their accounts, transactions, envelopes, books, documents and tax profiles. People you share them with lose them too.",
+  "accountLifeWhatIsDeletedPlans": "Every budget you own, household or business, with their accounts, transactions, envelopes, books, documents and tax profiles. People you share them with lose them too.",
   "accountLifeWhatIsDeletedShared": "Budgets other people own stay with them. You leave them, and what you added to them stays.",
   "accountLifeWhatIsDeletedLinks": "Your bank and wallet connections. Linked banks are disconnected.",
   "accountLifeWhatIsDeletedProfile": "Your sign-in, settings and Money Guide conversations. AI apps and tools you connected lose access.",
@@ -2708,7 +2708,7 @@
       }
     }
   },
-  "payeesTileDescription": "Rename, merge and defaults",
+  "payeesTileDescription": "Rename and merge",
   "payeesTitle": "Payees",
   "payeesWait": "Wait for the current change to finish.",
   "planOnlyChanges": "Only the categories this move changes, until it is made or put away.",
@@ -3094,7 +3094,7 @@
       }
     }
   },
-  "rulesTileDescription": "Categories filled in by payee",
+  "rulesTileDescription": "Fill categories for you",
   "rulesTitle": "Transaction rules",
   "rulesToggleFailed": "Couldn't update the rule. Try again.",
   "rulesToggleNamed": "Rule for {payee} is on",
@@ -3109,7 +3109,7 @@
   "rulesUnknownPayee": "Unknown payee",
   "rulesWait": "Wait for the current change to finish.",
   "spendingCutsTitle": "Cut spending",
-  "spendingCutsTileDescription": "Saved from spending, recurring charges and trims",
+  "spendingCutsTileDescription": "Savings against a baseline",
   "spendingCutsIntro": "Track monthly spending reductions against your baseline, spot recurring charges and possible duplicates, and mark which categories you enjoy.",
   "spendingCutsLoading": "Loading spending review…",
   "spendingCutsLoadFailed": "Could not load the spending review. Check your connection and try again.",
@@ -4009,6 +4009,7 @@
   "widgetsUpdateTake": "Update",
   "widgetsMakeTitle": "Make a widget",
   "widgetsChangeTitle": "Change a widget",
+  "widgetsPreviewExample": "For example: groceries by day",
   "widgetsPreviewEmpty": "Your widget appears here, filled with your own figures. Nothing is saved until you keep it.",
   "widgetsAskFirst": "What would you like to see or do?",
   "widgetsAskFirstHint": "A chart of what I spent on groceries this month, with what is left",

@@ -16,12 +16,10 @@ use crate::components::ledger_icons::Icon;
 use crate::navigation::return_to;
 use crate::routes::Navigation;
 use crate::routes::Route;
-use crate::theme::BALLPOINT_MIST;
 use crate::theme::BG_CONTROL;
 use crate::theme::BG_PAPER;
 use crate::theme::BG_RULE;
 use crate::theme::BODY;
-use crate::theme::BORDER_RULE;
 use crate::theme::DISPLAY;
 use crate::theme::FIGURES;
 use crate::theme::FUNDED_PEN;
@@ -167,6 +165,22 @@ pub(crate) fn danger_action(label: impl Into<String>) -> Element {
 		.child(
 			Text(label)
 				.class("text-base font-semibold")
+				.class(tone_class("text", crate::theme::CORAL.pen)),
+		)
+}
+
+/// A destructive action drawn as a button: a coral outline and label on
+/// paper, for the one place a page's main action removes something.
+pub(crate) fn danger_button(label: impl Into<String>) -> Element {
+	let label = label.into();
+	Pressable(label.clone())
+		.class(BODY)
+		.class("min-h-11 min-w-11 justify-center self-start rounded-lg border-2 px-4")
+		.class(tone_class("border", crate::theme::CORAL.pen))
+		.class(crate::theme::BG_PAPER)
+		.child(
+			Text(label)
+				.class("text-base font-bold")
 				.class(tone_class("text", crate::theme::CORAL.pen)),
 		)
 }
@@ -417,14 +431,12 @@ pub(crate) fn section_heading(label: &str) -> Element {
 /// hand leaves on what matters, and an ink rule beneath. Long figures step
 /// down a size so they stay on one line on a phone.
 pub(crate) fn headline(label: &str, figure: &str) -> Element {
-	let marked = WiredHighlight::builder()
-		.theme(OPENBUDGET)
-		.kind(HighlightKind::Marker)
-		.color(BALLPOINT_MIST)
-		.seed(23)
-		.class("self-start")
-		.children(Fragment::new().with(Heading(2, label).class("text-base").class(DISPLAY)))
-		.build();
+	// The label is a quiet heading: a marker stroke behind it read as a
+	// text selection, and the figure under it is what the eye should find.
+	let marked = Heading(2, label)
+		.class("self-start text-base")
+		.class(DISPLAY)
+		.class(crate::theme::TEXT_INK_2);
 	headline_parts(
 		marked,
 		Text(figure.to_owned())
@@ -834,17 +846,14 @@ pub(crate) fn previews(hue: crate::theme::Hue, previews: &[Preview]) -> Element 
 		.collect();
 	let cards = previews.iter().enumerate().map(|(index, (icon, name, line))| {
 		let tint = others[(index * 2 + 1) % others.len()];
-		let (wash, pen) = tint.badge();
-		View()
-			.class("min-w-0 flex-row items-start gap-3 rounded-xl border-2 px-4 py-3 min-[900px]:flex-1")
-			.class(BORDER_RULE)
-			.class(BG_PAPER)
+		let face = View()
+			.class("w-full flex-row items-start gap-3 px-4 py-3")
 			.child(
 				View()
 					.class("size-10 shrink-0 items-center justify-center rounded-xl")
-					.class(tone_class("bg", wash))
+					.class(BG_PAPER)
 					.aria_hidden(true)
-					.child(icon.draw("size-5", pen)),
+					.child(icon.draw("size-5", tint.pen)),
 			)
 			.child(
 				View()
@@ -856,7 +865,17 @@ pub(crate) fn previews(hue: crate::theme::Hue, previews: &[Preview]) -> Element 
 							.class(crate::theme::LARGE_LEADING)
 							.class(TEXT_INK_2),
 					),
-			)
+			);
+		// Drawn cards like the rest of the screen; side by side they share
+		// one height.
+		let seed = 91 + index as i64;
+		View()
+			.class("min-w-0 min-[900px]:flex-1")
+			.child(if crate::navigation::full_sidebar_width() {
+				crate::components::sketch::tall_sticker(tint, seed, face)
+			} else {
+				crate::components::sketch::sticker(tint, seed, face)
+			})
 	});
 	View()
 		.class("w-full max-w-4xl gap-3")
@@ -865,7 +884,7 @@ pub(crate) fn previews(hue: crate::theme::Hue, previews: &[Preview]) -> Element 
 				.class("text-sm font-bold tracking-wide")
 				.class(TEXT_INK_2),
 		)
-		.child(View().class("gap-3 min-[900px]:flex-row").children(cards))
+		.child(View().class("gap-4 min-[900px]:flex-row min-[900px]:items-stretch").children(cards))
 }
 
 /// A choice drawn as a sticker card in its name's hue: a badge with `icon`,
