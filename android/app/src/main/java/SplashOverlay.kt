@@ -10,6 +10,7 @@ import android.graphics.drawable.Animatable
 import android.graphics.drawable.ColorDrawable
 import android.os.Build
 import android.os.SystemClock
+import android.view.Choreographer
 import android.view.Gravity
 import android.view.View
 import android.view.ViewAnimationUtils
@@ -74,6 +75,7 @@ internal class SplashOverlay private constructor(
     private var appStarted = false
     private var appReady = false
     private var leaving = false
+    private var barsReleased = false
 
     init {
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
@@ -117,28 +119,40 @@ internal class SplashOverlay private constructor(
         super.onDetachedFromWindow()
     }
 
-    /** The guest's first screen is on its way: let it draw, and let Nest finish. */
+    /**
+     * The guest's first screen is on its way. Nest finishes, and the screen's
+     * first draws go by: they hold up every frame, so the closing circle would
+     * be skipped along with them.
+     */
     private fun ready() {
         if (appReady) return
         appReady = true
-        val remaining = if (animated) startedAt + COMPLETE_MS - SystemClock.uptimeMillis() else 0L
-        postDelayed(::leave, remaining.coerceAtLeast(SETTLE_MS))
+        val now = SystemClock.uptimeMillis()
+        val complete = if (animated) maxOf(startedAt + COMPLETE_MS, now) else now
+        val frames = Choreographer.getInstance()
+        frames.postFrameCallback(
+            object : Choreographer.FrameCallback {
+                private var last = 0L
+                private var steady = 0
+
+                override fun doFrame(at: Long) {
+                    steady = if (last != 0L && at - last < STEADY_NS) steady + 1 else 0
+                    last = at
+                    val time = SystemClock.uptimeMillis()
+                    val settled = steady >= STEADY_FRAMES || time >= complete + SETTLE_MS
+                    if (time >= complete && settled) leave() else if (!leaving) frames.postFrameCallback(this)
+                }
+            },
+        )
     }
 
     /** The ground closes around Nest, who is left on the app for a moment and then gone. */
     private fun leave() {
         if (leaving || !isAttachedToWindow) return
         leaving = true
-        val release = {
-            viewTreeObserver.removeOnPreDrawListener(hold)
-            bars.release((app?.background as? ColorDrawable)?.color)
-        }
         isClickable = false
-        if (!ValueAnimator.areAnimatorsEnabled()) {
-            release()
-            return remove()
-        }
-        postDelayed(release, UNCOVERED_MS)
+        if (!ValueAnimator.areAnimatorsEnabled()) return remove()
+        postDelayed(::releaseBars, UNCOVERED_MS)
 
         val lifted = if (animated) NEST_RISE_DP * density else 0f
         val x = width / 2f
@@ -174,11 +188,21 @@ internal class SplashOverlay private constructor(
             }
     }
 
+    private fun releaseBars() {
+        if (barsReleased) return
+        barsReleased = true
+        viewTreeObserver.removeOnPreDrawListener(hold)
+        bars.release((app?.background as? ColorDrawable)?.color)
+    }
+
     private fun remove() {
         (nest.drawable as? Animatable)?.stop()
         (word.drawable as? Animatable)?.stop()
         // The parent may be laying out or drawing.
-        post { (parent as? ViewGroup)?.removeView(this) }
+        post {
+            releaseBars()
+            (parent as? ViewGroup)?.removeView(this)
+        }
     }
 
     /** What the guest calls, once, when a real screen has replaced its loading one. */
@@ -206,7 +230,13 @@ internal class SplashOverlay private constructor(
         private const val NEST_RISE_DP = 23.04f
 
         private const val COMPLETE_MS = 1040L
-        private const val SETTLE_MS = 50L
+
+        /** Frames this close together, this many in a row, mean the first draws are over. */
+        private const val STEADY_NS = 40_000_000L
+        private const val STEADY_FRAMES = 3
+
+        /** How long to wait for them on a phone that never gets there. */
+        private const val SETTLE_MS = 1_000L
         private const val PATIENCE_MS = 8_000L
 
         /** How long to wait for the system's launch screen when it never says it has gone. */
