@@ -1,12 +1,11 @@
 //! Account settings: who is signed in, exporting every budget the account
 //! owns, and the way to delete the account.
 //!
-//! Profile, login method and two-step changes are shown as unavailable, as
-//! the earlier app showed them. The export is built by the server for each
-//! request from a short-lived link: the web build downloads it, and a
-//! native build opens it in the browser to save.
+//! The password is changed through the emailed-code flow the sign-in pages
+//! use. The export is built by the server for each request from a
+//! short-lived link: the web build downloads it, and a native build opens
+//! it in the browser to save.
 
-use leptoskit::native::Keyboard;
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
 use leptoskit_router::Route;
@@ -18,15 +17,17 @@ use super::index::More;
 use crate::components::calm;
 use crate::components::calm::Unavailable;
 use crate::components::sketch::SketchButton;
-use crate::components::sketch::labeled_editor;
+use crate::components::sketch::sticker;
 use crate::navigation;
 use crate::remember_keyed;
 use crate::routes::Login;
 use crate::routes::Navigation;
+use crate::routes::ResetPassword;
 use crate::routes::Route as AppRoute;
 use crate::services::session;
 use crate::services::tasks;
 use crate::theme::GUTTER;
+use leptoskit_skribble::ink::tone_class;
 
 #[derive(Route, Clone, Debug, PartialEq)]
 pub struct AccountSettings {
@@ -83,21 +84,15 @@ pub fn Page(route: &AccountSettings, navigation: &Navigation) -> Element {
 	let header = View()
 		.class("w-full gap-1.5")
 		.child(back.class("self-start"))
-		.child(calm::title(En.account_life_settings_title()))
-		.child(
-			Text(En.account_life_read_only_notice())
-				.class("max-w-2xl text-base")
-				.class(crate::theme::TEXT_INK_2),
-		);
+		.child(calm::title(En.account_life_settings_title()));
 
 	View().class("h-full w-full").child(
 		ScrollView().class("h-full w-full shrink-0").child(
 			calm::column("max-w-[44rem]")
 				.class("gap-8 pb-6")
 				.child(header)
-				.child(profile(&session))
-				.child(login_methods())
-				.child(two_step())
+				.child(identity(&session))
+				.child(password(navigation))
 				.child(export_section(&session, route, navigation, export))
 				.child(delete_section(&session, route, navigation)),
 		),
@@ -118,49 +113,59 @@ fn note(text: &str) -> Element {
 		.class(crate::theme::TEXT_INK_2)
 }
 
-fn profile(session: &session::Session) -> Element {
-	let unavailable = Some(En.account_life_unavailable());
-	let first_name = TextInput()
-		.keyboard(Keyboard::Text)
-		.value(String::new())
-		.placeholder(En.account_life_unavailable())
-		.unavailable(unavailable);
-	section(En.account_life_profile_title())
-		.children(session.email().map(|email| {
+/// Who is signed in, on a grape sticker with the email's first letter as a
+/// monogram.
+fn identity(session: &session::Session) -> Element {
+	let email = session.email().unwrap_or_default();
+	let initial = email
+		.chars()
+		.next()
+		.map(|c| c.to_uppercase().to_string())
+		.unwrap_or_default();
+	let (fill, ink) = crate::theme::GRAPE.badge();
+	let face = View()
+		.role(Role::Group)
+		.aria_label(format!("{}: {email}", En.account_life_signed_in_as()))
+		.class("w-full flex-row items-center gap-4 px-4 py-4")
+		.child(
 			View()
-				.class("gap-0.5")
-				.aria_label(format!("{}: {email}", En.account_life_signed_in_as()))
-				.child(Text(En.account_life_signed_in_as()).class("text-sm font-semibold"))
-				.child(Text(email).class("text-base"))
-		}))
-		.child(labeled_editor(En.account_life_first_name(), first_name, 23))
-		.child(
-			SketchButton(En.account_life_save_unavailable())
-				.class("self-start min-[600px]:w-auto")
-				.unavailable(unavailable),
+				.aria_hidden(true)
+				.class("h-14 w-14 shrink-0 items-center justify-center rounded-xl")
+				.class(tone_class("bg", fill))
+				.child(
+					Text(initial)
+						.class(crate::theme::FIGURES)
+						.class("text-2xl")
+						.class(tone_class("text", ink)),
+				),
 		)
+		.child(
+			View()
+				.class("min-w-0 flex-1 gap-0.5")
+				.child(
+					Text(En.account_life_signed_in_as())
+						.class("text-sm font-semibold")
+						.class(crate::theme::TEXT_INK_2),
+				)
+				.child(Text(email).class("w-full text-lg font-bold"))
+				.child(
+					Text(En.account_life_sign_in_method())
+						.class("text-sm")
+						.class(crate::theme::TEXT_INK_2),
+				),
+		);
+	sticker(crate::theme::GRAPE, 41, face)
 }
 
-fn login_methods() -> Element {
-	section(En.account_life_login_methods_title())
-		.child(Text(En.account_life_email_password()).class("text-base font-semibold"))
+fn password(navigation: &Navigation) -> Element {
+	let navigation = navigation.clone();
+	section(En.account_life_password_title())
+		.child(note(En.account_life_password_body()))
 		.child(
-			SketchButton(En.account_life_change_email_password())
+			SketchButton(En.account_life_change_password())
 				.class("self-start min-[600px]:w-auto")
-				.unavailable(Some(En.account_life_unavailable())),
+				.on_press(move || navigation.navigate(ResetPassword)),
 		)
-		.child(note(En.account_life_providers_unavailable()))
-}
-
-fn two_step() -> Element {
-	section(En.account_life_two_step_title())
-		.child(note(En.account_life_two_step_body()))
-		.child(
-			SketchButton(En.account_life_set_up())
-				.class("self-start min-[600px]:w-auto")
-				.unavailable(Some(En.account_life_currently_unavailable())),
-		)
-		.child(note(En.account_life_currently_unavailable()))
 }
 
 fn export_section(
@@ -234,18 +239,21 @@ fn delete_section(session: &session::Session, route: &AccountSettings, navigatio
 		let entity_id = route.entity_id.clone();
 		move || navigation.navigate(DeleteAccount::new(entity_id.clone()))
 	};
-	section(En.account_life_delete_title())
+	let face = View()
+		.role(Role::Group)
+		.aria_label(En.account_life_delete_title().to_owned())
+		.class("w-full gap-2 px-4 py-4")
+		.child(
+			Text(En.account_life_delete_title())
+				.class("text-lg font-bold")
+				.class(crate::theme::TEXT_OVERSPENT_PEN),
+		)
 		.child(note(En.account_life_delete_body()))
 		.child(note(En.account_life_delete_next()))
 		.child(
-			Pressable(En.account_life_delete_title())
-				.class("self-start min-h-11 min-w-11 justify-center rounded-lg px-2")
-				.class(crate::theme::HOVER_BG_MIST)
-				.child(
-					Text(En.account_life_delete_title())
-						.class("text-base font-semibold")
-						.class(crate::theme::TEXT_OVERSPENT_PEN),
-				)
+			SketchButton(En.account_life_delete_title())
+				.class("self-start min-[600px]:w-auto")
 				.on_press(open),
-		)
+		);
+	sticker(crate::theme::CORAL, 43, face)
 }

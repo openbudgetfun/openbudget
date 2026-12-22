@@ -54,7 +54,7 @@ fn start() -> Value {
 			},
 			{
 				"id": "footballer", "title": "Play professional football",
-				"question": "What if I was a professional footballer?",
+				"question": "What if I were a professional footballer?",
 				"inputs": [field("level", "Where you play", "choice", 0, json!([
 					{"id": "leagueTwo", "label": "League Two (average)", "amountMinor": 10_400_000,
 					 "referenceMinor": 10_400_000, "referenceCurrencyCode": "GBP",

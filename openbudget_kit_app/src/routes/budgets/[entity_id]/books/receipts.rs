@@ -77,6 +77,18 @@ fn rows(state: &BooksState) -> Vec<Row> {
 		.collect()
 }
 
+/// Whether a posted entry is one that keeps a receipt. Opening balances
+/// carry no paperwork of their own; reversals point at the entry they undo;
+/// money coming in has an invoice, and a move between bank accounts has
+/// nothing to keep. New entry counts with the same rule, so both screens
+/// give the same number.
+pub(crate) fn asks_for_receipt(journal: &Journal) -> bool {
+	journal.status == "posted"
+		&& journal.reversal_of_journal_id.is_none()
+		&& journal.source != "opening"
+		&& journal.receipt_expected != Some(false)
+}
+
 /// Posted entries whose receipts were read and came back empty, newest
 /// first: what an accountant would ask for next. Reversals copy an entry
 /// that may hold one already, so they are left out.
@@ -84,16 +96,7 @@ fn waiting(state: &BooksState) -> Vec<Journal> {
 	state
 		.journals
 		.iter()
-		// Opening balances carry no paperwork of their own; reversals point
-		// at the entry they undo.
-		.filter(|journal| {
-			journal.status == "posted"
-				&& journal.reversal_of_journal_id.is_none()
-				&& journal.source != "opening"
-				// Money coming in has an invoice, and a move between bank
-				// accounts has nothing to keep.
-				&& journal.receipt_expected != Some(false)
-		})
+		.filter(|journal| asks_for_receipt(journal))
 		.filter(|journal| {
 			journal
 				.id
