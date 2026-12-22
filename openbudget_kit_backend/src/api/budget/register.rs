@@ -313,7 +313,11 @@ impl Register {
 		let bulk = matches!(m, "setStatus" | "bulkSetStatus" | "setFlag");
 		let read = matches!(
 			m,
-			"get" | "list" | "findDuplicates" | "findMatchingEnvelope" | "lastUsedEnvelopeId" | "suggest"
+			"get"
+				| "list" | "findDuplicates"
+				| "findMatchingEnvelope"
+				| "lastUsedEnvelopeId"
+				| "suggest" | "stats"
 		);
 		match (endpoint, m) {
 			("transaction", "list") => ids.push(id(v.get("query").unwrap_or(v), "entityId")?),
@@ -510,7 +514,7 @@ pub(super) async fn dispatch(
 				| "reconcile"
 		) | (
 			"payee",
-			"create" | "update" | "delete" | "list" | "get" | "lastUsedEnvelopeId" | "merge"
+			"create" | "update" | "delete" | "list" | "get" | "lastUsedEnvelopeId" | "merge" | "stats"
 		) | (
 			"transactionRule",
 			"create" | "update" | "delete" | "list" | "get" | "findMatchingEnvelope" | "upsert"
