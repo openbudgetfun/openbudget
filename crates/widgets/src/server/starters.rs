@@ -151,7 +151,7 @@ pub const STARTERS: &[Starter] = &[
 <Var name="changes" value={{}} />
 
 <Row equal align="stretch">
-<Stat label="Ready to assign" value={month.readyToAssign} format="money" />
+<Stat label="Ready to assign" value={month.readyToAssign} format="money" caption={len(keys(changes)) == 0 ? "this month" : "before these changes"} />
 <Stat label="Changed" value={len(keys(changes))} caption={len(keys(changes)) == 1 ? "envelope" : "envelopes"} />
 </Row>
 
