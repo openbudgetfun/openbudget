@@ -166,6 +166,21 @@ async fn ask(home: &Home, request: &str, before: Option<&Value>, want: &Want) ->
 	}
 }
 
+/// The list itself, without a model: it asks for things that exist.
+#[test]
+fn what_is_wanted_is_in_the_guide() {
+	let guide = openbudget_widgets::server::guide(None);
+	for (request, want) in REQUESTS {
+		let Want::Widget(sources, changes) = want else {
+			continue;
+		};
+		for name in sources.iter().chain(*changes) {
+			assert!(guide.contains(name), "{request}: no {name}");
+		}
+	}
+}
+
+/// CI runs ignored tests too and has no key, so without one nothing is asked.
 #[test]
 #[ignore = "asks a real model, with a key from the environment"]
 fn the_model_writes_what_people_describe() {
@@ -173,7 +188,8 @@ fn the_model_writes_what_people_describe() {
 		.iter()
 		.find_map(|name| std::env::var(name).ok())
 	else {
-		panic!("set OPENCODE_ZEN_API_KEY to ask the real model");
+		eprintln!("Nothing asked: set OPENCODE_ZEN_API_KEY to ask the real model.");
+		return;
 	};
 	big_stack(async || {
 		let home = Home::asking(&key).await.filled().await;
