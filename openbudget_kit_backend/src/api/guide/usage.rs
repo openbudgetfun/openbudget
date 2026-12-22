@@ -248,13 +248,13 @@ pub async fn require_chat_allowance(db: &Db, user_id: Id<AuthAccount>, entitleme
 pub async fn record_byo(
 	db: &Db,
 	user_id: Id<AuthAccount>,
-	conversation_id: Id<AgentConversation>,
+	conversation_id: Option<Id<AgentConversation>>,
 	model: &str,
 	usage: CompletionUsage,
 ) -> Result<AgentUsageRecord, ApiError> {
 	Ok(NewAgentUsageRecord {
 		user_id,
-		conversation_id: Some(conversation_id),
+		conversation_id,
 		provider: "byo".to_owned(),
 		model: model.to_owned(),
 		prompt_tokens: usage.prompt_tokens,

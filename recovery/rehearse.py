@@ -118,6 +118,8 @@ def inventory(db, socket_dir, name, *, loaded=False, before_start=None):
     native_names.update({"object_blob", "spending_cut_target", "purchase_decision", "purchase_reference",
                          "budget_change", "budget_month_change", "budget_revision", "billing_event", "stripe_checkout", "solana_billing_payment",
                          "agent_connection_budget", "agent_connect_handoff",
+                         "widget", "widget_revision", "widget_edit", "dashboard",
+                         "gallery_listing", "gallery_report", "gallery_block",
                          "email_code", "email_code_guess", "apple_notice"})
     snapshot = Path(socket_dir) / f"{name}.json"
     schema = json.loads(snapshot.read_text())

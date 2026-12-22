@@ -4309,6 +4309,199 @@
       "level": "propose"
     },
     {
+      "name": "list_widgets",
+      "title": "List your widgets",
+      "description": "List the widgets the person keeps in a budget, or read one in full with widgetId. Widgets added from the gallery are only counted: other people wrote them.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "entityId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The budget it is for."
+          },
+          "widgetId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Read this widget in full, with its revision."
+          }
+        },
+        "required": [
+          "entityId"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "List your widgets",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "openbudget.read"
+          ]
+        }
+      ],
+      "level": "read"
+    },
+    {
+      "name": "create_widget",
+      "title": "Create a widget",
+      "description": "Only when the person asks for something to keep in OpenBudget. Create an interactive widget and put it on one of their dashboards. Read get_widget_guide first. It reads their figures itself, so put none in it, and its buttons change nothing until the person confirms in OpenBudget.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "entityId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The budget it is for."
+          },
+          "widget": {
+            "type": "object",
+            "description": "The whole widget, as get_widget_guide describes it: title, summary, source, queries and settings.",
+            "properties": {
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 60
+              },
+              "summary": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "source": {
+                "type": "string",
+                "maxLength": 16384
+              },
+              "queries": {
+                "type": "object"
+              },
+              "settings": {
+                "type": "array",
+                "maxItems": 6,
+                "items": {
+                  "type": "object"
+                }
+              }
+            },
+            "required": [
+              "title",
+              "source"
+            ],
+            "additionalProperties": false
+          },
+          "dashboardId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "A dashboard to put it on; the first when omitted."
+          }
+        },
+        "required": [
+          "entityId",
+          "widget"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Create a widget",
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      },
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "openbudget.read",
+            "openbudget.propose"
+          ]
+        }
+      ],
+      "level": "propose"
+    },
+    {
+      "name": "update_widget",
+      "title": "Change a widget",
+      "description": "Only when the person asks. Replace one of their widgets with a changed version. Read it with list_widgets first and pass its revision. The earlier version is kept, so the person can go back to it.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "widgetId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The widget to change."
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "The revision you read."
+          },
+          "widget": {
+            "type": "object",
+            "description": "The whole widget, as get_widget_guide describes it: title, summary, source, queries and settings.",
+            "properties": {
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 60
+              },
+              "summary": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "source": {
+                "type": "string",
+                "maxLength": 16384
+              },
+              "queries": {
+                "type": "object"
+              },
+              "settings": {
+                "type": "array",
+                "maxItems": 6,
+                "items": {
+                  "type": "object"
+                }
+              }
+            },
+            "required": [
+              "title",
+              "source"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "widgetId",
+          "revision",
+          "widget"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Change a widget",
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      },
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "openbudget.read",
+            "openbudget.propose"
+          ]
+        }
+      ],
+      "level": "propose"
+    },
+    {
       "name": "show_view",
       "title": "Show a view",
       "description": "Show the person an interface you write: figures, charts, tables, cards and what-ifs they can adjust with sliders and buttons. Claude, ChatGPT, Gemini and Grok show it inside the chat; every view is also saved for 90 days and opens in OpenBudget at the returned url, so share that link too. Read get_view_guide first for the language. Put figures from other tools in data (minor units divided into major units) and read them in the document, and pass symbol=\"£\" (the budget currency symbol) to every money format. Problems in the document come back in the result to fix.",

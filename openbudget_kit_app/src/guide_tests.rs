@@ -907,3 +907,156 @@ async fn unavailable_private_mode_status_keeps_standard_guide_working() {
 		})
 		.await;
 }
+
+fn widget_view(entity: &str) -> Value {
+	use crate::widgets_tests::mover;
+	use crate::widgets_tests::permissions;
+	json!({
+		"version": 1, "dataset": "widget", "source": {"type": "budget_widget", "entityId": entity},
+		"spec": mover(), "permissions": permissions(), "textFallback": "Moves money to one envelope.",
+		"documentTrust": "model",
+	})
+}
+
+/// Asks for a widget and opens the reply that carries one.
+async fn with_widget(api: &mut Fixture) -> (WidgetTester, Navigation) {
+	let (mut tester, navigation) = ready(api, false).await;
+	resize(&mut tester, 390.0, 2600.0);
+	tester.tap(&button("What’s overspent?")).unwrap();
+	tester.tap(&button("Send")).unwrap();
+	api.next().await.reply(turn(
+		"c2",
+		&["make_widget"],
+		"Here is a widget.",
+		Some(json!([widget_view("studio")])),
+	));
+	// The reply brings its widget, which reads its own figures. The reads
+	// that follow any turn come beside it, in either order.
+	loop {
+		crate::widgets_tests::settle(&mut tester).await;
+		let request = api.next().await;
+		match request.path.as_str() {
+			"widget/getFigures" => {
+				assert_eq!(request.body["entityId"], "studio");
+				assert_eq!(request.body["spec"], json!(crate::widgets_tests::mover()));
+				request.reply(crate::widgets_tests::figures(12.5));
+				break;
+			}
+			"agent/getUsage" => request.reply(usage()),
+			_ => request.reply(json!([])),
+		}
+	}
+	wait_for(&mut tester, "£12.50").await;
+	(tester, navigation)
+}
+
+/// The next request that is about widgets; the guide's own reads and the
+/// sidebar's are answered on the way.
+async fn next_widget(api: &mut Fixture, tester: &mut WidgetTester) -> Request {
+	loop {
+		crate::widgets_tests::settle(tester).await;
+		let request = api.next().await;
+		if request.path.starts_with("widget/") || request.path.starts_with("dashboard/") {
+			return request;
+		}
+		match request.path.as_str() {
+			"agent/getUsage" => request.reply(usage()),
+			_ => request.reply(json!([])),
+		}
+	}
+}
+
+#[tokio::test]
+async fn a_widget_in_a_reply_is_used_there_and_kept_from_there() {
+	LocalSet::new()
+		.run_until(async {
+			let mut api = Fixture::new().await;
+			let (mut tester, _) = with_widget(&mut api).await;
+			tester.find(&Finder::text("Made a widget")).unwrap();
+			assert_accessible(&tester, "a widget in a reply");
+
+			// Its button asks first, as everywhere.
+			press(&mut tester, &button("Move £20")).await;
+			let preview = next_widget(&mut api, &mut tester).await;
+			assert_eq!(preview.path, "widget/previewEdit");
+			assert_eq!(preview.body["entityId"], "studio");
+			assert_eq!(preview.body["action"], "move_money");
+			preview.reply(json!({
+				"id": "edit-1", "title": "Move £20.00 from Savings to Groceries",
+				"changes": [{"label": "Groceries", "before": "£12.50", "after": "£32.50"}], "warnings": [],
+			}));
+			wait_for(&mut tester, "Move £20.00 from Savings to Groceries").await;
+			press(&mut tester, &Finder::test_id("widget-confirm-yes")).await;
+			let confirm = next_widget(&mut api, &mut tester).await;
+			assert_eq!((confirm.path.as_str(), &confirm.body), ("widget/confirmEdit", &json!({"editId": "edit-1"})));
+			confirm.reply(json!("Moved £20.00 from Savings to Groceries."));
+			let again = next_widget(&mut api, &mut tester).await;
+			assert_eq!(again.path, "widget/getFigures");
+			again.reply(crate::widgets_tests::figures(32.5));
+			wait_for(&mut tester, "£32.50").await;
+
+			// Its question lands in this conversation's own message box.
+			press(&mut tester, &button("Ask why")).await;
+			tester.pump();
+			assert!(tester.describe().contains("Why is it low?"));
+
+			press(&mut tester, &Finder::test_id("guide-widget-keep")).await;
+			let save = next_widget(&mut api, &mut tester).await;
+			assert_eq!(save.path, "widget/save");
+			assert!(save.body.get("widgetId").is_none());
+			save.reply(crate::widgets_tests::saved("w-9", &crate::widgets_tests::mover()));
+			let place = next_widget(&mut api, &mut tester).await;
+			assert_eq!((place.path.as_str(), &place.body["widgetId"]), ("dashboard/place", &json!("w-9")));
+			place.reply(json!({"id": "dash-1", "title": "Weekly look", "items": [{"widgetId": "w-9", "width": "half"}]}));
+			wait_for(&mut tester, "Kept on Weekly look.").await;
+			absent(&tester, &Finder::test_id("guide-widget-keep"));
+		})
+		.await;
+}
+
+#[tokio::test]
+async fn changing_a_widget_from_a_reply_opens_it_where_widgets_are_made() {
+	LocalSet::new()
+		.run_until(async {
+			let mut api = Fixture::new().await;
+			let (mut tester, navigation) = with_widget(&mut api).await;
+			press(&mut tester, &button("Change this widget")).await;
+			assert_eq!(
+				navigation.current(),
+				crate::routes::Route::Widget(crate::routes::Widget::describe("studio", None))
+			);
+			wait_for(&mut tester, "£12.50").await;
+			tester
+				.find(&Finder::test_id("widget-save"))
+				.expect("it can be kept from there");
+		})
+		.await;
+}
+
+/// A reply from another budget, or one whose widget is not what the builder
+/// makes, shows its words and no widget.
+#[test]
+fn a_widget_view_that_does_not_fit_is_dropped() {
+	use crate::components::assistant_view::ViewContext;
+	use crate::components::assistant_view::validate;
+	let context = ViewContext {
+		entity_id: "studio".into(),
+		currency: "GBP".into(),
+	};
+	assert!(validate(&widget_view("studio"), &context).is_some());
+	assert!(validate(&widget_view("elsewhere"), &context).is_none());
+	for (at, value) in [
+		("/documentTrust", json!("server")),
+		("/source/type", json!("budget_month")),
+		("/spec/title", json!("x".repeat(61))),
+		("/spec/title", json!("  ")),
+		("/spec/source", json!("x".repeat(17_000))),
+		("/spec", json!("<Button>")),
+		("/permissions", json!(null)),
+		("/version", json!(2)),
+	] {
+		let mut view = widget_view("studio");
+		*view.pointer_mut(at).unwrap() = value;
+		assert!(validate(&view, &context).is_none(), "{at}");
+	}
+}

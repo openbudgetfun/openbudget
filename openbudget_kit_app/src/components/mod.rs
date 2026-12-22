@@ -49,5 +49,6 @@ pub(crate) mod reflect_worth;
 pub(crate) mod sketch;
 #[cfg(all(target_arch = "wasm32", feature = "web"))]
 pub(crate) mod view_host;
+pub(crate) mod widgets;
 pub(crate) mod widths;
 pub(crate) mod tax;

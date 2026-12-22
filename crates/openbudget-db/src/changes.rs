@@ -147,6 +147,10 @@ pub const EXEMPT: &[(&str, &str)] = &[
 	("budget_change", "the notes themselves"),
 	("budget_month_change", "the notes of which months moved"),
 	("budget_revision", "the counters themselves"),
+	("dashboard", "private to the person who arranged it"),
+	("widget", "private to the person who keeps it, and it holds no figures"),
+	("widget_edit", "a question to one person; what they confirm is noted by the table it changes"),
+	("widget_revision", "how a private widget was before a change"),
 ];
 
 /// Every (area, table, parent, key). An empty parent means `key` is the

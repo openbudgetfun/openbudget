@@ -37,8 +37,8 @@
     "codec_budget_month_lkw_us": 56.8,
     "codec_tx_500_lkw_us": 1130.0,
     "money_budget_amount_1k_us": 320.0,
-    "wasm_raw_bytes": 9535831,
-    "wasm_gzip_bytes": 2793146,
-    "server_bin_bytes": 49430920
+    "wasm_raw_bytes": 10161460,
+    "wasm_gzip_bytes": 2937470,
+    "server_bin_bytes": 51491080
   }
 }

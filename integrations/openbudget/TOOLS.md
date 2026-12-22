@@ -45,6 +45,7 @@ Every tool carries MCP annotations (`readOnlyHint`, `destructiveHint`,
 | `list_purchase_decisions` | List private purchase decisions | Read only | read |
 | `list_recurring` | List scheduled transactions | Read only | read |
 | `list_tax_categories` | List tax categories | Read only | read |
+| `list_widgets` | List your widgets | Read only | read |
 | `plan_car_purchase` | plan_car_purchase | Read only | read |
 | `plan_goal` | plan_goal | Read only | read |
 | `plan_home_purchase` | plan_home_purchase | Read only | read |
@@ -54,6 +55,7 @@ Every tool carries MCP annotations (`readOnlyHint`, `destructiveHint`,
 | `search_knowledge` | Search OpenBudget knowledge | Read only | read |
 | `search_transactions` | Search transactions | Read only | read |
 | `show_view` | Show a view | Read only | read |
+| `create_widget` | Create a widget | Suggest changes | write |
 | `dismiss_proposal` | Dismiss a suggested change | Suggest changes | write |
 | `propose_envelope_tax_category` | Suggest an envelope's tax category | Suggest changes | write |
 | `propose_move_money` | Suggest moving money | Suggest changes | write |
@@ -63,6 +65,7 @@ Every tool carries MCP annotations (`readOnlyHint`, `destructiveHint`,
 | `propose_transaction_tax_category` | Suggest a tax category | Suggest changes | write |
 | `save_project` | Save private project | Suggest changes | write |
 | `save_purchase_decision` | Save a private purchase decision | Suggest changes | write |
+| `update_widget` | Change a widget | Suggest changes | write |
 | `apply_proposal` | Apply a suggested change | Full control | write |
 | `assign_money` | Assign money to envelopes | Full control | write |
 | `close_account` | Close an account | Full control | write |

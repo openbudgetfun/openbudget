@@ -198,6 +198,7 @@ impl Mcp {
 		builder = builder
 			.agent_ui(&widget)
 			.tool(views::guide_tool())
+			.tool(views::widget_guide_tool())
 			.resource(views::guide_resource());
 		for tool in catalog::tools(&gateway, &widget) {
 			builder = builder.tool(tool);
@@ -240,6 +241,9 @@ fn guide() -> Guide {
 			 For dated cash or a staged purchase, use `project_baseline` and `forecast_project`. \
 			 Reopen by projectId. Only call `save_project` on request. For exact sourced offers, use `list_purchase_decisions` and `compare_purchase`. Keep unknown charges missing and terms unverified. Only call `save_purchase_decision` on request. Select schedules and confirm payments in the app. \
 			 `imagine_future` draws its own view. Always give the person the view's link.\n\
+			 - When the person wants something to keep and use in OpenBudget, such as a dashboard, a tracker or a button that \
+			 does something, read `get_widget_guide` once, then call `create_widget`. Its buttons ask the person first; \
+			 creating one changes no money.\n\
 			 - OpenBudget never connects to email or reads inboxes; when reviewing spending cuts \
 			 (`review_spending_cuts` or prompt `cut_spending`), cross-check returned `emailSearchTerms` \
 			 and `suggestedEmailQueries` on the client side only if the user's AI app has inbox access.",

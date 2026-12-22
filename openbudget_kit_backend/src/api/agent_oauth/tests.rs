@@ -679,6 +679,7 @@ async fn fixtures(world: &World, token: &str, entity: Id<Entity>, tag: &str) -> 
 		result
 			.get("id")
 			.or_else(|| result.get("proposalId"))
+			.or_else(|| result.get("widgetId"))
 			.cloned()
 			.unwrap_or_else(|| panic!("{name} gave no id: {text}"))
 	};
@@ -731,6 +732,11 @@ async fn fixtures(world: &World, token: &str, entity: Id<Entity>, tag: &str) -> 
 	let propose = json!({"entityId": e, "fromEnvelopeId": envelope, "toEnvelopeId": envelope2, "amountMinor": 100, "month": month, "reason": format!("Move {tag}")});
 	let proposal = make("propose_move_money", propose.clone()).await;
 	let proposal2 = make("propose_move_money", propose).await;
+	let widget = make(
+		"create_widget",
+		json!({"entityId": e, "widget": {"title": format!("Card {tag}"), "source": "<Text>Hello</Text>"}}),
+	)
+	.await;
 	for (key, value) in [
 		("account", account),
 		("account2", account2),
@@ -743,6 +749,7 @@ async fn fixtures(world: &World, token: &str, entity: Id<Entity>, tag: &str) -> 
 		("recurring", recurring),
 		("proposal", proposal),
 		("proposal2", proposal2),
+		("widget", widget),
 	] {
 		f.insert(key.into(), value);
 	}
@@ -767,6 +774,7 @@ fn fill(template: &Value, f: &serde_json::Map<String, Value>) -> Value {
 /// Arguments for every tool in the catalog, against one budget's fixtures.
 /// A tool missing here fails the reach test.
 fn tool_arguments() -> std::collections::BTreeMap<&'static str, Value> {
+	let widget = json!({"title": "Card", "source": "<Text>Hello</Text>"});
 	let offer = json!({
 		"productId": "p1", "product": "Laptop", "variantId": "v1", "model": "M1", "size": "14in",
 		"colour": "Grey", "spec": "16GB", "offerId": "o1", "seller": "Shop",
@@ -889,6 +897,9 @@ fn tool_arguments() -> std::collections::BTreeMap<&'static str, Value> {
 			"forecast_what_if",
 			json!({"entityId": "{entity}", "scenarios": [{"label": "Win", "events": [{"label": "Prize", "kind": "oneOff", "amountMinor": 1000}]}]}),
 		),
+		("list_widgets", json!({"entityId": "{entity}"})),
+		("create_widget", json!({"entityId": "{entity}", "widget": widget.clone()})),
+		("update_widget", json!({"widgetId": "{widget}", "revision": 1, "widget": widget})),
 		("review_spending_cuts", json!({"entityId": "{entity}"})),
 		("propose_set_spending_cut_target", json!({"entityId": "{entity}", "monthlyTargetMinor": 5000})),
 		("set_spending_cut_target", json!({"entityId": "{entity}", "monthlyTargetMinor": 5000})),
