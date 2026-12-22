@@ -63,6 +63,18 @@ pub(crate) async fn call<T: DeserializeOwned + 'static>(
 	method: &'static str,
 	args: Value,
 ) -> Result<T, Refusal> {
+	let answer = ask(session, endpoint, method, args).await?;
+	T::deserialize(answer).map_err(|_| Refusal::Failed(Failure::Unknown))
+}
+
+/// The request itself, compiled once for every kind of answer: a copy for
+/// each would be a good part of what the browser downloads for widgets.
+async fn ask(
+	session: &Session,
+	endpoint: &'static str,
+	method: &'static str,
+	args: Value,
+) -> Result<Value, Refusal> {
 	let answer = session
 		.request(move |client, token| {
 			let args = args.clone();
