@@ -141,12 +141,13 @@ pub(crate) fn closes_on_escape(
 }
 
 /// A quiet action with a 44-point touch target and unmistakable ballpoint
-/// interactive affordance.
+/// interactive affordance. Its padding bleeds into the margin, so its words
+/// line up with the text around it while the hover wash keeps its room.
 pub(crate) fn action(label: impl Into<String>) -> Element {
 	let label = label.into();
 	Pressable(label.clone())
 		.class(BODY)
-		.class("min-h-11 min-w-11 justify-center rounded-lg px-2")
+		.class("-mx-2 min-h-11 min-w-11 justify-center rounded-lg px-2")
 		.class(HOVER_BG_MIST)
 		.child(
 			Text(label)
@@ -161,7 +162,7 @@ pub(crate) fn danger_action(label: impl Into<String>) -> Element {
 	let label = label.into();
 	Pressable(label.clone())
 		.class(BODY)
-		.class("min-h-11 min-w-11 justify-center self-start rounded-lg px-2")
+		.class("-mx-2 min-h-11 min-w-11 justify-center self-start rounded-lg px-2")
 		.class(HOVER_BG_MIST)
 		.child(
 			Text(label)
