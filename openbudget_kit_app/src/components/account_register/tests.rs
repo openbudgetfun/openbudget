@@ -900,7 +900,7 @@ async fn edit_delete_restore_and_bulk_clear_use_the_register_methods() {
 async fn transfer_posts_both_amounts_and_reconcile_checks_the_statement() {
 	tokio::task::LocalSet::new().run_until(async {
 		let (session, requests) = fixture(false).await;
-		let (nav, mut tester) = mount(path(), session, 1440.0, 900.0);
+		let (nav, mut tester) = mount(path(), session, 1440.0, 1400.0);
 		appeared(&mut tester, &Finder::test_id("register-row-first")).await;
 		tap(&mut tester, "Transfer");
 		appeared(&mut tester, &Finder::test_id("register-transfer-To-usd")).await;

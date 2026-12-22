@@ -811,6 +811,22 @@ pub(super) fn sheet(ledger: &Ledger) -> Element {
 						}),
 					reason.filter(|_| has_source),
 				))
+				// Before a file, the sheet says what follows it and what it reads.
+				.children((!has_source).then(|| {
+					View()
+						.class("w-full gap-3 pt-2")
+						.child(calm::section_heading("What happens next"))
+						.child(calm::steps(&[
+							(Icon::Import, crate::theme::SKY, "Add the file", "A CSV export from your bank's statements page."),
+							(Icon::Check, crate::theme::MINT, "Check the rows", "Dates, amounts and payees, with duplicates set aside."),
+							(Icon::Accounts, crate::theme::GRAPE, "Import", "The rows land in this account, ready to categorise."),
+						]))
+						.child(
+							Text("Reads CSV with a header row: a date, a payee or description, and an amount or money in and out columns.")
+								.class("text-sm")
+								.class(crate::theme::TEXT_INK_2),
+						)
+				}))
 				.on_key(move |key| {
 					if key.key == "Enter" && (key.ctrl || key.meta) {
 						start_review();

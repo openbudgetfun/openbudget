@@ -270,6 +270,31 @@ pub(crate) fn choice_card(
 	badge: Option<&str>,
 	selected: bool,
 ) -> Choice {
+	choice_card_sized(label, detail, icon, hue, badge, selected, "w-full min-[900px]:w-[48%] min-[900px]:grow")
+}
+
+/// As [`choice_card`], one card to a row at every width: for a list in a
+/// narrow sheet.
+pub(crate) fn choice_card_row(
+	label: &str,
+	detail: &str,
+	icon: crate::components::ledger_icons::Icon,
+	hue: crate::theme::Hue,
+	badge: Option<&str>,
+	selected: bool,
+) -> Choice {
+	choice_card_sized(label, detail, icon, hue, badge, selected, "w-full")
+}
+
+fn choice_card_sized(
+	label: &str,
+	detail: &str,
+	icon: crate::components::ledger_icons::Icon,
+	hue: crate::theme::Hue,
+	badge: Option<&str>,
+	selected: bool,
+	width: &str,
+) -> Choice {
 	let ring = components::radio(selected, 3, OPENBUDGET).ring;
 	let focus = FocusOutline::new(
 		&ring,
@@ -282,7 +307,8 @@ pub(crate) fn choice_card(
 		.aria_checked(selected)
 		.aria_description(detail.to_owned())
 		.class(BODY)
-		.class("min-h-20 w-full flex-row items-start gap-3 rounded-xl border-2 px-3 py-3 min-[900px]:w-[48%] min-[900px]:grow")
+		.class("min-h-20 flex-row items-start gap-3 rounded-xl border-2 px-3 py-3")
+		.class(width)
 		.class(tone_class("border", if selected { BALLPOINT } else { crate::theme::RULE }))
 		.class(tone_class("bg", hue.wash))
 		.child(
