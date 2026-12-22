@@ -188,7 +188,7 @@ async fn deadline_errors_retry_without_losing_report_and_dates_do_not_shift() {
 					"In 12 days",
 					"1 Mar 2027",
 					"Filing and payment",
-					"Based on your tax profile",
+					"Depends on your answers",
 					"Moved from 31 Jul 2027, a weekend or holiday",
 					"From a secondary source",
 					"Date not confirmed by the authority",
