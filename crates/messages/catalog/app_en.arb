@@ -3044,7 +3044,7 @@
   "rulesChooseBoth": "Choose a payee and a category first.",
   "rulesCreateFailed": "Couldn't create the rule. A payee can have one rule.",
   "rulesSuggestedTitle": "Suggested from your history",
-  "rulesSuggestedHint": "Payees whose spending this year went to one category. A rule fills that category in next time; a category picked by hand always stays.",
+  "rulesSuggestedHint": "Payees whose spending this year all went to one category.",
   "rulesSuggestionCount": "{count, plural, =1{1 payment this year went here} other{{count} payments this year went here}}",
   "@rulesSuggestionCount": { "placeholders": { "count": { "type": "int" } } },
   "rulesAddOne": "Add this rule",
