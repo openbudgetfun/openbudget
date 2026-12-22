@@ -321,9 +321,8 @@ async fn a_server_without_payments_sells_nothing() {
 			off(&tester, "Pay with card");
 			off(&tester, "Pay with USDC");
 			absent(&tester, &button("I've paid, refresh"));
-			tester
-				.find(&Finder::text("Paying by card is not set up on this server."))
-				.unwrap();
+			// The one line above says why; each button doesn't repeat it.
+			absent(&tester, &Finder::text("Paying by card is not set up on this server."));
 			crate::components::calm::assert_disabled_controls_say_why(&tester);
 			api.quiet().await;
 		})
