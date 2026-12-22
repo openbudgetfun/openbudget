@@ -271,7 +271,7 @@ pub(crate) fn signed_out_page(navigation: &Navigation) -> Element {
 		.child(marked_title(
 			"Give your money",
 			"a job.",
-			"text-[1.875rem] leading-[2.25rem] md:text-[2rem] md:leading-[2.5rem] lg:text-[2.75rem] lg:leading-[3.25rem] xl:text-[3.5rem] xl:leading-[4.25rem]",
+			"text-[1.875rem] leading-[2.625rem] md:text-[2rem] md:leading-[2.75rem] lg:text-[2.75rem] lg:leading-[3.75rem] xl:text-[3.5rem] xl:leading-[4.75rem]",
 		))
 		.child(
 			Text(
