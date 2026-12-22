@@ -103,7 +103,11 @@ pub fn Page(route: &DeleteAccount, navigation: &Navigation) -> Element {
 	let page = move |body: Element| {
 		View().class("h-full w-full").child(
 			ScrollView().class("h-full w-full shrink-0").child(
-				calm::column("max-w-[44rem]")
+				calm::column(if crate::navigation::full_sidebar_width() {
+					"max-w-[68rem]"
+				} else {
+					"max-w-[44rem]"
+				})
 					.class("gap-6 pb-6")
 					.child(header)
 					.child(body),
@@ -154,11 +158,9 @@ pub fn Page(route: &DeleteAccount, navigation: &Navigation) -> Element {
 		let export = {
 			let navigation = navigation.clone();
 			let entity_id = route.entity_id.clone();
-			crate::components::ledger_layout::quiet_action(
-				"Download your data first",
-				crate::components::ledger_icons::Icon::Down,
-			)
-			.on_press(move || navigation.navigate(AccountSettings::new(entity_id.clone())))
+			crate::components::sketch::SketchButton("Download your data first")
+				.class("self-start")
+				.on_press(move || navigation.navigate(AccountSettings::new(entity_id.clone())))
 		};
 		let steps = calm::steps(
 			&[
@@ -195,23 +197,28 @@ pub fn Page(route: &DeleteAccount, navigation: &Navigation) -> Element {
 							Text("Ask support to delete your account")
 								.role(Role::Heading)
 								.class("text-lg font-bold")
-								.class(crate::theme::TEXT_OVERSPENT_PEN),
+								.class(crate::theme::TEXT_INK),
 						)
 						.child(Text(En.account_life_delete_unavailable()).class("text-base"))
-						.child(account_deletion::request(&session))
-						.child(export.class("self-start")),
+						// Keeping a copy comes before asking to delete.
+						.child(export)
+						.child(account_deletion::request(&session)),
 				))
 				.child(
 					View()
-						.class("w-full gap-3")
-						.child(calm::section_heading("What happens next"))
-						.child(steps),
-				)
-				.child(
-					View()
-						.class("w-full gap-3")
-						.child(calm::section_heading(En.account_life_what_is_deleted_title()))
-						.child(removed_list()),
+						.class("w-full gap-6 min-[1100px]:flex-row min-[1100px]:items-start")
+						.child(
+							View()
+								.class("w-full min-w-0 gap-3 min-[1100px]:flex-1 min-[1100px]:basis-0")
+								.child(calm::section_heading("What happens next"))
+								.child(steps),
+						)
+						.child(
+							View()
+								.class("w-full min-w-0 gap-3 min-[1100px]:flex-1 min-[1100px]:basis-0")
+								.child(calm::section_heading(En.account_life_what_is_deleted_title()))
+								.child(removed_list()),
+						),
 				),
 		);
 	}
