@@ -33,6 +33,17 @@ if [[ $GITHUB_EVENT_NAME == workflow_dispatch && $sha != "$main" ]]; then
 	die "manual runs require current main"
 fi
 
+# The first tag exists, but GitHub rejected the oversized release body.
+# Run this trusted main script in the disposable Actions checkout, retaining
+# every release-record and merged-PR check below against the original tree.
+if [[ $mode == publish && ${RECOVER_1_0_0:-} == true ]]; then
+	[[ $GITHUB_EVENT_NAME == workflow_dispatch ]] || die "manual recovery only"
+	sha=4c6263d06f3a6e617d470b47300ea79f408121e8
+	[[ $(git rev-parse 'refs/tags/v1.0.0^{commit}') == "$sha" ]] || die "expected original v1.0.0 tag"
+	git rev-list --first-parent "$main" | grep -Fx "$sha" >/dev/null || die "not a main release"
+	git switch --detach "$sha"
+fi
+
 # A normal push inherits old records. Only a single newly added record can
 # authorize a release, never a marker in a commit message or an ancestor.
 record="$(git diff --no-renames --name-only HEAD^1 HEAD -- .monochange/releases)"
@@ -105,21 +116,40 @@ if [[ $mode == publish ]]; then
 			and (.record | del(.schema_version)) == ($file[0] | del(.schema_version))' >/dev/null ||
 		die "MonoChange resolved a different release record"
 fi
+# GitHub rejects bodies over 125,000 characters. Keep headroom for
+# MonoChange formatting and never truncate the committed release notes.
+bounded=false
+if [[ $mode == publish ]]; then
+	size="$(jq -er '[.changelogs[]? | select(.output == "default") | .rendered | utf8bytelength] | add // 0' "$record")"
+	if ((size > 120000)); then bounded=true; fi
+fi
 state="$(release_state)"
 if git show-ref --verify --quiet "refs/tags/$tag"; then
 	[[ $(git rev-parse "refs/tags/$tag^{commit}") == "$sha" ]] || die "tag points elsewhere"
-	if [[ $mode == publish && $state == missing ]]; then
+	if [[ $mode == publish && $state == missing && $bounded == false ]]; then
 		# Recovery after TagRelease pushed the tag but PublishRelease failed.
 		monochange step publish-release --from-ref HEAD --format json
 	fi
 elif [[ $mode == publish && $state == missing ]]; then
-	monochange run publish-release
+	if [[ $bounded == true ]]; then
+		monochange step tag-release --from HEAD --push --format json
+	else
+		monochange run publish-release
+	fi
 else
 	die "missing stable release tag"
 fi
 if [[ $mode == publish ]]; then
 	git fetch --no-tags origin "refs/tags/$tag:refs/tags/$tag"
 	[[ $(git rev-parse "refs/tags/$tag^{commit}") == "$sha" ]] || die "published tag mismatch"
+	if [[ $state == missing && $bounded == true ]]; then
+		base="https://github.com/$repo/blob/$sha"
+		gh release create "$tag" --repo "$repo" --verify-tag --target "$sha" \
+			--title "$(jq -er '.release_targets[0].rendered_title' "$record")" \
+			--notes "OpenBudget $version (build $build)
+
+[What's new]($base/WHATS_NEW.md) · [Full developer changelog]($base/CHANGELOG.md)"
+	fi
 	if [[ $state == missing ]]; then state="$(release_state)"; fi
 	echo 'is_release_commit=true' >>"$GITHUB_OUTPUT"
 fi
