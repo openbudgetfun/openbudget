@@ -4050,7 +4050,7 @@
   "galleryAddedBy": "{count, plural, =1{Added once} other{Added {count} times}}",
   "@galleryAddedBy": {"placeholders": {"count": {"type": "int"}}},
   "galleryOnlyShows": "Only shows figures",
-  "galleryCanChange": "Has buttons that make changes you confirm",
+  "galleryCanChange": "Can make changes, and asks you first",
   "galleryYourFigures": "Shown with your own figures. Its buttons work once you add it.",
   "galleryAdd": "Add to my dashboards",
   "galleryReport": "Report",

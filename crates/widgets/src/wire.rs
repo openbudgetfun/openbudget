@@ -272,11 +272,24 @@ pub struct ListingEntry {
 	pub status: ListingStatus,
 }
 
+/// What a gallery card draws: an entry's first widget with made-up
+/// figures, so a card shows its look without reading anyone's budget.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ListingPreview {
+	pub spec: WidgetSpec,
+	/// Each query's made-up rows, and `settings`.
+	pub data: Map<String, Json>,
+}
+
 /// One gallery page.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct GalleryPage {
 	pub entries: Vec<ListingEntry>,
+	/// Each entry's look, by entry id. An entry whose widgets cannot be
+	/// read has none.
+	pub previews: BTreeMap<String, ListingPreview>,
 	/// Asks for the next page.
 	pub next: Option<u32>,
 	/// Whether people can share here.

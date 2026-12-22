@@ -209,6 +209,9 @@ impl Screen {
 								let mut entries = before.entries;
 								entries.append(&mut found.entries);
 								found.entries = entries;
+								let mut previews = before.previews;
+								previews.append(&mut found.previews);
+								found.previews = previews;
 							}
 							state.page = Some(found);
 							state.searched = search;
@@ -488,7 +491,7 @@ fn browse(screen: &Screen, state: &State) -> Element {
 		Some(page) if page.entries.is_empty() => {
 			calm::empty_card(Icon::Search, HUE, En.gallery_none(&state.searched), None)
 		}
-		Some(page) => cards(screen, &page.entries),
+		Some(page) => cards(screen, &page.entries, &page.previews),
 	};
 	let more = state.page.as_ref().and_then(|page| page.next).map(|next| {
 		let screen = screen.clone();
@@ -503,12 +506,43 @@ fn browse(screen: &Screen, state: &State) -> Element {
 		.children(more)
 }
 
-fn cards(screen: &Screen, entries: &[ListingEntry]) -> Element {
+fn cards(screen: &Screen, entries: &[ListingEntry], previews: &Previews) -> Element {
 	View()
 		.role(Role::List)
 		.aria_label(En.gallery_title())
 		.class("w-full gap-4 min-[700px]:grid min-[700px]:grid-cols-2 min-[1100px]:grid-cols-3")
-		.children(entries.iter().map(|entry| card(screen, entry)))
+		.children(entries.iter().map(|entry| card(screen, entry, previews.get(&entry.id))))
+}
+
+type Previews = std::collections::BTreeMap<String, openbudget_widgets::ListingPreview>;
+
+/// A card's picture: its first widget drawn with made-up figures in this
+/// budget's currency. It only looks; its buttons do nothing.
+fn look(screen: &Screen, entry: &ListingEntry, preview: &openbudget_widgets::ListingPreview) -> Element {
+	let currency = screen
+		.desk
+		.session
+		.budget_entity(&screen.route.entity_id)
+		.map(|entity| entity.base_currency_code)
+		.filter(|code| !code.is_empty())
+		.unwrap_or_else(|| "GBP".to_owned());
+	let figures = Figures {
+		currency_code: currency,
+		data: preview.data.clone(),
+		..Figures::default()
+	};
+	View()
+		.aria_hidden(true)
+		.test_id("gallery-look")
+		.class("relative h-40 w-full overflow-hidden rounded-xl px-3 pt-3")
+		.class(tone_class("bg", HUE.wash))
+		.child(canvas(
+			&screen.desk,
+			&format!("gallery-look-{}", entry.id),
+			Subject::Look,
+			&preview.spec,
+			Some(&figures),
+		))
 }
 
 /// Who shared it. A name is the author's own choice, so it is always
@@ -520,7 +554,11 @@ fn by(entry: &ListingEntry) -> String {
 	)
 }
 
-fn card(screen: &Screen, entry: &ListingEntry) -> Element {
+fn card(
+	screen: &Screen,
+	entry: &ListingEntry,
+	preview: Option<&openbudget_widgets::ListingPreview>,
+) -> Element {
 	let hue = if entry.publisher.is_none() {
 		GRAPE
 	} else {
@@ -539,14 +577,16 @@ fn card(screen: &Screen, entry: &ListingEntry) -> Element {
 		En.gallery_can_change()
 	};
 	let (go, id) = (screen.clone(), entry.id.clone());
+	let look = preview.map(|preview| look(screen, entry, preview));
 	View().role(Role::ListItem).class("w-full min-w-0").child(
 		Pressable(format!("{}, {}", entry.title, notes.join(", ")))
 			.test_id("gallery-card")
-			.class("h-full w-full gap-2 rounded-2xl border-2 px-4 py-3.5")
+			.class("h-full w-full gap-2 rounded-2xl border-2 px-3 pt-3 pb-3.5")
 			.class(tone_class("border", hue.pen))
 			.class(BG_PAPER)
 			.class(HOVER_BG_MIST)
 			.on_press(move || go.go(Some(id.clone())))
+			.children(look)
 			.child(
 				Text(entry.title.clone())
 					.class(DISPLAY)
@@ -575,6 +615,13 @@ fn card(screen: &Screen, entry: &ListingEntry) -> Element {
 						.draw("size-4 shrink-0", INK_2),
 					)
 					.child(Text(edits).class("min-w-0 flex-1 text-sm").class(TEXT_INK_2)),
+			)
+			// Adding starts from the closer look, which lists what it can
+			// do before anything is added.
+			.child(
+				Text("See what it does, then add it →")
+					.class("mt-auto pt-1 text-sm font-semibold")
+					.class(TEXT_BALLPOINT),
 			),
 	)
 }
