@@ -264,6 +264,43 @@ async fn expect_invariant(book: &Book, view: &Value) {
 
 // ---- budget_endpoint_test ----
 
+/// `budget.open` picks the month in progress where the budget is, not in
+/// UTC, and gives the same plan `getMonth` does.
+#[tokio::test]
+async fn opening_a_plan_uses_the_budgets_own_month() {
+	let fixture = Fixture::new().await;
+	let book = &fixture.book;
+	fixture.allocate(202611, &[(fixture.env(0), 1_100)]).await;
+	fixture.allocate(202612, &[(fixture.env(0), 1_200)]).await;
+	let opened = async |zone: &str, month: Option<i32>, now: Timestamp| {
+		let edit = json!({"entityId": book.eid(), "timeZone": zone});
+		book.ok("entity", "update", edit).await;
+		let opened = plan::opened_at(&book.state, book.user, book.entity.id, month, now).await;
+		serde_json::to_value(opened.unwrap_or_else(|error| panic!("{}", error.message))).unwrap()
+	};
+	let november_night = date(2026, 11, 30) + chrono::Duration::hours(12);
+	let december_morning = date(2026, 12, 1) + chrono::Duration::hours(2);
+	for (zone, now, current) in [
+		("Pacific/Auckland", november_night, 202612),
+		("Europe/London", november_night, 202611),
+		("Europe/London", december_morning, 202612),
+		("America/New_York", december_morning, 202611),
+	] {
+		let view = opened(zone, None, now).await;
+		assert_eq!(view["currentMonth"], json!(current), "{zone}");
+		assert_eq!(view["entity"]["timeZone"], json!(zone));
+		assert_eq!(view["plan"], fixture.month(current).await, "{zone}");
+		let other = opened(zone, Some(202611), now).await;
+		assert_eq!(other["currentMonth"], json!(current), "{zone}");
+		assert_eq!(other["plan"], fixture.month(202611).await, "{zone}");
+	}
+	let args = json!({"entityId": book.eid(), "month": null});
+	expect_code(anonymous(&book.state, "budget", "open", args.clone()).await, AUTH_REQUIRED);
+	let other = book.sibling().await;
+	expect_code(other.call("budget", "open", args).await, FORBIDDEN);
+	expect_code(book.call("budget", "open", json!({"entityId": book.eid(), "month": 202613})).await, VALIDATION);
+}
+
 #[tokio::test]
 async fn given_the_budget_endpoint_when_each_plan_method_runs_then_it_exposes_the_section_7_1_contract() {
 	let fixture = Fixture::new().await;

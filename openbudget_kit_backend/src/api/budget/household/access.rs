@@ -58,18 +58,36 @@ pub(super) async fn role_of(
 	entity: &Entity,
 	user_id: Id<AuthAccount>,
 ) -> Result<Option<String>, ApiError> {
+	let member = if entity.owner_id == user_id {
+		None
+	} else {
+		member(conn, entity.id, user_id).await?
+	};
+	Ok(role_from(entity, user_id, member))
+}
+
+/// The caller's member row on a budget, if any. A caller that reads it
+/// beside the budget itself passes both to [`check_member`].
+pub(super) async fn member(
+	conn: &impl openbudget_db::Read,
+	entity_id: Id<Entity>,
+	user_id: Id<AuthAccount>,
+) -> Result<Option<EntityMember>, ApiError> {
+	Ok(EntityMember::query()
+		.filter(|m| m.entity_id.eq(entity_id) & m.user_id.eq(user_id))
+		.first(conn)
+		.await?)
+}
+
+fn role_from(entity: &Entity, user_id: Id<AuthAccount>, member: Option<EntityMember>) -> Option<String> {
 	// An outside caller limited to other budgets has no role here.
 	if !crate::api::state::budget_granted(entity.id) {
-		return Ok(None);
+		return None;
 	}
 	if entity.owner_id == user_id {
-		return Ok(Some("owner".to_owned()));
+		return Some("owner".to_owned());
 	}
-	Ok(EntityMember::query()
-		.filter(|m| m.entity_id.eq(entity.id) & m.user_id.eq(user_id))
-		.first(conn)
-		.await?
-		.map(|m| if m.role == "owner" { "viewer".to_owned() } else { m.role }))
+	member.map(|m| if m.role == "owner" { "viewer".to_owned() } else { m.role })
 }
 
 /// Checks the caller's current role on `entity` grants `level`. No role and
@@ -81,7 +99,22 @@ pub(super) async fn check(
 	user_id: Id<AuthAccount>,
 	level: RoleLevel,
 ) -> Result<String, ApiError> {
-	match role_of(conn, entity, user_id).await? {
+	granted(role_of(conn, entity, user_id).await?, level)
+}
+
+/// [`check`] with the caller's member row already read in the same snapshot
+/// as `entity`.
+pub(super) fn check_member(
+	entity: &Entity,
+	user_id: Id<AuthAccount>,
+	member: Option<EntityMember>,
+	level: RoleLevel,
+) -> Result<String, ApiError> {
+	granted(role_from(entity, user_id, member), level)
+}
+
+fn granted(role: Option<String>, level: RoleLevel) -> Result<String, ApiError> {
+	match role {
 		Some(role) if level.granted_by(&role) => Ok(role),
 		Some(_) => Err(ApiError::forbidden("Your role on this budget does not allow this action.")),
 		None => Err(ApiError::forbidden(STRANGER)),

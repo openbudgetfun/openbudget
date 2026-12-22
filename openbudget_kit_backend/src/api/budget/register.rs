@@ -192,6 +192,8 @@ pub(in crate::api) struct Register {
 	view_reads: std::sync::atomic::AtomicUsize,
 	pub(in crate::api) tx: Tx,
 	user: User,
+	/// Whether this only reads: such a register has no balance to write.
+	read: bool,
 	books: HashMap<Book, Entity>,
 	changes: Vec<Change>,
 	deltas: HashMap<Bank, i128>,
@@ -232,6 +234,7 @@ impl Register {
 		if self.books.contains_key(&k) {
 			return Ok(true);
 		}
+		crate::api::reads::reads_elsewhere();
 		let Some(e) = Entity::query().filter(|e| e.id.eq(k)).first(&self.tx).await? else {
 			return Ok(false);
 		};
@@ -287,6 +290,9 @@ impl Register {
 		Ok(())
 	}
 	pub(in crate::api) async fn finish(mut self) -> Result<()> {
+		if self.read {
+			return crate::api::reads::finish(self.tx).await;
+		}
 		self.apply_balances().await?;
 		self.tx.commit().await?;
 		for c in self.changes {
@@ -440,6 +446,7 @@ impl Register {
 		Ok(Self {
 			tx,
 			user,
+			read,
 			books,
 			#[cfg(test)]
 			view_reads: Default::default(),
@@ -587,6 +594,7 @@ impl Register {
 		Self {
 			tx,
 			user,
+			read: false,
 			books: HashMap::from([(e.id, e)]),
 			changes: vec![],
 			deltas: HashMap::new(),

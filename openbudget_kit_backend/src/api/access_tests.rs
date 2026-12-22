@@ -24,11 +24,11 @@ use crate::api::state::BackendState;
 use crate::api::state::RoleLevel;
 use crate::api::state::as_cached_read;
 
-struct World {
-	state: BackendState,
-	owner: (String, Id<AuthAccount>),
-	member: (String, Id<AuthAccount>),
-	entity: Id<Entity>,
+pub(super) struct World {
+	pub(super) state: BackendState,
+	pub(super) owner: (String, Id<AuthAccount>),
+	pub(super) member: (String, Id<AuthAccount>),
+	pub(super) entity: Id<Entity>,
 }
 
 async fn person(state: &BackendState, email: &str) -> (String, Id<AuthAccount>) {
@@ -47,7 +47,7 @@ async fn person(state: &BackendState, email: &str) -> (String, Id<AuthAccount>) 
 }
 
 impl World {
-	async fn new() -> Self {
+	pub(super) async fn new() -> Self {
 		let db = openbudget_db::open_in_memory().await.unwrap();
 		let state =
 			BackendState::new(db, "https://app.openbudget.test", b"synthetic-access-key", None).unwrap();
@@ -89,7 +89,7 @@ impl World {
 		}
 	}
 
-	async fn remove_member(&self) {
+	pub(super) async fn remove_member(&self) {
 		let (member, entity) = (self.member.1, self.entity);
 		EntityMember::query()
 			.filter(|m| m.entity_id.eq(entity) & m.user_id.eq(member))
@@ -98,7 +98,7 @@ impl World {
 			.unwrap();
 	}
 
-	async fn call(&self, token: &str, path: &str, args: Value) -> (StatusCode, Value) {
+	pub(super) async fn call(&self, token: &str, path: &str, args: Value) -> (StatusCode, Value) {
 		let response = crate::api::router::<()>(self.state.clone())
 			.oneshot(
 				Request::post(path)

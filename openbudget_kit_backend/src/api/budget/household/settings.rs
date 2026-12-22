@@ -72,7 +72,8 @@ pub(super) async fn ensure(
 /// The caller's reporting currency, initialised once from their first book
 /// (or USD) and stored, as the earlier `UserSettingsService` did. Reports
 /// call this so a combined total and `settings.get` always name the same
-/// currency, even after the first book is deleted.
+/// currency, even after the first book is deleted. Kept answers go by it
+/// too: see `changes::BudgetVersion`.
 pub(in crate::api::budget) async fn reporting_currency(
 	conn: &impl Connection,
 	user_id: Id<AuthAccount>,

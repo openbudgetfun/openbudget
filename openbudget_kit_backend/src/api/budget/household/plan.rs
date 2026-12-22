@@ -3,8 +3,8 @@
 //! `BudgetMonthService` and `BudgetService`.
 //!
 //! The month view reads every fact in one snapshot with a fixed number of
-//! statements (activity, flows, allocations, categories, envelopes, goals),
-//! however many envelopes or transactions the book has. Every write locks
+//! reads (month facts, categories, envelopes, goals), however many envelopes
+//! or transactions the book has. Every write locks
 //! the entity, then the envelopes it touches in UUID order, commits, and
 //! then answers with a fresh month view.
 
@@ -12,9 +12,10 @@ use std::collections::BTreeMap;
 use std::collections::HashMap;
 use std::collections::HashSet;
 
+use chrono::Utc;
 use leptoskit_auth::Account as AuthAccount;
+use openbudget_api::BudgetSummary;
 use openbudget_core::budgeting::EnvelopeFoldResult;
-use openbudget_core::budgeting::EnvelopeMonthAmounts;
 use openbudget_core::budgeting::EnvelopeMonthBalance;
 use openbudget_core::budgeting::fold_envelope_months;
 use openbudget_core::budgeting::next_month;
@@ -32,7 +33,6 @@ use openbudget_db::NewBudgetTemplate;
 use openbudget_db::NewBudgetTemplateLine;
 use openbudget_db::NewMonthlyAllocation;
 use openbudget_db::Timestamp;
-use openbudget_db::Tx;
 use serde::Serialize;
 use serde_json::Value;
 use uuid::Uuid;
@@ -41,16 +41,19 @@ use super::access;
 use super::args::Args;
 use super::catalogue::plan_order;
 use super::clock;
-use super::facts::MonthFlows;
+use super::facts::Totals;
 use super::locks;
 use super::writer::MAX_SAFE_MINOR;
 use crate::api::budget::BudgetMonthResponse;
 use crate::api::budget::BudgetMonthSummaryWire;
+use crate::api::budget::EntityWire;
 use crate::api::budget::EnvelopeMonthWire;
 use crate::api::budget::category_json;
+use crate::api::budget::entity_json;
 use crate::api::budget::envelope_json;
 use crate::api::budget::goal_json;
 use crate::api::codec::ApiError;
+use crate::api::reads;
 use crate::api::state::BackendState;
 use crate::api::state::RoleLevel;
 
@@ -75,6 +78,13 @@ pub(super) fn require_month(month: i32) -> Result<(), ApiError> {
 	Ok(())
 }
 
+/// UTC midnight of the first day of `month`.
+pub(super) fn first_day_of(month: i32) -> Result<Timestamp, ApiError> {
+	require_month(month)?;
+	let date = chrono::NaiveDate::from_ymd_opt(month / 100, (month % 100) as u32, 1).ok_or_else(month_invalid)?;
+	Ok(clock::midnight(date))
+}
+
 /// UTC midnight of the first day after `month`.
 pub(super) fn first_day_of_next_month(month: i32) -> Result<Timestamp, ApiError> {
 	require_month(month)?;
@@ -96,42 +106,12 @@ fn checked_sum(a: i64, b: i64, context: &str) -> Result<i64, ApiError> {
 		.ok_or_else(|| ApiError::validation(format!("{context} exceeds the safe minor-unit range")))
 }
 
-/// Folds one entity's facts for `month`.
-pub(super) fn fold_for(
-	month: i32,
-	activity: Option<&HashMap<Uuid, BTreeMap<i32, i64>>>,
-	allocations: &[&MonthlyAllocation],
-	flows: Option<&BTreeMap<i32, MonthFlows>>,
-) -> Result<EnvelopeFoldResult, ApiError> {
-	let mut envelopes: HashMap<String, BTreeMap<i32, EnvelopeMonthAmounts>> = HashMap::new();
-	if let Some(activity) = activity {
-		for (envelope, months) in activity {
-			let slot = envelopes.entry(envelope.to_string()).or_default();
-			for (m, amount) in months {
-				let cell = slot.entry(*m).or_default();
-				cell.activity_minor = checked_sum(cell.activity_minor, *amount, &format!("Envelope activity for month {m}"))?;
-			}
-		}
-	}
-	for row in allocations {
-		let cell = envelopes
-			.entry(row.envelope_id.to_string())
-			.or_default()
-			.entry(row.month)
-			.or_default();
-		cell.allocated_minor = checked_sum(
-			cell.allocated_minor,
-			require_safe(row.allocated_minor, "Monthly allocation")?,
-			&format!("Monthly allocation for month {}", row.month),
-		)?;
-	}
-	let mut net: BTreeMap<i32, i64> = BTreeMap::new();
-	if let Some(flows) = flows {
-		for (m, v) in flows {
-			net.insert(*m, v.net());
-		}
-	}
-	fold_envelope_months(month, &envelopes, &net).map_err(ApiError::validation)
+/// Folds one entity's facts for `month`. Later months count only as money
+/// already assigned.
+pub(super) fn fold_for(month: i32, facts: &Totals) -> Result<EnvelopeFoldResult, ApiError> {
+	let end = next_month(month);
+	let net: BTreeMap<i32, i64> = facts.flows(end).map(|(m, v)| (*m, v.net())).collect();
+	fold_envelope_months(month, &facts.envelopes(end), &net).map_err(ApiError::validation)
 }
 
 /// What a goal still needs in `month`, in base minor units: the earlier
@@ -162,6 +142,9 @@ pub(super) fn goal_underfunded(goal: &EnvelopeGoal, month: i32, balance: &Envelo
 /// totals, and each envelope carries both underfunded keys.
 pub(super) type MonthWire = BudgetMonthResponse;
 
+/// One month's totals, and every envelope's balance by its id.
+type MonthFigures = (BudgetSummary, HashMap<String, EnvelopeMonthBalance>);
+
 /// `budget.getMonth`.
 pub(super) async fn get_month(
 	state: &BackendState,
@@ -172,6 +155,33 @@ pub(super) async fn get_month(
 	let month = args.i32("month")?;
 	require_month(month)?;
 	month_view(state, user_id, entity_id, month).await
+}
+
+/// What the Plan screen needs to open: the budget itself, the month it is
+/// in now, and one month's plan.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct OpenedPlanWire {
+	entity: EntityWire,
+	/// The budget month in progress in the budget's time zone.
+	current_month: i32,
+	plan: MonthWire,
+}
+
+/// `budget.open`: `month`, or the month in progress without one.
+pub(super) async fn open(
+	state: &BackendState,
+	user_id: Id<AuthAccount>,
+	args: &Args<'_>,
+) -> Result<OpenedPlanWire, ApiError> {
+	let entity_id = args.id::<Entity>("entityId")?;
+	let month = args.opt_i32("month")?;
+	if let Some(month) = month {
+		require_month(month)?;
+	}
+	// On the heap, like `month_view`: an unoptimised dispatcher makes room on
+	// its stack for every handler's future at once.
+	Box::pin(opened_at(state, user_id, entity_id, month, Utc::now())).await
 }
 
 /// The statements each month read ran, by entity, in order: the earlier
@@ -191,42 +201,86 @@ fn record_read(entity: Id<Entity>, label: &'static str) {
 #[cfg(not(test))]
 fn record_read(_: Id<Entity>, _: &'static str) {}
 
-/// Builds the month view from one consistent snapshot.
 async fn month_view(state: &BackendState, user_id: Id<AuthAccount>, entity_id: Id<Entity>, month: i32) -> Result<MonthWire, ApiError> {
+	// On the heap: the plan writes answer with this from deep inside their
+	// own work, and an unoptimised build has little stack left there.
+	Ok(Box::pin(opened_at(state, user_id, entity_id, Some(month), Utc::now())).await?.plan)
+}
+
+/// Builds the month view from one consistent snapshot. The statements do not
+/// depend on each other, so they leave together and wait for the database
+/// once. Without a `month` they leave with the one it is in UTC, which is
+/// the budget's own month but for a few hours around the turn of a month;
+/// then its figures are read again.
+pub(super) async fn opened_at(
+	state: &BackendState,
+	user_id: Id<AuthAccount>,
+	entity_id: Id<Entity>,
+	month: Option<i32>,
+	now: Timestamp,
+) -> Result<OpenedPlanWire, ApiError> {
+	let facts = state.month_facts.reader();
+	let guess = month.unwrap_or_else(|| clock::month_of(now));
 	let tx = state.db.begin_serializable().await?;
-	record_read(entity_id, "entity");
-	let entity = Entity::query().filter(|e| e.id.eq(entity_id)).first(&tx).await?.ok_or_else(access::hidden)?;
-	if entity.owner_id != user_id {
-		record_read(entity_id, "membership");
+	for label in ["entity", "membership", "facts", "categories", "envelopes", "goals"] {
+		record_read(entity_id, label);
 	}
-	access::check(&tx, &entity, user_id, RoleLevel::Viewer).await?;
-	let view = month_of(&tx, &entity, month).await?;
-	tx.commit().await?;
-	Ok(view)
+	let (entity, member, mut plan, categories, envelopes, goals) = tokio::try_join!(
+		async { Ok(Entity::query().filter(|e| e.id.eq(entity_id)).first(&tx).await?) },
+		access::member(&tx, entity_id, user_id),
+		// Its own errors wait until the caller is known to have access.
+		async { Ok(super::super::reports::single_month(&tx, &facts, entity_id, guess).await) },
+		async { Ok(Category::query().filter(|c| c.entity_id.eq(entity_id)).all(&tx).await?) },
+		async { Ok(Envelope::query().filter(|e| e.entity_id.eq(entity_id)).all(&tx).await?) },
+		async { Ok(EnvelopeGoal::query().filter(|g| g.entity_id.eq(entity_id)).all(&tx).await?) },
+	)?;
+	let current = entity.as_ref().map(|entity| clock::today_in(&entity.time_zone, now).map(clock::month_of));
+	let month = match &current {
+		Some(Ok(current)) => month.unwrap_or(*current),
+		_ => guess,
+	};
+	if month != guess {
+		record_read(entity_id, "facts");
+		plan = super::super::reports::single_month(&tx, &facts, entity_id, month).await;
+	}
+	reads::finish(tx).await?;
+	let entity = entity.ok_or_else(access::hidden)?;
+	access::check_member(&entity, user_id, member, RoleLevel::Viewer)?;
+	let current_month = current.ok_or_else(access::hidden)??;
+	let plan = month_wire(&entity, month, plan?, categories, envelopes, goals)?;
+	Ok(OpenedPlanWire {
+		entity: entity_json(&entity),
+		current_month,
+		plan,
+	})
 }
 
 /// The month for a caller whose access to `entity` is already checked: the
 /// Money guide's views and the life goals read the Plan's own figures.
 pub(crate) async fn month_for(state: &BackendState, entity: &Entity, month: i32) -> Result<MonthWire, ApiError> {
+	let facts = state.month_facts.reader();
+	let id = entity.id;
 	let tx = state.db.begin_serializable().await?;
-	let view = month_of(&tx, entity, month).await?;
-	tx.commit().await?;
-	Ok(view)
+	let (figures, categories, envelopes, goals) = tokio::try_join!(
+		super::super::reports::single_month(&tx, &facts, id, month),
+		async { Ok(Category::query().filter(|c| c.entity_id.eq(id)).all(&tx).await?) },
+		async { Ok(Envelope::query().filter(|e| e.entity_id.eq(id)).all(&tx).await?) },
+		async { Ok(EnvelopeGoal::query().filter(|g| g.entity_id.eq(id)).all(&tx).await?) },
+	)?;
+	reads::finish(tx).await?;
+	month_wire(entity, month, figures, categories, envelopes, goals)
 }
 
-async fn month_of(tx: &Tx, entity: &Entity, month: i32) -> Result<MonthWire, ApiError> {
-	// The shared plan reads activity, then flows, then allocations.
-	record_read(entity.id, "envelopeActivity");
-	record_read(entity.id, "uncategorisedFlows");
-	record_read(entity.id, "allocations");
-	let (plan, balances) = super::super::reports::single_month(tx, entity.id, month).await?;
-	record_read(entity.id, "categories");
-	let categories = Category::query().filter(|c| c.entity_id.eq(entity.id)).all(tx).await?;
-	record_read(entity.id, "envelopes");
-	let envelopes = Envelope::query().filter(|e| e.entity_id.eq(entity.id)).all(tx).await?;
-	record_read(entity.id, "goals");
-	let goals = EnvelopeGoal::query().filter(|g| g.entity_id.eq(entity.id)).all(tx).await?;
-
+/// The Plan as the app reads it, from one month's figures and the book's
+/// categories, envelopes and goals.
+fn month_wire(
+	entity: &Entity,
+	month: i32,
+	(plan, balances): MonthFigures,
+	categories: Vec<Category>,
+	envelopes: Vec<Envelope>,
+	goals: Vec<EnvelopeGoal>,
+) -> Result<MonthWire, ApiError> {
 	let goals: HashMap<Id<Envelope>, EnvelopeGoal> = goals.into_iter().map(|g| (g.envelope_id, g)).collect();
 	let mut sorted_categories = categories.clone();
 	sorted_categories.sort_by(|a, b| a.sort_order.cmp(&b.sort_order).then_with(|| a.id.uuid().cmp(&b.id.uuid())));

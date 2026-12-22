@@ -16,6 +16,8 @@ mod accounts;
 mod args;
 mod catalogue;
 mod changes;
+pub(in crate::api) use changes::BudgetVersion;
+pub(in crate::api) use changes::versions as budget_versions;
 mod clock;
 mod countries;
 mod entities;
@@ -272,6 +274,7 @@ async fn catalogue_and_plan(
 		}
 		// ---- budget ----
 		("budget", "getMonth") => reply(fmt, &plan::get_month(s, u, &a).await?),
+		("budget", "open") => reply(fmt, &plan::open(s, u, &a).await?),
 		("budget", "setAllocations") => reply(fmt, &plan::set_allocations(s, u, &a).await?),
 		("budget", "moveMoney") => reply(fmt, &plan::move_money(s, u, &a).await?),
 		("budget", "copyMonth") => reply(fmt, &plan::copy_month(s, u, &a).await?),

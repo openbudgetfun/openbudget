@@ -614,10 +614,7 @@ async fn given_more_entities_when_summaries_load_then_the_statement_count_stays_
 			"memberships",
 			"entities",
 			"accounts",
-			"envelopeActivity",
-			"allocations",
-			"uncategorisedFlows",
-			"uncategorisedCount",
+			"facts",
 			"proposals",
 			"recurring",
 		]

@@ -135,6 +135,13 @@ pub fn budget_granted(entity_id: Id<Entity>) -> bool {
 		.unwrap_or(true)
 }
 
+/// Whether an outside caller is being served, so the person's own answers do
+/// not apply.
+#[must_use]
+pub fn serves_connection() -> bool {
+	CONNECTION_REACH.try_with(|_| ()).is_ok()
+}
+
 /// The answer for a budget outside the outside caller's reach.
 #[must_use]
 pub fn outside_reach() -> ApiError {
@@ -227,6 +234,10 @@ pub struct BackendState {
 	session_cache: Arc<RwLock<HashMap<[u8; 32], (Id<AuthAccount>, Instant)>>>,
 	/// Bounded short-TTL cache of verified entity memberships (`(user_id, entity_id) -> (Entity, role, at)`).
 	entity_cache: Arc<RwLock<HashMap<(Id<AuthAccount>, Id<Entity>), (Entity, String, Instant)>>>,
+	/// Each recently read budget's months, already added up.
+	pub(super) month_facts: super::budget::KeptFacts,
+	/// Answers to reads of budgets that have not changed since.
+	pub(super) kept_answers: super::reads::KeptAnswers,
 	/// Server-held provider configuration (billing rails, bank links, wallet
 	/// data sources, enclave keys). Only the application server supplies it.
 	secrets: SecretLookup,
@@ -309,6 +320,8 @@ impl BackendState {
 			deletion_throttle: AuthSendThrottle::default(),
 			session_cache: Arc::new(RwLock::new(HashMap::new())),
 			entity_cache: Arc::new(RwLock::new(HashMap::new())),
+			month_facts: super::budget::KeptFacts::default(),
+			kept_answers: super::reads::KeptAnswers::default(),
 			secrets: Arc::new(lookup),
 		})
 	}
@@ -396,6 +409,8 @@ impl BackendState {
 	/// roles, and the budgets it owned. Access tokens are not cached.
 	pub(crate) fn forget_account(&self, user_id: Id<AuthAccount>, budgets: &[Id<Entity>]) {
 		self.invalidate_user_sessions(user_id);
+		self.month_facts.forget(budgets);
+		self.kept_answers.forget(user_id);
 		if let Ok(mut cache) = self.entity_cache.write() {
 			cache.retain(|(uid, eid), _| *uid != user_id && !budgets.contains(eid));
 		}

@@ -6,6 +6,9 @@ mod household;
 #[cfg(test)]
 mod onboarding_tests;
 pub(super) mod register;
+pub(super) use household::facts::kept::KeptFacts;
+pub(super) use household::BudgetVersion;
+pub(super) use household::budget_versions as versions;
 // The Money guide reads the register through its own query.
 pub(in crate::api) use register::list_transactions;
 pub mod reports;

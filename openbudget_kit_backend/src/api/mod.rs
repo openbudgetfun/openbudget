@@ -24,6 +24,7 @@ pub mod lifecycle;
 pub mod planning;
 pub mod project;
 mod providers;
+mod reads;
 mod sessions;
 pub mod spending_cuts;
 pub mod sql_agg;
@@ -141,7 +142,8 @@ pub fn router<S: Clone + Send + Sync + 'static>(state: BackendState) -> Router<S
 				      headers: HeaderMap,
 				      body: Bytes| async move {
 					let cached = is_cached_read(&method);
-					let work = Box::pin(dispatch_rpc(state, endpoint, method, headers, body));
+					let work = Box::pin(dispatch_rpc(state.clone(), endpoint, method.clone(), headers.clone(), body.clone()));
+					let work = Box::pin(reads::answer(&state, endpoint, &method, &headers, &body, work));
 					if cached { state::as_cached_read(work).await } else { work.await }
 				},
 			)

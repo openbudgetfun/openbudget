@@ -1,16 +1,13 @@
-use std::collections::BTreeMap;
 use std::collections::HashMap;
 use std::collections::VecDeque;
 
 use chrono::Duration;
 use chrono::Months;
 use openbudget_api::BudgetSummary;
-use openbudget_core::budgeting::EnvelopeMonthAmounts;
 use openbudget_core::budgeting::EnvelopeMonthBalance;
 use openbudget_core::budgeting::fold_envelope_month_range;
 use openbudget_core::budgeting::validate_month_key;
 use openbudget_db::Dialect;
-use openbudget_db::MonthlyAllocation;
 use openbudget_db::Read;
 use openbudget_db::Statement;
 use openbudget_db::Value as Sql;
@@ -165,59 +162,41 @@ pub(super) async fn spending(tx: &Tx, eid: Id<Entity>, args: &Value) -> Result<V
 	Ok(Value::Array(out))
 }
 
-pub(super) async fn summaries(tx: &Tx, eid: Id<Entity>, args: &Value) -> Result<Value> {
+pub(super) async fn summaries(tx: &Tx, facts: &facts::kept::Reader, eid: Id<Entity>, args: &Value) -> Result<Value> {
 	let (from, to, _, end) = months(args)?;
-	let (rows, _) = monthly_plan(tx, eid, from, to, end).await?;
+	let (rows, _) = monthly_plan(tx, facts, eid, from, to, end).await?;
 	Ok(json!(rows))
 }
 
 pub(in crate::api::budget) async fn single_month(
 	tx: &Tx,
+	facts: &facts::kept::Reader,
 	eid: Id<Entity>,
 	month: i32,
 ) -> Result<(BudgetSummary, HashMap<String, EnvelopeMonthBalance>)> {
 	let (year, number) = validate_month_key(month).map_err(ApiError::validation)?;
 	let end = Day::from_ymd_opt(year, number, 1).ok_or_else(invalid)? + Months::new(1);
-	let (mut rows, balances) = monthly_plan(tx, eid, month, month, end).await?;
+	let (mut rows, balances) = monthly_plan(tx, facts, eid, month, month, end).await?;
 	Ok((rows.pop().ok_or_else(invalid)?, balances))
 }
 
 async fn monthly_plan(
 	tx: &Tx,
+	facts: &facts::kept::Reader,
 	eid: Id<Entity>,
 	from: i32,
 	to: i32,
 	end: Day,
 ) -> Result<(Vec<BudgetSummary>, HashMap<String, EnvelopeMonthBalance>)> {
-	let mut sparse: HashMap<String, BTreeMap<i32, EnvelopeMonthAmounts>> = HashMap::new();
-	let cutoff = midnight(end);
-	let mut activity = facts::envelope_activity(tx, &[eid], cutoff).await?;
-	let mut flows = facts::flows(tx, &[eid], cutoff).await?;
-	let mut details = flows.remove(&eid.uuid()).unwrap_or_default();
-	let net = details.iter().map(|(&m, flow)| (m, flow.net())).collect();
-	for (id, months) in activity.remove(&eid.uuid()).unwrap_or_default() {
-		let row = sparse.entry(id.to_string()).or_default();
-		for (month, value) in months {
-			row.entry(month).or_default().activity_minor = value;
-		}
-	}
-	for a in MonthlyAllocation::query()
-		.filter(|a| a.entity_id.eq(eid))
-		.all(tx)
-		.await?
-	{
-		sparse
-			.entry(a.envelope_id.to_string())
-			.or_default()
-			.entry(a.month)
-			.or_default()
-			.allocated_minor = safe(a.allocated_minor.into(), "Allocation")?;
-	}
+	let totals = facts.read(tx, &[eid], midnight(end)).await?.remove(&eid.uuid()).unwrap_or_default();
+	let end = end.year() * 100 + end.month() as i32;
+	let sparse = totals.envelopes(end);
+	let net = totals.flows(end).map(|(m, flow)| (*m, flow.net())).collect();
 	let folded =
 		fold_envelope_month_range(from, to, &sparse, &net).map_err(ApiError::validation)?;
 	let mut rows = vec![];
 	for (m, t) in folded.months {
-		let flow = details.remove(&m).unwrap_or_default();
+		let flow = totals.flow(m);
 		rows.push(BudgetSummary {
 			month: m,
 			income_minor: flow.income_minor,

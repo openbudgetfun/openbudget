@@ -115,6 +115,7 @@ impl Rates {
 		if codes.len() < 2 {
 			return Ok(rates);
 		}
+		crate::api::reads::reads_elsewhere();
 		#[cfg(test)]
 		super::tests::record("fx");
 		let rows = FxRate::query()
