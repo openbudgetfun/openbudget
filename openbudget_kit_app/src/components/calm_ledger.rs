@@ -224,20 +224,20 @@ pub(crate) fn line_row(
 					// line of an entry reads "5500 · Professional fees".
 					Some(code) => {
 						View()
-							.class("flex-row flex-wrap items-center gap-x-1.5")
+							.class("flex-row items-start gap-x-1.5")
 							.child(
 								Text(code.to_owned())
 									.class(FIGURES)
-									.class("text-sm")
+									.class("shrink-0 pt-0.5 text-sm")
 									.class(crate::theme::TEXT_INK_3),
 							)
 							.child(
 								Text("·")
 									.aria_hidden(true)
-									.class("text-sm")
+									.class("shrink-0 pt-0.5 text-sm")
 									.class(crate::theme::TEXT_INK_3),
 							)
-							.child(Text(label).class("text-base"))
+							.child(Text(label).class("min-w-0 shrink text-base"))
 					}
 					None => {
 						Text(label).class(if total {

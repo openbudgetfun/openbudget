@@ -1847,7 +1847,7 @@ pub fn Page(route: &Books, navigation: &Navigation) -> Element {
 				}
 				(Segment::Entries | Segment::Receipts, _) => View(),
 			};
-			let months = (wide && segment == Segment::TrialBalance && snapshot.date == snapshot.today)
+			let months = (segment == Segment::TrialBalance && snapshot.date == snapshot.today)
 				.then(|| monthly_chart(&screen, &route.entity_id, snapshot.today, &report.currency_code))
 				.flatten();
 			View()
