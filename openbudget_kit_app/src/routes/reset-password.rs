@@ -74,7 +74,7 @@ pub fn Page(navigation: &Navigation) -> Element {
 		navigation,
 		EmailCodeConfig {
 			kind: EmailCodeKind::ResetPassword,
-			title: "Reset your password",
+			title: "Reset password",
 			step_names: ["Your email", "The code", "A new password"],
 			step_hints: [
 				"Enter the email you sign in with, and we will send a code to it",
