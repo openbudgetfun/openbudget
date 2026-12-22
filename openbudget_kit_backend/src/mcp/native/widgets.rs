@@ -134,6 +134,10 @@ async fn create(call: &Call<'_>, args: &Value) -> Result<Value, ApiError> {
 	let dashboard = s_opt(args, "dashboardId")
 		.map(|raw| parse_id::<Dashboard>(raw, "dashboardId"))
 		.transpose()?;
+	// Before the widget is made, so that a wrong id leaves none behind.
+	if let Some(id) = dashboard {
+		store::has_dashboard(call.state, call.user, entity, id).await?;
+	}
 	let row = Box::pin(store::create(
 		call.state,
 		call.user,

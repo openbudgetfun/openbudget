@@ -695,6 +695,13 @@ pub async fn add(
 		}
 		None => 0,
 	};
+	// Before anything is copied, so that a dashboard deleted meanwhile leaves
+	// no widget behind.
+	if let Some(id) = dashboard
+		&& listing.entry.kind == ListingKind::Widget
+	{
+		store::has_dashboard(state, user, entity_id, id).await?;
+	}
 	let mut widget_ids = Vec::new();
 	let mut items = Vec::new();
 	for widget in &listing.widgets {

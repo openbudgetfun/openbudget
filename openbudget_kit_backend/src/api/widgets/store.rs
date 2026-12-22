@@ -743,6 +743,26 @@ pub async fn delete_dashboard(state: &BackendState, user: User, id: Id<Dashboard
 	Ok(())
 }
 
+/// Whether the person has a dashboard `id` in this budget, for a caller that
+/// is about to make something to put on it.
+///
+/// # Errors
+///
+/// `NotFoundException` for a dashboard of anyone else's or of another
+/// budget.
+pub async fn has_dashboard(
+	state: &BackendState,
+	user: User,
+	entity_id: Id<Entity>,
+	id: Id<Dashboard>,
+) -> Result<()> {
+	let pages = dashboards(state, user, entity_id).await?;
+	if pages.iter().any(|page| page.id == id) {
+		return Ok(());
+	}
+	Err(missing_dashboard())
+}
+
 /// Puts the dashboards of a budget in the order of `ids`.
 ///
 /// # Errors

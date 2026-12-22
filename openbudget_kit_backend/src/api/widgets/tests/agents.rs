@@ -280,6 +280,32 @@ fn an_ai_app_is_told_what_is_wrong_and_nothing_is_kept() {
 }
 
 #[test]
+fn a_dashboard_that_is_not_there_leaves_no_widget_behind() {
+	big_stack(async || {
+		let home = Home::new().await;
+		let budget = home.budget();
+		let error = home
+			.mine(
+				AccessLevel::Propose,
+				"create_widget",
+				json!({"entityId": budget, "widget": starter(), "dashboardId": uuid::Uuid::new_v4().to_string()}),
+			)
+			.await
+			.unwrap_err();
+		assert_eq!(error.status, StatusCode::NOT_FOUND);
+		let listed = home
+			.mine(
+				AccessLevel::Read,
+				"list_widgets",
+				json!({"entityId": budget}),
+			)
+			.await
+			.unwrap();
+		assert_eq!(listed["widgets"], json!([]), "{listed}");
+	});
+}
+
+#[test]
 fn an_ai_app_reaches_only_what_it_was_given() {
 	big_stack(async || {
 		let home = Home::new().await;

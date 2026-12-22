@@ -205,14 +205,14 @@ async fn a_button_changes_nothing_until_the_person_says_yes() {
 			press(&mut tester, &Finder::test_id("widget-confirm-yes")).await;
 			api.expect("widget/confirmEdit", TOKEN, json!({"editId": "edit-1"}))
 				.await
-				.reply(json!("Moved £20.00 from Savings to Groceries."));
+				.reply(json!("Move £20.00 from Savings to Groceries"));
 			// The figures are read again on their own.
 			settle(&mut tester).await;
 			api.expect("dashboard/get", TOKEN, asks_for(Some("dash-1")))
 				.await
 				.reply(page(&[("w-1", mover(), figures(32.5))]));
 			wait_for(&mut tester, "£32.50").await;
-			on_screen(&mut tester, "Moved £20.00 from Savings to Groceries.");
+			on_screen(&mut tester, "Done: Move £20.00 from Savings to Groceries");
 			absent(&tester, &Finder::test_id("widget-confirm-panel"));
 			api.quiet().await;
 		})

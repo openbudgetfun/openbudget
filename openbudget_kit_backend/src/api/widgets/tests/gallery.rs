@@ -293,7 +293,15 @@ fn what_someone_adds_is_what_they_looked_at() {
 			.ok_as(&token, "/gallery/get", json!({"listingId": listed["id"]}))
 			.await;
 		assert_eq!(seen["version"], 3);
-		let add = json!({"listingId": listed["id"], "hash": seen["hash"], "entityId": budget});
+		let mut add = json!({"listingId": listed["id"], "hash": seen["hash"], "entityId": budget});
+		// Onto a dashboard that is gone: refused, with nothing copied.
+		add["dashboardId"] = json!(uuid::Uuid::new_v4().to_string());
+		home.refused_as(&token, "/gallery/add", add.clone()).await;
+		let library = home
+			.ok_as(&token, "/widget/list", json!({"entityId": budget}))
+			.await;
+		assert_eq!(library, json!([]), "{library}");
+		add["dashboardId"] = Value::Null;
 		let copy = home.ok_as(&token, "/gallery/add", add).await["widgetIds"][0].clone();
 		home.ok(
 			"/widget/save",
