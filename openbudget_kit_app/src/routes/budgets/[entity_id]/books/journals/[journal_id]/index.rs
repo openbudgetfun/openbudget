@@ -257,7 +257,7 @@ pub fn Detail(data: DetailData) -> Element {
 			.filter(|value| !value.is_empty())
 			.map(|value| {
 				Text(value.to_owned())
-					.class("text-sm")
+					.class("text-sm italic")
 					.class(crate::theme::TEXT_INK_2)
 			});
 		let mut entry = View().class("gap-0").child(calm_ledger::line_row(
@@ -1412,9 +1412,15 @@ pub fn Page(route: &JournalDetail, navigation: &Navigation) -> Element {
 					.incomplete
 					.get()
 					.then(|| calm::error_retry(En.books_detail_incomplete(), reload.clone())),
-			)
-			.child(actions(&session, navigation, route, entry, value))
-			.child(Detail(value.clone()));
+			);
+		// A draft leads with what finishes it. A posted entry leads with
+		// what it says: reversing one is rare, so it comes last.
+		let posted = value.journal.status == "posted";
+		let doing = actions(&session, navigation, route, entry, value);
+		if !posted {
+			body = body.child(doing.clone());
+		}
+		body = body.child(Detail(value.clone()));
 		body = body.child(receipt_section(
 			route,
 			navigation,
@@ -1423,6 +1429,9 @@ pub fn Page(route: &JournalDetail, navigation: &Navigation) -> Element {
 			entry.status,
 			reload.clone(),
 		));
+		if posted {
+			body = body.child(doing);
+		}
 	}
 	if entry.loading.get().is_none() && !message.is_empty() && data.is_none() {
 		body = body.child(calm::error_retry(message, reload.clone()));
@@ -1517,7 +1526,7 @@ pub fn Page(route: &JournalDetail, navigation: &Navigation) -> Element {
 		.aria_label("Entry")
 		.test_id("journal-inspector")
 		.class(widths::DOCKED)
-		.class("relative w-[360px] shrink-0 min-[1600px]:w-[400px]")
+		.class("relative w-[30rem] shrink-0 min-[1600px]:w-[32rem]")
 		.child(
 			View()
 				.aria_hidden(true)
