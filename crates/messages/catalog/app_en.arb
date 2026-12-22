@@ -4009,6 +4009,7 @@
   "widgetsUpdateTake": "Update",
   "widgetsMakeTitle": "Make a widget",
   "widgetsChangeTitle": "Change a widget",
+  "widgetsPreviewExample": "For example: groceries by day",
   "widgetsPreviewEmpty": "Your widget appears here, filled with your own figures. Nothing is saved until you keep it.",
   "widgetsAskFirst": "What would you like to see or do?",
   "widgetsAskFirstHint": "A chart of what I spent on groceries this month, with what is left",

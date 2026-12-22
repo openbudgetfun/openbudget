@@ -686,26 +686,54 @@ fn idea(words: &str, icon: Icon, hue: crate::theme::Hue) -> Element {
 }
 
 /// Where the widget will be, before there is one: a tall drawn card with a
-/// faint chart in it, as tall as the box beside it.
+/// faint example chart in it (groceries by day, with its figures and days),
+/// as tall as the box beside it.
 fn nothing_yet() -> Element {
 	let bars = [
-		("h-[45%]", SUN),
-		("h-[80%]", PINK),
-		("h-[60%]", GRAPE),
-		("h-[95%]", MINT),
-		("h-[35%]", TEAL),
-		("h-[70%]", SKY),
+		("M", "£18", "h-[45%]", SUN),
+		("T", "£32", "h-[80%]", PINK),
+		("W", "£24", "h-[60%]", GRAPE),
+		("T", "£38", "h-[95%]", MINT),
+		("F", "£14", "h-[35%]", TEAL),
+		("S", "£28", "h-[70%]", SKY),
 	];
+	let column = |(day, figure, height, hue): (&str, &str, &str, crate::theme::Hue)| {
+		View()
+			.class("h-full min-w-0 flex-1 items-center justify-end gap-1")
+			.child(
+				Text(figure.to_owned())
+					.class("text-[0.8125rem]")
+					.class(crate::theme::FIGURES)
+					.class(TEXT_INK_2),
+			)
+			.child(
+				View()
+					.class("w-full rounded-t-md border-2")
+					.class(height)
+					.class(tone_class("border", hue.pen))
+					.class(tone_class("bg", hue.wash)),
+			)
+			.child(Text(day.to_owned()).class("text-[0.8125rem] font-semibold").class(TEXT_INK_2))
+	};
 	let ghost = View()
 		.aria_hidden(true)
-		.class("h-48 w-full flex-row items-end gap-3 px-2")
-		.children(bars.into_iter().map(|(height, hue)| {
+		.class("w-full gap-3 opacity-60")
+		.child(
 			View()
-				.class("min-w-0 flex-1 rounded-t-md border-2")
-				.class(height)
-				.class(tone_class("border", hue.pen))
-				.class(tone_class("bg", hue.wash))
-		}));
+				.class("w-full flex-row items-center justify-between gap-3")
+				.child(Text(En.widgets_preview_example()).class(DISPLAY).class("text-lg"))
+				.child(
+					Text("£154")
+						.class("text-lg")
+						.class(crate::theme::FIGURES)
+						.class(TEXT_INK),
+				),
+		)
+		.child(
+			View()
+				.class("h-48 w-full flex-row items-end gap-3 px-2")
+				.children(bars.into_iter().map(column)),
+		);
 	crate::components::sketch::sticker(
 		HUE,
 		52,

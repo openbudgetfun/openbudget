@@ -586,7 +586,8 @@ fn fade(hue: Hue) -> Element {
 	};
 	View()
 		.class("absolute inset-x-0 bottom-0 w-full")
-		.child(band("opacity-40"))
+		.child(band("opacity-25"))
+		.child(band("opacity-50"))
 		.child(band("opacity-75"))
 		.child(band("opacity-100"))
 }
