@@ -48,6 +48,18 @@ use crate::billing::plan::solana as terms;
 /// Longer than a submission's confirmation wait.
 pub const LEASE_MINUTES: i64 = 10;
 
+/// How long before a paid period ends its renewal is charged. The program
+/// allows one payment per period counted from when the wallet subscribed, so
+/// the first paid period runs this much longer. Each renewal then falls due
+/// just after the program allows it, with this long to retry before the plan
+/// would lapse.
+pub(crate) const COLLECTION_HOURS: i64 = 24;
+
+/// When a subscription first charged at `start` has to be paid again.
+fn first_period_end(start: Timestamp) -> Timestamp {
+	start + Duration::seconds(terms::PERIOD_SECONDS) + Duration::hours(COLLECTION_HOURS)
+}
+
 pub(crate) const RESERVED: &str = "reserved";
 pub(crate) const SUBMITTED: &str = "submitted";
 pub(crate) const CONFIRMED: &str = "confirmed";
@@ -111,8 +123,35 @@ fn belongs_to_another() -> ApiError {
 	ApiError::forbidden("This subscription belongs to a different user")
 }
 
+/// Refuses when another account already pays with `subscription`, so its
+/// wallet is not asked to approve something [`reserve_first`] would refuse.
+///
+/// # Errors
+///
+/// `ForbiddenException` when it belongs to another account.
+pub(crate) async fn require_unclaimed(
+	db: &Db,
+	user_id: Id<AuthAccount>,
+	subscription: &str,
+) -> Result<(), ApiError> {
+	let external_id = subscription.to_owned();
+	let taken = Entitlement::query()
+		.filter(|t| {
+			t.source.eq(EntitlementSource::Solana.as_str().to_owned())
+				& t.external_id.eq(external_id)
+				& t.user_id.ne(user_id)
+		})
+		.count(db)
+		.await?;
+	if taken > 0 {
+		return Err(belongs_to_another());
+	}
+	Ok(())
+}
+
 /// Reserves the first charge of `subscription` for `user_id`, establishing
-/// in one database transaction that the subscription is theirs.
+/// in one database transaction that the subscription is theirs. One they had
+/// cancelled renews again. The caller has checked that the chain says it does.
 ///
 /// # Errors
 ///
@@ -136,7 +175,7 @@ pub(crate) async fn reserve_first(
 				})
 				.first(tx)
 				.await?;
-			if let Some(entitlement) = entitlement {
+			if let Some(mut entitlement) = entitlement {
 				if entitlement.user_id != user_id {
 					return Err(ReserveFailure::Api(belongs_to_another()));
 				}
@@ -150,6 +189,11 @@ pub(crate) async fn reserve_first(
 						)
 					});
 				if granting && entitlement.current_period_end > now {
+					// Resumed on chain before its paid period ended.
+					if entitlement.status == EntitlementStatus::Canceled.as_str() {
+						entitlement.status = EntitlementStatus::Active.as_str().to_owned();
+						entitlement.save(tx).await?;
+					}
 					return Ok(FirstCharge::AlreadyPaid(entitlement));
 				}
 			}
@@ -168,7 +212,7 @@ pub(crate) async fn reserve_first(
 				// Nothing has been signed for it yet: start its period now.
 				if open.status == RESERVED && open.signature.is_none() && lease_free(&open, now) {
 					open.period_start = now;
-					open.period_end = now + Duration::seconds(terms::PERIOD_SECONDS);
+					open.period_end = first_period_end(now);
 					open.save(tx).await?;
 				}
 				return Ok(FirstCharge::Payment(open));
@@ -186,7 +230,7 @@ pub(crate) async fn reserve_first(
 				failed.user_id = user_id;
 				failed.kind = FIRST.to_owned();
 				failed.subscriber_address = subscriber.to_owned();
-				failed.period_end = now + Duration::seconds(terms::PERIOD_SECONDS);
+				failed.period_end = first_period_end(now);
 				failed.status = RESERVED.to_owned();
 				failed.open_key = Some(subscription.to_owned());
 				failed.signature = None;
@@ -206,7 +250,7 @@ pub(crate) async fn reserve_first(
 				subscription_address: subscription.to_owned(),
 				subscriber_address: subscriber.to_owned(),
 				period_start: now,
-				period_end: now + Duration::seconds(terms::PERIOD_SECONDS),
+				period_end: first_period_end(now),
 				status: RESERVED.to_owned(),
 				open_key: Some(subscription.to_owned()),
 				signature: None,

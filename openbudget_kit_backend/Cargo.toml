@@ -6,6 +6,7 @@ publish = false
 
 [features]
 history-rehearsal = []
+solana-rehearsal = []
 
 [dependencies]
 aes-gcm = "0.10"
@@ -13,8 +14,6 @@ async-trait = "0.1"
 axum = "0.8"
 base64 = "0.22"
 chrono = { version = "0.4", default-features = false, features = ["clock", "serde", "std"] }
-curve25519-dalek = "5.1"
-ed25519-dalek = "3"
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 hmac = "0.12"
 http-body-util = "0.1"
@@ -43,6 +42,10 @@ serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["raw_value"] }
 serde_urlencoded = "0.7"
 sha2 = "0.10"
+solana_kit_associated_token_account = { workspace = true, features = ["crypto"] }
+solana_kit_core = { workspace = true, features = ["crypto"] }
+solana_kit_subscriptions = { workspace = true, features = ["pda"] }
+solana_kit_token = { workspace = true }
 zip = { version = "9.10", default-features = false, features = ["deflate-flate2"] }
 sha3 = { version = "0.10", default-features = false }
 thiserror = "2"
@@ -71,3 +74,7 @@ yaml_serde = "0.10"
 [[test]]
 name = "history"
 required-features = ["history-rehearsal"]
+
+[[test]]
+name = "solana"
+required-features = ["solana-rehearsal"]

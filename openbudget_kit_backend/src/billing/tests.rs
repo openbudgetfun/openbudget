@@ -20,8 +20,6 @@ use chrono::DateTime;
 use chrono::Duration;
 use chrono::TimeZone;
 use chrono::Utc;
-use ed25519_dalek::Signer;
-use ed25519_dalek::SigningKey;
 use hmac::Hmac;
 use hmac::Mac;
 use leptoskit_auth::Account as AuthAccount;
@@ -36,6 +34,8 @@ use openbudget_db::StripeCustomer;
 use serde_json::Value;
 use serde_json::json;
 use sha2::Sha256;
+use solana_kit_core::Signature;
+use solana_kit_core::crypto::Keypair;
 use tower::ServiceExt;
 
 use super::entitlements::EntitlementSource;
@@ -49,6 +49,7 @@ use super::solana::service::SolanaBillingService;
 use super::*;
 use crate::api::state::BackendState;
 
+mod approvals;
 mod deleted_account;
 mod offer;
 #[cfg(feature = "history-rehearsal")]
@@ -440,6 +441,10 @@ async fn an_anonymous_caller_is_rejected_by_every_method() {
 		"createStripeCheckoutForPlan",
 		"createStripePortal",
 		"getSolanaPlan",
+		"prepareSolanaSubscription",
+		"prepareSolanaCancellation",
+		"submitSolanaTransaction",
+		"confirmSolanaCancellation",
 		"solanaSubscriptionChallenge",
 		"confirmSolanaSubscription",
 	] {
@@ -830,25 +835,24 @@ fn base_now() -> DateTime<Utc> {
 }
 
 struct Wallet {
-	key: SigningKey,
+	key: Keypair,
 	address: String,
 }
 
 fn wallet(seed: u8) -> Wallet {
-	let key = SigningKey::from_bytes(&[seed; 32]);
-	let address = address::base58_encode(key.verifying_key().as_bytes());
+	let key = Keypair::from_seed(&[seed; 32]);
+	let address = key.address().to_string();
 	Wallet { key, address }
 }
 
 impl Wallet {
 	fn sign(&self, message: &str) -> String {
-		address::base58_encode(&self.key.sign(message.as_bytes()).to_bytes())
+		self.key.sign(message.as_bytes()).to_string()
 	}
 
 	fn subscription(&self) -> String {
-		let plan = address::Address::parse(PLAN_ADDRESS).unwrap();
-		let me = address::Address::parse(&self.address).unwrap();
-		address::subscription_delegation(&plan, &me).unwrap().to_string()
+		let plan = address::parse(PLAN_ADDRESS).unwrap();
+		address::subscription(&plan, &self.key.address()).unwrap().to_string()
 	}
 
 	fn snapshot(&self) -> SubscriptionSnapshot {
@@ -863,6 +867,7 @@ fn snapshot_for(subscription: &str, subscriber: &str) -> SubscriptionSnapshot {
 		subscriber_address: subscriber.to_owned(),
 		plan_active: true,
 		subscription_active: true,
+		period_open: true,
 		amount_base_units: plan::solana::AMOUNT_BASE_UNITS,
 		period_seconds: plan::solana::PERIOD_SECONDS,
 	}
@@ -995,7 +1000,8 @@ async fn a_valid_signed_subscription_records_an_entitlement() {
 	assert_eq!(entitlement.current_period_start, base_now());
 	assert_eq!(
 		entitlement.current_period_end,
-		base_now() + Duration::seconds(plan::solana::PERIOD_SECONDS)
+		base_now() + Duration::days(31),
+		"the paid month, and a day to collect the next one"
 	);
 	assert!(challenge_row(&state, &message).await.used_at.is_some());
 }
@@ -1696,7 +1702,11 @@ async fn the_portal_needs_a_stored_customer_and_uses_only_the_callers() {
 // ── The Solana RPCs ─────────────────────────────────────────────────────────
 
 fn collector_secret() -> String {
-	address::base58_encode(&SigningKey::from_bytes(&[40; 32]).to_keypair_bytes())
+	let seed = [40; 32];
+	let mut bytes = [0; 64];
+	bytes[..32].copy_from_slice(&seed);
+	bytes[32..].copy_from_slice(Keypair::from_seed(&seed).address().as_bytes());
+	Signature::from_bytes(bytes).to_string()
 }
 
 async fn solana_state(rpc_url: &str) -> BackendState {
@@ -1747,6 +1757,7 @@ async fn the_solana_plan_view_names_the_program_and_terms() {
 	assert_eq!(
 		body,
 		json!({
+			"chain": "solana:mainnet",
 			"planAddress": PLAN_ADDRESS,
 			"programAddress": "De1egAFMkMWZSN5rYXRj9CAdheBamobVNubTsi9avR44",
 			"usdcMint": USDC_MINT,
@@ -1788,11 +1799,8 @@ async fn the_solana_challenge_rpc_stores_one_for_the_caller() {
 	assert!(message.starts_with("OpenBudget Plus subscription\n"));
 	assert!(message.contains(&format!("\nWallet: {}\n", wallet.address)));
 	assert!(message.contains(&format!("\nOrigin: {APP}\n")));
-	let collector = SigningKey::from_bytes(&[40; 32]);
-	assert!(message.contains(&format!(
-		"\nRecipient: {}\n",
-		address::base58_encode(collector.verifying_key().as_bytes())
-	)));
+	let collector = Keypair::from_seed(&[40; 32]).address();
+	assert!(message.contains(&format!("\nRecipient: {collector}\n")));
 	assert_eq!(challenge_row(&state, message).await.user_id, user_id);
 
 	// A forged signature is refused before the chain is read.

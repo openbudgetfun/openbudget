@@ -173,17 +173,49 @@ impl Offer {
 	}
 }
 
-/// The terms and addresses a wallet needs to build the subscribe
-/// transaction.
+/// The USDC plan's terms and addresses, and the network its wallets use.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SolanaPlanView {
+	/// The network as wallets name it, such as `solana:mainnet`.
+	pub chain: String,
 	pub plan_address: String,
 	pub program_address: String,
 	pub usdc_mint: String,
 	/// Six-decimal USDC base units charged each period.
 	pub amount_base_units: u64,
 	pub period_seconds: i64,
+}
+
+/// What a wallet has to do next.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SolanaApprovalStatus {
+	/// Sign the transaction.
+	Approve,
+	/// Nothing: the chain is already as wanted.
+	Ready,
+	/// Hold enough USDC for one period.
+	NeedsUsdc,
+	/// Hold enough SOL for the one-time deposits and the network fee.
+	NeedsSol,
+	/// Another wallet is needed: this one reset an earlier subscription.
+	Reset,
+	/// A step this version of the app does not know.
+	#[serde(other)]
+	Unknown,
+}
+
+/// The next step for a wallet that starts or cancels a USDC plan.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SolanaApproval {
+	pub status: SolanaApprovalStatus,
+	/// The wallet that has to sign.
+	pub subscriber_address: String,
+	/// The unsigned transaction, only when `status` is `Approve`.
+	#[serde(default)]
+	pub transaction_base64: Option<String>,
 }
 
 impl Client {
@@ -253,6 +285,60 @@ impl Client {
 	pub async fn solana_plan(&self, token: &str) -> Result<SolanaPlanView, Error> {
 		self.call("billing", "getSolanaPlan", &serde_json::json!({}), Some(token))
 			.await
+	}
+
+	/// What the wallet at `subscriber_address` has to approve to start the
+	/// USDC plan, or to start it again.
+	pub async fn prepare_solana_subscription(
+		&self,
+		token: &str,
+		subscriber_address: &str,
+	) -> Result<SolanaApproval, Error> {
+		self.call(
+			"billing",
+			"prepareSolanaSubscription",
+			&serde_json::json!({"subscriberAddress": subscriber_address}),
+			Some(token),
+		)
+		.await
+	}
+
+	/// What the paying wallet has to approve to stop the USDC plan renewing.
+	pub async fn prepare_solana_cancellation(&self, token: &str) -> Result<SolanaApproval, Error> {
+		self.call(
+			"billing",
+			"prepareSolanaCancellation",
+			&serde_json::json!({}),
+			Some(token),
+		)
+		.await
+	}
+
+	/// Sends a transaction the wallet signed and waits until the network has
+	/// confirmed it.
+	pub async fn submit_solana_transaction(
+		&self,
+		token: &str,
+		transaction_base64: &str,
+	) -> Result<(), Error> {
+		self.call(
+			"billing",
+			"submitSolanaTransaction",
+			&serde_json::json!({"transactionBase64": transaction_base64}),
+			Some(token),
+		)
+		.await
+	}
+
+	/// Records that the USDC plan no longer renews, once the chain says so.
+	pub async fn confirm_solana_cancellation(&self, token: &str) -> Result<Entitlement, Error> {
+		self.call(
+			"billing",
+			"confirmSolanaCancellation",
+			&serde_json::json!({}),
+			Some(token),
+		)
+		.await
 	}
 
 	/// A one-time message for the wallet at `subscriber_address` to sign. It

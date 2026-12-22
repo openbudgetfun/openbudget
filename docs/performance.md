@@ -44,9 +44,9 @@ One budget with 18,000 transactions, 60 envelopes, 12 accounts and 6,000 journal
 
 | Download                           | Size                     |
 | ---------------------------------- | ------------------------ |
-| WebAssembly client, first download | 1.15 MiB, 401 KiB brotli |
+| WebAssembly client, first download | 1.16 MiB, 404 KiB brotli |
 | Home, Plan and register screens    | 1.67 MiB, 525 KiB brotli |
-| Largest other group of screens     | 1.17 MiB, 338 KiB brotli |
+| Largest other group of screens     | 1.36 MiB, 397 KiB brotli |
 | Fonts on an English page           | 2 WOFF2 slices, 85 KB    |
 
 The screens behind sign-in download in groups once someone has signed in. A browser holding a saved sign-in gets the "Opening OpenBudget…" status until the client has restored it, because the sign-in lives in browser storage the server cannot read.

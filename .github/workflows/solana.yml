@@ -1,0 +1,60 @@
+name: solana
+
+# Runs the USDC subscription rail against the program as it is on Solana's
+# main network, on a validator local to the runner. It only reads the
+# program from the main network and sends nothing to it.
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/solana.yml"
+      - "openbudget_kit_backend/examples/create_solana_plan.rs"
+      - "openbudget_kit_backend/src/billing/**"
+      - "openbudget_kit_backend/tests/solana.rs"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rehearse:
+    name: Rehearse USDC subscriptions on the live program
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      AGAVE_VERSION: 3.1.10
+      SUBSCRIPTIONS_PROGRAM: De1egAFMkMWZSN5rYXRj9CAdheBamobVNubTsi9avR44
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: install pinned Rust toolchain
+        run: echo "RUSTUP_TOOLCHAIN=$(rustup show active-toolchain | awk '{print $1}')" >> "$GITHUB_ENV"
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: install Agave tools
+        run: |
+          curl -sSfL --retry 3 -o "$RUNNER_TEMP/agave.tar.bz2" \
+            "https://github.com/anza-xyz/agave/releases/download/v${AGAVE_VERSION}/solana-release-x86_64-unknown-linux-gnu.tar.bz2"
+          echo "a7205ff29bcf0f7199740225ecae2b85a28ea9668892d5ec21bd9749882984a1  $RUNNER_TEMP/agave.tar.bz2" | sha256sum --check --strict
+          mkdir "$RUNNER_TEMP/agave"
+          tar -xjf "$RUNNER_TEMP/agave.tar.bz2" -C "$RUNNER_TEMP/agave" --strip-components 1
+
+      - name: read the program from the main network
+        run: |
+          for attempt in 1 2 3 4 5; do
+            "$RUNNER_TEMP/agave/bin/solana" program dump --url mainnet-beta \
+              "$SUBSCRIPTIONS_PROGRAM" "$RUNNER_TEMP/program.so" && break
+            sleep $((attempt * 10))
+          done
+          sha256sum "$RUNNER_TEMP/program.so"
+
+      - name: rehearse the whole life of a subscription
+        run: |
+          SOLANA_TEST_VALIDATOR="$RUNNER_TEMP/agave/bin/solana-test-validator" \
+          SOLANA_SUBSCRIPTIONS_PROGRAM="$RUNNER_TEMP/program.so" \
+            cargo test --locked -p openbudget_kit_backend --features solana-rehearsal \
+              --test solana -- --test-threads 1
