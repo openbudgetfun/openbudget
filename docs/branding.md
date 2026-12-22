@@ -89,6 +89,8 @@ App icons use `[app.icons]` in `leptoskit.toml` and sit on the opaque plum night
 | `brand/app-icon-android.svg` | The adaptive icon's foreground over plum. The mark spans 84% of the launcher's circle. |
 | `brand/app-icon-android-mono.svg` | The one-colour mark with the same margins, for themed icons. |
 
+Android 13 and later take the themed icon from `android/app/src/main/res/mipmap-anydpi-v33/ic_launcher.xml`, because LeptosKit 0.5.1 leaves the one-colour layer out of the icon it generates.
+
 Windows, Linux and the browser extension derive theirs from `brand/mark.svg`. The public website keeps its social preview and touch icon in `crates/site/public/`.
 
 ### The splash
