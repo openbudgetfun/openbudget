@@ -380,7 +380,7 @@ async fn bank_entry_reviews_and_records_the_selected_register_identity() {
 			tester.get_by_text("Waiting to book").unwrap();
 			// A line that matches an entry booked by hand sits apart and
 			// names that entry, so nobody books it twice without looking.
-			tester.get_by_text("Probably booked by hand").unwrap();
+			tester.get_by_text("Looks already booked").unwrap();
 			tester.get_by_text("≈ HALE-22").unwrap();
 			let likely = tester.get(&Finder::aria_role(Role::Button, "Hale Paper")).unwrap().frame;
 			tester.get_by_text("Already in the books").unwrap();

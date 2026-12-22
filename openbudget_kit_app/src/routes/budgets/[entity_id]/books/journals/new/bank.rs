@@ -450,7 +450,13 @@ fn bank_line(screen: &Screen, row: TransactionView, standing: Standing, busy: bo
 			theme::SKY,
 			format!("≈ {}", row.suggested_journal_reference.as_deref().unwrap_or("an entry")),
 		),
-		Standing::Waiting => (theme::SUN, "Book".to_owned()),
+		Standing::Waiting => (theme::TEAL, "Book →".to_owned()),
+	};
+	// A line that waits reads as the action it is: a drawn button in the
+	// Books hue. The others are tags that say where the line stands.
+	let (fill, edge) = match standing {
+		Standing::Waiting => (theme::BG_PAPER.to_owned(), "border-2"),
+		_ => (tone_class("bg", hue.wash), "border"),
 	};
 	let action = screen.clone();
 	Pressable(label.clone())
@@ -491,8 +497,9 @@ fn bank_line(screen: &Screen, row: TransactionView, standing: Standing, busy: bo
 		)
 		.child(
 			View()
-				.class("min-w-[4.5rem] shrink-0 items-center justify-center rounded-md border px-2 py-1 min-[600px]:min-w-[5.75rem]")
-				.class(tone_class("bg", hue.wash))
+				.class("min-w-[4.5rem] shrink-0 items-center justify-center rounded-md px-2 py-1 min-[600px]:min-w-[5.75rem]")
+				.class(edge)
+				.class(fill)
 				.class(tone_class("border", hue.pen))
 				.aria_hidden(true)
 				.child(
@@ -503,7 +510,7 @@ fn bank_line(screen: &Screen, row: TransactionView, standing: Standing, busy: bo
 							match standing {
 								Standing::Booked => theme::MINT.pen,
 								Standing::Likely => theme::SKY.pen,
-								Standing::Waiting => theme::INK,
+								Standing::Waiting => theme::TEAL.pen,
 							},
 						)),
 				),
@@ -827,8 +834,8 @@ fn register_view(screen: &Screen, account: &Account, busy: bool) -> Element {
 	for (heading, note, group, standing) in [
 		("Waiting to book", None, waiting, Standing::Waiting),
 		(
-			"Probably booked by hand",
-			Some("An entry with the same amount on this account sits within a week of each of these. Check it before booking the line."),
+			"Looks already booked",
+			Some("Same amount on this account within a week. Check it before booking the line."),
 			likely,
 			Standing::Likely,
 		),
@@ -854,7 +861,7 @@ fn register_view(screen: &Screen, account: &Account, busy: bool) -> Element {
 					true,
 				))
 				.child(crate::components::ledger_layout::column(
-					"Status",
+					"Action",
 					"w-[5.75rem] shrink-0 items-center",
 					false,
 				))
