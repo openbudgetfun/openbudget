@@ -847,17 +847,24 @@ impl Ledger {
 					.amount_minor
 					.map(|n| budget_amount(n, &row.account_currency_code))
 					.unwrap_or_default();
-				let label = En.tax_line(&(index + 1).to_string());
-				let code = line
-					.tax_category_code
-					.as_deref()
-					.unwrap_or(En.tax_category_not_set());
-				detail = detail.child(
+				let code = line.tax_category_code.as_deref();
+				// One line reads as the transaction's own tax field; a split
+				// names each line with its amount.
+				let label = if row.lines.len() == 1 {
+					"Tax".to_owned()
+				} else {
+					format!("{} · {amount}", En.tax_line(&(index + 1).to_string()))
+				};
+				let value = Text(code.unwrap_or(En.tax_category_not_set()).to_owned())
+					.class("text-sm")
+					.class(if code.is_some() { "" } else { crate::theme::TEXT_INK_3 });
+				detail = detail.child(detail_field(
+					&label,
 					View()
-						.class("w-full gap-1")
-						.child(Text(format!("{label} · {amount} · {code}")).class("w-full text-sm"))
+						.class("w-full flex-row flex-wrap items-center gap-x-2")
+						.child(value)
 						.child(self.tax_control(vec![line.clone()])),
-				);
+				));
 			}
 		}
 		let body = detail
