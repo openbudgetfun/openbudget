@@ -976,12 +976,12 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 						.class(crate::theme::BORDER_SUN_PEN)
 						.child(Icon::Alert.draw("size-4", SUN.pen))
 						.child(
-							Text(format!("{figure} to categorise"))
+							Text(format!("{figure} to sort"))
 								.class("text-sm font-semibold")
 								.class(TEXT_INK),
 						)
 						.child(
-							Text("Sort it →")
+							Text("→")
 								.class("text-sm font-semibold")
 								.class(crate::theme::TEXT_SUN_PEN),
 						)
@@ -999,11 +999,9 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 						.fold(0_i64, i64::saturating_add);
 					let count = overspent.len();
 					let amount = budget_amount(total, &month.currency_code);
-					let summary = if count == 1 {
-						format!("1 overspent ({amount})")
-					} else {
-						format!("{count} overspent ({amount})")
-					};
+					// The amount is spoken; the chip stays short so both chips
+					// share one line on a phone.
+					let summary = format!("{count} overspent");
 					let spoken = if count == 1 {
 						format!("1 category overspent ({amount})")
 					} else {
@@ -1863,7 +1861,7 @@ mod tests {
 					// the screen at every width, with no minus sign.
 					let chip = tester.get(&Finder::test_id("plan-uncategorised")).unwrap().frame;
 					assert!(chip.x >= 0.0 && chip.x + chip.width <= width + 0.5, "{width}");
-					tester.find(&Finder::text("£19.99 to categorise")).unwrap();
+					tester.find(&Finder::text("£19.99 to sort")).unwrap();
 				}
 				tester
 					.find(&Finder::label("£19.99 spent without a category. Sort it"))
