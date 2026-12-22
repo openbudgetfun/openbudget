@@ -352,9 +352,10 @@ fn standing(snapshot: &Snapshot, schedule: &Schedule) -> Standing {
 		return Standing::Due { funded };
 	}
 	if row.amount_minor > 0 {
-		// Money that lands in a category is a top-up, not income to assign.
+		// Money that lands in a category is a top-up, not income to assign;
+		// the row already names the category.
 		return match snapshot.envelope(row.envelope_id.as_deref()) {
-			Some(envelope) => Standing::Unknown(format!("Into {}", envelope.envelope.name)),
+			Some(_) => Standing::Unknown("Top-up".into()),
 			None => Standing::Income,
 		};
 	}
