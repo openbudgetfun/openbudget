@@ -594,6 +594,25 @@ fn entry(publisher: Option<&str>) -> Value {
 	})
 }
 
+#[tokio::test]
+async fn back_from_the_gallery_opens_the_dashboard_it_was_left_from() {
+	LocalSet::new()
+		.run_until(async {
+			for from in [Dashboards::at("home", "dash-2"), Dashboards::new("home")] {
+				let mut api = Fixture::new().await;
+				let (mut tester, nav) = mount(api.session.clone(), from.clone());
+				nav.navigate(Gallery::new("home"));
+				tester.pump();
+				let _open = api.next().await;
+				settle(&mut tester).await;
+				let back = format!("Back to {}", En.dashboards_title());
+				press(&mut tester, &button(&back)).await;
+				assert_eq!(nav.current(), Route::Dashboards(from));
+			}
+		})
+		.await;
+}
+
 /// The gallery with one entry open and filled.
 async fn gallery(api: &mut Fixture) -> (WidgetTester, crate::routes::Navigation) {
 	let (mut tester, nav) = mount(api.session.clone(), Gallery::new("home"));
@@ -707,6 +726,32 @@ async fn a_gallery_entry_can_be_reported_and_its_author_hidden() {
 			assert_eq!(request.path, "gallery/list");
 			request.reply(json!({"entries": [], "next": null, "canShare": true}));
 			wait_for(&mut tester, &En.gallery_none("")).await;
+		})
+		.await;
+}
+
+/// A half with nothing beside it fills its row already.
+#[tokio::test]
+async fn only_a_widget_that_shares_its_row_can_be_made_wider() {
+	LocalSet::new()
+		.run_until(async {
+			for (widgets, offered) in [(1, false), (2, true)] {
+				let mut api = Fixture::new().await;
+				let (mut tester, _) = mount(api.session.clone(), Dashboards::new("home"));
+				resize(&mut tester, 1280.0, 2000.0);
+				let mut other = mover();
+				other.title = "Another".into();
+				let shown = [("w-1", mover(), figures(12.5)), ("w-2", other, figures(3.0))];
+				api.next().await.reply(page(&shown[..widgets]));
+				wait_for(&mut tester, "£12.50").await;
+				press(&mut tester, &button(&En.widgets_menu("Move some money"))).await;
+				wait_for(&mut tester, En.widgets_change()).await;
+				assert_eq!(
+					!tester.find_all(&Finder::text(En.widgets_wider())).is_empty(),
+					offered,
+					"{widgets} widgets"
+				);
+			}
 		})
 		.await;
 }

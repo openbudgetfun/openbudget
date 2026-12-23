@@ -1081,7 +1081,13 @@ fn menu(screen: &Screen, open: &OpenWidget) -> Element {
 		}),
 	));
 	if let Some((index, count, width)) = place {
-		if wide {
+		// A half that has its row to itself already fills it.
+		let alone = screen.dashboard().is_some_and(|dashboard| {
+			rows(&dashboard, wide)
+				.iter()
+				.any(|row| row.len() == 1 && row[0].widget_id == id)
+		});
+		if wide && !(alone && width == Width::Half) {
 			let (label, icon, width) = match width {
 				Width::Half => (En.widgets_wider(), Icon::Expand, Width::Full),
 				Width::Full => (En.widgets_narrower(), Icon::Collapse, Width::Half),

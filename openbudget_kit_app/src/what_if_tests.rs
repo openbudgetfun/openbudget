@@ -230,6 +230,24 @@ async fn a_home_plan_sends_the_typed_figures_and_reads_back_as_sentences() {
 				.unwrap();
 			tester.find(&Finder::text(GUIDANCE)).unwrap();
 
+			// An answer says when the form has moved on from it, and stops
+			// saying so once the form is as it was.
+			let earlier = Finder::test_id("what-if-earlier");
+			assert!(tester.find(&earlier).is_err());
+			tester.find(&Finder::test_id("what-if-summary")).unwrap();
+			tester
+				.enter_text(&Finder::label("Price"), "300,000")
+				.unwrap();
+			tester.pump();
+			tester.find(&earlier).unwrap();
+			assert!(tester.find(&Finder::test_id("what-if-summary")).is_err());
+			tester.find(&Finder::text("£1,250.62")).unwrap();
+			tester
+				.enter_text(&Finder::label("Price"), "250,000")
+				.unwrap();
+			tester.pump();
+			assert!(tester.find(&earlier).is_err());
+
 			// Free help opens the page it names.
 			crate::receipt_entry::TEST_OPENED.set(Some(Vec::new()));
 			press(

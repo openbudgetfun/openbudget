@@ -648,7 +648,7 @@ impl Shell<'_> {
 			.test_id("budget-rail")
 			.class(SIDE)
 			.class(if collapsed { "" } else { self.rail_classes() })
-			.class("h-full w-[84px] shrink-0 gap-2 px-1.5 pt-4")
+			.class("h-full w-[84px] shrink-0 gap-2 px-1 pt-4")
 			.class(BG_SIDEBAR)
 			.child(calm::column_rule(calm::Rule::Light))
 			.child(nest::small_mark("size-9 self-center"))
@@ -1030,9 +1030,8 @@ impl NavMode {
 			Self::Tab => {
 				"relative min-h-11 min-w-0 flex-1 items-center justify-center gap-0.5 px-1 pt-2 pb-1"
 			}
-			Self::Rail => {
-				"relative min-h-11 w-full items-center justify-center gap-0.5 px-0.5 py-1.5"
-			}
+			// No room at the sides: "Recurring" fills the rail in a Mac's text.
+			Self::Rail => "relative min-h-11 w-full items-center justify-center gap-0.5 py-1.5",
 			Self::Sidebar => "relative min-h-9 flex-row items-center gap-2 px-2 py-1.5",
 		}
 	}

@@ -461,10 +461,7 @@ impl Screen {
 				.try_update(|state| state.kept = Some(Arc::new(saved)));
 			if kept.is_some() {
 				if screen.active() {
-					navigation::return_to(
-						&screen.navigation,
-						Dashboards::new(&screen.route.entity_id),
-					);
+					screen.leave();
 				}
 				return;
 			}
@@ -494,10 +491,7 @@ impl Screen {
 				// It is kept, so the dashboards screen offers it from there.
 				Err(_) => {
 					leave_word(&screen.route.entity_id, En.widgets_kept().to_owned());
-					navigation::return_to(
-						&screen.navigation,
-						Dashboards::new(&screen.route.entity_id),
-					);
+					screen.leave();
 				}
 			}
 		});
@@ -561,7 +555,8 @@ impl Screen {
 	}
 
 	fn leave(&self) {
-		navigation::return_to(&self.navigation, Dashboards::new(&self.route.entity_id));
+		let dashboards = navigation::dashboards_left(&self.navigation, &self.route.entity_id);
+		navigation::return_to(&self.navigation, dashboards);
 	}
 }
 

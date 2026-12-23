@@ -184,8 +184,11 @@ struct PlanState {
 	run: Run,
 	home_plan: Option<HomePlanView>,
 	home_rev: u64,
+	/// What was in the form when the home plan was asked for.
+	home_asked: Option<HomeForm>,
 	car_plan: Option<CarPlanView>,
 	car_rev: u64,
+	car_asked: Option<CarForm>,
 }
 
 #[derive(Clone, Default)]
@@ -247,8 +250,11 @@ impl Screen {
 		let Some(request) = self.form.with_untracked(|f| {
 			Some(match f.tab {
 				Tab::Project | Tab::Purchase => return None,
-				Tab::Home => home_request(&f.home, decimals).map(Request::Home),
-				Tab::Car => car_request(&f.car, decimals).map(Request::Car),
+				Tab::Home => home_request(&f.home, decimals)
+					.map(|request| Request::Home(request, f.home.clone())),
+				Tab::Car => {
+					car_request(&f.car, decimals).map(|request| Request::Car(request, f.car.clone()))
+				}
 			})
 		}) else {
 			return;
@@ -265,33 +271,35 @@ impl Screen {
 		let screen = self.clone();
 		tasks::spawn(async move {
 			let outcome = match request {
-				Request::Home(request) => screen
+				Request::Home(request, asked) => screen
 					.base
 					.call(|c, t, e| {
 						let request = request.clone();
 						async move { c.plan_home(&t, &e, &request).await }
 					})
 					.await
-					.map(Planned::Home),
-				Request::Car(request) => screen
+					.map(|plan| Planned::Home(plan, asked)),
+				Request::Car(request, asked) => screen
 					.base
 					.call(|c, t, e| {
 						let request = request.clone();
 						async move { c.plan_car(&t, &e, &request).await }
 					})
 					.await
-					.map(Planned::Car),
+					.map(|plan| Planned::Car(plan, asked)),
 			};
 			if !screen.active() {
 				return;
 			}
 			screen.plans.update(|p| match outcome {
-				Ok(Planned::Home(plan)) => {
+				Ok(Planned::Home(plan, asked)) => {
+					p.home_asked = Some(asked);
 					p.home_rev = p.home_rev.wrapping_add(1);
 					p.home_plan = Some(plan);
 					p.run = Run::Idle;
 				}
-				Ok(Planned::Car(plan)) => {
+				Ok(Planned::Car(plan, asked)) => {
+					p.car_asked = Some(asked);
 					p.car_rev = p.car_rev.wrapping_add(1);
 					p.car_plan = Some(plan);
 					p.run = Run::Idle;
@@ -376,14 +384,15 @@ impl Screen {
 	}
 }
 
+/// A plan to ask for, and the form it was read from.
 enum Request {
-	Home(HomePlanRequest),
-	Car(CarPlanRequest),
+	Home(HomePlanRequest, HomeForm),
+	Car(CarPlanRequest, CarForm),
 }
 
 enum Planned {
-	Home(HomePlanView),
-	Car(CarPlanView),
+	Home(HomePlanView, HomeForm),
+	Car(CarPlanView, CarForm),
 }
 
 fn home_request(form: &HomeForm, decimals: u8) -> Result<HomePlanRequest, String> {
@@ -588,9 +597,25 @@ pub fn Page(route: &WhatIf, navigation: &Navigation) -> Element {
 		);
 	}
 	let width_band = planning::chart_width_band();
+	// An answer stays while the form changes, and says that it is an earlier
+	// one until it is worked out again.
+	let earlier = screen.form.with(|form| {
+		screen.plans.with(|plans| match tab {
+			Tab::Home => plans.home_asked.as_ref().is_some_and(|asked| *asked != form.home),
+			Tab::Car => plans.car_asked.as_ref().is_some_and(|asked| *asked != form.car),
+			Tab::Project | Tab::Purchase => false,
+		})
+	});
+	let earlier_note = earlier.then(|| {
+		Text("You have changed the form since this was worked out. “Show what it would do” brings it up to date.")
+			.test_id("what-if-earlier")
+			.role(Role::Status)
+			.class("text-sm font-semibold")
+			.class(crate::theme::TEXT_INK_2)
+	});
 	// On a narrow screen the answer sits below the questions, so its one
 	// figure is also given above them.
-	let summary = (width_band != 2 && tab == Tab::Home)
+	let summary = (width_band != 2 && tab == Tab::Home && !earlier)
 		.then(|| {
 			screen.plans.with(|plans| {
 				plans
@@ -677,7 +702,11 @@ pub fn Page(route: &WhatIf, navigation: &Navigation) -> Element {
 				.class(crate::theme::TEXT_INK_2)
 		});
 		let answer = match results {
-			Some(results) => View().class("w-full gap-3").children(example_note).child(results),
+			Some(results) => View()
+				.class("w-full gap-3")
+				.children(example_note)
+				.children(earlier_note)
+				.child(results),
 			None => answer_waiting(),
 		};
 		vec![
@@ -699,6 +728,7 @@ pub fn Page(route: &WhatIf, navigation: &Navigation) -> Element {
 			problem,
 			Some(run_btn),
 			failed,
+			earlier_note,
 			results,
 			Some(prefs_view),
 		]

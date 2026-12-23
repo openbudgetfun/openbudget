@@ -417,6 +417,33 @@ fn someone_elses_work_is_not_shared_again() {
 }
 
 #[test]
+fn a_widget_that_comes_with_openbudget_is_shared_only_once_changed() {
+	big_stack(async || {
+		let home = Home::new().await;
+		let refused = |problems: &[String]| {
+			problems
+				.iter()
+				.any(|it| it.contains("comes with OpenBudget"))
+		};
+		for starter in STARTERS {
+			let spec = serde_json::to_value(starter.spec()).unwrap();
+			let problems = home.problems(&spec).await;
+			assert!(refused(&problems), "{problems:?}");
+		}
+
+		// A new title alone leaves it the same widget.
+		let mut spec = serde_json::to_value(STARTERS[0].spec()).unwrap();
+		spec["title"] = json!("My own");
+		let problems = home.problems(&spec).await;
+		assert!(refused(&problems), "{problems:?}");
+
+		let source = spec["source"].as_str().unwrap().to_owned();
+		spec["source"] = json!(format!("{source}\n\nAnd a line of mine."));
+		assert_eq!(home.problems(&spec).await, Vec::<String>::new());
+	});
+}
+
+#[test]
 fn reports_and_hiding_someone_work() {
 	big_stack(async || {
 		let home = Home::new().await;
