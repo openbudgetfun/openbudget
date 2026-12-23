@@ -525,7 +525,7 @@ pub(crate) fn budget_chrome_css() -> String {
 	use leptoskit_skribble::colorway::Appearance;
 	let palette = |root: &str, appearance: Appearance| {
 		format!(
-			"{root}{{--budget-focus:{};--budget-focus-gap:{};--budget-placeholder:{};--budget-note-shadow:{};--budget-scrim:{};--budget-disabled-fill:{};--budget-disabled-ink:{}}}",
+			"{root}{{--budget-focus:{};--budget-focus-gap:{};--budget-placeholder:{};--budget-note-shadow:{};--budget-scrim:{};--budget-disabled-fill:{};--budget-disabled-ink:{};--budget-lift:{}}}",
 			BALLPOINT.get(appearance).css_hex(),
 			PAPER.get(appearance).css_hex(),
 			INK_3.get(appearance).css_hex(),
@@ -533,6 +533,7 @@ pub(crate) fn budget_chrome_css() -> String {
 			SCRIM.get(appearance).css_hex(),
 			DISABLED_FILL.get(appearance).css_hex(),
 			DISABLED_INK.get(appearance).css_hex(),
+			PRIMARY_SHADOW.get(appearance).css_hex(),
 		)
 	};
 	// The device's dark setting applies unless the person chose light in
@@ -560,6 +561,7 @@ pub(crate) fn budget_chrome_css() -> String {
 		 [data-testid=jot-toast]{{animation:plan-expire 0s 9s both}}
 		 [data-testid=gallery-look-clip]{{-webkit-mask-image:linear-gradient(to bottom,#000 calc(100% - 32px),transparent);mask-image:linear-gradient(to bottom,#000 calc(100% - 32px),transparent)}}
 		 [data-testid=gallery-fade]{{display:none}}
+		 [data-testid=widget-loud]{{box-shadow:3px 3px 0 var(--budget-lift)}}
 		 [data-testid=jot-toast]:is(:hover,:focus-within){{animation-play-state:paused}}
 		 [data-lk-root] ::placeholder{{color:var(--budget-placeholder);opacity:1;font-weight:400}}
 		 [data-lk-root] textarea{{resize:none}}

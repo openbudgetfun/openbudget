@@ -71,11 +71,26 @@ fn view(currency_code: &str, look: bool) -> WidgetView {
 		.pickers(cfg!(all(target_arch = "wasm32", feature = "web")));
 	REACHABLE.into_iter().fold(view, move |view, name| {
 		let sized = SIZED.contains(&name);
-		view.finish(name, move |control, _| {
+		view.finish(name, move |control, props| {
 			let control = if sized { control.class(CONTROL) } else { control };
+			let control = drawn_edge(name, control, props);
 			if look { out_of_tab_order(control).enabled(false) } else { control }
 		})
 	})
+}
+
+/// The app's hand-drawn edge on a widget's controls: a firm outline on
+/// each, and a primary button lifted off the page by the same offset shadow
+/// as the app's own (drawn by the theme's style sheet on the web).
+fn drawn_edge(name: &str, control: Element, props: &openbudget_widgets::Props) -> Element {
+	match name {
+		"Button" if props.text_or("variant", "primary") != "secondary" => control
+			.class("border-2")
+			.class(leptoskit_skribble::ink::tone_class("border", PRIMARY_SHADOW))
+			.test_id("widget-loud"),
+		"Button" | "Select" | "DateField" => control.class("border-2").class(BORDER_CONTROL),
+		_ => control,
+	}
 }
 
 /// Draws `spec` with `figures`, or says why it cannot be drawn.
