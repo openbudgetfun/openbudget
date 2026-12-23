@@ -184,7 +184,7 @@ pub const STARTERS: &[Starter] = &[
 <Var name="monthly" value={50} />
 
 <Show when={!(settings.target > 0) && (pot.goal == null || pot.goalKind == "monthly")}>
-<NumberField bind="aim" label={"How much is " + pot.name + " for?"} format="money" min={0} />
+<NumberField bind="aim" label={"How much would you like in " + pot.name + "?"} format="money" min={0} />
 </Show>
 
 <Show when={target > 0}>

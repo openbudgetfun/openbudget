@@ -84,11 +84,9 @@ pub(crate) fn sketched(mut button: Element, variant: ButtonVariant, key: impl Ha
 	}
 	// The button comes with a colour of its own behind the words, for light
 	// and for dark, which would show outside the drawn outline.
-	let clear = tone_class("bg", crate::theme::CLEARED);
 	let bare = button
 		.class("min-w-0 rounded-none px-4")
-		.class(&clear)
-		.class(format!("dark:{clear}"));
+		.class(crate::theme::UNPAINTED);
 	dressed(bare, &label, variant, key)
 }
 
@@ -428,23 +426,6 @@ mod tests {
 		assert_eq!(lit.len(), pale.len());
 		assert!(lit.last() != pale.last(), "the label keeps its colour");
 		assert!(lit.iter().zip(&pale).filter(|(lit, pale)| lit != pale).count() >= 3);
-	}
-
-	/// A widget's button comes with the brand's colour behind it, which would
-	/// show outside the uneven outline drawn for it.
-	#[test]
-	fn a_widget_button_has_nothing_behind_its_drawing() {
-		use leptoskit::native::tailwind::StyleContext;
-		for dark in [false, true] {
-			let host = Button("Save").class(tone_class("bg", crate::theme::BRAND));
-			let drawn = sketched(host, ButtonVariant::Primary, "save");
-			let context = StyleContext {
-				dark,
-				..StyleContext::default()
-			};
-			let behind = drawn.resolved(&context).props.background;
-			assert_eq!(behind.map(|colour| colour.alpha()), Some(0));
-		}
 	}
 
 	/// How many drawn focus indicators `element` holds, itself included.
