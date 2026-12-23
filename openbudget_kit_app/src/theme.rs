@@ -303,9 +303,9 @@ pub fn category_mark<'a>(name: &str, names: impl IntoIterator<Item = &'a str>) -
 pub const TRANSPARENT: Tone = Tone::fixed(Rgba::new(0, 0, 0, 0));
 /// The flat overlay behind a sheet.
 pub const SCRIM: Tone = Tone {
-	// A light ink dim, not a violet wash or a grey fog, so the cream page
-	// behind keeps its warmth while the sheet stands in front of it.
-	light: Rgba::new(0x1f, 0x1a, 0x2e, 56),
+	// The brand's deep ink, lightly: over cream a neutral ink dims to a
+	// grey fog, and this keeps a trace of the ink's violet instead.
+	light: Rgba::new(0x24, 0x16, 0x52, 60),
 	dark: Rgba::new(0x00, 0x00, 0x00, 140),
 };
 
@@ -552,7 +552,7 @@ pub(crate) fn budget_chrome_css() -> String {
 		 [data-lk-root] :is(input, textarea, h1, h2, h3, h4, h5, h6, [role=heading]):focus-visible{{
 		     outline:none;box-shadow:none
 		 }}
-		 [data-testid=jot-pad]:not(dialog){{z-index:20;box-shadow:0 18px 40px -20px var(--budget-note-shadow)}}
+		 [data-testid=jot-pad]:not(dialog){{z-index:20;box-shadow:4px 4px 0 var(--budget-lift),0 18px 40px -20px var(--budget-note-shadow)}}
 		 [data-testid=jot-notice]{{z-index:19}}
 		 [data-testid=sheet-edge]{{z-index:1;pointer-events:none}}
 		 [data-testid=primary-shadow]:is([aria-disabled=true] *,:has(+ [aria-disabled=true])){{display:none}}
@@ -621,7 +621,7 @@ pub(crate) fn budget_chrome_css() -> String {
 		   color-scheme:light dark;accent-color:var(--budget-focus)
 		 }}
 		 @media(prefers-reduced-motion:reduce){{
-		   :is([data-testid^=nest-],[data-testid=brand-mark]) *{{animation:none!important}}
+		   :is([data-testid^=nest-],[data-testid=brand-mark]) *,[data-testid=welcome-cursor]{{animation:none!important}}
 		 }}
 		 [data-testid=budget-tabs],[data-testid=guide-composer]{{box-shadow:0 -10px 14px -4px var(--budget-focus-gap)}}
 		 @media(hover:hover){{

@@ -546,7 +546,9 @@ fn line_actions(screen: &Screen, key: usize, place: Place, removable: bool) -> E
 		Pressable(label)
 			.enabled(false)
 			.aria_description(reason)
-			.class("size-11 shrink-0 items-center justify-center rounded-lg")
+			// Faded well below the working arrows beside it, so a first line's
+			// ↑ does not look as if it would move.
+			.class("size-11 shrink-0 items-center justify-center rounded-lg opacity-40")
 			.child(icon.draw("size-5", INK_3).test_id("plan-button-icon"))
 	};
 	let up = (number > 1).then(|| {
@@ -968,17 +970,20 @@ fn editing_footer(screen: &Screen, chart: &Chart, draft: &Draft) -> Element {
 	let code = chart.currency.code;
 	let reason = draft.prepare(chart).err();
 	let difference = totals.debit - totals.credit;
-	let (sentence, icon, tone) = if totals.debit == 0 && totals.credit == 0 {
-		("No amounts yet".to_owned(), Icon::Circle, INK_3)
+	let untouched = totals.debit == 0 && totals.credit == 0;
+	// An empty entry has nothing to judge yet: plain words, with no mark
+	// (an empty circle read as a radio button).
+	let (sentence, icon, tone) = if untouched {
+		("No amounts yet".to_owned(), None, crate::theme::INK_2)
 	} else if difference == 0 {
-		("Balanced".to_owned(), Icon::Check, FUNDED_PEN)
+		("Balanced".to_owned(), Some(Icon::Check), FUNDED_PEN)
 	} else if difference > 0 {
 		(
 			format!(
 				"Debits are {} more than credits",
 				format_minor_total_for_code(difference, code)
 			),
-			Icon::Alert,
+			Some(Icon::Alert),
 			NEEDS_MONEY_PEN,
 		)
 	} else {
@@ -987,7 +992,7 @@ fn editing_footer(screen: &Screen, chart: &Chart, draft: &Draft) -> Element {
 				"Credits are {} more than debits",
 				format_minor_total_for_code(-difference, code)
 			),
-			Icon::Alert,
+			Some(Icon::Alert),
 			NEEDS_MONEY_PEN,
 		)
 	};
@@ -998,7 +1003,7 @@ fn editing_footer(screen: &Screen, chart: &Chart, draft: &Draft) -> Element {
 				.role(Role::Status)
 				.test_id("journal-balance")
 				.class("min-w-0 flex-row items-center gap-2")
-				.child(icon.draw("size-5 shrink-0", tone).aria_hidden(true))
+				.children(icon.map(|icon| icon.draw("size-5 shrink-0", tone).aria_hidden(true)))
 				.child(
 					Text(sentence)
 						.class("min-w-0 shrink text-base font-semibold")
@@ -1076,7 +1081,15 @@ fn editing_footer(screen: &Screen, chart: &Chart, draft: &Draft) -> Element {
 	View()
 		.class("gap-2")
 		.child(statement)
-		.children(reason.clone().map(|reason| calm::disabled_reason(reason).class("min-[900px]:self-end")))
+		// On an entry nobody has started, what stops a post is only said to
+		// assistive technology (on the buttons); in words it waits for the
+		// first figure, so a fresh form shows no faults.
+		.children(
+			reason
+				.clone()
+				.filter(|_| !untouched)
+				.map(|reason| calm::disabled_reason(reason).class("min-[900px]:self-end")),
+		)
 		.child(
 			View()
 				.class("flex-row flex-wrap gap-3 min-[900px]:justify-end")
@@ -1088,11 +1101,10 @@ fn editing_footer(screen: &Screen, chart: &Chart, draft: &Draft) -> Element {
 					),
 				)
 				.child(
-					// A post that cannot be made yet looks switched off in both
-					// themes, not only by losing its shadow.
+					// A post that cannot be made yet takes the pale disabled face
+					// (readable at 4.5:1), not a fade that drops it below 3:1.
 					View()
 						.class("min-w-36 flex-1 min-[900px]:flex-none")
-						.class(if reason.is_some() { "opacity-50" } else { "" })
 						.child(
 						SketchPrimary("Post entry")
 							.unavailable(reason.clone())

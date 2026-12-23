@@ -327,6 +327,11 @@ pub fn Page(route: &FinesAndFees, navigation: &Navigation) -> Element {
 			View()
 				.class("w-full shrink-0 gap-4 min-[1024px]:w-[24rem]")
 				.child(savings(review))
+				.children(
+					navigation::full_sidebar_width()
+						.then(|| upcoming(&state.notices, screen.today))
+						.flatten(),
+				)
 		}));
 	ScrollView().class("h-full w-full shrink-0").child(
 		calm::column("max-w-[70rem]")
@@ -352,8 +357,6 @@ pub fn Page(route: &FinesAndFees, navigation: &Navigation) -> Element {
 /// One tracked letter: framed as a Skribble notice card with its current cost,
 /// visual price ladder, deadlines, steps, and clear action buttons.
 fn letter(screen: &Screen, notice: &Notice, state: &State) -> Element {
-	use crate::components::charts::Stage;
-	use crate::components::charts::StageStrip;
 	use crate::components::ledger_icons::Icon;
 
 	let today = screen.today;
@@ -388,35 +391,8 @@ fn letter(screen: &Screen, notice: &Notice, state: &State) -> Element {
 	});
 	let miss = miss_line(&outlook, today, currency);
 
-	// Visual stepped price escalation ladder using the shared StageStrip chart.
-	let current_stage = prices.iter().position(|price| price.now).unwrap_or(0);
-	let stage_strip = (notice.stages.len() > 1).then(|| {
-		let stages = notice
-			.stages
-			.iter()
-			.enumerate()
-			.map(|(idx, stage)| {
-				let when = prices
-					.get(idx)
-					.map(|p| p.when.clone())
-					.unwrap_or_else(|| "Later".to_owned());
-				Stage {
-					minor: stage.amount_minor,
-					when,
-					up_to: stage.up_to,
-				}
-			})
-			.collect();
-		StageStrip {
-			test_id: format!("notice-stages-{id}"),
-			words: En.notice_prices_heading().to_owned(),
-			currency: currency.to_owned(),
-			stages,
-			current: current_stage,
-		}
-		.render()
-	});
-
+	// Today, each price step and each deadline on one line across the card.
+	let stage_strip = timeline(notice, today);
 	let deadlines = notice
 		.deadlines
 		.iter()
@@ -588,8 +564,10 @@ fn letter(screen: &Screen, notice: &Notice, state: &State) -> Element {
 								),
 						)
 						.children(urgent_days.map(|days| {
+							// Outlined, so it stands off the header's own wash.
 							View()
-								.class("rounded-md px-2 py-0.5")
+								.class("rounded-md border px-2 py-0.5")
+								.class(tone_class("border", crate::theme::CORAL.pen))
 								.class(tone_class("bg", urgency_bg))
 								.child(
 									Text(days)
@@ -659,7 +637,7 @@ fn letter(screen: &Screen, notice: &Notice, state: &State) -> Element {
 						.class(crate::theme::LARGE_LEADING)
 						.class(crate::theme::TEXT_INK_2)
 				}))
-				.children((!deadlines.is_empty()).then(|| {
+				.children((!has_stage_strip && !deadlines.is_empty()).then(|| {
 					View()
 						.class("gap-0.5")
 						.child(
@@ -787,8 +765,7 @@ fn savings(review: &FineReview) -> Element {
 					Text(En.notices_none_paid())
 						.class(crate::theme::FIGURES)
 						.class("text-3xl")
-						.class(crate::theme::LARGE_LEADING)
-						.class(crate::theme::TEXT_FUNDED_PEN),
+						.class(crate::theme::LARGE_LEADING),
 				)
 				.child(Text(En.notices_none_found(&months)).class("text-sm font-semibold"))
 		}))
@@ -822,4 +799,243 @@ fn savings(review: &FineReview) -> Element {
 				}))
 		}));
 	crate::components::sketch::sticker(crate::theme::SUN, 149, face)
+}
+
+/// One stop on a notice's timeline.
+struct Stop {
+	day: NaiveDate,
+	words: Vec<String>,
+	/// The price from this day on, when it changes here.
+	price: Option<String>,
+	/// A deadline that falls on this day.
+	deadline: bool,
+}
+
+/// Today, every day the price rises and every deadline, in date order,
+/// joined by one line: across the card on wide screens, down it on a phone.
+/// `None` when there is nothing ahead but today.
+fn timeline(notice: &Notice, today: NaiveDate) -> Option<Element> {
+	use crate::components::ledger_icons::Icon;
+
+	let currency = notice.currency_code.as_str();
+	let amount = |minor: i64, up_to: bool| {
+		let amount = format_minor_for_code(minor, currency);
+		if up_to { En.notices_up_to(&amount) } else { amount }
+	};
+	let mut stages: Vec<_> = notice
+		.stages
+		.iter()
+		.map(|stage| (stage, stage.until.as_deref().and_then(notices::civil)))
+		.filter(|(_, until)| until.is_none_or(|until| until >= today))
+		.collect();
+	stages.sort_by_key(|(_, until)| until.unwrap_or(NaiveDate::MAX));
+	let mut stops = vec![Stop {
+		day: today,
+		words: Vec::new(),
+		price: stages.first().map(|(stage, _)| amount(stage.amount_minor, stage.up_to)),
+		deadline: false,
+	}];
+	let mut add = |day: NaiveDate, words: String, price: Option<String>, deadline: bool| {
+		match stops.iter_mut().find(|stop| stop.day == day) {
+			Some(stop) => {
+				stop.words.push(words);
+				stop.price = stop.price.take().or(price);
+				stop.deadline |= deadline;
+			}
+			None => stops.push(Stop { day, words: vec![words], price, deadline }),
+		}
+	};
+	for pair in stages.windows(2) {
+		let ((_, until), (next, _)) = (&pair[0], &pair[1]);
+		if let Some(day) = until.and_then(|until| until.succ_opt()) {
+			let price = amount(next.amount_minor, next.up_to);
+			add(day, En.notices_rises_to(&price), Some(price), false);
+		}
+	}
+	for deadline in &notice.deadlines {
+		if let Some(day) = notices::civil(&deadline.due_on).filter(|day| *day >= today) {
+			add(day, notices::action_label(deadline.action).to_owned(), None, true);
+		}
+	}
+	if stops.len() < 2 {
+		return None;
+	}
+	stops.sort_by_key(|stop| stop.day);
+	let last = stops.len() - 1;
+	let items = stops.into_iter().enumerate().map(|(index, stop)| {
+		let now = index == 0;
+		let hue = if now {
+			crate::theme::SUN
+		} else if stop.price.is_some() {
+			crate::theme::CORAL
+		} else {
+			crate::theme::SKY
+		};
+		let date = if now {
+			En.notices_timeline_today().to_owned()
+		} else {
+			stop.day.format("%a %-d %b").to_string()
+		};
+		let days = notices::days_left(stop.day, today);
+		let label = if stop.words.is_empty() {
+			date.clone()
+		} else {
+			format!("{date}: {}", stop.words.join(", "))
+		};
+		let (dot_bg, dot_ink) = hue.badge();
+		let dot = View()
+			.class("size-7 shrink-0 items-center justify-center rounded-md border-2")
+			.class(tone_class("border", hue.pen))
+			.class(tone_class("bg", dot_bg))
+			.child(
+				if now {
+					Icon::Alert
+				} else if stop.deadline {
+					Icon::Check
+				} else {
+					Icon::Recurring
+				}
+				.draw("size-4", dot_ink),
+			);
+		// The line to the next stop, under the dots.
+		let line = (index < last).then(|| {
+			View()
+				.aria_hidden(true)
+				.class("absolute left-[13px] top-8 bottom-0 w-0.5 min-[900px]:left-8 min-[900px]:right-0 min-[900px]:top-[2.6875rem] min-[900px]:bottom-auto min-[900px]:h-0.5 min-[900px]:w-auto")
+				.class(tone_class("bg", crate::theme::INK_3))
+		});
+		View()
+			.role(Role::ListItem)
+			.aria_label(match &stop.price {
+				Some(price) if now => format!("{label}, {price}"),
+				_ => label,
+			})
+			.class("relative min-w-0 flex-row gap-3 pb-4 min-[900px]:flex-1 min-[900px]:flex-col min-[900px]:gap-1.5 min-[900px]:pb-0 min-[900px]:pr-3")
+			.children(line)
+			.child(
+				Text(date.clone())
+					.aria_hidden(true)
+					.class("hidden text-[0.8125rem] font-bold min-[900px]:flex")
+					.class(if now { crate::theme::TEXT_INK } else { crate::theme::TEXT_INK_2 }),
+			)
+			.child(dot.aria_hidden(true))
+			.child(
+				View()
+					.aria_hidden(true)
+					.class("min-w-0 flex-1 gap-0.5 min-[900px]:flex-none")
+					.child(
+						Text(date)
+							.class("text-[0.8125rem] font-bold min-[900px]:hidden")
+							.class(crate::theme::TEXT_INK_2),
+					)
+					.children(stop.words.iter().map(|words| {
+						Text(words.clone()).class("text-sm font-semibold")
+					}))
+					.children(stop.price.filter(|_| now).map(|price| {
+						Text(price)
+							.class(crate::theme::FIGURES)
+							.class("text-base font-bold")
+					}))
+					.children((!now).then(|| {
+						Text(match days {
+							1 => En.notices_one_day().to_owned(),
+							days => En.notices_days_left(&days.to_string()),
+						})
+						.class("text-[0.8125rem]")
+						.class(crate::theme::TEXT_INK_2)
+					})),
+			)
+	});
+	Some(
+		View()
+			.class("gap-2 rounded-lg border px-3.5 pt-3 pb-1 min-[900px]:pb-3")
+			.class(crate::theme::BORDER_RULE)
+			.class(crate::theme::BG_MIST)
+			.test_id(format!("notice-timeline-{}", notice.id.clone().unwrap_or_default()))
+			.child(
+				Heading(3, En.notices_timeline_heading())
+					.class("text-[0.8125rem] font-bold tracking-wider")
+					.class(crate::theme::TEXT_INK_3),
+			)
+			.child(
+				View()
+					.role(Role::List)
+					.aria_label(En.notices_timeline_heading())
+					.class("w-full min-[900px]:flex-row")
+					.children(items),
+			),
+	)
+}
+
+/// Every deadline still ahead, across all notices, soonest first: what a
+/// wide rail holds under the costs.
+fn upcoming(notices_list: &[Notice], today: NaiveDate) -> Option<Element> {
+	let mut rows: Vec<(NaiveDate, &Notice, &'static str)> = notices_list
+		.iter()
+		.filter(|notice| matches!(notice.status, NoticeStatus::Open | NoticeStatus::Challenged))
+		.flat_map(|notice| {
+			notice.deadlines.iter().filter_map(move |deadline| {
+				let day = notices::civil(&deadline.due_on).filter(|day| *day >= today)?;
+				Some((day, notice, notices::action_label(deadline.action)))
+			})
+		})
+		.collect();
+	if rows.is_empty() {
+		return None;
+	}
+	rows.sort_by_key(|(day, _, _)| *day);
+	rows.truncate(6);
+	let face = View()
+		.class("gap-2 px-4 py-4")
+		.test_id("notices-upcoming")
+		.child(
+			Heading(2, En.notices_upcoming_heading().to_uppercase())
+				.class("text-[0.8125rem] font-bold tracking-wider")
+				.class(tone_class("text", crate::theme::SKY.pen)),
+		)
+		.child(View().role(Role::List).aria_label(En.notices_upcoming_heading()).children(
+			rows.into_iter().map(|(day, notice, action)| {
+				let days = notices::days_left(day, today);
+				let left = match days {
+					0 => En.notices_due_today().to_owned(),
+					1 => En.notices_one_day().to_owned(),
+					days => En.notices_days_left(&days.to_string()),
+				};
+				let (pill_bg, pill_ink) = if days <= 7 {
+					crate::theme::CORAL.badge()
+				} else {
+					(crate::theme::MIST_2, crate::theme::INK_2)
+				};
+				View()
+					.role(Role::ListItem)
+					.class("relative flex-row items-center gap-3 py-2")
+					.child(calm::row_rule(Rule::Light))
+					.child(
+						Text(day.format("%-d %b").to_string())
+							.class(crate::theme::FIGURES)
+							.class("w-[3.75rem] shrink-0 text-sm font-bold"),
+					)
+					.child(
+						View()
+							.class("min-w-0 flex-1 gap-0.5")
+							.child(Text(notice.issuer.clone()).class("text-sm font-semibold"))
+							.child(
+								Text(action.to_owned())
+									.class("text-[0.8125rem]")
+									.class(crate::theme::TEXT_INK_2),
+							),
+					)
+					.child(
+						View()
+							.class("shrink-0 rounded-md px-2 py-0.5")
+							.class(tone_class("bg", pill_bg))
+							.child(
+								Text(left)
+									.class("text-[0.8125rem] font-bold")
+									.class(tone_class("text", pill_ink)),
+							),
+					)
+			}),
+		));
+	Some(crate::components::sketch::sticker(crate::theme::SKY, 151, face))
 }

@@ -909,6 +909,13 @@ async fn five_percent_deposit_home_from_the_ledger() {
 	assert_eq!(r["initialRateBps"], 637);
 	assert_eq!(r["propertyTaxMinor"], 0);
 	assert_eq!(r["upfrontCashMinor"], 1400000);
+	// A year of payments per year of the term, repaying the whole loan.
+	let years = r["paymentYears"].as_array().unwrap();
+	assert_eq!(years.len(), 25);
+	assert_eq!(years[0]["year"], 1);
+	let repaid: i64 = years.iter().map(|y| y["capitalMinor"].as_i64().unwrap()).sum();
+	assert_eq!(repaid, 23750000);
+	assert_eq!(r["fixedMonths"], 24);
 	assert_eq!(r["marketTrend"]["annualChangeBps"], 320);
 	assert_eq!(
 		values(&r["growthCases"], "annualGrowthBps"),

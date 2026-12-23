@@ -212,7 +212,11 @@ async fn fines_and_fees_show_the_price_today_what_missing_it_costs_and_the_year(
 				session,
 				1440.0,
 			);
-			appeared(&mut tester, &Finder::text("Hackney Council")).await;
+			appeared(
+				&mut tester,
+				&Finder::text("Parking penalty from a council · Reference HK12345678"),
+			)
+			.await;
 			let said = crate::services::notices::due_name(until, today);
 			tester
 				.get(&Finder::text(format!("£40.00 until {said}.")))
@@ -220,11 +224,28 @@ async fn fines_and_fees_show_the_price_today_what_missing_it_costs_and_the_year(
 			tester
 				.get(&Finder::text(format!("Missing {said} costs £40.00 more.")))
 				.unwrap();
+			// One timeline: today's price, the day it rises and each deadline.
+			let rises = (until + Duration::days(1)).format("%a %-d %b").to_string();
 			tester
-				.get(&Finder::text(format!(
-					"Pay the reduced amount by {said}"
+				.get(&Finder::aria_role(Role::ListItem, format!("{rises}: Rises to £80.00")))
+				.unwrap();
+			let by = until.format("%a %-d %b").to_string();
+			tester
+				.get(&Finder::aria_role(Role::ListItem, format!(
+					"{by}: {}",
+					crate::services::notices::action_label(openbudget_api::NoticeAction::PayReduced)
 				)))
 				.unwrap();
+			tester.get(&Finder::test_id("notices-upcoming")).unwrap();
+			tester
+				.get(&Finder::aria_role(Role::ListItem, "Today, £40.00"))
+				.unwrap();
+			// The timeline keeps its height: one row of stops.
+			let line = tester.get(&Finder::text("What happens when")).unwrap();
+			let stops = tester
+				.get(&Finder::aria_role(Role::List, "What happens when"))
+				.unwrap();
+			assert!(stops.frame.height < 160.0, "{:?} {:?}", line.frame, stops.frame);
 			assert!(
 				!tester.find_all(&Finder::text("8 days left")).is_empty(),
 				"deadline countdown badge shown"

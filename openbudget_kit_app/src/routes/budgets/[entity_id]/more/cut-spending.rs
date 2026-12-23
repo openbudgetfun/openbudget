@@ -633,27 +633,6 @@ fn review_body(
 		)
 }
 
-fn metric_tile(label: &str, value: String, tone: leptoskit_skribble::Tone) -> Element {
-	View()
-		.class("min-w-[9rem] flex-1 justify-between gap-1 rounded-lg border px-3 py-2.5")
-		.class(crate::theme::BORDER_RULE)
-		.class(crate::theme::BG_PAPER)
-		.aria_label(format!("{label}: {value}"))
-		.child(
-			Text(label.to_owned())
-				.aria_hidden(true)
-				.class("min-h-[2.25rem] text-[0.8125rem] font-semibold")
-				.class(crate::theme::TEXT_INK_2),
-		)
-		.child(
-			Text(value)
-				.aria_hidden(true)
-				.class(FIGURES)
-				.class("text-xl font-bold")
-				.class(tone_class("text", tone)),
-		)
-}
-
 fn progress_card(review: &SpendingCutsReview, money: &dyn Fn(i64) -> String) -> Element {
 	let progress = &review.progress;
 	let status_badge = progress.target.as_ref().map(|target| {
@@ -699,11 +678,116 @@ fn progress_card(review: &SpendingCutsReview, money: &dyn Fn(i64) -> String) -> 
 				.class(crate::theme::TEXT_INK_2)
 		});
 
-	let saved_tone = if progress.saved_per_month_minor > 0 {
-		MINT.pen
-	} else {
-		INK
+	let saved = progress.saved_per_month_minor;
+	let saved_tone = if saved > 0 { MINT.pen } else { INK };
+	let hero = View()
+		.class("w-full flex-row flex-wrap items-end gap-x-2")
+		.role(Role::Group)
+		.aria_label(format!(
+			"{}: {}",
+			En.spending_cuts_saved_per_month_label(),
+			En.spending_cuts_saved_a_month(&money(saved))
+		))
+		.child(
+			Text(money(saved))
+				.aria_hidden(true)
+				.test_id("spending-cuts-saved-figure")
+				.class(DISPLAY)
+				.class(FIGURES)
+				.class("text-[2.25rem] leading-[2.75rem]")
+				.class(tone_class("text", saved_tone)),
+		)
+		.child(
+			Text(En.spending_cuts_saved_a_month("").trim().to_owned())
+				.aria_hidden(true)
+				.class("pb-1.5 text-base font-semibold")
+				.class(crate::theme::TEXT_INK_2),
+		);
+
+	// How far the saving goes toward the target, full once it is reached.
+	let meter = progress.target.as_ref().filter(|t| t.monthly_target_minor > 0).map(|target| {
+		let goal = target.monthly_target_minor;
+		let percent = (saved.max(0) as i128 * 100 / goal as i128) as i64;
+		let share = En.spending_cuts_share_of_target(&percent.to_string(), &money(goal));
+		View()
+			.class("w-full gap-1.5")
+			.test_id("spending-cuts-meter")
+			.child(
+				View()
+					.role(Role::ProgressBar)
+					.aria_label(share.clone())
+					.class("h-4 w-full flex-row overflow-hidden rounded-md border-2")
+					.class(tone_class("border", MINT.pen))
+					.class(crate::theme::BG_PAPER)
+					.child(
+						View()
+							.class("h-full")
+							.class(twentieths(saved.clamp(0, goal), goal))
+							.class(tone_class("bg", MINT.fill)),
+					),
+			)
+			.child(
+				Text(share)
+					.aria_hidden(true)
+					.class("text-sm font-semibold")
+					.class(crate::theme::TEXT_INK_2),
+			)
+	});
+
+	// Spending before the baseline and recently, on one scale.
+	let before = progress.baseline_monthly_spend_minor.max(0);
+	let recent = progress.recent_monthly_spend_minor.max(0);
+	let scale = before.max(recent);
+	let recent_fill = if recent <= before { MINT.fill } else { CORAL.fill };
+	let compare_row = |label: &str, value: i64, fill: leptoskit_skribble::Tone| {
+		let amount = format!("{}/mo", money(value));
+		View()
+			.role(Role::ListItem)
+			.aria_label(format!("{label}: {amount}"))
+			.class("w-full flex-row items-center gap-3")
+			.child(
+				Text(label.to_owned())
+					.aria_hidden(true)
+					.class("w-[5.5rem] shrink-0 text-sm font-semibold")
+					.class(crate::theme::TEXT_INK_2),
+			)
+			.child(
+				View()
+					.aria_hidden(true)
+					.class("h-3 min-w-0 flex-1 flex-row")
+					.child(
+						View()
+							.class("h-full rounded-sm")
+							.class(twentieths(value, scale))
+							.class(tone_class("bg", fill)),
+					),
+			)
+			.child(
+				View()
+					.class("w-[7.5rem] shrink-0 items-end")
+					.child(
+						Text(amount)
+							.aria_hidden(true)
+							.class(FIGURES)
+							.class("text-sm font-bold"),
+					),
+			)
 	};
+	let compare = View()
+		.role(Role::List)
+		.aria_label(En.spending_cuts_saved_heading())
+		.test_id("spending-cuts-compare")
+		.class("w-full gap-2 rounded-lg border px-3 py-3")
+		.class(crate::theme::BORDER_RULE)
+		.class(crate::theme::BG_PAPER)
+		.child(compare_row(En.spending_cuts_before_label(), before, SKY.fill))
+		.child(compare_row(En.spending_cuts_recently_label(), recent, recent_fill));
+
+	let still = (progress.potential_monthly_cuts_minor > 0).then(|| {
+		Text(En.spending_cuts_could_still_cut(&money(progress.potential_monthly_cuts_minor)))
+			.class("text-sm font-semibold")
+			.class(tone_class("text", BALLPOINT))
+	});
 
 	View()
 		.test_id("saved-from-spending-card")
@@ -720,31 +804,26 @@ fn progress_card(review: &SpendingCutsReview, money: &dyn Fn(i64) -> String) -> 
 				)
 				.children(status_badge),
 		)
-		.child(
-			View()
-				.class("w-full flex-row flex-wrap gap-3")
-				.child(metric_tile(
-					En.spending_cuts_saved_per_month_label(),
-					money(progress.saved_per_month_minor),
-					saved_tone,
-				))
-				.child(metric_tile(
-					En.spending_cuts_baseline_label(),
-					money(progress.baseline_monthly_spend_minor),
-					INK,
-				))
-				.child(metric_tile(
-					En.spending_cuts_recent_label(),
-					money(progress.recent_monthly_spend_minor),
-					INK,
-				))
-				.child(metric_tile(
-					En.spending_cuts_potential_label(),
-					money(progress.potential_monthly_cuts_minor),
-					BALLPOINT,
-				)),
-		)
+		.child(hero)
+		.children(meter)
+		.child(compare)
+		.children(still)
 		.children(target_note)
+}
+
+/// The width class for `part` of `whole`, in twentieths, so widths stay
+/// to classes Tailwind already has.
+fn twentieths(part: i64, whole: i64) -> &'static str {
+	const WIDTHS: [&str; 21] = [
+		"w-0", "w-[5%]", "w-[10%]", "w-[15%]", "w-[20%]", "w-[25%]", "w-[30%]", "w-[35%]", "w-[40%]",
+		"w-[45%]", "w-[50%]", "w-[55%]", "w-[60%]", "w-[65%]", "w-[70%]", "w-[75%]", "w-[80%]",
+		"w-[85%]", "w-[90%]", "w-[95%]", "w-full",
+	];
+	if whole <= 0 {
+		return WIDTHS[0];
+	}
+	let at = (part.clamp(0, whole) as i128 * 20 / whole as i128) as usize;
+	WIDTHS[at]
 }
 
 fn target_form_card(screen: &Screen, review: &SpendingCutsReview, state: &State) -> Element {
@@ -900,10 +979,15 @@ fn reduction_rows(
 									.child(fall_bar(item.prior_monthly_minor, item.recent_monthly_minor)),
 							)
 							.child(
-								Text(format!("{saved}/mo saved"))
-									.class(FIGURES)
-									.class("text-base font-bold")
-									.class(tone_class("text", MINT.pen)),
+								// One width for every amount, so every bar ends at the same place.
+								View()
+									.class("shrink-0 min-[600px]:w-[10rem] min-[600px]:items-end")
+									.child(
+										Text(format!("{saved}/mo saved"))
+											.class(FIGURES)
+											.class("text-base font-bold")
+											.class(tone_class("text", MINT.pen)),
+									),
 							)
 					})),
 			),
@@ -913,17 +997,7 @@ fn reduction_rows(
 /// A bar the width of the baseline, filled with the share that was saved,
 /// so a cut to nothing reads as a full bar.
 fn fall_bar(prior: i64, recent: i64) -> Element {
-	let filled = if prior <= 0 {
-		0
-	} else {
-		((prior - recent.clamp(0, prior)) * 20 / prior) as usize
-	};
-	// Twentieths keep the widths to classes Tailwind already has.
-	const WIDTHS: [&str; 21] = [
-		"w-0", "w-[5%]", "w-[10%]", "w-[15%]", "w-[20%]", "w-[25%]", "w-[30%]", "w-[35%]", "w-[40%]",
-		"w-[45%]", "w-[50%]", "w-[55%]", "w-[60%]", "w-[65%]", "w-[70%]", "w-[75%]", "w-[80%]",
-		"w-[85%]", "w-[90%]", "w-[95%]", "w-full",
-	];
+	let cut = if prior <= 0 { 0 } else { prior - recent.clamp(0, prior) };
 	View()
 		.aria_hidden(true)
 		.class("mt-1 h-2 w-full flex-row overflow-hidden rounded-sm")
@@ -931,7 +1005,7 @@ fn fall_bar(prior: i64, recent: i64) -> Element {
 		.child(
 			View()
 				.class("h-full rounded-sm")
-				.class(WIDTHS[filled])
+				.class(twentieths(cut, prior))
 				.class(tone_class("bg", MINT.pen)),
 		)
 }

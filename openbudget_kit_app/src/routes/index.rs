@@ -14,6 +14,7 @@ use crate::components::nest::Reaction;
 use crate::components::nest::lockup;
 use crate::components::nest::wordmark;
 use crate::components::sketch::HandButton;
+use crate::components::welcome_word::welcome_word;
 use crate::routes::Login;
 use crate::routes::Navigation;
 use crate::routes::Register;
@@ -76,15 +77,32 @@ pub(crate) fn branded_title(back: Option<Element>, text: &str, large: &str) -> E
 /// its pieces are hidden, so it is read once.
 #[track_caller]
 fn marked_title(lead: &str, marked: &str, class: &str) -> Element {
-	let sentence = format!("{lead} {marked}");
+	let sentence = format!("{lead} money {marked}");
 	let words = |text: &str| Text(text.to_owned()).class(DISPLAY).class(class);
+	// Two lines at every width: the lead and the changing currency code,
+	// then the marked words.
 	View()
 		.role(Role::Heading)
 		.aria_level(1)
 		.aria_label(sentence.clone())
 		.focus_on(calm::on_arrival(&sentence, FocusRequest::new()))
-		.class("flex-row flex-wrap items-end gap-x-3")
-		.child(words(lead).aria_hidden(true))
+		.class("items-start")
+		.child(
+			View()
+				.class("flex-row items-end gap-x-3")
+				.aria_hidden(true)
+				.child(words(lead))
+				.child(
+					// The bold face sits higher on its line than the regular
+					// one: lowered, the two share a baseline.
+					View()
+						.class("-mb-1 lg:-mb-1.5 xl:-mb-2")
+						.child(welcome_word(&format!(
+							"font-[var(--display)] {class} {}",
+							leptoskit_skribble::ink::tone_class("text", crate::theme::GRAPE.pen)
+						))),
+				),
+		)
 		.child(
 			WiredHighlight::builder()
 				.theme(OPENBUDGET)
@@ -274,7 +292,7 @@ pub(crate) fn signed_out_page(navigation: &Navigation) -> Element {
 		.class("gap-2 md:gap-4")
 		.child(masthead())
 		.child(marked_title(
-			"Give your money",
+			"Give your",
 			"a job.",
 			"text-[1.875rem] leading-[2.625rem] md:text-[2rem] md:leading-[2.75rem] lg:text-[2.75rem] lg:leading-[3.75rem] xl:text-[3.5rem] xl:leading-[4.75rem]",
 		))
