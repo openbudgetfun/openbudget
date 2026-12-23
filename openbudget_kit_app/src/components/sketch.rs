@@ -82,9 +82,11 @@ pub(crate) fn sketched(mut button: Element, variant: ButtonVariant, key: impl Ha
 	if button.props.accessibility_label.is_none() {
 		button.props.accessibility_label = Some(label.clone());
 	}
+	// The button comes with a colour of its own behind the words, for light
+	// and for dark, which would show outside the drawn outline.
 	let bare = button
 		.class("min-w-0 rounded-none px-4")
-		.class(tone_class("bg", TRANSPARENT));
+		.class(crate::theme::UNPAINTED);
 	dressed(bare, &label, variant, key)
 }
 
@@ -497,9 +499,16 @@ pub(crate) fn tall_sticker(hue: crate::theme::Hue, seed: i64, content: Element) 
 
 /// A sticker for a card taller than it is wide, such as a dated card on a
 /// phone: drawn on a square canvas, so its wobbly edge stays at the rim
-/// instead of stretching into the words.
+/// instead of stretching into the words. It is as tall as its words in a
+/// column, and as its row in a grid of 900 points or more.
 pub(crate) fn tall_card_sticker(hue: crate::theme::Hue, seed: i64, content: Element) -> Element {
-	sticker_drawn(hue, seed, content, "h-full", Canvas::new(320.0, 320.0))
+	sticker_drawn(
+		hue,
+		seed,
+		content,
+		"min-[900px]:h-full",
+		Canvas::new(320.0, 320.0),
+	)
 }
 
 fn sticker_sized(hue: crate::theme::Hue, seed: i64, content: Element, size: &str) -> Element {

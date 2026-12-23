@@ -193,8 +193,10 @@ pub(crate) fn workings(report: &Report) -> Element {
 /// which year it belongs to, how sure the source is.
 fn tag(words: &str, hue: crate::theme::Hue) -> Element {
 	let (fill, ink) = hue.badge();
+	// Centred, because an iPhone draws words from the left edge of their box,
+	// whatever space is asked for beside them.
 	Text(words.to_owned())
-		.class("rounded-md px-2 text-[0.8125rem] font-semibold")
+		.class("rounded-md px-2 text-center text-[0.8125rem] font-semibold")
 		.class(tone_class("bg", fill))
 		.class(tone_class("text", ink))
 }
@@ -241,7 +243,7 @@ fn countdown(days_left: i64) -> Element {
 	// The card behind it is washed in the same hue, so the chip is filled
 	// with the pen colour to stand out from it in both themes.
 	Text(En.tax_upcoming_days_left(days_left))
-		.class("self-start rounded-md px-2 text-[0.8125rem] font-semibold")
+		.class("self-start rounded-md px-2 text-center text-[0.8125rem] font-semibold")
 		.class(tone_class("bg", hue.pen))
 		.class(tone_class("text", crate::theme::PAPER))
 }

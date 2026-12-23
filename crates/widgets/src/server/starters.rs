@@ -177,12 +177,20 @@ pub const STARTERS: &[Starter] = &[
 		summary: "How far one envelope is towards an amount, how it got there, and when it could arrive.",
 		source: r#"
 <Let name="pot" value={rows[0]} />
-<Let name="own" value={pot.goal != null && pot.goalKind != "monthly" ? pot.goal : 1000} />
+<Var name="aim" value={null} />
+<Let name="own" value={pot.goal != null && pot.goalKind != "monthly" ? pot.goal : aim} />
 <Let name="target" value={settings.target > 0 ? settings.target : own} />
-<Let name="to_go" value={max(target - pot.available, 0)} />
+<Let name="to_go" value={target > 0 ? max(target - pot.available, 0) : 0} />
 <Var name="monthly" value={50} />
 
-<Gauge label={pot.name} value={pot.available} max={max(target, 1)} format="money" tone={to_go == 0 ? "positive" : "accent"} />
+<Show when={!(settings.target > 0) && (pot.goal == null || pot.goalKind == "monthly")}>
+<NumberField bind="aim" label={"How much would you like in " + pot.name + "?"} format="money" min={0} />
+<Text class="text-sm text-muted">Set the amount in this widget's settings to keep it.</Text>
+</Show>
+
+<Show when={target > 0}>
+<Gauge label={pot.name} value={max(pot.available, 0)} max={max(target, 1)} format="money" tone={to_go == 0 ? "positive" : "accent"} />
+</Show>
 
 <Show when={to_go > 0}>
 <Stack gap="3">
@@ -489,13 +497,13 @@ pub const STARTERS: &[Starter] = &[
 		title: "Month by month",
 		summary: "What one envelope spent in each of the last six months, next to a usual month.",
 		source: r#"
-<Let name="before" value={where(slice(rows, 0, len(rows) - 1), "spent", ">", 0)} />
+<Let name="before" value={slice(rows, 0, len(rows) - 1)} />
 <Let name="now" value={reverse(rows)[0]} />
 <Let name="usual" value={len(before) > 0 ? avg(pluck(before, "spent")) : 0} />
 
 <Row equal align="stretch">
 <Stat label="This month so far" value={now.spent} format="money" caption={settings.pot.name} />
-<Stat label="A usual month" value={usual} format="money" caption="average of those before" />
+<Stat label="A usual month" value={usual} format="money" caption="on average" />
 </Row>
 
 <Chart type="bar" labels={date(pluck(rows, "month"), "month-short")} values={pluck(rows, "spent")} target={usual} targetLabel="Usual" title={"Spent from " + settings.pot.name} format="money" height={160} />

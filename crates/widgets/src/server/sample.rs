@@ -6,6 +6,7 @@ use serde_json::Value as Json;
 use serde_json::json;
 
 use crate::FieldKind;
+use crate::MovementKind;
 use crate::Query;
 use crate::SettingKind;
 use crate::WidgetSpec;
@@ -32,13 +33,16 @@ const ENVELOPES: [&str; 8] = [
 	"Gifts",
 ];
 const GROUPS: [&str; 4] = ["Bills", "Everyday", "Savings", "Fun"];
-const PAYEES: [&str; 6] = [
-	"Corner shop",
+/// Each is paid from the envelope in the same place.
+const PAYEES: [&str; 8] = [
 	"Landlord",
+	"Corner shop",
+	"The bakery",
 	"City buses",
 	"Power company",
-	"The bakery",
-	"Cinema",
+	"Seaside hotel",
+	"Shoe shop",
+	"Florist",
 ];
 
 fn pick(names: &[&str], at: usize) -> String {
@@ -91,6 +95,29 @@ fn rows_of(query: &Query, size: Sample) -> usize {
 	}
 }
 
+/// Figures that follow from the row before: net worth that grows as a loan
+/// shrinks, and payments from the largest down.
+fn steady(query: &Query, field: &str, at: usize) -> Option<f64> {
+	let at = f64::from(u32::try_from(at).unwrap_or(u32::MAX));
+	match query {
+		Query::NetWorth { .. } => {
+			let assets = 6_240.0 + 315.5 * at + 90.0 * (at % 3.0);
+			let debts = (1_480.0 - 85.0 * at).max(0.0);
+			match field {
+				"assets" => Some(assets),
+				"debts" => Some(debts),
+				"net" => Some(assets - debts),
+				_ => None,
+			}
+		}
+		Query::Transactions {
+			show: MovementKind::Spending,
+			..
+		} if field == "amount" => Some(-(1_824.0 / (at + 1.0)).round() / 10.0),
+		_ => None,
+	}
+}
+
 fn value(
 	query: &Query,
 	field: &str,
@@ -133,6 +160,9 @@ fn value(
 			return json!(month);
 		}
 	}
+	if let Some(amount) = steady(query, field, at).filter(|_| size != Sample::Empty) {
+		return json!(amount);
+	}
 	match (field, kind) {
 		("name", _) => json!(match query {
 			Query::Groups { .. } => pick(&GROUPS, at),
@@ -157,7 +187,7 @@ fn value(
 		("account", _) => json!("Everyday account"),
 		("kind", _) => json!("Current account"),
 		("repeats", _) => json!("monthly"),
-		("goalKind", _) => json!(["monthly", "balance", "byDate"][at % 3]),
+		("goalKind", _) => json!(["balance", "monthly", "byDate"][at % 3]),
 		("goal", _) if at % 4 == 3 => Json::Null,
 		("goal", _) => json!(amount + 200.0),
 		("goalDate", _) if at % 3 != 2 => Json::Null,
@@ -165,7 +195,16 @@ fn value(
 		("amountText", _) => json!("-£42.00"),
 		("balance", _) if at == 7 => Json::Null,
 		("amount", _) if maybe && at == 6 => Json::Null,
-		("weekday", _) => json!(at % 7),
+		// The first day is a Thursday.
+		("weekday", _) => json!((at + 3) % 7),
+		// Four weeks of days end today.
+		("today", _) => json!(day(27)),
+		// Nothing is spent on some days, the last three among them.
+		("spent", _)
+			if matches!(query, Query::DailySpending { .. }) && (at % 3 == 1 || at % 28 > 24) =>
+		{
+			json!(0)
+		}
 		("daysLeft", _) => json!(12),
 		("days", _) => json!(31),
 		("available" | "readyToAssign" | "net" | "kept", _) if at % 6 == 5 => json!(-amount),

@@ -251,7 +251,13 @@ pub async fn call(state: &BackendState, context: ToolContext, name: &str, args: 
 		return error_json("The propose tools are not available.");
 	}
 	match Box::pin(dispatch(state, context, name, args)).await {
-		Ok(value) => value.to_string(),
+		Ok(mut value) => {
+			// A view goes to the app too, which has its own words for money.
+			if !views::VIEW_TOOL_NAMES.contains(&name) {
+				views::write_amounts(&mut value);
+			}
+			value.to_string()
+		}
 		Err(error) => error_json(model_error(&error)),
 	}
 }

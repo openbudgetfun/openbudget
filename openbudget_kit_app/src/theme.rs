@@ -301,6 +301,12 @@ pub fn category_mark<'a>(name: &str, names: impl IntoIterator<Item = &'a str>) -
 
 /// A clear fill that exposes the surface beneath a control in both appearances.
 pub const TRANSPARENT: Tone = Tone::fixed(Rgba::new(0, 0, 0, 0));
+/// Takes away the colour a widget's button has behind it. Two backgrounds on
+/// one element go by the order of the style sheet, which sorts them as text.
+/// A widget's colours are `var(--accent…` and `var(--surface…`, so the name
+/// here, which nothing sets, comes after both.
+pub const UNPAINTED: &str =
+	"bg-[var(--unpainted,#00000000)] dark:bg-[var(--unpainted,#00000000)]";
 /// The flat overlay behind a sheet.
 pub const SCRIM: Tone = Tone {
 	// The brand's deep ink, lightly: over cream a neutral ink dims to a

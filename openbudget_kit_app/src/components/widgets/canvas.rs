@@ -312,3 +312,38 @@ fn instead(icon: Icon, sentence: &str, fix: Option<Element>) -> Element {
 		)
 		.children(fix)
 }
+
+#[cfg(test)]
+mod tests {
+	use leptoskit::native::tailwind::StyleContext;
+
+	use super::*;
+
+	/// A widget's button comes with a colour behind it, which would show
+	/// outside the uneven outline that is drawn for it.
+	#[test]
+	fn a_widget_button_has_nothing_behind_its_drawing() {
+		fn buttons(element: &Element, found: &mut Vec<Option<u8>>) {
+			if element.props.accessibility_label.as_deref() == Some("Save") {
+				found.push(element.props.background.map(|colour| colour.alpha()));
+			}
+			element
+				.children
+				.iter()
+				.for_each(|child| buttons(child, found));
+		}
+		let source = r#"<Button action="ask" value="a">Save</Button>
+<Button action="ask" value="b" variant="secondary">Save</Button>"#;
+		let drawn = view("GBP", false).on_press(|_, _| {}).draw(source);
+		assert!(!drawn.incomplete);
+		for dark in [false, true] {
+			let context = StyleContext {
+				dark,
+				..StyleContext::default()
+			};
+			let mut found = Vec::new();
+			buttons(&drawn.element.resolved(&context), &mut found);
+			assert_eq!(found, [Some(0), Some(0)], "dark: {dark}");
+		}
+	}
+}

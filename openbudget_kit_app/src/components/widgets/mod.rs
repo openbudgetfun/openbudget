@@ -105,6 +105,7 @@ thread_local! {
 	static DRAFT: Left<Draft> = const { Cell::new(None) };
 	/// A widget just put on a dashboard, for that dashboard to show.
 	static PLACED: Left<String> = const { Cell::new(None) };
+	static WORD: Left<String> = const { Cell::new(None) };
 }
 
 fn leave<T>(slot: &'static LocalKey<Left<T>>, entity_id: &str, value: T) {
@@ -150,6 +151,16 @@ pub(crate) fn take_draft(entity_id: &str) -> Option<Draft> {
 /// that dashboard goes to it.
 pub(crate) fn leave_placed(entity_id: &str, widget: impl Into<String>) {
 	leave(&PLACED, entity_id, widget.into());
+}
+
+/// Leaves a sentence for this budget's dashboards to say when they open.
+pub(crate) fn leave_word(entity_id: &str, word: String) {
+	leave(&WORD, entity_id, word);
+}
+
+/// The sentence left for this budget's dashboards, once.
+pub(crate) fn take_word(entity_id: &str) -> Option<String> {
+	take(&WORD, entity_id)
 }
 
 /// The widget to go to in this budget's dashboards, once.

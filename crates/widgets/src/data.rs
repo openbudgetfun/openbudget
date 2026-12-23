@@ -368,7 +368,11 @@ pub const SOURCES: &[Source] = &[
 		fields: &[
 			NAME,
 			field("spent", FieldKind::Money, "spent over those months"),
-			field("monthly", FieldKind::Money, "spent in a month on average"),
+			field(
+				"monthly",
+				FieldKind::Money,
+				"spent in a full month on average, so not counting this one",
+			),
 			field(
 				"share",
 				FieldKind::Share,

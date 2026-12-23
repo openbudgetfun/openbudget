@@ -71,7 +71,7 @@ pub struct Reader<'a> {
 	role: String,
 	today: NaiveDate,
 	months: HashMap<i32, BudgetMonthResponse>,
-	/// The first month with anything in the budget, once looked up.
+	/// The first month the budget was used in, once looked up.
 	began: Option<i32>,
 	accounts: Option<Vec<AccountWire>>,
 	recurring: Option<Vec<RecurringWire>>,
@@ -724,8 +724,9 @@ impl<'a> Reader<'a> {
 
 	async fn spending(&mut self, by: SpendingBy, months: u32, limit: u32) -> Result<Value> {
 		let now = month_key_of(self.today);
-		let counted = self.months_so_far(months).await?.len().max(1);
-		let counted = i64::try_from(counted).unwrap_or(1);
+		// An average is of the full months, unless there is only this one.
+		let full = self.months_so_far(months).await?.len().saturating_sub(1);
+		let full = i64::try_from(full).unwrap_or(0);
 		let args = json!({
 			"entityId": self.entity.id.to_string(),
 			"fromMonth": self.months_back(months.saturating_sub(1)),
@@ -735,47 +736,58 @@ impl<'a> Reader<'a> {
 				SpendingBy::Group => "category",
 				SpendingBy::Payee => "payee",
 			},
-			"byMonth": false,
+			"byMonth": true,
 		});
 		let found = Box::pin(reports::spending(self.state, self.user, &args)).await?;
-		let mut rows: Vec<(String, i64, i64)> = found
-			.as_array()
+		// By what was grouped: its name, and money out, payments and money out
+		// in the month under way.
+		let mut groups: HashMap<Option<&str>, (&str, i64, i64, i64)> = HashMap::new();
+		for row in found.as_array().into_iter().flatten() {
+			let group = groups.entry(row["groupId"].as_str()).or_default();
+			let spent = row["outflowMinor"].as_i64().unwrap_or(0).saturating_neg();
+			group.0 = row["name"].as_str().unwrap_or_default();
+			group.1 = group.1.saturating_add(spent);
+			group.2 += row["transactionCount"].as_i64().unwrap_or(0);
+			if row["month"] == now {
+				group.3 = group.3.saturating_add(spent);
+			}
+		}
+		let mut rows: Vec<(String, i64, i64, i64)> = groups
 			.into_iter()
-			.flatten()
-			.map(|row| {
-				let name = if row["groupId"].is_null() {
+			.map(|(id, (name, spent, transactions, spent_now))| {
+				let name = if id.is_none() {
 					if by == SpendingBy::Payee {
 						"No name"
 					} else {
 						"Not in an envelope"
 					}
 				} else {
-					row["name"].as_str().unwrap_or_default()
+					name
 				};
-				let spent = row["outflowMinor"].as_i64().unwrap_or(0).saturating_neg();
-				(
-					name.to_owned(),
-					spent,
-					row["transactionCount"].as_i64().unwrap_or(0),
-				)
+				let monthly = if full == 0 {
+					spent
+				} else {
+					(spent - spent_now) / full
+				};
+				(name.to_owned(), spent, transactions, monthly)
 			})
-			.filter(|(_, spent, _)| *spent > 0)
+			.filter(|(_, spent, ..)| *spent > 0)
 			.collect();
 		let total: i64 = rows
 			.iter()
-			.fold(0, |sum, (_, spent, _)| sum.saturating_add(*spent));
+			.fold(0, |sum, (_, spent, ..)| sum.saturating_add(*spent));
 		rows.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
 		rows.truncate(limit as usize);
 		Ok(rows
 			.into_iter()
-			.map(|(name, spent, transactions)| {
+			.map(|(name, spent, transactions, monthly)| {
 				// A share is a ratio, never money.
 				#[allow(clippy::cast_precision_loss)]
 				let share = spent as f64 / total.max(1) as f64;
 				json!({
 					"name": name,
 					"spent": self.amount(spent),
-					"monthly": self.amount(spent / counted),
+					"monthly": self.amount(monthly),
 					"share": share,
 					"transactions": transactions,
 				})
@@ -852,8 +864,10 @@ impl<'a> Reader<'a> {
 	}
 
 	async fn net_worth(&mut self, months: u32) -> Result<Value> {
-		let from = self.months_so_far(months).await?;
-		let from = from.first().copied().map_or(self.today, first_day);
+		let from = self.months_back(months.saturating_sub(1));
+		let held = reports::widgets::first_balance(self.state, self.entity.id).await?;
+		let now = month_key_of(self.today);
+		let from = first_day(held.unwrap_or(now).clamp(from, now));
 		let history =
 			reports::widgets::worth(self.state, self.user, &self.entity, from, self.today).await?;
 		let minor = |point: &Value, key: &str| point[key].as_i64().unwrap_or(0);

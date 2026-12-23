@@ -53,6 +53,7 @@ use crate::components::widgets::settings::Answers;
 use crate::components::widgets::share::Shared;
 use crate::components::widgets::share::share_sheet;
 use crate::components::widgets::take_placed;
+use crate::components::widgets::take_word;
 use crate::components::widgets::words;
 use crate::navigation;
 use crate::remember_keyed;
@@ -220,7 +221,11 @@ impl Screen {
 		if self.state.with_untracked(|state| state.page.is_none()) {
 			return;
 		}
+		let word = take_word(&self.route.entity_id);
 		let Some(id) = take_placed(&self.route.entity_id) else {
+			if let Some(word) = word {
+				self.desk.mention(word);
+			}
 			return;
 		};
 		let Some(open) = self.open_widget(&id) else {
@@ -229,7 +234,7 @@ impl Screen {
 		self.state.update(|state| state.placed = Some(id));
 		self.arrival.request();
 		self.desk
-			.mention(En.dashboards_placed(&open.widget.spec.title));
+			.mention(word.unwrap_or_else(|| En.dashboards_placed(&open.widget.spec.title)));
 	}
 
 	/// Makes one change, then reads the page again. `then` runs once it is

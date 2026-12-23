@@ -618,7 +618,7 @@ pub fn Page(route: &WhatIf, navigation: &Navigation) -> Element {
 					.child(
 						Text(payment)
 							.class(crate::theme::FIGURES)
-							.class("text-xl font-bold"),
+							.class("max-w-full text-xl font-bold"),
 					),
 			)
 		});

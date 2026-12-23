@@ -233,11 +233,11 @@ pub(in crate::api) mod widgets {
 		Ok(out)
 	}
 
-	/// The first month with anything in the budget: a payment, an account's
-	/// opening balance, or money given to an envelope.
+	/// The first month a budget was used in: with a payment, or money given to
+	/// an envelope. What an account held when it was added is neither.
 	pub(in crate::api) async fn first_month(state: &BackendState, entity: Id<Entity>) -> Result<Option<i32>> {
 		let paid = Transaction::query()
-			.filter(|t| t.entity_id.eq(entity))
+			.filter(|t| t.entity_id.eq(entity) & t.kind.ne("openingBalance".to_owned()))
 			.order_by(|t| t.date.asc())
 			.limit(1)
 			.all(&state.db)
@@ -250,6 +250,17 @@ pub(in crate::api) mod widgets {
 			.await?;
 		let paid = paid.first().map(|t| month_key_of(t.date.date_naive()));
 		Ok(paid.into_iter().chain(given.first().map(|a| a.month)).min())
+	}
+
+	/// The first month in which an account held anything.
+	pub(in crate::api) async fn first_balance(state: &BackendState, entity: Id<Entity>) -> Result<Option<i32>> {
+		let first = Transaction::query()
+			.filter(|t| t.entity_id.eq(entity))
+			.order_by(|t| t.date.asc())
+			.limit(1)
+			.all(&state.db)
+			.await?;
+		Ok(first.first().map(|t| month_key_of(t.date.date_naive())))
 	}
 
 	/// What one budget is worth on the last day of each month from `from`.

@@ -348,6 +348,16 @@ fn there_is_a_limit_to_everything() {
 			.map(|page| page["items"].as_array().unwrap().len())
 			.collect();
 		assert_eq!(sizes, [8, 1]);
+		// Also when it is the one named: the answer says where the widget is.
+		let (full, next) = (&open["dashboards"][0]["id"], &open["dashboards"][1]["id"]);
+		let onto = |id: &Value| json!({"widgetId": id, "dashboardId": full});
+		let page = home
+			.ok("/dashboard/place", onto(&ids[limits::ON_DASHBOARD + 1]))
+			.await;
+		assert_eq!(&page["id"], next);
+		// One that is there already stays.
+		let page = home.ok("/dashboard/place", onto(&ids[0])).await;
+		assert_eq!(&page["id"], full);
 		for title in ["", "   ", "a\u{202e}b", &"x".repeat(61)] {
 			home.refused(
 				"/dashboard/save",
