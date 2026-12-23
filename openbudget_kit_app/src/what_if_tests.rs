@@ -241,13 +241,26 @@ async fn a_home_plan_sends_the_typed_figures_and_reads_back_as_sentences() {
 			tester.pump();
 			tester.find(&earlier).unwrap();
 			// The figure above the form stays, so the phone's keyboard does too.
-			tester.find(&Finder::text("Before your change")).unwrap();
+			tester.find(&Finder::text("Earlier")).unwrap();
 			tester.find(&Finder::text("£1,250.62")).unwrap();
 			tester
 				.enter_text(&Finder::label("Price"), "250,000")
 				.unwrap();
 			tester.pump();
 			assert!(tester.find(&earlier).is_err());
+
+			// Cash that is gone from the start has no "month 0".
+			press(&mut tester, &button("Show what it would do")).await;
+			let request = api.next().await;
+			assert_eq!(request.path, "purchase/planHome");
+			let mut plan = home_plan();
+			plan["whatIf"]["firstMonthCashBelowZero"] = json!(0);
+			request.reply(plan);
+			wait_for(
+				&mut tester,
+				"The cash to pay at the start is more than the cash you have.",
+			)
+			.await;
 
 			// Free help opens the page it names.
 			crate::receipt_entry::TEST_OPENED.set(Some(Vec::new()));

@@ -641,7 +641,8 @@ pub fn Page(route: &WhatIf, navigation: &Navigation) -> Element {
 					.test_id("what-if-summary")
 					.class("w-full flex-row flex-wrap items-center justify-between gap-x-3 gap-y-1 px-4 py-3")
 					.child(
-						Text(if earlier { "Before your change" } else { "You'd pay" })
+						// As short as "You'd pay", so the row keeps its height.
+						Text(if earlier { "Earlier" } else { "You'd pay" })
 							.class("text-base font-semibold"),
 					)
 					.child(
@@ -1238,7 +1239,11 @@ fn month_effect(base: &ScreenBase, what_if: &PurchaseWhatIfView, label: &str) ->
 		});
 	}
 	if let Some(month) = what_if.first_month_cash_below_zero {
-		sentences.push(format!("At this pace your cash would run out in month {month}."));
+		sentences.push(if month == 0 {
+			"The cash to pay at the start is more than the cash you have.".into()
+		} else {
+			format!("At this pace your cash would run out in month {month}.")
+		});
 	}
 	let cuts = (!what_if.cuts.is_empty()).then(|| {
 		View()
