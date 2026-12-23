@@ -47,6 +47,7 @@ use openbudget_widgets::Permissions;
 use openbudget_widgets::Placed;
 use openbudget_widgets::ShareCheck;
 use openbudget_widgets::SharedWidget;
+use openbudget_widgets::WidgetSpec;
 use openbudget_widgets::Width;
 use openbudget_widgets::limits;
 use openbudget_widgets::server;
@@ -406,6 +407,14 @@ struct Draft {
 	theirs: bool,
 }
 
+/// Whether this is a widget that comes with OpenBudget, as it comes.
+fn is_starter(spec: &WidgetSpec) -> bool {
+	STARTERS.iter().any(|starter| {
+		let comes = starter.spec();
+		comes.source.trim() == spec.source.trim() && comes.queries == spec.queries
+	})
+}
+
 async fn draft(
 	state: &BackendState,
 	user: User,
@@ -472,6 +481,15 @@ fn problems(draft: &Draft, publisher: &str) -> (Vec<String>, Permissions) {
 	if draft.theirs {
 		problems
 			.push("Some of this came from the gallery, so it is not yours to share.".to_owned());
+	}
+	// A dashboard can still put them together in a new way.
+	if draft.kind == ListingKind::Widget
+		&& draft.widgets.iter().any(|widget| is_starter(&widget.spec))
+	{
+		problems.push(
+			"This one comes with OpenBudget, so everybody has it. Change what it shows first to share your own."
+				.to_owned(),
+		);
 	}
 	for widget in &draft.widgets {
 		let found = server::check(&widget.spec, None);

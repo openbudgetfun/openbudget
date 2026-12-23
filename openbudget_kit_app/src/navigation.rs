@@ -17,6 +17,7 @@ use leptoskit_router::RouteUrl;
 
 use crate::components::entry_form::SignIn;
 use crate::components::widths;
+use crate::routes::Dashboards;
 use crate::routes::Navigation;
 use crate::routes::Route;
 use crate::routes::layout;
@@ -966,13 +967,28 @@ pub(crate) fn session_ended(
 /// A direct entry or differently scoped predecessor replaces the child in place.
 pub(crate) fn return_to(navigation: &Navigation, parent: impl Into<Route>) {
 	let parent = parent.into();
+
+	if came_from(navigation).as_ref() != Some(&parent) || !navigation.back() {
+		navigation.replace(parent);
+	}
+}
+
+/// The dashboard this screen was opened from, whichever is open there, or the
+/// budget's first one.
+pub(crate) fn dashboards_left(navigation: &Navigation, entity_id: &str) -> Dashboards {
+	match came_from(navigation) {
+		Some(Route::Dashboards(from)) if from.entity_id == entity_id => from,
+		_ => Dashboards::new(entity_id),
+	}
+}
+
+/// The screen this one was opened from, as far as the app or the browser
+/// remembers it.
+fn came_from(navigation: &Navigation) -> Option<Route> {
 	let previous = navigation.previous();
 	#[cfg(all(target_arch = "wasm32", feature = "web", not(feature = "extension")))]
 	let previous = previous.or_else(browser_previous);
-
-	if previous.as_ref() != Some(&parent) || !navigation.back() {
-		navigation.replace(parent);
-	}
+	previous
 }
 
 #[cfg(all(target_arch = "wasm32", feature = "web", not(feature = "extension")))]

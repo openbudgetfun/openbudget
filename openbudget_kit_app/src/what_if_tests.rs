@@ -5,6 +5,7 @@
 
 use leptoskit::native::Role;
 use leptoskit_testing::Finder;
+use leptoskit_testing::WidgetTester;
 use serde_json::Value;
 use serde_json::json;
 use tokio::task::LocalSet;
@@ -229,6 +230,44 @@ async fn a_home_plan_sends_the_typed_figures_and_reads_back_as_sentences() {
 				.find(&Finder::label("After 25 years, buying leaves you with £250,000.00 and renting while investing the difference leaves £200,000.00. Buying comes out ahead from year 9."))
 				.unwrap();
 			tester.find(&Finder::text(GUIDANCE)).unwrap();
+
+			// An answer says when the form has moved on from it, and stops
+			// saying so once the form is as it was.
+			let earlier = Finder::test_id("what-if-earlier");
+			assert!(tester.find(&earlier).is_err());
+			let place = |tester: &WidgetTester, label: &str| {
+				let label = tester.find(&Finder::text(label)).unwrap().frame;
+				let price = tester.find(&Finder::label("Price")).unwrap().frame;
+				(label.y, label.height, price.y)
+			};
+			let before = place(&tester, "You'd pay");
+			tester
+				.enter_text(&Finder::label("Price"), "300,000")
+				.unwrap();
+			tester.pump();
+			tester.find(&earlier).unwrap();
+			// The figure above the form stays and nothing moves, so a phone
+			// keeps its keyboard and the box its place.
+			assert_eq!(place(&tester, "Before your change"), before);
+			tester.find(&Finder::text("£1,250.62")).unwrap();
+			tester
+				.enter_text(&Finder::label("Price"), "250,000")
+				.unwrap();
+			tester.pump();
+			assert!(tester.find(&earlier).is_err());
+
+			// Cash that is gone from the start has no "month 0".
+			press(&mut tester, &button("Show what it would do")).await;
+			let request = api.next().await;
+			assert_eq!(request.path, "purchase/planHome");
+			let mut plan = home_plan();
+			plan["whatIf"]["firstMonthCashBelowZero"] = json!(0);
+			request.reply(plan);
+			wait_for(
+				&mut tester,
+				"The cash to pay at the start is more than the cash you have.",
+			)
+			.await;
 
 			// Free help opens the page it names.
 			crate::receipt_entry::TEST_OPENED.set(Some(Vec::new()));

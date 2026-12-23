@@ -398,7 +398,8 @@ pub fn Page(route: &Gallery, navigation: &Navigation) -> Element {
 		let navigation = navigation.clone();
 		let entity_id = route.entity_id.clone();
 		calm::back_action(En.dashboards_title()).on_press(move || {
-			navigation::return_to(&navigation, Dashboards::new(&entity_id));
+			let dashboards = navigation::dashboards_left(&navigation, &entity_id);
+			navigation::return_to(&navigation, dashboards);
 		})
 	};
 	let header = View()
