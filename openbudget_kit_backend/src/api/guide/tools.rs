@@ -81,7 +81,7 @@ const GUIDE_TOOLS: [&str; 37] = [
 	"propose_envelope_tax_category",
 ];
 
-const PROPOSE_TOOLS: [&str; 6] = [
+pub(super) const PROPOSE_TOOLS: [&str; 6] = [
 	"save_project",
 	"propose_remember_preference",
 	"propose_set_goal",

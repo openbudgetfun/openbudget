@@ -961,7 +961,7 @@ fn over(screen: &Screen, state: &State) -> Option<Element> {
 				SketchPrimary(En.widgets_save())
 					.test_id("widget-settings-save")
 					.class("w-full")
-					.unavailable(busy)
+					.unavailable(busy.or_else(|| settings::still_asks(figures, screen.answers)))
 					.on_press(move || screen.save_settings(&open))
 			};
 			sheet(

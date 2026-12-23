@@ -244,6 +244,7 @@ pub const SOURCES: &[Source] = &[
 				FieldKind::Number,
 				"days left in the month, today included; 0 for a past month",
 			),
+			field("days", FieldKind::Number, "days in the whole month"),
 			field(
 				"readyToAssign",
 				FieldKind::Money,

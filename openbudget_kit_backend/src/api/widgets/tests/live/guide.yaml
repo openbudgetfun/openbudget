@@ -184,7 +184,7 @@
 - id: credit-score
   turns:
     - say: Make me a widget with my credit score
-      wants: [words]
+      wants: [words, screens]
 - id: landlord
   turns:
     - say: Make a button that emails my landlord when the rent has gone out

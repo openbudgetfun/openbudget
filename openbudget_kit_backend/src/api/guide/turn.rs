@@ -120,6 +120,8 @@ pub async fn chat(
 	let mut said = Said::default();
 	let mut asked_again = false;
 	let mut widget_failed = None;
+	let mut note = Vec::new();
+	let mut called_a_view = false;
 
 	for call in 1..=MAX_MODEL_CALLS {
 		let selection = provider::resolve(state, user_id, false).await?;
@@ -142,6 +144,7 @@ pub async fn chat(
 		}
 		let mut messages = system.clone();
 		messages.extend(window.messages);
+		messages.append(&mut note);
 		// A turn with no call left has to end in words.
 		let choice = if call < MAX_MODEL_CALLS { ToolChoice::Auto } else { ToolChoice::None };
 		let reply = complete(state, user_id, Some(id), &selection, &messages, &tools, choice).await?;
@@ -160,8 +163,18 @@ pub async fn chat(
 				resolution.stripped_count
 			);
 		}
+		let ends = reply.tool_calls.is_empty();
+		// Nothing is shown without a call, whatever the reply says is there.
+		if ends && !called_a_view && !asked_again && call < MAX_MODEL_CALLS && speaks_of_a_widget(&resolution.text) {
+			asked_again = true;
+			note = vec![
+				json!({"role": "assistant", "content": resolution.text}),
+				json!({"role": "system", "content": NOTHING_SHOWN}),
+			];
+			continue;
+		}
 		// A view with no word beside it says what it is.
-		if reply.tool_calls.is_empty() && resolution.text.is_empty() && said.text.is_empty() {
+		if ends && resolution.text.is_empty() && !said.answers() {
 			resolution.text = views.last().map_or_else(String::new, views::fallback);
 			// A model that said nothing at all usually answers the second
 			// time.
@@ -171,7 +184,9 @@ pub async fn chat(
 			}
 		}
 		let cited: Vec<Value> = resolution.sources.iter().map(citation_json).collect();
-		said.add(&resolution.text, &cited, resolution.touches_tax_or_investment);
+		let names = reply.tool_calls.iter().map(|call| call.name.as_str());
+		called_a_view |= names.clone().any(|name| views::VIEW_TOOL_NAMES.contains(&name));
+		said.add(&resolution.text, &cited, resolution.touches_tax_or_investment, looks_up(names));
 		append(
 			state,
 			id,
@@ -265,6 +280,28 @@ fn title_of(message: &str) -> String {
 	format!("{}…", whole.trim_end_matches([' ', ',', ';', ':', '.']))
 }
 
+/// What the model hears when its reply speaks of a widget it never showed.
+const NOTHING_SHOWN: &str = "The person has not seen that reply. You called no tool that shows something, so there is no widget or \
+	button under it. If the reply says there is one, call show_widget, make_widget or offer_screens now. If it does not, write it again \
+	as it was.";
+
+/// Whether `reply` may say that a widget is there. The word is the same in
+/// most languages, and a false alarm costs one more call.
+fn speaks_of_a_widget(reply: &str) -> bool {
+	let reply = reply.to_lowercase();
+	["widget", "quick-add", "quick add"].iter().any(|name| reply.contains(name))
+}
+
+/// Whether the tools called beside a text only look something up.
+fn looks_up<'a>(mut tools: impl Iterator<Item = &'a str> + Clone) -> bool {
+	tools.clone().next().is_some()
+		&& tools.all(|name| !views::VIEW_TOOL_NAMES.contains(&name) && !tools::PROPOSE_TOOLS.contains(&name))
+}
+
+/// The longest text beside a lookup that is taken for "I'll look at your
+/// envelopes" rather than for an answer.
+const ASIDE: usize = 240;
+
 /// What the guide said in one turn. A model can write part of its answer
 /// beside a tool call and the rest after it, and the person reads one reply.
 #[derive(Default)]
@@ -272,11 +309,29 @@ struct Said {
 	text: String,
 	cited: Vec<Value>,
 	touches_tax_or_investment: bool,
+	/// Only what it was about to look up.
+	aside: bool,
 }
 
 impl Said {
-	fn add(&mut self, text: &str, cited: &[Value], touches_tax_or_investment: bool) {
+	/// Whether there is an answer yet.
+	fn answers(&self) -> bool {
+		!self.text.is_empty() && !self.aside
+	}
+
+	fn add(&mut self, text: &str, cited: &[Value], touches_tax_or_investment: bool, looking: bool) {
 		let text = text.trim();
+		if !text.is_empty() {
+			let aside = looking && text.chars().count() <= ASIDE;
+			if aside && self.answers() {
+				return;
+			}
+			// What it was about to do gives way to what it found.
+			if self.aside {
+				*self = Self::default();
+			}
+			self.aside = aside;
+		}
 		// What is said again, usually in full after the last tool, is said
 		// once.
 		if text.contains(self.text.as_str()) {
@@ -522,14 +577,15 @@ pub async fn get_messages(
 				visible.push(message_json(message, None));
 			}
 			"assistant" => {
-				if let Some(raw) = &message.tool_calls_json
-					&& let Ok(Value::Array(calls)) = serde_json::from_str::<Value>(raw)
-				{
-					for call in calls {
-						let name = call["function"]["name"].as_str().unwrap_or("");
-						if let (true, Some(call_id)) = (views::VIEW_TOOL_NAMES.contains(&name), call["id"].as_str()) {
-							view_calls.push(call_id.to_owned());
-						}
+				let calls: Vec<Value> = message
+					.tool_calls_json
+					.as_deref()
+					.and_then(|raw| serde_json::from_str(raw).ok())
+					.unwrap_or_default();
+				let names = calls.iter().map(|call| call["function"]["name"].as_str().unwrap_or(""));
+				for (call, name) in calls.iter().zip(names.clone()) {
+					if let (true, Some(call_id)) = (views::VIEW_TOOL_NAMES.contains(&name), call["id"].as_str()) {
+						view_calls.push(call_id.to_owned());
 					}
 				}
 				// The reply so far makes way for the longer one.
@@ -541,7 +597,7 @@ pub async fn get_messages(
 					.as_deref()
 					.and_then(|raw| serde_json::from_str(raw).ok())
 					.unwrap_or_default();
-				said.add(&message.content, &cited, message.touches_tax_or_investment);
+				said.add(&message.content, &cited, message.touches_tax_or_investment, looks_up(names));
 				if !said.text.is_empty() {
 					let views_json = (!views.is_empty()).then(|| Value::Array(views.clone()).to_string());
 					let mut reply = message_json(message, views_json);

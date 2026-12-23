@@ -14,3 +14,5 @@ openbudget: user_feat
 - On a phone, a text box in a pop-up sheet is ready to type in after one tap, and its button works the first time.
 - Typing quickly into a box on a phone no longer mixes up the letters or digits, the guide's message box grows with what you write, and VoiceOver finds every part of a page you come back to.
 - Widgets: long sentences wrap, tiles side by side are one height, tick boxes suit dark mode, and every box has a clear outline.
+- On iPhone, a card in the gallery is as tall as what it says instead of filling many screens, and VoiceOver reads totals and rows of figures it used to pass over.
+- The guide never says a widget is there without showing it, and asked where something is, it answers in a sentence with a button that goes there.

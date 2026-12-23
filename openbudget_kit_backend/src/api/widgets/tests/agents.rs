@@ -65,6 +65,61 @@ impl Home {
 	}
 }
 
+/// Saying that a widget is there shows none. The model is told so once, and
+/// the person reads only the reply that has one.
+#[test]
+fn a_widget_that_was_only_spoken_of_is_asked_for() {
+	big_stack(async || {
+		let (home, _) = super::compose::home(&[]).await;
+		let script = home.script(vec![
+			tool_response("list_envelopes", &json!({}), "call_1"),
+			text_response("I've set up a quick-add for you."),
+			tool_response("show_widget", &json!({"widget": "quick-add"}), "call_2"),
+			text_response("Choose an envelope and press the button."),
+		]);
+		let reply = home.chat("I just spent 12.40", Value::Null).await;
+		assert_eq!(reply["text"], "Choose an envelope and press the button.");
+		assert!(reply["viewsJson"].is_string());
+		let told = script.recorded()[2].raw_body.clone();
+		assert!(told.contains("The person has not seen that reply."));
+
+		// Words that only mention one are taken as they are the second time.
+		let script = home.script(vec![
+			text_response("A widget is a small tool."),
+			text_response("A widget is a small tool."),
+		]);
+		let reply = home.chat("What is a widget?", Value::Null).await;
+		assert_eq!(reply["text"], "A widget is a small tool.");
+		assert_eq!(script.recorded().len(), 2);
+	});
+}
+
+/// What a model says it is about to look up is not part of its answer.
+#[test]
+fn a_reply_leaves_out_what_the_model_was_about_to_do() {
+	big_stack(async || {
+		let (home, _) = super::compose::home(&[]).await;
+		let mut looks = tool_response("list_envelopes", &json!({}), "call_1");
+		looks["choices"][0]["message"]["content"] = json!("I'll look at your envelopes.");
+		home.script(vec![looks, text_response("Food is over.")]);
+		let reply = home.chat("What is over?", Value::Null).await;
+		assert_eq!(reply["text"], "Food is over.");
+		let kept = home
+			.ok(
+				"/agent/getMessages",
+				json!({"conversationId": reply["conversationId"]}),
+			)
+			.await;
+		let said: Vec<&Value> = kept
+			.as_array()
+			.unwrap()
+			.iter()
+			.map(|message| &message["content"])
+			.collect();
+		assert_eq!(said, ["What is over?", "Food is over."]);
+	});
+}
+
 /// A builder that does not answer has been waited for once. The guide says
 /// so instead of having the person wait again.
 #[test]

@@ -239,6 +239,7 @@ fn chooser(
 					.child(
 						SketchPrimary(En.widgets_use_settings())
 							.class("w-auto! px-4")
+							.unavailable(settings::still_asks(figures, answers))
 							.on_press(move || {
 								match answers
 									.with_untracked(|answers| answers.read(&spec, &currency))

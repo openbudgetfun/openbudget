@@ -167,6 +167,7 @@ fn value(
 		("amount", _) if maybe && at == 6 => Json::Null,
 		("weekday", _) => json!(at % 7),
 		("daysLeft", _) => json!(12),
+		("days", _) => json!(31),
 		("available" | "readyToAssign" | "net" | "kept", _) if at % 6 == 5 => json!(-amount),
 		("amount", _) if !at.is_multiple_of(4) => json!(-amount),
 		("month", _) => json!(month(at)),

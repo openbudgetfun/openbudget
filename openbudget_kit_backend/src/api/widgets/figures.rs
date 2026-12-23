@@ -554,8 +554,8 @@ impl<'a> Reader<'a> {
 			.copied()
 			.unwrap_or(0);
 		let first = first_day(key);
+		let next = first.checked_add_months(Months::new(1)).unwrap_or(first);
 		let days_left = if back == 0 {
-			let next = first.checked_add_months(Months::new(1)).unwrap_or(first);
 			(next - self.today).num_days()
 		} else {
 			0
@@ -572,6 +572,7 @@ impl<'a> Reader<'a> {
 			"month": first.to_string(),
 			"today": self.today.to_string(),
 			"daysLeft": days_left,
+			"days": (next - first).num_days(),
 			"readyToAssign": self.amount(ready),
 			"income": self.amount(income),
 			"spent": self.amount(spent),

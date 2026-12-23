@@ -667,7 +667,7 @@ fn card(
 		.child(
 			Pressable(format!("{}, {}", entry.title, notes.join(", ")))
 				.test_id("gallery-card")
-				.class("w-full flex-1 gap-2 px-3 pt-3 pb-3.5")
+				.class("w-full gap-2 px-3 pt-3 pb-3.5 min-[700px]:flex-1")
 				.class(HOVER_BG_MIST)
 				.on_press(move || go.go(Some(id.clone())))
 				.child(

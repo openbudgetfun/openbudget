@@ -102,6 +102,13 @@ impl Answers {
 	}
 }
 
+/// Why the settings cannot be used yet: a question only the person can
+/// answer has no answer.
+pub(crate) fn still_asks(figures: &Figures, answers: RwSignal<Answers>) -> Option<&'static str> {
+	let answered = |name: &String| answers.with(|answers| answers.picked.contains_key(name));
+	(!figures.unanswered.iter().all(answered)).then(|| En.widgets_choose_an_answer())
+}
+
 /// A stored value as the person would type it.
 fn written(value: &Value) -> String {
 	match value {

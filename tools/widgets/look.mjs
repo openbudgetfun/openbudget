@@ -99,15 +99,20 @@ let bad = 0;
 for (const { name, spec } of widgets) {
   let saved;
   try {
-    // One that asks which envelope it is for gets the first there is.
+    // One that asks which envelope it is for gets the first there is, and
+    // the next question of the kind the next one.
     const { options, unanswered } = await call(
       "widget/getFigures",
       { entityId: ada.entity, spec, settings: {} },
       token,
     );
     const settings = {};
+    const asked = {};
     for (const { name: setting, kind } of spec.settings ?? []) {
-      if (unanswered?.includes(setting)) settings[setting] = options[kind][0].id;
+      if (!unanswered?.includes(setting)) continue;
+      const at = asked[kind] ?? 0;
+      settings[setting] = options[kind][at % options[kind].length].id;
+      asked[kind] = at + 1;
     }
     saved = await call("widget/save", { entityId: ada.entity, spec, settings, request: "Look" }, token);
   } catch (error) {

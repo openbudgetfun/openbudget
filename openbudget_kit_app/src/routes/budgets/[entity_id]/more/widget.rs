@@ -853,6 +853,7 @@ fn preview(screen: &Screen, state: &State) -> Option<Element> {
 					.child(
 						SketchPrimary(En.widgets_use_settings())
 							.class("w-auto! px-4")
+							.unavailable(settings::still_asks(&now.figures, screen.answers))
 							.on_press(move || save.save_settings()),
 					)
 					.child(calm::action(En.widgets_not_now()).on_press(move || {

@@ -40,7 +40,7 @@ fn every_source_gives_the_budgets_own_figures() {
 		assert_eq!(
 			data["month"],
 			json!({
-				"month": "2026-06-01", "today": "2026-06-15", "daysLeft": 16,
+				"month": "2026-06-01", "today": "2026-06-15", "daysLeft": 16, "days": 30,
 				// 1,000 and 2,000 came in, 100 was given in May and 1,200 in
 				// June, and 12.50 on the card is in no envelope.
 				"readyToAssign": 1687.5, "income": 2000.0, "spent": 1162.75, "assigned": 1200.0,
