@@ -1696,6 +1696,38 @@ mod screen {
 	}
 
 	#[tokio::test(flavor = "current_thread")]
+	async fn a_phone_sheet_offers_where_the_month_went_and_writes_a_category() {
+		tokio::task::LocalSet::new()
+			.run_until(async {
+				let (session, _) = overspent_server().await;
+				session.remember_entities([household()]);
+				let (_, mut tester) = mount(register(), session, 390.0);
+				appeared(&mut tester, &Finder::test_id("jot-tab")).await;
+				// "/" opens the written sheet, not the camera.
+				assert!(leptoskit::native::shortcut::dispatch(&KeyPress::new("/"), false));
+				tester.pump();
+				appeared(&mut tester, &Finder::test_id("jot-spent-most")).await;
+				// Most spent first, with what each has had this month.
+				assert_eq!(tester.find_all(&Finder::test_id("jot-spent-category")).len(), 3);
+				let at = |label: &str| {
+					let frame = tester.get(&button(label)).unwrap().frame;
+					(frame.y, frame.x)
+				};
+				let eating = at("Eating out, £26.50 so far this month");
+				let transport = at("Transport, £12.40 so far this month");
+				let coffee = at("Coffee, £8.21 so far this month");
+				assert!(eating < transport && transport < coffee, "{eating:?} {transport:?} {coffee:?}");
+				tester.tap(&button("Transport, £12.40 so far this month")).unwrap();
+				tester.pump();
+				assert_eq!(
+					tester.get(&Finder::label(INPUT)).unwrap().props.value.as_deref(),
+					Some("transport ")
+				);
+			})
+			.await;
+	}
+
+	#[tokio::test(flavor = "current_thread")]
 	async fn choosing_money_in_rewrites_the_note() {
 		tokio::task::LocalSet::new()
 			.run_until(async {

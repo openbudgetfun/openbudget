@@ -326,6 +326,36 @@ async fn payees_without_a_default_show_their_year_on_a_phone() {
 }
 
 #[tokio::test]
+async fn a_payee_takes_the_category_its_history_points_to_in_one_press() {
+	LocalSet::new()
+		.run_until(async {
+			crate::routes::budgets::entity_id::more::rules::READS_SUGGESTIONS.set(true);
+			let payees = json!([payee("tesco", "Tesco"), payee("amazon", "Amazon")]);
+			let (mut api, mut tester, _) = open_payees(payees.clone(), json!([])).await;
+			crate::routes::budgets::entity_id::more::rules::READS_SUGGESTIONS.set(false);
+			// Tesco's spending all went to Groceries; Amazon's points nowhere.
+			wait_for(&mut tester, "Groceries?").await;
+			assert_eq!(tester.find_all(&Finder::test_id("payee-suggested")).len(), 1);
+			press(
+				&mut tester,
+				&button("Make Living / Groceries the default category for Tesco"),
+			)
+			.await;
+			api.screen(
+				"transactionRule/upsert",
+				json!({"entityId": "home", "payeeId": "tesco", "envelopeId": "groceries", "enabled": true}),
+			)
+			.await
+			.reply(rule("rule-1", "tesco", "groceries", true));
+			api.reloaded(payees, json!([rule("rule-1", "tesco", "groceries", true)]))
+				.await;
+			wait_for(&mut tester, "Default category: Living / Groceries").await;
+			absent(&tester, &Finder::test_id("payee-suggested"));
+		})
+		.await;
+}
+
+#[tokio::test]
 async fn payees_search_filters_names_and_counts_results() {
 	LocalSet::new()
 		.run_until(async {

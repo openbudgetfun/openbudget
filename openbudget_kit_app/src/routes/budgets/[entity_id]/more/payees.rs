@@ -105,6 +105,15 @@ thread_local! {
 	pub(crate) static READS_STATS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
+/// Whether the screen asks which category each payee's history points to.
+/// Tests opt in with the Rules screen's switch, as both ask the same.
+fn reads_suggestions() -> bool {
+	#[cfg(test)]
+	return super::rules::READS_SUGGESTIONS.get();
+	#[cfg(not(test))]
+	true
+}
+
 /// Whether the screen asks for each payee's year.
 fn reads_stats() -> bool {
 	#[cfg(test)]
@@ -122,6 +131,9 @@ struct State {
 	/// The budget's own currency, which the year's figures are in.
 	currency: Option<String>,
 	rules: Vec<TransactionRule>,
+	/// The category each payee's spending went to, where the year's history
+	/// points to one and no default is set, by payee ID.
+	suggestions: std::collections::HashMap<String, String>,
 	categories: Categories,
 	load: Load,
 	query: String,
@@ -185,7 +197,19 @@ impl Screen {
 					.await
 					.ok()
 			};
-			let (payees, rules, month, stats) = futures::join!(
+			let suggestions = async {
+				if !reads_suggestions() {
+					return None;
+				}
+				session
+					.request(|client, token| {
+						let entity = entity.clone();
+						async move { client.suggest_transaction_rules(&token, &entity).await }
+					})
+					.await
+					.ok()
+			};
+			let (payees, rules, month, stats, suggestions) = futures::join!(
 				session.request(|client, token| {
 					let entity = entity.clone();
 					async move { client.list_payees(&token, &entity).await }
@@ -209,6 +233,7 @@ impl Screen {
 					}
 				},
 				stats,
+				suggestions,
 			);
 			if !screen.active() {
 				return;
@@ -231,6 +256,12 @@ impl Screen {
 				if let Some(month) = month {
 					state.categories = Categories::from_month(&month);
 					state.currency = Some(month.currency_code.clone());
+				}
+				if let Some(suggestions) = suggestions {
+					state.suggestions = suggestions
+						.into_iter()
+						.map(|suggestion| (suggestion.payee_id, suggestion.envelope_id))
+						.collect();
 				}
 				if let Some(stats) = stats {
 					state.stats = stats
@@ -645,6 +676,28 @@ fn row(screen: &Screen, state: &State, payee: &(String, String), wide: bool) -> 
 				.class(tone_class("bg", fill))
 				.class(tone_class("text", ink))
 		}
+		// The year's history points to one category: one press makes it
+		// the default.
+		None if suggested(state, &id).is_some() => {
+			let (envelope, category) = suggested(state, &id).unwrap_or_default();
+			let hue = crate::theme::hue_for(&category);
+			let screen = screen.clone();
+			let id = id.clone();
+			Pressable(En.payees_use_suggested(&category, &name))
+				.test_id("payee-suggested")
+				.class("min-h-9 self-start flex-row items-center gap-1.5 rounded-md border px-2 py-0.5")
+				.class(tone_class("border", hue.pen))
+				.class(tone_class("bg", crate::theme::PAPER))
+				.class(crate::theme::HOVER_BG_MIST)
+				.unavailable(state.busy.then_some(En.payees_wait()))
+				.child(Icon::Add.draw("size-3.5 shrink-0", hue.pen))
+				.child(
+					Text(En.payees_suggested(category.rsplit(" / ").next().unwrap_or(&category)))
+						.class("text-[0.8125rem] font-semibold")
+						.class(tone_class("text", hue.pen)),
+				)
+				.on_press(move || screen.send(Change::Default(id.clone(), Some(envelope.clone()))))
+		}
 		// On a wide list the empty cell is the way to fill it.
 		None if wide => {
 			let screen = screen.clone();
@@ -712,7 +765,7 @@ fn row(screen: &Screen, state: &State, payee: &(String, String), wide: bool) -> 
 			.child(more);
 	}
 	// On a phone, a payee without a default shows its year instead.
-	let second = match (state.rule(&id).is_some(), year) {
+	let second = match (state.rule(&id).is_some() || suggested(state, &id).is_some(), year) {
 		(false, Some((figure, times))) => Text(format!("{figure} · {times}"))
 			.class("text-sm")
 			.class(crate::theme::TEXT_INK_2),
@@ -731,6 +784,17 @@ fn row(screen: &Screen, state: &State, payee: &(String, String), wide: bool) -> 
 				.child(second),
 		)
 		.child(more)
+}
+
+/// The suggested category for `id`, with its name, while it has no default
+/// and the category still exists.
+fn suggested(state: &State, id: &str) -> Option<(String, String)> {
+	if state.rule(id).is_some() {
+		return None;
+	}
+	let envelope = state.suggestions.get(id)?;
+	let name = state.categories.name(envelope)?;
+	Some((envelope.clone(), name.to_owned()))
 }
 
 /// The things one payee can have done to it, one per line.

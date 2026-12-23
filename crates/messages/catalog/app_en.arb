@@ -2371,6 +2371,19 @@
     }
   },
   "jotTryThese": "Tap one to try it, or type your own.",
+  "jotSpentMost": "Where this month's money went",
+  "jotSpentMostThen": "Tap one, then type the amount.",
+  "jotSpentSoFar": "{category}, {amount} so far this month",
+  "@jotSpentSoFar": {
+    "placeholders": {
+      "category": {
+        "type": "String"
+      },
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
   "jotTryTheseDesk": "Pick one to try it, or type your own.",
   "jotUndo": "Undo",
   "jotUndoFailed": "Could not undo it. Open the register to remove it.",
@@ -2712,6 +2725,25 @@
   "payeesSearch": "Search payees",
   "payeesNoDefault": "No default category",
   "payeesSetCategory": "Set category",
+  "payeesSuggested": "{category}?",
+  "@payeesSuggested": {
+    "placeholders": {
+      "category": {
+        "type": "String"
+      }
+    }
+  },
+  "payeesUseSuggested": "Make {category} the default category for {payee}",
+  "@payeesUseSuggested": {
+    "placeholders": {
+      "category": {
+        "type": "String"
+      },
+      "payee": {
+        "type": "String"
+      }
+    }
+  },
   "payeesActionsFor": "Change {name}",
   "@payeesActionsFor": { "placeholders": { "name": { "type": "String" } } },
   "payeesSearchCount": "{count, plural, =1{1 payee} other{{count} payees}}",

@@ -834,6 +834,65 @@ fn body(
 						.on_press(move || act::type_text(&jot, text))
 				}))),
 		);
+		// A phone's sheet has room for where the month's money went: a
+		// category chip writes its name, and the amount comes next.
+		if budget.phone {
+			let mut spent: Vec<_> = budget
+				.month
+				.map(|month| {
+					month
+						.envelopes
+						.iter()
+						.filter(|row| !row.envelope.is_hidden && row.activity_minor < 0)
+						.map(|row| (row.activity_minor, row.envelope.name.clone()))
+						.collect()
+				})
+				.unwrap_or_default();
+			spent.sort();
+			spent.truncate(4);
+			if !spent.is_empty() {
+				let currency = budget.currency.to_owned();
+				body = body.child(
+					View()
+						.test_id("jot-spent-most")
+						.class("mt-2 gap-2 rounded-xl border px-3 py-2.5")
+						.class(crate::theme::BORDER_RULE)
+						.child(
+							View()
+								.class("gap-0.5")
+								.child(Text(En.jot_spent_most()).class("text-sm font-semibold"))
+								.child(
+									Text(En.jot_spent_most_then())
+										.class("text-[0.8125rem]")
+										.class(crate::theme::TEXT_INK_2),
+								),
+						)
+						.child(View().class("flex-row flex-wrap gap-2").children(spent.into_iter().map(|(minor, name)| {
+							let jot = jot.clone();
+							let hue = crate::theme::hue_for(&name);
+							let typed = format!("{} ", name.to_lowercase());
+							let amount = openbudget_money::format_minor_for_code(-minor, &currency);
+							Pressable(En.jot_spent_so_far(&name, &amount))
+								.test_id("jot-spent-category")
+								.class("min-h-11 max-w-full flex-row items-center gap-2 rounded-lg border px-3 py-1")
+								.class(tone_class("bg", hue.wash))
+								.class(tone_class("border", hue.pen))
+								.child(
+									Text(name)
+										.class("min-w-0 shrink text-sm font-semibold")
+										.class(tone_class("text", OPENBUDGET.on(hue.wash))),
+								)
+								.child(
+									Text(amount)
+										.class(crate::theme::FIGURES)
+										.class("shrink-0 text-[0.8125rem]")
+										.class(tone_class("text", OPENBUDGET.on(hue.wash))),
+								)
+								.on_press(move || act::type_text(&jot, &typed))
+						}))),
+				);
+			}
+		}
 	}
 	if note.kind == Kind::Suggestions || note.kind == Kind::Rows {
 		return body;
