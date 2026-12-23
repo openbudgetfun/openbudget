@@ -427,13 +427,13 @@ pub fn Page(route: &Gallery, navigation: &Navigation) -> Element {
 				let open = state.tab == tab;
 				Pressable(label.to_owned())
 					.aria_pressed(open)
-					.class("min-h-10 min-w-0 flex-1 items-center justify-center rounded-md px-3 min-[600px]:flex-none min-[600px]:px-5")
+					.class("min-h-10 min-w-0 flex-auto items-center justify-center rounded-md px-2 min-[600px]:flex-none min-[600px]:px-5")
 					.class(tone_class("bg", if open { crate::theme::SELECT } else { crate::theme::PAPER }))
 					.class(tone_class("hover:bg", if open { crate::theme::SELECT } else { crate::theme::MIST }))
 					.child(
 						Text(label.to_owned())
 							.aria_hidden(true)
-							.class("min-w-0 shrink text-center text-sm")
+							.class("min-w-0 text-center text-sm")
 							.class(if open { "font-bold" } else { "font-semibold" })
 							.class(tone_class("text", if open { crate::theme::INK } else { crate::theme::INK_2 })),
 					)

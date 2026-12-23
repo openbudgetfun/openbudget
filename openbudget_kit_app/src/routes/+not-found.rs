@@ -19,8 +19,9 @@ pub fn Page(navigation: &Navigation) -> Element {
 		View()
 			.class("min-h-screen w-full max-w-2xl self-center gap-4 py-8")
 			.class(crate::theme::GUTTER)
-			.child(nest::lockup())
-			.child(calm::title_in("Page not found", SKY))
+			// Logo and title centred over the mascot, so the page has one axis.
+			.child(View().class("self-center").child(nest::lockup()))
+			.child(calm::title_in("Page not found", SKY).class("self-center items-center"))
 			.child(
 				View()
 					.class("w-full flex-1 items-center justify-center gap-4 pb-16")

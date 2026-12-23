@@ -546,7 +546,9 @@ fn line_actions(screen: &Screen, key: usize, place: Place, removable: bool) -> E
 		Pressable(label)
 			.enabled(false)
 			.aria_description(reason)
-			.class("size-11 shrink-0 items-center justify-center rounded-lg")
+			// Faded well below the working arrows beside it, so a first line's
+			// ↑ does not look as if it would move.
+			.class("size-11 shrink-0 items-center justify-center rounded-lg opacity-40")
 			.child(icon.draw("size-5", INK_3).test_id("plan-button-icon"))
 	};
 	let up = (number > 1).then(|| {
