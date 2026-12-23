@@ -878,7 +878,18 @@ fn choose(page: Page, offer: &Offer, store: &Store) -> Element {
 			.child(price_text)
 			.children(billed)
 			.child(note(summary))
-			.children(usage);
+			.children(usage)
+			// Where nothing is sold, a wide screen says so on each paid card,
+			// so the plans read the same whether or not they can be bought.
+			.children((!on_sale && !platform.phone() && crate::navigation::full_sidebar_width()).then(|| {
+				View().class("w-full flex-row pt-1").child(
+					Text(En.plan_not_on_sale())
+						.class("rounded-md border-2 px-2.5 py-1 text-[0.8125rem] font-semibold")
+						.class(crate::theme::BG_PAPER)
+						.class(tone_class("border", hue.pen))
+						.class(tone_class("text", hue.pen)),
+				)
+			}));
 		// Side by side, both cards are as tall as the taller one.
 		let card = if crate::navigation::full_sidebar_width() {
 			crate::components::sketch::tall_sticker(hue, 81 + index as i64, face)
@@ -1351,18 +1362,20 @@ fn offer(session: &Session, page: Page, entity_id: &str) -> Element {
 			} else {
 				benefits(chosen == Plan::Private, usage.as_deref())
 			};
-			let rails = rails(session, page, entity_id, &offer, &store);
+			let rails = || rails(session, page, entity_id, &offer, &store);
 			if navigation::full_sidebar_width() && !platform().phone() && sells_nothing(page, &offer) {
-				// Nothing to pay with: the notice leads, above the plans it
-				// is about, and what a plan gives takes the whole width.
+				// Nothing to pay with: each paid card says so, the reason
+				// follows the plans in one line, and what a plan gives takes
+				// the whole width.
 				View()
 					.class("w-full gap-6")
-					.child(crate::components::sketch::sticker(
-						crate::theme::SKY,
-						83,
-						View().class("w-full gap-1 px-5 py-3").child(rails),
-					))
-					.child(choose)
+					.child(
+						View()
+							.class("w-full gap-2")
+							.test_id("plans-not-on-sale")
+							.child(choose)
+							.child(note(En.plan_server_no_purchases())),
+					)
 					.child(benefits)
 			} else if navigation::full_sidebar_width() {
 				// Wide screens give the plans the whole width, so each price
@@ -1380,13 +1393,13 @@ fn offer(session: &Session, page: Page, entity_id: &str) -> Element {
 									crate::components::sketch::sticker(
 										crate::theme::SKY,
 										83,
-										View().class("w-full gap-3 p-5").child(rails),
+										View().class("w-full gap-3 p-5").child(rails()),
 									),
 								),
 							),
 					)
 			} else {
-				View().class("w-full gap-5").child(choose).child(benefits).child(rails)
+				View().class("w-full gap-5").child(choose).child(benefits).child(rails())
 			}
 		}
 	};

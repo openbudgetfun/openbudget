@@ -35,7 +35,7 @@ pub use action::actions;
 pub use action::is_edit;
 pub use action::minor_units;
 /// The colours and the kinds of control a [`WidgetView`] is drawn with.
-pub use leptoskit_agent_ui::{Theme, Widgets};
+pub use leptoskit_agent_ui::{Props, Theme, Widgets};
 
 pub use data::Field;
 pub use data::FieldKind;

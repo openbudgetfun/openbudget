@@ -555,7 +555,7 @@ fn choice_control(label: &str, detail: Option<&str>, selected: bool, disabled: b
 		control
 			.aria_description(detail.to_owned())
 			.class("min-h-11 flex-row items-start gap-2 rounded-xl border px-3 py-2.5")
-			.class(tone_class("border", if selected { BALLPOINT } else { crate::theme::RULE }))
+			.class(if selected { tone_class("border", BALLPOINT) } else { crate::theme::BORDER_CONTROL.to_owned() })
 			.class(tone_class("bg", if selected { crate::theme::PAPER } else { TRANSPARENT }))
 			.child(
 				View()
@@ -573,7 +573,7 @@ fn choice_control(label: &str, detail: Option<&str>, selected: bool, disabled: b
 			// Every option is a tile, so a row of them reads as one set to
 			// pick from; the chosen one is outlined in the ballpoint.
 			.class("min-h-11 min-w-[5.5rem] max-w-full flex-row items-center gap-2 rounded-lg border px-3 py-1")
-			.class(tone_class("border", if selected { BALLPOINT } else { crate::theme::RULE }))
+			.class(if selected { tone_class("border", BALLPOINT) } else { crate::theme::BORDER_CONTROL.to_owned() })
 			.class(tone_class("bg", if selected { crate::theme::PAPER } else { TRANSPARENT }))
 			.child(
 				Text(label.to_owned())

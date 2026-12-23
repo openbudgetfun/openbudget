@@ -1071,9 +1071,12 @@ fn editing_footer(screen: &Screen, chart: &Chart, draft: &Draft) -> Element {
 
 	let save = screen.clone();
 	let post = screen.clone();
+	// Why the entry cannot be posted yet sits with the status above the
+	// buttons, where it is read before them.
 	View()
 		.class("gap-2")
 		.child(statement)
+		.children(reason.clone().map(|reason| calm::disabled_reason(reason).class("min-[900px]:self-end")))
 		.child(
 			View()
 				.class("flex-row flex-wrap gap-3 min-[900px]:justify-end")
@@ -1097,7 +1100,6 @@ fn editing_footer(screen: &Screen, chart: &Chart, draft: &Draft) -> Element {
 					),
 				),
 		)
-		.children(reason.map(|reason| calm::disabled_reason(reason).class("min-[900px]:self-end")))
 }
 
 fn total(label: &str, amount: i128, chart: &Chart) -> Element {

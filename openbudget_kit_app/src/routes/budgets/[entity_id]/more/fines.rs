@@ -779,18 +779,47 @@ fn savings(review: &FineReview) -> Element {
 				.class("text-[0.8125rem] font-bold tracking-wider")
 				.class(crate::theme::TEXT_SUN_PEN),
 		)
-		.children(
-			review
-				.currencies
-				.is_empty()
-				.then(|| Text(En.notices_none_found(&months)).class("text-base")),
-		)
+		.children(review.currencies.is_empty().then(|| {
+			// Nothing paid leads as the card's figure, as a sum would.
+			View()
+				.class("gap-2")
+				.child(
+					Text(En.notices_none_paid())
+						.class(crate::theme::FIGURES)
+						.class("text-3xl")
+						.class(crate::theme::LARGE_LEADING)
+						.class(crate::theme::TEXT_FUNDED_PEN),
+				)
+				.child(Text(En.notices_none_found(&months)).class("text-sm font-semibold"))
+		}))
 		.children(lines)
-		.children(review.assumptions.iter().map(|assumption| {
-			Text(assumption.clone())
-				.class("pt-1 text-[0.8125rem]")
-				.class(crate::theme::LARGE_LEADING)
-				.class(crate::theme::TEXT_INK_2)
+		.children((!review.assumptions.is_empty()).then(|| {
+			// How the figures are found is there for whoever asks, so the
+			// card leads with what was paid.
+			let open = remember_keyed(&"fines-savings-how", || false);
+			let shown = open.get();
+			View()
+				.class("w-full gap-1.5 pt-1")
+				.child(
+					crate::components::calm_forms::disclosure(
+						if shown {
+							En.notices_how_worked_out_hide()
+						} else {
+							En.notices_how_worked_out()
+						},
+						shown,
+					)
+					.class("self-start")
+					.on_press(move || open.update(|open| *open = !*open)),
+				)
+				.children(shown.then(|| {
+					View().class("w-full gap-1.5").children(review.assumptions.iter().map(|assumption| {
+						Text(assumption.clone())
+							.class("text-[0.8125rem]")
+							.class(crate::theme::LARGE_LEADING)
+							.class(crate::theme::TEXT_INK_2)
+					}))
+				}))
 		}));
 	crate::components::sketch::sticker(crate::theme::SUN, 149, face)
 }

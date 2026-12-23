@@ -324,8 +324,9 @@ enum Standing {
 	Needs(String),
 	/// It already came out this month, on this date, and lands next month.
 	Paid(NaiveDate),
-
-	Income,
+	/// Money coming in: income to assign, or a top-up when it lands in a
+	/// category, with its date when that falls in this month.
+	Coming { top_up: bool, on: Option<NaiveDate> },
 	/// Money out with no category: nothing sets money aside for it.
 	Uncategorised,
 	/// A category that is gone, or one in another currency, so funding is
@@ -354,9 +355,10 @@ fn standing(snapshot: &Snapshot, schedule: &Schedule) -> Standing {
 	if row.amount_minor > 0 {
 		// Money that lands in a category is a top-up, not income to assign;
 		// the row already names the category.
-		return match snapshot.envelope(row.envelope_id.as_deref()) {
-			Some(_) => Standing::Unknown("Top-up".into()),
-			None => Standing::Income,
+		let this_month = MonthGrid::for_month(snapshot.today);
+		return Standing::Coming {
+			top_up: snapshot.envelope(row.envelope_id.as_deref()).is_some(),
+			on: (schedule.next <= this_month.last).then_some(schedule.next),
 		};
 	}
 	let Some(envelope) = snapshot.envelope(row.envelope_id.as_deref()) else {
@@ -409,7 +411,10 @@ impl Standing {
 			Self::Needs(short) => format!("Needs {short}"),
 			Self::Paid(date) => format!("Paid {}", day(*date)),
 			Self::Uncategorised => "Pick a category".into(),
-			Self::Income => "Income".into(),
+			Self::Coming { top_up: false, on: Some(on) } => format!("Arrives {}", day(*on)),
+			Self::Coming { top_up: true, on: Some(on) } => format!("Tops up {}", day(*on)),
+			Self::Coming { top_up: false, on: None } => "Income".into(),
+			Self::Coming { top_up: true, on: None } => "Top-up".into(),
 			Self::Unknown(words) => words.clone(),
 			Self::Paused => "Paused".into(),
 			Self::Ended => "Ended".into(),
@@ -469,6 +474,21 @@ impl Standing {
 					.class(crate::theme::BG_SUN_WASH)
 					.child(Icon::Alert.draw("size-3.5", INK))
 					.child(Text("Pick a category").class("text-sm font-semibold"))
+			}
+			// Money on its way this month: a chip in the colour of money
+			// coming in, as the calendar marks it.
+			Self::Coming { top_up, on: Some(_) } => {
+				let hue = if *top_up { crate::theme::SKY } else { crate::theme::MINT };
+				View()
+					.class("flex-row items-center gap-1 rounded-md border px-1.5 py-0.5")
+					.class(tone_class("border", hue.pen))
+					.class(tone_class("bg", hue.wash))
+					.child(Icon::Recurring.draw("size-3.5 shrink-0", hue.pen))
+					.child(
+						Text(self.words())
+							.class("text-[0.8125rem] font-semibold")
+							.class(crate::theme::TEXT_INK),
+					)
 			}
 			other => {
 				Text(other.words())

@@ -420,7 +420,10 @@ pub fn Page(route: &Gallery, navigation: &Navigation) -> Element {
 			.into_iter()
 			.map(|(tab, label)| {
 				let screen = screen.clone();
+				// Tabs at a full tap's height, so they read as the page's
+				// sections rather than as filters.
 				chip(label, label.to_owned(), state.tab == tab, None)
+					.class("min-h-10 px-4")
 					.on_press(move || screen.load(tab))
 			}),
 		);

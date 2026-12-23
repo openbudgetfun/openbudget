@@ -514,13 +514,14 @@ fn progress(row: &EnvelopeMonth, currency: &str, class: &str, mark: Option<&str>
 	};
 	// With no target there is nothing to measure against: a full bar would
 	// say "done", so the cell keeps only its words, at the start of the
-	// column like a paid category's.
+	// column like a paid category's. A phone, where the cell is a line of
+	// its own under the row, leaves it out: it would say nothing new.
 	if row.goal.is_none() && state(row) == MoneyState::Funded && mark.is_none() {
 		return View()
 			.role(Role::Cell)
 			.test_id("plan-cell-target")
 			.class(class)
-			.class("flex-row items-center justify-end min-[900px]:justify-start gap-1.5 min-[900px]:pl-2")
+			.class("hidden flex-row items-center justify-end min-[900px]:flex min-[900px]:justify-start gap-1.5 min-[900px]:pl-2")
 			.child(View().test_id(test_id).aria_hidden(true).class("size-0"))
 			.child(
 				calm::one_line(words, Line::Small, &format!("text-start {pen_class}"))

@@ -22,6 +22,7 @@ use crate::components::plan_money::Money;
 use crate::components::plan_table::Selection;
 use crate::components::plan_table::{self};
 use crate::components::sketch::SketchButton;
+use crate::components::sketch::SketchPrimary;
 use crate::services::session::Session;
 use crate::services::tasks;
 use crate::theme::*;
@@ -334,16 +335,24 @@ pub(crate) fn inspector(
 		});
 		let quick = selection.clone();
 		let quick_id = row.envelope.id.clone();
+		// One primary action: assigning what the target still needs when it
+		// needs something, otherwise Quick budget.
+		let needs = row.goal_underfunded_minor > 0 && !money.blocked();
 		let quick_budget = (!money.blocked()).then(|| {
-			SketchButton(En.plan_quick_open())
+			let button = if needs {
+				SketchButton(En.plan_quick_open())
+			} else {
+				SketchPrimary(En.plan_quick_open())
+			};
+			button
 				.test_id("plan-quick-open")
 				.class("w-auto px-3 py-1")
 				.on_press(move || quick.open_sheet("quick", quick_id.as_deref()))
 		});
 		let assign = money.clone();
 		let selected = row.clone();
-		let assign_to_target = (row.goal_underfunded_minor > 0 && !money.blocked()).then(|| {
-			SketchButton(format!(
+		let assign_to_target = needs.then(|| {
+			SketchPrimary(format!(
 				"Assign {}",
 				budget_amount(row.goal_underfunded_minor, currency)
 			))
