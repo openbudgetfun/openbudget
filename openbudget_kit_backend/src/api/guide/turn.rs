@@ -27,6 +27,7 @@ use super::completions::Completion;
 use super::completions::CompletionTarget;
 use super::completions::CompletionUsage;
 use super::completions::ToolCall;
+use super::completions::ToolChoice;
 use super::context;
 use super::context::StoredMessage;
 use super::errors;
@@ -115,8 +116,9 @@ pub async fn chat(
 	let mut logged_compactions = 0;
 	let mut views: Vec<Value> = Vec::new();
 	let mut events = Vec::new();
+	let mut said = Said::default();
 
-	for _ in 0..MAX_MODEL_CALLS {
+	for call in 1..=MAX_MODEL_CALLS {
 		let selection = provider::resolve(state, user_id, false).await?;
 		let window = context::window(&stored_messages(state, id).await?, fixed_tokens);
 		if !window.fits {
@@ -137,7 +139,9 @@ pub async fn chat(
 		}
 		let mut messages = system.clone();
 		messages.extend(window.messages);
-		let reply = complete(state, user_id, Some(id), &selection, &messages, &tools).await?;
+		// A turn with no call left has to end in words.
+		let choice = if call < MAX_MODEL_CALLS { ToolChoice::Auto } else { ToolChoice::None };
+		let reply = complete(state, user_id, Some(id), &selection, &messages, &tools, choice).await?;
 		events.push(json!({
 			"kind": "usage",
 			"conversationId": id.to_string(),
@@ -146,14 +150,19 @@ pub async fn chat(
 
 		// Resolve before anything is stored or sent, so the stored text, the
 		// returned text and the history the model sees next all agree.
-		let resolution = citations.resolve(reply.content.as_deref().unwrap_or(""));
+		let mut resolution = citations.resolve(reply.content.as_deref().unwrap_or(""));
 		if resolution.stripped_count > 0 {
 			eprintln!(
 				"guide: stripped unresolved citation keys conversation={id} stripped={}",
 				resolution.stripped_count
 			);
 		}
+		// A view with no word beside it says what it is.
+		if reply.tool_calls.is_empty() && resolution.text.is_empty() && said.text.is_empty() {
+			resolution.text = views.last().map_or_else(String::new, views::fallback);
+		}
 		let cited: Vec<Value> = resolution.sources.iter().map(citation_json).collect();
+		said.add(&resolution.text, &cited, resolution.touches_tax_or_investment);
 		append(
 			state,
 			id,
@@ -170,16 +179,16 @@ pub async fn chat(
 		.await?;
 
 		if reply.tool_calls.is_empty() {
-			if resolution.text.is_empty() {
+			if said.text.is_empty() {
 				return Err(errors::provider_failed("The assistant returned an empty reply."));
 			}
 			events.push(json!({
 				"kind": "textDelta",
 				"conversationId": id.to_string(),
-				"text": resolution.text,
+				"text": said.text,
 				"viewsJson": (!views.is_empty()).then(|| Value::Array(views.clone()).to_string()),
-				"citations": cited,
-				"touchesTaxOrInvestment": resolution.touches_tax_or_investment,
+				"citations": said.cited,
+				"touchesTaxOrInvestment": said.touches_tax_or_investment,
 			}));
 			break;
 		}
@@ -224,6 +233,35 @@ pub async fn chat(
 
 	events.push(json!({"kind": "done", "conversationId": id.to_string()}));
 	Ok(events)
+}
+
+/// What the guide said in one turn. A model can write part of its answer
+/// beside a tool call and the rest after it, and the person reads one reply.
+#[derive(Default)]
+struct Said {
+	text: String,
+	cited: Vec<Value>,
+	touches_tax_or_investment: bool,
+}
+
+impl Said {
+	fn add(&mut self, text: &str, cited: &[Value], touches_tax_or_investment: bool) {
+		let text = text.trim();
+		// What is said again, usually in full after the last tool, is said
+		// once.
+		if text.contains(self.text.as_str()) {
+			text.clone_into(&mut self.text);
+		} else if !self.text.contains(text) {
+			self.text.push_str("\n\n");
+			self.text.push_str(text);
+		}
+		for source in cited {
+			if !self.cited.contains(source) {
+				self.cited.push(source.clone());
+			}
+		}
+		self.touches_tax_or_investment |= touches_tax_or_investment;
+	}
 }
 
 /// Runs a turn for clients without streaming and returns only the
@@ -285,6 +323,7 @@ pub(in crate::api) async fn complete(
 	selection: &Selection,
 	messages: &[Value],
 	tools: &[Value],
+	choice: ToolChoice,
 ) -> Result<Completion, ApiError> {
 	let attempt = selection.metered().then(Uuid::new_v4);
 	if let Some(attempt) = attempt {
@@ -304,6 +343,7 @@ pub(in crate::api) async fn complete(
 		},
 		messages.to_vec(),
 		tools.to_vec(),
+		choice,
 	);
 	tokio::spawn(call).await.unwrap_or_else(|_| {
 		eprintln!("guide: a provider call stopped");
@@ -311,6 +351,7 @@ pub(in crate::api) async fn complete(
 	})
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn call_provider(
 	state: BackendState,
 	user_id: Id<AuthAccount>,
@@ -319,6 +360,7 @@ async fn call_provider(
 	selection: Selection,
 	messages: Vec<Value>,
 	tools: Vec<Value>,
+	choice: ToolChoice,
 ) -> Result<Completion, ApiError> {
 	let state = &state;
 	let transport = transport::for_state(state);
@@ -334,6 +376,7 @@ async fn call_provider(
 		},
 		&messages,
 		&tools,
+		choice,
 	)
 	.await;
 	let mut result = outcome.result;
@@ -421,7 +464,8 @@ pub async fn list_conversations(
 }
 
 /// The user and assistant messages of one conversation, oldest first. Tool
-/// traffic stays hidden; each reply carries the views its turn composed.
+/// traffic stays hidden, and what the guide said in one turn is one reply,
+/// with the views that turn composed.
 ///
 /// # Errors
 ///
@@ -438,11 +482,13 @@ pub async fn get_messages(
 	let mut visible = Vec::new();
 	let mut views: Vec<Value> = Vec::new();
 	let mut view_calls: Vec<String> = Vec::new();
+	let mut said = Said::default();
 	for message in &messages {
 		match message.role.as_str() {
 			"user" => {
 				views.clear();
 				view_calls.clear();
+				said = Said::default();
 				visible.push(message_json(message, None));
 			}
 			"assistant" => {
@@ -456,9 +502,23 @@ pub async fn get_messages(
 						}
 					}
 				}
-				if !message.content.is_empty() {
+				// The reply so far makes way for the longer one.
+				if !said.text.is_empty() {
+					visible.pop();
+				}
+				let cited: Vec<Value> = message
+					.citations_json
+					.as_deref()
+					.and_then(|raw| serde_json::from_str(raw).ok())
+					.unwrap_or_default();
+				said.add(&message.content, &cited, message.touches_tax_or_investment);
+				if !said.text.is_empty() {
 					let views_json = (!views.is_empty()).then(|| Value::Array(views.clone()).to_string());
-					visible.push(message_json(message, views_json));
+					let mut reply = message_json(message, views_json);
+					reply["content"] = json!(said.text);
+					reply["citationsJson"] = json!((!said.cited.is_empty()).then(|| Value::Array(said.cited.clone()).to_string()));
+					reply["touchesTaxOrInvestment"] = json!(said.touches_tax_or_investment);
+					visible.push(reply);
 				}
 			}
 			"tool" => {

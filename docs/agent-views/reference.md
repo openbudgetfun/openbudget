@@ -276,7 +276,7 @@ A ring that fills toward a goal, with the share in the middle, such as how much 
 
 ### `<Heatmap>`
 
-A grid of squares, darker where the number is larger, such as spending on each day of a month: seven columns, one row a week.
+A grid of squares, stronger where the number is larger than the others, such as spending on each day of a month: seven columns, one row a week.
 
 - `values` (list), required: The numbers, in reading order.
 - `columns` (number), default `7`, from 1 to 31, whole: Squares in a row.
@@ -372,7 +372,7 @@ A meter: how much of a total is used, such as a category's budget. It turns red 
 Content side by side, wrapping onto more lines on narrow screens.
 
 - `gap` (number), default `3`: Space between items, from 0 to 8.
-- `equal` (boolean), default `false`: Gives every item the same width, as for a row of stats.
+- `equal` (boolean), default `false`: Gives every item the same size, as for a row of stats.
 - `wrap` (boolean), default `true`: Wraps items onto more lines when they do not fit.
 - `align` (text), default `center`: Cross-axis alignment: `start`, `center`, `end`, or `stretch`.
 - `justify` (text), default `start`: Spacing along the row: `start`, `center`, `end`, or `between`.

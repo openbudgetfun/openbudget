@@ -50,8 +50,10 @@ const MOST_SCREENS: usize = 4;
 const MOST_NAMES: usize = 6;
 const LONGEST_NAME: usize = 120;
 
-const NOTE: &str = "The app shows the widget under your reply, filled with the person's own figures, with a way to keep it on a \
-	dashboard. You cannot see those figures here. Say in a sentence or two what it shows and what its buttons do. Do not repeat its document.";
+const NOTE: &str = "The app shows the widget under your reply, filled in with the person's own figures, and says itself that nothing changes until \
+	they confirm and how to keep it. Write the whole reply now, in at most two short sentences: the answer, with a figure you read with your \
+	other tools if you have one, then what they can do in the widget. No table, no list, no footnotes, nothing about what you can or cannot see, and \
+	do not repeat its document.";
 
 const ABOUT: &str = "Names of the envelopes, groups or accounts it is about, as they are in the budget, so that it opens on them. \
 	Leave it out when it is about all of them.";
@@ -77,10 +79,10 @@ pub(super) fn make_definition() -> Value {
 	definition(
 		MAKE,
 		"Have a small interactive widget written that the person can use now and keep on a dashboard: charts, lists, sliders, forms, \
-		 and buttons that change this budget once they confirm. Call it when they describe a widget, dashboard, calculator or tracker of \
-		 their own, or when nothing in show_widget fits. It takes about ten seconds. Say in `request` what it shows and does, in plain \
+		 buttons that change this budget once they confirm, and buttons that open a screen of the app. Call it when they describe a \
+		 widget, dashboard, calculator or tracker of their own, or when nothing in show_widget fits. It takes about ten seconds. Say in `request` what it shows and does, in plain \
 		 words. Never put figures, names of envelopes or ids in it: it reads the budget itself. To change the last widget shown in this \
-		 conversation, whichever tool showed it, set `change` to true and say only what to change. You cannot keep it for them: when they \
+		 conversation, whichever tool showed it, such as to add a chart or a button to it, set `change` to true and say only what to change. You cannot keep it for them: when they \
 		 ask, point to the button under the widget.",
 		json!({
 			"request": {"type": "string", "description": "What it shows and does, in plain words and the person's language."},
@@ -95,9 +97,10 @@ pub(super) fn make_definition() -> Value {
 /// it is for and what can be filled in.
 pub(super) fn show_definition() -> Value {
 	let mut description = "Show one of the app's ready-made widgets under your reply, at once, with the person's own figures. Call it \
-		whenever one fits what they asked, also when they did not ask for a widget. To record a payment or income they tell you about, \
-		show quick-add with what they said filled in, since you cannot record it. When both envelopes and the amount of a move are \
-		given, call propose_move_money instead."
+		whenever one answers what they asked, also when they did not ask for a widget, and never as a consolation when none does. How \
+		the plan is going is plan-so-far, and cover-overspending is only for fixing what is overspent. To record a payment or income \
+		they tell you about, show quick-add with what they said filled in, since you cannot record it. When both envelopes and the \
+		amount of a move are given, call propose_move_money instead."
 		.to_owned();
 	for starter in STARTERS {
 		description.push_str(&format!("\n- {}: {}", starter.slug, starter.summary()));
@@ -146,7 +149,7 @@ pub(super) fn open_definition() -> Value {
 		OPEN,
 		&format!(
 			"Put buttons under your reply that open screens of this app. Call it when the person wants to go somewhere, asks where \
-			 something is done, or when the next step is on another screen, and answer in one sentence. The screens:\n- {}",
+			 something is done, or when the next step is on another screen, and answer in one sentence. A button inside a widget is make_widget's. The screens:\n- {}",
 			screens.join("\n- ")
 		),
 		json!({

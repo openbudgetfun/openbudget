@@ -5,6 +5,7 @@ use leptoskit::native::Color;
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
 use leptoskit::reactive::UpdateUntracked as _;
+use leptoskit_skribble::ButtonVariant;
 use leptoskit_skribble::Tone;
 use openbudget_messages::En;
 use openbudget_messages::Messages;
@@ -19,8 +20,10 @@ use serde_json::Value;
 
 use super::desk::Desk;
 use super::desk::Subject;
+use crate::components::calm::Unavailable as _;
 use crate::components::ledger_icons::Icon;
 use crate::components::sketch::SketchButton;
+use crate::components::sketch::sketched;
 use crate::remember_keyed;
 use crate::theme::*;
 
@@ -61,11 +64,26 @@ fn theme() -> Theme {
 fn view(currency_code: &str, look: bool) -> WidgetView {
 	// A thumb needs 44 points, which a document cannot take away.
 	const CONTROL: &str = "min-h-11";
-	const SIZED: [&str; 4] = ["Button", "Select", "DateField", "Tab"];
+	const SIZED: [&str; 3] = ["Select", "DateField", "Tab"];
 	// Every part of the grammar a person can press, type in or move.
 	const REACHABLE: [&str; 17] = [
-		"Button", "Pressable", "Select", "DateField", "Tabs", "Tab", "Details", "Slider", "NumberField",
-		"TextField", "Toggle", "Stepper", "Choice", "Checklist", "EditList", "Envelope", "DataTable",
+		"Button",
+		"Pressable",
+		"Select",
+		"DateField",
+		"Tabs",
+		"Tab",
+		"Details",
+		"Slider",
+		"NumberField",
+		"TextField",
+		"Toggle",
+		"Stepper",
+		"Choice",
+		"Checklist",
+		"EditList",
+		"Envelope",
+		"DataTable",
 	];
 	let view = WidgetView::new(currency_code, theme(), Widgets::All)
 		.pickers(cfg!(all(target_arch = "wasm32", feature = "web")));
@@ -73,38 +91,68 @@ fn view(currency_code: &str, look: bool) -> WidgetView {
 		let sized = SIZED.contains(&name);
 		view.finish(name, move |control, props| {
 			let finish = |control: Element| {
-				let control = if sized { control.class(CONTROL) } else { control };
+				let control = if sized {
+					control.class(CONTROL)
+				} else {
+					control
+				};
 				drawn_edge(name, control, props)
 			};
-			// A field with a label comes as a column of the two. The size and
-			// the edge belong to the field, which is the last of them.
-			let labelled = matches!(name, "Select" | "DateField") && props.has("label");
-			let control = if labelled { on_last(control, finish) } else { finish(control) };
-			if look { out_of_tab_order(control).enabled(false) } else { control }
+			// The size and the edge belong to a field's box. A label over it
+			// and a currency's symbol beside it each hold it as their last.
+			let field = matches!(name, "Select" | "DateField" | "TextField" | "NumberField");
+			let around = usize::from(field && props.has("label"))
+				+ usize::from(name == "NumberField" && props.text_or("format", "") == "money");
+			let control = on_last(control, around, finish);
+			if look {
+				out_of_tab_order(control).enabled(false)
+			} else {
+				control
+			}
 		})
 	})
 }
 
-/// The app's hand-drawn edge on a widget's controls: a firm outline on
-/// each, and a primary button lifted off the page by the same offset shadow
-/// as the app's own (drawn by the theme's style sheet on the web).
+/// The app's own look on a widget's controls: its hand-drawn buttons, and a
+/// firm outline around a field, the same whether it is typed in or opens a
+/// list or a calendar.
 fn drawn_edge(name: &str, control: Element, props: &openbudget_widgets::Props) -> Element {
 	match name {
-		"Button" if props.text_or("variant", "primary") != "secondary" => control
-			.class("border-2")
-			.class(leptoskit_skribble::ink::tone_class("border", PRIMARY_SHADOW))
-			.test_id("widget-loud"),
-		"Button" | "Select" | "DateField" => control.class("border-2").class(BORDER_CONTROL),
+		"Button" => {
+			let variant = if props.text_or("variant", "primary") == "secondary" {
+				ButtonVariant::Secondary
+			} else {
+				ButtonVariant::Primary
+			};
+			let key = (props.get("value").to_json(), props.get("to").to_json());
+			let label = control.props.text.clone();
+			// The document leaves a button waiting until what it needs has
+			// been chosen or typed.
+			let waiting = control.props.enabled == Some(false);
+			sketched(control, variant, ("widget", label, key))
+				.unavailable(waiting.then(|| En.widgets_press_incomplete()))
+		}
+		"Select" | "DateField" | "TextField" | "NumberField" => {
+			control.class("border-2").class(BORDER_CONTROL)
+		}
 		_ => control,
 	}
 }
 
-/// `column` with its last child put through `finish`.
-fn on_last(mut column: Element, finish: impl FnOnce(Element) -> Element) -> Element {
-	if let Some(field) = column.children.pop() {
-		column.children.push(finish(field));
+/// `element` with what is last inside it, `around` levels down, put through
+/// `finish`.
+fn on_last(
+	mut element: Element,
+	around: usize,
+	finish: impl FnOnce(Element) -> Element,
+) -> Element {
+	if around == 0 {
+		return finish(element);
 	}
-	column
+	if let Some(last) = element.children.pop() {
+		element.children.push(on_last(last, around - 1, finish));
+	}
+	element
 }
 
 /// Draws `spec` with `figures`, or says why it cannot be drawn.

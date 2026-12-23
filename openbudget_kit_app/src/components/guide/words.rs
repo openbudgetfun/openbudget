@@ -65,7 +65,7 @@ mod tests {
 	/// `openbudget_kit_backend/src/api/guide/tools.rs`.
 	#[test]
 	fn labels_every_server_tool_with_its_own_words() {
-		const SERVER_TOOLS: [&str; 35] = [
+		const SERVER_TOOLS: [&str; 37] = [
 			"project_baseline", "forecast_project", "save_project", "compose_budget_view",
 			"ask_budget_question", "get_agent_ui_reference", "list_entities", "list_envelopes",
 			"search_transactions", "get_tax_report", "list_tax_categories", "search_knowledge",

@@ -33,7 +33,7 @@ const SETTINGS: &str = r#"## Settings
 
 A setting is something the person picks from their own budget, so that the widget works in anyone's. Each has a `name`, a `label` to ask with, and a `kind`:
 
-- `envelope`, `group` and `account` are picked from the budget. The document reads `settings.pot.name` to show it and `settings.pot.id` in an action's value. A query is narrowed to it with its name after a dollar sign: `{"from": "envelopes", "envelope": "$pot"}`.
+- `envelope`, `group` and `account` are picked from the budget. The document reads `settings.pot.name` to show it and `settings.pot.id` in an action's value. A query is narrowed to it with its name after a dollar sign: `{"from": "envelopes", "envelope": "$pot"}`. The person can change the pick at any time. Until they do, the widget opens on the first one there is and a second setting of the same kind on the next, so when the request says what it is for, say in `default` what to look for in the names, most fitting first: `"default": "groceries, food, supermarket"`. For a savings goal it is `"default": "goal"`, which opens on an envelope that has one.
 - `amount`, `number` and `text` are typed. Each can have a `default`. An amount is in whole currency units, such as 250.
 - `choice` is one of its `choices`, a list of texts, with one of them as its `default`.
 

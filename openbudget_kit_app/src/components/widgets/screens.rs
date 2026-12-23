@@ -11,6 +11,7 @@ use openbudget_widgets::screen_named;
 use serde_json::Value;
 
 use super::Desk;
+use crate::components::budget_navigation::last_navigation_row;
 use crate::components::budget_navigation::navigation_row;
 use crate::routes;
 use crate::routes::Route;
@@ -104,12 +105,13 @@ pub(crate) fn offer(desk: &Desk, offer: &Offer) -> Element {
 		.class("w-full max-w-md rounded-2xl border-2 px-4 py-1")
 		.class(BORDER_RULE)
 		.class(BG_PAPER)
-		.children(offer.names.iter().filter_map(|name| {
-			Some(navigation_row(
-				&desk.navigation,
-				label(name)?,
-				route(name, &desk.entity_id)?,
-			))
+		.children(offer.names.iter().enumerate().filter_map(|(at, name)| {
+			let (label, route) = (label(name)?, route(name, &desk.entity_id)?);
+			Some(if at + 1 == offer.names.len() {
+				last_navigation_row(&desk.navigation, label, route)
+			} else {
+				navigation_row(&desk.navigation, label, route)
+			})
 		}))
 }
 

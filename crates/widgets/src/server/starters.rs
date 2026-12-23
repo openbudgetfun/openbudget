@@ -14,8 +14,9 @@ pub struct Starter {
 	pub slug: &'static str,
 	/// Whether the guide shows it to an agent as an example.
 	pub taught: bool,
-	/// The inputs that can start on something else than what the document
-	/// says, each with what it is, so that a person's words can fill it in.
+	/// The inputs and settings that can start on something else than what the
+	/// widget says, each with what it is, so that a person's words can fill it
+	/// in.
 	pub fills: &'static [(&'static str, &'static str)],
 	title: &'static str,
 	summary: &'static str,
@@ -52,6 +53,16 @@ impl Starter {
 			let Some(value) = values.get(*name) else {
 				continue;
 			};
+			if let Some(setting) = spec
+				.settings
+				.iter_mut()
+				.find(|setting| setting.name == *name)
+			{
+				if value.as_f64().is_some_and(|n| n > 0.0 && n <= 1e12) {
+					setting.default = Some(value.clone());
+				}
+				continue;
+			}
 			let opening = format!("<Var name=\"{name}\" value={{");
 			let Some(start) = spec.source.find(&opening).map(|at| at + opening.len()) else {
 				continue;
@@ -161,12 +172,13 @@ pub const STARTERS: &[Starter] = &[
 	Starter {
 		slug: "goal-tracker",
 		taught: true,
-		fills: &[],
+		fills: &[("target", "the amount to reach, when they said one")],
 		title: "Goal tracker",
 		summary: "How far one envelope is towards an amount, how it got there, and when it could arrive.",
 		source: r#"
 <Let name="pot" value={rows[0]} />
-<Let name="target" value={pot.goal != null && pot.goalKind != "monthly" ? pot.goal : settings.target} />
+<Let name="own" value={pot.goal != null && pot.goalKind != "monthly" ? pot.goal : 1000} />
+<Let name="target" value={settings.target > 0 ? settings.target : own} />
 <Let name="to_go" value={max(target - pot.available, 0)} />
 <Var name="monthly" value={50} />
 
@@ -194,8 +206,8 @@ pub const STARTERS: &[Starter] = &[
 		},
 		settings: || {
 			json!([
-				{"name": "pot", "label": "Which envelope?", "kind": "envelope"},
-				{"name": "target", "label": "How much, if it has no goal yet?", "kind": "amount", "default": 1000},
+				{"name": "pot", "label": "Which envelope?", "kind": "envelope", "default": "goal"},
+				{"name": "target", "label": "How much? Leave it empty for the envelope's own goal", "kind": "amount"},
 			])
 		},
 	},
@@ -349,7 +361,7 @@ pub const STARTERS: &[Starter] = &[
 </Show>
 "#,
 		queries: || json!({"due": {"from": "upcoming", "days": 31}, "bank": {"from": "accounts", "account": "$account"}}),
-		settings: || json!([{"name": "account", "label": "Which account?", "kind": "account"}]),
+		settings: || json!([{"name": "account", "label": "Which account?", "kind": "account", "default": "current, checking"}]),
 	},
 	Starter {
 		slug: "sort-transactions",
@@ -405,7 +417,7 @@ pub const STARTERS: &[Starter] = &[
 				"month": {"from": "budget"},
 			})
 		},
-		settings: || json!([{"name": "pot", "label": "Which envelope?", "kind": "envelope"}]),
+		settings: || json!([{"name": "pot", "label": "Which envelope?", "kind": "envelope", "default": "eating out, takeaway, shopping, fun"}]),
 	},
 	Starter {
 		slug: "net-worth",
@@ -491,7 +503,7 @@ pub const STARTERS: &[Starter] = &[
 <Chart type="bar" labels={date(pluck(rows, "month"), "month-short")} values={pluck(rows, "spent")} target={usual} targetLabel="Usual" title={"Spent from " + settings.pot.name} format="money" height={160} />
 "#,
 		queries: || json!({"rows": {"from": "envelopeMonths", "envelope": "$pot", "months": 6}}),
-		settings: || json!([{"name": "pot", "label": "Which envelope?", "kind": "envelope"}]),
+		settings: || json!([{"name": "pot", "label": "Which envelope?", "kind": "envelope", "default": "groceries, food"}]),
 	},
 	Starter {
 		slug: "latest-payments",
@@ -635,6 +647,7 @@ mod tests {
 
 	use super::*;
 	use crate::Permissions;
+	use crate::SettingKind;
 	use crate::server::check;
 	use crate::server::sharing_problems;
 
@@ -687,6 +700,11 @@ mod tests {
 			check(&filled, None).permissions,
 			check(&add.spec(), None).permissions
 		);
+		let goal = Starter::find("goal-tracker").unwrap();
+		let towards = goal.filled(&values(json!({"target": 2000})));
+		assert_eq!(towards.settings[1].default, Some(json!(2000)));
+		assert_eq!(towards.source, goal.spec().source);
+		assert_eq!(goal.filled(&values(json!({"target": "all"}))), goal.spec());
 		// A name it does not have, and values of another kind.
 		let wrong = values(json!({"price": "lots", "shop": 3, "account": "x", "nope": 1}));
 		assert_eq!(add.filled(&wrong), add.spec());
@@ -697,8 +715,13 @@ mod tests {
 		for starter in STARTERS {
 			for (name, _) in starter.fills {
 				let opening = format!("<Var name=\"{name}\" value={{");
+				let settings = starter.spec().settings;
 				assert!(
-					starter.source.contains(&opening),
+					starter.source.contains(&opening)
+						|| settings
+							.iter()
+							.any(|setting| setting.name == *name
+								&& setting.kind == SettingKind::Amount),
 					"{}: {name}",
 					starter.slug
 				);

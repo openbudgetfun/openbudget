@@ -14,6 +14,7 @@
 
 import { mkdirSync, readFileSync } from "node:fs";
 import { chromium } from "playwright";
+import { onlyHere } from "./here.mjs";
 import { call, month, option, signIn, state, url } from "./people.mjs";
 
 const size = option("size", "phone");
@@ -25,8 +26,9 @@ const token = await signIn(ada);
 
 const phone = size === "phone";
 const browser = await chromium.launch();
-const context = () =>
-  browser.newContext({
+const problems = new Set();
+async function context() {
+  const made = await browser.newContext({
     viewport: phone ? { width: 390, height: 844 } : { width: 1440, height: 900 },
     hasTouch: phone,
     isMobile: phone,
@@ -34,10 +36,12 @@ const context = () =>
     locale: "en-GB",
     timezoneId: "Europe/London",
   });
+  await onlyHere(made, (address) => problems.add(`asked for ${address}`));
+  return made;
+}
 
 let taken = 0;
 let failed = false;
-const problems = new Set();
 
 async function open(person, name) {
   const page = await (await context()).newPage();

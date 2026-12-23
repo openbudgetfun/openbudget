@@ -64,6 +64,9 @@ struct Confirm {
 	problem: Option<String>,
 	/// Said once, beside the widgets: what was done, or why nothing was.
 	notice: Option<String>,
+	/// The notice says a change was made. It goes away by itself, where one
+	/// that says why nothing happened stays until it is closed.
+	passing: bool,
 	/// Counts the changes made. Figures read before the last are old.
 	made: u64,
 }
@@ -109,7 +112,19 @@ impl Desk {
 	/// Says `message` beside the widgets.
 	pub(crate) fn say(&self, message: impl Into<String>) {
 		let message = message.into();
-		self.state.try_update(|state| state.notice = Some(message));
+		self.state.try_update(|state| {
+			state.notice = Some(message);
+			state.passing = false;
+		});
+	}
+
+	/// Says `message` until it has had time to be read.
+	pub(crate) fn mention(&self, message: impl Into<String>) {
+		let message = message.into();
+		self.state.try_update(|state| {
+			state.notice = Some(message);
+			state.passing = true;
+		});
 	}
 
 	/// Takes the last message away, because the person has moved on.
@@ -192,7 +207,10 @@ impl Desk {
 				match answer {
 					Ok(preview) => state.preview = Some(preview),
 					Err(Refusal::Gone) => {}
-					Err(refusal) => state.notice = Some(refusal.words()),
+					Err(refusal) => {
+						state.notice = Some(refusal.words());
+						state.passing = false;
+					}
 				}
 			});
 		});
@@ -227,6 +245,7 @@ impl Desk {
 					Ok(done) => {
 						state.preview = None;
 						state.notice = Some(En.widgets_made(&done));
+						state.passing = true;
 						state.made += 1;
 					}
 					Err(Refusal::Gone) => state.preview = None,
@@ -249,9 +268,10 @@ impl Desk {
 
 	/// What was done, or why nothing was, until it is dismissed.
 	pub(crate) fn notice(&self) -> Option<Element> {
-		let (message, reading) = self
-			.state
-			.with(|state| (state.notice.clone(), state.busy && state.preview.is_none()));
+		let (message, reading, passing, made) = self.state.with(|state| {
+			let reading = state.busy && state.preview.is_none();
+			(state.notice.clone(), reading, state.passing, state.made)
+		});
 		if reading {
 			return Some(
 				View()
@@ -261,10 +281,18 @@ impl Desk {
 		}
 		let state = self.state;
 		message.map(|message| {
-			notice(message, None, None, move || {
+			let said = notice(message, None, None, move || {
 				state.update(|state| state.notice = None);
 			})
 			.test_id("widget-notice")
+			// Each change is said afresh, or the second would wear the first
+			// one's time out.
+			.key(("notice", passing, made));
+			if passing {
+				said.data("passing", "")
+			} else {
+				said
+			}
 		})
 	}
 

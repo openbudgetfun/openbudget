@@ -89,8 +89,11 @@ impl Sheet {
 			sheet.state.try_update(|state| {
 				match check {
 					Ok(check) => {
-						state.problem =
-							(!check.problems.is_empty()).then(|| check.problems.join(" "));
+						// A line nobody has written yet is not a mistake; it is
+						// asked for when they press Share.
+						state.problem = (!check.problems.is_empty()
+							&& !sheet.shared.summary.trim().is_empty())
+						.then(|| check.problems.join(" "));
 						state.check = Some(check);
 					}
 					Err(refusal) => state.problem = Some(refusal.words()),
@@ -251,7 +254,10 @@ pub(crate) fn share_sheet(
 			.value(state.publisher.clone())
 			.on_change(move |text| {
 				let text = text.to_owned();
-				signal.update(|state| state.publisher = text);
+				signal.update(|state| {
+					state.publisher = text;
+					state.problem = None;
+				});
 			}),
 		811,
 	);
@@ -262,7 +268,10 @@ pub(crate) fn share_sheet(
 			.value(state.summary.clone())
 			.on_change(move |text| {
 				let text: String = text.chars().take(limits::SUMMARY).collect();
-				signal.update(|state| state.summary = text);
+				signal.update(|state| {
+					state.summary = text;
+					state.problem = None;
+				});
 			}),
 		812,
 	);

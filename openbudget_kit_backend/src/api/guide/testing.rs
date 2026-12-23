@@ -20,6 +20,8 @@ use super::transport::TransportError;
 pub enum Scripted {
 	Json(u16, Value),
 	Raw(u16, Vec<u8>),
+	/// A status with nothing but how long to wait.
+	Busy(u16, Option<std::time::Duration>),
 	Fail(TransportError),
 }
 
@@ -101,12 +103,15 @@ impl GuideTransport for ScriptedTransport {
 			None => Ok(ProviderResponse {
 				status: 500,
 				body: br#"{"error":"no response queued"}"#.to_vec(),
+				retry_after: None,
 			}),
 			Some(Scripted::Json(status, body)) => Ok(ProviderResponse {
 				status,
 				body: serde_json::to_vec(&body).expect("json"),
+				retry_after: None,
 			}),
-			Some(Scripted::Raw(status, body)) => Ok(ProviderResponse { status, body }),
+			Some(Scripted::Raw(status, body)) => Ok(ProviderResponse { status, body, retry_after: None }),
+			Some(Scripted::Busy(status, retry_after)) => Ok(ProviderResponse { status, body: Vec::new(), retry_after }),
 			Some(Scripted::Fail(error)) => Err(error),
 		}
 	}

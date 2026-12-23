@@ -51,6 +51,7 @@ pub use data::WhichAccounts;
 pub use data::WhichEnvelopes;
 pub use spec::Setting;
 pub use spec::SettingKind;
+pub use spec::WITH_GOAL;
 pub use spec::WidgetSpec;
 pub use spec::limits;
 pub use view::Drawn;

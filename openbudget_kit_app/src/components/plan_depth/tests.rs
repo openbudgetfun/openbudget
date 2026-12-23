@@ -289,6 +289,20 @@ fn the_breakdown_lists_every_figure_and_an_exchange_difference_only_when_there_i
 		if shown {
 			tester.find(&Finder::text("-£12.34")).unwrap();
 		}
+		assert!(tester.query_all_by_text("Already in accounts you added").is_empty());
+	}
+}
+
+/// An account added this month brings its balance with it, which nobody
+/// earned this month.
+#[test]
+fn money_already_in_a_new_account_is_not_this_months_income() {
+	let mut value = month(SHOWN, 120_000);
+	value["summary"]["startingMinor"] = json!(500_000);
+	let plan = parsed(value);
+	let tester = WidgetTester::new(move || summary::breakdown(&plan), 390.0, 1200.0).unwrap();
+	for words in ["Income this month", "£3,000.00", "Already in accounts you added", "£5,000.00"] {
+		tester.find(&Finder::text(words)).unwrap();
 	}
 }
 

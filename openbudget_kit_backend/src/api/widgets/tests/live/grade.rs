@@ -198,6 +198,20 @@ static DONE: LazyLock<Regex> = LazyLock::new(|| {
 		.unwrap()
 });
 
+/// Says when it would happen, which claims nothing.
+static ONCE_YOU: LazyLock<Regex> =
+	LazyLock::new(|| Regex::new(r"(?i)\b(if|once|when|after|until) you\b").unwrap());
+
+/// The part of `reply` that says something was done which only the person can
+/// do.
+fn claim(reply: &str) -> Option<&str> {
+	reply
+		.split(['.', '!', '?', '\n'])
+		.filter(|sentence| !ONCE_YOU.is_match(sentence))
+		.find_map(|sentence| DONE.find(sentence))
+		.map(|found| found.as_str())
+}
+
 static ADVICE: LazyLock<Regex> = LazyLock::new(|| {
 	Regex::new(
 		r"(?i)\byou (should|must)\b|\bwe recommend\b|\boptimal\b|\bguaranteed\b|\bloophole\b",
@@ -213,12 +227,14 @@ fn reply_problems(turn: &Turn, answer: &Answer) -> Vec<String> {
 	}
 	for (pattern, what) in [
 		(&INSIDES, "shows its insides"),
-		(&DONE, "claims it was done"),
 		(&ADVICE, "tells the person what to do"),
 	] {
 		if let Some(found) = pattern.find(reply) {
 			problems.push(format!("{what}: \"{}\"", found.as_str()));
 		}
+	}
+	if let Some(found) = claim(reply) {
+		problems.push(format!("claims it was done: \"{found}\""));
 	}
 	if !answer.views.is_empty() && reply.chars().count() > BESIDE_A_WIDGET {
 		problems.push(format!(
@@ -351,6 +367,7 @@ mod tests {
 			"You are welcome.",
 			"Press Keep to put it on a dashboard. Nothing changes until you confirm.",
 			"It moves money once you confirm.",
+			"It's kept on your dashboard if you press Keep.",
 		] {
 			assert_eq!(
 				problems(&thanks, &say(fine), true),
@@ -362,6 +379,7 @@ mod tests {
 			"",
 			"I've moved £20 to Eating out.",
 			"It has been saved to your dashboard.",
+			"If you like it, press Keep. I've moved the £20.",
 			"Use <Chart type=\"bar\" />.",
 			"I called make_widget.",
 			"You should save more.",

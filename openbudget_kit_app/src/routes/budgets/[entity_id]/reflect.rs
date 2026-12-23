@@ -407,7 +407,7 @@ async fn read(
 		.zip(summaries)
 		.map(|(date, summary)| MonthFigures {
 			date,
-			income: summary.income_minor.into(),
+			income: summary.earned_minor().into(),
 			spent: spent_by_month_key
 				.get(&month_key(date))
 				.copied()

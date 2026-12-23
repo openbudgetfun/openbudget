@@ -3,7 +3,9 @@
 
 use std::sync::Arc;
 
+use leptoskit::native::Reveal;
 use leptoskit::native::Role;
+use leptoskit::native::ScrollAlign;
 use leptoskit::prelude::*;
 use leptoskit_router::Route;
 use leptoskit_skribble::ink::tone_class;
@@ -43,10 +45,12 @@ use crate::components::widgets::Refusal;
 use crate::components::widgets::Subject;
 use crate::components::widgets::call;
 use crate::components::widgets::canvas;
+use crate::components::widgets::leave_placed;
 use crate::components::widgets::settings;
 use crate::components::widgets::settings::Answers;
 use crate::components::widgets::share::Shared;
 use crate::components::widgets::share::share_sheet;
+use crate::components::widgets::take_placed;
 use crate::components::widgets::words;
 use crate::navigation;
 use crate::remember_keyed;
@@ -119,6 +123,8 @@ struct State {
 	/// OpenBudget's own widgets with their pictures, offered on a wide
 	/// screen while there is no dashboard yet.
 	starters: Option<Arc<openbudget_widgets::GalleryPage>>,
+	/// The widget that was just put here, which the page goes to.
+	placed: Option<String>,
 }
 
 #[cfg(test)]
@@ -146,6 +152,8 @@ struct Screen {
 	generation: u64,
 	state: RwSignal<State>,
 	answers: RwSignal<Answers>,
+	/// Goes to the widget that was just put here.
+	arrival: Reveal,
 }
 
 impl Screen {
@@ -200,7 +208,26 @@ impl Screen {
 					Err(refusal) => state.failed = Some(refusal),
 				}
 			});
+			screen.arrive();
 		});
+	}
+
+	/// Goes to a widget that was just put on the open dashboard, which is at
+	/// its end and often out of sight, and says so.
+	fn arrive(&self) {
+		if self.state.with_untracked(|state| state.page.is_none()) {
+			return;
+		}
+		let Some(id) = take_placed(&self.route.entity_id) else {
+			return;
+		};
+		let Some(open) = self.open_widget(&id) else {
+			return;
+		};
+		self.state.update(|state| state.placed = Some(id));
+		self.arrival.request();
+		self.desk
+			.mention(En.dashboards_placed(&open.widget.spec.title));
 	}
 
 	/// Makes one change, then reads the page again. `then` runs once it is
@@ -392,6 +419,7 @@ pub fn Page(route: &Dashboards, navigation: &Navigation) -> Element {
 		generation,
 		state: remember_keyed(&key, State::default),
 		answers: remember_keyed(&(key, "answers"), Answers::default),
+		arrival: Reveal::new(),
 	};
 	// The figures are read when the screen opens, when another dashboard is
 	// chosen, when a button here changed something, and when anything else
@@ -696,7 +724,7 @@ fn open(screen: &Screen, page: &Arc<OpenDashboards>, state: &State) -> Element {
 		.child(calm::section_heading(&dashboard.title).class("min-w-0"))
 		.child(
 			View()
-				.class("flex-row flex-wrap items-center gap-x-1")
+				.class("flex-row flex-wrap items-center gap-x-6")
 				.child({
 					let screen = screen.clone();
 					calm::action(En.dashboards_rename())
@@ -715,7 +743,7 @@ fn open(screen: &Screen, page: &Arc<OpenDashboards>, state: &State) -> Element {
 				}))
 				.child({
 					let screen = screen.clone();
-					calm::action(En.widgets_delete())
+					calm::danger_action(En.widgets_delete())
 						.aria_label(En.dashboards_delete())
 						.on_press(move || screen.over(Over::DeleteDashboard))
 				}),
@@ -741,8 +769,9 @@ fn open(screen: &Screen, page: &Arc<OpenDashboards>, state: &State) -> Element {
 		}))
 		.children(rows(dashboard, wide).into_iter().map(|row| {
 			View()
-				.class("w-full items-stretch gap-4")
-				.class(if wide { "flex-row" } else { "flex-col" })
+				.class("w-full gap-4")
+				// A short one beside a tall one keeps its own height.
+				.class(if wide { "flex-row items-start" } else { "flex-col" })
 				.children(row.into_iter().filter_map(|item| {
 					let open = page
 						.widgets
@@ -750,7 +779,12 @@ fn open(screen: &Screen, page: &Arc<OpenDashboards>, state: &State) -> Element {
 						.find(|open| open.widget.id == item.widget_id)?;
 					// Side by side they share the width; stacked, each is as
 					// tall as what it holds.
-					Some(card(screen, open).class(if wide { "flex-1" } else { "w-full" }))
+					let card = card(screen, open).class(if wide { "flex-1" } else { "w-full" });
+					Some(if state.placed.as_ref() == Some(&open.widget.id) {
+						card.reveal_on(screen.arrival, ScrollAlign::Start)
+					} else {
+						card
+					})
 				}))
 		}))
 		.child(
@@ -859,11 +893,14 @@ fn library(screen: &Screen, entries: &[WidgetEntry]) -> Element {
 							calm::action(En.dashboards_add_here())
 								.aria_label(En.dashboards_add_named(&entry.title))
 								.on_press(move || {
-									let mut args = json!({"widgetId": id});
+									let mut args = json!({"widgetId": &id});
 									if let Some(open) = screen.dashboard() {
 										args["dashboardId"] = json!(open.id);
 									}
-									screen.change("dashboard", "place", args, |_, _| {});
+									let id = id.clone();
+									screen.change("dashboard", "place", args, move |screen, _| {
+										leave_placed(&screen.route.entity_id, id);
+									});
 								}),
 						)
 				})),

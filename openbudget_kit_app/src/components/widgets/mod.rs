@@ -15,7 +15,8 @@ pub(crate) mod settings;
 pub(crate) mod share;
 pub(crate) mod words;
 
-use std::sync::Mutex;
+use std::cell::Cell;
+use std::thread::LocalKey;
 
 use openbudget_api::DeserializeOwned;
 use openbudget_messages::En;
@@ -93,23 +94,37 @@ async fn ask(
 	}
 }
 
-/// A question a widget's button left for the Money guide: the budget it is
-/// about, and its words.
-static QUESTION: Mutex<Option<(String, String)>> = Mutex::new(None);
+/// Something one screen leaves for the next, with the budget it is about.
+type Left<T> = Cell<Option<(String, T)>>;
+
+thread_local! {
+	/// A question a widget's button left for the Money guide.
+	static QUESTION: Left<String> = const { Cell::new(None) };
+	/// A widget the Money guide made, for the screen that changes it.
+	static DRAFT: Left<Draft> = const { Cell::new(None) };
+	/// A widget just put on a dashboard, for that dashboard to show.
+	static PLACED: Left<String> = const { Cell::new(None) };
+}
+
+fn leave<T>(slot: &'static LocalKey<Left<T>>, entity_id: &str, value: T) {
+	slot.set(Some((entity_id.to_owned(), value)));
+}
+
+/// What was left for this budget, once.
+fn take<T>(slot: &'static LocalKey<Left<T>>, entity_id: &str) -> Option<T> {
+	let (budget, value) = slot.take()?;
+	(budget == entity_id).then_some(value)
+}
 
 /// Leaves `question` for the Money guide's message box.
 pub(crate) fn leave_question(entity_id: &str, question: String) {
-	if let Ok(mut left) = QUESTION.lock() {
-		*left = Some((entity_id.to_owned(), question));
-	}
+	leave(&QUESTION, entity_id, question);
 }
 
 /// The question left for this budget's Money guide, once. The guide types it
 /// into its message box; only the person sends it.
 pub(crate) fn take_question(entity_id: &str) -> Option<String> {
-	let mut left = QUESTION.lock().ok()?;
-	let (budget, question) = left.take()?;
-	(budget == entity_id).then_some(question)
+	take(&QUESTION, entity_id)
 }
 
 /// A widget the Money guide made, on its way to the screen that changes it.
@@ -120,17 +135,23 @@ pub(crate) struct Draft {
 	pub(crate) figures: Figures,
 }
 
-static DRAFT: Mutex<Option<(String, Draft)>> = Mutex::new(None);
-
 /// Leaves `draft` for the Make a widget screen.
 pub(crate) fn leave_draft(entity_id: &str, draft: Draft) {
-	if let Ok(mut left) = DRAFT.lock() {
-		*left = Some((entity_id.to_owned(), draft));
-	}
+	leave(&DRAFT, entity_id, draft);
 }
 
 /// The widget left to change in this budget, once.
 pub(crate) fn take_draft(entity_id: &str) -> Option<Draft> {
-	let (budget, draft) = DRAFT.lock().ok()?.take()?;
-	(budget == entity_id).then_some(draft)
+	take(&DRAFT, entity_id)
+}
+
+/// Says that `widget` was just put on a dashboard in this budget, so opening
+/// that dashboard goes to it.
+pub(crate) fn leave_placed(entity_id: &str, widget: impl Into<String>) {
+	leave(&PLACED, entity_id, widget.into());
+}
+
+/// The widget to go to in this budget's dashboards, once.
+pub(crate) fn take_placed(entity_id: &str) -> Option<String> {
+	take(&PLACED, entity_id)
 }

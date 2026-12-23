@@ -112,7 +112,7 @@ fn every_source_gives_the_budgets_own_figures() {
 			&home,
 			json!({
 				"days": {"from": "dailySpending", "days": 7, "envelope": "$pot"},
-				"months": {"from": "months", "months": 2},
+				"months": {"from": "months", "months": 3},
 				"past": {"from": "envelopeMonths", "envelope": "$pot", "months": 2},
 				"worth": {"from": "netWorth", "months": 2},
 				"loose": {"from": "transactions", "show": "uncategorised"},
@@ -144,6 +144,9 @@ fn every_source_gives_the_budgets_own_figures() {
 		assert_eq!(
 			data["months"],
 			json!([
+				// The accounts were added in April with what was in them,
+				// which nobody earned then.
+				{"month": "2026-04-01", "income": 0.0, "spent": 0.0, "kept": 0.0, "assigned": 0.0},
 				{"month": "2026-05-01", "income": 0.0, "spent": 100.0, "kept": -100.0, "assigned": 100.0},
 				{"month": "2026-06-01", "income": 2000.0, "spent": 1162.75, "kept": 837.25, "assigned": 1200.0},
 			])
@@ -201,6 +204,76 @@ fn every_source_gives_the_budgets_own_figures() {
 		let worth = data["worth"].as_array().unwrap();
 		assert_eq!(worth.len(), 2);
 		assert_eq!(worth[1]["month"], "2026-06-01");
+	});
+}
+
+/// A widget that moves money from one envelope to another shows nothing when
+/// both start on the same one, and a savings tracker little on an envelope
+/// that saves for nothing.
+#[test]
+fn settings_start_on_rows_that_make_sense_together() {
+	big_stack(async || {
+		let home = Home::new().await;
+		let (rent, food, trips) = (home.id("Rent"), home.id("Food"), home.id("Trips"));
+		let starts = async |settings: &Value, chosen: Value| -> Value {
+			read(&home, json!({}), settings.clone(), chosen).await["settings"].clone()
+		};
+		let two = json!([
+			{"name": "source", "label": "Take from", "kind": "envelope"},
+			{"name": "target", "label": "Give to", "kind": "envelope"},
+		]);
+		assert_eq!(
+			starts(&two, json!({})).await,
+			json!({"source": rent, "target": food})
+		);
+		assert_eq!(
+			starts(&two, json!({"target": rent})).await,
+			json!({"source": food, "target": rent}),
+			"a setting starts beside what the person chose for a later one"
+		);
+		assert_eq!(
+			starts(&two, json!({"source": trips, "target": trips})).await,
+			json!({"source": trips, "target": trips}),
+			"what the person chose stands"
+		);
+
+		let saving =
+			json!([{"name": "pot", "label": "Which?", "kind": "envelope", "default": "goal"}]);
+		assert_eq!(starts(&saving, json!({})).await, json!({"pot": rent}));
+		home.ok("/envelopeGoal/upsert", json!({"envelopeId": trips, "kind": "targetByDate", "amountMinor": 90_000, "targetDate": "2026-12-01"})).await;
+		assert_eq!(starts(&saving, json!({})).await, json!({"pot": trips}));
+		assert_eq!(
+			starts(&saving, json!({"pot": food})).await,
+			json!({"pot": food})
+		);
+
+		// Words to look for in the names, the first that is there.
+		let named = |default: &str| json!([{"name": "pot", "label": "Which?", "kind": "envelope", "default": default}]);
+		for (default, start) in [
+			("groceries, FOOD", food),
+			("holiday, trip, food", trips),
+			("car", rent),
+		] {
+			assert_eq!(
+				starts(&named(default), json!({})).await,
+				json!({"pot": start})
+			);
+		}
+
+		for (kind, default) in [("envelope", json!(3)), ("account", json!(" "))] {
+			let spec = json!({
+				"title": "All",
+				"source": "Hello",
+				"settings": [{"name": "pot", "label": "Which?", "kind": kind, "default": default}],
+			});
+			let refused = home
+				.refused(
+					"/widget/getFigures",
+					json!({"entityId": home.budget(), "spec": spec, "settings": {}}),
+				)
+				.await;
+			assert!(refused.contains("`default`"), "{refused}");
+		}
 	});
 }
 

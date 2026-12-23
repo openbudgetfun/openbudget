@@ -15,6 +15,7 @@ use crate::api::guide::testing::ScriptedTransport;
 use crate::api::guide::testing::text_response;
 use crate::api::guide::testing::tool_response;
 use crate::api::guide::transport;
+use crate::api::guide::turn::MAX_MODEL_CALLS;
 use crate::api::state::Reach;
 use crate::api::state::as_connection;
 use crate::mcp::AccessLevel;
@@ -196,6 +197,89 @@ fn a_ready_made_widget_opens_on_what_was_asked_about_without_another_ai_call() {
 		let view = &views(&second)[0];
 		assert_eq!(view["spec"]["title"], "Food each month");
 		assert_eq!(view["settings"], json!({"pot": home.id("Food")}));
+	});
+}
+
+/// A model can write part of its answer beside a tool call and the rest
+/// after it. The person reads one reply, now and when they come back.
+#[test]
+fn what_the_guide_says_around_its_tools_is_one_reply() {
+	big_stack(async || {
+		let (home, _) = super::compose::home(&[]).await;
+		let shows = |id: &str, words: &str| {
+			let mut reply = tool_response("show_widget", &json!({"widget": "net-worth"}), id);
+			reply["choices"][0]["message"]["content"] = json!(words);
+			reply
+		};
+		let script = home.script(vec![
+			shows("call_1", "You have more than last month."),
+			text_response(
+				"The widget shows the whole year.[^made-up]\n\n[^made-up]: Net worth, read today.",
+			),
+			// Said again in full, so it is there once.
+			shows("call_2", "Here it is."),
+			text_response("Here it is. It covers a year."),
+			// Not a word after the widget, nor before it.
+			shows("call_3", ""),
+			text_response(""),
+		]);
+		let first = home.chat("How is my net worth?", Value::Null).await;
+		let conversation = first["conversationId"].clone();
+		let second = home.chat("Again?", conversation.clone()).await;
+		let third = home.chat("Once more", conversation.clone()).await;
+		assert_eq!(
+			first["text"],
+			"You have more than last month.\n\nThe widget shows the whole year."
+		);
+		assert_eq!(second["text"], "Here it is. It covers a year.");
+		assert_eq!(
+			third["text"],
+			json!(Starter::find("net-worth").unwrap().summary())
+		);
+
+		let kept = home
+			.ok(
+				"/agent/getMessages",
+				json!({"conversationId": conversation}),
+			)
+			.await;
+		let replies: Vec<&Value> = kept
+			.as_array()
+			.unwrap()
+			.iter()
+			.filter(|message| message["role"] == "assistant")
+			.collect();
+		assert_eq!(replies.len(), 3, "{kept}");
+		for (reply, live) in replies.into_iter().zip([&first, &second, &third]) {
+			assert_eq!(reply["content"], live["text"]);
+			assert_eq!(views(reply), views(live));
+			assert_eq!(views(live).as_array().unwrap().len(), 1);
+		}
+		let calls = script.recorded();
+		assert!(calls.iter().all(|call| call.body["tool_choice"] == "auto"));
+	});
+}
+
+#[test]
+fn a_guide_that_keeps_calling_tools_has_to_answer_in_the_end() {
+	big_stack(async || {
+		let (home, _) = super::compose::home(&[]).await;
+		let looks = tool_response(
+			"list_envelopes",
+			&json!({"entityId": home.budget()}),
+			"call_1",
+		);
+		let mut replies = vec![looks; MAX_MODEL_CALLS - 1];
+		replies.push(text_response("Nothing is overspent."));
+		let script = home.script(replies);
+		let reply = home.chat("What went over?", Value::Null).await;
+		assert_eq!(reply["text"], "Nothing is overspent.");
+		let last = script.recorded().pop().unwrap().body;
+		assert_eq!(last["tool_choice"], "none");
+		assert!(
+			last["tools"].is_array(),
+			"the provider keeps what it cached"
+		);
 	});
 }
 

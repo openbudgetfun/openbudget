@@ -48,6 +48,8 @@ impl std::fmt::Debug for ProviderRequest {
 pub struct ProviderResponse {
 	pub status: u16,
 	pub body: Vec<u8>,
+	/// How long a busy provider asks to wait, when it says so in seconds.
+	pub retry_after: Option<Duration>,
 }
 
 /// Why a request produced no response.
@@ -103,8 +105,13 @@ impl GuideTransport for HttpTransport {
 				.send()
 				.await?;
 			let status = response.status().as_u16();
+			let retry_after = response
+				.headers()
+				.get("Retry-After")
+				.and_then(|value| value.to_str().ok()?.trim().parse().ok())
+				.map(Duration::from_secs);
 			let body = response.bytes().await?.to_vec();
-			Ok::<_, reqwest::Error>(ProviderResponse { status, body })
+			Ok::<_, reqwest::Error>(ProviderResponse { status, body, retry_after })
 		};
 		match tokio::time::timeout(request.timeout, send).await {
 			Err(_) => Err(TransportError::Timeout),

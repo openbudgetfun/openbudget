@@ -46,6 +46,7 @@ use crate::components::widgets::Refusal;
 use crate::components::widgets::Subject;
 use crate::components::widgets::call;
 use crate::components::widgets::canvas;
+use crate::components::widgets::leave_placed;
 use crate::components::widgets::words;
 use crate::navigation;
 use crate::remember_keyed;
@@ -325,6 +326,9 @@ impl Screen {
 				"entityId": self.route.entity_id,
 			}),
 			|screen, added| {
+				if let Some(widget) = added.widget_ids.first() {
+					leave_placed(&screen.route.entity_id, widget);
+				}
 				screen
 					.navigation
 					.navigate(Dashboards::at(&screen.route.entity_id, added.dashboard_id));
@@ -423,7 +427,7 @@ pub fn Page(route: &Gallery, navigation: &Navigation) -> Element {
 				// Tabs at a full tap's height, so they read as the page's
 				// sections rather than as filters.
 				chip(label, label.to_owned(), state.tab == tab, None)
-					.class("min-h-10 px-4")
+					.class("min-h-10")
 					.on_press(move || screen.load(tab))
 			}),
 		);
@@ -654,7 +658,9 @@ fn card(
 	// beside the card's tap target rather than inside it.
 	View()
 		.role(Role::ListItem)
-		.class("h-full w-full min-w-0 overflow-hidden rounded-2xl border-2")
+		// Cards in a row are as tall as the tallest. In the single column of a
+		// phone each is as tall as what it holds.
+		.class("w-full min-w-0 overflow-hidden rounded-2xl border-2 min-[700px]:h-full")
 		.class(tone_class("border", hue.pen))
 		.class(BG_PAPER)
 		.children(look.map(|look| View().class("w-full px-3 pt-3").child(look)))

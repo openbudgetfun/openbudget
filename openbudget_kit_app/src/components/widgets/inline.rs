@@ -1,6 +1,8 @@
 //! A widget the Money guide made, under its reply: usable there, and kept or
 //! changed from there.
 
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use leptoskit::prelude::*;
@@ -88,8 +90,23 @@ struct State {
 	settings: bool,
 	settings_problem: Option<String>,
 	keeping: bool,
-	/// The dashboard it was put on, once kept: its id and name.
-	kept: Option<(Option<String>, String)>,
+	kept: Option<Kept>,
+}
+
+/// Where a widget is once it is kept.
+#[derive(Clone)]
+struct Kept {
+	widget: String,
+	/// The dashboard it was put on.
+	dashboard: Option<String>,
+	/// That dashboard's name.
+	title: String,
+}
+
+thread_local! {
+	/// What the person chose in the settings of a widget in a reply, by its
+	/// place in the conversation, so coming back to it does not start over.
+	static CHOSEN: RefCell<HashMap<String, Choices>> = RefCell::default();
 }
 
 /// Draws `widget` in the conversation. `newest` opens it at once; one in an
@@ -97,6 +114,8 @@ struct State {
 /// not read the figures of every widget in it.
 #[track_caller]
 pub(crate) fn inline(desk: &Desk, key: &str, widget: &Inline, newest: bool) -> Element {
+	// Another person signing in on this device starts from the reply's own.
+	let place = format!("{}/{key}", desk.session.generation());
 	let state = remember_keyed(&(key, "inline"), || State {
 		open: newest,
 		..State::default()
@@ -129,8 +148,9 @@ pub(crate) fn inline(desk: &Desk, key: &str, widget: &Inline, newest: bool) -> E
 		let settings = now
 			.figures
 			.as_ref()
-			.map_or(&widget.settings, |figures| &figures.settings)
-			.clone();
+			.map(|figures| figures.settings.clone())
+			.or_else(|| CHOSEN.with_borrow(|chosen| chosen.get(&place).cloned()))
+			.unwrap_or_else(|| widget.settings.clone());
 		remember_keyed(&(key, "figures", desk.made().1), move || {
 			load(&desk, spec, settings, state);
 		});
@@ -158,7 +178,7 @@ pub(crate) fn inline(desk: &Desk, key: &str, widget: &Inline, newest: bool) -> E
 		.test_id("guide-widget")
 		.class("w-full gap-3")
 		.child(frame(&title, drawn))
-		.children(chooser(desk, widget, &now, state, answers))
+		.children(chooser(desk, widget, &now, state, answers, place))
 		.child(steps(desk, widget, &now, state, answers))
 		.child(words::list(En.widgets_what_it_does(), &widget.permissions))
 		.children(
@@ -178,6 +198,7 @@ fn chooser(
 	now: &State,
 	state: RwSignal<State>,
 	answers: RwSignal<Answers>,
+	place: String,
 ) -> Option<Element> {
 	let figures = now.figures.as_ref().filter(|_| now.settings)?;
 	let (desk, spec) = (desk.clone(), Arc::clone(&widget.spec));
@@ -194,15 +215,23 @@ fn chooser(
 			)
 			.child(
 				View()
-					.class("flex-row flex-wrap items-center gap-2")
+					.class("flex-row flex-wrap items-center gap-x-5 gap-y-2")
 					.child(
 						SketchPrimary(En.widgets_use_settings())
 							.class("w-auto! px-4")
 							.on_press(move || {
-								match answers.with_untracked(|answers| answers.read(&spec, &currency)) {
-									Ok(chosen) => load(&desk, Arc::clone(&spec), chosen, state),
+								match answers
+									.with_untracked(|answers| answers.read(&spec, &currency))
+								{
+									Ok(chosen) => {
+										CHOSEN.with_borrow_mut(|all| {
+											all.insert(place.clone(), chosen.clone())
+										});
+										load(&desk, Arc::clone(&spec), chosen, state);
+									}
 									Err(problem) => {
-										state.update(|state| state.settings_problem = Some(problem));
+										state
+											.update(|state| state.settings_problem = Some(problem));
 									}
 								}
 							}),
@@ -224,21 +253,28 @@ fn steps(
 	answers: RwSignal<Answers>,
 ) -> Element {
 	let row = View().class("w-full flex-row flex-wrap items-center gap-x-3 gap-y-2");
-	if let Some((dashboard, title)) = &now.kept {
+	if let Some(kept) = &now.kept {
 		let (navigation, entity_id) = (desk.navigation.clone(), desk.entity_id.clone());
-		let dashboard = dashboard.clone();
+		let Kept {
+			widget,
+			dashboard,
+			title,
+		} = kept.clone();
 		return row
 			.child(
 				Status(if title.is_empty() {
 					En.widgets_kept().to_owned()
 				} else {
-					En.widgets_kept_on(title)
+					En.widgets_kept_on(&title)
 				})
 				.class("text-base font-semibold"),
 			)
 			.child(calm::action(En.widgets_open_dashboard()).on_press(move || {
 				navigation.navigate(match &dashboard {
-					Some(id) => routes::Dashboards::at(&entity_id, id.clone()),
+					Some(id) => {
+						super::leave_placed(&entity_id, widget.clone());
+						routes::Dashboards::at(&entity_id, id.clone())
+					}
 					None => routes::Dashboards::new(&entity_id),
 				});
 			}));
@@ -283,9 +319,9 @@ fn steps(
 		quiet_action(En.widgets_settings(), Icon::Settings)
 			.unavailable(why)
 			.on_press(move || {
-				let Some(chosen) = state.with_untracked(|state| {
-					Some(state.figures.as_ref()?.settings.clone())
-				}) else {
+				let Some(chosen) =
+					state.with_untracked(|state| Some(state.figures.as_ref()?.settings.clone()))
+				else {
 					return;
 				};
 				answers.set(Answers::of(&spec, &chosen));
@@ -350,17 +386,22 @@ fn keep(desk: &Desk, spec: Arc<WidgetSpec>, state: RwSignal<State>) {
 			&desk.session,
 			"dashboard",
 			"place",
-			json!({"widgetId": saved.id}),
+			json!({"widgetId": &saved.id}),
 		)
 		.await;
 		state.try_update(|state| {
 			state.keeping = false;
 			// Kept either way. Without a place on a dashboard it is among the
 			// saved widgets, which the dashboards screen offers.
-			state.kept = Some(placed.map_or_else(
+			let (dashboard, title) = placed.map_or_else(
 				|_| (None, String::new()),
 				|dashboard| (Some(dashboard.id), dashboard.title),
-			));
+			);
+			state.kept = Some(Kept {
+				widget: saved.id,
+				dashboard,
+				title,
+			});
 		});
 	});
 }

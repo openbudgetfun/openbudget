@@ -67,9 +67,30 @@ fn cached_default_button(variant: ButtonVariant) -> &'static (Ink, leptoskit_skr
 }
 
 fn button(label: String, variant: ButtonVariant) -> Element {
+	let pressable = Pressable(label.clone()).class("w-full px-5");
+	dressed(pressable, &label, variant, &label)
+}
+
+/// `button`, a plain host button that a widget's document made, drawn as one
+/// of the app's own. It keeps what it does, its name and whether it can be
+/// pressed. `key` tells it from others with the same label on the screen.
+pub(crate) fn sketched(mut button: Element, variant: ButtonVariant, key: impl Hash) -> Element {
+	let label = button.props.text.take().unwrap_or_default();
+	button.kind = leptoskit::native::NativeKind::Pressable;
+	if button.props.accessibility_label.is_none() {
+		button.props.accessibility_label = Some(label.clone());
+	}
+	let bare = button
+		.class("min-w-0 rounded-none px-4")
+		.class(tone_class("bg", TRANSPARENT));
+	dressed(bare, &label, variant, key)
+}
+
+/// `pressable` with the look and the words of a button.
+fn dressed(pressable: Element, label: &str, variant: ButtonVariant, key: impl Hash) -> Element {
 	let (ink, drawing) = cached_default_button(variant);
-	let pressable = Pressable(label.clone())
-		.class("w-full items-center justify-center min-h-11 px-5 py-3")
+	let pressable = pressable
+		.class("items-center justify-center min-h-11 py-3")
 		.class(BODY)
 		.class(tone_class("text", ink.content_tone()));
 	// The primary action sits on the page like a sticker, with the same
@@ -85,9 +106,9 @@ fn button(label: String, variant: ButtonVariant) -> Element {
 		ink,
 		drawing,
 		FocusIndicator::WhileFocusVisible,
-		&label,
+		key,
 	)
-	.child(Text(label).class(LABEL))
+	.child(Text(label.to_owned()).class(LABEL))
 }
 
 /// The offset shadow behind a primary button: a filled hand-drawn rectangle

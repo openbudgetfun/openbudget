@@ -99,7 +99,7 @@ pub(super) fn summary(month: &BudgetMonth, selection: &Selection) -> Element {
 				}),
 		);
 	}
-	let income = month.summary.income_minor;
+	let income = month.summary.earned_minor();
 	// While amounts are hidden, the share would tell the targets from the
 	// income, so it stays out.
 	let hidden = crate::services::display::get().money.hidden;
@@ -167,21 +167,30 @@ pub(super) fn summary(month: &BudgetMonth, selection: &Selection) -> Element {
 }
 
 /// Every figure of the month's summary that goes into ready to assign,
-/// in the earlier app's order. The exchange-rate difference shows only
-/// when there is one.
+/// in the earlier app's order. Starting balances and the exchange-rate
+/// difference show only when there are some.
 pub(super) fn breakdown(month: &BudgetMonth) -> Element {
 	let currency = &month.currency_code;
 	let summary = &month.summary;
 	let mut rows = vec![
 		(
 			En.plan_breakdown_income(),
-			budget_amount(summary.income_minor, currency),
+			budget_amount(summary.earned_minor(), currency),
 		),
 		(
 			En.plan_breakdown_uncategorised(),
 			budget_amount(summary.uncategorized_minor.saturating_neg(), currency),
 		),
 	];
+	if summary.starting_minor != 0 {
+		rows.insert(
+			1,
+			(
+				En.plan_breakdown_starting(),
+				budget_amount(summary.starting_minor, currency),
+			),
+		);
+	}
 	if summary.fx_difference_minor != 0 {
 		rows.push((
 			En.plan_breakdown_fx(),

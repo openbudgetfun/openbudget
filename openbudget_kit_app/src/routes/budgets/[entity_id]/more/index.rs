@@ -538,7 +538,7 @@ fn destinations(navigation: &Navigation, entity_id: &str, books: bool, receipts:
 						En.dashboards_title(),
 						En.dashboards_tile(),
 						Dashboards::new(id()).into(),
-						Icon::Plan,
+						Icon::Dashboard,
 						MAGENTA,
 					))
 					.child(tile(

@@ -612,6 +612,24 @@ async fn looking_in_the_gallery_changes_nothing_and_adding_pins_what_was_seen() 
 				nav.current(),
 				Route::Dashboards(Dashboards::at("home", "dash-1"))
 			);
+			// It goes under what is there already, so the page goes to it.
+			let mut added = mover();
+			added.title = "Just added".into();
+			request.reply(page(&[
+				("w-7", mover(), figures(12.5)),
+				("w-8", mover(), figures(12.5)),
+				("w-1", added, figures(12.5)),
+			]));
+			wait_for(&mut tester, &En.dashboards_placed("Just added")).await;
+			let surface = tester.surface();
+			let mut asked = Vec::new();
+			let mut pending: Vec<_> = surface.root().into_iter().collect();
+			while let Some(id) = pending.pop() {
+				let props = surface.props(id);
+				asked.extend(props.reveal.map(|_| props.accessibility_label.clone()));
+				pending.extend(surface.children(id).iter().copied());
+			}
+			assert_eq!(asked, [Some("Just added".to_owned())]);
 		})
 		.await;
 }
@@ -683,6 +701,42 @@ async fn sharing_shows_the_names_it_would_give_away_first() {
 				.await
 				.reply(entry(Some("Sam")));
 			wait_for(&mut tester, En.gallery_shared()).await;
+		})
+		.await;
+}
+
+/// A dashboard comes without a line on what it is for. That is asked for
+/// when they share it, not held against them as the sheet opens.
+#[tokio::test]
+async fn a_line_nobody_has_written_yet_is_not_a_mistake() {
+	LocalSet::new()
+		.run_until(async {
+			let mut api = Fixture::new().await;
+			let (mut tester, _) = dashboards(&mut api).await;
+			press(&mut tester, &button(En.gallery_share_action())).await;
+			let missing = "Add a line on what the dashboard shows.";
+			let told = json!({
+				"problems": [missing], "mentions": [], "permissions": permissions(), "reviewed": false,
+			});
+			let request = api.next().await;
+			assert_eq!(request.path, "gallery/check");
+			request.reply(told.clone());
+			api.expect("gallery/listMine", TOKEN, json!({}))
+				.await
+				.reply(json!([entry(Some("Sam"))]));
+			wait_for(&mut tester, En.gallery_people_see()).await;
+			assert!(tester.query_by_text(missing).unwrap().is_none());
+
+			press(&mut tester, &Finder::test_id("gallery-share-go")).await;
+			let request = api.next().await;
+			assert_eq!(request.path, "gallery/check");
+			request.reply(told);
+			wait_for(&mut tester, missing).await;
+			tester
+				.enter_text(&Finder::label(En.gallery_summary()), "My week")
+				.unwrap();
+			settle(&mut tester).await;
+			assert!(tester.query_by_text(missing).unwrap().is_none());
 		})
 		.await;
 }

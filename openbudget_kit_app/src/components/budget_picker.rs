@@ -581,7 +581,7 @@ fn list(
 						figure(
 							"CAME IN",
 							crate::components::balances::budget_amount(
-								now.income_minor.max(0),
+								now.earned_minor().max(0),
 								code,
 							),
 							MINT.pen,
@@ -687,7 +687,7 @@ fn totals(budgets: &[Entity], figures: &Figures) -> Option<Element> {
 	for budget in &budgets {
 		let now = figures.get(budget.id.as_deref()?)?.last()?;
 		ready = ready.saturating_add(now.ready_to_assign_minor);
-		income = income.saturating_add(now.income_minor.max(0));
+		income = income.saturating_add(now.earned_minor().max(0));
 		spent = spent.saturating_add(now.activity_minor.saturating_neg().max(0));
 		month = Some(now.month);
 	}

@@ -34,12 +34,18 @@ impl Answers {
 	pub(crate) fn of(spec: &WidgetSpec, chosen: &Choices) -> Self {
 		let mut answers = Self::default();
 		for setting in &spec.settings {
-			let value = chosen.get(&setting.name).or(setting.default.as_ref());
+			// The `default` of a row says where the server starts; it is no row.
+			let default = setting.default.as_ref().filter(|_| !setting.kind.is_row());
+			let value = chosen.get(&setting.name).or(default);
 			match setting.kind {
 				SettingKind::Amount | SettingKind::Number | SettingKind::Text => {
+					// Nothing said yet comes as a zero, and shows as a gap.
+					let said = value.filter(|value| {
+						setting.default.is_some() || value.as_f64().is_none_or(|n| n != 0.0)
+					});
 					answers
 						.typed
-						.insert(setting.name.clone(), value.map(written).unwrap_or_default());
+						.insert(setting.name.clone(), said.map(written).unwrap_or_default());
 				}
 				_ => {
 					if let Some(id) = value.and_then(Value::as_str) {
@@ -58,6 +64,8 @@ impl Answers {
 		for setting in &spec.settings {
 			let typed = || self.typed.get(&setting.name).map_or("", |text| text.trim());
 			let value = match setting.kind {
+				// Left empty, it starts again on what the widget says.
+				SettingKind::Amount | SettingKind::Number if typed().is_empty() => continue,
 				SettingKind::Amount => {
 					let decimals = openbudget_money::currency_decimals_for_code(currency_code);
 					openbudget_money::parse_money_input(typed(), decimals, false)

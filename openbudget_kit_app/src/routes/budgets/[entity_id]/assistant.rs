@@ -13,7 +13,9 @@ use std::sync::Arc;
 
 use leptoskit::native::EventOutcome;
 use leptoskit::native::FocusRequest;
+use leptoskit::native::Reveal;
 use leptoskit::native::Role;
+use leptoskit::native::ScrollAlign;
 use leptoskit::native::reactive::Show;
 use leptoskit::prelude::*;
 use crate::remember_keyed;
@@ -48,6 +50,7 @@ use crate::components::guide::failure;
 use crate::components::guide::failure::Failure;
 use crate::components::guide::failure::Step;
 use crate::components::guide::mask;
+use crate::components::guide::prose;
 use crate::components::guide::provider;
 use crate::components::guide::sources;
 use crate::components::guide::turns;
@@ -392,6 +395,9 @@ struct Guide {
 	deleting: RwSignal<Deleting>,
 	/// The reply last copied, by message id.
 	copied: RwSignal<Option<String>>,
+	/// Brings the last question to the top when it is asked, when its answer
+	/// comes and when a conversation opens, so the newest words are in view.
+	follow: Reveal,
 }
 
 impl Guide {
@@ -735,6 +741,7 @@ fn open(page: Guide, conversation: String) {
 			match parsed {
 				Ok(messages) => {
 					page.messages.try_set(messages);
+					page.follow.request();
 					page.status.try_set(String::new());
 					if let Ok(items) = conversations
 						&& items.iter().all(|item| item.entity_id == entity)
@@ -868,6 +875,7 @@ fn ask(page: &Guide, message: String, conversation: Option<String>) {
 			t.sent = Some(ask.id);
 			t.pending = Some(message);
 		});
+		page.follow.request();
 		page.failure.try_set(None);
 		page.sources.try_set(None);
 		page.status.try_set(String::new());
@@ -955,6 +963,7 @@ fn deliver(page: &Guide) {
 						}
 						*existing = Arc::from(next);
 					});
+					page.follow.request();
 				});
 				load_conversations(page);
 			} else if state.busy {
@@ -1329,6 +1338,7 @@ fn transmit_private(page: Guide, message: String) {
 			t.generation
 		});
 		page.status.try_set(String::new());
+		page.follow.request();
 		if !continuing_device {
 			page.messages.try_set(empty_arc_slice());
 			forget_device_conversation(&page);
@@ -1413,6 +1423,7 @@ fn transmit_private(page: Guide, message: String) {
 							next.push(assistant_message);
 							*existing = Arc::from(next);
 						});
+						page.follow.request();
 					}
 				});
 				if proposed {
@@ -1866,13 +1877,12 @@ fn tool_chips(tools: &[&'static str]) -> Element {
 	row
 }
 
-/// A reply's words, each citation written in place as its number. The
-/// words stay text, never markup, so nothing in a reply is read as layout.
+/// A reply's words, each citation written in place as its number.
 fn reply_text(cited: Option<&cited::Cited>, content: &str) -> Element {
 	let text = cited
 		.filter(|cited| !cited.sources.is_empty())
 		.map_or_else(|| content.to_owned(), cited::Cited::plain);
-	Text(mask::amounts(&text)).class("w-full text-base")
+	prose::view(&mask::amounts(&text))
 }
 
 fn parsed_message_view(
@@ -2549,15 +2559,21 @@ fn stream(
 		let newest = messages
 			.iter()
 			.rposition(|message| message.views.iter().any(|(_, view)| view.is_widget()));
+		let asked = messages.iter().rposition(|message| !message.assistant);
 		for (index, message) in messages.iter().enumerate() {
-			view = view.child(parsed_message_view(
+			let said = parsed_message_view(
 				page,
 				message,
 				&meta.country,
 				&ask,
 				copied.as_deref(),
 				newest == Some(index),
-			));
+			);
+			view = view.child(if asked == Some(index) {
+				said.reveal_on(page.follow, ScrollAlign::Start)
+			} else {
+				said
+			});
 		}
 	}
 	if let Some(pending) = pending {
@@ -2567,7 +2583,7 @@ fn stream(
 			.last()
 			.is_some_and(|last| !last.assistant && last.content.trim() == pending.trim());
 		if !shown {
-			view = view.child(you(&pending));
+			view = view.child(you(&pending).reveal_on(page.follow, ScrollAlign::Start));
 		}
 		if asking {
 			view = view.child(answering());
@@ -2792,6 +2808,7 @@ pub fn Page(route: &Assistant, navigation: &Navigation) -> Element {
 		provider_open,
 		deleting,
 		copied,
+		follow: Reveal::new(),
 	};
 	// The newest build is the one told when a turn ends.
 	{
@@ -2899,7 +2916,9 @@ pub fn Page(route: &Assistant, navigation: &Navigation) -> Element {
 		.class("relative h-full min-h-0 min-w-0 flex-1")
 		.child(header)
 		.child(
-			ScrollView().class("min-h-0 w-full flex-1").child(
+			// The list of conversations and each conversation start at their
+			// own top rather than where the last one was scrolled to.
+			ScrollView().key((showing, &selected)).class("min-h-0 w-full flex-1").child(
 				View()
 					.class("w-full max-w-[44rem] self-center px-4 py-3 pb-6 min-[900px]:px-6 min-[900px]:py-5 min-[900px]:pb-8")
 					.child(main_content),

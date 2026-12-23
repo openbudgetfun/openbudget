@@ -30,6 +30,7 @@ use openbudget_widgets::Row;
 use openbudget_widgets::Setting;
 use openbudget_widgets::SettingKind;
 use openbudget_widgets::SpendingBy;
+use openbudget_widgets::WITH_GOAL;
 use openbudget_widgets::WhichAccounts;
 use openbudget_widgets::WhichEnvelopes;
 use openbudget_widgets::WidgetSpec;
@@ -272,7 +273,11 @@ impl<'a> Reader<'a> {
 	/// # Errors
 	///
 	/// When the budget cannot be read.
-	pub async fn named(&mut self, spec: &WidgetSpec, names: &[String]) -> Result<(Choices, Vec<String>)> {
+	pub async fn named(
+		&mut self,
+		spec: &WidgetSpec,
+		names: &[String],
+	) -> Result<(Choices, Vec<String>)> {
 		let mut choices = Choices::new();
 		let mut known = vec![false; names.len()];
 		let mut taken: Vec<String> = Vec::new();
@@ -306,9 +311,47 @@ impl<'a> Reader<'a> {
 		Ok((choices, unknown))
 	}
 
+	/// Where a setting nobody has chosen starts: on what its `default` looks
+	/// for, and never on a row another setting is on, since moving money from
+	/// an envelope to itself, say, shows nothing. `taken` are those rows.
+	async fn start(
+		&mut self,
+		setting: &Setting,
+		rows: &[Row],
+		taken: &[String],
+	) -> Result<Option<Row>> {
+		let sought = setting.default.as_ref().and_then(Value::as_str);
+		let free: Vec<&Row> = rows.iter().filter(|row| !taken.contains(&row.id)).collect();
+		let found = match sought {
+			Some(WITH_GOAL) if setting.kind == SettingKind::Envelope => {
+				let month = self.month(month_key_of(self.today)).await?;
+				free.iter().find(|row| {
+					month
+						.envelopes
+						.iter()
+						.any(|pot| pot.goal.is_some() && pot.envelope.id == row.id)
+				})
+			}
+			Some(words) => words
+				.split(',')
+				.map(|word| word.trim().to_lowercase())
+				.filter(|word| !word.is_empty())
+				.find_map(|word| {
+					free.iter()
+						.find(|row| row.name.to_lowercase().contains(&word))
+				}),
+			None => None,
+		};
+		Ok(found
+			.or_else(|| free.first())
+			.copied()
+			.or_else(|| rows.first())
+			.cloned())
+	}
+
 	/// Everything `spec`'s document reads, with what the person chose. A
 	/// setting they have not chosen, or whose row is gone, starts on the
-	/// first there is.
+	/// first there is that no other setting is on.
 	///
 	/// # Errors
 	///
@@ -318,6 +361,14 @@ impl<'a> Reader<'a> {
 		let mut shown = Map::new();
 		let mut options: BTreeMap<String, Vec<Row>> = BTreeMap::new();
 		let mut missing = None;
+		// What the person chose, so that a setting before it does not start
+		// on the same row.
+		let mut taken: Vec<String> = spec
+			.settings
+			.iter()
+			.filter(|setting| setting.kind.is_row())
+			.filter_map(|setting| Some(chosen.get(&setting.name)?.as_str()?.to_owned()))
+			.collect();
 		for setting in &spec.settings {
 			if setting.kind.is_row() {
 				if !options.contains_key(setting.kind.name()) {
@@ -326,11 +377,12 @@ impl<'a> Reader<'a> {
 				}
 				let rows = &options[setting.kind.name()];
 				let wanted = chosen.get(&setting.name).and_then(Value::as_str);
-				let row = rows
-					.iter()
-					.find(|row| Some(row.id.as_str()) == wanted)
-					.or_else(|| rows.first());
-				if let Some(row) = row {
+				let row = match rows.iter().find(|row| Some(row.id.as_str()) == wanted) {
+					Some(row) => Some(row.clone()),
+					None => self.start(setting, rows, &taken).await?,
+				};
+				if let Some(row) = &row {
+					taken.push(row.id.clone());
 					settings.insert(setting.name.clone(), json!(row.id));
 				} else if missing.is_none() {
 					missing = Some(setting.kind);
@@ -492,7 +544,7 @@ impl<'a> Reader<'a> {
 		let plan = &month.summary.plan;
 		let (ready, income, assigned) = (
 			plan.ready_to_assign_minor,
-			plan.income_minor,
+			plan.earned_minor(),
 			plan.allocated_minor,
 		);
 		let (available, overspent) = (plan.available_minor, month.summary.overspent_cash_minor);
@@ -726,9 +778,9 @@ impl<'a> Reader<'a> {
 				let spent = spent.get(&month.month).copied().unwrap_or(0);
 				json!({
 					"month": first_day(month.month).to_string(),
-					"income": self.amount(month.income_minor),
+					"income": self.amount(month.earned_minor()),
 					"spent": self.amount(spent),
-					"kept": self.amount(month.income_minor.saturating_sub(spent)),
+					"kept": self.amount(month.earned_minor().saturating_sub(spent)),
 					"assigned": self.amount(month.allocated_minor),
 				})
 			})

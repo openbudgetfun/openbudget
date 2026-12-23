@@ -131,11 +131,9 @@ fn setting_problem(setting: &Setting) -> Option<String> {
 	}
 	let default = setting.default.as_ref()?;
 	let fits = match setting.kind {
-		SettingKind::Envelope | SettingKind::Group | SettingKind::Account => {
-			return Some(format!(
-				"The setting `{name}` takes no `default`: the person chooses it from their own budget."
-			));
-		}
+		SettingKind::Envelope | SettingKind::Group | SettingKind::Account => default
+			.as_str()
+			.is_some_and(|words| !words.trim().is_empty() && words.chars().count() <= longest),
 		SettingKind::Amount => default
 			.as_f64()
 			.and_then(|amount| minor_units(amount, 2))

@@ -233,6 +233,12 @@ pub async fn ask_budget_question(
 	}))
 }
 
+/// What `view` says when it cannot be drawn, or stands alone.
+#[must_use]
+pub fn fallback(view: &Value) -> String {
+	view["textFallback"].as_str().unwrap_or_default().trim().to_owned()
+}
+
 /// The `view` of a tool result, if it carries one.
 #[must_use]
 pub fn view_from(output: &str) -> Option<Value> {
