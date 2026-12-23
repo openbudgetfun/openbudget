@@ -95,6 +95,8 @@ pub(crate) enum Icon {
 	Banknote,
 	/// Sport and winning: a trophy.
 	Trophy,
+	/// A page of widgets.
+	Dashboard,
 	#[cfg(all(target_arch = "wasm32", feature = "web", not(feature = "extension")))]
 	Move,
 }
@@ -102,7 +104,7 @@ pub(crate) enum Icon {
 impl Icon {
 	/// Every icon on every host, for the icon sheet and its tests.
 	#[cfg(test)]
-	pub(crate) const ALL: [Self; 46] = [
+	pub(crate) const ALL: [Self; 47] = [
 		Self::Plan,
 		Self::Accounts,
 		Self::Reflect,
@@ -149,6 +151,7 @@ impl Icon {
 		Self::PiggyBank,
 		Self::Banknote,
 		Self::Trophy,
+		Self::Dashboard,
 	];
 
 	fn glyph(self) -> &'static lucide::Glyph {
@@ -201,6 +204,7 @@ impl Icon {
 			Self::PiggyBank => &lucide::PIGGY_BANK,
 			Self::Banknote => &lucide::BANKNOTE,
 			Self::Trophy => &lucide::TROPHY,
+			Self::Dashboard => &lucide::LAYOUT_DASHBOARD,
 			#[cfg(all(target_arch = "wasm32", feature = "web", not(feature = "extension")))]
 			Self::Move => &lucide::ARROW_RIGHT_TO_LINE,
 		}

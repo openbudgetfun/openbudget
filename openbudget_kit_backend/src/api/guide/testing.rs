@@ -5,6 +5,9 @@ use std::collections::VecDeque;
 use std::net::IpAddr;
 use std::sync::Arc;
 use std::sync::Mutex;
+use std::sync::atomic::AtomicBool;
+use std::sync::atomic::Ordering;
+use std::time::Duration;
 
 use async_trait::async_trait;
 use serde_json::Value;
@@ -20,6 +23,8 @@ use super::transport::TransportError;
 pub enum Scripted {
 	Json(u16, Value),
 	Raw(u16, Vec<u8>),
+	/// A status with nothing but how long to wait.
+	Busy(u16, Option<Duration>),
 	Fail(TransportError),
 }
 
@@ -101,14 +106,30 @@ impl GuideTransport for ScriptedTransport {
 			None => Ok(ProviderResponse {
 				status: 500,
 				body: br#"{"error":"no response queued"}"#.to_vec(),
+				retry_after: None,
 			}),
 			Some(Scripted::Json(status, body)) => Ok(ProviderResponse {
 				status,
 				body: serde_json::to_vec(&body).expect("json"),
+				retry_after: None,
 			}),
-			Some(Scripted::Raw(status, body)) => Ok(ProviderResponse { status, body }),
+			Some(Scripted::Raw(status, body)) => Ok(ProviderResponse { status, body, retry_after: None }),
+			Some(Scripted::Busy(status, retry_after)) => Ok(ProviderResponse { status, body: Vec::new(), retry_after }),
 			Some(Scripted::Fail(error)) => Err(error),
 		}
+	}
+}
+
+/// Set by the tests that ask a real provider, which is busy for real.
+pub static REAL_PROVIDER: AtomicBool = AtomicBool::new(false);
+
+/// How long a test waits before asking again: no time, unless the provider
+/// is a real one.
+pub fn waits(real: [Duration; 2]) -> [Duration; 2] {
+	if REAL_PROVIDER.load(Ordering::Relaxed) {
+		real
+	} else {
+		[Duration::from_millis(1); 2]
 	}
 }
 

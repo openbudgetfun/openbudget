@@ -61,6 +61,11 @@ struct CitableKey {
 static MARKER: LazyLock<Regex> =
 	LazyLock::new(|| Regex::new(r"[ \t]*\[\^([A-Za-z0-9][A-Za-z0-9_-]*)\]").expect("marker"));
 
+/// A footnote's own line, `[^key]: Title`. The app lists the sources of a
+/// reply itself, and without its marker the line would be a stray title.
+static FOOTNOTE: LazyLock<Regex> =
+	LazyLock::new(|| Regex::new(r"(?m)^[ \t]*\[\^[^\]\r\n]+\]:[^\n]*(?:\n|\z)").expect("footnote"));
+
 /// The citable keys of one conversation.
 #[derive(Clone, Debug, Default)]
 pub struct CitationCatalogue {
@@ -116,10 +121,12 @@ impl CitationCatalogue {
 		catalogue.keys()
 	}
 
-	/// Removes every key of `text` that is not in the catalogue, and returns
-	/// the sources of the keys that remain.
+	/// Removes footnotes and every key of `text` that is not in the
+	/// catalogue, and returns the sources of the keys that remain.
 	#[must_use]
 	pub fn resolve(&self, text: &str) -> CitationResolution {
+		let without = FOOTNOTE.replace_all(text, "");
+		let text = if without.len() < text.len() { without.trim_end() } else { text };
 		let mut resolved: Vec<String> = Vec::new();
 		let mut stripped = 0;
 		let mut out = String::with_capacity(text.len());

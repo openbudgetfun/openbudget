@@ -17,6 +17,7 @@ use super::errors;
 use super::pricing;
 use super::transport::GuideTransport;
 use super::transport::ProviderRequest;
+use super::transport::ProviderResponse;
 use super::transport::TransportError;
 use crate::api::codec::ApiError;
 
@@ -147,12 +148,22 @@ pub struct CallOutcome {
 	pub reported_usage: Option<CompletionUsage>,
 }
 
+/// Whether the model can call a tool.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ToolChoice {
+	Auto,
+	/// It has to answer in words. The tools are still sent, so the provider
+	/// keeps what it cached.
+	None,
+}
+
 /// Builds the request body. Identity never enters it.
 #[must_use]
 pub fn request_body(
 	model: &str,
 	messages: &[Value],
 	tools: &[Value],
+	choice: ToolChoice,
 	max_completion_tokens: Option<i64>,
 ) -> Value {
 	let mut body = json!({
@@ -163,12 +174,48 @@ pub fn request_body(
 	// A provider refuses an empty list of tools.
 	if !tools.is_empty() {
 		body["tools"] = json!(tools);
-		body["tool_choice"] = json!("auto");
+		body["tool_choice"] = match choice {
+			ToolChoice::Auto => json!("auto"),
+			ToolChoice::None => json!("none"),
+		};
 	}
 	if let Some(max) = max_completion_tokens {
 		body["max_tokens"] = json!(max);
 	}
 	body
+}
+
+/// How long to wait before asking a busy provider again, each time.
+const WAITS: [Duration; 2] = [Duration::from_millis(1200), Duration::from_secs(4)];
+/// The longest wait a provider can ask for. One that wants longer has shut
+/// the door for now, and the person hears so at once.
+const LONGEST_WAIT: Duration = Duration::from_secs(8);
+
+/// Posts `request`. A provider that is busy answers nothing and bills
+/// nothing, so it is asked again after a moment, within the request's own
+/// time.
+async fn post(
+	transport: &dyn GuideTransport,
+	request: ProviderRequest,
+) -> Result<ProviderResponse, TransportError> {
+	let until = tokio::time::Instant::now() + request.timeout;
+	#[cfg(test)]
+	let waits = super::testing::waits(WAITS);
+	#[cfg(not(test))]
+	let waits = WAITS;
+	for wait in waits {
+		let response = transport.post(request.clone()).await?;
+		let wait = response.retry_after.unwrap_or(wait);
+		if !matches!(response.status, 429 | 503)
+			|| wait > LONGEST_WAIT
+			|| tokio::time::Instant::now() + wait >= until
+		{
+			return Ok(response);
+		}
+		tokio::time::sleep(wait).await;
+	}
+	let timeout = until.saturating_duration_since(tokio::time::Instant::now());
+	transport.post(ProviderRequest { timeout, ..request }).await
 }
 
 /// Sends one completion and parses it.
@@ -177,8 +224,9 @@ pub async fn complete(
 	target: CompletionTarget<'_>,
 	messages: &[Value],
 	tools: &[Value],
+	choice: ToolChoice,
 ) -> CallOutcome {
-	let body = request_body(target.model, messages, tools, target.max_completion_tokens);
+	let body = request_body(target.model, messages, tools, choice, target.max_completion_tokens);
 	let request = ProviderRequest {
 		url: target.endpoint.clone(),
 		api_key: target.api_key.to_owned(),
@@ -190,7 +238,7 @@ pub async fn complete(
 		result: Err(errors::provider_failed(message)),
 		reported_usage: None,
 	};
-	let response = match transport.post(request).await {
+	let response = match post(transport, request).await {
 		Ok(response) => response,
 		Err(TransportError::Timeout) => {
 			return fail("The provider did not answer in time.".to_owned());
@@ -323,6 +371,7 @@ mod tests {
 			target(&url, Duration::from_millis(300)),
 			&[],
 			&[],
+			ToolChoice::Auto,
 		)
 		.await;
 		tokio::time::timeout(Duration::from_secs(5), head_sent_rx)
@@ -380,6 +429,7 @@ mod tests {
 				target(&url, REQUEST_TIMEOUT),
 				&[json!({"role": "user", "content": "hello"})],
 				&[],
+				ToolChoice::Auto,
 			)
 			.await;
 			let err = outcome.result.unwrap_err();
@@ -388,6 +438,33 @@ mod tests {
 			origin_server.abort();
 			target_server.abort();
 		}
+	}
+
+	#[tokio::test]
+	async fn a_busy_provider_is_asked_again_and_one_that_stays_busy_gives_up() {
+		use crate::api::guide::testing::Scripted;
+		use crate::api::guide::testing::ScriptedTransport;
+
+		let answer = json!({"choices": [{"message": {"content": "Hello"}}]});
+		let url = Url::parse("https://provider.example/v1").unwrap();
+		let moment = Some(Duration::from_millis(1));
+		for (queue, asked, answered) in [
+			(vec![Scripted::Busy(429, moment), Scripted::Json(200, answer.clone())], 2, true),
+			(vec![Scripted::Busy(503, None), Scripted::Busy(429, None), Scripted::Json(200, answer.clone())], 3, true),
+			(vec![Scripted::Busy(429, None), Scripted::Busy(429, None), Scripted::Busy(429, None)], 3, false),
+			// It wants longer than anyone waits, or it is not busy but wrong.
+			(vec![Scripted::Busy(429, Some(Duration::from_secs(600)))], 1, false),
+			(vec![Scripted::Busy(500, None)], 1, false),
+		] {
+			let transport = ScriptedTransport::with(queue);
+			let outcome = complete(&*transport, target(&url, Duration::from_secs(5)), &[], &[], ToolChoice::Auto).await;
+			assert_eq!(outcome.result.is_ok(), answered);
+			assert_eq!(transport.recorded().len(), asked);
+		}
+
+		let transport = ScriptedTransport::with(vec![Scripted::Busy(429, Some(Duration::from_secs(3)))]);
+		complete(&*transport, target(&url, Duration::from_secs(2)), &[], &[], ToolChoice::Auto).await;
+		assert_eq!(transport.recorded().len(), 1, "a wait past the request's own time");
 	}
 
 	#[test]

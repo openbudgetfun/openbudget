@@ -126,6 +126,17 @@ fn then_a_stripped_key_at_the_start_of_a_line_keeps_the_line_break() {
 }
 
 #[test]
+fn then_a_footnotes_own_line_goes_with_its_title() {
+	let mut catalogue = CitationCatalogue::new();
+	catalogue.add_tool_result(&search_result(vec![card("universal-a")]));
+	let resolution = catalogue.resolve(
+		"One [^universal-a].\n\n[^plan]: Envelope plan read for \"Home\".\nTwo.\n\n[^universal-a]: A title",
+	);
+	assert_eq!(resolution.text, "One [^universal-a].\n\nTwo.");
+	assert_eq!(resolution.sources.len(), 1);
+}
+
+#[test]
 fn then_resolving_the_stripped_text_again_changes_nothing() {
 	let mut catalogue = CitationCatalogue::new();
 	catalogue.add_tool_result(&search_result(vec![card("universal-a")]));

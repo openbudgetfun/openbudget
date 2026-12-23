@@ -209,12 +209,18 @@ impl Shell<'_> {
 		// draws a hairline along its bottom edge.
 		let scrolled = remember_keyed(&format!("{}#scrolled", self.route.href()), || false);
 		let mut own_header = false;
+		// Another page starts at its top: without its own key it would take
+		// over the last page's scroll view, and where that was scrolled to.
+		// A sheet or a filter, after the `?`, is still the same page.
+		let href = self.route.href().to_string();
+		let place = href.split('?').next().unwrap_or_default();
 		let mut pages: Vec<Element> = children
 			.into_iter()
-			.map(|page| {
+			.enumerate()
+			.map(|(index, page)| {
 				let mut page = watch_scroll(fit_page(page), scrolled, &mut own_header);
 				lift_sheets(&mut page, &mut sheets);
-				page
+				page.key((place, index))
 			})
 			.collect();
 		lift_notices(&mut pages, &mut sheets);

@@ -40,7 +40,7 @@ fn every_source_gives_the_budgets_own_figures() {
 		assert_eq!(
 			data["month"],
 			json!({
-				"month": "2026-06-01", "today": "2026-06-15", "daysLeft": 16,
+				"month": "2026-06-01", "today": "2026-06-15", "daysLeft": 16, "days": 30,
 				// 1,000 and 2,000 came in, 100 was given in May and 1,200 in
 				// June, and 12.50 on the card is in no envelope.
 				"readyToAssign": 1687.5, "income": 2000.0, "spent": 1162.75, "assigned": 1200.0,
@@ -112,7 +112,7 @@ fn every_source_gives_the_budgets_own_figures() {
 			&home,
 			json!({
 				"days": {"from": "dailySpending", "days": 7, "envelope": "$pot"},
-				"months": {"from": "months", "months": 2},
+				"months": {"from": "months", "months": 3},
 				"past": {"from": "envelopeMonths", "envelope": "$pot", "months": 2},
 				"worth": {"from": "netWorth", "months": 2},
 				"loose": {"from": "transactions", "show": "uncategorised"},
@@ -144,6 +144,9 @@ fn every_source_gives_the_budgets_own_figures() {
 		assert_eq!(
 			data["months"],
 			json!([
+				// The accounts were added in April with what was in them,
+				// which nobody earned then.
+				{"month": "2026-04-01", "income": 0.0, "spent": 0.0, "kept": 0.0, "assigned": 0.0},
 				{"month": "2026-05-01", "income": 0.0, "spent": 100.0, "kept": -100.0, "assigned": 100.0},
 				{"month": "2026-06-01", "income": 2000.0, "spent": 1162.75, "kept": 837.25, "assigned": 1200.0},
 			])
@@ -201,6 +204,149 @@ fn every_source_gives_the_budgets_own_figures() {
 		let worth = data["worth"].as_array().unwrap();
 		assert_eq!(worth.len(), 2);
 		assert_eq!(worth[1]["month"], "2026-06-01");
+	});
+}
+
+/// A widget that moves money from one envelope to another shows nothing when
+/// both start on the same one, and a savings tracker little on an envelope
+/// that saves for nothing.
+#[test]
+fn settings_start_on_rows_that_make_sense_together() {
+	big_stack(async || {
+		let home = Home::new().await;
+		let (rent, food, trips) = (home.id("Rent"), home.id("Food"), home.id("Trips"));
+		let starts = async |settings: &Value, chosen: Value| -> Value {
+			read(&home, json!({}), settings.clone(), chosen).await["settings"].clone()
+		};
+		let two = json!([
+			{"name": "source", "label": "Take from", "kind": "envelope"},
+			{"name": "target", "label": "Give to", "kind": "envelope"},
+		]);
+		assert_eq!(
+			starts(&two, json!({})).await,
+			json!({"source": rent, "target": food})
+		);
+		assert_eq!(
+			starts(&two, json!({"target": rent})).await,
+			json!({"source": food, "target": rent}),
+			"a setting starts beside what the person chose for a later one"
+		);
+		assert_eq!(
+			starts(&two, json!({"source": trips, "target": trips})).await,
+			json!({"source": trips, "target": trips}),
+			"what the person chose stands"
+		);
+
+		let saving =
+			json!([{"name": "pot", "label": "Which?", "kind": "envelope", "default": "goal"}]);
+		assert_eq!(starts(&saving, json!({})).await, json!({"pot": rent}));
+		home.ok("/envelopeGoal/upsert", json!({"envelopeId": trips, "kind": "targetByDate", "amountMinor": 90_000, "targetDate": "2026-12-01"})).await;
+		assert_eq!(starts(&saving, json!({})).await, json!({"pot": trips}));
+		assert_eq!(
+			starts(&saving, json!({"pot": food})).await,
+			json!({"pot": food})
+		);
+
+		// Words to look for in the names, the first that is there.
+		let named = |default: &str| json!([{"name": "pot", "label": "Which?", "kind": "envelope", "default": default}]);
+		for (default, start) in [
+			("groceries, FOOD", food),
+			("holiday, trip, food", trips),
+			("car", rent),
+		] {
+			assert_eq!(
+				starts(&named(default), json!({})).await,
+				json!({"pot": start})
+			);
+		}
+
+		// Where a button would put money there, the person says which.
+		let asks = async |default: &str, chosen: Value| -> (Value, Value) {
+			let spec = json!({
+				"title": "Add",
+				"source": "<Button action=\"add_spending\" value={{account: settings.account.id, envelope: settings.pot.id, amount: 1, payee: \"Cafe\"}}>Add</Button>",
+				"settings": [
+					{"name": "account", "label": "Paid from", "kind": "account", "default": "current"},
+					{"name": "pot", "label": "Which?", "kind": "envelope", "default": default},
+				],
+			});
+			let read = home
+				.ok(
+					"/widget/getFigures",
+					json!({"entityId": home.budget(), "spec": spec, "settings": chosen}),
+				)
+				.await;
+			(read["settings"]["pot"].clone(), read["unanswered"].clone())
+		};
+		assert_eq!(asks("food", json!({})).await, (json!(food), json!([])));
+		assert_eq!(asks("car", json!({})).await, (Value::Null, json!(["pot"])));
+		assert_eq!(
+			asks("car", json!({"pot": trips})).await,
+			(json!(trips), json!([]))
+		);
+
+		for (kind, default) in [("envelope", json!(3)), ("account", json!(" "))] {
+			let spec = json!({
+				"title": "All",
+				"source": "Hello",
+				"settings": [{"name": "pot", "label": "Which?", "kind": kind, "default": default}],
+			});
+			let refused = home
+				.refused(
+					"/widget/getFigures",
+					json!({"entityId": home.budget(), "spec": spec, "settings": {}}),
+				)
+				.await;
+			assert!(refused.contains("`default`"), "{refused}");
+		}
+	});
+}
+
+/// Months before the budget began are not months in which nothing was spent,
+/// or every average and every comparison would be wrong for a new budget.
+#[test]
+fn months_before_the_budget_began_are_left_out() {
+	big_stack(async || {
+		let home = Home::new().await;
+		let settings = json!([{"name": "pot", "label": "Which envelope?", "kind": "envelope"}]);
+		let answer = read(
+			&home,
+			json!({
+				"months": {"from": "months", "months": 12},
+				"past": {"from": "envelopeMonths", "envelope": "$pot", "months": 12},
+				"worth": {"from": "netWorth", "months": 12},
+				"pots": {"from": "spending", "by": "envelope", "months": 12},
+			}),
+			settings,
+			json!({"pot": home.id("Food")}),
+		)
+		.await;
+		let data = &answer["data"];
+		for name in ["months", "past", "worth"] {
+			let rows = data[name].as_array().unwrap();
+			let months: Vec<&str> = rows
+				.iter()
+				.filter_map(|row| row["month"].as_str())
+				.collect();
+			assert_eq!(months, ["2026-04-01", "2026-05-01", "2026-06-01"], "{name}");
+		}
+		let pots = data["pots"].as_array().unwrap();
+		let food = pots.iter().find(|row| row["name"] == "Food").unwrap();
+		assert_eq!(
+			(&food["spent"], &food["monthly"]),
+			(&json!(450.25), &json!(150.08))
+		);
+
+		// One that began today has this month and no other.
+		let home = Home::empty().await;
+		let answer = read(
+			&home,
+			json!({"months": {"from": "months"}}),
+			json!([]),
+			json!({}),
+		)
+		.await;
+		assert_eq!(answer["data"]["months"].as_array().unwrap().len(), 1);
 	});
 }
 

@@ -14,6 +14,7 @@ use openbudget_widgets::limits;
 use serde_json::Value;
 use serde_json::json;
 
+use crate::components::calm;
 use crate::components::calm_forms;
 use crate::components::sketch::labeled_editor;
 use crate::theme::*;
@@ -34,12 +35,18 @@ impl Answers {
 	pub(crate) fn of(spec: &WidgetSpec, chosen: &Choices) -> Self {
 		let mut answers = Self::default();
 		for setting in &spec.settings {
-			let value = chosen.get(&setting.name).or(setting.default.as_ref());
+			// The `default` of a row says where the server starts; it is no row.
+			let default = setting.default.as_ref().filter(|_| !setting.kind.is_row());
+			let value = chosen.get(&setting.name).or(default);
 			match setting.kind {
 				SettingKind::Amount | SettingKind::Number | SettingKind::Text => {
+					// Nothing said yet comes as a zero, and shows as a gap.
+					let said = value.filter(|value| {
+						setting.default.is_some() || value.as_f64().is_none_or(|n| n != 0.0)
+					});
 					answers
 						.typed
-						.insert(setting.name.clone(), value.map(written).unwrap_or_default());
+						.insert(setting.name.clone(), said.map(written).unwrap_or_default());
 				}
 				_ => {
 					if let Some(id) = value.and_then(Value::as_str) {
@@ -48,6 +55,12 @@ impl Answers {
 				}
 			}
 		}
+		// The first question without an answer shows what it can be.
+		answers.open = spec
+			.settings
+			.iter()
+			.find(|setting| setting.kind.is_row() && !answers.picked.contains_key(&setting.name))
+			.map(|setting| setting.name.clone());
 		answers
 	}
 
@@ -58,6 +71,8 @@ impl Answers {
 		for setting in &spec.settings {
 			let typed = || self.typed.get(&setting.name).map_or("", |text| text.trim());
 			let value = match setting.kind {
+				// Left empty, it starts again on what the widget says.
+				SettingKind::Amount | SettingKind::Number if typed().is_empty() => continue,
 				SettingKind::Amount => {
 					let decimals = openbudget_money::currency_decimals_for_code(currency_code);
 					openbudget_money::parse_money_input(typed(), decimals, false)
@@ -86,6 +101,13 @@ impl Answers {
 		}
 		Ok(choices)
 	}
+}
+
+/// Why the settings cannot be used yet: a question only the person can
+/// answer has no answer.
+pub(crate) fn still_asks(figures: &Figures, answers: RwSignal<Answers>) -> Option<&'static str> {
+	let answered = |name: &String| answers.with(|answers| answers.picked.contains_key(name));
+	(!figures.unanswered.iter().all(answered)).then(|| En.widgets_choose_an_answer())
 }
 
 /// A stored value as the person would type it.
@@ -162,6 +184,7 @@ pub(crate) fn form(spec: &WidgetSpec, figures: &Figures, answers: RwSignal<Answe
 				700 + index as i64,
 			)
 		}))
+		.children(still_asks(figures, answers).map(calm::disabled_reason))
 }
 
 /// A question answered from a list: its answer on one row, which opens the

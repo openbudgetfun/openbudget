@@ -41,13 +41,15 @@ pub const CATALOG: &str = include_str!("../../mcp/catalog.json");
 
 /// The earlier server's guide tools, in its order. `save_project` and the
 /// propose tools are offered only when the conversation may propose.
-const GUIDE_TOOLS: [&str; 35] = [
+const GUIDE_TOOLS: [&str; 37] = [
 	"project_baseline",
 	"forecast_project",
 	"save_project",
 	"compose_budget_view",
 	"ask_budget_question",
-	widgets::TOOL,
+	widgets::SHOW,
+	widgets::MAKE,
+	widgets::OPEN,
 	"get_agent_ui_reference",
 	"list_entities",
 	"list_envelopes",
@@ -79,7 +81,7 @@ const GUIDE_TOOLS: [&str; 35] = [
 	"propose_envelope_tax_category",
 ];
 
-const PROPOSE_TOOLS: [&str; 6] = [
+pub(super) const PROPOSE_TOOLS: [&str; 6] = [
 	"save_project",
 	"propose_remember_preference",
 	"propose_set_goal",
@@ -112,7 +114,7 @@ fn string_schema(description: &str) -> Value {
 	json!({"type": "string", "description": description})
 }
 
-fn view_tools() -> [Value; 4] {
+fn view_tools() -> [Value; 3] {
 	[
 		tool(
 			"compose_budget_view",
@@ -148,15 +150,6 @@ fn view_tools() -> [Value; 4] {
 			"Read the complete Agent UI Markdown language reference before composing a custom document.",
 			json!({}),
 			Vec::new(),
-		),
-		tool(
-			widgets::TOOL,
-			widgets::DESCRIPTION,
-			json!({
-				"request": string_schema("What it shows and does, in plain words and the person's language."),
-				"change": {"type": "boolean", "description": "Whether this changes the last widget made in this conversation."},
-			}),
-			vec!["request"],
 		),
 	]
 }
@@ -198,7 +191,9 @@ pub fn definitions(can_propose: bool) -> Vec<Value> {
 			"compose_budget_view" => Some(views[0].clone()),
 			"ask_budget_question" => Some(views[1].clone()),
 			"get_agent_ui_reference" => Some(views[2].clone()),
-			widgets::TOOL => Some(views[3].clone()),
+			widgets::SHOW => Some(widgets::show_definition()),
+			widgets::MAKE => Some(widgets::make_definition()),
+			widgets::OPEN => Some(widgets::open_definition()),
 			other => catalog_tool(other),
 		})
 		.collect()
@@ -282,7 +277,9 @@ async fn dispatch(state: &BackendState, context: ToolContext, name: &str, mut ar
 		"compose_budget_view" => views::compose_budget_view(state, user, entity, &args).await.map_err(api),
 		"ask_budget_question" => views::ask_budget_question(state, user, entity, &args).await.map_err(api),
 		"get_agent_ui_reference" => views::ui_reference(state, user, entity, &args).await.map_err(api),
-		widgets::TOOL => Box::pin(widgets::make(state, user, entity, context.conversation_id, &args)).await.map_err(api),
+		widgets::SHOW => widgets::show(state, user, entity, &args).await.map_err(api),
+		widgets::OPEN => widgets::open(state, user, entity, &args).await.map_err(api),
+		widgets::MAKE => Box::pin(widgets::make(state, user, entity, context.conversation_id, &args)).await.map_err(api),
 		_ => {
 			if !args.is_object() {
 				args = json!({});

@@ -83,14 +83,21 @@ const PAGE: u64 = 24;
 /// What an id of a widget that ships with OpenBudget starts with.
 const STARTER: &str = "starter:";
 
-/// Envelope names nearly everyone has, so a widget that says one gives
-/// nothing away.
+/// Names of envelopes and accounts that nearly everyone has, so a widget that
+/// says one gives nothing away.
 const ORDINARY: &[&str] = &[
+	"bank",
 	"bills",
 	"car",
+	"card",
+	"cash",
+	"checking",
 	"clothes",
 	"clothing",
 	"coffee",
+	"credit card",
+	"current",
+	"current account",
 	"debt",
 	"dining",
 	"eating out",
@@ -112,12 +119,17 @@ const ORDINARY: &[&str] = &[
 	"housing",
 	"insurance",
 	"internet",
+	"joint",
+	"joint account",
+	"loan",
+	"main",
 	"medical",
 	"mortgage",
 	"needs",
 	"phone",
 	"rent",
 	"savings",
+	"savings account",
 	"shopping",
 	"spending",
 	"subscriptions",

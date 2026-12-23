@@ -50,11 +50,12 @@ pub const OFF_MESSAGE: &str = "Turn on privacy mode first.";
 /// Guide tools privacy mode does not offer: each would store the person's
 /// own words from the sealed conversation on the server, or send them to a
 /// provider outside the enclave.
-pub const WITHHELD_TOOLS: [&str; 2] = ["propose_remember_preference", crate::api::guide::widgets::TOOL];
+pub const WITHHELD_TOOLS: [&str; 2] = ["propose_remember_preference", crate::api::guide::widgets::MAKE];
 
 /// Told to the model, so it does not offer what it cannot do here.
-const PRIVACY_NOTE: &str = "Privacy mode: remembering preferences and making widgets are not available. Do not offer to \
-	remember anything or make a widget; list_preferences still reads what was saved before.";
+const PRIVACY_NOTE: &str = "Privacy mode: remembering preferences and make_widget are not available. Do not offer to \
+	remember anything or to write or change a widget; list_preferences still reads what was saved before, and show_widget still shows \
+	the ready-made ones.";
 
 /// Answers one authenticated `privateAi/*` method.
 ///

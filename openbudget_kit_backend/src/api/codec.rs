@@ -364,6 +364,7 @@ mod tests {
 				plan: openbudget_api::BudgetSummary {
 					month: 202612,
 					income_minor: 72_000,
+					starting_minor: 12_000,
 					uncategorized_minor: -2_000,
 					fx_difference_minor: 0,
 					allocated_minor: 20_000,

@@ -48,6 +48,9 @@ const LINES: &str = r#"
  "#;
 const COUNTED: &str =
 	"a.on_budget AND NOT COALESCE(pa.on_budget AND peer.entity_id=t.entity_id,false)";
+/// What came in or went out in a month. A balance that an account already had
+/// when it was added is neither.
+const MOVED: &str = "t.kind<>'openingBalance'";
 const AMOUNT: &str = "COALESCE(l.base_amount_minor,t.base_amount_minor)";
 const SUMS: &str = "CAST(SUM(CASE WHEN @amount<0 THEN @amount ELSE 0 END) AS TEXT),
  CAST(SUM(CASE WHEN @amount>0 THEN @amount ELSE 0 END) AS TEXT)";
@@ -115,7 +118,7 @@ pub(super) async fn spending(tx: &Tx, eid: Id<Entity>, args: &Value) -> Result<V
 	};
 	let sql = format!(
 		"SELECT g.id,g.name,{month},{SUMS},COUNT(DISTINCT t.id) {LINES} {join}
- WHERE t.entity_id=$1 AND t.date >= $2 AND t.date < $3 AND {COUNTED} GROUP BY 1,2,3"
+ WHERE t.entity_id=$1 AND t.date >= $2 AND t.date < $3 AND {COUNTED} AND {MOVED} GROUP BY 1,2,3"
 	);
 	let rows = tx
 		.fetch(statement(
@@ -184,7 +187,7 @@ pub(super) async fn daily(
 		""
 	};
 	let sql = format!(
-		"SELECT t.date,{SUMS} {LINES} WHERE t.entity_id=$1 AND t.date >= $2 AND t.date < $3 AND {COUNTED} {one} GROUP BY 1"
+		"SELECT t.date,{SUMS} {LINES} WHERE t.entity_id=$1 AND t.date >= $2 AND t.date < $3 AND {COUNTED} AND {MOVED} {one} GROUP BY 1"
 	);
 	let mut out = HashMap::new();
 	for r in tx.fetch(statement(tx, sql, args)).await.map_err(facts::aggregate_error)? {
@@ -243,6 +246,7 @@ async fn monthly_plan(
 		rows.push(BudgetSummary {
 			month: m,
 			income_minor: flow.income_minor,
+			starting_minor: flow.starting_minor,
 			uncategorized_minor: flow.uncategorized_minor,
 			fx_difference_minor: flow.fx_difference_minor,
 			allocated_minor: t.allocated_minor,

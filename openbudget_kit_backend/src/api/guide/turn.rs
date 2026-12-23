@@ -3,6 +3,8 @@
 //! The handler owns authentication; this module keeps the model loop, so
 //! tests drive it through a scripted transport.
 
+use std::collections::HashSet;
+
 use chrono::Utc;
 use leptoskit_auth::Account as AuthAccount;
 use openbudget_db::AgentConversation;
@@ -27,6 +29,7 @@ use super::completions::Completion;
 use super::completions::CompletionTarget;
 use super::completions::CompletionUsage;
 use super::completions::ToolCall;
+use super::completions::ToolChoice;
 use super::context;
 use super::context::StoredMessage;
 use super::errors;
@@ -42,6 +45,7 @@ use super::tools::ToolContext;
 use super::transport;
 use super::usage;
 use super::views;
+use super::widgets;
 use crate::api::codec::ApiError;
 use crate::api::state::BackendState;
 use crate::api::state::RoleLevel;
@@ -62,7 +66,7 @@ pub const PRIVACY_MODE_MESSAGE: &str = "Privacy mode is on, so the guide runs on
 ///
 /// `ValidationException` in privacy mode or for an empty or long message,
 /// the provider's errors before anything is written, and
-/// `AgentProviderException` for a failed or empty reply.
+/// `AgentProviderException` for a failed reply, or one empty twice.
 pub async fn chat(
 	state: &BackendState,
 	user_id: Id<AuthAccount>,
@@ -93,7 +97,7 @@ pub async fn chat(
 			NewAgentConversation {
 				user_id,
 				entity_id,
-				title: trimmed.chars().take(TITLE_LENGTH).collect(),
+				title: title_of(trimmed),
 			}
 			.insert(&state.db)
 			.await?
@@ -115,8 +119,14 @@ pub async fn chat(
 	let mut logged_compactions = 0;
 	let mut views: Vec<Value> = Vec::new();
 	let mut events = Vec::new();
+	let mut said = Said::default();
+	let mut asked_again = false;
+	let mut silences = 0;
+	let mut widget_failed = None;
+	let mut note = Vec::new();
+	let mut called_a_view = false;
 
-	for _ in 0..MAX_MODEL_CALLS {
+	for call in 1..=MAX_MODEL_CALLS {
 		let selection = provider::resolve(state, user_id, false).await?;
 		let window = context::window(&stored_messages(state, id).await?, fixed_tokens);
 		if !window.fits {
@@ -137,7 +147,10 @@ pub async fn chat(
 		}
 		let mut messages = system.clone();
 		messages.extend(window.messages);
-		let reply = complete(state, user_id, Some(id), &selection, &messages, &tools).await?;
+		messages.append(&mut note);
+		// A turn with no call left has to end in words.
+		let choice = if call < MAX_MODEL_CALLS { ToolChoice::Auto } else { ToolChoice::None };
+		let reply = complete(state, user_id, Some(id), &selection, &messages, &tools, choice).await?;
 		events.push(json!({
 			"kind": "usage",
 			"conversationId": id.to_string(),
@@ -146,14 +159,38 @@ pub async fn chat(
 
 		// Resolve before anything is stored or sent, so the stored text, the
 		// returned text and the history the model sees next all agree.
-		let resolution = citations.resolve(reply.content.as_deref().unwrap_or(""));
+		let mut resolution = citations.resolve(reply.content.as_deref().unwrap_or(""));
 		if resolution.stripped_count > 0 {
 			eprintln!(
 				"guide: stripped unresolved citation keys conversation={id} stripped={}",
 				resolution.stripped_count
 			);
 		}
+		let ends = reply.tool_calls.is_empty();
+		// Nothing is shown without a call, whatever the reply says is there.
+		if ends && !called_a_view && !asked_again && call < MAX_MODEL_CALLS && speaks_of_a_widget(&resolution.text) {
+			asked_again = true;
+			note = vec![
+				json!({"role": "assistant", "content": resolution.text}),
+				json!({"role": "system", "content": NOTHING_SHOWN}),
+			];
+			continue;
+		}
+		// A view with no word beside it says what it is.
+		if ends && resolution.text.is_empty() && !said.answers() {
+			resolution.text = views.last().map_or_else(String::new, views::fallback);
+			// A model that said nothing at all usually answers the second
+			// time, or the third.
+			if resolution.text.is_empty() && silences < MOST_SILENCES && call < MAX_MODEL_CALLS {
+				silences += 1;
+				note = vec![json!({"role": "system", "content": NOTHING_SAID})];
+				continue;
+			}
+		}
 		let cited: Vec<Value> = resolution.sources.iter().map(citation_json).collect();
+		let names = reply.tool_calls.iter().map(|call| call.name.as_str());
+		called_a_view |= names.clone().any(|name| views::VIEW_TOOL_NAMES.contains(&name));
+		said.add(&resolution.text, &cited, resolution.touches_tax_or_investment, looks_up(names));
 		append(
 			state,
 			id,
@@ -170,16 +207,16 @@ pub async fn chat(
 		.await?;
 
 		if reply.tool_calls.is_empty() {
-			if resolution.text.is_empty() {
+			if said.text.is_empty() {
 				return Err(errors::provider_failed("The assistant returned an empty reply."));
 			}
 			events.push(json!({
 				"kind": "textDelta",
 				"conversationId": id.to_string(),
-				"text": resolution.text,
+				"text": said.text,
 				"viewsJson": (!views.is_empty()).then(|| Value::Array(views.clone()).to_string()),
-				"citations": cited,
-				"touchesTaxOrInvestment": resolution.touches_tax_or_investment,
+				"citations": said.cited,
+				"touchesTaxOrInvestment": said.touches_tax_or_investment,
 			}));
 			break;
 		}
@@ -193,9 +230,16 @@ pub async fn chat(
 			let is_view = views::VIEW_TOOL_NAMES.contains(&call.name.as_str());
 			let output = if is_view && views.len() >= views::MAX_VIEWS_PER_TURN {
 				json!({"error": "At most three views are allowed per turn."}).to_string()
+			} else if call.name == widgets::MAKE
+				&& let Some(failed) = &widget_failed
+			{
+				String::clone(failed)
 			} else {
 				run_tool(state, user_id, entity_id, id, call).await
 			};
+			if call.name == widgets::MAKE && widgets::not_made(&output) {
+				widget_failed = Some(output.clone());
+			}
 			if is_view && let Some(view) = views::view_from(&output) {
 				views.push(view);
 			}
@@ -224,6 +268,109 @@ pub async fn chat(
 
 	events.push(json!({"kind": "done", "conversationId": id.to_string()}));
 	Ok(events)
+}
+
+/// A conversation's title: how its first message begins, up to a whole word.
+fn title_of(message: &str) -> String {
+	let words = message.split_whitespace().collect::<Vec<_>>().join(" ");
+	if words.chars().count() <= TITLE_LENGTH {
+		return words;
+	}
+	let start: String = words.chars().take(TITLE_LENGTH).collect();
+	let whole = start.rsplit_once(' ').map_or("", |(whole, _)| whole);
+	// Text without spaces, such as Japanese, is cut where it is.
+	let cut: String = start.chars().take(TITLE_LENGTH - 1).collect();
+	let whole = if whole.chars().count() < TITLE_LENGTH / 2 { cut.as_str() } else { whole };
+	format!("{}…", whole.trim_end_matches([' ', ',', ';', ':', '.']))
+}
+
+/// What the model hears when its reply speaks of a widget it never showed.
+const NOTHING_SHOWN: &str = "The person has not seen that reply. You called no tool that shows something, so there is no widget or \
+	button under it. If the reply says there is one, call show_widget, make_widget or offer_screens now. If it does not, write it again \
+	as it was.";
+
+/// What the model hears when its reply had nothing in it.
+const NOTHING_SAID: &str = "Your last reply was empty, so the person has seen nothing. Answer them now, from what the tools returned.";
+
+/// How often a model that says nothing is asked once more in one turn.
+const MOST_SILENCES: u32 = 2;
+
+/// Whether `reply` may say that a widget is there. The word is the same in
+/// most languages, and a false alarm costs one more call.
+fn speaks_of_a_widget(reply: &str) -> bool {
+	let reply = reply.to_lowercase();
+	["widget", "quick-add", "quick add"].iter().any(|name| reply.contains(name))
+}
+
+/// Whether the tools called beside a text only look something up.
+fn looks_up<'a>(mut tools: impl Iterator<Item = &'a str> + Clone) -> bool {
+	tools.clone().next().is_some()
+		&& tools.all(|name| !views::VIEW_TOOL_NAMES.contains(&name) && !tools::PROPOSE_TOOLS.contains(&name))
+}
+
+/// The longest text beside a lookup that is taken for "I'll look at your
+/// envelopes" rather than for an answer.
+const ASIDE: usize = 240;
+
+/// What the guide said in one turn. A model can write part of its answer
+/// beside a tool call and the rest after it, and the person reads one reply.
+#[derive(Default)]
+struct Said {
+	text: String,
+	cited: Vec<Value>,
+	touches_tax_or_investment: bool,
+	/// Only what it was about to look up.
+	aside: bool,
+}
+
+impl Said {
+	/// Whether there is an answer yet.
+	fn answers(&self) -> bool {
+		!self.text.is_empty() && !self.aside
+	}
+
+	fn add(&mut self, text: &str, cited: &[Value], touches_tax_or_investment: bool, looking: bool) {
+		let text = text.trim();
+		if !text.is_empty() {
+			let aside = looking && text.chars().count() <= ASIDE;
+			if aside && self.answers() {
+				return;
+			}
+			// What it was about to do gives way to what it found.
+			if self.aside {
+				*self = Self::default();
+			}
+			self.aside = aside;
+		}
+		// What is said again, usually in full after the last tool, is said
+		// once.
+		if text.contains(self.text.as_str()) || (retells(text, &self.text) && text.len() * 2 > self.text.len()) {
+			text.clone_into(&mut self.text);
+		} else if !self.text.contains(text) && !retells(text, &self.text) {
+			self.text.push_str("\n\n");
+			self.text.push_str(text);
+		}
+		for source in cited {
+			if !self.cited.contains(source) {
+				self.cited.push(source.clone());
+			}
+		}
+		self.touches_tax_or_investment |= touches_tax_or_investment;
+	}
+}
+
+/// Whether `later` says in other words what `earlier` said: of the longer
+/// words in the one that has fewer, nearly half are in the other too.
+fn retells(later: &str, earlier: &str) -> bool {
+	let words = |text: &str| -> HashSet<String> {
+		text.split(|letter: char| !letter.is_alphanumeric())
+			.filter(|word| word.chars().count() > 3)
+			.map(str::to_lowercase)
+			.collect()
+	};
+	let (later, earlier) = (words(later), words(earlier));
+	let fewer = later.len().min(earlier.len());
+	fewer >= 6 && later.intersection(&earlier).count() * 5 >= fewer * 2
 }
 
 /// Runs a turn for clients without streaming and returns only the
@@ -285,6 +432,7 @@ pub(in crate::api) async fn complete(
 	selection: &Selection,
 	messages: &[Value],
 	tools: &[Value],
+	choice: ToolChoice,
 ) -> Result<Completion, ApiError> {
 	let attempt = selection.metered().then(Uuid::new_v4);
 	if let Some(attempt) = attempt {
@@ -304,6 +452,7 @@ pub(in crate::api) async fn complete(
 		},
 		messages.to_vec(),
 		tools.to_vec(),
+		choice,
 	);
 	tokio::spawn(call).await.unwrap_or_else(|_| {
 		eprintln!("guide: a provider call stopped");
@@ -311,6 +460,7 @@ pub(in crate::api) async fn complete(
 	})
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn call_provider(
 	state: BackendState,
 	user_id: Id<AuthAccount>,
@@ -319,6 +469,7 @@ async fn call_provider(
 	selection: Selection,
 	messages: Vec<Value>,
 	tools: Vec<Value>,
+	choice: ToolChoice,
 ) -> Result<Completion, ApiError> {
 	let state = &state;
 	let transport = transport::for_state(state);
@@ -334,6 +485,7 @@ async fn call_provider(
 		},
 		&messages,
 		&tools,
+		choice,
 	)
 	.await;
 	let mut result = outcome.result;
@@ -421,7 +573,8 @@ pub async fn list_conversations(
 }
 
 /// The user and assistant messages of one conversation, oldest first. Tool
-/// traffic stays hidden; each reply carries the views its turn composed.
+/// traffic stays hidden, and what the guide said in one turn is one reply,
+/// with the views that turn composed.
 ///
 /// # Errors
 ///
@@ -438,27 +591,44 @@ pub async fn get_messages(
 	let mut visible = Vec::new();
 	let mut views: Vec<Value> = Vec::new();
 	let mut view_calls: Vec<String> = Vec::new();
+	let mut said = Said::default();
 	for message in &messages {
 		match message.role.as_str() {
 			"user" => {
 				views.clear();
 				view_calls.clear();
+				said = Said::default();
 				visible.push(message_json(message, None));
 			}
 			"assistant" => {
-				if let Some(raw) = &message.tool_calls_json
-					&& let Ok(Value::Array(calls)) = serde_json::from_str::<Value>(raw)
-				{
-					for call in calls {
-						let name = call["function"]["name"].as_str().unwrap_or("");
-						if let (true, Some(call_id)) = (views::VIEW_TOOL_NAMES.contains(&name), call["id"].as_str()) {
-							view_calls.push(call_id.to_owned());
-						}
+				let calls: Vec<Value> = message
+					.tool_calls_json
+					.as_deref()
+					.and_then(|raw| serde_json::from_str(raw).ok())
+					.unwrap_or_default();
+				let names = calls.iter().map(|call| call["function"]["name"].as_str().unwrap_or(""));
+				for (call, name) in calls.iter().zip(names.clone()) {
+					if let (true, Some(call_id)) = (views::VIEW_TOOL_NAMES.contains(&name), call["id"].as_str()) {
+						view_calls.push(call_id.to_owned());
 					}
 				}
-				if !message.content.is_empty() {
+				// The reply so far makes way for the longer one.
+				if !said.text.is_empty() {
+					visible.pop();
+				}
+				let cited: Vec<Value> = message
+					.citations_json
+					.as_deref()
+					.and_then(|raw| serde_json::from_str(raw).ok())
+					.unwrap_or_default();
+				said.add(&message.content, &cited, message.touches_tax_or_investment, looks_up(names));
+				if !said.text.is_empty() {
 					let views_json = (!views.is_empty()).then(|| Value::Array(views.clone()).to_string());
-					visible.push(message_json(message, views_json));
+					let mut reply = message_json(message, views_json);
+					reply["content"] = json!(said.text);
+					reply["citationsJson"] = json!((!said.cited.is_empty()).then(|| Value::Array(said.cited.clone()).to_string()));
+					reply["touchesTaxOrInvestment"] = json!(said.touches_tax_or_investment);
+					visible.push(reply);
 				}
 			}
 			"tool" => {

@@ -89,6 +89,16 @@ pub(crate) fn navigation_row(
 	route: impl Into<Route>,
 ) -> Element {
 	navigation_row_inner(navigation, label.into(), route.into())
+		.child(calm::row_rule(calm::Rule::Light))
+}
+
+/// The last [`navigation_row`] in a frame, which already ends in a line.
+pub(crate) fn last_navigation_row(
+	navigation: &Navigation,
+	label: impl Into<String>,
+	route: impl Into<Route>,
+) -> Element {
+	navigation_row_inner(navigation, label.into(), route.into())
 }
 
 #[inline(never)]
@@ -107,7 +117,7 @@ fn navigation_row_inner(navigation: &Navigation, label: String, route: Route) ->
 		Route::Imagine(_) => Some((Icon::ArrowRight, crate::theme::GRAPE)),
 		Route::Invoices(_) => Some((Icon::Books, crate::theme::INDIGO)),
 		Route::CutSpending(_) => Some((Icon::Reflect, crate::theme::MINT)),
-		Route::Dashboards(_) => Some((Icon::Plan, crate::theme::MAGENTA)),
+		Route::Dashboards(_) => Some((Icon::Dashboard, crate::theme::MAGENTA)),
 		Route::FinesAndFees(_) => Some((Icon::Alert, crate::theme::SLATE)),
 		Route::Payees(_) => Some((Icon::Accounts, crate::theme::TEAL)),
 		Route::Rules(_) => Some((Icon::Check, crate::theme::INDIGO)),
@@ -118,7 +128,6 @@ fn navigation_row_inner(navigation: &Navigation, label: String, route: Route) ->
 		.role(Role::Link)
 		.test_id("budget-nav-link")
 		.class("min-h-11 flex-row items-center justify-between gap-3 py-2")
-		.child(calm::row_rule(calm::Rule::Light))
 		.children(mark.map(|(icon, hue)| {
 			View()
 				.aria_hidden(true)

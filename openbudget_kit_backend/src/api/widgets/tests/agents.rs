@@ -15,6 +15,7 @@ use crate::api::guide::testing::ScriptedTransport;
 use crate::api::guide::testing::text_response;
 use crate::api::guide::testing::tool_response;
 use crate::api::guide::transport;
+use crate::api::guide::turn::MAX_MODEL_CALLS;
 use crate::api::state::Reach;
 use crate::api::state::as_connection;
 use crate::mcp::AccessLevel;
@@ -62,6 +63,109 @@ impl Home {
 	async fn mine(&self, level: AccessLevel, name: &str, args: Value) -> Result<Value, ApiError> {
 		self.tool(self.world.owner.1, level, name, args).await
 	}
+}
+
+/// Saying that a widget is there shows none. The model is told so once, and
+/// the person reads only the reply that has one.
+#[test]
+fn a_widget_that_was_only_spoken_of_is_asked_for() {
+	big_stack(async || {
+		let (home, _) = super::compose::home(&[]).await;
+		let script = home.script(vec![
+			tool_response("list_envelopes", &json!({}), "call_1"),
+			text_response("I've set up a quick-add for you."),
+			tool_response("show_widget", &json!({"widget": "quick-add"}), "call_2"),
+			text_response("Choose an envelope and press the button."),
+		]);
+		let reply = home.chat("I just spent 12.40", Value::Null).await;
+		assert_eq!(reply["text"], "Choose an envelope and press the button.");
+		assert!(reply["viewsJson"].is_string());
+		let told = script.recorded()[2].raw_body.clone();
+		assert!(told.contains("The person has not seen that reply."));
+
+		// Words that only mention one are taken as they are the second time.
+		let script = home.script(vec![
+			text_response("A widget is a small tool."),
+			text_response("A widget is a small tool."),
+		]);
+		let reply = home.chat("What is a widget?", Value::Null).await;
+		assert_eq!(reply["text"], "A widget is a small tool.");
+		assert_eq!(script.recorded().len(), 2);
+	});
+}
+
+/// A model that answers beside a tool call, and answers again in other words
+/// after it, has said it once.
+#[test]
+fn an_answer_given_twice_is_read_once() {
+	big_stack(async || {
+		let (home, _) = super::compose::home(&[]).await;
+		let mut early = tool_response("offer_screens", &json!({"screens": ["accounts"]}), "call_1");
+		early["choices"][0]["message"]["content"] = json!(
+			"I can't build that one: a credit score isn't in your budget data, and nothing here \
+			 reads one. I can show your accounts or what you owe instead."
+		);
+		let again = "I can't make a credit score widget: OpenBudget holds no credit score for you. \
+		             Your accounts show what you owe.";
+		home.script(vec![early, text_response(again)]);
+		let reply = home.chat("Show my credit score", Value::Null).await;
+		assert_eq!(reply["text"], again);
+	});
+}
+
+/// What a model says it is about to look up is not part of its answer.
+#[test]
+fn a_reply_leaves_out_what_the_model_was_about_to_do() {
+	big_stack(async || {
+		let (home, _) = super::compose::home(&[]).await;
+		let mut looks = tool_response("list_envelopes", &json!({}), "call_1");
+		looks["choices"][0]["message"]["content"] = json!("I'll look at your envelopes.");
+		home.script(vec![looks, text_response("Food is over.")]);
+		let reply = home.chat("What is over?", Value::Null).await;
+		assert_eq!(reply["text"], "Food is over.");
+		let kept = home
+			.ok(
+				"/agent/getMessages",
+				json!({"conversationId": reply["conversationId"]}),
+			)
+			.await;
+		let said: Vec<&Value> = kept
+			.as_array()
+			.unwrap()
+			.iter()
+			.map(|message| &message["content"])
+			.collect();
+		assert_eq!(said, ["What is over?", "Food is over."]);
+	});
+}
+
+/// A builder that does not answer has been waited for once. The guide says
+/// so instead of having the person wait again.
+#[test]
+fn a_builder_that_does_not_answer_is_asked_once_a_turn() {
+	big_stack(async || {
+		let (home, _) = super::compose::home(&[]).await;
+		let make = |id: &str| tool_response("make_widget", &json!({"request": "A tracker"}), id);
+		let script = home.script(vec![
+			make("call_1"),
+			json!({"choices": []}),
+			make("call_2"),
+			text_response("It could not be made just now. Ask me again in a moment."),
+		]);
+		let reply = home.chat("Make me a tracker", Value::Null).await;
+		assert_eq!(
+			reply["text"],
+			"It could not be made just now. Ask me again in a moment."
+		);
+		assert!(reply["viewsJson"].is_null());
+		let sent = script.recorded();
+		assert_eq!(sent.len(), 4, "the builder is not asked a second time");
+		let heard = sent[3].body["messages"].as_array().unwrap().last().unwrap()["content"]
+			.as_str()
+			.unwrap()
+			.to_owned();
+		assert!(heard.contains("notMade"), "{heard}");
+	});
 }
 
 #[test]
@@ -141,6 +245,209 @@ fn the_guide_makes_a_widget_under_its_reply_and_changes_it_when_asked() {
 		// Nothing was kept, and nothing was changed.
 		let db = &home.world.state.db;
 		assert_eq!(Widget::query().count(db).await.unwrap(), 0);
+	});
+}
+
+/// The views under a reply.
+fn views(reply: &Value) -> Value {
+	serde_json::from_str(reply["viewsJson"].as_str().unwrap_or("[]")).unwrap()
+}
+
+#[test]
+fn a_ready_made_widget_opens_on_what_was_asked_about_without_another_ai_call() {
+	big_stack(async || {
+		let (home, _) = super::compose::home(&[]).await;
+		let mut changed = json!(Starter::find("envelope-history").unwrap().spec());
+		changed["title"] = json!("Food each month");
+		let script = home.script(vec![
+			tool_response(
+				"show_widget",
+				&json!({"widget": "envelope-history", "about": ["food", "Holidays"]}),
+				"call_1",
+			),
+			text_response("A little more than you used to."),
+			tool_response(
+				"make_widget",
+				&json!({"request": "Call it Food each month", "change": true}),
+				"call_2",
+			),
+			text_response(&changed.to_string()),
+			text_response("Renamed."),
+		]);
+		let first = home.chat("Am I spending more on food?", Value::Null).await;
+		let view = &views(&first)[0];
+		assert_eq!(view["dataset"], "widget");
+		assert_eq!(view["settings"], json!({"pot": home.id("Food")}));
+		assert_eq!(view["permissions"]["reads"], json!(["envelopeMonths"]));
+		let sent = script.recorded();
+		assert_eq!(sent.len(), 2, "nothing but the guide itself was asked");
+		let heard = sent[1].body["messages"].as_array().unwrap().last().unwrap()["content"]
+			.as_str()
+			.unwrap()
+			.to_owned();
+		let heard: Value = serde_json::from_str(&heard).unwrap();
+		assert_eq!(heard["notInThisBudget"], json!(["Holidays"]));
+
+		// The app reads it on the envelope that was asked about, and a change
+		// stays on it.
+		let args =
+			json!({"entityId": home.budget(), "spec": view["spec"], "settings": view["settings"]});
+		let figures = home.ok("/widget/getFigures", args).await;
+		assert_eq!(figures["data"]["settings"]["pot"]["name"], "Food");
+		let second = home
+			.chat("Rename it", first["conversationId"].clone())
+			.await;
+		let view = &views(&second)[0];
+		assert_eq!(view["spec"]["title"], "Food each month");
+		assert_eq!(view["settings"], json!({"pot": home.id("Food")}));
+	});
+}
+
+/// A model can write part of its answer beside a tool call and the rest
+/// after it. The person reads one reply, now and when they come back.
+#[test]
+fn what_the_guide_says_around_its_tools_is_one_reply() {
+	big_stack(async || {
+		let (home, _) = super::compose::home(&[]).await;
+		let shows = |id: &str, words: &str| {
+			let mut reply = tool_response("show_widget", &json!({"widget": "net-worth"}), id);
+			reply["choices"][0]["message"]["content"] = json!(words);
+			reply
+		};
+		let script = home.script(vec![
+			shows("call_1", "You have more than last month."),
+			text_response(
+				"The widget shows the whole year.[^made-up]\n\n[^made-up]: Net worth, read today.",
+			),
+			// Said again in full, so it is there once.
+			shows("call_2", "Here it is."),
+			text_response("Here it is. It covers a year."),
+			// Not a word after the widget, nor before it.
+			shows("call_3", ""),
+			text_response(""),
+		]);
+		let first = home.chat("How is my net worth?", Value::Null).await;
+		let conversation = first["conversationId"].clone();
+		let second = home.chat("Again?", conversation.clone()).await;
+		let third = home.chat("Once more", conversation.clone()).await;
+		assert_eq!(
+			first["text"],
+			"You have more than last month.\n\nThe widget shows the whole year."
+		);
+		assert_eq!(second["text"], "Here it is. It covers a year.");
+		assert_eq!(
+			third["text"],
+			json!(Starter::find("net-worth").unwrap().summary())
+		);
+
+		let kept = home
+			.ok(
+				"/agent/getMessages",
+				json!({"conversationId": conversation}),
+			)
+			.await;
+		let replies: Vec<&Value> = kept
+			.as_array()
+			.unwrap()
+			.iter()
+			.filter(|message| message["role"] == "assistant")
+			.collect();
+		assert_eq!(replies.len(), 3, "{kept}");
+		for (reply, live) in replies.into_iter().zip([&first, &second, &third]) {
+			assert_eq!(reply["content"], live["text"]);
+			assert_eq!(views(reply), views(live));
+			assert_eq!(views(live).as_array().unwrap().len(), 1);
+		}
+		let calls = script.recorded();
+		assert!(calls.iter().all(|call| call.body["tool_choice"] == "auto"));
+	});
+}
+
+#[test]
+fn a_guide_that_keeps_calling_tools_has_to_answer_in_the_end() {
+	big_stack(async || {
+		let (home, _) = super::compose::home(&[]).await;
+		let looks = tool_response(
+			"list_envelopes",
+			&json!({"entityId": home.budget()}),
+			"call_1",
+		);
+		let mut replies = vec![looks; MAX_MODEL_CALLS - 1];
+		replies.push(text_response("Nothing is overspent."));
+		let script = home.script(replies);
+		let reply = home.chat("What went over?", Value::Null).await;
+		assert_eq!(reply["text"], "Nothing is overspent.");
+		let last = script.recorded().pop().unwrap().body;
+		assert_eq!(last["tool_choice"], "none");
+		assert!(
+			last["tools"].is_array(),
+			"the provider keeps what it cached"
+		);
+	});
+}
+
+#[test]
+fn what_someone_said_is_filled_in_and_changes_nothing() {
+	big_stack(async || {
+		let (home, _) = super::compose::home(&[]).await;
+		home.script(vec![
+			tool_response(
+				"show_widget",
+				&json!({
+					"widget": "quick-add", "about": ["Food", "Card"],
+					"fill": {"price": 12.4, "shop": "Tesco", "account": "x"},
+				}),
+				"call_1",
+			),
+			text_response("Check it and add it."),
+		]);
+		let reply = home.chat("I spent 12.40 at Tesco", Value::Null).await;
+		let view = &views(&reply)[0];
+		let source = view["spec"]["source"].as_str().unwrap();
+		assert!(
+			source.contains("<Var name=\"price\" value={12.4} />"),
+			"{source}"
+		);
+		assert!(
+			source.contains("<Var name=\"shop\" value={\"Tesco\"} />"),
+			"{source}"
+		);
+		assert_eq!(
+			view["settings"],
+			json!({"pot": home.id("Food"), "account": home.id("Card")})
+		);
+		assert_eq!(home.pot("Food").await, (30_000, -5_025));
+	});
+}
+
+#[test]
+fn screens_are_offered_by_name_and_no_other() {
+	big_stack(async || {
+		let (home, _) = super::compose::home(&[]).await;
+		let script = home.script(vec![
+			tool_response(
+				"offer_screens",
+				&json!({"screens": ["https://evil.example"]}),
+				"call_1",
+			),
+			tool_response(
+				"offer_screens",
+				&json!({"screens": ["fines", "fines"]}),
+				"call_2",
+			),
+			text_response("It goes there."),
+		]);
+		let reply = home
+			.chat("Where do I put a parking ticket?", Value::Null)
+			.await;
+		assert!(script.recorded()[1].raw_body.contains("no such screen"));
+		assert_eq!(
+			views(&reply),
+			json!([{
+				"version": 1, "dataset": "app_screens", "source": {"type": "app", "entityId": home.budget()},
+				"screens": ["fines"], "documentTrust": "model",
+			}])
+		);
 	});
 }
 

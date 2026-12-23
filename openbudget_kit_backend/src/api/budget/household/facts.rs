@@ -39,6 +39,9 @@ use crate::api::codec::ApiError;
 pub(in crate::api::budget) struct MonthFlows {
 	/// Unassigned inflows, excluding FX revaluation.
 	pub(in crate::api::budget) income_minor: i64,
+	/// The part of `income_minor` that was already in an account when it was
+	/// added.
+	pub(in crate::api::budget) starting_minor: i64,
 	/// Unassigned outflows (negative), excluding FX revaluation.
 	pub(in crate::api::budget) uncategorized_minor: i64,
 	/// Net FX revaluation.
@@ -269,6 +272,9 @@ async fn totals(conn: &impl Read, rows: Rows<'_>) -> Result<HashMap<Uuid, Totals
 			slot.fx_difference_minor = checked_add(slot.fx_difference_minor, net, "FX difference")?;
 		} else {
 			slot.income_minor = checked_add(slot.income_minor, inflow, "Income")?;
+			if kind == "openingBalance" {
+				slot.starting_minor = checked_add(slot.starting_minor, inflow, "Starting balances")?;
+			}
 			slot.uncategorized_minor =
 				checked_add(slot.uncategorized_minor, outflow, "Uncategorised flow")?;
 		}

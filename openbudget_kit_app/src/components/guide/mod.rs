@@ -5,6 +5,7 @@
 pub(crate) mod cited;
 pub(crate) mod failure;
 pub(crate) mod mask;
+pub(crate) mod prose;
 pub(crate) mod provider;
 pub(crate) mod sources;
 pub(crate) mod turns;

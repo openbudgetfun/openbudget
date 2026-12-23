@@ -301,7 +301,7 @@ async fn summaries_match_single_month_base_amounts() {
 		let v =
 			p.b.write("budget", "getMonth", json!({"entityId":p.b.e.id,"month":m}))
 				.await;
-		assert_eq!(rows[i].as_object().unwrap().len(), 10);
+		assert_eq!(rows[i].as_object().unwrap().len(), 11);
 		for (key, value) in rows[i].as_object().unwrap() {
 			assert_eq!(value, &v["summary"][key], "{m} {key}");
 		}
@@ -316,6 +316,7 @@ async fn summaries_match_single_month_base_amounts() {
 		("availableMinor", [-11250, 15000, 18000]),
 		("uncategorizedMinor", [0; 3]),
 		("fxDifferenceMinor", [0; 3]),
+		("startingMinor", [0; 3]),
 	] {
 		assert_eq!(values(&rows, k), json!(want), "{k}");
 	}
@@ -360,6 +361,29 @@ async fn summaries_endpoint() {
 	let typed = serde_json::from_value::<Vec<openbudget_api::BudgetSummary>>(rows.clone()).unwrap();
 	assert_eq!(values(&rows, "month"), json!([202606, 202607, 202608]));
 	assert_eq!(typed[0].ready_to_assign_minor, 38500);
+}
+
+/// What an account already held, or already owed, when it was added was
+/// neither earned nor spent that month.
+#[tokio::test]
+async fn a_balance_an_account_came_with_is_neither_income_nor_spending() {
+	let p = Plan::new().await;
+	for minor in [1_000, -300] {
+		let mut opening = p.post(&p.a, "2026-06-03", &[(2, minor)]).await;
+		opening.kind = "openingBalance".into();
+		opening.save(p.b.db()).await.unwrap();
+	}
+	p.post(&p.a, "2026-06-04", &[(2, 50)]).await;
+	p.post(&p.a, "2026-06-05", &[(2, -20)]).await;
+	let month = json!({"fromMonth":202606,"toMonth":202606,"grouping":"envelope","byMonth":true});
+	let months = p.b.read("monthSummaries", month.clone()).await;
+	assert_eq!(values(&months, "incomeMinor"), json!([1_050]));
+	assert_eq!(values(&months, "startingMinor"), json!([1_000]));
+	let typed = serde_json::from_value::<Vec<openbudget_api::BudgetSummary>>(months).unwrap();
+	assert_eq!(typed[0].earned_minor(), 50);
+	let spending = p.b.read("spending", month).await;
+	assert_eq!(values(&spending, "outflowMinor"), json!([-20]));
+	assert_eq!(values(&spending, "inflowMinor"), json!([50]));
 }
 
 #[tokio::test]

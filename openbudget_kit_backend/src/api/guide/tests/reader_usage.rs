@@ -517,6 +517,7 @@ fn answer(status: u16, body: &Value) -> ProviderResponse {
 	ProviderResponse {
 		status,
 		body: serde_json::to_vec(body).expect("json"),
+		retry_after: None,
 	}
 }
 
@@ -623,7 +624,7 @@ async fn provider_failure_releases_the_chat_hold_without_creating_a_charge() {
 	let (r, token, entity) = chatter().await;
 	r.subscribe(r.now - Duration::days(1)).await;
 	r.leave(1).await;
-	hooked(&r.state, Box::new(|_| Box::pin(async { ProviderResponse { status: 502, body: Vec::new() } })));
+	hooked(&r.state, Box::new(|_| Box::pin(async { ProviderResponse { status: 502, body: Vec::new(), retry_after: None } })));
 	let (status, body) = chat(&r, &token, &entity, "Try chat.").await;
 	assert_eq!(status, axum::http::StatusCode::BAD_GATEWAY, "{body}");
 	assert_eq!(body["code"], "AgentProviderException");
@@ -691,6 +692,7 @@ async fn a_numerically_impossible_provider_report_does_not_credit_the_allowance(
 				ProviderResponse {
 					status: 200,
 					body: br#"{"choices":[{"message":{"content":"Done"}}],"usage":{"prompt_tokens":1000,"completion_tokens":8000000000000}}"#.to_vec(),
+					retry_after: None,
 				}
 			})
 		}),
@@ -714,7 +716,7 @@ async fn missing_hold_during_cleanup(successful_reply: bool) {
 				if successful_reply {
 					answer(200, &reply(json!("Done.")))
 				} else {
-					ProviderResponse { status: 502, body: Vec::new() }
+					ProviderResponse { status: 502, body: Vec::new(), retry_after: None }
 				}
 			})
 		}),

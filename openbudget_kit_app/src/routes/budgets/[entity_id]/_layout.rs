@@ -54,20 +54,12 @@ pub fn Layout(route: &Route, navigation: &Navigation, children: Children) -> Ele
 			| Route::RecurringCalendar(_)
 			| Route::JournalBank(_)
 	);
-	if !reads_accounts
-		&& crate::navigation::full_sidebar_width()
-		&& !session.sidebar_collapsed.get()
-	{
-		accounts.ensure(&session, navigation, &entity_id);
-		if live::observe(
-			&entity_id,
-			&session.generation(),
-			Area::Accounts,
-			accounts.is_loading(),
-		) == LiveUpdate::Refresh
-		{
-			accounts.refresh(&session, &entity_id);
+	if !reads_accounts {
+		if crate::navigation::full_sidebar_width() && !session.sidebar_collapsed.get() {
+			accounts.ensure(&session, navigation, &entity_id);
 		}
+		// Also where no sidebar shows them, for the screen that does next.
+		accounts.keep_up(&session, &entity_id);
 	}
 
 	Shell {

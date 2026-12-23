@@ -33,7 +33,7 @@ const SETTINGS: &str = r#"## Settings
 
 A setting is something the person picks from their own budget, so that the widget works in anyone's. Each has a `name`, a `label` to ask with, and a `kind`:
 
-- `envelope`, `group` and `account` are picked from the budget. The document reads `settings.pot.name` to show it and `settings.pot.id` in an action's value. A query is narrowed to it with its name after a dollar sign: `{"from": "envelopes", "envelope": "$pot"}`.
+- `envelope`, `group` and `account` are picked from the budget. The document reads `settings.pot.name` to show it and `settings.pot.id` in an action's value. A query is narrowed to it with its name after a dollar sign: `{"from": "envelopes", "envelope": "$pot"}`. The person can change the pick at any time. Until they do, the widget opens on the first one there is and a second setting of the same kind on the next, so when the request says what it is for, say in `default` what to look for in the names, most fitting first: `"default": "groceries, food, supermarket"`. For a savings goal it is `"default": "goal"`, which opens on an envelope that has one. When a button changes the budget and none of the words fits, the person is asked before the widget opens, so go from the narrow to the wide: a coffee is `"default": "coffee, cafe, eating out, food"`, and the account it is paid from `"default": "current, checking"`.
 - `amount`, `number` and `text` are typed. Each can have a `default`. An amount is in whole currency units, such as 250.
 - `choice` is one of its `choices`, a list of texts, with one of them as its `default`.
 
@@ -45,9 +45,11 @@ const RULES: &str = r#"## How a widget behaves
 - Amounts from queries are in the budget's own currency: show them with `format="money"` or `money()`, and never write a currency symbol.
 - A button that changes the budget sends one of the actions above. The app then shows the person what would change, in its own words, and does it only when they confirm. So a button's label says what it asks for, such as `Move it`, and never that it is done.
 - Inputs on their own change nothing. Use them for a what-if, or to fill in what a button sends.
+- A chart of names, such as envelopes or shops, takes `type="rows"`: names do not fit under upright bars on a phone. `bar`, `line` and `area` are for months and days.
 - There may be no rows yet, so give `<Each>` its `empty` text and hide a chart of nothing with `<Show when={len(rows) > 0}>`.
 - A row from `envelopes` with `$pot` is still a list of one: read it with `<Let name="pot" value={rows[0]} />`.
 - It draws at most ELEMENTS elements, on a phone or a wide screen, among other widgets. Give `<Each>` a `limit` of 8 or so, and use `<Tabs>` or `<Details>` for the rest.
+- Text in quotes is shown as it is, braces too. Join words and figures in a formula: `caption={"From " + money(start)}`.
 - The app shows the title above the widget, so do not repeat it.
 - Say what the figures are. Do not tell the person what they should do with their money, and do not promise a result: this is their own data, not advice.
 - No links, no images, no contact details, and nothing that asks for a password or for card or bank details.

@@ -62,9 +62,18 @@ pub struct Setting {
 	pub choices: Vec<String>,
 	/// The starting value of an `amount`, `number`, `text` or `choice`. An
 	/// amount is in whole currency units, such as 250.
+	///
+	/// A row of the budget starts on the first whose name has one of these
+	/// words, tried in order and split by commas: `food, groceries`. An
+	/// envelope can start on [`WITH_GOAL`] instead. It is only a start, so
+	/// one that finds nothing starts on the first there is.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub default: Option<serde_json::Value>,
 }
+
+/// The `default` of an `envelope` setting that starts on the first envelope
+/// with a goal.
+pub const WITH_GOAL: &str = "goal";
 
 /// What a [`Setting`] holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]

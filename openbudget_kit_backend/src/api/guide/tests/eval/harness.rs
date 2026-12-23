@@ -311,7 +311,7 @@ impl GuideTransport for RecordingTransport {
 		} else {
 			record.failure = Some(format!("HTTP {status}"));
 		}
-		Ok(ProviderResponse { status, body: bytes })
+		Ok(ProviderResponse { status, body: bytes, retry_after: None })
 	}
 }
 

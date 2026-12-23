@@ -375,6 +375,18 @@ pub struct BudgetSummary {
 	pub assigned_in_future_minor: i64,
 	#[serde(default)]
 	pub overspent_last_month_minor: i64,
+	/// The part of `income_minor` that was already in an account when it was
+	/// added.
+	#[serde(default)]
+	pub starting_minor: i64,
+}
+
+impl BudgetSummary {
+	/// What came in during the month, without the balances that accounts
+	/// already had when they were added.
+	pub fn earned_minor(&self) -> i64 {
+		self.income_minor.saturating_sub(self.starting_minor)
+	}
 }
 
 /// The grouping names accepted by the spending report API.

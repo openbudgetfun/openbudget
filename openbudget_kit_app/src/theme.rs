@@ -561,7 +561,9 @@ pub(crate) fn budget_chrome_css() -> String {
 		 [data-testid=jot-toast]{{animation:plan-expire 0s 9s both}}
 		 [data-testid=gallery-look-clip]{{-webkit-mask-image:linear-gradient(to bottom,#000 calc(100% - 32px),transparent);mask-image:linear-gradient(to bottom,#000 calc(100% - 32px),transparent)}}
 		 [data-testid=gallery-fade]{{display:none}}
-		 [data-lk-root] [data-testid=widget-loud]{{box-shadow:3px 3px 0 var(--budget-lift)}}
+		 [data-testid=widget-notice][data-passing]{{animation:plan-expire 0s 9s both}}
+		 [data-testid=widget-notice]:is(:hover,:focus-within){{animation-play-state:paused}}
+		 [data-lk-root] select{{appearance:none;padding-right:2.25rem;background-repeat:no-repeat;background-size:6px 6px;background-image:linear-gradient(45deg,transparent 50%,currentColor 50%),linear-gradient(135deg,currentColor 50%,transparent 50%);background-position:right 19px center,right 13px center}}
 		 [data-testid=jot-toast]:is(:hover,:focus-within){{animation-play-state:paused}}
 		 [data-lk-root] ::placeholder{{color:var(--budget-placeholder);opacity:1;font-weight:400}}
 		 [data-lk-root] textarea{{resize:none}}
@@ -615,7 +617,7 @@ pub(crate) fn budget_chrome_css() -> String {
 		 @media(max-width:899px){{
 		   [data-testid^=register-row-]{{touch-action:pan-y}}
 		 }}
-		 [data-testid^=register-row-] input[type=checkbox]{{
+		 :is([data-testid^=register-row-],[data-testid=widget-canvas]) input[type=checkbox]{{
 		   color-scheme:light dark;accent-color:var(--budget-focus)
 		 }}
 		 @media(prefers-reduced-motion:reduce){{

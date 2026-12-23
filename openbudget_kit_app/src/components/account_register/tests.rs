@@ -592,6 +592,18 @@ async fn phone_save_stays_in_the_viewport_when_the_keypad_opens_and_closes() {
 				assert!(payee.frame.y < height / 3.0, "{:?}", payee.frame);
 				// The field's focus brings up a Done bar on a native phone,
 				// which puts the system keyboard away.
+				let parts = |tester: &WidgetTester| {
+					let surface = tester.surface();
+					let mut pending: Vec<_> = surface.root().into_iter().collect();
+					while let Some(id) = pending.pop() {
+						if surface.props(id).test_id() == Some("register-add-sheet-panel") {
+							return surface.children(id).to_vec();
+						}
+						pending.extend(surface.children(id).iter().copied());
+					}
+					panic!("no sheet");
+				};
+				let before = parts(&tester);
 				let surface = tester.surface();
 				let mut pending: Vec<_> = surface.root().into_iter().collect();
 				while let Some(id) = pending.pop() {
@@ -604,6 +616,9 @@ async fn phone_save_stays_in_the_viewport_when_the_keypad_opens_and_closes() {
 					pending.extend(surface.children(id).iter().copied());
 				}
 				tester.pump();
+				// Nothing in the sheet moves for it: a field that moves loses
+				// the keyboard it just opened.
+				assert_eq!(parts(&tester), before);
 				let done = Finder::test_id("sheet-done");
 				assert_eq!(
 					tester.query(&done).unwrap().is_some(),

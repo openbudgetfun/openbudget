@@ -24,11 +24,13 @@ use openbudget_money::format_minor_units;
 use openbudget_widgets::Choices;
 use openbudget_widgets::Figures;
 use openbudget_widgets::MovementKind;
+use openbudget_widgets::MovementOrder;
 use openbudget_widgets::Query;
 use openbudget_widgets::Row;
 use openbudget_widgets::Setting;
 use openbudget_widgets::SettingKind;
 use openbudget_widgets::SpendingBy;
+use openbudget_widgets::WITH_GOAL;
 use openbudget_widgets::WhichAccounts;
 use openbudget_widgets::WhichEnvelopes;
 use openbudget_widgets::WidgetSpec;
@@ -69,6 +71,8 @@ pub struct Reader<'a> {
 	role: String,
 	today: NaiveDate,
 	months: HashMap<i32, BudgetMonthResponse>,
+	/// The first month with anything in the budget, once looked up.
+	began: Option<i32>,
 	accounts: Option<Vec<AccountWire>>,
 	recurring: Option<Vec<RecurringWire>>,
 	/// Each query already answered, by itself and the rows it was narrowed to.
@@ -146,6 +150,7 @@ impl<'a> Reader<'a> {
 			role,
 			today,
 			months: HashMap::new(),
+			began: None,
 			accounts: None,
 			recurring: None,
 			answers: HashMap::new(),
@@ -264,9 +269,97 @@ impl<'a> Reader<'a> {
 		})
 	}
 
+	/// The settings of `spec` that `names` answer: each envelope, group or
+	/// account setting takes the first name the budget has one for. The
+	/// second list holds the names that are neither.
+	///
+	/// # Errors
+	///
+	/// When the budget cannot be read.
+	pub async fn named(
+		&mut self,
+		spec: &WidgetSpec,
+		names: &[String],
+	) -> Result<(Choices, Vec<String>)> {
+		let mut choices = Choices::new();
+		let mut known = vec![false; names.len()];
+		let mut taken: Vec<String> = Vec::new();
+		let kinds: Vec<_> = spec
+			.settings
+			.iter()
+			.filter(|setting| setting.kind.is_row())
+			.collect();
+		if kinds.is_empty() || names.is_empty() {
+			return Ok((choices, Vec::new()));
+		}
+		for setting in kinds {
+			let rows = self.rows(setting.kind).await?;
+			for (name, known) in names.iter().zip(&mut known) {
+				let Some(row) = row_called(&rows, name) else {
+					continue;
+				};
+				*known = true;
+				if !choices.contains_key(&setting.name) && !taken.contains(&row.id) {
+					choices.insert(setting.name.clone(), json!(row.id));
+					taken.push(row.id.clone());
+				}
+			}
+		}
+		let unknown = names
+			.iter()
+			.zip(known)
+			.filter(|(_, known)| !known)
+			.map(|(name, _)| name.clone())
+			.collect();
+		Ok((choices, unknown))
+	}
+
+	/// Where a setting nobody has chosen starts: on what its `default` looks
+	/// for, and never on a row another setting is on, since moving money from
+	/// an envelope to itself, say, shows nothing. `taken` are those rows. The
+	/// second part says whether that is a guess: there are several, and
+	/// nothing points to one.
+	async fn start(
+		&mut self,
+		setting: &Setting,
+		rows: &[Row],
+		taken: &[String],
+	) -> Result<(Option<Row>, bool)> {
+		let sought = setting.default.as_ref().and_then(Value::as_str);
+		let free: Vec<&Row> = rows.iter().filter(|row| !taken.contains(&row.id)).collect();
+		let found = match sought {
+			Some(WITH_GOAL) if setting.kind == SettingKind::Envelope => {
+				let month = self.month(month_key_of(self.today)).await?;
+				free.iter().find(|row| {
+					month
+						.envelopes
+						.iter()
+						.any(|pot| pot.goal.is_some() && pot.envelope.id == row.id)
+				})
+			}
+			Some(words) => words
+				.split(',')
+				.map(|word| word.trim().to_lowercase())
+				.filter(|word| !word.is_empty())
+				.find_map(|word| {
+					free.iter()
+						.find(|row| row.name.to_lowercase().contains(&word))
+				}),
+			None => None,
+		};
+		let guessed = found.is_none() && rows.len() > 1;
+		let row = found
+			.or_else(|| free.first())
+			.copied()
+			.or_else(|| rows.first());
+		Ok((row.cloned(), guessed))
+	}
+
 	/// Everything `spec`'s document reads, with what the person chose. A
 	/// setting they have not chosen, or whose row is gone, starts on the
-	/// first there is.
+	/// first there is that no other setting is on. In a widget that changes
+	/// the budget that would put money where nobody said, so it is left for
+	/// them to answer.
 	///
 	/// # Errors
 	///
@@ -276,6 +369,15 @@ impl<'a> Reader<'a> {
 		let mut shown = Map::new();
 		let mut options: BTreeMap<String, Vec<Row>> = BTreeMap::new();
 		let mut missing = None;
+		let mut unanswered = Vec::new();
+		// What the person chose, so that a setting before it does not start
+		// on the same row.
+		let mut taken: Vec<String> = spec
+			.settings
+			.iter()
+			.filter(|setting| setting.kind.is_row())
+			.filter_map(|setting| Some(chosen.get(&setting.name)?.as_str()?.to_owned()))
+			.collect();
 		for setting in &spec.settings {
 			if setting.kind.is_row() {
 				if !options.contains_key(setting.kind.name()) {
@@ -284,14 +386,18 @@ impl<'a> Reader<'a> {
 				}
 				let rows = &options[setting.kind.name()];
 				let wanted = chosen.get(&setting.name).and_then(Value::as_str);
-				let row = rows
-					.iter()
-					.find(|row| Some(row.id.as_str()) == wanted)
-					.or_else(|| rows.first());
-				if let Some(row) = row {
+				let (row, guessed) = match rows.iter().find(|row| Some(row.id.as_str()) == wanted) {
+					Some(row) => (Some(row.clone()), false),
+					None => self.start(setting, rows, &taken).await?,
+				};
+				if let Some(row) = &row {
+					taken.push(row.id.clone());
 					settings.insert(setting.name.clone(), json!(row.id));
 				} else if missing.is_none() {
 					missing = Some(setting.kind);
+				}
+				if guessed {
+					unanswered.push(setting.name.clone());
 				}
 				shown.insert(
 					setting.name.clone(),
@@ -309,12 +415,23 @@ impl<'a> Reader<'a> {
 			data.insert(name.clone(), answer);
 		}
 		data.insert("settings".to_owned(), Value::Object(shown));
+		if !unanswered.is_empty()
+			&& openbudget_widgets::server::permissions_of(spec)
+				.edits
+				.is_empty()
+		{
+			unanswered.clear();
+		}
+		for name in &unanswered {
+			settings.remove(name);
+		}
 		Ok(Figures {
 			currency_code: self.entity.base_currency_code.clone(),
 			data,
 			settings,
 			options,
 			missing,
+			unanswered,
 			can_edit: self.can_edit(),
 		})
 	}
@@ -384,6 +501,7 @@ impl<'a> Reader<'a> {
 				days,
 				limit,
 				show,
+				order,
 				envelope,
 				account,
 			} => {
@@ -391,6 +509,7 @@ impl<'a> Reader<'a> {
 					*days,
 					*limit,
 					*show,
+					*order,
 					chosen(envelope.as_ref()),
 					chosen(account.as_ref()),
 				)
@@ -405,6 +524,22 @@ impl<'a> Reader<'a> {
 			.first()
 			.copied()
 			.unwrap_or_else(|| month_key_of(self.today))
+	}
+
+	/// The last `count` months, oldest first, this one included, without
+	/// those before the budget began. An average would count them as months
+	/// in which nothing was spent.
+	async fn months_so_far(&mut self, count: u32) -> Result<Vec<i32>> {
+		let now = month_key_of(self.today);
+		let began = if let Some(began) = self.began {
+			began
+		} else {
+			let first = reports::widgets::first_month(self.state, self.entity.id).await?;
+			*self.began.insert(first.unwrap_or(now).min(now))
+		};
+		let mut months = last_months(self.today, count);
+		months.retain(|month| *month >= began);
+		Ok(months)
 	}
 
 	/// Money out in each month from `from` to `to`, as Reflect counts it.
@@ -438,8 +573,8 @@ impl<'a> Reader<'a> {
 			.copied()
 			.unwrap_or(0);
 		let first = first_day(key);
+		let next = first.checked_add_months(Months::new(1)).unwrap_or(first);
 		let days_left = if back == 0 {
-			let next = first.checked_add_months(Months::new(1)).unwrap_or(first);
 			(next - self.today).num_days()
 		} else {
 			0
@@ -448,7 +583,7 @@ impl<'a> Reader<'a> {
 		let plan = &month.summary.plan;
 		let (ready, income, assigned) = (
 			plan.ready_to_assign_minor,
-			plan.income_minor,
+			plan.earned_minor(),
 			plan.allocated_minor,
 		);
 		let (available, overspent) = (plan.available_minor, month.summary.overspent_cash_minor);
@@ -456,6 +591,7 @@ impl<'a> Reader<'a> {
 			"month": first.to_string(),
 			"today": self.today.to_string(),
 			"daysLeft": days_left,
+			"days": (next - first).num_days(),
 			"readyToAssign": self.amount(ready),
 			"income": self.amount(income),
 			"spent": self.amount(spent),
@@ -588,6 +724,8 @@ impl<'a> Reader<'a> {
 
 	async fn spending(&mut self, by: SpendingBy, months: u32, limit: u32) -> Result<Value> {
 		let now = month_key_of(self.today);
+		let counted = self.months_so_far(months).await?.len().max(1);
+		let counted = i64::try_from(counted).unwrap_or(1);
 		let args = json!({
 			"entityId": self.entity.id.to_string(),
 			"fromMonth": self.months_back(months.saturating_sub(1)),
@@ -637,7 +775,7 @@ impl<'a> Reader<'a> {
 				json!({
 					"name": name,
 					"spent": self.amount(spent),
-					"monthly": self.amount(spent / i64::from(months.max(1))),
+					"monthly": self.amount(spent / counted),
 					"share": share,
 					"transactions": transactions,
 				})
@@ -669,7 +807,7 @@ impl<'a> Reader<'a> {
 	}
 
 	async fn month_rows(&mut self, months: u32) -> Result<Value> {
-		let keys = last_months(self.today, months);
+		let keys = self.months_so_far(months).await?;
 		let (Some(from), Some(to)) = (keys.first().copied(), keys.last().copied()) else {
 			return Ok(json!([]));
 		};
@@ -682,9 +820,9 @@ impl<'a> Reader<'a> {
 				let spent = spent.get(&month.month).copied().unwrap_or(0);
 				json!({
 					"month": first_day(month.month).to_string(),
-					"income": self.amount(month.income_minor),
+					"income": self.amount(month.earned_minor()),
 					"spent": self.amount(spent),
-					"kept": self.amount(month.income_minor.saturating_sub(spent)),
+					"kept": self.amount(month.earned_minor().saturating_sub(spent)),
 					"assigned": self.amount(month.allocated_minor),
 				})
 			})
@@ -695,7 +833,7 @@ impl<'a> Reader<'a> {
 		let Some(envelope) = envelope else {
 			return Ok(json!([]));
 		};
-		let keys = last_months(self.today, months);
+		let keys = self.months_so_far(months).await?;
 		let envelope = parse_id::<Envelope>(&envelope, "envelope")?;
 		let balances =
 			reports::widgets::envelope(self.state, self.entity.id, envelope, &keys).await?;
@@ -714,7 +852,8 @@ impl<'a> Reader<'a> {
 	}
 
 	async fn net_worth(&mut self, months: u32) -> Result<Value> {
-		let from = first_day(self.months_back(months.saturating_sub(1)));
+		let from = self.months_so_far(months).await?;
+		let from = from.first().copied().map_or(self.today, first_day);
 		let history =
 			reports::widgets::worth(self.state, self.user, &self.entity, from, self.today).await?;
 		let minor = |point: &Value, key: &str| point[key].as_i64().unwrap_or(0);
@@ -742,6 +881,7 @@ impl<'a> Reader<'a> {
 		days: u32,
 		limit: u32,
 		show: MovementKind,
+		order: MovementOrder,
 		envelope: Option<String>,
 		account: Option<String>,
 	) -> Result<Value> {
@@ -756,14 +896,17 @@ impl<'a> Reader<'a> {
 			.checked_sub_days(Days::new(u64::from(days.saturating_sub(1))))
 			.unwrap_or(self.today);
 		let limit = limit as usize;
+		let largest = order == MovementOrder::Largest;
+		let full = |rows: &Vec<Value>| !largest && rows.len() == limit;
 		let mut query = json!({
 			"entityId": self.entity.id.to_string(),
 			"fromDate": from.to_string(),
 			"envelopeId": envelope,
 			"accountId": account,
 			"uncategorizedOnly": show == MovementKind::Uncategorised,
-			// Spending and income are picked out here, so ask for more.
-			"limit": if matches!(show, MovementKind::Spending | MovementKind::Income) { 200 } else { limit.max(1) },
+			// Spending, income and the largest are picked out here, so ask for
+			// more.
+			"limit": if largest || matches!(show, MovementKind::Spending | MovementKind::Income) { 200 } else { limit.max(1) },
 		});
 		let mut rows = Vec::new();
 		for _ in 0..MOST_PAGES {
@@ -777,7 +920,7 @@ impl<'a> Reader<'a> {
 					MovementKind::Spending => amount < 0 && !moved,
 					MovementKind::Income => amount > 0 && !moved,
 				};
-				if !fits || rows.len() == limit {
+				if !fits || full(&rows) {
 					continue;
 				}
 				let mut held = item["lines"]
@@ -815,10 +958,15 @@ impl<'a> Reader<'a> {
 					"amount": self.amount(amount),
 				}));
 			}
-			if rows.len() == limit || page["nextCursor"].is_null() {
+			if full(&rows) || page["nextCursor"].is_null() {
 				break;
 			}
 			query["cursor"] = page["nextCursor"].clone();
+		}
+		if largest {
+			let size = |row: &Value| row["amount"].as_f64().unwrap_or(0.0).abs();
+			rows.sort_by(|a, b| size(b).total_cmp(&size(a)));
+			rows.truncate(limit);
 		}
 		Ok(Value::Array(rows))
 	}
@@ -879,6 +1027,23 @@ impl<'a> Reader<'a> {
 		rows.truncate(MOST_ROWS);
 		Ok(rows.into_iter().map(|(_, row)| row).collect())
 	}
+}
+
+/// The row called `name`, whatever its case, or the only one whose name holds
+/// it or is held by it: "eating out" for "Eating out 🍕".
+fn row_called<'r>(rows: &'r [Row], name: &str) -> Option<&'r Row> {
+	let wanted = name.trim().to_lowercase();
+	if wanted.is_empty() {
+		return None;
+	}
+	let called = |row: &&Row| row.name.trim().to_lowercase();
+	rows.iter().find(|row| called(row) == wanted).or_else(|| {
+		let mut near = rows.iter().filter(|row| {
+			let name = called(row);
+			!name.is_empty() && (name.contains(&wanted) || wanted.contains(&name))
+		});
+		near.next().filter(|_| near.next().is_none())
+	})
 }
 
 /// What an amount, number, text or choice setting is: what the person chose

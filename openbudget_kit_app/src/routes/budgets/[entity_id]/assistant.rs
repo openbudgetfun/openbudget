@@ -13,13 +13,16 @@ use std::sync::Arc;
 
 use leptoskit::native::EventOutcome;
 use leptoskit::native::FocusRequest;
+use leptoskit::native::Reveal;
 use leptoskit::native::Role;
+use leptoskit::native::ScrollAlign;
 use leptoskit::native::reactive::Show;
 use leptoskit::prelude::*;
 use crate::remember_keyed;
 use crate::services::live;
 use crate::services::live::Area;
 use crate::services::live::Update as LiveUpdate;
+use leptoskit::reactive::Memo;
 use leptoskit::reactive::batch;
 use leptoskit_router::Route;
 use leptoskit_skribble::ink::tone_class;
@@ -48,6 +51,7 @@ use crate::components::guide::failure;
 use crate::components::guide::failure::Failure;
 use crate::components::guide::failure::Step;
 use crate::components::guide::mask;
+use crate::components::guide::prose;
 use crate::components::guide::provider;
 use crate::components::guide::sources;
 use crate::components::guide::turns;
@@ -392,6 +396,9 @@ struct Guide {
 	deleting: RwSignal<Deleting>,
 	/// The reply last copied, by message id.
 	copied: RwSignal<Option<String>>,
+	/// Brings the last question to the top when it is asked, when its answer
+	/// comes and when a conversation opens, so the newest words are in view.
+	follow: Reveal,
 }
 
 impl Guide {
@@ -735,6 +742,7 @@ fn open(page: Guide, conversation: String) {
 			match parsed {
 				Ok(messages) => {
 					page.messages.try_set(messages);
+					page.follow.request();
 					page.status.try_set(String::new());
 					if let Ok(items) = conversations
 						&& items.iter().all(|item| item.entity_id == entity)
@@ -868,6 +876,7 @@ fn ask(page: &Guide, message: String, conversation: Option<String>) {
 			t.sent = Some(ask.id);
 			t.pending = Some(message);
 		});
+		page.follow.request();
 		page.failure.try_set(None);
 		page.sources.try_set(None);
 		page.status.try_set(String::new());
@@ -955,6 +964,7 @@ fn deliver(page: &Guide) {
 						}
 						*existing = Arc::from(next);
 					});
+					page.follow.request();
 				});
 				load_conversations(page);
 			} else if state.busy {
@@ -1329,6 +1339,7 @@ fn transmit_private(page: Guide, message: String) {
 			t.generation
 		});
 		page.status.try_set(String::new());
+		page.follow.request();
 		if !continuing_device {
 			page.messages.try_set(empty_arc_slice());
 			forget_device_conversation(&page);
@@ -1413,6 +1424,7 @@ fn transmit_private(page: Guide, message: String) {
 							next.push(assistant_message);
 							*existing = Arc::from(next);
 						});
+						page.follow.request();
 					}
 				});
 				if proposed {
@@ -1757,7 +1769,10 @@ fn dismiss(page: Guide, proposal: Arc<ParsedProposal>) {
 					});
 					page.proposal_action.try_update(|a| {
 						a.acting = None;
-						a.notice = format!("Not now: {}. Nothing was changed.", proposal.summary);
+						a.notice = format!(
+							"Not now: {}. Nothing was changed.",
+							proposal.summary.trim_end_matches('.')
+						);
 					});
 				}
 				_ => {
@@ -1856,23 +1871,28 @@ fn tool_chips(tools: &[&'static str]) -> Element {
 		.class("w-full flex-row flex-wrap gap-1.5");
 	for tool in tools {
 		row = row.child(
-			Text(*tool)
+			// The room around the words is a box's: a phone draws a label's
+			// words against its own edge.
+			View()
 				.role(Role::ListItem)
-				.class("rounded-lg px-2.5 py-0.5 text-[0.8125rem]")
+				.class("rounded-lg px-2.5 py-0.5")
 				.class(crate::theme::BG_MIST)
-				.class(crate::theme::TEXT_INK_2),
+				.child(
+					Text(*tool)
+						.class("text-[0.8125rem]")
+						.class(crate::theme::TEXT_INK_2),
+				),
 		);
 	}
 	row
 }
 
-/// A reply's words, each citation written in place as its number. The
-/// words stay text, never markup, so nothing in a reply is read as layout.
+/// A reply's words, each citation written in place as its number.
 fn reply_text(cited: Option<&cited::Cited>, content: &str) -> Element {
 	let text = cited
 		.filter(|cited| !cited.sources.is_empty())
 		.map_or_else(|| content.to_owned(), cited::Cited::plain);
-	Text(mask::amounts(&text)).class("w-full text-base")
+	prose::view(&mask::amounts(&text))
 }
 
 fn parsed_message_view(
@@ -2549,15 +2569,21 @@ fn stream(
 		let newest = messages
 			.iter()
 			.rposition(|message| message.views.iter().any(|(_, view)| view.is_widget()));
+		let asked = messages.iter().rposition(|message| !message.assistant);
 		for (index, message) in messages.iter().enumerate() {
-			view = view.child(parsed_message_view(
+			let said = parsed_message_view(
 				page,
 				message,
 				&meta.country,
 				&ask,
 				copied.as_deref(),
 				newest == Some(index),
-			));
+			);
+			view = view.child(if asked == Some(index) {
+				said.reveal_on(page.follow, ScrollAlign::Start)
+			} else {
+				said
+			});
 		}
 	}
 	if let Some(pending) = pending {
@@ -2567,7 +2593,7 @@ fn stream(
 			.last()
 			.is_some_and(|last| !last.assistant && last.content.trim() == pending.trim());
 		if !shown {
-			view = view.child(you(&pending));
+			view = view.child(you(&pending).reveal_on(page.follow, ScrollAlign::Start));
 		}
 		if asking {
 			view = view.child(answering());
@@ -2594,6 +2620,15 @@ fn stream(
 	view
 }
 
+/// How many lines `text` takes in the message box on a phone, up to the most
+/// it shows at once.
+fn lines(text: &str) -> usize {
+	text.split('\n')
+		.map(|line| line.chars().count().div_ceil(24).max(1))
+		.sum::<usize>()
+		.min(3)
+}
+
 fn composer(page: &Guide, focus: FocusRequest) -> Element {
 	let has_currency = page.entity_meta.with(Option::is_some);
 	let (busy, asking) = page.turn.with(|t| (t.busy, t.asking));
@@ -2605,6 +2640,10 @@ fn composer(page: &Guide, focus: FocusRequest) -> Element {
 	let send_page = page.clone();
 	let refresh_page = page.clone();
 	let draft = page.draft;
+	// The box grows with what is typed, and is drawn again only when it does.
+	let rows = remember_keyed(&(&page.entity, "rows"), || Memo::new(move |_| draft.with(|text| lines(text))))
+		.get_untracked()
+		.get();
 	let blocked = if !has_currency {
 		Some("Conversations have not loaded yet.")
 	} else if asking {
@@ -2644,9 +2683,9 @@ fn composer(page: &Guide, focus: FocusRequest) -> Element {
 									.class(concat!("min-h-11 max-h-28 py-2.5 font-[var(--body)]", "!"))
 									// Words put here for the person are read before
 									// they are sent, so all of them show.
-									.class(match draft.with_untracked(|text| text.chars().count()) {
-										0..=24 => "h-11",
-										25..=48 => "h-[4.25rem] min-[600px]:h-11",
+									.class(match rows {
+										1 => "h-11",
+										2 => "h-[4.25rem] min-[600px]:h-11",
 										_ => "h-28 min-[900px]:h-[4.25rem]",
 									})
 									.bind_value(move || draft.get())
@@ -2792,6 +2831,7 @@ pub fn Page(route: &Assistant, navigation: &Navigation) -> Element {
 		provider_open,
 		deleting,
 		copied,
+		follow: Reveal::new(),
 	};
 	// The newest build is the one told when a turn ends.
 	{
@@ -2899,7 +2939,9 @@ pub fn Page(route: &Assistant, navigation: &Navigation) -> Element {
 		.class("relative h-full min-h-0 min-w-0 flex-1")
 		.child(header)
 		.child(
-			ScrollView().class("min-h-0 w-full flex-1").child(
+			// The list of conversations and each conversation start at their
+			// own top rather than where the last one was scrolled to.
+			ScrollView().key((showing, &selected)).class("min-h-0 w-full flex-1").child(
 				View()
 					.class("w-full max-w-[44rem] self-center px-4 py-3 pb-6 min-[900px]:px-6 min-[900px]:py-5 min-[900px]:pb-8")
 					.child(main_content),

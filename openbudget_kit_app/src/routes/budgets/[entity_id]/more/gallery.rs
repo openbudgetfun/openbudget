@@ -45,6 +45,7 @@ use crate::components::widgets::Refusal;
 use crate::components::widgets::Subject;
 use crate::components::widgets::call;
 use crate::components::widgets::canvas;
+use crate::components::widgets::leave_placed;
 use crate::components::widgets::words;
 use crate::navigation;
 use crate::remember_keyed;
@@ -324,6 +325,9 @@ impl Screen {
 				"entityId": self.route.entity_id,
 			}),
 			|screen, added| {
+				if let Some(widget) = added.widget_ids.first() {
+					leave_placed(&screen.route.entity_id, widget);
+				}
 				screen
 					.navigation
 					.navigate(Dashboards::at(&screen.route.entity_id, added.dashboard_id));
@@ -667,14 +671,16 @@ fn card(
 	// beside the card's tap target rather than inside it.
 	View()
 		.role(Role::ListItem)
-		.class("h-full w-full min-w-0 overflow-hidden rounded-2xl border-2")
+		// Cards in a row are as tall as the tallest. In the single column of a
+		// phone each is as tall as what it holds.
+		.class("w-full min-w-0 overflow-hidden rounded-2xl border-2 min-[700px]:h-full")
 		.class(tone_class("border", hue.pen))
 		.class(BG_PAPER)
 		.children(look.map(|look| View().class("w-full px-3 pt-3").child(look)))
 		.child(
 			Pressable(format!("{}, {}", entry.title, notes.join(", ")))
 				.test_id("gallery-card")
-				.class("w-full flex-1 gap-2 px-3 pt-3 pb-3.5")
+				.class("w-full gap-2 px-3 pt-3 pb-3.5 min-[700px]:flex-1")
 				.class(HOVER_BG_MIST)
 				.on_press(move || go.go(Some(id.clone())))
 				.child(
@@ -844,6 +850,7 @@ fn detail(screen: &Screen, state: &State) -> Element {
 				Subject::Look,
 				&widget.spec,
 				Some(figures),
+				None,
 			),
 		};
 		frame(&widget.spec.title, inside)

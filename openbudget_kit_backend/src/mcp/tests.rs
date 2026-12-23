@@ -205,6 +205,8 @@ fn the_catalog_exposes_public_tools_and_hides_internal_views() {
 		"ask_budget_question",
 		"get_agent_ui_reference",
 		"make_widget",
+		"show_widget",
+		"offer_screens",
 	] {
 		assert!(CATALOG_DATA.tools.iter().all(|tool| tool.name != hidden));
 	}

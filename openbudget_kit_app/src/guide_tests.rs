@@ -2,9 +2,12 @@
 //! Apply or Not now, a money move can be undone, leaving mid-request is
 //! safe, and the composer and its guidance line stay pinned at every width.
 
+use leptoskit::native::Role;
 use leptoskit_testing::Finder;
 use leptoskit_testing::Queries;
 use leptoskit_testing::WidgetTester;
+use openbudget_messages::En;
+use openbudget_messages::Messages;
 use serde_json::Value;
 use serde_json::json;
 use tokio::task::LocalSet;
@@ -1010,6 +1013,142 @@ async fn a_widget_in_a_reply_is_used_there_and_kept_from_there() {
 			place.reply(json!({"id": "dash-1", "title": "Weekly look", "items": [{"widgetId": "w-9", "width": "half"}]}));
 			wait_for(&mut tester, "Kept on Weekly look.").await;
 			absent(&tester, &Finder::test_id("guide-widget-keep"));
+		})
+		.await;
+}
+
+/// A widget about one envelope, which the reply says to open on.
+fn pot_view(settings: Value) -> Value {
+	json!({
+		"version": 1, "dataset": "widget", "source": {"type": "budget_widget", "entityId": "studio"},
+		"spec": {
+			"title": "One envelope", "summary": "What is in it.",
+			"source": "<Stat label={settings.pot.name} value={pots[0].available} format=\"money\" />",
+			"queries": {"pots": {"from": "envelopes", "envelope": "$pot"}},
+			"settings": [{"name": "pot", "label": "Which envelope?", "kind": "envelope"}],
+		},
+		"settings": settings,
+		"permissions": {"reads": ["envelopes"], "edits": [], "opens": false, "asks": false},
+		"textFallback": "What is in it.", "documentTrust": "model",
+	})
+}
+
+fn pot_figures(id: &str, name: &str, available: f64) -> Value {
+	json!({
+		"currencyCode": "GBP",
+		"data": {
+			"pots": [{"id": id, "name": name, "available": available}],
+			"settings": {"pot": {"id": id, "name": name}},
+		},
+		"settings": {"pot": id},
+		"options": {"envelope": [{"id": "env-1", "name": "Rent"}, {"id": "env-2", "name": "Groceries"}]},
+		"canEdit": true,
+	})
+}
+
+#[tokio::test]
+async fn a_widget_in_a_reply_opens_on_the_envelope_asked_about_and_can_follow_another() {
+	LocalSet::new()
+		.run_until(async {
+			let mut api = Fixture::new().await;
+			let (mut tester, _) = ready(&mut api, false).await;
+			resize(&mut tester, 390.0, 2600.0);
+			tester.tap(&button("What’s overspent?")).unwrap();
+			tester.tap(&button("Send")).unwrap();
+			api.next().await.reply(turn(
+				"c2",
+				&["show_widget"],
+				"Less than in most months.",
+				Some(json!([pot_view(json!({"pot": "env-2"}))])),
+			));
+			let read = next_widget(&mut api, &mut tester).await;
+			assert_eq!((read.path.as_str(), &read.body["settings"]), ("widget/getFigures", &json!({"pot": "env-2"})));
+			read.reply(pot_figures("env-2", "Groceries", 41.0));
+			wait_for(&mut tester, "£41").await;
+			tester.find(&Finder::text("Showed a widget")).unwrap();
+
+			press(&mut tester, &button("Settings")).await;
+			assert_accessible(&tester, "the settings of a widget in a reply");
+			press(&mut tester, &button("Which envelope?: Groceries")).await;
+			press(&mut tester, &Finder::aria_role(Role::Radio, "Rent")).await;
+			press(&mut tester, &button("Use these")).await;
+			let read = next_widget(&mut api, &mut tester).await;
+			assert_eq!((read.path.as_str(), &read.body["settings"]), ("widget/getFigures", &json!({"pot": "env-1"})));
+			read.reply(pot_figures("env-1", "Rent", 95.0));
+			wait_for(&mut tester, "£95").await;
+			absent(&tester, &button("Use these"));
+
+			// It is kept on the one they chose.
+			press(&mut tester, &Finder::test_id("guide-widget-keep")).await;
+			let save = next_widget(&mut api, &mut tester).await;
+			assert_eq!((save.path.as_str(), &save.body["settings"]), ("widget/save", &json!({"pot": "env-1"})));
+		})
+		.await;
+}
+
+/// One that would add money to an envelope nobody named asks first, rather
+/// than starting on whichever comes first.
+#[tokio::test]
+async fn a_widget_that_changes_the_budget_asks_which_envelope_first() {
+	LocalSet::new()
+		.run_until(async {
+			let mut api = Fixture::new().await;
+			let (mut tester, _) = ready(&mut api, false).await;
+			resize(&mut tester, 390.0, 2600.0);
+			tester.tap(&button("What’s overspent?")).unwrap();
+			tester.tap(&button("Send")).unwrap();
+			api.next()
+				.await
+				.reply(turn("c2", &["show_widget"], "Choose where it goes.", Some(json!([pot_view(json!({}))]))));
+			let read = next_widget(&mut api, &mut tester).await;
+			let mut unsure = pot_figures("env-1", "Rent", 95.0);
+			unsure["settings"] = json!({});
+			unsure["unanswered"] = json!(["pot"]);
+			read.reply(unsure);
+			// The list is open already, with nothing chosen for them.
+			wait_for(&mut tester, "Which envelope?").await;
+			absent(&tester, &Finder::text("£95"));
+			absent(&tester, &button("Choose"));
+			assert_accessible(&tester, "a widget that asks which envelope");
+			press(&mut tester, &button("Not now")).await;
+			press(&mut tester, &button("Choose")).await;
+			press(&mut tester, &Finder::aria_role(Role::Radio, "Groceries")).await;
+			press(&mut tester, &button("Use these")).await;
+			let read = next_widget(&mut api, &mut tester).await;
+			assert_eq!((read.path.as_str(), &read.body["settings"]), ("widget/getFigures", &json!({"pot": "env-2"})));
+			read.reply(pot_figures("env-2", "Groceries", 41.0));
+			wait_for(&mut tester, "£41").await;
+		})
+		.await;
+}
+
+#[tokio::test]
+async fn screens_under_a_reply_open_in_this_budget() {
+	LocalSet::new()
+		.run_until(async {
+			let mut api = Fixture::new().await;
+			let (mut tester, navigation) = ready(&mut api, false).await;
+			resize(&mut tester, 390.0, 2600.0);
+			tester.tap(&button("What’s overspent?")).unwrap();
+			tester.tap(&button("Send")).unwrap();
+			let offer = json!({
+				"version": 1, "dataset": "app_screens", "source": {"type": "app", "entityId": "studio"},
+				"screens": ["fines", "goals"], "documentTrust": "model",
+			});
+			api.next().await.reply(turn(
+				"c2",
+				&["offer_screens"],
+				"Parking notices have a screen of their own.",
+				Some(json!([offer])),
+			));
+			wait_for(&mut tester, "Parking notices have a screen of their own.").await;
+			assert_accessible(&tester, "screens under a reply");
+			tester.find(&link("Goals")).unwrap();
+			press(&mut tester, &link(En.notices_title())).await;
+			assert_eq!(
+				navigation.current(),
+				crate::routes::Route::FinesAndFees(crate::routes::FinesAndFees { entity_id: "studio".into() })
+			);
 		})
 		.await;
 }

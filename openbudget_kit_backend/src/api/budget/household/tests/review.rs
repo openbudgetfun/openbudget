@@ -112,6 +112,7 @@ async fn a_foreign_currency_opening_balance_is_converted_for_every_report() {
 	)
 	.await;
 	assert_eq!(n(&summaries[0], "incomeMinor"), base);
+	assert_eq!(n(&summaries[0], "startingMinor"), base);
 	let spending = rpc(
 		&state,
 		&token,
@@ -121,7 +122,7 @@ async fn a_foreign_currency_opening_balance_is_converted_for_every_report() {
 	)
 	.await;
 	let inflow: i64 = spending.as_array().unwrap().iter().map(|r| n(r, "inflowMinor")).sum();
-	assert_eq!(inflow, base);
+	assert_eq!(inflow, 0, "nothing came in: it was in the account already");
 	let month = rpc(&state, &token, "budget", "getMonth", json!({"entityId": entity, "month": 202606})).await;
 	assert_eq!(n(&month["summary"], "incomeMinor"), base);
 	assert_eq!(n(&month["summary"], "readyToAssignMinor"), base);

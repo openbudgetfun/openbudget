@@ -110,7 +110,7 @@ async fn then_a_plain_reply_streams_usage_text_and_done_and_stores_the_turn() {
 	support::subscribe(&world.state, world.user, crate::billing::PLUS_PLAN_ID).await;
 	script(&world, vec![text_response_with("You have two envelopes.", 1000, Some(400), 200)]);
 
-	let message = "x".repeat(80);
+	let message = "Which of my envelopes went over this month, and how much is left in the others?".to_owned();
 	let events = chat_ok(&world, &message).await;
 
 	assert_eq!(kinds(&events), ["usage", "textDelta", "done"]);
@@ -127,7 +127,7 @@ async fn then_a_plain_reply_streams_usage_text_and_done_and_stores_the_turn() {
 	.await;
 	let conversations = conversations.as_array().unwrap();
 	assert_eq!(conversations.len(), 1);
-	assert_eq!(conversations[0]["title"], message[..60]);
+	assert_eq!(conversations[0]["title"], "Which of my envelopes went over this month, and how much is…");
 
 	let (_, messages) = support::rpc(
 		&world.state,

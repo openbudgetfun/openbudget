@@ -36,7 +36,12 @@ pub(crate) const BRIDGE: &str = "/private-ai/tinfoil-bridge-1.4.0.js";
 pub(crate) const MAX_MODEL_CALLS: usize = 6;
 
 /// Tools whose result carries a view the app can draw, as on the server.
-const VIEW_TOOLS: [&str; 2] = ["compose_budget_view", "ask_budget_question"];
+const VIEW_TOOLS: [&str; 4] = [
+	"compose_budget_view",
+	"ask_budget_question",
+	"show_widget",
+	"offer_screens",
+];
 
 /// Pure read/compute tools that never mutate server state or count against
 /// the per-turn view cap, so multiple calls in one model turn can run

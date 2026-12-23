@@ -91,7 +91,7 @@ pub enum Query {
 		#[serde(default = "twelve")]
 		months: u32,
 	},
-	/// Recent transactions, newest first.
+	/// Recent transactions, newest first unless `order` says otherwise.
 	Transactions {
 		#[serde(default = "thirty")]
 		days: u32,
@@ -99,6 +99,8 @@ pub enum Query {
 		limit: u32,
 		#[serde(default)]
 		show: MovementKind,
+		#[serde(default)]
+		order: MovementOrder,
 		#[serde(default, skip_serializing_if = "Option::is_none")]
 		envelope: Option<String>,
 		#[serde(default, skip_serializing_if = "Option::is_none")]
@@ -155,6 +157,16 @@ pub enum MovementKind {
 	Income,
 	/// Those no envelope holds yet.
 	Uncategorised,
+}
+
+/// How [`Query::Transactions`] is ordered before it is cut to its limit.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum MovementOrder {
+	#[default]
+	Newest,
+	/// By size, whichever way the money went.
+	Largest,
 }
 
 /// What a field of a row holds.
@@ -232,6 +244,7 @@ pub const SOURCES: &[Source] = &[
 				FieldKind::Number,
 				"days left in the month, today included; 0 for a past month",
 			),
+			field("days", FieldKind::Number, "days in the whole month"),
 			field(
 				"readyToAssign",
 				FieldKind::Money,
@@ -380,7 +393,7 @@ pub const SOURCES: &[Source] = &[
 	},
 	Source {
 		name: "months",
-		summary: "Money in and out in each of the last months, oldest first. The last row is this month so far.",
+		summary: "Money in and out in each of the last months, oldest first, from when the budget began. The last row is this month so far.",
 		options: &[("months", "1 to 24; 6 when left out")],
 		list: true,
 		fields: &[
@@ -393,7 +406,7 @@ pub const SOURCES: &[Source] = &[
 	},
 	Source {
 		name: "envelopeMonths",
-		summary: "One envelope in each of the last months, oldest first. The last row is this month so far.",
+		summary: "One envelope in each of the last months, oldest first, from when the budget began. The last row is this month so far.",
 		options: &[
 			("envelope", "the envelope, from a setting: `$pot`; required"),
 			("months", "1 to 12; 6 when left out"),
@@ -412,7 +425,7 @@ pub const SOURCES: &[Source] = &[
 	},
 	Source {
 		name: "netWorth",
-		summary: "What this budget's accounts hold less what they owe, at the end of each month, oldest first.",
+		summary: "What this budget's accounts hold less what they owe, at the end of each month, oldest first, from when the budget began.",
 		options: &[("months", "2 to 24; 12 when left out")],
 		list: true,
 		fields: &[
@@ -433,6 +446,10 @@ pub const SOURCES: &[Source] = &[
 			("days", "1 to 366; 30 when left out"),
 			("limit", "1 to 50; 20 when left out"),
 			("show", "`all`, `spending`, `income` or `uncategorised`"),
+			(
+				"order",
+				"`newest`, or `largest` for the biggest of those days",
+			),
 			("envelope", "one envelope, from a setting: `$pot`"),
 			("account", "one account, from a setting: `$account`"),
 		],

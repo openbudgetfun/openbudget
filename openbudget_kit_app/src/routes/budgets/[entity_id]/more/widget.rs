@@ -46,9 +46,11 @@ use crate::components::widgets::Desk;
 use crate::components::widgets::Refusal;
 use crate::components::widgets::Subject;
 use crate::components::widgets::call;
+use crate::components::widgets::Choose;
 use crate::components::widgets::canvas;
 use crate::components::widgets::settings;
 use crate::components::widgets::settings::Answers;
+use crate::components::widgets::leave_placed;
 use crate::components::widgets::take_draft;
 use crate::components::widgets::words;
 use crate::navigation;
@@ -464,7 +466,7 @@ impl Screen {
 				}
 				return;
 			}
-			let mut args = json!({"widgetId": id});
+			let mut args = json!({"widgetId": &id});
 			if let Some(onto) = &screen.route.onto {
 				args["dashboardId"] = json!(onto);
 			}
@@ -473,10 +475,13 @@ impl Screen {
 				return;
 			}
 			match placed {
-				Ok(dashboard) => navigation::return_to(
-					&screen.navigation,
-					Dashboards::at(&screen.route.entity_id, dashboard.id),
-				),
+				Ok(dashboard) => {
+					leave_placed(&screen.route.entity_id, id);
+					navigation::return_to(
+						&screen.navigation,
+						Dashboards::at(&screen.route.entity_id, dashboard.id),
+					);
+				}
 				// It is kept, so the dashboards screen offers it from there.
 				Err(_) => navigation::return_to(
 					&screen.navigation,
@@ -790,11 +795,16 @@ fn preview(screen: &Screen, state: &State) -> Option<Element> {
 		Subject::Draft(now.spec.clone()),
 		&now.spec,
 		Some(&now.figures),
+		(!state.settings).then(|| {
+			let screen = screen.clone();
+			Arc::new(move || screen.open_settings()) as Choose
+		}),
 	);
 	let step = |label: &str, icon: Icon, by: isize, can: bool, why: &'static str| {
 		let screen = screen.clone();
 		quiet_action(label, icon)
 			.unavailable((!can).then_some(why))
+			.class(if can { "" } else { "opacity-50!" })
 			.on_press(move || screen.step(by))
 	};
 	let controls = View()
@@ -839,10 +849,11 @@ fn preview(screen: &Screen, state: &State) -> Option<Element> {
 			)
 			.child(
 				View()
-					.class("flex-row flex-wrap items-center gap-2")
+					.class("flex-row flex-wrap items-center gap-x-5 gap-y-2")
 					.child(
 						SketchPrimary(En.widgets_use_settings())
 							.class("w-auto! px-4")
+							.unavailable(settings::still_asks(&now.figures, screen.answers))
 							.on_press(move || save.save_settings()),
 					)
 					.child(calm::action(En.widgets_not_now()).on_press(move || {

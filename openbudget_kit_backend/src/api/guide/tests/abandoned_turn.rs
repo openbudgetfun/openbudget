@@ -78,7 +78,7 @@ async fn abandon(reply: Result<ProviderResponse, TransportError>) -> (crate::api
 #[tokio::test]
 async fn an_abandoned_turn_is_charged_what_the_provider_reported() {
 	let body = serde_json::to_vec(&text_response_with("Groceries has 40 left.", 1000, None, 200)).unwrap();
-	let (state, user) = abandon(Ok(ProviderResponse { status: 200, body })).await;
+	let (state, user) = abandon(Ok(ProviderResponse { status: 200, body, retry_after: None })).await;
 	let holds = AgentUsageReservation::query().filter(|r| r.user_id.eq(user)).all(&state.db).await.unwrap();
 	assert_eq!(holds.len(), 1);
 	assert_eq!(holds[0].state, usage::SETTLED);
