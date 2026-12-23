@@ -979,10 +979,15 @@ fn reduction_rows(
 									.child(fall_bar(item.prior_monthly_minor, item.recent_monthly_minor)),
 							)
 							.child(
-								Text(format!("{saved}/mo saved"))
-									.class(FIGURES)
-									.class("text-base font-bold")
-									.class(tone_class("text", MINT.pen)),
+								// One width for every amount, so every bar ends at the same place.
+								View()
+									.class("shrink-0 min-[600px]:w-[10rem] min-[600px]:items-end")
+									.child(
+										Text(format!("{saved}/mo saved"))
+											.class(FIGURES)
+											.class("text-base font-bold")
+											.class(tone_class("text", MINT.pen)),
+									),
 							)
 					})),
 			),
