@@ -14,6 +14,7 @@ use openbudget_widgets::limits;
 use serde_json::Value;
 use serde_json::json;
 
+use crate::components::calm;
 use crate::components::calm_forms;
 use crate::components::sketch::labeled_editor;
 use crate::theme::*;
@@ -183,6 +184,7 @@ pub(crate) fn form(spec: &WidgetSpec, figures: &Figures, answers: RwSignal<Answe
 				700 + index as i64,
 			)
 		}))
+		.children(still_asks(figures, answers).map(calm::disabled_reason))
 }
 
 /// A question answered from a list: its answer on one row, which opens the

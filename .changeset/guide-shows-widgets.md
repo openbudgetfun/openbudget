@@ -19,3 +19,6 @@ openbudget: user_feat
 - Taxes opens in the iPhone, Android and desktop apps. It used to stop the app.
 - Accounts shows the new balances after you spend or move money with a widget, or on another device, whichever screen was open when it happened.
 - A page on iPhone that gets shorter, such as the guide after you choose a widget's settings, no longer leaves empty space below it.
+- A button that cannot be pressed yet looks pale in the iPhone, Android and desktop apps, as it already did in a browser, and a widget's settings say in words that an answer is missing.
+- While a sheet is open, VoiceOver on iPhone stays inside it.
+- Averages and comparisons in widgets start from the month the budget began, so a new budget's usual month is no longer too low.

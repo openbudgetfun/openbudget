@@ -18,6 +18,8 @@ use leptoskit_skribble::skribble_core::components;
 use crate::theme::BALLPOINT;
 use crate::theme::BODY;
 use crate::theme::CONTROL;
+use crate::theme::DISABLED_FILL;
+use crate::theme::DISABLED_INK;
 use crate::theme::OPENBUDGET;
 use crate::theme::TRANSPARENT;
 
@@ -122,11 +124,10 @@ pub(crate) fn primary_shadow() -> Element {
 			.filled(FillStyle::Solid, crate::theme::PRIMARY_SHADOW)
 			.drawing()
 	});
-	// A disabled button lies flat on the page: the theme's style sheet hides
-	// this shadow under any control marked disabled, so only an action that
-	// can be taken looks lifted.
+	// A disabled button lies flat on the page, so only an action that can be
+	// taken looks lifted.
 	View()
-		.class("absolute top-[4px] left-[4px] -right-[4px] -bottom-[4px]")
+		.class("absolute top-[4px] left-[4px] -right-[4px] -bottom-[4px] disabled:opacity-0")
 		.aria_hidden(true)
 		.test_id("primary-shadow")
 		.child(layer(&SHADOW_DRAWING))
@@ -136,10 +137,11 @@ pub(crate) fn primary_shadow() -> Element {
 /// with [`primary_shadow`] behind it. `layout` is the button's own sizing
 /// and placement, which the lifted wrapper takes over.
 pub(crate) fn lifted(button: Element, layout: &str) -> Element {
+	let pressable = button.props.enabled != Some(false);
 	View()
 		.class("relative")
 		.class(layout)
-		.child(primary_shadow())
+		.child(primary_shadow().enabled(pressable))
 		.child(button.class("relative w-full"))
 }
 
@@ -151,7 +153,35 @@ fn drawn_control_with_drawing(
 	key: impl Hash,
 ) -> Element {
 	let focus = FocusOutline::new(ink, BALLPOINT, shows, key);
-	focus.control(control.child(layer(drawing)).child(focus.indicator()))
+	focus.control(
+		control
+			.class(tone_class("disabled:text", DISABLED_INK))
+			.child(resting_layer(drawing))
+			.child(focus.indicator()),
+	)
+}
+
+/// `drawing` as a control's frame, which goes pale while the control cannot
+/// be pressed. In a browser the app's style sheet does this for every drawn
+/// control; native apps have no style sheet to read.
+fn resting_layer(drawing: &leptoskit_skribble::InkDrawing) -> Element {
+	fn pale(mut part: Element) -> Element {
+		let filled = part.props.drawing.as_ref().map(|drawing| {
+			let mut paths = drawing.paths().iter();
+			paths.any(|path| path.fill_paint().is_some())
+		});
+		match filled {
+			Some(true) => part.class(tone_class("disabled:text", DISABLED_FILL)),
+			Some(false) => part
+				.class(tone_class("disabled:text", DISABLED_INK))
+				.class("disabled:opacity-70"),
+			None => {
+				part.children = part.children.into_iter().map(pale).collect();
+				part
+			}
+		}
+	}
+	pale(layer(drawing))
 }
 
 /// `control` framed by `ink`, with its focus drawn by hand: the frame's
@@ -365,6 +395,36 @@ pub fn HandButton(
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	/// A native app has no style sheet, so a button that cannot be pressed
+	/// carries its own look: pale, and flat on the page.
+	#[test]
+	fn a_disabled_button_looks_disabled_in_a_native_app() {
+		use leptoskit::native::tailwind::StyleContext;
+		/// The colour of each drawn part and word, and the shadow's opacity.
+		fn look(element: &Element, colours: &mut Vec<Option<leptoskit::native::Color>>) -> Option<f32> {
+			if element.props.drawing.is_some() || element.props.text.is_some() {
+				colours.push(element.props.color);
+			}
+			let own = (element.props.test_id() == Some("primary-shadow"))
+				.then(|| element.props.opacity.unwrap_or(1.0));
+			element
+				.children
+				.iter()
+				.fold(own, |shadow, child| look(child, colours).or(shadow))
+		}
+		let drawn = |enabled: bool| {
+			let button = SketchPrimary("Save").enabled(enabled);
+			let mut colours = Vec::new();
+			let shadow = look(&button.resolved(&StyleContext::default()), &mut colours);
+			(colours, shadow)
+		};
+		let ((lit, lifted), (pale, flat)) = (drawn(true), drawn(false));
+		assert_eq!((lifted, flat), (Some(1.0), Some(0.0)));
+		assert_eq!(lit.len(), pale.len());
+		assert!(lit.last() != pale.last(), "the label keeps its colour");
+		assert!(lit.iter().zip(&pale).filter(|(lit, pale)| lit != pale).count() >= 3);
+	}
 
 	/// How many drawn focus indicators `element` holds, itself included.
 	fn indicators(element: &Element) -> usize {

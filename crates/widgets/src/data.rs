@@ -393,7 +393,7 @@ pub const SOURCES: &[Source] = &[
 	},
 	Source {
 		name: "months",
-		summary: "Money in and out in each of the last months, oldest first. The last row is this month so far.",
+		summary: "Money in and out in each of the last months, oldest first, from when the budget began. The last row is this month so far.",
 		options: &[("months", "1 to 24; 6 when left out")],
 		list: true,
 		fields: &[
@@ -406,7 +406,7 @@ pub const SOURCES: &[Source] = &[
 	},
 	Source {
 		name: "envelopeMonths",
-		summary: "One envelope in each of the last months, oldest first. The last row is this month so far.",
+		summary: "One envelope in each of the last months, oldest first, from when the budget began. The last row is this month so far.",
 		options: &[
 			("envelope", "the envelope, from a setting: `$pot`; required"),
 			("months", "1 to 12; 6 when left out"),
@@ -425,7 +425,7 @@ pub const SOURCES: &[Source] = &[
 	},
 	Source {
 		name: "netWorth",
-		summary: "What this budget's accounts hold less what they owe, at the end of each month, oldest first.",
+		summary: "What this budget's accounts hold less what they owe, at the end of each month, oldest first, from when the budget began.",
 		options: &[("months", "2 to 24; 12 when left out")],
 		list: true,
 		fields: &[

@@ -274,7 +274,7 @@ pub const STARTERS: &[Starter] = &[
 		taught: false,
 		fills: &[],
 		title: "Spending calendar",
-		summary: "Six weeks of days, darker where more was spent, with the quiet days counted.",
+		summary: "Six weeks of days, stronger in colour where more was spent, with the quiet days counted.",
 		source: r#"
 <Let name="quiet" value={len(where(days, "spent", 0))} />
 <Let name="most" value={sort_by(days, "spent", true)[0]} />
@@ -330,7 +330,7 @@ pub const STARTERS: &[Starter] = &[
 <Series name="Out" values={pluck(rows, "spent")} />
 </Chart>
 
-<Stat label={kept < 0 ? "Spent beyond income" : "Kept over six months"} value={abs(kept)} format="money" trend={cumsum(pluck(rows, "kept"))} />
+<Stat label={kept < 0 ? "Spent beyond income" : "Kept in this time"} value={abs(kept)} format="money" trend={cumsum(pluck(rows, "kept"))} />
 
 <Button action="open" value="reflect" variant="secondary">See every month</Button>
 "#,
@@ -426,7 +426,7 @@ pub const STARTERS: &[Starter] = &[
 		source: r#"
 <Let name="now" value={reverse(rows)[0]} />
 
-<Stat label="Now" value={now.net} format="money" delta={now.net - rows[0].net} caption="Compared with a year ago" />
+<Stat label="Now" value={now.net} format="money" delta={now.net - rows[0].net} caption={"Since " + date(rows[0].month, "month")} />
 
 <Chart type="area" labels={date(pluck(rows, "month"), "month-short")} values={pluck(rows, "net")} format="money" height={140} />
 

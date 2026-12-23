@@ -179,7 +179,10 @@ pub(in crate::api) mod widgets {
 	use std::collections::HashMap;
 
 	use openbudget_core::budgeting::EnvelopeMonthBalance;
+	use openbudget_core::budgeting::month_key_of;
 	use openbudget_db::Envelope;
+	use openbudget_db::MonthlyAllocation;
+	use openbudget_db::Transaction;
 
 	use super::*;
 
@@ -228,6 +231,25 @@ pub(in crate::api) mod widgets {
 		}
 		reads::finish(tx).await?;
 		Ok(out)
+	}
+
+	/// The first month with anything in the budget: a payment, an account's
+	/// opening balance, or money given to an envelope.
+	pub(in crate::api) async fn first_month(state: &BackendState, entity: Id<Entity>) -> Result<Option<i32>> {
+		let paid = Transaction::query()
+			.filter(|t| t.entity_id.eq(entity))
+			.order_by(|t| t.date.asc())
+			.limit(1)
+			.all(&state.db)
+			.await?;
+		let given = MonthlyAllocation::query()
+			.filter(|a| a.entity_id.eq(entity))
+			.order_by(|a| a.month.asc())
+			.limit(1)
+			.all(&state.db)
+			.await?;
+		let paid = paid.first().map(|t| month_key_of(t.date.date_naive()));
+		Ok(paid.into_iter().chain(given.first().map(|a| a.month)).min())
 	}
 
 	/// What one budget is worth on the last day of each month from `from`.

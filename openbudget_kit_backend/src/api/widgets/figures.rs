@@ -71,6 +71,8 @@ pub struct Reader<'a> {
 	role: String,
 	today: NaiveDate,
 	months: HashMap<i32, BudgetMonthResponse>,
+	/// The first month with anything in the budget, once looked up.
+	began: Option<i32>,
 	accounts: Option<Vec<AccountWire>>,
 	recurring: Option<Vec<RecurringWire>>,
 	/// Each query already answered, by itself and the rows it was narrowed to.
@@ -148,6 +150,7 @@ impl<'a> Reader<'a> {
 			role,
 			today,
 			months: HashMap::new(),
+			began: None,
 			accounts: None,
 			recurring: None,
 			answers: HashMap::new(),
@@ -523,6 +526,22 @@ impl<'a> Reader<'a> {
 			.unwrap_or_else(|| month_key_of(self.today))
 	}
 
+	/// The last `count` months, oldest first, this one included, without
+	/// those before the budget began. An average would count them as months
+	/// in which nothing was spent.
+	async fn months_so_far(&mut self, count: u32) -> Result<Vec<i32>> {
+		let now = month_key_of(self.today);
+		let began = if let Some(began) = self.began {
+			began
+		} else {
+			let first = reports::widgets::first_month(self.state, self.entity.id).await?;
+			*self.began.insert(first.unwrap_or(now).min(now))
+		};
+		let mut months = last_months(self.today, count);
+		months.retain(|month| *month >= began);
+		Ok(months)
+	}
+
 	/// Money out in each month from `from` to `to`, as Reflect counts it.
 	async fn spent_by_month(&self, from: i32, to: i32) -> Result<HashMap<i32, i64>> {
 		let args = json!({
@@ -705,6 +724,8 @@ impl<'a> Reader<'a> {
 
 	async fn spending(&mut self, by: SpendingBy, months: u32, limit: u32) -> Result<Value> {
 		let now = month_key_of(self.today);
+		let counted = self.months_so_far(months).await?.len().max(1);
+		let counted = i64::try_from(counted).unwrap_or(1);
 		let args = json!({
 			"entityId": self.entity.id.to_string(),
 			"fromMonth": self.months_back(months.saturating_sub(1)),
@@ -754,7 +775,7 @@ impl<'a> Reader<'a> {
 				json!({
 					"name": name,
 					"spent": self.amount(spent),
-					"monthly": self.amount(spent / i64::from(months.max(1))),
+					"monthly": self.amount(spent / counted),
 					"share": share,
 					"transactions": transactions,
 				})
@@ -786,7 +807,7 @@ impl<'a> Reader<'a> {
 	}
 
 	async fn month_rows(&mut self, months: u32) -> Result<Value> {
-		let keys = last_months(self.today, months);
+		let keys = self.months_so_far(months).await?;
 		let (Some(from), Some(to)) = (keys.first().copied(), keys.last().copied()) else {
 			return Ok(json!([]));
 		};
@@ -812,7 +833,7 @@ impl<'a> Reader<'a> {
 		let Some(envelope) = envelope else {
 			return Ok(json!([]));
 		};
-		let keys = last_months(self.today, months);
+		let keys = self.months_so_far(months).await?;
 		let envelope = parse_id::<Envelope>(&envelope, "envelope")?;
 		let balances =
 			reports::widgets::envelope(self.state, self.entity.id, envelope, &keys).await?;
@@ -831,7 +852,8 @@ impl<'a> Reader<'a> {
 	}
 
 	async fn net_worth(&mut self, months: u32) -> Result<Value> {
-		let from = first_day(self.months_back(months.saturating_sub(1)));
+		let from = self.months_so_far(months).await?;
+		let from = from.first().copied().map_or(self.today, first_day);
 		let history =
 			reports::widgets::worth(self.state, self.user, &self.entity, from, self.today).await?;
 		let minor = |point: &Value, key: &str| point[key].as_i64().unwrap_or(0);

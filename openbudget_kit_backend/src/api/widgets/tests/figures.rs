@@ -302,6 +302,54 @@ fn settings_start_on_rows_that_make_sense_together() {
 	});
 }
 
+/// Months before the budget began are not months in which nothing was spent,
+/// or every average and every comparison would be wrong for a new budget.
+#[test]
+fn months_before_the_budget_began_are_left_out() {
+	big_stack(async || {
+		let home = Home::new().await;
+		let settings = json!([{"name": "pot", "label": "Which envelope?", "kind": "envelope"}]);
+		let answer = read(
+			&home,
+			json!({
+				"months": {"from": "months", "months": 12},
+				"past": {"from": "envelopeMonths", "envelope": "$pot", "months": 12},
+				"worth": {"from": "netWorth", "months": 12},
+				"pots": {"from": "spending", "by": "envelope", "months": 12},
+			}),
+			settings,
+			json!({"pot": home.id("Food")}),
+		)
+		.await;
+		let data = &answer["data"];
+		for name in ["months", "past", "worth"] {
+			let rows = data[name].as_array().unwrap();
+			let months: Vec<&str> = rows
+				.iter()
+				.filter_map(|row| row["month"].as_str())
+				.collect();
+			assert_eq!(months, ["2026-04-01", "2026-05-01", "2026-06-01"], "{name}");
+		}
+		let pots = data["pots"].as_array().unwrap();
+		let food = pots.iter().find(|row| row["name"] == "Food").unwrap();
+		assert_eq!(
+			(&food["spent"], &food["monthly"]),
+			(&json!(450.25), &json!(150.08))
+		);
+
+		// One that began today has this month and no other.
+		let home = Home::empty().await;
+		let answer = read(
+			&home,
+			json!({"months": {"from": "months"}}),
+			json!([]),
+			json!({}),
+		)
+		.await;
+		assert_eq!(answer["data"]["months"].as_array().unwrap().len(), 1);
+	});
+}
+
 /// The guide tells an AI what each source gives, so what it gives has to be
 /// exactly that.
 #[test]
