@@ -639,10 +639,10 @@ pub fn Page(route: &WhatIf, navigation: &Navigation) -> Element {
 				223,
 				View()
 					.test_id("what-if-summary")
-					.class("w-full flex-row flex-wrap items-center justify-between gap-x-3 gap-y-1 px-4 py-3")
+					// The label has a line of its own, so another label moves nothing.
+					.class("w-full gap-1 px-4 py-3")
 					.child(
-						// As short as "You'd pay", so the row keeps its height.
-						Text(if earlier { "Earlier" } else { "You'd pay" })
+						Text(if earlier { "Before your change" } else { "You'd pay" })
 							.class("text-base font-semibold"),
 					)
 					.child(

@@ -5,6 +5,7 @@
 
 use leptoskit::native::Role;
 use leptoskit_testing::Finder;
+use leptoskit_testing::WidgetTester;
 use serde_json::Value;
 use serde_json::json;
 use tokio::task::LocalSet;
@@ -234,14 +235,20 @@ async fn a_home_plan_sends_the_typed_figures_and_reads_back_as_sentences() {
 			// saying so once the form is as it was.
 			let earlier = Finder::test_id("what-if-earlier");
 			assert!(tester.find(&earlier).is_err());
-			tester.find(&Finder::text("You'd pay")).unwrap();
+			let place = |tester: &WidgetTester, label: &str| {
+				let label = tester.find(&Finder::text(label)).unwrap().frame;
+				let price = tester.find(&Finder::label("Price")).unwrap().frame;
+				(label.y, label.height, price.y)
+			};
+			let before = place(&tester, "You'd pay");
 			tester
 				.enter_text(&Finder::label("Price"), "300,000")
 				.unwrap();
 			tester.pump();
 			tester.find(&earlier).unwrap();
-			// The figure above the form stays, so the phone's keyboard does too.
-			tester.find(&Finder::text("Earlier")).unwrap();
+			// The figure above the form stays and nothing moves, so a phone
+			// keeps its keyboard and the box its place.
+			assert_eq!(place(&tester, "Before your change"), before);
 			tester.find(&Finder::text("£1,250.62")).unwrap();
 			tester
 				.enter_text(&Finder::label("Price"), "250,000")
