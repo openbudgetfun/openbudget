@@ -1574,6 +1574,33 @@ mod tests {
 		assert_eq!(axis_label(-20_000, "GBP"), "-£200");
 	}
 
+	/// A native app refuses an element whose properties take more than 64 KiB,
+	/// and stops. The longest loan drawn has forty years of hatched interest.
+	#[test]
+	fn every_part_of_a_long_hatched_chart_fits_a_native_app() {
+		fn largest(element: &Element) -> usize {
+			let own = element.props.drawing.as_ref().map_or(0, |drawing| {
+				let path = |path: &leptoskit::native::VectorPath| path.data().to_string().len() + 128;
+				drawing.paths().iter().map(path).sum()
+			});
+			element.children.iter().map(largest).fold(own, usize::max)
+		}
+		let years = 40_i64;
+		let labels = (0..years).map(|year| year.to_string()).collect();
+		let series = |name: &str, fill| {
+			let minor = (0..years).map(|year| 1_500_000 - year * 20_000).collect();
+			Bars::new(name, minor, crate::theme::CORAL, fill)
+		};
+		let chart = BarChart::new("loan", "A loan", "GBP", labels)
+			.bars(series("Repaid", FillStyle::Solid))
+			.bars(series("Interest", FillStyle::Hachure))
+			.stacked()
+			.height(200.0)
+			.render();
+		let largest = largest(&chart);
+		assert!((1..64 * 1024).contains(&largest), "{largest} bytes");
+	}
+
 	#[test]
 	fn a_forecast_starts_where_the_history_gaps() {
 		let scale = Scale::covering(0, 100);

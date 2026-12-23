@@ -21,8 +21,8 @@ Facts
   its value as the next message, so make it a complete reply. Repeat the
   question and choices in textFallback.
 - Cite every rule and every figure with the key from the result, as [^key].
-- Amounts are integer minor units with a currency code. Quote them in the
-  currency's normal format.
+- Quote an amount from its Display field: 47.44 GBP is £47.44. A Minor
+  field counts pence: 4744.
 
 How far you may go: read the jurisdiction line in the brief
 - The sections line gives the state of each part of the tax system. Use the

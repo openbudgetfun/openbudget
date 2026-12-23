@@ -301,6 +301,10 @@ pub fn category_mark<'a>(name: &str, names: impl IntoIterator<Item = &'a str>) -
 
 /// A clear fill that exposes the surface beneath a control in both appearances.
 pub const TRANSPARENT: Tone = Tone::fixed(Rgba::new(0, 0, 0, 0));
+/// A clear fill for a control that already has a colour behind it. Two
+/// utilities of one kind go by the order of the style sheet, where a colour
+/// is sorted by its digits: this one comes after every other.
+pub const CLEARED: Tone = Tone::fixed(Rgba::new(255, 255, 255, 0));
 /// The flat overlay behind a sheet.
 pub const SCRIM: Tone = Tone {
 	// The brand's deep ink, lightly: over cream a neutral ink dims to a

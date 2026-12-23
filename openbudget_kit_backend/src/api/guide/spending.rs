@@ -96,6 +96,11 @@ pub async fn summary(state: &BackendState, user: Id<AuthAccount>, entity_id: Id<
 	}
 	let keys = last_months(&entity, u32::try_from(months).unwrap_or(12));
 	let (from, to) = (keys[0], keys[keys.len() - 1]);
+	// An average counts the months since the budget began. The ones before
+	// it are not months in which nothing was spent.
+	let began = crate::api::budget::reports::widgets::first_month(state, entity.id).await?.unwrap_or(to);
+	let counted = keys.iter().filter(|month| **month >= began).count().max(1);
+	let averaged = i64::try_from(counted).unwrap_or(1);
 	// The spending report counts the lines: on-budget accounts, base
 	// currency, transfers between two on-budget accounts of this budget left
 	// out, and a header without lines as one line without an envelope.
@@ -148,8 +153,8 @@ pub async fn summary(state: &BackendState, user: Id<AuthAccount>, entity_id: Id<
 			"name": row.name,
 			"totalIncomeMinor": row.inflow,
 			"totalSpendingMinor": row.outflow,
-			"averageIncomeMinor": row.inflow / months,
-			"averageSpendingMinor": row.outflow / months,
+			"averageIncomeMinor": row.inflow / averaged,
+			"averageSpendingMinor": row.outflow / averaged,
 		})
 	};
 	let envelope_rows = sorted(by_envelope);
@@ -169,7 +174,7 @@ pub async fn summary(state: &BackendState, user: Id<AuthAccount>, entity_id: Id<
 
 	let total_income = income_by_month.values().try_fold(0, |sum, v| add(sum, *v))?;
 	let total_spending = outflow_by_month.values().try_fold(0, |sum, v| add(sum, *v))?;
-	let trend = (months >= 6)
+	let trend = (averaged >= 6)
 		.then(|| {
 			let sum = |range: &[i32]| range.iter().map(|k| outflow_by_month.get(k).copied().unwrap_or(0)).sum::<i64>();
 			let last = sum(&keys[keys.len() - 3..]);
@@ -189,8 +194,9 @@ pub async fn summary(state: &BackendState, user: Id<AuthAccount>, entity_id: Id<
 		"toMonth": to,
 		"totalIncomeMinor": total_income,
 		"totalSpendingMinor": total_spending,
-		"averageIncomeMinor": total_income / months,
-		"averageSpendingMinor": total_spending / months,
+		"averagedOverMonths": averaged,
+		"averageIncomeMinor": total_income / averaged,
+		"averageSpendingMinor": total_spending / averaged,
 		"trendRatePerMillion": trend,
 		"envelopes": envelopes_json,
 		"categoryGroups": categories_json,

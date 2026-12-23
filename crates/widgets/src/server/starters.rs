@@ -177,12 +177,19 @@ pub const STARTERS: &[Starter] = &[
 		summary: "How far one envelope is towards an amount, how it got there, and when it could arrive.",
 		source: r#"
 <Let name="pot" value={rows[0]} />
-<Let name="own" value={pot.goal != null && pot.goalKind != "monthly" ? pot.goal : 1000} />
+<Var name="aim" value={null} />
+<Let name="own" value={pot.goal != null && pot.goalKind != "monthly" ? pot.goal : aim} />
 <Let name="target" value={settings.target > 0 ? settings.target : own} />
-<Let name="to_go" value={max(target - pot.available, 0)} />
+<Let name="to_go" value={target > 0 ? max(target - pot.available, 0) : 0} />
 <Var name="monthly" value={50} />
 
+<Show when={!(settings.target > 0) && (pot.goal == null || pot.goalKind == "monthly")}>
+<NumberField bind="aim" label={"How much is " + pot.name + " for?"} format="money" min={0} />
+</Show>
+
+<Show when={target > 0}>
 <Gauge label={pot.name} value={pot.available} max={max(target, 1)} format="money" tone={to_go == 0 ? "positive" : "accent"} />
+</Show>
 
 <Show when={to_go > 0}>
 <Stack gap="3">

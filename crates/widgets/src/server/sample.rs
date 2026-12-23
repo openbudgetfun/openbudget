@@ -157,7 +157,7 @@ fn value(
 		("account", _) => json!("Everyday account"),
 		("kind", _) => json!("Current account"),
 		("repeats", _) => json!("monthly"),
-		("goalKind", _) => json!(["monthly", "balance", "byDate"][at % 3]),
+		("goalKind", _) => json!(["balance", "monthly", "byDate"][at % 3]),
 		("goal", _) if at % 4 == 3 => Json::Null,
 		("goal", _) => json!(amount + 200.0),
 		("goalDate", _) if at % 3 != 2 => Json::Null,
@@ -165,7 +165,16 @@ fn value(
 		("amountText", _) => json!("-£42.00"),
 		("balance", _) if at == 7 => Json::Null,
 		("amount", _) if maybe && at == 6 => Json::Null,
-		("weekday", _) => json!(at % 7),
+		// The first day is a Thursday.
+		("weekday", _) => json!((at + 3) % 7),
+		// Four weeks of days end today.
+		("today", _) => json!(day(27)),
+		// Nothing is spent on some days, the last three among them.
+		("spent", _)
+			if matches!(query, Query::DailySpending { .. }) && (at % 3 == 1 || at % 28 > 24) =>
+		{
+			json!(0)
+		}
 		("daysLeft", _) => json!(12),
 		("days", _) => json!(31),
 		("available" | "readyToAssign" | "net" | "kept", _) if at % 6 == 5 => json!(-amount),

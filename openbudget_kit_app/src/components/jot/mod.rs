@@ -354,6 +354,8 @@ impl Jot {
 			crate::components::budget_shell::focus_add_tab();
 		}
 		self.park();
+		// Before the pad: the Plan draws once, without the note's marks.
+		self.mark(None);
 		self.pad.set(None);
 		self.focus.set(None);
 		if let (Some(opener), false) = (opener, from_tab) {

@@ -57,6 +57,58 @@ pub fn format_amount(minor: i64, currency_code: &str) -> String {
 	format!("{} {currency_code}", openbudget_money::format_minor_units(minor, decimals))
 }
 
+/// Which currency the amounts of a tool's answer are in.
+#[derive(Clone, Default)]
+struct Currencies {
+	own: Option<String>,
+	base: Option<String>,
+}
+
+/// Puts each amount of `answer` beside its minor units as a person would
+/// read it: `balanceDisplay` for `balanceMinor`. A model that is given only
+/// 4744 has told people of £4,744.
+///
+/// An amount whose currency the answer does not name is left as it is.
+pub(super) fn write_amounts(answer: &mut Value) {
+	write_amounts_in(answer, &Currencies::default());
+}
+
+fn write_amounts_in(value: &mut Value, outer: &Currencies) {
+	match value {
+		Value::Array(items) => items.iter_mut().for_each(|item| write_amounts_in(item, outer)),
+		Value::Object(fields) => {
+			let named = |keys: &[&str]| {
+				keys.iter()
+					.find_map(|key| fields.get(*key)?.as_str())
+					.map(str::to_owned)
+			};
+			let within = Currencies {
+				own: named(&["currencyCode", "currency"]).or_else(|| outer.own.clone()),
+				base: named(&["baseCurrencyCode"]).or_else(|| outer.base.clone()),
+			};
+			let mut written = Vec::new();
+			for (key, value) in fields.iter_mut() {
+				let Some(name) = key.strip_suffix("Minor") else {
+					write_amounts_in(value, &within);
+					continue;
+				};
+				let code = if name.starts_with("base") {
+					within.base.as_ref()
+				} else {
+					within.own.as_ref().or(within.base.as_ref())
+				};
+				if let (Some(minor), Some(code)) = (value.as_i64(), code) {
+					written.push((format!("{name}Display"), format_amount(minor, code)));
+				}
+			}
+			for (key, amount) in written {
+				fields.entry(key).or_insert(Value::String(amount));
+			}
+		}
+		_ => {}
+	}
+}
+
 fn invalid_view() -> ApiError {
 	ApiError::validation("Invalid budget view specification.")
 }

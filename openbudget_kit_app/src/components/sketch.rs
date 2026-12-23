@@ -82,9 +82,13 @@ pub(crate) fn sketched(mut button: Element, variant: ButtonVariant, key: impl Ha
 	if button.props.accessibility_label.is_none() {
 		button.props.accessibility_label = Some(label.clone());
 	}
+	// The button comes with a colour of its own behind the words, for light
+	// and for dark, which would show outside the drawn outline.
+	let clear = tone_class("bg", crate::theme::CLEARED);
 	let bare = button
 		.class("min-w-0 rounded-none px-4")
-		.class(tone_class("bg", TRANSPARENT));
+		.class(&clear)
+		.class(format!("dark:{clear}"));
 	dressed(bare, &label, variant, key)
 }
 
@@ -426,6 +430,23 @@ mod tests {
 		assert!(lit.iter().zip(&pale).filter(|(lit, pale)| lit != pale).count() >= 3);
 	}
 
+	/// A widget's button comes with the brand's colour behind it, which would
+	/// show outside the uneven outline drawn for it.
+	#[test]
+	fn a_widget_button_has_nothing_behind_its_drawing() {
+		use leptoskit::native::tailwind::StyleContext;
+		for dark in [false, true] {
+			let host = Button("Save").class(tone_class("bg", crate::theme::BRAND));
+			let drawn = sketched(host, ButtonVariant::Primary, "save");
+			let context = StyleContext {
+				dark,
+				..StyleContext::default()
+			};
+			let behind = drawn.resolved(&context).props.background;
+			assert_eq!(behind.map(|colour| colour.alpha()), Some(0));
+		}
+	}
+
 	/// How many drawn focus indicators `element` holds, itself included.
 	fn indicators(element: &Element) -> usize {
 		usize::from(element.props.focus_indicator().is_some())
@@ -497,9 +518,16 @@ pub(crate) fn tall_sticker(hue: crate::theme::Hue, seed: i64, content: Element) 
 
 /// A sticker for a card taller than it is wide, such as a dated card on a
 /// phone: drawn on a square canvas, so its wobbly edge stays at the rim
-/// instead of stretching into the words.
+/// instead of stretching into the words. It is as tall as its words in a
+/// column, and as its row in a grid of 900 points or more.
 pub(crate) fn tall_card_sticker(hue: crate::theme::Hue, seed: i64, content: Element) -> Element {
-	sticker_drawn(hue, seed, content, "h-full", Canvas::new(320.0, 320.0))
+	sticker_drawn(
+		hue,
+		seed,
+		content,
+		"min-[900px]:h-full",
+		Canvas::new(320.0, 320.0),
+	)
 }
 
 fn sticker_sized(hue: crate::theme::Hue, seed: i64, content: Element, size: &str) -> Element {
