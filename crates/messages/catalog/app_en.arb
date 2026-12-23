@@ -2537,7 +2537,18 @@
       }
     }
   },
-  "noticesNonePaid": "Nothing paid",
+  "noticesNonePaid": "None paid yet",
+  "noticesTimelineHeading": "What happens when",
+  "noticesTimelineToday": "Today",
+  "noticesUpcomingHeading": "Coming up",
+  "noticesRisesTo": "Rises to {amount}",
+  "@noticesRisesTo": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
   "noticesHowWorkedOut": "How this is worked out",
   "noticesHowWorkedOutHide": "Hide how this is worked out",
   "noticesNoneFound": "No fines or fees paid in the last {months} months.",
@@ -3147,6 +3158,35 @@
   "spendingCutsRecentLabel": "Recent monthly spend",
   "spendingCutsSavedPerMonthLabel": "Saved per month",
   "spendingCutsPotentialLabel": "Identified monthly trims",
+  "spendingCutsSavedAMonth": "{amount} a month",
+  "@spendingCutsSavedAMonth": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "spendingCutsShareOfTarget": "{percent}% of the {amount} target",
+  "@spendingCutsShareOfTarget": {
+    "placeholders": {
+      "percent": {
+        "type": "String"
+      },
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "spendingCutsBeforeLabel": "Before",
+  "spendingCutsRecentlyLabel": "Recently",
+  "spendingCutsCouldStillCut": "{amount} a month more found below",
+  "@spendingCutsCouldStillCut": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
   "spendingCutsAlreadyReducedHeading": "Already reduced",
   "spendingCutsAlreadyReducedEnvelopes": "Categories spending less",
   "spendingCutsAlreadyReducedMerchants": "Merchants spending less",

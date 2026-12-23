@@ -96,7 +96,7 @@ fn marked_title(lead: &str, marked: &str, class: &str) -> Element {
 					View()
 						.class("overflow-hidden")
 						.child(welcome_word(&format!(
-							"{DISPLAY} {class} {}",
+							"font-[var(--display)] {class} {}",
 							leptoskit_skribble::ink::tone_class("text", crate::theme::GRAPE.pen)
 						))),
 				),

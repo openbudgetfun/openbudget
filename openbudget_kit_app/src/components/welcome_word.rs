@@ -1,9 +1,9 @@
-//! The money word in the welcome headline: "Give your GBP a job." The word
-//! changes between currency codes, picked at random but weighted toward the
-//! visitor's own currency and the currency this instance of the app is run
-//! in, then settles on the visitor's own.
+//! The money word in the welcome headline: "Give your GBP a job." A cursor
+//! deletes the code and types the next, picked at random but weighted toward
+//! the visitor's own currency and the currency this instance of the app is
+//! run in, then settles on the visitor's own and the cursor goes.
 
-use leptoskit::native::animation::{Easing, Keyframe, Keyframes, Offset, Transform};
+use leptoskit::native::animation::{Keyframe, Keyframes};
 use leptoskit::prelude::*;
 
 /// The currency this instance of the app counts in, set when the app is
@@ -37,9 +37,14 @@ const INSTANCE_WEIGHT: u32 = 4;
 /// so the headline does not move for long.
 #[cfg(all(target_arch = "wasm32", any(feature = "web", feature = "native")))]
 const CHANGES: u32 = 7;
-/// How long each code stays, in milliseconds.
+/// How long each code stays, and the pace of typing and deleting, in
+/// milliseconds.
 #[cfg(all(target_arch = "wasm32", any(feature = "web", feature = "native")))]
-const HOLD_MS: u64 = 1_900;
+const HOLD_MS: u64 = 1_700;
+#[cfg(all(target_arch = "wasm32", any(feature = "web", feature = "native")))]
+const TYPE_MS: u64 = 110;
+#[cfg(all(target_arch = "wasm32", any(feature = "web", feature = "native")))]
+const DELETE_MS: u64 = 55;
 
 #[cfg(any(test, all(target_arch = "wasm32", any(feature = "web", feature = "native"))))]
 /// The codes to draw from and their weights, without repeats: the visitor's
@@ -104,59 +109,74 @@ fn next(state: &mut u32) -> u32 {
 	x
 }
 
-/// The word. It rises into place each time it changes.
+/// The code, bold in the grape pen, and the blinking cursor that types it.
+/// `class` sizes the words like the rest of the headline.
 pub(crate) fn welcome_word(class: &str) -> Element {
-	let shown = remember(|| (INSTANCE_CURRENCY, 0_u32));
+	// What is typed so far, and whether the cursor still shows.
+	let shown = remember(|| (INSTANCE_CURRENCY.to_owned(), true));
 	#[cfg(all(target_arch = "wasm32", any(feature = "web", feature = "native")))]
 	remember(move || {
 		crate::services::tasks::spawn(async move {
+			let visitor = known(visitor_currency()).unwrap_or(INSTANCE_CURRENCY);
 			if reduce_motion() {
+				let _ = shown.try_set((visitor.to_owned(), false));
 				return;
 			}
-			let visitor = visitor_currency();
 			let deck = deck(visitor, INSTANCE_CURRENCY);
 			let mut seed = seed();
+			let mut word: &str = INSTANCE_CURRENCY;
 			for change in 1..=CHANGES {
 				if !wait(HOLD_MS).await {
 					return;
 				}
-				let last = shown.get_untracked().0;
-				let code = if change == CHANGES {
-					known(visitor).unwrap_or(INSTANCE_CURRENCY)
-				} else {
-					pick(&deck, last, next(&mut seed))
-				};
-				if code == last {
+				let code = if change == CHANGES { visitor } else { pick(&deck, word, next(&mut seed)) };
+				if code == word {
 					continue;
 				}
-				if shown.try_set((code, change)).is_some() {
-					return;
+				for length in (0..word.len()).rev() {
+					if !wait(DELETE_MS).await || shown.try_set((word[..length].to_owned(), true)).is_some() {
+						return;
+					}
 				}
+				wait(TYPE_MS * 2).await;
+				for length in 1..=code.len() {
+					if !wait(TYPE_MS).await || shown.try_set((code[..length].to_owned(), true)).is_some() {
+						return;
+					}
+				}
+				word = code;
 			}
+			wait(HOLD_MS).await;
+			let _ = shown.try_set((word.to_owned(), false));
 		});
 	});
-	let (code, change) = shown.get();
-	Text(code)
-		.class(class)
+	let (typed, cursor) = shown.get();
+	View()
+		.class("flex-row items-stretch")
 		.aria_hidden(true)
-		.key(change)
-		.keyframes(rise())
 		.test_id("welcome-word")
+		.child(Text(typed).class(class).class("font-bold"))
+		.children(cursor.then(|| {
+			View()
+				.class("my-2 ml-1 w-[3px] rounded-sm md:my-2.5 lg:my-3 lg:w-1 xl:my-4 xl:w-[5px]")
+				.class(leptoskit_skribble::ink::tone_class("bg", crate::theme::GRAPE.pen))
+				.keyframes(blink())
+				.test_id("welcome-cursor")
+		}))
 }
 
-/// Up from below the line with a small overshoot, fading in.
-fn rise() -> Keyframes {
-	let mut frames = Keyframes::new(
-		520.,
+/// On for half a second, off for half, for as long as it shows.
+fn blink() -> Keyframes {
+	Keyframes::new(
+		1_000.,
 		[
-			Keyframe::at(0.)
-				.opacity(0.)
-				.transform(Transform::IDENTITY.translated(Offset::percent(0.), Offset::percent(55.))),
-			Keyframe::at(1.).opacity(1.).transform(Transform::IDENTITY),
+			Keyframe::at(0.).opacity(1.),
+			Keyframe::at(0.49).opacity(1.),
+			Keyframe::at(0.5).opacity(0.),
+			Keyframe::at(1.).opacity(0.),
 		],
-	);
-	frames.easing = Easing::CubicBezier([0.34, 1.56, 0.64, 1.]);
-	frames
+	)
+	.forever()
 }
 
 #[cfg(all(target_arch = "wasm32", feature = "web"))]
