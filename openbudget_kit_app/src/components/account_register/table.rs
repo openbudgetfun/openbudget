@@ -1056,13 +1056,18 @@ impl Ledger {
 			};
 			cell_text(words, Line::Small, pen, "w-full")
 		} else {
-			// A category is written in the hue it wears on Plan and Reflect.
-			cell_text(
-				&category,
-				Line::Small,
-				&tone_class("text", categories.hue(&category).pen),
-				"w-full",
-			)
+			// A category is written in ink beside a mark in the hue it wears
+			// on Plan and Reflect, so every name reads alike and the colour
+			// still says which it is.
+			View()
+				.class("w-full min-w-0 flex-row items-center gap-1.5")
+				.child(
+					View()
+						.aria_hidden(true)
+						.class("size-2 shrink-0 rounded-sm")
+						.class(tone_class("bg", categories.hue(&category).pen)),
+				)
+				.child(cell_text(&category, Line::Small, crate::theme::TEXT_INK_2, "min-w-0 flex-1"))
 		};
 		let wide = crate::navigation::table_width();
 		let outflow_text = if wide {

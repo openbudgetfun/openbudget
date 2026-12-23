@@ -707,7 +707,10 @@ fn progress(saved: i64, target: i64, hue: crate::theme::Hue) -> Element {
 	let step = if target <= 0 {
 		20
 	} else {
-		(saved.clamp(0, target) * 20 / target) as usize
+		// The nearest twentieth, so the bar sits as close as it can to the
+		// percentage written beside it; only a goal reached fills it.
+		let near = ((saved.clamp(0, target) * 20 + target / 2) / target) as usize;
+		if saved < target { near.min(19) } else { 20 }
 	};
 	View()
 		.aria_hidden(true)

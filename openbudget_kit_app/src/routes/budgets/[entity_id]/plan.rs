@@ -1607,6 +1607,11 @@ mod tests {
 				tester
 					.find(&Finder::aria_role(Role::Button, "Move £2.50"))
 					.unwrap();
+				// One tap types everything the category holds.
+				tester.tap(&Finder::test_id("plan-move-all")).unwrap();
+				tester.pump();
+				assert!(tester.find(&Finder::aria_role(Role::Button, "Move £2.50")).is_err());
+				assert!(tester.find(&Finder::aria_role(Role::TextBox, "Move amount £2.50")).is_err());
 
 				assert!(tester.tap(&Finder::aria_role(Role::Link, "More")).is_err());
 				assert!(crate::navigation::handle_system_back());

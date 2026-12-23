@@ -554,8 +554,8 @@ fn starters(screen: &Screen, page: &openbudget_widgets::GalleryPage) -> Option<E
 	if ours.is_empty() {
 		return None;
 	}
-	// A phone lists them one under another, without pictures, so the
-	// first few fit on one screen.
+	// A phone lists them one under another, each with its picture, so the
+	// page shows what a widget looks like before anything is described.
 	let wide = navigation::full_sidebar_width();
 	let cards = ours.into_iter().enumerate().map(|(index, (entry, preview))| {
 		let (navigation, entity_id, id) =
@@ -568,7 +568,7 @@ fn starters(screen: &Screen, page: &openbudget_widgets::GalleryPage) -> Option<E
 			.class("overflow-hidden rounded-2xl border-2")
 			.class(tone_class("border", GRAPE.pen))
 			.class(BG_PAPER)
-			.children(wide.then(|| {
+			.child({
 				View().class("w-full px-3 pt-3").child(super::gallery::look_at(
 					&screen.desk,
 					&screen.route.entity_id,
@@ -576,7 +576,7 @@ fn starters(screen: &Screen, page: &openbudget_widgets::GalleryPage) -> Option<E
 					preview,
 					super::gallery::look_hue(index),
 				))
-			}))
+			})
 			.child(
 				Pressable(entry.title.clone())
 					.test_id("dashboard-starter")

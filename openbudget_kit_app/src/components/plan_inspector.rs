@@ -172,9 +172,11 @@ pub(crate) fn glance(month: &BudgetMonth, selection: &Selection, money: &Money) 
 	if !assigned.is_empty() {
 		let total: i64 = assigned.iter().map(|(_, minor)| *minor).sum();
 		let hues = crate::theme::category_hues(month.envelopes.iter().map(|row| row.envelope.name.as_str()));
+		// Six fit as they are; past that the smallest share one row.
+		let named = if assigned.len() <= 6 { assigned.len() } else { 5 };
 		let mut shares: Vec<_> = assigned
 			.iter()
-			.take(5)
+			.take(named)
 			.map(|(name, minor)| {
 				crate::components::charts::Share::new(
 					name.clone(),
@@ -183,10 +185,10 @@ pub(crate) fn glance(month: &BudgetMonth, selection: &Selection, money: &Money) 
 				)
 			})
 			.collect();
-		let rest: i64 = assigned.iter().skip(5).map(|(_, minor)| *minor).sum();
+		let rest: i64 = assigned.iter().skip(named).map(|(_, minor)| *minor).sum();
 		if rest > 0 {
 			shares.push(crate::components::charts::Share::new(
-				format!("{} more", assigned.len() - 5),
+				format!("{} more", assigned.len() - named),
 				rest,
 				crate::theme::Hue {
 					pen: crate::theme::CONTROL,
@@ -795,7 +797,7 @@ pub(crate) fn jump(month: &BudgetMonth, selection: &Selection) -> Element {
 				.map(|name| {
 					Text(name)
 						.role(leptoskit::native::Role::Heading)
-						.class("px-2 pt-2 text-[0.8125rem] font-bold")
+						.class("px-2 pt-4 pb-1.5 text-[0.8125rem] font-bold")
 						.class(TEXT_INK_3)
 				});
 			previous_group = Some(group);
