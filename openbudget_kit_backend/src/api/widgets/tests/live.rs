@@ -150,6 +150,7 @@ async fn describe(home: &Home, turn: &Turn, current: &mut Value) -> Answer {
 /// Asks every scenario of `source`, a few at a time and each in a household
 /// of its own, and returns what came back in the order of the file.
 fn ask_all(key: &str, source: &str, of_guide: bool) -> Vec<Outcome> {
+	crate::api::guide::testing::REAL_PROVIDER.store(true, Ordering::Relaxed);
 	let only: BTreeSet<String> = std::env::var("OPENBUDGET_EVAL_ONLY")
 		.map(|names| {
 			names

@@ -186,11 +186,7 @@ pub fn request_body(
 }
 
 /// How long to wait before asking a busy provider again, each time.
-const WAITS: [Duration; 2] = if cfg!(test) {
-	[Duration::from_millis(1); 2]
-} else {
-	[Duration::from_millis(1200), Duration::from_secs(4)]
-};
+const WAITS: [Duration; 2] = [Duration::from_millis(1200), Duration::from_secs(4)];
 /// The longest wait a provider can ask for. One that wants longer has shut
 /// the door for now, and the person hears so at once.
 const LONGEST_WAIT: Duration = Duration::from_secs(8);
@@ -203,7 +199,11 @@ async fn post(
 	request: ProviderRequest,
 ) -> Result<ProviderResponse, TransportError> {
 	let until = tokio::time::Instant::now() + request.timeout;
-	for wait in WAITS {
+	#[cfg(test)]
+	let waits = super::testing::waits(WAITS);
+	#[cfg(not(test))]
+	let waits = WAITS;
+	for wait in waits {
 		let response = transport.post(request.clone()).await?;
 		let wait = response.retry_after.unwrap_or(wait);
 		if !matches!(response.status, 429 | 503)
