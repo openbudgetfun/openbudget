@@ -706,15 +706,16 @@ fn nothing_yet_compact() -> Element {
 fn example(compact: bool) -> Element {
 	// One series in one colour: the page's hue, with the latest day drawn
 	// at full strength.
-	// The last seven days, ending today.
+	// The last seven days, ending today. Heights leave room above the
+	// tallest bar for its figure, so no figure reaches the title.
 	let bars = [
-		("W", "£24", "h-[60%]", false),
-		("T", "£38", "h-[95%]", false),
-		("F", "£14", "h-[35%]", false),
-		("S", "£28", "h-[70%]", false),
-		("S", "£22", "h-[55%]", false),
-		("M", "£18", "h-[45%]", false),
-		("T", "£32", "h-[80%]", true),
+		("W", "£24", "h-[44%]", false),
+		("T", "£38", "h-[70%]", false),
+		("F", "£14", "h-[26%]", false),
+		("S", "£28", "h-[51%]", false),
+		("S", "£22", "h-[40%]", false),
+		("M", "£18", "h-[33%]", false),
+		("T", "£32", "h-[58%]", true),
 	];
 	let column = |(day, figure, height, latest): (&str, &str, &str, bool)| {
 		View()
@@ -742,10 +743,10 @@ fn example(compact: bool) -> Element {
 		.child(
 			View()
 				.class("w-full flex-row items-center justify-between gap-3")
-				.child(Text(En.widgets_preview_example()).class(DISPLAY).class("text-lg"))
+				.child(Text(En.widgets_preview_example()).class(DISPLAY).class("min-w-0 flex-1 text-lg"))
 				.child(
 					Text("£176")
-						.class("text-lg")
+						.class("shrink-0 text-lg")
 						.class(crate::theme::FIGURES)
 						.class(TEXT_INK),
 				),
