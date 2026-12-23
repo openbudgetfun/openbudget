@@ -872,7 +872,8 @@ impl Ledger {
 				View()
 					.class("flex-row flex-wrap items-center gap-3")
 					.child(
-						crate::components::sketch::SketchButton("Edit")
+						// Editing is the panel's own main step.
+						crate::components::sketch::SketchPrimary("Edit")
 							.class("w-24!")
 							.unavailable(self.busy().then_some(WAIT_FOR_CHANGE))
 							.on_press(move || edit.begin_edit(&edit_row)),
