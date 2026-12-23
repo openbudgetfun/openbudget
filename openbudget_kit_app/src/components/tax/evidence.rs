@@ -238,7 +238,12 @@ fn countdown(days_left: i64) -> Element {
 	} else {
 		crate::theme::MINT
 	};
-	tag(&En.tax_upcoming_days_left(days_left), hue).class("self-start")
+	// The card behind it is washed in the same hue, so the chip is filled
+	// with the pen colour to stand out from it in both themes.
+	Text(En.tax_upcoming_days_left(days_left))
+		.class("self-start rounded-md px-2 text-[0.8125rem] font-semibold")
+		.class(tone_class("bg", hue.pen))
+		.class(tone_class("text", crate::theme::PAPER))
 }
 
 fn calendar(items: &[Deadline], all: RwSignal<bool>) -> Element {
@@ -292,7 +297,8 @@ fn calendar(items: &[Deadline], all: RwSignal<bool>) -> Element {
 									} else {
 										En.tax_upcoming_inferred_badge()
 									},
-									crate::theme::SUN,
+									// Not SUN: a card due within a fortnight is washed in it.
+									crate::theme::PINK,
 								)
 							}));
 						let body = View()

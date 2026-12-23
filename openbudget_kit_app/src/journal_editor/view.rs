@@ -651,9 +651,11 @@ fn account_field(
 		.aria_expanded(picking)
 		.focus_on(opener)
 		.reveal_on(shown, ScrollAlign::Center)
-		.class("min-h-11 flex-row items-center gap-2 rounded-lg px-3 py-2")
-		.class(crate::theme::BG_MIST)
-		.class(crate::theme::HOVER_BG_MIST_2)
+		// Drawn as the same box as the fields beside it.
+		.class("min-h-11 flex-row items-center gap-2 rounded-lg border-2 px-3 py-2")
+		.class(crate::theme::BORDER_CONTROL)
+		.class(crate::theme::BG_PAPER)
+		.class(crate::theme::HOVER_BG_MIST)
 		.child(
 			Text(chosen.clone().unwrap_or_else(|| "Choose account".into()))
 				.class("min-w-0 flex-1 text-base")

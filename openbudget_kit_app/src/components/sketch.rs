@@ -161,27 +161,6 @@ pub(crate) fn focus_drawn(control: Element, shape: InkShape, seed: i64, key: imp
 	focus.control(control.child(focus.indicator()))
 }
 
-fn framed_field_with_drawing(
-	frame: Element,
-	ink: &Ink,
-	drawing: &leptoskit_skribble::InkDrawing,
-	field: Element,
-	key: impl Hash,
-) -> Element {
-	let focus = FocusOutline::new(ink, BALLPOINT, FocusIndicator::WhileFocused, key);
-	frame
-		.child(layer(drawing))
-		.child(focus.indicator())
-		.child(focus.control(field))
-}
-
-/// `frame` drawn with `ink` around `field`, which takes focus: the frame's
-/// outline turns heavier and blue while the field holds focus.
-fn framed_field(frame: Element, ink: &Ink, field: Element, key: impl Hash) -> Element {
-	let drawing = ink.drawing();
-	framed_field_with_drawing(frame, ink, &drawing, field, key)
-}
-
 /// What names a framed field on its screen: its accessible name, else its
 /// test id, else its placeholder.
 fn field_key(field: &Element) -> String {
@@ -206,27 +185,16 @@ const INPUT_THEME: leptoskit_skribble::Theme = leptoskit_skribble::Theme {
 	..OPENBUDGET
 };
 
-/// A field's frame filled with the page's paper, so a field reads as a well
-/// to write in on a coloured card as well as on the page.
-fn well(ink: Ink) -> Ink {
-	ink.filled(leptoskit_skribble::FillStyle::Solid, crate::theme::PAPER)
-}
-
 /// Frame the existing native field without changing its input behavior.
+/// It is the same white box with a firm edge as every labelled field, so
+/// a screen never mixes two ways of drawing a place to type.
 pub fn sketch_input(field: Element) -> Element {
 	use std::sync::LazyLock;
-	static DEFAULT_INPUT: LazyLock<(Ink, leptoskit_skribble::InkDrawing)> = LazyLock::new(|| {
-		let ink = well(components::input(1, INPUT_THEME));
-		let drawing = ink.drawing();
-		(ink, drawing)
-	});
-	let (ink, drawing) = &*DEFAULT_INPUT;
+	static DEFAULT_INPUT: LazyLock<Ink> = LazyLock::new(|| components::input(1, INPUT_THEME));
 	let key = (1, field_key(&field));
-	framed_field_with_drawing(
-		View().class("justify-center px-4"),
-		ink,
-		drawing,
-		// The field fills its frame, so a tap anywhere inside it lands.
+	boxed_field(
+		&DEFAULT_INPUT,
+		// The field fills its box, so a tap anywhere inside it lands.
 		field
 			.class("min-h-11 w-full border-0 py-3 text-base")
 			.class(tone_class("bg", TRANSPARENT))
@@ -236,11 +204,20 @@ pub fn sketch_input(field: Element) -> Element {
 	)
 }
 
-/// Draw the frame around a single-line editor with room for native insets.
+/// A single-line editor in the same box as [`sketch_input`].
 pub fn sketch_editor(field: Element, seed: i64) -> Element {
-	let ink = well(components::input(seed, INPUT_THEME));
+	let ink = components::input(seed, INPUT_THEME);
 	let key = (seed, field_key(&field));
-	framed_field(View().class("w-full px-4"), &ink, editor_input(field), key)
+	boxed_field(&ink, editor_input(field), key)
+}
+
+/// The white box behind a field, with the hand-drawn outline on focus.
+fn boxed_field(ink: &Ink, field: Element, key: impl Hash) -> Element {
+	let focus = FocusOutline::new(ink, BALLPOINT, FocusIndicator::WhileFocused, key);
+	field_box()
+		.class("justify-center px-3")
+		.child(focus.indicator())
+		.child(focus.control(field))
 }
 
 fn editor_input(field: Element) -> Element {

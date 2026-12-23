@@ -778,11 +778,13 @@ fn hero_in(
 	let disc = Ink::outline(InkShape::Ellipse, Canvas::new(112.0, 112.0), 83, OPENBUDGET)
 		.outlined(hue.pen)
 		.filled(FillStyle::Hachure, hue.pen);
+	// A phone sets a smaller disc beside the words rather than above them,
+	// in classes only, so a page drawn on the server matches the browser's.
 	let art = View()
 		.class(if strip {
 			"relative size-16 shrink-0 items-center justify-center"
 		} else {
-			"relative size-24 shrink-0 items-center justify-center min-[600px]:size-28"
+			"relative size-16 shrink-0 items-center justify-center min-[600px]:size-28"
 		})
 		.aria_hidden(true)
 		.child(layer(&disc.drawing()))
@@ -791,31 +793,26 @@ fn hero_in(
 				.class(if strip {
 					"relative size-11 items-center justify-center rounded-[22px]"
 				} else {
-					"relative size-16 items-center justify-center rounded-[32px] min-[600px]:size-[4.5rem]"
+					"relative size-11 items-center justify-center rounded-[22px] min-[600px]:size-[4.5rem] min-[600px]:rounded-[32px]"
 				})
 				.class(BG_PAPER)
 				.child(icon.draw(
 					if strip {
 						"size-6"
 					} else {
-						"size-9 min-[600px]:size-10"
+						"size-6 min-[600px]:size-10"
 					},
 					hue.pen,
 				)),
 		);
-	let words = View()
-		.class("min-w-0 flex-1 gap-2")
-		.child(
-			Heading(2, headline)
-				.class(DISPLAY)
-				.class("text-2xl")
-				.class(crate::theme::LEADING),
-		)
-		.child(
-			Text(sentence)
-				.class("text-base")
-				.class(crate::theme::LARGE_LEADING),
-		);
+	let heading = Heading(2, headline)
+		.class(DISPLAY)
+		.class("text-2xl")
+		.class(crate::theme::LEADING);
+	let sentence = Text(sentence)
+		.class("text-base")
+		.class(crate::theme::LARGE_LEADING);
+	let words = View().class("min-w-0 flex-1 gap-2").child(heading).child(sentence);
 	// A strip keeps its action at the right end of the same row.
 	let content = if strip {
 		View()
@@ -825,7 +822,7 @@ fn hero_in(
 			.children(fix.map(|fix| View().class("shrink-0 items-end").child(fix)))
 	} else {
 		View()
-			.class("gap-4 px-5 py-6 min-[600px]:flex-row min-[600px]:items-center min-[600px]:gap-7 min-[600px]:px-8 min-[600px]:py-8")
+			.class("flex-row items-start gap-4 px-5 py-5 min-[600px]:items-center min-[600px]:gap-7 min-[600px]:px-8 min-[600px]:py-8")
 			.child(art)
 			.child(words.children(fix.map(|fix| View().class("mt-2 items-start").child(fix))))
 	};

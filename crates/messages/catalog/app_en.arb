@@ -3096,6 +3096,7 @@
   },
   "rulesTileDescription": "Fill categories for you",
   "rulesTitle": "Transaction rules",
+  "rulesYoursTitle": "Your rules",
   "rulesToggleFailed": "Couldn't update the rule. Try again.",
   "rulesToggleNamed": "Rule for {payee} is on",
   "@rulesToggleNamed": {

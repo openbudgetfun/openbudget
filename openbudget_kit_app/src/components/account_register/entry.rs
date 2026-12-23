@@ -1524,7 +1524,7 @@ impl Entry {
 					.child(
 						SketchPrimary("Save")
 							.aria_label(save_name)
-							.class("w-[3.5rem]! min-h-8! px-1! py-1!")
+							.class("w-[5rem]! min-h-9! px-2! py-1!")
 							.unavailable(reason.clone())
 							.on_press(move || save.save(false)),
 					)

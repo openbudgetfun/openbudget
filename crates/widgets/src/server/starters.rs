@@ -62,7 +62,7 @@ pub const STARTERS: &[Starter] = &[
 
 <Stat label="For each day" value={daily} format="money" caption={month.daysLeft + (month.daysLeft == 1 ? " day left" : " days left") + " this month"} />
 
-<Progress label="Spent of what came in" value={month.spent} max={max(month.income, month.spent, 1)} format="money" />
+<Progress label="Spent of income" value={month.spent} max={max(month.income, month.spent, 1)} format="money" />
 
 <Details title="How this is worked out">
 
