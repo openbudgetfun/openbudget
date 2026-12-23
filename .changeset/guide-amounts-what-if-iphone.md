@@ -12,3 +12,5 @@ openbudget: user_fix
 - The goal tracker asks how much you would like in an envelope that has no goal, where it used to assume £1,000.
 - The chart of a long loan names every fifth year under its bars.
 - In the gallery, the samples of "No-spend streak", "Net worth" and "Biggest payments" hang together.
+- A widget made for a dashboard that is full goes to the next one with room, and the app says so. It used to be kept without a word.
+- A chart of 31 days leaves out its last date where one bar is too narrow for it, which an iPhone wrote one letter to a line.

@@ -51,6 +51,7 @@ use crate::components::widgets::canvas;
 use crate::components::widgets::settings;
 use crate::components::widgets::settings::Answers;
 use crate::components::widgets::leave_placed;
+use crate::components::widgets::leave_word;
 use crate::components::widgets::take_draft;
 use crate::components::widgets::words;
 use crate::navigation;
@@ -452,6 +453,7 @@ impl Screen {
 				}
 			};
 			let id = saved.id.clone();
+			let title = saved.spec.title.clone();
 			// Kept from here on: trying again after a failure below changes
 			// this widget rather than making a second one.
 			screen
@@ -476,6 +478,13 @@ impl Screen {
 			}
 			match placed {
 				Ok(dashboard) => {
+					let onto = screen.route.onto.as_ref();
+					if onto.is_some_and(|onto| *onto != dashboard.id) {
+						leave_word(
+							&screen.route.entity_id,
+							En.dashboards_placed_elsewhere(&title),
+						);
+					}
 					leave_placed(&screen.route.entity_id, id);
 					navigation::return_to(
 						&screen.navigation,
@@ -483,10 +492,13 @@ impl Screen {
 					);
 				}
 				// It is kept, so the dashboards screen offers it from there.
-				Err(_) => navigation::return_to(
-					&screen.navigation,
-					Dashboards::new(&screen.route.entity_id),
-				),
+				Err(_) => {
+					leave_word(&screen.route.entity_id, En.widgets_kept().to_owned());
+					navigation::return_to(
+						&screen.navigation,
+						Dashboards::new(&screen.route.entity_id),
+					);
+				}
 			}
 		});
 	}

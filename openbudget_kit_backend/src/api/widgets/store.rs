@@ -692,12 +692,13 @@ pub async fn save_dashboard(
 	Ok(dashboard_view(&row))
 }
 
-/// Puts a widget on a dashboard: the one named, else the first with room,
-/// else a new one.
+/// Puts a widget on a dashboard: the one named, unless it is full, else the
+/// first with room, else a new one. The answer is the dashboard it is on.
 ///
 /// # Errors
 ///
-/// When it cannot be written.
+/// `NotFoundException` when `id` is nobody's or anyone else's, or when it
+/// cannot be written.
 pub async fn place(
 	state: &BackendState,
 	user: User,
@@ -706,17 +707,20 @@ pub async fn place(
 	item: Placed,
 ) -> Result<SavedDashboard> {
 	let pages = dashboards(state, user, entity_id).await?;
-	let has_room = |page: &&Dashboard| items_of(page).len() < limits::ON_DASHBOARD;
-	let page = match id {
-		Some(id) => Some(
+	let named = id
+		.map(|id| {
 			pages
 				.iter()
 				.find(|page| page.id == id)
-				.ok_or_else(missing_dashboard)?,
-		),
-		None => pages.iter().find(has_room),
+				.ok_or_else(missing_dashboard)
+		})
+		.transpose()?;
+	let takes = |page: &&Dashboard| {
+		let items = items_of(page);
+		items.len() < limits::ON_DASHBOARD
+			|| items.iter().any(|there| there.widget_id == item.widget_id)
 	};
-	let Some(page) = page else {
+	let Some(page) = named.filter(takes).or_else(|| pages.iter().find(takes)) else {
 		let title = if pages.is_empty() {
 			"My dashboard".to_owned()
 		} else {

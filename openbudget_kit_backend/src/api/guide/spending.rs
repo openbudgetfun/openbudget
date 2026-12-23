@@ -212,6 +212,8 @@ pub async fn summary(state: &BackendState, user: Id<AuthAccount>, entity_id: Id<
 		"totalIncomeMinor": total_income,
 		"totalSpendingMinor": total_spending,
 		"averagedOverMonths": full,
+		"note": (!full.contains(&to))
+			.then_some("The totals include toMonth, which is still under way. The averages are of averagedOverMonths only, so a total divided by the months differs."),
 		"averageIncomeMinor": average(total_income, of(&income_by_month)),
 		"averageSpendingMinor": average(total_spending, of(&outflow_by_month)),
 		"trendRatePerMillion": trend,

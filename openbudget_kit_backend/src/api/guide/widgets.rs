@@ -86,7 +86,7 @@ pub(super) fn make_definition() -> Value {
 		 words. Never put figures, names of envelopes or ids in it: it reads the budget itself. To change the last widget shown in this \
 		 conversation, whichever tool showed it, such as to add a chart or a button to it, set `change` to true and say only what to change. You cannot keep it for them: when they \
 		 ask, point to the button under the widget. A widget cannot send an email or a message, pay anyone, use another website, or change \
-		 the budget before they confirm: when that is what they ask for, do not call this, and say what it can do instead.",
+		 the budget before they confirm: when that is what they ask for, answer in a sentence that it cannot, and call neither this nor show_screens in its place.",
 		json!({
 			"request": {"type": "string", "description": "What it shows and does, in plain words and the person's language."},
 			"about": {"type": "array", "items": {"type": "string"}, "maxItems": MOST_NAMES, "description": ABOUT},
@@ -102,7 +102,8 @@ pub(super) fn show_definition() -> Value {
 	let mut description = "Show one of the app's ready-made widgets under your reply, at once, with the person's own figures. Call it \
 		whenever one answers what they asked, also when they did not ask for a widget, and never as a consolation when none does. How \
 		the plan is going is plan-so-far, and cover-overspending is only for fixing what is overspent. To record a payment or income \
-		they tell you about, show quick-add with what they said filled in, since you cannot record it. When both envelopes and the \
+		they tell you about, show quick-add with what they said filled in, since you cannot record it. A widget reads what you have no \
+		tool for, such as the bills to come, so do not say that it cannot be read. When both envelopes and the \
 		amount of a move are given, call propose_move_money instead."
 		.to_owned();
 	for starter in STARTERS {

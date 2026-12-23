@@ -513,6 +513,51 @@ async fn a_widget_is_described_changed_undone_and_kept() {
 		.await;
 }
 
+/// The server passes over a full dashboard, and the person hears where the
+/// widget went. One that found no place at all is still kept.
+#[tokio::test]
+async fn a_widget_for_a_full_dashboard_says_where_it_went() {
+	LocalSet::new()
+		.run_until(async {
+			for lands in [true, false] {
+				let mut api = Fixture::new().await;
+				let route = Widget::describe("home", Some("dash-1".into()));
+				let (mut tester, nav) = mount(api.session.clone(), route);
+				resize(&mut tester, 390.0, 2400.0);
+				tester
+					.enter_text(&Finder::label(En.widgets_ask_first()), "Move money")
+					.unwrap();
+				press(&mut tester, &Finder::test_id("widget-ask")).await;
+				api.next().await.reply(json!({
+					"made": {"spec": mover(), "permissions": permissions(), "figures": figures(12.5)},
+					"cannot": null,
+				}));
+				wait_for(&mut tester, "Move some money").await;
+				press(&mut tester, &Finder::test_id("widget-save")).await;
+				api.next().await.reply(saved("w-9", &mover()));
+				let place = api.next().await;
+				assert_eq!(place.path, "dashboard/place");
+				let (shown, words) = if lands {
+					place.reply(json!({"id": "dash-2", "title": "Weekly look", "items": []}));
+					(
+						Dashboards::at("home", "dash-2"),
+						En.dashboards_placed_elsewhere("Move some money"),
+					)
+				} else {
+					place.fail(500, json!({}));
+					(Dashboards::new("home"), En.widgets_kept().to_owned())
+				};
+				settle(&mut tester).await;
+				api.next()
+					.await
+					.reply(page(&[("w-9", mover(), figures(12.5))]));
+				wait_for(&mut tester, &words).await;
+				assert_eq!(nav.current(), Route::Dashboards(shown));
+			}
+		})
+		.await;
+}
+
 #[tokio::test]
 async fn what_cannot_be_made_is_explained_and_the_words_stay() {
 	LocalSet::new()

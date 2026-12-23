@@ -189,7 +189,7 @@ pub const STARTERS: &[Starter] = &[
 </Show>
 
 <Show when={target > 0}>
-<Gauge label={pot.name} value={pot.available} max={max(target, 1)} format="money" tone={to_go == 0 ? "positive" : "accent"} />
+<Gauge label={pot.name} value={max(pot.available, 0)} max={max(target, 1)} format="money" tone={to_go == 0 ? "positive" : "accent"} />
 </Show>
 
 <Show when={to_go > 0}>

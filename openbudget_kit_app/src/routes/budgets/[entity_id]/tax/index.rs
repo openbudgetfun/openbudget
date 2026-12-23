@@ -1007,7 +1007,7 @@ pub fn Page(route: &Tax, navigation: &Navigation) -> Element {
 					// together on a card, above the dates that apply either way.
 					let fact = |words: String| {
 						Text(words)
-							.class("rounded-md px-2 py-0.5 text-[0.8125rem] font-semibold")
+							.class("rounded-md px-2 py-0.5 text-center text-[0.8125rem] font-semibold")
 							.class(tone_class("bg", crate::theme::PAPER))
 							.class(tone_class("text", crate::theme::ORANGE.pen))
 					};

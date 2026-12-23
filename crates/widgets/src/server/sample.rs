@@ -33,13 +33,16 @@ const ENVELOPES: [&str; 8] = [
 	"Gifts",
 ];
 const GROUPS: [&str; 4] = ["Bills", "Everyday", "Savings", "Fun"];
-const PAYEES: [&str; 6] = [
-	"Corner shop",
+/// Each is paid from the envelope in the same place.
+const PAYEES: [&str; 8] = [
 	"Landlord",
+	"Corner shop",
+	"The bakery",
 	"City buses",
 	"Power company",
-	"The bakery",
-	"Cinema",
+	"Seaside hotel",
+	"Shoe shop",
+	"Florist",
 ];
 
 fn pick(names: &[&str], at: usize) -> String {

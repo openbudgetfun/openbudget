@@ -470,10 +470,10 @@ fn x_axis(labels: &[String], strong: Option<usize>, most: usize) -> Element {
 			None => labels.len() - 1 - at,
 		};
 		// At an end there is room on one side only, and the label keeps to
-		// the end.
+		// the end. Without room there either, it stays under its own place.
 		let (before, after, side) = match before.min(after) {
-			0 if at == 0 => (0, after, "text-start"),
-			0 if at + 1 == labels.len() => (before, 0, "text-end"),
+			0 if at == 0 && after > 0 => (0, after, "text-start"),
+			0 if at + 1 == labels.len() && before > 0 => (before, 0, "text-end"),
 			both => (both, both, "text-center"),
 		};
 		if at - before > next {
@@ -1725,6 +1725,11 @@ mod tests {
 		assert_eq!(written_labels(&years(25), None, 6), [4, 9, 14, 19, 24]);
 		// Eight names on a phone: every second one.
 		assert_eq!(written_labels(&years(40), None, 6), [4, 14, 24, 34]);
+
+		// Where every label is written, each is centred under its own place.
+		let months: Vec<String> = ["Jul", "Aug", "Sep"].map(str::to_owned).to_vec();
+		let row = x_axis(&months, Some(2), 6).children.remove(1);
+		assert!(row.children.iter().all(|label| label.classes().classes().contains("text-center")));
 
 		// The row still has a place for every bar, so a name stays under its own.
 		let row = x_axis(&years(25), None, 6).children.remove(1);
