@@ -57,7 +57,7 @@ pub const SCREENS: &[Screen] = &[
 	screen("imagine", "how life would look on another income"),
 	screen(
 		"fines",
-		"parking notices, fines and fees, with their deadlines",
+		"parking tickets, penalties and late fees: adding one, and their deadlines",
 	),
 	screen("payees", "the shops and people they pay"),
 	screen(

@@ -25,6 +25,7 @@ use openbudget_widgets::server::check;
 use serde_json::Value;
 use serde_json::json;
 
+use super::errors;
 use super::views;
 use crate::api::codec::ApiError;
 use crate::api::state::BackendState;
@@ -56,7 +57,8 @@ const NOTE: &str = "The app shows the widget under your reply, filled in with th
 	do not repeat its document.";
 
 const ABOUT: &str = "Names of the envelopes, groups or accounts it is about, as they are in the budget, so that it opens on them. \
-	Leave it out when it is about all of them.";
+	For one that records, moves or adds money, always name the envelope that fits best, such as the one for food or eating out for a \
+	coffee: with none named, the person has to choose. Leave it out when it is about all of them.";
 
 fn definition(name: &str, description: &str, properties: Value, required: &[&str]) -> Value {
 	json!({
@@ -149,7 +151,7 @@ pub(super) fn open_definition() -> Value {
 		OPEN,
 		&format!(
 			"Put buttons under your reply that open screens of this app. Call it when the person wants to go somewhere, asks where \
-			 something is done, or when the next step is on another screen, and answer in one sentence. A button inside a widget is make_widget's. The screens:\n- {}",
+			 something is done or where to put it, also when you have a question for them too, or when the next step is on another screen, and answer in one sentence. A button inside a widget is make_widget's. The screens:\n- {}",
 			screens.join("\n- ")
 		),
 		json!({
@@ -255,6 +257,15 @@ fn shown(
 		out["notInThisBudget"] = json!(unknown);
 	}
 	out
+}
+
+/// What the answer of `make_widget` holds when the builder did not answer.
+const NOT_MADE: &str = "notMade";
+
+/// Whether `output`, an answer of `make_widget`, says that the builder did
+/// not answer. It is not asked again in the same turn.
+pub(super) fn not_made(output: &str) -> bool {
+	serde_json::from_str::<Value>(output).is_ok_and(|output| output.get(NOT_MADE).is_some())
 }
 
 /// Shows a ready-made widget on what the person asked about.
@@ -366,10 +377,15 @@ pub async fn make(
 		&before,
 		&capabilities(),
 	))
-	.await?;
+	.await;
 	let made = match answer {
-		Answer::Widget(made) => made,
-		Answer::Cannot(why) => return Ok(json!({ "cannot": why })),
+		Ok(Answer::Widget(made)) => made,
+		Ok(Answer::Cannot(why)) => return Ok(json!({ "cannot": why })),
+		// The person has waited for it already, and would again.
+		Err(error) if error.code == errors::PROVIDER_FAILED => {
+			return Ok(json!({ NOT_MADE: "It could not be written just now. Do not call make_widget again in this reply. Say so in one sentence, and that they can ask again." }));
+		}
+		Err(error) => return Err(error),
 	};
 	let mut reader = Reader::open(state, user, entity).await?;
 	let (named, unknown) = reader.named(&made.spec, &names).await?;

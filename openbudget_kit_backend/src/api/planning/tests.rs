@@ -621,6 +621,10 @@ async fn guide_plans_goals_and_proposes_one() {
 	args["title"] = json!("See 10 countries");
 	let proposal = b.guide("propose_set_goal", args).await.unwrap();
 	assert_eq!(proposal["status"], "pending");
+	assert_eq!(
+		proposal["summary"],
+		"Set the goal \"See 10 countries\": £8,000.00 in 12 months, saving £666.67 a month."
+	);
 	assert_eq!(b.run("goal", "list", json!({})).await, json!([]));
 	b.apply(&proposal).await;
 	let list = b.run("goal", "list", json!({})).await;

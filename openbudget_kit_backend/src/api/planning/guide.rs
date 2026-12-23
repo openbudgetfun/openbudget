@@ -2,6 +2,7 @@
 use openbudget_db::AgentProposal;
 use openbudget_db::Entity;
 use openbudget_money::currency_for_code;
+use openbudget_money::format_minor_for_code;
 use openbudget_money::format_minor_units;
 use serde_json::Value;
 use serde_json::json;
@@ -98,16 +99,20 @@ pub async fn guide_call(
 		let id = parse_id::<Entity>(text(args, "entityId")?, "entityId")?;
 		s.require_entity(user, id, RoleLevel::Editor).await?;
 		let (kind, payload, summary) = if m == "plan" {
+			let code = text(&out, "currencyCode")?;
+			let money = |key: &str| format_minor_for_code(out[key].as_i64().unwrap_or(0), code);
+			let months = match out["months"].as_i64() {
+				Some(1) => "1 month".to_owned(),
+				_ => format!("{} months", out["months"]),
+			};
 			(
 				"setGoal",
 				json!({"request":request}),
 				format!(
-					"Set the goal \"{}\": {} {} minor units in {} months, saving {} a month.",
+					"Set the goal \"{}\": {} in {months}, saving {} a month.",
 					text(&out, "title")?,
-					out["targetMinor"],
-					text(&out, "currencyCode")?,
-					out["months"],
-					out["monthlyNeededMinor"]
+					money("targetMinor"),
+					money("monthlyNeededMinor"),
 				),
 			)
 		} else {

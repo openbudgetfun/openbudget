@@ -6,12 +6,15 @@ use axum::http::StatusCode;
 
 use crate::api::codec::ApiError;
 
+/// The code of [`provider_failed`].
+pub const PROVIDER_FAILED: &str = "AgentProviderException";
+
 /// A provider call failed or answered with something unusable.
 #[must_use]
 pub fn provider_failed(message: impl Into<String>) -> ApiError {
 	ApiError {
 		status: StatusCode::BAD_GATEWAY,
-		code: "AgentProviderException",
+		code: PROVIDER_FAILED,
 		message: message.into(),
 		reason: None,
 		..ApiError::validation(String::new())

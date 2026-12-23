@@ -313,13 +313,15 @@ impl<'a> Reader<'a> {
 
 	/// Where a setting nobody has chosen starts: on what its `default` looks
 	/// for, and never on a row another setting is on, since moving money from
-	/// an envelope to itself, say, shows nothing. `taken` are those rows.
+	/// an envelope to itself, say, shows nothing. `taken` are those rows. The
+	/// second part says whether that is a guess: there are several, and
+	/// nothing points to one.
 	async fn start(
 		&mut self,
 		setting: &Setting,
 		rows: &[Row],
 		taken: &[String],
-	) -> Result<Option<Row>> {
+	) -> Result<(Option<Row>, bool)> {
 		let sought = setting.default.as_ref().and_then(Value::as_str);
 		let free: Vec<&Row> = rows.iter().filter(|row| !taken.contains(&row.id)).collect();
 		let found = match sought {
@@ -342,16 +344,19 @@ impl<'a> Reader<'a> {
 				}),
 			None => None,
 		};
-		Ok(found
+		let guessed = found.is_none() && rows.len() > 1;
+		let row = found
 			.or_else(|| free.first())
 			.copied()
-			.or_else(|| rows.first())
-			.cloned())
+			.or_else(|| rows.first());
+		Ok((row.cloned(), guessed))
 	}
 
 	/// Everything `spec`'s document reads, with what the person chose. A
 	/// setting they have not chosen, or whose row is gone, starts on the
-	/// first there is that no other setting is on.
+	/// first there is that no other setting is on. In a widget that changes
+	/// the budget that would put money where nobody said, so it is left for
+	/// them to answer.
 	///
 	/// # Errors
 	///
@@ -361,6 +366,7 @@ impl<'a> Reader<'a> {
 		let mut shown = Map::new();
 		let mut options: BTreeMap<String, Vec<Row>> = BTreeMap::new();
 		let mut missing = None;
+		let mut unanswered = Vec::new();
 		// What the person chose, so that a setting before it does not start
 		// on the same row.
 		let mut taken: Vec<String> = spec
@@ -377,8 +383,8 @@ impl<'a> Reader<'a> {
 				}
 				let rows = &options[setting.kind.name()];
 				let wanted = chosen.get(&setting.name).and_then(Value::as_str);
-				let row = match rows.iter().find(|row| Some(row.id.as_str()) == wanted) {
-					Some(row) => Some(row.clone()),
+				let (row, guessed) = match rows.iter().find(|row| Some(row.id.as_str()) == wanted) {
+					Some(row) => (Some(row.clone()), false),
 					None => self.start(setting, rows, &taken).await?,
 				};
 				if let Some(row) = &row {
@@ -386,6 +392,9 @@ impl<'a> Reader<'a> {
 					settings.insert(setting.name.clone(), json!(row.id));
 				} else if missing.is_none() {
 					missing = Some(setting.kind);
+				}
+				if guessed {
+					unanswered.push(setting.name.clone());
 				}
 				shown.insert(
 					setting.name.clone(),
@@ -403,12 +412,23 @@ impl<'a> Reader<'a> {
 			data.insert(name.clone(), answer);
 		}
 		data.insert("settings".to_owned(), Value::Object(shown));
+		if !unanswered.is_empty()
+			&& openbudget_widgets::server::permissions_of(spec)
+				.edits
+				.is_empty()
+		{
+			unanswered.clear();
+		}
+		for name in &unanswered {
+			settings.remove(name);
+		}
 		Ok(Figures {
 			currency_code: self.entity.base_currency_code.clone(),
 			data,
 			settings,
 			options,
 			missing,
+			unanswered,
 			can_edit: self.can_edit(),
 		})
 	}

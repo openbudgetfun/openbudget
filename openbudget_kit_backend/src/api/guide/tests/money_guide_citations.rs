@@ -210,9 +210,28 @@ async fn then_it_resolves_from_the_stored_tool_result() {
 #[tokio::test]
 async fn then_it_is_treated_as_an_empty_reply() {
 	let guide = guide().await;
-	guide.script(vec![text_response("[^invented-key]")]);
+	guide.script(vec![text_response("[^invented-key]"), text_response("")]);
 
 	let (status, body) = guide.chat("Hello", None).await;
 	assert_eq!(status, StatusCode::BAD_GATEWAY);
 	assert_eq!(body["code"], "AgentProviderException");
+}
+
+// when the model says nothing the first time
+
+#[tokio::test]
+async fn an_empty_reply_is_asked_for_once_more() {
+	let guide = guide().await;
+	guide.script(vec![text_response(""), text_response("Hello.")]);
+
+	let (status, events) = guide.chat("Hello", None).await;
+	assert_eq!(status, StatusCode::OK, "{events}");
+	let replies: Vec<&Value> = events
+		.as_array()
+		.unwrap()
+		.iter()
+		.filter(|event| event["kind"] == "textDelta")
+		.collect();
+	assert_eq!(replies.len(), 1);
+	assert_eq!(replies[0]["text"], "Hello.");
 }

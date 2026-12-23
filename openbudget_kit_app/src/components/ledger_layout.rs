@@ -245,8 +245,12 @@ fn sheet_inner(
 	// submits but keeps the keyboard up, and a tap outside the field is what
 	// lowers it. Native hosts report focus only for text fields; a phone
 	// browser draws its own Done above its keyboard.
+	//
+	// The bar's place is always there. A child that comes and goes moves the
+	// ones after it, and a native view that moves lets go of the keyboard
+	// and of a press that has begun.
 	let typing = remember_keyed(&(test_id, "typing"), || false);
-	let done = (typing.get() && drawn_in_app() && !crate::navigation::table_width()).then(|| {
+	let done = if typing.get() && drawn_in_app() && !crate::navigation::table_width() {
 		View()
 			.class("relative shrink-0 flex-row justify-end px-4")
 			.child(calm::row_rule(Rule::Light))
@@ -255,7 +259,9 @@ fn sheet_inner(
 					.test_id("sheet-done")
 					.on_press(move || typing.set(false)),
 			)
-	});
+	} else {
+		View().class("shrink-0")
+	};
 	let panel = View()
 		.test_id(format!("{test_id}-panel"))
 		.class(form.panel())
@@ -279,7 +285,7 @@ fn sheet_inner(
 		// drawn first, under the content, so nothing inside moves for it.
 		.child(form.edge())
 		.children(header.map(docked_header))
-		.children(done)
+		.child(done)
 		.child(View().test_id(SHEET_NOTICE).class("shrink-0"))
 		.child(body)
 		.children(footer.map(|footer| {
@@ -419,11 +425,20 @@ pub(crate) fn icon_button(label: &str, icon: Icon) -> Element {
 }
 
 pub(crate) fn quiet_action(label: &str, icon: Icon) -> Element {
+	toned_action(label, icon, BALLPOINT)
+}
+
+/// A [`quiet_action`] that removes something.
+pub(crate) fn quiet_danger(label: &str, icon: Icon) -> Element {
+	toned_action(label, icon, crate::theme::CORAL.pen)
+}
+
+fn toned_action(label: &str, icon: Icon, tone: leptoskit_skribble::Tone) -> Element {
 	Pressable(label.to_owned())
 		.class("min-h-11 max-w-full flex-row items-center gap-1.5 rounded-lg px-2")
 		.class(crate::theme::HOVER_BG_MIST)
 		.child(
-			icon.draw("size-4 shrink-0", BALLPOINT)
+			icon.draw("size-4 shrink-0", tone)
 				.test_id("plan-button-icon"),
 		)
 		// A long label wraps on a narrow screen rather than running off it.
@@ -431,7 +446,7 @@ pub(crate) fn quiet_action(label: &str, icon: Icon) -> Element {
 			Text(label.to_owned())
 				.class(BODY)
 				.class("min-w-0 shrink text-base font-semibold")
-				.class(crate::theme::TEXT_BALLPOINT),
+				.class(tone_class("text", tone)),
 		)
 }
 

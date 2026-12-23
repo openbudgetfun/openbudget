@@ -89,8 +89,11 @@ async fn chat(home: &Home, turn: &Turn, conversation: &mut Value) -> Answer {
 		.and_then(|views| serde_json::from_str(views).ok())
 		.unwrap_or_default();
 	for view in &mut views {
-		// The names of what it opens on, which a report can show.
-		let on: Vec<&str> = view["settings"]
+		// The names of what it opens on, which a report can show. The app
+		// reads them the same way.
+		let args = json!({"entityId": home.budget(), "spec": view["spec"], "settings": view["settings"]});
+		let (_, figures) = home.call("/widget/getFigures", args).await;
+		let on: Vec<&str> = figures["settings"]
 			.as_object()
 			.into_iter()
 			.flat_map(|settings| settings.values())

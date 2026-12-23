@@ -54,6 +54,12 @@ impl Answers {
 				}
 			}
 		}
+		// The first question without an answer shows what it can be.
+		answers.open = spec
+			.settings
+			.iter()
+			.find(|setting| setting.kind.is_row() && !answers.picked.contains_key(&setting.name))
+			.map(|setting| setting.name.clone());
 		answers
 	}
 

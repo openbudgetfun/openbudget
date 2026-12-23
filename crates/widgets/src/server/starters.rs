@@ -302,18 +302,16 @@ pub const STARTERS: &[Starter] = &[
 <NumberField bind="price" label="How much" format="money" min={0} />
 <TextField bind="shop" label="Where" max={60} />
 
-<Row>
 <Each items={take(recent, 4)} as="last" wrap>
 <Button set="shop" to={last.name} variant="secondary">{last.name}</Button>
 </Each>
-</Row>
 
 <Button action="add_spending" value={{account: settings.account.id, envelope: settings.pot.id, amount: price, payee: shop == "" ? settings.pot.name : shop}}>Add to {settings.pot.name}</Button>
 "#,
 		queries: || json!({"recent": {"from": "spending", "by": "payee", "months": 1, "limit": 4}}),
 		settings: || {
 			json!([
-				{"name": "account", "label": "Paid from", "kind": "account"},
+				{"name": "account", "label": "Paid from", "kind": "account", "default": "current, checking, everyday, bank, card"},
 				{"name": "pot", "label": "Which envelope?", "kind": "envelope"},
 			])
 		},
@@ -597,7 +595,7 @@ pub const STARTERS: &[Starter] = &[
 
 <Row equal align="stretch">
 <Stat label={"After " + years + (years == 1 ? " year" : " years")} value={reverse(worth)[0]} format="money" />
-<Stat label="Of it interest" value={reverse(worth)[0] - reverse(paid)[0]} format="money" />
+<Stat label="Interest" value={reverse(worth)[0] - reverse(paid)[0]} format="money" />
 </Row>
 
 <Chart type="area" labels={ages} format="money" height={160}>

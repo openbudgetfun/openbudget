@@ -7,8 +7,10 @@ openbudget: user_feat
 - Ask the guide about your bills, a goal or what is left to spend, and it shows a widget for it, on the envelope or amount you named. It can also offer buttons that open the right screen.
 - Eight more ready-made widgets, twenty in all, and a widget's button can open any of seventeen screens.
 - Guide replies are shorter, show headings, lists and bold text properly, and the page moves to each new reply.
-- A busy AI service is asked again before the guide gives up.
+- A busy AI service, or one that answers with nothing, is asked again before the guide gives up. When the widget builder is slow the guide says so instead of keeping you waiting.
 - Adding or keeping a widget takes you to it on its dashboard, and what you choose in a widget's settings stays while you use the app.
 - Money that was already in an account when you added it no longer counts as that month's income or spending in Reflect, widgets and "Cost to be me". The Ready to assign breakdown shows it on a line of its own.
-- Typing quickly into a box on a phone no longer mixes up the letters or digits.
+- A widget that adds or moves money asks which envelope it is for when nothing says so, rather than starting on the first one.
+- On a phone, a text box in a pop-up sheet is ready to type in after one tap, and its button works the first time.
+- Typing quickly into a box on a phone no longer mixes up the letters or digits, the guide's message box grows with what you write, and VoiceOver finds every part of a page you come back to.
 - Widgets: long sentences wrap, tiles side by side are one height, tick boxes suit dark mode, and every box has a clear outline.

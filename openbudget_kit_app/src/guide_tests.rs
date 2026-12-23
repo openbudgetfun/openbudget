@@ -1086,6 +1086,42 @@ async fn a_widget_in_a_reply_opens_on_the_envelope_asked_about_and_can_follow_an
 		.await;
 }
 
+/// One that would add money to an envelope nobody named asks first, rather
+/// than starting on whichever comes first.
+#[tokio::test]
+async fn a_widget_that_changes_the_budget_asks_which_envelope_first() {
+	LocalSet::new()
+		.run_until(async {
+			let mut api = Fixture::new().await;
+			let (mut tester, _) = ready(&mut api, false).await;
+			resize(&mut tester, 390.0, 2600.0);
+			tester.tap(&button("What’s overspent?")).unwrap();
+			tester.tap(&button("Send")).unwrap();
+			api.next()
+				.await
+				.reply(turn("c2", &["show_widget"], "Choose where it goes.", Some(json!([pot_view(json!({}))]))));
+			let read = next_widget(&mut api, &mut tester).await;
+			let mut unsure = pot_figures("env-1", "Rent", 95.0);
+			unsure["settings"] = json!({});
+			unsure["unanswered"] = json!(["pot"]);
+			read.reply(unsure);
+			// The list is open already, with nothing chosen for them.
+			wait_for(&mut tester, "Which envelope?").await;
+			absent(&tester, &Finder::text("£95"));
+			absent(&tester, &button("Choose"));
+			assert_accessible(&tester, "a widget that asks which envelope");
+			press(&mut tester, &button("Not now")).await;
+			press(&mut tester, &button("Choose")).await;
+			press(&mut tester, &Finder::aria_role(Role::Radio, "Groceries")).await;
+			press(&mut tester, &button("Use these")).await;
+			let read = next_widget(&mut api, &mut tester).await;
+			assert_eq!((read.path.as_str(), &read.body["settings"]), ("widget/getFigures", &json!({"pot": "env-2"})));
+			read.reply(pot_figures("env-2", "Groceries", 41.0));
+			wait_for(&mut tester, "£41").await;
+		})
+		.await;
+}
+
 #[tokio::test]
 async fn screens_under_a_reply_open_in_this_budget() {
 	LocalSet::new()

@@ -74,13 +74,18 @@ pub struct Figures {
 	pub currency_code: String,
 	/// What its document reads: each query's rows, and `settings`.
 	pub data: Map<String, Json>,
-	/// The settings in effect, those the server picked included.
+	/// The settings in effect, those the server picked included and those in
+	/// `unanswered` left out.
 	pub settings: Choices,
 	/// What an envelope, group or account setting can be, by kind.
 	pub options: BTreeMap<String, Vec<Row>>,
 	/// What the budget has none of yet and a setting needs, such as an
 	/// envelope. The app asks for one instead of drawing the widget.
 	pub missing: Option<SettingKind>,
+	/// The settings only the person can answer: the widget changes the budget,
+	/// and nothing says which envelope or account it is meant for. The app
+	/// asks instead of drawing the widget. `data` reads the first there is.
+	pub unanswered: Vec<String>,
 	/// Whether the person may change this budget.
 	pub can_edit: bool,
 }

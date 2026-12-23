@@ -263,6 +263,33 @@ pub fn permissions_of(spec: &WidgetSpec) -> Permissions {
 	permissions(spec, &inspect(spec, None))
 }
 
+/// Attributes in quotes with a formula in them, which would be shown as it is
+/// written: `caption="From {money(start)}"`.
+fn quoted_formulas(source: &str) -> Vec<String> {
+	let mut found = Vec::new();
+	let mut rest = source;
+	while let Some(at) = rest.find("=\"") {
+		let (before, after) = (&rest[..at], &rest[at + 2..]);
+		let Some(end) = after.find('"') else { break };
+		let value = &after[..end];
+		rest = &after[end + 1..];
+		let name = before
+			.rsplit(|c: char| !(c.is_ascii_alphanumeric() || c == '-' || c == '.'))
+			.next()
+			.unwrap_or_default();
+		let formula = value.split_once('{').is_some_and(|(_, inside)| {
+			inside.contains('}') && inside.starts_with(|c: char| c.is_ascii_alphabetic())
+		});
+		if formula && !name.is_empty() {
+			found.push(format!(
+				"`{name}=\"{value}\"` would show its braces as they are. Write a formula that joins the words: \
+				 `{name}={{\"From \" + money(start)}}`."
+			));
+		}
+	}
+	found
+}
+
 /// What is wrong with the shape of a widget, without drawing it: enough to
 /// read its figures by.
 #[must_use]
@@ -303,6 +330,7 @@ pub fn check(spec: &WidgetSpec, client: Option<&str>) -> Checked {
 			problem.line, problem.column, problem.message
 		)
 	}));
+	problems.extend(quoted_formulas(&spec.source));
 	if found.partial {
 		problems.push("The end of the document does not parse.".to_owned());
 	}
@@ -373,4 +401,28 @@ pub fn sharing_problems(spec: &WidgetSpec) -> Vec<String> {
 pub fn everything_said(spec: &WidgetSpec) -> Vec<String> {
 	let found = inspect(spec, None);
 	said(spec, &found).into_iter().map(str::to_owned).collect()
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn a_formula_in_quotes_is_a_problem() {
+		let found = quoted_formulas(
+			r#"<Stat label="Left" value={left} caption="From {money(start)} on" />"#,
+		);
+		assert_eq!(found.len(), 1);
+		assert!(
+			found[0].starts_with("`caption=\"From {money(start)} on\"`"),
+			"{found:?}"
+		);
+		for fine in [
+			r#"<Text class="text-sm">From {money(start)}</Text>"#,
+			r#"<Stat label={"From " + money(start)} value={a == "x" ? 1 : 2} />"#,
+			r#"<Stat label="Sets {1, 2}" value={1} />"#,
+		] {
+			assert_eq!(quoted_formulas(fine), Vec::<String>::new(), "{fine}");
+		}
+	}
 }

@@ -3943,6 +3943,8 @@
   "widgetsIncomplete": "Part of this widget could not be shown.",
   "widgetsNeedsEnvelope": "This widget follows an envelope, and this budget has none yet.",
   "widgetsNeedsAccount": "This widget follows an account, and this budget has none yet.",
+  "widgetsChooseFirst": "This widget can change your budget. Choose what it changes to start using it.",
+  "widgetsChoose": "Choose",
   "widgetsOpenPlan": "Open the plan",
   "widgetsOpenAccounts": "Open accounts",
   "widgetsWhatItDoes": "What it can do",

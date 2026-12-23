@@ -260,6 +260,31 @@ fn settings_start_on_rows_that_make_sense_together() {
 			);
 		}
 
+		// Where a button would put money there, the person says which.
+		let asks = async |default: &str, chosen: Value| -> (Value, Value) {
+			let spec = json!({
+				"title": "Add",
+				"source": "<Button action=\"add_spending\" value={{account: settings.account.id, envelope: settings.pot.id, amount: 1, payee: \"Cafe\"}}>Add</Button>",
+				"settings": [
+					{"name": "account", "label": "Paid from", "kind": "account", "default": "current"},
+					{"name": "pot", "label": "Which?", "kind": "envelope", "default": default},
+				],
+			});
+			let read = home
+				.ok(
+					"/widget/getFigures",
+					json!({"entityId": home.budget(), "spec": spec, "settings": chosen}),
+				)
+				.await;
+			(read["settings"]["pot"].clone(), read["unanswered"].clone())
+		};
+		assert_eq!(asks("food", json!({})).await, (json!(food), json!([])));
+		assert_eq!(asks("car", json!({})).await, (Value::Null, json!(["pot"])));
+		assert_eq!(
+			asks("car", json!({"pot": trips})).await,
+			(json!(trips), json!([]))
+		);
+
 		for (kind, default) in [("envelope", json!(3)), ("account", json!(" "))] {
 			let spec = json!({
 				"title": "All",

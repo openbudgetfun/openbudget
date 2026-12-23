@@ -46,6 +46,7 @@ use crate::components::widgets::Desk;
 use crate::components::widgets::Refusal;
 use crate::components::widgets::Subject;
 use crate::components::widgets::call;
+use crate::components::widgets::Choose;
 use crate::components::widgets::canvas;
 use crate::components::widgets::settings;
 use crate::components::widgets::settings::Answers;
@@ -794,12 +795,16 @@ fn preview(screen: &Screen, state: &State) -> Option<Element> {
 		Subject::Draft(now.spec.clone()),
 		&now.spec,
 		Some(&now.figures),
+		(!state.settings).then(|| {
+			let screen = screen.clone();
+			Arc::new(move || screen.open_settings()) as Choose
+		}),
 	);
 	let step = |label: &str, icon: Icon, by: isize, can: bool, why: &'static str| {
 		let screen = screen.clone();
 		quiet_action(label, icon)
 			.unavailable((!can).then_some(why))
-			.class(if can { "" } else { "opacity-50" })
+			.class(if can { "" } else { "opacity-50!" })
 			.on_press(move || screen.step(by))
 	};
 	let controls = View()

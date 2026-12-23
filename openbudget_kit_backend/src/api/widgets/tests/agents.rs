@@ -65,6 +65,35 @@ impl Home {
 	}
 }
 
+/// A builder that does not answer has been waited for once. The guide says
+/// so instead of having the person wait again.
+#[test]
+fn a_builder_that_does_not_answer_is_asked_once_a_turn() {
+	big_stack(async || {
+		let (home, _) = super::compose::home(&[]).await;
+		let make = |id: &str| tool_response("make_widget", &json!({"request": "A tracker"}), id);
+		let script = home.script(vec![
+			make("call_1"),
+			json!({"choices": []}),
+			make("call_2"),
+			text_response("It could not be made just now. Ask me again in a moment."),
+		]);
+		let reply = home.chat("Make me a tracker", Value::Null).await;
+		assert_eq!(
+			reply["text"],
+			"It could not be made just now. Ask me again in a moment."
+		);
+		assert!(reply["viewsJson"].is_null());
+		let sent = script.recorded();
+		assert_eq!(sent.len(), 4, "the builder is not asked a second time");
+		let heard = sent[3].body["messages"].as_array().unwrap().last().unwrap()["content"]
+			.as_str()
+			.unwrap()
+			.to_owned();
+		assert!(heard.contains("notMade"), "{heard}");
+	});
+}
+
 #[test]
 fn the_guide_makes_a_widget_under_its_reply_and_changes_it_when_asked() {
 	big_stack(async || {

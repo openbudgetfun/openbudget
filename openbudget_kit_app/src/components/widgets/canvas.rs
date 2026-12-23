@@ -1,6 +1,8 @@
 //! Draws a widget's document in OpenBudget's colours, with the person's own
 //! figures in it.
 
+use std::sync::Arc;
+
 use leptoskit::native::Color;
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
@@ -155,7 +157,11 @@ fn on_last(
 	element
 }
 
-/// Draws `spec` with `figures`, or says why it cannot be drawn.
+/// Opens the settings of a widget.
+pub(crate) type Choose = Arc<dyn Fn() + Send + Sync>;
+
+/// Draws `spec` with `figures`, or says why it cannot be drawn. One that
+/// waits to hear which envelope or account it is for offers `choose`.
 ///
 /// `key` names the widget's place on the screen. What the person typed into
 /// it is kept while that place shows the same document, and forgotten once a
@@ -167,7 +173,17 @@ pub(crate) fn canvas(
 	subject: Subject,
 	spec: &WidgetSpec,
 	figures: Option<&Figures>,
+	choose: Option<Choose>,
 ) -> Element {
+	let waits =
+		figures.is_some_and(|figures| figures.missing.is_none() && !figures.unanswered.is_empty());
+	if waits && !matches!(subject, Subject::Look) {
+		return instead(
+			Icon::Settings,
+			En.widgets_choose_first(),
+			choose.map(|choose| SketchButton(En.widgets_choose()).on_press(move || choose())),
+		);
+	}
 	drawn_canvas(desk, key, subject, spec, figures, false)
 }
 

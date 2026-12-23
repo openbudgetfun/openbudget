@@ -94,6 +94,13 @@ fn blocks(reply: &str) -> Vec<Block> {
 		let line = line.trim();
 		let block = if line.is_empty() || line.starts_with("```") || is_rule(line) {
 			end(&mut paragraph, &mut blocks);
+			// The row over a table's line names its columns.
+			if line.starts_with('|')
+				&& let Some(last) = blocks.last_mut()
+				&& let Block::Item(_, runs) = last
+			{
+				*last = Block::Heading(std::mem::take(runs));
+			}
 			continue;
 		} else if let Some(heading) = heading(line) {
 			Block::Heading(runs(heading))
@@ -274,7 +281,7 @@ mod tests {
 		);
 		assert_eq!(
 			said("| Day | Total |\n|---|---:|\n| Wednesday | £659.76 |"),
-			["• Day · Total", "• Wednesday · £659.76"]
+			["# Day · Total", "• Wednesday · £659.76"]
 		);
 	}
 

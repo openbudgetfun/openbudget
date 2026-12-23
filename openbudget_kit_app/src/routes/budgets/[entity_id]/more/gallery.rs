@@ -837,6 +837,7 @@ fn detail(screen: &Screen, state: &State) -> Element {
 				Subject::Look,
 				&widget.spec,
 				Some(figures),
+				None,
 			),
 		};
 		frame(&widget.spec.title, inside)

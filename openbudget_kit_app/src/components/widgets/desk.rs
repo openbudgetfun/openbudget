@@ -67,8 +67,18 @@ struct Confirm {
 	/// The notice says a change was made. It goes away by itself, where one
 	/// that says why nothing happened stays until it is closed.
 	passing: bool,
+	/// Counts the notices, so each takes its own time to go.
+	said: u64,
 	/// Counts the changes made. Figures read before the last are old.
 	made: u64,
+}
+
+impl Confirm {
+	fn say_briefly(&mut self, message: String) {
+		self.notice = Some(message);
+		self.passing = true;
+		self.said += 1;
+	}
 }
 
 /// What a widget needs around it: whose budget it is in, and the
@@ -115,17 +125,42 @@ impl Desk {
 		self.state.try_update(|state| {
 			state.notice = Some(message);
 			state.passing = false;
+			state.said += 1;
 		});
 	}
 
 	/// Says `message` until it has had time to be read.
 	pub(crate) fn mention(&self, message: impl Into<String>) {
 		let message = message.into();
-		self.state.try_update(|state| {
-			state.notice = Some(message);
-			state.passing = true;
+		self.state.try_update(|state| state.say_briefly(message));
+		self.let_go();
+	}
+
+	/// Takes a passing notice away once there was time to read it. The web
+	/// does that in `theme.rs`, where it waits while someone points at it.
+	#[cfg(all(target_arch = "wasm32", feature = "native", not(feature = "web")))]
+	fn let_go(&self) {
+		let state = self.state;
+		let said = state.try_with_untracked(|state| state.passing.then_some(state.said));
+		let Some(Some(said)) = said else {
+			return;
+		};
+		tasks::spawn(async move {
+			if leptoskit::query::try_sleep(std::time::Duration::from_secs(9))
+				.await
+				.is_ok()
+			{
+				state.try_update(|state| {
+					if state.said == said {
+						state.notice = None;
+					}
+				});
+			}
 		});
 	}
+
+	#[cfg(not(all(target_arch = "wasm32", feature = "native", not(feature = "web"))))]
+	fn let_go(&self) {}
 
 	/// Takes the last message away, because the person has moved on.
 	pub(crate) fn hush(&self) {
@@ -244,14 +279,14 @@ impl Desk {
 				match answer {
 					Ok(done) => {
 						state.preview = None;
-						state.notice = Some(En.widgets_made(&done));
-						state.passing = true;
+						state.say_briefly(En.widgets_made(&done));
 						state.made += 1;
 					}
 					Err(Refusal::Gone) => state.preview = None,
 					Err(refusal) => state.problem = Some(refusal.words()),
 				}
 			});
+			desk.let_go();
 		});
 	}
 
@@ -268,9 +303,9 @@ impl Desk {
 
 	/// What was done, or why nothing was, until it is dismissed.
 	pub(crate) fn notice(&self) -> Option<Element> {
-		let (message, reading, passing, made) = self.state.with(|state| {
+		let (message, reading, passing, said) = self.state.with(|state| {
 			let reading = state.busy && state.preview.is_none();
-			(state.notice.clone(), reading, state.passing, state.made)
+			(state.notice.clone(), reading, state.passing, state.said)
 		});
 		if reading {
 			return Some(
@@ -281,17 +316,17 @@ impl Desk {
 		}
 		let state = self.state;
 		message.map(|message| {
-			let said = notice(message, None, None, move || {
+			let shown = notice(message, None, None, move || {
 				state.update(|state| state.notice = None);
 			})
 			.test_id("widget-notice")
-			// Each change is said afresh, or the second would wear the first
-			// one's time out.
-			.key(("notice", passing, made));
+			// Each is said afresh, or the second would wear the first one's
+			// time out.
+			.key(("notice", said));
 			if passing {
-				said.data("passing", "")
+				shown.data("passing", "")
 			} else {
-				said
+				shown
 			}
 		})
 	}

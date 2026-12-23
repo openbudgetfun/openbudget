@@ -26,6 +26,7 @@ use openbudget_widgets::Permissions;
 use openbudget_widgets::WidgetSpec;
 use serde_json::Value;
 
+pub(crate) use self::canvas::Choose;
 pub(crate) use self::canvas::canvas;
 pub(crate) use self::canvas::picture;
 pub(crate) use self::desk::Desk;

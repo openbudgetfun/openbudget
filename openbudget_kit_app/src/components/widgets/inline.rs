@@ -3,6 +3,9 @@
 
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::hash::DefaultHasher;
+use std::hash::Hash;
+use std::hash::Hasher;
 use std::sync::Arc;
 
 use leptoskit::prelude::*;
@@ -18,6 +21,7 @@ use openbudget_widgets::limits;
 use serde_json::Value;
 use serde_json::json;
 
+use super::Choose;
 use super::Desk;
 use super::Draft;
 use super::Refusal;
@@ -104,9 +108,22 @@ struct Kept {
 }
 
 thread_local! {
-	/// What the person chose in the settings of a widget in a reply, by its
-	/// place in the conversation, so coming back to it does not start over.
-	static CHOSEN: RefCell<HashMap<String, Choices>> = RefCell::default();
+	/// What the person chose in the settings of a widget in a reply, so
+	/// coming back to it does not start over.
+	static CHOSEN: RefCell<HashMap<u64, Choices>> = RefCell::default();
+}
+
+/// Stands for `widget` as the reply gave it. A reply's id does not: a new
+/// one has an id of its own only once the conversation is read again. Another
+/// person signing in on this device starts from the reply's own settings.
+fn place(desk: &Desk, widget: &Inline) -> u64 {
+	let mut hasher = DefaultHasher::new();
+	desk.session.generation().hash(&mut hasher);
+	desk.entity_id.hash(&mut hasher);
+	json!([*widget.spec, widget.settings])
+		.to_string()
+		.hash(&mut hasher);
+	hasher.finish()
 }
 
 /// Draws `widget` in the conversation. `newest` opens it at once; one in an
@@ -114,8 +131,7 @@ thread_local! {
 /// not read the figures of every widget in it.
 #[track_caller]
 pub(crate) fn inline(desk: &Desk, key: &str, widget: &Inline, newest: bool) -> Element {
-	// Another person signing in on this device starts from the reply's own.
-	let place = format!("{}/{key}", desk.session.generation());
+	let place = remember_keyed(&(key, "place"), || place(desk, widget)).get_untracked();
 	let state = remember_keyed(&(key, "inline"), || State {
 		open: newest,
 		..State::default()
@@ -141,6 +157,7 @@ pub(crate) fn inline(desk: &Desk, key: &str, widget: &Inline, newest: bool) -> E
 		)
 		.test_id("guide-widget");
 	}
+	let answers = remember_keyed(&(key, "answers"), Answers::default);
 	// Read once when it opens, and again when a button on this screen
 	// changed the budget.
 	{
@@ -152,7 +169,7 @@ pub(crate) fn inline(desk: &Desk, key: &str, widget: &Inline, newest: bool) -> E
 			.or_else(|| CHOSEN.with_borrow(|chosen| chosen.get(&place).cloned()))
 			.unwrap_or_else(|| widget.settings.clone());
 		remember_keyed(&(key, "figures", desk.made().1), move || {
-			load(&desk, spec, settings, state);
+			load(&desk, spec, settings, state, answers);
 		});
 	}
 	let drawn = if let Some(figures) = &now.figures {
@@ -162,18 +179,21 @@ pub(crate) fn inline(desk: &Desk, key: &str, widget: &Inline, newest: bool) -> E
 			Subject::Draft(Arc::clone(&widget.spec)),
 			&widget.spec,
 			Some(figures),
+			(!now.settings).then(|| {
+				let spec = Arc::clone(&widget.spec);
+				Arc::new(move || open_settings(&spec, state, answers)) as Choose
+			}),
 		)
 	} else if let Some(problem) = &now.problem {
 		let (desk, spec) = (desk.clone(), Arc::clone(&widget.spec));
 		let settings = widget.settings.clone();
 		calm::error_retry(problem.clone(), move || {
 			state.update(|state| state.problem = None);
-			load(&desk, Arc::clone(&spec), settings.clone(), state);
+			load(&desk, Arc::clone(&spec), settings.clone(), state, answers);
 		})
 	} else {
 		calm::status(En.widgets_loading())
 	};
-	let answers = remember_keyed(&(key, "answers"), Answers::default);
 	View()
 		.test_id("guide-widget")
 		.class("w-full gap-3")
@@ -198,7 +218,7 @@ fn chooser(
 	now: &State,
 	state: RwSignal<State>,
 	answers: RwSignal<Answers>,
-	place: String,
+	place: u64,
 ) -> Option<Element> {
 	let figures = now.figures.as_ref().filter(|_| now.settings)?;
 	let (desk, spec) = (desk.clone(), Arc::clone(&widget.spec));
@@ -225,9 +245,9 @@ fn chooser(
 								{
 									Ok(chosen) => {
 										CHOSEN.with_borrow_mut(|all| {
-											all.insert(place.clone(), chosen.clone())
+											all.insert(place, chosen.clone())
 										});
-										load(&desk, Arc::clone(&spec), chosen, state);
+										load(&desk, Arc::clone(&spec), chosen, state, answers);
 									}
 									Err(problem) => {
 										state
@@ -318,23 +338,30 @@ fn steps(
 		let spec = Arc::clone(&widget.spec);
 		quiet_action(En.widgets_settings(), Icon::Settings)
 			.unavailable(why)
-			.on_press(move || {
-				let Some(chosen) =
-					state.with_untracked(|state| Some(state.figures.as_ref()?.settings.clone()))
-				else {
-					return;
-				};
-				answers.set(Answers::of(&spec, &chosen));
-				state.update(|state| {
-					state.settings = true;
-					state.settings_problem = None;
-				});
-			})
+			.on_press(move || open_settings(&spec, state, answers))
 	});
 	row.child(keep).children(choose).child(change)
 }
 
-fn load(desk: &Desk, spec: Arc<WidgetSpec>, settings: Choices, state: RwSignal<State>) {
+fn open_settings(spec: &WidgetSpec, state: RwSignal<State>, answers: RwSignal<Answers>) {
+	let Some(chosen) = state.with_untracked(|state| Some(state.figures.as_ref()?.settings.clone()))
+	else {
+		return;
+	};
+	answers.set(Answers::of(spec, &chosen));
+	state.update(|state| {
+		state.settings = true;
+		state.settings_problem = None;
+	});
+}
+
+fn load(
+	desk: &Desk,
+	spec: Arc<WidgetSpec>,
+	settings: Choices,
+	state: RwSignal<State>,
+	answers: RwSignal<Answers>,
+) {
 	let desk = desk.clone();
 	tasks::spawn(async move {
 		let answer = call::<Figures>(
@@ -344,11 +371,18 @@ fn load(desk: &Desk, spec: Arc<WidgetSpec>, settings: Choices, state: RwSignal<S
 			json!({"entityId": desk.entity_id, "spec": *spec, "settings": settings}),
 		)
 		.await;
+		// It asks at once what only the person can say.
+		let asks = matches!(&answer, Ok(figures) if !figures.unanswered.is_empty());
+		if let Ok(figures) = &answer
+			&& asks
+		{
+			answers.try_update(|answers| *answers = Answers::of(&spec, &figures.settings));
+		}
 		state.try_update(|state| match answer {
 			Ok(figures) => {
 				state.figures = Some(Arc::new(figures));
 				state.problem = None;
-				state.settings = false;
+				state.settings = asks;
 			}
 			Err(Refusal::Gone) => {}
 			Err(refusal) => state.problem = Some(refusal.words()),

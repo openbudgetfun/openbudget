@@ -43,6 +43,7 @@ use super::tools::ToolContext;
 use super::transport;
 use super::usage;
 use super::views;
+use super::widgets;
 use crate::api::codec::ApiError;
 use crate::api::state::BackendState;
 use crate::api::state::RoleLevel;
@@ -63,7 +64,7 @@ pub const PRIVACY_MODE_MESSAGE: &str = "Privacy mode is on, so the guide runs on
 ///
 /// `ValidationException` in privacy mode or for an empty or long message,
 /// the provider's errors before anything is written, and
-/// `AgentProviderException` for a failed or empty reply.
+/// `AgentProviderException` for a failed reply, or one empty twice.
 pub async fn chat(
 	state: &BackendState,
 	user_id: Id<AuthAccount>,
@@ -94,7 +95,7 @@ pub async fn chat(
 			NewAgentConversation {
 				user_id,
 				entity_id,
-				title: trimmed.chars().take(TITLE_LENGTH).collect(),
+				title: title_of(trimmed),
 			}
 			.insert(&state.db)
 			.await?
@@ -117,6 +118,8 @@ pub async fn chat(
 	let mut views: Vec<Value> = Vec::new();
 	let mut events = Vec::new();
 	let mut said = Said::default();
+	let mut asked_again = false;
+	let mut widget_failed = None;
 
 	for call in 1..=MAX_MODEL_CALLS {
 		let selection = provider::resolve(state, user_id, false).await?;
@@ -160,6 +163,12 @@ pub async fn chat(
 		// A view with no word beside it says what it is.
 		if reply.tool_calls.is_empty() && resolution.text.is_empty() && said.text.is_empty() {
 			resolution.text = views.last().map_or_else(String::new, views::fallback);
+			// A model that said nothing at all usually answers the second
+			// time.
+			if resolution.text.is_empty() && !asked_again && call < MAX_MODEL_CALLS {
+				asked_again = true;
+				continue;
+			}
 		}
 		let cited: Vec<Value> = resolution.sources.iter().map(citation_json).collect();
 		said.add(&resolution.text, &cited, resolution.touches_tax_or_investment);
@@ -202,9 +211,16 @@ pub async fn chat(
 			let is_view = views::VIEW_TOOL_NAMES.contains(&call.name.as_str());
 			let output = if is_view && views.len() >= views::MAX_VIEWS_PER_TURN {
 				json!({"error": "At most three views are allowed per turn."}).to_string()
+			} else if call.name == widgets::MAKE
+				&& let Some(failed) = &widget_failed
+			{
+				String::clone(failed)
 			} else {
 				run_tool(state, user_id, entity_id, id, call).await
 			};
+			if call.name == widgets::MAKE && widgets::not_made(&output) {
+				widget_failed = Some(output.clone());
+			}
 			if is_view && let Some(view) = views::view_from(&output) {
 				views.push(view);
 			}
@@ -233,6 +249,20 @@ pub async fn chat(
 
 	events.push(json!({"kind": "done", "conversationId": id.to_string()}));
 	Ok(events)
+}
+
+/// A conversation's title: how its first message begins, up to a whole word.
+fn title_of(message: &str) -> String {
+	let words = message.split_whitespace().collect::<Vec<_>>().join(" ");
+	if words.chars().count() <= TITLE_LENGTH {
+		return words;
+	}
+	let start: String = words.chars().take(TITLE_LENGTH).collect();
+	let whole = start.rsplit_once(' ').map_or("", |(whole, _)| whole);
+	// Text without spaces, such as Japanese, is cut where it is.
+	let cut: String = start.chars().take(TITLE_LENGTH - 1).collect();
+	let whole = if whole.chars().count() < TITLE_LENGTH / 2 { cut.as_str() } else { whole };
+	format!("{}…", whole.trim_end_matches([' ', ',', ';', ':', '.']))
 }
 
 /// What the guide said in one turn. A model can write part of its answer

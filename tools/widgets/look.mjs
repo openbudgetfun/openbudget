@@ -36,7 +36,8 @@ widgets = widgets.filter(({ name }) => name.includes(only));
 
 const browser = await chromium.launch();
 const context = await browser.newContext({
-  viewport: phone ? { width: 390, height: 844 } : { width: 1440, height: 900 },
+  // Taller than a phone, so the tab bar covers none of a long widget.
+  viewport: phone ? { width: 390, height: 1900 } : { width: 1440, height: 1200 },
   deviceScaleFactor: phone ? 2 : 1,
   hasTouch: phone,
   isMobile: phone,
@@ -98,7 +99,17 @@ let bad = 0;
 for (const { name, spec } of widgets) {
   let saved;
   try {
-    saved = await call("widget/save", { entityId: ada.entity, spec, request: "Look" }, token);
+    // One that asks which envelope it is for gets the first there is.
+    const { options, unanswered } = await call(
+      "widget/getFigures",
+      { entityId: ada.entity, spec, settings: {} },
+      token,
+    );
+    const settings = {};
+    for (const { name: setting, kind } of spec.settings ?? []) {
+      if (unanswered?.includes(setting)) settings[setting] = options[kind][0].id;
+    }
+    saved = await call("widget/save", { entityId: ada.entity, spec, settings, request: "Look" }, token);
   } catch (error) {
     console.log(`REFUSED ${name}: ${error.message}`);
     bad += 1;
@@ -111,7 +122,7 @@ for (const { name, spec } of widgets) {
     items: [{ widgetId: saved.id, width: "half" }],
   }, token);
   problems.length = 0;
-  await page.goto(`${url}/budgets/${ada.entity}/more/dashboards`);
+  await page.goto(`${url}/budgets/${ada.entity}/more/dashboards?open=${dashboard.id}`);
   const card = page.getByTestId("widget-card").first();
   await card.getByTestId("widget-canvas").or(card.getByTestId("widget-instead")).first().waitFor();
   await page.waitForTimeout(500);

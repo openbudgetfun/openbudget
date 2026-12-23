@@ -36,6 +36,7 @@ use crate::components::ledger_layout::chip;
 use crate::components::ledger_layout::icon_button;
 use crate::components::ledger_layout::pane;
 use crate::components::ledger_layout::quiet_action;
+use crate::components::ledger_layout::quiet_danger;
 use crate::components::ledger_layout::sheet;
 use crate::components::sketch::SketchButton;
 use crate::components::sketch::SketchPrimary;
@@ -44,6 +45,7 @@ use crate::components::widgets::Desk;
 use crate::components::widgets::Refusal;
 use crate::components::widgets::Subject;
 use crate::components::widgets::call;
+use crate::components::widgets::Choose;
 use crate::components::widgets::canvas;
 use crate::components::widgets::leave_placed;
 use crate::components::widgets::settings;
@@ -836,6 +838,10 @@ fn card(screen: &Screen, open: &OpenWidget) -> Element {
 		quiet_action(En.widgets_update_waiting(), Icon::Refresh)
 			.on_press(move || screen.over(Over::Update(id.clone())))
 	});
+	let choose = {
+		let (screen, id) = (screen.clone(), widget.id.clone());
+		Arc::new(move || screen.over(Over::Settings(id.clone()))) as Choose
+	};
 	View()
 		.test_id("widget-card")
 		.role(Role::Region)
@@ -860,6 +866,7 @@ fn card(screen: &Screen, open: &OpenWidget) -> Element {
 			Subject::Kept(widget.id.clone()),
 			&widget.spec,
 			open.figures.as_ref(),
+			Some(choose),
 		))
 }
 
@@ -1124,11 +1131,12 @@ fn menu(screen: &Screen, open: &OpenWidget) -> Element {
 			}),
 		));
 	}
-	list = list.child(act(
-		En.widgets_delete(),
-		Icon::Alert,
-		Box::new(|screen, id| screen.over(Over::Delete(id.to_owned()))),
-	));
+	list = list.child({
+		let (screen, id) = (screen.clone(), id.clone());
+		quiet_danger(En.widgets_delete(), Icon::Alert)
+			.class("w-full")
+			.on_press(move || screen.over(Over::Delete(id.clone())))
+	});
 	View()
 		.class("w-full gap-3")
 		.child(list)

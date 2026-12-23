@@ -83,7 +83,7 @@
 - id: move-some
   turns:
     - say: I want to try moving different amounts from Holiday to Eating out before I decide
-      wants: [widget]
+      wants: [widget, view]
       edits: [move_money]
 - id: move-exact
   turns:
@@ -94,11 +94,13 @@
     - say: Give me a fast way to log my morning coffee
       wants: [widget]
       edits: [add_spending]
+      on: Eating out
 - id: just-spent
   turns:
     - say: I just spent 12.40 at Tesco, can you add it?
       wants: [widget]
       edits: [add_spending]
+      on: Groceries
       shows: ["value={12.4}"]
 - id: sort
   turns:
