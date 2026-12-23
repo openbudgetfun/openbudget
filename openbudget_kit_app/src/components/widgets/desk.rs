@@ -138,7 +138,7 @@ impl Desk {
 		}
 		match press {
 			Press::Open(screen) => {
-				if let Some(route) = screen_route(screen, &self.entity_id) {
+				if let Some(route) = super::screens::route(screen, &self.entity_id) {
 					self.navigation.navigate(route);
 				}
 			}
@@ -383,18 +383,4 @@ fn changes(preview: &EditPreview) -> Element {
 						.child(Text(change.after.clone()).class(FIGURES).class("text-lg")),
 				)
 		}))
-}
-
-/// The screen an `open` button names. The names are fixed, so a widget can
-/// open nothing else: no address, no other budget.
-fn screen_route(screen: &str, entity_id: &str) -> Option<routes::Route> {
-	Some(match screen {
-		"plan" => routes::Plan::new(entity_id).into(),
-		"accounts" => routes::Accounts::new(entity_id).into(),
-		"reflect" => routes::Reflect::new(entity_id).into(),
-		"recurring" => routes::Recurring::new(entity_id).into(),
-		"goals" => routes::Goals::new(entity_id).into(),
-		"dashboards" => routes::Dashboards::new(entity_id).into(),
-		_ => return None,
-	})
 }

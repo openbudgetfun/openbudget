@@ -91,7 +91,7 @@ pub enum Query {
 		#[serde(default = "twelve")]
 		months: u32,
 	},
-	/// Recent transactions, newest first.
+	/// Recent transactions, newest first unless `order` says otherwise.
 	Transactions {
 		#[serde(default = "thirty")]
 		days: u32,
@@ -99,6 +99,8 @@ pub enum Query {
 		limit: u32,
 		#[serde(default)]
 		show: MovementKind,
+		#[serde(default)]
+		order: MovementOrder,
 		#[serde(default, skip_serializing_if = "Option::is_none")]
 		envelope: Option<String>,
 		#[serde(default, skip_serializing_if = "Option::is_none")]
@@ -155,6 +157,16 @@ pub enum MovementKind {
 	Income,
 	/// Those no envelope holds yet.
 	Uncategorised,
+}
+
+/// How [`Query::Transactions`] is ordered before it is cut to its limit.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum MovementOrder {
+	#[default]
+	Newest,
+	/// By size, whichever way the money went.
+	Largest,
 }
 
 /// What a field of a row holds.
@@ -433,6 +445,10 @@ pub const SOURCES: &[Source] = &[
 			("days", "1 to 366; 30 when left out"),
 			("limit", "1 to 50; 20 when left out"),
 			("show", "`all`, `spending`, `income` or `uncategorised`"),
+			(
+				"order",
+				"`newest`, or `largest` for the biggest of those days",
+			),
 			("envelope", "one envelope, from a setting: `$pot`"),
 			("account", "one account, from a setting: `$account`"),
 		],

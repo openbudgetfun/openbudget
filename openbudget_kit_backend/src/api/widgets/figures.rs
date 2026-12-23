@@ -24,6 +24,7 @@ use openbudget_money::format_minor_units;
 use openbudget_widgets::Choices;
 use openbudget_widgets::Figures;
 use openbudget_widgets::MovementKind;
+use openbudget_widgets::MovementOrder;
 use openbudget_widgets::Query;
 use openbudget_widgets::Row;
 use openbudget_widgets::Setting;
@@ -264,6 +265,47 @@ impl<'a> Reader<'a> {
 		})
 	}
 
+	/// The settings of `spec` that `names` answer: each envelope, group or
+	/// account setting takes the first name the budget has one for. The
+	/// second list holds the names that are neither.
+	///
+	/// # Errors
+	///
+	/// When the budget cannot be read.
+	pub async fn named(&mut self, spec: &WidgetSpec, names: &[String]) -> Result<(Choices, Vec<String>)> {
+		let mut choices = Choices::new();
+		let mut known = vec![false; names.len()];
+		let mut taken: Vec<String> = Vec::new();
+		let kinds: Vec<_> = spec
+			.settings
+			.iter()
+			.filter(|setting| setting.kind.is_row())
+			.collect();
+		if kinds.is_empty() || names.is_empty() {
+			return Ok((choices, Vec::new()));
+		}
+		for setting in kinds {
+			let rows = self.rows(setting.kind).await?;
+			for (name, known) in names.iter().zip(&mut known) {
+				let Some(row) = row_called(&rows, name) else {
+					continue;
+				};
+				*known = true;
+				if !choices.contains_key(&setting.name) && !taken.contains(&row.id) {
+					choices.insert(setting.name.clone(), json!(row.id));
+					taken.push(row.id.clone());
+				}
+			}
+		}
+		let unknown = names
+			.iter()
+			.zip(known)
+			.filter(|(_, known)| !known)
+			.map(|(name, _)| name.clone())
+			.collect();
+		Ok((choices, unknown))
+	}
+
 	/// Everything `spec`'s document reads, with what the person chose. A
 	/// setting they have not chosen, or whose row is gone, starts on the
 	/// first there is.
@@ -384,6 +426,7 @@ impl<'a> Reader<'a> {
 				days,
 				limit,
 				show,
+				order,
 				envelope,
 				account,
 			} => {
@@ -391,6 +434,7 @@ impl<'a> Reader<'a> {
 					*days,
 					*limit,
 					*show,
+					*order,
 					chosen(envelope.as_ref()),
 					chosen(account.as_ref()),
 				)
@@ -742,6 +786,7 @@ impl<'a> Reader<'a> {
 		days: u32,
 		limit: u32,
 		show: MovementKind,
+		order: MovementOrder,
 		envelope: Option<String>,
 		account: Option<String>,
 	) -> Result<Value> {
@@ -756,14 +801,17 @@ impl<'a> Reader<'a> {
 			.checked_sub_days(Days::new(u64::from(days.saturating_sub(1))))
 			.unwrap_or(self.today);
 		let limit = limit as usize;
+		let largest = order == MovementOrder::Largest;
+		let full = |rows: &Vec<Value>| !largest && rows.len() == limit;
 		let mut query = json!({
 			"entityId": self.entity.id.to_string(),
 			"fromDate": from.to_string(),
 			"envelopeId": envelope,
 			"accountId": account,
 			"uncategorizedOnly": show == MovementKind::Uncategorised,
-			// Spending and income are picked out here, so ask for more.
-			"limit": if matches!(show, MovementKind::Spending | MovementKind::Income) { 200 } else { limit.max(1) },
+			// Spending, income and the largest are picked out here, so ask for
+			// more.
+			"limit": if largest || matches!(show, MovementKind::Spending | MovementKind::Income) { 200 } else { limit.max(1) },
 		});
 		let mut rows = Vec::new();
 		for _ in 0..MOST_PAGES {
@@ -777,7 +825,7 @@ impl<'a> Reader<'a> {
 					MovementKind::Spending => amount < 0 && !moved,
 					MovementKind::Income => amount > 0 && !moved,
 				};
-				if !fits || rows.len() == limit {
+				if !fits || full(&rows) {
 					continue;
 				}
 				let mut held = item["lines"]
@@ -815,10 +863,15 @@ impl<'a> Reader<'a> {
 					"amount": self.amount(amount),
 				}));
 			}
-			if rows.len() == limit || page["nextCursor"].is_null() {
+			if full(&rows) || page["nextCursor"].is_null() {
 				break;
 			}
 			query["cursor"] = page["nextCursor"].clone();
+		}
+		if largest {
+			let size = |row: &Value| row["amount"].as_f64().unwrap_or(0.0).abs();
+			rows.sort_by(|a, b| size(b).total_cmp(&size(a)));
+			rows.truncate(limit);
 		}
 		Ok(Value::Array(rows))
 	}
@@ -879,6 +932,23 @@ impl<'a> Reader<'a> {
 		rows.truncate(MOST_ROWS);
 		Ok(rows.into_iter().map(|(_, row)| row).collect())
 	}
+}
+
+/// The row called `name`, whatever its case, or the only one whose name holds
+/// it or is held by it: "eating out" for "Eating out 🍕".
+fn row_called<'r>(rows: &'r [Row], name: &str) -> Option<&'r Row> {
+	let wanted = name.trim().to_lowercase();
+	if wanted.is_empty() {
+		return None;
+	}
+	let called = |row: &&Row| row.name.trim().to_lowercase();
+	rows.iter().find(|row| called(row) == wanted).or_else(|| {
+		let mut near = rows.iter().filter(|row| {
+			let name = called(row);
+			!name.is_empty() && (name.contains(&wanted) || wanted.contains(&name))
+		});
+		near.next().filter(|_| near.next().is_none())
+	})
 }
 
 /// What an amount, number, text or choice setting is: what the person chose

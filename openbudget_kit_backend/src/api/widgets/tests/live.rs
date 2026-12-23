@@ -84,15 +84,29 @@ async fn chat(home: &Home, turn: &Turn, conversation: &mut Value) -> Answer {
 		*conversation = json!(id);
 	}
 	let reply = of("textDelta").last();
+	let mut views: Vec<Value> = reply
+		.and_then(|event| event["viewsJson"].as_str())
+		.and_then(|views| serde_json::from_str(views).ok())
+		.unwrap_or_default();
+	for view in &mut views {
+		// The names of what it opens on, which a report can show.
+		let on: Vec<&str> = view["settings"]
+			.as_object()
+			.into_iter()
+			.flat_map(|settings| settings.values())
+			.filter_map(|value| {
+				let (name, _) = home.ids.iter().find(|(_, id)| value == id.as_str())?;
+				Some(*name)
+			})
+			.collect();
+		view["opensOn"] = json!(on);
+	}
 	Answer {
 		reply: reply
 			.and_then(|event| event["text"].as_str())
 			.unwrap_or_default()
 			.to_owned(),
-		views: reply
-			.and_then(|event| event["viewsJson"].as_str())
-			.and_then(|views| serde_json::from_str(views).ok())
-			.unwrap_or_default(),
+		views,
 		tools: of("toolCall")
 			.filter_map(|event| event["toolName"].as_str().map(str::to_owned))
 			.collect(),
@@ -259,16 +273,21 @@ fn settle(name: &str, outcomes: &[Outcome]) {
 			if view["dataset"] == "widget" {
 				let _ = writeln!(
 					report,
-					"    [{}] reads {} edits {} settings {}\n{}",
+					"    [{}] reads {} edits {} settings {} on {}\n{}",
 					view["spec"]["title"].as_str().unwrap_or_default(),
 					view["permissions"]["reads"],
 					view["permissions"]["edits"],
 					view["spec"]["settings"],
+					view["opensOn"],
 					view["spec"]["source"].as_str().unwrap_or_default().trim(),
 				);
 				made.push(json!({"name": format!("{name}-{}-{number}", outcome.name), "say": outcome.say, "spec": view["spec"]}));
 			} else {
-				let _ = writeln!(report, "    ({}) {}", view["dataset"], view["document"]);
+				let _ = writeln!(
+					report,
+					"    ({}) {}{}",
+					view["dataset"], view["document"], view["screens"]
+				);
 			}
 		}
 		report.push('\n');

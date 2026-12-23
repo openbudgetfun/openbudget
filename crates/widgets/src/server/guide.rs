@@ -45,6 +45,7 @@ const RULES: &str = r#"## How a widget behaves
 - Amounts from queries are in the budget's own currency: show them with `format="money"` or `money()`, and never write a currency symbol.
 - A button that changes the budget sends one of the actions above. The app then shows the person what would change, in its own words, and does it only when they confirm. So a button's label says what it asks for, such as `Move it`, and never that it is done.
 - Inputs on their own change nothing. Use them for a what-if, or to fill in what a button sends.
+- A chart of names, such as envelopes or shops, takes `type="rows"`: names do not fit under upright bars on a phone. `bar`, `line` and `area` are for months and days.
 - There may be no rows yet, so give `<Each>` its `empty` text and hide a chart of nothing with `<Show when={len(rows) > 0}>`.
 - A row from `envelopes` with `$pot` is still a list of one: read it with `<Let name="pot" value={rows[0]} />`.
 - It draws at most ELEMENTS elements, on a phone or a wide screen, among other widgets. Give `<Each>` a `limit` of 8 or so, and use `<Tabs>` or `<Details>` for the rest.

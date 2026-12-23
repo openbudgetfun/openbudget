@@ -23,15 +23,57 @@ const MOST_BUDGETS: usize = 100;
 /// The largest amount an edit takes, in minor units.
 const LARGEST_MINOR: i64 = 9_007_199_254_740_991;
 
-/// The screens `open` goes to.
-pub const SCREENS: [&str; 6] = [
-	"plan",
-	"accounts",
-	"reflect",
-	"recurring",
-	"goals",
-	"dashboards",
+/// A screen of the app that a button can open.
+#[derive(Debug)]
+pub struct Screen {
+	pub name: &'static str,
+	/// What people do there, for an agent choosing one.
+	pub summary: &'static str,
+}
+
+const fn screen(name: &'static str, summary: &'static str) -> Screen {
+	Screen { name, summary }
+}
+
+/// The screens `open` goes to. The names are fixed, so nothing an agent
+/// writes can open an address or another person's budget.
+pub const SCREENS: &[Screen] = &[
+	screen("plan", "envelopes, and what each is given this month"),
+	screen("spending", "every transaction, to search, add or correct"),
+	screen("accounts", "accounts and their balances"),
+	screen("reflect", "reports on spending, income and net worth"),
+	screen("recurring", "regular bills and income"),
+	screen("goals", "goals, and what each takes a month"),
+	screen("dashboards", "the widgets they keep"),
+	screen("gallery", "widgets other people share"),
+	screen(
+		"cut_spending",
+		"subscriptions and habits that cost the most",
+	),
+	screen(
+		"what_if",
+		"what buying a home, a car or something else would do",
+	),
+	screen("imagine", "how life would look on another income"),
+	screen(
+		"fines",
+		"parking notices, fines and fees, with their deadlines",
+	),
+	screen("payees", "the shops and people they pay"),
+	screen(
+		"rules",
+		"rules that put payments in envelopes by themselves",
+	),
+	screen("taxes", "tax figures and deadlines"),
+	screen("import", "bringing in data from a file or another app"),
+	screen("settings", "the budget, how the app looks and the account"),
 ];
+
+/// The screen called `name`.
+#[must_use]
+pub fn screen_named(name: &str) -> Option<&'static Screen> {
+	SCREENS.iter().find(|screen| screen.name == name)
+}
 
 /// What a goal asks for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -96,7 +138,7 @@ pub enum Edit {
 pub enum Press {
 	/// A change the person has to confirm.
 	Edit(Edit),
-	/// One of [`SCREENS`].
+	/// The name of one of [`SCREENS`].
 	Open(&'static str),
 	/// A question for the Money guide.
 	Ask(String),
@@ -215,9 +257,19 @@ pub fn actions() -> Vec<ActionSpec> {
 			.example("<Button action=\"categorise\" value={{transaction: item.id, envelope: choice}}>Save</Button>"),
 		ActionSpec::new("open", "Opens one of the app's screens.")
 			.value(
-				Prop::text("value", "`plan`, `accounts`, `reflect`, `recurring`, `goals` or `dashboards`.")
-					.required()
-					.one_of(SCREENS),
+				Prop::text(
+					"value",
+					format!(
+						"The screen. {}.",
+						SCREENS
+							.iter()
+							.map(|screen| format!("`{}`: {}", screen.name, screen.summary))
+							.collect::<Vec<_>>()
+							.join("; ")
+					),
+				)
+				.required()
+				.one_of(SCREENS.iter().map(|screen| screen.name)),
 			)
 			.example("<Button action=\"open\" value=\"plan\" variant=\"secondary\">Open the plan</Button>"),
 		ActionSpec::new("ask", "Asks the Money guide a question, as if the person had typed it.")
@@ -344,10 +396,8 @@ impl Press {
 		match action {
 			"open" => {
 				let screen = value.as_str().unwrap_or_default();
-				return SCREENS
-					.into_iter()
-					.find(|known| *known == screen)
-					.map(Self::Open)
+				return screen_named(screen)
+					.map(|screen| Self::Open(screen.name))
 					.ok_or_else(|| EditError("there is no such screen".to_owned()));
 			}
 			"ask" => {

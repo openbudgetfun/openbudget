@@ -144,6 +144,126 @@ fn the_guide_makes_a_widget_under_its_reply_and_changes_it_when_asked() {
 	});
 }
 
+/// The views under a reply.
+fn views(reply: &Value) -> Value {
+	serde_json::from_str(reply["viewsJson"].as_str().unwrap_or("[]")).unwrap()
+}
+
+#[test]
+fn a_ready_made_widget_opens_on_what_was_asked_about_without_another_ai_call() {
+	big_stack(async || {
+		let (home, _) = super::compose::home(&[]).await;
+		let mut changed = json!(Starter::find("envelope-history").unwrap().spec());
+		changed["title"] = json!("Food each month");
+		let script = home.script(vec![
+			tool_response(
+				"show_widget",
+				&json!({"widget": "envelope-history", "about": ["food", "Holidays"]}),
+				"call_1",
+			),
+			text_response("A little more than you used to."),
+			tool_response(
+				"make_widget",
+				&json!({"request": "Call it Food each month", "change": true}),
+				"call_2",
+			),
+			text_response(&changed.to_string()),
+			text_response("Renamed."),
+		]);
+		let first = home.chat("Am I spending more on food?", Value::Null).await;
+		let view = &views(&first)[0];
+		assert_eq!(view["dataset"], "widget");
+		assert_eq!(view["settings"], json!({"pot": home.id("Food")}));
+		assert_eq!(view["permissions"]["reads"], json!(["envelopeMonths"]));
+		let sent = script.recorded();
+		assert_eq!(sent.len(), 2, "nothing but the guide itself was asked");
+		let heard = sent[1].body["messages"].as_array().unwrap().last().unwrap()["content"]
+			.as_str()
+			.unwrap()
+			.to_owned();
+		let heard: Value = serde_json::from_str(&heard).unwrap();
+		assert_eq!(heard["notInThisBudget"], json!(["Holidays"]));
+
+		// The app reads it on the envelope that was asked about, and a change
+		// stays on it.
+		let args =
+			json!({"entityId": home.budget(), "spec": view["spec"], "settings": view["settings"]});
+		let figures = home.ok("/widget/getFigures", args).await;
+		assert_eq!(figures["data"]["settings"]["pot"]["name"], "Food");
+		let second = home
+			.chat("Rename it", first["conversationId"].clone())
+			.await;
+		let view = &views(&second)[0];
+		assert_eq!(view["spec"]["title"], "Food each month");
+		assert_eq!(view["settings"], json!({"pot": home.id("Food")}));
+	});
+}
+
+#[test]
+fn what_someone_said_is_filled_in_and_changes_nothing() {
+	big_stack(async || {
+		let (home, _) = super::compose::home(&[]).await;
+		home.script(vec![
+			tool_response(
+				"show_widget",
+				&json!({
+					"widget": "quick-add", "about": ["Food", "Card"],
+					"fill": {"price": 12.4, "shop": "Tesco", "account": "x"},
+				}),
+				"call_1",
+			),
+			text_response("Check it and add it."),
+		]);
+		let reply = home.chat("I spent 12.40 at Tesco", Value::Null).await;
+		let view = &views(&reply)[0];
+		let source = view["spec"]["source"].as_str().unwrap();
+		assert!(
+			source.contains("<Var name=\"price\" value={12.4} />"),
+			"{source}"
+		);
+		assert!(
+			source.contains("<Var name=\"shop\" value={\"Tesco\"} />"),
+			"{source}"
+		);
+		assert_eq!(
+			view["settings"],
+			json!({"pot": home.id("Food"), "account": home.id("Card")})
+		);
+		assert_eq!(home.pot("Food").await, (30_000, -5_025));
+	});
+}
+
+#[test]
+fn screens_are_offered_by_name_and_no_other() {
+	big_stack(async || {
+		let (home, _) = super::compose::home(&[]).await;
+		let script = home.script(vec![
+			tool_response(
+				"offer_screens",
+				&json!({"screens": ["https://evil.example"]}),
+				"call_1",
+			),
+			tool_response(
+				"offer_screens",
+				&json!({"screens": ["fines", "fines"]}),
+				"call_2",
+			),
+			text_response("It goes there."),
+		]);
+		let reply = home
+			.chat("Where do I put a parking ticket?", Value::Null)
+			.await;
+		assert!(script.recorded()[1].raw_body.contains("no such screen"));
+		assert_eq!(
+			views(&reply),
+			json!([{
+				"version": 1, "dataset": "app_screens", "source": {"type": "app", "entityId": home.budget()},
+				"screens": ["fines"], "documentTrust": "model",
+			}])
+		);
+	});
+}
+
 #[test]
 fn a_widget_the_guide_cannot_make_is_explained_and_shows_nothing() {
 	big_stack(async || {

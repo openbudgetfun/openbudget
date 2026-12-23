@@ -72,8 +72,14 @@ fn view(currency_code: &str, look: bool) -> WidgetView {
 	REACHABLE.into_iter().fold(view, move |view, name| {
 		let sized = SIZED.contains(&name);
 		view.finish(name, move |control, props| {
-			let control = if sized { control.class(CONTROL) } else { control };
-			let control = drawn_edge(name, control, props);
+			let finish = |control: Element| {
+				let control = if sized { control.class(CONTROL) } else { control };
+				drawn_edge(name, control, props)
+			};
+			// A field with a label comes as a column of the two. The size and
+			// the edge belong to the field, which is the last of them.
+			let labelled = matches!(name, "Select" | "DateField") && props.has("label");
+			let control = if labelled { on_last(control, finish) } else { finish(control) };
 			if look { out_of_tab_order(control).enabled(false) } else { control }
 		})
 	})
@@ -91,6 +97,14 @@ fn drawn_edge(name: &str, control: Element, props: &openbudget_widgets::Props) -
 		"Button" | "Select" | "DateField" => control.class("border-2").class(BORDER_CONTROL),
 		_ => control,
 	}
+}
+
+/// `column` with its last child put through `finish`.
+fn on_last(mut column: Element, finish: impl FnOnce(Element) -> Element) -> Element {
+	if let Some(field) = column.children.pop() {
+		column.children.push(finish(field));
+	}
+	column
 }
 
 /// Draws `spec` with `figures`, or says why it cannot be drawn.

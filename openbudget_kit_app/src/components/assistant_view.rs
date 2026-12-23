@@ -13,7 +13,9 @@ use super::assistant_document;
 use crate::components::calm;
 use crate::components::widgets::Desk;
 use crate::components::widgets::Inline;
+use crate::components::widgets::Offer;
 use crate::components::widgets::inline;
+use crate::components::widgets::offer;
 
 /// Context in which a reply was requested.
 #[derive(Clone, Debug)]
@@ -54,7 +56,8 @@ impl Ask {
 	}
 }
 
-/// A validated view: server-resolved budget rows, a question or a widget.
+/// A validated view: server-resolved budget rows, a question, a widget or
+/// screens to open.
 pub struct ValidatedView {
 	kind: ViewKind,
 }
@@ -63,6 +66,7 @@ enum ViewKind {
 	Budget(BudgetView),
 	Question(QuestionView),
 	Widget(Inline),
+	Screens(Offer),
 }
 
 /// A view with server data and model-authored document kept separate.
@@ -97,6 +101,7 @@ pub fn validate(value: &Value, context: &ViewContext) -> Option<ValidatedView> {
 		"envelope_funding" => "budget_month",
 		"budget_question" => "budget_conversation",
 		"widget" => "budget_widget",
+		"app_screens" => "app",
 		_ => return None,
 	};
 	if value.get("version")?.as_u64()? != 1
@@ -110,6 +115,7 @@ pub fn validate(value: &Value, context: &ViewContext) -> Option<ValidatedView> {
 		"envelope_funding" => ViewKind::Budget(budget(value, context)?),
 		"budget_question" => ViewKind::Question(question(value)?),
 		"widget" => ViewKind::Widget(Inline::read(value)?),
+		"app_screens" => ViewKind::Screens(Offer::read(value)?),
 		_ => return None,
 	};
 	Some(ValidatedView { kind })
@@ -268,6 +274,11 @@ pub(crate) fn render_in(view: &ValidatedView, key: &str, ask: &Ask, newest: bool
 			Some(desk) => inline(desk, key, view, newest),
 			None => Text(view.summary().to_owned()),
 		},
+		// The reply's own words say where to go when nothing here can.
+		ViewKind::Screens(view) => ask
+			.desk
+			.as_ref()
+			.map_or_else(View, |desk| offer(desk, view)),
 	}
 }
 

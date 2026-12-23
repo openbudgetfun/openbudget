@@ -25,6 +25,8 @@ pub(crate) fn tool(name: &str) -> &'static str {
 		"ask_budget_question" => En.guide_tool_ask_question(),
 		"get_agent_ui_reference" => En.guide_tool_view_reference(),
 		"make_widget" => En.guide_tool_make_widget(),
+		"show_widget" => En.guide_tool_show_widget(),
+		"offer_screens" => En.guide_tool_offer_screens(),
 		"list_notices" => En.guide_tool_notices(),
 		"review_fines_and_fees" => En.guide_tool_fines_and_fees(),
 		"plan_home_purchase" | "plan_car_purchase" => En.guide_tool_purchase(),
@@ -73,7 +75,7 @@ mod tests {
 			"list_goal_templates", "plan_goal", "list_life_goals", "get_income_ideas",
 			"propose_set_goal", "list_imagine_ideas", "imagine_future", "estimate_take_home",
 			"propose_move_money", "propose_transaction_tax_category", "propose_envelope_tax_category",
-			"make_widget",
+			"make_widget", "show_widget", "offer_screens",
 		];
 		for name in SERVER_TOOLS {
 			assert_ne!(tool(name), En.guide_tool_unknown(), "{name}");

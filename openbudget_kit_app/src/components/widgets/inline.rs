@@ -6,6 +6,7 @@ use std::sync::Arc;
 use leptoskit::prelude::*;
 use openbudget_messages::En;
 use openbudget_messages::Messages;
+use openbudget_widgets::Choices;
 use openbudget_widgets::Figures;
 use openbudget_widgets::Permissions;
 use openbudget_widgets::SavedDashboard;
@@ -22,12 +23,15 @@ use super::Subject;
 use super::call;
 use super::canvas;
 use super::leave_draft;
+use super::settings;
+use super::settings::Answers;
 use super::words;
 use crate::components::calm;
 use crate::components::calm::Unavailable as _;
 use crate::components::ledger_icons::Icon;
 use crate::components::ledger_layout::quiet_action;
 use crate::components::sketch::SketchButton;
+use crate::components::sketch::SketchPrimary;
 use crate::remember_keyed;
 use crate::routes;
 use crate::routes::budgets::entity_id::more::dashboards::frame;
@@ -39,6 +43,8 @@ use crate::theme::*;
 pub(crate) struct Inline {
 	spec: Arc<WidgetSpec>,
 	permissions: Permissions,
+	/// What it opens on, such as the envelope the person asked about.
+	settings: Choices,
 }
 
 impl Inline {
@@ -58,6 +64,10 @@ impl Inline {
 		Some(Self {
 			spec: Arc::new(spec),
 			permissions: serde_json::from_value(view.get("permissions")?.clone()).ok()?,
+			settings: view
+				.get("settings")
+				.and_then(|settings| serde_json::from_value(settings.clone()).ok())
+				.unwrap_or_default(),
 		})
 	}
 }
@@ -74,6 +84,9 @@ struct State {
 	open: bool,
 	figures: Option<Arc<Figures>>,
 	problem: Option<String>,
+	/// The settings form is open.
+	settings: bool,
+	settings_problem: Option<String>,
 	keeping: bool,
 	/// The dashboard it was put on, once kept: its id and name.
 	kept: Option<(Option<String>, String)>,
@@ -113,8 +126,13 @@ pub(crate) fn inline(desk: &Desk, key: &str, widget: &Inline, newest: bool) -> E
 	// changed the budget.
 	{
 		let (desk, spec) = (desk.clone(), Arc::clone(&widget.spec));
+		let settings = now
+			.figures
+			.as_ref()
+			.map_or(&widget.settings, |figures| &figures.settings)
+			.clone();
 		remember_keyed(&(key, "figures", desk.made().1), move || {
-			load(&desk, spec, state);
+			load(&desk, spec, settings, state);
 		});
 	}
 	let drawn = if let Some(figures) = &now.figures {
@@ -127,19 +145,22 @@ pub(crate) fn inline(desk: &Desk, key: &str, widget: &Inline, newest: bool) -> E
 		)
 	} else if let Some(problem) = &now.problem {
 		let (desk, spec) = (desk.clone(), Arc::clone(&widget.spec));
+		let settings = widget.settings.clone();
 		calm::error_retry(problem.clone(), move || {
 			state.update(|state| state.problem = None);
-			load(&desk, Arc::clone(&spec), state);
+			load(&desk, Arc::clone(&spec), settings.clone(), state);
 		})
 	} else {
 		calm::status(En.widgets_loading())
 	};
+	let answers = remember_keyed(&(key, "answers"), Answers::default);
 	View()
 		.test_id("guide-widget")
-		.class("w-full gap-2")
+		.class("w-full gap-3")
 		.child(frame(&title, drawn))
+		.children(chooser(desk, widget, &now, state, answers))
+		.child(steps(desk, widget, &now, state, answers))
 		.child(words::list(En.widgets_what_it_does(), &widget.permissions))
-		.child(steps(desk, widget, &now, state))
 		.children(
 			now.figures
 				.is_some()
@@ -149,8 +170,59 @@ pub(crate) fn inline(desk: &Desk, key: &str, widget: &Inline, newest: bool) -> E
 		)
 }
 
-/// Keeping it, and changing it, or where it was kept.
-fn steps(desk: &Desk, widget: &Inline, now: &State, state: RwSignal<State>) -> Element {
+/// The widget's questions, such as which envelope it follows, while they are
+/// open.
+fn chooser(
+	desk: &Desk,
+	widget: &Inline,
+	now: &State,
+	state: RwSignal<State>,
+	answers: RwSignal<Answers>,
+) -> Option<Element> {
+	let figures = now.figures.as_ref().filter(|_| now.settings)?;
+	let (desk, spec) = (desk.clone(), Arc::clone(&widget.spec));
+	let currency = figures.currency_code.clone();
+	Some(
+		View()
+			.class("w-full gap-4 rounded-xl border-2 p-4")
+			.class(BORDER_RULE)
+			.child(settings::form(&widget.spec, figures, answers))
+			.children(
+				now.settings_problem
+					.clone()
+					.map(|problem| Alert(problem).class("text-base").class(TEXT_OVERSPENT_PEN)),
+			)
+			.child(
+				View()
+					.class("flex-row flex-wrap items-center gap-2")
+					.child(
+						SketchPrimary(En.widgets_use_settings())
+							.class("w-auto! px-4")
+							.on_press(move || {
+								match answers.with_untracked(|answers| answers.read(&spec, &currency)) {
+									Ok(chosen) => load(&desk, Arc::clone(&spec), chosen, state),
+									Err(problem) => {
+										state.update(|state| state.settings_problem = Some(problem));
+									}
+								}
+							}),
+					)
+					.child(calm::action(En.widgets_not_now()).on_press(move || {
+						state.update(|state| state.settings = false);
+					})),
+			),
+	)
+}
+
+/// Keeping it, choosing what it follows and changing it, or where it was
+/// kept.
+fn steps(
+	desk: &Desk,
+	widget: &Inline,
+	now: &State,
+	state: RwSignal<State>,
+	answers: RwSignal<Answers>,
+) -> Element {
 	let row = View().class("w-full flex-row flex-wrap items-center gap-x-3 gap-y-2");
 	if let Some((dashboard, title)) = &now.kept {
 		let (navigation, entity_id) = (desk.navigation.clone(), desk.entity_id.clone());
@@ -188,7 +260,7 @@ fn steps(desk: &Desk, widget: &Inline, now: &State, state: RwSignal<State>) -> E
 	let change = {
 		let (desk, spec) = (desk.clone(), Arc::clone(&widget.spec));
 		let permissions = widget.permissions.clone();
-		quiet_action(En.widgets_change(), Icon::Settings)
+		quiet_action(En.widgets_change(), Icon::Pen)
 			.unavailable(why)
 			.on_press(move || {
 				let Some(figures) = state.with_untracked(|state| state.figures.clone()) else {
@@ -206,23 +278,41 @@ fn steps(desk: &Desk, widget: &Inline, now: &State, state: RwSignal<State>) -> E
 					.navigate(routes::Widget::describe(&desk.entity_id, None));
 			})
 	};
-	row.child(keep).child(change)
+	let choose = (!widget.spec.settings.is_empty() && !now.settings).then(|| {
+		let spec = Arc::clone(&widget.spec);
+		quiet_action(En.widgets_settings(), Icon::Settings)
+			.unavailable(why)
+			.on_press(move || {
+				let Some(chosen) = state.with_untracked(|state| {
+					Some(state.figures.as_ref()?.settings.clone())
+				}) else {
+					return;
+				};
+				answers.set(Answers::of(&spec, &chosen));
+				state.update(|state| {
+					state.settings = true;
+					state.settings_problem = None;
+				});
+			})
+	});
+	row.child(keep).children(choose).child(change)
 }
 
-fn load(desk: &Desk, spec: Arc<WidgetSpec>, state: RwSignal<State>) {
+fn load(desk: &Desk, spec: Arc<WidgetSpec>, settings: Choices, state: RwSignal<State>) {
 	let desk = desk.clone();
 	tasks::spawn(async move {
 		let answer = call::<Figures>(
 			&desk.session,
 			"widget",
 			"getFigures",
-			json!({"entityId": desk.entity_id, "spec": *spec, "settings": {}}),
+			json!({"entityId": desk.entity_id, "spec": *spec, "settings": settings}),
 		)
 		.await;
 		state.try_update(|state| match answer {
 			Ok(figures) => {
 				state.figures = Some(Arc::new(figures));
 				state.problem = None;
+				state.settings = false;
 			}
 			Err(Refusal::Gone) => {}
 			Err(refusal) => state.problem = Some(refusal.words()),

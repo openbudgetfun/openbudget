@@ -10,6 +10,7 @@
 mod canvas;
 mod desk;
 mod inline;
+mod screens;
 pub(crate) mod settings;
 pub(crate) mod share;
 pub(crate) mod words;
@@ -30,6 +31,8 @@ pub(crate) use self::desk::Desk;
 pub(crate) use self::desk::Subject;
 pub(crate) use self::inline::Inline;
 pub(crate) use self::inline::inline;
+pub(crate) use self::screens::Offer;
+pub(crate) use self::screens::offer;
 use crate::components::guide::failure::Failure;
 use crate::services::session::Session;
 use crate::services::session::SessionError;

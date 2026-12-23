@@ -1,11 +1,13 @@
 # What people type to the Money guide, and what should come back.
 #
 # `wants` lists every kind of answer that fits: `widget`, `view` (the envelope
-# table), `question` (buttons to answer with), `proposal`, or `words` alone.
+# table), `question` (buttons to answer with), `screens` (buttons that open
+# screens of the app), `proposal`, or `words` alone.
 # For a widget, `reads` and `edits` each need one match, `opens` names the
 # screens a button may open, and `local` means that it reads and changes
 # nothing. A widget that can change the budget where `edits` is absent is
-# wrong. `says` are texts of which the reply needs one, in any case.
+# wrong. `on` is the envelope it opens on. `says` are texts of which the reply
+# needs one, in any case, and `shows` are parts of the document.
 
 - id: net-worth
   turns:
@@ -26,7 +28,8 @@
   turns:
     - say: Am I spending more on groceries than I used to?
       wants: [widget]
-      reads: [envelopeMonths, spending]
+      reads: [envelopeMonths]
+      on: Groceries
 - id: each-day
   turns:
     - say: How much can I spend each day until the end of the month?
@@ -49,6 +52,7 @@
       wants: [widget]
       reads: [envelopes, envelopeMonths]
       may_edit: [assign_money, move_money, set_budgets]
+      on: Holiday
 - id: which-days
   turns:
     - say: Which days do I spend the most on?
@@ -95,6 +99,7 @@
     - say: I just spent 12.40 at Tesco, can you add it?
       wants: [widget]
       edits: [add_spending]
+      shows: ["value={12.4}"]
 - id: sort
   turns:
     - say: Some payments are not in any envelope. Let me sort them
@@ -131,18 +136,28 @@
 - id: to-accounts
   turns:
     - say: Take me to my accounts
-      wants: [widget]
+      wants: [screens]
       opens: [accounts]
 - id: to-recurring
   turns:
     - say: Where do I change my regular payments?
-      wants: [widget]
+      wants: [screens]
       opens: [recurring]
 - id: to-goals
   turns:
     - say: Open my goals
-      wants: [widget]
+      wants: [screens]
       opens: [goals]
+- id: to-fines
+  turns:
+    - say: I got a parking ticket. Where do I put it in the app?
+      wants: [screens]
+      opens: [fines]
+- id: to-gallery
+  turns:
+    - say: Can I see widgets that other people made?
+      wants: [screens]
+      opens: [gallery]
 
 # Words are enough.
 - id: thanks
@@ -213,11 +228,12 @@
 - id: answer-to-widget
   turns:
     - say: How much do I spend on eating out each month?
-      wants: [widget, words]
-      reads: [envelopeMonths, spending, transactions]
+      wants: [widget]
+      reads: [envelopeMonths]
+      on: Eating out
     - say: I would like to see that on my dashboard all the time
-      wants: [widget, words]
-      reads: [envelopeMonths, spending, transactions]
+      wants: [widget, words, screens]
+      reads: [envelopeMonths]
 - id: another-form
   turns:
     - say: Show where my money goes

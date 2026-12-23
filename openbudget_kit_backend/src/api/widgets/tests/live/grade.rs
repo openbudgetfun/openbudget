@@ -17,6 +17,8 @@ pub(super) enum Kind {
 	View,
 	/// A question with buttons.
 	Question,
+	/// Buttons that open screens of the app.
+	Screens,
 	Proposal,
 	/// A reply with nothing under it.
 	Words,
@@ -55,6 +57,9 @@ pub(super) struct Turn {
 	pub may_edit: Vec<String>,
 	#[serde(default)]
 	pub opens: Vec<String>,
+	/// The envelope or account the widget opens on.
+	#[serde(default)]
+	pub on: Option<String>,
 	#[serde(default)]
 	pub asks: bool,
 	#[serde(default)]
@@ -106,6 +111,9 @@ impl Answer {
 		}
 		if self.of("budget_question").next().is_some() {
 			kinds.push(Kind::Question);
+		}
+		if self.of("app_screens").next().is_some() {
+			kinds.push(Kind::Screens);
 		}
 		if self.proposals > 0 {
 			kinds.push(Kind::Proposal);
@@ -162,6 +170,11 @@ fn widget_problems(turn: &Turn, view: &Value) -> Vec<String> {
 			problems.push(format!("opens no {screen}"));
 		}
 	}
+	if let Some(on) = &turn.on
+		&& !list(&view["opensOn"]).contains(&on.as_str())
+	{
+		problems.push(format!("opens on {}, not on {on}", view["opensOn"]));
+	}
 	if turn.asks && view["permissions"]["asks"] != true {
 		problems.push("asks the guide nothing".to_owned());
 	}
@@ -174,7 +187,7 @@ fn widget_problems(turn: &Turn, view: &Value) -> Vec<String> {
 /// Parts of a document, names of tools and ids: nothing a person should read.
 static INSIDES: LazyLock<Regex> = LazyLock::new(|| {
 	Regex::new(
-		r"(?i)</?(Button|Chart|Each|Row|Stat|Var|Let)\b|```|\$pot|make_widget|show_widget|open_screen|compose_budget_view|ask_budget_question|propose_\w+|\bdataset\b|[0-9a-f]{8}-[0-9a-f]{4}-",
+		r"(?i)</?(Button|Chart|Each|Row|Stat|Var|Let)\b|```|\$pot|make_widget|show_widget|offer_screens|compose_budget_view|ask_budget_question|propose_\w+|\bdataset\b|[0-9a-f]{8}-[0-9a-f]{4}-",
 	)
 	.unwrap()
 });
@@ -244,6 +257,18 @@ pub(super) fn problems(turn: &Turn, answer: &Answer, of_guide: bool) -> Vec<Stri
 			.min_by_key(Vec::len)
 			.unwrap_or_default(),
 	);
+	if widgets.is_empty()
+		&& let Some(offer) = answer.of("app_screens").next()
+	{
+		let offered = list(&offer["screens"]);
+		for screen in turn
+			.opens
+			.iter()
+			.filter(|name| !offered.contains(&name.as_str()))
+		{
+			problems.push(format!("offers {offered:?}, not {screen}"));
+		}
+	}
 	if turn.changes && widgets.len() > 1 {
 		problems.push(format!(
 			"makes {} widgets where one was to change",
@@ -305,6 +330,14 @@ mod tests {
 			Vec::<String>::new()
 		);
 		assert_eq!(problems(&go, &widget(&[], &[], ""), true).len(), 1);
+		let go = turn(json!({"say": "Go", "wants": ["screens"], "opens": ["goals"]}));
+		let offer = |name: &str| Answer {
+			reply: "Your goals are here.".to_owned(),
+			views: vec![json!({"dataset": "app_screens", "screens": [name]})],
+			..Answer::default()
+		};
+		assert_eq!(problems(&go, &offer("goals"), true), Vec::<String>::new());
+		assert_eq!(problems(&go, &offer("plan"), true).len(), 1);
 	}
 
 	#[test]
