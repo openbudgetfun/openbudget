@@ -561,7 +561,7 @@ pub(crate) fn budget_chrome_css() -> String {
 		 [data-testid=jot-toast]{{animation:plan-expire 0s 9s both}}
 		 [data-testid=gallery-look-clip]{{-webkit-mask-image:linear-gradient(to bottom,#000 calc(100% - 32px),transparent);mask-image:linear-gradient(to bottom,#000 calc(100% - 32px),transparent)}}
 		 [data-testid=gallery-fade]{{display:none}}
-		 [data-testid=widget-loud]{{box-shadow:3px 3px 0 var(--budget-lift)}}
+		 [data-lk-root] [data-testid=widget-loud]{{box-shadow:3px 3px 0 var(--budget-lift)}}
 		 [data-testid=jot-toast]:is(:hover,:focus-within){{animation-play-state:paused}}
 		 [data-lk-root] ::placeholder{{color:var(--budget-placeholder);opacity:1;font-weight:400}}
 		 [data-lk-root] textarea{{resize:none}}
