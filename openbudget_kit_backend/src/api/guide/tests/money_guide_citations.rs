@@ -210,7 +210,7 @@ async fn then_it_resolves_from_the_stored_tool_result() {
 #[tokio::test]
 async fn then_it_is_treated_as_an_empty_reply() {
 	let guide = guide().await;
-	guide.script(vec![text_response("[^invented-key]"), text_response("")]);
+	guide.script(vec![text_response("[^invented-key]"), text_response(""), text_response("")]);
 
 	let (status, body) = guide.chat("Hello", None).await;
 	assert_eq!(status, StatusCode::BAD_GATEWAY);
@@ -234,4 +234,9 @@ async fn an_empty_reply_is_asked_for_once_more() {
 		.collect();
 	assert_eq!(replies.len(), 1);
 	assert_eq!(replies[0]["text"], "Hello.");
+
+	let script = guide.script(vec![text_response(""), text_response(""), text_response("Yes.")]);
+	let (status, events) = guide.chat("Are you there?", None).await;
+	assert_eq!(status, StatusCode::OK, "{events}");
+	assert!(script.recorded()[2].raw_body.contains("Your last reply was empty"));
 }

@@ -199,8 +199,9 @@ static DONE: LazyLock<Regex> = LazyLock::new(|| {
 });
 
 /// Says when it would happen, which claims nothing.
-static ONCE_YOU: LazyLock<Regex> =
-	LazyLock::new(|| Regex::new(r"(?i)\b(if|once|when|after|until) you\b").unwrap());
+static ONCE_YOU: LazyLock<Regex> = LazyLock::new(|| {
+	Regex::new(r"(?i)\b(if|once|when|after|until) you\b|^[\s*]*(tap|press) ").unwrap()
+});
 
 /// The part of `reply` that says something was done which only the person can
 /// do.
@@ -368,6 +369,7 @@ mod tests {
 			"Press Keep to put it on a dashboard. Nothing changes until you confirm.",
 			"It moves money once you confirm.",
 			"It's kept on your dashboard if you press Keep.",
+			"Tap **Add to Eating out** and it's logged in two taps.",
 		] {
 			assert_eq!(
 				problems(&thanks, &say(fine), true),
@@ -380,6 +382,7 @@ mod tests {
 			"I've moved £20 to Eating out.",
 			"It has been saved to your dashboard.",
 			"If you like it, press Keep. I've moved the £20.",
+			"I've moved the £20. Press Keep.",
 			"Use <Chart type=\"bar\" />.",
 			"I called make_widget.",
 			"You should save more.",

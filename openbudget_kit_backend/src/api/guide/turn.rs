@@ -3,6 +3,8 @@
 //! The handler owns authentication; this module keeps the model loop, so
 //! tests drive it through a scripted transport.
 
+use std::collections::HashSet;
+
 use chrono::Utc;
 use leptoskit_auth::Account as AuthAccount;
 use openbudget_db::AgentConversation;
@@ -119,6 +121,7 @@ pub async fn chat(
 	let mut events = Vec::new();
 	let mut said = Said::default();
 	let mut asked_again = false;
+	let mut silences = 0;
 	let mut widget_failed = None;
 	let mut note = Vec::new();
 	let mut called_a_view = false;
@@ -177,9 +180,10 @@ pub async fn chat(
 		if ends && resolution.text.is_empty() && !said.answers() {
 			resolution.text = views.last().map_or_else(String::new, views::fallback);
 			// A model that said nothing at all usually answers the second
-			// time.
-			if resolution.text.is_empty() && !asked_again && call < MAX_MODEL_CALLS {
-				asked_again = true;
+			// time, or the third.
+			if resolution.text.is_empty() && silences < MOST_SILENCES && call < MAX_MODEL_CALLS {
+				silences += 1;
+				note = vec![json!({"role": "system", "content": NOTHING_SAID})];
 				continue;
 			}
 		}
@@ -285,6 +289,12 @@ const NOTHING_SHOWN: &str = "The person has not seen that reply. You called no t
 	button under it. If the reply says there is one, call show_widget, make_widget or offer_screens now. If it does not, write it again \
 	as it was.";
 
+/// What the model hears when its reply had nothing in it.
+const NOTHING_SAID: &str = "Your last reply was empty, so the person has seen nothing. Answer them now, from what the tools returned.";
+
+/// How often a model that says nothing is asked once more in one turn.
+const MOST_SILENCES: u32 = 2;
+
 /// Whether `reply` may say that a widget is there. The word is the same in
 /// most languages, and a false alarm costs one more call.
 fn speaks_of_a_widget(reply: &str) -> bool {
@@ -334,9 +344,9 @@ impl Said {
 		}
 		// What is said again, usually in full after the last tool, is said
 		// once.
-		if text.contains(self.text.as_str()) {
+		if text.contains(self.text.as_str()) || (retells(text, &self.text) && text.len() * 2 > self.text.len()) {
 			text.clone_into(&mut self.text);
-		} else if !self.text.contains(text) {
+		} else if !self.text.contains(text) && !retells(text, &self.text) {
 			self.text.push_str("\n\n");
 			self.text.push_str(text);
 		}
@@ -347,6 +357,20 @@ impl Said {
 		}
 		self.touches_tax_or_investment |= touches_tax_or_investment;
 	}
+}
+
+/// Whether `later` says in other words what `earlier` said: of the longer
+/// words in the one that has fewer, nearly half are in the other too.
+fn retells(later: &str, earlier: &str) -> bool {
+	let words = |text: &str| -> HashSet<String> {
+		text.split(|letter: char| !letter.is_alphanumeric())
+			.filter(|word| word.chars().count() > 3)
+			.map(str::to_lowercase)
+			.collect()
+	};
+	let (later, earlier) = (words(later), words(earlier));
+	let fewer = later.len().min(earlier.len());
+	fewer >= 6 && later.intersection(&earlier).count() * 5 >= fewer * 2
 }
 
 /// Runs a turn for clients without streaming and returns only the

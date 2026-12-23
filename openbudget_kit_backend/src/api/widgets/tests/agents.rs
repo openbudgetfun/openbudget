@@ -94,6 +94,25 @@ fn a_widget_that_was_only_spoken_of_is_asked_for() {
 	});
 }
 
+/// A model that answers beside a tool call, and answers again in other words
+/// after it, has said it once.
+#[test]
+fn an_answer_given_twice_is_read_once() {
+	big_stack(async || {
+		let (home, _) = super::compose::home(&[]).await;
+		let mut early = tool_response("offer_screens", &json!({"screens": ["accounts"]}), "call_1");
+		early["choices"][0]["message"]["content"] = json!(
+			"I can't build that one: a credit score isn't in your budget data, and nothing here \
+			 reads one. I can show your accounts or what you owe instead."
+		);
+		let again = "I can't make a credit score widget: OpenBudget holds no credit score for you. \
+		             Your accounts show what you owe.";
+		home.script(vec![early, text_response(again)]);
+		let reply = home.chat("Show my credit score", Value::Null).await;
+		assert_eq!(reply["text"], again);
+	});
+}
+
 /// What a model says it is about to look up is not part of its answer.
 #[test]
 fn a_reply_leaves_out_what_the_model_was_about_to_do() {

@@ -369,7 +369,7 @@ A meter: how much of a total is used, such as a category's budget. It turns red 
 
 ### `<Row>`
 
-Content side by side, wrapping onto more lines on narrow screens.
+Content side by side, wrapping onto more lines on narrow screens. For columns under headings use `DataTable`.
 
 - `gap` (number), default `3`: Space between items, from 0 to 8.
 - `equal` (boolean), default `false`: Gives every item the same size, as for a row of stats.

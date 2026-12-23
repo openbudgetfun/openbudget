@@ -25,8 +25,11 @@ pub(crate) enum Area {
 	Tax,
 }
 
+/// How far the parts of a budget that an [`Area`] shows have changed.
+pub(crate) type Stamp = [i64; 5];
+
 impl Area {
-	fn stamp(self, r: BudgetChanges) -> [i64; 5] {
+	fn stamp(self, r: BudgetChanges) -> Stamp {
 		let mut stamp = [r.budget, 0, 0, 0, 0];
 		stamp[1..].copy_from_slice(&match self {
 			Self::Header => [0; 4],
@@ -253,8 +256,13 @@ async fn wait(_: u64) -> bool {
 	false
 }
 
-pub(crate) fn stamp(id: &str, area: Area) -> [i64; 5] {
-	area.stamp(snapshot(id).get().unwrap_or_default())
+pub(crate) fn stamp(id: &str, area: Area) -> Stamp {
+	now(id, area).unwrap_or_default()
+}
+
+/// As [`stamp`], or nothing until the server has said how the budget stands.
+pub(crate) fn now(id: &str, area: Area) -> Option<Stamp> {
+	snapshot(id).get().map(|changes| area.stamp(changes))
 }
 
 #[cfg(test)]
@@ -362,6 +370,52 @@ mod tests {
 						success && since.is_some()
 					);
 				}
+			})
+			.await;
+	}
+
+	/// The list of accounts outlives the screens that show it. Money spent
+	/// with a widget was counted while its dashboard was open, and Accounts
+	/// then showed the list from before.
+	#[tokio::test]
+	async fn accounts_catch_up_with_a_change_no_screen_of_theirs_saw() {
+		use serde_json::json;
+
+		use crate::services::budget_accounts::BudgetAccounts;
+		use crate::test_api::Fixture;
+		tokio::task::LocalSet::new()
+			.run_until(async {
+				let mut api = Fixture::new().await;
+				let session = api.session.clone();
+				let owner = Owner::new();
+				let screen = owner.with(ScreenState::new);
+				let build = |register| {
+					owner.with(|| {
+						screen.provide();
+						screen.build(|| {
+							snapshot("home").set(Some(BudgetChanges {
+								register,
+								..Default::default()
+							}));
+							let accounts = BudgetAccounts::for_budget(&session, "home");
+							if register == 0 {
+								accounts.refresh(&session, "home");
+							}
+							accounts.keep_up(&session, "home");
+							View()
+						});
+					});
+				};
+				for register in 0..2 {
+					build(register);
+					let request = api.next().await;
+					assert_eq!(request.path, "account/list");
+					request.reply(json!([]));
+					api.quiet().await;
+				}
+				// Nothing has changed since.
+				build(1);
+				api.quiet().await;
 			})
 			.await;
 	}

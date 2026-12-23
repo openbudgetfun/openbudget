@@ -16,3 +16,6 @@ openbudget: user_feat
 - Widgets: long sentences wrap, tiles side by side are one height, tick boxes suit dark mode, and every box has a clear outline.
 - On iPhone, a card in the gallery is as tall as what it says instead of filling many screens, and VoiceOver reads totals and rows of figures it used to pass over.
 - The guide never says a widget is there without showing it, and asked where something is, it answers in a sentence with a button that goes there.
+- Taxes opens in the iPhone, Android and desktop apps. It used to stop the app.
+- Accounts shows the new balances after you spend or move money with a widget, or on another device, whichever screen was open when it happened.
+- A page on iPhone that gets shorter, such as the guide after you choose a widget's settings, no longer leaves empty space below it.

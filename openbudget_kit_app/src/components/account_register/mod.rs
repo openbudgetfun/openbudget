@@ -168,6 +168,9 @@ pub(crate) fn page(route: &Accounts, navigation: &Navigation) -> Element {
 		"accounts",
 	)) || newer == LiveUpdate::Refresh {
 		accounts.refresh(&session, &route.entity_id);
+	} else if route.sheet.is_none() {
+		// Something may have changed while a screen without accounts was open.
+		accounts.keep_up(&session, &route.entity_id);
 	}
 	let memory = session.register_memory().for_budget(&route.entity_id);
 	let ctx = Context {
