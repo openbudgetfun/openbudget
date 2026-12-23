@@ -24,7 +24,7 @@ A widget reads from `budget`, `envelopes`, `groups`, `accounts`, `spending`, `da
 
 `openbudget_widgets::server::guide` writes the reference an AI reads from these definitions, so what it is told is always what the checks accept. To add a source, a component or an action, add it to the definitions; the guide, the checks and the permission words follow. A test fails while an action or a source has no words of its own.
 
-An app that is older than the server says which grammar it knows (`capabilities()`). A widget that needs more asks the person to update the app rather than showing half of itself.
+An app that is older than the server says which grammar it knows (`capabilities()`). A widget that needs more asks the person to update the app rather than showing half of itself. The list names components, their properties and choices, and functions, but not what a function takes. Once apps with widgets are released, write a new function rather than another style of `date`, which an older app would accept and then fail to draw.
 
 ## What happens when a button is pressed
 
@@ -111,7 +111,7 @@ The twenty widgets that ship with OpenBudget are in [`starters.rs`](../crates/wi
 
 The last three are not part of CI. `tools/widgets/people.mjs` makes the two people for the browser runs, on a disposable database. Both runs refuse to open any page that is not on this computer.
 
-The live test asks the Money guide 46 things in [`guide.yaml`](../openbudget_kit_backend/src/api/widgets/tests/live/guide.yaml) and has the builder write the 30 widgets in [`builder.yaml`](../openbudget_kit_backend/src/api/widgets/tests/live/builder.yaml), on a made-up household. It says which answers did not fit and why, and writes every widget to `target/widgets-live/`, which `look.mjs` can draw. It needs a model key and costs about ten cents:
+The live test asks the Money guide 46 things in [`guide.yaml`](../openbudget_kit_backend/src/api/widgets/tests/live/guide.yaml) and has the builder write the 31 widgets in [`builder.yaml`](../openbudget_kit_backend/src/api/widgets/tests/live/builder.yaml), on a made-up household. It says which answers did not fit and why, and writes every widget to `target/widgets-live/`, which `look.mjs` can draw. It needs a model key and costs about ten cents:
 
 ```bash
 OPENCODE_ZEN_API_KEY=… cargo test -p openbudget_kit_backend --lib \

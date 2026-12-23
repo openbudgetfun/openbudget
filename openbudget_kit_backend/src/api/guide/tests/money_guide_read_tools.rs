@@ -110,6 +110,10 @@ async fn an_average_is_of_the_full_months_since_the_budget_began_and_is_written_
 	assert_eq!(decoded["averageSpendingDisplay"], "-47.44 GBP");
 	assert_eq!(decoded["envelopes"][0]["averageSpendingDisplay"], "-47.44 GBP");
 	assert_eq!(decoded["envelopes"][0]["totalSpendingDisplay"], "-97.88 GBP");
+	assert_eq!(decoded["envelopes"][0]["fullMonthsSpendingDisplay"], "-94.88 GBP");
+	assert_eq!(decoded["fullMonthsSpendingDisplay"], "-94.88 GBP");
+	assert_eq!(decoded["envelopes"][0]["thisMonthSoFarSpendingDisplay"], "-3.00 GBP");
+	assert_eq!(decoded["thisMonthSoFarSpendingDisplay"], "-3.00 GBP");
 	assert_eq!(decoded["trendRatePerMillion"], Value::Null);
 
 	let found = owner.tool(&entity, "search_transactions", json!({"text": "Supermarket"})).await;

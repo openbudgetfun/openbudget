@@ -60,7 +60,7 @@ Formulas are small expressions, not code. They have numbers (`1800`, `0.05`), te
 | `totals(list of records, "by", "amount")` | Adds up `amount` for each different `by`: a list of records with `name`, `total`, and `count`, largest total first. |
 | `keys(record)` | A record's field names. |
 | `values(record)` | A record's values, in the order of `keys`. |
-| `date("2027-03-09", style = "medium")` | A date as people write it: `medium` is `9 Mar 2027`, `short` is `9 Mar`, `weekday` is `Tue 9 Mar`, `month` is `March 2027`, and `month-short` is `Mar`. A list of dates gives a list, for a chart's labels. |
+| `date("2027-03-09", style = "medium")` | A date as people write it: `medium` is `9 Mar 2027`, `short` is `9 Mar`, `weekday` is `Tue 9 Mar`, `month` is `March 2027`, `month-short` is `Mar`, and `day` is `9`. A list of dates gives a list, for a chart's labels. |
 | `days_between(from, to)` | Whole days from one date to another; negative when `to` is earlier. |
 
 ## Actions
