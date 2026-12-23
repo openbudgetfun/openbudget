@@ -529,9 +529,19 @@ pub(crate) fn kind_keyboard(kind: &str, currency: &str) -> Keyboard {
 	}
 }
 
+/// A rate in basis points as a percentage, to the hundredth where it has
+/// one: 619 is "6.19%", 620 "6.2%" and 600 "6%", so the rate shown is the
+/// rate the figures beside it were worked out with.
 pub(crate) fn percent_text(bps: i64) -> String {
-	let text = format!("{:.1}", bps as f64 / 100.0);
-	format!("{}%", text.trim_end_matches(".0"))
+	let sign = if bps < 0 { "-" } else { "" };
+	let (whole, rest) = (bps.unsigned_abs() / 100, bps.unsigned_abs() % 100);
+	let fraction = format!("{rest:02}");
+	let fraction = fraction.trim_end_matches('0');
+	if fraction.is_empty() {
+		format!("{sign}{whole}%")
+	} else {
+		format!("{sign}{whole}.{fraction}%")
+	}
 }
 
 fn count_unit(count: i32, one: &str) -> String {

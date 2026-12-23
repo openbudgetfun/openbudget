@@ -349,9 +349,15 @@ async fn ways_to_earn_more_follow_what_the_person_enjoys() {
 			wait_for(&mut tester, "Tutoring").await;
 			tester
 				.find(&Finder::text(
-					"£0.00 of £8,000.00 saved. £666.67 a month for 1 year.",
+					"£0.00 of £8,000.00 saved. £666.67 a month until 31 Dec 2027, 1 year from now.",
 				))
 				.unwrap();
+			// The pace leads in a chip, the bar shows a month ahead, and
+			// the totals sit above the cards.
+			tester.find(&Finder::text("Needs more each month")).unwrap();
+			tester.find(&Finder::text("8% after next month")).unwrap();
+			tester.find(&Finder::test_id("goal-next-month")).unwrap();
+			tester.find(&Finder::test_id("goals-summary")).unwrap();
 			tester.find(&Finder::text(GUIDANCE)).unwrap();
 			api.quiet().await;
 

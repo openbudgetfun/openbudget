@@ -596,7 +596,14 @@ pub fn Page(route: &WhatIf, navigation: &Navigation) -> Element {
 				plans
 					.home_plan
 					.as_ref()
-					.map(|plan| screen.base.money(plan.initial_payment_minor))
+					.map(|plan| match plan.reversion_payment_minor.filter(|_| plan.fixed_months > 0) {
+						Some(after) => format!(
+							"{} a month, then {}",
+							screen.base.money(plan.initial_payment_minor),
+							screen.base.money(after)
+						),
+						None => format!("{} a month", screen.base.money(plan.initial_payment_minor)),
+					})
 			})
 		})
 		.flatten()
@@ -609,9 +616,9 @@ pub fn Page(route: &WhatIf, navigation: &Navigation) -> Element {
 					.class("w-full flex-row flex-wrap items-center justify-between gap-x-3 gap-y-1 px-4 py-3")
 					.child(Text("You'd pay").class("text-base font-semibold"))
 					.child(
-						Text(format!("{payment} a month"))
+						Text(payment)
 							.class(crate::theme::FIGURES)
-							.class("text-2xl font-bold"),
+							.class("text-xl font-bold"),
 					),
 			)
 		});
@@ -1245,10 +1252,17 @@ fn home_results(base: &ScreenBase, plan: &HomePlanView) -> Element {
 	figures.push(("Interest only would be", format!("{} a month", base.money(plan.interest_only_payment_minor))));
 	figures.push(("If rates rose 3 points", format!("{} a month", base.money(plan.stressed_payment_minor))));
 	figures.push(("Interest over the term", base.money(plan.total_interest_minor)));
+	// The cash needed on the day is the deposit, the stamp duty and the
+	// other costs, each on its own row so the three add up to it.
+	figures.push(("Deposit", base.money(plan.upfront_cash_minor - plan.buying_costs_minor)));
+	let tax = plan.property_tax_minor.unwrap_or(0);
 	if let Some(tax) = plan.property_tax_minor {
 		figures.push(("Stamp duty", base.money(tax)));
 	}
-	figures.push(("Fees and moving costs", base.money(plan.buying_costs_minor)));
+	let other_costs = plan.buying_costs_minor - tax;
+	if other_costs != 0 {
+		figures.push(("Fees and moving costs", base.money(other_costs)));
+	}
 	figures.push(("Cash needed on the day", base.money(plan.upfront_cash_minor)));
 	figures.push(("Owning it each month", base.money(plan.monthly_owning_minor)));
 	let ready = plan.months_until_cash_ready.filter(|m| *m > 0).map(|months| {
@@ -1281,11 +1295,25 @@ fn home_results(base: &ScreenBase, plan: &HomePlanView) -> Element {
 			)
 			.child(planning::external_link("UK House Price Index".into(), trend.source_url.clone()))
 	});
+	// A fixed rate ends: the headline says for how long, and what follows.
+	let fixed = plan.fixed_months > 0 && plan.reversion_payment_minor.is_some();
+	let first_label = if fixed {
+		format!("Monthly payment for the first {}", years_and_months(plan.fixed_months as i32))
+	} else {
+		"Monthly payment".to_owned()
+	};
+	let then_line = plan.reversion_payment_minor.filter(|_| fixed).map(|after| {
+		Text(format!("Then {} a month after the fixed rate ends.", base.money(after)))
+			.class("text-base font-semibold")
+			.test_id("what-if-then")
+	});
 	View()
 		.class("gap-6")
 		.test_id("home-results")
-		.child(calm::headline("Monthly payment", &base.money(plan.initial_payment_minor)))
+		.child(calm::headline(&first_label, &base.money(plan.initial_payment_minor)))
+		.children(then_line)
 		.child(Text(owning).class("text-base"))
+		.children(payment_chart(base, plan))
 		.child(planning::figure_rows(None, figures))
 		.child(checks(base, &plan.checks))
 		.children(ready)
@@ -1294,6 +1322,51 @@ fn home_results(base: &ScreenBase, plan: &HomePlanView) -> Element {
 		.children(trend)
 		.children(rent_chart(base, plan))
 		.child(planning::footer(&plan.assumptions, &plan.sources, &plan.signposts, None, GUIDANCE))
+}
+
+/// Where each year's payments go: capital that pays the loan down, and
+/// interest, with the years at the fixed rate flagged.
+fn payment_chart(base: &ScreenBase, plan: &HomePlanView) -> Option<Element> {
+	let years = &plan.payment_years;
+	let last = years.last()?;
+	let interest: i64 = years.iter().map(|y| y.interest_minor).sum();
+	let capital: i64 = years.iter().map(|y| y.capital_minor).sum();
+	let fixed_years = plan.fixed_months.div_ceil(12).min(years.len());
+	let mut words = format!(
+		"Over {} years the payments repay {} of loan and {} of interest.",
+		last.year,
+		base.money(capital),
+		base.money(interest),
+	);
+	if fixed_years > 0 && plan.reversion_payment_minor.is_some() {
+		words.push_str(&format!(
+			" The rate is fixed for the first {}.",
+			planning::months_words(plan.fixed_months as i32)
+		));
+	}
+	let labels = years
+		.iter()
+		.map(|y| planning::year_label(y.year, 5, false))
+		.collect();
+	let mut chart = BarChart::new("what-if-payments", words, base.currency.clone(), labels)
+		.bars(Bars::new(
+			"Pays down the loan",
+			years.iter().map(|y| y.capital_minor).collect(),
+			MINT,
+			FillStyle::Solid,
+		))
+		.bars(Bars::new(
+			"Interest",
+			years.iter().map(|y| y.interest_minor).collect(),
+			CORAL,
+			FillStyle::Hachure,
+		))
+		.stacked()
+		.height(200.0);
+	if fixed_years > 0 && plan.reversion_payment_minor.is_some() {
+		chart = chart.flag((0..fixed_years).collect(), "At the fixed rate");
+	}
+	Some(planning::chart_section("Where the payments go", chart.render()))
 }
 
 fn equity_chart(base: &ScreenBase, plan: &HomePlanView) -> Option<Element> {

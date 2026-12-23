@@ -599,17 +599,37 @@ fn saved_goals(screen: &Screen, data: &DataState) -> Option<Element> {
 		.map(|(index, row)| {
 			let goal = &row.goal;
 			let money = |minor| format_minor_for_code(minor, &goal.currency_code);
+			let by = calm_forms::display_date(&goal.target_date);
 			let detail = if row.pace == "reached" {
 				format!("{} saved. Reached.", money(row.saved_minor))
 			} else {
 				format!(
-					"{} of {} saved. {} a month for {}.",
+					"{} of {} saved. {} a month until {by}, {} from now.",
 					money(row.saved_minor),
 					money(goal.target_minor),
 					money(row.monthly_needed_minor),
 					months_words(row.months_left),
 				)
 			};
+			// Where the pace stands, in the card's own words.
+			let (pace_words, pace_hue) = match row.pace.as_str() {
+				"reached" => ("Reached", crate::theme::MINT),
+				"onTrack" => ("On track", crate::theme::MINT),
+				_ => ("Needs more each month", crate::theme::SUN),
+			};
+			let (chip_bg, chip_ink) = pace_hue.badge();
+			let pace_chip = View()
+				.class("shrink-0 flex-row items-center gap-1 rounded-md border px-2 py-0.5")
+				.class(tone_class("border", pace_hue.pen))
+				.class(tone_class("bg", chip_bg))
+				.test_id("goal-pace")
+				.child(
+					Text(pace_words)
+						.class("text-[0.8125rem] font-bold")
+						.class(tone_class("text", chip_ink)),
+				);
+			let next_month = (row.pace != "reached")
+				.then(|| row.saved_minor.max(0).saturating_add(row.monthly_needed_minor.max(0)));
 			let forget = goal.id.clone().map(|id| {
 				let screen = screen.clone();
 				planning::forget_action(&goal.title, move || screen.forget(id.clone()))
@@ -652,7 +672,18 @@ fn saved_goals(screen: &Screen, data: &DataState) -> Option<Element> {
 								.class(tone_class("text", hue.pen)),
 						),
 				)
-				.child(progress(row.saved_minor, goal.target_minor, hue))
+				.child(progress(row.saved_minor, goal.target_minor, next_month, hue))
+				.child(
+					View()
+						.class("w-full flex-row flex-wrap items-center justify-between gap-2")
+						.child(pace_chip)
+						.children(next_month.filter(|_| goal.target_minor > 0).map(|next| {
+							let after = (next.min(goal.target_minor) as i128 * 100 / goal.target_minor as i128) as i64;
+							Text(format!("{after}% after next month"))
+								.class("text-[0.8125rem]")
+								.class(crate::theme::TEXT_INK_2)
+						})),
+				)
 				.child(
 					Text(detail)
 						.class("text-sm")
@@ -671,17 +702,52 @@ fn saved_goals(screen: &Screen, data: &DataState) -> Option<Element> {
 				.child(card)
 		})
 		.collect();
-	let total_hint = format!(
-		"Each goal is an envelope under Goals on your plan. Assign money to it there; what’s in it counts as saved. {} a month in all.",
-		screen
-			.base
-			.money(data.goals.iter().map(|row| row.monthly_needed_minor).sum())
-	);
+	let total_hint = "Each goal is an envelope under Goals on your plan. Assign money to it there; what’s in it counts as saved.";
+	// Totals only when every goal counts in one currency.
+	let one_currency = data
+		.goals
+		.first()
+		.map(|row| row.goal.currency_code.clone())
+		.filter(|code| data.goals.iter().all(|row| &row.goal.currency_code == code));
+	let summary = one_currency.map(|code| {
+		let money = |minor| format_minor_for_code(minor, &code);
+		let saved: i64 = data.goals.iter().map(|row| row.saved_minor.max(0)).sum();
+		let target: i64 = data.goals.iter().map(|row| row.goal.target_minor.max(0)).sum();
+		let monthly: i64 = data
+			.goals
+			.iter()
+			.filter(|row| row.pace != "reached")
+			.map(|row| row.monthly_needed_minor.max(0))
+			.sum();
+		let figure = |value: String, words: &str| {
+			View()
+				.class("min-w-[9rem] gap-0.5")
+				.child(
+					Text(value)
+						.class(crate::theme::FIGURES)
+						.class("text-xl font-bold"),
+				)
+				.child(
+					Text(words.to_owned())
+						.class("text-[0.8125rem]")
+						.class(crate::theme::TEXT_INK_2),
+				)
+		};
+		View()
+			.test_id("goals-summary")
+			.class("w-full flex-row flex-wrap gap-x-8 gap-y-2 rounded-lg border px-4 py-3")
+			.class(crate::theme::BORDER_RULE)
+			.class(crate::theme::BG_PAPER)
+			.child(figure(money(saved), "saved so far"))
+			.child(figure(money(target), "aimed for in all"))
+			.child(figure(money(monthly), "a month across goals"))
+	});
 	Some(
 		View()
 			.test_id("your-goals")
 			.class("w-full gap-3")
 			.child(calm::section_heading("Your goals"))
+			.children(summary)
 			.child(
 				View()
 					.role(Role::List)
@@ -697,21 +763,26 @@ fn saved_goals(screen: &Screen, data: &DataState) -> Option<Element> {
 	)
 }
 
-/// How far a goal is towards its target, in twentieths of its width.
-fn progress(saved: i64, target: i64, hue: crate::theme::Hue) -> Element {
+/// How far a goal is towards its target, in twentieths of its width, and,
+/// paler beyond it, where `next` (a month more) would put it.
+fn progress(saved: i64, target: i64, next: Option<i64>, hue: crate::theme::Hue) -> Element {
 	const WIDTHS: [&str; 21] = [
 		"w-0", "w-[5%]", "w-[10%]", "w-[15%]", "w-[20%]", "w-[25%]", "w-[30%]", "w-[35%]", "w-[40%]",
 		"w-[45%]", "w-[50%]", "w-[55%]", "w-[60%]", "w-[65%]", "w-[70%]", "w-[75%]", "w-[80%]",
 		"w-[85%]", "w-[90%]", "w-[95%]", "w-full",
 	];
-	let step = if target <= 0 {
-		20
-	} else {
-		// The nearest twentieth, so the bar sits as close as it can to the
-		// percentage written beside it; only a goal reached fills it.
-		let near = ((saved.clamp(0, target) * 20 + target / 2) / target) as usize;
-		if saved < target { near.min(19) } else { 20 }
+	let step_of = |saved: i64| {
+		if target <= 0 {
+			20
+		} else {
+			// The nearest twentieth, so the bar sits as close as it can to
+			// the percentage written beside it; only a goal reached fills it.
+			let near = ((saved.clamp(0, target) as i128 * 20 + target as i128 / 2) / target as i128) as usize;
+			if saved < target { near.min(19) } else { 20 }
+		}
 	};
+	let step = step_of(saved);
+	let ahead = next.map_or(0, |next| step_of(next).saturating_sub(step));
 	View()
 		.aria_hidden(true)
 		.class("h-3 w-full flex-row overflow-hidden rounded-sm border")
@@ -723,6 +794,13 @@ fn progress(saved: i64, target: i64, hue: crate::theme::Hue) -> Element {
 				.class(WIDTHS[step])
 				.class(tone_class("bg", hue.pen)),
 		)
+		.children((ahead > 0).then(|| {
+			View()
+				.class("h-full")
+				.class(WIDTHS[ahead])
+				.class(tone_class("bg", hue.fill))
+				.test_id("goal-next-month")
+		}))
 }
 
 /// Before the first goal: a faint card where goals will sit.

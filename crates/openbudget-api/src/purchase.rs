@@ -276,6 +276,14 @@ pub struct PurchaseWhatIfView {
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct PaymentYearView {
+	pub year: i32,
+	pub interest_minor: i64,
+	pub capital_minor: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct HomePlanView {
 	pub currency_code: String,
 	pub loan_minor: i64,
@@ -285,6 +293,13 @@ pub struct HomePlanView {
 	pub reversion_rate_bps: i32,
 	pub initial_payment_minor: i64,
 	pub reversion_payment_minor: Option<i64>,
+	/// How many months the first rate is fixed for, counted in the loan.
+	#[serde(default)]
+	pub fixed_months: usize,
+	/// What each year of the loan pays: interest, and capital including
+	/// any overpayment.
+	#[serde(default)]
+	pub payment_years: Vec<PaymentYearView>,
 	pub interest_only_payment_minor: i64,
 	pub total_interest_minor: i64,
 	pub balance_at_end_minor: i64,
