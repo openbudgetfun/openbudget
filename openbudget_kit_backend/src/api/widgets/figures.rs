@@ -71,7 +71,7 @@ pub struct Reader<'a> {
 	role: String,
 	today: NaiveDate,
 	months: HashMap<i32, BudgetMonthResponse>,
-	/// The first month with anything in the budget, once looked up.
+	/// The first month the budget was used in, once looked up.
 	began: Option<i32>,
 	accounts: Option<Vec<AccountWire>>,
 	recurring: Option<Vec<RecurringWire>>,
@@ -852,8 +852,10 @@ impl<'a> Reader<'a> {
 	}
 
 	async fn net_worth(&mut self, months: u32) -> Result<Value> {
-		let from = self.months_so_far(months).await?;
-		let from = from.first().copied().map_or(self.today, first_day);
+		let from = self.months_back(months.saturating_sub(1));
+		let held = reports::widgets::first_balance(self.state, self.entity.id).await?;
+		let now = month_key_of(self.today);
+		let from = first_day(held.unwrap_or(now).clamp(from, now));
 		let history =
 			reports::widgets::worth(self.state, self.user, &self.entity, from, self.today).await?;
 		let minor = |point: &Value, key: &str| point[key].as_i64().unwrap_or(0);

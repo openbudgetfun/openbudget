@@ -144,9 +144,6 @@ fn every_source_gives_the_budgets_own_figures() {
 		assert_eq!(
 			data["months"],
 			json!([
-				// The accounts were added in April with what was in them,
-				// which nobody earned then.
-				{"month": "2026-04-01", "income": 0.0, "spent": 0.0, "kept": 0.0, "assigned": 0.0},
 				{"month": "2026-05-01", "income": 0.0, "spent": 100.0, "kept": -100.0, "assigned": 100.0},
 				{"month": "2026-06-01", "income": 2000.0, "spent": 1162.75, "kept": 837.25, "assigned": 1200.0},
 			])
@@ -316,25 +313,34 @@ fn months_before_the_budget_began_are_left_out() {
 				"past": {"from": "envelopeMonths", "envelope": "$pot", "months": 12},
 				"worth": {"from": "netWorth", "months": 12},
 				"pots": {"from": "spending", "by": "envelope", "months": 12},
+				"april": {"from": "budget", "back": 2},
 			}),
 			settings,
 			json!({"pot": home.id("Food")}),
 		)
 		.await;
 		let data = &answer["data"];
-		for name in ["months", "past", "worth"] {
+		let months = |name: &str| -> Vec<&str> {
 			let rows = data[name].as_array().unwrap();
-			let months: Vec<&str> = rows
-				.iter()
+			rows.iter()
 				.filter_map(|row| row["month"].as_str())
-				.collect();
-			assert_eq!(months, ["2026-04-01", "2026-05-01", "2026-06-01"], "{name}");
-		}
+				.collect()
+		};
+		assert_eq!(months("months"), ["2026-05-01", "2026-06-01"]);
+		assert_eq!(months("past"), months("months"));
+		// The accounts were added in April with what was in them, which nobody
+		// earned then.
+		assert_eq!(
+			(&data["april"]["month"], &data["april"]["income"]),
+			(&json!("2026-04-01"), &json!(0.0))
+		);
+		// The accounts held money from April.
+		assert_eq!(months("worth"), ["2026-04-01", "2026-05-01", "2026-06-01"]);
 		let pots = data["pots"].as_array().unwrap();
 		let food = pots.iter().find(|row| row["name"] == "Food").unwrap();
 		assert_eq!(
 			(&food["spent"], &food["monthly"]),
-			(&json!(450.25), &json!(150.08))
+			(&json!(450.25), &json!(225.12))
 		);
 
 		// One that began today has this month and no other.
