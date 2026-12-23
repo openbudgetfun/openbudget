@@ -564,8 +564,10 @@ fn letter(screen: &Screen, notice: &Notice, state: &State) -> Element {
 								),
 						)
 						.children(urgent_days.map(|days| {
+							// Outlined, so it stands off the header's own wash.
 							View()
-								.class("rounded-md px-2 py-0.5")
+								.class("rounded-md border px-2 py-0.5")
+								.class(tone_class("border", crate::theme::CORAL.pen))
 								.class(tone_class("bg", urgency_bg))
 								.child(
 									Text(days)

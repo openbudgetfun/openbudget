@@ -165,14 +165,14 @@ pub(crate) fn welcome_word(class: &str) -> Element {
 		}))
 }
 
-/// On for half a second, off for half, for as long as it shows.
+/// On for most of a second, then briefly off, for as long as it shows.
 fn blink() -> Keyframes {
 	Keyframes::new(
 		1_000.,
 		[
 			Keyframe::at(0.).opacity(1.),
-			Keyframe::at(0.49).opacity(1.),
-			Keyframe::at(0.5).opacity(0.),
+			Keyframe::at(0.69).opacity(1.),
+			Keyframe::at(0.7).opacity(0.),
 			Keyframe::at(1.).opacity(0.),
 		],
 	)

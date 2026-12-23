@@ -93,8 +93,10 @@ fn marked_title(lead: &str, marked: &str, class: &str) -> Element {
 				.aria_hidden(true)
 				.child(words(lead))
 				.child(
+					// The bold face sits higher on its line than the regular
+					// one: lowered, the two share a baseline.
 					View()
-						.class("overflow-hidden")
+						.class("-mb-1 lg:-mb-1.5 xl:-mb-2")
 						.child(welcome_word(&format!(
 							"font-[var(--display)] {class} {}",
 							leptoskit_skribble::ink::tone_class("text", crate::theme::GRAPE.pen)

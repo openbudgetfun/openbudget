@@ -2372,7 +2372,15 @@
   },
   "jotTryThese": "Tap one to try it, or type your own.",
   "jotSpentMost": "Where this month's money went",
-  "jotSpentMostThen": "Tap one, then type the amount.",
+  "jotSpentMostThen": "Tap a category to start a new line for it, then type what you spent.",
+  "jotSpentChip": "· {amount} spent",
+  "@jotSpentChip": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
   "jotSpentSoFar": "{category}, {amount} so far this month",
   "@jotSpentSoFar": {
     "placeholders": {

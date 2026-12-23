@@ -596,7 +596,14 @@ pub fn Page(route: &WhatIf, navigation: &Navigation) -> Element {
 				plans
 					.home_plan
 					.as_ref()
-					.map(|plan| screen.base.money(plan.initial_payment_minor))
+					.map(|plan| match plan.reversion_payment_minor.filter(|_| plan.fixed_months > 0) {
+						Some(after) => format!(
+							"{} a month, then {}",
+							screen.base.money(plan.initial_payment_minor),
+							screen.base.money(after)
+						),
+						None => format!("{} a month", screen.base.money(plan.initial_payment_minor)),
+					})
 			})
 		})
 		.flatten()
@@ -609,9 +616,9 @@ pub fn Page(route: &WhatIf, navigation: &Navigation) -> Element {
 					.class("w-full flex-row flex-wrap items-center justify-between gap-x-3 gap-y-1 px-4 py-3")
 					.child(Text("You'd pay").class("text-base font-semibold"))
 					.child(
-						Text(format!("{payment} a month"))
+						Text(payment)
 							.class(crate::theme::FIGURES)
-							.class("text-2xl font-bold"),
+							.class("text-xl font-bold"),
 					),
 			)
 		});
@@ -1288,10 +1295,23 @@ fn home_results(base: &ScreenBase, plan: &HomePlanView) -> Element {
 			)
 			.child(planning::external_link("UK House Price Index".into(), trend.source_url.clone()))
 	});
+	// A fixed rate ends: the headline says for how long, and what follows.
+	let fixed = plan.fixed_months > 0 && plan.reversion_payment_minor.is_some();
+	let first_label = if fixed {
+		format!("Monthly payment for the first {}", years_and_months(plan.fixed_months as i32))
+	} else {
+		"Monthly payment".to_owned()
+	};
+	let then_line = plan.reversion_payment_minor.filter(|_| fixed).map(|after| {
+		Text(format!("Then {} a month after the fixed rate ends.", base.money(after)))
+			.class("text-base font-semibold")
+			.test_id("what-if-then")
+	});
 	View()
 		.class("gap-6")
 		.test_id("home-results")
-		.child(calm::headline("Monthly payment", &base.money(plan.initial_payment_minor)))
+		.child(calm::headline(&first_label, &base.money(plan.initial_payment_minor)))
+		.children(then_line)
 		.child(Text(owning).class("text-base"))
 		.children(payment_chart(base, plan))
 		.child(planning::figure_rows(None, figures))

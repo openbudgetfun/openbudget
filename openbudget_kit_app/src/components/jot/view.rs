@@ -883,8 +883,7 @@ fn body(
 										.class(tone_class("text", OPENBUDGET.on(hue.wash))),
 								)
 								.child(
-									Text(amount)
-										.class(crate::theme::FIGURES)
+									Text(En.jot_spent_chip(&amount))
 										.class("shrink-0 text-[0.8125rem]")
 										.class(tone_class("text", OPENBUDGET.on(hue.wash))),
 								)

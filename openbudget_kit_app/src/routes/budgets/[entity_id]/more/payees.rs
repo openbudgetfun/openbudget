@@ -702,9 +702,15 @@ fn row(screen: &Screen, state: &State, payee: &(String, String), wide: bool) -> 
 		None if wide => {
 			let screen = screen.clone();
 			let (id, name) = (id.clone(), name.clone());
-			calm::action(En.payees_set_category())
-				.aria_label(En.payees_default_for(&name))
-				.class("self-start")
+			// Quiet, so a suggested category is what stands out in the column.
+			Pressable(En.payees_default_for(&name))
+				.class("min-h-9 self-start flex-row items-center rounded-md px-1")
+				.class(crate::theme::HOVER_BG_MIST)
+				.child(
+					Text(En.payees_set_category())
+						.class("text-sm")
+						.class(crate::theme::TEXT_INK_2),
+				)
 				.unavailable(state.busy.then_some(En.payees_wait()))
 				.on_press(move || {
 					screen.open(Some(Sheet::Default {
