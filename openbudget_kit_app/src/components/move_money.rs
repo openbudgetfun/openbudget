@@ -35,6 +35,10 @@ pub(crate) struct MoveDraft {
 	amount: String,
 	search: String,
 	destination: Option<String>,
+	/// Whether the phone keypad is open. It stays closed until the figure is
+	/// tapped or a destination is chosen with no amount yet, so the list of
+	/// destinations has the screen.
+	typing: bool,
 }
 
 pub(crate) type MoveDrafts = RwSignal<BTreeMap<String, MoveDraft>>;
@@ -202,6 +206,36 @@ pub(crate) fn cover(
 	.initial_focus(initial_focus)
 }
 
+/// The label over each of the sheet's fields, as `sketch::labeled_editor`
+/// writes it.
+const LABEL: &str = "text-base font-semibold";
+
+/// The phone's amount while the keypad is closed: the figure alone, which
+/// opens the keypad when tapped.
+fn closed_figure(code: &str, text: &str, open: impl Fn() + Send + Sync + 'static) -> Element {
+	let symbol = openbudget_money::currency_symbol_for_code(code);
+	let empty = text.is_empty();
+	let shown = if empty { format!("{symbol}0") } else { format!("{symbol}{text}") };
+	Pressable(format!("Move amount {shown}"))
+		.role(Role::TextBox)
+		.id("plan-move-amount")
+		.test_id("plan-move-closed")
+		.class("relative min-h-12 min-w-0 justify-center px-1")
+		.child(
+			Text(shown)
+				.class(crate::theme::FIGURES)
+				.class("text-2xl leading-8")
+				.class(tone_class("text", if empty { crate::theme::INK_3 } else { crate::theme::INK })),
+		)
+		.child(
+			View()
+				.aria_hidden(true)
+				.class("absolute bottom-0 left-0 h-0.5 w-full")
+				.class(crate::theme::BG_BALLPOINT),
+		)
+		.on_press(open)
+}
+
 pub(crate) fn move_sheet(
 	month: &BudgetMonth,
 	from: &EnvelopeMonth,
@@ -215,7 +249,7 @@ pub(crate) fn move_sheet(
 	let draft = drafts
 		.with(|drafts| drafts.get(&id).cloned())
 		.unwrap_or_default();
-	let title = format!("Move money from {}", from.envelope.name);
+	let title = format!("Move from {}", from.envelope.name);
 	let code = &month.currency_code;
 	let minor = parse_minor_units(&draft.amount, currency_decimals_for_code(code));
 	let search = draft.search.trim().to_lowercase();
@@ -239,6 +273,8 @@ pub(crate) fn move_sheet(
 			drafts.update(|drafts| {
 				let draft = drafts.entry(id.clone()).or_default();
 				draft.destination = Some(destination.clone());
+				// With somewhere chosen and nothing typed, the amount is next.
+				draft.typing = draft.amount.is_empty();
 			});
 			commit_focus.request();
 		}
@@ -278,9 +314,10 @@ pub(crate) fn move_sheet(
 				.on_change(updated),
 			move || destination_focus.request(),
 		)
-	} else {
+	} else if draft.typing {
 		let decimals = openbudget_money::currency_decimals_for_code(code);
 		let id = id.clone();
+		let done = id.clone();
 		AmountPad {
 			label: "Move amount",
 			currency_code: code,
@@ -296,8 +333,16 @@ pub(crate) fn move_sheet(
 					*amount = amount_pad::press(amount, key, decimals);
 				})
 			},
-			move || destination_focus.request(),
+			move || {
+				drafts.update(|drafts| drafts.entry(done.clone()).or_default().typing = false);
+				destination_focus.request();
+			},
 		)
+	} else {
+		closed_figure(code, &draft.amount, {
+			let id = id.clone();
+			move || drafts.update(|drafts| drafts.entry(id.clone()).or_default().typing = true)
+		})
 	};
 	let changing_search = {
 		let id = id.clone();
@@ -467,7 +512,11 @@ pub(crate) fn move_sheet(
 			.test_id("plan-move-all")
 			.class("self-start")
 			.on_press(move || {
-				drafts.update(|drafts| drafts.entry(id.clone()).or_default().amount = text.clone())
+				drafts.update(|drafts| {
+					let draft = drafts.entry(id.clone()).or_default();
+					draft.amount = text.clone();
+					draft.typing = false;
+				})
 			})
 	});
 	let content = View()
@@ -481,12 +530,16 @@ pub(crate) fn move_sheet(
 		.child(if navigation::table_width() {
 			sketch::labeled_editor("Move amount", amount, 53)
 		} else {
-			amount
+			View()
+				.class("gap-1")
+				.child(Text("Move amount").aria_hidden(true).class(LABEL))
+				.child(amount)
 		})
 		.child(
 			View()
 				.class("gap-2 pt-2")
-				.child(Text("Move to").class(crate::theme::DISPLAY).class("text-xl"))
+				// The same label as the amount's, so the two read as one form.
+				.child(Text("Move to").class(LABEL))
 				.child(sketch::sketch_input(search_input)),
 		)
 		.child(options);

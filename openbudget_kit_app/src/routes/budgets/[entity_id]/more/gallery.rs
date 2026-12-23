@@ -34,7 +34,6 @@ use crate::components::calm_forms;
 use crate::components::ledger_icons::Icon;
 use crate::components::ledger_layout::Form;
 use crate::components::ledger_layout::Parts;
-use crate::components::ledger_layout::chip;
 use crate::components::ledger_layout::icon_button;
 use crate::components::ledger_layout::pane;
 use crate::components::ledger_layout::sheet;
@@ -407,10 +406,15 @@ pub fn Page(route: &Gallery, navigation: &Navigation) -> Element {
 				.class(LARGE_LEADING)
 				.class(TEXT_INK_2),
 		);
+	// One segmented control: the page's three parts side by side in one
+	// frame, the open one filled.
 	let tabs = View()
 		.role(Role::Group)
 		.aria_label(En.gallery_title())
-		.class("w-full flex-row flex-wrap gap-2")
+		.test_id("gallery-tabs")
+		.class("w-full flex-row gap-1 rounded-lg border-2 p-1 min-[600px]:w-auto min-[600px]:self-start")
+		.class(tone_class("border", crate::theme::CONTROL))
+		.class(tone_class("bg", crate::theme::PAPER))
 		.children(
 			[
 				(Tab::Browse, En.gallery_browse()),
@@ -420,10 +424,19 @@ pub fn Page(route: &Gallery, navigation: &Navigation) -> Element {
 			.into_iter()
 			.map(|(tab, label)| {
 				let screen = screen.clone();
-				// Tabs at a full tap's height, so they read as the page's
-				// sections rather than as filters.
-				chip(label, label.to_owned(), state.tab == tab, None)
-					.class("min-h-10 px-4")
+				let open = state.tab == tab;
+				Pressable(label.to_owned())
+					.aria_pressed(open)
+					.class("min-h-10 min-w-0 flex-auto items-center justify-center rounded-md px-2 min-[600px]:flex-none min-[600px]:px-5")
+					.class(tone_class("bg", if open { crate::theme::SELECT } else { crate::theme::PAPER }))
+					.class(tone_class("hover:bg", if open { crate::theme::SELECT } else { crate::theme::MIST }))
+					.child(
+						Text(label.to_owned())
+							.aria_hidden(true)
+							.class("min-w-0 text-center text-sm")
+							.class(if open { "font-bold" } else { "font-semibold" })
+							.class(tone_class("text", if open { crate::theme::INK } else { crate::theme::INK_2 })),
+					)
 					.on_press(move || screen.load(tab))
 			}),
 		);
