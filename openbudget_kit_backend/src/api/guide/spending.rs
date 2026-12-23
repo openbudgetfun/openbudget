@@ -115,7 +115,8 @@ pub async fn summary(state: &BackendState, user: Id<AuthAccount>, entity_id: Id<
 		_ => &counted[..],
 	};
 	let averaged = i64::try_from(full.len()).unwrap_or(1).max(1);
-	let average = |all: i64, now: i64| if full.contains(&to) { all } else { (all - now) / averaged };
+	let in_full = |all: i64, now: i64| if full.contains(&to) { all } else { all - now };
+	let average = |all: i64, now: i64| in_full(all, now) / averaged;
 	// The spending report counts the lines: on-budget accounts, base
 	// currency, transfers between two on-budget accounts of this budget left
 	// out, and a header without lines as one line without an envelope.
@@ -167,6 +168,8 @@ pub async fn summary(state: &BackendState, user: Id<AuthAccount>, entity_id: Id<
 			"name": row.name,
 			"totalIncomeMinor": row.inflow,
 			"totalSpendingMinor": row.outflow,
+			"fullMonthsIncomeMinor": in_full(row.inflow, row.inflow_now),
+			"fullMonthsSpendingMinor": in_full(row.outflow, row.outflow_now),
 			"averageIncomeMinor": average(row.inflow, row.inflow_now),
 			"averageSpendingMinor": average(row.outflow, row.outflow_now),
 		})
@@ -213,7 +216,9 @@ pub async fn summary(state: &BackendState, user: Id<AuthAccount>, entity_id: Id<
 		"totalSpendingMinor": total_spending,
 		"averagedOverMonths": full,
 		"note": (!full.contains(&to))
-			.then_some("The totals include toMonth, which is still under way. The averages are of averagedOverMonths only, so a total divided by the months differs."),
+			.then_some("A total includes toMonth, which is still under way. fullMonths is what was spent or came in over averagedOverMonths alone, and an average is that divided by them."),
+		"fullMonthsIncomeMinor": in_full(total_income, of(&income_by_month)),
+		"fullMonthsSpendingMinor": in_full(total_spending, of(&outflow_by_month)),
 		"averageIncomeMinor": average(total_income, of(&income_by_month)),
 		"averageSpendingMinor": average(total_spending, of(&outflow_by_month)),
 		"trendRatePerMillion": trend,

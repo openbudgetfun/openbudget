@@ -52,6 +52,11 @@
   turns:
     - say: Colour every day by how much I spent, darker for more
       reads: [dailySpending]
+- id: days
+  turns:
+    - say: A bar chart of my spending on each of the last 31 days, with only the day of the month (1 to 31) under each bar
+      reads: [dailySpending]
+      shows: ["<Chart"]
 - id: worth
   turns:
     - say: My net worth over the last year and how much it changed

@@ -111,7 +111,7 @@ The twenty widgets that ship with OpenBudget are in [`starters.rs`](../crates/wi
 
 The last three are not part of CI. `tools/widgets/people.mjs` makes the two people for the browser runs, on a disposable database. Both runs refuse to open any page that is not on this computer.
 
-The live test asks the Money guide 46 things in [`guide.yaml`](../openbudget_kit_backend/src/api/widgets/tests/live/guide.yaml) and has the builder write the 30 widgets in [`builder.yaml`](../openbudget_kit_backend/src/api/widgets/tests/live/builder.yaml), on a made-up household. It says which answers did not fit and why, and writes every widget to `target/widgets-live/`, which `look.mjs` can draw. It needs a model key and costs about ten cents:
+The live test asks the Money guide 46 things in [`guide.yaml`](../openbudget_kit_backend/src/api/widgets/tests/live/guide.yaml) and has the builder write the 31 widgets in [`builder.yaml`](../openbudget_kit_backend/src/api/widgets/tests/live/builder.yaml), on a made-up household. It says which answers did not fit and why, and writes every widget to `target/widgets-live/`, which `look.mjs` can draw. It needs a model key and costs about ten cents:
 
 ```bash
 OPENCODE_ZEN_API_KEY=… cargo test -p openbudget_kit_backend --lib \
