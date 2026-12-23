@@ -170,6 +170,8 @@ pub async fn summary(state: &BackendState, user: Id<AuthAccount>, entity_id: Id<
 			"totalSpendingMinor": row.outflow,
 			"fullMonthsIncomeMinor": in_full(row.inflow, row.inflow_now),
 			"fullMonthsSpendingMinor": in_full(row.outflow, row.outflow_now),
+			"thisMonthSoFarIncomeMinor": row.inflow_now,
+			"thisMonthSoFarSpendingMinor": row.outflow_now,
 			"averageIncomeMinor": average(row.inflow, row.inflow_now),
 			"averageSpendingMinor": average(row.outflow, row.outflow_now),
 		})
@@ -219,6 +221,8 @@ pub async fn summary(state: &BackendState, user: Id<AuthAccount>, entity_id: Id<
 			.then_some("A total includes toMonth, which is still under way. fullMonths is what was spent or came in over averagedOverMonths alone, and an average is that divided by them."),
 		"fullMonthsIncomeMinor": in_full(total_income, of(&income_by_month)),
 		"fullMonthsSpendingMinor": in_full(total_spending, of(&outflow_by_month)),
+		"thisMonthSoFarIncomeMinor": of(&income_by_month),
+		"thisMonthSoFarSpendingMinor": of(&outflow_by_month),
 		"averageIncomeMinor": average(total_income, of(&income_by_month)),
 		"averageSpendingMinor": average(total_spending, of(&outflow_by_month)),
 		"trendRatePerMillion": trend,

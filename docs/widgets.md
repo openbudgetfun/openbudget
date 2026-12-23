@@ -24,7 +24,7 @@ A widget reads from `budget`, `envelopes`, `groups`, `accounts`, `spending`, `da
 
 `openbudget_widgets::server::guide` writes the reference an AI reads from these definitions, so what it is told is always what the checks accept. To add a source, a component or an action, add it to the definitions; the guide, the checks and the permission words follow. A test fails while an action or a source has no words of its own.
 
-An app that is older than the server says which grammar it knows (`capabilities()`). A widget that needs more asks the person to update the app rather than showing half of itself.
+An app that is older than the server says which grammar it knows (`capabilities()`). A widget that needs more asks the person to update the app rather than showing half of itself. The list names components, their properties and choices, and functions, but not what a function takes. Once apps with widgets are released, write a new function rather than another style of `date`, which an older app would accept and then fail to draw.
 
 ## What happens when a button is pressed
 
