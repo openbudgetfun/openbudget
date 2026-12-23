@@ -2,7 +2,7 @@
 openbudget: user_feat
 ---
 
-# Drawn widget controls, clearer Fines summary, and stronger contrast on options and overspending
+# Drawn widget controls, a clearer Fines summary and stronger contrast
 
 - Widgets: buttons, dropdowns and dates get the app's drawn outline, and a primary button is lifted like the app's own.
 - Plans: where nothing is sold, each paid card says "Not on sale here yet" instead of a banner across the page.
