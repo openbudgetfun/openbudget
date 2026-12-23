@@ -2537,6 +2537,9 @@
       }
     }
   },
+  "noticesNonePaid": "Nothing paid",
+  "noticesHowWorkedOut": "How this is worked out",
+  "noticesHowWorkedOutHide": "Hide how this is worked out",
   "noticesNoneFound": "No fines or fees paid in the last {months} months.",
   "@noticesNoneFound": {
     "placeholders": {
