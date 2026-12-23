@@ -1132,7 +1132,7 @@ mod tests {
 	}
 
 	#[test]
-	fn not_found_offers_a_back_link_and_a_way_home() {
+	fn not_found_offers_one_way_back_to_the_budgets() {
 		let navigation = Navigation::new(Budgets::new());
 		navigation.navigate(crate::routes::Route::parse("/nowhere/at/all").unwrap());
 		let screen = navigation.clone();
@@ -1142,22 +1142,13 @@ mod tests {
 			844.0,
 		)
 		.unwrap();
-		let back = tester
-			.find(&Finder::aria_role(Role::Button, "Back to Your budgets"))
-			.unwrap();
 		let title = tester
 			.find(&Finder::aria_role(Role::Heading, "Page not found"))
 			.unwrap();
-		assert!(back.frame.y < title.frame.y);
 		assert!(title.frame.y < 200.0, "not found is top-aligned: {title:?}");
+		assert!(tester.find_all(&Finder::aria_role(Role::Button, "Back to Your budgets")).is_empty());
 		tester
-			.tap(&Finder::aria_role(Role::Button, "Go to the start page"))
-			.unwrap();
-		assert_eq!(navigation.current(), Home.into());
-		navigation.navigate(crate::routes::Route::parse("/nowhere/at/all").unwrap());
-		tester.pump();
-		tester
-			.tap(&Finder::aria_role(Role::Button, "Back to Your budgets"))
+			.tap(&Finder::aria_role(Role::Button, "Back to your budgets"))
 			.unwrap();
 		assert_eq!(navigation.current(), Budgets::new().into());
 	}

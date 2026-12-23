@@ -112,7 +112,7 @@ pub const TEXT_BALLPOINT: &str = "text-[#5b3fe0] dark:text-[#b7a5ff]";
 pub const TEXT_PAPER: &str = "text-[#fffcf6] dark:text-[#1a1530]";
 pub const TEXT_FUNDED_PEN: &str = "text-[#08633c] dark:text-[#5ee6b0]";
 pub const TEXT_NEEDS_MONEY_PEN: &str = "text-[#8f4c00] dark:text-[#ffd45c]";
-pub const TEXT_OVERSPENT_PEN: &str = "text-[#c42b3b] dark:text-[#ff8fa0]";
+pub const TEXT_OVERSPENT_PEN: &str = "text-[#a8202f] dark:text-[#ff8fa0]";
 pub const TEXT_NOTHING_LEFT_PEN: &str = TEXT_INK_3;
 pub const BG_PAPER: &str = "bg-[#fffcf6] dark:bg-[#1a1530]";
 pub const BG_MIST: &str = "bg-[#f5f0ff] dark:bg-[#261f46]";
@@ -130,7 +130,7 @@ pub const HOVER_TEXT_INK: &str = "hover:text-[#1f1a2e] dark:hover:text-[#f7f2ff]
 pub const BORDER_RULE: &str = "border-[#e6dff2] dark:border-[#453b70]";
 pub const BORDER_CONTROL: &str = "border-[#7d7399] dark:border-[#998ec8]";
 pub const BORDER_BALLPOINT: &str = "border-[#5b3fe0] dark:border-[#b7a5ff]";
-pub const BORDER_OVERSPENT_PEN: &str = "border-[#c42b3b] dark:border-[#ff8fa0]";
+pub const BORDER_OVERSPENT_PEN: &str = "border-[#a8202f] dark:border-[#ff8fa0]";
 pub const BG_SUN_WASH: &str = "bg-[#ffedb0] dark:bg-[#3b2b1d]";
 pub const TEXT_SUN_PEN: &str = "text-[#94560a] dark:text-[#ffd45c]";
 pub const BORDER_SUN_PEN: &str = "border-[#94560a] dark:border-[#ffd45c]";
@@ -344,7 +344,7 @@ pub const NEEDS_MONEY_PEN: Tone = tone(0x8f_4c_00, 0xff_d4_5c);
 /// The highlighter behind an overspent amount.
 pub const OVERSPENT_MARKER: Tone = tone(0xff_b3_b8, 0xff_8f_a0);
 /// The pen for an overspent amount and for a balance below zero.
-pub const OVERSPENT_PEN: Tone = tone(0xc4_2b_3b, 0xff_8f_a0);
+pub const OVERSPENT_PEN: Tone = tone(0xa8_20_2f, 0xff_8f_a0);
 /// The highlighter behind an amount with nothing left, and the tint of an
 /// empty envelope.
 pub const NOTHING_LEFT_MARKER: Tone = tone(0xec_e6_f5, 0x3e_35_66);

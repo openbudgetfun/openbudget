@@ -159,7 +159,7 @@ pub fn Page(route: &DeleteAccount, navigation: &Navigation) -> Element {
 			let navigation = navigation.clone();
 			let entity_id = route.entity_id.clone();
 			crate::components::sketch::SketchButton("Download your data first")
-				.class("self-start")
+				.class("w-auto px-4")
 				.on_press(move || navigation.navigate(AccountSettings::new(entity_id.clone())))
 		};
 		let steps = calm::steps(
@@ -200,9 +200,14 @@ pub fn Page(route: &DeleteAccount, navigation: &Navigation) -> Element {
 								.class(crate::theme::TEXT_INK),
 						)
 						.child(Text(En.account_life_delete_unavailable()).class("text-base"))
-						// Keeping a copy comes before asking to delete.
-						.child(export)
-						.child(account_deletion::request(&session)),
+						// Keeping a copy comes before asking to delete, side by
+						// side, each as wide as its words.
+						.child(
+							View()
+								.class("w-full flex-row flex-wrap items-center gap-3")
+								.child(export)
+								.child(account_deletion::request(&session)),
+						),
 				))
 				.child(
 					View()
