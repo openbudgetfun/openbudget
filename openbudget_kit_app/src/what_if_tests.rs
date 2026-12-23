@@ -234,13 +234,14 @@ async fn a_home_plan_sends_the_typed_figures_and_reads_back_as_sentences() {
 			// saying so once the form is as it was.
 			let earlier = Finder::test_id("what-if-earlier");
 			assert!(tester.find(&earlier).is_err());
-			tester.find(&Finder::test_id("what-if-summary")).unwrap();
+			tester.find(&Finder::text("You'd pay")).unwrap();
 			tester
 				.enter_text(&Finder::label("Price"), "300,000")
 				.unwrap();
 			tester.pump();
 			tester.find(&earlier).unwrap();
-			assert!(tester.find(&Finder::test_id("what-if-summary")).is_err());
+			// The figure above the form stays, so the phone's keyboard does too.
+			tester.find(&Finder::text("Before your change")).unwrap();
 			tester.find(&Finder::text("£1,250.62")).unwrap();
 			tester
 				.enter_text(&Finder::label("Price"), "250,000")

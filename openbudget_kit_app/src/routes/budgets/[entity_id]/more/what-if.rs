@@ -614,8 +614,9 @@ pub fn Page(route: &WhatIf, navigation: &Navigation) -> Element {
 			.class(crate::theme::TEXT_INK_2)
 	});
 	// On a narrow screen the answer sits below the questions, so its one
-	// figure is also given above them.
-	let summary = (width_band != 2 && tab == Tab::Home && !earlier)
+	// figure is also given above them. It stays there while the form changes:
+	// a phone puts its keyboard away when something above a text box goes.
+	let summary = (width_band != 2 && tab == Tab::Home)
 		.then(|| {
 			screen.plans.with(|plans| {
 				plans
@@ -639,7 +640,10 @@ pub fn Page(route: &WhatIf, navigation: &Navigation) -> Element {
 				View()
 					.test_id("what-if-summary")
 					.class("w-full flex-row flex-wrap items-center justify-between gap-x-3 gap-y-1 px-4 py-3")
-					.child(Text("You'd pay").class("text-base font-semibold"))
+					.child(
+						Text(if earlier { "Before your change" } else { "You'd pay" })
+							.class("text-base font-semibold"),
+					)
 					.child(
 						Text(payment)
 							.class(crate::theme::FIGURES)
