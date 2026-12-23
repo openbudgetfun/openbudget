@@ -467,6 +467,12 @@ pub(super) fn home(
 		"reversionRateBps": reset,
 		"initialPaymentMinor": initial,
 		"reversionPaymentMinor": mortgage.rows.get(fix).map(|r|r.payment),
+		"fixedMonths": fix.min(mortgage.rows.len()),
+		"paymentYears": mortgage.rows.chunks(12).enumerate().map(|(i, year)| json!({
+			"year": i + 1,
+			"interestMinor": year.iter().map(|r| r.interest).sum::<i64>(),
+			"capitalMinor": year.iter().map(|r| r.payment - r.interest + r.extra).sum::<i64>(),
+		})).collect::<Vec<_>>(),
 		"interestOnlyPaymentMinor": monthly_interest(loan, rate),
 		"totalInterestMinor": interest,
 		"balanceAtEndMinor": end,

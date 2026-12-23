@@ -230,7 +230,7 @@ async fn a_million_shows_its_tax_and_month_and_is_kept_when_asked() {
 				.unwrap();
 			tester
 				.find(&Finder::text(
-					"On £1,000,000.00 a year before tax, about £436,203.00 goes in tax and £22,010.60 in contributions: 45.8% of it. Of each extra £100.00 earned, about £53.00 would be yours to keep.",
+					"On £1,000,000.00 a year before tax, about £436,203.00 goes in tax and £22,010.60 in contributions: 45.82% of it. Of each extra £100.00 earned, about £53.00 would be yours to keep.",
 				))
 				.unwrap();
 			tester.find(&Finder::test_id("imagined-budget")).unwrap();

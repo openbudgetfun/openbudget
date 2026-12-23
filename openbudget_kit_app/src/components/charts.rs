@@ -836,7 +836,6 @@ pub(crate) enum Arrangement {
 	Grouped,
 	/// One on top of another: the parts of a whole, such as spending by
 	/// group.
-	#[cfg(test)]
 	Stacked,
 }
 
@@ -898,7 +897,6 @@ impl BarChart {
 		self
 	}
 
-	#[cfg(test)]
 	pub(crate) fn stacked(mut self) -> Self {
 		self.arrangement = Arrangement::Stacked;
 		self
@@ -936,7 +934,6 @@ impl BarChart {
 					.map(i128::from)
 					.fold((0, 0), |(low, high), value| (low.min(value), high.max(value)))
 			}
-			#[cfg(test)]
 			Arrangement::Stacked => {
 				let count = self.x_labels.len();
 				(0..count).fold((0, 0), |(low, high), at| {
@@ -974,10 +971,8 @@ impl BarChart {
 				let bar = (slot * 0.72 / sets as f64).clamp(3.0, 48.0);
 				(bar, (slot * 0.05).clamp(1.0, 6.0))
 			}
-			#[cfg(test)]
 			Arrangement::Stacked => ((slot * 0.56).clamp(4.0, 48.0), 0.0),
 		};
-		#[cfg(test)]
 		let mut tops = vec![(zero, zero); count];
 		for (set, bars) in self.bars.iter().enumerate() {
 			let mut shapes = Vec::new();
@@ -994,7 +989,6 @@ impl BarChart {
 						let x = centre - total / 2.0 + set as f64 * (bar + gap);
 						(x, zero, scale.y(value, height))
 					}
-					#[cfg(test)]
 					Arrangement::Stacked => {
 						let (up, down) = tops[at];
 						let base = if value > 0 { up } else { down };
@@ -1058,7 +1052,6 @@ impl BarChart {
 			}
 			let x = pad_x + slot_centre(at as f64, count, plot_w);
 			let top = match self.arrangement {
-				#[cfg(test)]
 				Arrangement::Stacked => tops[at].0,
 				Arrangement::Grouped => {
 					self.bars
