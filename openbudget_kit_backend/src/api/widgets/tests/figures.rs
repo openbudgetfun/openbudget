@@ -338,9 +338,10 @@ fn months_before_the_budget_began_are_left_out() {
 		assert_eq!(months("worth"), ["2026-04-01", "2026-05-01", "2026-06-01"]);
 		let pots = data["pots"].as_array().unwrap();
 		let food = pots.iter().find(|row| row["name"] == "Food").unwrap();
+		// May was the only full month. June is still under way.
 		assert_eq!(
 			(&food["spent"], &food["monthly"]),
-			(&json!(450.25), &json!(225.12))
+			(&json!(450.25), &json!(100.0))
 		);
 
 		// One that began today has this month and no other.

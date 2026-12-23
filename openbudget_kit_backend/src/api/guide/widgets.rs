@@ -85,7 +85,8 @@ pub(super) fn make_definition() -> Value {
 		 widget, dashboard, calculator or tracker of their own, or when nothing in show_widget fits. It takes about ten seconds. Say in `request` what it shows and does, in plain \
 		 words. Never put figures, names of envelopes or ids in it: it reads the budget itself. To change the last widget shown in this \
 		 conversation, whichever tool showed it, such as to add a chart or a button to it, set `change` to true and say only what to change. You cannot keep it for them: when they \
-		 ask, point to the button under the widget.",
+		 ask, point to the button under the widget. A widget cannot send an email or a message, pay anyone, use another website, or change \
+		 the budget before they confirm: when that is what they ask for, do not call this, and say what it can do instead.",
 		json!({
 			"request": {"type": "string", "description": "What it shows and does, in plain words and the person's language."},
 			"about": {"type": "array", "items": {"type": "string"}, "maxItems": MOST_NAMES, "description": ABOUT},

@@ -64,7 +64,8 @@ async fn get_spending_summary_aggregates_seeded_transactions() {
 	let envelope = support::envelopes(&owner.state, &owner.token, &entity, &["Groceries"]).await.remove(0);
 	let account = support::account(&owner.state, &owner.token, &entity).await;
 	// The first three months spend 2000, the last three 4000, and income is
-	// 10000 every month, so the trend is +100%.
+	// 10000 every month, so the trend is +100%. The average leaves out the
+	// month under way: 14000 over five.
 	for (index, month) in last_months(&entity, 6).into_iter().enumerate() {
 		let spend = if index < 3 { 2000 } else { 4000 };
 		owner.spend(&account, month, 10_000, None, "Salary").await;
@@ -78,38 +79,41 @@ async fn get_spending_summary_aggregates_seeded_transactions() {
 	assert_eq!(decoded["totalIncomeMinor"], 60_000);
 	assert_eq!(decoded["totalSpendingMinor"], -18_000);
 	assert_eq!(decoded["averageIncomeMinor"], 10_000);
-	assert_eq!(decoded["averageSpendingMinor"], -3000);
+	assert_eq!(decoded["averageSpendingMinor"], -2800);
 	let grocery = decoded["envelopes"].as_array().unwrap().iter().find(|r| r["name"] == "Groceries").unwrap().clone();
 	assert_eq!(grocery["totalIncomeMinor"], 0);
 	assert_eq!(grocery["totalSpendingMinor"], -18_000);
 	assert_eq!(grocery["averageIncomeMinor"], 0);
-	assert_eq!(grocery["averageSpendingMinor"], -3000);
+	assert_eq!(grocery["averageSpendingMinor"], -2800);
 	assert_eq!(decoded["trendRatePerMillion"], 1_000_000);
 }
 
-/// A budget two months old has no usual month over twelve of them, and an
-/// amount is written out, so pence are not read as pounds.
+/// A budget in its third month has no usual month over twelve of them, nor
+/// is the month under way one. An amount is written out, so pence are not
+/// read as pounds.
 #[tokio::test]
-async fn an_average_counts_the_months_since_the_budget_began_and_is_written_out() {
+async fn an_average_is_of_the_full_months_since_the_budget_began_and_is_written_out() {
 	let owner = owner().await;
 	let entity = owner.entity("GB").await;
 	let envelope = support::envelopes(&owner.state, &owner.token, &entity, &["Groceries"]).await.remove(0);
 	let account = support::account(&owner.state, &owner.token, &entity).await;
-	for month in last_months(&entity, 2) {
-		owner.spend(&account, month, -4744, Some(&envelope), "Supermarket").await;
+	let months = last_months(&entity, 3);
+	for (month, amount) in months.iter().zip([-4000, -5488, -300]) {
+		owner.spend(&account, *month, amount, Some(&envelope), "Supermarket").await;
 	}
 
 	let decoded = owner.tool(&entity, "get_spending_summary", json!({"entityId": entity.id.to_string()})).await;
 	assert_eq!(decoded["months"], 12, "{decoded}");
-	assert_eq!(decoded["averagedOverMonths"], 2);
+	assert_eq!(decoded["fromMonth"], months[0]);
+	assert_eq!(decoded["averagedOverMonths"], json!(&months[..2]));
 	assert_eq!(decoded["averageSpendingMinor"], -4744);
 	assert_eq!(decoded["averageSpendingDisplay"], "-47.44 GBP");
 	assert_eq!(decoded["envelopes"][0]["averageSpendingDisplay"], "-47.44 GBP");
-	assert_eq!(decoded["envelopes"][0]["totalSpendingDisplay"], "-94.88 GBP");
+	assert_eq!(decoded["envelopes"][0]["totalSpendingDisplay"], "-97.88 GBP");
 	assert_eq!(decoded["trendRatePerMillion"], Value::Null);
 
 	let found = owner.tool(&entity, "search_transactions", json!({"text": "Supermarket"})).await;
-	assert_eq!(found["transactions"][0]["amountDisplay"], "-47.44 GBP", "{found}");
+	assert_eq!(found["transactions"][0]["amountDisplay"], "-3.00 GBP", "{found}");
 }
 
 #[tokio::test]

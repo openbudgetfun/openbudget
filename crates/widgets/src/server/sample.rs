@@ -6,6 +6,7 @@ use serde_json::Value as Json;
 use serde_json::json;
 
 use crate::FieldKind;
+use crate::MovementKind;
 use crate::Query;
 use crate::SettingKind;
 use crate::WidgetSpec;
@@ -91,6 +92,29 @@ fn rows_of(query: &Query, size: Sample) -> usize {
 	}
 }
 
+/// Figures that follow from the row before: net worth that grows as a loan
+/// shrinks, and payments from the largest down.
+fn steady(query: &Query, field: &str, at: usize) -> Option<f64> {
+	let at = f64::from(u32::try_from(at).unwrap_or(u32::MAX));
+	match query {
+		Query::NetWorth { .. } => {
+			let assets = 6_240.0 + 315.5 * at + 90.0 * (at % 3.0);
+			let debts = (1_480.0 - 85.0 * at).max(0.0);
+			match field {
+				"assets" => Some(assets),
+				"debts" => Some(debts),
+				"net" => Some(assets - debts),
+				_ => None,
+			}
+		}
+		Query::Transactions {
+			show: MovementKind::Spending,
+			..
+		} if field == "amount" => Some(-(1_824.0 / (at + 1.0)).round() / 10.0),
+		_ => None,
+	}
+}
+
 fn value(
 	query: &Query,
 	field: &str,
@@ -132,6 +156,9 @@ fn value(
 		if let Some(month) = month {
 			return json!(month);
 		}
+	}
+	if let Some(amount) = steady(query, field, at).filter(|_| size != Sample::Empty) {
+		return json!(amount);
 	}
 	match (field, kind) {
 		("name", _) => json!(match query {

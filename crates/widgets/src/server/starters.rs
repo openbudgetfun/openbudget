@@ -185,6 +185,7 @@ pub const STARTERS: &[Starter] = &[
 
 <Show when={!(settings.target > 0) && (pot.goal == null || pot.goalKind == "monthly")}>
 <NumberField bind="aim" label={"How much would you like in " + pot.name + "?"} format="money" min={0} />
+<Text class="text-sm text-muted">Set the amount in this widget's settings to keep it.</Text>
 </Show>
 
 <Show when={target > 0}>
@@ -496,13 +497,13 @@ pub const STARTERS: &[Starter] = &[
 		title: "Month by month",
 		summary: "What one envelope spent in each of the last six months, next to a usual month.",
 		source: r#"
-<Let name="before" value={where(slice(rows, 0, len(rows) - 1), "spent", ">", 0)} />
+<Let name="before" value={slice(rows, 0, len(rows) - 1)} />
 <Let name="now" value={reverse(rows)[0]} />
 <Let name="usual" value={len(before) > 0 ? avg(pluck(before, "spent")) : 0} />
 
 <Row equal align="stretch">
 <Stat label="This month so far" value={now.spent} format="money" caption={settings.pot.name} />
-<Stat label="A usual month" value={usual} format="money" caption="average of those before" />
+<Stat label="A usual month" value={usual} format="money" caption="on average" />
 </Row>
 
 <Chart type="bar" labels={date(pluck(rows, "month"), "month-short")} values={pluck(rows, "spent")} target={usual} targetLabel="Usual" title={"Spent from " + settings.pot.name} format="money" height={160} />

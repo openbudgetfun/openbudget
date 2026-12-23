@@ -433,29 +433,71 @@ fn y_axis(scale: &Scale, currency: &str, height: &str) -> Element {
 		}))
 }
 
+/// Where the labels to write are: at most `most` of those that say
+/// something, and `strong` (today, this month).
+fn written_labels(labels: &[String], strong: Option<usize>, most: usize) -> Vec<usize> {
+	let named: Vec<usize> = (0..labels.len()).filter(|at| !labels[*at].is_empty()).collect();
+	let every = named.len().div_ceil(most.max(1)).max(1);
+	(0..labels.len())
+		.filter(|at| {
+			// A thinned label right beside the bold one gives way to it,
+			// so "9" and "10" never run together.
+			let beside = every > 1 && strong.is_some_and(|strong| strong.abs_diff(*at) == 1);
+			let place = named.binary_search(at).ok();
+			strong == Some(*at) || (place.is_some_and(|place| place % every == 0) && !beside)
+		})
+		.collect()
+}
+
 /// The x-axis labels under a chart, thinned so they never crowd: at most
 /// `most` are written, and `strong` is set in bold (today, this month).
+///
+/// Each is as wide as the empty places on both sides of it allow, since one
+/// of thirty places on a phone is too narrow for "25y".
 fn x_axis(labels: &[String], strong: Option<usize>, most: usize) -> Element {
-	let every = labels.len().div_ceil(most.max(1)).max(1);
+	let written = written_labels(labels, strong, most);
+	let places = |count: usize| View().class(format!("min-w-0 flex-[{count}] basis-0"));
+	let mut row = View().class("min-w-0 flex-1 flex-row");
+	let mut next = 0;
+	for (nth, at) in written.iter().copied().enumerate() {
+		// Half of what lies between two labels belongs to each.
+		let before = match nth.checked_sub(1) {
+			Some(nth) => (at - written[nth] - 1) / 2,
+			None => at,
+		};
+		let after = match written.get(nth + 1) {
+			Some(following) => (following - at - 1) / 2,
+			None => labels.len() - 1 - at,
+		};
+		// At an end there is room on one side only, and the label keeps to
+		// the end.
+		let (before, after, side) = match before.min(after) {
+			0 if at == 0 => (0, after, "text-start"),
+			0 if at + 1 == labels.len() => (before, 0, "text-end"),
+			both => (both, both, "text-center"),
+		};
+		if at - before > next {
+			row = row.child(places(at - before - next));
+		}
+		let now = strong == Some(at);
+		row = row.child(
+			Text(labels[at].clone())
+				.class(format!("min-w-0 flex-[{}] basis-0", before + 1 + after))
+				.class(side)
+				.class("text-[0.8125rem]")
+				.class(if now { "font-bold" } else { "" })
+				.class(tone_class("text", if now { INK } else { INK_3 })),
+		);
+		next = at + after + 1;
+	}
+	if labels.len() > next {
+		row = row.child(places(labels.len() - next));
+	}
 	View()
 		.class("flex-row gap-2")
 		.aria_hidden(true)
 		.child(View().class("w-12 shrink-0"))
-		.child(
-			View()
-				.class("min-w-0 flex-1 flex-row")
-				.children(labels.iter().enumerate().map(|(index, label)| {
-					let now = strong == Some(index);
-					// A thinned label right beside the bold one gives way to it,
-					// so "9" and "10" never run together.
-					let beside = every > 1 && strong.is_some_and(|strong| strong.abs_diff(index) == 1);
-					let shown = now || (index % every == 0 && !beside);
-					Text(if shown { label.clone() } else { String::new() })
-						.class("min-w-0 flex-1 text-center text-[0.8125rem]")
-						.class(if now { "font-bold" } else { "" })
-						.class(tone_class("text", if now { INK } else { INK_3 }))
-				})),
-		)
+		.child(row)
 }
 
 /// A key entry: a small drawn swatch in the series' hue and pattern, then
@@ -1670,6 +1712,28 @@ mod tests {
 		let element = chart.render();
 		assert_eq!(element.props.test_id(), Some("forecast"));
 		assert!(format!("{element:?}").contains("Cash stays above zero for five years."));
+	}
+
+	/// A long loan names every fifth year only, and each name is written.
+	#[test]
+	fn labels_that_say_nothing_are_not_counted_when_thinning() {
+		let years = |count: i32| -> Vec<String> {
+			(1..=count)
+				.map(|year| crate::components::planning::year_label(year, 5, false))
+				.collect()
+		};
+		assert_eq!(written_labels(&years(25), None, 6), [4, 9, 14, 19, 24]);
+		// Eight names on a phone: every second one.
+		assert_eq!(written_labels(&years(40), None, 6), [4, 14, 24, 34]);
+
+		// The row still has a place for every bar, so a name stays under its own.
+		let row = x_axis(&years(25), None, 6).children.remove(1);
+		let resolved = row.resolved(&leptoskit::native::tailwind::StyleContext::default());
+		let places: f32 = resolved.children.iter().map(|part| part.style.flex_grow).sum();
+		assert_eq!(places, 25.0);
+		assert!(resolved.children.iter().all(|part| {
+			part.props.text.is_none() || part.style.flex_grow >= 3.0
+		}));
 	}
 
 	#[test]
