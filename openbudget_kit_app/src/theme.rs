@@ -311,10 +311,10 @@ pub const SCRIM: Tone = Tone {
 
 /// The face of a drawn button that cannot be pressed yet: a pale wash of
 /// the brand, so the button keeps its place and shape.
-pub const DISABLED_FILL: Tone = tone(0xe9_e3_f7, 0x2e_28_50);
+pub const DISABLED_FILL: Tone = tone(0xdd_d4_fc, 0x34_2b_6e);
 /// The label and outline of a drawn button that cannot be pressed yet,
 /// readable on [`DISABLED_FILL`].
-pub const DISABLED_INK: Tone = tone(0x5f_56_77, 0xb8_af_d8);
+pub const DISABLED_INK: Tone = tone(0x4d_3f_a0, 0xd4_ca_ff);
 
 /// The soft shadow under Jot's floating note, which lifts it off the page
 /// it floats over without a scrim.
