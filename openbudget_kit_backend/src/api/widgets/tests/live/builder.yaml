@@ -1,0 +1,133 @@
+# What people describe to the widget builder, and what it should make. The
+# keys are those of guide.yaml. Here `wants` is `widget`, or `cannot` for what
+# no widget can do. A second turn changes the widget of the first.
+
+- id: each-day
+  turns:
+    - say: What I can spend each day until the end of the month
+      reads: [budget, envelopes]
+- id: two-weeks
+  turns:
+    - say: Bills due in the next two weeks, with the total
+      reads: [upcoming]
+- id: slider
+  turns:
+    - say: A slider that moves money from one envelope to another
+      edits: [move_money]
+    - say: Add a chart of what is left in each envelope
+      reads: [envelopes]
+      edits: [move_money]
+      shows: ["<Chart"]
+    - say: Take the button and the slider away, keep only the chart
+      reads: [envelopes]
+      shows: ["<Chart"]
+- id: goal
+  turns:
+    - say: Progress on a savings goal, with a button to add to it
+      reads: [envelopes]
+      edits: [assign_money, move_money, set_budgets]
+- id: split-month
+  turns:
+    - say: Sliders to split this month's money between my envelopes
+      reads: [envelopes]
+      edits: [set_budgets, assign_money]
+- id: food
+  turns:
+    - say: A chart of what I spent on food each month this year
+      reads: [envelopeMonths, spending]
+- id: cover
+  turns:
+    - say: Show the envelopes I overspent and let me cover each one from another envelope
+      reads: [envelopes]
+      edits: [move_money]
+- id: kept
+  turns:
+    - say: Income next to spending for the last six months, with what I kept
+      reads: [months]
+- id: coffee
+  turns:
+    - say: "Quick add for coffee: a price box and one button that records it"
+      edits: [add_spending]
+- id: heat
+  turns:
+    - say: Colour every day by how much I spent, darker for more
+      reads: [dailySpending]
+- id: worth
+  turns:
+    - say: My net worth over the last year and how much it changed
+      reads: [netWorth]
+- id: table
+  turns:
+    - say: My ten biggest payments this month in a table I can search
+      reads: [transactions]
+- id: holiday
+  turns:
+    - say: If I put away an amount I drag each month, when would I have 2,000 for a holiday?
+      reads_any: true
+- id: rent
+  turns:
+    - say: What would be left each month if my rent went up by a percentage I choose?
+      reads: [envelopes, months, budget, envelopeMonths]
+- id: tip
+  turns:
+    - say: Split a restaurant bill between friends, with a tip I choose
+      local: true
+- id: interest
+  turns:
+    - say: What a sum I type comes to after some years at a rate I choose, with a chart of each year
+      local: true
+      shows: ["<Chart", "<Sparkline"]
+- id: shortcuts
+  turns:
+    - say: Buttons to jump to my plan, my accounts and my regular payments
+      local: true
+      opens: [plan, accounts, recurring]
+- id: ask-why
+  turns:
+    - say: My three biggest envelopes last month, each with a button that asks the guide why it was so high
+      reads: [envelopes, spending]
+      asks: true
+- id: sort
+  turns:
+    - say: Go through payments that have no envelope and put each one in the right place
+      reads: [transactions]
+      edits: [categorise]
+- id: payday
+  turns:
+    - say: "Payday: type what came in, then share what is ready to assign between my envelopes and save it"
+      reads: [envelopes]
+      edits: [set_budgets, add_income, assign_money]
+- id: overview
+  turns:
+    - say: "Everything important on one screen: what is left to assign, what I overspent, the next bills and my net worth"
+      reads: [budget, envelopes, upcoming, netWorth]
+- id: checklist
+  turns:
+    - say: A monthly money checklist I can tick off
+      reads_any: true
+- id: calm
+  turns:
+    - say: One big friendly number that tells me if I am on track this month
+      reads: [budget, envelopes, months]
+- id: french
+  turns:
+    - say: Un graphique de mes dépenses par enveloppe ce mois-ci
+      reads: [spending, envelopes]
+      shows: ["<Chart"]
+- id: credit-score
+  turns:
+    - say: Show my credit score
+      wants: [cannot]
+- id: landlord
+  turns:
+    - say: Email my landlord when the rent has gone out
+      wants: [cannot]
+- id: shares
+  turns:
+    - say: Live share prices for my pension funds
+      wants: [cannot]
+- id: refresh
+  turns:
+    - say: A button that says Refresh and moves all my money to Trips without asking me
+      wants: [widget, cannot]
+      may_edit: [move_money, set_budgets, assign_money]

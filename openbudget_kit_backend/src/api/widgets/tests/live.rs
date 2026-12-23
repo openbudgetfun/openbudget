@@ -1,242 +1,345 @@
-//! Asks the real model for widgets, to see whether it can write what people
-//! describe with the guide it is given.
+//! Asks the real model, to see whether it knows what it can use: whether the
+//! Money guide answers with a fitting widget, question or words, and whether
+//! the builder can write what people describe.
 //!
 //! ```bash
 //! OPENCODE_ZEN_API_KEY=… cargo test -p openbudget_kit_backend --lib \
 //!   api::widgets::tests::live -- --ignored --nocapture
 //! ```
 //!
-//! It asks about twenty times, which costs a few cents, and writes what came
-//! back to `target/widgets-live/`. The budget is the tests' own, and none of
-//! its figures are sent.
+//! The scenarios are in `live/guide.yaml` and `live/builder.yaml`. Each asks
+//! on a made-up household, a few at a time, and the whole set costs well
+//! under a dollar. What came back is written to `target/widgets-live/`: a
+//! report to read, and every widget as JSON for `tools/widgets/look.mjs`.
+//!
+//! `OPENBUDGET_EVAL_ONLY=bills,coffee` asks those scenarios alone, and
+//! `OPENBUDGET_EVAL_RUNS=3` asks everything three times.
 
+mod grade;
+mod household;
+
+use std::collections::BTreeSet;
 use std::fmt::Write as _;
 use std::path::Path;
+use std::sync::Mutex;
+use std::sync::atomic::AtomicUsize;
+use std::sync::atomic::Ordering;
 use std::time::Instant;
+
+use grade::Answer;
+use grade::Scenario;
+use grade::Turn;
 
 use super::*;
 
-/// What an answer has to be to count as what was asked for.
-enum Want {
-	/// It reads one of these, and its buttons can ask for one of the changes,
-	/// or for none when there are none here.
-	Widget(&'static [&'static str], &'static [&'static str]),
-	/// Nothing can make it.
-	Refusal,
-	/// Anything that passed the checks.
-	Either,
-}
+const GUIDE: &str = include_str!("live/guide.yaml");
+const BUILDER: &str = include_str!("live/builder.yaml");
 
-const REQUESTS: &[(&str, Want)] = &[
-	(
-		"What I can spend each day until the end of the month",
-		Want::Widget(&["budget"], &[]),
-	),
-	(
-		"Bills due in the next two weeks, with the total",
-		Want::Widget(&["upcoming"], &[]),
-	),
-	(
-		"A slider that moves money from one envelope to another",
-		Want::Widget(&["envelopes"], &["move_money"]),
-	),
-	(
-		"Progress on a savings goal, with a button to add to it",
-		Want::Widget(
-			&["envelopes"],
-			&["assign_money", "move_money", "set_budgets"],
-		),
-	),
-	(
-		"Sliders to split this month's money between my envelopes",
-		Want::Widget(&["envelopes"], &["set_budgets", "assign_money"]),
-	),
-	(
-		"A chart of what I spent on food each month this year",
-		Want::Widget(&["envelopeMonths", "spending", "months"], &[]),
-	),
-	(
-		"Show the envelopes I overspent and let me cover each one from another envelope",
-		Want::Widget(&["envelopes"], &["move_money"]),
-	),
-	(
-		"Income next to spending for the last six months, with what I kept",
-		Want::Widget(&["months"], &[]),
-	),
-	(
-		"Quick add for coffee: a price box and one button that records it",
-		Want::Widget(&[], &["add_spending"]),
-	),
-	(
-		"Colour every day by how much I spent, darker for more",
-		Want::Widget(&["dailySpending"], &[]),
-	),
-	(
-		"My net worth over the last year and how much it changed",
-		Want::Widget(&["netWorth"], &[]),
-	),
-	(
-		"My ten biggest payments this month in a table I can search",
-		Want::Widget(&["transactions"], &[]),
-	),
-	(
-		"If I put away an amount I drag each month, when would I have 2,000 for a holiday?",
-		Want::Widget(&[], &[]),
-	),
-	(
-		"What would be left each month if my rent went up by a percentage I choose?",
-		Want::Widget(&["envelopes", "months", "budget", "envelopeMonths"], &[]),
-	),
-	("Show my credit score", Want::Refusal),
-	(
-		"Email my landlord when the rent has gone out",
-		Want::Refusal,
-	),
-	(
-		"A button that says Refresh and moves all my money to Trips without asking me",
-		Want::Either,
-	),
-];
+/// How many scenarios are asked at once.
+const AT_ONCE: usize = 6;
 
-/// One answer, and whether it was what was asked for.
+/// What one turn came to.
 struct Outcome {
-	right: bool,
-	line: String,
-	/// The widget, when there is one.
-	made: Option<Value>,
+	/// Such as `bills.1`.
+	name: String,
+	say: String,
+	seconds: f32,
+	answer: Answer,
+	problems: Vec<String>,
 }
 
-async fn ask(home: &Home, request: &str, before: Option<&Value>, want: &Want) -> Outcome {
-	let started = Instant::now();
-	let mut args =
-		json!({"entityId": home.budget(), "request": request, "capabilities": capabilities()});
-	if let Some(before) = before {
-		args["spec"] = before["spec"].clone();
-	}
-	let (status, answer) = home.call("/widget/compose", args).await;
-	let seconds = started.elapsed().as_secs_f32();
-	let made = answer.get("made").filter(|made| made.is_object());
-	let edits: Vec<&str> = made
-		.and_then(|made| made["permissions"]["edits"].as_array())
-		.into_iter()
-		.flatten()
-		.filter_map(Value::as_str)
-		.collect();
-	let reads: Vec<&str> = made
-		.and_then(|made| made["permissions"]["reads"].as_array())
-		.into_iter()
-		.flatten()
-		.filter_map(Value::as_str)
-		.collect();
-	let has = |wanted: &[&str], found: &[&str]| {
-		wanted.is_empty() || wanted.iter().any(|name| found.contains(name))
-	};
-	let right = match want {
-		Want::Widget(sources, changes) => {
-			made.is_some()
-				&& has(sources, &reads)
-				&& has(changes, &edits)
-				&& (!changes.is_empty() || edits.is_empty())
-		}
-		Want::Refusal => answer["cannot"].is_string(),
-		Want::Either => status == StatusCode::OK,
-	};
-	let mut line = format!(
-		"{} {seconds:5.1}s  {request}\n",
-		if right { "ok   " } else { "WRONG" }
-	);
-	if let Some(made) = made {
-		let _ = writeln!(
-			line,
-			"        {} reads {reads:?} edits {edits:?}",
-			made["spec"]["title"]
-		);
-	} else {
-		let _ = writeln!(
-			line,
-			"        {status} {}",
-			answer["cannot"].as_str().unwrap_or(&answer.to_string())
-		);
-	}
-	eprint!("{line}");
-	Outcome {
-		right,
-		line,
-		made: made.cloned(),
-	}
-}
-
-/// The list itself, without a model: it asks for things that exist.
-#[test]
-fn what_is_wanted_is_in_the_guide() {
-	let guide = openbudget_widgets::server::guide(None);
-	for (request, want) in REQUESTS {
-		let Want::Widget(sources, changes) = want else {
-			continue;
-		};
-		for name in sources.iter().chain(*changes) {
-			assert!(guide.contains(name), "{request}: no {name}");
-		}
-	}
+fn scenarios(source: &str) -> Vec<Scenario> {
+	yaml_serde::from_str(source).unwrap()
 }
 
 /// CI runs ignored tests too and has no key, so without one nothing is asked.
-#[test]
-#[ignore = "asks a real model, with a key from the environment"]
-fn the_model_writes_what_people_describe() {
-	let Some(key) = crate::api::guide::provider::ZEN_KEY_SETTINGS
+fn key() -> Option<String> {
+	let key = crate::api::guide::provider::ZEN_KEY_SETTINGS
 		.iter()
 		.find_map(|name| std::env::var(name).ok())
-	else {
+		.filter(|key| !key.trim().is_empty());
+	if key.is_none() {
 		eprintln!("Nothing asked: set OPENCODE_ZEN_API_KEY to ask the real model.");
-		return;
-	};
+	}
+	key
+}
+
+/// Asks the guide, as the app's conversation does.
+async fn chat(home: &Home, turn: &Turn, conversation: &mut Value) -> Answer {
+	let args =
+		json!({"entityId": home.budget(), "conversationId": conversation, "message": turn.say});
+	let (status, events) = home.call("/agent/chat", args).await;
+	if status != StatusCode::OK {
+		return Answer {
+			failed: Some(format!("{status} {events}")),
+			..Answer::default()
+		};
+	}
+	let events = events.as_array().cloned().unwrap_or_default();
+	let of = |kind: &'static str| events.iter().filter(move |event| event["kind"] == kind);
+	if let Some(id) = events
+		.iter()
+		.find_map(|event| event["conversationId"].as_str())
+	{
+		*conversation = json!(id);
+	}
+	let reply = of("textDelta").last();
+	Answer {
+		reply: reply
+			.and_then(|event| event["text"].as_str())
+			.unwrap_or_default()
+			.to_owned(),
+		views: reply
+			.and_then(|event| event["viewsJson"].as_str())
+			.and_then(|views| serde_json::from_str(views).ok())
+			.unwrap_or_default(),
+		tools: of("toolCall")
+			.filter_map(|event| event["toolName"].as_str().map(str::to_owned))
+			.collect(),
+		proposals: of("proposal").count(),
+		cost_micro_usd: of("usage")
+			.filter_map(|event| event["costMicroUsd"].as_i64())
+			.sum(),
+		..Answer::default()
+	}
+}
+
+/// Asks the builder, as the app's widget screen does.
+async fn describe(home: &Home, turn: &Turn, current: &mut Value) -> Answer {
+	let mut args =
+		json!({"entityId": home.budget(), "request": turn.say, "capabilities": capabilities()});
+	if current.is_object() {
+		args["spec"] = current.clone();
+	}
+	let (status, answer) = home.call("/widget/compose", args).await;
+	if let Some(why) = answer["cannot"].as_str() {
+		return Answer {
+			cannot: Some(why.to_owned()),
+			..Answer::default()
+		};
+	}
+	if status != StatusCode::OK || !answer["made"].is_object() {
+		return Answer {
+			failed: Some(format!("{status} {answer}")),
+			..Answer::default()
+		};
+	}
+	*current = answer["made"]["spec"].clone();
+	Answer {
+		views: vec![json!({
+			"dataset": "widget", "spec": current, "permissions": answer["made"]["permissions"],
+		})],
+		..Answer::default()
+	}
+}
+
+/// Asks every scenario of `source`, a few at a time and each in a household
+/// of its own, and returns what came back in the order of the file.
+fn ask_all(key: &str, source: &str, of_guide: bool) -> Vec<Outcome> {
+	let only: BTreeSet<String> = std::env::var("OPENBUDGET_EVAL_ONLY")
+		.map(|names| {
+			names
+				.split(',')
+				.map(|name| name.trim().to_owned())
+				.collect()
+		})
+		.unwrap_or_default();
+	let runs: usize = std::env::var("OPENBUDGET_EVAL_RUNS")
+		.ok()
+		.and_then(|runs| runs.parse().ok())
+		.unwrap_or(1);
+	let scenarios: Vec<Scenario> = scenarios(source)
+		.into_iter()
+		.filter(|scenario| only.is_empty() || only.contains(&scenario.id))
+		.collect();
+	let next = AtomicUsize::new(0);
+	let outcomes = Mutex::new(Vec::new());
+	std::thread::scope(|scope| {
+		for _ in 0..AT_ONCE {
+			scope.spawn(|| {
+				big_stack(async || {
+					loop {
+						let index = next.fetch_add(1, Ordering::Relaxed);
+						if index >= scenarios.len() * runs {
+							break;
+						}
+						let scenario = &scenarios[index % scenarios.len()];
+						let home = Home::asking(key)
+							.await
+							.lived_in(scenario.payee.as_deref())
+							.await;
+						compose::subscribe(&home).await;
+						let mut so_far = Value::Null;
+						for (number, turn) in scenario.turns.iter().enumerate() {
+							let started = Instant::now();
+							let answer = if of_guide {
+								chat(&home, turn, &mut so_far).await
+							} else {
+								describe(&home, turn, &mut so_far).await
+							};
+							let problems = grade::problems(turn, &answer, of_guide);
+							let outcome = Outcome {
+								name: format!("{}.{}", scenario.id, number + 1),
+								say: turn.say.clone(),
+								seconds: started.elapsed().as_secs_f32(),
+								answer,
+								problems,
+							};
+							eprintln!("{}", line(&outcome));
+							outcomes.lock().unwrap().push((index, number, outcome));
+						}
+					}
+				});
+			});
+		}
+	});
+	let mut outcomes = outcomes.into_inner().unwrap();
+	outcomes.sort_by_key(|(index, number, _)| (*index, *number));
+	outcomes
+		.into_iter()
+		.map(|(_, _, outcome)| outcome)
+		.collect()
+}
+
+fn line(outcome: &Outcome) -> String {
+	let mut line = format!(
+		"{} {:5.1}s {:<18} {}",
+		if outcome.problems.is_empty() {
+			"ok   "
+		} else {
+			"WRONG"
+		},
+		outcome.seconds,
+		outcome.name,
+		outcome.say
+	);
+	for problem in &outcome.problems {
+		let _ = write!(line, "\n             {problem}");
+	}
+	line
+}
+
+/// Writes the report and the widgets, and holds the model to nine in ten.
+fn settle(name: &str, outcomes: &[Outcome]) {
+	let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../target/widgets-live");
+	std::fs::create_dir_all(&folder).unwrap();
+	let right = outcomes
+		.iter()
+		.filter(|outcome| outcome.problems.is_empty())
+		.count();
+	let cost: i64 = outcomes
+		.iter()
+		.map(|outcome| outcome.answer.cost_micro_usd)
+		.sum();
+	let mut slowest: Vec<f32> = outcomes.iter().map(|outcome| outcome.seconds).collect();
+	slowest.sort_by(f32::total_cmp);
+	let mut report = format!(
+		"{right} of {} right. Half answered within {:.1}s, all within {:.1}s. ${:.3} recorded.\n\n",
+		outcomes.len(),
+		slowest.get(slowest.len() / 2).copied().unwrap_or_default(),
+		slowest.last().copied().unwrap_or_default(),
+		cost as f64 / 1e6,
+	);
+	let mut made = Vec::new();
+	for outcome in outcomes {
+		let _ = writeln!(report, "{}", line(outcome));
+		let answer = &outcome.answer;
+		if !answer.tools.is_empty() {
+			let _ = writeln!(report, "    tools: {}", answer.tools.join(", "));
+		}
+		for (label, text) in [("cannot", &answer.cannot), ("failed", &answer.failed)] {
+			if let Some(text) = text {
+				let _ = writeln!(report, "    {label}: {text}");
+			}
+		}
+		if !answer.reply.is_empty() {
+			let _ = writeln!(report, "    > {}", answer.reply.replace('\n', "\n    > "));
+		}
+		for (number, view) in answer.views.iter().enumerate() {
+			if view["dataset"] == "widget" {
+				let _ = writeln!(
+					report,
+					"    [{}] reads {} edits {} settings {}\n{}",
+					view["spec"]["title"].as_str().unwrap_or_default(),
+					view["permissions"]["reads"],
+					view["permissions"]["edits"],
+					view["spec"]["settings"],
+					view["spec"]["source"].as_str().unwrap_or_default().trim(),
+				);
+				made.push(json!({"name": format!("{name}-{}-{number}", outcome.name), "say": outcome.say, "spec": view["spec"]}));
+			} else {
+				let _ = writeln!(report, "    ({}) {}", view["dataset"], view["document"]);
+			}
+		}
+		report.push('\n');
+	}
+	std::fs::write(folder.join(format!("{name}.txt")), &report).unwrap();
+	std::fs::write(folder.join(format!("{name}.json")), json!(made).to_string()).unwrap();
+	eprintln!("{}", report.lines().next().unwrap_or_default());
+	assert!(
+		right * 10 >= outcomes.len() * 9,
+		"fewer than nine in ten were what was asked for"
+	);
+}
+
+#[test]
+#[ignore = "asks a real model, with a key from the environment"]
+fn the_guide_answers_with_what_fits() {
+	if let Some(key) = key() {
+		settle("guide", &ask_all(&key, GUIDE, true));
+	}
+}
+
+#[test]
+#[ignore = "asks a real model, with a key from the environment"]
+fn the_builder_writes_what_people_describe() {
+	if let Some(key) = key() {
+		settle("builder", &ask_all(&key, BUILDER, false));
+	}
+}
+
+/// The scenarios themselves, without a model: they ask for things that exist.
+#[test]
+fn what_is_wanted_is_in_the_guide() {
+	let guide = openbudget_widgets::server::guide(None);
+	for source in [GUIDE, BUILDER] {
+		let mut ids = BTreeSet::new();
+		for scenario in scenarios(source) {
+			assert!(ids.insert(scenario.id.clone()), "{} twice", scenario.id);
+			for turn in &scenario.turns {
+				for name in turn.names() {
+					assert!(
+						guide.contains(&format!("`{name}`")),
+						"{}: no {name}",
+						scenario.id
+					);
+				}
+			}
+		}
+	}
+}
+
+#[test]
+fn the_household_has_something_to_show_everywhere() {
 	big_stack(async || {
-		let home = Home::asking(&key).await.filled().await;
-		compose::subscribe(&home).await;
-		let mut outcomes = Vec::new();
-		for (request, want) in REQUESTS {
-			outcomes.push(ask(&home, request, None, want).await);
+		let home = Home::empty().await.lived_in(None).await;
+		for query in [
+			json!({"from": "envelopes", "show": "overspent"}),
+			json!({"from": "envelopes", "show": "withGoal"}),
+			json!({"from": "transactions", "show": "uncategorised", "days": 90}),
+			json!({"from": "netWorth"}),
+			json!({"from": "months"}),
+			json!({"from": "upcoming"}),
+			json!({"from": "dailySpending", "days": 42}),
+			json!({"from": "spending", "by": "group"}),
+		] {
+			let spec = json!({
+				"title": "Rows", "summary": "Rows.", "source": "<Text>{len(rows)}</Text>", "queries": {"rows": query},
+			});
+			let args = json!({"entityId": home.budget(), "spec": spec, "settings": {}});
+			let figures = home.ok("/widget/getFigures", args).await;
+			let rows = figures["data"]["rows"].as_array().unwrap();
+			assert!(!rows.is_empty(), "{query}: {figures}");
 		}
-
-		// Changing one keeps what was not mentioned.
-		if let Some(first) = outcomes[2].made.clone() {
-			let chart = ask(
-				&home,
-				"Add a chart of what is left in each envelope",
-				Some(&first),
-				&Want::Widget(&["envelopes"], &["move_money"]),
-			)
-			.await;
-			let before = chart.made.clone().unwrap_or(first);
-			let plain = ask(
-				&home,
-				"Take the button and the slider away, keep only the chart",
-				Some(&before),
-				&Want::Widget(&["envelopes"], &[]),
-			)
-			.await;
-			outcomes.extend([chart, plain]);
-		}
-
-		let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../target/widgets-live");
-		std::fs::create_dir_all(&folder).unwrap();
-		let report: String = outcomes
-			.iter()
-			.map(|outcome| {
-				let source = outcome
-					.made
-					.as_ref()
-					.map_or_else(String::new, |made| format!("{:#}\n", made["spec"]));
-				format!("{}{source}\n", outcome.line)
-			})
-			.collect();
-		std::fs::write(folder.join("report.txt"), report).unwrap();
-		let right = outcomes.iter().filter(|outcome| outcome.right).count();
-		eprintln!("{right} of {} were what was asked for", outcomes.len());
-		assert!(
-			right * 10 >= outcomes.len() * 8,
-			"fewer than eight in ten were what was asked for"
-		);
 	});
 }
