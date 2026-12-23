@@ -52,3 +52,4 @@ pub(crate) mod view_host;
 pub(crate) mod widgets;
 pub(crate) mod widths;
 pub(crate) mod tax;
+pub(crate) mod welcome_word;

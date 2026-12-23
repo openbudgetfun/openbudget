@@ -619,7 +619,7 @@ pub(crate) fn budget_chrome_css() -> String {
 		   color-scheme:light dark;accent-color:var(--budget-focus)
 		 }}
 		 @media(prefers-reduced-motion:reduce){{
-		   :is([data-testid^=nest-],[data-testid=brand-mark]) *{{animation:none!important}}
+		   :is([data-testid^=nest-],[data-testid=brand-mark]) *,[data-testid=welcome-word]{{animation:none!important}}
 		 }}
 		 [data-testid=budget-tabs],[data-testid=guide-composer]{{box-shadow:0 -10px 14px -4px var(--budget-focus-gap)}}
 		 @media(hover:hover){{
