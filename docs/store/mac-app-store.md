@@ -47,12 +47,12 @@ and platform `macos`, distribution `mac-app-store` and that commit, version and 
    entitlements dictionary must contain exactly the following entries, with the last
    present only if the owner approves outbound network access.
 
-   | Key | Value |
-   | --- | --- |
-   | `com.apple.application-identifier` | `<team>.com.openbudget.app` |
-   | `com.apple.developer.team-identifier` | `<team>` |
-   | `com.apple.security.app-sandbox` | boolean true |
-   | `com.apple.security.network.client` | boolean true when approved |
+   | Key                                   | Value                       |
+   | ------------------------------------- | --------------------------- |
+   | `com.apple.application-identifier`    | `<team>.com.openbudget.app` |
+   | `com.apple.developer.team-identifier` | `<team>`                    |
+   | `com.apple.security.app-sandbox`      | boolean true                |
+   | `com.apple.security.network.client`   | boolean true when approved  |
 
 5. Give the review runner no signing keys. Its `mac_review` profile resolves only
    `LEPTOSKIT_PUBLISH_APPLE_ISSUER_ID`, `LEPTOSKIT_PUBLISH_APPLE_KEY_ID` and

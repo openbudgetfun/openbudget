@@ -65,6 +65,33 @@ jobs:
       - name: run gitleaks
         run: gitleaks detect --source . --redact --config .gitleaks.toml
 
+  format-check:
+    name: Formatting
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: install pinned formatters
+        run: |
+          set -euo pipefail
+          DPRINT_VERSION=0.64.3
+          SHFMT_VERSION=3.14.1
+          NIXFMT_VERSION=1.5.0
+          KTLINT_VERSION=1.8.0
+          tools="$RUNNER_TEMP/formatters"
+          mkdir -p "$tools"
+          curl -sSfL "https://github.com/dprint/dprint/releases/download/${DPRINT_VERSION}/dprint-x86_64-unknown-linux-gnu.zip" -o "$RUNNER_TEMP/dprint.zip"
+          python3 -m zipfile -e "$RUNNER_TEMP/dprint.zip" "$tools"
+          curl -sSfL "https://github.com/mvdan/sh/releases/download/v${SHFMT_VERSION}/shfmt_v${SHFMT_VERSION}_linux_amd64" -o "$tools/shfmt"
+          curl -sSfL "https://github.com/NixOS/nixfmt/releases/download/v${NIXFMT_VERSION}/nixfmt" -o "$tools/nixfmt"
+          curl -sSfL "https://github.com/ktlint/ktlint/releases/download/${KTLINT_VERSION}/ktlint" -o "$tools/ktlint"
+          chmod +x "$tools/dprint" "$tools/shfmt" "$tools/nixfmt" "$tools/ktlint"
+          echo "$tools" >>"$GITHUB_PATH"
+
+      - name: run dprint check
+        run: dprint check
+
   integrations-check:
     name: Verify MCP plugin docs stay synced
     runs-on: ubuntu-24.04
