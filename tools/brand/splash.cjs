@@ -177,10 +177,26 @@ function scene() {
     pivot: base,
     tracks: {
       y: [[CATCH + 60, 0], [CATCH + 380, -LIFT, "both"]],
-      scaleX: [[0, 1], [110, 1.05, "both"], [220, 0.96, "out"], [360, 1, "both"],
-        [CATCH, 1, "linear"], [CATCH + 80, 1.07, "out"], [CATCH + 210, 0.98, "both"], [CATCH + 330, 1, "both"]],
-      scaleY: [[0, 1], [110, 0.92, "both"], [220, 1.06, "out"], [360, 1, "both"],
-        [CATCH, 1, "linear"], [CATCH + 80, 0.9, "out"], [CATCH + 210, 1.03, "both"], [CATCH + 330, 1, "both"]],
+      scaleX: [
+        [0, 1],
+        [110, 1.05, "both"],
+        [220, 0.96, "out"],
+        [360, 1, "both"],
+        [CATCH, 1, "linear"],
+        [CATCH + 80, 1.07, "out"],
+        [CATCH + 210, 0.98, "both"],
+        [CATCH + 330, 1, "both"],
+      ],
+      scaleY: [
+        [0, 1],
+        [110, 0.92, "both"],
+        [220, 1.06, "out"],
+        [360, 1, "both"],
+        [CATCH, 1, "linear"],
+        [CATCH + 80, 0.9, "out"],
+        [CATCH + 210, 1.03, "both"],
+        [CATCH + 330, 1, "both"],
+      ],
     },
     // Asleep again while a slow start finishes.
     idle: { from: END + 150, half: 1300, scaleY: 1.025 },
@@ -191,11 +207,19 @@ function scene() {
         pivot: headAt,
         tracks: {
           y: [[70, 0], [230, -7, "out"], [CATCH - 60, -5, "both"], [CATCH + 80, 5, "out"], [CATCH + 300, 0, "both"]],
-          rotation: [[70, 0], [240, 8, "out"], [CATCH - 70, 6, "both"], [CATCH + 80, -4, "out"], [CATCH + 320, 0, "both"]],
+          rotation: [[70, 0], [240, 8, "out"], [CATCH - 70, 6, "both"], [CATCH + 80, -4, "out"], [
+            CATCH + 320,
+            0,
+            "both",
+          ]],
         },
         paths: [mark.face, mark.ears, mark.cheeks, mark.nose],
         children: [
-          { id: "lids", alpha: [[90, 1], [120, 0, "linear"], [CATCH + 330, 0, "linear"], [CATCH + 360, 1, "linear"]], paths: [mark.lids] },
+          {
+            id: "lids",
+            alpha: [[90, 1], [120, 0, "linear"], [CATCH + 330, 0, "linear"], [CATCH + 360, 1, "linear"]],
+            paths: [mark.lids],
+          },
           {
             id: "eyes",
             tracks: { y: [[120, 2], [260, -3, "out"], [PEAK, -3, "linear"], [CATCH - 20, 3, "in"]] },
@@ -226,7 +250,11 @@ function scene() {
         id: "tail",
         pivot: tailAt,
         tracks: {
-          rotation: [[60, 0], [250, 7, "out"], [CATCH - 90, 6, "both"], [CATCH + 90, -1.5, "out"], [CATCH + 300, 0, "both"]],
+          rotation: [[60, 0], [250, 7, "out"], [CATCH - 90, 6, "both"], [CATCH + 90, -1.5, "out"], [
+            CATCH + 300,
+            0,
+            "both",
+          ]],
         },
         paths: [mark.tail, mark.tip],
       },
@@ -235,8 +263,16 @@ function scene() {
         pivot: pawAt,
         tracks: {
           x: [[0, 0], [TOSS + 40, 14, "in"], [PEAK, 6, "both"], [CATCH, 10, "both"], [CATCH + 250, 0, "both"]],
-          y: [[0, 0], [110, 6, "both"], [TOSS + 40, -30, "in"], [PEAK, -6, "both"], [CATCH, -4, "both"], [CATCH + 90, 9, "out"], [CATCH + 250, 0, "both"]],
-          rotation: [[0, 0], [110, 8, "both"], [TOSS + 40, -34, "in"], [PEAK, -8, "both"], [CATCH, -10, "both"], [CATCH + 90, 6, "out"], [CATCH + 250, 0, "both"]],
+          y: [[0, 0], [110, 6, "both"], [TOSS + 40, -30, "in"], [PEAK, -6, "both"], [CATCH, -4, "both"], [
+            CATCH + 90,
+            9,
+            "out",
+          ], [CATCH + 250, 0, "both"]],
+          rotation: [[0, 0], [110, 8, "both"], [TOSS + 40, -34, "in"], [PEAK, -8, "both"], [CATCH, -10, "both"], [
+            CATCH + 90,
+            6,
+            "out",
+          ], [CATCH + 250, 0, "both"]],
         },
         paths: [mark.paw],
       },
@@ -296,9 +332,15 @@ function animators(property, track, out) {
   for (let i = 1; i < track.length; i++) {
     const [[from, before], [to, after, ease]] = [track[i - 1], track[i]];
     if (before === after) continue;
-    out.push(`<objectAnimator android:propertyName="${property}" android:startOffset="${Math.round(from)}" android:duration="${Math.round(to) - Math.round(from)}" android:valueFrom="${number4(before)}" android:valueTo="${number4(after)}" android:valueType="floatType">
-                    <aapt:attr name="android:interpolator"><pathInterpolator android:pathData="${curve(EASE[ease])}"/></aapt:attr>
-                </objectAnimator>`);
+    out.push(
+      `<objectAnimator android:propertyName="${property}" android:startOffset="${Math.round(from)}" android:duration="${
+        Math.round(to) - Math.round(from)
+      }" android:valueFrom="${number4(before)}" android:valueTo="${number4(after)}" android:valueType="floatType">
+                    <aapt:attr name="android:interpolator"><pathInterpolator android:pathData="${
+        curve(EASE[ease])
+      }"/></aapt:attr>
+                </objectAnimator>`,
+    );
   }
 }
 
@@ -321,20 +363,28 @@ function android(layers, box, animated) {
     const tracks = animated ? layer.tracks ?? {} : {};
     const list = [];
     const attributes = [`android:name="${name(layer.id)}"`];
-    if (layer.pivot) attributes.push(`android:pivotX="${number(layer.pivot[0])}"`, `android:pivotY="${number(layer.pivot[1])}"`);
+    if (layer.pivot) {
+      attributes.push(`android:pivotX="${number(layer.pivot[0])}"`, `android:pivotY="${number(layer.pivot[1])}"`);
+    }
     for (const [property, track] of Object.entries(tracks)) {
       if (track[0][1] !== REST[property]) attributes.push(`android:${ANDROID[property]}="${number4(track[0][1])}"`);
       animators(ANDROID[property], track, list);
     }
     if (animated && layer.idle) {
-      list.push(`<objectAnimator android:propertyName="scaleY" android:startOffset="${layer.idle.from}" android:duration="${layer.idle.half}" android:valueFrom="1" android:valueTo="${layer.idle.scaleY}" android:valueType="floatType" android:repeatCount="infinite" android:repeatMode="reverse" android:interpolator="@android:interpolator/fast_out_slow_in"/>`);
+      list.push(
+        `<objectAnimator android:propertyName="scaleY" android:startOffset="${layer.idle.from}" android:duration="${layer.idle.half}" android:valueFrom="1" android:valueTo="${layer.idle.scaleY}" android:valueType="floatType" android:repeatCount="infinite" android:repeatMode="reverse" android:interpolator="@android:interpolator/fast_out_slow_in"/>`,
+      );
     }
     target(name(layer.id), list);
     const lines = [`${pad}<group ${attributes.join(" ")}>`];
     (layer.paths ?? []).forEach((path, index) => {
       const id = `${name(layer.id)}_${index}`;
       const kind = path.fill ? "fill" : "stroke";
-      const own = [`android:name="${id}"`, `android:pathData="${path.d}"`, `android:${kind}Color="${path.fill ?? path.stroke}"`];
+      const own = [
+        `android:name="${id}"`,
+        `android:pathData="${path.d}"`,
+        `android:${kind}Color="${path.fill ?? path.stroke}"`,
+      ];
       if (path.stroke) own.push(`android:strokeWidth="${path.width}"`, "android:strokeLineCap=\"round\"");
       const moves = [];
       if (animated && layer.alpha) {
@@ -356,7 +406,11 @@ function android(layers, box, animated) {
   };
   const dp = (units) => number((units * MARK_DP) / 200);
   const body = layers.flatMap((layer) => draw(layer, 4));
-  const vector = `<vector${animated ? "" : " xmlns:android=\"http://schemas.android.com/apk/res/android\""} android:width="${dp(box.width)}dp" android:height="${dp(box.height)}dp" android:viewportWidth="${box.width}" android:viewportHeight="${box.height}">
+  const vector = `<vector${
+    animated ? "" : " xmlns:android=\"http://schemas.android.com/apk/res/android\""
+  } android:width="${dp(box.width)}dp" android:height="${
+    dp(box.height)
+  }dp" android:viewportWidth="${box.width}" android:viewportHeight="${box.height}">
             <group android:translateX="${-box.x}" android:translateY="${-box.y}">
 ${body.join("\n")}
             </group>
@@ -374,7 +428,8 @@ ${targets.join("\n")}
 // -------------------------------------------------------------------- iOS
 
 function apple(layers) {
-  const track = (steps) => steps.map(([time, value, ease]) => [Math.round(time), Number(number4(value)), ...EASE[ease ?? "linear"]]);
+  const track = (steps) =>
+    steps.map(([time, value, ease]) => [Math.round(time), Number(number4(value)), ...EASE[ease ?? "linear"]]);
   const layer = ({ id, pivot, tracks, alpha, draw, idle, paths, children }) => ({
     id,
     pivot: pivot?.map((value) => Number(number(value))),
@@ -402,9 +457,15 @@ function outputs() {
     [`${res}/splash_nest.xml`]: android(nest, upper, true),
     [`${res}/splash_word.xml`]: android(word, lower, true),
     [`${res}/splash_word_still.xml`]: android(word, lower, false),
-    "assets/splash.json": `${JSON.stringify({
-      markPoints: MARK_DP, end: END, lift: LIFT, nest: apple(nest), word: apple(word),
-    })}\n`,
+    "assets/splash.json": `${
+      JSON.stringify({
+        markPoints: MARK_DP,
+        end: END,
+        lift: LIFT,
+        nest: apple(nest),
+        word: apple(word),
+      })
+    }\n`,
   };
 }
 
@@ -417,7 +478,10 @@ function check() {
   const overlay = read("android/app/src/main/java/SplashOverlay.kt");
   assert.ok(overlay.includes(`COMPLETE_MS = ${END}L`), "SplashOverlay.kt leaves at another moment than END");
   for (const [path, content] of Object.entries(outputs())) {
-    assert.ok(existsSync(join(root, path)) && read(path) === content, `${path} is stale: run node tools/brand/splash.cjs write`);
+    assert.ok(
+      existsSync(join(root, path)) && read(path) === content,
+      `${path} is stale: run node tools/brand/splash.cjs write`,
+    );
   }
 }
 
@@ -451,13 +515,17 @@ function svgAt(layers, time) {
     const value = (property) => layer.tracks?.[property] ? valueAt(layer.tracks[property], time) : REST[property];
     const [px, py] = layer.pivot ?? [0, 0];
     const alpha = layer.alpha ? valueAt(layer.alpha, time) : 1;
-    const transform = `translate(${value("x") + px} ${value("y") + py}) rotate(${value("rotation")}) scale(${value("scaleX")} ${value("scaleY")}) translate(${-px} ${-py})`;
+    const transform = `translate(${value("x") + px} ${value("y") + py}) rotate(${value("rotation")}) scale(${
+      value("scaleX")
+    } ${value("scaleY")}) translate(${-px} ${-py})`;
     const paths = (layer.paths ?? []).map((path) => {
       if (path.fill) return `<path d="${path.d}" fill="${path.fill}"/>`;
       const trim = layer.draw ? ` pathLength="1" stroke-dasharray="${valueAt(layer.draw, time)} 2"` : "";
       return `<path d="${path.d}" fill="none" stroke="${path.stroke}" stroke-width="${path.width}" stroke-linecap="round"${trim}/>`;
     });
-    return `<g transform="${transform}" opacity="${alpha}">${paths.join("")}${(layer.children ?? []).map(draw).join("")}</g>`;
+    return `<g transform="${transform}" opacity="${alpha}">${paths.join("")}${
+      (layer.children ?? []).map(draw).join("")
+    }</g>`;
   };
   return layers.map(draw).join("");
 }
