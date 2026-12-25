@@ -150,7 +150,14 @@ if [[ $mode == publish ]]; then
 
 [What's new]($base/WHATS_NEW.md) · [Full developer changelog]($base/CHANGELOG.md)"
 	fi
-	if [[ $state == missing ]]; then state="$(release_state)"; fi
+	if [[ $state == missing ]]; then
+		# GitHub may take a few seconds to list a release it just created.
+		for attempt in {1..10}; do
+			state="$(release_state)"
+			[[ $state == missing ]] || break
+			if ((attempt < 10)); then sleep 3; fi
+		done
+	fi
 	echo 'is_release_commit=true' >>"$GITHUB_OUTPUT"
 fi
 [[ $state == published ]] || die "release was not published"

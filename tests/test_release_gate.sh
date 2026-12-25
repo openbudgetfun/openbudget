@@ -30,10 +30,20 @@ case "$*" in
 	body="${12}"
 	[[ ${#body} -lt 125000 && $body == *"/blob/$8/WHATS_NEW.md"* && $body == *"/blob/$8/CHANGELOG.md"* ]]
 	echo bounded >>"$FIXTURE/writes"
+	touch "$FIXTURE/published"
 	cp "$FIXTURE/stable" "$FIXTURE/releases" ;;
 *"commits/"*"/pulls") cat "$FIXTURE/pr" ;;
 *"git/commits/"*) cat "$FIXTURE/head" ;;
-*"releases?per_page="*) cat "$FIXTURE/releases" ;;
+*"releases?per_page="*)
+	if [[ -f $FIXTURE/published && -s $FIXTURE/lag ]]; then
+		lag="$(cat "$FIXTURE/lag")"
+		if ((lag > 0)); then
+			echo $((lag - 1)) >"$FIXTURE/lag"
+			echo '[[]]'
+			exit 0
+		fi
+	fi
+	cat "$FIXTURE/releases" ;;
 *"actions/workflows/"*) cat "$FIXTURE/runs" ;;
 *"actions/runs/12/jobs?"*) cat "$FIXTURE/jobs" ;;
 *) echo "Unexpected API call $*" >&2; exit 2 ;;
@@ -59,7 +69,13 @@ case "$*" in
 *) exit 3 ;;
 esac
 echo publish >>"$FIXTURE/writes"
+touch "$FIXTURE/published"
 cp "$FIXTURE/stable" "$FIXTURE/releases"
+MOCK
+cat >"$tmp/bin/sleep" <<'MOCK'
+#!/usr/bin/env bash
+set -euo pipefail
+echo "$*" >>"$FIXTURE/sleeps"
 MOCK
 cat >"$tmp/bin/lk" <<'MOCK'
 #!/usr/bin/env bash
@@ -202,6 +218,48 @@ echo '[[]]' >"$tmp/releases"
 : >"$tmp/writes"
 bash "$gate" publish
 [[ $(cat "$tmp/writes") == $'tag\npublish' ]]
+
+# GitHub may not list a newly created release immediately.
+cp "$tmp/stable" "$tmp/stable.orig"
+rm -f "$tmp/published" "$tmp/lag" "$tmp/sleeps"
+git tag -d v1.0.0 >/dev/null
+: >"$tmp/writes"
+echo '[[]]' >"$tmp/releases"
+echo 2 >"$tmp/lag"
+bash "$gate" publish
+[[ $(cat "$tmp/writes") == $'tag\npublish' ]]
+[[ $(wc -l <"$tmp/sleeps") == 2 ]]
+
+# A release that never appears fails after bounded retries without rewriting.
+rm -f "$tmp/published"
+git tag -d v1.0.0 >/dev/null
+: >"$tmp/writes"
+echo '[[]]' >"$tmp/releases"
+echo 100 >"$tmp/lag"
+: >"$tmp/sleeps"
+reject bash "$gate" publish
+grep -Fq 'release was not published' "$tmp/error"
+[[ $(cat "$tmp/writes") == $'tag\npublish' ]]
+[[ $(wc -l <"$tmp/sleeps") == 9 ]]
+
+# A draft listed after publication fails immediately without sleeping.
+rm -f "$tmp/published" "$tmp/lag"
+git tag -d v1.0.0 >/dev/null
+: >"$tmp/writes"
+echo '[[]]' >"$tmp/releases"
+jq '.[0][0].draft=true' "$tmp/stable.orig" >"$tmp/stable"
+: >"$tmp/sleeps"
+reject bash "$gate" publish
+grep -Fq 'conflicting or duplicate release' "$tmp/error"
+[[ ! -s $tmp/sleeps ]]
+[[ $(cat "$tmp/writes") == $'tag\npublish' ]]
+
+# Restore the shared publication fixture for the remaining cases.
+cp "$tmp/stable.orig" "$tmp/stable"
+cp "$tmp/stable" "$tmp/releases"
+rm -f "$tmp/published" "$tmp/lag" "$tmp/sleeps" "$tmp/stable.orig"
+git tag -f v1.0.0 HEAD >/dev/null
+printf 'tag\npublish\n' >"$tmp/writes"
 echo "Ordinary main, spoof, fork, tag conflicts, partial retry and duplicate publication tests passed."
 
 export GITHUB_EVENT_NAME=workflow_run
