@@ -39,8 +39,8 @@ in
       "format:check" = {
         enable = true;
         name = "format:check";
-        description = "Fail if any file is not properly formatted (dprint).";
-        entry = "${pkgs.dprint}/bin/dprint check";
+        description = "Fail if any staged file is not properly formatted (dprint).";
+        entry = "${pkgs.bash}/bin/bash scripts/check-staged-format.sh ${pkgs.dprint}/bin/dprint";
         pass_filenames = false;
         stages = [ "pre-commit" ];
       };
@@ -57,8 +57,8 @@ in
       "secrets:push" = {
         enable = true;
         name = "secrets:push";
-        description = "Scan git history for leaked secrets before push.";
-        entry = "${pkgs.gitleaks}/bin/gitleaks detect --verbose --redact --config .gitleaks.toml";
+        description = "Scan commits being pushed for leaked secrets with gitleaks.";
+        entry = "${pkgs.bash}/bin/bash scripts/check-push-secrets.sh ${pkgs.gitleaks}/bin/gitleaks";
         pass_filenames = false;
         stages = [ "pre-push" ];
       };

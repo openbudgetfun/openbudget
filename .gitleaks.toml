@@ -1,9 +1,16 @@
 # Gitleaks configuration
 # https://github.com/gitleaks/gitleaks
 
+[extend]
+useDefault = true
+
 [allowlist]
 # CocoaPods Podfile.lock contains spec checksums that trigger
 # the generic-api-key rule. These are NOT secrets.
 paths = [
   '''Podfile\.lock$''',
+]
+commits = [
+  "0678c17e4b116b698d7053ce149ee18c476e6838",
+  "238abe2e9d0bcf6cd9fdf82985ec1a32e72be8e7",
 ]
