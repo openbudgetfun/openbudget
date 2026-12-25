@@ -47,7 +47,7 @@ fi
 # A normal push inherits old records. Only a single newly added record can
 # authorize a release, never a marker in a commit message or an ancestor.
 record="$(git diff --no-renames --name-only HEAD^1 HEAD -- .monochange/releases)"
-if [[ -z $record && ( $mode == publish || $mode == macos || $mode == internal ) ]]; then
+if [[ -z $record && ($mode == publish || $mode == macos || $mode == internal) ]]; then
 	message="$(git log -1 --format=%B)"
 	[[ $message != *'<!-- monochange:release-record:start -->'* ]] || die "marker without release record"
 	echo 'is_release_commit=false' >>"$GITHUB_OUTPUT"

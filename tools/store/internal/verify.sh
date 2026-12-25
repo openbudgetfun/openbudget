@@ -2,7 +2,10 @@
 # Sourced by release.sh. All paths come from the protected lock or fixed names.
 # The caller sets phase, root, temp and work and consumes the verified policy.
 # shellcheck disable=SC2154,SC2034
-die() { printf 'Internal delivery: %s\n' "$*" >&2; exit 1; }
+die() {
+	printf 'Internal delivery: %s\n' "$*" >&2
+	exit 1
+}
 hash() { sha256sum | cut -d' ' -f1; }
 hex() { [[ $1 =~ ^[a-f0-9]{64}$ && ! $1 =~ ^0+$ ]] || die "invalid digest"; }
 absent() { [[ ! -e $1 && ! -L $1 ]]; }
@@ -62,7 +65,7 @@ verify_source() {
 		 .repository.full_name == $repo and .head_repository.full_name == $repo)
 	' "$GITHUB_EVENT_PATH" >/dev/null || die "wrong upstream workflow"
 	[[ $(git rev-parse --is-shallow-repository) == false && $(git rev-parse HEAD) == "$EXPECTED_SHA" &&
-		$(git rev-parse 'HEAD^{tree}') == "$EXPECTED_TREE" && -z $(git status --porcelain) ]] ||
+	$(git rev-parse 'HEAD^{tree}') == "$EXPECTED_TREE" && -z $(git status --porcelain) ]] ||
 		die "checkout differs from release"
 	git rev-list --first-parent refs/remotes/origin/main | grep -Fx "$EXPECTED_SHA" >/dev/null || die "not on main"
 	bash scripts/check-release-version.sh --expect-version "$EXPECTED_VERSION" --expect-build "$BUILD_NUMBER"
@@ -75,7 +78,7 @@ verify_lock() {
 	sdk_app=openbudget_kit
 	server="$(field server)"
 	[[ $(field target) == "$TARGET" && $logical_channel =~ ^[a-z0-9][a-z0-9_-]{0,63}$ &&
-		$logical_channel != production && $logical_channel != public && $server =~ ^https://[a-zA-Z0-9.-]+(:[0-9]+)?(/[a-zA-Z0-9_-]+)*/?$ ]] ||
+	$logical_channel != production && $logical_channel != public && $server =~ ^https://[a-zA-Z0-9.-]+(:[0-9]+)?(/[a-zA-Z0-9_-]+)*/?$ ]] ||
 		die "invalid internal channel"
 	lk="$(field lk)"
 	safe_path "$lk"

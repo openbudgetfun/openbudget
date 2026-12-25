@@ -94,7 +94,10 @@ if [[ $new == true ]]; then
 	cp -R "$work/candidate" "$slot/"
 	archive "$slot/candidate"
 	[[ $(archive_hash "$slot") == "$contents" ]] || die "incomplete candidate copy"
-	(set -C; printf '%s\n' "$binding" >"$slot/sealed")
+	(
+		set -C
+		printf '%s\n' "$binding" >"$slot/sealed"
+	)
 fi
 printf '%s\n' "$binding" | cmp -s - "$slot/sealed" || die "handoff changed or conflicting build"
 if [[ $phase == prepare ]]; then
@@ -136,7 +139,10 @@ fi
 [[ ${PERMIT:-} == "$permit" && $(date +%s) -lt $expires ]] || die "missing or expired signing permit"
 if absent "$claim"; then
 	mkdir "$claim"
-	(set -C; printf '%s\n' "$binding" >"$claim/identity")
+	(
+		set -C
+		printf '%s\n' "$binding" >"$claim/identity"
+	)
 fi
 
 # Only the restricted profile runs the pinned deliver command. Keep provider
@@ -160,8 +166,14 @@ jq -es --arg id "$release_id" --arg app "$sdk_app" --arg channel "$native_channe
 	 del(.bundle_hash) == {release_id:$id,app:$app,channel:$channel,version:$version,build:$build,
 	  rollout:{revision:$revision,expires_unix:$expires,basis_points:$points,status:"running",requirement:"optional"}})
 ' "$work/result" >/dev/null 2>&1 || {
-	(set -C; printf '%s\n' "$binding" >"$claim/ambiguous")
+	(
+		set -C
+		printf '%s\n' "$binding" >"$claim/ambiguous"
+	)
 	die "ambiguous response, inspect the private journal"
 }
-(set -C; printf '%s\n' "$binding" >"$claim/delivered")
+(
+	set -C
+	printf '%s\n' "$binding" >"$claim/delivered"
+)
 echo "Verified delivery to the private internal ReleaseStore."

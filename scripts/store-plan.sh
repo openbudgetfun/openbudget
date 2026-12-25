@@ -1,13 +1,19 @@
 #!/usr/bin/env bash
 # Protected callers supply an authenticated volume and a preverified CLI.
 set -euo pipefail
-die() { printf 'Store plan: %s\n' "$*" >&2; exit 1; }
+die() {
+	printf 'Store plan: %s\n' "$*" >&2
+	exit 1
+}
 target="${1:?missing target}"
 if [[ $# == 1 ]]; then
 	# Existing optional signing-only check. It cannot authorize store delivery.
 	[[ ${REVIEW_ENABLED:-false} != true && $target != macos ]] || die "review requires an approved request"
 	case "${LK_RELEASE_PLAN:-false}" in
-	false) echo "Using the existing store bootstrap (planner disabled)."; exit 0 ;;
+	false)
+		echo "Using the existing store bootstrap (planner disabled)."
+		exit 0
+		;;
 	true) ;;
 	*) die "LK_RELEASE_PLAN must be true or false" ;;
 	esac
@@ -46,7 +52,8 @@ if [[ $# == 1 ]]; then
 					candidate: (.candidate | {commit, version, build})} == $request[0]))
 		' >/dev/null ||
 		{
-			echo "Planner did not authorize a store bootstrap" >&2; exit 1
+			echo "Planner did not authorize a store bootstrap" >&2
+			exit 1
 		}
 	exit 0
 fi
