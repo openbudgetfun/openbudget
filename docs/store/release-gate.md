@@ -21,8 +21,10 @@ share a separate group and fetch the current main tip before updating the PR.
 
 Rerun the original main push after a transient publication failure. A matching tag with no
 release resumes at publication. A matching published release and tag need no writes.
-Conflicting tags, ambiguous releases, drafts, prereleases, missing provenance or API failures
-stop the workflow. Investigate the conflict before retrying.
+GitHub's release list can briefly omit a release it just created, so the gate rechecks an absent
+release up to ten times, three seconds apart. Conflicting tags, ambiguous releases, drafts,
+prereleases, missing provenance or API failures stop the workflow immediately. Investigate the
+conflict before retrying.
 
 Only a successful push run of `.github/workflows/release.yml` on main can start automatic
 signing. Both store preflights authenticate the upstream SHA independently. Runs serialize
