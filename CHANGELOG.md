@@ -5,6 +5,20 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.0](https://github.com/openbudgetfun/openbudget/releases/tag/v1.2.0) (2026-12-25)
+
+Grouped release for `openbudget`.
+
+### Maintenance
+
+- **Format the repository to satisfy the format check.** The repository-wide formatter check already fails on `main`. Reformat the existing Markdown, JSON, JavaScript and shell files so commits and CI can pass `format:check` without behaviour changes.
+  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #595](https://github.com/openbudgetfun/openbudget/pull/595)
+
+### Continuous integration
+
+- **Wait briefly for GitHub to list a new release.** After publication, the release gate rechecks an absent release up to ten times, three seconds apart, so GitHub's delayed release list does not fail a successful publication and skip downstream store jobs. Drafts, conflicting releases and API errors still fail immediately.
+  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #596](https://github.com/openbudgetfun/openbudget/pull/596)
+
 ## [1.1.0](https://github.com/openbudgetfun/openbudget/releases/tag/v1.1.0) (2026-12-22)
 
 Grouped release for `openbudget`.

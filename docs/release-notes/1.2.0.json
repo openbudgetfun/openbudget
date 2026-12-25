@@ -1,0 +1,530 @@
+{
+  "title": "[1.2.0](https://github.com/openbudgetfun/openbudget/releases/tag/v1.2.0) (2026-12-25)",
+  "summary": [
+    "Grouped release for `openbudget`."
+  ],
+  "sections": [
+    {
+      "title": "New",
+      "collapsed": false,
+      "entries": [
+        {
+          "summary": "Cut spending meter, a fines timeline and goal pace",
+          "details_markdown": "Cut spending leads with the monthly saving, a meter to the target, and before and recent spending on one scale. Each fine shows today, every price rise and every deadline on one timeline, with a wide-screen list of what's coming up across notices. Goal cards show their pace, where next month puts them, and the totals above.",
+          "change_type": "user_feat",
+          "bump": "minor",
+          "stream": "user",
+          "style": "compact",
+          "provenance": {
+            "source_path": ".changeset/cut-spending-fines-goals-charts.md",
+            "changeset_path": ".changeset/cut-spending-fines-goals-charts.md",
+            "change_owner": {
+              "label": "@ifiokjr",
+              "url": "https://github.com/ifiokjr"
+            },
+            "review_request": {
+              "label": "PR #589",
+              "url": "https://github.com/openbudgetfun/openbudget/pull/589"
+            },
+            "introduced_commit": {
+              "label": "76a2b98",
+              "url": "https://github.com/openbudgetfun/openbudget/commit/76a2b98a2f6bb4654aebf7f233ae2979bec90b75"
+            }
+          }
+        },
+        {
+          "summary": "Design round 11: Plans Free card, wider entry drawer, warm light paper, outlined options",
+          "details_markdown": "The Plans page starts with what comes free. The Books entry drawer is wider, with account codes inline and Reverse entry after the lines, and waiting bank lines show Book as a button. Rules and Import cards are stickers in their category or method colour, Payees offers Set category, light mode uses a warm paper tone, and short options are outlined tiles with a clean radio dot.",
+          "change_type": "user_feat",
+          "bump": "minor",
+          "stream": "user",
+          "style": "compact",
+          "provenance": {
+            "source_path": ".changeset/design-n11-plans-free-books.md",
+            "changeset_path": ".changeset/design-n11-plans-free-books.md",
+            "change_owner": {
+              "label": "@ifiokjr",
+              "url": "https://github.com/ifiokjr"
+            },
+            "review_request": {
+              "label": "PR #582",
+              "url": "https://github.com/openbudgetfun/openbudget/pull/582"
+            },
+            "introduced_commit": {
+              "label": "e6948c2",
+              "url": "https://github.com/openbudgetfun/openbudget/commit/e6948c254cfe014e4172678ee8a766f6b28e245d"
+            }
+          }
+        },
+        {
+          "summary": "Design round 12: widget example chart, full-width plans, Books chart on phone, danger button",
+          "details_markdown": "The empty widget preview shows a labelled example chart, plan cards take the full width on desktop, and a new schedule's amount is the big figure of its sheet. Books shows its monthly chart on phones, entry lines keep the account code beside the name, fines price stages stand on one baseline, and deleting an account starts with downloading your data and uses a drawn danger button. Headline labels lose the marker stroke, the More grid uses four columns, and empty-page previews are drawn stickers.",
+          "change_type": "user_feat",
+          "bump": "minor",
+          "stream": "user",
+          "style": "compact",
+          "provenance": {
+            "source_path": ".changeset/design-n12-widgets-plans-books.md",
+            "changeset_path": ".changeset/design-n12-widgets-plans-books.md",
+            "change_owner": {
+              "label": "@ifiokjr",
+              "url": "https://github.com/ifiokjr"
+            },
+            "review_request": {
+              "label": "PR #584",
+              "url": "https://github.com/openbudgetfun/openbudget/pull/584"
+            },
+            "introduced_commit": {
+              "label": "0d1a0d8",
+              "url": "https://github.com/openbudgetfun/openbudget/commit/0d1a0d8aea6c5be614637fc8994021b167932455"
+            }
+          }
+        },
+        {
+          "summary": "Design round 13: Plans, tax dates, invoices, entries and gallery previews",
+          "details_markdown": "- Plans: Free reads \"No charge\" and is marked as your plan. The chosen card shows its included usage. When nothing is on sale here, that notice comes first on wide screens.\n- Taxes: deadline cards are shorter, with the date beside the tags. The profile Save sits at the form's edge.\n- Invoices: the three steps run the full width under the first-invoice card and the sample invoice.\n- Books: the entry footer leaves out two zero totals.\n- Plan: Jump to a category groups categories under their plan groups.\n- Recurring: the amount is always large.\n- The gallery and dashboard previews fade out smoothly at the bottom.\n- The widget example uses one colour on a drawn baseline.\n- The budgets page keeps the delete link quiet.",
+          "change_type": "user_feat",
+          "bump": "minor",
+          "stream": "user",
+          "style": "expanded",
+          "provenance": {
+            "source_path": ".changeset/design-n13-plans-books-gallery.md",
+            "changeset_path": ".changeset/design-n13-plans-books-gallery.md",
+            "change_owner": {
+              "label": "@ifiokjr",
+              "url": "https://github.com/ifiokjr"
+            },
+            "review_request": {
+              "label": "PR #585",
+              "url": "https://github.com/openbudgetfun/openbudget/pull/585"
+            },
+            "introduced_commit": {
+              "label": "d2ee0b9",
+              "url": "https://github.com/openbudgetfun/openbudget/commit/d2ee0b9de7937d247af4d51ce205c49ce480d560"
+            }
+          }
+        },
+        {
+          "summary": "Design round 14: one input style, tax dates on the Plan, rules and previews",
+          "details_markdown": "- Every typed-in field is drawn as the same white box with a firm edge. This includes the entry account picker.\n- On a business budget, the wide Plan rail lists tax dates in the next 45 days.\n- Tax deadline countdown chips are filled, so they stand out on a card of the same colour.\n- Rules shows a \"Your rules\" section. With no rules yet, \"Add all\" is the main action.\n- Gallery and dashboard previews are taller, with a softer fade. The starter's progress label is shorter.\n- Phone empty-page cards set a small picture beside the words.\n- On phones, the dashboards Gallery button is a link.\n- On phones, Fines' \"Scan a letter\" stays inside the column.\n- The inline add-transaction Save is larger.",
+          "change_type": "user_feat",
+          "bump": "minor",
+          "stream": "user",
+          "style": "expanded",
+          "provenance": {
+            "source_path": ".changeset/design-n14-inputs-rules-tax-dates.md",
+            "changeset_path": ".changeset/design-n14-inputs-rules-tax-dates.md",
+            "change_owner": {
+              "label": "@ifiokjr",
+              "url": "https://github.com/ifiokjr"
+            },
+            "review_request": {
+              "label": "PR #586",
+              "url": "https://github.com/openbudgetfun/openbudget/pull/586"
+            },
+            "introduced_commit": {
+              "label": "6d768e0",
+              "url": "https://github.com/openbudgetfun/openbudget/commit/6d768e07535d56d128e79630667e1e5ac9d0492c"
+            }
+          }
+        },
+        {
+          "summary": "Plans compare side by side, Move all, and phone pictures for widget starters",
+          "details_markdown": "- Plans: a wide screen shows a table comparing Free, Plus and Private.\n- Move money: destinations sit under their plan groups, and \"Move all\" fills in the whole amount.\n- Dashboards: starters show their pictures on phones too.\n- Make a widget: the example chart leads the page on phones, and its figures no longer touch the title.\n- Register: categories are written in ink beside a mark in their colour.\n- Goals: the progress bar matches its percentage.\n- Transaction panel: Edit is the panel's main action.",
+          "change_type": "user_feat",
+          "bump": "minor",
+          "stream": "user",
+          "style": "expanded",
+          "provenance": {
+            "source_path": ".changeset/design-n15-plans-compare-move-all.md",
+            "changeset_path": ".changeset/design-n15-plans-compare-move-all.md",
+            "change_owner": {
+              "label": "@ifiokjr",
+              "url": "https://github.com/ifiokjr"
+            },
+            "review_request": {
+              "label": "PR #587",
+              "url": "https://github.com/openbudgetfun/openbudget/pull/587"
+            },
+            "introduced_commit": {
+              "label": "7e7727a",
+              "url": "https://github.com/openbudgetfun/openbudget/commit/7e7727af570cbb9991e96a3f663fdeda0fae1bb5"
+            }
+          }
+        },
+        {
+          "summary": "Drawn widget controls, a clearer Fines summary and stronger contrast",
+          "details_markdown": "- Widgets: buttons, dropdowns and dates get the app's drawn outline, and a primary button is lifted like the app's own.\n- Plans: where nothing is sold, each paid card says \"Not on sale here yet\" instead of a banner across the page.\n- Fines and fees: the summary leads with what was paid; how it is worked out opens on request.\n- Recurring: money coming in this month shows when it arrives.\n- Category panel: one primary action, assigning what the target needs or Quick budget.\n- Plan: categories without a target no longer add a \"No target\" line on phones.\n- Entries: why an entry cannot be posted yet sits above the buttons.\n- Buttons that cannot be pressed yet keep a tint of the brand colour.\n- Options to choose from have a visible outline, and the overspent red is darker so it reads on pink.\n- Not found offers one way back, to your budgets. Delete account puts its two buttons side by side.\n- Gallery: taller tabs, and the last one is called \"People you hid\".",
+          "change_type": "user_feat",
+          "bump": "minor",
+          "stream": "user",
+          "style": "expanded",
+          "provenance": {
+            "source_path": ".changeset/design-n16-n17-widgets-fines-contrast.md",
+            "changeset_path": ".changeset/design-n16-n17-widgets-fines-contrast.md",
+            "change_owner": {
+              "label": "@ifiokjr",
+              "url": "https://github.com/ifiokjr"
+            },
+            "review_request": {
+              "label": "PR #588",
+              "url": "https://github.com/openbudgetfun/openbudget/pull/588"
+            },
+            "introduced_commit": {
+              "label": "4fd2670",
+              "url": "https://github.com/openbudgetfun/openbudget/commit/4fd26700f59bd7950b3c3c55abbae822504cfa65"
+            }
+          }
+        },
+        {
+          "summary": "Payees as a table, denser register rows, and tidier phone screens",
+          "details_markdown": "- On a wide screen, Payees is a table with each payee's default category, the last 12 months' money out and in, how many payments, and when it was last used. On a phone, a payee without a default shows its year instead.\n- The register's rows are shorter on desktop, so more transactions fit on screen.\n- The transaction panel shows tax as its own field and flags as one row of colour swatches.\n- Your budgets gathers Archived budgets, Delete a budget, account deletion and Sign out into one row at the foot of the page.\n- On a phone, Plan fits Age of money, Breakdown and Month tools on one line, and its two alert chips on another; Jot offers two more examples.\n- Plainer Taxes copy, UK spelling for \"uncategorised\", \"Top-up\" on recurring top-ups, no empty Payee row on a schedule, a trophy for the footballer idea, and account deletion that says it removes the transactions too.\n- Gallery cards show each widget drawn with made-up figures, so you can see its look before opening it. Opening a card still lists what it can do before you add it.\n- Make a widget offers its ideas as full-width rows with an icon each, and shows a tall drawn card where the widget will appear.\n- Account settings puts password, your data and deletion on their own drawn cards, in two columns on a wide screen.\n- Text links line up with the text around them, and big headings leave room for letters like \"y\" on iPhone.\n- Dashboards with nothing on them yet show three of OpenBudget's own widgets, drawn, on a wide screen. Each opens in the gallery first.\n- Tax profile shows what your answers change beside the questions on a wide screen.\n- Plans marks the selected plan once, and payment buttons that cannot be used look switched off.\n- What if I bought… shows where its answer will appear, and the interest rate box says a typical rate is used when it is left empty.\n- Cut spending lines up its figures and shows a bar for each saving.\n- Gallery and starter cards each draw on their own colour, and the gallery's last tab is called \"Hidden authors\".\n- Cut spending bars fill with what was saved, so a cut to nothing reads as a full bar.\n- Deleting your account marks budgets that stay with other people differently from what is removed.\n- Net worth on the budgets page shows what is owed without a minus sign.\n- A book entry that cannot be posted yet looks switched off in dark mode too.",
+          "change_type": "user_feat",
+          "bump": "minor",
+          "stream": "user",
+          "style": "expanded",
+          "provenance": {
+            "source_path": ".changeset/design-n6-tables-and-phone.md",
+            "changeset_path": ".changeset/design-n6-tables-and-phone.md",
+            "change_owner": {
+              "label": "@ifiokjr",
+              "url": "https://github.com/ifiokjr"
+            },
+            "review_request": {
+              "label": "PR #577",
+              "url": "https://github.com/openbudgetfun/openbudget/pull/577"
+            },
+            "introduced_commit": {
+              "label": "a011a89",
+              "url": "https://github.com/openbudgetfun/openbudget/commit/a011a89f3ccce43bbb1c88586800df62aa6a3090"
+            }
+          }
+        },
+        {
+          "summary": "Goal cards with progress, a worked What-if example, and a net worth card",
+          "details_markdown": "- Goals shows each saved goal as a card with a progress bar, and a faint card before the first one.\n- What if I bought… opens on a wide screen with an example home already worked out against your own cash, and says so until you change a figure.\n- The budgets page puts net worth on a card with a bar of what is held against what is owed, and keeps Hide amounts beside New budget.\n- Sign-up and password reset titles fit on one line on a desktop; the reset page is now called \"Reset password\".\n- Adding a transaction on a phone shows one row of payees while the keypad is up, so the rows under them stay in view.\n- Taxes puts its setup on a card with the budget's country and filing type.\n- The Plan's credit card payments take less room, and bank line descriptions wrap instead of being cut off on a phone.\n- The widget pictures on gallery and starter cards switch their own controls off, so the Tab key moves from card to card.",
+          "change_type": "user_feat",
+          "bump": "minor",
+          "stream": "user",
+          "style": "expanded",
+          "provenance": {
+            "source_path": ".changeset/design-n8-goals-whatif-budgets.md",
+            "changeset_path": ".changeset/design-n8-goals-whatif-budgets.md",
+            "change_owner": {
+              "label": "@ifiokjr",
+              "url": "https://github.com/ifiokjr"
+            },
+            "review_request": {
+              "label": "PR #579",
+              "url": "https://github.com/openbudgetfun/openbudget/pull/579"
+            },
+            "introduced_commit": {
+              "label": "eb71448",
+              "url": "https://github.com/openbudgetfun/openbudget/commit/eb7144859773d6fdcdf22a8f1fe839a4cf6ff182"
+            }
+          }
+        },
+        {
+          "summary": "Gallery tabs as one control; Move sheet keypad folds away; quieter new entry form",
+          "details_markdown": "- The gallery's Browse, Yours and Hidden tabs sit in one segmented control, and \"People you hid\" is now \"Hidden\".\n- The page-not-found screen centres the mascot and the way back under the title.\n- The Move sheet is titled \"Move from …\". Its two fields share one label style, and on a phone the keypad stays folded until the amount is tapped or a destination is chosen, so more destinations show.\n- A new journal entry shows no faults before anything is typed, and the Post entry button no longer fades below a readable contrast.\n- Jot's palette and the light sheet dim carry the brand's ink.",
+          "change_type": "user_feat",
+          "bump": "minor",
+          "stream": "user",
+          "style": "expanded",
+          "provenance": {
+            "source_path": ".changeset/gallery-tabs-move-sheet-journal-calm.md",
+            "changeset_path": ".changeset/gallery-tabs-move-sheet-journal-calm.md",
+            "change_owner": {
+              "label": "@ifiokjr",
+              "url": "https://github.com/ifiokjr"
+            },
+            "review_request": {
+              "label": "PR #591",
+              "url": "https://github.com/openbudgetfun/openbudget/pull/591"
+            },
+            "introduced_commit": {
+              "label": "81a3833",
+              "url": "https://github.com/openbudgetfun/openbudget/commit/81a3833c535d6ea4d7ee4c84d6d7144cb05c0df9"
+            }
+          }
+        },
+        {
+          "summary": "The Money guide answers with widgets and buttons that fit",
+          "details_markdown": "- Ask the guide about your bills, a goal or what is left to spend, and it shows a widget for it, on the envelope or amount you named. It can also offer buttons that open the right screen.\n- Eight more ready-made widgets, twenty in all, and a widget's button can open any of seventeen screens.\n- Guide replies are shorter, show headings, lists and bold text properly, and the page moves to each new reply.\n- A busy AI service, or one that answers with nothing, is asked again before the guide gives up. When the widget builder is slow the guide says so instead of keeping you waiting.\n- Adding or keeping a widget takes you to it on its dashboard, and what you choose in a widget's settings stays while you use the app.\n- Money that was already in an account when you added it no longer counts as that month's income or spending in Reflect, widgets and \"Cost to be me\". The Ready to assign breakdown shows it on a line of its own.\n- A widget that adds or moves money asks which envelope it is for when nothing says so, rather than starting on the first one.\n- On a phone, a text box in a pop-up sheet is ready to type in after one tap, and its button works the first time.\n- Typing quickly into a box on a phone no longer mixes up the letters or digits, the guide's message box grows with what you write, and VoiceOver finds every part of a page you come back to.\n- Widgets: long sentences wrap, tiles side by side are one height, tick boxes suit dark mode, and every box has a clear outline.\n- On iPhone, a card in the gallery is as tall as what it says instead of filling many screens, and VoiceOver reads totals and rows of figures it used to pass over.\n- The guide never says a widget is there without showing it, and asked where something is, it answers in a sentence with a button that goes there.\n- Taxes opens in the iPhone, Android and desktop apps. It used to stop the app.\n- Accounts shows the new balances after you spend or move money with a widget, or on another device, whichever screen was open when it happened.\n- A page on iPhone that gets shorter, such as the guide after you choose a widget's settings, no longer leaves empty space below it.\n- A button that cannot be pressed yet looks pale in the iPhone, Android and desktop apps, as it already did in a browser, and a widget's settings say in words that an answer is missing.\n- While a sheet is open, VoiceOver on iPhone stays inside it.\n- Averages and comparisons in widgets start from the month the budget began, so a new budget's usual month is no longer too low.",
+          "change_type": "user_feat",
+          "bump": "minor",
+          "stream": "user",
+          "style": "expanded",
+          "provenance": {
+            "source_path": ".changeset/guide-shows-widgets.md",
+            "changeset_path": ".changeset/guide-shows-widgets.md",
+            "change_owner": {
+              "label": "@ifiokjr",
+              "url": "https://github.com/ifiokjr"
+            },
+            "review_request": {
+              "label": "PR #590",
+              "url": "https://github.com/openbudgetfun/openbudget/pull/590"
+            },
+            "introduced_commit": {
+              "label": "349a04a",
+              "url": "https://github.com/openbudgetfun/openbudget/commit/349a04abf6419d0dabb9a1bc6c9591c7b091adf7"
+            }
+          }
+        },
+        {
+          "summary": "Jot shows where the month went on a phone; payees take a suggested category",
+          "details_markdown": "On a phone, an empty Jot lists the categories with the most spending this month. A tap writes the category's name, and the amount comes next. On Payees, a payee whose spending went to one category shows that category as a chip, and one press makes it the default.",
+          "change_type": "user_feat",
+          "bump": "minor",
+          "stream": "user",
+          "style": "compact",
+          "provenance": {
+            "source_path": ".changeset/jot-phone-payee-suggestions.md",
+            "changeset_path": ".changeset/jot-phone-payee-suggestions.md",
+            "change_owner": {
+              "label": "@ifiokjr",
+              "url": "https://github.com/ifiokjr"
+            },
+            "review_request": {
+              "label": "PR #589",
+              "url": "https://github.com/openbudgetfun/openbudget/pull/589"
+            },
+            "introduced_commit": {
+              "label": "76a2b98",
+              "url": "https://github.com/openbudgetfun/openbudget/commit/76a2b98a2f6bb4654aebf7f233ae2979bec90b75"
+            }
+          }
+        },
+        {
+          "summary": "Welcome headline on two lines, with a changing currency code",
+          "details_markdown": "\"Give your GBP a job.\" The code is bold, and a blinking cursor deletes it and types the next a few times, picked at random but weighted toward the visitor's own currency and the instance's (`OPENBUDGET_INSTANCE_CURRENCY`, GBP by default), with USD, EUR, BTC, ETH, SOL and others in the mix, then settles on the visitor's own. It stays still for people who ask for less motion.",
+          "change_type": "user_feat",
+          "bump": "minor",
+          "stream": "user",
+          "style": "compact",
+          "provenance": {
+            "source_path": ".changeset/welcome-currency-codes.md",
+            "changeset_path": ".changeset/welcome-currency-codes.md",
+            "change_owner": {
+              "label": "@ifiokjr",
+              "url": "https://github.com/ifiokjr"
+            },
+            "review_request": {
+              "label": "PR #589",
+              "url": "https://github.com/openbudgetfun/openbudget/pull/589"
+            },
+            "introduced_commit": {
+              "label": "76a2b98",
+              "url": "https://github.com/openbudgetfun/openbudget/commit/76a2b98a2f6bb4654aebf7f233ae2979bec90b75"
+            }
+          }
+        },
+        {
+          "summary": "What-if: cash rows that add up, exact rates, and where the payments go",
+          "details_markdown": "The home what-if lists the deposit, stamp duty and other fees separately, so \"Cash needed on the day\" is their sum. Rates show to the hundredth. A stacked chart shows, year by year, how much of the payments repays the loan and how much is interest, with the fixed-rate years flagged.",
+          "change_type": "user_feat",
+          "bump": "minor",
+          "stream": "user",
+          "style": "compact",
+          "provenance": {
+            "source_path": ".changeset/what-if-payments-chart.md",
+            "changeset_path": ".changeset/what-if-payments-chart.md",
+            "change_owner": {
+              "label": "@ifiokjr",
+              "url": "https://github.com/ifiokjr"
+            },
+            "review_request": {
+              "label": "PR #589",
+              "url": "https://github.com/openbudgetfun/openbudget/pull/589"
+            },
+            "introduced_commit": {
+              "label": "76a2b98",
+              "url": "https://github.com/openbudgetfun/openbudget/commit/76a2b98a2f6bb4654aebf7f233ae2979bec90b75"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "title": "Improved",
+      "collapsed": false,
+      "entries": [
+        {
+          "summary": "Wake Nest when the iPhone and Android apps open",
+          "details_markdown": "The phone apps now open on Nest asleep on plum. Nest wakes, tosses the gold coin and catches it, the OpenBudget name lands beneath it and the app opens out from behind. The splash plays while the app loads, and it stays still when you ask your phone for less motion.\n\nThe app icon is the same plum tile with a larger Nest on iPhone, Android and Mac, and Android's themed icon uses the one-colour mark. Inside the app, the logo now stands beside the OpenBudget name in its own lettering on the welcome screen, in the sidebar and above your budgets, stays crisp at small sizes, and also appears while the app opens, on Plus, on a new budget and on pages that aren't found.",
+          "change_type": "user_improve",
+          "bump": "patch",
+          "stream": "user",
+          "style": "expanded",
+          "provenance": {
+            "source_path": ".changeset/animated-splash.md",
+            "changeset_path": ".changeset/animated-splash.md",
+            "change_owner": {
+              "label": "@ifiokjr",
+              "url": "https://github.com/ifiokjr"
+            },
+            "review_request": {
+              "label": "PR #573",
+              "url": "https://github.com/openbudgetfun/openbudget/pull/573"
+            },
+            "introduced_commit": {
+              "label": "88765e8",
+              "url": "https://github.com/openbudgetfun/openbudget/commit/88765e81acc096c0166124657dd3d2dc7475a6dc"
+            }
+          }
+        },
+        {
+          "summary": "See Nest on every screen of your budget",
+          "details_markdown": "The logo now stands beside your budget's name at the top of the phone app, and at the top of the narrow menu on tablets. The sidebar gives it more room, and the colours of the budget switcher and the section you are in stay inside their hand-drawn edges.",
+          "change_type": "user_improve",
+          "bump": "patch",
+          "stream": "user",
+          "style": "compact",
+          "provenance": {
+            "source_path": ".changeset/logo-in-the-app-bar.md",
+            "changeset_path": ".changeset/logo-in-the-app-bar.md",
+            "change_owner": {
+              "label": "@ifiokjr",
+              "url": "https://github.com/ifiokjr"
+            },
+            "review_request": {
+              "label": "PR #581",
+              "url": "https://github.com/openbudgetfun/openbudget/pull/581"
+            },
+            "introduced_commit": {
+              "label": "1bd2c85",
+              "url": "https://github.com/openbudgetfun/openbudget/commit/1bd2c8595c67b31b529c27da9a9aa4ec4caebab9"
+            }
+          }
+        },
+        {
+          "summary": "See the full logo when you sign in",
+          "details_markdown": "Signing in, creating an account, resetting your password, joining a budget and connecting an AI app now open with Nest and the OpenBudget name together, as the welcome screen does. Nest is a little larger in the phone's top bar, and the sidebar logo lines up with the budget switcher.",
+          "change_type": "user_improve",
+          "bump": "patch",
+          "stream": "user",
+          "style": "compact",
+          "provenance": {
+            "source_path": ".changeset/logo-on-sign-in.md",
+            "changeset_path": ".changeset/logo-on-sign-in.md",
+            "change_owner": {
+              "label": "@ifiokjr",
+              "url": "https://github.com/ifiokjr"
+            },
+            "review_request": {
+              "label": "PR #583",
+              "url": "https://github.com/openbudgetfun/openbudget/pull/583"
+            },
+            "introduced_commit": {
+              "label": "f5065b5",
+              "url": "https://github.com/openbudgetfun/openbudget/commit/f5065b5a3ce38aa11456476cb08812fbeaa2d60e"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "title": "Fixed",
+      "collapsed": false,
+      "entries": [
+        {
+          "summary": "Boxed text fields, a fixed budgets page, calmer tax dates and clearer gallery previews",
+          "details_markdown": "- Every labelled text field is now a white box with a firm edge, so places to type stand out on coloured cards.\n- The budgets page no longer draws its footer links over the first budget; the net worth card is a normal-height row.\n- Tax deadline cards are coloured by how soon they are due, and the profit card spans the column.\n- Gallery and starter previews fade out at the foot instead of cutting controls in half, and sample figures differ from one field to the next.\n- Plans says once that nothing is on sale here instead of showing switched-off ways to pay.\n- Adding money spent suggests the payees it usually goes to, not the employer that pays in.\n- Goal cards lead with the share saved and offer \"Assign money\", which opens the goal's envelope on the plan.\n- Fine price steps read as a bar chart, and the side card says no fines were paid rather than found.\n- On phones, Dashboards lists the starter widgets, and What if I bought… opens on a worked example with the monthly payment above the form.\n- The sample invoice shows its full drawn edge.",
+          "change_type": "user_fix",
+          "bump": "patch",
+          "stream": "user",
+          "style": "expanded",
+          "provenance": {
+            "source_path": ".changeset/design-n9-fields-budgets-taxes.md",
+            "changeset_path": ".changeset/design-n9-fields-budgets-taxes.md",
+            "change_owner": {
+              "label": "@ifiokjr",
+              "url": "https://github.com/ifiokjr"
+            },
+            "review_request": {
+              "label": "PR #580",
+              "url": "https://github.com/openbudgetfun/openbudget/pull/580"
+            },
+            "introduced_commit": {
+              "label": "fe734d8",
+              "url": "https://github.com/openbudgetfun/openbudget/commit/fe734d8add4edeebaaf4c81d0cee8b23ba2c6f71"
+            }
+          }
+        },
+        {
+          "summary": "\"What if I bought…\" opens in the iPhone app, and the guide reads amounts right",
+          "details_markdown": "- \"What if I bought…\" opens in the iPhone, Android and desktop apps. Its chart of payments used to stop the app.\n- The guide is given every amount written out, so it can no longer read pence as pounds. Its usual month and its widgets' are now the same: the average of the full months since the budget began.\n- Months in widgets start with the first payment, not with the balance an account held when you added it, and a date in a table stays on one line.\n- Tax dates on a phone are as tall as what they say.\n- A widget's buttons have no coloured edge outside their outline.\n- The goal tracker asks how much you would like in an envelope that has no goal, where it used to assume £1,000.\n- The chart of a long loan names every fifth year under its bars.\n- In the gallery, the samples of \"No-spend streak\", \"Net worth\" and \"Biggest payments\" hang together.\n- A widget made for a dashboard that is full goes to the next one with room, and the app says so. It used to be kept without a word.\n- A chart of 31 days leaves out its last date where one bar is too narrow for it, which an iPhone wrote one letter to a line.",
+          "change_type": "user_fix",
+          "bump": "patch",
+          "stream": "user",
+          "style": "expanded",
+          "provenance": {
+            "source_path": ".changeset/guide-amounts-what-if-iphone.md",
+            "changeset_path": ".changeset/guide-amounts-what-if-iphone.md",
+            "change_owner": {
+              "label": "@ifiokjr",
+              "url": "https://github.com/ifiokjr"
+            },
+            "review_request": {
+              "label": "PR #592",
+              "url": "https://github.com/openbudgetfun/openbudget/pull/592"
+            },
+            "introduced_commit": {
+              "label": "94d5aee",
+              "url": "https://github.com/openbudgetfun/openbudget/commit/94d5aee6ef37e5bcb2c409101c80be7b6a641982"
+            }
+          }
+        },
+        {
+          "summary": "A usual month is the same in the guide and its widget",
+          "details_markdown": "- The guide's spending summary gives what the full months and this month so far came to beside the totals, and asks for six months when the question is what is usual, as its widgets do.\n- A widget can write only the day of the month under a chart. A request for \"1 to 31 under each bar\" used to run out of time.",
+          "change_type": "user_fix",
+          "bump": "patch",
+          "stream": "user",
+          "style": "expanded",
+          "provenance": {
+            "source_path": ".changeset/guide-usual-month.md",
+            "changeset_path": ".changeset/guide-usual-month.md",
+            "change_owner": {
+              "label": "@ifiokjr",
+              "url": "https://github.com/ifiokjr"
+            },
+            "review_request": {
+              "label": "PR #593",
+              "url": "https://github.com/openbudgetfun/openbudget/pull/593"
+            },
+            "introduced_commit": {
+              "label": "4ff8ae8",
+              "url": "https://github.com/openbudgetfun/openbudget/commit/4ff8ae855dae562aae39230b0c4bf21bccb1a3b5"
+            }
+          }
+        },
+        {
+          "summary": "Full dashboards stay on screen in the apps",
+          "details_markdown": "- Saying yes to a button on a dashboard with many widgets saved the change and then emptied the window, on a Mac and on a phone. The dashboard now stays and shows the new figures.\n- On a Mac, text and the cursor sit in the middle of a one-line box, and the password menu opens below its box.\n- Sliders and the hints in text boxes follow the app's own light or dark setting on a Mac and an iPhone.\n- What if says when the form has changed since its answer was worked out.\n- Back from the gallery, or from changing a widget, opens the dashboard it was opened from.\n- A widget that comes with OpenBudget can be shared once it has been changed.",
+          "change_type": "user_fix",
+          "bump": "patch",
+          "stream": "user",
+          "style": "expanded",
+          "provenance": {
+            "source_path": ".changeset/mac-and-full-dashboards.md",
+            "changeset_path": ".changeset/mac-and-full-dashboards.md",
+            "change_owner": {
+              "label": "@ifiokjr",
+              "url": "https://github.com/ifiokjr"
+            },
+            "review_request": {
+              "label": "PR #594",
+              "url": "https://github.com/openbudgetfun/openbudget/pull/594"
+            },
+            "introduced_commit": {
+              "label": "59108d1",
+              "url": "https://github.com/openbudgetfun/openbudget/commit/59108d152618f9d0906bee5607a5bfdcfaf586d5"
+            }
+          }
+        }
+      ]
+    }
+  ]
+}
