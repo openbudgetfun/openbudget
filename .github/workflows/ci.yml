@@ -136,6 +136,11 @@ jobs:
     env:
       # A compiler warning in any workspace crate fails the job.
       CARGO_BUILD_WARNINGS: deny
+      # Keep the cached dev/test artifacts small; no test depends on debug
+      # info or on backtrace line numbers.
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
     steps:
       - uses: actions/checkout@v4
 
@@ -143,6 +148,9 @@ jobs:
         run: echo "RUSTUP_TOOLCHAIN=$(rustup show active-toolchain | awk '{print $1}')" >> "$GITHUB_ENV"
 
       - uses: Swatinem/rust-cache@v2
+        with:
+          # Only main publishes a cache other branches and PRs can restore.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: test portable & domain crates
         run: |
@@ -207,6 +215,9 @@ jobs:
         run: echo "RUSTUP_TOOLCHAIN=$(rustup show active-toolchain | awk '{print $1}')" >> "$GITHUB_ENV"
 
       - uses: Swatinem/rust-cache@v2
+        with:
+          # Only main publishes a cache other branches and PRs can restore.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: build release WASM bundle & stripped server binary
         run: |
