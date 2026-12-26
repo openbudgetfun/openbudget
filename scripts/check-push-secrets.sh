@@ -2,26 +2,35 @@
 # Scan only the commits being pushed to the actual destination with gitleaks.
 set -euo pipefail
 
-gitleaks="gitleaks"
+gitleaks="${GITLEAKS_BIN:-gitleaks}"
 remote_name="${PRE_COMMIT_REMOTE_NAME:-}"
 remote_url="${PRE_COMMIT_REMOTE_URL:-}"
-destination_refs=()
+destination_oids=()
+destination_oids_loaded=0
+destination_oids_known=0
 
+# The hook wrapper may pass the gitleaks binary before Git's pre-push arguments.
 if [ "$#" -gt 0 ]; then
-	first="$1"
-	if [[ "$first" == */* || "$first" == "gitleaks" || -x "$first" ]] ||
-		{ [ "$#" -eq 1 ] && command -v -- "$first" >/dev/null 2>&1; }; then
-		gitleaks="$first"
-		shift
-	fi
+	case "$1" in
+	gitleaks | */*)
+		if [ "$#" -ne 2 ]; then
+			gitleaks="$1"
+			shift
+		fi
+		;;
+	esac
 fi
-if [ -z "$remote_name" ] && [ "$#" -gt 0 ]; then
+if [ "$#" -gt 0 ]; then
 	remote_name="$1"
 	shift
 fi
-if [ -z "$remote_url" ] && [ "$#" -gt 0 ]; then
+if [ "$#" -gt 0 ]; then
 	remote_url="$1"
 	shift
+fi
+if [ "$#" -gt 0 ]; then
+	echo "secrets:push: unexpected argument: $1" >&2
+	exit 1
 fi
 
 cd "$(git rev-parse --show-toplevel)"
@@ -38,32 +47,55 @@ resolve_commit() {
 	git rev-parse --verify --quiet "${oid}^{commit}" 2>/dev/null
 }
 
-destination_is_actual() {
-	[ -n "$remote_name" ] || return 1
-	git remote get-url "$remote_name" >/dev/null 2>&1 || return 1
+actual_destination_url() {
 	if [ -n "$remote_url" ]; then
-		local candidate
-		while IFS= read -r candidate; do
-			if [ "$remote_url" = "$candidate" ]; then
-				return 0
-			fi
-		done < <(
-			git remote get-url --all --push "$remote_name" 2>/dev/null || true
-			git remote get-url --all "$remote_name" 2>/dev/null || true
-		)
-		return 1
+		printf '%s\n' "$remote_url"
+		return 0
 	fi
-	return 0
+	if [ -n "$remote_name" ]; then
+		local push_url
+		if push_url="$(git remote get-url --push "$remote_name" 2>/dev/null)"; then
+			printf '%s\n' "$push_url"
+			return 0
+		fi
+	fi
+	return 1
 }
 
-load_destination_refs() {
-	destination_refs=()
-	destination_is_actual || return 0
-	local ref
-	while IFS= read -r ref; do
-		[ -n "$ref" ] || continue
-		destination_refs+=("^${ref}")
-	done < <(git for-each-ref --format='%(refname)' "refs/remotes/${remote_name}/" 2>/dev/null || true)
+run_bounded_ls_remote() {
+	local url="$1"
+	if command -v timeout >/dev/null 2>&1; then
+		GIT_TERMINAL_PROMPT=0 timeout 10 git ls-remote --refs -- "$url"
+	elif command -v gtimeout >/dev/null 2>&1; then
+		GIT_TERMINAL_PROMPT=0 gtimeout 10 git ls-remote --refs -- "$url"
+	else
+		return 1
+	fi
+}
+
+load_destination_oids() {
+	if [ "$destination_oids_loaded" -eq 1 ]; then
+		return 0
+	fi
+	destination_oids_loaded=1
+	local url
+	if ! url="$(actual_destination_url)"; then
+		echo "secrets:push: destination URL is unavailable; scanning conservatively." >&2
+		return 0
+	fi
+	local output
+	if ! output="$(run_bounded_ls_remote "$url" 2>/dev/null)"; then
+		echo "secrets:push: cannot query destination $url; scanning conservatively." >&2
+		return 0
+	fi
+	destination_oids_known=1
+	local oid ref commit
+	while read -r oid ref; do
+		[ -n "$oid" ] && [ -n "$ref" ] || continue
+		if commit="$(resolve_commit "$oid")"; then
+			destination_oids+=("^$commit")
+		fi
+	done <<<"$output"
 }
 
 scan_revisions() {
@@ -87,11 +119,31 @@ scan_revisions() {
 scan_new_ref() {
 	local description="$1"
 	local local_commit="$2"
-	if [ "${#destination_refs[@]}" -gt 0 ]; then
-		local -a rev_args=("$local_commit" "${destination_refs[@]}")
-		scan_revisions "$description" "${rev_args[@]}"
+	load_destination_oids
+	local -a rev_args=("$local_commit")
+	if [ "$destination_oids_known" -eq 1 ]; then
+		if [ "${#destination_oids[@]}" -gt 0 ]; then
+			rev_args+=("${destination_oids[@]}")
+		fi
 	else
-		echo "secrets:push: destination history for $description is unknown locally; scanning full history at $local_commit." >&2
+		echo "secrets:push: destination history for $description is unknown; scanning full history at $local_commit." >&2
+	fi
+	scan_revisions "$description" "${rev_args[@]}"
+}
+
+scan_update() {
+	local description="$1"
+	local old_oid="$2"
+	local local_commit="$3"
+	local old_commit
+	if old_commit="$(resolve_commit "$old_oid")"; then
+		if [ "$old_commit" = "$local_commit" ]; then
+			echo "secrets:push: no new commits to scan for $description."
+			return 0
+		fi
+		scan_revisions "$description" "${old_commit}..${local_commit}"
+	else
+		echo "secrets:push: old commit $old_oid for $description is unavailable locally; scanning full history at $local_commit." >&2
 		scan_revisions "$description" "$local_commit"
 	fi
 }
@@ -114,27 +166,10 @@ scan_ref() {
 	fi
 
 	if [ -z "$remote_sha" ] || is_zero_oid "$remote_sha"; then
-		if ! scan_new_ref "new ref $remote_ref" "$local_commit"; then
-			return 1
-		fi
-		return 0
+		scan_new_ref "new ref $remote_ref" "$local_commit"
+		return $?
 	fi
-
-	local remote_commit
-	if remote_commit="$(resolve_commit "$remote_sha")"; then
-		if [ "$remote_commit" = "$local_commit" ]; then
-			echo "secrets:push: no new commits to scan for $remote_ref."
-			return 0
-		fi
-		if ! scan_revisions "$remote_ref" "${remote_commit}..${local_commit}"; then
-			return 1
-		fi
-	else
-		echo "secrets:push: remote commit $remote_sha for $remote_ref is unavailable locally; scanning full history at $local_commit." >&2
-		if ! scan_revisions "$remote_ref" "$local_commit"; then
-			return 1
-		fi
-	fi
+	scan_update "ref $remote_ref" "$remote_sha" "$local_commit"
 }
 
 scan_env_ref() {
@@ -144,38 +179,17 @@ scan_env_ref() {
 		echo "secrets:push: malformed pre-push destination ref: ${to:-<empty>}" >&2
 		return 1
 	fi
-
 	local local_commit
 	if ! local_commit="$(resolve_commit "$to")"; then
 		echo "secrets:push: cannot resolve $to to a commit; refusing to skip secret scan." >&2
 		return 1
 	fi
-
 	if [ -z "$from" ] || is_zero_oid "$from"; then
-		if ! scan_new_ref "new ref $to" "$local_commit"; then
-			return 1
-		fi
-		return 0
+		scan_new_ref "new ref $to" "$local_commit"
+		return $?
 	fi
-
-	local from_commit
-	if from_commit="$(resolve_commit "$from")"; then
-		if [ "$from_commit" = "$local_commit" ]; then
-			echo "secrets:push: no new commits to scan for $to."
-			return 0
-		fi
-		if ! scan_revisions "$from..$to" "${from_commit}..${local_commit}"; then
-			return 1
-		fi
-	else
-		echo "secrets:push: remote commit $from is unavailable locally; scanning full history at $local_commit." >&2
-		if ! scan_revisions "$to" "$local_commit"; then
-			return 1
-		fi
-	fi
+	scan_update "ref $to" "$from" "$local_commit"
 }
-
-load_destination_refs
 
 status=0
 saw_ref=0

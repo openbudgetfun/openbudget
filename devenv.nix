@@ -9,6 +9,12 @@
 let
   isCI = builtins.getEnv "CI" != "";
   extra = inputs.ifiokjr-nixpkgs.packages.${pkgs.stdenv.hostPlatform.system};
+  secretsPushHook = pkgs.writeShellScript "secrets-push-hook" ''
+    set -euo pipefail
+    root="$(${pkgs.gitMinimal}/bin/git rev-parse --show-toplevel)"
+    export GITLEAKS_BIN=${pkgs.gitleaks}/bin/gitleaks
+    exec ${pkgs.bash}/bin/bash "$root/scripts/check-push-secrets.sh" "$@"
+  '';
 in
 {
   packages =
@@ -54,15 +60,21 @@ in
         stages = [ "pre-commit" ];
       };
 
-      "secrets:push" = {
-        enable = true;
-        name = "secrets:push";
-        description = "Scan commits being pushed for leaked secrets with gitleaks.";
-        entry = "${pkgs.bash}/bin/bash scripts/check-push-secrets.sh ${pkgs.gitleaks}/bin/gitleaks";
-        pass_filenames = false;
-        stages = [ "pre-push" ];
-      };
     };
+  };
+
+  tasks."devenv:secrets-push-hook" = {
+    exec = ''
+      set -euo pipefail
+      if ! hooks_dir="$(${pkgs.gitMinimal}/bin/git rev-parse --path-format=absolute --git-path hooks 2>/dev/null)"; then
+        exit 0
+      fi
+      mkdir -p "$hooks_dir"
+      rm -f "$hooks_dir/pre-push"
+      ${pkgs.coreutils}/bin/install -m 0755 ${secretsPushHook} "$hooks_dir/pre-push"
+    '';
+    after = [ "devenv:git-hooks:install" ];
+    before = [ "devenv:enterShell" ];
   };
 
   services = {
