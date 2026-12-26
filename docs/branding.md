@@ -8,15 +8,15 @@ Nest is the OpenBudget squirrel. The curved orange tail wraps around a gold coin
 
 Choose one mark per placement. Keep both appearances in the same layout slot. Native views must render a single drawing because they can lay out both copies of a pair hidden with browser CSS. When the product name is already visible, make the logo decorative. Give a standalone home link the accessible name “OpenBudget home”.
 
-| File | Use |
-| --- | --- |
-| `brand/mark.svg` | Full-colour mark on light surfaces. |
-| `brand/mark-night.svg` | Brighter tail and outer fur for dark surfaces. |
-| `brand/mark-mono.svg` | One ink with the eyes, coin and tail knocked out. |
-| `brand/mark-small.svg` | Simplified favicon with heavier eyelids. |
-| `brand/lockup.svg` | Nest beside the OpenBudget wordmark in Skribble Black. |
-| `brand/lockup-night.svg` | Night mark and chalk wordmark. |
-| `brand/lockup-mono.svg` | One-colour lockup. |
+| File                     | Use                                                    |
+| ------------------------ | ------------------------------------------------------ |
+| `brand/mark.svg`         | Full-colour mark on light surfaces.                    |
+| `brand/mark-night.svg`   | Brighter tail and outer fur for dark surfaces.         |
+| `brand/mark-mono.svg`    | One ink with the eyes, coin and tail knocked out.      |
+| `brand/mark-small.svg`   | Simplified favicon with heavier eyelids.               |
+| `brand/lockup.svg`       | Nest beside the OpenBudget wordmark in Skribble Black. |
+| `brand/lockup-night.svg` | Night mark and chalk wordmark.                         |
+| `brand/lockup-mono.svg`  | One-colour lockup.                                     |
 
 The public site embeds the lockups from `brand/` and copies the small mark as its favicon. Keep `assets/mark-small.svg` identical for the app.
 
@@ -43,21 +43,21 @@ Nest uses orange fur `#FF752C`, a gold coin `#FFBE00`, cream cheeks `#FFF0C6` an
 
 The application palette lives in `openbudget_kit_app/src/theme.rs`. The following print colours are for the public website in `crates/site/public/styles.css`.
 
-| Role                  | Day                           | Night     | Notes                                                |
-| --------------------- | ----------------------------- | --------- | ---------------------------------------------------- |
-| Page                  | `#FFF4DE`                     | `#140F26` | Sunny cream; deep violet stock at night.             |
-| Sheet                 | `#FFFFFF`                     | `#1F1838` | Cards, fields and bars.                              |
-| Ink                   | `#1A1233`                     | `#FFF6E5` | Every outline, figure and word.                      |
-| Muted ink             | `#5B4F7A`                     | `#C0B6DD` | Secondary text, still AA on page and sheet.          |
-| Hot pink (action)     | `#FF3D8B`                     | `#FF5C9E` | Primary stickers and actions. Carries ink.          |
-| Pink text (brand)     | `#B8005A`                     | `#FF8DBA` | Pink that reads as text.                             |
-| Teal (overprint)      | `#00C2A8`                     | `#1FE0C4` | The off-register second ink.                         |
-| Sunflower             | `#FFC400`                     | `#FFC400` | Highlighter and wax seals. Carries ink.              |
-| Cobalt (review)       | `#2F45E0`                     | `#9FB2FF` | Review tone and focus rings.                         |
-| Sky, tangerine, lilac | `#5C8DFF` `#FF7A1F` `#A77BFF` |           | Extra spot inks for charts and badges.               |
-| Funded                | `#0A7040`                     | `#5FE3A0` | With wash `#C2F5D5` / `#10402B`.                     |
-| Overspent             | `#BA1E15`                     | `#FF8C7A` | With wash `#FFD6CC` / `#4A1B17`.                     |
-| Underfunded           | `#8A5000`                     | `#FFC94D` | With wash `#FFE58A` / `#43320A`.                     |
+| Role                  | Day                           | Night     | Notes                                       |
+| --------------------- | ----------------------------- | --------- | ------------------------------------------- |
+| Page                  | `#FFF4DE`                     | `#140F26` | Sunny cream; deep violet stock at night.    |
+| Sheet                 | `#FFFFFF`                     | `#1F1838` | Cards, fields and bars.                     |
+| Ink                   | `#1A1233`                     | `#FFF6E5` | Every outline, figure and word.             |
+| Muted ink             | `#5B4F7A`                     | `#C0B6DD` | Secondary text, still AA on page and sheet. |
+| Hot pink (action)     | `#FF3D8B`                     | `#FF5C9E` | Primary stickers and actions. Carries ink.  |
+| Pink text (brand)     | `#B8005A`                     | `#FF8DBA` | Pink that reads as text.                    |
+| Teal (overprint)      | `#00C2A8`                     | `#1FE0C4` | The off-register second ink.                |
+| Sunflower             | `#FFC400`                     | `#FFC400` | Highlighter and wax seals. Carries ink.     |
+| Cobalt (review)       | `#2F45E0`                     | `#9FB2FF` | Review tone and focus rings.                |
+| Sky, tangerine, lilac | `#5C8DFF` `#FF7A1F` `#A77BFF` |           | Extra spot inks for charts and badges.      |
+| Funded                | `#0A7040`                     | `#5FE3A0` | With wash `#C2F5D5` / `#10402B`.            |
+| Overspent             | `#BA1E15`                     | `#FF8C7A` | With wash `#FFD6CC` / `#4A1B17`.            |
+| Underfunded           | `#8A5000`                     | `#FFC94D` | With wash `#FFE58A` / `#43320A`.            |
 
 The six spot inks (pink, teal, sunflower, sky or cobalt, tangerine, lilac) are the chart and badge series, in that order; each carries the action label at AA.
 
@@ -82,12 +82,12 @@ Flourishes are decoration on a screen that is already complete at rest. Every on
 
 App icons use `[app.icons]` in `leptoskit.toml` and sit on the opaque plum night tile `#1A1530` on phones, tablets, Macs and saved web pages, so the app looks the same wherever it is installed.
 
-| File | Use |
-| --- | --- |
-| `brand/app-icon-ios.svg` | Full-bleed tile for iOS, the store icons and the web app's touch icon. The night mark spans 76% of the tile. |
-| `brand/app-icon-macos.svg` | The 824pt macOS squircle with its shadow and the same proportions. |
-| `brand/app-icon-android.svg` | The adaptive icon's foreground over plum. The mark spans 84% of the launcher's circle. |
-| `brand/app-icon-android-mono.svg` | The one-colour mark with the same margins, for themed icons. |
+| File                              | Use                                                                                                          |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `brand/app-icon-ios.svg`          | Full-bleed tile for iOS, the store icons and the web app's touch icon. The night mark spans 76% of the tile. |
+| `brand/app-icon-macos.svg`        | The 824pt macOS squircle with its shadow and the same proportions.                                           |
+| `brand/app-icon-android.svg`      | The adaptive icon's foreground over plum. The mark spans 84% of the launcher's circle.                       |
+| `brand/app-icon-android-mono.svg` | The one-colour mark with the same margins, for themed icons.                                                 |
 
 Android 13 and later take the themed icon from `android/app/src/main/res/mipmap-anydpi-v33/ic_launcher.xml`, because LeptosKit 0.5.1 leaves the one-colour layer out of the icon it generates.
 

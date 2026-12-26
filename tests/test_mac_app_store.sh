@@ -6,7 +6,10 @@ wf="$root/.github/workflows/mac-app-store.yml"
 tmp="$(mktemp -d)"
 tmp="$(cd "$tmp" && pwd -P)"
 trap 'rm -rf "$tmp"' EXIT
-fail() { echo "FAIL: $*" >&2; exit 1; }
+fail() {
+	echo "FAIL: $*" >&2
+	exit 1
+}
 digest() { shasum -a 256 "$@" | awk '{print $1}'; }
 for required in 'workflow_run:' "vars.MAC_APP_STORE_ENABLED == 'true'" "github.event.workflow_run.path == '.github/workflows/release.yml'" \
 	"needs.preflight.outputs.release == 'true'" 'environment: mac-app-store' 'environment: mac-app-review' \
@@ -15,7 +18,7 @@ for required in 'workflow_run:' "vars.MAC_APP_STORE_ENABLED == 'true'" "github.e
 	grep -Fq "$required" "$wf" || fail "missing $required"
 done
 [[ $(grep -c 'bash scripts/release-gate.sh macos' "$wf") == 3 && $(grep -c 'persist-credentials: false' "$wf") == 3 &&
-	$(grep -c 'secrets.OP_SERVICE_ACCOUNT_TOKEN' "$wf") == 2 ]] || fail "workflow boundary"
+$(grep -c 'secrets.OP_SERVICE_ACCOUNT_TOKEN' "$wf") == 2 ]] || fail "workflow boundary"
 if grep -Eq 'workflow_dispatch|^  (push|release|pull_request):|upload-artifact|download-artifact|: write|publish macos' "$wf"; then
 	fail "unexpected trigger, public handoff or permissions"
 fi
@@ -248,7 +251,10 @@ run() {
 	if grep -Eq 'RAW_(LK|MONO)_SECRET|synthetic-token|mock-private-key|mock-issuer|mock-key-id' "$tmp/log" "$tmp/argv"; then
 		fail "secret or raw tool output in logs or argv"
 	fi
-	[[ $outcome == "$status" ]] || { cat "$tmp/log" >&2; fail "$phase expected $status, got $outcome"; }
+	[[ $outcome == "$status" ]] || {
+		cat "$tmp/log" >&2
+		fail "$phase expected $status, got $outcome"
+	}
 	[[ -z $(ls -A "$RUNNER_TEMP") ]] || fail "temporary signing data survived"
 }
 approved() {

@@ -2,7 +2,10 @@
 # Private Mac App Store builds and App Review. No Developer ID distribution.
 set -euo pipefail
 umask 077
-die() { printf 'Mac App Store: %s\n' "$*" >&2; exit 1; }
+die() {
+	printf 'Mac App Store: %s\n' "$*" >&2
+	exit 1
+}
 phase="${1:?expected prepare, package, preflight or submit}"
 token="${OP_SERVICE_ACCOUNT_TOKEN:-}"
 export -n token
@@ -266,10 +269,13 @@ review() {
 			)
 			exec "$@"
 		' mac-review "$slot" "$mode" "$identity" "$lk" "${args[@]}" >/dev/null 2>&1 || {
-			absent "$attempt" && die "credentials or preparation failed before upload"
-			die "review outcome uncertain, only resume is allowed"
-		}
-	( set -C; printf '%s\n' "$identity" >"$slot/submitted" )
+		absent "$attempt" && die "credentials or preparation failed before upload"
+		die "review outcome uncertain, only resume is allowed"
+	}
+	(
+		set -C
+		printf '%s\n' "$identity" >"$slot/submitted"
+	)
 	echo "Submitted for Mac App Review with manual public release."
 }
 

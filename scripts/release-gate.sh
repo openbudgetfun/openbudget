@@ -47,7 +47,7 @@ fi
 # A normal push inherits old records. Only a single newly added record can
 # authorize a release, never a marker in a commit message or an ancestor.
 record="$(git diff --no-renames --name-only HEAD^1 HEAD -- .monochange/releases)"
-if [[ -z $record && ( $mode == publish || $mode == macos || $mode == internal ) ]]; then
+if [[ -z $record && ($mode == publish || $mode == macos || $mode == internal) ]]; then
 	message="$(git log -1 --format=%B)"
 	[[ $message != *'<!-- monochange:release-record:start -->'* ]] || die "marker without release record"
 	echo 'is_release_commit=false' >>"$GITHUB_OUTPUT"
@@ -150,7 +150,14 @@ if [[ $mode == publish ]]; then
 
 [What's new]($base/WHATS_NEW.md) · [Full developer changelog]($base/CHANGELOG.md)"
 	fi
-	if [[ $state == missing ]]; then state="$(release_state)"; fi
+	if [[ $state == missing ]]; then
+		# GitHub may take a few seconds to list a release it just created.
+		for attempt in {1..10}; do
+			state="$(release_state)"
+			[[ $state == missing ]] || break
+			if ((attempt < 10)); then sleep 3; fi
+		done
+	fi
 	echo 'is_release_commit=true' >>"$GITHUB_OUTPUT"
 fi
 [[ $state == published ]] || die "release was not published"

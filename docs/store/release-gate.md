@@ -21,8 +21,10 @@ share a separate group and fetch the current main tip before updating the PR.
 
 Rerun the original main push after a transient publication failure. A matching tag with no
 release resumes at publication. A matching published release and tag need no writes.
-Conflicting tags, ambiguous releases, drafts, prereleases, missing provenance or API failures
-stop the workflow. Investigate the conflict before retrying.
+GitHub's release list can briefly omit a release it just created, so the gate rechecks an absent
+release up to ten times, three seconds apart. Conflicting tags, ambiguous releases, drafts,
+prereleases, missing provenance or API failures stop the workflow immediately. Investigate the
+conflict before retrying.
 
 Only a successful push run of `.github/workflows/release.yml` on main can start automatic
 signing. Both store preflights authenticate the upstream SHA independently. Runs serialize
@@ -40,12 +42,12 @@ Never download or replace the CLI during a protected run. The existing optional
 signing-only bootstrap check on hosted iOS and Play runners remains separate.
 It cannot approve a submission.
 
-| Platform and target | Distribution | Signing environment | Review environment |
-| --- | --- | --- | --- |
-| `ios` | `app-store` | `ios-store` | `ios-review` |
-| `macos` | `mac-app-store` | `mac-app-store` | `mac-app-review` |
-| `android` | `google-play` | `android-play-aab` | `android-play-review` |
-| `android` | `solana-dapp-store` | `android-solana-apk` | `android-solana-review` |
+| Platform and target | Distribution        | Signing environment  | Review environment      |
+| ------------------- | ------------------- | -------------------- | ----------------------- |
+| `ios`               | `app-store`         | `ios-store`          | `ios-review`            |
+| `macos`             | `mac-app-store`     | `mac-app-store`      | `mac-app-review`        |
+| `android`           | `google-play`       | `android-play-aab`   | `android-play-review`   |
+| `android`           | `solana-dapp-store` | `android-solana-apk` | `android-solana-review` |
 
 ### Before each merge
 
@@ -88,17 +90,27 @@ Example for a subsequent native release, with placeholder values to replace.
   "platform": "android",
   "distribution": "google-play",
   "intent": "minor",
-  "candidate": {"commit": "tree:<40-hex-approved-tree>", "version": "1.3.0", "build": 47},
+  "candidate": {
+    "commit": "tree:<40-hex-approved-tree>",
+    "version": "1.3.0",
+    "build": 47
+  },
   "shipped": {
     "commit": "<40-hex-shipped-native-commit>",
     "version": "1.2.0",
     "build": 42,
-    "evidence": {"path": "shipped/receipt.json", "sha256": "<64-hex-native-receipt-digest>"}
+    "evidence": {
+      "path": "shipped/receipt.json",
+      "sha256": "<64-hex-native-receipt-digest>"
+    }
   },
   "previous": {
     "commit": "<40-hex-previous-guest-commit>",
     "version": "1.2.1",
-    "evidence": {"path": "previous/receipt.json", "sha256": "<64-hex-guest-receipt-digest>"}
+    "evidence": {
+      "path": "previous/receipt.json",
+      "sha256": "<64-hex-guest-receipt-digest>"
+    }
   }
 }
 ```

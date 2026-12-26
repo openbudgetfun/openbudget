@@ -5,7 +5,10 @@ umask 077
 root="$(cd "$(dirname "$0")/.." && pwd -P)"
 tmp="$(cd "$(mktemp -d)" && pwd -P)"
 trap 'rm -rf "$tmp"' EXIT
-fail() { echo "FAIL $*" >&2; exit 1; }
+fail() {
+	echo "FAIL $*" >&2
+	exit 1
+}
 hash() { sha256sum | cut -d' ' -f1; }
 wf="$root/.github/workflows/internal-codepush.yml"
 for needle in 'workflow_run:' 'workflows: [release]' 'fetch-depth: 0' 'persist-credentials: false' \
@@ -39,7 +42,8 @@ fixture_commit() {
 	local tree
 	git add .
 	tree="$(git write-tree)"
-	{ echo "tree $tree"
+	{
+		echo "tree $tree"
 		if [[ $# -gt 0 ]]; then echo "parent $1"; fi
 		printf 'author Fixture <example@example.invalid> 1700000000 +0000\ncommitter Fixture <example@example.invalid> 1700000000 +0000\n\nfixture\n'
 	} | git hash-object -t commit -w --stdin
@@ -194,7 +198,10 @@ reject() {
 	if attempt "$1"; then fail "accepted $1 ${2:-}"; fi
 }
 accept() {
-	attempt "$1" || { tail -6 "$tmp/log" >&2; fail "rejected $1"; }
+	attempt "$1" || {
+		tail -6 "$tmp/log" >&2
+		fail "rejected $1"
+	}
 }
 approve() {
 	local request_mutation="${1:-.}" policy_mutation="${2:-.}"
@@ -349,10 +356,10 @@ for os in ios android; do
 	cp "$d/identity" "$d/origin/claims/7/identity"
 	accept check
 	if [[ $os == ios ]]; then
-		bad_results=('.channel="ios-staff"' 'del(.channel)' '.app="com.openbudget.app"' '.rollout=200' \
+		bad_results=('.channel="ios-staff"' 'del(.channel)' '.app="com.openbudget.app"' '.rollout=200'
 			'.rollout.status="paused"' 'del(.rollout.expires_unix)')
 	else
-		bad_results=('.rollout.revision=8' '.rollout.expires_unix+=1' '.rollout.basis_points=201' \
+		bad_results=('.rollout.revision=8' '.rollout.expires_unix+=1' '.rollout.basis_points=201'
 			'.rollout.requirement="mandatory"' '.bundle_hash="short"' '.unknown=true')
 	fi
 	for mutation in "${bad_results[@]}"; do

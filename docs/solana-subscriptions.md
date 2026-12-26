@@ -41,12 +41,12 @@ A wallet needs 20 USDC and about 0.005 SOL for two account deposits and the netw
 
 The rail stays off until all four settings are present. The app then says that USDC is not set up.
 
-| Setting                            | What it holds                                                                       |
-| ---------------------------------- | ----------------------------------------------------------------------------------- |
-| `SOLANA_BILLING_RPC_URL`           | A Solana RPC endpoint over HTTPS. It often contains an API key, so it is a secret.   |
-| `SOLANA_COLLECTOR_SECRET_KEY`      | The base58 secret key of the wallet that receives the payments and signs charges.   |
-| `SOLANA_USDC_MINT`                 | `EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v`, USDC on Solana's main network.      |
-| `SOLANA_SUBSCRIPTION_PLAN_ADDRESS` | The plan's address, printed by the command below.                                   |
+| Setting                            | What it holds                                                                      |
+| ---------------------------------- | ---------------------------------------------------------------------------------- |
+| `SOLANA_BILLING_RPC_URL`           | A Solana RPC endpoint over HTTPS. It often contains an API key, so it is a secret. |
+| `SOLANA_COLLECTOR_SECRET_KEY`      | The base58 secret key of the wallet that receives the payments and signs charges.  |
+| `SOLANA_USDC_MINT`                 | `EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v`, USDC on Solana's main network.     |
+| `SOLANA_SUBSCRIPTION_PLAN_ADDRESS` | The plan's address, printed by the command below.                                  |
 
 1. Create a wallet only for collecting payments. Its key lives on the server, so move what it
    receives to a safer wallet regularly.
