@@ -8,6 +8,7 @@ remote_url="${PRE_COMMIT_REMOTE_URL:-}"
 destination_oids=()
 destination_oids_loaded=0
 destination_oids_known=0
+max_destination_exclusions=1024
 
 # The hook wrapper may pass the gitleaks binary before Git's pre-push arguments.
 if [ "$#" -gt 0 ]; then
@@ -29,7 +30,7 @@ if [ "$#" -gt 0 ]; then
 	shift
 fi
 if [ "$#" -gt 0 ]; then
-	echo "secrets:push: unexpected argument: $1" >&2
+	echo "secrets:push: unexpected argument." >&2
 	exit 1
 fi
 
@@ -80,22 +81,52 @@ load_destination_oids() {
 	destination_oids_loaded=1
 	local url
 	if ! url="$(actual_destination_url)"; then
-		echo "secrets:push: destination URL is unavailable; scanning conservatively." >&2
+		echo "secrets:push: destination is unavailable; scanning conservatively." >&2
 		return 0
 	fi
 	local output
 	if ! output="$(run_bounded_ls_remote "$url" 2>/dev/null)"; then
-		echo "secrets:push: cannot query destination $url; scanning conservatively." >&2
+		echo "secrets:push: cannot query destination; scanning conservatively." >&2
 		return 0
 	fi
-	destination_oids_known=1
-	local oid ref commit
+
+	local -a candidate_oids=()
+	local seen_oids=$'\n'
+	local oid ref truncated=0
 	while read -r oid ref; do
 		[ -n "$oid" ] && [ -n "$ref" ] || continue
-		if commit="$(resolve_commit "$oid")"; then
-			destination_oids+=("^$commit")
+		case "$oid" in
+		*[!0-9a-f]*) continue ;;
+		esac
+		if [[ "$seen_oids" == *$'\n'"$oid"$'\n'* ]]; then
+			continue
 		fi
+		if [ "${#candidate_oids[@]}" -ge "$max_destination_exclusions" ]; then
+			truncated=1
+			break
+		fi
+		seen_oids+="$oid"$'\n'
+		candidate_oids+=("$oid")
 	done <<<"$output"
+
+	destination_oids=()
+	if [ "${#candidate_oids[@]}" -gt 0 ]; then
+		local batch_output
+		if ! batch_output="$(printf '%s\n' "${candidate_oids[@]}" | git cat-file --batch-check='%(objectname) %(objecttype)' 2>/dev/null)"; then
+			echo "secrets:push: cannot verify destination commits locally; scanning conservatively." >&2
+			return 0
+		fi
+		local object_name object_type
+		while read -r object_name object_type; do
+			if [ "$object_type" = "commit" ] && [ -n "$object_name" ]; then
+				destination_oids+=("^$object_name")
+			fi
+		done <<<"$batch_output"
+	fi
+	destination_oids_known=1
+	if [ "$truncated" -eq 1 ]; then
+		echo "secrets:push: destination ref listing exceeded $max_destination_exclusions commits; scanning the rest conservatively." >&2
+	fi
 }
 
 scan_revisions() {
