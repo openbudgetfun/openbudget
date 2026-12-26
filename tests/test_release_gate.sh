@@ -319,10 +319,7 @@ archive() {
 reject_archive() {
 	rm -f "$tmp/planner-called"
 	reject "${protected[@]}"
-	[[ ! -e $tmp/planner-called ]] || {
-		echo "unsafe evidence reached the planner" >&2
-		exit 1
-	}
+	[[ ! -e $tmp/planner-called ]] || { echo "unsafe evidence reached the planner" >&2; exit 1; }
 }
 for destination in ios:app-store macos:mac-app-store android:google-play android:solana-dapp-store; do
 	platform="${destination%:*}"
