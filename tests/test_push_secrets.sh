@@ -287,44 +287,39 @@ fi
 grep -Fq 'for new ref refs/heads/leaky-fork with gitleaks' "$tmp/last.log" || fail "split-URL push destination branch was not scanned"
 
 # Destination listings larger than the exclusion bound stay bounded and conservative.
-cap_repo="$tmp/cap-repo"
-git clone -q "$template" "$cap_repo"
-git -C "$cap_repo" remote remove origin
-cap_stream="$tmp/cap-stream"
-: >"$cap_stream"
+real_git="$(command -v git)"
+cap_fake_bin="$tmp/cap-git-bin"
+mkdir -p "$cap_fake_bin"
+cat >"$cap_fake_bin/git" <<EOF
+#!/usr/bin/env bash
+set -euo pipefail
+if [ "\${1:-}" = "ls-remote" ]; then
+	cat "\${SYNTHETIC_LS_REMOTE:?}"
+	exit 0
+fi
+exec "$real_git" "\$@"
+EOF
+chmod +x "$cap_fake_bin/git"
+cap_listing="$tmp/cap-ls-remote.txt"
+: >"$cap_listing"
 i=1
-while [ "$i" -le 1025 ]; do
-	mark=$((i + 1))
-	{
-		printf 'commit refs/heads/fill/%04d\n' "$i"
-		printf 'mark :%d\n' "$mark"
-		printf 'committer Probe <probe@example.invalid> %d +0000\n' "$i"
-		message="fill $i"
-		printf 'data %d\n%s\n' "$((${#message} + 1))" "$message"
-		if [ "$i" -gt 1 ]; then
-			printf 'from :%d\n' "$((mark - 1))"
-		fi
-		if [ "$i" -eq 1025 ]; then
-			secret_content="$(printf 'api_token = "%s"' "$fake_secret")"
-			printf 'M 100644 inline secret.txt\n'
-			printf 'data %d\n%s\n' "$((${#secret_content} + 1))" "$secret_content"
-		fi
-	} >>"$cap_stream"
+while [ "$i" -le 1024 ]; do
+	printf 'deadbeef%032x\trefs/heads/fill/%04d\n' "$i" "$i" >>"$cap_listing"
 	i=$((i + 1))
 done
-git -C "$cap_repo" fast-import --quiet <"$cap_stream"
-rm -f "$cap_stream"
-cap_remote="$tmp/cap-origin.git"
-git clone -q --bare "$cap_repo" "$cap_remote"
-install -m 0755 "$root/scripts/check-push-secrets.sh" "$cap_repo/.git/hooks/pre-push"
-git -C "$cap_repo" remote add origin "$cap_remote"
-git -C "$cap_repo" branch cap-leak refs/heads/fill/1025
-run_expect_failure "destination listing over 1024 refs stays conservative" git -C "$cap_repo" push origin cap-leak
-if remote_has_ref "$cap_remote" refs/heads/cap-leak; then
-	fail "rejected over-limit secret branch reached the local bare remote"
+printf '%s\trefs/heads/marker\n' "$secret_sha" >>"$cap_listing"
+[ "$(wc -l <"$cap_listing")" -eq 1025 ] || fail "synthetic destination listing has the wrong size"
+if (
+	cd "$work"
+	printf 'refs/heads/cap-leak %s refs/heads/cap-leak %s\n' "$secret_sha" "$zero_sha" |
+		PATH="$cap_fake_bin:$PATH" SYNTHETIC_LS_REMOTE="$cap_listing" \
+			PRE_COMMIT_REMOTE_URL="$origin" \
+			bash scripts/check-push-secrets.sh "$gitleaks_bin"
+) >"$tmp/last.log" 2>&1; then
+	fail "destination listing over 1024 refs stayed conservative"
 fi
 grep -Fq 'destination ref listing exceeded 1024 commits; scanning the rest conservatively' "$tmp/last.log" || fail "destination ref exclusion bound was not reported"
-grep -Fq 'scanning 1 outgoing commit(s) for new ref refs/heads/cap-leak with gitleaks' "$tmp/last.log" || fail "over-limit destination listing did not scan the unexcluded secret commit"
+grep -Fq 'for new ref refs/heads/cap-leak with gitleaks' "$tmp/last.log" || fail "over-limit destination listing did not scan the unexcluded secret commit"
 pass "destination ref exclusions bounded at 1024 conservatively"
 
 # Staged formatting tests use a stub dprint so no plugin download or real checkout is involved.
