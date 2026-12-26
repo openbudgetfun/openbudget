@@ -34,6 +34,9 @@ jobs:
         run: echo "RUSTUP_TOOLCHAIN=$(rustup show active-toolchain | awk '{print $1}')" >> "$GITHUB_ENV"
 
       - uses: Swatinem/rust-cache@v2
+        with:
+          # Only main publishes a cache other branches and PRs can restore.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: install Agave tools
         run: |
