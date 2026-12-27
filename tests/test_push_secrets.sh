@@ -252,11 +252,15 @@ pass "failing destination did not leak credentials and rejected conservatively"
 # Prek-compatible environment range mode still scans the provided range.
 if (
 	cd "$work"
-	PRE_COMMIT_FROM_REF="$(git rev-parse main)" \
-		PRE_COMMIT_TO_REF="$secret_sha" \
-		PRE_COMMIT_REMOTE_NAME=origin \
-		PRE_COMMIT_REMOTE_URL="$origin" \
-		bash scripts/check-push-secrets.sh "$gitleaks_bin" </dev/null
+	PRE_COMMIT_FROM_REF="$(git rev-parse main)"
+	PRE_COMMIT_TO_REF="$secret_sha"
+	PRE_COMMIT_REMOTE_NAME=origin
+	PRE_COMMIT_REMOTE_URL="$origin"
+	export PRE_COMMIT_FROM_REF
+	export PRE_COMMIT_TO_REF
+	export PRE_COMMIT_REMOTE_NAME
+	export PRE_COMMIT_REMOTE_URL
+	bash scripts/check-push-secrets.sh "$gitleaks_bin" </dev/null
 ) >"$tmp/last.log" 2>&1; then
 	fail "environment pre-push range with fake secret was not rejected"
 fi
