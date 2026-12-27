@@ -402,7 +402,7 @@ cmd_dry_run() {
 verify_volume() {
 	local volume="${IOS_REVIEW_ROOT:?missing protected review volume}" device parent pin
 	[[ $volume == /* && -d $volume && $(cd "$volume" && pwd -P) == "$volume" &&
-		$volume != "$root" && $volume != "$root/"* && $volume != / ]] ||
+	$volume != "$root" && $volume != "$root/"* && $volume != / ]] ||
 		die "missing or unsafe private review volume"
 	device="$(stat -f %d "$volume")"
 	parent="$(stat -f %d "$volume/..")"
@@ -586,9 +586,9 @@ cmd_review() {
 			)
 			exec "$@"
 		' ios-review "$slot" "$identity" "$mode" "$review_lk" "${args[@]}" >/dev/null 2>&1 || {
-			[[ -e $slot/attempted ]] || die "review credentials or preparation failed before upload"
-			die "review outcome uncertain, reruns can only resume"
-		}
+		[[ -e $slot/attempted ]] || die "review credentials or preparation failed before upload"
+		die "review outcome uncertain, reruns can only resume"
+	}
 	mkdir "$slot/submitted"
 	echo "Review submission completed."
 }

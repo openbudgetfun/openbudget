@@ -83,7 +83,7 @@ verify_package() {
 	codesign --verify --deep --strict "$app" >/dev/null 2>&1 || die "invalid application signature"
 	signer="$(codesign --display --verbose=4 "$app" 2>&1)" || die "unavailable application signer"
 	[[ $(sed -n 's/^TeamIdentifier=//p' <<<"$signer") == "$team" &&
-		$(sed -n 's/^Authority=//p' <<<"$signer" | sed -n '1p') == "$app_identity" ]] || die "wrong application signer"
+	$(sed -n 's/^Authority=//p' <<<"$signer" | sed -n '1p') == "$app_identity" ]] || die "wrong application signer"
 	codesign --display --entitlements :- "$app" >"$work/signed.entitlements" 2>/dev/null ||
 		die "cannot extract signed entitlements"
 	verify_entitlements "$work/signed.entitlements"

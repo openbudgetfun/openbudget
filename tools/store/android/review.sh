@@ -30,8 +30,8 @@ hex() { [[ $1 =~ ^[a-f0-9]{64}$ && ! $1 =~ ^0+$ ]] || die "invalid SHA-256 pin";
 locked_binary() {
 	hex "$2"
 	[[ $1 == /* && -x $1 && -f $1 && $(realpath "$1") == "$1" &&
-		$1 != "$root/"* && $1 != "$RUNNER_TEMP/"* &&
-		$3 =~ ^[a-f0-9]{40}$ && ! $3 =~ ^0+$ && $(digest "$1") == "$2" ]] ||
+	$1 != "$root/"* && $1 != "$RUNNER_TEMP/"* &&
+	$3 =~ ^[a-f0-9]{40}$ && ! $3 =~ ^0+$ && $(digest "$1") == "$2" ]] ||
 		die "untrusted runner binary or revision"
 }
 
@@ -327,13 +327,13 @@ OP_SERVICE_ACCOUNT_TOKEN="$token" monosecret --file "$script_dir/monosecret.toml
 		exec "$@"
 	' android-review "$store" "$secret_dir" "$attempt" "$mode" "$identity" "${ANDROID_REVIEW_DECLARATIONS##*:}" \
 	"$lk" "${submit[@]}" >/dev/null 2>&1 || {
-		absent "$attempt" && die "credential resolution or preparation failed before submission"
-		if [[ $store == play ]] && observed="$(play_observation)" && [[ $observed == PUBLISHED ]]; then
-			report_play PUBLISHED
-			die "Play command failed with a live build. Reconcile before read-only resume."
-		fi
-		die "submission outcome uncertain, only resume is allowed"
-	}
+	absent "$attempt" && die "credential resolution or preparation failed before submission"
+	if [[ $store == play ]] && observed="$(play_observation)" && [[ $observed == PUBLISHED ]]; then
+		report_play PUBLISHED
+		die "Play command failed with a live build. Reconcile before read-only resume."
+	fi
+	die "submission outcome uncertain, only resume is allowed"
+}
 if [[ $store == play ]]; then
 	observed="$(play_observation)" || die "unverified Play outcome, only read-only resume is allowed"
 	report_play "$observed"

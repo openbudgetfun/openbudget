@@ -32,6 +32,7 @@ jobs:
       - name: verify zero Serverpod code or dependencies remain
         run: |
           # The root changelog and generated release record quote historical changesets.
+          # Two historical .gitleaksignore fingerprints retain the retired serverpod-client fixture path.
           if git grep -inE 'serverpod|__className__' -- \
             ':!benchmarks/**' \
             ':!crates/openbudget-bench/**' \
@@ -41,7 +42,8 @@ jobs:
             ':(top,exclude,glob).monochange/releases/*/release.json' \
             ':!.changeset/**' \
             ':!CLAUDE.md' \
-            | grep -vE 'benchmarks/before-serverpod\.json'; then
+            | grep -vE 'benchmarks/before-serverpod\.json' \
+            | grep -vE '^\.gitleaksignore:[0-9]+:(0678c17e4b116b698d7053ce149ee18c476e6838|238abe2e9d0bcf6cd9fdf82985ec1a32e72be8e7):openbudget_kit/crates/serverpod-client/tests/wire\.rs:generic-api-key:316$'; then
             echo "::error title=Serverpod reference found::OpenBudget runs 100% natively on LeptosKit."
             exit 1
           fi
@@ -64,6 +66,33 @@ jobs:
 
       - name: run gitleaks
         run: gitleaks detect --source . --redact --config .gitleaks.toml
+
+  format-check:
+    name: Formatting
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: install pinned formatters
+        run: |
+          set -euo pipefail
+          DPRINT_VERSION=0.64.3
+          SHFMT_VERSION=3.14.1
+          NIXFMT_VERSION=1.5.0
+          KTLINT_VERSION=1.8.0
+          tools="$RUNNER_TEMP/formatters"
+          mkdir -p "$tools"
+          curl -sSfL "https://github.com/dprint/dprint/releases/download/${DPRINT_VERSION}/dprint-x86_64-unknown-linux-gnu.zip" -o "$RUNNER_TEMP/dprint.zip"
+          python3 -m zipfile -e "$RUNNER_TEMP/dprint.zip" "$tools"
+          curl -sSfL "https://github.com/mvdan/sh/releases/download/v${SHFMT_VERSION}/shfmt_v${SHFMT_VERSION}_linux_amd64" -o "$tools/shfmt"
+          curl -sSfL "https://github.com/NixOS/nixfmt/releases/download/v${NIXFMT_VERSION}/nixfmt" -o "$tools/nixfmt"
+          curl -sSfL "https://github.com/ktlint/ktlint/releases/download/${KTLINT_VERSION}/ktlint" -o "$tools/ktlint"
+          chmod +x "$tools/dprint" "$tools/shfmt" "$tools/nixfmt" "$tools/ktlint"
+          echo "$tools" >>"$GITHUB_PATH"
+
+      - name: run dprint check
+        run: dprint check
 
   integrations-check:
     name: Verify MCP plugin docs stay synced
