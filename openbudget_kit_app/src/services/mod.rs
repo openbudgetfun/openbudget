@@ -253,14 +253,43 @@ pub fn api_url(api_override: &str, environment_url: &str) -> String {
 	}
 }
 
-/// Compile-time configuration for the API client. Set
-/// `OPENBUDGET_API_URL` or `API_URL` when building; the former wins. Without an override, the production URL is used.
+/// The API URL the app calls. Set `OPENBUDGET_API_URL` or `API_URL` when
+/// building; the former wins. Without either, the web app calls the origin
+/// that served it, so every domain it is served from reaches its own server.
+/// Server, native and browser extension builds use the production URL.
 pub fn configured_api_url() -> String {
-	let environment_url = option_env!("API_URL").unwrap_or(PRODUCTION_API_URL);
-	api_url(
+	resolve_api_url(
 		option_env!("OPENBUDGET_API_URL").unwrap_or(""),
-		environment_url,
+		option_env!("API_URL").unwrap_or(""),
+		page_origin().as_deref(),
 	)
+}
+
+/// Picks the override, then the environment URL, then the web page's origin,
+/// then production. Only an HTTP(S) origin can serve the API.
+fn resolve_api_url(api_override: &str, environment_url: &str, page_origin: Option<&str>) -> String {
+	let environment_url = environment_url.trim();
+	let fallback = if environment_url.is_empty() {
+		page_origin
+			.filter(|origin| origin.starts_with("https://") || origin.starts_with("http://"))
+			.unwrap_or(PRODUCTION_API_URL)
+	} else {
+		environment_url
+	};
+	api_url(api_override, fallback)
+}
+
+/// The origin of the page running the web app. An extension page's origin has
+/// no API behind it, and server and native builds have no page.
+fn page_origin() -> Option<String> {
+	#[cfg(all(target_arch = "wasm32", feature = "web", not(feature = "extension")))]
+	{
+		web_sys::window().and_then(|window| window.location().origin().ok())
+	}
+	#[cfg(not(all(target_arch = "wasm32", feature = "web", not(feature = "extension"))))]
+	{
+		None
+	}
 }
 
 #[cfg(test)]
@@ -291,6 +320,126 @@ mod tests {
 		);
 		assert_eq!(PRODUCTION_API_URL, openbudget_api::PRODUCTION_API_URL);
 		assert_eq!(STAGING_API_URL, openbudget_api::STAGING_API_URL);
+	}
+
+	#[test]
+	fn web_defaults_to_the_origin_that_served_the_page() {
+		for origin in [
+			"https://openbudget.fun",
+			"https://www.openbudget.fun",
+			"https://openbudget-ifiok.leptoskit.dev",
+			"http://localhost:3000",
+		] {
+			assert_eq!(
+				resolve_api_url("", "  ", Some(origin)),
+				format!("{origin}/")
+			);
+		}
+	}
+
+	#[test]
+	fn build_time_urls_win_over_the_page_origin() {
+		let page = Some("https://openbudget.fun");
+		assert_eq!(
+			resolve_api_url(" https://override.test/api ", STAGING_API_URL, page),
+			"https://override.test/api/"
+		);
+		assert_eq!(
+			resolve_api_url("  ", "https://environment.test", page),
+			"https://environment.test/"
+		);
+		assert_eq!(
+			resolve_api_url(PRODUCTION_API_URL, "", page),
+			PRODUCTION_API_URL
+		);
+	}
+
+	#[test]
+	fn builds_without_a_web_origin_use_production() {
+		for origin in [None, Some(""), Some("null"), Some("chrome-extension://abc")] {
+			assert_eq!(resolve_api_url("", "", origin), PRODUCTION_API_URL);
+		}
+		// This build is not a web page, as server and native builds are not.
+		assert_eq!(page_origin(), None);
+		assert_eq!(
+			configured_api_url(),
+			resolve_api_url(
+				option_env!("OPENBUDGET_API_URL").unwrap_or(""),
+				option_env!("API_URL").unwrap_or(""),
+				None,
+			)
+		);
+	}
+
+	/// Registration and sign-in go to the page's own server when the build
+	/// names no API URL.
+	#[tokio::test]
+	async fn registration_and_sign_in_call_the_page_origin() {
+		let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+		let origin = format!("http://{}", listener.local_addr().unwrap());
+		let url = resolve_api_url("", "", Some(&origin));
+		let client =
+			openbudget_api::Client::new_json(openbudget_api::Environment::Prod, Some(&url))
+				.unwrap();
+		let server = tokio::spawn(async move {
+			let mut lines = Vec::new();
+			for _ in 0..2 {
+				lines.push(refuse(&listener).await);
+			}
+			lines
+		});
+
+		assert!(
+			client
+				.start_registration("person@example.test")
+				.await
+				.is_err()
+		);
+		assert!(
+			client
+				.sign_in("person@example.test", "not-a-password")
+				.await
+				.is_err()
+		);
+
+		assert_eq!(
+			server.await.unwrap(),
+			[
+				"POST /emailIdp/startRegistration HTTP/1.1",
+				"POST /emailIdp/login HTTP/1.1",
+			]
+		);
+	}
+
+	/// Reads one request, refuses it, and returns its request line.
+	async fn refuse(listener: &tokio::net::TcpListener) -> String {
+		use tokio::io::AsyncBufReadExt;
+		use tokio::io::AsyncReadExt;
+		use tokio::io::AsyncWriteExt;
+
+		let (stream, _) = listener.accept().await.unwrap();
+		let mut stream = tokio::io::BufReader::new(stream);
+		let mut request_line = String::new();
+		stream.read_line(&mut request_line).await.unwrap();
+		let mut length = 0;
+		loop {
+			let mut header = String::new();
+			stream.read_line(&mut header).await.unwrap();
+			if header == "\r\n" {
+				break;
+			}
+			if let Some((name, value)) = header.split_once(':')
+				&& name.eq_ignore_ascii_case("content-length")
+			{
+				length = value.trim().parse().unwrap();
+			}
+		}
+		stream.read_exact(&mut vec![0; length]).await.unwrap();
+		stream
+			.write_all(b"HTTP/1.1 400 refused\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+			.await
+			.unwrap();
+		request_line.trim_end().to_owned()
 	}
 
 	#[test]
