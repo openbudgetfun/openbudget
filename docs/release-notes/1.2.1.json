@@ -1,0 +1,38 @@
+{
+  "title": "[1.2.1](https://github.com/openbudgetfun/openbudget/releases/tag/v1.2.1) (2026-12-28)",
+  "summary": [
+    "Grouped release for `openbudget`."
+  ],
+  "sections": [
+    {
+      "title": "Fixed",
+      "collapsed": false,
+      "entries": [
+        {
+          "summary": "Creating an account and signing in work on openbudget.fun",
+          "details_markdown": "On openbudget.fun the browser could not reach OpenBudget when you tried to create an account or sign in. The web app now talks to the address you opened it from.",
+          "change_type": "user_fix",
+          "bump": "patch",
+          "stream": "user",
+          "style": "compact",
+          "provenance": {
+            "source_path": ".changeset/web-signup-own-origin.md",
+            "changeset_path": ".changeset/web-signup-own-origin.md",
+            "change_owner": {
+              "label": "@ifiokjr",
+              "url": "https://github.com/ifiokjr"
+            },
+            "review_request": {
+              "label": "PR #603",
+              "url": "https://github.com/openbudgetfun/openbudget/pull/603"
+            },
+            "introduced_commit": {
+              "label": "a604539",
+              "url": "https://github.com/openbudgetfun/openbudget/commit/a604539de1fdbcbc768a104004f2975416e7e893"
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

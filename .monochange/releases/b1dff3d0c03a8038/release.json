@@ -1,0 +1,790 @@
+{
+  "schema_version": "0.12",
+  "kind": "monochange.releaseRecord",
+  "created_at": "2026-12-28T22:48:36Z",
+  "command": "release-pr",
+  "version": "1.2.1",
+  "versions": {
+    "openbudget": "1.2.1"
+  },
+  "release_targets": [
+    {
+      "id": "openbudget",
+      "kind": "group",
+      "version": "1.2.1",
+      "version_format": "primary",
+      "tag": true,
+      "release": true,
+      "tag_name": "v1.2.1",
+      "rendered_title": "v1.2.1 (2026-12-28)",
+      "rendered_changelog_title": "[1.2.1](https://github.com/openbudgetfun/openbudget/releases/tag/v1.2.1) (2026-12-28)",
+      "members": [
+        "openbudget_kit"
+      ]
+    }
+  ],
+  "released_packages": [
+    "openbudget_kit"
+  ],
+  "changed_files": [
+    "CHANGELOG.md",
+    "Cargo.lock",
+    "Cargo.toml",
+    "WHATS_NEW.md",
+    "build.json",
+    "docs/release-notes/1.2.1.json",
+    "leptoskit.toml"
+  ],
+  "package_publications": [],
+  "updated_changelogs": [
+    "CHANGELOG.md",
+    "WHATS_NEW.md",
+    "docs/release-notes/1.2.1.json"
+  ],
+  "deleted_changesets": [
+    ".changeset/fix-ios-profile-plutil.md",
+    ".changeset/monochange-0-27-1.md",
+    ".changeset/release-production-deploy.md",
+    ".changeset/store-signing-readiness.md",
+    ".changeset/web-api-page-origin.md",
+    ".changeset/web-signup-own-origin.md"
+  ],
+  "changesets": [
+    {
+      "path": ".changeset/fix-ios-profile-plutil.md",
+      "summary": "Validate iOS provisioning profiles with typed system plutil reads",
+      "details": "Use `/usr/bin/plutil` directly with typed raw reads for the Apple team, distribution entitlement and expiration date so real provisioning profiles containing dates and binary data validate on macOS runners. Require exactly one matching TeamIdentifier and cover realistic binary-data, date, malformed and mismatched profile fixtures.",
+      "targets": [
+        {
+          "id": "openbudget",
+          "kind": "group",
+          "bump": "none",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "ci"
+        }
+      ],
+      "context": {
+        "provider": "github",
+        "host": "github.com",
+        "capabilities": {
+          "commit_web_urls": true,
+          "actor_profiles": true,
+          "review_request_lookup": true,
+          "related_issues": true,
+          "issue_comments": true
+        },
+        "introduced": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "ifiokjr",
+            "display_name": "ifiokjr",
+            "url": "https://github.com/ifiokjr",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "15eebef32c0dcbc98afb518bd234558d9431cf68",
+            "short_sha": "15eebef",
+            "url": "https://github.com/openbudgetfun/openbudget/commit/15eebef32c0dcbc98afb518bd234558d9431cf68",
+            "authored_at": "2026-12-28T22:46:44Z",
+            "committed_at": "2026-12-28T22:46:44Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#605",
+            "title": "fix(ios): validate provisioning profiles with typed plutil reads",
+            "url": "https://github.com/openbudgetfun/openbudget/pull/605",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "ifiokjr",
+              "display_name": "ifiokjr",
+              "url": "https://github.com/ifiokjr",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "last_updated": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "ifiokjr",
+            "display_name": "ifiokjr",
+            "url": "https://github.com/ifiokjr",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "15eebef32c0dcbc98afb518bd234558d9431cf68",
+            "short_sha": "15eebef",
+            "url": "https://github.com/openbudgetfun/openbudget/commit/15eebef32c0dcbc98afb518bd234558d9431cf68",
+            "authored_at": "2026-12-28T22:46:44Z",
+            "committed_at": "2026-12-28T22:46:44Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#605",
+            "title": "fix(ios): validate provisioning profiles with typed plutil reads",
+            "url": "https://github.com/openbudgetfun/openbudget/pull/605",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "ifiokjr",
+              "display_name": "ifiokjr",
+              "url": "https://github.com/ifiokjr",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "related_issues": []
+      }
+    },
+    {
+      "path": ".changeset/monochange-0-27-1.md",
+      "summary": "Update the release tooling to monochange 0.27.1",
+      "details": "Pin the development shell's monochange CLI to 0.27.1 on its own Nixpkgs input so release validation and planning use the new version without changing other tools, and keep the release versioning fixture running against it.",
+      "targets": [
+        {
+          "id": "openbudget",
+          "kind": "group",
+          "bump": "none",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "chore"
+        }
+      ],
+      "context": {
+        "provider": "github",
+        "host": "github.com",
+        "capabilities": {
+          "commit_web_urls": true,
+          "actor_profiles": true,
+          "review_request_lookup": true,
+          "related_issues": true,
+          "issue_comments": true
+        },
+        "introduced": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "ifiokjr",
+            "display_name": "ifiokjr",
+            "url": "https://github.com/ifiokjr",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "3f3dd45e501f2bc420da3d23ed22e9fa266001d4",
+            "short_sha": "3f3dd45",
+            "url": "https://github.com/openbudgetfun/openbudget/commit/3f3dd45e501f2bc420da3d23ed22e9fa266001d4",
+            "authored_at": "2026-12-28T19:43:28Z",
+            "committed_at": "2026-12-28T19:43:28Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#602",
+            "title": "chore(deps): update monochange to 0.27.1",
+            "url": "https://github.com/openbudgetfun/openbudget/pull/602",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "ifiokjr",
+              "display_name": "ifiokjr",
+              "url": "https://github.com/ifiokjr",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "last_updated": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "ifiokjr",
+            "display_name": "ifiokjr",
+            "url": "https://github.com/ifiokjr",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "3f3dd45e501f2bc420da3d23ed22e9fa266001d4",
+            "short_sha": "3f3dd45",
+            "url": "https://github.com/openbudgetfun/openbudget/commit/3f3dd45e501f2bc420da3d23ed22e9fa266001d4",
+            "authored_at": "2026-12-28T19:43:28Z",
+            "committed_at": "2026-12-28T19:43:28Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#602",
+            "title": "chore(deps): update monochange to 0.27.1",
+            "url": "https://github.com/openbudgetfun/openbudget/pull/602",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "ifiokjr",
+              "display_name": "ifiokjr",
+              "url": "https://github.com/ifiokjr",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "related_issues": []
+      }
+    },
+    {
+      "path": ".changeset/release-production-deploy.md",
+      "summary": "Deploy published releases to web production",
+      "details": "After the authenticated release workflow publishes a stable release from a main push, call the existing production deploy workflow with its exact released commit SHA. The deploy job rechecks after approval that the latest published stable release tag still resolves to that SHA, skips a rerun of an already deployed release, refuses to replace a newer manual deploy recorded in the production deployment history, and verifies that the deployment this run created is the only live one. Manual operations, secret sync and rotation, main-only guards, environment protection and serialization are unchanged.",
+      "targets": [
+        {
+          "id": "openbudget",
+          "kind": "group",
+          "bump": "none",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "ci"
+        }
+      ],
+      "context": {
+        "provider": "github",
+        "host": "github.com",
+        "capabilities": {
+          "commit_web_urls": true,
+          "actor_profiles": true,
+          "review_request_lookup": true,
+          "related_issues": true,
+          "issue_comments": true
+        },
+        "introduced": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "ifiokjr",
+            "display_name": "ifiokjr",
+            "url": "https://github.com/ifiokjr",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "3188307189fe7089ace9789a183946b746bedd2b",
+            "short_sha": "3188307",
+            "url": "https://github.com/openbudgetfun/openbudget/commit/3188307189fe7089ace9789a183946b746bedd2b",
+            "authored_at": "2026-12-28T19:13:44Z",
+            "committed_at": "2026-12-28T19:13:44Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#600",
+            "title": "ci: deploy published releases to web production with stale and replay guards",
+            "url": "https://github.com/openbudgetfun/openbudget/pull/600",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "ifiokjr",
+              "display_name": "ifiokjr",
+              "url": "https://github.com/ifiokjr",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "last_updated": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "ifiokjr",
+            "display_name": "ifiokjr",
+            "url": "https://github.com/ifiokjr",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "3188307189fe7089ace9789a183946b746bedd2b",
+            "short_sha": "3188307",
+            "url": "https://github.com/openbudgetfun/openbudget/commit/3188307189fe7089ace9789a183946b746bedd2b",
+            "authored_at": "2026-12-28T19:13:44Z",
+            "committed_at": "2026-12-28T19:13:44Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#600",
+            "title": "ci: deploy published releases to web production with stale and replay guards",
+            "url": "https://github.com/openbudgetfun/openbudget/pull/600",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "ifiokjr",
+              "display_name": "ifiokjr",
+              "url": "https://github.com/ifiokjr",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "related_issues": []
+      }
+    },
+    {
+      "path": ".changeset/store-signing-readiness.md",
+      "summary": "Report missing store signing tokens on the release pull request",
+      "details": "A main-only workflow records whether each enabled signing environment has its service account token, and the `Store signing readiness` check fails the release pull request when that evidence is missing, stale or unsuccessful. It checks presence only, not whether a token works.",
+      "targets": [
+        {
+          "id": "openbudget",
+          "kind": "group",
+          "bump": "none",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "ci"
+        }
+      ],
+      "context": {
+        "provider": "github",
+        "host": "github.com",
+        "capabilities": {
+          "commit_web_urls": true,
+          "actor_profiles": true,
+          "review_request_lookup": true,
+          "related_issues": true,
+          "issue_comments": true
+        },
+        "introduced": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "ifiokjr",
+            "display_name": "ifiokjr",
+            "url": "https://github.com/ifiokjr",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "2c6aa4d5e95d218e23a3ccb9385f9634b99ce22d",
+            "short_sha": "2c6aa4d",
+            "url": "https://github.com/openbudgetfun/openbudget/commit/2c6aa4d5e95d218e23a3ccb9385f9634b99ce22d",
+            "authored_at": "2026-12-28T19:42:13Z",
+            "committed_at": "2026-12-28T19:42:13Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#601",
+            "title": "ci: report missing store signing tokens on the release PR",
+            "url": "https://github.com/openbudgetfun/openbudget/pull/601",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "ifiokjr",
+              "display_name": "ifiokjr",
+              "url": "https://github.com/ifiokjr",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "last_updated": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "ifiokjr",
+            "display_name": "ifiokjr",
+            "url": "https://github.com/ifiokjr",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "2c6aa4d5e95d218e23a3ccb9385f9634b99ce22d",
+            "short_sha": "2c6aa4d",
+            "url": "https://github.com/openbudgetfun/openbudget/commit/2c6aa4d5e95d218e23a3ccb9385f9634b99ce22d",
+            "authored_at": "2026-12-28T19:42:13Z",
+            "committed_at": "2026-12-28T19:42:13Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#601",
+            "title": "ci: report missing store signing tokens on the release PR",
+            "url": "https://github.com/openbudgetfun/openbudget/pull/601",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "ifiokjr",
+              "display_name": "ifiokjr",
+              "url": "https://github.com/ifiokjr",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "related_issues": []
+      }
+    },
+    {
+      "path": ".changeset/web-api-page-origin.md",
+      "summary": "Default the web app's API URL to the origin that served it",
+      "details": "A web build with no `OPENBUDGET_API_URL` or `API_URL` called `https://openbudget-ifiok.leptoskit.dev/` from every domain. On any other domain the browser blocked those requests, because the API answers no CORS preflight. Such a build now calls its own origin. Build-time URLs still win, and server, native and browser extension builds keep the production default. CORS, CSP and credential handling are unchanged.",
+      "targets": [
+        {
+          "id": "openbudget",
+          "kind": "group",
+          "bump": "patch",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "fix"
+        }
+      ],
+      "context": {
+        "provider": "github",
+        "host": "github.com",
+        "capabilities": {
+          "commit_web_urls": true,
+          "actor_profiles": true,
+          "review_request_lookup": true,
+          "related_issues": true,
+          "issue_comments": true
+        },
+        "introduced": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "ifiokjr",
+            "display_name": "ifiokjr",
+            "url": "https://github.com/ifiokjr",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "a604539de1fdbcbc768a104004f2975416e7e893",
+            "short_sha": "a604539",
+            "url": "https://github.com/openbudgetfun/openbudget/commit/a604539de1fdbcbc768a104004f2975416e7e893",
+            "authored_at": "2026-12-28T20:48:52Z",
+            "committed_at": "2026-12-28T20:48:52Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#603",
+            "title": "fix(web): call the serving origin for API requests",
+            "url": "https://github.com/openbudgetfun/openbudget/pull/603",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "ifiokjr",
+              "display_name": "ifiokjr",
+              "url": "https://github.com/ifiokjr",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "last_updated": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "ifiokjr",
+            "display_name": "ifiokjr",
+            "url": "https://github.com/ifiokjr",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "a604539de1fdbcbc768a104004f2975416e7e893",
+            "short_sha": "a604539",
+            "url": "https://github.com/openbudgetfun/openbudget/commit/a604539de1fdbcbc768a104004f2975416e7e893",
+            "authored_at": "2026-12-28T20:48:52Z",
+            "committed_at": "2026-12-28T20:48:52Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#603",
+            "title": "fix(web): call the serving origin for API requests",
+            "url": "https://github.com/openbudgetfun/openbudget/pull/603",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "ifiokjr",
+              "display_name": "ifiokjr",
+              "url": "https://github.com/ifiokjr",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "related_issues": []
+      }
+    },
+    {
+      "path": ".changeset/web-signup-own-origin.md",
+      "summary": "Creating an account and signing in work on openbudget.fun",
+      "details": "On openbudget.fun the browser could not reach OpenBudget when you tried to create an account or sign in. The web app now talks to the address you opened it from.",
+      "targets": [
+        {
+          "id": "openbudget",
+          "kind": "group",
+          "bump": "patch",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "user_fix"
+        }
+      ],
+      "context": {
+        "provider": "github",
+        "host": "github.com",
+        "capabilities": {
+          "commit_web_urls": true,
+          "actor_profiles": true,
+          "review_request_lookup": true,
+          "related_issues": true,
+          "issue_comments": true
+        },
+        "introduced": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "ifiokjr",
+            "display_name": "ifiokjr",
+            "url": "https://github.com/ifiokjr",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "a604539de1fdbcbc768a104004f2975416e7e893",
+            "short_sha": "a604539",
+            "url": "https://github.com/openbudgetfun/openbudget/commit/a604539de1fdbcbc768a104004f2975416e7e893",
+            "authored_at": "2026-12-28T20:48:52Z",
+            "committed_at": "2026-12-28T20:48:52Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#603",
+            "title": "fix(web): call the serving origin for API requests",
+            "url": "https://github.com/openbudgetfun/openbudget/pull/603",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "ifiokjr",
+              "display_name": "ifiokjr",
+              "url": "https://github.com/ifiokjr",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "last_updated": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "ifiokjr",
+            "display_name": "ifiokjr",
+            "url": "https://github.com/ifiokjr",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "a604539de1fdbcbc768a104004f2975416e7e893",
+            "short_sha": "a604539",
+            "url": "https://github.com/openbudgetfun/openbudget/commit/a604539de1fdbcbc768a104004f2975416e7e893",
+            "authored_at": "2026-12-28T20:48:52Z",
+            "committed_at": "2026-12-28T20:48:52Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#603",
+            "title": "fix(web): call the serving origin for API requests",
+            "url": "https://github.com/openbudgetfun/openbudget/pull/603",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "ifiokjr",
+              "display_name": "ifiokjr",
+              "url": "https://github.com/ifiokjr",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "related_issues": []
+      }
+    }
+  ],
+  "changelogs": [
+    {
+      "owner_id": "openbudget",
+      "owner_kind": "group",
+      "output": "default",
+      "stream": "default",
+      "path": "CHANGELOG.md",
+      "format": "keep_a_changelog",
+      "notes": {
+        "title": "[1.2.1](https://github.com/openbudgetfun/openbudget/releases/tag/v1.2.1) (2026-12-28)",
+        "summary": [
+          "Grouped release for `openbudget`."
+        ],
+        "sections": [
+          {
+            "title": "Fixes",
+            "collapsed": false,
+            "entries": [
+              "- **Default the web app's API URL to the origin that served it.** A web build with no `OPENBUDGET_API_URL` or `API_URL` called `https://openbudget-ifiok.leptoskit.dev/` from every domain. On any other domain the browser blocked those requests, because the API answers no CORS preflight. Such a build now calls its own origin. Build-time URLs still win, and server, native and browser extension builds keep the production default. CORS, CSP and credential handling are unchanged.\n  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #603](https://github.com/openbudgetfun/openbudget/pull/603)"
+            ]
+          },
+          {
+            "title": "Maintenance",
+            "collapsed": false,
+            "entries": [
+              "- **Update the release tooling to monochange 0.27.1.** Pin the development shell's monochange CLI to 0.27.1 on its own Nixpkgs input so release validation and planning use the new version without changing other tools, and keep the release versioning fixture running against it.\n  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #602](https://github.com/openbudgetfun/openbudget/pull/602)"
+            ]
+          },
+          {
+            "title": "Continuous integration",
+            "collapsed": false,
+            "entries": [
+              "- **Validate iOS provisioning profiles with typed system plutil reads.** Use `/usr/bin/plutil` directly with typed raw reads for the Apple team, distribution entitlement and expiration date so real provisioning profiles containing dates and binary data validate on macOS runners. Require exactly one matching TeamIdentifier and cover realistic binary-data, date, malformed and mismatched profile fixtures.\n  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #605](https://github.com/openbudgetfun/openbudget/pull/605)",
+              "- **Deploy published releases to web production.** After the authenticated release workflow publishes a stable release from a main push, call the existing production deploy workflow with its exact released commit SHA. The deploy job rechecks after approval that the latest published stable release tag still resolves to that SHA, skips a rerun of an already deployed release, refuses to replace a newer manual deploy recorded in the production deployment history, and verifies that the deployment this run created is the only live one. Manual operations, secret sync and rotation, main-only guards, environment protection and serialization are unchanged.\n  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #600](https://github.com/openbudgetfun/openbudget/pull/600)",
+              "- **Report missing store signing tokens on the release pull request.** A main-only workflow records whether each enabled signing environment has its service account token, and the `Store signing readiness` check fails the release pull request when that evidence is missing, stale or unsuccessful. It checks presence only, not whether a token works.\n  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #601](https://github.com/openbudgetfun/openbudget/pull/601)"
+            ]
+          }
+        ]
+      },
+      "rendered": "## [1.2.1](https://github.com/openbudgetfun/openbudget/releases/tag/v1.2.1) (2026-12-28)\n\nGrouped release for `openbudget`.\n\n### Fixes\n\n- **Default the web app's API URL to the origin that served it.** A web build with no `OPENBUDGET_API_URL` or `API_URL` called `https://openbudget-ifiok.leptoskit.dev/` from every domain. On any other domain the browser blocked those requests, because the API answers no CORS preflight. Such a build now calls its own origin. Build-time URLs still win, and server, native and browser extension builds keep the production default. CORS, CSP and credential handling are unchanged.\n  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #603](https://github.com/openbudgetfun/openbudget/pull/603)\n\n### Maintenance\n\n- **Update the release tooling to monochange 0.27.1.** Pin the development shell's monochange CLI to 0.27.1 on its own Nixpkgs input so release validation and planning use the new version without changing other tools, and keep the release versioning fixture running against it.\n  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #602](https://github.com/openbudgetfun/openbudget/pull/602)\n\n### Continuous integration\n\n- **Validate iOS provisioning profiles with typed system plutil reads.** Use `/usr/bin/plutil` directly with typed raw reads for the Apple team, distribution entitlement and expiration date so real provisioning profiles containing dates and binary data validate on macOS runners. Require exactly one matching TeamIdentifier and cover realistic binary-data, date, malformed and mismatched profile fixtures.\n  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #605](https://github.com/openbudgetfun/openbudget/pull/605)\n- **Deploy published releases to web production.** After the authenticated release workflow publishes a stable release from a main push, call the existing production deploy workflow with its exact released commit SHA. The deploy job rechecks after approval that the latest published stable release tag still resolves to that SHA, skips a rerun of an already deployed release, refuses to replace a newer manual deploy recorded in the production deployment history, and verifies that the deployment this run created is the only live one. Manual operations, secret sync and rotation, main-only guards, environment protection and serialization are unchanged.\n  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #600](https://github.com/openbudgetfun/openbudget/pull/600)\n- **Report missing store signing tokens on the release pull request.** A main-only workflow records whether each enabled signing environment has its service account token, and the `Store signing readiness` check fails the release pull request when that evidence is missing, stale or unsuccessful. It checks presence only, not whether a token works.\n  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #601](https://github.com/openbudgetfun/openbudget/pull/601)"
+    },
+    {
+      "owner_id": "openbudget",
+      "owner_kind": "group",
+      "output": "user",
+      "stream": "user",
+      "path": "WHATS_NEW.md",
+      "format": "monochange",
+      "notes": {
+        "title": "[1.2.1](https://github.com/openbudgetfun/openbudget/releases/tag/v1.2.1) (2026-12-28)",
+        "summary": [
+          "Grouped release for `openbudget`."
+        ],
+        "sections": [
+          {
+            "title": "Fixed",
+            "collapsed": false,
+            "entries": [
+              "- **Creating an account and signing in work on openbudget.fun.** On openbudget.fun the browser could not reach OpenBudget when you tried to create an account or sign in. The web app now talks to the address you opened it from.\n  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #603](https://github.com/openbudgetfun/openbudget/pull/603)"
+            ]
+          }
+        ]
+      },
+      "rendered": "## [1.2.1](https://github.com/openbudgetfun/openbudget/releases/tag/v1.2.1) (2026-12-28)\n\nGrouped release for `openbudget`.\n\n### Fixed\n\n- **Creating an account and signing in work on openbudget.fun.** On openbudget.fun the browser could not reach OpenBudget when you tried to create an account or sign in. The web app now talks to the address you opened it from.\n  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #603](https://github.com/openbudgetfun/openbudget/pull/603)"
+    },
+    {
+      "owner_id": "openbudget",
+      "owner_kind": "group",
+      "output": "user_app",
+      "stream": "user",
+      "path": "docs/release-notes/1.2.1.json",
+      "format": "json",
+      "notes": {
+        "title": "[1.2.1](https://github.com/openbudgetfun/openbudget/releases/tag/v1.2.1) (2026-12-28)",
+        "summary": [
+          "Grouped release for `openbudget`."
+        ],
+        "sections": [
+          {
+            "title": "Fixed",
+            "collapsed": false,
+            "entries": [
+              "- **Creating an account and signing in work on openbudget.fun.** On openbudget.fun the browser could not reach OpenBudget when you tried to create an account or sign in. The web app now talks to the address you opened it from.\n  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #603](https://github.com/openbudgetfun/openbudget/pull/603)"
+            ]
+          }
+        ]
+      },
+      "rendered": "{\n  \"title\": \"[1.2.1](https://github.com/openbudgetfun/openbudget/releases/tag/v1.2.1) (2026-12-28)\",\n  \"summary\": [\n    \"Grouped release for `openbudget`.\"\n  ],\n  \"sections\": [\n    {\n      \"title\": \"Fixed\",\n      \"collapsed\": false,\n      \"entries\": [\n        {\n          \"summary\": \"Creating an account and signing in work on openbudget.fun\",\n          \"details_markdown\": \"On openbudget.fun the browser could not reach OpenBudget when you tried to create an account or sign in. The web app now talks to the address you opened it from.\",\n          \"change_type\": \"user_fix\",\n          \"bump\": \"patch\",\n          \"stream\": \"user\",\n          \"style\": \"compact\",\n          \"provenance\": {\n            \"source_path\": \".changeset/web-signup-own-origin.md\",\n            \"changeset_path\": \".changeset/web-signup-own-origin.md\",\n            \"change_owner\": {\n              \"label\": \"@ifiokjr\",\n              \"url\": \"https://github.com/ifiokjr\"\n            },\n            \"review_request\": {\n              \"label\": \"PR #603\",\n              \"url\": \"https://github.com/openbudgetfun/openbudget/pull/603\"\n            },\n            \"introduced_commit\": {\n              \"label\": \"a604539\",\n              \"url\": \"https://github.com/openbudgetfun/openbudget/commit/a604539de1fdbcbc768a104004f2975416e7e893\"\n            }\n          }\n        }\n      ]\n    }\n  ]\n}"
+    }
+  ],
+  "values": {
+    "openbudget_kit.build": "5"
+  },
+  "label_inputs": {
+    "date": "2026-12-28",
+    "time": "224836",
+    "of_month": 4,
+    "of_quarter": 4,
+    "of_year": 4
+  },
+  "provider": {
+    "kind": "github",
+    "owner": "openbudgetfun",
+    "repo": "openbudget",
+    "host": null
+  }
+}

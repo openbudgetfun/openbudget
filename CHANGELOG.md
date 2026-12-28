@@ -5,6 +5,29 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.1](https://github.com/openbudgetfun/openbudget/releases/tag/v1.2.1) (2026-12-28)
+
+Grouped release for `openbudget`.
+
+### Fixes
+
+- **Default the web app's API URL to the origin that served it.** A web build with no `OPENBUDGET_API_URL` or `API_URL` called `https://openbudget-ifiok.leptoskit.dev/` from every domain. On any other domain the browser blocked those requests, because the API answers no CORS preflight. Such a build now calls its own origin. Build-time URLs still win, and server, native and browser extension builds keep the production default. CORS, CSP and credential handling are unchanged.
+  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #603](https://github.com/openbudgetfun/openbudget/pull/603)
+
+### Maintenance
+
+- **Update the release tooling to monochange 0.27.1.** Pin the development shell's monochange CLI to 0.27.1 on its own Nixpkgs input so release validation and planning use the new version without changing other tools, and keep the release versioning fixture running against it.
+  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #602](https://github.com/openbudgetfun/openbudget/pull/602)
+
+### Continuous integration
+
+- **Validate iOS provisioning profiles with typed system plutil reads.** Use `/usr/bin/plutil` directly with typed raw reads for the Apple team, distribution entitlement and expiration date so real provisioning profiles containing dates and binary data validate on macOS runners. Require exactly one matching TeamIdentifier and cover realistic binary-data, date, malformed and mismatched profile fixtures.
+  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #605](https://github.com/openbudgetfun/openbudget/pull/605)
+- **Deploy published releases to web production.** After the authenticated release workflow publishes a stable release from a main push, call the existing production deploy workflow with its exact released commit SHA. The deploy job rechecks after approval that the latest published stable release tag still resolves to that SHA, skips a rerun of an already deployed release, refuses to replace a newer manual deploy recorded in the production deployment history, and verifies that the deployment this run created is the only live one. Manual operations, secret sync and rotation, main-only guards, environment protection and serialization are unchanged.
+  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #600](https://github.com/openbudgetfun/openbudget/pull/600)
+- **Report missing store signing tokens on the release pull request.** A main-only workflow records whether each enabled signing environment has its service account token, and the `Store signing readiness` check fails the release pull request when that evidence is missing, stale or unsuccessful. It checks presence only, not whether a token works.
+  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #601](https://github.com/openbudgetfun/openbudget/pull/601)
+
 ## [1.2.0](https://github.com/openbudgetfun/openbudget/releases/tag/v1.2.0) (2026-12-28)
 
 Grouped release for `openbudget`.
