@@ -166,7 +166,7 @@ environment or repository secrets.
 
 - Pinned tools are installed once through the shared checked-in script
   [`.github/scripts/install-production-tools.sh`](../.github/scripts/install-production-tools.sh):
-  LeptosKit `0.5.1` (`leptoskit-x86_64-unknown-linux-musl-v0.5.1.tar.gz`) and Monosecret `0.5.4`
+  LeptosKit `0.5.2` (`leptoskit-x86_64-unknown-linux-musl-v0.5.2.tar.gz`) and Monosecret `0.5.4`
   (`monosecret-x86_64-unknown-linux-gnu-v0.5.4.tar.gz`). Each download is SHA-256 checked and its
   `--version` output is verified before use. Preflight and deploy install only `lk`; the
   `sync-secrets` job passes `--with-monosecret` to install both tools.

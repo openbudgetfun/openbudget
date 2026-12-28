@@ -133,11 +133,11 @@ while IFS= read -r line; do
 	esac
 done < <(grep -E "\$\{\{[[:space:]]*secrets\." "$WORKFLOW")
 for pinned in \
-	"https://github.com/leptoskit/leptoskit/releases/download/v0.5.1/leptoskit-x86_64-unknown-linux-musl-v0.5.1.tar.gz" \
-	"436c4c0e5c511fc51cf9bb742703c5672de77754ed1ab204b417b64f3664d36f" \
+	"https://github.com/leptoskit/leptoskit/releases/download/v0.5.2/leptoskit-x86_64-unknown-linux-musl-v0.5.2.tar.gz" \
+	"2596a88f88cd434d5bed6408b0700a2a5ead84c65d40504611248bdc3a8e2cc1" \
 	"https://github.com/ifiokjr/monosecret/releases/download/v0.5.4/monosecret-x86_64-unknown-linux-gnu-v0.5.4.tar.gz" \
 	"f7e74c520b04e198f7dd93334beefe8f3e061e346831b0e344469bd58bb7f1e7" \
-	"leptoskit 0.5.1" "monosecret 0.5.4"; do
+	"leptoskit 0.5.2" "monosecret 0.5.4"; do
 	file_has "$INSTALLER" "$pinned" "installer pin"
 done
 [ "$(grep -Fc 'sha256sum --check --status' "$INSTALLER")" -eq 2 ] || fail "both archives need SHA checks"
@@ -219,7 +219,7 @@ while [ "$#" -gt 0 ]; do
   esac
 done
 case "$member" in
-  lk) printf '%s\n' '#!/usr/bin/env bash' "printf 'leptoskit 0.5.1\\n'" > "$dir/lk" ;;
+  lk) printf '%s\n' '#!/usr/bin/env bash' "printf 'leptoskit 0.5.2\\n'" > "$dir/lk" ;;
   monosecret) printf '%s\n' '#!/usr/bin/env bash' "printf 'monosecret 0.5.4\\n'" > "$dir/monosecret" ;;
   *) exit 3 ;;
 esac
@@ -240,10 +240,10 @@ run_installer() {
 }
 run_installer "deploy lk only"
 install_out="$(cat "$TMP/install.out")"
-need "$install_out" "leptoskit 0.5.1" "installer lk version"
+need "$install_out" "leptoskit 0.5.2" "installer lk version"
 forbid "$install_out" "monosecret" "deploy installer output"
 urls="$(cat "$TMP/urls")"
-need "$urls" "leptoskit-x86_64-unknown-linux-musl-v0.5.1.tar.gz" "deploy lk download"
+need "$urls" "leptoskit-x86_64-unknown-linux-musl-v0.5.2.tar.gz" "deploy lk download"
 forbid "$urls" "monosecret" "deploy monosecret download"
 [ "$(wc -l <"$TMP/urls")" -eq 1 ] || fail "deploy must fetch one archive"
 deploy_bin="$install_bin"
@@ -251,7 +251,7 @@ deploy_bin="$install_bin"
 [ ! -e "$deploy_bin/monosecret" ] || fail "monosecret installed for deploy"
 run_installer "sync tools" --with-monosecret
 need "$(cat "$TMP/install.out")" "monosecret 0.5.4" "sync installer output"
-file_has "$TMP/urls" "leptoskit-x86_64-unknown-linux-musl-v0.5.1.tar.gz" "sync lk download"
+file_has "$TMP/urls" "leptoskit-x86_64-unknown-linux-musl-v0.5.2.tar.gz" "sync lk download"
 file_has "$TMP/urls" "monosecret-x86_64-unknown-linux-gnu-v0.5.4.tar.gz" "sync monosecret download"
 [ "$(wc -l <"$TMP/urls")" -eq 2 ] || fail "sync must fetch two archives"
 [ -x "$install_bin/monosecret" ] || fail "monosecret not installed for sync"
