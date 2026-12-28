@@ -1,11 +1,73 @@
 # Production Cloud deployment and secret sync
 
-Production operations run only through the manual, main-only GitHub Actions workflow
-[`.github/workflows/production.yml`](../.github/workflows/production.yml). It never runs on
-`push`, `pull_request` or a schedule, and every job also checks the repository, `workflow_dispatch`
-and `refs/heads/main` before doing any work. A dispatch from another branch is skipped. The
-workflow serializes production runs with `cancel-in-progress: false`, so duplicate in-progress
-deployments cannot overlap.
+Production operations run through the main-only GitHub Actions workflow
+[`.github/workflows/production.yml`](../.github/workflows/production.yml). Production secret sync
+and signing-key rotation are strictly manual `workflow_dispatch` operations. Production web
+deployments are either manually dispatched or, for an authenticated release push that actually
+publishes a release, called from the release workflow.
+
+`production.yml` has no direct `push`, `pull_request`, `schedule` or `release` event trigger. Its
+only triggers are `workflow_dispatch` and `workflow_call`, and every job checks the
+`openbudgetfun/openbudget` repository, `refs/heads/main`, `github.event_name` and
+`github.workflow_ref` before doing any work. Manual jobs accept only
+`.github/workflows/production.yml@refs/heads/main`; the automatic deploy branch accepts only a
+`push` call from `.github/workflows/release.yml@refs/heads/main`. A dispatch from another branch or
+an ordinary push is skipped.
+
+The workflow serializes production runs on `production-refs/heads/main` with
+`cancel-in-progress: false`, so automatic and manual production operations cannot overlap.
+
+## Release-to-production automation
+
+On a successful authenticated release-push publication, [`.github/workflows/release.yml`](../.github/workflows/release.yml)
+calls this workflow with `workflow_call`. The release job must finish successfully and report both
+`is_release_commit=true` and `published=true` with the exact released commit `sha`; the deploy caller
+also requires `github.event_name == 'push'`, the repository and main ref guards, and
+`needs.release.outputs.sha == github.sha`. Ordinary pushes, pull requests, invalid release
+commits, failed or incomplete publications, manual recovery dispatches and manual secret sync or
+rotation operations cannot enter the automatic deploy branch.
+
+The caller passes `release_sha` and names one secret, `LEPTOSKIT_CLOUD_TOKEN`, with no
+`secrets: inherit`. GitHub
+[only exposes an environment secret to a called workflow when the caller passes it by name](https://docs.github.com/en/actions/how-tos/reuse-automations/reuse-workflows);
+the deploy job's `production` environment value takes precedence. Keep that token in the
+`production` environment only: do not add a repository or organization secret with the same name.
+The caller never receives the project manage token or 1Password service account token. The reusable
+deploy still runs the existing credential-free `preflight` job and the `production` environment
+`deploy` job with its existing checks, 120-minute timeout and approval rules. Both jobs explicitly
+check out `inputs.release_sha || github.sha` and verify the checked-out `HEAD` and `GITHUB_SHA`
+equal that expected 40-hex commit before any deployment work.
+
+For automatic deploys only, the `authorize automatic release deploy` step runs inside the `deploy`
+job, so after any environment approval:
+
+1. If an earlier attempt of the same release run already completed the deploy job, the deploy is
+   skipped. Rerunning a release run reruns the idempotent release gate without creating
+   duplicate tags or releases, and does not deploy twice.
+2. Otherwise `releases/latest` must be a published stable `vX.Y.Z` release whose tag resolves to the
+   released SHA. `target_commitish` is not trusted because it may be `main`. A queued or rerun job
+   for a superseded release fails instead of rolling production back.
+3. The GitHub deployment history of the `production` environment must show no newer commit. Every
+   job in that environment is recorded with its commit, manual dispatches included. Each commit
+   recorded since this release run was created must be an ancestor of the released SHA or the SHA
+   itself. A record counts even if its job failed, because a failed job may already have rolled
+   out. A failed lookup, a malformed response or a history without this job's own record also
+   fails.
+
+The check runs after the workflow's serialization lock is held. Unrelated commits on `main` do not
+block a release, only recorded production jobs do. Manual dispatches skip this check. To move
+production forward after a refusal, dispatch `deploy` from `main` or publish a newer release.
+
+The deploy step keeps the in-flight deployment guard, then runs the pinned
+`lk cloud deploy --project openbudget --app-target web --environment production --url https://cloud.leptoskit.dev --json`
+command without `--detach`. LeptosKit 0.5.2 follows the rollout and prints the deployment it
+created; failure reasons go to the job log, but `--json` does not stream build logs (read them in
+the Cloud console). That deployment ID must be new, `live` and for `openbudget` `production`, and a
+second `lk cloud deployments --json` listing must show the same deployment ID as the newest and only
+`live` deployment with nothing in flight. Anything else fails the job.
+
+The history only covers GitHub Actions. An `lk cloud deploy` run outside this workflow leaves no
+record, so do not rerun an older failed release deploy after one.
 
 ## Installed client support
 
@@ -31,7 +93,9 @@ the [Resend SMTP guide](https://resend.com/docs/send-with-smtp).
 ## Required GitHub environments
 
 Configure both environments to allow only `main` and require whatever reviewer approval your
-repository uses:
+repository uses. The `production` deployment token is also passed by name from the release
+workflow's guarded `workflow_call` job; manual secret sync and rotation remain limited to the
+explicit `workflow_dispatch` operations below and always use `production-secrets`.
 
 | Environment          | Secret                     | Purpose and scope                                                                                                                               |
 | -------------------- | -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -45,7 +109,9 @@ declare, resolve, pass or sync a database URL.
 
 ## Manual operations
 
-`workflow_dispatch` takes one `operation` choice:
+Manual `workflow_dispatch` takes one `operation` choice. The same `deploy` job is also callable
+by the guarded release workflow above, while the remaining operations run only on explicit manual
+`workflow_dispatch` from `.github/workflows/production.yml@refs/heads/main`:
 
 - **`deploy` (default).** Runs the `deploy` job in the `production` environment with a 120-minute
   timeout and invokes the pinned LeptosKit CLI only:
@@ -64,8 +130,12 @@ declare, resolve, pass or sync a database URL.
   It fails closed without printing the raw response on request failure, invalid JSON or an
   unexpected response shape, any unknown state, or any deployment in `queued`, `building`,
   `migrating` or `rolling_out`. Only the terminal states `live`, `superseded`, `failed` and
-  `cancelled` let the deploy proceed. These are the LeptosKit 0.5.1 `DeploymentState` spellings
-  (`state.state` in the JSON response).
+  `cancelled` let the deploy proceed. These are the LeptosKit 0.5.2 `DeploymentState` spellings
+  (`state.state` in the JSON response). The deploy command follows the build and rollout to
+  `live` without `--detach`; a non-zero result fails the step with a visible error. The deployment
+  ID it reports must then head the listing: the newest deployment is `live`, it is the only live
+  one, and nothing is in flight, unknown or malformed. The checked-out `HEAD` and workflow SHA must match the expected
+  SHA before this step runs.
 
 - **`sync-deployment-secret`.** Runs the independent, optional `sync-secrets` job in the
   `production-secrets` environment. It uses the existing isolated `deployment` profile mapping
@@ -185,8 +255,10 @@ environment or repository secrets.
   updates the two existing SMTP backend values. It is an independent manual operation and no job or
   step deploys when it succeeds or fails.
 - The workflow runs only its checked-in pinned tool installer and inline verification/validation
-  steps; it never builds the application, deploys from a pull request, or runs an app-controlled
-  step with credentials.
+  steps; it never builds the application, deploys from a pull request, deploys an ordinary push,
+  or runs an app-controlled step with credentials. The automatic release path reuses the same
+  `preflight` and `deploy` jobs, environment, pinned tools, exact-SHA checks and serialization as
+  the manual path; it does not expose secret sync or rotation.
 - No signing key is auto-rotated, and no deployment profile secret overwrites the signing key.
   The only update to `OPENBUDGET_SIGNING_KEY` is the explicitly selected manual rotation step, and
   it rejects a trimmed value shorter than 32 bytes or the development default before calling `lk`.
@@ -199,8 +271,11 @@ covers mail sync validation and failure paths, and runs `actionlint` when it is 
 
 ```sh
 bash tests/test_production_workflow.sh
-actionlint .github/workflows/production.yml
+bash tests/test_release_gate.sh
+actionlint .github/workflows/production.yml .github/workflows/release.yml
 ```
 
 The harness does not contact GitHub, LeptosKit Cloud or 1Password and uses synthetic values only.
-It is run by the existing CI workflow without secrets.
+It covers the release-to-production and manual deploy paths, exact-SHA guards, stale releases,
+retries, replayed or wrong deployment IDs, rollout verification failures and the negative guards for ordinary pushes, pull requests, invalid or unpublished releases and
+manual secret sync/rotation. It is run by the existing CI workflow without secrets.

@@ -158,9 +158,11 @@ if [[ $mode == publish ]]; then
 			if ((attempt < 10)); then sleep 3; fi
 		done
 	fi
-	echo 'is_release_commit=true' >>"$GITHUB_OUTPUT"
 fi
 [[ $state == published ]] || die "release was not published"
+if [[ $mode == publish ]]; then
+	printf 'is_release_commit=true\npublished=true\nsha=%s\n' "$sha" >>"$GITHUB_OUTPUT"
+fi
 printf 'Verified %s build %s at %s.\n' "$tag" "$build" "$sha"
 
 # These destinations use private durable reservations for retries.
