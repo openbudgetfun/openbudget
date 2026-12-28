@@ -147,6 +147,8 @@ ordinary="$GITHUB_SHA"
 check_group release-pr-refresh
 bash "$gate" publish
 grep -Fxq 'is_release_commit=false' "$GITHUB_OUTPUT"
+! grep -Fq 'published=true' "$GITHUB_OUTPUT"
+! grep -Fq 'sha=' "$GITHUB_OUTPUT"
 commit_main '<!-- monochange:release-record:start -->'
 reject bash "$gate" publish
 printf '[package]\nname = "openbudget_kit"\nversion = "1.0.0"\n' >Cargo.toml
@@ -193,9 +195,12 @@ touch "$tmp/interrupt"
 bash "$gate" publish >"$tmp/interrupted" 2>&1 && exit 1
 [[ $(cat "$tmp/writes") == tag ]]
 rm "$tmp/interrupt"
+: >"$GITHUB_OUTPUT"
 bash "$gate" publish
+[[ $(cat "$GITHUB_OUTPUT") == "$(printf 'is_release_commit=true\npublished=true\nsha=%s' "$sha")" ]]
+: >"$GITHUB_OUTPUT"
 bash "$gate" publish
-grep -Fxq 'is_release_commit=true' "$GITHUB_OUTPUT"
+[[ $(cat "$GITHUB_OUTPUT") == "$(printf 'is_release_commit=true\npublished=true\nsha=%s' "$sha")" ]]
 [[ $(cat "$tmp/writes") == $'tag\npublish' ]]
 for mutation in '. + .' '.[0][0].draft=true' '.[0][0].prerelease=true' \
 	'.[0][0].author.id=99' '.[0][0].target_commitish="unrelated"' '.[0][0].published_at=null'; do
@@ -237,8 +242,10 @@ git tag -d v1.0.0 >/dev/null
 echo '[[]]' >"$tmp/releases"
 echo 100 >"$tmp/lag"
 : >"$tmp/sleeps"
+: >"$GITHUB_OUTPUT"
 reject bash "$gate" publish
 grep -Fq 'release was not published' "$tmp/error"
+[[ ! -s $GITHUB_OUTPUT ]] || ! grep -Eq 'is_release_commit=true|published=true|sha=' "$GITHUB_OUTPUT"
 [[ $(cat "$tmp/writes") == $'tag\npublish' ]]
 [[ $(wc -l <"$tmp/sleeps") == 9 ]]
 
@@ -249,9 +256,11 @@ git tag -d v1.0.0 >/dev/null
 echo '[[]]' >"$tmp/releases"
 jq '.[0][0].draft=true' "$tmp/stable.orig" >"$tmp/stable"
 : >"$tmp/sleeps"
+: >"$GITHUB_OUTPUT"
 reject bash "$gate" publish
 grep -Fq 'conflicting or duplicate release' "$tmp/error"
 [[ ! -s $tmp/sleeps ]]
+[[ ! -s $GITHUB_OUTPUT ]]
 [[ $(cat "$tmp/writes") == $'tag\npublish' ]]
 
 # Restore the shared publication fixture for the remaining cases.
@@ -486,7 +495,9 @@ grep -Fq 'A newer main commit owns the release PR refresh' "$tmp/stale"
 git checkout -q --detach "$sha"
 GITHUB_SHA="$sha" GITHUB_EVENT_NAME=workflow_dispatch reject bash "$gate" ios
 # The prior push remains eligible even if origin/main moved during its run.
+: >"$GITHUB_OUTPUT"
 GITHUB_SHA="$sha" bash "$gate" publish
+[[ $(cat "$GITHUB_OUTPUT") == "$(printf 'is_release_commit=true\npublished=true\nsha=%s' "$sha")" ]]
 [[ $(cat "$tmp/writes") == $'tag\npublish' ]]
 
 # Even a matching PR and tree cannot authorize a skipped build number.

@@ -1,11 +1,13 @@
 name: production
 
-# Production operations are manual and main-only. Deploys use the `production`
-# environment and its project-specific deployment token. Secret syncing is an
-# independent, optional manual job using `production-secrets` with a separate
-# project manage token and 1Password service account. Nothing here runs on pull
-# requests, pushes or schedules, and signing-key rotation and SMTP mail settings
-# sync must be selected explicitly every time.
+# Production operations are manual and main-only, except that the authenticated
+# release workflow may call this reusable workflow to deploy one published
+# release push. Deploys use the `production` environment and its project-specific
+# deployment token. Secret syncing is an independent, optional manual job using
+# `production-secrets` with a separate project manage token and 1Password service
+# account. Nothing here runs directly on pull requests, ordinary pushes or
+# schedules, and signing-key rotation and SMTP mail settings sync must be selected
+# explicitly every time.
 on:
   workflow_dispatch:
     inputs:
@@ -19,6 +21,19 @@ on:
           - sync-deployment-secret
           - sync-mail-secrets
           - rotate-signing-key
+  workflow_call:
+    inputs:
+      release_sha:
+        description: "Authenticated published release commit SHA to deploy"
+        required: true
+        type: string
+    secrets:
+      LEPTOSKIT_CLOUD_TOKEN:
+        description: "Project-specific deployment token for the production environment"
+        required: true
+      OP_SERVICE_ACCOUNT_TOKEN:
+        description: "Manual sync/rotation only; the release call never passes it"
+        required: false
 
 permissions:
   contents: read
@@ -31,7 +46,16 @@ concurrency:
 jobs:
   preflight:
     name: Verify production prerequisites
-    if: github.repository == 'openbudgetfun/openbudget' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
+    if: >-
+      github.repository == 'openbudgetfun/openbudget' &&
+      github.ref == 'refs/heads/main' &&
+      (
+        (github.event_name == 'workflow_dispatch' &&
+         github.workflow_ref == 'openbudgetfun/openbudget/.github/workflows/production.yml@refs/heads/main') ||
+        (github.event_name == 'push' &&
+         github.workflow_ref == 'openbudgetfun/openbudget/.github/workflows/release.yml@refs/heads/main' &&
+         inputs.release_sha != '')
+      )
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -39,7 +63,27 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
+          ref: ${{ inputs.release_sha || github.sha }}
           persist-credentials: false
+
+      - name: verify preflight checkout SHA
+        shell: bash
+        env:
+          EXPECTED_SHA: ${{ inputs.release_sha || github.sha }}
+        run: |
+          set -euo pipefail
+          if [[ ! $EXPECTED_SHA =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::expected production commit SHA is missing or malformed" >&2
+            exit 1
+          fi
+          if [[ $(git rev-parse HEAD) != "$EXPECTED_SHA" ]]; then
+            echo "::error::checked out commit does not match expected production SHA $EXPECTED_SHA" >&2
+            exit 1
+          fi
+          if [[ $EXPECTED_SHA != "${GITHUB_SHA:-}" ]]; then
+            echo "::error::production deployment SHA must equal the workflow SHA" >&2
+            exit 1
+          fi
 
       - name: install pinned lk
         shell: bash
@@ -165,7 +209,17 @@ jobs:
   deploy:
     name: Deploy OpenBudget Cloud production
     needs: preflight
-    if: github.repository == 'openbudgetfun/openbudget' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.operation == 'deploy'
+    if: >-
+      github.repository == 'openbudgetfun/openbudget' &&
+      github.ref == 'refs/heads/main' &&
+      (
+        (github.event_name == 'workflow_dispatch' &&
+         github.workflow_ref == 'openbudgetfun/openbudget/.github/workflows/production.yml@refs/heads/main' &&
+         inputs.operation == 'deploy') ||
+        (github.event_name == 'push' &&
+         github.workflow_ref == 'openbudgetfun/openbudget/.github/workflows/release.yml@refs/heads/main' &&
+         inputs.release_sha != '')
+      )
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     permissions:
@@ -175,7 +229,27 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
+          ref: ${{ inputs.release_sha || github.sha }}
           persist-credentials: false
+
+      - name: verify deploy checkout SHA
+        shell: bash
+        env:
+          EXPECTED_SHA: ${{ inputs.release_sha || github.sha }}
+        run: |
+          set -euo pipefail
+          if [[ ! $EXPECTED_SHA =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::expected production commit SHA is missing or malformed" >&2
+            exit 1
+          fi
+          if [[ $(git rev-parse HEAD) != "$EXPECTED_SHA" ]]; then
+            echo "::error::checked out commit does not match expected production SHA $EXPECTED_SHA" >&2
+            exit 1
+          fi
+          if [[ $EXPECTED_SHA != "${GITHUB_SHA:-}" ]]; then
+            echo "::error::production deployment SHA must equal the workflow SHA" >&2
+            exit 1
+          fi
 
       - name: install pinned lk
         shell: bash
@@ -249,12 +323,90 @@ jobs:
               exit 1
               ;;
           esac
-          lk cloud deploy --project openbudget --app-target web --environment production --url https://cloud.leptoskit.dev
+          if ! lk cloud deploy --project openbudget --app-target web --environment production --url https://cloud.leptoskit.dev; then
+            echo "::error::production web rollout failed; release is not verified live" >&2
+            exit 1
+          fi
+          if ! deployments="$(lk cloud deployments --project openbudget --environment production --url https://cloud.leptoskit.dev --json --limit 100 2>/dev/null)"; then
+            echo "::error::failed to verify the production rollout after deploy" >&2
+            exit 1
+          fi
+          if ! rollout_status="$(
+            printf '%s' "$deployments" | jq -er '
+              if type != "array" or length == 0 then
+                "invalid"
+              else
+                (
+                  reduce .[] as $deployment (
+                    { invalid: false, unknown: false, busy: false, live: 0 };
+                    if ($deployment | type) != "object" then
+                      .invalid = true
+                    elif ($deployment.state | type) != "object" then
+                      .invalid = true
+                    elif ($deployment.state.state | type) != "string" then
+                      .invalid = true
+                    else
+                      $deployment.state.state as $state
+                      | if $state == "live" then
+                          .live += 1
+                        elif ($state == "superseded" or $state == "failed" or $state == "cancelled") then
+                          .
+                        elif ($state == "queued" or $state == "building" or $state == "migrating" or $state == "rolling_out") then
+                          .busy = true
+                        else
+                          .unknown = true
+                        end
+                    end
+                  )
+                ) as $summary
+                | if $summary.invalid then "invalid"
+                  elif $summary.unknown then "unknown"
+                  elif $summary.busy then "busy"
+                  elif $summary.live != 1 then "not_live"
+                  elif (.[0].state.state) != "live" then "stale"
+                  else "live"
+                  end
+              end
+            ' 2>/dev/null
+          )"; then
+            echo "::error::production rollout verification response was not valid JSON; refusing to report success" >&2
+            exit 1
+          fi
+          case "$rollout_status" in
+            live)
+              echo "Production rollout verified live."
+              ;;
+            busy)
+              echo "::error::production still has an in-flight deployment after rollout; refusing to report success" >&2
+              exit 1
+              ;;
+            unknown)
+              echo "::error::production rollout verification returned an unknown state; refusing to report success" >&2
+              exit 1
+              ;;
+            invalid)
+              echo "::error::production rollout verification returned an unexpected response shape; refusing to report success" >&2
+              exit 1
+              ;;
+            stale|not_live)
+              echo "::error::production rollout verification did not leave the newest deployment live; refusing to report success" >&2
+              exit 1
+              ;;
+            *)
+              echo "::error::production rollout verification returned an unexpected response; refusing to report success" >&2
+              exit 1
+              ;;
+          esac
 
   sync-secrets:
     name: Sync production secrets
     needs: preflight
-    if: github.repository == 'openbudgetfun/openbudget' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && (inputs.operation == 'sync-deployment-secret' || inputs.operation == 'sync-mail-secrets' || inputs.operation == 'rotate-signing-key')
+    if: >-
+      github.repository == 'openbudgetfun/openbudget' &&
+      github.ref == 'refs/heads/main' &&
+      github.event_name == 'workflow_dispatch' &&
+      github.workflow_ref == 'openbudgetfun/openbudget/.github/workflows/production.yml@refs/heads/main' &&
+      (inputs.operation == 'sync-deployment-secret' || inputs.operation == 'sync-mail-secrets' || inputs.operation == 'rotate-signing-key')
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:

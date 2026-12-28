@@ -57,6 +57,10 @@ jobs:
   release:
     needs: classify
     if: needs.classify.outputs.group != ''
+    outputs:
+      is_release_commit: ${{ steps.release_record.outputs.is_release_commit }}
+      published: ${{ steps.release_record.outputs.published }}
+      sha: ${{ steps.release_record.outputs.sha }}
     concurrency:
       group: ${{ needs.classify.outputs.group }}
       cancel-in-progress: false
@@ -142,3 +146,22 @@ jobs:
           gh workflow run ci.yml --ref "$release_branch"
           echo "Dispatched CI for $release_branch."
         shell: devenv shell -- bash -e {0}
+
+  deploy-production:
+    name: Deploy published release to web production
+    needs: release
+    if: >-
+      github.repository == 'openbudgetfun/openbudget' &&
+      github.ref == 'refs/heads/main' &&
+      github.event_name == 'push' &&
+      needs.release.outputs.is_release_commit == 'true' &&
+      needs.release.outputs.published == 'true' &&
+      needs.release.outputs.sha != '' &&
+      needs.release.outputs.sha == github.sha
+    uses: ./.github/workflows/production.yml
+    with:
+      release_sha: ${{ needs.release.outputs.sha }}
+    secrets:
+      LEPTOSKIT_CLOUD_TOKEN: ${{ secrets.LEPTOSKIT_CLOUD_TOKEN }}
+    permissions:
+      contents: read

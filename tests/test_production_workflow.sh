@@ -3,6 +3,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 WORKFLOW="$ROOT/.github/workflows/production.yml"
+RELEASE_WORKFLOW="$ROOT/.github/workflows/release.yml"
 INSTALLER="$ROOT/.github/scripts/install-production-tools.sh"
 MONOSECRET="$ROOT/monosecret.toml"
 DOCS="$ROOT/docs/production-deploy.md"
@@ -59,7 +60,7 @@ job_block() {
     $0 == "  " job ":" { on = 1 }
     on && /^  [A-Za-z0-9_-]+:/ && $0 != "  " job ":" { exit }
     on { print }
-  ' "$WORKFLOW"
+  ' "${2:-$WORKFLOW}"
 }
 record_args() {
 	awk -v p="$1" -v w="$2" '
@@ -84,7 +85,11 @@ blocks() {
 
 # Static workflow, profile, installer and docs boundaries.
 file_has "$WORKFLOW" "  workflow_dispatch:" "manual trigger"
-for bad in "  pull_request:" "  push:" "  schedule:" "DATABASE_URL"; do
+file_has "$WORKFLOW" "  workflow_call:" "release deploy reusable call trigger"
+file_has "$WORKFLOW" "      release_sha:" "reusable release SHA input"
+file_has "$WORKFLOW" "        required: true" "reusable required inputs"
+file_has "$WORKFLOW" "      LEPTOSKIT_CLOUD_TOKEN:" "reusable deploy token secret contract"
+for bad in "  pull_request:" "  push:" "  schedule:" "  release:" "DATABASE_URL"; do
 	file_lacks "$WORKFLOW" "$bad" "workflow guard"
 done
 file_has "$WORKFLOW" "default: deploy" "default operation"
@@ -94,6 +99,7 @@ file_has "$WORKFLOW" "          - sync-mail-secrets" "mail sync operation"
 file_has "$WORKFLOW" "          - rotate-signing-key" "rotation operation preserved"
 file_has "$WORKFLOW" "https://cloud.leptoskit.dev" "pinned cloud URL"
 file_has "$WORKFLOW" "cancel-in-progress: false" "serialized production runs"
+file_has "$WORKFLOW" "group: production-\${{ github.ref }}" "shared production serialization group"
 file_has "$WORKFLOW" "inputs.operation == 'sync-mail-secrets'" "mail sync dispatch guard"
 file_has "$WORKFLOW" "inputs.operation == 'sync-deployment-secret'" "deployment sync dispatch guard"
 file_has "$WORKFLOW" "inputs.operation == 'rotate-signing-key'" "rotation dispatch guard"
@@ -106,25 +112,87 @@ for job in preflight deploy sync-secrets; do
 	need "$block" "github.event_name == 'workflow_dispatch'" "$job dispatch guard"
 done
 [ "$(grep -Fc "needs: preflight" "$WORKFLOW")" -eq 2 ] || fail "environment jobs must need preflight"
+[ "$(grep -Fc 'ref: ${{ inputs.release_sha || github.sha }}' "$WORKFLOW")" -eq 2 ] || fail "preflight and deploy must check out the exact release SHA"
+[ "$(grep -Fc 'EXPECTED_SHA: ${{ inputs.release_sha || github.sha }}' "$WORKFLOW")" -eq 2 ] || fail "preflight and deploy must verify the expected release SHA"
+[ "$(grep -Fc 'verify preflight checkout SHA' "$WORKFLOW")" -eq 1 ] || fail "preflight exact SHA verification step"
+[ "$(grep -Fc 'verify deploy checkout SHA' "$WORKFLOW")" -eq 1 ] || fail "deploy exact SHA verification step"
+for step in "verify preflight checkout SHA" "verify deploy checkout SHA"; do
+	sha_script="$(step_run "$step")"
+	for needle in '[[ ! $EXPECTED_SHA =~ ^[0-9a-f]{40}$ ]]' '$(git rev-parse HEAD)' 'expected production commit SHA is missing or malformed' 'checked out commit does not match expected production SHA' 'production deployment SHA must equal the workflow SHA'; do
+		need "$sha_script" "$needle" "$step guard"
+	done
+done
 deploy_job="$(job_block deploy)"
 preflight_job="$(job_block preflight)"
 sync_job="$(job_block sync-secrets)"
 deploy_timeout="$(printf '%s\n' "$deploy_job" | awk '/timeout-minutes:/ { print $2; exit }')"
 [ "$deploy_timeout" -gt 60 ] || fail "deploy timeout must exceed 60 minutes"
-for bad in "monosecret" "OPENBUDGET_SIGNING_KEY" "OPENBUDGET_SMTP_URL" "OPENBUDGET_MAIL_FROM" "sync-mail-secrets"; do
+for bad in "monosecret" "OPENCODE_ZEN_API_KEY" "OPENBUDGET_SIGNING_KEY" "OPENBUDGET_SMTP_URL" "OPENBUDGET_MAIL_FROM" "OP_SERVICE_ACCOUNT_TOKEN" "sync-mail-secrets"; do
 	forbid "$deploy_job" "$bad" "deploy scope"
 done
 forbid "$preflight_job" "monosecret" "preflight installs only lk"
+forbid "$preflight_job" "OP_SERVICE_ACCOUNT_TOKEN" "preflight has no 1Password token"
 need "$sync_job" "--with-monosecret" "sync installs monosecret"
 need "$deploy_job" "name: production" "deploy environment"
 need "$deploy_job" "inputs.operation == 'deploy'" "deploy operation guard preserved"
+need "$deploy_job" "github.workflow_ref == 'openbudgetfun/openbudget/.github/workflows/production.yml@refs/heads/main'" "manual deploy workflow guard"
+need "$deploy_job" "github.event_name == 'push'" "automatic deploy push guard"
+need "$deploy_job" "github.workflow_ref == 'openbudgetfun/openbudget/.github/workflows/release.yml@refs/heads/main'" "automatic deploy release workflow guard"
+need "$deploy_job" "inputs.release_sha != ''" "automatic deploy exact SHA input guard"
 need "$deploy_job" "lk cloud deployments --project openbudget --environment production --url https://cloud.leptoskit.dev --json --limit 100" "deploy deployment-state check"
+[ "$(printf '%s\n' "$deploy_job" | grep -Fc "lk cloud deployments --project openbudget --environment production --url https://cloud.leptoskit.dev --json --limit 100")" -eq 2 ] || fail "deploy must check deployment state before and after rollout"
+need "$deploy_job" "production web rollout failed; release is not verified live" "deploy rollout failure visibility"
+need "$deploy_job" "production rollout verification did not leave the newest deployment live" "deploy rollout verification failure"
 need "$deploy_job" "jq" "deploy deployment-state parser"
+forbid "$deploy_job" "--detach" "deploy must follow rollout"
+need "$preflight_job" "github.workflow_ref == 'openbudgetfun/openbudget/.github/workflows/production.yml@refs/heads/main'" "manual preflight workflow guard"
+need "$preflight_job" "github.event_name == 'push'" "automatic preflight push guard"
+need "$preflight_job" "github.workflow_ref == 'openbudgetfun/openbudget/.github/workflows/release.yml@refs/heads/main'" "automatic preflight release workflow guard"
+need "$preflight_job" "inputs.release_sha != ''" "automatic preflight exact SHA input guard"
 need "$sync_job" "name: production-secrets" "secret environment"
 need "$sync_job" "inputs.operation == 'sync-mail-secrets'" "mail sync reuses sync-secrets job"
-forbid "$sync_job" "lk cloud deploy --project" "sync job never deploys"
+need "$sync_job" "github.workflow_ref == 'openbudgetfun/openbudget/.github/workflows/production.yml@refs/heads/main'" "manual secret workflow guard"
+for bad in "lk cloud deploy --project" "github.event_name == 'push'" "inputs.release_sha" "github.workflow_ref == 'openbudgetfun/openbudget/.github/workflows/release.yml@refs/heads/main'"; do
+	forbid "$sync_job" "$bad" "sync job stays manual-only"
+done
 for needle in "lk migrate --check" "absolute Dockerfile paths are rejected" "[targets.web.db]" "tests.rs"; do
 	need "$preflight_job" "$needle" "preflight check"
+done
+
+# Release workflow calls production only after a verified release-push publication.
+file_has "$RELEASE_WORKFLOW" "  push:" "release push trigger preserved"
+file_has "$RELEASE_WORKFLOW" "    branches: [main]" "release main-only trigger"
+file_lacks "$RELEASE_WORKFLOW" "  pull_request:" "release has no pull request trigger"
+release_job="$(job_block release "$RELEASE_WORKFLOW")"
+deploy_production_job="$(job_block deploy-production "$RELEASE_WORKFLOW")"
+need "$release_job" "is_release_commit: \${{ steps.release_record.outputs.is_release_commit }}" "release output is_release_commit"
+need "$release_job" "published: \${{ steps.release_record.outputs.published }}" "release output published"
+need "$release_job" "sha: \${{ steps.release_record.outputs.sha }}" "release output exact SHA"
+need "$deploy_production_job" "needs: release" "production deploy requires release publication job"
+need "$deploy_production_job" "github.repository == 'openbudgetfun/openbudget'" "production deploy repo guard"
+need "$deploy_production_job" "github.ref == 'refs/heads/main'" "production deploy main guard"
+need "$deploy_production_job" "github.event_name == 'push'" "production deploy release-push guard"
+need "$deploy_production_job" "needs.release.outputs.is_release_commit == 'true'" "production deploy authenticated release guard"
+need "$deploy_production_job" "needs.release.outputs.published == 'true'" "production deploy successful publication guard"
+need "$deploy_production_job" "needs.release.outputs.sha != ''" "production deploy nonempty SHA guard"
+need "$deploy_production_job" "needs.release.outputs.sha == github.sha" "production deploy exact released SHA guard"
+need "$deploy_production_job" "uses: ./.github/workflows/production.yml" "production deploy reuses production workflow"
+need "$deploy_production_job" "release_sha: \${{ needs.release.outputs.sha }}" "production deploy passes released SHA"
+need "$deploy_production_job" "LEPTOSKIT_CLOUD_TOKEN: \${{ secrets.LEPTOSKIT_CLOUD_TOKEN }}" "production deploy passes only deploy token secret"
+need "$deploy_production_job" "permissions:" "production deploy least privilege permissions"
+need "$deploy_production_job" "contents: read" "production deploy read-only repository permission"
+for bad in "workflow_dispatch" "recover_1_0_0" "OP_SERVICE_ACCOUNT_TOKEN" "secrets: inherit" "environment:" "monosecret"; do
+	forbid "$deploy_production_job" "$bad" "production deploy guard scope"
+done
+[ "$(grep -Fc "uses: ./.github/workflows/production.yml" "$RELEASE_WORKFLOW")" -eq 1 ] || fail "only one production call in release workflow"
+[ "$(grep -Fc "production.yml" "$RELEASE_WORKFLOW")" -eq 1 ] || fail "production workflow referenced once in release workflow"
+for workflow in "$WORKFLOW" "$RELEASE_WORKFLOW"; do
+	while IFS= read -r line; do
+		case "$line" in
+		*": \${{ secrets."*) ;;
+		*) fail "secret interpolation outside a mapping in $workflow: $line" ;;
+		esac
+	done < <(grep -E "\$\{\{[[:space:]]*secrets\." "$workflow")
 done
 while IFS= read -r line; do
 	case "$line" in
@@ -176,11 +244,16 @@ for needle in "lk migrate --check" "120-minute" "install-production-tools.sh" \
 	"runtime_mail" "HTTP mail endpoint" "before the first" \
 	"smtps://user:pass@dns-host[:port]" "smtp://user:pass@dns-host[:port]?tls=required" \
 	"malformed percent escapes" "tls=opportunistic" "tls=none" 'repeated `--include`' \
-	"partial result" 'Raw `monosecret` and `lk` child'; do
+	"partial result" 'Raw `monosecret` and `lk` child' \
+	"Release-to-production automation" "workflow_call" "published=true" \
+	"inputs.release_sha || github.sha" "github.workflow_ref" \
+	"ordinary pushes" "failed or incomplete publications" \
+	"without \`--detach\`" "newest deployment is \`live\`" \
+	"duplicate tags or releases" "tests/test_release_gate.sh"; do
 	file_has "$DOCS" "$needle" "docs preflight/security"
 done
 if command -v actionlint >/dev/null 2>&1; then
-	actionlint -no-color "$WORKFLOW" || fail "actionlint rejected production workflow"
+	actionlint -no-color "$WORKFLOW" "$RELEASE_WORKFLOW" || fail "actionlint rejected production or release workflow"
 fi
 
 # Shared installer with dummy download/checksum/archive tools.
@@ -288,7 +361,9 @@ if [ -n "${MOCK_SECRET_SET_FAIL_NAME:-}" ] && [ "${1:-} ${2:-} ${3:-} ${4:-}" = 
   exit 8
 fi
 if [ "${1:-} ${2:-}" = "cloud deployments" ]; then
-  if [ "${MOCK_DEPLOYMENTS_OUTPUT+set}" = set ]; then
+  if [ -n "${MOCK_DEPLOY_MARKER:-}" ] && [ -f "$MOCK_DEPLOY_MARKER" ] && [ "${MOCK_POST_DEPLOYMENTS_OUTPUT+set}" = set ]; then
+    printf '%s\n' "$MOCK_POST_DEPLOYMENTS_OUTPUT"
+  elif [ "${MOCK_DEPLOYMENTS_OUTPUT+set}" = set ]; then
     printf '%s\n' "$MOCK_DEPLOYMENTS_OUTPUT"
   else
     printf '%s\n' '[{"id":"synthetic-deployment-id","number":1,"state":{"state":"live"}}]'
@@ -297,6 +372,17 @@ if [ "${1:-} ${2:-}" = "cloud deployments" ]; then
     printf '%s\n' "$MOCK_DEPLOYMENTS_STDERR" >&2
   fi
   exit "${MOCK_DEPLOYMENTS_EXIT:-0}"
+fi
+if [ "${1:-} ${2:-}" = "cloud deploy" ]; then
+  if [ "${MOCK_DEPLOY_FAIL:-0}" = 1 ]; then
+    printf 'RAW_DEPLOY_FAILURE_SENTINEL\n' >&2
+    exit 9
+  fi
+  if [ -n "${MOCK_DEPLOY_MARKER:-}" ]; then : >"$MOCK_DEPLOY_MARKER"; fi
+  if [ -n "${MOCK_DEPLOY_STDERR:-}" ]; then
+    printf '%s\n' "$MOCK_DEPLOY_STDERR" >&2
+  fi
+  exit "${MOCK_DEPLOY_EXIT:-0}"
 fi
 exit 0
 EOF
@@ -372,12 +458,49 @@ EOF
 chmod +x "$mock_bin/lk" "$mock_bin/monosecret"
 
 preflight_script="$(step_run "verify production prerequisites")"
+preflight_sha_script="$(step_run "verify preflight checkout SHA")"
+deploy_sha_script="$(step_run "verify deploy checkout SHA")"
 deploy_script="$(step_run "deploy web production")"
 sync_script="$(step_run "sync deployment reader key from deployment profile")"
 mail_sync_script="$(step_run "explicitly sync SMTP mail settings from isolated runtime mail profile")"
 rotate_script="$(step_run "explicitly rotate signing key from isolated runtime profile")"
-for script_name in preflight_script deploy_script sync_script mail_sync_script rotate_script; do
+for script_name in preflight_script preflight_sha_script deploy_sha_script deploy_script sync_script mail_sync_script rotate_script; do
 	[ -n "${!script_name}" ] || fail "could not extract $script_name from workflow"
+done
+
+# Exact release SHA checkout verification: positive and negative failure modes.
+sha_repo="$TMP/sha-repo"
+mkdir -p "$sha_repo"
+git -C "$sha_repo" init -q -b main
+git -C "$sha_repo" config user.name "OpenBudget Test"
+git -C "$sha_repo" config user.email "test@example.invalid"
+printf 'synthetic release\n' >"$sha_repo/release.txt"
+git -C "$sha_repo" add release.txt
+git -C "$sha_repo" commit -qm "synthetic release"
+good_sha="$(git -C "$sha_repo" rev-parse HEAD)"
+for sha_script in "$preflight_sha_script" "$deploy_sha_script"; do
+	if ! (
+		cd "$sha_repo"
+		EXPECTED_SHA="$good_sha" GITHUB_SHA="$good_sha" bash -c "$sha_script"
+	) >"$TMP/sha-ok.out" 2>&1; then
+		cat "$TMP/sha-ok.out" >&2
+		fail "exact SHA verification rejected matching release SHA"
+	fi
+	[ ! -s "$TMP/sha-ok.out" ] || fail "exact SHA verification printed unexpected output"
+	expect_sha_failure() {
+		local label="$1" needle="$2" expected_sha="$3" github_sha="$4"
+		if (
+			cd "$sha_repo"
+			EXPECTED_SHA="$expected_sha" GITHUB_SHA="$github_sha" bash -c "$sha_script"
+		) >"$TMP/sha-fail.out" 2>&1; then
+			fail "exact SHA verification unexpectedly passed: $label"
+		fi
+		need "$(cat "$TMP/sha-fail.out")" "$needle" "exact SHA verification failure: $label"
+	}
+	expect_sha_failure "missing expected SHA" "missing or malformed" "" "$good_sha"
+	expect_sha_failure "malformed expected SHA" "missing or malformed" "not-a-sha" "$good_sha"
+	expect_sha_failure "wrong checkout SHA" "checked out commit does not match" "0123456789abcdef0123456789abcdef01234567" "0123456789abcdef0123456789abcdef01234567"
+	expect_sha_failure "workflow SHA mismatch" "must equal the workflow SHA" "$good_sha" "0123456789abcdef0123456789abcdef01234567"
 done
 for bad in "OPENCODE_ZEN_API_KEY" "OPENBUDGET_SIGNING_KEY" "DATABASE_URL" \
 	"OPENBUDGET_MAIL_SECRET" "OPENBUDGET_MAIL_WEBHOOK_URL" "OPENBUDGET_MAIL_WEBHOOK_SECRET" \
@@ -469,27 +592,33 @@ if (cd "$fixture" && PATH="$mock_bin:$PATH" MOCK_RECORD="$TMP/fixture.record" MO
 fi
 need "$(cat "$TMP/fixture.out")" "lk migrate --check" "migrate check failure"
 
-# Deploy: deployment-state guard, scoped token, pinned explicit command, no secret in argv/output.
+# Deploy: deployment-state guard, scoped token, pinned explicit command, rollout verification.
 deployment_list_expectation="cloud|deployments|--project|openbudget|--environment|production|--url|https://cloud.leptoskit.dev|--json|--limit|100"
 deployment_deploy_expectation="cloud|deploy|--project|openbudget|--app-target|web|--environment|production|--url|https://cloud.leptoskit.dev"
 deploy_record="$TMP/deploy.record"
+deploy_marker="$TMP/deploy.marker"
+rm -f "$deploy_marker"
 if ! (
 	cd "$TMP"
 	PATH="$mock_bin:$PATH" MOCK_RECORD="$deploy_record" LEPTOSKIT_CLOUD_TOKEN="synthetic-deploy-token" \
+		MOCK_DEPLOY_MARKER="$deploy_marker" \
 		MOCK_DEPLOYMENTS_STDERR="RAW_STDERR_SENTINEL" bash -c "$deploy_script"
 ) >"$TMP/deploy.out" 2>&1; then
 	cat "$TMP/deploy.out" >&2
 	fail "deploy step failed"
 fi
+need "$(cat "$TMP/deploy.out")" "Production rollout verified live." "deploy rollout verification success"
 for raw in "synthetic-deploy-token" "synthetic-deployment-id" "RAW_STDERR_SENTINEL"; do
 	forbid "$(cat "$TMP/deploy.out")" "$raw" "deploy output"
 done
-[ "$(blocks lk "$deploy_record")" -eq 2 ] || fail "deploy must list deployments then deploy once"
+[ "$(blocks lk "$deploy_record")" -eq 3 ] || fail "deploy must list deployments, deploy once, then verify rollout"
 mapfile -t list_args < <(record_args lk 1 "$deploy_record")
 expect_args "deploy list" "$deployment_list_expectation" "${list_args[@]}"
 mapfile -t deploy_args < <(record_args lk 2 "$deploy_record")
 expect_args "deploy" "$deployment_deploy_expectation" "${deploy_args[@]}"
-for block in 1 2; do
+mapfile -t post_list_args < <(record_args lk 3 "$deploy_record")
+expect_args "deploy rollout verification list" "$deployment_list_expectation" "${post_list_args[@]}"
+for block in 1 2 3; do
 	[ "$(record_env lk "$block" LEPTOSKIT_CLOUD_TOKEN "$deploy_record")" = "synthetic-deploy-token" ] || fail "deploy token env block $block"
 	[ -z "$(record_env lk "$block" OPENBUDGET_SIGNING_KEY "$deploy_record")" ] || fail "deploy signing key leak block $block"
 done
@@ -545,10 +674,13 @@ for state in queued building migrating rolling_out; do
 		"[{\"id\":\"RAW_PAYLOAD_SENTINEL\",\"state\":{\"state\":\"live\"}},$(deployment_state_object "$state")]" 0
 done
 terminal_record="$TMP/deploy-terminal.record"
+terminal_marker="$TMP/deploy-terminal.marker"
+rm -f "$terminal_marker"
 if ! (
 	cd "$TMP"
 	PATH="$mock_bin:$PATH" MOCK_RECORD="$terminal_record" \
 		LEPTOSKIT_CLOUD_TOKEN="synthetic-deploy-token" \
+		MOCK_DEPLOY_MARKER="$terminal_marker" \
 		MOCK_DEPLOYMENTS_OUTPUT='[{"id":"RAW_PAYLOAD_SENTINEL","state":{"state":"live"}},{"state":{"state":"superseded"}},{"state":{"state":"failed","stage":"rolling_out","blocker":"not_ready"}},{"state":{"state":"cancelled"}}]' \
 		MOCK_DEPLOYMENTS_STDERR="RAW_STDERR_SENTINEL" \
 		bash -c "$deploy_script"
@@ -556,14 +688,93 @@ if ! (
 	cat "$TMP/deploy-terminal.out" >&2
 	fail "deploy rejected terminal deployment states"
 fi
+need "$(cat "$TMP/deploy-terminal.out")" "Production rollout verified live." "terminal deploy rollout verified"
 for raw in "RAW_PAYLOAD_SENTINEL" "RAW_STDERR_SENTINEL" "synthetic-deploy-token"; do
 	forbid "$(cat "$TMP/deploy-terminal.out")" "$raw" "terminal deploy output"
 done
-[ "$(blocks lk "$terminal_record")" -eq 2 ] || fail "terminal deploy must list deployments then deploy once"
+[ "$(blocks lk "$terminal_record")" -eq 3 ] || fail "terminal deploy must list deployments, deploy once, then verify rollout"
 mapfile -t terminal_list_args < <(record_args lk 1 "$terminal_record")
 expect_args "terminal deploy list" "$deployment_list_expectation" "${terminal_list_args[@]}"
 mapfile -t terminal_deploy_args < <(record_args lk 2 "$terminal_record")
 expect_args "terminal deploy" "$deployment_deploy_expectation" "${terminal_deploy_args[@]}"
+mapfile -t terminal_post_list_args < <(record_args lk 3 "$terminal_record")
+expect_args "terminal deploy rollout verification list" "$deployment_list_expectation" "${terminal_post_list_args[@]}"
+
+# Deploy failures remain visible; post-deploy verification fails closed.
+deploy_failure_record="$TMP/deploy-failure.record"
+if (
+	cd "$TMP"
+	PATH="$mock_bin:$PATH" MOCK_RECORD="$deploy_failure_record" \
+		LEPTOSKIT_CLOUD_TOKEN="synthetic-deploy-token" \
+		MOCK_DEPLOY_FAIL=1 \
+		bash -c "$deploy_script"
+) >"$TMP/deploy-failure.out" 2>&1; then
+	fail "deploy ignored lk cloud deploy failure"
+fi
+deploy_failure_output="$(cat "$TMP/deploy-failure.out")"
+need "$deploy_failure_output" "production web rollout failed; release is not verified live" "deploy failure message"
+need "$deploy_failure_output" "RAW_DEPLOY_FAILURE_SENTINEL" "deploy failure output remains visible"
+forbid "$deploy_failure_output" "synthetic-deploy-token" "deploy failure token leak"
+[ "$(blocks lk "$deploy_failure_record")" -eq 2 ] || fail "failed rollout must not run post-deploy verification"
+mapfile -t failed_deploy_args < <(record_args lk 2 "$deploy_failure_record")
+expect_args "failed deploy" "$deployment_deploy_expectation" "${failed_deploy_args[@]}"
+
+expect_rollout_verification_failure() {
+	local label="$1" needle="$2" json="$3"
+	local record="$TMP/rollout-verify.record"
+	local marker="$TMP/rollout-verify.marker"
+	rm -f "$marker"
+	: >"$record"
+	if (
+		cd "$TMP"
+		PATH="$mock_bin:$PATH" MOCK_RECORD="$record" \
+			LEPTOSKIT_CLOUD_TOKEN="synthetic-deploy-token" \
+			MOCK_DEPLOY_MARKER="$marker" \
+			MOCK_POST_DEPLOYMENTS_OUTPUT="$json" \
+			MOCK_DEPLOYMENTS_STDERR="RAW_STDERR_SENTINEL" \
+			bash -c "$deploy_script"
+	) >"$TMP/rollout-verify.out" 2>&1; then
+		fail "deploy unexpectedly passed rollout verification: $label"
+	fi
+	local output
+	output="$(cat "$TMP/rollout-verify.out")"
+	need "$output" "$needle" "rollout verification: $label"
+	for raw in "RAW_PAYLOAD_SENTINEL" "RAW_STDERR_SENTINEL" "synthetic-deploy-token"; do
+		forbid "$output" "$raw" "rollout verification output: $label"
+	done
+	[ "$(blocks lk "$record")" -eq 3 ] || fail "rollout verification must run precheck, deploy and postcheck: $label"
+	mapfile -t post_args < <(record_args lk 3 "$record")
+	expect_args "rollout verification list: $label" "$deployment_list_expectation" "${post_args[@]}"
+}
+expect_rollout_verification_failure "invalid post-deploy JSON" "rollout verification response was not valid JSON" \
+	'[{"RAW_PAYLOAD_SENTINEL":'
+expect_rollout_verification_failure "post-deploy unexpected response shape" "rollout verification returned an unexpected response shape" \
+	'{"RAW_PAYLOAD_SENTINEL":{"state":{"state":"live"}}}'
+expect_rollout_verification_failure "post-deploy malformed deployment entry" "rollout verification returned an unexpected response shape" \
+	'[{"id":"RAW_PAYLOAD_SENTINEL","state":"live"}]'
+expect_rollout_verification_failure "post-deploy empty deployment list" "rollout verification returned an unexpected response shape" \
+	'[]'
+expect_rollout_verification_failure "post-deploy unknown state" "rollout verification returned an unknown state" \
+	'[{"id":"RAW_PAYLOAD_SENTINEL","state":{"state":"paused"}}]'
+for state in queued building migrating rolling_out; do
+	expect_rollout_verification_failure "post-deploy in-flight $state" "still has an in-flight deployment after rollout" \
+		"[{\"id\":\"synthetic-live\",\"state\":{\"state\":\"live\"}},$(deployment_state_object "$state")]"
+done
+expect_rollout_verification_failure "post-deploy newest not live" "did not leave the newest deployment live" \
+	'[{"id":"synthetic-superseded","state":{"state":"superseded"}},{"id":"synthetic-live","state":{"state":"live"}}]'
+expect_rollout_verification_failure "post-deploy duplicate live states" "did not leave the newest deployment live" \
+	'[{"id":"synthetic-live","state":{"state":"live"}},{"id":"synthetic-live-2","state":{"state":"live"}}]'
+if ! (
+	cd "$TMP"
+	PATH="$mock_bin:$PATH" MOCK_RECORD="$TMP/rollout-recovery.record" \
+		LEPTOSKIT_CLOUD_TOKEN="synthetic-deploy-token" \
+		MOCK_DEPLOY_MARKER="$TMP/rollout-recovery.marker" \
+		MOCK_POST_DEPLOYMENTS_OUTPUT='[{"id":"synthetic-live","state":{"state":"live"}},{"state":{"state":"superseded"}},{"state":{"state":"failed"}},{"state":{"state":"cancelled"}}]' \
+		bash -c "$deploy_script"
+) >"$TMP/rollout-recovery.out" 2>&1; then
+	cat "$TMP/rollout-recovery.out" >&2
+	fail "deploy rejected healthy post-deploy terminal history"
+fi
 
 # Sync deployment secret: isolated profile, env-only reader key, scrubbed OP token.
 sync_record="$TMP/sync.record"
