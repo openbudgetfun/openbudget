@@ -31,6 +31,9 @@ fi
 cd "$root"
 
 BUNDLE_ID_VALUE=com.openbudget.app
+# Resolve the macOS system utility directly so PATH changes made by build tools
+# or fixtures cannot shadow profile validation.
+readonly SYSTEM_PLUTIL=/usr/bin/plutil
 work_dir=""
 keychain_path=""
 keychain_created=false
@@ -144,7 +147,7 @@ toml_value() {
 }
 
 plist_raw() {
-	plutil -extract "$2" raw -o - "$1" 2>/dev/null
+	"$SYSTEM_PLUTIL" -extract "$2" raw -expect string -o - "$1" 2>/dev/null
 }
 
 parse_common_args() {
@@ -230,7 +233,7 @@ verify_bundle_plist() {
 	local plist="$1" label="$2" bundle_id="$3" version="$4" build="$5"
 	local actual_bundle actual_version actual_build executable
 	[ -f "$plist" ] || die "$label is missing Info.plist at $plist"
-	plutil -lint "$plist" >/dev/null 2>&1 ||
+	"$SYSTEM_PLUTIL" -lint "$plist" >/dev/null 2>&1 ||
 		die "$label Info.plist is not a valid property list"
 	actual_bundle="$(plist_raw "$plist" CFBundleIdentifier)" ||
 		die "$label Info.plist is missing CFBundleIdentifier"
@@ -276,7 +279,7 @@ verify_project() {
 		! grep -Fq 'BlueprintName = "App"' "$scheme"; then
 		die "generated App scheme does not reference the App target"
 	fi
-	plutil -lint "$generated_info" >/dev/null 2>&1 ||
+	"$SYSTEM_PLUTIL" -lint "$generated_info" >/dev/null 2>&1 ||
 		die "generated .leptoskit/ios/Info.plist is not a valid property list"
 	local generated_bundle generated_version_key generated_build_key generated_executable owned_bundle
 	generated_bundle="$(plist_raw "$generated_info" CFBundleIdentifier)" ||
@@ -295,7 +298,7 @@ verify_project() {
 		die "generated Info.plist does not take CFBundleVersion from CURRENT_PROJECT_VERSION"
 	[ "$generated_executable" = "App" ] ||
 		die "generated Info.plist CFBundleExecutable must be App"
-	plutil -lint "$owned_info" >/dev/null 2>&1 ||
+	"$SYSTEM_PLUTIL" -lint "$owned_info" >/dev/null 2>&1 ||
 		die "ios/Info.plist is not a valid property list"
 	owned_bundle="$(plist_raw "$owned_info" CFBundleIdentifier)" ||
 		die "ios/Info.plist is missing CFBundleIdentifier"
@@ -307,41 +310,40 @@ verify_project() {
 
 verify_profile() {
 	local plist_path="$1" team_id="$2" bundle_id="$3" label="$4"
-	local uuid teams_json expected_application application task_allow expiration_xml expiration now
-	plutil -lint "$plist_path" >/dev/null 2>&1 ||
+	local uuid team_type team_count team_value expected_application application task_allow expiration now
+	"$SYSTEM_PLUTIL" -lint "$plist_path" >/dev/null 2>&1 ||
 		die "$label is not a valid property list"
 	uuid="$(plist_raw "$plist_path" UUID)" || die "$label is missing UUID"
 	[[ "$uuid" =~ ^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$ ]] ||
 		die "$label UUID is malformed"
-	teams_json="$(plutil -extract TeamIdentifier json -o - "$plist_path" 2>/dev/null)" ||
+	team_type="$("$SYSTEM_PLUTIL" -type TeamIdentifier "$plist_path" 2>/dev/null)" ||
 		die "$label is missing TeamIdentifier"
-	case "$teams_json" in
-	*"\"$team_id\""*) ;;
-	*) die "$label is not for the expected Apple team" ;;
-	esac
+	[ "$team_type" = array ] || die "$label TeamIdentifier must be an array"
+	team_count="$("$SYSTEM_PLUTIL" -extract TeamIdentifier raw -expect array -o - "$plist_path" 2>/dev/null)" ||
+		die "$label TeamIdentifier must be an array"
+	[ "$team_count" = 1 ] || die "$label TeamIdentifier must identify exactly one Apple team"
+	team_value="$("$SYSTEM_PLUTIL" -extract TeamIdentifier.0 raw -expect string -o - "$plist_path" 2>/dev/null)" ||
+		die "$label TeamIdentifier must contain a team ID string"
+	[ "$team_value" = "$team_id" ] || die "$label is not for the expected Apple team"
 	expected_application="$team_id.$bundle_id"
 	application="$(plist_raw "$plist_path" "Entitlements.application-identifier")" ||
 		die "$label is missing application-identifier entitlement"
 	[ "$application" = "$expected_application" ] ||
 		die "$label application-identifier does not match the expected team and bundle ID"
-	task_allow="$(plist_raw "$plist_path" "Entitlements.get-task-allow" 2>/dev/null || true)"
-	case "$task_allow" in
-	false | 0 | NO | "") ;;
-	*) die "$label must be an App Store distribution profile (get-task-allow is true)" ;;
-	esac
-	if plutil -extract ProvisionedDevices json -o - "$plist_path" >/dev/null 2>&1; then
+	if "$SYSTEM_PLUTIL" -type Entitlements.get-task-allow "$plist_path" >/dev/null 2>&1; then
+		task_allow="$("$SYSTEM_PLUTIL" -extract Entitlements.get-task-allow raw -expect bool -o - "$plist_path" 2>/dev/null)" ||
+			die "$label get-task-allow entitlement is not a boolean"
+		[ "$task_allow" = false ] ||
+			die "$label must be an App Store distribution profile (get-task-allow is true)"
+	fi
+	if "$SYSTEM_PLUTIL" -type ProvisionedDevices "$plist_path" >/dev/null 2>&1; then
 		die "$label must not be a development or ad hoc profile with ProvisionedDevices"
 	fi
-	expiration_xml="$(plutil -extract ExpirationDate xml1 -o - "$plist_path" 2>/dev/null || true)"
-	case "$expiration_xml" in
-	*"<date>"*"</date>"*) ;;
-	*) die "$label is missing ExpirationDate" ;;
-	esac
-	expiration="${expiration_xml#*<date>}"
-	expiration="${expiration%%</date>*}"
+	expiration="$("$SYSTEM_PLUTIL" -extract ExpirationDate raw -expect date -o - "$plist_path" 2>/dev/null)" ||
+		die "$label is missing ExpirationDate"
 	[[ "$expiration" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]] ||
 		die "$label ExpirationDate is malformed"
-	now="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+	now="$(/bin/date -u +%Y-%m-%dT%H:%M:%SZ)"
 	[[ "$expiration" > "$now" ]] || die "$label is expired"
 	printf '%s\n' "$uuid"
 }
@@ -549,7 +551,7 @@ cmd_review() {
 		security cms -D -i "$exported/embedded.mobileprovision" >"$work_dir/export.plist" 2>/dev/null ||
 			die "IPA profile verification failed"
 		verify_profile "$work_dir/export.plist" "$team" "$BUNDLE_ID_VALUE" "IPA profile" >/dev/null
-		if plutil -extract ProvisionsAllDevices raw -o - "$work_dir/export.plist" >/dev/null 2>&1; then
+		if "$SYSTEM_PLUTIL" -type ProvisionsAllDevices "$work_dir/export.plist" >/dev/null 2>&1; then
 			die "enterprise profile cannot be submitted for review"
 		fi
 		"$review_lk" "${args[@]}" --preflight >/dev/null 2>&1 || die "credential-free Apple preflight failed"

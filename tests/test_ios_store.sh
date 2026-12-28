@@ -319,11 +319,22 @@ for needle in "trap 'cleanup_all' EXIT" "trap 'exit 130' INT" "trap 'exit 143' T
 	"LEPTOSKIT_IOS_PROVISIONING_PROFILE" \
 	"lk build --release --platform ios --app-target ios --unsigned --build-number" \
 	"lk build --release --platform ios --app-target ios --export-method app-store-connect" \
-	"codesign --verify --deep --strict" "plutil -extract" "embedded.mobileprovision" \
+	"codesign --verify --deep --strict" "embedded.mobileprovision" \
+	"readonly SYSTEM_PLUTIL=/usr/bin/plutil" \
+	"-extract TeamIdentifier raw -expect array" \
+	"-extract TeamIdentifier.0 raw -expect string" \
+	"-extract Entitlements.get-task-allow raw -expect bool" \
+	"-extract ExpirationDate raw -expect date" \
 	"unset IOS_TEAM_ID" "unset p12_b64" "unset profile_b64" \
 	"raw build output suppressed" "raw security output suppressed" \
 	"build.json" "scripts/check-release-version.sh" "does not match expected"; do
 	file_has "$RELEASE" "$needle" "release script safety"
+done
+if grep -nE '(^|[^[:alnum:]_/])plutil([^[:alnum:]_]|$)' "$RELEASE"; then
+	fail "release script must call the absolute macOS system plutil path"
+fi
+for bad in "TeamIdentifier json" "ExpirationDate xml1" "ProvisionedDevices json"; do
+	file_lacks "$RELEASE" "$bad" "release script typed profile reads"
 done
 [ "$(grep -Fc -- "--app-target ios" "$RELEASE")" -eq 2 ] ||
 	fail "release script must pass --app-target ios to both dry and signed lk builds"
@@ -1169,35 +1180,230 @@ PLIST
 	printf 'fixture ipa marker\n' >"$ipa_dir/${app_name}-${version}.ipa"
 fi
 EOF
-cat >"$TMP/release-bin/plutil" <<'EOF'
+cat >"$TMP/mock-plutil.awk" <<'EOF'
+function trim(s) {
+	sub(/^[[:space:]]+/, "", s)
+	sub(/[[:space:]]+$/, "", s)
+	return s
+}
+function unescape(s) {
+	gsub(/&lt;/, "<", s)
+	gsub(/&gt;/, ">", s)
+	gsub(/&quot;/, "\"", s)
+	gsub(/&apos;/, "\047", s)
+	gsub(/&amp;/, "\\&", s)
+	return s
+}
+function child_path(parent, key) {
+	return parent == "" ? key : parent "." key
+}
+BEGIN {
+	RS = "<"
+	depth = 0
+	parsed = 0
+	has_non_json = 0
+}
+{
+	gt = index($0, ">")
+	if (gt == 0) next
+	tag = substr($0, 1, gt - 1)
+	text = substr($0, gt + 1)
+	if (tag ~ /^[?!]/) next
+	name = tag
+	selfclose = 0
+	if (substr(name, length(name), 1) == "/") {
+		selfclose = 1
+		name = substr(name, 1, length(name) - 1)
+	}
+	sub(/[[:space:]].*$/, "", name)
+	if (name == "") next
+	if (substr(name, 1, 1) == "/") {
+		name = substr(name, 2)
+		if (name == "dict" || name == "array") depth--
+		next
+	}
+	if (name == "plist") {
+		parsed = 1
+		next
+	}
+	if (name == "key") {
+		if (depth > 0) pending[depth] = trim(unescape(text))
+		next
+	}
+	if (name == "dict" || name == "array") {
+		if (depth == 0) {
+			child = ""
+		} else if (kind[depth] == "array") {
+			child = child_path(base[depth], idx[depth])
+			idx[depth]++
+			count[base[depth]]++
+		} else {
+			child = child_path(base[depth], pending[depth])
+			pending[depth] = ""
+		}
+		if (child != "") {
+			typ[child] = name
+			if (name == "array") count[child] = 0
+		}
+		if (!selfclose) {
+			depth++
+			kind[depth] = name
+			base[depth] = child
+			idx[depth] = 0
+			pending[depth] = ""
+		}
+		next
+	}
+	if (name == "true" || name == "false") {
+		scalar_type = "bool"
+		value = name
+	} else if (name == "string" || name == "date" || name == "data" || name == "integer" || name == "real") {
+		scalar_type = name
+		value = text
+		if (name == "data") {
+			gsub(/[[:space:]]+/, "", value)
+		} else if (name != "string") {
+			value = trim(value)
+		}
+		value = unescape(value)
+	} else {
+		next
+	}
+	if (depth == 0) next
+	if (kind[depth] == "array") {
+		child = child_path(base[depth], idx[depth])
+		idx[depth]++
+		count[base[depth]]++
+	} else {
+		child = child_path(base[depth], pending[depth])
+		pending[depth] = ""
+	}
+	typ[child] = scalar_type
+	val[child] = value
+	if (scalar_type == "date" || scalar_type == "data") has_non_json = 1
+}
+END {
+	if (mode == "lint") {
+		if (!parsed) exit 1
+		exit 0
+	}
+	if (!(key in typ)) exit 1
+	if (expect != "" && typ[key] != expect) exit 1
+	if (mode == "type") {
+		print typ[key]
+		exit 0
+	}
+	if (mode == "extract" && fmt == "raw") {
+		if (typ[key] == "array") print count[key]
+		else print val[key]
+		exit 0
+	}
+	if (mode == "extract" && fmt == "json") {
+		# Modern macOS plutil refuses JSON output when the plist contains
+		# date or data values. Match that behavior so the regression is real.
+		if (has_non_json) exit 1
+		if (typ[key] == "array") {
+			out = "["
+			for (i = 0; i < count[key]; i++) {
+				if (i > 0) out = out ","
+				subkey = child_path(key, i)
+				if (typ[subkey] == "string") out = out "\"" val[subkey] "\""
+				else out = out val[subkey]
+			}
+			print out "]"
+			exit 0
+		}
+		if (typ[key] == "string") {
+			print "\"" val[key] "\""
+			exit 0
+		}
+		print val[key]
+		exit 0
+	}
+	exit 1
+}
+EOF
+cat >"$TMP/mock-plutil" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
+awk_file="$(cd "$(dirname "$0")" && pwd)/mock-plutil.awk"
+mode=""
+key=""
+fmt=""
+expect=""
+out="-"
+file=""
 if [ "${1:-}" = "-lint" ]; then
-	[ -s "${2:?}" ] || exit 1
+	shift
+	file="${1:?}"
+	[ -f "$file" ] || exit 1
+	[ -s "$file" ] || exit 1
+	if grep -q '<plist' "$file"; then
+		awk -v mode=lint -f "$awk_file" "$file" >/dev/null || exit 1
+	fi
 	exit 0
 fi
-if [ "${1:-}" = "-extract" ]; then
+if [ "${1:-}" = "-type" ]; then
+	mode=type
+	key="${2:?}"
+	shift 2
+	while [ "$#" -gt 0 ]; do
+		case "$1" in
+		-expect) expect="$2"; shift 2 ;;
+		--) shift; file="${1:?}"; shift ;;
+		-*) exit 2 ;;
+		*) file="$1"; shift ;;
+		esac
+	done
+elif [ "${1:-}" = "-extract" ]; then
+	mode=extract
 	key="${2:?}"
 	fmt="${3:?}"
 	shift 3
-	out="-"
-	if [ "${1:-}" = "-o" ]; then out="$2"; shift 2; fi
-	file="${1:?}"
-	[ -f "$file" ] || exit 1
-	value="$(awk -F= -v k="$key" '$1 == k { sub(/^[^=]*=/, ""); print; found=1; exit } END { if (!found) exit 1 }' "$file")" || exit 1
-	case "$fmt" in
-	raw) result="$value" ;;
-	json)
-		if [ "$key" = "TeamIdentifier" ]; then result="[\"$value\"]"; else result="$value"; fi
-		;;
-	xml1) result="<plist><date>$value</date></plist>" ;;
-	*) exit 2 ;;
-	esac
-	if [ "$out" = "-" ]; then printf '%s\n' "$result"; else printf '%s\n' "$result" >"$out"; fi
-	exit 0
+	while [ "$#" -gt 0 ]; do
+		case "$1" in
+		-expect) expect="$2"; shift 2 ;;
+		-o) out="$2"; shift 2 ;;
+		-n) shift ;;
+		--) shift; file="${1:?}"; shift ;;
+		-*) exit 2 ;;
+		*) file="$1"; shift ;;
+		esac
+	done
+else
+	exit 2
 fi
-exit 2
+[ -f "$file" ] || exit 1
+if grep -q '<plist' "$file"; then
+	result="$(awk -v mode="$mode" -v key="$key" -v fmt="$fmt" -v expect="$expect" -f "$awk_file" "$file")" || exit 1
+else
+	if [ "$mode" = "type" ]; then
+		value="$(awk -F= -v k="$key" '$1 == k { found=1 } END { exit(found ? 0 : 1) }' "$file")" || exit 1
+		result=string
+	else
+		[ "$fmt" = raw ] || exit 2
+		[ -z "$expect" ] || [ "$expect" = string ] || exit 1
+		result="$(awk -F= -v k="$key" '$1 == k { sub(/^[^=]*=/, ""); print; found=1; exit } END { if (!found) exit 1 }' "$file")" || exit 1
+	fi
+fi
+if [ "$mode" = "type" ]; then
+	if [ -n "$expect" ] && [ "$result" != "$expect" ]; then exit 1; fi
+fi
+if [ "$out" = "-" ]; then
+	printf '%s\n' "$result"
+else
+	printf '%s\n' "$result" >"$out"
+fi
 EOF
+chmod +x "$TMP/mock-plutil"
+cat >"$TMP/release-bin/plutil" <<'EOF'
+#!/usr/bin/env bash
+printf 'unexpected PATH plutil invocation\n' >&2
+exit 97
+EOF
+chmod +x "$TMP/release-bin/plutil"
+sed "s|/usr/bin/plutil|$TMP/mock-plutil|g" "$RELEASE" >"$TMP/release-under-test.sh"
+chmod +x "$TMP/release-under-test.sh"
 cat >"$TMP/release-bin/security" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
@@ -1328,24 +1534,128 @@ PROFILE_B64="cHJvZmlsZS1maXh0dXJl"
 P12_PASSWORD="P12_PASSWORD_FIXTURE_SENTINEL"
 
 make_profile_plist() {
-	local path="$1" uuid="$2" team="$3" bundle="$4" task="${5:-false}" expiration="${6:-2035-01-01T00:00:00Z}" devices="${7:-}"
-	cat >"$path" <<EOF
-UUID=$uuid
-TeamIdentifier=$team
-Entitlements.application-identifier=$team.$bundle
-Entitlements.get-task-allow=$task
-ExpirationDate=$expiration
-EOF
-	if [ -n "$devices" ]; then printf 'ProvisionedDevices=%s\n' "$devices" >>"$path"; fi
+	local path="$1" uuid="$2" team="$3" bundle="$4" task="${5:-false}" expiration="${6:-2035-01-01T00:00:00Z}"
+	local devices="${7:-}" team_identifiers="${8-$team}" team_type="${9:-array}" task_type="${10:-bool}"
+	local expiration_type="${11:-date}" include_application="${12:-true}" enterprise="${13:-false}"
+	local entry
+	{
+		cat <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>AppIDName</key>
+	<string>OpenBudget</string>
+	<key>ApplicationIdentifierPrefix</key>
+	<array>
+		<string>TEAM-PREFIX</string>
+	</array>
+	<key>CreationDate</key>
+	<date>2025-01-01T00:00:00Z</date>
+	<key>DeveloperCertificates</key>
+	<array>
+		<data>
+AQIDBAUGBwgJ
+CgsMDQ4PEA==
+		</data>
+	</array>
+	<key>DER-Encoded-Profile</key>
+	<data>MDEyMzQ1Njc4OWFiY2RlZg==</data>
+PLIST
+		if [ -n "$uuid" ]; then
+			printf '\t<key>UUID</key>\n\t<string>%s</string>\n' "$uuid"
+		fi
+		if [ "$team_identifiers" != "__missing__" ]; then
+			printf '\t<key>TeamIdentifier</key>\n'
+			case "$team_type" in
+			string) printf '\t<string>%s</string>\n' "$team_identifiers" ;;
+			array-integers)
+				printf '\t<array>\n'
+				for entry in $team_identifiers; do printf '\t\t<integer>%s</integer>\n' "$entry"; done
+				printf '\t</array>\n'
+				;;
+			array)
+				if [ -z "$team_identifiers" ]; then
+					printf '\t<array/>\n'
+				else
+					printf '\t<array>\n'
+					for entry in $team_identifiers; do printf '\t\t<string>%s</string>\n' "$entry"; done
+					printf '\t</array>\n'
+				fi
+				;;
+			*) fail "unsupported team_type $team_type" ;;
+			esac
+		fi
+		printf '\t<key>TeamName</key>\n\t<string>OpenBudget Team</string>\n'
+		printf '\t<key>Platform</key>\n\t<array>\n\t\t<string>iOS</string>\n\t</array>\n'
+		printf '\t<key>Entitlements</key>\n\t<dict>\n'
+		if [ "$include_application" = true ]; then
+			printf '\t\t<key>application-identifier</key>\n\t\t<string>%s.%s</string>\n' "$team" "$bundle"
+		fi
+		printf '\t\t<key>com.apple.developer.team-identifier</key>\n\t\t<string>%s</string>\n' "$team"
+		if [ "$task_type" != missing ]; then
+			case "$task_type" in
+			bool)
+				if [ "$task" = true ]; then
+					printf '\t\t<key>get-task-allow</key>\n\t\t<true/>\n'
+				else printf '\t\t<key>get-task-allow</key>\n\t\t<false/>\n'; fi
+				;;
+			string) printf '\t\t<key>get-task-allow</key>\n\t\t<string>%s</string>\n' "$task" ;;
+			*) fail "unsupported task_type $task_type" ;;
+			esac
+		fi
+		printf '\t\t<key>aps-environment</key>\n\t\t<string>production</string>\n'
+		printf '\t</dict>\n'
+		if [ -n "$devices" ]; then
+			printf '\t<key>ProvisionedDevices</key>\n\t<array>\n'
+			for entry in $devices; do printf '\t\t<string>%s</string>\n' "$entry"; done
+			printf '\t</array>\n'
+		fi
+		if [ "$enterprise" = true ]; then
+			printf '\t<key>ProvisionsAllDevices</key>\n\t<true/>\n'
+		fi
+		if [ "$expiration_type" != missing ]; then
+			printf '\t<key>ExpirationDate</key>\n'
+			if [ "$expiration_type" = date ]; then
+				printf '\t<date>%s</date>\n' "$expiration"
+			elif [ "$expiration_type" = string ]; then
+				printf '\t<string>%s</string>\n' "$expiration"
+			else
+				fail "unsupported expiration_type $expiration_type"
+			fi
+		fi
+		printf '\t<key>TimeToLive</key>\n\t<integer>365</integer>\n'
+		printf '\t<key>Version</key>\n\t<integer>1</integer>\n'
+		printf '</dict>\n</plist>\n'
+	} >"$path"
 }
 make_profile_plist "$TMP/profile.plist" "$PROFILE_UUID" "$TEAM_ID" "com.openbudget.app"
 make_profile_plist "$TMP/embedded.plist" "$PROFILE_UUID" "$TEAM_ID" "com.openbudget.app"
 make_profile_plist "$TMP/embedded-other.plist" "$OTHER_PROFILE_UUID" "$TEAM_ID" "com.openbudget.app"
-make_profile_plist "$TMP/profile-adhoc.plist" "$PROFILE_UUID" "$TEAM_ID" "com.openbudget.app" false "2035-01-01T00:00:00Z" '["00008030"]'
+make_profile_plist "$TMP/profile-adhoc.plist" "$PROFILE_UUID" "$TEAM_ID" "com.openbudget.app" false "2035-01-01T00:00:00Z" "00008030"
 make_profile_plist "$TMP/profile-expired.plist" "$PROFILE_UUID" "$TEAM_ID" "com.openbudget.app" false "2020-01-01T00:00:00Z"
 make_profile_plist "$TMP/profile-dev.plist" "$PROFILE_UUID" "$TEAM_ID" "com.openbudget.app" true
 make_profile_plist "$TMP/profile-wrong-team.plist" "$PROFILE_UUID" "ZYXWV98765" "com.openbudget.app"
 make_profile_plist "$TMP/profile-wrong-bundle.plist" "$PROFILE_UUID" "$TEAM_ID" "com.example.wrong"
+make_profile_plist "$TMP/profile-missing-uuid.plist" "" "$TEAM_ID" "com.openbudget.app"
+make_profile_plist "$TMP/profile-malformed-uuid.plist" "not-a-uuid" "$TEAM_ID" "com.openbudget.app"
+make_profile_plist "$TMP/profile-missing-team.plist" "$PROFILE_UUID" "$TEAM_ID" "com.openbudget.app" false "2035-01-01T00:00:00Z" "" "__missing__"
+make_profile_plist "$TMP/profile-team-string.plist" "$PROFILE_UUID" "$TEAM_ID" "com.openbudget.app" false "2035-01-01T00:00:00Z" "" "$TEAM_ID" string
+make_profile_plist "$TMP/profile-team-empty.plist" "$PROFILE_UUID" "$TEAM_ID" "com.openbudget.app" false "2035-01-01T00:00:00Z" "" "" array
+make_profile_plist "$TMP/profile-team-extra.plist" "$PROFILE_UUID" "$TEAM_ID" "com.openbudget.app" false "2035-01-01T00:00:00Z" "" "$TEAM_ID ZYXWV98765" array
+make_profile_plist "$TMP/profile-team-integer.plist" "$PROFILE_UUID" "$TEAM_ID" "com.openbudget.app" false "2035-01-01T00:00:00Z" "" "123" array-integers
+make_profile_plist "$TMP/profile-missing-expiration.plist" "$PROFILE_UUID" "$TEAM_ID" "com.openbudget.app" false "__missing__" "" "$TEAM_ID" array bool missing
+make_profile_plist "$TMP/profile-expiration-string.plist" "$PROFILE_UUID" "$TEAM_ID" "com.openbudget.app" false "2035-01-01T00:00:00Z" "" "$TEAM_ID" array bool string
+make_profile_plist "$TMP/profile-expiration-malformed.plist" "$PROFILE_UUID" "$TEAM_ID" "com.openbudget.app" false "2035-01-01" "" "$TEAM_ID" array bool date
+make_profile_plist "$TMP/profile-task-string.plist" "$PROFILE_UUID" "$TEAM_ID" "com.openbudget.app" false "2035-01-01T00:00:00Z" "" "$TEAM_ID" array string
+make_profile_plist "$TMP/profile-missing-application.plist" "$PROFILE_UUID" "$TEAM_ID" "com.openbudget.app" false "2035-01-01T00:00:00Z" "" "$TEAM_ID" array bool date false
+make_profile_plist "$TMP/profile-no-task.plist" "$PROFILE_UUID" "$TEAM_ID" "com.openbudget.app" false "2035-01-01T00:00:00Z" "" "$TEAM_ID" array missing
+make_profile_plist "$TMP/profile-enterprise.plist" "$PROFILE_UUID" "$TEAM_ID" "com.openbudget.app" false "2035-01-01T00:00:00Z" "" "$TEAM_ID" array bool date true true
+grep -Fq '<data>' "$TMP/profile.plist" || fail "profile fixture must contain binary data"
+grep -Fq '<date>' "$TMP/profile.plist" || fail "profile fixture must contain dates"
+if "$TMP/mock-plutil" -extract TeamIdentifier json -o - "$TMP/profile.plist" >/dev/null 2>&1; then
+	fail "Apple profile JSON extraction fixture must reject date and data values"
+fi
 
 make_release_repo() {
 	local dir="$1" build_number="${2:-1}"
@@ -1407,7 +1717,7 @@ run_release() {
 		MOCK_PROFILE_PLIST_FILE="$profile_plist" \
 		MOCK_EMBEDDED_PROFILE_PLIST_FILE="$embedded_plist" \
 		MOCK_VERSION="${MOCK_VERSION:-0.1.0}" MOCK_APP_NAME="${MOCK_APP_NAME:-openbudget_kit}" MOCK_BUNDLE="${MOCK_BUNDLE:-com.openbudget.app}" \
-		bash "$RELEASE" "$@") >"$log" 2>&1
+		bash "$TMP/release-under-test.sh" "$@") >"$log" 2>&1
 }
 
 assert_clean_run_dir() {
@@ -1567,7 +1877,19 @@ for profile_case in \
 	"profile-expired.plist|is expired" \
 	"profile-dev.plist|get-task-allow is true" \
 	"profile-wrong-team.plist|not for the expected Apple team" \
-	"profile-wrong-bundle.plist|application-identifier"; do
+	"profile-wrong-bundle.plist|application-identifier" \
+	"profile-missing-uuid.plist|missing UUID" \
+	"profile-malformed-uuid.plist|UUID is malformed" \
+	"profile-missing-team.plist|missing TeamIdentifier" \
+	"profile-team-string.plist|TeamIdentifier must be an array" \
+	"profile-team-empty.plist|must identify exactly one Apple team" \
+	"profile-team-extra.plist|must identify exactly one Apple team" \
+	"profile-team-integer.plist|must contain a team ID string" \
+	"profile-missing-expiration.plist|missing ExpirationDate" \
+	"profile-expiration-string.plist|missing ExpirationDate" \
+	"profile-expiration-malformed.plist|ExpirationDate is malformed" \
+	"profile-task-string.plist|get-task-allow entitlement is not a boolean" \
+	"profile-missing-application.plist|missing application-identifier entitlement"; do
 	file="${profile_case%%|*}"
 	message="${profile_case#*|}"
 	repo="$TMP/release-profile-$file"
@@ -1585,6 +1907,19 @@ for profile_case in \
 	[ ! -s "$TMP/lk.log" ] || fail "invalid profile $file must fail before lk build"
 	assert_clean_run_dir "invalid profile $file"
 done
+
+# Real App Store profiles may omit get-task-allow or carry false.
+repo="$TMP/release-profile-no-task"
+sha="$(make_release_repo "$repo")"
+if ! IOS_TEAM_ID="$TEAM_ID" IOS_DISTRIBUTION_CERTIFICATE_P12="$P12_B64" \
+	IOS_DISTRIBUTION_CERTIFICATE_PASSWORD="$P12_PASSWORD" IOS_PROVISIONING_PROFILE="$PROFILE_B64" \
+	MOCK_PROFILE_PLIST_FILE="$TMP/profile-no-task.plist" \
+	run_release "$repo" "$TMP/profile-no-task.out" signed-build --sha "$sha" --version 0.1.0 --app-name openbudget_kit --bundle-id com.openbudget.app --build-number 1; then
+	cat "$TMP/profile-no-task.out" >&2
+	fail "signed build rejected a profile without get-task-allow"
+fi
+need "$(cat "$TMP/profile-no-task.out")" "Signed IPA verified" "profile without get-task-allow success"
+assert_clean_run_dir "profile without get-task-allow"
 
 # Missing signing input fails before work or keychain creation.
 repo="$TMP/release-missing-env"
@@ -1843,6 +2178,8 @@ MOCK_ROUTE=reject reject_review review-preflight
 MOCK_CODESIGN_FAIL=1 reject_review review-preflight
 MOCK_TEAM=wrong reject_review review-preflight
 MOCK_AUTHORITY=Development reject_review review-preflight
+MOCK_EMBEDDED_PROFILE_PLIST_FILE="$TMP/profile-enterprise.plist" reject_review review-preflight
+need "$(cat "$TMP/review.out")" "enterprise profile" "enterprise profile review rejection"
 MOCK_PREFLIGHT_FAIL=1 reject_review review-preflight
 file_lacks "$REVIEW_LOG" "resolve review" "failed preflight cannot read credentials"
 preflight_review() {
