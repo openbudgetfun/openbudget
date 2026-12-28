@@ -33,6 +33,9 @@ and skips each successful signing job independently while GitHub retains its his
 Keep the workflow run title and signing job names in sync with the gate. A manual iOS
 signed rebuild still requires the current main release. Android dispatch remains dry-run only.
 
+The release pull request also reports [store signing readiness](signing-readiness.md), which
+checks that each enabled signing environment has its token before the release merges.
+
 ## Approved store plans
 
 **Keep review disabled until onboarding is complete.** Each destination needs a
