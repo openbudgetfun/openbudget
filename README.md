@@ -34,7 +34,7 @@ OpenBudget runs from a **single native Rust binary** (`openbudget_kit`) with zer
 
 The repository root is the LeptosKit project. Install Rust through rustup so
 Cargo picks up [the pinned toolchain](rust-toolchain.toml). Use LeptosKit CLI
-0.5.1 for web assets, route generation and native builds.
+0.5.2 for web assets, route generation and native builds.
 
 ```sh
 git clone https://github.com/openbudgetfun/openbudget.git
@@ -114,7 +114,7 @@ pinned tools, fail-closed prerequisites and explicitly selected secret sync rota
 ## Native builds
 
 The iOS, Android, macOS, Windows and Linux targets each require their own SDK.
-The Android Gradle wrapper JAR stays local. Use LeptosKit CLI 0.5.1 to verify
+The Android Gradle wrapper JAR stays local. Use LeptosKit CLI 0.5.2 to verify
 and copy it from a temporary project before building Android.
 
 ```sh

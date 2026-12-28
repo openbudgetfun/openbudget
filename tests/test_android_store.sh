@@ -513,7 +513,7 @@ lk)
 #!/usr/bin/env bash
 set -euo pipefail
 if [ "${1:-}" = "--version" ]; then
-	printf '%s\n' "${MOCK_LK_VERSION:-leptoskit 0.5.1}"
+	printf '%s\n' "${MOCK_LK_VERSION:-leptoskit 0.5.2}"
 	exit 0
 fi
 if [ "${1:-}" = "new" ]; then
@@ -677,12 +677,12 @@ run_installer "$TMP/install-fixture-ok" "$TMP/install-sdk-ok" ok >"$TMP/install-
 		cat "$TMP/install-ok.out" >&2
 		fail "installer failed with mocked pinned tools"
 	}
-need "$(cat "$TMP/install-ok.out")" "leptoskit 0.5.1" "installer lk pin"
+need "$(cat "$TMP/install-ok.out")" "leptoskit 0.5.2" "installer lk pin"
 need "$(cat "$TMP/install-ok.out")" "monosecret 0.5.4" "installer monosecret pin"
 need "$(cat "$TMP/install-ok.out")" "op 2.43.0" "installer op pin"
 need "$(cat "$TMP/install-ok.out")" "wasm-opt version 132" "installer binaryen pin"
 need "$(cat "$TMP/install-ok.out")" "bundletool 1.18.3" "installer bundletool pin"
-for url in "leptoskit-x86_64-unknown-linux-musl-v0.5.1.tar.gz" \
+for url in "leptoskit-x86_64-unknown-linux-musl-v0.5.2.tar.gz" \
 	"monosecret-x86_64-unknown-linux-gnu-v0.5.4.tar.gz" \
 	"cache.agilebits.com/dist/1P/op2/pkg/v2.43.0/op_linux_amd64_v2.43.0.zip" \
 	"binaryen-version_132-" \
@@ -691,7 +691,7 @@ for url in "leptoskit-x86_64-unknown-linux-musl-v0.5.1.tar.gz" \
 done
 [ "$(wc -l <"$TMP/curl-log-ok")" -eq 5 ] || fail "installer must download exactly five pinned artifacts"
 for digest in \
-	"436c4c0e5c511fc51cf9bb742703c5672de77754ed1ab204b417b64f3664d36f" \
+	"2596a88f88cd434d5bed6408b0700a2a5ead84c65d40504611248bdc3a8e2cc1" \
 	"f7e74c520b04e198f7dd93334beefe8f3e061e346831b0e344469bd58bb7f1e7" \
 	"bf8618bc435d44f024459f31c7e6c55f7497dcc4f05caf0168c59edd1facc751" \
 	"a099cfa1543f55593bc2ed16a70a7c67fe54b1747bb7301f37fdfd6d91028e29" \
@@ -751,7 +751,7 @@ if run_installer "$TMP/install-fixture-curl-fail" "$TMP/install-sdk-curl-fail" c
 	MOCK_CURL_FAIL=1 >"$TMP/install-curl-fail.out" 2>&1; then
 	fail "installer accepted a download failure"
 fi
-need "$(cat "$TMP/install-curl-fail.out")" "could not download pinned lk 0.5.1" "installer download failure"
+need "$(cat "$TMP/install-curl-fail.out")" "could not download pinned lk 0.5.2" "installer download failure"
 [ ! -e "$TMP/install-fixture-curl-fail/android/gradle/wrapper/gradle-wrapper.jar" ] ||
 	fail "installer wrote the wrapper after a download failure"
 [ -z "$(cat "$TMP/github-path-curl-fail" 2>/dev/null || true)" ] ||

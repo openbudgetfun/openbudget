@@ -16,9 +16,9 @@ The implementation lives in [`tools/store/ios/`](../../tools/store/ios):
 | `monosecret.toml`   | Separate `ios_store` signing and `ios_review` submission profiles.                                                               |
 | `validate-xcode.sh` | Shared credential-free Xcode `>= 26` and `iPhoneOS` SDK `>= 26` validation and selection for all macOS jobs.                     |
 
-## Actual lk 0.5.1 build layout
+## Actual lk 0.5.2 build layout
 
-The workflow pins `lk` to LeptosKit `0.5.1`. Its `build` command accepts `--release`, `--platform ios`,
+The workflow pins `lk` to LeptosKit `0.5.2`. Its `build` command accepts `--release`, `--platform ios`,
 `--app-target ios`, `--unsigned`, `--export-method app-store-connect`, and `--build-number <n>`.
 Both the dry run and signed build pass `--app-target ios` explicitly. Release signing reads
 `LEPTOSKIT_IOS_TEAM_ID`, `LEPTOSKIT_IOS_SIGNING_STYLE=manual`, `LEPTOSKIT_IOS_CODE_SIGN_IDENTITY`,
@@ -325,18 +325,18 @@ Remove the opt-ins after delivery. No signed IPA or signing material goes to Git
   `wasm32-unknown-unknown,aarch64-apple-ios`). All checkouts use `persist-credentials: false` and full
   history. No unpinned action installs `op`; the 1Password CLI comes from the pinned verified installer
   below.
-- `install-tools.sh` selects the arm64 or x86_64 macOS release asset for `leptoskit` `0.5.1` and, only
+- `install-tools.sh` selects the arm64 or x86_64 macOS release asset for `leptoskit` `0.5.2` and, only
   with `--with-monosecret` for signing or review, `monosecret` `0.5.4` plus the 1Password CLI `2.43.0`
   prerequisite for the `onepassword+token://openbudget` provider. `lk` and `monosecret` are downloaded
   from their pinned GitHub release URLs, verified against the `.sha256` checksum published for that
   exact release asset, checked for the expected top-level archive member, and verified with their
-  `--version` output (`leptoskit 0.5.1` / `monosecret 0.5.4`). The 1Password CLI archive is downloaded
+  `--version` output (`leptoskit 0.5.2` / `monosecret 0.5.4`). The 1Password CLI archive is downloaded
   only in `--with-monosecret` mode from the official `cache.agilebits.com` release URL
   (`https://cache.agilebits.com/dist/1P/op2/pkg/v2.43.0/op_darwin_arm64_v2.43.0.zip` or
   `op_darwin_amd64_v2.43.0.zip`), verified against the pinned macOS archive SHA-256, checked to contain
   exactly `op` and `op.sig`, and verified with `op --version` (`2.43.0`). The unsigned `dry-run` job
   installs neither `monosecret` nor `op`. `wasm-opt` is reused when present or installed with Homebrew
-  `binaryen`, and must report binaryen `>= 110` (LeptosKit 0.5.1 tests binaryen 132).
+  `binaryen`, and must report binaryen `>= 110` (LeptosKit 0.5.2 tests binaryen 132).
 - No workflow step enables shell command tracing. No build log, report, or signed IPA is uploaded as a GitHub artifact.
   The offline test suite uses synthetic fixture values only and never prints or uploads them.
 
@@ -393,7 +393,7 @@ Limitations:
   silently stamping or building a mismatched app version.
 - Release tool integrity for `lk` and `monosecret` is anchored to the pinned GitHub release tags and
   the `.sha256` checksum assets published for those release archives
-  (`leptoskit-<target>-v0.5.1.sha256` and `monosecret-<target>-v0.5.4.sha256`); the script does not
+  (`leptoskit-<target>-v0.5.2.sha256` and `monosecret-<target>-v0.5.4.sha256`); the script does not
   hardcode separate macOS archive digests for those two. The 1Password CLI release has no checksum
   sidecar, so its installer pins version `2.43.0` and the official macOS archive SHA-256 digests for
   `darwin_arm64` and `darwin_amd64`, then verifies `op --version`.

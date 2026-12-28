@@ -255,8 +255,8 @@ for needle in "Host.xcodeproj" "App.xcscheme" "-scheme App" "PRODUCT_BUNDLE_IDEN
 	"OP_SERVICE_ACCOUNT_TOKEN" "inherit = false" "onepassword+token://openbudget" \
 	"op://openbudget/ios-store/" "IOS_TEAM_ID" "IOS_DISTRIBUTION_CERTIFICATE_P12" \
 	"IOS_DISTRIBUTION_CERTIFICATE_PASSWORD" "IOS_PROVISIONING_PROFILE" "plutil" \
-	"codesign" "ephemeral keychain" "delete-keychain" "sha256" "0.5.1" "0.5.4" "2.43.0" \
-	"leptoskit 0.5.1" "monosecret 0.5.4" "1Password CLI" "binaryen" "permissions: {}" "contents: read" \
+	"codesign" "ephemeral keychain" "delete-keychain" "sha256" "0.5.2" "0.5.4" "2.43.0" \
+	"leptoskit 0.5.2" "monosecret 0.5.4" "1Password CLI" "binaryen" "permissions: {}" "contents: read" \
 	"no upload" "separate layer" "limitations" "bash tests/test_ios_store.sh" \
 	"actionlint .github/workflows/ios-store.yml" "shellcheck tools/store/ios/*.sh" \
 	"dprint check" "git diff --check" \
@@ -296,7 +296,7 @@ for bad in "APP_STORE_CONNECT" "DATABASE_URL" "OPENCODE_ZEN_API_KEY" "OPENBUDGET
 	forbid "$profile_section" "$bad" "ios_store profile isolation"
 done
 
-for needle in "LEPTOSKIT_VERSION=0.5.1" "MONOSECRET_VERSION=0.5.4" \
+for needle in "LEPTOSKIT_VERSION=0.5.2" "MONOSECRET_VERSION=0.5.4" \
 	"ONEPASSWORD_VERSION=2.43.0" "BINARYEN_MIN_VERSION=110" \
 	"leptoskit-\${target}-v\${LEPTOSKIT_VERSION}" \
 	"monosecret-\${target}-v\${MONOSECRET_VERSION}" ".sha256" \
@@ -840,7 +840,7 @@ fi
 if [ "$mode" != extract ]; then exit 2; fi
 case "$member" in
 lk)
-	printf '#!/usr/bin/env bash\nprintf "leptoskit %s\\n"\n' "${MOCK_LK_BINARY_VERSION:-0.5.1}" >"$dir/$member"
+	printf '#!/usr/bin/env bash\nprintf "leptoskit %s\\n"\n' "${MOCK_LK_BINARY_VERSION:-0.5.2}" >"$dir/$member"
 	;;
 monosecret)
 	printf '#!/usr/bin/env bash\nprintf "monosecret %s\\n"\n' "${MOCK_MONOSECRET_BINARY_VERSION:-0.5.4}" >"$dir/$member"
@@ -932,11 +932,11 @@ run_installer() {
 }
 
 run_installer "dry-run tools" "$TMP/install-dry.out"
-need "$(cat "$TMP/install-dry.out")" "leptoskit 0.5.1" "installer lk version"
+need "$(cat "$TMP/install-dry.out")" "leptoskit 0.5.2" "installer lk version"
 forbid "$(cat "$TMP/install-dry.out")" "monosecret" "dry-run installer output"
 forbid "$(cat "$TMP/install-dry.out")" "1Password CLI" "dry-run installer op output"
-file_has "$TMP/install.log" "leptoskit-aarch64-apple-darwin-v0.5.1.tar.gz" "pinned lk download"
-file_has "$TMP/install.log" "leptoskit-aarch64-apple-darwin-v0.5.1.sha256" "pinned lk checksum download"
+file_has "$TMP/install.log" "leptoskit-aarch64-apple-darwin-v0.5.2.tar.gz" "pinned lk download"
+file_has "$TMP/install.log" "leptoskit-aarch64-apple-darwin-v0.5.2.sha256" "pinned lk checksum download"
 file_lacks "$TMP/install.log" "cache.agilebits.com" "dry-run tools must not fetch 1Password CLI"
 [ "$(wc -l <"$TMP/install.log")" -eq 2 ] || fail "dry-run tools must fetch one archive and its checksum"
 dry_bin="$(tail -n 1 "$TMP/github-path")"
@@ -946,11 +946,11 @@ dry_bin="$(tail -n 1 "$TMP/github-path")"
 
 run_installer "signing tools" "$TMP/install-sign.out" --with-monosecret
 out="$(cat "$TMP/install-sign.out")"
-need "$out" "leptoskit 0.5.1" "signed installer lk version"
+need "$out" "leptoskit 0.5.2" "signed installer lk version"
 need "$out" "monosecret 0.5.4" "signed installer monosecret version"
 need "$out" "1Password CLI 2.43.0" "signed installer 1Password CLI version"
 need "$out" "wasm-opt version 132" "installer binaryen version"
-file_has "$TMP/install.log" "leptoskit-aarch64-apple-darwin-v0.5.1.sha256" "signed lk checksum download"
+file_has "$TMP/install.log" "leptoskit-aarch64-apple-darwin-v0.5.2.sha256" "signed lk checksum download"
 file_has "$TMP/install.log" "monosecret-aarch64-apple-darwin-v0.5.4.tar.gz" "pinned monosecret download"
 file_has "$TMP/install.log" "monosecret-aarch64-apple-darwin-v0.5.4.sha256" "pinned monosecret checksum download"
 file_has "$TMP/install.log" "https://cache.agilebits.com/dist/1P/op2/pkg/v2.43.0/op_darwin_arm64_v2.43.0.zip" "pinned 1Password CLI download"

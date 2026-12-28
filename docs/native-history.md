@@ -4,7 +4,7 @@ Run only on an isolated development machine or ephemeral CI runner. This exercis
 
 ## Run locally
 
-Use the pinned Rust toolchain, Python 3.11+, PostgreSQL server tools including `initdb` and `pg_ctl`, and a non-root Unix user. The Rust workspace uses LeptosKit 0.5.1. To check the registry separately, run `lk db check` in the workspace without a database URL.
+Use the pinned Rust toolchain, Python 3.11+, PostgreSQL server tools including `initdb` and `pg_ctl`, and a non-root Unix user. The Rust workspace uses LeptosKit 0.5.2. To check the registry separately, run `lk db check` in the workspace without a database URL.
 
 ```sh
 venv="$(mktemp -d)/venv"

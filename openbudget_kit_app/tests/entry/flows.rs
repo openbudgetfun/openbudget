@@ -150,6 +150,14 @@ fn button(name: &str) -> Finder {
 	Finder::aria_role(Role::Button, name)
 }
 
+/// Whether `rgba` is the paper tone Skribble fills secondary buttons with.
+fn is_paper(rgba: u32) -> bool {
+	use leptoskit_skribble::colorway::Rgba;
+
+	rgba & 0xff == 0xff
+		&& [crate::theme::PAPER.light, crate::theme::PAPER.dark].contains(&Rgba::hex(rgba >> 8))
+}
+
 fn assert_pending(tester: &mut WidgetTester, name: &str) {
 	let pending = button(name);
 	tester.get(&pending).unwrap();
@@ -730,12 +738,15 @@ async fn resting_routes_keep_actions_quiet() {
 								}
 								if surface.kind(child) == NativeKind::Vector {
 									framed = true;
+									// A secondary button is filled with paper; that
+									// outline is not the filled primary action.
 									filled |= surface.props(child).drawing.as_ref().is_some_and(
 										|drawing| {
-											drawing
-												.paths()
-												.iter()
-												.any(|path| path.fill_color().is_some())
+											drawing.paths().iter().any(|path| {
+												path.fill_color().is_some_and(|color| {
+													color.0 & 0xff != 0 && !is_paper(color.0)
+												})
+											})
 										},
 									);
 								}

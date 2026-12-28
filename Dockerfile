@@ -18,7 +18,7 @@
 ARG RUST_VERSION=1.98.0
 # The leptoskit CLI that builds the app. Keep it in step with the `leptoskit`
 # version in Cargo.toml.
-ARG LEPTOSKIT_VERSION=0.5.1
+ARG LEPTOSKIT_VERSION=0.5.2
 # binaryen's wasm-opt shrinks the release client.
 ARG BINARYEN_VERSION=132
 # esbuild minifies the release client's JavaScript.

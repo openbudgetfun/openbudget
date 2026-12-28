@@ -27,9 +27,9 @@ lk_archive="$archive_dir/lk.tar.gz"
 curl --fail --silent --show-error --location --retry 3 \
 	--proto '=https' --tlsv1.2 \
 	--output "$lk_archive" \
-	"https://github.com/leptoskit/leptoskit/releases/download/v0.5.1/leptoskit-x86_64-unknown-linux-musl-v0.5.1.tar.gz"
+	"https://github.com/leptoskit/leptoskit/releases/download/v0.5.2/leptoskit-x86_64-unknown-linux-musl-v0.5.2.tar.gz"
 if ! printf '%s  %s\n' \
-	"436c4c0e5c511fc51cf9bb742703c5672de77754ed1ab204b417b64f3664d36f" \
+	"2596a88f88cd434d5bed6408b0700a2a5ead84c65d40504611248bdc3a8e2cc1" \
 	"$lk_archive" | sha256sum --check --status; then
 	echo "::error::SHA-256 verification failed for lk archive" >&2
 	exit 1
@@ -37,7 +37,7 @@ fi
 tar -xzf "$lk_archive" -C "$extract_dir" lk
 install -m 0755 "$extract_dir/lk" "$bin_dir/lk"
 lk_version="$("$bin_dir/lk" --version)"
-test "$lk_version" = "leptoskit 0.5.1"
+test "$lk_version" = "leptoskit 0.5.2"
 
 if [ "$install_monosecret" = true ]; then
 	monosecret_archive="$archive_dir/monosecret.tar.gz"

@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # Installs and verifies pinned tooling for the protected OpenBudget Android
-# release workflow: LeptosKit 0.5.1, MonoSecret 0.5.4, 1Password CLI 2.43.0,
+# release workflow: LeptosKit 0.5.2, MonoSecret 0.5.4, 1Password CLI 2.43.0,
 # Binaryen 132, bundletool 1.18.3, Android SDK packages and the
 # checksum-verified Gradle wrapper JAR. No credentials are read or written.
 set -euo pipefail
 
-LEPTOSKIT_VERSION=0.5.1
-LEPTOSKIT_SHA256=436c4c0e5c511fc51cf9bb742703c5672de77754ed1ab204b417b64f3664d36f
+LEPTOSKIT_VERSION=0.5.2
+LEPTOSKIT_SHA256=2596a88f88cd434d5bed6408b0700a2a5ead84c65d40504611248bdc3a8e2cc1
 LEPTOSKIT_URL="https://github.com/leptoskit/leptoskit/releases/download/v${LEPTOSKIT_VERSION}/leptoskit-x86_64-unknown-linux-musl-v${LEPTOSKIT_VERSION}.tar.gz"
 MONOSECRET_VERSION=0.5.4
 MONOSECRET_SHA256=f7e74c520b04e198f7dd93334beefe8f3e061e346831b0e344469bd58bb7f1e7

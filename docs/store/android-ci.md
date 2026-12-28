@@ -23,7 +23,7 @@ implementation lives in [`tools/store/android/`](../../tools/store/android):
 | File               | Purpose                                                                                                                                                                                                             |
 | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `release.sh`       | Source/tag/origin verification, public dry-run, isolated key material, pinned `lk` build, AAB/APK verification, checksums and cleanup.                                                                              |
-| `install-tools.sh` | Verifies/installs pinned LeptosKit `0.5.1`, MonoSecret `0.5.4`, 1Password CLI `2.43.0` (`op` and `op.sig`), Binaryen `132`, bundletool `1.18.3`, Android SDK packages and the checksum-verified Gradle wrapper JAR. |
+| `install-tools.sh` | Verifies/installs pinned LeptosKit `0.5.2`, MonoSecret `0.5.4`, 1Password CLI `2.43.0` (`op` and `op.sig`), Binaryen `132`, bundletool `1.18.3`, Android SDK packages and the checksum-verified Gradle wrapper JAR. |
 | `monosecret.toml`  | Separate signing and review profiles for each store.                                                                                                                                                                |
 | `review.sh`        | Private capture, verification, automatic submission and recovery.                                                                                                                                                   |
 
@@ -129,8 +129,8 @@ remove the staging directory on failure.
 
 `install-tools.sh` verifies and installs:
 
-- LeptosKit `0.5.1` SHA-256
-  `436c4c0e5c511fc51cf9bb742703c5672de77754ed1ab204b417b64f3664d36f`;
+- LeptosKit `0.5.2` SHA-256
+  `2596a88f88cd434d5bed6408b0700a2a5ead84c65d40504611248bdc3a8e2cc1`;
 - MonoSecret `0.5.4` SHA-256
   `f7e74c520b04e198f7dd93334beefe8f3e061e346831b0e344469bd58bb7f1e7`;
 - 1Password CLI `2.43.0` `op_linux_amd64_v2.43.0.zip` SHA-256
