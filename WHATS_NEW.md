@@ -3,6 +3,15 @@
 The changes you will notice in the app, newest first. Developer notes live in
 [CHANGELOG.md](CHANGELOG.md).
 
+## [1.2.1](https://github.com/openbudgetfun/openbudget/releases/tag/v1.2.1) (2026-12-28)
+
+Grouped release for `openbudget`.
+
+### Fixed
+
+- **Creating an account and signing in work on openbudget.fun.** On openbudget.fun the browser could not reach OpenBudget when you tried to create an account or sign in. The web app now talks to the address you opened it from.
+  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #603](https://github.com/openbudgetfun/openbudget/pull/603)
+
 ## [1.2.0](https://github.com/openbudgetfun/openbudget/releases/tag/v1.2.0) (2026-12-28)
 
 Grouped release for `openbudget`.
