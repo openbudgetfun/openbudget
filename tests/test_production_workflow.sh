@@ -142,7 +142,7 @@ need "$deploy_job" "inputs.release_sha != ''" "automatic deploy exact SHA input 
 need "$deploy_job" "lk cloud deployments --project openbudget --environment production --url https://cloud.leptoskit.dev --json --limit 100" "deploy deployment-state check"
 [ "$(printf '%s\n' "$deploy_job" | grep -Fc "lk cloud deployments --project openbudget --environment production --url https://cloud.leptoskit.dev --json --limit 100")" -eq 2 ] || fail "deploy must check deployment state before and after rollout"
 need "$deploy_job" "production web rollout failed; release is not verified live" "deploy rollout failure visibility"
-need "$deploy_job" "production rollout verification did not leave the newest deployment live" "deploy rollout verification failure"
+need "$deploy_job" "is not the newest and only live production deployment" "deploy rollout verification failure"
 need "$deploy_job" "jq" "deploy deployment-state parser"
 forbid "$deploy_job" "--detach" "deploy must follow rollout"
 need "$preflight_job" "github.workflow_ref == 'openbudgetfun/openbudget/.github/workflows/production.yml@refs/heads/main'" "manual preflight workflow guard"
@@ -181,6 +181,14 @@ need "$deploy_production_job" "release_sha: \${{ needs.release.outputs.sha }}" "
 need "$deploy_production_job" "LEPTOSKIT_CLOUD_TOKEN: \${{ secrets.LEPTOSKIT_CLOUD_TOKEN }}" "production deploy passes only deploy token secret"
 need "$deploy_production_job" "permissions:" "production deploy least privilege permissions"
 need "$deploy_production_job" "contents: read" "production deploy read-only repository permission"
+need "$deploy_production_job" "actions: read" "production deploy retry history permission"
+[ "$(printf '%s\n' "$deploy_production_job" | grep -Fc 'secrets.')" -eq 1 ] || fail "production deploy names exactly one secret"
+forbid "$deploy_production_job" "github.token" "production deploy forwards no repository token"
+need "$deploy_job" "actions: read" "deploy retry history permission"
+need "$deploy_job" "if: github.event_name == 'push'" "release authorization is automatic-only"
+need "$deploy_job" "if: steps.release.outputs.skip != 'true'" "deploy honours a prior success"
+[ "$(grep -n -F -- '- name: authorize automatic release deploy' "$WORKFLOW" | cut -d: -f1)" -lt \
+	"$(grep -n -F -- '- name: deploy web production' "$WORKFLOW" | cut -d: -f1)" ] || fail "release must be authorized before deploy"
 for bad in "workflow_dispatch" "recover_1_0_0" "OP_SERVICE_ACCOUNT_TOKEN" "secrets: inherit" "environment:" "monosecret"; do
 	forbid "$deploy_production_job" "$bad" "production deploy guard scope"
 done
@@ -249,6 +257,7 @@ for needle in "lk migrate --check" "120-minute" "install-production-tools.sh" \
 	"inputs.release_sha || github.sha" "github.workflow_ref" \
 	"ordinary pushes" "failed or incomplete publications" \
 	"without \`--detach\`" "newest deployment is \`live\`" \
+	"authorize automatic release deploy" "releases/latest" "deployment ID" \
 	"duplicate tags or releases" "tests/test_release_gate.sh"; do
 	file_has "$DOCS" "$needle" "docs preflight/security"
 done
@@ -361,8 +370,10 @@ if [ -n "${MOCK_SECRET_SET_FAIL_NAME:-}" ] && [ "${1:-} ${2:-} ${3:-} ${4:-}" = 
   exit 8
 fi
 if [ "${1:-} ${2:-}" = "cloud deployments" ]; then
-  if [ -n "${MOCK_DEPLOY_MARKER:-}" ] && [ -f "$MOCK_DEPLOY_MARKER" ] && [ "${MOCK_POST_DEPLOYMENTS_OUTPUT+set}" = set ]; then
+  if [ -f "$MOCK_RECORD.deployed" ] && [ "${MOCK_POST_DEPLOYMENTS_OUTPUT+set}" = set ]; then
     printf '%s\n' "$MOCK_POST_DEPLOYMENTS_OUTPUT"
+  elif [ -f "$MOCK_RECORD.deployed" ] && [ "${MOCK_DEPLOYMENTS_OUTPUT+set}" != set ]; then
+    printf '%s\n' '[{"id":"synthetic-new-id","state":{"state":"live"}},{"id":"synthetic-deployment-id","state":{"state":"superseded"}}]'
   elif [ "${MOCK_DEPLOYMENTS_OUTPUT+set}" = set ]; then
     printf '%s\n' "$MOCK_DEPLOYMENTS_OUTPUT"
   else
@@ -378,11 +389,13 @@ if [ "${1:-} ${2:-}" = "cloud deploy" ]; then
     printf 'RAW_DEPLOY_FAILURE_SENTINEL\n' >&2
     exit 9
   fi
-  if [ -n "${MOCK_DEPLOY_MARKER:-}" ]; then : >"$MOCK_DEPLOY_MARKER"; fi
-  if [ -n "${MOCK_DEPLOY_STDERR:-}" ]; then
-    printf '%s\n' "$MOCK_DEPLOY_STDERR" >&2
+  : >"$MOCK_RECORD.deployed"
+  if [ "${MOCK_DEPLOY_RESULT+set}" = set ]; then
+    printf '%s\n' "$MOCK_DEPLOY_RESULT"
+  else
+    printf '%s\n' '{"deployment":{"id":"synthetic-new-id","project":"openbudget","environment":"production","state":{"state":"live"}},"url":null}'
   fi
-  exit "${MOCK_DEPLOY_EXIT:-0}"
+  exit 0
 fi
 exit 0
 EOF
@@ -594,21 +607,45 @@ need "$(cat "$TMP/fixture.out")" "lk migrate --check" "migrate check failure"
 
 # Deploy: deployment-state guard, scoped token, pinned explicit command, rollout verification.
 deployment_list_expectation="cloud|deployments|--project|openbudget|--environment|production|--url|https://cloud.leptoskit.dev|--json|--limit|100"
-deployment_deploy_expectation="cloud|deploy|--project|openbudget|--app-target|web|--environment|production|--url|https://cloud.leptoskit.dev"
+deployment_deploy_expectation="cloud|deploy|--project|openbudget|--app-target|web|--environment|production|--url|https://cloud.leptoskit.dev|--json"
 deploy_record="$TMP/deploy.record"
-deploy_marker="$TMP/deploy.marker"
-rm -f "$deploy_marker"
-if ! (
-	cd "$TMP"
-	PATH="$mock_bin:$PATH" MOCK_RECORD="$deploy_record" LEPTOSKIT_CLOUD_TOKEN="synthetic-deploy-token" \
-		MOCK_DEPLOY_MARKER="$deploy_marker" \
-		MOCK_DEPLOYMENTS_STDERR="RAW_STDERR_SENTINEL" bash -c "$deploy_script"
-) >"$TMP/deploy.out" 2>&1; then
+# Usage: run_deploy [VAR=value ...]. Runs as a manual dispatch would: no release inputs or gh.
+run_deploy() {
+	rm -f "$deploy_record" "$deploy_record.deployed"
+	: >"$deploy_record"
+	(
+		cd "$TMP"
+		env PATH="$mock_bin:$PATH" MOCK_RECORD="$deploy_record" LEPTOSKIT_CLOUD_TOKEN="synthetic-deploy-token" \
+			MOCK_DEPLOYMENTS_STDERR="RAW_STDERR_SENTINEL" "$@" bash -c "$deploy_script"
+	) >"$TMP/deploy.out" 2>&1
+}
+# Usage: expect_deploy_failure label needle lk_calls [VAR=value ...]
+expect_deploy_failure() {
+	local label="$1" needle="$2" calls="$3" output raw
+	shift 3
+	if run_deploy "$@"; then
+		fail "deploy unexpectedly passed: $label"
+	fi
+	output="$(cat "$TMP/deploy.out")"
+	need "$output" "$needle" "$label"
+	for raw in "RAW_PAYLOAD_SENTINEL" "RAW_STDERR_SENTINEL" "synthetic-deploy-token" "verified live."; do
+		forbid "$output" "$raw" "deploy output: $label"
+	done
+	[ "$(blocks lk "$deploy_record")" -eq "$calls" ] || fail "$label: expected $calls lk calls"
+}
+state_of() {
+	printf '{"id":"%s","state":{"state":"%s"}}' "$1" "$2"
+}
+result_of() {
+	printf '{"deployment":{"id":"%s","project":"%s","environment":"%s","state":{"state":"%s"}}}' "$@"
+}
+
+run_deploy || {
 	cat "$TMP/deploy.out" >&2
 	fail "deploy step failed"
-fi
-need "$(cat "$TMP/deploy.out")" "Production rollout verified live." "deploy rollout verification success"
-for raw in "synthetic-deploy-token" "synthetic-deployment-id" "RAW_STDERR_SENTINEL"; do
+}
+need "$(cat "$TMP/deploy.out")" "Production deployment synthetic-new-id verified live." "deploy success"
+for raw in "synthetic-deploy-token" "RAW_STDERR_SENTINEL"; do
 	forbid "$(cat "$TMP/deploy.out")" "$raw" "deploy output"
 done
 [ "$(blocks lk "$deploy_record")" -eq 3 ] || fail "deploy must list deployments, deploy once, then verify rollout"
@@ -622,159 +659,134 @@ for block in 1 2 3; do
 	[ "$(record_env lk "$block" LEPTOSKIT_CLOUD_TOKEN "$deploy_record")" = "synthetic-deploy-token" ] || fail "deploy token env block $block"
 	[ -z "$(record_env lk "$block" OPENBUDGET_SIGNING_KEY "$deploy_record")" ] || fail "deploy signing key leak block $block"
 done
-if (cd "$TMP" && PATH="$mock_bin:$PATH" MOCK_RECORD="$TMP/deploy-missing.record" env -u LEPTOSKIT_CLOUD_TOKEN bash -c "$deploy_script") >"$TMP/deploy-missing.out" 2>&1; then
-	fail "deploy succeeded without token"
-fi
-need "$(cat "$TMP/deploy-missing.out")" "LEPTOSKIT_CLOUD_TOKEN" "deploy missing token"
-[ "$(blocks lk "$TMP/deploy-missing.record")" -eq 0 ] || fail "deploy invoked lk without token"
+expect_deploy_failure "missing token" "must provide LEPTOSKIT_CLOUD_TOKEN" 0 LEPTOSKIT_CLOUD_TOKEN=
 
-deploy_guard_record="$TMP/deploy-guard.record"
-expect_deploy_blocked() {
-	local label="$1" needle="$2" json="$3" exit_code="${4:-0}"
-	: >"$deploy_guard_record"
-	if (
-		cd "$TMP"
-		PATH="$mock_bin:$PATH" MOCK_RECORD="$deploy_guard_record" \
-			LEPTOSKIT_CLOUD_TOKEN="synthetic-deploy-token" \
-			MOCK_DEPLOYMENTS_OUTPUT="$json" \
-			MOCK_DEPLOYMENTS_STDERR="RAW_STDERR_SENTINEL" \
-			MOCK_DEPLOYMENTS_EXIT="$exit_code" \
-			bash -c "$deploy_script"
-	) >"$TMP/deploy-guard.out" 2>&1; then
-		fail "deploy unexpectedly passed: $label"
-	fi
-	local output
-	output="$(cat "$TMP/deploy-guard.out")"
-	need "$output" "$needle" "deploy guard: $label"
-	for raw in "RAW_PAYLOAD_SENTINEL" "RAW_STDERR_SENTINEL" "synthetic-deploy-token"; do
-		forbid "$output" "$raw" "deploy guard output: $label"
-	done
-	[ "$(blocks lk "$deploy_guard_record")" -eq 1 ] || fail "deploy guard invoked deploy: $label"
-	mapfile -t guard_args < <(record_args lk 1 "$deploy_guard_record")
-	expect_args "deploy guard list: $label" "$deployment_list_expectation" "${guard_args[@]}"
-	[ "$(record_env lk 1 LEPTOSKIT_CLOUD_TOKEN "$deploy_guard_record")" = "synthetic-deploy-token" ] || fail "deploy guard token env: $label"
-}
-deployment_state_object() {
-	printf '{"id":"RAW_PAYLOAD_SENTINEL","state":{"state":"%s"}}' "$1"
-}
-expect_deploy_blocked "request failure" "failed to list production deployments" \
-	'{"RAW_PAYLOAD_SENTINEL":' 7
-expect_deploy_blocked "request failure with valid JSON" "failed to list production deployments" \
-	"$(deployment_state_object live)" 7
-expect_deploy_blocked "invalid JSON" "not valid JSON" \
-	'[{"RAW_PAYLOAD_SENTINEL":' 0
-expect_deploy_blocked "unexpected response shape" "unexpected response shape" \
-	'{"RAW_PAYLOAD_SENTINEL":{"state":{"state":"live"}}}' 0
-expect_deploy_blocked "malformed deployment entry" "unexpected response shape" \
-	'[{"id":"RAW_PAYLOAD_SENTINEL","state":"live"}]' 0
-expect_deploy_blocked "unknown deployment state" "unknown state" \
-	'[{"id":"RAW_PAYLOAD_SENTINEL","state":{"state":"paused"}}]' 0
+expect_deploy_failure "list request failure" "failed to list production deployments" 1 \
+	MOCK_DEPLOYMENTS_OUTPUT="[$(state_of RAW_PAYLOAD_SENTINEL live)]" MOCK_DEPLOYMENTS_EXIT=7
+expect_deploy_failure "invalid list JSON" "not valid JSON" 1 MOCK_DEPLOYMENTS_OUTPUT='[{"RAW_PAYLOAD_SENTINEL":'
+expect_deploy_failure "unexpected list shape" "unexpected response shape" 1 \
+	MOCK_DEPLOYMENTS_OUTPUT='{"RAW_PAYLOAD_SENTINEL":{"state":{"state":"live"}}}'
+expect_deploy_failure "malformed list entry" "unexpected response shape" 1 \
+	MOCK_DEPLOYMENTS_OUTPUT='[{"id":"RAW_PAYLOAD_SENTINEL","state":"live"}]'
+expect_deploy_failure "unknown state" "unknown state" 1 \
+	MOCK_DEPLOYMENTS_OUTPUT="[$(state_of RAW_PAYLOAD_SENTINEL paused)]"
 for state in queued building migrating rolling_out; do
-	expect_deploy_blocked "in-flight $state" "in-flight deployment" \
-		"[{\"id\":\"RAW_PAYLOAD_SENTINEL\",\"state\":{\"state\":\"live\"}},$(deployment_state_object "$state")]" 0
+	expect_deploy_failure "in-flight $state" "in-flight deployment" 1 \
+		MOCK_DEPLOYMENTS_OUTPUT="[$(state_of old live),$(state_of RAW_PAYLOAD_SENTINEL "$state")]"
 done
-terminal_record="$TMP/deploy-terminal.record"
-terminal_marker="$TMP/deploy-terminal.marker"
-rm -f "$terminal_marker"
-if ! (
-	cd "$TMP"
-	PATH="$mock_bin:$PATH" MOCK_RECORD="$terminal_record" \
-		LEPTOSKIT_CLOUD_TOKEN="synthetic-deploy-token" \
-		MOCK_DEPLOY_MARKER="$terminal_marker" \
-		MOCK_DEPLOYMENTS_OUTPUT='[{"id":"RAW_PAYLOAD_SENTINEL","state":{"state":"live"}},{"state":{"state":"superseded"}},{"state":{"state":"failed","stage":"rolling_out","blocker":"not_ready"}},{"state":{"state":"cancelled"}}]' \
-		MOCK_DEPLOYMENTS_STDERR="RAW_STDERR_SENTINEL" \
-		bash -c "$deploy_script"
-) >"$TMP/deploy-terminal.out" 2>&1; then
-	cat "$TMP/deploy-terminal.out" >&2
-	fail "deploy rejected terminal deployment states"
-fi
-need "$(cat "$TMP/deploy-terminal.out")" "Production rollout verified live." "terminal deploy rollout verified"
-for raw in "RAW_PAYLOAD_SENTINEL" "RAW_STDERR_SENTINEL" "synthetic-deploy-token"; do
-	forbid "$(cat "$TMP/deploy-terminal.out")" "$raw" "terminal deploy output"
+
+# lk failures stay visible and stop before verification.
+expect_deploy_failure "lk deploy failure" "production web rollout failed; release is not verified live" 2 MOCK_DEPLOY_FAIL=1
+need "$(cat "$TMP/deploy.out")" "RAW_DEPLOY_FAILURE_SENTINEL" "lk failure reason remains visible"
+
+# The deploy result must name a live openbudget production deployment made by this run.
+for result in \
+	'not json' '{}' \
+	"$(result_of "" openbudget production live)" \
+	"$(result_of synthetic-new-id openbudget production superseded)" \
+	"$(result_of synthetic-new-id openbudget staging live)" \
+	"$(result_of synthetic-new-id other production live)"; do
+	expect_deploy_failure "deploy result $result" "did not report a live openbudget production deployment" 2 \
+		MOCK_DEPLOY_RESULT="$result"
 done
-[ "$(blocks lk "$terminal_record")" -eq 3 ] || fail "terminal deploy must list deployments, deploy once, then verify rollout"
-mapfile -t terminal_list_args < <(record_args lk 1 "$terminal_record")
-expect_args "terminal deploy list" "$deployment_list_expectation" "${terminal_list_args[@]}"
-mapfile -t terminal_deploy_args < <(record_args lk 2 "$terminal_record")
-expect_args "terminal deploy" "$deployment_deploy_expectation" "${terminal_deploy_args[@]}"
-mapfile -t terminal_post_list_args < <(record_args lk 3 "$terminal_record")
-expect_args "terminal deploy rollout verification list" "$deployment_list_expectation" "${terminal_post_list_args[@]}"
+expect_deploy_failure "replayed deployment ID" "which existed before this run" 2 \
+	MOCK_DEPLOY_RESULT="$(result_of synthetic-deployment-id openbudget production live)"
 
-# Deploy failures remain visible; post-deploy verification fails closed.
-deploy_failure_record="$TMP/deploy-failure.record"
-if (
-	cd "$TMP"
-	PATH="$mock_bin:$PATH" MOCK_RECORD="$deploy_failure_record" \
-		LEPTOSKIT_CLOUD_TOKEN="synthetic-deploy-token" \
-		MOCK_DEPLOY_FAIL=1 \
-		bash -c "$deploy_script"
-) >"$TMP/deploy-failure.out" 2>&1; then
-	fail "deploy ignored lk cloud deploy failure"
-fi
-deploy_failure_output="$(cat "$TMP/deploy-failure.out")"
-need "$deploy_failure_output" "production web rollout failed; release is not verified live" "deploy failure message"
-need "$deploy_failure_output" "RAW_DEPLOY_FAILURE_SENTINEL" "deploy failure output remains visible"
-forbid "$deploy_failure_output" "synthetic-deploy-token" "deploy failure token leak"
-[ "$(blocks lk "$deploy_failure_record")" -eq 2 ] || fail "failed rollout must not run post-deploy verification"
-mapfile -t failed_deploy_args < <(record_args lk 2 "$deploy_failure_record")
-expect_args "failed deploy" "$deployment_deploy_expectation" "${failed_deploy_args[@]}"
-
-expect_rollout_verification_failure() {
-	local label="$1" needle="$2" json="$3"
-	local record="$TMP/rollout-verify.record"
-	local marker="$TMP/rollout-verify.marker"
-	rm -f "$marker"
-	: >"$record"
-	if (
-		cd "$TMP"
-		PATH="$mock_bin:$PATH" MOCK_RECORD="$record" \
-			LEPTOSKIT_CLOUD_TOKEN="synthetic-deploy-token" \
-			MOCK_DEPLOY_MARKER="$marker" \
-			MOCK_POST_DEPLOYMENTS_OUTPUT="$json" \
-			MOCK_DEPLOYMENTS_STDERR="RAW_STDERR_SENTINEL" \
-			bash -c "$deploy_script"
-	) >"$TMP/rollout-verify.out" 2>&1; then
-		fail "deploy unexpectedly passed rollout verification: $label"
-	fi
-	local output
-	output="$(cat "$TMP/rollout-verify.out")"
-	need "$output" "$needle" "rollout verification: $label"
-	for raw in "RAW_PAYLOAD_SENTINEL" "RAW_STDERR_SENTINEL" "synthetic-deploy-token"; do
-		forbid "$output" "$raw" "rollout verification output: $label"
-	done
-	[ "$(blocks lk "$record")" -eq 3 ] || fail "rollout verification must run precheck, deploy and postcheck: $label"
-	mapfile -t post_args < <(record_args lk 3 "$record")
-	expect_args "rollout verification list: $label" "$deployment_list_expectation" "${post_args[@]}"
+new_live="$(state_of synthetic-new-id live)"
+for post in \
+	'[{"RAW_PAYLOAD_SENTINEL":' \
+	'[]' \
+	"[$(state_of other-id live),$(state_of synthetic-new-id superseded)]" \
+	"[$(state_of other-id live)]" \
+	"[$(state_of synthetic-new-id failed),$(state_of synthetic-deployment-id live)]" \
+	"[$(state_of newer-id failed),$new_live]" \
+	"[$new_live,$(state_of other-id live)]" \
+	"[$new_live,$(state_of other-id queued)]" \
+	"[$new_live,$(state_of other-id paused)]"; do
+	expect_deploy_failure "post-deploy $post" "is not the newest and only live production deployment" 3 \
+		MOCK_POST_DEPLOYMENTS_OUTPUT="$post"
+done
+run_deploy MOCK_POST_DEPLOYMENTS_OUTPUT="[$new_live,$(state_of a superseded),$(state_of b failed),$(state_of c cancelled)]" || {
+	cat "$TMP/deploy.out" >&2
+	fail "deploy rejected healthy terminal history"
 }
-expect_rollout_verification_failure "invalid post-deploy JSON" "rollout verification response was not valid JSON" \
-	'[{"RAW_PAYLOAD_SENTINEL":'
-expect_rollout_verification_failure "post-deploy unexpected response shape" "rollout verification returned an unexpected response shape" \
-	'{"RAW_PAYLOAD_SENTINEL":{"state":{"state":"live"}}}'
-expect_rollout_verification_failure "post-deploy malformed deployment entry" "rollout verification returned an unexpected response shape" \
-	'[{"id":"RAW_PAYLOAD_SENTINEL","state":"live"}]'
-expect_rollout_verification_failure "post-deploy empty deployment list" "rollout verification returned an unexpected response shape" \
-	'[]'
-expect_rollout_verification_failure "post-deploy unknown state" "rollout verification returned an unknown state" \
-	'[{"id":"RAW_PAYLOAD_SENTINEL","state":{"state":"paused"}}]'
-for state in queued building migrating rolling_out; do
-	expect_rollout_verification_failure "post-deploy in-flight $state" "still has an in-flight deployment after rollout" \
-		"[{\"id\":\"synthetic-live\",\"state\":{\"state\":\"live\"}},$(deployment_state_object "$state")]"
-done
-expect_rollout_verification_failure "post-deploy newest not live" "did not leave the newest deployment live" \
-	'[{"id":"synthetic-superseded","state":{"state":"superseded"}},{"id":"synthetic-live","state":{"state":"live"}}]'
-expect_rollout_verification_failure "post-deploy duplicate live states" "did not leave the newest deployment live" \
-	'[{"id":"synthetic-live","state":{"state":"live"}},{"id":"synthetic-live-2","state":{"state":"live"}}]'
-if ! (
-	cd "$TMP"
-	PATH="$mock_bin:$PATH" MOCK_RECORD="$TMP/rollout-recovery.record" \
-		LEPTOSKIT_CLOUD_TOKEN="synthetic-deploy-token" \
-		MOCK_DEPLOY_MARKER="$TMP/rollout-recovery.marker" \
-		MOCK_POST_DEPLOYMENTS_OUTPUT='[{"id":"synthetic-live","state":{"state":"live"}},{"state":{"state":"superseded"}},{"state":{"state":"failed"}},{"state":{"state":"cancelled"}}]' \
-		bash -c "$deploy_script"
-) >"$TMP/rollout-recovery.out" 2>&1; then
-	cat "$TMP/rollout-recovery.out" >&2
-	fail "deploy rejected healthy post-deploy terminal history"
-fi
+
+# Automatic release authorization: retries never deploy twice; stale releases never roll back.
+authorize_script="$(step_run "authorize automatic release deploy")"
+[ -n "$authorize_script" ] || fail "could not extract release authorization step"
+cat >"$mock_bin/gh" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+printf '%s\n' "$*" >>"${MOCK_RECORD:?}"
+repo=repos/openbudgetfun/openbudget
+case "$*" in
+  "api --paginate --slurp $repo/actions/runs/77/jobs?filter=all&per_page=100")
+    printf '%s\n' "$MOCK_JOBS"; exit "${MOCK_JOBS_EXIT:-0}" ;;
+  "api $repo/releases/latest")
+    printf '%s\n' "$MOCK_LATEST"; exit "${MOCK_LATEST_EXIT:-0}" ;;
+  "api $repo/commits/tags/v1.2.3 --jq .sha")
+    printf '%s\n' "$MOCK_TAG_SHA"; exit "${MOCK_TAG_EXIT:-0}" ;;
+  *) exit 2 ;;
+esac
+EOF
+chmod +x "$mock_bin/gh"
+release_sha=0123456789abcdef0123456789abcdef01234567
+newer_sha=89abcdef0123456789abcdef0123456789abcdef
+release_of() {
+	printf '{"tag_name":"%s","draft":%s,"prerelease":%s,"published_at":%s,"target_commitish":"main"}' "$@"
+}
+job_of() {
+	printf '[{"jobs":[{"run_attempt":%s,"conclusion":"%s","name":"%s"}]}]' "$@"
+}
+published='"2026-01-01T00:00:00Z"'
+current="$(release_of v1.2.3 false false "$published")"
+deploy_name="Deploy published release to web production / Deploy OpenBudget Cloud production"
+run_authorize() {
+	: >"$TMP/gh.record"
+	: >"$TMP/authorize.output"
+	env PATH="$mock_bin:$PATH" MOCK_RECORD="$TMP/gh.record" GITHUB_OUTPUT="$TMP/authorize.output" \
+		GITHUB_RUN_ID=77 GITHUB_RUN_ATTEMPT=2 EXPECTED_SHA="$release_sha" MOCK_JOBS='[{"jobs":[]}]' \
+		MOCK_LATEST="$current" MOCK_TAG_SHA="$release_sha" "$@" bash -c "$authorize_script" >"$TMP/authorize.out" 2>&1
+}
+expect_authorized() {
+	local label="$1"
+	shift
+	run_authorize "$@" || {
+		cat "$TMP/authorize.out" >&2
+		fail "release refused: $label"
+	}
+	[ ! -s "$TMP/authorize.output" ] || fail "$label must not skip the deploy"
+	need "$(cat "$TMP/authorize.out")" "Latest published release v1.2.3 is $release_sha." "$label"
+}
+expect_refused() {
+	local label="$1" needle="$2"
+	shift 2
+	if run_authorize "$@"; then
+		fail "release unexpectedly authorized: $label"
+	fi
+	need "$(cat "$TMP/authorize.out")" "$needle" "$label"
+	need "$(cat "$TMP/authorize.out")" "refusing to deploy" "$label"
+	[ ! -s "$TMP/authorize.output" ] || fail "$label wrote step output"
+}
+expect_authorized "latest release, target_commitish main"
+expect_authorized "retry after a failed deploy" MOCK_JOBS="$(job_of 1 failure "$deploy_name")"
+expect_authorized "only another job succeeded" MOCK_JOBS="$(job_of 1 success release)"
+expect_authorized "current attempt is not a prior one" MOCK_JOBS="$(job_of 2 success "$deploy_name")"
+run_authorize MOCK_JOBS="$(job_of 1 success "$deploy_name")" MOCK_LATEST_EXIT=1 || fail "retry of a deployed run failed"
+[ "$(cat "$TMP/authorize.output")" = "skip=true" ] || fail "retry of a deployed run must skip"
+[ "$(wc -l <"$TMP/gh.record")" -eq 1 ] || fail "retry of a deployed run needs no release lookup"
+
+expect_refused "stale release" "this release is superseded" MOCK_TAG_SHA="$newer_sha"
+expect_refused "draft latest" "not a published stable version" MOCK_LATEST="$(release_of v1.2.3 true false "$published")"
+expect_refused "prerelease latest" "not a published stable version" MOCK_LATEST="$(release_of v1.2.3 false true "$published")"
+expect_refused "unpublished latest" "not a published stable version" MOCK_LATEST="$(release_of v1.2.3 false false null)"
+expect_refused "non-stable tag" "not a published stable version" MOCK_LATEST="$(release_of v1.2.3-rc.1 false false "$published")"
+expect_refused "latest request failure" "failed to read the latest published release" MOCK_LATEST_EXIT=1
+expect_refused "tag request failure" "failed to resolve the commit of v1.2.3" MOCK_TAG_EXIT=1
+expect_refused "history request failure" "failed to read earlier attempts" MOCK_JOBS_EXIT=1
+expect_refused "empty history" "job history was invalid" MOCK_JOBS='[]'
+expect_refused "malformed history" "job history was invalid" MOCK_JOBS='[{}]'
+expect_refused "missing released SHA" "released SHA is missing or malformed" EXPECTED_SHA=
 
 # Sync deployment secret: isolated profile, env-only reader key, scrubbed OP token.
 sync_record="$TMP/sync.record"

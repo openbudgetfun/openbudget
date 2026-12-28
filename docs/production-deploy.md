@@ -27,20 +27,38 @@ also requires `github.event_name == 'push'`, the repository and main ref guards,
 commits, failed or incomplete publications, manual recovery dispatches and manual secret sync or
 rotation operations cannot enter the automatic deploy branch.
 
-The caller passes only `release_sha` and the `production` environment's
-`LEPTOSKIT_CLOUD_TOKEN`; it never receives the project manage token or 1Password service account
-token. The reusable deploy still runs the existing credential-free `preflight` job and the
-`production` environment `deploy` job with its existing checks, 120-minute timeout and approval
-rules. Both jobs explicitly check out `inputs.release_sha || github.sha` and verify the checked-out
-`HEAD` and `GITHUB_SHA` equal that expected 40-hex commit before any deployment work.
+The caller passes `release_sha` and names one secret, `LEPTOSKIT_CLOUD_TOKEN`, with no
+`secrets: inherit`. GitHub
+[only exposes an environment secret to a called workflow when the caller passes it by name](https://docs.github.com/en/actions/how-tos/reuse-automations/reuse-workflows);
+the deploy job's `production` environment value takes precedence. Keep that token in the
+`production` environment only: do not add a repository or organization secret with the same name.
+The caller never receives the project manage token or 1Password service account token. The reusable
+deploy still runs the existing credential-free `preflight` job and the `production` environment
+`deploy` job with its existing checks, 120-minute timeout and approval rules. Both jobs explicitly
+check out `inputs.release_sha || github.sha` and verify the checked-out `HEAD` and `GITHUB_SHA`
+equal that expected 40-hex commit before any deployment work.
 
-The deploy job keeps the existing in-flight deployment guard, runs the pinned
-`lk cloud deploy --project openbudget --app-target web --environment production --url https://cloud.leptoskit.dev`
-command without `--detach`, fails visibly if the command fails, and then lists deployments again
-with `lk cloud deployments --json` to verify the newest deployment is `live` with no in-flight,
-unknown or duplicate live states. Rerunning the original release workflow reruns the idempotent
-release gate without creating duplicate tags or releases and deploys the same exact SHA under the
-shared serialization lock.
+For automatic deploys only, the `authorize automatic release deploy` step runs inside the `deploy`
+job, so after any environment approval:
+
+1. If an earlier attempt of the same release run already completed the deploy job, the deploy is
+   skipped. Rerunning a release run reruns the idempotent release gate without creating
+   duplicate tags or releases, and does not deploy twice.
+2. Otherwise `releases/latest` must be a published stable `vX.Y.Z` release whose tag resolves to the
+   released SHA. `target_commitish` is not trusted because it may be `main`. A queued or rerun job
+   for a superseded release fails instead of rolling production back.
+
+The deploy step keeps the in-flight deployment guard, then runs the pinned
+`lk cloud deploy --project openbudget --app-target web --environment production --url https://cloud.leptoskit.dev --json`
+command without `--detach`. LeptosKit 0.5.2 follows the rollout and prints the deployment it
+created; failure reasons go to the job log, but `--json` does not stream build logs (read them in
+the Cloud console). That deployment ID must be new, `live` and for `openbudget` `production`, and a
+second `lk cloud deployments --json` listing must show the same deployment ID as the newest and only
+`live` deployment with nothing in flight. Anything else fails the job.
+
+Rollback protection compares releases, not Cloud deployments. If you manually deploy a newer
+unreleased `main` commit, do not rerun an older failed release deploy afterwards: it is still the
+latest release and would replace that manual deploy.
 
 ## Installed client support
 
@@ -103,12 +121,12 @@ by the guarded release workflow above, while the remaining operations run only o
   It fails closed without printing the raw response on request failure, invalid JSON or an
   unexpected response shape, any unknown state, or any deployment in `queued`, `building`,
   `migrating` or `rolling_out`. Only the terminal states `live`, `superseded`, `failed` and
-  `cancelled` let the deploy proceed. These are the LeptosKit 0.5.1 `DeploymentState` spellings
+  `cancelled` let the deploy proceed. These are the LeptosKit 0.5.2 `DeploymentState` spellings
   (`state.state` in the JSON response). The deploy command follows the build and rollout to
-  `live` without `--detach`; a non-zero result fails the step with a visible error, and the
-  post-deploy `lk cloud deployments --json` check fails closed unless exactly one `live`
-  deployment is newest and nothing is in flight, unknown or malformed. The checked-out
-  `HEAD` and workflow SHA must match the expected released SHA before this step runs.
+  `live` without `--detach`; a non-zero result fails the step with a visible error. The deployment
+  ID it reports must then head the listing: the newest deployment is `live`, it is the only live
+  one, and nothing is in flight, unknown or malformed. The checked-out `HEAD` and workflow SHA must match the expected
+  SHA before this step runs.
 
 - **`sync-deployment-secret`.** Runs the independent, optional `sync-secrets` job in the
   `production-secrets` environment. It uses the existing isolated `deployment` profile mapping
@@ -249,6 +267,6 @@ actionlint .github/workflows/production.yml .github/workflows/release.yml
 ```
 
 The harness does not contact GitHub, LeptosKit Cloud or 1Password and uses synthetic values only.
-It covers the release-to-production positive path, exact-SHA guards, rollout verification failures
-and the negative guards for ordinary pushes, pull requests, invalid or unpublished releases and
+It covers the release-to-production and manual deploy paths, exact-SHA guards, stale releases,
+retries, replayed or wrong deployment IDs, rollout verification failures and the negative guards for ordinary pushes, pull requests, invalid or unpublished releases and
 manual secret sync/rotation. It is run by the existing CI workflow without secrets.

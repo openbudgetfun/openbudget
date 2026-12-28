@@ -27,6 +27,9 @@ on:
         description: "Authenticated published release commit SHA to deploy"
         required: true
         type: string
+    # GitHub only exposes an environment secret to a called workflow when the
+    # caller passes it by name. The deploy job's `production` environment value
+    # takes precedence over whatever the caller can see.
     secrets:
       LEPTOSKIT_CLOUD_TOKEN:
         description: "Project-specific deployment token for the production environment"
@@ -224,6 +227,7 @@ jobs:
     timeout-minutes: 120
     permissions:
       contents: read
+      actions: read
     environment:
       name: production
     steps:
@@ -255,7 +259,59 @@ jobs:
         shell: bash
         run: bash .github/scripts/install-production-tools.sh
 
+      # Runs after any environment approval. Retries of the same release run
+      # don't deploy twice, and an older run can't roll production back.
+      - name: authorize automatic release deploy
+        id: release
+        if: github.event_name == 'push'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED_SHA: ${{ inputs.release_sha }}
+        run: |
+          set -euo pipefail
+          repo=openbudgetfun/openbudget
+          refuse() {
+            echo "::error::$1; refusing to deploy" >&2
+            exit 1
+          }
+          [[ $EXPECTED_SHA =~ ^[0-9a-f]{40}$ ]] || refuse "released SHA is missing or malformed"
+
+          jobs="$(gh api --paginate --slurp "repos/$repo/actions/runs/$GITHUB_RUN_ID/jobs?filter=all&per_page=100")" ||
+            refuse "failed to read earlier attempts of this release run"
+          deployed="$(
+            jq -er --argjson attempt "$GITHUB_RUN_ATTEMPT" '
+              if length == 0 or any(.[]; (.jobs | type) != "array") then error("invalid job history") else . end
+              | [.[].jobs[] | select(.run_attempt < $attempt and .conclusion == "success"
+                  and (.name | endswith("Deploy OpenBudget Cloud production")))]
+              | length
+            ' <<<"$jobs"
+          )" || refuse "release run job history was invalid"
+          if ((deployed > 0)); then
+            echo "::notice::An earlier attempt of this run already deployed $EXPECTED_SHA; not deploying again."
+            echo 'skip=true' >>"$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          latest="$(gh api "repos/$repo/releases/latest")" ||
+            refuse "failed to read the latest published release"
+          tag="$(
+            jq -er '
+              select(.draft == false and .prerelease == false
+                and (.published_at | type == "string" and length > 0))
+              | .tag_name
+              | select(test("^v(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$"))
+            ' <<<"$latest"
+          )" || refuse "latest release is not a published stable version"
+          # target_commitish may be "main", so resolve the tag itself.
+          tag_sha="$(gh api "repos/$repo/commits/tags/$tag" --jq .sha)" ||
+            refuse "failed to resolve the commit of $tag"
+          [[ $tag_sha == "$EXPECTED_SHA" ]] ||
+            refuse "latest release $tag is not $EXPECTED_SHA, so this release is superseded"
+          echo "Latest published release $tag is $EXPECTED_SHA."
+
       - name: deploy web production
+        if: steps.release.outputs.skip != 'true'
         shell: bash
         env:
           LEPTOSKIT_CLOUD_TOKEN: ${{ secrets.LEPTOSKIT_CLOUD_TOKEN }}
@@ -323,80 +379,43 @@ jobs:
               exit 1
               ;;
           esac
-          if ! lk cloud deploy --project openbudget --app-target web --environment production --url https://cloud.leptoskit.dev; then
+          pre_deployments="$deployments"
+          # --json prints only the deployment this command created, after
+          # following it; progress and failure reasons go to stderr.
+          if ! result="$(lk cloud deploy --project openbudget --app-target web --environment production --url https://cloud.leptoskit.dev --json)"; then
             echo "::error::production web rollout failed; release is not verified live" >&2
+            exit 1
+          fi
+          if ! deployment_id="$(
+            printf '%s' "$result" | jq -er '
+              .deployment
+              | select(.project == "openbudget" and .environment == "production" and .state.state == "live")
+              | .id
+              | select(type == "string" and length > 0)
+            ' 2>/dev/null
+          )"; then
+            echo "::error::production deploy did not report a live openbudget production deployment" >&2
+            exit 1
+          fi
+          if ! printf '%s' "$pre_deployments" | jq -e --arg id "$deployment_id" 'all(.[]; .id != $id)' >/dev/null; then
+            echo "::error::production deploy reported deployment $deployment_id, which existed before this run" >&2
             exit 1
           fi
           if ! deployments="$(lk cloud deployments --project openbudget --environment production --url https://cloud.leptoskit.dev --json --limit 100 2>/dev/null)"; then
             echo "::error::failed to verify the production rollout after deploy" >&2
             exit 1
           fi
-          if ! rollout_status="$(
-            printf '%s' "$deployments" | jq -er '
-              if type != "array" or length == 0 then
-                "invalid"
-              else
-                (
-                  reduce .[] as $deployment (
-                    { invalid: false, unknown: false, busy: false, live: 0 };
-                    if ($deployment | type) != "object" then
-                      .invalid = true
-                    elif ($deployment.state | type) != "object" then
-                      .invalid = true
-                    elif ($deployment.state.state | type) != "string" then
-                      .invalid = true
-                    else
-                      $deployment.state.state as $state
-                      | if $state == "live" then
-                          .live += 1
-                        elif ($state == "superseded" or $state == "failed" or $state == "cancelled") then
-                          .
-                        elif ($state == "queued" or $state == "building" or $state == "migrating" or $state == "rolling_out") then
-                          .busy = true
-                        else
-                          .unknown = true
-                        end
-                    end
-                  )
-                ) as $summary
-                | if $summary.invalid then "invalid"
-                  elif $summary.unknown then "unknown"
-                  elif $summary.busy then "busy"
-                  elif $summary.live != 1 then "not_live"
-                  elif (.[0].state.state) != "live" then "stale"
-                  else "live"
-                  end
-              end
-            ' 2>/dev/null
-          )"; then
-            echo "::error::production rollout verification response was not valid JSON; refusing to report success" >&2
+          # Listed newest first: ours must head the list and be the only live one.
+          if ! printf '%s' "$deployments" | jq -e --arg id "$deployment_id" '
+              type == "array" and length > 0
+              and all(.[]; .state.state | IN("live", "superseded", "failed", "cancelled"))
+              and .[0].id == $id
+              and [.[] | select(.state.state == "live") | .id] == [$id]
+            ' >/dev/null 2>&1; then
+            echo "::error::deployment $deployment_id is not the newest and only live production deployment; refusing to report success" >&2
             exit 1
           fi
-          case "$rollout_status" in
-            live)
-              echo "Production rollout verified live."
-              ;;
-            busy)
-              echo "::error::production still has an in-flight deployment after rollout; refusing to report success" >&2
-              exit 1
-              ;;
-            unknown)
-              echo "::error::production rollout verification returned an unknown state; refusing to report success" >&2
-              exit 1
-              ;;
-            invalid)
-              echo "::error::production rollout verification returned an unexpected response shape; refusing to report success" >&2
-              exit 1
-              ;;
-            stale|not_live)
-              echo "::error::production rollout verification did not leave the newest deployment live; refusing to report success" >&2
-              exit 1
-              ;;
-            *)
-              echo "::error::production rollout verification returned an unexpected response; refusing to report success" >&2
-              exit 1
-              ;;
-          esac
+          echo "Production deployment $deployment_id verified live."
 
   sync-secrets:
     name: Sync production secrets

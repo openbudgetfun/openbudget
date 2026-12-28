@@ -165,3 +165,4 @@ jobs:
       LEPTOSKIT_CLOUD_TOKEN: ${{ secrets.LEPTOSKIT_CLOUD_TOKEN }}
     permissions:
       contents: read
+      actions: read
