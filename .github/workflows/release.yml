@@ -166,3 +166,4 @@ jobs:
     permissions:
       contents: read
       actions: read
+      deployments: read

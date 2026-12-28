@@ -228,6 +228,7 @@ jobs:
     permissions:
       contents: read
       actions: read
+      deployments: read
     environment:
       name: production
     steps:
@@ -259,8 +260,9 @@ jobs:
         shell: bash
         run: bash .github/scripts/install-production-tools.sh
 
-      # Runs after any environment approval. Retries of the same release run
-      # don't deploy twice, and an older run can't roll production back.
+      # Runs after serialization and any environment approval. Retries of the
+      # same release run don't deploy twice, and an older run can't roll back a
+      # newer release or a newer manual deploy.
       - name: authorize automatic release deploy
         id: release
         if: github.event_name == 'push'
@@ -309,6 +311,32 @@ jobs:
           [[ $tag_sha == "$EXPECTED_SHA" ]] ||
             refuse "latest release $tag is not $EXPECTED_SHA, so this release is superseded"
           echo "Latest published release $tag is $EXPECTED_SHA."
+
+          # GitHub records every production job with its commit, manual runs
+          # included. A newer commit can only appear after this run was created.
+          run_created="$(gh api "repos/$repo/actions/runs/$GITHUB_RUN_ID" --jq .created_at)" ||
+            refuse "failed to read when this release run was created"
+          history="$(gh api --paginate --slurp "repos/$repo/deployments?environment=production&per_page=100")" ||
+            refuse "failed to read production deployment history"
+          others="$(
+            jq -er --arg since "$run_created" --arg sha "$EXPECTED_SHA" '
+              def stamp: type == "string" and test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$");
+              if ($since | stamp | not) or length == 0 or any(.[]; type != "array") then error("invalid history") else add end
+              | if any(.[]; (.sha | type) != "string" or (.sha | test("^[0-9a-f]{40}$") | not)
+                  or (.created_at | stamp | not)) then error("invalid record") else . end
+              | [.[] | select(.created_at >= $since) | .sha]
+              # This job has its own record; without it the history is not to be trusted.
+              | if index($sha) then unique - [$sha] | join(" ") else error("own record missing") end
+            ' <<<"$history"
+          )" || refuse "production deployment history was invalid or incomplete"
+          # A failed job may still have rolled out, so its status is irrelevant.
+          for other in $others; do
+            relation="$(gh api "repos/$repo/compare/$EXPECTED_SHA...$other?per_page=1" --jq .status)" ||
+              refuse "failed to compare deployed commit $other"
+            [[ $relation == behind ]] ||
+              refuse "production has a deployment record for $other, which is not older than this release"
+          done
+          echo "No newer production deployment is recorded."
 
       - name: deploy web production
         if: steps.release.outputs.skip != 'true'

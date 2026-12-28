@@ -185,6 +185,8 @@ need "$deploy_production_job" "actions: read" "production deploy retry history p
 [ "$(printf '%s\n' "$deploy_production_job" | grep -Fc 'secrets.')" -eq 1 ] || fail "production deploy names exactly one secret"
 forbid "$deploy_production_job" "github.token" "production deploy forwards no repository token"
 need "$deploy_job" "actions: read" "deploy retry history permission"
+need "$deploy_job" "deployments: read" "deploy deployment history permission"
+need "$deploy_production_job" "deployments: read" "production deploy deployment history permission"
 need "$deploy_job" "if: github.event_name == 'push'" "release authorization is automatic-only"
 need "$deploy_job" "if: steps.release.outputs.skip != 'true'" "deploy honours a prior success"
 [ "$(grep -n -F -- '- name: authorize automatic release deploy' "$WORKFLOW" | cut -d: -f1)" -lt \
@@ -258,6 +260,7 @@ for needle in "lk migrate --check" "120-minute" "install-production-tools.sh" \
 	"ordinary pushes" "failed or incomplete publications" \
 	"without \`--detach\`" "newest deployment is \`live\`" \
 	"authorize automatic release deploy" "releases/latest" "deployment ID" \
+	"deployment history" "lk cloud deploy\` run outside" \
 	"duplicate tags or releases" "tests/test_release_gate.sh"; do
 	file_has "$DOCS" "$needle" "docs preflight/security"
 done
@@ -726,6 +729,12 @@ case "$*" in
     printf '%s\n' "$MOCK_LATEST"; exit "${MOCK_LATEST_EXIT:-0}" ;;
   "api $repo/commits/tags/v1.2.3 --jq .sha")
     printf '%s\n' "$MOCK_TAG_SHA"; exit "${MOCK_TAG_EXIT:-0}" ;;
+  "api $repo/actions/runs/77 --jq .created_at")
+    printf '%s\n' "$MOCK_RUN_CREATED"; exit "${MOCK_RUN_EXIT:-0}" ;;
+  "api --paginate --slurp $repo/deployments?environment=production&per_page=100")
+    printf '%s\n' "$MOCK_HISTORY"; exit "${MOCK_HISTORY_EXIT:-0}" ;;
+  "api $repo/compare/0123456789abcdef0123456789abcdef01234567..."*"?per_page=1 --jq .status")
+    printf '%s\n' "$MOCK_RELATION"; exit "${MOCK_COMPARE_EXIT:-0}" ;;
   *) exit 2 ;;
 esac
 EOF
@@ -739,6 +748,14 @@ job_of() {
 	printf '[{"jobs":[{"run_attempt":%s,"conclusion":"%s","name":"%s"}]}]' "$@"
 }
 published='"2026-01-01T00:00:00Z"'
+older_sha=fedcba9876543210fedcba9876543210fedcba98
+run_created=2026-01-01T00:00:00Z
+record_of() {
+	printf '{"sha":"%s","created_at":"%s"}' "$1" "$2"
+}
+# This job's own record, as GitHub creates it when the job starts.
+own="$(record_of "$release_sha" 2026-01-01T03:00:00Z)"
+manual="$(record_of "$newer_sha" 2026-01-01T02:00:00Z)"
 current="$(release_of v1.2.3 false false "$published")"
 deploy_name="Deploy published release to web production / Deploy OpenBudget Cloud production"
 run_authorize() {
@@ -746,7 +763,8 @@ run_authorize() {
 	: >"$TMP/authorize.output"
 	env PATH="$mock_bin:$PATH" MOCK_RECORD="$TMP/gh.record" GITHUB_OUTPUT="$TMP/authorize.output" \
 		GITHUB_RUN_ID=77 GITHUB_RUN_ATTEMPT=2 EXPECTED_SHA="$release_sha" MOCK_JOBS='[{"jobs":[]}]' \
-		MOCK_LATEST="$current" MOCK_TAG_SHA="$release_sha" "$@" bash -c "$authorize_script" >"$TMP/authorize.out" 2>&1
+		MOCK_LATEST="$current" MOCK_TAG_SHA="$release_sha" MOCK_RUN_CREATED="$run_created" \
+		MOCK_HISTORY="[[$own]]" MOCK_RELATION=behind "$@" bash -c "$authorize_script" >"$TMP/authorize.out" 2>&1
 }
 expect_authorized() {
 	local label="$1"
@@ -757,6 +775,7 @@ expect_authorized() {
 	}
 	[ ! -s "$TMP/authorize.output" ] || fail "$label must not skip the deploy"
 	need "$(cat "$TMP/authorize.out")" "Latest published release v1.2.3 is $release_sha." "$label"
+	need "$(cat "$TMP/authorize.out")" "No newer production deployment is recorded." "$label"
 }
 expect_refused() {
 	local label="$1" needle="$2"
@@ -787,6 +806,44 @@ expect_refused "history request failure" "failed to read earlier attempts" MOCK_
 expect_refused "empty history" "job history was invalid" MOCK_JOBS='[]'
 expect_refused "malformed history" "job history was invalid" MOCK_JOBS='[{}]'
 expect_refused "missing released SHA" "released SHA is missing or malformed" EXPECTED_SHA=
+
+# A newer manual deploy from main blocks an old retry, whether or not its job succeeded.
+failed_attempt="$(job_of 1 failure "$deploy_name")"
+blocked="production has a deployment record for $newer_sha"
+expect_refused "newer manual deploy blocks old retry" "$blocked" \
+	MOCK_JOBS="$failed_attempt" MOCK_HISTORY="[[$own,$manual]]" MOCK_RELATION=ahead
+need "$(cat "$TMP/gh.record")" "compare/$release_sha...$newer_sha?per_page=1" "comparison direction"
+expect_refused "newer deploy on a later history page" "$blocked" \
+	MOCK_HISTORY="[[$own],[$manual]]" MOCK_RELATION=ahead
+expect_refused "diverged deploy" "$blocked" MOCK_HISTORY="[[$own,$manual]]" MOCK_RELATION=diverged
+expect_refused "unknown relation" "$blocked" MOCK_HISTORY="[[$own,$manual]]" MOCK_RELATION=
+expect_refused "compare failure" "failed to compare deployed commit $newer_sha" \
+	MOCK_HISTORY="[[$own,$manual]]" MOCK_COMPARE_EXIT=1
+
+# Ordinary retries and releases still deploy.
+expect_authorized "ordinary failed retry" MOCK_JOBS="$failed_attempt" \
+	MOCK_HISTORY="[[$own,$(record_of "$release_sha" 2026-01-01T01:00:00Z)]]"
+forbid "$(cat "$TMP/gh.record")" "compare/" "own attempts need no comparison"
+expect_authorized "previous release finishing late" \
+	MOCK_HISTORY="[[$own,$(record_of "$older_sha" 2026-01-01T00:30:00Z)]]" MOCK_RELATION=behind
+expect_authorized "deploys from before this run" \
+	MOCK_HISTORY="[[$own,$(record_of "$older_sha" 2025-12-31T23:59:59Z)]]" MOCK_COMPARE_EXIT=1
+forbid "$(cat "$TMP/gh.record")" "compare/" "earlier deploys need no comparison"
+
+# Unreadable or untrustworthy history fails closed.
+expect_refused "run lookup failure" "failed to read when this release run was created" MOCK_RUN_EXIT=1
+expect_refused "history request failure" "failed to read production deployment history" MOCK_HISTORY_EXIT=1
+for history in "" '[]' '[[]]' '[{}]' '{"message":"Not Found"}' 'not json' \
+	"[[$manual]]" \
+	"[[$own,{\"sha\":\"$newer_sha\"}]]" \
+	"[[$own,$(record_of main 2026-01-01T02:00:00Z)]]" \
+	"[[$own,$(record_of "$newer_sha" yesterday)]]"; do
+	expect_refused "history $history" "production deployment history was invalid or incomplete" MOCK_HISTORY="$history"
+done
+for created in "" null; do
+	expect_refused "run created_at '$created'" "production deployment history was invalid or incomplete" \
+		MOCK_RUN_CREATED="$created"
+done
 
 # Sync deployment secret: isolated profile, env-only reader key, scrubbed OP token.
 sync_record="$TMP/sync.record"

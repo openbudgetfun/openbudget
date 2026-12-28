@@ -47,6 +47,16 @@ job, so after any environment approval:
 2. Otherwise `releases/latest` must be a published stable `vX.Y.Z` release whose tag resolves to the
    released SHA. `target_commitish` is not trusted because it may be `main`. A queued or rerun job
    for a superseded release fails instead of rolling production back.
+3. The GitHub deployment history of the `production` environment must show no newer commit. Every
+   job in that environment is recorded with its commit, manual dispatches included. Each commit
+   recorded since this release run was created must be an ancestor of the released SHA or the SHA
+   itself. A record counts even if its job failed, because a failed job may already have rolled
+   out. A failed lookup, a malformed response or a history without this job's own record also
+   fails.
+
+The check runs after the workflow's serialization lock is held. Unrelated commits on `main` do not
+block a release, only recorded production jobs do. Manual dispatches skip this check. To move
+production forward after a refusal, dispatch `deploy` from `main` or publish a newer release.
 
 The deploy step keeps the in-flight deployment guard, then runs the pinned
 `lk cloud deploy --project openbudget --app-target web --environment production --url https://cloud.leptoskit.dev --json`
@@ -56,9 +66,8 @@ the Cloud console). That deployment ID must be new, `live` and for `openbudget` 
 second `lk cloud deployments --json` listing must show the same deployment ID as the newest and only
 `live` deployment with nothing in flight. Anything else fails the job.
 
-Rollback protection compares releases, not Cloud deployments. If you manually deploy a newer
-unreleased `main` commit, do not rerun an older failed release deploy afterwards: it is still the
-latest release and would replace that manual deploy.
+The history only covers GitHub Actions. An `lk cloud deploy` run outside this workflow leaves no
+record, so do not rerun an older failed release deploy after one.
 
 ## Installed client support
 
