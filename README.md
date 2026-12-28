@@ -52,7 +52,9 @@ cargo run --locked -p openbudget-site
 The server defaults to a local SQLite database. Set `DATABASE_URL` for
 PostgreSQL and `OPENBUDGET_PUBLIC_ORIGIN` for the public origin. Supply the
 reader key through the environment for document processing. Set
-`OPENBUDGET_API_URL` at build time to override `API_URL` and the default
+`OPENBUDGET_API_URL` or `API_URL` at build time to choose the API; the former
+wins. Without either, the web app calls the origin that served it, while the
+server, native and browser extension builds use
 `https://openbudget-ifiok.leptoskit.dev/`.
 
 ### Google and Apple sign-in
