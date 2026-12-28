@@ -193,13 +193,13 @@ make_fixture "$drift"
 rm "$drift/build.json"
 expect_check_fail "missing build.json" "build.json is missing" --root "$drift"
 
-# Disposable monochange 0.26.0 full-release fixture: a historical breaking
+# Disposable monochange 0.27.1 full-release fixture: a historical breaking
 # changeset would otherwise advance the major version; the explicit 1.0.0
 # changeset selects 1.0.0 and keeps both historical release notes. Prepare
 # stamps version/build together without member crate churn, and a synthetic
 # patch then advances to 1.0.1 build 3.
 if command -v monochange >/dev/null 2>&1 &&
-	[ "$(monochange --version 2>/dev/null | awk '{print $2}')" = "0.26.0" ]; then
+	[ "$(monochange --version 2>/dev/null | awk '{print $2}')" = "0.27.1" ]; then
 	fixture="$TMP/monochange-fixture"
 	mkdir -p "$fixture/.changeset" "$fixture/scripts"
 	cp "$ROOT/monochange.toml" "$ROOT/scripts/check-release-version.sh" "$fixture/"
@@ -345,7 +345,7 @@ EOF
 		fail "monochange prepare changed member crate entries after patch"
 	printf 'monochange fixture validated: explicit 1.0.0 build 2, then patch 1.0.1 build 3.\n'
 else
-	printf 'monochange 0.26.0 not available; skipping disposable preview/prepare fixture.\n'
+	printf 'monochange 0.27.1 not available; skipping disposable preview/prepare fixture.\n'
 fi
 
 bash "$ROOT/tests/test_release_gate.sh"

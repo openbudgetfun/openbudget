@@ -9,6 +9,7 @@
 let
   isCI = builtins.getEnv "CI" != "";
   extra = inputs.ifiokjr-nixpkgs.packages.${pkgs.stdenv.hostPlatform.system};
+  monoPkgs = inputs.ifiokjr-nixpkgs-monochange.packages.${pkgs.stdenv.hostPlatform.system};
   secretsPushHook = pkgs.writeShellScript "secrets-push-hook" ''
     # Managed by OpenBudget devenv:secrets-push-hook
     set -euo pipefail
@@ -22,7 +23,7 @@ in
     with pkgs;
     [
       dprint
-      extra.monochange
+      monoPkgs.monochange
       extra.mdt
       gitleaks
       nixfmt
