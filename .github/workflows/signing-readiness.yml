@@ -1,0 +1,128 @@
+name: signing-readiness
+
+# Records, for one exact main commit, whether each enabled store signing
+# environment provides OP_SERVICE_ACCOUNT_TOKEN. The `Store signing readiness`
+# check in ci.yml reads this result for the release pull request.
+#
+# Presence only: nothing here resolves, validates or uses a token. Each step
+# receives a boolean, never the value. No checkout, no actions, no outputs.
+#
+# Restrict every environment named here to `main` before storing its token.
+# See docs/store/signing-readiness.md.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  # A repository or organization secret of the same name would be inherited by
+  # every environment job and hide a missing environment token.
+  no-fallback:
+    name: Reject inherited signing token
+    if: >-
+      github.repository == 'openbudgetfun/openbudget' && github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require no repository or organization fallback
+        shell: bash
+        env:
+          FALLBACK_PRESENT: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN != '' }}
+        run: |
+          set -euo pipefail
+          if [[ $FALLBACK_PRESENT != false ]]; then
+            echo '::error::Remove the repository or organization OP_SERVICE_ACCOUNT_TOKEN. Each signing environment must provide its own.'
+            exit 1
+          fi
+
+  android-play:
+    name: Android Play signing token present
+    needs: no-fallback
+    if: >-
+      github.repository == 'openbudgetfun/openbudget' && github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    environment: android-play-aab
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require the android-play-aab token
+        shell: bash
+        env:
+          TOKEN_PRESENT: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN != '' }}
+        run: |
+          set -euo pipefail
+          if [[ $TOKEN_PRESENT != true ]]; then
+            echo '::error::The android-play-aab environment does not provide OP_SERVICE_ACCOUNT_TOKEN. See docs/store/signing-readiness.md.'
+            exit 1
+          fi
+          echo 'android-play-aab provides a token. Its validity is not checked.'
+
+  android-solana:
+    name: Android Solana signing token present
+    needs: no-fallback
+    if: >-
+      github.repository == 'openbudgetfun/openbudget' && github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    environment: android-solana-apk
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require the android-solana-apk token
+        shell: bash
+        env:
+          TOKEN_PRESENT: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN != '' }}
+        run: |
+          set -euo pipefail
+          if [[ $TOKEN_PRESENT != true ]]; then
+            echo '::error::The android-solana-apk environment does not provide OP_SERVICE_ACCOUNT_TOKEN. See docs/store/signing-readiness.md.'
+            exit 1
+          fi
+          echo 'android-solana-apk provides a token. Its validity is not checked.'
+
+  ios:
+    name: iOS signing token present
+    needs: no-fallback
+    if: >-
+      github.repository == 'openbudgetfun/openbudget' && github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    environment: ios-store
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require the ios-store token
+        shell: bash
+        env:
+          TOKEN_PRESENT: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN != '' }}
+        run: |
+          set -euo pipefail
+          if [[ $TOKEN_PRESENT != true ]]; then
+            echo '::error::The ios-store environment does not provide OP_SERVICE_ACCOUNT_TOKEN. See docs/store/signing-readiness.md.'
+            exit 1
+          fi
+          echo 'ios-store provides a token. Its validity is not checked.'
+
+  mac-app-store:
+    name: Mac App Store signing token present
+    needs: no-fallback
+    if: >-
+      vars.MAC_APP_STORE_ENABLED == 'true' &&
+      github.repository == 'openbudgetfun/openbudget' && github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    environment: mac-app-store
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require the mac-app-store token
+        shell: bash
+        env:
+          TOKEN_PRESENT: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN != '' }}
+        run: |
+          set -euo pipefail
+          if [[ $TOKEN_PRESENT != true ]]; then
+            echo '::error::The mac-app-store environment does not provide OP_SERVICE_ACCOUNT_TOKEN. See docs/store/signing-readiness.md.'
+            exit 1
+          fi
+          echo 'mac-app-store provides a token. Its validity is not checked.'

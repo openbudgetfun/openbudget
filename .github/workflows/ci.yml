@@ -119,6 +119,109 @@ jobs:
         run: node tools/brand/splash.cjs check
       - name: run release version synchronization tests
         run: bash tests/test_release_versioning.sh
+      - name: run signing readiness contract tests
+        run: bash tests/test_signing_readiness.sh
+
+  # Reports on every pull request so it can be a required check: it passes at
+  # once unless the commit under test is the release PR. Keep it free of
+  # checkouts, secrets, environments and job conditions (a skipped required
+  # check counts as passing). See docs/store/signing-readiness.md.
+  signing-readiness:
+    name: Store signing readiness
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - name: require signing readiness for the release base commit
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_BASE_REF: ${{ github.event.pull_request.base.ref }}
+          PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          MAC_APP_STORE_ENABLED: ${{ vars.MAC_APP_STORE_ENABLED }}
+        run: |
+          set -euo pipefail
+          die() { printf '::error::Store signing readiness: %s\n' "$*" >&2; exit 1; }
+          not_a_release() { echo 'Not the release pull request. Nothing to check.'; exit 0; }
+          repo=openbudgetfun/openbudget
+          release_branch=chore/release/release-pr
+
+          case "$GITHUB_EVENT_NAME" in
+          pull_request)
+            [[ $PR_HEAD_REF == "$release_branch" ]] || not_a_release
+            [[ $PR_BASE_REF == main ]] || die 'the release pull request must target main'
+            head="$PR_HEAD_SHA"
+            ;;
+          workflow_dispatch)
+            [[ $GITHUB_REF == "refs/heads/$release_branch" ]] || not_a_release
+            head="$GITHUB_SHA"
+            ;;
+          push)
+            [[ $GITHUB_REF == refs/heads/main ]] || die "unexpected push to $GITHUB_REF"
+            not_a_release
+            ;;
+          *) die "unsupported event $GITHUB_EVENT_NAME" ;;
+          esac
+
+          [[ $head =~ ^[0-9a-f]{40}$ ]] || die 'invalid release head'
+          base="$(gh api "repos/$repo/git/commits/$head" |
+            jq -er 'select(.parents | length == 1) | .parents[0].sha')" ||
+            die 'the release head must have exactly one parent'
+          [[ $base =~ ^[0-9a-f]{40}$ ]] || die 'invalid release base'
+
+          # Sixty ten-second waits cover a readiness run started by the same push.
+          for attempt in {1..61}; do
+            main="$(gh api "repos/$repo/git/ref/heads/main" | jq -er '.object.sha')" ||
+              die 'could not read main'
+            [[ $main == "$base" ]] ||
+              die "release base $base is not current main $main; wait for the release workflow to refresh the pull request"
+            runs="$(gh api "repos/$repo/actions/workflows/signing-readiness.yml/runs?head_sha=$base&per_page=100")" ||
+              die 'could not list readiness runs'
+            # A re-run moves run_started_at, so the newest evidence wins.
+            run="$(jq -c --arg repo "$repo" --arg sha "$base" '
+              [.workflow_runs[] | select(.head_sha == $sha and .head_branch == "main"
+                and (.event == "push" or .event == "workflow_dispatch")
+                and .path == ".github/workflows/signing-readiness.yml"
+                and .repository.full_name == $repo and .head_repository.full_name == $repo)]
+              | max_by([.run_started_at, .run_number]) // empty' <<<"$runs")" ||
+              die 'invalid readiness run list'
+            if [[ -n $run && $(jq -r '.status' <<<"$run") == completed ]]; then
+              break
+            fi
+            ((attempt <= 60)) ||
+              die "no completed signing-readiness run for $base; dispatch it on main, then re-run this job"
+            sleep 10
+          done
+
+          id="$(jq -er '.id' <<<"$run")" || die 'invalid readiness run'
+          jq -e '.conclusion == "success"' <<<"$run" >/dev/null ||
+            die "signing-readiness run $id did not succeed; fix the environment, dispatch a new run on main, then re-run this job"
+          # A partial re-run keeps results from an earlier attempt.
+          jq -e '.run_attempt == 1' <<<"$run" >/dev/null ||
+            die "signing-readiness run $id was re-run; dispatch a new run on main, then re-run this job"
+
+          jobs="$(gh api "repos/$repo/actions/runs/$id/jobs?filter=latest&per_page=100")" ||
+            die "could not list the jobs of run $id"
+          required=(
+            'Reject inherited signing token'
+            'Android Play signing token present'
+            'Android Solana signing token present'
+            'iOS signing token present'
+          )
+          if [[ $MAC_APP_STORE_ENABLED == true ]]; then
+            required+=('Mac App Store signing token present')
+          fi
+          for name in "${required[@]}"; do
+            jq -e --arg name "$name" --arg sha "$base" '
+              [.jobs[] | select(.name == $name)]
+              | length == 1 and .[0].head_sha == $sha
+                and .[0].status == "completed" and .[0].conclusion == "success"' <<<"$jobs" >/dev/null ||
+              die "job '$name' did not succeed in run $id"
+          done
+          echo "Run $id found every enabled signing token present for $base. Validity is not checked."
 
   store-artwork:
     name: Export store artwork for the release candidate
