@@ -698,6 +698,8 @@ pub(crate) struct SetupMemory {
 	pub(crate) running: ArcRwSignal<bool>,
 	/// Where linking a bank on the money step stands.
 	link: ArcRwSignal<bank::Linking>,
+	/// The answers kept for a trip to the bank's page, until they are taken.
+	carried: trip::Carried,
 }
 
 impl SetupMemory {
@@ -717,10 +719,22 @@ impl SetupMemory {
 	/// this session already holds some.
 	pub(crate) fn resume(&self, session: &Session) {
 		if self.draft_untracked().is_none()
-			&& let Some(draft) = trip::take(session)
+			&& let Some(draft) = self.carried.take(session)
 		{
 			self.start(draft);
 		}
+	}
+
+	/// Takes the answers kept for a trip out of the tab's storage as the app
+	/// opens, whichever page the person came back to.
+	#[cfg(any(
+		test,
+		all(target_arch = "wasm32", feature = "web", not(feature = "extension"))
+	))]
+	pub(crate) fn open_after_trip(&self) {
+		self.carried.collect();
+		#[cfg(not(test))]
+		trip::watch_back();
 	}
 
 	/// Changes the answers; nothing changes once creating has started, and
@@ -758,6 +772,7 @@ impl SetupMemory {
 		self.draft.set(None);
 		self.running.set(false);
 		self.link.set(bank::Linking::default());
+		self.carried.clear();
 		trip::forget();
 	}
 

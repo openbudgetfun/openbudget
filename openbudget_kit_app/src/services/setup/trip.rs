@@ -1,15 +1,21 @@
 //! Setup's answers, kept for the trip to the bank's page and back.
 //!
-//! On the web, Hosted Link replaces the page and setup's answers live only
-//! in memory. So just before leaving, setup writes them to this tab's
-//! session storage, bound to the account signed in, and takes them back
-//! once on return. They are never restored for another account, and they
-//! are cleared once read, when setup finishes and on sign-out. Anything
-//! unreadable is treated as absent. They hold what was typed and the ids
-//! setup made, never a token or the link's continuation.
+//! On the web, the bank's page replaces this one and setup's answers live
+//! only in memory. So just before leaving, setup writes them to this tab's
+//! session storage, bound to the account signed in. They leave it again as
+//! soon as the app opens, at whatever address, and wait in memory for that
+//! account; they are never restored for another. Finishing setup and
+//! signing out clear them wherever they are. Anything unreadable is treated
+//! as absent. They hold what was typed, the ids setup made and the accounts
+//! already linked, never a token or the link's continuation.
 //!
 //! Native apps keep the answers in memory while the browser is open, so
 //! there is nothing to write.
+use std::sync::Arc;
+use std::sync::Mutex;
+use std::sync::MutexGuard;
+use std::sync::PoisonError;
+
 use openbudget_api::AccountKind;
 use openbudget_api::EntityKind;
 use serde_json::Value;
@@ -42,21 +48,57 @@ pub(crate) fn save(session: &Session, draft: &SetupDraft) -> bool {
 	write(Some(&saved.to_string()))
 }
 
-/// The answers written for `session`'s account before the trip, read once.
-/// Nothing while nobody is signed in; otherwise what was written is cleared
-/// whether or not it was this account's and whether or not it could be read.
-pub(crate) fn take(session: &Session) -> Option<SetupDraft> {
-	let user = session.account_id()?;
-	let saved = read()?;
-	forget();
-	let saved: Value = serde_json::from_str(&saved).ok()?;
-	if saved["version"].as_i64() != Some(VERSION) || saved["user"].as_str() != Some(user.as_str()) {
-		return None;
+/// What was written for a trip, once the app has opened again: out of the
+/// tab's storage, and unread until its account is signed in.
+#[derive(Clone, Default)]
+pub(crate) struct Carried(Arc<Mutex<Option<String>>>);
+
+impl Carried {
+	fn held(&self) -> MutexGuard<'_, Option<String>> {
+		self.0.lock().unwrap_or_else(PoisonError::into_inner)
 	}
-	decode(&saved["draft"])
+
+	/// Moves what was written out of the tab's storage.
+	pub(super) fn collect(&self) {
+		if let Some(saved) = read() {
+			forget();
+			*self.held() = Some(saved);
+		}
+	}
+
+	pub(super) fn clear(&self) {
+		*self.held() = None;
+	}
+
+	/// The answers written for `session`'s account, once. They wait while
+	/// nobody is signed in, and are dropped for anyone else.
+	pub(super) fn take(&self, session: &Session) -> Option<SetupDraft> {
+		self.collect();
+		let user = session.account_id()?;
+		let saved = self.held().take()?;
+		let saved: Value = serde_json::from_str(&saved).ok()?;
+		if saved["version"].as_i64() != Some(VERSION)
+			|| saved["user"].as_str() != Some(user.as_str())
+		{
+			return None;
+		}
+		decode(&saved["draft"])
+	}
 }
 
-/// Clears what was written, as finishing setup and signing out do.
+/// Clears the tab's storage when Back brings this page back as it was left:
+/// the answers are still in its memory.
+#[cfg(all(target_arch = "wasm32", feature = "web", not(feature = "extension")))]
+pub(super) fn watch_back() {
+	leptoskit::web::window_event_listener("pageshow", |event| {
+		let kept = js_sys::Reflect::get(event.as_ref(), &"persisted".into());
+		if kept.is_ok_and(|kept| kept.is_truthy()) {
+			forget();
+		}
+	});
+}
+
+/// Clears the tab's storage of what was written.
 pub(crate) fn forget() {
 	write(None);
 }
@@ -388,6 +430,10 @@ mod tests {
 		draft
 	}
 
+	fn take(session: &Session) -> Option<SetupDraft> {
+		session.setup().carried.take(session)
+	}
+
 	#[tokio::test]
 	async fn the_answers_come_back_once_for_the_same_account() {
 		let api = Fixture::new().await;
@@ -420,9 +466,25 @@ mod tests {
 		let signed_out = Fixture::signed_out().await;
 		assert!(!save(&signed_out.session, &travelled()));
 		assert_eq!(take(&signed_out.session), None);
-		assert!(read().is_some());
+		assert_eq!(read(), None, "they wait in memory, not in the tab");
 		signed_out.session.sign_in(credentials("test-token"));
 		assert_eq!(take(&signed_out.session), Some(travelled()));
+	}
+
+	/// The person can come back to any page, not only to setup.
+	#[tokio::test]
+	async fn opening_the_app_anywhere_takes_them_out_of_the_tab() {
+		let api = Fixture::new().await;
+		for signs_out in [false, true] {
+			assert!(save(&api.session, &travelled()));
+			let opened = Fixture::new().await;
+			opened.session.setup().open_after_trip();
+			assert_eq!(read(), None);
+			if signs_out {
+				opened.session.setup().clear();
+			}
+			assert_eq!(take(&opened.session).is_some(), !signs_out);
+		}
 	}
 
 	#[tokio::test]

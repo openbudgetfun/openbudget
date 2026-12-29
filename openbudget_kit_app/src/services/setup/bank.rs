@@ -215,6 +215,8 @@ async fn open(session: &Session, memory: &SetupMemory) -> Result<(), Option<&'st
 /// Finishes the link under way. `returned` when the bank's page sent the
 /// person back, so it is over: a refusal then means nothing was linked.
 fn finish(session: &Session, memory: &SetupMemory, returned: bool) {
+	// This page is open, so the answers are in memory and any trip is over.
+	trip::forget();
 	let entity = memory
 		.draft_untracked()
 		.and_then(|draft| draft.progress.entity_id);
