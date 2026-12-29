@@ -773,6 +773,7 @@
   "whatsNewIn": "What's new in {version}",
   "@whatsNewIn": {"placeholders": {"version": {"type": "String"}}},
   "whatsNewDone": "Got it",
+  "whatsNewClose": "Close release notes",
   "whatsNewMissing": "Nothing new to read",
   "worthDifferent": "Budget figures in {base} · Net worth in {report}",
   "@worthDifferent": { "placeholders": { "base": { "type": "String" }, "report": { "type": "String" } } },

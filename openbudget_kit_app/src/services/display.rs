@@ -320,7 +320,8 @@ pub(crate) fn sheet(notes: RwSignal<bool>) -> Element {
 		&notes::title(),
 		"notes-sheet",
 		ledger_layout::Form::Fit,
-		ledger_layout::pane(notes::content(close)),
+		ledger_layout::Parts::new(ledger_layout::pane(notes::content(close)))
+			.header(notes::header(close)),
 		close,
 	)
 }

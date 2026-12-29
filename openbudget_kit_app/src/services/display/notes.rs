@@ -6,6 +6,8 @@ use leptoskit::native::TextSpan;
 use markdown::mdast::Node;
 
 use super::*;
+use crate::components::ledger_icons::Icon;
+use crate::components::ledger_layout;
 use crate::components::planning;
 
 #[cfg(test)]
@@ -56,7 +58,7 @@ fn block(node: &Node) -> Option<Element> {
 		Node::Paragraph(paragraph) => words(&paragraph.children),
 		Node::Heading(heading) => words(&heading.children).class("font-semibold"),
 		Node::Blockquote(quote) => blocks(&quote.children),
-		Node::Code(code) => Text(String::new()).spans([TextSpan::new(&code.value).background(CODE)]),
+		Node::Code(code) => styled(vec![TextSpan::new(&code.value).background(CODE)]),
 		Node::List(list) => {
 			let start = list.start.filter(|_| list.ordered);
 			View().role(Role::List).class("gap-1").children(
@@ -84,7 +86,7 @@ fn words(nodes: &[Node]) -> Element {
 	let mut runs = Vec::new();
 	let mut links = Vec::new();
 	inline(nodes, &TextSpan::default(), &mut runs, &mut links);
-	let words = Text(String::new()).spans(runs);
+	let words = styled(runs);
 	if links.is_empty() {
 		return words;
 	}
@@ -93,6 +95,39 @@ fn words(nodes: &[Node]) -> Element {
 			.into_iter()
 			.map(|(label, url)| planning::external_link(label, url)),
 	)
+}
+
+/// Runs that wrap as one paragraph. The web's content policy refuses the
+/// `style` attributes LeptosKit writes on spans, so there they are elements.
+fn styled(runs: Vec<TextSpan>) -> Element {
+	if cfg!(all(target_arch = "wasm32", feature = "web")) {
+		RichText(html(&runs))
+	} else {
+		Text(String::new()).spans(runs)
+	}
+}
+
+fn html(runs: &[TextSpan]) -> String {
+	runs.iter()
+		.map(|run| {
+			let mut html = run
+				.text
+				.replace('&', "&amp;")
+				.replace('<', "&lt;")
+				.replace('>', "&gt;")
+				.replace('\n', "<br>");
+			if run.background == Some(CODE) {
+				html = format!("<code>{html}</code>");
+			}
+			if run.italic == Some(true) {
+				html = format!("<em>{html}</em>");
+			}
+			if run.font_weight == Some(FontWeight::Bold) {
+				html = format!("<strong>{html}</strong>");
+			}
+			html
+		})
+		.collect()
 }
 
 fn inline(
@@ -165,14 +200,27 @@ pub(super) fn content(done: impl Fn() + Send + Sync + 'static) -> Element {
 	body(current()).child(calm::action(En.whats_new_done()).on_press(done))
 }
 
+/// The title row of the sheet Settings opens, which stays put as it scrolls.
+pub(super) fn header(close: impl Fn() + Send + Sync + 'static) -> Element {
+	View()
+		.class("flex-row items-center justify-between gap-2")
+		.child(calm::section_heading(&title()))
+		.child(ledger_layout::icon_button(En.whats_new_close(), Icon::Close).on_press(close))
+}
+
 /// The whole screen, the one time it opens by itself after an update.
 pub(super) fn sheet(done: impl Fn() + Send + Sync + 'static) -> Element {
-	ScrollView().class("h-screen w-full pt-safe").child(
-		View()
-			.class("w-full max-w-[40rem] self-center gap-3 p-6")
-			.child(calm::title(&title()))
-			.child(content(done)),
-	)
+	ScrollView()
+		.class("h-screen w-full pt-safe")
+		.class(crate::theme::BODY)
+		.class(crate::theme::BG_PAPER)
+		.class(crate::theme::TEXT_INK)
+		.child(
+			View()
+				.class("w-full max-w-[40rem] self-center gap-3 p-6")
+				.child(calm::title(&title()))
+				.child(content(done)),
+		)
 }
 
 #[cfg(test)]
@@ -290,6 +338,16 @@ mod tests {
 		let t = render("Not [this](javascript:alert(1)) one.");
 		t.find(&Finder::text("Not this one.")).unwrap();
 		assert!(t.find_all(&Finder::aria_role(Role::Link, "this")).is_empty());
+	}
+
+	#[test]
+	fn the_web_draws_styles_as_elements_and_words_as_words() {
+		let bold = TextSpan::new("Every <update> & more").bold();
+		let code = TextSpan::new("1000+100").background(CODE).italic();
+		assert_eq!(
+			html(&[bold, TextSpan::new("\n"), code]),
+			"<strong>Every &lt;update&gt; &amp; more</strong><br><em><code>1000+100</code></em>"
+		);
 	}
 
 	#[test]

@@ -187,6 +187,10 @@ async fn update_shows_every_section_once_got_it_records_version_and_settings_reo
 			absent(&t, &Finder::test_id("release-notes"));
 			press(&mut t, &button("What's new")).await;
 			wait_for(&mut t, "See what changed after each update").await;
+			t.find(&Finder::text("What's new in 2.4.0")).unwrap();
+			press(&mut t, &button("Close release notes")).await;
+			t.pump();
+			absent(&t, &Finder::test_id("release-notes"));
 		})
 		.await;
 }
