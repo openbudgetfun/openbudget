@@ -73,9 +73,10 @@ impl Intake {
 		if feed.state == "opening" {
 			self.write_opening(feed, &account, &open, closed).await?;
 			// Until the opening balance is written, what it is worked out
-			// from stays out of the balance.
+			// from stays out of the balance, and so does anything a payment
+			// still pending could move its day back to.
 			if feed.state == "opening" {
-				open.retain(|b| feed.opens_on.is_some_and(|opens| b.date < opens));
+				open.retain(|b| feed.opens_on.is_some_and(|opens| b.date < opens - PENDING));
 			}
 		}
 		if open.is_empty() {
@@ -280,6 +281,11 @@ impl Intake {
 	/// what the bank says it holds, less what it listed from that day on,
 	/// which is added beside it. It waits while the bank is still listing,
 	/// the day is in a closed period, or its exchange rate is not known.
+	///
+	/// A payment still pending can settle for another amount or fall
+	/// through, and only what comes after an opening balance can move the
+	/// balance. So the account opens on the day of the oldest one, or else
+	/// on the day it was linked.
 	async fn write_opening(
 		&mut self,
 		feed: &mut BankFeed,
@@ -287,10 +293,17 @@ impl Intake {
 		open: &[BankEntry],
 		closed: Option<Day>,
 	) -> Result<()> {
-		let (Some(balance), Some(opens), true) = (feed.balance_minor, feed.opens_on, feed.listed)
+		let (Some(balance), Some(linked), true) = (feed.balance_minor, feed.opens_on, feed.listed)
 		else {
 			return Ok(());
 		};
+		let opens = open
+			.iter()
+			.filter(|b| b.pending && b.date >= linked - PENDING)
+			.filter(|b| closed.is_none_or(|closed| b.date > closed))
+			.map(|b| b.date)
+			.min()
+			.map_or(linked, |oldest| oldest.min(linked));
 		let since: i64 = open
 			.iter()
 			.filter(|b| b.date >= opens)
@@ -317,6 +330,7 @@ impl Intake {
 				return Ok(());
 			}
 		}
+		feed.opens_on = Some(opens);
 		feed.state = "linked".into();
 		feed.save(self.tx()).await?;
 		Ok(())

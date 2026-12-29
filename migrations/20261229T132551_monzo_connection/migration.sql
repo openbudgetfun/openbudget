@@ -14,7 +14,7 @@ CREATE TABLE "monzo_connection" (
 	"partial" boolean NOT NULL DEFAULT false,
 	"sign_in_hash" text,
 	"sign_in_until" timestamptz,
-	"approve_by" timestamptz,
+	"approve_until" timestamptz,
 	"account_id" uuid,
 	"hook_hash" text,
 	"lease" uuid,
@@ -61,7 +61,7 @@ reached the end. Connecting again fetches the rest.';
 
 COMMENT ON COLUMN "monzo_connection"."sign_in_hash" IS 'SHA-256 of the one sign-in that can still finish, and until when.';
 
-COMMENT ON COLUMN "monzo_connection"."approve_by" IS 'How long to wait for the approval in the Monzo app.';
+COMMENT ON COLUMN "monzo_connection"."approve_until" IS 'How long to wait for the approval in the Monzo app.';
 
 COMMENT ON COLUMN "monzo_connection"."account_id" IS 'The account the person wants it to update, named while linking.';
 

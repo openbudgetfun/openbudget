@@ -34,6 +34,7 @@ macro_rules! every_scenario {
 	($run:ident) => {
 		$run!(
 			an_empty_account_starts_from_the_banks_balance,
+			a_payment_pending_when_linked_still_moves_the_balance,
 			typed_entries_stand_for_the_banks_and_nothing_is_added_twice,
 			an_uncertain_match_waits_for_the_person,
 			two_years_of_history_change_no_balance_and_no_plan,

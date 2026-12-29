@@ -71,6 +71,10 @@ pub(crate) const MONZO: &str = "monzo";
 /// Keeps every `IN (...)` list well under SQLite's bound-variable limit.
 const CHUNK: usize = 400;
 
+/// How long a payment is expected to stay pending: a hotel or car hire can
+/// hold one for a month.
+pub(crate) const PENDING: chrono::Duration = chrono::Duration::days(35);
+
 fn invalid(message: impl Into<String>) -> ApiError {
 	ApiError::validation(message)
 }

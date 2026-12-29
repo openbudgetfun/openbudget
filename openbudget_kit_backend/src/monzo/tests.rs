@@ -275,6 +275,17 @@ impl Home {
 			.unwrap()
 	}
 
+	/// Waits until nobody is reading the connection.
+	async fn quiet(&self, id: Id<MonzoConnection>) {
+		tokio::time::timeout(std::time::Duration::from_secs(20), async {
+			while self.row(id).await.unwrap().lease.is_some() {
+				tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+			}
+		})
+		.await
+		.expect("it is still being read");
+	}
+
 	/// Moves the connection's own clock: `change` is given the row.
 	async fn edit(&self, id: Id<MonzoConnection>, change: impl FnOnce(&mut MonzoConnection)) {
 		let mut row = self.row(id).await.unwrap();

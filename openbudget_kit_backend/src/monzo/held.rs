@@ -299,7 +299,7 @@ impl Held {
 						return row;
 					}
 					row.set(|c| c.status, APPROVING.to_owned())
-						.set(|c| c.approve_by, Some(now + APPROVAL))
+						.set(|c| c.approve_until, Some(now + APPROVAL))
 						.set(|c| c.failing, false)
 						// What an earlier sign-in asked Monzo to call is
 						// asked for again with this one.

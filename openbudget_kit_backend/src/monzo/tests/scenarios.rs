@@ -323,7 +323,7 @@ pub(super) async fn an_approval_that_never_comes_ends_it(h: Home) {
 	assert_eq!(h.read(id).await, Read::Waiting);
 	assert!(h.row(id).await.unwrap().tokens_ciphertext.is_some());
 	h.edit(id, |row| {
-		row.approve_by = Some(leptoskit_db::now() - chrono::Duration::seconds(1))
+		row.approve_until = Some(leptoskit_db::now() - chrono::Duration::seconds(1))
 	})
 	.await;
 	assert_eq!(h.read(id).await, Read::Ended);
@@ -593,9 +593,9 @@ pub(super) async fn a_call_from_monzo_only_says_to_look(h: Home) {
 	.await
 	.expect("the look never came");
 	assert_eq!(h.brought().await, ["tx_a", "tx_b"]);
+	h.quiet(id).await;
 
 	// One that comes while Monzo is being read makes it look once more.
-	h.read(id).await;
 	h.monzo.asked();
 	h.edit(id, |row| row.asked_at = None).await;
 	let (state, noted_key) = (h.state.clone(), key.clone());
@@ -609,8 +609,9 @@ pub(super) async fn a_call_from_monzo_only_says_to_look(h: Home) {
 			}),
 		));
 	});
-	h.read(id).await;
+	assert_eq!(h.read(id).await, Read::Done);
 	assert!(h.entry("tx_c").await.is_some());
+	h.quiet(id).await;
 
 	// Signing in again gives Monzo a new address, and the old one is dead.
 	h.sign_in(json!({"entityId": h.entity, "connectionId": id}))
@@ -703,7 +704,7 @@ pub(super) async fn pots_declined_pending_and_foreign_payments(h: Home) {
 		bank.says(with(paid("tx_card_check", 6, 0, "Netflix"), json!({"settled": ""})));
 		bank.says(with(
 			paid("tx_foreign", 5, -1_043, "Joe's Pizza"),
-			json!({"local_amount": -1_350, "local_currency": "USD"}),
+			json!({"local_amount": -1_350, "local_currency": "USD", "settled": ""}),
 		));
 		bank.says(with(paid("tx_friend", 4, 2_500, "x"), json!({"merchant": null, "description": "For the taxi", "counterparty": {"name": "Sam Example"}, "category": "general"})));
 		bank.says(with(paid("tx_petrol", 0, -100, "Petrol"), json!({"settled": ""})));
@@ -763,7 +764,7 @@ pub(super) async fn pots_declined_pending_and_foreign_payments(h: Home) {
 	);
 	assert_eq!(friend.original_currency_code, None);
 	let petrol = h.entry("tx_petrol").await.unwrap();
-	assert!(petrol.pending && !friend.pending);
+	assert!(petrol.pending && foreign.pending && !friend.pending);
 
 	// The petrol settles for what was pumped, the pizza is refused after
 	// all, and the pot is emptied.
@@ -785,7 +786,7 @@ pub(super) async fn pots_declined_pending_and_foreign_payments(h: Home) {
 	// The pizza is further back than an ordinary read looks, but not than a
 	// payment that is still pending.
 	h.edit(id, |row| {
-		row.last_synced_at = Some(leptoskit_db::now() - chrono::Duration::days(4))
+		row.last_synced_at = Some(leptoskit_db::now() - chrono::Duration::days(1))
 	})
 	.await;
 	assert_eq!(h.read(id).await, Read::Done);
@@ -845,7 +846,7 @@ pub(super) async fn each_account_counts_only_its_own_pots(h: Home) {
 	assert_eq!(seen, [("Monzo", 11_000), ("Monzo joint account", 7_500)]);
 	// Either could be the account the person named, so they say which.
 	assert!(feeds.iter().all(|f| f["state"] == "choose"));
-	assert_eq!(h.rows(&account).await.len(), 1);
+	assert!(h.rows(&account).await.is_empty(), "nothing was added to it");
 }
 
 pub(super) async fn a_list_that_comes_newest_first_is_read_whole(h: Home) {
