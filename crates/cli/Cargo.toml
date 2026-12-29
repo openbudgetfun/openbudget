@@ -1,0 +1,49 @@
+[package]
+name = "openbudget-cli"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "The openbudget command: sign in, connect an AI app, read a budget and add a transaction."
+
+[[bin]]
+name = "openbudget"
+path = "src/main.rs"
+
+[dependencies]
+base64 = "0.22"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+clap = { version = "4.6", features = ["derive", "env"] }
+clap_complete = "4.6"
+getrandom = "0.3"
+jsonc-parser = { version = "0.34.2", features = ["cst", "serde"] }
+open = "5"
+openbudget-money = { path = "../money" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+tempfile = "3"
+toml_edit = "0.25"
+unicode-width = "0.2"
+# Synchronous, with rustls and its own root certificates, so one binary runs
+# anywhere.
+ureq = { version = "3.5", default-features = false, features = ["gzip", "rustls"] }
+url = "2"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+keyring = { version = "3.6.3", default-features = false, features = ["apple-native"] }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+keyring = { version = "3.6.3", default-features = false, features = ["windows-native"] }
+
+# The Secret Service over a pure Rust D-Bus client, so the static Linux build
+# needs no C library.
+[target.'cfg(target_os = "linux")'.dependencies]
+keyring = { version = "3.6.3", default-features = false, features = ["async-io", "async-secret-service", "crypto-rust"] }
+
+[dev-dependencies]
+axum = "0.8"
+leptoskit_auth = { workspace = true, features = ["server"] }
+openbudget-db = { path = "../openbudget-db" }
+openbudget_kit_backend = { path = "../../openbudget_kit_backend" }
+tokio = { version = "1", features = ["macros", "net", "rt-multi-thread"] }
+uuid = { version = "1", features = ["v4"] }
