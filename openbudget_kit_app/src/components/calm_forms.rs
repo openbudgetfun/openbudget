@@ -277,9 +277,10 @@ pub(crate) fn choice_tile_edged(
 		)
 		.child(
 			View()
-				.class("flex-row items-center gap-1.5")
+				.class("max-w-full flex-row items-center gap-1.5")
 				.child(choice_mark(selected, &focus))
-				.child(Text(label.to_owned()).class(if selected {
+				// A long name takes a second line in a phone's narrow tile.
+				.child(Text(label.to_owned()).class("min-w-0 shrink").class(if selected {
 					"text-base font-bold"
 				} else {
 					"text-base font-semibold"

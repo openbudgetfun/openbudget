@@ -276,14 +276,14 @@ pub(crate) fn ruled_editor(field: Element, line: leptoskit_skribble::Tone, seed:
 		.child(
 			View()
 				.aria_hidden(true)
-				.class("absolute bottom-[7px] left-2 right-2 h-[2px] rounded-[1px]")
+				.class("absolute bottom-[7px] left-1 right-1 h-[2px] rounded-[1px]")
 				.class(tone_class("bg", line)),
 		)
 		.child(focus.indicator())
 		.child(
 			focus.control(
 				field
-					.class("min-h-11 w-full border-0 px-2 py-2")
+					.class("min-h-11 w-full border-0 px-1 py-2")
 					.class(tone_class("bg", TRANSPARENT))
 					.class(BODY),
 			),

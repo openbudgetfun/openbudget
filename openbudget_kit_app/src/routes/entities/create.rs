@@ -1270,6 +1270,13 @@ fn group_editor(
 	let rows = draft.categories.iter().enumerate().map(|(category, item)| {
 		let hue = hues.get(item.name.trim()).copied().unwrap_or(group_hue);
 		let line = if item.keep { hue.pen } else { CONTROL };
+		// What is kept stands on a strip of its own hue, or on paper where
+		// its group's card already wears that hue and would hide it.
+		let ground = match (item.keep, hue == group_hue) {
+			(true, true) => PAPER,
+			(true, false) => hue.wash,
+			(false, _) => TRANSPARENT,
+		};
 		let keep = {
 			let memory = memory.clone();
 			let spoken = if item.name.trim().is_empty() {
@@ -1333,8 +1340,8 @@ fn group_editor(
 		};
 		View()
 			.role(Role::ListItem)
-			.class("flex-row flex-wrap items-center gap-x-1 rounded-xl py-1 pr-1.5")
-			.class(tone_class("bg", if item.keep { hue.wash } else { TRANSPARENT }))
+			.class("flex-row flex-wrap items-center gap-x-1 rounded-xl py-1 pr-1")
+			.class(tone_class("bg", ground))
 			.child(keep)
 			.child(name)
 			.child(target)
@@ -1351,8 +1358,8 @@ fn group_editor(
 		group_hue,
 		21 + 2 * group as i64,
 		View()
-			.class("gap-2 px-2.5 pb-3 pt-3 md:px-4 md:pb-4")
-			.child(rename)
+			.class("gap-2 px-1.5 pb-3 pt-3 md:px-4 md:pb-4")
+			.child(rename.class("mx-1.5 md:mx-1"))
 			.child(
 				View()
 					.role(Role::List)
