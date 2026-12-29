@@ -1483,5 +1483,6 @@ async fn native_project_forecast_api_and_mcp_end_to_end() {
 	assert_eq!(updated["result"]["structuredContent"]["revision"], 2);
 }
 
+mod live;
 mod purchases;
 mod tenancy;

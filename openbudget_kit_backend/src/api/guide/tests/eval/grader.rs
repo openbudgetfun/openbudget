@@ -98,6 +98,8 @@ pub struct EvalRun {
 	pub finish_reason: Option<EvalFinishReason>,
 	/// Every model call priced at the built-in provider's rates.
 	pub cost_micro_usd: i64,
+	/// How long the person would have waited.
+	pub seconds: f32,
 }
 
 /// The deterministic checks.

@@ -21,6 +21,7 @@ use openbudget_db::Id;
 use openbudget_db::LedgerAccount;
 use openbudget_db::MonzoConnection;
 use openbudget_db::Read;
+use openbudget_db::SimplefinConnection;
 use openbudget_db::Statement;
 use openbudget_db::Value;
 use uuid::Uuid;
@@ -392,14 +393,26 @@ pub async fn trial_balance_totals(
 /// together. It reads keys only, so the sealed secrets of a connection that
 /// stays are never loaded.
 pub async fn monzo_without_editor(db: &impl Read) -> Result<Vec<Id<MonzoConnection>>, DbError> {
+	without_editor(db, "monzo_connection").await
+}
+
+/// The same for the connections made with a pasted token.
+pub async fn simplefin_without_editor(
+	db: &impl Read,
+) -> Result<Vec<Id<SimplefinConnection>>, DbError> {
+	without_editor(db, "simplefin_connection").await
+}
+
+async fn without_editor<T>(db: &impl Read, table: &'static str) -> Result<Vec<Id<T>>, DbError> {
 	let rows = db
 		.fetch(Statement {
-			sql: "SELECT c.\"id\" FROM \"monzo_connection\" c \
+			sql: format!(
+				"SELECT c.\"id\" FROM \"{table}\" c \
 			 INNER JOIN \"entity\" e ON e.\"id\" = c.\"entity_id\" \
 			 WHERE e.\"owner_id\" <> c.\"user_id\" AND NOT EXISTS (SELECT 1 FROM \"entity_member\" m \
 			 WHERE m.\"entity_id\" = c.\"entity_id\" AND m.\"user_id\" = c.\"user_id\" \
 			 AND m.\"role\" IN ('admin', 'editor'))"
-				.into(),
+			),
 			args: Vec::new(),
 		})
 		.await?;

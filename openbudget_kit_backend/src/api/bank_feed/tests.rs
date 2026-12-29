@@ -50,6 +50,7 @@ macro_rules! every_scenario {
 			a_missing_exchange_rate_holds_a_transaction_until_it_is_known,
 			an_opening_balance_waits_for_the_banks_whole_list,
 			one_connection_can_hold_banks_that_share_transaction_ids,
+			an_opening_balance_leaves_out_only_what_was_paid_since,
 			only_the_right_account_and_person_can_link,
 			coded_history_counts_for_tax,
 			one_press_reconciles_an_account_its_bank_agrees_with,

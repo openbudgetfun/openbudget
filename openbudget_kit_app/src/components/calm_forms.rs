@@ -7,9 +7,13 @@ use leptoskit::native::KeyPress;
 use leptoskit::native::NativeEventSlot;
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
+use leptoskit_skribble::FillStyle;
 use leptoskit_skribble::FocusOutline;
+use leptoskit_skribble::InkDrawing;
 use leptoskit_skribble::ink::layer;
 use leptoskit_skribble::ink::tone_class;
+use leptoskit_skribble::skribble_core::Ink;
+use leptoskit_skribble::skribble_core::InkScaling;
 use leptoskit_skribble::skribble_core::components;
 
 use crate::theme::BALLPOINT;
@@ -224,7 +228,8 @@ pub(crate) fn account_kind_look(
 }
 
 /// A big option drawn as a tile: its icon on a tile in its own hue above
-/// the name. The chosen tile is paper with a ballpoint outline.
+/// the name, and its mark in the top right corner, at the same place in every
+/// tile. Lay them out in [`TILES`].
 pub(crate) fn choice_tile(
 	label: &str,
 	icon: crate::components::ledger_icons::Icon,
@@ -254,26 +259,33 @@ pub(crate) fn choice_tile_edged(
 		.role(Role::Radio)
 		.aria_checked(selected)
 		.class(BODY)
-		.class("min-h-24 min-w-0 flex-1 basis-[40%] items-center justify-center gap-2 rounded-xl border-2 px-3 py-3")
+		// Two to a row, or one where large text leaves no room for two. The
+		// narrowest phones keep room for a second line in every tile, so all
+		// are one height when only one name needs it.
+		.class("relative min-h-24 max-[379px]:min-h-[7.25rem] min-w-[5.5rem] grow basis-[40%]")
+		.class("items-center gap-2 rounded-xl border-2 px-2 pt-3 pb-3")
 		.class(tone_class("border", if selected { BALLPOINT } else { edge }))
 		.class(tone_class("bg", hue.wash))
 		.child(
 			View()
 				.aria_hidden(true)
-				.class("size-10 items-center justify-center rounded-lg")
+				.class("size-10 shrink-0 items-center justify-center rounded-lg")
 				.class(tone_class("bg", crate::theme::PAPER))
 				.child(icon.draw("size-5", hue.pen)),
 		)
 		.child(
+			// A long name takes a second line in a phone's narrow tile. The
+			// icon stays where it is in the tile beside it.
+			Text(label.to_owned())
+				.class("max-w-full text-center text-base")
+				.class(if selected { "font-bold" } else { "font-semibold" }),
+		)
+		// Last, so an icon grown by large text never hides it.
+		.child(
 			View()
-				.class("max-w-full flex-row items-center gap-1.5")
-				.child(choice_mark(selected, &focus))
-				// A long name takes a second line in a phone's narrow tile.
-				.child(Text(label.to_owned()).class("min-w-0 shrink").class(if selected {
-					"text-base font-bold"
-				} else {
-					"text-base font-semibold"
-				})),
+				.aria_hidden(true)
+				.class("absolute top-2.5 right-2.5")
+				.child(choice_mark(selected, &focus)),
 		);
 	Choice {
 		row: focus.control(control),
@@ -391,6 +403,37 @@ fn choice_card_sized(
 		enabled: true,
 		on_select: None,
 	}
+}
+
+/// The layout of a group of [`choice_tile`]s.
+pub(crate) const TILES: &str = "w-full flex-row flex-wrap items-stretch gap-3";
+
+/// Short options in equal columns, as many as the longest leaves room for, so
+/// the marks and the words line up down each column. Columns are sized in
+/// `rem`: with large text there are fewer, and no word is cut.
+#[track_caller]
+pub(crate) fn radio_grid(
+	label: impl Into<String>,
+	options: impl IntoIterator<Item = Choice>,
+) -> Element {
+	let options: Vec<Choice> = options.into_iter().collect();
+	let words = |option: &Choice| {
+		let words = option.row.children.last().and_then(|child| child.props.text.as_ref());
+		words.map_or(0, |words| words.chars().count())
+	};
+	let column = if options.iter().map(words).max() > Some(9) {
+		"grow basis-[8.75rem] sm:basis-[9.5rem]"
+	} else {
+		"grow basis-[7.5rem] sm:basis-[8.25rem]"
+	};
+	// Blanks fill a short last row, or its options would grow wider than the
+	// ones above. They have no height, nor any gap of their own.
+	let blanks = (1..options.len()).map(|_| View().aria_hidden(true).class(column).class("h-0"));
+	let options = options
+		.into_iter()
+		.map(|option| option.class(column).class("mb-2 gap-x-1.5 pl-2 pr-1 sm:gap-x-2 sm:pl-3 sm:pr-2"))
+		.collect();
+	radio_group_inner(label.into(), "-mb-2 flex-row flex-wrap gap-x-2 sm:gap-x-3", options).children(blanks)
 }
 
 /// Lay out short choices together when they fit comfortably on a phone.
@@ -519,17 +562,25 @@ fn roving_target(
 /// The ring is redrawn heavier in the ballpoint while its row has keyboard
 /// focus.
 fn choice_mark(selected: bool, focus: &FocusOutline) -> Element {
-	let ink = components::radio(selected, 3, OPENBUDGET);
+	let mark = components::radio(selected, 3, OPENBUDGET);
+	// Coloured as a checkbox is, so the two read as a pair.
+	let ring = if selected {
+		mark.ring
+			.outlined(crate::theme::TICKED_EDGE)
+			.filled(FillStyle::Solid, crate::theme::TICKED)
+	} else {
+		mark.ring.outlined(crate::theme::UNTICKED_EDGE)
+	};
 	// The ring is drawn by hand; the dot inside it is a clean disc, since a
 	// rough fill that small reads as a smudge.
 	View()
 		.aria_hidden(true)
 		.class("relative h-5 w-5 shrink-0")
-		.child(layer(&ink.ring.drawing()))
+		.child(layer(&ring.drawing()))
 		.child(focus.indicator())
-		.children(ink.dot.map(|_| {
+		.children(selected.then(|| {
 			View()
-				.class("absolute left-[5px] top-[5px] size-2.5 rounded-[5px]")
+				.class("absolute inset-[0.3125rem] rounded-[0.3125rem]")
 				.class(tone_class("bg", BALLPOINT))
 		}))
 }
@@ -557,6 +608,42 @@ pub(crate) fn check_in(
 	check_inner(name.into(), checked, Some(hue), Box::new(toggle))
 }
 
+/// A checkbox's square: paper when it is empty, and bright with a deeper edge
+/// when it is ticked, in `hue` or in the brand's own violet.
+pub(crate) fn tick_box(checked: bool, hue: Option<crate::theme::Hue>) -> Ink {
+	let square = components::checkbox(checked, 5, OPENBUDGET).square;
+	if !checked {
+		return square.outlined(crate::theme::UNTICKED_EDGE);
+	}
+	let edge = hue.map_or(crate::theme::TICKED_EDGE, |hue| hue.pen);
+	square.outlined(edge).filled(FillStyle::Solid, tick_ground(hue))
+}
+
+/// What a tick in `hue` is drawn on.
+fn tick_ground(hue: Option<crate::theme::Hue>) -> leptoskit_skribble::Tone {
+	hue.map_or(crate::theme::TICKED, |hue| hue.fill)
+}
+
+/// The tick on a ticked [`tick_box`] in `hue`, over all of its parent: clear
+/// of the edge all round, and drawn in one stroke, since the second a pen
+/// adds to a shape only thickens one this small.
+pub(crate) fn tick(hue: Option<crate::theme::Hue>) -> Element {
+	use std::sync::LazyLock;
+	static STROKE: LazyLock<Option<(f64, f64, String)>> = LazyLock::new(|| {
+		let drawing = components::checkbox(true, 5, OPENBUDGET).tick?.drawing();
+		let stroke = drawing.paths.first()?.data.clone();
+		Some((drawing.width, drawing.height, stroke))
+	});
+	View()
+		.aria_hidden(true)
+		.class("absolute inset-[0.1875rem]")
+		.children(STROKE.as_ref().map(|(width, height, stroke)| {
+			let mut drawing = InkDrawing::new(*width, *height, InkScaling::Stretch);
+			drawing.push_stroke(stroke.clone(), OPENBUDGET.on(tick_ground(hue)), 2.25);
+			layer(&drawing)
+		}))
+}
+
 #[inline(never)]
 fn check_inner(
 	name: String,
@@ -564,18 +651,11 @@ fn check_inner(
 	hue: Option<crate::theme::Hue>,
 	toggle: Box<dyn Fn(bool) + Send + Sync>,
 ) -> Element {
-	let mut ink = components::checkbox(checked, 5, OPENBUDGET);
-	if let Some(hue) = hue.filter(|_| checked) {
-		ink.square = ink
-			.square
-			.outlined(hue.pen)
-			.filled(leptoskit_skribble::FillStyle::Solid, hue.pen);
-		ink.tick = ink.tick.map(|tick| tick.outlined(OPENBUDGET.on(hue.pen)));
-	}
+	let square = tick_box(checked, hue);
 	// The square is redrawn heavier in the ballpoint while the box has
 	// keyboard focus.
 	let focus = FocusOutline::new(
-		&ink.square,
+		&square,
 		BALLPOINT,
 		FocusIndicator::WhileFocusVisible,
 		("check", &name),
@@ -591,9 +671,9 @@ fn check_inner(
 				View()
 					.aria_hidden(true)
 					.class("h-5 w-5")
-					.child(layer(&ink.square.drawing()))
+					.child(layer(&square.drawing()))
 					.child(focus.indicator())
-					.children(ink.tick.map(|tick| layer(&tick.drawing()))),
+					.children(checked.then(|| tick(hue))),
 			),
 	)
 }
@@ -725,6 +805,7 @@ pub(crate) fn account_row(
 #[cfg(test)]
 mod tests {
 	use leptoskit::native::Role;
+	use leptoskit::prelude::View;
 	use leptoskit_testing::Finder;
 	use leptoskit_testing::WidgetTester;
 
@@ -862,6 +943,43 @@ mod tests {
 				!surface.children(mark).is_empty(),
 				"the ring is drawn inside the mark"
 			);
+		}
+	}
+
+	/// The marks of short options and of picture tiles line up, whatever the
+	/// options say and however large the text is: each once sat beside words
+	/// centred in, or as wide as, their own option.
+	#[test]
+	fn marks_line_up_at_every_width_and_text_size() {
+		use crate::components::ledger_icons::Icon;
+
+		// What is left for the options in setup at 320, 390 and 1440 points.
+		for width in [251.0, 321.0, 498.0] {
+			for scale in [1.0, 1.5, 2.0] {
+				let mut tester = WidgetTester::new(
+					|| {
+						let codes = ["GBP (£)", "EUR (€)", "USD ($)", "NGN (₦)", "JPY (¥)", "CAD (CA$)", "CHF"];
+						let codes = codes.map(|code| super::choice(code, code == "GBP (£)"));
+						let kinds = ["Current account", "Savings", "Cash", "Credit card"].map(|kind| {
+							super::choice_tile(kind, Icon::Card, crate::theme::SKY, kind == "Savings")
+						});
+						View()
+							.child(super::radio_grid("Currency", codes))
+							.child(super::radio_group("Kind", super::TILES, kinds))
+					},
+					width,
+					2000.0,
+				)
+				.unwrap();
+				tester.set_text_scale(scale);
+				tester.pump();
+				crate::test_api::marks_line_up(&tester, "Currency");
+				let heights = crate::test_api::marks_line_up(&tester, "Kind");
+				assert!(
+					scale > 1.0 || heights.iter().all(|height| *height == heights[0]),
+					"tiles are one height at {width}: {heights:?}"
+				);
+			}
 		}
 	}
 

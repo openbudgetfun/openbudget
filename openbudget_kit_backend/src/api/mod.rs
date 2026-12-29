@@ -97,6 +97,7 @@ const RPC_ENDPOINTS: &[&str] = &[
 	"billing",
 	"plaid",
 	"monzo",
+	"simplefin",
 	"bankFeed",
 ];
 
@@ -309,6 +310,9 @@ pub(crate) async fn dispatch_rpc(
 		// Linked bank accounts
 		("plaid", _) => boxed(|| crate::plaid::dispatch(&state, &method, &headers, &body)).await,
 		("monzo", _) => boxed(|| crate::monzo::dispatch(&state, &method, &headers, &body)).await,
+		("simplefin", _) => {
+			boxed(|| crate::simplefin::connection::dispatch(&state, &method, &headers, &body)).await
+		}
 		("bankFeed", _) => boxed(|| bank_feed::dispatch(&state, &method, &headers, &body)).await,
 
 		_ => Err(ApiError::not_found(format!(

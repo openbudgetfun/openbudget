@@ -29,6 +29,7 @@ use std::time::Instant;
 use grade::Answer;
 use grade::Scenario;
 use grade::Turn;
+use openbudget_db::AgentUsageRecord;
 
 use super::*;
 
@@ -44,8 +45,47 @@ struct Outcome {
 	name: String,
 	say: String,
 	seconds: f32,
+	tokens: Tokens,
 	answer: Answer,
 	problems: Vec<String>,
+}
+
+/// What the model calls behind one or more answers used.
+#[derive(Clone, Copy, Default)]
+struct Tokens {
+	calls: i64,
+	input: i64,
+	cached: i64,
+	output: i64,
+}
+
+impl Tokens {
+	/// Everything the household has used so far, as the app records it.
+	async fn of(home: &Home) -> Self {
+		let owner = home.world.owner.1;
+		let mut tokens = Self::default();
+		for call in AgentUsageRecord::query()
+			.filter(|row| row.user_id.eq(owner))
+			.all(&home.world.state.db)
+			.await
+			.unwrap()
+		{
+			tokens.calls += 1;
+			tokens.input += call.prompt_tokens;
+			tokens.cached += call.cached_tokens;
+			tokens.output += call.completion_tokens;
+		}
+		tokens
+	}
+
+	fn since(self, before: Self) -> Self {
+		Self {
+			calls: self.calls - before.calls,
+			input: self.input - before.input,
+			cached: self.cached - before.cached,
+			output: self.output - before.output,
+		}
+	}
 }
 
 fn scenarios(source: &str) -> Vec<Scenario> {
@@ -188,6 +228,7 @@ fn ask_all(key: &str, source: &str, of_guide: bool) -> Vec<Outcome> {
 							.await;
 						compose::subscribe(&home).await;
 						let mut so_far = Value::Null;
+						let mut used = Tokens::default();
 						for (number, turn) in scenario.turns.iter().enumerate() {
 							let started = Instant::now();
 							let answer = if of_guide {
@@ -195,14 +236,18 @@ fn ask_all(key: &str, source: &str, of_guide: bool) -> Vec<Outcome> {
 							} else {
 								describe(&home, turn, &mut so_far).await
 							};
+							let seconds = started.elapsed().as_secs_f32();
 							let problems = grade::problems(turn, &answer, of_guide);
+							let now_used = Tokens::of(&home).await;
 							let outcome = Outcome {
 								name: format!("{}.{}", scenario.id, number + 1),
 								say: turn.say.clone(),
-								seconds: started.elapsed().as_secs_f32(),
+								seconds,
+								tokens: now_used.since(used),
 								answer,
 								problems,
 							};
+							used = now_used;
 							eprintln!("{}", line(&outcome));
 							outcomes.lock().unwrap().push((index, number, outcome));
 						}
@@ -261,6 +306,8 @@ fn settle(name: &str, outcomes: &[Outcome]) {
 	let mut made = Vec::new();
 	for outcome in outcomes {
 		let _ = writeln!(report, "{}", line(outcome));
+		let Tokens { calls, input, cached, output } = outcome.tokens;
+		let _ = writeln!(report, "    used: {calls} calls, {input} in, {cached} cached, {output} out");
 		let answer = &outcome.answer;
 		if !answer.tools.is_empty() {
 			let _ = writeln!(report, "    tools: {}", answer.tools.join(", "));

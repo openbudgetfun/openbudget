@@ -7,7 +7,9 @@
 //!
 //! 1. queues a revocation for each linked bank item (the sealed token is
 //!    kept only until the provider confirms the removal, and the hourly
-//!    retry job takes over when the provider is down);
+//!    retry job takes over when the provider is down). A bank reached with a
+//!    pasted token has nothing to revoke: its provider takes no such request,
+//!    so the sealed address simply goes with the budget;
 //! 2. removes the files the budget stored (receipts, invoice PDFs and
 //!    logos), which no foreign key reaches;
 //! 3. removes saved Money guide views of the budget, including those other

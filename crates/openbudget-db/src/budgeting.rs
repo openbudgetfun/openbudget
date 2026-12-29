@@ -6,6 +6,8 @@ use leptoskit_db::Id;
 use leptoskit_db::Json;
 use leptoskit_db::Timestamp;
 use leptoskit_db::table;
+use serde::Deserialize;
+use serde::Serialize;
 
 /// A personal or business budget / legal entity.
 #[table(
@@ -240,6 +242,83 @@ pub struct MonzoConnection {
 	pub created_at: Timestamp,
 	#[db(updated_at)]
 	pub updated_at: Timestamp,
+}
+
+/// Banks read through a provider that speaks SimpleFIN. The person signed up
+/// with it, and gave OpenBudget one of its one-time tokens.
+///
+/// One connection can hold several banks. The address they are read at holds
+/// the credentials for it, so it is sealed with a key used for nothing else.
+/// It is never sent to a client, exported, logged or given to an AI provider.
+#[table(
+	name = "simplefin_connection",
+	index(entity_id),
+	index(user_id),
+	unique(token_hash)
+)]
+#[derive(Clone)]
+pub struct SimplefinConnection {
+	pub id: Id<Self>,
+	#[db(on_delete = cascade)]
+	pub entity_id: Id<Entity>,
+	/// Who pasted the token. Only they can connect it again.
+	#[db(on_delete = cascade)]
+	pub user_id: Id<AuthAccount>,
+	/// The provider's host name, which is not secret.
+	pub host: String,
+	/// The address the banks are read at, sealed. None while the token is
+	/// being claimed and once access has ended.
+	pub access_ciphertext: Option<String>,
+	pub access_nonce: Option<String>,
+	/// SHA-256 of the last token claimed for it. A token works once, so one
+	/// sent twice is never claimed twice.
+	pub token_hash: String,
+	/// `claiming`, `reading` until everything the provider has was read once,
+	/// `linked`, `lapsed` while the person's subscription with the provider
+	/// is unpaid, or `ended`.
+	pub status: String,
+	/// The read under way, which can take more requests than a day allows:
+	/// when it began, the day it has reached going back, and how many
+	/// requests in a row found nothing older.
+	pub walk_began_at: Option<Timestamp>,
+	pub walk_reached_at: Option<Timestamp>,
+	#[db(default = 0)]
+	pub walk_empty: i32,
+	/// The day, in UTC, of the last request, and how many it has had.
+	pub requests_on: Option<Timestamp>,
+	#[db(default = 0)]
+	pub requests_made: i32,
+	/// What stood in the way of some of its banks or accounts when it was
+	/// last read.
+	pub problems: Json<Vec<SimplefinTrouble>>,
+	/// Whoever is reading it now, and when to presume they stopped.
+	pub lease: Option<uuid::Uuid>,
+	pub lease_until: Option<Timestamp>,
+	/// When it is next read by itself.
+	pub next_at: Option<Timestamp>,
+	/// When the last complete read began.
+	pub last_synced_at: Option<Timestamp>,
+	/// Whether the last read failed. It is tried again by itself.
+	#[db(default = false)]
+	pub failing: bool,
+	#[db(created_at)]
+	pub created_at: Timestamp,
+	#[db(updated_at)]
+	pub updated_at: Timestamp,
+}
+
+/// What stands in the way of one bank or account, or of the provider itself
+/// when it names neither.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SimplefinTrouble {
+	/// As the API's `SimplefinProblemKind` is written.
+	pub kind: String,
+	/// The provider's ids for the bank and for the account.
+	pub bank: Option<String>,
+	pub account: Option<String>,
+	/// What the person calls it.
+	pub name: Option<String>,
+	pub message: String,
 }
 
 /// Bank, card, cash, loan, investment, or asset account belonging to an entity.

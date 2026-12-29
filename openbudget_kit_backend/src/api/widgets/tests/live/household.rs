@@ -52,7 +52,7 @@ const EACH_MONTH: &[(u32, &str, i64, &str, Option<&str>)] = &[
 
 impl Home {
 	/// The household, with one more payment to `payee` when there is one.
-	pub(super) async fn lived_in(self, payee: Option<&str>) -> Self {
+	pub(crate) async fn lived_in(self, payee: Option<&str>) -> Self {
 		let mut home = self;
 		let budget = home.budget();
 		clock::pin(&home.world.state, None);

@@ -152,10 +152,13 @@ impl ProblemKind {
 }
 
 impl Snapshot {
-	/// When the oldest payment in this answer posted.
+	/// When the oldest payment of the accounts `counts` picks posted.
 	#[must_use]
-	pub fn oldest_posted(&self) -> Option<DateTime<Utc>> {
-		self.statements()
+	pub fn oldest_posted(&self, counts: impl Fn(&AccountKey) -> bool) -> Option<DateTime<Utc>> {
+		self.accounts
+			.iter()
+			.filter(|account| counts(&account.key))
+			.filter_map(Account::statement)
 			.flat_map(|statement| &statement.transactions)
 			.map(|transaction| transaction.posted_at)
 			.min()
@@ -165,16 +168,21 @@ impl Snapshot {
 	/// a failed bank in it does not mean the bank has no more history.
 	#[must_use]
 	pub fn is_complete(&self) -> bool {
-		self.problems.is_empty() && self.statements().all(|s| s.rejected.is_empty())
+		self.problems.is_empty()
+			&& self
+				.accounts
+				.iter()
+				.filter_map(Account::statement)
+				.all(|statement| statement.rejected.is_empty())
 	}
+}
 
-	fn statements(&self) -> impl Iterator<Item = &Statement> {
-		self.accounts.iter().filter_map(|account| {
-			match &account.contents {
-				Contents::Money(statement) => Some(statement),
-				Contents::UnsupportedCurrency => None,
-			}
-		})
+impl Account {
+	fn statement(&self) -> Option<&Statement> {
+		match &self.contents {
+			Contents::Money(statement) => Some(statement),
+			Contents::UnsupportedCurrency => None,
+		}
 	}
 }
 
@@ -579,7 +587,8 @@ mod tests {
 			);
 		}
 
-		assert_eq!(read.oldest_posted(), Some(at(1_796_144_752)));
+		assert_eq!(read.oldest_posted(|_| true), Some(at(1_796_144_752)));
+		assert_eq!(read.oldest_posted(|key| key.account_id == "Other"), None);
 		assert!(read.is_complete());
 	}
 
