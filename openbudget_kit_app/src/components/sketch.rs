@@ -301,7 +301,7 @@ pub fn labeled_editor(label: &str, field: Element, seed: i64) -> Element {
 	let ink = components::input(seed, INPUT_THEME);
 	let focus = FocusOutline::new(&ink, BALLPOINT, FocusIndicator::WhileFocused, (seed, label));
 	View()
-		.class("gap-1")
+		.class("gap-2")
 		.child(Text(label).class("text-base font-semibold"))
 		.child(
 			field_box()
@@ -357,7 +357,7 @@ fn money_editor(
 		.class(if hero { crate::theme::FIGURES } else { BODY })
 		.class(tone_class("text", OPENBUDGET.ink()));
 	View()
-		.class("gap-1")
+		.class("gap-2")
 		.child(Text(label).class("text-base font-semibold"))
 		.child(
 			field_box()

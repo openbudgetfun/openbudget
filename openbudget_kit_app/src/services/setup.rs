@@ -23,6 +23,7 @@ use openbudget_api::CreateEnvelope;
 use openbudget_api::EntityKind;
 use openbudget_api::EnvelopeGoalKind;
 use openbudget_api::Error;
+use openbudget_api::ServerException;
 use leptoskit::reactive::ArcRwSignal;
 use leptoskit::reactive::GetUntracked;
 use leptoskit::reactive::Set;
@@ -214,6 +215,7 @@ fn list(names: &[String]) -> String {
 pub(crate) enum Field {
 	Name,
 	Currency,
+	AccountCurrency,
 	Country,
 	Zone,
 	Year,
@@ -323,18 +325,39 @@ pub(crate) fn suggested(sketch: Option<&SketchPlay>) -> SetupDraft {
 	)
 }
 
+/// The two currencies setup asks for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum CurrencyOf {
+	/// The main currency, which the budget's totals show in.
+	Budget,
+	/// The first account's own.
+	Account,
+}
+
+impl CurrencyOf {
+	pub(crate) fn field(self) -> Field {
+		match self {
+			Self::Budget => Field::Currency,
+			Self::Account => Field::AccountCurrency,
+		}
+	}
+}
+
 /// Everything typed during setup, kept for the session so leaving and
 /// coming back resumes where the person was.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct SetupDraft {
 	pub(crate) name: String,
 	pub(crate) kind: EntityKind,
+	/// The budget's main currency, which its totals show in.
 	pub(crate) currency: String,
 	pub(crate) country: String,
 	pub(crate) zone: String,
 	year_end: Option<String>,
 	pub(crate) account_name: String,
 	pub(crate) account_kind: AccountKind,
+	/// The account's own currency once chosen; it is the main one until then.
+	account_currency: Option<String>,
 	/// The balance as typed, without symbol or grouping.
 	pub(crate) balance: String,
 	pub(crate) skip_account: bool,
@@ -369,6 +392,7 @@ impl SetupDraft {
 			zone: zone.unwrap_or("Europe/London").to_owned(),
 			account_name: "Current account".into(),
 			account_kind: AccountKind::Checking,
+			account_currency: None,
 			balance: String::new(),
 			skip_account: false,
 			starter,
@@ -376,6 +400,32 @@ impl SetupDraft {
 			first_run: true,
 			progress: Progress::default(),
 		}
+	}
+
+	pub(crate) fn currency_of(&self, of: CurrencyOf) -> &str {
+		match of {
+			CurrencyOf::Budget => &self.currency,
+			CurrencyOf::Account => self.account_currency.as_deref().unwrap_or(&self.currency),
+		}
+	}
+
+	/// Chooses a currency. The account's follows the budget's until it is
+	/// chosen itself.
+	pub(crate) fn set_currency(&mut self, of: CurrencyOf, code: String) {
+		match of {
+			CurrencyOf::Budget => self.currency = code,
+			CurrencyOf::Account => self.account_currency = Some(code),
+		}
+	}
+
+	/// The problem with a currency, when it is not one.
+	fn currency_problem(&self, of: CurrencyOf) -> Option<(Field, &'static str)> {
+		openbudget_money::currency_for_code(self.currency_of(of))
+			.is_none()
+			.then_some((
+				of.field(),
+				"Choose a currency, or type a code such as GBP, USD or JPY.",
+			))
 	}
 
 	/// The first problem with the budget step, as a sentence that says what
@@ -387,11 +437,8 @@ impl SetupDraft {
 				"Give the budget a name, for example Household.",
 			));
 		}
-		if openbudget_money::currency_for_code(&self.currency).is_none() {
-			return Some((
-				Field::Currency,
-				"Choose a currency, or type a code such as GBP, USD or JPY.",
-			));
+		if let Some(problem) = self.currency_problem(CurrencyOf::Budget) {
+			return Some(problem);
 		}
 		let country = self.country.trim();
 		if !self.known_country()
@@ -424,9 +471,11 @@ impl SetupDraft {
 		}
 	}
 
-	/// The opening balance in minor units, or why it cannot be read.
+	/// The opening balance in the account currency's minor units, or why it
+	/// cannot be read.
 	pub(crate) fn balance_minor(&self) -> Result<i64, &'static str> {
-		let decimals = openbudget_money::currency_decimals_for_code(&self.currency);
+		let decimals =
+			openbudget_money::currency_decimals_for_code(self.currency_of(CurrencyOf::Account));
 		if self.balance.trim().is_empty() {
 			return Err("Type the balance, for example 2400.");
 		}
@@ -450,6 +499,9 @@ impl SetupDraft {
 				Field::AccountName,
 				"Name the account, for example Current account.",
 			));
+		}
+		if let Some(problem) = self.currency_problem(CurrencyOf::Account) {
+			return Some(problem);
 		}
 		self.balance_minor()
 			.err()
@@ -567,6 +619,9 @@ pub(crate) struct Progress {
 	/// The create that failed last, and whether its reply was lost (it may
 	/// have happened) rather than refused.
 	pub(crate) failed: Option<(Create, bool)>,
+	/// Whether it failed for want of an exchange rate into the budget's main
+	/// currency. The server makes nothing then, so no total is ever wrong.
+	pub(crate) no_rate: bool,
 }
 
 impl Progress {
@@ -733,6 +788,7 @@ async fn run_pending(session: &Session, memory: &SetupMemory, generation: u64) -
 	memory.record(|progress| {
 		progress.started = true;
 		progress.failed = None;
+		progress.no_rate = false;
 	});
 	let Some(draft) = memory.draft_untracked() else {
 		return Outcome::Abandoned;
@@ -771,7 +827,17 @@ async fn run_pending(session: &Session, memory: &SetupMemory, generation: u64) -
 							| Error::Server { status: 500.., .. }
 					)
 				);
-				memory.record(|progress| progress.failed = Some((create, lost)));
+				let no_rate = matches!(
+					&error,
+					SessionError::Request(Error::Server {
+						exception: Some(ServerException::FxRateUnavailable),
+						..
+					})
+				);
+				memory.record(|progress| {
+					progress.failed = Some((create, lost));
+					progress.no_rate = no_rate;
+				});
 				return match error {
 					SessionError::SignedOut => Outcome::SignedOut,
 					SessionError::Changed => Outcome::Abandoned,
@@ -841,7 +907,7 @@ async fn make(
 			let balance = draft.balance_minor().ok();
 			let (name, currency, kind) = (
 				draft.account_name.trim().to_owned(),
-				draft.currency.clone(),
+				draft.currency_of(CurrencyOf::Account).to_owned(),
 				draft.account_kind,
 			);
 			session
@@ -981,7 +1047,8 @@ async fn adopt(
 				})
 				.await?;
 			if accounts.iter().any(|account| {
-				account.name == draft.account_name.trim() && account.currency_code == draft.currency
+				account.name == draft.account_name.trim()
+					&& account.currency_code == draft.currency_of(CurrencyOf::Account)
 			}) {
 				memory.record(|progress| progress.account = true);
 			}
@@ -1115,9 +1182,18 @@ mod tests {
 			))
 		);
 		draft.name = "Home".into();
+		let unknown = "Choose a currency, or type a code such as GBP, USD or JPY.";
 		draft.currency = "XXX".into();
-		assert!(draft.budget_problem().is_some());
-		draft.currency = "JPY".into();
+		assert_eq!(draft.budget_problem(), Some((Field::Currency, unknown)));
+		draft.currency = "GBP".into();
+		draft.set_currency(CurrencyOf::Account, "XXX".into());
+		assert_eq!(draft.budget_problem(), None);
+		assert_eq!(
+			draft.money_problem(),
+			Some((Field::AccountCurrency, unknown))
+		);
+		// The account's currency sets how its balance reads, not the budget's.
+		draft.set_currency(CurrencyOf::Account, "JPY".into());
 		assert_eq!(
 			draft.money_problem(),
 			Some((Field::Balance, "Type the balance, for example 2400."))
