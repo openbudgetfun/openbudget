@@ -2,7 +2,7 @@
 
 OpenBudget exposes a [Model Context Protocol](https://modelcontextprotocol.io)
 server at `POST /mcp` on the app's own server, `openbudget_kit`
-(`https://app.openbudget.app/mcp` in production). Claude, ChatGPT, Gemini,
+(`https://openbudget.fun/mcp` in production). Claude, ChatGPT, Gemini,
 Grok, Meta's Muse, Claude Code, Codex and any other MCP client can read and,
 if the person allows it, change their budgets through it. Per-app setup is in
 [integrations/README.md](../integrations/README.md); the research behind it is
@@ -144,12 +144,14 @@ The server is stateless and speaks two eras of MCP on the same URL:
 - `2025-11-25`, `2025-06-18`, `2025-03-26` and `2024-11-05`: `initialize`
   negotiates the version as before.
 
-The catalog defines 71 tools, 7 prompts (`money_guide`, `monthly_check_in`,
+The catalog defines 74 tools, 7 prompts (`money_guide`, `monthly_check_in`,
 `cut_spending`, `record_spending`, `tidy_transactions`, `debt_overview`,
 `tax_year_check`) and 64 embedded resources: the Money guide rules
 (`openbudget://guide/rules`), the never-suggest list and every knowledge card
 (`openbudget://knowledge/{id}`). A resource template adds a brief for each
-budget (`openbudget://budgets/{entityId}/brief`).
+budget (`openbudget://budgets/{entityId}/brief`). The server adds three tools of
+its own: `get_view_guide`, `get_widget_guide` and `agent_ui_render`, which only
+widgets see.
 
 A tool's answer carries its data twice, as `structuredContent` and as the same
 JSON in a text block, because some AI apps read only one of them. A refused or
@@ -176,7 +178,7 @@ Clients that support OAuth need only the URL; they open OpenBudget's connect
 screen to sign in. For Claude Code:
 
 ```sh
-claude mcp add --transport http openbudget https://app.openbudget.app/mcp
+claude mcp add --transport http openbudget https://openbudget.fun/mcp
 ```
 
 With a personal access token instead, Claude Code:
