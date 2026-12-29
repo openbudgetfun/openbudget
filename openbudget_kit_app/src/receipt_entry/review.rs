@@ -123,7 +123,7 @@ impl Review {
 				currency_code: currency.code.into(),
 				base_debit_minor: if debit { base_total } else { 0 },
 				base_credit_minor: if debit { 0 } else { base_total },
-				fx_rate: rate.into(),
+				fx_rate: rate.as_str().into(),
 				fx_rate_date: None,
 				fx_rate_source: if identity { "identity" } else { "manual" }.into(),
 				tax_code: None,
