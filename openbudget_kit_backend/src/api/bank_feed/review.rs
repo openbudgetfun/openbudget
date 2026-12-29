@@ -14,7 +14,7 @@ use super::settle::untied;
 use super::*;
 
 /// The most waiting transactions shown at once, newest first.
-const SHOWN: u32 = 200;
+const SHOWN: u64 = 200;
 
 pub(super) fn iso(at: Day) -> String {
 	at.to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
