@@ -1242,7 +1242,8 @@ pub fn seed_institutions() -> &'static [SeedInstitution] {
 /// Seeds or updates the institution catalogue and its location metadata.
 ///
 /// Safe to call repeatedly: existing rows are updated in place, missing rows
-/// are inserted, and locations no longer present in the seed are removed.
+/// are inserted, and locations no longer present in the seed are removed. Safe
+/// to call at once too: a row another call added meanwhile is taken as it is.
 pub async fn ensure_catalog_seeded(db: &Db) -> Result<(), ApiError> {
 	let seeds = seed_institutions();
 	let seed_slugs: HashSet<&str> = seeds.iter().map(|seed| seed.slug).collect();
@@ -1266,7 +1267,7 @@ pub async fn ensure_catalog_seeded(db: &Db) -> Result<(), ApiError> {
 					plaid_institution_id: seed.plaid_institution_id.map(str::to_owned),
 					is_digital_bank: seed.is_digital_bank,
 				}
-				.insert(db)
+				.upsert(db, |institution| institution.slug)
 				.await?
 			}
 			Some(mut existing) => {
@@ -1338,7 +1339,9 @@ pub async fn ensure_catalog_seeded(db: &Db) -> Result<(), ApiError> {
 						is_popular,
 						popularity_rank: rank,
 					}
-					.insert(db)
+					.upsert(db, |location| {
+						(location.institution_id, location.location_code)
+					})
 					.await?;
 					location_by_key.insert(key, created);
 				}

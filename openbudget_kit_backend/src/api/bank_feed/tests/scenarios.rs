@@ -1443,6 +1443,20 @@ pub(super) async fn a_difference_is_explained_and_never_made_up_without_asking(b
 	assert_eq!(b.row("shop").await.unwrap().status, "reconciled");
 }
 
+/// The catalogue is filled in by whoever asks first. Someone who types before
+/// the list has come asks twice, and both are answered.
+pub(super) async fn a_new_servers_first_lists_can_all_be_asked_for_at_once(b: Book) {
+	openbudget_db::InstitutionLocation::query()
+		.delete(&b.state.db)
+		.await
+		.unwrap();
+	let ask = || b.ok("bankFeed", "banks", json!({"entityId": b.entity}));
+	let (first, second, third) = tokio::join!(ask(), ask(), ask());
+	assert_eq!(first["banks"][0]["name"], "Monzo");
+	assert_eq!(first, second);
+	assert_eq!(first, third);
+}
+
 pub(super) async fn a_bank_only_connects_by_itself_where_it_works_for_this_person(b: Book) {
 	let ways = |answer: &Value, name: &str| {
 		let banks = answer["banks"].as_array().unwrap();
