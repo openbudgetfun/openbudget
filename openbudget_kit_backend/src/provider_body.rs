@@ -1,10 +1,18 @@
 //! Bound decoded response bytes, including chunked and compressed replies.
-const MAX_BYTES: usize = 8 * 1024 * 1024;
+pub(crate) const MAX_BYTES: usize = 8 * 1024 * 1024;
 
-pub(crate) async fn read(mut response: reqwest::Response) -> Result<Vec<u8>, ()> {
+pub(crate) async fn read(response: reqwest::Response) -> Result<Vec<u8>, ()> {
+	read_at_most(response, MAX_BYTES).await
+}
+
+/// For a reply that has no reason to be near [`MAX_BYTES`].
+pub(crate) async fn read_at_most(
+	mut response: reqwest::Response,
+	max_bytes: usize,
+) -> Result<Vec<u8>, ()> {
 	let mut bytes = Vec::new();
 	while let Some(chunk) = response.chunk().await.map_err(|_| ())? {
-		if chunk.len() > MAX_BYTES - bytes.len() {
+		if chunk.len() > max_bytes - bytes.len() {
 			return Err(());
 		}
 		bytes.extend_from_slice(&chunk);
