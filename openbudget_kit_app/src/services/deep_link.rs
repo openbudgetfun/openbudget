@@ -33,7 +33,8 @@ const BANK_RETURN: &str = "bank-return";
 
 /// The web origins whose links this app opens: OpenBudget's own address, and
 /// the one a self-hosted build was given in `OPENBUDGET_KIT_URL`.
-pub(crate) fn origins() -> Vec<String> {
+#[cfg(all(target_arch = "wasm32", feature = "native", not(feature = "web")))]
+fn origins() -> Vec<String> {
 	trusted(option_env!("OPENBUDGET_KIT_URL"))
 }
 
