@@ -13,6 +13,11 @@ use openbudget_api::UpdateAccount;
 
 use super::Context;
 use super::table;
+use crate::components::number_field::Kind;
+use crate::components::number_field::NumberField;
+use crate::components::number_field;
+use crate::components::sketch::NumberLook;
+use openbudget_money::Sign;
 use crate::components::balances::budget_amount;
 use crate::components::budget_picker::worth::Read;
 use crate::components::budget_picker::worth::read;
@@ -673,7 +678,7 @@ pub(super) fn sheet(ctx: &Context, account: Option<&Account>) -> Element {
 		let balance = if current.balance.trim().is_empty() {
 			Some(0)
 		} else {
-			openbudget_money::parse_money_input(
+			number_field::amount(
 				&current.balance,
 				openbudget_money::currency_decimals_for_code(&code),
 				true,
@@ -776,19 +781,27 @@ pub(super) fn sheet(ctx: &Context, account: Option<&Account>) -> Element {
 						draft.update(|draft| draft.currency = value.to_owned())
 					}),
 			))
-			.child(labeled(
-				"Opening balance",
-				field("Opening balance", &current.balance)
-					.placeholder(&format!(
+			.child(
+				NumberField::of(
+					&"opening-balance",
+					Kind::money(&code, Sign::Signed),
+					&current.balance,
+					move |text| draft.update(|draft| draft.balance = text),
+				)
+				.field(
+					"Opening balance",
+					NumberLook::plain(29),
+					&current.balance,
+					&format!(
 						"{}0.00",
 						openbudget_money::currency_for_code(&code)
 							.map(|currency| currency.symbol.to_string())
 							.unwrap_or_default()
-					))
-					.keyboard(calm_forms::amount_keyboard(&code))
-					.unavailable(busy.get().then_some(SAVING))
-					.on_change(move |value| draft.update(|draft| draft.balance = value.to_owned())),
-			))
+					),
+					busy.get().then_some(SAVING),
+					None,
+				),
+			)
 			.child(calm_forms::required_date_picker(
 				calendar,
 				"Opening date",

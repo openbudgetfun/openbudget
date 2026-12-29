@@ -22,6 +22,7 @@ use openbudget_db::DbError;
 use openbudget_db::Entity;
 use openbudget_db::Id;
 use openbudget_db::Journal;
+use openbudget_db::MonzoConnection;
 use openbudget_db::PlaidConnection;
 use openbudget_db::Statement;
 use openbudget_db::Transaction;
@@ -38,15 +39,36 @@ pub(crate) const FILE_PREFIXES: &[&str] = &["receipts", "invoice-logos", "invoic
 /// What erasing one budget removed, for the after-commit work and counts.
 #[derive(Default)]
 pub(crate) struct BudgetErased {
-	pub(crate) connections: Vec<PlaidConnection>,
+	pub(crate) connections: Links,
 	pub(crate) files: u64,
+}
+
+/// The bank links whose credentials wait to be ended at each provider.
+#[derive(Default)]
+pub(crate) struct Links {
+	pub(crate) plaid: Vec<PlaidConnection>,
+	pub(crate) monzo: Vec<Id<MonzoConnection>>,
+}
+
+impl Links {
+	pub(crate) fn len(&self) -> usize {
+		self.plaid.len() + self.monzo.len()
+	}
+
+	pub(crate) fn extend(&mut self, more: Self) {
+		self.plaid.extend(more.plaid);
+		self.monzo.extend(more.monzo);
+	}
 }
 
 /// Erases `budget` inside `tx`. The caller holds the budget's row lock.
 pub(crate) async fn erase_budget(tx: &Tx, budget: Id<Entity>) -> Result<BudgetErased, DbError> {
 	// The sealed tokens are queued in this transaction and revoked only
 	// after it commits: a rolled-back deletion never breaks a bank link.
-	let connections = crate::plaid::items_for_budgets(tx, &[budget]).await?;
+	let connections = Links {
+		plaid: crate::plaid::items_for_budgets(tx, &[budget]).await?,
+		monzo: crate::monzo::enqueue_budget(tx, budget).await?,
+	};
 
 	let mut files = 0;
 	for prefix in FILE_PREFIXES {
@@ -83,6 +105,7 @@ pub(crate) async fn erase_budget(tx: &Tx, budget: Id<Entity>) -> Result<BudgetEr
 
 /// Disconnects the erased budgets' banks at the provider. Call it only after
 /// the erasing transaction has committed.
-pub(crate) async fn revoke_after_commit(state: &BackendState, connections: &[PlaidConnection]) {
-	crate::plaid::revoke_items(state, connections).await;
+pub(crate) async fn revoke_after_commit(state: &BackendState, connections: &Links) {
+	crate::plaid::revoke_items(state, &connections.plaid).await;
+	crate::monzo::after_commit(state, &connections.monzo).await;
 }

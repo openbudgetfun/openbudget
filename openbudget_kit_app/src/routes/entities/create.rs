@@ -28,7 +28,6 @@ use crate::components::number_field::NumberField;
 use crate::components::number_field::Pad;
 use crate::components::sketch::HandButton;
 use crate::components::sketch::NumberLook;
-use crate::components::sketch::amount_tag;
 use crate::components::sketch::labeled_editor;
 use crate::components::sketch::long_sticker;
 use crate::components::sketch::ruled_editor;
@@ -1307,9 +1306,9 @@ fn group_editor(
 				5,
 				("name", group, category),
 			)
-			// Wide enough for a name: on a very narrow screen, or with large
-			// text, the target takes a line of its own.
-			.class("grow basis-[8.5rem]")
+			// Wide enough for a name: on a very narrow screen, with large text
+			// or a long target on a phone, the target takes a line of its own.
+			.class("grow basis-[10rem] min-[900px]:basis-[8.5rem]")
 		};
 		let target = {
 			let memory = memory.clone();
@@ -1318,33 +1317,40 @@ fn group_editor(
 			} else {
 				format!("Monthly target for {}", item.name.trim())
 			};
-			let symbol = openbudget_money::currency_symbol_for_code(currency);
-			amount_tag(
-				// The placeholder carries the symbol until there is a figure.
-				if item.target.is_empty() { "" } else { &symbol },
-				TextInput()
-					.value(item.target.clone())
-					.aria_label(spoken)
-					.placeholder(format!("{symbol}/month"))
-					.keyboard(calm_forms::amount_keyboard(currency))
-					.on_change(move |value| {
-						memory.edit(|draft| {
-							draft.groups[group].categories[category].target = value.to_owned();
-						});
-					}),
-				line,
-				7,
-				("target", group, category),
+			let field = NumberField::of(
+				&("setup-target", group, category),
+				Kind::money(currency, Sign::Unsigned),
+				&item.target,
+				move |text| {
+					memory.edit(|draft| {
+						draft.groups[group].categories[category].target = text;
+					});
+				},
+			);
+			let hint = format!(
+				"{}/month",
+				openbudget_money::currency_symbol_for_code(currency)
+			);
+			(
+				View()
+					.class("ml-auto min-w-[5.25rem] shrink-0 min-[900px]:w-36")
+					.child(field.tag(&spoken, &item.target, &hint, line, ("target", group, category))),
+				field.open_pad(&spoken, &item.target, None),
 			)
-			.class("ml-auto w-[5.25rem] shrink-0 md:w-32")
 		};
+		let (target, pad) = target;
 		View()
 			.role(Role::ListItem)
-			.class("flex-row flex-wrap items-center gap-x-1 rounded-xl py-1 pr-1")
+			.class("gap-1 rounded-xl py-1 pr-1")
 			.class(tone_class("bg", ground))
-			.child(keep)
-			.child(name)
-			.child(target)
+			.child(
+				View()
+					.class("flex-row flex-wrap items-center gap-x-1")
+					.child(keep)
+					.child(name)
+					.child(target),
+			)
+			.children(pad.map(|pad| pad.class("pl-1")))
 	});
 	let add = {
 		let memory = memory.clone();

@@ -31,7 +31,7 @@ currency codes, and UTC `Timestamp` columns.
 ### Budgeting & Spending Cuts (`crates/openbudget-db/src/budgeting.rs`)
 
 - `user_settings`, `entity`, `entity_member`
-- `institution`, `plaid_connection`, `account`, `account_valuation`
+- `institution`, `plaid_connection`, `monzo_connection` (a person's own Monzo developer client and its tokens, sealed), `account`, `account_valuation`
 - `bank_feed` (a bank account seen through a connection, and the account it updates) and `bank_entry` (each transaction as the bank last reported it, and the register row it became)
 - `category`, `envelope`, `envelope_goal`, `monthly_allocation`
 - `budget_template`, `budget_template_line`

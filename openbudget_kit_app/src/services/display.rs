@@ -32,7 +32,7 @@ fn release() -> &'static str {
 	if let Some((version, _)) = TEST_NOTES.get() {
 		return version;
 	}
-	env!("CARGO_PKG_VERSION")
+	crate::VERSION
 }
 
 #[cfg(test)]
@@ -317,10 +317,11 @@ pub(crate) fn sheet(notes: RwSignal<bool>) -> Element {
 		}
 	};
 	ledger_layout::sheet(
-		En.whats_new_title(),
+		&notes::title(),
 		"notes-sheet",
 		ledger_layout::Form::Fit,
-		ledger_layout::pane(notes::content(close)),
+		ledger_layout::Parts::new(ledger_layout::pane(notes::content(close)))
+			.header(notes::header(close)),
 		close,
 	)
 }

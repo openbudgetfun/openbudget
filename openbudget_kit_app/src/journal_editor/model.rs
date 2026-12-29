@@ -1,5 +1,6 @@
 //! Draft fields and the ledger's exact minor-unit validation.
 
+use crate::components::number_field;
 use std::collections::BTreeMap;
 
 use chrono::NaiveDate;
@@ -8,7 +9,6 @@ use openbudget_money::MAX_SAFE_MINOR;
 use openbudget_money::convert_minor_units;
 use openbudget_money::currency_for_code;
 use openbudget_money::format_minor_units;
-use openbudget_money::parse_minor_units;
 use openbudget_api::ledger::DraftJournalSource;
 use openbudget_api::ledger::Journal;
 use openbudget_api::ledger::JournalLine;
@@ -407,7 +407,7 @@ fn on_side(debit: bool, amount: i64) -> (i64, i64) {
 }
 
 pub(super) fn amount_minor(text: &str, currency: &Currency) -> Option<i64> {
-	parse_minor_units(text, currency.decimals)
+	number_field::amount(text, currency.decimals, false)
 		.filter(|amount| (1..=MAX_SAFE_MINOR).contains(amount))
 }
 

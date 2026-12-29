@@ -280,12 +280,8 @@ async fn a_hand_built_dream_is_sent_as_typed_and_becomes_a_goal() {
 			tester
 				.enter_text(&Finder::label("Name it (optional)"), "a cabin by the sea")
 				.unwrap();
-			tester
-				.enter_text(&Finder::label("What it costs"), "150000")
-				.unwrap();
-			tester
-				.enter_text(&Finder::label("Within how many years"), "8")
-				.unwrap();
+			crate::test_api::type_into(&mut tester, "What it costs", "150000");
+			crate::test_api::type_into(&mut tester, "Within how many years", "8");
 			press(&mut tester, &button("Add this change")).await;
 			wait_for(&mut tester, "A cabin by the sea: £150,000.00 within 8 years").await;
 			api.quiet().await;

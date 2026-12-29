@@ -291,20 +291,33 @@ pub(crate) fn ruled_editor(field: Element, line: leptoskit_skribble::Tone, seed:
 }
 
 /// `field` on a small paper tag outlined in `edge`, with `symbol` before
-/// the figure: an amount beside the thing it is for.
+/// the figure and `end` after it: an amount beside the thing it is for.
+///
+/// `result`, what a sum in the field comes to, sits under the figure inside
+/// the tag. The figure moves up for it, so the tag keeps its size and the
+/// row it is in holds still.
 pub(crate) fn amount_tag(
 	symbol: &str,
 	field: Element,
+	result: Option<Element>,
+	end: Element,
 	edge: leptoskit_skribble::Tone,
-	seed: i64,
 	key: impl Hash,
 ) -> Element {
+	let seed = 7;
 	let ink = components::input(seed, INPUT_THEME);
 	let focus = FocusOutline::new(&ink, BALLPOINT, FocusIndicator::WhileFocused, (seed, key));
 	View()
-		.class("relative flex-row items-center rounded-xl border-2 px-1.5")
-		.class(tone_class("border", edge))
-		.class(crate::theme::BG_PAPER)
+		.class("relative w-full flex-row items-center py-[2px] pl-2 pr-1")
+		.child(
+			// Behind the field, so the focus outline is drawn over the edge
+			// and not inside it.
+			View()
+				.aria_hidden(true)
+				.class("absolute inset-0 rounded-xl border-2")
+				.class(tone_class("border", edge))
+				.class(crate::theme::BG_PAPER),
+		)
 		.child(focus.indicator())
 		.child(
 			Text(symbol.to_owned())
@@ -315,11 +328,18 @@ pub(crate) fn amount_tag(
 		.child(
 			focus.control(
 				field
-					.class("min-h-11 min-w-0 flex-1 border-0 py-2 text-base text-end")
+					.class("min-h-11 min-w-0 flex-1 border-0 px-0 text-base text-end")
+					.class(if result.is_some() { "pt-1 pb-5" } else { "py-2" })
 					.class(tone_class("bg", TRANSPARENT))
 					.class(crate::theme::FIGURES)
 					.class(crate::theme::TEXT_INK),
 			),
+		)
+		.child(end)
+		.child(
+			View()
+				.class("absolute bottom-[4px] left-2 right-8 items-end")
+				.children(result),
 		)
 }
 
@@ -370,12 +390,6 @@ pub fn labeled_editor(label: &str, field: Element, seed: i64) -> Element {
 		)
 }
 
-/// A labelled amount field with the currency's symbol written before the
-/// figure, so an empty field already says what it holds.
-pub fn labeled_money_editor(label: &str, symbol: &str, field: Element, seed: i64) -> Element {
-	money_editor(label, symbol, field, seed, false, None)
-}
-
 /// How a number field is drawn.
 #[derive(Clone, Copy)]
 pub(crate) struct NumberLook<'a> {
@@ -387,6 +401,17 @@ pub(crate) struct NumberLook<'a> {
 	pub(crate) seed: i64,
 }
 
+impl NumberLook<'_> {
+	/// The plain box of [`labeled_editor`].
+	pub(crate) const fn plain(seed: i64) -> Self {
+		Self {
+			symbol: "",
+			hero: false,
+			seed,
+		}
+	}
+}
+
 /// A labelled number field with `end`, such as its step buttons, inside the
 /// box after the figure.
 pub(crate) fn number_editor(
@@ -395,7 +420,7 @@ pub(crate) fn number_editor(
 	field: Element,
 	end: Element,
 ) -> Element {
-	money_editor(label, look.symbol, field, look.seed, look.hero, Some(end))
+	money_editor(label, look.symbol, field, look.seed, look.hero, end)
 }
 
 fn money_editor(
@@ -404,7 +429,7 @@ fn money_editor(
 	field: Element,
 	seed: i64,
 	hero: bool,
-	end: Option<Element>,
+	end: Element,
 ) -> Element {
 	let ink = components::input(seed, INPUT_THEME);
 	let focus = FocusOutline::new(&ink, BALLPOINT, FocusIndicator::WhileFocused, (seed, label));
@@ -429,7 +454,7 @@ fn money_editor(
 						.class(tone_class("text", crate::theme::INK_3))
 				}))
 				.child(focus.control(field))
-				.children(end),
+				.child(end),
 		)
 }
 

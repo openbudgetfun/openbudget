@@ -341,7 +341,7 @@ fn counts_and_percentages_step_and_add_up_too() {
 	percent.says("= 8.8%");
 	percent.type_over("20");
 	percent.key(KeyPress::new("ArrowDown"));
-	assert_eq!(percent.text(), "19.0");
+	assert_eq!(percent.text(), "19");
 }
 
 #[test]
@@ -444,4 +444,101 @@ fn the_keypad_holds_still_and_keeps_its_targets_on_the_narrowest_phone() {
 		assert!(done.frame.height >= 44.0);
 		assert_ne!(done.props.aria().tab_index, Some(-1));
 	}
+}
+
+#[test]
+fn a_tablets_keyboard_has_a_point_only_where_the_number_does() {
+	for (code, keyboard) in [
+		("GBP", Keyboard::Decimal),
+		("JPY", Keyboard::Number),
+		("XXX", Keyboard::Decimal),
+	] {
+		assert_eq!(Kind::money(code, Sign::Unsigned).keyboard(), keyboard);
+	}
+	assert_eq!(Kind::count().keyboard(), Keyboard::Number);
+	assert_eq!(Kind::percent(Sign::Unsigned).keyboard(), Keyboard::Decimal);
+}
+
+/// A form reads the text on its own, so the figure a sum works from is
+/// written into it, while the field goes on showing what was typed.
+#[test]
+fn the_form_is_sent_a_sum_that_stands_alone() {
+	let mut form = Form::new(pounds(Sign::Unsigned), "100", true);
+	form.type_over("+50");
+	assert_eq!(form.text(), "100.00+50");
+	assert_eq!(amount(&form.text(), 2, false), Some(15_000));
+	let shown = form.tester.find(&Form::input()).unwrap();
+	assert_eq!(shown.props.value.as_deref(), Some("+50"));
+
+	assert_eq!(whole("12*2"), Some(24));
+	assert_eq!(whole("12"), Some(12));
+	assert_eq!(whole("1.5"), None);
+	assert_eq!(amount("-5", 2, false), None);
+	assert_eq!(amount("-5+2", 2, true), Some(-300));
+	let rate = Kind::number(10, Sign::Unsigned, "");
+	assert_eq!(worked_out("1/8", &rate), "0.125");
+	assert_eq!(worked_out(" 1.25 ", &rate), "1.25");
+	let comma = pounds(Sign::Unsigned).with_decimal_comma();
+	assert_eq!(comma.value("1,50+2", 0), Ok(350));
+	assert_eq!(comma.value("1,000.50", 0), Err(Problem::Invalid));
+}
+
+/// A part of a screen that updates on its own cannot find the width itself
+/// in a browser, so it goes by the one the app was drawn at.
+#[test]
+fn a_part_that_updates_on_its_own_knows_the_windows_width() {
+	let owner = Owner::new();
+	owner.with(|| {
+		for (width, wide_window) in [(1024.0, true), (390.0, false)] {
+			crate::navigation::TEST_WIDTH.set(width);
+			watch();
+			crate::navigation::TEST_WIDTH.set(if wide_window { 390.0 } else { 1024.0 });
+			assert_eq!(wide(), wide_window);
+		}
+	});
+}
+
+/// On a coloured row, what a sum comes to sits inside the tag, with the
+/// figure and its step buttons, and the tag is no taller for it.
+#[test]
+fn a_tag_holds_what_its_sum_comes_to() {
+	hide_amounts_for_test(false);
+	crate::navigation::TEST_WIDTH.set(1024.0);
+	let drawn = |text: &'static str| {
+		let owner = Owner::new();
+		let state = owner.with(ScreenState::new);
+		WidgetTester::new(
+			move || {
+				owner.with(|| {
+					state.provide();
+					state.build(|| {
+						let kind = Kind::money("GBP", Sign::Unsigned);
+						let field = NumberField::of(&"tag", kind, text, |_| {});
+						let tag = field.tag(LABEL, text, "£/month", crate::theme::TEAL.pen, "tag");
+						View()
+							.class("p-4")
+							.child(View().test_id("tag").class("w-36").child(tag))
+					})
+				})
+			},
+			1024.0,
+			844.0,
+		)
+		.unwrap()
+	};
+	let frame = |tester: &WidgetTester, id: &str| tester.get(&Finder::test_id(id)).unwrap().frame;
+	let summing = drawn("100+50");
+	let tag = frame(&summing, "tag");
+	summing.get_by_text("= £150.00").unwrap();
+	for part in ["number-result", "number-step-up", "number-step-down"] {
+		let part_frame = frame(&summing, part);
+		assert!(
+			part_frame.x >= tag.x
+				&& part_frame.y >= tag.y
+				&& part_frame.x + part_frame.width <= tag.x + tag.width
+				&& part_frame.y + part_frame.height <= tag.y + tag.height,
+			"{part} {part_frame:?} is not inside {tag:?}"
+		);
+	}
+	assert_eq!(tag.height, frame(&drawn("100"), "tag").height);
 }
