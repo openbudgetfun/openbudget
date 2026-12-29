@@ -2,7 +2,7 @@
 # Puts the `openbudget` command inside a built desktop app and lays both out
 # as they are downloaded:
 #
-#   macOS    OpenBudget.app, with the command in Contents/Helpers/openbudget
+#   macOS    the app, with the command in OpenBudget.app/Contents/Helpers/openbudget
 #   Linux    bin/openbudget and bin/openbudget-app, which starts the app in
 #            lib/openbudget
 #   Windows  OpenBudgetApp.exe with openbudget.exe beside it
