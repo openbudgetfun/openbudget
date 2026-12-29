@@ -1341,8 +1341,8 @@ async fn suggestion_credit_body() {
 		assert_eq!(connection["name"], "My laptop", "{name}");
 	}
 
-	// An app chooses its own name, so a long one is cut.
-	let (_, access, _) = world.connect(&"n".repeat(500), "propose", None).await;
+	// An app chooses its own name, so the longest it may register is cut.
+	let (_, access, _) = world.connect(&"n".repeat(100), "propose", None).await;
 	let (result, text) = world
 		.outcome(&access, "propose_set_spending_cut_target", json!({"entityId": home, "monthlyTargetMinor": 6000}))
 		.await;
@@ -1365,4 +1365,25 @@ async fn suggestion_credit_body() {
 	.await
 	.unwrap();
 	assert_eq!((own.connection_id, own.app_name), (None, None));
+}
+
+#[test]
+fn a_saved_view_names_the_app_that_made_it() {
+	big_stack(view_label_body);
+}
+
+async fn view_label_body() {
+	let world = World::new().await;
+	let (_, access, _) = world.connect("Claude", "read", None).await;
+	let (result, text) = world
+		.outcome(
+			&access,
+			"show_view",
+			json!({"entityId": world.home.to_string(), "title": "December", "document": "# December"}),
+		)
+		.await;
+	let shown = result.unwrap_or_else(|message| panic!("{message} {text}"));
+	let (status, view) = world.rpc("/agentView/get", json!({"viewId": shown["viewId"]})).await;
+	assert_eq!(status, StatusCode::OK, "{view}");
+	assert_eq!(view["appName"], "Claude", "{view}");
 }

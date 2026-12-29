@@ -100,10 +100,13 @@ impl App<'_> {
 	async fn name(self, state: &BackendState) -> Option<String> {
 		match self {
 			Self::Token(name) => Some(name.to_owned()),
+			// The view is still worth saving without its label.
 			Self::OAuth(client_id) => agent_oauth::app_name(state, client_id)
 				.await
-				.ok()
-				.flatten(),
+				.unwrap_or_else(|error| {
+					eprintln!("Reading a connected app's name failed: {}", error.message);
+					None
+				}),
 		}
 	}
 }

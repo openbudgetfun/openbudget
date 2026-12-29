@@ -67,7 +67,7 @@ pub async fn create(
 				Some(name) => Some(name),
 				None => agent_oauth::app_name(state, &app.connection_id).await?,
 			};
-			// Nothing limits the name an app registers with.
+			// An app may register a longer name.
 			let name = name.map(|name| name.trim().chars().take(MAX_APP_NAME_CHARS).collect::<String>());
 			(Some(app.connection_id), name)
 		}
