@@ -22,6 +22,7 @@ use openbudget_db::Id;
 use openbudget_db::NewEntityInvite;
 use openbudget_db::NewEntityMember;
 use openbudget_db::Timestamp;
+use openbudget_mail::letters;
 use serde::Serialize;
 
 use super::access;
@@ -32,7 +33,7 @@ use crate::api::budget::EntityWire;
 use crate::api::budget::entity_json;
 use crate::api::codec::ApiError;
 use crate::api::state::BackendState;
-use crate::mail::reminders;
+use crate::mail::Mail;
 
 /// How long an invitation link works.
 const INVITE_LIFETIME_DAYS: i64 = 7;
@@ -313,7 +314,10 @@ pub(super) async fn invite(
 			// The invite is saved by now, so nothing here may fail the call:
 			// its reply is the only place the link is ever shown.
 			let inviter = labels_of(state, vec![user_id]).await.ok().and_then(|mut l| l.remove(&user_id));
-			let mail = reminders::invite(to.clone(), &entity.name, &role, &link, inviter.as_deref());
+			let mail = Mail::new(
+				to.clone(),
+				letters::invitation(&entity.name, &role, &link, inviter.as_deref(), INVITE_LIFETIME_DAYS),
+			);
 			let sent = mailer.send(mail).await.is_ok();
 			if !sent {
 				eprintln!("mail: an invitation could not be sent");

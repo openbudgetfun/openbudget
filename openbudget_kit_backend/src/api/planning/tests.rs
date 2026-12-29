@@ -1320,18 +1320,24 @@ async fn reminder_notice(speed: bool) -> (Book, Notice) {
 	let n = Notice::query().one(b.db()).await.unwrap();
 	(b, n)
 }
+fn reminder(n: &Notice, today: &str) -> openbudget_mail::Message {
+	openbudget_mail::letters::notice_reminder(
+		&notices::compose(n, day(today)).unwrap(),
+		&n.entity_id.to_string(),
+	)
+}
 #[tokio::test]
 async fn three_days_out_names_date_amount_and_miss_cost() {
 	let (_, n) = reminder_notice(false).await;
-	let msg = notices::compose(&n, day("2026-12-11")).unwrap();
+	let msg = reminder(&n, "2026-12-11");
 	assert_eq!(
 		msg.subject,
 		"Pay the reduced amount by Mon 14 Dec 2026: Hackney Council"
 	);
 	for t in [
 		"Pay the reduced amount in 3 days",
-		"Due now: 35.00 GBP.",
-		"it becomes 70.00 GBP: missing the date costs 35.00 GBP.",
+		"Due now: £35.00.",
+		"it becomes £70.00: missing the date costs £35.00.",
 		"Reference: HK1.",
 		"guidance, not legal advice",
 	] {
@@ -1346,14 +1352,14 @@ async fn day_without_reminder_stays_quiet() {
 #[tokio::test]
 async fn challenge_reminder_says_paying_ends_challenge() {
 	let (_, n) = reminder_notice(false).await;
-	let msg = notices::compose(&n, day("2026-12-21")).unwrap();
+	let msg = reminder(&n, "2026-12-21");
 	assert!(msg.subject.starts_with("Challenge or appeal by Mon 28 Dec"));
 	assert!(msg.text.contains("Paying ends a challenge"));
 }
 #[tokio::test]
 async fn speeding_notice_warns_about_section_172() {
 	let (_, n) = reminder_notice(true).await;
-	let msg = notices::compose(&n, day("2026-12-27")).unwrap();
+	let msg = reminder(&n, "2026-12-27");
 	assert!(msg.text.contains("Return the Section 172 notice tomorrow"));
 	assert!(msg.text.contains("6 penalty points"));
 	assert!(!msg.text.contains("Due now"));

@@ -76,6 +76,10 @@ pub enum Environment {
 	Prod,
 }
 
+/// OpenBudget's web address, and the only one: where the web app, invite links
+/// and checkout returns live, and the only site whose links the apps open.
+/// `openbudget.` domains under other endings are not ours.
+pub const WEB_ORIGIN: &str = "https://openbudget.fun";
 /// The production API origin.
 pub const PRODUCTION_API_ORIGIN: &str = "https://openbudget-ifiok.leptoskit.dev";
 /// The production API base URL.

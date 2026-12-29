@@ -22,7 +22,6 @@ jiff = { version = "0.2", default-features = false, features = ["std", "tzdb-bun
 leptoskit_agent_ui = { workspace = true }
 leptoskit_auth = { workspace = true, features = ["server", "password", "axum", "oauth"] }
 leptoskit_db = { workspace = true, features = ["server", "postgres", "sqlite"] }
-leptoskit_email = { workspace = true }
 leptoskit_idp = { workspace = true, features = ["server", "axum"] }
 leptoskit_mcp = { workspace = true, features = ["agent-ui", "server"] }
 leptoskit_wire = { workspace = true, features = ["json"] }
@@ -33,6 +32,7 @@ openbudget-api = { path = "../crates/openbudget-api", default-features = false }
 openbudget-core = { path = "../crates/openbudget-core" }
 openbudget-db = { path = "../crates/openbudget-db" }
 openbudget-intake = { path = "../crates/intake", features = ["schema", "backend"] }
+openbudget-mail = { path = "../crates/mail" }
 openbudget-money = { path = "../crates/money" }
 openbudget-reader-types = { path = "../crates/reader-types", features = ["server"] }
 openbudget-widgets = { path = "../crates/widgets", features = ["server"] }

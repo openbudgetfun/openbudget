@@ -288,6 +288,7 @@ jobs:
         run: |
           cargo test --locked \
             -p openbudget-money \
+            -p openbudget-mail \
             -p openbudget_messages \
             -p openbudget-api \
             -p openbudget-core \

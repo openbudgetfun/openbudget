@@ -63,12 +63,14 @@ use openbudget_db::Statement;
 use openbudget_db::StripeCheckout;
 use openbudget_db::Tx;
 use openbudget_db::Value;
+use openbudget_mail::letters;
 use uuid::Uuid;
 
 use crate::api::auth::request_info_from_headers;
 use crate::api::codec::ApiError;
 use crate::api::state::BackendState;
 use crate::billing::EntitlementStatus;
+use crate::mail::Mail;
 
 /// What the person is told while a subscription renews: the payment rail
 /// would keep charging someone whose account no longer exists.
@@ -288,18 +290,9 @@ async fn tell(state: &BackendState, to: String) -> bool {
 	let Some(mailer) = state.auth_mailer.as_ref() else {
 		return false;
 	};
-	let mail = crate::mail::reminders::notice_reminder(to, NOTICE_SUBJECT, NOTICE_TEXT);
+	let mail = Mail::new(to, letters::account_deleted());
 	mailer.send(mail).await.is_ok()
 }
-
-/// The deletion notice's subject.
-pub(crate) const NOTICE_SUBJECT: &str = "Your OpenBudget account was deleted";
-
-/// The deletion notice: fixed wording, nothing from the account.
-pub(crate) const NOTICE_TEXT: &str = "Your OpenBudget account and every budget you owned were deleted, \
-	 and every device signed in to it was signed out.\n\
-	 If you did not delete it, someone else could sign in as you. Check that only you can read \
-	 this email, and reply to this message to tell us.";
 
 /// Removes everything of `user`'s that the account row's own cascades do
 /// not, inside the deletion's transaction.

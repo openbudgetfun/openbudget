@@ -12,6 +12,7 @@ members = [
   "crates/desktop-host",
   "crates/gemma",
   "crates/intake",
+  "crates/mail",
   "crates/messages",
   "crates/money",
   "crates/openbudget-api",

@@ -16,7 +16,7 @@ OpenBudget's native LeptosKit backend crate, mounted directly inside the
   embedded knowledge resources.
 - **`reader`**: Read-only document intake reader using native `BackendState`
   entity/blob checks and `DbMeter` allowance tracking.
-- **`mail`**: Branded invoice email rendering and delivery via `leptoskit_email`
+- **`mail`**: Email delivery (`crates/mail` lays out every email with `leptoskit_email`)
   in-process or over an optional Standard Webhooks route.
 - **`private_ai`**: Same-origin relay forwarding client-sealed Tinfoil enclave
   requests without seeing plaintext.
