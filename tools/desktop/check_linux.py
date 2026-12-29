@@ -106,8 +106,7 @@ class App:
             raise SystemExit(f"FAIL: {name}.png looks blank ({colours} colours)")
 
     def press(self, node):
-        """A click in the middle of the node, held as long as a person's. A
-        press and release with nothing between them never focuses a field."""
+        """A click in the middle of the node, held as long as a person's."""
         area = Atspi.Component.get_extents(node, Atspi.CoordType.WINDOW)
         run(
             "xdotool", "mousemove", "--window", self.window,
@@ -173,4 +172,5 @@ def main():
         app.process.terminate()
 
 
-main()
+if __name__ == "__main__":
+    main()

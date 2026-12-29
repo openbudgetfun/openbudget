@@ -23,4 +23,8 @@ export XDG_CACHE_HOME="$out/profile/cache"
 mkdir -p "$XDG_DATA_HOME" "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME"
 printf 'desktop-check' | gnome-keyring-daemon --unlock --components=secrets >/dev/null
 openbox >"$out/openbox.log" 2>&1 &
-exec python3 "$here/check_linux.py" "$app/openbudget_kit" "$out"
+status=0
+python3 "$here/check_linux.py" "$app/openbudget_kit" "$out" || status=$?
+# Temporary: finds out which click on a field is lost.
+python3 "$here/probe_linux_fields.py" "$app/openbudget_kit" "$out"
+exit "$status"
