@@ -568,7 +568,8 @@ async fn an_entry_left_open_leads_to_the_payment_it_might_be() {
 				.find(&Finder::text(&*En.bank_check_left_open(1)))
 				.unwrap();
 			tester.find(&button("Done")).unwrap();
-			press(&mut tester, &button(&En.bank_line_review(1))).await;
+			// The account behind the sheet has a button of the same name.
+			press(&mut tester, &Finder::test_id("bank-check-review")).await;
 			assert_eq!(
 				navigation.current(),
 				Route::Accounts(account().with_sheet(DETAILS))

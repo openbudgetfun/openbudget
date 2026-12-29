@@ -331,6 +331,7 @@ fn review(flow: &Check) -> Option<Element> {
 	let waiting = flow.feed.to_review;
 	(waiting > 0).then(|| {
 		SketchPrimary(En.bank_line_review(waiting))
+			.test_id("bank-check-review")
 			.on_press(move || ctx.navigation.replace(route.clone()))
 	})
 }
