@@ -36,6 +36,9 @@ use super::note::Field;
 use super::note::Kind;
 use super::note::Note;
 use super::note::Piece;
+use crate::components::number_field::NumberField;
+use crate::components::number_field;
+use openbudget_money::Sign;
 use crate::components::budget_navigation::books_available;
 use crate::components::calm;
 use crate::components::calm::Unavailable;
@@ -1433,6 +1436,47 @@ fn chooser(
 				});
 				focus.request();
 			}
+			if field == Field::Amount {
+				let code = currency.clone().unwrap_or_else(|| "GBP".to_owned());
+				let decimals = openbudget_money::currency_decimals_for_code(&code);
+				// What is typed is kept as it stands: the entry holds only
+				// what it comes to.
+				let text = crate::remember_keyed(&"jot-amount", || value.clone());
+				let shown = text.get();
+				let amount = NumberField::of(
+					&"jot-amount-field",
+					number_field::Kind::money(&code, Sign::Unsigned),
+					&shown,
+					move |next| {
+						let minor = number_field::amount(&next, decimals, false)
+							.filter(|minor| *minor > 0);
+						text.set(next);
+						typed.change(move |pad| pad.edits.amount = minor.or(pad.edits.amount));
+					},
+				);
+				let cell = amount.cell(label, &shown, "", None, |input| {
+					crate::components::calm_forms::submits(
+						input
+							.test_id("jot-chooser-input")
+							.focus_on(focus)
+							.class("text-base"),
+						move || done.change(|pad| pad.refocus = pad.choosing.take()),
+					)
+				});
+				let finish = jot.clone();
+				return group
+					.child(View().class("w-40 max-w-full").child(cell))
+					.children(amount.open_pad(label, &shown, None))
+					.child(draws_focus(
+						"jot-chooser-done",
+						calm::action(En.jot_done())
+							.test_id("jot-chooser-done")
+							.class("relative px-1")
+							.on_press(move || finish.change(|pad| pad.refocus = pad.choosing.take())),
+						InkShape::Rectangle,
+						89,
+					));
+			}
 			let input = TextInput()
 				.test_id("jot-chooser-input")
 				.aria_label(label)
@@ -1443,19 +1487,7 @@ fn chooser(
 				.class(crate::theme::TEXT_INK)
 				.on_change(move |text| {
 					let text = text.to_owned();
-					let currency = currency.clone();
-					typed.change(move |pad| {
-						if field == Field::Amount {
-							let decimals = openbudget_money::currency_decimals_for_code(
-								currency.as_deref().unwrap_or("GBP"),
-							);
-							pad.edits.amount = openbudget_money::parse_minor_units(&text, decimals)
-								.filter(|minor| *minor > 0)
-								.or(pad.edits.amount);
-						} else {
-							pad.edits.payee = Some(text);
-						}
-					});
+					typed.change(move |pad| pad.edits.payee = Some(text));
 				});
 			let input = crate::components::calm_forms::submits(input, move || {
 				done.change(|pad| pad.refocus = pad.choosing.take());

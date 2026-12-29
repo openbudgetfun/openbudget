@@ -46,7 +46,7 @@ async fn create(api: &mut Fixture) -> WidgetTester {
 }
 
 fn enter(t: &mut WidgetTester, label: &str, text: &str) {
-	t.enter_text(&Finder::label(label), text).unwrap();
+	crate::test_api::type_into(t, label, text);
 }
 
 async fn radio(t: &mut WidgetTester, label: &str) {
@@ -115,6 +115,8 @@ async fn signed_opening_balances_and_precision_survive_a_failed_create() {
 		.run_until(async {
 			let mut api = Fixture::new().await;
 			let mut t = create(&mut api).await;
+			// A phone's keypad cannot type an amount finer than the currency.
+			crate::test_api::resize(&mut t, 1024.0, 2200.0);
 			enter(&mut t, "Account name", "Daily");
 			enter(&mut t, "Opening balance", "12.345");
 			wait_for(&mut t, "Enter a valid opening balance.").await;

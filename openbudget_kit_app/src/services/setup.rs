@@ -17,7 +17,6 @@ use openbudget_messages::Messages;
 use openbudget_messages::En;
 use openbudget_money::Sign;
 use openbudget_money::evaluate_input;
-use openbudget_money::parse_money_input;
 use openbudget_api::AccountBalanceSource;
 use openbudget_api::AccountKind;
 use openbudget_api::CreateAccount;
@@ -604,7 +603,8 @@ impl SetupDraft {
 			return Ok(None);
 		}
 		let decimals = openbudget_money::currency_decimals_for_code(&self.currency);
-		parse_money_input(typed, decimals, false)
+		evaluate_input(typed, decimals, Sign::Unsigned, 0)
+			.ok()
 			.filter(|minor| *minor > 0 && *minor <= openbudget_money::MAX_SAFE_MINOR)
 			.map(Some)
 			.ok_or(())

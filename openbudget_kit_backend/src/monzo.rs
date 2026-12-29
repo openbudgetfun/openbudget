@@ -48,6 +48,7 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use chrono::DateTime;
 use chrono::Utc;
 use leptoskit_auth::Account as AuthAccount;
+use openbudget_api::BankLinkHealth;
 use openbudget_api::MonzoConnection as Wire;
 use openbudget_api::MonzoOffer;
 use openbudget_api::MonzoSignIn;
@@ -233,16 +234,8 @@ async fn offer(state: &BackendState, user: User, args: &Value) -> Result<Value> 
 	state
 		.require_entity(user, entity, RoleLevel::Viewer)
 		.await?;
-	let editor = state
-		.require_entity(user, entity, RoleLevel::Editor)
-		.await
-		.is_ok();
-	let available = match Config::load(state) {
-		Ok(config) => editor && config.allows(state, user).await,
-		Err(_) => false,
-	};
 	Ok(json!(MonzoOffer {
-		available,
+		available: available(state, user, entity).await,
 		redirect_url: back(state),
 	}))
 }
@@ -514,6 +507,40 @@ async fn sync(state: &BackendState, user: User, args: &Value) -> Result<Value> {
 		}
 	}
 	shown(state, user, row.id).await
+}
+
+/// How a connection is doing, as every bank account's own is described.
+pub(crate) fn health(row: &MonzoConnection) -> BankLinkHealth {
+	match row.status.as_str() {
+		NEW | APPROVING | READING => BankLinkHealth::Waiting,
+		LINKED if row.failing => BankLinkHealth::Failing,
+		LINKED => BankLinkHealth::Working,
+		_ => BankLinkHealth::Ended,
+	}
+}
+
+/// Whether `user` can link Monzo to a budget here.
+pub(crate) async fn available(state: &BackendState, user: User, entity: Id<Entity>) -> bool {
+	let Ok(config) = Config::load(state) else {
+		return false;
+	};
+	state
+		.require_entity(user, entity, RoleLevel::Editor)
+		.await
+		.is_ok()
+		&& config.allows(state, user).await
+}
+
+/// `sync`, for a connection known by its id alone.
+///
+/// # Errors
+///
+/// As `sync`: `ValidationException` when access has ended or Monzo could
+/// not be reached.
+pub(crate) async fn read_again(state: &BackendState, user: User, id: Uuid) -> Result<()> {
+	sync(state, user, &json!({"connectionId": id}))
+		.await
+		.map(drop)
 }
 
 async fn shown(state: &BackendState, user: User, id: Id<MonzoConnection>) -> Result<Value> {

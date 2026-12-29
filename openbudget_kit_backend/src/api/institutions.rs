@@ -1242,7 +1242,8 @@ pub fn seed_institutions() -> &'static [SeedInstitution] {
 /// Seeds or updates the institution catalogue and its location metadata.
 ///
 /// Safe to call repeatedly: existing rows are updated in place, missing rows
-/// are inserted, and locations no longer present in the seed are removed.
+/// are inserted, and locations no longer present in the seed are removed. Safe
+/// to call at once too: a row another call added meanwhile is taken as it is.
 pub async fn ensure_catalog_seeded(db: &Db) -> Result<(), ApiError> {
 	let seeds = seed_institutions();
 	let seed_slugs: HashSet<&str> = seeds.iter().map(|seed| seed.slug).collect();
@@ -1266,7 +1267,7 @@ pub async fn ensure_catalog_seeded(db: &Db) -> Result<(), ApiError> {
 					plaid_institution_id: seed.plaid_institution_id.map(str::to_owned),
 					is_digital_bank: seed.is_digital_bank,
 				}
-				.insert(db)
+				.upsert(db, |institution| institution.slug)
 				.await?
 			}
 			Some(mut existing) => {
@@ -1338,7 +1339,9 @@ pub async fn ensure_catalog_seeded(db: &Db) -> Result<(), ApiError> {
 						is_popular,
 						popularity_rank: rank,
 					}
-					.insert(db)
+					.upsert(db, |location| {
+						(location.institution_id, location.location_code)
+					})
 					.await?;
 					location_by_key.insert(key, created);
 				}
@@ -1380,6 +1383,29 @@ pub async fn list_catalog(
 	db: &Db,
 	location_code: Option<&str>,
 ) -> Result<Vec<Institution>, ApiError> {
+	let ranked = catalog_for(db, location_code).await?;
+	Ok(ranked
+		.into_iter()
+		.map(|(institution, _)| institution)
+		.collect())
+}
+
+/// How near a location an institution is known to be.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Serves {
+	/// It is listed for the location itself.
+	Here,
+	/// It is listed for the region around it.
+	Nearby,
+	/// It is listed for neither. Being popular everywhere only ranks one.
+	Elsewhere,
+}
+
+/// [`list_catalog`], with how near that location each institution is.
+pub(crate) async fn catalog_for(
+	db: &Db,
+	location_code: Option<&str>,
+) -> Result<Vec<(Institution, Serves)>, ApiError> {
 	ensure_catalog_seeded(db).await?;
 
 	let normalized_location =
@@ -1394,9 +1420,19 @@ pub async fn list_catalog(
 
 	let markers = location_markers(&normalized_location);
 	let mut meta_by_institution_id: HashMap<Id<Institution>, (bool, i32)> = HashMap::new();
+	let mut serving: HashMap<Id<Institution>, Serves> = HashMap::new();
 	for location in InstitutionLocation::query().all(db).await? {
 		if !markers.contains(&location.location_code) {
 			continue;
+		}
+		if location.location_code != "GLOBAL" {
+			let near = if location.location_code == normalized_location {
+				Serves::Here
+			} else {
+				Serves::Nearby
+			};
+			let nearest = serving.entry(location.institution_id).or_insert(near);
+			*nearest = near.min(*nearest);
 		}
 		let rank = location.popularity_rank.unwrap_or(9999);
 		match meta_by_institution_id.entry(location.institution_id) {
@@ -1447,7 +1483,16 @@ pub async fn list_catalog(
 		a.name.to_lowercase().cmp(&b.name.to_lowercase())
 	});
 
-	Ok(institutions)
+	Ok(institutions
+		.into_iter()
+		.map(|institution| {
+			let near = serving
+				.get(&institution.id)
+				.copied()
+				.unwrap_or(Serves::Elsewhere);
+			(institution, near)
+		})
+		.collect())
 }
 
 /// Resolves a Plaid institution ID or display name to a seeded institution id.

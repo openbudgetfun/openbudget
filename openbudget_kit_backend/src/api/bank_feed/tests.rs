@@ -52,6 +52,11 @@ macro_rules! every_scenario {
 			one_connection_can_hold_banks_that_share_transaction_ids,
 			only_the_right_account_and_person_can_link,
 			coded_history_counts_for_tax,
+			one_press_reconciles_an_account_its_bank_agrees_with,
+			an_entry_a_waiting_payment_might_be_is_not_locked_by_chance,
+			a_difference_is_explained_and_never_made_up_without_asking,
+			a_bank_only_connects_by_itself_where_it_works_for_this_person,
+			a_new_servers_first_lists_can_all_be_asked_for_at_once,
 		);
 	};
 }
