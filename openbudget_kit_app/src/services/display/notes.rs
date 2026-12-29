@@ -1,5 +1,4 @@
 //! What changed in this release, read from the notes `build.rs` bundles.
-use leptoskit::native::Color;
 use leptoskit::native::FontWeight;
 use leptoskit::native::Role;
 use leptoskit::native::TextSpan;
@@ -9,6 +8,8 @@ use super::*;
 use crate::components::ledger_icons::Icon;
 use crate::components::ledger_layout;
 use crate::components::planning;
+use crate::components::styled_text::CODE;
+use crate::components::styled_text::styled;
 
 #[cfg(test)]
 mod bundle;
@@ -16,9 +17,6 @@ mod bundle;
 /// This release's notes as `bundle::slim` leaves them. Empty when the release
 /// has none.
 const BUNDLED: &str = include_str!(concat!(env!("OUT_DIR"), "/release_notes.json"));
-
-/// A tint behind code that reads on light and dark paper alike.
-const CODE: Color = Color::rgba(0x80, 0x78, 0xa0, 0x33);
 
 const BULLET: &str = "•";
 
@@ -95,39 +93,6 @@ fn words(nodes: &[Node]) -> Element {
 			.into_iter()
 			.map(|(label, url)| planning::external_link(label, url)),
 	)
-}
-
-/// Runs that wrap as one paragraph. The web's content policy refuses the
-/// `style` attributes LeptosKit writes on spans, so there they are elements.
-fn styled(runs: Vec<TextSpan>) -> Element {
-	if cfg!(all(target_arch = "wasm32", feature = "web")) {
-		RichText(html(&runs))
-	} else {
-		Text(String::new()).spans(runs)
-	}
-}
-
-fn html(runs: &[TextSpan]) -> String {
-	runs.iter()
-		.map(|run| {
-			let mut html = run
-				.text
-				.replace('&', "&amp;")
-				.replace('<', "&lt;")
-				.replace('>', "&gt;")
-				.replace('\n', "<br>");
-			if run.background == Some(CODE) {
-				html = format!("<code>{html}</code>");
-			}
-			if run.italic == Some(true) {
-				html = format!("<em>{html}</em>");
-			}
-			if run.font_weight == Some(FontWeight::Bold) {
-				html = format!("<strong>{html}</strong>");
-			}
-			html
-		})
-		.collect()
 }
 
 fn inline(
@@ -338,16 +303,6 @@ mod tests {
 		let t = render("Not [this](javascript:alert(1)) one.");
 		t.find(&Finder::text("Not this one.")).unwrap();
 		assert!(t.find_all(&Finder::aria_role(Role::Link, "this")).is_empty());
-	}
-
-	#[test]
-	fn the_web_draws_styles_as_elements_and_words_as_words() {
-		let bold = TextSpan::new("Every <update> & more").bold();
-		let code = TextSpan::new("1000+100").background(CODE).italic();
-		assert_eq!(
-			html(&[bold, TextSpan::new("\n"), code]),
-			"<strong>Every &lt;update&gt; &amp; more</strong><br><em><code>1000+100</code></em>"
-		);
 	}
 
 	#[test]
