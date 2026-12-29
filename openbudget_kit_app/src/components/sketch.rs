@@ -264,6 +264,65 @@ pub fn sketch_editor(field: Element, seed: i64) -> Element {
 	boxed_field(&ink, editor_input(field), key)
 }
 
+/// `field` written on a ruled line in `line`, as a name is filled in on a
+/// paper form: for a list of short answers, where a box round each would be
+/// a wall of boxes. The full outline is drawn round it on focus. The field
+/// brings the size and ink of its words.
+pub(crate) fn ruled_editor(field: Element, line: leptoskit_skribble::Tone, seed: i64, key: impl Hash) -> Element {
+	let ink = components::input(seed, INPUT_THEME);
+	let focus = FocusOutline::new(&ink, BALLPOINT, FocusIndicator::WhileFocused, (seed, key));
+	View()
+		.class("relative min-w-0")
+		.child(
+			View()
+				.aria_hidden(true)
+				.class("absolute bottom-[7px] left-2 right-2 h-[2px] rounded-[1px]")
+				.class(tone_class("bg", line)),
+		)
+		.child(focus.indicator())
+		.child(
+			focus.control(
+				field
+					.class("min-h-11 w-full border-0 px-2 py-2")
+					.class(tone_class("bg", TRANSPARENT))
+					.class(BODY),
+			),
+		)
+}
+
+/// `field` on a small paper tag outlined in `edge`, with `symbol` before
+/// the figure: an amount beside the thing it is for.
+pub(crate) fn amount_tag(
+	symbol: &str,
+	field: Element,
+	edge: leptoskit_skribble::Tone,
+	seed: i64,
+	key: impl Hash,
+) -> Element {
+	let ink = components::input(seed, INPUT_THEME);
+	let focus = FocusOutline::new(&ink, BALLPOINT, FocusIndicator::WhileFocused, (seed, key));
+	View()
+		.class("relative flex-row items-center rounded-xl border-2 px-1.5")
+		.class(tone_class("border", edge))
+		.class(crate::theme::BG_PAPER)
+		.child(focus.indicator())
+		.child(
+			Text(symbol.to_owned())
+				.aria_hidden(true)
+				.class("shrink-0 text-base font-semibold")
+				.class(tone_class("text", edge)),
+		)
+		.child(
+			focus.control(
+				field
+					.class("min-h-11 min-w-0 flex-1 border-0 py-2 text-base text-end")
+					.class(tone_class("bg", TRANSPARENT))
+					.class(crate::theme::FIGURES)
+					.class(crate::theme::TEXT_INK),
+			),
+		)
+}
+
 /// The white box behind a field, with the hand-drawn outline on focus.
 fn boxed_field(ink: &Ink, field: Element, key: impl Hash) -> Element {
 	let focus = FocusOutline::new(ink, BALLPOINT, FocusIndicator::WhileFocused, key);

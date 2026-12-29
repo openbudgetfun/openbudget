@@ -196,6 +196,12 @@ impl Choice {
 		self.row = self.row.class(class.to_owned());
 		self
 	}
+
+	/// Adds something to look at after the option's words.
+	pub(crate) fn child(mut self, child: Element) -> Self {
+		self.row = self.row.child(child);
+		self
+	}
 }
 
 /// An unboxed option which announces its selection.
@@ -305,9 +311,10 @@ fn choice_card_sized(
 	let control = Pressable(label.to_owned())
 		.role(Role::Radio)
 		.aria_checked(selected)
-		.aria_description(detail.to_owned())
 		.class(BODY)
-		.class("min-h-20 flex-row items-start gap-3 rounded-xl border-2 px-3 py-3")
+		// A name alone sits level with its icon.
+		.class(if detail.is_empty() { "min-h-14 items-center py-2" } else { "min-h-20 items-start py-3" })
+		.class("flex-row gap-3 rounded-xl border-2 px-3")
 		.class(width)
 		.class(tone_class("border", if selected { BALLPOINT } else { crate::theme::RULE }))
 		.class(tone_class("bg", hue.wash))
@@ -332,11 +339,12 @@ fn choice_card_sized(
 								.class(tone_class("text", hue.pen))
 						})),
 				)
-				.child(Text(detail.to_owned()).class("w-full text-sm")),
+				.children((!detail.is_empty()).then(|| Text(detail.to_owned()).class("w-full text-sm"))),
 		)
 		// The mark sits at the card's far edge, so the title and the line
 		// under it start at the same place.
 		.child(choice_mark(selected, &focus));
+	let control = if detail.is_empty() { control } else { control.aria_description(detail.to_owned()) };
 	Choice {
 		row: focus.control(control),
 		selected,
@@ -495,16 +503,35 @@ pub(crate) fn check(
 	checked: bool,
 	toggle: impl Fn(bool) + Send + Sync + 'static,
 ) -> Element {
-	check_inner(name.into(), checked, Box::new(toggle))
+	check_inner(name.into(), checked, None, Box::new(toggle))
+}
+
+/// As [`check`], filled with `hue` when ticked: for a list where each thing
+/// kept wears its own colour.
+pub(crate) fn check_in(
+	hue: crate::theme::Hue,
+	name: impl Into<String>,
+	checked: bool,
+	toggle: impl Fn(bool) + Send + Sync + 'static,
+) -> Element {
+	check_inner(name.into(), checked, Some(hue), Box::new(toggle))
 }
 
 #[inline(never)]
 fn check_inner(
 	name: String,
 	checked: bool,
+	hue: Option<crate::theme::Hue>,
 	toggle: Box<dyn Fn(bool) + Send + Sync>,
 ) -> Element {
-	let ink = components::checkbox(checked, 5, OPENBUDGET);
+	let mut ink = components::checkbox(checked, 5, OPENBUDGET);
+	if let Some(hue) = hue.filter(|_| checked) {
+		ink.square = ink
+			.square
+			.outlined(hue.pen)
+			.filled(leptoskit_skribble::FillStyle::Solid, hue.pen);
+		ink.tick = ink.tick.map(|tick| tick.outlined(OPENBUDGET.on(hue.pen)));
+	}
 	// The square is redrawn heavier in the ballpoint while the box has
 	// keyboard focus.
 	let focus = FocusOutline::new(

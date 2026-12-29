@@ -837,6 +837,15 @@ mod tests {
 					check(&format!("pen on {name}"), hue.pen, surface, 4.5);
 				}
 				check("ink on the wash", INK, hue.wash, 4.5);
+				// Setup puts forms, links and notes straight on a wash, and
+				// a category's strip on its group's.
+				check("ink-2 on the wash", INK_2, hue.wash, 4.5);
+				check("placeholder on the wash", INK_3, hue.wash, 4.5);
+				check("link on the wash", BALLPOINT, hue.wash, 4.5);
+				check("control on the wash", CONTROL, hue.wash, 3.0);
+				for other in &CATEGORY_HUES {
+					check("pen on another hue's wash", hue.pen, other.wash, 3.0);
+				}
 				check("pen on its wash", hue.pen, hue.wash, 3.0);
 				check("label on a pen fill", OPENBUDGET.on(hue.pen), hue.pen, 4.5);
 				let (badge, words) = hue.badge();
