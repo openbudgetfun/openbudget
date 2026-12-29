@@ -1366,6 +1366,11 @@ pub(super) async fn a_bank_only_connects_by_itself_where_it_works_for_this_perso
 		["Monzo", "Revolut", "Wise"],
 		"the most popular in the budget's country come first"
 	);
+	// N26 is more popular across Europe than Barclays is in the UK.
+	let place = |name: &str| names.iter().position(|n| *n == name).unwrap();
+	for own in ["Lloyds Bank", "Barclays", "HSBC", "Santander UK"] {
+		assert!(place(own) < place("N26"), "{own}: {names:?}");
+	}
 	assert!(!names.contains(&"JPMorgan Chase"), "{names:?}");
 	assert_eq!(ways(&all, "Monzo"), Some(json!(["file"])));
 	assert_eq!(all["plaid"], false);

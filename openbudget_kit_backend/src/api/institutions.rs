@@ -1387,12 +1387,22 @@ pub async fn list_catalog(
 		.collect())
 }
 
-/// [`list_catalog`], with whether each institution is known to serve that
-/// location. Being popular everywhere only ranks one.
+/// How near a location an institution is known to be.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Serves {
+	/// It is listed for the location itself.
+	Here,
+	/// It is listed for the region around it.
+	Nearby,
+	/// It is listed for neither. Being popular everywhere only ranks one.
+	Elsewhere,
+}
+
+/// [`list_catalog`], with how near that location each institution is.
 pub(crate) async fn catalog_for(
 	db: &Db,
 	location_code: Option<&str>,
-) -> Result<Vec<(Institution, bool)>, ApiError> {
+) -> Result<Vec<(Institution, Serves)>, ApiError> {
 	ensure_catalog_seeded(db).await?;
 
 	let normalized_location =
@@ -1407,13 +1417,19 @@ pub(crate) async fn catalog_for(
 
 	let markers = location_markers(&normalized_location);
 	let mut meta_by_institution_id: HashMap<Id<Institution>, (bool, i32)> = HashMap::new();
-	let mut serving = HashSet::new();
+	let mut serving: HashMap<Id<Institution>, Serves> = HashMap::new();
 	for location in InstitutionLocation::query().all(db).await? {
 		if !markers.contains(&location.location_code) {
 			continue;
 		}
 		if location.location_code != "GLOBAL" {
-			serving.insert(location.institution_id);
+			let near = if location.location_code == normalized_location {
+				Serves::Here
+			} else {
+				Serves::Nearby
+			};
+			let nearest = serving.entry(location.institution_id).or_insert(near);
+			*nearest = near.min(*nearest);
 		}
 		let rank = location.popularity_rank.unwrap_or(9999);
 		match meta_by_institution_id.entry(location.institution_id) {
@@ -1467,8 +1483,11 @@ pub(crate) async fn catalog_for(
 	Ok(institutions
 		.into_iter()
 		.map(|institution| {
-			let here = serving.contains(&institution.id);
-			(institution, here)
+			let near = serving
+				.get(&institution.id)
+				.copied()
+				.unwrap_or(Serves::Elsewhere);
+			(institution, near)
 		})
 		.collect())
 }
