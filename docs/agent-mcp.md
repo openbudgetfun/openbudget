@@ -120,7 +120,7 @@ account-deleted notice also disconnect every AI app and revoke every personal
 access token; signing one device out does not. A personal access token stops
 working when its account is disabled.
 
-People see and disconnect connected AI apps under **Settings → AI apps**
+People see and disconnect connected AI apps under **More → Connected AI apps**
 (`POST /agentOAuth/listConnections` and `POST /agentOAuth/disconnect`). Both
 answer `NotFound` for an app that is not connected. Disconnecting revokes the
 app's tokens, so the next MCP call is refused.
