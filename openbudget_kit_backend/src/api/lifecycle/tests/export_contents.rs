@@ -148,6 +148,8 @@ async fn a_full_account_exports_every_section_and_nothing_sealed() {
 		status: "pending".into(),
 		rules_version: None,
 		resolved_at: None,
+		connection_id: None,
+		app_name: None,
 	}
 	.insert(&state.db)
 	.await

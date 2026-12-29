@@ -752,6 +752,14 @@
             "kind": "timestamp"
           },
           "nullable": false
+        },
+        {
+          "name": "last_used_at",
+          "type": {
+            "kind": "timestamp"
+          },
+          "nullable": true,
+          "comment": "When the app last used a tool, prompt or resource, to the minute.\nSigning in and listing the tools do not count."
         }
       ],
       "primary_key": [
@@ -1067,6 +1075,22 @@
             "kind": "timestamp"
           },
           "nullable": true
+        },
+        {
+          "name": "connection_id",
+          "type": {
+            "kind": "text"
+          },
+          "nullable": true,
+          "comment": "The outside AI app that made it: an OAuth `client_id` or an access\ntoken's id. Empty for OpenBudget's own Money guide."
+        },
+        {
+          "name": "app_name",
+          "type": {
+            "kind": "text"
+          },
+          "nullable": true,
+          "comment": "That app's name when it made the suggestion. The app chose it."
         }
       ],
       "primary_key": [
@@ -1938,21 +1962,6 @@
           "comment": "The bank's own category, as information. Never an envelope."
         },
         {
-          "name": "original_amount_minor",
-          "type": {
-            "kind": "int64"
-          },
-          "nullable": true,
-          "comment": "What was charged where it was spent, when that is another currency."
-        },
-        {
-          "name": "original_currency_code",
-          "type": {
-            "kind": "text"
-          },
-          "nullable": true
-        },
-        {
           "name": "pending",
           "type": {
             "kind": "bool"
@@ -2178,14 +2187,6 @@
           "nullable": true
         },
         {
-          "name": "aside_minor",
-          "type": {
-            "kind": "int64"
-          },
-          "nullable": true,
-          "comment": "How much of the balance the bank keeps apart, such as in Monzo's\npots."
-        },
-        {
           "name": "opens_on",
           "type": {
             "kind": "timestamp"
@@ -2211,14 +2212,6 @@
             "bool": false
           },
           "comment": "Whether the bank's first list of transactions was read to its end.\nAn opening balance worked out before then could miss some."
-        },
-        {
-          "name": "read_to",
-          "type": {
-            "kind": "timestamp"
-          },
-          "nullable": true,
-          "comment": "Everything the bank had up to then is kept, for a provider that lists\nby date."
         },
         {
           "name": "caught_up_at",
@@ -6979,261 +6972,6 @@
             "id"
           ],
           "on_delete": "cascade"
-        }
-      ]
-    },
-    {
-      "name": {
-        "name": "monzo_connection"
-      },
-      "comment": "One person's own Monzo, linked to a budget through a developer client\nthey made for it.\n\nMonzo lets such a client reach only its maker's own account, so the ID\nand secret are theirs, not OpenBudget's. Every secret here is sealed with\nthe server's Monzo key. None of it is sent to a client, exported, logged\nor given to an AI provider.",
-      "columns": [
-        {
-          "name": "id",
-          "type": {
-            "kind": "uuid"
-          },
-          "nullable": false
-        },
-        {
-          "name": "entity_id",
-          "type": {
-            "kind": "uuid"
-          },
-          "nullable": false
-        },
-        {
-          "name": "user_id",
-          "type": {
-            "kind": "uuid"
-          },
-          "nullable": false,
-          "comment": "Whose Monzo it is. Only they can sign it in."
-        },
-        {
-          "name": "client_ciphertext",
-          "type": {
-            "kind": "text"
-          },
-          "nullable": false,
-          "comment": "The client's ID and secret, sealed together."
-        },
-        {
-          "name": "client_nonce",
-          "type": {
-            "kind": "text"
-          },
-          "nullable": false
-        },
-        {
-          "name": "tokens_ciphertext",
-          "type": {
-            "kind": "text"
-          },
-          "nullable": true,
-          "comment": "The access and refresh tokens, sealed together. None before the first\nsign-in and once access has ended."
-        },
-        {
-          "name": "tokens_nonce",
-          "type": {
-            "kind": "text"
-          },
-          "nullable": true
-        },
-        {
-          "name": "access_until",
-          "type": {
-            "kind": "timestamp"
-          },
-          "nullable": true,
-          "comment": "When the access token stops working."
-        },
-        {
-          "name": "status",
-          "type": {
-            "kind": "text"
-          },
-          "nullable": false,
-          "comment": "`new`, `approving` until the person approves in the Monzo app,\n`reading` until everything Monzo has was read once, `linked`, or\n`ended`."
-        },
-        {
-          "name": "partial",
-          "type": {
-            "kind": "bool"
-          },
-          "nullable": false,
-          "default": {
-            "bool": false
-          },
-          "comment": "Whether Monzo stopped giving older transactions before the first read\nreached the end. Connecting again fetches the rest."
-        },
-        {
-          "name": "sign_in_hash",
-          "type": {
-            "kind": "text"
-          },
-          "nullable": true,
-          "comment": "SHA-256 of the one sign-in that can still finish, and until when."
-        },
-        {
-          "name": "sign_in_until",
-          "type": {
-            "kind": "timestamp"
-          },
-          "nullable": true
-        },
-        {
-          "name": "approve_until",
-          "type": {
-            "kind": "timestamp"
-          },
-          "nullable": true,
-          "comment": "How long to wait for the approval in the Monzo app."
-        },
-        {
-          "name": "account_id",
-          "type": {
-            "kind": "uuid"
-          },
-          "nullable": true,
-          "comment": "The account the person wants it to update, named while linking."
-        },
-        {
-          "name": "hook_hash",
-          "type": {
-            "kind": "text"
-          },
-          "nullable": true,
-          "comment": "SHA-256 of the secret part of the webhook address Monzo was given."
-        },
-        {
-          "name": "lease",
-          "type": {
-            "kind": "uuid"
-          },
-          "nullable": true,
-          "comment": "Whoever is reading it now, and when to presume they stopped."
-        },
-        {
-          "name": "lease_until",
-          "type": {
-            "kind": "timestamp"
-          },
-          "nullable": true
-        },
-        {
-          "name": "asked_at",
-          "type": {
-            "kind": "timestamp"
-          },
-          "nullable": true,
-          "comment": "When Monzo last said there was something new."
-        },
-        {
-          "name": "last_synced_at",
-          "type": {
-            "kind": "timestamp"
-          },
-          "nullable": true,
-          "comment": "When the last complete read began."
-        },
-        {
-          "name": "failing",
-          "type": {
-            "kind": "bool"
-          },
-          "nullable": false,
-          "default": {
-            "bool": false
-          },
-          "comment": "Whether the last read failed. It is tried again by itself."
-        },
-        {
-          "name": "created_at",
-          "type": {
-            "kind": "timestamp"
-          },
-          "nullable": false
-        },
-        {
-          "name": "updated_at",
-          "type": {
-            "kind": "timestamp"
-          },
-          "nullable": false
-        }
-      ],
-      "primary_key": [
-        "id"
-      ],
-      "indexes": [
-        {
-          "name": "monzo_connection_entity_id_idx",
-          "columns": [
-            "entity_id"
-          ]
-        },
-        {
-          "name": "monzo_connection_user_id_idx",
-          "columns": [
-            "user_id"
-          ]
-        },
-        {
-          "name": "monzo_connection_sign_in_hash_key",
-          "columns": [
-            "sign_in_hash"
-          ],
-          "unique": true
-        },
-        {
-          "name": "monzo_connection_hook_hash_key",
-          "columns": [
-            "hook_hash"
-          ],
-          "unique": true
-        }
-      ],
-      "foreign_keys": [
-        {
-          "name": "monzo_connection_entity_id_fkey",
-          "columns": [
-            "entity_id"
-          ],
-          "references": {
-            "name": "entity"
-          },
-          "referenced_columns": [
-            "id"
-          ],
-          "on_delete": "cascade"
-        },
-        {
-          "name": "monzo_connection_user_id_fkey",
-          "columns": [
-            "user_id"
-          ],
-          "references": {
-            "namespace": "auth",
-            "name": "accounts"
-          },
-          "referenced_columns": [
-            "id"
-          ],
-          "on_delete": "cascade"
-        },
-        {
-          "name": "monzo_connection_account_id_fkey",
-          "columns": [
-            "account_id"
-          ],
-          "references": {
-            "name": "account"
-          },
-          "referenced_columns": [
-            "id"
-          ],
-          "on_delete": "set_null"
         }
       ]
     },
