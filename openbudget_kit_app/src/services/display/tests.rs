@@ -147,16 +147,28 @@ async fn update_shows_every_section_once_got_it_records_version_and_settings_reo
 			install(Some(SOURCE)).await;
 			assert_eq!(stored()["seen"], "0.1.0");
 			let (mut api, mut t) = settings().await;
+			// `find` takes exactly one match, so each section appears once.
 			for text in [
 				"What's new in 2.4.0",
 				"New",
 				"See what changed after each update",
-				"Every update.",
 				"Improved",
 				"Envelope notes read better",
 			] {
 				t.find(&Finder::text(text)).unwrap();
 			}
+			// A bold opening stays in its sentence, as one paragraph.
+			let item = t
+				.find(&Finder::text(
+					"Every update. Read what changed without leaving the app.",
+				))
+				.unwrap();
+			let opening = &item.props.spans.as_deref().unwrap()[0];
+			assert_eq!(opening.text, "Every update.");
+			assert_eq!(
+				opening.font_weight,
+				Some(leptoskit::native::FontWeight::Bold)
+			);
 			// The file's title is a link and its summary is for the release page.
 			for text in [
 				"Grouped release for `openbudget`.",
