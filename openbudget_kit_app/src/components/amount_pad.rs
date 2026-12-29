@@ -234,7 +234,7 @@ fn keys(point: bool, sign_width: &str, on_key: &OnKey) -> Element {
 					let enabled = key != "." || point;
 					Pressable(label)
 						.unavailable(
-							(!enabled).then_some("This currency has no amounts below one unit."),
+							(!enabled).then_some(En.keypad_whole()),
 						)
 						.tab_index(-1)
 						.class("min-h-11 flex-1 items-center justify-center rounded-lg")

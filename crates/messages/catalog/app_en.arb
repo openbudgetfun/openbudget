@@ -4329,6 +4329,7 @@
   "@numberStepUp": {"placeholders": {"label": {"type": "String"}}},
   "numberStepDown": "Take 1 from {label}",
   "@numberStepDown": {"placeholders": {"label": {"type": "String"}}},
+  "keypadWhole": "This takes whole numbers only.",
   "keypadPlus": "Plus",
   "keypadMinus": "Minus",
   "keypadTimes": "Times",

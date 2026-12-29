@@ -1298,7 +1298,7 @@ impl Entry {
 						View().class("w-28 shrink-0").child(amount.cell(
 							&label,
 							&split.amount,
-							&label,
+							"Amount",
 							None,
 							|input| input,
 						)),
@@ -1595,10 +1595,17 @@ impl Entry {
 							.on_press(move || reset.change(|draft| *draft = Draft::default())),
 					)
 			}))
-			.children(shown(&reason, &draft).map(|reason| calm::disabled_reason(reason).class("px-4 pb-2")))
-			.children(self.warning(true).map(|warning| warning.class("px-4 pb-2")))
-			.children(self.rule_note().map(|note| note.class("px-4 pb-2")))
-			.children(self.duplicates().map(|note| note.class("px-4 pb-2")))
+			// What there is to say comes and goes as an amount is typed. It
+			// keeps to a place of its own, or the split lines below would move
+			// up and down the page's order, and the browser would rebuild the
+			// field being typed in.
+			.child(
+				View()
+					.children(shown(&reason, &draft).map(|reason| calm::disabled_reason(reason).class("px-4 pb-2")))
+					.children(self.warning(true).map(|warning| warning.class("px-4 pb-2")))
+					.children(self.rule_note().map(|note| note.class("px-4 pb-2")))
+					.children(self.duplicates().map(|note| note.class("px-4 pb-2"))),
+			)
 			.children(
 				self.conversion()
 					.map(|conversion| conversion.class("px-4 pb-2")),

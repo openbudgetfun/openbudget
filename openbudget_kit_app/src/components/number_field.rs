@@ -160,6 +160,14 @@ impl Kind {
 		}
 	}
 
+	/// Written before a figure of money.
+	fn symbol(&self) -> String {
+		self.currency
+			.as_deref()
+			.map(currency_symbol_for_code)
+			.unwrap_or_default()
+	}
+
 	/// Whether figures of this kind are hidden with the amounts.
 	fn hidden(&self) -> bool {
 		self.currency.is_some() && crate::services::display::get().money.hidden
@@ -700,12 +708,7 @@ impl NumberField {
 				}
 			})
 		};
-		let symbol = self
-			.kind
-			.currency
-			.as_deref()
-			.map(currency_symbol_for_code)
-			.unwrap_or_default();
+		let symbol = self.kind.symbol();
 		let negative = (self.kind.sign == Sign::Signed).then(|| {
 			self.value(text)
 				.map_or_else(|_| text.starts_with('-'), |minor| minor < 0)
@@ -752,7 +755,7 @@ impl NumberField {
 			_ => {
 				View()
 					.class("gap-1")
-					.child(self.figure(label, look.symbol, text, placeholder, unavailable))
+					.child(self.figure(label, text, placeholder, unavailable))
 					.children(self.problem(text))
 			}
 		};
@@ -760,6 +763,28 @@ impl NumberField {
 			.class("gap-1")
 			.child(Text(label).aria_hidden(true).class("text-base font-semibold"))
 			.child(field)
+	}
+
+	/// The labelled field for one of a pair side by side, holding `text`, and
+	/// its keypad while that is open on a phone, which needs the full width
+	/// below them both.
+	#[inline(never)]
+	pub(crate) fn paired(
+		&self,
+		label: &str,
+		look: NumberLook<'_>,
+		text: &str,
+		placeholder: &str,
+	) -> (Element, Option<Element>) {
+		if navigation::table_width() {
+			return (self.field(label, look, text, placeholder, None, None), None);
+		}
+		let field = View()
+			.class("gap-1")
+			.child(Text(label).aria_hidden(true).class("text-base font-semibold"))
+			.child(self.figure(label, text, placeholder, None))
+			.children(self.problem(text));
+		(field, self.open_pad(label, text, None))
 	}
 
 	/// The small unlabelled field for a row of them, holding `text`. What a
@@ -776,7 +801,7 @@ impl NumberField {
 		dress: impl FnOnce(Element) -> Element,
 	) -> Element {
 		if !navigation::table_width() {
-			return self.figure(label, "", text, placeholder, unavailable);
+			return self.figure(label, text, placeholder, unavailable);
 		}
 		let input = dress(
 			self.input(text, true)
@@ -817,7 +842,6 @@ impl NumberField {
 	fn figure(
 		&self,
 		label: &str,
-		symbol: &str,
 		text: &str,
 		placeholder: &str,
 		unavailable: Option<&'static str>,
@@ -830,7 +854,7 @@ impl NumberField {
 		} else if text.is_empty() {
 			placeholder.to_owned()
 		} else {
-			amount_pad::written(symbol, &self.shown(text))
+			amount_pad::written(&self.kind.symbol(), &self.shown(text))
 		};
 		let focus = self.focus;
 		let reveal = Reveal::new();
@@ -854,7 +878,8 @@ impl NumberField {
 					.class(FIGURES)
 					.class(if text.is_empty() { TEXT_INK_3 } else { TEXT_INK }),
 			)
-			.children(self.preview(text).map(result))
+			// The open keypad says what the sum comes to.
+			.children((!active).then(|| self.preview(text).map(result)).flatten())
 			.on_press(move || {
 				open.set(Some(id));
 				focus.request();
@@ -896,7 +921,8 @@ impl NumberField {
 				},
 				Some(Box::new(close)),
 			)
-			.test_id("number-keypad"),
+			.test_id("number-keypad")
+			.class("py-2"),
 		)
 	}
 
