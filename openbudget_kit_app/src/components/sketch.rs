@@ -613,7 +613,22 @@ mod tests {
 		];
 		for (name, sticker) in stickers {
 			for (width, height) in [(390.0, 300), (390.0, 1500), (1440.0, 1500), (1440.0, 4000)] {
-				let card = drawn(move || sticker(hue, 81, content(height)), width);
+				// A stretched row beside something as tall, which gives a card
+				// that fills its row a height to fill. The sticker's shadow
+				// takes five points of it.
+				let card = drawn(
+					move || {
+						View()
+							.class("w-full flex-row items-stretch")
+							.child(
+								View()
+									.class("min-w-0 flex-1 basis-0")
+									.child(sticker(hue, 81, content(height))),
+							)
+							.child(View().class(format!("w-2 h-[{}px]", height + 5)))
+					},
+					width,
+				);
 				assert!(
 					card.face.height >= height as f32,
 					"{name}: the card holds its content"
