@@ -1390,7 +1390,7 @@ fn offer(session: &Session, page: Page, entity_id: &str) -> Element {
 							.child(View().class("min-w-0 flex-[3] basis-0 gap-5").child(benefits))
 							.child(
 								View().class("min-w-0 flex-[2] basis-0").child(
-									crate::components::sketch::sticker(
+									crate::components::sketch::long_sticker(
 										crate::theme::SKY,
 										83,
 										View().class("w-full gap-3 p-5").child(rails()),
