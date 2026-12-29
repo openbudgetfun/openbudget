@@ -47,7 +47,7 @@ def words(node):
     said = []
     try:
         said = [node.get_name() or "", node.get_description() or ""]
-        if node.is_text():
+        if "Text" in node.get_interfaces():
             said.append(Atspi.Text.get_text(node, 0, -1) or "")
     except GLib.Error:
         pass
@@ -160,6 +160,9 @@ def main():
         app.tree("3-answered")
         app.alive()
         print("PASS")
+    except Exception:
+        run("import", "-window", "root", f"{OUT}/failure.png")
+        raise
     finally:
         app.process.terminate()
 
