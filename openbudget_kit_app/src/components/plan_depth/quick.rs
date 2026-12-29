@@ -40,7 +40,8 @@ impl Suggestion {
 	/// one on show, latest first. A month without the category counts as
 	/// nothing, and the averages always divide by three, truncating toward
 	/// zero, as the earlier app's provider did. Spending is the size of the
-	/// month's activity.
+	/// month's activity, with what was spent before an account's opening
+	/// balance.
 	pub(crate) fn from_months(months: &[Option<BudgetMonth>], envelope: &str) -> Self {
 		let mut assigned: i128 = 0;
 		let mut spent: i128 = 0;
@@ -54,7 +55,7 @@ impl Suggestion {
 			}) else {
 				continue;
 			};
-			let size = i128::from(row.activity_minor.unsigned_abs());
+			let size = (i128::from(row.activity_minor) + i128::from(row.history_minor)).abs();
 			if index == 0 {
 				suggestion.last_assigned_minor = row.allocated_minor;
 				suggestion.last_spent_minor = clamp(size);

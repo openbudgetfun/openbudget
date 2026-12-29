@@ -54,6 +54,8 @@ impl Register {
 				t.entity_id.eq(e.id)
 					& t.account_id.eq(a.id)
 					& t.date.lte(date)
+					// The opening balance already holds what history did.
+					& t.kind.ne(HISTORY.to_owned())
 					& t.status
 						.in_list(vec!["cleared".to_owned(), "reconciled".to_owned()])
 			})

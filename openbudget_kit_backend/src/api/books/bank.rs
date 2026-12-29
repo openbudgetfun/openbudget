@@ -1,6 +1,7 @@
 use super::*;
 use crate::api::budget::transaction_line_json;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use openbudget_db::HISTORY;
 use openbudget_db::Payee;
 use openbudget_db::TransactionLine;
 use openbudget_db::Transfer;
@@ -22,7 +23,12 @@ pub(super) async fn list(state: &BackendState, e: &Entity, v: &Value) -> Outcome
 	check(&account)?;
 	let tx = state.db.begin_serializable().await?;
 	let mut q = Transaction::query().filter(|t| {
-		t.entity_id.eq(e.id) & t.account_id.eq(account.id) & t.external_id.is_not_null()
+		// The books start at the opening balance, so its history is not
+		// waiting to be booked.
+		t.entity_id.eq(e.id)
+			& t.account_id.eq(account.id)
+			& t.external_id.is_not_null()
+			& t.kind.ne(HISTORY.to_owned())
 	});
 	if !v["cursor"].is_null() {
 		let bad = || Error::validation("Invalid transaction cursor");

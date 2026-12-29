@@ -1,3 +1,4 @@
+use super::feed::counted;
 use super::fx::Price;
 use super::*;
 use openbudget_db::Journal;
@@ -391,6 +392,7 @@ impl Register {
 			row.description = input.description;
 			row.memo = input.memo;
 			row.payee_id = payee;
+			row.kind = self.kind_at(t, a.id, date).await?;
 			if material {
 				row.revision += self.audit(t, &stored, e.id, "transactionEdited").await?;
 				for l in stored {
@@ -406,10 +408,18 @@ impl Register {
 			self.allocate(&a, &row, lines).await?
 		}
 		if let Some(t) = &old {
-			self.delta(t.account_id, -t.amount_minor)
+			self.delta(t.account_id, -counted(t))
 		}
-		self.delta(a.id, n);
+		self.delta(a.id, counted(&row));
 		self.changed(&row, old.as_ref());
+		if let Some(t) = old.as_ref().filter(|t| t.kind == "openingBalance")
+			&& (t.date != row.date || t.account_id != row.account_id)
+		{
+			self.sort_history(t.account_id).await?;
+			if t.account_id != row.account_id {
+				self.sort_history(row.account_id).await?;
+			}
+		}
 		self.view(&row).await
 	}
 	pub(super) async fn delete(&mut self, k: Tid) -> Result<Value> {
@@ -447,7 +457,7 @@ impl Register {
 			crate::api::books::unlink_for_transactions(&self.tx, t.entity_id, &[t.id]).await?;
 		}
 		for t in rows {
-			self.delta(t.account_id, -t.amount_minor);
+			self.delta(t.account_id, -counted(&t));
 			self.changed(&t, None);
 			t.destroy(&self.tx).await?;
 		}
