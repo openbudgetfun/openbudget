@@ -51,7 +51,7 @@ async fn budget(state: &BackendState, owner: Id<AuthAccount>, name: &str) -> Id<
 	NewEntity {
 		owner_id: owner,
 		name: name.into(),
-		kind: "personal".into(),
+		kind: "individual".into(),
 		country_code: "GB".into(),
 		base_currency_code: "GBP".into(),
 		time_zone: "Europe/London".into(),
