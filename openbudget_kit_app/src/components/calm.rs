@@ -829,7 +829,7 @@ fn hero_in(
 	View()
 		.class("w-full gap-5 py-2")
 		.class(width)
-		.child(crate::components::sketch::sticker(hue, 79, content))
+		.child(crate::components::sketch::long_sticker(hue, 79, content))
 		.children((!previews.is_empty()).then(|| self::previews(hue, previews)))
 }
 
