@@ -1238,31 +1238,34 @@ pub(super) async fn deleting_an_account_ends_the_monzo_in_its_own_budget(h: Home
 }
 
 pub(super) async fn the_schedule_ends_a_monzo_exactly_when_its_person_cannot_edit(h: Home) {
-	let own = h.sign_in(h.client()).await;
 	let host = person(&h.state, &h.friend).await;
-	// Only the budget itself names its owner: a member row that claims to be
-	// the owner may do no more than look.
-	for role in ["admin", "editor", "accountant", "viewer", "owner"] {
-		let shared = budget(&h.state, host.user).await;
-		NewEntityMember {
-			entity_id: shared,
-			user_id: h.me.user,
-			role: "editor".into(),
-			invited_by_id: Some(host.user),
-		}
-		.insert(&h.state.db)
-		.await
-		.unwrap();
-		let mut args = h.client();
-		args["entityId"] = json!(shared);
-		let id = h.sign_in(args).await;
+	let shared = budget(&h.state, host.user).await;
+	NewEntityMember {
+		entity_id: shared,
+		user_id: h.me.user,
+		role: "editor".into(),
+		invited_by_id: Some(host.user),
+	}
+	.insert(&h.state.db)
+	.await
+	.unwrap();
+	let becomes = async |role: &str| {
 		EntityMember::update()
 			.filter(|m| m.entity_id.eq(shared))
 			.set(|m| m.role, role.to_owned())
 			.run(&h.state.db)
 			.await
 			.unwrap();
+	};
+	let mut args = h.client();
+	args["entityId"] = json!(shared);
 
+	// Only the budget itself names its owner: a member row that claims to be
+	// the owner may do no more than look.
+	for role in ["admin", "editor", "accountant", "viewer", "owner"] {
+		becomes("editor").await;
+		let id = h.sign_in(args.clone()).await;
+		becomes(role).await;
 		let edits = h
 			.state
 			.require_entity(h.me.user, shared, RoleLevel::Editor)
@@ -1271,7 +1274,16 @@ pub(super) async fn the_schedule_ends_a_monzo_exactly_when_its_person_cannot_edi
 		assert_eq!(edits, matches!(role, "admin" | "editor"), "{role}");
 		leave::sweep(&h.state).await.unwrap();
 		assert_eq!(h.row(id).await.is_some(), edits, "{role}");
+		// A client serves one connection, so the next role starts without one.
+		MonzoConnection::query()
+			.filter(|c| c.id.eq(id))
+			.delete(&h.state.db)
+			.await
+			.unwrap();
 	}
+
+	let own = h.sign_in(h.client()).await;
+	leave::sweep(&h.state).await.unwrap();
 	assert!(h.row(own).await.is_some());
 }
 
