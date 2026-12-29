@@ -9,6 +9,8 @@ use leptoskit::native::Role;
 use leptoskit::native::TextSpan;
 use leptoskit::prelude::*;
 
+use crate::components::styled_text::styled;
+
 /// A run of words in one weight.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Run {
@@ -74,10 +76,16 @@ fn words(runs: &[Run]) -> Element {
 	if let [Run { text, bold: false }] = runs {
 		return Text(text.clone());
 	}
-	Text(String::new()).spans(runs.iter().map(|run| {
-		let span = TextSpan::new(run.text.clone());
-		if run.bold { span.bold() } else { span }
-	}))
+	styled(spans(runs))
+}
+
+fn spans(runs: &[Run]) -> Vec<TextSpan> {
+	runs.iter()
+		.map(|run| {
+			let span = TextSpan::new(run.text.clone());
+			if run.bold { span.bold() } else { span }
+		})
+		.collect()
 }
 
 const BULLET: &str = "•";
@@ -235,6 +243,7 @@ fn plain(text: &str) -> String {
 #[cfg(test)]
 mod tests {
 	use super::*;
+	use crate::components::styled_text::html;
 
 	fn said(reply: &str) -> Vec<String> {
 		let line = |runs: &[Run]| -> String {
@@ -299,5 +308,79 @@ mod tests {
 		] {
 			assert_eq!(said(text), [text], "{text}");
 		}
+	}
+
+	/// The HTML each of a reply's blocks is on the web, once LeptosKit has
+	/// been through it too.
+	fn on_the_web(reply: &str) -> Vec<String> {
+		blocks(reply)
+			.iter()
+			.map(|block| match block {
+				Block::Words(runs) | Block::Heading(runs) | Block::Item(_, runs) => {
+					RichText(html(&spans(runs)))
+						.props
+						.rich_html()
+						.unwrap_or_default()
+				}
+			})
+			.collect()
+	}
+
+	#[test]
+	fn the_web_draws_bold_as_an_element() {
+		assert_eq!(
+			on_the_web("Groceries has **£230.20** left.\nWell **done**.\n\n- **Rent**: £950"),
+			[
+				"Groceries has <strong>£230.20</strong> left.<br>Well <strong>done</strong>.",
+				"<strong>Rent</strong>: £950"
+			]
+		);
+	}
+
+	#[test]
+	fn a_replys_own_tags_are_words_on_the_web() {
+		for (reply, html) in [
+			(
+				"**Hi** <img src=x onerror=alert(1)>",
+				"<strong>Hi</strong> &lt;img src=x onerror=alert(1)&gt;",
+			),
+			(
+				"**Hi** <script>alert(1)</script>",
+				"<strong>Hi</strong> &lt;script&gt;alert(1)&lt;/script&gt;",
+			),
+			(
+				"**Hi** &lt;b&gt; &#60;i&#62;",
+				"<strong>Hi</strong> &amp;lt;b&amp;gt; &amp;#60;i&amp;#62;",
+			),
+			(
+				r#"**Say "hi"** and 'bye' "><a href='x'>"#,
+				r#"<strong>Say "hi"</strong> and 'bye' "&gt;&lt;a href='x'&gt;"#,
+			),
+			(
+				r#"**<a href="https://x.test" style="color:red">Press</a>** me"#,
+				r#"<strong>&lt;a href="https://x.test" style="color:red"&gt;Press&lt;/a&gt;</strong> me"#,
+			),
+			(
+				"**</strong><button>** Pay",
+				"<strong>&lt;/strong&gt;&lt;button&gt;</strong> Pay",
+			),
+			("<**img src=x**>", "&lt;<strong>img src=x</strong>&gt;"),
+		] {
+			assert_eq!(on_the_web(reply), [html], "{reply}");
+		}
+	}
+
+	#[test]
+	fn a_device_draws_bold_as_a_span() {
+		let drawn = view("Groceries has **£230.20** left.");
+		assert_eq!(drawn.props.rich_html(), None);
+		assert_eq!(
+			drawn.props.spans.clone().unwrap(),
+			[
+				TextSpan::new("Groceries has "),
+				TextSpan::new("£230.20").bold(),
+				TextSpan::new(" left."),
+			]
+		);
 	}
 }
