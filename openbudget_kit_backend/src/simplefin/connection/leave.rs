@@ -7,12 +7,11 @@
 //! OpenBudget off at the provider.
 
 use openbudget_db::DbError;
-use openbudget_db::Read as _;
-use openbudget_db::Statement;
 
 use super::*;
 use crate::api::bank_feed::Intake;
 use crate::api::bank_feed::release_connection;
+use crate::api::sql_agg::simplefin_without_editor;
 
 /// Lets go of every connection `user` still has, before their account goes in
 /// the same transaction. Their own budgets must be gone by then, so these are
@@ -55,35 +54,12 @@ pub(super) async fn disconnect(
 /// or is in an archived budget is never read. Only keys are looked at, so the
 /// sealed address of a connection that stays is never loaded.
 pub(super) async fn sweep(state: &BackendState) -> std::result::Result<(), DbError> {
-	// As `BackendState::require_entity` decides who is an editor. A test holds
-	// the two together.
-	let left = state
-		.db
-		.fetch(Statement {
-			sql: "SELECT c.\"id\" FROM \"simplefin_connection\" c \
-			 INNER JOIN \"entity\" e ON e.\"id\" = c.\"entity_id\" \
-			 WHERE e.\"owner_id\" <> c.\"user_id\" AND NOT EXISTS (SELECT 1 FROM \"entity_member\" m \
-			 WHERE m.\"entity_id\" = c.\"entity_id\" AND m.\"user_id\" = c.\"user_id\" \
-			 AND m.\"role\" IN ('admin', 'editor'))"
-				.into(),
-			args: Vec::new(),
-		})
-		.await?;
-	for id in left.iter().filter_map(|row| row.first().and_then(row_id)) {
+	for id in simplefin_without_editor(&state.db).await? {
 		if let Ok(row) = find(state, id).await {
 			abandon(state, &row).await;
 		}
 	}
 	Ok(())
-}
-
-fn row_id(value: &openbudget_db::Value) -> Option<Id<SimplefinConnection>> {
-	match value {
-		openbudget_db::Value::Uuid(id) => Some(Id::from_uuid(*id)),
-		openbudget_db::Value::Bytes(id) => Uuid::from_slice(id).ok().map(Id::from_uuid),
-		openbudget_db::Value::Text(id) => id.parse().ok().map(Id::from_uuid),
-		_ => None,
-	}
 }
 
 /// Ends a connection whose person can no longer edit the budget.

@@ -312,19 +312,14 @@ impl Intake {
 			.map(|b| b.date)
 			.min()
 			.map_or(linked, |oldest| oldest.min(linked));
-		let through = match feed.balance_at {
+		let figure = match feed.balance_at {
 			Some(at) => Some((at, local_day(&self.entity, at)?)),
 			None => None,
 		};
-		// One already kept when the balance was true, or that came with it,
-		// is in it whatever its date: a bank's own day can be one ahead of
-		// the budget's.
-		let included = |b: &BankEntry| {
-			through.is_none_or(|(at, day)| b.date <= day || b.created_at <= at + SAME_ANSWER)
-		};
 		let since: i64 = open
 			.iter()
-			.filter(|b| b.date >= opens && included(b))
+			.filter(|b| b.date >= opens)
+			.filter(|b| figure.is_none_or(|(at, day)| in_balance(b, at, day)))
 			.map(|b| b.amount_minor)
 			.sum();
 		let amount = balance
@@ -400,6 +395,14 @@ impl Intake {
 		}
 		Ok(())
 	}
+}
+
+/// Whether a bank's figure that was true `at`, on the budget's `day`, has
+/// `entry` in it. The figure can be days old, and then what was paid since is
+/// not. One already kept by then, or that came with it, is whatever its date:
+/// a bank's own day can be one ahead of the budget's.
+pub(super) fn in_balance(entry: &BankEntry, at: Day, day: Day) -> bool {
+	entry.date <= day || entry.created_at <= at + SAME_ANSWER
 }
 
 /// The rows of `account` near `open`, of the same amounts, that no entry of

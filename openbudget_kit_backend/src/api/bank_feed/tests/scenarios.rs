@@ -1034,6 +1034,15 @@ pub(super) async fn an_opening_balance_leaves_out_only_what_was_paid_since(b: Bo
 	behind.said.push(("today", 0, -100, "Shop"));
 	b.read(&behind).await.unwrap();
 	assert_eq!(b.balance(&account).await, 1_000 - 20 - 100);
+	// Nor does one press take what was paid since for a difference.
+	let feed = b.feeds().await[1]["id"].clone();
+	let check = b.ok("bankFeed", "reconcile", json!({"feedId": feed})).await;
+	assert_eq!(
+		(&check["agrees"], &check["accountMinor"]),
+		(&json!(true), &json!(1_000))
+	);
+	assert_eq!(b.row("same").await.unwrap().status, "reconciled");
+	assert_ne!(b.row("since").await.unwrap().status, "reconciled");
 	// The bank catches up, and says the same.
 	(behind.balance, behind.balance_age) = (Some(880), 0);
 	b.read(&behind).await.unwrap();

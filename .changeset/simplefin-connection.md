@@ -8,4 +8,4 @@ openbudget: feat
 
 Disconnecting, leaving the budget, or deleting the budget or the account deletes the sealed address, and what was imported stays. The routes stay off until both settings are there, no plan is needed, and no screen uses them yet.
 
-An opening balance made from a bank's figure no longer takes off payments made after the day that figure was true.
+An opening balance made from a bank's figure no longer takes off payments made after the day that figure was true, and Reconcile no longer counts them as part of it.

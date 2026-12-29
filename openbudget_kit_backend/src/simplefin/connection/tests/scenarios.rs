@@ -77,6 +77,8 @@ pub(super) async fn it_is_off_until_the_server_has_its_settings(h: Home) {
 	assert_eq!(offered, json!({"available": true, "hosts": [HOST]}));
 
 	// Taken away again, what was connected is still shown and can be let go.
+	h.bridge
+		.set(|world| world.accounts = vec![holds("Example Bank", "1", "10.00", vec![])]);
 	let id = h.link().await;
 	let connection = json!({"connectionId": id});
 	let error = h
@@ -84,6 +86,13 @@ pub(super) async fn it_is_off_until_the_server_has_its_settings(h: Home) {
 		.await
 		.unwrap_err();
 	assert_eq!(error.message, SimplefinError::Off.to_string());
+	let feed = json!({"feedId": h.feed("Example Bank Current").await["id"]});
+	let error = h.route(&h.me, "bankFeed", "update", feed).await;
+	assert_eq!(
+		error.unwrap_err().message,
+		SimplefinError::Off.to_string(),
+		"the same from the list of banks"
+	);
 	let shown = h.does("simplefin", "connections", entity).await;
 	assert_eq!(shown[0]["id"], json!(id));
 	h.does("simplefin", "disconnect", connection).await;
@@ -122,6 +131,8 @@ pub(super) async fn a_pasted_token_becomes_accounts_that_update_themselves(h: Ho
 		("currencyCode", json!("GBP")),
 		("balanceMinor", json!(120_000)),
 		("accountId", Value::Null),
+		("link", json!("working")),
+		("mine", json!(true)),
 	] {
 		assert_eq!(feed[field], value, "{field}");
 	}
@@ -558,6 +569,19 @@ pub(super) async fn a_balance_that_is_days_old_leaves_out_what_was_paid_since(h:
 		10_000,
 		"the bank's own figure is shown as the bank gave it"
 	);
+	// One press reconciles what that figure has in it, and no more.
+	let feed = json!({"feedId": h.feed("Example Bank Current").await["id"]});
+	let shop = async || {
+		let mut rows = h.rows(&account).await;
+		rows.retain(|t| t.amount_minor == -2_000);
+		rows.remove(0).status
+	};
+	let check = h.does("bankFeed", "reconcile", feed.clone()).await;
+	assert_eq!(
+		(&check["agrees"], &check["bankMinor"]),
+		(&json!(true), &json!(10_000))
+	);
+	assert_ne!(shop().await, "reconciled");
 	h.bridge.set(|world| {
 		let held = world.account("1");
 		(held.age, held.balance) = (0, "80.00");
@@ -565,6 +589,12 @@ pub(super) async fn a_balance_that_is_days_old_leaves_out_what_was_paid_since(h:
 	assert_eq!(h.read(id).await, Read::Done);
 	assert_eq!(h.balance(&account).await, 8_000);
 	assert_eq!(h.rows(&account).await.len(), 3);
+	let check = h.does("bankFeed", "reconcile", feed).await;
+	assert_eq!(
+		(&check["agrees"], &check["bankMinor"]),
+		(&json!(true), &json!(8_000))
+	);
+	assert_eq!(shop().await, "reconciled");
 }
 
 pub(super) async fn a_balance_from_later_in_a_read_is_not_used(h: Home) {
@@ -748,6 +778,7 @@ pub(super) async fn access_ends_and_a_new_token_goes_on_from_there(h: Home) {
 	let row = h.row(id).await.unwrap();
 	assert_eq!((row.access_ciphertext, row.access_nonce), (None, None));
 	assert_eq!(h.shown().await["status"], "ended");
+	assert_eq!(h.feeds().await[0]["link"], "ended");
 	assert_eq!(h.balance(&account).await, 1_000, "what it brought stays");
 	h.bridge.asked();
 	let error = h.ask("sync", json!({"connectionId": id})).await;
@@ -801,6 +832,7 @@ pub(super) async fn an_unpaid_subscription_rests_and_comes_back(h: Home) {
 		SimplefinError::SubscriptionLapsed.to_string()
 	);
 	assert_eq!(h.shown().await["status"], "lapsed");
+	assert_eq!(h.feeds().await[0]["link"], "failing");
 	let row = h.row(id).await.unwrap();
 	assert!(row.access_ciphertext.is_some());
 	assert!(row.next_at.unwrap() > leptoskit_db::now() + hours(23));

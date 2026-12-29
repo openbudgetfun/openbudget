@@ -28,6 +28,7 @@ use axum::response::Response;
 use chrono::DateTime;
 use chrono::Utc;
 use leptoskit_auth::Account as AuthAccount;
+use openbudget_api::BankLinkHealth;
 use openbudget_api::SimplefinConnection as Wire;
 use openbudget_api::SimplefinOffer;
 use openbudget_api::SimplefinProblem;
@@ -382,6 +383,33 @@ async fn sync(
 		}
 	}
 	shown(state, user, row.id).await
+}
+
+/// How a connection is doing, as every bank account's own is described. What
+/// stands in the way of one of its banks is in its `problems`.
+pub(crate) fn health(row: &SimplefinConnection) -> BankLinkHealth {
+	match row.status.as_str() {
+		CLAIMING | READING => BankLinkHealth::Waiting,
+		LINKED if row.failing => BankLinkHealth::Failing,
+		LINKED => BankLinkHealth::Working,
+		// It goes on by itself once the person has paid the provider.
+		LAPSED => BankLinkHealth::Failing,
+		_ => BankLinkHealth::Ended,
+	}
+}
+
+/// `sync`, for a connection known by its id alone.
+///
+/// # Errors
+///
+/// As `sync`: `ValidationException` when access has ended, today's requests
+/// are spent, or the provider could not be reached.
+pub(crate) async fn read_again(state: &BackendState, user: User, id: Uuid) -> Result<()> {
+	let config = Config::load(state).ok();
+	let args = json!({"connectionId": id});
+	handle(state, config.as_ref(), user, "sync", &args)
+		.await
+		.map(drop)
 }
 
 async fn shown(state: &BackendState, user: User, id: Id<SimplefinConnection>) -> Result<Value> {
