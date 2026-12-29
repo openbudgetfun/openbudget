@@ -1092,11 +1092,15 @@ async fn first_run_sets_up_a_budget_with_an_account_and_categories() {
 				))
 				.unwrap();
 			// The option shows its symbol; its spoken name stays the full name.
+			// The tax question comes first, so a phone this size scrolls to the
+			// last of the currencies.
+			tall_phone(&mut tester);
 			tester.get_by_text("GBP (£)").unwrap();
 			tester.get_by_text("CAD (CA$)").unwrap();
 			tester
 				.get_by_text("Your totals show in this currency. Each account can have its own.")
 				.unwrap();
+			crate::test_api::resize(&mut tester, 390.0, 844.0);
 			// Nothing is chosen for them; the browser's country is one tap away.
 			tester.tap(&button("United Kingdom")).unwrap();
 			tester.tap(&button("Continue")).unwrap();
