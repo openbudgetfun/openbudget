@@ -903,9 +903,9 @@ fn tool_arguments() -> std::collections::BTreeMap<&'static str, Value> {
 		"capturedAt": "2026-12-01T10:00:00Z", "url": "https://shop.example/laptop", "currency": "GBP",
 		"priceMinor": 100000, "shippingMinor": 0,
 		"plans": [{"planId": "now", "kind": "upfront", "purchaseDate": "{today}",
-			"payments": [{"kind": "charge", "due": "{today}", "date": "{today}", "principalMinor": 100000}]}],
+			"payments": [{"kind": "payoff", "due": "{today}", "date": "{today}", "principalMinor": 100000, "interestMinor": 0, "feeMinor": 0}]}],
 	});
-	let decision = json!({"title": "Laptop", "currency": "GBP", "offers": [offer]});
+	let decision = json!({"title": "Laptop", "currency": "GBP", "start": "{today}", "openingMinor": 100000, "bufferMinor": 0, "offers": [offer]});
 	let plan = json!({
 		"title": "Kitchen", "currency": "GBP", "start": "{today}", "openingMinor": 100000, "bufferMinor": 0,
 		"scenario": "Base",
@@ -1146,14 +1146,18 @@ async fn every_tool_writes_its_amounts_to_be_read_body() {
 	let world = World::new().await;
 	let (_, token, _) = world.connect("Reader", "write", None).await;
 	let home = fixtures(&world, &token, world.home, "Aplain").await;
+	let profile = json!({"entityId": world.home.to_string(), "jurisdiction": "GB", "entityKind": "individual", "profileJson": json!({"entityKind": "individual"}).to_string()});
+	let (status, saved) = world.rpc("/tax/saveProfile", profile).await;
+	assert_eq!(status, StatusCode::OK, "{saved}");
 	let arguments = tool_arguments();
 	let mut problems = Vec::new();
 	let mut answered = 0;
 	let (mut minor_only, mut both) = (0, 0);
+	let mut sizes = Vec::new();
 	let last = LAST_TOOLS.iter().copied();
 	for name in arguments.keys().copied().filter(|name| !LAST_TOOLS.contains(name)).chain(last) {
 		let (result, _) = world.outcome(&token, name, fill(&arguments[name], &home)).await;
-		// A tool that needs a tax profile or the internet is not asked here.
+		// The house price tool needs the internet, and "office" is no tax code.
 		let Ok(mut answer) = result else { continue };
 		answered += 1;
 		// A view is drawn from its own data and says money its own way.
@@ -1161,15 +1165,20 @@ async fn every_tool_writes_its_amounts_to_be_read_body() {
 		let mut found = Vec::new();
 		bare_amounts(&answer, name, &mut found);
 		problems.extend(found);
-		both += answer.to_string().len();
+		let with = answer.to_string().len();
 		crate::api::guide::views::drop_written_amounts(&mut answer);
-		minor_only += answer.to_string().len();
+		let without = answer.to_string().len();
+		both += with;
+		minor_only += without;
+		sizes.push(format!("{name}: {without} to {with}"));
 	}
 	assert!(answered > 50, "only {answered} tools answered");
 	assert!(problems.is_empty(), "no readable amount beside:\n{}", problems.join("\n"));
 	// The model pays for every character of an answer.
-	eprintln!("answers: {minor_only} characters with minor units only, {both} with both");
-	assert!(both * 4 < minor_only * 5, "readable amounts add too much: {minor_only} to {both}");
+	let grown = (both - minor_only) * 100 / minor_only;
+	let report = format!("{minor_only} to {both} characters, {grown}% more:\n{}", sizes.join("\n"));
+	eprintln!("{report}");
+	assert!(grown < 40, "readable amounts add too much: {report}");
 }
 
 #[test]

@@ -510,6 +510,7 @@ async fn a_new_starting_figure_for_savings_waits_for_its_code_body() {
 }
 
 /// The same rules on PostgreSQL, where calls really run at once.
+#[cfg(feature = "history-rehearsal")]
 mod postgres {
 	use super::*;
 

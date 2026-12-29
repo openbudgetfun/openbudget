@@ -124,7 +124,8 @@ fn write_amounts_in(value: &mut Value, outer: &Currencies) {
 				let stated = named_for.get(name.strip_suffix("Amount").unwrap_or(name));
 				let code = if stated.is_some() {
 					stated
-				} else if name.starts_with("base") {
+				} else if name.strip_prefix("base").is_some_and(|rest| rest.starts_with(char::is_uppercase)) {
+					// `baseAmountMinor`, but not `baselineCashMinor`.
 					within.base.as_ref()
 				} else if name.starts_with("converted") {
 					// Converted into what the rows around it are in.
@@ -359,6 +360,7 @@ mod tests {
 			"originalAmountMinor": 999,
 			"originalCurrencyCode": "USD",
 			"pathMinor": [100, -250],
+			"baselineCashMinor": 700,
 			"missingMinor": null,
 		}));
 		assert_eq!(answer["netWorthDisplay"], "47.44 GBP");
@@ -366,6 +368,7 @@ mod tests {
 		assert_eq!(answer["currencies"][0]["convertedDisplay"], "5.12 GBP");
 		assert_eq!(answer["originalAmountDisplay"], "9.99 USD");
 		assert_eq!(answer["pathDisplay"], json!(["1.00 GBP", "-2.50 GBP"]));
+		assert_eq!(answer["baselineCashDisplay"], "7.00 GBP");
 		assert!(answer.get("missingDisplay").is_none());
 	}
 
