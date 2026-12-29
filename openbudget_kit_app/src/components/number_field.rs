@@ -906,7 +906,7 @@ impl NumberField {
 		key: impl Hash,
 	) -> Element {
 		if !wide() {
-			return self.figure_in(edge, "rounded-xl", label, text, placeholder, None);
+			return self.figure_in(edge, "rounded-xl px-1.5", label, text, placeholder, None);
 		}
 		let input = self
 			.input(text, true)
@@ -943,14 +943,15 @@ impl NumberField {
 		placeholder: &str,
 		unavailable: Option<&'static str>,
 	) -> Element {
-		self.figure_in(CONTROL, "rounded-lg", label, text, placeholder, unavailable)
+		self.figure_in(CONTROL, "rounded-lg px-2", label, text, placeholder, unavailable)
 	}
 
-	/// [`Self::figure`] outlined in `edge`, with `corners`.
+	/// [`Self::figure`] outlined in `edge`, with its corners and side padding
+	/// from `shape`.
 	fn figure_in(
 		&self,
 		edge: Tone,
-		corners: &str,
+		shape: &str,
 		label: &str,
 		text: &str,
 		placeholder: &str,
@@ -976,8 +977,8 @@ impl NumberField {
 			.role(Role::TextBox)
 			.aria_description(if text.is_empty() { En.number_empty().to_owned() } else { shown.clone() })
 			.unavailable(unavailable)
-			.class("min-h-11 min-w-0 w-full flex-row flex-wrap items-center justify-between gap-x-2 border-2 px-2")
-			.class(corners)
+			.class("min-h-11 min-w-0 w-full flex-row flex-wrap items-center justify-between gap-x-2 border-2")
+			.class(shape)
 			.class(tone_class("border", if active { BALLPOINT } else { edge }))
 			.class(BG_PAPER)
 			.focus_on(focus)

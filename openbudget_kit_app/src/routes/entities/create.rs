@@ -1331,12 +1331,15 @@ fn group_editor(
 				"{}/month",
 				openbudget_money::currency_symbol_for_code(currency)
 			);
-			(
+			let pad = field.open_pad(&spoken, &item.target, None);
+			// An open keypad shows the figure itself, so the tag makes way:
+			// one that grew as it was typed would move the keys.
+			let tag = pad.is_none().then(|| {
 				View()
 					.class("ml-auto min-w-[5.25rem] shrink-0 min-[900px]:w-36")
-					.child(field.tag(&spoken, &item.target, &hint, line, ("target", group, category))),
-				field.open_pad(&spoken, &item.target, None),
-			)
+					.child(field.tag(&spoken, &item.target, &hint, line, ("target", group, category)))
+			});
+			(tag, pad)
 		};
 		let (target, pad) = target;
 		View()
@@ -1348,7 +1351,7 @@ fn group_editor(
 					.class("flex-row flex-wrap items-center gap-x-1")
 					.child(keep)
 					.child(name)
-					.child(target),
+					.children(target),
 			)
 			.children(pad.map(|pad| pad.class("pl-1")))
 	});
