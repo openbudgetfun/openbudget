@@ -6,7 +6,7 @@ openbudget: ci
 
 Each release now carries the desktop app beside the `openbudget` command, all attached in one step once every file has been built and installed:
 
-- macOS (Apple silicon): `.tar.gz` with `OpenBudget.app`, not yet signed by Apple
+- macOS (Apple silicon): `.tar.gz` with the OpenBudget app, not yet signed by Apple
 - Linux (x86-64 and ARM): `.tar.gz` and `.deb`
 - Windows (x86-64): `.zip` and an installer that needs no administrator
 

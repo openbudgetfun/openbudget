@@ -32,6 +32,12 @@ function Assert([string]$what, $actual, $expected) {
     Write-Host "${what}: $actual"
     if ($actual -ne $expected) { throw "$what is '$actual', not '$expected'" }
 }
+# Windows opens a console window behind a program whose header asks for one.
+function Get-Subsystem([string]$program) {
+    $bytes = [IO.File]::ReadAllBytes($program)
+    $header = [BitConverter]::ToInt32($bytes, 0x3C)
+    switch ([BitConverter]::ToUInt16($bytes, $header + 0x5C)) { 2 { 'window' } 3 { 'console' } }
+}
 # Everything under this account that OpenBudget or its app kit is named in.
 function Get-Traces {
     $named = 'openbudget|leptoskit'
@@ -60,6 +66,7 @@ try {
     $unpacked = "$env:USERPROFILE\unpacked"
     Expand-Archive "$Files\$Name.zip" $unpacked
     Assert 'The unpacked command' (& "$unpacked\openbudget.exe" --version) "openbudget $version"
+    Assert 'The app opens a' (Get-Subsystem "$unpacked\OpenBudgetApp.exe") 'window'
     & "$PSScriptRoot\check-windows.ps1" -App "$unpacked\OpenBudgetApp.exe" -Out "$Out\unpacked"
 
     $install = Start-Process "$Files\$Name.exe" -Wait -PassThru -ArgumentList @(

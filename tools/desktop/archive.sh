@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Turns the folder package.sh laid out into the files people download:
 #
-#   macOS    .tar.gz with OpenBudget.app
+#   macOS    .tar.gz with the OpenBudget app
 #   Linux    .tar.gz with bin, lib and share, and a .deb that installs them
 #   Windows  .zip with the programs, and an .exe that installs them
 #
@@ -55,7 +55,7 @@ deb() {
 case "$platform" in
 macos)
 	# Without the variable, tar adds a ._ file for each extended attribute.
-	COPYFILE_DISABLE=1 tar -czf "$out/$name.tar.gz" -C "$package" OpenBudget.app
+	COPYFILE_DISABLE=1 tar -czf "$out/$name.tar.gz" -C "$package" ./OpenBudget.app
 	;;
 linux)
 	app="$package/lib/openbudget/openbudget-app"
