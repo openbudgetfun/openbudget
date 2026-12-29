@@ -115,8 +115,47 @@ class App:
         time.sleep(0.5)
 
     def type(self, node, text):
+        """Real key presses, then a look at what the field holds."""
         self.press(node)
         run("xdotool", "type", "--delay", "40", text)
+        time.sleep(1)
+        held = Atspi.Text.get_character_count(node)
+        if held != len(text):
+            self.shot("failure")
+            self.tree("failure")
+            diagnose(self.window)
+            raise SystemExit(f"FAIL: typed {len(text)} characters, the field holds {held}")
+
+
+def diagnose(window):
+    """Says whether keys reach the app's window, and a plain GTK one."""
+    focus = subprocess.run(["xdotool", "getwindowfocus"], capture_output=True, text=True)
+    active = subprocess.run(["xdotool", "getactivewindow"], capture_output=True, text=True)
+    print(f"app window {window}, focus {focus.stdout.strip()}, active {active.stdout.strip()}")
+    control = subprocess.run(
+        [sys.executable, "-c", CONTROL], capture_output=True, text=True, timeout=30
+    )
+    print(f"a plain GTK entry holds {control.stdout.strip()!r} {control.stderr.strip()[-300:]}")
+
+
+CONTROL = """
+import subprocess, gi
+gi.require_version("Gtk", "4.0")
+from gi.repository import GLib, Gtk
+loop = GLib.MainLoop()
+window, entry = Gtk.Window(title="control"), Gtk.Entry()
+window.set_child(entry)
+window.present()
+def keys():
+    entry.grab_focus()
+    subprocess.Popen(["xdotool", "type", "--delay", "40", "control@example.com"])
+def done():
+    print(entry.get_text())
+    loop.quit()
+GLib.timeout_add(1500, keys)
+GLib.timeout_add(4500, done)
+loop.run()
+"""
 
 
 def main():

@@ -23,7 +23,7 @@ on:
 permissions: {}
 
 concurrency:
-  group: desktop-${{ github.ref }}
+  group: desktop-${{ github.ref }}-${{ github.sha }}
   cancel-in-progress: true
 
 jobs:
