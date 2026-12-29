@@ -16,8 +16,8 @@
 //!
 //! Configuration, all optional:
 //!
-//! - `OPENBUDGET_MCP_PUBLIC_URL`: the exact URL people paste into an AI app,
-//!   `https://app.openbudget.app/mcp` by default.
+//! - `OPENBUDGET_MCP_PUBLIC_URL`: the exact URL people paste into an AI app.
+//!   Defaults to `server.url` in `catalog.json`.
 //! - `OPENBUDGET_MCP_ALLOWED_ORIGINS`: comma-separated browser origins that
 //!   may call `/mcp`. Clients without an `Origin` header are always allowed.
 
@@ -34,7 +34,17 @@ mod tests;
 
 use std::sync::Arc;
 
+use axum::Json;
 use axum::Router;
+use axum::body::to_bytes;
+use axum::extract::Request;
+use axum::http::Method;
+use axum::http::StatusCode;
+use axum::middleware;
+use axum::middleware::Next;
+use axum::response::IntoResponse;
+use axum::response::Response;
+use leptoskit_mcp::ConnectMetadata;
 use leptoskit_mcp::Guide;
 use leptoskit_mcp::McpAuthMode;
 use leptoskit_mcp::Server;
@@ -50,7 +60,7 @@ use crate::api::state::BackendState;
 
 const PUBLIC_URL: &str = "OPENBUDGET_MCP_PUBLIC_URL";
 const ALLOWED_ORIGINS: &str = "OPENBUDGET_MCP_ALLOWED_ORIGINS";
-const DEFAULT_PUBLIC_URL: &str = "https://app.openbudget.app/mcp";
+const CONNECT_METADATA_PATH: &str = "/.well-known/mcp-connect.json";
 
 leptoskit_mcp::levels! {
 	/// What an AI app may do with a person's budgets. Each level includes the
@@ -95,7 +105,7 @@ impl McpSettings {
 			Ok(_) | Err(std::env::VarError::NotPresent) => Ok(default.to_owned()),
 			Err(_) => Err(McpStartupError::InvalidConfiguration(name)),
 		};
-		let public_url = Url::parse(&read(PUBLIC_URL, DEFAULT_PUBLIC_URL)?)
+		let public_url = Url::parse(&read(PUBLIC_URL, &catalog::CATALOG_DATA.server.url)?)
 			.map_err(|_| McpStartupError::InvalidConfiguration(PUBLIC_URL))?;
 		let allowed_origins = read(ALLOWED_ORIGINS, "")?
 			.split(',')
@@ -120,7 +130,7 @@ impl McpSettings {
 		})
 	}
 
-	/// The origin AI apps see, such as `https://app.openbudget.app`.
+	/// The origin AI apps see, such as `https://openbudget.fun`.
 	fn public_origin(&self) -> String {
 		self.public_url.origin().ascii_serialization()
 	}
@@ -224,8 +234,34 @@ impl Mcp {
 	/// Mounts `/mcp`, discovery metadata, and saved view routes without taking
 	/// over the host's state.
 	pub fn router<S: Clone + Send + Sync + 'static>(&self) -> Router<S> {
-		self.server.router_for::<S>().merge(self.pages.router())
+		self.server
+			.router_for::<S>()
+			.layer(middleware::from_fn(describe_sign_in))
+			.merge(self.pages.router())
 	}
+}
+
+/// Says in `mcp-connect.json` that OAuth and personal access tokens both work.
+///
+/// LeptosKit cannot tell what a custom bearer verifier accepts, so it reports
+/// neither. [`verifier::GatewayVerifier`] accepts both.
+async fn describe_sign_in(request: Request, next: Next) -> Response {
+	let describes_connection =
+		request.method() == Method::GET && request.uri().path() == CONNECT_METADATA_PATH;
+	let response = next.run(request).await;
+	if !describes_connection || response.status() != StatusCode::OK {
+		return response;
+	}
+
+	let Ok(body) = to_bytes(response.into_body(), usize::MAX).await else {
+		return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+	};
+	let Ok(mut metadata) = serde_json::from_slice::<ConnectMetadata>(&body) else {
+		return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+	};
+	metadata.oauth_enabled = true;
+	metadata.pat_enabled = true;
+	Json(metadata).into_response()
 }
 
 /// The Money guide's short server instructions: the shared rules, then one

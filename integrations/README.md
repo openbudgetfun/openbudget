@@ -1,6 +1,6 @@
 # Connect OpenBudget to AI apps
 
-OpenBudget runs one MCP server at `https://app.openbudget.app/mcp` (staging
+OpenBudget runs one MCP server at `https://openbudget.fun/mcp` (staging
 and self-hosted servers serve it at `<web server>/mcp`). Every AI app below
 connects to that same server, signs in with OAuth, and gets the same tools,
 prompts and Money guide rules. The plugin in [openbudget/](openbudget/README.md)
@@ -13,10 +13,10 @@ Research behind each step, with sources, is in
 ## Claude
 
 - **claude.ai and the Claude apps**: Settings → Connectors → Add custom
-  connector, URL `https://app.openbudget.app/mcp`. Claude signs in through
+  connector, URL `https://openbudget.fun/mcp`. Claude signs in through
   OpenBudget's connect screen.
 - **Claude Code**: `claude mcp add --transport http openbudget
-  https://app.openbudget.app/mcp`, or install the plugin with the Money guide
+  https://openbudget.fun/mcp`, or install the plugin with the Money guide
   skill:
 
   ```sh
@@ -71,7 +71,7 @@ Research behind each step, with sources, is in
     "tools": [
       {
         "type": "mcp",
-        "server_url": "https://app.openbudget.app/mcp",
+        "server_url": "https://openbudget.fun/mcp",
         "server_label": "openbudget",
         "authorization": "Bearer <token>"
       }
@@ -85,7 +85,7 @@ Meta's Muse agent takes connectors through the
 [Muse developer platform](https://platform.muse.ai). The submission asks for:
 
 - OAuth client details: register a client with
-  `POST https://app.openbudget.app/oauth/register` and enter its ID.
+  `POST https://openbudget.fun/oauth/register` and enter its ID.
 - Each tool's class (read, write or sensitive write): use the Class column in
   [TOOLS.md](openbudget/TOOLS.md). Deletes are sensitive writes, which Muse
   confirms every time.

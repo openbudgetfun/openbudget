@@ -213,6 +213,26 @@ fn the_catalog_exposes_public_tools_and_hides_internal_views() {
 }
 
 #[tokio::test]
+async fn connect_metadata_says_oauth_and_access_tokens_work() {
+	let router = app(Arc::new(FakeGateway::default()), &[]);
+	let response = router
+		.oneshot(
+			Request::get("/.well-known/mcp-connect.json")
+				.body(Body::empty())
+				.unwrap(),
+		)
+		.await
+		.unwrap();
+	assert_eq!(response.status(), StatusCode::OK);
+	let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+	let metadata: Value = serde_json::from_slice(&bytes).unwrap();
+	assert_eq!(metadata["oauthEnabled"], json!(true));
+	assert_eq!(metadata["patEnabled"], json!(true));
+	assert_eq!(metadata["endpoint"], "https://app.openbudget.app/mcp");
+	assert_eq!(metadata["levels"].as_array().unwrap().len(), 3);
+}
+
+#[tokio::test]
 async fn tokens_are_checked_with_the_gateway() {
 	let gateway = Arc::new(FakeGateway::default());
 	let router = app(gateway.clone(), &[]);
