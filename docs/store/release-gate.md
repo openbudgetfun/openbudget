@@ -36,6 +36,22 @@ signed rebuild still requires the current main release. Android dispatch remains
 The release pull request also reports [store signing readiness](signing-readiness.md), which
 checks that each enabled signing environment has its token before the release merges.
 
+## Command-line downloads
+
+After a successful release run, [`cli-downloads`](../../.github/workflows/cli-downloads.yml)
+authenticates the same commit with `release-gate.sh cli`, builds `openbudget` for each platform
+through [`cli-build`](../../.github/workflows/cli-build.yml), attests the archives and attaches them
+with [`attach-cli.sh`](../../scripts/attach-cli.sh). Only its last job can write to the release.
+
+Rerun the failed jobs after a transient failure. The upload continues with the files that are missing
+and stops if an attached file differs, so a fresh build cannot replace one people may already have.
+To build an existing release, run the workflow on `main` with its tag. Releases from before the
+command line was added are refused. If releases are made immutable in the repository settings, files
+can no longer be added after publication and this workflow has to run before it.
+
+The attestation names the workflow's own commit on `main`, which can be newer than the release.
+The commit that was built is in the run's title or its preflight job.
+
 ## Approved store plans
 
 **Keep review disabled until onboarding is complete.** Each destination needs a

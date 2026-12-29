@@ -330,6 +330,9 @@ jobs:
             --features openbudget-intake/live-eval -- --include-ignored
           ./target/debug/intake-eval --validate
 
+      - name: test the command line against the backend
+        run: cargo test --locked -p openbudget-cli
+
       - name: rehearse native history recovery on disposable PostgreSQL
         run: |
           python3 -m venv "$RUNNER_TEMP/history-venv"
