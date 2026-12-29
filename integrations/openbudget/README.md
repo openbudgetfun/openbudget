@@ -3,7 +3,7 @@
 Use your [OpenBudget](https://openbudget.app) envelope budget from the AI app
 you already pay for. This plugin connects Claude, ChatGPT, Codex, Gemini CLI
 and other MCP clients to OpenBudget's MCP server at
-`https://app.openbudget.app/mcp`, and teaches the model to answer the way
+`https://openbudget.fun/mcp`, and teaches the model to answer the way
 OpenBudget's own Money guide does: facts only from your data, rules only from
 checked knowledge cards, and no picking of products or investments.
 
@@ -33,7 +33,8 @@ disconnect at any time under **Settings → AI apps** in OpenBudget.
 
 `SKILL.md`, `GEMINI.md` and `TOOLS.md` are generated from the Rust MCP catalog
 (`openbudget_kit_backend/src/mcp/catalog.json`) by
-`scripts/generate-integrations.py`, so the plugin always matches the server.
+`scripts/generate-integrations.py`, so the plugin always matches the server. The
+script also fills in the server address in the other files.
 
 ## Privacy and safety
 

@@ -4,6 +4,7 @@
     "name": "openbudget",
     "title": "OpenBudget",
     "version": "2.0.0",
+    "url": "https://openbudget.fun/mcp",
     "websiteUrl": "https://github.com/openbudgetfun/openbudget"
   },
   "instructions": {
