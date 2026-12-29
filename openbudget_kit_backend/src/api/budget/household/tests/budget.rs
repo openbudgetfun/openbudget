@@ -186,6 +186,7 @@ async fn seed(
 		sales_tax_minor: None,
 		memo: None,
 		sort_order: 0,
+		filing: None,
 	}
 	.insert(&book.state.db)
 	.await
@@ -972,6 +973,7 @@ async fn given_a_split_posted_beside_a_plan_write_when_the_write_returns_its_vie
 						sales_tax_minor: None,
 						memo: None,
 						sort_order: index as i32,
+						filing: None,
 					}
 					.insert(tx)
 					.await?;

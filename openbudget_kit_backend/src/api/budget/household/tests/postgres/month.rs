@@ -46,6 +46,7 @@ async fn seed(tx: &Tx, account: &Account, on: Timestamp, amount: i64, envelope: 
 		sales_tax_minor: None,
 		memo: None,
 		sort_order: 0,
+		filing: None,
 	}
 	.insert(tx)
 	.await

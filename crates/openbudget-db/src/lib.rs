@@ -74,7 +74,7 @@ pub static MIGRATIONS: &[leptoskit_db::Migration] = leptoskit_db::migrations!(".
 /// moves this to its own `schema.json`; a test checks it is the last one.
 #[cfg(feature = "postgres")]
 const STARTUP_CHECKPOINT: &str =
-	include_str!("../../../migrations/20261229T175724_monzo_connection/schema.json");
+	include_str!("../../../migrations/20261229T213000_transaction_line_filing/schema.json");
 
 /// Use Kit's transactional migration history on PostgreSQL. A repeat of the
 /// initial DDL would recreate sequences, foreign keys and constraint triggers.
@@ -105,9 +105,10 @@ pub async fn ensure_schema(db: &Db) -> Result<(), OpenBudgetDbError> {
 }
 
 /// Columns added to tables a SQLite file may already have.
-const SQLITE_COLUMNS: [(&str, &str, &str); 2] = [
+const SQLITE_COLUMNS: [(&str, &str, &str); 3] = [
 	("entity", "tax_country_known", "INTEGER NOT NULL DEFAULT 0"),
 	("tax_profile", "country_code", "TEXT"),
+	("transaction_line", "filing", "TEXT"),
 ];
 
 /// Brings a SQLite file an earlier release made up to this schema. The DDL

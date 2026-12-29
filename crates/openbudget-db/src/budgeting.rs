@@ -668,7 +668,19 @@ pub struct TransactionLine {
 	pub memo: Option<String>,
 	#[db(default = 0)]
 	pub sort_order: i32,
+	/// How OpenBudget chose the envelope: `rule`, `history`, or `undone` once
+	/// the person took that back. Empty when the person chose it themselves. An
+	/// edit writes new lines, so a line they file themselves never carries it.
+	pub filing: Option<String>,
 }
+
+/// `filing`: the payee's rule named the envelope.
+pub const BY_RULE: &str = "rule";
+/// `filing`: the person always filed this payee there.
+pub const BY_HISTORY: &str = "history";
+/// `filing`: it was filed automatically and the person took it out again,
+/// so it waits for them and is never filed automatically a second time.
+pub const TAKEN_BACK: &str = "undone";
 
 /// Pair linking the outgoing and incoming legs of an account-to-account transfer.
 #[table(name = "transfer")]

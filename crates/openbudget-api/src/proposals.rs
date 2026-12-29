@@ -14,6 +14,7 @@ pub enum AgentProposalKind {
 	RememberPreference,
 	SetGoal,
 	SetSpendingCutTarget,
+	FilePayments,
 	/// A kind this client does not know yet. The proposal still lists and
 	/// can be dismissed, and one unknown row never fails a whole list or turn.
 	#[serde(other)]
@@ -59,6 +60,7 @@ pub enum AgentProposalPayload {
 	RememberPreference(ProposalRememberPreference),
 	SetGoal(ProposalSetGoal),
 	SetSpendingCutTarget(ProposalSetSpendingCutTarget),
+	FilePayments(ProposalFilePayments),
 }
 
 /// Something the person said matters to them, to keep once they apply it.
@@ -102,6 +104,22 @@ pub struct ProposalSetSpendingCutTarget {
 	pub reset_baseline: Option<bool>,
 	#[serde(default)]
 	pub note: Option<String>,
+}
+
+/// Payments to one payee to put in an envelope once the person applies it.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProposalFilePayments {
+	/// Whom they were paid to, or what they say when there is no payee.
+	pub name: String,
+	pub envelope_id: String,
+	pub envelope_name: String,
+	pub count: i64,
+	/// Whether later payments to the payee go there by themselves.
+	#[serde(default)]
+	pub remember: bool,
+	#[serde(default)]
+	pub reason: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -155,6 +173,9 @@ impl AgentProposal {
 				.map(|wrapped| AgentProposalPayload::SetGoal(wrapped.request)),
 			AgentProposalKind::SetSpendingCutTarget => {
 				serde_json::from_str(payload).map(AgentProposalPayload::SetSpendingCutTarget)
+			}
+			AgentProposalKind::FilePayments => {
+				serde_json::from_str(payload).map(AgentProposalPayload::FilePayments)
 			}
 			AgentProposalKind::Unknown => return Err(Error::InvalidPayload),
 		}
@@ -249,6 +270,22 @@ mod tests {
 		assert_eq!(target.baseline_window_days, Some(90));
 		assert_eq!(target.reset_baseline, Some(true));
 		assert_eq!(target.note.as_deref(), Some("Trim subscriptions"));
+	}
+
+	#[test]
+	fn reads_a_proposal_to_file_payments() {
+		let proposal: AgentProposal = serde_json::from_value(serde_json::json!({
+			"id": "p4", "userId": "u", "entityId": "e", "kind": "filePayments",
+			"payloadJson": "{\"entityId\":\"e\",\"payeeId\":\"t\",\"envelopeId\":\"g\",\"envelopeName\":\"Groceries\",\"name\":\"TESCO\",\"count\":14,\"remember\":true,\"asOf\":\"2026-12-29T10:00:00Z\",\"reason\":\"You buy food there\"}",
+			"summary": "Put 14 payments to TESCO in Groceries, and later ones too.", "status": "pending"
+		}))
+		.unwrap();
+		let Ok(AgentProposalPayload::FilePayments(filing)) = proposal.payload() else {
+			panic!("not payments to file");
+		};
+		assert_eq!((filing.name.as_str(), filing.count), ("TESCO", 14));
+		assert_eq!(filing.envelope_name, "Groceries");
+		assert!(filing.remember);
 	}
 
 	#[test]

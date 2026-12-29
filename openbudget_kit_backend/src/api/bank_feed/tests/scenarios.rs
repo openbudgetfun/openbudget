@@ -1,5 +1,6 @@
 //! What must hold whatever a bank says.
 
+pub(super) use super::sorting::*;
 use super::*;
 
 /// An account with nothing in it holds what the bank says it holds, with

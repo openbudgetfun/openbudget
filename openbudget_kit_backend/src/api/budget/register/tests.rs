@@ -476,6 +476,7 @@ fn coded(n: i64, env: Id<Envelope>) -> Value {
 }
 mod payee;
 mod reconcile;
+mod sorting;
 mod transaction_import;
 mod transaction_service;
 fn zero_sum(v: &Value) {

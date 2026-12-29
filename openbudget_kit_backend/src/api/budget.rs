@@ -227,6 +227,9 @@ pub struct TransactionLineWire {
 	pub sales_tax_minor: Option<i64>,
 	pub memo: Option<String>,
 	pub sort_order: i32,
+	/// How OpenBudget chose the envelope, when the person did not.
+	#[serde(skip_serializing_if = "Option::is_none")]
+	pub filing: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -425,6 +428,7 @@ pub fn transaction_line_json(l: &TransactionLine) -> TransactionLineWire {
 		sales_tax_minor: l.sales_tax_minor,
 		memo: l.memo.clone(),
 		sort_order: l.sort_order,
+		filing: l.filing.clone(),
 	}
 }
 

@@ -1030,6 +1030,87 @@ async fn mcp_apply_proposal_moves_money_through_the_plan_writer_body() {
 }
 
 #[test]
+fn mcp_files_payments_only_at_the_level_that_may() {
+	big_stack(mcp_files_payments_only_at_the_level_that_may_body);
+}
+
+/// An app reads the list to sort, suggests an envelope or files into it, each
+/// at its own access level, and a suggestion files only what was there when it
+/// was made.
+async fn mcp_files_payments_only_at_the_level_that_may_body() {
+	use crate::mcp::AccessLevel;
+	let w = world().await;
+	let eid = &w.alice.entity;
+	let token = &w.alice.token;
+	let food = envelope(&w, "Food").await;
+	let bought = async |minor: i64| {
+		let made = called(
+			&w,
+			token,
+			"create_transaction",
+			json!({"accountId":w.alices.account,"date":"2026-03-10","amountMinor":minor,"payeeName":"Corner Market"}),
+		)
+		.await;
+		created_id(&made)
+	};
+	let first = bought(-400).await;
+	let second = bought(-600).await;
+	let list = called(&w, token, "list_unsorted", json!({"entityId":eid})).await;
+	let group = list["items"]
+		.as_array()
+		.unwrap()
+		.iter()
+		.find(|item| item["name"] == "Corner Market")
+		.unwrap()
+		.clone();
+	assert_eq!(group["count"], 2);
+	assert_eq!(group["totals"][0]["amountMinor"], -1000);
+	let filing = json!({"entityId":eid,"payeeId":group["payeeId"],"envelopeId":food});
+	let mut suggestion = filing.clone();
+	suggestion["reason"] = json!("Food shopping");
+	suggestion["remember"] = json!(true);
+
+	// Each level does what it says and no more, and another person nothing.
+	let user = uuid(&w.alice.user);
+	for (level, name, args) in [
+		(AccessLevel::Read, "propose_file_payments", &suggestion),
+		(AccessLevel::Read, "file_payments", &filing),
+		(AccessLevel::Propose, "file_payments", &filing),
+	] {
+		let before = snapshot(&w.db).await;
+		let answer = Box::pin(crate::mcp::native::run_native_tool(&w.state, user, level, None, name, args.clone())).await;
+		assert!(answer.is_err(), "{name}");
+		assert_eq!(snapshot(&w.db).await, before, "{name} wrote rows");
+	}
+	for (name, args) in [
+		("list_unsorted", &json!({"entityId":eid})),
+		("propose_file_payments", &suggestion),
+		("file_payments", &filing),
+	] {
+		refused_without_writes(&w, &w.bob.token, name, args.clone()).await;
+	}
+
+	// Suggesting files nothing; saying yes files those two and remembers.
+	let proposed = called(&w, token, "propose_file_payments", suggestion).await;
+	assert_eq!(proposed["summary"], "Put 2 payments to Corner Market in Food, and later ones too.");
+	let envelope_of = async |id: &str| {
+		called(&w, token, "get_transaction", json!({"transactionId":id})).await["lines"][0]["envelopeId"].clone()
+	};
+	assert!(envelope_of(&first).await.is_null());
+	let late = bought(-700).await;
+	called(&w, token, "apply_proposal", json!({"proposalId":proposed["proposalId"]})).await;
+	assert_eq!(envelope_of(&first).await, food.as_str());
+	assert_eq!(envelope_of(&second).await, food.as_str());
+	assert!(envelope_of(&late).await.is_null(), "it arrived after the suggestion");
+	assert_eq!(envelope_of(&bought(-800).await).await, food.as_str(), "the payee is remembered");
+
+	let filed = called(&w, token, "file_payments", filing.clone()).await;
+	assert_eq!(filed["filedCount"], 1);
+	assert_eq!(envelope_of(&late).await, food.as_str());
+	assert_eq!(called(&w, token, "file_payments", filing).await["filedCount"], 0);
+}
+
+#[test]
 fn mcp_dismiss_proposal_leaves_a_resolved_proposal_alone() {
 	big_stack(mcp_dismiss_proposal_leaves_a_resolved_proposal_alone_body);
 }

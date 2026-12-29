@@ -261,6 +261,7 @@ impl Book {
 					sales_tax_minor: None,
 					memo: None,
 					sort_order: 0,
+					filing: None,
 				}
 				.insert(b.db())
 				.await

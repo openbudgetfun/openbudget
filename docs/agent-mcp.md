@@ -155,7 +155,7 @@ The server is stateless and speaks two eras of MCP on the same URL:
 - `2025-11-25`, `2025-06-18`, `2025-03-26` and `2024-11-05`: `initialize`
   negotiates the version as before.
 
-The catalog defines 74 tools, 7 prompts (`money_guide`, `monthly_check_in`,
+The catalog defines 77 tools, 7 prompts (`money_guide`, `monthly_check_in`,
 `cut_spending`, `record_spending`, `tidy_transactions`, `debt_overview`,
 `tax_year_check`) and 64 embedded resources: the Money guide rules
 (`openbudget://guide/rules`), the never-suggest list and every knowledge card

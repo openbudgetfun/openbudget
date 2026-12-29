@@ -1512,6 +1512,76 @@
       "level": "read"
     },
     {
+      "name": "propose_file_payments",
+      "title": "Suggest an envelope for payments",
+      "description": "Propose putting one payee's payments from list_unsorted in an envelope. This does not file anything; the user applies the proposal.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "entityId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The budget the payments are in."
+          },
+          "payeeId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The payee, from list_unsorted."
+          },
+          "description": {
+            "type": "string",
+            "description": "For a group with no payee: its description, exactly as list_unsorted gives it."
+          },
+          "envelopeId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The envelope to put them in."
+          },
+          "transactionIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "minItems": 1,
+            "maxItems": 200,
+            "description": "Only these of the group's payments. Omit for all of them."
+          },
+          "remember": {
+            "type": "boolean",
+            "description": "Also make this the payee's rule, so later payments go there by themselves. Only with payeeId, and only when the person wants it."
+          },
+          "reason": {
+            "type": "string",
+            "description": "Why they belong there, in one sentence."
+          }
+        },
+        "required": [
+          "entityId",
+          "envelopeId",
+          "reason"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Suggest an envelope for payments",
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      },
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "openbudget.read",
+            "openbudget.propose"
+          ]
+        }
+      ],
+      "level": "propose"
+    },
+    {
       "name": "propose_move_money",
       "title": "Suggest moving money",
       "description": "Propose moving money between two envelopes in one month. This does not move anything; the user applies the proposal. Amounts are in the entity base-currency minor units.",
@@ -1802,6 +1872,51 @@
       },
       "annotations": {
         "title": "List payees",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "openbudget.read"
+          ]
+        }
+      ],
+      "level": "read"
+    },
+    {
+      "name": "list_unsorted",
+      "title": "List payments to sort",
+      "description": "List the payments with no envelope across every account of a budget, grouped by payee, the most first. Each group has its count, its total per account currency, up to three of its payments and, when there is something to go on, a suggested envelope with the reason. Payments from before an account's opening balance are included: sorting them changes no balance and no plan. Reconciled and split payments are only counted.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "entityId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The budget to read."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "description": "How many payees to return. Defaults to 20."
+          },
+          "cursor": {
+            "type": "string",
+            "description": "nextCursor from the page before."
+          }
+        },
+        "required": [
+          "entityId"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "List payments to sort",
         "readOnlyHint": true,
         "destructiveHint": false,
         "idempotentHint": true,
@@ -2314,6 +2429,76 @@
         "title": "Delete a transaction",
         "readOnlyHint": false,
         "destructiveHint": true,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "openbudget.read",
+            "openbudget.propose",
+            "openbudget.write"
+          ]
+        }
+      ],
+      "level": "write"
+    },
+    {
+      "name": "file_payments",
+      "title": "File payments",
+      "description": "Put one payee's payments from list_unsorted in an envelope. Payments that already have one, and split, transferred, reconciled or locked ones, stay as they are.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "entityId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The budget the payments are in."
+          },
+          "payeeId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The payee, from list_unsorted."
+          },
+          "description": {
+            "type": "string",
+            "description": "For a group with no payee: its description, exactly as list_unsorted gives it."
+          },
+          "envelopeId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The envelope to put them in."
+          },
+          "transactionIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "minItems": 1,
+            "maxItems": 200,
+            "description": "Only these of the group's payments. Omit for all of them."
+          },
+          "remember": {
+            "type": "boolean",
+            "description": "Also make this the payee's rule, so later payments go there by themselves. Only with payeeId, and only when the person wants it."
+          },
+          "asOf": {
+            "type": "string",
+            "description": "asOf from list_unsorted, to leave out payments that arrived after it."
+          }
+        },
+        "required": [
+          "entityId",
+          "envelopeId"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "File payments",
+        "readOnlyHint": false,
+        "destructiveHint": false,
         "idempotentHint": true,
         "openWorldHint": false
       },

@@ -336,6 +336,14 @@ impl Register {
 					.into(),
 			);
 		}
+		if v["filedAutomatically"] == true {
+			q.and(format!(
+				"EXISTS (SELECT 1 FROM transaction_line l WHERE l.transaction_id=t.id \
+				 AND l.envelope_id IS NOT NULL AND l.filing IN ('{}','{}'))",
+				openbudget_db::BY_RULE,
+				openbudget_db::BY_HISTORY,
+			));
+		}
 		if let Some((date, key)) = after {
 			let d = q.arg(openbudget_db::Value::Timestamp(date));
 			let x = q.arg(openbudget_db::Value::Uuid(key.uuid()));
@@ -386,25 +394,25 @@ impl Register {
 
 /// A page query under construction, with placeholders numbered for the
 /// dialect.
-struct Page {
-	sql: String,
-	args: Vec<openbudget_db::Value>,
+pub(super) struct Page {
+	pub(super) sql: String,
+	pub(super) args: Vec<openbudget_db::Value>,
 	sqlite: bool,
 }
 impl Page {
-	fn new(dialect: Dialect) -> Self {
+	pub(super) fn new(dialect: Dialect) -> Self {
 		Self {
 			sql: String::new(),
 			args: vec![],
 			sqlite: dialect == Dialect::Sqlite,
 		}
 	}
-	fn arg(&mut self, value: openbudget_db::Value) -> String {
+	pub(super) fn arg(&mut self, value: openbudget_db::Value) -> String {
 		self.args.push(value);
 		let mark = if self.sqlite { '?' } else { '$' };
 		format!("{mark}{}", self.args.len())
 	}
-	fn and(&mut self, predicate: String) {
+	pub(super) fn and(&mut self, predicate: String) {
 		self.sql.push_str(" AND ");
 		self.sql.push_str(&predicate);
 	}

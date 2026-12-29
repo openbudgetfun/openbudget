@@ -465,6 +465,7 @@ impl Book {
 					sales_tax_minor: spec.sales,
 					memo: spec.memo.map(str::to_owned),
 					sort_order: index as i32,
+					filing: None,
 				}
 				.insert(&self.state.db)
 				.await

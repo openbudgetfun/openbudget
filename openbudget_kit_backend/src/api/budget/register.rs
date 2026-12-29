@@ -5,6 +5,7 @@ pub(in crate::api) mod feed;
 mod fx;
 mod parties;
 mod query;
+mod sorting;
 mod statements;
 #[cfg(test)]
 mod tests;
@@ -464,6 +465,7 @@ impl Register {
 	async fn run(&mut self, endpoint: &str, m: &str, v: &Value) -> Result<Value> {
 		match endpoint {
 			"payee" | "transactionRule" => self.parties(endpoint, m, v).await,
+			"sorting" => self.sorting(m, v).await,
 			_ => match m {
 				"list" | "get" | "findDuplicates" => self.query(m, v).await,
 				"create" | "update" => self.write(m, v).await,
@@ -521,7 +523,7 @@ pub(super) async fn dispatch(
 			"transactionRule",
 			"create" | "update" | "delete" | "list" | "get" | "findMatchingEnvelope" | "upsert"
 				| "suggest"
-		)
+		) | ("sorting", "list" | "file" | "fileKnown" | "undo")
 	) {
 		return Ok(None);
 	}

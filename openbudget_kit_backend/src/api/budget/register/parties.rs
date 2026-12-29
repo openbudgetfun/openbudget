@@ -1,6 +1,6 @@
 use super::*;
-type Pid = Id<Payee>;
-type Env = Id<Envelope>;
+pub(super) type Pid = Id<Payee>;
+pub(super) type Env = Id<Envelope>;
 pub(super) async fn payee(db: &impl Read, k: Pid) -> Result<Payee> {
 	Payee::query()
 		.filter(|p| p.id.eq(k))

@@ -36,11 +36,12 @@ use crate::api::state::envelope_in;
 use crate::api::state::parse_id;
 
 /// The tools this module answers, all at the write level.
-pub(super) const TOOLS: [&str; 22] = [
+pub(super) const TOOLS: [&str; 23] = [
 	"create_transaction",
 	"update_transaction",
 	"set_transaction_status",
 	"delete_transaction",
+	"file_payments",
 	"create_transfer",
 	"create_account",
 	"update_account",
@@ -268,6 +269,16 @@ pub(super) async fn run(state: &BackendState, user: Id<AuthAccount>, name: &str,
 			let id = args.get("transactionId").cloned().unwrap_or(Value::Null);
 			register("delete", json!({ "transactionId": id })).await?;
 			Ok(json!({ "ok": true, "deleted": true, "summaryText": "Deleted transaction." }))
+		}
+
+		"file_payments" => {
+			let input = pick(
+				args,
+				&["entityId", "payeeId", "description", "envelopeId", "transactionIds", "asOf", "remember"],
+			);
+			let filed = Box::pin(register_call(state, user, "sorting", "file", &Value::Object(input))).await?;
+			let summary = format!("Filed {} payment(s).", filed["filedCount"]);
+			Ok(with_summary(filed, summary))
 		}
 
 		"create_transfer" => {

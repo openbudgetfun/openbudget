@@ -841,6 +841,16 @@ async fn fixtures(world: &World, token: &str, entity: Id<Entity>, tag: &str) -> 
 		.unwrap()
 		.map(|l| json!(l.id.to_string()))
 		.unwrap();
+	make(
+		"create_transaction",
+		json!({"accountId": account, "date": today.to_string(), "amountMinor": -321, "payeeName": format!("Shop {tag}")}),
+	)
+	.await;
+	let payee = openbudget_db::Payee::query()
+		.filter(|p| p.entity_id.eq(entity) & p.name.eq(format!("Shop {tag}")))
+		.one(&world.state.db)
+		.await
+		.unwrap();
 	let goal = make(
 		"set_envelope_goal",
 		json!({"envelopeId": envelope2, "kind": "targetBalance", "amountMinor": 5000}),
@@ -867,6 +877,7 @@ async fn fixtures(world: &World, token: &str, entity: Id<Entity>, tag: &str) -> 
 		("envelope2", envelope2),
 		("transaction", transaction),
 		("line", line),
+		("payee", json!(payee.id.to_string())),
 		("goal", goal),
 		("recurring", recurring),
 		("proposal", proposal),
@@ -962,6 +973,12 @@ fn tool_arguments() -> std::collections::BTreeMap<&'static str, Value> {
 		("get_account", json!({"accountId": "{account}"})),
 		("list_categories", json!({"entityId": "{entity}"})),
 		("list_payees", json!({"entityId": "{entity}"})),
+		("list_unsorted", json!({"entityId": "{entity}"})),
+		(
+			"propose_file_payments",
+			json!({"entityId": "{entity}", "payeeId": "{payee}", "envelopeId": "{envelope}", "reason": "Food"}),
+		),
+		("file_payments", json!({"entityId": "{entity}", "payeeId": "{payee}", "envelopeId": "{envelope}"})),
 		("get_transaction", json!({"transactionId": "{transaction}"})),
 		("list_goals", json!({"entityId": "{entity}"})),
 		("list_recurring", json!({"entityId": "{entity}"})),

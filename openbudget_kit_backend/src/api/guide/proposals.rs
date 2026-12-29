@@ -179,6 +179,7 @@ pub async fn apply(state: &BackendState, user_id: Id<AuthAccount>, id: Id<AgentP
 	}
 	match proposal.kind.as_str() {
 		"moveMoney" => apply_move_money(state, user_id, &entity, &proposal, &payload).await,
+		"filePayments" => apply_file_payments(state, user_id, &entity, &proposal, &payload).await,
 		other => Err(ApiError::validation(format!("Unsupported proposal kind: {other}"))),
 	}
 }
@@ -273,6 +274,36 @@ async fn apply_move_money(
 	claim(&tx, proposal.id).await?;
 	tx.commit().await?;
 	if let Err(error) = Box::pin(crate::api::budget::household_call(state, user_id, "budget", "moveMoney", &input)).await {
+		unclaim(state, proposal.id).await;
+		return Err(error);
+	}
+	require_owned(state, user_id, proposal.id).await
+}
+
+/// Files the payments through the register, as the person's own press on the
+/// list to sort does: it locks the book, rechecks the role, and leaves what
+/// has been filed, split or reconciled since. The register opens its own
+/// transaction, so the proposal is claimed first and handed back as pending
+/// if the register refuses.
+async fn apply_file_payments(
+	state: &BackendState,
+	user_id: Id<AuthAccount>,
+	entity: &Entity,
+	proposal: &AgentProposal,
+	payload: &Map<String, Value>,
+) -> Result<AgentProposal, ApiError> {
+	// The list the person was asked about ends at this moment.
+	required_string(payload, "asOf")?;
+	let mut input = json!({"entityId": entity.id.to_string()});
+	for key in ["payeeId", "description", "envelopeId", "transactionIds", "asOf", "remember"] {
+		if let Some(value) = payload.get(key) {
+			input[key] = value.clone();
+		}
+	}
+	let tx = state.db.begin().await?;
+	claim(&tx, proposal.id).await?;
+	tx.commit().await?;
+	if let Err(error) = Box::pin(crate::api::budget::register_call(state, user_id, "sorting", "file", &input)).await {
 		unclaim(state, proposal.id).await;
 		return Err(error);
 	}
