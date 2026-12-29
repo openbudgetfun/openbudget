@@ -83,7 +83,8 @@ use crate::background::Report;
 use crate::secret_box;
 
 pub(crate) use self::leave::after_commit;
-pub(crate) use self::leave::enqueue;
+pub(crate) use self::leave::enqueue_budget;
+pub(crate) use self::leave::enqueue_person;
 
 type Result<T> = std::result::Result<T, ApiError>;
 type Day = DateTime<Utc>;
@@ -132,6 +133,9 @@ const NOT_CONFIDENTIAL: &str = "Monzo gave access that ends in a few hours. Set 
 	Confidential at developers.monzo.com, then connect again.";
 const SPENT: &str = "This Monzo sign-in is no longer valid. Start again from OpenBudget.";
 const RECONNECT: &str = "Reconnect Monzo to update this account.";
+const ANOTHER: &str = "This Monzo is still connected through the client it has. Disconnect it, then connect with the \
+	other one. Everything it brought stays.";
+const FINISHING: &str = "A sign-in to Monzo is being finished. Try again in a moment.";
 
 fn invalid(message: impl Into<String>) -> ApiError {
 	ApiError::validation(message)
@@ -242,7 +246,9 @@ fn back(state: &BackendState) -> String {
 
 /// Keeps the person's client and answers where they sign in. With a
 /// `connectionId` it is for connecting that one again, with the client it
-/// has unless another is given.
+/// has unless another is given. While it still has tokens it takes no other:
+/// they only work with the client they were given to, so a mistyped one, or a
+/// sign-in nobody finishes, would end a link that works.
 async fn start(state: &BackendState, user: User, args: &Value) -> Result<Value> {
 	let entity = id::<Entity>(args, "entityId")?;
 	let (entity, _) = state
@@ -291,7 +297,19 @@ async fn start(state: &BackendState, user: User, args: &Value) -> Result<Value> 
 		None => here,
 	};
 	let given = word(args, "clientId").zip(word(args, "clientSecret"));
-	let sealed = match (given, current) {
+	let kept = |row: &MonzoConnection| secret_box::Sealed {
+		ciphertext: row.client_ciphertext.clone(),
+		nonce: row.client_nonce.clone(),
+	};
+	let (sealed, replaces) = match (given, current) {
+		(Some((client, secret)), Some(row)) if row.tokens_ciphertext.is_some() => {
+			let same = held::unseal(&row.client_ciphertext, &row.client_nonce, &config.key)
+				.is_ok_and(|has| has == (client.to_owned(), secret.to_owned()));
+			if !same {
+				return Err(invalid(ANOTHER));
+			}
+			(kept(row), false)
+		}
 		(Some((client, secret)), _) => {
 			for other in mine
 				.iter()
@@ -307,13 +325,11 @@ async fn start(state: &BackendState, user: User, args: &Value) -> Result<Value> 
 					));
 				}
 			}
-			held::seal(&(client.to_owned(), secret.to_owned()), &config.key)?
+			let sealed = held::seal(&(client.to_owned(), secret.to_owned()), &config.key)?;
+			(sealed, true)
 		}
 		(None, Some(row)) if args["clientId"].is_null() && args["clientSecret"].is_null() => {
-			secret_box::Sealed {
-				ciphertext: row.client_ciphertext.clone(),
-				nonce: row.client_nonce.clone(),
-			}
+			(kept(row), false)
 		}
 		_ => {
 			return Err(invalid(
@@ -326,15 +342,25 @@ async fn start(state: &BackendState, user: User, args: &Value) -> Result<Value> 
 	let address = config.sign_in(&client, &back(state), &secret)?;
 	let connection = if let Some(row) = current {
 		// Only these: a read may be going on with the tokens it has.
-		MonzoConnection::update()
+		let mut to = MonzoConnection::update()
 			.filter(|c| c.id.eq(row.id))
-			.set(|c| c.client_ciphertext, sealed.ciphertext)
-			.set(|c| c.client_nonce, sealed.nonce)
 			.set(|c| c.sign_in_hash, Some(digest(&secret)))
 			.set(|c| c.sign_in_until, Some(until))
-			.set(|c| c.account_id, account)
-			.run(&state.db)
-			.await?;
+			.set(|c| c.account_id, account);
+		if replaces {
+			// Not one a sign-in is being finished with, or just was.
+			let now = leptoskit_db::now();
+			to = to
+				.filter(|c| {
+					c.tokens_ciphertext.is_null()
+						& (c.lease_until.is_null() | c.lease_until.lt(Some(now)))
+				})
+				.set(|c| c.client_ciphertext, sealed.ciphertext)
+				.set(|c| c.client_nonce, sealed.nonce);
+		}
+		if to.run(&state.db).await? == 0 {
+			return Err(invalid(FINISHING));
+		}
 		row.id
 	} else {
 		NewMonzoConnection {
@@ -650,6 +676,7 @@ async fn upkeep(state: &BackendState, now: Now) -> Outcome {
 	const DOWN: &str = "database unavailable";
 	let mut report = Report::default();
 	leave::give_up(state, now).await.map_err(|_| DOWN)?;
+	leave::sweep(state).await.map_err(|_| DOWN)?;
 	MonzoConnection::query()
 		.filter(|c| c.status.eq(NEW.to_owned()) & c.updated_at.lt(now - UNFINISHED))
 		.delete(&state.db)

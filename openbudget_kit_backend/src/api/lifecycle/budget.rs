@@ -67,7 +67,7 @@ pub(crate) async fn erase_budget(tx: &Tx, budget: Id<Entity>) -> Result<BudgetEr
 	// after it commits: a rolled-back deletion never breaks a bank link.
 	let connections = Links {
 		plaid: crate::plaid::items_for_budgets(tx, &[budget]).await?,
-		monzo: crate::monzo::enqueue(tx, &[budget], None).await?,
+		monzo: crate::monzo::enqueue_budget(tx, budget).await?,
 	};
 
 	let mut files = 0;

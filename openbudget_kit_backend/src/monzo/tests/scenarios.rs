@@ -1212,6 +1212,176 @@ pub(super) async fn a_person_who_leaves_a_budget_takes_their_monzo(h: Home) {
 	);
 }
 
+pub(super) async fn deleting_an_account_ends_the_monzo_in_its_own_budget(h: Home) {
+	h.monzo.set(|bank| bank.says(paid("tx_a", 1, -500, "Cafe")));
+	let id = h.link(None).await;
+	h.does("settings", "deleteAccount", json!({})).await;
+	assert!(h.row(id).await.is_none());
+	assert!(
+		!Entity::query()
+			.filter(|e| e.id.eq(h.entity))
+			.exists(&h.state.db)
+			.await
+			.unwrap()
+	);
+	h.monzo.set(|bank| {
+		assert_eq!((bank.access.clone(), bank.refresh.clone()), (None, None));
+		assert_eq!(bank.logged_out.len(), 1);
+	});
+	assert_eq!(
+		openbudget_db::ObjectBlob::query()
+			.count(&h.state.db)
+			.await
+			.unwrap(),
+		0
+	);
+}
+
+pub(super) async fn a_person_who_left_leaves_no_client_behind(h: Home) {
+	let host = person(&h.state, &h.friend).await;
+	// Without Monzo's settings nothing can be read, only let go of.
+	let off =
+		BackendState::new_with_providers(h.state.db.clone(), ORIGIN, b"synthetic", None, |_| None)
+			.unwrap();
+	let queued = async || {
+		openbudget_db::ObjectBlob::query()
+			.count(&h.state.db)
+			.await
+			.unwrap()
+	};
+
+	for (what, server) in [
+		("ended", &h.state),
+		("archived", &h.state),
+		("not offered", &off),
+	] {
+		let shared = budget(&h.state, host.user).await;
+		let membership = NewEntityMember {
+			entity_id: shared,
+			user_id: h.me.user,
+			role: "editor".into(),
+			invited_by_id: Some(host.user),
+		}
+		.insert(&h.state.db)
+		.await
+		.unwrap();
+		let mut args = h.client();
+		args["entityId"] = json!(shared);
+		let id = h.sign_in(args).await;
+		h.monzo.set(|bank| bank.approved = true);
+		assert_eq!(h.read(id).await, Read::Done, "{what}");
+		match what {
+			"ended" => {
+				h.monzo
+					.set(|bank| (bank.access, bank.refresh) = (None, None));
+				assert_eq!(h.read(id).await, Read::Ended);
+			}
+			"archived" => {
+				h.route(&host, "entity", "archive", json!({"entityId": shared}))
+					.await
+					.unwrap();
+			}
+			_ => {}
+		}
+		// While they can still edit the budget it is theirs to keep there.
+		upkeep(server, leptoskit_db::now()).await.unwrap();
+		assert!(h.row(id).await.is_some(), "{what}");
+
+		membership.destroy(&h.state.db).await.unwrap();
+		upkeep(server, leptoskit_db::now()).await.unwrap();
+		assert!(h.row(id).await.is_none(), "{what}");
+		// The logout waits for the settings to come back.
+		assert_eq!(queued().await, u64::from(what == "not offered"), "{what}");
+		upkeep(&h.state, leptoskit_db::now()).await.unwrap();
+		assert_eq!(queued().await, 0, "{what}");
+		h.monzo
+			.set(|bank| assert!(bank.access.is_none() && bank.refresh.is_none(), "{what}"));
+	}
+}
+
+pub(super) async fn another_client_never_breaks_a_link_that_works(h: Home) {
+	h.monzo.set(|bank| bank.says(paid("tx_a", 1, -500, "Cafe")));
+	let id = h.link(None).await;
+	let again = |client: &str, secret: &str| json!({"entityId": h.entity, "connectionId": id, "clientId": client, "clientSecret": secret});
+	for (client, secret) in [
+		("oauth2client_another", fake::SECRET),
+		(fake::CLIENT, "mistyped"),
+	] {
+		let error = h.ask("start", again(client, secret)).await.unwrap_err();
+		assert_eq!(error.message, ANOTHER);
+	}
+	// The link goes on, and can still renew its access.
+	h.edit(id, |row| row.access_until = Some(leptoskit_db::now()))
+		.await;
+	h.monzo.set(|bank| bank.says(paid("tx_b", 0, -600, "Shop")));
+	assert_eq!(h.read(id).await, Read::Done);
+	assert_eq!(h.brought().await, ["tx_a", "tx_b"]);
+	// The same client is no change.
+	h.ok("start", again(fake::CLIENT, fake::SECRET)).await;
+
+	// One that has ended has nothing to break, however often it is mistyped.
+	h.monzo
+		.set(|bank| (bank.access, bank.refresh) = (None, None));
+	assert_eq!(h.read(id).await, Read::Ended);
+	let started = h.ok("start", again(fake::CLIENT, "mistyped")).await;
+	let (state, code) = h.monzo.sign_in(started["url"].as_str().unwrap());
+	h.ask("complete", json!({"state": state, "code": code}))
+		.await
+		.unwrap_err();
+	// Nor is one replaced while a sign-in is being finished with it.
+	h.edit(id, |row| {
+		row.lease = Some(Uuid::new_v4());
+		row.lease_until = Some(leptoskit_db::now() + chrono::Duration::minutes(1));
+	})
+	.await;
+	let error = h
+		.ask("start", again(fake::CLIENT, fake::SECRET))
+		.await
+		.unwrap_err();
+	assert_eq!(error.message, FINISHING);
+	h.edit(id, |row| (row.lease, row.lease_until) = (None, None))
+		.await;
+	h.sign_in(again(fake::CLIENT, fake::SECRET)).await;
+	h.monzo.set(|bank| bank.approved = true);
+	assert_eq!(h.read(id).await, Read::Done);
+}
+
+pub(super) async fn a_server_with_the_wrong_key_rests_between_tries(h: Home) {
+	h.monzo.set(|bank| bank.says(paid("tx_a", 1, -500, "Cafe")));
+	let id = h.link(None).await;
+	let monzo = h.monzo.address.clone();
+	let allowed = crate::mail::reminders::recipient(&h.state.db, h.me.user)
+		.await
+		.unwrap();
+	let wrong = BackendState::new_with_providers(
+		h.state.db.clone(),
+		ORIGIN,
+		b"synthetic",
+		None,
+		move |name| match name {
+			"MONZO_ALLOWED_EMAILS" => Some(allowed.clone()),
+			"MONZO_TOKEN_ENCRYPTION_KEY" => {
+				Some("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=".into())
+			}
+			"MONZO_BASE_URL" | "MONZO_AUTH_URL" => Some(monzo.clone()),
+			_ => None,
+		},
+	)
+	.unwrap();
+	h.edit(id, |row| row.asked_at = Some(leptoskit_db::now()))
+		.await;
+	h.monzo.asked();
+	for failed in [1, 0] {
+		let report = upkeep(&wrong, leptoskit_db::now()).await.unwrap();
+		assert_eq!((report.done, report.failed), (0, failed));
+	}
+	assert!(h.monzo.asked().is_empty());
+	assert!(h.row(id).await.unwrap().failing);
+	// They are kept, and the right key still opens them.
+	assert_eq!(h.read(id).await, Read::Done);
+	assert!(!h.row(id).await.unwrap().failing);
+}
+
 pub(super) async fn the_schedule_reads_what_is_due(h: Home) {
 	h.monzo.set(|bank| bank.says(paid("tx_a", 1, -500, "Cafe")));
 	let now = leptoskit_db::now();

@@ -377,18 +377,19 @@ async fn erase(tx: &Tx, user: Id<AuthAccount>) -> Result<Erased, Stop> {
 		.run(tx)
 		.await?;
 
-	// A Monzo they linked to someone else's budget is theirs too, and goes
-	// with them; what it brought stays with that budget.
-	let mut connections = super::budget::Links {
-		monzo: crate::monzo::enqueue(tx, &[], Some(user)).await?,
-		..Default::default()
-	};
+	let mut connections = super::budget::Links::default();
 	let mut files = 0;
 	for budget in &budgets {
 		let erased = super::budget::erase_budget(tx, *budget).await?;
 		connections.extend(erased.connections);
 		files += erased.files;
 	}
+	// A Monzo they linked to someone else's budget is theirs too, and goes
+	// with them; what it brought stays with that budget. Those in their own
+	// went with the budgets above.
+	connections
+		.monzo
+		.extend(crate::monzo::enqueue_person(tx, user).await?);
 
 	Ok(Erased {
 		budgets,
