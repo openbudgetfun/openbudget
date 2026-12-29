@@ -14,6 +14,25 @@ It talks to `https://openbudget.fun` unless you name another server with
 `--server` or `OPENBUDGET_SERVER`. After you sign in to another server, that
 one is used until you sign out of it.
 
+## Install
+
+Each [release](https://github.com/openbudgetfun/openbudget/releases) that includes
+the command has these files, with a `.sha256` beside each:
+
+| Computer            | File                                                      |
+| ------------------- | --------------------------------------------------------- |
+| Mac (Apple silicon) | `openbudget-aarch64-apple-darwin-v<version>.tar.gz`       |
+| Linux (x86-64)      | `openbudget-x86_64-unknown-linux-musl-v<version>.tar.gz`  |
+| Linux (ARM)         | `openbudget-aarch64-unknown-linux-musl-v<version>.tar.gz` |
+| Windows (x86-64)    | `openbudget-x86_64-pc-windows-msvc-v<version>.zip`        |
+
+Unpack it and put `openbudget` in a folder on your `PATH`. To check that a file
+was built by this repository:
+
+```sh
+gh attestation verify <file> --repo openbudgetfun/openbudget
+```
+
 ## Sign in
 
 `openbudget login` opens your browser on OpenBudget's connect screen. You
