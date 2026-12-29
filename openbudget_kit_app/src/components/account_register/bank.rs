@@ -202,10 +202,12 @@ pub(super) fn drafting(ctx: &Context) -> bool {
 	match ctx.route.sheet.as_deref() {
 		None | Some(CHOOSE | CONNECT_MONZO | DETAILS) => false,
 		Some("reconcile") => {
-			let id = ctx.route.initial_account_id.as_deref();
+			let Some(id) = ctx.route.initial_account_id.as_deref() else {
+				return true;
+			};
 			!Banks::of(ctx).0.with(|state| {
 				let mut feeds = state.feeds.iter().flatten();
-				feeds.any(|feed| feed.link.is_some() && feed.account_id.as_deref() == id)
+				feeds.any(|feed| feed.link.is_some() && feed.account_id.as_deref() == Some(id))
 			})
 		}
 		Some(_) => true,

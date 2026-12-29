@@ -536,6 +536,11 @@ async fn newer_figures_wait_only_for_a_sheet_with_a_draft() {
 			let mut elsewhere = linked;
 			elsewhere["accountId"] = json!("another");
 			assert!(waits(account().with_sheet("reconcile"), &elsewhere));
+			elsewhere["accountId"] = Value::Null;
+			assert!(waits(
+				Accounts::new("home").with_sheet("reconcile"),
+				&elsewhere
+			));
 		})
 		.await;
 }
