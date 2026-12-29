@@ -335,7 +335,7 @@ async fn a_notice_reminder_goes_once_a_day_from_eight_local_time() {
 		"Pay the reduced amount by Mon 14 Dec 2026: Hackney Council"
 	);
 	assert!(mail.text.contains("Pay the reduced amount in 3 days"));
-	assert!(mail.text.contains("Due now: 35.00 GBP."));
+	assert!(mail.text.contains("Due now: £35.00."));
 	assert!(mail.text.contains("Reference: HK1."));
 	assert!(mail.html.contains("Hackney Council"));
 	assert_eq!(key, &format!("notice-reminder:{}:2026-12-11", n.id));

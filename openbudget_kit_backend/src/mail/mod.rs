@@ -1,5 +1,5 @@
-//! Invoice email rendering and delivery: lays out branded invoices and
-//! payment reminders with `leptoskit_email` and delivers them directly
+//! Email delivery. `openbudget_mail` lays out every email; this sends invoices
+//! and payment reminders directly
 //! in-process (or via the optional signed Standard Webhooks route) through
 //! LeptosKit's `WebhookMailer` shape or SMTP.
 //!
@@ -9,7 +9,6 @@
 
 pub(crate) mod reminders;
 mod senders;
-pub(crate) mod template;
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -27,6 +26,9 @@ use base64::engine::general_purpose::STANDARD;
 use hmac::Hmac;
 use hmac::Mac;
 use hmac::digest::CtOutput;
+use openbudget_mail::Message;
+pub(crate) use openbudget_mail::address::valid_recipient;
+pub(crate) use openbudget_mail::invoice as template;
 use senders::LogSender;
 pub(crate) use senders::Mail;
 #[cfg(test)]
@@ -40,7 +42,37 @@ use senders::SmtpSender;
 use senders::WebhookSender;
 use sha2::Sha256;
 use template::InvoiceEmail;
-pub(crate) use template::valid_recipient;
+
+impl Mail {
+	/// `message`, addressed to `to`.
+	pub(crate) fn new(to: String, message: Message) -> Self {
+		let Message {
+			subject,
+			text,
+			html,
+		} = message;
+		Self {
+			to,
+			reply_to: None,
+			subject,
+			text,
+			html,
+		}
+	}
+
+	/// A checked invoice email, answered to the business that sent it.
+	pub(crate) fn invoice(email: &InvoiceEmail) -> Self {
+		Self {
+			reply_to: email
+				.reply_to
+				.as_deref()
+				.map(str::trim)
+				.filter(|it| !it.is_empty())
+				.map(str::to_owned),
+			..Self::new(email.to.trim().to_owned(), template::render(email))
+		}
+	}
+}
 
 /// Optional webhook endpoint for posting invoice emails.
 pub const INVOICE_MAIL_PATH: &str = "/api/mail/v1/invoices";
@@ -150,22 +182,9 @@ impl InvoiceMail {
 	/// Renders and sends an invoice email directly in-process (zero HTTP hop).
 	pub(crate) async fn send_direct(&self, email: &InvoiceEmail) -> Result<(), String> {
 		email.validate().map_err(|e| e.to_string())?;
-		let (subject, rendered) = template::render(email);
-		let message = Mail {
-			to: email.to.trim().to_owned(),
-			reply_to: email
-				.reply_to
-				.as_deref()
-				.map(str::trim)
-				.filter(|it| !it.is_empty())
-				.map(str::to_owned),
-			subject,
-			text: rendered.text,
-			html: rendered.html,
-		};
 		self.0
 			.mailer
-			.send(message)
+			.send(Mail::invoice(email))
 			.await
 			.map_err(|_| "Mail delivery failed.".to_owned())
 	}
@@ -255,20 +274,7 @@ async fn deliver(State(mail): State<InvoiceMail>, headers: HeaderMap, body: Byte
 	if email.validate().is_err() {
 		return StatusCode::UNPROCESSABLE_ENTITY;
 	}
-	let (subject, rendered) = template::render(&email);
-	let message = Mail {
-		to: email.to.trim().to_owned(),
-		reply_to: email
-			.reply_to
-			.as_deref()
-			.map(str::trim)
-			.filter(|it| !it.is_empty())
-			.map(str::to_owned),
-		subject,
-		text: rendered.text,
-		html: rendered.html,
-	};
-	match mail.0.mailer.send(message).await {
+	match mail.0.mailer.send(Mail::invoice(&email)).await {
 		Ok(()) => StatusCode::ACCEPTED,
 		// The provider's reason may hold addresses; the backend only needs to
 		// know the send failed, so it can record it and tell the owner.

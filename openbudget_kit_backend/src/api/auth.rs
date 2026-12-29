@@ -15,6 +15,9 @@ use leptoskit_auth::SignInStep;
 use leptoskit_auth::SignedIn;
 use leptoskit_auth::Transport;
 use openbudget_db::Id;
+use openbudget_mail::Message;
+use openbudget_mail::letters;
+use openbudget_mail::letters::CodeFor;
 use serde::Deserialize;
 use serde::Serialize;
 use uuid::Uuid;
@@ -114,8 +117,6 @@ struct StartEmailArgs {
 	email: String,
 }
 
-const AUTH_CODE_TTL_MINUTES: i64 = email_codes::TTL_MINUTES;
-
 #[derive(Clone, Copy)]
 enum AuthCodeKind {
 	Registration,
@@ -130,44 +131,13 @@ impl AuthCodeKind {
 		}
 	}
 
-	fn subject(self) -> &'static str {
-		match self {
-			Self::Registration => "Your OpenBudget verification code",
-			Self::PasswordReset => "Reset your OpenBudget password",
-		}
-	}
-
-	fn body(self, code: &str) -> (String, String) {
-		match self {
-			Self::Registration => {
-				(
-					format!(
-						"Your OpenBudget verification code is {code}.\n\nIt expires in {ttl} minutes. If you did not request this, you can ignore this email.",
-						code = code,
-						ttl = AUTH_CODE_TTL_MINUTES,
-					),
-					format!(
-						"<p>Your OpenBudget verification code is <strong>{code}</strong>.</p><p>It expires in {ttl} minutes. If you did not request this, you can ignore this email.</p>",
-						code = code,
-						ttl = AUTH_CODE_TTL_MINUTES,
-					),
-				)
-			}
-			Self::PasswordReset => {
-				(
-					format!(
-						"Your OpenBudget password reset code is {code}.\n\nIt expires in {ttl} minutes. If you did not request a password reset, you can ignore this email.",
-						code = code,
-						ttl = AUTH_CODE_TTL_MINUTES,
-					),
-					format!(
-						"<p>Your OpenBudget password reset code is <strong>{code}</strong>.</p><p>It expires in {ttl} minutes. If you did not request a password reset, you can ignore this email.</p>",
-						code = code,
-						ttl = AUTH_CODE_TTL_MINUTES,
-					),
-				)
-			}
-		}
+	/// The email that carries `code`.
+	fn message(self, code: &str) -> Message {
+		let purpose = match self {
+			Self::Registration => CodeFor::SignUp,
+			Self::PasswordReset => CodeFor::PasswordReset,
+		};
+		letters::one_time_code(purpose, code, email_codes::TTL_MINUTES)
 	}
 }
 
@@ -218,14 +188,7 @@ async fn send_auth_code(
 	let Some(mailer) = state.auth_mailer.as_ref() else {
 		return Err(delivery_unavailable());
 	};
-	let (text, html) = kind.body(code);
-	let mail = Mail {
-		to: email.to_owned(),
-		reply_to: None,
-		subject: kind.subject().to_owned(),
-		text,
-		html,
-	};
+	let mail = Mail::new(email.to_owned(), kind.message(code));
 	mailer.send(mail).await.map_err(|_| delivery_unavailable())
 }
 
@@ -287,15 +250,7 @@ async fn send_existing_account_notice(state: &BackendState, email: &str) -> Resu
 	let Some(mailer) = state.auth_mailer.as_ref() else {
 		return Err(delivery_unavailable());
 	};
-	let text = "Someone asked to create an OpenBudget account with this email address, which already has one.\n\nTo get back in, sign in, or reset your password from the sign-in screen. If this wasn't you, you can ignore this email.";
-	let html = "<p>Someone asked to create an OpenBudget account with this email address, which already has one.</p><p>To get back in, sign in, or reset your password from the sign-in screen. If this wasn't you, you can ignore this email.</p>";
-	let mail = Mail {
-		to: email.to_owned(),
-		reply_to: None,
-		subject: "You already have an OpenBudget account".to_owned(),
-		text: text.to_owned(),
-		html: html.to_owned(),
-	};
+	let mail = Mail::new(email.to_owned(), letters::account_exists());
 	mailer.send(mail).await.map_err(|_| delivery_unavailable())
 }
 
@@ -1815,7 +1770,13 @@ mod tests {
 		assert!(sent[0].text.contains("already has one"));
 		assert!(!sent[0].text.contains("code is"));
 		assert!(!sent[0].text.bytes().any(|b| b.is_ascii_digit()));
-		assert!(!sent[0].html.bytes().any(|b| b.is_ascii_digit()));
+		// The layout has figures of its own, but none is as long as a code.
+		assert!(
+			!sent[0]
+				.html
+				.split(|c: char| !c.is_ascii_digit())
+				.any(|run| run.len() == 6)
+		);
 		assert_eq!(pending_count(&state).await, 1);
 
 		// The request answers like any other, and only runs out of guesses.

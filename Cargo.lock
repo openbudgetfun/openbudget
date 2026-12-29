@@ -4947,6 +4947,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "openbudget-mail"
+version = "0.1.0"
+dependencies = [
+ "leptoskit_email",
+ "openbudget-api",
+ "serde",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "openbudget-money"
 version = "0.1.0"
 dependencies = [
@@ -5116,7 +5126,6 @@ dependencies = [
  "leptoskit_agent_ui",
  "leptoskit_auth",
  "leptoskit_db",
- "leptoskit_email",
  "leptoskit_idp",
  "leptoskit_mcp",
  "leptoskit_wire",
@@ -5127,6 +5136,7 @@ dependencies = [
  "openbudget-core",
  "openbudget-db",
  "openbudget-intake",
+ "openbudget-mail",
  "openbudget-money",
  "openbudget-reader-client",
  "openbudget-reader-types",
