@@ -17,6 +17,10 @@ use super::changes::Mutation;
 use super::entry::amount;
 use super::table::Ledger;
 use super::table::{self};
+use crate::components::number_field::Kind;
+use crate::components::number_field::NumberField;
+use crate::components::sketch::NumberLook;
+use openbudget_money::Sign;
 use crate::components::balances::budget_amount;
 use crate::components::balances::account_figure;
 use crate::components::calm;
@@ -665,33 +669,42 @@ pub(super) fn sheet(ledger: &Ledger, existing: Option<&TransactionView>) -> Elem
 			} else {
 				sent
 			}, existing.is_some()))
-			.child(sketch_field(
-				&sent_label,
-				41,
-				TextInput()
-					.value(value.sent.clone())
-					.placeholder(format!(
-						"{}0.00",
-						from_code.map(currency_symbol_for_code).unwrap_or_default()
-					))
-					.class(FIGURES)
-					.class("text-2xl")
-					.keyboard(calm_forms::amount_keyboard(from_code.unwrap_or_default()))
-					.on_change(move |text| draft.update(|draft| draft.sent = text.to_owned())),
-			))
+			.child(
+				NumberField::of(
+					&"transfer-sent",
+					Kind::money(from_code.unwrap_or_default(), Sign::Unsigned),
+					&value.sent,
+					move |text| draft.update(|draft| draft.sent = text),
+				)
+				.field(
+					&sent_label,
+					NumberLook {
+						symbol: &from_code.map(currency_symbol_for_code).unwrap_or_default(),
+						hero: true,
+						seed: 41,
+					},
+					&value.sent,
+					"0.00",
+					None,
+					None,
+				),
+			)
 			.children(foreign.then(|| {
-				sketch_field(
+				NumberField::of(
+					&"transfer-received",
+					Kind::money(to_code.unwrap_or_default(), Sign::Unsigned),
+					&received_text,
+					move |text| {
+						draft.update(|draft| draft.received = (!text.is_empty()).then_some(text))
+					},
+				)
+				.field(
 					&received_label,
-					43,
-					TextInput()
-						.value(received_text.clone())
-						.placeholder(received_label.clone())
-						.keyboard(calm_forms::amount_keyboard(to_code.unwrap_or_default()))
-						.on_change(move |text| {
-							draft.update(|draft| {
-								draft.received = (!text.is_empty()).then(|| text.to_owned())
-							})
-						}),
+					NumberLook::plain(43),
+					&received_text,
+					&received_label,
+					None,
+					None,
 				)
 			}))
 			.children(rate)

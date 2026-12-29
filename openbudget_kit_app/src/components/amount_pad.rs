@@ -150,7 +150,7 @@ pub(crate) fn typed(key: &str, operators: bool) -> Option<&'static str> {
 /// A figure or sum as the keypad shows it: the currency's symbol before the
 /// first figure, and room around each sign that joins two, where a long sum
 /// can wrap.
-fn written(symbol: &str, text: &str) -> String {
+pub(crate) fn written(symbol: &str, text: &str) -> String {
 	let mut chars = text.chars();
 	let (leading, rest) = match chars.next() {
 		Some('-') => ("−", chars.as_str()),
@@ -193,28 +193,31 @@ pub(crate) type Done = Box<dyn Fn() + Send + Sync>;
 pub(crate) type OnKey = std::sync::Arc<dyn Fn(&'static str) + Send + Sync>;
 
 /// The keypad grid. `on_key` receives `"0"`–`"9"`, `"."` or `"Backspace"`.
-/// With `done`, a tall Done key runs down the right edge, as a calculator's
-/// equals key does, so the keypad can be put away once the amount is in.
+/// or a sign of a sum. With `done`, a tall Done key runs down the right edge,
+/// as a calculator's equals key does, so the keypad can be put away once the
+/// amount is in. Its signs and Done are as narrow as a finger allows, so the
+/// digits keep their room.
 #[inline]
 pub(crate) fn keypad(
 	test_id: &str,
+	text: &str,
 	decimals: u8,
 	on_key: impl Fn(&'static str) + Clone + Send + Sync + 'static,
 	done: Option<Done>,
 ) -> Element {
-	let done = done.map(|done| done_key(done).class("min-w-0 flex-1"));
+	let done = done.map(|done| done_key(done).class("w-11 shrink-0"));
 	let on_key: OnKey = std::sync::Arc::new(on_key);
 	View()
 		.test_id(test_id)
 		.class("flex-row gap-1")
-		.child(keys(decimals > 0, false, &on_key).class("flex-[3]"))
+		.child(keys(places(text, decimals) > 0, "w-11 shrink-0", &on_key).class("flex-1"))
 		.children(done)
 }
 
 /// The keys in rows of three, each with a sign of a sum at its end where the
 /// keypad has them.
 #[inline(never)]
-fn keys(point: bool, operators: bool, on_key: &OnKey) -> Element {
+fn keys(point: bool, sign_width: &str, on_key: &OnKey) -> Element {
 	let mut keys = KEYS.into_iter();
 	View()
 		.class("min-w-0 gap-1")
@@ -243,7 +246,7 @@ fn keys(point: bool, operators: bool, on_key: &OnKey) -> Element {
 						})
 						.on_press(move || on_key(key))
 				}))
-				.children(operators.then(|| {
+				.child({
 					let on_key = on_key.clone();
 					Pressable(match operator {
 						"÷" => En.keypad_divide(),
@@ -252,7 +255,8 @@ fn keys(point: bool, operators: bool, on_key: &OnKey) -> Element {
 						_ => En.keypad_plus(),
 					})
 					.tab_index(-1)
-					.class("min-h-11 flex-1 items-center justify-center rounded-lg")
+					.class("min-h-11 items-center justify-center rounded-lg")
+					.class(sign_width)
 					.class(crate::theme::BG_SELECT)
 					.child(
 						Text(operator)
@@ -261,7 +265,7 @@ fn keys(point: bool, operators: bool, on_key: &OnKey) -> Element {
 							.class(crate::theme::TEXT_BALLPOINT),
 					)
 					.on_press(move || on_key(operator))
-				}))
+				})
 		}))
 }
 
@@ -276,7 +280,7 @@ fn done_key(done: Done) -> Element {
 		.class(crate::theme::BG_SELECT)
 		.child(
 			Text("Done")
-				.class("text-base leading-6 font-bold")
+				.class("text-sm leading-6 font-bold")
 				.class(crate::theme::TEXT_BALLPOINT),
 		)
 		.on_press(done)
@@ -398,7 +402,7 @@ impl AmountPad<'_> {
 					.children(done.map(|done| done_key(done).class("shrink-0 px-3"))),
 			)
 			.children(self.problem)
-			.child(keys(point, true, &on_key).test_id("amount-keypad"))
+			.child(keys(point, "flex-1", &on_key).test_id("amount-keypad"))
 	}
 }
 

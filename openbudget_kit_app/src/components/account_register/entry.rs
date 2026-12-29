@@ -6,7 +6,6 @@ use chrono::Datelike;
 use leptoskit::native::EventOutcome;
 use leptoskit::native::FocusRequest;
 use leptoskit::native::KeyPress;
-use leptoskit::native::Keyboard;
 use leptoskit::native::NativeEventSlot;
 use leptoskit::prelude::*;
 use crate::remember_keyed;
@@ -26,7 +25,12 @@ use super::changes::Change;
 use super::changes::Mutation;
 use super::table::Ledger;
 use super::table::{self};
+use crate::components::sketch::NumberLook;
+use openbudget_money::Sign;
 use crate::components::amount_pad;
+use crate::components::number_field;
+use crate::components::number_field::Kind;
+use crate::components::number_field::NumberField;
 use crate::components::balances::budget_amount;
 use crate::components::calm;
 use crate::components::calm::Unavailable;
@@ -66,9 +70,10 @@ struct Split {
 }
 
 pub(super) fn amount(value: &str, currency: &str) -> Option<i64> {
-	openbudget_money::parse_minor_units(
+	number_field::amount(
 		value,
 		openbudget_money::currency_decimals_for_code(currency),
+		false,
 	)
 }
 
@@ -409,12 +414,12 @@ impl Entry {
 	/// foreign-currency entry when there is one.
 	fn build(&self, draft: &Draft) -> Result<TransactionInput, String> {
 		let mut input = input(draft, &self.account, &self.day, self.has_categories())?;
-		let typed = draft.fx_rate.trim();
+		let typed = typed_rate(draft);
 		if self.foreign() && draft.fx_open && !typed.is_empty() {
-			if !valid_rate(typed) {
+			if !valid_rate(&typed) {
 				return Err(En.register_fx_invalid().to_owned());
 			}
-			input.fx_rate = Some(typed.to_owned());
+			input.fx_rate = Some(typed);
 		}
 		Ok(input)
 	}
@@ -431,9 +436,9 @@ impl Entry {
 	/// otherwise the stored quote's.
 	fn rate(&self) -> Option<(String, bool)> {
 		let draft = self.draft();
-		let typed = draft.fx_rate.trim();
-		if draft.fx_open && valid_rate(typed) {
-			return Some((typed.to_owned(), true));
+		let typed = typed_rate(&draft);
+		if draft.fx_open && valid_rate(&typed) {
+			return Some((typed, true));
 		}
 		self.quote.as_ref().map(|quote| (quote.rate.clone(), false))
 	}
@@ -991,24 +996,28 @@ impl Entry {
 	fn amount_field(&self, inflow: bool, label: &str) -> Element {
 		let draft = self.draft();
 		let entry = self.clone();
-		field(
-			label,
-			if draft.inflow == inflow {
-				&draft.amount
-			} else {
-				""
+		let text = if draft.inflow == inflow {
+			draft.amount.as_str()
+		} else {
+			""
+		};
+		let focus = self.money_focus[usize::from(inflow)];
+		NumberField::of(
+			&("entry-amount", inflow),
+			Kind::money(&self.account.currency_code, Sign::Unsigned),
+			text,
+			move |text| {
+				entry.change(|draft| {
+					draft.amount = text;
+					draft.inflow = inflow;
+				})
 			},
 		)
-		.keyboard(calm_forms::amount_keyboard(&self.account.currency_code))
-		.focus_on(self.money_focus[usize::from(inflow)])
-		.on(NativeEventSlot::Focus, amount_caret)
-		.class(FIGURES)
-		.class("text-end")
-		.on_change(move |text| {
-			entry.change(|draft| {
-				draft.amount = text.to_owned();
-				draft.inflow = inflow;
-			})
+		.cell(label, text, label, None, |input| {
+			input
+				.focus_on(focus)
+				.on(NativeEventSlot::Focus, amount_caret)
+				.class("text-end")
 		})
 	}
 
@@ -1160,26 +1169,28 @@ impl Entry {
 		let manual = if draft.fx_open {
 			let typing = self.clone();
 			let reset = self.clone();
-			let typed = draft.fx_rate.trim();
-			let problem = (!typed.is_empty() && !valid_rate(typed))
+			let typed = typed_rate(&draft);
+			let problem = (!typed.is_empty() && !valid_rate(&typed))
 				.then(|| calm::disabled_reason(En.register_fx_invalid()));
 			View()
 				.class("gap-1")
-				.child(labeled(
-					En.register_fx_rate(),
-					TextInput()
-						.aria_label(En.register_fx_rate())
-						.test_id("register-fx-rate")
-						.keyboard(Keyboard::Decimal)
-						.class("min-h-11 rounded-lg border px-3")
-						.class(crate::theme::BORDER_CONTROL)
-						.placeholder(En.register_fx_rate_hint(account, &month.currency_code))
-						.value(draft.fx_rate.clone())
-						.on_change(move |text| {
-							let text = text.to_owned();
-							typing.change(|draft| draft.fx_rate = text);
-						}),
-				))
+				.child(
+					NumberField::of(
+						&"register-fx-rate",
+						rate_kind(),
+						&draft.fx_rate,
+						move |text| typing.change(|draft| draft.fx_rate = text),
+					)
+					.test_id("register-fx-rate")
+					.field(
+						En.register_fx_rate(),
+						NumberLook::plain(61),
+						&draft.fx_rate,
+						&En.register_fx_rate_hint(account, &month.currency_code),
+						None,
+						None,
+					),
+				)
 				.children(problem)
 				.child(
 					calm::action(En.register_fx_reset())
@@ -1214,14 +1225,24 @@ impl Entry {
 		let decimals = openbudget_money::currency_decimals_for_code(&self.account.currency_code);
 		let entry = self.clone();
 		let open = self.keypad_open;
+		let done = self.clone();
 		amount_pad::keypad(
 			"register-keypad",
+			&self.draft().amount,
 			decimals,
 			move |key| {
 				entry
 					.change(|draft| draft.amount = amount_pad::press(&draft.amount, key, decimals));
 			},
-			Some(Box::new(move || open.set(false))),
+			Some(Box::new(move || {
+				let kind = Kind::money(&done.account.currency_code, Sign::Unsigned);
+				let typed = done.draft().amount;
+				let amount = number_field::worked_out(&typed, &kind);
+				if amount != typed {
+					done.change(|draft| draft.amount = amount);
+				}
+				open.set(false);
+			})),
 		)
 	}
 
@@ -1257,21 +1278,30 @@ impl Entry {
 			let edit = self.clone();
 			let remove = self.clone();
 			let label = format!("Line {} amount", index + 1);
+			let amount = NumberField::of(
+				&("entry-split", index),
+				Kind::money(currency, Sign::Unsigned),
+				&split.amount,
+				move |text| {
+					edit.change(|draft| {
+						if let Some(line) = draft.splits.get_mut(index) {
+							line.amount = text;
+						}
+					})
+				},
+			);
 			body = body.child(
 				View()
 					.class("flex-row items-center gap-2")
 					.child(self.category_field(Some(index)).class("flex-1"))
 					.child(
-						field(&label, &split.amount)
-							.class("w-24")
-							.keyboard(calm_forms::amount_keyboard(currency))
-							.on_change(move |text| {
-								edit.change(|draft| {
-									if let Some(line) = draft.splits.get_mut(index) {
-										line.amount = text.to_owned();
-									}
-								})
-							}),
+						View().class("w-28 shrink-0").child(amount.cell(
+							&label,
+							&split.amount,
+							&label,
+							None,
+							|input| input,
+						)),
 					)
 					.child(
 						ledger_layout::icon_button(
@@ -1286,7 +1316,8 @@ impl Entry {
 							})
 						}),
 					),
-			);
+			)
+			.children(amount.open_pad(&label, &split.amount, None));
 		}
 		body.child(
 			Text(format!(
@@ -1604,7 +1635,12 @@ impl Entry {
 	) -> impl Fn(&KeyPress) -> EventOutcome + Send + Sync + 'static {
 		let entry = self.clone();
 		move |key| {
-			if money && let Some(inflow) = sign(key) {
+			// A sign before any figure says which way the money went; after
+			// one it carries on a sum.
+			if money
+				&& entry.draft().amount.is_empty()
+				&& let Some(inflow) = sign(key)
+			{
 				entry.change(|draft| draft.inflow = inflow);
 				entry.money_focus[usize::from(inflow)].request();
 				return EventOutcome::Handled;
@@ -1643,8 +1679,10 @@ impl Entry {
 			let prefix = openbudget_money::currency_for_code(currency)
 				.map(|code| code.symbol)
 				.unwrap_or(currency);
-			format!("{prefix}{}", draft.amount)
+			amount_pad::written(prefix, &draft.amount)
 		};
+		let kind = Kind::money(currency, Sign::Unsigned);
+		let decimals = openbudget_money::currency_decimals_for_code(currency);
 		let from_file = {
 			let opener = FocusRequest::new();
 			let ctx = self.ledger.ctx.clone();
@@ -1698,10 +1736,11 @@ impl Entry {
 					// The amount is the hero: large, centred, and in the colour
 					// of money going out or coming in once there is one.
 					.child(
-						Text(digits)
+						Text(digits.clone())
 							.class(DISPLAY)
 							.class(FIGURES)
-							.class("text-4xl")
+							// A long sum shrinks before it wraps.
+							.class(if digits.chars().count() <= 14 { "text-4xl" } else { "text-xl" })
 							.class(if draft.amount.is_empty() {
 								leptoskit_skribble::ink::tone_class("text", INK_3)
 							} else if draft.inflow {
@@ -1711,11 +1750,24 @@ impl Entry {
 							}),
 					)
 					.on_key(move |key| {
-						if let Some(inflow) = sign(key) {
+						let typed = amount_key.draft().amount;
+						if typed.is_empty()
+							&& let Some(inflow) = sign(key)
+						{
 							amount_key.change(|draft| draft.inflow = inflow);
-							EventOutcome::Handled
-						} else {
-							EventOutcome::Unhandled
+							return EventOutcome::Handled;
+						}
+						if key.meta || key.ctrl || key.alt {
+							return EventOutcome::Unhandled;
+						}
+						match amount_pad::typed(&key.key, true) {
+							Some(pressed) => {
+								amount_key.change(|draft| {
+									draft.amount = amount_pad::press(&typed, pressed, decimals);
+								});
+								EventOutcome::Handled
+							}
+							None => EventOutcome::Unhandled,
 						}
 					})
 					.on_press(move || {
@@ -1723,6 +1775,9 @@ impl Entry {
 						keypad.update(|open| *open = !*open);
 					}),
 			)
+			.children(number_field::comes_to(&draft.amount, &kind).map(|result| {
+				View().class("items-center").child(number_field::result(result))
+			}))
 			// While the payee is typed, the type folds away so the field sits
 			// in the top third, clear of the system keyboard.
 			.children((!editing.get()).then(|| {
@@ -2088,6 +2143,15 @@ pub(super) fn form(ledger: &Ledger, wide: bool) -> Element {
 
 /// Whether `text` is a positive decimal rate the money library converts
 /// at, such as `0.79`.
+/// An exchange rate, to more places than any provider quotes.
+fn rate_kind() -> Kind {
+	Kind::number(10, Sign::Unsigned, "")
+}
+
+fn typed_rate(draft: &Draft) -> String {
+	number_field::worked_out(&draft.fx_rate, &rate_kind())
+}
+
 fn valid_rate(text: &str) -> bool {
 	!text.is_empty()
 		&& text

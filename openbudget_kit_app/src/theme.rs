@@ -1053,6 +1053,48 @@ mod source_tests {
 		assert!(offenders.is_empty(), "{offenders:#?}");
 	}
 
+	/// A number is typed into `NumberField`, which works sums out, steps and
+	/// has the app's keypad on a phone. A field drawn or read without it
+	/// fails here, unless it is named below: these hold a name or a code, or
+	/// are not fields at all, so they must not calculate.
+	#[test]
+	fn every_number_is_typed_into_the_number_field() {
+		const LEFT_OUT: [(&str, &str); 6] = [
+			// The one-time code from a sign-in email.
+			("components/entry_form.rs", concat!("Keyboard::", "Number")),
+			// The next invoice's number, which names the invoice.
+			("invoices/view.rs", concat!("Keyboard::", "Number")),
+			// The shared field itself, and the helper that masks amounts.
+			("components/number_field.rs", ""),
+			("services/display.rs", concat!("Keyboard::", "Number")),
+			// Amounts read from a bank's file.
+			("services/import_csv.rs", concat!("parse_money", "_input")),
+			// Words typed into the register's search, some of them amounts.
+			("components/account_register/table.rs", concat!("parse_minor", "_units")),
+		];
+		let marks = [
+			concat!("Keyboard::", "Number"),
+			concat!("Keyboard::", "Decimal"),
+			concat!("amount_", "keyboard("),
+			concat!("parse_money", "_input"),
+			concat!("parse_minor", "_units"),
+		];
+		let offenders: Vec<_> = app_source()
+			.into_iter()
+			.filter(|(location, line)| {
+				let file = location.rsplit_once(':').unwrap().0;
+				let test = file.ends_with("tests.rs") || file.contains("tests/");
+				!test
+					&& marks.iter().any(|mark| line.contains(mark))
+					&& !LEFT_OUT
+						.iter()
+						.any(|(name, mark)| file.ends_with(name) && line.contains(mark))
+			})
+			.map(|(location, line)| format!("{location}: {}", line.trim()))
+			.collect();
+		assert!(offenders.is_empty(), "{offenders:#?}");
+	}
+
 	/// Every colour literal in the app source belongs in the palette.
 	#[test]
 	fn colours_live_in_the_theme() {

@@ -990,31 +990,40 @@ fn group_editor(memory: &SetupMemory, currency: &str, group: usize, draft: &Grou
 			} else {
 				format!("Monthly target for {}", item.name.trim())
 			};
-			TextInput()
-				.value(item.target.clone())
-				.aria_label(spoken)
-				.placeholder(format!(
-					"{}/month",
-					openbudget_money::currency_symbol_for_code(currency)
-				))
-				.keyboard(calm_forms::amount_keyboard(currency))
-				.class(FIGURES)
-				.class("min-h-11 w-24 shrink-0 rounded-lg border px-2 text-base text-end md:w-32")
-				.class(crate::theme::BORDER_RULE)
-				.class(crate::theme::BG_PAPER)
-				.class(crate::theme::TEXT_INK)
-				.on_change(move |value| {
+			let field = NumberField::of(
+				&("setup-target", group, category),
+				Kind::money(currency, Sign::Unsigned),
+				&item.target,
+				move |text| {
 					memory.edit(|draft| {
-						draft.groups[group].categories[category].target = value.to_owned();
+						draft.groups[group].categories[category].target = text;
 					});
-				})
+				},
+			);
+			let hint = format!(
+				"{}/month",
+				openbudget_money::currency_symbol_for_code(currency)
+			);
+			let cell = field.cell(&spoken, &item.target, &hint, None, |input| {
+				input.class("text-base text-end")
+			});
+			(
+				View().class("w-28 shrink-0 md:w-36").child(cell),
+				field.open_pad(&spoken, &item.target, None),
+			)
 		};
+		let (target, pad) = target;
 		View()
 			.role(Role::ListItem)
-			.class("min-h-11 flex-row items-center gap-2")
-			.child(keep)
-			.child(name)
-			.child(target)
+			.class("gap-1")
+			.child(
+				View()
+					.class("min-h-11 flex-row items-center gap-2")
+					.child(keep)
+					.child(name)
+					.child(target),
+			)
+			.children(pad)
 	});
 	let add = {
 		let memory = memory.clone();

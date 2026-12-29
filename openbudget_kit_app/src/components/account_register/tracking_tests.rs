@@ -46,7 +46,7 @@ async fn create(api: &mut Fixture) -> WidgetTester {
 }
 
 fn enter(t: &mut WidgetTester, label: &str, text: &str) {
-	t.enter_text(&Finder::label(label), text).unwrap();
+	crate::test_api::type_into(t, label, text);
 }
 
 async fn radio(t: &mut WidgetTester, label: &str) {

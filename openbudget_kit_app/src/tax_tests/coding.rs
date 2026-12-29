@@ -158,8 +158,8 @@ async fn line_prefills_share_and_tax_rejects_malformed_and_preserves_minor_units
  office(&mut t);
  for (label,value) in [("Business use","40"),("Sales tax included","2.50")]{assert_eq!(t.find(&Finder::label(label)).unwrap().props.value.as_deref(),Some(value));}
  t.find(&Finder::text("Business use · 40%")).unwrap();
- for value in ["abc","42.51"]{t.enter_text(&Finder::label("Sales tax included"),value).unwrap();t.tap(&button("Save category")).unwrap();wait_for(&mut t,"Enter an amount no larger than the transaction.").await;api.quiet().await;}
- t.enter_text(&Finder::label("Sales tax included"),"2.50").unwrap();t.tap(&button("Save category")).unwrap();
+ for value in ["abc","42.51"]{crate::test_api::type_into(&mut t,"Sales tax included",value);t.tap(&button("Save category")).unwrap();wait_for(&mut t,"Enter an amount no larger than the transaction.").await;api.quiet().await;}
+ crate::test_api::type_into(&mut t,"Sales tax included","2.50");t.tap(&button("Save category")).unwrap();
  api.taxes("tax/setLineTax",json!({"transactionLineId":LINE,"taxCategoryCode":"gb.se.office_costs","clearTaxCategoryCode":false,"businessUsePercent":40,"salesTaxMinor":250})).await.reply(json!({}));
  wait_gone(&mut t,&button("Save category")).await;api.quiet().await;
  }).await
@@ -168,7 +168,7 @@ async fn line_prefills_share_and_tax_rejects_malformed_and_preserves_minor_units
 async fn bulk_lines_keep_their_sales_tax_and_report_partial_writes() {
 	LocalSet::new().run_until(async{
  let mut api=Fixture::new().await;let mut t=editor(&mut api,lines(&[LINE,"second"])).await;
- office(&mut t);t.enter_text(&Finder::label("Business use"),"60").unwrap();
+ office(&mut t);crate::test_api::type_into(&mut t,"Business use","60");
  t.tap(&button("Save category")).unwrap();
  for id in [LINE,"second"]{
  let req=api.taxes("tax/setLineTax",json!({"transactionLineId":id,"taxCategoryCode":"gb.se.office_costs","clearTaxCategoryCode":false,"businessUsePercent":60,"salesTaxMinor":null})).await;

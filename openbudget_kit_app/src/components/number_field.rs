@@ -12,19 +12,27 @@
 //! buttons at its end ([`NumberField::editor`]); below it, the app's own
 //! keypad with the four signs ([`NumberField::pad`]).
 //!
-//! A screen keeps the typed text, as it does for any field, and gives this
-//! one a way to read and write it. Not every host takes focus from a field
-//! when a button is pressed, so whatever submits the text calls
-//! [`NumberField::settle`] first, and reads it with [`NumberField::value`]
-//! while it draws.
+//! A screen keeps the text, as it does for any field, and is told each time
+//! it changes. The text always stands alone: `+50` typed over 100 reaches the
+//! screen as `100.00+50`, while the field goes on showing what was typed. So
+//! a form can read a sum still in the field with [`amount`] or [`whole`],
+//! without knowing what the field held. Not every host takes focus from a
+//! field when a button is pressed, so a form may well be sent one.
+//!
+//! [`NumberField::field`] is the labelled field for a form at any width.
+//! [`NumberField::cell`] is the small one for a row of fields.
 
 use std::hash::Hash;
 use std::sync::Arc;
+use std::sync::atomic::AtomicU64;
+use std::sync::atomic::Ordering;
 
 use leptoskit::native::EventOutcome;
 use leptoskit::native::Keyboard;
 use leptoskit::native::NativeEventSlot;
+use leptoskit::native::Reveal;
 use leptoskit::native::Role;
+use leptoskit::native::ScrollAlign;
 use leptoskit::prelude::*;
 use openbudget_messages::En;
 use openbudget_messages::Messages;
@@ -41,6 +49,7 @@ use crate::components::amount_pad::AmountPad;
 use crate::components::balances::budget_amount;
 use crate::components::calm;
 use crate::components::calm::Unavailable;
+use crate::components::calm_forms;
 use crate::components::ledger_icons::Icon;
 use crate::components::sketch;
 use crate::components::sketch::NumberLook;
@@ -49,6 +58,44 @@ use crate::theme::*;
 
 /// How many whole units Shift with an arrow key steps by.
 const BIG_STEP: i64 = 10;
+
+/// Reads an amount or a sum of amounts from a form, in minor units with
+/// `decimals` minor digits. A plain amount is read as strictly as
+/// [`openbudget_money::parse_money_input`] reads it.
+pub(crate) fn amount(text: &str, decimals: u8, allow_negative: bool) -> Option<i64> {
+	let sign = if allow_negative { Sign::Signed } else { Sign::Unsigned };
+	evaluate_input(text, decimals, sign, 0).ok()
+}
+
+/// Reads a whole number, or a sum that comes to one, from a form.
+pub(crate) fn whole(text: &str) -> Option<i64> {
+	if is_calculation(text, Sign::Unsigned) {
+		amount(text, 0, false)
+	} else {
+		text.trim().parse().ok()
+	}
+}
+
+/// `text` with a sum in it worked out, for a plain number that is sent as it
+/// is written, such as an exchange rate.
+pub(crate) fn worked_out(text: &str, kind: &Kind) -> String {
+	let text = text.trim();
+	if !kind.is_sum(text, 0) {
+		return text.to_owned();
+	}
+	kind.value(text, 0)
+		.map_or_else(|_| text.to_owned(), |minor| kind.text(minor))
+}
+
+/// What the sum in `text` comes to, such as `= £1,100.00`, for a figure
+/// typed on a keypad that a screen draws itself.
+pub(crate) fn comes_to(text: &str, kind: &Kind) -> Option<String> {
+	if kind.hidden() || !kind.is_sum(text, 0) {
+		return None;
+	}
+	let minor = kind.value(text, 0).ok()?;
+	Some(En.number_result(&kind.shown(minor)))
+}
 
 /// What a number field holds, in units of its last decimal place: pence for
 /// pounds, or tenths for a percentage with one decimal.
@@ -60,6 +107,8 @@ pub(crate) struct Kind {
 	currency: Option<String>,
 	/// Written after a plain number, such as `%`.
 	suffix: &'static str,
+	/// Whether a comma is read as the decimal point rather than ignored.
+	comma: bool,
 }
 
 impl Kind {
@@ -70,22 +119,36 @@ impl Kind {
 			sign,
 			currency: Some(code.to_owned()),
 			suffix: "",
+			comma: false,
 		}
 	}
 
-	/// A plain number with `decimals` decimal places and `suffix` after it:
-	/// `0` and `""` for a whole count, `"%"` for a percentage.
-	#[cfg_attr(
-		not(test),
-		expect(dead_code, reason = "counts and percentages move to this field next")
-	)]
+	/// A whole count, such as months.
+	pub(crate) fn count() -> Self {
+		Self::number(0, Sign::Unsigned, "")
+	}
+
+	/// A percentage to the hundredth, which basis points hold.
+	pub(crate) fn percent(sign: Sign) -> Self {
+		Self::number(2, sign, "%")
+	}
+
+	/// A plain number with up to `decimals` decimal places, and `suffix`
+	/// after it where its result shows.
 	pub(crate) fn number(decimals: u8, sign: Sign, suffix: &'static str) -> Self {
 		Self {
 			decimals,
 			sign,
 			currency: None,
 			suffix,
+			comma: false,
 		}
+	}
+
+	/// The same number, where a comma is typed for the decimal point.
+	pub(crate) fn with_decimal_comma(mut self) -> Self {
+		self.comma = true;
+		self
 	}
 
 	fn keyboard(&self) -> Keyboard {
@@ -104,7 +167,35 @@ impl Kind {
 	fn shown(&self, minor: i64) -> String {
 		match &self.currency {
 			Some(code) => budget_amount(minor, code),
-			None => format!("{}{}", format_minor_units(minor, self.decimals), self.suffix),
+			None => format!("{}{}", self.text(minor), self.suffix),
+		}
+	}
+
+	/// `minor` as the field's text. Money keeps its minor digits; a plain
+	/// number drops the zeros it does not need.
+	fn text(&self, minor: i64) -> String {
+		let text = format_minor_units(minor, self.decimals);
+		if self.currency.is_some() || self.decimals == 0 {
+			return text;
+		}
+		text.trim_end_matches('0').trim_end_matches('.').to_owned()
+	}
+
+	/// `typed` with the figure it works from written before it, where it
+	/// starts with a sign, so that it means the same to a reader that does
+	/// not know what the field held. A [`Sign::Relative`] figure's reader
+	/// always does.
+	fn standing_alone(&self, typed: &str, held: i64) -> String {
+		let sum = typed.trim_start();
+		let works_from_held = match sum.chars().next() {
+			Some('+' | '*' | '/' | '×' | '÷') => self.sign != Sign::Relative,
+			Some('-' | '−') => self.sign == Sign::Unsigned,
+			_ => false,
+		};
+		if works_from_held && held != 0 {
+			format!("{}{sum}", self.text(held))
+		} else {
+			typed.to_owned()
 		}
 	}
 
@@ -115,13 +206,26 @@ impl Kind {
 	}
 
 	fn is_held(&self, text: &str, held: i64) -> bool {
-		text.trim() == format_minor_units(held, self.decimals)
+		text.trim() == self.text(held)
 	}
 
 	/// The figure `text` stands for in a field that held `held`.
 	pub(crate) fn value(&self, text: &str, held: i64) -> Result<i64, Problem> {
 		if self.is_held(text, held) {
 			return Ok(held);
+		}
+		// A percentage may be typed with its sign.
+		let text = if self.suffix.is_empty() {
+			text
+		} else {
+			text.trim_end().trim_end_matches(self.suffix)
+		};
+		if self.comma && text.contains(',') {
+			return if text.contains('.') {
+				Err(Problem::Invalid)
+			} else {
+				evaluate_input(&text.replace(',', "."), self.decimals, self.sign, held)
+			};
 		}
 		evaluate_input(text, self.decimals, self.sign, held)
 	}
@@ -163,10 +267,28 @@ struct State {
 	/// Text that could not be worked out and why, from leaving the field.
 	/// It is shown while the field still holds that text.
 	problem: Option<(String, Problem)>,
+	/// The screen's text and what was typed for it, where the two differ.
+	/// The field shows what was typed while the screen still has that text.
+	typed: Option<(String, String)>,
+	/// The screen's text, for the handlers of a field given no way to read
+	/// it.
+	text: String,
+	/// Tells the field whose keypad is open from the others.
+	id: u64,
+}
+
+static NEXT_ID: AtomicU64 = AtomicU64::new(1);
+
+/// The field on this screen whose keypad is open: one at a time.
+fn open_keypad() -> RwSignal<Option<u64>> {
+	crate::remember_keyed(&"number-field-keypad", || None)
 }
 
 type Read = Arc<dyn Fn() -> Option<String> + Send + Sync>;
 type Write = Arc<dyn Fn(String) + Send + Sync>;
+
+/// What Enter in a field runs.
+pub(crate) type Submit = Arc<dyn Fn() + Send + Sync>;
 
 /// One number field on the screen. It is cheap to clone, so the handlers
 /// that submit its text can keep one.
@@ -176,6 +298,10 @@ pub(crate) struct NumberField {
 	state: RwSignal<State>,
 	/// The figure a leading sign works from, where the screen knows it.
 	from: Option<i64>,
+	/// Moves focus back to the field from its buttons, and between its
+	/// figure and its keypad.
+	focus: FocusRequest,
+	test_id: Option<String>,
 	read: Read,
 	write: Write,
 }
@@ -201,13 +327,57 @@ impl NumberField {
 				.and_then(|text| kind.value(&text, 0).ok())
 				.unwrap_or(0),
 			problem: None,
+			typed: None,
+			text: String::new(),
+			id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
 		});
 		Self {
 			kind,
 			state,
 			from: None,
+			focus: FocusRequest::new(),
+			test_id: None,
 			read,
 			write: Arc::new(write),
+		}
+	}
+
+	/// The field `key` names on its screen, holding `text`, for a screen that
+	/// is told of each change with `write`.
+	#[track_caller]
+	#[inline]
+	pub(crate) fn of(
+		key: &impl Hash,
+		kind: Kind,
+		text: &str,
+		write: impl Fn(String) + Send + Sync + 'static,
+	) -> Self {
+		let state = crate::remember_keyed(key, || State {
+			held: kind.value(text, 0).unwrap_or(0),
+			problem: None,
+			typed: None,
+			text: text.to_owned(),
+			id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
+		});
+		Self::over(state, kind, text, Arc::new(write))
+	}
+
+	#[inline(never)]
+	fn over(state: RwSignal<State>, kind: Kind, text: &str, write: Write) -> Self {
+		if state.with_untracked(|state| state.text != text) {
+			state.update_untracked(|state| text.clone_into(&mut state.text));
+		}
+		Self {
+			kind,
+			state,
+			from: None,
+			focus: FocusRequest::new(),
+			test_id: None,
+			read: Arc::new(move || state.try_with_untracked(|state| state.text.clone())),
+			write: Arc::new(move |text: String| {
+				let _ = state.try_update(|state| state.text.clone_from(&text));
+				write(text);
+			}),
 		}
 	}
 
@@ -215,6 +385,12 @@ impl NumberField {
 	/// against the one already saved does.
 	pub(crate) fn working_from(mut self, figure: i64) -> Self {
 		self.from = Some(figure);
+		self
+	}
+
+	/// Names the field for tests, at every width.
+	pub(crate) fn test_id(mut self, id: impl Into<String>) -> Self {
+		self.test_id = Some(id.into());
 		self
 	}
 
@@ -234,6 +410,23 @@ impl NumberField {
 
 	fn keep(&self, change: impl FnOnce(&mut State)) {
 		let _ = self.state.try_update(change);
+	}
+
+	/// `text` as the field shows it: as it was typed.
+	fn shown(&self, text: &str) -> String {
+		self.state.with(|state| typed_for(state, text))
+	}
+
+	fn shown_untracked(&self) -> Option<String> {
+		let text = (self.read)()?;
+		self.state.try_with_untracked(|state| typed_for(state, &text))
+	}
+
+	/// Takes what was typed.
+	fn take(&self, typed: String) {
+		let text = self.kind.standing_alone(&typed, self.held_untracked());
+		self.keep(|state| state.typed = (text != typed).then(|| (text.clone(), typed)));
+		(self.write)(text);
 	}
 
 	/// The figure `text` stands for, worked out if it is a sum.
@@ -292,7 +485,7 @@ impl NumberField {
 		// Where a leading minus takes away, a result below zero would read
 		// as another sum, so the sum that made it stays.
 		if minor >= 0 || self.kind.sign != Sign::Relative {
-			(self.write)(format_minor_units(minor, self.kind.decimals));
+			(self.write)(self.kind.text(minor));
 		}
 	}
 
@@ -335,11 +528,15 @@ impl NumberField {
 		let focused = self.clone();
 		let left = self.clone();
 		let keys = self.clone();
-		TextInput()
+		let mut input = TextInput();
+		if let Some(id) = &self.test_id {
+			input = input.test_id(id.clone());
+		}
+		input
 			.keyboard(self.kind.keyboard())
 			.class(FIGURES)
-			.value(text.to_owned())
-			.on_change(move |text| (typing.write)(text.to_owned()))
+			.value(self.shown(text))
+			.on_change(move |text| typing.take(text.to_owned()))
 			.on(NativeEventSlot::Focus, move |_| {
 				let text = (focused.read)().unwrap_or_default();
 				let held = focused.held_untracked();
@@ -397,18 +594,11 @@ impl NumberField {
 		self.framed(label, look, text, unavailable, input)
 	}
 
-	#[inline(never)]
-	fn framed(
-		&self,
-		label: &str,
-		look: NumberLook<'_>,
-		text: &str,
-		unavailable: Option<&'static str>,
-		input: Element,
-	) -> Element {
-		let focus = FocusRequest::new();
+	/// The up and down buttons, which send focus back to the input.
+	fn steps(&self, label: &str, unavailable: Option<&'static str>) -> [Element; 2] {
+		let focus = self.focus;
 		let withheld = self.kind.hidden().then(|| En.number_hidden());
-		let steps = [
+		[
 			(Icon::Higher, En.number_step_up(label), 1, "number-step-up"),
 			(Icon::Down, En.number_step_down(label), -1, "number-step-down"),
 		]
@@ -426,7 +616,19 @@ impl NumberField {
 					field.step(step);
 					focus.request();
 				})
-		});
+		})
+	}
+
+	#[inline(never)]
+	fn framed(
+		&self,
+		label: &str,
+		look: NumberLook<'_>,
+		text: &str,
+		unavailable: Option<&'static str>,
+		input: Element,
+	) -> Element {
+		let steps = self.steps(label, unavailable);
 		let end = View()
 			.class("min-w-0 shrink-0 max-w-[60%] flex-row items-center gap-2")
 			// The preview keeps a place of its own while there is none. Pressing
@@ -443,7 +645,7 @@ impl NumberField {
 			.child(sketch::number_editor(
 				label,
 				look,
-				input.focus_on(focus),
+				input.focus_on(self.focus),
 				end,
 			))
 			.children(self.problem(text))
@@ -468,7 +670,7 @@ impl NumberField {
 		let typing = self.clone();
 		let whole = pad.whole.then(|| text.to_owned());
 		let on_key: amount_pad::OnKey = Arc::new(move |key: &'static str| {
-			let Some(text) = (typing.read)() else {
+			let Some(text) = typing.shown_untracked() else {
 				return;
 			};
 			// The sign control changes the sign of the amount, not of the
@@ -477,7 +679,7 @@ impl NumberField {
 				return;
 			}
 			let text = match key {
-				"Minus" => (typing.read)().unwrap_or_default(),
+				"Minus" => typing.shown_untracked().unwrap_or_default(),
 				"+" | "−" | "×" | "÷" => text,
 				_ if whole.as_ref() == Some(&text) => String::new(),
 				_ => text,
@@ -487,7 +689,7 @@ impl NumberField {
 			if text.is_empty() {
 				typing.keep(|state| state.held = 0);
 			}
-			(typing.write)(amount_pad::press(&text, key, decimals));
+			typing.take(amount_pad::press(&text, key, decimals));
 		});
 		let settled = |then: amount_pad::Done| -> amount_pad::Done {
 			let field = self.clone();
@@ -511,7 +713,7 @@ impl NumberField {
 			label: pad.label,
 			symbol: &symbol,
 			decimals,
-			text,
+			text: &self.shown(text),
 			negative,
 			id: pad.id,
 			focus: pad.focus,
@@ -519,6 +721,195 @@ impl NumberField {
 			problem: self.problem(text),
 		}
 		.draw(on_key, settled(Box::new(on_submit)), done.map(settled))
+	}
+
+	/// The labelled field for a form, holding `text`: the text input in a
+	/// window wide enough for tables, and on a phone the figure, which opens
+	/// the keypad in its place when it is tapped. `submit` runs on Enter once
+	/// a sum is worked out, as in the last field of a form.
+	#[inline(never)]
+	pub(crate) fn field(
+		&self,
+		label: &str,
+		look: NumberLook<'_>,
+		text: &str,
+		placeholder: &str,
+		unavailable: Option<&'static str>,
+		submit: Option<Submit>,
+	) -> Element {
+		if navigation::table_width() {
+			return self.editor(label, look, text, unavailable, |input| {
+				let input = input.placeholder(placeholder.to_owned());
+				match submit {
+					Some(submit) => calm_forms::submits(input, move || submit()),
+					None => input,
+				}
+			});
+		}
+		let field = match self.open_pad(label, text, submit) {
+			Some(pad) if unavailable.is_none() => pad,
+			_ => {
+				View()
+					.class("gap-1")
+					.child(self.figure(label, look.symbol, text, placeholder, unavailable))
+					.children(self.problem(text))
+			}
+		};
+		View()
+			.class("gap-1")
+			.child(Text(label).aria_hidden(true).class("text-base font-semibold"))
+			.child(field)
+	}
+
+	/// The small unlabelled field for a row of them, holding `text`. What a
+	/// sum comes to hangs below it, over the page, so the row holds still. On
+	/// a phone it is the figure alone: [`Self::open_pad`] is its keypad, which
+	/// the row leaves room for below itself.
+	#[inline(never)]
+	pub(crate) fn cell(
+		&self,
+		label: &str,
+		text: &str,
+		placeholder: &str,
+		unavailable: Option<&'static str>,
+		dress: impl FnOnce(Element) -> Element,
+	) -> Element {
+		if !navigation::table_width() {
+			return self.figure(label, "", text, placeholder, unavailable);
+		}
+		let input = dress(
+			self.input(text, true)
+				.aria_label(label.to_owned())
+				.placeholder(placeholder.to_owned())
+				.class("min-w-0 w-full min-h-11 min-[900px]:min-h-8 rounded-md border pl-2 pr-7 text-sm")
+				.class(BORDER_CONTROL)
+				.class(BG_PAPER),
+		)
+		.unavailable(unavailable)
+		.focus_on(self.focus);
+		let hanging = self
+			.problem(text)
+			.or_else(|| self.preview(text).map(result));
+		View()
+			.class("relative min-w-0")
+			.child(input)
+			.child(
+				View()
+					.class("absolute top-0 right-0.5 bottom-0 justify-center")
+					.children(self.steps(label, unavailable).map(|step| {
+						step.class("h-4 w-6")
+					})),
+			)
+			.child(
+				View()
+					.class("absolute top-full right-0 z-10")
+					.children(hanging.map(|note| {
+						View()
+							.class("rounded-md px-2 py-1")
+							.class(BG_MIST_2)
+							.child(note)
+					})),
+			)
+	}
+
+	/// The figure a phone shows for a field whose keypad is closed.
+	fn figure(
+		&self,
+		label: &str,
+		symbol: &str,
+		text: &str,
+		placeholder: &str,
+		unavailable: Option<&'static str>,
+	) -> Element {
+		let open = open_keypad();
+		let id = self.id();
+		let active = open.get() == Some(id);
+		let shown = if self.kind.hidden() && !text.is_empty() {
+			"••••".to_owned()
+		} else if text.is_empty() {
+			placeholder.to_owned()
+		} else {
+			amount_pad::written(symbol, &self.shown(text))
+		};
+		let focus = self.focus;
+		let reveal = Reveal::new();
+		let mut figure = Pressable(label.to_owned());
+		if let Some(id) = &self.test_id {
+			figure = figure.test_id(id.clone());
+		}
+		figure
+			.role(Role::TextBox)
+			.aria_description(if text.is_empty() { En.number_empty().to_owned() } else { shown.clone() })
+			.unavailable(unavailable)
+			.class("min-h-11 min-w-0 w-full flex-row flex-wrap items-center justify-between gap-x-2 rounded-lg border-2 px-2")
+			.class(if active { BORDER_BALLPOINT } else { BORDER_CONTROL })
+			.class(BG_PAPER)
+			.focus_on(focus)
+			.reveal_on(reveal, ScrollAlign::Nearest)
+			.child(
+				Text(shown)
+					.aria_hidden(true)
+					.class("min-w-0 shrink text-base")
+					.class(FIGURES)
+					.class(if text.is_empty() { TEXT_INK_3 } else { TEXT_INK }),
+			)
+			.children(self.preview(text).map(result))
+			.on_press(move || {
+				open.set(Some(id));
+				focus.request();
+				reveal.request();
+			})
+	}
+
+	/// This field's keypad while it is the one open on a phone. Done puts it
+	/// away once a sum is worked out.
+	#[inline(never)]
+	pub(crate) fn open_pad(
+		&self,
+		label: &str,
+		text: &str,
+		submit: Option<Submit>,
+	) -> Option<Element> {
+		let open = open_keypad();
+		if navigation::table_width() || self.kind.hidden() || open.get() != Some(self.id()) {
+			return None;
+		}
+		let focus = self.focus;
+		let close = move || {
+			let _ = open.try_set(None);
+			focus.request();
+		};
+		Some(
+			self.pad(
+				Pad {
+					label,
+					focus: Some(focus),
+					..Pad::default()
+				},
+				text,
+				move || {
+					close();
+					if let Some(submit) = &submit {
+						submit();
+					}
+				},
+				Some(Box::new(close)),
+			)
+			.test_id("number-keypad"),
+		)
+	}
+
+	fn id(&self) -> u64 {
+		self.state.with_untracked(|state| state.id)
+	}
+
+}
+
+/// What was typed for `text`, or `text` itself.
+fn typed_for(state: &State, text: &str) -> String {
+	match &state.typed {
+		Some((for_text, typed)) if for_text == text => typed.clone(),
+		_ => text.to_owned(),
 	}
 }
 

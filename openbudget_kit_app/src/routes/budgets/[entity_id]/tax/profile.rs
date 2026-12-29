@@ -1,7 +1,10 @@
 //! Tax profile editor; the entity owns its identity and accounting period.
+use crate::components::number_field::Kind;
+use crate::components::number_field::NumberField;
+use crate::components::number_field;
+use openbudget_money::Sign;
 use crate::components::tax;
 use crate::remember_keyed;
-use leptoskit::native::Keyboard;
 use leptoskit::prelude::*;
 use leptoskit_router::Route;
 use openbudget_api::Entity;
@@ -16,7 +19,6 @@ use crate::components::calm;
 use crate::components::calm_forms;
 use crate::components::sketch::SketchButton;
 use crate::components::sketch::SketchPrimary;
-use crate::components::sketch::sketch_input;
 use crate::routes::Login;
 use crate::routes::Navigation;
 use crate::routes::Tax;
@@ -165,10 +167,7 @@ impl Form {
 				data["associatedCompanies"] = json!(if self.associated.trim().is_empty() {
 					0
 				} else {
-					self.associated
-						.trim()
-						.parse::<i64>()
-						.ok()
+					number_field::whole(&self.associated)
 						.filter(|n| (0..i64::MAX).contains(n))
 						.ok_or(En.tax_profile_count_error())?
 				});
@@ -180,12 +179,10 @@ impl Form {
 			let n = if value.is_empty() {
 				0
 			} else if key.ends_with("Minor") {
-				openbudget_money::parse_money_input(value, 2, false)
+				number_field::amount(value, 2, false)
 					.ok_or(En.tax_profile_amount_error())?
 			} else {
-				value
-					.parse::<i64>()
-					.ok()
+				number_field::whole(value)
 					.filter(|n| (0..i64::MAX).contains(n))
 					.ok_or(En.tax_profile_count_error())?
 			};
@@ -607,40 +604,50 @@ fn fields(form: RwSignal<Form>, error: RwSignal<String>) -> Element {
 						if money {
 							row = row.child(Text(currency).class("text-sm"));
 						}
-						let value = form.with_untracked(|f| {
+						let typed = move |f: &Form| {
 							if key == "associatedCompanies" {
 								f.associated.clone()
 							} else {
 								f.inputs[key].clone()
 							}
-						});
+						};
 						if initial.read_only.is_some() {
+							let value = form.with_untracked(typed);
 							return row.child(Text(if value.is_empty() {
 								"0".into()
 							} else {
 								value
 							}));
 						}
-						row.child(sketch_input(
-							TextInput()
-								.aria_label(label)
-								.test_id(format!("tax-input-{key}"))
-								.keyboard(if money {
-									calm_forms::amount_keyboard(currency)
+						// The rest of the page holds still while a number is
+						// typed: only its own field is drawn again.
+						row.child(Show(
+							|| true,
+							move || {
+								let text = form.with(typed);
+								let kind = if money {
+									Kind::money(currency, Sign::Unsigned)
 								} else {
-									Keyboard::Number
-								})
-								.value(value)
-								.on_change(move |s| {
+									Kind::count()
+								};
+								let field = NumberField::of(&("tax-input", key), kind, &text, move |text| {
 									error.set(String::new());
 									form.update(|f| {
 										if key == "associatedCompanies" {
-											f.associated = s.to_owned()
+											f.associated = text;
 										} else {
-											f.inputs.insert(key, s.to_owned());
+											f.inputs.insert(key, text);
 										}
 									});
-								}),
+								})
+								.test_id(format!("tax-input-{key}"));
+								View()
+									.class("gap-1")
+									.child(field.cell(label, &text, "", None, |input| {
+										input.class("text-base")
+									}))
+									.children(field.open_pad(label, &text, None))
+							},
 						))
 					} else {
 						let options = q.options;

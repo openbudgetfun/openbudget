@@ -2,7 +2,6 @@
 //! register. A bulk change leaves each line's sales tax in its own currency.
 use std::sync::Arc;
 
-use leptoskit::native::Keyboard;
 use leptoskit::prelude::*;
 use openbudget_api::ServerException;
 use openbudget_api::TransactionLine;
@@ -12,8 +11,12 @@ use openbudget_messages::En;
 use openbudget_messages::Messages;
 use openbudget_money::currency_decimals_for_code;
 use openbudget_money::format_minor_units;
-use openbudget_money::parse_money_input;
 
+use crate::components::number_field::Kind;
+use crate::components::number_field::NumberField;
+use crate::components::number_field;
+use crate::components::sketch::NumberLook;
+use openbudget_money::Sign;
 use crate::components::calm;
 use crate::components::calm_forms;
 use crate::components::sketch::SketchPrimary;
@@ -126,17 +129,14 @@ impl Editor {
 					None
 				} else {
 					Some(
-						business
-							.trim()
-							.parse::<i64>()
-							.ok()
+						number_field::whole(&business)
 							.filter(|n| (0..=100).contains(n))
 							.ok_or(En.tax_business_error())?,
 					)
 				};
 				let tax = if lines.len() == 1 && !sales.trim().is_empty() {
 					let amount = lines[0].amount_minor.ok_or(En.tax_missing_row())?;
-					let n = parse_money_input(&sales, currency_decimals_for_code(currency), false)
+					let n = number_field::amount(&sales, currency_decimals_for_code(currency), false)
 						.filter(|n| n.unsigned_abs() <= amount.unsigned_abs())
 						.ok_or(En.tax_transaction_sales_tax_error())?;
 					Some(if amount < 0 { -n } else { n })
@@ -303,25 +303,46 @@ fn form(editor: Editor, items: Vec<Category>) -> Element {
 					En.tax_transaction_business_use_value(&business.get())
 				)
 			}))
-			.child(sketch_input(
-				TextInput()
-					.aria_label(En.tax_transaction_business_use())
-					.keyboard(Keyboard::Number)
-					.bind_value(move || business.get())
-					.on_change(move |v| business.set(v.to_owned())),
+			.child(Show(
+				|| true,
+				move || {
+					let text = business.get();
+					NumberField::of(&"tax-business-use", Kind::count(), &text, move |text| {
+						business.set(text)
+					})
+					.field(
+						En.tax_transaction_business_use(),
+						NumberLook::plain(31),
+						&text,
+						"",
+						None,
+						None,
+					)
+				},
 			));
 		if lines.len() == 1 {
+			let kind = Kind::money(currency, Sign::Unsigned);
 			view = view
 				.child(Text(format!(
 					"{} · {currency}",
 					En.tax_transaction_sales_tax()
 				)))
-				.child(sketch_input(
-					TextInput()
-						.aria_label(En.tax_transaction_sales_tax())
-						.keyboard(calm_forms::amount_keyboard(currency))
-						.bind_value(move || sales.get())
-						.on_change(move |v| sales.set(v.to_owned())),
+				.child(Show(
+					|| true,
+					move || {
+						let text = sales.get();
+						NumberField::of(&"tax-sales-tax", kind.clone(), &text, move |text| {
+							sales.set(text)
+						})
+						.field(
+							En.tax_transaction_sales_tax(),
+							NumberLook::plain(33),
+							&text,
+							"",
+							None,
+							None,
+						)
+					},
 				));
 		}
 	}

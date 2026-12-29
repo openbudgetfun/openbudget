@@ -3,12 +3,12 @@
 //! charts of the years ahead. The figures are illustrations, never a pick of
 //! a lender, deal or agreement: the screen says so and points to free help.
 
-use leptoskit::native::Keyboard;
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
 use crate::remember_keyed;
 use leptoskit_router::Route;
 use leptoskit_skribble::FillStyle;
+use openbudget_money::Sign;
 use openbudget_api::{
 	CarFinanceType, CarOptionInput, CarPlanRequest, CarPlanView, HomeBuyerType, HomePlanRequest,
 	HomePlanView, LifePreference, LifePreferenceTopic, MortgageRepayment, PlanCheckView,
@@ -20,6 +20,7 @@ use crate::components::calm_forms;
 use crate::components::charts::{Band, BarChart, Bars, LineChart, Marker, Series, Stroke};
 use crate::components::entry_form;
 use crate::components::ledger_icons::Icon;
+use crate::components::number_field::Kind;
 use crate::components::planning::{
 	self, Run, ScreenBase, hint, months_words as years_and_months, optional_money, optional_rate,
 	parse_whole_i32 as whole, percent_text, required_money,
@@ -814,11 +815,11 @@ fn form_field(
 	state: RwSignal<FormState>,
 	label: &str,
 	value: &str,
-	keyboard: Keyboard,
+	kind: Option<Kind>,
 	seed: i64,
 	set: fn(&mut FormState, String),
 ) -> Element {
-	planning::input(label, value, keyboard, seed, move |text| {
+	planning::input(label, value, kind, seed, move |text| {
 		state.update(|f| {
 			set(f, text);
 			f.problem = None;
@@ -835,11 +836,10 @@ fn money_field(
 	value: &str,
 	currency: &str,
 	example: &str,
-	keyboard: Keyboard,
 	seed: i64,
 	set: fn(&mut FormState, String),
 ) -> Element {
-	planning::money_input(label, value, currency, example, keyboard, seed, move |text| {
+	planning::money_input(label, value, currency, example, seed, move |text| {
 		state.update(|f| {
 			set(f, text);
 			f.problem = None;
@@ -854,11 +854,11 @@ fn car_row_field(
 	index: usize,
 	label: &str,
 	value: &str,
-	keyboard: Keyboard,
+	kind: Option<Kind>,
 	seed: i64,
 	set: fn(&mut CarRow, String),
 ) -> Element {
-	planning::input(label, value, keyboard, seed, move |text| {
+	planning::input(label, value, kind, seed, move |text| {
 		state.update(|f| {
 			if let Some(row) = f.car.rows.get_mut(index) {
 				set(row, text);
@@ -870,13 +870,12 @@ fn car_row_field(
 
 fn home_form(screen: &Screen, form: &HomeForm, uk: bool) -> Element {
 	let sig = screen.form;
-	let amount = screen.base.amount_keyboard();
-	let f = |label: &str, val: &str, kb: Keyboard, seed: i64, set: fn(&mut FormState, String)| {
+	let f = |label: &str, val: &str, kb: Option<Kind>, seed: i64, set: fn(&mut FormState, String)| {
 		form_field(sig, label, val, kb, seed, set)
 	};
 	let currency = screen.base.currency.clone();
 	let m = |label: &str, val: &str, example: &str, seed: i64, set: fn(&mut FormState, String)| {
-		money_field(sig, label, val, &currency, example, amount, seed, set)
+		money_field(sig, label, val, &currency, example, seed, set)
 	};
 	let repayment = [
 		(
@@ -910,8 +909,8 @@ fn home_form(screen: &Screen, form: &HomeForm, uk: bool) -> Element {
 			m("Deposit", &form.deposit, "35,000", 12, |f, v| f.home.deposit = v),
 		))
 		.child(planning::pair(
-			f("Mortgage term in years", &form.years, Keyboard::Number, 13, |f, v| f.home.years = v),
-			f("Fixed for years", &form.fixed_years, Keyboard::Number, 14, |f, v| {
+			f("Mortgage term in years", &form.years, Some(Kind::count()), 13, |f, v| f.home.years = v),
+			f("Fixed for years", &form.fixed_years, Some(Kind::count()), 14, |f, v| {
 				f.home.fixed_years = v
 			}),
 		))
@@ -919,7 +918,7 @@ fn home_form(screen: &Screen, form: &HomeForm, uk: bool) -> Element {
 			planning::input_hinted(
 				"Interest rate %",
 				&form.rate,
-				Keyboard::Decimal,
+				Kind::percent(Sign::Unsigned),
 				"Typical rate",
 				15,
 				move |text| {
@@ -979,8 +978,8 @@ fn home_form(screen: &Screen, form: &HomeForm, uk: bool) -> Element {
 
 fn car_form(screen: &Screen, form: &CarForm) -> Element {
 	let sig = screen.form;
-	let amount = screen.base.amount_keyboard();
-	let f = |label: &str, val: &str, kb: Keyboard, seed: i64, set: fn(&mut FormState, String)| {
+	let amount = screen.base.amount();
+	let f = |label: &str, val: &str, kb: Option<Kind>, seed: i64, set: fn(&mut FormState, String)| {
 		form_field(sig, label, val, kb, seed, set)
 	};
 	let condition = [(false, "New"), (true, "Used")].map(|(value, label)| {
@@ -1022,9 +1021,9 @@ fn car_form(screen: &Screen, form: &CarForm) -> Element {
 		.child(planning::labelled_choices("The car", condition))
 		.children(rows)
 		.children(add)
-		.child(f("Years to compare over", &form.years, Keyboard::Number, 31, |f, v| f.car.years = v))
-		.child(f("Insurance each month", &form.insurance, amount, 32, |f, v| f.car.insurance = v))
-		.child(f("Fuel or charging each month", &form.fuel, amount, 33, |f, v| f.car.fuel = v))
+		.child(f("Years to compare over", &form.years, Some(Kind::count()), 31, |f, v| f.car.years = v))
+		.child(f("Insurance each month", &form.insurance, amount.clone(), 32, |f, v| f.car.insurance = v))
+		.child(f("Fuel or charging each month", &form.fuel, amount.clone(), 33, |f, v| f.car.fuel = v))
 		.child(planning::with_hint(
 			f("Getting around without a car, each month", &form.alternative, amount, 34, |f, v| {
 				f.car.alternative = v
@@ -1037,8 +1036,8 @@ fn car_form(screen: &Screen, form: &CarForm) -> Element {
 
 fn car_row(screen: &Screen, index: usize, row: &CarRow, count: usize) -> Element {
 	let sig = screen.form;
-	let amount = screen.base.amount_keyboard();
-	let f = |label: &str, val: &str, kb: Keyboard, seed: i64, set: fn(&mut CarRow, String)| {
+	let amount = screen.base.amount();
+	let f = |label: &str, val: &str, kb: Option<Kind>, seed: i64, set: fn(&mut CarRow, String)| {
 		car_row_field(sig, index, label, val, kb, seed, set)
 	};
 	let kinds = CarFinanceType::ALL.map(|kind| {
@@ -1072,20 +1071,20 @@ fn car_row(screen: &Screen, index: usize, row: &CarRow, count: usize) -> Element
 				.child(calm::section_heading(&row.label))
 				.children(remove),
 		)
-		.child(f("Name", &row.label, Keyboard::Text, seed, |r, v| r.label = v))
+		.child(f("Name", &row.label, None, seed, |r, v| r.label = v))
 		.child(planning::labelled_wrap_radios("Paid for by", kinds))
-		.child(f("Car price", &row.price, amount, seed + 1, |r, v| r.price = v))
-		.children(financed.then(|| f("Deposit", &row.deposit, amount, seed + 2, |r, v| r.deposit = v)))
+		.child(f("Car price", &row.price, amount.clone(), seed + 1, |r, v| r.price = v))
+		.children(financed.then(|| f("Deposit", &row.deposit, amount.clone(), seed + 2, |r, v| r.deposit = v)))
 		.children(
 			(financed && row.kind != CarFinanceType::Lease)
-				.then(|| f("APR %", &row.apr, Keyboard::Decimal, seed + 3, |r, v| r.apr = v)),
+				.then(|| f("APR %", &row.apr, Some(Kind::percent(Sign::Unsigned)), seed + 3, |r, v| r.apr = v)),
 		)
-		.children(financed.then(|| f("Months", &row.months, Keyboard::Number, seed + 4, |r, v| {
+		.children(financed.then(|| f("Months", &row.months, Some(Kind::count()), seed + 4, |r, v| {
 			r.months = v
 		})))
 		.children((row.kind == CarFinanceType::Pcp).then(|| {
 			planning::with_hint(
-				f("Final payment to keep it", &row.final_payment, amount, seed + 5, |r, v| {
+				f("Final payment to keep it", &row.final_payment, amount.clone(), seed + 5, |r, v| {
 					r.final_payment = v
 				}),
 				Some("Blank uses a typical guaranteed future value."),
@@ -1590,7 +1589,7 @@ fn preferences(screen: &Screen, prefs: &PreferencesState) -> Element {
 	let statement = planning::input_with_error(
 		"Something that matters",
 		&prefs.draft.statement,
-		Keyboard::Text,
+		None,
 		prefs.problem.clone(),
 		71,
 		move |text| {

@@ -4245,6 +4245,7 @@
   "numberBelowZero": "This can't go below zero.",
   "numberTooPrecise": "{places, plural, =0{Use a whole number.} =1{Use 1 decimal place at most.} other{Use {places} decimal places at most.}}",
   "@numberTooPrecise": {"placeholders": {"places": {"type": "int"}}},
+  "numberEmpty": "Empty",
   "numberHidden": "Show amounts to change this one.",
   "numberStepUp": "Add 1 to {label}",
   "@numberStepUp": {"placeholders": {"label": {"type": "String"}}},

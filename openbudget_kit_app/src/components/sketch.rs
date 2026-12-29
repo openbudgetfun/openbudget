@@ -311,12 +311,6 @@ pub fn labeled_editor(label: &str, field: Element, seed: i64) -> Element {
 		)
 }
 
-/// A labelled amount field with the currency's symbol written before the
-/// figure, so an empty field already says what it holds.
-pub fn labeled_money_editor(label: &str, symbol: &str, field: Element, seed: i64) -> Element {
-	money_editor(label, symbol, field, seed, false, None)
-}
-
 /// How a number field is drawn.
 #[derive(Clone, Copy)]
 pub(crate) struct NumberLook<'a> {
@@ -328,6 +322,17 @@ pub(crate) struct NumberLook<'a> {
 	pub(crate) seed: i64,
 }
 
+impl NumberLook<'_> {
+	/// The plain box of [`labeled_editor`].
+	pub(crate) const fn plain(seed: i64) -> Self {
+		Self {
+			symbol: "",
+			hero: false,
+			seed,
+		}
+	}
+}
+
 /// A labelled number field with `end`, such as its step buttons, inside the
 /// box after the figure.
 pub(crate) fn number_editor(
@@ -336,7 +341,7 @@ pub(crate) fn number_editor(
 	field: Element,
 	end: Element,
 ) -> Element {
-	money_editor(label, look.symbol, field, look.seed, look.hero, Some(end))
+	money_editor(label, look.symbol, field, look.seed, look.hero, end)
 }
 
 fn money_editor(
@@ -345,7 +350,7 @@ fn money_editor(
 	field: Element,
 	seed: i64,
 	hero: bool,
-	end: Option<Element>,
+	end: Element,
 ) -> Element {
 	let ink = components::input(seed, INPUT_THEME);
 	let focus = FocusOutline::new(&ink, BALLPOINT, FocusIndicator::WhileFocused, (seed, label));
@@ -370,7 +375,7 @@ fn money_editor(
 						.class(tone_class("text", crate::theme::INK_3))
 				}))
 				.child(focus.control(field))
-				.children(end),
+				.child(end),
 		)
 }
 

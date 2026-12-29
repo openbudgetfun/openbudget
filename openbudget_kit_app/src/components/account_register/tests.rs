@@ -436,7 +436,7 @@ fn tap(tester: &mut WidgetTester, name: &str) {
 }
 
 fn enter(tester: &mut WidgetTester, label: &str, value: &str) {
-	tester.enter_text(&Finder::label(label), value).unwrap();
+	crate::test_api::type_into(tester, label, value);
 }
 
 fn expected_create(date: &str, value: i64, payee_id: Option<&str>) -> Value {

@@ -8,11 +8,15 @@ use openbudget_messages::En;
 use openbudget_messages::Messages;
 use openbudget_money::convert_minor_units;
 use openbudget_money::currency_decimals_for_code;
-use openbudget_money::parse_money_input;
 
 use super::Context;
 use super::account;
 use super::table;
+use crate::components::number_field::Kind;
+use crate::components::number_field::NumberField;
+use crate::components::number_field;
+use crate::components::sketch::NumberLook;
+use openbudget_money::Sign;
 use crate::components::balances::named_amount;
 use crate::components::budget_picker::worth::Read;
 use crate::components::budget_picker::worth::read;
@@ -320,7 +324,7 @@ fn value(
 	if day < NaiveDate::from_ymd_opt(2000, 1, 1)? || day > today? {
 		return None;
 	}
-	let minor = parse_money_input(text, currency_decimals_for_code(code), true)
+	let minor = number_field::amount(text, currency_decimals_for_code(code), true)
 		.filter(|v| v.unsigned_abs() <= openbudget_money::MAX_SAFE_MINOR as u64)?;
 	Some((table::wire_day(day), minor))
 }
@@ -386,17 +390,22 @@ pub(super) fn page(ctx: &Context, account: &Account, id: &str) -> Element {
 		let target = ctx.clone();
 		let id = id.to_owned();
 		panel = panel
-			.child(crate::components::sketch::labeled_editor(
-				En.tracking_value_label(),
-				TextInput()
-					.value(text.clone())
-					.aria_label(En.tracking_value_label())
-					.placeholder(code.clone())
-					.keyboard(calm_forms::amount_keyboard(code))
-					.unavailable(busy)
-					.on_change(move |s| editor.amount.set(s.to_owned())),
-				23,
-			))
+			.child(
+				NumberField::of(
+					&(&key, "valuation"),
+					Kind::money(code, Sign::Signed),
+					&text,
+					move |text| editor.amount.set(text),
+				)
+				.field(
+					En.tracking_value_label(),
+					NumberLook::plain(23),
+					&text,
+					code,
+					busy,
+					None,
+				),
+			)
 			.child(calm_forms::required_date_picker(
 				picker,
 				En.tracking_value_date(),
