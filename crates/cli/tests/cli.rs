@@ -413,6 +413,12 @@ fn a_person_signs_in_reads_adds_and_signs_out() {
 		),
 		(EMAIL, "write", server.origin.as_str())
 	);
+	let status = home.run(&["status"]).ok(&secrets);
+	assert!(
+		status.out.contains(&format!("as {EMAIL}")),
+		"{}",
+		status.out
+	);
 
 	// The rest of the tools, through `call`, set the budget up.
 	let budgets = home.json(&["budgets"]);
@@ -607,7 +613,9 @@ fn a_lower_level_is_told_how_to_raise_it_and_signing_in_again_replaces_it() {
 		server.decide(link, Some("propose"));
 	})
 	.ok(&[]);
-	assert_eq!(home.json(&["status"])["level"], "propose");
+	let status = home.json(&["status"]);
+	assert_eq!(status["level"], "propose");
+	assert_eq!(status["email"], EMAIL);
 	let first = home.credential();
 
 	let add = home.run(&["add", "1", "Tesco"]);
