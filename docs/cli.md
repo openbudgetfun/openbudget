@@ -10,6 +10,19 @@ openbudget connect claude-code # add it to one of them
 openbudget add 12.50 Tesco --envelope Groceries
 ```
 
+The desktop app has the command inside it. To use it from any terminal, open
+**More → Connected AI apps** in the app, copy the line under **Use OpenBudget in
+your terminal** and paste it once:
+
+| System  | What the line does                                                                                                 |
+| ------- | ------------------------------------------------------------------------------------------------------------------ |
+| macOS   | Links the command into `/usr/local/bin`. It asks for your password.                                                |
+| Linux   | Links the command into `~/.local/bin`. If it isn't found, sign out and back in, or add that folder to your `PATH`. |
+| Windows | Adds the app's folder to your own `Path`. Paste it into PowerShell, not `cmd.exe`.                                 |
+
+On a Mac, move OpenBudget to an Applications folder first: the line names the
+place the app is in. The Mac App Store app does not have the command.
+
 It talks to `https://openbudget.fun` unless you name another server with
 `--server` or `OPENBUDGET_SERVER`. After you sign in to another server, that
 one is used until you sign out of it.

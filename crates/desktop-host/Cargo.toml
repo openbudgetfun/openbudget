@@ -8,6 +8,7 @@ description = "Host-side pieces the Windows runner installs itself: the document
 [dependencies]
 leptoskit_bridge = { workspace = true }
 leptoskit_plugin_deep_link = { workspace = true }
+openbudget-terminal-setup = { path = "../terminal-setup" }
 
 [target.'cfg(any(target_os = "windows", target_os = "macos", all(target_os = "linux", not(target_env = "ohos"))))'.dependencies]
 futures = { version = "0.3", default-features = false, features = ["std", "executor"] }

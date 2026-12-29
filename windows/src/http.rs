@@ -47,6 +47,16 @@ pub(crate) fn install<B: NativeBackend>(
 	// The link Windows started this copy with, if it was started by one.
 	let links = openbudget_desktop_host::links::from_args(std::env::args());
 	plugins.install(host, Box::new(links))?;
+	// Where the `openbudget` command that came with the app is, and a way to
+	// copy the line that sets it up. Another program can hold the clipboard
+	// for a moment, so copying is off the UI thread.
+	plugins.install(
+		host,
+		Box::new(openbudget_desktop_host::terminal::Terminal::new()),
+	)?;
+	if let Ok(clipboard) = leptoskit_plugin_clipboard::Clipboard::new() {
+		plugins.install_worker(host, Box::new(clipboard))?;
+	}
 	Ok(())
 }
 
