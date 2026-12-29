@@ -39,6 +39,7 @@ use openbudget_db::Entity;
 use openbudget_db::EntityMember;
 use openbudget_db::Envelope;
 use openbudget_db::EnvelopeGoal;
+use openbudget_db::HISTORY;
 use openbudget_db::Id;
 use openbudget_db::NewPayee;
 use openbudget_db::NewTransaction;
@@ -198,6 +199,10 @@ pub struct TransactionWire {
 	pub fx_rate_date: String,
 	pub fx_rate_source: String,
 	pub kind: String,
+	/// Whether it is from before its account's opening balance. Its `kind`
+	/// reads as `standard`: installed apps know no other name for a payment.
+	#[serde(skip_serializing_if = "std::ops::Not::not")]
+	pub history: bool,
 	pub status: String,
 	pub flag: Option<String>,
 	pub payee_id: Option<String>,
@@ -245,9 +250,17 @@ pub struct EnvelopeMonthWire {
 	pub carryover_minor: i64,
 	pub allocated_minor: i64,
 	pub activity_minor: i64,
+	/// Activity from before an account's opening balance, for averages that
+	/// look back. In none of the other figures.
+	#[serde(skip_serializing_if = "is_zero")]
+	pub history_minor: i64,
 	pub available_minor: i64,
 	pub goal_underfunded_minor: i64,
 	pub underfunded_minor: i64,
+}
+
+fn is_zero(minor: &i64) -> bool {
+	*minor == 0
 }
 
 #[derive(Serialize)]
@@ -382,7 +395,12 @@ pub fn transaction_json(t: &Transaction) -> TransactionWire {
 		fx_rate: t.fx_rate.clone(),
 		fx_rate_date: t.fx_rate_date.to_rfc3339(),
 		fx_rate_source: t.fx_rate_source.clone(),
-		kind: t.kind.clone(),
+		kind: if t.kind == HISTORY {
+			"standard".to_owned()
+		} else {
+			t.kind.clone()
+		},
+		history: t.kind == HISTORY,
 		status: t.status.clone(),
 		flag: t.flag.clone(),
 		payee_id: t.payee_id.map(|id| id.to_string()),

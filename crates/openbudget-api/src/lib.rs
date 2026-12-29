@@ -15,6 +15,7 @@ mod account_lifecycle;
 mod accounts;
 mod agent_access;
 mod agent_connections;
+mod bank_feed;
 mod budget_structure;
 mod data_import;
 mod goals;
@@ -42,6 +43,7 @@ pub use account_lifecycle::*;
 pub use accounts::*;
 pub use agent_access::*;
 pub use agent_connections::*;
+pub use bank_feed::*;
 pub use billing::*;
 pub use budget_structure::BudgetTemplate;
 pub use budget_structure::BudgetTemplateLine;
@@ -348,6 +350,10 @@ pub struct EnvelopeMonth {
 	pub carryover_minor: i64,
 	pub allocated_minor: i64,
 	pub activity_minor: i64,
+	/// Activity from before an account's opening balance. It counts in
+	/// averages that look back, and in none of the other figures.
+	#[serde(default)]
+	pub history_minor: i64,
 	pub available_minor: i64,
 	pub goal_underfunded_minor: i64,
 }
@@ -406,6 +412,10 @@ pub struct BudgetSummary {
 	/// added.
 	#[serde(default)]
 	pub starting_minor: i64,
+	/// What came in before an account's opening balance. A record only: not
+	/// in `income_minor`, nor in any figure made from it.
+	#[serde(default)]
+	pub history_income_minor: i64,
 }
 
 impl BudgetSummary {
@@ -413,6 +423,14 @@ impl BudgetSummary {
 	/// already had when they were added.
 	pub fn earned_minor(&self) -> i64 {
 		self.income_minor.saturating_sub(self.starting_minor)
+	}
+
+	/// What came in during the month as a report looks back on it: with the
+	/// history from before an account's opening balance, which the plan
+	/// leaves out.
+	pub fn received_minor(&self) -> i64 {
+		self.earned_minor()
+			.saturating_add(self.history_income_minor)
 	}
 }
 

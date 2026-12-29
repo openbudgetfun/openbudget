@@ -21,8 +21,9 @@
 //! `monthlyAllocations` and `transactions`, each transaction carrying its
 //! `lines`, ordered by date then id. [`BUDGET_SECTIONS`] follow: the books,
 //! contacts, invoices and bills, notices, goals, spending-cut targets, tax
-//! profiles, payee rules, valuations, wallets, bank connection names,
-//! document metadata and the owner's own plans. [`ACCOUNT_SECTIONS`] hold
+//! profiles, payee rules, valuations, wallets, bank connection names and
+//! what each linked bank reported, document metadata and the owner's own
+//! plans. [`ACCOUNT_SECTIONS`] hold
 //! the person's settings and their Money guide conversations, proposals and
 //! usage. A row is an object of the listed columns in camelCase; child rows
 //! name their parent (`journalId`, `invoiceId`, ...). Amounts are integer
@@ -1345,6 +1346,46 @@ pub(crate) const BUDGET_SECTIONS: &[Section] = &[
 			("plaid_institution_id", T),
 			("sync_status", T),
 			("last_synced_at", W),
+			("created_at", W),
+		],
+	},
+	// The bank accounts seen through those links, and what each bank said
+	// of its transactions, with the row each became.
+	Section {
+		key: "bankAccounts",
+		table: "bank_feed",
+		scope: Scope::Budget,
+		columns: &[
+			("provider", T),
+			("account_id", I),
+			("institution_id", I),
+			("name", T),
+			("kind", T),
+			("currency_code", T),
+			("balance_minor", N),
+			("balance_at", W),
+			("opens_on", W),
+			("state", T),
+			("created_at", W),
+		],
+	},
+	Section {
+		key: "bankTransactions",
+		table: "bank_entry",
+		scope: Scope::Budget,
+		columns: &[
+			("feed_id", I),
+			("transaction_id", I),
+			("external_id", T),
+			("state", T),
+			("reason", T),
+			("date", W),
+			("amount_minor", N),
+			("description", T),
+			("merchant", T),
+			("category", T),
+			("pending", B),
+			("removed", B),
 			("created_at", W),
 		],
 	},

@@ -14,7 +14,6 @@ use std::collections::HashSet;
 
 use chrono::Utc;
 use leptoskit_auth::Account as AuthAccount;
-use openbudget_api::BudgetSummary;
 use openbudget_core::budgeting::EnvelopeFoldResult;
 use openbudget_core::budgeting::EnvelopeMonthBalance;
 use openbudget_core::budgeting::fold_envelope_months;
@@ -43,6 +42,7 @@ use super::catalogue::plan_order;
 use super::clock;
 use super::facts::Totals;
 use super::locks;
+use super::super::reports::MonthFigures;
 use super::writer::MAX_SAFE_MINOR;
 use crate::api::budget::BudgetMonthResponse;
 use crate::api::budget::BudgetMonthSummaryWire;
@@ -141,9 +141,6 @@ pub(super) fn goal_underfunded(goal: &EnvelopeGoal, month: i32, balance: &Envelo
 /// `summary` flattens `openbudget_api::BudgetSummary` and keeps the legacy
 /// totals, and each envelope carries both underfunded keys.
 pub(super) type MonthWire = BudgetMonthResponse;
-
-/// One month's totals, and every envelope's balance by its id.
-type MonthFigures = (BudgetSummary, HashMap<String, EnvelopeMonthBalance>);
 
 /// `budget.getMonth`.
 pub(super) async fn get_month(
@@ -276,7 +273,7 @@ pub(crate) async fn month_for(state: &BackendState, entity: &Entity, month: i32)
 fn month_wire(
 	entity: &Entity,
 	month: i32,
-	(plan, balances): MonthFigures,
+	MonthFigures { plan, balances, history }: MonthFigures,
 	categories: Vec<Category>,
 	envelopes: Vec<Envelope>,
 	goals: Vec<EnvelopeGoal>,
@@ -302,6 +299,7 @@ fn month_wire(
 			carryover_minor: balance.carryover_minor,
 			allocated_minor: balance.allocated_minor,
 			activity_minor: balance.activity_minor,
+			history_minor: history.get(&key).copied().unwrap_or_default(),
 			available_minor: balance.available_minor,
 			goal_underfunded_minor: underfunded,
 			underfunded_minor: underfunded,

@@ -443,7 +443,10 @@ async fn next_sort_order(conn: &impl Connection, entity_id: Id<Entity>) -> Resul
 
 /// Recomputes a valuations account's cached balance from its latest-dated
 /// valuation, or zero when none is left. Only the balance is written.
-async fn refresh_valuation(conn: &impl Connection, account_id: Id<Account>) -> Result<(), ApiError> {
+pub(in crate::api) async fn refresh_valuation(
+	conn: &impl Connection,
+	account_id: Id<Account>,
+) -> Result<(), ApiError> {
 	let latest = AccountValuation::query()
 		.filter(|v| v.account_id.eq(account_id))
 		.order_by(|v| v.valuation_date.desc())
