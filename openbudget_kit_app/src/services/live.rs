@@ -229,14 +229,14 @@ fn mark_unsupported(generation: u64) {
 }
 
 #[cfg(all(target_arch = "wasm32", feature = "native", not(feature = "web")))]
-async fn wait(seconds: u64) -> bool {
+pub(crate) async fn wait(seconds: u64) -> bool {
 	leptoskit::query::try_sleep(std::time::Duration::from_secs(seconds))
 		.await
 		.is_ok()
 }
 
 #[cfg(all(target_arch = "wasm32", feature = "web"))]
-async fn wait(seconds: u64) -> bool {
+pub(crate) async fn wait(seconds: u64) -> bool {
 	let Some(window) = web_sys::window() else {
 		return false;
 	};
