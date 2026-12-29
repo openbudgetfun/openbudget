@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Generate integrations/openbudget/{TOOLS.md,GEMINI.md,skills/openbudget-money-guide/SKILL.md}
-directly from openbudget_kit_backend/src/mcp/catalog.json.
+directly from openbudget_kit_backend/src/mcp/catalog.json, and keep the server
+address and catalog counts in the hand-written setup files equal to it.
 
 Run with --check in CI to fail if the committed plugin docs drift from catalog.json.
 """
@@ -8,8 +9,10 @@ Run with --check in CI to fail if the committed plugin docs drift from catalog.j
 from __future__ import annotations
 
 import json
+import re
 import sys
 from pathlib import Path
+from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parent.parent
 CATALOG_PATH = ROOT / "openbudget_kit_backend/src/mcp/catalog.json"
@@ -134,6 +137,39 @@ def render_gemini_md(catalog: dict) -> str:
     return f"{HEADER}\n\n{render_guide_body(catalog)}"
 
 
+def render_linked_files(catalog: dict) -> dict[Path, str]:
+    """The hand-written files with the catalog's address and counts filled in."""
+    server = urlsplit(catalog["server"]["url"])
+    origin = f"{server.scheme}://{server.netloc}"
+    # Any OpenBudget host in front of a path only the MCP server answers.
+    address = (r"https://(?:[\w-]+\.)*openbudget\.\w+(?=/(?:mcp|oauth/register)\b)", origin)
+    linked = {
+        "README.md": [(r"(?<=\[Web app\]\()[^)]*", origin)],
+        "docs/agent-mcp.md": [
+            address,
+            (
+                r"The catalog defines \d+ tools, \d+ prompts",
+                f"The catalog defines {len(catalog['tools'])} tools, {len(catalog['prompts'])} prompts",
+            ),
+            (r"\d+ embedded resources", f"{len(catalog['resources'])} embedded resources"),
+        ],
+        "integrations/README.md": [address],
+        "integrations/openbudget/README.md": [address],
+        "integrations/openbudget/.mcp.json": [address],
+        "integrations/openbudget/mcp.json": [address],
+        "integrations/openbudget/gemini-extension.json": [address],
+    }
+    rendered = {}
+    for name, facts in linked.items():
+        text = (ROOT / name).read_text()
+        for pattern, value in facts:
+            text, found = re.subn(pattern, value, text)
+            if not found:
+                raise SystemExit(f"{name}: nothing matches {pattern!r}; update {Path(__file__).name}")
+        rendered[ROOT / name] = text
+    return rendered
+
+
 def main() -> int:
     check = "--check" in sys.argv[1:]
     catalog = json.loads(CATALOG_PATH.read_text())
@@ -141,6 +177,7 @@ def main() -> int:
         OUT_DIR / "TOOLS.md": render_tools_md(catalog),
         OUT_DIR / "GEMINI.md": render_gemini_md(catalog),
         OUT_DIR / "skills/openbudget-money-guide/SKILL.md": render_skill_md(catalog),
+        **render_linked_files(catalog),
     }
     stale = []
     for path, content in targets.items():

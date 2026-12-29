@@ -5,7 +5,7 @@
   "contextFileName": "GEMINI.md",
   "mcpServers": {
     "openbudget": {
-      "httpUrl": "https://app.openbudget.app/mcp"
+      "httpUrl": "https://openbudget.fun/mcp"
     }
   }
 }
