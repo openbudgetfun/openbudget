@@ -547,10 +547,7 @@ fn budget_step(
 				EntityKind::SoleTrader => (Icon::Hammer, TEAL),
 				EntityKind::Company => (Icon::Books, INDIGO),
 			};
-			let chosen = draft.kind == kind;
-			let edge = tone_class("border", if chosen { BALLPOINT } else { hue.pen });
-			calm_forms::choice_card_row(title, detail, icon, hue, None, chosen)
-				.class(&edge)
+			calm_forms::choice_card_edged(title, detail, icon, hue, draft.kind == kind)
 				.on_press(move || {
 					memory.edit(|draft| draft.set_kind(kind, sketch.as_ref()));
 				})
@@ -834,10 +831,7 @@ fn money_step(
 	let kinds = setup::ACCOUNT_KINDS.into_iter().map(|(kind, title)| {
 		let memory = memory.clone();
 		let (icon, hue) = calm_forms::account_kind_look(kind);
-		let chosen = draft.account_kind == kind;
-		let edge = tone_class("border", if chosen { BALLPOINT } else { hue.pen });
-		calm_forms::choice_tile(title, icon, hue, chosen)
-			.class(&edge)
+		calm_forms::choice_tile_edged(title, icon, hue, hue.pen, draft.account_kind == kind)
 			.on_press(move || memory.edit(|draft| draft.account_kind = kind))
 	});
 

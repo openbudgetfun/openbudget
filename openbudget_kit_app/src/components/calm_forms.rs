@@ -242,6 +242,18 @@ pub(crate) fn choice_tile(
 	hue: crate::theme::Hue,
 	selected: bool,
 ) -> Choice {
+	choice_tile_edged(label, icon, hue, crate::theme::RULE, selected)
+}
+
+/// As [`choice_tile`], outlined in `edge` until it is chosen: the hue's pen
+/// where the tile sits on a coloured card, which a pale rule fades into.
+pub(crate) fn choice_tile_edged(
+	label: &str,
+	icon: crate::components::ledger_icons::Icon,
+	hue: crate::theme::Hue,
+	edge: leptoskit_skribble::Tone,
+	selected: bool,
+) -> Choice {
 	let ring = components::radio(selected, 3, OPENBUDGET).ring;
 	let focus = FocusOutline::new(
 		&ring,
@@ -254,7 +266,7 @@ pub(crate) fn choice_tile(
 		.aria_checked(selected)
 		.class(BODY)
 		.class("min-h-24 min-w-0 flex-1 basis-[40%] items-center justify-center gap-2 rounded-xl border-2 px-3 py-3")
-		.class(tone_class("border", if selected { BALLPOINT } else { crate::theme::RULE }))
+		.class(tone_class("border", if selected { BALLPOINT } else { edge }))
 		.class(tone_class("bg", hue.wash))
 		.child(
 			View()
@@ -292,7 +304,14 @@ pub(crate) fn choice_card(
 	badge: Option<&str>,
 	selected: bool,
 ) -> Choice {
-	choice_card_sized(label, detail, icon, hue, badge, selected, "w-full min-[900px]:w-[48%] min-[900px]:grow")
+	choice_card_sized(
+		label,
+		detail,
+		(icon, hue, crate::theme::RULE),
+		badge,
+		selected,
+		"w-full min-[900px]:w-[48%] min-[900px]:grow",
+	)
 }
 
 /// As [`choice_card`], one card to a row at every width: for a list in a
@@ -305,14 +324,29 @@ pub(crate) fn choice_card_row(
 	badge: Option<&str>,
 	selected: bool,
 ) -> Choice {
-	choice_card_sized(label, detail, icon, hue, badge, selected, "w-full")
+	choice_card_sized(label, detail, (icon, hue, crate::theme::RULE), badge, selected, "w-full")
+}
+
+/// As [`choice_card_row`], outlined in the hue's pen until it is chosen, for
+/// a coloured card. Without a `detail` it is a name beside its icon.
+pub(crate) fn choice_card_edged(
+	label: &str,
+	detail: &str,
+	icon: crate::components::ledger_icons::Icon,
+	hue: crate::theme::Hue,
+	selected: bool,
+) -> Choice {
+	choice_card_sized(label, detail, (icon, hue, hue.pen), None, selected, "w-full")
 }
 
 fn choice_card_sized(
 	label: &str,
 	detail: &str,
-	icon: crate::components::ledger_icons::Icon,
-	hue: crate::theme::Hue,
+	(icon, hue, edge): (
+		crate::components::ledger_icons::Icon,
+		crate::theme::Hue,
+		leptoskit_skribble::Tone,
+	),
 	badge: Option<&str>,
 	selected: bool,
 	width: &str,
@@ -332,7 +366,7 @@ fn choice_card_sized(
 		.class(if detail.is_empty() { "min-h-14 items-center py-2" } else { "min-h-20 items-start py-3" })
 		.class("flex-row gap-3 rounded-xl border-2 px-3")
 		.class(width)
-		.class(tone_class("border", if selected { BALLPOINT } else { crate::theme::RULE }))
+		.class(tone_class("border", if selected { BALLPOINT } else { edge }))
 		.class(tone_class("bg", hue.wash))
 		.child(
 			View()
