@@ -722,7 +722,7 @@ pub async fn approve(
 	let client_id = details.app.client_id.clone();
 	let reach = match budgets {
 		Some(budgets) => Reach::Only(Arc::new(budgets)),
-		None => budgets_of(state, me.account, &client_id).await?.unwrap_or(Reach::Every),
+		None => connection_row(state, me.account, &client_id).await?.map_or(Reach::Every, reach_of),
 	};
 	let held: BTreeSet<String> = state
 		.idp
@@ -826,6 +826,7 @@ async fn save_budgets(
 			client_id: client,
 			all_budgets,
 			entity_ids: Json(unique),
+			last_used_at: None,
 		}
 		.insert(&state.db)
 		.await?;
@@ -833,25 +834,26 @@ async fn save_budgets(
 	Ok(())
 }
 
-/// The budgets `client_id` may reach for `account`, or `None` when no choice
-/// is stored, which reaches nothing.
-async fn budgets_of(
+/// What `account` stored for the app `client_id`.
+async fn connection_row(
 	state: &BackendState,
 	account: Id<leptoskit_auth::Account>,
 	client_id: &str,
-) -> Result<Option<Reach>, ApiError> {
+) -> Result<Option<AgentConnectionBudget>, ApiError> {
 	let client = client_id.to_owned();
 	Ok(AgentConnectionBudget::query()
 		.filter(|b| b.user_id.eq(account) & b.client_id.eq(client))
 		.first(&state.db)
-		.await?
-		.map(|row| {
-			if row.all_budgets {
-				Reach::Every
-			} else {
-				Reach::Only(Arc::new(row.entity_ids.0))
-			}
-		}))
+		.await?)
+}
+
+/// The budgets the stored choice reaches.
+fn reach_of(row: AgentConnectionBudget) -> Reach {
+	if row.all_budgets {
+		Reach::Every
+	} else {
+		Reach::Only(Arc::new(row.entity_ids.0))
+	}
 }
 
 // Connections ----------------------------------------------------------------
@@ -876,7 +878,9 @@ pub async fn list_connections(state: &BackendState, me: &SignedIn) -> Result<Vec
 	for app in apps {
 		let level = Level::granted_by(app.scopes.iter().map(|s| s.name.as_str()));
 		let Some(level) = level else { continue };
-		let budgets = budgets_of(state, account, &app.app.client_id).await?;
+		let row = connection_row(state, account, &app.app.client_id).await?;
+		let last_used_at = row.as_ref().and_then(|row| row.last_used_at);
+		let budgets = row.map(reach_of);
 		views.push((
 			app.connected_at,
 			json!({
@@ -890,7 +894,7 @@ pub async fn list_connections(state: &BackendState, me: &SignedIn) -> Result<Vec
 					None => json!([]),
 				},
 				"createdAt": app.connected_at.to_rfc3339(),
-				"lastUsedAt": app.last_used_at.map(|d| d.to_rfc3339()),
+				"lastUsedAt": last_used_at.map(|d| d.to_rfc3339()),
 				"revokedAt": Value::Null,
 			}),
 		));
@@ -992,6 +996,8 @@ pub struct OAuthCaller {
 	pub level: Level,
 	/// The budgets it may reach.
 	pub reach: Reach,
+	/// When it was last recorded using a tool, prompt or resource.
+	pub last_used_at: Option<DateTime<Utc>>,
 }
 
 /// Whether `token` has the shape of an OAuth access token.
@@ -1026,15 +1032,54 @@ pub async fn authenticate(state: &BackendState, token: &str) -> Result<Option<OA
 		return Ok(None);
 	};
 	// A connection without a stored budget choice reaches nothing.
-	let Some(reach) = budgets_of(state, account, &access.client_id).await? else {
+	let Some(row) = connection_row(state, account, &access.client_id).await? else {
 		return Ok(None);
 	};
+	let last_used_at = row.last_used_at;
 	Ok(Some(OAuthCaller {
 		account,
 		client_id: access.client_id,
 		level,
-		reach,
+		reach: reach_of(row),
+		last_used_at,
 	}))
+}
+
+/// Records that `caller` used a tool, prompt or resource, at most once a
+/// minute. An app disconnected meanwhile has no row, so nothing is written.
+///
+/// # Errors
+///
+/// When the database fails.
+pub async fn record_use(state: &BackendState, caller: &OAuthCaller, now: DateTime<Utc>) -> Result<(), ApiError> {
+	if caller
+		.last_used_at
+		.is_some_and(|last| now - last < Duration::minutes(1))
+	{
+		return Ok(());
+	}
+	let (account, client) = (caller.account, caller.client_id.clone());
+	AgentConnectionBudget::update()
+		.filter(|b| b.user_id.eq(account) & b.client_id.eq(client))
+		.set(|b| b.last_used_at, Some(now))
+		.run(&state.db)
+		.await?;
+	Ok(())
+}
+
+/// The name the app `client_id` registered with. The app chose it, so it
+/// says what the app calls itself and proves nothing about who made it.
+///
+/// # Errors
+///
+/// When the database fails.
+pub async fn app_name(state: &BackendState, client_id: &str) -> Result<Option<String>, ApiError> {
+	let client_id = client_id.to_owned();
+	Ok(leptoskit_idp::Client::query()
+		.filter(|client| client.client_id.eq(client_id))
+		.first(&state.db)
+		.await?
+		.map(|client| client.name))
 }
 
 // Helpers --------------------------------------------------------------------

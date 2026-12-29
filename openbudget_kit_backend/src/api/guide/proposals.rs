@@ -22,15 +22,19 @@ use serde_json::Map;
 use serde_json::Value;
 use serde_json::json;
 
+use crate::api::agent_oauth;
 use crate::api::codec::ApiError;
 use crate::api::state::BackendState;
 use crate::api::state::RoleLevel;
 use crate::api::state::envelope_in;
+use crate::api::state::served_app;
 use crate::api::state::transaction_line_with_header;
 
 pub const PENDING: &str = "pending";
 pub const APPLIED: &str = "applied";
 pub const DISMISSED: &str = "dismissed";
+/// The most of an app's name a proposal keeps, in characters.
+const MAX_APP_NAME_CHARS: usize = 80;
 
 fn already_resolved() -> ApiError {
 	ApiError::validation("This proposal has already been resolved.")
@@ -40,7 +44,8 @@ fn not_found() -> ApiError {
 	ApiError::not_found("Proposal not found")
 }
 
-/// Inserts a pending proposal.
+/// Inserts a pending proposal, credited to the outside app being served, if
+/// any.
 ///
 /// # Errors
 ///
@@ -56,6 +61,18 @@ pub async fn create(
 	summary: &str,
 	rules_version: Option<String>,
 ) -> Result<AgentProposal, ApiError> {
+	let (connection_id, app_name) = match served_app() {
+		Some(app) => {
+			let name = match app.token_name {
+				Some(name) => Some(name),
+				None => agent_oauth::app_name(state, &app.connection_id).await?,
+			};
+			// Nothing limits the name an app registers with.
+			let name = name.map(|name| name.trim().chars().take(MAX_APP_NAME_CHARS).collect::<String>());
+			(Some(app.connection_id), name)
+		}
+		None => (None, None),
+	};
 	Ok(NewAgentProposal {
 		user_id,
 		entity_id,
@@ -66,6 +83,8 @@ pub async fn create(
 		status: PENDING.to_owned(),
 		rules_version,
 		resolved_at: None,
+		connection_id,
+		app_name,
 	}
 	.insert(&state.db)
 	.await?)
@@ -372,5 +391,7 @@ pub fn json(p: &AgentProposal) -> Value {
 		"rulesVersion": p.rules_version,
 		"createdAt": p.created_at.to_rfc3339(),
 		"resolvedAt": p.resolved_at.map(|t| t.to_rfc3339()),
+		"connectionId": p.connection_id,
+		"appName": p.app_name,
 	})
 }

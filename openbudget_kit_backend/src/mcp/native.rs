@@ -20,12 +20,16 @@ use serde_json::json;
 use crate::api::agent::MAX_VIEW_TITLE_CHARS;
 use crate::api::agent::VIEW_LIFETIME_DAYS;
 use crate::api::agent::save_agent_view;
+use crate::api::agent_oauth;
+use crate::api::agent_oauth::OAuthCaller;
 use crate::api::codec::ApiError;
 use crate::api::guide;
 use crate::api::guide::tools::ToolContext;
 use crate::api::state::BackendState;
 use crate::api::state::Reach;
 use crate::api::state::RoleLevel;
+use crate::api::state::ServedApp;
+use crate::api::state::as_app;
 use crate::api::state::as_connection;
 use crate::api::state::budget_granted;
 use crate::api::state::outside_reach;
@@ -54,6 +58,9 @@ struct ResolvedCaller {
 	level: AccessLevel,
 	/// The budgets the caller may reach, set around everything it runs.
 	reach: Reach,
+	/// The connected app behind an OAuth token, whose use is recorded. A
+	/// personal access token's is recorded when the token is checked.
+	connected: Option<OAuthCaller>,
 }
 
 impl ResolvedCaller {
@@ -62,6 +69,17 @@ impl ResolvedCaller {
 		match self.auth {
 			"oauth" => self.client_id.as_deref().map(App::OAuth),
 			_ => self.client_name.as_deref().map(App::Token),
+		}
+	}
+
+	/// The app to credit on what this caller suggests.
+	fn served(&self) -> ServedApp {
+		ServedApp {
+			connection_id: self.grant_id.clone(),
+			token_name: match self.connected {
+				Some(_) => None,
+				None => self.client_name.clone(),
+			},
 		}
 	}
 }
@@ -82,13 +100,10 @@ impl App<'_> {
 	async fn name(self, state: &BackendState) -> Option<String> {
 		match self {
 			Self::Token(name) => Some(name.to_owned()),
-			Self::OAuth(client_id) => leptoskit_idp::Client::query()
-				.filter(|client| client.client_id.eq(client_id.to_owned()))
-				.first(&state.db)
+			Self::OAuth(client_id) => agent_oauth::app_name(state, client_id)
 				.await
 				.ok()
-				.flatten()
-				.map(|client| client.name),
+				.flatten(),
 		}
 	}
 }
@@ -131,6 +146,7 @@ impl NativeGateway {
 				client_name: Some(pat.name),
 				level,
 				reach: crate::api::state::Reach::Every,
+				connected: None,
 			});
 		}
 
@@ -146,9 +162,10 @@ impl NativeGateway {
 				scopes: scopes_for(level),
 				auth: "oauth",
 				client_id: Some(caller.client_id.clone()),
-				client_name: Some(caller.client_id),
+				client_name: Some(caller.client_id.clone()),
 				level,
-				reach: caller.reach,
+				reach: caller.reach.clone(),
+				connected: Some(caller),
 			});
 		}
 
@@ -239,6 +256,15 @@ impl Gateway for NativeGateway {
 	async fn send(&self, token: &str, method: &str, params: Value) -> Result<Value, GatewayError> {
 		let caller = self.resolve_caller(token).await?;
 		let (state, user, level) = (&self.state, caller.user_id, caller.level);
+		// `caller/get` only checks the token, for every request including the
+		// handshake, so it is not a use.
+		if method != "caller/get"
+			&& let Some(connected) = &caller.connected
+			&& let Err(error) = agent_oauth::record_use(state, connected, Utc::now()).await
+		{
+			// The person still gets their answer.
+			eprintln!("Recording a connected app's use failed: {}", error.message);
+		}
 		match method {
 			"caller/get" => Ok(json!({
 				"userId": user.to_string(),
@@ -253,7 +279,10 @@ impl Gateway for NativeGateway {
 				let arguments = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
 				let answer = as_connection(
 					caller.reach.clone(),
-					run_native_tool(state, user, level, caller.app(), name, arguments),
+					as_app(
+						caller.served(),
+						run_native_tool(state, user, level, caller.app(), name, arguments),
+					),
 				)
 				.await;
 				Ok(match answer {

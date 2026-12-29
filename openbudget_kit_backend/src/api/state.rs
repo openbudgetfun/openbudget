@@ -142,6 +142,34 @@ pub fn serves_connection() -> bool {
 	CONNECTION_REACH.try_with(|_| ()).is_ok()
 }
 
+/// The outside app being served, credited on the suggestions it leaves.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ServedApp {
+	/// The connection's id, as `agentOAuth/listConnections` gives it.
+	pub connection_id: String,
+	/// An access token's name. A connected app has none here: its registered
+	/// name is read only when something is saved.
+	pub token_name: Option<String>,
+}
+
+tokio::task_local! {
+	/// Set while an outside app is served, so whatever it suggests is
+	/// credited where it is saved, whichever tool made it.
+	static SERVED_APP: ServedApp;
+}
+
+/// Runs `work` for the outside app `app`.
+pub async fn as_app<F: std::future::Future>(app: ServedApp, work: F) -> F::Output {
+	SERVED_APP.scope(app, work).await
+}
+
+/// The outside app being served, or `None` for the person's own requests and
+/// the in-app guide.
+#[must_use]
+pub fn served_app() -> Option<ServedApp> {
+	SERVED_APP.try_with(Clone::clone).ok()
+}
+
 /// The answer for a budget outside the outside caller's reach.
 #[must_use]
 pub fn outside_reach() -> ApiError {
