@@ -4,7 +4,7 @@ set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
-export FIXTURE="$tmp" VERSION=1.0.0 EXPECTED_SHA=0123456789abcdef0123456789abcdef01234567
+export FIXTURE="$tmp" MAC_SIGNED=false VERSION=1.0.0 EXPECTED_SHA=0123456789abcdef0123456789abcdef01234567
 mkdir -p "$tmp/bin" "$tmp/dist"
 export PATH="$tmp/bin:$PATH"
 cat >"$tmp/bin/gh" <<'MOCK'
@@ -111,6 +111,17 @@ broken() { # <what it says>
 	reject "$1" "${check[@]}"
 	reject "$1" "${attach[@]}"
 }
+MAC_SIGNED=yes broken 'expected MAC_SIGNED to be true or false'
+# A release that signs must have the disk image, and one that does not must not.
+mac=openbudget-app-aarch64-apple-darwin-v1.0.0
+MAC_SIGNED=true broken "< $mac.dmg"
+echo image >"$tmp/dist/$mac.dmg"
+bash "$root/scripts/checksums.sh" "$tmp/dist" "$mac" >/dev/null
+broken "> $mac.dmg"
+MAC_SIGNED=true "${attach[@]}" >/dev/null
+[[ $(grep -c '^openbudget-' "$tmp/uploaded") == 36 ]]
+rm "$tmp/dist/$mac.dmg"
+bash "$root/scripts/checksums.sh" "$tmp/dist" "$mac" >/dev/null
 touch "$tmp/dist/extra"
 broken '> extra'
 rm "$tmp/dist/extra"

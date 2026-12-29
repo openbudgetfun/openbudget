@@ -111,6 +111,35 @@ While a saved sign-in is still being checked after that, and on the web, the ope
 2. Update the shared native drawing in `openbudget_kit_app/src/components/nest/art.rs` and both copies of the small mark. Refresh the 180 × 180 touch icon and 1200 × 630 social card, including the card description in `crates/site/src/main.rs`.
 3. Run `node tools/brand/splash.cjs write` to redraw the splash, then `node tools/store/media.cjs check`. Watch a cold start on an iPhone and an Android phone. Inspect the app at small and large text sizes in both appearances, with motion on and off. Follow the [store media checklist](store/media.md) to replace artwork and captures for the same release.
 
+## Emails
+
+OpenBudget's own emails are letters, laid out in [`crates/mail`](../crates/mail/). The lockup is the return address, top left, and a perforated stamp sits top right. The stamp's value is how long the letter is good for: “15 min” on a code, “7 days” on an invitation. The sheet, ink and page use the website's day and night colours above.
+
+| Email                    | Spot colour | Stamp                  |
+| ------------------------ | ----------- | ---------------------- |
+| Verification code        | Sunflower   | Minutes the code lasts |
+| Password reset code      | Lilac       | Minutes the code lasts |
+| Account already exists   | Sky         | “Hi again”             |
+| Invitation to a budget   | Teal        | Days the invite lasts  |
+| Notice deadline reminder | Tangerine   | Days left              |
+| Account deleted          | Hot pink    | “Closed”               |
+
+- Use one spot colour per email. It fills the stamp, the airmail edge, the print shadow, the highlighter and the button, and the words on it stay in deep ink.
+- Give each email one main action, a line under the sheet saying why the person got it, and plain text that reads well by itself. Code emails have no links.
+- Rest the layout on table cells, solid colours and borders. Stripes, shadows and hand-drawn corners are extras that a client can drop.
+- Invoices and their reminders carry the business's name, logo and colour on neutral greys. OpenBudget is the last line, with the lockup.
+
+Email clients do not draw SVG, so `assets/email-lockup.png` and `assets/email-lockup-night.png` are drawn from the lockups at twice their size, with their clear space, and the server answers for them at `/assets/`. Emails already sent keep loading them: never rename or remove either file. The day one has a solid white ground because some apps darken an email without asking for its night colours. To redraw them:
+
+```sh
+rsvg-convert -w 336 brand/lockup.svg | magick -size 368x104 xc:white - \
+  -gravity center -composite -colors 64 -strip PNG8:assets/email-lockup.png
+rsvg-convert -w 336 brand/lockup-night.svg | magick -size 368x104 xc:none - \
+  -gravity center -composite -strip PNG32:assets/email-lockup-night.png
+```
+
+Run `cargo run --locked -p openbudget-mail --example gallery` and open the page it names to see every email light, dark, on a phone, wide, with images off and as plain text.
+
 ## Voice
 
 OpenBudget talks like a friend who keeps a tidy ledger: plain, warm and specific about money.

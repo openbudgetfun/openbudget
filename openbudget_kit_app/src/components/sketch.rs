@@ -264,6 +264,85 @@ pub fn sketch_editor(field: Element, seed: i64) -> Element {
 	boxed_field(&ink, editor_input(field), key)
 }
 
+/// `field` written on a ruled line in `line`, as a name is filled in on a
+/// paper form: for a list of short answers, where a box round each would be
+/// a wall of boxes. The full outline is drawn round it on focus. The field
+/// brings the size and ink of its words.
+pub(crate) fn ruled_editor(field: Element, line: leptoskit_skribble::Tone, seed: i64, key: impl Hash) -> Element {
+	let ink = components::input(seed, INPUT_THEME);
+	let focus = FocusOutline::new(&ink, BALLPOINT, FocusIndicator::WhileFocused, (seed, key));
+	View()
+		.class("relative min-w-0")
+		.child(
+			View()
+				.aria_hidden(true)
+				.class("absolute bottom-[7px] left-1 right-1 h-[2px] rounded-[1px]")
+				.class(tone_class("bg", line)),
+		)
+		.child(focus.indicator())
+		.child(
+			focus.control(
+				field
+					.class("min-h-11 w-full border-0 px-1 py-2")
+					.class(tone_class("bg", TRANSPARENT))
+					.class(BODY),
+			),
+		)
+}
+
+/// `field` on a small paper tag outlined in `edge`, with `symbol` before
+/// the figure and `end` after it: an amount beside the thing it is for.
+///
+/// `result`, what a sum in the field comes to, sits under the figure inside
+/// the tag. The figure moves up for it, so the tag keeps its size and the
+/// row it is in holds still.
+pub(crate) fn amount_tag(
+	symbol: &str,
+	field: Element,
+	result: Option<Element>,
+	end: Element,
+	edge: leptoskit_skribble::Tone,
+	key: impl Hash,
+) -> Element {
+	let seed = 7;
+	let ink = components::input(seed, INPUT_THEME);
+	let focus = FocusOutline::new(&ink, BALLPOINT, FocusIndicator::WhileFocused, (seed, key));
+	View()
+		.class("relative w-full flex-row items-center py-[2px] pl-2 pr-1")
+		.child(
+			// Behind the field, so the focus outline is drawn over the edge
+			// and not inside it.
+			View()
+				.aria_hidden(true)
+				.class("absolute inset-0 rounded-xl border-2")
+				.class(tone_class("border", edge))
+				.class(crate::theme::BG_PAPER),
+		)
+		.child(focus.indicator())
+		.child(
+			Text(symbol.to_owned())
+				.aria_hidden(true)
+				.class("shrink-0 text-base font-semibold")
+				.class(tone_class("text", edge)),
+		)
+		.child(
+			focus.control(
+				field
+					.class("min-h-11 min-w-0 flex-1 border-0 px-0 text-base text-end")
+					.class(if result.is_some() { "pt-1 pb-5" } else { "py-2" })
+					.class(tone_class("bg", TRANSPARENT))
+					.class(crate::theme::FIGURES)
+					.class(crate::theme::TEXT_INK),
+			),
+		)
+		.child(end)
+		.child(
+			View()
+				.class("absolute bottom-[4px] left-2 right-8 items-end")
+				.children(result),
+		)
+}
+
 /// The white box behind a field, with the hand-drawn outline on focus.
 fn boxed_field(ink: &Ink, field: Element, key: impl Hash) -> Element {
 	let focus = FocusOutline::new(ink, BALLPOINT, FocusIndicator::WhileFocused, key);

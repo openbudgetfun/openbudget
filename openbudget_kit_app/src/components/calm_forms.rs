@@ -185,6 +185,12 @@ impl Choice {
 		self.row = self.row.class(class.to_owned());
 		self
 	}
+
+	/// Adds something to look at after the option's words.
+	pub(crate) fn child(mut self, child: Element) -> Self {
+		self.row = self.row.child(child);
+		self
+	}
 }
 
 /// An unboxed option which announces its selection.
@@ -201,12 +207,40 @@ pub(crate) fn choice_detail(label: &str, detail: &str, selected: bool) -> Choice
 	choice_control(label, Some(detail), selected, false)
 }
 
+/// The icon and hue of an everyday kind of account, the same in setup as in
+/// the account form.
+pub(crate) fn account_kind_look(
+	kind: openbudget_api::AccountKind,
+) -> (crate::components::ledger_icons::Icon, crate::theme::Hue) {
+	use openbudget_api::AccountKind;
+
+	use crate::components::ledger_icons::Icon;
+	match kind {
+		AccountKind::Checking => (Icon::Accounts, crate::theme::LIME),
+		AccountKind::Savings => (Icon::PiggyBank, crate::theme::MINT),
+		AccountKind::Cash => (Icon::Banknote, crate::theme::SUN),
+		_ => (Icon::Card, crate::theme::SKY),
+	}
+}
+
 /// A big option drawn as a tile: its icon on a tile in its own hue above
 /// the name. The chosen tile is paper with a ballpoint outline.
 pub(crate) fn choice_tile(
 	label: &str,
 	icon: crate::components::ledger_icons::Icon,
 	hue: crate::theme::Hue,
+	selected: bool,
+) -> Choice {
+	choice_tile_edged(label, icon, hue, crate::theme::RULE, selected)
+}
+
+/// As [`choice_tile`], outlined in `edge` until it is chosen: the hue's pen
+/// where the tile sits on a coloured card, which a pale rule fades into.
+pub(crate) fn choice_tile_edged(
+	label: &str,
+	icon: crate::components::ledger_icons::Icon,
+	hue: crate::theme::Hue,
+	edge: leptoskit_skribble::Tone,
 	selected: bool,
 ) -> Choice {
 	let ring = components::radio(selected, 3, OPENBUDGET).ring;
@@ -221,7 +255,7 @@ pub(crate) fn choice_tile(
 		.aria_checked(selected)
 		.class(BODY)
 		.class("min-h-24 min-w-0 flex-1 basis-[40%] items-center justify-center gap-2 rounded-xl border-2 px-3 py-3")
-		.class(tone_class("border", if selected { BALLPOINT } else { crate::theme::RULE }))
+		.class(tone_class("border", if selected { BALLPOINT } else { edge }))
 		.class(tone_class("bg", hue.wash))
 		.child(
 			View()
@@ -232,9 +266,10 @@ pub(crate) fn choice_tile(
 		)
 		.child(
 			View()
-				.class("flex-row items-center gap-1.5")
+				.class("max-w-full flex-row items-center gap-1.5")
 				.child(choice_mark(selected, &focus))
-				.child(Text(label.to_owned()).class(if selected {
+				// A long name takes a second line in a phone's narrow tile.
+				.child(Text(label.to_owned()).class("min-w-0 shrink").class(if selected {
 					"text-base font-bold"
 				} else {
 					"text-base font-semibold"
@@ -259,7 +294,14 @@ pub(crate) fn choice_card(
 	badge: Option<&str>,
 	selected: bool,
 ) -> Choice {
-	choice_card_sized(label, detail, icon, hue, badge, selected, "w-full min-[900px]:w-[48%] min-[900px]:grow")
+	choice_card_sized(
+		label,
+		detail,
+		(icon, hue, crate::theme::RULE),
+		badge,
+		selected,
+		"w-full min-[900px]:w-[48%] min-[900px]:grow",
+	)
 }
 
 /// As [`choice_card`], one card to a row at every width: for a list in a
@@ -272,14 +314,29 @@ pub(crate) fn choice_card_row(
 	badge: Option<&str>,
 	selected: bool,
 ) -> Choice {
-	choice_card_sized(label, detail, icon, hue, badge, selected, "w-full")
+	choice_card_sized(label, detail, (icon, hue, crate::theme::RULE), badge, selected, "w-full")
+}
+
+/// As [`choice_card_row`], outlined in the hue's pen until it is chosen, for
+/// a coloured card. Without a `detail` it is a name beside its icon.
+pub(crate) fn choice_card_edged(
+	label: &str,
+	detail: &str,
+	icon: crate::components::ledger_icons::Icon,
+	hue: crate::theme::Hue,
+	selected: bool,
+) -> Choice {
+	choice_card_sized(label, detail, (icon, hue, hue.pen), None, selected, "w-full")
 }
 
 fn choice_card_sized(
 	label: &str,
 	detail: &str,
-	icon: crate::components::ledger_icons::Icon,
-	hue: crate::theme::Hue,
+	(icon, hue, edge): (
+		crate::components::ledger_icons::Icon,
+		crate::theme::Hue,
+		leptoskit_skribble::Tone,
+	),
 	badge: Option<&str>,
 	selected: bool,
 	width: &str,
@@ -294,11 +351,12 @@ fn choice_card_sized(
 	let control = Pressable(label.to_owned())
 		.role(Role::Radio)
 		.aria_checked(selected)
-		.aria_description(detail.to_owned())
 		.class(BODY)
-		.class("min-h-20 flex-row items-start gap-3 rounded-xl border-2 px-3 py-3")
+		// A name alone sits level with its icon.
+		.class(if detail.is_empty() { "min-h-14 items-center py-2" } else { "min-h-20 items-start py-3" })
+		.class("flex-row gap-3 rounded-xl border-2 px-3")
 		.class(width)
-		.class(tone_class("border", if selected { BALLPOINT } else { crate::theme::RULE }))
+		.class(tone_class("border", if selected { BALLPOINT } else { edge }))
 		.class(tone_class("bg", hue.wash))
 		.child(
 			View()
@@ -321,11 +379,12 @@ fn choice_card_sized(
 								.class(tone_class("text", hue.pen))
 						})),
 				)
-				.child(Text(detail.to_owned()).class("w-full text-sm")),
+				.children((!detail.is_empty()).then(|| Text(detail.to_owned()).class("w-full text-sm"))),
 		)
 		// The mark sits at the card's far edge, so the title and the line
 		// under it start at the same place.
 		.child(choice_mark(selected, &focus));
+	let control = if detail.is_empty() { control } else { control.aria_description(detail.to_owned()) };
 	Choice {
 		row: focus.control(control),
 		selected,
@@ -484,16 +543,35 @@ pub(crate) fn check(
 	checked: bool,
 	toggle: impl Fn(bool) + Send + Sync + 'static,
 ) -> Element {
-	check_inner(name.into(), checked, Box::new(toggle))
+	check_inner(name.into(), checked, None, Box::new(toggle))
+}
+
+/// As [`check`], filled with `hue` when ticked: for a list where each thing
+/// kept wears its own colour.
+pub(crate) fn check_in(
+	hue: crate::theme::Hue,
+	name: impl Into<String>,
+	checked: bool,
+	toggle: impl Fn(bool) + Send + Sync + 'static,
+) -> Element {
+	check_inner(name.into(), checked, Some(hue), Box::new(toggle))
 }
 
 #[inline(never)]
 fn check_inner(
 	name: String,
 	checked: bool,
+	hue: Option<crate::theme::Hue>,
 	toggle: Box<dyn Fn(bool) + Send + Sync>,
 ) -> Element {
-	let ink = components::checkbox(checked, 5, OPENBUDGET);
+	let mut ink = components::checkbox(checked, 5, OPENBUDGET);
+	if let Some(hue) = hue.filter(|_| checked) {
+		ink.square = ink
+			.square
+			.outlined(hue.pen)
+			.filled(leptoskit_skribble::FillStyle::Solid, hue.pen);
+		ink.tick = ink.tick.map(|tick| tick.outlined(OPENBUDGET.on(hue.pen)));
+	}
 	// The square is redrawn heavier in the ballpoint while the box has
 	// keyboard focus.
 	let focus = FocusOutline::new(

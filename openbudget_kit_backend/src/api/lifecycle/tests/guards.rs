@@ -14,7 +14,6 @@ use serde_json::Value;
 use serde_json::json;
 
 use super::*;
-use crate::api::lifecycle::deletion::NOTICE_SUBJECT;
 use crate::api::lifecycle::deletion::PAYMENT_IN_PROGRESS;
 use crate::api::lifecycle::deletion::RENEWAL_GRACE_DAYS;
 use crate::api::lifecycle::deletion::RENEWING_SUBSCRIPTION;
@@ -134,7 +133,7 @@ async fn the_confirmed_address_is_told_once_the_account_is_deleted() {
 	assert_eq!(sent.len(), before + 1);
 	let notice = sent.last().unwrap();
 	assert_eq!(notice.to, leaver.email);
-	assert_eq!(notice.subject, NOTICE_SUBJECT);
+	assert_eq!(notice.subject, openbudget_mail::letters::ACCOUNT_DELETED);
 	assert!(notice.text.contains("were deleted"));
 	assert!(notice.html.contains("were deleted"));
 }

@@ -120,7 +120,7 @@ Test the portable app separately so the server's web features stay off during na
 ```sh
 cargo test --locked -p openbudget-money -p openbudget_messages -p openbudget-api \
   -p openbudget-core -p openbudget-db -p openbudget_kit_shared -p openbudget_kit_app \
-  -p openbudget-agent-views -p openbudget-site
+  -p openbudget-agent-views -p openbudget-site -p openbudget-mail
 cargo test --locked -p openbudget_kit -p openbudget_kit_backend \
   -p openbudget-reader-client -p openbudget-reader-types -p openbudget-intake
 python3 scripts/generate-integrations.py --check

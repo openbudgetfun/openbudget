@@ -22,8 +22,9 @@ Every download has the [`openbudget` command](cli.md) inside it.
 ## Mac
 
 Unpack the file and move the OpenBudget app to Applications. It needs macOS 14.
-The app is not signed by Apple yet, so macOS refuses it when a browser
-downloaded it. Nix and `curl` are not affected.
+A release with a `.dmg` of the same name is signed and notarized: open it and drag
+OpenBudget to Applications. Without one, the app is not signed by Apple, and
+macOS refuses it when a browser downloaded it. Nix and `curl` are not affected.
 
 ## Linux
 

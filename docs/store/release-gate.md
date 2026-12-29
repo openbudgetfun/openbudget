@@ -41,14 +41,19 @@ checks that each enabled signing environment has its token before the release me
 After a successful release run, [`downloads`](../../.github/workflows/downloads.yml)
 authenticates the same commit with `release-gate.sh downloads`. It builds the `openbudget` command
 through [`cli-build`](../../.github/workflows/cli-build.yml) and the desktop apps through
-[`desktop`](../../.github/workflows/desktop.yml), which also installs, starts and removes each app
-on a second runner. Once every build has passed, one job attests the files and one attaches them with
+[`desktop`](../../.github/workflows/desktop.yml), which also installs and starts each app and
+removes it again. Linux and Windows do that on a second runner. GitHub often has no Apple silicon Mac free,
+so one of them builds the app and the Apple silicon command, uploads both and then checks the app, with the
+build moved out of reach. Once every build has passed, one job attests the files and one attaches them with
 [`attach-downloads.sh`](../../scripts/attach-downloads.sh), so a release goes from no files to all of
 them. Only that last job can write to the release. The website's deployment does not wait for any of
 this.
 
 `attach-downloads.sh` holds the full list of files. A missing or extra file, or one that differs from
 its checksum, stops the run. A release build restores nothing from a cache.
+
+The Mac files can also be [signed and notarized](desktop-signing.md) between the build and that check.
+Once that is switched on, a release never falls back to unsigned files.
 
 A pull request that changes the desktop apps or the packaging runs the same builds and the same check of the whole set,
 with no secret, and attaches nothing.

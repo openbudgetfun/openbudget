@@ -159,6 +159,7 @@ jobs:
           PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           MAC_APP_STORE_ENABLED: ${{ vars.MAC_APP_STORE_ENABLED }}
+          MAC_DOWNLOAD_SIGNING_ENABLED: ${{ vars.MAC_DOWNLOAD_SIGNING_ENABLED }}
         run: |
           set -euo pipefail
           die() { printf '::error::Store signing readiness: %s\n' "$*" >&2; exit 1; }
@@ -230,6 +231,9 @@ jobs:
           )
           if [[ $MAC_APP_STORE_ENABLED == true ]]; then
             required+=('Mac App Store signing token present')
+          fi
+          if [[ $MAC_DOWNLOAD_SIGNING_ENABLED == true ]]; then
+            required+=('Mac download signing token present')
           fi
           for name in "${required[@]}"; do
             jq -e --arg name "$name" --arg sha "$base" '
@@ -305,6 +309,7 @@ jobs:
         run: |
           cargo test --locked \
             -p openbudget-money \
+            -p openbudget-mail \
             -p openbudget_messages \
             -p openbudget-api \
             -p openbudget-core \

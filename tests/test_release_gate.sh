@@ -342,7 +342,7 @@ grep -Fq 'v1.0.0 came before the downloads' "$tmp/error"
 	git checkout -q -B main "$sha^"
 	git checkout -q "$sha" -- .
 	mkdir -p tools/desktop
-	touch tools/desktop/archive.sh
+	touch scripts/pack-command.sh
 	git add .
 	git commit -qm release
 	release="$(git rev-parse HEAD)"
@@ -388,6 +388,7 @@ grep -Fq 'v1.0.0 came before the downloads' "$tmp/error"
 cp "$tmp/authentic" "$tmp/pr"
 cp "$tmp/original" "$tmp/head"
 bash "$root/tests/test_attach_downloads.sh"
+bash "$root/tests/test_sign_macos.sh"
 echo "Command-line release and older tag tests passed."
 
 export EXPECTED_SHA="$sha" EXPECTED_VERSION=1.0.0 BUILD_NUMBER=2

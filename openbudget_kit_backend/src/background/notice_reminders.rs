@@ -19,12 +19,14 @@ use openbudget_db::Entity;
 use openbudget_db::Notice;
 use openbudget_db::Statement;
 use openbudget_db::Tx;
+use openbudget_mail::letters;
 
 use super::Now;
 use super::Outcome;
 use super::Report;
 use crate::BackendState;
 use crate::api::planning::notice_reminder;
+use crate::mail::Mail;
 use crate::mail::reminders;
 
 /// One sweep at `now`. Without a mail sender that really delivers, it
@@ -104,11 +106,11 @@ async fn remind(
 		let _ = tx.rollback().await;
 		return Ok(false);
 	};
-	let Some((day, message)) = notice_reminder(&fresh, &e, now) else {
+	let Some((day, reminder)) = notice_reminder(&fresh, &e, now) else {
 		let _ = tx.rollback().await;
 		return Ok(false);
 	};
-	let mail = reminders::notice_reminder(to, &message.subject, &message.text);
+	let mail = Mail::new(to, letters::notice_reminder(&reminder, &e.id.to_string()));
 	let key = format!("notice-reminder:{}:{}", fresh.id, day.date_naive());
 	if mailer.send_once(mail, &key).await.is_err() {
 		let _ = tx.rollback().await;

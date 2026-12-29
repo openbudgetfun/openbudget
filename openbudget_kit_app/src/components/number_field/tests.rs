@@ -497,3 +497,48 @@ fn a_part_that_updates_on_its_own_knows_the_windows_width() {
 		}
 	});
 }
+
+/// On a coloured row, what a sum comes to sits inside the tag, with the
+/// figure and its step buttons, and the tag is no taller for it.
+#[test]
+fn a_tag_holds_what_its_sum_comes_to() {
+	hide_amounts_for_test(false);
+	crate::navigation::TEST_WIDTH.set(1024.0);
+	let drawn = |text: &'static str| {
+		let owner = Owner::new();
+		let state = owner.with(ScreenState::new);
+		WidgetTester::new(
+			move || {
+				owner.with(|| {
+					state.provide();
+					state.build(|| {
+						let kind = Kind::money("GBP", Sign::Unsigned);
+						let field = NumberField::of(&"tag", kind, text, |_| {});
+						let tag = field.tag(LABEL, text, "£/month", crate::theme::TEAL.pen, "tag");
+						View()
+							.class("p-4")
+							.child(View().test_id("tag").class("w-36").child(tag))
+					})
+				})
+			},
+			1024.0,
+			844.0,
+		)
+		.unwrap()
+	};
+	let frame = |tester: &WidgetTester, id: &str| tester.get(&Finder::test_id(id)).unwrap().frame;
+	let summing = drawn("100+50");
+	let tag = frame(&summing, "tag");
+	summing.get_by_text("= £150.00").unwrap();
+	for part in ["number-result", "number-step-up", "number-step-down"] {
+		let part_frame = frame(&summing, part);
+		assert!(
+			part_frame.x >= tag.x
+				&& part_frame.y >= tag.y
+				&& part_frame.x + part_frame.width <= tag.x + tag.width
+				&& part_frame.y + part_frame.height <= tag.y + tag.height,
+			"{part} {part_frame:?} is not inside {tag:?}"
+		);
+	}
+	assert_eq!(tag.height, frame(&drawn("100"), "tag").height);
+}
