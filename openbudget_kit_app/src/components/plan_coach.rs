@@ -19,6 +19,13 @@ use crate::components::plan_table::Selection;
 use crate::routes::Accounts;
 use crate::theme::*;
 
+/// A finished step's marker, and the ink its tick is drawn in: the ink that
+/// reads on the marker. The funded pen would vanish into it in the dark,
+/// where both are the same mint.
+fn done_tick() -> (leptoskit_skribble::Tone, leptoskit_skribble::Tone) {
+	(FUNDED_MARKER, OPENBUDGET.on(FUNDED_MARKER))
+}
+
 /// What a step's action runs.
 type Run = Box<dyn Fn() + Send + Sync>;
 
@@ -110,8 +117,9 @@ pub(crate) fn first_payday(month: &BudgetMonth, selection: &Selection) -> Option
 		.class("gap-2")
 		.children(steps.into_iter().enumerate().map(|(index, step)| {
 			let is_current = index == current;
+			let (done_marker, tick) = done_tick();
 			let marker_tone = if step.done {
-				FUNDED_MARKER
+				done_marker
 			} else if is_current {
 				SELECT
 			} else {
@@ -122,7 +130,7 @@ pub(crate) fn first_payday(month: &BudgetMonth, selection: &Selection) -> Option
 				.class("size-7 shrink-0 items-center justify-center rounded-[0.875rem]")
 				.class(tone_class("bg", marker_tone))
 				.child(if step.done {
-					Icon::Check.draw("size-4", FUNDED_PEN)
+					Icon::Check.draw("size-4", tick)
 				} else {
 					Text((index + 1).to_string())
 						.class(FIGURES)
@@ -187,4 +195,29 @@ pub(crate) fn first_payday(month: &BudgetMonth, selection: &Selection) -> Option
 			.child(header)
 			.child(list),
 	)
+}
+
+#[cfg(test)]
+mod tests {
+	use leptoskit_skribble::colorway::Appearance;
+
+	use super::*;
+
+	/// Each step's marker and what is drawn on it read in both appearances:
+	/// the tick on a finished step at 3:1 as a mark, the step numbers at
+	/// 4.5:1 as text.
+	#[test]
+	fn every_step_marker_shows_what_is_drawn_on_it() {
+		let (done, tick) = done_tick();
+		for appearance in Appearance::ALL {
+			for (name, ink, marker, minimum) in [
+				("tick on a finished step", tick, done, 3.0),
+				("number of the next step", BALLPOINT, SELECT, 4.5),
+				("number of a later step", INK_3, MIST_2, 4.5),
+			] {
+				let ratio = ink.get(appearance).contrast(marker.get(appearance));
+				assert!(ratio >= minimum, "{appearance:?} {name}: {ratio:.2}:1");
+			}
+		}
+	}
 }
