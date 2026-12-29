@@ -536,10 +536,9 @@ async fn call_provider(
 pub async fn entity_brief(state: &BackendState, entity: &Entity) -> Result<String, ApiError> {
 	let mut profile = ProfileAnswers::default();
 	let countries = tax_countries::rows(&state.db, entity).await?;
-	let (main, others) = match countries.split_first() {
-		Some((main, others)) => (Some(main), others),
-		None => (None, [].as_slice()),
-	};
+	// The main one comes first.
+	let main = countries.first();
+	let others = countries.get(1..).unwrap_or_default();
 	if entity.tax_country().and_then(Jurisdiction::from_country_code).is_some()
 		&& let Some(record) = crate::api::tax::saved_profile(&state.db, entity).await?
 		&& let Ok(Value::Object(answers)) = serde_json::from_str::<Value>(&record.profile_json)
