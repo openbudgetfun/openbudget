@@ -22,7 +22,7 @@ use crate::remember_keyed;
 use crate::services::live;
 use crate::services::live::Area;
 use crate::services::live::Update as LiveUpdate;
-use leptoskit::reactive::Memo;
+use leptoskit::reactive::ArcMemo;
 use leptoskit::reactive::batch;
 use leptoskit_router::Route;
 use leptoskit_skribble::ink::tone_class;
@@ -2641,9 +2641,14 @@ fn composer(page: &Guide, focus: FocusRequest) -> Element {
 	let refresh_page = page.clone();
 	let draft = page.draft;
 	// The box grows with what is typed, and is drawn again only when it does.
-	let rows = remember_keyed(&(&page.entity, "rows"), || Memo::new(move |_| draft.with(|text| lines(text))))
-		.get_untracked()
-		.get();
+	// An `ArcMemo`, because the browser disposes any `Memo` one drawing made
+	// before the next one, which reads this again. It is kept for the same
+	// account as the draft it counts.
+	let rows = remember_keyed(&(page.account, &page.entity, "rows"), || {
+		ArcMemo::new(move |_| draft.with(|text| lines(text)))
+	})
+	.get_untracked()
+	.get();
 	let blocked = if !has_currency {
 		Some("Conversations have not loaded yet.")
 	} else if asking {
