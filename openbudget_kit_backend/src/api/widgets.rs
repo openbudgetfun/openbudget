@@ -16,7 +16,7 @@ pub mod figures;
 pub mod gallery;
 pub mod store;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 use axum::body::Bytes;
 use axum::http::HeaderMap;

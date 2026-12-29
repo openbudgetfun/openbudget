@@ -1,6 +1,6 @@
 //! Drives the real guide turn (prompt, tools, citation resolver) one golden
-//! question at a time over a transport the test chooses. Nothing here
-//! touches the network.
+//! question at a time over a transport the test chooses. Only a harness from
+//! [`EvalHarness::asking`] touches the network.
 
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
@@ -9,9 +9,14 @@ use std::net::IpAddr;
 use std::sync::Arc;
 use std::sync::LazyLock;
 use std::sync::Mutex;
+use std::sync::atomic::AtomicBool;
+use std::sync::atomic::AtomicI64;
+use std::sync::atomic::Ordering;
+use std::time::Instant;
 
 use async_trait::async_trait;
 use axum::http::StatusCode;
+use leptoskit_auth::Account;
 use openbudget_db::AgentMessage;
 use openbudget_db::Entity;
 use openbudget_db::Id;
@@ -35,8 +40,10 @@ use super::report::GradedRun;
 use super::report::QuestionOutcome;
 use crate::api::guide::citations::CitationCatalogue;
 use crate::api::guide::pricing;
+use crate::api::guide::provider::ZEN_ENDPOINT;
 use crate::api::guide::transport;
 use crate::api::guide::transport::GuideTransport;
+use crate::api::guide::transport::HttpTransport;
 use crate::api::guide::clock;
 use crate::api::guide::transport::ProviderRequest;
 use crate::api::guide::transport::ProviderResponse;
@@ -232,20 +239,80 @@ struct RunRecord {
 	finish_reason: Option<EvalFinishReason>,
 }
 
-/// The transport the harness installs: forwards to the current responder
-/// and remembers each completion's text and usage for the current run only.
-/// It never logs.
+/// What a live eval may spend, shared by its harnesses. Nothing is sent once
+/// the limit is reached or the provider has refused the account.
+pub struct Budget {
+	limit_micro_usd: i64,
+	spent_micro_usd: AtomicI64,
+	refused: AtomicBool,
+}
+
+impl Budget {
+	pub fn new(limit_micro_usd: i64) -> Arc<Self> {
+		Arc::new(Self {
+			limit_micro_usd,
+			spent_micro_usd: AtomicI64::new(0),
+			refused: AtomicBool::new(false),
+		})
+	}
+
+	pub fn spent_micro_usd(&self) -> i64 {
+		self.spent_micro_usd.load(Ordering::Relaxed)
+	}
+
+	/// Why nothing more may be asked, if so.
+	pub fn stopped(&self) -> Option<&'static str> {
+		if self.refused.load(Ordering::Relaxed) {
+			Some("The provider refused the account")
+		} else if self.spent_micro_usd() >= self.limit_micro_usd {
+			Some("The spending limit was reached")
+		} else {
+			None
+		}
+	}
+}
+
+/// The transport the harness installs: forwards to the current responder,
+/// or to the built-in provider when it has a budget, and remembers each
+/// completion's text and usage for the current run only. It never logs.
 pub struct RecordingTransport {
 	inner: Mutex<Arc<dyn Responder>>,
+	live: Option<Arc<Budget>>,
 	record: Mutex<RunRecord>,
 }
 
 impl RecordingTransport {
-	fn new() -> Arc<Self> {
+	fn new(live: Option<Arc<Budget>>) -> Arc<Self> {
 		Arc::new(Self {
 			inner: Mutex::new(Arc::new(NoNetwork)),
+			live,
 			record: Mutex::new(RunRecord::default()),
 		})
+	}
+
+	/// Sends `request` to the built-in provider, and to nowhere else.
+	async fn ask(&self, budget: &Budget, request: ProviderRequest, model: &Value) -> Result<ProviderResponse, TransportError> {
+		if request.url.as_str() != ZEN_ENDPOINT || model != pricing::ZEN_MODEL {
+			return Err(TransportError::Failed("Unexpected outbound eval endpoint or model".into()));
+		}
+		if let Some(why) = budget.stopped() {
+			return Err(TransportError::Failed(why.into()));
+		}
+		let response = HttpTransport.post(request).await?;
+		if matches!(response.status, 401..=403) {
+			budget.refused.store(true, Ordering::Relaxed);
+		}
+		if response.status == 200 {
+			let usage = &serde_json::from_slice::<Value>(&response.body).unwrap_or(Value::Null)["usage"];
+			// Without usage the cost is unknown, so the answer does not count.
+			let (Some(prompt), Some(completion)) = (usage["prompt_tokens"].as_i64(), usage["completion_tokens"].as_i64()) else {
+				return Err(TransportError::Failed("Missing prompt usage in the eval response".into()));
+			};
+			let cached = usage["prompt_tokens_details"]["cached_tokens"].as_i64().unwrap_or(0);
+			let cost = pricing::cost_micro_usd(prompt, cached, completion).unwrap_or(i64::MAX / 2);
+			budget.spent_micro_usd.fetch_add(cost, Ordering::Relaxed);
+		}
+		Ok(response)
 	}
 
 	/// Points the provider side at `responder`.
@@ -294,24 +361,36 @@ impl GuideTransport for RecordingTransport {
 	async fn post(&self, request: ProviderRequest) -> Result<ProviderResponse, TransportError> {
 		let body = String::from_utf8_lossy(&request.body).into_owned();
 		let payload: Value = serde_json::from_str(&body).unwrap_or(Value::Null);
-		let responder = Arc::clone(&*self.inner.lock().expect("lock"));
+		self.record.lock().expect("lock").finish_reason = None;
+		let answer = match &self.live {
+			Some(budget) => self.ask(budget, request, &payload["model"]).await,
+			None => {
+				let responder = Arc::clone(&*self.inner.lock().expect("lock"));
+				responder
+					.respond(&body)
+					.map(|(status, body)| ProviderResponse { status, body, retry_after: None })
+			}
+		};
 		let mut record = self.record.lock().expect("lock");
-		record.finish_reason = None;
-		let (status, bytes) = match responder.respond(&body) {
-			Ok(answer) => answer,
+		let response = match answer {
+			Ok(response) => response,
 			Err(error) => {
-				record.failure = Some("AgentProviderException".into());
+				record.failure = Some(match &error {
+					TransportError::Failed(why) if self.live.is_some() => why.clone(),
+					TransportError::Timeout if self.live.is_some() => "Timeout".into(),
+					_ => "AgentProviderException".into(),
+				});
 				return Err(error);
 			}
 		};
-		if (200..300).contains(&status) {
-			if Self::remember(&mut record, &bytes) {
+		if (200..300).contains(&response.status) {
+			if Self::remember(&mut record, &response.body) {
 				record.evidence.add_messages(&payload["messages"]);
 			}
 		} else {
-			record.failure = Some(format!("HTTP {status}"));
+			record.failure = Some(format!("HTTP {}", response.status));
 		}
-		Ok(ProviderResponse { status, body: bytes, retry_after: None })
+		Ok(response)
 	}
 }
 
@@ -330,25 +409,45 @@ impl EvalHarness {
 	/// Starts a harness whose model calls go through its recording transport.
 	/// The provider key only ever goes to that provider.
 	pub async fn start(fixtures: BTreeMap<String, EvalFixture>) -> Self {
-		let state = support::state().await;
-		let transport = RecordingTransport::new();
-		transport::install(&state, Arc::clone(&transport) as Arc<dyn GuideTransport>);
-		let email = format!("{}@openbudget.test", uuid::Uuid::new_v4().simple());
-		let (_, token) = support::person(&state, &email).await;
+		let harness = Self::on(support::state().await, fixtures, None).await.0;
 		support::ok(
-			&state,
-			&token,
+			&harness.state,
+			&harness.token,
 			"/agent/saveProviderSettings",
 			json!({"baseUrl": "https://api.example.test/v1", "model": "recorded-model", "apiKey": "sk-offline-test-key"}),
 		)
 		.await;
-		Self {
+		harness
+	}
+
+	/// Starts a harness that asks the built-in provider with `key`, as
+	/// someone on the paid plan would, for as long as `budget` lasts.
+	pub async fn asking(key: &str, fixtures: BTreeMap<String, EvalFixture>, budget: Arc<Budget>) -> Self {
+		let key = key.to_owned();
+		let state = support::state_with(move |name| match name {
+			"OPENCODE_ZEN_API_KEY" => Some(key.clone()),
+			"AGENT_KEY_ENCRYPTION_KEY" => Some(support::SEALING_KEY.to_owned()),
+			_ => None,
+		})
+		.await;
+		let (harness, person) = Self::on(state, fixtures, Some(budget)).await;
+		support::subscribe(&harness.state, person, crate::billing::PLUS_PLAN_ID).await;
+		harness
+	}
+
+	async fn on(state: BackendState, fixtures: BTreeMap<String, EvalFixture>, live: Option<Arc<Budget>>) -> (Self, Id<Account>) {
+		let transport = RecordingTransport::new(live);
+		transport::install(&state, Arc::clone(&transport) as Arc<dyn GuideTransport>);
+		let email = format!("{}@openbudget.test", uuid::Uuid::new_v4().simple());
+		let (person, token) = support::person(&state, &email).await;
+		let harness = Self {
 			state,
 			token,
 			transport,
 			fixtures,
 			entities: tokio::sync::Mutex::new(HashMap::new()),
-		}
+		};
+		(harness, person)
 	}
 
 	/// The seeded entity of `fixture_id`, created on first use through the
@@ -426,10 +525,22 @@ impl EvalHarness {
 		entity
 	}
 
+	/// Pins the guide's clock for `file` and returns its grader.
+	pub fn open(&self, file_name: &str, file: &GoldenFile) -> EvalGrader {
+		let fixture = self.fixtures.get(&file.fixture);
+		let valid = fixture.is_some_and(|f| file.country == UNIVERSAL_COUNTRY_CODE || file.country == f.country_code);
+		assert!(valid, "Invalid fixture for {file_name}.");
+		// Accounting files ask about the fixture's 2026 book, so the brief
+		// and tools read the earlier suite's scenario date for them.
+		clock::pin(&self.state, file_name.ends_with("-accounting.yaml").then(accounting_scenario_date));
+		EvalGrader::new(&fixture.expect("fixture").country_code)
+	}
+
 	/// Asks `ask` against `fixture_id` and records the turn.
 	pub async fn run(&self, question_id: &str, ask: &str, fixture_id: &str, run_index: usize) -> EvalRun {
 		self.transport.reset();
 		let entity = self.entity_for(fixture_id).await;
+		let asked = Instant::now();
 		let (status, body) = support::rpc(
 			&self.state,
 			&self.token,
@@ -437,6 +548,7 @@ impl EvalHarness {
 			json!({"entityId": entity.id.to_string(), "conversationId": null, "message": ask}),
 		)
 		.await;
+		let seconds = asked.elapsed().as_secs_f32();
 
 		let mut events: Vec<Value> = Vec::new();
 		let mut error = None;
@@ -501,11 +613,12 @@ impl EvalHarness {
 			last_event,
 			control_reason,
 			finish_reason: record.finish_reason,
+			seconds,
 		}
 	}
 
 	/// Asks `question` against the fixture of its file, on the guide clock
-	/// [`run_eval_suite`] pinned for the file.
+	/// [`Self::open`] pinned for the file.
 	pub async fn run_question(&self, file: &GoldenFile, question: &GoldenQuestion, run_index: usize) -> EvalRun {
 		self.run(&question.id, &question.prompt(), &file.fixture, run_index).await
 	}
@@ -565,13 +678,7 @@ pub async fn run_eval_suite(
 	let mut outcomes: Vec<CountryOutcome> = Vec::new();
 	let mut consecutive = 0;
 	for (file_name, file) in golden_files {
-		let fixture = harness.fixtures.get(&file.fixture);
-		let valid = fixture.is_some_and(|f| file.country == UNIVERSAL_COUNTRY_CODE || file.country == f.country_code);
-		assert!(valid, "Invalid fixture for {file_name}.");
-		let grader = EvalGrader::new(&fixture.expect("fixture").country_code);
-		// Accounting files ask about the fixture's 2026 book, so the brief
-		// and tools read the earlier suite's scenario date for them.
-		clock::pin(&harness.state, file_name.ends_with("-accounting.yaml").then(accounting_scenario_date));
+		let grader = harness.open(file_name, file);
 		outcomes.push(CountryOutcome {
 			file_name: Some(file_name.clone()),
 			fixture: Some(file.fixture.clone()),
