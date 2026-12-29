@@ -5,10 +5,12 @@ use serde::Deserialize;
 
 use crate::Message;
 use crate::address::looks_like_email;
+use crate::shell::SMALL_LOCKUP;
 use crate::shell::Tone;
 use crate::shell::action;
 use crate::shell::document;
 use crate::shell::lockup;
+use crate::shell::snug;
 use crate::shell::tone;
 
 /// Which email the server asked for.
@@ -148,12 +150,12 @@ fn channels(color: &str) -> [u8; 3] {
 
 /// Black or white, whichever reads better on `accent`.
 fn ink_on(accent: &str) -> &'static str {
-	let [red, green, blue] = channels(accent).map(u32::from);
-	// ITU-R BT.601 luma, enough to pick a readable text colour.
-	if red * 299 + green * 587 + blue * 114 > 150_000 {
-		"#16111F"
+	const DARK: &str = "#16111F";
+	const LIGHT: &str = "#FFFFFF";
+	if contrast(accent, DARK) > contrast(accent, LIGHT) {
+		DARK
 	} else {
-		"#FFFFFF"
+		LIGHT
 	}
 }
 
@@ -253,13 +255,18 @@ fn masthead(brand: &Brand, name: &str, accent: Tone<'_>) -> Element {
 fn sent_with(business: &str) -> Element {
 	Section()
 		.class("pt-[12px]")
-		.child(
-			Text("")
-				.class("m-0 text-[12px] leading-[18px]")
-				.class(MUTED.text())
-				.child(format!("Sent by {business} with")),
-		)
-		.child(lockup())
+		.child(snug([
+			Column().valign("middle").child(
+				Text(format!("Sent by {business} with"))
+					.class("m-0 text-[12px] leading-[18px]")
+					.class(MUTED.text())
+					.style("word-break", "break-word"),
+			),
+			Column()
+				.valign("middle")
+				.width(SMALL_LOCKUP.0.to_string())
+				.child(lockup(SMALL_LOCKUP)),
+		]))
 		.plain_text_as(format!("Sent by {business} with OpenBudget."))
 }
 

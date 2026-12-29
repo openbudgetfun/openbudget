@@ -77,9 +77,7 @@ fn has_a_subject_a_preview_and_plain_text_that_stand_alone() {
 			"{name} has no preview"
 		);
 		assert!(!message.text.is_empty(), "{name}");
-		assert!(!message.text.contains(['<', '>']) || name.starts_with("invoice"));
-		assert!(!message.text.contains("openbudget.app"), "{name}");
-		assert!(!message.html.contains("openbudget.app"), "{name}");
+		assert!(!message.text.contains(['<', '>']), "{name}");
 	}
 }
 

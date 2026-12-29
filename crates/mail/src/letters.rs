@@ -121,8 +121,8 @@ pub fn account_exists() -> Message {
 		preview: "Sign in, or reset your password from the sign-in screen.",
 		spot: SKY,
 		stamp: Stamp {
-			value: "@",
-			unit: "on file",
+			value: "Hi",
+			unit: "again",
 		},
 		body: vec![
 			headline("You already have an account"),
@@ -186,7 +186,7 @@ pub fn invitation(
 			unit: "days",
 		},
 		body: vec![
-			headline(format!("Come and budget in {budget}")),
+			headline(format!("Join {budget}")),
 			say(lead),
 			sticker("Accept the invitation", join, TEAL)
 				.plain_text_as(format!("Open this link to accept. {lasts}:\n{join}\n\n")),
@@ -279,16 +279,12 @@ pub fn notice_reminder(notice: &NoticeReminder, budget_id: &str) -> Message {
 	};
 	let price = notice.due.as_ref().filter(|_| notice.pays);
 	let figures = match price {
-		Some(due) => [
+		Some(due) => vec![
 			label("Due now"),
 			figure(due, format!("Due now: {due}.")),
 			aside(format!("By {date}")).class("mb-0").skip_in_text(),
 		],
-		None => [
-			label("By"),
-			figure(date, format!("Last day: {date}.")),
-			aside(issuer.clone()).class("mb-0").skip_in_text(),
-		],
+		None => vec![label("By"), figure(date, format!("Last day: {date}."))],
 	};
 
 	let mut body = vec![

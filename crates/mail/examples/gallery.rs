@@ -23,7 +23,7 @@ use openbudget_mail::samples;
 const LOGOS: [&str; 2] = ["email-lockup.png", "email-lockup-night.png"];
 /// Stands in for a business's own logo, which the examples link to but no
 /// server has.
-const BUSINESS_LOGO: &str = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='150' height='44' viewBox='0 0 150 44'%3E%3Ccircle cx='22' cy='22' r='15' fill='%237c3aed'/%3E%3Ctext x='46' y='29' font-family='Georgia,serif' font-size='21' fill='%2316111f'%3EAcme Studio%3C/text%3E%3C/svg%3E";
+const BUSINESS_LOGO: &str = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='176' height='44' viewBox='0 0 176 44'%3E%3Ccircle cx='22' cy='22' r='15' fill='%237c3aed'/%3E%3Ctext x='46' y='29' font-family='Georgia,serif' font-size='21' fill='%2316111f'%3EAcme Studio%3C/text%3E%3C/svg%3E";
 const STYLE: &str = "body{margin:0;padding:24px;font:16px/1.5 system-ui,sans-serif;background:#d9d4e4;color:#1a1233}\
 	section{margin:0 0 56px}h2{margin:0 0 4px}p{margin:0 0 12px}\
 	.row{display:flex;gap:16px;overflow-x:auto;align-items:flex-start}\

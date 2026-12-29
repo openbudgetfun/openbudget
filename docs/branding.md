@@ -119,7 +119,7 @@ OpenBudget's own emails are letters, laid out in [`crates/mail`](../crates/mail/
 | ------------------------ | ----------- | ---------------------- |
 | Verification code        | Sunflower   | Minutes the code lasts |
 | Password reset code      | Lilac       | Minutes the code lasts |
-| Account already exists   | Sky         | “@ on file”            |
+| Account already exists   | Sky         | “Hi again”             |
 | Invitation to a budget   | Teal        | Days the invite lasts  |
 | Notice deadline reminder | Tangerine   | Days left              |
 | Account deleted          | Hot pink    | “Closed”               |

@@ -97,6 +97,11 @@ pub fn challenged_notice() -> NoticeReminder {
 /// One email of every kind, each with a short name.
 #[must_use]
 pub fn all() -> Vec<(&'static str, Message)> {
+	let invoice = || {
+		let mut email = invoice();
+		email.invoice.customer_name = "Customer Co".into();
+		email
+	};
 	let unbranded = InvoiceEmail {
 		brand: Brand {
 			name: "Marigold Bakery".into(),

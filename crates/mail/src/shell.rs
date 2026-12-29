@@ -81,7 +81,11 @@ const TOUCHES: &str = ":root{color-scheme:light dark;supported-color-schemes:lig
 
 /// The lockup's size on the page. The PNGs in `assets/` are twice this, and
 /// carry the clear space `docs/branding.md` asks for: 8 px on every side.
-const LOCKUP: (&str, &str) = ("184", "52");
+const LOCKUP: (u16, u16) = (184, 52);
+
+/// The lockup at the smallest size `docs/branding.md` allows, its art 140 px
+/// wide, for a line at the foot of someone else's email.
+pub(crate) const SMALL_LOCKUP: (u16, u16) = (153, 43);
 
 /// A stamp's face: a value and its unit, such as `15` and `min`.
 #[derive(Clone, Copy)]
@@ -154,16 +158,17 @@ pub(crate) fn document(title: &str, preview: &str, css: &str, body: Element) -> 
 
 /// The lockup for each appearance. Outlook for Windows has no dark version of
 /// an email and shows both images of a pair, so it is only given the first.
-pub(crate) fn lockup() -> Node {
+pub(crate) fn lockup((width, height): (u16, u16)) -> Node {
 	let image = |file: &str| {
 		Img(format!("{WEB_ORIGIN}/assets/{file}"), "OpenBudget")
-			.width(LOCKUP.0)
-			.height(LOCKUP.1)
-			.class("text-[20px] leading-[52px] font-extrabold")
+			.width(width.to_string())
+			.height(height.to_string())
+			.class("text-[20px] font-extrabold")
+			.class(format!("leading-[{height}px]"))
 			.class(INK.text())
 			.style("font-family", DISPLAY)
-			.style("width", format!("{}px", LOCKUP.0))
-			.style("height", format!("{}px", LOCKUP.1))
+			.style("width", format!("{width}px"))
+			.style("height", format!("{height}px"))
 			.skip_in_text()
 	};
 	Fragment([
@@ -180,9 +185,10 @@ pub(crate) fn lockup() -> Node {
 /// The striped edge of an airmail envelope.
 fn airmail(spot: Spot) -> Element {
 	Section()
-		.class("border-b-2 border-solid ob-air")
+		.class("border-b ob-air")
 		.class(spot.fill())
 		.class(INK.edge())
+		.style("border-bottom-width", "2px")
 		.style("background-image", stripes(spot.day, SHEET.day, INK.day))
 		.child(
 			Element::new("div")
@@ -209,7 +215,7 @@ fn masthead(spot: Spot, stamp: Stamp<'_>) -> Element {
 			Column()
 				.valign("top")
 				.class("pl-[20px] max-sm:pl-[12px] pt-[14px] align-top")
-				.child(lockup()),
+				.child(lockup(LOCKUP)),
 		)
 		.child(
 			Column()
@@ -229,6 +235,12 @@ fn perforated(spot: Spot, stamp: Stamp<'_>) -> Element {
 		3..=5 => "text-[20px]",
 		_ => "text-[16px]",
 	};
+	// A long unit gives up its spacing to stay clear of the perforations.
+	let unit = if stamp.unit.chars().count() < 7 {
+		"text-[11px] tracking-[1px]"
+	} else {
+		"text-[10px]"
+	};
 	let line = |text: &str, class: &str| {
 		Text(text)
 			.class("m-0 text-center font-extrabold")
@@ -236,35 +248,33 @@ fn perforated(spot: Spot, stamp: Stamp<'_>) -> Element {
 			.class(ON_SPOT.text())
 			.style("font-family", DISPLAY)
 	};
-	cell(
-		Column()
-			.attr("bgcolor", spot.day)
-			.attr("align", "center")
-			.width("80")
-			.class("w-[72px] py-[8px] border-4 border-dotted")
-			.class(spot.fill())
-			.class(SHEET.edge())
-			.child(line(stamp.value, &format!("{size} leading-[32px]")))
-			.child(line(
-				stamp.unit,
-				"text-[11px] leading-[14px] uppercase tracking-[1px]",
-			)),
-	)
+	snug([Column()
+		.attr("bgcolor", spot.day)
+		.attr("align", "center")
+		.width("80")
+		.class("w-[72px] py-[8px] border-4 border-dotted")
+		.class(spot.fill())
+		.class(SHEET.edge())
+		.child(line(stamp.value, &format!("{size} leading-[32px]")))
+		.child(line(
+			stamp.unit,
+			&format!("{unit} leading-[14px] uppercase"),
+		))])
 	.attr("align", "right")
 	.attr("aria-hidden", "true")
 	.skip_in_text()
 }
 
-/// A table no wider than its one cell. A border and a background on a cell
-/// are drawn everywhere, Outlook for Windows included.
-fn cell(cell: Element) -> Element {
+/// One row of cells in a table no wider than they are. A border and a
+/// background on a cell are drawn everywhere, Outlook for Windows included.
+pub(crate) fn snug(cells: impl IntoIterator<Item = Element>) -> Element {
 	Element::new("table")
 		.attr("border", "0")
 		.attr("cellpadding", "0")
 		.attr("cellspacing", "0")
 		.attr("role", "presentation")
 		.style("border-collapse", "separate")
-		.child(Element::new("tbody").child(Element::new("tr").child(cell)))
+		.child(Element::new("tbody").child(Element::new("tr").children(cells)))
 }
 
 /// The one line that says what the email is about. Plain text leaves it out:
@@ -346,11 +356,11 @@ pub(crate) fn sticker(label: &str, href: &str, spot: Spot) -> Element {
 /// A link that fills `face`, a cell which carries the button's colour and
 /// edge, since Outlook for Windows draws neither on the link itself.
 pub(crate) fn action(label: &str, href: &str, face: Element, class: &str) -> Element {
-	Section().class("pt-[4px] pb-[22px]").child(cell(
-		face.child(
+	Section()
+		.class("pt-[4px] pb-[22px]")
+		.child(snug([face.child(
 			Button(label, href)
 				.class(class)
 				.style("font-family", DISPLAY),
-		),
-	))
+		)]))
 }
