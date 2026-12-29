@@ -228,6 +228,6 @@ pub async fn summary(state: &BackendState, user: Id<AuthAccount>, entity_id: Id<
 		"trendRatePerMillion": trend,
 		"envelopes": envelopes_json,
 		"categoryGroups": categories_json,
-		"guidance": guidance::block(&entity.country_code, None, None, false),
+		"guidance": guidance::block(entity.tax_country().unwrap_or_default(), None, None, false),
 	}))
 }

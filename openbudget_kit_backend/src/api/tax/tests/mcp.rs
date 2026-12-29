@@ -15,7 +15,7 @@ use crate::mcp::AccessLevel;
 
 /// Runs one MCP tool as `user`. The tools use the production clock, so the
 /// book's clock is moved to now before comparing.
-async fn tool(
+pub(super) async fn tool(
 	book: &Book,
 	user: super::User,
 	name: &'static str,

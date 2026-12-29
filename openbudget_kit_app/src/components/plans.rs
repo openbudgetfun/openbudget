@@ -135,14 +135,9 @@ fn web_origin() -> String {
 	#[cfg(all(not(test), target_arch = "wasm32", feature = "web"))]
 	return web_sys::window()
 		.and_then(|window| window.location().origin().ok())
-		.unwrap_or_else(|| openbudget_api::PRODUCTION_API_ORIGIN.into());
+		.unwrap_or_else(|| openbudget_api::WEB_ORIGIN.into());
 	#[cfg(all(not(test), not(all(target_arch = "wasm32", feature = "web"))))]
-	return option_env!("OPENBUDGET_KIT_URL")
-		.map(str::trim)
-		.filter(|url| !url.is_empty())
-		.unwrap_or(openbudget_api::PRODUCTION_API_ORIGIN)
-		.trim_end_matches('/')
-		.to_owned();
+	return crate::services::web_origin(option_env!("OPENBUDGET_KIT_URL"));
 }
 
 /// What checkout says when it sends the person back.
@@ -1390,7 +1385,7 @@ fn offer(session: &Session, page: Page, entity_id: &str) -> Element {
 							.child(View().class("min-w-0 flex-[3] basis-0 gap-5").child(benefits))
 							.child(
 								View().class("min-w-0 flex-[2] basis-0").child(
-									crate::components::sketch::sticker(
+									crate::components::sketch::long_sticker(
 										crate::theme::SKY,
 										83,
 										View().class("w-full gap-3 p-5").child(rails()),

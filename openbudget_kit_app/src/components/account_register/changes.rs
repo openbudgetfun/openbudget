@@ -28,7 +28,7 @@ impl RegisterMemory {
 		not(all(target_arch = "wasm32", feature = "web"))
 	))]
 	pub(crate) fn has_unfinished_work(&self, session: &crate::services::session::Session) -> bool {
-		super::plaid::has_continuation(session)
+		crate::services::bank_link::has_continuation(session)
 			|| self.0.lock().map_or(true, |budgets| {
 				budgets.values().any(|budget| {
 					budget.with_untracked(|state| {

@@ -122,7 +122,7 @@ pub fn Page(route: &AccountSettings, navigation: &Navigation) -> Element {
 
 /// A part of the page on its own drawn card in `hue`.
 fn card(hue: crate::theme::Hue, seed: i64, content: Element) -> Element {
-	crate::components::sketch::sticker(hue, seed, View().class("w-full p-5").child(content))
+	crate::components::sketch::long_sticker(hue, seed, View().class("w-full p-5").child(content))
 }
 
 fn section(title: &str) -> Element {

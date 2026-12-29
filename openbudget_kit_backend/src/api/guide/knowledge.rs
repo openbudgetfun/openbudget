@@ -1305,7 +1305,9 @@ pub fn search_knowledge_result(
 	let ids = string_list(args, "ids");
 	let entity_country = entity.country_code.to_uppercase();
 	let requested = optional_string(args, "country").map_or_else(|| entity_country.clone(), |c| c.to_uppercase());
-	let cross_border = requested != entity_country;
+	// Until someone has said where the budget pays tax there is no border to
+	// cross: the guidance block says to ask instead.
+	let cross_border = !entity_country.is_empty() && requested != entity_country;
 	let year = match optional_int(args, "taxYear") {
 		Some(year) => year,
 		None => jurisdiction::start_year_for(entity, now)?,
