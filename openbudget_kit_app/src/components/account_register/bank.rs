@@ -369,7 +369,9 @@ pub(super) fn line(ctx: &Context, account: &Account, writable: bool) -> Option<E
 					.children(
 						writable
 							.then(|| remedy(ctx, banks, &feed, state.busy))
-							.flatten(),
+							.flatten()
+							// Leaves room for the button after it.
+							.map(|remedy| remedy.class("max-w-[18rem]")),
 					)
 					.child(
 						ledger_layout::icon_button(En.bank_line_details(), Icon::More)
