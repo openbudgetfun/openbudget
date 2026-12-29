@@ -1034,11 +1034,22 @@ pub(super) async fn only_the_right_account_and_person_can_link(b: Book) {
 		.await
 		.unwrap();
 	assert_eq!(seen.as_array().unwrap().len(), 1);
-	let error = b
-		.ask_as(&headers, "bankFeed", "attach", attach(&account))
-		.await
-		.unwrap_err();
-	assert_eq!(error.code, "ForbiddenException");
+	for (method, args) in [
+		("attach", attach(&account)),
+		("open", json!({"feedId": feed["id"]})),
+		("unlink", json!({"feedId": feed["id"]})),
+		(
+			"resolve",
+			json!({"entryId": b.entry("one").await.id, "action": "add"}),
+		),
+	] {
+		let error = b
+			.ask_as(&headers, "bankFeed", method, args)
+			.await
+			.unwrap_err();
+		assert_eq!(error.code, "ForbiddenException", "a viewer cannot {method}");
+	}
+	assert_eq!(b.feed().await, feed, "nothing was linked");
 	let error = b
 		.ask_as(
 			&HeaderMap::new(),
