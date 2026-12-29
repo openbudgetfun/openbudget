@@ -603,6 +603,9 @@ pub(crate) fn budget_chrome_css() -> String {
 		   [data-testid=plan-month-title] > :last-child{{font-size:min(1.5rem,10vw)}}
 		 }}
 		 [data-testid^=plan-bar-]{{cursor:grab}}
+		 @media(min-width:900px){{
+		   [data-testid=plan-scroll]{{scroll-padding-top:2.5rem}}
+		 }}
 		 [data-testid=plan-saving]{{animation:plan-show 0s 600ms both}}
 		 [data-testid=plan-toast]{{animation:plan-expire 0s 8s both}}
 		 [data-testid=plan-toast]:is(:hover,:focus-within){{animation-play-state:paused}}

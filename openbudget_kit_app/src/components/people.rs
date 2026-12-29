@@ -131,10 +131,7 @@ fn app_origin() -> String {
 		.and_then(|window| window.location().origin().ok())
 		.unwrap_or_default();
 	#[cfg(all(not(test), not(all(target_arch = "wasm32", feature = "web"))))]
-	return option_env!("OPENBUDGET_KIT_URL")
-		.map(|url| url.trim().trim_end_matches('/').to_owned())
-		.filter(|url| !url.is_empty())
-		.unwrap_or_else(|| "https://app.openbudget.app".to_owned());
+	return crate::services::web_origin(option_env!("OPENBUDGET_KIT_URL"));
 }
 
 impl Sheet {

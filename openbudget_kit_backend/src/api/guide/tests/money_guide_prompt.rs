@@ -371,3 +371,50 @@ fn no_brief_uses_wording_the_guardrails_forbid() {
 		}
 	}
 }
+
+/// Nobody has said where the budget pays tax: the brief says to ask, and
+/// names no country, authority, rate or tax year for the model to lean on.
+#[test]
+fn a_budget_with_no_tax_country_yet_tells_the_guide_to_ask() {
+	for kind in ["individual", "soleTrader", "company"] {
+		let brief = brief(
+			&shape(kind, "", "Europe/London", (12, 31)),
+			"GBP",
+			now(),
+			ProfileAnswers::default(),
+			None,
+		)
+		.unwrap();
+		assert!(brief.contains("Tax country: not said yet."), "{brief}");
+		assert!(brief.contains(crate::api::guide::guidance::ASK_TAX_COUNTRY));
+		assert!(brief.contains("It is the budget's own year, not a tax year."));
+		assert!(brief.contains("Universal cards (id: title):"), "{brief}");
+		for named in ["Cards for", "Tax authority", "Indirect tax", "Tax year now", "in GB", "HMRC", "IRS", "rules gb", "tax resident of"] {
+			assert!(!brief.contains(named), "{named} in {brief}");
+		}
+	}
+}
+
+/// The brief of a stored budget: silent about the country it was made in
+/// until someone says, then the main one, with the others named as saved
+/// and not worked out.
+#[tokio::test]
+async fn the_brief_follows_what_the_person_said_about_tax() {
+	let state = super::support::state().await;
+	let owner = super::support::user(&state, "countries@customer.example").await;
+	let mut entity = super::support::entity_row(&state, owner, "Home", "individual", "US").await;
+	entity.tax_country_known = false;
+	entity.save(&state.db).await.unwrap();
+	let unsaid = crate::api::guide::turn::entity_brief(&state, &entity).await.unwrap();
+	assert!(unsaid.contains("Tax country: not said yet."), "{unsaid}");
+	assert!(!unsaid.contains("in US") && !unsaid.contains("IRS"), "{unsaid}");
+
+	let both = serde_json::json!([{"countryCode": "GB", "basis": "resident"}, {"countryCode": "US", "basis": "liable"}]);
+	crate::api::budget::tax_countries::answer(&state, owner, entity.id, both).await;
+	let entity = openbudget_db::Entity::query().filter(|e| e.id.eq(entity.id)).one(&state.db).await.unwrap();
+	let said = crate::api::guide::turn::entity_brief(&state, &entity).await.unwrap();
+	assert!(said.contains("individual in GB"), "{said}");
+	assert!(said.contains("tax resident of GB yes"), "{said}");
+	assert!(said.contains("Also pays tax in: US (liable without being resident)."), "{said}");
+	assert!(said.contains("never add figures from two countries"), "{said}");
+}

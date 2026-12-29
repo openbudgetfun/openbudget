@@ -47,6 +47,10 @@ pub struct Report {
 	pub rules_version: Option<String>,
 	#[serde(default)]
 	pub converted_entry_count: i64,
+	/// The other countries the budget pays tax in, which these figures leave
+	/// out.
+	#[serde(default)]
+	pub other_tax_countries: Vec<String>,
 }
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]

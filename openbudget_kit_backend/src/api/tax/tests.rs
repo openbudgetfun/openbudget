@@ -8,6 +8,7 @@
 //! handlers, not the register's transaction writer.
 
 mod coding;
+mod countries;
 mod deadlines;
 mod export;
 mod fake_pack;
@@ -606,6 +607,7 @@ async fn insert_entity(state: &BackendState, owner_id: User, spec: &Spec) -> Ent
 		linked_personal_entity_id: spec.linked,
 		sort_order: 0,
 		archived_at: None,
+		tax_country_known: true,
 	}
 	.insert(&state.db)
 	.await

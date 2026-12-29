@@ -100,6 +100,10 @@ const DIRECT: &[(&str, &str)] = &[
 	("proposals", "agent_proposal"),
 ];
 
+/// As [`DIRECT`], for tables added since the `budget_revisions` migration
+/// shipped. Each one's own migration carries its trigger.
+const ADDED: &[(&str, &str)] = &[("tax", "tax_country")];
+
 /// (area, child, parent, foreign key). When the parent is deleted its own
 /// trigger covers the cascade, even though the child no longer resolves it.
 const CHILDREN: &[(&str, &str, &str, &str)] = &[
@@ -155,8 +159,25 @@ pub const EXEMPT: &[(&str, &str)] = &[
 
 /// Every (area, table, parent, key). An empty parent means `key` is the
 /// budget's id.
-pub fn sources() -> impl Iterator<Item = (&'static str, &'static str, &'static str, &'static str)> {
-	DIRECT
+pub fn sources() -> impl Iterator<Item = Source> {
+	shipped().chain(added())
+}
+
+/// (area, table, parent, key) of one noted table.
+type Source = (&'static str, &'static str, &'static str, &'static str);
+
+/// The sources whose triggers came with the `budget_revisions` migration.
+fn shipped() -> impl Iterator<Item = Source> {
+	direct(DIRECT).chain(CHILDREN.iter().copied())
+}
+
+/// The sources added since.
+fn added() -> impl Iterator<Item = Source> {
+	direct(ADDED)
+}
+
+fn direct(tables: &'static [(&'static str, &'static str)]) -> impl Iterator<Item = Source> {
+	tables
 		.iter()
 		.flat_map(|&(area, tables)| {
 			tables.split_whitespace().map(move |table| {
@@ -168,7 +189,6 @@ pub fn sources() -> impl Iterator<Item = (&'static str, &'static str, &'static s
 				)
 			})
 		})
-		.chain(CHILDREN.iter().copied())
 }
 
 fn bit(area: &str) -> i64 {
@@ -176,10 +196,10 @@ fn bit(area: &str) -> i64 {
 	1 << index.expect("every source names a known area")
 }
 
-/// Every noted table once, in name order: the order the migration locks
-/// them in.
+/// Every table the `budget_revisions` migration notes, once, in name order:
+/// the order it locks them in.
 pub fn noted_tables() -> Vec<&'static str> {
-	let mut tables: Vec<_> = sources().map(|(_, table, _, _)| table).collect();
+	let mut tables: Vec<_> = shipped().map(|(_, table, _, _)| table).collect();
 	tables.sort_unstable();
 	tables.dedup();
 	tables
@@ -196,7 +216,6 @@ pub fn noted_tables() -> Vec<&'static str> {
 /// never waits long and is never the one cancelled. Startup then tries the
 /// migration again (`ensure_schema`).
 pub fn postgres_triggers() -> String {
-	use std::fmt::Write;
 	let tables = noted_tables()
 		.iter()
 		.map(|table| format!("public.\"{table}\""))
@@ -205,7 +224,21 @@ pub fn postgres_triggers() -> String {
 	let mut sql = format!(
 		"SET LOCAL lock_timeout = '500ms';\nLOCK TABLE {tables} IN SHARE ROW EXCLUSIVE MODE;\n"
 	);
-	for (area, table, parent, key) in sources() {
+	sql.push_str(&postgres_triggers_on(shipped()));
+	sql
+}
+
+/// The functions and triggers of the tables added since, exactly as their
+/// own migrations must contain them. A new table is empty, so it needs no
+/// lock first.
+pub fn postgres_triggers_added() -> String {
+	postgres_triggers_on(added())
+}
+
+fn postgres_triggers_on(sources: impl Iterator<Item = Source>) -> String {
+	use std::fmt::Write;
+	let mut sql = String::new();
+	for (area, table, parent, key) in sources {
 		let name = format!("budget_note_{table}_{key}");
 		// A child row's budget is its parent's: one primary-key lookup per
 		// distinct parent. OFFSET 0 keeps PostgreSQL from turning the lookups
@@ -294,7 +327,7 @@ $$;",
 /// Removes everything [`postgres_triggers`] creates (dropping a function
 /// drops its triggers).
 pub fn postgres_triggers_down() -> String {
-	sources()
+	shipped()
 		.map(|(_, table, _, key)| format!("DROP FUNCTION public.budget_note_{table}_{key}() CASCADE;\n"))
 		.collect()
 }

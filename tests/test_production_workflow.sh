@@ -460,7 +460,7 @@ case "$profile" in
     [ "${includes[0]}" = "OPENBUDGET_SMTP_URL" ] || exit 5
     [ "${includes[1]}" = "OPENBUDGET_MAIL_FROM" ] || exit 5
     smtp_value="${MOCK_SMTP_URL-smtps://mailer:synthetic-smtp-password@smtp.example.com}"
-    from_value="${MOCK_MAIL_FROM-OpenBudget Invoices <invoices@openbudget.app>}"
+    from_value="${MOCK_MAIL_FROM-OpenBudget Invoices <invoices@openbudget.fun>}"
     (
       unset OP_SERVICE_ACCOUNT_TOKEN OPENCODE_ZEN_API_KEY OPENBUDGET_SIGNING_KEY OPENBUDGET_SMTP_URL OPENBUDGET_MAIL_FROM OPENBUDGET_MAIL_SECRET OPENBUDGET_MAIL_WEBHOOK_URL OPENBUDGET_MAIL_WEBHOOK_SECRET DATABASE_URL
       export OPENBUDGET_SMTP_URL="$smtp_value"
@@ -944,7 +944,7 @@ run_mail_sync_success() {
 	done
 }
 mail_smtp_sentinel="smtps://mailer:SYNTHETIC_SMTP_PASSWORD_SENTINEL@smtp.example.com"
-mail_from_sentinel="OpenBudget Invoices <invoices@openbudget.app>"
+mail_from_sentinel="OpenBudget Invoices <invoices@openbudget.fun>"
 run_mail_sync_success "smtps display sender" "$mail_smtp_sentinel" "$mail_from_sentinel" "$mail_smtp_sentinel" "$mail_from_sentinel"
 run_mail_sync_success "STARTTLS localhost bare sender" \
 	"smtp://user:password@localhost:2525?tls=required" \
@@ -1039,25 +1039,25 @@ expect_mail_sync_rejection "trailing SMTP newline control" "OPENBUDGET_SMTP_URL 
 expect_mail_sync_rejection "leading SMTP control" "OPENBUDGET_SMTP_URL must not contain whitespace or control characters" $'\x1b'"$mail_smtp_sentinel" "a@b.example"
 expect_mail_sync_rejection "trailing SMTP control" "OPENBUDGET_SMTP_URL must not contain whitespace or control characters" "$mail_smtp_sentinel"$'\r' "a@b.example"
 expect_mail_sync_rejection "invalid sender with valid SMTP" "OPENBUDGET_MAIL_FROM must be a plain address or simple ASCII name <address>" "smtps://user:password@smtp.example.com" "SYNTHETIC_BAD_SENDER_SENTINEL"
-expect_mail_sync_rejection "sender without at sign" "OPENBUDGET_MAIL_FROM must be a plain address or simple ASCII name <address>" "smtps://user:password@smtp.example.com" "invoices.openbudget.app"
-expect_mail_sync_rejection "sender missing local part" "OPENBUDGET_MAIL_FROM must be a plain address or simple ASCII name <address>" "smtps://user:password@smtp.example.com" "@openbudget.app"
+expect_mail_sync_rejection "sender without at sign" "OPENBUDGET_MAIL_FROM must be a plain address or simple ASCII name <address>" "smtps://user:password@smtp.example.com" "invoices.openbudget.fun"
+expect_mail_sync_rejection "sender missing local part" "OPENBUDGET_MAIL_FROM must be a plain address or simple ASCII name <address>" "smtps://user:password@smtp.example.com" "@openbudget.fun"
 expect_mail_sync_rejection "sender single-label domain" "OPENBUDGET_MAIL_FROM must include one valid address" "smtps://user:password@smtp.example.com" "a@localhost"
 expect_mail_sync_rejection "sender multiple mailboxes with comma" "OPENBUDGET_MAIL_FROM must be a plain address or simple ASCII name <address>" "smtps://user:password@smtp.example.com" "A <a@b.example>, C <c@d.example>"
 expect_mail_sync_rejection "sender multiple bare addresses" "OPENBUDGET_MAIL_FROM must be a plain address or simple ASCII name <address>" "smtps://user:password@smtp.example.com" "a@b.example,c@d.example"
-expect_mail_sync_rejection "sender header injection" "OPENBUDGET_MAIL_FROM must not contain control characters" "smtps://user:password@smtp.example.com" $'OpenBudget <invoices@openbudget.app>\nBcc: attacker@example.com'
+expect_mail_sync_rejection "sender header injection" "OPENBUDGET_MAIL_FROM must not contain control characters" "smtps://user:password@smtp.example.com" $'OpenBudget <invoices@openbudget.fun>\nBcc: attacker@example.com'
 expect_mail_sync_rejection "sender leading newline control" "OPENBUDGET_MAIL_FROM must not contain control characters" "smtps://user:password@smtp.example.com" $'\n'"$mail_from_sentinel"
 expect_mail_sync_rejection "sender trailing newline control" "OPENBUDGET_MAIL_FROM must not contain control characters" "smtps://user:password@smtp.example.com" "$mail_from_sentinel"$'\n'
 expect_mail_sync_rejection "sender leading space not trimmed" "OPENBUDGET_MAIL_FROM must not start or end with whitespace" "smtps://user:password@smtp.example.com" " $mail_from_sentinel"
 expect_mail_sync_rejection "sender trailing space not trimmed" "OPENBUDGET_MAIL_FROM must not start or end with whitespace" "smtps://user:password@smtp.example.com" "$mail_from_sentinel "
 expect_mail_sync_rejection "sender trailing control" "OPENBUDGET_MAIL_FROM must not contain control characters" "smtps://user:password@smtp.example.com" "$mail_from_sentinel"$'\r'
 expect_mail_sync_rejection "sender quoted display rejected" "display name must be a simple ASCII name" "smtps://user:password@smtp.example.com" '"Acme, Inc." <billing@acme.example>'
-expect_mail_sync_rejection "sender malformed display quote" "display name must be a simple ASCII name" "smtps://user:password@smtp.example.com" 'Open"Bad <invoices@openbudget.app>'
-expect_mail_sync_rejection "sender display double space" "display name must be a simple ASCII name" "smtps://user:password@smtp.example.com" "OpenBudget  Invoices <invoices@openbudget.app>"
-expect_mail_sync_rejection "sender non-ASCII display" "display name must be a simple ASCII name" "smtps://user:password@smtp.example.com" "OpenBüdget <invoices@openbudget.app>"
-expect_mail_sync_rejection "sender angle only" "OPENBUDGET_MAIL_FROM must be a plain address or simple ASCII name <address>" "smtps://user:password@smtp.example.com" "<invoices@openbudget.app>"
-expect_mail_sync_rejection "sender leading local dot" "OPENBUDGET_MAIL_FROM must include one valid address" "smtps://user:password@smtp.example.com" ".invoices@openbudget.app"
-expect_mail_sync_rejection "sender consecutive local dots" "OPENBUDGET_MAIL_FROM must include one valid address" "smtps://user:password@smtp.example.com" "invoices..team@openbudget.app"
-expect_mail_sync_rejection "sender trailing domain dot" "OPENBUDGET_MAIL_FROM must include one valid address" "smtps://user:password@smtp.example.com" "invoices@openbudget.app."
+expect_mail_sync_rejection "sender malformed display quote" "display name must be a simple ASCII name" "smtps://user:password@smtp.example.com" 'Open"Bad <invoices@openbudget.fun>'
+expect_mail_sync_rejection "sender display double space" "display name must be a simple ASCII name" "smtps://user:password@smtp.example.com" "OpenBudget  Invoices <invoices@openbudget.fun>"
+expect_mail_sync_rejection "sender non-ASCII display" "display name must be a simple ASCII name" "smtps://user:password@smtp.example.com" "OpenBüdget <invoices@openbudget.fun>"
+expect_mail_sync_rejection "sender angle only" "OPENBUDGET_MAIL_FROM must be a plain address or simple ASCII name <address>" "smtps://user:password@smtp.example.com" "<invoices@openbudget.fun>"
+expect_mail_sync_rejection "sender leading local dot" "OPENBUDGET_MAIL_FROM must include one valid address" "smtps://user:password@smtp.example.com" ".invoices@openbudget.fun"
+expect_mail_sync_rejection "sender consecutive local dots" "OPENBUDGET_MAIL_FROM must include one valid address" "smtps://user:password@smtp.example.com" "invoices..team@openbudget.fun"
+expect_mail_sync_rejection "sender trailing domain dot" "OPENBUDGET_MAIL_FROM must include one valid address" "smtps://user:password@smtp.example.com" "invoices@openbudget.fun."
 expect_mail_sync_rejection "both invalid" "OPENBUDGET_SMTP_URL" "not a url" "not an address"
 
 : >"$TMP/mail-resolve-fail.record"
