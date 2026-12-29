@@ -7,12 +7,15 @@
 //! `SIMPLEFIN_ALLOWED_HOSTS` are ever called, and an unset list turns the
 //! feature off.
 //!
-//! This is the client only. It stores nothing and nothing calls it yet.
+//! [`client`] speaks to the provider and stores nothing. [`connection`] is
+//! what a person has once they pasted a token: it keeps the address, reads it
+//! on a schedule, and gives what it finds to `crate::api::bank_feed`.
 
 pub mod accounts;
 pub mod address;
 mod amount;
 pub mod client;
+pub(crate) mod connection;
 pub mod history;
 mod text;
 
@@ -27,7 +30,7 @@ mod tests;
 pub enum SimplefinError {
 	#[error("Connecting a bank with a setup token is not available on this server.")]
 	Off,
-	#[error("SIMPLEFIN_ALLOWED_HOSTS must be a comma-separated list of host names.")]
+	#[error("This server's settings for setup tokens are not valid.")]
 	InvalidSetting,
 	#[error(
 		"This is not a setup token. Copy the whole token from the provider and paste it again."

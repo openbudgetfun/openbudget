@@ -30,6 +30,7 @@ RACE_TESTS = (
     "plaid::tests::postgres::",
     "api::bank_feed::tests::postgres::",
     "monzo::tests::postgres::",
+    "simplefin::connection::tests::postgres::",
     "api::budget::reports::tests::postgres::",
     "api::budget::household::tests::changes::postgres::",
     "private_ai::tests::postgres::",
@@ -135,7 +136,7 @@ def inventory(db, socket_dir, name, *, loaded=False, before_start=None):
                          "gallery_listing", "gallery_report", "gallery_block",
                          "email_code", "email_code_guess", "apple_notice",
                          "tax_country", "bank_feed", "bank_entry",
-                         "monzo_connection"})
+                         "monzo_connection", "simplefin_connection"})
     snapshot = Path(socket_dir) / f"{name}.json"
     schema = json.loads(snapshot.read_text())
     expected = {(t["name"].get("namespace", "public"), t["name"]["name"]) for t in schema["tables"]}

@@ -41,6 +41,34 @@ impl Intake {
 		self.settle(feed).await
 	}
 
+	/// Makes sure the person knows that `to`, which they already have, will
+	/// be updated by `feed`, whose provider does not say what each bank
+	/// account is. What the account is then says it.
+	///
+	/// # Errors
+	///
+	/// `ValidationException` with the reason `confirm` until they have, and
+	/// `NotFoundException` for an account outside the budget.
+	pub(super) async fn confirm(
+		&self,
+		feed: &mut BankFeed,
+		to: Id<Account>,
+		args: &Value,
+	) -> Result<()> {
+		let account = self.account(to).await?;
+		if args["confirmed"] != true {
+			return Err(ApiError {
+				reason: Some("confirm"),
+				..invalid(format!(
+					"This bank account will add its transactions to {}. Confirm it first.",
+					account.name
+				))
+			});
+		}
+		feed.kind = account.kind;
+		Ok(())
+	}
+
 	/// Points `feed` at an account the person already has. What they typed
 	/// there stands for the bank's own transactions where the two match, and
 	/// the rest is added. An account with nothing in it starts from the

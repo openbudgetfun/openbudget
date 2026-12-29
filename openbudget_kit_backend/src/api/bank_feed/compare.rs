@@ -11,6 +11,7 @@ use openbudget_db::HISTORY;
 use super::matching::POSSIBLE;
 use super::review::iso;
 use super::review::might_be;
+use super::settle::in_balance;
 use super::*;
 
 /// The most that is listed. The figures count the rest too.
@@ -74,6 +75,10 @@ impl Intake {
 			.order_by(|b| b.id.desc())
 			.all(self.tx())
 			.await?;
+		// What was paid after the day of the bank's figure is not in it.
+		let (entries, later): (Vec<_>, Vec<_>) = entries
+			.into_iter()
+			.partition(|b| in_balance(b, at, day));
 		let tied: HashMap<Id<Transaction>, &BankEntry> = entries
 			.iter()
 			.filter_map(|b| Some((b.transaction_id?, b)))
@@ -112,7 +117,11 @@ impl Intake {
 			unexplained_minor: 0,
 		};
 		if check.agrees || adjust == Some(check.difference_minor) {
-			let asking = entries.iter().filter(|b| waits(b)).collect::<Vec<_>>();
+			let asking = entries
+				.iter()
+				.chain(&later)
+				.filter(|b| waits(b))
+				.collect::<Vec<_>>();
 			let in_doubt = |t: &Transaction| {
 				t.kind == "standard"
 					&& !tied.contains_key(&t.id)

@@ -1096,6 +1096,16 @@ async fn first_run_sets_up_a_budget_with_an_account_and_categories() {
 				crate::test_api::resize(tester, 390.0, 844.0);
 			};
 			every_width(&mut tester, "setup: the budget");
+			let marks = |tester: &mut WidgetTester, groups: &[&str]| {
+				for width in [320.0, 390.0, 1440.0] {
+					crate::test_api::resize(tester, width, 1700.0);
+					for group in groups {
+						crate::test_api::marks_line_up(tester, group);
+					}
+				}
+				crate::test_api::resize(tester, 390.0, 844.0);
+			};
+			marks(&mut tester, &["Main currency"]);
 			tester
 				.enter_text(&Finder::label("Budget name"), "Kit household")
 				.unwrap();
@@ -1123,6 +1133,7 @@ async fn first_run_sets_up_a_budget_with_an_account_and_categories() {
 				.get(&Finder::aria_role(Role::Heading, "Your money today"))
 				.unwrap();
 			every_width(&mut tester, "setup: your money today");
+			marks(&mut tester, &["Kind of account", "Currency"]);
 			tall_phone(&mut tester);
 
 			// The balance is typed on the app keypad on a phone, and a missing

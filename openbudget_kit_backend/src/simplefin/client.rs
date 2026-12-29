@@ -142,6 +142,23 @@ impl Client {
 		Self { hosts, transport }
 	}
 
+	/// The hosts whose tokens are accepted.
+	pub(super) fn hosts(&self) -> &[String] {
+		self.hosts.names()
+	}
+
+	/// What tells one setup token from another, however it was wrapped or
+	/// padded when it was copied. The token cannot be worked out from it.
+	///
+	/// # Errors
+	///
+	/// `InvalidToken` and `UnsupportedProvider`, as [`Client::claim`] would.
+	pub(super) fn token_hash(&self, pasted: &str) -> Result<String, SimplefinError> {
+		let address = claim_address(pasted, &self.hosts)?;
+
+		Ok(BackendState::sha256_hex(address.as_str().as_bytes()))
+	}
+
 	/// Exchanges a pasted setup token for the address that reads the banks.
 	///
 	/// This works once for each token and is never repeated here. Keep the

@@ -1375,6 +1375,19 @@ pub(crate) const BUDGET_SECTIONS: &[Section] = &[
 		scope: Scope::Budget,
 		columns: &[("status", T), ("last_synced_at", W), ("created_at", W)],
 	},
+	// Which provider was asked, and how it went: never the address the banks
+	// are read at.
+	Section {
+		key: "bankTokenConnections",
+		table: "simplefin_connection",
+		scope: Scope::Budget,
+		columns: &[
+			("host", T),
+			("status", T),
+			("last_synced_at", W),
+			("created_at", W),
+		],
+	},
 	// The bank accounts seen through those links, and what each bank said
 	// of its transactions, with the row each became.
 	Section {

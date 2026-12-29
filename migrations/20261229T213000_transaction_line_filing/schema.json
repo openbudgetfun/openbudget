@@ -8399,6 +8399,235 @@
     },
     {
       "name": {
+        "name": "simplefin_connection"
+      },
+      "comment": "Banks read through a provider that speaks SimpleFIN. The person signed up\nwith it, and gave OpenBudget one of its one-time tokens.\n\nOne connection can hold several banks. The address they are read at holds\nthe credentials for it, so it is sealed with a key used for nothing else.\nIt is never sent to a client, exported, logged or given to an AI provider.",
+      "columns": [
+        {
+          "name": "id",
+          "type": {
+            "kind": "uuid"
+          },
+          "nullable": false
+        },
+        {
+          "name": "entity_id",
+          "type": {
+            "kind": "uuid"
+          },
+          "nullable": false
+        },
+        {
+          "name": "user_id",
+          "type": {
+            "kind": "uuid"
+          },
+          "nullable": false,
+          "comment": "Who pasted the token. Only they can connect it again."
+        },
+        {
+          "name": "host",
+          "type": {
+            "kind": "text"
+          },
+          "nullable": false,
+          "comment": "The provider's host name, which is not secret."
+        },
+        {
+          "name": "access_ciphertext",
+          "type": {
+            "kind": "text"
+          },
+          "nullable": true,
+          "comment": "The address the banks are read at, sealed. None while the token is\nbeing claimed and once access has ended."
+        },
+        {
+          "name": "access_nonce",
+          "type": {
+            "kind": "text"
+          },
+          "nullable": true
+        },
+        {
+          "name": "token_hash",
+          "type": {
+            "kind": "text"
+          },
+          "nullable": false,
+          "comment": "SHA-256 of the last token claimed for it. A token works once, so one\nsent twice is never claimed twice."
+        },
+        {
+          "name": "status",
+          "type": {
+            "kind": "text"
+          },
+          "nullable": false,
+          "comment": "`claiming`, `reading` until everything the provider has was read once,\n`linked`, `lapsed` while the person's subscription with the provider\nis unpaid, or `ended`."
+        },
+        {
+          "name": "walk_began_at",
+          "type": {
+            "kind": "timestamp"
+          },
+          "nullable": true,
+          "comment": "The read under way, which can take more requests than a day allows:\nwhen it began, the day it has reached going back, and how many\nrequests in a row found nothing older."
+        },
+        {
+          "name": "walk_reached_at",
+          "type": {
+            "kind": "timestamp"
+          },
+          "nullable": true
+        },
+        {
+          "name": "walk_empty",
+          "type": {
+            "kind": "int32"
+          },
+          "nullable": false,
+          "default": {
+            "integer": 0
+          }
+        },
+        {
+          "name": "requests_on",
+          "type": {
+            "kind": "timestamp"
+          },
+          "nullable": true,
+          "comment": "The day, in UTC, of the last request, and how many it has had."
+        },
+        {
+          "name": "requests_made",
+          "type": {
+            "kind": "int32"
+          },
+          "nullable": false,
+          "default": {
+            "integer": 0
+          }
+        },
+        {
+          "name": "problems",
+          "type": {
+            "kind": "json"
+          },
+          "nullable": false,
+          "comment": "What stood in the way of some of its banks or accounts when it was\nlast read."
+        },
+        {
+          "name": "lease",
+          "type": {
+            "kind": "uuid"
+          },
+          "nullable": true,
+          "comment": "Whoever is reading it now, and when to presume they stopped."
+        },
+        {
+          "name": "lease_until",
+          "type": {
+            "kind": "timestamp"
+          },
+          "nullable": true
+        },
+        {
+          "name": "next_at",
+          "type": {
+            "kind": "timestamp"
+          },
+          "nullable": true,
+          "comment": "When it is next read by itself."
+        },
+        {
+          "name": "last_synced_at",
+          "type": {
+            "kind": "timestamp"
+          },
+          "nullable": true,
+          "comment": "When the last complete read began."
+        },
+        {
+          "name": "failing",
+          "type": {
+            "kind": "bool"
+          },
+          "nullable": false,
+          "default": {
+            "bool": false
+          },
+          "comment": "Whether the last read failed. It is tried again by itself."
+        },
+        {
+          "name": "created_at",
+          "type": {
+            "kind": "timestamp"
+          },
+          "nullable": false
+        },
+        {
+          "name": "updated_at",
+          "type": {
+            "kind": "timestamp"
+          },
+          "nullable": false
+        }
+      ],
+      "primary_key": [
+        "id"
+      ],
+      "indexes": [
+        {
+          "name": "simplefin_connection_entity_id_idx",
+          "columns": [
+            "entity_id"
+          ]
+        },
+        {
+          "name": "simplefin_connection_user_id_idx",
+          "columns": [
+            "user_id"
+          ]
+        },
+        {
+          "name": "simplefin_connection_token_hash_key",
+          "columns": [
+            "token_hash"
+          ],
+          "unique": true
+        }
+      ],
+      "foreign_keys": [
+        {
+          "name": "simplefin_connection_entity_id_fkey",
+          "columns": [
+            "entity_id"
+          ],
+          "references": {
+            "name": "entity"
+          },
+          "referenced_columns": [
+            "id"
+          ],
+          "on_delete": "cascade"
+        },
+        {
+          "name": "simplefin_connection_user_id_fkey",
+          "columns": [
+            "user_id"
+          ],
+          "references": {
+            "namespace": "auth",
+            "name": "accounts"
+          },
+          "referenced_columns": [
+            "id"
+          ],
+          "on_delete": "cascade"
+        }
+      ]
+    },
+    {
+      "name": {
         "name": "solana_billing_challenge"
       },
       "comment": "Short-lived challenge for Solana Pay / wallet subscription verification.",

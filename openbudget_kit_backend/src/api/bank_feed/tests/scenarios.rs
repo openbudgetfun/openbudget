@@ -1013,12 +1013,51 @@ pub(super) async fn one_connection_can_hold_banks_that_share_transaction_ids(b: 
 	let feeds = b.feeds().await;
 	assert_eq!(feeds.len(), 2);
 	let [first, second] = [0, 1].map(|n| feeds[n]["accountId"].as_str().unwrap().to_owned());
-	assert_eq!(b.balance(&first).await, 1_000);
+	assert_eq!(
+		b.balance(&first).await,
+		980,
+		"what was paid since the bank's figure was true comes off it"
+	);
 	assert_eq!(b.balance(&second).await, -4_000);
 	let rows = b.rows(&first).await;
 	let opening = rows.iter().find(|t| t.kind == "openingBalance").unwrap();
 	assert_eq!(opening.date, b.day(3), "the day the bank's figure was true");
 	assert_eq!(rows.iter().filter(|t| t.kind == "history").count(), 1);
+}
+
+pub(super) async fn an_opening_balance_leaves_out_only_what_was_paid_since(b: Book) {
+	// The bank's own day can be one ahead of the budget's. A payment that
+	// came with the balance is in it all the same.
+	let mut ahead = Bank::holding(1_000, &[("ahead", -1, -30, "Cafe"), ("now", 0, -5, "Bus")]);
+	ahead.open = true;
+	b.read(&ahead).await.unwrap();
+	// A figure from days ago has what was paid on its own day, and not what
+	// was paid after it, whenever that is read.
+	let mut behind = Bank::holding(1_000, &[("same", 3, -7, "Bus"), ("since", 1, -20, "Shop")]);
+	(behind.open, behind.balance_age, behind.listed) = (true, 3, false);
+	b.read(&behind).await.unwrap();
+	let feeds = b.feeds().await;
+	let [ahead, account] = [0, 1].map(|n| feeds[n]["accountId"].as_str().unwrap().to_owned());
+	assert_eq!(b.balance(&ahead).await, 1_000);
+	assert_eq!(b.balance(&account).await, 0, "it waits for the whole list");
+	behind.listed = true;
+	behind.said.push(("today", 0, -100, "Shop"));
+	b.read(&behind).await.unwrap();
+	assert_eq!(b.balance(&account).await, 1_000 - 20 - 100);
+	// Nor does one press take what was paid since for a difference.
+	let feed = b.feeds().await[1]["id"].clone();
+	let check = b.ok("bankFeed", "reconcile", json!({"feedId": feed})).await;
+	assert_eq!(
+		(&check["agrees"], &check["accountMinor"]),
+		(&json!(true), &json!(1_000))
+	);
+	assert_eq!(b.row("same").await.unwrap().status, "reconciled");
+	assert_ne!(b.row("since").await.unwrap().status, "reconciled");
+	// The bank catches up, and says the same.
+	(behind.balance, behind.balance_age) = (Some(880), 0);
+	b.read(&behind).await.unwrap();
+	assert_eq!(b.balance(&account).await, 880);
+	assert_eq!(b.feeds().await[1]["balanceMinor"], 880);
 }
 
 pub(super) async fn only_the_right_account_and_person_can_link(b: Book) {

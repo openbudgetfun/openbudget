@@ -6,6 +6,7 @@ use std::collections::HashMap;
 use openbudget_api::BankLinkHealth as Health;
 use openbudget_db::MonzoConnection;
 use openbudget_db::PlaidConnection;
+use openbudget_db::SimplefinConnection;
 
 use super::*;
 
@@ -57,6 +58,20 @@ pub(super) async fn connections(
 			},
 		);
 	}
+	for row in SimplefinConnection::query()
+		.filter(|c| c.entity_id.eq(entity))
+		.all(&state.db)
+		.await?
+	{
+		all.insert(
+			row.id.uuid(),
+			Connection {
+				health: crate::simplefin::connection::health(&row),
+				mine: row.user_id == user,
+				read_at: row.last_synced_at,
+			},
+		);
+	}
 	Ok(all)
 }
 
@@ -73,6 +88,7 @@ pub(super) async fn read_again(state: &BackendState, user: User, feed: &BankFeed
 	match feed.provider.as_str() {
 		PLAID => crate::plaid::read_again(state, user, connection).await,
 		MONZO => crate::monzo::read_again(state, user, connection).await,
+		SIMPLEFIN => crate::simplefin::connection::read_again(state, user, connection).await,
 		_ => Err(invalid("This bank account cannot be updated here.")),
 	}
 }
