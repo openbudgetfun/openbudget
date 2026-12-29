@@ -306,6 +306,7 @@ async fn connecting_monzo_moves_on_by_itself() {
 				open(account().with_sheet(CONNECT_MONZO), Vec::new()).await;
 			world.borrow_mut().connection = Some(connection("approving", 0));
 			wait_for(&mut tester, En.monzo_approve()).await;
+			tester.find(&Finder::text(En.monzo_waiting())).unwrap();
 			world.borrow_mut().connection = Some(connection("reading", 240));
 			wait_for(&mut tester, &En.monzo_reading(240)).await;
 			world.borrow_mut().feeds = vec![feed(json!("working"))];

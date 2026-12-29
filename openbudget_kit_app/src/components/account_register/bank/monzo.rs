@@ -195,7 +195,7 @@ fn content(
 			.class("gap-2")
 			.child(calm::section_heading(En.monzo_approve()))
 			.child(Text(En.monzo_approve_about()).class("text-base"))
-			.child(calm::status(En.monzo_reading(0))),
+			.child(calm::status(En.monzo_waiting())),
 		(Some(connection), Some(MonzoStatus::Reading)) => {
 			calm::status(En.monzo_reading(connection.transactions)).test_id("monzo-count")
 		}
