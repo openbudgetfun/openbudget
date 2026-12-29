@@ -156,6 +156,7 @@ async fn new_entity(
 		linked_personal_entity_id: None,
 		sort_order: 0,
 		archived_at: None,
+		tax_country_known: true,
 	}
 	.insert(db)
 	.await

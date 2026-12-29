@@ -1202,8 +1202,9 @@ async fn editing_sends_only_what_changed_and_undo_restores_every_field() {
 			tester
 				.enter_text(&Finder::label("Name"), "Rent renewal")
 				.unwrap();
+			// A sum over the £900.00 it was, still showing when it is saved.
 			tester
-				.enter_text(&Finder::label("Amount (GBP)"), "987.65")
+				.enter_text(&Finder::label("Amount (GBP)"), "+87.65")
 				.unwrap();
 			tester.tap(&button("Remove end date")).unwrap();
 			tester.enter_text(&Finder::label("Memo"), " ").unwrap();

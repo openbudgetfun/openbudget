@@ -60,10 +60,7 @@ pub(super) async fn create_link(
 		Some(year) => year,
 		None => {
 			let kind = entity_kind(&entity)?;
-			let jurisdiction = openbudget_core::tax::model::TaxJurisdiction::from_country_code(
-				&entity.country_code,
-			);
-			let pack = jurisdiction.map(|j| env.pack(j));
+			let pack = super::jurisdiction_of(&entity).map(|j| env.pack(j));
 			summary::resolve_period(&entity, kind, pack.as_deref(), None, env.now())?.start_year
 		}
 	};
@@ -305,6 +302,21 @@ fn text(value: &Value) -> String {
 	}
 }
 
+/// The names of the other countries the budget pays tax in, which these
+/// figures leave out; empty when there are none.
+fn other_countries(view: &Value) -> String {
+	view["otherTaxCountries"]
+		.as_array()
+		.map(|codes| {
+			codes
+				.iter()
+				.map(|code| country_name(&text(code)))
+				.collect::<Vec<_>>()
+				.join(", ")
+		})
+		.unwrap_or_default()
+}
+
 fn summary_csv(view: &Value) -> String {
 	let currency = text(&view["currencyCode"]);
 	let exp = exponent(&currency);
@@ -323,6 +335,10 @@ fn summary_csv(view: &Value) -> String {
 	};
 	header("entity kind", text(&view["entityKind"]));
 	header("country", text(&view["countryCode"]));
+	let others = other_countries(view);
+	if !others.is_empty() {
+		header("other tax countries, not worked out", others);
+	}
 	header("summary currency", currency.clone());
 	header("tax year", text(&view["yearLabel"]));
 	header("year starting in", text(&view["startYear"]));
@@ -594,9 +610,19 @@ fn readme(view: &Value) -> String {
 		Value::String(version) => format!(
 			"The figures follow rule pack {version}, last checked against its sources on {verified}."
 		),
+		_ if text(&view["countryCode"]).is_empty() => {
+			"Nobody has said where this budget pays tax yet, so this summary names no country's rules and comes from the universal layer.".to_owned()
+		}
 		_ => format!(
 			"Your country has no detailed rule pack yet, so this summary comes from the universal layer. The country facts behind it were last checked against their sources on {verified}."
 		),
+	};
+	let country = match (text(&view["countryCode"]), other_countries(view)) {
+		(country, _) if country.is_empty() => "not said yet".to_owned(),
+		(country, others) if others.is_empty() => country,
+		(country, others) => {
+			format!("{} only. Not worked out here: {others}", country_name(&country))
+		}
 	};
 	let currency = text(&view["currencyCode"]);
 	let exp = exponent(&currency);
@@ -604,7 +630,7 @@ fn readme(view: &Value) -> String {
 		.replace("{year_label}", &text(&view["yearLabel"]))
 		.replace("{start}", &date_of(&view["yearStart"]))
 		.replace("{end}", &date_of(&view["yearEnd"]))
-		.replace("{country}", &text(&view["countryCode"]))
+		.replace("{country}", &country)
 		.replace("{generated}", &iso_instant(&view["generatedAt"]))
 		.replace("{currency}", &currency)
 		.replace("{exponent}", &exp.to_string())

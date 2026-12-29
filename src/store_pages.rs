@@ -900,7 +900,7 @@ mod tests {
 			assert!(html.contains("KickJump Limited"));
 			assert!(html.contains("OpenBudgetFun"));
 			assert!(html.contains("support@kickjump.co"));
-			assert!(!html.contains("support@openbudget.app"));
+			assert!(!html.contains("@openbudget."));
 			assert!(page.title().ends_with("| OpenBudgetFun"));
 			assert!(!page.title().ends_with("| OpenBudget"));
 			assert!(html.contains(r#"<p class="kicker">OpenBudgetFun</p>"#));

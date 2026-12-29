@@ -235,8 +235,8 @@ pub fn client() -> Result<openbudget_api::Client, openbudget_api::Error> {
 
 /// The production API origin.
 pub const PRODUCTION_API_URL: &str = openbudget_api::PRODUCTION_API_URL;
-/// The staging API origin.
-pub const STAGING_API_URL: &str = openbudget_api::STAGING_API_URL;
+/// The API of a server running on this machine.
+pub const LOCAL_API_URL: &str = openbudget_api::LOCAL_API_URL;
 
 /// Resolves the API URL. Overrides are
 /// trimmed and normalized with a trailing slash. No network calls are made.
@@ -280,6 +280,18 @@ fn resolve_api_url(api_override: &str, environment_url: &str, page_origin: Optio
 	api_url(api_override, fallback)
 }
 
+/// The web address of a build that no web page is running: the one it was
+/// configured with, or OpenBudget's own. Links that carry secrets start with
+/// it, so a build with no setting falls back to nothing else.
+#[cfg(any(test, not(all(target_arch = "wasm32", feature = "web"))))]
+pub(crate) fn web_origin(configured: Option<&str>) -> String {
+	configured
+		.map(|url| url.trim().trim_end_matches('/'))
+		.filter(|url| !url.is_empty())
+		.unwrap_or(openbudget_api::WEB_ORIGIN)
+		.to_owned()
+}
+
 /// The origin of the page running the web app. An extension page's origin has
 /// no API behind it, and server and native builds have no page.
 fn page_origin() -> Option<String> {
@@ -308,7 +320,7 @@ mod tests {
 	#[test]
 	fn override_takes_precedence_and_is_normalized() {
 		assert_eq!(
-			api_url(" https://example.test/api ", STAGING_API_URL),
+			api_url(" https://example.test/api ", LOCAL_API_URL),
 			"https://example.test/api/"
 		);
 		assert_eq!(
@@ -316,11 +328,22 @@ mod tests {
 			PRODUCTION_API_URL
 		);
 		assert_eq!(
-			api_url("  ", STAGING_API_URL),
-			STAGING_API_URL
+			api_url("  ", LOCAL_API_URL),
+			LOCAL_API_URL
 		);
 		assert_eq!(PRODUCTION_API_URL, openbudget_api::PRODUCTION_API_URL);
-		assert_eq!(STAGING_API_URL, openbudget_api::STAGING_API_URL);
+		assert_eq!(LOCAL_API_URL, openbudget_api::LOCAL_API_URL);
+	}
+
+	#[test]
+	fn builds_without_a_web_address_use_openbudgets_own() {
+		for missing in [None, Some(""), Some("  "), Some("/")] {
+			assert_eq!(web_origin(missing), "https://openbudget.fun");
+		}
+		assert_eq!(
+			web_origin(Some(" https://budget.example.com/ ")),
+			"https://budget.example.com"
+		);
 	}
 
 	#[test]
@@ -342,7 +365,7 @@ mod tests {
 	fn build_time_urls_win_over_the_page_origin() {
 		let page = Some("https://openbudget.fun");
 		assert_eq!(
-			resolve_api_url(" https://override.test/api ", STAGING_API_URL, page),
+			resolve_api_url(" https://override.test/api ", LOCAL_API_URL, page),
 			"https://override.test/api/"
 		);
 		assert_eq!(

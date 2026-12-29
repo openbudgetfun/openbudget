@@ -11,9 +11,12 @@
 
 pub(crate) mod bank;
 pub(crate) mod location;
+mod suggest;
 pub(crate) mod trip;
 use openbudget_messages::Messages;
 use openbudget_messages::En;
+use openbudget_money::Sign;
+use openbudget_money::evaluate_input;
 use openbudget_money::parse_money_input;
 use openbudget_api::AccountBalanceSource;
 use openbudget_api::AccountKind;
@@ -24,6 +27,7 @@ use openbudget_api::EntityKind;
 use openbudget_api::EnvelopeGoalKind;
 use openbudget_api::Error;
 use openbudget_api::ServerException;
+use openbudget_api::TaxCountryAnswer;
 use leptoskit::reactive::ArcRwSignal;
 use leptoskit::reactive::GetUntracked;
 use leptoskit::reactive::Set;
@@ -216,7 +220,8 @@ pub(crate) enum Field {
 	Name,
 	Currency,
 	AccountCurrency,
-	Country,
+	/// Where tax is paid.
+	Tax,
 	Zone,
 	Year,
 	AccountName,
@@ -296,9 +301,22 @@ pub(crate) fn host_zone() -> Option<String> {
 		.as_string()
 }
 
-#[cfg(not(all(target_arch = "wasm32", feature = "web")))]
+#[cfg(all(not(all(target_arch = "wasm32", feature = "web")), not(test)))]
 pub(crate) fn host_zone() -> Option<String> {
 	None
+}
+
+#[cfg(test)]
+thread_local! {
+	/// The time zone a test's host reports: London, or `None` for a native
+	/// host, which names none.
+	pub(crate) static HOST_ZONE: std::cell::Cell<Option<&'static str>> =
+		const { std::cell::Cell::new(Some("Europe/London")) };
+}
+
+#[cfg(test)]
+pub(crate) fn host_zone() -> Option<String> {
+	HOST_ZONE.get().map(str::to_owned)
 }
 
 /// The region the browser's language names, such as `GB`.
@@ -312,17 +330,10 @@ pub(crate) fn host_region() -> Option<String> {
 	None
 }
 
-/// A new setup suggested from what the host exposes: the currency of the
-/// browser's region, or pounds; its time zone, or London.
+/// A new setup suggested from what the host exposes: the country the
+/// browser's time zone is in, with its currency.
 pub(crate) fn suggested(sketch: Option<&SketchPlay>) -> SetupDraft {
-	let region = host_region();
-	let zone = host_zone().filter(|zone| crate::services::is_valid_iana_zone(zone));
-	SetupDraft::new(
-		crate::components::envelope_demo::currency_for_region(region.as_deref()),
-		region.as_deref().filter(|region| region.len() == 2),
-		zone.as_deref(),
-		sketch,
-	)
+	SetupDraft::suggested(host_zone().as_deref(), host_region().as_deref(), sketch)
 }
 
 /// The two currencies setup asks for.
@@ -351,8 +362,19 @@ pub(crate) struct SetupDraft {
 	pub(crate) kind: EntityKind,
 	/// The budget's main currency, which its totals show in.
 	pub(crate) currency: String,
+	/// Where the budget is set up: the main country tax is paid in, or the
+	/// suggestion while that is not said.
 	pub(crate) country: String,
+	/// Where tax is paid, the main country first; only what the person chose.
+	pub(crate) tax: Vec<TaxCountryAnswer>,
+	/// The country the browser points to, offered and never taken as said.
+	pub(crate) tax_hint: Option<&'static str>,
+	/// Whether the person will say where tax is paid later.
+	pub(crate) tax_later: bool,
 	pub(crate) zone: String,
+	/// Whether the browser named the zone, so a country does not move it: a
+	/// person can pay tax in one country and live in another.
+	own_zone: bool,
 	year_end: Option<String>,
 	pub(crate) account_name: String,
 	pub(crate) account_kind: AccountKind,
@@ -391,8 +413,12 @@ impl SetupDraft {
 			kind: EntityKind::Individual,
 			currency: currency.to_owned(),
 			country: region.unwrap_or("GB").to_ascii_uppercase(),
+			tax: Vec::new(),
+			tax_hint: None,
+			tax_later: false,
 			year_end: None,
 			zone: zone.unwrap_or("Europe/London").to_owned(),
+			own_zone: false,
 			account_name: "Current account".into(),
 			account_kind: AccountKind::Checking,
 			account_currency: None,
@@ -432,6 +458,45 @@ impl SetupDraft {
 			))
 	}
 
+	/// A new setup in the country the browser's `zone` and its language's
+	/// `region` point to, and in that country's currency; pounds and London
+	/// when they name none. A zone that is one keeps the time either way.
+	///
+	/// A country they do point to is offered as an answer to where tax is
+	/// paid. It counts only once the person presses it.
+	fn suggested(zone: Option<&str>, region: Option<&str>, sketch: Option<&SketchPlay>) -> Self {
+		let zone = zone.filter(|zone| crate::services::is_valid_iana_zone(zone));
+		let mut draft = Self::new("GBP", None, None, sketch);
+		if let Some(zone) = zone {
+			zone.clone_into(&mut draft.zone);
+			draft.own_zone = true;
+		}
+		if let Some(country) = suggest::country(zone, region) {
+			draft.select(country);
+			draft.tax_hint = Some(country.code);
+		}
+		draft
+	}
+
+	/// Records where tax is paid. A new main country is the budget's own, and
+	/// presets its currency and year; adding another changes neither.
+	pub(crate) fn set_tax(&mut self, answers: Vec<TaxCountryAnswer>) {
+		if let Some(main) = answers.first().and_then(|a| location::find(&a.country_code))
+			&& main.code != self.country
+		{
+			self.select(main);
+		}
+		self.tax = answers;
+		self.tax_later = false;
+	}
+
+	/// Leaves where tax is paid unsaid. The country suggested or chosen so far
+	/// still sets the time zone and the year.
+	pub(crate) fn say_tax_later(&mut self) {
+		self.tax.clear();
+		self.tax_later = true;
+	}
+
 	/// The first problem with the budget step, as a sentence that says what
 	/// to do.
 	pub(crate) fn budget_problem(&self) -> Option<(Field, &'static str)> {
@@ -444,15 +509,8 @@ impl SetupDraft {
 		if let Some(problem) = self.currency_problem(CurrencyOf::Budget) {
 			return Some(problem);
 		}
-		let country = self.country.trim();
-		if !self.known_country()
-			|| country.len() != 2
-			|| !country.chars().all(|c| c.is_ascii_alphabetic())
-		{
-			return Some((
-				Field::Country,
-				"Type the country as two letters, for example GB.",
-			));
+		if self.tax.is_empty() && !self.tax_later {
+			return Some((Field::Tax, En.tax_where_missing()));
 		}
 		if self.fiscal_end().is_none() {
 			return Some((Field::Year, En.prefs_invalid()));
@@ -483,7 +541,8 @@ impl SetupDraft {
 		if self.balance.trim().is_empty() {
 			return Err("Type the balance, for example 2400.");
 		}
-		let minor = parse_money_input(&self.balance, decimals, true)
+		let minor = evaluate_input(&self.balance, decimals, Sign::Signed, 0)
+			.ok()
 			.filter(|minor| minor.unsigned_abs() <= openbudget_money::MAX_SAFE_MINOR as u64)
 			.ok_or("That isn’t an amount. Type digits, for example 2400 or 2400.50.")?;
 		if minor == 0 {
@@ -752,6 +811,8 @@ impl SetupMemory {
 					draft.kind = made.kind;
 					draft.currency = made.currency;
 					draft.country = made.country;
+					draft.tax = made.tax;
+					draft.tax_later = made.tax_later;
 					draft.zone = made.zone;
 					draft.year_end = made.year_end;
 				}
@@ -967,14 +1028,17 @@ async fn make(
 				draft.zone.trim().to_owned(),
 			);
 			let kind = draft.kind;
+			// Empty when the person will say later.
+			let tax = draft.tax.clone();
 			let (month, day) = draft.fiscal_end().ok_or(Error::InvalidPayload)?;
 			let entity = session
 				.request(move |client, token| {
-					let (name, country, currency, zone) = (
+					let (name, country, currency, zone, tax) = (
 						name.clone(),
 						country.clone(),
 						currency.clone(),
 						zone.clone(),
+						tax.clone(),
 					);
 					async move {
 						client
@@ -989,6 +1053,7 @@ async fn make(
 									fiscal_year_end_month: Some(month),
 									fiscal_year_end_day: Some(day),
 									linked_personal_entity_id: None,
+									tax_countries: &tax,
 								},
 							)
 							.await
@@ -1265,9 +1330,63 @@ mod tests {
 		assert_eq!(draft.progress_sentence(), "1 of 3 categories made");
 	}
 
+	/// The server got these answers, or may have: showing others would say
+	/// something it was never told.
+	#[test]
+	fn the_budgets_own_answers_stay_once_it_may_be_made() {
+		let made = Progress {
+			entity_id: Some("home".into()),
+			..Progress::default()
+		};
+		let maybe = Progress {
+			failed: Some((Create::Budget, true)),
+			..Progress::default()
+		};
+		for progress in [made, maybe] {
+			for later in [false, true] {
+				let mut draft = SetupDraft::suggested(Some("Europe/London"), None, None);
+				if later {
+					draft.say_tax_later();
+				} else {
+					draft.set_tax(vec![TaxCountryAnswer::new("GB")]);
+				}
+				draft.progress = progress.clone();
+				let memory = SetupMemory::default();
+				memory.start(draft.clone());
+				memory.edit(|draft| {
+					draft.set_tax(vec![
+						TaxCountryAnswer::new("US"),
+						TaxCountryAnswer::new("GB"),
+					]);
+				});
+				assert_eq!(memory.draft_untracked(), Some(draft.clone()));
+				memory.edit(SetupDraft::say_tax_later);
+				memory.edit(|draft| draft.tax_later = false);
+				memory.edit(|draft| {
+					draft.name = "Other".into();
+					draft.kind = EntityKind::Company;
+					draft.zone = "America/New_York".into();
+					draft.year_end = Some("06-30".into());
+				});
+				assert_eq!(memory.draft_untracked(), Some(draft.clone()));
+				// The account's own answers are still the person's to change.
+				memory.edit(|draft| draft.account_name = "Joint".into());
+				assert_eq!(memory.draft_untracked().unwrap().account_name, "Joint");
+			}
+		}
+
+		let memory = SetupMemory::default();
+		memory.start(SetupDraft::suggested(Some("Europe/London"), None, None));
+		memory.edit(|draft| draft.set_tax(vec![TaxCountryAnswer::new("US")]));
+		let draft = memory.draft_untracked().unwrap();
+		assert_eq!((&*draft.country, draft.tax.len()), ("US", 1));
+	}
+
 	#[test]
 	fn each_step_says_what_to_fix() {
-		let mut draft = SetupDraft::new("GBP", None, None, None);
+		let mut draft = SetupDraft::suggested(Some("Europe/London"), None, None);
+		assert!(draft.budget_problem().is_some());
+		draft.set_tax(vec![TaxCountryAnswer::new("GB")]);
 		assert_eq!(draft.budget_problem(), None);
 		draft.name = "  ".into();
 		assert_eq!(

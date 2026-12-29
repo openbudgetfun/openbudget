@@ -14,17 +14,21 @@ use leptoskit_skribble::ButtonVariant;
 use leptoskit_skribble::ink::tone_class;
 use openbudget_messages::En;
 use openbudget_messages::Messages;
+use openbudget_money::Sign;
 
-use crate::components::amount_pad;
-use crate::components::amount_pad::AmountPad;
 use crate::components::calm;
 use crate::components::calm::Unavailable;
 use crate::components::calm_forms;
 use crate::components::ledger_icons::Icon;
 use crate::components::ledger_layout;
 use crate::components::nest::small_mark;
+use crate::components::number_field::Kind;
+use crate::components::number_field::NumberField;
+use crate::components::number_field::Pad;
 use crate::components::sketch::HandButton;
+use crate::components::sketch::NumberLook;
 use crate::components::sketch::labeled_editor;
+use crate::components::tax::countries as tax_countries;
 use crate::navigation;
 use crate::routes::Budgets;
 use crate::routes::Goals;
@@ -101,7 +105,7 @@ struct Focus {
 	name: FocusRequest,
 	currency: FocusRequest,
 	account_currency: FocusRequest,
-	country: FocusRequest,
+	tax: FocusRequest,
 	zone: FocusRequest,
 	account_name: FocusRequest,
 	balance: FocusRequest,
@@ -114,7 +118,7 @@ impl Focus {
 			name: FocusRequest::new(),
 			currency: FocusRequest::new(),
 			account_currency: FocusRequest::new(),
-			country: FocusRequest::new(),
+			tax: FocusRequest::new(),
 			zone: FocusRequest::new(),
 			account_name: FocusRequest::new(),
 			balance: FocusRequest::new(),
@@ -127,7 +131,7 @@ impl Focus {
 			Field::Name => self.name,
 			Field::Currency => self.currency,
 			Field::AccountCurrency => self.account_currency,
-			Field::Country => self.country,
+			Field::Tax => self.tax,
 			Field::Year | Field::Zone => self.zone,
 			Field::AccountName => self.account_name,
 			Field::Balance => self.balance,
@@ -532,7 +536,7 @@ fn budget_step(
 				Some((field, _)) => {
 					tried.set(true);
 					match field {
-						Field::Country | Field::Year | Field::Zone => more.set(true),
+						Field::Year | Field::Zone => more.set(true),
 						Field::Currency => other_currency.set(true),
 						_ => {}
 					}
@@ -623,14 +627,6 @@ fn budget_step(
 		View()
 			.class("gap-3")
 			.child(detail_field(
-				"Country code",
-				draft.country.clone(),
-				5,
-				context.focus.country,
-				|draft, value| draft.country = value,
-			))
-			.children(problem_for(Field::Country))
-			.child(detail_field(
 				"Time zone",
 				draft.zone.clone(),
 				6,
@@ -660,10 +656,11 @@ fn budget_step(
 				.child(label("Who is it for?"))
 				.child(calm_forms::radio_group("Who is it for?", "gap-2", kinds)),
 		)
+		.child(tax_choice(context, draft, problem_for(Field::Tax)))
 		.child(currency)
 		.child(
 			ledger_layout::quiet_action(
-				"Country and time zone",
+				En.setup_zone_and_year(),
 				if open { Icon::Up } else { Icon::Down },
 			)
 			.aria_expanded(open)
@@ -677,6 +674,43 @@ fn budget_step(
 			primary: primary("Continue", move || next()),
 			back,
 		},
+	)
+}
+
+/// Where tax is paid, asked in plain view with nothing chosen. The country
+/// the browser points to is one tap away, and saying later is an answer too.
+fn tax_choice(context: &Context, draft: &SetupDraft, problem: Option<Element>) -> Element {
+	let title = tax_countries::title(draft.kind);
+	let memory = context.memory.clone();
+	let part = View()
+		.class("gap-2")
+		.test_id("setup-tax")
+		.child(label(title).focus_on(context.focus.tax));
+	let quiet = |text: &'static str| {
+		Text(text)
+			.class("text-[0.8125rem]")
+			.class(crate::theme::TEXT_INK_3)
+	};
+	if draft.tax_later {
+		return part.child(quiet(En.tax_where_later_note())).child(
+			calm::action(En.tax_where_now())
+				.class("self-start")
+				.on_press(move || memory.edit(|draft| draft.tax_later = false)),
+		);
+	}
+	let later = context.memory.clone();
+	part.child(tax_countries::question(
+		"setup",
+		&draft.tax,
+		draft.tax_hint,
+		None,
+		move |answers| memory.edit(|draft| draft.set_tax(answers)),
+	))
+	.children(problem)
+	.child(
+		calm::action(En.tax_where_later())
+			.class("self-start")
+			.on_press(move || later.edit(SetupDraft::say_tax_later)),
 	)
 }
 
@@ -821,13 +855,31 @@ fn money_step(
 			.filter(|(about, _)| *about == field)
 			.map(|(_, text)| problem(text))
 	};
+	let field = {
+		let (reads, writes) = (memory.clone(), memory.clone());
+		NumberField::new(
+			&"setup-balance",
+			Kind::money(draft.currency_of(CurrencyOf::Account), Sign::Signed),
+			move || reads.draft_untracked().map(|draft| draft.balance),
+			move |text| writes.edit(|draft| draft.balance = text),
+		)
+	};
 	let next = std::sync::Arc::new({
 		let memory = memory.clone();
 		let navigation = context.navigation.clone();
 		let focus = context.focus;
 		let tried = context.tried;
+		let field = field.clone();
 		move || {
 			if memory.is_linking() {
+				return;
+			}
+			// A linked bank hides the balance, so what is in it cannot stop them.
+			let typed = memory
+				.draft_untracked()
+				.is_some_and(|draft| draft.banks.is_empty());
+			if typed && !field.settle() {
+				focus.of(Field::Balance).request();
 				return;
 			}
 			memory.edit(|draft| draft.skip_account = false);
@@ -904,53 +956,57 @@ fn money_step(
 			move || next()
 		},
 	);
-	let balance = if navigation::table_width() {
-		let memory = memory.clone();
+	let symbol = openbudget_money::currency_symbol_for_code(&currency);
+	let enter = {
 		let next = next.clone();
-		labeled_editor(
+		move || next()
+	};
+	// The field itself says what is wrong with a sum.
+	let balance_problem = || {
+		field
+			.sum_problem(&draft.balance)
+			.is_none()
+			.then(|| problem_for(Field::Balance))
+			.flatten()
+	};
+	let balance = if navigation::table_width() {
+		field.editor(
 			"Balance right now",
-			calm_forms::submits(
-				TextInput()
-					.value(draft.balance.clone())
-					.keyboard(calm_forms::amount_keyboard(&currency))
-					.placeholder(format!(
-						"{}0",
-						openbudget_money::currency_symbol_for_code(&currency)
-					))
-					.class(FIGURES)
-					.focus_on(context.focus.balance)
-					.on_change(move |value| memory.edit(|draft| draft.balance = value.to_owned())),
-				move || next(),
-			),
-			3,
+			NumberLook {
+				symbol: "",
+				hero: false,
+				seed: 3,
+			},
+			&draft.balance,
+			None,
+			|input| {
+				calm_forms::submits(
+					input
+						.placeholder(format!("{symbol}0"))
+						.focus_on(context.focus.balance),
+					enter,
+				)
+			},
 		)
 	} else {
-		let decimals = openbudget_money::currency_decimals_for_code(&currency);
-		let typing = memory.clone();
-		let next = next.clone();
 		View()
 			.class("gap-2")
 			.child(label("Balance right now").aria_hidden(true))
 			// Above the keypad: under it, a phone would not show it.
-			.children(problem_for(Field::Balance))
+			.children(balance_problem())
 			.child(
-				AmountPad {
-					label: "Balance right now",
-					currency_code: &currency,
-					text: &draft.balance,
-					signed: true,
-					id: None,
-					focus: Some(context.focus.balance),
-				}
-				.render(
-					move |key| {
-						typing.edit(|draft| {
-							draft.balance = amount_pad::press(&draft.balance, key, decimals);
-						});
-					},
-					move || next(),
-				)
-				.test_id("setup-balance-pad"),
+				field
+					.pad(
+						Pad {
+							label: "Balance right now",
+							focus: Some(context.focus.balance),
+							..Pad::default()
+						},
+						&draft.balance,
+						enter,
+						None,
+					)
+					.test_id("setup-balance-pad"),
 			)
 	};
 	let primary = primary_unless(waits, "Continue", {
@@ -982,7 +1038,7 @@ fn money_step(
 		.child(balance)
 		.children(
 			navigation::table_width()
-				.then(|| problem_for(Field::Balance))
+				.then(balance_problem)
 				.flatten(),
 		)
 		.child(

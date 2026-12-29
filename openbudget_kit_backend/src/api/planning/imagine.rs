@@ -296,7 +296,7 @@ fn pay_view(e: &Entity, rules: PayRules, p: &Pay, work: Work) -> Value {
 		.map(|(label, kind, n)| json!({"label":label,"kind":kind,"annualMinor":n}))
 		.collect();
 	json!({
-		"countryCode": e.country_code,
+		"countryCode": tax_country(e),
 		"currencyCode": e.base_currency_code,
 		"work": work,
 		"taxYearLabel": p.year,
@@ -695,9 +695,9 @@ fn view(r: &ImaginedScenario) -> Value {
 pub(super) async fn handle(s: &BackendState, e: &Entity, m: &str, v: &Value) -> Result<Value> {
 	let day = today(e)?;
 	let mut rules = PayRules {
-		country: &e.country_code,
+		country: tax_country(e),
 		currency: &e.base_currency_code,
-		year: day.year() - i32::from(e.country_code == "GB" && (day.month(), day.day()) < (4, 6)),
+		year: day.year() - i32::from(tax_country(e) == "GB" && (day.month(), day.day()) < (4, 6)),
 		scottish: false,
 	};
 	if matches!(m, "takeHome" | "estimateTakeHome") {

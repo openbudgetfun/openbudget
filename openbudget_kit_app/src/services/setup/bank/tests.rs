@@ -4,6 +4,7 @@ use leptoskit::native::Role;
 use leptoskit_router::Routable;
 use leptoskit_testing::Finder;
 use leptoskit_testing::WidgetTester;
+use openbudget_api::TaxCountryAnswer;
 use serde_json::Value;
 use serde_json::json;
 use tokio::task::LocalSet;
@@ -15,7 +16,7 @@ use crate::services::setup::Step;
 use crate::test_api::*;
 
 const PAGE: &str = "https://secure.plaid.com/link/example";
-const RETURN: &str = "https://app.openbudget.app/entities/create?step=money&bank=return";
+const RETURN: &str = "https://openbudget.fun/entities/create?step=money&bank=return";
 const MONEY: &str = "/entities/create?step=money";
 const SKIP: &str = "Skip, add accounts later";
 
@@ -24,6 +25,7 @@ fn entity(request: &Value) -> Value {
 	for (key, value) in [
 		("id", json!("home")),
 		("ownerId", json!("test-user")),
+		("taxCountryCode", json!("GB")),
 		("accountingMode", json!("envelope")),
 		("includeInNetWorth", json!(true)),
 		("sortOrder", json!(0)),
@@ -64,6 +66,9 @@ fn offer() -> Finder {
 /// The money step, with the server's answer about the draft's country.
 async fn money(api: &mut Fixture, offered: bool) -> (WidgetTester, Navigation) {
 	let (mut tester, navigation) = mount(api.session.clone(), Create::at(Step::Money));
+	api.session
+		.setup()
+		.edit(|draft| draft.set_tax(vec![TaxCountryAnswer::new("GB")]));
 	resize(&mut tester, 390.0, 2200.0);
 	api.expect(
 		"plaid/configured",
@@ -82,6 +87,7 @@ async fn money(api: &mut Fixture, offered: bool) -> (WidgetTester, Navigation) {
 async fn make_the_budget(api: &mut Fixture) {
 	let request = api.next().await;
 	assert_eq!(request.path, "entity/create");
+	assert_eq!(request.body["taxCountries"], json!([{"countryCode":"GB"}]));
 	let made = entity(&request.body);
 	request.reply(made);
 }
@@ -103,7 +109,8 @@ async fn open_the_bank(api: &mut Fixture, tester: &mut WidgetTester, ticket: &st
 /// The bank's page sends the person back, as the operating system hands
 /// the address over.
 fn come_back(tester: &mut WidgetTester, navigation: &Navigation) {
-	let route = deep_link::route_for(RETURN, &deep_link::origins()).unwrap();
+	let origins = [openbudget_api::WEB_ORIGIN.to_owned()];
+	let route = deep_link::route_for(RETURN, &origins).unwrap();
 	navigation.navigate(route);
 	tester.pump();
 }
@@ -347,6 +354,7 @@ async fn the_answers_survive_the_page_being_replaced() {
 			assert_eq!(address(&navigation), MONEY);
 			let draft = memory.draft_untracked().unwrap();
 			assert_eq!(draft.account_name, "Joint");
+			assert_eq!(draft.tax, [TaxCountryAnswer::new("GB")]);
 			assert_eq!(draft.progress.entity_id.as_deref(), Some("home"));
 			assert_eq!(trip::TEST_STORAGE.with_borrow(Clone::clone), None);
 			api.quiet().await;
@@ -659,7 +667,9 @@ async fn the_first_step_is_closed_once_the_budget_exists() {
 				draft.name = "Other".into();
 				draft.currency = "USD".into();
 				draft.country = "US".into();
+				draft.set_tax(vec![TaxCountryAnswer::new("US")]);
 			});
+			memory.edit(SetupDraft::say_tax_later);
 			assert_eq!(memory.draft_untracked().unwrap(), before);
 			api.quiet().await;
 		})

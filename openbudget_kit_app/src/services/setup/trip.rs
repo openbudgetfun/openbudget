@@ -18,6 +18,7 @@ use std::sync::PoisonError;
 
 use openbudget_api::AccountKind;
 use openbudget_api::EntityKind;
+use openbudget_api::TaxCountryAnswer;
 use serde_json::Value;
 use serde_json::json;
 
@@ -199,7 +200,10 @@ fn encode(draft: &SetupDraft) -> Value {
 		"kind": draft.kind,
 		"currency": draft.currency,
 		"country": draft.country,
+		"tax": draft.tax,
+		"taxLater": draft.tax_later,
 		"zone": draft.zone,
+		"ownZone": draft.own_zone,
 		"yearEnd": draft.year_end,
 		"accountName": draft.account_name,
 		"accountKind": draft.account_kind,
@@ -264,6 +268,23 @@ fn list<'a>(value: &'a Value, name: &str) -> Option<&'a Vec<Value>> {
 
 fn index_at(value: &Value) -> Option<usize> {
 	usize::try_from(value.as_u64()?).ok()
+}
+
+/// Where tax is paid, as `encode` writes it: what was not said is left out.
+fn tax(value: &Value) -> Option<TaxCountryAnswer> {
+	let said = |name: &str| match value.get(name) {
+		None => Some(None),
+		Some(_) => optional(value, name),
+	};
+	Some(TaxCountryAnswer {
+		country_code: text(value, "countryCode")?,
+		basis: match value.get("basis") {
+			None => None,
+			Some(basis) => Some(serde_json::from_value(basis.clone()).ok()?),
+		},
+		starts_on: said("startsOn")?,
+		ends_on: said("endsOn")?,
+	})
 }
 
 fn decode(value: &Value) -> Option<SetupDraft> {
@@ -347,7 +368,12 @@ fn decode(value: &Value) -> Option<SetupDraft> {
 		kind: serde_json::from_value::<EntityKind>(value.get("kind")?.clone()).ok()?,
 		currency: text(value, "currency")?,
 		country: text(value, "country")?,
+		tax: list(value, "tax")?.iter().map(tax).collect::<Option<_>>()?,
+		// Only an offer on the first step, which the trip leaves behind.
+		tax_hint: None,
+		tax_later: flag(value, "taxLater")?,
 		zone: text(value, "zone")?,
+		own_zone: flag(value, "ownZone")?,
 		year_end: optional(value, "yearEnd")?,
 		account_name: text(value, "accountName")?,
 		account_kind: serde_json::from_value::<AccountKind>(value.get("accountKind")?.clone())
@@ -396,6 +422,8 @@ impl SetupDraft {
 
 #[cfg(test)]
 mod tests {
+	use openbudget_api::TaxBasis;
+
 	use super::*;
 	use crate::services::setup::CurrencyOf;
 	use crate::test_api::Fixture;
@@ -406,6 +434,14 @@ mod tests {
 		draft.name = "Kit household".into();
 		draft.kind = EntityKind::SoleTrader;
 		draft.year_end = Some("04-05".into());
+		draft.set_tax(vec![
+			TaxCountryAnswer::new("GB"),
+			TaxCountryAnswer {
+				basis: Some(TaxBasis::Liable),
+				starts_on: Some("2026-01-05".into()),
+				..TaxCountryAnswer::new("US")
+			},
+		]);
 		draft.account_kind = AccountKind::Savings;
 		draft.set_currency(CurrencyOf::Account, "USD".into());
 		draft.balance = "-12.50".into();
@@ -444,6 +480,18 @@ mod tests {
 		assert_eq!(take(&api.session), Some(draft));
 		assert_eq!(read(), None, "read once");
 		assert_eq!(take(&api.session), None);
+	}
+
+	/// Saying later is an answer, and the country offered is not one.
+	#[tokio::test]
+	async fn saying_where_tax_is_paid_later_comes_back_as_said() {
+		let api = Fixture::new().await;
+		let mut draft = SetupDraft::suggested(Some("Europe/London"), None, None);
+		assert_eq!(draft.tax_hint, Some("GB"));
+		draft.say_tax_later();
+		assert!(save(&api.session, &draft));
+		draft.tax_hint = None;
+		assert_eq!(take(&api.session), Some(draft));
 	}
 
 	#[tokio::test]
@@ -497,6 +545,8 @@ mod tests {
 		wrong_kind["kind"] = json!("castle");
 		let mut no_name = good.clone();
 		no_name.as_object_mut().unwrap().remove("name");
+		let mut no_tax_country = good.clone();
+		no_tax_country["tax"][0] = json!({"basis": "resident"});
 		for written in [
 			"not json".to_owned(),
 			json!({"version": 2, "user": "test-user", "draft": good}).to_string(),
@@ -504,6 +554,7 @@ mod tests {
 			json!({"version": 1, "user": "test-user", "draft": encode(&pointing_past)}).to_string(),
 			json!({"version": 1, "user": "test-user", "draft": wrong_kind}).to_string(),
 			json!({"version": 1, "user": "test-user", "draft": no_name}).to_string(),
+			json!({"version": 1, "user": "test-user", "draft": no_tax_country}).to_string(),
 		] {
 			write(Some(&written));
 			assert_eq!(take(&api.session), None, "{written}");
