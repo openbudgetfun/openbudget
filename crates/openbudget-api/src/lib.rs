@@ -76,12 +76,16 @@ pub enum Environment {
 	Prod,
 }
 
+/// OpenBudget's web address, and the only one: where the web app, invite links
+/// and checkout returns live, and the only site whose links the apps open.
+/// `openbudget.` domains under other endings are not ours.
+pub const WEB_ORIGIN: &str = "https://openbudget.fun";
 /// The production API origin.
 pub const PRODUCTION_API_ORIGIN: &str = "https://openbudget-ifiok.leptoskit.dev";
 /// The production API base URL.
 pub const PRODUCTION_API_URL: &str = "https://openbudget-ifiok.leptoskit.dev/";
-/// The staging API base URL.
-pub const STAGING_API_URL: &str = "https://api-staging.openbudget.app/";
+/// The API base URL of a server running on this machine.
+pub const LOCAL_API_URL: &str = "http://127.0.0.1:3000/";
 
 /// Wire format used by [`Client`] when encoding request payloads.
 ///
@@ -1262,7 +1266,7 @@ fn parse_base_url(
 	override_url: Option<&str>,
 ) -> Result<url_parse::BaseUrl, Error> {
 	let fallback = match environment {
-		Environment::Dev => STAGING_API_URL,
+		Environment::Dev => LOCAL_API_URL,
 		Environment::Prod => PRODUCTION_API_URL,
 	};
 	let value = override_url
@@ -1338,9 +1342,9 @@ fn parse_server_exception(endpoint: &str, content_type: Option<&str>, body: &[u8
 mod tests {
 	use super::Client;
 	use super::Environment;
+	use super::LOCAL_API_URL;
 	use super::PRODUCTION_API_ORIGIN;
 	use super::PRODUCTION_API_URL;
-	use super::STAGING_API_URL;
 	use super::WireFormat;
 
 	fn manifest_array(manifest: &str, section_header: &str, key: &str) -> Vec<String> {
@@ -1374,7 +1378,7 @@ mod tests {
 	#[test]
 	fn deployment_urls_match_app_defaults_and_normalize_overrides() {
 		let dev = Client::new(Environment::Dev, None).unwrap();
-		assert_eq!(dev.base_url.as_str(), STAGING_API_URL);
+		assert_eq!(dev.base_url.as_str(), LOCAL_API_URL);
 		assert_eq!(dev.wire_format(), WireFormat::Lkw);
 
 		let prod = Client::new_json(Environment::Prod, Some("")).unwrap();
@@ -1395,20 +1399,17 @@ mod tests {
 	#[test]
 	fn manifest_http_origins_track_the_client_deployment_defaults() {
 		let manifest = include_str!("../../../leptoskit.toml");
-		let dev = Client::new(Environment::Dev, None).unwrap();
 		let prod = Client::new(Environment::Prod, None).unwrap();
-		let staging = dev.base_url.origin();
 		let production = prod.base_url.origin();
 
 		assert_eq!(production, PRODUCTION_API_ORIGIN);
-		assert_eq!(staging, STAGING_API_URL.trim_end_matches('/'));
 		assert_eq!(
 			manifest_array(manifest, "[native.plugin-options.http]", "origins"),
-			vec![production.to_owned(), staging.to_owned()]
+			vec![production.to_owned()]
 		);
 		assert_eq!(
 			manifest_array(manifest, "[extension]", "host_permissions"),
-			vec![format!("{production}/*"), format!("{staging}/*")]
+			vec![format!("{production}/*")]
 		);
 	}
 }
