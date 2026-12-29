@@ -106,6 +106,8 @@ function run([pid, out]) {
 
   press(entry);
   wait("a press opened sign-in", () => says("Forgot your password?"));
+  // Drawn only from the server's own list, which needs no account.
+  wait("the server answered", () => says("Continue with Google"));
   delay(2);
   shot("2-sign-in");
   tree("2-sign-in");
@@ -115,15 +117,17 @@ function run([pid, out]) {
 
   const fields = read().filter((node) => node.role === "AXTextField" || node.role === "AXSecureTextField");
   if (fields.length < 2) fail(`expected two fields, found ${fields.length}`);
+  // An email and no password: the form refuses that itself, so nothing is
+  // ever sent. It would ask for the email had the typing been lost.
   press(fields[0]);
   events.keystroke("desktop-check@example.com");
-  press(fields[1]);
-  events.keystroke("not-a-real-password");
   press(read().find((node) => node.role === "AXButton" && node.words.includes("Sign in")));
-  // Only the live server can say this. Without it the form says it could not
-  // reach OpenBudget.
-  wait("the server refused a made-up sign-in", () => says("do not match"));
+  wait("the email was typed", () => says("Enter your password."));
+  // The message may have moved the field.
+  press(read().filter((node) => node.role === "AXTextField" || node.role === "AXSecureTextField")[1]);
+  events.keystroke("never sent");
+  wait("the password was typed", () => !says("Enter your password."));
   delay(1);
-  shot("3-answered");
-  tree("3-answered");
+  shot("3-typed");
+  tree("3-typed");
 }

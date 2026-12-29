@@ -126,7 +126,7 @@ jobs:
             echo '```'
           } | tee -a "$GITHUB_STEP_SUMMARY"
 
-      - name: start the app and sign in with a made-up account
+      - name: start the app and use the sign-in screen
         run: |
           case "$PLATFORM" in
           macos) bash tools/desktop/check-macos.sh "$APP" desktop-check ;;

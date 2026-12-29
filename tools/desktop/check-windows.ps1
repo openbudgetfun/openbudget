@@ -117,6 +117,8 @@ try {
 
     Invoke-Press $entry
     [void](Wait-For 'a press opened sign-in' { Find-Words 'Forgot your password?' })
+    # Drawn only from the server's own list, which needs no account.
+    [void](Wait-For 'the server answered' { Find-Words 'Continue with Google' })
     Start-Sleep 2
     Save-Shot '2-sign-in'
     Save-Tree '2-sign-in'
@@ -127,10 +129,6 @@ try {
     # The fields are Edit controls that UI Automation reports as panes.
     $fields = @(Get-Nodes | Where-Object { $_.Current.ClassName -eq 'Edit' })
     if ($fields.Count -lt 2) { throw "FAIL: expected two fields, found $($fields.Count)" }
-    Invoke-Press $fields[0]
-    [Windows.Forms.SendKeys]::SendWait('desktop-check@example.com')
-    Invoke-Press $fields[1]
-    [Windows.Forms.SendKeys]::SendWait('not-a-real-password')
     $button = Get-Nodes | Where-Object {
         $_.Current.ControlType -eq [Windows.Automation.ControlType]::Button -and $_.Current.Name -eq 'Sign in'
     } | Select-Object -First 1
@@ -143,13 +141,18 @@ try {
     "button-label`t$outcome`tThe label of the Sign in button does not stand out from what is behind it." |
         Set-Content "$Out/results.txt"
 
+    # An email and no password: the form refuses that itself, so nothing is
+    # ever sent. It would ask for the email had the typing been lost.
+    Invoke-Press $fields[0]
+    [Windows.Forms.SendKeys]::SendWait('desktop-check@example.com')
     Invoke-Press $button
-    # Only the live server can say this. Without it the form says it could
-    # not reach OpenBudget.
-    [void](Wait-For 'the server refused a made-up sign-in' { Find-Words 'do not match' })
+    [void](Wait-For 'the email was typed' { Find-Words 'Enter your password.' })
+    Invoke-Press $fields[1]
+    [Windows.Forms.SendKeys]::SendWait('never sent')
+    [void](Wait-For 'the password was typed' { -not (Find-Words 'Enter your password.') })
     Start-Sleep 1
-    Save-Shot '3-answered'
-    Save-Tree '3-answered'
+    Save-Shot '3-typed'
+    Save-Tree '3-typed'
     if ($process.HasExited) { throw 'FAIL: the app exited' }
     Write-Host 'PASS'
 } finally {

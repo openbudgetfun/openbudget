@@ -161,6 +161,8 @@ def main():
 
         app.press(entry)
         app.wait("a press opened sign-in", lambda: app.says("Forgot your password?"))
+        # Drawn only from the server's own list, which needs no account.
+        app.wait("the server answered", lambda: app.says("Continue with Google"))
         time.sleep(2)
         app.shot("2-sign-in")
         app.tree("2-sign-in")
@@ -177,15 +179,16 @@ def main():
         with open(f"{OUT}/results.txt", "w") as results:
             saw = f"A click near the {' and '.join(deaf)} of a field is ignored." if deaf else ""
             results.write(f"field-edges\t{'fault' if deaf else 'ok'}\t{saw}\n")
+        # An email and no password: the form refuses that itself, so nothing
+        # is ever sent. It would ask for the email had the typing been lost.
         app.type(fields[0], EMAIL)
-        app.type(fields[1], "not-a-real-password")
         app.press(app.find("Sign in", roles=("push button", "button")))
-        # Only the live server can say this. Without it the form says it
-        # could not reach OpenBudget.
-        app.wait("the server refused a made-up sign-in", lambda: app.says("do not match"))
+        app.wait("the email was typed", lambda: app.says("Enter your password."))
+        app.type(fields[1], "never sent")
+        app.wait("the password was typed", lambda: not app.says("Enter your password."))
         time.sleep(1)
-        app.shot("3-answered")
-        app.tree("3-answered")
+        app.shot("3-typed")
+        app.tree("3-typed")
         app.alive()
         print("PASS")
     except Exception:
