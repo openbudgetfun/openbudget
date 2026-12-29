@@ -25,6 +25,8 @@ use openbudget_db::RecurringTransaction;
 use openbudget_db::Timestamp;
 use openbudget_db::Transaction;
 use openbudget_db::TransactionRule;
+use openbudget_db::Tx;
+use serde_json::json;
 
 use super::access;
 use crate::api::state::RoleLevel;
@@ -35,6 +37,7 @@ use super::locks;
 use super::writer;
 use super::writer::MAX_SAFE_MINOR;
 use crate::api::budget::RecurringWire;
+use crate::api::budget::Removal;
 use crate::api::budget::TransactionWire;
 use crate::api::budget::recurring_json;
 use crate::api::budget::transaction_json;
@@ -449,24 +452,67 @@ pub(super) async fn delete(
 ) -> Result<RecurringWire, ApiError> {
 	let id = schedule_id(args)?;
 	let found = find(state, user_id, id, RoleLevel::Editor).await?;
-	let row = state
+	let (row, _) = state
 		.db
-		.transaction(async |tx| {
-			let entity = lock_entity(tx, editor(user_id), found.entity_id).await?;
-			let row = relock(tx, id, entity.id, "delete").await?;
-			let wire = recurring_json(&row);
-			// The column has no foreign key natively, so posted transactions
-			// are unlinked here, as the earlier server's `SET NULL` did.
-			Transaction::update()
-				.filter(|t| t.recurring_transaction_id.eq(Some(id)) & t.entity_id.eq(entity.id))
-				.set(|t| t.recurring_transaction_id, None)
-				.run(tx)
-				.await?;
-			row.destroy(tx).await?;
-			Ok::<_, ApiError>(wire)
-		})
+		.transaction(async |tx| delete_in(tx, user_id, &found).await)
 		.await?;
-	Ok(row)
+	Ok(recurring_json(&row))
+}
+
+/// [`delete`] for a caller that has to ask twice: kept only when `expected`
+/// is the fingerprint of what would go, and rolled back otherwise.
+pub(super) async fn remove(
+	state: &BackendState,
+	user_id: Id<AuthAccount>,
+	args: &Args<'_>,
+	expected: Option<&str>,
+) -> Result<Removal, ApiError> {
+	let id = schedule_id(args)?;
+	let found = find(state, user_id, id, RoleLevel::Editor).await?;
+	let tx = state.db.begin().await?;
+	let (row, posted) = delete_in(&tx, user_id, &found).await?;
+	let account = Account::query().filter(|a| a.id.eq(row.account_id)).one(&tx).await?;
+	let going = json!({
+		"schedule": {
+			"recurringId": row.id,
+			"description": row.description,
+			"memo": row.memo,
+			"amountMinor": row.amount_minor,
+			"currencyCode": account.currency_code,
+			"accountName": account.name,
+			"frequency": row.frequency,
+			"nextDate": row.next_date.date_naive().to_string(),
+			"endDate": row.end_date.map(|d| d.date_naive().to_string()),
+		},
+		"postedTransactionsKept": posted,
+	});
+	let removal = Removal::new(going, &json!(recurring_json(&row)), expected);
+	if removal.done {
+		tx.commit().await?;
+	} else {
+		tx.rollback().await?;
+	}
+	Ok(removal)
+}
+
+/// Deletes the schedule under its book's lock, answering it as it was and
+/// how many posted transactions lost their link to it.
+async fn delete_in(
+	tx: &Tx,
+	user_id: Id<AuthAccount>,
+	found: &RecurringTransaction,
+) -> Result<(RecurringTransaction, u64), ApiError> {
+	let entity = lock_entity(tx, editor(user_id), found.entity_id).await?;
+	let row = relock(tx, found.id, entity.id, "delete").await?;
+	// The column has no foreign key natively, so posted transactions
+	// are unlinked here, as the earlier server's `SET NULL` did.
+	let posted = Transaction::update()
+		.filter(|t| t.recurring_transaction_id.eq(Some(found.id)) & t.entity_id.eq(entity.id))
+		.set(|t| t.recurring_transaction_id, None)
+		.run(tx)
+		.await?;
+	row.clone().destroy(tx).await?;
+	Ok((row, posted))
 }
 
 /// Skips the next occurrence. With `expectedOccurrenceDate`, a schedule

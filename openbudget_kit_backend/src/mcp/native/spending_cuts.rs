@@ -7,8 +7,10 @@
 use openbudget_core::guidance::GUIDANCE_DISCLAIMER;
 use openbudget_core::guidance::SPENDING_CUTS_EMAIL_PRIVACY_NOTE;
 use openbudget_core::spending_cuts::SpendingCutsReview;
+use openbudget_db::AgentProposal;
 use openbudget_db::Entity;
 use openbudget_db::Id;
+use openbudget_db::SpendingCutTarget;
 use openbudget_money::currency_decimals_for_code;
 use openbudget_money::currency_symbol_for_code;
 use openbudget_money::format_minor_for_code;
@@ -16,9 +18,11 @@ use serde_json::Value;
 use serde_json::json;
 
 use super::Call;
+use super::confirm::Confirmation;
 use super::entity_arg;
 use super::s_opt;
 use crate::api::agent::create_proposal;
+use crate::api::budget::Removal;
 use crate::api::codec::ApiError;
 use crate::api::guide::proposals;
 use crate::api::spending_cuts::compute_review_for_entity;
@@ -115,12 +119,17 @@ async fn propose_target(call: &Call<'_>, id: Id<Entity>, args: &Value) -> Result
 async fn set_target(call: &Call<'_>, id: Id<Entity>, args: &Value) -> Result<Value, ApiError> {
 	let (entity, _) = call.state.require_entity(call.user, id, RoleLevel::Editor).await?;
 	let target = monthly_target(args)?;
+	let window = days(args, "baselineWindowDays")?;
+	let reset = args.get("resetBaseline").and_then(Value::as_bool).unwrap_or(false);
+	if reset && let Some(ask) = confirm_reset(call, "set_spending_cut_target", id, args).await? {
+		return Ok(ask);
+	}
 	let review = set_target_for_entity(
 		call.state,
 		&entity,
 		target,
-		days(args, "baselineWindowDays")?,
-		args.get("resetBaseline").and_then(Value::as_bool).unwrap_or(false),
+		window,
+		reset,
 		s_opt(args, "note").map(str::to_owned),
 	)
 	.await?;
@@ -131,6 +140,55 @@ async fn set_target(call: &Call<'_>, id: Id<Entity>, args: &Value) -> Result<Val
 		entity.name
 	));
 	Ok(out)
+}
+
+/// Asks before a new starting figure replaces the one savings have been
+/// measured from. OpenBudget does not keep the earlier one, so nothing can put
+/// it back. `None` when there is none yet or the call carries a good code.
+async fn confirm_reset(
+	call: &Call<'_>,
+	tool: &str,
+	entity: Id<Entity>,
+	args: &Value,
+) -> Result<Option<Value>, ApiError> {
+	let Some(target) = SpendingCutTarget::query()
+		.filter(|t| t.entity_id.eq(entity))
+		.first(&call.state.db)
+		.await?
+	else {
+		return Ok(None);
+	};
+	let confirmation = Confirmation::read(call.state, call.user, tool, args);
+	let going = json!({
+		"startingFigure": {
+			"baselineMonthlySpendMinor": target.baseline_monthly_spend_minor,
+			"currencyCode": target.currency_code,
+			"baselineWindowDays": target.baseline_window_days,
+			"baselineSetAt": target.baseline_set_at.to_rfc3339(),
+		},
+	});
+	let rows = json!([target.id, args.get("proposalId")]);
+	let removal = Removal::new(going, &rows, confirmation.expected());
+	Ok((!removal.done).then(|| confirmation.ask(&removal)))
+}
+
+/// [`confirm_reset`] for applying a suggestion that takes a new starting
+/// figure. Every other suggestion can be put back by hand.
+pub(super) async fn confirm_proposal(
+	call: &Call<'_>,
+	proposal: &AgentProposal,
+	args: &Value,
+) -> Result<Option<Value>, ApiError> {
+	let resets = proposal.kind == "setSpendingCutTarget"
+		&& proposal.status == proposals::PENDING
+		&& serde_json::from_str::<Value>(&proposal.payload_json).is_ok_and(|p| p["resetBaseline"] == true);
+	if !resets {
+		return Ok(None);
+	}
+	call.state
+		.require_entity(call.user, proposal.entity_id, RoleLevel::Editor)
+		.await?;
+	confirm_reset(call, "apply_proposal", proposal.entity_id, args).await
 }
 
 /// Builds the interactive `leptoskit_agent_ui` view for `review_spending_cuts`.

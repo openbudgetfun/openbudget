@@ -1114,6 +1114,84 @@ async fn every_tool_refuses_body() {
 	assert!(problems.is_empty(), "{}", problems.join("\n\n"));
 }
 
+/// The amounts under `value` that are not also written to be read.
+fn bare_amounts(value: &Value, path: &str, found: &mut Vec<String>) {
+	match value {
+		Value::Array(items) => items.iter().for_each(|item| bare_amounts(item, path, found)),
+		Value::Object(fields) => {
+			for (key, value) in fields {
+				let path = format!("{path}.{key}");
+				let Some(name) = key.strip_suffix("Minor") else {
+					bare_amounts(value, &path, found);
+					continue;
+				};
+				let amounts = value.is_i64() || value.as_array().is_some_and(|items| !items.is_empty());
+				if amounts && fields.get(&format!("{name}Display")).is_none_or(Value::is_null) {
+					found.push(path);
+				}
+			}
+		}
+		_ => {}
+	}
+}
+
+#[test]
+fn every_tool_writes_its_amounts_to_be_read() {
+	big_stack(every_tool_writes_its_amounts_to_be_read_body);
+}
+
+/// A model that is given only minor units sometimes reads them as ten or a
+/// hundred times too much or too little.
+async fn every_tool_writes_its_amounts_to_be_read_body() {
+	let world = World::new().await;
+	let (_, token, _) = world.connect("Reader", "write", None).await;
+	let home = fixtures(&world, &token, world.home, "Aplain").await;
+	let arguments = tool_arguments();
+	let mut problems = Vec::new();
+	let mut answered = 0;
+	let (mut minor_only, mut both) = (0, 0);
+	let last = LAST_TOOLS.iter().copied();
+	for name in arguments.keys().copied().filter(|name| !LAST_TOOLS.contains(name)).chain(last) {
+		let (result, _) = world.outcome(&token, name, fill(&arguments[name], &home)).await;
+		// A tool that needs a tax profile or the internet is not asked here.
+		let Ok(mut answer) = result else { continue };
+		answered += 1;
+		// A view is drawn from its own data and says money its own way.
+		answer.as_object_mut().unwrap().remove("view");
+		let mut found = Vec::new();
+		bare_amounts(&answer, name, &mut found);
+		problems.extend(found);
+		both += answer.to_string().len();
+		crate::api::guide::views::drop_written_amounts(&mut answer);
+		minor_only += answer.to_string().len();
+	}
+	assert!(answered > 50, "only {answered} tools answered");
+	assert!(problems.is_empty(), "no readable amount beside:\n{}", problems.join("\n"));
+	// The model pays for every character of an answer.
+	eprintln!("answers: {minor_only} characters with minor units only, {both} with both");
+	assert!(both * 4 < minor_only * 5, "readable amounts add too much: {minor_only} to {both}");
+}
+
+#[test]
+fn a_changed_plan_can_be_sent_back_with_its_readable_amounts() {
+	big_stack(a_changed_plan_can_be_sent_back_with_its_readable_amounts_body);
+}
+
+async fn a_changed_plan_can_be_sent_back_with_its_readable_amounts_body() {
+	let world = World::new().await;
+	let (_, token, _) = world.connect("Planner", "write", None).await;
+	let home = fixtures(&world, &token, world.home, "Aplain").await;
+	let arguments = tool_arguments();
+	for (name, key) in [("save_project", "plan"), ("save_purchase_decision", "decision")] {
+		let (result, text) = world.outcome(&token, name, fill(&arguments[name], &home)).await;
+		let saved = result.unwrap_or_else(|_| panic!("{name}: {text}"));
+		assert!(saved[key].to_string().contains("Display"), "{saved}");
+		let args = json!({"entityId": world.home.to_string(), key: saved[key]});
+		let (result, text) = world.outcome(&token, name, args).await;
+		assert!(result.is_ok(), "{name}: {text}");
+	}
+}
+
 #[test]
 fn lowering_an_apps_access_ends_its_earlier_tokens() {
 	big_stack(lowering_body);

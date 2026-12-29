@@ -7,6 +7,8 @@
 //! figures come only from the server-resolved `data`, never from the
 //! document, and a view cannot apply a proposal.
 
+use std::collections::HashMap;
+
 use leptoskit_auth::Account as AuthAccount;
 use openbudget_db::Entity;
 use openbudget_db::Id;
@@ -69,8 +71,27 @@ struct Currencies {
 /// 4744 has told people of £4,744.
 ///
 /// An amount whose currency the answer does not name is left as it is.
-pub(super) fn write_amounts(answer: &mut Value) {
+pub(crate) fn write_amounts(answer: &mut Value) {
 	write_amounts_in(answer, &Currencies::default());
+}
+
+/// Takes out what [`write_amounts`] put in, for a tool whose earlier answer
+/// may be sent back to it changed.
+pub(crate) fn drop_written_amounts(value: &mut Value) {
+	match value {
+		Value::Array(items) => items.iter_mut().for_each(drop_written_amounts),
+		Value::Object(fields) => {
+			let written: Vec<String> = fields
+				.keys()
+				.filter_map(|key| Some(format!("{}Display", key.strip_suffix("Minor")?)))
+				.collect();
+			for key in written {
+				fields.remove(&key);
+			}
+			fields.values_mut().for_each(drop_written_amounts);
+		}
+		_ => {}
+	}
 }
 
 fn write_amounts_in(value: &mut Value, outer: &Currencies) {
@@ -83,26 +104,49 @@ fn write_amounts_in(value: &mut Value, outer: &Currencies) {
 					.map(str::to_owned)
 			};
 			let within = Currencies {
-				own: named(&["currencyCode", "currency"]).or_else(|| outer.own.clone()),
+				own: named(&["currencyCode", "currency", "accountCurrencyCode"]).or_else(|| outer.own.clone()),
 				base: named(&["baseCurrencyCode"]).or_else(|| outer.base.clone()),
 			};
+			let named_for: HashMap<String, String> = fields
+				.iter()
+				.filter_map(|(key, value)| {
+					let name = key.strip_suffix("CurrencyCode").filter(|name| *name != "base")?;
+					Some((name.to_owned(), value.as_str()?.to_owned()))
+				})
+				.collect();
 			let mut written = Vec::new();
 			for (key, value) in fields.iter_mut() {
 				let Some(name) = key.strip_suffix("Minor") else {
 					write_amounts_in(value, &within);
 					continue;
 				};
-				let code = if name.starts_with("base") {
+				// `originalAmountMinor` beside `originalCurrencyCode`.
+				let stated = named_for.get(name.strip_suffix("Amount").unwrap_or(name));
+				let code = if stated.is_some() {
+					stated
+				} else if name.starts_with("base") {
 					within.base.as_ref()
+				} else if name.starts_with("converted") {
+					// Converted into what the rows around it are in.
+					outer.own.as_ref().or(outer.base.as_ref())
 				} else {
 					within.own.as_ref().or(within.base.as_ref())
 				};
-				if let (Some(minor), Some(code)) = (value.as_i64(), code) {
-					written.push((format!("{name}Display"), format_amount(minor, code)));
+				let Some(code) = code else { continue };
+				let amount = match value {
+					Value::Array(amounts) => amounts
+						.iter()
+						.map(|minor| minor.as_i64().map(|minor| format_amount(minor, code)))
+						.collect::<Option<Vec<_>>>()
+						.map(|amounts| json!(amounts)),
+					_ => value.as_i64().map(|minor| json!(format_amount(minor, code))),
+				};
+				if let Some(amount) = amount {
+					written.push((format!("{name}Display"), amount));
 				}
 			}
 			for (key, amount) in written {
-				fields.entry(key).or_insert(Value::String(amount));
+				fields.entry(key).or_insert(amount);
 			}
 		}
 		_ => {}
@@ -295,4 +339,55 @@ pub fn fallback(view: &Value) -> String {
 #[must_use]
 pub fn view_from(output: &str) -> Option<Value> {
 	serde_json::from_str::<Value>(output).ok()?.get("view").cloned()
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	fn written(mut answer: Value) -> Value {
+		write_amounts(&mut answer);
+		answer
+	}
+
+	#[test]
+	fn each_amount_is_written_in_its_own_currency() {
+		let answer = written(json!({
+			"currencyCode": "GBP",
+			"netWorthMinor": 4744,
+			"currencies": [{"currencyCode": "JPY", "nativeMinor": 1000, "convertedMinor": 512}],
+			"originalAmountMinor": 999,
+			"originalCurrencyCode": "USD",
+			"pathMinor": [100, -250],
+			"missingMinor": null,
+		}));
+		assert_eq!(answer["netWorthDisplay"], "47.44 GBP");
+		assert_eq!(answer["currencies"][0]["nativeDisplay"], "1000 JPY");
+		assert_eq!(answer["currencies"][0]["convertedDisplay"], "5.12 GBP");
+		assert_eq!(answer["originalAmountDisplay"], "9.99 USD");
+		assert_eq!(answer["pathDisplay"], json!(["1.00 GBP", "-2.50 GBP"]));
+		assert!(answer.get("missingDisplay").is_none());
+	}
+
+	#[test]
+	fn a_transaction_is_in_its_accounts_currency_and_its_base_amounts_in_the_budgets() {
+		let answer = written(json!({
+			"accountCurrencyCode": "USD",
+			"baseCurrencyCode": "GBP",
+			"transaction": {"amountMinor": -1000, "baseAmountMinor": -800},
+		}));
+		assert_eq!(answer["transaction"]["amountDisplay"], "-10.00 USD");
+		assert_eq!(answer["transaction"]["baseAmountDisplay"], "-8.00 GBP");
+	}
+
+	#[test]
+	fn an_amount_without_a_currency_is_left_alone_and_writing_can_be_undone() {
+		let bare = json!({"amountMinor": 5});
+		assert_eq!(written(bare.clone()), bare);
+		let plan = json!({"currency": "GBP", "flows": [{"amountMinor": 5}], "nameDisplay": "kept"});
+		let mut sent_back = written(plan.clone());
+		assert_ne!(sent_back, plan);
+		drop_written_amounts(&mut sent_back);
+		assert_eq!(sent_back, plan);
+	}
 }

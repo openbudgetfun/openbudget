@@ -549,9 +549,14 @@ impl BackendState {
 	/// SHA-256 hex digest helper for tokens and blob integrity.
 	#[must_use]
 	pub fn sha256_hex(input: &[u8]) -> String {
-		let digest = Sha256::digest(input);
-		let mut out = String::with_capacity(64);
-		for b in digest {
+		Self::hex(&Sha256::digest(input))
+	}
+
+	/// `bytes` in lower-case hexadecimal.
+	#[must_use]
+	pub fn hex(bytes: &[u8]) -> String {
+		let mut out = String::with_capacity(bytes.len() * 2);
+		for b in bytes {
 			use std::fmt::Write;
 			let _ = write!(&mut out, "{b:02x}");
 		}

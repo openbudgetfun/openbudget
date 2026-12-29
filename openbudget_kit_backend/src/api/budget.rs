@@ -11,6 +11,7 @@ pub(super) use household::BudgetVersion;
 pub(super) use household::budget_versions as versions;
 // The Money guide reads the register through its own query.
 pub(in crate::api) use register::list_transactions;
+mod removal;
 pub mod reports;
 
 pub use household::post_due_for_every_entity;
@@ -20,8 +21,11 @@ pub(crate) use household::create_account as create_household_account;
 pub(crate) use household::call as household_call;
 pub(crate) use household::list_entities;
 pub(crate) use household::month_for;
+pub(crate) use household::remove as household_remove;
 pub(crate) use register::call as register_call;
+pub(crate) use register::remove_transaction;
 pub(crate) use register::verify::nightly as nightly_balance_check;
+pub(crate) use removal::Removal;
 pub use household::spawn_background as spawn_household_background;
 
 use std::collections::HashMap;

@@ -31,6 +31,8 @@ use openbudget_db::Transaction;
 use openbudget_db::TransactionLine;
 use openbudget_db::TransactionRule;
 use openbudget_db::Transfer;
+use openbudget_db::Tx;
+use serde_json::json;
 use uuid::Uuid;
 
 use super::access;
@@ -43,10 +45,13 @@ use super::writer::MAX_SAFE_MINOR;
 use crate::api::budget::CategoryWire;
 use crate::api::budget::EnvelopeWire;
 use crate::api::budget::GoalWire;
+use crate::api::budget::Removal;
 use crate::api::budget::category_json;
 use crate::api::budget::envelope_json;
 use crate::api::budget::goal_json;
+use crate::api::budget::recurring_json;
 use crate::api::budget::register::Register;
+use crate::api::budget::transaction_line_json;
 use crate::api::codec::ApiError;
 use crate::api::state::BackendState;
 
@@ -682,6 +687,94 @@ pub(super) async fn envelope_delete(
 	}
 }
 
+/// [`envelope_delete`] for a caller that has to ask twice: kept only when
+/// `expected` is the fingerprint of what would go, and rolled back otherwise.
+pub(super) async fn envelope_remove(
+	state: &BackendState,
+	user_id: Id<AuthAccount>,
+	args: &Args<'_>,
+	expected: Option<&str>,
+) -> Result<Removal, ApiError> {
+	let id = args.id::<Envelope>("envelopeId")?;
+	let reassign = args.opt_id::<Envelope>("reassignToEnvelopeId")?;
+	let found = find_envelope(state, user_id, id, RoleLevel::Editor).await?;
+	let mut books: Vec<Id<Entity>> = transfer_books(&state.db, id).await?.into_iter().collect();
+	books.push(found.entity_id);
+	let mut register = Register::lock_books(state, user_id, books, RoleLevel::Editor, false).await?;
+	let removal = envelope_removal(&register.tx, id, reassign, expected).await?;
+	delete_envelope_locked(&register, user_id, &found, id, reassign).await?;
+	register.settle_balances().await?;
+	if removal.done {
+		register.finish().await?;
+	} else {
+		register.tx.rollback().await?;
+	}
+	Ok(removal)
+}
+
+/// What deleting an envelope takes, or moves when `reassign` names where.
+/// The book is locked, so nothing named here changes before the delete.
+async fn envelope_removal(
+	tx: &Tx,
+	id: Id<Envelope>,
+	reassign: Option<Id<Envelope>>,
+	expected: Option<&str>,
+) -> Result<Removal, ApiError> {
+	let missing = || ApiError::not_found("Envelope not found");
+	let envelope = Envelope::query().filter(|e| e.id.eq(id)).first(tx).await?.ok_or_else(missing)?;
+	let currency = Entity::query().filter(|e| e.id.eq(envelope.entity_id)).one(tx).await?.base_currency_code;
+	let destination = match reassign {
+		Some(to) => Envelope::query().filter(|e| e.id.eq(to)).first(tx).await?,
+		None => None,
+	};
+	let mut lines = TransactionLine::query().filter(|l| l.envelope_id.eq(Some(id))).all(tx).await?;
+	lines.sort_by_key(|l| l.id.uuid());
+	let mut months = MonthlyAllocation::query().filter(|m| m.envelope_id.eq(id)).all(tx).await?;
+	months.sort_by_key(|m| (m.month, m.id.uuid()));
+	let goal = EnvelopeGoal::query().filter(|g| g.envelope_id.eq(id)).first(tx).await?;
+	let mut rules = TransactionRule::query().filter(|r| r.envelope_id.eq(id)).all(tx).await?;
+	rules.sort_by_key(|r| r.id.uuid());
+	let mut template_lines = BudgetTemplateLine::query().filter(|l| l.envelope_id.eq(id)).all(tx).await?;
+	template_lines.sort_by_key(|l| l.id.uuid());
+	let mut schedules = RecurringTransaction::query().filter(|r| r.envelope_id.eq(Some(id))).all(tx).await?;
+	schedules.sort_by_key(|r| r.id.uuid());
+	let going = json!({
+		"envelope": {
+			"envelopeId": envelope.id,
+			"name": envelope.name,
+			"note": envelope.note,
+			"taxCategoryCode": envelope.tax_category_code,
+		},
+		"currencyCode": currency,
+		"moveEverythingTo": destination.as_ref().map(|to| json!({ "envelopeId": to.id, "name": to.name })),
+		"transactionLines": lines.len(),
+		"assignedMonths": months
+			.iter()
+			.filter(|m| m.allocated_minor != 0)
+			.map(|m| json!({ "month": m.month, "assignedMinor": m.allocated_minor }))
+			.collect::<Vec<_>>(),
+		"goal": goal.as_ref().map(|g| json!({
+			"kind": g.kind,
+			"amountMinor": g.amount_minor,
+			"targetDate": g.target_date.map(|d| d.date_naive().to_string()),
+		})),
+		"rules": rules.len(),
+		"templateLines": template_lines.len(),
+		"scheduledTransactions": schedules.len(),
+	});
+	let rows = json!({
+		"envelope": envelope_json(&envelope),
+		"destination": destination.as_ref().map(envelope_json),
+		"lines": lines.iter().map(transaction_line_json).collect::<Vec<_>>(),
+		"months": months.iter().map(|m| (m.id.to_string(), m.month, m.allocated_minor)).collect::<Vec<_>>(),
+		"goal": goal.as_ref().map(goal_json),
+		"rules": rules.iter().map(|r| (r.id.to_string(), r.payee_id.to_string(), r.enabled)).collect::<Vec<_>>(),
+		"templateLines": template_lines.iter().map(|l| (l.id.to_string(), l.allocated_minor)).collect::<Vec<_>>(),
+		"schedules": schedules.iter().map(recurring_json).collect::<Vec<_>>(),
+	});
+	Ok(Removal::new(going, &rows, expected))
+}
+
 /// The books other than the envelope's own that hold a transfer leg paired
 /// with a line coded to `envelope`.
 async fn transfer_books(conn: &impl Connection, envelope: Id<Envelope>) -> Result<BTreeSet<Id<Entity>>, ApiError> {
@@ -1213,6 +1306,48 @@ pub(super) async fn goal_delete(
 	user_id: Id<AuthAccount>,
 	args: &Args<'_>,
 ) -> Result<(), ApiError> {
+	let found = find_goal(state, user_id, args).await?;
+	state
+		.db
+		.transaction(async |tx| delete_goal_in(tx, user_id, &found).await.map(|_| ()))
+		.await
+}
+
+/// [`goal_delete`] for a caller that has to ask twice: kept only when
+/// `expected` is the fingerprint of what would go, and rolled back otherwise.
+pub(super) async fn goal_remove(
+	state: &BackendState,
+	user_id: Id<AuthAccount>,
+	args: &Args<'_>,
+	expected: Option<&str>,
+) -> Result<Removal, ApiError> {
+	let found = find_goal(state, user_id, args).await?;
+	let tx = state.db.begin().await?;
+	let (goal, envelope, currency) = delete_goal_in(&tx, user_id, &found).await?;
+	let going = json!({
+		"goal": {
+			"goalId": goal.id,
+			"kind": goal.kind,
+			"amountMinor": goal.amount_minor,
+			"targetDate": goal.target_date.map(|d| d.date_naive().to_string()),
+		},
+		"envelopeName": envelope.name,
+		"currencyCode": currency,
+	});
+	let removal = Removal::new(going, &json!(goal_json(&goal)), expected);
+	if removal.done {
+		tx.commit().await?;
+	} else {
+		tx.rollback().await?;
+	}
+	Ok(removal)
+}
+
+async fn find_goal(
+	state: &BackendState,
+	user_id: Id<AuthAccount>,
+	args: &Args<'_>,
+) -> Result<EnvelopeGoal, ApiError> {
 	let goal_id = args.id::<EnvelopeGoal>("goalId")?;
 	let found = EnvelopeGoal::query()
 		.filter(|g| g.id.eq(goal_id))
@@ -1222,24 +1357,29 @@ pub(super) async fn goal_delete(
 	access::require(state, user_id, found.entity_id, RoleLevel::Editor)
 		.await
 		.map_err(|e| access::as_missing(e, "Goal not found"))?;
-	state
-		.db
-		.transaction(async |tx| {
-			let entity = lock_entity(tx, user_id, found.entity_id, "goal").await?;
-			let envelope = lock_envelopes(tx, entity.id, &[found.envelope_id]).await?.remove(&found.envelope_id).expect("locked");
-			if envelope.entity_id != entity.id {
-				return Err(ApiError::validation("The goal envelope belongs to another entity"));
-			}
-			let Some(goal) = EnvelopeGoal::query().filter(|g| g.id.eq(goal_id)).first(tx).await? else {
-				return Err(ApiError::not_found("Goal not found"));
-			};
-			if goal.envelope_id != found.envelope_id {
-				return Err(ApiError::validation("The goal changed concurrently; retry the delete"));
-			}
-			goal.destroy(tx).await?;
-			Ok::<_, ApiError>(())
-		})
-		.await
+	Ok(found)
+}
+
+/// Deletes the goal under its book's and envelope's locks, answering the
+/// goal as it was, its envelope and the book's currency.
+async fn delete_goal_in(
+	tx: &Tx,
+	user_id: Id<AuthAccount>,
+	found: &EnvelopeGoal,
+) -> Result<(EnvelopeGoal, Envelope, String), ApiError> {
+	let entity = lock_entity(tx, user_id, found.entity_id, "goal").await?;
+	let envelope = lock_envelopes(tx, entity.id, &[found.envelope_id]).await?.remove(&found.envelope_id).expect("locked");
+	if envelope.entity_id != entity.id {
+		return Err(ApiError::validation("The goal envelope belongs to another entity"));
+	}
+	let Some(goal) = EnvelopeGoal::query().filter(|g| g.id.eq(found.id)).first(tx).await? else {
+		return Err(ApiError::not_found("Goal not found"));
+	};
+	if goal.envelope_id != found.envelope_id {
+		return Err(ApiError::validation("The goal changed concurrently; retry the delete"));
+	}
+	goal.clone().destroy(tx).await?;
+	Ok((goal, envelope, entity.base_currency_code))
 }
 
 #[cfg(test)]

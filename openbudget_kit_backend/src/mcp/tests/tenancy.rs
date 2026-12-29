@@ -269,7 +269,12 @@ async fn book(world_db: &openbudget_db::Db, router: &Router, who: &Owner) -> Boo
 }
 
 async fn world() -> World {
-	let db = openbudget_db::open_in_memory().await.unwrap();
+	world_in(openbudget_db::open_in_memory().await.unwrap()).await
+}
+
+/// Alice and Bob, new to `db`, each with a budget.
+async fn world_in(db: openbudget_db::Db) -> World {
+	let tag = uuid::Uuid::new_v4().simple();
 	// The guide's built-in provider key, so a subscribed person can run a
 	// turn over the scripted transport the guide tests install.
 	let state = crate::BackendState::new_with_providers(
@@ -282,8 +287,8 @@ async fn world() -> World {
 	.unwrap();
 	let api_router: Router = crate::api::router(state.clone());
 	let mcp: Router = Mcp::from_state(state.clone()).unwrap().router();
-	let alice = owner(&state, &api_router, "alice@example.org", "Alice").await;
-	let bob = owner(&state, &api_router, "bob@example.org", "Bob").await;
+	let alice = owner(&state, &api_router, &format!("alice-{tag}@example.org"), "Alice").await;
+	let bob = owner(&state, &api_router, &format!("bob-{tag}@example.org"), "Bob").await;
 	let alices = book(&db, &api_router, &alice).await;
 	let bobs = book(&db, &api_router, &bob).await;
 	World {
@@ -337,6 +342,20 @@ async fn line_code(db: &openbudget_db::Db, line: &str) -> Option<String> {
 		.tax_category_code
 }
 
+/// Gives Alice's company the tax profile its codes need.
+async fn tax_profile(w: &World) {
+	ok(
+		&w.api,
+		&w.alice.session,
+		"/tax/saveProfile",
+		json!({
+			"entityId":w.alice.entity,"jurisdiction":"GB","entityKind":"company",
+			"profileJson":json!({"entityKind":"company"}).to_string(),
+		}),
+	)
+	.await;
+}
+
 async fn transaction_count(db: &openbudget_db::Db) -> usize {
 	Transaction::query().all(db).await.unwrap().len()
 }
@@ -350,6 +369,7 @@ fn mcp_set_transaction_tax_category_refuses_another_owners_line() {
 
 async fn mcp_set_transaction_tax_category_refuses_another_owners_line_body() {
 	let w = world().await;
+	tax_profile(&w).await;
 	// Alice keeps company books: the tax writer accepts only a code of that pack.
 	let args = json!({"transactionLineId":w.alices.line,"code":"gb.co.turnover"});
 	assert!(refused(&tool(&w.mcp, &w.bob.token, "set_transaction_tax_category", args.clone()).await));
@@ -969,5 +989,6 @@ async fn mcp_create_account_follows_the_household_rules_and_defaults_body() {
 	assert_eq!(openbudget_db::Account::query().all(&w.db).await.unwrap().len(), before);
 }
 
+mod confirmation;
 mod figures;
 mod writers;
