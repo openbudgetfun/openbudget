@@ -202,6 +202,12 @@ impl Columns {
 	/// that has given up 2.5rem of its name: the target column keeps its full
 	/// width until then.
 	const BESIDE_CATEGORY: f32 = 36.5;
+	/// The same row on the narrowest window that shows the target's own
+	/// amount, less the whole category: what that amount shares.
+	const BESIDE_CATEGORY_WIDE: f32 = 41.0;
+	/// The most room the target's own amount has without asking for it. It
+	/// gives this up before the category gives up any of its name.
+	const TARGET: f32 = 7.0;
 	/// The gap before a figure and the room after it: `pl-3` and `pr-1`.
 	const FIGURE_SPACE: f32 = 1.0;
 	/// The gap before a highlight, `pl-5`: its ink reaches 0.375rem past it.
@@ -235,7 +241,7 @@ impl Columns {
 					+ if marked { 1.0 } else { 0.0 },
 			);
 			if let Some(goal) = &row.goal {
-				target = Some(target.unwrap_or(7.0).max(figure(goal.amount_minor)));
+				target = Some(target.unwrap_or(Self::HEADING).max(figure(goal.amount_minor)));
 			}
 		}
 		// Quarter steps, so a digit more or less seldom moves a column.
@@ -247,7 +253,9 @@ impl Columns {
 		} else {
 			needed
 		};
-		let progress = (Self::BESIDE_CATEGORY - money.iter().sum::<f32>()).clamp(6.0, 14.0);
+		let taken = money.iter().sum::<f32>();
+		let progress = (Self::BESIDE_CATEGORY - taken).clamp(6.0, 14.0);
+		let spare = (Self::BESIDE_CATEGORY_WIDE - taken - progress).min(Self::TARGET);
 		let least = |width: f32, gap: &str| {
 			format!(
 				"min-w-0 shrink-0 min-[900px]:min-w-[{width}rem] min-[900px]:{gap} min-[1920px]:min-w-[{}rem]",
@@ -260,9 +268,10 @@ impl Columns {
 				"min-w-0 w-full min-[900px]:w-auto min-[900px]:flex-1 min-[900px]:min-w-[{progress}rem]"
 			),
 			target: target.map(|width| {
+				let width = step(width).max(spare);
 				format!(
-					"hidden shrink-0 min-[1600px]:flex min-[1600px]:min-w-[{}rem] min-[1600px]:pl-3",
-					step(width)
+					"hidden shrink-0 min-[1600px]:flex min-[1600px]:min-w-[{width}rem] min-[1600px]:pl-3 min-[1920px]:min-w-[{}rem]",
+					width.max(Self::TARGET)
 				)
 			}),
 			assigned_editor: format!(

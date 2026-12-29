@@ -49,7 +49,12 @@ fn saved(entity: Value, countries: &[(&str, Value)]) -> Value {
 
 async fn taxes(api: &mut Fixture, width: f32, entity: Value) -> (WidgetTester, Navigation) {
 	crate::navigation::TEST_WIDTH.set(width);
-	let (mut tester, navigation) = mount(api.session.clone(), Tax { entity_id: "studio".into() });
+	let (mut tester, navigation) = mount(
+		api.session.clone(),
+		Tax {
+			entity_id: "studio".into(),
+		},
+	);
 	resize(&mut tester, width, 4000.);
 	api.taxes("entity/get", id()).await.reply(entity);
 	(tester, navigation)
@@ -77,16 +82,23 @@ async fn a_wrongly_guessed_budget_lands_on_the_question_and_shows_no_country() {
 				let page = tester.describe();
 				for word in page.split(|c: char| !c.is_alphanumeric()) {
 					let named = [
-						"US", "USD", "States", "United", "Kingdom", "GB", "IRS", "HMRC", "1040", "Germany", "Nigeria",
+						"US", "USD", "States", "United", "Kingdom", "GB", "IRS", "HMRC", "1040",
+						"Germany", "Nigeria",
 					];
 					assert!(!named.contains(&word), "{word} in {page}");
 				}
-				for absent_label in ["Previous year", "Next year", "Set up taxes", "Upcoming", "Export tax summary"] {
+				for absent_label in [
+					"Previous year",
+					"Next year",
+					"Set up taxes",
+					"Upcoming",
+					"Export tax summary",
+				] {
 					absent(&tester, &Finder::text(absent_label));
 					absent(&tester, &button(absent_label));
 				}
-				// Nothing else is read: no report, dates or profile.
-				api.quiet().await;
+				// Nothing else is read: no report, dates, profile or reference.
+				api.only_the_sidebar_reads().await;
 
 				press(&mut tester, &button("Save and continue")).await;
 				wait_for(&mut tester, "Choose a country first.").await;
@@ -107,8 +119,9 @@ async fn a_wrongly_guessed_budget_lands_on_the_question_and_shows_no_country() {
 				.reply(saved(british(), &[("GB", Value::Null)]));
 				tokio::time::timeout(std::time::Duration::from_secs(5), async {
 					while navigation.current()
-						!= Route::TaxProfile(TaxProfile { entity_id: "studio".into() })
-					{
+						!= Route::TaxProfile(TaxProfile {
+							entity_id: "studio".into(),
+						}) {
 						tokio::task::yield_now().await;
 						tester.pump();
 					}
@@ -143,8 +156,12 @@ async fn a_country_without_rules_goes_straight_to_its_summary() {
 			.await
 			.reply(saved(kenyan.clone(), &[("KE", Value::Null)]));
 			api.taxes("entity/get", id()).await.reply(kenyan);
-			api.taxes("tax/getCountryReference", id()).await;
-			absent(&tester, &Finder::text("Where do you pay tax?"));
+			// The question goes as soon as the answer is saved, not once the
+			// country's facts have loaded: this read is still unanswered.
+			let reference = api.taxes("tax/getCountryReference", id()).await;
+			wait_gone(&mut tester, &Finder::text("Where do you pay tax?")).await;
+			tester.find(&Finder::text("Loading taxes…")).unwrap();
+			drop(reference);
 		})
 		.await;
 }

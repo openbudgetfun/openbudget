@@ -68,22 +68,40 @@ mod tests {
 
 	#[test]
 	fn an_american_english_browser_in_london_is_in_the_united_kingdom() {
-		assert_eq!(starts(Some("Europe/London"), Some("US")), is("GB", "GBP", "Europe/London"));
-		assert_eq!(starts(Some("Africa/Lagos"), Some("US")), is("NG", "NGN", "Africa/Lagos"));
-		assert_eq!(starts(Some("America/Detroit"), Some("GB")), is("US", "USD", "America/Detroit"));
+		assert_eq!(
+			starts(Some("Europe/London"), Some("US")),
+			is("GB", "GBP", "Europe/London")
+		);
+		assert_eq!(
+			starts(Some("Africa/Lagos"), Some("US")),
+			is("NG", "NGN", "Africa/Lagos")
+		);
+		assert_eq!(
+			starts(Some("America/Detroit"), Some("GB")),
+			is("US", "USD", "America/Detroit")
+		);
 	}
 
 	#[test]
 	fn a_shared_zone_follows_the_language_then_its_main_country() {
 		assert_eq!(starts(Some("Europe/London"), Some("JE")).0, "JE");
-		assert_eq!(starts(Some("Europe/Berlin"), Some("NO")), is("NO", "NOK", "Europe/Berlin"));
-		assert_eq!(starts(Some("Europe/Berlin"), Some("US")), is("DE", "EUR", "Europe/Berlin"));
+		assert_eq!(
+			starts(Some("Europe/Berlin"), Some("NO")),
+			is("NO", "NOK", "Europe/Berlin")
+		);
+		assert_eq!(
+			starts(Some("Europe/Berlin"), Some("US")),
+			is("DE", "EUR", "Europe/Berlin")
+		);
 		assert_eq!(starts(Some("Europe/Berlin"), None).0, "DE");
 	}
 
 	#[test]
 	fn a_former_zone_name_still_names_its_country() {
-		assert_eq!(starts(Some("Asia/Calcutta"), Some("US")), is("IN", "INR", "Asia/Calcutta"));
+		assert_eq!(
+			starts(Some("Asia/Calcutta"), Some("US")),
+			is("IN", "INR", "Asia/Calcutta")
+		);
 		assert_eq!(starts(Some("Europe/Kiev"), None).0, "UA");
 	}
 
@@ -91,10 +109,19 @@ mod tests {
 	fn an_unknown_zone_leaves_the_language_to_say() {
 		// Valid zones that name no country keep their time.
 		assert_eq!(starts(Some("UTC"), Some("US")), is("US", "USD", "UTC"));
-		assert_eq!(starts(Some("Etc/GMT+5"), Some("DE")), is("DE", "EUR", "Etc/GMT+5"));
+		assert_eq!(
+			starts(Some("Etc/GMT+5"), Some("DE")),
+			is("DE", "EUR", "Etc/GMT+5")
+		);
 		// One that is not a zone at all gives way to the country's own.
-		assert_eq!(starts(Some("Mars/Olympus"), Some("KE")), is("KE", "KES", "Africa/Nairobi"));
-		assert_eq!(starts(None, Some("us")), is("US", "USD", "America/New_York"));
+		assert_eq!(
+			starts(Some("Mars/Olympus"), Some("KE")),
+			is("KE", "KES", "Africa/Nairobi")
+		);
+		assert_eq!(
+			starts(None, Some("us")),
+			is("US", "USD", "America/New_York")
+		);
 	}
 
 	#[test]
@@ -117,7 +144,8 @@ mod tests {
 			for code in codes.split(',') {
 				assert!(location::find(code).is_some(), "{zone} {code}");
 			}
-			if let Some(own) = location::countries().find(|c| c.zones.split(',').any(|z| z == zone)) {
+			if let Some(own) = location::countries().find(|c| c.zones.split(',').any(|z| z == zone))
+			{
 				assert_eq!(own.code, main, "{zone}");
 			}
 		}

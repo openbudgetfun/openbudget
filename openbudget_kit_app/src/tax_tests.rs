@@ -68,6 +68,16 @@ impl Fixture {
 		}
 	}
 
+	/// Asserts nothing is read but the wide sidebar's accounts.
+	async fn only_the_sidebar_reads(&mut self) {
+		while let Ok(request) =
+			tokio::time::timeout(std::time::Duration::from_millis(150), self.next()).await
+		{
+			assert_eq!(request.path, "account/list", "unexpected request");
+			request.reply(json!([]));
+		}
+	}
+
 	/// Answers where the budget pays tax: `entity`, whose main country comes
 	/// first, and then `others`.
 	async fn countries(&mut self, entity: Value, others: &[&str]) {

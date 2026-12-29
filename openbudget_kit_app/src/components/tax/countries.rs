@@ -106,13 +106,15 @@ pub(crate) fn question(
 		_ => vec![toggle(Finding::Another, En.tax_where_add())],
 	};
 	// The search lists every country, this one too, so it stands in for it.
-	let offered = hint.filter(|_| answers.is_empty() && open.is_none()).map(|code| {
-		let change = change.clone();
-		SketchButton(country_name(code))
-			.test_id("tax-country-hint")
-			.unavailable(busy)
-			.on_press(move || change(vec![TaxCountryAnswer::new(code)]))
-	});
+	let offered = hint
+		.filter(|_| answers.is_empty() && open.is_none())
+		.map(|code| {
+			let change = change.clone();
+			SketchButton(country_name(code))
+				.test_id("tax-country-hint")
+				.unavailable(busy)
+				.on_press(move || change(vec![TaxCountryAnswer::new(code)]))
+		});
 	view = view.child(
 		View()
 			.class("flex-row flex-wrap items-center gap-x-4 gap-y-2")
@@ -330,7 +332,9 @@ impl Asking {
 					client.save_tax_countries(&token, &id, &answers).await
 				})
 				.await;
-			if asking.session.generation() != generation || asking.saving.try_get_untracked().is_none() {
+			if asking.session.generation() != generation
+				|| asking.saving.try_get_untracked().is_none()
+			{
 				return;
 			}
 			asking.saving.set(false);
@@ -351,7 +355,11 @@ impl Asking {
 
 	/// The question for `entity`, with Save, and a way back when it already
 	/// has an answer. Someone who does not own the budget is told who can.
-	pub(crate) fn view(&self, entity: &Entity, saved: impl Fn(Entity) + Clone + Send + Sync + 'static) -> Element {
+	pub(crate) fn view(
+		&self,
+		entity: &Entity,
+		saved: impl Fn(Entity) + Clone + Send + Sync + 'static,
+	) -> Element {
 		let head = View()
 			.class("w-full gap-1")
 			.child(calm::section_heading(title(entity.kind)))
