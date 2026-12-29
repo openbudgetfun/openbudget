@@ -7,6 +7,7 @@ use chrono::Duration;
 use chrono::Utc;
 use openbudget_db::Account;
 use openbudget_db::Entity;
+use openbudget_db::Envelope;
 use openbudget_db::Id;
 use openbudget_db::NewEntityMember;
 use openbudget_db::NewTransaction;
@@ -157,6 +158,74 @@ async fn every_owned_budget_comes_in_the_earlier_per_budget_format() {
 		}
 		assert_eq!(budget["transactions"].as_array().unwrap().len(), 2, "the opening balance and the spend");
 	}
+}
+
+/// The account export says which payments OpenBudget filed and which the
+/// person took back, beside the earlier format and never inside it.
+#[tokio::test]
+async fn what_was_filed_without_asking_is_marked_beside_the_earlier_format() {
+	let state = new_state().await;
+	let owner = sign_up(&state).await;
+	let home = create_book(&state, &owner, "Home", "individual").await;
+	let entity_id: Id<Entity> = id_of(&home);
+	let account = Account::query()
+		.filter(|a| a.entity_id.eq(entity_id))
+		.first(&state.db)
+		.await
+		.unwrap()
+		.unwrap();
+	let groceries = Envelope::query()
+		.filter(|e| e.entity_id.eq(entity_id))
+		.first(&state.db)
+		.await
+		.unwrap()
+		.unwrap();
+	let call = |endpoint: &'static str, method: &'static str, args: Value| {
+		let (state, token) = (state.clone(), owner.token.clone());
+		async move { ok(rpc(&state, Some(&token), endpoint, method, args).await) }
+	};
+	let pay = |date: &'static str, envelope: Option<Id<Envelope>>| {
+		call(
+			"transaction",
+			"create",
+			json!({"input": {
+				"accountId": account.id, "date": date, "amountMinor": -2000,
+				"payeeName": "Corner Shop", "description": "Corner Shop",
+				"lines": [{"amountMinor": -2000, "envelopeId": envelope}],
+			}}),
+		)
+	};
+	for date in ["2026-06-01", "2026-06-08", "2026-06-15"] {
+		pay(date, Some(groceries.id)).await;
+	}
+	let kept = pay("2026-06-22", None).await["transaction"]["id"].clone();
+	let back = pay("2026-06-23", None).await["transaction"]["id"].clone();
+	let filed = call("sorting", "fileKnown", json!({"entityId": entity_id})).await;
+	assert_eq!(filed["filedCount"], 2, "{filed}");
+	call(
+		"sorting",
+		"undo",
+		json!({"entityId": entity_id, "transactionIds": [back]}),
+	)
+	.await;
+
+	let document = download(&state, &link(&state, &owner).await).await;
+	let budget = &document["budgets"][0];
+	let marks = budget["filings"].as_array().unwrap();
+	assert_eq!(marks.len(), 2, "the person's own filings carry no mark: {marks:?}");
+	let mark = |id: &Value| marks.iter().find(|m| m["transactionId"] == *id).unwrap();
+	assert_eq!(mark(&kept)["filing"], "history");
+	assert_eq!(mark(&kept)["envelopeId"], json!(groceries.id));
+	assert_eq!(mark(&back)["filing"], "undone");
+	assert_eq!(mark(&back)["envelopeId"], Value::Null);
+
+	for transaction in budget["transactions"].as_array().unwrap() {
+		for line in transaction["lines"].as_array().unwrap() {
+			assert!(line.get("filing").is_none(), "the earlier line gained a field: {line}");
+		}
+	}
+	let earlier = call("entity", "exportData", json!({"entityId": entity_id})).await;
+	assert!(!earlier.as_str().unwrap().contains("filing"));
 }
 
 #[tokio::test]

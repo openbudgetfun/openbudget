@@ -22,8 +22,9 @@
 //! `lines`, ordered by date then id. [`BUDGET_SECTIONS`] follow: the books,
 //! contacts, invoices and bills, notices, goals, spending-cut targets, tax
 //! profiles, payee rules, valuations, wallets, bank connection names and
-//! what each linked bank reported, document metadata and the owner's own
-//! plans. [`ACCOUNT_SECTIONS`] hold
+//! what each linked bank reported, which payments OpenBudget put in their
+//! envelope by itself (`filings`, so the earlier `lines` stay as they were),
+//! document metadata and the owner's own plans. [`ACCOUNT_SECTIONS`] hold
 //! the person's settings and their Money guide conversations, proposals and
 //! usage. A row is an object of the listed columns in camelCase; child rows
 //! name their parent (`journalId`, `invoiceId`, ...). Amounts are integer
@@ -820,6 +821,12 @@ pub(crate) enum Scope {
 	Owners,
 	/// Rows whose `via` column names a row of `parent` in the budget.
 	BudgetChild { parent: &'static str, via: &'static str },
+	/// [`Scope::BudgetChild`], and only the rows where `mark` is set.
+	BudgetChildMarked {
+		parent: &'static str,
+		via: &'static str,
+		mark: &'static str,
+	},
 	/// The person's own rows (`user_id`).
 	Person,
 	/// Rows whose `via` column names a row of `parent` that is the person's.
@@ -1212,6 +1219,18 @@ pub(crate) const BUDGET_SECTIONS: &[Section] = &[
 			("enabled", B),
 			("created_at", W),
 		],
+	},
+	// `rule` or `history` for a payment OpenBudget filed without asking, and
+	// `undone` for one the person took back.
+	Section {
+		key: "filings",
+		table: "transaction_line",
+		scope: Scope::BudgetChildMarked {
+			parent: "transaction",
+			via: "transaction_id",
+			mark: "filing",
+		},
+		columns: &[("transaction_id", I), ("envelope_id", I), ("filing", T)],
 	},
 	Section {
 		key: "transfers",
@@ -1712,6 +1731,12 @@ pub(crate) fn section_statement(spec: &Section, scope: &[Sql], after: Option<Uui
 		),
 		Scope::BudgetChild { parent, via } => (
 			format!("\"{via}\" IN (SELECT \"id\" FROM \"{parent}\" WHERE \"entity_id\" = $1)"),
+			vec![scope[0].clone()],
+		),
+		Scope::BudgetChildMarked { parent, via, mark } => (
+			format!(
+				"\"{mark}\" IS NOT NULL AND \"{via}\" IN (SELECT \"id\" FROM \"{parent}\" WHERE \"entity_id\" = $1)"
+			),
 			vec![scope[0].clone()],
 		),
 		Scope::Person => ("\"user_id\" = $1".to_owned(), vec![scope[0].clone()]),
