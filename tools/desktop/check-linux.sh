@@ -22,5 +22,17 @@ export XDG_DATA_HOME="$out/profile/data" XDG_CONFIG_HOME="$out/profile/config"
 export XDG_CACHE_HOME="$out/profile/cache"
 mkdir -p "$XDG_DATA_HOME" "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME"
 printf 'desktop-check' | gnome-keyring-daemon --unlock --components=secrets >/dev/null
-openbox >"$out/openbox.log" 2>&1 &
+# The window manager runs before the app, as on any desktop. One that is still
+# starting while a GTK window opens can lose that window for good. Openbox runs
+# its start-up command once it manages windows.
+MANAGING="$(mktemp -d)/managing"
+export MANAGING
+mkfifo "$MANAGING"
+exec 3<>"$MANAGING"
+openbox --startup "sh -c 'echo >\"\$MANAGING\"'" >"$out/openbox.log" 2>&1 3>&- &
+read -r -t 30 -u 3 || {
+	echo "FAIL: the window manager did not start"
+	exit 1
+}
+exec 3>&-
 exec python3 "$here/check_linux.py" "$app" "$out"
