@@ -1,7 +1,8 @@
 //! Run serially in the dedicated rehearsal database by `recovery/rehearse.py`.
 //! Two syncs of one connection start on a multi-thread runtime while a gate
 //! transaction holds the connection row, wait until PostgreSQL itself
-//! reports both blocked, then the gate is released.
+//! reports both blocked, one on that row and one on the budget the first
+//! holds, then the gate is released.
 use std::sync::Arc;
 
 use openbudget_db::Connection;
@@ -49,11 +50,12 @@ impl Provider for Bank {
 }
 
 // A timed delay cannot prove contention. Use a separate connection and wait
-// until PostgreSQL reports both syncs blocked on the connection row.
+// until PostgreSQL reports both syncs blocked: the first on the connection
+// row, the second on the budget.
 async fn waiting(db: &openbudget_db::Db, count: i64) {
 	let query = "SELECT count(*) FROM pg_stat_activity
  WHERE datname=current_database() AND wait_event_type='Lock'
- AND query LIKE '%plaid_connection%'";
+ AND (query LIKE '%plaid_connection%' OR query LIKE '%FROM entity%')";
 	tokio::time::timeout(std::time::Duration::from_secs(30), async {
 		loop {
 			let rows = db

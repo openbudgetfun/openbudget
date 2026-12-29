@@ -1,0 +1,6 @@
+[package]
+name = "openbudget-terminal-setup"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "The line that lets a person run the openbudget command, which comes inside the desktop app, from any terminal."

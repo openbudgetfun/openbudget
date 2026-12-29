@@ -1,0 +1,7 @@
+# Faults the desktop check already knows, so that a new one still stands out.
+# One a line: platform | test | what is wrong | where it is being fixed
+#
+# A fault listed here is a warning while it still happens, and fails the check
+# once it does not: take its line out then. Any other fault fails the check.
+linux | field-edges | Only the middle 20 of a text field's 44 pixels take a click. | LeptosKit (leptoskit_gtk), link to follow
+windows | button-label | The main button's label is drawn on a box of its own colour, so it cannot be read. | LeptosKit (leptoskit_windows), link to follow
