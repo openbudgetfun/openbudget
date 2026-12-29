@@ -516,6 +516,62 @@ pub(crate) fn guard(tester: &mut WidgetTester, screen: &str) {
 	}
 }
 
+/// Fails unless the marks of the radio group `name` line up: level across
+/// each row and straight down each column, at one distance from the edge of
+/// options that are all as wide. Returns how tall each option is.
+pub(crate) fn marks_line_up(tester: &WidgetTester, name: &str) -> Vec<f32> {
+	let surface = tester.surface();
+	let mut pending: Vec<_> = surface.root().into_iter().collect();
+	let group = loop {
+		let id = pending.pop().unwrap_or_else(|| panic!("no group {name}"));
+		let props = surface.props(id);
+		if props.aria().role == Some(Role::RadioGroup) && props.accessibility_label.as_deref() == Some(name) {
+			break id;
+		}
+		pending.extend(surface.children(id));
+	};
+	// Each option's frame in the group, and its mark's corner in the option.
+	let mut options = Vec::new();
+	for &option in surface.children(group) {
+		if surface.props(option).aria().role != Some(Role::Radio) {
+			continue;
+		}
+		let mut parts = vec![(option, 0.0, 0.0)];
+		let mark = loop {
+			let (id, x, y) = parts.pop().expect("an option has a mark");
+			let children = surface.children(id);
+			// The mark is what the keyboard's focus is drawn round.
+			if children.iter().any(|&child| surface.props(child).focus_indicator().is_some()) {
+				break (x, y);
+			}
+			parts.extend(children.iter().map(|&child| {
+				let frame = surface.frame(child).unwrap();
+				(child, x + frame.x, y + frame.y)
+			}));
+		};
+		options.push((surface.frame(option).unwrap(), mark));
+	}
+	assert!(options.len() > 1, "{name}: {options:?}");
+	let near = |a: f32, b: f32| (a - b).abs() <= 1.0;
+	let (first, corner) = options[0];
+	let columns: Vec<_> = options.iter().filter(|(frame, _)| near(frame.y, first.y)).collect();
+	for (index, (frame, mark)) in options.iter().enumerate() {
+		let column = index % columns.len();
+		let (above, _) = columns[column];
+		let (beside, level) = &options[index - column];
+		assert!(
+			near(frame.x, above.x)
+				&& near(frame.width, first.width)
+				&& near(frame.y, beside.y)
+				&& near(frame.height, beside.height)
+				&& near(mark.1, level.1)
+				&& (near(mark.0, corner.0) || near(frame.width - mark.0, first.width - corner.0)),
+			"{name}: option {index} is out of line: {options:#?}"
+		);
+	}
+	options.iter().map(|(frame, _)| frame.height).collect()
+}
+
 /// Whether `rgba` (`0xRRGGBBAA`, opaque) is the brand blue in either
 /// appearance.
 fn is_brand(rgba: u32) -> bool {
