@@ -25,6 +25,6 @@ printf 'desktop-check' | gnome-keyring-daemon --unlock --components=secrets >/de
 openbox >"$out/openbox.log" 2>&1 &
 status=0
 python3 "$here/check_linux.py" "$app/openbudget_kit" "$out" || status=$?
-# Temporary: finds out which click on a field is lost.
+# Temporary: finds out which part of a field takes a click.
 python3 "$here/probe_linux_fields.py" "$app/openbudget_kit" "$out"
 exit "$status"

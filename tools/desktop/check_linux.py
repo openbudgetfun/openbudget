@@ -105,23 +105,42 @@ class App:
         if colours < 200:
             raise SystemExit(f"FAIL: {name}.png looks blank ({colours} colours)")
 
-    def press(self, node):
-        """A click in the middle of the node, held as long as a person's."""
-        area = Atspi.Component.get_extents(node, Atspi.CoordType.WINDOW)
-        run(
-            "xdotool", "mousemove", "--window", self.window,
-            str(area.x + area.width // 2), str(area.y + area.height // 2),
-        )
-        time.sleep(0.3)
+    def box(self, field):
+        """Where a field is drawn. GTK reports the field itself shifted down by
+        its padding, so this asks for the element around it, which it fills."""
+        area = Atspi.Component.get_extents(field.get_parent(), Atspi.CoordType.WINDOW)
+        return area.x, area.y, area.width, area.height
+
+    def middle(self, field):
+        x, y, width, height = self.box(field)
+        return x + width // 2, y + height // 2
+
+    def click(self, x, y):
+        run("xdotool", "mousemove", "--window", self.window, str(x), str(y))
+        time.sleep(0.2)
         run("xdotool", "mousedown", "1")
         time.sleep(0.1)
         run("xdotool", "mouseup", "1")
         time.sleep(0.5)
 
-    def type(self, node, text):
-        self.press(node)
+    def press(self, node):
+        area = Atspi.Component.get_extents(node, Atspi.CoordType.WINDOW)
+        self.click(area.x + area.width // 2, area.y + area.height // 2)
+
+    def type(self, field, text):
+        self.click(*self.middle(field))
         run("xdotool", "type", "--delay", "40", text)
         time.sleep(0.5)
+
+    def deaf_edges(self, field):
+        """The edges of a field that ignore a click 6 pixels inside them."""
+        x, y, width, height = self.box(field)
+        deaf = []
+        for edge, inside in (("top", 6), ("bottom", height - 6)):
+            self.click(x + width // 2, y + inside)
+            if not field.get_state_set().contains(Atspi.StateType.FOCUSED):
+                deaf.append(edge)
+        return deaf
 
 
 def main():
@@ -154,6 +173,7 @@ def main():
         ]
         if len(fields) < 2:
             raise SystemExit(f"FAIL: expected two fields, found {len(fields)}")
+        deaf = app.deaf_edges(fields[0])
         app.type(fields[0], EMAIL)
         app.type(fields[1], "not-a-real-password")
         app.press(app.find("Sign in", roles=("push button", "button")))
@@ -164,6 +184,9 @@ def main():
         app.shot("3-answered")
         app.tree("3-answered")
         app.alive()
+        # Reported last, so a run still says whether sign-in works.
+        if deaf:
+            raise SystemExit(f"FAIL: a click near the {' and '.join(deaf)} of a field is ignored")
         print("PASS")
     except Exception:
         run("import", "-window", "root", f"{OUT}/failure.png")
