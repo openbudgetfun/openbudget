@@ -318,6 +318,42 @@ async fn a_second_bank_lists_only_its_own_accounts() {
 		.await;
 }
 
+/// The balance is hidden once a bank is linked, so a sum left unfinished in
+/// it cannot hold up Continue, as it does while it shows.
+#[tokio::test]
+async fn an_unfinished_sum_does_not_hold_up_a_linked_bank() {
+	LocalSet::new()
+		.run_until(async {
+			let mut api = Fixture::new().await;
+			let (mut tester, navigation) = money(&mut api, true).await;
+			for key in ["5", "Plus"] {
+				press(&mut tester, &button(key)).await;
+			}
+			press(&mut tester, &button("Continue")).await;
+			tester.pump();
+			assert_eq!(address(&navigation), MONEY, "it waits for the sum");
+
+			press(&mut tester, &button(En.setup_bank_link())).await;
+			make_the_budget(&mut api).await;
+			open_the_bank(&mut api, &mut tester, "opaque").await;
+			come_back(&mut tester, &navigation);
+			completing(&mut api, "opaque").await.reply(connection(
+				"bank-1",
+				"Example Bank",
+				"synced",
+			));
+			listing(&mut api, "account/list").await.reply(accounts());
+			wait_for(&mut tester, "Example Bank").await;
+			let balance = api.session.setup().draft_untracked().unwrap().balance;
+			assert!(balance.ends_with('+'), "still there, unseen: {balance:?}");
+
+			press(&mut tester, &button("Continue")).await;
+			let sent = create_the_rest(&mut api, &mut tester, &navigation).await;
+			assert_eq!(count(&sent, "account/create"), 0);
+		})
+		.await;
+}
+
 /// On the web the bank's page replaces this one, so the answers in memory
 /// are gone when the person comes back.
 #[tokio::test]
