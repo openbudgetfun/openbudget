@@ -218,6 +218,22 @@ pub(crate) fn choice_detail(label: &str, detail: &str, selected: bool) -> Choice
 	choice_control(label, Some(detail), selected, false)
 }
 
+/// The icon and hue of an everyday kind of account, the same in setup as in
+/// the account form.
+pub(crate) fn account_kind_look(
+	kind: openbudget_api::AccountKind,
+) -> (crate::components::ledger_icons::Icon, crate::theme::Hue) {
+	use openbudget_api::AccountKind;
+
+	use crate::components::ledger_icons::Icon;
+	match kind {
+		AccountKind::Checking => (Icon::Accounts, crate::theme::LIME),
+		AccountKind::Savings => (Icon::PiggyBank, crate::theme::MINT),
+		AccountKind::Cash => (Icon::Banknote, crate::theme::SUN),
+		_ => (Icon::Card, crate::theme::SKY),
+	}
+}
+
 /// A big option drawn as a tile: its icon on a tile in its own hue above
 /// the name. The chosen tile is paper with a ballpoint outline.
 pub(crate) fn choice_tile(

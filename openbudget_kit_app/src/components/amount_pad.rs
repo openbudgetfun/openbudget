@@ -7,12 +7,17 @@
 //! the amount is entered, so the figure and the action that uses it are both
 //! on screen. Where the keypad shares the screen with other fields, a Done key
 //! puts it away. A hardware keyboard still types into the focused figure.
+//!
+//! A number field's keypad also has the four signs of a sum, down the right
+//! edge as on a calculator. [`super::number_field`] works the sum out.
 
 use leptoskit::native::EventOutcome;
 use leptoskit::native::FocusRequest;
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
 use leptoskit_skribble::ink::tone_class;
+use openbudget_messages::En;
+use openbudget_messages::Messages;
 
 use crate::components::calm::Unavailable;
 use crate::components::ledger_icons::Icon;
@@ -34,15 +39,51 @@ const KEYS: [&str; 12] = [
 	"Backspace",
 ];
 
-/// The longest amount the keypad builds, sign and point included.
+/// The signs of a sum, from the top of the keypad's right edge down, in the
+/// order a calculator has them.
+const OPERATORS: [&str; 4] = ["÷", "×", "−", "+"];
+
+/// The longest figure the keypad builds, sign and point included.
 const MAX_LEN: usize = 20;
 
+/// The longest sum the keypad builds.
+const MAX_SUM: usize = 40;
+
+/// The most decimal places a factor takes, such as the `1.175` that adds a
+/// 17.5% tax: it may be finer than the currency.
+const FACTOR_PLACES: usize = 6;
+
+fn is_operator(ch: char) -> bool {
+	matches!(ch, '+' | '−' | '×' | '÷')
+}
+
+/// The figure `amount` ends with, which the next key extends: all of a plain
+/// amount, or what follows the last sign of a sum.
+fn last_figure(amount: &str) -> &str {
+	amount.rsplit(is_operator).next().unwrap_or(amount)
+}
+
+/// How many decimal places the figure `amount` ends with may have.
+fn places(amount: &str, decimals: u8) -> usize {
+	let joined_by = amount.chars().rev().find(|ch| is_operator(*ch));
+	if matches!(joined_by, Some('×' | '÷')) {
+		FACTOR_PLACES.max(usize::from(decimals))
+	} else {
+		usize::from(decimals)
+	}
+}
+
 /// `amount` after pressing `key`, for a currency with `decimals` minor
-/// digits. Digits append within the currency's precision, the point appears
-/// once and only where the currency has minor units, `Backspace` removes the
-/// last character and `Minus` toggles a leading minus sign.
+/// digits. Digits append within the currency's precision, or a factor's, the
+/// point appears once in each figure and only where it can have decimals,
+/// `Backspace` removes the last character and `Minus` toggles a leading
+/// minus sign. A sign joins two figures, and one pressed after another
+/// replaces it.
 pub(crate) fn press(amount: &str, key: &str, decimals: u8) -> String {
 	let mut next = amount.to_owned();
+	let figure = last_figure(amount);
+	let places = places(amount, decimals);
+	let room = figure.chars().count() < MAX_LEN && amount.chars().count() < MAX_SUM;
 	match key {
 		"Backspace" => {
 			next.pop();
@@ -50,11 +91,21 @@ pub(crate) fn press(amount: &str, key: &str, decimals: u8) -> String {
 		"Minus" => {
 			next = match amount.strip_prefix('-') {
 				Some(unsigned) => unsigned.to_owned(),
-				None => format!("-{amount}"),
+				None => format!("-{}", amount.trim_start_matches(is_operator)),
 			};
 		}
-		"." if decimals > 0 && !amount.contains('.') && amount.len() < MAX_LEN => {
-			if amount.trim_start_matches('-').is_empty() {
+		"+" | "−" | "×" | "÷" => {
+			let sum = amount
+				.trim_end_matches('.')
+				.trim_end_matches(|ch| is_operator(ch) || ch == '-');
+			if sum.chars().count() + 1 < MAX_SUM {
+				// A minus with nothing before it is the figure's own sign.
+				let sign = if sum.is_empty() && key == "−" { "-" } else { key };
+				next = format!("{sum}{sign}");
+			}
+		}
+		"." if places > 0 && !figure.contains('.') && room => {
+			if figure.trim_start_matches('-').is_empty() {
 				next.push('0');
 			}
 			next.push('.');
@@ -62,13 +113,12 @@ pub(crate) fn press(amount: &str, key: &str, decimals: u8) -> String {
 		digit
 			if digit.len() == 1
 				&& digit.chars().all(|c| c.is_ascii_digit())
-				&& amount.len() < MAX_LEN
-				&& amount
-					.split_once('.')
-					.is_none_or(|(_, fraction)| fraction.len() < usize::from(decimals)) =>
+				&& room && figure
+				.split_once('.')
+				.is_none_or(|(_, fraction)| fraction.len() < places) =>
 		{
 			// A leading zero gives way to the first digit typed after it.
-			if next.trim_start_matches('-') == "0" {
+			if figure.trim_start_matches('-') == "0" {
 				next.pop();
 			}
 			next.push_str(digit);
@@ -78,19 +128,69 @@ pub(crate) fn press(amount: &str, key: &str, decimals: u8) -> String {
 	next
 }
 
-/// Maps a hardware key to the keypad key it stands for.
-pub(crate) fn typed(key: &str, signed: bool) -> Option<&'static str> {
+/// Maps a hardware key to the keypad key it stands for, with the signs of a
+/// sum where the keypad has them.
+pub(crate) fn typed(key: &str, operators: bool) -> Option<&'static str> {
+	let sign = || {
+		Some(match key {
+			"+" => "+",
+			"-" | "−" => "−",
+			"*" | "×" => "×",
+			"/" | "÷" => "÷",
+			_ => return None,
+		})
+	};
 	KEYS.iter()
 		.copied()
 		.find(|candidate| *candidate == key)
 		.or_else(|| (key == ",").then_some("."))
-		.or_else(|| (signed && matches!(key, "-" | "−")).then_some("Minus"))
+		.or_else(|| operators.then(sign).flatten())
+}
+
+/// A figure or sum as the keypad shows it: the currency's symbol before the
+/// first figure, and room around each sign that joins two, where a long sum
+/// can wrap.
+fn written(symbol: &str, text: &str) -> String {
+	let mut chars = text.chars();
+	let (leading, rest) = match chars.next() {
+		Some('-') => ("−", chars.as_str()),
+		Some('+') => ("+", chars.as_str()),
+		// Twice or half of what was there: the figure after is not money.
+		Some('×') => return format!("×{}", spaced(chars.as_str())),
+		Some('÷') => return format!("÷{}", spaced(chars.as_str())),
+		_ => ("", text),
+	};
+	format!("{leading}{symbol}{}", spaced(rest))
+}
+
+fn spaced(sum: &str) -> String {
+	let mut out = String::with_capacity(sum.len() + 8);
+	for ch in sum.chars() {
+		if is_operator(ch) {
+			out.push(' ');
+			out.push(ch);
+			out.push(' ');
+		} else {
+			out.push(ch);
+		}
+	}
+	out.trim_end().to_owned()
+}
+
+/// The figure's type size: large while it fits one line beside its sign
+/// control on the narrowest phone, then smaller, then wrapped.
+fn figure_size(shown: &str) -> &'static str {
+	match shown.chars().count() {
+		0..=13 => "text-2xl leading-8",
+		14..=17 => "text-xl leading-7",
+		_ => "text-base leading-6",
+	}
 }
 
 /// What the keypad's Done key runs: typically putting the keypad away.
 pub(crate) type Done = Box<dyn Fn() + Send + Sync>;
 
-type OnKey = std::sync::Arc<dyn Fn(&'static str) + Send + Sync>;
+pub(crate) type OnKey = std::sync::Arc<dyn Fn(&'static str) + Send + Sync>;
 
 /// The keypad grid. `on_key` receives `"0"`–`"9"`, `"."` or `"Backspace"`.
 /// With `done`, a tall Done key runs down the right edge, as a calculator's
@@ -102,15 +202,23 @@ pub(crate) fn keypad(
 	on_key: impl Fn(&'static str) + Clone + Send + Sync + 'static,
 	done: Option<Done>,
 ) -> Element {
-	keypad_inner(test_id, decimals, std::sync::Arc::new(on_key), done)
+	let done = done.map(|done| done_key(done).class("min-w-0 flex-1"));
+	let on_key: OnKey = std::sync::Arc::new(on_key);
+	View()
+		.test_id(test_id)
+		.class("flex-row gap-1")
+		.child(keys(decimals > 0, false, &on_key).class("flex-[3]"))
+		.children(done)
 }
 
+/// The keys in rows of three, each with a sign of a sum at its end where the
+/// keypad has them.
 #[inline(never)]
-fn keypad_inner(test_id: &str, decimals: u8, on_key: OnKey, done: Option<Done>) -> Element {
+fn keys(point: bool, operators: bool, on_key: &OnKey) -> Element {
 	let mut keys = KEYS.into_iter();
-	let digits = View()
-		.class("min-w-0 flex-[3] gap-1")
-		.children((0..4).map(|_| {
+	View()
+		.class("min-w-0 gap-1")
+		.children(OPERATORS.into_iter().map(|operator| {
 			View()
 				.class("flex-row gap-1")
 				.children(keys.by_ref().take(3).map(|key| {
@@ -120,7 +228,7 @@ fn keypad_inner(test_id: &str, decimals: u8, on_key: OnKey, done: Option<Done>) 
 						"Backspace" => "Delete last digit",
 						digit => digit,
 					};
-					let enabled = key != "." || decimals > 0;
+					let enabled = key != "." || point;
 					Pressable(label)
 						.unavailable(
 							(!enabled).then_some("This currency has no amounts below one unit."),
@@ -135,89 +243,88 @@ fn keypad_inner(test_id: &str, decimals: u8, on_key: OnKey, done: Option<Done>) 
 						})
 						.on_press(move || on_key(key))
 				}))
-		}));
-	View()
-		.test_id(test_id)
-		.class("flex-row gap-1")
-		.child(digits)
-		.children(done.map(|done| {
-			// Done stays in the Tab order, unlike the keys: a keyboard puts
-			// the keypad away with it, and a sheet's Tab, which wraps after
-			// its last control, needs a last control it can reach.
-			Pressable("Done")
-				.aria_description("Puts the keypad away.".to_owned())
-				.test_id("keypad-done")
-				.class("min-w-0 flex-1 items-center justify-center rounded-lg")
-				.class(crate::theme::BG_SELECT)
-				.child(
-					Text("Done")
-						.class("text-base leading-6 font-bold")
-						.class(crate::theme::TEXT_BALLPOINT),
-				)
-				.on_press(done)
+				.children(operators.then(|| {
+					let on_key = on_key.clone();
+					Pressable(match operator {
+						"÷" => En.keypad_divide(),
+						"×" => En.keypad_times(),
+						"−" => En.keypad_minus(),
+						_ => En.keypad_plus(),
+					})
+					.tab_index(-1)
+					.class("min-h-11 flex-1 items-center justify-center rounded-lg")
+					.class(crate::theme::BG_SELECT)
+					.child(
+						Text(operator)
+							.class(FIGURES)
+							.class("text-2xl leading-7")
+							.class(crate::theme::TEXT_BALLPOINT),
+					)
+					.on_press(move || on_key(operator))
+				}))
 		}))
 }
 
-/// An amount typed on the app keypad: the figure as it stands, a sign
-/// control where the amount may be negative, and the keypad below.
+/// The key that puts the keypad away. It stays in the Tab order, unlike the
+/// others: a keyboard puts the keypad away with it, and a sheet's Tab, which
+/// wraps after its last control, needs a last control it can reach.
+fn done_key(done: Done) -> Element {
+	Pressable("Done")
+		.aria_description("Puts the keypad away.".to_owned())
+		.test_id("keypad-done")
+		.class("min-h-11 items-center justify-center rounded-lg")
+		.class(crate::theme::BG_SELECT)
+		.child(
+			Text("Done")
+				.class("text-base leading-6 font-bold")
+				.class(crate::theme::TEXT_BALLPOINT),
+		)
+		.on_press(done)
+}
+
+/// A number typed on the app keypad: the figure or sum as it stands, a sign
+/// control where the number may be negative, what the sum comes to, and the
+/// keypad below. [`super::number_field::NumberField::pad`] draws it.
 pub(crate) struct AmountPad<'a> {
 	/// The accessible name of the figure, such as "Move amount".
 	pub(crate) label: &'a str,
-	pub(crate) currency_code: &'a str,
-	/// The amount as typed, without symbol or grouping.
+	/// Written before the figure, such as "£".
+	pub(crate) symbol: &'a str,
+	pub(crate) decimals: u8,
+	/// The number or sum as typed, without symbol or grouping.
 	pub(crate) text: &'a str,
-	/// Whether the amount may be negative, as a statement balance may.
-	pub(crate) signed: bool,
+	/// Whether the number may be negative, as a statement balance may, and
+	/// if so whether it is.
+	pub(crate) negative: Option<bool>,
 	/// The figure's id, for a sheet's initial focus.
 	pub(crate) id: Option<&'a str>,
 	pub(crate) focus: Option<FocusRequest>,
+	/// What the sum comes to, in one line.
+	pub(crate) result: Option<Element>,
+	/// Why the sum cannot be worked out.
+	pub(crate) problem: Option<Element>,
 }
 
 impl AmountPad<'_> {
 	/// Draws the pad. `on_key` receives each key, including `"Minus"` for
 	/// the sign control; apply it with [`press`]. `on_submit` runs on Enter
-	/// in the figure, as Enter in a text field would.
-	#[inline]
-	pub(crate) fn render(
-		self,
-		on_key: impl Fn(&'static str) + Clone + Send + Sync + 'static,
-		on_submit: impl Fn() + Send + Sync + 'static,
-	) -> Element {
-		self.draw_inner(std::sync::Arc::new(on_key), Box::new(on_submit), None)
-	}
-
-	/// As [`Self::render`], with the keypad's tall Done key running `done`:
-	/// for an amount typed in place, where finishing the figure is what
-	/// commits it, as leaving a spreadsheet cell does.
-	#[inline]
-	pub(crate) fn render_with_done(
-		self,
-		on_key: impl Fn(&'static str) + Clone + Send + Sync + 'static,
-		on_submit: impl Fn() + Send + Sync + 'static,
-		done: Done,
-	) -> Element {
-		self.draw_inner(std::sync::Arc::new(on_key), Box::new(on_submit), Some(done))
-	}
-
+	/// in the figure, as Enter in a text field would. With `done`, a Done key
+	/// beside the figure runs it, for a number typed in place, where
+	/// finishing the figure is what commits it. There it takes no room from
+	/// the digits and adds no row to a screen the keypad already half fills.
 	#[inline(never)]
-	fn draw_inner(
+	pub(crate) fn draw(
 		self,
 		on_key: OnKey,
 		on_submit: Box<dyn Fn() + Send + Sync>,
 		done: Option<Done>,
 	) -> Element {
-		let decimals = openbudget_money::currency_decimals_for_code(self.currency_code);
-		let symbol = openbudget_money::currency_symbol_for_code(self.currency_code);
 		let empty = self.text.is_empty();
-		if crate::services::display::get().money.hidden {
-			return crate::services::display::toggle();
-		}
-		let shown = match self.text.strip_prefix('-') {
-			Some(unsigned) => format!("−{symbol}{unsigned}"),
-			None if empty => format!("{symbol}0"),
-			None => format!("{symbol}{}", self.text),
+		let shown = if empty {
+			format!("{}0", self.symbol)
+		} else {
+			written(self.symbol, self.text)
 		};
-		let signed = self.signed;
 		let typing = on_key.clone();
 		// The underline is a fill, as every rule is: native hosts drop a
 		// one-sided border.
@@ -225,11 +332,16 @@ impl AmountPad<'_> {
 			.role(Role::TextBox)
 			.class("relative min-h-12 min-w-0 flex-1 justify-center px-1")
 			.child(
-				Text(shown)
+				Text(shown.clone())
+					.test_id("keypad-figure")
 					.class(FIGURES)
-					.class("text-2xl leading-8")
+					.class(figure_size(&shown))
 					.class(tone_class("text", if empty { INK_3 } else { INK })),
 			)
+			// The result has its line inside the figure's own height, also
+			// while there is none: the keypad takes no more of a phone's
+			// screen for it, and the keys hold still under a thumb.
+			.child(View().class("h-4").children(self.result))
 			.child(
 				View()
 					.aria_hidden(true)
@@ -244,7 +356,7 @@ impl AmountPad<'_> {
 					on_submit();
 					return EventOutcome::Handled;
 				}
-				match typed(&key.key, signed) {
+				match typed(&key.key, true) {
 					Some(pressed) => {
 						typing(pressed);
 						EventOutcome::Handled
@@ -258,8 +370,7 @@ impl AmountPad<'_> {
 		if let Some(focus) = self.focus {
 			figure = figure.focus_on(focus);
 		}
-		let negative = self.text.starts_with('-');
-		let sign = self.signed.then(|| {
+		let sign = self.negative.map(|negative| {
 			let on_key = on_key.clone();
 			Pressable(if negative {
 				"Make the amount positive"
@@ -276,15 +387,18 @@ impl AmountPad<'_> {
 			)
 			.on_press(move || on_key("Minus"))
 		});
+		let point = places(self.text, self.decimals) > 0;
 		View()
 			.class("gap-3")
 			.child(
 				View()
 					.class("flex-row items-end gap-2")
 					.child(figure)
-					.children(sign),
+					.children(sign)
+					.children(done.map(|done| done_key(done).class("shrink-0 px-3"))),
 			)
-			.child(keypad_inner("amount-keypad", decimals, on_key, done))
+			.children(self.problem)
+			.child(keys(point, true, &on_key).test_id("amount-keypad"))
 	}
 }
 
@@ -292,6 +406,7 @@ impl AmountPad<'_> {
 mod tests {
 	use super::press;
 	use super::typed;
+	use super::written;
 
 	fn keys(keys: &[&str], decimals: u8) -> String {
 		keys.iter()
@@ -314,11 +429,67 @@ mod tests {
 	}
 
 	#[test]
+	fn keys_build_a_sum_one_figure_at_a_time() {
+		assert_eq!(
+			keys(&["1", "0", "0", ".", "5", "+", "2", "0", ".", "2", "5", "9"], 2),
+			"100.5+20.25"
+		);
+		assert_eq!(keys(&["8", "+", ".", "5"], 2), "8+0.5");
+		assert_eq!(keys(&["8", "+", "0", "7"], 2), "8+7");
+		// The last of two signs in a row wins, and a bare point goes.
+		assert_eq!(keys(&["5", "+", "×"], 2), "5×");
+		assert_eq!(keys(&["5", "×", "−", "2"], 2), "5−2");
+		assert_eq!(keys(&["5", ".", "+"], 2), "5+");
+		// Backspace takes a sign as it takes a digit.
+		assert_eq!(keys(&["5", "×", "2", "Backspace"], 2), "5×");
+		assert_eq!(keys(&["5", "×", "2", "Backspace", "Backspace"], 2), "5");
+		assert_eq!(keys(&["5", "×", "Backspace", "6"], 2), "56");
+	}
+
+	#[test]
+	fn a_sum_may_start_with_a_sign() {
+		assert_eq!(keys(&["+", "5"], 2), "+5");
+		assert_eq!(keys(&["−", "5"], 2), "-5");
+		assert_eq!(keys(&["−", "+", "5"], 2), "+5");
+		assert_eq!(keys(&["+", "−", "5"], 2), "-5");
+		assert_eq!(keys(&["+", "5", "Minus"], 2), "-5");
+		assert_eq!(keys(&["Minus", "5", "−", "2"], 2), "-5−2");
+	}
+
+	#[test]
+	fn a_factor_may_be_finer_than_the_currency() {
+		assert_eq!(keys(&["9", "×", "1", ".", "1", "7", "5"], 2), "9×1.175");
+		assert_eq!(keys(&["9", "×", "1", ".", "0", "8"], 0), "9×1.08");
+		assert_eq!(keys(&["9", "+", "1", ".", "1", "7", "5"], 2), "9+1.17");
+		assert_eq!(keys(&["9", "+", "1", ".", "5"], 0), "9+15");
+	}
+
+	#[test]
+	fn a_sum_stops_growing_before_it_outgrows_the_figure() {
+		let long = keys(&["9", "9", "9", "9", "9", "9", "9", "9", "9", "+"].repeat(8), 2);
+		assert!(long.chars().count() <= super::MAX_SUM, "{long}");
+	}
+
+	#[test]
+	fn a_sum_reads_with_room_around_its_signs() {
+		assert_eq!(written("£", "12.5"), "£12.5");
+		assert_eq!(written("£", "-12.5"), "−£12.5");
+		assert_eq!(written("£", "100+20×2"), "£100 + 20 × 2");
+		assert_eq!(written("£", "100+"), "£100 +");
+		assert_eq!(written("£", "-5−2"), "−£5 − 2");
+		assert_eq!(written("£", "+50"), "+£50");
+		assert_eq!(written("£", "×2"), "×2");
+	}
+
+	#[test]
 	fn a_hardware_keyboard_types_the_same_keys() {
 		assert_eq!(typed("7", false), Some("7"));
 		assert_eq!(typed(",", false), Some("."));
 		assert_eq!(typed("-", false), None);
-		assert_eq!(typed("-", true), Some("Minus"));
+		assert_eq!(typed("+", false), None);
+		for (key, stands_for) in [("-", "−"), ("+", "+"), ("*", "×"), ("/", "÷"), ("÷", "÷")] {
+			assert_eq!(typed(key, true), Some(stands_for), "{key}");
+		}
 		assert_eq!(typed("a", true), None);
 	}
 }
