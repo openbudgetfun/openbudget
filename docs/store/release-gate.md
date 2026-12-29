@@ -53,6 +53,14 @@ its checksum, stops the run. A release build restores nothing from a cache.
 A pull request that changes the desktop apps or the packaging runs the same builds and the same check of the whole set,
 with no secret, and attaches nothing.
 
+The `release` run also deploys the website. When only that deployment fails, the release is published but
+the run is not successful, so `downloads` builds nothing and the release has no files:
+
+1. Fix the cause and rerun the failed job of the `release` run. Once the run passes, `downloads` starts by
+   itself.
+2. If the run cannot pass, do not wait for the website. Run `downloads` on `main` with the release's tag:
+   `gh workflow run downloads.yml --ref main --field tag=v<version>`.
+
 Rerun the failed jobs after a transient failure. The upload continues with the files that are missing
 and stops if an attached file differs, so a fresh build cannot replace one people may already have.
 To build an existing release, run the workflow on `main` with its tag. Releases from before these
