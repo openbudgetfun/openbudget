@@ -4,6 +4,7 @@
 //! is built from a [`Server`], redirects are never followed, and plain `http`
 //! works only on this computer, where it never goes through a proxy.
 
+use std::io::ErrorKind;
 use std::time::Duration;
 
 use serde_json::Value;
@@ -221,11 +222,18 @@ impl Http {
 		response: std::result::Result<ureq::http::Response<ureq::Body>, ureq::Error>,
 	) -> Result<Answer> {
 		let unreachable = |error: ureq::Error| {
+			let sent = may_have_arrived(&error);
+			let what = if sent {
+				"Lost the connection to"
+			} else {
+				"Could not reach"
+			};
 			Error::new(
 				Kind::Unreachable,
-				format!("Could not reach {}: {error}.", self.server.name()),
+				format!("{what} {}: {error}.", self.server.name()),
 			)
 			.next("Check your connection and the server address, then try again.")
+			.lost(sent)
 		};
 		let mut response = response.map_err(unreachable)?;
 		let status = response.status().as_u16();
@@ -255,6 +263,26 @@ impl Http {
 	}
 }
 
+/// Whether a request that ended with `error` may have reached the server.
+/// Only the failures that come before anything is sent say that it did not.
+fn may_have_arrived(error: &ureq::Error) -> bool {
+	match error {
+		ureq::Error::HostNotFound
+		| ureq::Error::ConnectionFailed
+		| ureq::Error::BadUri(_)
+		| ureq::Error::InvalidProxyUrl
+		| ureq::Error::RequireHttpsOnly(_)
+		| ureq::Error::Timeout(ureq::Timeout::Resolve | ureq::Timeout::Connect) => false,
+		ureq::Error::Io(error) => !matches!(
+			error.kind(),
+			ErrorKind::ConnectionRefused
+				| ErrorKind::HostUnreachable
+				| ErrorKind::NetworkUnreachable
+		),
+		_ => true,
+	}
+}
+
 /// The error for a status no caller expected.
 pub fn unexpected(server: &Server, answer: &Answer) -> Error {
 	match answer.status {
@@ -274,12 +302,14 @@ pub fn unexpected(server: &Server, answer: &Answer) -> Error {
 				answer.status
 			),
 		)
-		.next("Try again in a few minutes."),
+		.next("Try again in a few minutes.")
+		.lost(true),
 		status => Error::failed(format!(
 			"{} gave an answer this command does not understand (status {status}).",
 			server.name()
 		))
-		.next("Check that the address is an OpenBudget server."),
+		.next("Check that the address is an OpenBudget server.")
+		.lost(status < 300),
 	}
 }
 

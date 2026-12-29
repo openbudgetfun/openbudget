@@ -1,6 +1,7 @@
 //! The server's MCP tools, called with the stored sign-in, and the stdio
 //! server that passes another app's calls to them.
 
+use std::collections::HashSet;
 use std::io::BufRead;
 use std::io::Write;
 use std::sync::Mutex;
@@ -44,6 +45,11 @@ pub fn raise(credential: &Credential, to: Level) -> String {
 			to.title()
 		),
 	}
+}
+
+/// Whether the server marks a listed tool as changing nothing.
+pub fn only_reads(tool: &Value) -> bool {
+	tool["annotations"]["readOnlyHint"] == true
 }
 
 fn request(method: &str, params: &Value) -> String {
@@ -115,14 +121,15 @@ impl Session {
 	/// again.
 	fn post(&self, headers: &[(&str, &str)], body: &str) -> Result<Answer> {
 		let address = self.http().server().mcp_url();
-		let token = self.bearer()?;
+		// A lost answer to a refresh says nothing about this message.
+		let token = self.bearer().map_err(|error| error.lost(false))?;
 		let answer = self
 			.http()
 			.post_json(&address, Some(&token), headers, body)?;
 		if answer.status != 401 {
 			return Ok(answer);
 		}
-		let token = self.refresh(&token)?;
+		let token = self.refresh(&token).map_err(|error| error.lost(false))?;
 		let answer = self
 			.http()
 			.post_json(&address, Some(&token), headers, body)?;
@@ -202,8 +209,7 @@ impl Session {
 /// Serves MCP on standard input and output, one JSON message a line, until
 /// the input ends. Only messages go to standard output.
 pub fn serve(session: &Session) -> Result<()> {
-	// `initialize` settles the version older clients send in no message.
-	let version = Mutex::new(None::<String>);
+	let learned = Mutex::new(Learned::default());
 	let (lines, queue) = mpsc::sync_channel::<String>(WORKERS);
 	let queue = Mutex::new(queue);
 	thread::scope(|scope| {
@@ -212,7 +218,7 @@ pub fn serve(session: &Session) -> Result<()> {
 				loop {
 					let next = queue.lock().unwrap_or_else(PoisonError::into_inner).recv();
 					let Ok(line) = next else { break };
-					if let Some(reply) = pass_on(session, &version, &line) {
+					if let Some(reply) = pass_on(session, &learned, &line) {
 						let mut out = std::io::stdout().lock();
 						// The app has gone when this fails, and its input
 						// ends too.
@@ -234,9 +240,18 @@ pub fn serve(session: &Session) -> Result<()> {
 	})
 }
 
+/// What earlier answers told the stdio server.
+#[derive(Default)]
+struct Learned {
+	/// Settled by `initialize`; older clients send it in no message.
+	version: Option<String>,
+	/// The tools listed as changing nothing.
+	readers: HashSet<String>,
+}
+
 /// Sends one message to the server and gives the line to answer with, if it
 /// needs one.
-fn pass_on(session: &Session, version: &Mutex<Option<String>>, line: &str) -> Option<String> {
+fn pass_on(session: &Session, learned: &Mutex<Learned>, line: &str) -> Option<String> {
 	let Ok(message) = serde_json::from_str::<Value>(line) else {
 		return Some(failure(&Value::Null, -32700, "The message is not JSON."));
 	};
@@ -248,10 +263,8 @@ fn pass_on(session: &Session, version: &Mutex<Option<String>>, line: &str) -> Op
 			&& message.get("error").is_none())
 		.then(|| failure(id, -32600, "The message has no method."));
 	};
-	let known = version
-		.lock()
-		.unwrap_or_else(PoisonError::into_inner)
-		.clone();
+	let learn = || learned.lock().unwrap_or_else(PoisonError::into_inner);
+	let known = learn().version.clone();
 	let mut headers = Vec::new();
 	let stated = message["params"]["_meta"][VERSION_IN_META].as_str();
 	if let Some(version) = stated.or(known.as_deref().filter(|_| method != "initialize")) {
@@ -283,18 +296,41 @@ fn pass_on(session: &Session, version: &Mutex<Option<String>>, line: &str) -> Op
 	if id.is_null() {
 		return None;
 	}
-	let server = session.http().server();
+	// An AI app may act on this text, so it must not invite it to make a
+	// change twice.
+	let failed = |error: Error| {
+		let tool = message["params"]["name"].as_str().unwrap_or_default();
+		let error = if method == "tools/call" && !learn().readers.contains(tool) {
+			error.if_lost(
+				&format!("`{tool}` may have made its change."),
+				"Do not call it again until you have checked the budget for that change.",
+			)
+		} else {
+			error
+		};
+		Some(failure(id, -32603, &explain(&error)))
+	};
 	let answer = match answer {
 		Ok(answer) => answer,
-		Err(error) => return Some(failure(id, -32603, &explain(&error))),
+		Err(error) => return failed(error),
 	};
 	let Some(reply) = answer.json().filter(|reply| reply["jsonrpc"] == "2.0") else {
-		return Some(failure(id, -32603, &explain(&unexpected(server, &answer))));
+		return failed(unexpected(session.http().server(), &answer));
 	};
-	if method == "initialize"
-		&& let Some(settled) = reply["result"]["protocolVersion"].as_str()
+	if let Some(settled) = reply["result"]["protocolVersion"].as_str()
+		&& method == "initialize"
 	{
-		*version.lock().unwrap_or_else(PoisonError::into_inner) = Some(settled.to_owned());
+		learn().version = Some(settled.to_owned());
+	}
+	if let Some(tools) = reply["result"]["tools"].as_array()
+		&& method == "tools/list"
+	{
+		let readers = tools.iter().filter(|tool| only_reads(tool));
+		learn().readers.extend(
+			readers
+				.filter_map(|tool| tool["name"].as_str())
+				.map(str::to_owned),
+		);
 	}
 	if reply["id"] != *id {
 		// Refused before the server read the message, such as too many calls.

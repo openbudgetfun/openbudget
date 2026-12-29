@@ -198,6 +198,8 @@ fn browser_sign_in(
 		("resource", &server.mcp_url()),
 		("state", &state),
 		("nonce", &nonce),
+		// The `email` scope alone leaves the address out of the ID token.
+		("claims", r#"{"id_token":{"email":null}}"#),
 		("code_challenge", &challenge),
 		("code_challenge_method", "S256"),
 	]);

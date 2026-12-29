@@ -13,6 +13,7 @@
 //! - the routes, mounted so that `/mcp` keeps taking personal access tokens.
 
 use std::collections::BTreeSet;
+use std::net::IpAddr;
 use std::sync::Arc;
 
 use axum::Router;
@@ -659,11 +660,22 @@ pub async fn describe(
 		"clientName": details.app.name,
 		"clientSite": details.app.site,
 		"redirectHost": details.redirect_host,
-		"loopbackOnly": details.returns_to_device,
+		"loopbackOnly": details.returns_to_device || is_this_device(&details.redirect_host),
 		"requestedLevel": requested.name(),
 		"suggestedLevel": suggested.name(),
 		"expiresAt": expires.to_rfc3339(),
 	}))
+}
+
+/// Whether `host`, as a URL writes it, is the person's own device. The
+/// provider says so only for apps named by their document's URL, so this
+/// covers the ones that register themselves.
+fn is_this_device(host: &str) -> bool {
+	let address = host
+		.strip_prefix('[')
+		.and_then(|host| host.strip_suffix(']'))
+		.unwrap_or(host);
+	host == "localhost" || address.parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback())
 }
 
 /// Approves `handle` for `me` at `level`, reaching `budgets` when given, and

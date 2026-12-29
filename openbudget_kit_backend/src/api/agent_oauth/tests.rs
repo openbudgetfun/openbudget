@@ -23,6 +23,7 @@ use tower::ServiceExt;
 
 use super::Level;
 use super::app_schemes;
+use super::is_this_device;
 use super::open_handoff;
 use super::query_of;
 use super::seal_handoff;
@@ -487,6 +488,62 @@ async fn a_gemini_app_body() {
 		.rpc("/agentOAuth/disconnect", json!({"kind": "oauth", "id": client_id}))
 		.await;
 	assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[test]
+fn the_connect_screen_says_when_an_app_returns_to_this_device() {
+	big_stack(returns_to_this_device_body);
+}
+
+async fn returns_to_this_device_body() {
+	let world = World::new().await;
+	for (callback, on_device) in [
+		("http://127.0.0.1/callback", true),
+		("http://localhost/callback", true),
+		("http://[::1]/callback", true),
+		(CLAUDE_CALLBACK, false),
+		("https://127.0.0.1.example.com/callback", false),
+	] {
+		let (status, registered) = world
+			.json(
+				"/oauth/register",
+				json!({
+					"client_name": "Example",
+					"redirect_uris": [callback],
+					"token_endpoint_auth_method": "none",
+					"grant_types": ["authorization_code", "refresh_token"],
+					"response_types": ["code"],
+				}),
+			)
+			.await;
+		assert_eq!(status, StatusCode::CREATED, "{callback}: {registered}");
+		let client_id = registered["client_id"].as_str().unwrap();
+		let handle = world.connect_link(client_id, callback, &[]).await;
+		let (status, described) = world
+			.rpc("/agentOAuth/describeRequest", json!({"handle": handle}))
+			.await;
+		assert_eq!(status, StatusCode::OK, "{callback}: {described}");
+		assert_eq!(described["loopbackOnly"], on_device, "{callback}");
+	}
+}
+
+#[test]
+fn only_loopback_hosts_are_this_device() {
+	for host in ["localhost", "127.0.0.1", "127.9.8.7", "[::1]"] {
+		assert!(is_this_device(host), "{host}");
+	}
+	for host in [
+		"127.0.0.1.example.com",
+		"localhost.example.com",
+		"example.com",
+		"128.0.0.1",
+		"0.0.0.0",
+		"192.168.1.4",
+		"[::2]",
+		"",
+	] {
+		assert!(!is_this_device(host), "{host}");
+	}
 }
 
 #[test]
