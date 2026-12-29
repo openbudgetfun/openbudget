@@ -21,6 +21,10 @@ use super::matching::pair;
 use super::matching::words;
 use super::*;
 
+/// How soon after a balance was true the transactions that came in the same
+/// answer are kept.
+const SAME_ANSWER: Duration = Duration::minutes(1);
+
 /// Why an entry waits. Only a possible match needs the person; the rest are
 /// tried again each time the bank is read.
 pub(super) const MATCH: &str = "match";
@@ -278,9 +282,13 @@ impl Intake {
 	}
 
 	/// Writes the opening balance of an account that starts from the bank's:
-	/// what the bank says it holds, less what it listed from that day on,
-	/// which is added beside it. It waits while the bank is still listing,
-	/// the day is in a closed period, or its exchange rate is not known.
+	/// what the bank says it holds, less what that includes from the opening
+	/// day on, which is added beside it. It waits while the bank is still
+	/// listing, the day is in a closed period, or its exchange rate is not
+	/// known.
+	///
+	/// A bank's balance can be days old. What was paid after that day is not
+	/// in it, so it is added and not taken off here.
 	///
 	/// A payment still pending can settle for another amount or fall
 	/// through, and only what comes after an opening balance can move the
@@ -304,9 +312,19 @@ impl Intake {
 			.map(|b| b.date)
 			.min()
 			.map_or(linked, |oldest| oldest.min(linked));
+		let through = match feed.balance_at {
+			Some(at) => Some((at, local_day(&self.entity, at)?)),
+			None => None,
+		};
+		// One already kept when the balance was true, or that came with it,
+		// is in it whatever its date: a bank's own day can be one ahead of
+		// the budget's.
+		let included = |b: &BankEntry| {
+			through.is_none_or(|(at, day)| b.date <= day || b.created_at <= at + SAME_ANSWER)
+		};
 		let since: i64 = open
 			.iter()
-			.filter(|b| b.date >= opens)
+			.filter(|b| b.date >= opens && included(b))
 			.map(|b| b.amount_minor)
 			.sum();
 		let amount = balance
