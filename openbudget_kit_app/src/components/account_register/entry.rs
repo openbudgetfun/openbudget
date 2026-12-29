@@ -1206,6 +1206,8 @@ impl Entry {
 			calm::action(En.register_fx_set())
 				.class("self-start")
 				.on_press(move || {
+					// The amount's keypad would cover the rate on a phone.
+					entry.keypad_open.set(false);
 					let quoted = quoted.clone().unwrap_or_default();
 					entry.change(|draft| {
 						draft.fx_open = true;

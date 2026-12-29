@@ -422,6 +422,8 @@ async fn a_foreign_entry_can_be_saved_at_a_typed_rate() {
 				crate::test_api::number_in(&tester, "Exchange rate").as_deref(),
 				Some("1.25")
 			);
+			// Asking for it puts the amount's keypad away, so it is in view.
+			assert!(tester.query(&Finder::test_id("register-keypad")).unwrap().is_none());
 			enter(&mut tester, "Exchange rate", "0");
 			appeared(
 				&mut tester,
