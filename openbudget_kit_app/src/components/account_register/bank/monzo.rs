@@ -222,14 +222,13 @@ fn content(
 }
 
 /// One numbered step, with everything it needs beneath its name.
-fn step(number: usize, title: &str, parts: impl IntoIterator<Item = Element>) -> Element {
+fn step(number: usize, title: &'static str, parts: impl IntoIterator<Item = Element>) -> Element {
 	let (fill, ink) = crate::theme::MINT.badge();
 	View()
 		.role(leptoskit::native::Role::ListItem)
 		.class("min-w-0 flex-row items-start gap-3")
 		.child(
 			View()
-				.aria_hidden(true)
 				.class("size-8 shrink-0 items-center justify-center rounded-[16px]")
 				.class(leptoskit_skribble::ink::tone_class("bg", fill))
 				.child(
@@ -241,7 +240,7 @@ fn step(number: usize, title: &str, parts: impl IntoIterator<Item = Element>) ->
 		.child(
 			View()
 				.class("min-w-0 flex-1 gap-2")
-				.child(Text(format!("{number}. {title}")).class("text-base font-bold"))
+				.child(Text(title).class("text-base font-bold"))
 				.children(parts),
 		)
 }
@@ -261,44 +260,46 @@ fn seen(text: &'static str) -> Element {
 /// Monzo's own form, as it is filled in: the name of each box, then what
 /// goes in it.
 fn filled_in(setup: RwSignal<Setup>, state: &Setup, address: &str) -> Element {
-	let row = |name: &'static str, value: Element| {
-		View()
-			.class("relative min-h-11 flex-row flex-wrap items-center gap-x-3 py-1.5")
-			.child(calm::row_rule(calm::Rule::Light))
-			.child(Text(name).class("w-32 shrink-0 text-sm").class(TEXT_INK_2))
-			.child(value.class("min-w-0 flex-1 basis-[12rem]"))
-	};
 	let words = |text: &'static str| Text(text).class("text-base font-semibold");
-	View()
-		.class("min-w-0 rounded-md px-3 py-1")
-		.class(BG_MIST_2)
-		.child(row(
-			En.monzo_field_name(),
-			words(En.monzo_field_name_value()),
-		))
-		.child(row(
+	let rows = [
+		(En.monzo_field_name(), words(En.monzo_field_name_value())),
+		(
 			En.monzo_field_logo(),
 			Text(En.monzo_field_logo_value()).class("text-base"),
-		))
-		.child(row(
+		),
+		(
 			En.monzo_field_redirect(),
 			View()
 				.class("gap-1")
 				.child(
+					// Small enough to stay on one line on a phone.
 					Text(address.to_owned())
 						.test_id("monzo-redirect")
-						.class("text-base font-semibold"),
+						.class("text-sm font-semibold"),
 				)
 				.children(copy(setup, state, address)),
-		))
-		.child(row(
+		),
+		(
 			En.monzo_field_description(),
 			words(En.monzo_field_description_value()),
-		))
-		.child(row(
+		),
+		(
 			En.monzo_field_confidentiality(),
 			words(En.monzo_field_confidentiality_value()),
-		))
+		),
+	];
+	let last = rows.len() - 1;
+	let row = |(index, (name, value)): (usize, (&'static str, Element))| {
+		View()
+			.class("relative min-h-11 flex-row flex-wrap items-center gap-x-3 py-1.5")
+			.children((index < last).then(|| calm::row_rule(calm::Rule::Light)))
+			.child(Text(name).class("w-32 shrink-0 text-sm").class(TEXT_INK_2))
+			.child(value.class("min-w-0 flex-1 basis-[12rem]"))
+	};
+	View()
+		.class("min-w-0 rounded-md px-3 py-1")
+		.class(BG_MIST_2)
+		.children(rows.into_iter().enumerate().map(row))
 }
 
 /// Copies the address and says so, where the host gives the app a
@@ -353,7 +354,7 @@ fn steps(
 		.autocomplete("off")
 		.placeholder(En.monzo_secret_hint())
 		.value(state.secret.clone())
-		.class("min-w-0 min-h-11 rounded-md border px-2 text-sm")
+		.class("w-full min-w-0 min-h-11 min-[900px]:min-h-8 rounded-md border px-2 text-sm")
 		.class(crate::theme::BORDER_CONTROL)
 		.class(crate::theme::BG_PAPER)
 		.unavailable(waits)
