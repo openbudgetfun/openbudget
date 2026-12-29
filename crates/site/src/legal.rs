@@ -82,7 +82,12 @@ pub fn privacy() -> Page {
 					"Your tax profile answers, such as where you are tax resident, your filing status and the allowances that apply to you. We never ask for a tax identification or social security number.",
 				]),
 				p().text("Linked bank accounts"),
-				bullets([disclosures::BANKS, disclosures::MONZO, disclosures::DISCONNECT]),
+				bullets([
+					disclosures::BANKS,
+					disclosures::MONZO,
+					disclosures::TOKENS,
+					disclosures::DISCONNECT,
+				]),
 				p().text("Crypto wallets"),
 				p().text(disclosures::WALLETS),
 				p().text("Money guide and Privacy mode"),

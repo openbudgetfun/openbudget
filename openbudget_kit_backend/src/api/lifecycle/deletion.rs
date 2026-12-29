@@ -383,6 +383,7 @@ async fn erase(tx: &Tx, user: Id<AuthAccount>) -> Result<Erased, Stop> {
 	connections
 		.monzo
 		.extend(crate::monzo::enqueue_person(tx, user).await?);
+	crate::simplefin::connection::release_person(tx, user).await?;
 
 	Ok(Erased {
 		budgets,

@@ -74,6 +74,20 @@ type User = Id<AuthAccount>;
 /// The provider whose links older accounts keep on their own row.
 pub(crate) const PLAID: &str = "plaid";
 pub(crate) const MONZO: &str = "monzo";
+pub(crate) const SIMPLEFIN: &str = "simplefin";
+
+/// What a bank account can be when its provider does not say and the person
+/// does.
+const KINDS: [&str; 8] = [
+	"checking",
+	"savings",
+	"creditCard",
+	"loan",
+	"mortgage",
+	"investment",
+	"otherAsset",
+	"otherLiability",
+];
 
 /// Keeps every `IN (...)` list well under SQLite's bound-variable limit.
 const CHUNK: usize = 400;
@@ -91,14 +105,16 @@ pub(crate) struct BankAccount {
 	/// Unique within the connection.
 	pub(crate) external_id: String,
 	pub(crate) name: String,
-	/// The OpenBudget account kind it is.
+	/// The OpenBudget account kind it is. Empty when the provider does not
+	/// say, and then it stays what the person said.
 	pub(crate) kind: &'static str,
 	pub(crate) currency_code: String,
 	/// The bank it is at: one connection can hold several.
 	pub(crate) institution: Option<Id<Institution>>,
 	/// What it holds, negative when owed, and when that was true. It must
-	/// include every [`Movement`] reported beside it: a provider whose
-	/// balance leaves out pending payments must not report those.
+	/// include every [`Movement`] up to that day, and one dated later is
+	/// taken to have happened since: a provider whose balance leaves out
+	/// pending payments must not report those.
 	pub(crate) balance: Option<(i64, Day)>,
 	/// How much of the balance the bank keeps apart from the rest.
 	pub(crate) aside_minor: Option<i64>,
@@ -141,6 +157,7 @@ fn label(provider: &str) -> &str {
 	match provider {
 		PLAID => "Plaid",
 		MONZO => "Monzo",
+		SIMPLEFIN => "SimpleFIN",
 		other => other,
 	}
 }
@@ -196,6 +213,11 @@ impl Intake {
 		&self.register.tx
 	}
 
+	/// The day it is at `at` where the budget keeps its days.
+	pub(crate) fn day(&self, at: Day) -> Result<NaiveDate> {
+		Ok(local_day(&self.entity, at)?.date_naive())
+	}
+
 	/// Counts a row the provider could not read.
 	pub(crate) fn skip(&mut self) {
 		self.skipped += 1;
@@ -238,6 +260,15 @@ impl Intake {
 
 fn id<T>(args: &Value, key: &str) -> Result<Id<T>> {
 	parse_id(args[key].as_str().unwrap_or_default(), key)
+}
+
+/// The kind of account the person says a bank account is.
+fn said_kind(args: &Value) -> Result<&'static str> {
+	let said = args["kind"].as_str().unwrap_or_default();
+	KINDS
+		.into_iter()
+		.find(|kind| *kind == said)
+		.ok_or_else(|| invalid("Choose what type of account this is."))
 }
 
 /// Dispatches the authenticated `bankFeed` methods.
@@ -340,11 +371,18 @@ async fn call(state: &BackendState, user: User, method: &str, args: &Value) -> R
 	}
 	match method {
 		"attach" => {
-			intake
-				.attach(&mut row, id::<Account>(args, "accountId")?)
-				.await?
+			let account = id::<Account>(args, "accountId")?;
+			if row.provider == SIMPLEFIN {
+				intake.confirm(&mut row, account, args).await?;
+			}
+			intake.attach(&mut row, account).await?
 		}
-		"open" => intake.open(&mut row).await?,
+		"open" => {
+			if row.provider == SIMPLEFIN {
+				row.kind = said_kind(args)?.to_owned();
+			}
+			intake.open(&mut row).await?
+		}
 		"unlink" => intake.unlink(&mut row).await?,
 		_ => intake.resolve(&row, args).await?,
 	}
