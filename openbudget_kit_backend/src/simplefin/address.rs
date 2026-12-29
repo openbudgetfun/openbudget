@@ -49,6 +49,10 @@ impl AllowedHosts {
 		Ok(Self(hosts))
 	}
 
+	pub(super) fn names(&self) -> &[String] {
+		&self.0
+	}
+
 	/// Whether `url` is HTTPS on the default port of a listed host.
 	pub(super) fn allow(&self, url: &Url) -> bool {
 		// `Url` drops `:443` from an https address, so any port left is another.
@@ -161,6 +165,11 @@ impl AccessAddress {
 			username,
 			password,
 		})
+	}
+
+	/// The provider's host name, which is not secret.
+	pub(super) fn host(&self) -> &str {
+		self.accounts.host_str().unwrap_or_default()
 	}
 
 	/// The whole address, credentials included. Only for `secret_box::seal`.

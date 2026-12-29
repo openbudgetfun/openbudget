@@ -365,6 +365,7 @@ fn privacy() -> (String, Vec<Section>) {
 				h3("Linked bank accounts"),
 				p(disclosures::BANKS),
 				p(disclosures::MONZO),
+				p(disclosures::TOKENS),
 				p(disclosures::DISCONNECT),
 				h3("Crypto wallets"),
 				p(disclosures::WALLETS),

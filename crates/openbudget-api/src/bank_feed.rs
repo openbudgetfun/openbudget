@@ -37,7 +37,8 @@ pub struct BankFeed {
 	pub account_id: Option<String>,
 	pub institution_id: Option<String>,
 	pub name: String,
-	/// The account kind it would be, as in an account's own `kind`.
+	/// The account kind it would be, as in an account's own `kind`. Empty
+	/// when its provider does not say, until the person does.
 	pub kind: String,
 	pub currency_code: String,
 	/// The bank's own figure, negative when owed, and when it was true.
@@ -117,6 +118,41 @@ impl Client {
 	pub async fn bank_feed_open(&self, token: &str, feed_id: &str) -> Result<BankFeed, Error> {
 		self.call("bankFeed", "open", &json!({"feedId":feed_id}), Some(token))
 			.await
+	}
+	/// Makes a new account of type `kind` for a bank account whose provider
+	/// does not say what it is.
+	pub async fn bank_feed_open_as(
+		&self,
+		token: &str,
+		feed_id: &str,
+		kind: &str,
+	) -> Result<BankFeed, Error> {
+		self.call(
+			"bankFeed",
+			"open",
+			&json!({"feedId":feed_id,"kind":kind}),
+			Some(token),
+		)
+		.await
+	}
+	/// Points a bank account at an account the person already has, once they
+	/// have confirmed that it may be updated. Its type is then that
+	/// account's. Without the confirmation [`Self::bank_feed_attach`] is
+	/// refused, with the reason `confirm`, for a provider that does not say
+	/// what each bank account is.
+	pub async fn bank_feed_attach_confirmed(
+		&self,
+		token: &str,
+		feed_id: &str,
+		account_id: &str,
+	) -> Result<BankFeed, Error> {
+		self.call(
+			"bankFeed",
+			"attach",
+			&json!({"feedId":feed_id,"accountId":account_id,"confirmed":true}),
+			Some(token),
+		)
+		.await
 	}
 	/// Stops a bank account from updating its account. What it added stays.
 	pub async fn bank_feed_unlink(&self, token: &str, feed_id: &str) -> Result<BankFeed, Error> {

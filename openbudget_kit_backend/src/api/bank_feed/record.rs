@@ -92,7 +92,9 @@ impl Intake {
 			)));
 		}
 		feed.name = seen.name.trim().into();
-		feed.kind = seen.kind.into();
+		if !seen.kind.is_empty() {
+			feed.kind = seen.kind.into();
+		}
 		feed.institution_id = seen.institution.or(feed.institution_id);
 		if seen.balance.is_some() {
 			feed.balance_minor = balance_minor;
