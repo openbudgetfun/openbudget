@@ -46,8 +46,8 @@ jobs:
               runner: macos-26,
               target: aarch64-apple-darwin,
               built: .leptoskit/macos/App.app,
-              app: OpenBudget.app,
-              command: OpenBudget.app/Contents/Helpers/openbudget,
+              app: desktop-package/OpenBudget.app,
+              command: desktop-package/OpenBudget.app/Contents/Helpers/openbudget,
             }
           - {
               name: Linux x86_64,
@@ -55,8 +55,8 @@ jobs:
               runner: ubuntu-24.04,
               target: x86_64-unknown-linux-musl,
               built: .leptoskit/linux/app,
-              app: bin/openbudget-app,
-              command: bin/openbudget,
+              app: desktop-package/bin/openbudget-app,
+              command: desktop-package/bin/openbudget,
             }
           - {
               name: Linux arm64,
@@ -64,8 +64,8 @@ jobs:
               runner: ubuntu-24.04-arm,
               target: aarch64-unknown-linux-musl,
               built: .leptoskit/linux/app,
-              app: bin/openbudget-app,
-              command: bin/openbudget,
+              app: desktop-package/bin/openbudget-app,
+              command: desktop-package/bin/openbudget,
             }
           - {
               name: Windows x86_64,
@@ -73,8 +73,8 @@ jobs:
               runner: windows-2025,
               target: x86_64-pc-windows-msvc,
               built: .leptoskit/windows/app,
-              app: OpenBudgetApp.exe,
-              command: openbudget.exe,
+              app: desktop-package/OpenBudgetApp.exe,
+              command: desktop-package/openbudget.exe,
             }
     defaults:
       run:
@@ -83,8 +83,8 @@ jobs:
       PLATFORM: ${{ matrix.platform }}
       TARGET: ${{ matrix.target }}
       BUILT: ${{ matrix.built }}
-      APP: desktop-package/${{ matrix.app }}
-      COMMAND: desktop-package/${{ matrix.command }}
+      APP: ${{ matrix.app }}
+      COMMAND: ${{ matrix.command }}
       CARGO_INCREMENTAL: "0"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
