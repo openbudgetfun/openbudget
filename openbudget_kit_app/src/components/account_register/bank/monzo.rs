@@ -208,7 +208,8 @@ fn content(
 	}
 }
 
-/// One numbered step, with everything it needs beneath its name.
+/// One numbered step, with everything it needs beneath its name. Text so
+/// large that it leaves no room beside the number goes under it.
 pub(super) fn step(
 	number: usize,
 	title: &'static str,
@@ -217,7 +218,7 @@ pub(super) fn step(
 	let (fill, ink) = crate::theme::MINT.badge();
 	View()
 		.role(leptoskit::native::Role::ListItem)
-		.class("min-w-0 flex-row items-start gap-3")
+		.class("min-w-0 flex-row flex-wrap items-start gap-3")
 		.child(
 			View()
 				.class("size-8 shrink-0 items-center justify-center rounded-[16px]")
@@ -230,7 +231,7 @@ pub(super) fn step(
 		)
 		.child(
 			View()
-				.class("min-w-0 flex-1 gap-2")
+				.class("min-w-0 shrink grow basis-[12rem] gap-2")
 				.child(Text(title).class("text-base font-bold"))
 				.children(parts),
 		)

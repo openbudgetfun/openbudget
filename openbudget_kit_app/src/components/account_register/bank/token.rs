@@ -784,11 +784,13 @@ fn actions(shown: Shown<'_>, connection: &Connection, company: &str) -> Element 
 					.class("flex-row flex-wrap gap-2")
 					.child(
 						calm::danger_action(En.bank_link_disconnect())
+							.class("max-w-full")
 							.unavailable(waits.clone())
 							.on_press(act(Act::Disconnect)),
 					)
 					.child(
 						calm::action(En.bank_link_keep())
+							.class("max-w-full")
 							.unavailable(waits)
 							.on_press(move || setup.update(|state| state.confirm = None)),
 					),
@@ -808,6 +810,7 @@ fn actions(shown: Shown<'_>, connection: &Connection, company: &str) -> Element 
 					} else {
 						En.bank_line_update()
 					})
+					.class("max-w-full")
 					.unavailable(waits.clone().or(spent))
 					.on_press(act(Act::Update))
 				})
@@ -816,12 +819,14 @@ fn actions(shown: Shown<'_>, connection: &Connection, company: &str) -> Element 
 		.children(
 			(connection.status == Status_::Ended && connection.mine && offered).then(|| {
 				calm::action(En.bank_token_renew())
+					.class("max-w-full")
 					.unavailable(waits.clone())
 					.on_press(move || open_form(setup, Form::Renew(renew.clone())))
 			}),
 		)
 		.children(may_end.then(|| {
 			calm::danger_action(En.bank_link_disconnect())
+				.class("max-w-full")
 				.unavailable(waits)
 				.on_press(move || setup.update(|state| state.confirm = Some(ask.clone())))
 		}))
@@ -851,7 +856,11 @@ fn place(shown: Shown<'_>, feed: &BankFeed, company: &str) -> Element {
 		let (ctx, feed) = (ctx.clone(), feed.clone());
 		move || banks.run(&ctx, feed.clone(), ask.clone())
 	};
-	let choice = |label: String| calm::action(label).class("self-start").unavailable(waits);
+	let choice = |label: String| {
+		calm::action(label)
+			.class("max-w-full self-start")
+			.unavailable(waits)
+	};
 	let holds = feed.balance_minor.map(|minor| {
 		let amount = budget_amount(minor, &feed.currency_code);
 		match feed.balance_at.as_deref() {
