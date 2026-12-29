@@ -50,6 +50,9 @@ pub(super) struct ServerFacts {
 	pub name: String,
 	pub title: String,
 	pub version: String,
+	/// The production `/mcp` URL people paste into an AI app. The setup guides
+	/// and plugin manifests take it from here too.
+	pub url: String,
 }
 
 #[derive(Deserialize)]
