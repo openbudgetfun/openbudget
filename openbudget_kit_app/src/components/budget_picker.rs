@@ -18,6 +18,8 @@ use crate::services::live::Update as LiveUpdate;
 use leptoskit_skribble::ink::tone_class;
 use openbudget_api::Entity;
 use openbudget_api::EntityKind;
+use openbudget_messages::En;
+use openbudget_messages::Messages;
 
 use crate::components::budget_navigation::books_available;
 use crate::components::budget_navigation::sign_out;
@@ -51,6 +53,18 @@ enum BudgetsState {
 	Ready(Vec<Entity>),
 }
 
+/// The steps for connecting Monzo, which `/banks/monzo` asks for.
+const MONZO: &str = "monzo";
+
+/// The budget a route comes from, and the screen it wants of the next one.
+fn wanted(route: Route) -> (Option<String>, Option<String>) {
+	match route {
+		Route::Budgets(route) => (route.from, route.to),
+		Route::ConnectMonzo(_) => (None, Some(MONZO.to_owned())),
+		_ => (None, None),
+	}
+}
+
 /// The screens a switch can keep, by the name the switcher passes.
 pub(crate) fn section_route(section: Option<&str>, budget: &Entity) -> Route {
 	let entity_id = budget.id.clone().unwrap_or_default();
@@ -62,6 +76,7 @@ pub(crate) fn section_route(section: Option<&str>, budget: &Entity) -> Route {
 		Some("taxes") => Tax { entity_id }.into(),
 		Some("books") if books_available(budget) => Books::new(entity_id).into(),
 		Some("more") => More { entity_id }.into(),
+		Some(MONZO) => Accounts::new(entity_id).with_sheet(MONZO).into(),
 		_ => Plan::new(entity_id).into(),
 	}
 }
@@ -221,9 +236,8 @@ fn load(
 				.filter(|budget| budget.kind == EntityKind::Individual);
 
 			if let (Some(budget), None) = (personal.next(), personal.next()) {
-				navigation.replace(Plan::new(
-					budget.id.clone().expect("listed budgets have IDs"),
-				));
+				let (_, section) = wanted(expected);
+				navigation.replace(section_route(section.as_deref(), budget));
 				return;
 			}
 		}
@@ -247,10 +261,7 @@ pub(crate) fn page(
 		load(initial, nav, state, open_single);
 		true
 	});
-	let (current, section) = match navigation.current() {
-		Route::Budgets(route) => (route.from, route.to),
-		_ => (None, None),
-	};
+	let (current, section) = wanted(navigation.current());
 
 	let new_budget = {
 		let navigation = navigation.clone();
@@ -284,7 +295,9 @@ pub(crate) fn page(
 						)),
 				)
 				.child(
-					Text(if section.is_some() {
+					Text(if section.as_deref() == Some(MONZO) {
+						En.monzo_choose_budget()
+					} else if section.is_some() {
 						"Choose a budget. You stay on the same screen."
 					} else {
 						"Choose a budget, or start a new one."

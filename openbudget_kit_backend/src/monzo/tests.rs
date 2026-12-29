@@ -62,6 +62,7 @@ macro_rules! every_scenario {
 			leaving_logs_out_even_when_monzo_is_down_at_first,
 			a_person_who_leaves_a_budget_takes_their_monzo,
 			the_schedule_reads_what_is_due,
+			one_press_updates_from_monzo_and_reconciles,
 		);
 	};
 }

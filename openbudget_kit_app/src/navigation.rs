@@ -397,6 +397,7 @@ mod later {
 				| Route::Create(_)
 				| Route::Connect(_)
 				| Route::Join(_)
+				| Route::ConnectMonzo(_)
 				| Route::SavedView(_) => Some(Self::Core),
 				Route::Reflect(_) => Some(Self::Reflect),
 				Route::Books(_)

@@ -1,6 +1,6 @@
 //! Links the operating system hands a native app: an invite to a shared
-//! budget, an AI app asking to connect, and the pages bank linking and
-//! checkout come back to.
+//! budget, an AI app asking to connect, and the pages bank linking, Monzo
+//! and checkout come back to.
 //!
 //! A link reaches the app from anywhere: a message, a web page, another app.
 //! So only this app's own scheme (`openbudget:`) and its own web origins are
@@ -10,6 +10,7 @@
 
 use crate::routes::Accounts;
 use crate::routes::Connect;
+use crate::routes::ConnectMonzo;
 use crate::routes::Join;
 use crate::routes::More;
 use crate::routes::Plans;
@@ -24,6 +25,9 @@ const MAX_LINK_BYTES: usize = 2048;
 /// The longest invite token or connection handle accepted. The server's are
 /// far shorter; anything longer is not one of them.
 const MAX_TOKEN_BYTES: usize = 256;
+
+/// The longest code Monzo's sign-in may come back with.
+const MAX_CODE_BYTES: usize = 1536;
 
 /// The longest budget id accepted (the server's are UUIDs).
 const MAX_ID_BYTES: usize = 64;
@@ -74,6 +78,19 @@ pub(crate) fn route_for(link: &str, origins: &[String]) -> Option<Route> {
 				request: Some(request.to_owned()),
 			})
 		}),
+		// The steps for connecting Monzo, or the way back from its sign-in.
+		// The server only takes the two from the person who started it.
+		["banks", "monzo"] if query.is_none_or(str::is_empty) => {
+			Some(Route::ConnectMonzo(ConnectMonzo::default()))
+		}
+		["banks", "monzo"] => {
+			let state = token(param(query, "state")?)?;
+			let code = word(param(query, "code")?, MAX_CODE_BYTES)?;
+			Some(Route::ConnectMonzo(ConnectMonzo {
+				code: Some(code.to_owned()),
+				state: Some(state.to_owned()),
+			}))
+		}
 		["budgets", entity, "accounts"] => {
 			let entity = id(entity)?;
 			(param(query, "sheet")? == BANK_RETURN)
@@ -190,8 +207,12 @@ fn param<'a>(query: Option<&'a str>, name: &str) -> Option<&'a str> {
 /// An invite token or connection handle: URL-safe characters only, so it
 /// needs no decoding and cannot carry a path or another parameter.
 fn token(value: &str) -> Option<&str> {
+	word(value, MAX_TOKEN_BYTES)
+}
+
+fn word(value: &str, longest: usize) -> Option<&str> {
 	(!value.is_empty()
-		&& value.len() <= MAX_TOKEN_BYTES
+		&& value.len() <= longest
 		&& value
 			.bytes()
 			.all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~')))

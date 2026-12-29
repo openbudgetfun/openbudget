@@ -1233,3 +1233,104 @@ pub(super) async fn the_schedule_reads_what_is_due(h: Home) {
 	ran(now + chrono::Duration::days(2)).await;
 	assert!(h.row(unfinished).await.is_none() && h.row(id).await.is_some());
 }
+
+pub(super) async fn one_press_updates_from_monzo_and_reconciles(h: Home) {
+	let listed = async |person: &Person| {
+		let banks = h
+			.route(person, "bankFeed", "banks", json!({"entityId": h.entity}))
+			.await
+			.unwrap();
+		assert_eq!(banks["banks"][0]["name"], "Monzo");
+		banks["banks"][0]["ways"].clone()
+	};
+	assert_eq!(listed(&h.me).await, json!(["monzo", "file"]));
+	let member = h.member("editor").await;
+	assert_eq!(
+		listed(&member).await,
+		json!(["file"]),
+		"the server does not name them"
+	);
+
+	let account = h.account(100_000, 10).await;
+	h.monzo.set(|bank| {
+		bank.says(paid("tx_old", 700, 100_000, "Employer"));
+		bank.says(paid("tx_bus", 1, -280, "TfL"));
+	});
+	let id = h.link(Some(&account)).await;
+	let feed = h.feeds().await.remove(0);
+	assert_eq!(
+		(&feed["link"], &feed["mine"]),
+		(&json!("working"), &json!(true))
+	);
+	assert!(feed["lastReadAt"].is_string());
+	let feed = json!({"feedId": feed["id"]});
+	let theirs = h
+		.route(&member, "bankFeed", "list", json!({"entityId": h.entity}))
+		.await
+		.unwrap();
+	assert_eq!(
+		theirs[0]["mine"], false,
+		"only the person who connected it can again"
+	);
+
+	// A payment made since is fetched by the same press, then all agree.
+	h.monzo.set(|bank| {
+		bank.says(paid("tx_lunch", 0, -700, "Pret"));
+		bank.says(with(
+			paid("tx_fuel", 0, -9_900, "Shell"),
+			json!({"settled": ""}),
+		));
+	});
+	h.does("bankFeed", "update", feed.clone()).await;
+	let check = h.does("bankFeed", "reconcile", feed.clone()).await;
+	assert_eq!(
+		(&check["agrees"], &check["bankMinor"]),
+		(&json!(true), &json!(100_000 - 280 - 700 - 9_900))
+	);
+	assert_eq!(
+		(&check["reconciledCount"], &check["pendingMinor"]),
+		(&json!(3), &json!(-9_900))
+	);
+
+	// An editor who cannot connect Monzo can still ask it for news.
+	h.route(&member, "bankFeed", "update", feed.clone())
+		.await
+		.unwrap();
+	let viewer = h.member("viewer").await;
+	for method in ["update", "reconcile"] {
+		assert_eq!(
+			h.route(&viewer, "bankFeed", method, feed.clone())
+				.await
+				.unwrap_err()
+				.code,
+			"ForbiddenException"
+		);
+	}
+
+	h.monzo
+		.set(|bank| (bank.access, bank.refresh) = (None, None));
+	assert_eq!(h.read(id).await, Read::Ended);
+	assert_eq!(
+		h.route(&h.me, "bankFeed", "update", feed.clone())
+			.await
+			.unwrap_err()
+			.code,
+		"ValidationException"
+	);
+	assert_eq!(h.feeds().await[0]["link"], "ended");
+	// What the bank last said can still be compared with.
+	assert_eq!(
+		h.does("bankFeed", "reconcile", feed.clone()).await["agrees"],
+		true
+	);
+
+	h.ok("disconnect", json!({"connectionId": id})).await;
+	assert_eq!(h.feeds().await[0]["link"], Value::Null);
+	assert_eq!(
+		h.route(&h.me, "bankFeed", "update", feed)
+			.await
+			.unwrap_err()
+			.code,
+		"ValidationException"
+	);
+}

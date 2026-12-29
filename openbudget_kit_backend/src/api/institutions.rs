@@ -1380,6 +1380,19 @@ pub async fn list_catalog(
 	db: &Db,
 	location_code: Option<&str>,
 ) -> Result<Vec<Institution>, ApiError> {
+	let ranked = catalog_for(db, location_code).await?;
+	Ok(ranked
+		.into_iter()
+		.map(|(institution, _)| institution)
+		.collect())
+}
+
+/// [`list_catalog`], with whether each institution is known to serve that
+/// location.
+pub(crate) async fn catalog_for(
+	db: &Db,
+	location_code: Option<&str>,
+) -> Result<Vec<(Institution, bool)>, ApiError> {
 	ensure_catalog_seeded(db).await?;
 
 	let normalized_location =
@@ -1447,7 +1460,13 @@ pub async fn list_catalog(
 		a.name.to_lowercase().cmp(&b.name.to_lowercase())
 	});
 
-	Ok(institutions)
+	Ok(institutions
+		.into_iter()
+		.map(|institution| {
+			let here = meta_by_institution_id.contains_key(&institution.id);
+			(institution, here)
+		})
+		.collect())
 }
 
 /// Resolves a Plaid institution ID or display name to a seeded institution id.

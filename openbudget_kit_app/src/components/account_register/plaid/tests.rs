@@ -42,19 +42,12 @@ async fn mount_banks(
 	remember_household(api);
 	let (mut tester, _) = mount(
 		api.session.clone(),
-		Accounts::new("home").with_sheet(if returning {
-			"bank-return"
-		} else {
-			"new-account"
-		}),
+		Accounts::new("home").with_sheet(if returning { "bank-return" } else { "banks" }),
 	);
 	resize(&mut tester, 390.0, 844.0);
 	let list = api.next().await;
 	assert_eq!(list.path, "account/list");
 	list.reply(json!([]));
-	if !returning {
-		press(&mut tester, &button(En.plaid_manage())).await;
-	}
 	wait_for(&mut tester, En.plaid_title()).await;
 	api.expect(
 		"plaid/configured",

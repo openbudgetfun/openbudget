@@ -1138,3 +1138,237 @@ pub(super) async fn coded_history_counts_for_tax(b: Book) {
 	);
 	assert_eq!(b.balance(&account).await, 20_000);
 }
+
+pub(super) async fn one_press_reconciles_an_account_its_bank_agrees_with(b: Book) {
+	let account = b.account("Everyday", Some((20_000, 30))).await;
+	let typed = b.typed(&account, 4, -400, "Pret").await;
+	let mut bank = Bank::holding(
+		20_000 - 400 - 1_250 - 700,
+		&[
+			("old", 60, -99, "Before"),
+			("lunch", 4, -400, "PRET A MANGER"),
+			("shop", 2, -1_250, "Tesco"),
+			("fuel", 0, -700, "Shell"),
+		],
+	);
+	bank.pending = vec!["fuel"];
+	let feed = b.link(&bank, &account).await["id"].clone();
+	let check = b.ok("bankFeed", "reconcile", json!({"feedId": feed})).await;
+	assert_eq!(
+		(
+			&check["agrees"],
+			&check["differenceMinor"],
+			&check["pendingMinor"],
+			&check["adjustmentMinor"]
+		),
+		(&json!(true), &json!(0), &json!(-700), &json!(0))
+	);
+	assert_eq!(
+		check["reconciledCount"], 3,
+		"the opening balance, the lunch they typed, and the shop"
+	);
+	assert_eq!(b.row("lunch").await.unwrap().id.to_string(), typed);
+	for name in ["lunch", "shop"] {
+		assert_eq!(b.row(name).await.unwrap().status, "reconciled", "{name}");
+	}
+	assert_eq!(
+		b.row("fuel").await.unwrap().status,
+		"uncleared",
+		"its amount can still change"
+	);
+	// It settles higher, and another payment is made the same day.
+	(bank.pending, bank.balance) = (vec![], Some(20_000 - 400 - 1_250 - 730 - 250));
+	bank.said.retain(|said| said.0 != "fuel");
+	bank.said
+		.extend([("fuel", 0, -730, "Shell"), ("coffee", 0, -250, "Cafe")]);
+	assert_eq!(
+		b.read(&bank).await.unwrap(),
+		0,
+		"nothing is held back by the reconciled day"
+	);
+	assert_eq!(b.balance(&account).await, bank.balance.unwrap());
+	let again = b.ok("bankFeed", "reconcile", json!({"feedId": feed})).await;
+	assert_eq!(
+		(&again["agrees"], &again["reconciledCount"]),
+		(&json!(true), &json!(2))
+	);
+	let nothing = b.ok("bankFeed", "reconcile", json!({"feedId": feed})).await;
+	assert_eq!(
+		(&nothing["agrees"], &nothing["reconciledCount"]),
+		(&json!(true), &json!(0))
+	);
+}
+
+pub(super) async fn a_difference_is_explained_and_never_made_up_without_asking(b: Book) {
+	let account = b.account("Everyday", Some((20_000, 30))).await;
+	b.typed(&account, 3, -999, "Market stall").await;
+	let mut bank = Bank::holding(
+		20_000 - 1_250 - 500,
+		&[("shop", 2, -1_250, "Tesco"), ("gone", 1, -500, "Cafe")],
+	);
+	let feed = b.link(&bank, &account).await["id"].clone();
+	let gone = b.row("gone").await.unwrap().id;
+	b.ok("transaction", "delete", json!({"transactionId": gone}))
+		.await;
+	let before = b.rows(&account).await.len();
+	let check = b.ok("bankFeed", "reconcile", json!({"feedId": feed})).await;
+	assert_eq!(
+		(&check["agrees"], &check["differenceMinor"]),
+		(&json!(false), &json!(499))
+	);
+	let gaps = check["gaps"]
+		.as_array()
+		.unwrap()
+		.iter()
+		.map(|g| {
+			(
+				g["kind"].as_str().unwrap(),
+				g["effectMinor"].as_i64().unwrap(),
+			)
+		})
+		.collect::<Vec<_>>();
+	assert_eq!(gaps, [("onlyHere", 999), ("leftOut", -500)]);
+	assert_eq!(
+		(&check["unexplainedMinor"], &check["more"]),
+		(&json!(0), &json!(0))
+	);
+	assert_eq!(
+		b.row("shop").await.unwrap().status,
+		"uncleared",
+		"nothing changes while they differ"
+	);
+	assert_eq!(b.rows(&account).await.len(), before);
+
+	// The person agreed to a figure that is no longer the difference.
+	let stale = b
+		.ok(
+			"bankFeed",
+			"reconcile",
+			json!({"feedId": feed, "adjustMinor": 500}),
+		)
+		.await;
+	assert_eq!(
+		(&stale["agrees"], b.rows(&account).await.len()),
+		(&json!(false), before)
+	);
+
+	// A difference nothing here accounts for is said to be that, and one
+	// thing that is all of it comes first.
+	bank.balance = Some(20_000 - 1_250 - 500 + 7);
+	b.read(&bank).await.unwrap();
+	let check = b.ok("bankFeed", "reconcile", json!({"feedId": feed})).await;
+	assert_eq!(
+		(&check["differenceMinor"], &check["unexplainedMinor"]),
+		(&json!(506), &json!(7))
+	);
+
+	let done = b
+		.ok(
+			"bankFeed",
+			"reconcile",
+			json!({"feedId": feed, "adjustMinor": 506}),
+		)
+		.await;
+	assert_eq!(
+		(&done["agrees"], &done["adjustmentMinor"]),
+		(&json!(true), &json!(506))
+	);
+	assert_eq!(b.balance(&account).await, bank.balance.unwrap());
+	assert_eq!(b.rows(&account).await.len(), before + 1);
+	assert_eq!(b.row("shop").await.unwrap().status, "reconciled");
+}
+
+pub(super) async fn a_bank_only_connects_by_itself_where_it_works_for_this_person(b: Book) {
+	let ways = |answer: &Value, name: &str| {
+		let banks = answer["banks"].as_array().unwrap();
+		banks
+			.iter()
+			.find(|bank| bank["name"] == name)
+			.map(|bank| bank["ways"].clone())
+	};
+	// This server has no bank set up, so every bank is a file.
+	let all = b
+		.ok("bankFeed", "banks", json!({"entityId": b.entity}))
+		.await;
+	let names = all["banks"]
+		.as_array()
+		.unwrap()
+		.iter()
+		.map(|bank| bank["name"].as_str().unwrap())
+		.collect::<Vec<_>>();
+	assert_eq!(
+		names[..3],
+		["Monzo", "Revolut", "Wise"],
+		"the most popular in the budget's country come first"
+	);
+	assert!(!names.contains(&"JPMorgan Chase"), "{names:?}");
+	assert_eq!(ways(&all, "Monzo"), Some(json!(["file"])));
+	assert_eq!(all["plaid"], false);
+	// A search reaches banks elsewhere, by name or address.
+	for query in ["chase", " CHASE.com "] {
+		let found = b
+			.ok(
+				"bankFeed",
+				"banks",
+				json!({"entityId": b.entity, "query": query}),
+			)
+			.await;
+		assert_eq!(
+			ways(&found, "JPMorgan Chase"),
+			Some(json!(["file"])),
+			"{query}"
+		);
+	}
+	let none = b
+		.ok(
+			"bankFeed",
+			"banks",
+			json!({"entityId": b.entity, "query": "no such bank"}),
+		)
+		.await;
+	assert_eq!(none["banks"], json!([]));
+
+	// Plaid is offered in the countries it is set up for, for the banks it
+	// is known to have.
+	let set_up = |countries: &'static str| {
+		BackendState::new_with_providers(
+			b.state.db.clone(),
+			"https://app.openbudget.test",
+			b"synthetic",
+			None,
+			move |name| match name {
+				"PLAID_CLIENT_ID" | "PLAID_SECRET" => Some("synthetic".into()),
+				"PLAID_TOKEN_ENCRYPTION_KEY" => {
+					Some("AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=".into())
+				}
+				"PLAID_COUNTRY_CODES" => Some(countries.into()),
+				_ => None,
+			},
+		)
+		.unwrap()
+	};
+	let mut entity = Entity::query()
+		.filter(|e| e.id.eq(b.entity))
+		.one(&b.state.db)
+		.await
+		.unwrap();
+	let list = async |state: &BackendState, entity: &Entity, query: &str| {
+		super::super::banks::banks(state, b.user, entity, query)
+			.await
+			.unwrap()
+	};
+	assert_eq!(list(&set_up("US"), &entity, "").await["plaid"], false);
+	entity.country_code = "US".into();
+	let here = list(&set_up("us,CA"), &entity, "").await;
+	assert_eq!(
+		(&here["plaid"], ways(&here, "JPMorgan Chase")),
+		(&json!(true), Some(json!(["plaid", "file"])))
+	);
+	assert_eq!(
+		ways(&here, "U.S. Bank"),
+		Some(json!(["file"])),
+		"Plaid's name for it is not known"
+	);
+	let away = list(&set_up("US"), &entity, "monzo").await;
+	assert_eq!(ways(&away, "Monzo"), Some(json!(["file"])));
+}

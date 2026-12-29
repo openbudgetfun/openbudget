@@ -374,6 +374,45 @@ impl Register {
 		Ok(true)
 	}
 
+	/// Clears `settled` on `account`, then reconciles it through `day` with
+	/// `target`, which comes from the bank's own balance. Only with
+	/// `adjust` may an entry be added to make up a difference. Answers how
+	/// many entries that locked.
+	pub(in crate::api) async fn reconcile_settled(
+		&mut self,
+		account: Bank,
+		settled: &[Tid],
+		day: Day,
+		target: i64,
+		adjust: bool,
+	) -> Result<i64> {
+		for chunk in settled.chunks(CHUNK) {
+			Transaction::update()
+				.filter(|t| {
+					t.id.in_list(chunk.to_vec())
+						& t.account_id.eq(account)
+						& t.status.eq("uncleared".to_owned())
+				})
+				.set(|t| t.status, "cleared".to_owned())
+				.run(&self.tx)
+				.await?;
+		}
+		let done = self
+			.reconcile(&json!({
+				"accountId": account,
+				"statementDate": day.date_naive().to_string(),
+				"statementBalanceMinor": target,
+				"createAdjustment": adjust,
+			}))
+			.await?;
+		if done["differenceMinor"] != 0 && !adjust {
+			return Err(ApiError::internal(
+				"A bank balance that agreed did not reconcile.",
+			));
+		}
+		Ok(done["reconciledCount"].as_i64().unwrap_or_default())
+	}
+
 	/// Takes the days that had no exchange rate, for the caller to ask for
 	/// once this register's transaction has ended.
 	pub(in crate::api) fn take_missing_rates(&mut self) -> Vec<Day> {

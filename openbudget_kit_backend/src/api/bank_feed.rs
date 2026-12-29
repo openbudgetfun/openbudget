@@ -14,6 +14,9 @@
 //! - [`settle`] adds the rest to the register and takes later changes.
 //! - [`links`] says which account a bank account feeds.
 //! - [`review`] is what only the person can decide.
+//! - [`compare`] reconciles an account with what its bank says it holds.
+//! - [`banks`] lists the banks there are, and [`health`] says how each
+//!   connection is doing.
 //!
 //! # Order of locks
 //!
@@ -21,6 +24,9 @@
 //! then whatever the provider locks for itself. So two syncs of one budget
 //! never run at once, and a sync never meets a register write half way.
 
+mod banks;
+mod compare;
+mod health;
 mod links;
 mod matching;
 mod record;
@@ -45,6 +51,7 @@ use openbudget_db::Institution;
 use openbudget_db::Transaction;
 use openbudget_db::Tx;
 use serde_json::Value;
+use serde_json::json;
 use uuid::Uuid;
 
 use super::budget::register::Register;
@@ -256,9 +263,25 @@ async fn call(state: &BackendState, user: User, method: &str, args: &Value) -> R
 		state
 			.require_entity(user, entity, RoleLevel::Viewer)
 			.await?;
-		return review::list(state, entity).await;
+		return review::list(state, user, entity).await;
 	}
-	if !matches!(method, "attach" | "open" | "unlink" | "waiting" | "resolve") {
+	if method == "banks" {
+		let entity = id::<Entity>(args, "entityId")?;
+		let (entity, _) = state
+			.require_entity(user, entity, RoleLevel::Viewer)
+			.await?;
+		return banks::banks(
+			state,
+			user,
+			&entity,
+			args["query"].as_str().unwrap_or_default(),
+		)
+		.await;
+	}
+	if !matches!(
+		method,
+		"attach" | "open" | "unlink" | "waiting" | "resolve" | "update" | "reconcile"
+	) {
 		return Err(ApiError::not_found(format!(
 			"Unknown endpoint: /bankFeed/{method}"
 		)));
@@ -286,13 +309,29 @@ async fn call(state: &BackendState, user: User, method: &str, args: &Value) -> R
 			.await?;
 		return review::waiting(state, user, entity, feed).await;
 	}
-	state
+	let (book, _) = state
 		.require_entity(user, entity, RoleLevel::Editor)
 		.await?;
+	if method == "update" {
+		if book.archived_at.is_some() {
+			return Err(invalid("An archived entity rejects imports"));
+		}
+		let row = BankFeed::query()
+			.filter(|f| f.id.eq(feed))
+			.one(&state.db)
+			.await?;
+		health::read_again(state, user, &row).await?;
+		return review::shown(state, user, feed).await;
+	}
 	let mut intake = Intake::begin(state, user, entity).await?;
 	let mut row = intake.feed(feed).await?;
 	if method != "unlink" {
 		intake.require_active()?;
+	}
+	if method == "reconcile" {
+		let check = intake.reconcile(&row, args["adjustMinor"].as_i64()).await?;
+		intake.finish(state).await?;
+		return Ok(json!(check));
 	}
 	match method {
 		"attach" => {
@@ -305,5 +344,5 @@ async fn call(state: &BackendState, user: User, method: &str, args: &Value) -> R
 		_ => intake.resolve(&row, args).await?,
 	}
 	intake.finish(state).await?;
-	review::shown(state, feed).await
+	review::shown(state, user, feed).await
 }

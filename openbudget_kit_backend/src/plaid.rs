@@ -135,6 +135,32 @@ pub async fn revoke_items(state: &BackendState, connections: &[PlaidConnection])
 	}
 }
 
+/// Whether Plaid is set up here for banks in `country`.
+pub(crate) fn covers(state: &BackendState, country: &str) -> bool {
+	Config::load(state).is_ok_and(|config| {
+		config
+			.countries
+			.iter()
+			.any(|c| c.eq_ignore_ascii_case(country))
+	})
+}
+
+/// Asks Plaid for anything new on the connection `id`.
+///
+/// # Errors
+///
+/// As the `syncConnection` route.
+pub(crate) async fn read_again(
+	state: &BackendState,
+	user: Id<AuthAccount>,
+	id: uuid::Uuid,
+) -> Result<(), ApiError> {
+	let args = json!({"connectionId": id});
+	handle(state, user, "syncConnection", WireFormat::Json, args, None)
+		.await
+		.map(drop)
+}
+
 /// Dispatches authenticated POST requests. Unknown connection ids and access
 /// refusals are resolved before any provider configuration or token lookup.
 pub async fn dispatch(

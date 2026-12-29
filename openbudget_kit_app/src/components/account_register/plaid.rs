@@ -137,12 +137,6 @@ pub(super) fn attention(ctx: &Context) -> Option<Element> {
 	)
 }
 
-pub(super) fn entry(ctx: &Context) -> Element {
-	let nav = ctx.navigation.clone();
-	let route = ctx.route.clone().with_sheet("banks");
-	calm::action(En.plaid_manage()).on_press(move || nav.navigate(route.clone()))
-}
-
 #[cfg(all(target_arch = "wasm32", feature = "web"))]
 fn storage() -> Option<web_sys::Storage> {
 	web_sys::window()?.session_storage().ok().flatten()

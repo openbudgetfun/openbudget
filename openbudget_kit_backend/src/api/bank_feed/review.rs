@@ -5,8 +5,9 @@ use std::collections::HashMap;
 
 use openbudget_api::BankFeed as Wire;
 use openbudget_api::BankFeedState as State;
-use serde_json::json;
 
+use super::health::Connection;
+use super::health::connections;
 use super::matching::POSSIBLE;
 use super::settle::MATCH;
 use super::settle::untied;
@@ -15,7 +16,7 @@ use super::*;
 /// The most waiting transactions shown at once, newest first.
 const SHOWN: u32 = 200;
 
-fn iso(at: Day) -> String {
+pub(super) fn iso(at: Day) -> String {
 	at.to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
 }
 
@@ -29,7 +30,7 @@ fn state_of(feed: &BankFeed) -> State {
 	}
 }
 
-fn wire(feed: BankFeed, to_review: i64, held: i64) -> Wire {
+fn wire(feed: BankFeed, to_review: i64, held: i64, connection: Option<&Connection>) -> Wire {
 	Wire {
 		state: state_of(&feed),
 		id: feed.id.to_string(),
@@ -46,6 +47,9 @@ fn wire(feed: BankFeed, to_review: i64, held: i64) -> Wire {
 		aside_minor: feed.aside_minor,
 		to_review,
 		held,
+		link: connection.map(|c| c.health),
+		mine: connection.is_some_and(|c| c.mine),
+		last_read_at: connection.and_then(|c| c.read_at).map(iso),
 	}
 }
 
@@ -76,31 +80,32 @@ async fn waits(
 }
 
 /// Every bank account of the budget `entity`, oldest first.
-pub(super) async fn list(state: &BackendState, entity: Id<Entity>) -> Result<Value> {
+pub(super) async fn list(state: &BackendState, user: User, entity: Id<Entity>) -> Result<Value> {
 	let feeds = BankFeed::query()
 		.filter(|f| f.entity_id.eq(entity))
 		.order_by(|f| f.created_at.asc())
 		.order_by(|f| f.id.asc())
 		.all(&state.db)
 		.await?;
-	let mut waits = if feeds.is_empty() {
-		Default::default()
-	} else {
-		waits(state, entity).await?
-	};
+	if feeds.is_empty() {
+		return Ok(json!([]));
+	}
+	let connections = connections(state, user, entity).await?;
+	let mut waits = waits(state, entity).await?;
 	Ok(json!(
 		feeds
 			.into_iter()
 			.map(|feed| {
 				let (review, held) = waits.remove(&feed.id).unwrap_or_default();
-				wire(feed, review, held)
+				let connection = feed.connection_id.and_then(|id| connections.get(&id));
+				wire(feed, review, held, connection)
 			})
 			.collect::<Vec<_>>()
 	))
 }
 
 /// One bank account, as [`list`] shows it.
-pub(super) async fn shown(state: &BackendState, id: Id<BankFeed>) -> Result<Value> {
+pub(super) async fn shown(state: &BackendState, user: User, id: Id<BankFeed>) -> Result<Value> {
 	let feed = BankFeed::query()
 		.filter(|f| f.id.eq(id))
 		.first(&state.db)
@@ -110,7 +115,9 @@ pub(super) async fn shown(state: &BackendState, id: Id<BankFeed>) -> Result<Valu
 		.await?
 		.remove(&id)
 		.unwrap_or_default();
-	Ok(json!(wire(feed, review, held)))
+	let connections = connections(state, user, feed.entity_id).await?;
+	let connection = feed.connection_id.and_then(|id| connections.get(&id));
+	Ok(json!(wire(feed, review, held, connection)))
 }
 
 /// The bank transactions of `feed` that wait, each with the person's
