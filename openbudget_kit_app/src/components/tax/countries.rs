@@ -169,7 +169,7 @@ fn chosen(
 		.child(Icon::Check.draw("size-5 shrink-0", BALLPOINT))
 		.child(
 			View()
-				.class("min-w-0 flex-1 flex-row flex-wrap items-baseline gap-x-2")
+				.class("min-w-0 flex-1 flex-row flex-wrap items-center gap-x-2")
 				.child(Text(name.clone()).class("text-base font-semibold"))
 				.children(main.then(|| {
 					Text(En.tax_where_main())

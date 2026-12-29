@@ -13,6 +13,8 @@ pub(crate) mod location;
 mod suggest;
 use openbudget_messages::Messages;
 use openbudget_messages::En;
+use openbudget_money::Sign;
+use openbudget_money::evaluate_input;
 use openbudget_money::parse_money_input;
 use openbudget_api::AccountBalanceSource;
 use openbudget_api::AccountKind;
@@ -533,7 +535,8 @@ impl SetupDraft {
 		if self.balance.trim().is_empty() {
 			return Err("Type the balance, for example 2400.");
 		}
-		let minor = parse_money_input(&self.balance, decimals, true)
+		let minor = evaluate_input(&self.balance, decimals, Sign::Signed, 0)
+			.ok()
 			.filter(|minor| minor.unsigned_abs() <= openbudget_money::MAX_SAFE_MINOR as u64)
 			.ok_or("That isn’t an amount. Type digits, for example 2400 or 2400.50.")?;
 		if minor == 0 {

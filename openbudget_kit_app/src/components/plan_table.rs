@@ -165,19 +165,140 @@ impl Selection {
 	}
 }
 
-// The column widths that make up the table's minimum in `widths`: a fixed
-// category column, a target column that takes what is left but never less
-// than 15rem, and money columns wide enough for "−£12,345.67".
+// The category column gives way before an amount does: its name is the one
+// cell that may be cut short.
 const NAME: &str =
-	"min-w-0 flex-1 min-[900px]:flex-none min-[900px]:w-[12.5rem] min-[1920px]:w-[15.5rem]";
-const PROGRESS: &str =
-	"min-w-0 w-full min-[900px]:w-auto min-[900px]:flex-1 min-[900px]:min-w-[15rem]";
-const TARGET: &str = "hidden min-[1600px]:flex min-[1600px]:w-[7rem] min-[1600px]:pl-3";
+	"min-w-0 flex-1 min-[900px]:flex-initial min-[900px]:w-[12.5rem] min-[900px]:min-w-[7rem] min-[1920px]:w-[15.5rem]";
 const DESKTOP: &str = "hidden min-[900px]:flex";
-const MONEY_COLUMN: &str =
-	"min-w-0 shrink-0 min-[900px]:w-[6.5rem] min-[900px]:pl-3 min-[1920px]:w-[7.5rem]";
 const ROW: &str =
 	"min-h-10 flex-row items-center px-3 min-[900px]:min-h-[2.3125rem] min-[900px]:flex-nowrap";
+
+/// The classes of the columns beside the category, sized for one month: each
+/// money column is as wide as its longest amount, whatever its currency and
+/// digits, and the target column takes what is left. Every row is laid out
+/// on its own, so the widths come from the amounts and are the same in all of
+/// them; an amount wider than its estimate still widens its own cell and
+/// never reaches the next.
+struct Columns {
+	progress: String,
+	/// The target's own amount on a wide window, when anything has one.
+	target: Option<String>,
+	assigned: String,
+	/// The assigned column while an amount is typed into it: it keeps its
+	/// width whatever the field and its hints hold.
+	assigned_editor: String,
+	activity: String,
+	available: String,
+}
+
+impl Columns {
+	/// The room a money column has before its amounts ask for more, and what
+	/// the three of them may take before each keeps only what it needs.
+	const MONEY: f32 = 6.5;
+	const MONEY_ROOM: f32 = 20.5;
+	/// The least a money column takes: its heading.
+	const HEADING: f32 = 5.0;
+	/// The row inside its padding at the narrowest table, less a category
+	/// that has given up 2.5rem of its name: the target column keeps its full
+	/// width until then.
+	const BESIDE_CATEGORY: f32 = 36.5;
+	/// The gap before a figure and the room after it: `pl-3` and `pr-1`.
+	const FIGURE_SPACE: f32 = 1.0;
+	/// The gap before a highlight, `pl-5`: its ink reaches 0.375rem past it.
+	const HIGHLIGHT_GAP: f32 = 1.25;
+
+	fn new(
+		month: &BudgetMonth,
+		rows: &[&EnvelopeMonth],
+		totals: impl Iterator<Item = (i64, i64, i64)>,
+		marks: &[(String, String)],
+	) -> Self {
+		let currency = &month.currency_code;
+		let figure = |minor: i64| Self::FIGURE_SPACE + amount_width(&budget_amount(minor, currency));
+		let (mut assigned, mut activity, mut available) = (0.0_f32, 0.0_f32, 0.0_f32);
+		for (allocated, spent, left) in totals {
+			assigned = assigned.max(figure(allocated));
+			activity = activity.max(activity_width(spent, currency) + Self::FIGURE_SPACE);
+			available = available.max(figure(left) + 0.5);
+		}
+		let mut target = None::<f32>;
+		for row in rows {
+			assigned = assigned.max(figure(row.allocated_minor));
+			activity = activity.max(activity_width(row.activity_minor, currency) + Self::FIGURE_SPACE);
+			let marked = marks
+				.iter()
+				.any(|(id, _)| row.envelope.id.as_ref() == Some(id));
+			available = available.max(
+				Self::HIGHLIGHT_GAP
+					+ calm::MARKER_SPACE
+					+ amount_width(&budget_amount(row.available_minor, currency))
+					+ if marked { 1.0 } else { 0.0 },
+			);
+			if let Some(goal) = &row.goal {
+				target = Some(target.unwrap_or(7.0).max(figure(goal.amount_minor)));
+			}
+		}
+		// Quarter steps, so a digit more or less seldom moves a column.
+		let step = |width: f32| (width * 4.0).ceil() / 4.0;
+		let needed = [assigned, activity, available].map(|width| step(width.max(Self::HEADING)));
+		let roomy = needed.map(|width| width.max(Self::MONEY));
+		let money = if roomy.iter().sum::<f32>() <= Self::MONEY_ROOM {
+			roomy
+		} else {
+			needed
+		};
+		let progress = (Self::BESIDE_CATEGORY - money.iter().sum::<f32>()).clamp(6.0, 14.0);
+		let least = |width: f32, gap: &str| {
+			format!(
+				"min-w-0 shrink-0 min-[900px]:min-w-[{width}rem] min-[900px]:{gap} min-[1920px]:min-w-[{}rem]",
+				width.max(7.5)
+			)
+		};
+		let assigned = least(money[0], "pl-3");
+		Self {
+			progress: format!(
+				"min-w-0 w-full min-[900px]:w-auto min-[900px]:flex-1 min-[900px]:min-w-[{progress}rem]"
+			),
+			target: target.map(|width| {
+				format!(
+					"hidden shrink-0 min-[1600px]:flex min-[1600px]:min-w-[{}rem] min-[1600px]:pl-3",
+					step(width)
+				)
+			}),
+			assigned_editor: format!(
+				"{assigned} min-[900px]:w-[{}rem] min-[1920px]:w-[{}rem]",
+				money[0],
+				money[0].max(7.5)
+			),
+			assigned,
+			activity: least(money[1], "pl-3"),
+			available: least(money[2], "pl-5"),
+		}
+	}
+}
+
+/// How wide `amount` is in rem as a table figure, never less than it draws.
+/// The figure face gives every digit and nearly every symbol 0.6 of the text
+/// size; a character it lacks is given a whole one.
+fn amount_width(amount: &str) -> f32 {
+	const TEXT: f32 = 0.875;
+	amount
+		.chars()
+		.map(|letter| match letter {
+			',' | '.' | '\'' | '\u{2019}' | ' ' | '\u{a0}' | '\u{202f}' => 0.35,
+			'W' => 0.95,
+			'M' | 'm' => 0.85,
+			'A'..='Z' => 0.66,
+			'\0'..='\x7f' | '£' | '€' | '¥' | '₦' | '₹' | '₩' | '₫' | '₺' | '₴' | '₽' | '₱' | '฿' | '−' | '•' => 0.61,
+			_ => 1.0,
+		})
+		.sum::<f32>()
+		* TEXT
+}
+
+fn activity_width(minor: i64, currency: &str) -> f32 {
+	amount_width(&activity_text(minor, currency))
+}
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) enum Filter {
@@ -402,20 +523,25 @@ pub(crate) fn add_chip(label: &str) -> Element {
 		)
 }
 
-fn header(has_targets: bool) -> Element {
+/// The column headings. When the page scrolls as one they stick under its
+/// top bar while the categories pass beneath, on a solid ground so nothing
+/// shows through; with a list of their own they sit above it.
+fn header(columns: &Columns, sticks: bool) -> Element {
 	View()
+		.test_id("plan-columns")
 		.class("hidden shrink-0 min-[900px]:flex")
+		.class(if sticks { "sticky top-0 z-10" } else { "" })
 		.class(BG_MIST)
 		.child(
 			View()
 				.role(Role::Row)
 				.class(ROW)
 				.child(column("Category", NAME, false))
-				.child(column("This month's target", PROGRESS, false).class("min-[900px]:pl-2"))
-				.children(has_targets.then(|| column("Target", TARGET, true)))
-				.child(column("Assigned", MONEY_COLUMN, true))
-				.child(column("Activity", MONEY_COLUMN, true))
-				.child(column("Available", MONEY_COLUMN, true)),
+				.child(column("This month's target", &columns.progress, false).class("min-[900px]:pl-2"))
+				.children(columns.target.as_ref().map(|class| column("Target", class, true)))
+				.child(column("Assigned", &columns.assigned, true))
+				.child(column("Activity", &columns.activity, true))
+				.child(column("Available", &columns.available, true)),
 		)
 		.child(calm::rule(Rule::Light))
 }
@@ -432,15 +558,22 @@ fn figure(minor: i64, currency: &str) -> Element {
 /// A category's activity without a minus sign: spending is the plain
 /// figure, and money coming back in, such as a refund, is "+" in green.
 fn activity_figure(minor: i64, currency: &str) -> Element {
+	calm::one_line(
+		activity_text(minor, currency),
+		Line::Body,
+		&format!(
+			"text-end pr-1 {FIGURES}{}",
+			if minor > 0 { format!(" {TEXT_FUNDED_PEN}") } else { String::new() }
+		),
+	)
+	.class("items-end")
+}
+
+fn activity_text(minor: i64, currency: &str) -> String {
 	if minor > 0 {
-		calm::one_line(
-			format!("+{}", budget_amount(minor, currency)),
-			Line::Body,
-			&format!("text-end pr-1 {FIGURES} {TEXT_FUNDED_PEN}"),
-		)
-		.class("items-end")
+		format!("+{}", budget_amount(minor, currency))
 	} else {
-		figure(minor.saturating_neg(), currency)
+		budget_amount(minor.saturating_neg(), currency)
 	}
 }
 
@@ -524,11 +657,10 @@ fn progress(row: &EnvelopeMonth, currency: &str, class: &str, mark: Option<&str>
 			.class("hidden flex-row items-center justify-end min-[900px]:flex min-[900px]:justify-start gap-1.5 min-[900px]:pl-2")
 			.child(View().test_id(test_id).aria_hidden(true).class("size-0"))
 			.child(
-				calm::one_line(words, Line::Small, &format!("text-start {pen_class}"))
-					.test_id("plan-status"),
+				status_words(words, &format!("text-start {pen_class}")).test_id("plan-status"),
 			);
 	}
-	let visual = bar(row).test_id(test_id).class("min-w-12 flex-1");
+	let visual = bar(row).test_id(test_id).class("min-w-12 min-[900px]:min-w-6 flex-1");
 	View()
 		.role(Role::Cell)
 		.test_id("plan-cell-target")
@@ -536,9 +668,8 @@ fn progress(row: &EnvelopeMonth, currency: &str, class: &str, mark: Option<&str>
 		.class("flex-row items-center justify-between gap-3 min-[900px]:gap-2 min-[900px]:pl-2")
 		.child(visual)
 		.child(
-			calm::one_line(
+			status_words(
 				words,
-				Line::Small,
 				&format!(
 					"text-end min-[900px]:text-start {pen_class}{}",
 					if mark.is_some() { " font-bold" } else { "" }
@@ -549,8 +680,18 @@ fn progress(row: &EnvelopeMonth, currency: &str, class: &str, mark: Option<&str>
 			} else {
 				"plan-status"
 			})
-			.class("w-auto max-w-[60%] shrink-0 items-end min-[900px]:w-[11.5rem] min-[900px]:max-w-none min-[900px]:items-start"),
+			.class("w-auto max-w-[60%] shrink-0 items-end min-[900px]:shrink min-[900px]:w-[11.5rem] min-[900px]:max-w-none min-[900px]:items-start"),
 		)
+}
+
+/// What a category needs, in words. They name amounts, so where the room runs
+/// out they take a second line and are never cut.
+fn status_words(words: String, style: &str) -> Element {
+	View().class("min-w-0").child(
+		Text(words)
+			.class("max-w-full text-[0.8125rem] leading-4")
+			.class(style),
+	)
 }
 
 /// Whether the category's money all went on what it was for this month.
@@ -703,7 +844,7 @@ fn inner_control(
 fn category(
 	row: &EnvelopeMonth,
 	month: &BudgetMonth,
-	has_targets: bool,
+	columns: &Columns,
 	selection: &Selection,
 	order: &Arc<[EnvelopeMonth]>,
 	money: &Money,
@@ -970,16 +1111,23 @@ fn category(
 					.child(Icon::Check.draw("size-4", FUNDED_PEN))
 					.child(Text("Paid").class("text-sm font-bold").class(TEXT_FUNDED_PEN))
 			}))
-			.child(View().class("shrink-0 justify-center").test_id("plan-phone-available").child(category_marker()))
+			.child(View().class("shrink-0 justify-center pl-1.5").test_id("plan-phone-available").child(category_marker()))
 			.children(menu(false)))
 		.child(View().role(Role::Cell).test_id("plan-cell-name").class(NAME).class("hidden min-[900px]:flex flex-row items-center gap-1.5").child(selector("min-w-0 flex-1", "max-[900px]:hidden", true)).children(menu(true)))
-		.child(progress(row, currency, PROGRESS, mark).class(if settled { "max-[900px]:hidden" } else { "" }))
-		.children(has_targets.then(|| cell(TARGET, row.goal.as_ref().map(|goal| figure(goal.amount_minor, currency)))))
-		.child(cell(MONEY_COLUMN, Some(assigned)).class(DESKTOP))
-		.child(cell(MONEY_COLUMN, Some(activity_figure(row.activity_minor, currency))).class(DESKTOP))
-		.child(cell(MONEY_COLUMN, Some(
+		.child(progress(row, currency, &columns.progress, mark).class(if settled { "max-[900px]:hidden" } else { "" }))
+		.children(columns.target.as_ref().map(|class| cell(class, row.goal.as_ref().map(|goal| figure(goal.amount_minor, currency)))))
+		.child(cell(
+			if id.as_deref().is_some_and(|id| money.is_editing(id)) {
+				&columns.assigned_editor
+			} else {
+				&columns.assigned
+			},
+			Some(assigned),
+		).class(DESKTOP))
+		.child(cell(&columns.activity, Some(activity_figure(row.activity_minor, currency))).class(DESKTOP).test_id("plan-cell-activity"))
+		.child(cell(&columns.available, Some(
 			View().class("w-full flex-row items-center justify-end").child(category_marker())
-		)).class(DESKTOP));
+		)).class(DESKTOP).test_id("plan-cell-available"));
 	if let Some(id) = id.clone() {
 		let select = selection.clone();
 		content = content.on_press(move || select.open(&id));
@@ -1022,7 +1170,9 @@ fn pending(marker: Element, seed: i64) -> Element {
 }
 
 /// The Plan's table. `marks` are the words a note on Jot draws beside the
-/// categories its move would change, by category id.
+/// categories its move would change, by category id. The table takes its full
+/// height in the page's scroller, where its headings stick; with `own_list`
+/// its rows scroll in a list of their own under headings that stay above it.
 pub(crate) fn table(
 	month: &BudgetMonth,
 	filter: Filter,
@@ -1030,10 +1180,10 @@ pub(crate) fn table(
 	selection: &Selection,
 	money: &Money,
 	marks: &[(String, String)],
+	own_list: bool,
 ) -> Element {
 	let currency = &month.currency_code;
 	let visible_rows: Vec<&EnvelopeMonth> = rows(month).collect();
-	let has_targets = visible_rows.iter().any(|row| row.goal.is_some());
 	// On a phone, while a move on Jot's note is drawn, the table keeps only
 	// the categories it changes, whatever the filter, so every one of them
 	// shows above the note's half sheet. Groups' totals would count only
@@ -1086,6 +1236,7 @@ pub(crate) fn table(
 			}
 		}
 	}
+	let columns = Columns::new(month, &visible_rows, group_totals.values().copied(), marks);
 	let order: Arc<[EnvelopeMonth]> = Arc::from(order_vec);
 	let focused = selection
 		.focused
@@ -1194,16 +1345,16 @@ pub(crate) fn table(
 								.child(toggle.class("flex-1"))
 								.children(make_menu(true).map(|el| el.class(DESKTOP))),
 						)
-						.child(View().role(Role::Cell).class(PROGRESS).class(DESKTOP))
-						.children(has_targets.then(|| cell(TARGET, None)))
+						.child(View().role(Role::Cell).class(columns.progress.as_str()).class(DESKTOP))
+						.children(columns.target.as_ref().map(|class| cell(class, None)))
 						.child(
-							cell(MONEY_COLUMN, Some(figure(allocated, currency))).class(DESKTOP),
+							cell(&columns.assigned, Some(figure(allocated, currency))).class(DESKTOP),
 						)
 						.child(
-							cell(MONEY_COLUMN, Some(activity_figure(activity, currency)))
+							cell(&columns.activity, Some(activity_figure(activity, currency)))
 								.class(DESKTOP),
 						)
-						.child(cell(MONEY_COLUMN, Some(figure(available, currency))))
+						.child(cell(&columns.available, Some(figure(available, currency))))
 						.children(make_menu(false).map(|el| el.class("min-[900px]:hidden"))),
 				)
 				.child(calm::rule(Rule::Light));
@@ -1227,7 +1378,7 @@ pub(crate) fn table(
 				line.child(category(
 					row,
 					month,
-					has_targets,
+					&columns,
 					selection,
 					&order,
 					money,
@@ -1245,21 +1396,27 @@ pub(crate) fn table(
 			}));
 		}
 	}
-	View()
+	let rows = if !any_matching && filter != Filter::All {
+		calm::empty("No categories match this filter.", None).class("p-3")
+	} else {
+		groups
+	};
+	let table = View()
 		.role(Role::Table)
 		.aria_label("Categories")
-		.class("min-h-0 min-w-0 flex-1")
-		.child(header(has_targets))
-		.child(
+		.child(header(&columns, !own_list));
+	if own_list {
+		table.class("min-h-0 min-w-0 flex-1").child(
 			ScrollView()
 				.test_id("plan-list")
 				.class("min-h-0 flex-1")
-				.child(if !any_matching && filter != Filter::All {
-					calm::empty("No categories match this filter.", None).class("p-3")
-				} else {
-					groups
-				}),
+				.child(rows),
 		)
+	} else {
+		table
+			.class("min-w-0 shrink-0")
+			.child(View().test_id("plan-list").child(rows))
+	}
 }
 
 pub(crate) fn pencil() -> Element {
@@ -1293,4 +1450,60 @@ pub(crate) fn pencil() -> Element {
 				)
 				.child(pencil_mark(line, "h-3 w-full"))
 		}))
+}
+
+#[cfg(test)]
+mod tests {
+	use leptoskit::native::NativeProps;
+	use leptoskit::yoga::Dimension;
+	use leptoskit::yoga::PositionType;
+	use leptoskit::yoga::Style;
+
+	use super::*;
+
+	/// The headings stick to the top of the page's scroller, above the rows
+	/// and on a ground that hides them.
+	#[test]
+	fn the_headings_stick_over_the_categories_on_a_solid_ground() {
+		let columns = Columns {
+			progress: String::new(),
+			target: None,
+			assigned: String::new(),
+			assigned_editor: String::new(),
+			activity: String::new(),
+			available: String::new(),
+		};
+		for dark in [false, true] {
+			let context = leptoskit::native::StyleContext {
+				viewport: leptoskit::yoga::Size::new(1440.0, 900.0),
+				dark,
+				..Default::default()
+			};
+			let resolve = |sticks| {
+				let (mut style, mut props) = (Style::default(), NativeProps::default());
+				header(&columns, sticks)
+					.classes()
+					.apply(&mut style, &mut props, &context);
+				(style, props)
+			};
+			let (style, props) = resolve(true);
+			assert_eq!(style.position, PositionType::Sticky);
+			assert_eq!(style.inset.top, Dimension::Points(0.0));
+			assert!(style.z_index > Some(0));
+			assert_eq!(props.background.unwrap().alpha(), 255);
+			// Above a list of its own the headings have nothing to stick to.
+			assert_eq!(resolve(false).0.position, PositionType::Relative);
+		}
+	}
+
+	/// The estimate is never narrower than the figure face draws, measured at
+	/// 100 units to the text size in a browser.
+	#[test]
+	fn an_amounts_estimated_width_covers_what_it_draws() {
+		for (amount, drawn) in [("£1,000.00", 490.0), ("£12,345,678.90", 765.0)] {
+			let width = amount_width(amount);
+			let drawn = drawn / 100.0 * 0.875;
+			assert!(width >= drawn && width < drawn * 1.05, "{amount}: {width} for {drawn}");
+		}
+	}
 }

@@ -30,8 +30,8 @@ fn credentials() -> Value {
 fn entity(id: &str, name: &str) -> Value {
 	json!({
 		"id": id, "name": name, "ownerId":"user", "kind":"individual",
-		"countryCode":"GB", "baseCurrencyCode":"GBP", "timeZone":"Europe/London",
-		"accountingMode":"envelope", "fiscalYearEndMonth":12, "fiscalYearEndDay":31,
+		"countryCode":"GB", "taxCountryCode":"GB", "baseCurrencyCode":"GBP",
+		"timeZone":"Europe/London", "accountingMode":"envelope", "fiscalYearEndMonth":12, "fiscalYearEndDay":31,
 		"includeInNetWorth":true, "sortOrder":0, "createdAt":"now", "updatedAt":"now"
 	})
 }
@@ -432,6 +432,12 @@ async fn resting_routes_keep_actions_quiet() {
 			vec![
 				ok("entity/get", json!({"entityId":"company"}), company.clone()),
 				ok("tax/getProfile", json!({"entityId":"company"}), Value::Null),
+				ok(
+					"entity/listTaxCountries",
+					json!({"entityId":"company"}),
+					json!({"entity":company, "countries":[{"id":"gb", "countryCode":"GB",
+						"basis":null, "startsOn":null, "endsOn":null, "isMain":true}]}),
+				),
 			],
 		),
 		(
@@ -1117,12 +1123,13 @@ async fn first_run_sets_up_a_budget_with_an_account_and_categories() {
 				navigation.current().href().as_str(),
 				"/entities/create?step=money"
 			);
-			for key in ["2", "4", "0", "0"] {
+			for key in ["2", "3", "0", "0", "Plus", "1", "0", "0"] {
 				tester.tap(&button(key)).unwrap();
 			}
 			tester
-				.get(&Finder::label("Balance right now £2400"))
+				.get(&Finder::label("Balance right now £2300 + 100"))
 				.unwrap();
+			tester.get_by_text("= £2,400.00").unwrap();
 			tester.tap(&button("Continue")).unwrap();
 			wait_for_address(&mut tester, &navigation, "/entities/create?step=categories").await;
 
@@ -1130,7 +1137,7 @@ async fn first_run_sets_up_a_budget_with_an_account_and_categories() {
 			tester.tap(&button("Back to money")).unwrap();
 			wait_for_address(&mut tester, &navigation, "/entities/create?step=money").await;
 			tester
-				.get(&Finder::label("Balance right now £2400"))
+				.get(&Finder::label("Balance right now £2400.00"))
 				.unwrap();
 			tester.tap(&button("Continue")).unwrap();
 			wait_for_address(&mut tester, &navigation, "/entities/create?step=categories").await;
@@ -1998,8 +2005,11 @@ async fn plan_typing_sends_a_delta_and_undo_reverses_only_that_delta() {
 			assert!(edit_menu().is_empty(), "nothing to undo or redo yet");
 			tester.tap(&before).unwrap();
 			tester
-				.enter_text(&Finder::test_id("plan-assigned-editor"), "250")
+				.enter_text(&Finder::test_id("plan-assigned-editor"), "+100/2")
 				.unwrap();
+			// What the sum comes to takes the hint's line.
+			let hint = tester.get(&Finder::test_id("plan-assigned-hint")).unwrap();
+			assert_eq!(hint.props.text.as_deref(), Some("= £250.00"));
 			tester.tap(&button("Save")).unwrap();
 			wait_for(&mut tester, &button("Undo")).await;
 			tester
@@ -2124,6 +2134,15 @@ async fn plan_phone_types_the_assigned_amount_on_the_keypad() {
 			}
 			tester
 				.get(&Finder::aria_role(Role::TextBox, "Assigned amount £250"))
+				.unwrap();
+			for key in ["Minus", "5", "0", "Plus", "5", "0"] {
+				tester.tap(&button(key)).unwrap();
+			}
+			tester
+				.get(&Finder::aria_role(
+					Role::TextBox,
+					"Assigned amount £250 − 50 + 50",
+				))
 				.unwrap();
 			let keypad = tester.get(&Finder::test_id("amount-keypad")).unwrap().frame;
 			assert!(keypad.y + keypad.height <= 844.0, "{keypad:?}");
@@ -2816,8 +2835,8 @@ async fn plan_category_address_closes_before_leaving_and_docks_when_resized() {
 			let category = Finder::test_id("plan-category-groceries");
 			wait_for(&mut tester, &category).await;
 			let banner = tester.get(&Finder::test_id("plan-banner")).unwrap().frame;
-			let list = tester.get(&Finder::test_id("plan-list")).unwrap().frame;
-			assert!(banner.y + banner.height < list.y + 0.5);
+			let page = tester.get(&Finder::test_id("plan-scroll")).unwrap().frame;
+			assert!(banner.y + banner.height < page.y + 0.5);
 			tester.tap(&category).unwrap();
 			assert!(tester.describe().contains("Loading recent activity"));
 			wait_for_tree_text(&mut tester, "Market groceries").await;

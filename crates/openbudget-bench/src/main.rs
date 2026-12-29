@@ -607,7 +607,7 @@ async fn run_benchmarks(
 	let db = openbudget_db::open_in_memory().await.unwrap();
 	let state = BackendState::new(
 		db.clone(),
-		"https://app.openbudget.app",
+		"https://openbudget.fun",
 		b"bench-signing-key",
 		None,
 	)

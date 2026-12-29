@@ -140,7 +140,8 @@ pub(crate) fn configure(month: &BudgetMonth, money: &Money) {
 #[wasm_bindgen(inline_js = r#"
 let options, held, drag, frame, announcement;
 const token = '[data-testid="plan-drag-token"]';
-const list = '[data-testid="plan-list"]';
+const page = '[data-testid="plan-scroll"]';
+const columns = '[data-testid="plan-columns"]';
 const rowSelector = '[data-testid^="plan-row-"]';
 const barSelector = '[data-testid^="plan-bar-"]';
 const marker = '[data-testid="plan-ready"] [data-testid^="money-"]';
@@ -155,7 +156,7 @@ export function configure_plan_drag(scope, enabled, ready, decimals, currency, r
 		announcement = document.createElement('div');
 		announcement.setAttribute('aria-live','polite');
 		announcement.setAttribute('data-testid','plan-drag-announcement');
-		Object.assign(announcement.style,{position:'absolute',width:'1px',height:'1px',overflow:'hidden'});
+		Object.assign(announcement.style,{position:'absolute',top:'0',width:'1px',height:'1px',overflow:'hidden'});
 		document.body.append(announcement);
 	}
 	const signature = JSON.stringify([scope, enabled, ready, rows]);
@@ -216,13 +217,17 @@ function hit() {
 
 function paint(now) {
 	if (!drag) return;
-	const pane = document.querySelector(list);
+	const pane = document.querySelector(page);
 	if (!pane) return finish(false);
 	const bounds = pane.getBoundingClientRect();
+	// Headings stuck at the top cover the rows there, so the edge that
+	// scrolls up is measured from below them.
+	const head = pane.querySelector(columns)?.getBoundingClientRect();
+	const top = head?.height && head.top <= bounds.top+1 ? Math.max(bounds.top, head.bottom) : bounds.top;
 	const edge = drag.touch ? 44 : 56;
 	let dir = 0;
 	if (drag.x >= bounds.left && drag.x <= bounds.right) {
-		if (drag.y >= bounds.top && drag.y < bounds.top+edge) dir = -1;
+		if (drag.y >= bounds.top && drag.y < top+edge) dir = -1;
 		else if (drag.y <= bounds.bottom && drag.y > bounds.bottom-edge) dir = 1;
 	}
 	if (dir !== drag.edgeDir) { drag.edgeSince = now; drag.edgeDir = dir; }
@@ -358,6 +363,16 @@ document.addEventListener('keydown', event => {
 document.addEventListener('contextmenu', event => {
 	if (drag?.touch) event.preventDefault();
 },true);
+// The month and its banner stay above the page's scroller, so a wheel over
+// them is passed on to it: it moves the page wherever the pointer is.
+document.addEventListener('wheel', event => {
+	if (event.defaultPrevented || event.ctrlKey || event.shiftKey || !event.deltaY) return;
+	const pane = event.target.closest?.('[data-testid="plan-content"]')?.querySelector(page);
+	if (!pane || pane.contains(event.target)) return;
+	const unit = [1, 16, pane.clientHeight][event.deltaMode];
+	pane.scrollBy({top:event.deltaY*unit, behavior:'instant'});
+	event.preventDefault();
+},{passive:false});
 "#)]
 extern "C" {
 	fn configure_plan_drag(
