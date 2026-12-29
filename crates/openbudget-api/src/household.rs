@@ -56,6 +56,38 @@ pub struct UpdateEntity<'a> {
 	/// Refused once the book has a transaction.
 	#[serde(skip_serializing_if = "Option::is_none")]
 	pub base_currency_code: Option<&'a str>,
+	/// An ISO alpha-2 country OpenBudget serves. Refused with a
+	/// [`CountryProblem`] while something saved depends on the old one.
+	#[serde(skip_serializing_if = "Option::is_none")]
+	pub country_code: Option<&'a str>,
+}
+
+/// Why a book keeps its country.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CountryProblem {
+	/// OpenBudget does not have that country.
+	NotServed,
+	/// A tax profile is saved for the old country.
+	TaxProfile,
+	/// The chart of accounts, journals or invoices follow the old country.
+	Books,
+	/// A linked book would be in another country.
+	LinkedBudget,
+	/// Envelopes or entries use the old country's tax categories.
+	TaxCategories,
+}
+
+impl CountryProblem {
+	pub(crate) fn recognize(reason: &str) -> Option<Self> {
+		Some(match reason {
+			"countryNotServed" => Self::NotServed,
+			"countryTaxProfile" => Self::TaxProfile,
+			"countryBooks" => Self::Books,
+			"countryLinkedBudget" => Self::LinkedBudget,
+			"countryTaxCategories" => Self::TaxCategories,
+			_ => return None,
+		})
+	}
 }
 
 impl Client {

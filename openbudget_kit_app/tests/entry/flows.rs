@@ -30,8 +30,8 @@ fn credentials() -> Value {
 fn entity(id: &str, name: &str) -> Value {
 	json!({
 		"id": id, "name": name, "ownerId":"user", "kind":"individual",
-		"countryCode":"GB", "baseCurrencyCode":"GBP", "timeZone":"Europe/London",
-		"accountingMode":"envelope", "fiscalYearEndMonth":12, "fiscalYearEndDay":31,
+		"countryCode":"GB", "taxCountryCode":"GB", "baseCurrencyCode":"GBP",
+		"timeZone":"Europe/London", "accountingMode":"envelope", "fiscalYearEndMonth":12, "fiscalYearEndDay":31,
 		"includeInNetWorth":true, "sortOrder":0, "createdAt":"now", "updatedAt":"now"
 	})
 }
@@ -432,6 +432,12 @@ async fn resting_routes_keep_actions_quiet() {
 			vec![
 				ok("entity/get", json!({"entityId":"company"}), company.clone()),
 				ok("tax/getProfile", json!({"entityId":"company"}), Value::Null),
+				ok(
+					"entity/listTaxCountries",
+					json!({"entityId":"company"}),
+					json!({"entity":company, "countries":[{"id":"gb", "countryCode":"GB",
+						"basis":null, "startsOn":null, "endsOn":null, "isMain":true}]}),
+				),
 			],
 		),
 		(
@@ -987,7 +993,7 @@ fn create_budget_in(name: &str, currency: &str) -> (&'static str, Value, &'stati
 		json!({
 			"name":name, "kind":"individual", "countryCode":"GB", "baseCurrencyCode":currency,
 			"timeZone":"Europe/London", "fiscalYearEndMonth":4, "fiscalYearEndDay":5,
-			"linkedPersonalEntityId":null
+			"linkedPersonalEntityId":null, "taxCountries":[{"countryCode":"GB"}]
 		}),
 		entity("home", name),
 	)
@@ -1086,11 +1092,17 @@ async fn first_run_sets_up_a_budget_with_an_account_and_categories() {
 				))
 				.unwrap();
 			// The option shows its symbol; its spoken name stays the full name.
+			// The tax question comes first, so a phone this size scrolls to the
+			// last of the currencies.
+			tall_phone(&mut tester);
 			tester.get_by_text("GBP (£)").unwrap();
 			tester.get_by_text("CAD (CA$)").unwrap();
 			tester
 				.get_by_text("Your totals show in this currency. Each account can have its own.")
 				.unwrap();
+			crate::test_api::resize(&mut tester, 390.0, 844.0);
+			// Nothing is chosen for them; the browser's country is one tap away.
+			tester.tap(&button("United Kingdom")).unwrap();
 			tester.tap(&button("Continue")).unwrap();
 			wait_for_address(&mut tester, &navigation, "/entities/create?step=money").await;
 			tester
@@ -1205,6 +1217,7 @@ async fn first_run_to_money(
 	if let Some(main) = main {
 		tester.tap(&Finder::aria_role(Role::Radio, main)).unwrap();
 	}
+	tester.tap(&button("United Kingdom")).unwrap();
 	tester.tap(&button("Continue")).unwrap();
 	wait_for_address(&mut tester, navigation, "/entities/create?step=money").await;
 	tall_phone(&mut tester);
@@ -1352,6 +1365,7 @@ async fn first_run_stops_at_a_failure_and_creates_only_the_rest() {
 			let mut tester = mount(navigation.clone(), session);
 			log_in(&mut tester);
 			wait_for(&mut tester, &button("Continue")).await;
+			tester.tap(&button("United Kingdom")).unwrap();
 			tester.tap(&button("Continue")).unwrap();
 			wait_for_address(&mut tester, &navigation, "/entities/create?step=money").await;
 			tall_phone(&mut tester);

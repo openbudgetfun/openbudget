@@ -47,8 +47,14 @@ currency codes, and UTC `Timestamp` columns.
   `imagined_scenario`
 - `notice` (UK parking PCNs, private parking charges, speeding notices, late fees
   with conservative deadline schedules and savings tracking)
-- `tax_profile` (per-entity jurisdiction configuration for GB, US, DE, NG, and
-  universal entities)
+- `tax_country` (where a budget pays tax, one row for each stay in a country's
+  tax system: the country, `resident` or `liable` once the person has said
+  which, and optional first and last days). The main one is the budget's own
+  `country_code`. Until someone has said, `entity.tax_country_known` is false
+  and there are no rows: read `Entity::tax_country()`, never `country_code`,
+  for anything that names a country's tax
+- `tax_profile` (a budget's tax answers for one country, unique by budget and
+  country code)
 
 ### Double-Entry Ledger, Invoicing & Storage (`crates/openbudget-db/src/ledger.rs`)
 

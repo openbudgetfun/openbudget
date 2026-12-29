@@ -30,6 +30,7 @@ fn mount_control(api: &Fixture, target: Target, country: &str, owner: &str) -> W
 	let session = api.session.clone();
 	let mut entity = studio();
 	entity["countryCode"] = json!(country);
+	entity["taxCountryCode"] = json!(country);
 	entity["ownerId"] = json!(owner);
 	session.remember_entities([serde_json::from_value(entity).unwrap()]);
 	let nav = Navigation::new(Route::Tax(Tax {

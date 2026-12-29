@@ -636,6 +636,7 @@ async fn run_benchmarks(
 		linked_personal_entity_id: None,
 		sort_order: 0,
 		archived_at: None,
+		tax_country_known: true,
 	}
 	.insert(&db)
 	.await
@@ -893,6 +894,7 @@ async fn run_benchmarks(
 		linked_personal_entity_id: None,
 		sort_order: 1,
 		archived_at: None,
+		tax_country_known: true,
 	}
 	.insert(&db)
 	.await

@@ -59,6 +59,7 @@ async fn household() -> (Client, String, String) {
 				fiscal_year_end_month: None,
 				fiscal_year_end_day: None,
 				linked_personal_entity_id: None,
+				tax_countries: &[],
 			},
 		)
 		.await

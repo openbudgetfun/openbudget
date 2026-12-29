@@ -19,7 +19,6 @@ use openbudget_core::tax::model::EntityKind;
 use openbudget_core::tax::model::TaxCategory;
 use openbudget_core::tax::model::TaxCategoryKind;
 use openbudget_core::tax::model::TaxEntry;
-use openbudget_core::tax::model::TaxJurisdiction;
 use openbudget_core::tax::model::utc_date;
 use openbudget_core::tax::pack::TaxRulePack;
 use openbudget_core::tax::universal::universal_categories_for;
@@ -38,6 +37,7 @@ use super::entity_id;
 use super::entity_kind;
 use super::entity_today;
 use super::fx;
+use super::jurisdiction_of;
 use super::lines;
 use super::optional_start_year;
 use super::report::day;
@@ -110,7 +110,7 @@ async fn build(
 		.await?
 		.ok_or_else(|| ApiError::not_found("Budget not found."))?;
 	let kind = entity_kind(&entity)?;
-	let pack = TaxJurisdiction::from_country_code(&entity.country_code).map(|j| env.pack(j));
+	let pack = jurisdiction_of(&entity).map(|j| env.pack(j));
 	let currency_code = match &pack {
 		Some(pack) => pack.jurisdiction().currency_code().to_owned(),
 		None => entity.base_currency_code.clone(),
@@ -161,7 +161,7 @@ async fn build(
 		None => built.entries,
 	};
 	let wallets = wallet_views(tx, &entity, &period).await?;
-	let view = to_view(
+	let mut view = to_view(
 		&entity,
 		kind,
 		&entries,
@@ -173,6 +173,7 @@ async fn build(
 		notes.into_values().collect(),
 		wallets,
 	)?;
+	super::note_other_countries(tx, &entity, &mut view).await?;
 	Ok(Ok(Computation {
 		view,
 		period,
@@ -184,7 +185,8 @@ async fn build(
 }
 
 /// The pack's tax year, else the country's individual year, else the
-/// entity's fiscal year.
+/// entity's fiscal year, which is all there is until someone has said which
+/// country.
 pub(super) fn resolve_period(
 	entity: &Entity,
 	kind: EntityKind,
@@ -209,7 +211,7 @@ pub(super) fn resolve_period(
 	let individual = if kind == EntityKind::Company {
 		None
 	} else {
-		country(&entity.country_code).and_then(|c| c.individual_tax_year)
+		entity.tax_country().and_then(country).and_then(|c| c.individual_tax_year)
 	};
 	if let Some(year) = individual {
 		let resolved = start_year.unwrap_or_else(|| year_containing(now, year));
@@ -483,12 +485,13 @@ fn to_view(
 		.transpose()?;
 	let rules_verified_on = match (&rule_set, pack) {
 		(Some(set), _) => Some(set.verified_on),
-		(None, _) => country(&entity.country_code).and_then(|c| c.verified_on_date()),
+		(None, _) => entity.tax_country().and_then(country).and_then(|c| c.verified_on_date()),
 	};
 	Ok(json!({
 		"entityId": entity.id.to_string(),
 		"entityKind": kind.name(),
-		"countryCode": entity.country_code.to_uppercase(),
+		// Empty until someone has said: released apps read a string.
+		"countryCode": entity.tax_country().unwrap_or_default().to_uppercase(),
 		"currencyCode": currency_code,
 		"startYear": period.start_year,
 		"yearLabel": period.label,

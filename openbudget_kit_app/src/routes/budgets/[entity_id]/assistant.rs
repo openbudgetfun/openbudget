@@ -117,6 +117,7 @@ fn empty_arc_slice<T>() -> Arc<[T]> {
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct EntityMeta {
 	currency: String,
+	/// The main tax country; empty until someone has said.
 	country: String,
 }
 
@@ -544,7 +545,7 @@ fn refresh(page: Guide) {
 		let entity_info = entities
 			.ok()
 			.and_then(|items| items.into_iter().find(|e| e.id.as_deref() == Some(&entity)))
-			.map(|e| (e.base_currency_code, e.country_code));
+			.map(|e| (e.base_currency_code, e.tax_country_code.unwrap_or_default()));
 		let loaded = batch(|| {
 			let Some((currency, country)) = entity_info else {
 				page.entity_meta.try_set(None);
