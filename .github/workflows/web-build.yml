@@ -52,15 +52,15 @@ jobs:
         id: web
         run: |
           git diff --exit-code -- Cargo.lock
-          mkdir web
-          cp -r dist web/dist
-          cp -L target/debug/openbudget_kit web/openbudget_kit
-          du -sh web/* | tee -a "$GITHUB_STEP_SUMMARY"
+          mkdir "$RUNNER_TEMP/web"
+          cp -r dist "$RUNNER_TEMP/web"
+          cp -L target/debug/openbudget_kit "$RUNNER_TEMP/web"
+          du -sh "$RUNNER_TEMP"/web/* | tee -a "$GITHUB_STEP_SUMMARY"
           echo "name=web-$(git rev-parse --short=8 HEAD)" >>"$GITHUB_OUTPUT"
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: ${{ steps.web.outputs.name }}
-          path: web
+          path: ${{ runner.temp }}/web
           if-no-files-found: error
           retention-days: 3
