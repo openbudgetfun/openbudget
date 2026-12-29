@@ -43,32 +43,47 @@ jobs:
               name: macOS arm64,
               platform: macos,
               runner: macos-26,
-              app: .leptoskit/macos/App.app,
+              target: aarch64-apple-darwin,
+              built: .leptoskit/macos/App.app,
+              app: desktop-package/OpenBudget.app,
+              command: desktop-package/OpenBudget.app/Contents/Helpers/openbudget,
             }
           - {
               name: Linux x86_64,
               platform: linux,
               runner: ubuntu-24.04,
-              app: .leptoskit/linux/app,
+              target: x86_64-unknown-linux-musl,
+              built: .leptoskit/linux/app,
+              app: desktop-package/bin/openbudget-app,
+              command: desktop-package/bin/openbudget,
             }
           - {
               name: Linux arm64,
               platform: linux,
               runner: ubuntu-24.04-arm,
-              app: .leptoskit/linux/app,
+              target: aarch64-unknown-linux-musl,
+              built: .leptoskit/linux/app,
+              app: desktop-package/bin/openbudget-app,
+              command: desktop-package/bin/openbudget,
             }
           - {
               name: Windows x86_64,
               platform: windows,
               runner: windows-2025,
-              app: .leptoskit/windows/app,
+              target: x86_64-pc-windows-msvc,
+              built: .leptoskit/windows/app,
+              app: desktop-package/OpenBudgetApp.exe,
+              command: desktop-package/openbudget.exe,
             }
     defaults:
       run:
         shell: bash
     env:
       PLATFORM: ${{ matrix.platform }}
+      TARGET: ${{ matrix.target }}
+      BUILT: ${{ matrix.built }}
       APP: ${{ matrix.app }}
+      COMMAND: ${{ matrix.command }}
       CARGO_INCREMENTAL: "0"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -81,7 +96,7 @@ jobs:
         id: built
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ${{ matrix.app }}
+          path: ${{ matrix.built }}
           key: desktop-${{ matrix.runner }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'rust-toolchain.toml', 'leptoskit.toml', 'assets/**', 'brand/**', 'crates/**', 'openbudget_kit_app/**', format('{0}/**', matrix.platform), 'tools/desktop/install-lk.sh') }}
 
       - name: install the Linux libraries
@@ -111,15 +126,52 @@ jobs:
         if: steps.built.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ${{ matrix.app }}
+          path: ${{ matrix.built }}
           key: ${{ steps.built.outputs.cache-primary-key }}
+
+      - name: look for a command built from the same sources
+        id: command
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: desktop-command
+          key: desktop-command-${{ matrix.target }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'rust-toolchain.toml', 'crates/cli/**', 'crates/money/**') }}
+
+      # As `cli-build` builds the one that is downloaded on its own.
+      - name: build the command
+        if: steps.command.outputs.cache-hit != 'true'
+        env:
+          CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: -C target-feature=+crt-static
+        run: |
+          if [[ $PLATFORM == linux ]]; then
+            sudo apt-get install --yes --no-install-recommends musl-tools
+          fi
+          rustup show active-toolchain || rustup toolchain install
+          rustup target add "$TARGET"
+          cargo build --locked --release -p openbudget-cli --bin openbudget --target "$TARGET"
+          mkdir desktop-command
+          cp "target/$TARGET/release/openbudget$([[ $PLATFORM == windows ]] && echo .exe)" desktop-command/openbudget
+
+      - name: keep the command for the next run
+        if: steps.command.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: desktop-command
+          key: ${{ steps.command.outputs.cache-primary-key }}
+
+      - name: put the command inside the app
+        run: |
+          bash tools/desktop/package.sh "$PLATFORM" "$BUILT" desktop-command/openbudget desktop-package
+          release="$(sed -n '/^\[package\]/,/^\[/s/^version = "\(.*\)"/\1/p' Cargo.toml)"
+          reported="$("$COMMAND" --version | tr -d '\r')"
+          echo "The command in the app reports: $reported"
+          [[ $reported == "openbudget $release" ]]
 
       - name: measure the app
         run: |
           {
             echo '```'
-            du -sh "$APP"
-            find "$APP" -type f -size +100k -exec ls -l {} + | awk '{ print $5, $NF }' | sort -rn
+            du -sh desktop-package
+            find desktop-package -type f -size +100k -exec ls -l {} + | awk '{ print $5, $NF }' | sort -rn
             echo '```'
           } | tee -a "$GITHUB_STEP_SUMMARY"
 
