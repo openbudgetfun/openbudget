@@ -1460,6 +1460,7 @@ async fn tax_details_fit_the_pane_beside_the_longest_descriptions() {
 					"/transaction/list".into(),
 					json!({"items":[spent],"nextCursor":null}),
 				);
+				linked.insert("/entity/get".into(), entity("budget", "Household"));
 				// The longest of Germany's descriptions, then the longest of any country's.
 				linked.insert("/tax/listCategories".into(), json!([
 					{"code":"de.ind.arbeitszimmer","label":"Häusliches Arbeitszimmer","kind":"expense",
