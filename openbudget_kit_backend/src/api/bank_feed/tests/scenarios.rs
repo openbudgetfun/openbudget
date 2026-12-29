@@ -221,6 +221,7 @@ fn without_history(mut value: Value) -> Value {
 		match value {
 			Value::Object(map) => {
 				map.remove("historyMinor");
+				map.remove("historyIncomeMinor");
 				map.values_mut().for_each(strip);
 			}
 			Value::Array(list) => list.iter_mut().for_each(strip),
@@ -347,6 +348,14 @@ pub(super) async fn two_years_of_history_change_no_balance_and_no_plan(b: Book) 
 		.find(|g| g["name"] == "Groceries")
 		.expect("history is spending");
 	let plan = b.plan(month).await;
+	let came_in: i64 = said
+		.iter()
+		.filter(|s| s.2 > 0 && b.date(s.1)[..7].replace('-', "") == month.to_string())
+		.map(|s| s.2)
+		.sum();
+	assert!(came_in > 0);
+	assert_eq!(plan["summary"]["historyIncomeMinor"], came_in);
+	assert_eq!(plan["summary"]["incomeMinor"], 0);
 	let row = plan["envelopes"]
 		.as_array()
 		.unwrap()
