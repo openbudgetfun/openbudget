@@ -133,10 +133,12 @@ pub struct Settings {
 	pub servers: BTreeMap<String, ServerSettings>,
 }
 
-/// The folder everything above lives in.
+/// The folders everything above lives in.
 #[derive(Clone)]
 pub struct Store {
 	folder: PathBuf,
+	/// Where `credentials.json` goes. The same folder, except on Windows.
+	secrets: PathBuf,
 }
 
 /// Held while anything in the folder changes; released when dropped.
@@ -145,24 +147,35 @@ pub struct Lock {
 }
 
 impl Store {
-	/// `~/.config/openbudget`, or `%APPDATA%\openbudget` on Windows.
+	/// `~/.config/openbudget`, or `%APPDATA%\openbudget` on Windows. Some
+	/// networks copy that Windows folder to a server, so sign-ins go in
+	/// `%LOCALAPPDATA%\openbudget`, which stays on the computer.
 	pub fn open() -> Result<Self> {
-		let base = if cfg!(windows) {
-			absolute("APPDATA")
+		let folders = if cfg!(windows) {
+			absolute("APPDATA").zip(absolute("LOCALAPPDATA"))
 		} else {
 			absolute("XDG_CONFIG_HOME")
 				.or_else(|| std::env::home_dir().map(|home| home.join(".config")))
+				.map(|base| (base.clone(), base))
 		};
-		base.map(|base| Self {
-			folder: base.join("openbudget"),
-		})
-		.ok_or_else(|| {
-			Error::failed("Could not find your home folder.").next("Set HOME and try again.")
-		})
+		folders
+			.map(|(settings, secrets)| Self {
+				folder: settings.join("openbudget"),
+				secrets: secrets.join("openbudget"),
+			})
+			.ok_or_else(|| {
+				Error::failed("Could not find the folder for your settings.").next(
+					if cfg!(windows) {
+						"Set APPDATA and LOCALAPPDATA and try again."
+					} else {
+						"Set HOME and try again."
+					},
+				)
+			})
 	}
 
 	pub fn credentials_file(&self) -> PathBuf {
-		self.folder.join("credentials.json")
+		self.secrets.join("credentials.json")
 	}
 
 	fn settings_file(&self) -> PathBuf {
@@ -173,6 +186,7 @@ impl Store {
 	pub fn lock(&self) -> Result<Lock> {
 		let failed = |error| unusable(&self.folder, &error);
 		create_private_folder(&self.folder).map_err(failed)?;
+		create_private_folder(&self.secrets).map_err(|error| unusable(&self.secrets, &error))?;
 		let file = File::options()
 			.create(true)
 			.truncate(false)
@@ -370,7 +384,7 @@ fn create_private_folder(path: &Path) -> io::Result<()> {
 	}
 }
 
-/// `%APPDATA%` is already the owner's alone.
+/// Both Windows folders are already the owner's alone.
 #[cfg(not(unix))]
 fn create_private_folder(path: &Path) -> io::Result<()> {
 	fs::create_dir_all(path)

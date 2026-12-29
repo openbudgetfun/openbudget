@@ -13,7 +13,7 @@ pub enum Kind {
 	SignIn = 3,
 	/// The sign-in may not do this.
 	Level = 4,
-	/// The server did not answer.
+	/// The server could not be reached, or its answer was lost.
 	Unreachable = 5,
 }
 
@@ -23,6 +23,8 @@ pub struct Error {
 	pub kind: Kind,
 	pub message: String,
 	pub next: Option<String>,
+	/// The request may have arrived, and only the answer is missing.
+	pub lost: bool,
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
@@ -33,6 +35,7 @@ impl Error {
 			kind,
 			message: message.into(),
 			next: None,
+			lost: false,
 		}
 	}
 
@@ -46,6 +49,23 @@ impl Error {
 
 	pub fn sign_in(message: impl Into<String>) -> Self {
 		Self::new(Kind::SignIn, message).next("Run `openbudget login` to sign in.")
+	}
+
+	/// Marks whether the server may have done what was asked.
+	pub fn lost(mut self, lost: bool) -> Self {
+		self.lost = lost;
+		self
+	}
+
+	/// For a request that changes data: when the answer is lost, says what may
+	/// have happened and how to look, because trying again could do it twice.
+	pub fn if_lost(mut self, happened: &str, look: &str) -> Self {
+		if self.lost {
+			self.kind = Kind::Unreachable;
+			self.message = format!("{} {happened}", self.message);
+			self.next = Some(look.to_owned());
+		}
+		self
 	}
 
 	/// Says what to do about it.

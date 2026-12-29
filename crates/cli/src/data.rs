@@ -12,6 +12,7 @@ use crate::auth::Session;
 use crate::error::Error;
 use crate::error::Kind;
 use crate::error::Result;
+use crate::mcp::only_reads;
 use crate::mcp::raise;
 use crate::store::Budget;
 use crate::store::Level;
@@ -458,7 +459,14 @@ pub fn add(
 	if let Some(note) = new.note {
 		arguments["memo"] = json!(note);
 	}
-	let created = session.call("create_transaction", &arguments)?;
+	let created = session
+		.call("create_transaction", &arguments)
+		.map_err(|error| {
+			error.if_lost(
+				"The transaction may have been added.",
+				"Look with `openbudget transactions` before you add it again.",
+			)
+		})?;
 	if as_json {
 		print_json(&created);
 		return Ok(());
@@ -574,7 +582,21 @@ pub fn call(session: &Session, name: &str, arguments: &str) -> Result<()> {
 				clean(name)
 			))
 		})?;
-	print_json(&session.call(name, &arguments)?);
+	let reads = session
+		.tools()?
+		.iter()
+		.any(|tool| tool["name"] == name && only_reads(tool));
+	let answer = session.call(name, &arguments).map_err(|error| {
+		if reads {
+			error
+		} else {
+			error.if_lost(
+				&format!("`{}` may have made its change.", clean(name)),
+				"Look at your budget, such as with `openbudget transactions`, before you run it again.",
+			)
+		}
+	})?;
+	print_json(&answer);
 	Ok(())
 }
 

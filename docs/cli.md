@@ -44,8 +44,8 @@ access token is only forgotten here: revoke it in OpenBudget.
 
 It goes in the system's keychain: Keychain on macOS, the Secret Service on
 Linux or the Credential Manager on Windows. Where there is none, it goes in
-`credentials.json`, in `~/.config/openbudget` (`%APPDATA%\openbudget` on
-Windows), which only you can read. `login` and `status` say which. Set
+`credentials.json`, in `~/.config/openbudget` (`%LOCALAPPDATA%\openbudget` on
+Windows, which stays on that computer), which only you can read. `login` and `status` say which. Set
 `OPENBUDGET_CREDENTIAL_STORE=file` to use the file anyway.
 
 A sign-in is sent only to the server that gave it, never over plain `http`
@@ -116,13 +116,20 @@ transaction, so below Full control `add` stops and says how to raise the level.
 `-1250` in GBP is £12.50 out. Tables have colour only on a terminal, and never
 when `NO_COLOR` is set.
 
-| Exit code | Meaning                                     |
-| --------- | ------------------------------------------- |
-| 0         | Done                                        |
-| 1         | It could not be done, or the server refused |
-| 2         | The command was written wrong               |
-| 3         | You need to sign in                         |
-| 4         | Your sign-in's level is too low             |
-| 5         | The server could not be reached             |
+| Exit code | Meaning                                                 |
+| --------- | ------------------------------------------------------- |
+| 0         | Done                                                    |
+| 1         | It could not be done, or the server refused             |
+| 2         | The command was written wrong                           |
+| 3         | You need to sign in                                     |
+| 4         | Your sign-in's level is too low                         |
+| 5         | The server could not be reached, or its answer was lost |
+
+**Do not simply run `add` again after exit code 5.** When the connection drops
+after the request was sent, the server may have added the transaction without
+being able to say so, and running it again would add it twice. The message says
+when that is possible. Look first, such as with `openbudget transactions --json`.
+The same goes for `call` with a tool that changes data. Commands that only read
+are safe to run again.
 
 `openbudget --version` prints the OpenBudget release it came from.

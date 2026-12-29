@@ -152,7 +152,7 @@ impl Server {
 			.into_owned();
 		let shown = self.rpc("/agentOAuth/describeRequest", &json!({ "handle": handle }));
 		assert_eq!(shown["clientName"], "OpenBudget command line");
-		assert_eq!(shown["redirectHost"], "127.0.0.1");
+		assert_eq!(shown["loopbackOnly"], true);
 		let answer = match level {
 			Some(level) => self.rpc(
 				"/agentOAuth/approveRequest",
@@ -219,6 +219,7 @@ impl Home {
 			.env("HOME", self.folder.path())
 			.env("USERPROFILE", self.folder.path())
 			.env("APPDATA", self.path("AppData"))
+			.env("LOCALAPPDATA", self.path("LocalAppData"))
 			.env("PATH", self.path("bin"))
 			.env("OPENBUDGET_SERVER", &self.server)
 			// The keychain is this computer's own, so tests keep out of it.
@@ -290,7 +291,11 @@ impl Home {
 	}
 
 	fn credentials_file(&self) -> PathBuf {
-		self.settings_folder().join("credentials.json")
+		if cfg!(windows) {
+			self.path("LocalAppData/openbudget/credentials.json")
+		} else {
+			self.settings_folder().join("credentials.json")
+		}
 	}
 
 	/// The stored sign-in for the server.
@@ -881,6 +886,141 @@ fn a_token_never_leaves_for_another_address() {
 		.run_with_input(&["login", "--token-stdin"], "obk_synthetic");
 	assert_eq!(ran.code, 2);
 	assert!(ran.err.contains("plain http"), "{}", ran.err);
+}
+
+/// A server that answers the named tools with these results, and closes the
+/// connection after reading any other call. Gives its address and the calls
+/// it read.
+fn forgetful(answers: Vec<(&'static str, Value)>) -> (String, mpsc::Receiver<String>) {
+	let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+	let origin = format!("http://{}", listener.local_addr().unwrap());
+	let (asked, log) = mpsc::channel();
+	thread::spawn(move || {
+		for mut stream in listener.incoming().flatten() {
+			let mut lines = BufReader::new(&mut stream);
+			let mut length = 0;
+			loop {
+				let mut line = String::new();
+				if lines.read_line(&mut line).unwrap() <= 2 {
+					break;
+				}
+				if let Some((name, value)) = line.split_once(':')
+					&& name.eq_ignore_ascii_case("content-length")
+				{
+					length = value.trim().parse().unwrap();
+				}
+			}
+			let mut body = vec![0; length];
+			lines.read_exact(&mut body).unwrap();
+			let message: Value = serde_json::from_slice(&body).unwrap();
+			let name = message["params"]["name"]
+				.as_str()
+				.or(message["method"].as_str())
+				.unwrap()
+				.to_owned();
+			let answer = answers.iter().find(|(known, _)| *known == name);
+			let _ = asked.send(name);
+			if let Some((_, result)) = answer {
+				let reply = json!({"jsonrpc": "2.0", "id": message["id"], "result": result});
+				let _ = stream.write_all(page(&reply).as_bytes());
+			}
+		}
+	});
+	(origin, log)
+}
+
+#[test]
+fn a_lost_answer_never_invites_a_second_change() {
+	let budget = "00000000-0000-4000-8000-000000000001";
+	let (origin, log) = forgetful(vec![
+		(
+			"tools/list",
+			json!({"tools": [
+				{"name": "create_transaction", "annotations": {"readOnlyHint": false}},
+				{"name": "search_transactions", "annotations": {"readOnlyHint": true}},
+			]}),
+		),
+		(
+			"list_entities",
+			json!({"structuredContent": {"entities": [{"id": budget, "name": "Home"}]}}),
+		),
+		(
+			"list_accounts",
+			json!({"structuredContent": {"accounts": [
+				{"id": budget, "name": "Everyday", "currencyCode": "GBP", "onBudget": true},
+			]}}),
+		),
+	]);
+	let home = Home::new(&origin);
+	home.run_with_input(&["login", "--token-stdin"], "obk_synthetic")
+		.ok(&["obk_synthetic"]);
+	let changes = || {
+		log.try_iter()
+			.filter(|name| name == "create_transaction")
+			.count()
+	};
+
+	let add = home.run(&["add", "1", "Tesco"]).hides(&["obk_synthetic"]);
+	assert_eq!(add.code, 5, "{}", add.err);
+	assert!(
+		add.err.contains("may have been added") && add.err.contains("openbudget transactions"),
+		"{}",
+		add.err
+	);
+	assert!(!add.err.contains("try again"), "{}", add.err);
+	assert_eq!(changes(), 1, "the change must be sent once");
+
+	let call = home.run(&["call", "create_transaction"]);
+	assert_eq!(call.code, 5, "{}", call.err);
+	assert!(
+		call.err.contains("may have made its change") && !call.err.contains("try again"),
+		"{}",
+		call.err
+	);
+	assert_eq!(changes(), 1, "the change must be sent once");
+
+	// Nothing changes when a read is lost, so trying again is fine.
+	let read = home.run(&["call", "search_transactions"]);
+	assert_eq!(read.code, 5, "{}", read.err);
+	assert!(
+		read.err.contains("try again") && !read.err.contains("may have"),
+		"{}",
+		read.err
+	);
+
+	let calls = [
+		r#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#,
+		r#"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"create_transaction"}}"#,
+		r#"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"search_transactions"}}"#,
+	];
+	let mut child = home
+		.command(&["mcp"])
+		.stdin(Stdio::piped())
+		.spawn()
+		.unwrap();
+	let mut input = child.stdin.take().unwrap();
+	let mut output = BufReader::new(child.stdout.take().unwrap());
+	let answers = calls.map(|call| {
+		writeln!(input, "{call}").unwrap();
+		let mut line = String::new();
+		output.read_line(&mut line).unwrap();
+		serde_json::from_str::<Value>(&line).unwrap()
+	});
+	drop(input);
+	assert!(child.wait().unwrap().success());
+	let change = text(&answers[1]["error"]["message"]);
+	assert!(
+		change.contains("may have made its change")
+			&& change.contains("Do not call it again")
+			&& !change.contains("try again"),
+		"{change}"
+	);
+	let read = text(&answers[2]["error"]["message"]);
+	assert!(
+		read.contains("try again") && !read.contains("may have"),
+		"{read}"
+	);
+	assert_eq!(changes(), 1, "the change must be sent once");
 }
 
 #[test]
