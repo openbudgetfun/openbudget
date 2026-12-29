@@ -75,6 +75,8 @@ final class MacApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuIte
                     try GeneratedPlugins.register(bridge, dispatcher, context)
                     try dispatcher.register(commands, on: bridge)
                     try dispatcher.register(DeepLinkPlugin(), on: bridge)
+                    try dispatcher.register(TerminalPlugin(), on: bridge)
+                    try dispatcher.register(ClipboardPlugin(), on: bridge)
                 }
             )
             controller.view.frame = window.contentLayoutRect
@@ -497,5 +499,46 @@ final class DeepLinkPlugin: NativePlugin {
     private static func append(_ bytes: Data, to data: inout Data) {
         append(UInt32(bytes.count), to: &data)
         data.append(bytes)
+    }
+}
+
+/// Tells the guest where the `openbudget` command inside this app is, so it
+/// can show the line that makes the command work in any terminal. Answers
+/// the person's home folder and the command, one to a line, or nothing when
+/// the app has no command, as in the Mac App Store. `crates/terminal-setup`
+/// reads it; Windows and Linux answer from `crates/desktop-host`.
+@MainActor
+final class TerminalPlugin: NativePlugin {
+    let name = "openbudget-terminal"
+    let methods: [UInt32] = [0]
+
+    func invoke(method: UInt32, payload: NativeBuffer) async throws -> Data {
+        guard method == 0 else { throw PluginError.unavailable }
+        guard payload.count == 0 else { throw PluginError.invalidArgument }
+        // Resolved, so an app that Nix links into Applications is known by
+        // its place in the Nix store.
+        let command = Bundle.main.bundleURL.resolvingSymlinksInPath()
+            .appendingPathComponent("Contents/Helpers/openbudget").path
+        guard FileManager.default.isExecutableFile(atPath: command) else { return Data() }
+        return Data("\(NSHomeDirectory())\n\(command)".utf8)
+    }
+}
+
+/// Copies text for the guest, as method 1 of LeptosKit's `clipboard` plugin
+/// does. That plugin is chosen for every app at once, phones included, and
+/// only the desktop apps copy so far. The guest cannot read the clipboard.
+@MainActor
+final class ClipboardPlugin: NativePlugin {
+    let name = "clipboard"
+    let methods: [UInt32] = [1]
+
+    func invoke(method: UInt32, payload: NativeBuffer) async throws -> Data {
+        guard method == 1 else { throw PluginError.unavailable }
+        let text = try payload.utf8()
+        NSPasteboard.general.clearContents()
+        guard NSPasteboard.general.setString(text, forType: .string) else {
+            throw PluginError.native
+        }
+        return Data()
     }
 }

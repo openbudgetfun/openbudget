@@ -186,6 +186,23 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2cb931c189b85683d69a5cfad41d4d418671e1ac413dd209f3f2fc31e3cfd902"
 
 [[package]]
+name = "arboard"
+version = "3.7.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "aeb9553e62312c8756a5979254fc6d7da8bbeb5986a1e17037fab932f7037917"
+dependencies = [
+ "clipboard-win",
+ "log",
+ "objc2",
+ "objc2-app-kit",
+ "objc2-foundation",
+ "parking_lot",
+ "percent-encoding",
+ "windows-sys 0.61.2",
+ "x11rb",
+]
+
+[[package]]
 name = "argon2"
 version = "0.5.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -876,6 +893,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e0921b3876b3a1df8a1c9f912e7f94342458022c2e84288015893d83c4d62a79"
 
 [[package]]
+name = "clipboard-win"
+version = "5.5.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6972a9d60fcd316c19fb3fd476a164a844692b6941f705552e4787a66217f44c"
+dependencies = [
+ "error-code",
+]
+
+[[package]]
 name = "cmov"
 version = "0.5.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1526,6 +1552,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "error-code"
+version = "3.4.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "95ed5e28ad74ffc073f621053b6e5e3e71a105add6990d4a060a455a52a53057"
+
+[[package]]
 name = "event-listener"
 version = "5.4.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1866,6 +1898,16 @@ checksum = "4bb6743198531e02858aeaea5398fcc883e71851fcbcb5a2f773e2fb6cb1edf2"
 dependencies = [
  "typenum",
  "version_check",
+]
+
+[[package]]
+name = "gethostname"
+version = "1.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1bd49230192a3797a9a4d6abe9b3eed6f7fa4c8a8a4947977c6f80025f92cbd8"
+dependencies = [
+ "rustix",
+ "windows-link 0.2.1",
 ]
 
 [[package]]
@@ -3570,6 +3612,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "leptoskit_plugin_clipboard"
+version = "0.5.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "860d65e8fc0fbf018de79500c6686890070fe3c035850751a40171080b29a2ec"
+dependencies = [
+ "arboard",
+ "jni",
+ "leptoskit_bridge",
+ "objc2",
+ "objc2-foundation",
+ "objc2-ui-kit",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "web-sys",
+]
+
+[[package]]
 name = "leptoskit_plugin_crypto"
 version = "0.5.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4869,6 +4928,7 @@ dependencies = [
  "leptoskit_bridge",
  "leptoskit_plugin_deep_link",
  "leptoskit_plugin_document_picker",
+ "openbudget-terminal-setup",
  "raw-window-handle",
  "windows 0.61.3",
 ]
@@ -4935,6 +4995,10 @@ dependencies = [
  "serde_json",
  "tempfile",
 ]
+
+[[package]]
+name = "openbudget-terminal-setup"
+version = "0.1.0"
 
 [[package]]
 name = "openbudget-widgets"
@@ -5012,6 +5076,7 @@ dependencies = [
  "openbudget-money",
  "openbudget-reader-client",
  "openbudget-scan",
+ "openbudget-terminal-setup",
  "openbudget-widgets",
  "openbudget_messages",
  "openbudget_plugin_purchases",
@@ -5114,6 +5179,7 @@ name = "openbudget_kit_linux"
 version = "0.1.0"
 dependencies = [
  "leptoskit",
+ "leptoskit_bridge",
  "leptoskit_bridge_ffi",
  "leptoskit_plugin_document_picker",
  "leptoskit_plugin_gemma",
@@ -5162,6 +5228,7 @@ dependencies = [
  "leptoskit",
  "leptoskit_bridge_ffi",
  "leptoskit_config",
+ "leptoskit_plugin_clipboard",
  "leptoskit_plugin_document_picker",
  "leptoskit_plugin_gemma",
  "leptoskit_plugin_http",
@@ -8616,6 +8683,23 @@ name = "writeable"
 version = "0.6.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc"
+
+[[package]]
+name = "x11rb"
+version = "0.13.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9993aa5be5a26815fe2c3eacfc1fde061fc1a1f094bf1ad2a18bf9c495dd7414"
+dependencies = [
+ "gethostname",
+ "rustix",
+ "x11rb-protocol",
+]
+
+[[package]]
+name = "x11rb-protocol"
+version = "0.13.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ea6fc2961e4ef194dcbfe56bb845534d0dc8098940c7e5c012a258bfec6701bd"
 
 [[package]]
 name = "x509-cert"

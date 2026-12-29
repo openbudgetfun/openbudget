@@ -11,6 +11,7 @@ on:
     paths:
       - ".github/workflows/desktop.yml"
       - "crates/desktop-host/**"
+      - "crates/terminal-setup/**"
       - "leptoskit.toml"
       - "linux/**"
       - "macos/**"
@@ -168,6 +169,7 @@ jobs:
           reported="$("$COMMAND" --version | tr -d '\r')"
           echo "The command in the app reports: $reported"
           [[ $reported == "openbudget $release" ]]
+          echo "REPORTED=$reported" >> "$GITHUB_ENV"
 
       - name: measure the app
         run: |
@@ -185,6 +187,11 @@ jobs:
           linux) bash tools/desktop/check-linux.sh "$APP" desktop-check ;;
           windows) pwsh -NoProfile -File tools/desktop/check-windows.ps1 -App "$APP" -Out desktop-check ;;
           esac
+
+      - name: paste the line the app shows and use the command by name
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          bash tools/desktop/check-line.sh "$PLATFORM" desktop-package "$REPORTED"
 
       - name: compare with the known faults
         run: bash tools/desktop/judge.sh "$PLATFORM" desktop-check

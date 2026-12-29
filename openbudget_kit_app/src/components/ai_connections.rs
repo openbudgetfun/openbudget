@@ -16,6 +16,7 @@ use crate::components::calm::{self};
 use crate::components::ledger_icons::Icon;
 use crate::components::ledger_layout::icon_button;
 use crate::components::ledger_layout::{self};
+use crate::components::terminal_command;
 use crate::services::session::Session;
 use crate::services::tasks;
 use crate::theme::*;
@@ -226,7 +227,8 @@ pub(crate) fn sheet(session: &Session, open: RwSignal<bool>) -> Element {
 		.child(access_tokens::section(session, {
 			let session = session.clone();
 			move || load(session.clone(), apps)
-		}));
+		}))
+		.children(terminal_command::section());
 	ledger_layout::sheet(
 		"Connected AI apps",
 		"settings-ai-apps",
