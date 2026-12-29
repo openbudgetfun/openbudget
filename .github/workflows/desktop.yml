@@ -43,6 +43,14 @@ jobs:
               runner: macos-15,
               app: .leptoskit/macos/App.app,
             }
+          # GitHub kept running out of macos-15 machines, so the same job asks
+          # for either. The one that starts stays.
+          - {
+              name: macOS 26 arm64,
+              platform: macos,
+              runner: macos-26,
+              app: .leptoskit/macos/App.app,
+            }
           - {
               name: Linux x86_64,
               platform: linux,
