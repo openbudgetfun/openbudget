@@ -24,6 +24,7 @@ use crate::api::bank_feed::Intake;
 use crate::api::bank_feed::Link;
 use crate::api::bank_feed::MONZO;
 use crate::api::bank_feed::Movement;
+use crate::api::bank_feed::PENDING;
 
 type Step<T> = std::result::Result<T, Stop>;
 
@@ -34,10 +35,6 @@ const RECENT: chrono::Duration = chrono::Duration::days(89);
 /// How far before the last read the next one starts, for what Monzo changed
 /// about payments that were no longer pending.
 const AGAIN: chrono::Duration = chrono::Duration::days(3);
-
-/// How long a payment is expected to stay pending: a hotel or car hire can
-/// hold one for a month.
-const PENDING: chrono::Duration = chrono::Duration::days(35);
 
 /// Before Monzo had any customer.
 const BEFORE_MONZO: Day = Day::from_timestamp(1_420_070_400, 0).unwrap();
@@ -87,8 +84,8 @@ pub(super) async fn read(
 		let approving = held.row.status == APPROVING;
 		let overdue = held
 			.row
-			.approve_by
-			.is_none_or(|by| by < leptoskit_db::now());
+			.approve_until
+			.is_none_or(|until| until < leptoskit_db::now());
 		let answer = match read {
 			Ok(partial) => {
 				let read = held
@@ -143,7 +140,7 @@ fn ended(row: leptoskit_db::Update<MonzoConnection>) -> leptoskit_db::Update<Mon
 		.set(|c| c.tokens_ciphertext, None::<String>)
 		.set(|c| c.tokens_nonce, None::<String>)
 		.set(|c| c.access_until, None::<Day>)
-		.set(|c| c.approve_by, None::<Day>)
+		.set(|c| c.approve_until, None::<Day>)
 		.set(|c| c.failing, false)
 }
 
@@ -180,7 +177,7 @@ async fn look(state: &BackendState, config: &Config, held: &mut Held) -> Step<bo
 	if held.row.status == APPROVING {
 		held.change(&state.db, |row| {
 			row.set(|c| c.status, READING.to_owned())
-				.set(|c| c.approve_by, None::<Day>)
+				.set(|c| c.approve_until, None::<Day>)
 		})
 		.await?;
 		held.row.status = READING.into();

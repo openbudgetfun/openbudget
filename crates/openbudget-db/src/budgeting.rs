@@ -220,7 +220,7 @@ pub struct MonzoConnection {
 	pub sign_in_hash: Option<String>,
 	pub sign_in_until: Option<Timestamp>,
 	/// How long to wait for the approval in the Monzo app.
-	pub approve_by: Option<Timestamp>,
+	pub approve_until: Option<Timestamp>,
 	/// The account the person wants it to update, named while linking.
 	#[db(on_delete = set_null)]
 	pub account_id: Option<Id<Account>>,

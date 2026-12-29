@@ -7083,7 +7083,7 @@
           "nullable": true
         },
         {
-          "name": "approve_by",
+          "name": "approve_until",
           "type": {
             "kind": "timestamp"
           },

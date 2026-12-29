@@ -349,7 +349,7 @@ async fn start(state: &BackendState, user: User, args: &Value) -> Result<Value> 
 			partial: false,
 			sign_in_hash: Some(digest(&secret)),
 			sign_in_until: Some(until),
-			approve_by: None,
+			approve_until: None,
 			account_id: account,
 			hook_hash: None,
 			lease: None,

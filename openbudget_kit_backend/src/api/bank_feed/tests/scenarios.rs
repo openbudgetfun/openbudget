@@ -912,10 +912,55 @@ pub(super) async fn a_missing_exchange_rate_holds_a_transaction_until_it_is_know
 
 /// A first list can come in parts. Until it is whole, only what is certain
 /// is added.
+/// The account opens on the day of the oldest payment that could still
+/// change, so the balance follows the bank's whatever becomes of it.
+pub(super) async fn a_payment_pending_when_linked_still_moves_the_balance(b: Book) {
+	let account = b.account("Everyday", None).await;
+	let mut bank = Bank::holding(
+		50_000,
+		&[
+			("stuck", 60, -900, "Never settled"),
+			("pay", 12, 80_000, "Employer"),
+			("hotel", 6, -20_000, "Hotel"),
+			("cafe", 4, -400, "Cafe"),
+			("petrol", 1, -100, "Petrol"),
+		],
+	);
+	bank.pending = vec!["stuck", "hotel", "petrol"];
+	b.link(&bank, &account).await;
+	assert_eq!(b.balance(&account).await, 50_000);
+	let kinds: Vec<_> = b
+		.rows(&account)
+		.await
+		.iter()
+		.map(|t| (t.kind.clone(), t.amount_minor, t.date))
+		.collect();
+	for (kind, minor, ago) in [
+		("history", -900, 60),
+		("history", 80_000, 12),
+		("openingBalance", 70_500, 6),
+		("standard", -20_000, 6),
+		("standard", -400, 4),
+		("standard", -100, 1),
+	] {
+		assert!(
+			kinds.contains(&(kind.to_owned(), minor, b.day(ago))),
+			"{kind} {minor}: {kinds:?}"
+		);
+	}
+
+	// The petrol settles for what was pumped and the hotel lets its hold go.
+	bank.said = vec![("petrol", 1, -6_240, "Petrol")];
+	(bank.pending, bank.gone) = (Vec::new(), vec!["hotel"]);
+	bank.balance = Some(50_000 + 20_000 - 6_140);
+	b.read(&bank).await.unwrap();
+	assert_eq!(b.balance(&account).await, bank.balance.unwrap());
+}
+
 pub(super) async fn an_opening_balance_waits_for_the_banks_whole_list(b: Book) {
 	let mut bank = Bank::holding(
 		9_000,
-		&[("old", 20, -100, "Cafe"), ("new", 0, -300, "Cafe")],
+		&[("old", 40, -100, "Cafe"), ("new", 0, -300, "Cafe")],
 	);
 	(bank.listed, bank.open) = (false, true);
 	assert_eq!(b.read(&bank).await.unwrap(), 0);
