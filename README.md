@@ -64,12 +64,11 @@ x86-64 Ubuntu 24.04 or newer. The branch needs `.github/workflows/web-build.yml`
 ```sh
 gh workflow run web-build.yml --ref "$(git branch --show-current)"
 gh run watch --exit-status "$(gh run list --workflow web-build.yml --commit "$(git rev-parse HEAD)" --limit 1 --json databaseId --jq '.[0].databaseId')"
-gh run download --name "web-$(git rev-parse --short=8 HEAD)" --dir ../openbudget-web
+gh run download --name "web-$(git rev-parse --short=8 HEAD)" --dir "../web-$(git rev-parse --short=8 HEAD)"
 
-# A download does not keep the permission to run. The database is made here.
-cd ../openbudget-web
-chmod +x openbudget_kit
-opencodeZenApiKey=placeholder DATABASE_URL=sqlite://app.db ./openbudget_kit
+# Run it from its folder. The database is made here on the first start.
+cd "../web-$(git rev-parse --short=8 HEAD)"
+opencodeZenApiKey=placeholder DATABASE_URL=sqlite://app.db LEPTOSKIT_SITE_ADDR=127.0.0.1:3000 ./openbudget_kit
 ```
 
 The build is kept for three days. Anyone can download it, so it never holds
