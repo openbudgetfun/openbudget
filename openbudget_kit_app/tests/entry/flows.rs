@@ -2825,8 +2825,8 @@ async fn plan_category_address_closes_before_leaving_and_docks_when_resized() {
 			let category = Finder::test_id("plan-category-groceries");
 			wait_for(&mut tester, &category).await;
 			let banner = tester.get(&Finder::test_id("plan-banner")).unwrap().frame;
-			let list = tester.get(&Finder::test_id("plan-list")).unwrap().frame;
-			assert!(banner.y + banner.height < list.y + 0.5);
+			let page = tester.get(&Finder::test_id("plan-scroll")).unwrap().frame;
+			assert!(banner.y + banner.height < page.y + 0.5);
 			tester.tap(&category).unwrap();
 			assert!(tester.describe().contains("Loading recent activity"));
 			wait_for_tree_text(&mut tester, "Market groceries").await;

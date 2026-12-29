@@ -24,25 +24,33 @@ use crate::routes::layout;
 use crate::routes::login;
 use crate::services::session;
 
-/// The browser window's width band: which of the width model's thresholds
-/// it has passed. Only a change of band re-renders, not every resized pixel.
+/// The browser window's band: which of the width model's thresholds it has
+/// passed, and whether it is shorter than [`widths::SHORT`]. Only a change of
+/// band re-renders, not every resized pixel.
 #[cfg(all(target_arch = "wasm32", feature = "web", not(feature = "extension")))]
 #[derive(Clone)]
-pub(crate) struct WideViewport(leptoskit::reactive::ArcRwSignal<(bool, bool, bool, bool)>);
+pub(crate) struct WideViewport(leptoskit::reactive::ArcRwSignal<(bool, bool, bool, bool, bool)>);
 
 #[cfg(all(target_arch = "wasm32", feature = "web", not(feature = "extension")))]
 impl WideViewport {
 	pub(crate) fn watch() -> Self {
 		let band = || {
-			let width = web_sys::window()
+			let window = web_sys::window();
+			let width = window
+				.as_ref()
 				.and_then(|window| window.inner_width().ok())
 				.and_then(|width| width.as_f64())
 				.unwrap_or_default();
+			let height = window
+				.as_ref()
+				.and_then(|window| window.inner_height().ok())
+				.and_then(|height| height.as_f64());
 			(
 				width >= widths::FULL_SIDEBAR,
 				widths::docks(width),
 				width >= widths::TABLE,
 				width < widths::PHONE,
+				height.is_some_and(|height| height < widths::SHORT),
 			)
 		};
 		let state = leptoskit::reactive::ArcRwSignal::new(band());
@@ -108,6 +116,8 @@ impl Drop for WindowListener {
 thread_local! {
 	/// The window width a test renders at.
 	pub(crate) static TEST_WIDTH: std::cell::Cell<f32> = const { std::cell::Cell::new(390.0) };
+	/// The window height a test renders at.
+	pub(crate) static TEST_HEIGHT: std::cell::Cell<f32> = const { std::cell::Cell::new(844.0) };
 }
 
 /// The window's width in points, where the host reports one.
@@ -132,6 +142,44 @@ fn window_width() -> Option<f64> {
 	))]
 	{
 		None
+	}
+}
+
+/// The window's height in points, where the host reports one.
+#[cfg(not(all(target_arch = "wasm32", feature = "web", not(feature = "extension"))))]
+fn window_height() -> Option<f64> {
+	#[cfg(test)]
+	{
+		Some(f64::from(TEST_HEIGHT.get()))
+	}
+	#[cfg(all(
+		not(test),
+		target_arch = "wasm32",
+		feature = "native",
+		not(feature = "web")
+	))]
+	{
+		leptoskit::guest::viewport().map(|(_, height)| f64::from(height))
+	}
+	#[cfg(all(
+		not(test),
+		not(all(target_arch = "wasm32", feature = "native", not(feature = "web")))
+	))]
+	{
+		None
+	}
+}
+
+/// Whether the window is too short for a page to keep a bar fixed above
+/// what scrolls: below [`widths::SHORT`] points the bar scrolls away too.
+pub(crate) fn short_height() -> bool {
+	#[cfg(all(target_arch = "wasm32", feature = "web", not(feature = "extension")))]
+	{
+		leptoskit::reactive::use_context::<WideViewport>().is_some_and(|band| band.0.get().4)
+	}
+	#[cfg(not(all(target_arch = "wasm32", feature = "web", not(feature = "extension"))))]
+	{
+		window_height().is_some_and(|height| height < widths::SHORT)
 	}
 }
 
