@@ -304,7 +304,14 @@ mod tests {
 		t.pump();
 	}
 
+	/// Goes on to the money step, answering where tax is paid with the country
+	/// offered when nothing has been said.
 	async fn on_to_money(t: &mut WidgetTester) {
+		let hint = Finder::test_id("tax-country-hint");
+		if t.find(&hint).is_ok() {
+			press(t, &hint).await;
+			t.pump();
+		}
 		press(t, &button("Continue")).await;
 		t.pump();
 		t.find(&Finder::aria_role(
@@ -640,24 +647,44 @@ mod tests {
 			.await;
 	}
 
-	/// The country the browser points to is already the answer, in plain view
-	/// above everything that follows from it. Most people only read it.
+	/// A London browser presets pounds and London's time, and says nothing
+	/// about tax: that waits for the person to press a country.
 	#[tokio::test]
-	async fn the_suggested_country_is_already_the_answer() {
+	async fn a_london_browser_saves_no_tax_country_unless_the_button_is_pressed() {
 		LocalSet::new()
 			.run_until(async {
-				let api = Fixture::new().await;
-				let (mut t, _) = mount(api.session.clone(), Create::new());
+				let mut api = Fixture::new().await;
+				let (mut t, navigation) = mount(api.session.clone(), Create::new());
 				resize(&mut t, 390., 3200.);
+				let address = || navigation.current().href().as_str().to_owned();
+				let session = api.session.clone();
+				let draft = || session.setup().draft_untracked().unwrap();
 				t.find(&Finder::text("Where do you pay tax?")).unwrap();
-				t.find(&Finder::test_id("tax-country-GB")).unwrap();
-				absent(&t, &Finder::text("Tax resident there"));
-				// One tap goes on.
-				on_to_money(&mut t).await;
-				let draft = api.session.setup().draft_untracked().unwrap();
-				assert_eq!(draft.tax, [TaxCountryAnswer::new("GB")]);
-				press(&mut t, &button("Back to budget")).await;
+				absent(&t, &Finder::test_id("tax-country-GB"));
+				assert!(draft().tax.is_empty());
+				assert_eq!((&*draft().currency, &*draft().zone), ("GBP", "Europe/London"));
+
+				// Going on without an answer asks for one, or for later.
+				press(&mut t, &button("Continue")).await;
 				t.pump();
+				t.find(&Finder::text("Choose a country, or decide later.")).unwrap();
+				assert_eq!(address(), "/entities/create");
+				assert!(draft().tax.is_empty());
+
+				// The country it points to is one tap away.
+				press(&mut t, &button("United Kingdom")).await;
+				t.pump();
+				t.find(&Finder::test_id("tax-country-GB")).unwrap();
+				absent(&t, &Finder::test_id("tax-country-hint"));
+				absent(&t, &Finder::text("Choose a country, or decide later."));
+				absent(&t, &Finder::text("Tax resident there"));
+				assert_eq!(draft().tax, [TaxCountryAnswer::new("GB")]);
+
+				// Taken off again, nothing is said and the offer is back.
+				press(&mut t, &button("Remove United Kingdom")).await;
+				t.pump();
+				assert!(draft().tax.is_empty());
+				t.find(&Finder::test_id("tax-country-hint")).unwrap();
 				press(
 					&mut t,
 					&Finder::aria_role(leptoskit::native::Role::Radio, "My limited company"),
@@ -665,6 +692,7 @@ mod tests {
 				.await;
 				t.pump();
 				t.find(&Finder::text("Where does the company pay tax?")).unwrap();
+				api.quiet().await;
 			})
 			.await;
 	}
@@ -676,6 +704,8 @@ mod tests {
 		LocalSet::new()
 			.run_until(async {
 				let (mut api, mut t) = open().await;
+				press(&mut t, &button("United Kingdom")).await;
+				t.pump();
 				press(&mut t, &button("Add another country")).await;
 				t.pump();
 				find_country(&mut t, "usa");
@@ -747,18 +777,16 @@ mod tests {
 			.await;
 	}
 
-	/// A host that names no time zone suggests nothing: a country is chosen,
-	/// or left for later, before setup goes on.
+	/// A host that names no time zone offers no country either.
 	#[tokio::test]
-	async fn without_a_hint_nothing_is_chosen_for_them() {
+	async fn without_a_hint_no_country_is_offered() {
 		LocalSet::new()
 			.run_until(async {
 				let (_api, mut t) = open_without_hints().await;
-				absent(&t, &Finder::test_id("tax-country-GB"));
+				absent(&t, &Finder::test_id("tax-country-hint"));
 				press(&mut t, &button("Continue")).await;
 				t.pump();
 				t.find(&Finder::text("Choose a country, or decide later.")).unwrap();
-				t.find(&Finder::text("Where do you pay tax?")).unwrap();
 				pay_tax_in(&mut t, "nigeria", "Nigeria").await;
 				absent(&t, &Finder::text("Choose a country, or decide later."));
 				on_to_money(&mut t).await;

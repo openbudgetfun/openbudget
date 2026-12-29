@@ -69,9 +69,6 @@ async fn until_someone_says_no_tax_read_names_a_country() {
 	assert!(!listed.is_empty());
 	assert!(listed.iter().all(|c| is_universal_category_code(c["code"].as_str().unwrap())));
 
-	let reference = book.call("getCountryReference", id(&book)).await.unwrap();
-	assert_eq!((&reference["status"], &reference["countryCode"]), (&json!("none"), &json!("")));
-
 	let summary = book.call("getSummary", id(&book)).await.unwrap();
 	assert_eq!(summary["isUniversal"], true);
 	assert_eq!(summary["countryCode"], "");
@@ -80,7 +77,7 @@ async fn until_someone_says_no_tax_read_names_a_country() {
 	assert_eq!(summary["rulesVerifiedOn"], Value::Null);
 	// The budget's own year, not a country's tax year.
 	assert_eq!(summary["yearLabel"], "2026");
-	for answer in [&categories, &reference, &summary] {
+	for answer in [&categories, &summary] {
 		names_no_country(answer);
 	}
 }
@@ -187,7 +184,9 @@ async fn the_main_countrys_figures_are_never_passed_off_as_the_whole_tax() {
 		}
 		assert_eq!(report["otherTaxCountries"], json!([other]));
 		let caveat = report["caveats"][0]["text"].as_str().unwrap();
-		assert!(caveat.contains("GB only") && caveat.contains(other), "{caveat}");
+		let name = openbudget_core::tax::reference::country_name(other);
+		assert!(caveat.contains("cover United Kingdom only. Not included: "), "{caveat}");
+		assert!(caveat.contains(&name), "{caveat}");
 		let summary = book.call("getSummary", id(&book)).await.unwrap();
 		assert_eq!(summary["otherTaxCountries"], json!([other]));
 
@@ -209,6 +208,53 @@ async fn the_tax_export_says_which_countries_it_covers() {
 
 	say(&book, json!([{"countryCode": "GB"}, {"countryCode": "DE"}])).await;
 	let text = super::export::archive_text(&book).await;
-	assert!(text.contains("Country: GB only. Not worked out here: DE"), "{text}");
-	assert!(text.contains("other tax countries, not worked out=DE"), "{text}");
+	assert!(text.contains("Country: United Kingdom only. Not worked out here: Germany"), "{text}");
+	assert!(text.contains("other tax countries, not worked out=Germany"), "{text}");
+}
+
+/// Taxes in the released apps, 1.0 to 1.2.1, for a budget nobody has
+/// answered for. They decide what to ask from the budget's own country, so
+/// each path has to end somewhere the person can act.
+#[tokio::test]
+async fn a_released_app_never_meets_a_dead_end() {
+	// A rule-pack country: no profile, so it offers the form, and saving the
+	// form is the answer (see the test above).
+	let book = guessed().await;
+	assert_eq!(book.call("getProfile", id(&book)).await.unwrap(), Value::Null);
+	assert_eq!(book.call("listDeadlines", id(&book)).await.unwrap(), json!([]));
+
+	// It lists categories for an envelope before any profile, and saves the
+	// one picked.
+	let envelope = book.envelope(&book.entity, "Giving").await;
+	let listed = book.call("listCategories", id(&book)).await.unwrap();
+	let picked = listed[0]["code"].clone();
+	let saved = book
+		.call("setEnvelopeTaxCategory", json!({"envelopeId": envelope.id.to_string(), "code": picked}))
+		.await
+		.unwrap();
+	assert_eq!(saved["taxCategoryCode"], picked);
+
+	// A country without a pack has no form. It reads the reference first and
+	// takes none for a failure, so it still gets its country's, which says
+	// that nobody confirmed it and where to.
+	let book = Book::with(Spec::kenya()).await;
+	let unsaid = book.edit(&book.entity, |e| e.tax_country_known = false).await;
+	let book = Book { entity: unsaid, ..book };
+	let reply = book.call("getCountryReference", id(&book)).await.unwrap();
+	assert_eq!((&reply["status"], &reply["reference"]["name"]), (&json!("found"), &json!("Kenya")));
+	let note = reply["reference"]["caveats"][0].as_str().unwrap();
+	assert!(note.contains("Nobody has said where this budget pays tax"), "{note}");
+	assert!(note.contains("open Taxes at http"), "{note}");
+	assert_eq!(book.call("getSummary", id(&book)).await.unwrap()["isUniversal"], true);
+
+	// An assistant asking the same is told to ask, and not that country.
+	let told = tool(&book, book.user, "get_tax_summary", id(&book)).await.unwrap();
+	assert!(told.get("countryReference").is_none(), "{told}");
+	assert!(told["guidance"]["askFirst"].is_string());
+
+	// Once someone has said, the note is gone.
+	say(&book, json!([{"countryCode": "KE"}])).await;
+	let book = reread(book).await;
+	let reply = book.call("getCountryReference", id(&book)).await.unwrap();
+	assert!(!reply.to_string().contains("Nobody has said"), "{reply}");
 }

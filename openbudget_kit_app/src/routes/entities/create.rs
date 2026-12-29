@@ -629,8 +629,8 @@ fn budget_step(
 	)
 }
 
-/// Where tax is paid, asked in plain view: the country suggested is already
-/// chosen, so most people only read it. Saying later is an answer too.
+/// Where tax is paid, asked in plain view with nothing chosen. The country
+/// the browser points to is one tap away, and saying later is an answer too.
 fn tax_choice(context: &Context, draft: &SetupDraft, problem: Option<Element>) -> Element {
 	let title = tax_countries::title(draft.kind);
 	let memory = context.memory.clone();
@@ -654,6 +654,7 @@ fn tax_choice(context: &Context, draft: &SetupDraft, problem: Option<Element>) -
 	part.child(tax_countries::question(
 		"setup",
 		&draft.tax,
+		draft.tax_hint,
 		None,
 		move |answers| memory.edit(|draft| draft.set_tax(answers)),
 	))

@@ -110,6 +110,26 @@ async fn answering_the_united_kingdom_moves_a_wrongly_guessed_budget_there() {
 	assert_eq!(book.ok("budget", "getMonth", plan(202_612)).await, before);
 }
 
+/// While a deploy is under way the earlier release can still save a profile,
+/// which names no country. It was for the budget's country then, and stays
+/// that country's when the answer is another one.
+#[tokio::test]
+async fn a_profile_the_earlier_release_saved_stays_with_its_country() {
+	let book = guessed().await;
+	openbudget_db::NewTaxProfile {
+		entity_id: book.entity.id,
+		country_code: None,
+		profile_json: "{}".into(),
+	}
+	.insert(&book.state.db)
+	.await
+	.expect("profile");
+	book.save_countries(json!([{"countryCode": "GB"}])).await.expect("answered");
+	let profiles = openbudget_db::TaxProfile::query().all(&book.state.db).await.expect("profiles");
+	assert_eq!(profiles.len(), 1);
+	assert_eq!(profiles[0].country_code.as_deref(), Some("US"));
+}
+
 /// The United Kingdom with each kind of second country: one of the other
 /// rule packs, and one the universal layer serves.
 #[tokio::test]

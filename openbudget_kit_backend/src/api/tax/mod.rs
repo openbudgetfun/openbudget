@@ -27,6 +27,7 @@ use chrono::Utc;
 use leptoskit_auth::Account as AuthAccount;
 use openbudget_core::tax::model::TaxJurisdiction;
 use openbudget_core::tax::pack::TaxRulePack;
+use openbudget_core::tax::reference::country_name;
 use openbudget_db::Connection;
 use openbudget_db::Dialect;
 use openbudget_db::Entity;
@@ -220,9 +221,9 @@ async fn note_other_countries(tx: &Tx, entity: &Entity, view: &mut Value) -> Res
 			json!({
 				"id": "other_tax_countries",
 				"text": format!(
-					"These figures are for {} only. This budget also pays tax in {}, which OpenBudget does not work out yet, so this is not all the tax that may be due.",
-					entity.country_code,
-					others.join(", "),
+					"These figures cover {} only. Not included: {}. OpenBudget does not work out tax there yet, so this is not all the tax that may be due.",
+					country_name(&entity.country_code),
+					others.iter().map(|code| country_name(code)).collect::<Vec<_>>().join(", "),
 				),
 				"grade": "primary",
 				"sections": [],

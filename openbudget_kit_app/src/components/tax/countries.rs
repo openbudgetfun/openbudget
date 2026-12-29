@@ -21,6 +21,7 @@ use crate::components::calm::Unavailable;
 use crate::components::calm_forms;
 use crate::components::country_finder;
 use crate::components::ledger_icons::Icon;
+use crate::components::sketch::SketchButton;
 use crate::components::sketch::SketchPrimary;
 use crate::remember_keyed;
 use crate::services::session::Session;
@@ -60,12 +61,14 @@ enum Finding {
 
 /// The countries chosen so far, the main one first, and ways to change
 /// them. `key` keeps an open search; `change` gets the whole new answer.
+/// `hint` is a country to offer in one tap while nothing is chosen.
 ///
 /// One country needs nothing more. How tax is owed is asked once there are
 /// two, since only then does the answer matter.
 pub(crate) fn question(
 	key: &'static str,
 	answers: &[TaxCountryAnswer],
+	hint: Option<&'static str>,
 	busy: Option<&'static str>,
 	change: impl Fn(Vec<TaxCountryAnswer>) + Clone + Send + Sync + 'static,
 ) -> Element {
@@ -102,9 +105,18 @@ pub(crate) fn question(
 		],
 		_ => vec![toggle(Finding::Another, En.tax_where_add())],
 	};
+	// The search lists every country, this one too, so it stands in for it.
+	let offered = hint.filter(|_| answers.is_empty() && open.is_none()).map(|code| {
+		let change = change.clone();
+		SketchButton(country_name(code))
+			.test_id("tax-country-hint")
+			.unavailable(busy)
+			.on_press(move || change(vec![TaxCountryAnswer::new(code)]))
+	});
 	view = view.child(
 		View()
-			.class("flex-row flex-wrap items-center gap-x-4")
+			.class("flex-row flex-wrap items-center gap-x-4 gap-y-2")
+			.children(offered)
 			.children(toggles),
 	);
 	view.children(open.map(|which| {
@@ -363,7 +375,7 @@ impl Asking {
 		card(
 			head.class("gap-3")
 				.child(quiet(En.tax_where_hint()))
-				.child(question("taxes", &answers, busy, move |next| {
+				.child(question("taxes", &answers, None, busy, move |next| {
 					said.set(String::new());
 					draft.set(Some(next));
 				}))

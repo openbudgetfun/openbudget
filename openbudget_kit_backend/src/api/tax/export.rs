@@ -302,12 +302,18 @@ fn text(value: &Value) -> String {
 	}
 }
 
-/// The other countries the budget pays tax in, which these figures leave
-/// out; empty when there are none.
+/// The names of the other countries the budget pays tax in, which these
+/// figures leave out; empty when there are none.
 fn other_countries(view: &Value) -> String {
 	view["otherTaxCountries"]
 		.as_array()
-		.map(|codes| codes.iter().map(text).collect::<Vec<_>>().join(" "))
+		.map(|codes| {
+			codes
+				.iter()
+				.map(|code| country_name(&text(code)))
+				.collect::<Vec<_>>()
+				.join(", ")
+		})
 		.unwrap_or_default()
 }
 
@@ -614,7 +620,9 @@ fn readme(view: &Value) -> String {
 	let country = match (text(&view["countryCode"]), other_countries(view)) {
 		(country, _) if country.is_empty() => "not said yet".to_owned(),
 		(country, others) if others.is_empty() => country,
-		(country, others) => format!("{country} only. Not worked out here: {others}"),
+		(country, others) => {
+			format!("{} only. Not worked out here: {others}", country_name(&country))
+		}
 	};
 	let currency = text(&view["currencyCode"]);
 	let exp = exponent(&currency);

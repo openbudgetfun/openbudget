@@ -81,14 +81,11 @@ impl Editor {
 		}
 		// setEnvelopeTaxCategory requires a pack profile, even
 		// where listCategories and setLineTax support universal codes.
-		if matches!(self.target, Target::Envelope(..)) {
-			match entity.tax_country() {
-				None => return State::Problem(En.tax_no_country()),
-				Some(country) if !super::pack(country) => {
-					return State::Problem(En.tax_no_envelope());
-				}
-				Some(_) => {}
-			}
+		// Before anyone has said where tax is paid, both take universal codes.
+		if matches!(self.target, Target::Envelope(..))
+			&& entity.tax_country().is_some_and(|country| !super::pack(country))
+		{
+			return State::Problem(En.tax_no_envelope());
 		}
 		let id = self.id.clone();
 		match session

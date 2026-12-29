@@ -85,7 +85,7 @@ pub async fn call(state: &BackendState, user: Id<AuthAccount>, name: &str, args:
 			}
 			// A country without a rule pack gets the dated reference the tax
 			// screen shows beside its totals: public research, never advice.
-			if out.get("isUniversal").and_then(Value::as_bool) == Some(true) {
+			if !country.is_empty() && out.get("isUniversal").and_then(Value::as_bool) == Some(true) {
 				let found = Box::pin(crate::api::tax::call(state, user, "getCountryReference", &input)).await?;
 				if found["status"] == "found" {
 					out["countryReference"] = found["reference"].clone();

@@ -81,6 +81,16 @@ pub(super) async fn change(
 			"This budget is linked to one that would be in another country",
 		));
 	}
+	// Tax details an earlier release saved name no country, because a budget
+	// had one: the country it is leaving.
+	for mut profile in TaxProfile::query()
+		.filter(|t| t.entity_id.eq(entity.id) & t.country_code.is_null())
+		.all(tx)
+		.await?
+	{
+		profile.country_code = Some(entity.country_code.to_uppercase());
+		profile.save(tx).await?;
+	}
 	let mut moved = entity.clone();
 	country.clone_into(&mut moved.country_code);
 	for code in tax_codes(tx, entity).await? {

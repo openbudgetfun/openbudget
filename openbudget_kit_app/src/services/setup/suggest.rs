@@ -50,19 +50,15 @@ mod tests {
 	use super::*;
 	use crate::services::setup::SetupDraft;
 
-	/// The country, currency and time zone a new budget starts with. A country
-	/// some hint named is also the first answer to where tax is paid, and one
-	/// only assumed is not: the person has to say.
+	/// The country, currency and time zone a new budget starts with. None of
+	/// it says where tax is paid: a country some hint named is offered, one
+	/// only assumed is not, and setup waits for an answer either way.
 	fn starts(zone: Option<&str>, region: Option<&str>) -> (String, String, String) {
 		let draft = SetupDraft::suggested(zone, region, None);
-		let answered: Vec<&str> = draft.tax.iter().map(|a| a.country_code.as_str()).collect();
-		if country(zone, region).is_some() {
-			assert_eq!(answered, [draft.country.as_str()]);
-			assert_eq!(draft.budget_problem(), None);
-		} else {
-			assert!(answered.is_empty());
-			assert!(draft.budget_problem().is_some());
-		}
+		assert!(draft.tax.is_empty());
+		assert!(draft.budget_problem().is_some());
+		let hinted = country(zone, region).map(|_| draft.country.as_str());
+		assert_eq!(draft.tax_hint, hinted);
 		(draft.country, draft.currency, draft.zone)
 	}
 

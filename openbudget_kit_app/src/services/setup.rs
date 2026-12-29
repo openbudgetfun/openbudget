@@ -361,8 +361,10 @@ pub(crate) struct SetupDraft {
 	/// Where the budget is set up: the main country tax is paid in, or the
 	/// suggestion while that is not said.
 	pub(crate) country: String,
-	/// Where tax is paid, the main country first.
+	/// Where tax is paid, the main country first; only what the person chose.
 	pub(crate) tax: Vec<TaxCountryAnswer>,
+	/// The country the browser points to, offered and never taken as said.
+	pub(crate) tax_hint: Option<&'static str>,
 	/// Whether the person will say where tax is paid later.
 	pub(crate) tax_later: bool,
 	pub(crate) zone: String,
@@ -405,6 +407,7 @@ impl SetupDraft {
 			currency: currency.to_owned(),
 			country: region.unwrap_or("GB").to_ascii_uppercase(),
 			tax: Vec::new(),
+			tax_hint: None,
 			tax_later: false,
 			year_end: None,
 			zone: zone.unwrap_or("Europe/London").to_owned(),
@@ -451,8 +454,8 @@ impl SetupDraft {
 	/// `region` point to, and in that country's currency; pounds and London
 	/// when they name none. A zone that is one keeps the time either way.
 	///
-	/// A country they do point to is also the first answer to where tax is
-	/// paid, in plain view to change. With no hint nothing is answered.
+	/// A country they do point to is offered as an answer to where tax is
+	/// paid. It counts only once the person presses it.
 	fn suggested(zone: Option<&str>, region: Option<&str>, sketch: Option<&SketchPlay>) -> Self {
 		let zone = zone.filter(|zone| crate::services::is_valid_iana_zone(zone));
 		let mut draft = Self::new("GBP", None, None, sketch);
@@ -462,7 +465,7 @@ impl SetupDraft {
 		}
 		if let Some(country) = suggest::country(zone, region) {
 			draft.select(country);
-			draft.tax = vec![TaxCountryAnswer::new(country.code)];
+			draft.tax_hint = Some(country.code);
 		}
 		draft
 	}
@@ -1226,6 +1229,8 @@ mod tests {
 	#[test]
 	fn each_step_says_what_to_fix() {
 		let mut draft = SetupDraft::suggested(Some("Europe/London"), None, None);
+		assert!(draft.budget_problem().is_some());
+		draft.set_tax(vec![TaxCountryAnswer::new("GB")]);
 		assert_eq!(draft.budget_problem(), None);
 		draft.name = "  ".into();
 		assert_eq!(
