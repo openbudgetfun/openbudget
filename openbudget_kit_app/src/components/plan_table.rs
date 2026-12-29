@@ -1109,7 +1109,7 @@ fn category(
 					.child(Icon::Check.draw("size-4", FUNDED_PEN))
 					.child(Text("Paid").class("text-sm font-bold").class(TEXT_FUNDED_PEN))
 			}))
-			.child(View().class("shrink-0 justify-center").test_id("plan-phone-available").child(category_marker()))
+			.child(View().class("shrink-0 justify-center pl-1.5").test_id("plan-phone-available").child(category_marker()))
 			.children(menu(false)))
 		.child(View().role(Role::Cell).test_id("plan-cell-name").class(NAME).class("hidden min-[900px]:flex flex-row items-center gap-1.5").child(selector("min-w-0 flex-1", "max-[900px]:hidden", true)).children(menu(true)))
 		.child(progress(row, currency, &columns.progress, mark).class(if settled { "max-[900px]:hidden" } else { "" }))
