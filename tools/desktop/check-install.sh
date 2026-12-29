@@ -37,6 +37,8 @@ fi
 case "$platform" in
 macos)
 	mkdir -p "$HOME/Applications"
+	# The signed app is checked on the Mac that has just checked this one.
+	rm -rf "$HOME/Applications/OpenBudget.app"
 	tar -xzf "$name.tar.gz" -C "$HOME/Applications"
 	app="$HOME/Applications/OpenBudget.app"
 	codesign --verify --strict --deep --verbose=2 "$app"

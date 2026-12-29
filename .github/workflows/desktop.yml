@@ -1,8 +1,9 @@
 name: desktop
 
 # Builds each desktop app without signing it and packs it into the files people
-# download. A second computer installs those files the way a person would,
-# starts the app and drives it to the sign-in screen. A window that is blank,
+# download. Then it installs those files the way a person would, starts the app
+# and drives it to the sign-in screen: Linux and Windows on a second computer,
+# macOS on the Mac that built it, because GitHub seldom has two free. A window that is blank,
 # or that cannot reach the server, is a failure even when the build is green.
 # Screenshots are kept with the run.
 #
@@ -199,9 +200,15 @@ jobs:
           path: dist/*
           if-no-files-found: error
           retention-days: 7
+          # A rerun after a failed check brings its own files.
+          overwrite: true
 
-      # A Mac is hard to get, so this one also makes the download that holds the
-      # command alone. `downloads` tells `cli-build` to leave that one out.
+      # The rest is for the Mac alone. One is hard to get, so this one does what
+      # would otherwise take three. The built files are uploaded first: a check
+      # that fails does not lose them.
+      #
+      # It also makes the download that holds the command alone, which
+      # `downloads` tells `cli-build` to leave out.
       - name: pack the command on its own
         if: matrix.platform == 'macos'
         run: bash scripts/pack-command.sh desktop-command/openbudget "$COMMAND_TARGET" "$VERSION" command-dist
@@ -213,6 +220,53 @@ jobs:
           path: command-dist/*
           if-no-files-found: error
           retention-days: 7
+          overwrite: true
+
+      # So that a file missing from the download cannot be found in the build.
+      - name: put the build out of reach
+        if: matrix.platform == 'macos'
+        run: |
+          mkdir "$RUNNER_TEMP/build"
+          mv .leptoskit target desktop-package desktop-command "$RUNNER_TEMP/build"
+          rm -r "$HOME/Applications/Open Budget.app"
+
+      - name: install, start and use the app
+        if: matrix.platform == 'macos'
+        run: bash tools/desktop/check-install.sh macos dist "openbudget-app-$TARGET-v$VERSION" desktop-check
+
+      - name: compare with the known faults
+        if: matrix.platform == 'macos'
+        run: bash tools/desktop/judge.sh macos desktop-check
+
+      # A pull request also signs the files as a release does, with a
+      # certificate made on the spot. It shows that the app still starts under
+      # the hardened runtime. Apple is not asked.
+      - name: refuse a certificate with the wrong password
+        if: matrix.platform == 'macos' && github.event_name == 'pull_request'
+        run: |
+          mkdir unsigned
+          cp dist/* command-dist/* unsigned
+          bash tools/desktop/rehearse-signing.sh refuse unsigned
+
+      - name: sign with a certificate made here
+        if: matrix.platform == 'macos' && github.event_name == 'pull_request'
+        run: bash tools/desktop/rehearse-signing.sh sign unsigned signed
+
+      - name: install, start and use the signed app
+        if: matrix.platform == 'macos' && github.event_name == 'pull_request'
+        run: bash tools/desktop/check-install.sh macos signed "openbudget-app-$TARGET-v$VERSION" desktop-check/signed
+
+      - name: keep the screenshots
+        if: ${{ !cancelled() && matrix.platform == 'macos' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: desktop-check-${{ matrix.runner }}
+          path: |
+            desktop-check/**/*.png
+            desktop-check/**/*.txt
+            desktop-check/**/*.log
+          if-no-files-found: warn
+          overwrite: true
 
   # On a computer that never held the source, so a file missing from the
   # download cannot be found in the build instead.
@@ -228,12 +282,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {
-              name: macOS arm64,
-              platform: macos,
-              runner: macos-26,
-              target: aarch64-apple-darwin,
-            }
           - {
               name: Linux x86_64,
               platform: linux,

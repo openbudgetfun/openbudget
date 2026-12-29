@@ -109,7 +109,8 @@ jobs:
     if: >-
       github.repository == 'openbudgetfun/openbudget' && github.ref == 'refs/heads/main' &&
       vars.MAC_DOWNLOAD_SIGNING_ENABLED == 'true' && needs.preflight.outputs.release == 'true'
-    runs-on: macos-26
+    # It never starts the app, so it leaves the scarcer Apple silicon Macs alone.
+    runs-on: macos-26-intel
     timeout-minutes: 120
     permissions:
       contents: read
@@ -160,48 +161,21 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  # The same signing with a certificate made on the spot, which shows that the
-  # app still starts under the hardened runtime. Apple is not asked.
-  rehearse-mac:
-    name: Rehearse signing the Mac files
-    needs: [command, app]
-    if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.command.result == 'success' && needs.app.result == 'success' }}
-    runs-on: macos-26
-    timeout-minutes: 30
+  # A release would otherwise be the first to try these tools on this Mac.
+  signing-tools:
+    name: Install the signing tools
+    if: github.event_name == 'pull_request'
+    runs-on: macos-26-intel
+    timeout-minutes: 10
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
+          sparse-checkout: tools/desktop
           persist-credentials: false
 
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: openbudget-*-apple-darwin
-          path: unsigned
-          merge-multiple: true
-
-      - name: Install the pinned signing tools
-        run: bash tools/desktop/install-signing-tools.sh
-
-      - name: Sign with a certificate made here
-        run: bash tools/desktop/rehearse-signing.sh unsigned signed
-
-      - name: Install, start and use the signed app
-        run: |
-          sums=(signed/openbudget-app-*.sha256)
-          bash tools/desktop/check-install.sh macos signed "$(basename "${sums[0]}" .sha256)" desktop-check
-
-      - name: Keep the screenshots
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: desktop-check-signed
-          path: |
-            desktop-check/**/*.png
-            desktop-check/**/*.txt
-            desktop-check/**/*.log
-          if-no-files-found: warn
+      - run: bash tools/desktop/install-signing-tools.sh
 
   check-signed-mac:
     name: Install the signed Mac app

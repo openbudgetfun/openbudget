@@ -71,8 +71,8 @@ to `false` to go back to unsigned files.
 ## What the release does
 
 The [`downloads`](../../.github/workflows/downloads.yml) workflow runs
-[`sign-macos.sh`](../../tools/desktop/sign-macos.sh) in a job of its own. That job downloads the files
-that were built, builds nothing, and never starts them. It:
+[`sign-macos.sh`](../../tools/desktop/sign-macos.sh) in a job of its own, on an Intel Mac. That job
+downloads the files that were built, builds nothing, and never starts them. It:
 
 1. reads the five values once and puts the certificate in a keychain that is deleted when the job ends;
 2. signs the command inside the app, then the app, then the two command downloads, each with the
@@ -81,8 +81,11 @@ that were built, builds nothing, and never starts them. It:
 4. staples Apple's ticket to the app and the `.dmg`, and checks both with `codesign`, `spctl` and
    `stapler`.
 
-A second Mac then opens both copies as if a browser had downloaded them, starts the app and runs the
+An Apple silicon Mac then opens both copies as if a browser had downloaded them, starts the app and runs the
 command from both downloads. Only after that are the files of every platform attached.
+
+A pull request that changes the packaging rehearses the signing on the Mac that built the app, with a
+certificate made there, and then starts the signed app. It reads no secret and Apple is not asked.
 
 The app has one entitlement, `com.apple.security.cs.allow-unsigned-executable-memory`. It runs its
 screens as machine code, which the hardened runtime refuses without it.
