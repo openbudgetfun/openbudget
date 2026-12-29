@@ -622,16 +622,17 @@ pub(crate) fn spawn_background(state: &BackendState) {
 async fn upkeep(state: &BackendState, now: Now) -> Outcome {
 	const DOWN: &str = "database unavailable";
 	let mut report = Report::default();
-	// Without Monzo settings there is nothing to read.
-	let Ok(config) = Config::load(state) else {
-		return Ok(report);
-	};
-	leave::retry(state, &config).await.map_err(|_| DOWN)?;
+	leave::give_up(state, now).await.map_err(|_| DOWN)?;
 	MonzoConnection::query()
 		.filter(|c| c.status.eq(NEW.to_owned()) & c.updated_at.lt(now - UNFINISHED))
 		.delete(&state.db)
 		.await
 		.map_err(|_| DOWN)?;
+	// Without Monzo settings there is nothing to read.
+	let Ok(config) = Config::load(state) else {
+		return Ok(report);
+	};
+	leave::retry(state, &config).await.map_err(|_| DOWN)?;
 	let due = MonzoConnection::query()
 		.filter(|c| {
 			c.status.in_list(vec![
