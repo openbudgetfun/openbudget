@@ -419,20 +419,15 @@ async fn a_foreign_entry_can_be_saved_at_a_typed_rate() {
 			// The field starts at the stored quote.
 			appeared(&mut tester, &Finder::label("Exchange rate")).await;
 			assert_eq!(
-				tester
-					.find(&Finder::label("Exchange rate"))
-					.unwrap()
-					.props
-					.value
-					.as_deref(),
+				crate::test_api::number_in(&tester, "Exchange rate").as_deref(),
 				Some("1.25")
 			);
+			// Asking for it puts the amount's keypad away, so it is in view.
+			assert!(tester.query(&Finder::test_id("register-keypad")).unwrap().is_none());
 			enter(&mut tester, "Exchange rate", "0");
-			appeared(
-				&mut tester,
-				&Finder::text("Enter a positive rate, for example 0.79"),
-			)
-			.await;
+			// Said beside the rate, and as why Save waits, both now in view.
+			let invalid = Finder::text("Enter a positive rate, for example 0.79");
+			assert_eq!(tester.find_all(&invalid).len(), 2);
 			enter(&mut tester, "Exchange rate", "0.79");
 			appeared(
 				&mut tester,

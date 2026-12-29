@@ -1,6 +1,9 @@
 //! Private purchase decisions. Viewing or editing a comparison can never
 //! select a plan. Only a saved, unchanged decision can be applied.
 use super::{actions, col, forecast, items, note, row, text};
+use crate::components::number_field::NumberField;
+use crate::components::number_field;
+use crate::components::sketch::NumberLook;
 use crate::components::{calm, calm_forms, entry_form};
 use crate::services::{session::Session, tasks};
 use crate::theme::{BG_BRAND, CORAL, FIGURES, GRAPE, MINT, TEXT_PAPER};
@@ -8,7 +11,7 @@ use leptoskit::prelude::*;
 use crate::remember_keyed;
 use leptoskit_skribble::ink::tone_class;
 use openbudget_money::{
-	currency_decimals_for_code, format_minor_for_code, format_minor_units, parse_money_input,
+	currency_decimals_for_code, format_minor_for_code, format_minor_units,
 };
 use serde_json::{Value, json};
 
@@ -55,7 +58,7 @@ fn amounts(v: &mut Value, code: &str, to_wire: bool) -> Option<()> {
 			for (key, value) in obj {
 				if key.ends_with("Minor") {
 					*value = if to_wire {
-						json!(parse_money_input(
+						json!(number_field::amount(
 							text(value),
 							digits,
 							key == "openingMinor"
@@ -504,7 +507,8 @@ impl Editor {
 			.to_owned();
 		let (parent, key) = path.rsplit_once('/').unwrap();
 		let (parent, key) = (parent.to_owned(), key.to_owned());
-		let input = TextInput().value(value).on_change(move |v| {
+		let kind = super::number_kind(&key, text(&s.decision["currency"]));
+		let write = move |v: String| {
 			signal.update(|s| {
 				if !s.pending
 					&& let Some(obj) = s.decision.pointer_mut(&parent)
@@ -514,8 +518,17 @@ impl Editor {
 					s.message.clear();
 				}
 			})
-		});
-		col().child(entry_form::field(label, input, None, seed))
+		};
+		col().child(match kind {
+			Some(kind) => NumberField::of(&("purchase", path), kind, &value, write)
+				.field(label, NumberLook::plain(seed), &value, "", None, None),
+			None => {
+				let input = TextInput()
+					.value(value)
+					.on_change(move |v| write(v.to_owned()));
+				entry_form::field(label, input, None, seed)
+			}
+		})
 	}
 	fn remove(&self, path: &str, index: usize, label: &str) -> Element {
 		let path = path.to_owned();

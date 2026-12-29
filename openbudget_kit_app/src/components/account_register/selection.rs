@@ -26,6 +26,9 @@ use super::entry::field;
 use super::entry::labeled;
 use super::table::Ledger;
 use super::table::{self};
+use crate::components::number_field::Kind;
+use crate::components::number_field::NumberField;
+use openbudget_money::Sign;
 use crate::components::balances::budget_amount;
 use crate::components::calm;
 use crate::components::calm::Unavailable;
@@ -855,15 +858,10 @@ impl Ledger {
 				} else {
 					format!("{} · {amount}", En.tax_line(&(index + 1).to_string()))
 				};
-				let value = Text(code.unwrap_or(En.tax_category_not_set()).to_owned())
-					.class("text-sm")
-					.class(if code.is_some() { "" } else { crate::theme::TEXT_INK_3 });
-				detail = detail.child(detail_field(
+				detail = detail.child(tax_field(
 					&label,
-					View()
-						.class("w-full flex-row flex-wrap items-center gap-x-2")
-						.child(value)
-						.child(self.tax_control(vec![line.clone()])),
+					code,
+					self.tax_control(vec![line.clone()]),
 				));
 			}
 		}
@@ -1089,6 +1087,24 @@ fn detail_field(label: &str, value: Element) -> Element {
 		.child(View().class("min-w-0 flex-1").child(value))
 }
 
+/// A line's tax category, and the control that changes it. A browser sizes
+/// each by its longest line before wrapping it, so both are held to the row's
+/// width, and a category's code may break after its dots.
+pub(super) fn tax_field(label: &str, code: Option<&str>, control: Element) -> Element {
+	let value = match code {
+		Some(code) => Text(code.replace('.', ".\u{200b}")),
+		None => Text(En.tax_category_not_set()).class(crate::theme::TEXT_INK_3),
+	};
+	let held = || View().class("min-w-0 max-w-full");
+	detail_field(
+		label,
+		View()
+			.class("w-full flex-row flex-wrap items-center gap-x-2")
+			.child(held().child(value.class("text-sm")))
+			.child(held().child(control)),
+	)
+}
+
 fn detail_marker(value: Element, marker: leptoskit_skribble::Tone, seed: i64) -> Element {
 	WiredHighlight::builder()
 		.theme(OPENBUDGET)
@@ -1294,24 +1310,31 @@ pub(super) fn editor(ledger: &Ledger, row: &TransactionView, inline: bool) -> El
 	.on_press(move || choosing.set(!choosing.get()));
 	let memo = field("Memo", &current.memo)
 		.on_change(move |text| draft.update(|draft| draft.memo = text.to_owned()));
-	let outflow = field("Spent", &current.outflow)
-		.keyboard(calm_forms::amount_keyboard(currency))
-		.unavailable((row.lines.len() > 1).then_some(SPLIT_FIXED))
-		.on_change(move |text| {
+	let fixed = (row.lines.len() > 1).then_some(SPLIT_FIXED);
+	let spent = NumberField::of(
+		&(&key, "outflow"),
+		Kind::money(currency, Sign::Unsigned),
+		&current.outflow,
+		move |text| {
 			draft.update(|draft| {
-				draft.outflow = text.to_owned();
+				draft.outflow = text;
 				draft.inflow.clear();
 			})
-		});
-	let inflow = field("Received", &current.inflow)
-		.keyboard(calm_forms::amount_keyboard(currency))
-		.unavailable((row.lines.len() > 1).then_some(SPLIT_FIXED))
-		.on_change(move |text| {
+		},
+	);
+	let received = NumberField::of(
+		&(&key, "inflow"),
+		Kind::money(currency, Sign::Unsigned),
+		&current.inflow,
+		move |text| {
 			draft.update(|draft| {
-				draft.inflow = text.to_owned();
+				draft.inflow = text;
 				draft.outflow.clear();
 			})
-		});
+		},
+	);
+	let outflow = spent.cell("Spent", &current.outflow, "Spent", fixed, |input| input);
+	let inflow = received.cell("Received", &current.inflow, "Received", fixed, |input| input);
 	let close = ledger.ctx.clone();
 	let escape = close.clone();
 	let reason = if ledger.busy() {
@@ -1373,7 +1396,9 @@ pub(super) fn editor(ledger: &Ledger, row: &TransactionView, inline: bool) -> El
 			.child(category)
 			.child(labeled("Memo", memo))
 			.child(labeled("Spent", outflow))
+			.children(spent.open_pad("Spent", &current.outflow, None))
 			.child(labeled("Received", inflow))
+			.children(received.open_pad("Received", &current.inflow, None))
 			.child(buttons)
 	};
 	let content = content.children(choosing.get().then(|| {

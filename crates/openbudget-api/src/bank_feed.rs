@@ -54,6 +54,126 @@ pub struct BankFeed {
 	/// Bank transactions held back for another reason: a closed or
 	/// reconciled period, or an exchange rate not known yet.
 	pub held: i64,
+	/// How its connection is doing, or none once it is disconnected.
+	#[serde(default)]
+	pub link: Option<BankLinkHealth>,
+	/// Whether this person can sign the connection in again.
+	#[serde(default)]
+	pub mine: bool,
+	/// When the bank was last read.
+	#[serde(default)]
+	pub last_read_at: Option<String>,
+	/// The account this same bank account already updates, seen through
+	/// someone else's connection. It cannot be added again: its money would
+	/// count twice.
+	#[serde(default)]
+	pub already_updates: Option<String>,
+}
+
+/// How the connection behind a bank account is doing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum BankLinkHealth {
+	Working,
+	/// It has not read the bank for the first time yet.
+	Waiting,
+	/// Its last read did not finish. It is tried again.
+	Failing,
+	/// The bank has ended access, until the person connects it again.
+	Ended,
+	#[serde(other)]
+	Other,
+}
+
+/// A way to get a bank's transactions.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum BankWay {
+	/// By itself, with the person's own Monzo developer client.
+	Monzo,
+	/// By itself, through Plaid.
+	Plaid,
+	/// From a file the bank's app or site makes.
+	File,
+	#[serde(other)]
+	Other,
+}
+
+/// A bank, and the ways it can be connected for the person who asked.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BankChoice {
+	pub id: String,
+	pub name: String,
+	pub website: Option<String>,
+	pub ways: Vec<BankWay>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BankChoices {
+	pub banks: Vec<BankChoice>,
+	/// Whether Plaid can be asked for a bank that is not listed.
+	pub plaid: bool,
+}
+
+/// Why an account and its bank disagree.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum BankGapKind {
+	/// The bank has it, and it waits to be added or matched.
+	Waiting,
+	/// The person entered it, and the bank does not have it.
+	OnlyHere,
+	/// Both have it, for different amounts.
+	Amount,
+	/// The bank has it, and the person deleted it or left it out.
+	LeftOut,
+	#[serde(other)]
+	Other,
+}
+
+/// One thing between an account and its bank.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BankGap {
+	pub kind: BankGapKind,
+	/// The entry's id, or the bank transaction's when there is no entry.
+	pub id: String,
+	pub date: String,
+	pub description: String,
+	/// What it adds to the bank's side of the difference.
+	pub effect_minor: i64,
+}
+
+/// An account beside its bank's own balance.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BankCheck {
+	/// Whether they agree, in which case the account is now reconciled.
+	pub agrees: bool,
+	/// The entry the person asked for to make them agree, or zero.
+	pub adjustment_minor: i64,
+	pub bank_minor: i64,
+	pub account_minor: i64,
+	/// The bank's figure less the account's.
+	pub difference_minor: i64,
+	/// How much of both is still pending, and so stays unlocked.
+	pub pending_minor: i64,
+	/// How much of the bank's figure it keeps apart, such as in pots.
+	pub aside_minor: Option<i64>,
+	pub balance_at: String,
+	pub reconciled_count: i64,
+	/// How many entries stay unlocked because a payment that waits for the
+	/// person might be one of them.
+	#[serde(default)]
+	pub left_open_count: i64,
+	/// What is likely behind the difference, likeliest first.
+	pub gaps: Vec<BankGap>,
+	/// How many more there are than `gaps` lists.
+	pub more: i64,
+	/// How much of the difference none of them accounts for.
+	pub unexplained_minor: i64,
 }
 
 /// A bank transaction that waits, with the entries it might be.
@@ -160,6 +280,49 @@ impl Client {
 			"bankFeed",
 			"unlink",
 			&json!({"feedId":feed_id}),
+			Some(token),
+		)
+		.await
+	}
+	/// The banks that match `query`, or the budget's own country's without
+	/// one, most popular first.
+	pub async fn banks(
+		&self,
+		token: &str,
+		entity_id: &str,
+		query: &str,
+	) -> Result<BankChoices, Error> {
+		self.call(
+			"bankFeed",
+			"banks",
+			&json!({"entityId":entity_id,"query":query.trim()}),
+			Some(token),
+		)
+		.await
+	}
+	/// Asks the bank for anything new, and waits for it.
+	pub async fn bank_feed_update(&self, token: &str, feed_id: &str) -> Result<BankFeed, Error> {
+		self.call(
+			"bankFeed",
+			"update",
+			&json!({"feedId":feed_id}),
+			Some(token),
+		)
+		.await
+	}
+	/// Compares the account with the bank's own balance, and reconciles it
+	/// when they agree. `adjust_minor` is a difference the person has seen
+	/// and wants made up by an entry.
+	pub async fn bank_feed_reconcile(
+		&self,
+		token: &str,
+		feed_id: &str,
+		adjust_minor: Option<i64>,
+	) -> Result<BankCheck, Error> {
+		self.call(
+			"bankFeed",
+			"reconcile",
+			&json!({"feedId":feed_id,"adjustMinor":adjust_minor}),
 			Some(token),
 		)
 		.await

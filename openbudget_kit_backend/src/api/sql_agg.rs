@@ -19,6 +19,7 @@ use openbudget_db::Envelope;
 use openbudget_db::HISTORY;
 use openbudget_db::Id;
 use openbudget_db::LedgerAccount;
+use openbudget_db::MonzoConnection;
 use openbudget_db::Read;
 use openbudget_db::Statement;
 use openbudget_db::Value;
@@ -383,6 +384,29 @@ pub async fn trial_balance_totals(
 		}
 	}
 	Ok(out)
+}
+
+/// The Monzo connections whose person may not edit their budget: neither its
+/// owner, nor a member whose role `RoleLevel::Editor` is granted by. That is
+/// how `BackendState::require_entity` decides, and a test holds the two
+/// together. It reads keys only, so the sealed secrets of a connection that
+/// stays are never loaded.
+pub async fn monzo_without_editor(db: &impl Read) -> Result<Vec<Id<MonzoConnection>>, DbError> {
+	let rows = db
+		.fetch(Statement {
+			sql: "SELECT c.\"id\" FROM \"monzo_connection\" c \
+			 INNER JOIN \"entity\" e ON e.\"id\" = c.\"entity_id\" \
+			 WHERE e.\"owner_id\" <> c.\"user_id\" AND NOT EXISTS (SELECT 1 FROM \"entity_member\" m \
+			 WHERE m.\"entity_id\" = c.\"entity_id\" AND m.\"user_id\" = c.\"user_id\" \
+			 AND m.\"role\" IN ('admin', 'editor'))"
+				.into(),
+			args: Vec::new(),
+		})
+		.await?;
+	Ok(rows
+		.iter()
+		.filter_map(|row| row.first().and_then(decode_id))
+		.collect())
 }
 
 #[cfg(test)]

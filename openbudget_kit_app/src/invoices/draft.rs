@@ -2,11 +2,11 @@
 //! turned into the server's inputs, and a running total worked out the way
 //! the server rounds, so the figures do not jump when a draft is saved.
 
+use crate::components::number_field;
 use openbudget_messages::En;
 use openbudget_messages::Messages;
 use openbudget_money::currency_decimals_for_code;
 use openbudget_money::format_minor_units;
-use openbudget_money::parse_minor_units;
 use openbudget_api::invoice::Contact;
 use openbudget_api::invoice::ContactInput;
 use openbudget_api::invoice::InvoiceDetail;
@@ -247,7 +247,7 @@ impl DraftForm {
 			let Some(quantity) = parse_quantity(&line.quantity) else {
 				return Err(En.invoices_line_bad_quantity(&number.to_string()));
 			};
-			let Some(price) = parse_minor_units(&line.price, decimals) else {
+			let Some(price) = number_field::amount(&line.price, decimals, false) else {
 				return Err(En.invoices_line_bad_price(&number.to_string()));
 			};
 			inputs.push(InvoiceLineInput {
@@ -376,7 +376,7 @@ pub(crate) fn totals(
 
 /// Reads `1`, `2.5` or `0.125` as thousandths.
 pub(crate) fn parse_quantity(text: &str) -> Option<i64> {
-	let value = parse_minor_units(text.trim(), 3)?;
+	let value = number_field::amount(text.trim(), 3, false)?;
 	(value > 0 && value <= 1_000_000_000).then_some(value)
 }
 

@@ -1237,6 +1237,56 @@ pub(super) async fn deleting_an_account_ends_the_monzo_in_its_own_budget(h: Home
 	);
 }
 
+pub(super) async fn the_schedule_ends_a_monzo_exactly_when_its_person_cannot_edit(h: Home) {
+	let host = person(&h.state, &h.friend).await;
+	let shared = budget(&h.state, host.user).await;
+	NewEntityMember {
+		entity_id: shared,
+		user_id: h.me.user,
+		role: "editor".into(),
+		invited_by_id: Some(host.user),
+	}
+	.insert(&h.state.db)
+	.await
+	.unwrap();
+	let becomes = async |role: &str| {
+		EntityMember::update()
+			.filter(|m| m.entity_id.eq(shared))
+			.set(|m| m.role, role.to_owned())
+			.run(&h.state.db)
+			.await
+			.unwrap();
+	};
+	let mut args = h.client();
+	args["entityId"] = json!(shared);
+
+	// Only the budget itself names its owner: a member row that claims to be
+	// the owner may do no more than look.
+	for role in ["admin", "editor", "accountant", "viewer", "owner"] {
+		becomes("editor").await;
+		let id = h.sign_in(args.clone()).await;
+		becomes(role).await;
+		let edits = h
+			.state
+			.require_entity(h.me.user, shared, RoleLevel::Editor)
+			.await
+			.is_ok();
+		assert_eq!(edits, matches!(role, "admin" | "editor"), "{role}");
+		leave::sweep(&h.state).await.unwrap();
+		assert_eq!(h.row(id).await.is_some(), edits, "{role}");
+		// A client serves one connection, so the next role starts without one.
+		MonzoConnection::query()
+			.filter(|c| c.id.eq(id))
+			.delete(&h.state.db)
+			.await
+			.unwrap();
+	}
+
+	let own = h.sign_in(h.client()).await;
+	leave::sweep(&h.state).await.unwrap();
+	assert!(h.row(own).await.is_some());
+}
+
 pub(super) async fn a_person_who_left_leaves_no_client_behind(h: Home) {
 	let host = person(&h.state, &h.friend).await;
 	// Without Monzo's settings nothing can be read, only let go of.
@@ -1422,4 +1472,223 @@ pub(super) async fn the_schedule_reads_what_is_due(h: Home) {
 	assert!(h.row(unfinished).await.is_some());
 	ran(now + chrono::Duration::days(2)).await;
 	assert!(h.row(unfinished).await.is_none() && h.row(id).await.is_some());
+}
+
+pub(super) async fn one_press_updates_from_monzo_and_reconciles(h: Home) {
+	let listed = async |person: &Person| {
+		let banks = h
+			.route(person, "bankFeed", "banks", json!({"entityId": h.entity}))
+			.await
+			.unwrap();
+		assert_eq!(banks["banks"][0]["name"], "Monzo");
+		banks["banks"][0]["ways"].clone()
+	};
+	assert_eq!(listed(&h.me).await, json!(["monzo", "file"]));
+	let member = h.member("editor").await;
+	assert_eq!(
+		listed(&member).await,
+		json!(["file"]),
+		"the server does not name them"
+	);
+
+	let account = h.account(100_000, 10).await;
+	h.monzo.set(|bank| {
+		bank.says(paid("tx_old", 700, 100_000, "Employer"));
+		bank.says(paid("tx_bus", 1, -280, "TfL"));
+	});
+	let id = h.link(Some(&account)).await;
+	let feed = h.feeds().await.remove(0);
+	assert_eq!(
+		(&feed["link"], &feed["mine"]),
+		(&json!("working"), &json!(true))
+	);
+	assert!(feed["lastReadAt"].is_string());
+	let feed = json!({"feedId": feed["id"]});
+	let theirs = h
+		.route(&member, "bankFeed", "list", json!({"entityId": h.entity}))
+		.await
+		.unwrap();
+	assert_eq!(
+		theirs[0]["mine"], false,
+		"only the person who connected it can again"
+	);
+
+	// A payment made since is fetched by the same press, then all agree.
+	h.monzo.set(|bank| {
+		bank.says(paid("tx_lunch", 0, -700, "Pret"));
+		bank.says(with(
+			paid("tx_fuel", 0, -9_900, "Shell"),
+			json!({"settled": ""}),
+		));
+	});
+	h.does("bankFeed", "update", feed.clone()).await;
+	let check = h.does("bankFeed", "reconcile", feed.clone()).await;
+	assert_eq!(
+		(&check["agrees"], &check["bankMinor"]),
+		(&json!(true), &json!(100_000 - 280 - 700 - 9_900))
+	);
+	assert_eq!(
+		(&check["reconciledCount"], &check["pendingMinor"]),
+		(&json!(3), &json!(-9_900))
+	);
+
+	// An editor who cannot connect Monzo can still ask it for news.
+	h.route(&member, "bankFeed", "update", feed.clone())
+		.await
+		.unwrap();
+	let viewer = h.member("viewer").await;
+	for method in ["update", "reconcile"] {
+		assert_eq!(
+			h.route(&viewer, "bankFeed", method, feed.clone())
+				.await
+				.unwrap_err()
+				.code,
+			"ForbiddenException"
+		);
+	}
+
+	h.monzo
+		.set(|bank| (bank.access, bank.refresh) = (None, None));
+	assert_eq!(h.read(id).await, Read::Ended);
+	assert_eq!(
+		h.route(&h.me, "bankFeed", "update", feed.clone())
+			.await
+			.unwrap_err()
+			.code,
+		"ValidationException"
+	);
+	assert_eq!(h.feeds().await[0]["link"], "ended");
+	// What the bank last said can still be compared with.
+	assert_eq!(
+		h.does("bankFeed", "reconcile", feed.clone()).await["agrees"],
+		true
+	);
+
+	h.ok("disconnect", json!({"connectionId": id})).await;
+	assert_eq!(h.feeds().await[0]["link"], Value::Null);
+	assert_eq!(
+		h.route(&h.me, "bankFeed", "update", feed)
+			.await
+			.unwrap_err()
+			.code,
+		"ValidationException"
+	);
+}
+
+pub(super) async fn a_joint_account_two_people_see_is_added_once(h: Home) {
+	let joint = |id: &str, transactions: Vec<Value>| {
+		(
+			id.to_owned(),
+			fake::Account {
+				kind: if id == "acc_joint" {
+					"uk_retail_joint"
+				} else {
+					"uk_retail"
+				},
+				transactions,
+				..Default::default()
+			},
+		)
+	};
+	let shared = vec![paid("tx_joint", 2, 7_000, "Sam Example")];
+	h.monzo
+		.set(|bank| bank.accounts = vec![joint("acc_joint", shared.clone())]);
+	let mine = h.link(None).await;
+	let feed = h.feeds().await.remove(0);
+	let opened = h
+		.does("bankFeed", "open", json!({"feedId": feed["id"]}))
+		.await;
+	assert_eq!(
+		opened["alreadyUpdates"],
+		Value::Null,
+		"it is the one that does"
+	);
+	let account = opened["accountId"].as_str().unwrap().to_owned();
+	assert_eq!(h.balance(&account).await, 7_000);
+	let other = h.account(0, 1).await;
+	let personal = h.account(0, 1).await;
+
+	// The other person's Monzo has the same joint account, and one only
+	// they see. They name an account for theirs while linking.
+	let friend = person(&h.state, &h.friend).await;
+	NewEntityMember {
+		entity_id: h.entity,
+		user_id: friend.user,
+		role: "editor".into(),
+		invited_by_id: Some(h.me.user),
+	}
+	.insert(&h.state.db)
+	.await
+	.unwrap();
+	h.monzo.set(|bank| {
+		bank.accounts = vec![
+			joint("acc_joint", shared.clone()),
+			joint("acc_friend", vec![paid("tx_own", 1, -400, "Cafe")]),
+		];
+	});
+	let mut args = h.client();
+	args["accountId"] = json!(personal);
+	let started = h.ask_as(&friend, "start", args).await.unwrap();
+	let (state, code) = h.monzo.sign_in(started["url"].as_str().unwrap());
+	let done = h
+		.ask_as(&friend, "complete", json!({"state": state, "code": code}))
+		.await
+		.unwrap();
+	let theirs = parse_id::<MonzoConnection>(done["id"].as_str().unwrap(), "id").unwrap();
+	h.monzo.set(|bank| bank.approved = true);
+	assert_eq!(h.read(theirs).await, Read::Done);
+	let feeds = h.feeds().await;
+	let seen = |name: &str| {
+		feeds
+			.iter()
+			.find(|f| f["connectionId"] == json!(theirs) && f["name"] == name)
+			.unwrap()
+			.clone()
+	};
+	assert_eq!(
+		seen("Monzo")["accountId"],
+		json!(personal),
+		"only their own could be the one they named"
+	);
+	let again = seen("Monzo joint account");
+	assert_eq!(
+		(&again["state"], &again["alreadyUpdates"]),
+		(&json!("choose"), &json!(account))
+	);
+
+	// Whatever an app asks for, it is not added twice.
+	for (method, args) in [
+		("open", json!({"feedId": again["id"]})),
+		("attach", json!({"feedId": again["id"], "accountId": other})),
+		(
+			"attach",
+			json!({"feedId": again["id"], "accountId": account}),
+		),
+	] {
+		let error = h
+			.route(&friend, "bankFeed", method, args)
+			.await
+			.unwrap_err();
+		assert_eq!(error.code, "ValidationException", "{method}");
+	}
+	assert!(h.rows(&other).await.is_empty());
+	assert_eq!(h.balance(&account).await, 7_000);
+
+	// Once the first is disconnected, the other can take over from it.
+	h.ok("disconnect", json!({"connectionId": mine})).await;
+	assert!(
+		h.feeds()
+			.await
+			.iter()
+			.all(|f| f["alreadyUpdates"].is_null())
+	);
+	h.route(
+		&friend,
+		"bankFeed",
+		"attach",
+		json!({"feedId": again["id"], "accountId": account}),
+	)
+	.await
+	.unwrap();
+	assert_eq!(h.balance(&account).await, 7_000);
 }

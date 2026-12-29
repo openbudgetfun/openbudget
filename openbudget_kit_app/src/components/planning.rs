@@ -8,12 +8,11 @@
 use std::future::Future;
 use std::ops::RangeInclusive;
 
-use leptoskit::native::Keyboard;
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
 use openbudget_money::currency_decimals_for_code;
 use openbudget_money::format_minor_for_code;
-use openbudget_money::parse_minor_units;
+use openbudget_money::Sign;
 use openbudget_api::Client;
 use openbudget_api::Error;
 use openbudget_api::SourceView;
@@ -22,6 +21,10 @@ use crate::components::calm;
 use crate::components::calm::Rule;
 use crate::components::calm_forms;
 use crate::components::entry_form;
+use crate::components::number_field;
+use crate::components::number_field::Kind;
+use crate::components::number_field::NumberField;
+use crate::components::sketch::NumberLook;
 use crate::navigation;
 use crate::receipt_entry::open_link;
 use crate::routes::More;
@@ -88,8 +91,9 @@ impl ScreenBase {
 		format_minor_for_code(minor, &self.currency)
 	}
 
-	pub(crate) fn amount_keyboard(&self) -> Keyboard {
-		calm_forms::amount_keyboard(&self.currency)
+	/// An amount in the budget's currency, never below zero.
+	pub(crate) fn amount(&self) -> Option<Kind> {
+		Some(Kind::money(&self.currency, Sign::Unsigned))
 	}
 
 	/// Runs an authenticated RPC scoped to this screen's entity.
@@ -190,83 +194,96 @@ pub(crate) fn scroll_page(
 fn input_boxed(
 	label: &str,
 	value: &str,
-	keyboard: Keyboard,
+	kind: Option<Kind>,
 	error: Option<String>,
 	seed: i64,
 	on_change: Box<dyn Fn(String) + Send + Sync>,
 ) -> Element {
+	if let Some(kind) = kind {
+		return number(label, value, kind, "", "", seed, on_change);
+	}
 	let field = TextInput()
-		.keyboard(keyboard)
 		.value(value.to_owned())
 		.on_change(move |text| on_change(text.to_owned()));
 	entry_form::field(label, field, error, seed)
 }
 
+/// Concrete core for a labelled number field.
+#[inline(never)]
+fn number(
+	label: &str,
+	value: &str,
+	kind: Kind,
+	symbol: &str,
+	empty: &str,
+	seed: i64,
+	on_change: Box<dyn Fn(String) + Send + Sync>,
+) -> Element {
+	let look = NumberLook {
+		symbol,
+		hero: false,
+		seed,
+	};
+	NumberField::of(&("planning", label, seed), kind, value, on_change)
+		.field(label, look, value, empty, None, None)
+}
+
 /// An amount field with the currency symbol before it and an example
 /// figure while it is empty.
-#[inline(never)]
 pub(crate) fn money_input(
 	label: &str,
 	value: &str,
 	currency: &str,
 	example: &str,
-	keyboard: Keyboard,
 	seed: i64,
 	on_change: impl Fn(String) + Send + Sync + 'static,
 ) -> Element {
-	let field = TextInput()
-		.keyboard(keyboard)
-		.placeholder(example.to_owned())
-		.value(value.to_owned())
-		.on_change(move |text| on_change(text.to_owned()));
-	crate::components::sketch::labeled_money_editor(
+	number(
 		label,
+		value,
+		Kind::money(currency, Sign::Unsigned),
 		&openbudget_money::currency_symbol_for_code(currency),
-		field,
+		example,
 		seed,
+		Box::new(on_change),
 	)
 }
 
+/// A labelled field: a number of `kind`, or text without one.
 #[inline]
 pub(crate) fn input(
 	label: &str,
 	value: &str,
-	keyboard: Keyboard,
+	kind: Option<Kind>,
 	seed: i64,
 	on_change: impl Fn(String) + Send + Sync + 'static,
 ) -> Element {
-	input_boxed(label, value, keyboard, None, seed, Box::new(on_change))
+	input_boxed(label, value, kind, None, seed, Box::new(on_change))
 }
 
-/// A text field that names what an empty answer means, such as "Typical
+/// A number field that names what an empty answer means, such as "Typical
 /// rate", while nothing is typed.
-#[inline(never)]
 pub(crate) fn input_hinted(
 	label: &str,
 	value: &str,
-	keyboard: Keyboard,
+	kind: Kind,
 	empty: &str,
 	seed: i64,
 	on_change: impl Fn(String) + Send + Sync + 'static,
 ) -> Element {
-	let field = TextInput()
-		.keyboard(keyboard)
-		.placeholder(empty.to_owned())
-		.value(value.to_owned())
-		.on_change(move |text| on_change(text.to_owned()));
-	entry_form::field(label, field, None, seed)
+	number(label, value, kind, "", empty, seed, Box::new(on_change))
 }
 
 #[inline]
 pub(crate) fn input_with_error(
 	label: &str,
 	value: &str,
-	keyboard: Keyboard,
+	kind: Option<Kind>,
 	error: Option<String>,
 	seed: i64,
 	on_change: impl Fn(String) + Send + Sync + 'static,
 ) -> Element {
-	input_boxed(label, value, keyboard, error, seed, Box::new(on_change))
+	input_boxed(label, value, kind, error, seed, Box::new(on_change))
 }
 
 #[inline(never)]
@@ -521,12 +538,14 @@ pub(crate) fn footer(
 		.child(hint(guidance))
 }
 
-pub(crate) fn kind_keyboard(kind: &str, currency: &str) -> Keyboard {
-	match kind {
-		"money" => calm_forms::amount_keyboard(currency),
-		"percent" => Keyboard::Decimal,
-		_ => Keyboard::Number,
-	}
+/// The number a question of `kind` asks for, which takes a minus where
+/// `percent` does.
+pub(crate) fn number_kind(kind: &str, currency: &str, percent: Sign) -> Option<Kind> {
+	Some(match kind {
+		"money" => Kind::money(currency, Sign::Unsigned),
+		"percent" => Kind::percent(percent),
+		_ => Kind::count(),
+	})
 }
 
 /// A rate in basis points as a percentage, to the hundredth where it has
@@ -595,13 +614,7 @@ pub(crate) fn plain_amount(minor: i64, decimals: u8) -> String {
 
 /// Basis points parsed from `"10"`, `"10.5%"`, or `"-20"`.
 pub(crate) fn parse_percent(text: &str) -> Option<i64> {
-	let text = text.trim().trim_end_matches('%').trim();
-	let (negative, digits) = match text.strip_prefix('-') {
-		Some(rest) => (true, rest),
-		None => (false, text),
-	};
-	let value = parse_minor_units(digits, 2)?;
-	Some(if negative { -value } else { value })
+	number_field::amount(text.trim().trim_end_matches('%'), 2, true)
 }
 
 pub(crate) fn optional_money_example(
@@ -614,7 +627,7 @@ pub(crate) fn optional_money_example(
 	if text.is_empty() {
 		return Ok(None);
 	}
-	parse_minor_units(text, decimals)
+	number_field::amount(text, decimals, false)
 		.filter(|v| *v >= 0)
 		.map(Some)
 		.ok_or_else(|| format!("{label} needs an amount, such as {example}."))
@@ -633,7 +646,7 @@ pub(crate) fn optional_rate(text: &str, label: &str) -> Result<Option<i32>, Stri
 	if text.trim().is_empty() {
 		return Ok(None);
 	}
-	parse_minor_units(text.trim_end_matches('%'), 2)
+	number_field::amount(text.trim_end_matches('%'), 2, false)
 		.filter(|bps| *bps <= 5_000)
 		.map(|bps| Some(bps as i32))
 		.ok_or_else(|| format!("{label} needs a percentage, such as 4.5."))
@@ -644,9 +657,8 @@ pub(crate) fn parse_whole_i32(
 	range: RangeInclusive<i32>,
 	problem: &str,
 ) -> Result<i32, String> {
-	text.trim()
-		.parse::<i32>()
-		.ok()
+	number_field::whole(text)
+		.and_then(|value| i32::try_from(value).ok())
 		.filter(|value| range.contains(value))
 		.ok_or_else(|| problem.to_owned())
 }

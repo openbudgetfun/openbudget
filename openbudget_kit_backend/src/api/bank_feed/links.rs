@@ -17,7 +17,8 @@ impl Intake {
 	///
 	/// # Errors
 	///
-	/// `ValidationException` when it already feeds an account.
+	/// `ValidationException` when it already feeds an account, also through
+	/// someone else's connection.
 	pub(crate) async fn open(&mut self, feed: &mut BankFeed) -> Result<()> {
 		self.require_loose(feed).await?;
 		let account = creators::create_account(
@@ -133,8 +134,10 @@ impl Intake {
 		}
 		let owed =
 			|kind: &str| matches!(kind, "creditCard" | "loan" | "mortgage" | "otherLiability");
+		let all = self.feeds().await?;
 		let mut suits = feeds.iter_mut().filter(|feed| {
 			feed.account_id.is_none()
+				&& already(&all, feed).is_none()
 				&& feed.currency_code == account.currency_code
 				&& owed(&feed.kind) == owed(&account.kind)
 				&& takes_transactions(&account)
@@ -284,10 +287,26 @@ impl Intake {
 		creators::refresh_valuation(self.tx(), account.id).await
 	}
 
-	/// Refuses a bank account that already updates one of the person's.
+	/// Every bank account of the budget.
+	async fn feeds(&self) -> Result<Vec<BankFeed>> {
+		Ok(BankFeed::query()
+			.filter(|f| f.entity_id.eq(self.entity.id))
+			.all(self.tx())
+			.await?)
+	}
+
+	/// Refuses a bank account that already updates one of the person's, or
+	/// does through someone else's connection.
 	async fn require_loose(&self, feed: &BankFeed) -> Result<()> {
 		let Some(current) = feed.account_id else {
-			return Ok(());
+			let Some(already) = already(&self.feeds().await?, feed) else {
+				return Ok(());
+			};
+			let account = self.account(already).await?;
+			return Err(invalid(format!(
+				"This bank account already updates {}, through another person's connection.",
+				account.name
+			)));
 		};
 		let current = self.account(current).await?;
 		Err(invalid(format!(
@@ -399,6 +418,26 @@ impl Intake {
 		}
 		self.show_balance(feed).await
 	}
+}
+
+/// The account that the bank account behind `feed` already updates through
+/// another connection, among `all` of the budget's. Two people who share a
+/// joint account each see it through their own, and adding it twice would
+/// count its money twice.
+pub(super) fn already(all: &[BankFeed], feed: &BankFeed) -> Option<Id<Account>> {
+	// Elsewhere an account has an id of its own in each connection, which
+	// says nothing about another's.
+	if feed.provider != MONZO || feed.account_id.is_some() {
+		return None;
+	}
+	all.iter()
+		.filter(|other| {
+			other.id != feed.id
+				&& other.provider == feed.provider
+				&& other.external_id == feed.external_id
+				&& other.connection_id.is_some()
+		})
+		.find_map(|other| other.account_id)
 }
 
 /// Lets go of `connection`, which is ending. The accounts it fed keep

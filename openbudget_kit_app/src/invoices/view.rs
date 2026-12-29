@@ -14,6 +14,10 @@ use openbudget_messages::Messages;
 use openbudget_money::currency_decimals_for_code;
 use openbudget_money::format_minor_for_code;
 use openbudget_money::format_minor_units;
+use crate::components::number_field::Kind;
+use crate::components::number_field::NumberField;
+use crate::components::sketch::NumberLook;
+use openbudget_money::Sign;
 use crate::components::calm::Unavailable;
 use openbudget_api::invoice::InvoiceDeliveryKind;
 use openbudget_api::invoice::InvoiceDetail;
@@ -866,6 +870,32 @@ fn text_field(
 	)
 }
 
+/// A field for a number of `kind`.
+fn number_input(
+	screen: &Screen,
+	label: &str,
+	value: &str,
+	kind: Kind,
+	seed: i64,
+	set: impl Fn(&mut State, String) + Send + Sync + 'static,
+) -> Element {
+	number_field(screen, value, kind, seed, set)
+		.field(label, NumberLook::plain(seed), value, "", None, None)
+}
+
+fn number_field(
+	screen: &Screen,
+	value: &str,
+	kind: Kind,
+	seed: i64,
+	set: impl Fn(&mut State, String) + Send + Sync + 'static,
+) -> NumberField {
+	let screen = screen.clone();
+	NumberField::of(&("invoice", seed), kind, value, move |text| {
+		screen.change(|state| set(state, text));
+	})
+}
+
 fn text_area(
 	screen: &Screen,
 	label: &str,
@@ -1530,21 +1560,33 @@ fn line_editor(
 		30 + index as i64,
 		move |state, text| set(state, &|line| line.description = text.clone()),
 	);
-	let quantity = text_field(
+	let seed = 50 + index as i64;
+	let (quantity, quantity_pad) = number_field(
 		screen,
-		&En.invoices_line_quantity(&number),
 		&line.quantity,
-		Keyboard::Decimal,
-		50 + index as i64,
+		Kind::number(3, Sign::Unsigned, ""),
+		seed,
 		move |state, text| set(state, &|line| line.quantity = text.clone()),
+	)
+	.paired(
+		&En.invoices_line_quantity(&number),
+		NumberLook::plain(seed),
+		&line.quantity,
+		"",
 	);
-	let price = text_field(
+	let seed = 70 + index as i64;
+	let (price, price_pad) = number_field(
 		screen,
-		&En.invoices_line_price(&number, &code),
 		&line.price,
-		calm_forms::amount_keyboard(&code),
-		70 + index as i64,
+		Kind::money(&code, Sign::Unsigned),
+		seed,
 		move |state, text| set(state, &|line| line.price = text.clone()),
+	)
+	.paired(
+		&En.invoices_line_price(&number, &code),
+		NumberLook::plain(seed),
+		&line.price,
+		"",
 	);
 	let remove = screen.clone();
 	let mut card = View()
@@ -1558,7 +1600,9 @@ fn line_editor(
 				.class("flex-row flex-wrap gap-3")
 				.child(View().class("min-w-[7rem] flex-1").child(quantity))
 				.child(View().class("min-w-[9rem] flex-1").child(price)),
-		);
+		)
+		.children(quantity_pad)
+		.children(price_pad);
 	if registered {
 		card = card.child(vat_choice(
 			screen,
@@ -1896,11 +1940,11 @@ fn panel(screen: &Screen, state: &State, detail: &InvoiceDetail) -> Element {
 				.role(Role::Group)
 				.aria_label(En.invoices_record_payment())
 				.class("gap-3")
-				.child(text_field(
+				.child(number_input(
 					screen,
 					&En.invoices_payment_amount_label(&code),
 					amount,
-					calm_forms::amount_keyboard(&code),
+					Kind::money(&code, Sign::Unsigned),
 					83,
 					|state, text| {
 						if let Panel::Payment { amount, .. } = &mut state.panel {

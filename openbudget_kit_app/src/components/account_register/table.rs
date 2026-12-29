@@ -28,6 +28,7 @@ use openbudget_messages::Messages;
 
 use super::Balances;
 use super::Context;
+use super::bank;
 use super::changes::Mutation;
 use super::load_balances;
 use super::pencil;
@@ -299,7 +300,7 @@ impl Ledger {
 			&ctx.route.entity_id,
 			&key,
 			Area::Register,
-			ctx.route.sheet.is_some() || ledger.busy() || ledger.page.with(|p| p.loading),
+			bank::drafting(ctx) || ledger.busy() || ledger.page.with(|p| p.loading),
 		);
 		if seen.get_untracked() != revision || newer == LiveUpdate::Refresh {
 			seen.set(revision);

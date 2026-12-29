@@ -36,11 +36,27 @@ fn company_form_displays_entity_period() -> Result<(), Box<dyn std::error::Error
 	let form = owner.with(|| {
 		RwSignal::new(Form::from_json(true, 12, 31, Some(r#"{"associatedCompanies":2}"#)).unwrap())
 	});
-	let mut tester = WidgetTester::new(move || Fields(form), 390.0, 1600.0)?;
+	// The keypad a phone types a number on is kept between builds.
+	let state = owner.with(leptoskit::remember::ScreenState::new);
+	let scope = owner.clone();
+	let mut tester = WidgetTester::new(
+		move || {
+			scope.with(|| {
+				state.provide();
+				state.build(|| Fields(form))
+			})
+		},
+		390.0,
+		1600.0,
+	)?;
 	tester.get_by_text("Filing as a company")?;
 	tester.get_by_text("Accounting period end: 31 Dec (set on the entity)")?;
 	tester.get_by_text("Associated companies")?;
-	tester.enter_text(&Finder::label("Associated companies"), "4")?;
+	tester.tap(&Finder::label("Associated companies"))?;
+	for key in ["Delete last digit", "4"] {
+		tester.tap(&Finder::aria_role(leptoskit::native::Role::Button, key))?;
+	}
+	tester.tap(&Finder::test_id("keypad-done"))?;
 	assert_eq!(form.get().associated, "4");
 	assert_eq!(
 		serde_json::from_str::<serde_json::Value>(&form.get().payload("company").unwrap()).unwrap()
@@ -94,16 +110,15 @@ fn profile_defaults_and_calendar_match_server_contract() {
 	assert!(Form::from_json(true, 13, 1, None).is_err());
 }
 
-/// Native text fields show no placeholder, so the count starts as the
-/// field's value and both hosts show 0; saving 0 still omits the key.
+/// The count starts as the field's value rather than a hint, so every host
+/// shows and reads out 0; saving 0 still omits the key.
 #[test]
 fn associated_companies_start_at_zero_as_a_value() -> Result<(), Box<dyn std::error::Error>> {
 	let owner = leptoskit::reactive::Owner::new();
 	let form = owner.with(|| RwSignal::new(Form::from_json(true, 12, 31, None).unwrap()));
 	let tester = WidgetTester::new(move || Fields(form), 390.0, 1600.0)?;
 	let field = tester.find(&Finder::label("Associated companies"))?;
-	assert_eq!(field.props.value.as_deref(), Some("0"));
-	assert_eq!(field.props.placeholder, None);
+	assert_eq!(field.props.aria().description.as_deref(), Some("0"));
 	let payload: serde_json::Value = serde_json::from_str(&form.get().payload("company")?)?;
 	assert!(payload.get("associatedCompanies").is_none());
 	Ok(())
