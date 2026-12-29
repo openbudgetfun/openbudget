@@ -1,144 +1,178 @@
-//! Versioned, bundled notes. Only the fields used by the reader are required.
+//! What changed in this release, read from the notes `build.rs` bundles.
+use leptoskit::native::Color;
+use leptoskit::native::FontWeight;
+use leptoskit::native::Role;
+use leptoskit::native::TextSpan;
+use markdown::mdast::Node;
+
 use super::*;
+use crate::components::planning;
 
-#[derive(Debug, PartialEq)]
-pub(super) enum Notes {
-	Missing,
-	Invalid,
-	Available(Value),
-}
+#[cfg(test)]
+mod bundle;
 
-fn version(value: &str) -> &str {
-	value
-		.trim()
-		.trim_start_matches('v')
-		.split('+')
-		.next()
-		.unwrap_or_default()
-}
+/// This release's notes as `bundle::slim` leaves them. Empty when the release
+/// has none.
+const BUNDLED: &str = include_str!(concat!(env!("OUT_DIR"), "/release_notes.json"));
 
-fn valid(data: &Value) -> bool {
-	fn list(value: &Value, check: impl Fn(&Value) -> bool) -> bool {
-		value.is_null()
-			|| value
-				.as_array()
-				.is_some_and(|items| items.iter().all(check))
+/// A tint behind code that reads on light and dark paper alike.
+const CODE: Color = Color::rgba(0x80, 0x78, 0xa0, 0x33);
+
+const BULLET: &str = "•";
+
+/// The sections to show, or `None` when there is nothing to read.
+pub(super) fn current() -> Option<Value> {
+	#[cfg(test)]
+	if let Some((_, source)) = TEST_NOTES.get() {
+		return serde_json::from_str(&bundle::slim(source?).ok()??).ok();
 	}
-	data["title"].is_string()
-		&& list(&data["summary"], Value::is_string)
-		&& list(&data["sections"], |section| {
-			section["title"].is_string()
-				&& (section["collapsed"].is_null() || section["collapsed"].is_boolean())
-				&& list(&section["entries"], |entry| {
-					entry["summary"].is_string()
-						&& ["details_markdown", "change_type"]
-							.iter()
-							.all(|k| entry[*k].is_null() || entry[*k].is_string())
-				})
-		})
-}
-
-fn load(request: &str, bundled: &str, source: &str) -> Notes {
-	if version(request) != bundled {
-		return Notes::Missing;
-	}
-	match serde_json::from_str(source) {
-		Ok(value) if valid(&value) => Notes::Available(value),
-		_ => Notes::Invalid,
-	}
+	serde_json::from_str(BUNDLED).ok()
 }
 
 pub(super) fn current_available() -> bool {
-	matches!(current(), Notes::Available(_))
+	current().is_some()
 }
 
-pub(super) fn current() -> Notes {
-	#[cfg(test)]
-	if let Some((v, source)) = TEST_NOTES.get() {
-		return source.map_or(Notes::Missing, |s| load(v, "2.4.0", s));
-	}
-	let data = json!({"title":En.whats_new_title(),"sections":[
-		{"title":En.whats_new_new(),"entries":[{"summary":En.whats_new_display(),"details_markdown":En.whats_new_detail()}]},
-		{"title":En.whats_new_improved(),"entries":[{"summary":En.whats_new_setup(),"details_markdown":En.whats_new_setup_detail()}]}
-	]});
-	load(release(), "0.1.0", &data.to_string())
+pub(super) fn title() -> String {
+	En.whats_new_in(release())
 }
 
-fn paragraph(mut text: &str) -> Element {
-	let mut row = View().class("flex-row flex-wrap");
-	while let Some((before, rest)) = text.split_once("**") {
-		let Some((bold, after)) = rest.split_once("**") else {
-			break;
-		};
-		if !before.is_empty() {
-			row = row.child(Text(before.to_owned()));
-		}
-		row = row.child(Text(bold.to_owned()).class("font-bold"));
-		text = after;
-	}
-	row.children((!text.is_empty()).then(|| Text(text.to_owned())))
-}
-
+/// An entry's Markdown: paragraphs, lists, code, bold and links.
 fn details(text: &str) -> Element {
-	let mut blocks = View().class("gap-2");
-	let mut lines = vec![];
-	for line in text.lines().map(str::trim).chain([""]) {
-		if line.is_empty() || line.starts_with("- ") {
-			if !lines.is_empty() {
-				blocks = blocks.child(paragraph(&lines.join(" ")));
-				lines.clear();
-			}
-			if let Some(item) = line.strip_prefix("- ") {
-				blocks = blocks.child(
-					View()
-						.class("flex-row gap-2")
-						.child(Text("•"))
-						.child(paragraph(item).class("flex-1")),
-				);
-			}
-		} else {
-			lines.push(line);
-		}
-	}
-	blocks
+	let root = markdown::to_mdast(text, &markdown::ParseOptions::default()).ok();
+	blocks(
+		root.as_ref()
+			.and_then(Node::children)
+			.map_or(&[][..], Vec::as_slice),
+	)
 }
 
-fn body(notes: Notes, release: &str) -> Element {
-	let mut body = View()
-		.test_id("release-notes")
-		.class("gap-3")
-		.child(calm::section_heading(En.whats_new_title()))
-		.child(Text(format!("{} {release}", En.prefs_version())));
-	match notes {
-		Notes::Missing => body.child(Text(En.whats_new_missing())),
-		Notes::Invalid => body.child(Alert(En.whats_new_invalid())),
-		Notes::Available(data) => {
-			for section in data["sections"].as_array().into_iter().flatten() {
-				body = body.child(calm::section_heading(section["title"].as_str().unwrap()));
-				for entry in section["entries"].as_array().into_iter().flatten() {
-					body = body
+fn blocks(nodes: &[Node]) -> Element {
+	View().class("gap-2").children(nodes.iter().filter_map(block))
+}
+
+fn block(node: &Node) -> Option<Element> {
+	Some(match node {
+		Node::Paragraph(paragraph) => words(&paragraph.children),
+		Node::Heading(heading) => words(&heading.children).class("font-semibold"),
+		Node::Blockquote(quote) => blocks(&quote.children),
+		Node::Code(code) => Text(String::new()).spans([TextSpan::new(&code.value).background(CODE)]),
+		Node::List(list) => {
+			let start = list.start.filter(|_| list.ordered);
+			View().role(Role::List).class("gap-1").children(
+				list.children.iter().zip(0..).map(|(item, index)| {
+					let mark = start
+						.map_or_else(|| BULLET.to_owned(), |first| format!("{}.", first + index));
+					View()
+						.role(Role::ListItem)
+						.class("flex-row gap-2")
+						.child(Text(mark.clone()).aria_hidden(mark == BULLET))
 						.child(
-							Text(entry["summary"].as_str().unwrap().to_owned())
-								.class("font-semibold"),
+							blocks(item.children().map_or(&[][..], Vec::as_slice))
+								.class("min-w-0 flex-1"),
 						)
-						.child(details(
-							entry["details_markdown"].as_str().unwrap_or_default(),
-						));
+				}),
+			)
+		}
+		_ => return None,
+	})
+}
+
+/// One paragraph. A link keeps its words in the sentence and is offered
+/// under it, where it can be pressed on the web and on a device alike.
+fn words(nodes: &[Node]) -> Element {
+	let mut runs = Vec::new();
+	let mut links = Vec::new();
+	inline(nodes, &TextSpan::default(), &mut runs, &mut links);
+	let words = Text(String::new()).spans(runs);
+	if links.is_empty() {
+		return words;
+	}
+	View().child(words).children(
+		links
+			.into_iter()
+			.map(|(label, url)| planning::external_link(label, url)),
+	)
+}
+
+fn inline(
+	nodes: &[Node],
+	style: &TextSpan,
+	runs: &mut Vec<TextSpan>,
+	links: &mut Vec<(String, String)>,
+) {
+	let run = |text: String| TextSpan {
+		text,
+		..style.clone()
+	};
+	for node in nodes {
+		match node {
+			// A line break in the source is only a space.
+			Node::Text(text) => runs.push(run(text.value.replace('\n', " "))),
+			Node::InlineCode(code) => runs.push(run(code.value.clone()).background(CODE)),
+			Node::Break(_) => runs.push(run("\n".into())),
+			Node::Strong(strong) => {
+				let bold = TextSpan {
+					font_weight: Some(FontWeight::Bold),
+					..style.clone()
+				};
+				inline(&strong.children, &bold, runs, links);
+			}
+			Node::Emphasis(emphasis) => {
+				inline(&emphasis.children, &style.clone().italic(), runs, links);
+			}
+			Node::Link(link) => {
+				let from = runs.len();
+				inline(&link.children, style, runs, links);
+				if link.url.starts_with("https://") {
+					let label = runs[from..].iter().map(|run| run.text.as_str()).collect();
+					links.push((label, link.url.clone()));
 				}
 			}
-			body
+			_ => {
+				if let Some(children) = node.children() {
+					inline(children, style, runs, links);
+				}
+			}
 		}
 	}
+}
+
+fn body(notes: Option<Value>) -> Element {
+	let mut body = View().test_id("release-notes").class("gap-3");
+	let Some(sections) = notes else {
+		return body.child(Text(En.whats_new_missing()));
+	};
+	for section in sections.as_array().into_iter().flatten() {
+		body = body.child(calm::section_heading(
+			section["title"].as_str().unwrap_or_default(),
+		));
+		for entry in section["entries"].as_array().into_iter().flatten() {
+			body = body
+				.child(
+					Text(entry["summary"].as_str().unwrap_or_default().to_owned())
+						.class("font-semibold"),
+				)
+				.child(details(
+					entry["details_markdown"].as_str().unwrap_or_default(),
+				));
+		}
+	}
+	body
 }
 
 pub(super) fn content(done: impl Fn() + Send + Sync + 'static) -> Element {
-	body(current(), release()).child(calm::action(En.whats_new_done()).on_press(done))
+	body(current()).child(calm::action(En.whats_new_done()).on_press(done))
 }
 
+/// The whole screen, the one time it opens by itself after an update.
 pub(super) fn sheet(done: impl Fn() + Send + Sync + 'static) -> Element {
-	ScrollView()
-		.class("h-screen w-full pt-safe")
-		.child(content(done).class("p-6"))
+	ScrollView().class("h-screen w-full pt-safe").child(
+		View()
+			.class("w-full max-w-[40rem] self-center gap-3 p-6")
+			.child(calm::title(&title()))
+			.child(content(done)),
+	)
 }
 
 #[cfg(test)]
@@ -149,108 +183,114 @@ mod tests {
 
 	const FIXTURE: &str = include_str!("2.4.0.json");
 
-	#[test]
-	fn title_sections_and_entries() {
-		let Notes::Available(data) = load("2.4.0", "2.4.0", FIXTURE) else {
-			panic!()
-		};
-		assert!(data["title"].as_str().unwrap().contains("2.4.0"));
-		assert_eq!(data["summary"].as_array().unwrap().len(), 1);
-		assert_eq!(data["sections"].as_array().unwrap().len(), 2);
-		let section = &data["sections"][0];
-		assert_eq!(section["title"], "New");
-		assert_eq!(section["collapsed"], false);
-		assert_eq!(section["entries"].as_array().unwrap().len(), 1);
-		let entry = &section["entries"][0];
-		assert_eq!(entry["summary"], "See what changed after each update");
-		assert_eq!(entry["change_type"], "user_feat");
-		let details = entry["details_markdown"].as_str().unwrap();
-		assert!(
-			details.contains("OpenBudget now opens") && details.contains("- **Every update.**")
-		);
+	fn sections(source: &str) -> Value {
+		serde_json::from_str(&bundle::slim(source).unwrap().unwrap()).unwrap()
 	}
 
 	#[test]
-	fn unknown_fields_are_ignored() {
-		assert!(valid(
-			&json!({"title":"2.4.0","summary":[],"sections":[{"title":"New","collapsed":false,"entries":[{"summary":"A change","details_markdown":"Words.","change_type":"user_feat","packages":[{"name":"openbudget_app"}],"provenance":{"source_path":".changeset/a.md"},"a_future_field":[1,2,3]}],"another_future_field":true}],"root_future_field":{"nested":true}})
-		));
-	}
-
-	#[test]
-	fn malformed_json() {
-		assert_eq!(load("2.4.0", "2.4.0", "{not json"), Notes::Invalid);
-	}
-	#[test]
-	fn wrong_type() {
+	fn keeps_sections_and_entries_and_nothing_else() {
+		let data = sections(FIXTURE);
+		assert_eq!(data.as_array().unwrap().len(), 2);
+		assert_eq!(data[0]["title"], "New");
+		let entry = data[0]["entries"][0].as_object().unwrap();
 		assert_eq!(
-			load(
-				"2.4.0",
-				"2.4.0",
-				r#"{"title": 4, "sections": [{"title": "New", "entries": []}]}"#
-			),
-			Notes::Invalid
+			entry.keys().collect::<Vec<_>>(),
+			["details_markdown", "summary"]
 		);
+		assert_eq!(entry["summary"], "See what changed after each update");
+		let kept = data.to_string();
+		assert!(!kept.contains("releases/tag"));
+		assert!(!kept.contains("A small release"));
 	}
+
 	#[test]
-	fn root_is_not_an_object() {
-		assert_eq!(load("2.4.0", "2.4.0", r#"["a list"]"#), Notes::Invalid);
+	fn leaves_out_what_is_not_for_people() {
+		let source = r#"{"sections":[
+			{"title":"New","entries":[{"summary":"Seen","change_type":"user_feat"}]},
+			{"title":"Store release required","entries":[{"summary":"Unseen","change_type":"native"}]}
+		]}"#;
+		let kept = sections(source).to_string();
+		assert!(kept.contains("Seen") && !kept.contains("Unseen") && !kept.contains("Store"));
+		assert_eq!(
+			bundle::slim(r#"{"sections":[{"title":"CI","entries":[{"summary":"x","change_type":"ci"}]}]}"#),
+			Ok(None)
+		);
+		assert_eq!(bundle::slim(r#"{"sections":[]}"#), Ok(None));
 	}
+
 	#[test]
-	fn requested_version() {
-		let Notes::Available(data) = load("2.4.0", "2.4.0", FIXTURE) else {
-			panic!()
+	fn an_invalid_file_is_refused() {
+		for source in [
+			"{not json",
+			r#"["a list"]"#,
+			r#"{"sections":"New"}"#,
+			r#"{"sections":[{"title":4,"entries":[]}]}"#,
+			r#"{"sections":[{"title":"New","entries":[{"summary":4}]}]}"#,
+			r#"{"sections":[{"title":"New","entries":[{"summary":"x","details_markdown":4}]}]}"#,
+		] {
+			assert!(bundle::slim(source).is_err(), "{source}");
+		}
+	}
+
+	/// The release PR writes this file, so a bad one fails there.
+	#[test]
+	fn this_releases_file_is_readable_and_bundled() {
+		let path = format!(
+			"{}/../docs/release-notes/{}.json",
+			env!("CARGO_MANIFEST_DIR"),
+			crate::VERSION
+		);
+		let expected = match std::fs::read_to_string(path) {
+			Ok(source) => bundle::slim(&source).unwrap().unwrap_or_default(),
+			Err(error) => {
+				assert_eq!(error.kind(), std::io::ErrorKind::NotFound);
+				String::new()
+			}
 		};
-		assert_eq!(data["sections"].as_array().unwrap().len(), 2);
-	}
-	#[test]
-	fn missing_version() {
-		assert_eq!(version("2.4.0"), "2.4.0");
-		assert_eq!(load("2.4.0", "1.0.0", FIXTURE), Notes::Missing);
-	}
-	#[test]
-	fn invalid_asset() {
-		assert_eq!(load("2.4.0", "2.4.0", "{not json"), Notes::Invalid);
-	}
-	#[test]
-	fn normalizes_build_and_prefix() {
-		assert!(matches!(
-			load("v2.4.0+42", "2.4.0", FIXTURE),
-			Notes::Available(_)
-		));
+		assert_eq!(BUNDLED, expected);
 	}
 
 	fn render(source: &'static str) -> WidgetTester {
 		WidgetTester::new(move || details(source), 390., 844.).unwrap()
 	}
+
+	fn spans(tester: &WidgetTester, text: &str) -> Vec<TextSpan> {
+		tester.find(&Finder::text(text)).unwrap().props.spans.clone().unwrap()
+	}
+
 	#[test]
-	fn paragraphs_bullets_and_bold() {
+	fn paragraphs_lists_and_bold() {
 		let t = render(
-			"First paragraph.\n\n- **Every update.** Read what changed.\n- A second item.\n\nLast paragraph.",
+			"First paragraph.\n\n- **Every update.** Read what changed.\n- A second item.\n\n1. One\n2. Two\n\nLast paragraph.",
 		);
-		for text in ["First paragraph.", "Last paragraph.", "A second item."] {
+		for text in ["First paragraph.", "Last paragraph.", "A second item.", "1.", "2.", "Two"] {
 			t.find(&Finder::text(text)).unwrap();
 		}
 		assert_eq!(t.find_all(&Finder::text("•")).len(), 2);
-		let bold = t.find(&Finder::text("Every update.")).unwrap();
-		assert_eq!(
-			bold.props.font_weight,
-			Some(leptoskit::native::FontWeight::Bold)
-		);
+		let runs = spans(&t, "Every update. Read what changed.");
+		assert_eq!(runs[0].font_weight, Some(FontWeight::Bold));
+		assert_eq!(runs[1].font_weight, None);
 	}
+
 	#[test]
-	fn wraps_lines() {
-		let t = render("One line\ncontinues here.\n\nNext.");
-		for text in ["One line continues here.", "Next."] {
-			t.find(&Finder::text(text)).unwrap();
-		}
+	fn code_stays_in_its_sentence() {
+		let t = render("Type a sum such as `1000+100`\nand press Enter.");
+		let runs = spans(&t, "Type a sum such as 1000+100 and press Enter.");
+		assert_eq!(runs[1].text, "1000+100");
+		assert_eq!(runs[1].background, Some(CODE));
+		assert_eq!(runs[0].background, None);
 	}
+
 	#[test]
-	fn unmatched_bold() {
-		render("Half **bold")
-			.find(&Finder::text("Half **bold"))
-			.unwrap();
+	fn a_link_keeps_its_words_and_can_be_pressed() {
+		let t = render("Read [the guide](https://openbudget.fun) first.");
+		t.find(&Finder::text("Read the guide first.")).unwrap();
+		t.find(&Finder::aria_role(Role::Link, "the guide")).unwrap();
+		let t = render("Not [this](javascript:alert(1)) one.");
+		t.find(&Finder::text("Not this one.")).unwrap();
+		assert!(t.find_all(&Finder::aria_role(Role::Link, "this")).is_empty());
 	}
+
 	#[test]
 	fn empty_details() {
 		assert!(details("   ").children.is_empty());

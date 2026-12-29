@@ -1,10 +1,42 @@
+#[path = "src/services/display/notes/bundle.rs"]
+mod release_notes;
 #[path = "src/admission/rollout_config.rs"]
 mod rollout_config;
+
+/// The release this build is: `[app].version` in leptoskit.toml, which
+/// monochange keeps in step with the root package. Its notes go in with it,
+/// and a build without them still works.
+fn release() {
+	let manifest: toml::Table = std::fs::read_to_string("../leptoskit.toml")
+		.expect("read ../leptoskit.toml")
+		.parse()
+		.expect("parse ../leptoskit.toml");
+	let version = manifest["app"]["version"]
+		.as_str()
+		.expect("leptoskit.toml [app].version");
+	println!("cargo::rustc-env=OPENBUDGET_VERSION={version}");
+	println!("cargo::rerun-if-changed=../docs/release-notes");
+	let notes = std::fs::read_to_string(format!("../docs/release-notes/{version}.json"))
+		.ok()
+		.and_then(|source| {
+			release_notes::slim(&source).unwrap_or_else(|error| {
+				println!("cargo::warning=docs/release-notes/{version}.json is left out: {error}");
+				None
+			})
+		});
+	let out = std::env::var_os("OUT_DIR").expect("OUT_DIR");
+	std::fs::write(
+		std::path::Path::new(&out).join("release_notes.json"),
+		notes.unwrap_or_default(),
+	)
+	.expect("write the release notes");
+}
 
 fn main() -> Result<(), leptoskit_build::Error> {
 	println!("cargo::rustc-check-cfg=cfg(phone_rollout)");
 	println!("cargo::rerun-if-changed=../leptoskit.toml");
 	println!("cargo::rerun-if-env-changed=LEPTOSKIT_APP_TARGET");
+	release();
 
 	let ios = std::env::var_os("CARGO_FEATURE_IOS").is_some();
 	let android = std::env::var_os("CARGO_FEATURE_ANDROID").is_some();
