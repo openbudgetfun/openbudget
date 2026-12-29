@@ -12,6 +12,7 @@ use openbudget_api::BankGapKind as Kind;
 use super::*;
 use crate::components::account_register::table::Ledger;
 use crate::components::sketch::SketchPrimary;
+use crate::routes::Route;
 
 #[derive(Clone, Default, PartialEq)]
 enum Phase {
@@ -103,8 +104,11 @@ impl Check {
 				Ok(check) => {
 					if check.agrees {
 						flow.refresh();
-						let said = outcome(&flow.feed, &check).join(" ");
-						ctx.memory.update(|state| state.announce(said));
+						// The sheet says so itself while it is open.
+						if ctx.navigation.current() != Route::Accounts(ctx.route.clone()) {
+							let said = outcome(&flow.feed, &check).join(" ");
+							ctx.memory.update(|state| state.announce(said));
+						}
 					}
 					Phase::Answer(check)
 				}

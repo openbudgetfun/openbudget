@@ -135,6 +135,10 @@ async fn open(route: impl Into<Route>, feeds: Vec<Value>) -> (WidgetTester, Navi
 	tokio::task::spawn_local(async move {
 		loop {
 			let request = api.next().await;
+			// Comparing takes until the test has an answer for it.
+			while request.path == "bankFeed/reconcile" && serving.borrow().checks.is_empty() {
+				tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+			}
 			let mut world = serving.borrow_mut();
 			world
 				.asked
@@ -342,8 +346,21 @@ async fn the_person_says_where_a_bank_account_goes() {
 			let mut loose = feed(json!("working"));
 			(loose["accountId"], loose["state"]) = (Value::Null, json!("choose"));
 			let route = Accounts::new("home").with_sheet(CONNECT_MONZO);
-			let (mut tester, _, world) = open(route.clone(), vec![loose.clone()]).await;
+			let (mut tester, _, world) = open(route.clone(), Vec::new()).await;
+			world.borrow_mut().connection = Some(connection("approving", 0));
+			wait_for(&mut tester, En.monzo_approve()).await;
+			world.borrow_mut().feeds = vec![loose.clone()];
 			world.borrow_mut().connection = Some(connection("linked", 12));
+			// Nothing leads away while the bank account is still being read.
+			let title = Finder::text(&*En.bank_place_title("Monzo"));
+			for _ in 0..1_000 {
+				tester.pump();
+				if !tester.find_all(&title).is_empty() {
+					break;
+				}
+				absent(&tester, &button(En.monzo_see_account()));
+				tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+			}
 			wait_for(&mut tester, &En.bank_place_title("Monzo")).await;
 			tester.find(&Finder::text(En.bank_place_about())).unwrap();
 			absent(&tester, &button(En.monzo_see_account()));
@@ -459,6 +476,37 @@ async fn reconcile_updates_compares_and_finishes_in_one_press() {
 			);
 			press(&mut tester, &button("Done")).await;
 			wait_gone(&mut tester, &button("Done")).await;
+		})
+		.await;
+}
+
+/// The open sheet says what came of it. Someone who closed it meanwhile is
+/// told on the account instead.
+#[tokio::test]
+async fn what_reconciling_did_is_said_once() {
+	LocalSet::new()
+		.run_until(async {
+			let said = format!(
+				"{} {}",
+				En.bank_check_agrees("Monzo"),
+				En.bank_check_locked(3)
+			);
+			let route = account().with_sheet("reconcile");
+			for stays in [true, false] {
+				let (mut tester, _, world) =
+					open(route.clone(), vec![feed(json!("working"))]).await;
+				wait_for(&mut tester, &En.bank_check_comparing("Monzo")).await;
+				if stays {
+					world.borrow_mut().checks = vec![check(0)];
+					wait_for(&mut tester, &En.bank_check_agrees("Monzo")).await;
+					absent(&tester, &Finder::text(&*said));
+				} else {
+					press(&mut tester, &button("Close reconcile")).await;
+					wait_gone(&mut tester, &button("Close reconcile")).await;
+					world.borrow_mut().checks = vec![check(0)];
+					wait_for(&mut tester, &said).await;
+				}
+			}
 		})
 		.await;
 }

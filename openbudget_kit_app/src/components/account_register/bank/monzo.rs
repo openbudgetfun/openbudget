@@ -568,7 +568,9 @@ fn done(
 	for feed in &open {
 		body = body.child(place(ctx, banks, accounts, feed, shared.busy));
 	}
-	if open.is_empty() {
+	// None at all means that they are still being read, not that each has its
+	// place.
+	if open.is_empty() && !feeds.is_empty() {
 		let (nav, route) = (
 			ctx.navigation.clone(),
 			destination(ctx, feeds.iter().find(|f| f.account_id.is_some())),
