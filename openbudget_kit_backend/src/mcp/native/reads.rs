@@ -11,8 +11,11 @@ use serde_json::Value;
 use serde_json::json;
 
 use super::Call;
+use super::base_currency;
 use super::entity_arg;
 use super::s_opt;
+use super::say_account_currency;
+use super::say_base_currency;
 use crate::api::budget::household_call;
 use crate::api::budget::list_entities;
 use crate::api::budget::register_call;
@@ -47,14 +50,23 @@ pub(super) async fn run(call: &Call<'_>, name: &str, args: &Value) -> Result<Val
 		"list_payees" => payees(call, args).await,
 		"get_transaction" => {
 			let input = json!({ "transactionId": args["transactionId"] });
-			register_call(call.state, call.user, "transaction", "get", &input).await
+			let mut view = register_call(call.state, call.user, "transaction", "get", &input).await?;
+			say_base_currency(call.state, &mut view).await?;
+			Ok(view)
 		}
 		"list_goals" => {
 			let goals = household(call, "envelopeGoal", "list", args).await?;
-			Ok(json!({ "summaryText": count(&goals, "envelope goal(s)"), "goals": goals }))
+			Ok(json!({
+				"summaryText": count(&goals, "envelope goal(s)"),
+				"currencyCode": base_currency(call.state, entity_arg(args)?).await?,
+				"goals": goals,
+			}))
 		}
 		"list_recurring" => {
-			let schedules = household(call, "recurringTransaction", "list", args).await?;
+			let mut schedules = household(call, "recurringTransaction", "list", args).await?;
+			if let Some(rows) = schedules.as_array_mut() {
+				say_account_currency(call.state, rows).await?;
+			}
 			Ok(json!({ "summaryText": count(&schedules, "schedule(s)"), "recurring": schedules }))
 		}
 		"list_proposals" => proposals(call, args).await,

@@ -2,6 +2,7 @@
 //! All variable strings (including seller data) stay in bound view data.
 use super::{Call, entity_arg};
 use crate::api::codec::ApiError;
+use crate::api::guide::views::drop_written_amounts;
 use crate::api::project::run_project;
 use openbudget_money::format_minor_for_code;
 use serde_json::{Value, json};
@@ -15,6 +16,8 @@ pub(super) const TOOLS: [&str; 3] = [
 
 pub(super) async fn run(call: &Call<'_>, name: &str, mut args: Value) -> Result<Value, ApiError> {
 	let id = entity_arg(&args)?;
+	// A model changes the decision it was given and sends it back.
+	drop_written_amounts(&mut args);
 	let request = args
 		.as_object_mut()
 		.ok_or_else(|| ApiError::validation("Expected purchase arguments."))?;
@@ -40,6 +43,10 @@ pub(super) async fn run(call: &Call<'_>, name: &str, mut args: Value) -> Result<
 			"Compare payment schedules for {title}. Unverified illustrations. View: {}",
 			out["url"].as_str().unwrap_or_default(),
 		));
+	}
+	if name != "list_purchase_decisions" {
+		// The report beside the decision is in the decision's currency.
+		out["currencyCode"] = out["decision"]["currency"].clone();
 	}
 	Ok(out)
 }

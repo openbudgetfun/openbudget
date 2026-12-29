@@ -197,3 +197,135 @@ async fn an_editor_cannot_set_a_tax_code_through_the_envelope_edit_tool() {
 		.unwrap();
 	assert_eq!(stored.tax_category_code, None);
 }
+
+/// The message a tool refuses with.
+async fn refusal(book: &Book, name: &'static str, args: Value) -> String {
+	tool(book, book.user, name, args).await.unwrap_err().message
+}
+
+async fn tool_line(book: &Book, line: &TransactionLine) -> Option<String> {
+	book.stored_line(line.id).await.tax_category_code
+}
+
+#[tokio::test]
+async fn without_a_tax_profile_no_code_is_taken_and_the_answer_says_how_to_set_one() {
+	let book = Book::new().await;
+	let account = book.account(&book.entity, "GBP").await;
+	let envelope = book.envelope(&book.entity, "Office").await;
+	let line = book.plain(&account).await;
+	let id = book.entity.id.to_string();
+	// A real code and a made-up one are refused alike.
+	for code in ["gb.ind.employment", "gb.ind.made_up"] {
+		for (name, args) in [
+			("set_transaction_tax_category", json!({"transactionLineId": line.id.to_string(), "code": code})),
+			("set_envelope_tax_category", json!({"envelopeId": envelope.id.to_string(), "code": code})),
+			("update_envelope", json!({"envelopeId": envelope.id.to_string(), "taxCategoryCode": code})),
+			(
+				"create_envelope",
+				json!({"entityId": id, "categoryId": envelope.category_id.to_string(), "name": "New", "taxCategoryCode": code}),
+			),
+			(
+				"create_transaction",
+				json!({"accountId": account.id.to_string(), "date": "2026-06-10", "amountMinor": -100, "lines": [{"amountMinor": -100, "taxCategoryCode": code}]}),
+			),
+			(
+				"update_transaction",
+				json!({"transactionId": line.transaction_id.to_string(), "lines": [{"amountMinor": line.amount_minor, "taxCategoryCode": code}]}),
+			),
+			(
+				"propose_transaction_tax_category",
+				json!({"transactionLineId": line.id.to_string(), "code": code, "reason": "Test"}),
+			),
+			(
+				"propose_envelope_tax_category",
+				json!({"envelopeId": envelope.id.to_string(), "code": code, "reason": "Test"}),
+			),
+		] {
+			let message = refusal(&book, name, args).await;
+			assert_eq!(message, crate::api::guide::guidance::NO_TAX_PROFILE, "{name}");
+		}
+	}
+	let message = refusal(&book, "list_tax_categories", json!({"entityId": id})).await;
+	assert_eq!(message, crate::api::guide::guidance::NO_TAX_PROFILE);
+	assert_eq!(tool_line(&book, &line).await, None);
+	let envelopes = Envelope::query().all(&book.state.db).await.unwrap();
+	assert_eq!(envelopes.len(), 1);
+	assert_eq!(envelopes[0].tax_category_code, None);
+	assert!(openbudget_db::AgentProposal::query().all(&book.state.db).await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn an_unknown_code_is_refused_with_the_codes_that_exist() {
+	let book = Book::new().await;
+	book.save_profile(&book.entity).await.unwrap();
+	let account = book.account(&book.entity, "GBP").await;
+	let line = book.plain(&account).await;
+	let id = json!({"entityId": book.entity.id.to_string()});
+	let listed = tool(&book, book.user, "list_tax_categories", id).await.unwrap();
+	let args = json!({"transactionLineId": line.id.to_string(), "code": "gb.ind.made_up"});
+	let mut proposed = args.clone();
+	proposed["reason"] = json!("Test");
+	for (name, args) in [
+		("set_transaction_tax_category", args),
+		("propose_transaction_tax_category", proposed),
+	] {
+		let message = refusal(&book, name, args).await;
+		assert!(message.starts_with("Unknown tax category \"gb.ind.made_up\"."), "{message}");
+		for category in listed["categories"].as_array().unwrap() {
+			assert!(message.contains(category["code"].as_str().unwrap()), "{category}: {message}");
+		}
+	}
+	// Another country's code is unknown here too.
+	let american = json!({"transactionLineId": line.id.to_string(), "code": "us.ind.wages"});
+	assert!(refusal(&book, "set_transaction_tax_category", american).await.starts_with("Unknown tax category"));
+	assert_eq!(tool_line(&book, &line).await, None);
+	// Clearing needs no code.
+	let clear = json!({"transactionLineId": line.id.to_string()});
+	tool(&book, book.user, "set_transaction_tax_category", clear).await.unwrap();
+}
+
+#[tokio::test]
+async fn a_split_keeps_the_codes_it_has_and_takes_no_made_up_one() {
+	let book = Book::new().await;
+	book.save_profile(&book.entity).await.unwrap();
+	let account = book.account(&book.entity, "GBP").await;
+	let made = tool(
+		&book,
+		book.user,
+		"create_transaction",
+		json!({"accountId": account.id.to_string(), "date": "2026-06-10", "amountMinor": -100, "lines": [{"amountMinor": -100, "taxCategoryCode": "gb.ind.employment"}]}),
+	)
+	.await
+	.unwrap();
+	let split = |code: &str| {
+		json!({"transactionId": made["id"], "lines": [
+			{"amountMinor": -60, "taxCategoryCode": "gb.ind.employment"},
+			{"amountMinor": -40, "taxCategoryCode": code},
+		]})
+	};
+	let message = refusal(&book, "update_transaction", split("gb.ind.made_up")).await;
+	assert!(message.starts_with("Unknown tax category"), "{message}");
+	tool(&book, book.user, "update_transaction", split("gb.ind.property")).await.unwrap();
+	// Taking the profile away leaves what is already coded editable.
+	for row in openbudget_db::TaxProfile::query().all(&book.state.db).await.unwrap() {
+		row.destroy(&book.state.db).await.unwrap();
+	}
+	tool(&book, book.user, "update_transaction", split("gb.ind.property")).await.unwrap();
+}
+
+#[tokio::test]
+async fn before_a_tax_country_is_said_only_universal_codes_exist() {
+	let book = Book::new().await;
+	let entity = book.edit(&book.entity, |e| e.tax_country_known = false).await;
+	let account = book.account(&entity, "GBP").await;
+	let line = book.plain(&account).await;
+	let id = json!({"entityId": entity.id.to_string()});
+	let listed = tool(&book, book.user, "list_tax_categories", id).await.unwrap();
+	let known = listed["categories"][0]["code"].as_str().unwrap().to_owned();
+	let args = |code: &str| json!({"transactionLineId": line.id.to_string(), "code": code});
+	let message = refusal(&book, "set_transaction_tax_category", args("gb.ind.employment")).await;
+	assert!(message.contains(&known), "{message}");
+	assert!(message.contains("Nobody has said where this budget pays tax."), "{message}");
+	tool(&book, book.user, "set_transaction_tax_category", args(&known)).await.unwrap();
+	assert_eq!(tool_line(&book, &line).await, Some(known));
+}

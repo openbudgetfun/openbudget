@@ -11,6 +11,7 @@ use async_trait::async_trait;
 use chrono::Duration;
 use chrono::Utc;
 use leptoskit_auth::Account as AuthAccount;
+use openbudget_db::Account;
 use openbudget_db::AgentProposal;
 use openbudget_db::Entity;
 use openbudget_db::Id;
@@ -38,6 +39,7 @@ use crate::mcp::AccessLevel;
 use crate::mcp::gateway::Gateway;
 use crate::mcp::gateway::GatewayError;
 
+mod confirm;
 mod imagine;
 mod projects;
 mod prompts;
@@ -47,6 +49,9 @@ mod spending_cuts;
 mod what_if;
 mod widgets;
 mod writes;
+
+#[cfg(test)]
+pub(in crate::mcp) use confirm::expired_code;
 
 struct ResolvedCaller {
 	user_id: Id<AuthAccount>,
@@ -209,19 +214,17 @@ fn text_param<'a>(params: &'a Value, key: &str) -> Result<&'a str, GatewayError>
 		.ok_or_else(|| bad_params(&format!("{key} is required")))
 }
 
-/// A tool's answer. The text block carries the same JSON as
-/// `structuredContent`, which clients that read only text need, less the
-/// `view`: its document and data are drawn in the widget and would only
-/// repeat the figures.
-fn tool_answer(structured: Value) -> Value {
-	let text = match structured.as_object() {
-		Some(fields) if fields.contains_key("view") => {
-			let mut brief = fields.clone();
-			brief.remove("view");
-			Value::Object(brief).to_string()
-		}
-		_ => structured.to_string(),
-	};
+/// A tool's answer, with every amount also written as a person would read it.
+/// The text block carries the same JSON as `structuredContent`, which clients
+/// that read only text need, less the `view`: its document and data are drawn
+/// in the widget and would only repeat the figures.
+fn tool_answer(mut structured: Value) -> Value {
+	let view = structured.as_object_mut().and_then(|fields| fields.remove("view"));
+	guide::views::write_amounts(&mut structured);
+	let text = structured.to_string();
+	if let Some(view) = view {
+		structured["view"] = view;
+	}
 	json!({
 		"content": [{ "type": "text", "text": text }],
 		"structuredContent": structured,
@@ -459,14 +462,17 @@ async fn dispatch(call: Call<'_>, name: &str, mut args: Value) -> Result<Value, 
 		"show_view" => show_view(&call, &args).await,
 		"apply_proposal" => {
 			call.require_write()?;
-			let id = proposal_arg(&call, &args).await?;
-			let proposal = guide::proposals::apply(call.state, call.user, id).await?;
+			let proposal = proposal_arg(&call, &args).await?;
+			if let Some(ask) = spending_cuts::confirm_proposal(&call, &proposal, &args).await? {
+				return Ok(ask);
+			}
+			let proposal = guide::proposals::apply(call.state, call.user, proposal.id).await?;
 			Ok(resolved(&proposal, "Applied"))
 		}
 		"dismiss_proposal" => {
 			call.require_propose()?;
-			let id = proposal_arg(&call, &args).await?;
-			let proposal = guide::proposals::dismiss(call.state, call.user, id).await?;
+			let proposal = proposal_arg(&call, &args).await?;
+			let proposal = guide::proposals::dismiss(call.state, call.user, proposal.id).await?;
 			Ok(resolved(&proposal, "Dismissed"))
 		}
 		other => Err(ApiError::validation(format!("Unknown tool: {other}"))),
@@ -513,7 +519,7 @@ async fn show_view(call: &Call<'_>, args: &Value) -> Result<Value, ApiError> {
 
 /// The proposal a call names, checked to be the caller's and in a budget the
 /// connection may reach.
-async fn proposal_arg(call: &Call<'_>, args: &Value) -> Result<Id<AgentProposal>, ApiError> {
+async fn proposal_arg(call: &Call<'_>, args: &Value) -> Result<AgentProposal, ApiError> {
 	let id = guide::tools::require_uuid::<AgentProposal>(args, "proposalId")?;
 	let proposal = AgentProposal::query()
 		.filter(|p| p.id.eq(id) & p.user_id.eq(call.user))
@@ -523,7 +529,38 @@ async fn proposal_arg(call: &Call<'_>, args: &Value) -> Result<Id<AgentProposal>
 	call.state
 		.require_entity(call.user, proposal.entity_id, RoleLevel::Viewer)
 		.await?;
-	Ok(id)
+	Ok(proposal)
+}
+
+/// Says which currency the amounts of `rows` are in, when each row names only
+/// its account.
+async fn say_account_currency(state: &BackendState, rows: &mut [Value]) -> Result<(), ApiError> {
+	let ids: Vec<Id<Account>> = rows
+		.iter()
+		.filter_map(|row| parse_id(row["accountId"].as_str()?, "accountId").ok())
+		.collect();
+	if ids.is_empty() {
+		return Ok(());
+	}
+	let accounts = Account::query().filter(|a| a.id.in_list(ids)).all(&state.db).await?;
+	for row in rows {
+		if let Some(account) = accounts.iter().find(|a| row["accountId"] == a.id.to_string()) {
+			row["currencyCode"] = json!(account.currency_code);
+		}
+	}
+	Ok(())
+}
+
+/// Says which currency the budget amounts of a transaction `view` are in. The
+/// view names only its account's.
+async fn say_base_currency(state: &BackendState, view: &mut Value) -> Result<(), ApiError> {
+	let entity = view["transaction"]["entityId"].as_str().unwrap_or_default();
+	view["baseCurrencyCode"] = json!(base_currency(state, parse_id(entity, "entityId")?).await?);
+	Ok(())
+}
+
+async fn base_currency(state: &BackendState, entity: Id<Entity>) -> Result<String, ApiError> {
+	Ok(Entity::query().filter(|e| e.id.eq(entity)).one(&state.db).await?.base_currency_code)
 }
 
 fn resolved(proposal: &AgentProposal, verb: &str) -> Value {

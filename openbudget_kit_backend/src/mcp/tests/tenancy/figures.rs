@@ -12,6 +12,7 @@ use super::ok;
 use super::post;
 use super::refused;
 use super::rpc;
+use super::tax_profile;
 use super::tool;
 use super::uuid;
 use super::world;
@@ -139,6 +140,7 @@ fn proposals_need_no_budget_beyond_the_line_and_list_by_state() {
 /// The catalogue's tax proposals name only the line or the envelope.
 async fn proposals_need_no_budget_beyond_the_line_and_list_by_state_body() {
 	let w = world().await;
+	tax_profile(&w).await;
 	let (eid, token) = (&w.alice.entity, &w.alice.token);
 	let args = json!({"transactionLineId":w.alices.line,"code":"gb.co.turnover","reason":"Sales"});
 	let proposed = answer(&w, token, "propose_transaction_tax_category", args).await;

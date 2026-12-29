@@ -51,7 +51,7 @@ async fn budget(state: &BackendState, owner: Id<AuthAccount>, name: &str) -> Id<
 	NewEntity {
 		owner_id: owner,
 		name: name.into(),
-		kind: "personal".into(),
+		kind: "individual".into(),
 		country_code: "GB".into(),
 		base_currency_code: "GBP".into(),
 		time_zone: "Europe/London".into(),
@@ -903,9 +903,9 @@ fn tool_arguments() -> std::collections::BTreeMap<&'static str, Value> {
 		"capturedAt": "2026-12-01T10:00:00Z", "url": "https://shop.example/laptop", "currency": "GBP",
 		"priceMinor": 100000, "shippingMinor": 0,
 		"plans": [{"planId": "now", "kind": "upfront", "purchaseDate": "{today}",
-			"payments": [{"kind": "charge", "due": "{today}", "date": "{today}", "principalMinor": 100000}]}],
+			"payments": [{"kind": "payoff", "due": "{today}", "date": "{today}", "principalMinor": 100000, "interestMinor": 0, "feeMinor": 0}]}],
 	});
-	let decision = json!({"title": "Laptop", "currency": "GBP", "offers": [offer]});
+	let decision = json!({"title": "Laptop", "currency": "GBP", "start": "{today}", "openingMinor": 100000, "bufferMinor": 0, "offers": [offer]});
 	let plan = json!({
 		"title": "Kitchen", "currency": "GBP", "start": "{today}", "openingMinor": 100000, "bufferMinor": 0,
 		"scenario": "Base",
@@ -1112,6 +1112,93 @@ async fn every_tool_refuses_body() {
 		}
 	}
 	assert!(problems.is_empty(), "{}", problems.join("\n\n"));
+}
+
+/// The amounts under `value` that are not also written to be read.
+fn bare_amounts(value: &Value, path: &str, found: &mut Vec<String>) {
+	match value {
+		Value::Array(items) => items.iter().for_each(|item| bare_amounts(item, path, found)),
+		Value::Object(fields) => {
+			for (key, value) in fields {
+				let path = format!("{path}.{key}");
+				let Some(name) = key.strip_suffix("Minor") else {
+					bare_amounts(value, &path, found);
+					continue;
+				};
+				let amounts = value.is_i64() || value.as_array().is_some_and(|items| !items.is_empty());
+				if amounts && fields.get(&format!("{name}Display")).is_none_or(Value::is_null) {
+					found.push(path);
+				}
+			}
+		}
+		_ => {}
+	}
+}
+
+#[test]
+fn every_tool_writes_its_amounts_to_be_read() {
+	big_stack(every_tool_writes_its_amounts_to_be_read_body);
+}
+
+/// A model that is given only minor units sometimes reads them as ten or a
+/// hundred times too much or too little.
+async fn every_tool_writes_its_amounts_to_be_read_body() {
+	let world = World::new().await;
+	let (_, token, _) = world.connect("Reader", "write", None).await;
+	let home = fixtures(&world, &token, world.home, "Aplain").await;
+	let profile = json!({"entityId": world.home.to_string(), "jurisdiction": "GB", "entityKind": "individual", "profileJson": json!({"entityKind": "individual"}).to_string()});
+	let (status, saved) = world.rpc("/tax/saveProfile", profile).await;
+	assert_eq!(status, StatusCode::OK, "{saved}");
+	let arguments = tool_arguments();
+	let mut problems = Vec::new();
+	let mut answered = 0;
+	let (mut minor_only, mut both) = (0, 0);
+	let mut sizes = Vec::new();
+	let last = LAST_TOOLS.iter().copied();
+	for name in arguments.keys().copied().filter(|name| !LAST_TOOLS.contains(name)).chain(last) {
+		let (result, _) = world.outcome(&token, name, fill(&arguments[name], &home)).await;
+		// The house price tool needs the internet, and "office" is no tax code.
+		let Ok(mut answer) = result else { continue };
+		answered += 1;
+		// A view is drawn from its own data and says money its own way.
+		answer.as_object_mut().unwrap().remove("view");
+		let mut found = Vec::new();
+		bare_amounts(&answer, name, &mut found);
+		problems.extend(found);
+		let with = answer.to_string().len();
+		crate::api::guide::views::drop_written_amounts(&mut answer);
+		let without = answer.to_string().len();
+		both += with;
+		minor_only += without;
+		sizes.push(format!("{name}: {without} to {with}"));
+	}
+	assert!(answered > 50, "only {answered} tools answered");
+	assert!(problems.is_empty(), "no readable amount beside:\n{}", problems.join("\n"));
+	// The model pays for every character of an answer.
+	let grown = (both - minor_only) * 100 / minor_only;
+	let report = format!("{minor_only} to {both} characters, {grown}% more:\n{}", sizes.join("\n"));
+	eprintln!("{report}");
+	assert!(grown < 40, "readable amounts add too much: {report}");
+}
+
+#[test]
+fn a_changed_plan_can_be_sent_back_with_its_readable_amounts() {
+	big_stack(a_changed_plan_can_be_sent_back_with_its_readable_amounts_body);
+}
+
+async fn a_changed_plan_can_be_sent_back_with_its_readable_amounts_body() {
+	let world = World::new().await;
+	let (_, token, _) = world.connect("Planner", "write", None).await;
+	let home = fixtures(&world, &token, world.home, "Aplain").await;
+	let arguments = tool_arguments();
+	for (name, key) in [("save_project", "plan"), ("save_purchase_decision", "decision")] {
+		let (result, text) = world.outcome(&token, name, fill(&arguments[name], &home)).await;
+		let saved = result.unwrap_or_else(|_| panic!("{name}: {text}"));
+		assert!(saved[key].to_string().contains("Display"), "{saved}");
+		let args = json!({"entityId": world.home.to_string(), key: saved[key]});
+		let (result, text) = world.outcome(&token, name, args).await;
+		assert!(result.is_ok(), "{name}: {text}");
+	}
 }
 
 #[test]

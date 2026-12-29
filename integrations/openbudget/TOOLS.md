@@ -63,11 +63,11 @@ Every tool carries MCP annotations (`readOnlyHint`, `destructiveHint`,
 | `propose_set_goal` | propose_set_goal | Suggest changes | write |
 | `propose_set_spending_cut_target` | Propose a monthly spending-cut target | Suggest changes | write |
 | `propose_transaction_tax_category` | Suggest a tax category | Suggest changes | write |
-| `save_project` | Save private project | Suggest changes | write |
-| `save_purchase_decision` | Save a private purchase decision | Suggest changes | write |
+| `save_project` | Save private project | Suggest changes | sensitiveWrite |
+| `save_purchase_decision` | Save a private purchase decision | Suggest changes | sensitiveWrite |
 | `update_widget` | Change a widget | Suggest changes | write |
-| `apply_proposal` | Apply a suggested change | Full control | write |
-| `assign_money` | Assign money to envelopes | Full control | write |
+| `apply_proposal` | Apply a suggested change | Full control | sensitiveWrite |
+| `assign_money` | Assign money to envelopes | Full control | sensitiveWrite |
 | `close_account` | Close an account | Full control | write |
 | `create_account` | Add an account | Full control | write |
 | `create_category` | Add a category | Full control | write |
@@ -81,12 +81,12 @@ Every tool carries MCP annotations (`readOnlyHint`, `destructiveHint`,
 | `delete_transaction` | Delete a transaction | Full control | sensitiveWrite |
 | `move_money` | Move money between envelopes | Full control | write |
 | `reopen_account` | Reopen an account | Full control | write |
-| `set_account_valuation` | Record a valuation | Full control | write |
-| `set_envelope_goal` | Set an envelope goal | Full control | write |
-| `set_envelope_tax_category` | Set an envelope's tax category | Full control | write |
-| `set_spending_cut_target` | Set monthly spending-cut target | Full control | write |
-| `set_transaction_status` | Mark transactions cleared | Full control | write |
-| `set_transaction_tax_category` | Code a transaction for tax | Full control | write |
-| `update_account` | Edit an account | Full control | write |
-| `update_envelope` | Edit an envelope | Full control | write |
-| `update_transaction` | Edit a transaction | Full control | write |
+| `set_account_valuation` | Record a valuation | Full control | sensitiveWrite |
+| `set_envelope_goal` | Set an envelope goal | Full control | sensitiveWrite |
+| `set_envelope_tax_category` | Set an envelope's tax category | Full control | sensitiveWrite |
+| `set_spending_cut_target` | Set monthly spending-cut target | Full control | sensitiveWrite |
+| `set_transaction_status` | Mark transactions cleared | Full control | sensitiveWrite |
+| `set_transaction_tax_category` | Code a transaction for tax | Full control | sensitiveWrite |
+| `update_account` | Edit an account | Full control | sensitiveWrite |
+| `update_envelope` | Edit an envelope | Full control | sensitiveWrite |
+| `update_transaction` | Edit a transaction | Full control | sensitiveWrite |

@@ -470,24 +470,6 @@ pub fn tax_rules_version(entity: &Entity) -> Result<String, ApiError> {
 		.ok_or_else(|| ApiError::validation(format!("No tax rules are available for {country}.")))
 }
 
-async fn require_tax_category(state: &BackendState, user: Id<AuthAccount>, entity: Id<Entity>, code: &str) -> Result<(), ApiError> {
-	// The tax screen's own list. A pack country without a saved tax profile
-	// has no list yet; the tax writer checks the code again when the
-	// proposal is applied.
-	let listed = crate::api::tax::call(state, user, "listCategories", &json!({"entityId": entity.to_string()}))
-		.await
-		.ok();
-	let codes: Vec<String> = listed
-		.as_ref()
-		.and_then(Value::as_array)
-		.map(|items| items.iter().filter_map(|c| c.get("code").and_then(Value::as_str)).map(str::to_owned).collect())
-		.unwrap_or_default();
-	if !codes.is_empty() && !codes.iter().any(|c| c == code) {
-		return Err(ApiError::validation(format!("Unknown tax category \"{code}\".")));
-	}
-	Ok(())
-}
-
 async fn propose_move_money(state: &BackendState, context: ToolContext, args: &Value) -> Result<Value, ApiError> {
 	let entity_id: Id<Entity> = require_uuid(args, "entityId")?;
 	let from: Id<Envelope> = require_uuid(args, "fromEnvelopeId")?;
@@ -538,7 +520,7 @@ async fn propose_transaction_tax(state: &BackendState, context: ToolContext, arg
 		.require_entity(context.user_id, header.entity_id, RoleLevel::Viewer)
 		.await
 		.map_err(|_| ApiError::not_found("Entity not found"))?;
-	require_tax_category(state, context.user_id, header.entity_id, &code).await?;
+	super::tax::require_category(state, context.user_id, header.entity_id, &code).await?;
 	let percent = business_use.map_or_else(String::new, |p| format!(" at {p}% business use"));
 	let payload = json!({
 		"entityId": header.entity_id.to_string(),
@@ -565,7 +547,7 @@ async fn propose_envelope_tax(state: &BackendState, context: ToolContext, args: 
 		.require_entity(context.user_id, envelope.entity_id, RoleLevel::Viewer)
 		.await
 		.map_err(|_| ApiError::not_found("Entity not found"))?;
-	require_tax_category(state, context.user_id, envelope.entity_id, &code).await?;
+	super::tax::require_category(state, context.user_id, envelope.entity_id, &code).await?;
 	let payload = json!({
 		"entityId": envelope.entity_id.to_string(),
 		"envelopeId": envelope_id.to_string(),
