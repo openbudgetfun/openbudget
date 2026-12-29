@@ -173,8 +173,8 @@ mod tests {
 
 	#[test]
 	fn relay_urls_join_the_origin_and_path() {
-		let (base, attestation) = status().relay_urls("https://app.openbudget.app/");
-		assert_eq!(base, "https://app.openbudget.app/private-ai/v1/");
-		assert_eq!(attestation, "https://app.openbudget.app/private-ai");
+		let (base, attestation) = status().relay_urls("https://openbudget.fun/");
+		assert_eq!(base, "https://openbudget.fun/private-ai/v1/");
+		assert_eq!(attestation, "https://openbudget.fun/private-ai");
 	}
 }

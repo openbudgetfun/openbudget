@@ -254,6 +254,15 @@ async fn a_country_and_kind_change_rewrites_identity_on_read() {
 	)
 	.await
 	.unwrap();
+	// As an earlier release stored it, when a budget had one profile and it
+	// was for whatever country the budget is in.
+	let mut row = TaxProfileRow::query()
+		.filter(|t| t.entity_id.eq(book.entity.id))
+		.one(&book.state.db)
+		.await
+		.unwrap();
+	row.country_code = None;
+	row.save(&book.state.db).await.unwrap();
 	let entity = book
 		.edit(&book.entity, |e| {
 			e.country_code = "US".into();

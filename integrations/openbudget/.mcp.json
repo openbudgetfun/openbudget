@@ -2,7 +2,7 @@
   "mcpServers": {
     "openbudget": {
       "type": "http",
-      "url": "https://app.openbudget.app/mcp"
+      "url": "https://openbudget.fun/mcp"
     }
   }
 }

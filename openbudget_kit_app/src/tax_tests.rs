@@ -21,8 +21,8 @@ const NOT_FILED: &str = "OpenBudget prepares figures; it does not file a return.
 fn studio() -> Value {
 	json!({
 		"id": "studio", "name": "Studio", "ownerId": "test-user", "kind": "company",
-		"countryCode": "GB", "baseCurrencyCode": "GBP", "timeZone": "Europe/London",
-		"accountingMode": "ledger", "fiscalYearEndMonth": 3, "fiscalYearEndDay": 31,
+		"countryCode": "GB", "taxCountryCode": "GB", "baseCurrencyCode": "GBP",
+		"timeZone": "Europe/London", "accountingMode": "ledger", "fiscalYearEndMonth": 3, "fiscalYearEndDay": 31,
 		"includeInNetWorth": true, "sortOrder": 0, "createdAt": "2026-01-01",
 		"updatedAt": "2026-01-01"
 	})
@@ -66,6 +66,32 @@ impl Fixture {
 			assert_eq!(request.body, body, "body of {path}");
 			return request;
 		}
+	}
+
+	/// Asserts nothing is read but the wide sidebar's accounts.
+	async fn only_the_sidebar_reads(&mut self) {
+		while let Ok(request) =
+			tokio::time::timeout(std::time::Duration::from_millis(150), self.next()).await
+		{
+			assert_eq!(request.path, "account/list", "unexpected request");
+			request.reply(json!([]));
+		}
+	}
+
+	/// Answers where the budget pays tax: `entity`, whose main country comes
+	/// first, and then `others`.
+	async fn countries(&mut self, entity: Value, others: &[&str]) {
+		let main = entity["taxCountryCode"].as_str().unwrap().to_owned();
+		let countries: Vec<Value> = std::iter::once(main.as_str())
+			.chain(others.iter().copied())
+			.map(|code| {
+				json!({"id": code, "countryCode": code, "basis": null, "startsOn": null,
+					"endsOn": null, "isMain": code == main})
+			})
+			.collect();
+		self.taxes("entity/listTaxCountries", json!({"entityId": "studio"}))
+			.await
+			.reply(json!({"entity": entity, "countries": countries}));
 	}
 
 	/// Answers one read of the report: the entity, its profile, the year.
@@ -379,6 +405,7 @@ async fn a_company_not_set_up_sees_its_profit_so_far() {
 			)
 			.await
 			.reply(balance(end, 400_000, 100_000));
+			api.countries(studio(), &[]).await;
  wait_for(&mut tester, "Profit so far this year").await;
  api.taxes("tax/listDeadlines",json!({"entityId":"studio"})).await.reply(json!([]));
  wait_for(&mut tester,"No filing or payment dates in the next year.").await;
@@ -390,5 +417,6 @@ async fn a_company_not_set_up_sees_its_profit_so_far() {
 }
 
 mod coding;
+mod countries;
 mod profiles;
 mod reports;

@@ -587,6 +587,19 @@ fn web_text_input_focused() -> bool {
 /// Why the month's controls wait while a month loads.
 const LOADING_MONTH: &str = "Wait for this month to finish loading.";
 
+/// Whether the Plan scrolls as one page under a fixed top bar, the month and
+/// its banner, with the table's headings sticking under the bar. Native
+/// hosts lay out `sticky` but never pin it, so there the table keeps a list
+/// of its own under headings that stay above it.
+const PAGE_SCROLLS: bool = !cfg!(all(
+	target_arch = "wasm32",
+	feature = "native",
+	not(feature = "web")
+));
+
+/// The Plan column's side gutters.
+const GUTTERS: &str = "px-4 min-[600px]:px-5 min-[900px]:px-6";
+
 fn table_layout() -> bool {
 	#[cfg(all(target_arch = "wasm32", feature = "web"))]
 	{
@@ -826,9 +839,10 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 	}
 
 	let skip = selection.clone();
-	let mut content = View()
-		.class("min-h-0 min-w-0 flex-1 gap-2 px-4 py-2 min-[600px]:px-5 min-[900px]:px-6")
-		.test_id("plan-content")
+	// What stays put above the page: the month and its banner.
+	let mut top = View()
+		.test_id("plan-top")
+		.class("shrink-0 gap-2")
 		.child(
 			Pressable("Skip to content")
 				.role(Role::Link)
@@ -869,6 +883,9 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 						}),
 				),
 		);
+	// What scrolls under it, and what stays at the foot of the column.
+	let mut body = View().class("gap-2");
+	let mut footer = Vec::new();
 
 	if let Some(month) = state
 		.snapshot
@@ -937,17 +954,19 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 		// the move changes, all of them in sight above the sheet.
 		let folded = !marks.is_empty() && crate::navigation::phone_width();
 		if folded {
-			content = content.child(
+			top = top.child(
 				Text(En.plan_only_changes())
 					.test_id("plan-only-changes")
 					.class("text-sm"),
 			);
 		} else {
-			content = content
+			top = top
+				.children(is_editing.then_some(month_tools))
 				.child(
 					banner(&month, this_month, &money, &selection, can_fill)
 						.test_id("plan-banner"),
-				)
+				);
+			body = body
 				.child(depth.line(&month))
 				.children(crate::components::plan_depth::cards::section(&session, navigation, &month))
 				.children(plan_coach::first_payday(&month, &selection))
@@ -1027,17 +1046,16 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 							)
 							.on_press(move || select.cover(&id, &name)),
 					)
-				}).flatten()))
-				.children(is_editing.then_some(month_tools));
+				}).flatten()));
 		}
 		if has_groups || has_categories {
 			let add = selection.clone();
 			let hidden = selection.clone();
 			let add_opener = FocusRequest::new();
 			let hidden_opener = FocusRequest::new();
-			content = content
+			body = body
 				.children((!has_categories).then(|| Text("No categories yet.").class("text-sm")));
-			content = content.children((!folded).then(|| {
+			body = body.children((!folded).then(|| {
 				View()
 					.role(Role::Toolbar)
 					.aria_label("Show and manage categories")
@@ -1068,8 +1086,14 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 							}),
 					)
 			}));
-			content = content.child(plan_table::table(
-				&month, filter, collapsed, &selection, &money, &marks,
+			body = body.child(plan_table::table(
+				&month,
+				filter,
+				collapsed,
+				&selection,
+				&money,
+				&marks,
+				!PAGE_SCROLLS,
 			));
 			detail = Some(plan_inspector::inspector(
 				&month, &selection, &session, &money,
@@ -1077,7 +1101,7 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 		} else {
 			let add = selection.clone();
 			let add_opener = FocusRequest::new();
-			content = content
+			body = body
 				.child(calm::empty_card(
 					crate::components::ledger_icons::Icon::Plan,
 					crate::theme::PINK,
@@ -1090,19 +1114,19 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 					),
 				));
 		}
-		content = content.children(structure.notice());
-		content = content.children(route.sheet.is_none().then(|| depth.notice()).flatten());
-		content = content.child(money.toast());
+		footer.extend(structure.notice());
+		footer.extend(route.sheet.is_none().then(|| depth.notice()).flatten());
+		footer.push(money.toast());
 		money_controls = Some((money, can_fill));
 	} else {
 		let status = state.output.get();
 		if busy || status.is_empty() {
-			content = content.child(plan_table::pencil());
+			body = body.child(plan_table::pencil());
 		} else {
 			let navigation = navigation.clone();
 			let route = route.clone();
 			let session = session.clone();
-			content = content.child(calm::error_retry(
+			body = body.child(calm::error_retry(
 				format!("{status} Your plan is safe."),
 				move || {
 					if let Some(key) = this_month.and(current_month) {
@@ -1114,6 +1138,37 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 			));
 		}
 	}
+
+	let content = if PAGE_SCROLLS {
+		// The page scrolls under the bar, and the table's headings stick to
+		// its top. A short window scrolls the bar away with the page, so it
+		// never takes most of the screen. Only which of the two is the
+		// scroller changes, not the tree, so a window resized across that
+		// height keeps its elements and its focus.
+		let short = crate::navigation::short_height();
+		let scroller = || ScrollView().test_id("plan-scroll").class("min-h-0 flex-1");
+		let (whole, page) = if short {
+			(scroller(), View().class("shrink-0"))
+		} else {
+			(View().class("min-h-0 flex-1"), scroller())
+		};
+		let whole = whole
+			.child(top.class(GUTTERS).class("py-2"))
+			.child(page.child(body.class(GUTTERS).class("shrink-0 pb-4")));
+		View()
+			.class("min-h-0 min-w-0 flex-1")
+			.test_id("plan-content")
+			.child(whole)
+			.child(View().class(GUTTERS).class("shrink-0 gap-2").children(footer))
+	} else {
+		View()
+			.class("min-h-0 min-w-0 flex-1 gap-2 py-2")
+			.class(GUTTERS)
+			.test_id("plan-content")
+			.child(top)
+			.child(body.class("min-h-0 flex-1"))
+			.children(footer)
+	};
 
 	let mut docked = None;
 	let mut sheet = None;
@@ -1326,17 +1381,44 @@ mod tests {
 		);
 	}
 
+	/// The committed node a test id names.
+	fn node(tester: &WidgetTester, test_id: &str) -> Option<leptoskit::yoga::NodeId> {
+		let surface = tester.surface();
+		let mut pending: Vec<_> = surface.root().into_iter().collect();
+		while let Some(id) = pending.pop() {
+			if surface.props(id).test_id() == Some(test_id) {
+				return Some(id);
+			}
+			pending.extend(surface.children(id).iter().copied());
+		}
+		None
+	}
+
+	/// Whether the page's scroller moves the element a test id names.
+	fn scrolls_with_the_page(tester: &WidgetTester, test_id: &str) -> bool {
+		let page = node(tester, "plan-scroll").expect("the page has a scroller");
+		let from = node(tester, test_id).unwrap_or_else(|| panic!("missing {test_id}"));
+		std::iter::successors(Some(from), |id| tester.surface().parent(*id)).any(|id| id == page)
+	}
+
 	fn assert_move_scroll_geometry(tester: &WidgetTester, height: f32) {
 		let banner = tester.get(&Finder::test_id("plan-banner")).unwrap().frame;
 		assert!(banner.y >= 0.0 && banner.y < height);
+		let page = tester.get(&Finder::test_id("plan-scroll")).unwrap();
+		assert_eq!(page.kind, NativeKind::ScrollView);
+		assert!(page.frame.height > 0.0 && page.frame.y + page.frame.height <= height);
+		assert!(scrolls_with_the_page(tester, "plan-list"));
 		if height >= 600.0 {
-			let list = tester.get(&Finder::test_id("plan-list")).unwrap();
-			assert_eq!(list.kind, NativeKind::ScrollView);
 			assert!(
-				banner.y + banner.height <= list.frame.y + 0.5,
+				banner.y + banner.height <= page.frame.y + 0.5,
 				"the banner is above the scroller"
 			);
-			assert!(list.frame.height > 0.0 && list.frame.y + list.frame.height <= height);
+			assert!(!scrolls_with_the_page(tester, "plan-banner"));
+		} else {
+			assert!(
+				scrolls_with_the_page(tester, "plan-banner"),
+				"a short window scrolls the banner away"
+			);
 		}
 		let sheet = tester.get(&Finder::test_id("plan-sheet")).unwrap().frame;
 		assert!(sheet.height > 0.0 && sheet.y + sheet.height <= height + 0.5);
@@ -1552,9 +1634,12 @@ mod tests {
 				});
 				tester.pump();
 				for height in [844.0, 410.0] {
+					crate::navigation::TEST_HEIGHT.set(height);
 					tester.resize(390.0, height).unwrap();
+					tester.pump();
 					assert_move_scroll_geometry(&tester, height);
 				}
+				crate::navigation::TEST_HEIGHT.set(844.0);
 
 				// The Plan page uses all the space the rail leaves it.
 				tester.resize(1024.0, 10000.0).unwrap();
@@ -2158,7 +2243,10 @@ mod tests {
 						assert!(cell.size.width >= 192.0, "{width}: category {cell:?}");
 					}
 					for (_, cell, _) in &targets {
-						assert!(cell.size.width >= 240.0, "{width}: target {cell:?}");
+						// Room for a bar and all of the words, which keep to
+						// one line below. The money columns take the rest of
+						// what was 240 when an amount asks for it.
+						assert!(cell.size.width >= 224.0, "{width}: target {cell:?}");
 					}
 					for (id, row, texts) in nodes(&tester, "plan-row-") {
 						assert!(
@@ -2170,6 +2258,12 @@ mod tests {
 						}
 					}
 					assert_rows_are_one_tab_stop(&tester, width);
+					// The banner stays put while the table and its headings
+					// move in the page's scroller, which has the rest of the
+					// column.
+					assert!(!scrolls_with_the_page(&tester, "plan-banner"), "{width}");
+					assert!(scrolls_with_the_page(&tester, "plan-columns"), "{width}");
+					assert!(scrolls_with_the_page(&tester, "plan-row-rainy"), "{width}");
 				}
 				// Right from a row's name reaches its assigned figure.
 				let name = Finder::test_id("plan-category-rent");
@@ -2190,6 +2284,280 @@ mod tests {
 					"{:?}",
 					assigned.props
 				);
+			})
+			.await;
+	}
+
+	/// A budget on its first payday: ten categories in three groups, pay in
+	/// and nothing spent, so the coach shows with a step already done.
+	fn first_payday_month() -> serde_json::Value {
+		let groups = [
+			("bills", "Bills", &["Rent", "Energy", "Water", "Council tax"][..]),
+			("everyday", "Everyday", &["Groceries", "Transport", "Eating out"][..]),
+			("later", "For later", &["Holidays", "Gifts", "Rainy day"][..]),
+		];
+		let mut envelopes = Vec::new();
+		for (group, _, names) in groups {
+			for name in names {
+				let id = format!("c{}", envelopes.len());
+				envelopes.push(serde_json::json!({
+					"envelope": {"id":id,"entityId":"id","categoryId":group,"name":name,"sortOrder":envelopes.len(),"isHidden":false,"createdAt":"now","updatedAt":"now"},
+					"carryoverMinor":0,"allocatedMinor":0,"activityMinor":0,"availableMinor":0,"goalUnderfundedMinor":0,
+				}));
+			}
+		}
+		serde_json::json!({
+			"entityId": "id", "month": 202612, "currencyCode": "GBP",
+			"categories": groups.map(|(id, name, _)| serde_json::json!({"id":id,"entityId":"id","name":name,"sortOrder":0,"isHidden":false,"createdAt":"now","updatedAt":"now"})),
+			"summary": {"month":202612,"incomeMinor":240_000,"uncategorizedMinor":0,"fxDifferenceMinor":0,"allocatedMinor":0,"activityMinor":0,"overspentLastMonthMinor":0,"assignedInFutureMinor":0,"readyToAssignMinor":240_000,"availableMinor":0},
+			"envelopes": envelopes,
+		})
+	}
+
+	/// The Plan as the app draws it for `month`, once `shown` is on screen.
+	async fn open_month(month: serde_json::Value, shown: &str) -> WidgetTester {
+		crate::navigation::TEST_WIDTH.set(390.0);
+		let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+		let url = format!("http://{}/", listener.local_addr().unwrap());
+		serve_json(listener, vec![opened("Plan QA", month)]);
+		let session =
+			session::Session::new(Client::new_json(Environment::Dev, Some(&url)).unwrap());
+		session.sign_in(
+			serde_json::from_value(
+				serde_json::json!({"authStrategy":"jwt","token":"token","authUserId":"user","scopeNames":[]}),
+			)
+			.unwrap(),
+		);
+		let owner = Owner::new();
+		let state = owner.with(ScreenState::new);
+		let navigation = Navigation::new(crate::routes::Route::Plan(Plan::new("id")));
+		let mut tester = WidgetTester::new(
+			move || {
+				owner.with(|| {
+					state.provide();
+					session::install(Ok(session.clone()));
+					state.build(|| crate::navigation::render(&navigation))
+				})
+			},
+			390.0,
+			844.0,
+		)
+		.unwrap();
+		wait_for(&mut tester, shown).await;
+		tester
+	}
+
+	/// The left and right edges of everything drawn inside each node named
+	/// `test_id`, down the page: `texts` keeps to the words.
+	fn drawn_edges(tester: &WidgetTester, test_id: &str, texts: bool) -> Vec<(f32, f32)> {
+		let surface = tester.surface();
+		let mut found = Vec::<(f32, f32)>::new();
+		let mut pending = vec![(surface.root().unwrap(), 0.0_f32, None::<usize>)];
+		while let Some((id, parent, inside)) = pending.pop() {
+			let layout = surface.layout(id);
+			let (Some(frame), false) = (
+				surface.frame(id),
+				layout.width <= 0.0 || surface.props(id).hidden == Some(true),
+			) else {
+				continue;
+			};
+			let left = parent + frame.x;
+			let inside = if surface.props(id).test_id() == Some(test_id) {
+				found.push((f32::INFINITY, f32::NEG_INFINITY));
+				Some(found.len() - 1)
+			} else {
+				if let Some(edges) = inside.map(|index| &mut found[index])
+					&& (!texts || surface.kind(id) == NativeKind::Text)
+				{
+					*edges = (edges.0.min(left), edges.1.max(left + frame.width));
+				}
+				inside
+			};
+			pending.extend(surface.children(id).iter().rev().map(|child| (*child, left, inside)));
+		}
+		found
+	}
+
+	/// The highlight behind an available amount, its ink included, stays
+	/// clear of the activity beside it at every table width, whatever the
+	/// amount and currency, and the columns line up down the page.
+	#[tokio::test(flavor = "current_thread")]
+	async fn an_available_highlight_never_reaches_the_activity_beside_it() {
+		for (currency, available, activity) in [
+			("GBP", 0_i64, 0_i64),
+			("GBP", 100_000, 0),
+			("GBP", 100_000, -12_345),
+			("GBP", 1_234_567_890, -1_234_567_890),
+			("GBP", -1_234_567_890, -1_234_567_890),
+			("CHF", 1_234_567_890, 1_234_567_890),
+			("AED", -1_234_567_890, -1_234_567_890),
+		] {
+			let mut month = household_month();
+			month["currencyCode"] = currency.into();
+			let rent = &mut month["envelopes"][0];
+			rent["availableMinor"] = available.into();
+			rent["activityMinor"] = activity.into();
+			rent["allocatedMinor"] = (available - activity).into();
+			rent["goalUnderfundedMinor"] = 25_000.into();
+			tokio::task::LocalSet::new()
+				.run_until(async move {
+					let mut tester = open_month(month, "Annual insurance").await;
+					for width in [900.0, 1024.0, 1280.0, 1440.0, 1600.0, 1920.0_f32] {
+						crate::navigation::TEST_WIDTH.set(width);
+						tester.resize(width, 900.0).unwrap();
+						tester.pump();
+						let case = format!("{currency} {available} at {width}");
+						let highlights = drawn_edges(&tester, "plan-cell-available", false);
+						let figures = drawn_edges(&tester, "plan-cell-activity", true);
+						assert_eq!((highlights.len(), figures.len()), (6, 6), "{case}");
+						for (highlight, figure) in highlights.iter().zip(&figures) {
+							assert!(
+								highlight.0 >= figure.1 + 6.0,
+								"{case}: highlight {highlight:?} reaches activity {figure:?}"
+							);
+							// The tester gives every character 8 units, commas
+							// and dots too, where the figure face draws them
+							// at little over half a digit. A long amount
+							// measures wider here than the column sized for
+							// what is drawn, and widens its own cell by up to
+							// 2. In a browser the edges are the same.
+							assert!((figure.1 - figures[0].1).abs() < 2.5, "{case}: {figures:?}");
+							assert!((highlight.1 - highlights[0].1).abs() < 0.5, "{case}: {highlights:?}");
+						}
+						let table = crate::components::widths::testing::nodes(&tester, "plan-list");
+						let right = table[0].1.x + table[0].1.size.width;
+						assert!(highlights[0].1 <= right, "{case}: {highlights:?} past {right}");
+					}
+					// Text a person made larger widens its own cell.
+					tester.set_text_scale(1.6);
+					tester.pump();
+					let highlights = drawn_edges(&tester, "plan-cell-available", false);
+					let figures = drawn_edges(&tester, "plan-cell-activity", true);
+					for (highlight, figure) in highlights.iter().zip(&figures) {
+						assert!(
+							highlight.0 >= figure.1 + 6.0,
+							"{currency} {available}, larger text: {highlight:?} reaches {figure:?}"
+						);
+					}
+				})
+				.await;
+		}
+	}
+
+	/// The columns hold still while an amount is typed.
+	#[tokio::test(flavor = "current_thread")]
+	async fn the_columns_hold_still_while_an_amount_is_typed() {
+		tokio::task::LocalSet::new()
+			.run_until(async move {
+				let mut tester = open_month(household_month(), "Annual insurance").await;
+				crate::navigation::TEST_WIDTH.set(1440.0);
+				tester.resize(1440.0, 900.0).unwrap();
+				tester.pump();
+				let before = drawn_edges(&tester, "plan-cell-activity", true);
+				tester
+					.tap(&Finder::aria_role(
+						Role::Button,
+						"Assigned £900.00 to 🏠 Rent. Press to change.",
+					))
+					.unwrap();
+				let editor = Finder::test_id("plan-assigned-editor");
+				for typed in ["", "1", "12345678.90"] {
+					tester.enter_text(&editor, typed).unwrap();
+					assert_eq!(drawn_edges(&tester, "plan-cell-activity", true), before, "{typed}");
+				}
+			})
+			.await;
+	}
+
+	/// The month and its banner stay above one scroller that moves the tips
+	/// and the table together, down to the last category. In a short window
+	/// everything is in the scroller.
+	#[tokio::test(flavor = "current_thread")]
+	async fn the_plan_scrolls_as_one_page_under_its_banner() {
+		tokio::task::LocalSet::new()
+			.run_until(async move {
+				let mut tester = open_month(first_payday_month(), "Your first payday").await;
+
+				for (width, height) in [
+					(1440.0_f32, 700.0_f32),
+					(1440.0, 900.0),
+					(1024.0, 768.0),
+					(390.0, 844.0),
+					(1440.0, 500.0),
+					(844.0, 390.0),
+				] {
+					crate::navigation::TEST_WIDTH.set(width);
+					crate::navigation::TEST_HEIGHT.set(height);
+					tester.resize(width, height).unwrap();
+					tester.pump();
+					let size = format!("{width}x{height}");
+					// Rows past the fold count too, where they are before
+					// anyone scrolls.
+					let frame = |id: &str| {
+						crate::components::widths::testing::nodes(&tester, id)
+							.into_iter()
+							.find(|(found, ..)| found == id)
+							.unwrap_or_else(|| panic!("{size}: missing {id}"))
+							.1
+					};
+					let bottom = |id: &str| frame(id).y + frame(id).size.height;
+					let page = tester.find(&Finder::test_id("plan-scroll")).unwrap();
+					assert_eq!(page.kind, NativeKind::ScrollView, "{size}");
+					let page = page.frame;
+
+					let moves = |id: &str| scrolls_with_the_page(&tester, id);
+					for id in ["plan-depth-line", "plan-first-payday", "plan-columns", "plan-row-c0", "plan-row-c9"] {
+						assert!(moves(id), "{size}: {id} scrolls with the page");
+					}
+					let short = height < 600.0;
+					for id in ["plan-month-title", "plan-banner"] {
+						assert_eq!(moves(id), short, "{size}: {id}");
+					}
+					if short {
+						assert!((page.y - frame("plan-content").y).abs() < 0.5, "{size}");
+					} else {
+						assert!((page.y - bottom("plan-top")).abs() < 0.5, "{size}");
+						assert!(bottom("plan-banner") <= page.y, "{size}");
+					}
+					// The scroller has the whole of the rest of the column.
+					assert!(
+						(page.y + page.height - bottom("plan-content")).abs() < 0.5,
+						"{size}: {page:?}"
+					);
+					assert!(page.height >= height * 0.4, "{size}: {page:?}");
+
+					// Scrolled to its end, the page shows its last category
+					// whole.
+					let surface = tester.surface();
+					let scroller = node(&tester, "plan-scroll").unwrap();
+					let content: f32 = surface
+						.children(scroller)
+						.iter()
+						.map(|id| surface.frame(*id).unwrap())
+						.map(|frame| frame.y + frame.height)
+						.fold(0.0, f32::max);
+					let furthest = (content - page.height).max(0.0);
+					assert!(height > 768.0 || furthest > 0.0, "{size}: nothing to scroll");
+					assert!(bottom("plan-row-c9") - furthest <= page.y + page.height, "{size}");
+					assert!(frame("plan-row-c9").size.height >= 37.0, "{size}: rows keep their height");
+
+					// The headings stick for as long as the table is on
+					// screen: the table holds every row with them, and
+					// nothing between them and the scroller clips.
+					let columns = node(&tester, "plan-columns").unwrap();
+					let table = surface.parent(columns).unwrap();
+					assert_eq!(surface.props(table).aria().role, Some(Role::Table), "{size}");
+					let mut above = Some(table);
+					while let Some(id) = above.filter(|id| *id != scroller) {
+						assert_ne!(surface.kind(id), NativeKind::ScrollView, "{size}");
+						assert_ne!(surface.props(id).clip, Some(true), "{size}");
+						above = surface.parent(id);
+					}
+					if width >= 900.0 {
+						assert!(frame("plan-columns").size.height <= 40.0, "{size}: the focus margin");
+						assert!(bottom("plan-columns") <= frame("plan-row-c0").y, "{size}");
+					}
+				}
 			})
 			.await;
 	}

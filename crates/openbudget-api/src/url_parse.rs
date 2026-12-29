@@ -323,7 +323,7 @@ mod tests {
 	#[test]
 	fn transfer_url_allows_only_https_or_local_http() {
 		assert!(
-			ParsedUrl::parse("https://api.openbudget.app/x")
+			ParsedUrl::parse("https://api.openbudget.fun/x")
 				.unwrap()
 				.is_https_or_local_http()
 		);

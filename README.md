@@ -6,7 +6,7 @@
 
 Multi-currency zero-based envelope budgeting, monthly spending cuts, business bookkeeping, and tax preparation — built 100% natively in **Rust** on **LeptosKit**.
 
-[Website](https://openbudget.app) · [Web app](https://app.openbudget.app) · [Monthly Spending Cuts](docs/spending-cuts.md) · [MCP & AI Apps](docs/agent-mcp.md) · [Benchmarks](docs/benchmarks.md)
+[Website and app](https://openbudget.fun) · [Monthly Spending Cuts](docs/spending-cuts.md) · [MCP & AI Apps](docs/agent-mcp.md) · [Benchmarks](docs/benchmarks.md)
 
 ## What it does
 

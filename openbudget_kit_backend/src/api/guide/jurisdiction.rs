@@ -465,6 +465,8 @@ pub fn entity_today(time_zone: &str, now: DateTime<Utc>) -> NaiveDate {
 #[derive(Clone, Debug)]
 pub struct EntityShape<'a> {
 	pub kind: &'a str,
+	/// The main country the budget pays tax in; empty until someone has said,
+	/// so nothing below resolves to a country's rules, year or facts.
 	pub country_code: &'a str,
 	pub time_zone: &'a str,
 	pub fiscal_year_end_month: u32,
@@ -475,7 +477,7 @@ impl<'a> From<&'a openbudget_db::Entity> for EntityShape<'a> {
 	fn from(entity: &'a openbudget_db::Entity) -> Self {
 		Self {
 			kind: &entity.kind,
-			country_code: &entity.country_code,
+			country_code: entity.tax_country().unwrap_or_default(),
 			time_zone: &entity.time_zone,
 			fiscal_year_end_month: u32::try_from(entity.fiscal_year_end_month).unwrap_or(12),
 			fiscal_year_end_day: u32::try_from(entity.fiscal_year_end_day).unwrap_or(31),

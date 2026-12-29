@@ -4,7 +4,8 @@
 //! On top of the figures each result carries the guidance block (rule
 //! version, maturity, perimeter), and a report or summary that lists the
 //! authority pages behind it names itself with `citeAs` so the reply can
-//! cite it. A country without a rule pack gets the universal answer.
+//! cite it. A country without a rule pack gets the universal answer, and so
+//! does a budget nobody has said a tax country for, with a note to ask.
 
 use leptoskit_auth::Account as AuthAccount;
 use openbudget_core::tax::model::TaxJurisdiction;
@@ -17,6 +18,7 @@ use super::guidance;
 use super::jurisdiction;
 use super::jurisdiction::EntityShape;
 use super::jurisdiction::Jurisdiction;
+use crate::api::budget::tax_countries;
 use crate::api::codec::ApiError;
 use crate::api::state::BackendState;
 use crate::api::state::RoleLevel;
@@ -37,7 +39,10 @@ pub async fn call(state: &BackendState, user: Id<AuthAccount>, name: &str, args:
 	let raw = args.get("entityId").and_then(Value::as_str).unwrap_or_default();
 	let id = crate::api::state::parse_id::<Entity>(raw, "entityId")?;
 	let (entity, _) = state.require_entity(user, id, RoleLevel::Viewer).await?;
-	let pack = Jurisdiction::from_country_code(&entity.country_code);
+	// Empty until someone has said: every branch below is then universal and
+	// its guidance says to ask.
+	let country = entity.tax_country().unwrap_or_default();
+	let pack = Jurisdiction::from_country_code(country);
 	let input = tax_input(name, &entity, args);
 	match name {
 		"get_tax_report" => {
@@ -45,16 +50,20 @@ pub async fn call(state: &BackendState, user: Id<AuthAccount>, name: &str, args:
 				return Ok(json!({
 					"jurisdictionState": "universal",
 					"use": "get_tax_summary",
-					"note": "No rule pack serves this country. Read get_tax_summary for the country-neutral totals.",
-					"guidance": today_block(state, &entity),
+					"note": if country.is_empty() {
+						guidance::ASK_TAX_COUNTRY
+					} else {
+						"No rule pack serves this country. Read get_tax_summary for the country-neutral totals."
+					},
+					"guidance": today_block(state, &entity).await?,
 				}));
 			};
 			let mut out = Box::pin(crate::api::tax::call(state, user, "getReport", &input)).await?;
 			let block = guidance::block(
-				&entity.country_code,
+				country,
 				out.get("rulesVersion").and_then(Value::as_str),
 				out.get("maturity").and_then(Value::as_str),
-				false,
+				several(&out),
 			);
 			finish(&mut out, block, "report");
 			Ok(out)
@@ -62,13 +71,13 @@ pub async fn call(state: &BackendState, user: Id<AuthAccount>, name: &str, args:
 		"get_tax_summary" => {
 			let mut out = Box::pin(crate::api::tax::call(state, user, "getSummary", &input)).await?;
 			let rules_version = out.get("rulesVersion").and_then(Value::as_str).map(str::to_owned);
-			let block = guidance::block(&entity.country_code, rules_version.as_deref(), None, false);
+			let block = guidance::block(country, rules_version.as_deref(), None, several(&out));
 			// The summary's figures follow the pack's rule set for its year,
 			// so its sources are that rule set's; a universal summary has
 			// no pack and nothing to cite.
 			let start_year = out.get("startYear").and_then(Value::as_i64).and_then(|y| i32::try_from(y).ok());
 			if let (Some(_), Some(year), Some(jurisdiction)) =
-				(rules_version, start_year, TaxJurisdiction::from_country_code(&entity.country_code))
+				(rules_version, start_year, TaxJurisdiction::from_country_code(country))
 				&& let Ok(rule_set) = openbudget_core::tax::rules::pack_for(jurisdiction).rule_set(year)
 				&& let Some(object) = out.as_object_mut()
 			{
@@ -76,7 +85,7 @@ pub async fn call(state: &BackendState, user: Id<AuthAccount>, name: &str, args:
 			}
 			// A country without a rule pack gets the dated reference the tax
 			// screen shows beside its totals: public research, never advice.
-			if out.get("isUniversal").and_then(Value::as_bool) == Some(true) {
+			if !country.is_empty() && out.get("isUniversal").and_then(Value::as_bool) == Some(true) {
 				let found = Box::pin(crate::api::tax::call(state, user, "getCountryReference", &input)).await?;
 				if found["status"] == "found" {
 					out["countryReference"] = found["reference"].clone();
@@ -86,7 +95,7 @@ pub async fn call(state: &BackendState, user: Id<AuthAccount>, name: &str, args:
 			Ok(out)
 		}
 		"get_tax_calendar" => {
-			let block = today_block(state, &entity);
+			let block = today_block(state, &entity).await?;
 			if pack.is_none() {
 				let shape = EntityShape::from(&entity);
 				let year_end = jurisdiction::current_period(&shape, super::clock::now(state)).map(|p| p.last_day.to_string()).ok();
@@ -107,7 +116,7 @@ pub async fn call(state: &BackendState, user: Id<AuthAccount>, name: &str, args:
 		}
 		_ => {
 			let out = crate::api::tax::call(state, user, "listCategories", &input).await?;
-			Ok(json!({"categories": out, "guidance": today_block(state, &entity)}))
+			Ok(json!({"categories": out, "guidance": today_block(state, &entity).await?}))
 		}
 	}
 }
@@ -124,16 +133,22 @@ fn tax_input(name: &str, entity: &Entity, args: &Value) -> Value {
 	input
 }
 
+/// Whether a report or summary names other countries the budget pays tax in.
+fn several(view: &Value) -> bool {
+	view["otherTaxCountries"].as_array().is_some_and(|others| !others.is_empty())
+}
+
 /// The guidance block for the tax year today falls in.
-fn today_block(state: &BackendState, entity: &Entity) -> Value {
+async fn today_block(state: &BackendState, entity: &Entity) -> Result<Value, ApiError> {
+	let cross_border = tax_countries::rows(&state.db, entity).await?.len() > 1;
 	let shape = EntityShape::from(entity);
 	let year = jurisdiction::start_year_for(&shape, super::clock::now(state)).ok();
-	guidance::block(
-		&entity.country_code,
-		year.and_then(|y| guidance::rules_version_for(&entity.country_code, y)).as_deref(),
+	Ok(guidance::block(
+		shape.country_code,
+		year.and_then(|y| guidance::rules_version_for(shape.country_code, y)).as_deref(),
 		None,
-		false,
-	)
+		cross_border,
+	))
 }
 
 /// Adds the guidance block and, when the result lists sources, the key a

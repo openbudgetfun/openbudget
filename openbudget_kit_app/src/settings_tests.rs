@@ -873,6 +873,27 @@ async fn the_owner_changes_the_time_zone_from_the_country_list_with_undo() {
 	}
 }
 
+/// Where the budget pays tax is a fact here, never the country it was made
+/// in before anyone has said, and its owner goes to Taxes to answer.
+#[tokio::test]
+async fn the_owner_goes_to_taxes_to_say_where_tax_is_paid() {
+	for (country, fact, action) in [
+		(json!("GB"), "Where tax is paid: United Kingdom", "Change in Taxes"),
+		(Value::Null, "Where tax is paid: Not said yet", "Answer in Taxes"),
+	] {
+		LocalSet::new()
+			.run_until(async {
+				let mut api = Fixture::new().await;
+				let entity = with(household(), "taxCountryCode", country);
+				let (mut tester, navigation) = ready(&mut api, 390.0, entity).await;
+				tester.find(&Finder::label(fact)).unwrap();
+				press(&mut tester, &button(action)).await;
+				assert_eq!(navigation.current().href().as_str(), "/budgets/home/tax");
+			})
+			.await;
+	}
+}
+
 /// A company's fiscal year end is typed as MM-DD and checked before it is
 /// sent; a personal budget's follows its country and is not editable.
 #[tokio::test]
@@ -994,6 +1015,8 @@ async fn keeping_a_budget_or_viewing_a_shared_one_sends_nothing() {
 			absent(&tester, &button("Delete this budget"));
 			absent(&tester, &button("Change time zone"));
 			tester.find(&Finder::label("Time zone: Europe/London")).unwrap();
+			absent(&tester, &button("Answer in Taxes"));
+			tester.find(&Finder::label("Where tax is paid: Not said yet")).unwrap();
 		})
 		.await;
 }
