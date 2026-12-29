@@ -223,6 +223,7 @@ pub(crate) fn account_kind_look(
 		AccountKind::Checking => (Icon::Accounts, crate::theme::LIME),
 		AccountKind::Savings => (Icon::PiggyBank, crate::theme::MINT),
 		AccountKind::Cash => (Icon::Banknote, crate::theme::SUN),
+		AccountKind::Investment => (Icon::Reflect, crate::theme::GRAPE),
 		_ => (Icon::Card, crate::theme::SKY),
 	}
 }

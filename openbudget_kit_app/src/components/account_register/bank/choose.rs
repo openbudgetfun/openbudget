@@ -39,6 +39,18 @@ impl Search {
 	}
 }
 
+/// What a bank's row says about how it can be connected. Someone whose bank
+/// no token reaches still finds the way once they open it.
+fn summary(bank: &BankChoice, token: Option<&token::Way>) -> &'static str {
+	if automatic(bank) {
+		En.bank_choose_auto()
+	} else if token.is_some_and(|way| way.here) {
+		En.bank_choose_token_or_file()
+	} else {
+		En.bank_choose_file()
+	}
+}
+
 fn automatic(bank: &BankChoice) -> bool {
 	bank.ways
 		.iter()
@@ -62,7 +74,14 @@ pub(in crate::components::account_register) fn sheet(ctx: &Context) -> Element {
 	let picked = chosen.get();
 	let title = picked.as_ref().map_or_else(
 		|| En.bank_choose_title().to_owned(),
-		|bank| En.bank_choose_connect(&bank.name),
+		|bank| {
+			// The bank that is not listed has no name to connect.
+			if bank.id.is_empty() {
+				bank.name.clone()
+			} else {
+				En.bank_choose_connect(&bank.name)
+			}
+		},
 	);
 	let header = View()
 		.class("flex-row items-center justify-between gap-2")
@@ -71,9 +90,10 @@ pub(in crate::components::account_register) fn sheet(ctx: &Context) -> Element {
 			ledger_layout::icon_button(En.bank_choose_close(), Icon::Close)
 				.on_press(move || close_button.close_sheet()),
 		);
+	let token = token::way(ctx);
 	let body = match picked {
-		Some(bank) => ways(ctx, &bank, chosen),
-		None => list(ctx, search, chosen),
+		Some(bank) => ways(ctx, &bank, chosen, token),
+		None => list(ctx, search, chosen, token),
 	};
 	ledger_layout::sheet(
 		En.bank_choose_title(),
@@ -92,7 +112,12 @@ pub(in crate::components::account_register) fn sheet(ctx: &Context) -> Element {
 	)
 }
 
-fn list(ctx: &Context, search: Search, chosen: RwSignal<Option<BankChoice>>) -> Element {
+fn list(
+	ctx: &Context,
+	search: Search,
+	chosen: RwSignal<Option<BankChoice>>,
+	token: Option<token::Way>,
+) -> Element {
 	let (entity, query) = (
 		ctx.route.entity_id.clone(),
 		search.asked.get().trim().to_owned(),
@@ -146,11 +171,7 @@ fn list(ctx: &Context, search: Search, chosen: RwSignal<Option<BankChoice>>) -> 
 	)
 	.child(View().role(leptoskit::native::Role::List).children(
 		choices.banks.into_iter().chain([unlisted]).map(|bank| {
-			let way = if automatic(&bank) {
-				En.bank_choose_auto()
-			} else {
-				En.bank_choose_file()
-			};
+			let way = summary(&bank, token.as_ref());
 			Pressable(bank.name.clone())
 				.aria_description(way)
 				.class("relative min-h-14 w-full flex-row items-center gap-3 px-2 py-2")
@@ -168,51 +189,70 @@ fn list(ctx: &Context, search: Search, chosen: RwSignal<Option<BankChoice>>) -> 
 	))
 }
 
-fn ways(ctx: &Context, bank: &BankChoice, chosen: RwSignal<Option<BankChoice>>) -> Element {
+fn ways(
+	ctx: &Context,
+	bank: &BankChoice,
+	chosen: RwSignal<Option<BankChoice>>,
+	token: Option<token::Way>,
+) -> Element {
+	let token = token.map(|way| {
+		(
+			Icon::Accounts,
+			En.bank_choose_token(),
+			En.bank_choose_token_about(&way.companies),
+			CONNECT_TOKEN,
+		)
+	});
+	let card = |way: &BankWay| {
+		Some(match way {
+			BankWay::Monzo => (
+				Icon::Accounts,
+				En.bank_choose_monzo(),
+				En.bank_choose_monzo_about().to_owned(),
+				CONNECT_MONZO,
+			),
+			BankWay::Plaid => (
+				Icon::Accounts,
+				En.bank_choose_plaid(),
+				En.bank_choose_plaid_about().to_owned(),
+				"banks",
+			),
+			BankWay::File => (
+				Icon::Import,
+				En.bank_choose_file_way(),
+				En.bank_choose_file_about().to_owned(),
+				// A file goes into an account, so one is made first.
+				if ctx.route.initial_account_id.is_some() {
+					"import"
+				} else {
+					"new-account"
+				},
+			),
+			BankWay::Other => return None,
+		})
+	};
+	// The bank's own ways come first, then a token, then a file.
+	let (files, own) = bank
+		.ways
+		.iter()
+		.partition::<Vec<_>, _>(|way| **way == BankWay::File);
+	let cards = own
+		.into_iter()
+		.filter_map(card)
+		.chain(token)
+		.chain(files.into_iter().filter_map(card));
 	View()
 		.class("gap-3")
 		.child(calm::back_action(En.bank_choose_back()).on_press(move || chosen.set(None)))
-		.children(bank.ways.iter().enumerate().filter_map(|(index, way)| {
-			let (icon, name, about, sheet) = match way {
-				BankWay::Monzo => (
-					Icon::Accounts,
-					En.bank_choose_monzo(),
-					En.bank_choose_monzo_about(),
-					CONNECT_MONZO,
-				),
-				BankWay::Plaid => (
-					Icon::Accounts,
-					En.bank_choose_plaid(),
-					En.bank_choose_plaid_about(),
-					"banks",
-				),
-				BankWay::File => (
-					Icon::Import,
-					En.bank_choose_file_way(),
-					En.bank_choose_file_about(),
-					// A file goes into an account, so one is made first.
-					if ctx.route.initial_account_id.is_some() {
-						"import"
-					} else {
-						"new-account"
-					},
-				),
-				BankWay::Other => return None,
-			};
+		.children(cards.enumerate().map(|(index, (icon, name, about, sheet))| {
 			let (nav, route) = (ctx.navigation.clone(), ctx.route.clone().with_sheet(sheet));
 			let hue = if index == 0 {
 				crate::theme::MINT
 			} else {
 				crate::theme::SKY
 			};
-			Some(calm::choice_card_in(
-				hue,
-				icon,
-				name,
-				about,
-				None,
-				true,
-				move || nav.replace(route.clone()),
-			))
+			calm::choice_card_in(hue, icon, name, &about, None, true, move || {
+				nav.replace(route.clone())
+			})
 		}))
 }

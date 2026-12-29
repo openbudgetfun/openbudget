@@ -3,6 +3,7 @@
 //!
 //! - [`choose`] is the list of banks and the ways each can be connected.
 //! - [`monzo`] connects a person's own Monzo.
+//! - [`token`] connects banks with a setup token from another company.
 //! - [`check`] reconciles an account with what its bank says it holds.
 //!
 //! Every screen here shares one reading of the budget's bank accounts.
@@ -12,12 +13,15 @@ pub(super) mod choose;
 pub(super) mod monzo;
 #[cfg(test)]
 mod tests;
+pub(super) mod token;
 
 use leptoskit::prelude::*;
 use openbudget_api::Account;
 use openbudget_api::BankFeed;
 use openbudget_api::BankFeedState;
 use openbudget_api::BankLinkHealth as Health;
+use openbudget_api::ServerException;
+use openbudget_api::SimplefinConnection;
 use openbudget_api::WaitingAnswer;
 use openbudget_api::WaitingEntry;
 use openbudget_messages::En;
@@ -34,6 +38,7 @@ use crate::components::calm_forms::display_date;
 use crate::components::ledger_icons::Icon;
 use crate::components::ledger_layout;
 use crate::components::sketch::SketchButton;
+use crate::components::tax::exception;
 use crate::remember_keyed;
 use crate::routes::Accounts;
 use crate::services::foreground;
@@ -44,16 +49,21 @@ use crate::services::tasks;
 use crate::theme::TEXT_INK_2;
 
 const MONZO: &str = "monzo";
+const SIMPLEFIN: &str = "simplefin";
 
 /// The sheets of this module, as the address names them.
 pub(super) const DETAILS: &str = "bank";
 pub(super) const CHOOSE: &str = "choose-bank";
 pub(super) const CONNECT_MONZO: &str = "monzo";
+pub(super) const CONNECT_TOKEN: &str = "bank-token";
 
 #[derive(Clone, Default)]
 struct State {
 	/// `None` until read.
 	feeds: Option<Vec<BankFeed>>,
+	/// The connections made with a setup token, once one of them is behind a
+	/// bank account or their own sheet has read them.
+	tokens: Option<Vec<SimplefinConnection>>,
 	busy: bool,
 	problem: Option<&'static str>,
 	confirm: bool,
@@ -69,7 +79,11 @@ enum Ask {
 	Update,
 	Disconnect,
 	Attach(String),
+	/// As `Attach`, once the person has said yes to it.
+	Confirm(String),
 	Open,
+	/// As `Open`, with the type of account the person says it is.
+	OpenAs(String),
 	Ignore,
 	Join { entry: String, transaction: String },
 	Add { entry: String },
@@ -140,13 +154,25 @@ impl Banks {
 			let rows = session
 				.request(|client, token| {
 					let entity = entity.clone();
-					async move { client.bank_feeds(&token, &entity).await }
+					async move {
+						let feeds = client.bank_feeds(&token, &entity).await?;
+						// What stands in the way of one is only in these.
+						let tokens = if feeds.iter().any(|feed| feed.provider == SIMPLEFIN) {
+							Some(client.simplefin_connections(&token, &entity).await?)
+						} else {
+							None
+						};
+						Ok((feeds, tokens))
+					}
 				})
 				.await;
-			if let Ok(rows) = rows
+			if let Ok((feeds, tokens)) = rows
 				&& session.generation() == generation
 			{
-				let _ = self.0.try_update(|state| state.feeds = Some(rows));
+				let _ = self.0.try_update(|state| {
+					state.feeds = Some(feeds);
+					state.tokens = tokens.or(state.tokens.take());
+				});
 			}
 		});
 	}
@@ -157,6 +183,16 @@ impl Banks {
 			match feeds.iter_mut().find(|f| f.id == feed.id) {
 				Some(old) => *old = feed,
 				None => feeds.push(feed),
+			}
+		});
+	}
+
+	fn put_token(self, connection: SimplefinConnection) {
+		let _ = self.0.try_update(|state| {
+			let tokens = state.tokens.get_or_insert_default();
+			match tokens.iter_mut().find(|c| c.id == connection.id) {
+				Some(old) => *old = connection,
+				None => tokens.push(connection),
 			}
 		});
 	}
@@ -192,7 +228,8 @@ impl Banks {
 			}
 			let _ = self.0.try_update(|state| {
 				state.busy = false;
-				state.problem = result.as_ref().err().map(|_| match ask {
+				state.problem = result.as_ref().err().map(|error| match ask {
+					Ask::Disconnect if theirs(error) => En.bank_link_disconnect_theirs(),
 					Ask::Update | Ask::Disconnect => En.bank_line_failed(),
 					_ => En.bank_link_refused(),
 				});
@@ -208,12 +245,17 @@ impl Banks {
 	}
 }
 
+/// Whether the server says that a connection is not this person's to end.
+fn theirs(error: &SessionError) -> bool {
+	exception(error).is_some_and(|said| matches!(said, ServerException::Forbidden))
+}
+
 /// Whether the open sheet has a draft that newer figures should wait for.
 /// What arrives under a bank's own sheets is mostly what the person has just
 /// asked their bank for, and those sheets keep what is typed in them.
 pub(super) fn drafting(ctx: &Context) -> bool {
 	match ctx.route.sheet.as_deref() {
-		None | Some(CHOOSE | CONNECT_MONZO | DETAILS) => false,
+		None | Some(CHOOSE | CONNECT_MONZO | CONNECT_TOKEN | DETAILS) => false,
 		Some("reconcile") => {
 			let Some(id) = ctx.route.initial_account_id.as_deref() else {
 				return true;
@@ -241,16 +283,22 @@ async fn request(
 				Ask::Update => client.bank_feed_update(&token, id).await?,
 				Ask::Disconnect => {
 					if let Some(connection) = &feed.connection_id {
-						if feed.provider == MONZO {
-							client.monzo_disconnect(&token, connection).await?;
-						} else {
-							client.plaid_remove_connection(&token, connection).await?;
+						match feed.provider.as_str() {
+							MONZO => client.monzo_disconnect(&token, connection).await?,
+							SIMPLEFIN => client.simplefin_disconnect(&token, connection).await?,
+							_ => client.plaid_remove_connection(&token, connection).await?,
 						}
 					}
 					return Ok(None);
 				}
 				Ask::Attach(account) => client.bank_feed_attach(&token, id, &account).await?,
+				Ask::Confirm(account) => {
+					client
+						.bank_feed_attach_confirmed(&token, id, &account)
+						.await?
+				}
 				Ask::Open => client.bank_feed_open(&token, id).await?,
+				Ask::OpenAs(kind) => client.bank_feed_open_as(&token, id, &kind).await?,
 				Ask::Ignore => client.bank_feed_unlink(&token, id).await?,
 				Ask::Join { entry, transaction } => {
 					client
@@ -286,7 +334,10 @@ fn ago(at: &str) -> String {
 	}
 }
 
-fn standing(feed: &BankFeed) -> String {
+fn standing(banks: Banks, feed: &BankFeed) -> String {
+	if let Some(said) = banks.0.with(|state| token::standing(state, feed)) {
+		return said;
+	}
 	match feed.link {
 		None => En.bank_line_gone().into(),
 		Some(Health::Ended) if !feed.mine => En.bank_line_ended_other().into(),
@@ -299,6 +350,15 @@ fn standing(feed: &BankFeed) -> String {
 	}
 }
 
+/// The sheet `feed` is connected in, for a kind of connection that has one.
+fn connect_sheet(feed: &BankFeed) -> Option<&'static str> {
+	match feed.provider.as_str() {
+		MONZO => Some(CONNECT_MONZO),
+		SIMPLEFIN => Some(CONNECT_TOKEN),
+		_ => None,
+	}
+}
+
 /// The next thing to do about `feed`, if anything.
 fn remedy(ctx: &Context, banks: Banks, feed: &BankFeed, busy: bool) -> Option<Element> {
 	let nav = ctx.navigation.clone();
@@ -308,16 +368,23 @@ fn remedy(ctx: &Context, banks: Banks, feed: &BankFeed, busy: bool) -> Option<El
 	};
 	match feed.link {
 		None => Some(calm::action(En.bank_line_connect()).on_press(go(CHOOSE))),
-		Some(Health::Ended) => (feed.mine && feed.provider == MONZO)
-			.then(|| SketchButton(En.bank_line_reconnect(&feed.name)).on_press(go(CONNECT_MONZO))),
-		Some(Health::Waiting) if feed.mine && feed.provider == MONZO => {
-			Some(calm::action(En.bank_line_continue()).on_press(go(CONNECT_MONZO)))
+		Some(Health::Ended) => connect_sheet(feed)
+			.filter(|_| feed.mine)
+			.map(|sheet| SketchButton(En.bank_line_reconnect(&feed.name)).on_press(go(sheet))),
+		Some(Health::Waiting) if feed.mine && connect_sheet(feed).is_some() => {
+			let sheet = connect_sheet(feed)?;
+			Some(calm::action(En.bank_line_continue()).on_press(go(sheet)))
+		}
+		_ if banks.0.with(|state| token::asks(state, feed)).is_some() => {
+			Some(calm::action(En.bank_token_see()).on_press(go(CONNECT_TOKEN)))
 		}
 		_ => {
+			let spent = banks.0.with(|state| token::spent(state, feed));
 			let (ctx, feed) = (ctx.clone(), feed.clone());
+			let waits = busy.then(|| En.bank_line_updating().to_owned());
 			Some(
 				calm::action(En.bank_line_update())
-					.unavailable(busy.then_some(En.bank_line_updating()))
+					.unavailable(waits.or(spent))
 					.on_press(move || banks.run(&ctx, feed.clone(), Ask::Update)),
 			)
 		}
@@ -356,7 +423,7 @@ pub(super) fn line(ctx: &Context, account: &Account, writable: bool) -> Option<E
 								Status(if state.busy {
 									En.bank_line_updating().to_owned()
 								} else {
-									standing(&feed)
+									standing(banks, &feed)
 								})
 								.class("text-sm")
 								.class(TEXT_INK_2),
@@ -393,33 +460,33 @@ pub(super) fn entry(ctx: &Context) -> Element {
 	calm::action(En.bank_choose_title()).on_press(move || nav.navigate(route.clone()))
 }
 
-/// A line over the accounts list when a bank has ended access that this
-/// person can give again.
+/// A line over the accounts list when a bank waits for something only this
+/// person can do, such as giving back the access it has ended.
 pub(super) fn attention(ctx: &Context) -> Option<Element> {
 	let banks = Banks::current(ctx);
-	let name = banks.0.with(|state| {
-		let mut ended = state.feeds.iter().flatten().filter(|feed| {
-			feed.mine
-				&& feed.provider == MONZO
-				&& feed.link == Some(Health::Ended)
-				&& feed.account_id.is_some()
+	let (sheet, about, act) = banks.0.with(|state| {
+		let mut placed = state.feeds.iter().flatten().filter(|feed| {
+			feed.mine && feed.account_id.is_some() && connect_sheet(feed).is_some()
 		});
-		ended.next().map(|feed| feed.name.clone())
+		placed.find_map(|feed| {
+			let sheet = connect_sheet(feed)?;
+			if feed.link == Some(Health::Ended) {
+				let about = token::standing(state, feed);
+				let about = about.unwrap_or_else(|| En.bank_line_ended().into());
+				return Some((sheet, about, En.bank_line_reconnect(&feed.name)));
+			}
+			token::asks(state, feed).map(|about| (sheet, about, En.bank_token_see().into()))
+		})
 	})?;
-	let (nav, route) = (
-		ctx.navigation.clone(),
-		ctx.route.clone().with_sheet(CONNECT_MONZO),
-	);
+	let (nav, route) = (ctx.navigation.clone(), ctx.route.clone().with_sheet(sheet));
 	Some(
 		View()
 			.test_id("bank-ended")
 			.class("w-full flex-row flex-wrap items-center justify-between gap-x-4 gap-y-2.5 rounded-xl border-2 px-4 py-3")
 			.class(crate::theme::BORDER_SUN_PEN)
 			.class(crate::theme::BG_SUN_WASH)
-			.child(Text(En.bank_line_ended()).class("min-w-0 flex-1 basis-[16rem] text-base"))
-			.child(
-				calm::action(En.bank_line_reconnect(&name)).on_press(move || nav.navigate(route.clone())),
-			),
+			.child(Text(about).class("min-w-0 flex-1 basis-[16rem] text-base"))
+			.child(calm::action(act).on_press(move || nav.navigate(route.clone()))),
 	)
 }
 
@@ -485,7 +552,7 @@ fn about(ctx: &Context, banks: Banks, feed: &BankFeed, writable: bool, busy: boo
 			Status(if busy {
 				En.bank_line_updating().to_owned()
 			} else {
-				standing(feed)
+				standing(banks, feed)
 			})
 			.class("text-sm")
 			.class(TEXT_INK_2),
@@ -618,6 +685,31 @@ fn disconnect(ctx: &Context, banks: Banks, feed: &BankFeed, state: &State) -> El
 		)
 }
 
+/// The accounts `feed` may update, with their ids: open ones in its currency
+/// that no other bank updates.
+fn placeable<'a>(
+	banks: Banks,
+	accounts: &'a [Account],
+	feed: &BankFeed,
+) -> Vec<(String, &'a Account)> {
+	let taken = banks.0.with(|state| {
+		let feeds = state.feeds.iter().flatten();
+		feeds
+			.filter(|feed| feed.connection_id.is_some())
+			.filter_map(|feed| feed.account_id.clone())
+			.collect::<Vec<_>>()
+	});
+	accounts
+		.iter()
+		.filter(|account| {
+			account.closed_at.is_none()
+				&& account.currency_code == feed.currency_code
+				&& account.balance_source == "transactions"
+		})
+		.filter_map(|account| Some((account.id.clone().filter(|id| !taken.contains(id))?, account)))
+		.collect()
+}
+
 /// Where a bank account goes that updates none of the person's yet.
 fn place(
 	ctx: &Context,
@@ -633,15 +725,6 @@ fn place(
 			.unavailable(busy.then_some(En.bank_line_updating()))
 			.on_press(move || banks.run(&ctx, feed.clone(), ask.clone()))
 	};
-	let taken = |id: &str| {
-		banks.0.with(|state| {
-			state
-				.feeds
-				.iter()
-				.flatten()
-				.any(|f| f.account_id.as_deref() == Some(id) && f.connection_id.is_some())
-		})
-	};
 	if let Some(already) = &feed.already_updates {
 		let account = accounts
 			.iter()
@@ -653,15 +736,9 @@ fn place(
 			.child(Text(En.bank_place_already_about(account)).class("text-base"))
 			.child(choice(En.bank_place_already_ok().into(), Ask::Ignore));
 	}
-	let open = accounts
-		.iter()
-		.filter(|account| {
-			account.closed_at.is_none()
-				&& account.currency_code == feed.currency_code
-				&& account.balance_source == "transactions"
-		})
-		.filter_map(|account| Some((account.id.clone().filter(|id| !taken(id))?, &account.name)))
-		.map(|(id, name)| choice(En.bank_place_to(name), Ask::Attach(id)))
+	let open = placeable(banks, accounts, feed)
+		.into_iter()
+		.map(|(id, account)| choice(En.bank_place_to(&account.name), Ask::Attach(id)))
 		.collect::<Vec<_>>();
 	View()
 		.class("gap-1")

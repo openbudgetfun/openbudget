@@ -249,6 +249,7 @@ pub(crate) fn page(route: &Accounts, navigation: &Navigation) -> Element {
 				Some("banks" | "bank-return") => register.child(plaid::sheet(&ctx)),
 				Some(bank::CHOOSE) => register.child(bank::choose::sheet(&ctx)),
 				Some(bank::CONNECT_MONZO) => register.child(bank::monzo::sheet(&ctx, &items)),
+				Some(bank::CONNECT_TOKEN) => register.child(bank::token::sheet(&ctx, &items)),
 				Some("new-account") => register.child(account::sheet(&ctx, None)),
 				Some("add") if account.is_none() => register.child(account::sheet(&ctx, None)),
 				Some("transfer") if account.is_none() => {

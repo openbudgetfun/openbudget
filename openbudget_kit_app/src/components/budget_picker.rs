@@ -56,12 +56,16 @@ enum BudgetsState {
 
 /// The steps for connecting Monzo, which `/banks/monzo` asks for.
 const MONZO: &str = "monzo";
+/// Those for connecting banks with a setup token, which `/banks/token`
+/// asks for.
+const BANK_TOKEN: &str = "bank-token";
 
 /// The budget a route comes from, and the screen it wants of the next one.
 fn wanted(route: Route) -> (Option<String>, Option<String>) {
 	match route {
 		Route::Budgets(route) => (route.from, route.to),
 		Route::ConnectMonzo(_) => (None, Some(MONZO.to_owned())),
+		Route::ConnectToken => (None, Some(BANK_TOKEN.to_owned())),
 		_ => (None, None),
 	}
 }
@@ -79,6 +83,7 @@ pub(crate) fn section_route(section: Option<&str>, budget: &Entity) -> Route {
 		Some("books") if books_available(budget) => Books::new(entity_id).into(),
 		Some("more") => More { entity_id }.into(),
 		Some(MONZO) => Accounts::new(entity_id).with_sheet(MONZO).into(),
+		Some(BANK_TOKEN) => Accounts::new(entity_id).with_sheet(BANK_TOKEN).into(),
 		_ => Plan::new(entity_id).into(),
 	}
 }
@@ -305,6 +310,8 @@ pub(crate) fn page(
 				.child(
 					Text(if section.as_deref() == Some(MONZO) {
 						En.monzo_choose_budget()
+					} else if section.as_deref() == Some(BANK_TOKEN) {
+						En.bank_token_choose_budget()
 					} else if section.is_some() {
 						"Choose a budget. You stay on the same screen."
 					} else {
