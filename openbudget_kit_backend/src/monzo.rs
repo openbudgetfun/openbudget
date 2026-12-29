@@ -131,6 +131,9 @@ const NOT_CONFIDENTIAL: &str = "Monzo gave access that ends in a few hours. Set 
 	Confidential at developers.monzo.com, then connect again.";
 const SPENT: &str = "This Monzo sign-in is no longer valid. Start again from OpenBudget.";
 const RECONNECT: &str = "Reconnect Monzo to update this account.";
+const ANOTHER: &str = "This Monzo is still connected through the client it has. Disconnect it, then connect with the \
+	other one. Everything it brought stays.";
+const FINISHING: &str = "A sign-in to Monzo is being finished. Try again in a moment.";
 
 fn invalid(message: impl Into<String>) -> ApiError {
 	ApiError::validation(message)

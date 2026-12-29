@@ -61,6 +61,10 @@ macro_rules! every_scenario {
 			no_secret_is_answered_exported_or_left_behind,
 			leaving_logs_out_even_when_monzo_is_down_at_first,
 			a_person_who_leaves_a_budget_takes_their_monzo,
+			deleting_an_account_ends_the_monzo_in_its_own_budget,
+			a_person_who_left_leaves_no_client_behind,
+			another_client_never_breaks_a_link_that_works,
+			a_server_with_the_wrong_key_rests_between_tries,
 			the_schedule_reads_what_is_due,
 		);
 	};
