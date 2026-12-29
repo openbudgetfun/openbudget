@@ -30,8 +30,8 @@ fn credentials() -> Value {
 fn entity(id: &str, name: &str) -> Value {
 	json!({
 		"id": id, "name": name, "ownerId":"user", "kind":"individual",
-		"countryCode":"GB", "baseCurrencyCode":"GBP", "timeZone":"Europe/London",
-		"accountingMode":"envelope", "fiscalYearEndMonth":12, "fiscalYearEndDay":31,
+		"countryCode":"GB", "taxCountryCode":"GB", "baseCurrencyCode":"GBP",
+		"timeZone":"Europe/London", "accountingMode":"envelope", "fiscalYearEndMonth":12, "fiscalYearEndDay":31,
 		"includeInNetWorth":true, "sortOrder":0, "createdAt":"now", "updatedAt":"now"
 	})
 }
@@ -432,6 +432,12 @@ async fn resting_routes_keep_actions_quiet() {
 			vec![
 				ok("entity/get", json!({"entityId":"company"}), company.clone()),
 				ok("tax/getProfile", json!({"entityId":"company"}), Value::Null),
+				ok(
+					"entity/listTaxCountries",
+					json!({"entityId":"company"}),
+					json!({"entity":company, "countries":[{"id":"gb", "countryCode":"GB",
+						"basis":null, "startsOn":null, "endsOn":null, "isMain":true}]}),
+				),
 			],
 		),
 		(
@@ -987,9 +993,18 @@ fn create_budget_in(name: &str, currency: &str) -> (&'static str, Value, &'stati
 		json!({
 			"name":name, "kind":"individual", "countryCode":"GB", "baseCurrencyCode":currency,
 			"timeZone":"Europe/London", "fiscalYearEndMonth":4, "fiscalYearEndDay":5,
-			"linkedPersonalEntityId":null
+			"linkedPersonalEntityId":null, "taxCountries":[{"countryCode":"GB"}]
 		}),
 		entity("home", name),
+	)
+}
+
+/// The money step asks whether banks in the budget's country can be linked.
+fn no_bank_linking() -> (&'static str, Value, &'static str, Value) {
+	ok(
+		"plaid/configured",
+		json!({"countryCode":"GB"}),
+		json!(false),
 	)
 }
 
@@ -1033,6 +1048,7 @@ async fn first_run_sets_up_a_budget_with_an_account_and_categories() {
 	let (session, server) = fixture(vec![
 		login_request(),
 		ok("entity/list", json!({"includeArchived":null}), json!([])),
+		no_bank_linking(),
 		create_budget("Kit household"),
 		ok(
 			"account/create",
@@ -1086,11 +1102,17 @@ async fn first_run_sets_up_a_budget_with_an_account_and_categories() {
 				))
 				.unwrap();
 			// The option shows its symbol; its spoken name stays the full name.
+			// The tax question comes first, so a phone this size scrolls to the
+			// last of the currencies.
+			tall_phone(&mut tester);
 			tester.get_by_text("GBP (£)").unwrap();
 			tester.get_by_text("CAD (CA$)").unwrap();
 			tester
 				.get_by_text("Your totals show in this currency. Each account can have its own.")
 				.unwrap();
+			crate::test_api::resize(&mut tester, 390.0, 844.0);
+			// Nothing is chosen for them; the browser's country is one tap away.
+			tester.tap(&button("United Kingdom")).unwrap();
 			tester.tap(&button("Continue")).unwrap();
 			wait_for_address(&mut tester, &navigation, "/entities/create?step=money").await;
 			tester
@@ -1205,6 +1227,7 @@ async fn first_run_to_money(
 	if let Some(main) = main {
 		tester.tap(&Finder::aria_role(Role::Radio, main)).unwrap();
 	}
+	tester.tap(&button("United Kingdom")).unwrap();
 	tester.tap(&button("Continue")).unwrap();
 	wait_for_address(&mut tester, navigation, "/entities/create?step=money").await;
 	tall_phone(&mut tester);
@@ -1243,6 +1266,7 @@ async fn first_run_makes_a_dollar_account_in_a_pound_budget_once_there_is_a_rate
 	let mut requests = vec![
 		login_request(),
 		ok("entity/list", json!({"includeArchived":null}), json!([])),
+		no_bank_linking(),
 		create_budget("Household"),
 		// The server makes nothing without a rate, rather than a wrong total.
 		(
@@ -1284,6 +1308,7 @@ async fn first_run_skipping_the_account_makes_the_budget_in_its_main_currency() 
 	let mut requests = vec![
 		login_request(),
 		ok("entity/list", json!({"includeArchived":null}), json!([])),
+		no_bank_linking(),
 		create_budget_in("Household", "EUR"),
 	];
 	requests.extend(basics_requests());
@@ -1311,6 +1336,7 @@ async fn first_run_stops_at_a_failure_and_creates_only_the_rest() {
 	let (session, server) = fixture(vec![
 		login_request(),
 		ok("entity/list", json!({"includeArchived":null}), json!([])),
+		no_bank_linking(),
 		create_budget("Household"),
 		create_group("Bills", "bills"),
 		create_category("bills", "Rent", "rent"),
@@ -1352,6 +1378,7 @@ async fn first_run_stops_at_a_failure_and_creates_only_the_rest() {
 			let mut tester = mount(navigation.clone(), session);
 			log_in(&mut tester);
 			wait_for(&mut tester, &button("Continue")).await;
+			tester.tap(&button("United Kingdom")).unwrap();
 			tester.tap(&button("Continue")).unwrap();
 			wait_for_address(&mut tester, &navigation, "/entities/create?step=money").await;
 			tall_phone(&mut tester);
@@ -2825,8 +2852,8 @@ async fn plan_category_address_closes_before_leaving_and_docks_when_resized() {
 			let category = Finder::test_id("plan-category-groceries");
 			wait_for(&mut tester, &category).await;
 			let banner = tester.get(&Finder::test_id("plan-banner")).unwrap().frame;
-			let list = tester.get(&Finder::test_id("plan-list")).unwrap().frame;
-			assert!(banner.y + banner.height < list.y + 0.5);
+			let page = tester.get(&Finder::test_id("plan-scroll")).unwrap().frame;
+			assert!(banner.y + banner.height < page.y + 0.5);
 			tester.tap(&category).unwrap();
 			assert!(tester.describe().contains("Loading recent activity"));
 			wait_for_tree_text(&mut tester, "Market groceries").await;

@@ -10,6 +10,7 @@
 
 use crate::routes::Accounts;
 use crate::routes::Connect;
+use crate::routes::Create;
 use crate::routes::Join;
 use crate::routes::More;
 use crate::routes::Plans;
@@ -71,6 +72,14 @@ pub(crate) fn route_for(link: &str, origins: &[String]) -> Option<Route> {
 				request: Some(request.to_owned()),
 			})
 		}),
+		// Hosted Link's return to budget setup. The budget and the link are
+		// in the app's own memory, so the link carries only the two words.
+		["entities", "create"] => {
+			let back = Create::bank_return();
+			(param(query, "step")? == back.step.as_deref()?
+				&& param(query, "bank")? == back.bank.as_deref()?)
+			.then_some(Route::Create(back))
+		}
 		["budgets", entity, "accounts"] => {
 			let entity = id(entity)?;
 			(param(query, "sheet")? == BANK_RETURN)
@@ -325,6 +334,7 @@ mod tests {
 				"join/abc",
 				"connect?request=abc",
 				"budgets/0b6f-12/accounts?sheet=bank-return",
+				"entities/create?step=money&bank=return",
 				"budgets/0b6f-12/more/plans?checkout=success",
 			] {
 				let link = format!("https://{host}{NOT_OURS}/{path}");
@@ -377,6 +387,48 @@ mod tests {
 			href("openbudget://budgets/0b6f-12/more").as_deref(),
 			Some("/budgets/0b6f-12/more")
 		);
+	}
+
+	#[test]
+	fn bank_linking_comes_back_to_setup_only_from_its_own_address() {
+		for link in [
+			"https://openbudget.fun/entities/create?step=money&bank=return",
+			"https://OPENBUDGET.fun/entities/create?bank=return&step=money",
+			"https://openbudget.fun:443/entities/create/?step=money&bank=return",
+			"https://openbudget.fun/entities/create?utm=x&step=money&bank=return#done",
+			"openbudget://entities/create?step=money&bank=return",
+			"openbudget:///entities/create?step=money&bank=return",
+		] {
+			assert_eq!(
+				href(link).as_deref(),
+				Some("/entities/create?step=money&bank=return"),
+				"{link}"
+			);
+		}
+		for link in [
+			"https://openbudget.fun/entities/create",
+			"https://openbudget.fun/entities/create?step=money",
+			"https://openbudget.fun/entities/create?bank=return",
+			"https://openbudget.fun/entities/create?step=categories&bank=return",
+			"https://openbudget.fun/entities/create?step=money&bank=returned",
+			"https://openbudget.fun/entities/create?step=money&bank=Return",
+			"https://openbudget.fun/entities/create?step=money&bank=",
+			"https://openbudget.fun/entities/create?step=money&bank=return&bank=return",
+			"https://openbudget.fun/entities/create?step=money&step=money&bank=return",
+			"https://openbudget.fun/entities/create?step=money&sheet=bank-return",
+			"https://openbudget.fun/entities/create?step=money&bank=return%20",
+			"https://openbudget.fun/entities/create/money?bank=return",
+			"https://openbudget.fun/entities?step=money&bank=return",
+			"https://openbudget.fun/entities/../entities/create?step=money&bank=return",
+			"https://openbudget.fun/entities/%63reate?step=money&bank=return",
+			"https://evil.example/entities/create?step=money&bank=return",
+			"https://openbudget.fun.evil.example/entities/create?step=money&bank=return",
+			"https://user@openbudget.fun/entities/create?step=money&bank=return",
+			"http://openbudget.fun/entities/create?step=money&bank=return",
+			"openbudget://entities/create?step=money&bank=return\n",
+		] {
+			assert_eq!(route_for(link, &allowed()), None, "{link}");
+		}
 	}
 
 	#[test]

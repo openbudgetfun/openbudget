@@ -19,6 +19,7 @@ pub(crate) mod calm;
 pub(crate) mod calm_forms;
 pub(crate) mod calm_ledger;
 pub(crate) mod charts;
+pub(crate) mod country_finder;
 pub(crate) mod crypto_breakdown;
 pub(crate) mod entry_form;
 pub(crate) mod guide;

@@ -531,6 +531,10 @@ pub(crate) fn money_marker_unticked(
 	marker_with(state, figure, size, icon_size, seed, false)
 }
 
+/// What a [`money_marker`] adds to its figure in rem, in a table row's sizes:
+/// the highlighter's padding, the figure's own, the mark and the gap after it.
+pub(crate) const MARKER_SPACE: f32 = 0.75 + 0.5 + 0.875 + 0.25;
+
 fn marker_with(
 	state: MoneyState,
 	figure: &str,

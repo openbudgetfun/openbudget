@@ -270,6 +270,18 @@ async fn link(book: &Book, entity: &openbudget_db::Entity, start_year: Option<i3
 		.to_owned()
 }
 
+/// The README and the summary's header facts of the book's own export, for
+/// tests of what they say.
+pub(super) async fn archive_text(book: &Book) -> String {
+	let token = token_from(&link(book, &book.entity, None).await);
+	let export = download(book, &token).await.unwrap();
+	let mut text = export.readme.clone();
+	for (item, value) in export.header() {
+		text.push_str(&format!("\n{item}={value}"));
+	}
+	text
+}
+
 /// The earlier download fixture: a GB sole trader with VAT, FX and one
 /// uncoded line, exporting at noon on 13 November 2026.
 async fn trader() -> Book {
