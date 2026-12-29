@@ -122,7 +122,7 @@ fn on_stamp(stroke: &str) -> String {
 
 /// The stamp of an app. It carries no name: the letter says who it is to.
 pub(super) fn stamp(hue: Hue, doodle: Doodle) -> Element {
-	let mut drawing = InkDrawing::new(STAMP.0, STAMP.1, InkScaling::Fit);
+	let mut drawing = InkDrawing::new(STAMP.0.into(), STAMP.1.into(), InkScaling::Fit);
 	let edge = perforated(STAMP.0, STAMP.1);
 	drawing.push_fill(edge.clone(), hue.wash);
 	drawing.push_stroke(edge, hue.pen, 1.1);
