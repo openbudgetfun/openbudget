@@ -191,7 +191,7 @@ fn boxed<F: Future>(handler: impl FnOnce() -> F) -> Pin<Box<F>> {
 	Box::pin(handler())
 }
 
-async fn dispatch_rpc(
+pub(crate) async fn dispatch_rpc(
 	State(state): State<BackendState>,
 	endpoint: &'static str,
 	method: String,
