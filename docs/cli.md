@@ -30,14 +30,19 @@ one is used until you sign out of it.
 ## Install
 
 Each [release](https://github.com/openbudgetfun/openbudget/releases) that includes
-the command has these files, with a `.sha256` beside each:
+the command has these files:
 
-| Computer            | File                                                      |
-| ------------------- | --------------------------------------------------------- |
-| Mac (Apple silicon) | `openbudget-aarch64-apple-darwin-v<version>.tar.gz`       |
-| Linux (x86-64)      | `openbudget-x86_64-unknown-linux-musl-v<version>.tar.gz`  |
-| Linux (ARM)         | `openbudget-aarch64-unknown-linux-musl-v<version>.tar.gz` |
-| Windows (x86-64)    | `openbudget-x86_64-pc-windows-msvc-v<version>.zip`        |
+| Computer            | File                                                             |
+| ------------------- | ---------------------------------------------------------------- |
+| Mac (Apple silicon) | `openbudget-aarch64-apple-darwin-v<version>.tar.gz`              |
+| Mac (Intel)         | `openbudget-x86_64-apple-darwin-v<version>.tar.gz`               |
+| Linux (x86-64)      | `openbudget-x86_64-unknown-linux-musl-v<version>.tar.gz`         |
+| Linux (ARM)         | `openbudget-aarch64-unknown-linux-musl-v<version>.tar.gz`        |
+| Windows (x86-64)    | `openbudget-x86_64-pc-windows-msvc-v<version>.zip` or `.tar.gz`  |
+| Windows (ARM)       | `openbudget-aarch64-pc-windows-msvc-v<version>.zip` or `.tar.gz` |
+
+The checksums are in a `.sha256` and a `.sha512` file of the same name without
+the archive's extension. The [desktop app](desktop.md) has the command inside it.
 
 Unpack it and put `openbudget` in a folder on your `PATH`. To check that a file
 was built by this repository:
