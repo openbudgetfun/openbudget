@@ -122,7 +122,7 @@ jobs:
             [[ -f $archive ]] || continue
             unpacked="$(mktemp -d)"
             case "$archive" in
-            *.zip) unzip -q "$archive" -d "$unpacked" ;;
+            *.zip) 7z x -bso0 "-o$unpacked" "$archive" ;;
             *) tar -xzf "$archive" -C "$unpacked" ;;
             esac
             reported="$("$unpacked/openbudget" --version | tr -d '\r')"
