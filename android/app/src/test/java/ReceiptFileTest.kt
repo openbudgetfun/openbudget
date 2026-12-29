@@ -63,8 +63,8 @@ class ReceiptFileTest {
         try {
             assertThrows(IllegalArgumentException::class.java) {
                 ReceiptFile.upload(
-                    "https://api.openbudget.app",
-                    "https://api.openbudget.app/api/storage/v1/blob?method=upload&storage=private&key=x",
+                    "https://api.openbudget.fun",
+                    "https://api.openbudget.fun/api/storage/v1/blob?method=upload&storage=private&key=x",
                     file.name,
                     file,
                     12L * 1024 * 1024 + 1,
@@ -78,19 +78,19 @@ class ReceiptFileTest {
     @Test
     fun onlyAPrivateCapabilityOnTheConfiguredOriginIsAccepted() {
         ReceiptFile.sameOrigin(
-            "https://api.openbudget.app",
-            "https://api.openbudget.app/api/storage/v1/blob?method=upload&storage=private&key=x",
+            "https://api.openbudget.fun",
+            "https://api.openbudget.fun/api/storage/v1/blob?method=upload&storage=private&key=x",
         )
         assertThrows(IllegalArgumentException::class.java) {
             ReceiptFile.sameOrigin(
-                "https://api.openbudget.app",
+                "https://api.openbudget.fun",
                 "https://evil.invalid/api/storage/v1/blob?method=upload&storage=private&key=x",
             )
         }
         assertThrows(IllegalArgumentException::class.java) {
             ReceiptFile.sameOrigin(
-                "https://api.openbudget.app",
-                "https://api.openbudget.app/api/storage/v1/blob?method=download&storage=private&key=x",
+                "https://api.openbudget.fun",
+                "https://api.openbudget.fun/api/storage/v1/blob?method=download&storage=private&key=x",
             )
         }
     }

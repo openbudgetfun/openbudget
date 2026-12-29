@@ -162,10 +162,10 @@ pub(crate) fn entry_page(intro: Element, main: Element, actions: Option<Element>
 							if actions.is_some() {
 								main
 							} else {
-								crate::components::sketch::sticker(
+								crate::components::sketch::long_sticker(
 									crate::theme::GRAPE,
 									81,
-									main.class("px-5 pt-5 pb-5 md:px-8 md:py-8"),
+									main.class("px-5 py-8 md:px-8 md:py-12"),
 								)
 							}
 							.class("w-full")

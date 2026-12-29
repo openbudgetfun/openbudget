@@ -32,6 +32,7 @@ use leptoskit_router::Route;
 use leptoskit_skribble::ink::tone_class;
 use openbudget_money::Currency;
 use openbudget_money::MAX_SAFE_MINOR;
+use openbudget_money::Sign;
 use openbudget_money::currency_for_code;
 use openbudget_money::format_minor_for_code;
 use openbudget_money::format_minor_units;
@@ -52,8 +53,6 @@ use serde_json::json;
 
 use super::calendar::Schedule;
 use crate::admission;
-use crate::components::amount_pad::AmountPad;
-use crate::components::amount_pad::{self};
 use crate::components::budget_navigation::back_to_more;
 use crate::components::calendar::DatePicker;
 use crate::components::calendar::MonthGrid;
@@ -67,6 +66,10 @@ use crate::components::ledger_layout::chip;
 use crate::components::ledger_layout::icon_button;
 use crate::components::ledger_layout::quiet_action;
 use crate::components::ledger_layout::{self};
+use crate::components::number_field::Kind;
+use crate::components::number_field::NumberField;
+use crate::components::number_field::Pad;
+use crate::components::sketch::NumberLook;
 use crate::components::sketch::SketchButton;
 use crate::components::sketch::SketchPrimary;
 use crate::components::widths;
@@ -2640,6 +2643,32 @@ fn form(
 	} else {
 		"New schedule"
 	};
+	let account = draft
+		.account_id
+		.as_ref()
+		.and_then(|id| snapshot.accounts.get(id));
+	let currency = account.and_then(schedule_currency);
+	let code = currency.map_or("", |currency| currency.code);
+	// Built on every pass, also while a picker covers the form, so the amount
+	// keeps the figure it held.
+	let amount = {
+		let (reads, writes) = (screen.draft, screen.clone());
+		NumberField::new(
+			&"schedule-amount",
+			Kind::money(code, Sign::Unsigned),
+			move || reads.try_with_untracked(|draft| draft.amount.clone()),
+			move |text| writes.change(|draft| draft.amount = text),
+		)
+	};
+	let save = {
+		let screen = screen.clone();
+		let amount = amount.clone();
+		move || {
+			if amount.settle() {
+				screen.save();
+			}
+		}
+	};
 	let header = View()
 		.class("flex-row items-center justify-between gap-2")
 		.child(Heading(2, title).class(DISPLAY).class("text-xl"))
@@ -2657,10 +2686,7 @@ fn form(
 	let footer = calm::primary_with_reason(
 		SketchPrimary(save_label)
 			.test_id("primary-action")
-			.on_press({
-				let screen = screen.clone();
-				move || screen.save()
-			}),
+			.on_press(save.clone()),
 		busy.map(str::to_owned),
 	);
 
@@ -2695,11 +2721,6 @@ fn form(
 		return (header, chooser(screen, snapshot, &draft, which), None);
 	}
 
-	let account = draft
-		.account_id
-		.as_ref()
-		.and_then(|id| snapshot.accounts.get(id));
-	let currency = account.and_then(schedule_currency);
 	let mut body = View().class("gap-4");
 
 	// Which way the money goes, and its account, are fixed once a schedule
@@ -2750,55 +2771,38 @@ fn form(
 	);
 
 	// The amount: the app's keypad on a phone, a field in a wide window.
-	let code = currency.map_or("", |currency| currency.code);
 	let amount_part = if wide || currency.is_none() {
-		let submit = screen.clone();
-		let screen = screen.clone();
-		let field = TextInput()
-			.keyboard(calm_forms::amount_keyboard(code))
-			.placeholder("0.00")
-			.value(draft.amount.clone())
-			.class(FIGURES)
-			.on_change(move |text| {
-				let text = text.to_owned();
-				screen.change(|draft| draft.amount = text)
-			});
-		let field = calm_forms::submits(field, move || submit.save());
 		// The amount is what a schedule is about, so with a currency known
 		// it is the big figure of the sheet, its symbol written in.
-		if code.is_empty() {
-			crate::components::sketch::hero_money_editor("Amount", "", field, 3)
+		let symbol = openbudget_money::currency_symbol_for_code(code);
+		let label = if code.is_empty() {
+			"Amount".to_owned()
 		} else {
-			crate::components::sketch::hero_money_editor(
-				&format!("Amount ({code})"),
-				&openbudget_money::currency_symbol_for_code(code),
-				field,
-				3,
-			)
-		}
-		.unavailable(
+			format!("Amount ({code})")
+		};
+		let submit = save.clone();
+		amount.editor(
+			&label,
+			NumberLook {
+				symbol: &symbol,
+				hero: true,
+				seed: 3,
+			},
+			&draft.amount,
 			currency
 				.is_none()
 				.then_some("Choose an account first: the amount is in its currency."),
+			|input| calm_forms::submits(input.placeholder("0.00"), submit),
 		)
 	} else {
-		let screen = screen.clone();
-		let decimals = currency.map_or(2, |currency| currency.decimals);
-		let submit = screen.clone();
-		AmountPad {
-			label: "Amount",
-			currency_code: code,
-			text: &draft.amount,
-			signed: false,
-			id: None,
-			focus: None,
-		}
-		.render(
-			move |key| {
-				screen
-					.change(|draft| draft.amount = amount_pad::press(&draft.amount, key, decimals));
+		amount.pad(
+			Pad {
+				label: "Amount",
+				..Pad::default()
 			},
-			move || submit.save(),
+			&draft.amount,
+			save.clone(),
+			None,
 		)
 	};
 	body = body.child(
@@ -2810,7 +2814,6 @@ fn form(
 
 	let description = {
 		let screen = screen.clone();
-		let submit = screen.clone();
 		crate::components::sketch::labeled_editor(
 			"Name",
 			calm_forms::submits(
@@ -2822,7 +2825,7 @@ fn form(
 						let text = text.to_owned();
 						screen.change(|draft| draft.description = text)
 					}),
-				move || submit.save(),
+				save.clone(),
 			),
 			4,
 		)

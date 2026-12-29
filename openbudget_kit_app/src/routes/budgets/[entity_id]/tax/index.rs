@@ -1035,7 +1035,7 @@ pub fn Page(route: &Tax, navigation: &Navigation) -> Element {
 					View()
 						.class("w-full gap-5")
 						.children(profit.as_ref().map(so_far))
-						.child(crate::components::sketch::sticker(crate::theme::ORANGE, 23, setup))
+						.child(crate::components::sketch::long_sticker(crate::theme::ORANGE, 23, setup))
 						.child(evidence::deadlines(&session, &entity_id, dates))
 				}
 				State::Ready(entity, report) => {

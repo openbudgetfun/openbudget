@@ -798,7 +798,7 @@ fn savings(review: &FineReview) -> Element {
 					}))
 				}))
 		}));
-	crate::components::sketch::sticker(crate::theme::SUN, 149, face)
+	crate::components::sketch::long_sticker(crate::theme::SUN, 149, face)
 }
 
 /// One stop on a notice's timeline.
@@ -1037,5 +1037,5 @@ fn upcoming(notices_list: &[Notice], today: NaiveDate) -> Option<Element> {
 					)
 			}),
 		));
-	Some(crate::components::sketch::sticker(crate::theme::SKY, 151, face))
+	Some(crate::components::sketch::long_sticker(crate::theme::SKY, 151, face))
 }
