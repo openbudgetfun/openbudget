@@ -157,7 +157,9 @@ async fn line_prefills_share_and_tax_rejects_malformed_and_preserves_minor_units
 	LocalSet::new().run_until(async{
  let mut api=Fixture::new().await;let mut t=editor(&mut api,lines(&[LINE])).await;
  office(&mut t);
- for (label,value) in [("Business use","40"),("Sales tax included","2.50")]{assert_eq!(t.find(&Finder::label(label)).unwrap().props.value.as_deref(),Some(value));}
+ // A phone's keypad cannot type letters.
+ resize(&mut t,1024.,2200.);
+ for (label,value) in [("Business use","40"),("Sales tax included","2.50")]{assert_eq!(number_in(&t,label).as_deref(),Some(value));}
  t.find(&Finder::text("Business use · 40%")).unwrap();
  for value in ["abc","42.51"]{crate::test_api::type_into(&mut t,"Sales tax included",value);t.tap(&button("Save category")).unwrap();wait_for(&mut t,"Enter an amount no larger than the transaction.").await;api.quiet().await;}
  crate::test_api::type_into(&mut t,"Sales tax included","2.50");t.tap(&button("Save category")).unwrap();

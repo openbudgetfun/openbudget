@@ -22,6 +22,7 @@
 //! [`NumberField::field`] is the labelled field for a form at any width.
 //! [`NumberField::cell`] is the small one for a row of fields.
 
+use std::cell::Cell;
 use std::hash::Hash;
 use std::sync::Arc;
 use std::sync::atomic::AtomicU64;
@@ -288,9 +289,37 @@ struct State {
 
 static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 
-/// The field on this screen whose keypad is open: one at a time.
-fn open_keypad() -> RwSignal<Option<u64>> {
-	crate::remember_keyed(&"number-field-keypad", || None)
+/// The field whose keypad is open, by its state, which goes when the field
+/// does.
+type Open = RwSignal<Option<RwSignal<State>>>;
+
+thread_local! {
+	static OPEN: Cell<Option<Open>> = const { Cell::new(None) };
+}
+
+/// Keeps which keypad is open for the whole app: one at a time, also across
+/// the parts of a screen that update on their own. The app's root builds it.
+pub(crate) fn watch() {
+	OPEN.set(Some(crate::remember_keyed(&"number-field-keypad", || None)));
+}
+
+fn open_keypad() -> Open {
+	OPEN.get()
+		.filter(|open| open.try_get_untracked().is_some())
+		.unwrap_or_else(|| crate::remember_keyed(&"number-field-keypad", || None))
+}
+
+/// Whether a number field's keypad is open, for a screen with a keypad of
+/// its own that makes way for it.
+pub(crate) fn keypad_is_open() -> bool {
+	open_keypad()
+		.get()
+		.is_some_and(|field| field.try_with_untracked(|_| ()).is_some())
+}
+
+/// Puts away whichever number field's keypad is open.
+pub(crate) fn close_keypad() {
+	let _ = open_keypad().try_set(None);
 }
 
 type Read = Arc<dyn Fn() -> Option<String> + Send + Sync>;
@@ -847,8 +876,8 @@ impl NumberField {
 		unavailable: Option<&'static str>,
 	) -> Element {
 		let open = open_keypad();
-		let id = self.id();
-		let active = open.get() == Some(id);
+		let state = self.state;
+		let active = self.is_open(open);
 		let shown = if self.kind.hidden() && !text.is_empty() {
 			"••••".to_owned()
 		} else if text.is_empty() {
@@ -881,7 +910,7 @@ impl NumberField {
 			// The open keypad says what the sum comes to.
 			.children((!active).then(|| self.preview(text).map(result)).flatten())
 			.on_press(move || {
-				open.set(Some(id));
+				open.set(Some(state));
 				focus.request();
 				reveal.request();
 			})
@@ -897,7 +926,7 @@ impl NumberField {
 		submit: Option<Submit>,
 	) -> Option<Element> {
 		let open = open_keypad();
-		if navigation::table_width() || self.kind.hidden() || open.get() != Some(self.id()) {
+		if navigation::table_width() || self.kind.hidden() || !self.is_open(open) {
 			return None;
 		}
 		let focus = self.focus;
@@ -926,8 +955,11 @@ impl NumberField {
 		)
 	}
 
-	fn id(&self) -> u64 {
-		self.state.with_untracked(|state| state.id)
+	fn is_open(&self, open: Open) -> bool {
+		let id = |state: RwSignal<State>| state.try_with_untracked(|state| state.id);
+		open.get()
+			.and_then(id)
+			.is_some_and(|field| Some(field) == id(self.state))
 	}
 
 }

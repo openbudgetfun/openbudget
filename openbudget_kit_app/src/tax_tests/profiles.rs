@@ -41,6 +41,10 @@ fn answer(t: &mut WidgetTester, key: &str, value: Value) {
 			.unwrap_or_else(|e| panic!("{key} {value}: {e:?}"));
 	}
 }
+fn value_of(t: &WidgetTester, key: &str) -> Option<String> {
+	let input = t.find(&Finder::test_id(format!("tax-input-{key}"))).unwrap();
+	number_in(t, input.props.accessibility_label.as_deref().unwrap())
+}
 async fn save(t: &mut WidgetTester, api: &mut Fixture) -> Value {
 	t.tap(&button("Save")).unwrap();
 	let request = loop {
@@ -170,11 +174,7 @@ async fn existing_answers_clear_and_false_stays_distinct_from_unanswered() {
 			.await;
 			for (key, value) in [("children", "2"), ("statutoryPensionMinor", "4800.25")] {
 				assert_eq!(
-					t.find(&Finder::test_id(format!("tax-input-{key}")))
-						.unwrap()
-						.props
-						.value
-						.as_deref(),
+					value_of(&t, key).as_deref(),
 					Some(value)
 				);
 			}
@@ -224,6 +224,8 @@ async fn counts_rent_and_pension_validate_and_recover() {
 			] {
 				let mut api = Fixture::new().await;
 				let mut t = open(&mut api, country, kind, Value::Null).await;
+				// A phone's keypad types only what the field takes.
+				resize(&mut t, 1024., 5200.);
 				answer(&mut t, key, json!(bad));
 				t.tap(&button("Save")).unwrap();
 				let error = if key.ends_with("Minor") {
@@ -339,11 +341,7 @@ async fn editable_counts_and_amounts_have_empty_zero_and_clear_stored_values() {
 				for (key, expected) in [("children", children), ("statutoryPensionMinor", pension)]
 				{
 					assert_eq!(
-						t.find(&Finder::test_id(format!("tax-input-{key}")))
-							.unwrap()
-							.props
-							.value
-							.as_deref()
+						value_of(&t, key).as_deref()
 							.unwrap_or_default(),
 						expected
 					);

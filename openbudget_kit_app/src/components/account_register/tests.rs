@@ -849,17 +849,20 @@ async fn sign_keys_switch_the_money_fields_and_escape_keeps_the_draft() {
 			tap(&mut tester, "Add transaction");
 			let out = Finder::label("Spent");
 			let into = Finder::label("Received");
-			enter(&mut tester, "Spent", "12.34");
+			// A sign typed first says which way the money went.
+			let focused = |tester: &WidgetTester, field: &Finder| {
+				tester.find(field).unwrap().props.focus_request
+			};
 			tester.press_key(&out, KeyPress::new("+")).unwrap();
-			assert_eq!(
-				tester.find(&into).unwrap().props.value.as_deref(),
-				Some("12.34")
-			);
+			assert!(focused(&tester, &into) > focused(&tester, &out));
 			tester.press_key(&into, KeyPress::new("-")).unwrap();
-			assert_eq!(
-				tester.find(&out).unwrap().props.value.as_deref(),
-				Some("12.34")
-			);
+			assert!(focused(&tester, &out) > focused(&tester, &into));
+			// After a figure it is left to the field, to carry on a sum.
+			enter(&mut tester, "Spent", "12.34");
+			assert!(tester.press_key(&out, KeyPress::new("+")).is_err());
+			enter(&mut tester, "Received", "12.34");
+			assert!(tester.press_key(&into, KeyPress::new("-")).is_err());
+			enter(&mut tester, "Spent", "12.34");
 			tester.press_key(&out, KeyPress::new("Escape")).unwrap();
 			assert!(
 				tester

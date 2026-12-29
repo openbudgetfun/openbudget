@@ -1484,7 +1484,11 @@ impl Entry {
 					.unavailable(reason.clone())
 					.on_press(move || save.save(false)),
 			)
-			.children(keypad.get().then(|| self.keypad()))
+			// One keypad at a time: a split line's or the rate's takes the place
+			// of the amount's.
+			.children(
+				(keypad.get() && !number_field::keypad_is_open()).then(|| self.keypad()),
+			)
 	}
 
 	fn inline(&self) -> Element {
@@ -1779,7 +1783,9 @@ impl Entry {
 					})
 					.on_press(move || {
 						editing.set(false);
-						keypad.update(|open| *open = !*open);
+						let shown = keypad.get_untracked() && !number_field::keypad_is_open();
+						number_field::close_keypad();
+						keypad.set(!shown);
 					}),
 			)
 			.children(number_field::comes_to(&draft.amount, &kind).map(|result| {

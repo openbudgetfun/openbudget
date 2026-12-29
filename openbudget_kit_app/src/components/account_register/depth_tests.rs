@@ -419,12 +419,7 @@ async fn a_foreign_entry_can_be_saved_at_a_typed_rate() {
 			// The field starts at the stored quote.
 			appeared(&mut tester, &Finder::label("Exchange rate")).await;
 			assert_eq!(
-				tester
-					.find(&Finder::label("Exchange rate"))
-					.unwrap()
-					.props
-					.value
-					.as_deref(),
+				crate::test_api::number_in(&tester, "Exchange rate").as_deref(),
 				Some("1.25")
 			);
 			enter(&mut tester, "Exchange rate", "0");

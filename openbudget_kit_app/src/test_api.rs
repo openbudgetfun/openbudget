@@ -405,6 +405,22 @@ pub(crate) fn type_into(tester: &mut WidgetTester, label: &str, text: &str) {
 	tester.tap(&Finder::test_id("keypad-done")).unwrap();
 }
 
+/// What the number field called `label` holds, without its currency: its
+/// text box's value in a wide window, or its figure's on a phone.
+pub(crate) fn number_in(tester: &WidgetTester, label: &str) -> Option<String> {
+	let field = tester.find(&Finder::label(label)).unwrap();
+	if field.kind != leptoskit::native::NativeKind::Pressable {
+		return field.props.value.clone();
+	}
+	let shown = field.props.aria().description.clone()?;
+	let figure: String = shown
+		.chars()
+		.map(|ch| if ch == '−' { '-' } else { ch })
+		.filter(|ch| ch.is_ascii_digit() || matches!(ch, '.' | '-'))
+		.collect();
+	(!figure.is_empty()).then_some(figure)
+}
+
 /// Resizes the window the width model reads as well as the tester's.
 pub(crate) fn resize(tester: &mut WidgetTester, width: f32, height: f32) {
 	crate::navigation::TEST_WIDTH.set(width);

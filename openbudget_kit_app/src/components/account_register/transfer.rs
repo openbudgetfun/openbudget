@@ -678,13 +678,12 @@ pub(super) fn sheet(ledger: &Ledger, existing: Option<&TransactionView>) -> Elem
 				)
 				.field(
 					&sent_label,
-					NumberLook {
-						symbol: &from_code.map(currency_symbol_for_code).unwrap_or_default(),
-						hero: true,
-						seed: 41,
-					},
+					NumberLook::plain(41),
 					&value.sent,
-					"0.00",
+					&format!(
+						"{}0.00",
+						from_code.map(currency_symbol_for_code).unwrap_or_default()
+					),
 					None,
 					None,
 				),
