@@ -1,9 +1,13 @@
 //! A stub API server for screen tests: each request waits for the test to
 //! answer it, so a test sees exactly what a screen sends and when.
 
+use std::sync::Arc;
+use std::sync::Mutex;
 use std::time::Duration;
 
+use leptoskit::native::Element;
 use leptoskit::native::Role;
+use leptoskit::native::reactive::defer_regions_scope;
 use leptoskit::remember::ScreenState;
 use leptoskit_testing::Finder;
 use leptoskit_testing::Queries;
@@ -12,6 +16,7 @@ use openbudget_api::AuthSuccess;
 use openbudget_api::Client;
 use openbudget_api::Environment;
 use leptoskit::reactive::Owner;
+use leptoskit::reactive::RenderEffect;
 use serde_json::Value;
 use serde_json::json;
 use tokio::io::AsyncBufReadExt;
@@ -206,6 +211,109 @@ pub(crate) fn mount(session: Session, route: impl Into<Route>) -> (WidgetTester,
 	)
 	.unwrap();
 	(tester, navigation)
+}
+
+/// A screen kept up to date the way the browser keeps it, for faults
+/// [`mount`] cannot show.
+///
+/// `leptoskit_web` runs the screen in one render effect and each `Show` and
+/// `For` in a render effect of its own, and a run disposes every signal and
+/// memo the run before it made. `WidgetTester` builds all of them under one
+/// owner that lives as long as the test, so nothing is ever disposed there.
+///
+/// This stands in for the browser's ownership only. It has no DOM, no events
+/// and no layout.
+pub(crate) struct Browser {
+	owner: Owner,
+	shown: Arc<Mutex<Shown>>,
+}
+
+/// The words of an element and what is under it. A region's are replaced on
+/// their own when it runs again.
+#[derive(Default)]
+struct Shown {
+	text: Option<String>,
+	children: Vec<Shown>,
+	region: Option<Arc<Mutex<Vec<Shown>>>>,
+}
+
+impl Shown {
+	/// Reads `element`, giving each region in it an effect and an owner.
+	fn new(mut element: Element) -> Self {
+		let region = element.take_region().map(|region| {
+			let children = Arc::new(Mutex::new(Vec::new()));
+			let slot = children.clone();
+			Owner::new().with(|| {
+				RenderEffect::new(move |_| {
+					let next = defer_regions_scope(|| region.render())
+						.into_iter()
+						.map(|(_, child)| Self::new(child))
+						.collect();
+					*slot.lock().unwrap() = next;
+				})
+			});
+			children
+		});
+		Self {
+			text: element.props.text.take(),
+			children: std::mem::take(&mut element.children)
+				.into_iter()
+				.map(Self::new)
+				.collect(),
+			region,
+		}
+	}
+
+	fn says(&self, text: &str) -> bool {
+		self.text.as_deref() == Some(text)
+			|| self.children.iter().any(|child| child.says(text))
+			|| self
+				.region
+				.as_ref()
+				.is_some_and(|region| region.lock().unwrap().iter().any(|child| child.says(text)))
+	}
+}
+
+impl Browser {
+	pub(crate) fn mount(session: Session, route: impl Into<Route>) -> (Self, Navigation) {
+		let navigation = Navigation::new(route.into());
+		let render = navigation.clone();
+		let owner = Owner::new();
+		let shown = Arc::new(Mutex::new(Shown::default()));
+		let slot = shown.clone();
+		owner.with(|| {
+			let state = ScreenState::new();
+			state.provide();
+			RenderEffect::new(move |_| {
+				session::install(Ok(session.clone()));
+				let screen =
+					defer_regions_scope(|| state.build(|| crate::navigation::render(&render)));
+				let next = Shown::new(screen);
+				*slot.lock().unwrap() = next;
+			})
+		});
+		(Self { owner, shown }, navigation)
+	}
+
+	pub(crate) fn says(&self, text: &str) -> bool {
+		self.shown.lock().unwrap().says(text)
+	}
+
+	pub(crate) async fn wait_for(&self, text: &str) {
+		tokio::time::timeout(WAIT, async {
+			while !self.says(text) {
+				tokio::time::sleep(Duration::from_millis(10)).await;
+			}
+		})
+		.await
+		.unwrap_or_else(|_| panic!("{text:?} did not appear"));
+	}
+}
+
+impl Drop for Browser {
+	fn drop(&mut self) {
+		self.owner.cleanup();
+	}
 }
 
 /// Waits until a control can be used: a change's Undo waits for the read

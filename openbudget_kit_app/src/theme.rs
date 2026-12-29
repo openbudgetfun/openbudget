@@ -693,6 +693,7 @@ mod tests {
 				check("forecast value", hue.pen, hue.wash, 4.5);
 				check("forecast caption", INK_2, hue.wash, 4.5);
 			}
+			check("setup note on its sticker", INK_3, GRAPE.wash, 4.5);
 
 			let surfaces = [
 				("paper", PAPER),
