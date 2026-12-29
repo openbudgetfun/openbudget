@@ -1,6 +1,7 @@
 //! The account overview and its transaction register.
 
 mod account;
+mod bank;
 mod categorise;
 mod changes;
 mod entry;
@@ -155,11 +156,19 @@ pub(crate) fn page(route: &Accounts, navigation: &Navigation) -> Element {
 	let wide = wide_register();
 	let accounts = BudgetAccounts::for_budget(&session, &route.entity_id);
 	accounts.ensure(&session, navigation, &route.entity_id);
+	let memory = session.register_memory().for_budget(&route.entity_id);
+	let ctx = Context {
+		route: route.clone(),
+		navigation: navigation.clone(),
+		session: session.clone(),
+		accounts,
+		memory,
+	};
 	let newer = live::observe(
 		&route.entity_id,
 		&session.generation(),
 		Area::Register,
-		route.sheet.is_some() || accounts.is_loading(),
+		bank::drafting(&ctx) || accounts.is_loading(),
 	);
 	// Back from another app or tab: balances may have moved there.
 	if crate::services::foreground::came_back(&(
@@ -172,14 +181,6 @@ pub(crate) fn page(route: &Accounts, navigation: &Navigation) -> Element {
 		// Something may have changed while a screen without accounts was open.
 		accounts.keep_up(&session, &route.entity_id);
 	}
-	let memory = session.register_memory().for_budget(&route.entity_id);
-	let ctx = Context {
-		route: route.clone(),
-		navigation: navigation.clone(),
-		session,
-		accounts,
-		memory,
-	};
 
 	if route.sheet.is_some() {
 		#[cfg(any(test, all(target_arch = "wasm32", feature = "native")))]
@@ -245,6 +246,8 @@ pub(crate) fn page(route: &Accounts, navigation: &Navigation) -> Element {
 			};
 			match route.sheet.as_deref() {
 				Some("banks" | "bank-return") => register.child(plaid::sheet(&ctx)),
+				Some(bank::CHOOSE) => register.child(bank::choose::sheet(&ctx)),
+				Some(bank::CONNECT_MONZO) => register.child(bank::monzo::sheet(&ctx, &items)),
 				Some("new-account") => register.child(account::sheet(&ctx, None)),
 				Some("add") if account.is_none() => register.child(account::sheet(&ctx, None)),
 				Some("transfer") if account.is_none() => {
@@ -633,6 +636,7 @@ fn overview(ctx: &Context, accounts: &[Account]) -> Element {
 			)
 			.children(notice)
 			.children(plaid::attention(ctx))
+			.children(bank::attention(ctx))
 			.children(total)
 			.children(valuation::overview(ctx, accounts))
 			.child(list)
@@ -1308,6 +1312,7 @@ fn register_frame(ctx: &Context, account: &Account, wide: bool) -> Element {
 				)
 				.children(account.closed_at.is_some().then(|| Text(En.tracking_closed_badge())))
 				.child(balance_strip(ctx, account, balances))
+				.children(bank::line(ctx, account, writable))
 				.children(valuation::loan(account))
 				.children(valuation::detail(ctx, account))
 				.children(crate::components::linked_documents::section(
@@ -1359,7 +1364,10 @@ fn register_frame(ctx: &Context, account: &Account, wide: bool) -> Element {
 	let modal = match sheet {
 		Some("account") => Some(account::sheet(ctx, Some(account))),
 		Some("import") if writable => Some(import::sheet(&ledger)),
-		Some("reconcile") if writable => Some(reconcile::sheet(&ledger)),
+		Some("reconcile") if writable => {
+			Some(bank::check::sheet(&ledger).unwrap_or_else(|| reconcile::sheet(&ledger)))
+		}
+		Some(bank::DETAILS) => Some(bank::sheet(ctx, account, writable)),
 		Some("categorise") if writable => Some(categorise::sheet(&ledger)),
 		Some("shortcuts") => Some(register_shortcuts(ctx)),
 		Some("view") => Some(ledger.view_sheet()),

@@ -13,6 +13,7 @@ mod postgres;
 use axum::http::HeaderValue;
 use axum::http::header;
 use openbudget_db::Db;
+use openbudget_db::EntityMember;
 use openbudget_db::NewEntity;
 use openbudget_db::NewEntityMember;
 use openbudget_db::Transaction;
@@ -63,9 +64,12 @@ macro_rules! every_scenario {
 			a_person_who_leaves_a_budget_takes_their_monzo,
 			deleting_an_account_ends_the_monzo_in_its_own_budget,
 			a_person_who_left_leaves_no_client_behind,
+			the_schedule_ends_a_monzo_exactly_when_its_person_cannot_edit,
 			another_client_never_breaks_a_link_that_works,
 			a_server_with_the_wrong_key_rests_between_tries,
 			the_schedule_reads_what_is_due,
+			one_press_updates_from_monzo_and_reconciles,
+			a_joint_account_two_people_see_is_added_once,
 		);
 	};
 }

@@ -18,6 +18,7 @@ use super::held::unseal;
 use super::*;
 use crate::api::bank_feed::Intake;
 use crate::api::bank_feed::release_connection;
+use crate::api::sql_agg::monzo_without_editor;
 
 const TYPE: &str = "application/vnd.openbudget.monzo-logout";
 const PREFIX: &str = "internal/monzo-logouts/";
@@ -151,13 +152,16 @@ pub(super) async fn disconnect(
 /// is in an archived budget or may not use Monzo here is never read, and only
 /// this takes the person's client out of someone else's budget.
 pub(super) async fn sweep(state: &BackendState) -> std::result::Result<(), openbudget_db::DbError> {
-	for row in MonzoConnection::query().all(&state.db).await? {
-		let editor = state
-			.require_entity(row.user_id, row.entity_id, RoleLevel::Editor)
-			.await;
-		if editor.is_err_and(|error| error.status == StatusCode::FORBIDDEN) {
-			abandon(state, &row).await;
-		}
+	let left = monzo_without_editor(&state.db).await?;
+	if left.is_empty() {
+		return Ok(());
+	}
+	let rows = MonzoConnection::query()
+		.filter(|c| c.id.in_list(left))
+		.all(&state.db)
+		.await?;
+	for row in rows {
+		abandon(state, &row).await;
 	}
 	Ok(())
 }
