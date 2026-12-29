@@ -43,8 +43,9 @@ Keyring or KDE Wallet.
 
 The `.exe` installs OpenBudget for you alone, in
 `%LOCALAPPDATA%\Programs\OpenBudget`, and never asks for an administrator. Remove
-it from **Settings → Apps → Installed apps**. The `.zip` has the same programs
-and needs no installation.
+it from **Settings → Apps → Installed apps**, which also signs you out on this
+computer and removes the app's settings. The `.zip` has the same programs and
+needs no installation.
 
 The installer is not signed yet, so Windows may say it protected your PC. Choose
 **More info → Run anyway** once you have checked the file as above.

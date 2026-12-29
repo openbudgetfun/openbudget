@@ -40,6 +40,17 @@ Name: "{autoprograms}\OpenBudget"; Filename: "{app}\OpenBudgetApp.exe"; IconFile
 [Run]
 Filename: "{app}\OpenBudgetApp.exe"; Description: "{cm:LaunchProgram,OpenBudget}"; Flags: nowait postinstall skipifsilent
 
+[UninstallDelete]
+; What the app keeps on this computer: how it looks and a consent answer.
+Type: filesandordirs; Name: "{localappdata}\com.openbudget.app"
+Type: filesandordirs; Name: "{localappdata}\leptoskit-secure-store-locks\com.openbudget.app"
+Type: dirifempty; Name: "{localappdata}\leptoskit-secure-store-locks"
+
+[UninstallRun]
+; The app's sign-in, by the name the secure store gives it in Windows
+; Credential Manager. There is none when nobody is signed in.
+Filename: "{sys}\cmdkey.exe"; Parameters: "/delete:entries.leptoskit.secure-store-v2:com.openbudget.app"; Flags: runhidden; RunOnceId: "SignIn"
+
 [Code]
 { The app claims openbudget: links each time it starts. Another copy of the
   app may have claimed them since, so only this one's claim is removed. }
