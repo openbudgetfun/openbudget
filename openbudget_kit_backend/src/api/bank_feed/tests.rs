@@ -57,6 +57,7 @@ macro_rules! every_scenario {
 		);
 	};
 }
+#[cfg(feature = "history-rehearsal")]
 use every_scenario;
 
 every_scenario!(on_sqlite);

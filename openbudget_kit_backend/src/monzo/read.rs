@@ -138,7 +138,7 @@ pub(super) async fn read(
 
 /// Access has ended: the tokens are of no use to anyone, and everything
 /// already imported stays.
-fn ended(row: openbudget_db::Update<MonzoConnection>) -> openbudget_db::Update<MonzoConnection> {
+fn ended(row: leptoskit_db::Update<MonzoConnection>) -> leptoskit_db::Update<MonzoConnection> {
 	row.set(|c| c.status, ENDED.to_owned())
 		.set(|c| c.tokens_ciphertext, None::<String>)
 		.set(|c| c.tokens_nonce, None::<String>)

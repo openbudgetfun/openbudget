@@ -7,9 +7,9 @@
 //! a lock, so nothing in the database waits while Monzo answers, and one
 //! left behind by a server that stopped runs out by itself.
 
+use leptoskit_db::Update;
 use openbudget_db::Connection;
 use openbudget_db::Db;
-use openbudget_db::Update;
 use serde::de::DeserializeOwned;
 
 use super::client::Config;
