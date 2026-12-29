@@ -37,11 +37,7 @@ macos)
 	plutil -replace CFBundleVersion -string "$build" "$app/Contents/Info.plist"
 	mkdir "$app/Contents/Helpers"
 	install -m 755 "$command" "$app/Contents/Helpers/openbudget"
-	# Inside out: the app's signature seals the command's. Ad-hoc, as lk does.
-	codesign --force --sign - --timestamp=none --identifier com.openbudget.cli \
-		"$app/Contents/Helpers/openbudget"
-	codesign --force --sign - --timestamp=none "$app"
-	codesign --verify --strict --deep "$app"
+	bash "$root/tools/desktop/seal-macos.sh" "$app" -
 	;;
 linux)
 	mkdir -p "$out/bin" "$out/lib"

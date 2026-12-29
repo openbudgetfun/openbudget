@@ -176,7 +176,7 @@ fi
 printf 'Verified %s build %s at %s.\n' "$tag" "$build" "$sha"
 
 if [[ $mode == downloads ]]; then
-	[[ -f tools/desktop/archive.sh ]] || die "$tag came before the downloads"
+	[[ -f scripts/pack-command.sh ]] || die "$tag came before the downloads"
 	printf 'is_release_commit=true\nsha=%s\nversion=%s\n' "$sha" "$version" >>"$GITHUB_OUTPUT"
 	exit 0
 fi
