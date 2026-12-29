@@ -176,6 +176,31 @@ async fn stores_the_real_market_rate_for_a_foreign_opening() {
 	book.expect_balances_consistent().await;
 }
 
+/// The account setup makes when its currency is not the budget's: no opening
+/// date, on budget, and the balance in the account's own minor units.
+#[tokio::test]
+async fn a_dollar_account_from_setup_counts_in_a_pound_budgets_totals() {
+	let book = Book::new().await;
+	let args = json!({
+		"name": "Dollars", "currencyCode": "USD", "balanceSource": "transactions", "onBudget": true,
+		"openingBalanceMinor": 240_050, "openingDate": null,
+	});
+	let month = json!({"entityId": book.eid(), "month": clock::month_of(book.day(0))});
+	expect_code(create(&book, args.clone()).await, FX_UNAVAILABLE);
+	assert_eq!(account_count(&book).await, 0);
+	let plan = book.ok("budget", "getMonth", month.clone()).await;
+	assert_eq!(n(&plan["summary"], "readyToAssignMinor"), 0);
+
+	book.seed_market_rate("USD", "GBP", book.day(0), "1", "0.8")
+		.await;
+	let account = created(&book, args).await;
+	assert_eq!(account.currency_code, "USD");
+	assert_eq!(account.balance_minor, 240_050);
+	let plan = book.ok("budget", "getMonth", month).await;
+	assert_eq!(n(&plan["summary"], "readyToAssignMinor"), 192_040);
+	book.expect_balances_consistent().await;
+}
+
 #[tokio::test]
 async fn a_zero_opening_writes_no_transaction_but_still_validates() {
 	let book = Book::new().await;

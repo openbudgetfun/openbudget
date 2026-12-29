@@ -149,9 +149,12 @@ pub(crate) fn entry_page(intro: Element, main: Element, actions: Option<Element>
 				.child(
 					View()
 						.class(
-							"w-full max-w-[440px] gap-4 md:grid md:max-w-[1120px] md:grid-cols-[5fr_6fr] \
+							"w-full max-w-[440px] md:grid md:max-w-[1120px] md:grid-cols-[5fr_6fr] \
 						 md:gap-x-12 md:gap-y-8 lg:gap-x-20",
 						)
+						// On a phone a form's card sits close under its title, so
+						// its button stays in view above the keyboard.
+						.class(if actions.is_some() { "gap-4" } else { "gap-2" })
 						// A form's title lines up with the top of its card; the
 						// welcome's envelopes sit centred beside its words.
 						.class(if actions.is_some() { "md:items-center" } else { "md:items-start" })
@@ -162,10 +165,10 @@ pub(crate) fn entry_page(intro: Element, main: Element, actions: Option<Element>
 							if actions.is_some() {
 								main
 							} else {
-								crate::components::sketch::sticker(
+								crate::components::sketch::long_sticker(
 									crate::theme::GRAPE,
 									81,
-									main.class("px-5 pt-5 pb-5 md:px-8 md:py-8"),
+									main.class("px-5 py-8 md:px-8 md:py-12"),
 								)
 							}
 							.class("w-full")

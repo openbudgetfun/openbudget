@@ -12,7 +12,11 @@ use serde_json::json;
 
 use super::jurisdiction::Jurisdiction;
 
-/// The guidance block for an entity in `country_code`.
+/// What a reader does first while nobody has said where a budget pays tax.
+pub const ASK_TAX_COUNTRY: &str = "Nobody has said where this budget pays tax. Ask which country or countries before naming any country's tax rule, rate, date, form or authority. The budget's owner answers it under Taxes in the app.";
+
+/// The guidance block for an entity whose main tax country is
+/// `country_code`, empty while nobody has said: the block then says to ask.
 ///
 /// `maturity` overrides the pack's own maturity (`reviewed` reads `full`);
 /// `rules_version` is added only when given.
@@ -43,6 +47,9 @@ pub fn block(country_code: &str, rules_version: Option<&str>, maturity: Option<&
 	out.insert("crossBorder".into(), json!(cross_border));
 	if let Some(version) = rules_version {
 		out.insert("rulesVersion".into(), json!(version));
+	}
+	if country_code.is_empty() {
+		out.insert("askFirst".into(), json!(ASK_TAX_COUNTRY));
 	}
 	Value::Object(out)
 }
@@ -77,8 +84,17 @@ mod tests {
 	}
 
 	#[test]
+	fn no_tax_country_yet_says_to_ask_first() {
+		let block = block("", None, None, false);
+		assert_eq!(block["jurisdictionState"], "universal");
+		assert_eq!(block["askFirst"], ASK_TAX_COUNTRY);
+		assert!(block["disclaimerKey"].is_null());
+	}
+
+	#[test]
 	fn non_pack_country_is_universal_with_null_perimeter_fields() {
 		let block = block("KE", None, None, false);
+		assert!(block.get("askFirst").is_none());
 		assert_eq!(block["jurisdictionState"], "universal");
 		assert!(block["disclaimerKey"].is_null());
 		assert!(block["scopeStatement"].is_null());

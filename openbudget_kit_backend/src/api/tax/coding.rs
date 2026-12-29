@@ -46,7 +46,11 @@ pub(super) async fn set_envelope(state: &BackendState, user: User, v: &Value) ->
 	let (entity, _) = state
 		.require_entity(user, discovered.entity_id, RoleLevel::Books)
 		.await?;
-	profile::require(&state.db, &entity).await?;
+	// Before anyone has said where the budget pays tax there is no profile to
+	// have, and the codes offered are the universal ones, which hold anywhere.
+	if entity.tax_country().is_some() {
+		profile::require(&state.db, &entity).await?;
+	}
 	let code = profile::normalise(optional_str(v, "code")?);
 	let tx = state.db.begin().await?;
 	let entity = require_writable(lock_entity(&tx, user, entity.id, RoleLevel::Books).await?)?;

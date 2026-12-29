@@ -101,8 +101,8 @@ fn every_budget_table_notes_its_changes_or_says_why_not() {
 		}
 	}
 	// Coverage on this schema, so a reviewer sees what moved.
-	assert_eq!(noted.len(), 47);
-	assert_eq!(sources().count(), 48);
+	assert_eq!(noted.len(), 48);
+	assert_eq!(sources().count(), 49);
 }
 
 fn every_trigger() -> BTreeSet<(String, String, String)> {
@@ -116,7 +116,7 @@ fn every_trigger() -> BTreeSet<(String, String, String)> {
 
 #[test]
 fn both_databases_note_the_same_tables_and_operations() {
-	let postgres = postgres_triggers();
+	let postgres = postgres_triggers() + &postgres_triggers_added();
 	let sqlite = sqlite_triggers();
 	for (table, key, op) in every_trigger() {
 		let upper = op.to_uppercase();
@@ -131,7 +131,31 @@ fn both_databases_note_the_same_tables_and_operations() {
 	assert_eq!(postgres.matches("CREATE TRIGGER").count(), every_trigger().len());
 	assert_eq!(postgres.matches("CREATE FUNCTION").count(), sources().count());
 	assert_eq!(sqlite.matches("CREATE TRIGGER").count(), every_trigger().len() + 1);
-	assert_eq!(every_trigger().len(), 144);
+	assert_eq!(every_trigger().len(), 147);
+}
+
+/// A table noted since then gets its triggers from the migration that
+/// creates it, which also takes them away.
+#[cfg(feature = "postgres")]
+#[test]
+fn an_added_table_brings_its_triggers_with_it() {
+	let migration = crate::MIGRATIONS
+		.iter()
+		.find(|m| m.name.ends_with("_tax_countries"))
+		.unwrap();
+	assert!(
+		migration.sql.contains(postgres_triggers_added().trim()),
+		"paste changes::postgres_triggers_added() into the tax_countries migration"
+	);
+	let down = std::fs::read_to_string(
+		std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+			.join("../../migrations")
+			.join(migration.name.as_ref() as &str)
+			.join("down.sql"),
+	)
+	.unwrap();
+	assert!(down.contains("DROP TABLE \"tax_country\";"));
+	assert!(down.contains("DROP FUNCTION public.budget_note_tax_country_entity_id();"));
 }
 
 #[cfg(feature = "postgres")]

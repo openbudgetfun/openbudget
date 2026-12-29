@@ -33,6 +33,7 @@ mod purchase;
 mod recurring;
 mod register;
 mod reports;
+mod tax_countries;
 mod url_parse;
 mod wallet;
 use std::fmt;
@@ -58,6 +59,7 @@ pub use members::*;
 pub use notices::*;
 pub use plaid::*;
 pub use private_ai::*;
+pub use tax_countries::*;
 pub use proposals::*;
 pub use purchase::*;
 pub use recurring::*;
@@ -78,12 +80,16 @@ pub enum Environment {
 	Prod,
 }
 
+/// OpenBudget's web address, and the only one: where the web app, invite links
+/// and checkout returns live, and the only site whose links the apps open.
+/// `openbudget.` domains under other endings are not ours.
+pub const WEB_ORIGIN: &str = "https://openbudget.fun";
 /// The production API origin.
 pub const PRODUCTION_API_ORIGIN: &str = "https://openbudget-ifiok.leptoskit.dev";
 /// The production API base URL.
 pub const PRODUCTION_API_URL: &str = "https://openbudget-ifiok.leptoskit.dev/";
-/// The staging API base URL.
-pub const STAGING_API_URL: &str = "https://api-staging.openbudget.app/";
+/// The API base URL of a server running on this machine.
+pub const LOCAL_API_URL: &str = "http://127.0.0.1:3000/";
 
 /// Wire format used by [`Client`] when encoding request payloads.
 ///
@@ -152,6 +158,8 @@ pub enum ServerException {
 	/// This server does not let people delete their own account.
 	SelfServeDeletionUnavailable,
 	PasswordReset(PasswordResetReason),
+	/// Why a budget keeps its country.
+	Country(household::CountryProblem),
 	Validation,
 	NotFound,
 	Forbidden,
@@ -217,7 +225,13 @@ pub struct Entity {
 	pub owner_id: String,
 	pub name: String,
 	pub kind: EntityKind,
+	/// Where the budget was set up. Say nothing about tax from this: it may
+	/// be a guess. Use `tax_country_code`.
 	pub country_code: String,
+	/// The main country the budget pays tax in; `None` until someone has
+	/// said.
+	#[serde(default)]
+	pub tax_country_code: Option<String>,
 	pub base_currency_code: String,
 	pub time_zone: String,
 	pub accounting_mode: String,
@@ -225,6 +239,15 @@ pub struct Entity {
 	pub fiscal_year_end_day: i32,
 	pub linked_personal_entity_id: Option<String>,
 	pub archived_at: Option<String>,
+}
+
+impl Entity {
+	/// The main country the budget pays tax in, or `None` until someone has
+	/// said.
+	#[must_use]
+	pub fn tax_country(&self) -> Option<&str> {
+		self.tax_country_code.as_deref()
+	}
 }
 
 /// An entity and the current budget month in its own time zone.
@@ -273,6 +296,10 @@ pub struct CreateEntity<'a> {
 	pub fiscal_year_end_month: Option<i32>,
 	pub fiscal_year_end_day: Option<i32>,
 	pub linked_personal_entity_id: Option<&'a str>,
+	/// Where it pays tax, the main country first and the same as
+	/// `country_code`; empty when the person will say later.
+	#[serde(skip_serializing_if = "<[_]>::is_empty")]
+	pub tax_countries: &'a [TaxCountryAnswer],
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -1280,7 +1307,7 @@ fn parse_base_url(
 	override_url: Option<&str>,
 ) -> Result<url_parse::BaseUrl, Error> {
 	let fallback = match environment {
-		Environment::Dev => STAGING_API_URL,
+		Environment::Dev => LOCAL_API_URL,
 		Environment::Prod => PRODUCTION_API_URL,
 	};
 	let value = override_url
@@ -1344,6 +1371,10 @@ fn parse_server_exception(endpoint: &str, content_type: Option<&str>, body: &[u8
 			.and_then(guide::validation_problem)
 			.map(ServerException::Guide)
 			.unwrap_or(ServerException::Validation),
+		"ValidationException" if endpoint == "entity" => v.get("reason").and_then(serde_json::Value::as_str)
+			.and_then(household::CountryProblem::recognize)
+			.map(ServerException::Country)
+			.unwrap_or(ServerException::Validation),
 		"ValidationException" => ServerException::Validation,
 		"NotFoundException" => ServerException::NotFound,
 		"ForbiddenException" => ServerException::Forbidden,
@@ -1356,9 +1387,9 @@ fn parse_server_exception(endpoint: &str, content_type: Option<&str>, body: &[u8
 mod tests {
 	use super::Client;
 	use super::Environment;
+	use super::LOCAL_API_URL;
 	use super::PRODUCTION_API_ORIGIN;
 	use super::PRODUCTION_API_URL;
-	use super::STAGING_API_URL;
 	use super::WireFormat;
 
 	fn manifest_array(manifest: &str, section_header: &str, key: &str) -> Vec<String> {
@@ -1392,7 +1423,7 @@ mod tests {
 	#[test]
 	fn deployment_urls_match_app_defaults_and_normalize_overrides() {
 		let dev = Client::new(Environment::Dev, None).unwrap();
-		assert_eq!(dev.base_url.as_str(), STAGING_API_URL);
+		assert_eq!(dev.base_url.as_str(), LOCAL_API_URL);
 		assert_eq!(dev.wire_format(), WireFormat::Lkw);
 
 		let prod = Client::new_json(Environment::Prod, Some("")).unwrap();
@@ -1413,20 +1444,17 @@ mod tests {
 	#[test]
 	fn manifest_http_origins_track_the_client_deployment_defaults() {
 		let manifest = include_str!("../../../leptoskit.toml");
-		let dev = Client::new(Environment::Dev, None).unwrap();
 		let prod = Client::new(Environment::Prod, None).unwrap();
-		let staging = dev.base_url.origin();
 		let production = prod.base_url.origin();
 
 		assert_eq!(production, PRODUCTION_API_ORIGIN);
-		assert_eq!(staging, STAGING_API_URL.trim_end_matches('/'));
 		assert_eq!(
 			manifest_array(manifest, "[native.plugin-options.http]", "origins"),
-			vec![production.to_owned(), staging.to_owned()]
+			vec![production.to_owned()]
 		);
 		assert_eq!(
 			manifest_array(manifest, "[extension]", "host_permissions"),
-			vec![format!("{production}/*"), format!("{staging}/*")]
+			vec![format!("{production}/*")]
 		);
 	}
 }

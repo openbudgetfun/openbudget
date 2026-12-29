@@ -12,6 +12,15 @@ pub(super) struct CountryDefaults {
 	pub(super) company_year_end: Option<(u32, u32)>,
 }
 
+/// Countries OpenBudget does not serve, so no budget may move to one
+/// (`docs/tax-jurisdictions.md`, section 8.8). Every picker leaves them out.
+const UNSERVED: [&str; 5] = ["BY", "CU", "IR", "KP", "RU"];
+
+/// Whether `code` is a country OpenBudget knows and serves.
+pub(super) fn is_served(code: &str) -> bool {
+	!UNSERVED.contains(&code) && COUNTRIES.iter().any(|row| row.code == code)
+}
+
 pub(super) const COUNTRIES: &[CountryDefaults] = &[
 	CountryDefaults { code: "AD", time_zones: &["Europe/Andorra"], individual_year_start: Some((1, 1)), company_year_end: Some((12, 31)) },
 	CountryDefaults { code: "AE", time_zones: &["Asia/Dubai"], individual_year_start: Some((1, 1)), company_year_end: Some((12, 31)) },
@@ -264,3 +273,21 @@ pub(super) const COUNTRIES: &[CountryDefaults] = &[
 	CountryDefaults { code: "ZW", time_zones: &["Africa/Harare"], individual_year_start: Some((1, 1)), company_year_end: Some((12, 31)) },
 ];
 
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn the_served_countries_are_the_ones_the_app_offers() {
+		let offered: Vec<&str> = include_str!("../../../../../openbudget_kit_app/src/services/setup/countries.tsv")
+			.lines()
+			.filter_map(|line| line.split('\t').next())
+			.collect();
+		for row in COUNTRIES {
+			assert_eq!(is_served(row.code), offered.contains(&row.code), "{}", row.code);
+		}
+		assert!(offered.iter().all(|code| is_served(code)));
+		assert!(!is_served("ZZ"));
+		assert!(!is_served("gb"));
+	}
+}

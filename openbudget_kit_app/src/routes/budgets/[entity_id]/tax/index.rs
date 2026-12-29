@@ -34,6 +34,7 @@ use crate::routes::Login;
 use crate::routes::Navigation;
 use crate::routes::TaxProfile;
 use crate::services::session;
+use crate::services::setup::location::country_name;
 use crate::services::tasks;
 use crate::theme::BALLPOINT;
 use crate::theme::BODY;
@@ -49,12 +50,53 @@ pub struct Tax {
 #[derive(Clone)]
 enum State {
 	Loading,
-	Missing(Entity, Option<SoFar>),
+	/// Nobody has said where the budget pays tax, so nothing here names a
+	/// country: the page asks.
+	Unanswered(Entity),
+	/// No tax profile yet, with the other countries the budget pays tax in.
+	Missing(Entity, Option<SoFar>, Vec<String>),
 	/// A country without a rule pack, with the server's reference material
-	/// for it, if the research covers it.
-	Universal(Entity, Option<CountryReference>, Option<i32>),
+	/// for it, if the research covers it, and the other countries.
+	Universal(Entity, Option<CountryReference>, Option<i32>, Vec<String>),
 	Ready(Entity, Report),
 	Error(Option<i32>, &'static str),
+}
+
+impl State {
+	fn entity(&self) -> Option<&Entity> {
+		match self {
+			Self::Unanswered(entity)
+			| Self::Missing(entity, ..)
+			| Self::Universal(entity, ..)
+			| Self::Ready(entity, _) => Some(entity),
+			Self::Loading | Self::Error(..) => None,
+		}
+	}
+
+	/// The main country, and the others whose tax is not worked out here.
+	fn not_worked_out(&self) -> Option<(&str, &[String])> {
+		let others = match self {
+			Self::Missing(_, _, others) | Self::Universal(_, _, _, others) => others,
+			Self::Ready(_, report) => &report.other_tax_countries,
+			Self::Loading | Self::Unanswered(_) | Self::Error(..) => return None,
+		};
+		Some((self.entity()?.tax_country()?, others.as_slice()))
+	}
+}
+
+/// The codes of the countries besides the main one.
+async fn other_countries(
+	client: &openbudget_api::Client,
+	token: &str,
+	id: &str,
+) -> Result<Vec<String>, openbudget_api::Error> {
+	let saved = client.tax_countries(token, id).await?;
+	Ok(saved
+		.countries
+		.into_iter()
+		.filter(|country| !country.is_main)
+		.map(|country| country.country_code)
+		.collect())
 }
 
 /// A company's profit in its books for the year it is in, before any tax
@@ -607,6 +649,19 @@ fn balance_label(report: &Report) -> &'static str {
 		_ => En.tax_balance_due(),
 	}
 }
+
+/// The balance's label, with the country when it is not the only one: one
+/// country's figure is never shown as the whole tax.
+fn balance_heading(entity: &Entity, report: &Report) -> String {
+	let label = balance_label(report);
+	match entity.tax_country() {
+		Some(country) if !report.other_tax_countries.is_empty() => {
+			En.tax_in(label, &country_name(country))
+		}
+		_ => label.to_owned(),
+	}
+}
+
 fn balance(report: &Report) -> String {
 	openbudget_money::format_minor_total_for_code(
 		i128::from(report.balance_due_minor).abs(),
@@ -667,14 +722,18 @@ fn load(
 				let entity_id = entity_id.clone();
 				async move {
 					let entity = client.entity(&token, &entity_id).await?;
-					if !tax::pack(&entity.country_code) {
+					let Some(country) = entity.tax_country_code.clone() else {
+						return Ok(State::Unanswered(entity));
+					};
+					if !tax::pack(&country) {
 						let found = client.tax_country_reference(&token, &entity_id).await?;
-						return Ok(State::Universal(entity, found.reference, year));
+						let others = other_countries(&client, &token, &entity_id).await?;
+						return Ok(State::Universal(entity, found.reference, year, others));
 					}
 					if client.tax_profile(&token, &entity_id).await?.is_none() {
 						// A company's books already know this year's profit,
 						// so the page can say so before any setup.
-						let so_far = if entity.country_code == "GB"
+						let so_far = if country == "GB"
 							&& matches!(entity.kind, openbudget_api::EntityKind::Company)
 							&& reads_profit()
 						{
@@ -682,7 +741,8 @@ fn load(
 						} else {
 							None
 						};
-						return Ok(State::Missing(entity, so_far));
+						let others = other_countries(&client, &token, &entity_id).await?;
+						return Ok(State::Missing(entity, so_far, others));
 					}
 					let report = match client.tax_report(&token, &entity_id, year).await {
 						Ok(r) => r,
@@ -709,7 +769,7 @@ fn load(
 		if quiet && matches!(result, State::Error(..)) {
 			return;
 		}
-		if let State::Missing(entity, _) | State::Ready(entity, _) | State::Universal(entity, ..) =
+		if let State::Missing(entity, ..) | State::Ready(entity, _) | State::Universal(entity, ..) =
 			&result
 		{
 			let allowed = tax::books(&session, entity).await;
@@ -720,7 +780,7 @@ fn load(
 			}
 			access.set(allowed);
 		}
-		if let State::Error(Some(start), _) | State::Universal(_, _, Some(start)) = &result {
+		if let State::Error(Some(start), _) | State::Universal(_, _, Some(start), _) = &result {
 			shown.set(Some(Year {
 				start: *start,
 				label: start.to_string(),
@@ -753,6 +813,8 @@ pub fn Page(route: &Tax, navigation: &Navigation) -> Element {
 	let dates = remember_keyed(&route.entity_id, || evidence::Dates::Idle);
 	// The year last asked for, which a failed read leaves unreached.
 	let asked = remember_keyed(&route.entity_id, || None::<i32>);
+	let asking = tax::countries::Asking::new(&session, &route.entity_id);
+	let asking_session = session.clone();
 	let init_session = session.clone();
 	let init_nav = navigation.clone();
 	let init_id = route.entity_id.clone();
@@ -949,6 +1011,7 @@ pub fn Page(route: &Tax, navigation: &Navigation) -> Element {
 			State::Loading => 0,
 			State::Missing(..) => 1,
 			State::Universal(..) => 2,
+			State::Unanswered(_) => 3,
 			State::Ready(_, r) => i64::from(r.start_year) + 10,
 			State::Error(y, _) => i64::from(y.unwrap_or(0)) - 10000,
 		},
@@ -957,6 +1020,8 @@ pub fn Page(route: &Tax, navigation: &Navigation) -> Element {
 			let entity_id = render_id.clone();
 			match current_state {
 				State::Loading => calm::status(En.tax_loading()),
+				// Asked above, in place of this.
+				State::Unanswered(_) => View(),
 				State::Error(year, message) => {
 					let s = session.clone();
 					View()
@@ -977,7 +1042,7 @@ pub fn Page(route: &Tax, navigation: &Navigation) -> Element {
 							)
 						}))
 				}
-				State::Universal(entity, reference, year) => {
+				State::Universal(entity, reference, year, _) => {
 					let review = navigation.clone();
 					let id = entity_id.clone();
 					summary::panel(
@@ -1000,7 +1065,7 @@ pub fn Page(route: &Tax, navigation: &Navigation) -> Element {
 						move |count| uncategorised(count, &review, &id),
 					)
 				}
-				State::Missing(entity, profit) => {
+				State::Missing(entity, profit, _) => {
 					let nav = navigation.clone();
 					let id = entity_id.clone();
 					// What the budget already says and the one step to take sit
@@ -1017,7 +1082,9 @@ pub fn Page(route: &Tax, navigation: &Navigation) -> Element {
 							View()
 								.class("w-full flex-row flex-wrap items-center gap-2")
 								.child(Text(entity.name.clone()).class("text-base font-semibold"))
-								.child(fact(tax::country_and_currency(&entity.country_code).0.to_owned()))
+								.children(entity.tax_country().map(|country| {
+									fact(tax::country_and_currency(country).0.to_owned())
+								}))
 								.child(fact(tax::kind_label(entity.kind).to_owned())),
 						)
 						.child(calm::section_heading(En.tax_setup_title()))
@@ -1035,7 +1102,7 @@ pub fn Page(route: &Tax, navigation: &Navigation) -> Element {
 					View()
 						.class("w-full gap-5")
 						.children(profit.as_ref().map(so_far))
-						.child(crate::components::sketch::sticker(crate::theme::ORANGE, 23, setup))
+						.child(crate::components::sketch::long_sticker(crate::theme::ORANGE, 23, setup))
 						.child(evidence::deadlines(&session, &entity_id, dates))
 				}
 				State::Ready(entity, report) => {
@@ -1120,7 +1187,7 @@ pub fn Page(route: &Tax, navigation: &Navigation) -> Element {
 										.class(tone_class("text", crate::theme::ORANGE.pen)),
 								)
 								.child(
-									Heading(2, balance_label(&report).to_uppercase())
+									Heading(2, balance_heading(&entity, &report).to_uppercase())
 										.class("text-[0.8125rem] font-bold tracking-wider")
 										.class(crate::theme::TEXT_INK_2),
 								)
@@ -1175,6 +1242,55 @@ pub fn Page(route: &Tax, navigation: &Navigation) -> Element {
 		},
 	);
 
+	// Nobody has said yet, or the owner is changing the answer: the page is
+	// the question alone, with no year, date or figure around it.
+	let entity = state.with(|s| s.entity().cloned());
+	let asked_for = entity
+		.clone()
+		.filter(|entity| entity.tax_country().is_none() || asking.draft.with(Option::is_some));
+	let header = if asked_for.is_some() {
+		let back = (!wide).then(|| back_to_more(navigation, &route.entity_id));
+		calm::page_head(back, calm::title_in(En.tax_overview_title(), crate::theme::ORANGE))
+	} else {
+		header
+	};
+	let content = if let Some(entity) = asked_for {
+		let first = entity.tax_country().is_none();
+		let (session, navigation, id) =
+			(asking_session, navigation.clone(), route.entity_id.clone());
+		vec![asking.view(&entity, move |saved| {
+			shown.set(None);
+			dates.set(evidence::Dates::Idle);
+			state.set(State::Loading);
+			load(
+				session.clone(),
+				navigation.clone(),
+				id.clone(),
+				None,
+				state,
+				generation,
+				shown,
+				access,
+			);
+			// The first answer goes straight on to that country's own
+			// questions, where it has any.
+			if first && saved.tax_country().is_some_and(tax::pack) {
+				navigation.navigate(TaxProfile {
+					entity_id: id.clone(),
+				});
+			}
+		})]
+	} else {
+		let note = state.with(|s| {
+			s.not_worked_out()
+				.and_then(|(main, others)| tax::countries::not_worked_out(main, others))
+		});
+		note.into_iter()
+			.chain([body])
+			.chain(entity.as_ref().and_then(|entity| asking.paid_in(entity)))
+			.collect()
+	};
+
 	View()
 		.class(BODY)
 		.class("relative h-full min-h-0 w-full")
@@ -1184,7 +1300,7 @@ pub fn Page(route: &Tax, navigation: &Navigation) -> Element {
 				calm::column("max-w-[72rem]")
 					.class("gap-4 min-[900px]:gap-6")
 					.child(header)
-					.child(body),
+					.children(content),
 			),
 		)
 		.child(For(

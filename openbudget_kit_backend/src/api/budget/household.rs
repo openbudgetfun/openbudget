@@ -20,6 +20,7 @@ pub(in crate::api) use changes::BudgetVersion;
 pub(in crate::api) use changes::versions as budget_versions;
 mod clock;
 mod countries;
+mod country;
 mod entities;
 pub(super) mod facts;
 mod fx;
@@ -28,6 +29,7 @@ mod members;
 mod plan;
 mod recurring;
 mod settings;
+pub(in crate::api) mod tax_countries;
 mod writer;
 
 #[cfg(test)]
@@ -180,6 +182,8 @@ async fn budget_and_accounts(
 		("entity", "get") => reply(fmt, &entities::get(s, u, &a).await?),
 		("entity", "changes") => reply(fmt, &changes::read(s, u, &a).await?),
 		("entity", "update") => reply(fmt, &entities::update(s, u, &a).await?),
+		("entity", "listTaxCountries") => reply(fmt, &tax_countries::list(s, u, &a).await?),
+		("entity", "saveTaxCountries") => reply(fmt, &tax_countries::save(s, u, &a).await?),
 		("entity", "archive") => reply(fmt, &entities::set_archived(s, u, &a, true).await?),
 		("entity", "unarchive") => reply(fmt, &entities::set_archived(s, u, &a, false).await?),
 		("entity", "delete") => {
