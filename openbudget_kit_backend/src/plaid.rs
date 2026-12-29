@@ -74,6 +74,66 @@ fn open(row: &PlaidConnection, key: &str) -> Result<String, ApiError> {
 		.map_err(|_| invalid("The stored secret could not be decrypted."))
 }
 
+/// Where Hosted Link sends the person when they finish or leave. The server
+/// builds the address from its own origin; a client only names one of these.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum LinkReturn {
+	/// The budget's Accounts page, which finishes on its bank sheet.
+	Accounts,
+	/// The money step of budget setup, before the budget's other parts exist.
+	Setup,
+}
+
+impl LinkReturn {
+	/// `returnTo` as sent; absent or null is the Accounts page, as before.
+	fn from_args(args: &Value) -> Result<Self, ApiError> {
+		match args.get("returnTo") {
+			None | Some(Value::Null) => Ok(Self::Accounts),
+			Some(Value::String(word)) if word == "accounts" => Ok(Self::Accounts),
+			Some(Value::String(word)) if word == "setup" => Ok(Self::Setup),
+			Some(_) => Err(invalid("returnTo must be accounts or setup.")),
+		}
+	}
+
+	fn redirect(self, origin: &str, budget: Id<Entity>) -> String {
+		match self {
+			Self::Accounts => format!("{origin}/budgets/{budget}/accounts?sheet=bank-return"),
+			Self::Setup => format!("{origin}/entities/create?step=money&bank=return"),
+		}
+	}
+}
+
+/// Whether bank linking can be offered. Budget setup asks before its budget
+/// exists, so the budget is optional; when one is named, the caller must be
+/// able to see it. With `countryCode`, linking must also cover that country.
+async fn configured(
+	state: &BackendState,
+	user: Id<AuthAccount>,
+	args: &Value,
+) -> Result<bool, ApiError> {
+	let country = match args.get("countryCode") {
+		None | Some(Value::Null) => None,
+		Some(Value::String(code))
+			if code.len() == 2 && code.bytes().all(|b| b.is_ascii_alphabetic()) =>
+		{
+			Some(code.to_ascii_uppercase())
+		}
+		Some(_) => return Err(invalid("countryCode must be a two-letter country code.")),
+	};
+	if !args.get("entityId").is_none_or(Value::is_null) {
+		let id = parse_id::<Entity>(field(args, "entityId").unwrap_or_default(), "entityId")?;
+		state.require_entity(user, id, RoleLevel::Viewer).await?;
+	}
+	Ok(Config::load(state).is_ok_and(|config| {
+		country.is_none_or(|code| {
+			config
+				.countries
+				.iter()
+				.any(|listed| listed.eq_ignore_ascii_case(&code))
+		})
+	}))
+}
+
 /// Collect only the owner's items before deleting budgets. Membership in a
 /// shared budget does not give deletion authority over its bank feeds.
 ///
@@ -212,10 +272,12 @@ async fn handle(
 		let updated = sync(state, provider, &config, &entity, row, false).await?;
 		return Ok(encode_response(fmt, &updated));
 	}
+	if method == "configured" {
+		return Ok(encode_response(fmt, &configured(state, user, &args).await?));
+	}
 	if !matches!(
 		method,
 		"listConnections"
-			| "configured"
 			| "createLinkToken"
 			| "completeLink"
 			| "exchangePublicToken"
@@ -226,7 +288,7 @@ async fn handle(
 		)));
 	}
 	let id = parse_id::<Entity>(field(&args, "entityId").unwrap_or_default(), "entityId")?;
-	let role = if matches!(method, "listConnections" | "configured") {
+	let role = if method == "listConnections" {
 		RoleLevel::Viewer
 	} else {
 		RoleLevel::Editor
@@ -243,9 +305,6 @@ async fn handle(
 			&rows.into_iter().map(wire).collect::<Vec<_>>(),
 		));
 	}
-	if method == "configured" {
-		return Ok(encode_response(fmt, &Config::load(state).is_ok()));
-	}
 	if method == "exchangePublicToken" && field(&args, "publicToken").is_none() {
 		return Err(invalid("Plaid public token is required."));
 	}
@@ -256,10 +315,7 @@ async fn handle(
 	let provider = fake.unwrap_or(&config.http);
 	let public = match method {
 		"createLinkToken" => {
-			let redirect = format!(
-				"{}/budgets/{id}/accounts?sheet=bank-return",
-				state.public_origin
-			);
+			let redirect = LinkReturn::from_args(&args)?.redirect(&state.public_origin, id);
 			let request = json!({
 				"client_name": "OpenBudget",
 				"language": "en",

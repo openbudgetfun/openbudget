@@ -421,6 +421,7 @@ async fn insert_entity(
 		linked_personal_entity_id: None,
 		sort_order: 0,
 		archived_at,
+		tax_country_known: true,
 	}
 	.insert(db)
 	.await

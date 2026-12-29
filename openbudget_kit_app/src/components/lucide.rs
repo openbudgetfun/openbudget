@@ -161,6 +161,15 @@ pub(crate) const CHEVRON_RIGHT: Glyph = Glyph {
 	}],
 };
 
+/// Lucide `chevron-up`: `chevron-down` turned over.
+pub(crate) const CHEVRON_UP: Glyph = Glyph {
+	name: "chevron-up",
+	strokes: &[Stroke {
+		path: "M6 15C7.505 12.505 10.495 11.495 12 9C14.495 10.505 15.505 13.495 18 15",
+		filled: false,
+	}],
+};
+
 /// Lucide `circle`.
 pub(crate) const CIRCLE: Glyph = Glyph {
 	name: "circle",

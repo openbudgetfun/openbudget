@@ -1010,6 +1010,7 @@ async fn authenticated_entity_and_budget_calls_use_only_supplied_token() {
 		fiscal_year_end_month: None,
 		fiscal_year_end_day: None,
 		linked_personal_entity_id: None,
+		tax_countries: &[],
 	};
 	Client::new(Environment::Dev, Some(&url))
 		.unwrap()
@@ -3437,6 +3438,10 @@ async fn updating_a_budget_sends_only_the_changed_settings() {
 			},
 			json!({"entityId":"home","linkedPersonalEntityId":"me","baseCurrencyCode":"EUR","name":"Shop","sortOrder":2}),
 		),
+		(
+			UpdateEntity { country_code: Some("GB"), ..Default::default() },
+			json!({"entityId":"home","countryCode":"GB"}),
+		),
 	] {
 		let (url, capture) = server(200, saved).await;
 		let client = Client::new_json(Environment::Dev, Some(&url)).unwrap();
@@ -3453,6 +3458,84 @@ async fn updating_a_budget_sends_only_the_changed_settings() {
 		client.update_entity("test-token", "home", &UpdateEntity::default()).await,
 		Err(Error::InvalidPayload)
 	));
+}
+
+/// A refused country change says which saved thing holds the country; an
+/// unknown reason, and any other refusal, stay a plain validation error.
+#[tokio::test]
+async fn a_refused_country_change_carries_its_reason() {
+	use openbudget_api::CountryProblem;
+	use openbudget_api::UpdateEntity;
+	for (reason, expected) in [
+		("countryNotServed", ServerException::Country(CountryProblem::NotServed)),
+		("countryTaxProfile", ServerException::Country(CountryProblem::TaxProfile)),
+		("countryBooks", ServerException::Country(CountryProblem::Books)),
+		("countryLinkedBudget", ServerException::Country(CountryProblem::LinkedBudget)),
+		("countryTaxCategories", ServerException::Country(CountryProblem::TaxCategories)),
+		("somethingNew", ServerException::Validation),
+	] {
+		let body = format!(r#"{{"code":"ValidationException","message":"private","reason":"{reason}"}}"#);
+		let (url, _capture) = server(400, &body).await;
+		let client = Client::new_json(Environment::Dev, Some(&url)).unwrap();
+		let changes = UpdateEntity { country_code: Some("GB"), ..Default::default() };
+		let error = client.update_entity("test-token", "home", &changes).await.unwrap_err();
+		assert!(!format!("{error:?}").contains("private"));
+		assert!(
+			matches!(&error, Error::Server { status: 400, exception: Some(found) } if *found == expected),
+			"{reason}: {error:?}"
+		);
+	}
+}
+
+/// Where a budget pays tax is read and saved whole, the main country first,
+/// with only what was said about each. A budget nobody has answered for says
+/// so with an empty list and no `taxCountryCode`.
+#[tokio::test]
+async fn where_a_budget_pays_tax_is_read_and_saved_whole() {
+	use openbudget_api::TaxBasis;
+	use openbudget_api::TaxCountryAnswer;
+	let entity = |country: &str, tax: Value| {
+		json!({"id":"home","ownerId":"user","name":"Home","kind":"individual","countryCode":country,
+			"taxCountryCode":tax,"baseCurrencyCode":"GBP","timeZone":"Europe/London","accountingMode":"envelope",
+			"fiscalYearEndMonth":4,"fiscalYearEndDay":5})
+	};
+	let unsaid = json!({"entity": entity("US", Value::Null), "countries": []}).to_string();
+	let (url, capture) = server(200, &unsaid).await;
+	let client = Client::new_json(Environment::Dev, Some(&url)).unwrap();
+	let read = client.tax_countries("test-token", "home").await.unwrap();
+	let (headers, body) = capture.await.unwrap();
+	assert!(headers.starts_with("POST /api/entity/listTaxCountries "), "{headers}");
+	assert_eq!(body, json!({"entityId":"home"}));
+	assert!(read.countries.is_empty());
+	assert_eq!((read.entity.tax_country(), &*read.entity.country_code), (None, "US"));
+
+	let said = json!({"entity": entity("GB", json!("GB")), "countries": [
+		{"id":"1","countryCode":"GB","basis":"resident","startsOn":null,"endsOn":null,"isMain":true},
+		{"id":"2","countryCode":"US","basis":"liable","startsOn":"2026-08-01T00:00:00Z","endsOn":null,"isMain":false},
+	]})
+	.to_string();
+	let (url, capture) = server(200, &said).await;
+	let client = Client::new_json(Environment::Dev, Some(&url)).unwrap();
+	let mut answers = vec![TaxCountryAnswer::new("GB"), TaxCountryAnswer::new("US")];
+	answers[1].basis = Some(TaxBasis::Liable);
+	let saved = client.save_tax_countries("test-token", "home", &answers).await.unwrap();
+	let (headers, body) = capture.await.unwrap();
+	assert!(headers.starts_with("POST /api/entity/saveTaxCountries "), "{headers}");
+	assert_eq!(
+		body,
+		json!({"entityId":"home","countries":[{"countryCode":"GB"},{"countryCode":"US","basis":"liable"}]})
+	);
+	assert_eq!(saved.entity.tax_country(), Some("GB"));
+	assert!(saved.countries[0].is_main && !saved.countries[1].is_main);
+	// What was read goes back as it was, dates and all.
+	let again: TaxCountryAnswer = saved.countries[1].clone().into();
+	assert_eq!(again.basis, Some(TaxBasis::Liable));
+	assert_eq!(again.starts_on.as_deref(), Some("2026-08-01T00:00:00Z"));
+
+	// A reply for another budget is not taken as this one's.
+	let (url, _capture) = server(200, &said.replace("\"home\"", "\"other\"")).await;
+	let client = Client::new_json(Environment::Dev, Some(&url)).unwrap();
+	assert!(matches!(client.tax_countries("test-token", "home").await, Err(Error::InvalidPayload)));
 }
 
 /// Deleting a budget names it, and a name that does not match is refused

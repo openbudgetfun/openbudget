@@ -49,6 +49,21 @@ jobs:
           fi
           echo "✅ Zero Serverpod code or dependencies found."
 
+      - name: refuse the domain that is not ours
+        run: |
+          # OpenBudget's only web address is openbudget.fun. The same name under
+          # .app is not ours, so nothing may link to it, call it or trust it. The package id com.openbudget.app is not an address, and
+          # release history keeps what it said.
+          if git grep -niIP '(?<!\bcom\.)\bopenbudget\.app\b' -- \
+            ':(top,exclude,literal)CHANGELOG.md' \
+            ':(top,exclude,literal)WHATS_NEW.md' \
+            ':(top,exclude)docs/release-notes' \
+            ':(top,exclude).monochange/releases'; then
+            echo "::error title=Not our domain::Use https://openbudget.fun."
+            exit 1
+          fi
+          echo "✅ Nothing points at the domain that is not ours."
+
   secrets-scan:
     name: Secrets Detection
     runs-on: ubuntu-24.04

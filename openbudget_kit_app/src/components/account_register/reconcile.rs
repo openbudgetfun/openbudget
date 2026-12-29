@@ -9,19 +9,21 @@ use openbudget_api::ReconcileResult;
 use openbudget_api::TransactionQuery;
 use openbudget_api::TransactionStatus;
 use openbudget_api::TransactionView;
+use openbudget_money::Sign;
 
 use super::entry::field;
 use super::entry::labeled;
 use super::table::Ledger;
 use super::table::{self};
-use crate::components::amount_pad;
-use crate::components::amount_pad::AmountPad;
 use crate::components::balances::budget_amount;
 use crate::components::calm;
 use crate::components::calm::Unavailable;
-use crate::components::calm_forms;
 use crate::components::ledger_icons::Icon;
 use crate::components::ledger_layout;
+use crate::components::number_field::Kind;
+use crate::components::number_field::NumberField;
+use crate::components::number_field::Pad;
+use crate::components::sketch::NumberLook;
 use crate::components::sketch::SketchPrimary;
 use crate::navigation;
 use crate::services::tasks;
@@ -80,12 +82,9 @@ struct Reconcile {
 	balance: Option<i64>,
 }
 
-fn statement_balance(value: &str, currency: &str) -> Option<i64> {
-	openbudget_money::parse_money_input(
-		value,
-		openbudget_money::currency_decimals_for_code(currency),
-		true,
-	)
+/// A statement balance: an overdrawn or card account's is below zero.
+fn statement_balance(currency: &str) -> Kind {
+	Kind::money(currency, Sign::Signed)
 }
 
 impl Reconcile {
@@ -207,11 +206,25 @@ pub(super) fn sheet(ledger: &Ledger) -> Element {
 	let phase = remember_keyed(&scope, Phase::default);
 	let value = phase.get();
 	let code = &ledger.account.currency_code;
+	let typed = statement.get();
+	let balance = NumberField::new(
+		&scope,
+		statement_balance(code),
+		move || statement.try_get_untracked(),
+		move |text| {
+			// The figure being checked stays as it was sent.
+			let checking = |phase: &Phase| matches!(phase, Phase::Checking);
+			if phase.try_with_untracked(checking) == Some(false) {
+				statement.set(text);
+				phase.set(Phase::Entry);
+			}
+		},
+	);
 	let flow = Reconcile {
 		ledger: ledger.clone(),
 		phase,
 		day: day.get(),
-		balance: statement_balance(&statement.get(), code),
+		balance: balance.value(&typed).ok(),
 	};
 	let close = ledger.ctx.clone();
 	let close_button = close.clone();
@@ -238,7 +251,11 @@ pub(super) fn sheet(ledger: &Ledger) -> Element {
 		let reason = if checking {
 			Some("Checking the statement…".into())
 		} else if flow.balance.is_none() {
-			Some("Enter the balance shown on your statement.".into())
+			Some(
+				balance
+					.sum_problem(&typed)
+					.unwrap_or_else(|| "Enter the balance shown on your statement.".into()),
+			)
 		} else if table::date(&flow.day).is_none() {
 			Some("Enter a statement date in YYYY-MM-DD format.".into())
 		} else {
@@ -261,64 +278,67 @@ pub(super) fn sheet(ledger: &Ledger) -> Element {
 				.class("text-lg"),
 		);
 		body = if navigation::table_width() {
-			body.child(labeled(
+			body.child(balance.editor(
 				&statement_label,
-				field(&statement_label, &statement.get())
-					.unavailable(checking.then_some("Checking the statement…"))
-					.keyboard(calm_forms::amount_keyboard(code))
-					.on_change(move |value| {
-						statement.set(value.to_owned());
-						phase.set(Phase::Entry);
-					}),
+				NumberLook {
+					symbol: "",
+					hero: false,
+					seed: 71,
+				},
+				&typed,
+				checking.then_some("Checking the statement…"),
+				|input| {
+					input.placeholder(format!(
+						"{}0.00",
+						openbudget_money::currency_symbol_for_code(code)
+					))
+				},
 			))
 			.child(date)
 		} else {
 			// The date is the one text field, so it comes first, in the top
 			// of the sheet above the system keyboard; the balance is typed
 			// on the app keypad below it.
-			let decimals = openbudget_money::currency_decimals_for_code(code);
 			let submit_pad = flow.clone();
 			let ready = reason.is_none();
+			let pad = balance.pad(
+				Pad {
+					label: &statement_label,
+					..Pad::default()
+				},
+				&typed,
+				move || {
+					if ready {
+						submit_pad.run(None, false);
+					}
+				},
+				None,
+			);
 			body.child(date).child(
 				View()
 					.class("gap-1")
 					.child(Text(statement_label.clone()).class("text-sm font-semibold"))
-					.child(
-						AmountPad {
-							label: &statement_label,
-							currency_code: code,
-							text: &statement.get(),
-							signed: true,
-							id: None,
-							focus: None,
-						}
-						.render(
-							move |key| {
-								if checking {
-									return;
-								}
-								statement
-									.update(|text| *text = amount_pad::press(text, key, decimals));
-								phase.set(Phase::Entry);
-							},
-							move || {
-								if ready {
-									submit_pad.run(None, false);
-								}
-							},
-						),
-					),
+					.child(pad),
 			)
 		};
 		footer = calm::primary_with_reason(
 			SketchPrimary("Check balance")
 				.enabled(reason.is_none())
-				.on_press(move || check.run(None, false)),
+				.on_press({
+					let balance = balance.clone();
+					move || {
+						if balance.settle() {
+							check.run(None, false);
+						}
+					}
+				}),
 			reason,
 		);
 		submit_key = Some(move |key: &leptoskit::native::KeyPress| {
 			if key.key == "Enter" && (key.meta || key.ctrl) {
-				submit.run(None, false);
+				if balance.settle() {
+					submit.run(None, false);
+				}
 				EventOutcome::Handled
 			} else {
 				EventOutcome::Unhandled
@@ -404,9 +424,10 @@ mod tests {
 
 	#[test]
 	fn statements_can_have_a_negative_balance() {
-		assert_eq!(statement_balance("-25.42", "GBP"), Some(-2542));
-		assert_eq!(statement_balance("0", "GBP"), Some(0));
-		assert_eq!(statement_balance("-25.2", "JPY"), None);
+		let read = |text, currency| statement_balance(currency).value(text, 0).ok();
+		assert_eq!(read("-25.42", "GBP"), Some(-2542));
+		assert_eq!(read("0", "GBP"), Some(0));
+		assert_eq!(read("-25.2", "JPY"), None);
 	}
 
 	#[test]

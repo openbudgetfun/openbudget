@@ -2,6 +2,13 @@
 
 use std::collections::BTreeMap;
 
+mod calculate;
+
+pub use calculate::Problem;
+pub use calculate::Sign;
+pub use calculate::evaluate_input;
+pub use calculate::is_calculation;
+
 /// Largest minor-unit amount accepted by the ledger and exact on the web.
 pub const MAX_SAFE_MINOR: i64 = 9_007_199_254_740_991;
 

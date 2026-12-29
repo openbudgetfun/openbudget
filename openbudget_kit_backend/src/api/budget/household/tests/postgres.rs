@@ -25,6 +25,7 @@ use super::*;
 mod coverage;
 mod facts;
 mod month;
+mod tax_countries;
 
 async fn database() -> Db {
 	// The harness's private Unix socket is the only transport.

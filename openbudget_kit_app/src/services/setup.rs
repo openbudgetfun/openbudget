@@ -9,9 +9,14 @@
 //! create whose reply was lost may still have happened: anything found by
 //! name is adopted instead of being made twice.
 
+pub(crate) mod bank;
 pub(crate) mod location;
+mod suggest;
+pub(crate) mod trip;
 use openbudget_messages::Messages;
 use openbudget_messages::En;
+use openbudget_money::Sign;
+use openbudget_money::evaluate_input;
 use openbudget_money::parse_money_input;
 use openbudget_api::AccountBalanceSource;
 use openbudget_api::AccountKind;
@@ -21,6 +26,8 @@ use openbudget_api::CreateEnvelope;
 use openbudget_api::EntityKind;
 use openbudget_api::EnvelopeGoalKind;
 use openbudget_api::Error;
+use openbudget_api::ServerException;
+use openbudget_api::TaxCountryAnswer;
 use leptoskit::reactive::ArcRwSignal;
 use leptoskit::reactive::GetUntracked;
 use leptoskit::reactive::Set;
@@ -212,7 +219,9 @@ fn list(names: &[String]) -> String {
 pub(crate) enum Field {
 	Name,
 	Currency,
-	Country,
+	AccountCurrency,
+	/// Where tax is paid.
+	Tax,
 	Zone,
 	Year,
 	AccountName,
@@ -292,9 +301,22 @@ pub(crate) fn host_zone() -> Option<String> {
 		.as_string()
 }
 
-#[cfg(not(all(target_arch = "wasm32", feature = "web")))]
+#[cfg(all(not(all(target_arch = "wasm32", feature = "web")), not(test)))]
 pub(crate) fn host_zone() -> Option<String> {
 	None
+}
+
+#[cfg(test)]
+thread_local! {
+	/// The time zone a test's host reports: London, or `None` for a native
+	/// host, which names none.
+	pub(crate) static HOST_ZONE: std::cell::Cell<Option<&'static str>> =
+		const { std::cell::Cell::new(Some("Europe/London")) };
+}
+
+#[cfg(test)]
+pub(crate) fn host_zone() -> Option<String> {
+	HOST_ZONE.get().map(str::to_owned)
 }
 
 /// The region the browser's language names, such as `GB`.
@@ -308,17 +330,28 @@ pub(crate) fn host_region() -> Option<String> {
 	None
 }
 
-/// A new setup suggested from what the host exposes: the currency of the
-/// browser's region, or pounds; its time zone, or London.
+/// A new setup suggested from what the host exposes: the country the
+/// browser's time zone is in, with its currency.
 pub(crate) fn suggested(sketch: Option<&SketchPlay>) -> SetupDraft {
-	let region = host_region();
-	let zone = host_zone().filter(|zone| crate::services::is_valid_iana_zone(zone));
-	SetupDraft::new(
-		crate::components::envelope_demo::currency_for_region(region.as_deref()),
-		region.as_deref().filter(|region| region.len() == 2),
-		zone.as_deref(),
-		sketch,
-	)
+	SetupDraft::suggested(host_zone().as_deref(), host_region().as_deref(), sketch)
+}
+
+/// The two currencies setup asks for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum CurrencyOf {
+	/// The main currency, which the budget's totals show in.
+	Budget,
+	/// The first account's own.
+	Account,
+}
+
+impl CurrencyOf {
+	pub(crate) fn field(self) -> Field {
+		match self {
+			Self::Budget => Field::Currency,
+			Self::Account => Field::AccountCurrency,
+		}
+	}
 }
 
 /// Everything typed during setup, kept for the session so leaving and
@@ -327,12 +360,26 @@ pub(crate) fn suggested(sketch: Option<&SketchPlay>) -> SetupDraft {
 pub(crate) struct SetupDraft {
 	pub(crate) name: String,
 	pub(crate) kind: EntityKind,
+	/// The budget's main currency, which its totals show in.
 	pub(crate) currency: String,
+	/// Where the budget is set up: the main country tax is paid in, or the
+	/// suggestion while that is not said.
 	pub(crate) country: String,
+	/// Where tax is paid, the main country first; only what the person chose.
+	pub(crate) tax: Vec<TaxCountryAnswer>,
+	/// The country the browser points to, offered and never taken as said.
+	pub(crate) tax_hint: Option<&'static str>,
+	/// Whether the person will say where tax is paid later.
+	pub(crate) tax_later: bool,
 	pub(crate) zone: String,
+	/// Whether the browser named the zone, so a country does not move it: a
+	/// person can pay tax in one country and live in another.
+	own_zone: bool,
 	year_end: Option<String>,
 	pub(crate) account_name: String,
 	pub(crate) account_kind: AccountKind,
+	/// The account's own currency once chosen; it is the main one until then.
+	account_currency: Option<String>,
 	/// The balance as typed, without symbol or grouping.
 	pub(crate) balance: String,
 	pub(crate) skip_account: bool,
@@ -340,6 +387,9 @@ pub(crate) struct SetupDraft {
 	pub(crate) groups: Vec<GroupDraft>,
 	/// Whether the person has no budget yet: the first run.
 	pub(crate) first_run: bool,
+	/// The banks linked on the money step, with the accounts each brought
+	/// in. Any at all stand in for the account typed by hand.
+	pub(crate) banks: Vec<bank::LinkedBank>,
 	pub(crate) progress: Progress,
 }
 
@@ -363,17 +413,88 @@ impl SetupDraft {
 			kind: EntityKind::Individual,
 			currency: currency.to_owned(),
 			country: region.unwrap_or("GB").to_ascii_uppercase(),
+			tax: Vec::new(),
+			tax_hint: None,
+			tax_later: false,
 			year_end: None,
 			zone: zone.unwrap_or("Europe/London").to_owned(),
+			own_zone: false,
 			account_name: "Current account".into(),
 			account_kind: AccountKind::Checking,
+			account_currency: None,
 			balance: String::new(),
 			skip_account: false,
 			starter,
 			groups: starter.groups(sketch),
 			first_run: true,
+			banks: Vec::new(),
 			progress: Progress::default(),
 		}
+	}
+
+	pub(crate) fn currency_of(&self, of: CurrencyOf) -> &str {
+		match of {
+			CurrencyOf::Budget => &self.currency,
+			CurrencyOf::Account => self.account_currency.as_deref().unwrap_or(&self.currency),
+		}
+	}
+
+	/// Chooses a currency. The account's follows the budget's until it is
+	/// chosen itself.
+	pub(crate) fn set_currency(&mut self, of: CurrencyOf, code: String) {
+		match of {
+			CurrencyOf::Budget => self.currency = code,
+			CurrencyOf::Account => self.account_currency = Some(code),
+		}
+	}
+
+	/// The problem with a currency, when it is not one.
+	fn currency_problem(&self, of: CurrencyOf) -> Option<(Field, &'static str)> {
+		openbudget_money::currency_for_code(self.currency_of(of))
+			.is_none()
+			.then_some((
+				of.field(),
+				"Choose a currency, or type a code such as GBP, USD or JPY.",
+			))
+	}
+
+	/// A new setup in the country the browser's `zone` and its language's
+	/// `region` point to, and in that country's currency; pounds and London
+	/// when they name none. A zone that is one keeps the time either way.
+	///
+	/// A country they do point to is offered as an answer to where tax is
+	/// paid. It counts only once the person presses it.
+	fn suggested(zone: Option<&str>, region: Option<&str>, sketch: Option<&SketchPlay>) -> Self {
+		let zone = zone.filter(|zone| crate::services::is_valid_iana_zone(zone));
+		let mut draft = Self::new("GBP", None, None, sketch);
+		if let Some(zone) = zone {
+			zone.clone_into(&mut draft.zone);
+			draft.own_zone = true;
+		}
+		if let Some(country) = suggest::country(zone, region) {
+			draft.select(country);
+			draft.tax_hint = Some(country.code);
+		}
+		draft
+	}
+
+	/// Records where tax is paid. A new main country is the budget's own, and
+	/// presets its currency and year; adding another changes neither.
+	pub(crate) fn set_tax(&mut self, answers: Vec<TaxCountryAnswer>) {
+		if let Some(main) = answers.first().and_then(|a| location::find(&a.country_code))
+			&& main.code != self.country
+		{
+			self.select(main);
+		}
+		self.tax = answers;
+		self.tax_later = false;
+	}
+
+	/// Leaves where tax is paid unsaid. The country suggested or chosen so far
+	/// still sets the time zone and the year.
+	pub(crate) fn say_tax_later(&mut self) {
+		self.tax.clear();
+		self.tax_later = true;
 	}
 
 	/// The first problem with the budget step, as a sentence that says what
@@ -385,21 +506,11 @@ impl SetupDraft {
 				"Give the budget a name, for example Household.",
 			));
 		}
-		if openbudget_money::currency_for_code(&self.currency).is_none() {
-			return Some((
-				Field::Currency,
-				"Choose a currency, or type a code such as GBP, USD or JPY.",
-			));
+		if let Some(problem) = self.currency_problem(CurrencyOf::Budget) {
+			return Some(problem);
 		}
-		let country = self.country.trim();
-		if !self.known_country()
-			|| country.len() != 2
-			|| !country.chars().all(|c| c.is_ascii_alphabetic())
-		{
-			return Some((
-				Field::Country,
-				"Type the country as two letters, for example GB.",
-			));
+		if self.tax.is_empty() && !self.tax_later {
+			return Some((Field::Tax, En.tax_where_missing()));
 		}
 		if self.fiscal_end().is_none() {
 			return Some((Field::Year, En.prefs_invalid()));
@@ -422,13 +533,16 @@ impl SetupDraft {
 		}
 	}
 
-	/// The opening balance in minor units, or why it cannot be read.
+	/// The opening balance in the account currency's minor units, or why it
+	/// cannot be read.
 	pub(crate) fn balance_minor(&self) -> Result<i64, &'static str> {
-		let decimals = openbudget_money::currency_decimals_for_code(&self.currency);
+		let decimals =
+			openbudget_money::currency_decimals_for_code(self.currency_of(CurrencyOf::Account));
 		if self.balance.trim().is_empty() {
 			return Err("Type the balance, for example 2400.");
 		}
-		let minor = parse_money_input(&self.balance, decimals, true)
+		let minor = evaluate_input(&self.balance, decimals, Sign::Signed, 0)
+			.ok()
 			.filter(|minor| minor.unsigned_abs() <= openbudget_money::MAX_SAFE_MINOR as u64)
 			.ok_or("That isn’t an amount. Type digits, for example 2400 or 2400.50.")?;
 		if minor == 0 {
@@ -439,7 +553,7 @@ impl SetupDraft {
 
 	/// The first problem with the money step.
 	pub(crate) fn money_problem(&self) -> Option<(Field, &'static str)> {
-		if self.skip_account {
+		if self.skip_account || !self.banks.is_empty() {
 			return None;
 		}
 		if self.account_name.trim().is_empty() {
@@ -448,9 +562,18 @@ impl SetupDraft {
 				"Name the account, for example Current account.",
 			));
 		}
+		if let Some(problem) = self.currency_problem(CurrencyOf::Account) {
+			return Some(problem);
+		}
 		self.balance_minor()
 			.err()
 			.map(|problem| (Field::Balance, problem))
+	}
+
+	/// Whether the budget is made, or may be: it was asked for and the reply
+	/// was lost. Its answers are then fixed, so it is found and not made twice.
+	pub(crate) fn budget_fixed(&self) -> bool {
+		self.progress.entity_id.is_some() || self.progress.failed == Some((Create::Budget, true))
 	}
 
 	/// The categories that will be created, by group.
@@ -511,7 +634,7 @@ impl SetupDraft {
 		if progress.entity_id.is_none() {
 			pending.push(Create::Budget);
 		}
-		if !self.skip_account && !progress.account {
+		if !self.skip_account && self.banks.is_empty() && !progress.account {
 			pending.push(Create::Account);
 		}
 		for (group, _, categories) in self.kept() {
@@ -564,6 +687,9 @@ pub(crate) struct Progress {
 	/// The create that failed last, and whether its reply was lost (it may
 	/// have happened) rather than refused.
 	pub(crate) failed: Option<(Create, bool)>,
+	/// Whether it failed for want of an exchange rate into the budget's main
+	/// currency. The server makes nothing then, so no total is ever wrong.
+	pub(crate) no_rate: bool,
 }
 
 impl Progress {
@@ -629,6 +755,10 @@ pub(crate) struct SetupMemory {
 	pub(crate) sketch: ArcRwSignal<Option<SketchPlay>>,
 	/// Whether the setup calls are running.
 	pub(crate) running: ArcRwSignal<bool>,
+	/// Where linking a bank on the money step stands.
+	link: ArcRwSignal<bank::Linking>,
+	/// The answers kept for a trip to the bank's page, until they are taken.
+	carried: trip::Carried,
 }
 
 impl SetupMemory {
@@ -644,13 +774,48 @@ impl SetupMemory {
 		self.draft.set(Some(draft));
 	}
 
-	/// Changes the answers; nothing changes once creating has started.
+	/// Takes back the answers kept for a trip to the bank's page, unless
+	/// this session already holds some.
+	pub(crate) fn resume(&self, session: &Session) {
+		if self.draft_untracked().is_none()
+			&& let Some(draft) = self.carried.take(session)
+		{
+			self.start(draft);
+		}
+	}
+
+	/// Takes the answers kept for a trip out of the tab's storage as the app
+	/// opens, whichever page the person came back to.
+	#[cfg(any(
+		test,
+		all(target_arch = "wasm32", feature = "web", not(feature = "extension"))
+	))]
+	pub(crate) fn open_after_trip(&self) {
+		self.carried.collect();
+		#[cfg(not(test))]
+		trip::watch_back();
+	}
+
+	/// Changes the answers; nothing changes once creating has started, and
+	/// the budget's own answers stay as it was made from them.
 	pub(crate) fn edit(&self, change: impl FnOnce(&mut SetupDraft)) {
+		let making = self.is_linking();
 		self.draft.update(|draft| {
 			if let Some(draft) = draft.as_mut()
 				&& !draft.progress.started
 			{
+				let made = (making || draft.budget_fixed()).then(|| draft.clone());
 				change(draft);
+				if let Some(made) = made {
+					draft.name = made.name;
+					draft.kind = made.kind;
+					draft.currency = made.currency;
+					draft.country = made.country;
+					draft.tax = made.tax;
+					draft.tax_later = made.tax_later;
+					draft.zone = made.zone;
+					draft.year_end = made.year_end;
+				}
 			}
 		});
 	}
@@ -667,18 +832,35 @@ impl SetupMemory {
 	pub(crate) fn clear(&self) {
 		self.draft.set(None);
 		self.running.set(false);
+		self.link.set(bank::Linking::default());
+		self.carried.clear();
+		trip::forget();
 	}
 
-	/// Forgets a finished setup, keeping the sketch for the next one.
-	pub(crate) fn finish(&self) {
-		self.draft.set(None);
-		self.running.set(false);
+	/// Forgets a finished setup and any link it left unfinished, keeping the
+	/// sketch for the next one.
+	pub(crate) fn finish(&self, session: &Session) {
+		if let Some(entity) = self
+			.draft_untracked()
+			.and_then(|draft| draft.progress.entity_id)
+		{
+			crate::services::bank_link::persist(session, &entity, None);
+		}
+		self.clear();
 	}
 }
 
 impl crate::services::session::SessionSlot for SetupMemory {
 	fn on_sign_out(&self) {
 		self.clear();
+	}
+
+	fn on_accept(&self, switched: bool, _reauthenticated: bool) {
+		if switched {
+			self.clear();
+		}
+		// A link the ended session left waiting never reports back.
+		self.link.update(bank::Linking::release);
 	}
 }
 
@@ -730,6 +912,7 @@ async fn run_pending(session: &Session, memory: &SetupMemory, generation: u64) -
 	memory.record(|progress| {
 		progress.started = true;
 		progress.failed = None;
+		progress.no_rate = false;
 	});
 	let Some(draft) = memory.draft_untracked() else {
 		return Outcome::Abandoned;
@@ -760,15 +943,17 @@ async fn run_pending(session: &Session, memory: &SetupMemory, generation: u64) -
 				});
 			}
 			Err(error) => {
-				let lost = matches!(
+				let no_rate = matches!(
 					&error,
-					SessionError::Request(
-						Error::Transport
-							| Error::InvalidPayload
-							| Error::Server { status: 500.., .. }
-					)
+					SessionError::Request(Error::Server {
+						exception: Some(ServerException::FxRateUnavailable),
+						..
+					})
 				);
-				memory.record(|progress| progress.failed = Some((create, lost)));
+				memory.record(|progress| {
+					progress.failed = Some((create, lost(&error)));
+					progress.no_rate = no_rate;
+				});
 				return match error {
 					SessionError::SignedOut => Outcome::SignedOut,
 					SessionError::Changed => Outcome::Abandoned,
@@ -783,6 +968,47 @@ async fn run_pending(session: &Session, memory: &SetupMemory, generation: u64) -
 	{
 		Some(entity_id) => Outcome::Done(entity_id),
 		None => Outcome::Abandoned,
+	}
+}
+
+/// Whether a request may have happened all the same: its reply was lost,
+/// rather than a refusal.
+fn lost(error: &SessionError) -> bool {
+	matches!(
+		error,
+		SessionError::Request(
+			Error::Transport | Error::InvalidPayload | Error::Server { status: 500.., .. }
+		)
+	)
+}
+
+/// Makes the budget ahead of the rest, for a bank to be linked to, and
+/// returns its ID. It is recorded as the sequence records it, so the
+/// sequence does not make another, and one made by a call whose reply was
+/// lost is adopted.
+async fn make_budget(session: &Session, memory: &SetupMemory) -> Result<String, SessionError> {
+	let draft = || memory.draft_untracked().ok_or(SessionError::Changed);
+	let mut answers = draft()?;
+	if answers.progress.failed == Some((Create::Budget, true)) {
+		adopt(session, memory, &answers).await?;
+		answers = draft()?;
+	}
+	if let Some(id) = answers.progress.entity_id {
+		return Ok(id);
+	}
+	match make(session, &answers, Create::Budget).await {
+		Ok(id) => {
+			let id = id.ok_or(Error::InvalidPayload)?;
+			memory.record(|progress| {
+				progress.entity_id = Some(id.clone());
+				progress.failed = None;
+			});
+			Ok(id)
+		}
+		Err(error) => {
+			memory.record(|progress| progress.failed = Some((Create::Budget, lost(&error))));
+			Err(error)
+		}
 	}
 }
 
@@ -802,14 +1028,17 @@ async fn make(
 				draft.zone.trim().to_owned(),
 			);
 			let kind = draft.kind;
+			// Empty when the person will say later.
+			let tax = draft.tax.clone();
 			let (month, day) = draft.fiscal_end().ok_or(Error::InvalidPayload)?;
 			let entity = session
 				.request(move |client, token| {
-					let (name, country, currency, zone) = (
+					let (name, country, currency, zone, tax) = (
 						name.clone(),
 						country.clone(),
 						currency.clone(),
 						zone.clone(),
+						tax.clone(),
 					);
 					async move {
 						client
@@ -824,6 +1053,7 @@ async fn make(
 									fiscal_year_end_month: Some(month),
 									fiscal_year_end_day: Some(day),
 									linked_personal_entity_id: None,
+									tax_countries: &tax,
 								},
 							)
 							.await
@@ -838,7 +1068,7 @@ async fn make(
 			let balance = draft.balance_minor().ok();
 			let (name, currency, kind) = (
 				draft.account_name.trim().to_owned(),
-				draft.currency.clone(),
+				draft.currency_of(CurrencyOf::Account).to_owned(),
 				draft.account_kind,
 			);
 			session
@@ -978,7 +1208,8 @@ async fn adopt(
 				})
 				.await?;
 			if accounts.iter().any(|account| {
-				account.name == draft.account_name.trim() && account.currency_code == draft.currency
+				account.name == draft.account_name.trim()
+					&& account.currency_code == draft.currency_of(CurrencyOf::Account)
 			}) {
 				memory.record(|progress| progress.account = true);
 			}
@@ -1099,9 +1330,63 @@ mod tests {
 		assert_eq!(draft.progress_sentence(), "1 of 3 categories made");
 	}
 
+	/// The server got these answers, or may have: showing others would say
+	/// something it was never told.
+	#[test]
+	fn the_budgets_own_answers_stay_once_it_may_be_made() {
+		let made = Progress {
+			entity_id: Some("home".into()),
+			..Progress::default()
+		};
+		let maybe = Progress {
+			failed: Some((Create::Budget, true)),
+			..Progress::default()
+		};
+		for progress in [made, maybe] {
+			for later in [false, true] {
+				let mut draft = SetupDraft::suggested(Some("Europe/London"), None, None);
+				if later {
+					draft.say_tax_later();
+				} else {
+					draft.set_tax(vec![TaxCountryAnswer::new("GB")]);
+				}
+				draft.progress = progress.clone();
+				let memory = SetupMemory::default();
+				memory.start(draft.clone());
+				memory.edit(|draft| {
+					draft.set_tax(vec![
+						TaxCountryAnswer::new("US"),
+						TaxCountryAnswer::new("GB"),
+					]);
+				});
+				assert_eq!(memory.draft_untracked(), Some(draft.clone()));
+				memory.edit(SetupDraft::say_tax_later);
+				memory.edit(|draft| draft.tax_later = false);
+				memory.edit(|draft| {
+					draft.name = "Other".into();
+					draft.kind = EntityKind::Company;
+					draft.zone = "America/New_York".into();
+					draft.year_end = Some("06-30".into());
+				});
+				assert_eq!(memory.draft_untracked(), Some(draft.clone()));
+				// The account's own answers are still the person's to change.
+				memory.edit(|draft| draft.account_name = "Joint".into());
+				assert_eq!(memory.draft_untracked().unwrap().account_name, "Joint");
+			}
+		}
+
+		let memory = SetupMemory::default();
+		memory.start(SetupDraft::suggested(Some("Europe/London"), None, None));
+		memory.edit(|draft| draft.set_tax(vec![TaxCountryAnswer::new("US")]));
+		let draft = memory.draft_untracked().unwrap();
+		assert_eq!((&*draft.country, draft.tax.len()), ("US", 1));
+	}
+
 	#[test]
 	fn each_step_says_what_to_fix() {
-		let mut draft = SetupDraft::new("GBP", None, None, None);
+		let mut draft = SetupDraft::suggested(Some("Europe/London"), None, None);
+		assert!(draft.budget_problem().is_some());
+		draft.set_tax(vec![TaxCountryAnswer::new("GB")]);
 		assert_eq!(draft.budget_problem(), None);
 		draft.name = "  ".into();
 		assert_eq!(
@@ -1112,9 +1397,18 @@ mod tests {
 			))
 		);
 		draft.name = "Home".into();
+		let unknown = "Choose a currency, or type a code such as GBP, USD or JPY.";
 		draft.currency = "XXX".into();
-		assert!(draft.budget_problem().is_some());
-		draft.currency = "JPY".into();
+		assert_eq!(draft.budget_problem(), Some((Field::Currency, unknown)));
+		draft.currency = "GBP".into();
+		draft.set_currency(CurrencyOf::Account, "XXX".into());
+		assert_eq!(draft.budget_problem(), None);
+		assert_eq!(
+			draft.money_problem(),
+			Some((Field::AccountCurrency, unknown))
+		);
+		// The account's currency sets how its balance reads, not the budget's.
+		draft.set_currency(CurrencyOf::Account, "JPY".into());
 		assert_eq!(
 			draft.money_problem(),
 			Some((Field::Balance, "Type the balance, for example 2400."))

@@ -10,10 +10,14 @@
 //! | Row padding                | 24      | `px-3` |
 //! | Category                   | 192     | icon, a 16-character name, the ⋯ menu |
 //! | This month's target        | 240     | a 48-point bar and "£1,000.00 more by 24 Dec" |
-//! | Assigned, Activity, Avail. | 3 × 104 | "−£12,345.67" in the figure face |
+//! | Assigned, Activity, Avail. | 3 × 104 | "£12,345.67" in the figure face |
 //! | **Table**                  | **768** | |
 //! | Page gutters               | 48      | `px-6` either side of the table |
 //! | **Main column**            | **816** | |
+//!
+//! A longer amount, or one on a highlight, widens its money column: the target
+//! column gives up what it has over 224, then the category's name gives way,
+//! then the target's words take a second line.
 //!
 //! From that:
 //!
@@ -36,6 +40,10 @@ pub(crate) const RAIL: f64 = 84.0;
 
 /// Below this the budget shell is a phone's: a header and a tab bar.
 pub(crate) const PHONE: f64 = 600.0;
+
+/// Below this window height a page's fixed top bar would take most of the
+/// screen, so it scrolls away with the rest.
+pub(crate) const SHORT: f64 = 600.0;
 
 /// The full sidebar below 1600 points.
 #[cfg(test)]
