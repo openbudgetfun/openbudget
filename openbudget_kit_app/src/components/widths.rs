@@ -10,10 +10,13 @@
 //! | Row padding                | 24      | `px-3` |
 //! | Category                   | 192     | icon, a 16-character name, the ⋯ menu |
 //! | This month's target        | 240     | a 48-point bar and "£1,000.00 more by 24 Dec" |
-//! | Assigned, Activity, Avail. | 3 × 104 | "−£12,345.67" in the figure face |
+//! | Assigned, Activity, Avail. | 3 × 104 | "£12,345.67" in the figure face |
 //! | **Table**                  | **768** | |
 //! | Page gutters               | 48      | `px-6` either side of the table |
 //! | **Main column**            | **816** | |
+//!
+//! A longer amount, or one on a highlight, widens its money column: the bar in
+//! the target column gives way first, down to 224, then the category's name.
 //!
 //! From that:
 //!

@@ -2243,7 +2243,10 @@ mod tests {
 						assert!(cell.size.width >= 192.0, "{width}: category {cell:?}");
 					}
 					for (_, cell, _) in &targets {
-						assert!(cell.size.width >= 240.0, "{width}: target {cell:?}");
+						// Room for a bar and all of the words, which keep to
+						// one line below. The money columns take the rest of
+						// what was 240 when an amount asks for it.
+						assert!(cell.size.width >= 224.0, "{width}: target {cell:?}");
 					}
 					for (id, row, texts) in nodes(&tester, "plan-row-") {
 						assert!(
@@ -2311,40 +2314,163 @@ mod tests {
 		})
 	}
 
+	/// The Plan as the app draws it for `month`, once `shown` is on screen.
+	async fn open_month(month: serde_json::Value, shown: &str) -> WidgetTester {
+		crate::navigation::TEST_WIDTH.set(390.0);
+		let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+		let url = format!("http://{}/", listener.local_addr().unwrap());
+		serve_json(listener, vec![opened("Plan QA", month)]);
+		let session =
+			session::Session::new(Client::new_json(Environment::Dev, Some(&url)).unwrap());
+		session.sign_in(
+			serde_json::from_value(
+				serde_json::json!({"authStrategy":"jwt","token":"token","authUserId":"user","scopeNames":[]}),
+			)
+			.unwrap(),
+		);
+		let owner = Owner::new();
+		let state = owner.with(ScreenState::new);
+		let navigation = Navigation::new(crate::routes::Route::Plan(Plan::new("id")));
+		let mut tester = WidgetTester::new(
+			move || {
+				owner.with(|| {
+					state.provide();
+					session::install(Ok(session.clone()));
+					state.build(|| crate::navigation::render(&navigation))
+				})
+			},
+			390.0,
+			844.0,
+		)
+		.unwrap();
+		wait_for(&mut tester, shown).await;
+		tester
+	}
+
+	/// The left and right edges of everything drawn inside each node named
+	/// `test_id`, down the page: `texts` keeps to the words.
+	fn drawn_edges(tester: &WidgetTester, test_id: &str, texts: bool) -> Vec<(f32, f32)> {
+		let surface = tester.surface();
+		let mut found = Vec::<(f32, f32)>::new();
+		let mut pending = vec![(surface.root().unwrap(), 0.0_f32, None::<usize>)];
+		while let Some((id, parent, inside)) = pending.pop() {
+			let layout = surface.layout(id);
+			let (Some(frame), false) = (
+				surface.frame(id),
+				layout.width <= 0.0 || surface.props(id).hidden == Some(true),
+			) else {
+				continue;
+			};
+			let left = parent + frame.x;
+			let inside = if surface.props(id).test_id() == Some(test_id) {
+				found.push((f32::INFINITY, f32::NEG_INFINITY));
+				Some(found.len() - 1)
+			} else {
+				if let Some(edges) = inside.map(|index| &mut found[index])
+					&& (!texts || surface.kind(id) == NativeKind::Text)
+				{
+					*edges = (edges.0.min(left), edges.1.max(left + frame.width));
+				}
+				inside
+			};
+			pending.extend(surface.children(id).iter().rev().map(|child| (*child, left, inside)));
+		}
+		found
+	}
+
+	/// The highlight behind an available amount, its ink included, stays
+	/// clear of the activity beside it at every table width, whatever the
+	/// amount and currency, and the columns line up down the page.
+	#[tokio::test(flavor = "current_thread")]
+	async fn an_available_highlight_never_reaches_the_activity_beside_it() {
+		for (currency, available, activity) in [
+			("GBP", 0, 0),
+			("GBP", 100_000, 0),
+			("GBP", 100_000, -12_345),
+			("GBP", 1_234_567_890, -1_234_567_890),
+			("GBP", -1_234_567_890, -1_234_567_890),
+			("CHF", 1_234_567_890, 1_234_567_890),
+			("AED", -1_234_567_890, -1_234_567_890),
+		] {
+			let mut month = household_month();
+			month["currencyCode"] = currency.into();
+			let rent = &mut month["envelopes"][0];
+			rent["availableMinor"] = available.into();
+			rent["activityMinor"] = activity.into();
+			rent["allocatedMinor"] = (available - activity).into();
+			rent["goalUnderfundedMinor"] = 25_000.into();
+			tokio::task::LocalSet::new()
+				.run_until(async move {
+					let mut tester = open_month(month, "Annual insurance").await;
+					for width in [900.0, 1024.0, 1280.0, 1440.0, 1600.0, 1920.0_f32] {
+						crate::navigation::TEST_WIDTH.set(width);
+						tester.resize(width, 900.0).unwrap();
+						tester.pump();
+						let case = format!("{currency} {available} at {width}");
+						let highlights = drawn_edges(&tester, "plan-cell-available", false);
+						let figures = drawn_edges(&tester, "plan-cell-activity", true);
+						assert_eq!((highlights.len(), figures.len()), (6, 6), "{case}");
+						for (highlight, figure) in highlights.iter().zip(&figures) {
+							assert!(
+								highlight.0 >= figure.1 + 6.0,
+								"{case}: highlight {highlight:?} reaches activity {figure:?}"
+							);
+							assert!((figure.1 - figures[0].1).abs() < 0.5, "{case}: {figures:?}");
+							assert!((highlight.1 - highlights[0].1).abs() < 0.5, "{case}: {highlights:?}");
+						}
+						let table = crate::components::widths::testing::nodes(&tester, "plan-list");
+						let right = table[0].1.x + table[0].1.size.width;
+						assert!(highlights[0].1 <= right, "{case}: {highlights:?} past {right}");
+					}
+					// Text a person made larger widens its own cell.
+					tester.set_text_scale(1.6);
+					tester.pump();
+					let highlights = drawn_edges(&tester, "plan-cell-available", false);
+					let figures = drawn_edges(&tester, "plan-cell-activity", true);
+					for (highlight, figure) in highlights.iter().zip(&figures) {
+						assert!(
+							highlight.0 >= figure.1 + 6.0,
+							"{currency} {available}, larger text: {highlight:?} reaches {figure:?}"
+						);
+					}
+				})
+				.await;
+		}
+	}
+
+	/// The columns hold still while an amount is typed.
+	#[tokio::test(flavor = "current_thread")]
+	async fn the_columns_hold_still_while_an_amount_is_typed() {
+		tokio::task::LocalSet::new()
+			.run_until(async move {
+				let mut tester = open_month(household_month(), "Annual insurance").await;
+				crate::navigation::TEST_WIDTH.set(1440.0);
+				tester.resize(1440.0, 900.0).unwrap();
+				tester.pump();
+				let before = drawn_edges(&tester, "plan-cell-activity", true);
+				tester
+					.tap(&Finder::aria_role(
+						Role::Button,
+						"Assigned £900.00 to 🏠 Rent. Press to change.",
+					))
+					.unwrap();
+				let editor = Finder::test_id("plan-assigned-editor");
+				for typed in ["", "1", "12345678.90"] {
+					tester.enter_text(&editor, typed).unwrap();
+					assert_eq!(drawn_edges(&tester, "plan-cell-activity", true), before, "{typed}");
+				}
+			})
+			.await;
+	}
+
 	/// The month and its banner stay above one scroller that moves the tips
 	/// and the table together, down to the last category. In a short window
 	/// everything is in the scroller.
 	#[tokio::test(flavor = "current_thread")]
 	async fn the_plan_scrolls_as_one_page_under_its_banner() {
-		let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-		let url = format!("http://{}/", listener.local_addr().unwrap());
-		serve_json(listener, vec![opened("Plan QA payday", first_payday_month())]);
 		tokio::task::LocalSet::new()
 			.run_until(async move {
-				let session =
-					session::Session::new(Client::new_json(Environment::Dev, Some(&url)).unwrap());
-				session.sign_in(
-					serde_json::from_value(
-						serde_json::json!({"authStrategy":"jwt","token":"token","authUserId":"user","scopeNames":[]}),
-					)
-					.unwrap(),
-				);
-				let owner = Owner::new();
-				let state = owner.with(ScreenState::new);
-				let navigation = Navigation::new(crate::routes::Route::Plan(Plan::new("id")));
-				let mut tester = WidgetTester::new(
-					move || {
-						owner.with(|| {
-							state.provide();
-							session::install(Ok(session.clone()));
-							state.build(|| crate::navigation::render(&navigation))
-						})
-					},
-					390.0,
-					844.0,
-				)
-				.unwrap();
-				wait_for(&mut tester, "Your first payday").await;
+				let mut tester = open_month(first_payday_month(), "Your first payday").await;
 
 				for (width, height) in [
 					(1440.0_f32, 700.0_f32),
