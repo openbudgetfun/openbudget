@@ -1471,7 +1471,7 @@ pub(crate) const REGISTER_SHORTCUTS: [(&str, &str); 19] = [
 	("Change cleared status", "C"),
 	("Delete selected transaction", "Delete"),
 	("Undo a change", "Command+Z or Ctrl+Z"),
-	("Switch money in or out", "+ / −"),
+	("Switch money in or out, before an amount", "+ / −"),
 	("Save and add another", "Enter"),
 	("Save and close", "Shift + Enter"),
 	("Close a sheet or keep a draft", "Esc"),

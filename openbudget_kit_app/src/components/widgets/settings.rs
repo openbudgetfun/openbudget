@@ -14,6 +14,11 @@ use openbudget_widgets::limits;
 use serde_json::Value;
 use serde_json::json;
 
+use crate::components::number_field::Kind;
+use crate::components::number_field::NumberField;
+use crate::components::number_field;
+use crate::components::sketch::NumberLook;
+use openbudget_money::Sign;
 use crate::components::calm;
 use crate::components::calm_forms;
 use crate::components::sketch::labeled_editor;
@@ -75,11 +80,11 @@ impl Answers {
 				SettingKind::Amount | SettingKind::Number if typed().is_empty() => continue,
 				SettingKind::Amount => {
 					let decimals = openbudget_money::currency_decimals_for_code(currency_code);
-					openbudget_money::parse_money_input(typed(), decimals, false)
+					number_field::amount(typed(), decimals, false)
 						.and_then(|minor| whole_units(minor, decimals))
 						.ok_or_else(|| En.widgets_setting_amount(&setting.label))?
 				}
-				SettingKind::Number => typed()
+				SettingKind::Number => number_field::worked_out(typed(), &number_kind())
 					.parse::<f64>()
 					.ok()
 					.filter(|number| number.is_finite())
@@ -149,6 +154,11 @@ fn offered(setting: &Setting, figures: &Figures) -> Vec<(String, String)> {
 		.collect()
 }
 
+/// Any number a widget may ask for, above or below zero.
+fn number_kind() -> Kind {
+	Kind::number(6, Sign::Signed, "")
+}
+
 /// A field for each of the widget's questions.
 pub(crate) fn form(spec: &WidgetSpec, figures: &Figures, answers: RwSignal<Answers>) -> Element {
 	let now = answers.get();
@@ -160,29 +170,42 @@ pub(crate) fn form(spec: &WidgetSpec, figures: &Figures, answers: RwSignal<Answe
 			if setting.kind.is_row() || setting.kind == SettingKind::Choice {
 				return pick(setting, &offered(setting, figures), &now, answers);
 			}
-			let keyboard = match setting.kind {
-				SettingKind::Amount => calm_forms::amount_keyboard(&figures.currency_code),
-				SettingKind::Number => leptoskit::native::Keyboard::Decimal,
-				_ => leptoskit::native::Keyboard::Text,
+			let kind = match setting.kind {
+				SettingKind::Amount => Some(Kind::money(&figures.currency_code, Sign::Unsigned)),
+				SettingKind::Number => Some(number_kind()),
+				_ => None,
 			};
 			let label = if setting.kind == SettingKind::Amount {
 				En.widgets_setting_in(&setting.label, &figures.currency_code)
 			} else {
 				setting.label.clone()
 			};
-			labeled_editor(
-				&label,
-				TextInput()
-					.keyboard(keyboard)
-					.value(now.typed.get(&setting.name).cloned().unwrap_or_default())
-					.on_change(move |text| {
-						let text = text.to_owned();
-						answers.update(|answers| {
-							answers.typed.insert(name.clone(), text);
-						});
-					}),
-				700 + index as i64,
-			)
+			let seed = 700 + index as i64;
+			let typed = now.typed.get(&setting.name).cloned().unwrap_or_default();
+			let write = move |text: String| {
+				answers.update(|answers| {
+					answers.typed.insert(name.clone(), text);
+				});
+			};
+			match kind {
+				Some(kind) => {
+					NumberField::of(&("widget-setting", index), kind, &typed, write).field(
+						&label,
+						NumberLook::plain(seed),
+						&typed,
+						"",
+						None,
+						None,
+					)
+				}
+				None => labeled_editor(
+					&label,
+					TextInput()
+						.value(typed)
+						.on_change(move |text| write(text.to_owned())),
+					seed,
+				),
+			}
 		}))
 		.children(still_asks(figures, answers).map(calm::disabled_reason))
 }

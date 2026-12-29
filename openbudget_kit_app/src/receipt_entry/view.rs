@@ -1,5 +1,4 @@
 use leptoskit::native::FocusRequest;
-use leptoskit::native::Keyboard;
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
 use leptoskit_plugin_gemma::Availability;
@@ -13,6 +12,10 @@ use super::files::Source;
 use super::files::{self};
 use super::review::Review;
 use super::review::eligible;
+use crate::components::number_field::Kind;
+use crate::components::number_field::NumberField;
+use crate::components::sketch::NumberLook;
+use openbudget_money::Sign;
 use crate::components::calm;
 use crate::components::calm::Unavailable;
 use crate::components::ledger_icons::Icon;
@@ -508,17 +511,27 @@ fn review(screen: &Screen, state: &State) -> Element {
 			.currency_code(chart)
 			.eq_ignore_ascii_case(&chart.currency)
 	{
-		fields = fields.child(field(
-			screen,
-			review,
-			&format!(
-				"{} per {}",
-				chart.currency,
-				review.currency_code(chart).to_uppercase()
+		let screen = screen.clone();
+		fields = fields.child(
+			NumberField::of(
+				&"receipt-rate",
+				super::review::rate_kind(),
+				&review.rate,
+				move |text| screen.change_review(|review| review.rate = text),
+			)
+			.field(
+				&format!(
+					"{} per {}",
+					chart.currency,
+					review.currency_code(chart).to_uppercase()
+				),
+				NumberLook::plain(3),
+				&review.rate,
+				"",
+				None,
+				None,
 			),
-			"",
-			|r| &mut r.rate,
-		));
+		);
 	}
 	fields.child(
 		SketchPrimary("Save draft with receipt")
@@ -566,16 +579,13 @@ fn amount(
 ) -> Element {
 	let screen = screen.clone();
 	let value = access(&mut review.clone()).clone();
-	labeled_editor(
-		label,
-		TextInput()
-			.value(value)
-			.keyboard(Keyboard::Decimal)
-			.on_change(move |value| {
-				screen.change_review(|review| *access(review) = value.to_owned())
-			}),
-		3,
+	NumberField::of(
+		&("receipt", label),
+		Kind::money(&review.currency, Sign::Unsigned).with_decimal_comma(),
+		&value,
+		move |text| screen.change_review(|review| *access(review) = text),
 	)
+	.field(label, NumberLook::plain(3), &value, "", None, None)
 }
 
 fn account(screen: &Screen, state: &State, payment: bool, label: &str, selected: &str) -> Element {

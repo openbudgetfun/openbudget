@@ -26,6 +26,9 @@ use super::entry::field;
 use super::entry::labeled;
 use super::table::Ledger;
 use super::table::{self};
+use crate::components::number_field::Kind;
+use crate::components::number_field::NumberField;
+use openbudget_money::Sign;
 use crate::components::balances::budget_amount;
 use crate::components::calm;
 use crate::components::calm::Unavailable;
@@ -1294,24 +1297,31 @@ pub(super) fn editor(ledger: &Ledger, row: &TransactionView, inline: bool) -> El
 	.on_press(move || choosing.set(!choosing.get()));
 	let memo = field("Memo", &current.memo)
 		.on_change(move |text| draft.update(|draft| draft.memo = text.to_owned()));
-	let outflow = field("Spent", &current.outflow)
-		.keyboard(calm_forms::amount_keyboard(currency))
-		.unavailable((row.lines.len() > 1).then_some(SPLIT_FIXED))
-		.on_change(move |text| {
+	let fixed = (row.lines.len() > 1).then_some(SPLIT_FIXED);
+	let spent = NumberField::of(
+		&(&key, "outflow"),
+		Kind::money(currency, Sign::Unsigned),
+		&current.outflow,
+		move |text| {
 			draft.update(|draft| {
-				draft.outflow = text.to_owned();
+				draft.outflow = text;
 				draft.inflow.clear();
 			})
-		});
-	let inflow = field("Received", &current.inflow)
-		.keyboard(calm_forms::amount_keyboard(currency))
-		.unavailable((row.lines.len() > 1).then_some(SPLIT_FIXED))
-		.on_change(move |text| {
+		},
+	);
+	let received = NumberField::of(
+		&(&key, "inflow"),
+		Kind::money(currency, Sign::Unsigned),
+		&current.inflow,
+		move |text| {
 			draft.update(|draft| {
-				draft.inflow = text.to_owned();
+				draft.inflow = text;
 				draft.outflow.clear();
 			})
-		});
+		},
+	);
+	let outflow = spent.cell("Spent", &current.outflow, "Spent", fixed, |input| input);
+	let inflow = received.cell("Received", &current.inflow, "Received", fixed, |input| input);
 	let close = ledger.ctx.clone();
 	let escape = close.clone();
 	let reason = if ledger.busy() {
@@ -1373,7 +1383,9 @@ pub(super) fn editor(ledger: &Ledger, row: &TransactionView, inline: bool) -> El
 			.child(category)
 			.child(labeled("Memo", memo))
 			.child(labeled("Spent", outflow))
+			.children(spent.open_pad("Spent", &current.outflow, None))
 			.child(labeled("Received", inflow))
+			.children(received.open_pad("Received", &current.inflow, None))
 			.child(buttons)
 	};
 	let content = content.children(choosing.get().then(|| {

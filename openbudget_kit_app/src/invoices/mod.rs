@@ -792,7 +792,7 @@ impl Screen {
 			return;
 		};
 		let decimals = openbudget_money::currency_decimals_for_code(&currency);
-		let Some(amount) = openbudget_money::parse_minor_units(&amount, decimals)
+		let Some(amount) = crate::components::number_field::amount(&amount, decimals, false)
 			.filter(|amount| *amount > 0 && *amount <= due)
 		else {
 			self.change(|state| state.failure = Some(En.invoices_payment_amount().to_owned()));

@@ -268,6 +268,7 @@ pub(crate) fn render(navigation: &Navigation) -> Element {
 	if let Some(notes) = crate::services::display::watch() {
 		return notes;
 	}
+	crate::components::number_field::watch();
 	let hidden = crate::services::display::get().money.hidden;
 	// Every other screen stays usable with its figures masked below. A
 	// saved view exists only to show figures, drawn by the server inside a
