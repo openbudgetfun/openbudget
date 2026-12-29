@@ -1115,12 +1115,13 @@ async fn first_run_sets_up_a_budget_with_an_account_and_categories() {
 				navigation.current().href().as_str(),
 				"/entities/create?step=money"
 			);
-			for key in ["2", "4", "0", "0"] {
+			for key in ["2", "3", "0", "0", "Plus", "1", "0", "0"] {
 				tester.tap(&button(key)).unwrap();
 			}
 			tester
-				.get(&Finder::label("Balance right now £2400"))
+				.get(&Finder::label("Balance right now £2300 + 100"))
 				.unwrap();
+			tester.get_by_text("= £2,400.00").unwrap();
 			tester.tap(&button("Continue")).unwrap();
 			wait_for_address(&mut tester, &navigation, "/entities/create?step=categories").await;
 
@@ -1128,7 +1129,7 @@ async fn first_run_sets_up_a_budget_with_an_account_and_categories() {
 			tester.tap(&button("Back to money")).unwrap();
 			wait_for_address(&mut tester, &navigation, "/entities/create?step=money").await;
 			tester
-				.get(&Finder::label("Balance right now £2400"))
+				.get(&Finder::label("Balance right now £2400.00"))
 				.unwrap();
 			tester.tap(&button("Continue")).unwrap();
 			wait_for_address(&mut tester, &navigation, "/entities/create?step=categories").await;
@@ -1994,8 +1995,11 @@ async fn plan_typing_sends_a_delta_and_undo_reverses_only_that_delta() {
 			assert!(edit_menu().is_empty(), "nothing to undo or redo yet");
 			tester.tap(&before).unwrap();
 			tester
-				.enter_text(&Finder::test_id("plan-assigned-editor"), "250")
+				.enter_text(&Finder::test_id("plan-assigned-editor"), "+100/2")
 				.unwrap();
+			// What the sum comes to takes the hint's line.
+			let hint = tester.get(&Finder::test_id("plan-assigned-hint")).unwrap();
+			assert_eq!(hint.props.text.as_deref(), Some("= £250.00"));
 			tester.tap(&button("Save")).unwrap();
 			wait_for(&mut tester, &button("Undo")).await;
 			tester
@@ -2120,6 +2124,15 @@ async fn plan_phone_types_the_assigned_amount_on_the_keypad() {
 			}
 			tester
 				.get(&Finder::aria_role(Role::TextBox, "Assigned amount £250"))
+				.unwrap();
+			for key in ["Minus", "5", "0", "Plus", "5", "0"] {
+				tester.tap(&button(key)).unwrap();
+			}
+			tester
+				.get(&Finder::aria_role(
+					Role::TextBox,
+					"Assigned amount £250 − 50 + 50",
+				))
 				.unwrap();
 			let keypad = tester.get(&Finder::test_id("amount-keypad")).unwrap().frame;
 			assert!(keypad.y + keypad.height <= 844.0, "{keypad:?}");

@@ -993,7 +993,7 @@ async fn transfer_posts_both_amounts_and_reconcile_checks_the_statement() {
 		}})]);
 		tap(&mut tester, "Reconcile");
 		enter(&mut tester, "Statement date", "2026-12-02");
-		enter(&mut tester, "Statement balance · GBP", "96");
+		enter(&mut tester, "Statement balance · GBP", "100-4");
 		tap(&mut tester, "Check balance");
 		appeared(&mut tester, &button("Add an adjustment of -£4.00")).await;
 		enter(&mut tester, "Statement balance · GBP", "100");
