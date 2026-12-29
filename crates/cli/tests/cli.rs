@@ -723,7 +723,7 @@ fn an_access_token_comes_only_from_standard_input() {
 
 	let logout = home.run(&["logout"]).ok(&[&token]);
 	assert!(
-		logout.out.contains("still works until you revoke it"),
+		logout.out.contains("still works until you tear up its letter in OpenBudget under Your AI"),
 		"{}",
 		logout.out
 	);
