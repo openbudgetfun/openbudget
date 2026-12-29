@@ -156,6 +156,23 @@ pub(super) async fn abandon(state: &BackendState, row: &MonzoConnection) {
 	}
 }
 
+/// Lets go of every logout Monzo could not be told about in a week. It needs
+/// no Monzo settings, so a server that stops offering Monzo keeps no secret
+/// for longer either.
+pub(super) async fn give_up(
+	state: &BackendState,
+	now: Day,
+) -> std::result::Result<(), openbudget_db::DbError> {
+	let gone = ObjectBlob::query()
+		.filter(|b| b.content_type.eq(TYPE.to_owned()) & b.created_at.lt(now - PATIENCE))
+		.delete(&state.db)
+		.await?;
+	if gone > 0 {
+		eprintln!("Monzo logouts given up after a week: {gone}");
+	}
+	Ok(())
+}
+
 /// Tries every queued logout again.
 pub(super) async fn retry(
 	state: &BackendState,
@@ -168,12 +185,7 @@ pub(super) async fn retry(
 		.all(&state.db)
 		.await?;
 	for entry in queued {
-		if entry.created_at < leptoskit_db::now() - PATIENCE {
-			entry.destroy(&state.db).await?;
-			eprintln!("Monzo logout given up after a week");
-		} else {
-			attempt(&state.db, config, entry).await;
-		}
+		attempt(&state.db, config, entry).await;
 	}
 	Ok(())
 }

@@ -1096,6 +1096,21 @@ pub(super) async fn leaving_logs_out_even_when_monzo_is_down_at_first(h: Home) {
 	upkeep(&h.state, leptoskit_db::now()).await.unwrap();
 	assert!(queued().await.is_empty() && ended());
 
+	// Monzo stays down, and the server stops offering it: what is needed to
+	// log out is still let go of after a week.
+	let id = h.link(None).await;
+	h.monzo.set(|bank| bank.down = true);
+	h.ok("disconnect", json!({"connectionId": id})).await;
+	let off =
+		BackendState::new_with_providers(h.state.db.clone(), ORIGIN, b"synthetic", None, |_| None)
+			.unwrap();
+	let now = leptoskit_db::now();
+	upkeep(&off, now + chrono::Duration::days(6)).await.unwrap();
+	assert_eq!(queued().await.len(), 1);
+	upkeep(&off, now + chrono::Duration::days(8)).await.unwrap();
+	assert!(queued().await.is_empty());
+	h.monzo.set(|bank| bank.down = false);
+
 	// The budget is deleted.
 	h.link(None).await;
 	assert!(!ended());
