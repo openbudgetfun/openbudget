@@ -1,6 +1,8 @@
 //! GTK startup and event delivery. Application screens live in openbudget_kit_app.
 
 #[cfg(target_os = "linux")]
+mod clipboard;
+#[cfg(target_os = "linux")]
 mod runtime;
 
 #[cfg(target_os = "linux")]
@@ -26,6 +28,7 @@ mod application {
 	use leptoskit::wasm::WasmHost;
 	use leptoskit_bridge_ffi::app::PluginHost;
 
+	use super::clipboard::Clipboard;
 	use super::runtime;
 
 	type Host = Rc<RefCell<WasmHost<GtkBackend>>>;
@@ -49,6 +52,7 @@ mod application {
 		let mut plugins = PluginHost::new(wake_from_plugin);
 		super::generated::plugins(&mut plugins, &mut host)?;
 		install_links(&mut plugins, &mut host)?;
+		install_terminal(&mut plugins, &mut host)?;
 		host.start(INITIAL_WIDTH as f32, INITIAL_HEIGHT as f32)?;
 
 		let host = Rc::new(RefCell::new(host));
@@ -104,6 +108,20 @@ mod application {
 	) -> runtime::AppResult<()> {
 		let links = openbudget_desktop_host::links::from_args(std::env::args());
 		plugins.install(host, Box::new(links))?;
+		Ok(())
+	}
+
+	/// Says where the `openbudget` command that came with the app is, and
+	/// lets the guest copy the line that sets it up.
+	fn install_terminal(
+		plugins: &mut PluginHost,
+		host: &mut WasmHost<GtkBackend>,
+	) -> runtime::AppResult<()> {
+		plugins.install(
+			host,
+			Box::new(openbudget_desktop_host::terminal::Terminal::new()),
+		)?;
+		plugins.install(host, Box::new(Clipboard))?;
 		Ok(())
 	}
 
@@ -202,6 +220,7 @@ mod application {
 		super::generated::configure(host);
 		super::generated::plugins(plugins, host)?;
 		install_links(plugins, host)?;
+		install_terminal(plugins, host)?;
 		let viewport = host.surface().viewport();
 		host.start(viewport.width, viewport.height)?;
 		host.pump_timers()?;

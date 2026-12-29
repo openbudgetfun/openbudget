@@ -629,6 +629,8 @@ impl Entry {
 			payee_name: Some(input.description.clone()),
 			transfer_peer: None,
 			bank_category: None,
+			original_amount_minor: None,
+			original_currency_code: None,
 			lines: Vec::new(),
 			booked_journal_id: None,
 			suggested_journal_id: None,

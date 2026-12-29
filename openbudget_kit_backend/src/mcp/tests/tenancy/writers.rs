@@ -1020,6 +1020,8 @@ async fn mcp_apply_proposal_moves_money_through_the_plan_writer_body() {
 		status: "pending".into(),
 		rules_version: None,
 		resolved_at: None,
+		connection_id: None,
+		app_name: None,
 	}
 	.insert(&w.db)
 	.await

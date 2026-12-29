@@ -150,12 +150,12 @@ impl World {
 
 	/// An MCP tool call with an AI app's access token.
 	async fn tool(&self, token: &str, name: &str, args: Value) -> (StatusCode, Value) {
-		let body = json!({
-			"jsonrpc": "2.0",
-			"id": 1,
-			"method": "tools/call",
-			"params": {"name": name, "arguments": args},
-		});
+		self.mcp(token, "tools/call", json!({"name": name, "arguments": args})).await
+	}
+
+	/// Any MCP request with an AI app's access token.
+	async fn mcp(&self, token: &str, method: &str, params: Value) -> (StatusCode, Value) {
+		let body = json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": params});
 		let request = Request::post("/mcp")
 			.header(header::AUTHORIZATION, format!("Bearer {token}"))
 			.header(header::CONTENT_TYPE, "application/json")
@@ -1308,4 +1308,204 @@ async fn shared_checks_body() {
 		.await
 		.unwrap();
 	assert_eq!(accounts, 1);
+}
+
+// Last use and credit --------------------------------------------------------
+
+impl World {
+	/// The connection `id` as the person's list shows it.
+	async fn connection(&self, id: &str) -> Value {
+		let (status, listed) = self.rpc("/agentOAuth/listConnections", json!({})).await;
+		assert_eq!(status, StatusCode::OK, "{listed}");
+		listed
+			.as_array()
+			.unwrap()
+			.iter()
+			.find(|c| c["id"] == id)
+			.unwrap_or_else(|| panic!("{id} is not listed: {listed}"))
+			.clone()
+	}
+
+	/// Moves the recorded last use of `client_id` back by `minutes`.
+	async fn age_last_use(&self, client_id: &str, minutes: i64) {
+		let changed = openbudget_db::AgentConnectionBudget::update()
+			.filter(|b| b.client_id.eq(client_id.to_owned()))
+			.set(|b| b.last_used_at, Some(chrono::Utc::now() - chrono::Duration::minutes(minutes)))
+			.run(&self.state.db)
+			.await
+			.unwrap();
+		assert_eq!(changed, 1);
+	}
+
+	/// The proposals the person sees for the home budget.
+	async fn proposals(&self) -> Vec<Value> {
+		let (status, listed) = self
+			.rpc(
+				"/agent/listProposals",
+				json!({"entityId": self.home.to_string(), "pendingOnly": true}),
+			)
+			.await;
+		assert_eq!(status, StatusCode::OK, "{listed}");
+		listed.as_array().unwrap().clone()
+	}
+}
+
+#[test]
+fn a_connection_shows_when_its_app_last_asked_for_something() {
+	big_stack(last_use_body);
+}
+
+async fn last_use_body() {
+	let world = World::new().await;
+	let (client_id, _, refresh) = world.connect("Letters", "read", None).await;
+	let client = [("client_id", client_id.as_str())];
+	assert_eq!(world.connection(&client_id).await["lastUsedAt"], Value::Null);
+
+	// Renewing its tokens, the handshake and listing the tools are not a use.
+	let (status, rotated) = world.refresh(&client, &refresh).await;
+	assert_eq!(status, StatusCode::OK, "{rotated}");
+	let access = rotated["access_token"].as_str().unwrap().to_owned();
+	let hello = json!({
+		"protocolVersion": "2025-06-18",
+		"capabilities": {},
+		"clientInfo": {"name": "Letters", "version": "1"},
+	});
+	for (method, params) in [("initialize", hello), ("tools/list", json!({}))] {
+		let (status, body) = world.mcp(&access, method, params).await;
+		assert!(!refused(status, &body), "{method}: {body}");
+	}
+	assert_eq!(world.connection(&client_id).await["lastUsedAt"], Value::Null);
+
+	// The first tool call is, and calls within a minute keep its time.
+	world.listed(&access).await;
+	let first = world.connection(&client_id).await["lastUsedAt"].clone();
+	assert!(first.is_string(), "{first}");
+	world.listed(&access).await;
+	assert_eq!(world.connection(&client_id).await["lastUsedAt"], first);
+
+	// Later calls move it on, and so does reading a prompt.
+	for method in ["tools/call", "prompts/get"] {
+		world.age_last_use(&client_id, 2).await;
+		let (name, args) = match method {
+			"tools/call" => ("list_entities", json!({})),
+			_ => ("money_guide", json!({})),
+		};
+		let (status, body) = world
+			.mcp(&access, method, json!({"name": name, "arguments": args}))
+			.await;
+		assert!(!refused(status, &body), "{method}: {body}");
+		let used = world.connection(&client_id).await["lastUsedAt"].clone();
+		let used = chrono::DateTime::parse_from_rfc3339(used.as_str().unwrap()).unwrap();
+		let ago = chrono::Utc::now() - used.with_timezone(&chrono::Utc);
+		assert!(ago < chrono::Duration::minutes(1), "{method}: {ago}");
+	}
+
+	// One app's calls do not mark another.
+	let (other, _, _) = world.connect("Quiet", "read", None).await;
+	world.age_last_use(&client_id, 2).await;
+	world.listed(&access).await;
+	assert_eq!(world.connection(&other).await["lastUsedAt"], Value::Null);
+
+	// Connected again after the person disconnected it, it starts afresh.
+	let (status, _) = world
+		.rpc("/agentOAuth/disconnect", json!({"kind": "oauth", "id": client_id}))
+		.await;
+	assert_eq!(status, StatusCode::OK);
+	let handle = world.connect_link(&client_id, CLAUDE_CALLBACK, &[]).await;
+	world.approve(&handle, "read", None).await;
+	assert_eq!(world.connection(&client_id).await["lastUsedAt"], Value::Null);
+}
+
+#[test]
+fn a_suggestion_names_the_app_that_made_it() {
+	big_stack(suggestion_credit_body);
+}
+
+async fn suggestion_credit_body() {
+	let world = World::new().await;
+	let home = world.home.to_string();
+
+	// A connected app, by its client id and the name it registered with. The
+	// fixtures suggest moving money twice.
+	let (claude, access, _) = world.connect("Claude", "write", None).await;
+	fixtures(&world, &access, world.home, "credit").await;
+	let made = world.proposals().await;
+	assert_eq!(made.len(), 2, "{made:?}");
+	for proposal in &made {
+		assert_eq!(proposal["connectionId"], claude.as_str(), "{proposal}");
+		assert_eq!(proposal["appName"], "Claude", "{proposal}");
+	}
+
+	// An access token, by its id and the name the person gave it, whichever
+	// tool made the suggestion.
+	let (_, created) = world
+		.rpc("/agentToken/createAccessTokenWithLevel", json!({"name": "My laptop", "accessLevel": "propose"}))
+		.await;
+	let token = created["token"].as_str().unwrap().to_owned();
+	for (name, args) in [
+		(
+			"propose_remember_preference",
+			json!({"entityId": home, "topic": "travel", "statement": "Trips matter", "importance": 3}),
+		),
+		(
+			"propose_set_goal",
+			json!({"entityId": home, "kind": "custom", "title": "Trip", "targetMinor": 100_000, "months": 12}),
+		),
+		("propose_set_spending_cut_target", json!({"entityId": home, "monthlyTargetMinor": 5000})),
+	] {
+		let (result, text) = world.outcome(&token, name, args).await;
+		let id = result.unwrap_or_else(|message| panic!("{name}: {message} {text}"))["proposalId"].clone();
+		let made = world.proposals().await;
+		let proposal = made.iter().find(|p| p["id"] == id).unwrap();
+		assert_eq!(proposal["appName"], "My laptop", "{name}");
+		let connection = world.connection(proposal["connectionId"].as_str().unwrap()).await;
+		assert_eq!(connection["kind"], "token", "{name}");
+		assert_eq!(connection["name"], "My laptop", "{name}");
+	}
+
+	// An app chooses its own name, so the longest it may register is cut.
+	let (_, access, _) = world.connect(&"n".repeat(100), "propose", None).await;
+	let (result, text) = world
+		.outcome(&access, "propose_set_spending_cut_target", json!({"entityId": home, "monthlyTargetMinor": 6000}))
+		.await;
+	let id = result.unwrap_or_else(|message| panic!("{message} {text}"))["proposalId"].clone();
+	let made = world.proposals().await;
+	let proposal = made.iter().find(|p| p["id"] == id).unwrap();
+	assert_eq!(proposal["appName"], "n".repeat(80));
+
+	// The in-app guide is not an outside app.
+	let own = crate::api::guide::proposals::create(
+		&world.state,
+		world.owner,
+		world.home,
+		None,
+		"setSpendingCutTarget",
+		&json!({"monthlyTargetMinor": 7000}),
+		"Its own",
+		None,
+	)
+	.await
+	.unwrap();
+	assert_eq!((own.connection_id, own.app_name), (None, None));
+}
+
+#[test]
+fn a_saved_view_names_the_app_that_made_it() {
+	big_stack(view_label_body);
+}
+
+async fn view_label_body() {
+	let world = World::new().await;
+	let (_, access, _) = world.connect("Claude", "read", None).await;
+	let (result, text) = world
+		.outcome(
+			&access,
+			"show_view",
+			json!({"entityId": world.home.to_string(), "title": "December", "document": "# December"}),
+		)
+		.await;
+	let shown = result.unwrap_or_else(|message| panic!("{message} {text}"));
+	let (status, view) = world.rpc("/agentView/get", json!({"viewId": shown["viewId"]})).await;
+	assert_eq!(status, StatusCode::OK, "{view}");
+	assert_eq!(view["appName"], "Claude", "{view}");
 }

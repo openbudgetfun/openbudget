@@ -19,8 +19,8 @@ use super::Call;
 use super::entity_arg;
 use super::s_opt;
 use crate::api::agent::create_proposal;
-use crate::api::agent::proposal_json;
 use crate::api::codec::ApiError;
+use crate::api::guide::proposals;
 use crate::api::spending_cuts::compute_review_for_entity;
 use crate::api::spending_cuts::set_target_for_entity;
 use crate::api::state::RoleLevel;
@@ -105,7 +105,7 @@ async fn propose_target(call: &Call<'_>, id: Id<Entity>, args: &Value) -> Result
 		create_proposal(call.state, call.user, id, None, "setSpendingCutTarget", args, &summary).await?;
 	Ok(json!({
 		"proposalId": proposal.id.to_string(),
-		"proposal": proposal_json(&proposal),
+		"proposal": proposals::json(&proposal),
 		"summaryText": format!("Created pending proposal: {summary}. Review and apply it in OpenBudget."),
 		"disclaimer": GUIDANCE_DISCLAIMER,
 		"emailPrivacyNote": SPENDING_CUTS_EMAIL_PRIVACY_NOTE,

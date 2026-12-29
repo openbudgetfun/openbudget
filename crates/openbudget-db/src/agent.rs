@@ -102,6 +102,11 @@ pub struct AgentProposal {
 	#[db(created_at)]
 	pub created_at: Timestamp,
 	pub resolved_at: Option<Timestamp>,
+	/// The outside AI app that made it: an OAuth `client_id` or an access
+	/// token's id. Empty for OpenBudget's own Money guide.
+	pub connection_id: Option<String>,
+	/// That app's name when it made the suggestion. The app chose it.
+	pub app_name: Option<String>,
 }
 
 /// Encrypted BYOK LLM provider settings per user.
@@ -224,6 +229,9 @@ pub struct AgentConnectionBudget {
 	pub created_at: Timestamp,
 	#[db(updated_at)]
 	pub updated_at: Timestamp,
+	/// When the app last used a tool, prompt or resource, to the minute.
+	/// Signing in and listing the tools do not count.
+	pub last_used_at: Option<Timestamp>,
 }
 
 /// A connect-screen request that a signed-in person opened: the hash of the
