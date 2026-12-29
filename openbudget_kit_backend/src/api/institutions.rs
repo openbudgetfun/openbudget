@@ -1388,7 +1388,7 @@ pub async fn list_catalog(
 }
 
 /// [`list_catalog`], with whether each institution is known to serve that
-/// location.
+/// location. Being popular everywhere only ranks one.
 pub(crate) async fn catalog_for(
 	db: &Db,
 	location_code: Option<&str>,
@@ -1407,9 +1407,13 @@ pub(crate) async fn catalog_for(
 
 	let markers = location_markers(&normalized_location);
 	let mut meta_by_institution_id: HashMap<Id<Institution>, (bool, i32)> = HashMap::new();
+	let mut serving = HashSet::new();
 	for location in InstitutionLocation::query().all(db).await? {
 		if !markers.contains(&location.location_code) {
 			continue;
+		}
+		if location.location_code != "GLOBAL" {
+			serving.insert(location.institution_id);
 		}
 		let rank = location.popularity_rank.unwrap_or(9999);
 		match meta_by_institution_id.entry(location.institution_id) {
@@ -1463,7 +1467,7 @@ pub(crate) async fn catalog_for(
 	Ok(institutions
 		.into_iter()
 		.map(|institution| {
-			let here = meta_by_institution_id.contains_key(&institution.id);
+			let here = serving.contains(&institution.id);
 			(institution, here)
 		})
 		.collect())

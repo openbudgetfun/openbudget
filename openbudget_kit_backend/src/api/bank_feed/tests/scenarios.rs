@@ -1378,6 +1378,12 @@ pub(super) async fn a_bank_only_connects_by_itself_where_it_works_for_this_perso
 			.unwrap()
 	};
 	assert_eq!(list(&set_up("US"), &entity, "").await["plaid"], false);
+	let elsewhere = list(&set_up("GB,US"), &entity, "chase").await;
+	assert_eq!(
+		(&elsewhere["plaid"], ways(&elsewhere, "JPMorgan Chase")),
+		(&json!(true), Some(json!(["file"]))),
+		"it is not a bank in the budget's country"
+	);
 	entity.country_code = "US".into();
 	let here = list(&set_up("us,CA"), &entity, "").await;
 	assert_eq!(
