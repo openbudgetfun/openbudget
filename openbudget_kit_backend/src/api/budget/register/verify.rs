@@ -16,6 +16,7 @@
 
 use chrono::Timelike;
 use openbudget_db::Account;
+use openbudget_db::HISTORY;
 use openbudget_db::NewAuditEvent;
 use openbudget_db::Value as Sql;
 
@@ -61,10 +62,11 @@ fn int_of(value: &Sql) -> Option<i64> {
 	}
 }
 
-/// The sum the register's balance of `account` must equal.
+/// The sum the register's balance of `account` must equal: every movement
+/// but the history its opening balance already holds.
 async fn movements(conn: &impl Read, account: Id<Account>) -> Result<i64> {
 	let sql = format!(
-		"SELECT CAST(COALESCE(SUM(\"amount_minor\"), 0) AS BIGINT) FROM \"transaction\" WHERE \"account_id\" = {}",
+		"SELECT CAST(COALESCE(SUM(\"amount_minor\"), 0) AS BIGINT) FROM \"transaction\" WHERE \"account_id\" = {} AND \"kind\" <> '{HISTORY}'",
 		mark(conn.dialect(), 1)
 	);
 	let rows = conn
@@ -97,11 +99,13 @@ pub(crate) async fn nightly(state: &BackendState, now: Timestamp) -> crate::back
 /// and repairs it, one account per transaction.
 pub(crate) async fn verify_balances(state: &BackendState, now: Timestamp) -> Result<BalanceCheck> {
 	let db = &state.db;
-	let sql = "SELECT a.\"id\", a.\"balance_minor\", \
-		CAST(COALESCE((SELECT SUM(t.\"amount_minor\") FROM \"transaction\" t WHERE t.\"account_id\" = a.\"id\"), 0) AS BIGINT) \
+	let sql = format!(
+		"SELECT a.\"id\", a.\"balance_minor\", \
+		CAST(COALESCE((SELECT SUM(t.\"amount_minor\") FROM \"transaction\" t \
+		WHERE t.\"account_id\" = a.\"id\" AND t.\"kind\" <> '{HISTORY}'), 0) AS BIGINT) \
 		FROM \"account\" a \
 		WHERE a.\"balance_source\" = 'transactions' AND a.\"plaid_connection_id\" IS NULL"
-		.to_owned();
+	);
 	let rows = db.fetch(Statement { sql, args: vec![] }).await?;
 	let mut check = BalanceCheck::default();
 	let mut drifted = Vec::new();

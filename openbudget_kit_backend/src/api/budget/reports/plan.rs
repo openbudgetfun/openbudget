@@ -8,6 +8,7 @@ use openbudget_core::budgeting::EnvelopeMonthBalance;
 use openbudget_core::budgeting::fold_envelope_month_range;
 use openbudget_core::budgeting::validate_month_key;
 use openbudget_db::Dialect;
+use openbudget_db::HISTORY;
 use openbudget_db::Read;
 use openbudget_db::Statement;
 use openbudget_db::Value as Sql;
@@ -49,7 +50,8 @@ const LINES: &str = r#"
 const COUNTED: &str =
 	"a.on_budget AND NOT COALESCE(pa.on_budget AND peer.entity_id=t.entity_id,false)";
 /// What came in or went out in a month. A balance that an account already had
-/// when it was added is neither.
+/// when it was added is neither. History counts: it is real spending, from
+/// before the account's opening balance.
 const MOVED: &str = "t.kind<>'openingBalance'";
 const AMOUNT: &str = "COALESCE(l.base_amount_minor,t.base_amount_minor)";
 const SUMS: &str = "CAST(SUM(CASE WHEN @amount<0 THEN @amount ELSE 0 END) AS TEXT),
@@ -219,11 +221,31 @@ pub(in crate::api::budget) async fn single_month(
 	facts: &facts::kept::Reader,
 	eid: Id<Entity>,
 	month: i32,
-) -> Result<(BudgetSummary, HashMap<String, EnvelopeMonthBalance>)> {
+) -> Result<MonthFigures> {
 	let (year, number) = validate_month_key(month).map_err(ApiError::validation)?;
 	let end = Day::from_ymd_opt(year, number, 1).ok_or_else(invalid)? + Months::new(1);
-	let (mut rows, balances) = monthly_plan(tx, facts, eid, month, month, end).await?;
-	Ok((rows.pop().ok_or_else(invalid)?, balances))
+	let (mut rows, figures) = monthly_plan(tx, facts, eid, month, month, end).await?;
+	Ok(MonthFigures {
+		plan: rows.pop().ok_or_else(invalid)?,
+		balances: figures.balances,
+		history: figures.history,
+	})
+}
+
+/// One month of the plan, and what its categories saw before an account's
+/// opening balance.
+pub(in crate::api::budget) struct MonthFigures {
+	pub(in crate::api::budget) plan: BudgetSummary,
+	pub(in crate::api::budget) balances: HashMap<String, EnvelopeMonthBalance>,
+	/// Each category's activity from the history of its accounts. In none of
+	/// the balances.
+	pub(in crate::api::budget) history: HashMap<String, i64>,
+}
+
+/// The figures of each category in the last month of a range.
+struct Categories {
+	balances: HashMap<String, EnvelopeMonthBalance>,
+	history: HashMap<String, i64>,
 }
 
 async fn monthly_plan(
@@ -233,7 +255,7 @@ async fn monthly_plan(
 	from: i32,
 	to: i32,
 	end: Day,
-) -> Result<(Vec<BudgetSummary>, HashMap<String, EnvelopeMonthBalance>)> {
+) -> Result<(Vec<BudgetSummary>, Categories)> {
 	let totals = facts.read(tx, &[eid], midnight(end)).await?.remove(&eid.uuid()).unwrap_or_default();
 	let end = end.year() * 100 + end.month() as i32;
 	let sparse = totals.envelopes(end);
@@ -246,6 +268,7 @@ async fn monthly_plan(
 		rows.push(BudgetSummary {
 			month: m,
 			income_minor: flow.income_minor,
+			history_income_minor: flow.history_income_minor,
 			starting_minor: flow.starting_minor,
 			uncategorized_minor: flow.uncategorized_minor,
 			fx_difference_minor: flow.fx_difference_minor,
@@ -257,11 +280,19 @@ async fn monthly_plan(
 			available_minor: t.available_minor,
 		});
 	}
-	Ok((rows, folded.envelopes))
+	Ok((
+		rows,
+		Categories {
+			balances: folded.envelopes,
+			history: totals.history(to),
+		},
+	))
 }
 
+/// Money from before an account's opening balance is not in the plan, so it
+/// has no age there: the opening balance is where its money begins.
 pub(super) async fn age(tx: &Tx, eid: Id<Entity>, today: Day) -> Result<Value> {
-	let sql = format!("SELECT t.date,@amount {LINES} WHERE t.entity_id=$1 AND t.date>=$2 AND t.date<$3 AND {COUNTED}
+	let sql = format!("SELECT t.date,@amount {LINES} WHERE t.entity_id=$1 AND t.date>=$2 AND t.date<$3 AND {COUNTED} AND t.kind<>'{HISTORY}'
  AND ((l.envelope_id IS NULL AND @amount>0) OR (l.envelope_id IS NOT NULL AND @amount<0))
  ORDER BY t.date,t.id,l.sort_order,l.id");
 	let mut inflows = VecDeque::new();

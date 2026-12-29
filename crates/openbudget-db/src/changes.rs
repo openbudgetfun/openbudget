@@ -148,6 +148,14 @@ pub const EXEMPT: &[(&str, &str)] = &[
 		"audit_event",
 		"written beside a write another table already notes",
 	),
+	(
+		"bank_entry",
+		"what the bank said; the register rows made from it are noted by their own table",
+	),
+	(
+		"bank_feed",
+		"written beside its account or its connection, which are noted by their own tables",
+	),
 	("budget_change", "the notes themselves"),
 	("budget_month_change", "the notes of which months moved"),
 	("budget_revision", "the counters themselves"),

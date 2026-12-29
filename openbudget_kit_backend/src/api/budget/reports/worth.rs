@@ -10,6 +10,7 @@ use chrono::Weekday;
 use openbudget_db::Account;
 use openbudget_db::Dialect;
 use openbudget_db::EntityMember;
+use openbudget_db::HISTORY;
 use openbudget_db::Read;
 use openbudget_db::Statement;
 use openbudget_db::Value as Sql;
@@ -164,6 +165,8 @@ pub(in crate::api::budget) fn valuation(a: &Account) -> bool {
 
 // Collapse everything before the first point into an opening balance.
 // Valuations replace the balance, so only the last prior observation matters.
+// An account is worth nothing here before its opening balance, which already
+// holds everything its history did.
 pub(super) fn facts_sql(
 	dialect: Dialect,
 	ids: Vec<Id<Account>>,
@@ -196,7 +199,7 @@ pub(super) fn facts_sql(
 		format!(
 			r#"SELECT t.account_id,CASE WHEN t.date<$1 THEN NULL ELSE {day} END, CAST(SUM(t.amount_minor) AS TEXT)
  FROM "transaction" t JOIN account a ON a.id=t.account_id AND a.entity_id=t.entity_id
- WHERE t.account_id IN ({list}) AND t.date<$2 GROUP BY 1,2 ORDER BY 1,2 NULLS FIRST"#
+ WHERE t.account_id IN ({list}) AND t.date<$2 AND t.kind<>'{HISTORY}' GROUP BY 1,2 ORDER BY 1,2 NULLS FIRST"#
 		)
 	};
 	Statement {

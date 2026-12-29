@@ -301,7 +301,7 @@ async fn summaries_match_single_month_base_amounts() {
 		let v =
 			p.b.write("budget", "getMonth", json!({"entityId":p.b.e.id,"month":m}))
 				.await;
-		assert_eq!(rows[i].as_object().unwrap().len(), 11);
+		assert_eq!(rows[i].as_object().unwrap().len(), 12);
 		for (key, value) in rows[i].as_object().unwrap() {
 			assert_eq!(value, &v["summary"][key], "{m} {key}");
 		}
@@ -317,6 +317,7 @@ async fn summaries_match_single_month_base_amounts() {
 		("uncategorizedMinor", [0; 3]),
 		("fxDifferenceMinor", [0; 3]),
 		("startingMinor", [0; 3]),
+		("historyIncomeMinor", [0; 3]),
 	] {
 		assert_eq!(values(&rows, k), json!(want), "{k}");
 	}

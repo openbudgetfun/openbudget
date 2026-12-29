@@ -244,12 +244,11 @@ impl Home {
 			.stdin(Stdio::piped())
 			.spawn()
 			.unwrap();
-		child
-			.stdin
-			.take()
-			.unwrap()
-			.write_all(input.as_bytes())
-			.unwrap();
+		// A command that refuses straight away can end before it is written.
+		match child.stdin.take().unwrap().write_all(input.as_bytes()) {
+			Err(error) if error.kind() == std::io::ErrorKind::BrokenPipe => {}
+			written => written.unwrap(),
+		}
 		Ran::from(child.wait_with_output().unwrap())
 	}
 
