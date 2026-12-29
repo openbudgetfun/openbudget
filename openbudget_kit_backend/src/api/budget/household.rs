@@ -66,6 +66,7 @@ pub(in crate::api::budget) use settings::reporting_currency;
 pub(in crate::api) mod creators {
 	pub(in crate::api) use super::accounts::NewMoneyAccount;
 	pub(in crate::api) use super::accounts::create_in_transaction as create_account;
+	pub(in crate::api) use super::accounts::refresh_valuation;
 	pub(in crate::api) use super::catalogue::create_category_in as create_category;
 	pub(in crate::api) use super::catalogue::create_envelope_in as create_envelope;
 	pub(in crate::api) use super::catalogue::set_goal_in as set_goal;

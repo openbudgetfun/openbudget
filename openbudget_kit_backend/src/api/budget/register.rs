@@ -1,6 +1,7 @@
 //! The authenticated register. Discover ownership before acquiring a connection
 //! (SQLite may have only one), then recheck access inside the write transaction.
 mod catalogue;
+pub(in crate::api) mod feed;
 mod fx;
 mod parties;
 mod query;
@@ -17,6 +18,7 @@ use chrono::Days;
 use leptoskit_auth::Account as AuthAccount;
 use openbudget_db::Connection;
 use openbudget_db::Dialect;
+use openbudget_db::HISTORY;
 #[cfg(test)]
 use openbudget_db::FxRate;
 use openbudget_db::Read;

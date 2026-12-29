@@ -73,8 +73,16 @@ struct Facts {
 
 impl Facts {
 	fn cells(&self) -> usize {
-		let Totals { activity, allocations, flows } = &*self.totals;
-		let envelopes = activity.values().chain(allocations.values());
+		let Totals {
+			activity,
+			history,
+			allocations,
+			flows,
+		} = &*self.totals;
+		let envelopes = activity
+			.values()
+			.chain(history.values())
+			.chain(allocations.values());
 		1 + flows.len() + envelopes.map(|months| 1 + months.len()).sum::<usize>()
 	}
 }
@@ -216,6 +224,7 @@ impl Reader {
 				let stands = |month: &i32| !set.contains(month);
 				for (new, old) in [
 					(&mut totals.activity, &old.totals.activity),
+					(&mut totals.history, &old.totals.history),
 					(&mut totals.allocations, &old.totals.allocations),
 				] {
 					for (envelope, months) in old {

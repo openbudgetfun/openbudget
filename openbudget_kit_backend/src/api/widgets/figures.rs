@@ -583,7 +583,7 @@ impl<'a> Reader<'a> {
 		let plan = &month.summary.plan;
 		let (ready, income, assigned) = (
 			plan.ready_to_assign_minor,
-			plan.earned_minor(),
+			plan.received_minor(),
 			plan.allocated_minor,
 		);
 		let (available, overspent) = (plan.available_minor, month.summary.overspent_cash_minor);
@@ -832,9 +832,9 @@ impl<'a> Reader<'a> {
 				let spent = spent.get(&month.month).copied().unwrap_or(0);
 				json!({
 					"month": first_day(month.month).to_string(),
-					"income": self.amount(month.earned_minor()),
+					"income": self.amount(month.received_minor()),
 					"spent": self.amount(spent),
-					"kept": self.amount(month.earned_minor().saturating_sub(spent)),
+					"kept": self.amount(month.received_minor().saturating_sub(spent)),
 					"assigned": self.amount(month.allocated_minor),
 				})
 			})
@@ -852,11 +852,11 @@ impl<'a> Reader<'a> {
 		Ok(keys
 			.iter()
 			.zip(balances)
-			.map(|(key, balance)| {
+			.map(|(key, (balance, history))| {
 				json!({
 					"month": first_day(*key).to_string(),
 					"assigned": self.amount(balance.allocated_minor),
-					"spent": self.amount(balance.activity_minor.saturating_neg()),
+					"spent": self.amount(balance.activity_minor.saturating_add(history).saturating_neg()),
 					"available": self.amount(balance.available_minor),
 				})
 			})
