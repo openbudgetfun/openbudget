@@ -3,6 +3,53 @@
 The changes you will notice in the app, newest first. Developer notes live in
 [CHANGELOG.md](CHANGELOG.md).
 
+## [1.3.0](https://github.com/openbudgetfun/openbudget/releases/tag/v1.3.0) (2026-12-29)
+
+Grouped release for `openbudget`.
+
+### New
+
+#### Work out a sum as you type an amount
+
+_Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #613](https://github.com/openbudgetfun/openbudget/pull/613)
+
+Type a sum such as `1000+100` or `90*1.175` and OpenBudget works it out when you leave the field or press Enter, and shows what it comes to while you type. Start with `+` or `-` to change the amount already there. On a wide screen, small buttons and the up and down arrows change an amount by one, or by ten with Shift. On a phone, the keypad has `+`, `−`, `×` and `÷`.
+
+It works when you assign or move money on the Plan, reconcile an account, add something recurring, or type the first balance of a new account.
+
+#### Taxes asks where you pay tax
+
+_Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #620](https://github.com/openbudgetfun/openbudget/pull/620)
+
+OpenBudget used to guess your country from your browser's language, so an American English browser in London could show US taxes. Setting up a budget and Taxes now ask where you pay tax, and no country's dates, rates or figures show until you answer. You can also decide later.
+
+If you owe tax in more than one country, you can add each one and say how. OpenBudget works out your main country and tells you plainly which others it can't work out yet. If you had already saved a tax profile, your country carries over.
+
+A new budget's suggested currency now goes by your time zone instead of your browser's language.
+
+- **Link your bank while you set up a budget.** The second step of a new budget, "Your money today", offers "Link your bank" where bank linking covers your country. Your accounts come in with their balances and transactions, each in its own currency, and nothing you typed is lost on the way to your bank and back. Typing an account by hand and skipping the step still work, also after a link that was cancelled or failed.
+  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #619](https://github.com/openbudgetfun/openbudget/pull/619)
+
+### Fixed
+
+- **Money Guide opens on the web again.** Opening Money Guide in a browser froze OpenBudget: the guide stayed empty and nothing in the sidebar worked until you refreshed the page. It now opens, and you can leave it like any other page.
+  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #609](https://github.com/openbudgetfun/openbudget/pull/609)
+
+#### The Plan page scrolls as one page
+
+_Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #618](https://github.com/openbudgetfun/openbudget/pull/618)
+
+On the web, the month and Ready to assign now stay at the top of the Plan while everything under them, tips included, scrolls together. The column headings stay in view above your categories, and the wheel works wherever the pointer is on the page. In a very short window the top bar scrolls away too.
+
+The tick on a finished "Your first payday" step now shows in dark mode.
+
+On a computer, the highlight behind an Available amount no longer runs into the Activity beside it: each column makes room for its longest amount.
+
+- **Setting up a budget is clearer about currency.** Setup now asks for your main currency, which your totals show in, and lets your first account have a currency of its own. Each choice shows its symbol, such as GBP (£). Labels also sit further from their fields, so the outline around the field you are typing in no longer touches them.
+  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #610](https://github.com/openbudgetfun/openbudget/pull/610)
+- **Cards keep their drawn edge clear of what they hold.** On a tall card, such as the last step of setting up a budget, the drawn edge wobbled into the first words and through the button. It now stays at the rim however tall the card is, and the sign-in, sign-up and setup cards have more room above and below.
+  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #612](https://github.com/openbudgetfun/openbudget/pull/612)
+
 ## [1.2.1](https://github.com/openbudgetfun/openbudget/releases/tag/v1.2.1) (2026-12-28)
 
 Grouped release for `openbudget`.
