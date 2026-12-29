@@ -603,6 +603,17 @@ fn place(
 				.any(|f| f.account_id.as_deref() == Some(id) && f.connection_id.is_some())
 		})
 	};
+	if let Some(already) = &feed.already_updates {
+		let account = accounts
+			.iter()
+			.find(|account| account.id.as_ref() == Some(already))
+			.map_or(&feed.name, |account| &account.name);
+		return View()
+			.class("gap-1")
+			.child(calm::section_heading(&En.bank_place_already(&feed.name)))
+			.child(Text(En.bank_place_already_about(account)).class("text-base"))
+			.child(choice(En.bank_place_already_ok().into(), Ask::Ignore));
+	}
 	let mut card = View()
 		.class("gap-1")
 		.child(calm::section_heading(&En.bank_place_title(&feed.name)))

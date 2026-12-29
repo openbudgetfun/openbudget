@@ -29,7 +29,8 @@ struct Setup {
 	failed: bool,
 	client: String,
 	secret: String,
-	/// Whether to ask for a client though one is kept.
+	/// Whether to ask for a client though one is kept, or though someone
+	/// else's Monzo is connected.
 	other: bool,
 	busy: bool,
 	copied: bool,
@@ -555,6 +556,18 @@ fn done(
 				.child(Text(En.monzo_done_about()).class("text-base")),
 		)
 		.children(shared.problem.map(Alert));
+	if !connection.mine && state.offer.as_ref().is_some_and(|offer| offer.available) {
+		body = body.child(
+			View()
+				.class("gap-2")
+				.child(Text(En.monzo_theirs()).class("text-base"))
+				.child(
+					calm::action(En.monzo_own_too())
+						.class("self-start")
+						.on_press(move || setup.update(|state| state.other = true)),
+				),
+		);
+	}
 	if connection.partial && connection.mine {
 		body = body.child(
 			View()

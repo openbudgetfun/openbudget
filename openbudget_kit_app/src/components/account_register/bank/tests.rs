@@ -334,6 +334,65 @@ async fn the_person_says_where_a_bank_account_goes() {
 }
 
 #[tokio::test]
+async fn a_joint_account_someone_else_connected_is_not_offered_again() {
+	LocalSet::new()
+		.run_until(async {
+			let mut joint = feed(json!("working"));
+			(joint["accountId"], joint["state"]) = (Value::Null, json!("choose"));
+			(joint["name"], joint["alreadyUpdates"]) =
+				(json!("Monzo joint account"), json!("bank"));
+			let route = Accounts::new("home").with_sheet(CONNECT_MONZO);
+			let (mut tester, _, world) = open(route, vec![joint.clone()]).await;
+			world.borrow_mut().connection = Some(connection("linked", 12));
+			wait_for(&mut tester, &En.bank_place_already("Monzo joint account")).await;
+			tester
+				.find(&Finder::text(&*En.bank_place_already_about("Everyday")))
+				.unwrap();
+			absent(&tester, &button(En.bank_place_new()));
+			absent(&tester, &button(&En.bank_place_to("Everyday")));
+			press(&mut tester, &button(En.bank_place_already_ok())).await;
+			joint["state"] = json!("ignored");
+			world.borrow_mut().feeds = vec![joint];
+			wait_for_widget(&mut tester, &button(En.monzo_see_account())).await;
+			assert_eq!(asked(&world, "bankFeed/unlink"), [json!({"feedId":"feed"})]);
+			assert!(asked(&world, "bankFeed/open").is_empty());
+		})
+		.await;
+}
+
+#[tokio::test]
+async fn a_second_person_can_connect_their_own_monzo() {
+	LocalSet::new()
+		.run_until(async {
+			let route = Accounts::new("home").with_sheet(CONNECT_MONZO);
+			let (mut tester, _, world) = open(route, vec![feed(json!("working"))]).await;
+			let mut theirs = connection("linked", 12);
+			theirs["mine"] = json!(false);
+			world.borrow_mut().connection = Some(theirs);
+			wait_for(&mut tester, En.monzo_theirs()).await;
+			press(&mut tester, &button(En.monzo_own_too())).await;
+			wait_for(&mut tester, BACK).await;
+			tester
+				.enter_text(&Finder::label(En.monzo_client_id()), "oauth2client_example")
+				.unwrap();
+			tester
+				.enter_text(&Finder::label(En.monzo_secret()), "mnzconf.example")
+				.unwrap();
+			press(&mut tester, &button(En.monzo_open())).await;
+			tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+			assert_eq!(
+				asked(&world, "monzo/start"),
+				[json!({
+					"entityId":"home","clientId":"oauth2client_example","clientSecret":"mnzconf.example",
+					"accountId":null,"connectionId":null,
+				})],
+				"it is a connection of their own, not a change to the other"
+			);
+		})
+		.await;
+}
+
+#[tokio::test]
 async fn reconcile_updates_compares_and_finishes_in_one_press() {
 	LocalSet::new()
 		.run_until(async {

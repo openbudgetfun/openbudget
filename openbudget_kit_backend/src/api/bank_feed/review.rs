@@ -30,7 +30,12 @@ fn state_of(feed: &BankFeed) -> State {
 	}
 }
 
-fn wire(feed: BankFeed, to_review: i64, held: i64, connection: Option<&Connection>) -> Wire {
+fn wire(
+	feed: BankFeed,
+	(to_review, held): (i64, i64),
+	connection: Option<&Connection>,
+	already: Option<Id<Account>>,
+) -> Wire {
 	Wire {
 		state: state_of(&feed),
 		id: feed.id.to_string(),
@@ -50,6 +55,7 @@ fn wire(feed: BankFeed, to_review: i64, held: i64, connection: Option<&Connectio
 		link: connection.map(|c| c.health),
 		mine: connection.is_some_and(|c| c.mine),
 		last_read_at: connection.and_then(|c| c.read_at).map(iso),
+		already_updates: already.map(|id| id.to_string()),
 	}
 }
 
@@ -94,11 +100,16 @@ pub(super) async fn list(state: &BackendState, user: User, entity: Id<Entity>) -
 	let mut waits = waits(state, entity).await?;
 	Ok(json!(
 		feeds
-			.into_iter()
+			.iter()
 			.map(|feed| {
-				let (review, held) = waits.remove(&feed.id).unwrap_or_default();
+				let waits = waits.remove(&feed.id).unwrap_or_default();
 				let connection = feed.connection_id.and_then(|id| connections.get(&id));
-				wire(feed, review, held, connection)
+				wire(
+					feed.clone(),
+					waits,
+					connection,
+					links::already(&feeds, feed),
+				)
 			})
 			.collect::<Vec<_>>()
 	))
@@ -111,13 +122,18 @@ pub(super) async fn shown(state: &BackendState, user: User, id: Id<BankFeed>) ->
 		.first(&state.db)
 		.await?
 		.ok_or_else(|| ApiError::not_found("Bank account not found"))?;
-	let (review, held) = waits(state, feed.entity_id)
+	let all = BankFeed::query()
+		.filter(|f| f.entity_id.eq(feed.entity_id))
+		.all(&state.db)
+		.await?;
+	let already = links::already(&all, &feed);
+	let waits = waits(state, feed.entity_id)
 		.await?
 		.remove(&id)
 		.unwrap_or_default();
 	let connections = connections(state, user, feed.entity_id).await?;
 	let connection = feed.connection_id.and_then(|id| connections.get(&id));
-	Ok(json!(wire(feed, review, held, connection)))
+	Ok(json!(wire(feed, waits, connection, already)))
 }
 
 /// The bank transactions of `feed` that wait, each with the person's

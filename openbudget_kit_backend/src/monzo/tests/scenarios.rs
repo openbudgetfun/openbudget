@@ -1524,3 +1524,121 @@ pub(super) async fn one_press_updates_from_monzo_and_reconciles(h: Home) {
 		"ValidationException"
 	);
 }
+
+pub(super) async fn a_joint_account_two_people_see_is_added_once(h: Home) {
+	let joint = |id: &str, transactions: Vec<Value>| {
+		(
+			id.to_owned(),
+			fake::Account {
+				kind: if id == "acc_joint" {
+					"uk_retail_joint"
+				} else {
+					"uk_retail"
+				},
+				transactions,
+				..Default::default()
+			},
+		)
+	};
+	let shared = vec![paid("tx_joint", 2, 7_000, "Sam Example")];
+	h.monzo
+		.set(|bank| bank.accounts = vec![joint("acc_joint", shared.clone())]);
+	let mine = h.link(None).await;
+	let feed = h.feeds().await.remove(0);
+	let opened = h
+		.does("bankFeed", "open", json!({"feedId": feed["id"]}))
+		.await;
+	assert_eq!(
+		opened["alreadyUpdates"],
+		Value::Null,
+		"it is the one that does"
+	);
+	let account = opened["accountId"].as_str().unwrap().to_owned();
+	assert_eq!(h.balance(&account).await, 7_000);
+	let other = h.account(0, 1).await;
+	let personal = h.account(0, 1).await;
+
+	// The other person's Monzo has the same joint account, and one only
+	// they see. They name an account for theirs while linking.
+	let friend = person(&h.state, &h.friend).await;
+	NewEntityMember {
+		entity_id: h.entity,
+		user_id: friend.user,
+		role: "editor".into(),
+		invited_by_id: Some(h.me.user),
+	}
+	.insert(&h.state.db)
+	.await
+	.unwrap();
+	h.monzo.set(|bank| {
+		bank.accounts = vec![
+			joint("acc_joint", shared.clone()),
+			joint("acc_friend", vec![paid("tx_own", 1, -400, "Cafe")]),
+		];
+	});
+	let mut args = h.client();
+	args["accountId"] = json!(personal);
+	let started = h.ask_as(&friend, "start", args).await.unwrap();
+	let (state, code) = h.monzo.sign_in(started["url"].as_str().unwrap());
+	let done = h
+		.ask_as(&friend, "complete", json!({"state": state, "code": code}))
+		.await
+		.unwrap();
+	let theirs = parse_id::<MonzoConnection>(done["id"].as_str().unwrap(), "id").unwrap();
+	h.monzo.set(|bank| bank.approved = true);
+	assert_eq!(h.read(theirs).await, Read::Done);
+	let feeds = h.feeds().await;
+	let seen = |name: &str| {
+		feeds
+			.iter()
+			.find(|f| f["connectionId"] == json!(theirs) && f["name"] == name)
+			.unwrap()
+			.clone()
+	};
+	assert_eq!(
+		seen("Monzo")["accountId"],
+		json!(personal),
+		"only their own could be the one they named"
+	);
+	let again = seen("Monzo joint account");
+	assert_eq!(
+		(&again["state"], &again["alreadyUpdates"]),
+		(&json!("choose"), &json!(account))
+	);
+
+	// Whatever an app asks for, it is not added twice.
+	for (method, args) in [
+		("open", json!({"feedId": again["id"]})),
+		("attach", json!({"feedId": again["id"], "accountId": other})),
+		(
+			"attach",
+			json!({"feedId": again["id"], "accountId": account}),
+		),
+	] {
+		let error = h
+			.route(&friend, "bankFeed", method, args)
+			.await
+			.unwrap_err();
+		assert_eq!(error.code, "ValidationException", "{method}");
+	}
+	assert!(h.rows(&other).await.is_empty());
+	assert_eq!(h.balance(&account).await, 7_000);
+
+	// Once the first is disconnected, the other can take over from it.
+	h.ok("disconnect", json!({"connectionId": mine})).await;
+	assert!(
+		h.feeds()
+			.await
+			.iter()
+			.all(|f| f["alreadyUpdates"].is_null())
+	);
+	h.route(
+		&friend,
+		"bankFeed",
+		"attach",
+		json!({"feedId": again["id"], "accountId": account}),
+	)
+	.await
+	.unwrap();
+	assert_eq!(h.balance(&account).await, 7_000);
+}

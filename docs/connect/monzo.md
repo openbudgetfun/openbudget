@@ -65,7 +65,7 @@ Approve soon after you are asked: Monzo shares your older transactions only for 
 - **OpenBudget says the sign-in could not be finished.** Start again from the form. If the secret was copied wrongly, choose “Use a different client” and enter both again.
 - **Monzo does not accept the address.** The redirect address in your client has to be exactly the one OpenBudget shows, with nothing before or after it.
 - **OpenBudget says “Reconnect Monzo”.** Monzo asks for your approval again from time to time. Choose it and approve. Everything already there stays, and it carries on where it left off.
-- **The secret was shared by mistake.** Make a new client, choose “Use a different client” in OpenBudget, and use the new one.
+- **You want to use a different client while Monzo is connected**, such as when the secret was shared by mistake. Open the account in OpenBudget and choose “Disconnect”. Then make a new client at Monzo and connect again with that one. Everything already brought in stays.
 
 ## If you are helping someone else
 

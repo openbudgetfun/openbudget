@@ -62,6 +62,11 @@ pub struct BankFeed {
 	/// When the bank was last read.
 	#[serde(default)]
 	pub last_read_at: Option<String>,
+	/// The account this same bank account already updates, seen through
+	/// someone else's connection. It cannot be added again: its money would
+	/// count twice.
+	#[serde(default)]
+	pub already_updates: Option<String>,
 }
 
 /// How the connection behind a bank account is doing.

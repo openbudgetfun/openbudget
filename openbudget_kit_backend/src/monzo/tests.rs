@@ -67,6 +67,7 @@ macro_rules! every_scenario {
 			a_server_with_the_wrong_key_rests_between_tries,
 			the_schedule_reads_what_is_due,
 			one_press_updates_from_monzo_and_reconciles,
+			a_joint_account_two_people_see_is_added_once,
 		);
 	};
 }
