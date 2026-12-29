@@ -425,11 +425,9 @@ async fn a_foreign_entry_can_be_saved_at_a_typed_rate() {
 			// Asking for it puts the amount's keypad away, so it is in view.
 			assert!(tester.query(&Finder::test_id("register-keypad")).unwrap().is_none());
 			enter(&mut tester, "Exchange rate", "0");
-			appeared(
-				&mut tester,
-				&Finder::text("Enter a positive rate, for example 0.79"),
-			)
-			.await;
+			// Said beside the rate, and as why Save waits, both now in view.
+			let invalid = Finder::text("Enter a positive rate, for example 0.79");
+			assert_eq!(tester.find_all(&invalid).len(), 2);
 			enter(&mut tester, "Exchange rate", "0.79");
 			appeared(
 				&mut tester,
