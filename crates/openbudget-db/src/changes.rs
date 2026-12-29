@@ -160,6 +160,10 @@ pub const EXEMPT: &[(&str, &str)] = &[
 	("budget_month_change", "the notes of which months moved"),
 	("budget_revision", "the counters themselves"),
 	("dashboard", "private to the person who arranged it"),
+	(
+		"monzo_connection",
+		"changes on every read; the accounts and entries it brings are noted by their own tables",
+	),
 	("widget", "private to the person who keeps it, and it holds no figures"),
 	("widget_edit", "a question to one person; what they confirm is noted by the table it changes"),
 	("widget_revision", "how a private widget was before a change"),
