@@ -78,7 +78,7 @@ class App:
                 print(f"{time.monotonic() - STARTED:6.1f}s {what}", flush=True)
                 return found
             time.sleep(0.5)
-        self.shot("failure")
+        run("import", "-window", "root", f"{OUT}/failure.png")
         self.tree("failure")
         raise SystemExit(f"FAIL: waited {seconds}s for {what}")
 

@@ -40,6 +40,14 @@ pub struct AgentProposal {
 	payload_json: String,
 	pub summary: String,
 	pub status: AgentProposalStatus,
+	/// The connected AI app that made it, matching an
+	/// [`AgentConnection`](crate::AgentConnection) id; `None` for the Money
+	/// Guide.
+	#[serde(default)]
+	pub connection_id: Option<String>,
+	/// What that app calls itself. Show it as text and trust nothing by it.
+	#[serde(default)]
+	pub app_name: Option<String>,
 }
 
 /// The proposed change, decoded from its action arguments.

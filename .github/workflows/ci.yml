@@ -53,8 +53,10 @@ jobs:
         run: |
           # OpenBudget's only web address is openbudget.fun. The same name under
           # .app is not ours, so nothing may link to it, call it or trust it. The package id com.openbudget.app is not an address, and
-          # release history keeps what it said.
-          if git grep -niIP '(?<!\bcom\.)\bopenbudget\.app\b' -- \
+          # release history keeps what it said. Nor is the Mac app's own folder, when
+          # it is spelled exactly so and stands in a path: after a single slash, or
+          # before /Contents/.
+          if git grep -niIP '(?<!\bcom\.)(?!(?<=[^/]/)(?-i:OpenBudget\.app)\b)(?!(?<!//)(?-i:OpenBudget\.app)/Contents/)\bopenbudget\.app\b' -- \
             ':(top,exclude,literal)CHANGELOG.md' \
             ':(top,exclude,literal)WHATS_NEW.md' \
             ':(top,exclude)docs/release-notes' \
@@ -307,6 +309,8 @@ jobs:
             -p openbudget-api \
             -p openbudget-core \
             -p openbudget-db \
+            -p openbudget-desktop-host \
+            -p openbudget-terminal-setup \
             -p openbudget_kit_shared \
             -p openbudget_kit_app
 
