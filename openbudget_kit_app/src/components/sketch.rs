@@ -555,8 +555,8 @@ mod tests {
 	/// the card holds is the content's first child.
 	fn drawn(card: impl Fn() -> Element + 'static, width: f32) -> Drawn {
 		use leptoskit::native::Frame;
-		use leptoskit::native::PathCommand;
-		use leptoskit::native::Point;
+		use leptoskit::native::vector::PathCommand;
+		use leptoskit::native::vector::Point;
 		use leptoskit_testing::WidgetTester;
 
 		let tester = WidgetTester::new(card, width, 900.0).unwrap();
