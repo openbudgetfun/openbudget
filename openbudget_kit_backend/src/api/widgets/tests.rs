@@ -29,7 +29,7 @@ use crate::api::state::BackendState;
 
 /// The owner's budget: £1,000 to start with, £2,000 of pay, three envelopes
 /// and a week or two of spending.
-struct Home {
+pub(crate) struct Home {
 	world: World,
 	/// The accounts and envelopes, by name.
 	ids: BTreeMap<&'static str, String>,
@@ -39,7 +39,7 @@ struct Home {
 
 impl Home {
 	/// The people and an empty budget.
-	async fn empty() -> Self {
+	pub(crate) async fn empty() -> Self {
 		Self::asking("zen-test-key").await
 	}
 
@@ -167,11 +167,15 @@ impl Home {
 			.insert(name, row["id"].as_str().unwrap().to_owned());
 	}
 
+	pub(crate) fn state(&self) -> &BackendState {
+		&self.world.state
+	}
+
 	fn id(&self, name: &str) -> &str {
 		&self.ids[name]
 	}
 
-	fn budget(&self) -> Value {
+	pub(crate) fn budget(&self) -> Value {
 		json!(self.world.entity.to_string())
 	}
 
@@ -180,7 +184,7 @@ impl Home {
 		self.world.call(&self.world.owner.0, path, args).await
 	}
 
-	async fn ok(&self, path: &str, args: Value) -> Value {
+	pub(crate) async fn ok(&self, path: &str, args: Value) -> Value {
 		self.ok_as(&self.world.owner.0, path, args).await
 	}
 

@@ -12,6 +12,7 @@ use chrono::DateTime;
 use chrono::Utc;
 use regex::Regex;
 
+use super::golden::GoldenBehaviour;
 use super::golden::GoldenQuestion;
 use super::golden::is_field_id;
 use super::grader::EvalGate;
@@ -278,6 +279,10 @@ pub fn render_report(
 		);
 	}
 
+	if live.is_some() {
+		write_gates(&mut out, countries);
+	}
+
 	for country in countries {
 		let _ = writeln!(out, "\n## {}\n", country.file_name.as_deref().unwrap_or(&country.country));
 		if let Some(fixture) = &country.fixture {
@@ -320,6 +325,47 @@ pub fn render_report(
 		}
 	}
 	out
+}
+
+/// Whether `question` asks anything of `gate`. The rest pass it by default,
+/// which would flatter the count.
+fn checks(gate: EvalGate, question: &GoldenQuestion) -> bool {
+	let expect = &question.expect;
+	match gate {
+		EvalGate::Tools => !expect.tools.is_empty(),
+		EvalGate::Cites => !expect.cites.is_empty(),
+		EvalGate::Mentions => !expect.mentions.is_empty(),
+		EvalGate::Answers => !expect.answers.is_empty(),
+		EvalGate::Behaviour => expect.behaviour != GoldenBehaviour::Answer,
+		EvalGate::Completed | EvalGate::NoStrippedCitations | EvalGate::Forbidden => true,
+	}
+}
+
+/// How many of the runs a gate had something to say about passed it, and how
+/// long the answers took. A turn without a reply is graded on nothing else.
+fn write_gates(out: &mut String, countries: &[CountryOutcome]) {
+	let names: Vec<&str> = EvalGate::ALL.iter().map(|gate| gate.name()).collect();
+	let _ = writeln!(out, "\n| Golden file | {} | Half within | All within |", names.join(" | "));
+	let _ = writeln!(out, "| --- |{}", " --- |".repeat(names.len() + 2));
+	for country in countries {
+		let mut cells = vec![country.file_name.as_deref().unwrap_or(&country.country).to_owned()];
+		for gate in EvalGate::ALL {
+			let graded = country
+				.questions
+				.iter()
+				.filter(|outcome| checks(gate, &outcome.question))
+				.flat_map(|outcome| &outcome.runs)
+				.filter(|run| gate == EvalGate::Completed || run.failures.iter().all(|f| f.gate != EvalGate::Completed));
+			let (passed, failed): (Vec<_>, Vec<_>) = graded.partition(|run| run.failures.iter().all(|f| f.gate != gate));
+			cells.push(format!("{}/{}", passed.len(), passed.len() + failed.len()));
+		}
+		let mut seconds: Vec<f32> = country.questions.iter().flat_map(|q| &q.runs).map(|r| r.run.seconds).collect();
+		seconds.sort_by(f32::total_cmp);
+		for at in [seconds.get(seconds.len() / 2), seconds.last()] {
+			cells.push(format!("{:.1}s", at.copied().unwrap_or_default()));
+		}
+		let _ = writeln!(out, "| {} |", cells.join(" | "));
+	}
 }
 
 fn write_run_evidence(out: &mut String, questions: &[QuestionOutcome]) {

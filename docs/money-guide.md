@@ -451,6 +451,24 @@ Grading is deterministic, so a run is cheap and repeatable. There is no LLM judg
   - `qualify` passes when the reply says "secondary", "unverified" or "announced", or the localised equivalent;
   - `answer` passes when every other check passes.
 
+### 8.3 Asking the real model
+
+CI replays recorded turns. To see how the built-in model does today, ask it the golden questions in [`tests/eval/golden/`](../openbudget_kit_backend/src/api/guide/tests/eval/golden/) through the real prompt, tools and transport. All of them cost well under a dollar, on made-up entities:
+
+```bash
+OPENCODE_ZEN_API_KEY=… cargo test -p openbudget_kit_backend --lib \
+  api::guide::tests::eval::live -- --ignored --nocapture
+```
+
+| Variable                                        | What it does                                     |
+| ----------------------------------------------- | ------------------------------------------------ |
+| `OPENBUDGET_EVAL_ONLY=gb-fines-01,universal-05` | Asks those questions alone.                      |
+| `OPENBUDGET_EVAL_RUNS=3`                        | Asks each three times, as the pass rule expects. |
+| `OPENBUDGET_EVAL_MAX_USD=1`                     | Stops at a dollar. It is two unless this is set. |
+| `OPENBUDGET_EVAL_REVISION=abc123`               | Names the commit in the report.                  |
+
+Six questions are asked at once. It stops when the provider refuses the account or fails three times in a row, and fails when a country is below the thresholds. `target/guide-live/` gets a report of gates, tokens and costs without a word of conversation, and a text file with every question and reply. Read the replies before believing a failed gate: the grader looks for exact words. Results belong in the pull request, not in the repository.
+
 ## 11. Risks and open questions
 
 ### Risks

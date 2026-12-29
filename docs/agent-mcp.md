@@ -245,6 +245,19 @@ Every tool checks ownership from the connection owner's user id, so a
 connection can only reach its owner's data. Tool results and credentials are
 never logged.
 
+## Asking a real model to use the tools
+
+`mcp::tests::live` gives OpenCode an access token and has it do the things in [`tasks.yaml`](../openbudget_kit_backend/src/mcp/tests/live/tasks.yaml): read, suggest, change, and hold back. It needs `opencode` on the `PATH` and is run by hand:
+
+```bash
+OPENCODE_ZEN_API_KEY=… cargo test -p openbudget_kit_backend --lib \
+  mcp::tests::live -- --ignored --nocapture
+```
+
+Each task gets a made-up household on a server of its own on 127.0.0.1, and an OpenCode with a fresh home in `/tmp`, OpenBudget as its only MCP server and none of its own tools. It is graded on the calls the server saw, every row that changed and the figures in the reply. `target/mcp-live/` gets the counts, then each task with its calls, changes and replies.
+
+It asks the Money guide's own model on the service the app uses, `opencode/deepseek-v4.1-flash`, and stops at two dollars. `OPENBUDGET_EVAL_ONLY`, `OPENBUDGET_EVAL_RUNS` and `OPENBUDGET_EVAL_MAX_USD` work as in [money-guide.md](money-guide.md#83-asking-the-real-model).
+
 ## Views: charts, figures and what-ifs in the chat
 
 An AI app can show the person an interface instead of only text: headline
