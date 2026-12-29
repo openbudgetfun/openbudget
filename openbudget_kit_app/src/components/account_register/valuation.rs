@@ -240,7 +240,7 @@ pub(super) fn overview(ctx: &Context, accounts: &[Account]) -> Option<Element> {
 						.child(group);
 				}
 			}
-			crate::components::sketch::sticker(
+			crate::components::sketch::long_sticker(
 				crate::theme::SKY,
 				74,
 				card.class("px-4 py-3"),

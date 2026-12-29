@@ -129,13 +129,45 @@ pub struct Notice {
 	pub updated_at: Timestamp,
 }
 
-/// Per-entity saved tax profile answers JSON.
-#[table(name = "tax_profile")]
+/// A country a budget pays tax in, and how. The main one is the budget's own
+/// `country_code`; a budget with none has not said yet.
+///
+/// A row is one stay in a country's tax system, so someone who leaves a
+/// country, or stops living there but still owes tax on a house in it, can
+/// have two. What belongs to the country rather than the stay (its tax
+/// profile, a year's report) goes by budget and country code.
+#[table(name = "tax_country", index(entity_id, country_code))]
+#[derive(Clone)]
+pub struct TaxCountry {
+	pub id: Id<Self>,
+	#[db(on_delete = cascade)]
+	pub entity_id: Id<Entity>,
+	/// ISO 3166-1 alpha-2.
+	pub country_code: String,
+	/// `resident`, or `liable` for tax owed without being resident; `None`
+	/// until asked. The person says which: it is never worked out.
+	pub basis: Option<String>,
+	/// The first day it applies, at UTC midnight; `None` for as long as the
+	/// budget goes back.
+	pub starts_on: Option<Timestamp>,
+	/// The last day it applies, at UTC midnight; `None` while it still does.
+	pub ends_on: Option<Timestamp>,
+	#[db(created_at)]
+	pub created_at: Timestamp,
+	#[db(updated_at)]
+	pub updated_at: Timestamp,
+}
+
+/// A budget's saved tax profile answers for one country, as JSON.
+#[table(name = "tax_profile", unique(entity_id, country_code))]
 #[derive(Clone)]
 pub struct TaxProfile {
 	pub id: Id<Self>,
-	#[db(unique, on_delete = cascade)]
+	#[db(on_delete = cascade)]
 	pub entity_id: Id<Entity>,
+	/// The country the answers are for. `None` only for a row an earlier
+	/// release wrote: it is for the budget's own country.
+	pub country_code: Option<String>,
 	pub profile_json: String,
 	#[db(created_at)]
 	pub created_at: Timestamp,

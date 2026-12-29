@@ -15,6 +15,7 @@ pub mod reports;
 
 pub use household::post_due_for_every_entity;
 pub(in crate::api) use household::creators as household_writes;
+pub(in crate::api) use household::tax_countries;
 pub(crate) use household::create_account as create_household_account;
 pub(crate) use household::call as household_call;
 pub(crate) use household::list_entities;
@@ -80,6 +81,9 @@ pub struct EntityWire {
 	pub name: String,
 	pub kind: String,
 	pub country_code: String,
+	/// The main country the budget pays tax in; `None` until someone has
+	/// said, when `country_code` is only where it was set up.
+	pub tax_country_code: Option<String>,
 	pub base_currency_code: String,
 	pub time_zone: String,
 	pub accounting_mode: String,
@@ -264,6 +268,7 @@ pub fn entity_json(e: &Entity) -> EntityWire {
 		name: e.name.clone(),
 		kind: e.kind.clone(),
 		country_code: e.country_code.clone(),
+		tax_country_code: e.tax_country().map(str::to_owned),
 		base_currency_code: e.base_currency_code.clone(),
 		time_zone: e.time_zone.clone(),
 		accounting_mode: e.accounting_mode.clone(),

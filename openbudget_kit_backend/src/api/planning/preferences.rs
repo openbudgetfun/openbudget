@@ -65,7 +65,7 @@ fn income(e: &Entity, rows: &[LifePreference]) -> Value {
 		if uk && !i["ukEarnings"].is_null() {
 			i["earnings"] = i["ukEarnings"].take()
 		}
-		i["taxNote"] = if uk {
+		i["taxNote"] = if tax_country(e) == "GB" {
 			i["ukTaxNote"].take()
 		} else {
 			Value::Null

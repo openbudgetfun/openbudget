@@ -29,6 +29,7 @@ use leptoskit::server::axum::middleware::from_fn;
 use leptoskit::server::axum::response::Html;
 use leptoskit::server::axum::response::IntoResponse;
 use leptoskit::server::axum::response::Response;
+use leptoskit::server::axum::routing::any;
 use leptoskit::server::axum::routing::get;
 use leptoskit::server::normalize_axum_path;
 use leptoskit::server::render_app_async_with_parts;
@@ -515,6 +516,12 @@ fn app_router(config: &SiteConfig, readiness: &Readiness, backend: Router) -> Ro
 	// here, so they answer unauthenticated GET requests as plain server HTML.
 	for (path, page) in store_pages::ROUTES {
 		app = app.route(path, get(move || async move { store_page_response(page) }));
+	}
+
+	// Machines ask for these, and the app's own page would pass for an answer:
+	// Android and Apple read a 200 as the file that verifies our links.
+	for path in ["/.well-known", "/.well-known/", "/.well-known/{*path}"] {
+		app = app.route(path, any(|| async { StatusCode::NOT_FOUND }));
 	}
 
 	for pattern in routes::axum_route_list() {
@@ -1288,7 +1295,7 @@ mod tests {
 				"{path}"
 			);
 			assert!(!body.contains("<script"), "{path}");
-			assert!(!body.contains("support@openbudget.app"), "{path}");
+			assert!(!body.contains("@openbudget."), "{path}");
 			for expected in [
 				"support@kickjump.co",
 				"href=\"mailto:support@kickjump.co\"",
@@ -1412,6 +1419,35 @@ mod tests {
 				"delete account still says {obsolete:?}"
 			);
 		}
+		server.abort();
+	}
+
+	#[tokio::test]
+	async fn unknown_well_known_paths_are_not_found_and_known_ones_still_answer() {
+		let backend = Router::new().route(
+			"/.well-known/oauth-protected-resource/{*resource}",
+			get(|| async { "known" }),
+		);
+		let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+		let address = listener.local_addr().unwrap();
+		let server = tokio::spawn(async move {
+			let app = app_router(&SiteConfig::default(), &Readiness::new(), backend);
+			let _ = leptoskit::server::axum::serve(listener, app).into_future().await;
+		});
+		for path in [
+			"/.well-known",
+			"/.well-known/",
+			"/.well-known/assetlinks.json",
+			"/.well-known/apple-app-site-association",
+			"/.well-known/anything/else",
+		] {
+			let (head, body) = get_page(address, path).await;
+			assert!(head.starts_with("HTTP/1.1 404"), "{path}: {head}");
+			assert!(body.is_empty(), "{path}");
+		}
+		let (head, body) = get_page(address, "/.well-known/oauth-protected-resource/mcp").await;
+		assert!(head.starts_with("HTTP/1.1 200"), "{head}");
+		assert_eq!(body, "known");
 		server.abort();
 	}
 

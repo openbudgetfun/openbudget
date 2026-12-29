@@ -54,7 +54,8 @@ mod tests {
 		let mut links = from_args(args(&[
 			"--flag",
 			"openbudget://join?invite=abc",
-			"https://app.openbudget.app/join?invite=web",
+			"https://openbudget.fun/join?invite=web",
+			concat!("https://app.openbudget", ".app/join?invite=web"),
 			"C:\\Users\\me\\statement.csv",
 			"javascript:alert(1)",
 			"openbudget://connect?request=req\u{0}",
