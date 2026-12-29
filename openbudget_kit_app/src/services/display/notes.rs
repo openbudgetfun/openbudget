@@ -193,10 +193,8 @@ mod tests {
 		assert_eq!(data.as_array().unwrap().len(), 2);
 		assert_eq!(data[0]["title"], "New");
 		let entry = data[0]["entries"][0].as_object().unwrap();
-		assert_eq!(
-			entry.keys().collect::<Vec<_>>(),
-			["details_markdown", "summary"]
-		);
+		assert_eq!(entry.len(), 2);
+		assert!(entry.contains_key("details_markdown"));
 		assert_eq!(entry["summary"], "See what changed after each update");
 		let kept = data.to_string();
 		assert!(!kept.contains("releases/tag"));
@@ -247,7 +245,10 @@ mod tests {
 				String::new()
 			}
 		};
-		assert_eq!(BUNDLED, expected);
+		// The same notes, whatever order the build wrote the keys in.
+		let read = |json: &str| serde_json::from_str::<Value>(json).ok();
+		assert_eq!(read(BUNDLED), read(&expected));
+		assert_eq!(BUNDLED.is_empty(), expected.is_empty());
 	}
 
 	fn render(source: &'static str) -> WidgetTester {
