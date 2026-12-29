@@ -230,7 +230,7 @@ fn step(number: usize, title: &str, parts: impl IntoIterator<Item = Element>) ->
 		.child(
 			View()
 				.aria_hidden(true)
-				.class("size-8 shrink-0 items-center justify-center rounded-full")
+				.class("size-8 shrink-0 items-center justify-center rounded-[16px]")
 				.class(leptoskit_skribble::ink::tone_class("bg", fill))
 				.child(
 					Text(number.to_string())

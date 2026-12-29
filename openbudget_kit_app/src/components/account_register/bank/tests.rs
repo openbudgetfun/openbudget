@@ -148,6 +148,11 @@ async fn open(route: impl Into<Route>, feeds: Vec<Value>) -> (WidgetTester, Navi
 	(tester, navigation, world)
 }
 
+/// Room for every step at once: only what is on screen can be found.
+fn unroll(tester: &mut WidgetTester) {
+	resize(tester, 390.0, 2_600.0);
+}
+
 fn account() -> Accounts {
 	Accounts::for_account("home", Some("bank".into()))
 }
@@ -241,6 +246,7 @@ async fn connecting_monzo_moves_on_by_itself() {
 			TEST_OPENED.with_borrow_mut(|opened| *opened = Some(Vec::new()));
 			let (mut tester, navigation, world) =
 				open(account().with_sheet(CONNECT_MONZO), Vec::new()).await;
+			unroll(&mut tester);
 			wait_for(&mut tester, BACK).await;
 			press(&mut tester, &button(En.monzo_open())).await;
 			wait_for(&mut tester, En.monzo_missing()).await;
@@ -366,6 +372,7 @@ async fn a_second_person_can_connect_their_own_monzo() {
 		.run_until(async {
 			let route = Accounts::new("home").with_sheet(CONNECT_MONZO);
 			let (mut tester, _, world) = open(route, vec![feed(json!("working"))]).await;
+			unroll(&mut tester);
 			let mut theirs = connection("linked", 12);
 			theirs["mine"] = json!(false);
 			world.borrow_mut().connection = Some(theirs);
@@ -536,6 +543,7 @@ async fn the_steps_have_an_address_of_their_own() {
 		.run_until(async {
 			// The person's only budget opens at once.
 			let (mut tester, navigation, _) = open(ConnectMonzo::default(), Vec::new()).await;
+			unroll(&mut tester);
 			wait_for(&mut tester, En.monzo_free()).await;
 			assert_eq!(
 				navigation.current(),
