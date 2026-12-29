@@ -7,6 +7,7 @@
 //! - Privacy mode sealed enclave relay (`private_ai`)
 //! - Paid plans and entitlements across billing rails (`billing`)
 //! - Linked bank accounts (`plaid`)
+//! - Banks reached through a pasted setup token (`simplefin`)
 //! - Read-only blockchain wallets (`wallets`)
 
 #![forbid(unsafe_code)]
@@ -22,6 +23,7 @@ mod provider_body;
 mod private_ai;
 mod reader;
 pub mod secret_box;
+pub mod simplefin;
 pub mod wallets;
 
 pub use api::state::BackendState;
