@@ -222,7 +222,7 @@ fn initialized() -> Value {
 	};
 	json!({
 		"protocolVersion": PROTOCOL_VERSION,
-		"hostInfo": { "name": "OpenBudget", "version": env!("CARGO_PKG_VERSION") },
+		"hostInfo": { "name": "OpenBudget", "version": crate::VERSION },
 		"hostCapabilities": {
 			"serverTools": {},
 		},
