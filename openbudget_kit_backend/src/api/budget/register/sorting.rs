@@ -7,9 +7,17 @@
 //! asking says so in `filing`, which is what makes it possible to take back.
 //!
 //! Only a plain payment is ever filed: one uncoded line, money out of an
-//! on-budget account, not a transfer, not split, not reconciled and not in a
-//! closed or booked period. The number of reads never depends on how many
-//! payments there are.
+//! on-budget account, not a transfer, not split and not in a closed or booked
+//! period. The number of reads never depends on how many payments there are.
+//!
+//! A reconciled payment is the one exception to the register's rule that it
+//! unlocks before its lines change. Reconciling says the amount and the day
+//! agree with the bank, and nothing about which envelope paid, so a person who
+//! reconciles a year of payments can still sort them. The exception is no
+//! wider than that: only `envelope_id` and `filing` are written, only on a
+//! line with no envelope or to take back one filed without asking. The
+//! amount, the day, the payee and the reconciled mark are not touched, and
+//! changing an envelope the person chose still needs an unlock.
 
 use super::feed::CHUNK;
 use super::parties::Env;
@@ -64,7 +72,7 @@ impl Whom {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Held {
 	No,
-	/// Reconciled, in a closed period, or booked.
+	/// In a closed period, or booked.
 	Locked,
 	/// Split, coded to the books, or not an ordinary payment.
 	Other,
@@ -260,7 +268,7 @@ impl Register {
 			 CASE WHEN t.kind NOT IN ('standard','history') OR l.amount_minor<>t.amount_minor \
 			 OR l.ledger_account_id IS NOT NULL OR EXISTS (SELECT 1 FROM transaction_line o \
 			 WHERE o.transaction_id=t.id AND o.id<>l.id) THEN 2 \
-			 WHEN t.status='reconciled' OR EXISTS (SELECT 1 FROM ledger_period_lock c \
+			 WHEN EXISTS (SELECT 1 FROM ledger_period_lock c \
 			 WHERE c.entity_id=t.entity_id AND c.lock_date>=t.date) \
 			 OR (t.external_id IS NOT NULL AND EXISTS (SELECT 1 FROM journal j \
 			 WHERE j.source_transaction_id=t.id AND j.entity_id=t.entity_id \
@@ -430,7 +438,8 @@ impl Register {
 	}
 
 	/// Puts `payments`, which this register just read as free to change, in
-	/// `envelope`, or takes them out of theirs. A budget that keeps books
+	/// `envelope`, or takes them out of theirs. Nothing else about them
+	/// changes, which is why a reconciled one may be among them. A budget that keeps books
 	/// records each one, as for any edit.
 	async fn put(
 		&mut self,

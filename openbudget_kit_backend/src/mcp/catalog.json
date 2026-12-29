@@ -1890,7 +1890,7 @@
     {
       "name": "list_unsorted",
       "title": "List payments to sort",
-      "description": "List the payments with no envelope across every account of a budget, grouped by payee, the most first. Each group has its count, its total per account currency, up to three of its payments and, when there is something to go on, a suggested envelope with the reason. Payments from before an account's opening balance are included: sorting them changes no balance and no plan. Reconciled and split payments are only counted.",
+      "description": "List the payments with no envelope across every account of a budget, grouped by payee, the most first. Each group has its count, its total per account currency, up to three of its payments and, when there is something to go on, a suggested envelope with the reason. Payments from before an account's opening balance are included: sorting them changes no balance and no plan. Payments in a closed period and split ones are only counted.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -2447,7 +2447,7 @@
     {
       "name": "file_payments",
       "title": "File payments",
-      "description": "Put one payee's payments from list_unsorted in an envelope. Payments that already have one, and split, transferred, reconciled or locked ones, stay as they are.",
+      "description": "Put one payee's payments from list_unsorted in an envelope. Payments that already have one, and split, transferred or locked ones, stay as they are. A reconciled payment can be filed: its amount, date and reconciled mark do not change.",
       "inputSchema": {
         "type": "object",
         "properties": {

@@ -89,7 +89,9 @@ async fn two_thousand_payments_take_as_many_reads_as_one() {
 async fn a_budget_that_keeps_books_records_each_payment_it_files() {
 	let f = Fixture::new().await;
 	let p = f.payee("Shop").await;
-	let shop = tid(&f.add(paid(f.a, &p, -100)).await);
+	let shop = tid(&f
+		.add(with(paid(f.a, &p, -100), json!({"status":"reconciled"})))
+		.await);
 	f.ledger().await;
 	f.state.invalidate_entity(f.k);
 	f.events();
@@ -106,6 +108,7 @@ async fn a_budget_that_keeps_books_records_each_payment_it_files() {
 	assert!(audits[0].payload_json.contains("\"envelopeId\":null"));
 	let row = f.get(shop).await;
 	assert_eq!(row["transaction"]["revision"], 1);
+	assert_eq!(row["transaction"]["status"], "reconciled");
 	assert_eq!(row["lines"][0]["envelopeId"], json!(f.env));
 	assert!(f.events().contains(&Change(f.k, Some(f.a), Some(202_603))));
 	f.check().await;

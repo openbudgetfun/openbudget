@@ -475,15 +475,15 @@ pub(super) async fn what_was_filed_can_be_taken_back(b: Book) {
 	assert_eq!(b.place(&made[3]).await, theirs(&fun));
 }
 
-/// Reconciled and closed payments, splits, transfers and income stay as they
-/// are, whoever asks.
+/// Payments in a closed period, splits, transfers and income stay as they are,
+/// whoever asks.
 pub(super) async fn what_is_settled_some_other_way_is_never_filed(b: Book) {
 	let account = b.account("Everyday", Some((900_000, 200))).await;
 	let savings = b.account("Savings", Some((0, 200))).await;
 	let food = b.envelope("Groceries").await;
 	b.usual(&account, "TESCO", &food).await;
 	let payee = b.payee_id("TESCO").await;
-	let reconciled = b.paid(&account, 60, -1_000, "TESCO", None).await;
+	let closed = b.paid(&account, 60, -1_000, "TESCO", None).await;
 	let income = b.paid(&account, 5, 1_000, "TESCO", None).await;
 	let free = b.paid(&account, 4, -1_000, "TESCO", None).await;
 	b.ok(
@@ -502,12 +502,14 @@ pub(super) async fn what_is_settled_some_other_way_is_never_filed(b: Book) {
 			"fromAmountMinor": 1_000, "payeeId": payee}}),
 	)
 	.await;
-	Transaction::update()
-		.filter(|t| t.id.eq(parse_id::<Transaction>(&reconciled, "id").unwrap()))
-		.set(|t| t.status, "reconciled".to_owned())
-		.run(&b.state.db)
-		.await
-		.unwrap();
+	let mut lock = openbudget_db::NewLedgerPeriodLock {
+		entity_id: b.entity,
+		lock_date: b.day(60),
+		set_by: b.user,
+	}
+	.insert(&b.state.db)
+	.await
+	.unwrap();
 	let list = b.unsorted().await;
 	assert_eq!(
 		(
@@ -525,20 +527,14 @@ pub(super) async fn what_is_settled_some_other_way_is_never_filed(b: Book) {
 		(&json!(1), &json!(1))
 	);
 	assert_eq!(b.place(&free).await, theirs(&food));
-	assert_eq!(b.place(&reconciled).await, NOWHERE);
+	assert_eq!(b.place(&closed).await, NOWHERE);
 	assert_eq!(b.place(&income).await, NOWHERE);
 
-	// A filed payment that is reconciled afterwards is not taken back.
+	// A filed payment whose period closes afterwards is not taken back.
 	let later = b.paid(&account, 1, -1_000, "TESCO", None).await;
 	assert_eq!(b.sorting("fileKnown", json!({})).await["filedCount"], 1);
-	openbudget_db::NewLedgerPeriodLock {
-		entity_id: b.entity,
-		lock_date: b.day(1),
-		set_by: b.user,
-	}
-	.insert(&b.state.db)
-	.await
-	.unwrap();
+	lock.lock_date = b.day(1);
+	lock.save(&b.state.db).await.unwrap();
 	assert_eq!(
 		b.sorting("undo", json!({})).await,
 		json!({"undoneCount": 0, "lockedCount": 1})
@@ -546,6 +542,134 @@ pub(super) async fn what_is_settled_some_other_way_is_never_filed(b: Book) {
 	assert_eq!(b.place(&later).await, by(&food, "history"));
 	b.paid(&account, 1, -1_000, "TESCO", None).await;
 	assert_eq!(b.sorting("fileKnown", json!({})).await["filedCount"], 0);
+}
+
+/// Reconciling says the amount and the day agree with the bank, not which
+/// envelope paid. So a reconciled payment with no envelope can be given one,
+/// and taken back, and nothing the bank agreed with moves.
+pub(super) async fn a_reconciled_payment_is_sorted_without_unlocking_it(b: Book) {
+	let account = b.account("Everyday", Some((900_000, 200))).await;
+	let (food, fun) = (b.envelope("Groceries").await, b.envelope("Fun").await);
+	let said: Vec<Said> = ["one", "two", "three", "four", "five"]
+		.into_iter()
+		.zip([
+			(50, -1_000),
+			(40, -1_100),
+			(30, -1_200),
+			(20, -1_300),
+			(0, -1_400),
+		])
+		.map(|(id, (ago, minor))| (id, ago, minor, "TESCO"))
+		.collect();
+	let feed = b
+		.link(&Bank::holding(900_000 - 6_000, &said), &account)
+		.await["id"]
+		.clone();
+	let press = || b.ok("bankFeed", "reconcile", json!({"feedId": feed}));
+	assert_eq!(press().await["agrees"], true);
+	let agreed = press().await;
+	assert_eq!(agreed["reconciledCount"], 0, "all of it is reconciled");
+	let settled = async || {
+		b.rows(&account)
+			.await
+			.into_iter()
+			.map(|t| {
+				(
+					t.id,
+					t.date,
+					t.amount_minor,
+					t.payee_id,
+					t.account_id,
+					t.status,
+				)
+			})
+			.collect::<Vec<_>>()
+	};
+	let before = settled().await;
+	assert!(before.iter().all(|t| t.5 == "reconciled"));
+	let list = b.unsorted().await;
+	assert_eq!(
+		(&list["entryCount"], &list["lockedCount"]),
+		(&json!(5), &json!(0))
+	);
+
+	// Three by hand, and then the rest are known.
+	let mut ids = Vec::new();
+	for (id, ..) in &said {
+		ids.push(b.row(id).await.unwrap().id.to_string());
+	}
+	let payee = b.payee_id("TESCO").await;
+	let filed = b
+		.sorting(
+			"file",
+			json!({"payeeId": payee, "envelopeId": food, "transactionIds": ids[..3]}),
+		)
+		.await;
+	assert_eq!(filed["filedCount"], 3);
+	assert_eq!(b.sorting("fileKnown", json!({})).await["filedCount"], 2);
+	assert_eq!(b.place(&ids[0]).await, theirs(&food));
+	assert_eq!(b.place(&ids[4]).await, by(&food, "history"));
+	let this_month = b.date(0)[..7].to_owned();
+	let spent: i64 = said
+		.iter()
+		.filter(|s| b.date(s.1).starts_with(&this_month))
+		.map(|s| -s.2)
+		.sum();
+	assert_eq!(b.spent(&food).await.0.abs(), spent);
+	assert_eq!(settled().await, before);
+	assert_eq!(b.balance(&account).await, 894_000);
+	assert_eq!(press().await, agreed, "the bank still agrees, to the penny");
+
+	// Everything else about them still needs an unlock, a chosen envelope
+	// included.
+	for (ago, minor, envelope) in [(50, -999, &food), (49, -1_000, &food), (50, -1_000, &fun)] {
+		let input = json!({
+			"accountId": account, "date": b.date(ago), "amountMinor": minor, "payeeId": payee,
+			"status": "reconciled", "lines": [{"amountMinor": minor, "envelopeId": envelope}],
+		});
+		let error = b
+			.ask(
+				"transaction",
+				"update",
+				json!({"transactionId": ids[0], "input": input}),
+			)
+			.await
+			.unwrap_err();
+		assert_eq!(error.code, "ValidationException");
+	}
+	let moved = b
+		.sorting("file", json!({"payeeId": payee, "envelopeId": fun}))
+		.await;
+	assert_eq!(moved["filedCount"], 0, "they all have an envelope");
+
+	// Taking back what OpenBudget filed leaves the person's three.
+	assert_eq!(
+		b.sorting("undo", json!({})).await,
+		json!({"undoneCount": 2, "lockedCount": 0})
+	);
+	assert_eq!(b.place(&ids[0]).await, theirs(&food));
+	assert_eq!(b.place(&ids[4]).await, taken_back());
+	assert_eq!(settled().await, before);
+	assert_eq!(press().await, agreed);
+
+	// A closed period is still closed.
+	openbudget_db::NewLedgerPeriodLock {
+		entity_id: b.entity,
+		lock_date: b.day(20),
+		set_by: b.user,
+	}
+	.insert(&b.state.db)
+	.await
+	.unwrap();
+	let filed = b
+		.sorting("file", json!({"payeeId": payee, "envelopeId": food}))
+		.await;
+	assert_eq!(
+		(&filed["filedCount"], &filed["lockedCount"]),
+		(&json!(1), &json!(1))
+	);
+	assert_eq!(b.place(&ids[3]).await, taken_back());
+	assert_eq!(settled().await, before);
 }
 
 /// Filing stays inside one budget and needs the right to edit it.

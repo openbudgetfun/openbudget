@@ -64,6 +64,7 @@ macro_rules! every_scenario {
 			a_late_bank_change_keeps_a_filed_payment_in_place,
 			what_was_filed_can_be_taken_back,
 			what_is_settled_some_other_way_is_never_filed,
+			a_reconciled_payment_is_sorted_without_unlocking_it,
 			another_budget_and_a_viewer_change_nothing,
 			the_list_groups_every_account_by_payee,
 			two_thousand_payments_are_sorted_at_once,

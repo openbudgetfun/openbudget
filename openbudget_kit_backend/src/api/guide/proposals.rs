@@ -282,7 +282,7 @@ async fn apply_move_money(
 
 /// Files the payments through the register, as the person's own press on the
 /// list to sort does: it locks the book, rechecks the role, and leaves what
-/// has been filed, split or reconciled since. The register opens its own
+/// has been filed, split or closed since. The register opens its own
 /// transaction, so the proposal is claimed first and handed back as pending
 /// if the register refuses.
 async fn apply_file_payments(
