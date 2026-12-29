@@ -37,6 +37,8 @@ struct World {
 	checks: Vec<Value>,
 	/// Paths that do not get through.
 	down: Vec<&'static str>,
+	/// Paths the server says no to.
+	refused: Vec<&'static str>,
 	asked: Vec<(String, Value)>,
 	budgets: Vec<Value>,
 }
@@ -126,6 +128,7 @@ async fn open(route: impl Into<Route>, feeds: Vec<Value>) -> (WidgetTester, Navi
 		connection: None,
 		checks: Vec::new(),
 		down: Vec::new(),
+		refused: Vec::new(),
 		asked: Vec::new(),
 		budgets: vec![budget("home", "Household")],
 	}));
@@ -145,6 +148,8 @@ async fn open(route: impl Into<Route>, feeds: Vec<Value>) -> (WidgetTester, Navi
 				.push((request.path.clone(), request.body.clone()));
 			if world.down.contains(&request.path.as_str()) {
 				request.fail(503, json!({}));
+			} else if world.refused.contains(&request.path.as_str()) {
+				request.fail(400, json!({"code":"ValidationException"}));
 			} else if request.path == "bankFeed/reconcile" {
 				let check = world.checks.remove(0);
 				request.reply(check);
@@ -681,6 +686,21 @@ async fn back_from_monzo_the_code_is_spent_once_and_leaves_the_address() {
 				navigation.current(),
 				Route::Accounts(Accounts::new("home").with_sheet(CONNECT_MONZO))
 			);
+
+			// The secret was wrong. The code is spent, so it leaves as well, and
+			// opening the page again sends nothing.
+			let (mut tester, navigation, world) = open(back.clone(), Vec::new()).await;
+			world.borrow_mut().refused.push("monzo/complete");
+			wait_for(&mut tester, En.monzo_return_stale()).await;
+			let Route::ConnectMonzo(left) = navigation.current() else {
+				panic!("{:?}", navigation.current());
+			};
+			assert_eq!(left.code, None);
+			assert_ne!(left.state, back.state);
+			assert_eq!(asked(&world, "monzo/complete").len(), 1);
+			let (mut tester, _, world) = open(left, Vec::new()).await;
+			wait_for(&mut tester, En.monzo_return_stale()).await;
+			assert!(asked(&world, "monzo/complete").is_empty());
 
 			// Monzo said no, so there is no code. Starting again shows the steps.
 			let (mut tester, navigation, world) =

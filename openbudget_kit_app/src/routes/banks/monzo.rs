@@ -6,7 +6,7 @@
 //! Monzo also sends the browser here after a sign-in, with a code and the
 //! `state` it was given. The signed-in person hands both to the server,
 //! which only takes them from whoever started it. Both leave the address as
-//! soon as they are spent.
+//! soon as they are spent, whether or not the server took them.
 use leptoskit::prelude::*;
 use leptoskit_router::Route;
 use openbudget_messages::En;
@@ -37,11 +37,21 @@ impl std::fmt::Debug for ConnectMonzo {
 	}
 }
 
+impl ConnectMonzo {
+	/// Back from a sign-in that came to nothing, with none of it left. A
+	/// `state` alone says that Monzo did not give a code, so this stays what
+	/// the page shows when it is opened again.
+	fn ended() -> Self {
+		Self {
+			code: None,
+			state: Some("ended".into()),
+		}
+	}
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Finish {
 	Busy,
-	/// The server did not take it: used, too old, or someone else's.
-	Stale,
 	/// The server was not reached, so it can be tried again.
 	Failed,
 }
@@ -82,11 +92,6 @@ pub fn Page(route: &ConnectMonzo, navigation: &Navigation) -> Element {
 	});
 	match shown.get() {
 		Finish::Busy => page(navigation, calm::status(En.monzo_return_busy()), false),
-		Finish::Stale => page(
-			navigation,
-			Alert(En.monzo_return_stale()).class("text-base"),
-			true,
-		),
 		Finish::Failed => page(navigation, calm::error_retry(En.monzo_failed(), run), true),
 	}
 }
@@ -125,11 +130,11 @@ fn finish(
 			Ok(connection) => {
 				navigation.replace(Accounts::new(connection.entity_id).with_sheet("monzo"));
 			}
-			Err(error) => shown.set(if crate::components::tax::exception(&error).is_some() {
-				Finish::Stale
-			} else {
-				Finish::Failed
-			}),
+			// Not taken: used, too old, someone else's, or a wrong secret.
+			Err(error) if crate::components::tax::exception(&error).is_some() => {
+				navigation.replace(ConnectMonzo::ended());
+			}
+			Err(_) => shown.set(Finish::Failed),
 		}
 	});
 }
