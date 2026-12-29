@@ -8,6 +8,10 @@
 //! entries and defaults are therefore the app's own, and nothing is written
 //! here.
 //!
+//! Two checks are added for a caller that is a model. A delete takes two
+//! calls ([`super::confirm`]), and a tax category code must be one the budget
+//! has ([`crate::api::guide::tax::require_category`]).
+//!
 //! The argument mapping follows the tool catalog, as the earlier server's
 //! control tools did. A few argument names the first native tools read are
 //! still accepted beside the catalog's (`entityId` as a scope check,
@@ -18,23 +22,34 @@
 
 use leptoskit_auth::Account as AuthAccount;
 use openbudget_db::Account;
+use openbudget_db::Category;
 use openbudget_db::Entity;
 use openbudget_db::Envelope;
 use openbudget_db::EnvelopeGoal;
 use openbudget_db::Id;
+use openbudget_db::TransactionLine;
 use serde_json::Map;
 use serde_json::Value;
 use serde_json::json;
 
+use super::base_currency;
+use super::confirm::Confirmation;
 use super::s_opt;
+use super::say_account_currency;
+use super::say_base_currency;
+use crate::api::budget::Removal;
 use crate::api::budget::household_call;
 use crate::api::budget::file_by_app;
+use crate::api::budget::household_remove;
 use crate::api::budget::register_call;
+use crate::api::budget::remove_transaction;
 use crate::api::codec::ApiError;
+use crate::api::guide::tax::require_category;
 use crate::api::state::BackendState;
 use crate::api::state::account_in;
 use crate::api::state::envelope_in;
 use crate::api::state::parse_id;
+use crate::api::state::transaction_line_with_header;
 
 /// The tools this module answers, all at the write level.
 pub(super) const TOOLS: [&str; 23] = [
@@ -191,6 +206,57 @@ fn month_summary(month: &Value) -> Value {
 	})
 }
 
+/// The answer of a delete tool: what went, or what would go and the code for
+/// doing it.
+fn removed(ask: &Confirmation<'_>, removal: &Removal, summary: &str) -> Value {
+	if removal.done {
+		return json!({ "ok": true, "deleted": true, "summaryText": summary });
+	}
+	let mut out = ask.ask(removal);
+	out["deleted"] = json!(false);
+	out
+}
+
+/// Checks the tax category codes in `args.lines` that the transaction does
+/// not have already, before the register writes them.
+async fn check_line_codes(
+	state: &BackendState,
+	user: Id<AuthAccount>,
+	entity: Id<Entity>,
+	args: &Value,
+	stored: &Value,
+) -> Result<(), ApiError> {
+	let had: Vec<&str> = stored
+		.as_array()
+		.into_iter()
+		.flatten()
+		.filter_map(|line| s_opt(line, "taxCategoryCode"))
+		.collect();
+	let mut codes: Vec<&str> = args["lines"]
+		.as_array()
+		.into_iter()
+		.flatten()
+		.filter_map(|line| s_opt(line, "taxCategoryCode"))
+		.filter(|code| !had.contains(code))
+		.collect();
+	codes.sort_unstable();
+	codes.dedup();
+	for code in codes {
+		require_category(state, user, entity, code).await?;
+	}
+	Ok(())
+}
+
+/// Checks a tax category code for the envelope `args.envelopeId`. A missing
+/// envelope is left for the write itself to answer.
+async fn check_envelope_code(state: &BackendState, user: Id<AuthAccount>, args: &Value, code: &str) -> Result<(), ApiError> {
+	let id = parse_id::<Envelope>(s_opt(args, "envelopeId").unwrap_or_default(), "envelopeId")?;
+	match Envelope::query().filter(|e| e.id.eq(id)).first(&state.db).await? {
+		Some(envelope) => require_category(state, user, envelope.entity_id, code).await,
+		None => Ok(()),
+	}
+}
+
 fn with_summary(mut out: Value, summary: impl Into<String>) -> Value {
 	if let Value::Object(map) = &mut out {
 		map.insert("summaryText".into(), json!(summary.into()));
@@ -227,7 +293,12 @@ pub(super) async fn run(state: &BackendState, user: Id<AuthAccount>, name: &str,
 			);
 			let amount = args.get("amountMinor").cloned().unwrap_or(Value::Null);
 			input.insert("lines".into(), lines(args, &amount));
-			let view = register("create", json!({ "input": input })).await?;
+			let account = parse_id::<Account>(s_opt(args, "accountId").unwrap_or_default(), "accountId")?;
+			if let Some(account) = Account::query().filter(|a| a.id.eq(account)).first(&state.db).await? {
+				check_line_codes(state, user, account.entity_id, args, &Value::Null).await?;
+			}
+			let mut view = register("create", json!({ "input": input })).await?;
+			say_base_currency(state, &mut view).await?;
 			Ok(json!({
 				"id": view["transaction"]["id"],
 				"created": view,
@@ -238,8 +309,11 @@ pub(super) async fn run(state: &BackendState, user: Id<AuthAccount>, name: &str,
 		"update_transaction" => {
 			let id = args.get("transactionId").cloned().unwrap_or(Value::Null);
 			let current = register("get", json!({ "transactionId": id })).await?;
+			let entity = current["transaction"]["entityId"].as_str().unwrap_or_default();
+			check_line_codes(state, user, parse_id(entity, "entityId")?, args, &current["lines"]).await?;
 			let input = merged_input(&current, args);
-			let view = register("update", json!({ "transactionId": id, "input": input })).await?;
+			let mut view = register("update", json!({ "transactionId": id, "input": input })).await?;
+			say_base_currency(state, &mut view).await?;
 			Ok(json!({
 				"id": view["transaction"]["id"],
 				"updated": view,
@@ -268,8 +342,9 @@ pub(super) async fn run(state: &BackendState, user: Id<AuthAccount>, name: &str,
 
 		"delete_transaction" => {
 			let id = args.get("transactionId").cloned().unwrap_or(Value::Null);
-			register("delete", json!({ "transactionId": id })).await?;
-			Ok(json!({ "ok": true, "deleted": true, "summaryText": "Deleted transaction." }))
+			let ask = Confirmation::read(state, user, name, args);
+			let removal = remove_transaction(state, user, &json!({ "transactionId": id }), ask.expected()).await?;
+			Ok(removed(&ask, &removal, "Deleted transaction."))
 		}
 
 		"file_payments" => {
@@ -295,7 +370,10 @@ pub(super) async fn run(state: &BackendState, user: Id<AuthAccount>, name: &str,
 			{
 				input.insert("memo".into(), note.clone());
 			}
-			let legs = register("createTransfer", json!({ "input": input })).await?;
+			let mut legs = register("createTransfer", json!({ "input": input })).await?;
+			for leg in legs.as_array_mut().into_iter().flatten() {
+				say_base_currency(state, leg).await?;
+			}
 			Ok(json!({
 				"id": legs[0]["transferPeer"]["transferId"],
 				"created": legs,
@@ -336,7 +414,8 @@ pub(super) async fn run(state: &BackendState, user: Id<AuthAccount>, name: &str,
 			{
 				input.insert("valueMinor".into(), value.clone());
 			}
-			let valuation = household("account", "setValuation", Value::Object(input)).await?;
+			let mut valuation = household("account", "setValuation", Value::Object(input)).await?;
+			say_account_currency(state, std::slice::from_mut(&mut valuation)).await?;
 			Ok(json!({ "id": valuation["id"], "valuation": valuation, "summaryText": "Recorded account valuation." }))
 		}
 
@@ -348,6 +427,12 @@ pub(super) async fn run(state: &BackendState, user: Id<AuthAccount>, name: &str,
 
 		"create_envelope" => {
 			let input = pick(args, &["entityId", "categoryId", "name", "note", "taxCategoryCode"]);
+			if let Some(code) = s_opt(args, "taxCategoryCode") {
+				let category = parse_id::<Category>(s_opt(args, "categoryId").unwrap_or_default(), "categoryId")?;
+				if let Some(category) = Category::query().filter(|c| c.id.eq(category)).first(&state.db).await? {
+					require_category(state, user, category.entity_id, code).await?;
+				}
+			}
 			let envelope = household("envelope", "create", Value::Object(input)).await?;
 			let summary = format!("Created envelope '{}'.", envelope["name"].as_str().unwrap_or_default());
 			Ok(json!({ "id": envelope["id"], "created": envelope, "summaryText": summary }))
@@ -355,10 +440,14 @@ pub(super) async fn run(state: &BackendState, user: Id<AuthAccount>, name: &str,
 
 		"update_envelope" => {
 			let input = pick(args, &["envelopeId", "name", "categoryId", "note", "isHidden"]);
+			let code = s_opt(args, "code").or_else(|| s_opt(args, "taxCategoryCode"));
+			if let Some(code) = code {
+				check_envelope_code(state, user, args, code).await?;
+			}
 			let mut envelope = household("envelope", "update", Value::Object(input)).await?;
 			// A tax code is never written here with editor rights: it goes
 			// through the tax writer, which needs the books permission.
-			if let Some(code) = s_opt(args, "code").or_else(|| s_opt(args, "taxCategoryCode")) {
+			if let Some(code) = code {
 				Box::pin(crate::api::tax::call(
 					state,
 					user,
@@ -374,8 +463,9 @@ pub(super) async fn run(state: &BackendState, user: Id<AuthAccount>, name: &str,
 
 		"delete_envelope" => {
 			let input = pick(args, &["envelopeId", "reassignToEnvelopeId"]);
-			household("envelope", "delete", Value::Object(input)).await?;
-			Ok(json!({ "ok": true, "deleted": true, "summaryText": "Deleted envelope." }))
+			let ask = Confirmation::read(state, user, name, args);
+			let removal = household_remove(state, user, "envelope", &Value::Object(input), ask.expected()).await?;
+			Ok(removed(&ask, &removal, "Deleted envelope."))
 		}
 
 		"assign_money" => {
@@ -421,7 +511,14 @@ pub(super) async fn run(state: &BackendState, user: Id<AuthAccount>, name: &str,
 				input.insert("amountMinor".into(), target.clone());
 			}
 			let goal = household("envelopeGoal", "upsert", Value::Object(input)).await?;
-			Ok(json!({ "ok": true, "id": goal["id"], "goal": goal, "summaryText": "Saved envelope goal." }))
+			let entity = parse_id(goal["entityId"].as_str().unwrap_or_default(), "entityId")?;
+			Ok(json!({
+				"ok": true,
+				"id": goal["id"],
+				"currencyCode": base_currency(state, entity).await?,
+				"goal": goal,
+				"summaryText": "Saved envelope goal.",
+			}))
 		}
 
 		"delete_envelope_goal" => {
@@ -439,8 +536,10 @@ pub(super) async fn run(state: &BackendState, user: Id<AuthAccount>, name: &str,
 						.to_string()
 				}
 			};
-			household("envelopeGoal", "delete", json!({ "goalId": goal })).await?;
-			Ok(json!({ "ok": true, "deleted": true, "summaryText": "Removed envelope goal." }))
+			let ask = Confirmation::read(state, user, name, args);
+			let removal =
+				household_remove(state, user, "envelopeGoal", &json!({ "goalId": goal }), ask.expected()).await?;
+			Ok(removed(&ask, &removal, "Removed envelope goal."))
 		}
 
 		"create_recurring" => {
@@ -459,14 +558,17 @@ pub(super) async fn run(state: &BackendState, user: Id<AuthAccount>, name: &str,
 					"memo",
 				],
 			);
-			let schedule = household("recurringTransaction", "create", Value::Object(input)).await?;
+			let mut schedule = household("recurringTransaction", "create", Value::Object(input)).await?;
+			say_account_currency(state, std::slice::from_mut(&mut schedule)).await?;
 			Ok(json!({ "id": schedule["id"], "created": schedule, "summaryText": "Created recurring schedule." }))
 		}
 
 		"delete_recurring" => {
 			let input = pick(args, &["recurringId", "recurringTransactionId"]);
-			household("recurringTransaction", "delete", Value::Object(input)).await?;
-			Ok(json!({ "ok": true, "deleted": true, "summaryText": "Deleted recurring schedule." }))
+			let ask = Confirmation::read(state, user, name, args);
+			let removal =
+				household_remove(state, user, "recurringTransaction", &Value::Object(input), ask.expected()).await?;
+			Ok(removed(&ask, &removal, "Deleted recurring schedule."))
 		}
 
 		// A default tax category is a tax record: the tax writer checks the
@@ -474,6 +576,9 @@ pub(super) async fn run(state: &BackendState, user: Id<AuthAccount>, name: &str,
 		"set_envelope_tax_category" => {
 			let envelope = args.get("envelopeId").cloned().unwrap_or(Value::Null);
 			let code = args.get("code").cloned().unwrap_or(Value::Null);
+			if let Some(code) = s_opt(args, "code") {
+				check_envelope_code(state, user, args, code).await?;
+			}
 			let summary = if code.is_null() {
 				"Cleared the envelope's tax category."
 			} else {
@@ -494,6 +599,12 @@ pub(super) async fn run(state: &BackendState, user: Id<AuthAccount>, name: &str,
 			});
 			let summary = match s_opt(args, "code") {
 				Some(code) => {
+					let line = s_opt(args, "transactionLineId").unwrap_or_default();
+					let line = parse_id::<TransactionLine>(line, "transactionLineId")?;
+					// A missing line is left for the write itself to answer.
+					if let Ok((_, header)) = transaction_line_with_header(&state.db, line).await {
+						require_category(state, user, header.entity_id, code).await?;
+					}
 					input["taxCategoryCode"] = json!(code);
 					"Set the line's tax category."
 				}

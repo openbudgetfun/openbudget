@@ -7,9 +7,13 @@ use leptoskit::native::KeyPress;
 use leptoskit::native::NativeEventSlot;
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
+use leptoskit_skribble::FillStyle;
 use leptoskit_skribble::FocusOutline;
+use leptoskit_skribble::InkDrawing;
 use leptoskit_skribble::ink::layer;
 use leptoskit_skribble::ink::tone_class;
+use leptoskit_skribble::skribble_core::Ink;
+use leptoskit_skribble::skribble_core::InkScaling;
 use leptoskit_skribble::skribble_core::components;
 
 use crate::theme::BALLPOINT;
@@ -558,17 +562,25 @@ fn roving_target(
 /// The ring is redrawn heavier in the ballpoint while its row has keyboard
 /// focus.
 fn choice_mark(selected: bool, focus: &FocusOutline) -> Element {
-	let ink = components::radio(selected, 3, OPENBUDGET);
+	let mark = components::radio(selected, 3, OPENBUDGET);
+	// Coloured as a checkbox is, so the two read as a pair.
+	let ring = if selected {
+		mark.ring
+			.outlined(crate::theme::TICKED_EDGE)
+			.filled(FillStyle::Solid, crate::theme::TICKED)
+	} else {
+		mark.ring.outlined(crate::theme::UNTICKED_EDGE)
+	};
 	// The ring is drawn by hand; the dot inside it is a clean disc, since a
 	// rough fill that small reads as a smudge.
 	View()
 		.aria_hidden(true)
 		.class("relative h-5 w-5 shrink-0")
-		.child(layer(&ink.ring.drawing()))
+		.child(layer(&ring.drawing()))
 		.child(focus.indicator())
-		.children(ink.dot.map(|_| {
+		.children(selected.then(|| {
 			View()
-				.class("absolute left-[5px] top-[5px] size-2.5 rounded-[5px]")
+				.class("absolute inset-[0.3125rem] rounded-[0.3125rem]")
 				.class(tone_class("bg", BALLPOINT))
 		}))
 }
@@ -596,6 +608,42 @@ pub(crate) fn check_in(
 	check_inner(name.into(), checked, Some(hue), Box::new(toggle))
 }
 
+/// A checkbox's square: paper when it is empty, and bright with a deeper edge
+/// when it is ticked, in `hue` or in the brand's own violet.
+pub(crate) fn tick_box(checked: bool, hue: Option<crate::theme::Hue>) -> Ink {
+	let square = components::checkbox(checked, 5, OPENBUDGET).square;
+	if !checked {
+		return square.outlined(crate::theme::UNTICKED_EDGE);
+	}
+	let edge = hue.map_or(crate::theme::TICKED_EDGE, |hue| hue.pen);
+	square.outlined(edge).filled(FillStyle::Solid, tick_ground(hue))
+}
+
+/// What a tick in `hue` is drawn on.
+fn tick_ground(hue: Option<crate::theme::Hue>) -> leptoskit_skribble::Tone {
+	hue.map_or(crate::theme::TICKED, |hue| hue.fill)
+}
+
+/// The tick on a ticked [`tick_box`] in `hue`, over all of its parent: clear
+/// of the edge all round, and drawn in one stroke, since the second a pen
+/// adds to a shape only thickens one this small.
+pub(crate) fn tick(hue: Option<crate::theme::Hue>) -> Element {
+	use std::sync::LazyLock;
+	static STROKE: LazyLock<Option<(f64, f64, String)>> = LazyLock::new(|| {
+		let drawing = components::checkbox(true, 5, OPENBUDGET).tick?.drawing();
+		let stroke = drawing.paths.first()?.data.clone();
+		Some((drawing.width, drawing.height, stroke))
+	});
+	View()
+		.aria_hidden(true)
+		.class("absolute inset-[0.1875rem]")
+		.children(STROKE.as_ref().map(|(width, height, stroke)| {
+			let mut drawing = InkDrawing::new(*width, *height, InkScaling::Stretch);
+			drawing.push_stroke(stroke.clone(), OPENBUDGET.on(tick_ground(hue)), 2.25);
+			layer(&drawing)
+		}))
+}
+
 #[inline(never)]
 fn check_inner(
 	name: String,
@@ -603,18 +651,11 @@ fn check_inner(
 	hue: Option<crate::theme::Hue>,
 	toggle: Box<dyn Fn(bool) + Send + Sync>,
 ) -> Element {
-	let mut ink = components::checkbox(checked, 5, OPENBUDGET);
-	if let Some(hue) = hue.filter(|_| checked) {
-		ink.square = ink
-			.square
-			.outlined(hue.pen)
-			.filled(leptoskit_skribble::FillStyle::Solid, hue.pen);
-		ink.tick = ink.tick.map(|tick| tick.outlined(OPENBUDGET.on(hue.pen)));
-	}
+	let square = tick_box(checked, hue);
 	// The square is redrawn heavier in the ballpoint while the box has
 	// keyboard focus.
 	let focus = FocusOutline::new(
-		&ink.square,
+		&square,
 		BALLPOINT,
 		FocusIndicator::WhileFocusVisible,
 		("check", &name),
@@ -630,9 +671,9 @@ fn check_inner(
 				View()
 					.aria_hidden(true)
 					.class("h-5 w-5")
-					.child(layer(&ink.square.drawing()))
+					.child(layer(&square.drawing()))
 					.child(focus.indicator())
-					.children(ink.tick.map(|tick| layer(&tick.drawing()))),
+					.children(checked.then(|| tick(hue))),
 			),
 	)
 }

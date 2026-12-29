@@ -1195,16 +1195,7 @@ fn affected(note: &Note, run: impl Fn(Act) + Clone + Send + Sync + 'static) -> E
 			let tick = row.ticked.zip(row.id.clone()).map(|(on, id)| {
 				let run = run.clone();
 				let id_key = TICKS[index.min(TICKS.len() - 1)];
-				let mut ink = Ink::outline(
-					InkShape::Rectangle,
-					Canvas::new(18.0, 18.0),
-					111 + index as i64,
-					OPENBUDGET,
-				)
-				.outlined(if on { BALLPOINT } else { INK_2 });
-				if on {
-					ink = ink.filled(FillStyle::Solid, BALLPOINT);
-				}
+				let ink = crate::components::calm_forms::tick_box(on, None);
 				let focus = own_focus(id_key, &ink);
 				let control = Pressable(En.jot_cover_category(&row.name))
 					.test_id(id_key)
@@ -1216,9 +1207,9 @@ fn affected(note: &Note, run: impl Fn(Act) + Clone + Send + Sync + 'static) -> E
 							.aria_hidden(true)
 							.class("absolute inset-0.5")
 							.child(layer(&ink.drawing()))
-							.child(focus.indicator()),
+							.child(focus.indicator())
+							.children(on.then(|| crate::components::calm_forms::tick(None))),
 					)
-					.children(on.then(|| Icon::Check.draw("size-3.5", PAPER)))
 					.on_press(move || run(Act::Tick(id.clone())));
 				focus.control(control)
 			});

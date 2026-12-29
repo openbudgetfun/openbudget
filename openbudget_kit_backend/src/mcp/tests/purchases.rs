@@ -161,7 +161,10 @@ async fn private_decision_reopens_across_mcp_and_app_without_moving_money() {
 	assert!(app("purchase.save", update.clone()).await["error"].is_string());
 	let opened = tool(&mcp, &read, "compare_purchase", key.clone()).await;
 	let result = content(&opened);
-	assert_eq!(result["decision"], decision);
+	let mut shown = result["decision"].clone();
+	assert_eq!(shown["ceilingDisplay"], "510.00 GBP");
+	crate::api::guide::views::drop_written_amounts(&mut shown);
+	assert_eq!(shown, decision);
 	assert!(result["viewProblems"].is_null(), "{result}");
 	assert!(
 		opened["result"]["_meta"]["leptoskit/agentUi"]["html"]

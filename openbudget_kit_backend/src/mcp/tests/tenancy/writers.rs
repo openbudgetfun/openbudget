@@ -32,7 +32,7 @@ const DAY: &str = "2026-03-10";
 
 /// Every budget row a tool could write, in a stable order, so a refusal can
 /// be shown to have changed nothing at all.
-async fn snapshot(db: &openbudget_db::Db) -> Value {
+pub(super) async fn snapshot(db: &openbudget_db::Db) -> Value {
 	let mut transactions: Vec<Value> = Transaction::query()
 		.all(db)
 		.await
@@ -154,17 +154,31 @@ fn timeless(mut value: Value) -> Value {
 }
 
 /// Calls `name` as `token` and requires a refusal that changed no row.
-async fn refused_without_writes(w: &World, token: &str, name: &str, args: Value) {
+pub(super) async fn refused_without_writes(w: &World, token: &str, name: &str, args: Value) {
 	let before = snapshot(&w.db).await;
 	let res = tool(&w.mcp, token, name, args.clone()).await;
 	assert!(refused(&res), "{name} {args}: {res}");
 	assert_eq!(snapshot(&w.db).await, before, "{name} {args} wrote rows");
 }
 
-async fn called(w: &World, token: &str, name: &str, args: Value) -> Value {
+pub(super) async fn called(w: &World, token: &str, name: &str, args: Value) -> Value {
 	let res = tool(&w.mcp, token, name, args.clone()).await;
 	assert!(accepted(&res), "{name} {args}: {res}");
 	res["result"]["structuredContent"].clone()
+}
+
+/// Deletes the way an app has to: the first call changes nothing and gives a
+/// code, the second sends it back.
+pub(super) async fn deleted(w: &World, token: &str, name: &str, mut args: Value) -> Value {
+	let before = snapshot(&w.db).await;
+	let asked = called(w, token, name, args.clone()).await;
+	assert_eq!(asked["confirmationNeeded"], true, "{asked}");
+	assert_eq!(asked["deleted"], false, "{asked}");
+	assert_eq!(snapshot(&w.db).await, before, "{name} {args} wrote rows before it was confirmed");
+	args["confirmationCode"] = asked["confirmationCode"].clone();
+	let done = called(w, token, name, args).await;
+	assert_eq!(done["deleted"], true, "{done}");
+	done
 }
 
 /// Bob becomes an editor of Alice's budget, uses it once so the role is
@@ -224,7 +238,7 @@ async fn account(w: &World, name: &str, extra: Value) -> String {
 		.to_owned()
 }
 
-async fn envelope(w: &World, name: &str) -> String {
+pub(super) async fn envelope(w: &World, name: &str) -> String {
 	ok(
 		&w.api,
 		&w.alice.session,
@@ -493,7 +507,7 @@ async fn mcp_delete_transaction_deletes_through_the_register_body() {
 	)
 	.await;
 	let leg = legs[0]["transaction"]["id"].as_str().unwrap().to_owned();
-	called(&w, &w.alice.token, "delete_transaction", json!({"transactionId":leg})).await;
+	deleted(&w, &w.alice.token, "delete_transaction", json!({"transactionId":leg})).await;
 	let mut after = snapshot(&w.db).await;
 	// The ledger book records one audit entry per deleted leg, as the
 	// route does, and the balances were written twice.
@@ -736,7 +750,7 @@ async fn mcp_update_and_delete_envelope_follow_the_household_rules_body() {
 	refused_without_writes(&w, &w.bob.token, "update_envelope", json!({"envelopeId":spare,"name":"Mine"})).await;
 	refused_without_writes(&w, &w.bob.token, "delete_envelope", json!({"envelopeId":spare})).await;
 
-	called(
+	deleted(
 		&w,
 		&w.alice.token,
 		"delete_envelope",
@@ -898,7 +912,7 @@ async fn mcp_goal_tools_follow_the_goal_rules_body() {
 		json!({"envelopeId":rent,"kind":"targetBalance","amountMinor":1}),
 	)
 	.await;
-	called(&w, &w.alice.token, "delete_envelope_goal", json!({"goalId":mine})).await;
+	deleted(&w, &w.alice.token, "delete_envelope_goal", json!({"goalId":mine})).await;
 	let left: Vec<String> = EnvelopeGoal::query().all(&w.db).await.unwrap().iter().map(|g| g.id.to_string()).collect();
 	assert_eq!(left, vec![routed["id"].as_str().unwrap().to_owned()]);
 }
@@ -920,7 +934,8 @@ async fn mcp_recurring_tools_follow_the_schedule_rules_body() {
 	let routed = ok(&w.api, &w.alice.session, "/recurringTransaction/create", args.clone()).await;
 	let shape = |r: &Value| {
 		let mut r = r.clone();
-		for key in ["id", "createdAt", "updatedAt"] {
+		// The tool says the currency too, and writes the amount to be read.
+		for key in ["id", "createdAt", "updatedAt", "currencyCode", "amountDisplay"] {
 			r.as_object_mut().unwrap().remove(key);
 		}
 		r
@@ -942,7 +957,7 @@ async fn mcp_recurring_tools_follow_the_schedule_rules_body() {
 	refused_without_writes(&w, &w.bob.token, "create_recurring", args.clone()).await;
 	let schedule = created_id(&out);
 	refused_without_writes(&w, &w.bob.token, "delete_recurring", json!({"recurringId":schedule})).await;
-	called(&w, &w.alice.token, "delete_recurring", json!({"recurringId":schedule})).await;
+	deleted(&w, &w.alice.token, "delete_recurring", json!({"recurringId":schedule})).await;
 	let left: Vec<String> = RecurringTransaction::query()
 		.all(&w.db)
 		.await
@@ -1067,6 +1082,10 @@ async fn mcp_files_payments_only_at_the_level_that_may_body() {
 		.clone();
 	assert_eq!(group["count"], 2);
 	assert_eq!(group["totals"][0]["amountMinor"], -1000);
+	assert_eq!(group["totals"][0]["amountDisplay"], "-10.00 GBP");
+	for sample in group["samples"].as_array().unwrap() {
+		assert!(sample["amountDisplay"].as_str().unwrap().ends_with(" GBP"), "{sample}");
+	}
 	let filing = json!({"entityId":eid,"payeeId":group["payeeId"],"envelopeId":food});
 	let mut suggestion = filing.clone();
 	suggestion["reason"] = json!("Food shopping");

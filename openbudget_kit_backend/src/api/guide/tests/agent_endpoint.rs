@@ -457,9 +457,26 @@ async fn then_another_user_cannot_apply_the_proposal() {
 
 // when proposing a tax category
 
+/// Saves the tax profile a budget's tax codes need.
+async fn tax_profile(world: &World) {
+	support::ok(
+		&world.state,
+		&world.token,
+		"/tax/saveProfile",
+		json!({
+			"entityId": world.entity.id.to_string(),
+			"jurisdiction": "GB",
+			"entityKind": "individual",
+			"profileJson": json!({"entityKind": "individual"}).to_string(),
+		}),
+	)
+	.await;
+}
+
 #[tokio::test]
 async fn then_applying_sets_it_and_keeps_the_other_tax_fields() {
 	let world = world("Household").await;
+	tax_profile(&world).await;
 	let envelope = support::envelopes(&world.state, &world.token, &world.entity, &["Office"]).await.remove(0);
 	let account = support::account(&world.state, &world.token, &world.entity).await;
 	support::transaction(
@@ -817,6 +834,7 @@ async fn then_a_search_finds_transactions_by_text() {
 #[tokio::test]
 async fn then_a_tax_proposal_records_the_rule_version() {
 	let world = world("Household").await;
+	tax_profile(&world).await;
 	let envelope = support::envelopes(&world.state, &world.token, &world.entity, &["Salary"]).await.remove(0);
 
 	let result = tool(

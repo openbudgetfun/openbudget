@@ -460,7 +460,8 @@ fn page(status: StatusCode, message: &str) -> Response {
 
 // Hand-off handles ------------------------------------------------------------
 
-fn derived_key(server_key: &[u8], purpose: &[u8]) -> [u8; 32] {
+/// A key of its own for one `purpose`, from the server's.
+pub(crate) fn derived_key(server_key: &[u8], purpose: &[u8]) -> [u8; 32] {
 	let mut mac = HmacSha256::new_from_slice(server_key).expect("HMAC accepts any key");
 	mac.update(purpose);
 	mac.finalize().into_bytes().into()

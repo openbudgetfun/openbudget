@@ -15,6 +15,9 @@ use super::jurisdiction::Jurisdiction;
 /// What a reader does first while nobody has said where a budget pays tax.
 pub const ASK_TAX_COUNTRY: &str = "Nobody has said where this budget pays tax. Ask which country or countries before naming any country's tax rule, rate, date, form or authority. The budget's owner answers it under Taxes in the app.";
 
+/// What a reader is told when a budget has no tax category codes yet.
+pub const NO_TAX_PROFILE: &str = "This budget has no tax profile yet, so it has no tax category codes. A tax profile is set up in OpenBudget, under Taxes. Until then no code can be used.";
+
 /// The guidance block for an entity whose main tax country is
 /// `country_code`, empty while nobody has said: the block then says to ask.
 ///

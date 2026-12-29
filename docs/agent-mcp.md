@@ -241,6 +241,64 @@ annotations (`readOnlyHint`, `destructiveHint`, `idempotentHint`,
 `openWorldHint: false`) and OAuth `securitySchemes`, and its result includes
 `structuredContent`.
 
+### Amounts
+
+Amounts are integer minor units, in fields that end in `Minor`. Beside each one
+is the same amount ready to read, with its currency: `balanceMinor: 1250` comes
+with `balanceDisplay: "12.50 GBP"`. The server writes it with `openbudget-money`,
+because a model that is given only `1250` sometimes reads it as 125 or 1,250.
+An answer can be changed and sent back with these fields in it: tools ignore
+them.
+
+### Deletes take two calls
+
+`delete_transaction`, `delete_envelope`, `delete_envelope_goal` and
+`delete_recurring` change nothing the first time. So do `set_spending_cut_target`
+and `apply_proposal` when they would replace the starting figure savings are
+measured from, because OpenBudget does not keep the earlier one.
+
+1. The first call answers `confirmationNeeded: true`, everything that would go in
+   `willGo`, and a `confirmationCode`. The server runs the real delete and takes
+   it back, so a delete that would be refused is refused here too.
+2. The same call with that `confirmationCode` deletes.
+
+A code lasts 10 minutes and works once. It holds for one person, one connection,
+one tool and the exact records that were shown. If any of them changed, nothing
+is deleted and the answer shows them again with a new code and `codeRefused`.
+Codes are signed, not stored.
+
+This makes an app stop and show what it is about to do. It does not prove that
+the person said yes: an app could send the code back by itself. Someone who
+wants every change to wait for them can connect the app at the suggest level.
+
+### Whose choice an envelope is
+
+OpenBudget learns where a payee's payments go from the envelopes a person
+chooses. An envelope set with `create_transaction` or `update_transaction` counts
+as the person's choice, because it is what they told the app to write down.
+
+`file_payments`, and `apply_proposal` on a suggestion to file payments, are for
+sorting many payments at once. What they file is marked `app` in the line's
+`filing`, OpenBudget does not learn from it, and the person can take it back. A
+payment the person already took back is skipped. With `remember`, they also save a
+rule for the payee, which replaces an earlier one.
+
+### Tax category codes
+
+A tax category code must be one `list_tax_categories` gives for the budget. Any
+other is refused, with the codes that exist. A budget whose tax country has rules
+needs a tax profile first; until it has one, every code is refused and the answer
+says where a profile is set up.
+
+### Destructive tools
+
+`destructiveHint` is true for a tool that removes something or writes over it
+when OpenBudget does not keep the earlier value, such as `update_transaction`. It
+is false for tools that only add, that keep the earlier version, or that can be
+undone with another tool, such as `close_account`.
+
+### Ownership
+
 Every tool checks ownership from the connection owner's user id, so a
 connection can only reach its owner's data. Tool results and credentials are
 never logged.

@@ -36,6 +36,7 @@ RACE_TESTS = (
     "private_ai::tests::postgres::",
     "api::lifecycle::tests::postgres::",
     "api::access_races::",
+    "mcp::tests::tenancy::confirmation::postgres::",
 )
 
 

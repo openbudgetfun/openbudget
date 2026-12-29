@@ -132,7 +132,13 @@ pub async fn guide_call(
 		return Ok(json!({"proposalId":p.id.to_string(),"summary":summary,"status":p.status}));
 	}
 	match name {
-		"list_life_goals" => return Ok(json!({"goals":out})),
+		"list_life_goals" => {
+			// What is saved so far is in the goal's own currency.
+			for row in out.as_array_mut().into_iter().flatten() {
+				row["currencyCode"] = row["goal"]["currencyCode"].clone();
+			}
+			return Ok(json!({"goals":out}));
+		}
 		"list_preferences" => return Ok(json!({"preferences":out})),
 		"list_notices" => {
 			let (e, _) = s
@@ -193,6 +199,7 @@ pub async fn guide_call(
 			}
 		}
 		"get_house_price_trend" => {
+			out["currencyCode"] = json!("GBP");
 			out["sources"] = json!([{"title":"HM Land Registry UK HPI","url":out["sourceUrl"]}])
 		}
 		_ => {}

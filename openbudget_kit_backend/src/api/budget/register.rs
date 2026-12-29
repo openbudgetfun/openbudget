@@ -19,6 +19,7 @@ use chrono::Days;
 use leptoskit_auth::Account as AuthAccount;
 use openbudget_db::Connection;
 use openbudget_db::Dialect;
+use openbudget_db::DocumentLink;
 use openbudget_db::HISTORY;
 #[cfg(test)]
 use openbudget_db::FxRate;
@@ -584,7 +585,97 @@ async fn call_for(
 	result
 }
 
+/// Deletes one transaction, and its transfer pair, for a caller that has to
+/// ask twice: kept only when `expected` is the fingerprint of what would go,
+/// and rolled back otherwise.
+///
+/// # Errors
+///
+/// Whatever `transaction/delete` answers for the same transaction.
+pub(crate) async fn remove_transaction(
+	state: &BackendState,
+	user: User,
+	args: &Value,
+	expected: Option<&str>,
+) -> Result<super::Removal> {
+	let mut r = Register::start(state, user, "transaction", "delete", args).await?;
+	let k = id(args, "transactionId")?;
+	let removal = r.removal(k, expected).await?;
+	r.delete(k).await?;
+	if removal.done {
+		r.finish().await?;
+	} else {
+		r.apply_balances().await?;
+		r.tx.rollback().await?;
+	}
+	Ok(removal)
+}
+
 impl Register {
+	/// What deleting `k` takes: the payment, its split, the other half of a
+	/// transfer and the links to its documents.
+	async fn removal(&self, k: Tid, expected: Option<&str>) -> Result<super::Removal> {
+		let mut rows = vec![self.row(k).await?];
+		if let Some(p) = link(&self.tx, k).await? {
+			let other = if k == p.from_transaction_id {
+				p.to_transaction_id
+			} else {
+				p.from_transaction_id
+			};
+			rows.push(self.row(other).await?);
+		}
+		let ids = rows.iter().map(|t| t.id).collect::<Vec<_>>();
+		let mut documents = DocumentLink::query()
+			.filter(|l| l.transaction_id.in_list(ids))
+			.all(&self.tx)
+			.await?
+			.into_iter()
+			.map(|l| l.id.to_string())
+			.collect::<Vec<_>>();
+		documents.sort_unstable();
+		let views = self.views(&rows).await?;
+		let shown = views
+			.iter()
+			.map(|view| {
+				let t = &view["transaction"];
+				let lines = view["lines"]
+					.as_array()
+					.into_iter()
+					.flatten()
+					.map(|line| {
+						json!({
+							"amountMinor": line["amountMinor"],
+							"envelopeId": line["envelopeId"],
+							"taxCategoryCode": line["taxCategoryCode"],
+							"memo": line["memo"],
+						})
+					})
+					.collect::<Vec<_>>();
+				json!({
+					"transactionId": t["id"],
+					"date": t["date"],
+					"amountMinor": t["amountMinor"],
+					"currencyCode": view["accountCurrencyCode"],
+					"accountName": view["accountName"],
+					"payeeName": view["payeeName"],
+					"description": t["description"],
+					"memo": t["memo"],
+					"status": t["status"],
+					"lines": lines,
+				})
+			})
+			.collect::<Vec<_>>();
+		let mut shown = shown.into_iter();
+		let mut going = json!({ "transaction": shown.next() });
+		if let Some(other) = shown.next() {
+			going["otherHalfOfTransfer"] = other;
+		}
+		if !documents.is_empty() {
+			going["documentsUnlinked"] = json!(documents.len());
+		}
+		let rows = json!({ "views": views, "documents": documents });
+		Ok(super::Removal::new(going, &rows, expected))
+	}
 	/// The books this register holds, locked and checked.
 	pub(in crate::api) fn locked_book(&self, k: Book) -> Option<&Entity> {
 		self.books.get(&k)

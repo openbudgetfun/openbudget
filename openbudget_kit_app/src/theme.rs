@@ -87,6 +87,15 @@ pub const BALLPOINT: Tone = tone(0x5b_3f_e0, 0xb7_a5_ff);
 /// below and right of the button: near-black ink on light paper, a bright
 /// violet on dark paper, where black would vanish into the night.
 pub const PRIMARY_SHADOW: Tone = tone(0x1f_1a_2e, 0x7c_5c_ff);
+/// The inside of a ticked box and a chosen radio mark: bright in both
+/// appearances, so the mark on it is dark and stays crisp in twenty points.
+pub const TICKED: Tone = tone(0xa4_8b_ff, 0xa4_8b_ff);
+/// The edge of a ticked box: the brand on light paper, where near-black
+/// round a violet box was one dark lump, and bright ink on the night.
+pub const TICKED_EDGE: Tone = tone(0x5b_3f_e0, 0xf7_f2_ff);
+/// The edge of an empty box or radio mark: a control's own on light paper,
+/// and bright ink on the night.
+pub const UNTICKED_EDGE: Tone = tone(0x7d_73_99, 0xf7_f2_ff);
 /// The outline around a filled primary button: deep ink on light paper and
 /// deep plum night on dark lavender fill, avoiding a stark white wireframe.
 pub const PRIMARY_OUTLINE: Tone = tone(0x1f_1a_2e, 0x1a_15_30);
@@ -728,6 +737,16 @@ mod tests {
 				4.5,
 			);
 			check("brand fill on paper", BRAND, PAPER, 3.0);
+			// A checkbox shows by its edge, on paper and on any card, and its
+			// tick by the fill, which a row's box takes from its own hue.
+			check("tick on its box", OPENBUDGET.on(TICKED), TICKED, 4.5);
+			for ground in CATEGORY_HUES.map(|hue| hue.wash).into_iter().chain([PAPER, MIST]) {
+				check("ticked edge on its ground", TICKED_EDGE, ground, 3.0);
+				check("empty edge on its ground", UNTICKED_EDGE, ground, 3.0);
+			}
+			for hue in CATEGORY_HUES {
+				check("tick on a row's box", OPENBUDGET.on(hue.fill), hue.fill, 3.0);
+			}
 			check("brand fill on mist", BRAND, MIST, 3.0);
 			check(
 				"text on the ballpoint swipe",
