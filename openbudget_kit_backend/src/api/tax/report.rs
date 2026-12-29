@@ -196,14 +196,16 @@ async fn build(
 		.pack
 		.rule_set(input.year.start_year)
 		.map_err(|e| rules_unavailable(e.to_string()))?;
-	Ok(Ok(view(
+	let mut out = view(
 		&report,
 		&opportunities,
 		&rule_set,
 		uncategorized,
 		converted,
 		unmapped,
-	)))
+	);
+	super::note_other_countries(tx, &s.entity, &mut out).await?;
+	Ok(Ok(out))
 }
 
 fn resolve_year(
@@ -417,7 +419,7 @@ pub(super) async fn deadlines(
 ) -> Result<Value> {
 	let id = entity_id(v)?;
 	let (entity, _) = state.require_entity(user, id, RoleLevel::Viewer).await?;
-	let Some(jurisdiction) = TaxJurisdiction::from_country_code(&entity.country_code) else {
+	let Some(jurisdiction) = super::jurisdiction_of(&entity) else {
 		return Ok(json!([]));
 	};
 	let pack = env.pack(jurisdiction);

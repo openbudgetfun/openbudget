@@ -62,6 +62,7 @@ async fn budget(state: &BackendState, owner: Id<AuthAccount>, name: &str) -> Id<
 		linked_personal_entity_id: None,
 		sort_order: 0,
 		archived_at: None,
+		tax_country_known: true,
 	}
 	.insert(&state.db)
 	.await
@@ -404,6 +405,70 @@ async fn an_ai_app_connects_body() {
 	assert!(refused(status, &body), "{body}");
 	let (status, _) = world.refresh(&client, &refresh_2).await;
 	assert_eq!(status, StatusCode::BAD_REQUEST);
+}
+
+#[test]
+fn an_app_that_registered_itself_can_remove_itself() {
+	big_stack(removes_itself_body);
+}
+
+async fn removes_itself_body() {
+	const CALLBACK: &str = "http://127.0.0.1/callback";
+	let world = World::new().await;
+	let (status, registered) = world
+		.json(
+			"/oauth/register",
+			json!({
+				"client_name": "Example",
+				"redirect_uris": [CALLBACK],
+				"token_endpoint_auth_method": "none",
+				"grant_types": ["authorization_code", "refresh_token"],
+				"response_types": ["code"],
+			}),
+		)
+		.await;
+	assert_eq!(status, StatusCode::CREATED, "{registered}");
+	let client_id = registered["client_id"].as_str().unwrap();
+	let manage = registered["registration_access_token"].as_str().unwrap();
+	let client = [("client_id", client_id)];
+	let managed = async |method: &str, token: &str| {
+		let request = Request::builder()
+			.method(method)
+			.uri(format!("/oauth/register/{client_id}"))
+			.header(header::AUTHORIZATION, format!("Bearer {token}"))
+			.body(Body::empty())
+			.unwrap();
+		let (status, _, body) = World::send(&world.api, request).await;
+		(status, body)
+	};
+
+	// Used, so it holds a grant and tokens.
+	let handle = world.connect_link(client_id, CALLBACK, &[]).await;
+	let code = world.approve(&handle, "read", None).await;
+	let tokens = world.exchange(&client, CALLBACK, &code).await;
+	let access = tokens["access_token"].as_str().unwrap();
+	let refresh = tokens["refresh_token"].as_str().unwrap();
+	assert_eq!(world.listed(access).await.len(), 2);
+
+	let (status, described) = managed("GET", manage).await;
+	assert_eq!(status, StatusCode::OK, "{described}");
+	assert_eq!(described["client_id"], client_id);
+
+	// Only the app's own token removes it.
+	let (status, body) = managed("DELETE", "wrong").await;
+	assert_eq!(status, StatusCode::UNAUTHORIZED, "{body}");
+	assert_eq!(world.listed(access).await.len(), 2);
+
+	let (status, body) = managed("DELETE", manage).await;
+	assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+	let (status, body) = world.tool(access, "list_entities", json!({})).await;
+	assert!(refused(status, &body), "{body}");
+	let (status, _) = world.refresh(&client, refresh).await;
+	assert!(status.is_client_error(), "{status}");
+	let (_, listed) = world.rpc("/agentOAuth/listConnections", json!({})).await;
+	assert_eq!(listed, json!([]));
+	let (status, _) = managed("DELETE", manage).await;
+	assert_eq!(status, StatusCode::UNAUTHORIZED);
 }
 
 #[test]

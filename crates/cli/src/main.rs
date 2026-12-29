@@ -372,7 +372,7 @@ fn logout(store: &Store, http: &Http, as_json: bool) -> Result<()> {
 				),
 			)
 			.next(
-				"Disconnect \"OpenBudget command line\" in OpenBudget under Settings → AI apps.",
+				"Disconnect \"OpenBudget command line\" in OpenBudget under More → Connected AI apps.",
 			));
 		}
 	};

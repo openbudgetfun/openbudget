@@ -36,12 +36,14 @@ use crate::api::state::RoleLevel;
 use super::args::Args;
 use super::clock;
 use super::countries::COUNTRIES;
+use super::country;
 use super::facts;
 use super::fx;
 use super::locks;
 use super::plan;
 use super::recurring;
 use super::settings;
+use super::tax_countries;
 use crate::api::budget::EntityWire;
 use crate::api::budget::entity_json;
 use crate::api::codec::ApiError;
@@ -161,13 +163,14 @@ pub(super) async fn create(
 	let day = args.opt_i32("fiscalYearEndDay")?.unwrap_or(default_day);
 	validate(&name, &time_zone, month, day)?;
 	let linked = args.opt_id::<Entity>("linkedPersonalEntityId")?;
+	let tax_countries = tax_countries::parse(args, "taxCountries")?.unwrap_or_default();
 
 	let accounting_mode = if kind == "company" { "ledger" } else { "envelope" };
 	let entity = state
 		.db
 		.transaction(async |tx| {
 			lock_link(tx, user_id, linked).await?;
-			let entity = NewEntity {
+			let mut entity = NewEntity {
 				owner_id: user_id,
 				name: name.clone(),
 				kind: kind.clone(),
@@ -181,9 +184,11 @@ pub(super) async fn create(
 				linked_personal_entity_id: linked,
 				sort_order: 0,
 				archived_at: None,
+				tax_country_known: false,
 			}
 			.insert(tx)
 			.await?;
+			tax_countries::create(tx, &mut entity, &tax_countries).await?;
 			if accounting_mode == "ledger" {
 				let starters: Vec<openbudget_db::LedgerAccount> =
 					openbudget_core::ledger::starter_chart_of_accounts(&country)
@@ -303,6 +308,10 @@ pub(super) async fn update(
 		.opt_str("baseCurrencyCode")?
 		.map(require_currency)
 		.transpose()?;
+	let country = args
+		.opt_str("countryCode")?
+		.map(country::require_served)
+		.transpose()?;
 	let name = args.opt_str("name")?.map(|n| n.trim().to_owned());
 	let time_zone = args.opt_str("timeZone")?.map(str::to_owned);
 	let month = args.opt_i32("fiscalYearEndMonth")?;
@@ -338,6 +347,16 @@ pub(super) async fn update(
 					));
 				}
 				entity.base_currency_code = currency;
+			}
+			// Before the year end, so one sent with the country wins.
+			if let Some(country) = &country
+				&& *country != entity.country_code
+			{
+				locks::entity(tx, entity_id, locks::Mode::Update, locks::Actor::System).await?;
+				country::require_no_tax_details(tx, &entity).await?;
+				let old = entity.country_code.clone();
+				country::change(tx, &mut entity, country).await?;
+				tax_countries::corrected(tx, &entity, &old).await?;
 			}
 			if let Some(name) = name.clone() {
 				entity.name = name;
@@ -483,6 +502,7 @@ pub(super) async fn export_data(
 		.filter(|a| a.entity_id.eq(entity_id))
 		.all(&tx)
 		.await?;
+	let tax_countries = tax_countries::rows(&tx, &entity).await?;
 	tx.commit().await?;
 	allocations.sort_by(|a, b| {
 		a.month
@@ -504,6 +524,13 @@ pub(super) async fn export_data(
 			"fiscalYearEndDay": entity.fiscal_year_end_day,
 			"createdAt": clock::iso(entity.created_at),
 		},
+		// Main country first; none until someone has said.
+		"taxCountries": tax_countries.iter().map(|c| json!({
+			"countryCode": c.country_code,
+			"basis": c.basis,
+			"startsOn": c.starts_on.map(clock::iso),
+			"endsOn": c.ends_on.map(clock::iso),
+		})).collect::<Vec<_>>(),
 		"categories": categories.iter().map(|c| json!({
 			"id": c.id.to_string(),
 			"name": c.name,

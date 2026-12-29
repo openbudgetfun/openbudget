@@ -15,7 +15,6 @@ use openbudget_db::Entity;
 use openbudget_db::Id;
 use openbudget_db::NewAgentConversation;
 use openbudget_db::NewAgentMessage;
-use openbudget_db::TaxProfile;
 use openbudget_db::UserSettings;
 use serde_json::Map;
 use serde_json::Value;
@@ -46,6 +45,7 @@ use super::transport;
 use super::usage;
 use super::views;
 use super::widgets;
+use crate::api::budget::tax_countries;
 use crate::api::codec::ApiError;
 use crate::api::state::BackendState;
 use crate::api::state::RoleLevel;
@@ -527,30 +527,41 @@ async fn call_provider(
 }
 
 /// The guide's brief for one budget, with the guardrail answers recorded on
-/// its tax profile. Only the four tax packs keep a profile.
+/// its tax profile and the other countries it pays tax in. Only the four tax
+/// packs keep a profile.
 ///
 /// # Errors
 ///
 /// `TaxRulesUnavailableException` when the pack has no rules for this year.
 pub async fn entity_brief(state: &BackendState, entity: &Entity) -> Result<String, ApiError> {
 	let mut profile = ProfileAnswers::default();
-	if Jurisdiction::from_country_code(&entity.country_code).is_some()
-		&& let Some(record) = TaxProfile::query()
-			.filter(|p| p.entity_id.eq(entity.id))
-			.first(&state.db)
-			.await?
+	let countries = tax_countries::rows(&state.db, entity).await?;
+	// The main one comes first.
+	let main = countries.first();
+	let others = countries.get(1..).unwrap_or_default();
+	if entity.tax_country().and_then(Jurisdiction::from_country_code).is_some()
+		&& let Some(record) = crate::api::tax::saved_profile(&state.db, entity).await?
 		&& let Ok(Value::Object(answers)) = serde_json::from_str::<Value>(&record.profile_json)
 	{
 		profile.tax_resident = answers.get("taxResident").and_then(Value::as_bool);
 		profile.us_person = answers.get("usPerson").and_then(Value::as_bool);
 	}
-	prompt::brief(
+	// What the person said of their main country answers the same question.
+	profile.tax_resident = profile
+		.tax_resident
+		.or_else(|| main.and_then(|row| row.basis.as_deref()).map(|basis| basis == "resident"));
+	let mut brief = prompt::brief(
 		&EntityShape::from(entity),
 		&entity.base_currency_code,
 		super::clock::now(state),
 		profile,
 		None,
-	)
+	)?;
+	if let Some(line) = prompt::other_countries_line(entity, others) {
+		brief.push('\n');
+		brief.push_str(&line);
+	}
+	Ok(brief)
 }
 
 /// The caller's conversations in one budget, most recently used first.
