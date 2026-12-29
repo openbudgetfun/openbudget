@@ -5,6 +5,7 @@
 //! The client's secret is typed here once. It is sent, forgotten, and never
 //! drawn back.
 
+use leptoskit::reactive::UpdateUntracked as _;
 use openbudget_api::MonzoConnection;
 use openbudget_api::MonzoOffer;
 use openbudget_api::MonzoStatus;

@@ -4,6 +4,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use leptoskit_testing::Finder;
+use leptoskit_testing::Queries;
 use leptoskit_testing::WidgetTester;
 use openbudget_messages::En;
 use openbudget_messages::Messages;
