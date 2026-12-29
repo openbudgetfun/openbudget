@@ -407,6 +407,61 @@ async fn the_guide_opens_and_can_be_left_in_the_browser() {
 	}
 }
 
+/// The message box is as tall as its text until it reaches the height where
+/// it scrolls, and shrinks again when the text is deleted or sent.
+///
+/// The stand-in that measures text here never breaks inside a word, so a word
+/// wider than the box has to be checked in a browser.
+#[tokio::test]
+async fn the_message_box_fits_its_text_until_it_scrolls() {
+	LocalSet::new()
+		.run_until(async {
+			let mut api = Fixture::new().await;
+			let (mut tester, _) = ready(&mut api, false).await;
+			let field = Finder::label("Message Money Guide");
+			let pasted = "Rent leaves on Friday and I keep fifty pounds back. ".repeat(12);
+			for width in [1440.0, 390.0] {
+				resize(&mut tester, width, 844.0);
+				let heights: Vec<_> = [
+					("one", "How much is left?"),
+					("two", "How much is left?\nLeave out rent."),
+					("three", "One\nTwo\nThree"),
+					("six", "1\n2\n3\n4\n5\n6"),
+					("pasted", &pasted),
+					("deleted", ""),
+				]
+				.into_iter()
+				.map(|(name, text)| {
+					tester.enter_text(&field, text).unwrap();
+					(name, tester.find(&field).unwrap().frame.height)
+				})
+				.collect();
+				assert_eq!(
+					heights,
+					[
+						("one", 44.0),
+						("two", 64.0),
+						("three", 84.0),
+						("six", 112.0),
+						("pasted", 112.0),
+						("deleted", 44.0),
+					],
+					"{width}"
+				);
+			}
+			tester.enter_text(&field, "One\nTwo\nThree").unwrap();
+			tester.tap(&button("Send")).unwrap();
+			assert_eq!(tester.find(&field).unwrap().frame.height, 44.0);
+		})
+		.await;
+	// The layout above is LeptosKit's own. On the web the page's sheet sizes
+	// the box.
+	assert!(
+		crate::theme::budget_chrome_css()
+			.contains("[data-testid=guide-composer] textarea{field-sizing:content}")
+	);
+}
+
 #[tokio::test]
 async fn phones_keep_the_conversations_behind_a_control() {
 	LocalSet::new()
