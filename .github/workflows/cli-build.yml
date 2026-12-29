@@ -1,0 +1,128 @@
+name: cli-build
+
+# Builds the self-contained `openbudget` command for every published platform.
+# Pull requests that change it build here with no credentials. `cli-downloads`
+# calls the same jobs for a release and is the only workflow that publishes.
+on:
+  pull_request:
+    paths:
+      - crates/cli/**
+      - crates/money/**
+      - .github/workflows/cli-build.yml
+      - .github/workflows/cli-downloads.yml
+      - rust-toolchain.toml
+  workflow_call:
+    inputs:
+      sha:
+        description: Authenticated release commit
+        required: true
+        type: string
+      version:
+        description: Release version the command must report
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: cli-build-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    name: Build ${{ matrix.target }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: aarch64-apple-darwin
+            runner: macos-15
+          - target: x86_64-unknown-linux-musl
+            runner: ubuntu-24.04
+          - target: aarch64-unknown-linux-musl
+            runner: ubuntu-24.04-arm
+          - target: x86_64-pc-windows-msvc
+            runner: windows-2025
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    env:
+      TARGET: ${{ matrix.target }}
+      # A compiler warning on any platform fails the job.
+      CARGO_BUILD_WARNINGS: deny
+      # The Windows file must not need the Visual C++ runtime installed.
+      CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: -C target-feature=+crt-static
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ inputs.sha || github.sha }}
+          persist-credentials: false
+
+      # rust-toolchain.toml names the version. Nothing is restored from a
+      # cache, so another run cannot influence a released file.
+      - name: Install the pinned Rust toolchain
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          rustup target add "$TARGET"
+
+      - name: Install the musl C compiler
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends musl-tools
+
+      - name: Build
+        run: cargo build --locked --release -p openbudget-cli --bin openbudget --target "$TARGET"
+
+      - name: Check the version and that the file stands alone
+        env:
+          EXPECTED_VERSION: ${{ inputs.version }}
+        run: |
+          file="target/$TARGET/release/openbudget"
+          if [[ $RUNNER_OS == Windows ]]; then file+=.exe; fi
+          read -r name version <<<"$("$file" --version | tr -d '\r')"
+          [[ $name == openbudget && $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ -z $EXPECTED_VERSION || $version == "$EXPECTED_VERSION" ]] || {
+            echo "::error::Built $version instead of $EXPECTED_VERSION."
+            exit 1
+          }
+          "$file" completions bash >/dev/null
+          case "$RUNNER_OS" in
+          Linux) if readelf -d "$file" | grep NEEDED; then exit 1; fi ;;
+          macOS) if otool -L "$file" | tail -n +2 | grep -Ev '^\s+(/usr/lib/|/System/)'; then exit 1; fi ;;
+          Windows) if grep -aiq 'vcruntime140' "$file"; then exit 1; fi ;;
+          esac
+          echo "FILE=$file" >>"$GITHUB_ENV"
+          echo "VERSION=$version" >>"$GITHUB_ENV"
+
+      - name: Package
+        env:
+          # Keep macOS metadata files out of the archive.
+          COPYFILE_DISABLE: "1"
+        run: |
+          mkdir -p dist
+          name="openbudget-$TARGET-v$VERSION"
+          if [[ $RUNNER_OS == Windows ]]; then
+            archive="$name.zip"
+            7z a -bso0 "dist/$archive" "./$FILE"
+          else
+            archive="$name.tar.gz"
+            tar -czf "dist/$archive" -C "$(dirname "$FILE")" openbudget
+          fi
+          if [[ $RUNNER_OS == macOS ]]; then
+            digest="$(shasum -a 256 <"dist/$archive")"
+          else
+            digest="$(sha256sum <"dist/$archive")"
+          fi
+          printf '%s  %s\n' "${digest%% *}" "$archive" | tee "dist/$archive.sha256"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: openbudget-${{ matrix.target }}
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 7

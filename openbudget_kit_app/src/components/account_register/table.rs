@@ -863,7 +863,7 @@ impl Ledger {
 							row,
 							tab_stop,
 							clearance_column,
-							running,
+							running.filter(|_| !row.transaction.history),
 							categories.as_ref().expect("non-empty display"),
 						)
 					},
@@ -874,7 +874,11 @@ impl Ledger {
 						.as_deref()
 						.and_then(|id| self.pending_feedback(id)),
 				);
-			running = running.map(|balance| balance.saturating_sub(row.transaction.amount_minor));
+			// History is from before the opening balance and moved none of it.
+			if !row.transaction.history {
+				running =
+					running.map(|balance| balance.saturating_sub(row.transaction.amount_minor));
+			}
 		}
 		if failed {
 			let ledger = self.clone();

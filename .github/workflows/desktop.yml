@@ -1,0 +1,205 @@
+name: desktop
+
+# Builds each desktop app without signing it, starts it and drives it to the
+# sign-in screen. A window that is blank, or that cannot reach the server, is a
+# failure even when the build is green. Screenshots are kept with the run.
+#
+# It runs when the desktop hosts change and once a week, so other pull requests
+# never wait for it. It reads no secret, so a fork's pull request is safe.
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/desktop.yml"
+      - "crates/desktop-host/**"
+      - "crates/terminal-setup/**"
+      - "leptoskit.toml"
+      - "linux/**"
+      - "macos/**"
+      - "tools/desktop/**"
+      - "windows/**"
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  app:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Not macos-15: GitHub often has none free, and the iOS release needs
+          # those. LeptosKit's Swift needs Xcode 26, which macos-26 starts on.
+          - {
+              name: macOS arm64,
+              platform: macos,
+              runner: macos-26,
+              target: aarch64-apple-darwin,
+              built: .leptoskit/macos/App.app,
+              app: desktop-package/OpenBudget.app,
+              command: desktop-package/OpenBudget.app/Contents/Helpers/openbudget,
+            }
+          - {
+              name: Linux x86_64,
+              platform: linux,
+              runner: ubuntu-24.04,
+              target: x86_64-unknown-linux-musl,
+              built: .leptoskit/linux/app,
+              app: desktop-package/bin/openbudget-app,
+              command: desktop-package/bin/openbudget,
+            }
+          - {
+              name: Linux arm64,
+              platform: linux,
+              runner: ubuntu-24.04-arm,
+              target: aarch64-unknown-linux-musl,
+              built: .leptoskit/linux/app,
+              app: desktop-package/bin/openbudget-app,
+              command: desktop-package/bin/openbudget,
+            }
+          - {
+              name: Windows x86_64,
+              platform: windows,
+              runner: windows-2025,
+              target: x86_64-pc-windows-msvc,
+              built: .leptoskit/windows/app,
+              app: desktop-package/OpenBudgetApp.exe,
+              command: desktop-package/openbudget.exe,
+            }
+    defaults:
+      run:
+        shell: bash
+    env:
+      PLATFORM: ${{ matrix.platform }}
+      TARGET: ${{ matrix.target }}
+      BUILT: ${{ matrix.built }}
+      APP: ${{ matrix.app }}
+      COMMAND: ${{ matrix.command }}
+      CARGO_INCREMENTAL: "0"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      # The app is reused only when every input it is built from is the same,
+      # so a change to the check alone does not wait for a build.
+      - name: look for an app built from the same sources
+        id: built
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ matrix.built }}
+          key: desktop-${{ matrix.runner }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'rust-toolchain.toml', 'leptoskit.toml', 'assets/**', 'brand/**', 'crates/**', 'openbudget_kit_app/**', format('{0}/**', matrix.platform), 'tools/desktop/install-lk.sh') }}
+
+      - name: install the Linux libraries
+        if: matrix.platform == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends \
+            libgtk-4-dev libasound2-dev pkg-config \
+            xvfb openbox xdotool imagemagick dbus-daemon gnome-keyring \
+            at-spi2-core gir1.2-atspi-2.0 python3-gi
+
+      - name: install the pinned toolchain
+        if: steps.built.outputs.cache-hit != 'true'
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          bash tools/desktop/install-lk.sh
+
+      - name: build the app
+        if: steps.built.outputs.cache-hit != 'true'
+        run: |
+          SECONDS=0
+          lk build --release --platform "$PLATFORM"
+          printf 'Built in %d min %d s.\n' $((SECONDS / 60)) $((SECONDS % 60)) | tee -a "$GITHUB_STEP_SUMMARY"
+          git diff --exit-code -- Cargo.lock
+
+      - name: keep the app for the next run
+        if: steps.built.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ matrix.built }}
+          key: ${{ steps.built.outputs.cache-primary-key }}
+
+      - name: look for a command built from the same sources
+        id: command
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: desktop-command
+          key: desktop-command-${{ matrix.target }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'rust-toolchain.toml', 'crates/cli/**', 'crates/money/**') }}
+
+      # As `cli-build` builds the one that is downloaded on its own.
+      - name: build the command
+        if: steps.command.outputs.cache-hit != 'true'
+        env:
+          CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: -C target-feature=+crt-static
+        run: |
+          if [[ $PLATFORM == linux ]]; then
+            sudo apt-get install --yes --no-install-recommends musl-tools
+          fi
+          rustup show active-toolchain || rustup toolchain install
+          rustup target add "$TARGET"
+          cargo build --locked --release -p openbudget-cli --bin openbudget --target "$TARGET"
+          mkdir desktop-command
+          cp "target/$TARGET/release/openbudget$([[ $PLATFORM == windows ]] && echo .exe)" desktop-command/openbudget
+
+      - name: keep the command for the next run
+        if: steps.command.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: desktop-command
+          key: ${{ steps.command.outputs.cache-primary-key }}
+
+      - name: put the command inside the app
+        run: |
+          bash tools/desktop/package.sh "$PLATFORM" "$BUILT" desktop-command/openbudget desktop-package
+          release="$(sed -n '/^\[package\]/,/^\[/s/^version = "\(.*\)"/\1/p' Cargo.toml)"
+          reported="$("$COMMAND" --version | tr -d '\r')"
+          echo "The command in the app reports: $reported"
+          [[ $reported == "openbudget $release" ]]
+          echo "REPORTED=$reported" >> "$GITHUB_ENV"
+
+      - name: measure the app
+        run: |
+          {
+            echo '```'
+            du -sh desktop-package
+            find desktop-package -type f -size +100k -exec ls -l {} + | awk '{ print $5, $NF }' | sort -rn
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: start the app and use the sign-in screen
+        run: |
+          case "$PLATFORM" in
+          macos) bash tools/desktop/check-macos.sh "$APP" desktop-check ;;
+          linux) bash tools/desktop/check-linux.sh "$APP" desktop-check ;;
+          windows) pwsh -NoProfile -File tools/desktop/check-windows.ps1 -App "$APP" -Out desktop-check ;;
+          esac
+
+      - name: paste the line the app shows and use the command by name
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          bash tools/desktop/check-line.sh "$PLATFORM" desktop-package "$REPORTED"
+
+      - name: compare with the known faults
+        run: bash tools/desktop/judge.sh "$PLATFORM" desktop-check
+
+      - name: keep the screenshots
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: desktop-check-${{ matrix.runner }}
+          path: |
+            desktop-check/*.png
+            desktop-check/*.txt
+            desktop-check/*.log
+          if-no-files-found: warn

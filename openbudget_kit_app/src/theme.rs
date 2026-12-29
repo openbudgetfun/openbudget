@@ -550,6 +550,8 @@ pub(crate) fn budget_chrome_css() -> String {
 	let light = palette(":root", Appearance::Light);
 	let device_dark = palette(":root:not([data-lk-appearance=light])", Appearance::Dark);
 	let chosen_dark = palette(":root[data-lk-appearance=dark]", Appearance::Dark);
+	// `field-sizing` makes the guide's message box as tall as its text. It can
+	// go once LeptosKit's web `TextArea` sizes itself, as its native one does.
 	format!(
 		"body{{margin:0;font-family:var(--body)}}{light}@media(prefers-color-scheme:dark){{{device_dark}}}{chosen_dark}
 		 [data-lk-root] :focus-visible:not({DRAWN}),
@@ -575,6 +577,7 @@ pub(crate) fn budget_chrome_css() -> String {
 		 [data-testid=jot-toast]:is(:hover,:focus-within){{animation-play-state:paused}}
 		 [data-lk-root] ::placeholder{{color:var(--budget-placeholder);opacity:1;font-weight:400}}
 		 [data-lk-root] textarea{{resize:none}}
+		 [data-testid=guide-composer] textarea{{field-sizing:content}}
 		 [data-testid=plan-month-title]:focus-visible{{outline:none!important;box-shadow:none!important;text-decoration:underline wavy var(--budget-focus) 2px;text-underline-offset:6px}}
 		 [data-lk-root] :is(:disabled,[aria-disabled=true]){{cursor:not-allowed}}
 		 [data-lk-root] :is(:disabled,[aria-disabled=true]):not([aria-disabled=true] *,button{DRAWN}){{opacity:.85}}

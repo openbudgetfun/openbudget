@@ -218,6 +218,113 @@ pub struct Account {
 	pub updated_at: Timestamp,
 }
 
+/// One bank account seen through a connection, and the account it feeds.
+///
+/// Not tied to one bank or provider: a connection can hold several banks,
+/// accounts and currencies, and the provider's id for an account is unique
+/// only within its connection.
+#[table(
+	name = "bank_feed",
+	index(entity_id),
+	unique(connection_id, external_id),
+	unique(account_id)
+)]
+#[derive(Clone)]
+pub struct BankFeed {
+	pub id: Id<Self>,
+	#[db(on_delete = cascade)]
+	pub entity_id: Id<Entity>,
+	/// Whose connection table `connection_id` is in, such as `plaid`.
+	pub provider: String,
+	/// The connection, or none once it is disconnected.
+	#[db(no_foreign_key)]
+	pub connection_id: Option<uuid::Uuid>,
+	pub external_id: String,
+	#[db(on_delete = set_null)]
+	pub account_id: Option<Id<Account>>,
+	/// The bank it is at, when the directory has it.
+	#[db(on_delete = set_null)]
+	pub institution_id: Option<Id<Institution>>,
+	pub name: String,
+	pub kind: String,
+	pub currency_code: String,
+	/// The bank's own figure, and when it was true.
+	pub balance_minor: Option<i64>,
+	pub balance_at: Option<Timestamp>,
+	/// The first day that counts when the account has no opening balance
+	/// entry of its own. Bank entries before it are history.
+	pub opens_on: Option<Timestamp>,
+	/// `choose` until the person says where it goes, `opening` while its new
+	/// account waits for an opening balance, `linked`, or `ignored`.
+	pub state: String,
+	/// Whether the bank's first list of transactions was read to its end.
+	/// An opening balance worked out before then could miss some.
+	#[db(default = false)]
+	pub listed: bool,
+	/// When its account first had everything the bank had listed. What is
+	/// listed after that is new, so it is added even to days the person has
+	/// reconciled since.
+	pub caught_up_at: Option<Timestamp>,
+	#[db(created_at)]
+	pub created_at: Timestamp,
+	#[db(updated_at)]
+	pub updated_at: Timestamp,
+}
+
+/// One transaction as the bank last reported it, and the register row it is.
+///
+/// The bank's id is unique only within its bank account. The `seen_` columns
+/// are the bank's figures the register row last took, so a later change by
+/// the bank can be told apart from one the person made.
+#[table(
+	name = "bank_entry",
+	index(entity_id),
+	index(transaction_id),
+	index(feed_id, state),
+	unique(feed_id, external_id)
+)]
+#[derive(Clone)]
+pub struct BankEntry {
+	pub id: Id<Self>,
+	#[db(on_delete = cascade)]
+	pub entity_id: Id<Entity>,
+	#[db(on_delete = cascade)]
+	pub feed_id: Id<BankFeed>,
+	pub external_id: String,
+	/// The register row. None on a `done` entry of a linked account means the
+	/// person deleted it, and it is not brought back.
+	#[db(on_delete = set_null)]
+	pub transaction_id: Option<Id<Transaction>>,
+	/// `new`, `waiting`, `done`, `changed` when the bank changed one that was
+	/// done and the register has not taken it, or `ignored`.
+	#[db(default = "new")]
+	pub state: String,
+	/// What a waiting entry waits for: `match`, `reconciled`, `locked`,
+	/// `rate` or `date`.
+	pub reason: Option<String>,
+	/// Whether the register row is one the person had already entered.
+	#[db(default = false)]
+	pub joined: bool,
+	pub date: Timestamp,
+	pub amount_minor: i64,
+	pub description: String,
+	pub merchant: Option<String>,
+	/// The bank's own category, as information. Never an envelope.
+	pub category: Option<String>,
+	#[db(default = false)]
+	pub pending: bool,
+	/// Whether the bank has taken it back.
+	#[db(default = false)]
+	pub removed: bool,
+	pub seen_date: Option<Timestamp>,
+	pub seen_amount_minor: Option<i64>,
+	pub seen_description: Option<String>,
+	#[db(created_at)]
+	pub created_at: Timestamp,
+	#[db(updated_at)]
+	pub updated_at: Timestamp,
+}
+
 /// Point-in-time valuation snapshot for a tracking / asset account.
 #[table(
 	name = "account_valuation",
@@ -411,6 +518,11 @@ pub struct RecurringTransaction {
 	#[db(updated_at)]
 	pub updated_at: Timestamp,
 }
+
+/// The `kind` of a transaction from before its account's opening balance. It
+/// is a record, not a plan: it shows in the register, search and spending
+/// reports, and never moves a balance, Ready to assign or a month's plan.
+pub const HISTORY: &str = "history";
 
 /// Single-entry register transaction (also projected from posted ledger bank lines).
 #[table(

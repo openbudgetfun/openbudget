@@ -13,11 +13,13 @@
 //! - the routes, mounted so that `/mcp` keeps taking personal access tokens.
 
 use std::collections::BTreeSet;
+use std::net::IpAddr;
 use std::sync::Arc;
 
 use axum::Router;
 use axum::body::Body;
 use axum::body::to_bytes;
+use axum::extract::OriginalUri;
 use axum::extract::Query;
 use axum::extract::Request;
 use axum::extract::State;
@@ -267,7 +269,7 @@ pub fn app_schemes(lookup: &dyn Fn(&str) -> Option<String>) -> Result<Vec<String
 // Routes --------------------------------------------------------------------
 
 /// The paths `leptoskit_idp`'s layer answers that this server offers.
-const ENDPOINT_PATHS: [&str; 9] = [
+const ENDPOINT_PATHS: [&str; 8] = [
 	"/.well-known/openid-configuration",
 	"/.well-known/oauth-authorization-server",
 	"/.well-known/oauth-protected-resource",
@@ -276,8 +278,10 @@ const ENDPOINT_PATHS: [&str; 9] = [
 	"/oauth/token",
 	"/oauth/revoke",
 	"/oauth/par",
-	"/oauth/register/{client_id}",
 ];
+
+/// Where an app registers itself, and below which it manages that.
+const REGISTRATION_PATH: &str = "/oauth/register";
 
 /// The OAuth routes: discovery, registration, the token, revocation, key and
 /// pushed-request endpoints from `leptoskit_idp`'s layer; its authorization
@@ -290,7 +294,10 @@ pub fn router<S: Clone + Send + Sync + 'static>(state: BackendState) -> Router<S
 	let endpoints: Router = Router::new()
 		.fallback(|| async { StatusCode::NOT_FOUND })
 		.layer(idp.layer());
-	let registration = endpoints.clone().layer(from_fn(default_registration_scope));
+	let registration = endpoints
+		.clone()
+		.layer(from_fn(default_registration_scope))
+		.layer(from_fn(whole_path));
 	let resource: std::sync::Arc<str> = idp.resources().first().map_or("", String::as_str).into();
 	let authorize = idp.router::<()>().layer(from_fn(move |request, next| {
 		default_request(request, next, resource.clone())
@@ -304,7 +311,10 @@ pub fn router<S: Clone + Send + Sync + 'static>(state: BackendState) -> Router<S
 			"/oauth/authorize",
 			get_service(authorize.into_service::<Body>()).post_service(endpoints.clone()),
 		)
-		.route_service("/oauth/register", registration.into_service::<Body>());
+		// Nested, not routed as `/oauth/register/{client_id}`: axum would add
+		// that capture to the one the layer's own route makes, and its handler,
+		// which takes a single value, would answer 500.
+		.nest_service(REGISTRATION_PATH, registration.into_service::<Body>());
 	for path in ENDPOINT_PATHS {
 		router = router.route_service(path, endpoints.clone());
 	}
@@ -338,9 +348,19 @@ async fn warn_untrusted_forwarding(request: Request, next: Next, hops: u8) -> Re
 	next.run(request).await
 }
 
+/// Gives a nested request back the path nesting took off, which
+/// `leptoskit_idp`'s layer matches on.
+async fn whole_path(OriginalUri(uri): OriginalUri, mut request: Request, next: Next) -> Response {
+	*request.uri_mut() = uri;
+	next.run(request).await
+}
+
 /// Gives a registering app that names no scopes the OpenBudget scopes, so it
 /// may ask for any level; the person still chooses on the connect screen.
 async fn default_registration_scope(request: Request, next: Next) -> Response {
+	if request.uri().path() != REGISTRATION_PATH {
+		return next.run(request).await;
+	}
 	let (mut parts, body) = request.into_parts();
 	let Ok(bytes) = to_bytes(body, MAX_REGISTRATION_BYTES).await else {
 		return (StatusCode::PAYLOAD_TOO_LARGE, "registration is too large").into_response();
@@ -659,11 +679,22 @@ pub async fn describe(
 		"clientName": details.app.name,
 		"clientSite": details.app.site,
 		"redirectHost": details.redirect_host,
-		"loopbackOnly": details.returns_to_device,
+		"loopbackOnly": details.returns_to_device || is_this_device(&details.redirect_host),
 		"requestedLevel": requested.name(),
 		"suggestedLevel": suggested.name(),
 		"expiresAt": expires.to_rfc3339(),
 	}))
+}
+
+/// Whether `host`, as a URL writes it, is the person's own device. The
+/// provider says so only for apps named by their document's URL, so this
+/// covers the ones that register themselves.
+fn is_this_device(host: &str) -> bool {
+	let address = host
+		.strip_prefix('[')
+		.and_then(|host| host.strip_suffix(']'))
+		.unwrap_or(host);
+	host == "localhost" || address.parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback())
 }
 
 /// Approves `handle` for `me` at `level`, reaching `budgets` when given, and
@@ -722,7 +753,7 @@ pub async fn approve(
 	let client_id = details.app.client_id.clone();
 	let reach = match budgets {
 		Some(budgets) => Reach::Only(Arc::new(budgets)),
-		None => budgets_of(state, me.account, &client_id).await?.unwrap_or(Reach::Every),
+		None => connection_row(state, me.account, &client_id).await?.map_or(Reach::Every, reach_of),
 	};
 	let held: BTreeSet<String> = state
 		.idp
@@ -826,6 +857,7 @@ async fn save_budgets(
 			client_id: client,
 			all_budgets,
 			entity_ids: Json(unique),
+			last_used_at: None,
 		}
 		.insert(&state.db)
 		.await?;
@@ -833,25 +865,26 @@ async fn save_budgets(
 	Ok(())
 }
 
-/// The budgets `client_id` may reach for `account`, or `None` when no choice
-/// is stored, which reaches nothing.
-async fn budgets_of(
+/// What `account` stored for the app `client_id`.
+async fn connection_row(
 	state: &BackendState,
 	account: Id<leptoskit_auth::Account>,
 	client_id: &str,
-) -> Result<Option<Reach>, ApiError> {
+) -> Result<Option<AgentConnectionBudget>, ApiError> {
 	let client = client_id.to_owned();
 	Ok(AgentConnectionBudget::query()
 		.filter(|b| b.user_id.eq(account) & b.client_id.eq(client))
 		.first(&state.db)
-		.await?
-		.map(|row| {
-			if row.all_budgets {
-				Reach::Every
-			} else {
-				Reach::Only(Arc::new(row.entity_ids.0))
-			}
-		}))
+		.await?)
+}
+
+/// The budgets the stored choice reaches.
+fn reach_of(row: AgentConnectionBudget) -> Reach {
+	if row.all_budgets {
+		Reach::Every
+	} else {
+		Reach::Only(Arc::new(row.entity_ids.0))
+	}
 }
 
 // Connections ----------------------------------------------------------------
@@ -876,7 +909,9 @@ pub async fn list_connections(state: &BackendState, me: &SignedIn) -> Result<Vec
 	for app in apps {
 		let level = Level::granted_by(app.scopes.iter().map(|s| s.name.as_str()));
 		let Some(level) = level else { continue };
-		let budgets = budgets_of(state, account, &app.app.client_id).await?;
+		let row = connection_row(state, account, &app.app.client_id).await?;
+		let last_used_at = row.as_ref().and_then(|row| row.last_used_at);
+		let budgets = row.map(reach_of);
 		views.push((
 			app.connected_at,
 			json!({
@@ -890,7 +925,7 @@ pub async fn list_connections(state: &BackendState, me: &SignedIn) -> Result<Vec
 					None => json!([]),
 				},
 				"createdAt": app.connected_at.to_rfc3339(),
-				"lastUsedAt": app.last_used_at.map(|d| d.to_rfc3339()),
+				"lastUsedAt": last_used_at.map(|d| d.to_rfc3339()),
 				"revokedAt": Value::Null,
 			}),
 		));
@@ -992,6 +1027,8 @@ pub struct OAuthCaller {
 	pub level: Level,
 	/// The budgets it may reach.
 	pub reach: Reach,
+	/// When it was last recorded using a tool, prompt or resource.
+	pub last_used_at: Option<DateTime<Utc>>,
 }
 
 /// Whether `token` has the shape of an OAuth access token.
@@ -1026,15 +1063,71 @@ pub async fn authenticate(state: &BackendState, token: &str) -> Result<Option<OA
 		return Ok(None);
 	};
 	// A connection without a stored budget choice reaches nothing.
-	let Some(reach) = budgets_of(state, account, &access.client_id).await? else {
+	let Some(row) = connection_row(state, account, &access.client_id).await? else {
 		return Ok(None);
 	};
+	let last_used_at = row.last_used_at;
 	Ok(Some(OAuthCaller {
 		account,
 		client_id: access.client_id,
 		level,
-		reach,
+		reach: reach_of(row),
+		last_used_at,
 	}))
+}
+
+/// Records that `caller` used a tool, prompt or resource, at most once a
+/// minute. An app disconnected meanwhile has no row, so nothing is written.
+///
+/// # Errors
+///
+/// When the database fails.
+pub async fn record_use(state: &BackendState, caller: &OAuthCaller, now: DateTime<Utc>) -> Result<(), ApiError> {
+	if caller
+		.last_used_at
+		.is_some_and(|last| now - last < Duration::minutes(1))
+	{
+		return Ok(());
+	}
+	let (account, client) = (caller.account, caller.client_id.clone());
+	AgentConnectionBudget::update()
+		.filter(|b| b.user_id.eq(account) & b.client_id.eq(client))
+		.set(|b| b.last_used_at, Some(now))
+		.run(&state.db)
+		.await?;
+	Ok(())
+}
+
+/// All that is read of a registered app to name it. `public` refuses to compile
+/// if this ever names a secret column, such as the app's hashed secret.
+#[derive(leptoskit_db::Shape)]
+#[db(from = leptoskit_idp::Client, public)]
+struct AppName {
+	name: String,
+}
+
+/// The name the app `client_id` registered with. The app chose it, so it
+/// says what the app calls itself and proves nothing about who made it.
+///
+/// Only the account that registered an app may read its row, and an app that
+/// registers itself has none, so a plain read finds nothing. This one bypasses
+/// that rule for one column of one row: call it only for the app whose token
+/// is being served.
+///
+/// # Errors
+///
+/// When the database fails.
+pub(crate) async fn app_name(
+	state: &BackendState,
+	client_id: &str,
+) -> Result<Option<String>, ApiError> {
+	let client_id = client_id.to_owned();
+	Ok(leptoskit_idp::Client::query()
+		.filter(|client| client.client_id.eq(client_id))
+		.shape::<AppName>()
+		.first(&state.db.system("openbudget-connected-app-name"))
+		.await?
+		.map(|client| client.name))
 }
 
 // Helpers --------------------------------------------------------------------
