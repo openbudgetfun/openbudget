@@ -193,7 +193,7 @@ pub(super) async fn nobody_else_can_use_a_connection(h: Home) {
 	let started = h.ok("start", h.client()).await;
 	let (state, code) = h.monzo.sign_in(started["url"].as_str().unwrap());
 	let id = started["connectionId"].clone();
-	let outsider = person(&h.state, "someone@customer.example").await;
+	let outsider = person(&h.state, &h.friend).await;
 	let member = h.member("admin").await;
 
 	// The server lets the outsider link a Monzo of their own, so only the
@@ -1107,14 +1107,18 @@ pub(super) async fn leaving_logs_out_even_when_monzo_is_down_at_first(h: Home) {
 	.await;
 	assert!(queued().await.is_empty() && ended());
 	assert_eq!(
-		MonzoConnection::query().count(&h.state.db).await.unwrap(),
+		MonzoConnection::query()
+			.filter(|c| c.entity_id.eq(h.entity))
+			.count(&h.state.db)
+			.await
+			.unwrap(),
 		0
 	);
 }
 
 pub(super) async fn a_person_who_leaves_a_budget_takes_their_monzo(h: Home) {
 	h.monzo.set(|bank| bank.says(paid("tx_a", 1, -500, "Cafe")));
-	let host = person(&h.state, "someone@customer.example").await;
+	let host = person(&h.state, &h.friend).await;
 	let shared = budget(&h.state, host.user).await;
 	let join = async || {
 		NewEntityMember {

@@ -80,6 +80,8 @@ struct Home {
 	state: BackendState,
 	monzo: Monzo,
 	me: Person,
+	/// The address of someone else the server lets link a Monzo.
+	friend: String,
 	entity: Id<Entity>,
 }
 
@@ -150,10 +152,10 @@ impl Home {
 	}
 
 	async fn on(db: Db) -> Self {
-		let (monzo, email) = (Monzo::new().await, address("me"));
+		let (monzo, email, friend) = (Monzo::new().await, address("me"), address("friend"));
 		// As a person types it into a setting: other addresses, spaces and
 		// capitals.
-		let allowed = format!("someone@customer.example, {} ,", email.to_uppercase());
+		let allowed = format!("{friend}, {} ,", email.to_uppercase());
 		let state = server(db, &monzo, allowed);
 		let me = person(&state, &email).await;
 		let entity = budget(&state, me.user).await;
@@ -161,6 +163,7 @@ impl Home {
 			state,
 			monzo,
 			me,
+			friend,
 			entity,
 		}
 	}
