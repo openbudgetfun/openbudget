@@ -122,7 +122,9 @@ pub(super) async fn read(
 				Read::Failed
 			}
 			Err(Stop::Refused(error)) => {
-				let _ = held.release(&state.db, |row| row).await;
+				let _ = held
+					.release(&state.db, |row| row.set(|c| c.failing, true))
+					.await;
 				return Err(error);
 			}
 		};

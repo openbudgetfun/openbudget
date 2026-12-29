@@ -33,38 +33,41 @@ struct Leaving {
 	access_until: Option<Day>,
 }
 
-/// Queues the logout of every connection in `budgets`, and of every one
-/// `user` made anywhere, before the rows go in the same transaction.
+/// Queues the logout of every connection in `budget`, before the budget and
+/// its rows go in the same transaction.
 ///
 /// # Errors
 ///
 /// The database's, and then nothing may be deleted.
-pub(crate) async fn enqueue(
+pub(crate) async fn enqueue_budget(
 	tx: &openbudget_db::Tx,
-	budgets: &[Id<Entity>],
-	user: Option<User>,
+	budget: Id<Entity>,
 ) -> std::result::Result<Vec<Id<MonzoConnection>>, openbudget_db::DbError> {
-	let mut rows = Vec::new();
-	if !budgets.is_empty() {
-		rows.extend(
-			MonzoConnection::query()
-				.filter(|c| c.entity_id.in_list(budgets.to_vec()))
-				.all(tx)
-				.await?,
-		);
-	}
-	if let Some(user) = user {
-		for row in MonzoConnection::query()
-			.filter(|c| c.user_id.eq(user))
-			.all(tx)
-			.await?
-		{
-			if !budgets.contains(&row.entity_id) {
-				// Someone else's budget, which stays.
-				release_connection(tx, row.id.uuid()).await?;
-				rows.push(row);
-			}
-		}
+	let rows = MonzoConnection::query()
+		.filter(|c| c.entity_id.eq(budget))
+		.all(tx)
+		.await?;
+	queue(tx, rows).await
+}
+
+/// Queues the logout of every connection `user` still has, before their
+/// account and its rows go in the same transaction. Their own budgets must
+/// be gone by then, so these are in other people's, which keep what the
+/// connections brought.
+///
+/// # Errors
+///
+/// As [`enqueue_budget`].
+pub(crate) async fn enqueue_person(
+	tx: &openbudget_db::Tx,
+	user: User,
+) -> std::result::Result<Vec<Id<MonzoConnection>>, openbudget_db::DbError> {
+	let rows = MonzoConnection::query()
+		.filter(|c| c.user_id.eq(user))
+		.all(tx)
+		.await?;
+	for row in &rows {
+		release_connection(tx, row.id.uuid()).await?;
 	}
 	queue(tx, rows).await
 }
@@ -99,7 +102,7 @@ async fn queue(
 	Ok(queued)
 }
 
-/// Logs out what [`enqueue`] queued, once that has committed.
+/// Logs out what was queued, once that has committed.
 pub(crate) async fn after_commit(state: &BackendState, queued: &[Id<MonzoConnection>]) {
 	if queued.is_empty() {
 		return;
@@ -140,6 +143,22 @@ pub(super) async fn disconnect(
 		.await?;
 	intake.finish(state).await?;
 	after_commit(state, &queued).await;
+	Ok(())
+}
+
+/// Ends every connection whose person can no longer edit its budget,
+/// whatever became of it. A read finds that out too, but one that has ended,
+/// is in an archived budget or may not use Monzo here is never read, and only
+/// this takes the person's client out of someone else's budget.
+pub(super) async fn sweep(state: &BackendState) -> std::result::Result<(), openbudget_db::DbError> {
+	for row in MonzoConnection::query().all(&state.db).await? {
+		let editor = state
+			.require_entity(row.user_id, row.entity_id, RoleLevel::Editor)
+			.await;
+		if editor.is_err_and(|error| error.status == StatusCode::FORBIDDEN) {
+			abandon(state, &row).await;
+		}
+	}
 	Ok(())
 }
 
