@@ -3,6 +3,7 @@
 use chrono::NaiveDate;
 
 pub(crate) mod appearance;
+pub(crate) mod bank_link;
 pub(crate) mod display;
 pub(crate) mod books;
 // Only native hosts hand the app links; the browser opens them as pages.

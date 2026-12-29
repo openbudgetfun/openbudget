@@ -480,7 +480,7 @@ pub(super) fn sheet(ctx: &Context, account: Option<&Account>) -> Element {
 		.children((!error.get().is_empty()).then(|| Text(error.get()).role(Role::Alert)))
 		// A bank link first, in one card; adding by hand follows it.
 		.children(account.is_none().then(|| {
-			crate::components::sketch::sticker(
+			crate::components::sketch::long_sticker(
 				crate::theme::SKY,
 				62,
 				View()

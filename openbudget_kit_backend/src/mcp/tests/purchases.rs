@@ -97,6 +97,7 @@ async fn private_decision_reopens_across_mcp_and_app_without_moving_money() {
 		linked_personal_entity_id: None,
 		sort_order: 0,
 		archived_at: None,
+		tax_country_known: true,
 	}
 	.insert(&db)
 	.await

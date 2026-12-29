@@ -49,7 +49,7 @@ pub struct Form {
 impl Form {
 	fn new(entity: &Entity, raw: Option<&str>) -> Option<Self> {
 		Self::build(
-			entity.country_code.clone(),
+			entity.tax_country_code.clone()?,
 			kind(entity),
 			entity.fiscal_year_end_month,
 			entity.fiscal_year_end_day,
@@ -711,6 +711,8 @@ enum State {
 	Loading,
 	Ready(Entity, Form),
 	Unsupported,
+	/// Nobody has said where the budget pays tax: Taxes asks first.
+	Unanswered,
 	Error,
 }
 /// Where saving stands. The form stays on screen through all of it.
@@ -756,7 +758,10 @@ fn load(
 				let id = entity_id.clone();
 				async move {
 					let entity = client.entity(&token, &id).await?;
-					if !tax::pack(&entity.country_code) {
+					let Some(country) = entity.tax_country() else {
+						return Ok(State::Unanswered);
+					};
+					if !tax::pack(country) {
 						return Ok(State::Unsupported);
 					}
 					let profile = client.tax_profile(&token, &id).await?;
@@ -842,10 +847,12 @@ pub fn Page(route: &TaxProfile, navigation: &Navigation) -> Element {
 			State::Ready(..) => 1,
 			State::Unsupported => 2,
 			State::Error => 3,
+			State::Unanswered => 4,
 		},
 		move |current_state| match current_state {
 			State::Loading => calm::status(En.tax_profile_loading()),
 			State::Unsupported => Text(En.tax_no_pack()),
+			State::Unanswered => Text(En.tax_no_country()),
 			State::Error => {
 				let s = render_session.clone();
 				let nav = render_nav.clone();
@@ -881,7 +888,7 @@ pub fn Page(route: &TaxProfile, navigation: &Navigation) -> Element {
 			let id = footer_id.clone();
 			let s = session.clone();
 			let entity_kind = kind(&entity);
-			let country = entity.country_code;
+			let country = entity.tax_country_code.unwrap_or_default();
 			// What the bar says: saving, a problem, saved, or changes waiting.
 			let words = move || {
 				let problem = error.get();
@@ -1152,7 +1159,7 @@ mod route_tests {
 					let response = match index {
 						0 | 3 => {
 							assert!(request.starts_with("POST /api/entity/get "));
-							json!({"id":"id","ownerId":"user","name":"Test","kind":kind,"countryCode":"GB","baseCurrencyCode":"GBP","timeZone":"Europe/London","accountingMode":"envelope","fiscalYearEndMonth":12,"fiscalYearEndDay":31,"includeInNetWorth":true,"sortOrder":0,"createdAt":"now","updatedAt":"now"})
+							json!({"id":"id","ownerId":"user","name":"Test","kind":kind,"countryCode":"GB","taxCountryCode":"GB","baseCurrencyCode":"GBP","timeZone":"Europe/London","accountingMode":"envelope","fiscalYearEndMonth":12,"fiscalYearEndDay":31,"includeInNetWorth":true,"sortOrder":0,"createdAt":"now","updatedAt":"now"})
 						}
 						1 => {
 							assert!(request.starts_with("POST /api/tax/getProfile "));

@@ -782,7 +782,7 @@ fn answer_waiting() -> Element {
 				.class(tone_class("bg", SKY.pen))
 				.class("opacity-25")
 		});
-	crate::components::sketch::sticker(
+	crate::components::sketch::long_sticker(
 		SKY,
 		41,
 		View()

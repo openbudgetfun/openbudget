@@ -507,6 +507,201 @@ mod tests {
 		assert!(input.props.draws_own_focus());
 		assert_eq!(input.props.accessibility_label.as_deref(), Some("Project"));
 	}
+
+	/// Where a card and its outline are once laid out, in points from the
+	/// top left of the window.
+	struct Drawn {
+		/// The card's face: the outline is drawn round it.
+		face: leptoskit::native::Frame,
+		/// What the card holds, inside its padding.
+		content: leptoskit::native::Frame,
+		/// How far into the face the outline reaches at most, from the
+		/// nearest edge, with the pen's width.
+		reach: f32,
+	}
+
+	/// `card`, a sticker whose content has the test id `card-content`, laid
+	/// out in a window `width` points wide, and where its outline lies. What
+	/// the card holds is the content's first child.
+	fn drawn(card: impl Fn() -> Element + 'static, width: f32) -> Drawn {
+		use leptoskit::native::Frame;
+		use leptoskit::native::vector::PathCommand;
+		use leptoskit::native::vector::Point;
+		use leptoskit_testing::WidgetTester;
+
+		let tester = WidgetTester::new(card, width, 900.0).unwrap();
+		let surface = tester.surface();
+		let mut frames = std::collections::HashMap::new();
+		let mut pending: Vec<_> = surface.root().into_iter().map(|id| (id, 0.0, 0.0)).collect();
+		while let Some((id, x, y)) = pending.pop() {
+			let mut frame = surface.frame(id).unwrap();
+			frame.x += x;
+			frame.y += y;
+			frames.insert(id, frame);
+			pending.extend(surface.children(id).iter().map(|child| (*child, frame.x, frame.y)));
+		}
+		let content = *frames
+			.keys()
+			.find(|id| surface.props(**id).test_id() == Some("card-content"))
+			.expect("the card holds its content");
+		let face = surface.parent(content).unwrap();
+		let face_frame: Frame = frames[&face];
+		let inside = |point: Point| {
+			[
+				point.x - face_frame.x,
+				face_frame.x + face_frame.width - point.x,
+				point.y - face_frame.y,
+				face_frame.y + face_frame.height - point.y,
+			]
+			.into_iter()
+			.fold(f32::INFINITY, f32::min)
+		};
+		let mut reach = 0.0_f32;
+		let mut outline = surface.children(face).to_vec();
+		outline.retain(|id| *id != content);
+		while let Some(id) = outline.pop() {
+			outline.extend(surface.children(id));
+			let Some(drawing) = &surface.props(id).drawing else {
+				continue;
+			};
+			let at = frames[&id];
+			let transform = drawing.transform(at.width, at.height);
+			let place = |point: Point| {
+				let point = transform.apply(point);
+				Point::new(point.x + at.x, point.y + at.y)
+			};
+			// A fill covers the face; only the lines are the outline.
+			for path in drawing.paths().iter().filter(|path| path.fill_paint().is_none()) {
+				let mut from = Point::default();
+				for command in path.data().commands() {
+					let points: Vec<Point> = match *command {
+						PathCommand::MoveTo(to) | PathCommand::LineTo(to) => vec![to],
+						PathCommand::QuadTo { control, to } => {
+							(1..=16)
+								.map(|step| {
+									let t = step as f32 / 16.0;
+									let (a, b, c) = ((1.0 - t) * (1.0 - t), 2.0 * (1.0 - t) * t, t * t);
+									Point::new(
+										a * from.x + b * control.x + c * to.x,
+										a * from.y + b * control.y + c * to.y,
+									)
+								})
+								.collect()
+						}
+						PathCommand::CubicTo { control1, control2, to } => {
+							(1..=16)
+								.map(|step| {
+									let t = step as f32 / 16.0;
+									let u = 1.0 - t;
+									let (a, b, c, d) = (u * u * u, 3.0 * u * u * t, 3.0 * u * t * t, t * t * t);
+									Point::new(
+										a * from.x + b * control1.x + c * control2.x + d * to.x,
+										a * from.y + b * control1.y + c * control2.y + d * to.y,
+									)
+								})
+								.collect()
+						}
+						PathCommand::Close => vec![],
+					};
+					if let Some(last) = points.last() {
+						from = *last;
+					}
+					for point in points {
+						reach = reach.max(inside(place(point)));
+					}
+				}
+			}
+		}
+		Drawn {
+			face: face_frame,
+			content: frames[&surface.children(content)[0]],
+			reach: reach + OPENBUDGET.stroke_width,
+		}
+	}
+
+	/// A card's content: something `height` points tall, in a view named
+	/// for [`drawn`] to find.
+	fn content(height: u32) -> Element {
+		View()
+			.test_id("card-content")
+			.class("w-full")
+			.child(View().class(format!("w-full h-[{height}px]")))
+	}
+
+	/// A card that can grow long keeps its wobbly edge at its rim, however
+	/// tall it grows: on a canvas stretched to the card, the wobble grew
+	/// with it, and on a card as tall as a setup step ran through its words.
+	#[test]
+	fn a_tall_card_keeps_its_outline_at_the_rim() {
+		let hue = crate::theme::GRAPE;
+		type Sticker = fn(crate::theme::Hue, i64, Element) -> Element;
+		let stickers: [(&str, Sticker); 3] = [
+			("long", long_sticker),
+			("tall", tall_sticker),
+			("tall card", tall_card_sticker),
+		];
+		for (name, sticker) in stickers {
+			for (width, height) in [(390.0, 300), (390.0, 1500), (1440.0, 1500), (1440.0, 4000)] {
+				// A stretched row beside something as tall, which gives a card
+				// that fills its row a height to fill. The sticker's shadow
+				// takes five points of it.
+				let card = drawn(
+					move || {
+						View()
+							.class("w-full flex-row items-stretch")
+							.child(
+								View()
+									.class("min-w-0 flex-1 basis-0")
+									.child(sticker(hue, 81, content(height))),
+							)
+							.child(View().class(format!("w-2 h-[{}px]", height + 5)))
+					},
+					width,
+				);
+				assert!(
+					card.face.height >= height as f32,
+					"{name}: the card holds its content"
+				);
+				assert!(
+					card.reach <= 8.0,
+					"{name} at {width} by {height}: the outline reaches {:.1} points into the card",
+					card.reach
+				);
+			}
+		}
+		// The measure sees the fault: one drawing stretched this tall does
+		// reach the words.
+		let stretched = drawn(move || sticker(hue, 81, content(1500)), 1440.0);
+		assert!(stretched.reach > 20.0, "{:.1}", stretched.reach);
+	}
+
+	/// The card a sign-in, a sign-up or a setup step sits on leaves room
+	/// clear of its outline above and below what it holds: 40 points on a
+	/// wide screen and 24 on a phone, from the innermost edge of the line.
+	#[test]
+	fn an_entry_card_leaves_room_inside_its_outline() {
+		for (width, least) in [(390.0, 24.0), (1440.0, 40.0)] {
+			for height in [200, 1500] {
+				let card = drawn(
+					move || {
+						crate::routes::index::entry_page(
+							View().child(Text("Sign in")),
+							content(height),
+							None,
+						)
+					},
+					width,
+				);
+				let words = card.content;
+				let above = words.y - (card.face.y + card.reach);
+				let below = (card.face.y + card.face.height - card.reach) - (words.y + words.height);
+				assert!(
+					above >= least && below >= least,
+					"at {width} wide, {height} tall: {above:.1} points clear above and {below:.1} below"
+				);
+			}
+		}
+	}
 }
 
 /// A sticker card: `content` on a hand-drawn rectangle washed in `hue`,
@@ -519,45 +714,67 @@ pub(crate) fn sticker(hue: crate::theme::Hue, seed: i64, content: Element) -> El
 	sticker_sized(hue, seed, content, "")
 }
 
+/// A sticker for a card that can run long, such as a form or a list: its
+/// outline is drawn as a [`Edge::Framed`] frame, so however tall the card
+/// grows, the wobble stays within a few points of its rim.
+pub(crate) fn long_sticker(hue: crate::theme::Hue, seed: i64, content: Element) -> Element {
+	sticker_drawn(hue, seed, content, "", Edge::Framed)
+}
+
 /// A sticker as tall as its parent, so a row of them lines up even when
 /// one says more than the others. The parent must have a height to fill,
-/// such as a stretched item in a row.
+/// such as a stretched item in a row. Its height is the row's, so it is
+/// framed like a [`long_sticker`].
 pub(crate) fn tall_sticker(hue: crate::theme::Hue, seed: i64, content: Element) -> Element {
-	sticker_sized(hue, seed, content, "h-full")
+	sticker_drawn(hue, seed, content, "h-full", Edge::Framed)
 }
 
 /// A sticker for a card taller than it is wide, such as a dated card on a
-/// phone: drawn on a square canvas, so its wobbly edge stays at the rim
-/// instead of stretching into the words. It is as tall as its words in a
+/// phone, framed like a [`long_sticker`]. It is as tall as its words in a
 /// column, and as its row in a grid of 900 points or more.
 pub(crate) fn tall_card_sticker(hue: crate::theme::Hue, seed: i64, content: Element) -> Element {
-	sticker_drawn(
-		hue,
-		seed,
-		content,
-		"min-[900px]:h-full",
-		Canvas::new(320.0, 320.0),
-	)
+	sticker_drawn(hue, seed, content, "min-[900px]:h-full", Edge::Framed)
 }
 
 fn sticker_sized(hue: crate::theme::Hue, seed: i64, content: Element, size: &str) -> Element {
-	sticker_drawn(hue, seed, content, size, Canvas::new(320.0, 120.0))
+	sticker_drawn(hue, seed, content, size, Edge::Stretched)
 }
+
+/// How a sticker's outline meets the size of its card.
+#[derive(Clone, Copy)]
+enum Edge {
+	/// One drawing of the whole outline, stretched to the card. It is the
+	/// lightest to draw, and right for a card about as wide and low as its
+	/// 320 by 120 canvas, but on a tall card the wobble stretches with it,
+	/// into the words.
+	Stretched,
+	/// The outline in pieces: corners drawn at their own size and edges
+	/// that stretch only along their length, so the wobble keeps its size
+	/// and stays at the rim. It takes about six times the elements.
+	Framed,
+}
+
+/// The canvas a sticker is drawn on.
+const STICKER_CANVAS: Canvas = Canvas::new(320.0, 120.0);
 
 fn sticker_drawn(
 	hue: crate::theme::Hue,
 	seed: i64,
 	content: Element,
 	size: &str,
-	canvas: Canvas,
+	edge: Edge,
 ) -> Element {
 	use leptoskit_skribble::FillStyle;
-	let shadow = Ink::outline(InkShape::Rectangle, canvas, seed + 1, OPENBUDGET)
+	let shadow = Ink::outline(InkShape::Rectangle, STICKER_CANVAS, seed + 1, OPENBUDGET)
 		.outlined(hue.pen)
 		.filled(FillStyle::Solid, hue.fill);
-	let face = Ink::outline(InkShape::Rectangle, canvas, seed, OPENBUDGET)
+	let face = Ink::outline(InkShape::Rectangle, STICKER_CANVAS, seed, OPENBUDGET)
 		.outlined(hue.pen)
 		.filled(FillStyle::Solid, hue.wash);
+	let draw = |ink: &Ink| match edge {
+		Edge::Stretched => layer(&ink.drawing()),
+		Edge::Framed => leptoskit_skribble::ink::frame(ink),
+	};
 	View()
 		.class("relative min-w-0 pb-[5px] pr-[5px]")
 		.class(size)
@@ -565,13 +782,13 @@ fn sticker_drawn(
 			View()
 				.class("absolute top-[5px] left-[5px] right-0 bottom-0")
 				.aria_hidden(true)
-				.child(layer(&shadow.drawing())),
+				.child(draw(&shadow)),
 		)
 		.child(
 			View()
 				.class("relative min-w-0")
 				.class(size)
-				.child(layer(&face.drawing()))
+				.child(draw(&face))
 				.child(content),
 		)
 }

@@ -32,6 +32,7 @@ mod purchase;
 mod recurring;
 mod register;
 mod reports;
+mod tax_countries;
 mod url_parse;
 mod wallet;
 use std::fmt;
@@ -56,6 +57,7 @@ pub use members::*;
 pub use notices::*;
 pub use plaid::*;
 pub use private_ai::*;
+pub use tax_countries::*;
 pub use proposals::*;
 pub use purchase::*;
 pub use recurring::*;
@@ -154,6 +156,8 @@ pub enum ServerException {
 	/// This server does not let people delete their own account.
 	SelfServeDeletionUnavailable,
 	PasswordReset(PasswordResetReason),
+	/// Why a budget keeps its country.
+	Country(household::CountryProblem),
 	Validation,
 	NotFound,
 	Forbidden,
@@ -219,7 +223,13 @@ pub struct Entity {
 	pub owner_id: String,
 	pub name: String,
 	pub kind: EntityKind,
+	/// Where the budget was set up. Say nothing about tax from this: it may
+	/// be a guess. Use `tax_country_code`.
 	pub country_code: String,
+	/// The main country the budget pays tax in; `None` until someone has
+	/// said.
+	#[serde(default)]
+	pub tax_country_code: Option<String>,
 	pub base_currency_code: String,
 	pub time_zone: String,
 	pub accounting_mode: String,
@@ -227,6 +237,15 @@ pub struct Entity {
 	pub fiscal_year_end_day: i32,
 	pub linked_personal_entity_id: Option<String>,
 	pub archived_at: Option<String>,
+}
+
+impl Entity {
+	/// The main country the budget pays tax in, or `None` until someone has
+	/// said.
+	#[must_use]
+	pub fn tax_country(&self) -> Option<&str> {
+		self.tax_country_code.as_deref()
+	}
 }
 
 /// An entity and the current budget month in its own time zone.
@@ -275,6 +294,10 @@ pub struct CreateEntity<'a> {
 	pub fiscal_year_end_month: Option<i32>,
 	pub fiscal_year_end_day: Option<i32>,
 	pub linked_personal_entity_id: Option<&'a str>,
+	/// Where it pays tax, the main country first and the same as
+	/// `country_code`; empty when the person will say later.
+	#[serde(skip_serializing_if = "<[_]>::is_empty")]
+	pub tax_countries: &'a [TaxCountryAnswer],
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -1329,6 +1352,10 @@ fn parse_server_exception(endpoint: &str, content_type: Option<&str>, body: &[u8
 		"ValidationException" if endpoint == "agent" => v.get("message").and_then(serde_json::Value::as_str)
 			.and_then(guide::validation_problem)
 			.map(ServerException::Guide)
+			.unwrap_or(ServerException::Validation),
+		"ValidationException" if endpoint == "entity" => v.get("reason").and_then(serde_json::Value::as_str)
+			.and_then(household::CountryProblem::recognize)
+			.map(ServerException::Country)
 			.unwrap_or(ServerException::Validation),
 		"ValidationException" => ServerException::Validation,
 		"NotFoundException" => ServerException::NotFound,

@@ -6,7 +6,7 @@
 //! Renaming, changing the currency, time zone or fiscal year end and
 //! archiving are sent once each and can be undone. The server keeps the base
 //! currency fixed once the budget has a transaction, and a budget's kind is
-//! set when it is made. Deleting asks for the budget's name, typed, first.
+//! set when it is made. Where it pays tax is asked in Taxes. Deleting asks for the budget's name, typed, first.
 
 use leptoskit::appearance::Appearance;
 use leptoskit::native::Keyboard;
@@ -68,6 +68,7 @@ use crate::services::session::Session;
 use crate::services::session::SessionError;
 use crate::services::session::{self};
 use crate::services::setup::COMMON_CURRENCIES;
+use crate::services::setup::location::country_name;
 use crate::services::tasks;
 use crate::theme::*;
 
@@ -960,6 +961,7 @@ fn budget(screen: &Screen, entity: &Entity, busy: Option<&'static str>) -> Eleme
 		.child(
 			View()
 				.child(fact("Kind", kind_name(entity.kind).to_owned()))
+				.child(country_part(screen, entity))
 				.child(zone_part(screen, entity, busy))
 				.child(year_part(screen, entity, busy)),
 		)
@@ -983,6 +985,32 @@ fn budget(screen: &Screen, entity: &Entity, busy: Option<&'static str>) -> Eleme
 /// its settings or delete it, so others see the facts alone.
 fn owns(screen: &Screen, entity: &Entity) -> bool {
 	screen.session.is_account(&entity.owner_id)
+}
+
+/// Where the budget pays tax, as a fact, and for the owner the way to
+/// Taxes, which asks it.
+fn country_part(screen: &Screen, entity: &Entity) -> Element {
+	let known = entity.tax_country();
+	let part = View().class("gap-2").child(fact(
+		En.tax_where_for(),
+		known.map_or_else(|| En.tax_where_unknown().to_owned(), country_name),
+	));
+	if !owns(screen, entity) {
+		return part;
+	}
+	let navigation = screen.navigation.clone();
+	let route = Tax {
+		entity_id: screen.route.entity_id.clone(),
+	};
+	part.child(
+		calm::action(if known.is_some() {
+			En.tax_where_open_change()
+		} else {
+			En.tax_where_open()
+		})
+		.class("self-start")
+		.on_press(move || navigation.navigate(route.clone())),
+	)
 }
 
 /// The time zone as a fact, and for the owner its country's zones to choose

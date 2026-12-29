@@ -67,8 +67,14 @@ pub(super) fn number(v: &Value, k: &str, default: i64) -> Result<i64> {
 		field(v, k)
 	}
 }
+/// The country whose tax rules a plan may use, empty until someone has said
+/// where the budget pays tax. Pay figures and sources that are not about tax
+/// go by the budget's own country instead.
+pub(super) fn tax_country(e: &Entity) -> &str {
+	e.tax_country().unwrap_or_default()
+}
 pub(super) fn disclaimer(e: &Entity) -> &'static str {
-	match e.country_code.as_str() {
+	match tax_country(e) {
 		"GB" => "gb",
 		"US" => "us",
 		"DE" => "de",
