@@ -402,9 +402,14 @@ pub(crate) fn add_chip(label: &str) -> Element {
 		)
 }
 
-fn header(has_targets: bool) -> Element {
+/// The column headings. When the page scrolls as one they stick under its
+/// top bar while the categories pass beneath, on a solid ground so nothing
+/// shows through; with a list of their own they sit above it.
+fn header(has_targets: bool, sticks: bool) -> Element {
 	View()
+		.test_id("plan-columns")
 		.class("hidden shrink-0 min-[900px]:flex")
+		.class(if sticks { "sticky top-0 z-10" } else { "" })
 		.class(BG_MIST)
 		.child(
 			View()
@@ -1022,7 +1027,9 @@ fn pending(marker: Element, seed: i64) -> Element {
 }
 
 /// The Plan's table. `marks` are the words a note on Jot draws beside the
-/// categories its move would change, by category id.
+/// categories its move would change, by category id. The table takes its full
+/// height in the page's scroller, where its headings stick; with `own_list`
+/// its rows scroll in a list of their own under headings that stay above it.
 pub(crate) fn table(
 	month: &BudgetMonth,
 	filter: Filter,
@@ -1030,6 +1037,7 @@ pub(crate) fn table(
 	selection: &Selection,
 	money: &Money,
 	marks: &[(String, String)],
+	own_list: bool,
 ) -> Element {
 	let currency = &month.currency_code;
 	let visible_rows: Vec<&EnvelopeMonth> = rows(month).collect();
@@ -1245,21 +1253,27 @@ pub(crate) fn table(
 			}));
 		}
 	}
-	View()
+	let rows = if !any_matching && filter != Filter::All {
+		calm::empty("No categories match this filter.", None).class("p-3")
+	} else {
+		groups
+	};
+	let table = View()
 		.role(Role::Table)
 		.aria_label("Categories")
-		.class("min-h-0 min-w-0 flex-1")
-		.child(header(has_targets))
-		.child(
+		.child(header(has_targets, !own_list));
+	if own_list {
+		table.class("min-h-0 min-w-0 flex-1").child(
 			ScrollView()
 				.test_id("plan-list")
 				.class("min-h-0 flex-1")
-				.child(if !any_matching && filter != Filter::All {
-					calm::empty("No categories match this filter.", None).class("p-3")
-				} else {
-					groups
-				}),
+				.child(rows),
 		)
+	} else {
+		table
+			.class("min-w-0 shrink-0")
+			.child(View().test_id("plan-list").child(rows))
+	}
 }
 
 pub(crate) fn pencil() -> Element {
@@ -1293,4 +1307,41 @@ pub(crate) fn pencil() -> Element {
 				)
 				.child(pencil_mark(line, "h-3 w-full"))
 		}))
+}
+
+#[cfg(test)]
+mod tests {
+	use leptoskit::native::NativeProps;
+	use leptoskit::yoga::Dimension;
+	use leptoskit::yoga::PositionType;
+	use leptoskit::yoga::Style;
+
+	use super::*;
+
+	/// The headings stick to the top of the page's scroller, above the rows
+	/// and on a ground that hides them.
+	#[test]
+	fn the_headings_stick_over_the_categories_on_a_solid_ground() {
+		for dark in [false, true] {
+			let context = leptoskit::native::StyleContext {
+				viewport: leptoskit::yoga::Size::new(1440.0, 900.0),
+				dark,
+				..Default::default()
+			};
+			let resolve = |sticks| {
+				let (mut style, mut props) = (Style::default(), NativeProps::default());
+				header(true, sticks)
+					.classes()
+					.apply(&mut style, &mut props, &context);
+				(style, props)
+			};
+			let (style, props) = resolve(true);
+			assert_eq!(style.position, PositionType::Sticky);
+			assert_eq!(style.inset.top, Dimension::Points(0.0));
+			assert!(style.z_index > Some(0));
+			assert_eq!(props.background.unwrap().alpha(), 255);
+			// Above a list of its own the headings have nothing to stick to.
+			assert_eq!(resolve(false).0.position, PositionType::Relative);
+		}
+	}
 }

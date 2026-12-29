@@ -37,6 +37,10 @@ pub(crate) const RAIL: f64 = 84.0;
 /// Below this the budget shell is a phone's: a header and a tab bar.
 pub(crate) const PHONE: f64 = 600.0;
 
+/// Below this window height a page's fixed top bar would take most of the
+/// screen, so it scrolls away with the rest.
+pub(crate) const SHORT: f64 = 600.0;
+
 /// The full sidebar below 1600 points.
 #[cfg(test)]
 pub(crate) const SIDEBAR: f64 = 256.0;
