@@ -9,20 +9,21 @@ use leptoskit::prelude::*;
 use crate::remember_keyed;
 use openbudget_money::currency_decimals_for_code;
 use openbudget_money::format_minor_units;
-use openbudget_money::parse_money_input;
+use openbudget_money::Sign;
+use openbudget_money::evaluate_input;
 use openbudget_api::BudgetMonth;
 use openbudget_api::EnvelopeGoalKind;
 use openbudget_api::EnvelopeMonth;
 use openbudget_api::Error;
 use leptoskit::reactive::ArcRwSignal;
 
-use crate::components::amount_pad;
-use crate::components::amount_pad::AmountPad;
 use crate::components::balances::budget_amount;
 use crate::components::calm;
-use crate::components::calm_forms::amount_keyboard;
 use crate::components::ledger_layout;
 use crate::components::nest::Reaction;
+use crate::components::number_field::Kind;
+use crate::components::number_field::NumberField;
+use crate::components::number_field::Pad;
 use crate::components::plan_inspector;
 use crate::components::plan_table;
 use crate::components::plan_table::Selection;
@@ -700,10 +701,34 @@ impl Money {
 		};
 		let mut region = View().class("min-w-0 w-full gap-1");
 		let ready = month.summary.ready_to_assign_minor;
+		let amount = {
+			let (reads, writes) = (self.draft, self.draft);
+			let (read_id, write_id) = (id.clone(), id.clone());
+			NumberField::new(
+				&("assigned", id),
+				Kind::money(&self.currency, Sign::Relative),
+				// Leaving the field can come after the next row's is open.
+				move || {
+					let draft = reads.try_get_untracked().flatten()?;
+					(draft.id == read_id).then_some(draft.text)
+				},
+				move |text| {
+					let _ = writes.try_update(|draft| {
+						if let Some(draft) = draft.as_mut().filter(|draft| draft.id == write_id) {
+							draft.text = text;
+							draft.whole = false;
+							draft.error = None;
+						}
+					});
+				},
+			)
+			.working_from(draft.before)
+		};
 		let finish = {
 			let row = row.clone();
 			let this = self.clone();
-			move || this.finish_edit(&row, ready)
+			let amount = amount.clone();
+			move || amount.settle() && this.finish_edit(&row, ready)
 		};
 		let on_key = {
 			let money = self.clone();
@@ -728,32 +753,17 @@ impl Money {
 			}
 		};
 		let field = if navigation::table_width() {
-			let mut field = TextInput()
+			let mut field = amount
+				.input(&draft.text, false)
 				.aria_label("Assigned amount")
 				.test_id("plan-assigned-editor")
-				.keyboard(amount_keyboard(&self.currency))
 				.class("h-11 w-full min-w-0 text-sm")
-				.class(FIGURES)
-				.value(draft.text)
-				.on_change({
-					let signal = self.draft;
-					move |text| {
-						signal.update(|draft| {
-							if let Some(draft) = draft {
-								draft.text = text.to_owned();
-								draft.error = None;
-							}
-						})
-					}
-				})
 				.on_key(on_key);
 			if takes_focus {
 				field = field.focus_on(self.edit_focus);
 			}
 			field
 		} else {
-			let decimals = currency_decimals_for_code(&self.currency);
-			let signal = self.draft;
 			let submit = {
 				let finish = finish.clone();
 				let step = on_step.clone();
@@ -764,34 +774,20 @@ impl Money {
 				}
 			};
 			let done = submit.clone();
-			AmountPad {
-				label: "Assigned amount",
-				currency_code: &self.currency,
-				text: &draft.text,
-				signed: false,
-				id: None,
-				focus: takes_focus.then_some(self.edit_focus),
-			}
-			.render_with_done(
-				move |key| {
-					signal.update(|draft| {
-						if let Some(draft) = draft {
-							let typed = if draft.whole && key != "Minus" {
-								""
-							} else {
-								&draft.text
-							};
-							draft.text = amount_pad::press(typed, key, decimals);
-							draft.whole = false;
-							draft.error = None;
-						}
-					})
-				},
-				submit,
-				Box::new(done),
-			)
-			.test_id("plan-assigned-pad")
-			.on_key(on_key)
+			amount
+				.pad(
+					Pad {
+						label: "Assigned amount",
+						focus: takes_focus.then_some(self.edit_focus),
+						whole: draft.whole,
+						..Pad::default()
+					},
+					&draft.text,
+					submit,
+					Some(Box::new(done)),
+				)
+				.test_id("plan-assigned-pad")
+				.on_key(on_key)
 		};
 		let rest = budget_amount(ready.max(0), &self.currency);
 		let hint = if row.goal.is_some() {
@@ -805,7 +801,9 @@ impl Money {
 			format!("r the rest {rest}")
 		};
 		let shortcuts = if navigation::table_width() {
-			Text(hint)
+			// What a sum comes to takes the hint's line while one is typed.
+			Text(amount.preview(&draft.text).unwrap_or(hint))
+				.test_id("plan-assigned-hint")
 				.class("text-[0.8125rem]")
 				.class(TEXT_BALLPOINT)
 		} else {
@@ -841,6 +839,9 @@ impl Money {
 				.child(fill(format!("All of the rest {rest}"), the_rest))
 		};
 		region = region.child(field).child(shortcuts);
+		if navigation::table_width() {
+			region = region.children(amount.problem(&draft.text));
+		}
 		if let Some(error) = draft.error {
 			region = region.child(
 				Text(error)
@@ -1023,13 +1024,7 @@ pub(crate) fn parse_cell(
 		"r" => return before.checked_add(ready.max(0)),
 		_ => {}
 	}
-	if let Some(delta) = text.strip_prefix('+') {
-		return before.checked_add(parse_money_input(delta, decimals, false)?);
-	}
-	if let Some(delta) = text.strip_prefix(['-', '−']) {
-		return before.checked_sub(parse_money_input(delta, decimals, false)?);
-	}
-	parse_money_input(text, decimals, false)
+	evaluate_input(text, decimals, Sign::Relative, before).ok()
 }
 
 /// What Fill's amount does for one category, in its parts: the overspend
