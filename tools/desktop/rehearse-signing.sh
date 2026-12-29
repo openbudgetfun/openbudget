@@ -34,8 +34,9 @@ password="$(/usr/bin/openssl rand -hex 16)"
 
 before="$(security list-keychains -d user)"
 rehearse() {
-	LEPTOSKIT_MACOS_CERTIFICATE_P12="$(base64 -i "$made/certificate.p12")" \
-		LEPTOSKIT_MACOS_CERTIFICATE_PASSWORD="$1" \
+	local certificate
+	certificate="$(base64 -i "$made/certificate.p12")"
+	LEPTOSKIT_MACOS_CERTIFICATE_P12="$certificate" LEPTOSKIT_MACOS_CERTIFICATE_PASSWORD="$1" \
 		bash "$here/sign-macos.sh" rehearse "$2" "$version" "$3"
 }
 if rehearse wrong "$1" "$made/refused"; then
