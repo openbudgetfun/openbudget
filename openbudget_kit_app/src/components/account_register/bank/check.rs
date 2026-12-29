@@ -61,8 +61,7 @@ impl Check {
 			let next = match result {
 				Ok(feed) => {
 					flow.banks.put(feed);
-					flow.ledger.load(false);
-					flow.ledger.refresh_balances();
+					flow.refresh();
 					flow.compare(None);
 					return;
 				}
@@ -71,6 +70,14 @@ impl Check {
 			flow.banks.load(&ctx);
 			let _ = flow.phase.try_set(next);
 		});
+	}
+
+	/// Reads the account again, and every balance beside it.
+	fn refresh(&self) {
+		let ctx = &self.ledger.ctx;
+		self.ledger.load(false);
+		self.ledger.refresh_balances();
+		ctx.accounts.refresh(&ctx.session, &ctx.route.entity_id);
 	}
 
 	/// Compares, and with `adjust` adds an entry of that amount.
@@ -95,8 +102,7 @@ impl Check {
 			let next = match result {
 				Ok(check) => {
 					if check.agrees {
-						flow.ledger.load(false);
-						flow.ledger.refresh_balances();
+						flow.refresh();
 						let said = outcome(&flow.feed, &check).join(" ");
 						ctx.memory.update(|state| state.announce(said));
 					}

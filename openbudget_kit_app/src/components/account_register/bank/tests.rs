@@ -3,6 +3,9 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use leptoskit::native::View;
+use leptoskit::reactive::Owner;
+use leptoskit::remember::ScreenState;
 use leptoskit_testing::Finder;
 use leptoskit_testing::Queries;
 use leptoskit_testing::WidgetTester;
@@ -14,6 +17,8 @@ use tokio::task::LocalSet;
 
 use super::CHOOSE;
 use super::CONNECT_MONZO;
+use super::Context;
+use super::DETAILS;
 use super::TEST_BANK_FEEDS;
 use crate::receipt_entry::TEST_OPENED;
 use crate::routes::Accounts;
@@ -432,6 +437,10 @@ async fn reconcile_updates_compares_and_finishes_in_one_press() {
 				at("bankFeed/update") < at("bankFeed/reconcile"),
 				"{steps:?}"
 			);
+			assert!(
+				steps[at("bankFeed/update")..].contains(&"account/list".to_owned()),
+				"the balances beside it are read again: {steps:?}"
+			);
 			assert_eq!(
 				asked(&world, "bankFeed/reconcile"),
 				[json!({"feedId":"feed","adjustMinor":null})]
@@ -479,6 +488,54 @@ async fn a_difference_is_shown_and_made_up_only_after_a_yes() {
 				asked(&world, "bankFeed/reconcile")[1],
 				json!({"feedId":"feed","adjustMinor":-499})
 			);
+		})
+		.await;
+}
+
+/// The bank's own update would otherwise be called someone else's change,
+/// and the balances beside the sheet would stay behind until it closes.
+#[tokio::test]
+async fn newer_figures_wait_only_for_a_sheet_with_a_draft() {
+	LocalSet::new()
+		.run_until(async {
+			let api = Fixture::new().await;
+			let waits = |route: Accounts, linked: &Value| {
+				let owner = Owner::new();
+				let screen = owner.with(ScreenState::new);
+				let mut waits = false;
+				owner.with(|| {
+					screen.provide();
+					screen.build(|| {
+						let ctx = Context {
+							navigation: Navigation::new(route.clone()),
+							accounts: super::super::BudgetAccounts::for_budget(
+								&api.session,
+								"home",
+							),
+							memory: api.session.register_memory().for_budget("home"),
+							session: api.session.clone(),
+							route,
+						};
+						super::Banks::of(&ctx)
+							.put(serde_json::from_value(linked.clone()).unwrap());
+						waits = super::drafting(&ctx);
+						View()
+					});
+				});
+				waits
+			};
+			let linked = feed(json!("working"));
+			assert!(!waits(account(), &linked));
+			for sheet in [CHOOSE, CONNECT_MONZO, DETAILS, "reconcile"] {
+				assert!(!waits(account().with_sheet(sheet), &linked), "{sheet}");
+			}
+			for sheet in ["add", "transfer", "import", "account"] {
+				assert!(waits(account().with_sheet(sheet), &linked), "{sheet}");
+			}
+			// Without a bank to ask, the balance is typed from a statement.
+			let mut elsewhere = linked;
+			elsewhere["accountId"] = json!("another");
+			assert!(waits(account().with_sheet("reconcile"), &elsewhere));
 		})
 		.await;
 }

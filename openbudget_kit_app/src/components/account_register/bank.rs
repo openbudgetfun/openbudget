@@ -195,6 +195,23 @@ impl Banks {
 	}
 }
 
+/// Whether the open sheet has a draft that newer figures should wait for.
+/// What arrives under a bank's own sheets is mostly what the person has just
+/// asked their bank for, and those sheets keep what is typed in them.
+pub(super) fn drafting(ctx: &Context) -> bool {
+	match ctx.route.sheet.as_deref() {
+		None | Some(CHOOSE | CONNECT_MONZO | DETAILS) => false,
+		Some("reconcile") => {
+			let id = ctx.route.initial_account_id.as_deref();
+			!Banks::of(ctx).0.with(|state| {
+				let mut feeds = state.feeds.iter().flatten();
+				feeds.any(|feed| feed.link.is_some() && feed.account_id.as_deref() == id)
+			})
+		}
+		Some(_) => true,
+	}
+}
+
 async fn request(
 	ctx: &Context,
 	generation: u64,

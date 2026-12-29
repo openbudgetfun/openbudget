@@ -156,11 +156,19 @@ pub(crate) fn page(route: &Accounts, navigation: &Navigation) -> Element {
 	let wide = wide_register();
 	let accounts = BudgetAccounts::for_budget(&session, &route.entity_id);
 	accounts.ensure(&session, navigation, &route.entity_id);
+	let memory = session.register_memory().for_budget(&route.entity_id);
+	let ctx = Context {
+		route: route.clone(),
+		navigation: navigation.clone(),
+		session: session.clone(),
+		accounts,
+		memory,
+	};
 	let newer = live::observe(
 		&route.entity_id,
 		&session.generation(),
 		Area::Register,
-		route.sheet.is_some() || accounts.is_loading(),
+		bank::drafting(&ctx) || accounts.is_loading(),
 	);
 	// Back from another app or tab: balances may have moved there.
 	if crate::services::foreground::came_back(&(
@@ -173,14 +181,6 @@ pub(crate) fn page(route: &Accounts, navigation: &Navigation) -> Element {
 		// Something may have changed while a screen without accounts was open.
 		accounts.keep_up(&session, &route.entity_id);
 	}
-	let memory = session.register_memory().for_budget(&route.entity_id);
-	let ctx = Context {
-		route: route.clone(),
-		navigation: navigation.clone(),
-		session,
-		accounts,
-		memory,
-	};
 
 	if route.sheet.is_some() {
 		#[cfg(any(test, all(target_arch = "wasm32", feature = "native")))]
