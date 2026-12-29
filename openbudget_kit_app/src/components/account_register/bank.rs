@@ -347,7 +347,7 @@ pub(super) fn line(ctx: &Context, account: &Account, writable: bool) -> Option<E
 			.class("gap-0.5")
 			.child(
 				View()
-					.class("flex-row flex-wrap items-center gap-x-3 gap-y-0.5")
+					.class("flex-row flex-wrap items-center gap-x-3 gap-y-1.5")
 					.child(
 						View()
 							.class("min-w-0 flex-1 basis-[9rem]")
@@ -373,7 +373,9 @@ pub(super) fn line(ctx: &Context, account: &Account, writable: bool) -> Option<E
 							.children(
 								writable
 									.then(|| remedy(ctx, banks, &feed, state.busy))
-									.flatten(),
+									.flatten()
+									// Leaves room for the button after it.
+									.map(|remedy| remedy.class("w-auto! min-w-0 shrink")),
 							)
 							.child(
 								ledger_layout::icon_button(En.bank_line_details(), Icon::More)

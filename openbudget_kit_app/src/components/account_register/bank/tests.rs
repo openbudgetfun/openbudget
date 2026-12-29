@@ -198,6 +198,8 @@ async fn an_account_says_how_its_bank_is_and_updates_now() {
 			wait_for(&mut tester, En.bank_line_ended()).await;
 			assert_eq!(asked(&world, "bankFeed/update"), [json!({"feedId":"feed"})]);
 			absent(&tester, &button(En.bank_line_update()));
+			guard(&mut tester, "an account its bank ended access to");
+			resize(&mut tester, 390.0, 844.0);
 			press(&mut tester, &button(&En.bank_line_reconnect("Monzo"))).await;
 			assert_eq!(
 				navigation.current(),
