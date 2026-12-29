@@ -15,17 +15,26 @@ use crate::components::sketch::labeled_editor;
 use crate::remember_keyed;
 
 #[derive(Clone, Copy)]
-struct Country {
-	code: &'static str,
+pub(super) struct Country {
+	pub(super) code: &'static str,
 	name: &'static str,
 	currencies: &'static str,
-	zones: &'static str,
+	pub(super) zones: &'static str,
 	personal: &'static str,
 	company: &'static str,
 	aliases: &'static str,
 }
 
-fn countries() -> impl Iterator<Item = Country> {
+impl Country {
+	/// Whether its name, code or other name holds `query`, in lower case.
+	fn holds(self, query: &str) -> bool {
+		format!("{} {} {}", self.name, self.code, self.aliases)
+			.to_lowercase()
+			.contains(query)
+	}
+}
+
+pub(super) fn countries() -> impl Iterator<Item = Country> {
 	include_str!("countries.tsv").lines().map(|line| {
 		let mut fields = line.split('\t');
 		let mut next = || fields.next().expect("country column");
@@ -41,11 +50,30 @@ fn countries() -> impl Iterator<Item = Country> {
 	})
 }
 
+/// The country with this ISO code, in any case, when OpenBudget serves it.
+pub(super) fn find(code: &str) -> Option<Country> {
+	countries().find(|c| c.code.eq_ignore_ascii_case(code.trim()))
+}
+
+/// The English name of the country with this ISO code, or the code itself.
+pub(crate) fn country_name(code: &str) -> String {
+	find(code).map_or_else(|| code.trim().to_ascii_uppercase(), |c| c.name.to_owned())
+}
+
+/// Every served country whose name, code or other name holds `query`, the
+/// ones with tax rules built in first, as code and name.
+pub(crate) fn matching(query: &str) -> Vec<(&'static str, &'static str)> {
+	let query = query.trim().to_lowercase();
+	countries()
+		.filter(|c| c.holds(&query))
+		.map(|c| (c.code, c.name))
+		.collect()
+}
+
 /// The time zones a budget in `country` can keep, as at setup, with
 /// `current` kept first when the catalogue does not list it.
 pub(crate) fn zones_for(country: &str, current: &str) -> Vec<String> {
-	let mut zones: Vec<String> = countries()
-		.find(|c| c.code.eq_ignore_ascii_case(country.trim()))
+	let mut zones: Vec<String> = find(country)
 		.map_or("UTC", |c| c.zones)
 		.split(',')
 		.filter(|zone| !zone.is_empty())
@@ -62,12 +90,12 @@ pub(crate) fn zones_for(country: &str, current: &str) -> Vec<String> {
 
 impl SetupDraft {
 	fn location(&self) -> Option<Country> {
-		countries().find(|c| c.code.eq_ignore_ascii_case(self.country.trim()))
+		find(&self.country)
 	}
 	pub(super) fn known_country(&self) -> bool {
 		self.location().is_some()
 	}
-	fn select(&mut self, c: Country) {
+	pub(super) fn select(&mut self, c: Country) {
 		self.country = c.code.into();
 		self.currency = c
 			.currencies

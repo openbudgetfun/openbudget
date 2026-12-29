@@ -873,6 +873,96 @@ async fn the_owner_changes_the_time_zone_from_the_country_list_with_undo() {
 	}
 }
 
+/// The owner finds another country by name, once, with an Undo; at phone and
+/// desktop widths.
+#[tokio::test]
+async fn the_owner_changes_the_country_with_undo() {
+	let american = || {
+		let mut entity = household();
+		entity["countryCode"] = json!("US");
+		entity
+	};
+	for width in [390.0, 1440.0] {
+		LocalSet::new()
+			.run_until(async {
+				let mut api = Fixture::new().await;
+				let (mut tester, _) = ready(&mut api, width, american()).await;
+				tester.find(&Finder::label("Country: United States")).unwrap();
+				absent(&tester, &Finder::label("Find a country"));
+				press(&mut tester, &button("Change country")).await;
+				// The country it has is not offered again.
+				absent(&tester, &button("United States"));
+				tester.find(&button("Germany")).unwrap();
+				tester
+					.enter_text(&Finder::aria_role(Role::TextBox, "Find a country"), "uk")
+					.unwrap();
+				tester.pump();
+				absent(&tester, &button("Germany"));
+				api.idle().await;
+				press(&mut tester, &button("United Kingdom")).await;
+				api.entity("update", json!({"entityId": "home", "countryCode": "GB"}))
+					.await
+					.reply(household());
+				wait_for(&mut tester, "Household’s country is now United Kingdom.").await;
+				tester.find(&Finder::label("Country: United Kingdom")).unwrap();
+				absent(&tester, &Finder::label("Find a country"));
+				press(&mut tester, &button("Undo")).await;
+				api.entity("update", json!({"entityId": "home", "countryCode": "US"}))
+					.await
+					.reply(american());
+				wait_for(&mut tester, "Household’s country is now United States.").await;
+				api.idle().await;
+			})
+			.await;
+	}
+}
+
+/// Each saved thing that holds the country is named beside it, and the
+/// country stays.
+#[tokio::test]
+async fn a_country_that_cannot_change_says_what_holds_it() {
+	for (reason, said) in [
+		(
+			"countryTaxProfile",
+			"This budget has saved tax details, so its country stays United Kingdom. For another country, create a new budget.",
+		),
+		(
+			"countryBooks",
+			"This budget’s books are set up for one country, so it stays United Kingdom. For another country, create a new budget.",
+		),
+		(
+			"countryLinkedBudget",
+			"This budget is linked to another one, and both keep the same country, so it stays United Kingdom.",
+		),
+		(
+			"countryTaxCategories",
+			"Some envelopes or entries use tax categories from United Kingdom. Remove those first, then change the country.",
+		),
+		(
+			"countryNotServed",
+			"OpenBudget isn’t available for that country yet.",
+		),
+	] {
+		LocalSet::new()
+			.run_until(async {
+				let mut api = Fixture::new().await;
+				let (mut tester, _) = ready(&mut api, 390.0, household()).await;
+				press(&mut tester, &button("Change country")).await;
+				press(&mut tester, &button("Germany")).await;
+				api.entity("update", json!({"entityId": "home", "countryCode": "DE"}))
+					.await
+					.fail(400, json!({"code": "ValidationException", "message": "private", "reason": reason}));
+				wait_for(&mut tester, said).await;
+				tester.find(&Finder::aria_role(Role::Alert, said)).unwrap();
+				tester.find(&Finder::label("Country: United Kingdom")).unwrap();
+				absent(&tester, &button("Undo"));
+				absent(&tester, &Finder::text("private"));
+				api.idle().await;
+			})
+			.await;
+	}
+}
+
 /// A company's fiscal year end is typed as MM-DD and checked before it is
 /// sent; a personal budget's follows its country and is not editable.
 #[tokio::test]
@@ -994,6 +1084,8 @@ async fn keeping_a_budget_or_viewing_a_shared_one_sends_nothing() {
 			absent(&tester, &button("Delete this budget"));
 			absent(&tester, &button("Change time zone"));
 			tester.find(&Finder::label("Time zone: Europe/London")).unwrap();
+			absent(&tester, &button("Change country"));
+			tester.find(&Finder::label("Country: United Kingdom")).unwrap();
 		})
 		.await;
 }

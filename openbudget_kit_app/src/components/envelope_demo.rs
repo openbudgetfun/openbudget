@@ -161,6 +161,7 @@ pub(crate) fn give_every_unit_a_job(code: &str) -> String {
 /// The currency a visitor most likely thinks in, from a region subtag such
 /// as `GB` in `en-GB`. Regions outside the most common currencies count in
 /// pounds, as does a host that exposes no locale.
+#[cfg(any(test, all(target_arch = "wasm32", feature = "web")))]
 pub(crate) fn currency_for_region(region: Option<&str>) -> &'static str {
 	let Some(region) = region else {
 		return "GBP";

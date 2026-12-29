@@ -36,6 +36,7 @@ use crate::api::state::RoleLevel;
 use super::args::Args;
 use super::clock;
 use super::countries::COUNTRIES;
+use super::country;
 use super::facts;
 use super::fx;
 use super::locks;
@@ -303,6 +304,10 @@ pub(super) async fn update(
 		.opt_str("baseCurrencyCode")?
 		.map(require_currency)
 		.transpose()?;
+	let country = args
+		.opt_str("countryCode")?
+		.map(country::require_served)
+		.transpose()?;
 	let name = args.opt_str("name")?.map(|n| n.trim().to_owned());
 	let time_zone = args.opt_str("timeZone")?.map(str::to_owned);
 	let month = args.opt_i32("fiscalYearEndMonth")?;
@@ -338,6 +343,13 @@ pub(super) async fn update(
 					));
 				}
 				entity.base_currency_code = currency;
+			}
+			// Before the year end, so one sent with the country wins.
+			if let Some(country) = &country
+				&& *country != entity.country_code
+			{
+				locks::entity(tx, entity_id, locks::Mode::Update, locks::Actor::System).await?;
+				country::change(tx, &mut entity, country).await?;
 			}
 			if let Some(name) = name.clone() {
 				entity.name = name;

@@ -10,6 +10,7 @@
 //! name is adopted instead of being made twice.
 
 pub(crate) mod location;
+mod suggest;
 use openbudget_messages::Messages;
 use openbudget_messages::En;
 use openbudget_money::parse_money_input;
@@ -310,17 +311,10 @@ pub(crate) fn host_region() -> Option<String> {
 	None
 }
 
-/// A new setup suggested from what the host exposes: the currency of the
-/// browser's region, or pounds; its time zone, or London.
+/// A new setup suggested from what the host exposes: the country the
+/// browser's time zone is in, with its currency.
 pub(crate) fn suggested(sketch: Option<&SketchPlay>) -> SetupDraft {
-	let region = host_region();
-	let zone = host_zone().filter(|zone| crate::services::is_valid_iana_zone(zone));
-	SetupDraft::new(
-		crate::components::envelope_demo::currency_for_region(region.as_deref()),
-		region.as_deref().filter(|region| region.len() == 2),
-		zone.as_deref(),
-		sketch,
-	)
+	SetupDraft::suggested(host_zone().as_deref(), host_region().as_deref(), sketch)
 }
 
 /// The two currencies setup asks for.
@@ -424,6 +418,21 @@ impl SetupDraft {
 				of.field(),
 				"Choose a currency, or type a code such as GBP, USD or JPY.",
 			))
+	}
+
+	/// A new setup in the country the browser's `zone` and its language's
+	/// `region` point to, and in that country's currency; pounds and London
+	/// when they name none. A zone that is one keeps the time either way.
+	fn suggested(zone: Option<&str>, region: Option<&str>, sketch: Option<&SketchPlay>) -> Self {
+		let zone = zone.filter(|zone| crate::services::is_valid_iana_zone(zone));
+		let mut draft = Self::new("GBP", None, None, sketch);
+		if let Some(country) = suggest::country(zone, region) {
+			draft.select(country);
+		}
+		if let Some(zone) = zone {
+			zone.clone_into(&mut draft.zone);
+		}
+		draft
 	}
 
 	/// The first problem with the budget step, as a sentence that says what

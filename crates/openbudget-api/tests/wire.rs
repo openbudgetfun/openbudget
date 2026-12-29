@@ -3437,6 +3437,10 @@ async fn updating_a_budget_sends_only_the_changed_settings() {
 			},
 			json!({"entityId":"home","linkedPersonalEntityId":"me","baseCurrencyCode":"EUR","name":"Shop","sortOrder":2}),
 		),
+		(
+			UpdateEntity { country_code: Some("GB"), ..Default::default() },
+			json!({"entityId":"home","countryCode":"GB"}),
+		),
 	] {
 		let (url, capture) = server(200, saved).await;
 		let client = Client::new_json(Environment::Dev, Some(&url)).unwrap();
@@ -3453,6 +3457,33 @@ async fn updating_a_budget_sends_only_the_changed_settings() {
 		client.update_entity("test-token", "home", &UpdateEntity::default()).await,
 		Err(Error::InvalidPayload)
 	));
+}
+
+/// A refused country change says which saved thing holds the country; an
+/// unknown reason, and any other refusal, stay a plain validation error.
+#[tokio::test]
+async fn a_refused_country_change_carries_its_reason() {
+	use openbudget_api::CountryProblem;
+	use openbudget_api::UpdateEntity;
+	for (reason, expected) in [
+		("countryNotServed", ServerException::Country(CountryProblem::NotServed)),
+		("countryTaxProfile", ServerException::Country(CountryProblem::TaxProfile)),
+		("countryBooks", ServerException::Country(CountryProblem::Books)),
+		("countryLinkedBudget", ServerException::Country(CountryProblem::LinkedBudget)),
+		("countryTaxCategories", ServerException::Country(CountryProblem::TaxCategories)),
+		("somethingNew", ServerException::Validation),
+	] {
+		let body = format!(r#"{{"code":"ValidationException","message":"private","reason":"{reason}"}}"#);
+		let (url, _capture) = server(400, &body).await;
+		let client = Client::new_json(Environment::Dev, Some(&url)).unwrap();
+		let changes = UpdateEntity { country_code: Some("GB"), ..Default::default() };
+		let error = client.update_entity("test-token", "home", &changes).await.unwrap_err();
+		assert!(!format!("{error:?}").contains("private"));
+		assert!(
+			matches!(&error, Error::Server { status: 400, exception: Some(found) } if *found == expected),
+			"{reason}: {error:?}"
+		);
+	}
 }
 
 /// Deleting a budget names it, and a name that does not match is refused

@@ -150,6 +150,8 @@ pub enum ServerException {
 	/// This server does not let people delete their own account.
 	SelfServeDeletionUnavailable,
 	PasswordReset(PasswordResetReason),
+	/// Why a budget keeps its country.
+	Country(household::CountryProblem),
 	Validation,
 	NotFound,
 	Forbidden,
@@ -1325,6 +1327,10 @@ fn parse_server_exception(endpoint: &str, content_type: Option<&str>, body: &[u8
 		"ValidationException" if endpoint == "agent" => v.get("message").and_then(serde_json::Value::as_str)
 			.and_then(guide::validation_problem)
 			.map(ServerException::Guide)
+			.unwrap_or(ServerException::Validation),
+		"ValidationException" if endpoint == "entity" => v.get("reason").and_then(serde_json::Value::as_str)
+			.and_then(household::CountryProblem::recognize)
+			.map(ServerException::Country)
 			.unwrap_or(ServerException::Validation),
 		"ValidationException" => ServerException::Validation,
 		"NotFoundException" => ServerException::NotFound,

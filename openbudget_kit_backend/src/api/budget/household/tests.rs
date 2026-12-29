@@ -17,6 +17,7 @@ mod followup;
 mod budget;
 mod catalogue;
 mod changes;
+mod country;
 mod entities;
 mod members;
 #[cfg(feature = "history-rehearsal")]

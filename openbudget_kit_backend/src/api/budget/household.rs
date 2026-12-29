@@ -20,6 +20,7 @@ pub(in crate::api) use changes::BudgetVersion;
 pub(in crate::api) use changes::versions as budget_versions;
 mod clock;
 mod countries;
+mod country;
 mod entities;
 pub(super) mod facts;
 mod fx;

@@ -3,10 +3,10 @@
 //! More tab does, and it starts with the screens the tab bar has no room
 //! for.
 //!
-//! Renaming, changing the currency, time zone or fiscal year end and
+//! Renaming, changing the currency, country, time zone or fiscal year end and
 //! archiving are sent once each and can be undone. The server keeps the base
-//! currency fixed once the budget has a transaction, and a budget's kind is
-//! set when it is made. Deleting asks for the budget's name, typed, first.
+//! currency fixed once the budget has a transaction, keeps the country while
+//! something saved depends on it, and a budget's kind is set when it is made. Deleting asks for the budget's name, typed, first.
 
 use leptoskit::appearance::Appearance;
 use leptoskit::native::Keyboard;
@@ -18,6 +18,7 @@ use leptoskit_skribble::ink::tone_class;
 use openbudget_messages::En;
 use openbudget_messages::Messages;
 use openbudget_api::Client;
+use openbudget_api::CountryProblem;
 use openbudget_api::Entity;
 use openbudget_api::Error;
 use openbudget_api::ServerException;
@@ -36,6 +37,7 @@ use crate::components::calm::Rule;
 use crate::components::calm::Unavailable;
 use crate::components::calm::{self};
 use crate::components::calm_forms;
+use crate::components::country_finder;
 use crate::components::ledger_icons::Icon;
 use crate::components::ledger_layout::chip;
 use crate::components::ledger_layout::icon_button;
@@ -68,6 +70,7 @@ use crate::services::session::Session;
 use crate::services::session::SessionError;
 use crate::services::session::{self};
 use crate::services::setup::COMMON_CURRENCIES;
+use crate::services::setup::location::country_name;
 use crate::services::tasks;
 use crate::theme::*;
 
@@ -97,6 +100,8 @@ enum Stage {
 enum Change {
 	Name(String),
 	Currency(String),
+	/// An ISO alpha-2 code.
+	Country(String),
 	TimeZone(String),
 	/// Month and day.
 	YearEnd(i32, i32),
@@ -108,6 +113,7 @@ enum Change {
 enum Part {
 	Name,
 	Currency,
+	Country,
 	Zone,
 	Year,
 	Archive,
@@ -135,6 +141,8 @@ struct Screen {
 	/// Whether the currency choices are open; until then the currency reads
 	/// as a fact, since it rarely changes after the first transaction.
 	changing_currency: RwSignal<bool>,
+	/// Whether the search for another country is open.
+	changing_country: RwSignal<bool>,
 	/// Whether the time zone choices are open.
 	changing_zone: RwSignal<bool>,
 	/// The fiscal year end as typed (`MM-DD`), before it is saved.
@@ -283,6 +291,7 @@ impl Screen {
 			let part = match change {
 				Change::Name(_) => Part::Name,
 				Change::Currency(_) => Part::Currency,
+				Change::Country(_) => Part::Country,
 				Change::TimeZone(_) => Part::Zone,
 				Change::YearEnd(..) => Part::Year,
 				Change::Archived(_) => Part::Archive,
@@ -300,6 +309,17 @@ impl Screen {
 							"The currency is fixed once the budget has a transaction, so it stays {}.",
 							before.base_currency_code
 						),
+					)));
+					return;
+				}
+				Err(SessionError::Request(Error::Server {
+					exception: Some(ServerException::Country(problem)),
+					..
+				})) => {
+					screen.stage.set(Stage::Ready(before.clone()));
+					screen.error.set(Some((
+						Part::Country,
+						country_problem(problem, &country_name(&before.country_code)),
 					)));
 					return;
 				}
@@ -335,6 +355,7 @@ impl Screen {
 			screen.session.remember_entities([entity.clone()]);
 			screen.name.set(None);
 			screen.year.set(None);
+			screen.changing_country.set(false);
 			screen.changing_zone.set(false);
 			screen.confirming.set(false);
 			let (message, undo) = said(&before, &entity, &change);
@@ -361,6 +382,12 @@ async fn send(client: Client, token: String, id: String, change: Change) -> Resu
 		Change::Currency(code) => {
 			UpdateEntity {
 				base_currency_code: Some(code),
+				..Default::default()
+			}
+		}
+		Change::Country(code) => {
+			UpdateEntity {
+				country_code: Some(code),
 				..Default::default()
 			}
 		}
@@ -412,6 +439,12 @@ fn said(before: &Entity, after: &Entity, change: &Change) -> (String, Change) {
 					currency_name(&after.base_currency_code)
 				),
 				Change::Currency(before.base_currency_code.clone()),
+			)
+		}
+		Change::Country(_) => {
+			(
+				En.budget_country_changed(&after.name, &country_name(&after.country_code)),
+				Change::Country(before.country_code.clone()),
 			)
 		}
 		Change::TimeZone(_) => {
@@ -960,6 +993,7 @@ fn budget(screen: &Screen, entity: &Entity, busy: Option<&'static str>) -> Eleme
 		.child(
 			View()
 				.child(fact("Kind", kind_name(entity.kind).to_owned()))
+				.child(country_part(screen, entity, busy))
 				.child(zone_part(screen, entity, busy))
 				.child(year_part(screen, entity, busy)),
 		)
@@ -983,6 +1017,54 @@ fn budget(screen: &Screen, entity: &Entity, busy: Option<&'static str>) -> Eleme
 /// its settings or delete it, so others see the facts alone.
 fn owns(screen: &Screen, entity: &Entity) -> bool {
 	screen.session.is_account(&entity.owner_id)
+}
+
+/// The country as a fact, and for the owner a search for another one.
+fn country_part(screen: &Screen, entity: &Entity, busy: Option<&'static str>) -> Element {
+	let mut part = View()
+		.class("gap-2")
+		.child(fact(En.budget_country(), country_name(&entity.country_code)));
+	if !owns(screen, entity) {
+		return part;
+	}
+	let open = screen.changing_country.get();
+	let toggle = screen.clone();
+	part = part.child(
+		calm::action(En.budget_country_change())
+			.class("self-start")
+			.aria_expanded(open)
+			.unavailable(busy)
+			.on_press(move || {
+				toggle.error.set(None);
+				toggle.changing_country.set(!open);
+			}),
+	);
+	if open {
+		let choose = screen.clone();
+		part = part.child(country_finder::finder(
+			"settings",
+			std::slice::from_ref(&entity.country_code),
+			busy,
+			move |code| choose.apply(Change::Country(code.to_owned()), false),
+		));
+	}
+	part.child(
+		Text(En.budget_country_hint())
+			.class("text-sm")
+			.class(crate::theme::TEXT_INK_2),
+	)
+	.children(error(screen, Part::Country))
+}
+
+/// Why the budget keeps its country, and what someone can do about it.
+fn country_problem(problem: CountryProblem, country: &str) -> String {
+	match problem {
+		CountryProblem::NotServed => En.budget_country_not_served().to_owned(),
+		CountryProblem::TaxProfile => En.budget_country_tax_details(country),
+		CountryProblem::Books => En.budget_country_books(country),
+		CountryProblem::LinkedBudget => En.budget_country_linked(country),
+		CountryProblem::TaxCategories => En.budget_country_categories(country),
+	}
 }
 
 /// The time zone as a fact, and for the owner its country's zones to choose
@@ -1286,6 +1368,7 @@ pub fn Page(route: &More, navigation: &Navigation) -> Element {
 		toast: remember_keyed(&(key.clone(), "toast"), || None),
 		confirming: remember_keyed(&(key.clone(), "confirming"), || false),
 		changing_currency: remember_keyed(&(key.clone(), "changing-currency"), || false),
+		changing_country: remember_keyed(&(key.clone(), "changing-country"), || false),
 		changing_zone: remember_keyed(&(key.clone(), "changing-zone"), || false),
 		year: remember_keyed(&(key.clone(), "year"), || None),
 		deleting: remember_keyed(&(key.clone(), "deleting"), || None),
