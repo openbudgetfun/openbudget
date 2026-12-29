@@ -464,6 +464,7 @@ mod later {
 				| Route::Gallery(_) => Some(Self::Assistant),
 				Route::Tax(_) | Route::TaxProfile(_) => Some(Self::Tax),
 				Route::More(_)
+				| Route::YourAi(_)
 				| Route::Recurring(_)
 				| Route::RecurringCalendar(_)
 				| Route::Goals(_)
@@ -646,6 +647,7 @@ mod later {
 	fn more_screens(route: Route, navigation: Navigation) -> Result<Element, SplitLoaderError> {
 		let screen = match &route {
 			Route::More(inner) => budgets::entity_id::more::index::Page(inner, &navigation),
+			Route::YourAi(inner) => budgets::entity_id::your_ai::Page(inner, &navigation),
 			Route::Recurring(inner) => {
 				budgets::entity_id::more::recurring::index::Page(inner, &navigation)
 			}

@@ -759,13 +759,55 @@ fn sticker_drawn(
 	size: &str,
 	edge: Edge,
 ) -> Element {
+	cut_paper(
+		Paper {
+			outline: hue.pen,
+			face: hue.wash,
+			shadow_outline: hue.pen,
+			shadow: hue.fill,
+		},
+		seed,
+		content,
+		size,
+		edge,
+	)
+}
+
+/// A sheet of writing paper: white, inked round the edge and lifted off the
+/// page like a [`sticker`]. It fills its parent's height, so sheets side by
+/// side line up, and it is framed like a [`long_sticker`]. `content` brings its
+/// own padding.
+pub(crate) fn paper(seed: i64, content: Element) -> Element {
+	cut_paper(
+		Paper {
+			outline: crate::theme::SECONDARY_OUTLINE,
+			face: crate::theme::SHEET,
+			shadow_outline: crate::theme::PRIMARY_SHADOW,
+			shadow: crate::theme::PRIMARY_SHADOW,
+		},
+		seed,
+		content,
+		"h-full",
+		Edge::Framed,
+	)
+}
+
+/// The tones of a piece of cut paper and of the copy behind it.
+struct Paper {
+	outline: leptoskit_skribble::Tone,
+	face: leptoskit_skribble::Tone,
+	shadow_outline: leptoskit_skribble::Tone,
+	shadow: leptoskit_skribble::Tone,
+}
+
+fn cut_paper(paper: Paper, seed: i64, content: Element, size: &str, edge: Edge) -> Element {
 	use leptoskit_skribble::FillStyle;
 	let shadow = Ink::outline(InkShape::Rectangle, STICKER_CANVAS, seed + 1, OPENBUDGET)
-		.outlined(hue.pen)
-		.filled(FillStyle::Solid, hue.fill);
+		.outlined(paper.shadow_outline)
+		.filled(FillStyle::Solid, paper.shadow);
 	let face = Ink::outline(InkShape::Rectangle, STICKER_CANVAS, seed, OPENBUDGET)
-		.outlined(hue.pen)
-		.filled(FillStyle::Solid, hue.wash);
+		.outlined(paper.outline)
+		.filled(FillStyle::Solid, paper.face);
 	let draw = |ink: &Ink| match edge {
 		Edge::Stretched => layer(&ink.drawing()),
 		Edge::Framed => leptoskit_skribble::ink::frame(ink),

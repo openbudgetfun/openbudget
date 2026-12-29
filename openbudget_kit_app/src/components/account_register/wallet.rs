@@ -476,7 +476,7 @@ fn missing_rate(own: String, currency: &str, budget: &str) -> Worth {
 
 /// How long ago `at` was, as a sentence ends: "just now", "5 minutes ago",
 /// "on 2 Dec 2026". `None` for a time that can't be read.
-pub(super) fn ago(at: &str, now_ms: i64) -> Option<String> {
+pub(crate) fn ago(at: &str, now_ms: i64) -> Option<String> {
 	let at = chrono::DateTime::parse_from_rfc3339(at)
 		.ok()?
 		.with_timezone(&chrono::Utc);

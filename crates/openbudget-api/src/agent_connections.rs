@@ -49,6 +49,9 @@ pub struct AgentConnection {
 	pub kind: String,
 	pub name: String,
 	pub access_level: AgentAccessLevel,
+	/// When the person let the app in, or made the token.
+	#[serde(default)]
+	pub created_at: Option<String>,
 	/// When the app last asked for something, to the minute; `None` until its
 	/// first call.
 	#[serde(default)]

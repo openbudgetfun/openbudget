@@ -29,7 +29,6 @@ use openbudget_money::format_minor_for_code;
 use openbudget_money::parse_minor_units;
 
 use super::index::More;
-use crate::components::ai_connections;
 use crate::components::calm;
 use crate::components::calm::Rule;
 use crate::components::calm::Unavailable;
@@ -44,6 +43,7 @@ use crate::routes::FinesAndFees;
 use crate::routes::Login;
 use crate::routes::Navigation;
 use crate::routes::Route as AppRoute;
+use crate::routes::YourAi;
 use crate::services::session;
 use crate::services::tasks;
 use crate::theme::*;
@@ -450,7 +450,6 @@ pub fn Page(route: &CutSpending, navigation: &Navigation) -> Element {
 		generation,
 		state: remember_keyed(&key, State::default),
 	};
-	let ai_apps = remember_keyed(&(key, "ai-apps"), || false);
 	{
 		let initial = screen.clone();
 		remember_keyed(&key, move || initial.load(90));
@@ -524,7 +523,7 @@ pub fn Page(route: &CutSpending, navigation: &Navigation) -> Element {
 			let days = state.lookback_days;
 			calm::error_retry(En.spending_cuts_load_failed(), move || screen.load(days))
 		}
-		(_, Some(review)) => review_body(&screen, review, &state, ai_apps),
+		(_, Some(review)) => review_body(&screen, review, &state),
 		_ => calm::status(En.spending_cuts_loading()),
 	};
 
@@ -541,18 +540,12 @@ pub fn Page(route: &CutSpending, navigation: &Navigation) -> Element {
 		.class("relative h-full min-h-0 w-full")
 		.class(crate::theme::BG_PAPER)
 		.child(page)
-		.children(
-			ai_apps
-				.get()
-				.then(|| ai_connections::sheet(&session, ai_apps)),
-		)
 }
 
 fn review_body(
 	screen: &Screen,
 	review: &SpendingCutsReview,
 	state: &State,
-	ai_apps: RwSignal<bool>,
 ) -> Element {
 	let currency = review.currency_code.as_str();
 	let money = |minor: i64| format_minor_for_code(minor, currency);
@@ -584,7 +577,7 @@ fn review_body(
 				.as_ref()
 				.map(|fees| avoidable_fees_card(screen, fees)),
 		)
-		.child(mcp_email_card(screen, review, state, ai_apps));
+		.child(mcp_email_card(screen, review, state));
 
 	let assumptions = (!review.assumptions.is_empty()).then(|| {
 		View()
@@ -1454,7 +1447,6 @@ fn mcp_email_card(
 	screen: &Screen,
 	review: &SpendingCutsReview,
 	state: &State,
-	ai_apps: RwSignal<bool>,
 ) -> Element {
 	if crate::services::display::get().money.hidden {
 		return Text(En.prefs_export());
@@ -1477,8 +1469,14 @@ fn mcp_email_card(
 		})
 		.on_press(move || screen.copy("mcp-prompt".to_owned(), prompt.clone()))
 	};
-	let connections_btn = calm::action(En.spending_cuts_mcp_connections())
-		.on_press(move || ai_apps.set(true));
+	let connections_btn = {
+		let screen = screen.clone();
+		calm::action(En.your_ai_title()).on_press(move || {
+			screen
+				.navigation
+				.navigate(YourAi::new(screen.route.entity_id.clone()));
+		})
+	};
 
 	let queries = (!review.suggested_email_queries.is_empty()).then(|| {
 		View()

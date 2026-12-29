@@ -68,6 +68,7 @@ enum Section {
 	Reflect,
 	Recurring,
 	Guide,
+	YourAi,
 	Books,
 	Invoices,
 	Taxes,
@@ -84,6 +85,7 @@ impl Section {
 			Route::Reflect(_) => Self::Reflect,
 			Route::Recurring(_) | Route::RecurringCalendar(_) => Self::Recurring,
 			Route::Assistant(_) => Self::Guide,
+			Route::YourAi(_) => Self::YourAi,
 			Route::Books(_)
 			| Route::Journals(_)
 			| Route::JournalDetail(_)
@@ -123,6 +125,7 @@ impl Section {
 			Self::Reflect => GRAPE,
 			Self::Recurring => SUN,
 			Self::Guide => SKY,
+			Self::YourAi => MAGENTA,
 			Self::Books => TEAL,
 			Self::Invoices => INDIGO,
 			Self::Taxes => ORANGE,
@@ -151,6 +154,7 @@ impl Section {
 				)
 			}
 			Self::Guide => (Assistant { entity_id }.into(), "Money Guide", Icon::Guide),
+			Self::YourAi => (YourAi::new(entity_id).into(), En.your_ai_title(), Icon::Pen),
 			Self::Books => (Books::new(entity_id).into(), "Books", Icon::Books),
 			Self::Invoices => {
 				(
@@ -308,6 +312,7 @@ impl Shell<'_> {
 				current,
 				Section::Recurring
 					| Section::Guide
+					| Section::YourAi
 					| Section::Books
 					| Section::Invoices
 					| Section::Taxes
@@ -629,6 +634,7 @@ impl Shell<'_> {
 			Section::Reflect,
 			Section::Recurring,
 			Section::Guide,
+			Section::YourAi,
 			Section::Books,
 			Section::Invoices,
 			Section::Taxes,

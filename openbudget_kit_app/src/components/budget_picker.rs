@@ -39,6 +39,7 @@ use crate::routes::Recurring;
 use crate::routes::Reflect;
 use crate::routes::Route;
 use crate::routes::Tax;
+use crate::routes::YourAi;
 use crate::services::session;
 use crate::services::setup::Step;
 use crate::services::tasks;
@@ -59,6 +60,7 @@ pub(crate) fn section_route(section: Option<&str>, budget: &Entity) -> Route {
 		Some("reflect") => Reflect::new(entity_id).into(),
 		Some("recurring") => Recurring::new(entity_id).into(),
 		Some("guide") => Assistant { entity_id }.into(),
+		Some("your-ai") => YourAi::new(entity_id).into(),
 		Some("taxes") => Tax { entity_id }.into(),
 		Some("books") if books_available(budget) => Books::new(entity_id).into(),
 		Some("more") => More { entity_id }.into(),
@@ -76,6 +78,7 @@ pub(crate) fn section_of(route: &Route) -> Option<&'static str> {
 		Route::Reflect(_) => "reflect",
 		Route::Recurring(_) | Route::RecurringCalendar(_) => "recurring",
 		Route::Assistant(_) => "guide",
+		Route::YourAi(_) => "your-ai",
 		Route::Tax(_) | Route::TaxProfile(_) => "taxes",
 		Route::Books(_)
 		| Route::Journals(_)

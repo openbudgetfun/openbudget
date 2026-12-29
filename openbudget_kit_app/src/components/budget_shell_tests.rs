@@ -253,6 +253,7 @@ fn links_point_to_the_typed_routes() {
 	for (label, path) in [
 		("Recurring", "more/recurring"),
 		("Money Guide", "assistant"),
+		("Your AI", "your-ai"),
 		("Books", "books"),
 		("Taxes", "tax"),
 	] {
@@ -274,7 +275,9 @@ fn links_point_to_the_typed_routes() {
 
 #[test]
 fn sidebar_uses_account_balances_and_subtotals_in_their_own_currencies() {
-	let (tester, _) = mount(1440.0);
+	let (mut tester, _) = mount(1440.0);
+	// Every account is in view without scrolling the sidebar.
+	tester.resize(1440.0, 1000.0).unwrap();
 	for (name, amount) in [
 		("Current account", "£123.45"),
 		("Savings account", "£67.89"),
