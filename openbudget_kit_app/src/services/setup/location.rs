@@ -7,6 +7,7 @@ use openbudget_api::EntityKind;
 use openbudget_messages::En;
 use openbudget_messages::Messages;
 
+use super::CurrencyOf;
 use super::SetupDraft;
 use super::SetupMemory;
 use crate::components::calm;
@@ -97,20 +98,22 @@ impl SetupDraft {
 #[derive(Clone, Copy, PartialEq)]
 enum Pick {
 	Country,
-	Currency,
+	Currency(CurrencyOf),
 	Zone,
 }
 
-pub(crate) fn picker(memory: &SetupMemory, draft: &SetupDraft) -> Element {
-	let active = remember_keyed(&"location", || None::<Pick>);
-	let query = remember_keyed(&"query", String::new);
+/// A search for each of `picks`, one open at a time.
+fn finders(
+	memory: &SetupMemory,
+	draft: &SetupDraft,
+	key: &'static str,
+	picks: &[(Pick, &str)],
+) -> Element {
+	let active = remember_keyed(&(key, "pick"), || None::<Pick>);
+	let query = remember_keyed(&(key, "query"), String::new);
 	let mut panel = View().class("gap-2");
 	let selected = draft.location();
-	for (pick, label) in [
-		(Pick::Country, En.prefs_country()),
-		(Pick::Currency, En.prefs_currency()),
-		(Pick::Zone, En.prefs_zone()),
-	] {
+	for &(pick, label) in picks {
 		let open = active.get() == Some(pick);
 		panel = panel.child(calm::action(label).aria_expanded(open).on_press(move || {
 			active.set((!open).then_some(pick));
@@ -137,10 +140,12 @@ pub(crate) fn picker(memory: &SetupMemory, draft: &SetupDraft) -> Element {
 			}
 			let memory = memory.clone();
 			results.push(calm::action(name.to_owned()).on_press(move || {
-				memory.edit(|d| match pick {
-					Pick::Country => d.select(country.unwrap()),
-					Pick::Currency => d.currency = code.into(),
-					Pick::Zone => d.zone = code.into(),
+				memory.edit(|d| {
+					match pick {
+						Pick::Country => d.select(country.unwrap()),
+						Pick::Currency(of) => d.set_currency(of, code.into()),
+						Pick::Zone => d.zone = code.into(),
+					}
 				});
 				active.set(None);
 			}));
@@ -151,7 +156,7 @@ pub(crate) fn picker(memory: &SetupMemory, draft: &SetupDraft) -> Element {
 					row(c.name, c.code, c.aliases, Some(c));
 				}
 			}
-			Pick::Currency => {
+			Pick::Currency(_) => {
 				for c in openbudget_money::CURRENCIES {
 					row(c.display_name, c.code, c.symbol, None);
 				}
@@ -174,6 +179,17 @@ pub(crate) fn picker(memory: &SetupMemory, draft: &SetupDraft) -> Element {
 		}
 		panel = panel.child(ScrollView().class("max-h-64").children(results));
 	}
+	panel
+}
+
+/// Finding the budget's country and time zone, then its tax year.
+pub(crate) fn picker(memory: &SetupMemory, draft: &SetupDraft) -> Element {
+	let picks = [
+		(Pick::Country, En.prefs_country()),
+		(Pick::Zone, En.prefs_zone()),
+	];
+	let mut panel = finders(memory, draft, "location", &picks);
+	let selected = draft.location();
 	if let Some(c) = selected {
 		panel = panel.child(Text(format!(
 			"{} · {} · {}",
@@ -212,11 +228,26 @@ pub(crate) fn picker(memory: &SetupMemory, draft: &SetupDraft) -> Element {
 	panel
 }
 
+/// Finding any currency, for the budget or for its first account.
+pub(crate) fn currency_picker(memory: &SetupMemory, draft: &SetupDraft, of: CurrencyOf) -> Element {
+	let key = match of {
+		CurrencyOf::Budget => "main currency",
+		CurrencyOf::Account => "account currency",
+	};
+	finders(
+		memory,
+		draft,
+		key,
+		&[(Pick::Currency(of), En.prefs_currency())],
+	)
+}
+
 #[cfg(test)]
 mod tests {
 	use super::*;
 	use crate::routes::Create;
 	use crate::test_api::*;
+	use leptoskit_router::Routable as _;
 	use leptoskit_testing::Finder;
 	use leptoskit_testing::WidgetTester;
 	use tokio::task::LocalSet;
@@ -225,9 +256,28 @@ mod tests {
 		let api = Fixture::new().await;
 		let (mut t, _) = mount(api.session.clone(), Create::new());
 		resize(&mut t, 390., 3200.);
-		press(&mut t, &button("Other currency or country")).await;
+		press(&mut t, &button("Country and time zone")).await;
 		t.pump();
 		(api, t)
+	}
+
+	async fn open_other_currency(t: &mut WidgetTester) {
+		press(t, &button("Other currency")).await;
+		t.pump();
+	}
+
+	async fn on_to_money(t: &mut WidgetTester) {
+		press(t, &button("Continue")).await;
+		t.pump();
+		t.find(&Finder::aria_role(
+			leptoskit::native::Role::Heading,
+			"Your money today",
+		))
+		.unwrap();
+	}
+
+	fn currency(name: &str) -> Finder {
+		Finder::aria_role(leptoskit::native::Role::Radio, name)
 	}
 
 	async fn search(t: &mut WidgetTester, which: &str, query: &str) {
@@ -308,6 +358,7 @@ mod tests {
 						press(&mut t, &button(country)).await;
 					}
 					if currency == "USD" {
+						open_other_currency(&mut t).await;
 						search(&mut t, "Find a currency", "USD").await;
 						press(
 							&mut t,
@@ -368,15 +419,20 @@ mod tests {
 					(&*ke.country, &*ke.currency, &*ke.zone, ke.fiscal_end()),
 					("KE", "KES", "Africa/Nairobi", Some((12, 31)))
 				);
+				// The country presets the main currency, shown by its symbol.
+				t.find(&currency("Kenyan Shilling (KES), selected"))
+					.unwrap();
+				t.find(&Finder::text("KES (KSh)")).unwrap();
+				open_other_currency(&mut t).await;
 				search(&mut t, "Find a currency", "shilling").await;
-				let currency = |code| {
+				let found = |code| {
 					button(
 						openbudget_money::currency_for_code(code)
 							.unwrap()
 							.display_name,
 					)
 				};
-				t.find(&currency("KES")).unwrap();
+				t.find(&found("KES")).unwrap();
 				for code in ["KES", "USD"] {
 					t.enter_text(
 						&Finder::aria_role(leptoskit::native::Role::TextBox, "Find a currency"),
@@ -384,11 +440,131 @@ mod tests {
 					)
 					.unwrap();
 					t.pump();
-					t.find(&currency(code)).unwrap();
+					t.find(&found(code)).unwrap();
 				}
-				press(&mut t, &currency("USD")).await;
+				press(&mut t, &found("USD")).await;
 				assert_eq!(draft().country, "KE");
 				assert_eq!(draft().currency, "USD");
+			})
+			.await;
+	}
+
+	const TOTALS: &str = "Your totals show in this currency. Each account can have its own.";
+	const UNKNOWN: &str = "Choose a currency, or type a code such as GBP, USD or JPY.";
+
+	#[tokio::test]
+	async fn a_currency_shows_its_symbol_unless_that_is_only_its_code() {
+		LocalSet::new()
+			.run_until(async {
+				let (api, mut t) = open().await;
+				t.find(&Finder::text("GBP (£)")).unwrap();
+				t.find(&currency("British Pound (GBP), selected")).unwrap();
+				t.find(&Finder::text(TOTALS)).unwrap();
+				open_other_currency(&mut t).await;
+				for (code, shown, not_shown) in [
+					("CHF", "CHF", "CHF (CHF)"),
+					("AED", "AED", "AED (AED)"),
+					("PLN", "PLN (zł)", "PLN (zł\u{a0})"),
+				] {
+					let name = openbudget_money::currency_for_code(code)
+						.unwrap()
+						.display_name;
+					search(&mut t, "Find a currency", code).await;
+					press(&mut t, &button(name)).await;
+					t.pump();
+					assert_eq!(
+						api.session.setup().draft_untracked().unwrap().currency,
+						code
+					);
+					t.find(&currency(&format!("{name} ({code}), selected")))
+						.unwrap();
+					t.find(&Finder::text(shown)).unwrap();
+					absent(&t, &Finder::text(not_shown));
+				}
+			})
+			.await;
+	}
+
+	#[tokio::test]
+	async fn an_unknown_code_is_reported_on_the_step_it_was_typed_on() {
+		LocalSet::new()
+			.run_until(async {
+				let api = Fixture::new().await;
+				let (mut t, navigation) = mount(api.session.clone(), Create::new());
+				resize(&mut t, 390., 3200.);
+				let address = || navigation.current().href().as_str().to_owned();
+				let code = Finder::label("Currency code");
+				open_other_currency(&mut t).await;
+				t.enter_text(&code, "ZZZ").unwrap();
+				t.pump();
+				t.find(&Finder::text("Choose your main currency.")).unwrap();
+				absent(&t, &Finder::text(TOTALS));
+				absent(&t, &Finder::text(UNKNOWN));
+				press(&mut t, &button("Continue")).await;
+				t.pump();
+				t.find(&Finder::text(UNKNOWN)).unwrap();
+				assert_eq!(address(), "/entities/create");
+				t.enter_text(&code, "gbp").unwrap();
+				t.pump();
+				absent(&t, &Finder::text(UNKNOWN));
+				on_to_money(&mut t).await;
+
+				open_other_currency(&mut t).await;
+				t.enter_text(&code, "ZZZ").unwrap();
+				t.pump();
+				t.find(&Finder::text("Choose a currency.")).unwrap();
+				press(&mut t, &button("Continue")).await;
+				t.pump();
+				t.find(&Finder::text(UNKNOWN)).unwrap();
+				assert_eq!(address(), "/entities/create?step=money");
+				// Without the account, only the main currency matters.
+				press(&mut t, &button("Skip, add accounts later")).await;
+				t.pump();
+				assert_eq!(address(), "/entities/create?step=categories");
+				let draft = api.session.setup().draft_untracked().unwrap();
+				assert!(draft.skip_account);
+				assert_eq!(draft.currency, "GBP");
+			})
+			.await;
+	}
+
+	#[tokio::test]
+	async fn the_account_follows_the_main_currency_until_it_has_its_own() {
+		LocalSet::new()
+			.run_until(async {
+				let (_api, mut t) = open().await;
+				let differs = Finder::text("Your totals still show in EUR (€).");
+				press(&mut t, &currency("Euro (EUR)")).await;
+				t.pump();
+				on_to_money(&mut t).await;
+				t.find(&currency("Euro (EUR), selected")).unwrap();
+				absent(&t, &differs);
+
+				// Untouched, it moves with the main currency, a country's too.
+				press(&mut t, &button("Back to budget")).await;
+				t.pump();
+				search(&mut t, "Find a country", "japan").await;
+				press(&mut t, &button("Japan")).await;
+				t.pump();
+				on_to_money(&mut t).await;
+				t.find(&currency("Japanese Yen (JPY), selected")).unwrap();
+
+				// Chosen, it stays, and the balance reads in it at once.
+				press(&mut t, &currency("US Dollar (USD)")).await;
+				t.pump();
+				t.find(&Finder::text("Your totals still show in JPY (¥)."))
+					.unwrap();
+				t.find(&Finder::text(
+					"What your bank shows today, in $. Owe money on a card? Make it a minus.",
+				))
+				.unwrap();
+				press(&mut t, &button("Back to budget")).await;
+				t.pump();
+				press(&mut t, &currency("Euro (EUR)")).await;
+				t.pump();
+				on_to_money(&mut t).await;
+				t.find(&currency("US Dollar (USD), selected")).unwrap();
+				t.find(&differs).unwrap();
 			})
 			.await;
 	}
