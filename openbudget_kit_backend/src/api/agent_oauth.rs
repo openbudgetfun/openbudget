@@ -19,6 +19,7 @@ use std::sync::Arc;
 use axum::Router;
 use axum::body::Body;
 use axum::body::to_bytes;
+use axum::extract::OriginalUri;
 use axum::extract::Query;
 use axum::extract::Request;
 use axum::extract::State;
@@ -268,7 +269,7 @@ pub fn app_schemes(lookup: &dyn Fn(&str) -> Option<String>) -> Result<Vec<String
 // Routes --------------------------------------------------------------------
 
 /// The paths `leptoskit_idp`'s layer answers that this server offers.
-const ENDPOINT_PATHS: [&str; 9] = [
+const ENDPOINT_PATHS: [&str; 8] = [
 	"/.well-known/openid-configuration",
 	"/.well-known/oauth-authorization-server",
 	"/.well-known/oauth-protected-resource",
@@ -277,8 +278,10 @@ const ENDPOINT_PATHS: [&str; 9] = [
 	"/oauth/token",
 	"/oauth/revoke",
 	"/oauth/par",
-	"/oauth/register/{client_id}",
 ];
+
+/// Where an app registers itself, and below which it manages that.
+const REGISTRATION_PATH: &str = "/oauth/register";
 
 /// The OAuth routes: discovery, registration, the token, revocation, key and
 /// pushed-request endpoints from `leptoskit_idp`'s layer; its authorization
@@ -291,7 +294,10 @@ pub fn router<S: Clone + Send + Sync + 'static>(state: BackendState) -> Router<S
 	let endpoints: Router = Router::new()
 		.fallback(|| async { StatusCode::NOT_FOUND })
 		.layer(idp.layer());
-	let registration = endpoints.clone().layer(from_fn(default_registration_scope));
+	let registration = endpoints
+		.clone()
+		.layer(from_fn(default_registration_scope))
+		.layer(from_fn(whole_path));
 	let resource: std::sync::Arc<str> = idp.resources().first().map_or("", String::as_str).into();
 	let authorize = idp.router::<()>().layer(from_fn(move |request, next| {
 		default_request(request, next, resource.clone())
@@ -305,7 +311,10 @@ pub fn router<S: Clone + Send + Sync + 'static>(state: BackendState) -> Router<S
 			"/oauth/authorize",
 			get_service(authorize.into_service::<Body>()).post_service(endpoints.clone()),
 		)
-		.route_service("/oauth/register", registration.into_service::<Body>());
+		// Nested, not routed as `/oauth/register/{client_id}`: axum would add
+		// that capture to the one the layer's own route makes, and its handler,
+		// which takes a single value, would answer 500.
+		.nest_service(REGISTRATION_PATH, registration.into_service::<Body>());
 	for path in ENDPOINT_PATHS {
 		router = router.route_service(path, endpoints.clone());
 	}
@@ -339,9 +348,19 @@ async fn warn_untrusted_forwarding(request: Request, next: Next, hops: u8) -> Re
 	next.run(request).await
 }
 
+/// Gives a nested request back the path nesting took off, which
+/// `leptoskit_idp`'s layer matches on.
+async fn whole_path(OriginalUri(uri): OriginalUri, mut request: Request, next: Next) -> Response {
+	*request.uri_mut() = uri;
+	next.run(request).await
+}
+
 /// Gives a registering app that names no scopes the OpenBudget scopes, so it
 /// may ask for any level; the person still chooses on the connect screen.
 async fn default_registration_scope(request: Request, next: Next) -> Response {
+	if request.uri().path() != REGISTRATION_PATH {
+		return next.run(request).await;
+	}
 	let (mut parts, body) = request.into_parts();
 	let Ok(bytes) = to_bytes(body, MAX_REGISTRATION_BYTES).await else {
 		return (StatusCode::PAYLOAD_TOO_LARGE, "registration is too large").into_response();
