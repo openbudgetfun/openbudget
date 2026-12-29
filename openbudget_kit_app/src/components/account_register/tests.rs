@@ -863,6 +863,17 @@ async fn sign_keys_switch_the_money_fields_and_escape_keeps_the_draft() {
 			enter(&mut tester, "Received", "12.34");
 			assert!(tester.press_key(&into, KeyPress::new("-")).is_err());
 			enter(&mut tester, "Spent", "12.34");
+			// In the empty field beside a figure, it switches sides and takes
+			// the figure along rather than typing over it.
+			let holds = |tester: &WidgetTester, field: &Finder| {
+				tester.find(field).unwrap().props.value.clone().unwrap_or_default()
+			};
+			for (from, key, to) in [(&into, "+", &into), (&out, "-", &out), (&into, "-", &out)] {
+				tester.press_key(from, KeyPress::new(key)).unwrap();
+				assert_eq!(holds(&tester, to), "12.34", "{key}");
+				let other = if std::ptr::eq(to, &out) { &into } else { &out };
+				assert_eq!(holds(&tester, other), "", "{key}");
+			}
 			tester.press_key(&out, KeyPress::new("Escape")).unwrap();
 			assert!(
 				tester

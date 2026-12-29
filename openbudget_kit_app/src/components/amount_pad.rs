@@ -192,9 +192,9 @@ pub(crate) type Done = Box<dyn Fn() + Send + Sync>;
 
 pub(crate) type OnKey = std::sync::Arc<dyn Fn(&'static str) + Send + Sync>;
 
-/// The keypad grid. `on_key` receives `"0"`–`"9"`, `"."` or `"Backspace"`.
-/// or a sign of a sum. With `done`, a tall Done key runs down the right edge,
-/// as a calculator's equals key does, so the keypad can be put away once the
+/// The keypad grid. `on_key` receives `"0"`–`"9"`, `"."`, `"Backspace"` or a
+/// sign of a sum. With `done`, a tall Done key runs down the right edge, as a
+/// calculator's equals key does, so the keypad can be put away once the
 /// amount is in. Its signs and Done are as narrow as a finger allows, so the
 /// digits keep their room.
 #[inline]

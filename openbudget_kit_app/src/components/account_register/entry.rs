@@ -1529,13 +1529,13 @@ impl Entry {
 				self.amount_field(false, "Spent")
 					.class(table::MONEY)
 					.on(NativeEventSlot::Focus, hide_payee)
-					.on_key(self.inline_field_keys(true)),
+					.on_key(self.inline_field_keys(Some(false))),
 			)
 			.child(
 				self.amount_field(true, "Received")
 					.class(table::MONEY)
 					.on(NativeEventSlot::Focus, hide_payee)
-					.on_key(self.inline_field_keys(true)),
+					.on_key(self.inline_field_keys(Some(true))),
 			)
 			// Balance and Cleared stay empty while the row is written, so every
 			// field sits under its own heading.
@@ -1551,7 +1551,7 @@ impl Entry {
 				self.memo_field()
 					.class("min-w-0 flex-1 max-w-[32rem]")
 					.on(NativeEventSlot::Focus, hide_payee)
-					.on_key(self.inline_field_keys(false)),
+					.on_key(self.inline_field_keys(None)),
 			)
 			.child(View().class("min-w-0 flex-1"))
 			.child(
@@ -1642,17 +1642,20 @@ impl Entry {
 			})
 	}
 
+	/// The keys a field in the inline row answers besides typing. `side` is
+	/// whether a money field is the one for money coming in.
 	fn inline_field_keys(
 		&self,
-		money: bool,
+		side: Option<bool>,
 	) -> impl Fn(&KeyPress) -> EventOutcome + Send + Sync + 'static {
 		let entry = self.clone();
 		move |key| {
-			// A sign before any figure says which way the money went; after
-			// one it carries on a sum.
-			if money
-				&& entry.draft().amount.is_empty()
+			// A sign in an empty field says which way the money went, and takes
+			// along the amount on the other side. After a figure in this one it
+			// carries on a sum.
+			if let Some(side) = side
 				&& let Some(inflow) = sign(key)
+				&& (entry.draft().inflow != side || entry.draft().amount.is_empty())
 			{
 				entry.change(|draft| draft.inflow = inflow);
 				entry.money_focus[usize::from(inflow)].request();
@@ -1661,7 +1664,7 @@ impl Entry {
 			if key.key != "Enter" {
 				return EventOutcome::Unhandled;
 			}
-			if money
+			if side.is_some()
 				&& !key.shift
 				&& !key.meta
 				&& !key.ctrl
@@ -2156,8 +2159,6 @@ pub(super) fn form(ledger: &Ledger, wide: bool) -> Element {
 	if wide { entry.inline() } else { entry.phone() }
 }
 
-/// Whether `text` is a positive decimal rate the money library converts
-/// at, such as `0.79`.
 /// An exchange rate, to more places than any provider quotes.
 fn rate_kind() -> Kind {
 	Kind::number(10, Sign::Unsigned, "")
@@ -2167,6 +2168,8 @@ fn typed_rate(draft: &Draft) -> String {
 	number_field::worked_out(&draft.fx_rate, &rate_kind())
 }
 
+/// Whether `text` is a positive decimal rate the money library converts
+/// at, such as `0.79`.
 fn valid_rate(text: &str) -> bool {
 	!text.is_empty()
 		&& text
