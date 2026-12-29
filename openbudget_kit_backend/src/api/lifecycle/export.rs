@@ -1349,6 +1349,13 @@ pub(crate) const BUDGET_SECTIONS: &[Section] = &[
 			("created_at", W),
 		],
 	},
+	// That a Monzo was linked, and how it went: never the client or tokens.
+	Section {
+		key: "monzoConnections",
+		table: "monzo_connection",
+		scope: Scope::Budget,
+		columns: &[("status", T), ("last_synced_at", W), ("created_at", W)],
+	},
 	// The bank accounts seen through those links, and what each bank said
 	// of its transactions, with the row each became.
 	Section {
@@ -1364,6 +1371,7 @@ pub(crate) const BUDGET_SECTIONS: &[Section] = &[
 			("currency_code", T),
 			("balance_minor", N),
 			("balance_at", W),
+			("aside_minor", N),
 			("opens_on", W),
 			("state", T),
 			("created_at", W),
@@ -1384,6 +1392,8 @@ pub(crate) const BUDGET_SECTIONS: &[Section] = &[
 			("description", T),
 			("merchant", T),
 			("category", T),
+			("original_amount_minor", N),
+			("original_currency_code", T),
 			("pending", B),
 			("removed", B),
 			("created_at", W),

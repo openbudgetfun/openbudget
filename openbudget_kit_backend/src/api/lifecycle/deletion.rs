@@ -57,7 +57,6 @@ use openbudget_db::Entity;
 use openbudget_db::EntityInvite;
 use openbudget_db::EntityMember;
 use openbudget_db::Id;
-use openbudget_db::PlaidConnection;
 use openbudget_db::Read;
 use openbudget_db::Statement;
 use openbudget_db::StripeCheckout;
@@ -140,7 +139,7 @@ tokio::task_local! {
 #[derive(Default)]
 pub(crate) struct Erased {
 	pub(crate) budgets: Vec<Id<Entity>>,
-	pub(crate) connections: Vec<PlaidConnection>,
+	pub(crate) connections: super::budget::Links,
 	pub(crate) files: u64,
 }
 
@@ -378,13 +377,19 @@ async fn erase(tx: &Tx, user: Id<AuthAccount>) -> Result<Erased, Stop> {
 		.run(tx)
 		.await?;
 
-	let mut connections = Vec::new();
+	let mut connections = super::budget::Links::default();
 	let mut files = 0;
 	for budget in &budgets {
 		let erased = super::budget::erase_budget(tx, *budget).await?;
 		connections.extend(erased.connections);
 		files += erased.files;
 	}
+	// A Monzo they linked to someone else's budget is theirs too, and goes
+	// with them; what it brought stays with that budget. Those in their own
+	// went with the budgets above.
+	connections
+		.monzo
+		.extend(crate::monzo::enqueue_person(tx, user).await?);
 
 	Ok(Erased {
 		budgets,

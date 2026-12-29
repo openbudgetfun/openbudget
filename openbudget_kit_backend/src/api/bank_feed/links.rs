@@ -153,19 +153,9 @@ impl Intake {
 		Ok(())
 	}
 
-	/// Lets go of `connection`, which is ending. The accounts it fed keep
-	/// everything; what it said about bank accounts that fed none goes.
+	/// Lets go of `connection`, which is ending.
 	pub(crate) async fn disconnect(&mut self, connection: Uuid) -> Result<()> {
-		BankFeed::query()
-			.filter(|f| f.connection_id.eq(Some(connection)) & f.account_id.is_null())
-			.delete(self.tx())
-			.await?;
-		BankFeed::update()
-			.filter(|f| f.connection_id.eq(Some(connection)))
-			.set(|f| f.connection_id, None::<Uuid>)
-			.run(self.tx())
-			.await?;
-		Ok(())
+		Ok(release_connection(self.tx(), connection).await?)
 	}
 
 	/// Takes on an account that was linked before bank feeds were kept, with
@@ -201,6 +191,8 @@ impl Intake {
 						description: t.description.clone(),
 						merchant: None,
 						category: None,
+						original_amount_minor: None,
+						original_currency_code: None,
 						pending: false,
 						removed: false,
 						seen_date: untouched.then_some(t.date),
@@ -379,6 +371,25 @@ impl Intake {
 		}
 		self.show_balance(feed).await
 	}
+}
+
+/// Lets go of `connection`, which is ending. The accounts it fed keep
+/// everything; what it said about bank accounts that fed none goes. The
+/// caller holds the budget.
+pub(crate) async fn release_connection(
+	tx: &Tx,
+	connection: Uuid,
+) -> std::result::Result<(), openbudget_db::DbError> {
+	BankFeed::query()
+		.filter(|f| f.connection_id.eq(Some(connection)) & f.account_id.is_null())
+		.delete(tx)
+		.await?;
+	BankFeed::update()
+		.filter(|f| f.connection_id.eq(Some(connection)))
+		.set(|f| f.connection_id, None::<Uuid>)
+		.run(tx)
+		.await?;
+	Ok(())
 }
 
 /// `sql` with its placeholders as `dialect` writes them.
