@@ -3997,7 +3997,7 @@
   "terminalCommandTitle": "Use OpenBudget in your terminal",
   "terminalCommandAbout": "Connect an AI app to your budget, or check and add spending, with the openbudget command that came with this app.",
   "terminalCommandPasteMac": "Paste this line into Terminal once. It asks for your Mac password.",
-  "terminalCommandPasteLinux": "Paste this line into your terminal once. If the command isn't found afterwards, sign out of your computer and back in.",
+  "terminalCommandPasteLinux": "Paste this line into your terminal once. If the command isn't found afterwards, sign out of your computer and back in, or add ~/.local/bin to your PATH.",
   "terminalCommandPasteWindows": "Paste this line into PowerShell once, then open a new window to use the command.",
   "terminalCommandMove": "Move OpenBudget to your Applications folder and open it from there to set this up.",
   "terminalCommandCopy": "Copy line",

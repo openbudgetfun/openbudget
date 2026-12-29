@@ -32,12 +32,16 @@ macos)
 	reported="$(env -i HOME="$HOME" TERM=dumb zsh -lc 'openbudget --version')"
 	;;
 linux)
-	pasted="$(line linux "$HOME" "$package/bin/openbudget")"
+	# A home as Ubuntu makes one for a new account: its .profile adds
+	# ~/.local/bin once the folder exists. The runner's own account has a
+	# .bash_profile for nvm, which stops bash from reading .profile.
+	home="$(mktemp -d)"
+	cp /etc/skel/.profile /etc/skel/.bashrc "$home"
+	pasted="$(line linux "$home" "$package/bin/openbudget")"
 	echo "$pasted"
-	sh -c "$pasted"
-	sh -c "$pasted"
-	# The system's own profile adds ~/.local/bin once the folder exists.
-	reported="$(env -i HOME="$HOME" TERM=dumb bash -lc 'openbudget --version')"
+	env HOME="$home" sh -c "$pasted"
+	env HOME="$home" sh -c "$pasted"
+	reported="$(env -i HOME="$home" TERM=dumb bash -lc 'openbudget --version')"
 	;;
 windows)
 	folder="$(cygpath -w "$package")"
