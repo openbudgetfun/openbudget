@@ -74,6 +74,7 @@ impl Server {
 								name: (*name).into(),
 								kind: "personal".into(),
 								country_code: "GB".into(),
+								tax_country_known: true,
 								base_currency_code: "GBP".into(),
 								time_zone: "Europe/London".into(),
 								accounting_mode: "envelope".into(),
