@@ -378,8 +378,8 @@ mod tests {
 	#[test]
 	fn origin_validation_normalizes_safe_origins_and_rejects_unsafe_ones() {
 		assert_eq!(
-			parse_origin("https://App.OpenBudget.App:443/").unwrap(),
-			"https://app.openbudget.app"
+			parse_origin("https://OpenBudget.Fun:443/").unwrap(),
+			"https://openbudget.fun"
 		);
 		assert_eq!(
 			parse_origin("http://LOCALHOST:80/").unwrap(),

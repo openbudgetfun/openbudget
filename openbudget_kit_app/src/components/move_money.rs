@@ -7,18 +7,18 @@ use leptoskit::native::Role;
 use leptoskit::prelude::*;
 use leptoskit_skribble::ink::tone_class;
 use openbudget_money::currency_decimals_for_code;
-use openbudget_money::parse_minor_units;
+use openbudget_money::Sign;
 use openbudget_api::BudgetMonth;
 use openbudget_api::EnvelopeMonth;
 
-use crate::components::amount_pad;
-use crate::components::amount_pad::AmountPad;
 use crate::components::balances::budget_amount;
 use crate::components::calm::Rule;
 use crate::components::calm::{self};
-use crate::components::calm_forms::amount_keyboard;
 use crate::components::calm_forms::submits;
 use crate::components::ledger_layout;
+use crate::components::number_field::Kind;
+use crate::components::number_field::NumberField;
+use crate::components::number_field::Pad;
 use crate::components::plan_inspector;
 use crate::components::plan_money::Change;
 use crate::components::plan_money::Money;
@@ -27,6 +27,7 @@ use crate::components::plan_money::find_row;
 use crate::components::plan_table::Selection;
 use crate::components::plan_table::{self};
 use crate::components::sketch;
+use crate::components::sketch::NumberLook;
 use crate::navigation;
 use crate::theme::*;
 
@@ -251,7 +252,24 @@ pub(crate) fn move_sheet(
 		.unwrap_or_default();
 	let title = format!("Move from {}", from.envelope.name);
 	let code = &month.currency_code;
-	let minor = parse_minor_units(&draft.amount, currency_decimals_for_code(code));
+	let field = {
+		let (reads, writes) = (id.clone(), id.clone());
+		NumberField::new(
+			&("move", &id),
+			Kind::money(code, Sign::Unsigned),
+			move || {
+				drafts
+					.try_with_untracked(|drafts| drafts.get(&reads).map(|draft| draft.amount.clone()))
+					.flatten()
+			},
+			move |amount| {
+				let _ = drafts.try_update(|drafts| {
+					drafts.entry(writes.clone()).or_default().amount = amount;
+				});
+			},
+		)
+	};
+	let minor = field.value(&draft.amount).ok();
 	let search = draft.search.trim().to_lowercase();
 	let candidates: Vec<_> = plan_table::rows(month)
 		.filter(|row| {
@@ -269,7 +287,10 @@ pub(crate) fn move_sheet(
 	let commit_focus = FocusRequest::new();
 	let choose = {
 		let id = id.clone();
+		let field = field.clone();
 		move |destination: String| {
+			// Choosing puts the keypad away, which finishes its sum.
+			field.settle();
 			drafts.update(|drafts| {
 				let draft = drafts.entry(id.clone()).or_default();
 				draft.destination = Some(destination.clone());
@@ -281,7 +302,11 @@ pub(crate) fn move_sheet(
 	};
 	let reason = match (minor, destination) {
 		(..) if money.blocked() => Some("Finish the change already on your plan first.".into()),
-		(None | Some(0), _) => Some("Type an amount first.".into()),
+		(None | Some(0), _) => Some(
+			field
+				.sum_problem(&draft.amount)
+				.unwrap_or_else(|| "Type an amount first.".into()),
+		),
 		(Some(minor), _) if minor > from.available_minor => {
 			Some(format!(
 				"{} has {} available.",
@@ -292,57 +317,57 @@ pub(crate) fn move_sheet(
 		(_, None) => Some("Choose where the money goes.".into()),
 		_ => None,
 	};
-	let updated = {
-		let id = id.clone();
-		move |amount: &str| {
-			drafts.update(|drafts| drafts.entry(id.clone()).or_default().amount = amount.to_owned())
-		}
-	};
 	let amount = if navigation::table_width() {
-		submits(
-			TextInput()
-				.id("plan-move-amount")
-				.aria_label("Move amount")
-				.placeholder(format!(
-					"{}0.00",
-					openbudget_money::currency_symbol_for_code(code)
-				))
-				.class(crate::theme::FIGURES)
-				.class("text-xl")
-				.keyboard(amount_keyboard(code))
-				.value(draft.amount.clone())
-				.on_change(updated),
-			move || destination_focus.request(),
-		)
-	} else if draft.typing {
-		let decimals = openbudget_money::currency_decimals_for_code(code);
-		let id = id.clone();
-		let done = id.clone();
-		AmountPad {
-			label: "Move amount",
-			currency_code: code,
-			text: &draft.amount,
-			signed: false,
-			id: Some("plan-move-amount"),
-			focus: None,
-		}
-		.render(
-			move |key| {
-				drafts.update(|drafts| {
-					let amount = &mut drafts.entry(id.clone()).or_default().amount;
-					*amount = amount_pad::press(amount, key, decimals);
-				})
+		field.editor(
+			"Move amount",
+			NumberLook {
+				symbol: "",
+				hero: false,
+				seed: 53,
 			},
-			move || {
-				drafts.update(|drafts| drafts.entry(done.clone()).or_default().typing = false);
-				destination_focus.request();
+			&draft.amount,
+			None,
+			|input| {
+				submits(
+					input
+						.id("plan-move-amount")
+						.placeholder(format!(
+							"{}0.00",
+							openbudget_money::currency_symbol_for_code(code)
+						)),
+					move || destination_focus.request(),
+				)
 			},
 		)
 	} else {
-		closed_figure(code, &draft.amount, {
+		let figure = if draft.typing {
+			let done = id.clone();
+			field.pad(
+				Pad {
+					label: "Move amount",
+					id: Some("plan-move-amount"),
+					..Pad::default()
+				},
+				&draft.amount,
+				move || {
+					drafts.update(|drafts| drafts.entry(done.clone()).or_default().typing = false);
+					destination_focus.request();
+				},
+				None,
+			)
+		} else {
 			let id = id.clone();
-			move || drafts.update(|drafts| drafts.entry(id.clone()).or_default().typing = true)
-		})
+			View()
+				.class("gap-1")
+				.child(closed_figure(code, &draft.amount, move || {
+					drafts.update(|drafts| drafts.entry(id.clone()).or_default().typing = true)
+				}))
+				.children(field.problem(&draft.amount))
+		};
+		View()
+			.class("gap-1")
+			.child(Text("Move amount").aria_hidden(true).class(LABEL))
+			.child(figure)
 	};
 	let changing_search = {
 		let id = id.clone();
@@ -527,14 +552,7 @@ pub(crate) fn move_sheet(
 			&budget_amount(from.available_minor, code),
 		))
 		.children(everything)
-		.child(if navigation::table_width() {
-			sketch::labeled_editor("Move amount", amount, 53)
-		} else {
-			View()
-				.class("gap-1")
-				.child(Text("Move amount").aria_hidden(true).class(LABEL))
-				.child(amount)
-		})
+		.child(amount)
 		.child(
 			View()
 				.class("gap-2 pt-2")

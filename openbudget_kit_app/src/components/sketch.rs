@@ -301,7 +301,7 @@ pub fn labeled_editor(label: &str, field: Element, seed: i64) -> Element {
 	let ink = components::input(seed, INPUT_THEME);
 	let focus = FocusOutline::new(&ink, BALLPOINT, FocusIndicator::WhileFocused, (seed, label));
 	View()
-		.class("gap-1")
+		.class("gap-2")
 		.child(Text(label).class("text-base font-semibold"))
 		.child(
 			field_box()
@@ -314,16 +314,39 @@ pub fn labeled_editor(label: &str, field: Element, seed: i64) -> Element {
 /// A labelled amount field with the currency's symbol written before the
 /// figure, so an empty field already says what it holds.
 pub fn labeled_money_editor(label: &str, symbol: &str, field: Element, seed: i64) -> Element {
-	money_editor(label, symbol, field, seed, false)
+	money_editor(label, symbol, field, seed, false, None)
 }
 
-/// As [`labeled_money_editor`], drawn as the one big figure a form is
-/// about: a taller field with large figures.
-pub fn hero_money_editor(label: &str, symbol: &str, field: Element, seed: i64) -> Element {
-	money_editor(label, symbol, field, seed, true)
+/// How a number field is drawn.
+#[derive(Clone, Copy)]
+pub(crate) struct NumberLook<'a> {
+	/// Written before the figure, or empty.
+	pub(crate) symbol: &'a str,
+	/// Whether it is the one big figure its form is about: taller, with
+	/// large figures.
+	pub(crate) hero: bool,
+	pub(crate) seed: i64,
 }
 
-fn money_editor(label: &str, symbol: &str, field: Element, seed: i64, hero: bool) -> Element {
+/// A labelled number field with `end`, such as its step buttons, inside the
+/// box after the figure.
+pub(crate) fn number_editor(
+	label: &str,
+	look: NumberLook<'_>,
+	field: Element,
+	end: Element,
+) -> Element {
+	money_editor(label, look.symbol, field, look.seed, look.hero, Some(end))
+}
+
+fn money_editor(
+	label: &str,
+	symbol: &str,
+	field: Element,
+	seed: i64,
+	hero: bool,
+	end: Option<Element>,
+) -> Element {
 	let ink = components::input(seed, INPUT_THEME);
 	let focus = FocusOutline::new(&ink, BALLPOINT, FocusIndicator::WhileFocused, (seed, label));
 	let field = field
@@ -334,19 +357,20 @@ fn money_editor(label: &str, symbol: &str, field: Element, seed: i64, hero: bool
 		.class(if hero { crate::theme::FIGURES } else { BODY })
 		.class(tone_class("text", OPENBUDGET.ink()));
 	View()
-		.class("gap-1")
+		.class("gap-2")
 		.child(Text(label).class("text-base font-semibold"))
 		.child(
 			field_box()
 				.class("flex-row items-center gap-1.5 px-2")
 				.child(focus.indicator())
-				.child(
+				.children((!symbol.is_empty()).then(|| {
 					Text(symbol.to_owned())
 						.aria_hidden(true)
 						.class(if hero { "text-2xl font-semibold" } else { "text-base font-semibold" })
-						.class(tone_class("text", crate::theme::INK_3)),
-				)
-				.child(focus.control(field)),
+						.class(tone_class("text", crate::theme::INK_3))
+				}))
+				.child(focus.control(field))
+				.children(end),
 		)
 }
 

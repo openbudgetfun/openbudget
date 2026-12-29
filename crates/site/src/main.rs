@@ -1,4 +1,4 @@
-//! Render openbudget.app as static HTML with LeptosKit.
+//! Render the OpenBudget public pages as static HTML with LeptosKit.
 mod desk;
 mod home;
 mod legal;
@@ -8,8 +8,9 @@ use leptoskit_web::{html, html::*, render_to_string};
 use serde_json::json;
 use std::{fs, io, path::Path};
 
-const SITE: &str = "https://openbudget.app";
-const APP: &str = "https://app.openbudget.app";
+const SITE: &str = openbudget_api::WEB_ORIGIN;
+/// The web app answers at the root of the same address.
+const APP: &str = SITE;
 const SOURCE: &str = "https://github.com/openbudgetfun/openbudget";
 const IMAGE_ALT: &str = "Nest, the OpenBudget squirrel, curled around a gold coin beside the words \"Put every dollar in an envelope.\"";
 
@@ -309,7 +310,7 @@ fn build(out: &Path) -> io::Result<()> {
 fn main() -> io::Result<()> {
 	let out = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/site");
 	build(&out)?;
-	println!("Built openbudget.app in target/site/");
+	println!("Built the public pages in target/site/");
 	Ok(())
 }
 

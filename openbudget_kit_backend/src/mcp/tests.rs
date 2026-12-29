@@ -73,7 +73,7 @@ impl Gateway for FakeGateway {
 				let arguments = &params["arguments"];
 				let structured = json!({
 					"viewId": "60000000-0000-4000-a000-000000000001",
-					"url": "https://app.openbudget.app/views/60000000-0000-4000-a000-000000000001",
+					"url": "https://openbudget.fun/views/60000000-0000-4000-a000-000000000001",
 					"view": {
 						"title": arguments["title"],
 						"document": arguments["document"],
@@ -121,7 +121,7 @@ impl Gateway for FakeGateway {
 
 fn settings(allowed_origins: &[&str]) -> McpSettings {
 	McpSettings {
-		public_url: Url::parse("https://app.openbudget.app/mcp").unwrap(),
+		public_url: Url::parse("https://openbudget.fun/mcp").unwrap(),
 		allowed_origins: allowed_origins
 			.iter()
 			.map(|origin| (*origin).to_owned())
@@ -176,6 +176,10 @@ fn names(result: &Value, key: &str) -> Vec<String> {
 #[test]
 fn the_catalog_exposes_public_tools_and_hides_internal_views() {
 	assert_eq!(CATALOG_DATA.server.name, "openbudget");
+	assert_eq!(
+		CATALOG_DATA.server.url,
+		format!("{}/mcp", openbudget_api::WEB_ORIGIN)
+	);
 	assert!(CATALOG_DATA.tools.len() >= 45);
 	assert!(
 		CATALOG_DATA
@@ -228,7 +232,7 @@ async fn connect_metadata_says_oauth_and_access_tokens_work() {
 	let metadata: Value = serde_json::from_slice(&bytes).unwrap();
 	assert_eq!(metadata["oauthEnabled"], json!(true));
 	assert_eq!(metadata["patEnabled"], json!(true));
-	assert_eq!(metadata["endpoint"], "https://app.openbudget.app/mcp");
+	assert_eq!(metadata["endpoint"], "https://openbudget.fun/mcp");
 	assert_eq!(metadata["levels"].as_array().unwrap().len(), 3);
 }
 
@@ -242,7 +246,7 @@ async fn tokens_are_checked_with_the_gateway() {
 	assert_eq!(status, StatusCode::UNAUTHORIZED);
 	assert_eq!(
 		headers[header::WWW_AUTHENTICATE],
-		"Bearer resource_metadata=\"https://app.openbudget.app/.well-known/oauth-protected-resource/mcp\""
+		"Bearer resource_metadata=\"https://openbudget.fun/.well-known/oauth-protected-resource/mcp\""
 	);
 
 	let (status, headers, _) = post(&router, Some("obk_unknown"), ping.clone(), &[]).await;
@@ -570,7 +574,7 @@ async fn browsers_need_an_allowed_origin() {
 		&router,
 		Some(READ),
 		ping,
-		&[("origin", "https://app.openbudget.app")],
+		&[("origin", "https://openbudget.fun")],
 	)
 	.await;
 	assert_eq!(status, StatusCode::OK);
@@ -657,7 +661,7 @@ async fn view_tools_open_the_widget_and_render_in_it() {
 	assert_ne!(result["isError"], json!(true));
 	assert_eq!(
 		result["structuredContent"]["url"],
-		"https://app.openbudget.app/views/60000000-0000-4000-a000-000000000001"
+		"https://openbudget.fun/views/60000000-0000-4000-a000-000000000001"
 	);
 	assert!(
 		result["structuredContent"]["viewProblems"].is_null(),
@@ -856,7 +860,7 @@ async fn native_leptoskit_api_lkw_wire_and_mcp_spending_cuts_end_to_end() {
 	let db = openbudget_db::open_in_memory().await.unwrap();
 	let state = crate::BackendState::new(
 		db.clone(),
-		"https://app.openbudget.app",
+		"https://openbudget.fun",
 		b"test-signing-key-for-native-e2e",
 		None,
 	)
@@ -1201,7 +1205,7 @@ async fn native_project_forecast_api_and_mcp_end_to_end() {
 	let db = openbudget_db::open_in_memory().await.unwrap();
 	let state = crate::BackendState::new(
 		db.clone(),
-		"https://app.openbudget.app",
+		"https://openbudget.fun",
 		b"test-signing-key-for-project-e2e",
 		None,
 	)
