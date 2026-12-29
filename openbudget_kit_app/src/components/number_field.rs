@@ -20,7 +20,8 @@
 //! field when a button is pressed, so a form may well be sent one.
 //!
 //! [`NumberField::field`] is the labelled field for a form at any width.
-//! [`NumberField::cell`] is the small one for a row of fields.
+//! [`NumberField::cell`] is the small one for a row of fields, and
+//! [`NumberField::tag`] the same on a coloured row.
 
 use std::cell::Cell;
 use std::hash::Hash;
@@ -36,6 +37,8 @@ use leptoskit::native::Role;
 use leptoskit::native::ScrollAlign;
 use leptoskit::prelude::*;
 use leptoskit::reactive::UpdateUntracked;
+use leptoskit_skribble::Tone;
+use leptoskit_skribble::ink::tone_class;
 use openbudget_messages::En;
 use openbudget_messages::Messages;
 use openbudget_money::Problem;
@@ -645,6 +648,17 @@ impl NumberField {
 
 	/// The up and down buttons, which send focus back to the input.
 	fn steps(&self, label: &str, unavailable: Option<&'static str>) -> [Element; 2] {
+		self.steps_in(label, unavailable, INK_2, "h-5 w-8")
+	}
+
+	/// [`Self::steps`] with their arrows in `ink`, each the given `size`.
+	fn steps_in(
+		&self,
+		label: &str,
+		unavailable: Option<&'static str>,
+		ink: Tone,
+		size: &str,
+	) -> [Element; 2] {
 		let focus = self.focus;
 		let withheld = self.kind.hidden().then(|| En.number_hidden());
 		[
@@ -658,9 +672,10 @@ impl NumberField {
 				// The arrow keys do the same from the field itself.
 				.tab_index(-1)
 				.unavailable(unavailable.or(withheld))
-				.class("h-5 w-8 items-center justify-center rounded")
+				.class("items-center justify-center rounded")
+				.class(size)
 				.class(HOVER_BG_MIST_2)
-				.child(icon.draw("size-4", INK_2))
+				.child(icon.draw("size-4", ink))
 				.on_press(move || {
 					field.step(step);
 					focus.request();
@@ -878,9 +893,65 @@ impl NumberField {
 			)
 	}
 
+	/// A [`Self::cell`] as a paper tag on a coloured row, outlined and marked
+	/// in `edge`. What a sum comes to sits inside the tag, under the figure;
+	/// only a reason it cannot be worked out hangs below.
+	#[inline(never)]
+	pub(crate) fn tag(
+		&self,
+		label: &str,
+		text: &str,
+		placeholder: &str,
+		edge: Tone,
+		key: impl Hash,
+	) -> Element {
+		if !wide() {
+			return self.figure_in(edge, "rounded-xl px-1.5", label, text, placeholder, None);
+		}
+		let input = self
+			.input(text, true)
+			.aria_label(label.to_owned())
+			.placeholder(placeholder.to_owned())
+			.focus_on(self.focus);
+		// The placeholder carries the symbol until there is a figure.
+		let symbol = if text.is_empty() { String::new() } else { self.kind.symbol() };
+		let problem = self.problem(text);
+		let result = self.preview(text).filter(|_| problem.is_none()).map(result);
+		let steps = View()
+			.class("shrink-0")
+			.children(self.steps_in(label, None, edge, "h-5 w-6"));
+		View()
+			.class("relative min-w-0")
+			.child(sketch::amount_tag(&symbol, input, result, steps, edge, key))
+			.child(
+				View()
+					.class("absolute top-full right-0 z-10")
+					.children(problem.map(|problem| {
+						View()
+							.class("rounded-md px-2 py-1")
+							.class(BG_MIST_2)
+							.child(problem)
+					})),
+			)
+	}
+
 	/// The figure a phone shows for a field whose keypad is closed.
 	fn figure(
 		&self,
+		label: &str,
+		text: &str,
+		placeholder: &str,
+		unavailable: Option<&'static str>,
+	) -> Element {
+		self.figure_in(CONTROL, "rounded-lg px-2", label, text, placeholder, unavailable)
+	}
+
+	/// [`Self::figure`] outlined in `edge`, with its corners and side padding
+	/// from `shape`.
+	fn figure_in(
+		&self,
+		edge: Tone,
+		shape: &str,
 		label: &str,
 		text: &str,
 		placeholder: &str,
@@ -906,8 +977,9 @@ impl NumberField {
 			.role(Role::TextBox)
 			.aria_description(if text.is_empty() { En.number_empty().to_owned() } else { shown.clone() })
 			.unavailable(unavailable)
-			.class("min-h-11 min-w-0 w-full flex-row flex-wrap items-center justify-between gap-x-2 rounded-lg border-2 px-2")
-			.class(if active { BORDER_BALLPOINT } else { BORDER_CONTROL })
+			.class("min-h-11 min-w-0 w-full flex-row flex-wrap items-center justify-between gap-x-2 border-2")
+			.class(shape)
+			.class(tone_class("border", if active { BALLPOINT } else { edge }))
 			.class(BG_PAPER)
 			.focus_on(focus)
 			.reveal_on(reveal, ScrollAlign::Nearest)

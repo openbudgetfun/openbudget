@@ -735,12 +735,7 @@ pub(super) fn sheet(ctx: &Context, account: Option<&Account>) -> Element {
 		// The everyday types as picture tiles, always in view; loans,
 		// property and the rest behind one more tap.
 		let tiles = KINDS.map(|(kind, name, _)| {
-			let (icon, hue) = match kind {
-				AccountKind::Checking => (Icon::Accounts, crate::theme::LIME),
-				AccountKind::Savings => (Icon::PiggyBank, crate::theme::MINT),
-				AccountKind::Cash => (Icon::Banknote, crate::theme::SUN),
-				_ => (Icon::Card, crate::theme::SKY),
-			};
+			let (icon, hue) = calm_forms::account_kind_look(kind);
 			calm_forms::choice_tile(name, icon, hue, current.kind == kind).on_press(move || {
 				draft.update(|draft| draft.choose(kind));
 				expanded.set(false);
