@@ -999,6 +999,15 @@ fn create_budget_in(name: &str, currency: &str) -> (&'static str, Value, &'stati
 	)
 }
 
+/// The money step asks whether banks in the budget's country can be linked.
+fn no_bank_linking() -> (&'static str, Value, &'static str, Value) {
+	ok(
+		"plaid/configured",
+		json!({"countryCode":"GB"}),
+		json!(false),
+	)
+}
+
 /// Waits until the address is `href`.
 async fn wait_for_address(tester: &mut WidgetTester, navigation: &Navigation, href: &str) {
 	tokio::time::timeout(Duration::from_secs(5), async {
@@ -1039,6 +1048,7 @@ async fn first_run_sets_up_a_budget_with_an_account_and_categories() {
 	let (session, server) = fixture(vec![
 		login_request(),
 		ok("entity/list", json!({"includeArchived":null}), json!([])),
+		no_bank_linking(),
 		create_budget("Kit household"),
 		ok(
 			"account/create",
@@ -1256,6 +1266,7 @@ async fn first_run_makes_a_dollar_account_in_a_pound_budget_once_there_is_a_rate
 	let mut requests = vec![
 		login_request(),
 		ok("entity/list", json!({"includeArchived":null}), json!([])),
+		no_bank_linking(),
 		create_budget("Household"),
 		// The server makes nothing without a rate, rather than a wrong total.
 		(
@@ -1297,6 +1308,7 @@ async fn first_run_skipping_the_account_makes_the_budget_in_its_main_currency() 
 	let mut requests = vec![
 		login_request(),
 		ok("entity/list", json!({"includeArchived":null}), json!([])),
+		no_bank_linking(),
 		create_budget_in("Household", "EUR"),
 	];
 	requests.extend(basics_requests());
@@ -1324,6 +1336,7 @@ async fn first_run_stops_at_a_failure_and_creates_only_the_rest() {
 	let (session, server) = fixture(vec![
 		login_request(),
 		ok("entity/list", json!({"includeArchived":null}), json!([])),
+		no_bank_linking(),
 		create_budget("Household"),
 		create_group("Bills", "bills"),
 		create_category("bills", "Rent", "rent"),

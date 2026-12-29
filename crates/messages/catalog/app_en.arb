@@ -962,6 +962,31 @@
   "bankLinkBanner": "A linked bank needs attention: its last sync did not finish.",
   "bankLinkBannerOpen": "Review bank connections",
   "bankLinkFixHint": "If the bank keeps failing, sign in to it on its own site to check for messages, then choose Sync now.",
+  "setupBankLink": "Link your bank",
+  "setupBankAbout": "Brings in your accounts with their balances and transactions.",
+  "setupBankOr": "Or add an account yourself",
+  "setupBankOpening": "Opening the page to link your bank…",
+  "setupBankFinishing": "Bringing in your accounts…",
+  "setupBankWaiting": "When you are done on the linking page, choose Finish linking.",
+  "setupBankNoBudget": "Could not make your budget, so your bank is not linked. Check your connection and try again.",
+  "setupBankNotOpened": "Could not open the page to link your bank. Check your connection and try again.",
+  "setupBankNotLinked": "Your bank was not linked. Linking was cancelled, ran out of time or did not work. Link it again, or add an account yourself.",
+  "setupBankUnfinished": "Linking is not finished yet. Complete it on the linking page, then choose Finish linking, or link your bank again.",
+  "setupBankUnknown": "Could not check whether your bank was linked. Check your connection, then choose Finish linking.",
+  "setupBankUnread": "Your bank is connected, but its accounts did not come in.",
+  "setupBankReadAgain": "Bring in the accounts",
+  "setupBankUnlisted": "Your bank is linked and its accounts are in your budget, but they could not be shown here.",
+  "setupBankNoAccounts": "No new accounts came in.",
+  "setupBankAnother": "Link another bank",
+  "setupBankLead": "What your bank brought in, with its balances.",
+  "setupBankAccounts": "Accounts from {bank}",
+  "@setupBankAccounts": {
+    "placeholders": {
+      "bank": {
+        "type": "String"
+      }
+    }
+  },
   "accountLifeSettingsTitle": "Account settings",
   "accountLifeSignedInAs": "Signed in as",
   "accountLifeSignInMethod": "Signs in with email and password",

@@ -9,8 +9,10 @@
 //! create whose reply was lost may still have happened: anything found by
 //! name is adopted instead of being made twice.
 
+pub(crate) mod bank;
 pub(crate) mod location;
 mod suggest;
+pub(crate) mod trip;
 use openbudget_messages::Messages;
 use openbudget_messages::En;
 use openbudget_money::Sign;
@@ -385,6 +387,9 @@ pub(crate) struct SetupDraft {
 	pub(crate) groups: Vec<GroupDraft>,
 	/// Whether the person has no budget yet: the first run.
 	pub(crate) first_run: bool,
+	/// The banks linked on the money step, with the accounts each brought
+	/// in. Any at all stand in for the account typed by hand.
+	pub(crate) banks: Vec<bank::LinkedBank>,
 	pub(crate) progress: Progress,
 }
 
@@ -422,6 +427,7 @@ impl SetupDraft {
 			starter,
 			groups: starter.groups(sketch),
 			first_run: true,
+			banks: Vec::new(),
 			progress: Progress::default(),
 		}
 	}
@@ -547,7 +553,7 @@ impl SetupDraft {
 
 	/// The first problem with the money step.
 	pub(crate) fn money_problem(&self) -> Option<(Field, &'static str)> {
-		if self.skip_account {
+		if self.skip_account || !self.banks.is_empty() {
 			return None;
 		}
 		if self.account_name.trim().is_empty() {
@@ -562,6 +568,12 @@ impl SetupDraft {
 		self.balance_minor()
 			.err()
 			.map(|problem| (Field::Balance, problem))
+	}
+
+	/// Whether the budget is made, or may be: it was asked for and the reply
+	/// was lost. Its answers are then fixed, so it is found and not made twice.
+	pub(crate) fn budget_fixed(&self) -> bool {
+		self.progress.entity_id.is_some() || self.progress.failed == Some((Create::Budget, true))
 	}
 
 	/// The categories that will be created, by group.
@@ -622,7 +634,7 @@ impl SetupDraft {
 		if progress.entity_id.is_none() {
 			pending.push(Create::Budget);
 		}
-		if !self.skip_account && !progress.account {
+		if !self.skip_account && self.banks.is_empty() && !progress.account {
 			pending.push(Create::Account);
 		}
 		for (group, _, categories) in self.kept() {
@@ -743,6 +755,10 @@ pub(crate) struct SetupMemory {
 	pub(crate) sketch: ArcRwSignal<Option<SketchPlay>>,
 	/// Whether the setup calls are running.
 	pub(crate) running: ArcRwSignal<bool>,
+	/// Where linking a bank on the money step stands.
+	link: ArcRwSignal<bank::Linking>,
+	/// The answers kept for a trip to the bank's page, until they are taken.
+	carried: trip::Carried,
 }
 
 impl SetupMemory {
@@ -758,13 +774,48 @@ impl SetupMemory {
 		self.draft.set(Some(draft));
 	}
 
-	/// Changes the answers; nothing changes once creating has started.
+	/// Takes back the answers kept for a trip to the bank's page, unless
+	/// this session already holds some.
+	pub(crate) fn resume(&self, session: &Session) {
+		if self.draft_untracked().is_none()
+			&& let Some(draft) = self.carried.take(session)
+		{
+			self.start(draft);
+		}
+	}
+
+	/// Takes the answers kept for a trip out of the tab's storage as the app
+	/// opens, whichever page the person came back to.
+	#[cfg(any(
+		test,
+		all(target_arch = "wasm32", feature = "web", not(feature = "extension"))
+	))]
+	pub(crate) fn open_after_trip(&self) {
+		self.carried.collect();
+		#[cfg(not(test))]
+		trip::watch_back();
+	}
+
+	/// Changes the answers; nothing changes once creating has started, and
+	/// the budget's own answers stay as it was made from them.
 	pub(crate) fn edit(&self, change: impl FnOnce(&mut SetupDraft)) {
+		let making = self.is_linking();
 		self.draft.update(|draft| {
 			if let Some(draft) = draft.as_mut()
 				&& !draft.progress.started
 			{
+				let made = (making || draft.budget_fixed()).then(|| draft.clone());
 				change(draft);
+				if let Some(made) = made {
+					draft.name = made.name;
+					draft.kind = made.kind;
+					draft.currency = made.currency;
+					draft.country = made.country;
+					draft.tax = made.tax;
+					draft.tax_later = made.tax_later;
+					draft.zone = made.zone;
+					draft.year_end = made.year_end;
+				}
 			}
 		});
 	}
@@ -781,18 +832,35 @@ impl SetupMemory {
 	pub(crate) fn clear(&self) {
 		self.draft.set(None);
 		self.running.set(false);
+		self.link.set(bank::Linking::default());
+		self.carried.clear();
+		trip::forget();
 	}
 
-	/// Forgets a finished setup, keeping the sketch for the next one.
-	pub(crate) fn finish(&self) {
-		self.draft.set(None);
-		self.running.set(false);
+	/// Forgets a finished setup and any link it left unfinished, keeping the
+	/// sketch for the next one.
+	pub(crate) fn finish(&self, session: &Session) {
+		if let Some(entity) = self
+			.draft_untracked()
+			.and_then(|draft| draft.progress.entity_id)
+		{
+			crate::services::bank_link::persist(session, &entity, None);
+		}
+		self.clear();
 	}
 }
 
 impl crate::services::session::SessionSlot for SetupMemory {
 	fn on_sign_out(&self) {
 		self.clear();
+	}
+
+	fn on_accept(&self, switched: bool, _reauthenticated: bool) {
+		if switched {
+			self.clear();
+		}
+		// A link the ended session left waiting never reports back.
+		self.link.update(bank::Linking::release);
 	}
 }
 
@@ -875,14 +943,6 @@ async fn run_pending(session: &Session, memory: &SetupMemory, generation: u64) -
 				});
 			}
 			Err(error) => {
-				let lost = matches!(
-					&error,
-					SessionError::Request(
-						Error::Transport
-							| Error::InvalidPayload
-							| Error::Server { status: 500.., .. }
-					)
-				);
 				let no_rate = matches!(
 					&error,
 					SessionError::Request(Error::Server {
@@ -891,7 +951,7 @@ async fn run_pending(session: &Session, memory: &SetupMemory, generation: u64) -
 					})
 				);
 				memory.record(|progress| {
-					progress.failed = Some((create, lost));
+					progress.failed = Some((create, lost(&error)));
 					progress.no_rate = no_rate;
 				});
 				return match error {
@@ -908,6 +968,47 @@ async fn run_pending(session: &Session, memory: &SetupMemory, generation: u64) -
 	{
 		Some(entity_id) => Outcome::Done(entity_id),
 		None => Outcome::Abandoned,
+	}
+}
+
+/// Whether a request may have happened all the same: its reply was lost,
+/// rather than a refusal.
+fn lost(error: &SessionError) -> bool {
+	matches!(
+		error,
+		SessionError::Request(
+			Error::Transport | Error::InvalidPayload | Error::Server { status: 500.., .. }
+		)
+	)
+}
+
+/// Makes the budget ahead of the rest, for a bank to be linked to, and
+/// returns its ID. It is recorded as the sequence records it, so the
+/// sequence does not make another, and one made by a call whose reply was
+/// lost is adopted.
+async fn make_budget(session: &Session, memory: &SetupMemory) -> Result<String, SessionError> {
+	let draft = || memory.draft_untracked().ok_or(SessionError::Changed);
+	let mut answers = draft()?;
+	if answers.progress.failed == Some((Create::Budget, true)) {
+		adopt(session, memory, &answers).await?;
+		answers = draft()?;
+	}
+	if let Some(id) = answers.progress.entity_id {
+		return Ok(id);
+	}
+	match make(session, &answers, Create::Budget).await {
+		Ok(id) => {
+			let id = id.ok_or(Error::InvalidPayload)?;
+			memory.record(|progress| {
+				progress.entity_id = Some(id.clone());
+				progress.failed = None;
+			});
+			Ok(id)
+		}
+		Err(error) => {
+			memory.record(|progress| progress.failed = Some((Create::Budget, lost(&error))));
+			Err(error)
+		}
 	}
 }
 
@@ -1227,6 +1328,58 @@ mod tests {
 			]
 		);
 		assert_eq!(draft.progress_sentence(), "1 of 3 categories made");
+	}
+
+	/// The server got these answers, or may have: showing others would say
+	/// something it was never told.
+	#[test]
+	fn the_budgets_own_answers_stay_once_it_may_be_made() {
+		let made = Progress {
+			entity_id: Some("home".into()),
+			..Progress::default()
+		};
+		let maybe = Progress {
+			failed: Some((Create::Budget, true)),
+			..Progress::default()
+		};
+		for progress in [made, maybe] {
+			for later in [false, true] {
+				let mut draft = SetupDraft::suggested(Some("Europe/London"), None, None);
+				if later {
+					draft.say_tax_later();
+				} else {
+					draft.set_tax(vec![TaxCountryAnswer::new("GB")]);
+				}
+				draft.progress = progress.clone();
+				let memory = SetupMemory::default();
+				memory.start(draft.clone());
+				memory.edit(|draft| {
+					draft.set_tax(vec![
+						TaxCountryAnswer::new("US"),
+						TaxCountryAnswer::new("GB"),
+					]);
+				});
+				assert_eq!(memory.draft_untracked(), Some(draft.clone()));
+				memory.edit(SetupDraft::say_tax_later);
+				memory.edit(|draft| draft.tax_later = false);
+				memory.edit(|draft| {
+					draft.name = "Other".into();
+					draft.kind = EntityKind::Company;
+					draft.zone = "America/New_York".into();
+					draft.year_end = Some("06-30".into());
+				});
+				assert_eq!(memory.draft_untracked(), Some(draft.clone()));
+				// The account's own answers are still the person's to change.
+				memory.edit(|draft| draft.account_name = "Joint".into());
+				assert_eq!(memory.draft_untracked().unwrap().account_name, "Joint");
+			}
+		}
+
+		let memory = SetupMemory::default();
+		memory.start(SetupDraft::suggested(Some("Europe/London"), None, None));
+		memory.edit(|draft| draft.set_tax(vec![TaxCountryAnswer::new("US")]));
+		let draft = memory.draft_untracked().unwrap();
+		assert_eq!((&*draft.country, draft.tax.len()), ("US", 1));
 	}
 
 	#[test]
