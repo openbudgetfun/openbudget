@@ -1,6 +1,15 @@
 //! What must hold whatever a bank says.
 
-pub(super) use super::sorting::*;
+pub(super) use super::sorting::a_late_bank_change_keeps_a_filed_payment_in_place;
+pub(super) use super::sorting::a_missing_envelope_or_a_rule_turned_off_stops_filing;
+pub(super) use super::sorting::a_mixed_payee_waits_for_the_person;
+pub(super) use super::sorting::a_payee_always_in_one_envelope_is_filed_as_it_arrives;
+pub(super) use super::sorting::a_reconciled_payment_is_sorted_without_unlocking_it;
+pub(super) use super::sorting::another_budget_and_a_viewer_change_nothing;
+pub(super) use super::sorting::the_list_groups_every_account_by_payee;
+pub(super) use super::sorting::two_thousand_payments_are_sorted_at_once;
+pub(super) use super::sorting::what_is_settled_some_other_way_is_never_filed;
+pub(super) use super::sorting::what_was_filed_can_be_taken_back;
 use super::*;
 
 /// An account with nothing in it holds what the bank says it holds, with
