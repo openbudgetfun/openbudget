@@ -102,9 +102,12 @@ fn list(ctx: &Context, search: Search, chosen: RwSignal<Option<BankChoice>>) -> 
 		&ctx.session,
 		async move |client, token| client.banks(&token, &entity, &query).await,
 	);
+	// In a box of its own: the focus ring goes around what holds a field.
 	let body = View().class("gap-3").child(
-		field(En.bank_choose_search(), &search.typed.get())
-			.on_change(move |text| search.input(text)),
+		View().child(
+			field(En.bank_choose_search(), &search.typed.get())
+				.on_change(move |text| search.input(text)),
+		),
 	);
 	let rows = match rows {
 		Read::Loading => search
