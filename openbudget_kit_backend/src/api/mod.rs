@@ -14,6 +14,7 @@ pub mod agent_oauth;
 pub mod agent_tokens;
 pub mod apple_notifications;
 pub mod auth;
+pub(crate) mod bank_feed;
 pub mod books;
 pub mod budget;
 pub mod codec;
@@ -95,6 +96,7 @@ const RPC_ENDPOINTS: &[&str] = &[
 	"privateAi",
 	"billing",
 	"plaid",
+	"bankFeed",
 ];
 
 /// Builds the complete native LeptosKit API router (RPCs + signed blob storage
@@ -304,6 +306,7 @@ async fn dispatch_rpc(
 
 		// Linked bank accounts
 		("plaid", _) => boxed(|| crate::plaid::dispatch(&state, &method, &headers, &body)).await,
+		("bankFeed", _) => boxed(|| bank_feed::dispatch(&state, &method, &headers, &body)).await,
 
 		_ => Err(ApiError::not_found(format!(
 			"Unknown endpoint: /{endpoint}/{method}"

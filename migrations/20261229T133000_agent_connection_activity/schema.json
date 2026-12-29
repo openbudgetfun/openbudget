@@ -1855,6 +1855,457 @@
     },
     {
       "name": {
+        "name": "bank_entry"
+      },
+      "comment": "One transaction as the bank last reported it, and the register row it is.\n\nThe bank's id is unique only within its bank account. The `seen_` columns\nare the bank's figures the register row last took, so a later change by\nthe bank can be told apart from one the person made.",
+      "columns": [
+        {
+          "name": "id",
+          "type": {
+            "kind": "uuid"
+          },
+          "nullable": false
+        },
+        {
+          "name": "entity_id",
+          "type": {
+            "kind": "uuid"
+          },
+          "nullable": false
+        },
+        {
+          "name": "feed_id",
+          "type": {
+            "kind": "uuid"
+          },
+          "nullable": false
+        },
+        {
+          "name": "external_id",
+          "type": {
+            "kind": "text"
+          },
+          "nullable": false
+        },
+        {
+          "name": "transaction_id",
+          "type": {
+            "kind": "uuid"
+          },
+          "nullable": true,
+          "comment": "The register row. None on a `done` entry of a linked account means the\nperson deleted it, and it is not brought back."
+        },
+        {
+          "name": "state",
+          "type": {
+            "kind": "text"
+          },
+          "nullable": false,
+          "default": {
+            "text": "new"
+          },
+          "comment": "`new`, `waiting`, `done`, `changed` when the bank changed one that was\ndone and the register has not taken it, or `ignored`."
+        },
+        {
+          "name": "reason",
+          "type": {
+            "kind": "text"
+          },
+          "nullable": true,
+          "comment": "What a waiting entry waits for: `match`, `reconciled`, `locked`,\n`rate` or `date`."
+        },
+        {
+          "name": "joined",
+          "type": {
+            "kind": "bool"
+          },
+          "nullable": false,
+          "default": {
+            "bool": false
+          },
+          "comment": "Whether the register row is one the person had already entered."
+        },
+        {
+          "name": "date",
+          "type": {
+            "kind": "timestamp"
+          },
+          "nullable": false
+        },
+        {
+          "name": "amount_minor",
+          "type": {
+            "kind": "int64"
+          },
+          "nullable": false
+        },
+        {
+          "name": "description",
+          "type": {
+            "kind": "text"
+          },
+          "nullable": false
+        },
+        {
+          "name": "merchant",
+          "type": {
+            "kind": "text"
+          },
+          "nullable": true
+        },
+        {
+          "name": "category",
+          "type": {
+            "kind": "text"
+          },
+          "nullable": true,
+          "comment": "The bank's own category, as information. Never an envelope."
+        },
+        {
+          "name": "pending",
+          "type": {
+            "kind": "bool"
+          },
+          "nullable": false,
+          "default": {
+            "bool": false
+          }
+        },
+        {
+          "name": "removed",
+          "type": {
+            "kind": "bool"
+          },
+          "nullable": false,
+          "default": {
+            "bool": false
+          },
+          "comment": "Whether the bank has taken it back."
+        },
+        {
+          "name": "seen_date",
+          "type": {
+            "kind": "timestamp"
+          },
+          "nullable": true
+        },
+        {
+          "name": "seen_amount_minor",
+          "type": {
+            "kind": "int64"
+          },
+          "nullable": true
+        },
+        {
+          "name": "seen_description",
+          "type": {
+            "kind": "text"
+          },
+          "nullable": true
+        },
+        {
+          "name": "created_at",
+          "type": {
+            "kind": "timestamp"
+          },
+          "nullable": false
+        },
+        {
+          "name": "updated_at",
+          "type": {
+            "kind": "timestamp"
+          },
+          "nullable": false
+        }
+      ],
+      "primary_key": [
+        "id"
+      ],
+      "indexes": [
+        {
+          "name": "bank_entry_entity_id_idx",
+          "columns": [
+            "entity_id"
+          ]
+        },
+        {
+          "name": "bank_entry_transaction_id_idx",
+          "columns": [
+            "transaction_id"
+          ]
+        },
+        {
+          "name": "bank_entry_feed_id_state_idx",
+          "columns": [
+            "feed_id",
+            "state"
+          ]
+        },
+        {
+          "name": "bank_entry_feed_id_external_id_key",
+          "columns": [
+            "feed_id",
+            "external_id"
+          ],
+          "unique": true
+        }
+      ],
+      "foreign_keys": [
+        {
+          "name": "bank_entry_entity_id_fkey",
+          "columns": [
+            "entity_id"
+          ],
+          "references": {
+            "name": "entity"
+          },
+          "referenced_columns": [
+            "id"
+          ],
+          "on_delete": "cascade"
+        },
+        {
+          "name": "bank_entry_feed_id_fkey",
+          "columns": [
+            "feed_id"
+          ],
+          "references": {
+            "name": "bank_feed"
+          },
+          "referenced_columns": [
+            "id"
+          ],
+          "on_delete": "cascade"
+        },
+        {
+          "name": "bank_entry_transaction_id_fkey",
+          "columns": [
+            "transaction_id"
+          ],
+          "references": {
+            "name": "transaction"
+          },
+          "referenced_columns": [
+            "id"
+          ],
+          "on_delete": "set_null"
+        }
+      ]
+    },
+    {
+      "name": {
+        "name": "bank_feed"
+      },
+      "comment": "One bank account seen through a connection, and the account it feeds.\n\nNot tied to one bank or provider: a connection can hold several banks,\naccounts and currencies, and the provider's id for an account is unique\nonly within its connection.",
+      "columns": [
+        {
+          "name": "id",
+          "type": {
+            "kind": "uuid"
+          },
+          "nullable": false
+        },
+        {
+          "name": "entity_id",
+          "type": {
+            "kind": "uuid"
+          },
+          "nullable": false
+        },
+        {
+          "name": "provider",
+          "type": {
+            "kind": "text"
+          },
+          "nullable": false,
+          "comment": "Whose connection table `connection_id` is in, such as `plaid`."
+        },
+        {
+          "name": "connection_id",
+          "type": {
+            "kind": "uuid"
+          },
+          "nullable": true,
+          "comment": "The connection, or none once it is disconnected."
+        },
+        {
+          "name": "external_id",
+          "type": {
+            "kind": "text"
+          },
+          "nullable": false
+        },
+        {
+          "name": "account_id",
+          "type": {
+            "kind": "uuid"
+          },
+          "nullable": true
+        },
+        {
+          "name": "institution_id",
+          "type": {
+            "kind": "uuid"
+          },
+          "nullable": true,
+          "comment": "The bank it is at, when the directory has it."
+        },
+        {
+          "name": "name",
+          "type": {
+            "kind": "text"
+          },
+          "nullable": false
+        },
+        {
+          "name": "kind",
+          "type": {
+            "kind": "text"
+          },
+          "nullable": false
+        },
+        {
+          "name": "currency_code",
+          "type": {
+            "kind": "text"
+          },
+          "nullable": false
+        },
+        {
+          "name": "balance_minor",
+          "type": {
+            "kind": "int64"
+          },
+          "nullable": true,
+          "comment": "The bank's own figure, and when it was true."
+        },
+        {
+          "name": "balance_at",
+          "type": {
+            "kind": "timestamp"
+          },
+          "nullable": true
+        },
+        {
+          "name": "opens_on",
+          "type": {
+            "kind": "timestamp"
+          },
+          "nullable": true,
+          "comment": "The first day that counts when the account has no opening balance\nentry of its own. Bank entries before it are history."
+        },
+        {
+          "name": "state",
+          "type": {
+            "kind": "text"
+          },
+          "nullable": false,
+          "comment": "`choose` until the person says where it goes, `opening` while its new\naccount waits for an opening balance, `linked`, or `ignored`."
+        },
+        {
+          "name": "listed",
+          "type": {
+            "kind": "bool"
+          },
+          "nullable": false,
+          "default": {
+            "bool": false
+          },
+          "comment": "Whether the bank's first list of transactions was read to its end.\nAn opening balance worked out before then could miss some."
+        },
+        {
+          "name": "caught_up_at",
+          "type": {
+            "kind": "timestamp"
+          },
+          "nullable": true,
+          "comment": "When its account first had everything the bank had listed. What is\nlisted after that is new, so it is added even to days the person has\nreconciled since."
+        },
+        {
+          "name": "created_at",
+          "type": {
+            "kind": "timestamp"
+          },
+          "nullable": false
+        },
+        {
+          "name": "updated_at",
+          "type": {
+            "kind": "timestamp"
+          },
+          "nullable": false
+        }
+      ],
+      "primary_key": [
+        "id"
+      ],
+      "indexes": [
+        {
+          "name": "bank_feed_entity_id_idx",
+          "columns": [
+            "entity_id"
+          ]
+        },
+        {
+          "name": "bank_feed_connection_id_external_id_key",
+          "columns": [
+            "connection_id",
+            "external_id"
+          ],
+          "unique": true
+        },
+        {
+          "name": "bank_feed_account_id_key",
+          "columns": [
+            "account_id"
+          ],
+          "unique": true
+        }
+      ],
+      "foreign_keys": [
+        {
+          "name": "bank_feed_entity_id_fkey",
+          "columns": [
+            "entity_id"
+          ],
+          "references": {
+            "name": "entity"
+          },
+          "referenced_columns": [
+            "id"
+          ],
+          "on_delete": "cascade"
+        },
+        {
+          "name": "bank_feed_account_id_fkey",
+          "columns": [
+            "account_id"
+          ],
+          "references": {
+            "name": "account"
+          },
+          "referenced_columns": [
+            "id"
+          ],
+          "on_delete": "set_null"
+        },
+        {
+          "name": "bank_feed_institution_id_fkey",
+          "columns": [
+            "institution_id"
+          ],
+          "references": {
+            "name": "institution"
+          },
+          "referenced_columns": [
+            "id"
+          ],
+          "on_delete": "set_null"
+        }
+      ]
+    },
+    {
+      "name": {
         "name": "billing_event"
       },
       "comment": "One billing provider webhook event that has been applied. A redelivery of\nthe same event id is acknowledged without being applied again.",

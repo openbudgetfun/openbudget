@@ -10,7 +10,7 @@ checked knowledge cards, and no picking of products or investments.
 ## What it can do
 
 When you connect, OpenBudget asks you to choose one of three levels. You can
-disconnect at any time under **Settings → AI apps** in OpenBudget.
+disconnect at any time under **More → Connected AI apps** in OpenBudget.
 
 - **Read only**: read your budgets, envelopes, accounts, transactions, goals,
   schedules, net worth, spending and tax reports.
