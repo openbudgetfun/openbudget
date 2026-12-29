@@ -173,13 +173,9 @@ async fn a_home_plan_sends_the_typed_figures_and_reads_back_as_sentences() {
 			wait_for(&mut tester, "Enter the price.").await;
 			api.quiet().await;
 
-			tester
-				.enter_text(&Finder::label("Price"), "250,000")
-				.unwrap();
-			tester.enter_text(&Finder::label("Deposit"), "25000").unwrap();
-			tester
-				.enter_text(&Finder::label("Interest rate %"), "4.5")
-				.unwrap();
+			crate::test_api::type_into(&mut tester, "Price", "250,000");
+			crate::test_api::type_into(&mut tester, "Deposit", "25000");
+			crate::test_api::type_into(&mut tester, "Interest rate %", "4.5");
 			tester
 				.tap(&Finder::aria_role(Role::Radio, "House prices: England"))
 				.unwrap();
@@ -241,18 +237,14 @@ async fn a_home_plan_sends_the_typed_figures_and_reads_back_as_sentences() {
 				(label.y, label.height, price.y)
 			};
 			let before = place(&tester, "You'd pay");
-			tester
-				.enter_text(&Finder::label("Price"), "300,000")
-				.unwrap();
+			crate::test_api::type_into(&mut tester, "Price", "300,000");
 			tester.pump();
 			tester.find(&earlier).unwrap();
 			// The figure above the form stays and nothing moves, so a phone
 			// keeps its keyboard and the box its place.
 			assert_eq!(place(&tester, "Before your change"), before);
 			tester.find(&Finder::text("£1,250.62")).unwrap();
-			tester
-				.enter_text(&Finder::label("Price"), "250,000")
-				.unwrap();
+			crate::test_api::type_into(&mut tester, "Price", "250,000");
 			tester.pump();
 			assert!(tester.find(&earlier).is_err());
 

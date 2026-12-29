@@ -2,6 +2,11 @@
 //! balance, including every scenario switch, comes from the server report.
 pub(crate) mod purchases;
 
+use crate::components::number_field::Kind;
+use crate::components::number_field::NumberField;
+use crate::components::number_field;
+use crate::components::sketch::NumberLook;
+use openbudget_money::Sign;
 use crate::components::{calm, calm_forms, entry_form};
 use crate::services::{session::Session, tasks};
 use crate::theme::{BG_BRAND, CORAL, FIGURES, GRAPE, MINT, TEXT_PAPER};
@@ -9,7 +14,7 @@ use leptoskit::prelude::*;
 use crate::remember_keyed;
 use leptoskit_skribble::ink::tone_class;
 use openbudget_money::{
-	currency_decimals_for_code, format_minor_for_code, format_minor_units, parse_money_input,
+	currency_decimals_for_code, format_minor_for_code, format_minor_units,
 };
 use serde_json::{Value, json};
 
@@ -52,12 +57,12 @@ fn col() -> Element {
 // decimals and blanks survive rerenders. Never coerce invalid input to zero.
 fn wire(mut plan: Value) -> Option<Value> {
 	let digits = currency_decimals_for_code(text(&plan["currency"]));
-	let money = |v: &Value, negative| parse_money_input(text(v), digits, negative);
+	let money = |v: &Value, negative| number_field::amount(text(v), digits, negative);
 	plan["openingMinor"] = json!(money(&plan["openingMinor"], true)?);
 	plan["bufferMinor"] = json!(money(&plan["bufferMinor"], false)?);
 	for flow in plan["flows"].as_array_mut()? {
 		flow["amountMinor"] = json!(money(&flow["amountMinor"], false)?);
-		flow["months"] = json!(text(&flow["months"]).parse::<u32>().ok()?);
+		flow["months"] = json!(count(&flow["months"])?);
 	}
 	if let Some(terms) = plan.get_mut("deferred").and_then(Value::as_object_mut) {
 		terms.retain(|_, v| !text(v).is_empty());
@@ -65,10 +70,25 @@ fn wire(mut plan: Value) -> Option<Value> {
 			*fee = json!(money(fee, false)?);
 		}
 		if let Some(rate) = terms.get_mut("lateBps") {
-			*rate = json!(text(rate).parse::<u32>().ok()?);
+			*rate = json!(count(rate)?);
 		}
 	}
 	Some(plan)
+}
+
+fn count(value: &Value) -> Option<u32> {
+	number_field::whole(text(value)).and_then(|count| u32::try_from(count).ok())
+}
+
+/// The number the plan's `key` holds, in the plan's currency, or `None` for
+/// words and dates.
+fn number_kind(key: &str, currency: &str) -> Option<Kind> {
+	Some(match key {
+		"openingMinor" => Kind::money(currency, Sign::Signed),
+		"months" | "lateBps" => Kind::count(),
+		_ if key.ends_with("Minor") => Kind::money(currency, Sign::Unsigned),
+		_ => return None,
+	})
 }
 
 fn editable(mut plan: Value) -> Value {
@@ -192,7 +212,8 @@ impl Editor {
 			.unwrap_or_default();
 		let (parent, key) = path.rsplit_once('/').unwrap();
 		let (parent, key) = (parent.to_owned(), key.to_owned());
-		let input = TextInput().value(value.to_owned()).on_change(move |v| {
+		let kind = number_kind(&key, text(&s.plan["currency"]));
+		let write = move |v: String| {
 			signal.update(|s| {
 				if s.pending {
 					return;
@@ -208,8 +229,17 @@ impl Editor {
 				}
 				s.changed();
 			});
-		});
-		col().child(entry_form::field(label, input, None, seed))
+		};
+		col().child(match kind {
+			Some(kind) => NumberField::of(&("project", path), kind, value, write)
+				.field(label, NumberLook::plain(seed), value, "", None, None),
+			None => {
+				let input = TextInput()
+					.value(value.to_owned())
+					.on_change(move |v| write(v.to_owned()));
+				entry_form::field(label, input, None, seed)
+			}
+		})
 	}
 
 	fn opening_review(&self, s: &State) -> Option<Element> {
@@ -539,7 +569,7 @@ impl Editor {
 				.join("     ·     ");
 			result = result.child(note(format!("Month ends   {summary}")));
 		}
-		let buffer = parse_money_input(
+		let buffer = number_field::amount(
 			text(&s.plan["bufferMinor"]),
 			currency_decimals_for_code(currency),
 			false,

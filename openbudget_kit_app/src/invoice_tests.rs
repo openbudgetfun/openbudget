@@ -215,7 +215,7 @@ async fn a_new_invoice_saves_its_customer_then_its_draft_then_issues() {
 			.await;
 
 			let mut type_in = |label: &str, text: &str| {
-				tester.enter_text(&Finder::label(label), text).unwrap();
+				crate::test_api::type_into(&mut tester, label, text);
 				tester.pump();
 			};
 			type_in("Customer name", "Customer Co");
@@ -347,9 +347,7 @@ async fn invoice_pdf_mail_refusal_payment_and_void_are_distinct() {
 			absent(&tester, &button("Email again"));
 			press(&mut tester, &button("Cancel")).await;
 			press(&mut tester, &button("Record a payment")).await;
-			tester
-				.enter_text(&Finder::label("Amount received (GBP)"), "50.00")
-				.unwrap();
+			crate::test_api::type_into(&mut tester, "Amount received (GBP)", "50.00");
 			press(&mut tester, &button("Save payment")).await;
 			let payment = api.next().await;
 			assert_eq!(payment.path, "invoice/recordPayment");

@@ -244,9 +244,7 @@ async fn a_goal_is_planned_from_spending_answered_and_saved_when_asked() {
 			tester
 				.enter_text(&Finder::label("Name it"), "Visit 10 countries")
 				.unwrap();
-			tester
-				.enter_text(&Finder::label("Cost of each trip"), "800")
-				.unwrap();
+			crate::test_api::type_into(&mut tester, "Cost of each trip", "800");
 			press(&mut tester, &button("Show what it takes")).await;
 			let request = api.goal("goal/plan", travel_request()).await;
 			wait_for(&mut tester, "Working it out…").await;

@@ -1167,9 +1167,7 @@ async fn first_run_sets_up_a_budget_with_an_account_and_categories() {
 			tester
 				.tap(&Finder::aria_role(Role::Checkbox, "Keep Bills"))
 				.unwrap();
-			tester
-				.enter_text(&Finder::label("Monthly target for Rent"), "900")
-				.unwrap();
+			crate::test_api::type_into(&mut tester, "Monthly target for Rent", "900");
 			tester
 				.tap(&button("Create budget with 5 categories"))
 				.unwrap();

@@ -9,8 +9,11 @@ use openbudget_money::currency_decimals_for_code;
 use openbudget_money::format_minor_units;
 use openbudget_messages::En;
 use openbudget_messages::Messages;
+use crate::components::number_field::Kind;
+use crate::components::number_field::NumberField;
+use crate::components::number_field;
+use openbudget_money::Sign;
 use crate::components::tax::coding;
-use openbudget_money::parse_minor_units;
 use openbudget_api::BudgetMonth;
 use openbudget_api::Category;
 use openbudget_api::Client;
@@ -23,7 +26,6 @@ use openbudget_api::UpdateEnvelope;
 
 use crate::components::balances::budget_amount;
 use crate::components::calm;
-use crate::components::calm_forms::amount_keyboard;
 use crate::components::calm_forms::submits;
 use crate::components::ledger_layout;
 use crate::components::plan_inspector;
@@ -812,7 +814,7 @@ impl Structure {
 				.to_owned()
 		});
 		let choice = kind.get();
-		let minor = parse_minor_units(&amount.get(), decimals).filter(|minor| *minor > 0);
+		let minor = number_field::amount(&amount.get(), decimals, false).filter(|minor| *minor > 0);
 		let valid_date = chrono::NaiveDate::parse_from_str(date.get().trim(), "%Y-%m-%d").ok();
 		let reason = if minor.is_none() {
 			Some("Enter an amount greater than zero.".into())
@@ -864,14 +866,22 @@ impl Structure {
 							.on_press(move || kind.set(value))
 					})),
 			)
-			.child(sketch::labeled_editor(
-				"Target amount",
-				TextInput()
-					.keyboard(amount_keyboard(&month.currency_code))
-					.value(amount.get())
-					.on_change(move |value| amount.set(value.to_owned())),
-				65,
-			))
+			.child(
+				NumberField::of(
+					&("target-amount", &id),
+					Kind::money(&month.currency_code, Sign::Unsigned),
+					&amount.get(),
+					move |text| amount.set(text),
+				)
+				.field(
+					"Target amount",
+					sketch::NumberLook::plain(65),
+					&amount.get(),
+					"",
+					None,
+					None,
+				),
+			)
 			.children((choice == EnvelopeGoalKind::TargetByDate).then(|| {
 				sketch::labeled_editor(
 					"Target date",
