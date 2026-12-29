@@ -550,7 +550,7 @@ fn the_guide_says_what_the_form_says() {
 		(En.monzo_field_logo(), En.monzo_field_logo_value()),
 		(
 			En.monzo_field_redirect(),
-			"https://app.openbudget.app/banks/monzo",
+			"https://openbudget.fun/banks/monzo",
 		),
 		(
 			En.monzo_field_description(),

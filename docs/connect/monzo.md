@@ -8,7 +8,7 @@ Once Monzo is connected, your transactions arrive in OpenBudget on their own. Yo
 
 ## Before you start
 
-- Open the form: <https://app.openbudget.app/banks/monzo>. It asks you to sign in to OpenBudget if you need to, then shows these same steps for your budget.
+- Open the form: <https://openbudget.fun/banks/monzo>. It asks you to sign in to OpenBudget if you need to, then shows these same steps for your budget.
 - It is easiest on a computer, with the Monzo app on your phone beside you.
 - Monzo asks you to approve twice in its app: once for its developer site, and once for OpenBudget.
 
@@ -26,13 +26,13 @@ Once Monzo is connected, your transactions arrive in OpenBudget on their own. Yo
 
 Choose “Clients”, then “New OAuth Client”, and fill it in like this:
 
-| Box at Monzo    | What to put in it                                                                                     |
-| --------------- | ----------------------------------------------------------------------------------------------------- |
-| Name            | `OpenBudget`                                                                                          |
-| Logo URL        | Leave it empty                                                                                        |
-| Redirect URLs   | The address OpenBudget's form shows, copied with its button: `https://app.openbudget.app/banks/monzo` |
-| Description     | `My own budget`                                                                                       |
-| Confidentiality | `Confidential`                                                                                        |
+| Box at Monzo    | What to put in it                                                                                 |
+| --------------- | ------------------------------------------------------------------------------------------------- |
+| Name            | `OpenBudget`                                                                                      |
+| Logo URL        | Leave it empty                                                                                    |
+| Redirect URLs   | The address OpenBudget's form shows, copied with its button: `https://openbudget.fun/banks/monzo` |
+| Description     | `My own budget`                                                                                   |
+| Confidentiality | `Confidential`                                                                                    |
 
 Then choose “Submit”.
 
