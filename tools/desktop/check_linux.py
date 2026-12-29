@@ -123,15 +123,40 @@ class App:
         if held != len(text):
             self.shot("failure")
             self.tree("failure")
-            diagnose(self.window)
+            diagnose(self, node)
             raise SystemExit(f"FAIL: typed {len(text)} characters, the field holds {held}")
 
 
-def diagnose(window):
-    """Says whether keys reach the app's window, and a plain GTK one."""
-    focus = subprocess.run(["xdotool", "getwindowfocus"], capture_output=True, text=True)
-    active = subprocess.run(["xdotool", "getactivewindow"], capture_output=True, text=True)
-    print(f"app window {window}, focus {focus.stdout.strip()}, active {active.stdout.strip()}")
+def diagnose(app, field):
+    """Says where a click went, and what else can put text in the field."""
+    def area(node):
+        box = Atspi.Component.get_extents(node, Atspi.CoordType.WINDOW)
+        return box.x, box.y, box.width, box.height
+
+    def held():
+        return Atspi.Text.get_text(field, 0, -1)
+
+    label = app.find("Email", roles=("label",))
+    print(f"field {area(field)}, its parent {area(field.get_parent())}, label {area(label)}")
+    print(run("xdotool", "getmouselocation"), "|", run("xdotool", "getwindowgeometry", app.window))
+    x, y, _, height = area(label)
+    run("xdotool", "mousemove", "--window", app.window, str(x + 60), str(y + height + 25))
+    time.sleep(0.3)
+    run("xdotool", "mousedown", "1")
+    time.sleep(0.1)
+    run("xdotool", "mouseup", "1")
+    time.sleep(0.5)
+    run("xdotool", "type", "--delay", "40", "below-label")
+    time.sleep(1)
+    print(f"after a click below the label the field holds {held()!r}")
+    app.shot("diagnose-click")
+    for presses in range(1, 8):
+        run("xdotool", "key", "Tab")
+        time.sleep(0.3)
+        run("xdotool", "type", "t")
+        time.sleep(0.5)
+        print(f"after {presses} Tab the field holds {held()!r}")
+    app.shot("diagnose-tab")
     control = subprocess.run(
         [sys.executable, "-c", CONTROL], capture_output=True, text=True, timeout=30
     )
