@@ -1067,20 +1067,33 @@ pub async fn record_use(state: &BackendState, caller: &OAuthCaller, now: DateTim
 	Ok(())
 }
 
+/// All that is read of a registered app to name it. `public` refuses to compile
+/// if this ever names a secret column, such as the app's hashed secret.
+#[derive(leptoskit_db::Shape)]
+#[db(from = leptoskit_idp::Client, public)]
+struct AppName {
+	name: String,
+}
+
 /// The name the app `client_id` registered with. The app chose it, so it
 /// says what the app calls itself and proves nothing about who made it.
 ///
 /// Only the account that registered an app may read its row, and an app that
 /// registers itself has none, so a plain read finds nothing. This one bypasses
-/// that rule: call it only for the app whose token is being served.
+/// that rule for one column of one row: call it only for the app whose token
+/// is being served.
 ///
 /// # Errors
 ///
 /// When the database fails.
-pub async fn app_name(state: &BackendState, client_id: &str) -> Result<Option<String>, ApiError> {
+pub(crate) async fn app_name(
+	state: &BackendState,
+	client_id: &str,
+) -> Result<Option<String>, ApiError> {
 	let client_id = client_id.to_owned();
 	Ok(leptoskit_idp::Client::query()
 		.filter(|client| client.client_id.eq(client_id))
+		.shape::<AppName>()
 		.first(&state.db.system("openbudget-connected-app-name"))
 		.await?
 		.map(|client| client.name))
