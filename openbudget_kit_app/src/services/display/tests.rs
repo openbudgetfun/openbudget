@@ -206,6 +206,23 @@ async fn settings_displays_installed_version() {
 		})
 		.await;
 }
+/// The version monochange bumps: the root package's.
+fn root_version() -> String {
+	let manifest: toml::Table = include_str!("../../../../Cargo.toml").parse().unwrap();
+	manifest["package"]["version"].as_str().unwrap().to_owned()
+}
+
+#[tokio::test]
+async fn settings_shows_the_root_version() {
+	LocalSet::new()
+		.run_until(async {
+			let (_api, t) = settings().await;
+			t.find(&Finder::text(format!("App version {}", root_version())))
+				.unwrap();
+		})
+		.await;
+}
+
 #[test]
 fn current_notes_load_from_version() {
 	TEST_NOTES.set(Some(("2.4.0", Some(SOURCE))));
