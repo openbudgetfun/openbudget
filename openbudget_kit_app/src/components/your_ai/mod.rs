@@ -142,6 +142,10 @@ fn introduced(connection: &AgentConnection, now_ms: i64) -> String {
 	}
 }
 
+/// Marks the page for the web's stylesheet, which breaks a word too long for
+/// its line, as the native hosts do. An app's name can be one long word.
+const PAGE: &str = "your-ai";
+
 /// The stamp on the letter behind `connection`.
 fn stamp_for(connection: &AgentConnection) -> Element {
 	let (hue, doodle) = AiApp::looks_like(&connection.name).stamp();
@@ -391,6 +395,7 @@ fn desk(session: &Session, navigation: &Navigation, route: &YourAi) -> Element {
 		(Some(blank), letters)
 	};
 	calm::column("max-w-[60rem]")
+		.test_id(PAGE)
 		.class("gap-6")
 		.child(calm::page_head(None, calm::title_in(En.your_ai_title(), MAGENTA)))
 		.child(

@@ -137,6 +137,27 @@ async fn each_connected_app_is_a_letter_torn_up_by_itself() {
 		.await;
 }
 
+/// An app picks its own name, and it can be one long word. Widget tests don't
+/// read the web's stylesheet, so this checks that it covers both pages.
+#[tokio::test]
+async fn a_name_that_is_one_long_word_breaks_on_the_web() {
+	assert!(
+		crate::theme::budget_chrome_css()
+			.lines()
+			.any(|rule| rule.contains("[data-testid=your-ai]") && rule.ends_with("{overflow-wrap:anywhere}"))
+	);
+	LocalSet::new()
+		.run_until(async {
+			for page in [YourAi::new("home"), writing("claude")] {
+				let api = Fixture::new().await;
+				let (mut tester, _) = mount(api.session.clone(), page);
+				resize(&mut tester, 390.0, TALL);
+				tester.find(&Finder::test_id("your-ai")).unwrap();
+			}
+		})
+		.await;
+}
+
 #[tokio::test]
 async fn letters_that_cannot_be_read_leave_the_blank_one_and_can_be_tried_again() {
 	LocalSet::new()

@@ -13,6 +13,7 @@ use openbudget_messages::En;
 use openbudget_messages::Messages;
 
 use super::AiApp;
+use super::PAGE;
 use super::address;
 use super::introduced;
 use super::mail;
@@ -93,7 +94,8 @@ fn steps(app: AiApp) -> Vec<Step> {
 		AiApp::Cursor => vec![
 			Step::Copy(
 				En.your_ai_step_cursor_copy(),
-				format!("{{\"mcpServers\": {{\"openbudget\": {{\"url\": \"{address}\"}}}}}}"),
+				// The spaces let a narrow screen wrap it.
+				format!("{{ \"mcpServers\": {{ \"openbudget\": {{ \"url\": \"{address}\" }} }} }}"),
 			),
 			Step::Say(En.your_ai_step_cursor_paste().to_owned()),
 			sign,
@@ -336,6 +338,7 @@ pub(super) fn page(
 				),
 		);
 	calm::column("max-w-[60rem]")
+		.test_id(PAGE)
 		.class("gap-6")
 		.child(calm::back(
 			navigation,
@@ -467,6 +470,18 @@ mod tests {
 			last_used_at: last_used_at.map(Into::into),
 			revoked_at: None,
 		}
+	}
+
+	#[test]
+	fn what_cursor_is_given_is_the_settings_it_reads() {
+		let steps = steps(AiApp::Cursor);
+		let Some(Step::Copy(_, text)) = steps.first() else {
+			panic!("Cursor starts with something to copy");
+		};
+		assert_eq!(
+			serde_json::from_str::<serde_json::Value>(text).unwrap(),
+			serde_json::json!({"mcpServers": {"openbudget": {"url": address()}}})
+		);
 	}
 
 	#[test]
