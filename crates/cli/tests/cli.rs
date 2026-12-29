@@ -261,7 +261,7 @@ impl Home {
 	/// Signs in, with `decide` standing in for the person in the browser.
 	fn sign_in(&self, arguments: &[&str], decide: impl FnOnce(&str)) -> Ran {
 		let mut child = self
-			.command(&[&["login", "--no-browser"], arguments].concat())
+			.command(&[&["login", "--no-browser"][..], arguments].concat())
 			.spawn()
 			.unwrap();
 		let mut errors = BufReader::new(child.stderr.take().unwrap());
