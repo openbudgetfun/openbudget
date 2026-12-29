@@ -295,12 +295,23 @@ type Open = RwSignal<Option<RwSignal<State>>>;
 
 thread_local! {
 	static OPEN: Cell<Option<Open>> = const { Cell::new(None) };
+	static WIDE: Cell<Option<bool>> = const { Cell::new(None) };
 }
 
 /// Keeps which keypad is open for the whole app: one at a time, also across
 /// the parts of a screen that update on their own. The app's root builds it.
+///
+/// It keeps the window's width for them too. In a browser such a part is not
+/// drawn under the app's root, so it cannot find the width there itself, and
+/// would take every window for a phone's.
 pub(crate) fn watch() {
+	WIDE.set(Some(navigation::table_width()));
 	OPEN.set(Some(crate::remember_keyed(&"number-field-keypad", || None)));
+}
+
+/// Whether numbers are typed into text boxes, as the app was last drawn.
+fn wide() -> bool {
+	WIDE.get().unwrap_or_else(navigation::table_width)
 }
 
 fn open_keypad() -> Open {
@@ -676,7 +687,7 @@ impl NumberField {
 			.child(View().class("min-w-0 shrink").children(self.preview(text).map(result)))
 			// Too small for a finger, so only where a mouse is assumed.
 			.children(
-				navigation::table_width().then(|| View().class("shrink-0").children(steps)),
+				wide().then(|| View().class("shrink-0").children(steps)),
 			);
 		View()
 			.class("gap-1")
@@ -770,7 +781,7 @@ impl NumberField {
 		unavailable: Option<&'static str>,
 		submit: Option<Submit>,
 	) -> Element {
-		if navigation::table_width() {
+		if wide() {
 			return self.editor(label, look, text, unavailable, |input| {
 				let input = input.placeholder(placeholder.to_owned());
 				match submit {
@@ -805,7 +816,7 @@ impl NumberField {
 		text: &str,
 		placeholder: &str,
 	) -> (Element, Option<Element>) {
-		if navigation::table_width() {
+		if wide() {
 			return (self.field(label, look, text, placeholder, None, None), None);
 		}
 		let field = View()
@@ -829,7 +840,7 @@ impl NumberField {
 		unavailable: Option<&'static str>,
 		dress: impl FnOnce(Element) -> Element,
 	) -> Element {
-		if !navigation::table_width() {
+		if !wide() {
 			return self.figure(label, text, placeholder, unavailable);
 		}
 		let input = dress(
@@ -926,7 +937,7 @@ impl NumberField {
 		submit: Option<Submit>,
 	) -> Option<Element> {
 		let open = open_keypad();
-		if navigation::table_width() || self.kind.hidden() || !self.is_open(open) {
+		if wide() || self.kind.hidden() || !self.is_open(open) {
 			return None;
 		}
 		let focus = self.focus;

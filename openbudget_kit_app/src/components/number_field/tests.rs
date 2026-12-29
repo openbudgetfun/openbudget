@@ -482,3 +482,18 @@ fn the_form_is_sent_a_sum_that_stands_alone() {
 	assert_eq!(comma.value("1,50+2", 0), Ok(350));
 	assert_eq!(comma.value("1,000.50", 0), Err(Problem::Invalid));
 }
+
+/// A part of a screen that updates on its own cannot find the width itself
+/// in a browser, so it goes by the one the app was drawn at.
+#[test]
+fn a_part_that_updates_on_its_own_knows_the_windows_width() {
+	let owner = Owner::new();
+	owner.with(|| {
+		for (width, wide_window) in [(1024.0, true), (390.0, false)] {
+			crate::navigation::TEST_WIDTH.set(width);
+			watch();
+			crate::navigation::TEST_WIDTH.set(if wide_window { 390.0 } else { 1024.0 });
+			assert_eq!(wide(), wide_window);
+		}
+	});
+}
