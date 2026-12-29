@@ -188,7 +188,7 @@ pub fn Page(route: &DeleteAccount, navigation: &Navigation) -> Element {
 		return page(
 			View()
 				.class("w-full gap-6")
-				.child(crate::components::sketch::sticker(
+				.child(crate::components::sketch::long_sticker(
 					crate::theme::CORAL,
 					44,
 					View()
@@ -363,7 +363,7 @@ pub fn Page(route: &DeleteAccount, navigation: &Navigation) -> Element {
 	page(
 		View()
 			.class("w-full gap-6")
-			.child(crate::components::sketch::sticker(crate::theme::CORAL, 43, deleted))
+			.child(crate::components::sketch::long_sticker(crate::theme::CORAL, 43, deleted))
 			.child(
 				View()
 					.class("w-full gap-2")

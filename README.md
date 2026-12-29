@@ -6,7 +6,7 @@
 
 Multi-currency zero-based envelope budgeting, monthly spending cuts, business bookkeeping, and tax preparation — built 100% natively in **Rust** on **LeptosKit**.
 
-[Website](https://openbudget.app) · [Web app](https://openbudget.fun) · [Monthly Spending Cuts](docs/spending-cuts.md) · [MCP & AI Apps](docs/agent-mcp.md) · [Benchmarks](docs/benchmarks.md)
+[Website and app](https://openbudget.fun) · [Monthly Spending Cuts](docs/spending-cuts.md) · [MCP & AI Apps](docs/agent-mcp.md) · [Benchmarks](docs/benchmarks.md)
 
 ## What it does
 
@@ -18,6 +18,7 @@ Multi-currency zero-based envelope budgeting, monthly spending cuts, business bo
 - **Tax preparation.** Rule engines for the UK, US (OBBBA 2025/2026), Germany (§32a EStG), Nigeria (NTA 2025), and universal fallback — with explicit disclaimers and sources.
 - **Widgets you describe.** Say what you want to see or do and an AI writes it: charts, lists, sliders, forms and buttons, filled with your own figures. Keep them on dashboards, change them in words, and share them in a gallery. Every change a button asks for waits for your yes ([docs/widgets.md](docs/widgets.md)).
 - **Native MCP server (`/mcp`).** Connect Claude, ChatGPT, Gemini, Grok, Claude Code, or Codex via OAuth 2.1 (`leptoskit_idp`) or `obk_` personal access tokens ([docs/agent-mcp.md](docs/agent-mcp.md)).
+- **Command line (`openbudget`).** Sign in, connect the AI app you already use with one command, and read or add to your budget from a terminal ([docs/cli.md](docs/cli.md)).
 
 > Tax reports, spending-cut reviews, and the Money guide provide factual guidance, not regulated financial, investment, or tax advice.
 

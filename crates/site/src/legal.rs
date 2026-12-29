@@ -82,7 +82,7 @@ pub fn privacy() -> Page {
 					"Your tax profile answers, such as where you are tax resident, your filing status and the allowances that apply to you. We never ask for a tax identification or social security number.",
 				]),
 				p().text("Linked bank accounts"),
-				bullets([disclosures::BANKS, disclosures::DISCONNECT]),
+				bullets([disclosures::BANKS, disclosures::MONZO, disclosures::DISCONNECT]),
 				p().text("Crypto wallets"),
 				p().text(disclosures::WALLETS),
 				p().text("Money guide and Privacy mode"),
@@ -359,7 +359,7 @@ pub fn delete_account() -> Page {
 			title: "In the app",
 			blocks: vec![
 				ul()
-					.child(li().text("Open OpenBudget on your phone, computer or at ").child(a().attr("href", crate::APP).attr("rel", "noopener").child("app.openbudget.app")).child(" and sign in."))
+					.child(li().text("Open OpenBudget on your phone, computer or at ").child(a().attr("href", crate::APP).attr("rel", "noopener").child("openbudget.fun")).child(" and sign in."))
 					.child(li().text("In More or Your budgets, choose Delete my OpenBudget account, then Send deletion request.")),
 				p().text("We review requests and verify your identity before taking action. Tell us about any shared budgets. A request does not cancel a subscription. Cancel separately in the App Store, Google Play or the card billing portal."),
 			],

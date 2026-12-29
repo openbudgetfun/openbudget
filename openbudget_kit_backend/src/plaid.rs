@@ -1,6 +1,5 @@
 //! Authenticated bank linking and on-demand synchronization.
 mod client;
-mod fx;
 mod import;
 mod revoke;
 #[cfg(test)]
@@ -24,7 +23,9 @@ use serde_json::json;
 use self::client::Config;
 use self::client::Provider;
 use self::client::post;
+use self::import::Request;
 use crate::BackendState;
+use crate::api::bank_feed::Intake;
 use crate::api::codec::ApiError;
 use crate::api::codec::WireFormat;
 use crate::api::codec::decode_body;
@@ -72,6 +73,66 @@ fn open(row: &PlaidConnection, key: &str) -> Result<String, ApiError> {
 	};
 	secret_box::open(cipher, nonce, key)
 		.map_err(|_| invalid("The stored secret could not be decrypted."))
+}
+
+/// Where Hosted Link sends the person when they finish or leave. The server
+/// builds the address from its own origin; a client only names one of these.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum LinkReturn {
+	/// The budget's Accounts page, which finishes on its bank sheet.
+	Accounts,
+	/// The money step of budget setup, before the budget's other parts exist.
+	Setup,
+}
+
+impl LinkReturn {
+	/// `returnTo` as sent; absent or null is the Accounts page, as before.
+	fn from_args(args: &Value) -> Result<Self, ApiError> {
+		match args.get("returnTo") {
+			None | Some(Value::Null) => Ok(Self::Accounts),
+			Some(Value::String(word)) if word == "accounts" => Ok(Self::Accounts),
+			Some(Value::String(word)) if word == "setup" => Ok(Self::Setup),
+			Some(_) => Err(invalid("returnTo must be accounts or setup.")),
+		}
+	}
+
+	fn redirect(self, origin: &str, budget: Id<Entity>) -> String {
+		match self {
+			Self::Accounts => format!("{origin}/budgets/{budget}/accounts?sheet=bank-return"),
+			Self::Setup => format!("{origin}/entities/create?step=money&bank=return"),
+		}
+	}
+}
+
+/// Whether bank linking can be offered. Budget setup asks before its budget
+/// exists, so the budget is optional; when one is named, the caller must be
+/// able to see it. With `countryCode`, linking must also cover that country.
+async fn configured(
+	state: &BackendState,
+	user: Id<AuthAccount>,
+	args: &Value,
+) -> Result<bool, ApiError> {
+	let country = match args.get("countryCode") {
+		None | Some(Value::Null) => None,
+		Some(Value::String(code))
+			if code.len() == 2 && code.bytes().all(|b| b.is_ascii_alphabetic()) =>
+		{
+			Some(code.to_ascii_uppercase())
+		}
+		Some(_) => return Err(invalid("countryCode must be a two-letter country code.")),
+	};
+	if !args.get("entityId").is_none_or(Value::is_null) {
+		let id = parse_id::<Entity>(field(args, "entityId").unwrap_or_default(), "entityId")?;
+		state.require_entity(user, id, RoleLevel::Viewer).await?;
+	}
+	Ok(Config::load(state).is_ok_and(|config| {
+		country.is_none_or(|code| {
+			config
+				.countries
+				.iter()
+				.any(|listed| listed.eq_ignore_ascii_case(&code))
+		})
+	}))
 }
 
 /// Collect only the owner's items before deleting budgets. Membership in a
@@ -187,35 +248,39 @@ async fn handle(
 		let config = Config::load(state)?;
 		let provider = fake.unwrap_or(&config.http);
 		if method == "removeConnection" {
-			let tx = db.begin_serializable().await?;
+			let mut intake = Intake::begin(state, user, entity.id).await?;
 			let row = PlaidConnection::query()
 				.filter(|r| r.id.eq(id) & r.entity_id.eq(entity.id))
-				.one(&tx)
+				.one(intake.tx())
 				.await?;
-			for mut acc in Account::query()
+			Account::update()
 				.filter(|a| a.entity_id.eq(entity.id) & a.plaid_connection_id.eq(Some(id)))
-				.all(&tx)
-				.await?
-			{
-				acc.plaid_connection_id = None;
-				acc.save(&tx).await?;
-			}
-			revoke::enqueue(&tx, &row).await?;
+				.set(|a| a.plaid_connection_id, None::<Id<PlaidConnection>>)
+				.run(intake.tx())
+				.await?;
+			intake.disconnect(id.uuid()).await?;
+			revoke::enqueue(intake.tx(), &row).await?;
 			PlaidConnection::query()
 				.filter(|r| r.id.eq(id) & r.entity_id.eq(entity.id))
-				.delete(&tx)
+				.delete(intake.tx())
 				.await?;
-			tx.commit().await?;
+			intake.finish(state).await?;
 			revoke::after_commit(db, provider, &config.key, &[row]).await;
 			return Ok(encode_response(fmt, &()));
 		}
-		let updated = sync(state, provider, &config, &entity, row, false).await?;
+		let request = Request {
+			user,
+			account: None,
+		};
+		let updated = sync(state, provider, &config, &entity, row, request).await?;
 		return Ok(encode_response(fmt, &updated));
+	}
+	if method == "configured" {
+		return Ok(encode_response(fmt, &configured(state, user, &args).await?));
 	}
 	if !matches!(
 		method,
 		"listConnections"
-			| "configured"
 			| "createLinkToken"
 			| "completeLink"
 			| "exchangePublicToken"
@@ -226,7 +291,7 @@ async fn handle(
 		)));
 	}
 	let id = parse_id::<Entity>(field(&args, "entityId").unwrap_or_default(), "entityId")?;
-	let role = if matches!(method, "listConnections" | "configured") {
+	let role = if method == "listConnections" {
 		RoleLevel::Viewer
 	} else {
 		RoleLevel::Editor
@@ -243,23 +308,34 @@ async fn handle(
 			&rows.into_iter().map(wire).collect::<Vec<_>>(),
 		));
 	}
-	if method == "configured" {
-		return Ok(encode_response(fmt, &Config::load(state).is_ok()));
-	}
 	if method == "exchangePublicToken" && field(&args, "publicToken").is_none() {
 		return Err(invalid("Plaid public token is required."));
 	}
 	if entity.archived_at.is_some() {
 		return Err(invalid("An archived entity rejects imports"));
 	}
+	// The account to update, when linking for one the person already has.
+	// Checked before Plaid is asked for anything, so a wrong one costs no
+	// link.
+	let account = match field(&args, "accountId") {
+		Some(raw) => {
+			let account = parse_id::<Account>(raw, "accountId")?;
+			if !Account::query()
+				.filter(|a| a.id.eq(account) & a.entity_id.eq(id))
+				.exists(db)
+				.await?
+			{
+				return Err(ApiError::not_found("Account not found"));
+			}
+			Some(account)
+		}
+		None => None,
+	};
 	let config = Config::load(state)?;
 	let provider = fake.unwrap_or(&config.http);
 	let public = match method {
 		"createLinkToken" => {
-			let redirect = format!(
-				"{}/budgets/{id}/accounts?sheet=bank-return",
-				state.public_origin
-			);
+			let redirect = LinkReturn::from_args(&args)?.redirect(&state.public_origin, id);
 			let request = json!({
 				"client_name": "OpenBudget",
 				"language": "en",
@@ -342,7 +418,8 @@ async fn handle(
 		}
 		_ => field(&args, "publicToken").unwrap_or_default().to_owned(),
 	};
-	let connection = exchange(state, provider, &config, &entity, &public).await?;
+	let request = Request { user, account };
+	let connection = exchange(state, provider, &config, &entity, &public, request).await?;
 	Ok(encode_response(fmt, &connection))
 }
 
@@ -352,6 +429,7 @@ async fn exchange(
 	config: &Config,
 	entity: &Entity,
 	public: &str,
+	request: Request,
 ) -> Result<Wire, ApiError> {
 	let result: Value = post(
 		provider,
@@ -400,7 +478,7 @@ async fn exchange(
 		.insert(db)
 		.await?
 	};
-	sync(state, provider, config, entity, row, true).await
+	sync(state, provider, config, entity, row, request).await
 }
 
 async fn sync(
@@ -409,12 +487,12 @@ async fn sync(
 	config: &Config,
 	entity: &Entity,
 	row: PlaidConnection,
-	linked: bool,
+	request: Request,
 ) -> Result<Wire, ApiError> {
 	let result = async {
 		let token = open(&row, &config.key)?;
 		let (saved, skipped) =
-			import::refresh(state, provider, config, entity, &row, &token, linked).await?;
+			import::refresh(state, provider, config, entity, &row, &token, request).await?;
 		let mut response = wire(saved);
 		response.skipped_rows = Some(skipped);
 		Ok(response)

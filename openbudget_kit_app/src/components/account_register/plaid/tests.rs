@@ -171,8 +171,8 @@ async fn return_route_finishes_only_the_original_budget_and_allows_a_retry() {
 	LocalSet::new()
 		.run_until(async {
 			let mut api = Fixture::new().await;
-			assert!(super::persist(&api.session, "home", Some("opaque")));
-			assert!(super::continuation(&api.session, "other").is_none());
+			assert!(crate::services::bank_link::persist(&api.session, "home", Some("opaque")));
+			assert!(crate::services::bank_link::continuation(&api.session, "other").is_none());
 			let mut tester = mount_banks(&mut api, true, json!([]), true).await;
 			api.expect(
 				"plaid/completeLink",
@@ -191,7 +191,7 @@ async fn return_route_finishes_only_the_original_budget_and_allows_a_retry() {
 			.await
 			.reply(row("synced"));
 			wait_for(&mut tester, En.plaid_done()).await;
-			assert!(super::continuation(&api.session, "home").is_none());
+			assert!(crate::services::bank_link::continuation(&api.session, "home").is_none());
 			api.next().await.reply(json!([]));
 		})
 		.await;

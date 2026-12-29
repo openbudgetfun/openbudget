@@ -8,6 +8,8 @@
 
 use chrono::DateTime;
 use chrono::Utc;
+use openbudget_db::Entity;
+use openbudget_db::TaxCountry;
 use serde_json::Value;
 use serde_json::json;
 
@@ -68,6 +70,9 @@ pub fn brief(
 			.collect::<Vec<_>>()
 			.join("; ")
 	});
+	if country.is_empty() {
+		return Ok(brief_without_country(entity, base_currency, &period, &universal_cards));
+	}
 	let mut lines = vec![
 		format!(
 			"Entity: {} in {country}, base currency {base_currency}, time zone {}.",
@@ -100,6 +105,63 @@ pub fn brief(
 	lines.extend(card_lines(&format!("Cards for {country}"), &country_cards));
 	lines.extend(card_lines("Universal cards", &universal_cards));
 	Ok(lines.join("\n"))
+}
+
+/// The brief while nobody has said where the budget pays tax. It names no
+/// country, not even the one the budget was set up in: that may be a guess.
+fn brief_without_country(
+	entity: &EntityShape<'_>,
+	base_currency: &str,
+	period: &Period,
+	universal_cards: &[&KnowledgeCard],
+) -> String {
+	let mut lines = vec![
+		format!(
+			"Entity: {}, base currency {base_currency}, time zone {}.",
+			kind_label(entity.kind),
+			entity.time_zone
+		),
+		format!("Tax country: not said yet. {}", guidance::ASK_TAX_COUNTRY),
+		format!(
+			"Financial year now: {}, {} to {}. It is the budget's own year, not a tax year.",
+			period.label,
+			period.start.format("%Y-%m-%d"),
+			period.last_day.format("%Y-%m-%d")
+		),
+		"Jurisdiction: universal, no country.".to_owned(),
+		sections_line(None),
+		"Profile: tax residence not recorded; US person not recorded.".to_owned(),
+		"Perimeter: general guidance only. Explain no country's tax rules until the tax country is known.".to_owned(),
+		"Signpost to: a qualified local tax professional.".to_owned(),
+		"Disclaimer key: none.".to_owned(),
+	];
+	lines.extend(card_lines("Universal cards", universal_cards));
+	lines.join("\n")
+}
+
+/// The brief's line for the other countries the budget pays tax in, or
+/// `None` when there are none.
+#[must_use]
+pub fn other_countries_line(entity: &Entity, others: &[TaxCountry]) -> Option<String> {
+	if others.is_empty() {
+		return None;
+	}
+	let named = others
+		.iter()
+		.map(|row| {
+			let basis = match row.basis.as_deref() {
+				Some("resident") => " (resident)",
+				Some("liable") => " (liable without being resident)",
+				_ => "",
+			};
+			format!("{}{basis}", row.country_code)
+		})
+		.collect::<Vec<_>>()
+		.join(", ");
+	Some(format!(
+		"Also pays tax in: {named}. The app works out {} only. Never present its figures as the person's whole tax, never add figures from two countries, and signpost to a professional for how the countries treat the same income.",
+		entity.country_code
+	))
 }
 
 /// The system messages that open every model call: the static rules, then

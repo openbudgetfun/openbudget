@@ -20,6 +20,8 @@ pub struct Entity {
 	pub owner_id: Id<AuthAccount>,
 	pub name: String,
 	pub kind: String,
+	/// Where the budget was set up: a suggestion until `tax_country_known`,
+	/// then its main tax country.
 	pub country_code: String,
 	pub base_currency_code: String,
 	pub time_zone: String,
@@ -34,10 +36,24 @@ pub struct Entity {
 	#[db(default = 0)]
 	pub sort_order: i32,
 	pub archived_at: Option<Timestamp>,
+	/// Whether someone has said where this budget pays tax. The countries are
+	/// in `tax_country`, and `country_code` is the main one of them.
+	#[db(default = false)]
+	pub tax_country_known: bool,
 	#[db(created_at)]
 	pub created_at: Timestamp,
 	#[db(updated_at)]
 	pub updated_at: Timestamp,
+}
+
+impl Entity {
+	/// The main country this budget pays tax in, or `None` until someone has
+	/// said. Anything that names a country's tax reads this: `country_code`
+	/// alone may be no more than a guess.
+	#[must_use]
+	pub fn tax_country(&self) -> Option<&str> {
+		self.tax_country_known.then_some(self.country_code.as_str())
+	}
 }
 
 /// Shared membership on a budget entity.
@@ -161,6 +177,71 @@ pub struct PlaidConnection {
 	pub updated_at: Timestamp,
 }
 
+/// One person's own Monzo, linked to a budget through a developer client
+/// they made for it.
+///
+/// Monzo lets such a client reach only its maker's own account, so the ID
+/// and secret are theirs, not OpenBudget's. Every secret here is sealed with
+/// the server's Monzo key. None of it is sent to a client, exported, logged
+/// or given to an AI provider.
+#[table(
+	name = "monzo_connection",
+	index(entity_id),
+	index(user_id),
+	unique(sign_in_hash),
+	unique(hook_hash)
+)]
+#[derive(Clone)]
+pub struct MonzoConnection {
+	pub id: Id<Self>,
+	#[db(on_delete = cascade)]
+	pub entity_id: Id<Entity>,
+	/// Whose Monzo it is. Only they can sign it in.
+	#[db(on_delete = cascade)]
+	pub user_id: Id<AuthAccount>,
+	/// The client's ID and secret, sealed together.
+	pub client_ciphertext: String,
+	pub client_nonce: String,
+	/// The access and refresh tokens, sealed together. None before the first
+	/// sign-in and once access has ended.
+	pub tokens_ciphertext: Option<String>,
+	pub tokens_nonce: Option<String>,
+	/// When the access token stops working.
+	pub access_until: Option<Timestamp>,
+	/// `new`, `approving` until the person approves in the Monzo app,
+	/// `reading` until everything Monzo has was read once, `linked`, or
+	/// `ended`.
+	pub status: String,
+	/// Whether Monzo stopped giving older transactions before the first read
+	/// reached the end. Connecting again fetches the rest.
+	#[db(default = false)]
+	pub partial: bool,
+	/// SHA-256 of the one sign-in that can still finish, and until when.
+	pub sign_in_hash: Option<String>,
+	pub sign_in_until: Option<Timestamp>,
+	/// How long to wait for the approval in the Monzo app.
+	pub approve_until: Option<Timestamp>,
+	/// The account the person wants it to update, named while linking.
+	#[db(on_delete = set_null)]
+	pub account_id: Option<Id<Account>>,
+	/// SHA-256 of the secret part of the webhook address Monzo was given.
+	pub hook_hash: Option<String>,
+	/// Whoever is reading it now, and when to presume they stopped.
+	pub lease: Option<uuid::Uuid>,
+	pub lease_until: Option<Timestamp>,
+	/// When Monzo last said there was something new.
+	pub asked_at: Option<Timestamp>,
+	/// When the last complete read began.
+	pub last_synced_at: Option<Timestamp>,
+	/// Whether the last read failed. It is tried again by itself.
+	#[db(default = false)]
+	pub failing: bool,
+	#[db(created_at)]
+	pub created_at: Timestamp,
+	#[db(updated_at)]
+	pub updated_at: Timestamp,
+}
+
 /// Bank, card, cash, loan, investment, or asset account belonging to an entity.
 #[table(
 	name = "account",
@@ -196,6 +277,122 @@ pub struct Account {
 	#[db(default = 0)]
 	pub sort_order: i32,
 	pub closed_at: Option<Timestamp>,
+	#[db(created_at)]
+	pub created_at: Timestamp,
+	#[db(updated_at)]
+	pub updated_at: Timestamp,
+}
+
+/// One bank account seen through a connection, and the account it feeds.
+///
+/// Not tied to one bank or provider: a connection can hold several banks,
+/// accounts and currencies, and the provider's id for an account is unique
+/// only within its connection.
+#[table(
+	name = "bank_feed",
+	index(entity_id),
+	unique(connection_id, external_id),
+	unique(account_id)
+)]
+#[derive(Clone)]
+pub struct BankFeed {
+	pub id: Id<Self>,
+	#[db(on_delete = cascade)]
+	pub entity_id: Id<Entity>,
+	/// Whose connection table `connection_id` is in, such as `plaid`.
+	pub provider: String,
+	/// The connection, or none once it is disconnected.
+	#[db(no_foreign_key)]
+	pub connection_id: Option<uuid::Uuid>,
+	pub external_id: String,
+	#[db(on_delete = set_null)]
+	pub account_id: Option<Id<Account>>,
+	/// The bank it is at, when the directory has it.
+	#[db(on_delete = set_null)]
+	pub institution_id: Option<Id<Institution>>,
+	pub name: String,
+	pub kind: String,
+	pub currency_code: String,
+	/// The bank's own figure, and when it was true.
+	pub balance_minor: Option<i64>,
+	pub balance_at: Option<Timestamp>,
+	/// How much of the balance the bank keeps apart, such as in Monzo's
+	/// pots.
+	pub aside_minor: Option<i64>,
+	/// The first day that counts when the account has no opening balance
+	/// entry of its own. Bank entries before it are history.
+	pub opens_on: Option<Timestamp>,
+	/// `choose` until the person says where it goes, `opening` while its new
+	/// account waits for an opening balance, `linked`, or `ignored`.
+	pub state: String,
+	/// Whether the bank's first list of transactions was read to its end.
+	/// An opening balance worked out before then could miss some.
+	#[db(default = false)]
+	pub listed: bool,
+	/// Everything the bank had up to then is kept, for a provider that lists
+	/// by date.
+	pub read_to: Option<Timestamp>,
+	/// When its account first had everything the bank had listed. What is
+	/// listed after that is new, so it is added even to days the person has
+	/// reconciled since.
+	pub caught_up_at: Option<Timestamp>,
+	#[db(created_at)]
+	pub created_at: Timestamp,
+	#[db(updated_at)]
+	pub updated_at: Timestamp,
+}
+
+/// One transaction as the bank last reported it, and the register row it is.
+///
+/// The bank's id is unique only within its bank account. The `seen_` columns
+/// are the bank's figures the register row last took, so a later change by
+/// the bank can be told apart from one the person made.
+#[table(
+	name = "bank_entry",
+	index(entity_id),
+	index(transaction_id),
+	index(feed_id, state),
+	unique(feed_id, external_id)
+)]
+#[derive(Clone)]
+pub struct BankEntry {
+	pub id: Id<Self>,
+	#[db(on_delete = cascade)]
+	pub entity_id: Id<Entity>,
+	#[db(on_delete = cascade)]
+	pub feed_id: Id<BankFeed>,
+	pub external_id: String,
+	/// The register row. None on a `done` entry of a linked account means the
+	/// person deleted it, and it is not brought back.
+	#[db(on_delete = set_null)]
+	pub transaction_id: Option<Id<Transaction>>,
+	/// `new`, `waiting`, `done`, `changed` when the bank changed one that was
+	/// done and the register has not taken it, or `ignored`.
+	#[db(default = "new")]
+	pub state: String,
+	/// What a waiting entry waits for: `match`, `reconciled`, `locked`,
+	/// `rate` or `date`.
+	pub reason: Option<String>,
+	/// Whether the register row is one the person had already entered.
+	#[db(default = false)]
+	pub joined: bool,
+	pub date: Timestamp,
+	pub amount_minor: i64,
+	pub description: String,
+	pub merchant: Option<String>,
+	/// The bank's own category, as information. Never an envelope.
+	pub category: Option<String>,
+	/// What was charged where it was spent, when that is another currency.
+	pub original_amount_minor: Option<i64>,
+	pub original_currency_code: Option<String>,
+	#[db(default = false)]
+	pub pending: bool,
+	/// Whether the bank has taken it back.
+	#[db(default = false)]
+	pub removed: bool,
+	pub seen_date: Option<Timestamp>,
+	pub seen_amount_minor: Option<i64>,
+	pub seen_description: Option<String>,
 	#[db(created_at)]
 	pub created_at: Timestamp,
 	#[db(updated_at)]
@@ -395,6 +592,11 @@ pub struct RecurringTransaction {
 	#[db(updated_at)]
 	pub updated_at: Timestamp,
 }
+
+/// The `kind` of a transaction from before its account's opening balance. It
+/// is a record, not a plan: it shows in the register, search and spending
+/// reports, and never moves a balance, Ready to assign or a month's plan.
+pub const HISTORY: &str = "history";
 
 /// Single-entry register transaction (also projected from posted ledger bank lines).
 #[table(

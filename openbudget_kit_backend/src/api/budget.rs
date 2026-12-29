@@ -15,6 +15,7 @@ pub mod reports;
 
 pub use household::post_due_for_every_entity;
 pub(in crate::api) use household::creators as household_writes;
+pub(in crate::api) use household::tax_countries;
 pub(crate) use household::create_account as create_household_account;
 pub(crate) use household::call as household_call;
 pub(crate) use household::list_entities;
@@ -38,6 +39,7 @@ use openbudget_db::Entity;
 use openbudget_db::EntityMember;
 use openbudget_db::Envelope;
 use openbudget_db::EnvelopeGoal;
+use openbudget_db::HISTORY;
 use openbudget_db::Id;
 use openbudget_db::NewPayee;
 use openbudget_db::NewTransaction;
@@ -80,6 +82,9 @@ pub struct EntityWire {
 	pub name: String,
 	pub kind: String,
 	pub country_code: String,
+	/// The main country the budget pays tax in; `None` until someone has
+	/// said, when `country_code` is only where it was set up.
+	pub tax_country_code: Option<String>,
 	pub base_currency_code: String,
 	pub time_zone: String,
 	pub accounting_mode: String,
@@ -194,6 +199,10 @@ pub struct TransactionWire {
 	pub fx_rate_date: String,
 	pub fx_rate_source: String,
 	pub kind: String,
+	/// Whether it is from before its account's opening balance. Its `kind`
+	/// reads as `standard`: installed apps know no other name for a payment.
+	#[serde(skip_serializing_if = "std::ops::Not::not")]
+	pub history: bool,
 	pub status: String,
 	pub flag: Option<String>,
 	pub payee_id: Option<String>,
@@ -241,9 +250,17 @@ pub struct EnvelopeMonthWire {
 	pub carryover_minor: i64,
 	pub allocated_minor: i64,
 	pub activity_minor: i64,
+	/// Activity from before an account's opening balance, for averages that
+	/// look back. In none of the other figures.
+	#[serde(skip_serializing_if = "is_zero")]
+	pub history_minor: i64,
 	pub available_minor: i64,
 	pub goal_underfunded_minor: i64,
 	pub underfunded_minor: i64,
+}
+
+fn is_zero(minor: &i64) -> bool {
+	*minor == 0
 }
 
 #[derive(Serialize)]
@@ -264,6 +281,7 @@ pub fn entity_json(e: &Entity) -> EntityWire {
 		name: e.name.clone(),
 		kind: e.kind.clone(),
 		country_code: e.country_code.clone(),
+		tax_country_code: e.tax_country().map(str::to_owned),
 		base_currency_code: e.base_currency_code.clone(),
 		time_zone: e.time_zone.clone(),
 		accounting_mode: e.accounting_mode.clone(),
@@ -377,7 +395,12 @@ pub fn transaction_json(t: &Transaction) -> TransactionWire {
 		fx_rate: t.fx_rate.clone(),
 		fx_rate_date: t.fx_rate_date.to_rfc3339(),
 		fx_rate_source: t.fx_rate_source.clone(),
-		kind: t.kind.clone(),
+		kind: if t.kind == HISTORY {
+			"standard".to_owned()
+		} else {
+			t.kind.clone()
+		},
+		history: t.kind == HISTORY,
 		status: t.status.clone(),
 		flag: t.flag.clone(),
 		payee_id: t.payee_id.map(|id| id.to_string()),

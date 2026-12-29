@@ -6,7 +6,7 @@
 //! - Branded invoice mail delivery (`mail`)
 //! - Privacy mode sealed enclave relay (`private_ai`)
 //! - Paid plans and entitlements across billing rails (`billing`)
-//! - Linked bank accounts (`plaid`)
+//! - Linked bank accounts (`plaid`), and a person's own Monzo (`monzo`)
 //! - Banks reached through a pasted setup token (`simplefin`)
 //! - Read-only blockchain wallets (`wallets`)
 
@@ -18,6 +18,7 @@ pub mod background;
 pub mod billing;
 mod mail;
 pub mod mcp;
+mod monzo;
 pub mod plaid;
 mod provider_body;
 mod private_ai;

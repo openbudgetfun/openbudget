@@ -1,0 +1,1117 @@
+{
+  "schema_version": "0.12",
+  "kind": "monochange.releaseRecord",
+  "created_at": "2026-12-29T13:25:34Z",
+  "command": "release-pr",
+  "version": "1.3.0",
+  "versions": {
+    "openbudget": "1.3.0"
+  },
+  "release_targets": [
+    {
+      "id": "openbudget",
+      "kind": "group",
+      "version": "1.3.0",
+      "version_format": "primary",
+      "tag": true,
+      "release": true,
+      "tag_name": "v1.3.0",
+      "rendered_title": "v1.3.0 (2026-12-29)",
+      "rendered_changelog_title": "[1.3.0](https://github.com/openbudgetfun/openbudget/releases/tag/v1.3.0) (2026-12-29)",
+      "members": [
+        "openbudget_kit"
+      ]
+    }
+  ],
+  "released_packages": [
+    "openbudget_kit"
+  ],
+  "changed_files": [
+    "CHANGELOG.md",
+    "Cargo.lock",
+    "Cargo.toml",
+    "WHATS_NEW.md",
+    "build.json",
+    "docs/release-notes/1.3.0.json",
+    "leptoskit.toml"
+  ],
+  "package_publications": [],
+  "updated_changelogs": [
+    "CHANGELOG.md",
+    "WHATS_NEW.md",
+    "docs/release-notes/1.3.0.json"
+  ],
+  "deleted_changesets": [
+    ".changeset/mcp-server-address.md",
+    ".changeset/money-guide-opens.md",
+    ".changeset/number-field-sums.md",
+    ".changeset/one-web-address.md",
+    ".changeset/plan-page-scroll.md",
+    ".changeset/say-where-you-pay-tax.md",
+    ".changeset/setup-currencies.md",
+    ".changeset/setup-link-bank.md",
+    ".changeset/tall-card-outline.md"
+  ],
+  "changesets": [
+    {
+      "path": ".changeset/mcp-server-address.md",
+      "summary": "Point AI app setup at the MCP address that answers",
+      "details": "The setup guides, plugin manifests and server default sent AI apps to an address that refuses HTTPS. They now use `https://openbudget.fun/mcp`, set once as `server.url` in the MCP `catalog.json`. `scripts/generate-integrations.py` copies it, along with the tool, prompt and resource counts, into the guides, and `--check` fails when one differs. `/.well-known/mcp-connect.json` now reports that OAuth and personal access tokens both work; it said neither did.",
+      "targets": [
+        {
+          "id": "openbudget",
+          "kind": "group",
+          "bump": "patch",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "fix"
+        }
+      ],
+      "context": {
+        "provider": "github",
+        "host": "github.com",
+        "capabilities": {
+          "commit_web_urls": true,
+          "actor_profiles": true,
+          "review_request_lookup": true,
+          "related_issues": true,
+          "issue_comments": true
+        },
+        "introduced": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "ifiokjr",
+            "display_name": "ifiokjr",
+            "url": "https://github.com/ifiokjr",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "60dd057557a9dcf0dc30dc819c0d2333a35f8642",
+            "short_sha": "60dd057",
+            "url": "https://github.com/openbudgetfun/openbudget/commit/60dd057557a9dcf0dc30dc819c0d2333a35f8642",
+            "authored_at": "2026-12-29T10:31:13Z",
+            "committed_at": "2026-12-29T10:31:13Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#607",
+            "title": "fix(mcp): point AI app setup at the address that answers",
+            "url": "https://github.com/openbudgetfun/openbudget/pull/607",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "ifiokjr",
+              "display_name": "ifiokjr",
+              "url": "https://github.com/ifiokjr",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "last_updated": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "ifiokjr",
+            "display_name": "ifiokjr",
+            "url": "https://github.com/ifiokjr",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "08843b38004ec965cde21d6e626cfde8bd7991da",
+            "short_sha": "08843b3",
+            "url": "https://github.com/openbudgetfun/openbudget/commit/08843b38004ec965cde21d6e626cfde8bd7991da",
+            "authored_at": "2026-12-29T13:23:39Z",
+            "committed_at": "2026-12-29T13:23:39Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#611",
+            "title": "fix: use openbudget.fun as the only web address",
+            "url": "https://github.com/openbudgetfun/openbudget/pull/611",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "ifiokjr",
+              "display_name": "ifiokjr",
+              "url": "https://github.com/ifiokjr",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "related_issues": []
+      }
+    },
+    {
+      "path": ".changeset/money-guide-opens.md",
+      "summary": "Money Guide opens on the web again",
+      "details": "Opening Money Guide in a browser froze OpenBudget: the guide stayed empty and nothing in the sidebar worked until you refreshed the page. It now opens, and you can leave it like any other page.",
+      "targets": [
+        {
+          "id": "openbudget",
+          "kind": "group",
+          "bump": "patch",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "user_fix"
+        }
+      ],
+      "context": {
+        "provider": "github",
+        "host": "github.com",
+        "capabilities": {
+          "commit_web_urls": true,
+          "actor_profiles": true,
+          "review_request_lookup": true,
+          "related_issues": true,
+          "issue_comments": true
+        },
+        "introduced": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "ifiokjr",
+            "display_name": "ifiokjr",
+            "url": "https://github.com/ifiokjr",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "ccf92cb5e424e6f714f1189660234ae9f97e2baf",
+            "short_sha": "ccf92cb",
+            "url": "https://github.com/openbudgetfun/openbudget/commit/ccf92cb5e424e6f714f1189660234ae9f97e2baf",
+            "authored_at": "2026-12-29T11:38:03Z",
+            "committed_at": "2026-12-29T11:38:03Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#609",
+            "title": "fix(web): open Money Guide without freezing the page",
+            "url": "https://github.com/openbudgetfun/openbudget/pull/609",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "ifiokjr",
+              "display_name": "ifiokjr",
+              "url": "https://github.com/ifiokjr",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "last_updated": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "ifiokjr",
+            "display_name": "ifiokjr",
+            "url": "https://github.com/ifiokjr",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "ccf92cb5e424e6f714f1189660234ae9f97e2baf",
+            "short_sha": "ccf92cb",
+            "url": "https://github.com/openbudgetfun/openbudget/commit/ccf92cb5e424e6f714f1189660234ae9f97e2baf",
+            "authored_at": "2026-12-29T11:38:03Z",
+            "committed_at": "2026-12-29T11:38:03Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#609",
+            "title": "fix(web): open Money Guide without freezing the page",
+            "url": "https://github.com/openbudgetfun/openbudget/pull/609",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "ifiokjr",
+              "display_name": "ifiokjr",
+              "url": "https://github.com/ifiokjr",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "related_issues": []
+      }
+    },
+    {
+      "path": ".changeset/number-field-sums.md",
+      "summary": "Work out a sum as you type an amount",
+      "details": "Type a sum such as `1000+100` or `90*1.175` and OpenBudget works it out when you leave the field or press Enter, and shows what it comes to while you type. Start with `+` or `-` to change the amount already there. On a wide screen, small buttons and the up and down arrows change an amount by one, or by ten with Shift. On a phone, the keypad has `+`, `−`, `×` and `÷`.\n\nIt works when you assign or move money on the Plan, reconcile an account, add something recurring, or type the first balance of a new account.",
+      "targets": [
+        {
+          "id": "openbudget",
+          "kind": "group",
+          "bump": "minor",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "user_feat"
+        }
+      ],
+      "context": {
+        "provider": "github",
+        "host": "github.com",
+        "capabilities": {
+          "commit_web_urls": true,
+          "actor_profiles": true,
+          "review_request_lookup": true,
+          "related_issues": true,
+          "issue_comments": true
+        },
+        "introduced": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "ifiokjr",
+            "display_name": "ifiokjr",
+            "url": "https://github.com/ifiokjr",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "e620d62d31071818448871a4cb2029ced092abdb",
+            "short_sha": "e620d62",
+            "url": "https://github.com/openbudgetfun/openbudget/commit/e620d62d31071818448871a4cb2029ced092abdb",
+            "authored_at": "2026-12-29T13:23:39Z",
+            "committed_at": "2026-12-29T13:23:39Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#613",
+            "title": "feat: work out sums typed into amount fields",
+            "url": "https://github.com/openbudgetfun/openbudget/pull/613",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "ifiokjr",
+              "display_name": "ifiokjr",
+              "url": "https://github.com/ifiokjr",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "last_updated": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "ifiokjr",
+            "display_name": "ifiokjr",
+            "url": "https://github.com/ifiokjr",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "e620d62d31071818448871a4cb2029ced092abdb",
+            "short_sha": "e620d62",
+            "url": "https://github.com/openbudgetfun/openbudget/commit/e620d62d31071818448871a4cb2029ced092abdb",
+            "authored_at": "2026-12-29T13:23:39Z",
+            "committed_at": "2026-12-29T13:23:39Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#613",
+            "title": "feat: work out sums typed into amount fields",
+            "url": "https://github.com/openbudgetfun/openbudget/pull/613",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "ifiokjr",
+              "display_name": "ifiokjr",
+              "url": "https://github.com/ifiokjr",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "related_issues": []
+      }
+    },
+    {
+      "path": ".changeset/one-web-address.md",
+      "summary": "Use openbudget.fun as the only web address",
+      "details": "Invite links made in the phone and desktop apps used an address that did not work. They now use `https://openbudget.fun`, and it is the only site whose links the apps open. If an earlier invite did not open, cancel it and send a new one. Desktop checkout now returns to the address the server accepts, and unknown `/.well-known/` paths answer 404 instead of the app's page.",
+      "targets": [
+        {
+          "id": "openbudget",
+          "kind": "group",
+          "bump": "patch",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "fix"
+        }
+      ],
+      "context": {
+        "provider": "github",
+        "host": "github.com",
+        "capabilities": {
+          "commit_web_urls": true,
+          "actor_profiles": true,
+          "review_request_lookup": true,
+          "related_issues": true,
+          "issue_comments": true
+        },
+        "introduced": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "ifiokjr",
+            "display_name": "ifiokjr",
+            "url": "https://github.com/ifiokjr",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "08843b38004ec965cde21d6e626cfde8bd7991da",
+            "short_sha": "08843b3",
+            "url": "https://github.com/openbudgetfun/openbudget/commit/08843b38004ec965cde21d6e626cfde8bd7991da",
+            "authored_at": "2026-12-29T13:23:39Z",
+            "committed_at": "2026-12-29T13:23:39Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#611",
+            "title": "fix: use openbudget.fun as the only web address",
+            "url": "https://github.com/openbudgetfun/openbudget/pull/611",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "ifiokjr",
+              "display_name": "ifiokjr",
+              "url": "https://github.com/ifiokjr",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "last_updated": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "ifiokjr",
+            "display_name": "ifiokjr",
+            "url": "https://github.com/ifiokjr",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "08843b38004ec965cde21d6e626cfde8bd7991da",
+            "short_sha": "08843b3",
+            "url": "https://github.com/openbudgetfun/openbudget/commit/08843b38004ec965cde21d6e626cfde8bd7991da",
+            "authored_at": "2026-12-29T13:23:39Z",
+            "committed_at": "2026-12-29T13:23:39Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#611",
+            "title": "fix: use openbudget.fun as the only web address",
+            "url": "https://github.com/openbudgetfun/openbudget/pull/611",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "ifiokjr",
+              "display_name": "ifiokjr",
+              "url": "https://github.com/ifiokjr",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "related_issues": []
+      }
+    },
+    {
+      "path": ".changeset/plan-page-scroll.md",
+      "summary": "The Plan page scrolls as one page",
+      "details": "On the web, the month and Ready to assign now stay at the top of the Plan while everything under them, tips included, scrolls together. The column headings stay in view above your categories, and the wheel works wherever the pointer is on the page. In a very short window the top bar scrolls away too.\n\nThe tick on a finished \"Your first payday\" step now shows in dark mode.\n\nOn a computer, the highlight behind an Available amount no longer runs into the Activity beside it: each column makes room for its longest amount.",
+      "targets": [
+        {
+          "id": "openbudget",
+          "kind": "group",
+          "bump": "patch",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "user_fix"
+        }
+      ],
+      "context": {
+        "provider": "github",
+        "host": "github.com",
+        "capabilities": {
+          "commit_web_urls": true,
+          "actor_profiles": true,
+          "review_request_lookup": true,
+          "related_issues": true,
+          "issue_comments": true
+        },
+        "introduced": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "ifiokjr",
+            "display_name": "ifiokjr",
+            "url": "https://github.com/ifiokjr",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "59fdffa61c2aa5bcc9d6ec4f6fad911585c15ae4",
+            "short_sha": "59fdffa",
+            "url": "https://github.com/openbudgetfun/openbudget/commit/59fdffa61c2aa5bcc9d6ec4f6fad911585c15ae4",
+            "authored_at": "2026-12-29T13:23:40Z",
+            "committed_at": "2026-12-29T13:23:40Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#618",
+            "title": "fix(plan): scroll the page as one under the month and its banner",
+            "url": "https://github.com/openbudgetfun/openbudget/pull/618",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "ifiokjr",
+              "display_name": "ifiokjr",
+              "url": "https://github.com/ifiokjr",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "last_updated": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "ifiokjr",
+            "display_name": "ifiokjr",
+            "url": "https://github.com/ifiokjr",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "59fdffa61c2aa5bcc9d6ec4f6fad911585c15ae4",
+            "short_sha": "59fdffa",
+            "url": "https://github.com/openbudgetfun/openbudget/commit/59fdffa61c2aa5bcc9d6ec4f6fad911585c15ae4",
+            "authored_at": "2026-12-29T13:23:40Z",
+            "committed_at": "2026-12-29T13:23:40Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#618",
+            "title": "fix(plan): scroll the page as one under the month and its banner",
+            "url": "https://github.com/openbudgetfun/openbudget/pull/618",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "ifiokjr",
+              "display_name": "ifiokjr",
+              "url": "https://github.com/ifiokjr",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "related_issues": []
+      }
+    },
+    {
+      "path": ".changeset/say-where-you-pay-tax.md",
+      "summary": "Taxes asks where you pay tax",
+      "details": "OpenBudget used to guess your country from your browser's language, so an American English browser in London could show US taxes. Setting up a budget and Taxes now ask where you pay tax, and no country's dates, rates or figures show until you answer. You can also decide later.\n\nIf you owe tax in more than one country, you can add each one and say how. OpenBudget works out your main country and tells you plainly which others it can't work out yet. If you had already saved a tax profile, your country carries over.\n\nA new budget's suggested currency now goes by your time zone instead of your browser's language.",
+      "targets": [
+        {
+          "id": "openbudget",
+          "kind": "group",
+          "bump": "minor",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "user_feat"
+        }
+      ],
+      "context": {
+        "provider": "github",
+        "host": "github.com",
+        "capabilities": {
+          "commit_web_urls": true,
+          "actor_profiles": true,
+          "review_request_lookup": true,
+          "related_issues": true,
+          "issue_comments": true
+        },
+        "introduced": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "ifiokjr",
+            "display_name": "ifiokjr",
+            "url": "https://github.com/ifiokjr",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "2cfe8a5f3b6c4f6b7db0631fba4890e2802593ae",
+            "short_sha": "2cfe8a5",
+            "url": "https://github.com/openbudgetfun/openbudget/commit/2cfe8a5f3b6c4f6b7db0631fba4890e2802593ae",
+            "authored_at": "2026-12-29T13:23:41Z",
+            "committed_at": "2026-12-29T13:23:41Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#620",
+            "title": "feat(tax): ask where a budget pays tax, and show nothing until answered",
+            "url": "https://github.com/openbudgetfun/openbudget/pull/620",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "ifiokjr",
+              "display_name": "ifiokjr",
+              "url": "https://github.com/ifiokjr",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "last_updated": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "ifiokjr",
+            "display_name": "ifiokjr",
+            "url": "https://github.com/ifiokjr",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "2cfe8a5f3b6c4f6b7db0631fba4890e2802593ae",
+            "short_sha": "2cfe8a5",
+            "url": "https://github.com/openbudgetfun/openbudget/commit/2cfe8a5f3b6c4f6b7db0631fba4890e2802593ae",
+            "authored_at": "2026-12-29T13:23:41Z",
+            "committed_at": "2026-12-29T13:23:41Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#620",
+            "title": "feat(tax): ask where a budget pays tax, and show nothing until answered",
+            "url": "https://github.com/openbudgetfun/openbudget/pull/620",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "ifiokjr",
+              "display_name": "ifiokjr",
+              "url": "https://github.com/ifiokjr",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "related_issues": []
+      }
+    },
+    {
+      "path": ".changeset/setup-currencies.md",
+      "summary": "Setting up a budget is clearer about currency",
+      "details": "Setup now asks for your main currency, which your totals show in, and lets your first account have a currency of its own. Each choice shows its symbol, such as GBP (£). Labels also sit further from their fields, so the outline around the field you are typing in no longer touches them.",
+      "targets": [
+        {
+          "id": "openbudget",
+          "kind": "group",
+          "bump": "patch",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "user_fix"
+        }
+      ],
+      "context": {
+        "provider": "github",
+        "host": "github.com",
+        "capabilities": {
+          "commit_web_urls": true,
+          "actor_profiles": true,
+          "review_request_lookup": true,
+          "related_issues": true,
+          "issue_comments": true
+        },
+        "introduced": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "ifiokjr",
+            "display_name": "ifiokjr",
+            "url": "https://github.com/ifiokjr",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "09e7ca72bf108cc08c574fd2e2fcc93d5326ecd2",
+            "short_sha": "09e7ca7",
+            "url": "https://github.com/openbudgetfun/openbudget/commit/09e7ca72bf108cc08c574fd2e2fcc93d5326ecd2",
+            "authored_at": "2026-12-29T12:07:05Z",
+            "committed_at": "2026-12-29T12:07:05Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#610",
+            "title": "fix(setup): ask for a main currency and give the first account its own",
+            "url": "https://github.com/openbudgetfun/openbudget/pull/610",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "ifiokjr",
+              "display_name": "ifiokjr",
+              "url": "https://github.com/ifiokjr",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "last_updated": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "ifiokjr",
+            "display_name": "ifiokjr",
+            "url": "https://github.com/ifiokjr",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "09e7ca72bf108cc08c574fd2e2fcc93d5326ecd2",
+            "short_sha": "09e7ca7",
+            "url": "https://github.com/openbudgetfun/openbudget/commit/09e7ca72bf108cc08c574fd2e2fcc93d5326ecd2",
+            "authored_at": "2026-12-29T12:07:05Z",
+            "committed_at": "2026-12-29T12:07:05Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#610",
+            "title": "fix(setup): ask for a main currency and give the first account its own",
+            "url": "https://github.com/openbudgetfun/openbudget/pull/610",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "ifiokjr",
+              "display_name": "ifiokjr",
+              "url": "https://github.com/ifiokjr",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "related_issues": []
+      }
+    },
+    {
+      "path": ".changeset/setup-link-bank.md",
+      "summary": "Link your bank while you set up a budget",
+      "details": "The second step of a new budget, \"Your money today\", offers \"Link your bank\" where bank linking covers your country. Your accounts come in with their balances and transactions, each in its own currency, and nothing you typed is lost on the way to your bank and back. Typing an account by hand and skipping the step still work, also after a link that was cancelled or failed.",
+      "targets": [
+        {
+          "id": "openbudget",
+          "kind": "group",
+          "bump": "minor",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "user_feat"
+        }
+      ],
+      "context": {
+        "provider": "github",
+        "host": "github.com",
+        "capabilities": {
+          "commit_web_urls": true,
+          "actor_profiles": true,
+          "review_request_lookup": true,
+          "related_issues": true,
+          "issue_comments": true
+        },
+        "introduced": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "ifiokjr",
+            "display_name": "ifiokjr",
+            "url": "https://github.com/ifiokjr",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "50eef60f815eea8d102e659f6fa4d81ca6b81fc4",
+            "short_sha": "50eef60",
+            "url": "https://github.com/openbudgetfun/openbudget/commit/50eef60f815eea8d102e659f6fa4d81ca6b81fc4",
+            "authored_at": "2026-12-29T13:23:41Z",
+            "committed_at": "2026-12-29T13:23:41Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#619",
+            "title": "feat(setup): link a bank on the money step",
+            "url": "https://github.com/openbudgetfun/openbudget/pull/619",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "ifiokjr",
+              "display_name": "ifiokjr",
+              "url": "https://github.com/ifiokjr",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "last_updated": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "ifiokjr",
+            "display_name": "ifiokjr",
+            "url": "https://github.com/ifiokjr",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "50eef60f815eea8d102e659f6fa4d81ca6b81fc4",
+            "short_sha": "50eef60",
+            "url": "https://github.com/openbudgetfun/openbudget/commit/50eef60f815eea8d102e659f6fa4d81ca6b81fc4",
+            "authored_at": "2026-12-29T13:23:41Z",
+            "committed_at": "2026-12-29T13:23:41Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#619",
+            "title": "feat(setup): link a bank on the money step",
+            "url": "https://github.com/openbudgetfun/openbudget/pull/619",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "ifiokjr",
+              "display_name": "ifiokjr",
+              "url": "https://github.com/ifiokjr",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "related_issues": []
+      }
+    },
+    {
+      "path": ".changeset/tall-card-outline.md",
+      "summary": "Cards keep their drawn edge clear of what they hold",
+      "details": "On a tall card, such as the last step of setting up a budget, the drawn edge wobbled into the first words and through the button. It now stays at the rim however tall the card is, and the sign-in, sign-up and setup cards have more room above and below.",
+      "targets": [
+        {
+          "id": "openbudget",
+          "kind": "group",
+          "bump": "patch",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "user_fix"
+        }
+      ],
+      "context": {
+        "provider": "github",
+        "host": "github.com",
+        "capabilities": {
+          "commit_web_urls": true,
+          "actor_profiles": true,
+          "review_request_lookup": true,
+          "related_issues": true,
+          "issue_comments": true
+        },
+        "introduced": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "ifiokjr",
+            "display_name": "ifiokjr",
+            "url": "https://github.com/ifiokjr",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "4602eebeee400034afc81f0aeb028846596dd62c",
+            "short_sha": "4602eeb",
+            "url": "https://github.com/openbudgetfun/openbudget/commit/4602eebeee400034afc81f0aeb028846596dd62c",
+            "authored_at": "2026-12-29T13:23:40Z",
+            "committed_at": "2026-12-29T13:23:40Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#612",
+            "title": "fix(app): keep a tall card's drawn edge out of its content",
+            "url": "https://github.com/openbudgetfun/openbudget/pull/612",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "ifiokjr",
+              "display_name": "ifiokjr",
+              "url": "https://github.com/ifiokjr",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "last_updated": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "ifiokjr",
+            "display_name": "ifiokjr",
+            "url": "https://github.com/ifiokjr",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "4602eebeee400034afc81f0aeb028846596dd62c",
+            "short_sha": "4602eeb",
+            "url": "https://github.com/openbudgetfun/openbudget/commit/4602eebeee400034afc81f0aeb028846596dd62c",
+            "authored_at": "2026-12-29T13:23:40Z",
+            "committed_at": "2026-12-29T13:23:40Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#612",
+            "title": "fix(app): keep a tall card's drawn edge out of its content",
+            "url": "https://github.com/openbudgetfun/openbudget/pull/612",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "ifiokjr",
+              "display_name": "ifiokjr",
+              "url": "https://github.com/ifiokjr",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "related_issues": []
+      }
+    }
+  ],
+  "changelogs": [
+    {
+      "owner_id": "openbudget",
+      "owner_kind": "group",
+      "output": "default",
+      "stream": "default",
+      "path": "CHANGELOG.md",
+      "format": "keep_a_changelog",
+      "notes": {
+        "title": "[1.3.0](https://github.com/openbudgetfun/openbudget/releases/tag/v1.3.0) (2026-12-29)",
+        "summary": [
+          "Grouped release for `openbudget`."
+        ],
+        "sections": [
+          {
+            "title": "Fixes",
+            "collapsed": false,
+            "entries": [
+              "- **Point AI app setup at the MCP address that answers.** The setup guides, plugin manifests and server default sent AI apps to an address that refuses HTTPS. They now use `https://openbudget.fun/mcp`, set once as `server.url` in the MCP `catalog.json`. `scripts/generate-integrations.py` copies it, along with the tool, prompt and resource counts, into the guides, and `--check` fails when one differs. `/.well-known/mcp-connect.json` now reports that OAuth and personal access tokens both work; it said neither did.\n  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #607](https://github.com/openbudgetfun/openbudget/pull/607)",
+              "- **Use openbudget.fun as the only web address.** Invite links made in the phone and desktop apps used an address that did not work. They now use `https://openbudget.fun`, and it is the only site whose links the apps open. If an earlier invite did not open, cancel it and send a new one. Desktop checkout now returns to the address the server accepts, and unknown `/.well-known/` paths answer 404 instead of the app's page.\n  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #611](https://github.com/openbudgetfun/openbudget/pull/611)"
+            ]
+          }
+        ]
+      },
+      "rendered": "## [1.3.0](https://github.com/openbudgetfun/openbudget/releases/tag/v1.3.0) (2026-12-29)\n\nGrouped release for `openbudget`.\n\n### Fixes\n\n- **Point AI app setup at the MCP address that answers.** The setup guides, plugin manifests and server default sent AI apps to an address that refuses HTTPS. They now use `https://openbudget.fun/mcp`, set once as `server.url` in the MCP `catalog.json`. `scripts/generate-integrations.py` copies it, along with the tool, prompt and resource counts, into the guides, and `--check` fails when one differs. `/.well-known/mcp-connect.json` now reports that OAuth and personal access tokens both work; it said neither did.\n  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #607](https://github.com/openbudgetfun/openbudget/pull/607)\n- **Use openbudget.fun as the only web address.** Invite links made in the phone and desktop apps used an address that did not work. They now use `https://openbudget.fun`, and it is the only site whose links the apps open. If an earlier invite did not open, cancel it and send a new one. Desktop checkout now returns to the address the server accepts, and unknown `/.well-known/` paths answer 404 instead of the app's page.\n  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #611](https://github.com/openbudgetfun/openbudget/pull/611)"
+    },
+    {
+      "owner_id": "openbudget",
+      "owner_kind": "group",
+      "output": "user",
+      "stream": "user",
+      "path": "WHATS_NEW.md",
+      "format": "monochange",
+      "notes": {
+        "title": "[1.3.0](https://github.com/openbudgetfun/openbudget/releases/tag/v1.3.0) (2026-12-29)",
+        "summary": [
+          "Grouped release for `openbudget`."
+        ],
+        "sections": [
+          {
+            "title": "New",
+            "collapsed": false,
+            "entries": [
+              "#### Work out a sum as you type an amount\n\n_Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #613](https://github.com/openbudgetfun/openbudget/pull/613)\n\nType a sum such as `1000+100` or `90*1.175` and OpenBudget works it out when you leave the field or press Enter, and shows what it comes to while you type. Start with `+` or `-` to change the amount already there. On a wide screen, small buttons and the up and down arrows change an amount by one, or by ten with Shift. On a phone, the keypad has `+`, `−`, `×` and `÷`.\n\nIt works when you assign or move money on the Plan, reconcile an account, add something recurring, or type the first balance of a new account.",
+              "#### Taxes asks where you pay tax\n\n_Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #620](https://github.com/openbudgetfun/openbudget/pull/620)\n\nOpenBudget used to guess your country from your browser's language, so an American English browser in London could show US taxes. Setting up a budget and Taxes now ask where you pay tax, and no country's dates, rates or figures show until you answer. You can also decide later.\n\nIf you owe tax in more than one country, you can add each one and say how. OpenBudget works out your main country and tells you plainly which others it can't work out yet. If you had already saved a tax profile, your country carries over.\n\nA new budget's suggested currency now goes by your time zone instead of your browser's language.",
+              "- **Link your bank while you set up a budget.** The second step of a new budget, \"Your money today\", offers \"Link your bank\" where bank linking covers your country. Your accounts come in with their balances and transactions, each in its own currency, and nothing you typed is lost on the way to your bank and back. Typing an account by hand and skipping the step still work, also after a link that was cancelled or failed.\n  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #619](https://github.com/openbudgetfun/openbudget/pull/619)"
+            ]
+          },
+          {
+            "title": "Fixed",
+            "collapsed": false,
+            "entries": [
+              "- **Money Guide opens on the web again.** Opening Money Guide in a browser froze OpenBudget: the guide stayed empty and nothing in the sidebar worked until you refreshed the page. It now opens, and you can leave it like any other page.\n  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #609](https://github.com/openbudgetfun/openbudget/pull/609)",
+              "#### The Plan page scrolls as one page\n\n_Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #618](https://github.com/openbudgetfun/openbudget/pull/618)\n\nOn the web, the month and Ready to assign now stay at the top of the Plan while everything under them, tips included, scrolls together. The column headings stay in view above your categories, and the wheel works wherever the pointer is on the page. In a very short window the top bar scrolls away too.\n\nThe tick on a finished \"Your first payday\" step now shows in dark mode.\n\nOn a computer, the highlight behind an Available amount no longer runs into the Activity beside it: each column makes room for its longest amount.",
+              "- **Setting up a budget is clearer about currency.** Setup now asks for your main currency, which your totals show in, and lets your first account have a currency of its own. Each choice shows its symbol, such as GBP (£). Labels also sit further from their fields, so the outline around the field you are typing in no longer touches them.\n  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #610](https://github.com/openbudgetfun/openbudget/pull/610)",
+              "- **Cards keep their drawn edge clear of what they hold.** On a tall card, such as the last step of setting up a budget, the drawn edge wobbled into the first words and through the button. It now stays at the rim however tall the card is, and the sign-in, sign-up and setup cards have more room above and below.\n  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #612](https://github.com/openbudgetfun/openbudget/pull/612)"
+            ]
+          }
+        ]
+      },
+      "rendered": "## [1.3.0](https://github.com/openbudgetfun/openbudget/releases/tag/v1.3.0) (2026-12-29)\n\nGrouped release for `openbudget`.\n\n### New\n\n#### Work out a sum as you type an amount\n\n_Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #613](https://github.com/openbudgetfun/openbudget/pull/613)\n\nType a sum such as `1000+100` or `90*1.175` and OpenBudget works it out when you leave the field or press Enter, and shows what it comes to while you type. Start with `+` or `-` to change the amount already there. On a wide screen, small buttons and the up and down arrows change an amount by one, or by ten with Shift. On a phone, the keypad has `+`, `−`, `×` and `÷`.\n\nIt works when you assign or move money on the Plan, reconcile an account, add something recurring, or type the first balance of a new account.\n\n#### Taxes asks where you pay tax\n\n_Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #620](https://github.com/openbudgetfun/openbudget/pull/620)\n\nOpenBudget used to guess your country from your browser's language, so an American English browser in London could show US taxes. Setting up a budget and Taxes now ask where you pay tax, and no country's dates, rates or figures show until you answer. You can also decide later.\n\nIf you owe tax in more than one country, you can add each one and say how. OpenBudget works out your main country and tells you plainly which others it can't work out yet. If you had already saved a tax profile, your country carries over.\n\nA new budget's suggested currency now goes by your time zone instead of your browser's language.\n\n- **Link your bank while you set up a budget.** The second step of a new budget, \"Your money today\", offers \"Link your bank\" where bank linking covers your country. Your accounts come in with their balances and transactions, each in its own currency, and nothing you typed is lost on the way to your bank and back. Typing an account by hand and skipping the step still work, also after a link that was cancelled or failed.\n  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #619](https://github.com/openbudgetfun/openbudget/pull/619)\n\n### Fixed\n\n- **Money Guide opens on the web again.** Opening Money Guide in a browser froze OpenBudget: the guide stayed empty and nothing in the sidebar worked until you refreshed the page. It now opens, and you can leave it like any other page.\n  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #609](https://github.com/openbudgetfun/openbudget/pull/609)\n#### The Plan page scrolls as one page\n\n_Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #618](https://github.com/openbudgetfun/openbudget/pull/618)\n\nOn the web, the month and Ready to assign now stay at the top of the Plan while everything under them, tips included, scrolls together. The column headings stay in view above your categories, and the wheel works wherever the pointer is on the page. In a very short window the top bar scrolls away too.\n\nThe tick on a finished \"Your first payday\" step now shows in dark mode.\n\nOn a computer, the highlight behind an Available amount no longer runs into the Activity beside it: each column makes room for its longest amount.\n\n- **Setting up a budget is clearer about currency.** Setup now asks for your main currency, which your totals show in, and lets your first account have a currency of its own. Each choice shows its symbol, such as GBP (£). Labels also sit further from their fields, so the outline around the field you are typing in no longer touches them.\n  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #610](https://github.com/openbudgetfun/openbudget/pull/610)\n- **Cards keep their drawn edge clear of what they hold.** On a tall card, such as the last step of setting up a budget, the drawn edge wobbled into the first words and through the button. It now stays at the rim however tall the card is, and the sign-in, sign-up and setup cards have more room above and below.\n  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #612](https://github.com/openbudgetfun/openbudget/pull/612)"
+    },
+    {
+      "owner_id": "openbudget",
+      "owner_kind": "group",
+      "output": "user_app",
+      "stream": "user",
+      "path": "docs/release-notes/1.3.0.json",
+      "format": "json",
+      "notes": {
+        "title": "[1.3.0](https://github.com/openbudgetfun/openbudget/releases/tag/v1.3.0) (2026-12-29)",
+        "summary": [
+          "Grouped release for `openbudget`."
+        ],
+        "sections": [
+          {
+            "title": "New",
+            "collapsed": false,
+            "entries": [
+              "#### Work out a sum as you type an amount\n\n_Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #613](https://github.com/openbudgetfun/openbudget/pull/613)\n\nType a sum such as `1000+100` or `90*1.175` and OpenBudget works it out when you leave the field or press Enter, and shows what it comes to while you type. Start with `+` or `-` to change the amount already there. On a wide screen, small buttons and the up and down arrows change an amount by one, or by ten with Shift. On a phone, the keypad has `+`, `−`, `×` and `÷`.\n\nIt works when you assign or move money on the Plan, reconcile an account, add something recurring, or type the first balance of a new account.",
+              "#### Taxes asks where you pay tax\n\n_Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #620](https://github.com/openbudgetfun/openbudget/pull/620)\n\nOpenBudget used to guess your country from your browser's language, so an American English browser in London could show US taxes. Setting up a budget and Taxes now ask where you pay tax, and no country's dates, rates or figures show until you answer. You can also decide later.\n\nIf you owe tax in more than one country, you can add each one and say how. OpenBudget works out your main country and tells you plainly which others it can't work out yet. If you had already saved a tax profile, your country carries over.\n\nA new budget's suggested currency now goes by your time zone instead of your browser's language.",
+              "- **Link your bank while you set up a budget.** The second step of a new budget, \"Your money today\", offers \"Link your bank\" where bank linking covers your country. Your accounts come in with their balances and transactions, each in its own currency, and nothing you typed is lost on the way to your bank and back. Typing an account by hand and skipping the step still work, also after a link that was cancelled or failed.\n  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #619](https://github.com/openbudgetfun/openbudget/pull/619)"
+            ]
+          },
+          {
+            "title": "Fixed",
+            "collapsed": false,
+            "entries": [
+              "- **Money Guide opens on the web again.** Opening Money Guide in a browser froze OpenBudget: the guide stayed empty and nothing in the sidebar worked until you refreshed the page. It now opens, and you can leave it like any other page.\n  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #609](https://github.com/openbudgetfun/openbudget/pull/609)",
+              "#### The Plan page scrolls as one page\n\n_Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #618](https://github.com/openbudgetfun/openbudget/pull/618)\n\nOn the web, the month and Ready to assign now stay at the top of the Plan while everything under them, tips included, scrolls together. The column headings stay in view above your categories, and the wheel works wherever the pointer is on the page. In a very short window the top bar scrolls away too.\n\nThe tick on a finished \"Your first payday\" step now shows in dark mode.\n\nOn a computer, the highlight behind an Available amount no longer runs into the Activity beside it: each column makes room for its longest amount.",
+              "- **Setting up a budget is clearer about currency.** Setup now asks for your main currency, which your totals show in, and lets your first account have a currency of its own. Each choice shows its symbol, such as GBP (£). Labels also sit further from their fields, so the outline around the field you are typing in no longer touches them.\n  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #610](https://github.com/openbudgetfun/openbudget/pull/610)",
+              "- **Cards keep their drawn edge clear of what they hold.** On a tall card, such as the last step of setting up a budget, the drawn edge wobbled into the first words and through the button. It now stays at the rim however tall the card is, and the sign-in, sign-up and setup cards have more room above and below.\n  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #612](https://github.com/openbudgetfun/openbudget/pull/612)"
+            ]
+          }
+        ]
+      },
+      "rendered": "{\n  \"title\": \"[1.3.0](https://github.com/openbudgetfun/openbudget/releases/tag/v1.3.0) (2026-12-29)\",\n  \"summary\": [\n    \"Grouped release for `openbudget`.\"\n  ],\n  \"sections\": [\n    {\n      \"title\": \"New\",\n      \"collapsed\": false,\n      \"entries\": [\n        {\n          \"summary\": \"Work out a sum as you type an amount\",\n          \"details_markdown\": \"Type a sum such as `1000+100` or `90*1.175` and OpenBudget works it out when you leave the field or press Enter, and shows what it comes to while you type. Start with `+` or `-` to change the amount already there. On a wide screen, small buttons and the up and down arrows change an amount by one, or by ten with Shift. On a phone, the keypad has `+`, `−`, `×` and `÷`.\\n\\nIt works when you assign or move money on the Plan, reconcile an account, add something recurring, or type the first balance of a new account.\",\n          \"change_type\": \"user_feat\",\n          \"bump\": \"minor\",\n          \"stream\": \"user\",\n          \"style\": \"expanded\",\n          \"provenance\": {\n            \"source_path\": \".changeset/number-field-sums.md\",\n            \"changeset_path\": \".changeset/number-field-sums.md\",\n            \"change_owner\": {\n              \"label\": \"@ifiokjr\",\n              \"url\": \"https://github.com/ifiokjr\"\n            },\n            \"review_request\": {\n              \"label\": \"PR #613\",\n              \"url\": \"https://github.com/openbudgetfun/openbudget/pull/613\"\n            },\n            \"introduced_commit\": {\n              \"label\": \"e620d62\",\n              \"url\": \"https://github.com/openbudgetfun/openbudget/commit/e620d62d31071818448871a4cb2029ced092abdb\"\n            }\n          }\n        },\n        {\n          \"summary\": \"Taxes asks where you pay tax\",\n          \"details_markdown\": \"OpenBudget used to guess your country from your browser's language, so an American English browser in London could show US taxes. Setting up a budget and Taxes now ask where you pay tax, and no country's dates, rates or figures show until you answer. You can also decide later.\\n\\nIf you owe tax in more than one country, you can add each one and say how. OpenBudget works out your main country and tells you plainly which others it can't work out yet. If you had already saved a tax profile, your country carries over.\\n\\nA new budget's suggested currency now goes by your time zone instead of your browser's language.\",\n          \"change_type\": \"user_feat\",\n          \"bump\": \"minor\",\n          \"stream\": \"user\",\n          \"style\": \"expanded\",\n          \"provenance\": {\n            \"source_path\": \".changeset/say-where-you-pay-tax.md\",\n            \"changeset_path\": \".changeset/say-where-you-pay-tax.md\",\n            \"change_owner\": {\n              \"label\": \"@ifiokjr\",\n              \"url\": \"https://github.com/ifiokjr\"\n            },\n            \"review_request\": {\n              \"label\": \"PR #620\",\n              \"url\": \"https://github.com/openbudgetfun/openbudget/pull/620\"\n            },\n            \"introduced_commit\": {\n              \"label\": \"2cfe8a5\",\n              \"url\": \"https://github.com/openbudgetfun/openbudget/commit/2cfe8a5f3b6c4f6b7db0631fba4890e2802593ae\"\n            }\n          }\n        },\n        {\n          \"summary\": \"Link your bank while you set up a budget\",\n          \"details_markdown\": \"The second step of a new budget, \\\"Your money today\\\", offers \\\"Link your bank\\\" where bank linking covers your country. Your accounts come in with their balances and transactions, each in its own currency, and nothing you typed is lost on the way to your bank and back. Typing an account by hand and skipping the step still work, also after a link that was cancelled or failed.\",\n          \"change_type\": \"user_feat\",\n          \"bump\": \"minor\",\n          \"stream\": \"user\",\n          \"style\": \"compact\",\n          \"provenance\": {\n            \"source_path\": \".changeset/setup-link-bank.md\",\n            \"changeset_path\": \".changeset/setup-link-bank.md\",\n            \"change_owner\": {\n              \"label\": \"@ifiokjr\",\n              \"url\": \"https://github.com/ifiokjr\"\n            },\n            \"review_request\": {\n              \"label\": \"PR #619\",\n              \"url\": \"https://github.com/openbudgetfun/openbudget/pull/619\"\n            },\n            \"introduced_commit\": {\n              \"label\": \"50eef60\",\n              \"url\": \"https://github.com/openbudgetfun/openbudget/commit/50eef60f815eea8d102e659f6fa4d81ca6b81fc4\"\n            }\n          }\n        }\n      ]\n    },\n    {\n      \"title\": \"Fixed\",\n      \"collapsed\": false,\n      \"entries\": [\n        {\n          \"summary\": \"Money Guide opens on the web again\",\n          \"details_markdown\": \"Opening Money Guide in a browser froze OpenBudget: the guide stayed empty and nothing in the sidebar worked until you refreshed the page. It now opens, and you can leave it like any other page.\",\n          \"change_type\": \"user_fix\",\n          \"bump\": \"patch\",\n          \"stream\": \"user\",\n          \"style\": \"compact\",\n          \"provenance\": {\n            \"source_path\": \".changeset/money-guide-opens.md\",\n            \"changeset_path\": \".changeset/money-guide-opens.md\",\n            \"change_owner\": {\n              \"label\": \"@ifiokjr\",\n              \"url\": \"https://github.com/ifiokjr\"\n            },\n            \"review_request\": {\n              \"label\": \"PR #609\",\n              \"url\": \"https://github.com/openbudgetfun/openbudget/pull/609\"\n            },\n            \"introduced_commit\": {\n              \"label\": \"ccf92cb\",\n              \"url\": \"https://github.com/openbudgetfun/openbudget/commit/ccf92cb5e424e6f714f1189660234ae9f97e2baf\"\n            }\n          }\n        },\n        {\n          \"summary\": \"The Plan page scrolls as one page\",\n          \"details_markdown\": \"On the web, the month and Ready to assign now stay at the top of the Plan while everything under them, tips included, scrolls together. The column headings stay in view above your categories, and the wheel works wherever the pointer is on the page. In a very short window the top bar scrolls away too.\\n\\nThe tick on a finished \\\"Your first payday\\\" step now shows in dark mode.\\n\\nOn a computer, the highlight behind an Available amount no longer runs into the Activity beside it: each column makes room for its longest amount.\",\n          \"change_type\": \"user_fix\",\n          \"bump\": \"patch\",\n          \"stream\": \"user\",\n          \"style\": \"expanded\",\n          \"provenance\": {\n            \"source_path\": \".changeset/plan-page-scroll.md\",\n            \"changeset_path\": \".changeset/plan-page-scroll.md\",\n            \"change_owner\": {\n              \"label\": \"@ifiokjr\",\n              \"url\": \"https://github.com/ifiokjr\"\n            },\n            \"review_request\": {\n              \"label\": \"PR #618\",\n              \"url\": \"https://github.com/openbudgetfun/openbudget/pull/618\"\n            },\n            \"introduced_commit\": {\n              \"label\": \"59fdffa\",\n              \"url\": \"https://github.com/openbudgetfun/openbudget/commit/59fdffa61c2aa5bcc9d6ec4f6fad911585c15ae4\"\n            }\n          }\n        },\n        {\n          \"summary\": \"Setting up a budget is clearer about currency\",\n          \"details_markdown\": \"Setup now asks for your main currency, which your totals show in, and lets your first account have a currency of its own. Each choice shows its symbol, such as GBP (£). Labels also sit further from their fields, so the outline around the field you are typing in no longer touches them.\",\n          \"change_type\": \"user_fix\",\n          \"bump\": \"patch\",\n          \"stream\": \"user\",\n          \"style\": \"compact\",\n          \"provenance\": {\n            \"source_path\": \".changeset/setup-currencies.md\",\n            \"changeset_path\": \".changeset/setup-currencies.md\",\n            \"change_owner\": {\n              \"label\": \"@ifiokjr\",\n              \"url\": \"https://github.com/ifiokjr\"\n            },\n            \"review_request\": {\n              \"label\": \"PR #610\",\n              \"url\": \"https://github.com/openbudgetfun/openbudget/pull/610\"\n            },\n            \"introduced_commit\": {\n              \"label\": \"09e7ca7\",\n              \"url\": \"https://github.com/openbudgetfun/openbudget/commit/09e7ca72bf108cc08c574fd2e2fcc93d5326ecd2\"\n            }\n          }\n        },\n        {\n          \"summary\": \"Cards keep their drawn edge clear of what they hold\",\n          \"details_markdown\": \"On a tall card, such as the last step of setting up a budget, the drawn edge wobbled into the first words and through the button. It now stays at the rim however tall the card is, and the sign-in, sign-up and setup cards have more room above and below.\",\n          \"change_type\": \"user_fix\",\n          \"bump\": \"patch\",\n          \"stream\": \"user\",\n          \"style\": \"compact\",\n          \"provenance\": {\n            \"source_path\": \".changeset/tall-card-outline.md\",\n            \"changeset_path\": \".changeset/tall-card-outline.md\",\n            \"change_owner\": {\n              \"label\": \"@ifiokjr\",\n              \"url\": \"https://github.com/ifiokjr\"\n            },\n            \"review_request\": {\n              \"label\": \"PR #612\",\n              \"url\": \"https://github.com/openbudgetfun/openbudget/pull/612\"\n            },\n            \"introduced_commit\": {\n              \"label\": \"4602eeb\",\n              \"url\": \"https://github.com/openbudgetfun/openbudget/commit/4602eebeee400034afc81f0aeb028846596dd62c\"\n            }\n          }\n        }\n      ]\n    }\n  ]\n}"
+    }
+  ],
+  "values": {
+    "openbudget_kit.build": "6"
+  },
+  "label_inputs": {
+    "date": "2026-12-29",
+    "time": "132533",
+    "of_month": 5,
+    "of_quarter": 5,
+    "of_year": 5
+  },
+  "provider": {
+    "kind": "github",
+    "owner": "openbudgetfun",
+    "repo": "openbudget",
+    "host": null
+  }
+}

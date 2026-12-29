@@ -550,6 +550,8 @@ pub(crate) fn budget_chrome_css() -> String {
 	let light = palette(":root", Appearance::Light);
 	let device_dark = palette(":root:not([data-lk-appearance=light])", Appearance::Dark);
 	let chosen_dark = palette(":root[data-lk-appearance=dark]", Appearance::Dark);
+	// `field-sizing` makes the guide's message box as tall as its text. It can
+	// go once LeptosKit's web `TextArea` sizes itself, as its native one does.
 	format!(
 		"body{{margin:0;font-family:var(--body)}}{light}@media(prefers-color-scheme:dark){{{device_dark}}}{chosen_dark}
 		 [data-lk-root] :focus-visible:not({DRAWN}),
@@ -575,6 +577,7 @@ pub(crate) fn budget_chrome_css() -> String {
 		 [data-testid=jot-toast]:is(:hover,:focus-within){{animation-play-state:paused}}
 		 [data-lk-root] ::placeholder{{color:var(--budget-placeholder);opacity:1;font-weight:400}}
 		 [data-lk-root] textarea{{resize:none}}
+		 [data-testid=guide-composer] textarea{{field-sizing:content}}
 		 [data-testid=plan-month-title]:focus-visible{{outline:none!important;box-shadow:none!important;text-decoration:underline wavy var(--budget-focus) 2px;text-underline-offset:6px}}
 		 [data-lk-root] :is(:disabled,[aria-disabled=true]){{cursor:not-allowed}}
 		 [data-lk-root] :is(:disabled,[aria-disabled=true]):not([aria-disabled=true] *,button{DRAWN}){{opacity:.85}}
@@ -603,6 +606,9 @@ pub(crate) fn budget_chrome_css() -> String {
 		   [data-testid=plan-month-title] > :last-child{{font-size:min(1.5rem,10vw)}}
 		 }}
 		 [data-testid^=plan-bar-]{{cursor:grab}}
+		 @media(min-width:900px){{
+		   [data-testid=plan-scroll]{{scroll-padding-top:2.5rem}}
+		 }}
 		 [data-testid=plan-saving]{{animation:plan-show 0s 600ms both}}
 		 [data-testid=plan-toast]{{animation:plan-expire 0s 8s both}}
 		 [data-testid=plan-toast]:is(:hover,:focus-within){{animation-play-state:paused}}
@@ -693,6 +699,7 @@ mod tests {
 				check("forecast value", hue.pen, hue.wash, 4.5);
 				check("forecast caption", INK_2, hue.wash, 4.5);
 			}
+			check("setup note on its sticker", INK_3, GRAPE.wash, 4.5);
 
 			let surfaces = [
 				("paper", PAPER),

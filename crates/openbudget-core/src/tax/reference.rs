@@ -108,6 +108,20 @@ pub fn reference(code: &str) -> Option<&'static CountryReference> {
 	REFERENCES.get(&code.to_ascii_uppercase())
 }
 
+/// The English name of a country, for words a person reads; the code itself
+/// for one nobody has researched.
+pub fn country_name(code: &str) -> String {
+	let code = code.to_ascii_uppercase();
+	match code.as_str() {
+		// The research covers every country but the ones with a rule pack.
+		"DE" => "Germany".to_owned(),
+		"GB" => "United Kingdom".to_owned(),
+		"NG" => "Nigeria".to_owned(),
+		"US" => "United States".to_owned(),
+		_ => REFERENCES.get(&code).map_or(code, |found| found.name.clone()),
+	}
+}
+
 /// Every country the research covers, by code.
 pub fn references() -> &'static BTreeMap<String, CountryReference> {
 	&REFERENCES
@@ -118,6 +132,17 @@ mod tests {
 	use super::*;
 	use crate::tax::countries::COUNTRIES;
 	use crate::tax::model::TaxJurisdiction;
+
+	#[test]
+	fn every_country_reads_by_its_name() {
+		for country in COUNTRIES {
+			let name = country_name(&country.code.to_lowercase());
+			assert!(name.len() > 2, "{} reads as {name}", country.code);
+		}
+		assert_eq!(country_name("GB"), "United Kingdom");
+		assert_eq!(country_name("ke"), "Kenya");
+		assert_eq!(country_name("zz"), "ZZ");
+	}
 
 	#[test]
 	fn every_country_without_a_pack_has_reference_material_and_no_other_does() {

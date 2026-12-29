@@ -10,6 +10,7 @@ mod tests;
 mod worth;
 
 pub(crate) use fx::backfill as request_rate_backfill;
+pub(super) use plan::MonthFigures;
 pub(super) use plan::single_month;
 pub(super) use worth::valuation as valuation_account;
 
@@ -214,20 +215,24 @@ pub(in crate::api) mod widgets {
 		Ok(rows)
 	}
 
-	/// One envelope's figures in each of `months`.
+	/// One envelope's figures in each of `months`, and its activity then from
+	/// before an account's opening balance.
 	pub(in crate::api) async fn envelope(
 		state: &BackendState,
 		entity: Id<Entity>,
 		envelope: Id<Envelope>,
 		months: &[i32],
-	) -> Result<Vec<EnvelopeMonthBalance>> {
+	) -> Result<Vec<(EnvelopeMonthBalance, i64)>> {
 		let facts = state.month_facts.reader();
 		let tx = state.db.begin_serializable().await?;
 		let key = envelope.to_string();
 		let mut out = Vec::with_capacity(months.len());
 		for month in months {
-			let (_, balances) = plan::single_month(&tx, &facts, entity, *month).await?;
-			out.push(balances.get(&key).copied().unwrap_or_default());
+			let figures = plan::single_month(&tx, &facts, entity, *month).await?;
+			out.push((
+				figures.balances.get(&key).copied().unwrap_or_default(),
+				figures.history.get(&key).copied().unwrap_or_default(),
+			));
 		}
 		reads::finish(tx).await?;
 		Ok(out)
@@ -252,10 +257,11 @@ pub(in crate::api) mod widgets {
 		Ok(paid.into_iter().chain(given.first().map(|a| a.month)).min())
 	}
 
-	/// The first month in which an account held anything.
+	/// The first month in which an account held anything, as net worth counts
+	/// it: from its opening balance, not from the history before that.
 	pub(in crate::api) async fn first_balance(state: &BackendState, entity: Id<Entity>) -> Result<Option<i32>> {
 		let first = Transaction::query()
-			.filter(|t| t.entity_id.eq(entity))
+			.filter(|t| t.entity_id.eq(entity) & t.kind.ne(openbudget_db::HISTORY.to_owned()))
 			.order_by(|t| t.date.asc())
 			.limit(1)
 			.all(&state.db)

@@ -36,6 +36,40 @@ signed rebuild still requires the current main release. Android dispatch remains
 The release pull request also reports [store signing readiness](signing-readiness.md), which
 checks that each enabled signing environment has its token before the release merges.
 
+## Command and app downloads
+
+After a successful release run, [`downloads`](../../.github/workflows/downloads.yml)
+authenticates the same commit with `release-gate.sh downloads`. It builds the `openbudget` command
+through [`cli-build`](../../.github/workflows/cli-build.yml) and the desktop apps through
+[`desktop`](../../.github/workflows/desktop.yml), which also installs, starts and removes each app
+on a second runner. Once every build has passed, one job attests the files and one attaches them with
+[`attach-downloads.sh`](../../scripts/attach-downloads.sh), so a release goes from no files to all of
+them. Only that last job can write to the release. The website's deployment does not wait for any of
+this.
+
+`attach-downloads.sh` holds the full list of files. A missing or extra file, or one that differs from
+its checksum, stops the run. A release build restores nothing from a cache.
+
+A pull request that changes the desktop apps or the packaging runs the same builds and the same check of the whole set,
+with no secret, and attaches nothing.
+
+The `release` run also deploys the website. When only that deployment fails, the release is published but
+the run is not successful, so `downloads` builds nothing and the release has no files:
+
+1. Fix the cause and rerun the failed job of the `release` run. Once the run passes, `downloads` starts by
+   itself.
+2. If the run cannot pass, do not wait for the website. Run `downloads` on `main` with the release's tag:
+   `gh workflow run downloads.yml --ref main --field tag=v<version>`.
+
+Rerun the failed jobs after a transient failure. The upload continues with the files that are missing
+and stops if an attached file differs, so a fresh build cannot replace one people may already have.
+To build an existing release, run the workflow on `main` with its tag. Releases from before these
+scripts are refused. If releases are made immutable in the repository settings, files can no longer be
+added after publication and this workflow has to run before it.
+
+The attestation names the workflow's own commit on `main`, which can be newer than the release.
+The commit that was built is in the run's title or its preflight job.
+
 ## Approved store plans
 
 **Keep review disabled until onboarding is complete.** Each destination needs a

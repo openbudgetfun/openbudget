@@ -49,6 +49,23 @@ jobs:
           fi
           echo "✅ Zero Serverpod code or dependencies found."
 
+      - name: refuse the domain that is not ours
+        run: |
+          # OpenBudget's only web address is openbudget.fun. The same name under
+          # .app is not ours, so nothing may link to it, call it or trust it. The package id com.openbudget.app is not an address, and
+          # release history keeps what it said. Nor is the Mac app's own folder, when
+          # it is spelled exactly so and stands in a path: after a single slash, or
+          # before /Contents/.
+          if git grep -niIP '(?<!\bcom\.)(?!(?<=[^/]/)(?-i:OpenBudget\.app)\b)(?!(?<!//)(?-i:OpenBudget\.app)/Contents/)\bopenbudget\.app\b' -- \
+            ':(top,exclude,literal)CHANGELOG.md' \
+            ':(top,exclude,literal)WHATS_NEW.md' \
+            ':(top,exclude)docs/release-notes' \
+            ':(top,exclude).monochange/releases'; then
+            echo "::error title=Not our domain::Use https://openbudget.fun."
+            exit 1
+          fi
+          echo "✅ Nothing points at the domain that is not ours."
+
   secrets-scan:
     name: Secrets Detection
     runs-on: ubuntu-24.04
@@ -292,6 +309,8 @@ jobs:
             -p openbudget-api \
             -p openbudget-core \
             -p openbudget-db \
+            -p openbudget-desktop-host \
+            -p openbudget-terminal-setup \
             -p openbudget_kit_shared \
             -p openbudget_kit_app
 
@@ -313,6 +332,9 @@ jobs:
             -p openbudget-intake \
             --features openbudget-intake/live-eval -- --include-ignored
           ./target/debug/intake-eval --validate
+
+      - name: test the command line against the backend
+        run: cargo test --locked -p openbudget-cli
 
       - name: rehearse native history recovery on disposable PostgreSQL
         run: |

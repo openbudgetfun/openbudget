@@ -531,6 +531,10 @@ pub(crate) fn money_marker_unticked(
 	marker_with(state, figure, size, icon_size, seed, false)
 }
 
+/// What a [`money_marker`] adds to its figure in rem, in a table row's sizes:
+/// the highlighter's padding, the figure's own, the mark and the gap after it.
+pub(crate) const MARKER_SPACE: f32 = 0.75 + 0.5 + 0.875 + 0.25;
+
 fn marker_with(
 	state: MoneyState,
 	figure: &str,
@@ -829,7 +833,7 @@ fn hero_in(
 	View()
 		.class("w-full gap-5 py-2")
 		.class(width)
-		.child(crate::components::sketch::sticker(hue, 79, content))
+		.child(crate::components::sketch::long_sticker(hue, 79, content))
 		.children((!previews.is_empty()).then(|| self::previews(hue, previews)))
 }
 

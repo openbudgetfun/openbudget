@@ -87,6 +87,7 @@ async fn budget(state: &BackendState, user: Id<AuthAccount>) -> Id<Entity> {
 		linked_personal_entity_id: None,
 		sort_order: 0,
 		archived_at: None,
+		tax_country_known: true,
 	}
 	.insert(&state.db)
 	.await
@@ -100,6 +101,16 @@ impl Book {
 	}
 
 	async fn in_db(db: openbudget_db::Db, env: &'static str) -> Self {
+		Self::with_countries(db, env, None).await
+	}
+
+	/// A book whose server lists `countries` in `PLAID_COUNTRY_CODES`, or
+	/// leaves it unset for `None`.
+	async fn with_countries(
+		db: openbudget_db::Db,
+		env: &'static str,
+		countries: Option<&'static str>,
+	) -> Self {
 		let state = BackendState::new_with_providers(
 			db,
 			"https://app.openbudget.test",
@@ -112,6 +123,7 @@ impl Book {
 						"PLAID_SECRET" => "test-secret",
 						"PLAID_TOKEN_ENCRYPTION_KEY" if !env.is_empty() => KEY,
 						"PLAID_ENV" => env,
+						"PLAID_COUNTRY_CODES" => countries?,
 						_ => return None,
 					}
 					.into(),
@@ -151,6 +163,11 @@ impl Book {
 		if args.get("entityId").is_none() {
 			args["entityId"] = json!(self.id.to_string())
 		}
+		self.send(method, args).await
+	}
+
+	/// `args` exactly as given, without the budget `call` fills in.
+	async fn send(&self, method: &str, args: Value) -> Result<Value, ApiError> {
 		let response = handle(
 			&self.state,
 			self.user,
@@ -360,6 +377,173 @@ async fn hosted_return_is_bound_to_user_and_budget_and_exchanges_the_result() {
 	assert_eq!(calls[2].1["public_token"], "public-result");
 }
 
+/// The address `createLinkToken` asked Plaid to return to, given `args`.
+async fn redirect_for(b: &Book, args: Value) -> String {
+	b.fake.queue(
+		"/link/token/create",
+		json!({"link_token":"private-link","hosted_link_url":"https://secure.plaid.com/link/test"}),
+	);
+	b.call("createLinkToken", args).await.unwrap();
+	let calls = b.fake.calls.lock().unwrap();
+	calls.last().unwrap().1["hosted_link"]["completion_redirect_uri"]
+		.as_str()
+		.unwrap()
+		.to_owned()
+}
+
+#[tokio::test]
+async fn hosted_link_returns_to_accounts_unless_setup_asks() {
+	let b = Book::new("sandbox").await;
+	let accounts = format!(
+		"https://app.openbudget.test/budgets/{}/accounts?sheet=bank-return",
+		b.id
+	);
+	for args in [
+		json!({}),
+		json!({"returnTo":null}),
+		json!({"returnTo":"accounts"}),
+	] {
+		assert_eq!(redirect_for(&b, args.clone()).await, accounts, "{args}");
+	}
+	assert_eq!(
+		redirect_for(&b, json!({"returnTo":"setup"})).await,
+		"https://app.openbudget.test/entities/create?step=money&bank=return"
+	);
+}
+
+#[tokio::test]
+async fn hosted_link_refuses_any_other_return_before_plaid() {
+	let b = Book::new("sandbox").await;
+	for back in [
+		json!("Setup"),
+		json!("budgets"),
+		json!(""),
+		json!(" setup"),
+		json!("https://evil.example/steal"),
+		json!("/entities/create?step=money"),
+		json!(1),
+		json!(true),
+		json!({"to":"setup"}),
+		json!(["setup"]),
+	] {
+		let err = b
+			.call("createLinkToken", json!({"returnTo":back}))
+			.await
+			.unwrap_err();
+		assert_eq!(err.code, "ValidationException", "{back}");
+		assert_eq!(err.message, "returnTo must be accounts or setup.");
+	}
+	assert!(b.fake.calls.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn configured_answers_without_a_budget_and_by_country() {
+	let db = openbudget_db::open_in_memory().await.unwrap();
+	let b = Book::with_countries(db, "sandbox", Some("US, gb")).await;
+	for args in [
+		json!({}),
+		json!({"entityId":null,"countryCode":null}),
+	] {
+		assert_eq!(b.send("configured", args).await.unwrap(), json!(true));
+	}
+	for (code, offered) in [
+		("GB", true),
+		("gb", true),
+		("US", true),
+		("NG", false),
+		("DE", false),
+	] {
+		assert_eq!(
+			b.send("configured", json!({"countryCode":code}))
+				.await
+				.unwrap(),
+			json!(offered),
+			"{code}"
+		);
+	}
+	for code in [json!("GBR"), json!("G"), json!("G1"), json!(""), json!(44)] {
+		assert_eq!(
+			b.send("configured", json!({"countryCode":code}))
+				.await
+				.unwrap_err()
+				.code,
+			"ValidationException",
+			"{code}"
+		);
+	}
+
+	// The country list defaults to the United States.
+	let unlisted = Book::new("sandbox").await;
+	for (code, offered) in [("US", true), ("GB", false)] {
+		assert_eq!(
+			unlisted
+				.send("configured", json!({"countryCode":code}))
+				.await
+				.unwrap(),
+			json!(offered),
+			"{code}"
+		);
+	}
+
+	// Without the settings linking needs, no country is offered.
+	let off = Book::new("").await;
+	for args in [json!({}), json!({"countryCode":"US"})] {
+		assert_eq!(off.send("configured", args).await.unwrap(), json!(false));
+	}
+	assert!(b.fake.calls.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn configured_for_a_budget_keeps_its_access_check() {
+	let db = openbudget_db::open_in_memory().await.unwrap();
+	let mut b = Book::with_countries(db, "sandbox", Some("US")).await;
+	assert_eq!(b.call("configured", json!({})).await.unwrap(), json!(true));
+	assert_eq!(
+		b.call("configured", json!({"countryCode":"GB"}))
+			.await
+			.unwrap(),
+		json!(false)
+	);
+	for id in ["", "not-a-budget"] {
+		assert_eq!(
+			b.send("configured", json!({"entityId":id}))
+				.await
+				.unwrap_err()
+				.code,
+			"ValidationException",
+			"{id:?}"
+		);
+	}
+
+	// Someone else cannot ask about this budget, with or without a country.
+	b.user = owner(&b.state).await;
+	for args in [json!({}), json!({"countryCode":"US"})] {
+		assert_eq!(
+			b.call("configured", args).await.unwrap_err().code,
+			"ForbiddenException"
+		);
+	}
+	assert_eq!(
+		b.send("configured", json!({"countryCode":"US"}))
+			.await
+			.unwrap(),
+		json!(true)
+	);
+
+	// Nobody signed in is refused before the arguments are read.
+	for body in [&br#"{"countryCode":"US"}"#[..], b"{}"] {
+		let err = dispatch(
+			&b.state,
+			"configured",
+			&HeaderMap::new(),
+			&Bytes::copy_from_slice(body),
+		)
+		.await
+		.unwrap_err();
+		assert_eq!(err.code, "AuthenticationRequiredException");
+	}
+}
+
 fn movement(id: &str, amount: &str) -> Value {
 	json!({"account_id":"a","transaction_id":id,"date":"2025-01-05","amount":amount,"iso_currency_code":"GBP","merchant_name":" Shop ","name":"Groceries"})
 }
@@ -406,8 +590,18 @@ async fn sandbox_sync_and_disconnect_preserve_history_and_cursor_boundaries() {
 	assert_eq!(Transaction::query().all(db).await.unwrap().len(), 4);
 	let account =
 		|id: &str| Account::query().filter(|a| a.plaid_account_id.eq(Some(id.to_owned())));
-	assert_eq!(account("a").one(db).await.unwrap().balance_minor, 9000);
-	assert_eq!(account("b").one(db).await.unwrap().balance_minor, -1123);
+	// Both are from long before the link, so what the bank says is held
+	// already includes them.
+	assert_eq!(account("a").one(db).await.unwrap().balance_minor, 9123);
+	assert_eq!(account("b").one(db).await.unwrap().balance_minor, -1000);
+	assert_eq!(
+		Transaction::query()
+			.filter(|t| t.kind.eq(openbudget_db::HISTORY.to_owned()))
+			.count(db)
+			.await
+			.unwrap(),
+		2
+	);
 	b.fake.accounts();
 	b.fake.queue("/transactions/sync", Value::Null);
 	assert!(b.call("syncConnection", args.clone()).await.is_err());
@@ -425,7 +619,7 @@ async fn sandbox_sync_and_disconnect_preserve_history_and_cursor_boundaries() {
 	edited.payee_id = None;
 	edited.save(db).await.unwrap();
 	b.fake.accounts();
-	b.fake.queue("/transactions/sync",json!({"added":[movement("inflow","-2")],"modified":[movement("posted","2.23")],"removed":[{"transaction_id":"posted"}],"has_more":false,"next_cursor":"third"}));
+	b.fake.queue("/transactions/sync",json!({"added":[movement("inflow","-2")],"modified":[movement("posted","2.23")],"has_more":false,"next_cursor":"third"}));
 	let synced = b.call("syncConnection", args.clone()).await.unwrap();
 	assert!(synced["lastSyncError"].is_null());
 	assert_eq!(
@@ -434,20 +628,26 @@ async fn sandbox_sync_and_disconnect_preserve_history_and_cursor_boundaries() {
 	);
 	let a = account("a").one(db).await.unwrap();
 	assert_eq!(a.reported_balance_minor, Some(9123));
-	assert_eq!(a.balance_minor, 9200);
-	let unchanged = Transaction::query()
-		.filter(|t| t.account_id.eq(a.id) & t.external_id.eq(Some("posted".to_owned())))
-		.one(db)
-		.await
-		.unwrap();
-	assert_eq!(unchanged.amount_minor, -123);
-	assert_eq!(unchanged.revision, 0);
-	assert_eq!(unchanged.description, "User label");
-	assert!(unchanged.payee_id.is_none());
+	assert_eq!(a.balance_minor, 9123);
+	// The bank's new amount reaches the row; the person's label stays.
+	let posted = || {
+		Transaction::query()
+			.filter(|t| t.account_id.eq(a.id) & t.external_id.eq(Some("posted".to_owned())))
+	};
+	let changed = posted().one(db).await.unwrap();
+	assert_eq!(changed.id, edited.id);
+	assert_eq!(changed.amount_minor, -223);
+	assert_eq!(changed.revision, 0);
+	assert_eq!(changed.description, "User label");
+	assert!(changed.payee_id.is_none());
 	let valuations = AccountValuation::query().all(db).await.unwrap();
 	assert_eq!(valuations.len(), 1);
 	assert_eq!(valuations[0].value_minor, 2001);
 	assert_eq!(valuations[0].source, "plaid");
+	b.fake.accounts();
+	b.fake.queue("/transactions/sync",json!({"added":[],"removed":[{"transaction_id":"posted"}],"has_more":false,"next_cursor":"fourth"}));
+	b.call("syncConnection", args.clone()).await.unwrap();
+	assert_eq!(posted().one(db).await.unwrap().amount_minor, 0);
 	b.fake.queue("/item/remove", Value::Null);
 	b.call("removeConnection", args).await.unwrap();
 	assert_eq!(
@@ -464,6 +664,132 @@ async fn sandbox_sync_and_disconnect_preserve_history_and_cursor_boundaries() {
 			.plaid_connection_id
 			.is_none()
 	);
+}
+
+/// Linking for an account the person already has: the bank account that
+/// suits it updates it, and the others wait for the person.
+#[tokio::test]
+async fn a_link_can_update_an_account_the_person_already_has() {
+	let b = Book::new("sandbox").await;
+	let db = &b.state.db;
+	let mut typed = openbudget_db::NewAccount {
+		entity_id: b.id,
+		name: "Mine".into(),
+		kind: "checking".into(),
+		currency_code: "GBP".into(),
+		balance_source: "transactions".into(),
+		balance_minor: 0,
+		on_budget: true,
+		institution_id: None,
+		plaid_connection_id: None,
+		plaid_account_id: None,
+		reported_balance_minor: None,
+		reported_balance_at: None,
+		ledger_account_id: None,
+		reconciled_through_date: None,
+		note: None,
+		sort_order: 0,
+		closed_at: None,
+	}
+	.insert(db)
+	.await
+	.unwrap();
+	let elsewhere = budget(&b.state, b.user).await;
+	let args = json!({"publicToken": "public", "accountId": typed.id.to_string()});
+	let wrong = json!({"publicToken": "public", "accountId": typed.id.to_string(), "entityId": elsewhere.to_string()});
+	assert_eq!(
+		b.call("exchangePublicToken", wrong).await.unwrap_err().code,
+		"NotFoundException"
+	);
+	assert!(
+		b.fake.calls.lock().unwrap().is_empty(),
+		"Plaid is not asked"
+	);
+	b.fake.exchange();
+	b.fake.accounts();
+	b.fake.queue(
+		"/institutions/get_by_id",
+		json!({"institution":{"name":"Example Bank"}}),
+	);
+	let mut categorised = movement("posted", "1.23");
+	categorised["personal_finance_category"] =
+		json!({"primary": "FOOD_AND_DRINK", "detailed": "x"});
+	b.fake.queue(
+		"/transactions/sync",
+		json!({"added":[categorised],"has_more":false,"next_cursor":"first"}),
+	);
+	b.call("exchangePublicToken", args).await.unwrap();
+	assert_eq!(
+		Account::query().count(db).await.unwrap(),
+		1,
+		"no account is made"
+	);
+	typed = Account::query().one(db).await.unwrap();
+	assert_eq!(typed.plaid_account_id.as_deref(), Some("a"));
+	assert_eq!(typed.balance_minor, 9123);
+	assert_eq!(typed.name, "Mine");
+	let feeds = openbudget_db::BankFeed::query()
+		.order_by(|f| f.external_id.asc())
+		.all(db)
+		.await
+		.unwrap();
+	let states: Vec<_> = feeds
+		.iter()
+		.map(|f| (f.external_id.as_str(), f.state.as_str()))
+		.collect();
+	assert_eq!(states, [("a", "linked"), ("b", "choose"), ("c", "choose")]);
+	let entry = openbudget_db::BankEntry::query().one(db).await.unwrap();
+	assert_eq!(entry.category.as_deref(), Some("FOOD_AND_DRINK"));
+
+	// Ending the link keeps the account and lets the rest go.
+	b.fake.queue("/item/remove", json!({}));
+	let id = b.rows().await[0].id.to_string();
+	b.call("removeConnection", json!({"connectionId": id}))
+		.await
+		.unwrap();
+	let feeds = openbudget_db::BankFeed::query().all(db).await.unwrap();
+	assert_eq!(feeds.len(), 1);
+	assert_eq!(
+		(feeds[0].connection_id, feeds[0].account_id),
+		(None, Some(typed.id))
+	);
+	assert_eq!(Account::query().one(db).await.unwrap().balance_minor, 9123);
+}
+
+/// Accounts linked before bank feeds were kept carry on: nothing is added
+/// twice, and later changes reach the rows the old link made.
+#[tokio::test]
+async fn an_account_linked_before_bank_feeds_carries_on() {
+	let b = Book::new("sandbox").await;
+	let db = &b.state.db;
+	b.fake.exchange();
+	let accounts = json!({"accounts":[{"account_id":"a","name":"Everyday","type":"depository"}]});
+	b.fake.queue("/accounts/get", accounts.clone());
+	b.fake.queue(
+		"/transactions/sync",
+		json!({"added":[movement("posted","1.23")],"has_more":false,"next_cursor":"first"}),
+	);
+	let link = b
+		.call("exchangePublicToken", json!({"publicToken":"public"}))
+		.await
+		.unwrap();
+	// As the earlier release left it.
+	openbudget_db::BankFeed::query().delete(db).await.unwrap();
+	assert_eq!(
+		openbudget_db::BankEntry::query().count(db).await.unwrap(),
+		0
+	);
+	b.fake.queue("/accounts/get", accounts);
+	b.fake.queue(
+		"/transactions/sync",
+		json!({"added":[movement("posted","1.23"),movement("next","2")],"modified":[movement("posted","1.50")],"has_more":false,"next_cursor":"second"}),
+	);
+	b.call("syncConnection", json!({"connectionId":link["id"]}))
+		.await
+		.unwrap();
+	let account = Account::query().one(db).await.unwrap();
+	assert_eq!(account.balance_minor, -350);
+	assert_eq!(Transaction::query().count(db).await.unwrap(), 2);
 }
 
 async fn linked_book() -> Book {

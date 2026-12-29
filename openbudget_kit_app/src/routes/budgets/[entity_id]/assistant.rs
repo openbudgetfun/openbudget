@@ -22,7 +22,6 @@ use crate::remember_keyed;
 use crate::services::live;
 use crate::services::live::Area;
 use crate::services::live::Update as LiveUpdate;
-use leptoskit::reactive::Memo;
 use leptoskit::reactive::batch;
 use leptoskit_router::Route;
 use leptoskit_skribble::ink::tone_class;
@@ -117,6 +116,7 @@ fn empty_arc_slice<T>() -> Arc<[T]> {
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct EntityMeta {
 	currency: String,
+	/// The main tax country; empty until someone has said.
 	country: String,
 }
 
@@ -544,7 +544,7 @@ fn refresh(page: Guide) {
 		let entity_info = entities
 			.ok()
 			.and_then(|items| items.into_iter().find(|e| e.id.as_deref() == Some(&entity)))
-			.map(|e| (e.base_currency_code, e.country_code));
+			.map(|e| (e.base_currency_code, e.tax_country_code.unwrap_or_default()));
 		let loaded = batch(|| {
 			let Some((currency, country)) = entity_info else {
 				page.entity_meta.try_set(None);
@@ -2620,15 +2620,6 @@ fn stream(
 	view
 }
 
-/// How many lines `text` takes in the message box on a phone, up to the most
-/// it shows at once.
-fn lines(text: &str) -> usize {
-	text.split('\n')
-		.map(|line| line.chars().count().div_ceil(24).max(1))
-		.sum::<usize>()
-		.min(3)
-}
-
 fn composer(page: &Guide, focus: FocusRequest) -> Element {
 	let has_currency = page.entity_meta.with(Option::is_some);
 	let (busy, asking) = page.turn.with(|t| (t.busy, t.asking));
@@ -2640,10 +2631,6 @@ fn composer(page: &Guide, focus: FocusRequest) -> Element {
 	let send_page = page.clone();
 	let refresh_page = page.clone();
 	let draft = page.draft;
-	// The box grows with what is typed, and is drawn again only when it does.
-	let rows = remember_keyed(&(&page.entity, "rows"), || Memo::new(move |_| draft.with(|text| lines(text))))
-		.get_untracked()
-		.get();
 	let blocked = if !has_currency {
 		Some("Conversations have not loaded yet.")
 	} else if asking {
@@ -2680,14 +2667,10 @@ fn composer(page: &Guide, focus: FocusRequest) -> Element {
 								TextArea()
 									.aria_label("Message Money Guide")
 									.placeholder("Ask about your money…")
+									// No height, so the field is as tall as its text,
+									// then scrolls. On the web, `budget_chrome_css`
+									// is what sizes it.
 									.class(concat!("min-h-11 max-h-28 py-2.5 font-[var(--body)]", "!"))
-									// Words put here for the person are read before
-									// they are sent, so all of them show.
-									.class(match rows {
-										1 => "h-11",
-										2 => "h-[4.25rem] min-[600px]:h-11",
-										_ => "h-28 min-[900px]:h-[4.25rem]",
-									})
 									.bind_value(move || draft.get())
 									.focus_on(focus)
 									.on_change(move |value| type_page.draft.set(value.to_owned()))

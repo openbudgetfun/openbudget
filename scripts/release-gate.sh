@@ -7,14 +7,14 @@ die() {
 	exit 1
 }
 
-mode="${1:?expected publish, ios, macos, android or internal}"
+mode="${1:?expected publish, ios, macos, android, internal or downloads}"
 repo=openbudgetfun/openbudget
 [[ $GITHUB_REPOSITORY == "$repo" && $GITHUB_REF == refs/heads/main ]] || die "expected OpenBudget main"
 case "$mode:$GITHUB_EVENT_NAME" in
-publish:push | publish:workflow_dispatch | ios:workflow_dispatch)
+publish:push | publish:workflow_dispatch | ios:workflow_dispatch | downloads:workflow_dispatch)
 	sha="$GITHUB_SHA"
 	;;
-ios:workflow_run | macos:workflow_run | android:workflow_run | internal:workflow_run)
+ios:workflow_run | macos:workflow_run | android:workflow_run | internal:workflow_run | downloads:workflow_run)
 	sha="$(jq -er --arg repo "$repo" '
 		select(.action == "completed" and .repository.full_name == $repo)
 		| .workflow_run
@@ -44,10 +44,20 @@ if [[ $mode == publish && ${RECOVER_1_0_0:-} == true ]]; then
 	git switch --detach "$sha"
 fi
 
+# A manual build of the downloads names an existing release. As above, current
+# main's script checks the original commit.
+if [[ $mode == downloads && $GITHUB_EVENT_NAME == workflow_dispatch ]]; then
+	[[ ${RELEASE_TAG:-} =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "expected a release tag such as v1.3.0"
+	sha="$(git rev-parse --verify --quiet "refs/tags/$RELEASE_TAG^{commit}")" || die "no tag $RELEASE_TAG"
+	git rev-list --first-parent "$main" | grep -Fx "$sha" >/dev/null || die "not a main release"
+	git switch --quiet --detach "$sha"
+	[[ -n $(git diff --name-only HEAD^1 HEAD -- .monochange/releases) ]] || die "$RELEASE_TAG is not a release"
+fi
+
 # A normal push inherits old records. Only a single newly added record can
 # authorize a release, never a marker in a commit message or an ancestor.
 record="$(git diff --no-renames --name-only HEAD^1 HEAD -- .monochange/releases)"
-if [[ -z $record && ($mode == publish || $mode == macos || $mode == internal) ]]; then
+if [[ -z $record && ($mode == publish || $mode == macos || $mode == internal || $mode == downloads) ]]; then
 	message="$(git log -1 --format=%B)"
 	[[ $message != *'<!-- monochange:release-record:start -->'* ]] || die "marker without release record"
 	echo 'is_release_commit=false' >>"$GITHUB_OUTPUT"
@@ -164,6 +174,12 @@ if [[ $mode == publish ]]; then
 	printf 'is_release_commit=true\npublished=true\nsha=%s\n' "$sha" >>"$GITHUB_OUTPUT"
 fi
 printf 'Verified %s build %s at %s.\n' "$tag" "$build" "$sha"
+
+if [[ $mode == downloads ]]; then
+	[[ -f tools/desktop/archive.sh ]] || die "$tag came before the downloads"
+	printf 'is_release_commit=true\nsha=%s\nversion=%s\n' "$sha" "$version" >>"$GITHUB_OUTPUT"
+	exit 0
+fi
 
 # These destinations use private durable reservations for retries.
 if [[ $mode == macos || $mode == internal ]]; then

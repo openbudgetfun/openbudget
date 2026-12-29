@@ -42,6 +42,21 @@ impl Client {
 		)
 		.await
 	}
+	/// Whether bank linking covers `country_code`, asked before a budget
+	/// exists, as budget setup does.
+	pub async fn plaid_configured_for_country(
+		&self,
+		token: &str,
+		country_code: &str,
+	) -> Result<bool, Error> {
+		self.call(
+			"plaid",
+			"configured",
+			&json!({"countryCode":country_code}),
+			Some(token),
+		)
+		.await
+	}
 	pub async fn plaid_create_link_token(
 		&self,
 		token: &str,
@@ -51,6 +66,21 @@ impl Client {
 			"plaid",
 			"createLinkToken",
 			&json!({"entityId":entity_id}),
+			Some(token),
+		)
+		.await
+	}
+	/// A Hosted Link that comes back to budget setup's money step rather
+	/// than the budget's Accounts page.
+	pub async fn plaid_create_setup_link_token(
+		&self,
+		token: &str,
+		entity_id: &str,
+	) -> Result<HostedLink, Error> {
+		self.call(
+			"plaid",
+			"createLinkToken",
+			&json!({"entityId":entity_id,"returnTo":"setup"}),
 			Some(token),
 		)
 		.await
@@ -65,6 +95,24 @@ impl Client {
 			"plaid",
 			"completeLink",
 			&json!({"entityId":entity_id,"continuation":continuation}),
+			Some(token),
+		)
+		.await
+	}
+	/// As [`Client::plaid_complete_link`], for an account the person already
+	/// has. The one bank account that suits it updates it, and the others
+	/// wait in [`Client::bank_feeds`] for the person to choose.
+	pub async fn plaid_complete_link_to(
+		&self,
+		token: &str,
+		entity_id: &str,
+		continuation: &str,
+		account_id: &str,
+	) -> Result<PlaidConnection, Error> {
+		self.call(
+			"plaid",
+			"completeLink",
+			&json!({"entityId":entity_id,"continuation":continuation,"accountId":account_id}),
 			Some(token),
 		)
 		.await

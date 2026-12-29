@@ -9,6 +9,7 @@ use std::collections::HashMap;
 use std::collections::HashSet;
 use std::sync::LazyLock;
 
+use openbudget_db::HISTORY;
 use openbudget_db::Payee;
 use openbudget_db::Read;
 use regex::Regex;
@@ -503,7 +504,11 @@ async fn suggestions(
 	};
 	let candidates = Transaction::query()
 		.filter(|t| {
-			t.entity_id.eq(eid) & t.date.gte(from) & t.date.lte(to) & t.kind.eq("standard".to_owned())
+			t.entity_id.eq(eid)
+				& t.date.gte(from)
+				& t.date.lte(to)
+				& t.kind
+					.in_list(vec!["standard".to_owned(), HISTORY.to_owned()])
 		})
 		.order_by(|t| t.date.desc())
 		.order_by(|t| t.id.desc())
