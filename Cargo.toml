@@ -9,6 +9,7 @@ resolver = "2"
 members = [
   "android",
   "crates/agent-views",
+  "crates/cli",
   "crates/desktop-host",
   "crates/gemma",
   "crates/intake",
