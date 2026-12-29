@@ -9,7 +9,9 @@
 //! create whose reply was lost may still have happened: anything found by
 //! name is adopted instead of being made twice.
 
+pub(crate) mod bank;
 pub(crate) mod location;
+pub(crate) mod trip;
 use openbudget_messages::Messages;
 use openbudget_messages::En;
 use openbudget_money::parse_money_input;
@@ -340,6 +342,9 @@ pub(crate) struct SetupDraft {
 	pub(crate) groups: Vec<GroupDraft>,
 	/// Whether the person has no budget yet: the first run.
 	pub(crate) first_run: bool,
+	/// The banks linked on the money step, with the accounts each brought
+	/// in. Any at all stand in for the account typed by hand.
+	pub(crate) banks: Vec<bank::LinkedBank>,
 	pub(crate) progress: Progress,
 }
 
@@ -372,6 +377,7 @@ impl SetupDraft {
 			starter,
 			groups: starter.groups(sketch),
 			first_run: true,
+			banks: Vec::new(),
 			progress: Progress::default(),
 		}
 	}
@@ -439,7 +445,7 @@ impl SetupDraft {
 
 	/// The first problem with the money step.
 	pub(crate) fn money_problem(&self) -> Option<(Field, &'static str)> {
-		if self.skip_account {
+		if self.skip_account || !self.banks.is_empty() {
 			return None;
 		}
 		if self.account_name.trim().is_empty() {
@@ -451,6 +457,12 @@ impl SetupDraft {
 		self.balance_minor()
 			.err()
 			.map(|problem| (Field::Balance, problem))
+	}
+
+	/// Whether the budget is made, or may be: it was asked for and the reply
+	/// was lost. Its answers are then fixed, so it is found and not made twice.
+	pub(crate) fn budget_fixed(&self) -> bool {
+		self.progress.entity_id.is_some() || self.progress.failed == Some((Create::Budget, true))
 	}
 
 	/// The categories that will be created, by group.
@@ -511,7 +523,7 @@ impl SetupDraft {
 		if progress.entity_id.is_none() {
 			pending.push(Create::Budget);
 		}
-		if !self.skip_account && !progress.account {
+		if !self.skip_account && self.banks.is_empty() && !progress.account {
 			pending.push(Create::Account);
 		}
 		for (group, _, categories) in self.kept() {
@@ -629,6 +641,8 @@ pub(crate) struct SetupMemory {
 	pub(crate) sketch: ArcRwSignal<Option<SketchPlay>>,
 	/// Whether the setup calls are running.
 	pub(crate) running: ArcRwSignal<bool>,
+	/// Where linking a bank on the money step stands.
+	link: ArcRwSignal<bank::Linking>,
 }
 
 impl SetupMemory {
@@ -644,13 +658,34 @@ impl SetupMemory {
 		self.draft.set(Some(draft));
 	}
 
-	/// Changes the answers; nothing changes once creating has started.
+	/// Takes back the answers kept for a trip to the bank's page, unless
+	/// this session already holds some.
+	pub(crate) fn resume(&self, session: &Session) {
+		if self.draft_untracked().is_none()
+			&& let Some(draft) = trip::take(session)
+		{
+			self.start(draft);
+		}
+	}
+
+	/// Changes the answers; nothing changes once creating has started, and
+	/// the budget's own answers stay as it was made from them.
 	pub(crate) fn edit(&self, change: impl FnOnce(&mut SetupDraft)) {
+		let making = self.is_linking();
 		self.draft.update(|draft| {
 			if let Some(draft) = draft.as_mut()
 				&& !draft.progress.started
 			{
+				let made = (making || draft.budget_fixed()).then(|| draft.clone());
 				change(draft);
+				if let Some(made) = made {
+					draft.name = made.name;
+					draft.kind = made.kind;
+					draft.currency = made.currency;
+					draft.country = made.country;
+					draft.zone = made.zone;
+					draft.year_end = made.year_end;
+				}
 			}
 		});
 	}
@@ -667,18 +702,34 @@ impl SetupMemory {
 	pub(crate) fn clear(&self) {
 		self.draft.set(None);
 		self.running.set(false);
+		self.link.set(bank::Linking::default());
+		trip::forget();
 	}
 
-	/// Forgets a finished setup, keeping the sketch for the next one.
-	pub(crate) fn finish(&self) {
-		self.draft.set(None);
-		self.running.set(false);
+	/// Forgets a finished setup and any link it left unfinished, keeping the
+	/// sketch for the next one.
+	pub(crate) fn finish(&self, session: &Session) {
+		if let Some(entity) = self
+			.draft_untracked()
+			.and_then(|draft| draft.progress.entity_id)
+		{
+			crate::services::bank_link::persist(session, &entity, None);
+		}
+		self.clear();
 	}
 }
 
 impl crate::services::session::SessionSlot for SetupMemory {
 	fn on_sign_out(&self) {
 		self.clear();
+	}
+
+	fn on_accept(&self, switched: bool, _reauthenticated: bool) {
+		if switched {
+			self.clear();
+		}
+		// A link the ended session left waiting never reports back.
+		self.link.update(bank::Linking::release);
 	}
 }
 
@@ -760,15 +811,7 @@ async fn run_pending(session: &Session, memory: &SetupMemory, generation: u64) -
 				});
 			}
 			Err(error) => {
-				let lost = matches!(
-					&error,
-					SessionError::Request(
-						Error::Transport
-							| Error::InvalidPayload
-							| Error::Server { status: 500.., .. }
-					)
-				);
-				memory.record(|progress| progress.failed = Some((create, lost)));
+				memory.record(|progress| progress.failed = Some((create, lost(&error))));
 				return match error {
 					SessionError::SignedOut => Outcome::SignedOut,
 					SessionError::Changed => Outcome::Abandoned,
@@ -783,6 +826,47 @@ async fn run_pending(session: &Session, memory: &SetupMemory, generation: u64) -
 	{
 		Some(entity_id) => Outcome::Done(entity_id),
 		None => Outcome::Abandoned,
+	}
+}
+
+/// Whether a request may have happened all the same: its reply was lost,
+/// rather than a refusal.
+fn lost(error: &SessionError) -> bool {
+	matches!(
+		error,
+		SessionError::Request(
+			Error::Transport | Error::InvalidPayload | Error::Server { status: 500.., .. }
+		)
+	)
+}
+
+/// Makes the budget ahead of the rest, for a bank to be linked to, and
+/// returns its ID. It is recorded as the sequence records it, so the
+/// sequence does not make another, and one made by a call whose reply was
+/// lost is adopted.
+async fn make_budget(session: &Session, memory: &SetupMemory) -> Result<String, SessionError> {
+	let draft = || memory.draft_untracked().ok_or(SessionError::Changed);
+	let mut answers = draft()?;
+	if answers.progress.failed == Some((Create::Budget, true)) {
+		adopt(session, memory, &answers).await?;
+		answers = draft()?;
+	}
+	if let Some(id) = answers.progress.entity_id {
+		return Ok(id);
+	}
+	match make(session, &answers, Create::Budget).await {
+		Ok(id) => {
+			let id = id.ok_or(Error::InvalidPayload)?;
+			memory.record(|progress| {
+				progress.entity_id = Some(id.clone());
+				progress.failed = None;
+			});
+			Ok(id)
+		}
+		Err(error) => {
+			memory.record(|progress| progress.failed = Some((Create::Budget, lost(&error))));
+			Err(error)
+		}
 	}
 }
 

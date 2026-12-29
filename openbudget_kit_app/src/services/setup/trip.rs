@@ -1,0 +1,461 @@
+//! Setup's answers, kept for the trip to the bank's page and back.
+//!
+//! On the web, Hosted Link replaces the page and setup's answers live only
+//! in memory. So just before leaving, setup writes them to this tab's
+//! session storage, bound to the account signed in, and takes them back
+//! once on return. They are never restored for another account, and they
+//! are cleared once read, when setup finishes and on sign-out. Anything
+//! unreadable is treated as absent. They hold what was typed and the ids
+//! setup made, never a token or the link's continuation.
+//!
+//! Native apps keep the answers in memory while the browser is open, so
+//! there is nothing to write.
+use openbudget_api::AccountKind;
+use openbudget_api::EntityKind;
+use serde_json::Value;
+use serde_json::json;
+
+use super::CategoryDraft;
+use super::Create;
+use super::GroupDraft;
+use super::Progress;
+use super::SetupDraft;
+use super::Starter;
+use super::bank::LinkedAccount;
+use super::bank::LinkedBank;
+use crate::services::session::Session;
+
+/// The storage key, and the shape written under it.
+const KEY: &str = "openbudget-setup-trip";
+const VERSION: i64 = 1;
+
+/// Writes `draft` for the trip, bound to the account signed in. False when
+/// it could not be kept, so the trip is not started.
+pub(crate) fn save(session: &Session, draft: &SetupDraft) -> bool {
+	let Some(user) = session.account_id() else {
+		return false;
+	};
+	let saved = json!({"version": VERSION, "user": user, "draft": encode(draft)});
+	write(Some(&saved.to_string()))
+}
+
+/// The answers written for `session`'s account before the trip, read once.
+/// Nothing while nobody is signed in; otherwise what was written is cleared
+/// whether or not it was this account's and whether or not it could be read.
+pub(crate) fn take(session: &Session) -> Option<SetupDraft> {
+	let user = session.account_id()?;
+	let saved = read()?;
+	forget();
+	let saved: Value = serde_json::from_str(&saved).ok()?;
+	if saved["version"].as_i64() != Some(VERSION) || saved["user"].as_str() != Some(user.as_str())
+	{
+		return None;
+	}
+	decode(&saved["draft"])
+}
+
+/// Clears what was written, as finishing setup and signing out do.
+pub(crate) fn forget() {
+	write(None);
+}
+
+#[cfg(all(not(test), target_arch = "wasm32", feature = "web"))]
+fn read() -> Option<String> {
+	crate::services::bank_link::storage()?
+		.get_item(KEY)
+		.ok()
+		.flatten()
+}
+
+#[cfg(all(not(test), target_arch = "wasm32", feature = "web"))]
+fn write(value: Option<&str>) -> bool {
+	let Some(store) = crate::services::bank_link::storage() else {
+		return false;
+	};
+	match value {
+		Some(value) => store.set_item(KEY, value),
+		None => store.remove_item(KEY),
+	}
+	.is_ok()
+}
+
+#[cfg(test)]
+thread_local! {
+	/// This test's stand-in for the tab's session storage, under [`KEY`].
+	pub(crate) static TEST_STORAGE: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+}
+
+#[cfg(test)]
+fn read() -> Option<String> {
+	TEST_STORAGE.with_borrow(Clone::clone)
+}
+
+#[cfg(test)]
+fn write(value: Option<&str>) -> bool {
+	TEST_STORAGE.set(value.map(str::to_owned));
+	true
+}
+
+#[cfg(not(any(test, all(target_arch = "wasm32", feature = "web"))))]
+fn read() -> Option<String> {
+	None
+}
+
+#[cfg(not(any(test, all(target_arch = "wasm32", feature = "web"))))]
+fn write(_value: Option<&str>) -> bool {
+	true
+}
+
+fn starter_word(starter: Starter) -> &'static str {
+	match starter {
+		Starter::Sketch => "sketch",
+		Starter::Household => "household",
+		Starter::Basics => "basics",
+		Starter::Business => "business",
+	}
+}
+
+fn starter(word: &str) -> Option<Starter> {
+	Some(match word {
+		"sketch" => Starter::Sketch,
+		"household" => Starter::Household,
+		"basics" => Starter::Basics,
+		"business" => Starter::Business,
+		_ => return None,
+	})
+}
+
+fn create_value(create: Create) -> Value {
+	match create {
+		Create::Budget => json!(["budget"]),
+		Create::Account => json!(["account"]),
+		Create::Group(group) => json!(["group", group]),
+		Create::Category(group, category) => json!(["category", group, category]),
+		Create::Target(group, category) => json!(["target", group, category]),
+	}
+}
+
+fn create(value: &Value) -> Option<Create> {
+	let parts = value.as_array()?;
+	let at = |index: usize| index_at(parts.get(index)?);
+	Some(match (parts.first()?.as_str()?, parts.len()) {
+		("budget", 1) => Create::Budget,
+		("account", 1) => Create::Account,
+		("group", 2) => Create::Group(at(1)?),
+		("category", 3) => Create::Category(at(1)?, at(2)?),
+		("target", 3) => Create::Target(at(1)?, at(2)?),
+		_ => return None,
+	})
+}
+
+fn encode(draft: &SetupDraft) -> Value {
+	let progress = &draft.progress;
+	json!({
+		"name": draft.name,
+		"kind": draft.kind,
+		"currency": draft.currency,
+		"country": draft.country,
+		"zone": draft.zone,
+		"yearEnd": draft.year_end,
+		"accountName": draft.account_name,
+		"accountKind": draft.account_kind,
+		"balance": draft.balance,
+		"skipAccount": draft.skip_account,
+		"starter": starter_word(draft.starter),
+		"groups": draft.groups.iter().map(|group| json!({
+			"name": group.name,
+			"categories": group.categories.iter().map(|category| json!({
+				"name": category.name,
+				"keep": category.keep,
+				"target": category.target,
+			})).collect::<Vec<_>>(),
+		})).collect::<Vec<_>>(),
+		"firstRun": draft.first_run,
+		"banks": draft.banks.iter().map(|bank| json!({
+			"connection": bank.connection,
+			"name": bank.name,
+			"accounts": bank.accounts.iter().map(|account| json!({
+				"id": account.id,
+				"name": account.name,
+				"currency": account.currency,
+				"balanceMinor": account.balance_minor,
+			})).collect::<Vec<_>>(),
+		})).collect::<Vec<_>>(),
+		"progress": {
+			"entityId": progress.entity_id,
+			"account": progress.account,
+			"groups": progress.groups.iter().map(|(group, id)| json!([group, id])).collect::<Vec<_>>(),
+			"categories": progress.categories.iter()
+				.map(|((group, category), id)| json!([group, category, id]))
+				.collect::<Vec<_>>(),
+			"goals": progress.goals.iter().map(|(group, category)| json!([group, category])).collect::<Vec<_>>(),
+			"knownEntities": progress.known_entities,
+			"started": progress.started,
+			"failed": progress.failed.map(|(create, lost)| json!([create_value(create), lost])),
+		},
+	})
+}
+
+fn text(value: &Value, name: &str) -> Option<String> {
+	value.get(name)?.as_str().map(str::to_owned)
+}
+
+fn flag(value: &Value, name: &str) -> Option<bool> {
+	value.get(name)?.as_bool()
+}
+
+fn list<'a>(value: &'a Value, name: &str) -> Option<&'a Vec<Value>> {
+	value.get(name)?.as_array()
+}
+
+fn index_at(value: &Value) -> Option<usize> {
+	usize::try_from(value.as_u64()?).ok()
+}
+
+fn decode(value: &Value) -> Option<SetupDraft> {
+	let groups = list(value, "groups")?
+		.iter()
+		.map(|group| {
+			Some(GroupDraft {
+				name: text(group, "name")?,
+				categories: list(group, "categories")?
+					.iter()
+					.map(|category| {
+						Some(CategoryDraft {
+							name: text(category, "name")?,
+							keep: flag(category, "keep")?,
+							target: text(category, "target")?,
+						})
+					})
+					.collect::<Option<_>>()?,
+			})
+		})
+		.collect::<Option<Vec<_>>>()?;
+	let banks = list(value, "banks")?
+		.iter()
+		.map(|bank| {
+			Some(LinkedBank {
+				connection: text(bank, "connection")?,
+				name: match bank.get("name")? {
+					Value::Null => None,
+					name => Some(name.as_str()?.to_owned()),
+				},
+				accounts: list(bank, "accounts")?
+					.iter()
+					.map(|account| {
+						Some(LinkedAccount {
+							id: text(account, "id")?,
+							name: text(account, "name")?,
+							currency: text(account, "currency")?,
+							balance_minor: account.get("balanceMinor")?.as_i64()?,
+						})
+					})
+					.collect::<Option<_>>()?,
+			})
+		})
+		.collect::<Option<Vec<_>>>()?;
+	let saved = value.get("progress")?;
+	let pair = |item: &Value| -> Option<(usize, usize)> {
+		let parts = item.as_array()?;
+		Some((index_at(parts.first()?)?, index_at(parts.get(1)?)?))
+	};
+	let progress = Progress {
+		entity_id: match saved.get("entityId")? {
+			Value::Null => None,
+			id => Some(id.as_str()?.to_owned()),
+		},
+		account: flag(saved, "account")?,
+		groups: list(saved, "groups")?
+			.iter()
+			.map(|item| {
+				let parts = item.as_array()?;
+				Some((index_at(parts.first()?)?, parts.get(1)?.as_str()?.to_owned()))
+			})
+			.collect::<Option<_>>()?,
+		categories: list(saved, "categories")?
+			.iter()
+			.map(|item| Some((pair(item)?, item.get(2)?.as_str()?.to_owned())))
+			.collect::<Option<_>>()?,
+		goals: list(saved, "goals")?
+			.iter()
+			.map(pair)
+			.collect::<Option<_>>()?,
+		known_entities: list(saved, "knownEntities")?
+			.iter()
+			.map(|id| id.as_str().map(str::to_owned))
+			.collect::<Option<_>>()?,
+		started: flag(saved, "started")?,
+		failed: match saved.get("failed")? {
+			Value::Null => None,
+			failed => Some((create(failed.get(0)?)?, failed.get(1)?.as_bool()?)),
+		},
+	};
+	let draft = SetupDraft {
+		name: text(value, "name")?,
+		kind: serde_json::from_value::<EntityKind>(value.get("kind")?.clone()).ok()?,
+		currency: text(value, "currency")?,
+		country: text(value, "country")?,
+		zone: text(value, "zone")?,
+		year_end: match value.get("yearEnd")? {
+			Value::Null => None,
+			end => Some(end.as_str()?.to_owned()),
+		},
+		account_name: text(value, "accountName")?,
+		account_kind: serde_json::from_value::<AccountKind>(value.get("accountKind")?.clone())
+			.ok()?,
+		balance: text(value, "balance")?,
+		skip_account: flag(value, "skipAccount")?,
+		starter: starter(value.get("starter")?.as_str()?)?,
+		groups,
+		first_run: flag(value, "firstRun")?,
+		banks,
+		progress,
+	};
+	draft.indices_hold().then_some(draft)
+}
+
+impl SetupDraft {
+	/// Whether every group and category the progress names is in the
+	/// draft, so nothing read back points past its lists.
+	fn indices_hold(&self) -> bool {
+		let group = |group: usize| group < self.groups.len();
+		let category = |group: usize, category: usize| {
+			self.groups
+				.get(group)
+				.is_some_and(|draft| category < draft.categories.len())
+		};
+		let progress = &self.progress;
+		progress.groups.iter().all(|(index, _)| group(*index))
+			&& progress
+				.categories
+				.iter()
+				.all(|((index, item), _)| category(*index, *item))
+			&& progress
+				.goals
+				.iter()
+				.all(|(index, item)| category(*index, *item))
+			&& progress.failed.is_none_or(|(failed, _)| {
+				match failed {
+					Create::Budget | Create::Account => true,
+					Create::Group(index) => group(index),
+					Create::Category(index, item) | Create::Target(index, item) => {
+						category(index, item)
+					}
+				}
+			})
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+	use crate::test_api::Fixture;
+	use crate::test_api::credentials;
+
+	fn travelled() -> SetupDraft {
+		let mut draft = SetupDraft::new("GBP", Some("GB"), None, None);
+		draft.name = "Kit household".into();
+		draft.kind = EntityKind::SoleTrader;
+		draft.year_end = Some("04-05".into());
+		draft.account_kind = AccountKind::Savings;
+		draft.balance = "-12.50".into();
+		draft.groups[0].categories[1].keep = false;
+		draft.groups[0].categories[0].target = "900".into();
+		draft.banks.push(LinkedBank {
+			connection: "bank-1".into(),
+			name: Some("Example Bank".into()),
+			accounts: vec![LinkedAccount {
+				id: "a".into(),
+				name: "Everyday".into(),
+				currency: "USD".into(),
+				balance_minor: 9_123,
+			}],
+		});
+		draft.progress.entity_id = Some("home".into());
+		draft.progress.known_entities = vec!["older".into()];
+		draft.progress.groups.push((0, "bills".into()));
+		draft.progress.categories.push(((0, 0), "rent".into()));
+		draft.progress.goals.push((0, 0));
+		draft.progress.failed = Some((Create::Category(0, 2), true));
+		draft
+	}
+
+	#[tokio::test]
+	async fn the_answers_come_back_once_for_the_same_account() {
+		let api = Fixture::new().await;
+		let draft = travelled();
+		assert!(save(&api.session, &draft));
+		let written = read().unwrap();
+		assert!(!written.contains("test-token") && !written.contains("refresh-token"));
+		assert_eq!(take(&api.session), Some(draft));
+		assert_eq!(read(), None, "read once");
+		assert_eq!(take(&api.session), None);
+	}
+
+	#[tokio::test]
+	async fn another_account_never_gets_them_and_they_are_cleared() {
+		let api = Fixture::new().await;
+		assert!(save(&api.session, &travelled()));
+		let mut other = credentials("other-token");
+		other.auth_user_id = "someone-else".into();
+		let elsewhere = Fixture::signed_out().await;
+		elsewhere.session.sign_in(other);
+		assert_eq!(take(&elsewhere.session), None);
+		assert_eq!(read(), None, "cleared, not left for the next account");
+		assert_eq!(take(&api.session), None);
+	}
+
+	#[tokio::test]
+	async fn nobody_signed_in_leaves_them_for_the_account_that_signs_in() {
+		let api = Fixture::new().await;
+		assert!(save(&api.session, &travelled()));
+		let signed_out = Fixture::signed_out().await;
+		assert!(!save(&signed_out.session, &travelled()));
+		assert_eq!(take(&signed_out.session), None);
+		assert!(read().is_some());
+		signed_out.session.sign_in(credentials("test-token"));
+		assert_eq!(take(&signed_out.session), Some(travelled()));
+	}
+
+	#[tokio::test]
+	async fn unreadable_answers_are_absent() {
+		let api = Fixture::new().await;
+		let mut pointing_past = travelled();
+		pointing_past.progress.groups.push((9, "gone".into()));
+		let good = encode(&travelled());
+		let mut wrong_kind = good.clone();
+		wrong_kind["kind"] = json!("castle");
+		let mut no_name = good.clone();
+		no_name.as_object_mut().unwrap().remove("name");
+		for written in [
+			"not json".to_owned(),
+			json!({"version": 2, "user": "test-user", "draft": good}).to_string(),
+			json!({"version": 1, "user": "test-user"}).to_string(),
+			json!({"version": 1, "user": "test-user", "draft": encode(&pointing_past)}).to_string(),
+			json!({"version": 1, "user": "test-user", "draft": wrong_kind}).to_string(),
+			json!({"version": 1, "user": "test-user", "draft": no_name}).to_string(),
+		] {
+			write(Some(&written));
+			assert_eq!(take(&api.session), None, "{written}");
+			assert_eq!(read(), None);
+		}
+	}
+
+	#[tokio::test]
+	async fn signing_out_and_finishing_clear_them() {
+		let api = Fixture::new().await;
+		let memory = api.session.setup();
+		memory.start(travelled());
+		assert!(save(&api.session, &travelled()));
+		memory.finish(&api.session);
+		assert_eq!(read(), None);
+		assert!(save(&api.session, &travelled()));
+		api.session.setup().clear();
+		assert_eq!(read(), None);
+		assert!(save(&api.session, &travelled()));
+		let mut other = credentials("other-token");
+		other.auth_user_id = "someone-else".into();
+		api.session.sign_in(other);
+		assert_eq!(read(), None, "another account signing in signs the first out");
+	}
+}

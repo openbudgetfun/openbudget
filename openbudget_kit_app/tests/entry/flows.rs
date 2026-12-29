@@ -989,6 +989,15 @@ fn create_budget(name: &str) -> (&'static str, Value, &'static str, Value) {
 	)
 }
 
+/// The money step asks whether banks in the budget's country can be linked.
+fn no_bank_linking() -> (&'static str, Value, &'static str, Value) {
+	ok(
+		"plaid/configured",
+		json!({"countryCode":"GB"}),
+		json!(false),
+	)
+}
+
 /// Waits until the address is `href`.
 async fn wait_for_address(tester: &mut WidgetTester, navigation: &Navigation, href: &str) {
 	tokio::time::timeout(Duration::from_secs(5), async {
@@ -1029,6 +1038,7 @@ async fn first_run_sets_up_a_budget_with_an_account_and_categories() {
 	let (session, server) = fixture(vec![
 		login_request(),
 		ok("entity/list", json!({"includeArchived":null}), json!([])),
+		no_bank_linking(),
 		create_budget("Kit household"),
 		ok(
 			"account/create",
@@ -1142,6 +1152,7 @@ async fn first_run_stops_at_a_failure_and_creates_only_the_rest() {
 	let (session, server) = fixture(vec![
 		login_request(),
 		ok("entity/list", json!({"includeArchived":null}), json!([])),
+		no_bank_linking(),
 		create_budget("Household"),
 		create_group("Bills", "bills"),
 		create_category("bills", "Rent", "rent"),
