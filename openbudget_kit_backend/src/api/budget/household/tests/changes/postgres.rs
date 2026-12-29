@@ -454,7 +454,7 @@ async fn the_trigger_migration_gives_way_to_running_writes_and_finishes_after() 
 		.fetch(sql("SELECT count(*) FROM pg_trigger WHERE tgname LIKE 'budget_note_%'"))
 		.await
 		.unwrap();
-	assert!(matches!(triggers[0][0], Sql::Int(144)), "{triggers:?}");
+	assert!(matches!(triggers[0][0], Sql::Int(147)), "{triggers:?}");
 	drop((db, probe));
 	admin.execute(sql(&format!("DROP DATABASE {name} WITH (FORCE)"))).await.unwrap();
 }

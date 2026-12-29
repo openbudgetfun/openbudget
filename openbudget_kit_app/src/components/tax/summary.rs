@@ -407,11 +407,12 @@ pub(crate) fn panel(
 ) -> Element {
 	let session = session.clone();
 	let id = entity.id.clone().unwrap_or_default();
-	let universal = !super::pack(&entity.country_code);
+	let country = entity.tax_country().unwrap_or_default();
+	let universal = !super::pack(country);
 	let data = reference.filter(|_| universal);
 	if universal && data.is_none() {
 		return View()
-			.child(Text(entity.country_code.clone()))
+			.child(Text(crate::services::setup::location::country_name(country)))
 			.child(Alert(En.tax_overview_load_error()));
 	}
 	let today = crate::services::entity_today(&entity.time_zone);

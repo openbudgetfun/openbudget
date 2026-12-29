@@ -607,7 +607,7 @@ async fn run_benchmarks(
 	let db = openbudget_db::open_in_memory().await.unwrap();
 	let state = BackendState::new(
 		db.clone(),
-		"https://app.openbudget.app",
+		"https://openbudget.fun",
 		b"bench-signing-key",
 		None,
 	)
@@ -636,6 +636,7 @@ async fn run_benchmarks(
 		linked_personal_entity_id: None,
 		sort_order: 0,
 		archived_at: None,
+		tax_country_known: true,
 	}
 	.insert(&db)
 	.await
@@ -893,6 +894,7 @@ async fn run_benchmarks(
 		linked_personal_entity_id: None,
 		sort_order: 1,
 		archived_at: None,
+		tax_country_known: true,
 	}
 	.insert(&db)
 	.await

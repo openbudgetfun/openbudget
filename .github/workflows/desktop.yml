@@ -37,10 +37,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # Not macos-15: GitHub often has none free, and the iOS release needs
+          # those. LeptosKit's Swift needs Xcode 26, which macos-26 starts on.
           - {
               name: macOS arm64,
               platform: macos,
-              runner: macos-15,
+              runner: macos-26,
               target: aarch64-apple-darwin,
               built: .leptoskit/macos/App.app,
               app: OpenBudget.app,
@@ -111,11 +113,6 @@ jobs:
         run: |
           rustup show active-toolchain || rustup toolchain install
           bash tools/desktop/install-lk.sh
-
-      # LeptosKit's Swift needs 6.2, and the runner starts on Xcode 16.
-      - name: choose Xcode 26
-        if: matrix.platform == 'macos' && steps.built.outputs.cache-hit != 'true'
-        run: bash tools/store/ios/validate-xcode.sh
 
       - name: build the app
         if: steps.built.outputs.cache-hit != 'true'

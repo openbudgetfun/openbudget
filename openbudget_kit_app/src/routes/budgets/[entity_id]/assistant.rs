@@ -22,7 +22,7 @@ use crate::remember_keyed;
 use crate::services::live;
 use crate::services::live::Area;
 use crate::services::live::Update as LiveUpdate;
-use leptoskit::reactive::Memo;
+use leptoskit::reactive::ArcMemo;
 use leptoskit::reactive::batch;
 use leptoskit_router::Route;
 use leptoskit_skribble::ink::tone_class;
@@ -117,6 +117,7 @@ fn empty_arc_slice<T>() -> Arc<[T]> {
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct EntityMeta {
 	currency: String,
+	/// The main tax country; empty until someone has said.
 	country: String,
 }
 
@@ -544,7 +545,7 @@ fn refresh(page: Guide) {
 		let entity_info = entities
 			.ok()
 			.and_then(|items| items.into_iter().find(|e| e.id.as_deref() == Some(&entity)))
-			.map(|e| (e.base_currency_code, e.country_code));
+			.map(|e| (e.base_currency_code, e.tax_country_code.unwrap_or_default()));
 		let loaded = batch(|| {
 			let Some((currency, country)) = entity_info else {
 				page.entity_meta.try_set(None);
@@ -2641,9 +2642,14 @@ fn composer(page: &Guide, focus: FocusRequest) -> Element {
 	let refresh_page = page.clone();
 	let draft = page.draft;
 	// The box grows with what is typed, and is drawn again only when it does.
-	let rows = remember_keyed(&(&page.entity, "rows"), || Memo::new(move |_| draft.with(|text| lines(text))))
-		.get_untracked()
-		.get();
+	// An `ArcMemo`, because the browser disposes any `Memo` one drawing made
+	// before the next one, which reads this again. It is kept for the same
+	// account as the draft it counts.
+	let rows = remember_keyed(&(page.account, &page.entity, "rows"), || {
+		ArcMemo::new(move |_| draft.with(|text| lines(text)))
+	})
+	.get_untracked()
+	.get();
 	let blocked = if !has_currency {
 		Some("Conversations have not loaded yet.")
 	} else if asking {

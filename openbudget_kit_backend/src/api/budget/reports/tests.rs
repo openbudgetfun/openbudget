@@ -84,6 +84,7 @@ async fn entity(db: &Db, owner_id: User, n: i32) -> Entity {
 		linked_personal_entity_id: None,
 		sort_order: n,
 		archived_at: None,
+		tax_country_known: true,
 	}
 	.insert(db)
 	.await

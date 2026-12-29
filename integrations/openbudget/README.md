@@ -1,6 +1,6 @@
 # OpenBudget for AI apps
 
-Use your [OpenBudget](https://openbudget.app) envelope budget from the AI app
+Use your [OpenBudget](https://openbudget.fun) envelope budget from the AI app
 you already pay for. This plugin connects Claude, ChatGPT, Codex, Gemini CLI
 and other MCP clients to OpenBudget's MCP server at
 `https://openbudget.fun/mcp`, and teaches the model to answer the way
@@ -44,7 +44,6 @@ issues. OpenBudget **never** connects to your email or reads your inbox; when
 you run `cut_spending` / `review_spending_cuts`, OpenBudget provides structured
 merchant search hints so your email-enabled AI app can cross-check your inbox on
 your side. Answers are guidance, not regulated financial, tax or investment
-advice. See the [privacy policy](https://openbudget.app/privacy) and
-[terms](https://openbudget.app/terms).
+advice. See the [privacy policy](https://openbudget.fun/privacy).
 
 Setup for each AI app is in [../README.md](../README.md).

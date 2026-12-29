@@ -265,6 +265,7 @@ async fn setup_and_profile_retry_navigate_to_the_native_editor() {
 			t.tap(&button("Retry")).unwrap();
 			api.taxes("entity/get", id.clone()).await.reply(studio());
 			api.taxes("tax/getProfile", id).await.reply(Value::Null);
+			api.countries(studio(), &[]).await;
 			wait_for(&mut t, "Set up taxes").await;
 			calendar(&mut api).await.reply(json!([]));
 			missing(&t, "Export tax summary");
@@ -323,6 +324,7 @@ async fn universal(
 ) -> Request {
 	let mut e = studio();
 	e["countryCode"] = json!(country);
+	e["taxCountryCode"] = json!(country);
 	e["kind"] = json!("individual");
 	e["baseCurrencyCode"] = json!(match country {
 		"IN" => "INR",
@@ -332,8 +334,9 @@ async fn universal(
 	});
 	api.taxes("entity/get", json!({"entityId":"studio"}))
 		.await
-		.reply(e);
+		.reply(e.clone());
 	self::country(api, country).await;
+	api.countries(e, &[]).await;
 	wait_for(t, "Loading your tax report").await;
 	api.taxes(
 		"tax/getSummary",
@@ -486,10 +489,12 @@ async fn regional_rates_primary_rates_and_missing_or_absent_indirect_tax() {
 			let (mut t, _) = start(&api);
 			let mut e = studio();
 			e["countryCode"] = json!("ZZ");
+			e["taxCountryCode"] = json!("ZZ");
 			api.taxes("entity/get", json!({"entityId":"studio"}))
 				.await
-				.reply(e);
+				.reply(e.clone());
 			country(&mut api, "ZZ").await;
+			api.countries(e, &[]).await;
 			wait_for(&mut t, "We couldn't load your tax report.").await;
 			texts(&t, &["ZZ"]);
 		})
@@ -719,6 +724,7 @@ async fn viewers_read_pack_reports_even_when_the_member_lookup_fails() {
 				let id = json!({"entityId":"studio"});
 				let mut e = studio();
 				e["countryCode"] = json!(country);
+				e["taxCountryCode"] = json!(country);
 				e["kind"] = json!("individual");
 				e["baseCurrencyCode"] = json!(currency);
 				e["ownerId"] = json!("other");
