@@ -181,7 +181,7 @@ fn spaced(sum: &str) -> String {
 /// control on the narrowest phone, then smaller, then wrapped.
 fn figure_size(shown: &str) -> &'static str {
 	match shown.chars().count() {
-		0..=13 => "text-2xl leading-8",
+		0..=13 => "text-2xl leading-7",
 		14..=17 => "text-xl leading-7",
 		_ => "text-base leading-6",
 	}
