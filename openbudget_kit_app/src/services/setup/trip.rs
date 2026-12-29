@@ -25,9 +25,12 @@ use super::bank::LinkedAccount;
 use super::bank::LinkedBank;
 use crate::services::session::Session;
 
-/// The storage key, and the shape written under it.
-const KEY: &str = "openbudget-setup-trip";
+/// The shape of what is written.
 const VERSION: i64 = 1;
+
+/// The session storage key it is written under.
+#[cfg(all(not(test), target_arch = "wasm32", feature = "web"))]
+const KEY: &str = "openbudget-setup-trip";
 
 /// Writes `draft` for the trip, bound to the account signed in. False when
 /// it could not be kept, so the trip is not started.
@@ -80,7 +83,7 @@ fn write(value: Option<&str>) -> bool {
 
 #[cfg(test)]
 thread_local! {
-	/// This test's stand-in for the tab's session storage, under [`KEY`].
+	/// This test's stand-in for the tab's session storage.
 	pub(crate) static TEST_STORAGE: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
 }
 
