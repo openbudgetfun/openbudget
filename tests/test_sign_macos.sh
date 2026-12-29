@@ -7,6 +7,13 @@ tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 export FIXTURE="$tmp" RUNNER_TEMP="$tmp/runner"
 mkdir -p "$tmp/bin" "$tmp/unsigned" "$tmp/runner"
+# The first tool the script runs: the key to the vault must be gone by then.
+cat >"$tmp/bin/dirname" <<MOCK
+#!/bin/bash
+[[ -z \${OP_SERVICE_ACCOUNT_TOKEN+set} ]] || echo dirname >>"$tmp/leaked"
+exec "$(command -v dirname)" "\$@"
+MOCK
+chmod +x "$tmp/bin/dirname"
 export PATH="$tmp/bin:$PATH"
 
 # Each tool notes its call, and that no secret reached its environment.
@@ -16,7 +23,7 @@ set -euo pipefail
 tool="${0##*/}"
 line="$tool $*"
 printf '%s\n' "${line//$RUNNER_TEMP\/openbudget-sign.????????/WORK}" >>"$FIXTURE/calls"
-if env | grep -q '^LEPTOSKIT_MACOS_'; then
+if env | grep -Eq '^(LEPTOSKIT_MACOS_|OP_SERVICE_ACCOUNT_TOKEN)'; then
 	echo "$tool" >>"$FIXTURE/leaked"
 fi
 case "$tool $1" in
@@ -76,7 +83,7 @@ sign() { # [NAME=value...]
 	rm -rf "$tmp/signed" "$tmp/leaked"
 	env LEPTOSKIT_MACOS_CERTIFICATE_P12=s3cret-p12 LEPTOSKIT_MACOS_CERTIFICATE_PASSWORD=right \
 		LEPTOSKIT_MACOS_NOTARY_KEY=s3cret-key LEPTOSKIT_MACOS_NOTARY_KEY_ID=KEY1 \
-		LEPTOSKIT_MACOS_NOTARY_ISSUER=issuer-1 "$@" \
+		LEPTOSKIT_MACOS_NOTARY_ISSUER=issuer-1 OP_SERVICE_ACCOUNT_TOKEN=s3cret-token "$@" \
 		bash "$root/tools/desktop/sign-macos.sh" "${mode:-release}" "$tmp/unsigned" 1.0.0 "$tmp/signed"
 }
 # Whatever happens, the keychain and every key file are gone, and no secret was

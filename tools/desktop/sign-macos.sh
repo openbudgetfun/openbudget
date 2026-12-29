@@ -11,6 +11,8 @@
 # certificate made for the test and stops before Apple is asked. It works in a
 # pull request only and accepts no real certificate.
 set -euo pipefail
+# Monosecret's own key to the vault. Nothing below may have it.
+unset OP_SERVICE_ACCOUNT_TOKEN
 
 die() {
 	printf '::error::sign-macos: %s\n' "$*" >&2
