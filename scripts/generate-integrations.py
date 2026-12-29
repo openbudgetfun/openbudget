@@ -141,10 +141,11 @@ def render_linked_files(catalog: dict) -> dict[Path, str]:
     """The hand-written files with the catalog's address and counts filled in."""
     server = urlsplit(catalog["server"]["url"])
     origin = f"{server.scheme}://{server.netloc}"
-    # Any OpenBudget host in front of a path only the MCP server answers.
-    address = (r"https://(?:[\w-]+\.)*openbudget\.\w+(?=/(?:mcp|oauth/register)\b)", origin)
+    # Any address on an openbudget domain, whatever its ending.
+    address = (r"https://(?:[\w-]+\.)*openbudget\.\w+", origin)
     linked = {
-        "README.md": [(r"(?<=\[Web app\]\()[^)]*", origin)],
+        "README.md": [address],
+        ".claude-plugin/marketplace.json": [address],
         "docs/agent-mcp.md": [
             address,
             (
@@ -155,6 +156,8 @@ def render_linked_files(catalog: dict) -> dict[Path, str]:
         ],
         "integrations/README.md": [address],
         "integrations/openbudget/README.md": [address],
+        "integrations/openbudget/plugin.json": [address],
+        "integrations/openbudget/.claude-plugin/plugin.json": [address],
         "integrations/openbudget/.mcp.json": [address],
         "integrations/openbudget/mcp.json": [address],
         "integrations/openbudget/gemini-extension.json": [address],

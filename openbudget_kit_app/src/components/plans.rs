@@ -135,14 +135,9 @@ fn web_origin() -> String {
 	#[cfg(all(not(test), target_arch = "wasm32", feature = "web"))]
 	return web_sys::window()
 		.and_then(|window| window.location().origin().ok())
-		.unwrap_or_else(|| openbudget_api::PRODUCTION_API_ORIGIN.into());
+		.unwrap_or_else(|| openbudget_api::WEB_ORIGIN.into());
 	#[cfg(all(not(test), not(all(target_arch = "wasm32", feature = "web"))))]
-	return option_env!("OPENBUDGET_KIT_URL")
-		.map(str::trim)
-		.filter(|url| !url.is_empty())
-		.unwrap_or(openbudget_api::PRODUCTION_API_ORIGIN)
-		.trim_end_matches('/')
-		.to_owned();
+	return crate::services::web_origin(option_env!("OPENBUDGET_KIT_URL"));
 }
 
 /// What checkout says when it sends the person back.
