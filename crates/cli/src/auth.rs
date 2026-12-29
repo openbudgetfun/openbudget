@@ -406,7 +406,7 @@ pub fn login(
 		if let Err(error) = end(http, endpoints, &old) {
 			eprintln!(
 				"Your earlier sign-in on this computer could not be ended. {}\nDisconnect the older \
-				 \"{CLIENT_NAME}\" in OpenBudget under Settings → AI apps.",
+				 \"{CLIENT_NAME}\" in OpenBudget under More → Connected AI apps.",
 				error.message
 			);
 		}

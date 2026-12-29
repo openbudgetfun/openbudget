@@ -73,7 +73,7 @@ file beside itself before anything changes. `--print` shows the change without
 making it, and `--yes` makes it without asking.
 
 Only the server's address goes in the app's settings. The app then signs in
-for itself, with its own level, and appears under **Settings → AI apps**.
+for itself, with its own level, and appears under **More → Connected AI apps**.
 
 ### Apps that only start local commands
 
