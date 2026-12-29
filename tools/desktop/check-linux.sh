@@ -2,12 +2,12 @@
 # Starts the built Linux app on a virtual display with its own session bus and
 # an unlocked, empty keyring, then drives it to the sign-in screen.
 #
-# usage: check-linux.sh <app folder> <output folder>
+# usage: check-linux.sh <app> <output folder>
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 if [[ ${1:-} != --inside ]]; then
-	app="$(cd "$1" && pwd)"
+	app="$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"
 	mkdir -p "$2"
 	out="$(cd "$2" && pwd)"
 	exec xvfb-run --auto-servernum --server-args='-screen 0 1440x900x24' \
@@ -23,4 +23,4 @@ export XDG_CACHE_HOME="$out/profile/cache"
 mkdir -p "$XDG_DATA_HOME" "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME"
 printf 'desktop-check' | gnome-keyring-daemon --unlock --components=secrets >/dev/null
 openbox >"$out/openbox.log" 2>&1 &
-exec python3 "$here/check_linux.py" "$app/openbudget_kit" "$out"
+exec python3 "$here/check_linux.py" "$app" "$out"

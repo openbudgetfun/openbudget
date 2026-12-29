@@ -1,7 +1,7 @@
 # Starts the built Windows app and drives it to the sign-in screen through UI
 # Automation, keeping a screenshot of each screen.
 #
-# usage: check-windows.ps1 -App <app folder> -Out <output folder>
+# usage: check-windows.ps1 -App <app> -Out <output folder>
 param([string]$App, [string]$Out)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.Forms, System.Drawing
@@ -16,7 +16,7 @@ Add-Type -Namespace Desktop -Name Native -MemberDefinition @'
 New-Item -ItemType Directory -Force $Out | Out-Null
 $Out = (Resolve-Path $Out).Path
 $clock = [Diagnostics.Stopwatch]::StartNew()
-$process = Start-Process (Resolve-Path "$App/openbudget_kit.exe") -PassThru `
+$process = Start-Process (Resolve-Path $App) -PassThru `
     -RedirectStandardOutput "$Out/app.log" -RedirectStandardError "$Out/app-error.log"
 # Keeps the exit code readable once the process is gone.
 $null = $process.Handle
