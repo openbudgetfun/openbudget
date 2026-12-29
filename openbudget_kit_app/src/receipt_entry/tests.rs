@@ -55,7 +55,7 @@ async fn corrects_a_suggestion_before_saving_a_draft_with_the_selected_original(
 		let scroll = ui.find(&Finder::test_id("receipt-scroll")).unwrap();
 		assert!(scroll.frame.height > 0.0 && scroll.frame.height <= 844.0);
 		ui.resize(390.0, 1700.0).unwrap();
-		ui.enter_text(&Finder::label("Total paid"), "29.00").unwrap();
+		crate::test_api::type_into(&mut ui, "Total paid", "29.00");
 		press(&mut ui, "Paid from");
 		press(&mut ui, "100 Cash");
 		press(&mut ui, "Spending category");
@@ -295,8 +295,7 @@ async fn empty_local_suggestions_open_editable_manual_details() {
 				"No suggestions are available. Enter the details you can read.",
 			)
 			.await;
-			ui.enter_text(&Finder::label("Total paid"), "12.40")
-				.unwrap();
+			crate::test_api::type_into(&mut ui, "Total paid", "12.40");
 			assert!(
 				ui.query_by_text("Save draft with receipt")
 					.unwrap()
@@ -637,7 +636,7 @@ async fn an_eight_megabyte_photo_is_streamed_into_the_editable_review() {
 			)
 			.await;
 			shown(&mut ui, "Review receipt details").await;
-			ui.enter_text(&Finder::label("Total paid"), "29.00").unwrap();
+			crate::test_api::type_into(&mut ui, "Total paid", "29.00");
 			press(&mut ui, "Paid from");
 			press(&mut ui, "100 Cash");
 			press(&mut ui, "Spending category");
