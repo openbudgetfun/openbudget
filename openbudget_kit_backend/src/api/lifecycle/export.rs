@@ -794,7 +794,6 @@ fn transaction_json(t: &Transaction, lines: &[TransactionLine]) -> Value {
 			"salesTaxMinor": l.sales_tax_minor,
 			"memo": l.memo,
 			"sortOrder": l.sort_order,
-			"filing": l.filing,
 		})).collect::<Vec<_>>(),
 	})
 }
