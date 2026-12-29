@@ -163,6 +163,10 @@ pub struct BankCheck {
 	pub aside_minor: Option<i64>,
 	pub balance_at: String,
 	pub reconciled_count: i64,
+	/// How many entries stay unlocked because a payment that waits for the
+	/// person might be one of them.
+	#[serde(default)]
+	pub left_open_count: i64,
 	/// What is likely behind the difference, likeliest first.
 	pub gaps: Vec<BankGap>,
 	/// How many more there are than `gaps` lists.

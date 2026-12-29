@@ -198,7 +198,7 @@ pub(super) async fn waiting(
 }
 
 /// Whether the person may say `row` is `entry`.
-fn might_be(entry: &BankEntry, row: &Transaction) -> bool {
+pub(super) fn might_be(entry: &BankEntry, row: &Transaction) -> bool {
 	row.amount_minor == entry.amount_minor && (row.date - entry.date).num_days().abs() <= POSSIBLE
 }
 

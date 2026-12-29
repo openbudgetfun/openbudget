@@ -1264,6 +1264,106 @@ pub(super) async fn one_press_reconciles_an_account_its_bank_agrees_with(b: Book
 	);
 }
 
+/// The lunch they typed and the bank's payment are too far apart to be
+/// called one, so the person is asked. Each is on one side only and they
+/// come to the same, so the balances agree whatever the answer will be.
+pub(super) async fn an_entry_a_waiting_payment_might_be_is_not_locked_by_chance(b: Book) {
+	for answer in ["join", "add", "ignore"] {
+		let account = b.account(answer, Some((20_000, 30))).await;
+		let lunch = b.typed(&account, 6, -400, "Lunch").await;
+		let bank = Bank::holding(
+			20_000 - 400 - 1_250,
+			&[
+				("maybe", 1, -400, "PRET A MANGER"),
+				("shop", 2, -1_250, "Tesco"),
+			],
+		);
+		let feed = b.link(&bank, &account).await["id"].clone();
+		// Marking it cleared does not answer the question either.
+		let status = if answer == "add" {
+			b.ok(
+				"transaction",
+				"setStatus",
+				json!({"transactionIds": [lunch], "status": "cleared"}),
+			)
+			.await;
+			"cleared"
+		} else {
+			"uncleared"
+		};
+		let status_of = async |id: &str| {
+			let rows = b.rows(&account).await;
+			let row = rows.into_iter().find(|t| t.id.to_string() == id);
+			row.unwrap().status
+		};
+		let press = || b.ok("bankFeed", "reconcile", json!({"feedId": feed}));
+
+		let check = press().await;
+		assert_eq!(
+			(
+				&check["agrees"],
+				&check["reconciledCount"],
+				&check["leftOpenCount"]
+			),
+			(&json!(true), &json!(2), &json!(1)),
+			"{answer}: the opening balance and the shop are locked"
+		);
+		assert_eq!(status_of(&lunch).await, status, "{answer}");
+		// Asking again changes nothing while the payment waits.
+		let again = press().await;
+		assert_eq!(
+			(
+				&again["agrees"],
+				&again["reconciledCount"],
+				&again["leftOpenCount"]
+			),
+			(&json!(true), &json!(0), &json!(1)),
+			"{answer}"
+		);
+
+		let waiting = b
+			.ok("bankFeed", "waiting", json!({"feedId": feed}))
+			.await;
+		assert_eq!(
+			waiting[0]["candidates"][0]["transaction"]["id"],
+			json!(lunch)
+		);
+		b.ok(
+			"bankFeed",
+			"resolve",
+			json!({"entryId": waiting[0]["id"], "action": answer, "transactionId": lunch}),
+		)
+		.await;
+		let check = press().await;
+		assert_eq!(check["leftOpenCount"], 0, "{answer}");
+		if answer == "add" {
+			// Both were real, so the bank is short of the lunch, and it is
+			// the lunch that is named.
+			assert_eq!(
+				(&check["agrees"], &check["differenceMinor"]),
+				(&json!(false), &json!(400))
+			);
+			assert_eq!(
+				(
+					&check["gaps"][0]["kind"],
+					&check["gaps"][0]["id"],
+					&check["gaps"][1]
+				),
+				(&json!("onlyHere"), &json!(lunch), &Value::Null)
+			);
+			assert_eq!(status_of(&lunch).await, "cleared");
+		} else {
+			// It was the lunch, or the person wants no other entry for it.
+			assert_eq!(
+				(&check["agrees"], &check["reconciledCount"]),
+				(&json!(true), &json!(1)),
+				"{answer}"
+			);
+			assert_eq!(status_of(&lunch).await, "reconciled", "{answer}");
+		}
+	}
+}
+
 pub(super) async fn a_difference_is_explained_and_never_made_up_without_asking(b: Book) {
 	let account = b.account("Everyday", Some((20_000, 30))).await;
 	b.typed(&account, 3, -999, "Market stall").await;

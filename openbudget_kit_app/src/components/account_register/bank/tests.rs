@@ -71,7 +71,7 @@ fn check(difference: i64) -> Value {
 	json!({
 		"agrees":difference == 0,"adjustmentMinor":0,"bankMinor":12_000 + difference,"accountMinor":12_000,
 		"differenceMinor":difference,"pendingMinor":0,"asideMinor":null,"balanceAt":"2026-12-02T09:00:00.000Z",
-		"reconciledCount":if difference == 0 { 3 } else { 0 },"gaps":[],"more":0,"unexplainedMinor":0,
+		"reconciledCount":if difference == 0 { 3 } else { 0 },"leftOpenCount":0,"gaps":[],"more":0,"unexplainedMinor":0,
 	})
 }
 
@@ -211,9 +211,20 @@ async fn an_account_with_no_bank_offers_to_connect_one() {
 			);
 			// Each bank says how it connects, before it is chosen.
 			wait_for(&mut tester, En.bank_choose_auto()).await;
-			tester
-				.enter_text(&Finder::label(En.bank_choose_search()), "revo")
-				.unwrap();
+			for typed in ["r", "re", "revo"] {
+				tester
+					.enter_text(&Finder::label(En.bank_choose_search()), typed)
+					.unwrap();
+			}
+			// The list stays up until the next one is here.
+			for _ in 0..1_000 {
+				if tester.find_all(&button("Monzo")).is_empty() {
+					break;
+				}
+				absent(&tester, &Finder::text(En.bank_choose_loading()));
+				tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+				tester.pump();
+			}
 			wait_gone(&mut tester, &button("Monzo")).await;
 			wait_for_widget(&mut tester, &button("Revolut")).await;
 			absent(&tester, &Finder::text(En.bank_choose_auto()));
@@ -229,10 +240,11 @@ async fn an_account_with_no_bank_offers_to_connect_one() {
 				.enter_text(&Finder::label(En.bank_choose_search()), "")
 				.unwrap();
 			wait_for_widget(&mut tester, &button("Monzo")).await;
-			assert!(
-				asked(&world, "bankFeed/banks")
-					.contains(&json!({"entityId":"home","query":"revo"}))
-			);
+			let searches = asked(&world, "bankFeed/banks")
+				.iter()
+				.map(|body| body["query"].as_str().unwrap().to_owned())
+				.collect::<Vec<_>>();
+			assert_eq!(searches[..2], ["", "revo"], "asked once typing pauses");
 			press(&mut tester, &button("Monzo")).await;
 			wait_for(&mut tester, En.bank_choose_monzo_about()).await;
 			press(&mut tester, &button(En.bank_choose_monzo())).await;
@@ -492,6 +504,31 @@ async fn a_difference_is_shown_and_made_up_only_after_a_yes() {
 		.await;
 }
 
+#[tokio::test]
+async fn an_entry_left_open_leads_to_the_payment_it_might_be() {
+	LocalSet::new()
+		.run_until(async {
+			let mut asks = feed(json!("working"));
+			asks["toReview"] = json!(1);
+			let route = account().with_sheet("reconcile");
+			let (mut tester, navigation, world) = open(route, vec![asks]).await;
+			let mut unsure = check(0);
+			unsure["leftOpenCount"] = json!(1);
+			world.borrow_mut().checks = vec![unsure];
+			wait_for(&mut tester, &En.bank_check_agrees("Monzo")).await;
+			tester
+				.find(&Finder::text(&*En.bank_check_left_open(1)))
+				.unwrap();
+			tester.find(&button("Done")).unwrap();
+			press(&mut tester, &button(&En.bank_line_review(1))).await;
+			assert_eq!(
+				navigation.current(),
+				Route::Accounts(account().with_sheet(DETAILS))
+			);
+		})
+		.await;
+}
+
 /// The bank's own update would otherwise be called someone else's change,
 /// and the balances beside the sheet would stay behind until it closes.
 #[tokio::test]
@@ -582,6 +619,8 @@ async fn back_from_monzo_the_code_is_spent_once_and_leaves_the_address() {
 				code: Some("synthetic-code".into()),
 				state: Some("synthetic-state".into()),
 			};
+			let printed = format!("{:?}", Route::from(back.clone()));
+			assert!(!printed.contains("synthetic"), "{printed}");
 			let (mut tester, navigation, world) = open(back.clone(), Vec::new()).await;
 			world.borrow_mut().connection = Some(connection("approving", 0));
 			wait_for(&mut tester, En.monzo_approve()).await;

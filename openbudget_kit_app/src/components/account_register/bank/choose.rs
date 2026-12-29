@@ -3,12 +3,41 @@
 //! The server says which ways work for this person. A bank with no working
 //! connection is still listed, with the file import that always works.
 
+use leptoskit::reactive::UpdateUntracked as _;
 use openbudget_api::BankChoice;
+use openbudget_api::BankChoices;
 use openbudget_api::BankWay;
 
 use super::*;
 use crate::components::account_register::entry::field;
 use crate::theme::HOVER_BG_MIST_2;
+
+/// How long typing pauses before the server is asked.
+const TYPED_MS: u64 = 250;
+
+/// What is searched for.
+#[derive(Clone, Copy)]
+struct Search {
+	typed: RwSignal<String>,
+	/// What the server was last asked for, once typing paused.
+	asked: RwSignal<String>,
+	/// The last answer, which stays up until the next one arrives.
+	found: RwSignal<Option<BankChoices>>,
+}
+
+impl Search {
+	fn input(self, text: &str) {
+		let text = text.to_owned();
+		self.typed.set(text.clone());
+		tasks::spawn(async move {
+			pause(TYPED_MS).await;
+			let latest = self.typed.try_with_untracked(|typed| *typed == text) == Some(true);
+			if latest && self.asked.try_with_untracked(|asked| *asked != text) == Some(true) {
+				let _ = self.asked.try_set(text);
+			}
+		});
+	}
+}
 
 fn automatic(bank: &BankChoice) -> bool {
 	bank.ways
@@ -22,7 +51,11 @@ pub(in crate::components::account_register) fn sheet(ctx: &Context) -> Element {
 		&ctx.route.entity_id,
 		"choose-bank",
 	);
-	let query = remember_keyed(&key, String::new);
+	let search = Search {
+		typed: remember_keyed(&key, String::new),
+		asked: remember_keyed(&key, String::new),
+		found: remember_keyed(&key, || None),
+	};
 	let chosen = remember_keyed(&key, || None::<BankChoice>);
 	let close = ctx.clone();
 	let close_button = ctx.clone();
@@ -40,7 +73,7 @@ pub(in crate::components::account_register) fn sheet(ctx: &Context) -> Element {
 		);
 	let body = match picked {
 		Some(bank) => ways(ctx, &bank, chosen),
-		None => list(ctx, query, chosen),
+		None => list(ctx, search, chosen),
 	};
 	ledger_layout::sheet(
 		En.bank_choose_title(),
@@ -59,17 +92,27 @@ pub(in crate::components::account_register) fn sheet(ctx: &Context) -> Element {
 	)
 }
 
-fn list(ctx: &Context, query: RwSignal<String>, chosen: RwSignal<Option<BankChoice>>) -> Element {
-	let text = query.get();
-	let (entity, search) = (ctx.route.entity_id.clone(), text.trim().to_owned());
+fn list(ctx: &Context, search: Search, chosen: RwSignal<Option<BankChoice>>) -> Element {
+	let (entity, query) = (
+		ctx.route.entity_id.clone(),
+		search.asked.get().trim().to_owned(),
+	);
 	let (rows, retry) = read(
-		("bank-choices", entity.clone(), search.clone()),
+		("bank-choices", entity.clone(), query.clone()),
 		&ctx.session,
-		async move |client, token| client.banks(&token, &entity, &search).await,
+		async move |client, token| client.banks(&token, &entity, &query).await,
 	);
 	let body = View().class("gap-3").child(
-		field(En.bank_choose_search(), &text).on_change(move |text| query.set(text.to_owned())),
+		field(En.bank_choose_search(), &search.typed.get())
+			.on_change(move |text| search.input(text)),
 	);
+	let rows = match rows {
+		Read::Loading => search
+			.found
+			.with_untracked(Clone::clone)
+			.map_or(Read::Loading, Read::Ready),
+		rows => rows,
+	};
 	let choices = match rows {
 		Read::Loading => return body.child(calm::status(En.bank_choose_loading())),
 		Read::Failed => {
@@ -79,6 +122,9 @@ fn list(ctx: &Context, query: RwSignal<String>, chosen: RwSignal<Option<BankChoi
 		}
 		Read::Ready(choices) => choices,
 	};
+	search
+		.found
+		.update_untracked(|found| *found = Some(choices.clone()));
 	let mut other = vec![BankWay::File];
 	if choices.plaid {
 		other.insert(0, BankWay::Plaid);

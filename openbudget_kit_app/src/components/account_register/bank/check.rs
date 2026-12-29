@@ -124,6 +124,9 @@ fn outcome(feed: &BankFeed, check: &BankCheck) -> Vec<String> {
 		said.push(En.bank_check_adjusted(&amount(check.adjustment_minor)));
 	}
 	said.push(En.bank_check_locked(check.reconciled_count));
+	if check.left_open_count > 0 {
+		said.push(En.bank_check_left_open(check.left_open_count));
+	}
 	if check.pending_minor != 0 {
 		said.push(En.bank_check_pending(&amount(check.pending_minor)));
 	}
@@ -194,8 +197,18 @@ pub(in crate::components::account_register) fn sheet(ledger: &Ledger) -> Option<
 			.class("text-base")
 		}
 		Phase::Answer(check) if check.agrees => {
-			let done = ctx.clone();
-			actions = actions.child(SketchPrimary("Done").on_press(move || done.close_sheet()));
+			let review = (check.left_open_count > 0)
+				.then(|| review(&flow))
+				.flatten();
+			let done = if review.is_some() {
+				calm::action("Done")
+			} else {
+				SketchPrimary("Done")
+			};
+			let close = ctx.clone();
+			actions = actions
+				.children(review)
+				.child(done.on_press(move || close.close_sheet()));
 			View()
 				.role(leptoskit::native::Role::Status)
 				.test_id("bank-check-agrees")
@@ -307,6 +320,17 @@ fn behind(gap: &BankGap, amount: &str) -> Option<Element> {
 	)
 }
 
+/// Leads to the payments that wait for the person, when any do.
+fn review(flow: &Check) -> Option<Element> {
+	let ctx = flow.ledger.ctx.clone();
+	let route = ctx.route.clone().with_sheet(DETAILS);
+	let waiting = flow.feed.to_review;
+	(waiting > 0).then(|| {
+		SketchPrimary(En.bank_line_review(waiting))
+			.on_press(move || ctx.navigation.replace(route.clone()))
+	})
+}
+
 /// What the person can do about a difference.
 fn choices(flow: &Check, check: &BankCheck) -> Element {
 	let amount = budget_amount(check.difference_minor, &flow.feed.currency_code);
@@ -323,15 +347,10 @@ fn choices(flow: &Check, check: &BankCheck) -> Element {
 			.child(calm::action(En.bank_check_adjust_no()).on_press(move || asking.set(false)));
 	}
 	let (again, phase) = (flow.clone(), flow.phase);
-	let ctx = flow.ledger.ctx.clone();
-	let review = check.gaps.iter().any(|gap| gap.kind == Kind::Waiting) && flow.feed.to_review > 0;
+	let waits = check.gaps.iter().any(|gap| gap.kind == Kind::Waiting);
 	View()
 		.class("gap-2")
-		.children(review.then(|| {
-			let route = ctx.route.clone().with_sheet(DETAILS);
-			SketchPrimary(En.bank_line_review(flow.feed.to_review))
-				.on_press(move || ctx.navigation.replace(route.clone()))
-		}))
+		.children(waits.then(|| review(flow)).flatten())
 		.child(calm::action(En.bank_check_again()).on_press(move || again.update()))
 		.child(calm::action(En.bank_check_adjust(&amount)).on_press(move || asking.set(true)))
 		.child(

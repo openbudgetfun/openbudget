@@ -10,6 +10,7 @@ use openbudget_db::HISTORY;
 
 use super::matching::POSSIBLE;
 use super::review::iso;
+use super::review::might_be;
 use super::*;
 
 /// The most that is listed. The figures count the rest too.
@@ -17,12 +18,15 @@ const LISTED: usize = 30;
 
 impl Intake {
 	/// Compares the account `feed` updates with the bank's own balance, to
-	/// the penny. When the two agree, every entry the bank has settled is
-	/// cleared and reconciled through that day. When they do not, nothing
-	/// changes, and the answer says what stands between them.
+	/// the penny. When the two agree, every entry up to that day is cleared
+	/// and reconciled, one the bank never listed too: only the balances are
+	/// compared. When they do not, nothing changes, and the answer says what
+	/// stands between them.
 	///
-	/// A payment still pending is in both figures but stays unlocked, since
-	/// its amount can change.
+	/// Two kinds of entry stay unlocked. A payment still pending is in both
+	/// figures, but its amount can change. And one that a waiting payment
+	/// might be is only settled by what the person says that payment is: the
+	/// two can cancel out while neither is known to be right.
 	///
 	/// `adjust` is a difference the person has seen and asked to be made up
 	/// by an entry of its own. It is made only while it is still the
@@ -101,19 +105,31 @@ impl Intake {
 			aside_minor: feed.aside_minor,
 			balance_at: iso(at),
 			reconciled_count: 0,
+			left_open_count: 0,
 			adjustment_minor: 0,
 			gaps: Vec::new(),
 			more: 0,
 			unexplained_minor: 0,
 		};
 		if check.agrees || adjust == Some(check.difference_minor) {
-			let (mut settled, mut target) = (Vec::new(), 0);
+			let asking = entries.iter().filter(|b| waits(b)).collect::<Vec<_>>();
+			let in_doubt = |t: &Transaction| {
+				t.kind == "standard"
+					&& !tied.contains_key(&t.id)
+					&& asking.iter().any(|b| might_be(b, t))
+			};
+			let (mut settled, mut open, mut target) = (Vec::new(), Vec::new(), 0);
 			for row in rows.iter().filter(|t| t.date <= through) {
-				if row.status == "uncleared" {
-					if pending(row) {
+				if row.status != "reconciled" {
+					let doubt = in_doubt(row);
+					if doubt || pending(row) {
+						check.left_open_count += i64::from(doubt);
+						open.push(row.id);
 						continue;
 					}
-					settled.push(row.id);
+					if row.status == "uncleared" {
+						settled.push(row.id);
+					}
 				}
 				target += i128::from(row.amount_minor);
 			}
@@ -122,6 +138,7 @@ impl Intake {
 				.reconcile_settled(
 					account.id,
 					&settled,
+					&open,
 					through,
 					minor(target + gap)?,
 					!check.agrees,
@@ -145,6 +162,11 @@ impl Intake {
 
 fn minor(amount: i128) -> Result<i64> {
 	i64::try_from(amount).map_err(|_| invalid("Account balance exceeds the safe minor-unit range"))
+}
+
+/// Whether `entry` still has to be placed, by the person or a later reading.
+fn waits(entry: &BankEntry) -> bool {
+	!entry.removed && matches!(entry.state.as_str(), "new" | "waiting")
 }
 
 /// What the bank counts and the account does not, or the other way round,
@@ -201,9 +223,10 @@ fn gaps(
 		{
 			continue;
 		}
-		let kind = match entry.state.as_str() {
-			"new" | "waiting" => Kind::Waiting,
-			_ => Kind::LeftOut,
+		let kind = if waits(entry) {
+			Kind::Waiting
+		} else {
+			Kind::LeftOut
 		};
 		add(
 			kind,

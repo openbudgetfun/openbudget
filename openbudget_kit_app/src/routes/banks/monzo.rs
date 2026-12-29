@@ -24,10 +24,17 @@ use crate::services::session;
 use crate::services::session::Session;
 use crate::services::tasks;
 
-#[derive(Route, Clone, Debug, Default, PartialEq)]
+#[derive(Route, Clone, Default, PartialEq)]
 pub struct ConnectMonzo {
 	pub code: Option<String>,
 	pub state: Option<String>,
+}
+
+/// Leaves out both, so that printing a route never gives away a sign-in.
+impl std::fmt::Debug for ConnectMonzo {
+	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+		f.debug_struct("ConnectMonzo").finish_non_exhaustive()
+	}
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

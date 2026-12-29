@@ -375,13 +375,15 @@ impl Register {
 	}
 
 	/// Clears `settled` on `account`, then reconciles it through `day` with
-	/// `target`, which comes from the bank's own balance. Only with
+	/// `target`, which comes from the bank's own balance and leaves `open`
+	/// out. Those stay as they are, whether cleared or not. Only with
 	/// `adjust` may an entry be added to make up a difference. Answers how
 	/// many entries that locked.
 	pub(in crate::api) async fn reconcile_settled(
 		&mut self,
 		account: Bank,
 		settled: &[Tid],
+		open: &[Tid],
 		day: Day,
 		target: i64,
 		adjust: bool,
@@ -398,12 +400,15 @@ impl Register {
 				.await?;
 		}
 		let done = self
-			.reconcile(&json!({
-				"accountId": account,
-				"statementDate": day.date_naive().to_string(),
-				"statementBalanceMinor": target,
-				"createAdjustment": adjust,
-			}))
+			.reconcile_but(
+				&json!({
+					"accountId": account,
+					"statementDate": day.date_naive().to_string(),
+					"statementBalanceMinor": target,
+					"createAdjustment": adjust,
+				}),
+				open,
+			)
 			.await?;
 		if done["differenceMinor"] != 0 && !adjust {
 			return Err(ApiError::internal(

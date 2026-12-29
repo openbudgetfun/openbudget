@@ -91,6 +91,19 @@ fn reads() -> bool {
 	true
 }
 
+/// Waits, and says whether it did. Only a screen someone has open can.
+async fn pause(milliseconds: u64) -> bool {
+	#[cfg(all(target_arch = "wasm32", any(feature = "web", feature = "native")))]
+	return live::wait_ms(milliseconds).await;
+	#[cfg(not(all(target_arch = "wasm32", any(feature = "web", feature = "native"))))]
+	{
+		let _ = milliseconds;
+		#[cfg(test)]
+		tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+		cfg!(test)
+	}
+}
+
 impl Banks {
 	fn of(ctx: &Context) -> Self {
 		Self(remember_keyed(

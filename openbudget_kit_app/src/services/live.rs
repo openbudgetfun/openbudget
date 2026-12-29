@@ -228,22 +228,27 @@ fn mark_unsupported(generation: u64) {
 	UNSUPPORTED.with(|known| known.set(generation.wrapping_add(1)));
 }
 
+#[cfg(all(target_arch = "wasm32", any(feature = "web", feature = "native")))]
+async fn wait(seconds: u64) -> bool {
+	wait_ms(seconds * 1000).await
+}
+
 #[cfg(all(target_arch = "wasm32", feature = "native", not(feature = "web")))]
-pub(crate) async fn wait(seconds: u64) -> bool {
-	leptoskit::query::try_sleep(std::time::Duration::from_secs(seconds))
+pub(crate) async fn wait_ms(milliseconds: u64) -> bool {
+	leptoskit::query::try_sleep(std::time::Duration::from_millis(milliseconds))
 		.await
 		.is_ok()
 }
 
 #[cfg(all(target_arch = "wasm32", feature = "web"))]
-pub(crate) async fn wait(seconds: u64) -> bool {
+pub(crate) async fn wait_ms(milliseconds: u64) -> bool {
 	let Some(window) = web_sys::window() else {
 		return false;
 	};
 	let timer = js_sys::Promise::new(&mut |resolve, reject| {
 		if let Err(error) = window.set_timeout_with_callback_and_timeout_and_arguments_0(
 			&resolve,
-			(seconds * 1000) as i32,
+			milliseconds as i32,
 		) {
 			let _ = reject.call1(&wasm_bindgen::JsValue::NULL, &error);
 		}

@@ -53,21 +53,8 @@ impl Setup {
 	}
 }
 
-/// Keeps a page that waits on Monzo up to date until it is left.
-#[cfg(target_arch = "wasm32")]
-async fn pause() -> bool {
-	#[cfg(any(feature = "web", feature = "native"))]
-	return live::wait(2).await;
-	#[cfg(not(any(feature = "web", feature = "native")))]
-	false
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-async fn pause() -> bool {
-	#[cfg(test)]
-	tokio::time::sleep(std::time::Duration::from_millis(5)).await;
-	cfg!(test)
-}
+/// How often a page that waits on Monzo is brought up to date.
+const EVERY_MS: u64 = 2_000;
 
 pub(in crate::components::account_register) fn sheet(
 	ctx: &Context,
@@ -164,7 +151,7 @@ fn follow(ctx: &Context, setup: RwSignal<Setup>, banks: Banks) {
 			} else {
 				let _ = setup.try_update(|state| state.failed = state.offer.is_none());
 			}
-			if setup.try_with_untracked(Setup::waits) != Some(true) || !pause().await {
+			if setup.try_with_untracked(Setup::waits) != Some(true) || !pause(EVERY_MS).await {
 				return;
 			}
 		}
