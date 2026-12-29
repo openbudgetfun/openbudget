@@ -26,7 +26,7 @@ const GUIDANCE: &str = "Guidance, not advice. The guide reads your budget to ans
 fn studio() -> Value {
 	json!({
 		"id": "studio", "name": "Studio", "ownerId": "test-user", "kind": "company",
-		"countryCode": "GB", "baseCurrencyCode": "GBP", "timeZone": "Europe/London",
+		"countryCode": "GB", "taxCountryCode": "GB", "baseCurrencyCode": "GBP", "timeZone": "Europe/London",
 		"accountingMode": "ledger", "fiscalYearEndMonth": 3, "fiscalYearEndDay": 31,
 		"includeInNetWorth": true, "sortOrder": 0, "createdAt": "2026-01-01",
 		"updatedAt": "2026-01-01"
@@ -36,7 +36,7 @@ fn studio() -> Value {
 fn household() -> Value {
 	json!({
 		"id": "home", "name": "Household", "ownerId": "test-user", "kind": "individual",
-		"countryCode": "US", "baseCurrencyCode": "USD", "timeZone": "America/New_York",
+		"countryCode": "US", "taxCountryCode": "US", "baseCurrencyCode": "USD", "timeZone": "America/New_York",
 		"accountingMode": "envelope", "fiscalYearEndMonth": 12, "fiscalYearEndDay": 31,
 		"includeInNetWorth": true, "sortOrder": 1, "createdAt": "2026-01-01",
 		"updatedAt": "2026-01-01"

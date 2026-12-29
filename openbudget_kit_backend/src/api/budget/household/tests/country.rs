@@ -142,6 +142,7 @@ async fn saved_tax_details_hold_the_country() {
 	let book = american_in_pounds().await;
 	NewTaxProfile {
 		entity_id: book.entity.id,
+		country_code: Some("US".into()),
 		profile_json: r#"{"jurisdiction":"US","entityKind":"individual"}"#.into(),
 	}
 	.insert(&book.state.db)

@@ -35,6 +35,7 @@ use openbudget_db::Id;
 use openbudget_db::Statement;
 use openbudget_db::Tx;
 use serde_json::Value;
+use serde_json::json;
 
 use crate::api::codec::ApiError;
 use crate::api::codec::WireFormat;
@@ -50,6 +51,15 @@ pub use export::download;
 /// writes check their codes here, so the catalogue has one gate.
 pub(in crate::api) fn require_category_code(entity: &Entity, code: Option<&str>) -> Result<()> {
 	profile::require_code(entity, code)
+}
+
+/// The tax profile row saved for the entity's main tax country, for the
+/// guide's brief.
+pub(in crate::api) async fn saved_profile(
+	db: &impl openbudget_db::Read,
+	entity: &Entity,
+) -> Result<Option<openbudget_db::TaxProfile>> {
+	profile::for_main_country(db, entity).await
 }
 
 type User = Id<AuthAccount>;
@@ -175,14 +185,63 @@ fn optional_start_year(v: &Value) -> Result<Option<i32>> {
 		.transpose()
 }
 
-/// The entity country is the only source of tax jurisdiction.
+/// The entity's main tax country is the only source of tax jurisdiction, and
+/// there is none until someone has said where it pays tax.
 fn require_jurisdiction(entity: &Entity) -> Result<TaxJurisdiction> {
-	TaxJurisdiction::from_country_code(&entity.country_code).ok_or_else(|| {
+	let country = entity.tax_country().ok_or_else(country_unknown)?;
+	TaxJurisdiction::from_country_code(country).ok_or_else(|| {
 		ApiError::validation(format!(
-			"No tax rules are available for {}. The entity country is the only source of tax jurisdiction.",
-			entity.country_code
+			"No tax rules are available for {country}. The entity country is the only source of tax jurisdiction."
 		))
 	})
+}
+
+/// The rule pack's jurisdiction for the entity's main tax country; `None`
+/// for a country without a pack, and until someone has said.
+fn jurisdiction_of(entity: &Entity) -> Option<TaxJurisdiction> {
+	TaxJurisdiction::from_country_code(entity.tax_country()?)
+}
+
+/// Names on a report or summary the other countries the budget pays tax in.
+/// The figures are the main country's alone, so whoever reads them, in the
+/// app, an export or an assistant, learns they are not the whole tax.
+async fn note_other_countries(tx: &Tx, entity: &Entity, view: &mut Value) -> Result<()> {
+	let others: Vec<String> = crate::api::budget::tax_countries::rows(tx, entity)
+		.await?
+		.into_iter()
+		.map(|row| row.country_code)
+		.filter(|code| *code != entity.country_code)
+		.collect();
+	if !others.is_empty()
+		&& let Some(caveats) = view.get_mut("caveats").and_then(Value::as_array_mut)
+	{
+		caveats.insert(
+			0,
+			json!({
+				"id": "other_tax_countries",
+				"text": format!(
+					"These figures are for {} only. This budget also pays tax in {}, which OpenBudget does not work out yet, so this is not all the tax that may be due.",
+					entity.country_code,
+					others.join(", "),
+				),
+				"grade": "primary",
+				"sections": [],
+				"keys": [],
+				"recheckBy": null,
+				"announced": false,
+			}),
+		);
+	}
+	view["otherTaxCountries"] = json!(others);
+	Ok(())
+}
+
+/// Nobody has said where this budget pays tax.
+fn country_unknown() -> ApiError {
+	ApiError {
+		reason: Some("taxCountryUnknown"),
+		..ApiError::validation("Nobody has said where this budget pays tax yet")
+	}
 }
 
 fn require_writable(entity: Entity) -> Result<Entity> {

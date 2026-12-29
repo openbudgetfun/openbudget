@@ -42,16 +42,9 @@ pub(super) fn require_served(raw: &str) -> Result<String, ApiError> {
 	Ok(code)
 }
 
-/// Moves `entity` to `country`, or says why it stays. The caller holds the
-/// entity's row for update, so nothing below can appear while this decides.
-///
-/// A personal budget's year end follows its country, as its settings say, so
-/// it moves too unless someone set another one. A business keeps its own.
-pub(super) async fn change(
-	tx: &impl Connection,
-	entity: &mut Entity,
-	country: &str,
-) -> Result<(), ApiError> {
+/// Refuses to replace a country whose tax details are saved: a correction
+/// drops the old country, and those details would be left behind.
+pub(super) async fn require_no_tax_details(tx: &impl Connection, entity: &Entity) -> Result<(), ApiError> {
 	if TaxProfile::query()
 		.filter(|t| t.entity_id.eq(entity.id))
 		.exists(tx)
@@ -62,6 +55,20 @@ pub(super) async fn change(
 			"This budget has saved tax details for its country",
 		));
 	}
+	Ok(())
+}
+
+/// Moves `entity` to `country`, or says why it stays. The caller holds the
+/// entity's row for update, so nothing below can appear while this decides.
+/// A saved tax profile is no obstacle: it belongs to its own country.
+///
+/// A personal budget's year end follows its country, as its settings say, so
+/// it moves too unless someone set another one. A business keeps its own.
+pub(super) async fn change(
+	tx: &impl Connection,
+	entity: &mut Entity,
+	country: &str,
+) -> Result<(), ApiError> {
 	if keeps_books(tx, entity).await? {
 		return Err(refused(
 			"countryBooks",

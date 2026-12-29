@@ -987,7 +987,7 @@ fn create_budget_in(name: &str, currency: &str) -> (&'static str, Value, &'stati
 		json!({
 			"name":name, "kind":"individual", "countryCode":"GB", "baseCurrencyCode":currency,
 			"timeZone":"Europe/London", "fiscalYearEndMonth":4, "fiscalYearEndDay":5,
-			"linkedPersonalEntityId":null
+			"linkedPersonalEntityId":null, "taxCountries":[{"countryCode":"GB"}]
 		}),
 		entity("home", name),
 	)

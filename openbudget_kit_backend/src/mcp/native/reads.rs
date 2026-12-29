@@ -96,7 +96,8 @@ async fn entities(call: &Call<'_>) -> Result<Value, ApiError> {
 				"id": entity.id.to_string(),
 				"name": entity.name,
 				"kind": entity.kind,
-				"countryCode": entity.country_code,
+				// The main country it pays tax in; null until someone has said.
+				"countryCode": entity.tax_country(),
 				"baseCurrencyCode": entity.base_currency_code,
 				"isArchived": entity.archived_at.is_some(),
 				"role": role,

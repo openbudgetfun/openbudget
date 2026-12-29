@@ -25,6 +25,7 @@ mod postgres;
 mod recurring;
 mod review;
 mod settings;
+mod tax_countries;
 mod tenancy;
 
 use axum::body::Bytes;
@@ -223,6 +224,7 @@ pub(super) fn entity_row(owner: Id<AuthAccount>) -> NewEntity {
 		linked_personal_entity_id: None,
 		sort_order: 0,
 		archived_at: None,
+		tax_country_known: true,
 	}
 }
 

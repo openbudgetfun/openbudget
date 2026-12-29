@@ -158,6 +158,7 @@ async fn a_removed_member_cannot_write_through_a_server_that_cached_the_membersh
 		linked_personal_entity_id: None,
 		sort_order: 0,
 		archived_at: None,
+		tax_country_known: true,
 	}
 	.insert(&db)
 	.await

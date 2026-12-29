@@ -12,6 +12,8 @@ use crate::remember_keyed;
 use leptoskit_router::Route;
 use leptoskit_skribble::ButtonVariant;
 use leptoskit_skribble::ink::tone_class;
+use openbudget_messages::En;
+use openbudget_messages::Messages;
 
 use crate::components::amount_pad;
 use crate::components::amount_pad::AmountPad;
@@ -22,6 +24,7 @@ use crate::components::ledger_layout;
 use crate::components::nest::small_mark;
 use crate::components::sketch::HandButton;
 use crate::components::sketch::labeled_editor;
+use crate::components::tax::countries as tax_countries;
 use crate::navigation;
 use crate::routes::Budgets;
 use crate::routes::Goals;
@@ -76,7 +79,7 @@ struct Focus {
 	name: FocusRequest,
 	currency: FocusRequest,
 	account_currency: FocusRequest,
-	country: FocusRequest,
+	tax: FocusRequest,
 	zone: FocusRequest,
 	account_name: FocusRequest,
 	balance: FocusRequest,
@@ -89,7 +92,7 @@ impl Focus {
 			name: FocusRequest::new(),
 			currency: FocusRequest::new(),
 			account_currency: FocusRequest::new(),
-			country: FocusRequest::new(),
+			tax: FocusRequest::new(),
 			zone: FocusRequest::new(),
 			account_name: FocusRequest::new(),
 			balance: FocusRequest::new(),
@@ -102,7 +105,7 @@ impl Focus {
 			Field::Name => self.name,
 			Field::Currency => self.currency,
 			Field::AccountCurrency => self.account_currency,
-			Field::Country => self.country,
+			Field::Tax => self.tax,
 			Field::Year | Field::Zone => self.zone,
 			Field::AccountName => self.account_name,
 			Field::Balance => self.balance,
@@ -485,7 +488,7 @@ fn budget_step(
 				Some((field, _)) => {
 					tried.set(true);
 					match field {
-						Field::Country | Field::Year | Field::Zone => more.set(true),
+						Field::Year | Field::Zone => more.set(true),
 						Field::Currency => other_currency.set(true),
 						_ => {}
 					}
@@ -576,14 +579,6 @@ fn budget_step(
 		View()
 			.class("gap-3")
 			.child(detail_field(
-				"Country code",
-				draft.country.clone(),
-				5,
-				context.focus.country,
-				|draft, value| draft.country = value,
-			))
-			.children(problem_for(Field::Country))
-			.child(detail_field(
 				"Time zone",
 				draft.zone.clone(),
 				6,
@@ -613,10 +608,11 @@ fn budget_step(
 				.child(label("Who is it for?"))
 				.child(calm_forms::radio_group("Who is it for?", "gap-2", kinds)),
 		)
+		.child(tax_choice(context, draft, problem_for(Field::Tax)))
 		.child(currency)
 		.child(
 			ledger_layout::quiet_action(
-				"Country and time zone",
+				En.setup_zone_and_year(),
 				if open { Icon::Up } else { Icon::Down },
 			)
 			.aria_expanded(open)
@@ -630,6 +626,42 @@ fn budget_step(
 			primary: primary("Continue", move || next()),
 			back,
 		},
+	)
+}
+
+/// Where tax is paid, asked in plain view: the country suggested is already
+/// chosen, so most people only read it. Saying later is an answer too.
+fn tax_choice(context: &Context, draft: &SetupDraft, problem: Option<Element>) -> Element {
+	let title = tax_countries::title(draft.kind);
+	let memory = context.memory.clone();
+	let part = View()
+		.class("gap-2")
+		.test_id("setup-tax")
+		.child(label(title).focus_on(context.focus.tax));
+	let quiet = |text: &'static str| {
+		Text(text)
+			.class("text-[0.8125rem]")
+			.class(crate::theme::TEXT_INK_3)
+	};
+	if draft.tax_later {
+		return part.child(quiet(En.tax_where_later_note())).child(
+			calm::action(En.tax_where_now())
+				.class("self-start")
+				.on_press(move || memory.edit(|draft| draft.tax_later = false)),
+		);
+	}
+	let later = context.memory.clone();
+	part.child(tax_countries::question(
+		"setup",
+		&draft.tax,
+		None,
+		move |answers| memory.edit(|draft| draft.set_tax(answers)),
+	))
+	.children(problem)
+	.child(
+		calm::action(En.tax_where_later())
+			.class("self-start")
+			.on_press(move || later.edit(SetupDraft::say_tax_later)),
 	)
 }
 
