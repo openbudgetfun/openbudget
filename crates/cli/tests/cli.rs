@@ -152,7 +152,7 @@ impl Server {
 			.into_owned();
 		let shown = self.rpc("/agentOAuth/describeRequest", &json!({ "handle": handle }));
 		assert_eq!(shown["clientName"], "OpenBudget command line");
-		assert_eq!(shown["loopbackOnly"], true);
+		assert_eq!(shown["redirectHost"], "127.0.0.1");
 		let answer = match level {
 			Some(level) => self.rpc(
 				"/agentOAuth/approveRequest",
