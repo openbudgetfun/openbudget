@@ -3,7 +3,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use leptoskit::native::View;
+use leptoskit::prelude::View;
 use leptoskit::reactive::Owner;
 use leptoskit::remember::ScreenState;
 use leptoskit_testing::Finder;
