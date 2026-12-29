@@ -203,7 +203,7 @@ impl Watch {
 
 	fn panel(&self, navigation: &Navigation, route: &YourAi) -> Element {
 		let name = self.app.name();
-		let not_yet = || mail::postmark([En.your_ai_stamp_not(), En.your_ai_stamp_yet()], INK_3, false);
+		let not_yet = || mail::postmark(None, INK_3);
 		let arrival = self.arrival.get();
 		let now = crate::services::current_unix_ms().unwrap_or(0);
 		let whose = match &arrival {
@@ -239,7 +239,7 @@ impl Watch {
 			Arrival::Here(app) => {
 				let (navigation, letters) = (navigation.clone(), YourAi::new(route.entity_id.clone()));
 				(
-					mail::postmark([En.your_ai_stamp_hello(), En.your_ai_stamp_now()], MINT.pen, true),
+					mail::postmark(Some(En.your_ai_stamp_hello()), MINT.pen),
 					En.your_ai_here(&app.name),
 					En.your_ai_here_about().to_owned(),
 					Some(
@@ -256,7 +256,7 @@ impl Watch {
 				// The waves of an inked postmark sit on its right; a ring alone is centred.
 				"-rotate-[8deg]"
 			} else {
-				"left-[32px]"
+				"left-[2rem]"
 			}))
 			.child(
 				Status(title)
@@ -299,15 +299,7 @@ pub(super) fn page(
 	}
 	let title = En.your_ai_dear(app.name());
 	let (hue, doodle) = app.stamp();
-	let stamp = mail::stamp(
-		hue,
-		doodle,
-		if app == AiApp::Other {
-			En.your_ai_stamp_app()
-		} else {
-			app.name()
-		},
-	);
+	let stamp = mail::stamp(hue, doodle);
 	let letter = View()
 		.class("gap-5 px-5 pb-6 pt-5 min-[600px]:px-6")
 		.child(

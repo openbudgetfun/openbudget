@@ -111,9 +111,11 @@ async fn each_connected_app_is_a_letter_torn_up_by_itself() {
 			] {
 				tester.find(&Finder::text(says)).unwrap();
 			}
-			// Only an app that has been here has a postmark, and one that is
-			// gone has no letter.
-			assert_eq!(tester.find_all(&Finder::text(En.your_ai_stamp_last_here())).len(), 1);
+			// Its postmark has one short line, well inside the 63-point ring.
+			let postmark = tester.find(&Finder::text("4 DEC")).unwrap();
+			assert!(postmark.frame.width < 56.0, "{:?}", postmark.frame);
+			assert!(postmark.frame.height < 20.0, "{:?}", postmark.frame);
+			// An app that is gone has no letter.
 			absent(&tester, &Finder::text("Dear Old app,"));
 
 			press(&mut tester, &tear_up("Claude")).await;
@@ -209,7 +211,8 @@ async fn the_postmark_lands_once_the_app_has_been_here() {
 			asked(&mut api).await.fail(503, json!({}));
 			asked(&mut api).await.reply(json!([]));
 			wait_for(&mut tester, &En.your_ai_waiting("Claude")).await;
-			tester.find(&Finder::text(En.your_ai_stamp_not())).unwrap();
+			// The ring stays empty until then.
+			absent(&tester, &Finder::text(En.your_ai_stamp_hello()));
 
 			let mut claude = letters()[0].clone();
 			claude.as_object_mut().unwrap().remove("lastUsedAt");

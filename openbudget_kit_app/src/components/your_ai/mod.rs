@@ -144,16 +144,8 @@ fn introduced(connection: &AgentConnection, now_ms: i64) -> String {
 
 /// The stamp on the letter behind `connection`.
 fn stamp_for(connection: &AgentConnection) -> Element {
-	let app = AiApp::looks_like(&connection.name);
-	let (hue, doodle) = app.stamp();
-	let words = if connection.kind == "token" {
-		En.your_ai_stamp_token()
-	} else if app == AiApp::Other {
-		En.your_ai_stamp_app()
-	} else {
-		app.name()
-	};
-	mail::stamp(hue, doodle, words)
+	let (hue, doodle) = AiApp::looks_like(&connection.name).stamp();
+	mail::stamp(hue, doodle)
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -264,14 +256,22 @@ impl Desk {
 			AgentAccessLevel::Write => En.your_ai_may_write(),
 		};
 		let (stamped, when) = visit.unzip();
-		// The postmark reaches back from the stamp, so the name wraps before it.
+		// The postmark is left of the stamp and its waves run over it.
 		let corner = View()
-			.class("relative w-[74px] shrink-0")
-			.class(if stamped.is_some() { "h-[104px]" } else { "h-[88px]" })
-			.child(stamp_for(&app).class("rotate-[3deg]"))
+			.class("relative ml-auto shrink-0")
+			.class(if stamped.is_some() {
+				"h-[6.625rem] w-[9.5rem]"
+			} else {
+				"h-[5.5rem] w-[4.625rem]"
+			})
+			.child(
+				View()
+					.class("absolute right-0 top-0 rotate-[3deg]")
+					.child(stamp_for(&app)),
+			)
 			.children(stamped.map(|when| {
-				mail::postmark([En.your_ai_stamp_last_here(), &when], INK, true)
-					.class("absolute left-[-78px] top-[20px] -rotate-[8deg]")
+				mail::postmark(Some(&when), INK)
+					.class("absolute left-0 top-[1.25rem] -rotate-[8deg]")
 			}));
 		let name = app.name.clone();
 		let waiting = self.tearing.get().map(|_| En.your_ai_tearing());
@@ -280,13 +280,13 @@ impl Desk {
 			.class("h-full gap-3 px-5 pb-2 pt-5 min-[600px]:px-6")
 			.child(
 				View()
-					.class("flex-row items-start justify-between gap-2")
+					// Large text leaves no room beside the stamp, so it wraps.
+					.class("flex-row flex-wrap items-start justify-between gap-2")
 					.child(
 						Heading(2, En.your_ai_dear(&name))
 							.class(DISPLAY)
-							.class("min-w-0 flex-1 text-2xl")
-							.class(LARGE_LEADING)
-							.class(if when.is_some() { "pr-[76px]" } else { "" }),
+							.class("min-w-[7.5rem] flex-1 text-2xl")
+							.class(LARGE_LEADING),
 					)
 					.child(corner),
 			)
@@ -324,8 +324,9 @@ impl Desk {
 	}
 }
 
-/// The words on a postmark for `at`: how long ago within a week, then the day.
-/// `None` for a time that can't be read.
+/// The few words on a postmark for `at`: how long ago within a week, then the
+/// day. The line below the letter says it in full. `None` for a time that
+/// can't be read.
 fn postmarked(at: &str, now_ms: i64) -> Option<String> {
 	let at = chrono::DateTime::parse_from_rfc3339(at)
 		.ok()?
@@ -465,4 +466,32 @@ fn blank(navigation: &Navigation, entity_id: &str, wide: bool) -> Element {
 /// The address an AI app connects to.
 fn address() -> String {
 	format!("{}/mcp", people::app_origin())
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn a_postmark_says_when_in_one_short_line() {
+		let now = chrono::DateTime::parse_from_rfc3339("2026-12-29T12:00:00Z")
+			.unwrap()
+			.timestamp_millis();
+		for (at, says) in [
+			("2026-12-29T11:59:30Z", "NOW"),
+			// A clock a little ahead of this one.
+			("2026-12-29T12:00:30Z", "NOW"),
+			("2026-12-29T11:59:00Z", "1 MIN"),
+			("2026-12-29T11:01:00Z", "59 MIN"),
+			("2026-12-29T11:00:00Z", "1 HR"),
+			("2026-12-28T12:01:00Z", "23 HR"),
+			("2026-12-28T12:00:00Z", "1 DAY"),
+			("2026-12-22T12:01:00Z", "6 DAYS"),
+			("2026-12-22T12:00:00Z", "22 DEC"),
+			("2026-12-03T12:00:00Z", "3 DEC"),
+		] {
+			assert_eq!(postmarked(at, now).as_deref(), Some(says), "{at}");
+		}
+		assert_eq!(postmarked("yesterday", now), None);
+	}
 }

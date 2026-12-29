@@ -676,6 +676,10 @@ async fn resting_routes_keep_actions_quiet() {
 				}
 				let navigation = Navigation::new(Route::parse(path).unwrap());
 				let mut tester = mount(navigation, session);
+				if path.ends_with("/more") {
+					// Books is further down More than a phone shows at once.
+					tester.resize(390.0, 1100.0).unwrap();
+				}
 				if loaded == "No transactions yet." {
 					wait_for(&mut tester, &button("Everyday card")).await;
 					tester.tap(&button("Everyday card")).unwrap();
@@ -1689,6 +1693,8 @@ async fn mixed_budgets_keep_their_names_and_record_exact_yen_spending() {
 			wait_for_text_count(&mut tester, "£43.80", 2).await;
 
 			assert!(matches!(navigation.current(), Route::Plan(route) if route.entity_id == "home" && route.m.is_some()));
+			// Tall enough for all of More, so what is missing is not just below.
+			tester.resize(390.0, 1100.0).unwrap();
 			tester.tap(&Finder::aria_role(Role::Link, "More")).unwrap();
 			assert!(
 				tester

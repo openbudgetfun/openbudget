@@ -42,9 +42,9 @@ impl Doodle {
 	}
 }
 
-/// `path`, moved by `dx` and `dy`. The path is absolute moves, curves and
-/// closes, as every host draws.
-fn moved(path: &str, dx: f32, dy: f32) -> String {
+/// `path`, made `scale` times as big and then moved by `dx` and `dy`. The path
+/// is absolute moves, curves and closes, as every host draws.
+fn placed(path: &str, scale: f32, dx: f32, dy: f32) -> String {
 	let mut out = String::with_capacity(path.len() + 16);
 	let mut number = String::new();
 	let mut across = true;
@@ -53,7 +53,7 @@ fn moved(path: &str, dx: f32, dy: f32) -> String {
 			return;
 		}
 		let value: f32 = number.parse().unwrap_or_default();
-		out.push_str(&format!("{:.2}", value + if across { dx } else { dy }));
+		out.push_str(&format!("{:.2}", value * scale + if across { dx } else { dy }));
 		across = !across;
 		number.clear();
 	};
@@ -106,36 +106,42 @@ fn perforated(width: f32, height: f32) -> String {
 	path
 }
 
-/// The stamp of an app, with its name in capitals.
-pub(super) fn stamp(hue: Hue, doodle: Doodle, name: &str) -> Element {
-	let mut drawing = InkDrawing::new(74.0, 88.0, InkScaling::Fit);
-	let edge = perforated(74.0, 88.0);
+/// A stamp's paper, in points.
+const STAMP: (f32, f32) = (74.0, 88.0);
+
+/// A stroke of a doodle, big enough to fill a stamp.
+fn on_stamp(stroke: &str) -> String {
+	const SCALE: f32 = 1.35;
+	placed(
+		stroke,
+		SCALE,
+		(STAMP.0 - 40.0 * SCALE) / 2.0,
+		(STAMP.1 - 40.0 * SCALE) / 2.0,
+	)
+}
+
+/// The stamp of an app. It carries no name: the letter says who it is to.
+pub(super) fn stamp(hue: Hue, doodle: Doodle) -> Element {
+	let mut drawing = InkDrawing::new(STAMP.0, STAMP.1, InkScaling::Fit);
+	let edge = perforated(STAMP.0, STAMP.1);
 	drawing.push_fill(edge.clone(), hue.wash);
 	drawing.push_stroke(edge, hue.pen, 1.1);
 	drawing.push_stroke("M7.5 7.8C27 7.2 47 7.6 66.5 7.5C66.8 31 66.3 56 66.5 80.5C47 80.8 27 80.2 7.5 80.5C7.2 56 7.7 31 7.5 7.8Z".into(), hue.pen, 1.5);
 	for stroke in doodle.strokes() {
-		drawing.push_stroke(moved(stroke, 17.0, 14.0), hue.pen, 2.2);
+		drawing.push_stroke(on_stamp(stroke), hue.pen, 2.6);
 	}
 	View()
 		.aria_hidden(true)
-		.class("relative h-[88px] w-[74px] shrink-0")
+		.class("relative h-[5.5rem] w-[4.625rem] shrink-0")
 		.child(layer(&drawing))
-		.child(
-			View()
-				.class("absolute bottom-[11px] left-[8px] right-[8px] items-center")
-				.child(
-					Text(name.to_uppercase())
-						.class("text-center text-[10px] font-bold leading-[11px]")
-						.class(tone_class("text", hue.pen)),
-				),
-		)
 }
 
-/// A postmark, inked once the app has been here and only dashes until then.
-/// Its waves run to the right, over the stamp.
-pub(super) fn postmark(words: [&str; 2], ink: Tone, been_here: bool) -> Element {
+/// A postmark: inked round `words` once the app has been here, and an empty
+/// ring of dashes until then. Its waves run to the right, over the stamp. The
+/// ring has room for one short line, and grows with the reader's text size.
+pub(super) fn postmark(words: Option<&str>, ink: Tone) -> Element {
 	let mut drawing = InkDrawing::new(150.0, 86.0, InkScaling::Fit);
-	if been_here {
+	if words.is_some() {
 		drawing.push_stroke(
 			"M43 5C65 4 81 21 81 43C81.5 65 64 81 43 81C21 81 5 65 5 43C5 21 21 5.5 43 5Z".into(),
 			ink,
@@ -173,20 +179,19 @@ pub(super) fn postmark(words: [&str; 2], ink: Tone, been_here: bool) -> Element 
 		}
 		drawing.push_stroke(ring, ink, 2.0);
 	}
-	let line = |words: &str| {
-		Text(words.to_owned())
-			.class("text-center text-[9px] font-bold leading-[13px]")
-			.class(tone_class("text", ink))
-	};
 	View()
 		.aria_hidden(true)
-		.class("h-[86px] w-[150px] shrink-0")
+		.class("h-[5.375rem] w-[9.375rem] shrink-0")
 		.child(layer(&drawing))
-		.child(
+		.children(words.map(|words| {
 			View()
-				.class("absolute left-0 top-0 h-[86px] w-[86px] items-center justify-center")
-				.children(words.map(line)),
-		)
+				.class("absolute left-0 top-0 h-[5.375rem] w-[5.375rem] items-center justify-center")
+				.child(
+					Text(words.to_owned())
+						.class("text-center text-[0.8125rem] font-bold leading-[1rem]")
+						.class(tone_class("text", ink)),
+				)
+		}))
 }
 
 /// The dashed edge and pale fill of a letter nobody has written yet. A
@@ -255,13 +260,13 @@ mod tests {
 	/// must be made of nothing else and stay on its paper.
 	#[test]
 	fn a_stamp_is_drawable_and_stays_on_its_paper() {
-		let mut paths = vec![(perforated(74.0, 88.0), 74.0, 88.0)];
+		let mut paths = vec![(perforated(STAMP.0, STAMP.1), STAMP.0, STAMP.1)];
 		for doodle in [Doodle::Chat, Doodle::Terminal, Doodle::Pointer] {
 			paths.extend(
 				doodle
 					.strokes()
 					.iter()
-					.map(|stroke| (moved(stroke, 17.0, 14.0), 74.0, 88.0)),
+					.map(|stroke| (on_stamp(stroke), STAMP.0, STAMP.1)),
 			);
 		}
 		for (path, width, height) in paths {
@@ -279,10 +284,10 @@ mod tests {
 	}
 
 	#[test]
-	fn moving_a_path_moves_every_point_once() {
+	fn placing_a_path_scales_and_moves_every_point_once() {
 		assert_eq!(
-			moved("M1 2C3 4 5 6 7 8Z", 10.0, 20.0),
-			"M11.00 22.00C13.00 24.00 15.00 26.00 17.00 28.00Z"
+			placed("M1 2C3 4 5 6 7 8Z", 2.0, 10.0, 20.0),
+			"M12.00 24.00C16.00 28.00 20.00 32.00 24.00 36.00Z"
 		);
 	}
 }
