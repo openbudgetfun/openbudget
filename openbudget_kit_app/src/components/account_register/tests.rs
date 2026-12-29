@@ -38,7 +38,7 @@ thread_local! {
 	static LAST_USED: std::cell::Cell<&'static str> = const { std::cell::Cell::new("food") };
 	/// Whether the payee list also has an employer that only ever pays in.
 	static PAYER: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-	/// The documents each list answers with, by path; none by default.
+	/// What the server answers instead of its usual reply, by path.
 	static LINKED: std::cell::RefCell<std::collections::HashMap<String, Value>> =
 		std::cell::RefCell::new(std::collections::HashMap::new());
 }
@@ -146,7 +146,9 @@ async fn fixture(reject_first_create: bool) -> (session::Session, Requests) {
 			let body: Value = serde_json::from_slice(&body).unwrap();
 			capture.lock().unwrap().push((path.clone(), body.clone()));
 			let mut status = "200 OK";
+			let linked = LINKED.with_borrow(|linked| linked.get(&path).cloned());
 			let response = match path.as_str() {
+				_ if linked.is_some() => linked.unwrap(),
 				// A budget with no accounts yet.
 				"/account/list" if body["entityId"] == json!("empty") => json!([]),
 				"/account/list" => {
@@ -241,9 +243,7 @@ async fn fixture(reject_first_create: bool) -> (session::Session, Requests) {
 						"skippedDuplicateCount":0,"errors":[]})
 				}
 				"/transaction/get" => row("first", "Corner Fresh", -400),
-				"/document/listForTransaction" | "/document/listForAccount" => {
-					LINKED.with_borrow(|linked| linked.get(&path).cloned()).unwrap_or_else(|| json!([]))
-				}
+				"/document/listForTransaction" | "/document/listForAccount" => json!([]),
 				"/envelope/list" => {
 					json!([
 						{"id":"food","entityId":"budget","name":"Groceries"},
@@ -1445,6 +1445,61 @@ async fn register_keeps_its_payee_column_at_every_tablet_and_desktop_width() {
 			}
 		})
 		.await;
+}
+
+/// A category's description wraps in the docked pane. It once made the tax
+/// details as wide as its one long line, so a sum's result was off the edge.
+#[tokio::test(flavor = "current_thread")]
+async fn tax_details_fit_the_pane_beside_the_longest_descriptions() {
+	tokio::task::LocalSet::new()
+		.run_until(async {
+			let mut spent = row("first", "Corner Fresh", -4250);
+			spent["lines"][0]["id"] = json!("line");
+			LINKED.with_borrow_mut(|linked| {
+				linked.insert(
+					"/transaction/list".into(),
+					json!({"items":[spent],"nextCursor":null}),
+				);
+				// The longest of Germany's descriptions, then the longest of any country's.
+				linked.insert("/tax/listCategories".into(), json!([
+					{"code":"de.ind.arbeitszimmer","label":"Häusliches Arbeitszimmer","kind":"expense",
+						"reportReference":"Anlage N Z57 (Kz 325) – Häusliches Arbeitszimmer",
+						"description":"Jahrespauschale von 1 260 Euro, wenn das Arbeitszimmer den Mittelpunkt der Tätigkeit bildet, sonst die tatsächlichen Kosten (§ 4 Abs. 5 Satz 1 Nr. 6b EStG). Nicht zusammen mit der Homeoffice-Tagespauschale für dieselben Tage."},
+					{"code":"us.ind.vehicle_loan_interest","label":"Passenger vehicle loan interest (Schedule 1-A)","kind":"relief",
+						"description":"Interest on a loan taken after December 31, 2024 for a new passenger vehicle assembled in the United States, first lien, personal use. Capped at $10,000 and phased out at higher incomes; the VIN is listed on the return. Tax years 2025 to 2028 only."}
+				]));
+			});
+			for width in [1440.0, 1920.0] {
+				let (session, _) = fixture(false).await;
+				let (_, mut tester) = mount(path(), session, width, 1400.0);
+				let transaction = Finder::test_id("register-row-first");
+				appeared(&mut tester, &transaction).await;
+				tester.tap(&transaction).unwrap();
+				let pane = Finder::test_id("register-inspector");
+				appeared(&mut tester, &pane).await;
+				tap(&mut tester, "Tax category");
+				appeared(&mut tester, &button("Save category")).await;
+				enter(&mut tester, "Sales tax included", "42.5/6");
+				let pane = tester.get(&pane).unwrap().frame;
+				for part in [
+					Finder::label("Search categories"),
+					Finder::aria_role(Role::Radio, "Häusliches Arbeitszimmer"),
+					Finder::aria_role(Role::Radio, "Passenger vehicle loan interest (Schedule 1-A)"),
+					Finder::label("Business use"),
+					Finder::label("Sales tax included"),
+					Finder::text("= £7.08"),
+					button("Save category"),
+				] {
+					let frame = tester.get(&part).unwrap().frame;
+					assert!(
+						frame.x >= pane.x && frame.x + frame.width <= pane.x + pane.width,
+						"{width}: {part:?} at {frame:?} is outside the pane at {pane:?}"
+					);
+				}
+			}
+		})
+		.await;
+	LINKED.with_borrow_mut(std::collections::HashMap::clear);
 }
 
 #[tokio::test(flavor = "current_thread")]
