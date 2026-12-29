@@ -52,8 +52,11 @@ function run([pid, out]) {
     shell.doShellScript(`screencapture -x ${quoted(path)}`);
     // A window that drew nothing is a title bar over one flat colour. Sample
     // inside the window only, so the desktop picture never counts.
-    const [x, y] = app.windows[0].position();
-    const [width, height] = app.windows[0].size();
+    // macOS offers saved passwords in a second window, so ask by title.
+    const main = app.windows().find((window) => window.title() === "OpenBudget");
+    if (!main) fail(`${name}.png has no OpenBudget window`);
+    const [x, y] = main.position();
+    const [width, height] = main.size();
     const image = $.NSBitmapImageRep.imageRepWithData($.NSData.dataWithContentsOfFile(path));
     const scale = Number(image.pixelsWide) / $.NSScreen.mainScreen.frame.size.width;
     const colours = new Set();
