@@ -100,6 +100,16 @@ impl Book {
 	}
 
 	async fn in_db(db: openbudget_db::Db, env: &'static str) -> Self {
+		Self::with_countries(db, env, None).await
+	}
+
+	/// A book whose server lists `countries` in `PLAID_COUNTRY_CODES`, or
+	/// leaves it unset for `None`.
+	async fn with_countries(
+		db: openbudget_db::Db,
+		env: &'static str,
+		countries: Option<&'static str>,
+	) -> Self {
 		let state = BackendState::new_with_providers(
 			db,
 			"https://app.openbudget.test",
@@ -112,6 +122,7 @@ impl Book {
 						"PLAID_SECRET" => "test-secret",
 						"PLAID_TOKEN_ENCRYPTION_KEY" if !env.is_empty() => KEY,
 						"PLAID_ENV" => env,
+						"PLAID_COUNTRY_CODES" => countries?,
 						_ => return None,
 					}
 					.into(),
@@ -151,6 +162,11 @@ impl Book {
 		if args.get("entityId").is_none() {
 			args["entityId"] = json!(self.id.to_string())
 		}
+		self.send(method, args).await
+	}
+
+	/// `args` exactly as given, without the budget `call` fills in.
+	async fn send(&self, method: &str, args: Value) -> Result<Value, ApiError> {
 		let response = handle(
 			&self.state,
 			self.user,
@@ -358,6 +374,173 @@ async fn hosted_return_is_bound_to_user_and_budget_and_exchanges_the_result() {
 	);
 	assert_eq!(calls[1].1["link_token"], "private-link");
 	assert_eq!(calls[2].1["public_token"], "public-result");
+}
+
+/// The address `createLinkToken` asked Plaid to return to, given `args`.
+async fn redirect_for(b: &Book, args: Value) -> String {
+	b.fake.queue(
+		"/link/token/create",
+		json!({"link_token":"private-link","hosted_link_url":"https://secure.plaid.com/link/test"}),
+	);
+	b.call("createLinkToken", args).await.unwrap();
+	let calls = b.fake.calls.lock().unwrap();
+	calls.last().unwrap().1["hosted_link"]["completion_redirect_uri"]
+		.as_str()
+		.unwrap()
+		.to_owned()
+}
+
+#[tokio::test]
+async fn hosted_link_returns_to_accounts_unless_setup_asks() {
+	let b = Book::new("sandbox").await;
+	let accounts = format!(
+		"https://app.openbudget.test/budgets/{}/accounts?sheet=bank-return",
+		b.id
+	);
+	for args in [
+		json!({}),
+		json!({"returnTo":null}),
+		json!({"returnTo":"accounts"}),
+	] {
+		assert_eq!(redirect_for(&b, args.clone()).await, accounts, "{args}");
+	}
+	assert_eq!(
+		redirect_for(&b, json!({"returnTo":"setup"})).await,
+		"https://app.openbudget.test/entities/create?step=money&bank=return"
+	);
+}
+
+#[tokio::test]
+async fn hosted_link_refuses_any_other_return_before_plaid() {
+	let b = Book::new("sandbox").await;
+	for back in [
+		json!("Setup"),
+		json!("budgets"),
+		json!(""),
+		json!(" setup"),
+		json!("https://evil.example/steal"),
+		json!("/entities/create?step=money"),
+		json!(1),
+		json!(true),
+		json!({"to":"setup"}),
+		json!(["setup"]),
+	] {
+		let err = b
+			.call("createLinkToken", json!({"returnTo":back}))
+			.await
+			.unwrap_err();
+		assert_eq!(err.code, "ValidationException", "{back}");
+		assert_eq!(err.message, "returnTo must be accounts or setup.");
+	}
+	assert!(b.fake.calls.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn configured_answers_without_a_budget_and_by_country() {
+	let db = openbudget_db::open_in_memory().await.unwrap();
+	let b = Book::with_countries(db, "sandbox", Some("US, gb")).await;
+	for args in [
+		json!({}),
+		json!({"entityId":null,"countryCode":null}),
+	] {
+		assert_eq!(b.send("configured", args).await.unwrap(), json!(true));
+	}
+	for (code, offered) in [
+		("GB", true),
+		("gb", true),
+		("US", true),
+		("NG", false),
+		("DE", false),
+	] {
+		assert_eq!(
+			b.send("configured", json!({"countryCode":code}))
+				.await
+				.unwrap(),
+			json!(offered),
+			"{code}"
+		);
+	}
+	for code in [json!("GBR"), json!("G"), json!("G1"), json!(""), json!(44)] {
+		assert_eq!(
+			b.send("configured", json!({"countryCode":code}))
+				.await
+				.unwrap_err()
+				.code,
+			"ValidationException",
+			"{code}"
+		);
+	}
+
+	// The country list defaults to the United States.
+	let unlisted = Book::new("sandbox").await;
+	for (code, offered) in [("US", true), ("GB", false)] {
+		assert_eq!(
+			unlisted
+				.send("configured", json!({"countryCode":code}))
+				.await
+				.unwrap(),
+			json!(offered),
+			"{code}"
+		);
+	}
+
+	// Without the settings linking needs, no country is offered.
+	let off = Book::new("").await;
+	for args in [json!({}), json!({"countryCode":"US"})] {
+		assert_eq!(off.send("configured", args).await.unwrap(), json!(false));
+	}
+	assert!(b.fake.calls.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn configured_for_a_budget_keeps_its_access_check() {
+	let db = openbudget_db::open_in_memory().await.unwrap();
+	let mut b = Book::with_countries(db, "sandbox", Some("US")).await;
+	assert_eq!(b.call("configured", json!({})).await.unwrap(), json!(true));
+	assert_eq!(
+		b.call("configured", json!({"countryCode":"GB"}))
+			.await
+			.unwrap(),
+		json!(false)
+	);
+	for id in ["", "not-a-budget"] {
+		assert_eq!(
+			b.send("configured", json!({"entityId":id}))
+				.await
+				.unwrap_err()
+				.code,
+			"ValidationException",
+			"{id:?}"
+		);
+	}
+
+	// Someone else cannot ask about this budget, with or without a country.
+	b.user = owner(&b.state).await;
+	for args in [json!({}), json!({"countryCode":"US"})] {
+		assert_eq!(
+			b.call("configured", args).await.unwrap_err().code,
+			"ForbiddenException"
+		);
+	}
+	assert_eq!(
+		b.send("configured", json!({"countryCode":"US"}))
+			.await
+			.unwrap(),
+		json!(true)
+	);
+
+	// Nobody signed in is refused before the arguments are read.
+	for body in [&br#"{"countryCode":"US"}"#[..], b"{}"] {
+		let err = dispatch(
+			&b.state,
+			"configured",
+			&HeaderMap::new(),
+			&Bytes::copy_from_slice(body),
+		)
+		.await
+		.unwrap_err();
+		assert_eq!(err.code, "AuthenticationRequiredException");
+	}
 }
 
 fn movement(id: &str, amount: &str) -> Value {
