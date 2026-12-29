@@ -12,6 +12,7 @@ use super::ok;
 use super::post;
 use super::refused;
 use super::rpc;
+use super::tax_profile;
 use super::tool;
 use super::uuid;
 use super::world;
