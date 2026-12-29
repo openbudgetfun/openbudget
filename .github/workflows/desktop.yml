@@ -1,0 +1,141 @@
+name: desktop
+
+# Builds each desktop app without signing it, starts it and drives it to the
+# sign-in screen. A window that is blank, or that cannot reach the server, is a
+# failure even when the build is green. Screenshots are kept with the run.
+#
+# It runs when the desktop hosts change and once a week, so other pull requests
+# never wait for it. It reads no secret, so a fork's pull request is safe.
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/desktop.yml"
+      - "crates/desktop-host/**"
+      - "leptoskit.toml"
+      - "linux/**"
+      - "macos/**"
+      - "tools/desktop/**"
+      - "windows/**"
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  app:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {
+              name: macOS arm64,
+              platform: macos,
+              runner: macos-15,
+              app: .leptoskit/macos/App.app,
+            }
+          - {
+              name: Linux x86_64,
+              platform: linux,
+              runner: ubuntu-24.04,
+              app: .leptoskit/linux/app,
+            }
+          - {
+              name: Linux arm64,
+              platform: linux,
+              runner: ubuntu-24.04-arm,
+              app: .leptoskit/linux/app,
+            }
+          - {
+              name: Windows x86_64,
+              platform: windows,
+              runner: windows-2025,
+              app: .leptoskit/windows/app,
+            }
+    defaults:
+      run:
+        shell: bash
+    env:
+      PLATFORM: ${{ matrix.platform }}
+      APP: ${{ matrix.app }}
+      CARGO_INCREMENTAL: "0"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      # The app is reused only when every input it is built from is the same,
+      # so a change to the check alone does not wait for a build.
+      - name: look for an app built from the same sources
+        id: built
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ matrix.app }}
+          key: desktop-${{ matrix.runner }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'rust-toolchain.toml', 'leptoskit.toml', 'assets/**', 'brand/**', 'crates/**', 'openbudget_kit_app/**', format('{0}/**', matrix.platform), 'tools/desktop/install-lk.sh') }}
+
+      - name: install the Linux libraries
+        if: matrix.platform == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends \
+            libgtk-4-dev libasound2-dev pkg-config \
+            xvfb openbox xdotool imagemagick dbus-daemon gnome-keyring \
+            at-spi2-core gir1.2-atspi-2.0 python3-gi
+
+      - name: install the pinned toolchain
+        if: steps.built.outputs.cache-hit != 'true'
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          bash tools/desktop/install-lk.sh
+
+      - name: build the app
+        if: steps.built.outputs.cache-hit != 'true'
+        run: |
+          SECONDS=0
+          lk build --release --platform "$PLATFORM"
+          printf 'Built in %d min %d s.\n' $((SECONDS / 60)) $((SECONDS % 60)) | tee -a "$GITHUB_STEP_SUMMARY"
+          git diff --exit-code -- Cargo.lock
+
+      - name: keep the app for the next run
+        if: steps.built.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ matrix.app }}
+          key: ${{ steps.built.outputs.cache-primary-key }}
+
+      - name: measure the app
+        run: |
+          {
+            echo '```'
+            du -sh "$APP"
+            find "$APP" -type f -size +100k -exec ls -l {} + | awk '{ print $5, $NF }' | sort -rn
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: start the app and sign in with a made-up account
+        run: |
+          case "$PLATFORM" in
+          macos) bash tools/desktop/check-macos.sh "$APP" desktop-check ;;
+          linux) bash tools/desktop/check-linux.sh "$APP" desktop-check ;;
+          windows) pwsh -NoProfile -File tools/desktop/check-windows.ps1 -App "$APP" -Out desktop-check ;;
+          esac
+
+      - name: keep the screenshots
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: desktop-check-${{ matrix.runner }}
+          path: |
+            desktop-check/*.png
+            desktop-check/*.txt
+            desktop-check/*.log
+          if-no-files-found: warn
