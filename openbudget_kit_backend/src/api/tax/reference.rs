@@ -20,14 +20,33 @@ use crate::api::state::RoleLevel;
 /// `{entityId, countryCode, status, reference}`. `status` is `found` with
 /// the material, or `none` with a null `reference` for a country the
 /// research does not cover, each rule-pack country among them.
+///
+/// Only an app from before the tax country question asks for a budget nobody
+/// has answered for: the current one asks the person instead. That app shows
+/// the budget's own country whatever comes back, cannot ask, and takes `none`
+/// for a failed read, so it gets that country's material as it always did,
+/// with a note among the unverified ones that says where to answer.
 pub(super) async fn get(state: &BackendState, user: User, v: &Value) -> Result<Value> {
 	let id = entity_id(v)?;
 	let (entity, _) = state.require_entity(user, id, RoleLevel::Viewer).await?;
-	let found = reference(&entity.country_code);
+	let mut found = reference(&entity.country_code).cloned();
+	if entity.tax_country().is_none()
+		&& let Some(found) = &mut found
+	{
+		found.caveats.insert(0, unconfirmed(state));
+	}
 	Ok(json!({
 		"entityId": entity.id.to_string(),
 		"countryCode": entity.country_code,
 		"status": if found.is_some() { "found" } else { "none" },
 		"reference": found,
 	}))
+}
+
+/// Says that the country was never confirmed, and where to confirm it.
+fn unconfirmed(state: &BackendState) -> String {
+	format!(
+		"Nobody has said where this budget pays tax, so this is the country it was set up in. To confirm or change it, update the app and open Taxes, or open Taxes at {}.",
+		state.public_origin.trim_end_matches('/')
+	)
 }

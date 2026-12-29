@@ -3873,7 +3873,8 @@
           "type": {
             "kind": "text"
           },
-          "nullable": false
+          "nullable": false,
+          "comment": "Where the budget was set up: a suggestion until `tax_country_known`,\nthen its main tax country."
         },
         {
           "name": "base_currency_code",
@@ -3946,6 +3947,17 @@
             "kind": "timestamp"
           },
           "nullable": true
+        },
+        {
+          "name": "tax_country_known",
+          "type": {
+            "kind": "bool"
+          },
+          "nullable": false,
+          "default": {
+            "bool": false
+          },
+          "comment": "Whether someone has said where this budget pays tax. The countries are\nin `tax_country`, and `country_code` is the main one of them."
         },
         {
           "name": "created_at",
@@ -8883,9 +8895,9 @@
     },
     {
       "name": {
-        "name": "tax_profile"
+        "name": "tax_country"
       },
-      "comment": "Per-entity saved tax profile answers JSON.",
+      "comment": "A country a budget pays tax in, and how. The main one is the budget's own\n`country_code`; a budget with none has not said yet.\n\nA row is one stay in a country's tax system, so someone who leaves a\ncountry, or stops living there but still owes tax on a house in it, can\nhave two. What belongs to the country rather than the stay (its tax\nprofile, a year's report) goes by budget and country code.",
       "columns": [
         {
           "name": "id",
@@ -8900,6 +8912,109 @@
             "kind": "uuid"
           },
           "nullable": false
+        },
+        {
+          "name": "country_code",
+          "type": {
+            "kind": "text"
+          },
+          "nullable": false,
+          "comment": "ISO 3166-1 alpha-2."
+        },
+        {
+          "name": "basis",
+          "type": {
+            "kind": "text"
+          },
+          "nullable": true,
+          "comment": "`resident`, or `liable` for tax owed without being resident; `None`\nuntil asked. The person says which: it is never worked out."
+        },
+        {
+          "name": "starts_on",
+          "type": {
+            "kind": "timestamp"
+          },
+          "nullable": true,
+          "comment": "The first day it applies, at UTC midnight; `None` for as long as the\nbudget goes back."
+        },
+        {
+          "name": "ends_on",
+          "type": {
+            "kind": "timestamp"
+          },
+          "nullable": true,
+          "comment": "The last day it applies, at UTC midnight; `None` while it still does."
+        },
+        {
+          "name": "created_at",
+          "type": {
+            "kind": "timestamp"
+          },
+          "nullable": false
+        },
+        {
+          "name": "updated_at",
+          "type": {
+            "kind": "timestamp"
+          },
+          "nullable": false
+        }
+      ],
+      "primary_key": [
+        "id"
+      ],
+      "indexes": [
+        {
+          "name": "tax_country_entity_id_country_code_idx",
+          "columns": [
+            "entity_id",
+            "country_code"
+          ]
+        }
+      ],
+      "foreign_keys": [
+        {
+          "name": "tax_country_entity_id_fkey",
+          "columns": [
+            "entity_id"
+          ],
+          "references": {
+            "name": "entity"
+          },
+          "referenced_columns": [
+            "id"
+          ],
+          "on_delete": "cascade"
+        }
+      ]
+    },
+    {
+      "name": {
+        "name": "tax_profile"
+      },
+      "comment": "A budget's saved tax profile answers for one country, as JSON.",
+      "columns": [
+        {
+          "name": "id",
+          "type": {
+            "kind": "uuid"
+          },
+          "nullable": false
+        },
+        {
+          "name": "entity_id",
+          "type": {
+            "kind": "uuid"
+          },
+          "nullable": false
+        },
+        {
+          "name": "country_code",
+          "type": {
+            "kind": "text"
+          },
+          "nullable": true,
+          "comment": "The country the answers are for. `None` only for a row an earlier\nrelease wrote: it is for the budget's own country."
         },
         {
           "name": "profile_json",
@@ -8928,9 +9043,10 @@
       ],
       "indexes": [
         {
-          "name": "tax_profile_entity_id_key",
+          "name": "tax_profile_entity_id_country_code_key",
           "columns": [
-            "entity_id"
+            "entity_id",
+            "country_code"
           ],
           "unique": true
         }

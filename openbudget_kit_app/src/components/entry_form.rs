@@ -518,7 +518,8 @@ pub(crate) fn sign_in_form(
 	let busy = state.busy.get().is_some();
 	let form_error = error_for(&state.problem.get(), Part::Form);
 	View()
-		.class("gap-4")
+		// Closer on a phone, so the button stays in view above its keyboard.
+		.class("gap-3 md:gap-4")
 		.child(email_field(
 			session,
 			state.problem,

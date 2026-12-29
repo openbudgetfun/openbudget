@@ -20,6 +20,8 @@ pub struct Entity {
 	pub owner_id: Id<AuthAccount>,
 	pub name: String,
 	pub kind: String,
+	/// Where the budget was set up: a suggestion until `tax_country_known`,
+	/// then its main tax country.
 	pub country_code: String,
 	pub base_currency_code: String,
 	pub time_zone: String,
@@ -34,10 +36,24 @@ pub struct Entity {
 	#[db(default = 0)]
 	pub sort_order: i32,
 	pub archived_at: Option<Timestamp>,
+	/// Whether someone has said where this budget pays tax. The countries are
+	/// in `tax_country`, and `country_code` is the main one of them.
+	#[db(default = false)]
+	pub tax_country_known: bool,
 	#[db(created_at)]
 	pub created_at: Timestamp,
 	#[db(updated_at)]
 	pub updated_at: Timestamp,
+}
+
+impl Entity {
+	/// The main country this budget pays tax in, or `None` until someone has
+	/// said. Anything that names a country's tax reads this: `country_code`
+	/// alone may be no more than a guess.
+	#[must_use]
+	pub fn tax_country(&self) -> Option<&str> {
+		self.tax_country_known.then_some(self.country_code.as_str())
+	}
 }
 
 /// Shared membership on a budget entity.

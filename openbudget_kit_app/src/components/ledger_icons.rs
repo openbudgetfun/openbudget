@@ -51,6 +51,8 @@ pub(crate) enum Icon {
 	DownArrow,
 	/// An arrow pointing right, from a value to what it becomes.
 	ArrowRight,
+	/// A chevron pointing up, the partner of [`Icon::Down`]: steps a number up.
+	Higher,
 	Alert,
 	/// An arrow that turns down, for a note pointing at something.
 	Nudge,
@@ -104,7 +106,7 @@ pub(crate) enum Icon {
 impl Icon {
 	/// Every icon on every host, for the icon sheet and its tests.
 	#[cfg(test)]
-	pub(crate) const ALL: [Self; 47] = [
+	pub(crate) const ALL: [Self; 48] = [
 		Self::Plan,
 		Self::Accounts,
 		Self::Reflect,
@@ -127,6 +129,7 @@ impl Icon {
 		Self::Up,
 		Self::DownArrow,
 		Self::ArrowRight,
+		Self::Higher,
 		Self::Alert,
 		Self::Nudge,
 		Self::Close,
@@ -178,6 +181,7 @@ impl Icon {
 			Self::Up => &lucide::ARROW_UP,
 			Self::DownArrow => &lucide::ARROW_DOWN,
 			Self::ArrowRight => &lucide::ARROW_RIGHT,
+			Self::Higher => &lucide::CHEVRON_UP,
 			Self::Alert => &lucide::TRIANGLE_ALERT,
 			Self::Nudge => &lucide::CORNER_RIGHT_DOWN,
 			Self::Close => &lucide::X,

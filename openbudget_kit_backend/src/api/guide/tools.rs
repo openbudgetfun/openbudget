@@ -461,12 +461,13 @@ async fn insert_proposal(
 ///
 /// `ValidationException` outside the four packs or their years.
 pub fn tax_rules_version(entity: &Entity) -> Result<String, ApiError> {
-	let pack = Jurisdiction::from_country_code(&entity.country_code)
-		.ok_or_else(|| ApiError::validation(format!("No tax rules are available for {}.", entity.country_code)))?;
+	let country = entity.tax_country().ok_or_else(|| ApiError::validation(super::guidance::ASK_TAX_COUNTRY))?;
+	let pack = Jurisdiction::from_country_code(country)
+		.ok_or_else(|| ApiError::validation(format!("No tax rules are available for {country}.")))?;
 	let today = jurisdiction::entity_today(&entity.time_zone, Utc::now());
 	let year = pack.tax_year_for(today)?;
 	pack.rules_version(year.start_year)
-		.ok_or_else(|| ApiError::validation(format!("No tax rules are available for {}.", entity.country_code)))
+		.ok_or_else(|| ApiError::validation(format!("No tax rules are available for {country}.")))
 }
 
 async fn require_tax_category(state: &BackendState, user: Id<AuthAccount>, entity: Id<Entity>, code: &str) -> Result<(), ApiError> {

@@ -74,7 +74,7 @@ pub static MIGRATIONS: &[leptoskit_db::Migration] = leptoskit_db::migrations!(".
 /// moves this to its own `schema.json`; a test checks it is the last one.
 #[cfg(feature = "postgres")]
 const STARTUP_CHECKPOINT: &str =
-	include_str!("../../../migrations/20261229T113644_monzo_connection/schema.json");
+	include_str!("../../../migrations/20261229T132551_monzo_connection/schema.json");
 
 /// Use Kit's transactional migration history on PostgreSQL. A repeat of the
 /// initial DDL would recreate sequences, foreign keys and constraint triggers.
@@ -96,9 +96,70 @@ pub async fn ensure_schema(db: &Db) -> Result<(), OpenBudgetDbError> {
 			 PRAGMA cache_size = -16000;",
 		)
 		.await;
+	add_sqlite_columns(db).await?;
 	let raw_sql = initial_migration_sql(Dialect::Sqlite)?;
 	db.run_script(&sqlite_ddl(&raw_sql)).await?;
 	db.run_script(&changes::sqlite_triggers()).await?;
+	answer_saved_profiles(db).await?;
+	Ok(())
+}
+
+/// Columns added to tables a SQLite file may already have.
+const SQLITE_COLUMNS: [(&str, &str, &str); 2] = [
+	("entity", "tax_country_known", "INTEGER NOT NULL DEFAULT 0"),
+	("tax_profile", "country_code", "TEXT"),
+];
+
+/// Brings a SQLite file an earlier release made up to this schema. The DDL
+/// after it creates what is missing but never changes a table that exists.
+async fn add_sqlite_columns(db: &Db) -> Result<(), DbError> {
+	for (table, column, definition) in SQLITE_COLUMNS {
+		let columns = db
+			.fetch(Statement {
+				sql: format!("SELECT \"name\" FROM pragma_table_info('{table}')"),
+				args: vec![],
+			})
+			.await?;
+		let has = |row: &Vec<Value>| matches!(row.first(), Some(Value::Text(name)) if name == column);
+		if !columns.is_empty() && !columns.iter().any(has) {
+			db.run_script(&format!("ALTER TABLE \"{table}\" ADD COLUMN \"{column}\" {definition};"))
+				.await?;
+		}
+	}
+	// One profile for each tax country now, not one for each budget.
+	db.run_script("DROP INDEX IF EXISTS \"tax_profile_entity_id_key\";").await
+}
+
+/// What the `tax_countries` migration does on PostgreSQL: a budget with a
+/// saved tax profile has said where it pays tax. A profile an earlier release
+/// saved is the one that names no country.
+async fn answer_saved_profiles(db: &Db) -> Result<(), DbError> {
+	let profiles = TaxProfile::query()
+		.filter(|p| p.country_code.is_null())
+		.all(db)
+		.await?;
+	for mut profile in profiles {
+		db.transaction(async |tx| {
+			let mut entity = Entity::query().filter(|e| e.id.eq(profile.entity_id)).one(tx).await?;
+			profile.country_code = Some(entity.country_code.to_uppercase());
+			profile.save(tx).await?;
+			if !entity.tax_country_known {
+				NewTaxCountry {
+					entity_id: entity.id,
+					country_code: entity.country_code.clone(),
+					basis: None,
+					starts_on: None,
+					ends_on: None,
+				}
+				.insert(tx)
+				.await?;
+				entity.tax_country_known = true;
+				entity.save(tx).await?;
+			}
+			Ok::<_, DbError>(())
+		})
+		.await?;
+	}
 	Ok(())
 }
 
@@ -309,6 +370,70 @@ mod tests {
 		);
 	}
 
+	/// A SQLite file the release before tax countries made: opening it adds
+	/// what is missing, and carries over what a saved tax profile already
+	/// says. The earlier release can still write to the file afterwards.
+	#[tokio::test]
+	async fn a_sqlite_file_from_before_tax_countries_is_brought_up_to_date() {
+		let db = open_in_memory().await.unwrap();
+		db.run_script(
+			"DROP TABLE tax_country;
+			 DROP INDEX tax_profile_entity_id_country_code_key;
+			 ALTER TABLE tax_profile DROP COLUMN country_code;
+			 ALTER TABLE entity DROP COLUMN tax_country_known;
+			 CREATE UNIQUE INDEX tax_profile_entity_id_key ON tax_profile (entity_id);",
+		)
+		.await
+		.unwrap();
+		let email = leptoskit_db::Email::parse("before@example.com").unwrap();
+		let owner = leptoskit_auth::ensure_verified_email_account(&db.system("openbudget-test"), &email)
+			.await
+			.unwrap();
+		// Both statements are the earlier release's own.
+		let write_budget = async |country: &str| {
+			let id = uuid::Uuid::new_v4();
+			db.execute(Statement {
+				sql: "INSERT INTO entity (id, owner_id, name, kind, country_code, base_currency_code, time_zone, fiscal_year_end_month, fiscal_year_end_day, created_at, updated_at) VALUES (?1, ?2, 'Home', 'individual', ?3, 'GBP', 'Europe/London', 4, 5, ?4, ?4)".into(),
+				args: vec![Value::Uuid(id), Value::Uuid(owner.uuid()), Value::Text(country.into()), Value::Timestamp(leptoskit_db::now())],
+			})
+			.await
+			.unwrap();
+			id
+		};
+		let write_profile = async |budget: uuid::Uuid, json: &str| {
+			db.execute(Statement {
+				sql: "INSERT INTO tax_profile (id, entity_id, profile_json, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?4)".into(),
+				args: vec![Value::Uuid(uuid::Uuid::new_v4()), Value::Uuid(budget), Value::Text(json.into()), Value::Timestamp(leptoskit_db::now())],
+			})
+			.await
+			.unwrap();
+		};
+		let (guessed, answered) = (write_budget("US").await, write_budget("GB").await);
+		write_profile(answered, "kept").await;
+
+		// Twice: every start runs it.
+		for _ in 0..2 {
+			ensure_schema(&db).await.unwrap();
+			let entity = async |id: uuid::Uuid| {
+				Entity::query().filter(|e| e.id.eq(Id::from_uuid(id))).one(&db).await.unwrap()
+			};
+			assert_eq!(entity(guessed).await.tax_country(), None);
+			assert_eq!(entity(answered).await.tax_country(), Some("GB"));
+			let countries = TaxCountry::query().all(&db).await.unwrap();
+			assert_eq!(countries.len(), 1);
+			assert_eq!((countries[0].entity_id.uuid(), &*countries[0].country_code), (answered, "GB"));
+			assert_eq!(countries[0].basis, None);
+			let profiles = TaxProfile::query().all(&db).await.unwrap();
+			assert_eq!(profiles.len(), 1);
+			assert_eq!((profiles[0].country_code.as_deref(), &*profiles[0].profile_json), (Some("GB"), "kept"));
+		}
+
+		// Back on the earlier release: its writes still land.
+		let later = write_budget("DE").await;
+		write_profile(later, "later").await;
+		assert_eq!(TaxProfile::query().all(&db).await.unwrap().len(), 2);
+	}
+
 	/// The earlier server's unique keys that
 	/// `20261221T011329_restore_earlier_unique_keys` restores: a second row
 	/// with the same key is refused as a conflict, and rows with no value for
@@ -337,6 +462,7 @@ mod tests {
 				linked_personal_entity_id: None,
 				sort_order: 0,
 				archived_at: None,
+				tax_country_known: true,
 			}
 			.insert(&db)
 			.await
@@ -463,6 +589,7 @@ mod tests {
 			linked_personal_entity_id: None,
 			sort_order: 0,
 			archived_at: None,
+			tax_country_known: true,
 		}
 		.insert(&db)
 		.await

@@ -12,6 +12,7 @@ async fn open(api: &mut Fixture, country: &str, kind: &str, stored: Value) -> Wi
 	);
 	let mut entity = studio();
 	entity["countryCode"] = json!(country);
+	entity["taxCountryCode"] = json!(country);
 	entity["kind"] = json!(kind);
 	if country == "GB" && kind == "company" {
 		entity["fiscalYearEndMonth"] = json!(5);

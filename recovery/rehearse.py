@@ -79,6 +79,9 @@ def fixture_db(folder, *, conflict=False, keep_for_cold_copy=False):
 
 SPEC = json.loads((HERE / "legacy_columns.json").read_text())
 CHECK = (HERE / "validate.sql").read_text()
+# Native columns with no source field: what tax_countries() works out from a
+# restored tax profile.
+ADDED = {("entity", "tax_country_known"): "bool", ("tax_profile", "country_code"): "text"}
 BIND = {"ownerId", "userId", "postedBy", "setBy", "actorId", "invitedById"}
 ID = sql.Identifier
 Q = sql.SQL
@@ -123,7 +126,8 @@ def inventory(db, socket_dir, name, *, loaded=False, before_start=None):
                          "widget", "widget_revision", "widget_edit", "dashboard",
                          "gallery_listing", "gallery_report", "gallery_block",
                          "email_code", "email_code_guess", "apple_notice",
-                         "bank_feed", "bank_entry", "monzo_connection"})
+                         "tax_country", "bank_feed", "bank_entry",
+                         "monzo_connection"})
     snapshot = Path(socket_dir) / f"{name}.json"
     schema = json.loads(snapshot.read_text())
     expected = {(t["name"].get("namespace", "public"), t["name"]["name"]) for t in schema["tables"]}
@@ -136,7 +140,7 @@ def inventory(db, socket_dir, name, *, loaded=False, before_start=None):
         raise ValueError(f"check native inventory {expected ^ actual}")
     if loaded:
         verify_objects(db)
-        native_names.remove("object_blob")
+        native_names -= {"object_blob", "tax_country"}
         # Restored rows are written here, so each restored budget has fresh
         # change notes (never source history); counters start from them.
         if before_start is not None:
@@ -215,6 +219,9 @@ def stage(db, rows, objects):
                                     WHERE table_schema='public' AND table_name=%s""", [table]))
         if table == "project_draft" and target.pop("created_at", None) != "timestamptz":
             raise ValueError("project creation column drift")
+        for (added_to, name), udt in ADDED.items():
+            if added_to == table and target.pop(name, None) != udt:
+                raise ValueError("added column drift in " + table)
         if set(target) != {column(table, k) for k in columns}:
             raise ValueError("native column drift in " + table)
         defs = []
@@ -257,9 +264,24 @@ def forward(db):
         db.execute(Q("INSERT INTO public.{} ({}) SELECT {} FROM {} s").format(
             ID(table), Q(",").join(fields), Q(",").join(values), ID("src_" + table)))
 
+    tax_countries(db)
     db.execute("""INSERT INTO object_blob(id,storage_path,content_type,sha256,bytes,created_at)
                   SELECT r.id,r.storage_path,r.mime_type,r.digest,s.content,r.created_at
                   FROM receipt_attachment r JOIN source_objects s ON r.storage_path=s.path""")
+
+
+def tax_countries(db):
+    """A restored tax profile says where its budget pays tax, as the
+    tax_countries migration reads one that was already here."""
+    db.execute("""UPDATE tax_profile p SET country_code=upper(e.country_code)
+                  FROM entity e WHERE e.id=p.entity_id""")
+    db.execute("""INSERT INTO tax_country(id,entity_id,country_code,created_at,updated_at)
+                  SELECT gen_random_uuid(),e.id,e.country_code,p.created_at,p.created_at
+                  FROM tax_profile p JOIN entity e ON e.id=p.entity_id""")
+    db.execute("UPDATE entity SET tax_country_known=true WHERE id IN (SELECT entity_id FROM tax_profile)")
+    if db.execute("""SELECT count(*) FILTER (WHERE e.tax_country_known IS DISTINCT FROM (p.id IS NOT NULL)),
+                            count(p.id)>0 FROM entity e LEFT JOIN tax_profile p ON p.entity_id=e.id""").fetchone() != (0, True):
+        raise ValueError("restored tax countries differ from their profiles")
 
 
 def reverse(db):

@@ -25,7 +25,7 @@ use crate::test_api::*;
 fn studio() -> Value {
 	json!({
 		"id": "studio", "name": "Studio", "ownerId": "test-user", "kind": "company",
-		"countryCode": "GB", "baseCurrencyCode": "GBP", "timeZone": "Europe/London",
+		"countryCode": "GB", "taxCountryCode": "GB", "baseCurrencyCode": "GBP", "timeZone": "Europe/London",
 		"accountingMode": "ledger", "fiscalYearEndMonth": 3, "fiscalYearEndDay": 31,
 		"includeInNetWorth": true, "sortOrder": 0, "createdAt": "2026-01-01",
 		"updatedAt": "2026-01-01"
