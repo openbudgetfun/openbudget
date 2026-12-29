@@ -73,6 +73,10 @@ mod extension;
 #[cfg(feature = "extension")]
 leptoskit::extension::entry!(main: extension::main);
 
+/// The release this build is, from `[app].version` in leptoskit.toml. This
+/// crate's own version never moves.
+pub(crate) const VERSION: &str = env!("OPENBUDGET_VERSION");
+
 struct Fnv1a(u64);
 
 impl std::hash::Hasher for Fnv1a {

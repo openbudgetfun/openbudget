@@ -43,6 +43,9 @@ pub struct BankFeed {
 	/// The bank's own figure, negative when owed, and when it was true.
 	pub balance_minor: Option<i64>,
 	pub balance_at: Option<String>,
+	/// How much of the balance the bank keeps apart, such as in Monzo's pots.
+	#[serde(default)]
+	pub aside_minor: Option<i64>,
 	pub state: BankFeedState,
 	/// Bank transactions that may be ones the person already entered, which
 	/// only they can say.
@@ -63,6 +66,11 @@ pub struct WaitingEntry {
 	pub merchant: Option<String>,
 	/// The bank's own category, as information.
 	pub category: Option<String>,
+	/// What was charged where it was spent, when that is another currency.
+	#[serde(default)]
+	pub original_amount_minor: Option<i64>,
+	#[serde(default)]
+	pub original_currency_code: Option<String>,
 	/// `match`, `reconciled`, `locked`, `rate` or `date`.
 	pub reason: String,
 	#[serde(default)]

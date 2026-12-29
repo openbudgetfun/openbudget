@@ -58,6 +58,22 @@ wins. Without either, the web app calls the origin that served it, while the
 server, native and browser extension builds use
 `https://openbudget-ifiok.leptoskit.dev/`.
 
+GitHub can build the web app of a pushed branch instead, for a computer with
+x86-64 Ubuntu 24.04 or newer. The branch needs `.github/workflows/web-build.yml`:
+
+```sh
+gh workflow run web-build.yml --ref "$(git branch --show-current)"
+gh run watch --exit-status "$(gh run list --workflow web-build.yml --commit "$(git rev-parse HEAD)" --limit 1 --json databaseId --jq '.[0].databaseId')"
+gh run download --name "web-$(git rev-parse --short=8 HEAD)" --dir "../web-$(git rev-parse --short=8 HEAD)"
+
+# Run it from its folder. The database is made here on the first start.
+cd "../web-$(git rev-parse --short=8 HEAD)"
+opencodeZenApiKey=placeholder DATABASE_URL=sqlite://app.db LEPTOSKIT_SITE_ADDR=127.0.0.1:3000 ./openbudget_kit
+```
+
+The build is kept for three days. Anyone can download it, so it never holds
+settings or secrets.
+
 ### Google and Apple sign-in
 
 Use one canonical HTTPS origin for the server and web app. Set

@@ -1,0 +1,187 @@
+name: downloads
+run-name: downloads ${{ inputs.tag || github.event.workflow_run.head_sha || github.head_ref }}
+
+# Attaches the `openbudget` command and the desktop app to a release that is
+# already published, together and once every file has been built and installed.
+# It never creates a release, a tag or a replacement for an existing file.
+#
+# A pull request that changes the apps or how the files are made builds and checks the same
+# set. It reads no secret and attaches nothing.
+on:
+  pull_request:
+    paths:
+      - .github/workflows/cli-build.yml
+      - .github/workflows/desktop.yml
+      - .github/workflows/downloads.yml
+      - crates/desktop-host/**
+      - crates/terminal-setup/**
+      - leptoskit.toml
+      - linux/**
+      - macos/**
+      - scripts/attach-downloads.sh
+      - scripts/checksums.sh
+      - tools/desktop/**
+      - windows/**
+  workflow_run:
+    workflows: [release]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published release to add the files to, such as v1.3.0
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: downloads-${{ inputs.tag || github.event.workflow_run.head_sha || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  preflight:
+    name: Verify the published release
+    if: >-
+      github.repository == 'openbudgetfun/openbudget' && github.ref == 'refs/heads/main' &&
+      ((github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.path == '.github/workflows/release.yml' &&
+        github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main' &&
+        github.event.workflow_run.head_repository.full_name == 'openbudgetfun/openbudget') ||
+       github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      release: ${{ steps.gate.outputs.is_release_commit }}
+      sha: ${{ steps.gate.outputs.sha }}
+      version: ${{ steps.gate.outputs.version }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+
+      - name: Authenticate the merged release and published tag
+        id: gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: bash scripts/release-gate.sh downloads
+
+  command:
+    name: Command
+    needs: preflight
+    if: ${{ !cancelled() && (github.event_name == 'pull_request' || needs.preflight.outputs.release == 'true') }}
+    permissions:
+      contents: read
+    uses: ./.github/workflows/cli-build.yml
+    with:
+      sha: ${{ needs.preflight.outputs.sha }}
+      version: ${{ needs.preflight.outputs.version }}
+
+  app:
+    name: App
+    needs: preflight
+    if: ${{ !cancelled() && (github.event_name == 'pull_request' || needs.preflight.outputs.release == 'true') }}
+    permissions:
+      contents: read
+    uses: ./.github/workflows/desktop.yml
+    with:
+      sha: ${{ needs.preflight.outputs.sha }}
+      version: ${{ needs.preflight.outputs.version }}
+
+  files:
+    name: Check the whole set
+    needs: [preflight, command, app]
+    if: ${{ !cancelled() && needs.command.result == 'success' && needs.app.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: openbudget-*
+          path: dist
+          merge-multiple: true
+
+      - name: Compare with the files a release must have
+        env:
+          VERSION: ${{ needs.preflight.outputs.version }}
+        run: |
+          if [[ -z $VERSION ]]; then
+            read -r VERSION _ <<<"$(bash scripts/check-release-version.sh --format values)"
+          fi
+          bash scripts/attach-downloads.sh check dist
+          {
+            echo '| File | Bytes |'
+            echo '| ---- | ----: |'
+            find dist -type f -printf '| %f | %s |\n' | sort
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+      # The jobs below attest and attach exactly what was checked here.
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: downloads
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 7
+
+  attest:
+    name: Attest the build
+    needs: [preflight, files]
+    if: ${{ !cancelled() && needs.preflight.outputs.release == 'true' && needs.files.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: downloads
+          path: dist
+
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: |
+            dist/openbudget-*.deb
+            dist/openbudget-*.exe
+            dist/openbudget-*.tar.gz
+            dist/openbudget-*.zip
+
+  publish:
+    name: Attach the files to the release
+    needs: [preflight, attest]
+    if: ${{ !cancelled() && needs.preflight.outputs.release == 'true' && needs.attest.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.sha }}
+          sparse-checkout: scripts
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: downloads
+          path: dist
+
+      - name: Add the missing files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED_SHA: ${{ needs.preflight.outputs.sha }}
+          VERSION: ${{ needs.preflight.outputs.version }}
+        run: bash scripts/attach-downloads.sh attach dist

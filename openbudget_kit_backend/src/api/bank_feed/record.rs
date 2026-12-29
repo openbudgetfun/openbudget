@@ -38,13 +38,28 @@ impl Intake {
 		link: &Link,
 		seen: &BankAccount,
 	) -> Result<(BankFeed, bool)> {
-		let found = BankFeed::query()
+		let mut found = BankFeed::query()
 			.filter(|f| {
 				f.connection_id.eq(Some(link.connection))
 					& f.external_id.eq(seen.external_id.clone())
 			})
 			.first(self.tx())
 			.await?;
+		if found.is_none() && link.lasting {
+			found = BankFeed::query()
+				.filter(|f| {
+					f.entity_id.eq(self.entity.id)
+						& f.provider.eq(link.provider.to_owned())
+						& f.connection_id.is_null()
+						& f.external_id.eq(seen.external_id.clone())
+				})
+				.order_by(|f| f.created_at.desc())
+				.first(self.tx())
+				.await?;
+			if let Some(feed) = &mut found {
+				feed.connection_id = Some(link.connection);
+			}
+		}
 		let (balance_minor, balance_at) = seen.balance.unzip();
 		let Some(mut feed) = found else {
 			let feed = NewBankFeed {
@@ -59,9 +74,11 @@ impl Intake {
 				currency_code: seen.currency_code.clone(),
 				balance_minor,
 				balance_at,
+				aside_minor: seen.aside_minor,
 				opens_on: None,
 				state: "choose".into(),
 				listed: false,
+				read_to: None,
 				caught_up_at: None,
 			}
 			.insert(self.tx())
@@ -80,6 +97,7 @@ impl Intake {
 		if seen.balance.is_some() {
 			feed.balance_minor = balance_minor;
 			feed.balance_at = balance_at;
+			feed.aside_minor = seen.aside_minor;
 		}
 		feed.save(self.tx()).await?;
 		self.show_balance(&feed).await?;
@@ -122,6 +140,7 @@ impl Intake {
 				.or_else(|| merchant.clone())
 				.unwrap_or_else(|| "Bank transaction".into());
 			let (date, category) = (midnight(m.date), trimmed(m.category));
+			let (original_amount_minor, original_currency_code) = m.original.unzip();
 			let Some(mut entry) = known.remove(&id) else {
 				if m.amount_minor == 0 {
 					self.skipped += 1;
@@ -141,6 +160,8 @@ impl Intake {
 						description,
 						merchant,
 						category,
+						original_amount_minor,
+						original_currency_code,
 						pending: m.pending,
 						removed: false,
 						seen_date: None,
@@ -158,6 +179,8 @@ impl Intake {
 			let noted = same
 				&& entry.merchant == merchant
 				&& entry.category == category
+				&& entry.original_amount_minor == original_amount_minor
+				&& entry.original_currency_code == original_currency_code
 				&& entry.pending == m.pending;
 			if noted {
 				continue;
@@ -167,6 +190,8 @@ impl Intake {
 			entry.description = description;
 			entry.merchant = merchant;
 			entry.category = category;
+			entry.original_amount_minor = original_amount_minor;
+			entry.original_currency_code = original_currency_code;
 			entry.pending = m.pending;
 			entry.removed = false;
 			if !same {
