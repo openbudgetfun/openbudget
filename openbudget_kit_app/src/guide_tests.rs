@@ -370,6 +370,43 @@ async fn leaving_mid_request_drops_the_reply_without_a_panic() {
 		.await;
 }
 
+/// The reported freeze: in the browser the message box runs again on its own
+/// when the budget's details arrive, and what it kept from its first run had
+/// been disposed. The panic stopped every later update, so the guide stayed
+/// empty and the sidebar did nothing.
+#[tokio::test]
+async fn the_guide_opens_and_can_be_left_in_the_browser() {
+	for width in [390.0, 1440.0] {
+		crate::navigation::TEST_WIDTH.set(width);
+		LocalSet::new()
+			.run_until(async {
+				let mut api = Fixture::new().await;
+				let guide = Assistant {
+					entity_id: "studio".into(),
+				};
+				let (screen, navigation) = Browser::mount(api.session.clone(), guide.clone());
+				api.guide("entity/list", json!({"includeArchived": null}))
+					.await
+					.reply(json!([studio()]));
+				api.guide("agent/listConversations", json!({"entityId": "studio"}))
+					.await
+					.reply(json!([]));
+				api.suggestions(false).await;
+				api.guide("agent/getUsage", json!({})).await.reply(usage());
+				screen.wait_for("What’s overspent?").await;
+				screen.wait_for(GUIDANCE).await;
+
+				navigation.navigate(More {
+					entity_id: "studio".into(),
+				});
+				assert!(!screen.says(GUIDANCE), "the guide stayed on screen at {width}");
+				navigation.navigate(guide);
+				assert!(screen.says(GUIDANCE), "the guide did not come back at {width}");
+			})
+			.await;
+	}
+}
+
 #[tokio::test]
 async fn phones_keep_the_conversations_behind_a_control() {
 	LocalSet::new()
