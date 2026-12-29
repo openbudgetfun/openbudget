@@ -143,7 +143,7 @@ pub fn all() -> Vec<(&'static str, Message)> {
 			letters::invitation(
 				"The Nest",
 				"editor",
-				"https://openbudget.fun/join?invite=obi_example",
+				"https://openbudget.fun/join?invite=obi_exampleexampleexampleexampleexampleexamplee",
 				Some("Robin"),
 				7,
 			),

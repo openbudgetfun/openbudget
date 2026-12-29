@@ -364,3 +364,18 @@ pub(crate) fn action(label: &str, href: &str, face: Element, class: &str) -> Ele
 				.style("font-family", DISPLAY),
 		)]))
 }
+
+/// A button's address in words, for a client that blocks the button or a
+/// person reading on another device. It breaks anywhere, so a long one never
+/// widens the letter. Plain text already has it.
+pub(crate) fn address(href: &str) -> Element {
+	aside("Or paste this into your browser: ")
+		.class("text-[12px] leading-[18px]")
+		.child(
+			Link(href, href)
+				.class("underline")
+				.class(MUTED.text())
+				.style("word-break", "break-all"),
+		)
+		.skip_in_text()
+}

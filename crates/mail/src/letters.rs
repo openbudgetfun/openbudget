@@ -17,6 +17,7 @@ use crate::shell::Spot;
 use crate::shell::Stamp;
 use crate::shell::TANGERINE;
 use crate::shell::TEAL;
+use crate::shell::address;
 use crate::shell::aside;
 use crate::shell::code;
 use crate::shell::headline;
@@ -190,7 +191,8 @@ pub fn invitation(
 			say(lead),
 			sticker("Accept the invitation", join, TEAL)
 				.plain_text_as(format!("Open this link to accept. {lasts}:\n{join}\n\n")),
-			aside(format!("The button is for you alone. {lasts}.")).skip_in_text(),
+			address(join),
+			aside(format!("The link is for you alone. {lasts}.")).skip_in_text(),
 			aside("If you were not expecting this, you can safely ignore this email."),
 		],
 		why: vec![aside(format!(
@@ -405,6 +407,12 @@ mod tests {
 			"It works once and expires in seven days:\nhttps://openbudget.test/join?invite=obi_abc"
 		));
 		assert!(mail.text.contains("you can safely ignore this email"));
+		// Under the button too, to copy to another device or when it is blocked.
+		assert!(
+			mail.html
+				.contains(">https://openbudget.test/join?invite=obi_abc</a>")
+		);
+		assert_eq!(mail.text.matches("obi_abc").count(), 1);
 		assert!(!mail.html.contains("<b>"));
 		assert!(mail.html.contains("&lt;b&gt;"));
 		assert!(
