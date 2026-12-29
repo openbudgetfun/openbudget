@@ -350,7 +350,7 @@ pub(super) fn line(ctx: &Context, account: &Account, writable: bool) -> Option<E
 					.class("flex-row flex-wrap items-center gap-x-3 gap-y-0.5")
 					.child(
 						View()
-							.class("min-w-0 flex-1 basis-[14rem]")
+							.class("min-w-0 flex-1 basis-[9rem]")
 							.child(Text(feed.name.clone()).class("text-sm font-semibold"))
 							.child(
 								Status(if state.busy {
@@ -362,20 +362,23 @@ pub(super) fn line(ctx: &Context, account: &Account, writable: bool) -> Option<E
 								.class(TEXT_INK_2),
 							),
 					)
-					.children((writable && feed.to_review > 0).then(|| {
-						calm::action(En.bank_line_review(feed.to_review))
-							.on_press(move || review.0.navigate(review.1.clone()))
-					}))
-					.children(
-						writable
-							.then(|| remedy(ctx, banks, &feed, state.busy))
-							.flatten()
-							// Leaves room for the button after it.
-							.map(|remedy| remedy.class("max-w-[18rem]")),
-					)
+					// Together, so that none ends up on a line of its own.
 					.child(
-						ledger_layout::icon_button(En.bank_line_details(), Icon::More)
-							.on_press(move || nav.navigate(details.clone())),
+						View()
+							.class("max-w-full flex-row items-center gap-x-3")
+							.children((writable && feed.to_review > 0).then(|| {
+								calm::action(En.bank_line_review(feed.to_review))
+									.on_press(move || review.0.navigate(review.1.clone()))
+							}))
+							.children(
+								writable
+									.then(|| remedy(ctx, banks, &feed, state.busy))
+									.flatten(),
+							)
+							.child(
+								ledger_layout::icon_button(En.bank_line_details(), Icon::More)
+									.on_press(move || nav.navigate(details.clone())),
+							),
 					),
 			)
 			.children(state.problem.map(|problem| Alert(problem).class("text-sm"))),
