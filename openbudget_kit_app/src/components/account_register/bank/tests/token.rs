@@ -318,11 +318,12 @@ async fn a_problem_with_one_bank_is_beside_that_bank() {
 				Route::Accounts(account().with_sheet(CONNECT_TOKEN))
 			);
 			unroll(&mut tester);
-			wait_for(&mut tester, &En.bank_token_linked(12)).await;
+			let connected = En.bank_token_linked(12);
+			wait_for(&mut tester, &connected).await;
 
 			// Under the connection, or under the bank it is about.
 			let order = [
-				&*En.bank_token_linked(12),
+				&*connected,
 				"Air miles",
 				En.bank_token_unsupported(),
 				"Maintenance on Sunday",
