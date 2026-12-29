@@ -500,11 +500,11 @@ pub(super) fn sheet(ctx: &Context, account: Option<&Account>) -> Element {
 							.class("text-sm")
 							.class(crate::theme::TEXT_INK_2),
 					)
-					.child(super::plaid::entry(ctx).class("self-start"))
-					.child(banks(ctx, draft)),
+					.child(super::bank::entry(ctx).class("self-start")),
 			)
 		}))
 		.children(account.is_none().then(|| calm::section_heading("Or add it by hand")))
+		.children(account.is_none().then(|| banks(ctx, draft)))
 		.child(labeled(
 			"Account name",
 			field("Account name", &current.name)

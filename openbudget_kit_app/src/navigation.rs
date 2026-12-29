@@ -395,6 +395,7 @@ mod later {
 
 	use super::*;
 	use crate::components::sketch::SketchButton;
+	use crate::routes::banks;
 	use crate::routes::budgets;
 	use crate::routes::connect;
 	use crate::routes::entities;
@@ -446,6 +447,7 @@ mod later {
 				| Route::Create(_)
 				| Route::Connect(_)
 				| Route::Join(_)
+				| Route::ConnectMonzo(_)
 				| Route::SavedView(_) => Some(Self::Core),
 				Route::Reflect(_) => Some(Self::Reflect),
 				Route::Books(_)
@@ -540,6 +542,9 @@ mod later {
 			Route::Budgets(_) => root_frame(&navigation, budgets::index::Page(&navigation)),
 			Route::Connect(_) => root_frame(&navigation, connect::Page(&navigation)),
 			Route::Join(_) => root_frame(&navigation, join::Page(&navigation)),
+			Route::ConnectMonzo(inner) => {
+				root_frame(&navigation, banks::monzo::Page(inner, &navigation))
+			}
 			Route::Create(inner) => {
 				root_frame(&navigation, entities::create::Page(inner, &navigation))
 			}
@@ -1099,6 +1104,50 @@ mod tests {
 	use crate::routes::Books;
 	use crate::routes::JournalDetail;
 	use crate::routes::Journals;
+
+	/// Only the browser's build draws screens from these downloads, so a
+	/// screen one of them forgets would stay on "Opening OpenBudget…" there
+	/// and pass every other test.
+	#[test]
+	fn every_download_draws_each_screen_it_holds() {
+		let source = include_str!("navigation.rs");
+		let between = |from: &str, to: &str| {
+			let rest = source.split_once(from).unwrap_or_else(|| panic!("{from}")).1;
+			rest.split_once(to).unwrap_or_else(|| panic!("{to}")).0
+		};
+		let screens = |text: &str| {
+			text.split("Route::")
+				.skip(1)
+				.map(|name| {
+					name.chars()
+						.take_while(char::is_ascii_alphanumeric)
+						.collect::<String>()
+				})
+				.collect::<Vec<_>>()
+		};
+		let mut held = 0;
+		let mut waiting = String::new();
+		for arm in between("fn for_route(", "\n\t}\n").split_inclusive("=>") {
+			// What an arm answers with comes before the next arm's screens.
+			let (answer, next) = arm.split_once(',').unwrap_or(("", arm));
+			if let Some(chunk) = answer.trim().strip_prefix("Some(Self::") {
+				let chunk = chunk.trim_end_matches(')').to_lowercase();
+				let drawn = screens(between(
+					&format!("fn {chunk}_screens("),
+					"_ => opening()",
+				));
+				for screen in screens(&waiting) {
+					held += 1;
+					assert!(
+						drawn.contains(&screen),
+						"{chunk}_screens never draws {screen}"
+					);
+				}
+			}
+			next.clone_into(&mut waiting);
+		}
+		assert!(held > 30, "only {held} screens were read");
+	}
 
 	#[test]
 	fn nested_journal_params_round_trip_and_unknown_paths_stay_unscoped() {
