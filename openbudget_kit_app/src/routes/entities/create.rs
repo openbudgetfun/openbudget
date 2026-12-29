@@ -1052,7 +1052,7 @@ fn group_editor(
 			let symbol = openbudget_money::currency_symbol_for_code(currency);
 			amount_tag(
 				// The placeholder carries the symbol until there is a figure.
-				if item.target.is_empty() { "" } else { symbol },
+				if item.target.is_empty() { "" } else { &symbol },
 				TextInput()
 					.value(item.target.clone())
 					.aria_label(spoken)
