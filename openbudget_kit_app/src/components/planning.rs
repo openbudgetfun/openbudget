@@ -403,12 +403,12 @@ pub(crate) fn labelled_wrap_radios(
 	)
 }
 
-/// Tiles in one row on a wide screen and two by two on a phone.
+/// Picture tiles, two to a row.
 #[inline(never)]
 pub(crate) fn labelled_tiles(label: &str, options: Vec<calm_forms::Choice>) -> Element {
 	labelled(
 		label,
-		radio_list_vec(label, "w-full flex-row flex-wrap gap-3", options),
+		radio_list_vec(label, calm_forms::TILES, options),
 	)
 }
 

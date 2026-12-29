@@ -769,11 +769,7 @@ fn currency_choice(
 		let currency = openbudget_money::currency_for_code(code)?;
 		let memory = context.memory.clone();
 		Some(
-			// Three to a row. A phone has no room for three equal columns, so
-			// there each is as wide as its label, which then never wraps.
 			calm_forms::choice(&currency_label(currency), selected == code)
-				.class("basis-auto grow gap-x-1.5 pl-2 pr-2")
-				.class("sm:basis-[30%] sm:gap-x-2 sm:pl-3 sm:pr-3")
 				.aria_label(format!("{} ({code})", currency.display_name))
 				.on_press(move || memory.edit(|draft| draft.set_currency(of, code.to_owned()))),
 		)
@@ -809,12 +805,7 @@ fn currency_choice(
 		.class("gap-2")
 		.child(label(name))
 		.child(
-			calm_forms::radio_group(
-				name,
-				"flex-row flex-wrap gap-x-2 gap-y-2 sm:gap-x-3",
-				options,
-			)
-			.test_id("setup-currencies"),
+			calm_forms::radio_grid(name, options).test_id("setup-currencies"),
 		)
 		.children(beside)
 		.children(note.map(|note| {
@@ -1048,11 +1039,7 @@ fn money_step(
 		.child(name)
 		.children(problem_for(Field::AccountName))
 		.child(View().class("gap-2").child(label("Kind of account")).child(
-			calm_forms::radio_group(
-				"Kind of account",
-				"flex-row flex-wrap gap-3",
-				kinds,
-			),
+			calm_forms::radio_group("Kind of account", calm_forms::TILES, kinds),
 		))
 		.child(currencies)
 		.child(balance)
