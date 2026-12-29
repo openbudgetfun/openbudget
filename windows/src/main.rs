@@ -1,5 +1,9 @@
 //! Win32 startup and event delivery. Application screens live in openbudget_kit_app.
 
+// Without this, Windows opens a console window behind the app. A debug build
+// keeps it, because that is where its messages go.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
 #[cfg(target_os = "windows")]
 mod http;
 #[cfg(target_os = "windows")]
