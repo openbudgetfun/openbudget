@@ -58,6 +58,32 @@ function Save-Shot([string]$name, [switch]$Unchecked) {
     Write-Host "        $name.png has $($colours.Count) sampled colours"
     if ($colours.Count -lt 40) { throw "FAIL: $name.png looks blank" }
 }
+function Get-Light($colour) {
+    $parts = $colour.R, $colour.G, $colour.B | ForEach-Object {
+        $part = $_ / 255
+        if ($part -le 0.04045) { $part / 12.92 } else { [Math]::Pow(($part + 0.055) / 1.055, 2.4) }
+    }
+    0.2126 * $parts[0] + 0.7152 * $parts[1] + 0.0722 * $parts[2]
+}
+# How much of the middle of a button stands out from what is directly behind
+# it, the commonest colour there, by the 4.5 to 1 that WCAG asks of text. The
+# part is small so that it never reaches past the edge of the label.
+function Get-LabelShare($image, $area) {
+    $left = [int]($area.X + $area.Width / 2) - 12
+    $top = [int]($area.Y + $area.Height / 2) - 4
+    $pixels = foreach ($y in $top..($top + 7)) {
+        foreach ($x in $left..($left + 23)) { $image.GetPixel($x, $y) }
+    }
+    $groups = @($pixels | Group-Object { $_.ToArgb() } | Sort-Object Count -Descending)
+    $behind = Get-Light $groups[0].Group[0]
+    $stands = 0
+    foreach ($group in $groups) {
+        $light = Get-Light $group.Group[0]
+        $ratio = ([Math]::Max($light, $behind) + 0.05) / ([Math]::Min($light, $behind) + 0.05)
+        if ($ratio -ge 4.5) { $stands += $group.Count }
+    }
+    $stands / $pixels.Count
+}
 function Wait-For([string]$what, [scriptblock]$find, [int]$seconds = 60) {
     $deadline = $clock.Elapsed.TotalSeconds + $seconds
     while ($clock.Elapsed.TotalSeconds -lt $deadline) {
@@ -105,9 +131,19 @@ try {
     [Windows.Forms.SendKeys]::SendWait('desktop-check@example.com')
     Invoke-Press $fields[1]
     [Windows.Forms.SendKeys]::SendWait('not-a-real-password')
-    Invoke-Press (Get-Nodes | Where-Object {
-            $_.Current.ControlType -eq [Windows.Automation.ControlType]::Button -and $_.Current.Name -eq 'Sign in'
-        } | Select-Object -First 1)
+    $button = Get-Nodes | Where-Object {
+        $_.Current.ControlType -eq [Windows.Automation.ControlType]::Button -and $_.Current.Name -eq 'Sign in'
+    } | Select-Object -First 1
+
+    $shot = [Drawing.Bitmap]::FromFile("$Out/2-sign-in.png")
+    $share = Get-LabelShare $shot $button.Current.BoundingRectangle
+    $shot.Dispose()
+    Write-Host ('        {0:P0} of the middle of "Sign in" stands out' -f $share)
+    $outcome = if ($share -ge 0.05) { 'ok' } else { 'fault' }
+    "button-label`t$outcome`tThe label of the Sign in button does not stand out from what is behind it." |
+        Set-Content "$Out/results.txt"
+
+    Invoke-Press $button
     # Only the live server can say this. Without it the form says it could
     # not reach OpenBudget.
     [void](Wait-For 'the server refused a made-up sign-in' { Find-Words 'do not match' })
