@@ -42,6 +42,7 @@ impl crate::services::session::Session {
 }
 pub(crate) use entry::HandOver;
 pub(crate) use entry::hand_over_input;
+pub(crate) use wallet::ago;
 use leptoskit::native::Role;
 use leptoskit::native::shortcut::Shortcut;
 use leptoskit::native::shortcut::use_shortcut;

@@ -3,7 +3,6 @@
 pub(crate) mod account_deletion;
 pub(crate) mod account_register;
 pub(crate) mod access_tokens;
-pub(crate) mod ai_connections;
 pub(crate) mod amount_pad;
 mod assistant_document;
 pub mod assistant_view;
@@ -57,3 +56,4 @@ pub(crate) mod widths;
 pub(crate) mod tax;
 pub(crate) mod terminal_command;
 pub(crate) mod welcome_word;
+pub(crate) mod your_ai;

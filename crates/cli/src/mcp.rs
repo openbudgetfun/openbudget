@@ -94,7 +94,7 @@ pub fn level_of_token(http: &Http, token: &str) -> Result<Level> {
 				http.server().name()
 			),
 		)
-		.next("Make a new one in OpenBudget under More → Connected AI apps."));
+		.next("Make a new one in OpenBudget under Your AI, in the letter to another app."));
 	}
 	Ok(level_of_tools(&result_of(http.server(), &answer)?))
 }

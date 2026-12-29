@@ -11,8 +11,8 @@ openbudget add 12.50 Tesco --envelope Groceries
 ```
 
 The desktop app has the command inside it. To use it from any terminal, open
-**More → Connected AI apps** in the app, copy the line under **Use OpenBudget in
-your terminal** and paste it once:
+**Your AI** in the app, copy the line under **Use OpenBudget in your terminal**
+and paste it once:
 
 | System  | What the line does                                                                                                 |
 | ------- | ------------------------------------------------------------------------------------------------------------------ |
@@ -66,7 +66,7 @@ Ask for another level with `--level`, such as `openbudget login --level write`.
 Signing in again replaces the earlier sign-in.
 
 On a computer with no browser, make an access token in OpenBudget under
-**More → Connected AI apps** and send it on standard input. A token is never
+**Your AI** and send it on standard input. A token is never
 an argument, because other programs and your shell's history can read those.
 
 ```sh
@@ -110,7 +110,7 @@ file beside itself before anything changes. `--print` shows the change without
 making it, and `--yes` makes it without asking.
 
 Only the server's address goes in the app's settings. The app then signs in
-for itself, with its own level, and appears under **More → Connected AI apps**.
+for itself, with its own level, and appears under **Your AI**.
 
 ### Apps that only start local commands
 

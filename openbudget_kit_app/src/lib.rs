@@ -64,6 +64,8 @@ mod test_api;
 mod wallet_tests;
 #[cfg(test)]
 mod what_if_tests;
+#[cfg(test)]
+mod your_ai_tests;
 
 #[cfg(feature = "extension")]
 mod extension;

@@ -343,7 +343,7 @@ fn token_from_stdin() -> Result<String> {
 		return Err(Error::usage(format!(
 			"That is not an OpenBudget access token. They start with `{TOKEN_PREFIX}`."
 		))
-		.next("Make one in OpenBudget under More → Connected AI apps."));
+		.next("Make one in OpenBudget under Your AI, in the letter to another app."));
 	}
 	Ok(token.to_owned())
 }
@@ -406,7 +406,7 @@ pub fn login(
 		if let Err(error) = end(http, endpoints, &old) {
 			eprintln!(
 				"Your earlier sign-in on this computer could not be ended. {}\nDisconnect the older \
-				 \"{CLIENT_NAME}\" in OpenBudget under More → Connected AI apps.",
+				 \"{CLIENT_NAME}\" in OpenBudget under Your AI.",
 				error.message
 			);
 		}
