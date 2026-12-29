@@ -15,8 +15,9 @@
 //! | Page gutters               | 48      | `px-6` either side of the table |
 //! | **Main column**            | **816** | |
 //!
-//! A longer amount, or one on a highlight, widens its money column: the bar in
-//! the target column gives way first, down to 224, then the category's name.
+//! A longer amount, or one on a highlight, widens its money column: the target
+//! column gives up what it has over 224, then the category's name gives way,
+//! then the target's words take a second line.
 //!
 //! From that:
 //!

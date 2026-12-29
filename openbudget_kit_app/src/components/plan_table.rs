@@ -198,8 +198,10 @@ impl Columns {
 	const MONEY_ROOM: f32 = 20.5;
 	/// The least a money column takes: its heading.
 	const HEADING: f32 = 5.0;
-	/// The row inside its padding at the narrowest table, less the category.
-	const BESIDE_CATEGORY: f32 = 34.5;
+	/// The row inside its padding at the narrowest table, less a category
+	/// that has given up 2.5rem of its name: the target column keeps its full
+	/// width until then.
+	const BESIDE_CATEGORY: f32 = 36.5;
 	/// The gap before a figure and the room after it: `pl-3` and `pr-1`.
 	const FIGURE_SPACE: f32 = 1.0;
 	/// The gap before a highlight, `pl-5`: its ink reaches 0.375rem past it.

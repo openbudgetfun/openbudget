@@ -2384,7 +2384,7 @@ mod tests {
 	#[tokio::test(flavor = "current_thread")]
 	async fn an_available_highlight_never_reaches_the_activity_beside_it() {
 		for (currency, available, activity) in [
-			("GBP", 0, 0),
+			("GBP", 0_i64, 0_i64),
 			("GBP", 100_000, 0),
 			("GBP", 100_000, -12_345),
 			("GBP", 1_234_567_890, -1_234_567_890),
