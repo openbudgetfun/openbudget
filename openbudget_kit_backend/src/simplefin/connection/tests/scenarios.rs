@@ -3,7 +3,10 @@
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use futures_util::future::join_all;
+use openbudget_db::NewCategory;
+use openbudget_db::NewEnvelope;
 use openbudget_db::NewFxRate;
+use openbudget_db::TransactionLine;
 
 use super::super::held::Held;
 use super::super::read::upkeep;
@@ -373,6 +376,107 @@ pub(super) async fn reading_the_same_payments_twice_adds_nothing(h: Home) {
 	}
 	assert_eq!(h.read(id).await, Read::Done);
 	assert_eq!(now().await, before);
+}
+
+/// This provider names no category, and only some of its banks say who was
+/// paid. A payee the person always put in one envelope is filed. Anything else
+/// waits to be sorted, with nothing suggested from a category that is not
+/// there.
+pub(super) async fn a_usual_payee_is_filed_and_the_rest_waits_without_a_bank_category(h: Home) {
+	let mine = h.account("Everyday", 900_000, 200).await;
+	let category = NewCategory {
+		entity_id: h.entity,
+		name: "Living".into(),
+		sort_order: 0,
+		is_hidden: false,
+	}
+	.insert(&h.state.db)
+	.await
+	.unwrap();
+	let food = NewEnvelope {
+		entity_id: h.entity,
+		category_id: category.id,
+		name: "Groceries".into(),
+		sort_order: 0,
+		note: None,
+		tax_category_code: None,
+		default_ledger_account_id: None,
+		is_hidden: false,
+	}
+	.insert(&h.state.db)
+	.await
+	.unwrap()
+	.id;
+	for ago in [150, 140, 130] {
+		let day = (leptoskit_db::now() - hours(24 * ago)).date_naive();
+		let input = json!({
+			"accountId": mine, "date": day.to_string(), "amountMinor": -2_000, "payeeName": "TESCO",
+			"lines": [{"amountMinor": -2_000, "envelopeId": food}],
+		});
+		h.does("transaction", "create", json!({"input": input}))
+			.await;
+	}
+
+	h.bridge.set(|world| {
+		world.accounts = vec![holds(
+			"Example Bank",
+			"1",
+			"100.00",
+			vec![
+				paid_to("usual", 1, "-40.00", "TESCO"),
+				paid_to("large", 1, "-40.01", "TESCO"),
+				paid_to("new", 1, "-7.00", "Bookshop"),
+				paid("nameless", 1, "-3.00", "TESCO"),
+			],
+		)]
+	});
+	let id = h.link().await;
+	let account = h.open("Example Bank Current", "checking").await;
+	let kept = BankEntry::query()
+		.filter(|b| b.entity_id.eq(h.entity))
+		.all(&h.state.db)
+		.await
+		.unwrap();
+	assert_eq!(kept.len(), 4);
+	assert!(kept.iter().all(|b| b.category.is_none()));
+
+	let places = async || {
+		let mut places = Vec::new();
+		for row in h.rows(&account).await {
+			if row.kind == "openingBalance" {
+				continue;
+			}
+			let line = TransactionLine::query()
+				.filter(|l| l.transaction_id.eq(row.id))
+				.first(&h.state.db)
+				.await
+				.unwrap()
+				.unwrap();
+			places.push((row.amount_minor, line.envelope_id, line.filing));
+		}
+		places.sort_by_key(|(minor, ..)| *minor);
+		places
+	};
+	let expected = [
+		(-4_001, None, None),
+		(-4_000, Some(food), Some("history".to_owned())),
+		(-700, None, None),
+		(-300, None, None),
+	];
+	assert_eq!(places().await, expected);
+	assert_eq!(h.balance(&account).await, 10_000);
+
+	let list = h
+		.does("sorting", "list", json!({"entityId": h.entity}))
+		.await;
+	let waiting = list["items"].as_array().unwrap();
+	assert_eq!(waiting.len(), 3, "{list}");
+	let bookshop = waiting.iter().find(|i| i["name"] == "Bookshop").unwrap();
+	assert_eq!(bookshop["suggestion"], Value::Null);
+
+	// Reading the bank again files nothing more and moves nothing.
+	h.ok("sync", json!({"connectionId": id})).await;
+	assert_eq!(places().await, expected);
 }
 
 pub(super) async fn one_bad_account_or_failed_bank_stops_no_other(h: Home) {
