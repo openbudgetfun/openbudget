@@ -95,6 +95,7 @@ pub(crate) struct BankAccount {
 
 /// A bank transaction as its provider reports it. Declined payments are not
 /// transactions, and a provider leaves them out.
+#[derive(Debug)]
 pub(crate) struct Movement {
 	/// Unique within the bank account, and the same each time.
 	pub(crate) external_id: String,

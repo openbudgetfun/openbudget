@@ -9,7 +9,6 @@
 use openbudget_db::Db;
 use openbudget_db::NewObjectBlob;
 use openbudget_db::ObjectBlob;
-use openbudget_db::Read as _;
 
 use super::client::Accounts;
 use super::client::Config;
