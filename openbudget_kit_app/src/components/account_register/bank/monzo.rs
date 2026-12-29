@@ -286,7 +286,7 @@ fn filled_in(setup: RwSignal<Setup>, state: &Setup, address: &str) -> Element {
 				.child(
 					Text(address.to_owned())
 						.test_id("monzo-redirect")
-						.class("break-all text-base font-semibold select-text"),
+						.class("text-base font-semibold"),
 				)
 				.children(copy(setup, state, address)),
 		))

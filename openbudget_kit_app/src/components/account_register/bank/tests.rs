@@ -210,7 +210,11 @@ async fn an_account_with_no_bank_offers_to_connect_one() {
 			press(&mut tester, &button("Revolut")).await;
 			wait_for(&mut tester, En.bank_choose_file_about()).await;
 			absent(&tester, &Finder::text(En.bank_choose_monzo_about()));
-			press(&mut tester, &button(En.bank_choose_back())).await;
+			press(
+				&mut tester,
+				&button(&format!("Back to {}", En.bank_choose_back())),
+			)
+			.await;
 			tester
 				.enter_text(&Finder::label(En.bank_choose_search()), "")
 				.unwrap();
