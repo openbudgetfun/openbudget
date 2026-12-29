@@ -10,14 +10,13 @@ use std::collections::BTreeMap;
 
 use openbudget_messages::En;
 use openbudget_messages::Messages;
-use leptoskit::native::Keyboard;
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
 use leptoskit_skribble::ink::tone_class;
 use crate::remember_keyed;
 use leptoskit_router::Route;
 use openbudget_money::format_minor_for_code;
-use openbudget_money::parse_minor_units;
+use openbudget_money::Sign;
 use openbudget_api::{
 	GoalInputView, GoalPlanRequest, GoalPlanView, GoalStartView, GoalTemplateView, IncomeIdeaView,
 	IncomeIdeasView, LifeGoalKind, LifeGoalView, PayBenchmarkView,
@@ -27,6 +26,7 @@ use crate::components::calm::{self, Rule};
 use crate::components::calm_forms;
 use crate::components::entry_form;
 use crate::components::ledger_icons::Icon;
+use crate::components::number_field::{self, Kind};
 use crate::components::planning::{self, Run, ScreenBase, hint, months_words, percent_text};
 use crate::routes::{Navigation, Plan, Route as AppRoute};
 use crate::services::{session, tasks};
@@ -451,9 +451,9 @@ fn goal_request(kind: LifeGoalKind, form: &GoalForm, decimals: u8) -> Result<Goa
 			continue;
 		}
 		let value = match id.as_str() {
-			"trips" | "months" => text.parse::<i64>().ok().filter(|v| *v >= 0),
+			"trips" | "months" => number_field::whole(text).filter(|v| *v >= 0),
 			"depositPercent" => planning::parse_percent(text).filter(|v| (0..=10_000).contains(v)),
-			_ => parse_minor_units(text, decimals).filter(|v| *v >= 0),
+			_ => number_field::amount(text, decimals, false),
 		};
 		let Some(value) = value else {
 			return Err(match id.as_str() {
@@ -875,11 +875,11 @@ fn form_field(
 	state: RwSignal<FormState>,
 	label: &str,
 	value: &str,
-	keyboard: Keyboard,
+	kind: Option<Kind>,
 	seed: i64,
 	set: fn(&mut GoalForm, String),
 ) -> Element {
-	planning::input(label, value, keyboard, seed, move |text| {
+	planning::input(label, value, kind, seed, move |text| {
 		state.update(|s| {
 			set(&mut s.form, text);
 			s.problem = None;
@@ -895,17 +895,17 @@ fn goal_form(
 ) -> Element {
 	let form = &state.form;
 	let sig = screen.form;
-	let f = |label: &str, val: &str, kb: Keyboard, seed: i64, set: fn(&mut GoalForm, String)| {
+	let f = |label: &str, val: &str, kb: Option<Kind>, seed: i64, set: fn(&mut GoalForm, String)| {
 		form_field(sig, label, val, kb, seed, set)
 	};
 	let mut view = View()
 		.class("w-full gap-4")
 		.test_id("goal-form")
 		.child(calm::section_heading(&template.title))
-		.child(f("Name it", &form.title, Keyboard::Text, 31, |f, v| f.title = v));
+		.child(f("Name it", &form.title, None, 31, |f, v| f.title = v));
 	for (index, goal_input) in template.inputs.iter().enumerate() {
 		let id = goal_input.id.clone();
-		let keyboard = planning::kind_keyboard(&goal_input.kind, &screen.base.currency);
+		let keyboard = planning::number_kind(&goal_input.kind, &screen.base.currency, Sign::Unsigned);
 		let label = match goal_input.kind.as_str() {
 			"percent" => format!("{} %", goal_input.label),
 			_ if goal_input.optional => format!("{} (optional)", goal_input.label),
@@ -921,13 +921,13 @@ fn goal_form(
 		view = view.child(planning::with_hint(field, goal_input.help.as_deref()));
 	}
 	view = view
-		.child(f("How many months from now", &form.months, Keyboard::Number, 41, |f, v| {
+		.child(f("How many months from now", &form.months, Some(Kind::count()), 41, |f, v| {
 			f.months = v
 		}))
 		.child(f(
 			"Already saved for it (optional)",
 			&form.saved,
-			screen.base.amount_keyboard(),
+			screen.base.amount(),
 			42,
 			|f, v| f.saved = v,
 		));
@@ -939,7 +939,7 @@ fn goal_form(
 			f(
 				"Growth to assume, % a year (optional)",
 				&form.growth,
-				Keyboard::Decimal,
+				Some(Kind::percent(Sign::Unsigned)),
 				43,
 				|f, v| f.growth = v,
 			),

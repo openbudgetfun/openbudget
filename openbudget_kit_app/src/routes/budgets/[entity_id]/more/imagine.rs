@@ -10,13 +10,12 @@ use std::collections::BTreeMap;
 
 use openbudget_messages::En;
 use openbudget_messages::Messages;
-use leptoskit::native::Keyboard;
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
 use crate::remember_keyed;
 use leptoskit_router::Route;
 use openbudget_money::format_minor_for_code;
-use openbudget_money::parse_minor_units;
+use openbudget_money::Sign;
 use openbudget_api::{
 	BigCostOutcomeView, GoalPlanRequest, ImagineChangeKind, ImagineChoiceView, ImagineIdeaView,
 	ImagineInputView, ImagineRequest, ImagineStartView, ImaginedChangeInput, ImaginedFutureView,
@@ -28,6 +27,7 @@ use crate::components::calm_forms;
 use crate::components::charts::{LineChart, Series, Stroke};
 use crate::components::entry_form;
 use crate::components::ledger_icons::Icon;
+use crate::components::number_field::{self, Kind};
 use crate::components::planning::{
 	self, Run, ScreenBase, hint, months_words_approx as months_words, parse_percent, percent_text,
 	plain_amount, sentence_case,
@@ -463,9 +463,9 @@ fn imagine_request(
 				continue;
 			}
 			let value = match input.kind.as_str() {
-				"money" => parse_minor_units(text, decimals).filter(|v| *v >= 0),
+				"money" => number_field::amount(text, decimals, false),
 				"percent" => parse_percent(text),
-				_ => text.parse::<i64>().ok().filter(|v| *v >= 0),
+				_ => number_field::whole(text).filter(|v| *v >= 0),
 			}
 			.ok_or_else(|| match input.kind.as_str() {
 				"money" => format!("{} needs an amount, such as 25000.", input.label),
@@ -510,7 +510,7 @@ fn draft_change(draft: &Draft, decimals: u8) -> Result<ImaginedChangeInput, Stri
 			.filter(|bps| *bps >= -10_000)
 			.ok_or("Say how much more or less, such as 20 or -20.")?;
 	} else {
-		change.amount_minor = parse_minor_units(draft.figure.trim(), decimals)
+		change.amount_minor = number_field::amount(draft.figure.trim(), decimals, false)
 			.filter(|v| *v > 0)
 			.ok_or("Give it an amount, such as 500.")?;
 	}
@@ -762,11 +762,11 @@ fn form_field(
 	state: RwSignal<FormState>,
 	label: &str,
 	value: &str,
-	keyboard: Keyboard,
+	kind: Option<Kind>,
 	seed: i64,
 	set: fn(&mut Form, String),
 ) -> Element {
-	planning::input(label, value, keyboard, seed, move |text| {
+	planning::input(label, value, kind, seed, move |text| {
 		state.update(|s| {
 			set(&mut s.form, text);
 			s.problem = None;
@@ -825,7 +825,7 @@ fn idea_inputs(screen: &Screen, state: &FormState, idea: &ImagineIdeaView) -> Ve
 			rows.push(planning::labelled_radios(&field.label, options));
 			continue;
 		}
-		let keyboard = planning::kind_keyboard(&field.kind, &screen.base.currency);
+		let keyboard = planning::number_kind(&field.kind, &screen.base.currency, Sign::Signed);
 		let label = match field.kind.as_str() {
 			"percent" => format!("{} %", field.label),
 			"months" => format!("{} (months)", field.label),
@@ -844,7 +844,7 @@ fn idea_inputs(screen: &Screen, state: &FormState, idea: &ImagineIdeaView) -> Ve
 
 fn extra_changes(screen: &Screen, state: &FormState) -> Element {
 	let sig = screen.form;
-	let f = |label: &str, val: &str, kb: Keyboard, seed: i64, set: fn(&mut Form, String)| {
+	let f = |label: &str, val: &str, kb: Option<Kind>, seed: i64, set: fn(&mut Form, String)| {
 		form_field(sig, label, val, kb, seed, set)
 	};
 	let added = (!state.form.extra.is_empty()).then(|| {
@@ -886,12 +886,12 @@ fn extra_changes(screen: &Screen, state: &FormState) -> Element {
 			_ => "What it costs",
 		};
 		let keyboard = if kind == ImagineChangeKind::Lifestyle {
-			Keyboard::Decimal
+			Some(Kind::percent(Sign::Signed))
 		} else {
-			screen.base.amount_keyboard()
+			screen.base.amount()
 		};
 		let years = (kind == ImagineChangeKind::BigCost).then(|| {
-			f("Within how many years", &draft.years, Keyboard::Number, 74, |f, v| {
+			f("Within how many years", &draft.years, Some(Kind::count()), 74, |f, v| {
 				f.draft.years = v
 			})
 		});
@@ -908,7 +908,7 @@ fn extra_changes(screen: &Screen, state: &FormState) -> Element {
 		});
 		View()
 			.class("gap-3")
-			.child(f("Name it (optional)", &draft.label, Keyboard::Text, 72, |f, v| {
+			.child(f("Name it (optional)", &draft.label, None, 72, |f, v| {
 				f.draft.label = v
 			}))
 			.child(f(figure_label, &draft.figure, keyboard, 73, |f, v| f.draft.figure = v))
@@ -932,7 +932,7 @@ fn form(
 	idea: Option<&ImagineIdeaView>,
 ) -> Element {
 	let sig = screen.form;
-	let f = |label: &str, val: &str, kb: Keyboard, seed: i64, set: fn(&mut Form, String)| {
+	let f = |label: &str, val: &str, kb: Option<Kind>, seed: i64, set: fn(&mut Form, String)| {
 		form_field(sig, label, val, kb, seed, set)
 	};
 	let heading = idea.map_or("Build your own future", |idea| idea.question.as_str());
@@ -969,7 +969,7 @@ fn form(
 			f(
 				"Your pay today, a year before tax (optional)",
 				&state.form.gross,
-				screen.base.amount_keyboard(),
+				screen.base.amount(),
 				75,
 				|f, v| f.gross = v,
 			),
@@ -978,7 +978,7 @@ fn form(
 		.child(f(
 			"Years to look ahead (optional)",
 			&state.form.years,
-			Keyboard::Number,
+			Some(Kind::count()),
 			76,
 			|f, v| f.years = v,
 		))

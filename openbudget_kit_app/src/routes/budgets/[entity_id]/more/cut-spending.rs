@@ -26,9 +26,13 @@ use openbudget_messages::En;
 use openbudget_messages::Messages;
 use openbudget_money::currency_decimals_for_code;
 use openbudget_money::format_minor_for_code;
-use openbudget_money::parse_minor_units;
 
 use super::index::More;
+use crate::components::number_field::Kind;
+use crate::components::number_field::NumberField;
+use crate::components::number_field;
+use crate::components::sketch::NumberLook;
+use openbudget_money::Sign;
 use crate::components::ai_connections;
 use crate::components::calm;
 use crate::components::calm::Rule;
@@ -194,7 +198,7 @@ impl Screen {
 		let parsed = if raw_amount.trim().is_empty() && reset_baseline {
 			fallback_minor
 		} else {
-			parse_minor_units(raw_amount.trim(), decimals).filter(|v| *v > 0)
+			number_field::amount(raw_amount.trim(), decimals, false).filter(|v| *v > 0)
 		};
 		let Some(monthly_target_minor) = parsed else {
 			self.state.update(|state| {
@@ -834,21 +838,24 @@ fn target_form_card(screen: &Screen, review: &SpendingCutsReview, state: &State)
 	let amount_field = {
 		let state_sig = screen.state;
 		let submit = screen.clone();
-		let field = TextInput()
-			.keyboard(Keyboard::Decimal)
-			.placeholder("200")
-			.value(state.target_input.clone())
-			.on_change(move |text| {
-				let text = text.to_owned();
+		NumberField::of(
+			&"cut-spending-target",
+			Kind::money(&review.currency_code, Sign::Unsigned),
+			&state.target_input,
+			move |text| {
 				state_sig.update(|s| {
 					s.target_input = text;
 					s.target_error = None;
 				});
-			});
-		labeled_editor(
+			},
+		)
+		.field(
 			&amount_label,
-			calm_forms::submits(field, move || submit.save_target(false)),
-			11,
+			NumberLook::plain(11),
+			&state.target_input,
+			"200",
+			None,
+			Some(std::sync::Arc::new(move || submit.save_target(false))),
 		)
 	};
 

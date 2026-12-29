@@ -36,7 +36,6 @@ use openbudget_money::Sign;
 use openbudget_money::currency_for_code;
 use openbudget_money::format_minor_for_code;
 use openbudget_money::format_minor_units;
-use openbudget_money::parse_minor_units;
 use openbudget_api::Account;
 use openbudget_api::BudgetMonth;
 use openbudget_api::Client;
@@ -66,6 +65,7 @@ use crate::components::ledger_layout::chip;
 use crate::components::ledger_layout::icon_button;
 use crate::components::ledger_layout::quiet_action;
 use crate::components::ledger_layout::{self};
+use crate::components::number_field;
 use crate::components::number_field::Kind;
 use crate::components::number_field::NumberField;
 use crate::components::number_field::Pad;
@@ -616,7 +616,7 @@ impl Draft {
 				"Name it, such as Rent or Salary.".into(),
 			));
 		}
-		let amount = parse_minor_units(&self.amount, currency.decimals)
+		let amount = number_field::amount(&self.amount, currency.decimals, false)
 			.filter(|amount| (1..=MAX_SAFE_MINOR).contains(amount))
 			.ok_or_else(|| {
 				(

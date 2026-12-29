@@ -28,6 +28,10 @@ use super::model::Draft;
 use super::model::Line;
 use super::model::LineContent;
 use super::model::usable;
+use crate::components::number_field::Kind;
+use crate::components::number_field::NumberField;
+use crate::components::number_field;
+use openbudget_money::Sign;
 use crate::components::amount_pad;
 use crate::components::books_chrome;
 use crate::components::books_chrome::Segment;
@@ -835,21 +839,28 @@ fn amount_input(
 	let key = line.key;
 	let code = chart.currency.code;
 	let edit = screen.clone();
-	let field = sketch_editor(
-		TextInput()
-			.id(format!(
-				"journal-{}-{key}",
-				if debit { "debit" } else { "credit" }
-			))
-			.aria_label(side_label(debit, number, code))
-			.keyboard(calm_forms::amount_keyboard(code))
-			.placeholder(zero(chart))
-			.value(line.content.side_text(debit))
-			.on_change(move |value| {
-				change_content(&edit, key, |content| content.set_side(debit, value));
-			})
-			.class("text-end"),
-		if debit { 6 } else { 7 },
+	let text = line.content.side_text(debit);
+	let field = NumberField::of(
+		&("journal", key, debit),
+		Kind::money(code, Sign::Unsigned),
+		text,
+		move |text| {
+			change_content(&edit, key, |content| content.set_side(debit, &text));
+		},
+	)
+	.cell(
+		&side_label(debit, number, code),
+		text,
+		&zero(chart),
+		None,
+		|input| {
+			input
+				.id(format!(
+					"journal-{}-{key}",
+					if debit { "debit" } else { "credit" }
+				))
+				.class("text-base text-end")
+		},
 	);
 	View().class("w-32 shrink-0").child(field)
 }
@@ -873,7 +884,7 @@ fn amount_figure(
 	let shown = if empty {
 		format!("{symbol}0")
 	} else {
-		format!("{symbol}{text}")
+		amount_pad::written(&symbol, text)
 	};
 	let active = keypad.is_some_and(|(line, side, _)| line == key && side == debit);
 	let open = screen.clone();
@@ -925,7 +936,7 @@ fn amount_figure(
 				typing.keypad.set(None);
 				return EventOutcome::Handled;
 			}
-			match amount_pad::typed(&press.key, false) {
+			match amount_pad::typed(&press.key, true) {
 				Some(pressed) => {
 					if typing
 						.keypad
@@ -953,7 +964,9 @@ fn type_key(screen: &Screen, decimals: u8, key: &str) {
 		return;
 	};
 	change_content(screen, line, |content| {
-		let current = if fresh && key != "Backspace" {
+		// A sign carries on from the figure there; a digit replaces it.
+		let sign = matches!(key, "+" | "−" | "×" | "÷");
+		let current = if fresh && key != "Backspace" && !sign {
 			String::new()
 		} else {
 			content.side_text(debit).to_owned()
@@ -1035,6 +1048,7 @@ fn editing_footer(screen: &Screen, chart: &Chart, draft: &Draft) -> Element {
 		let decimals = chart.currency.decimals;
 		let text = line.content.side_text(debit);
 		let symbol = openbudget_money::currency_symbol_for_code(code);
+		let kind = Kind::money(code, Sign::Unsigned);
 		// The keypad can cover the figure it types into, so the figure is
 		// repeated above it. The figure itself is what assistive technology
 		// reads; this copy is for the eye.
@@ -1051,10 +1065,11 @@ fn editing_footer(screen: &Screen, chart: &Chart, draft: &Draft) -> Element {
 				.class(crate::theme::TEXT_INK_2),
 			)
 			.child(
-				Text(format!(
-					"{symbol}{}",
-					if text.is_empty() { "0" } else { text }
-				))
+				Text(if text.is_empty() {
+					format!("{symbol}0")
+				} else {
+					amount_pad::written(&symbol, text)
+				})
 				.class(FIGURES)
 				.class("text-2xl leading-8")
 				.class(tone_class(
@@ -1065,12 +1080,25 @@ fn editing_footer(screen: &Screen, chart: &Chart, draft: &Draft) -> Element {
 		return View()
 			.class("gap-2")
 			.child(echo)
+			.children(number_field::comes_to(text, &kind).map(|result| {
+				View()
+					.aria_hidden(true)
+					.class("items-end")
+					.child(number_field::result(result))
+			}))
 			.child(statement)
 			.child(amount_pad::keypad(
 				"journal-keypad",
+				text,
 				decimals,
 				move |key| type_key(&typing, decimals, key),
-				Some(Box::new(move || done.keypad.set(None))),
+				Some(Box::new(move || {
+					change_content(&done, key, |content| {
+						let typed = content.side_text(debit).to_owned();
+						content.set_side(debit, &number_field::worked_out(&typed, &kind));
+					});
+					done.keypad.set(None);
+				})),
 			));
 	}
 
