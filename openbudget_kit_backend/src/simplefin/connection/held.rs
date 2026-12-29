@@ -173,13 +173,8 @@ impl Held {
 		conn: &impl Connection,
 		to: impl FnOnce(Update<SimplefinConnection>) -> Update<SimplefinConnection>,
 	) -> std::result::Result<(), Stop> {
-		let mine = SimplefinConnection::update()
-			.filter(|c| c.id.eq(self.row.id) & c.lease.eq(Some(self.lease)))
-			.set(|c| c.lease_until, Some(leptoskit_db::now() + LEASE));
-		if to(mine).run(conn).await? == 0 {
-			return Err(Stop::Lost);
-		}
-		Ok(())
+		self.write(conn, Some(leptoskit_db::now() + LEASE), to)
+			.await
 	}
 
 	/// Changes the connection for the last time and lets it go.
@@ -188,12 +183,25 @@ impl Held {
 		db: &Db,
 		to: impl FnOnce(Update<SimplefinConnection>) -> Update<SimplefinConnection>,
 	) -> std::result::Result<(), Stop> {
-		self.change(db, |row| {
-			to(row)
-				.set(|c| c.lease, None::<Uuid>)
-				.set(|c| c.lease_until, None::<Day>)
-		})
-		.await
+		self.write(db, None, to).await
+	}
+
+	/// Changes the connection, and holds it until `until` or lets it go. `to`
+	/// leaves the lease alone: PostgreSQL refuses a column that is set twice.
+	async fn write(
+		&self,
+		conn: &impl Connection,
+		until: Option<Day>,
+		to: impl FnOnce(Update<SimplefinConnection>) -> Update<SimplefinConnection>,
+	) -> std::result::Result<(), Stop> {
+		let mine = SimplefinConnection::update()
+			.filter(|c| c.id.eq(self.row.id) & c.lease.eq(Some(self.lease)))
+			.set(|c| c.lease, until.map(|_| self.lease))
+			.set(|c| c.lease_until, until);
+		if to(mine).run(conn).await? == 0 {
+			return Err(Stop::Lost);
+		}
+		Ok(())
 	}
 
 	/// Seals `access` and saves it, in place of any address the connection
@@ -215,7 +223,7 @@ impl Held {
 		let mut tries = 1;
 		loop {
 			let saved = self
-				.change(db, |row| {
+				.write(db, None, |row| {
 					row.set(|c| c.access_ciphertext, Some(sealed.ciphertext.clone()))
 						.set(|c| c.access_nonce, Some(sealed.nonce.clone()))
 						.set(|c| c.token_hash, hash.clone())
@@ -226,8 +234,6 @@ impl Held {
 						.set(|c| c.walk_empty, 0)
 						.set(|c| c.next_at, Some(leptoskit_db::now()))
 						.set(|c| c.failing, false)
-						.set(|c| c.lease, None::<Uuid>)
-						.set(|c| c.lease_until, None::<Day>)
 				})
 				.await;
 			match saved {
