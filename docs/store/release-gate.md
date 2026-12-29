@@ -50,7 +50,7 @@ this.
 `attach-downloads.sh` holds the full list of files. A missing or extra file, or one that differs from
 its checksum, stops the run. A release build restores nothing from a cache.
 
-A pull request that changes the packaging runs the same builds and the same check of the whole set,
+A pull request that changes the desktop apps or the packaging runs the same builds and the same check of the whole set,
 with no secret, and attaches nothing.
 
 Rerun the failed jobs after a transient failure. The upload continues with the files that are missing

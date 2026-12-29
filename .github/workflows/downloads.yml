@@ -5,7 +5,7 @@ run-name: downloads ${{ inputs.tag || github.event.workflow_run.head_sha || gith
 # already published, together and once every file has been built and installed.
 # It never creates a release, a tag or a replacement for an existing file.
 #
-# A pull request that changes how the files are made builds and checks the same
+# A pull request that changes the apps or how the files are made builds and checks the same
 # set. It reads no secret and attaches nothing.
 on:
   pull_request:
@@ -13,9 +13,15 @@ on:
       - .github/workflows/cli-build.yml
       - .github/workflows/desktop.yml
       - .github/workflows/downloads.yml
+      - crates/desktop-host/**
+      - crates/terminal-setup/**
+      - leptoskit.toml
+      - linux/**
+      - macos/**
       - scripts/attach-downloads.sh
       - scripts/checksums.sh
       - tools/desktop/**
+      - windows/**
   workflow_run:
     workflows: [release]
     types: [completed]

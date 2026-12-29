@@ -6,18 +6,10 @@ name: desktop
 # or that cannot reach the server, is a failure even when the build is green.
 # Screenshots are kept with the run.
 #
-# It runs when the desktop hosts change and once a week, so other pull requests
-# never wait for it. It reads no secret, so a fork's pull request is safe.
-# `downloads` calls it when the packaging changes and for each release.
+# It reads no secret. `downloads` calls it for each release and for a pull
+# request that changes the apps or how they are packed, so that such a pull
+# request builds each app once. It also runs once a week.
 on:
-  pull_request:
-    paths:
-      - "crates/desktop-host/**"
-      - "crates/terminal-setup/**"
-      - "leptoskit.toml"
-      - "linux/**"
-      - "macos/**"
-      - "windows/**"
   schedule:
     - cron: "17 5 * * 1"
   workflow_dispatch:
@@ -31,10 +23,6 @@ on:
         type: string
 
 permissions: {}
-
-concurrency:
-  group: desktop-${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
