@@ -96,6 +96,7 @@ const RPC_ENDPOINTS: &[&str] = &[
 	"privateAi",
 	"billing",
 	"plaid",
+	"monzo",
 	"bankFeed",
 ];
 
@@ -161,6 +162,7 @@ pub fn router<S: Clone + Send + Sync + 'static>(state: BackendState) -> Router<S
 		.merge(oauth_routes)
 		.merge(crate::billing::router(state.clone()))
 		.merge(crate::plaid::router(state.clone()))
+		.merge(crate::monzo::router(state.clone()))
 		.merge(api_routes.with_state(state))
 }
 
@@ -189,7 +191,7 @@ fn boxed<F: Future>(handler: impl FnOnce() -> F) -> Pin<Box<F>> {
 	Box::pin(handler())
 }
 
-async fn dispatch_rpc(
+pub(crate) async fn dispatch_rpc(
 	State(state): State<BackendState>,
 	endpoint: &'static str,
 	method: String,
@@ -306,6 +308,7 @@ async fn dispatch_rpc(
 
 		// Linked bank accounts
 		("plaid", _) => boxed(|| crate::plaid::dispatch(&state, &method, &headers, &body)).await,
+		("monzo", _) => boxed(|| crate::monzo::dispatch(&state, &method, &headers, &body)).await,
 		("bankFeed", _) => boxed(|| bank_feed::dispatch(&state, &method, &headers, &body)).await,
 
 		_ => Err(ApiError::not_found(format!(

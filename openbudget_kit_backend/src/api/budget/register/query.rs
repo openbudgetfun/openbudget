@@ -31,8 +31,8 @@ struct Relations {
 	peers: HashMap<Tid, Transaction>,
 	accounts: HashMap<Id<Account>, Account>,
 	payees: HashMap<(Book, Id<Payee>), String>,
-	/// The bank's own category of each row a linked bank gave one.
-	bank_categories: HashMap<Tid, String>,
+	/// What a linked bank said of a row beyond the row itself.
+	bank: HashMap<Tid, BankEntry>,
 }
 
 impl Register {
@@ -79,17 +79,23 @@ impl Register {
 			},
 			async {
 				Ok(BankEntry::query()
-					.filter(|b| b.transaction_id.in_list(ids.to_vec()) & b.category.is_not_null())
+					.filter(|b| {
+						b.transaction_id.in_list(ids.to_vec())
+							& (b.category.is_not_null() | b.original_amount_minor.is_not_null())
+					})
 					.all(relation())
 					.await?)
 			},
 		)?;
 		let mut out = Relations {
 			accounts: accounts.into_iter().map(|a| (a.id, a)).collect(),
-			payees: payees.into_iter().map(|p| ((p.entity_id, p.id), p.name)).collect(),
-			bank_categories: bank
+			payees: payees
 				.into_iter()
-				.filter_map(|b| Some((b.transaction_id?, b.category?)))
+				.map(|p| ((p.entity_id, p.id), p.name))
+				.collect(),
+			bank: bank
+				.into_iter()
+				.filter_map(|b| Some((b.transaction_id?, b)))
 				.collect(),
 			..Relations::default()
 		};
@@ -155,7 +161,7 @@ impl Register {
 			peers,
 			accounts,
 			payees,
-			mut bank_categories,
+			mut bank,
 		} = relations;
 		rows.iter()
 			.map(|t| {
@@ -189,8 +195,16 @@ impl Register {
 				"transferPeer": peer
 				});
 				// Most rows have none, so it is left out rather than null.
-				if let Some(category) = bank_categories.remove(&t.id) {
-					view["bankCategory"] = json!(category);
+				if let Some(said) = bank.remove(&t.id) {
+					if let Some(category) = said.category {
+						view["bankCategory"] = json!(category);
+					}
+					if let Some((amount, currency)) =
+						said.original_amount_minor.zip(said.original_currency_code)
+					{
+						view["originalAmountMinor"] = json!(amount);
+						view["originalCurrencyCode"] = json!(currency);
+					}
 				}
 				Ok(view)
 			})

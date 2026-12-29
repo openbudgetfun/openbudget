@@ -1,31 +1,27 @@
 name: cli-build
 
 # Builds the self-contained `openbudget` command for every published platform.
-# Pull requests that change it build here with no credentials. `cli-downloads`
+# Pull requests that change it build here with no credentials. `downloads`
 # calls the same jobs for a release and is the only workflow that publishes.
 on:
   pull_request:
     paths:
       - crates/cli/**
       - crates/money/**
-      - .github/workflows/cli-build.yml
-      - .github/workflows/cli-downloads.yml
       - rust-toolchain.toml
   workflow_call:
     inputs:
       sha:
         description: Authenticated release commit
-        required: true
         type: string
       version:
         description: Release version the command must report
-        required: true
         type: string
 
 permissions: {}
 
 concurrency:
-  group: cli-build-${{ github.event.pull_request.number || github.run_id }}
+  group: cli-build-${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -35,14 +31,20 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # Not macos-15: GitHub often has none free, and the iOS release needs
+          # those.
           - target: aarch64-apple-darwin
-            runner: macos-15
+            runner: macos-26
+          - target: x86_64-apple-darwin
+            runner: macos-15-intel
           - target: x86_64-unknown-linux-musl
             runner: ubuntu-24.04
           - target: aarch64-unknown-linux-musl
             runner: ubuntu-24.04-arm
           - target: x86_64-pc-windows-msvc
             runner: windows-2025
+          - target: aarch64-pc-windows-msvc
+            runner: windows-11-arm
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     permissions:
@@ -54,7 +56,8 @@ jobs:
       TARGET: ${{ matrix.target }}
       # A compiler warning on any platform fails the job.
       CARGO_BUILD_WARNINGS: deny
-      # The Windows file must not need the Visual C++ runtime installed.
+      # The Windows files must not need the Visual C++ runtime installed.
+      CARGO_TARGET_AARCH64_PC_WINDOWS_MSVC_RUSTFLAGS: -C target-feature=+crt-static
       CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: -C target-feature=+crt-static
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -104,21 +107,28 @@ jobs:
           # Keep macOS metadata files out of the archive.
           COPYFILE_DISABLE: "1"
         run: |
-          mkdir -p dist
+          mkdir dist
           name="openbudget-$TARGET-v$VERSION"
+          tar -czf "dist/$name.tar.gz" -C "$(dirname "$FILE")" "$(basename "$FILE")"
           if [[ $RUNNER_OS == Windows ]]; then
-            archive="$name.zip"
-            7z a -bso0 "dist/$archive" "./$FILE"
-          else
-            archive="$name.tar.gz"
-            tar -czf "dist/$archive" -C "$(dirname "$FILE")" openbudget
+            7z a -bso0 "dist/$name.zip" "./$FILE"
           fi
-          if [[ $RUNNER_OS == macOS ]]; then
-            digest="$(shasum -a 256 <"dist/$archive")"
-          else
-            digest="$(sha256sum <"dist/$archive")"
-          fi
-          printf '%s  %s\n' "${digest%% *}" "$archive" | tee "dist/$archive.sha256"
+          bash scripts/checksums.sh dist "$name"
+          ls -l dist
+
+      - name: Unpack each archive and run the command
+        run: |
+          for archive in dist/*.tar.gz dist/*.zip; do
+            [[ -f $archive ]] || continue
+            unpacked="$(mktemp -d)"
+            case "$archive" in
+            *.zip) 7z x -bso0 "-o$unpacked" "$archive" ;;
+            *) tar -xzf "$archive" -C "$unpacked" ;;
+            esac
+            reported="$("$unpacked/openbudget" --version | tr -d '\r')"
+            echo "$archive: $reported"
+            [[ $reported == "openbudget $VERSION" ]]
+          done
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
