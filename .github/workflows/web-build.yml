@@ -1,0 +1,66 @@
+name: web-build
+run-name: web-build ${{ github.head_ref || github.ref_name }}
+
+# Builds the web app of one branch and keeps it for three days, ready to run,
+# so that looking at a screen does not wait for a build on a shared computer.
+# Start it by hand: README.md has the commands. It is a debug build, holds no
+# settings or secrets, and is never deployed. This repository is public, so
+# anyone can download it.
+on:
+  workflow_dispatch:
+  # Only to test the workflow itself.
+  pull_request:
+    paths:
+      - .github/workflows/web-build.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: web-build-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build the web app
+    # The same system and processor as the computer that runs the result.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      CARGO_INCREMENTAL: "0"
+      # The server is over 1 GB with debug information. A panic still names its line.
+      CARGO_PROFILE_DEV_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          # The branch's own commit, not GitHub's merge of it.
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+
+      - name: install the pinned toolchain
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          bash tools/desktop/install-lk.sh
+
+      - name: build the browser app
+        run: lk build --platform web
+
+      - name: build the server
+        run: cargo build --locked --bin openbudget_kit
+
+      - name: put the two together
+        id: web
+        run: |
+          git diff --exit-code -- Cargo.lock
+          mkdir web
+          cp -r dist web/dist
+          cp -L target/debug/openbudget_kit web/openbudget_kit
+          du -sh web/* | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "name=web-$(git rev-parse --short=8 HEAD)" >>"$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ${{ steps.web.outputs.name }}
+          path: web
+          if-no-files-found: error
+          retention-days: 3
