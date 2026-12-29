@@ -34,7 +34,7 @@ async fn open(api: &mut Fixture, country: &str, kind: &str, stored: Value) -> Wi
 fn answer(t: &mut WidgetTester, key: &str, value: Value) {
 	let input = Finder::test_id(format!("tax-input-{key}"));
 	if t.find(&input).is_ok() {
-		let label = t.find(&input).unwrap().props.accessibility_label.unwrap();
+		let label = t.find(&input).unwrap().props.accessibility_label.clone().unwrap();
 		type_into(t, &label, value.as_str().unwrap());
 	} else {
 		t.tap(&Finder::test_id(format!("tax-answer-{key}-{value}")))

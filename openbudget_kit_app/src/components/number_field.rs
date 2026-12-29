@@ -34,6 +34,7 @@ use leptoskit::native::Reveal;
 use leptoskit::native::Role;
 use leptoskit::native::ScrollAlign;
 use leptoskit::prelude::*;
+use leptoskit::reactive::UpdateUntracked;
 use openbudget_messages::En;
 use openbudget_messages::Messages;
 use openbudget_money::Problem;
