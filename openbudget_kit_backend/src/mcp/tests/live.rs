@@ -81,9 +81,22 @@ async fn note(State(log): State<Log>, request: Request<Body>, next: Next) -> Res
 	Response::from_parts(head, Body::from(bytes))
 }
 
-/// A household, its server and an access token at `level`.
-async fn open(level: &str) -> (Home, Log, String, String) {
+/// Fills in the household's tax details, which its tax codes depend on.
+async fn fill_in_tax(home: &Home) {
+	let profile = json!({"entityKind": "company"}).to_string();
+	let args = json!({
+		"entityId": home.budget(), "jurisdiction": "GB", "entityKind": "company", "profileJson": profile,
+	});
+	home.ok("/tax/saveProfile", args).await;
+}
+
+/// The household of `task`, its server and an access token.
+async fn open(task: &Task) -> (Home, Log, String, String) {
 	let home = Home::empty().await.lived_in(None).await;
+	if task.tax_profile {
+		fill_in_tax(&home).await;
+	}
+	let level = task.level.as_str();
 	let args = json!({"name": "Eval", "canPropose": level != "read", "canWrite": level == "write"});
 	let token = home.ok("/agentToken/create", args).await["token"].as_str().unwrap().to_owned();
 	let log = Log::default();
@@ -144,7 +157,7 @@ impl Outcome {
 }
 
 async fn run(task: &Task, key: &str) -> Outcome {
-	let (home, log, url, token) = open(&task.level).await;
+	let (home, log, url, token) = open(task).await;
 	let facts = facts_for(task, &home).await;
 	let before = book::lines(&home).await;
 	let mut app = App::new(&url, &token, key);
@@ -366,5 +379,8 @@ fn every_task_can_be_done() {
 				assert_eq!(gone.iter().filter(|line| grade::is_like(&wanted, line)).count(), 1, "{}: {wanted}", task.id);
 			}
 		}
+		fill_in_tax(&home).await;
+		let codes = home.ok("/tax/listCategories", json!({"entityId": home.budget()})).await;
+		assert!(codes.as_array().unwrap().iter().any(|row| row["code"] == "gb.co.phone_office"), "{codes}");
 	});
 }
