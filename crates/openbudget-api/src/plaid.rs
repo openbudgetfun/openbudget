@@ -69,6 +69,24 @@ impl Client {
 		)
 		.await
 	}
+	/// As [`Client::plaid_complete_link`], for an account the person already
+	/// has. The one bank account that suits it updates it, and the others
+	/// wait in [`Client::bank_feeds`] for the person to choose.
+	pub async fn plaid_complete_link_to(
+		&self,
+		token: &str,
+		entity_id: &str,
+		continuation: &str,
+		account_id: &str,
+	) -> Result<PlaidConnection, Error> {
+		self.call(
+			"plaid",
+			"completeLink",
+			&json!({"entityId":entity_id,"continuation":continuation,"accountId":account_id}),
+			Some(token),
+		)
+		.await
+	}
 	pub async fn plaid_exchange_public_token(
 		&self,
 		token: &str,

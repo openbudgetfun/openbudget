@@ -16,6 +16,7 @@ use openbudget_db::DbError;
 use openbudget_db::Dialect;
 use openbudget_db::Entity;
 use openbudget_db::Envelope;
+use openbudget_db::HISTORY;
 use openbudget_db::Id;
 use openbudget_db::LedgerAccount;
 use openbudget_db::Read;
@@ -184,7 +185,7 @@ fn build_account_balances_stmt(dialect: Dialect, account_id: Id<Account>) -> Sta
 			 CAST(COALESCE(SUM(CASE WHEN \"status\" = 'uncleared' THEN 0 ELSE \"amount_minor\" END), 0) AS BIGINT), \
 			 CAST(COALESCE(SUM(CASE WHEN \"status\" = 'uncleared' THEN \"amount_minor\" ELSE 0 END), 0) AS BIGINT) \
 			 FROM \"transaction\" tx \
-			 WHERE tx.\"account_id\" = {p1} AND EXISTS (SELECT 1 FROM \"account\" a \
+			 WHERE tx.\"account_id\" = {p1} AND tx.\"kind\" <> '{HISTORY}' AND EXISTS (SELECT 1 FROM \"account\" a \
 			 WHERE a.\"id\" = tx.\"account_id\" AND a.\"entity_id\" = tx.\"entity_id\")"
 		),
 		args: vec![Value::Uuid(account_id.uuid())],
@@ -192,6 +193,7 @@ fn build_account_balances_stmt(dialect: Dialect, account_id: Id<Account>) -> Sta
 }
 
 /// Computes `(cleared_minor, uncleared_minor)` for one account in a single SQL query.
+/// History is in neither: the opening balance already holds what it did.
 pub async fn account_balances_by_status(
 	db: &Db,
 	account_id: Id<Account>,

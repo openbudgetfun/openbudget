@@ -406,8 +406,18 @@ async fn sandbox_sync_and_disconnect_preserve_history_and_cursor_boundaries() {
 	assert_eq!(Transaction::query().all(db).await.unwrap().len(), 4);
 	let account =
 		|id: &str| Account::query().filter(|a| a.plaid_account_id.eq(Some(id.to_owned())));
-	assert_eq!(account("a").one(db).await.unwrap().balance_minor, 9000);
-	assert_eq!(account("b").one(db).await.unwrap().balance_minor, -1123);
+	// Both are from long before the link, so what the bank says is held
+	// already includes them.
+	assert_eq!(account("a").one(db).await.unwrap().balance_minor, 9123);
+	assert_eq!(account("b").one(db).await.unwrap().balance_minor, -1000);
+	assert_eq!(
+		Transaction::query()
+			.filter(|t| t.kind.eq(openbudget_db::HISTORY.to_owned()))
+			.count(db)
+			.await
+			.unwrap(),
+		2
+	);
 	b.fake.accounts();
 	b.fake.queue("/transactions/sync", Value::Null);
 	assert!(b.call("syncConnection", args.clone()).await.is_err());
@@ -425,7 +435,7 @@ async fn sandbox_sync_and_disconnect_preserve_history_and_cursor_boundaries() {
 	edited.payee_id = None;
 	edited.save(db).await.unwrap();
 	b.fake.accounts();
-	b.fake.queue("/transactions/sync",json!({"added":[movement("inflow","-2")],"modified":[movement("posted","2.23")],"removed":[{"transaction_id":"posted"}],"has_more":false,"next_cursor":"third"}));
+	b.fake.queue("/transactions/sync",json!({"added":[movement("inflow","-2")],"modified":[movement("posted","2.23")],"has_more":false,"next_cursor":"third"}));
 	let synced = b.call("syncConnection", args.clone()).await.unwrap();
 	assert!(synced["lastSyncError"].is_null());
 	assert_eq!(
@@ -434,20 +444,26 @@ async fn sandbox_sync_and_disconnect_preserve_history_and_cursor_boundaries() {
 	);
 	let a = account("a").one(db).await.unwrap();
 	assert_eq!(a.reported_balance_minor, Some(9123));
-	assert_eq!(a.balance_minor, 9200);
-	let unchanged = Transaction::query()
-		.filter(|t| t.account_id.eq(a.id) & t.external_id.eq(Some("posted".to_owned())))
-		.one(db)
-		.await
-		.unwrap();
-	assert_eq!(unchanged.amount_minor, -123);
-	assert_eq!(unchanged.revision, 0);
-	assert_eq!(unchanged.description, "User label");
-	assert!(unchanged.payee_id.is_none());
+	assert_eq!(a.balance_minor, 9123);
+	// The bank's new amount reaches the row; the person's label stays.
+	let posted = || {
+		Transaction::query()
+			.filter(|t| t.account_id.eq(a.id) & t.external_id.eq(Some("posted".to_owned())))
+	};
+	let changed = posted().one(db).await.unwrap();
+	assert_eq!(changed.id, edited.id);
+	assert_eq!(changed.amount_minor, -223);
+	assert_eq!(changed.revision, 0);
+	assert_eq!(changed.description, "User label");
+	assert!(changed.payee_id.is_none());
 	let valuations = AccountValuation::query().all(db).await.unwrap();
 	assert_eq!(valuations.len(), 1);
 	assert_eq!(valuations[0].value_minor, 2001);
 	assert_eq!(valuations[0].source, "plaid");
+	b.fake.accounts();
+	b.fake.queue("/transactions/sync",json!({"added":[],"removed":[{"transaction_id":"posted"}],"has_more":false,"next_cursor":"fourth"}));
+	b.call("syncConnection", args.clone()).await.unwrap();
+	assert_eq!(posted().one(db).await.unwrap().amount_minor, 0);
 	b.fake.queue("/item/remove", Value::Null);
 	b.call("removeConnection", args).await.unwrap();
 	assert_eq!(
@@ -464,6 +480,132 @@ async fn sandbox_sync_and_disconnect_preserve_history_and_cursor_boundaries() {
 			.plaid_connection_id
 			.is_none()
 	);
+}
+
+/// Linking for an account the person already has: the bank account that
+/// suits it updates it, and the others wait for the person.
+#[tokio::test]
+async fn a_link_can_update_an_account_the_person_already_has() {
+	let b = Book::new("sandbox").await;
+	let db = &b.state.db;
+	let mut typed = openbudget_db::NewAccount {
+		entity_id: b.id,
+		name: "Mine".into(),
+		kind: "checking".into(),
+		currency_code: "GBP".into(),
+		balance_source: "transactions".into(),
+		balance_minor: 0,
+		on_budget: true,
+		institution_id: None,
+		plaid_connection_id: None,
+		plaid_account_id: None,
+		reported_balance_minor: None,
+		reported_balance_at: None,
+		ledger_account_id: None,
+		reconciled_through_date: None,
+		note: None,
+		sort_order: 0,
+		closed_at: None,
+	}
+	.insert(db)
+	.await
+	.unwrap();
+	let elsewhere = budget(&b.state, b.user).await;
+	let args = json!({"publicToken": "public", "accountId": typed.id.to_string()});
+	let wrong = json!({"publicToken": "public", "accountId": typed.id.to_string(), "entityId": elsewhere.to_string()});
+	assert_eq!(
+		b.call("exchangePublicToken", wrong).await.unwrap_err().code,
+		"NotFoundException"
+	);
+	assert!(
+		b.fake.calls.lock().unwrap().is_empty(),
+		"Plaid is not asked"
+	);
+	b.fake.exchange();
+	b.fake.accounts();
+	b.fake.queue(
+		"/institutions/get_by_id",
+		json!({"institution":{"name":"Example Bank"}}),
+	);
+	let mut categorised = movement("posted", "1.23");
+	categorised["personal_finance_category"] =
+		json!({"primary": "FOOD_AND_DRINK", "detailed": "x"});
+	b.fake.queue(
+		"/transactions/sync",
+		json!({"added":[categorised],"has_more":false,"next_cursor":"first"}),
+	);
+	b.call("exchangePublicToken", args).await.unwrap();
+	assert_eq!(
+		Account::query().count(db).await.unwrap(),
+		1,
+		"no account is made"
+	);
+	typed = Account::query().one(db).await.unwrap();
+	assert_eq!(typed.plaid_account_id.as_deref(), Some("a"));
+	assert_eq!(typed.balance_minor, 9123);
+	assert_eq!(typed.name, "Mine");
+	let feeds = openbudget_db::BankFeed::query()
+		.order_by(|f| f.external_id.asc())
+		.all(db)
+		.await
+		.unwrap();
+	let states: Vec<_> = feeds
+		.iter()
+		.map(|f| (f.external_id.as_str(), f.state.as_str()))
+		.collect();
+	assert_eq!(states, [("a", "linked"), ("b", "choose"), ("c", "choose")]);
+	let entry = openbudget_db::BankEntry::query().one(db).await.unwrap();
+	assert_eq!(entry.category.as_deref(), Some("FOOD_AND_DRINK"));
+
+	// Ending the link keeps the account and lets the rest go.
+	b.fake.queue("/item/remove", json!({}));
+	let id = b.rows().await[0].id.to_string();
+	b.call("removeConnection", json!({"connectionId": id}))
+		.await
+		.unwrap();
+	let feeds = openbudget_db::BankFeed::query().all(db).await.unwrap();
+	assert_eq!(feeds.len(), 1);
+	assert_eq!(
+		(feeds[0].connection_id, feeds[0].account_id),
+		(None, Some(typed.id))
+	);
+	assert_eq!(Account::query().one(db).await.unwrap().balance_minor, 9123);
+}
+
+/// Accounts linked before bank feeds were kept carry on: nothing is added
+/// twice, and later changes reach the rows the old link made.
+#[tokio::test]
+async fn an_account_linked_before_bank_feeds_carries_on() {
+	let b = Book::new("sandbox").await;
+	let db = &b.state.db;
+	b.fake.exchange();
+	let accounts = json!({"accounts":[{"account_id":"a","name":"Everyday","type":"depository"}]});
+	b.fake.queue("/accounts/get", accounts.clone());
+	b.fake.queue(
+		"/transactions/sync",
+		json!({"added":[movement("posted","1.23")],"has_more":false,"next_cursor":"first"}),
+	);
+	let link = b
+		.call("exchangePublicToken", json!({"publicToken":"public"}))
+		.await
+		.unwrap();
+	// As the earlier release left it.
+	openbudget_db::BankFeed::query().delete(db).await.unwrap();
+	assert_eq!(
+		openbudget_db::BankEntry::query().count(db).await.unwrap(),
+		0
+	);
+	b.fake.queue("/accounts/get", accounts);
+	b.fake.queue(
+		"/transactions/sync",
+		json!({"added":[movement("posted","1.23"),movement("next","2")],"modified":[movement("posted","1.50")],"has_more":false,"next_cursor":"second"}),
+	);
+	b.call("syncConnection", json!({"connectionId":link["id"]}))
+		.await
+		.unwrap();
+	let account = Account::query().one(db).await.unwrap();
+	assert_eq!(account.balance_minor, -350);
+	assert_eq!(Transaction::query().count(db).await.unwrap(), 2);
 }
 
 async fn linked_book() -> Book {
