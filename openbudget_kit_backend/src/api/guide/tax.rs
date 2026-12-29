@@ -115,10 +115,57 @@ pub async fn call(state: &BackendState, user: Id<AuthAccount>, name: &str, args:
 			}))
 		}
 		_ => {
-			let out = crate::api::tax::call(state, user, "listCategories", &input).await?;
+			let out = categories(state, user, &entity).await?;
 			Ok(json!({"categories": out, "guidance": today_block(state, &entity).await?}))
 		}
 	}
+}
+
+/// The tax category codes `entity` has. While nobody has said where it pays
+/// tax, or no rule pack serves that country, those are the universal ones.
+async fn categories(state: &BackendState, user: Id<AuthAccount>, entity: &Entity) -> Result<Value, ApiError> {
+	let country = entity.tax_country().unwrap_or_default();
+	if Jurisdiction::from_country_code(country).is_some()
+		&& crate::api::tax::saved_profile(&state.db, entity).await?.is_none()
+	{
+		return Err(ApiError::validation(guidance::NO_TAX_PROFILE));
+	}
+	let input = json!({"entityId": entity.id.to_string()});
+	Box::pin(crate::api::tax::call(state, user, "listCategories", &input)).await
+}
+
+/// Refuses a tax category code that `list_tax_categories` does not give for
+/// the budget, naming the ones it does. A model that is not told makes one up.
+///
+/// # Errors
+///
+/// `ValidationException` for an unknown code or a budget with no tax profile,
+/// and whatever a budget the caller cannot read answers.
+pub async fn require_category(
+	state: &BackendState,
+	user: Id<AuthAccount>,
+	entity: Id<Entity>,
+	code: &str,
+) -> Result<(), ApiError> {
+	let (entity, _) = state.require_entity(user, entity, RoleLevel::Viewer).await?;
+	let listed = categories(state, user, &entity).await?;
+	let codes: Vec<&str> = listed
+		.as_array()
+		.into_iter()
+		.flatten()
+		.filter_map(|category| category["code"].as_str())
+		.collect();
+	if codes.contains(&code.trim()) {
+		return Ok(());
+	}
+	let ask = match entity.tax_country() {
+		None => format!(" {}", guidance::ASK_TAX_COUNTRY),
+		Some(_) => String::new(),
+	};
+	Err(ApiError::validation(format!(
+		"Unknown tax category \"{code}\". This budget has these: {}.{ask}",
+		codes.join(", "),
+	)))
 }
 
 /// The tax method's input: the budget, and for a report or summary the

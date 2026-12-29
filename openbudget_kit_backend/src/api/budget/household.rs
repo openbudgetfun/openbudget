@@ -43,6 +43,7 @@ use openbudget_db::Id;
 use serde::Serialize;
 use serde_json::Value;
 
+use super::Removal;
 use crate::api::codec::ApiError;
 use crate::api::codec::WireFormat;
 use crate::api::codec::encode_response;
@@ -125,14 +126,31 @@ pub(crate) async fn call(
 		("category", "create") => value(&catalogue::category_create(s, u, &a).await?),
 		("envelope", "create") => value(&catalogue::envelope_create(s, u, &a).await?),
 		("envelope", "update") => value(&catalogue::envelope_update(s, u, &a).await?),
-		("envelope", "delete") => value(&catalogue::envelope_delete(s, u, &a).await?),
 		("envelopeGoal", "upsert") => value(&catalogue::goal_upsert(s, u, &a).await?),
 		("envelopeGoal", "delete") => value(&catalogue::goal_delete(s, u, &a).await?),
 		("budget", "setAllocations") => value(&plan::set_allocations(s, u, &a).await?),
 		("budget", "moveMoney") => value(&plan::move_money(s, u, &a).await?),
 		("recurringTransaction", "create") => value(&recurring::create(s, u, &a).await?),
-		("recurringTransaction", "delete") => value(&recurring::delete(s, u, &a).await?),
 		_ => Err(ApiError::validation(format!("{endpoint}/{method} is not a household method here"))),
+	}
+}
+
+/// One household delete for a caller that has to ask twice, the MCP tools:
+/// kept only when `expected` is the fingerprint of what would go, and rolled
+/// back otherwise. It refuses whatever the route's own delete refuses.
+pub(crate) async fn remove(
+	state: &BackendState,
+	user_id: Id<AuthAccount>,
+	endpoint: &str,
+	args: &Value,
+	expected: Option<&str>,
+) -> Result<Removal, ApiError> {
+	let a = Args(args);
+	match endpoint {
+		"envelope" => catalogue::envelope_remove(state, user_id, &a, expected).await,
+		"envelopeGoal" => catalogue::goal_remove(state, user_id, &a, expected).await,
+		"recurringTransaction" => recurring::remove(state, user_id, &a, expected).await,
+		_ => Err(ApiError::validation(format!("{endpoint}/delete is not a household method here"))),
 	}
 }
 

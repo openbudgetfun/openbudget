@@ -82,7 +82,14 @@ would, with these rules.
 - For one budget, read the `openbudget://budgets/{{entityId}}/brief` resource or
   run the `money_guide` prompt.
 - Amounts are integer minor units with a currency code: 1250 GBP is £12.50.
-  Spending is negative. Never sum amounts across different currencies.
+  Beside each `...Minor` is a `...Display` with the same amount ready to read:
+  quote that one. Spending is negative. Never sum amounts across different
+  currencies.
+- A delete takes two calls. The first deletes nothing and answers `willGo` and
+  a `confirmationCode`. Show the person what would go, and send the code only
+  after they say yes.
+- Tax category codes come from `list_tax_categories`. Any other code is
+  refused.
 - Call `search_knowledge` before stating any tax rule, rate, threshold or
   deadline, and cite the cards it returns as `[^key]`.
 - Ready-made prompts: {prompts}.

@@ -10,19 +10,25 @@ use serde_json::json;
 use super::Call;
 use super::entity_arg;
 use crate::api::codec::ApiError;
+use crate::api::guide::views::drop_written_amounts;
 use crate::api::project::run_project;
 
 pub(super) const TOOLS: [&str; 3] = ["project_baseline", "forecast_project", "save_project"];
 
-pub(super) async fn run(call: &Call<'_>, name: &str, args: Value) -> Result<Value, ApiError> {
-	match name {
-		"project_baseline" => baseline(call, &args).await,
-		"forecast_project" => forecast(call, args).await,
+pub(super) async fn run(call: &Call<'_>, name: &str, mut args: Value) -> Result<Value, ApiError> {
+	// A model changes the plan it was given and sends it back.
+	drop_written_amounts(&mut args);
+	let mut out = match name {
+		"project_baseline" => return baseline(call, &args).await,
+		"forecast_project" => forecast(call, args).await?,
 		_ => {
 			call.require_propose()?;
-			save(call, args).await
+			save(call, args).await?
 		}
-	}
+	};
+	// The report beside the plan is in the plan's currency.
+	out["currencyCode"] = out["plan"]["currency"].clone();
+	Ok(out)
 }
 
 /// The project engine's request: every argument except the budget it is for.

@@ -71,8 +71,11 @@ rule (strategies side by side, the person picks) hold for every model.
 
 Each connection has a level, chosen by the person on the connect screen:
 read only, suggest changes (applied in OpenBudget), or full control. The
-screen starts at suggest changes even when an app asks for more. Deletes are
-marked destructive, so Claude, ChatGPT and Muse confirm them every time.
+screen starts at suggest changes even when an app asks for more. A delete takes
+two calls on the server: the first shows what would go and deletes nothing. See
+[Deletes take two calls](agent-mcp.md#deletes-take-two-calls). Deletes and tools
+that write over something are also marked destructive, so an app that follows the
+mark asks the person before it calls them.
 
 ## Hosting the connection endpoints
 
