@@ -109,6 +109,14 @@ fn says(tester: &WidgetTester, text: &str) {
 	);
 }
 
+/// The pages that pressing the link `name` opens.
+async fn opened(tester: &mut WidgetTester, name: &str) -> Vec<String> {
+	TEST_OPENED.with_borrow_mut(|opened| *opened = Some(Vec::new()));
+	press(tester, &link(name)).await;
+	tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+	TEST_OPENED.with_borrow_mut(Option::take).unwrap()
+}
+
 #[tokio::test]
 async fn a_token_is_sent_once_and_forgotten() {
 	LocalSet::new()
@@ -355,7 +363,8 @@ async fn an_ended_connection_takes_a_new_token() {
 			says(&tester, &ended);
 			absent(&tester, &Finder::label(En.bank_token_field()));
 			press(&mut tester, &button(En.bank_token_renew())).await;
-			wait_for(&mut tester, &En.bank_token_open("SimpleFIN Bridge")).await;
+			wait_for_widget(&mut tester, &Finder::label(En.bank_token_field())).await;
+			says(&tester, &En.bank_token_open("SimpleFIN Bridge"));
 			// It is the same company's, so there is no choice of another.
 			absent(&tester, &Finder::label(En.bank_token_which()));
 			absent(&tester, &link(&En.bank_token_open("Lunch Flow")));
@@ -463,6 +472,65 @@ async fn each_way_a_connection_can_be_is_explained() {
 					);
 				}
 				tester.find(&button(En.bank_token_another())).unwrap();
+			})
+			.await;
+	}
+}
+
+/// What can only be put right at the company comes with one way there,
+/// however many accounts it stands in the way of, for whoever can use it.
+#[tokio::test]
+async fn the_company_is_one_press_away_when_only_it_can_help() {
+	let is = |status: &str, problem: Option<&str>| {
+		let mut token = token(status, 12);
+		if let Some(kind) = problem {
+			token["problems"] = json!([{"kind":kind,"name":"Example Bank","message":""}]);
+		}
+		token
+	};
+	let with = |mut token: Value, key: &str, value: Value| {
+		token[key] = value;
+		token
+	};
+	for (token, leads) in [
+		(is("linked", Some("signIn")), true),
+		(is("lapsed", None), true),
+		(is("ended", None), true),
+		(is("linked", None), false),
+		(is("linked", Some("bank")), false),
+		(
+			with(is("linked", Some("signIn")), "mine", json!(false)),
+			false,
+		),
+		(with(is("lapsed", None), "mine", json!(false)), false),
+		(with(is("ended", None), "mine", json!(false)), false),
+		// There is no page to send the person to.
+		(
+			with(is("lapsed", None), "host", json!("bank.example")),
+			false,
+		),
+	] {
+		LocalSet::new()
+			.run_until(async {
+				let (mut tester, ..) = open_form(&[BRIDGE], |world| {
+					let mut second = found("two", "Example Bank Savings");
+					second["state"] = json!("ignored");
+					world.tokens = vec![token.clone()];
+					world.feeds = vec![linked("Example Bank Current"), second];
+				})
+				.await;
+				wait_for(&mut tester, "Example Bank Savings").await;
+				let name = En.bank_token_open("SimpleFIN Bridge");
+				if leads {
+					assert_eq!(tester.find_all(&link(&name)).len(), 1, "{token}");
+					assert_eq!(
+						opened(&mut tester, &name).await,
+						["https://bridge.simplefin.org/simplefin/create"]
+					);
+				} else {
+					assert!(tester.find_all(&link(&name)).is_empty(), "{token}");
+					absent(&tester, &link(&En.bank_token_open("bank.example")));
+				}
 			})
 			.await;
 	}
@@ -651,12 +719,6 @@ async fn each_company_has_its_own_steps_and_prices() {
 			unroll(&mut tester);
 			// The one with banks where the budget is comes chosen.
 			wait_for(&mut tester, En.bank_token_lunchflow_how()).await;
-			let opened = async |tester: &mut WidgetTester, name: &str| {
-				TEST_OPENED.with_borrow_mut(|opened| *opened = Some(Vec::new()));
-				press(tester, &link(name)).await;
-				tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-				TEST_OPENED.with_borrow_mut(Option::take).unwrap()
-			};
 			let company = |name: &str| Finder::aria_role(Role::Radio, name);
 			for (name, how, site, prices) in [
 				(

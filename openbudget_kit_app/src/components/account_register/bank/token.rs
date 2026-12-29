@@ -394,12 +394,6 @@ fn steps(
 		.class(crate::theme::BG_PAPER)
 		.unavailable(waits)
 		.on_change(move |text| setup.update(|state| state.token = text.to_owned()));
-	let out = |label: String, url: &'static str| {
-		calm::forward_action(label)
-			.role(leptoskit::native::Role::Link)
-			.class("self-start")
-			.on_press(move || open_beside(url))
-	};
 	View()
 		.class("gap-5")
 		.child(
@@ -464,6 +458,14 @@ fn steps(
 					[plain(En.bank_token_place_how())],
 				)),
 		)
+}
+
+/// A link to one of the company's own pages.
+fn out(label: String, url: &'static str) -> Element {
+	calm::forward_action(label)
+		.role(leptoskit::native::Role::Link)
+		.class("self-start")
+		.on_press(move || open_beside(url))
 }
 
 /// Sends what was pasted. The box is empty from here on: a token works once,
@@ -678,6 +680,15 @@ pub(super) fn asks(state: &State, feed: &BankFeed) -> Option<String> {
 		.flatten()
 }
 
+/// Whether something is wrong with `connection` that this person can only put
+/// right at the company.
+fn needs_company(connection: &Connection) -> bool {
+	let mut problems = connection.problems.iter();
+	connection.mine
+		&& (matches!(connection.status, Status_::Lapsed | Status_::Ended)
+			|| problems.any(|problem| problem.kind == ProblemKind::SignIn))
+}
+
 /// Why `feed` cannot be updated any more today, when it cannot.
 pub(super) fn spent(state: &State, feed: &BankFeed) -> Option<String> {
 	connection_of(state, feed)
@@ -722,7 +733,13 @@ fn one(shown: Shown<'_>, connection: &Connection, feeds: &[&BankFeed]) -> Elemen
 					Status(stands(connection, &company.name)).class("text-base")
 				})
 				.children(beside(connection, &company.name).map(quiet))
-				.children((!connection.mine).then(|| quiet(En.bank_token_theirs()))),
+				.children((!connection.mine).then(|| quiet(En.bank_token_theirs())))
+				.children(
+					company
+						.site()
+						.filter(|_| needs_company(connection))
+						.map(|url| out(En.bank_token_open(&company.name), url)),
+				),
 		)
 		.children(none.then(|| plain(En.bank_token_no_accounts(&company.name))))
 		.children(elsewhere)
