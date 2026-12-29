@@ -71,9 +71,15 @@ pub(crate) fn section() -> Option<Element> {
 			System::Windows => En.terminal_command_paste_windows(),
 		}))
 		.child(
-			Text(line)
-				.class("min-w-0 text-sm")
-				.test_id("terminal-command-line"),
+			// Tinted, so it is plain which words are copied.
+			View()
+				.class("w-full rounded-lg px-3 py-2")
+				.class(crate::theme::BG_MIST)
+				.child(
+					Text(line)
+						.class("min-w-0 text-sm")
+						.test_id("terminal-command-line"),
+				),
 		)
 		.child(
 			calm::action(En.terminal_command_copy())
