@@ -442,6 +442,8 @@ async fn add_proposal(book: &Book, status: &str, summary: &str) -> AgentProposal
 		status: status.into(),
 		rules_version: None,
 		resolved_at: None,
+		connection_id: None,
+		app_name: None,
 	}
 	.insert(&book.state.db)
 	.await

@@ -34,22 +34,6 @@ fn s_opt<'a>(v: &'a Value, k: &str) -> Option<&'a str> {
 	v.get(k).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty())
 }
 
-pub fn proposal_json(p: &AgentProposal) -> Value {
-	json!({
-		"id": p.id.to_string(),
-		"userId": p.user_id.to_string(),
-		"entityId": p.entity_id.to_string(),
-		"conversationId": p.conversation_id.map(|id| id.to_string()),
-		"kind": p.kind,
-		"payloadJson": p.payload_json,
-		"summary": p.summary,
-		"status": p.status,
-		"rulesVersion": p.rules_version,
-		"createdAt": p.created_at.to_rfc3339(),
-		"resolvedAt": p.resolved_at.map(|t| t.to_rfc3339()),
-	})
-}
-
 pub fn agent_view_json(v: &AgentView) -> Value {
 	json!({
 		"id": v.id.to_string(),

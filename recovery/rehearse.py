@@ -79,8 +79,14 @@ def fixture_db(folder, *, conflict=False, keep_for_cold_copy=False):
 SPEC = json.loads((HERE / "legacy_columns.json").read_text())
 CHECK = (HERE / "validate.sql").read_text()
 # Native columns with no source field: what tax_countries() works out from a
-# restored tax profile.
-ADDED = {("entity", "tax_country_known"): "bool", ("tax_profile", "country_code"): "text"}
+# restored tax profile, and the AI app that made a suggestion, which nobody
+# recorded back then and so stays empty.
+ADDED = {
+    ("entity", "tax_country_known"): "bool",
+    ("tax_profile", "country_code"): "text",
+    ("agent_proposal", "connection_id"): "text",
+    ("agent_proposal", "app_name"): "text",
+}
 BIND = {"ownerId", "userId", "postedBy", "setBy", "actorId", "invitedById"}
 ID = sql.Identifier
 Q = sql.SQL

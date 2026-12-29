@@ -1532,6 +1532,8 @@ pub(crate) const ACCOUNT_SECTIONS: &[Section] = &[
 			("rules_version", T),
 			("created_at", W),
 			("resolved_at", W),
+			("connection_id", T),
+			("app_name", T),
 		],
 	},
 	Section {
