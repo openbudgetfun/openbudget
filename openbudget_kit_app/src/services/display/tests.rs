@@ -210,7 +210,7 @@ async fn missing_notes_skip_prompt_and_show_empty_state() {
 		.await;
 }
 #[tokio::test]
-async fn malformed_notes_skip_prompt_and_show_problem() {
+async fn malformed_notes_skip_prompt_and_show_empty_state() {
 	LocalSet::new()
 		.run_until(unavailable(Some("{not json")))
 		.await;
