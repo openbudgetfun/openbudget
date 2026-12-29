@@ -58,12 +58,15 @@ use super::state::BackendState;
 use super::state::RoleLevel;
 use super::state::parse_id;
 
+pub(crate) use self::links::release_connection;
+
 type Result<T> = std::result::Result<T, ApiError>;
 type Day = DateTime<Utc>;
 type User = Id<AuthAccount>;
 
 /// The provider whose links older accounts keep on their own row.
 pub(crate) const PLAID: &str = "plaid";
+pub(crate) const MONZO: &str = "monzo";
 
 /// Keeps every `IN (...)` list well under SQLite's bound-variable limit.
 const CHUNK: usize = 400;
@@ -86,6 +89,8 @@ pub(crate) struct BankAccount {
 	/// include every [`Movement`] reported beside it: a provider whose
 	/// balance leaves out pending payments must not report those.
 	pub(crate) balance: Option<(i64, Day)>,
+	/// How much of the balance the bank keeps apart from the rest.
+	pub(crate) aside_minor: Option<i64>,
 }
 
 /// A bank transaction as its provider reports it. Declined payments are not
@@ -103,6 +108,8 @@ pub(crate) struct Movement {
 	pub(crate) category: Option<String>,
 	/// Whether the amount can still change.
 	pub(crate) pending: bool,
+	/// The amount and currency it was made in, when not the account's.
+	pub(crate) original: Option<(i64, String)>,
 }
 
 /// The connection a provider is reading through.
@@ -111,12 +118,17 @@ pub(crate) struct Link {
 	/// Such as [`PLAID`].
 	pub(crate) provider: &'static str,
 	pub(crate) connection: Uuid,
+	/// Whether the provider's id for a bank account is the same in every
+	/// connection. Connecting anew then takes up what an ended connection
+	/// left.
+	pub(crate) lasting: bool,
 }
 
 /// What a person calls `provider`.
 fn label(provider: &str) -> &str {
 	match provider {
 		PLAID => "Plaid",
+		MONZO => "Monzo",
 		other => other,
 	}
 }

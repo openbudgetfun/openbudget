@@ -245,6 +245,8 @@ pub(super) async fn refresh(
 	let link = Link {
 		provider: bank_feed::PLAID,
 		connection: row.id.uuid(),
+		// Plaid's account ids are its item's own.
+		lasting: false,
 	};
 	let mut linked = HashMap::new();
 	for account in Account::query()
@@ -387,6 +389,7 @@ fn bank_account(
 		currency_code: code.into(),
 		institution,
 		balance: current.map(|n| (n, leptoskit_db::now())),
+		aside_minor: None,
 	}
 }
 
@@ -411,6 +414,7 @@ fn bank_movement(m: Movement, currency: &str) -> Option<bank_feed::Movement> {
 		merchant,
 		category: m.personal_finance_category.and_then(|c| text(c.primary)),
 		pending: false,
+		original: None,
 	})
 }
 

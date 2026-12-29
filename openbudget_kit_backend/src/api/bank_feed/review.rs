@@ -43,6 +43,7 @@ fn wire(feed: BankFeed, to_review: i64, held: i64) -> Wire {
 		currency_code: feed.currency_code,
 		balance_minor: feed.balance_minor,
 		balance_at: feed.balance_at.map(iso),
+		aside_minor: feed.aside_minor,
 		to_review,
 		held,
 	}
@@ -162,6 +163,8 @@ pub(super) async fn waiting(
 				"description": entry.description,
 				"merchant": entry.merchant,
 				"category": entry.category,
+				"originalAmountMinor": entry.original_amount_minor,
+				"originalCurrencyCode": entry.original_currency_code,
 				"reason": entry.reason,
 				"candidates": candidates,
 			})

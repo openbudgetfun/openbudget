@@ -252,6 +252,7 @@ impl Book {
 		let link = Link {
 			provider: "test",
 			connection: bank.connection,
+			lasting: false,
 		};
 		let seen = BankAccount {
 			external_id: bank.external_id.into(),
@@ -265,6 +266,7 @@ impl Book {
 					leptoskit_db::now() - chrono::Duration::days(bank.balance_age),
 				)
 			}),
+			aside_minor: None,
 		};
 		let (mut feed, new) = intake.bank_account(&link, &seen).await?;
 		let movements = bank
@@ -278,6 +280,7 @@ impl Book {
 				merchant: Some((*description).into()),
 				category: bank.category.map(str::to_owned),
 				pending: bank.pending.contains(id),
+				original: None,
 			})
 			.collect();
 		intake.record(&feed, movements).await?;

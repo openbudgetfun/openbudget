@@ -115,6 +115,7 @@ pub fn spawn(state: &BackendState) {
 	crate::api::budget::reports::spawn_background(state);
 	crate::billing::spawn_background(state);
 	crate::plaid::spawn_background(state);
+	crate::monzo::spawn_background(state);
 	crate::wallets::spawn_background(state);
 	// The earlier server's hourly reminder sweeps. Both need a mail sender
 	// that really delivers; without one they stay off.

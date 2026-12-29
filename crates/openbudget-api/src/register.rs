@@ -59,6 +59,12 @@ pub struct TransactionView {
 	/// The linked bank's own category, as information. Never an envelope.
 	#[serde(default)]
 	pub bank_category: Option<String>,
+	/// What the bank says was charged where it was spent, when that is
+	/// another currency.
+	#[serde(default)]
+	pub original_amount_minor: Option<i64>,
+	#[serde(default)]
+	pub original_currency_code: Option<String>,
 	pub transfer_peer: Option<TransferPeer>,
 	#[serde(default)]
 	pub lines: Vec<TransactionLine>,

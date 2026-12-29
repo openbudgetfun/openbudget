@@ -161,6 +161,71 @@ pub struct PlaidConnection {
 	pub updated_at: Timestamp,
 }
 
+/// One person's own Monzo, linked to a budget through a developer client
+/// they made for it.
+///
+/// Monzo lets such a client reach only its maker's own account, so the ID
+/// and secret are theirs, not OpenBudget's. Every secret here is sealed with
+/// the server's Monzo key. None of it is sent to a client, exported, logged
+/// or given to an AI provider.
+#[table(
+	name = "monzo_connection",
+	index(entity_id),
+	index(user_id),
+	unique(sign_in_hash),
+	unique(hook_hash)
+)]
+#[derive(Clone)]
+pub struct MonzoConnection {
+	pub id: Id<Self>,
+	#[db(on_delete = cascade)]
+	pub entity_id: Id<Entity>,
+	/// Whose Monzo it is. Only they can sign it in.
+	#[db(on_delete = cascade)]
+	pub user_id: Id<AuthAccount>,
+	/// The client's ID and secret, sealed together.
+	pub client_ciphertext: String,
+	pub client_nonce: String,
+	/// The access and refresh tokens, sealed together. None before the first
+	/// sign-in and once access has ended.
+	pub tokens_ciphertext: Option<String>,
+	pub tokens_nonce: Option<String>,
+	/// When the access token stops working.
+	pub access_until: Option<Timestamp>,
+	/// `new`, `approving` until the person approves in the Monzo app,
+	/// `reading` until everything Monzo has was read once, `linked`, or
+	/// `ended`.
+	pub status: String,
+	/// Whether Monzo stopped giving older transactions before the first read
+	/// reached the end. Connecting again fetches the rest.
+	#[db(default = false)]
+	pub partial: bool,
+	/// SHA-256 of the one sign-in that can still finish, and until when.
+	pub sign_in_hash: Option<String>,
+	pub sign_in_until: Option<Timestamp>,
+	/// How long to wait for the approval in the Monzo app.
+	pub approve_by: Option<Timestamp>,
+	/// The account the person wants it to update, named while linking.
+	#[db(on_delete = set_null)]
+	pub account_id: Option<Id<Account>>,
+	/// SHA-256 of the secret part of the webhook address Monzo was given.
+	pub hook_hash: Option<String>,
+	/// Whoever is reading it now, and when to presume they stopped.
+	pub lease: Option<uuid::Uuid>,
+	pub lease_until: Option<Timestamp>,
+	/// When Monzo last said there was something new.
+	pub asked_at: Option<Timestamp>,
+	/// When the last complete read began.
+	pub last_synced_at: Option<Timestamp>,
+	/// Whether the last read failed. It is tried again by itself.
+	#[db(default = false)]
+	pub failing: bool,
+	#[db(created_at)]
+	pub created_at: Timestamp,
+	#[db(updated_at)]
+	pub updated_at: Timestamp,
+}
+
 /// Bank, card, cash, loan, investment, or asset account belonging to an entity.
 #[table(
 	name = "account",
@@ -235,6 +300,9 @@ pub struct BankFeed {
 	/// The bank's own figure, and when it was true.
 	pub balance_minor: Option<i64>,
 	pub balance_at: Option<Timestamp>,
+	/// How much of the balance the bank keeps apart, such as in Monzo's
+	/// pots.
+	pub aside_minor: Option<i64>,
 	/// The first day that counts when the account has no opening balance
 	/// entry of its own. Bank entries before it are history.
 	pub opens_on: Option<Timestamp>,
@@ -245,6 +313,9 @@ pub struct BankFeed {
 	/// An opening balance worked out before then could miss some.
 	#[db(default = false)]
 	pub listed: bool,
+	/// Everything the bank had up to then is kept, for a provider that lists
+	/// by date.
+	pub read_to: Option<Timestamp>,
 	/// When its account first had everything the bank had listed. What is
 	/// listed after that is new, so it is added even to days the person has
 	/// reconciled since.
@@ -295,6 +366,9 @@ pub struct BankEntry {
 	pub merchant: Option<String>,
 	/// The bank's own category, as information. Never an envelope.
 	pub category: Option<String>,
+	/// What was charged where it was spent, when that is another currency.
+	pub original_amount_minor: Option<i64>,
+	pub original_currency_code: Option<String>,
 	#[db(default = false)]
 	pub pending: bool,
 	/// Whether the bank has taken it back.
