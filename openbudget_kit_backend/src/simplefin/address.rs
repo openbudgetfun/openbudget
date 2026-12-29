@@ -66,7 +66,9 @@ fn host_name(entry: &str) -> Option<String> {
 		.bytes()
 		.all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.'));
 
-	if !plain || !host.contains('.') || host.ends_with('.') {
+	let labels: Vec<_> = host.split('.').collect();
+
+	if !plain || labels.len() < 2 || labels.contains(&"") {
 		return None;
 	}
 
@@ -220,6 +222,7 @@ mod tests {
 			"bridge.example.org.",
 			"*.example.org",
 			".example.org",
+			"bridge..example.org",
 			"user@bridge.example.org",
 			"localhost",
 			"127.0.0.1",
