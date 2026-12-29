@@ -98,7 +98,8 @@ try {
         throw 'FAIL: the app cannot keep a sign-in (secure-store)'
     }
 
-    $fields = @(Get-Nodes | Where-Object { $_.Current.ControlType -eq [Windows.Automation.ControlType]::Edit })
+    # The fields are Edit controls that UI Automation reports as panes.
+    $fields = @(Get-Nodes | Where-Object { $_.Current.ClassName -eq 'Edit' })
     if ($fields.Count -lt 2) { throw "FAIL: expected two fields, found $($fields.Count)" }
     Invoke-Press $fields[0]
     [Windows.Forms.SendKeys]::SendWait('desktop-check@example.com')
