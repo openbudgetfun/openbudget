@@ -7,6 +7,10 @@ run-name: downloads ${{ inputs.tag || github.event.workflow_run.head_sha || gith
 #
 # A pull request that changes the apps or how the files are made builds and checks the same
 # set. It reads no secret and attaches nothing.
+#
+# With the repository variable MAC_DOWNLOAD_SIGNING_ENABLED set to `true`, the
+# Mac files are signed and notarized first, and a release without that fails.
+# See docs/store/desktop-signing.md.
 on:
   pull_request:
     paths:
@@ -20,6 +24,7 @@ on:
       - macos/**
       - scripts/attach-downloads.sh
       - scripts/checksums.sh
+      - scripts/pack-command.sh
       - tools/desktop/**
       - windows/**
   workflow_run:
@@ -81,6 +86,8 @@ jobs:
       contents: read
     uses: ./.github/workflows/cli-build.yml
     with:
+      # The Mac app's build makes this one.
+      except: aarch64-apple-darwin
       sha: ${{ needs.preflight.outputs.sha }}
       version: ${{ needs.preflight.outputs.version }}
 
@@ -95,10 +102,144 @@ jobs:
       sha: ${{ needs.preflight.outputs.sha }}
       version: ${{ needs.preflight.outputs.version }}
 
+  # Runs no build code: it takes the built files, signs them and passes them on.
+  sign-mac:
+    name: Sign and notarize the Mac files
+    needs: [preflight, command, app]
+    if: >-
+      github.repository == 'openbudgetfun/openbudget' && github.ref == 'refs/heads/main' &&
+      vars.MAC_DOWNLOAD_SIGNING_ENABLED == 'true' && needs.preflight.outputs.release == 'true'
+    runs-on: macos-26
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    environment:
+      name: desktop-release
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ needs.preflight.outputs.sha }}
+          sparse-checkout: |
+            scripts
+            tools/desktop
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: openbudget-*-apple-darwin
+          path: unsigned
+          merge-multiple: true
+
+      - name: Install the pinned signing tools
+        run: bash tools/desktop/install-signing-tools.sh
+
+      # One read of all five values. A failed read ends the job; never retry it.
+      - name: Sign, notarize and staple
+        env:
+          OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
+          VERSION: ${{ needs.preflight.outputs.version }}
+        run: |
+          if [[ -z $OP_SERVICE_ACCOUNT_TOKEN ]]; then
+            echo "::error::The desktop-release environment must provide OP_SERVICE_ACCOUNT_TOKEN."
+            exit 1
+          fi
+          monosecret --file tools/desktop/monosecret.toml \
+            --reason "Sign and notarize the OpenBudget $VERSION Mac downloads" \
+            run --profile desktop_release \
+            --include LEPTOSKIT_MACOS_CERTIFICATE_P12 \
+            --include LEPTOSKIT_MACOS_CERTIFICATE_PASSWORD \
+            --include LEPTOSKIT_MACOS_NOTARY_KEY \
+            --include LEPTOSKIT_MACOS_NOTARY_KEY_ID \
+            --include LEPTOSKIT_MACOS_NOTARY_ISSUER \
+            -- bash tools/desktop/sign-macos.sh release unsigned "$VERSION" signed
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: signed-mac
+          path: signed/*
+          if-no-files-found: error
+          retention-days: 7
+
+  # The same signing with a certificate made on the spot, which shows that the
+  # app still starts under the hardened runtime. Apple is not asked.
+  rehearse-mac:
+    name: Rehearse signing the Mac files
+    needs: [command, app]
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.command.result == 'success' && needs.app.result == 'success' }}
+    runs-on: macos-26
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: openbudget-*-apple-darwin
+          path: unsigned
+          merge-multiple: true
+
+      - name: Install the pinned signing tools
+        run: bash tools/desktop/install-signing-tools.sh
+
+      - name: Sign with a certificate made here
+        run: bash tools/desktop/rehearse-signing.sh unsigned signed
+
+      - name: Install, start and use the signed app
+        run: |
+          sums=(signed/openbudget-app-*.sha256)
+          bash tools/desktop/check-install.sh macos signed "$(basename "${sums[0]}" .sha256)" desktop-check
+
+      - name: Keep the screenshots
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: desktop-check-signed
+          path: |
+            desktop-check/**/*.png
+            desktop-check/**/*.txt
+            desktop-check/**/*.log
+          if-no-files-found: warn
+
+  check-signed-mac:
+    name: Install the signed Mac app
+    needs: [preflight, sign-mac]
+    if: ${{ !cancelled() && needs.sign-mac.result == 'success' }}
+    runs-on: macos-26
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ needs.preflight.outputs.sha }}
+          sparse-checkout: tools/desktop
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: signed-mac
+          path: signed
+
+      - name: Install, start and use the app as if a browser downloaded it
+        env:
+          GATEKEEPER: "true"
+          VERSION: ${{ needs.preflight.outputs.version }}
+        run: bash tools/desktop/check-install.sh macos signed "openbudget-app-aarch64-apple-darwin-v$VERSION" desktop-check
+
   files:
     name: Check the whole set
-    needs: [preflight, command, app]
-    if: ${{ !cancelled() && needs.command.result == 'success' && needs.app.result == 'success' }}
+    needs: [preflight, command, app, sign-mac, check-signed-mac]
+    # Signing may be skipped only where it is not switched on.
+    if: >-
+      ${{ !cancelled() && needs.command.result == 'success' && needs.app.result == 'success' &&
+      (needs.check-signed-mac.result == 'success' ||
+       (needs.sign-mac.result == 'skipped' &&
+        (github.event_name == 'pull_request' || vars.MAC_DOWNLOAD_SIGNING_ENABLED != 'true'))) }}
+    env:
+      MAC_SIGNED: ${{ needs.sign-mac.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -113,6 +254,16 @@ jobs:
           pattern: openbudget-*
           path: dist
           merge-multiple: true
+
+      - name: Take out the unsigned Mac files
+        if: env.MAC_SIGNED == 'true'
+        run: rm dist/openbudget-*-apple-darwin-*
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: env.MAC_SIGNED == 'true'
+        with:
+          name: signed-mac
+          path: dist
 
       - name: Compare with the files a release must have
         env:
@@ -155,13 +306,14 @@ jobs:
         with:
           subject-path: |
             dist/openbudget-*.deb
+            dist/openbudget-*.dmg
             dist/openbudget-*.exe
             dist/openbudget-*.tar.gz
             dist/openbudget-*.zip
 
   publish:
     name: Attach the files to the release
-    needs: [preflight, attest]
+    needs: [preflight, sign-mac, attest]
     if: ${{ !cancelled() && needs.preflight.outputs.release == 'true' && needs.attest.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -182,6 +334,7 @@ jobs:
       - name: Add the missing files
         env:
           GH_TOKEN: ${{ github.token }}
+          MAC_SIGNED: ${{ needs.sign-mac.result == 'success' }}
           EXPECTED_SHA: ${{ needs.preflight.outputs.sha }}
           VERSION: ${{ needs.preflight.outputs.version }}
         run: bash scripts/attach-downloads.sh attach dist

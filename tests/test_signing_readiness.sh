@@ -66,14 +66,14 @@ for bad in "uses:" "outputs:" "GITHUB_OUTPUT" "GITHUB_ENV" "github.token" "conti
 done
 
 boolean="\${{ secrets.OP_SERVICE_ACCOUNT_TOKEN != '' }}"
-[[ $(grep -c 'secrets\.' <<<"$workflow") == 5 ]] || fail "one presence check per job"
+[[ $(grep -c 'secrets\.' <<<"$workflow") == 6 ]] || fail "one presence check per job"
 while IFS= read -r line; do
 	[[ $line =~ ^\ +(TOKEN|FALLBACK)_PRESENT:\ (.*)$ && ${BASH_REMATCH[2]} == "$boolean" ]] ||
 		fail "secrets may only be read as a presence boolean: $line"
 done < <(grep 'secrets\.' <<<"$workflow")
 
 jobs="$(awk '/^jobs:/ { on = 1; next } on && /^  [a-z-]+:$/ { sub(/:$/, ""); print $1 }' <<<"$workflow" | paste -sd, -)"
-[[ $jobs == no-fallback,android-play,android-solana,ios,mac-app-store ]] || fail "unexpected jobs: $jobs"
+[[ $jobs == no-fallback,android-play,android-solana,ios,mac-app-store,desktop-release ]] || fail "unexpected jobs: $jobs"
 for job in ${jobs//,/ }; do
 	block="$(job_block "$READINESS" "$job")"
 	need "$block" "github.repository == 'openbudgetfun/openbudget' && github.ref == 'refs/heads/main'" "$job main guard"
@@ -87,7 +87,8 @@ fallback="$(job_block "$READINESS" no-fallback)"
 forbid "$fallback" "environment:" "fallback check must be environment-free"
 # Each environment job names exactly the environment its signing job uses.
 for spec in android-play:android-play-aab:android-store android-solana:android-solana-apk:android-store \
-	ios:ios-store:ios-store mac-app-store:mac-app-store:mac-app-store; do
+	ios:ios-store:ios-store mac-app-store:mac-app-store:mac-app-store \
+	desktop-release:desktop-release:downloads; do
 	IFS=: read -r job environment signer <<<"$spec"
 	block="$(job_block "$READINESS" "$job")"
 	need "$block" $'\n    needs: no-fallback\n' "$job fallback dependency"
@@ -96,6 +97,7 @@ for spec in android-play:android-play-aab:android-store android-solana:android-s
 		fail "$environment is not a signing environment in $signer.yml"
 done
 need "$(job_block "$READINESS" mac-app-store)" "vars.MAC_APP_STORE_ENABLED == 'true'" "Mac enable flag"
+need "$(job_block "$READINESS" desktop-release)" "vars.MAC_DOWNLOAD_SIGNING_ENABLED == 'true'" "Mac download enable flag"
 
 check_presence() {
 	local name="$1" variable="$2" value="$3" expected="$4" script status=0
@@ -112,7 +114,7 @@ check_presence() {
 check_presence "Require no repository or organization fallback" FALLBACK_PRESENT false pass
 check_presence "Require no repository or organization fallback" FALLBACK_PRESENT true fail
 check_presence "Require no repository or organization fallback" FALLBACK_PRESENT '' fail
-for environment in android-play-aab android-solana-apk ios-store mac-app-store; do
+for environment in android-play-aab android-solana-apk ios-store mac-app-store desktop-release; do
 	check_presence "Require the $environment token" TOKEN_PRESENT true pass
 	check_presence "Require the $environment token" TOKEN_PRESENT false fail
 	check_presence "Require the $environment token" TOKEN_PRESENT '' fail
@@ -201,7 +203,7 @@ job_names=(
 jobs_fixture() {
 	printf '%s\n' "${job_names[@]}" | jq -R --arg sha "$BASE_COMMIT" \
 		'{name: ., head_sha: $sha, status: "completed", conclusion: "success"}' |
-		jq -s '{jobs: (. + [{name: "Mac App Store signing token present", status: "completed", conclusion: "skipped"}])}' >"$FIXTURE/jobs"
+		jq -s '{jobs: (. + [("Mac App Store", "Mac download" | {name: "\(.) signing token present", status: "completed", conclusion: "skipped"})])}' >"$FIXTURE/jobs"
 }
 edit() {
 	jq "$2" "$FIXTURE/$1" >"$FIXTURE/edited"
@@ -218,7 +220,7 @@ reset() {
 }
 event() {
 	export GITHUB_EVENT_NAME="$1" GITHUB_REF="$2" GITHUB_SHA="$OTHER"
-	export PR_HEAD_REF='' PR_HEAD_SHA='' PR_BASE_REF='' MAC_APP_STORE_ENABLED=''
+	export PR_HEAD_REF='' PR_HEAD_SHA='' PR_BASE_REF='' MAC_APP_STORE_ENABLED='' MAC_DOWNLOAD_SIGNING_ENABLED=''
 	case "$1" in
 	pull_request)
 		export PR_HEAD_REF="$3" PR_HEAD_SHA="$HEAD_COMMIT" PR_BASE_REF=main
@@ -368,6 +370,9 @@ for path in release_pr release_dispatch; do
 	reset
 	MAC_APP_STORE_ENABLED=true
 	rejects "$path with an enabled but skipped Mac job" "Mac App Store signing token present"
+	MAC_APP_STORE_ENABLED='' MAC_DOWNLOAD_SIGNING_ENABLED=true
+	rejects "$path with an enabled but skipped download job" "Mac download signing token present"
+	MAC_APP_STORE_ENABLED=true
 	edit jobs "(.jobs[] | select(.name | startswith(\"Mac\"))) |= (.conclusion = \"success\" | .head_sha = \"$BASE_COMMIT\")"
 	passes "$path with a ready Mac destination"
 

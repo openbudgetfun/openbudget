@@ -42,6 +42,28 @@ macos)
 	codesign --verify --strict --deep --verbose=2 "$app"
 	is "The app's version" "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" "$version"
 	is "The command" "$("$app/Contents/Helpers/openbudget" --version)" "openbudget $version"
+	if [[ ${GATEKEEPER:-} == true ]]; then
+		# What a browser marks a download with, so macOS judges both copies.
+		xattr -w com.apple.quarantine "0081;$(printf '%x' "$(date +%s)");Safari;" "$name.dmg"
+		spctl --assess --type open --context context:primary-signature --verbose=2 "$name.dmg"
+		spctl --assess --type execute --verbose=2 "$app"
+		xcrun stapler validate "$app"
+		# The command on its own has no ticket to show, so this asks Apple.
+		alone="$(mktemp -d)"
+		tar -xzf "openbudget-aarch64-apple-darwin-v$version.tar.gz" -C "$alone"
+		codesign --verify --strict --check-notarization -R=notarized "$alone/openbudget"
+		is "The command on its own" "$("$alone/openbudget" --version)" "openbudget $version"
+	fi
+	if [[ -f $name.dmg ]]; then
+		disk="$(mktemp -d)"
+		hdiutil attach -quiet -nobrowse -readonly -mountpoint "$disk" "$name.dmg"
+		diff --recursive "$disk/OpenBudget.app/Contents/MacOS" "$app/Contents/MacOS"
+		is "The disk image's link" "$(readlink "$disk/Applications")" /Applications
+		is "The disk image's command" \
+			"$("$disk/OpenBudget.app/Contents/Helpers/openbudget" --version)" "openbudget $version"
+		codesign --verify --strict --deep "$disk/OpenBudget.app"
+		hdiutil detach -quiet "$disk"
+	fi
 	bash "$here/check-macos.sh" "$app" "$out"
 	;;
 linux)

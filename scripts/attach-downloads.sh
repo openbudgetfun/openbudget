@@ -6,6 +6,9 @@
 #
 # `check` stops once the files are known to be the exact set, each with the
 # right checksums. It touches no release.
+#
+# MAC_SIGNED says whether the Mac files were signed and notarized. Only then is
+# there a disk image, which macOS refuses to open from a browser otherwise.
 set -euo pipefail
 export LC_ALL=C
 
@@ -20,6 +23,11 @@ repo=openbudgetfun/openbudget
 [[ $mode == check || $mode == attach ]] || die "expected check or attach"
 [[ $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "invalid release"
 tag="v$VERSION"
+case "$MAC_SIGNED" in
+true) mac="dmg tar.gz" ;;
+false) mac="tar.gz" ;;
+*) die "expected MAC_SIGNED to be true or false" ;;
+esac
 
 # Each download and its archives, in sorted order. The archives of one
 # download share its two checksum files.
@@ -30,7 +38,7 @@ downloads=(
 	"openbudget-x86_64-unknown-linux-musl tar.gz"
 	"openbudget-aarch64-pc-windows-msvc tar.gz zip"
 	"openbudget-x86_64-pc-windows-msvc tar.gz zip"
-	"openbudget-app-aarch64-apple-darwin tar.gz"
+	"openbudget-app-aarch64-apple-darwin $mac"
 	"openbudget-app-aarch64-unknown-linux-gnu deb tar.gz"
 	"openbudget-app-x86_64-unknown-linux-gnu deb tar.gz"
 	"openbudget-app-x86_64-pc-windows-msvc exe zip"

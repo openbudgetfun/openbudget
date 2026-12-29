@@ -151,6 +151,8 @@ jobs:
       # As `cli-build` builds the one that is downloaded on its own.
       - name: build the command
         if: steps.command.outputs.cache-hit != 'true'
+        env:
+          CARGO_BUILD_WARNINGS: deny
         run: |
           rustup show active-toolchain || rustup toolchain install
           rustup target add "$COMMAND_TARGET"
@@ -195,6 +197,20 @@ jobs:
         with:
           name: openbudget-app-${{ matrix.target }}
           path: dist/*
+          if-no-files-found: error
+          retention-days: 7
+
+      # A Mac is hard to get, so this one also makes the download that holds the
+      # command alone. `downloads` tells `cli-build` to leave that one out.
+      - name: pack the command on its own
+        if: matrix.platform == 'macos'
+        run: bash scripts/pack-command.sh desktop-command/openbudget "$COMMAND_TARGET" "$VERSION" command-dist
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: matrix.platform == 'macos'
+        with:
+          name: openbudget-${{ matrix.command }}
+          path: command-dist/*
           if-no-files-found: error
           retention-days: 7
 
