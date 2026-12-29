@@ -403,7 +403,13 @@ pub fn login(
 	drop(lock);
 	if let Some(old) = old {
 		// The new sign-in works whether or not the old one could be ended.
-		let _ = end(http, endpoints, &old);
+		if let Err(error) = end(http, endpoints, &old) {
+			eprintln!(
+				"Your earlier sign-in on this computer could not be ended. {}\nDisconnect the older \
+				 \"{CLIENT_NAME}\" in OpenBudget under Settings → AI apps.",
+				error.message
+			);
+		}
 	}
 	Ok((credential, place))
 }

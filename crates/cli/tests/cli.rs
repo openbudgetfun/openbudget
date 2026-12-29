@@ -503,6 +503,19 @@ fn a_person_signs_in_reads_adds_and_signs_out() {
 		envelopes.out
 	);
 
+	let before = home.json(&["transactions"]);
+	let mut amounts: Vec<i64> = before["transactions"]
+		.as_array()
+		.unwrap()
+		.iter()
+		.map(|row| row["amountMinor"].as_i64().unwrap())
+		.collect();
+	amounts.sort_unstable();
+	assert_eq!(
+		amounts,
+		[-1250, 300, 100_000],
+		"the two added above and the opening balance"
+	);
 	for (arguments, code, says) in [
 		(
 			&["add", "12.505", "Tesco"][..],
@@ -533,8 +546,8 @@ fn a_person_signs_in_reads_adds_and_signs_out() {
 		assert!(ran.err.contains(says), "{arguments:?}: {}", ran.err);
 	}
 	assert_eq!(
-		home.json(&["transactions"])["count"],
-		2,
+		home.json(&["transactions"]),
+		before,
 		"a refused command must add nothing"
 	);
 
